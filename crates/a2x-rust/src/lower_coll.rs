@@ -4410,9 +4410,17 @@ impl<'a, 'v> CollLower<'a, 'v> {
             ));
         };
 
-        let mut args = Vec::with_capacity(eval_args.len());
-        for a in eval_args {
-            args.push(self.expr(*a, out)?);
+        let rest = symbol.strip_prefix("__sched_").unwrap_or(symbol);
+
+        // PLAN-1361 T-03: `~{ ... }` async blocks take their thunk via the
+        // `future_` arm's checked capture list instead of eagerly lowering an
+        // unreachable sync closure that would prematurely move owned captures.
+        let mut args = Vec::new();
+        if !rest.starts_with("future_") {
+            args.reserve(eval_args.len());
+            for a in eval_args {
+                args.push(self.expr(*a, out)?);
+            }
         }
         let wrap = |e: RExpr, t: &Ty| -> RExpr {
             let text_lit = matches!(&e, RExpr::StrLit(_));
@@ -4458,8 +4466,6 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 args: vec![e],
             }
         };
-        let rest = symbol.strip_prefix("__sched_").unwrap_or(symbol);
-
         let plain = |func: &str, args: Vec<RExpr>| RExpr::PlainCall {
             func: func.to_string(),
             args,
@@ -4588,7 +4594,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
             // task/go adapters use), the thunk runs on its own thread and
             // the reply port IS the Deferred value.
             let sig = &rest["future_".len()..];
-            let name: String = sig
+            let sig_name: String = sig
                 .chars()
                 .map(|c| {
                     if c.is_ascii_alphanumeric() || c == '_' {
@@ -4598,6 +4604,9 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     }
                 })
                 .collect();
+            if eval_args.is_empty() {
+                return Err(A2xReject::new("a2x.internal", "future thunk expr missing"));
+            }
             let thunk_expr = self
                 .f
                 .body
@@ -4609,6 +4618,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     "`{symbol}` requires a literal async body"
                 )));
             };
+            let name = format!("{sig_name}_c{}_e{}", callee.0, id.0);
             let f = self
                 .view
                 .fn_by_def(callee.0 as usize)
@@ -4616,7 +4626,19 @@ impl<'a, 'v> CollLower<'a, 'v> {
             let mut env_tys: Vec<Ty> = Vec::new();
             let mut env_vals: Vec<RExpr> = Vec::new();
             for c in captures {
+                if self.moved_locals.contains(&c.local.0) {
+                    return Err(A2xReject::unsupported_expr(format!(
+                        "use-after-move: the root `{}` moved earlier and cannot be captured by an async block",
+                        self.local_name_of(c.local)
+                    )));
+                }
                 let ty = self.local_ty(c.local)?;
+                let is_str_view = matches!(ty, Ty::Str)
+                    || (matches!(ty, Ty::StrOwned)
+                        && self.f.body.locals.get(c.local.0 as usize).is_some_and(|d| {
+                            matches!(d.role, hir::LocalRole::Param | hir::LocalRole::Capture)
+                                && !matches!(d.param_mode, hir::ParamMode::MoveOwn)
+                        }));
                 match c.mode {
                     hir::CaptureMode::Move => {
                         // The env takes the value: a Move-captured local
@@ -4640,7 +4662,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                 | Ty::Bool
                                 | Ty::Char
                         );
-                        if !copy_scalar {
+                        if !copy_scalar && !is_str_view {
                             self.moved_locals.insert(c.local.0);
                         }
                     }
@@ -4672,7 +4694,16 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     }
                 }
                 env_tys.push(ty);
-                env_vals.push(wrap(RExpr::Local(self.local_name_of(c.local)), &ty));
+                let src_local = RExpr::Local(self.local_name_of(c.local));
+                let packed = if matches!(ty, Ty::Str | Ty::StrOwned) && is_str_view {
+                    RExpr::PlainCall {
+                        func: "a2x_v_lit".into(),
+                        args: vec![src_local],
+                    }
+                } else {
+                    wrap(src_local, &ty)
+                };
+                env_vals.push(packed);
             }
             if !matches!(
                 f.result,
@@ -7127,10 +7158,9 @@ fn sched_future_adapter_text(name: &str, thunk: &str, env_tys: &[Ty], result: &T
             b.push_str(", ");
         }
         if matches!(t, Ty::Str | Ty::StrOwned) {
-            b.push_str(unwrap_helper(t));
-            b.push_str("(a[");
+            b.push_str("crate::a2x_runtime::a2x_sched_as_str(&a[");
             b.push_str(&k.to_string());
-            b.push_str("].clone()).as_str()");
+            b.push_str("])");
         } else {
             b.push_str(unwrap_helper(t));
             b.push_str("(a[");
@@ -7139,7 +7169,8 @@ fn sched_future_adapter_text(name: &str, thunk: &str, env_tys: &[Ty], result: &T
         }
     }
     b.push_str(");\n");
-    b.push_str("    let __ok = match __result {\n        Ok(v) => v,\n        Err(crate::a2x_runtime::AutoTrap::LangError) => {\n            let msg = crate::a2x_runtime::a2x_lang_take_err().as_str().to_string();\n            return crate::a2x_runtime::SchedValue::LangErr(msg);\n        }\n        Err(trap) => a2x_sched_fail(&format!(\"sched: async body trapped: {}\", trap.name())),\n    };\n    ");
+    b.push_str("    crate::a2x_runtime::a2x_sched_free_vec(a);\n");
+    b.push_str("    let __ok = match __result {\n        Ok(v) => v,\n        Err(crate::a2x_runtime::AutoTrap::LangError) => {\n            let mut __err = crate::a2x_runtime::a2x_lang_take_err();\n            let msg = __err.as_str().to_string();\n            crate::a2x_runtime::a2x_str_free(&mut __err);\n            return crate::a2x_runtime::SchedValue::LangErr(msg);\n        }\n        Err(trap) => a2x_sched_fail(&format!(\"sched: async body trapped: {}\", trap.name())),\n    };\n    ");
     b.push_str(wrap_helper(result));
     b.push_str("(__ok)\n}");
     b.push('\n');

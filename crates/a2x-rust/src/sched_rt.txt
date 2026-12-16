@@ -75,6 +75,23 @@ pub fn a2x_un_s(v: SchedValue) -> A2xStr {
     }
 }
 
+pub fn a2x_sched_as_str(v: &SchedValue) -> &str {
+    match v {
+        SchedValue::S(s) => s.as_str(),
+        _ => "",
+    }
+}
+pub fn a2x_sched_free_val(mut v: SchedValue) {
+    if let SchedValue::S(ref mut s) = v {
+        a2x_str_free(s);
+    }
+}
+pub fn a2x_sched_free_vec(v: Vec<SchedValue>) {
+    for item in v {
+        a2x_sched_free_val(item);
+    }
+}
+
 pub fn a2x_sched_vec(v: Vec<SchedValue>) -> Vec<SchedValue> { v }
 pub fn a2x_sched_vec1(a: SchedValue) -> Vec<SchedValue> { vec![a] }
 pub fn a2x_sched_vec2(a: SchedValue, b: SchedValue) -> Vec<SchedValue> { vec![a, b] }
@@ -646,8 +663,10 @@ pub fn a2x_sched_materialize(handle: i32) -> i32 {
     let thread = std::thread::spawn(move || {
         let value = f(env);
         // The awaiting end may be gone (a detached fire-and-forget): the
-        // late result is dropped, never resurrected (single terminal).
-        let _ = rtx.send(value);
+        // late result is dropped cleanly via `a2x_sched_free_val`, never resurrected.
+        if let Err(err) = rtx.send(value) {
+            a2x_sched_free_val(err.0);
+        }
     });
     let port = {
         let mut reg = registry().lock().unwrap();
@@ -678,16 +697,26 @@ pub fn a2x_sched_detach(handle: i32) -> i32 {
     // already-consumed language error (AV's late-reply `lang.error`).
     let port = a2x_sched_materialize(handle);
     if port >= 1 {
-        let mut reg = registry().lock().unwrap();
-        let idx = (port - 1) as usize;
-        if idx < reg.awaiters.len() {
-            reg.awaiters[idx] = None;
-        }
-        if let Some(event_port) = reg.port_to_event.remove(&port) {
-            if let Some(mut entry) = reg.event_ports.remove(&event_port) {
-                let _ = entry.tx.take();
+        let taken_rx = {
+            let mut reg = registry().lock().unwrap();
+            let idx = (port - 1) as usize;
+            let taken = if idx < reg.awaiters.len() {
+                reg.awaiters[idx].take()
+            } else {
+                None
+            };
+            if let Some(event_port) = reg.port_to_event.remove(&port) {
+                if let Some(mut entry) = reg.event_ports.remove(&event_port) {
+                    let _ = entry.tx.take();
+                }
+                record_event_tombstone(&mut reg, event_port);
             }
-            record_event_tombstone(&mut reg, event_port);
+            taken
+        };
+        if let Some(rx) = taken_rx {
+            while let Ok(v) = rx.try_recv() {
+                a2x_sched_free_val(v);
+            }
         }
     }
     0
@@ -725,6 +754,11 @@ pub fn a2x_sched_drain() {
     for entry in reg.tasks.iter_mut() {
         entry.stopped.store(true, std::sync::atomic::Ordering::SeqCst);
     }
+    let lazy_envs: Vec<Vec<SchedValue>> = reg
+        .lazy_futures
+        .iter_mut()
+        .filter_map(|slot| slot.as_mut().map(|f| std::mem::take(&mut f.env)))
+        .collect();
     let task_handles: Vec<Option<std::thread::JoinHandle<()>>> =
         reg.tasks.iter_mut().map(|e| e.handle.take()).collect();
     let go_handles: Vec<std::thread::JoinHandle<()>> =
@@ -735,6 +769,18 @@ pub fn a2x_sched_drain() {
     }
     for h in go_handles {
         let _ = h.join();
+    }
+    let leftover_awaiters: Vec<std::sync::mpsc::Receiver<SchedValue>> = {
+        let mut reg = registry().lock().unwrap();
+        reg.awaiters.iter_mut().filter_map(|s| s.take()).collect()
+    };
+    for env in lazy_envs {
+        a2x_sched_free_vec(env);
+    }
+    for rx in leftover_awaiters {
+        while let Ok(v) = rx.try_recv() {
+            a2x_sched_free_val(v);
+        }
     }
     a2x_sub_close_all();
     a2x_view_advance_generation(next_generation);

@@ -1189,9 +1189,15 @@ pub fn a2x_coll_list_borrow_elem_mut<'a, E>(
 const LANG_SCHED_AWAIT_RT: &str = r#"
 pub fn a2x_sched_await_lang(port: i32) -> A2xResult<SchedValue> {
     match a2x_sched_await_raw(port) {
-        Ok(SchedValue::LangErr(msg)) => a2x_lang_fail(A2xStr { buf: Some(msg) }),
+        Ok(SchedValue::LangErr(msg)) => {
+            let owned = a2x_str_from_lit(&msg)?;
+            a2x_lang_fail(owned)
+        }
         Ok(v) => Ok(v),
-        Err(msg) => a2x_lang_fail(A2xStr { buf: Some(msg.to_string()) }),
+        Err(msg) => {
+            let owned = a2x_str_from_lit(&msg)?;
+            a2x_lang_fail(owned)
+        }
     }
 }
 

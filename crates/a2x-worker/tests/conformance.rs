@@ -35,6 +35,8 @@ mod sched_m2_968;
 mod lang_a2r_1115;
 #[path = "cases/plan1346_dynamic_array_a2r.rs"]
 mod plan1346_dynamic_array_a2r;
+#[path = "cases/plan1361_owned_async_capture.rs"]
+mod plan1361_owned_async_capture;
 #[path = "cases/plan1116_t01_pilots.rs"]
 mod plan1116_t01_pilots;
 #[path = "cases/plan1248_c_provider.rs"]
