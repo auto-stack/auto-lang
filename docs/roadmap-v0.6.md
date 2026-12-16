@@ -70,7 +70,7 @@
 
 **2026-12-16 排期建议。** 依 [Design 78 §7](design/78-v06-aace-and-product-architecture.md#m3-aunix)，M3 在 Aunix 上采用 AV 开发、A2R 预编译发布，直接 AC 做同源对照。系统与应用无须等待 M7 自举。M8 用自举后的工具链重建，逐应用评估切换。计划数、主责仓、前置和验收条件统一维护在 [M3 六个 Wave](design/strategy/v06-m3-delivery-roadmap.md)。
 
-第一波由 [1352 语言矩阵](plans/1352-m3-language-feature-matrix.md)、[1353 AAC 对账](plans/1353-m3-aac-corpus-reconciliation.md)、[1338 内存安全](plans/1338-ace-memory-safety-acceptance.md)接手语言线。平台和应用先核真实启动路径、首发范围及安装基线。第三波完成 [Counter 与 Notes 四格](design/strategy/v06-m3-delivery-roadmap.md#wave-3)后再扩面，最后按[同版候选](design/strategy/v06-m3-delivery-roadmap.md#wave-6)联合验收。
+W1 的 [1352 语言矩阵](plans/archive/1352-m3-language-feature-matrix.md)、[1353 AAC 对账](plans/archive/1353-m3-aac-corpus-reconciliation.md)、[1338 内存安全](plans/archive/1338-ace-memory-safety-acceptance.md)和 B01、C01 已归档。OS-088 正在推进安装基线。[W2 已立 11 项](design/strategy/v06-m3-wave2.md)，按[跨仓设计](design/78-v06-aace-and-product-architecture.md#m3-wave2)分别验证语言修复、Linux 独立窗、A2R 整包、独立 RQHost、系统与用户软件恢复。W3 完成 [Counter 与 Notes 四格](design/strategy/v06-m3-delivery-roadmap.md#wave-3)后再扩面，最后按[同版候选](design/strategy/v06-m3-delivery-roadmap.md#wave-6)联合验收。
 
 <a id="array-types"></a>
 
@@ -84,7 +84,7 @@
 
 按实际交付逐项回填 M3-A 语言矩阵。若发现旧视图与动态写法冲突，按设计第 3 节先处理兼容。AAC 主体换写须等种子可回放。
 
-**自举输入。** M3-A 保留 AV、AC、A2R 的原验收范围。并行按 [1143 认证记录](specs/auto-ac/aac-certification.md)复核 116 个历史缺口与未配对项，加入后续新增语料，标明参考实现和 AAC 的差异。将 [1338](plans/1338-ace-memory-safety-acceptance.md) 的适用用例及 Rust 服务依赖交 M4～M7，不用自举替代 M2/M3 的正式产品结果。
+**自举输入。** M3-A 保留 AV、AC、A2R 的原验收范围。[1353](plans/archive/1353-m3-aac-corpus-reconciliation.md) 已按 [1143 认证记录](specs/auto-ac/aac-certification.md)复核历史缺口及未配对项。A09 接收 W2 公共检查的增量差异。将 [1338](plans/archive/1338-ace-memory-safety-acceptance.md) 的适用用例及 Rust 服务依赖交 M4～M7，不用自举替代 M2/M3 的正式产品结果。
 
 **平台交接。** [OS-062 r3](../../auto-os/docs/plans/archive/062-linux-native-rqhost-admission.md) 已按 Windows 范围归档，发行仓 001 r3 仅交付 ISO 预览，见 [1336 的交接记录](plans/archive/1336-m2-retirement-tail-and-joint-acceptance.md)。M3 以实际候选另立计划。已有 Linux 记录用于复现和选例，未验项保持未验。
 

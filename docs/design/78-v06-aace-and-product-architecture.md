@@ -79,7 +79,7 @@ Gen 表示一次构建中的代次。首次种子可以来自 RAC 工具链，�
 | 阶段 | 提供的输入 | 下一阶段如何复核 |
 |---|---|---|
 | M2 → M3-A | [1337](../plans/archive/1337-m2-test-discovery-and-regression-closure.md)核对首次与重复移动的预期差异。Windows 共同承诺的失败交 1336 关闭。 | M3-A 复用已裁定的支持范围。分清可复制的纯标量记录和需要转移所有权的资源，记录拒绝阶段与源码位置。 |
-| M3-A | [1338](../plans/1338-ace-memory-safety-acceptance.md)在共享层、AV、直接 AC 和相连宿主验证 P0 移动、重初始化和错误合流，P1 最后释放、异常清理和持续资源上界。 | 按[内存路线](strategy/auto-memory-roadmap.md)回填矩阵。M3-A 对公共承诺另验适用的 A2R 产物。分别核实结果、副作用、诊断与清理，不把某后端的内部计数要求套给其他后端。 |
+| M3-A | [1338](../plans/archive/1338-ace-memory-safety-acceptance.md)在共享层、AV、直接 AC 和相连宿主验证 P0 移动、重初始化和错误合流，P1 最后释放、异常清理和持续资源上界。 | 按[内存路线](strategy/auto-memory-roadmap.md)回填矩阵。M3-A 对公共承诺另验适用的 A2R 产物。分别核实结果、副作用、诊断与清理，不把某后端的内部计数要求套给其他后端。 |
 | M4 → M5 → M6 | 按 [AMP 的调用边界](79-amp-unified-meta-programming.md#amp-m4-m6)选同一组普通调用和 AGE 事件。M4 保留绑定与来源，M5 提供可独立调用的接口、版本化句柄与结构化诊断。 | M6 区分编译器服务、编译期脚本和运行期程序。禁止的外部操作不得执行。用真实 Rust 宿主核对外来视图、过期句柄、回调取消、迟到结果与恰好一次释放。前端拒绝和运行时隔离分别取证。 |
 | M7 → M8 | 自举时由 AAC、AAV、AA2R 分别重放适用样本，保留独立预期。按 [Design 59](59-aac-native-bootstrap-and-compiler-subject.md#amp-bootstrap)区分静态展开、缓存命中和真正的 AAV 执行。 | M8 隔离手写 RACE 后复验产品的持久化、失败恢复和资源回收。三条恢复路径抵达同一目标版本后重放样本。编译器源码使用新能力前，先保存并验证支持该能力的中间版本。 |
 
@@ -107,8 +107,34 @@ Gen 表示一次构建中的代次。首次种子可以来自 RAC 工具链，�
 
 对每次业务操作分别标明执行路径（AV、A2R 或 AC）、窗口模式（独立窗、独立 RQHost 或桌面嵌载）、服务装配方式及产物身份。A2R 需要受检 Auto 输入、实际 Rust 发射与构建记录、加载身份和来自该产物的事件结果。直接 AC 需要实际机器码路径。仅有 ELF、Rust 窗口、启动参数或首帧不足以证明应用在哪个后端执行。
 
-现有 [AutoUI 桌面入口](../../../auto-ui/crates/auto-ui-runtime/src/ui/ace_node_desktop.rs) 的 AC/A2R guest 受 Windows 限制，[AutoMan 受检入口](../../../auto-man/crates/auto/src/cmd_run.rs) 拒绝与 `-q` 组合。候选可采用预编译受检模块或等价的受检整包链接，先核实真实调用与宿主协议，保留已有拒绝行为直至新入口通过正反例。独立 RQHost 与桌面嵌载按实际入口分别签收。Linux 普通语言 ELF 的[已交能力](../specs/auto-ac/linux-native-platform.md)可先作对照。
+现有 [AutoUI 桌面入口](../../../auto-ui/crates/auto-ui-runtime/src/ui/ace_node_desktop.rs) 的 AC/A2R guest 受 Windows 限制，[AutoMan 受检入口](../../../auto-man/crates/auto/src/cmd_run.rs) 拒绝与 `-q` 组合。W1 已选择预编译整包链接作为发行路径，动态模块用于开发对照。W2 核实真实调用与宿主协议，保留已有拒绝行为直至新入口通过正反例。独立 RQHost 与桌面嵌载按实际入口分别签收。Linux 普通语言 ELF 的[已交能力](../specs/auto-ac/linux-native-platform.md)可先作对照。
 
 ### 7.3 后续接管
 
 M3 保留同一业务的独立预期、失败注入、资源终态和构建、首帧、内存及包体积基线。M4～M6 接收普通语言与 AGE 的边界、跨仓宿主调用、Rust 服务与 ABI 缺口。M7 保留 A2R 的自译与恢复职责。M8 按第 5 节先验证自举后的生产链，再以同版同输入比较后端。切换 AC 前重验加载、输入、业务、升级保数据、回滚和性能，未达标的应用继续使用已通过的 A2R 包。AC 桌面全覆盖、替换 COSMIC 合成器和发行仓自己的 Auto→Nix 路线不作为联合 M3 交付条件。
+
+<a id="m3-wave2"></a>
+
+## 8. M3 Wave 2 · 语言、桌面与安装的交接设计
+
+2026-12-16。W1 已交[语言矩阵](../specs/auto-test-case/language-feature-matrix.md)、[平台决策](../../../auto-ui/docs/specs/runtime/linux-entry-and-packaging-decision.md)和[首发清单](../../../auto-os/docs/specs/release/m3-release-app-scope.md)。以下为 W2 拟实施的接口与验收边界，实施状态见 [W2 计划与依赖](strategy/v06-m3-wave2.md)。现行行为仍按已交规范判定。
+
+### 8.1 分离错误预期和实现缺陷
+
+以同一份 Auto 源、逐检查的独立预期和实际执行入口对账。A04a 先按 Design 80、82 核准定长数组的合法例和仍须拒绝的近邻，补已有 Case 缺失的后端检查。A04b 验基础表达式、数值与文本。A04c 验容器、切片、定长恢复和诊断。保留旧 ID 的去向、阶段、错误和输出差异。已批准的后端差异单列。缺乏规范的扩展先定行为，不能按当前输出修改预期。
+
+对移动后的读取和捕获分两步。A05a 从绑定和字段的实际持有关系判断借入、转移和失效，借入不改变来源的有效性，已转移的拥有值须拒绝非法再读。A05b 核异步边界的捕获、任务退出和清理。两者均验证合法程序能生成 Rust、通过 rustc 并得到预期结果，非法程序在受检路径给出有来源的诊断。禁止用普遍克隆、丢弃副作用或接受任意 rustc 错误来消除差异。A03 的 AV/AC 资源观察作语义对照，A2R 以自己的真实产物取证。
+
+### 8.2 执行入口与产物
+
+| 输入 | 生产者和消费者 | 必须可分辨的结果 |
+|---|---|---|
+| AV 开发 | B05 的 AutoMan 公共入口把显式窗口选择传给 B02 的受检 AV 会话。B04 只接管 RQ 的传输和窗口 | 默认 `auto run -r av` 仍开独立窗。提议只在 Linux 增加 `auto run -r av --av-window rq`，由 AV 处理业务、独立 RQHost 绘制。保留 `-r av/rs -q` 的原拒绝。新参数不用于安装包、其他后端或桌面嵌载 |
+| A2R 发行 | B03 在 Windows 交叉构建受检程序和服务的整包 ELF64，B05 从发行清单解析并启动。B04 接受 `--render-mode rq`，独立窗用 `--render-mode independent` | 包目录只读，无源码和构建工具。事件、视图与服务分别追到实际执行者。动态 guest 另作开发对照。业务路径不得静默改走 AV |
+| 软件与系统 | D01 提供目录和安装目标。D02 验证系统代际。D03 在普通用户 profile 中验证软件变更 | 系统回退与用户安装分开验。系统预装项保持只读。用户操作以实际回读结果为准，关窗后任务生命周期按 Man-006/007 |
+
+B03 与 B05 使用同一份 `package-manifest.json` 样本和损坏副本。继承 UI-249 的 `app_id`、`source_sha256`、`elf_sha256`、`arch`、`abi`、`render_modes`、`services`，拟增加 `schema="auto.app/1"`、`engine="a2r"` 和包内相对路径 `entry`。服务为所需服务 ID 的数组。发布清单独立绑定包清单、资源、服务与实际可执行文件。若 Nix 装配改变最终 ELF，重新绑定最终摘要并复核来源，包装脚本与 ELF 分列。声明和输入失配时，启动前明确失败，原安装保持可用。发行安装与卸载仍在原有 AutoMan/Nix 工作流内。
+
+### 8.3 W3 接收条件
+
+W2 用最小应用验证受检 AV 独立窗、预编译包实际业务、Unix RQ 双向事件和 Linux 公开路由。W3 的 B07 用相同输入逐项核真实组合。C02/C03 在安装候选复验两种窗口与两类引擎。D01 未交的环境或服务须具名保留，不能用开发机或 Live 会话替代目标安装态。保留 Windows 入口与 Linux 专用环境各自的验证结果。尚未通过的产品验收不得因完成设计、取号或生成 ELF 而关闭。
