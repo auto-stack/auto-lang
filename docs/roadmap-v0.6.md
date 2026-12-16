@@ -70,7 +70,7 @@
 
 **2026-12-16 排期建议。** 依 [Design 78 §7](design/78-v06-aace-and-product-architecture.md#m3-aunix)，M3 在 Aunix 上采用 AV 开发、A2R 预编译发布，直接 AC 做同源对照。系统与应用无须等待 M7 自举。M8 用自举后的工具链重建，逐应用评估切换。计划数、主责仓、前置和验收条件统一维护在 [M3 六个 Wave](design/strategy/v06-m3-delivery-roadmap.md)。
 
-W1 的 [1352 语言矩阵](plans/archive/1352-m3-language-feature-matrix.md)、[1353 AAC 对账](plans/archive/1353-m3-aac-corpus-reconciliation.md)、[1338 内存安全](plans/archive/1338-ace-memory-safety-acceptance.md)和 B01、C01 已归档。OS-088 正在推进安装基线。[W2 已立 11 项](design/strategy/v06-m3-wave2.md)，按[跨仓设计](design/78-v06-aace-and-product-architecture.md#m3-wave2)分别验证语言修复、Linux 独立窗、A2R 整包、独立 RQHost、系统与用户软件恢复。W3 完成 [Counter 与 Notes 四格](design/strategy/v06-m3-delivery-roadmap.md#wave-3)后再扩面，最后按[同版候选](design/strategy/v06-m3-delivery-roadmap.md#wave-6)联合验收。
+W1 的 [1352 语言矩阵](plans/archive/1352-m3-language-feature-matrix.md)、[1353 AAC 对账](plans/archive/1353-m3-aac-corpus-reconciliation.md)、[1338 内存安全](plans/archive/1338-ace-memory-safety-acceptance.md)和 B01、C01、D01（OS-088）已归档。[W2 已立 11 项](design/strategy/v06-m3-wave2.md)，按[跨仓设计](design/78-v06-aace-and-product-architecture.md#m3-wave2)分别验证语言修复、Linux 独立窗、A2R 整包、独立 RQHost、系统与用户软件恢复。其中五份语言计划已归档。[W3 语言线](design/strategy/v06-m3-wave3-language.md)以 1362～1369 验证函数组合、模块全局与标准库，可与平台验收并行。W3 完成 [Counter 与 Notes 四格](design/strategy/v06-m3-delivery-roadmap.md#wave-3)后再扩面，最后按[同版候选](design/strategy/v06-m3-delivery-roadmap.md#wave-6)联合验收。
 
 <a id="array-types"></a>
 

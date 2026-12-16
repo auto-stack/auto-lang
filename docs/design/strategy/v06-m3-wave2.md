@@ -1,6 +1,6 @@
 # v0.6 联合 M3 · Wave 2 实施路线
 
-2026-12-16 · r1 · [M3 总路线](v06-m3-delivery-roadmap.md#wave-2)的第二波，设计见 [Design 78 §8](../78-v06-aace-and-product-architecture.md#m3-wave2) 和 [Linux 运行与交付](../../../../auto-ui/docs/design/autoui/m3-linux-runtime-and-delivery.md)。本波完成正式立项。十份新增 Plan 均为 drafting，另有一份在途计划按 r7 接续。下文命令和交接条件描述拟验收的行为，不代表执行成功。
+2026-12-16 · r2 · [M3 总路线](v06-m3-delivery-roadmap.md#wave-2)的第二波，设计见 [Design 78 §8](../78-v06-aace-and-product-architecture.md#m3-wave2) 和 [Linux 运行与交付](../../../../auto-ui/docs/design/autoui/m3-linux-runtime-and-delivery.md)。语言五项已归档，后续见 [W3 语言线](v06-m3-wave3-language.md)。平台与发行进度以各仓计划为准。下文保留启动顺序和验收条件。
 
 **目标**　消除 W1 已定位的语言错误，使开发者能在 Aunix 用 AV 调试，让用户能从只读安装目录运行预编译应用，并能将系统和用户软件分别恢复。W2 以 Counter 和最小服务样本验证各自路径。W3 才用真实产品完成公开入口组合、Notes 业务与首份集成镜像。
 
@@ -63,10 +63,10 @@ B03 需要语言侧处理生成缺陷时，先提取可重复的受检输入。�
 
 | 代号与正式计划 | 前置与隔离 | 退出条件 |
 |---|---|---|
-| D02 · 发行仓 PLAN-002，`auto-os-distro/docs/plans/002-m3-system-update-and-recovery.md` | 接 [OS-088 D01](../../../../auto-os/docs/plans/088-autonix-software-baseline.md) 的同版安装证据，逐条核 I01～I05。只在有归属的独立测试机操作，下载与构建故障另隔离 | U01 更新后，R01～03 分别核运行中回退、引导回退、配置源恢复及用户数据。F01、F02 核失败后的真实状态和旧 ISO 完整性。最终包由 J02 重验 |
+| D02 · 发行仓 PLAN-002，`auto-os-distro/docs/plans/002-m3-system-update-and-recovery.md` | 接 [OS-088 D01](../../../../auto-os/docs/plans/archive/088-autonix-software-baseline.md) 的同版安装证据，逐条核 I01～I05。只在有归属的独立测试机操作，下载与构建故障另隔离 | U01 更新后，R01～03 分别核运行中回退、引导回退、配置源恢复及用户数据。F01、F02 核失败后的真实状态和旧 ISO 完整性。最终包由 J02 重验 |
 | D03 · [Man-006 r7](../../../../auto-man/docs/plans/006-install-cli-and-nix-provider.md#m3-d03) | 原计划 executing 2/9，保留 T-02、T-04。T-01 先只读核实际目录。真实 Nix 写入依赖 D01 专用目标、可写用户项与两个固定版本 | 只写隔离用户的专用 profile。预装项只读，验证安装、更新、卸载、幂等、过期计划和中断恢复。D05 复用同一后台和任务结果 |
 
-发行仓在独立根 `E:/AutoOS/src/auto-os-distro`，从该仓 `ROADMAP.md#m3-d02` 进入正文。OS-088 的在途目录使用 `schema_version=autonix.software-catalog/v1` 与 `entries`，Man 现有入口读取 `schema=auto-install-catalog/1` 与 `items`。两方都指向 `/etc/autonix/software-catalog.json`。先用真实导出核版本、角色和内容差异，再按 006 §5.4 适配。目录条目不等于用户软件安装记录，D01 的只读导出也不赋予写权限。缺受管用户项时保留真实安装未验。
+发行仓在独立根 `E:/AutoOS/src/auto-os-distro`，从该仓 `ROADMAP.md#m3-d02` 进入正文。OS-088 交付的目录使用 `schema_version=autonix.software-catalog/v1` 与 `entries`，Man 现有入口读取 `schema=auto-install-catalog/1` 与 `items`。两方都指向 `/etc/autonix/software-catalog.json`。先用真实导出核版本、角色和内容差异，再按 006 §5.4 适配。目录条目不等于用户软件安装记录，D01 的只读导出也不赋予写权限。缺受管用户项时保留真实安装未验。
 
 **写入顺序**　D01 先交出目录和镜像配置。发行仓 002 与 Man-006 涉及同一模块时串行采用，系统代际变化不得污染用户安装测试。Man 的 `cli_spec.rs`、`main.rs` 涉及 B05、D03 时先约定同一基线，由修改者交回后再继续。B05 的应用包清单、D01 的系统目录和 D03 的用户软件状态保持各自用途。
 

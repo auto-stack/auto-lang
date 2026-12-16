@@ -1,25 +1,25 @@
 # v0.6 联合 M3 · ACE 语言稳定化与 Aunix 第一代发行
 
-2026-12-16 · r2 · W1 五项已归档，D01 在执行，[W2 已正式立项](v06-m3-wave2.md)。承接[版本路线](../../roadmap-v0.6.md#v06-m3)与 [Design 78 §7](../78-v06-aace-and-product-architecture.md#m3-aunix)。本页维护联合 M3 分工与依赖，具体执行状态以各仓正式 Plan 为准。
+2026-12-16 · r3 · W1 六项已归档，[W2 语言五项](v06-m3-wave2.md#language)已交付，[W3 语言八项](v06-m3-wave3-language.md)已立项。承接[版本路线](../../roadmap-v0.6.md#v06-m3)与 [Design 78 §7](../78-v06-aace-and-product-architecture.md#m3-aunix)。本页维护联合 M3 分工与依赖，具体执行状态以各仓正式 Plan 为准。
 
 **交付目标**　用户从空白测试盘安装 Aunix，拔掉安装介质后能登录、输入中文、打开应用、保存数据、更新并回退。开发者用 AV 调试同一份 Auto 源，用户安装用 ACE A2R 预编译的应用。AC Native 先做同源对照。语言团队交出 AV、直接 AC、A2R 的实测能力矩阵，以及 M4～M7 可沿用的用例与差距表。
 
 ## 1. 排期与计数
 
-**6 个 Wave，主线 38 项，选配最多再排 3 项。** W2 把 A04、A05 细分为五份计划，其余波次计数不变。首发范围按 [OS-098](../../../../auto-os/docs/specs/release/m3-release-app-scope.md) 冻结为 Notes、Explorer、AutoTerm、Launcher、Settings，Counter 独立作为平台样本。代号仅标识本路线内的分工，跨仓计划归主责仓，协作仓核本仓改动与验收。
+**6 个 Wave，主线 44 项，选配最多再排 3 项。** W2 把 A04、A05 细分为五份计划，W3 把 A06、A07 细分为八份计划，新增六个独立验收单元。首发范围按 [OS-098](../../../../auto-os/docs/specs/release/m3-release-app-scope.md) 冻结为 Notes、Explorer、AutoTerm、Launcher、Settings，Counter 独立作为平台样本。代号仅标识本路线内的分工，跨仓计划归主责仓，协作仓核本仓改动与验收。
 
 | Wave | 建议计划数 | 核心交付 | 决定下一步的实测结果 |
 |---|---:|---|---|
 | [W1](#wave-1) | 6 | 语言、自举、应用、宿主和安装基线 | 有实际分母、启动路径和可重建的目标机 |
 | [W2](#wave-2) | 11 | [三端首批修复](v06-m3-wave2.md)，Linux 编译、宿主、安装与恢复 | 在目标机能区别 AV 与真实 A2R，RQ 可以独立联通 |
-| [W3](#wave-3) | 7 | 首批两款应用与首份集成镜像 | Counter 和 Notes 各两种窗口模式，开发、发行分别有证据 |
+| [W3](#wave-3) | 13 | 语言组合与标准库、首批应用与首份集成镜像 | A06/A07 按适用后端交付，Counter 和 Notes 各两种窗口模式，开发、发行分别有证据 |
 | [W4](#wave-4) | 8 | 四款系统应用与软件管理 | 可从启动器打开文件、进入终端、改设置和管理软件 |
 | [W5](#wave-5) | 3 + 选配 0～3 | 语义差异收口、Native 对照、发行候选 | 必做项有明确结果，包、服务和系统可以一起冻结 |
 | [W6](#wave-6) | 3 | 语言、安装、跨仓同版联验 | 候选已落主，独立复审通过，M4 可接件 |
 
-- 纵向核算为 A 语言 12、B 平台 10、C 应用 7、D 发行 6、J 联验 3。W1、W2 合计 17 项已有正式编号，各自状态见计划原文。W3～W6 的 21 项含已有 Man-007。选配 C08～C10 另计。
+- 纵向核算为 A 语言 18、B 平台 10、C 应用 7、D 发行 6、J 联验 3。W1、W2 合计 17 项已有正式编号，各自状态见计划原文。W3～W6 的 27 项含语言 1362～1369 和已有 Man-007。选配 C08～C10 另计。
 - 计划数是排期估算。跨仓独立写入若需要分别立项，在父行下挂接实际编号并更新总数。新发现的产品缺陷由原仓按根因拆修，不能为了固定计划总数合并无关改动。首发清单有变化时同步更新 C、D、J 的分母。
-- **开工条件**　各波次按实际授权与依赖推进。核对主线采用提交及 Q1 最终结论，分别记录正确性、热测耗时和准备时间。普通 ACE 四组热测目标 300 秒，日常 60 秒。Q1 的在途数字不作完成证明。既有独立计划保持原授权与状态。
+- **开工条件**　各波次按实际授权与依赖推进。核对主线采用提交及 Q1 最终结论，分别记录正确性、热测耗时和准备时间。普通 ACE 四组热测目标 300 秒，日常 60 秒。[Q1 收尾](../../reports/q1-tests.md)记录 ACE 热测 756.815 秒，超出目标 456.815 秒，不阻塞 M3。既有独立计划保持原授权与状态。
 - **并行规则**　按表内依赖启动。可在上游交付明确的阶段结果后先做不冲突的工作，无需整波等待。公共语料、宿主入口、清单与镜像配置各指定一位写入者。候选跨仓采用前核对提交与依赖锁，输入变化时重验受影响项。验收有先后依赖的任务不可用并行开发代替签收。
 
 ### 最早可以并行的工作
@@ -76,7 +76,7 @@ Linux 基线采用 x86-64、NixOS、COSMIC/Wayland。Auto 目标程序在 Window
 | C01 | auto-os · [OS-098 冻结首发范围](../../../../auto-os/docs/plans/archive/098-m3-release-scope-freeze.md) | **已完成（archived `8a7cb8c`，规范 [m3-release-app-scope.md](../../../../auto-os/docs/specs/release/m3-release-app-scope.md)）**：核全量 29 manifest 条目（去重 28 产品）、只读子模块 gate 与各 `pac.at`；锁定分母：Counter（平台样本 1）+ 首发必做 5 应用（Notes、Explorer、AutoTerm、Launcher、Settings）+ 选配 C08～C10 + D01 COSMIC 留用软件 | 每个应用有首发、候选或留用原软件的结论，列数据兼容、动作、失败预期和责任仓。Counter 是平台样本，单列于发行应用数之外 |
 | D01 | auto-os 与发行仓 · ✅ 已归档 · [OS-088 r3（已归档）](../../../../auto-os/docs/plans/archive/088-autonix-software-baseline.md) | **已完成**（`auto-os-distro` `47481ad03e` / 合入 `20de5c4`，ISO SHA-256 `629564db20`，`AUNIX_26_05_X86_64`）：交付 50 项单源软件目录、只读 `autonix-software` CLI、GStreamer 系统插件路径与 Fcitx5 `keyboard-us` + `pinyin` 默认配置；`check-config.sh`、`nix flake check`、`test-config.py` 23/23、`test-software-catalog.py` 12/12、`test-installer.py` 4/4 及 Pre-ISO GStreamer 烟测全绿 | 已完成独立 60 GiB 空白盘 Calamares 安装、断 ISO 硬盘启动、无自动登录 `aunixtest` 登录、SSH/Bash/vim/Live 隔离/CLI、`Loupe`/`COSMIC Reader`/`COSMIC Player`（WAV+AVI 开箱播放）/`File Roller` 鼠标解压/`COSMIC Edit` + Fcitx5 `你好` UTF-8/`Orca` 默认关/禁睡与 EN+ZH 锁屏密码解锁全量实测；向 `D02` 交已覆盖的 M1-I01～I05，向 `D03` 交 50 项只读清单 |
 
-**转入 W2**　A01～A03、B01、C01 已交接。D01 保留原执行计划。W2 可先做独立的语言、工具和协议工作，真实安装验收按 D01 提供的目标与目录推进。
+**转入 W2**　A01～A03、B01、C01、D01 已交接。安装态验收按 D01 实际目标与目录推进。
 
 <a id="wave-2"></a>
 
@@ -90,7 +90,7 @@ Linux 基线采用 x86-64、NixOS、COSMIC/Wayland。Auto 目标程序在 Window
 | A04b | auto-lang · [1358 基础语义（已归档）](../../plans/archive/1358-m3-scalar-expression-and-text-boundaries.md) | A04a。补表达式、控制流、位宽、浮点与文本 | 同源求值顺序、结果及失败边界有实证（`a46611a9b2`，`+57` 项三端实证；`guarded_fdemote` 溢出修复） |
 | A04c | auto-lang · [1359 数组与切片（已归档）](../../plans/archive/1359-m3-array-slice-and-store-parity.md) | 先独立修旧材料路径，后接 A04a、A04b 的语料 | 长度、诊断、只读边界与恢复不退化（`91909b8f06` 隔离旧路径 + `93a04c7f51` 字面量 push/AGE `source.array-size`/Store 恢复/A2C 受控拒绝/`+32` 检查，`verify_1359.py` `24/24` + `5/5` 负控通过；关闭 `D-1348-01/02/03/05/06`） |
 | A05a | auto-lang · [1360 借用与移动（已归档）](../../plans/archive/1360-m3-a2r-borrows-and-moves.md) | A01、A03。接收 A04c 的共享文件 | 嵌套行实跑通过，非法移后再读受控拒绝，切片逃逸诊断准确（✅ **已交付归档** `96a87a0788`：闭合 `D-1346-03`/`04` 与 `D-1347-04`，`+1` 070 `a2r`，`plan1346_dynamic_array_a2r` 8/8 + `plan1347_readonly_slices` 24/24，10 倍数 `cargo t all` 34/35 + `auto-media-core` 隔离重放 62/62 PASS） |
-| A05b | auto-lang · [1361 异步捕获](../../plans/1361-m3-a2r-owned-async-captures.md) | A01、A03。先复现 E0382，接 A05a 的移动接口 | 拥有捕获的真实 Rust 产物、等待、清理与失败反例成立 |
+| A05b | auto-lang · [1361 异步捕获（已归档）](../../plans/archive/1361-m3-a2r-owned-async-captures.md) | A01、A03。先复现 E0382，接 A05a 的移动接口 | 拥有捕获的真实 Rust 产物、等待、清理与失败反例成立 |
 | B02 | auto-ui · [UI-250 AV 独立窗](../../../../auto-ui/docs/plans/250-m3-linux-av-window.md) | B01。交叉构建 Linux 开发工具与运行库，对接 Wayland 事件、键盘、窗口和 AV 会话 | 目标机实际输入改变状态，重开与双实例互不污染，关闭后清退。保留无显示环境或错误平台的明确失败 |
 | B03 | auto-ui 与 auto-lang · [UI-251 受检 A2R 预编译](../../../../auto-ui/docs/plans/251-m3-a2r-linux-app-package.md) | B01。打通 Linux 目标生成、链接、整包装载，将视图、事件、绑定所需单元图和服务预制，分离只读包与可写实例 | 在无工程源码、工具链和构建缓存的机器首次启动。逐动作核目标模块和状态，区分视图、事件与后台服务。缺件、错架构、错摘要各受控失败，实际执行身份与包一致。不能靠手改生成 Rust 通过 |
 | B04 | auto-ui 与 auto-os · [UI-252 Unix RQHost](../../../../auto-ui/docs/plans/252-m3-unix-rqhost.md) | B01。核 Unix 传输、共享映射、端点归属、输入转发、断连和多实例 | 真客户端可绘制、收输入和退出。端点占用可诊断，宿主退出后旧实例不可误投，重启可再连 |
@@ -102,19 +102,27 @@ Linux 基线采用 x86-64、NixOS、COSMIC/Wayland。Auto 目标程序在 Window
 
 <a id="wave-3"></a>
 
-### W3 · 七项集成验证，完成首批应用四格
+### W3 · 语言八项与平台、应用、镜像五项
+
+[A06、A07 的并行顺序和交接](v06-m3-wave3-language.md)按 [Design 78 §9](../78-v06-aace-and-product-architecture.md#m3-wave3-language) 执行。A06、A07 在后续依赖中分别指下列四个子项，独立语言工作无须等待 Aunix 桌面验收。
 
 | 代号 | 主责与计划 | 依赖及工作 | 交付与验收 |
 |---|---|---|---|
-| A06 | auto-lang · 复杂表达式与调用 | A01、A04。补作用域、返回类型推导、默认参数、递归、泛型多约束、闭包捕获、编译期错误 | 同源合法组合可执行，近邻错误在正确阶段定位。普通调用与 AGE 事件中的差异交 M4，现有承诺内的问题在 M3 修复 |
-| A07 | auto-lang · 模块、全局与标准库 | A01、A04。按公开模块核导入、初始化次序、可见性、跨包身份、JSON/CSV、文件与网络差异 | 回放同名包、跨模块状态、初始化失败、私有访问及平台操作。按 [1262](../../plans/archive/1262-ace-linux-language-modules-globals.md) 单列 9 个 A2R 边界，先判适用性再改实现 |
+| A06a | auto-lang · [1362 作用域、返回推导与递归](../../plans/1362-m3-scope-return-and-recursion.md) | A01、A04，复用 1080、1081。 | 显式与推导签名相符，递归和互递归可执行，无解时有界拒绝 |
+| A06b | auto-lang · [1363 默认实参与高阶闭包](../../plans/1363-m3-call-defaults-and-closures.md) | A01、A04，接 A06a 的签名对照。 | 实参顺序和次数、捕获隔离、非法逃逸及环境回收可观察 |
+| A06c | auto-lang · [1364 泛型约束组合与分派](../../plans/1364-m3-generic-constraint-composition.md) | A01、A04，接 A06a、A07a 的组合样本。 | 缺任一约束可辨，具体实例和方法不串用。语法扩展另行裁定 |
+| A06d | auto-lang · [1365 编译期错误与预算](../../plans/1365-m3-comptime-diagnostics-and-budgets.md) | A01、A04，以 1091 现有实例先行。 | 选中路径、能力拒绝、预算、源位置和修正重试符合合同 |
+| A07a | auto-lang · [1366 包身份与可见性](../../plans/1366-m3-package-identity-and-visibility.md) | A01、A04，复核 D-1347-01/02。 | 同名包隔离，私有声明不越界，跨包调用与真实四端旧例对账 |
+| A07b | auto-lang · [1367 全局初始化与所有权](../../plans/1367-m3-global-initialization-and-ownership.md) | A07a 的包图与 [1262](../../plans/archive/1262-ace-linux-language-modules-globals.md) 边界。 | 初始化顺序和失败回收可验，13 条 AC 跳过与 9 条 A2R 未声明分别处理 |
+| A07c | auto-lang · [1368 公开标准库与 JSON、CSV](../../plans/1368-m3-stdlib-surface-and-json-csv.md) | A01、A04。清点可先行，跨包复验接 A07a。 | 按公开名核实现和真实消费者，JSON/CSV 数值、字节和拒绝可复现 |
+| A07d | auto-lang · [1369 文件和网络的平台行为](../../plans/1369-m3-stdlib-file-and-network-parity.md) | A07c 的公开模块清单。 | 文件失败保旧、真实回环分帧和回收有平台证据 |
 | B06 | auto-ui · 桌面输入与文件服务 | B02、B04。两种窗口上验证字体、中文输入法、焦点、剪贴板、拖放、文件对话框 | 实测组合、取消、提交、切窗、复制粘贴、选取与取消。文件对话框必须返回真实路径，截图不足以确认成功 |
 | B07 | auto-man、auto-ui 与 auto-os · 公开入口联调 | B02～B05。通过选定入口将 AV、A2R 分别接到独立窗及 RQHost。核对前后端实际装配 | 最小组件四种路径都能追到事件执行者。无效参数、未提供模块、重复实例、失联均有预期，Windows 原有公开入口回归通过 |
 | D04 | 发行仓 · 首份应用集成镜像 | D01、B05、B07。装入运行库、宿主、启动器入口和 Counter、Notes 的预编译包及其实际服务。开发工具按开发配置另装 | 空盘安装后从菜单启动，可核对清单和产物。把安装态交 C02、C03，应用变更按采用提交重打包 |
 | C02 | auto-os · Counter 全路径 | C01、B07、D04。先用最小交互排除宿主与部署错误 | 按 §2.2 分窗、分后端记录实际计数序列、键盘激活、焦点、实例隔离、重开和进程回收 |
 | C03 | auto-notes 与 auto-os · Notes 全路径 | C01、B06、B07、D04。[应用声明](../../../../auto-os/apps/auto-notes/pac.at) 默认 Vue 和 Rust API。显式核对预编译的多单元受检入口、资源服务与实际调用，避免误验默认路径 | 按 §2.2 验中文、搜索、保存失败、再试、重开与恢复。同步核上传或资源入口、关闭后文件和端点释放 |
 
-**退出判断**　同一候选上逐格留存真实业务、执行后端和清理证据。记录同源构建时间、包大小、首帧、首次交互与峰值内存，分别列出 AV 开发和 A2R 安装态的可比项，供 M8 重验。若 Notes 失败，先在 Counter 或最小用例定位共享问题，再由原应用重验。任何需要改公共启动、装载或存储路径的修复，都重放受影响的已通过格。首批未通前，下一批只做独立能力准备。
+**退出判断**　语言线按八案分别核验成功、拒绝、实际消费者和剩余差异，向 A08、A09 交接。应用线在同一候选上逐格留存真实业务、执行后端和清理证据。记录同源构建时间、包大小、首帧、首次交互与峰值内存，分别列出 AV 开发和 A2R 安装态的可比项，供 M8 重验。若 Notes 失败，先在 Counter 或最小用例定位共享问题，再由原应用重验。任何需要改公共启动、装载或存储路径的修复，都重放受影响的已通过格。首批未通前，下一批只做独立能力准备。
 
 <a id="wave-4"></a>
 
@@ -170,8 +178,8 @@ Linux 基线采用 x86-64、NixOS、COSMIC/Wayland。Auto 目标程序在 Window
 | 宿主 | [AV 实窗测试](../../../../auto-ui/crates/auto-ui-runtime/tests/ace_node_desktop.rs)、[A2R 模块](../../../../auto-ui/crates/auto-ui-runtime/src/ui/ace_a2r_guest.rs)、[桌面装配](../../../../auto-os/host/desktop/src/ace_host.rs) | 先查 Windows 条件、隐式编译、目录写入、路径后缀和实际发现数。Linux 需要真实 Wayland 输入和目标进程证据 |
 | 应用 | [Linux 分期研究](../../../../auto-os/docs/research/apps/linux-mvp-priorities.md)、[Counter 旧验收器](../../../../auto-os/scripts/tests/verify_linux_counter.py)及应用各自的业务测试 | 旧验收器只能核对记录。每项都要实际启动、输入、观察和回收，跨仓修复回原应用复验 |
 | 发行 | 发行仓 `scripts/check-config.sh`、`scripts/test-installer.py`、`scripts/build-iso.sh`、`docs/verification/M1-CHECKLIST.md` | 测试盘与用户环境隔离。脚本检查、Live 运行和目标机验证分开记。品牌预览不得替代空盘与恢复 |
-| 并行专项 | [ROS2 SDK](ros2-sdk-delivery-roadmap.md) | 1339～1345 已归档。1018 → 1019 可与 M3 并行，1011 等 Linux UI 与真实对端，1012 等 Aunix 候选和 ARM64 实板。四份计划不计入上述 38 项，M8、M13 和最终联验按专项交接 |
+| 并行专项 | [ROS2 SDK](ros2-sdk-delivery-roadmap.md) | 1339～1345 已归档。1018 → 1019 可与 M3 并行，1011 等 Linux UI 与真实对端，1012 等 Aunix 候选和 ARM64 实板。四份计划不计入上述 44 项，M8、M13 和最终联验按专项交接 |
 
-**从本页进入正式计划**　W1 和 W2 已有正式入口。后续每项在开工前写清被测提交、依赖、可重复命令、正反例、应用或平台边界和失败回流。Lang 仓各计划独立工作树，证据登记在专属 `D:/autostack/plan-artifacts/plan-<NNN>/`。实施、独立复审、合并按各仓流程进行。
+**从本页进入正式计划**　W1、W2 和 W3 语言线已有正式入口。后续每项在开工前写清被测提交、依赖、可重复命令、正反例、应用或平台边界和失败回流。Lang 仓各计划独立工作树，证据登记在专属 `D:/autostack/plan-artifacts/plan-<NNN>/`。实施、独立复审、合并按各仓流程进行。
 
 **验证节奏**　开发按实际修改选择完整职责组与必要消费者，公共用例由原入口重放。语言仓里程碑在主检出按批量台账单实例运行 `cargo t all`，另外核对 ACE 常规组与全量未覆盖的必做项。正式性能、图形全量分别安排独占窗口，不附加到每个 Plan。首败、排除、未执行和复验分列，保留准备、发现、执行和清理用时。归档时把必要结论与可复验输入写回正式计划，清理本计划材料，最终发行物按发行仓流程保存。
