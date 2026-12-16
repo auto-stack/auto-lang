@@ -45,10 +45,10 @@
 
 | 代号与正式计划 | 唯一负责的修改 | 提供给下游的实物或接口 |
 |---|---|---|
-| B02 · [UI-250](../../../../auto-ui/docs/plans/250-m3-linux-av-window.md) | AV 工具、预制 ui980、独立窗口、受检 AV 会话到 RQ 的调用端 | T-03 交真实 AV 窗口。T-04 接 B04 的客户端约定，T-05 后交回 `ace_node_desktop.rs` 供 B03 调整动态 guest |
-| B03 · [UI-251](../../../../auto-ui/docs/plans/251-m3-a2r-linux-app-package.md) | 受检发射到整包 ELF、清单、XDG、服务和启动样本，另核 Linux 开发 guest | T-04 交可直接在无源码、无 Cargo/rustc、无构建缓存的只读安装目录运行的 Counter 包。独立窗先过，RQ 交 B04。T-05 动态模块另验，不取代整包 |
-| B04 · [UI-252](../../../../auto-ui/docs/plans/252-m3-unix-rqhost.md) | Unix 传输、共享映射、客户端、独立 RQHost、生命周期 | T-01 先给 B02 接口，T-02/03 建连接。T-04 接真实 AV 会话与 B03 首包，实测输入、双实例、断连退出与重开 |
-| B05 · [OS-099](../../../../auto-os/docs/plans/099-m3-linux-launch-and-package-consumption.md) | OS 的安装入口和包核对、Man 的公开参数与工具委托 | T-01 与 B03 共用包样本。T-04 接 D01 和 B03，RQ 加 B04。T-05 接 B02、B04。向 B07 交真实菜单、命令、进程树和事件记录 |
+| B02 · ✅ [UI-250（已归档）](../../../../auto-ui/docs/plans/archive/250-m3-linux-av-window.md) | AV 工具、预制 ui980、独立窗口、受检 AV 会话到 RQ 的调用端 | **已归档**（`e994eb38` / `ba049c01`，规范 [linux-av-session.md](../../../../auto-ui/docs/specs/runtime/linux-av-session.md)）：Aunix 实测 `independent|rq` 交互 `0->2->0` 与失败关闭 |
+| B03 · ✅ [UI-251（已归档）](../../../../auto-ui/docs/plans/archive/251-m3-a2r-linux-app-package.md) | 受检发射到整包 ELF、清单、XDG、服务和启动样本，另核 Linux 开发 guest | **已归档**（`826e74fd` / `35ed9c39`，规范 [linux-a2r-app-package.md](../../../../auto-ui/docs/specs/runtime/linux-a2r-app-package.md)）：`counter`/`inc2`/`service-counter` 只读空 HOME 实过，`plan251_linux_a2r_guest` `.131` 3/3 |
+| B04 · ✅ [UI-252（已归档）](../../../../auto-ui/docs/plans/archive/252-m3-unix-rqhost.md) | Unix 传输、共享映射、客户端、独立 RQHost、生命周期 | **已归档**（`bba9adc8` / `30035fa1`，规范 [rq-execution-input-and-host-services.md](../../../../auto-ui/docs/specs/runtime/rq-execution-input-and-host-services.md) §7）：`auto-rqhost` 并发宿双客户端、重复退出 `0`、`SIGTERM` 回收恢复通过 |
+| B05 · ✅ [OS-099（已归档）](../../../../auto-os/docs/plans/archive/099-m3-linux-launch-and-package-consumption.md) | OS 的安装入口和包核对、Man 的公开参数与工具委托 | **已归档**（OS `2c69958a` / `0d30af3`，Man `9dfb24a1`，规范 [linux-app-launch.md](../../../../auto-os/docs/specs/release/linux-app-launch.md) & [linux-av-window.md](../../../../auto-man/docs/specs/cli/linux-av-window.md)）：`ui-desktop` `independent|rq` 与 `--av-window` 全过 |
 
 ### 两个须在编码前对齐的接口
 
@@ -63,8 +63,8 @@ B03 需要语言侧处理生成缺陷时，先提取可重复的受检输入。�
 
 | 代号与正式计划 | 前置与隔离 | 退出条件 |
 |---|---|---|
-| D02 · 发行仓 PLAN-002，`auto-os-distro/docs/plans/002-m3-system-update-and-recovery.md` | 接 [OS-088 D01](../../../../auto-os/docs/plans/archive/088-autonix-software-baseline.md) 的同版安装证据，逐条核 I01～I05。只在有归属的独立测试机操作，下载与构建故障另隔离 | U01 更新后，R01～03 分别核运行中回退、引导回退、配置源恢复及用户数据。F01、F02 核失败后的真实状态和旧 ISO 完整性。最终包由 J02 重验 |
-| D03 · [Man-006 r7](../../../../auto-man/docs/plans/006-install-cli-and-nix-provider.md#m3-d03) | 原计划 executing 2/9，保留 T-02、T-04。T-01 先只读核实际目录。真实 Nix 写入依赖 D01 专用目标、可写用户项与两个固定版本 | 只写隔离用户的专用 profile。预装项只读，验证安装、更新、卸载、幂等、过期计划和中断恢复。D05 复用同一后台和任务结果 |
+| D02 · ✅ 发行仓 [PLAN-002（已归档）](file:///E:/AutoOS/src/auto-os-distro/docs/plans/archive/002-m3-system-update-and-recovery.md) | 接 [OS-088 D01](../../../../auto-os/docs/plans/archive/088-autonix-software-baseline.md) 同版镜像（`629564db...`），逐条核 I01～I05 | **已归档**（`9e56e046` / `afe986fd`，复审 [002-system-update-and-recovery.md](file:///E:/AutoOS/src/auto-os-distro/docs/reviews/002-system-update-and-recovery.md)）：`I01..I05`/`U01`/`R02`/`R03`/`F01`/`F02` 全过；`R01` `--flake` 通过（裸 `--rollback` 退出 `1` 记债、`INSTALL.zh-CN.txt` L39 已更新） |
+| D03 · ✅ [Man-006 r7（已归档）](../../../../auto-man/docs/plans/archived/006-install-cli-and-nix-provider.md#m3-d03) | 接 D01 `/etc/autonix/software-catalog.json` 50 项只读目录 | **已归档**（`2aba94e2` / `d3fd8481`，规范 `SD-01..03` 均已落盘）：`.131` Nix 2.34.9 用户 profile 全生命周期 + `.142` 默认目标目录发现与只读/系统拒绝全部通过 |
 
 发行仓在独立根 `E:/AutoOS/src/auto-os-distro`，从该仓 `ROADMAP.md#m3-d02` 进入正文。OS-088 交付的目录使用 `schema_version=autonix.software-catalog/v1` 与 `entries`，Man 现有入口读取 `schema=auto-install-catalog/1` 与 `items`。两方都指向 `/etc/autonix/software-catalog.json`。先用真实导出核版本、角色和内容差异，再按 006 §5.4 适配。目录条目不等于用户软件安装记录，D01 的只读导出也不赋予写权限。缺受管用户项时保留真实安装未验。
 
