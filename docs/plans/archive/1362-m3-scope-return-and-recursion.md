@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-av/language-parity.md, docs/specs/a
 new_spec_components: []
 touched_goals: [GOAL-001, GOAL-003]
 affects: [auto-av, auto-ac, auto-test-case]
-current_step: 6
+current_step: 7
 total_steps: 7
 ---
 
