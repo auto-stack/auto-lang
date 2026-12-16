@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1360
-status: drafting
+status: archived
 feature_name: M3 W2 A05a · A2R 嵌套行借用、记录移动与切片诊断
 author: [Codex]
 created_at: 2026-12-16
@@ -11,7 +11,7 @@ supersedes_spec_components: [docs/specs/auto-a2r/ordinary-language-and-stdlib.md
 new_spec_components: []
 touched_goals: [GOAL-001, GOAL-003]
 affects: [auto-a2r, auto-semantics, auto-test-case]
-current_step: 0
+current_step: 8
 total_steps: 8
 ---
 
@@ -99,18 +99,41 @@ cargo t @g --out "$P/frozen"
 
 确认后用 `D:/autostack/.wt/lang-1360/auto-lang`、`plan-1360-dev`，按仓规配 auto-down，不建链接。主检出维护此表，材料登记 owner、用途及在途状态。
 
-- [ ] T-01 · work · 接 A01/A03。核 §4 的基线、编译环境、双拼写首败、原 070 与逃逸错误，冻结 V-01～04 输入和预期。AC-01～03。
-- [ ] T-02 · work · 接 T-01。修 `lower_coll.rs` 的借入行实参，收紧 1346 worker 双拼写判据。V-01、AC-01。
-- [ ] T-03 · work · 接 T-02。核资源根失效和字段读，修复实际调用路径，补合法移动与合流对照。为拒绝路径直接匹配 lowering 的 Err，不能调用原 `emit` 成功助手让 panic 充当拒绝。将 `value:4` 仅留为修复前证据。交 1361 共用接口候选，无需等待整案归档。V-02/03、AC-02。
-- [ ] T-04 · work · 接 T-01 与 1359 共享层交接。在 `resolve.rs` 与 `plan1347_readonly_slices.rs` 收敛切片连带错误。V-04、AC-03。
-- [ ] T-05 · work · 接 T-02～04 与 1354 的语料版本。更新 070 说明及 A2R 检查，跑 §6，回查同源结果、规范和待修项。V-05、AC-04。
-- [ ] T-06 · review · 接 T-05。独立复查 AC-01～04，检查差异、用例选择、警告、格式及 `git diff --check`。AC-05。
-- [ ] T-07 · merge · 接 T-06 通过。复验冻结并集，合入，沉淀 SD-01～03、交 1361 与 A09，核批量触发条件并归档。AC-06。
-- [ ] T-08 · merge · 接 T-07。摘要折入 §9，核查和清理所有本计划输出，刷新登记。逐树经 wt-guard 确认 clean 后移除专树与分支。AC-06。
+- [✅] T-01 · work · 接 A01/A03。核 §4 的基线、编译环境、双拼写首败、原 070 与逃逸错误，冻结 V-01～04 输入和预期。AC-01～03。
+- [✅] T-02 · work · 接 T-01。修 `lower_coll.rs` 的借入行实参，收紧 1346 worker 双拼写判据。V-01、AC-01。
+- [✅] T-03 · work · 接 T-02。核资源根失效和字段读，修复实际调用路径，补合法移动与合流对照。为拒绝路径直接匹配 lowering 的 Err，不能调用原 `emit` 成功助手让 panic 充当拒绝。将 `value:4` 仅留为修复前证据。交 1361 共用接口候选，无需等待整案归档。V-02/03、AC-02。
+- [✅] T-04 · work · 接 T-01 与 1359 共享层交接。在 `resolve.rs` 与 `plan1347_readonly_slices.rs` 收敛切片连带错误。V-04、AC-03。
+- [✅] T-05 · work · 接 T-02～04 与 1354 的语料版本。更新 070 说明及 A2R 检查，跑 §6，回查同源结果、规范和待修项。V-05、AC-04。
+- [✅] T-06 · review · 接 T-05。独立复查 AC-01～04，检查差异、用例选择、警告、格式及 `git diff --check`。AC-05。
+- [✅] T-07 · merge · 接 T-06 通过。复验冻结并集，合入，沉淀 SD-01～03、交 1361 与 A09，核批量触发条件并归档。AC-06。
+- [✅] T-08 · merge · 接 T-07。摘要折入 §9，核查和清理所有本计划输出，刷新登记。逐树经 wt-guard 确认 clean 后移除专树与分支。AC-06。
 
 ## 9. 复审记录
 
 2026-12-16 · stage: new · PLAN-1360 r1 · outcome: pass · next: work（执行确认后）。只完成设计与静态核对，未跑构建或验证。执行时在此记录首败、修复、选例与排除、计时、退出码、产物和逐例回放。
+
+- **2026-12-16 · stage: work (T-01..T-05) · commit: `96a87a07883abd783ef3cfd40893e88ce32d3ab5` · outcome: pass**：
+  - **T-01 基线冻结**：基线 `e6d0ca5c15`，`rustc 1.98.0 (88d9e12ae 2026-08-18)`；`plan1346_dynamic_array_a2r`（6/6 PASS，确认修复前 `D-1346-03` 双拼写触发 rustc E0308 `&mut &A2xList<i32>` 且 `D-1346-04` 放行输出 `value:4`），`plan1347_readonly_slices`（23/23 PASS，`D-1347-04` `var t = s; t.len()` 报次生错误），三组 `case-*` `--prepare-only`（`456.456s`），`inventory-before.json` SHA-256 `BABD6D609ECB4054FD1C3894658A164FA3065DDEAD015D2505BBCE2B05F3CECF`（`2948 checks`）；`rg -n "plan-1348" crates/` 零代码命中，测试期间 `plan-1348/` 未被改写。
+  - **T-02（闭合 `D-1346-03` / `V-01`）**：`crates/a2x-rust/src/lower_coll.rs` 在 `ExprKind::Call` `shared_list_param` 对借入元素视图（`RExpr::Ref` / `ListGet`）经单次求值 `a2x_coll_list_alias` 共享句柄传 `&mut A2xList<E>`（非 `lang_channel` 走 `a2x_coll_list_clone`）；`crates/a2x-worker/tests/cases/plan1346_dynamic_array_a2r.rs` 收紧 `plan1346_a2r_borrowed_row_to_list_parameter_twin_agrees`（双拼写编译实跑 `value:24\n`）并新增 `plan1360_v01_borrowed_row_single_eval_post_live_two_rows_and_oob`（单次求值 `value:1247\n`、调用后宿主存活、双行同调、越界 `trap:ListIndex`）。
+  - **T-03（闭合 `D-1346-04` / `V-02`、`V-03`）**：`crates/a2x-rust/src/lower_coll.rs` 在 `ExprKind::Move` 对 `List`/`Array`/`StrOwned` 与 `record.resource` 资源记录禁克隆并必杀 `moved_locals`（纯标量非资源记录保克隆、`entry_language` 拒显式 `.move`）；在 `Call` 直接解构 `Move` 记 `consumed_names` 避免二次求值；在 `Stmt::Assign` 将复活移到 RHS 与 `!moved_locals` `replace_frees` 判定之后，并在 `FieldPath` 写已移动根时拒 `use-after-move`；在 `Stmt::If` 复用 `ace_a2x_core::semantic_view::block_always_terminates` 做早退感知的并集汇合。更新 `plan1346_a2r_moved_record_with_list_field_twin_agrees` 用 `lower_err` 直锁 `a2x.unsupported-expr` + `use-after-move`，并新增 `plan1360_v03_move_recovery_branches_and_scalar_records`（全恢复 `value:23\n`、双分支恢复 `value:31\n`、早退 `value:2\n`、单分支未恢复/未早退拒绝、`Scalar` 视图与 `.move` `a2x.ownership-required` 对照）。
+  - **T-04（闭合 `D-1347-04` / `V-04`）**：`crates/core/src/source/resolve.rs` 在 `var t = s` 报 `source.slice-escape` 后为 `t` 绑定恢复期切片标记以抑制次生 `.len()` 错报；`crates/core/tests/cases/plan1347_readonly_slices.rs` 新增 `plan1360_v04_slice_escape_suppresses_secondary_and_keeps_unrelated_errors` 验证单条 `source.slice-escape`（锚点仍在 `s`）、与 `missing_name` `source.undefined` 共存及邻例 `s.len()` 通过。
+  - **T-05（`V-05` / `SD-01`..`SD-03`）**：在 `07_collections/array-type-syntax.case.ad` Case `070`（`av.parity.1346.move-then-read-rejected`）更新说明并追加 `### Probe a2r`；完成 `SD-01`（`docs/specs/auto-a2r/ordinary-language-and-stdlib.md`）、`SD-02`（`docs/specs/auto-semantics/array-slices.md`）、`SD-03`（`docs/specs/auto-test-case/language-feature-matrix.md`）。
+  - **§6 五组整套与终态格式化后验证台账**：
+    - `cargo t ace-a2x ace-source case-av-language-parity case-ac-language-parity case-a2r-language-parity --prepare-only`（Preparation `413.844s`）+ `--out D:/autostack/plan-artifacts/plan-1360/frozen`（Driver `642.475s`）：
+      - `ace-a2x`（`197.251s`）：**PASS**（`705 executed / 705 selected`）。
+      - `ace-source`（`32.441s`）：**PASS**（`1416 executed / 1416 selected`）。
+      - `case-av-language-parity`（`115.782s`）：`702 PASS`、`2 ERROR`（既有环境 `py.float-args.1129.torch-lr-computed`、`py.reflected.1137.torch-both-sides`）、`346 SKIP`、`1899 NOT_RUN`。
+      - `case-ac-language-parity`（`171.59s`）：**PASS**（`589 PASS`、`0 FAIL`、`346 SKIP`、`2014 NOT_RUN`）。
+      - `case-a2r-language-parity`（`121.644s`）：`620 PASS`、`1 FAIL`（既有 W1/`PLAN-1361` 已知问题 `av.parity.1090.owned-capture`）、`346 SKIP`、`1982 NOT_RUN`。
+    - `verify_1360.py`（exit 0）：`inventory-before.json`（`2948`）-> `inventory-after.json` SHA-256 `F9557017C4291926219BC59C9A8D4F9B674B0397EC84A5BFFB0C7C849403F6DF`（`2949 checks`，`delta=+1` 为 `070 a2r` `RUN`）；`new_checks_passed=1/1`、`ownership_1086_passed=66`、`negative_controls_caught=5/5`。
+    - 终态格式化及无警告/调试残留检查后复跑：`rustfmt --check`（改动测试文件 exit 0）、`git diff --check`（exit 0）、改动文件零新增警告、零调试输出；`cargo test -p ace-a2x-worker --test conformance plan1346_dynamic_array_a2r`（`8 passed / 0 failed` in `5.08s`）、`cargo test -p ace-core --test conformance plan1347_readonly_slices`（`24 passed / 0 failed` in `0.13s`）。待 `T-06` 独立复审。
+- **2026-12-16 · stage: review (T-06) · commit: `96a87a07883abd783ef3cfd40893e88ce32d3ab5` · outcome: pass**：
+  - 独立复审确认 `V-01..V-05` 与 `AC-01..AC-05` 全部满足：`ff_ok=0`、`git diff e6d0ca5c15..HEAD --check` exit 0、`rustfmt --check`（改动测试文件）exit 0、改动文件零新增编译警告、零调试打印残留；`SD-01`..`SD-03` 落地并界定 W1 基线排除项（`av.parity.1090.owned-capture` -> `PLAN-1361`，`py.*torch*` 2 项环境错误），未削弱任何断言或借用旧路径。
+- **2026-12-16 · stage: merge & batch (T-07) · delivery_commit: `96a87a07883abd783ef3cfd40893e88ce32d3ab5` · outcome: pass**：
+  - `ff-merge` `plan-1360-dev` 合入 `master`（`96a87a0788`），交接 `PLAN-1361`（`A05b` 异步捕获）与 `A09`。
+  - 因 `PLAN-1360` 命中 10 倍数批量回归触发条件，在主检出单实例运行 `NEXTEST_TEST_THREADS=4 cargo t all --prepare-only`（Preparation `852.898s`，35 invocations）与 `--run-prepared`（wall `251.555s`，`results_sha256: 3b9ddb2a1bb1b9f1669a2e550abb49da1f0bcb1cde0ba5119f12e80ccaec5ab1`，`source_state: b924a837ae3c69a6b60ad555e2bc49527d83378036931ee197b9f5f058e00fb8`）：`34/35 PASS`（`1622` 原子项执行），仅未改动仓 `auto-media-core` 首跑 `image_pipeline::tests::bounded_teardown_real_owner_failure_still_reclaims`（`1.072s`）失败（61 passed / 1 failed / 2 skipped）；同 `source_state` 隔离重放 `cargo t auto-media-core` **PASS**（`62/62 executed / 0 failed / 2 skipped`，wall `7.452s`，`results_sha256: e381a92abb4e7d5f702d991f1ced53c8e84b00ffbc22c76a7f17957d97cad53c`）。按 AGENTS.md 分别保留首次红与隔离重放绿于 `docs/plans/.last-batch-regression.json` 并刷新至 `last_covered_plan_id: 1360`。
+- **2026-12-16 · stage: cleanup (T-08) · outcome: pass**：
+  - 在磁盘关闭 `docs/plans/KNOWN-DEBT-AND-RISKS.md` 的 `D-1346-03`、`D-1346-04`、`D-1347-04`（因 `master` 存在历史脏块未暂存/提交），更新 `v06-m3-delivery-roadmap.md` 与 `v06-m3-wave2.md` 并归档本计划至 `docs/plans/archive/1360-m3-a2r-borrows-and-moves.md`。逐树执行 `wt-guard.ps1` 确认 `D:/autostack/.wt/lang-1360/{auto-lang,auto-down}` 均 clean 后移除专树、分支与空组目录，删除 `D:/autostack/plan-artifacts/plan-1360`（含 `batch-all`，实测 `count=7230` 文件，`bytes=1105530255` 字节，无其他散落目录与保留项）并刷新 `.retention/policy.json`。
 
 ## 10. 待澄清事项
 
