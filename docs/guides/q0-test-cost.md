@@ -199,6 +199,56 @@ python -B scripts/test-governance/process_report.py "$P/p0-workspace/0" --out "$
 
 **后续线索**：另开进程画像，不作为上述完整预算样本。用同一受验归档定向联合执行 batch4、ABI revision churn、`scalar_semantics::full_corpus_true_chain`、`ac_native_suite_full_run_and_ledger_reconcile`、`k02_full_seam_sweep_every_injection_traps_clean_or_completes`，5/5 通过，944 个进程均有 I/O 计数。10,644,834,320 个逻辑读取字节中，后两例分别 4826.1、4219.7 MiB；44 个 ace-case-worker.exe 就占 4768.2 MiB。另测 ace-batch 12/12 通过，106 个进程中 12 个测试进程自身占 3172.8 MiB，88 个 worker/父工具占 250.2 MiB。两份画像的读写字节与 Job 对齐，其他操作数差 4240 / 294。下一步需要按工具身份校验、运行库加载及实际路径分别做读取归因；目前进程计数不能证明文件来源，不能靠路径、长度、时间戳缓存替代原内容校验。
 
+### Q1 文件读取和重复哈希
+
+2026-12-16，计量提交 `4af57b55fc`，优化提交 `ee8ee97ac8`。计量与验收共用原 ACE 四组、6 个 nextest 槽位、BLAS 单线程、正式工具配置。每轮完整执行前连续 6 次检查各专树 active 租约及批量测试进程，间隔 10 秒。
+
+#### 重测 125 GiB
+
+原收据只有 Job 逻辑读数 134,476,827,256 B，无法回填历史路径。新一轮打开 `AUTO_TEST_FILE_PROFILE=1` 和 `AUTO_TEST_PROCESS_PROFILE=1`，执行 `cargo t ace --out <独立目录>`。四组均通过，驱动 1251.253s，仅用于诊断。workspace 的 19,514 个进程均已计量，6,297 项全部匹配。进程读取合计与同轮 Job 一致，134,461,224,608 B（125.23 GiB，含管道等逻辑读取）。其中 3,804 次完整工具与运行库摘要读取按实际路径定位 108.28 GiB（86.47%），仍有 16.94 GiB 没有路径。外部链接器、cl、rustc 三类进程分别读了 7.87、1.62、0.06 GiB，不能据此反推其输入文件名。
+
+| workspace 文件及算法 | 实读次数 | 实读 GiB | 同进程重复 GiB | 读取累计 s | 读取和摘要累计 s |
+|---|---:|---:|---:|---:|---:|
+| rustup sysroot 的 rust-lld.exe / BLAKE3 | 706 | 74.58 | 19.75 | 19.50 | 39.72 |
+| prepared/…/tools/av/av-worker.exe / SHA-256 | 488 | 15.40 | 13.00 | 7.61 | 58.48 |
+| 同一 rust-lld.exe / SHA-256 | 57 | 6.02 | 1.16 | 2.15 | 12.60 |
+| runtime-release/ace_collections_runtime.lib / BLAKE3 | 479 | 3.00 | 1.67 | 0.87 | 1.83 |
+| prepared/…/tools/ac/ace-case-worker.exe / SHA-256 | 79 | 1.88 | 0 | 0.67 | 2.41 |
+| prepared/…/tools/a2x/a2x-worker.exe / SHA-256 | 54 | 1.35 | 1.07 | 1.37 | 4.95 |
+
+按完整路径、算法、摘要与字节数去重，重复 107.73 GiB，其中同进程 37.80 GiB。每个进程实例独立分片，PID 重用不合并。读取计时 38.65s，读取加摘要 132.44s。后者包含分配、循环等开销，扣除读取无法精确还原纯哈希 CPU。不同进程会重叠，累计秒数不能直接从整命令墙钟扣除。零分片只表明未观察到所覆盖的读取点，缓存命中、失败的部分读取和外部工具内部读取均未当作成功文件读入账。
+
+#### 复用条件与回退
+
+Windows 正常受验归档下的 ace-workspace、ace-adapters 和 ace-batch，只把工具收据绑定的 worker 以及本轮默认 sysroot 自动定位的链接器作为候选。驱动不传摘要。每次打开当前路径，首次从同一文件句柄以 64 KiB 分块计算，后续只在原句柄始终限制写入和删除、卷序列号与 128 位文件 ID、路径、算法全部一致时复用。每个进程最多保留 16 个句柄。参见 [CreateFileW 共享模式](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew) 和 [FILE_ID_INFO](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_id_info)。打不开受保护句柄或取不到身份则正常读取，失败不缓存。用户覆盖、可变运行库和跨进程不加入新复用。原五类 profile 及 mn 宿主的旧元数据 memo 对候选路径让路。用 `ACE_TEST_REHASH=1` 禁用本次新增的复用，保留原有缓存语义。
+
+同提交、同归档先禁用再开启复用，打开文件计量。每轮用例 ID 一致且子项核验通过。下列时间是运行阶段，未计发现、解包或构建。
+
+| 对照用例 | 关键文件实读次数 | Job 读 GiB | 运行 s |
+|---|---|---|---|
+| native suite 与 k02，2/2 | rust-lld BLAKE3 53 → 18，SHA-256 17 → 17 | 8.84 → 5.10 | 22.336 → 20.595 |
+| ace-batch，12/12 | av-worker SHA-256 84 → 10 | 3.35 → 0.42 | 19.952 → 16.329 |
+
+复核时在新目录开启 `AUTO_TEST_FILE_PROFILE=1`，按需叠加进程画像。对每组执行 `python -B scripts/test-governance/file_report.py <独立目录>/<组序号> --out <独立目录>/<组序号>/paths.json`。报告按路径和调用模块分列，保留未归因字节。发现截断记录或合计超过 Job 时拒绝输出。先看同进程重复量及对应累计耗时，再在关闭画像的同输入暖机命令中验证。原始绝对路径、分片和日志仅留在本地任务目录。
+
+#### 关闭画像的完整验收
+
+`cargo t ace --prepare-only` 为路径计量和优化版分别准备 1811.631s、2237.618s，不计入热测。使用 `python -B scripts/test-budget.py ace --state warm --baseline <上轮>/budget.json --out <新目录>`，退出码分别列 Cargo 与预算脚本。读量只统计各组运行 Job。整命令另含发现、驱动、核验与 Cargo 启动。
+
+| 样本 | workspace 发现 / 运行 s | workspace CPU s | workspace 读 GiB | 四组读 GiB | 整命令 s | 通过 / 失败 / 原排除 | 退出码 |
+|---|---:|---:|---:|---:|---:|---:|---|
+| 上轮 | 52.675 / 929.729 | 3141.109 | 125.24 | 129.40 | 1090.668 | 6686 / 0 / 32 | 0 / 1 |
+| 优化版首次 | 60.566 / 1445.344 | 3450.156 | 90.72 | 91.82 | 1623.035 | 6686 / 0 / 32 | 0 / 1 |
+| 优化版独立复测 | 68.874 / 1014.679 | 3385.641 | 90.12 | 91.26 | 1182.912 | 6685 / 1 / 32 | 1 / 1 |
+
+两轮与上轮逐组 ID、排除清单一致，未执行 0，子项核验有效。首轮 workspace 实读减少 34.52 GiB（27.56%），整命令反增 532.367s（48.81%），回退报警成立，超出 300s 预算 1323.035s。复测有失败，不能当作通过的预算样本。未调整 6 槽、原用例、截止、排除、平台或压力分类。
+
+首轮 workspace 用例累计时间由 4941.5 增至 7843.3s，复测 5330.6s。A2X worker、ABI 的 conformance 首轮分别多约 1018、631s，波动很大。对照从中选取 numeric 的 C 与 Rust true chain、scalar full corpus、record_text_release_941 四变体和 ABI revision churn，禁用和开启复用各 5/5 通过，运行 42.074 / 44.992s，均观察到 779 个进程（编译器与链接器 324 个），均无本轮已埋点的文件读取。现有对照不足以把整轮回退归因到具体原因。建议下一步先对这五项拆分外部工具创建、排队与退出等待，同时核对 AV 的用例成本。AV conformance 及其子进程在路径画像中使用 1282 CPU 秒。跨进程重复量需要独立的可验证身份方案。
+
+复测唯一失败为 `ac_a2r_hir::audit1034_ipc_03::hang_hits_exec_deadline_as_error`，与 [D-1141-01](../plans/KNOWN-DEBT-AND-RISKS.md) 症状相符。原 200ms 截止和清理断言满足，PID 文件读到 0 行。关闭复用后单例也首次失败，进程画像中实际启动 1 个 a2x-worker，存活 38.605ms、写入 0 B。随后同一归档开启、关闭复用分别通过，worker 存活 203.120 / 201.912ms，各写 11 B。两边均仅计算一次文件哈希，单例没有重复命中。无画像完整 ace-adapters 重放 129/129 通过，保留原失败及未关闭债务。
+
+附加验证包括固定组入口 129 项、路径报告 2 项、auto-tool-execution 54 项和摘要边界及替换 3 项。离线检查通过，仍有仓内存量编译警告。
+
 ### 防回退
 
 - 增加语言能力时，给涉及的完整职责组增加正例和反例。若它能独立捕获重要的系统性回归，在已有目标中挑选稳定代表加入 quick，注明原完整组。禁止为达标删掉慢例或降低压力样本。
