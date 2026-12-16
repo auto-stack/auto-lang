@@ -1,8 +1,8 @@
 # v0.6 M3 · Wave 3 语言线实施路线
 
-2026-12-17 · r2 · [M3 总表](v06-m3-delivery-roadmap.md#wave-3) · [W3 联合排期与下游输入](v06-m3-wave3.md#language) · [Design 78 §9](../78-v06-aace-and-product-architecture.md#m3-wave3-language) · [上一波](v06-m3-wave2.md#language)
+2026-12-17 · r3 · [M3 总表](v06-m3-delivery-roadmap.md#wave-3) · [W3 联合排期与下游输入](v06-m3-wave3.md#language) · [Design 78 §9](../78-v06-aace-and-product-architecture.md#m3-wave3-language) · [上一波](v06-m3-wave2.md#language)
 
-**进度**　2026-12-17：A06a（1362）已交付归档（交付 `8dba699e55` / 合入 `2ca8446686`；规范 [language-parity](../../specs/auto-av/language-parity.md) §6.6 与 [语言矩阵](../../specs/auto-test-case/language-feature-matrix.md)）。A06、A07 其余七案仍为草案；前置 A01、A04、A05 均已归档，语言线可继续启动。B06、B07、C02、C03、D04 仍按各仓依赖推进。语言单项通过不签收应用、镜像或 M3。
+**进度**　2026-12-17：A06a（1362）与 A06b（1363）已交付归档（A06a 交付 `8dba699e55` / 合入 `2ca8446686`；A06b 交付 `c3dffdbd20` / 合入 `44ef4ac473`；规范 [language-parity](../../specs/auto-av/language-parity.md) §6.6、[closure-environments](../../specs/auto-av/closure-environments.md) 与 [语言矩阵](../../specs/auto-test-case/language-feature-matrix.md)）。A06、A07 其余六案仍为草案；前置 A01、A04、A05 均已归档，语言线可继续启动。B06、B07、C02、C03、D04 仍按各仓依赖推进。语言单项通过不签收应用、镜像或 M3。
 
 ## 1. 拆分依据
 
@@ -13,7 +13,7 @@
 | 代号 | 正式计划 | 主责范围 | 阶段交接 |
 |---|---|---|---|
 | <a id="a06a"></a>A06a · ✅ 已归档 | [1362 作用域、返回推导与递归](../../plans/archive/1362-m3-scope-return-and-recursion.md)（交付 `8dba699e55` / 合入 `2ca8446686`） | `infer.rs` 的签名、脚本入口与递归对照；三端 14 新 Case/42 RUN 与 HIR/首诊断言 | 已交签名稳定对照给 1363、1364 |
-| <a id="a06b"></a>A06b | [1363 默认实参与高阶闭包](../../plans/1363-m3-call-defaults-and-closures.md) | `resolve.rs` 的实参补位、捕获与生命周期 | 接 1362 的签名对照，交 A08 同步捕获样本 |
+| <a id="a06b"></a>A06b · ✅ 已归档 | [1363 默认实参与高阶闭包](../../plans/archive/1363-m3-call-defaults-and-closures.md)（交付 `c3dffdbd20` / 合入 `44ef4ac473`） | `resolve.rs` 的实参补位、调用求值次数/顺序与高阶捕获生命周期；A2R Shared 多闭包共享单元 | 已交 A08 可复用的同步/共享捕获样本与具名边界 |
 | <a id="a06c"></a>A06c | [1364 泛型约束组合与分派](../../plans/1364-m3-generic-constraint-composition.md) | `cst/project.rs` 的约束投影、实例与方法选择 | 接 1362 的调用对照和 1366 的异包样本 |
 | <a id="a06d"></a>A06d | [1365 编译期错误与预算](../../plans/1365-m3-comptime-diagnostics-and-budgets.md) | 装配选择、CT 求值、能力撤销、预算与恢复 | 先用现有具体泛型，新增组合才接 1364 |
 | <a id="a07a"></a>A07a | [1366 包身份与可见性](../../plans/1366-m3-package-identity-and-visibility.md) | 包键、私有和重导出、双元素类型、公开 spec | 先交 1367 包图和 1368 工程原例，交 1364 异包样本 |
@@ -58,6 +58,6 @@
 
 **验证窗口**　开发先复现具名反例，按修改层补完整职责组。独立复审查真实生产者和消费者。合入前在冻结提交核受影响并集，同身份、同输入的有效证据可复用。三端公共组、四端旧债复验以及其他 Agent 的批量任务错峰。保留 [Q0/Q1 预算与用法](../../guides/q0-test-cost.md)。不把每份草案变成一次 `cargo t all`。按实际交付编号、里程碑与批量台账判断触发条件。
 
-**A06a 交付后的当前分母**　2026-12-17 在交付提交 `8dba699e55` 复算：47 个作者 Case 文件、786 个唯一 Case、2991 条声明检查（AV RUN 718、直接 AC RUN 603、A2R RUN 635；相对 §4 基面 +14 Case / +42 RUN）。`case-av-language-parity` 716 PASS / 2 ERROR / 346 SKIP / 1927 未选，`case-ac-language-parity` 603 PASS / 346 SKIP / 2042 未选，`case-a2r-language-parity` 635 PASS / 346 SKIP / 2010 未选；两条 AV ERROR 为既有 PyTorch 墙钟项，空闲隔离重放均 PASS（2.108 / 2.665s）。归档与清理证据见 [1362 §9](../../plans/archive/1362-m3-scope-return-and-recursion.md#9-复审记录)。
+**A06b 交付后的当前分母**　2026-12-17 在交付提交 `c3dffdbd20` 复算：47 个作者 Case 文件、800 个唯一 Case、3033 条声明检查（AV RUN 732、直接 AC RUN 617、A2R RUN 649；PLAN-1362 与 1363 各增 14 Case / +42 RUN）。`case-av-language-parity` 730 PASS / 2 ERROR / 346 SKIP / 1955 未选，`case-ac-language-parity` 617 PASS / 346 SKIP / 2070 未选，`case-a2r-language-parity` 649 PASS / 346 SKIP / 2038 未选；两条 AV ERROR 仍为既有 PyTorch 墙钟项，空闲隔离重放均 PASS（2.003 / 2.607s），横幅 FAIL 保留。默认/命名求值、同步借用/逃逸、高阶环境隔离、owned-text 成功/失败释放与共享可变标量（含 A2R bool 自引用 RHS 修复）三端/允许面均有最终实测；A2R owned-Borrow debt 与直接 AC Shared/Borrow 有限域拒绝不放宽。归档、复审、首红与清理证据见 [1363 §9](../../plans/archive/1363-m3-call-defaults-and-closures.md#9-复审记录)。
 
 **交出条件**　A06 与 A07 分别要求各自四案的承诺内失败闭合、已批准差异和未执行项有来源、实际消费者及采用提交可追溯。A08 接受泛型、同步捕获和资源失败的对照。A09 在同一候选复验三端与 AAC 增量。普通调用暴露的语言回归留在 M3，独属 AGE 事件的扩展交 M4。既有 931 金样漂移和 AV 的 Python 超时若在本轮遇到，逐项保留原结果并交原责任方，不扩大跳过。
