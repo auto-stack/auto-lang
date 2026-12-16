@@ -1,8 +1,8 @@
 # v0.6 M3 · Wave 3 语言线实施路线
 
-2026-12-16 · r1 · [M3 总表](v06-m3-delivery-roadmap.md#wave-3) · [W3 联合排期与下游输入](v06-m3-wave3.md#language) · [Design 78 §9](../78-v06-aace-and-product-architecture.md#m3-wave3-language) · [上一波](v06-m3-wave2.md#language)
+2026-12-17 · r2 · [M3 总表](v06-m3-delivery-roadmap.md#wave-3) · [W3 联合排期与下游输入](v06-m3-wave3.md#language) · [Design 78 §9](../78-v06-aace-and-product-architecture.md#m3-wave3-language) · [上一波](v06-m3-wave2.md#language)
 
-**立项状态**　A06、A07 共八份草案，尚未实施。前置 A01、A04、A05 均已归档，语言线可以独立启动。B06、B07、C02、C03、D04 仍按各仓依赖推进。语言单项通过不签收应用、镜像或 M3。
+**进度**　2026-12-17：A06a（1362）已交付归档（交付 `8dba699e55` / 合入 `2ca8446686`；规范 [language-parity](../../specs/auto-av/language-parity.md) §6.6 与 [语言矩阵](../../specs/auto-test-case/language-feature-matrix.md)）。A06、A07 其余七案仍为草案；前置 A01、A04、A05 均已归档，语言线可继续启动。B06、B07、C02、C03、D04 仍按各仓依赖推进。语言单项通过不签收应用、镜像或 M3。
 
 ## 1. 拆分依据
 
@@ -12,7 +12,7 @@
 
 | 代号 | 正式计划 | 主责范围 | 阶段交接 |
 |---|---|---|---|
-| <a id="a06a"></a>A06a | [1362 作用域、返回推导与递归](../../plans/1362-m3-scope-return-and-recursion.md) | `infer.rs` 的签名、脚本入口与递归对照 | 签名稳定后交 1363、1364 |
+| <a id="a06a"></a>A06a · ✅ 已归档 | [1362 作用域、返回推导与递归](../../plans/archive/1362-m3-scope-return-and-recursion.md)（交付 `8dba699e55` / 合入 `2ca8446686`） | `infer.rs` 的签名、脚本入口与递归对照；三端 14 新 Case/42 RUN 与 HIR/首诊断言 | 已交签名稳定对照给 1363、1364 |
 | <a id="a06b"></a>A06b | [1363 默认实参与高阶闭包](../../plans/1363-m3-call-defaults-and-closures.md) | `resolve.rs` 的实参补位、捕获与生命周期 | 接 1362 的签名对照，交 A08 同步捕获样本 |
 | <a id="a06c"></a>A06c | [1364 泛型约束组合与分派](../../plans/1364-m3-generic-constraint-composition.md) | `cst/project.rs` 的约束投影、实例与方法选择 | 接 1362 的调用对照和 1366 的异包样本 |
 | <a id="a06d"></a>A06d | [1365 编译期错误与预算](../../plans/1365-m3-comptime-diagnostics-and-budgets.md) | 装配选择、CT 求值、能力撤销、预算与恢复 | 先用现有具体泛型，新增组合才接 1364 |
@@ -57,5 +57,7 @@
 **复用测试准备**　各计划 §6 的命令按阶段执行。先在专树准备当前输入，单例使用对应目标的工具，修复后重新核对输入身份。使用 `--prepare-only --out` 的清单必须显式传给 `--run-prepared`，并保持相同组集合。附加的 Rust 职责组可用 `cargo t <组名...> --prepare-only` 在专树建立默认缓存，再按已准备的组名运行。`--test-name` 只用于原生组定向复现。每次在计划材料目录用新的输出路径保存首败、重放与最终结果。
 
 **验证窗口**　开发先复现具名反例，按修改层补完整职责组。独立复审查真实生产者和消费者。合入前在冻结提交核受影响并集，同身份、同输入的有效证据可复用。三端公共组、四端旧债复验以及其他 Agent 的批量任务错峰。保留 [Q0/Q1 预算与用法](../../guides/q0-test-cost.md)。不把每份草案变成一次 `cargo t all`。按实际交付编号、里程碑与批量台账判断触发条件。
+
+**A06a 交付后的当前分母**　2026-12-17 在交付提交 `8dba699e55` 复算：47 个作者 Case 文件、786 个唯一 Case、2991 条声明检查（AV RUN 718、直接 AC RUN 603、A2R RUN 635；相对 §4 基面 +14 Case / +42 RUN）。`case-av-language-parity` 716 PASS / 2 ERROR / 346 SKIP / 1927 未选，`case-ac-language-parity` 603 PASS / 346 SKIP / 2042 未选，`case-a2r-language-parity` 635 PASS / 346 SKIP / 2010 未选；两条 AV ERROR 为既有 PyTorch 墙钟项，空闲隔离重放均 PASS（2.108 / 2.665s）。归档与清理证据见 [1362 §9](../../plans/archive/1362-m3-scope-return-and-recursion.md#9-复审记录)。
 
 **交出条件**　A06 与 A07 分别要求各自四案的承诺内失败闭合、已批准差异和未执行项有来源、实际消费者及采用提交可追溯。A08 接受泛型、同步捕获和资源失败的对照。A09 在同一候选复验三端与 AAC 增量。普通调用暴露的语言回归留在 M3，独属 AGE 事件的扩展交 M4。既有 931 金样漂移和 AV 的 Python 超时若在本轮遇到，逐项保留原结果并交原责任方，不扩大跳过。

@@ -1,6 +1,6 @@
 # v0.6 联合 M3 · ACE 语言稳定化与 Aunix 第一代发行
 
-2026-12-16 · r3 · W1 六项已归档，[W2 语言五项](v06-m3-wave2.md#language)已交付，[W3 语言八项](v06-m3-wave3-language.md)已立项。承接[版本路线](../../roadmap-v0.6.md#v06-m3)与 [Design 78 §7](../78-v06-aace-and-product-architecture.md#m3-aunix)。本页维护联合 M3 分工与依赖，具体执行状态以各仓正式 Plan 为准。
+2026-12-17 · r4 · W1 六项已归档，[W2 语言五项](v06-m3-wave2.md#language)已交付，[W3 语言八项](v06-m3-wave3-language.md)已立项（A06a / 1362 已交付归档，其余七案在途）。承接[版本路线](../../roadmap-v0.6.md#v06-m3)与 [Design 78 §7](../78-v06-aace-and-product-architecture.md#m3-aunix)。本页维护联合 M3 分工与依赖，具体执行状态以各仓正式 Plan 为准。
 
 **交付目标**　用户从空白测试盘安装 Aunix，拔掉安装介质后能登录、输入中文、打开应用、保存数据、更新并回退。开发者用 AV 调试同一份 Auto 源，用户安装用 ACE A2R 预编译的应用。AC Native 先做同源对照。语言团队交出 AV、直接 AC、A2R 的实测能力矩阵，以及 M4～M7 可沿用的用例与差距表。
 
@@ -110,7 +110,7 @@ Linux 基线采用 x86-64、NixOS、COSMIC/Wayland。Auto 目标程序在 Window
 
 | 代号 | 主责与计划 | 依赖及工作 | 交付与验收 |
 |---|---|---|---|
-| A06a | auto-lang · [1362 作用域、返回推导与递归](../../plans/1362-m3-scope-return-and-recursion.md) | A01、A04，复用 1080、1081。 | 显式与推导签名相符，递归和互递归可执行，无解时有界拒绝 |
+| A06a | auto-lang · ✅ 已归档 · [1362 作用域、返回推导与递归](../../plans/archive/1362-m3-scope-return-and-recursion.md) | **已完成**（交付 `8dba699e55` / 合入 `2ca8446686`；规范 [language-parity](../../specs/auto-av/language-parity.md) §6.6、[矩阵](../../specs/auto-test-case/language-feature-matrix.md) PLAN-1362）：有锚点递归/互递归及函数值路径三端可执行，无锚点环有界 `resolve/source.inference`；块遮蔽、全路径首诊断言及 Script/普通 Auto/Unit 入口分层成立。14 新 Case × 三端共 42 RUN PASS，最终并集 AV 718、直接 AC 603、A2R 635 RUN，四职责组全 PASS；AV 组两条既有 PyTorch 墙钟 ERROR 隔离重放 PASS，横幅 FAIL 保留不充绿。 | 显式与推导签名相符，递归和互递归可执行，无解时有界拒绝（D-1144-02 八行三端逐条 PASS；Linux 专用 lane 未执行，交专用环境） |
 | A06b | auto-lang · [1363 默认实参与高阶闭包](../../plans/1363-m3-call-defaults-and-closures.md) | A01、A04，接 A06a 的签名对照。 | 实参顺序和次数、捕获隔离、非法逃逸及环境回收可观察 |
 | A06c | auto-lang · [1364 泛型约束组合与分派](../../plans/1364-m3-generic-constraint-composition.md) | A01、A04，接 A06a、A07a 的组合样本。 | 缺任一约束可辨，具体实例和方法不串用。语法扩展另行裁定 |
 | A06d | auto-lang · [1365 编译期错误与预算](../../plans/1365-m3-comptime-diagnostics-and-budgets.md) | A01、A04，以 1091 现有实例先行。 | 选中路径、能力拒绝、预算、源位置和修正重试符合合同 |
