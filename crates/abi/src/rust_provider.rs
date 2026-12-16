@@ -233,6 +233,8 @@ pub fn inspect_rust_cdylib(bytes: &[u8]) -> Result<(Vec<String>, Vec<String>), S
 }
 
 fn run_rustc(args: &[&str], cwd: &Path) -> Result<(i32, String, String), String> {
+    let phase = if args == ["--version"] { "version" } else { "build" };
+    let _stage = ace_artifacts::stages::Stages::with_tail("abi.rustc", phase);
     // PLAN-967 T-11 (V-ABI-CROSS): an explicit second-toolchain override;
     // the default stays the ambient rustc; identity is recorded per build.
     let program = std::env::var("AC741_RUSTC").unwrap_or_else(|_| "rustc".into());

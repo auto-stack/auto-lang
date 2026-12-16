@@ -385,7 +385,7 @@ fn assemble_case(backend: AssemblyBackend, case: &StdlibAdCase) -> PackageProduc
 }
 
 pub fn run_case(case: &StdlibAdCase) {
-    let mut timing = crate::CaseTiming::new(&case.id);
+    let mut timing = crate::CaseTiming::new(&case.id, "av.1286");
     let tag = case.id.replace('.', "_");
     let mut av_prod_cache: Option<PackageProduct> = None;
     let needs_av_prod = case
@@ -403,6 +403,7 @@ pub fn run_case(case: &StdlibAdCase) {
                 let prod = av_prod_cache.as_ref().unwrap();
                 let store = scratch(&format!("{tag}_av"));
                 let tgt = PackageAvTarget::cold(&store, prod).expect("av compile");
+                timing.mark("av.cold");
                 let mut pio = Win32PlatformIo::default();
                 let limits = ExecLimits {
                     max_steps: 60_000_000,
@@ -416,6 +417,7 @@ pub fn run_case(case: &StdlibAdCase) {
                     &case.grants,
                     &mut pio,
                 );
+                timing.mark("av.run");
                 drop(tgt);
                 let _ = std::fs::remove_dir_all(&store);
                 if let Some(ref needle) = case.expect_error {
@@ -465,6 +467,7 @@ pub fn run_case(case: &StdlibAdCase) {
                     let pe = std::fs::read(&linked.exe_path).expect("read pe");
                     (linked.exe_path, pe)
                 };
+                timing.mark("ac.build");
                 if case.zero_os_dlls {
                     let report = audit_ordinary_pe_imports(&pe_bytes).expect("pe audit");
                     for (dll, sym) in &report.symbols {
@@ -478,6 +481,7 @@ pub fn run_case(case: &StdlibAdCase) {
                     }
                 }
                 let run = Command::new(&exe_path).output().unwrap();
+                timing.mark("ac.audit-run");
                 assert_eq!(run.status.code(), Some(case.exit), "{} AC exit", case.id);
                 if let Some(max_pe) = case.max_pe_bytes {
                     assert!(

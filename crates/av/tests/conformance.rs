@@ -1,11 +1,13 @@
 struct CaseTiming<'tag> {
+    stages: ace_artifacts::stages::Stages,
     tag: &'tag str,
     start: Option<std::time::Instant>,
 }
 
 impl<'tag> CaseTiming<'tag> {
-    fn new(tag: &'tag str) -> Self {
+    fn new(tag: &'tag str, series: &'static str) -> Self {
         Self {
+            stages: ace_artifacts::stages::Stages::new(series),
             tag,
             start: std::env::var_os("ACE_CASE_TIMINGS")
                 .is_some_and(|value| value == "1")
@@ -14,6 +16,7 @@ impl<'tag> CaseTiming<'tag> {
     }
 
     fn mark(&mut self, stage: &str) {
+        self.stages.mark(stage);
         if let Some(start) = &mut self.start {
             eprintln!("ACE_STAGE\t{}\t{stage}\t{}", self.tag, start.elapsed().as_micros());
             *start = std::time::Instant::now();

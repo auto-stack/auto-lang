@@ -126,7 +126,9 @@ impl PackageA2xTarget {
         product: &PackageProduct,
         family: Family,
     ) -> Result<Self, String> {
+        let mut stages = ace_artifacts::stages::Stages::new("package.cold");
         let mut inner = A2xSession::open(path, project, owner, quota, provider)?;
+        stages.mark("open");
         inner.profile = if family == Family::Collections {
             SourceProfile::Aggregates
         } else {
@@ -139,9 +141,11 @@ impl PackageA2xTarget {
             .map_err(|e| format!("{e:?}"))?;
         let view =
             SemanticView::from_checked(&product.compiled.checked).map_err(|e| format!("{e:?}"))?;
+        stages.mark("view");
         let staged = inner
             .stage_view(&view, false, &BTreeMap::new())
             .map_err(|e| format!("{e:?}"))?;
+        stages.mark("stage");
         let runtime_sha = staged.runtime_sha;
         let mut root = PkgRoot {
             schema: PKG_A2X_SCHEMA.into(),
@@ -188,7 +192,9 @@ impl PackageA2xTarget {
         root.fragments.sort_by_key(|r| r.index);
         indexed_texts.sort_by_key(|(idx, _)| *idx);
         let texts: Vec<String> = indexed_texts.into_iter().map(|(_, t)| t).collect();
+        stages.mark("readback");
         let current = Self::assemble_with_texts(&inner, &mut root, &product.bound, &view, Some(texts))?;
+        stages.mark("assemble");
         inner.resident = residents;
         inner.resident_ids = staged.ids;
         Ok(Self {

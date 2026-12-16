@@ -70,10 +70,13 @@ fn compile_pure(backend: AssemblyBackend, src: &str, keep_ids: &[&str]) -> Packa
 }
 
 fn verify_all_six_backends(tag: &str, src: &str, keep_ids: &[&str], expected: i32) {
+    let mut timing = crate::CaseTiming::new(tag, "av.1279");
     // 1. AV
     let av_prod = compile_pure(AssemblyBackend::Av, src, keep_ids);
+    timing.mark("front.av");
     let av_store = scratch(&format!("{tag}_av"));
     let av_tgt = PackageAvTarget::cold(&av_store, &av_prod).expect("av compile");
+    timing.mark("av.cold");
     let mut pio = Win32PlatformIo::default();
     let limits = ExecLimits {
         max_steps: 200_000_000,
@@ -84,6 +87,7 @@ fn verify_all_six_backends(tag: &str, src: &str, keep_ids: &[&str], expected: i3
         .run_platform_value_with(&limits, &CancelFlag::default(), None, &[], &mut pio)
         .expect("av run");
     drop(av_tgt);
+    timing.mark("av.run");
     let _ = std::fs::remove_dir_all(&av_store);
     assert!(
         matches!(av_out, ExecOutcome::Success { value: Value::I32(n), .. } if n == expected),
@@ -92,12 +96,14 @@ fn verify_all_six_backends(tag: &str, src: &str, keep_ids: &[&str], expected: i3
 
     // 2. AC bare-metal PE
     let ac_prod = compile_pure(AssemblyBackend::Ac, src, keep_ids);
+    timing.mark("front.ac");
     let ac_store = scratch(&format!("{tag}_ac"));
     let mut driver = MnDriver::ephemeral();
     let linked = driver
         .build_collections_checked(&ac_prod.compiled.checked, "main", &ac_store, tag, 1279)
         .expect("ac build");
     let pe_bytes = std::fs::read(&linked.exe_path).expect("read pe");
+    timing.mark("ac.build");
     let report = audit_ordinary_pe_imports(&pe_bytes).expect("pe audit");
     for (dll, sym) in &report.symbols {
         assert!(
@@ -117,6 +123,7 @@ fn verify_all_six_backends(tag: &str, src: &str, keep_ids: &[&str], expected: i3
     );
     eprintln!("[wave9c_protocols_1279] {tag} AC PE_BYTES={}", pe_bytes.len());
     let _ = std::fs::remove_dir_all(&ac_store);
+    timing.mark("ac.audit-run");
 
     // 3. A2R
     let r_store = scratch(&format!("{tag}_a2r_store"));
@@ -138,12 +145,14 @@ fn verify_all_six_backends(tag: &str, src: &str, keep_ids: &[&str], expected: i3
         std::fs::write(fp, b).unwrap();
     }
     let r_exe = r_dir.join("app.exe");
+    timing.mark("emit.rust");
     let mut compiler = Command::new("rustc");
     compiler
         .args(["--edition", "2021", "main.rs", "-o"])
         .arg(&r_exe)
         .current_dir(&r_dir);
     let rc = ace_core::link::run_contained_output(&mut compiler).unwrap();
+    timing.mark("rustc");
     assert!(rc.status.success(), "rustc: {}", String::from_utf8_lossy(&rc.stderr));
     let r_out = Command::new(&r_exe).current_dir(&r_dir).output().unwrap();
     assert!(r_out.status.success());
@@ -152,6 +161,7 @@ fn verify_all_six_backends(tag: &str, src: &str, keep_ids: &[&str], expected: i3
     drop(r_tgt);
     let _ = std::fs::remove_dir_all(&r_store);
     let _ = std::fs::remove_dir_all(&r_dir);
+    timing.mark("run.rust");
 
     // 4. A2PY
     let py_store = scratch(&format!("{tag}_a2py_store"));
@@ -173,6 +183,7 @@ fn verify_all_six_backends(tag: &str, src: &str, keep_ids: &[&str], expected: i3
         std::fs::write(fp, b).unwrap();
     }
     let rt = ace_a2x_python::python_runtime_source(&[]);
+    timing.mark("emit.py");
     let rt_hash = ace_core::runtime_contract::sha256_hex(rt.as_bytes());
     let tool =
         ace_a2x_worker::pyrun::resolve_python(&rt_hash).expect("OS Python interpreter required");
@@ -183,6 +194,7 @@ fn verify_all_six_backends(tag: &str, src: &str, keep_ids: &[&str], expected: i3
     drop(py_tgt);
     let _ = std::fs::remove_dir_all(&py_store);
     let _ = std::fs::remove_dir_all(&py_dir);
+    timing.mark("run.py");
 
     // 5. A2C
     let c_store = scratch(&format!("{tag}_a2c_store"));
@@ -201,7 +213,9 @@ fn verify_all_six_backends(tag: &str, src: &str, keep_ids: &[&str], expected: i3
     }
     std::fs::write(c_dir.join("manifest.json"), &c_tgt.current.manifest).unwrap();
     let c_exe = c_dir.join("app_c.exe");
+    timing.mark("emit.c");
     ace_a2x_worker::crun::stdlib_probe::compile(&c_dir, &c_exe).expect("a2c cl");
+    timing.mark("cl");
     let c_out = Command::new(&c_exe).current_dir(&c_dir).output().unwrap();
     assert!(
         c_out.status.success(),
@@ -215,6 +229,7 @@ fn verify_all_six_backends(tag: &str, src: &str, keep_ids: &[&str], expected: i3
     drop(c_tgt);
     let _ = std::fs::remove_dir_all(&c_store);
     let _ = std::fs::remove_dir_all(&c_dir);
+    timing.mark("run.c");
 
     // 6. A2TS
     let ts_store = scratch(&format!("{tag}_ts_store"));
@@ -230,6 +245,7 @@ fn verify_all_six_backends(tag: &str, src: &str, keep_ids: &[&str], expected: i3
     assert!(ts_tgt.current.files.iter().any(|(p, _)| p == "a2x_main.ts"));
     drop(ts_tgt);
     let _ = std::fs::remove_dir_all(&ts_store);
+    timing.mark("emit.ts");
 
     let js_store = scratch(&format!("{tag}_js_store"));
     let js_tgt = PackageA2xTarget::cold_aggregates(
@@ -242,6 +258,7 @@ fn verify_all_six_backends(tag: &str, src: &str, keep_ids: &[&str], expected: i3
     )
     .expect("a2ts js");
     let js_dir = scratch(&format!("{tag}_js_build"));
+    timing.mark("emit.js");
     for (p, b) in &js_tgt.current.files {
         std::fs::write(js_dir.join(p), b).unwrap();
     }
@@ -256,6 +273,7 @@ fn verify_all_six_backends(tag: &str, src: &str, keep_ids: &[&str], expected: i3
     drop(js_tgt);
     let _ = std::fs::remove_dir_all(&js_store);
     let _ = std::fs::remove_dir_all(&js_dir);
+    timing.mark("run.js");
 }
 
 #[test]

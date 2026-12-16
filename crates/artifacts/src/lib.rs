@@ -16,6 +16,7 @@ pub mod codec;
 pub mod identity;
 pub mod layout;
 pub mod schema;
+pub mod stages;
 pub mod store;
 pub mod subproc;
 pub mod sysinfo;

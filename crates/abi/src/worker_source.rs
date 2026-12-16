@@ -577,7 +577,9 @@ pub fn execute(req: &WorkerRequest) -> Result<OkOut, DiagOut> {
         ));
     }
     let started = Instant::now();
+    let mut stages = ace_artifacts::stages::Stages::new("abi.certify");
     let store = ManagedStore::open(Path::new(&req.store_root)).map_err(|e| err("store", e))?;
+    stages.mark("open");
     let target = if req.leg == "native" {
         Target::Native
     } else {
@@ -677,7 +679,9 @@ pub fn execute(req: &WorkerRequest) -> Result<OkOut, DiagOut> {
             policy,
         ));
     }
+    stages.mark("admission");
     let (bytes, hit) = prepare_provider(&store, &resources, deck.provider_bias, policy)?;
+    stages.mark("provider");
     let mut provider_productions = (!hit) as u64;
     report.c_toolchain = crate::ctool::toolchain_fingerprint().map_err(|e| err("infra", e))?;
     report.provider_digest = provider::hash(&bytes);
@@ -720,6 +724,7 @@ pub fn execute(req: &WorkerRequest) -> Result<OkOut, DiagOut> {
         Some(p) => p.binding_generation,
         None => 1,
     };
+    stages.mark("previous");
     let (mut session, edit) = if let Some(previous) = &previous {
         if previous.module != deck.module {
             return Err(err(
@@ -862,6 +867,7 @@ pub fn execute(req: &WorkerRequest) -> Result<OkOut, DiagOut> {
         }
         (session, Edit::Current)
     };
+    stages.mark("session");
     let fm = session.frontend().meter();
     let tm = session.meter();
     report.source_parse = fm.whole_parse_attempts + fm.body_parse_attempts;
@@ -909,6 +915,7 @@ pub fn execute(req: &WorkerRequest) -> Result<OkOut, DiagOut> {
             },
         )?);
         host_work::complete(crt_work);
+        stages.mark("setup");
         report.c_toolchain = crt.fingerprint();
         let prepared = session
             .prepare_publication_with_crt(edit, run_dir, &mut current_authority, None, Some(crt))
@@ -924,7 +931,9 @@ pub fn execute(req: &WorkerRequest) -> Result<OkOut, DiagOut> {
                     e,
                 )
             })?;
+        stages.mark("prepare.actual");
         let exe = prepare_reference(run_dir, &deck.reference, bytes.as_slice(), crt, policy)?;
+        stages.mark("prepare.reference");
         let actual_work = host_work::begin("actual-run", Phase::Production);
         let actual = prepared
             .run(&mut current_authority, None)
@@ -935,6 +944,7 @@ pub fn execute(req: &WorkerRequest) -> Result<OkOut, DiagOut> {
             0,
         );
         host_work::complete(actual_work);
+        stages.mark("run.actual");
         let reference_work = host_work::begin("reference-run", Phase::Production);
         let reference = ace_native::link_driver::run_pe(
             &exe,
@@ -951,6 +961,7 @@ pub fn execute(req: &WorkerRequest) -> Result<OkOut, DiagOut> {
             0,
         );
         host_work::complete(reference_work);
+        stages.mark("run.reference");
         report.actual_exit = actual.exit_code;
         report.reference_exit = reference.exit_code;
         report.actual_events = events(&actual.stderr);
@@ -978,6 +989,7 @@ pub fn execute(req: &WorkerRequest) -> Result<OkOut, DiagOut> {
             )
             .map_err(|e| budget_error("store", &resources, e))?;
         publication_committed = true;
+        stages.mark("publish");
         if let Some(error) = &session.publication_maintenance().cleanup_error {
             return Err(err("store.cleanup-pending", error));
         }
@@ -994,6 +1006,7 @@ pub fn execute(req: &WorkerRequest) -> Result<OkOut, DiagOut> {
         )));
     }
     operation?;
+    stages.mark("cleanup");
     // Linking/publication may produce target outputs after the initial source
     // edit. Read the same live meters after that work, rather than reporting
     // a pre-link snapshot beside the complete ledger.

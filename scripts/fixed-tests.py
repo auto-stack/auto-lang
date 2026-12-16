@@ -527,6 +527,11 @@ def run_rust(group, output, env, ignored=False, discover_only=False, archive=Non
     env.pop('ACE_TEST_IMMUTABLE_TOOLS', None)
     linker = None
     env.pop('AUTO_TEST_FILE_DIR', None)
+    env.pop('ACE_TEST_STAGE_DIR', None)
+    if env.get('ACE_TEST_STAGE_PROFILE') == '1' and env.get('AUTO_TEST_DOMAIN') == 'ace':
+        stage_dir = output / 'stages'
+        stage_dir.mkdir()
+        env['ACE_TEST_STAGE_DIR'] = str(stage_dir.resolve())
     if env.get('AUTO_TEST_FILE_PROFILE') == '1' and env.get('AUTO_TEST_DOMAIN') == 'ace':
         file_dir = output / 'file-reads'
         file_dir.mkdir()
@@ -1055,7 +1060,8 @@ def main(argv=None):
                             or args.test_name not in {module + '::' for module in PURE_MODULES}
                             or args.ignored or args.prepare_only or args.run_prepared or args.discover_only
                             or args.timings or os.environ.get('AUTO_TEST_PROCESS_PROFILE') == '1'
-                            or os.environ.get('AUTO_TEST_FILE_PROFILE') == '1'):
+                            or os.environ.get('AUTO_TEST_FILE_PROFILE') == '1'
+                            or os.environ.get('ACE_TEST_STAGE_PROFILE') == '1'):
         ap.error('--pure-batch requires Windows ace-workspace --test-name <reviewed AV module>:: without profiling')
     if args.debug_tools and not args.prepare_only:
         ap.error('--debug-tools requires --prepare-only')

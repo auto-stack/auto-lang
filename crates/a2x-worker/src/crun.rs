@@ -453,9 +453,12 @@ pub fn compile_and_run_c_observed(
     dir: &Path,
     exe_name: &str,
 ) -> Result<(CapturedRun, CapturedRun), CToolError> {
+    let mut stages = ace_artifacts::stages::Stages::new("a2x.c.tool");
     let exe = dir.join(exe_name);
     let compile = compile_c_fileset_observed(dir, &exe)?;
+    stages.mark("cl");
     let run = run_exe(&exe)?;
+    stages.mark("run");
     if run.exit_code != Some(0) {
         return Err(CToolError(format!(
             "program exited {:?}: {}",

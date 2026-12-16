@@ -480,6 +480,7 @@ fn rustc() -> String {
 }
 
 fn run_case(case: &Case, flavor: &str, extra_flags: &[&str]) {
+    let mut stages = ace_artifacts::stages::Stages::with_tail("a2x.rust", "judge");
     let caps = if case.trace {
         vec![TRACE_CAPABILITY.to_string()]
     } else {
@@ -491,9 +492,11 @@ fn run_case(case: &Case, flavor: &str, extra_flags: &[&str]) {
         compile_scalar_source(&case.src, "probe", &caps).expect("frontend compile")
     };
 
+    stages.mark("front");
     let view = SemanticView::from_checked(&compiled.checked).expect("view admission");
     let program = lower_program(&view, "main").expect("lowering");
     let fs = assemble_file_set(&view, &program, &compiled.input_hash, "main");
+    stages.mark("lower.emit");
 
     let dir = out_root().join(&case.name).join(flavor);
     std::fs::create_dir_all(&dir).unwrap();
@@ -512,12 +515,14 @@ fn run_case(case: &Case, flavor: &str, extra_flags: &[&str]) {
         .arg(&exe)
         .arg("main.rs")
         .current_dir(&dir);
+    stages.mark("materialize");
     let compile_out = auto_tool_execution::run_command_capture(
         compiler,
         auto_tool_execution::TreeScope::ProcessTree,
         None,
     )
     .expect("spawn rustc");
+    stages.mark("rustc");
     assert!(
         compile_out.kind == auto_tool_execution::ExitKind::Success,
         "rustc failed for {} ({}):\n{}",
@@ -539,6 +544,7 @@ fn run_case(case: &Case, flavor: &str, extra_flags: &[&str]) {
         None,
     )
     .expect("run exe");
+    stages.mark("run");
     assert!(
         run.kind == auto_tool_execution::ExitKind::Success,
         "wrapper exit non-zero for {} ({}): {}",

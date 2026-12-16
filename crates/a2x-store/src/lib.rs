@@ -1387,6 +1387,7 @@ impl A2xSession {
         read_only: bool,
         contexts: &BTreeMap<String, String>,
     ) -> Result<StagedView, A2xRejectOrResource> {
+        let mut stages = ace_artifacts::stages::Stages::new("a2x.stage");
         let family = self.family();
         let backend = self.current_backend().to_string();
         let runtime = self
@@ -1394,6 +1395,7 @@ impl A2xSession {
             .runtime_source(view, family)
             .map_err(A2xRejectOrResource::Reject)?;
         let runtime_sha = sha256_hex(runtime.as_bytes());
+        stages.mark("runtime");
         let mut fragments: Vec<(usize, ResidentFragment)> = Vec::new();
         // store misses, collected for ONE batched whole-view production
         // pass through the provider (per-function lowering would re-lower
@@ -1475,6 +1477,7 @@ impl A2xSession {
             ));
         }
 
+        stages.mark("lookup");
         if !misses.is_empty() {
             // produce: lower + print (+ persist), ONE provider batch
             self.stats.lower += misses.len() as u64;
@@ -1485,6 +1488,7 @@ impl A2xSession {
                 .produce_fragments(view, &fns, family)
                 .map_err(A2xRejectOrResource::Reject)?;
             self.stats.fragments_produced += texts.len() as u64;
+            stages.mark("produce");
             if texts.len() != misses.len() {
                 return Err(A2xRejectOrResource::Reject(A2xReject::new(
                     "a2x.internal",
@@ -1539,6 +1543,7 @@ impl A2xSession {
                     }
                 }
             }
+            stages.mark("persist");
             for (slot, text) in miss_slots.into_iter().zip(texts) {
                 fragments[slot].1.text = text;
             }

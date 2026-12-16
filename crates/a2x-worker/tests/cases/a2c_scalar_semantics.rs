@@ -45,6 +45,7 @@ fn run_case_c(case: &crate::scalar_semantics::Case) {
 }
 
 fn run_case_c_slot(case: &crate::scalar_semantics::Case, slot: u32) {
+    let mut stages = ace_artifacts::stages::Stages::with_tail("a2x.c", "judge");
     let caps = if case.trace {
         vec![TRACE_CAPABILITY.to_string()]
     } else {
@@ -60,11 +61,13 @@ fn run_case_c_slot(case: &crate::scalar_semantics::Case, slot: u32) {
         CTargetProvider::v1(),
     )
     .expect("open C session");
+    stages.mark("open");
     let scalar = case.profile != "core";
     let asm = s
         .cold_assemble(&case.src, scalar, &caps, "main", false)
         .unwrap_or_else(|e| panic!("C assembly failed for {}: {:?}", case.name, e));
 
+    stages.mark("cold.assemble");
     let dir = out_root().join(&case.name);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -72,9 +75,11 @@ fn run_case_c_slot(case: &crate::scalar_semantics::Case, slot: u32) {
         std::fs::write(dir.join(path), content).unwrap();
     }
     std::fs::write(dir.join("manifest.json"), &asm.manifest).unwrap();
+    stages.mark("materialize");
 
     let (stdout, stderr) = ace_a2x_worker::crun::compile_and_run_c(&dir, "a2c_case.exe")
         .unwrap_or_else(|e| panic!("C compile/run failed for {}: {}", case.name, e));
+    stages.mark("compile.run");
     let expected_line = match &case.expect {
         Expect::Value(x) => format!("value:{}\n", x),
         Expect::Trap(t) => format!("trap:{}\n", t),

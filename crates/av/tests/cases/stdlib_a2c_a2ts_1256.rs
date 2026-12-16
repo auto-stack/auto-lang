@@ -65,11 +65,12 @@ fn compile_pure(backend: AssemblyBackend, src: &str, _keep_ids: &[&str]) -> Pack
 
 fn verify_av_a2c_a2ts(tag: &str, src: &str, keep_ids: &[&str], expected: Option<i32>) {
     // 1. AV oracle (computed once and reused across A2C / A2TS)
-    let mut timing = crate::CaseTiming::new(tag);
+    let mut timing = crate::CaseTiming::new(tag, "av.1256");
     let av_prod = compile_pure(AssemblyBackend::Av, src, keep_ids);
     timing.mark("front.av");
     let av_store = scratch(&format!("{tag}_av"));
     let av_tgt = PackageAvTarget::cold(&av_store, &av_prod).expect("av compile");
+    timing.mark("av.cold");
     let mut pio = Win32PlatformIo::default();
     let limits = ExecLimits {
         max_steps: 200_000_000,

@@ -32,6 +32,7 @@ pub(crate) fn run_observed(
     resources: Option<&Resources>,
     mut observe_output: impl FnMut() -> Result<(), String>,
 ) -> Result<Captured, CaptureError> {
+    let _stage = ace_artifacts::stages::Stages::with_tail("abi.tool", "capture");
     let observation_error = std::cell::Cell::new(None);
     let observe = || {
         crate::source_request_work::observe_scratch()
