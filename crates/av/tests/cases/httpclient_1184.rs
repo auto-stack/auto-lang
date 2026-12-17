@@ -33,8 +33,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 fn scratch(tag: &str) -> PathBuf {
-    let d = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join(format!("../../target/hc1184/{tag}"));
+    let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../../target/hc1184/{tag}"));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
@@ -42,9 +41,12 @@ fn scratch(tag: &str) -> PathBuf {
 
 fn compile_sys(backend: AssemblyBackend, src: &str) -> PackageProduct {
     let mut ctx = PackageAssemblyContext::new(backend, ProviderChoice::Auto, TargetOs::Windows);
-    let inputs =
-        assemble_stdlib_sys_inputs(&[("main.at".to_string(), src.to_string())], "app::main", &mut ctx)
-            .unwrap();
+    let inputs = assemble_stdlib_sys_inputs(
+        &[("main.at".to_string(), src.to_string())],
+        "app::main",
+        &mut ctx,
+    )
+    .unwrap();
     compile_assembled_aggregates_inputs(&inputs, "app::main", FrontBudget::WORK_OWNED_64MIB, &ctx)
         .unwrap_or_else(|ds| {
             panic!(
@@ -57,14 +59,24 @@ fn compile_sys(backend: AssemblyBackend, src: &str) -> PackageProduct {
 #[cfg(feature = "test-toolchain")]
 fn compile_sys_http_minimal(backend: AssemblyBackend, src: &str) -> PackageProduct {
     let mut ctx = PackageAssemblyContext::new(backend, ProviderChoice::Auto, TargetOs::Windows);
-    let mut inputs =
-        assemble_stdlib_sys_inputs(&[("main.at".to_string(), src.to_string())], "app::main", &mut ctx)
-            .unwrap();
+    let mut inputs = assemble_stdlib_sys_inputs(
+        &[("main.at".to_string(), src.to_string())],
+        "app::main",
+        &mut ctx,
+    )
+    .unwrap();
     inputs.retain(|m| {
         m.package == "app"
             || matches!(
                 m.id.as_str(),
-                "bytes" | "text" | "url" | "syscommon" | "sysplat_win" | "time" | "httpwire" | "httpclient"
+                "bytes"
+                    | "text"
+                    | "url"
+                    | "syscommon"
+                    | "sysplat_win"
+                    | "time"
+                    | "httpwire"
+                    | "httpclient"
             )
     });
     compile_assembled_aggregates_inputs(&inputs, "app::main", FrontBudget::WORK_OWNED_64MIB, &ctx)
@@ -260,7 +272,10 @@ fn main() int {
 "#;
     let (code, _) = run_av(src, "v01_url_av");
     assert_eq!(code, 0, "V-01 URL suite exited with {code}");
-    eprintln!("[httpclient_1184] V-01 URL PASS elapsed={:.3}s", t0.elapsed().as_secs_f64());
+    eprintln!(
+        "[httpclient_1184] V-01 URL PASS elapsed={:.3}s",
+        t0.elapsed().as_secs_f64()
+    );
 }
 
 #[test]
@@ -284,7 +299,11 @@ fn hc_1184_v02_http_framing_headers_and_ipv6_av() {
             let (mut conn, _) = v4_listener.accept().unwrap();
             v4_reqs_srv.fetch_add(1, Ordering::SeqCst);
             let req = read_http_req(&mut conn);
-            let first = String::from_utf8_lossy(&req).lines().next().unwrap_or("").to_string();
+            let first = String::from_utf8_lossy(&req)
+                .lines()
+                .next()
+                .unwrap_or("")
+                .to_string();
             if first.contains(" /chunked ") {
                 let _ = conn.write_all(b"HTTP/1.1 100 Continue\r\n\r\n");
                 let _ = conn.flush();
@@ -292,7 +311,8 @@ fn hc_1184_v02_http_framing_headers_and_ipv6_av() {
                 let _ = conn.write_all(b"HTTP/1.1 200 OK\r\nX-Tag: alpha\r\n");
                 let _ = conn.flush();
                 std::thread::sleep(Duration::from_millis(10));
-                let _ = conn.write_all(b"x-tag: beta\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n");
+                let _ = conn
+                    .write_all(b"x-tag: beta\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n");
                 let _ = conn.flush();
                 std::thread::sleep(Duration::from_millis(10));
                 let _ = conn.write_all(b"6\r\n world\r\n0\r\nX-Trailer: 1\r\n\r\n");
@@ -301,7 +321,9 @@ fn hc_1184_v02_http_framing_headers_and_ipv6_av() {
                 let _ = conn.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\neof-body");
                 let _ = conn.flush();
             } else if first.contains(" /head ") {
-                let _ = conn.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 999\r\nConnection: close\r\n\r\n");
+                let _ = conn.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 999\r\nConnection: close\r\n\r\n",
+                );
                 let _ = conn.flush();
             } else if first.contains(" /204 ") {
                 let _ = conn.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
@@ -310,7 +332,9 @@ fn hc_1184_v02_http_framing_headers_and_ipv6_av() {
                 let _ = conn.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n");
                 let _ = conn.flush();
             } else if first.contains(" /trunc ") {
-                let _ = conn.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\nabc");
+                let _ = conn.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\nabc",
+                );
                 let _ = conn.flush();
             } else if first.contains(" /early ") {
                 let _ = conn.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\nConnection: close\r\n\r\n0123456789");
@@ -330,7 +354,8 @@ fn hc_1184_v02_http_framing_headers_and_ipv6_av() {
             req_str.contains(&format!("Host: [::1]:{v6_port}\r\n")),
             "IPv6 Host header missing brackets: {req_str}"
         );
-        let _ = conn.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nipv6");
+        let _ = conn
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nipv6");
         let _ = conn.flush();
     });
 
@@ -426,8 +451,15 @@ fn main() int {{
     srv4.join().unwrap();
     srv6.join().unwrap();
     assert_eq!(code, 0, "V-02 HTTP suite exited with {code}");
-    assert_eq!(v4_reqs.load(Ordering::SeqCst), 7, "pre-dispatch rejections must send 0 requests");
-    eprintln!("[httpclient_1184] V-02 HTTP PASS elapsed={:.3}s", t0.elapsed().as_secs_f64());
+    assert_eq!(
+        v4_reqs.load(Ordering::SeqCst),
+        7,
+        "pre-dispatch rejections must send 0 requests"
+    );
+    eprintln!(
+        "[httpclient_1184] V-02 HTTP PASS elapsed={:.3}s",
+        t0.elapsed().as_secs_f64()
+    );
 }
 
 #[test]
@@ -461,12 +493,16 @@ fn hc_1184_v03_redirects_and_shared_deadline_av() {
             let s = String::from_utf8_lossy(&req).to_string();
             let first = s.lines().next().unwrap_or("").to_string();
             if first.contains(" /rel ") {
-                let _ = conn.write_all(b"HTTP/1.1 302 Found\r\nLocation: /step2\r\nContent-Length: 0\r\n\r\n");
+                let _ = conn.write_all(
+                    b"HTTP/1.1 302 Found\r\nLocation: /step2\r\nContent-Length: 0\r\n\r\n",
+                );
             } else if first.contains(" /step2 ") {
                 let r = format!("HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{p2}/cross\r\nContent-Length: 0\r\n\r\n");
                 let _ = conn.write_all(r.as_bytes());
             } else if first.contains(" /p303 ") {
-                let _ = conn.write_all(b"HTTP/1.1 303 See Other\r\nLocation: /final_get\r\nContent-Length: 0\r\n\r\n");
+                let _ = conn.write_all(
+                    b"HTTP/1.1 303 See Other\r\nLocation: /final_get\r\nContent-Length: 0\r\n\r\n",
+                );
             } else if first.contains("GET /final_get ") {
                 let _ = conn.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\ngot");
             } else if first.contains("POST /p307 ") {
@@ -475,14 +511,20 @@ fn hc_1184_v03_redirects_and_shared_deadline_av() {
                 assert!(s.ends_with("hello-body"), "307 must replay body: {s}");
                 let _ = conn.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nposted");
             } else if first.contains("POST /p302 ") {
-                let _ = conn.write_all(b"HTTP/1.1 302 Found\r\nLocation: /final_get\r\nContent-Length: 4\r\n\r\nr302");
+                let _ = conn.write_all(
+                    b"HTTP/1.1 302 Found\r\nLocation: /final_get\r\nContent-Length: 4\r\n\r\nr302",
+                );
             } else if first.contains(" /loop ") {
-                let _ = conn.write_all(b"HTTP/1.1 302 Found\r\nLocation: /loop\r\nContent-Length: 0\r\n\r\n");
+                let _ = conn.write_all(
+                    b"HTTP/1.1 302 Found\r\nLocation: /loop\r\nContent-Length: 0\r\n\r\n",
+                );
             } else if first.contains(" /to_https ") {
                 let _ = conn.write_all(b"HTTP/1.1 302 Found\r\nLocation: https://example.com/sec\r\nContent-Length: 0\r\n\r\n");
             } else if first.contains(" /slow ") {
                 std::thread::sleep(Duration::from_millis(90));
-                let _ = conn.write_all(b"HTTP/1.1 302 Found\r\nLocation: /slow2\r\nContent-Length: 0\r\n\r\n");
+                let _ = conn.write_all(
+                    b"HTTP/1.1 302 Found\r\nLocation: /slow2\r\nContent-Length: 0\r\n\r\n",
+                );
             } else if first.contains(" /slow2 ") {
                 std::thread::sleep(Duration::from_millis(200));
                 let _ = conn.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
@@ -495,9 +537,18 @@ fn hc_1184_v03_redirects_and_shared_deadline_av() {
         let (mut conn, _) = l2.accept().unwrap();
         let req = read_http_req(&mut conn);
         let s = String::from_utf8_lossy(&req).to_ascii_lowercase();
-        assert!(!s.contains("authorization:"), "cross-origin must strip Authorization: {s}");
-        assert!(!s.contains("cookie:"), "cross-origin must strip Cookie: {s}");
-        assert!(s.contains("x-keep: yes"), "non-auth header must survive: {s}");
+        assert!(
+            !s.contains("authorization:"),
+            "cross-origin must strip Authorization: {s}"
+        );
+        assert!(
+            !s.contains("cookie:"),
+            "cross-origin must strip Cookie: {s}"
+        );
+        assert!(
+            s.contains("x-keep: yes"),
+            "non-auth header must survive: {s}"
+        );
         let _ = conn.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\ncross");
         let _ = conn.flush();
     });
@@ -571,19 +622,24 @@ fn main() int {{
     srv2.join().unwrap();
     assert_eq!(code, 0, "V-03 redirect suite exited with {code}");
     assert_eq!(s1_reqs.load(Ordering::SeqCst), 12);
-    eprintln!("[httpclient_1184] V-03 Redirects/Deadline PASS elapsed={:.3}s", t0.elapsed().as_secs_f64());
+    eprintln!(
+        "[httpclient_1184] V-03 Redirects/Deadline PASS elapsed={:.3}s",
+        t0.elapsed().as_secs_f64()
+    );
 }
 
-fn spawn_consumer_server(
-    count: usize,
-) -> (u16, std::thread::JoinHandle<()>) {
+fn spawn_consumer_server(count: usize) -> (u16, std::thread::JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let handle = std::thread::spawn(move || {
         for _ in 0..count {
             let (mut conn, _) = listener.accept().unwrap();
             let req = read_http_req(&mut conn);
-            let first = String::from_utf8_lossy(&req).lines().next().unwrap_or("").to_string();
+            let first = String::from_utf8_lossy(&req)
+                .lines()
+                .next()
+                .unwrap_or("")
+                .to_string();
             if first.contains(" /index.html ") {
                 let _ = conn.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 9\r\n\r\n/img/a.bm");
             } else if first.contains(" /img/a.bm ") {
@@ -806,11 +862,412 @@ fn hc_1184_v04_consumer_a2py() {
         String::from_utf8_lossy(&run.stderr).trim()
     );
     let _ = std::fs::remove_dir_all(&store);
-    assert!(text.contains("value:0"), "V-04 A2PY consumer ({}): {text}", pdir.display());
+    assert!(
+        text.contains("value:0"),
+        "V-04 A2PY consumer ({}): {text}",
+        pdir.display()
+    );
     let _ = std::fs::remove_dir_all(&pdir);
     srv.join().unwrap();
     eprintln!(
         "[httpclient_1184] V-04 A2PY PASS elapsed={:.3}s",
         t0.elapsed().as_secs_f64()
     );
+}
+
+#[test]
+fn plan1369_v03_v04_v05_http_framing_errors_recovery_cross_end() {
+    use ace_a2x_python::PythonTargetProvider;
+    use ace_a2x_rust::RustTargetProvider;
+    use ace_a2x_store::modules::packages::PackageA2xTarget;
+
+    let spawn_p1369_server = || {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let seen: Arc<std::sync::Mutex<Vec<String>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen_srv = Arc::clone(&seen);
+        let handle = std::thread::spawn(move || {
+            for _ in 0..9 {
+                let (mut conn, _) = listener.accept().unwrap();
+                let req = read_http_req(&mut conn);
+                let first = String::from_utf8_lossy(&req)
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                seen_srv.lock().unwrap().push(first.clone());
+                if first.starts_with("GET /fixed ") {
+                    let _ = conn.write_all(b"HTTP/1.1 200 OK\r\n");
+                    let _ = conn.flush();
+                    std::thread::sleep(Duration::from_millis(10));
+                    let _ = conn.write_all(b"Content-Length: 5\r\nConnection: close\r\n\r\nhe");
+                    let _ = conn.flush();
+                    std::thread::sleep(Duration::from_millis(10));
+                    let _ = conn.write_all(b"llo");
+                    let _ = conn.flush();
+                } else if first.starts_with("GET /chunked ") {
+                    let _ = conn.write_all(
+                        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nhe\r\n",
+                    );
+                    let _ = conn.flush();
+                    std::thread::sleep(Duration::from_millis(10));
+                    let _ = conn.write_all(b"3\r\nllo\r\n0\r\n\r\n");
+                    let _ = conn.flush();
+                } else if first.starts_with("HEAD /head ") {
+                    let _ = conn.write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 999\r\nConnection: close\r\n\r\n",
+                    );
+                    let _ = conn.flush();
+                } else if first.starts_with("GET /204 ") {
+                    let _ = conn.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
+                    let _ = conn.flush();
+                } else if first.starts_with("GET /conflict ") {
+                    let _ = conn.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n");
+                    let _ = conn.flush();
+                } else if first.starts_with("GET /trunc ") {
+                    let _ = conn.write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\nabc",
+                    );
+                    let _ = conn.flush();
+                } else if first.starts_with("GET /slow ") {
+                    std::thread::sleep(Duration::from_millis(300));
+                    let _ = conn.write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nhi",
+                    );
+                    let _ = conn.flush();
+                } else if first.starts_with("GET /early ") {
+                    let _ = conn.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\nConnection: close\r\n\r\n0123456789");
+                    let _ = conn.flush();
+                } else if first.starts_with("GET /ok-final ") {
+                    let _ = conn.write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\nrecover",
+                    );
+                    let _ = conn.flush();
+                }
+            }
+        });
+        (port, seen, handle)
+    };
+
+    let build_src = |port: u16| {
+        format!(
+            r#"use std.httpclient.http_request
+use std.httpclient.http_req_timeout
+use std.httpclient.http_send
+use std.httpclient.http_body_read_text
+use std.httpclient.http_body_read_into
+use std.httpclient.http_body_stats
+use std.httpclient.http_body_close
+use std.httpclient.HTTP_ERR_FRAMING
+use std.httpclient.HTTP_ERR_TRUNCATED
+use std.httpclient.HTTP_ERR_TIMEOUT
+
+fn main() int {{
+    // 1. /fixed (segmented headers + split Content-Length body)
+    let r1 = http_send(http_req_timeout(http_request("GET", "http://127.0.0.1:{port}/fixed"), 3000))
+    if (!r1.ok || r1.status != 200) {{ return 10 }}
+    let b1 = http_body_read_text(r1.body_handle, 4096)
+    if (!b1.ok || b1.text != "hello") {{ return 11 }}
+
+    // 2. /chunked (segmented chunks, byte-equal to /fixed)
+    let r2 = http_send(http_req_timeout(http_request("GET", "http://127.0.0.1:{port}/chunked"), 3000))
+    if (!r2.ok || r2.status != 200) {{ return 20 }}
+    let b2 = http_body_read_text(r2.body_handle, 4096)
+    if (!b2.ok || b2.text != b1.text || b2.text != "hello") {{ return 21 }}
+
+    // 3. HEAD /head (non-zero CL, zero body bytes)
+    let r3 = http_send(http_req_timeout(http_request("HEAD", "http://127.0.0.1:{port}/head"), 3000))
+    if (!r3.ok || r3.status != 200) {{ return 30 }}
+    let b3 = http_body_read_text(r3.body_handle, 4096)
+    if (!b3.ok || b3.text != "") {{ return 31 }}
+
+    // 4. GET /204
+    let r4 = http_send(http_req_timeout(http_request("GET", "http://127.0.0.1:{port}/204"), 3000))
+    if (!r4.ok || r4.status != 204) {{ return 40 }}
+    let _c4 = http_body_close(r4.body_handle)
+
+    // 5. GET /conflict -> HTTP_ERR_FRAMING (-8)
+    let r5 = http_send(http_req_timeout(http_request("GET", "http://127.0.0.1:{port}/conflict"), 3000))
+    if (r5.ok || r5.err != HTTP_ERR_FRAMING()) {{ return 50 }}
+
+    // 6. GET /trunc -> send ok, body read returns HTTP_ERR_TRUNCATED (-9)
+    let r6 = http_send(http_req_timeout(http_request("GET", "http://127.0.0.1:{port}/trunc"), 3000))
+    if (!r6.ok) {{ return 60 }}
+    let b6 = http_body_read_text(r6.body_handle, 4096)
+    if (b6.ok || b6.err != HTTP_ERR_TRUNCATED()) {{ return 61 }}
+
+    // 7. GET /slow -> library timeout HTTP_ERR_TIMEOUT (-6)
+    let r7 = http_send(http_req_timeout(http_request("GET", "http://127.0.0.1:{port}/slow"), 80))
+    if (r7.ok || r7.err != HTTP_ERR_TIMEOUT()) {{ return 70 }}
+
+    // 8. GET /early -> read 4 bytes, check requested/received stats, close explicitly
+    let r8 = http_send(http_req_timeout(http_request("GET", "http://127.0.0.1:{port}/early"), 3000))
+    if (!r8.ok) {{ return 80 }}
+    let reg = mem_alloc(16)
+    let got = http_body_read_into(r8.body_handle, reg, 0, 4)
+    let _fr = mem_free(reg)
+    if (got != 4) {{ return 81 }}
+    let st = http_body_stats(r8.body_handle)
+    if (st.requested != 4 || st.received != 4 || st.closed) {{ return 82 }}
+    let _c8 = http_body_close(r8.body_handle)
+
+    // 9. GET /ok-final -> recovery after errors & closes
+    let r9 = http_send(http_req_timeout(http_request("GET", "http://127.0.0.1:{port}/ok-final"), 3000))
+    if (!r9.ok || r9.status != 200) {{ return 90 }}
+    let b9 = http_body_read_text(r9.body_handle, 4096)
+    if (!b9.ok || b9.text != "recover") {{ return 91 }}
+    return 0
+}}
+"#
+        )
+    };
+
+    let expected_reqs = vec![
+        "GET /fixed HTTP/1.1",
+        "GET /chunked HTTP/1.1",
+        "HEAD /head HTTP/1.1",
+        "GET /204 HTTP/1.1",
+        "GET /conflict HTTP/1.1",
+        "GET /trunc HTTP/1.1",
+        "GET /slow HTTP/1.1",
+        "GET /early HTTP/1.1",
+        "GET /ok-final HTTP/1.1",
+    ];
+
+    // 1. AV
+    {
+        let (port, seen, srv) = spawn_p1369_server();
+        let (code, _) = run_av(&build_src(port), "p1369_http_av");
+        srv.join().unwrap();
+        assert_eq!(code, 0, "AV p1369 http exited with {code}");
+        assert_eq!(*seen.lock().unwrap(), expected_reqs);
+    }
+
+    // 2. Direct AC PE
+    {
+        let (port, seen, srv) = spawn_p1369_server();
+        let prod = compile_sys(AssemblyBackend::Ac, &build_src(port));
+        let bdir = scratch("p1369_http_ac_pe");
+        let mut driver = MnDriver::ephemeral();
+        let built = driver
+            .build_checked_with_capabilities(
+                &prod.compiled.checked,
+                "d_main",
+                &bdir,
+                None,
+                None,
+                1369,
+                &full_grants(),
+            )
+            .expect("AC p1369 build");
+        let pe_bytes = std::fs::read(&built.exe_path).expect("read AC PE");
+        let report = audit_ordinary_net_pe_imports(&pe_bytes).expect("PE audit");
+        for (dll, sym) in &report.symbols {
+            if dll.eq_ignore_ascii_case("ws2_32.dll") {
+                assert!(
+                    ALLOWED_ORDINARY_WS2_32_IMPORTS.contains(&sym.as_str()),
+                    "unexpected ws2_32 symbol {sym}"
+                );
+            }
+        }
+        let run = std::process::Command::new(&built.exe_path)
+            .current_dir(&bdir)
+            .output()
+            .expect("run AC PE");
+        srv.join().unwrap();
+        let _ = std::fs::remove_dir_all(&bdir);
+        assert_eq!(
+            run.status.code(),
+            Some(0),
+            "AC PE p1369 http exit={:?} stderr={}",
+            run.status.code(),
+            String::from_utf8_lossy(&run.stderr)
+        );
+        assert_eq!(*seen.lock().unwrap(), expected_reqs);
+    }
+
+    // 3. A2R (real rustc)
+    {
+        let (port, seen, srv) = spawn_p1369_server();
+        let prod = compile_sys(AssemblyBackend::A2R, &build_src(port));
+        let store = scratch("p1369_http_a2r_store");
+        let target = PackageA2xTarget::cold_aggregates(
+            &store,
+            "p1369hc",
+            "app",
+            16 << 20,
+            RustTargetProvider::v1(),
+            &prod,
+        )
+        .unwrap();
+        let bdir = scratch("p1369_http_a2r_build");
+        for (p, c) in &target.current.files {
+            let path = bdir.join(p);
+            if let Some(parent) = path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            std::fs::write(path, c).unwrap();
+        }
+        let exe = bdir.join("p1369hc.exe");
+        let mut cmd =
+            std::process::Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()));
+        cmd.args(["--edition", "2021", "main.rs", "-o"])
+            .arg(&exe)
+            .current_dir(&bdir);
+        let compile = auto_tool_execution::run_command_capture(
+            cmd,
+            auto_tool_execution::TreeScope::ProcessTree,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            compile.kind,
+            auto_tool_execution::ExitKind::Success,
+            "{}",
+            String::from_utf8_lossy(compile.stderr.as_deref().unwrap_or(&[]))
+        );
+        let out = std::process::Command::new(&exe)
+            .current_dir(&bdir)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        srv.join().unwrap();
+        let _ = std::fs::remove_dir_all(&store);
+        let _ = std::fs::remove_dir_all(&bdir);
+        assert!(text.contains("value:0"), "A2R p1369 http: {text}");
+        assert_eq!(*seen.lock().unwrap(), expected_reqs);
+    }
+
+    // 4. A2PY (real Python)
+    {
+        let (port, seen, srv) = spawn_p1369_server();
+        let prod = compile_sys(AssemblyBackend::A2Py, &build_src(port));
+        let store = scratch("p1369_http_a2py_store");
+        let target = PackageA2xTarget::cold_aggregates(
+            &store,
+            "p1369hcpy",
+            "app",
+            16 << 20,
+            PythonTargetProvider,
+            &prod,
+        )
+        .unwrap();
+        let pdir = scratch("p1369_http_a2py_build");
+        for (p, c) in &target.current.files {
+            std::fs::write(pdir.join(p), c).unwrap();
+        }
+        let rt = ace_a2x_python::python_runtime_source(&[]);
+        let rt_hash = ace_core::runtime_contract::sha256_hex(rt.as_bytes());
+        let tool = ace_a2x_worker::pyrun::resolve_python(&rt_hash).expect("python");
+        let run = ace_a2x_worker::pyrun::run_py_fileset(&tool, &pdir, &[]).unwrap();
+        let text = format!(
+            "exit={:?} stdout={:?} stderr={:?}",
+            run.exit_code,
+            String::from_utf8_lossy(&run.stdout).trim(),
+            String::from_utf8_lossy(&run.stderr).trim()
+        );
+        srv.join().unwrap();
+        let _ = std::fs::remove_dir_all(&store);
+        let _ = std::fs::remove_dir_all(&pdir);
+        assert!(text.contains("value:0"), "A2PY p1369 http: {text}");
+        assert_eq!(*seen.lock().unwrap(), expected_reqs);
+    }
+}
+
+#[test]
+fn plan1369_v05_http_unauthorized_no_request_and_recovery_av() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    listener.set_nonblocking(true).unwrap();
+    let hits = Arc::new(AtomicUsize::new(0));
+    let hits_srv = Arc::clone(&hits);
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stop_srv = Arc::clone(&stop);
+
+    let srv = std::thread::spawn(move || {
+        while !stop_srv.load(Ordering::SeqCst) {
+            match listener.accept() {
+                Ok((mut conn, _)) => {
+                    hits_srv.fetch_add(1, Ordering::SeqCst);
+                    let _ = read_http_req(&mut conn);
+                    let _ = conn.write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+                    );
+                    let _ = conn.flush();
+                }
+                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(e) => panic!("accept err: {e}"),
+            }
+        }
+    });
+
+    let src = format!(
+        r#"use std.httpclient.http_request
+use std.httpclient.http_send
+use std.httpclient.http_body_read_text
+
+fn main() int {{
+    let r = http_send(http_request("GET", "http://127.0.0.1:{port}/check"))
+    if (!r.ok || r.status != 200) {{ return 1 }}
+    let b = http_body_read_text(r.body_handle, 1024)
+    if (!b.ok || b.text != "ok") {{ return 2 }}
+    return 0
+}}
+"#
+    );
+    let prod = compile_sys(AssemblyBackend::Av, &src);
+    let store = scratch("p1369_http_unauth_store");
+    let target = PackageAvTarget::cold(&store, &prod).expect("av cold");
+    let mut backend = Win32PlatformIo::default();
+
+    let denied_grants: Vec<String> = full_grants()
+        .into_iter()
+        .filter(|g| g != "platform.net.connect")
+        .collect();
+    let denied = target.run_platform_value(&denied_grants, &mut backend);
+    match denied {
+        Err(e) => {
+            let msg = format!("{e}");
+            assert!(
+                msg.contains("host.unauthorized") || msg.contains("platform.net"),
+                "unexpected deny error: {msg}"
+            );
+        }
+        Ok((outcome, _)) => match outcome {
+            ace_av_core::contract::ExecOutcome::Trap { kind, .. } => {
+                assert!(
+                    format!("{kind:?}").contains("Unauthorized")
+                        || format!("{kind:?}").contains("unauthorized"),
+                    "unexpected trap: {kind:?}"
+                );
+            }
+            other => panic!("expected unauthorized trap/err, got {other:?}"),
+        },
+    }
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        0,
+        "denied request must not connect to loopback server"
+    );
+
+    let (ok_val, _) = target
+        .run_platform_value(&full_grants(), &mut backend)
+        .expect("authorized recovery");
+    stop.store(true, Ordering::SeqCst);
+    srv.join().unwrap();
+    let _ = std::fs::remove_dir_all(&store);
+    assert_eq!(
+        ok_val,
+        ace_av_core::contract::ExecOutcome::Success {
+            value: Value::I32(0),
+            steps: match ok_val {
+                ace_av_core::contract::ExecOutcome::Success { steps, .. } => steps,
+                _ => 0,
+            }
+        }
+    );
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
 }
