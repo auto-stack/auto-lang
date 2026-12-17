@@ -3320,3 +3320,116 @@ exit: 0
 ```text
 value:42
 ```
+
+## Case: 1364-inherited-default-changed-value
+id: "av.parity.1364.inherited-default-changed-value"
+tags: ["av-language-parity", "plan-1364", "generics", "spec", "defaults"]
+links: ["PLAN-1364"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+spec Base {
+    fn value(x int) int { return x + 3 }
+    fn unused() int { return 100 }
+}
+spec Derived: Base { fn delta(x int) int }
+type Plus as Derived {
+    n int
+    fn delta(x int) int { return .n + x }
+}
+fn base(op Base) int { return op.value(20) }
+fn derived(op Derived) int { return op.delta(20) + op.value(0) }
+fn main() int { let p = Plus(0); return base(p) + derived(p) }
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 46
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 46
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:46
+```
+
+### Notes
+
+V-01 changed-value companion to `1088.dispatch-inherited-default`: Base.value
+returns x+3 instead of the original x+1, moving the sum from 42 to 46
+(base=23, derived=23). The unrelated default `unused() = 100` must not
+participate. The original case and oracle remain unchanged.
+
+## Case: 1364-multi-bound-explicit-override
+id: "av.parity.1364.multi-bound-explicit-override"
+tags: ["av-language-parity", "plan-1364", "generics", "spec", "dispatch"]
+links: ["PLAN-1364"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+spec First { fn first() int { return 1 } }
+spec Second { fn second() int { return 5 } }
+type Both as First, Second {
+    n int
+    fn first() int { return .n }
+    fn second() int { return 2 }
+}
+fn combine<T has First, U has Second>(a T, b U) int {
+    return a.first() + b.second()
+}
+fn main() int {
+    let b = Both { n: 40 }
+    return combine(b, b)
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+### Notes
+
+V-04 explicit implementation wins over both inherited defaults: Both overrides
+First.first with `.n` (40) and Second.second with 2 even though the default
+would return 5. Choosing both defaults would produce 6, and choosing only one
+explicit override would produce 3 or 45; only both explicit implementations
+produce 42. Existing ambiguity and unclaimed-contract cases remain unchanged.
