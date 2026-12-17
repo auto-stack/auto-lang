@@ -323,6 +323,8 @@ after`（d01 静默失效债闭） | PASS |
 
 提前 break、正常耗尽和显式 close 会终结流。未启动即 close 不执行生成器体；悬挂 finally 从内到外执行，每个作用域一次。关闭释放后的终态在捕获关闭错误后仍可见，后续 close 无副作用、next 为 None。宿主取消与程序错误的分类沿用普通 AV 合同。父端分别观测取消、两项后的资源释放和关闭错误恢复。接口和复跑见 [PLAN-1089](../../plans/archive/1089-av-parity-generators-and-stream-lifetimes.md)。
 
+PLAN-1371 复验同元素类型的并存生成器实例：A 挂起时 B 可独立耗尽并关闭，两者的清理计数互不影响；A 在耗尽/关闭前后的挂起状态保持独立，交出的拥有型 List 载荷属调用方。迭代器耗尽或显式 `close` 只清理迭代器字段，不回收调用方仍持有的值；最后一手调用方句柄由宿主释放时，`StrArena` 才记录对应缓冲区的 free，正常退出及错误路径结束时 `live()==0` 且分配/释放事件逐项相等。把产出文本改为错值、或删掉提前 `break` 的隔离反例，分别由原首项判断拒绝为 `-1`、在第三次推进触发 `Error("third-next-must-not-run")`，两次均回收全部拥有缓冲区。三端原例 `closed-before-first-next`、`close-throws-then-terminal`、`drain-finally-once` 同步复证清理次序；首个 next 之前的关闭不运行生成器体，关闭异常首次传播而重复关闭不重放。实现与验证对应 [PLAN-1371](../../plans/1371-m3-generator-ownership-and-close.md)。
+
 ## PLAN-1088 增量（AVP-10，泛型、spec 与方法决议）
 
 `IF-AV-PARITY-GENERIC` 走 `ac-av/language-source-run-v1` 的 `d_main` 入口。普通函数和方法从实际参数、显式类型与 const 实参、已知返回上下文产生实例需求。相同声明及替换共用实例；包的声明身份携带包名、锁定版本和模块。函数体更新保持逻辑实例身份，签名更新后按新签名重新检查调用，恢复校验产物所属闭包。
