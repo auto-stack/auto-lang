@@ -130,6 +130,11 @@ JSON 与 CSV 入口对文本的使用是**每次调用一次**区间投影：按
 
 - **`std.sqlite` 真实 AC 原生 PE 与文件事务**：`db_975::db975_sqlite_file_persistence_rollback_and_ac_native_pe`（`ace-abi` `db975` 4/4 PASS）在 AV 与真实 AC 原生 PE（`stdlib/ace/std/sqlite.at` + 钉版 `p967_sqlite` 3.46.0 DLL/import lib）上验证 `:memory:`、`ROLLBACK`、跨独立 PE 进程文件持久化、失败事务陷阱回滚（退出码 70 且保留 `SUM=9`）及坏路径负控。Windows 宿主按 2026-11-14 裁定排除 Linux 腿，Linux SQLite 边界仍按 `PLAN-1063` 记录。
 
+### 10. 跨入口独立期待、错误后重用与 UTF-8 字节预算复核（PLAN-1368，2026-12-17）
+
+- **跨入口独立预期与错误后可重用**：`23_stdlib/json-csv.case.ad` 新增 `av.parity.1368.json-dup-type-and-recovery`（`{"a":1,"b":2,"a":3}` 与末值改为字符串 `"3"` 保持首插序 `["a","b"]` 与类型替换、尾随垃圾 `parse` 得 `None` / `parse_strict` 抛 `JsonError` 后同会话重读恢复原值）与 `av.parity.1368.csv-delimiters-bytes-and-recovery`（CRLF 规范化为 LF、引号内换行、空串 `0` 行、TAB 与非 ASCII 单标量分隔符 `"；"`、未闭合引号与双标量 `"::"` 拒后恢复），四端（AV / AC / A2R / A2PY）全过。
+- **UTF-8 字节 vs 标量数门禁与双相控对齐**：`crates/av/tests/cases/plan1124_json_csv.rs::plan1368_v02..v05` 验证约 `349,525` 标量的多字节 UTF-8 文本（超出 `1,048,576` UTF-8 字节即按 `byte budget` 拒绝，而非误判语法错；刚好 `1,048,576` 字节通过字节门禁进入语法解析；捕获后同会话读回合法样本释放归零 `arena.live() == 0`），并复验 `PLAN-1366` `source.module-private` / `ace.stdlib-reserved` / `source.json-encode-unsupported` 与单文件嫁接边界。
+
 ## 具名边界与跨 Plan 承接（不冒已支持）
 
 - **外部归属边界**：SQLite 宿主磁盘文件持久化/崩溃恢复归 **`PLAN-973`/`PLAN-1064`**；`packages` 跨模块 `p967_*` provider 执行装配归 **`PLAN-1043`**；schema 迁移策略归 **`PLAN-986`**；**Linux 实跑（PLAN-1063，2026-12-03）**：`json_975`（AV/A2R/A2PY）、`csv_975`（AV/A2R）、`redis_975`（AV/AC-Direct/A2R/A2PY 4/4 对真环回 RESP2）与 `sys_archive_digest_1186`（AV/A2R/A2PY）已在 Aunix `bundle-frozen` `06242db3...` 实跑通过；`std.sqlite`（`use.c p967_sqlite` 外库 `cdylib`）因 `x86_64-unknown-linux-musl` 不支持产 `cdylib` 保持 `NOT_RUN`（详见 [linux-validation](../stdlib/design/linux-validation.md)）；`KNOWN-DEBT-AND-RISKS.md` 记录跨仓待办，旧 `stdlib/auto/encoding/csv.at` 注释占位不参与 AV 加载。

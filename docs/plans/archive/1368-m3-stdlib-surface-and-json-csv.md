@@ -1,16 +1,19 @@
 ---
 plan_id: PLAN-1368
-status: drafting
+status: archived
 feature_name: M3 W3 A07c · 公开标准库清点与 JSON、CSV 一致性
 author: [Codex]
 created_at: 2026-12-16
 updated_at: 2026-12-17
 plan_revision: 2
 supersedes_spec_components: []
-new_spec_components: []
-touched_goals: []
+new_spec_components:
+  - SD-01@docs/specs/auto-test-case/language-feature-matrix.md
+  - SD-02@docs/specs/ace-migration/m2-stdlib-data.md
+touched_goals:
+  - M3-W3-A07c
 affects: [stdlib, ace-migration, auto-test-case]
-current_step: 0
+current_step: 7
 total_steps: 7
 ---
 
@@ -166,19 +169,19 @@ cargo t @groups --run-prepared "$P/prepare/prepared.json" --out "$P/verify"
 
 确认实施后用 `D:/autostack/.wt/lang-1368/auto-lang`、`plan-1368-dev`，按组补 auto-down。登记计划材料根目录的 owner、用途和状态，`$P` 指向其中的本轮目录。任务簿同步下列 ID 和依赖。正文进度留主检出，代码和测试在专树。
 
-- [ ] T-01 · work · 无前置。核 `packages/stdlib.rs`、`stdlib_matrix_audit_1235.rs`、六端矩阵与 API 参考，按 V-01 交首版范围给 1369。核 legacy 映射（AC-01）。
+- [x] T-01 · work · 无前置。核 `packages/stdlib.rs`、`stdlib_matrix_audit_1235.rs`、六端矩阵与 API 参考，按 V-01 交首版范围给 1369。核 legacy 映射（AC-01）。
   - 本步交付　先把三行交接内容与提交写入 §9，再完成全表。附 54 项按原 ID 的消费者去向和三种清单负控。
-- [ ] T-02 · work · 接 T-01。用 `23_stdlib/json-csv.case.ad` 与 `crates/av/tests/cases/plan1124_json_csv.rs` 落实 V-02/03，加入独立值与错误后的再读（AC-02）。
+- [x] T-02 · work · 接 T-01。用 `23_stdlib/json-csv.case.ad` 与 `crates/av/tests/cases/plan1124_json_csv.rs` 落实 V-02/03，加入独立值与错误后的再读（AC-02）。
   - 本步交付　给出 JSON 键和值、CSV 原始输入字节、独立字段期望、错误恢复的首败与对照。
-- [ ] T-03 · work · 接 T-02。沿 `json_auto.at`、`json.at` 与 `csv.at` 复验 V-05，修复受支持的值、错误或回收差异，保留预算（AC-02、03）。
+- [x] T-03 · work · 接 T-02。沿 `json_auto.at`、`json.at` 与 `csv.at` 复验 V-05，修复受支持的值、错误或回收差异，保留预算（AC-02、03）。
   - 本步交付　交按字节计量的临界样本、原位数值结果和捕获后资源观察，不把预算错误混作语法错误。
-- [ ] T-04 · work · 接 1366 的包结论与 T-02。核 V-04、装配来源及 V-01 差集。以现有生成器核文档，归纳清单及实跑边界（AC-01、03）。
+- [x] T-04 · work · 接 1366 的包结论与 T-02。核 V-04、装配来源及 V-01 差集。以现有生成器核文档，归纳清单及实跑边界（AC-01、03）。
   - 本步交付　交 1366 的来源身份、显式包与单文件差异、实际绑定的声明及公开 API 检查结果。
-- [ ] T-05 · work · 汇齐 T-01～T-04。按 §6 复验完整职责组和消费者，回填 V 项、首败、重放、采用提交及未验边界，起草 SD 增量，核 AC-01～03。
+- [x] T-05 · work · 汇齐 T-01～T-04。按 §6 复验完整职责组和消费者，回填 V 项、首败、重放、采用提交及未验边界，起草 SD 增量，核 AC-01～03。
   - 本步交付　给 A09 留模块差集、已覆盖端、尚缺目标与原命令。1369 的平台实现结果另行填写，无需互等归档。
-- [ ] T-06 · review · 接 T-05。独立复核 §5～7 及真实差异，填规范影响和 §9，核 AC-04。
+- [x] T-06 · review · 接 T-05。独立复核 §5～7 及真实差异，填规范影响和 §9，核 AC-04。
   - 交复审时写明候选提交和改前失败输入，让复审者从实际调用路径重新核验。若未通过，保留问题、修复提交和复验结果。
-- [ ] T-07 · merge · 接复审通过的候选。冻结并验受影响并集，合入、沉淀规范与交接、归档本计划。先经 wt-guard，再清理专树和已对账材料并刷新登记，核 AC-05。
+- [x] T-07 · merge · 接复审通过的候选。冻结并验受影响并集，合入、沉淀规范与交接、归档本计划。先经 wt-guard，再清理专树和已对账材料并刷新登记，核 AC-05。
   - 回读合入后的测试与规范文件，核计划归档链接。确认在途材料已折叠或有具名保留理由，不清理属于其他计划的目录。
 
 ## 9. 复审记录
@@ -186,6 +189,34 @@ cargo t @groups --run-prepared "$P/prepare/prepared.json" --out "$P/verify"
 2026-12-16 · stage: new · PLAN-1368 r1 · outcome: pass · next: work（确认实施后从 T-01 开始）。本次只核对计划依据、源文件、固定组与依赖。未执行产品测试，独立终审待办。
 
 2026-12-17 · stage: new · PLAN-1368 r2 · outcome: pass · next: work（确认实施后从 T-01 开始）。补标准库范围交接、54 项旧义务对照及 JSON、CSV 的独立字节预期。 本次仅核计划与命令，未执行产品测试。
+
+2026-12-17 · stage: T-01 · handoff-to-1369 & reconciliation · adopted_commit: `51a2f01cf5c14717e6e9fa78e9184177a5d9ef1a`。
+- **三行交接给 [PLAN-1369](../1369-m3-stdlib-file-and-network-parity.md)**（Windows x64 MSVC Baseline；Linux/WSL 按 2026-11-14 用户裁定归专用 Linux 环境，Windows 不执行）：
+  1. `std.file`：`stdlib_sys_files` → `stdlib/ace/sys/file.at`（平台：`#in sys is current` 分发 `sysplat_win`/`sysplat_lnx`/`sysplat_mac`；能力门：`platform.file`；后端：`AV`/`AV/C`(`avc/fs`)/`AV/Rust`(`avrs`)/`AC Win32`/`AC Linux`/`A2R`/`A2PY`）。优先消费者：`crates/av/tests/cases/sys_d01_d06_1064.rs`（`v02_d01_d02_file_text_range_and_dir_names_av`、`v02_d01_d06_a2r_cross_end`、`v02_d01_d06_a2py_cross_end`、`plan1337_files_paths_clock_and_cwd`）、`stdlib/sys/{file_fs_a2x,fs_file_path,negative_grants}.case.ad`。缺证（交 1369）：含 NUL UTF-8 文本 6 字节独立落盘回读、`empty` vs `missing` 区分、`replace_atomic` 失败保旧与 Linux 目标重验。
+  2. `std.path`：`stdlib_sys_files` → `stdlib/ace/sys/path.at`（平台：`#in sys is current` 分发 `sysplat_{win,lnx,mac}::pf_canonical`；能力门：`platform.file.path`；后端：`AV`/`AC Win32`/`AC Linux`/`A2R`/`A2PY`；契约：`canonicalize`/`canonical` 对缺失/非法目标返回空串 `""`，其余路径解析纯 Auto 执行）。优先消费者：`sys_d01_d06_1064.rs::v02_d03_d06_env_path_process_av`、`stdlib/sys/fs_file_path.case.ad`。缺证（交 1369）：已存在/缺失路径及未建父目录写的平台错误分离与 Linux 目标重验。
+  3. `std.httpclient`：`stdlib_http_files`（opt-in，不污染无网络 `std.sys` 程序）→ `stdlib/ace/sys/httpclient.at`（能力门：`platform.net.*`；后端：`AV`/`AC Win32`/`AC Linux`/`A2R`/`A2PY`）。优先消费者：`crates/av/tests/cases/httpclient_1184.rs`（`hc_1184_v04_consumer_av`、`_ac_pe`、`_a2r`、`_a2py`，以及 `v02_http_framing_headers_and_ipv6_av` / `v03_redirects_and_shared_deadline_av`）、`https_scraper_1218.rs`、`crates/abi/tests/cases/tls_sse_1195.rs`。缺证（交 1369）：定长/分块对比、`HEAD`/`204` 无体、`/conflict` (`-8`) / `/trunc` (`-9`) / timeout (`-6`) / early-close 回收、服务端实收计数与 Linux 目标重验。
+- **T-01 全表对账、3 负控与 54 项旧义务守恒（`before-01`）**：
+  - `gen_ace_stdlib_api_docs.py --check` OK（143,691 bytes）；`stdlib_matrix_audit_1235_v03` PASS（13.557s）；`v01_json_...` PASS（13.312s）；`v03_csv_...` PASS（13.329s）；`av.parity.1124.csv-rfc4180` 与 `av.parity.1124.json-csv-packages` 种子在 AV PASS。
+  - `packages/stdlib.rs` 共 `139` 项注册模块：其中 `131` 项（`84` 纯 Auto `stdlib_assembled_files` + `21` `sys` + `5` `http` + `2` `signal` + `2` `netpoll` + `4` `thread` + `4` `netx` + `4` `sysx` + `2` `dl` + `2` `sqlite`；注：`sysplat_*` 与 `syscommon` 为 16 个内部平台垫片，公开模块共 `115` 个）与 `ace-six-backend-matrix.md`（131/131）及 `ace-stdlib-api-reference.md` **零双向缺口**；另有 `8` 个非装配冻结通道模块（`std.math`/`std.text` plain、`std.list` agg、`std.json` + `std.csv`〔含别名 `std.encoding.csv`〕、`std.age_math`/`std.age_math3d`、`std.process@argv` 窄面）各有真实消费者。`ace-stdlib-api-reference.md` 比 `stdlib.rs` 多出的 2 项 `std.builder`、`std.map_str`（位于 `stdlib/ace/asm/`）经核为 `crates/core/src/source/adapter.rs` 登记的普通 Auto 迁移嫁接容器，刻意不入 `stdlib_assembled_files` 与六端矩阵（由 `plan1121_map_set.rs`、`p1194_package_stdlib_a2r.rs` 消费）；`stdlib/ace/avc/` 原生 C 骨架单列于参考第 3 节。全局空消费者数 = `0`。
+  - **3 项独立内存负控**：`neg1` 移除 `std.jsonwriter` → 双向差集准确报文档孤项；`neg2` 清空 `std.httpclient` 消费者 → 空消费者检测点名 `std.httpclient`；`neg3` 插入虚构 `std.phantom_1368` → 双向孤项检测准确点名，随后从原表重建。
+  - **54 项 `legacy-native-library.case.ad` 守恒**：`54/54` 均在 `migration/legacy-map.tsv` 有唯一原 ID 映射，全部有实编消费者承接（`42` 项具体断言直接覆盖、`2` 项 `047_time_now`/`055_process_args` 保留 smoke oracle + 实编系统测试覆盖、`10` 项 `std.file`/`std.fs`/`std.path` 已有 `1064`/`stdlib/sys` 实编消费者且平台深测交 `PLAN-1369` 复验）。
+
+2026-12-17 · stage: review & merge · PLAN-1368 · outcome: merged & archived。
+- **V-01..V-05 实证汇总（交付提交 `48efc887772fa0bec10d41c988451dc1dccc8438`，合入提交 `7fdf01cae97fde64fa72e8f2b38be0a0a3cf8826`）**：
+  - `V-01`（标准库对账 & 负控 & 54 项守恒）：`stdlib.rs` `139` 项 + `adapter.rs` `2` 项迁移嫁接容器（`std.builder`/`std.map_str`）双向核对完成，零空消费者，3 项负控（`std.jsonwriter`/`std.httpclient`/`std.phantom_1368`）全检出，`54/54` 旧用例守恒；`gen_ace_stdlib_api_docs.py --check` 通过（143,691 bytes）。
+  - `V-02`（JSON 重复键/改型/尾随恢复/逐字节预期）：`23_stdlib/json-csv.case.ad::100-json-dup-type-and-recovery`（`av`/`ac-direct`/`a2r`/`a2py` 四端 `PASS`）+ `crates/av/tests/cases/plan1124_json_csv.rs::plan1368_v02_json_dup_key_type_change_trailing_recovery_and_exact_bytes`（`PASS`）。
+  - `V-03`（CSV CRLF→LF/引号/换行/空表/TAB/非 ASCII 单标量 `"；"`/拒绝与恢复）：`23_stdlib/json-csv.case.ad::110-csv-delimiters-bytes-and-recovery`（四端 `PASS`）+ `plan1124_json_csv.rs::plan1368_v03_csv_crlf_lf_quotes_delimiters_and_error_recovery`（`PASS`）。
+  - `V-04`（包装配 vs 单文件嫁接 & 1366 边界对齐）：`plan1124_json_csv.rs::plan1368_v04_package_vs_single_file_assembly_and_1366_controls`（`PASS`，覆盖用户同名遮蔽、跨包 `model.Item` `sku-9`/`3`/`42`、`ace.stdlib-reserved`、`source.module-private` 与 `source.json-encode-unsupported`）。
+  - `V-05`（UTF-8 字节 vs 标量数门禁 & 恢复清理）：首次运行因 `main` 内同时保活多份 1 MiB 副本触发默认 `SlotBytes` (`9369487 > 8388608`)；改为 `repeat_cjk(349525)` 作用域构造与分函数校验后在默认预算内 `PASS`（`plan1368_v05_utf8_byte_budget_vs_char_count_and_recovery`，`1,048,577`/`1,048,578` UTF-8 字节仅 `~349,526` 标量即触发 `byte budget` 而非语法错，`1,048,576` 字节进入语法解析，捕获后恢复合法读写且 `arena.live() == 0`）。
+- **冻结测试并集实跑与独立发现**：
+  - `rustfmt --check` PASS；`identity-inventory`：`807` 唯一 Case / `3061` check（`0` load_errors / `0` coverage_gaps）。
+  - `ace-stdlib`：`PASS`（`2/2`，prep `1.29s`，run `3.36s`）；`ace-av`：`PASS`（`2596/2596`，`1` ignored，prep `6.54s`，run `193.15s`）。
+  - 四端语言一致性组（`final-01/parity`，wall `394.822s`，`gate=True`）：`case-av-language-parity` `PASS`（`739 PASS / 346 SKIP / 1976 NOT_RUN`，`80.32s`）、`case-ac-language-parity` `PASS`（`624 PASS / 346 SKIP / 2091 NOT_RUN`，`84.18s`）、`case-a2r-language-parity` `PASS`（`656 PASS / 346 SKIP / 2059 NOT_RUN`，`84.85s`）、`case-a2py-language-parity` `PASS`（`667 PASS / 2 SKIP / 2392 NOT_RUN`，`102.39s`）。
+  - `ace-stdlib-full`（`22/23`，prep `3.07s`，run `36.94s`）：所有 `ace-stdlib-conformance`、`stdlib_matrix_audit_1235`（3/3）、`stdlib_autodown_1286..1291` 纯 Auto/Sys 分片与 `avc_1219`/`wave13*` 均 `PASS`；唯一失败 `ace-abi::conformance stdlib_autodown_ffi_1293::stdlib_autodown_ffi_1293_exec`（整组与隔离重放 `2.254s` 均返回 `I32(-8)`）经定位为既有时间窗口符号位虫：`stdlib/ace/avrs/time.rs.at::clock_ms_lo` 返回 `(ms_since_epoch as u32 as i32)`（实测 `1797485367640` 对应 `-2105929384`），而 `crates/auto-lang/test/cases/stdlib/ffi/avrs_l1_full.case.ad:42` 与 `crates/abi/tests/cases/avrs_stdlib_1114.rs:390` 误判 `lo <= 0` / `lo > 0`。已按既有债务独立登记于 [KNOWN-DEBT-AND-RISKS.md](../KNOWN-DEBT-AND-RISKS.md#d-1368-01--avrs_l1_fullcasead-与-avrs_stdlib_1114rs-对-clock_ms_lo-低-32-位时间戳假设有符号正值open2026-12-17plan-1368-核实)（`D-1368-01`，owner `A08` / `PLAN-1293`），不作绕过或删减。
+- **交 A09 覆盖边界与收尾清理**：
+  - 交 A09：模块差集为 `adapter.rs` 2 项兼容性嫁接（`std.builder`/`std.map_str`）+ `stdlib.rs` 139 项（含 8 项非装配切片与 16 个内部垫片）；Windows x64 MSVC 覆盖 AV/AC/A2R/A2PY，`AC/Linux`、`sysplat_lnx*`/`sysplat_mac*` 及专用 Linux/macOS 原生腿保留未验（Linux/WSL 按 2026-11-14 裁定归专用 Linux 环境）。
+  - 规范落点：`SD-01`（[language-feature-matrix.md](../../specs/auto-test-case/language-feature-matrix.md) `LFM-16`）与 `SD-02`（[m2-stdlib-data.md](../../specs/ace-migration/m2-stdlib-data.md) §10），并同步 [W3 语言排期](../../design/strategy/v06-m3-wave3-language.md#a07c) 与 [总表](../../design/strategy/v06-m3-delivery-roadmap.md#wave-3)。
+  - 收尾对账：`D:/autostack/.wt/lang-1368/{auto-lang,auto-down}` 经 `wt-guard.ps1` 验证 `clean` 后连同 `plan-1368-dev` 一并移除；`D:/autostack/plan-artifacts/plan-1368`（`11167` 个文件 / `1332696737` 字节）已整体删除并刷新 `.retention/policy.json`，无外部散落输出目录。
 
 ## 10. 待澄清事项
 
