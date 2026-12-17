@@ -1,8 +1,8 @@
 use crate::discovery::ResolveTier;
 use crate::manifest::{
-    read_and_validate_manifest, verify_entry_in_dir, verify_regular_file_no_symlink, NativeLibId,
-    StdlibNativeError, StdlibNativeLibraryEntry, StdlibNativeManifest, MANIFEST_FILENAME,
-    MANIFEST_SCHEMA_VERSION, STDLIB_NATIVE_ABI_VERSION,
+    read_and_validate_manifest, verify_entry_in_dir, verify_library_binary_target,
+    verify_regular_file_no_symlink, NativeLibId, StdlibNativeError, StdlibNativeLibraryEntry,
+    StdlibNativeManifest, MANIFEST_FILENAME, MANIFEST_SCHEMA_VERSION, STDLIB_NATIVE_ABI_VERSION,
 };
 use crate::sha256::sha256_file;
 use std::path::{Path, PathBuf};
@@ -81,7 +81,14 @@ pub fn import_offline_pack_dir(
                 )))
             }
         };
-        let _ = verify_entry_in_dir(&src_dir, entry, manifest.abi_version, id, ResolveTier::UserCache)?;
+        let resolved = verify_entry_in_dir(
+            &src_dir,
+            entry,
+            manifest.abi_version,
+            id,
+            ResolveTier::UserCache,
+        )?;
+        verify_library_binary_target(&resolved.path, expected_target)?;
     }
 
     let parent = user_cache_root
@@ -90,15 +97,21 @@ pub fn import_offline_pack_dir(
     std::fs::create_dir_all(&parent)
         .map_err(|e| StdlibNativeError::Io(format!("{}: {e}", parent.display())))?;
 
-    let stage_dir = parent.join(format!(".tmp-import-{}-{}", expected_target, std::process::id()));
+    let stage_dir = parent.join(format!(
+        ".tmp-import-{}-{}",
+        expected_target,
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&stage_dir);
     std::fs::create_dir_all(&stage_dir)
         .map_err(|e| StdlibNativeError::Io(format!("{}: {e}", stage_dir.display())))?;
 
     for entry in &manifest.libraries {
-        std::fs::copy(src_dir.join(&entry.filename), stage_dir.join(&entry.filename)).map_err(
-            |e| StdlibNativeError::Io(format!("stage {}: {e}", entry.filename)),
-        )?;
+        std::fs::copy(
+            src_dir.join(&entry.filename),
+            stage_dir.join(&entry.filename),
+        )
+        .map_err(|e| StdlibNativeError::Io(format!("stage {}: {e}", entry.filename)))?;
     }
     std::fs::copy(&manifest_path, stage_dir.join(MANIFEST_FILENAME))
         .map_err(|e| StdlibNativeError::Io(format!("stage manifest: {e}")))?;

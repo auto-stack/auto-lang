@@ -2113,6 +2113,18 @@ tools = ["case-parent", "a2x"]
 domain = "ace"
 all = false
 
+# PLAN-1384: explicit Spark ARM64 Linux native stdlib, file I/O, loopback HTTP, and native pack group.
+[[group]]
+name = "ace-spark-stdlib"
+title = "Spark ARM64 原生标准库、文件、回环 HTTP 与原生库准入（PLAN-1384）"
+runner = "nextest"
+workspace = "."
+args = ["-p", "ace-av", "-p", "ace-stdlib-native", "--lib", "--tests", "--config-file", ".config/nextest-full.toml"]
+expression = "(test(/^spark_1384_/) or test(/^plan1124_json_csv::plan1368_/) or package(ace-stdlib-native)) and not test(/(^|::)performance::/)"
+tools = ["sqlite-provider", "tls-stream-provider"]
+domain = "ace"
+all = false
+
 
 
 

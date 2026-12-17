@@ -218,8 +218,9 @@ pub fn read_and_validate_manifest(
     verify_regular_file_no_symlink(manifest_path)?;
     let bytes = std::fs::read(manifest_path)
         .map_err(|e| StdlibNativeError::Io(format!("{}: {e}", manifest_path.display())))?;
-    let manifest: StdlibNativeManifest = serde_json::from_slice(&bytes)
-        .map_err(|e| StdlibNativeError::InvalidManifest(format!("{}: {e}", manifest_path.display())))?;
+    let manifest: StdlibNativeManifest = serde_json::from_slice(&bytes).map_err(|e| {
+        StdlibNativeError::InvalidManifest(format!("{}: {e}", manifest_path.display()))
+    })?;
     if manifest.schema_version != MANIFEST_SCHEMA_VERSION {
         return Err(StdlibNativeError::InvalidManifest(format!(
             "unsupported schema_version {}",
@@ -276,6 +277,58 @@ pub fn verify_entry_in_dir(
     })
 }
 
+pub fn verify_library_binary_target(
+    lib_path: &Path,
+    expected_target: &str,
+) -> Result<(), StdlibNativeError> {
+    use std::io::Read;
+    let mut header = [0u8; 20];
+    let mut file = std::fs::File::open(lib_path)
+        .map_err(|e| StdlibNativeError::Io(format!("{}: {e}", lib_path.display())))?;
+    let n = file
+        .read(&mut header)
+        .map_err(|e| StdlibNativeError::Io(format!("{}: {e}", lib_path.display())))?;
+    let h = &header[..n];
+    if expected_target.contains("linux") {
+        if h.starts_with(b"MZ") {
+            return Err(StdlibNativeError::TargetMismatch {
+                expected: expected_target.to_string(),
+                found: "windows-pe".to_string(),
+            });
+        }
+        if h.starts_with(b"\x7fELF") {
+            if h.len() < 20 || h[4] != 2 || h[5] != 1 {
+                return Err(StdlibNativeError::TargetMismatch {
+                    expected: expected_target.to_string(),
+                    found: "non-elf64-le".to_string(),
+                });
+            }
+            let machine = u16::from_le_bytes([h[18], h[19]]);
+            let expected_machine = if expected_target.starts_with("aarch64-") {
+                Some(183u16)
+            } else if expected_target.starts_with("x86_64-") {
+                Some(62u16)
+            } else {
+                None
+            };
+            if let Some(exp) = expected_machine {
+                if machine != exp {
+                    return Err(StdlibNativeError::TargetMismatch {
+                        expected: expected_target.to_string(),
+                        found: format!("elf-machine-{machine}"),
+                    });
+                }
+            }
+        }
+    } else if expected_target.contains("windows") && h.starts_with(b"\x7fELF") {
+        return Err(StdlibNativeError::TargetMismatch {
+            expected: expected_target.to_string(),
+            found: "linux-elf".to_string(),
+        });
+    }
+    Ok(())
+}
+
 pub fn verify_manifest_library(
     pack_dir: &Path,
     manifest_name: &str,
@@ -304,5 +357,7 @@ pub fn verify_manifest_library(
             entry.exports_contract
         )));
     }
-    verify_entry_in_dir(pack_dir, entry, manifest.abi_version, id, tier)
+    let resolved = verify_entry_in_dir(pack_dir, entry, manifest.abi_version, id, tier)?;
+    verify_library_binary_target(&resolved.path, expected_target)?;
+    Ok(resolved)
 }

@@ -1981,8 +1981,8 @@ pub fn run_check(
             "source_b64": b64(&source),
             "entry": mn.entry,
             "caps": mn.caps,
-            "store_root": store_root.display().to_string().replace('/', "\\"),
-            "workdir": workdir.display().to_string().replace('/', "\\"),
+            "store_root": store_root.display().to_string().replace('/', std::path::MAIN_SEPARATOR_STR),
+            "workdir": workdir.display().to_string().replace('/', std::path::MAIN_SEPARATOR_STR),
         });
         if recipe == COLLECTIONS_RECIPE {
             if let Some(id) = collection_ids.get(&source_sha) {
@@ -2989,8 +2989,8 @@ fn run_incremental(
         "source_b64": b64(&input_bytes),
         "entry": mn.entry,
         "caps": mn.caps,
-        "store_root": store_root.display().to_string().replace('/', "\\"),
-        "workdir": workdir.display().to_string().replace('/', "\\"),
+        "store_root": store_root.display().to_string().replace('/', std::path::MAIN_SEPARATOR_STR),
+        "workdir": workdir.display().to_string().replace('/', std::path::MAIN_SEPARATOR_STR),
     });
     if strict {
         request["diagnostics"] = serde_json::json!(source_diag::MODE);
