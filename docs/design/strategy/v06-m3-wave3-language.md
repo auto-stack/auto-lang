@@ -18,7 +18,7 @@
 | <a id="a06d"></a>A06d · ✅ 已归档 | [1365 编译期错误与预算](../../plans/archive/1365-m3-comptime-diagnostics-and-budgets.md)（交付 `81242f3fda` / 合入 `d8b7f4774c`） | 装配选择隔离、CT 求值/替换、能力撤销/恢复、UTF-8 偏移定位、五类预算/域诊断与 A→E 重试（`16_comptime` +5 例共 26 例） | 已交最小复现与 `Stage::Bind`/`resolve` 对照给 A09 |
 | <a id="a07a"></a>A07a · ✅ 已归档 | [1366 包身份与可见性](../../plans/archive/1366-m3-package-identity-and-visibility.md)（交付 `52bf4d40bf` / 合入 `13806d3e0f`） | 包键、私有和间接重导出归因、双元素类型、显式 `[]byte` 定型、公开 spec 与 `D-1347-01/02` 结案 | 已交 `unit_key`/`fn_symbol` 包键与工程复现样本给 1364、1367、1368 |
 | <a id="a07b"></a>A07b · ✅ 已归档 | [1367 全局初始化与所有权](../../plans/archive/1367-m3-global-initialization-and-ownership.md)（交付 `7e85c42a02` / 合入 `30fced07f9`） | 初始化顺序、钻石去重、失败零泄漏回滚、冷恢复、移动陷阱与 69 格/1262 适用性台账 | 已交失败回滚与回填最小复现给 A08、69 格与 `1122` 边界表给 A09 |
-| <a id="a07c"></a>A07c | [1368 公开标准库与 JSON、CSV](../../plans/1368-m3-stdlib-surface-and-json-csv.md) | 公开入口对账、数据兼容、错误恢复 | 先交 1369 模块清单，跨包数据复验接 1366 |
+| <a id="a07c"></a>A07c · ✅ 已归档 | [1368 公开标准库与 JSON、CSV](../../plans/archive/1368-m3-stdlib-surface-and-json-csv.md)（交付 `48efc88777` / 合入 `7fdf01cae9`） | `stdlib.rs` `139` 项 + `adapter.rs` `2` 项嫁接双向对账、3 项清单负控、`54` 旧 ID 守恒、`json-csv.case.ad` 11 例四端全过与 UTF-8 字节预算/恢复 | 已交三行模块清单给 1369、覆盖差集与 `D-1368-01` 给 A08/A09 |
 | <a id="a07d"></a>A07d | [1369 文件和网络的平台行为](../../plans/1369-m3-stdlib-file-and-network-parity.md) | 真实文件回读、替换保旧、回环 HTTP 与清理 | 接 1368 首版模块清单，交 A09 平台证据 |
 
 ## 2. 按交接结果安排余下六案
