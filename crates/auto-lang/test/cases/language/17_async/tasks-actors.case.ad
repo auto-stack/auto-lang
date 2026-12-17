@@ -3015,3 +3015,227 @@ value:42
 
 ```text
 ```
+
+## Case: 440-async-generic-compose
+id: "av.parity.1370.async-generic-compose"
+tags: ["av-language-parity", "plan-1370", "generics", "async"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+spec First { fn first() int }
+spec Second { fn second() int }
+type Alpha as First, Second {
+    n int
+    fn first() int { return .n }
+    fn second() int { return 0 }
+}
+type Beta as First, Second {
+    n int
+    fn first() int { return .n + 3 }
+    fn second() int { return .n }
+}
+fn combine<T has First, U has Second>(a T, b U) int {
+    return a.first() + b.second()
+}
+fn mark(n int) int {
+    print(n)
+    return n
+}
+fn main() int {
+    let direct = combine(Alpha(40), Beta(2))
+    print(direct)
+    let deferred = ~{ combine(Beta(mark(40)), Alpha(mark(2))) }
+    print(deferred.wait)
+    return 42
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+#### stdout
+
+```text
+42
+40
+2
+43
+```
+
+#### stderr
+
+```text
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+42
+40
+2
+43
+value:42
+```
+
+#### stderr
+
+```text
+```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: scheduler intrinsic belongs to the native scheduler lane"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
+## Case: 450-async-generic-missing-bound
+id: "av.parity.1370.async-generic-missing-bound"
+tags: ["av-language-parity", "plan-1370", "generics", "async", "negative"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+spec First { fn first() int }
+spec Second { fn second() int }
+type FirstOnly as First { n int; fn first() int { return .n } }
+type Plain { n int }
+fn combine<T has First, U has Second>(a T, b U) int {
+    return a.first() + b.second()
+}
+fn main() int {
+    let f = ~{ print("must-not-run"); combine(FirstOnly(40), Plain(2)) }
+    return f.wait
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.instances-bound"
+message-contains: "does not satisfy `Second`"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.instances-bound"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.instances-bound"
+
+## Case: 460-async-borrow-consumed-before-wait
+id: "av.parity.1370.async-borrow-consumed-before-wait"
+tags: ["av-language-parity", "plan-1370", "closures", "async"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+    let s Str = "abcdef"
+    let size = () => { return s.len() }
+    let n = size()
+    let f = ~{ sleep(25); n + 36 }
+    return f.wait
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+#### stdout
+
+```text
+```
+
+#### stderr
+
+```text
+```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: scheduler future belongs to the native scheduler lane"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "backend"
+code: "a2x.unsupported-op"
+
+## Case: 470-async-borrow-capture-rejects
+id: "av.parity.1370.async-borrow-capture-rejects"
+tags: ["av-language-parity", "plan-1370", "closures", "async", "negative"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+    let s Str = "abcdef"
+    let size = () => { return s.len() }
+    let f = ~{ print("must-not-run"); sleep(25); size() }
+    return f.wait
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "verify"
+code: "verify.closure-borrow-escape"
+message-contains: "cannot be captured by another closure"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "typecheck"
+code: "verify.closure-borrow-escape"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "verify"
+code: "verify.closure-borrow-escape"
