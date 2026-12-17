@@ -1,0 +1,139 @@
+---
+plan_id: PLAN-1376
+status: drafting
+feature_name: M3 W5 A09b · Windows 三端同版复验
+author: [Codex]
+created_at: 2026-12-17
+updated_at: 2026-12-17
+plan_revision: 1
+supersedes_spec_components: []
+new_spec_components: []
+touched_goals: []
+affects: [auto-test-case, auto-av, auto-ac, auto-a2r]
+current_step: 0
+total_steps: 7
+---
+
+# [PLAN-1376] M3 W5 A09b · Windows 三端同版复验
+
+## 0. 变更摘要
+
+在与 Aunix 相同的候选上完成 Windows x64 的 AV、直接 AC、A2R 公共语料和标准库复验。按真实检查而非父命令绿灯签收。
+
+## 1. 目标
+
+每个适用检查能从冻结的作者输入追到实际执行或约定拒绝。未决缺口必须有负责人。预期变化需有依据，禁止用试跑代替完整组或自行新增跳过。向 D06 和 J01 交可重建的 Windows 结果。
+
+## 2. 架构方案
+
+用 1375 的身份表建立应跑集合，核 `scripts/fixed-tests.py` 中各调用的 suite、target 和工具，再对 `crates/auto-test-case/src/report.rs` 定义的报告逐键关联。额外核 1338 的适用安全回归、A08 资源测试、1368/1369 的库消费者。与 1377 分开保存平台结果。
+
+## 3. 技术栈
+
+Windows x86-64 MSVC、PowerShell、固定组、nextest、AV worker、直接 AC PE、rustc 与 AutoDown。 采用本仓锁定的工具链与 [固定测试组](../../scripts/test-groups.toml)。复用已注册测试和真实产物，新增夹具在 §5 标为拟增。
+
+## 4. 需求分析与背景调查
+
+依据 [Design 78 §11](../design/78-v06-aace-and-product-architecture.md#m3-wave5)、[A09b 主排期](../design/strategy/v06-m3-wave45.md#a09b)、[规范总览](../specs/overview.md)及[矩阵](../specs/auto-test-case/language-feature-matrix.md)、[直接 AC](../specs/auto-ac/language-native-lane.md)、[内存验收](archive/1338-ace-memory-safety-acceptance.md)。规划基面 `bd3845a36f`，实测另记采用提交。
+
+W3 末静态启用数 AV 748、直接 AC 633、A2R 665。各案测过不同提交，不能拼为这一版全绿。三个组在 test-groups.toml 中均为 `all = false`。AV 的历史 PyTorch 墙钟首败和隔离重放均需保留。
+
+**前置与分工**　可先读 1375 预清单。最终轮需要 A08、1377 的候选工具及 1375 同版键。与 1377 同时推进，互不等待对方最终签字。主写 Windows 结论，未获确认不改产品语义或公共预期。 按[共享文件顺序](../design/strategy/v06-m3-wave45.md#writers)办理。用户已授权本轮设计与立项，分派实施后仅在 auto-lang 本案范围工作。其他仓只读核对，需改动时交责任仓。
+
+## 5. 详细设计
+
+### 5.1 选版及报告对账
+
+1. 按[冻结顺序](../design/strategy/v06-m3-wave45.md#freeze)取得完整 Git SHA、Cargo.lock、suite、作者、工具和依赖摘要。用 1375 §6 前两条 inventory 重建，校验工作树无待交实现。清单上的输入或工具若变化，回到选版步骤。
+2. 从 `prepared.json` 的 invocations 取三条语言视图，分别确认 av、ac、a2r。直接 AC 只接受 `ac/mir-native-language-v1` 与 `ac/mir-native-scalar-v1`。拒绝把 gen1 或 ac-native 名称当作直接 AC。
+3. 每组以该视图的 RUN 集合为分母，把 `results.json` 的子调用指向对应 `report.json`，按 suite、case、check、平台连接。核逐行状态与源、oracle 身份。单列其他视图的 NOT_RUN、原 SKIP 与缺声明，不把三份报告里的相同排除重复累加。应跑集合有漏项、重复、ERROR、BLOCKED 或 FAIL 时先定位。保留首败。若某报告负例原预期是拒绝，核实际阶段和码，通过后才算符合预期。
+
+### 5.2 抽核不能只看计数的地方
+
+| 输入 | 应读取的独立证据 |
+|---|---|
+| `av.parity.1078.baseline-value` | AV 与真实 PE 的业务退出 14，A2R 子进程退出 0 且输出 value:14。改预期成 15 的副本要被识别。 |
+| `av.parity.1365.real-cte-call-changed-input` 与 `av.parity.1365.branch-selected-ct-io-denied` | 前者 43，后者 cte.capability/denied 且无禁止的输出。保留后端原阶段。 |
+| 1367 模块与回滚 | 依 1375 的 69 格和当前增量逐格对照。另核 `packages_1367_v04_generation_a_b_c_owned_failure_rollback_and_restore`。 |
+| 1370～1374 | 每案选一个合法及一个对照，核等待与取消、关闭后读取、跨帧写回、时钟和旧回调、迟到操作。沿用同输入有效原始证据，无法证明身份时重放。 |
+| 1368、1369 | 核 JSON/CSV、真实 NUL 文件和原子替换、HTTP 分帧/截断/超时及权限恢复。`ace-stdlib` 与 `ace-stdlib-full` 覆盖不同，另查 1369 在 ace-av 的实编路径。 |
+
+### 5.3 一条失败如何处理
+
+先分清制备、加载、编译、运行、观察和清理。保存具体 ID、实际输出、诊断、预期和退出码。相同提交与工具下空闲隔离重放，不延时放宽预算。只重放一行时保留原组失败，若要签完整组通过须有有效完整结果。产品差异交对应实现负责方，修复纳入新候选后通知 1375、1377、1378 核影响。对账或入口自身的错误在本案修并做反控。
+
+**合入交接**　向 D06、J01 和 1377 交三端按域汇总、原始失败和例外逐键表、候选指纹与重建命令。单独注明尚缺 Linux、安装或联验的部分。 同步[总表](../design/strategy/v06-m3-delivery-roadmap.md#wave-5)与[本案排期](../design/strategy/v06-m3-wave45.md#a09b)的状态、提交和归档链接。
+
+### 规范增量
+
+下表为拟沉淀项。独立复审核实后按实填前置元数据。若仅补证据而无合同变化，记录对应原因，不扩展后端承诺。
+
+| delta_id | add/modify/retire | target | before/after | rationale | acceptance IDs |
+|---|---|---|---|---|---|
+| SD-01 | modify | `docs/specs/auto-test-case/language-feature-matrix.md` | 新增 Windows 冻结候选实测和逐端分母 | 防止合并不同提交的数字 | AC-01、AC-02 |
+| SD-02 | modify | `docs/specs/auto-test-case/feature-organized-corpus.md` | 核对端选择、迁移义务和已确认的边界变化 | 保留未声明与跳过的差别 | AC-03 |
+
+## 6. 测试设计
+
+**全部待执行。** V-01～05 由 work 执行，review 独立复核，merge 核冻结输入与适用并集。§5 的完整路径及精确值是相应检查的一部分。
+
+| ID | 输入与实际入口 | 应观察的结果和反控 | 验收 |
+|---|---|---|---|
+| V-01 | 三端 manifest 与 1375 的逐键连接 | 各视图对应一个真实入口。缺行、重复、错后端或换 oracle 必须有具体错误键 | AC-01 |
+| V-02 | 公共三组全量与 §5.2 的 14、43、拒绝例 | 每个适用检查有实测，合法错误按原阶段验证，未执行单列 | AC-02 |
+| V-03 | 标准库两组、1369 专测和 A08 交接 | 核文件真实回读、HTTP 服务端计数、内存释放、原 23 项及后续增量 | AC-02 |
+| V-04 | 副本将 14 改为 15，或替换一项工具摘要 | 前者必须在真实判定中失败，后者在使用前拒绝。原件复验通过 | AC-01 |
+| V-05 | 异常首轮重放与接收方复算 | 原始结果留存，未解释失败阻断，已批准差异有规范依据及负责人 | AC-03 |
+
+### 操作顺序
+
+在本案专树按[执行指南](../guides/m3-wave45-execution.md)第 1 节设置 `$plan = 1376` 和独立新轮次 `$P`。先在同一 PowerShell 会话载入[单例函数](../guides/m3-wave45-execution.md#probe)。
+
+```powershell
+$groups = @('case-av-language-parity','case-ac-language-parity','case-a2r-language-parity')
+cargo t @groups --prepare-only --out "$P/prepare"
+if ($LASTEXITCODE) { throw 'inspect preparation' }
+Invoke-M3LanguageProbe 'av.parity.1078.baseline-value' ac
+```
+
+按[指南 §3](../guides/m3-wave45-execution.md#gates)执行完整三组。单例只用于先验入口或失败重放。再用独立准备目录核标准库，避免混用清单。
+
+```powershell
+$libs = @('ace-stdlib','ace-stdlib-full')
+cargo t @libs --prepare-only --out "$P/lib-prepare"
+if ($LASTEXITCODE) { throw 'stdlib preparation failed' }
+cargo t @libs --run-prepared "$P/lib-prepare/prepared.json" --out "$P/lib-final"
+if ($LASTEXITCODE) { throw 'inspect stdlib child results' }
+```
+
+对缺同版证据的专测，单独准备 `ace-av` 后用 `--test-name plan1369_` 核四个命名测试，按 1370～1374 §6 补对应组和 1338 适用的安全用例。若修报告或固定组，分别补 `auto-test-case`、`auto-test-cases` 或 `infra-fixed` 的受影响检查。正式压力和主检出批次另约。Windows 不跑 Linux/WSL。
+
+## 7. 验收标准
+
+| ID | owner_stage | 通过条件 |
+|---|---|---|
+| AC-01 | work | V-01、04 检查身份与真实预期敏感，错误版本不可被接纳。 |
+| AC-02 | work | V-02、03 每端适用承诺覆盖与资源终态有同源证据。 |
+| AC-03 | work | V-05 差异、首败、重放、未验与排除互不冒用，报告可复算。 |
+| AC-04 | review | 独立核一个成功、一个合法拒绝、一个跳过和一个未声明，复查三组实际入口。 |
+| AC-05 | merge | 签收候选与主线采用一致，未验项不越权签字，交接可重建。 |
+
+## 8. 执行步骤
+
+预定 `plan-1376-dev`，按仓内分组布局使用 `D:/autostack/.wt/lang-1376/auto-lang` 或宿主已关联的本案专树，已有树不重复创建。主检出更新本文件。登记 `D:/autostack/plan-artifacts/plan-1376/`，任务系统如有则沿用下列 ID。
+
+- [ ] T-01 · work · 取得 1375 预清单与同版提交，重建检查身份、核三个入口（V-01，AC-01）。
+- [ ] T-02 · work · 接 T-01，做清单与错误预期的副本负控，再复原正控（V-04，AC-01）。
+- [ ] T-03 · work · 接 T-02，错峰完成 AV、直接 AC、A2R 三组，保留首轮报告（V-02，AC-02）。
+- [ ] T-04 · work · 接 T-01，补两组标准库、1369 文件网络、A08 与安全用例的未覆盖部分（V-03，AC-02）。
+- [ ] T-05 · work · 接 T-03、04，分端复算并定位全部分歧，交 1377 和 D06 候选记录（V-05，AC-03）。
+- [ ] T-06 · review · 接 T-01～05。独立核原始输入、实际路径、反例与每项 AC，按 §7 的 AC-04 专查易误判处。记录遗漏、未解项、格式和告警、SD 范围及复审提交。有缺口退回对应任务。
+- [ ] T-07 · merge · 接 T-06。按 AC-05 验冻结并集与交接，核主线采用身份、规范、归档和链接，按 AGENTS 处理材料、登记、守卫扫描与专树。按批量台账核是否到期，单实例错开其他 Agent。
+
+## 9. 复审记录
+
+2026-12-17 · stage: new · PLAN-1376 r1 · outcome: pass · next: work（先核预清单，T-01 选版等待 1375）。仅完成规划核查，未建实施树，V 项、独立复审和合并均未执行。执行时按 [§4 交接格式](../guides/m3-wave45-execution.md)记录各轮实测、首败和未验项。
+
+## 10. 待澄清事项
+
+若某行缺已批准的差异依据，交语义或平台负责人裁定，先完成独立组。未经确认不降级为 SKIP。产品修复另由责任案提交，重新核候选后才能签收。
