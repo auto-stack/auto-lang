@@ -4822,9 +4822,7 @@ fn unwind_to_invoke(
         }
         let mut pending = writebacks.into_iter();
         while let Some((caller_slot, value)) = pending.next() {
-            if let Err(outcome) =
-                commit_slot_write(st, caller_slot as usize, value, limits)
-            {
+            if let Err(outcome) = commit_slot_write(st, caller_slot as usize, value, limits) {
                 // A resource/fault rejection happens before the caller slot
                 // takes the value. Still finish this frame's cleanup and the
                 // not-yet-committed write-backs before propagating the
