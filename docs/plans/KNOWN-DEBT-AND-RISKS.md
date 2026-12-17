@@ -3,9 +3,14 @@
 `stdlib/ace/avrs/time.rs.at::clock_ms_lo` 返回 `(ms_since_epoch(clock.born) as u32 as i32)`（Unix 纪元毫秒的低 32 位有符号切片，每 49.7 天周期中有 24.85 天最高位为 1、呈负 `i32` 值；实测 `ms=1797485367640` 时 `lo=-2105929384`）。`crates/auto-lang/test/cases/stdlib/ffi/avrs_l1_full.case.ad:42`（`lo <= 0 || hi <= 0` 返回 `-8`，导致 `ace-stdlib-full` 中 `ace-abi::conformance stdlib_autodown_ffi_1293::stdlib_autodown_ffi_1293_exec` 在该半周期稳定 `I32(-8)` 失败）与 `crates/abi/tests/cases/avrs_stdlib_1114.rs:390`（`if lo > 0`）均假设低 32 位有符号为正。owner：`A08` / `PLAN-1293` AV/Rust FFI 用例维护方。关闭条件：按无符号或 64 位组合非零语义（如仅判 `hi <= 0 || (lo == 0 && hi == 0)` 或单独单调差值）修正上述两处时间窗口断言，并在双半周期复验 `ace-stdlib-full` `23/23 PASS`。来源：PLAN-1368 T-05/§9。
 - **关闭记录（2026-12-17，PLAN-1373，提交 `ff30b1d181`）**：两处判断改为只按高字 `hi > 0` 与成功 `clock_close` 校验，低字允许全部位型；`avrs_l1_full.case.ad` 与 `avrs_stdlib_1114.rs` 均从原 Auto 源只替换两处读数做固定输入（`hi=1` 的 `lo`=0、1、2147483647、-2147483648、-1，Rust 按 `((hi as u32 as u64)<<32)|(lo as u32 as u64)` 复原并对照 4294967296/4294967297/6442450943/6442450944/8589934591），负半周期实测 1293/9140；`(0,0)` 和负高字仍拒绝，真实 provider/close/后续逻辑保留。完整组证据见 PLAN-1373 §9。
 
+## D-1375-01 — legacy-map 的 30 条目标不是公共 Case 键，且表含内嵌换行/混合状态列（OPEN，2026-12-18，PLAN-1375 T-02 清点）
+
+`crates/auto-lang/test/cases/language/migration/legacy-map.tsv`（SHA-256 `3a0c303bbc93ab0e5196240e2459765f5e1bef36687c5f1b1cf1070bb283f5e5`，A01/W3/当前基点相同）的 572 条非注释物理行里，4 条记录（首行 102/116/120/123）在旧 oracle/reason 内嵌原始换行，朴素逐行 TSV 只得到 14 个不足 12 列的片段；重拼后是 562 条 12 列逻辑记录。末列有时是 `mapped`/`research-hold` 等分类、有时是 `T-0x/T-0y` 任务戳，真正分类以 `reason` 前缀为准；这不是可直接机器解析的稳定 schema。562 条旧身份键无重复且旧 ID/check 均非空，490 条的 `canonical_case_id` 能直接命中 W3 公共 inventory；**30 条**指向真实 Rust AV conformance 模块（`av.parity.1131.public-types`×14、`av.parity.1121.map-set`×15、`av.parity.1120.generic-list-hof`×1）而非 `language.suite` 的 Case/check 键，另外 42 条是非单目标占位（`-`×30、`av`×1、描述性文案×11）。旧路径 17 条仍在 A01 树内，余 545 中 530 条可在 PLAN-1318 退役前父树 `c5bdd80c9381844874e4d4e36fd7029acb627337` 找到，剩 15 条找不到（8 条 `legacy L-*` 文档标签、7 条早先被改名/退役的路径）。**owner**：AV/A05 测试语料维护者。**关闭条件**：逐条裁定 30 个非公共目标（给公共 Case/check 映射，或明写 Rust-AV-only/人工 lookup 并保旧 ID）；明确 multiline/混合状态列的编码或提供稳定审计入口，确保原始 oracle/旧 ID 不丢。1375 不重写旧 oracle、不把 Rust 测试冒充公共检查；此债仅 traceability，当前不得计 30 行为公共 PASS。证据：`D:/autostack/plan-artifacts/plan-1375/auto-lang/t02-01/legacy-map-audit.json`（合并前折叠）。
+
 ## D-1361-01 — `case-a2r-owned-temporaries-931` 的 `a2x-emit` 金样 `a2x_runtime.rs`/`manifest.json` 在主分支既有漂移（OPEN，2026-12-16，PLAN-1361 核实）
 
 在未触碰 `crates/a2x-rust/src/rt.rs` 与 `golden-*-931/` 的提交基线上运行 `cargo t case-a2r-owned-temporaries-931`（5/5 `FAIL` on `a2x-emit`）：5 个用例的 `main.rs` 与 `generated.rs` SHA-256 与 `golden-*-931/manifest.json` 逐字节一致，仅 `a2x_runtime.rs`（7,216 B 扩至 22,975 B，字节 308 起漂移）与 `manifest.json` 失配。`git log` 确认主线 `6c065182ac` / `0dd7f87635`（2026-12-10）向 `rt.rs` 追加 688 行（`auto.http`/`auto.json`/clipboard 等）时未同步刷新 `PLAN-931` `record-text` 黄金包；同期 `cargo t ace-a2x` 中的 `a2r_owned_temporaries_931` Rust 套件（710/710）全绿。owner：A2R `rt.rs` 与 `931` 金样维护方。关闭条件：裁定 `record-text` 是否过滤无关运行时注入或按冻结语义同步更新 `golden-*-931` 并实跑 `case-a2r-owned-temporaries-931` `5/5 PASS`。来源：PLAN-1361 §7/§9。
+- **PLAN-1375 T-03 复验（2026-12-18，仍 OPEN；原组仍 5/5 FAIL）**：在 `plan-1375-dev`（source_state `30367a6a…`）准备 `case-a2r-owned-temporaries-931`（prepare 493.899s），`--run-prepared` 退出 1，执行 5 条全部 FAIL，首败与重放同源。逐案核对保留 actual 与五个 `golden-*-931`：5/5 `main.rs` SHA-256 `e5c9df91…` 与各自 `generated.rs` 逐字节等于金样；5/5 `a2x_runtime.rs` actual 22,975 B、SHA-256 `1400e697…` 对 golden 7,216 B、`7ba09969…`，首个差异 byte 308；5/5 `manifest.json` 仅 `files[a2x_runtime.rs].sha256` 一项随运行时实际摘要变（其它字段全同）。故本轮把 D-1361-01 的分界复证到“发射主体未漂、共享附加运行时+其 manifest 登记漂移”，非 931 快照主体或旧编译产物。`ace-a2x` Rust 套件本轮未重跑，不把既往 710/710 充作本轮通过；未改金样、门槛或 `rt.rs`。**决定仍需 A2R `rt.rs`/金样维护方**：选择过滤无关运行时注入或按冻结语义刷新金样并独立实跑 5/5 PASS（若刷新，须记录来源与影响）。证据 `D:/autostack/plan-artifacts/plan-1375/auto-lang/t03-01/run-01/{final,931-replay-summary.json}`（合并前折叠）。
 
 ## D-1351-02 — `sys973_v03_process_spawn_capture_timeout_exit` 在进程创建延迟尖峰下间歇报墙钟超预算（OPEN，2026-12-15）
 
@@ -48,6 +53,7 @@ A2C 未接线数组，但没有用例证明它是具名拒绝而非静默退化�
 
 `[]` 与 `List<` 两种拼写在约 3072 至 4096 层之间栈溢出（1024 层正常），既有行为，1346 未动。
 关闭条件：解析器对嵌套深度设具名上限并给定位诊断。
+- **PLAN-1375 T-03 复核（2026-12-18，仍 OPEN；真实故障不是旧记录）**：生产入口 `SourceProfile::Auto` 的 `parse_program_with` 走统一 CST；`crates/core/src/source/cst/project.rs` 的 `classify_word_at` 对 `[]T` 递归 `classify_storage_word`，`project_generic_ty`→`classify_ty_arg` 对 `List<T>` 递归，没有类型嵌套计数器或共同上限。现有 `FrontBudget.max_parse_depth=1<<20` 是语法栈预算；`type_interner::MAX_TYPE_DEPTH=64` 只限 `PortableType` 编解码/source-query facts，不在该解析链上，均非类型深度答案。隔离有界子进程、每深度一进程、首次非 OK 即停该系列：源绑定探针 `b5f185437c89da43e5c3ab596c01e70f8c0475a9475d33b67cf60012407caaf7`（PE 栈 reserve 32MiB）中 `[]T` 1..8192 与混合 1..8192 均 OK，`[]T`/混合 12288 分别 exit `0xC00000FD`（2.989s/10.237s），`List<T>` 6144 OK、8192 exit `0xC00000FD`（3.756s）；1024 层三写法均 OK。历史“3072～4096 溢出”依赖当时栈头，不是稳定阈值；关闭条件不变。**决定人：语言负责人**（兼容边界、深度单位与适用入口，须另立修复计划）；1375 不自行设阈值。现状证据在 `D:/autostack/plan-artifacts/plan-1375/auto-lang/t03-01/depth-probe-results.json`（合并前折叠入计划）。
 
 ## D-1346-02 — 向嵌套列表追加列表字面量需 `.move`（OPEN，2026-12-15 登记，PLAN-1346）
 
@@ -6941,6 +6947,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **影响**：该公共行仍是直接 AC 覆盖缺口，分母不改；三条 `D-1163-02` 生成器正例已独立关闭，不把本行算作那三行回归。扩大直接 AC 全局捕获范围需前端与原生负责人确认（PLAN-1371 §10），现有 AV/A2R/A2PY 行继续运行。
 - **owner / 交接**：前端/原生语言入口 owner；`PLAN-1375` 复核该 SKIP 的身份与处置，修实现时先核 `ac_mn.rs` 的 project 选择、单源脚本投影及 `mn.trap.global-moved` 两条路径。
 - **关闭条件**：原输入不经改写即可在直接 AC 真实 PE 返回与 AV 相同的 42（或按获准契约给出具名拒绝），显式事件表与借用拒绝对照保持通过，同时更新该行 `SKIP`/分母及复审记录。
+- **PLAN-1375 T-03 复核（2026-12-18，仍 OPEN）**：W3 inventory 中该行仍是 `ac/mir-native-scalar-v1` 具名 `source.nested-fn-no-capture` SKIP，属 13 个模块 AC skip 之外的另一条（不计入 69 格），未擅改为批准差异、未重跑改写后的隔离套件；保留 [D-1371-01 的隔离复核](../plans/archive/1371-m3-generator-ownership-and-close.md#9-复审记录) 作为复现入口，待前端/原生负责人修后按原输入重验。
 
 ## D-1100-G2-AV-01 — platformer-2d 完整 G2 玩法面在 AGE 受检前门/AV 服务之外（OPEN，2026-11-29 PLAN-1100 merge 登记）
 
