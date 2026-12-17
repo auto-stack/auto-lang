@@ -45,3 +45,24 @@
   - Foreign `cdylib` (`sqlite3`) cannot link under the static `x86_64-unknown-linux-musl` bundle target.
 - **V-05 Bundle Relocation**: Verified by copying `bundle-t05` (`3bd37996...`) to `/tmp/v05-reloc-1063` outside `/home/visus/plan-artifacts` and executing `json_975` (`3/3 PASS`, `work_leftovers: []`).
 - **Negative Admission Controls**: Covered in `scripts/tests/test_fixed_groups.py::AceLinuxBundleAdmissionControls` (manifest SHA-256 drift, missing stdlib artifact, wrong target / non-ELF COFF bytes, and mutated stdlib oracle).
+
+---
+
+## 4. Spark ARM64 Linux（`aarch64-unknown-linux-gnu`）基线与原生标准库验证（PLAN-1384）
+
+依据 [PLAN-1384](../../../plans/archive/1384-m35-arm64-stdlib-baseline.md)（交付报告 [plan-1384](../../../reports/plan-1384.md)），ARM64 Linux 宿主（DGX Spark / Ubuntu 24.04.3 LTS / `aarch64-unknown-linux-gnu`）与既有 `PLAN-1063`（`x86_64-unknown-linux-musl`）明确分层、互不覆盖：
+
+1. **打包三元组策略保留与 ELF 架构硬门禁**：
+   - `crates/stdlib-native/src/manifest.rs::host_target_triple()` 对 Linux AArch64 仍返回 `"aarch64-unknown-linux-musl"`（维持既有发行包策略）；在 GNU 开发宿主使用显式 `--target aarch64-unknown-linux-gnu` 离线包。
+   - `crates/stdlib-native/src/manifest.rs::verify_library_binary_target()` 已并入 `verify_manifest_library()` 与 `crates/stdlib-native/src/pack.rs::import_offline_pack_dir()`：对任何声明 `linux-*` 的离线包库强制校验 ELF64 header 与 `e_machine`（`aarch64` → `183`，`x86_64` → `62`），拒绝 `MZ`（Windows PE/COFF）及错架构二进制（即便重新计算并签写 manifest SHA-256 亦被 `StdlibNativeError::TargetMismatch` 拦截）。
+   - `scripts/test-governance/prepare_tools.py` 在非 Windows 环境将工具清单中的 `*.dll` 映射为 `lib<stem>.so`。
+2. **原生动态库实构与 `libloading` 加载**：
+   - `ace-sqlite-provider`（`libace_std_sqlite.so`，6,728,144 B）与 `ace-tls-stream-provider`（`libace_tls_stream_provider.so`，10,020,888 B）在 `aarch64-unknown-linux-gnu` 原生构建为 `ELF64` `DYN` `AArch64`（区别于 `x86_64-unknown-linux-musl` 上 `NOT_RUN` 的静态构建限制），并经 `crates/stdlib-native/tests/conformance.rs::real_sqlite_and_tls_providers_via_offline_pack` 实测 `libloading` ABI 往返与资源释放。
+3. **纯 Auto 数据、`LinuxPlatformIo` 文件与回环 HTTP 双端一致性**：
+   - `crates/auto-test-cases/src/{ac_av,sema,ac_mn,abi,ac_cte}.rs` 修复以硬编码 `'\\'` 拼接宿主工作目录的问题（改用 `std::path::MAIN_SEPARATOR_STR`），避免 Linux 运行在仓库根目录残留字面 `\tmp\...`  目录。
+   - 固定组 `ace-spark-stdlib`（`scripts/test-groups.toml`，`all = false`、`domain = "ace"`、`tools = ["sqlite-provider", "tls-stream-provider"]`）覆盖 13 项实测：`ace-stdlib-native`（5 项含 `plan1384_wrong_elf_arch_and_byte_tamper_rejected` 与真实 provider 加载）、`plan1124_json_csv::plan1368_*`（4 项 JSON/CSV 重复键、分隔符、包装配与 UTF-8 字节边界）、[crates/av/tests/spark_stdlib_1384.rs](../../../../crates/av/tests/spark_stdlib_1384.rs)（4 项 AV `LinuxPlatformIo` + 真实 `rustc` A2R 同源实跑：含中文空格路径 + 6 字节 `A中\0Z`、原子替换失败保旧与恢复、独占 `127.0.0.1:0` 9 场景 HTTP 回环与未授权零请求恢复）。
+   - `auto-case run` 对 `av.parity.1124.json-csv-packages`、`av.parity.1368.json-dup-type-and-recovery`、`av.parity.1368.csv-delimiters-bytes-and-recovery` 在 `--target av` 与 `--target a2r` 双端全通过（A2R 产物均确认为 `ELF64` `AArch64`）。
+4. **明确未验 / 延后边界**：
+   - Direct AC ARM64 目标归 [PLAN-1385](../../../plans/1385-m35-ac-native-target-identity.md)（本案未运行 `ac-direct` PE 或 ARM64 AC 原生代码生成）。
+   - `std.sqlite` / `std.tls` / C-ABI 通用 FFI 回调经 Auto 语言层端到端接线归 S4 外部库专项；本案仅签署 `ace-stdlib-native` 加载、SHA-256/ELF 准入与 C-ABI 符号探针，以及纯 Auto + `LinuxPlatformIo` + A2R 后端基线。
+   - `stdlib.rs` 其余非本批验证模块（`netpoll`、`signal`、`thread`/`atomic`、`udp`/`ipc`/`dns`、`dl` 等）保留未在 Spark 实跑标记，待后续专项覆盖。
