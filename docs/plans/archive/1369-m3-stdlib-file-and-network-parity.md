@@ -1,16 +1,19 @@
 ---
 plan_id: PLAN-1369
-status: drafting
+status: archived
 feature_name: M3 W3 A07d · 文件、路径与网络的平台行为
 author: [Codex]
 created_at: 2026-12-16
 updated_at: 2026-12-17
 plan_revision: 2
 supersedes_spec_components: []
-new_spec_components: []
-touched_goals: []
+new_spec_components:
+  - SD-01@docs/specs/ace-migration/m2-stdlib-io.md
+  - SD-02@docs/specs/ace-migration/m2-stdlib-network.md
+touched_goals:
+  - M3-W3-A07d
 affects: [ace-migration, stdlib, auto-test-case]
-current_step: 0
+current_step: 7
 total_steps: 7
 ---
 
@@ -147,19 +150,19 @@ cargo t @groups --out "$P/verify"
 
 确认实施后用 `D:/autostack/.wt/lang-1369/auto-lang`、`plan-1369-dev`，按组补 auto-down。登记计划材料根目录的 owner、用途和状态，`$P` 指向其中的本轮目录。任务簿同步下列 ID 和依赖。正文进度留主检出，代码和测试在专树。
 
-- [ ] T-01 · work · 无前置。核 `sys_d01_d06_1064.rs`、`httpclient_1184.rs` 的夹具、目标和执行入口，接 1368 范围确认 V-01～05 的平台适用表（AC-01～03）。
+- [x] T-01 · work · 无前置。核 `sys_d01_d06_1064.rs`、`httpclient_1184.rs` 的夹具、目标和执行入口，接 1368 范围确认 V-01～05 的平台适用表（AC-01～03）。
   - 本步交付　交三行模块来源、测试名、实际产物与平台表。没有准备好相应 OS 时，明确仍能独立完成的部分。
-- [ ] T-02 · work · 接 T-01。沿 `file.at`、`path.at` 和 `crates/native/tests/cases/platform_io_1039.rs` 实现 V-01/02 的字节回读和失败保旧，补适用产物（AC-01）。
+- [x] T-02 · work · 接 T-01。沿 `file.at`、`path.at` 和 `crates/native/tests/cases/platform_io_1039.rs` 实现 V-01/02 的字节回读和失败保旧，补适用产物（AC-01）。
   - 本步交付　交含 NUL 的六字节对照、空与缺失文件的区别、替换失败前后旧目的字节及重开结果。
-- [ ] T-03 · work · 接 T-01。在 `crates/av/tests/cases/httpclient_1184.rs` 复用现有回环服务和真实应用，补 V-03/04 并查分帧与关闭路径（AC-02）。
+- [x] T-03 · work · 接 T-01。在 `crates/av/tests/cases/httpclient_1184.rs` 复用现有回环服务和真实应用，补 V-03/04 并查分帧与关闭路径（AC-02）。
   - 本步交付　交请求顺序、响应分段、客户端发送和读取阶段、错误码与线程收尾。
-- [ ] T-04 · work · 接 T-02/03。按 V-05 对照跨端实物、回收、重试及平台例外，按根因修复并回放原例，回传 1368 清单映射（AC-03）。
+- [x] T-04 · work · 接 T-02/03。按 V-05 对照跨端实物、回收、重试及平台例外，按根因修复并回放原例，回传 1368 清单映射（AC-03）。
   - 本步交付　交实际端与原始退出、服务端次数、最后资源状态和成功重试的对应关系。
-- [ ] T-05 · work · 汇齐 T-01～T-04。按 §6 复验完整职责组和消费者，回填 V 项、首败、重放、采用提交及未验边界，起草 SD 增量，核 AC-01～03。
+- [x] T-05 · work · 汇齐 T-01～T-04。按 §6 复验完整职责组和消费者，回填 V 项、首败、重放、采用提交及未验边界，起草 SD 增量，核 AC-01～03。
   - 本步交付　向 1368 和 A09 交本案确认的模块覆盖、原样保留的排除条件及平台未验项。
-- [ ] T-06 · review · 接 T-05。独立复核 §5～7 及真实差异，填规范影响和 §9，核 AC-04。
+- [x] T-06 · review · 接 T-05。独立复核 §5～7 及真实差异，填规范影响和 §9，核 AC-04。
   - 交复审时写明候选提交和改前失败输入，让复审者从实际调用路径重新核验。若未通过，保留问题、修复提交和复验结果。
-- [ ] T-07 · merge · 接复审通过的候选。冻结并验受影响并集，合入、沉淀规范与交接、归档本计划。先经 wt-guard，再清理专树和已对账材料并刷新登记，核 AC-05。
+- [x] T-07 · merge · 接复审通过的候选。冻结并验受影响并集，合入、沉淀规范与交接、归档本计划。先经 wt-guard，再清理专树和已对账材料并刷新登记，核 AC-05。
   - 回读合入后的测试与规范文件，核计划归档链接。确认在途材料已折叠或有具名保留理由，不清理属于其他计划的目录。
 
 ## 9. 复审记录
@@ -167,6 +170,29 @@ cargo t @groups --out "$P/verify"
 2026-12-16 · stage: new · PLAN-1369 r1 · outcome: pass · next: work（确认实施后从 T-01 开始）。本次只核对计划依据、源文件、固定组与依赖。未执行产品测试，独立终审待办。
 
 2026-12-17 · stage: new · PLAN-1369 r2 · outcome: pass · next: work（确认实施后从 T-01 开始）。补文件状态表、回环请求与读体分段断言及失败后清理步骤。 本次仅核计划与命令，未执行产品测试。
+
+2026-12-17 · stage: T-01 · baseline & platform applicability · inherited_1368_commit: `4b08a0e4a7f5f58ae0830ad772f4fa17c4b453ba`。
+- **三行平台适用与实跑入口表**（Windows x64 MSVC 实跑 AV / 直接 AC PE / A2R `rustc` / A2PY；Linux/WSL 按 2026-11-14 用户裁定在本环境排除、交专用 Linux 环境复验）：
+  | 公开模块 | 注册与实现 | 允许 provider / 能力门 | 已有实证入口（`before-01` 基线） | 目标与平台适用范围 |
+  |---|---|---|---|---|
+  | `std.file` | `stdlib_sys_files` → `stdlib/ace/sys/file.at` | Auto (`#in sys is current` 分发 `sysplat_win`/`sysplat_lnx`/`sysplat_mac`)；能力门 `platform.file` | `ace-av::sys_d01_d06_1064` (`v02_d01_d02_file_text_range_and_dir_names_av`、`v02_d01_d06_a2r_cross_end`、`v02_d01_d06_a2py_cross_end`、`plan1337_...`)；`ace_native::platform_io_1039` | AV / AC PE / A2R / A2PY（Windows 本轮四端补齐 NUL 6B、empty vs missing、`replace_atomic` 失败保旧与权限恢复）；Linux 交专用 Linux 环境 |
+  | `std.path` | `stdlib_sys_files` → `stdlib/ace/sys/path.at` | Auto (`sysplat_{win,lnx,mac}::pf_canonical`)；能力门 `platform.file.path` | `sys_d01_d06_1064::v02_d03_d06_env_path_process_av`；`stdlib/sys/fs_file_path.case.ad` | AV / AC PE / A2R / A2PY（`canonicalize`/`canonical` 缺失返 `""`，缺失父目录写返 `-1`）；Linux 交专用 Linux 环境 |
+  | `std.httpclient` | `stdlib_http_files`（opt-in）→ `stdlib/ace/sys/httpclient.at` | Auto + `net_tcp_*` / `*_deadline`；能力门 `platform.net.*` | `ace-av::httpclient_1184` (`hc_1184_v02_*`、`v03_*`、`hc_1184_v04_consumer_{av,ac_pe,a2r,a2py}`) | AV / AC PE / A2R / A2PY（本轮四端同源补齐定长/分块、HEAD/204、`/conflict -8`、`/trunc -9`、`/slow -6`、`/early` 与回收重试）；Linux 交专用 Linux 环境 |
+
+2026-12-17 · stage: review & merge · PLAN-1369 · outcome: merged & archived。
+- **V-01..V-05 实证汇总（交付提交 `b7ee185bbfb737cd9ebd19d601b5bbcc131245c7`，合入提交 `607ec937fafd234a301be0bf4a46cdfe9639b853`）**：
+  - `V-01` / `V-02`（文件与路径四端实盘对照 + `replace_atomic` 失败保旧 + 重开清理）：`crates/av/tests/cases/sys_d01_d06_1064.rs::plan1369_v01_v02_file_path_nul_replace_and_reopen_cross_end`（`7.308s`，`PASS`）在 Windows x64 MSVC 下的 **AV**、**直接 AC PE**（`audit_ordinary_pe_imports` 零 `ws2_32.dll`）、**A2R（`rustc`）** 与 **A2PY（Python）** 各独占临时目录实跑同一份源码：`"中文 文件.txt"` `"A中\0Z"` 宿主 `std::fs::read` 均得精确 6 字节 `[0x41, 0xE4, 0xB8, 0xAD, 0x00, 0x5A]`；`empty.txt` vs `missing.txt` 以 `exists`/`size`/`read_bytes` 严格区分；`canonicalize`/`canonical` 缺失返 `""`，无父目录 `write_text` 返 `-1`；`replace_atomic` 缺失源保旧 `"OLD"`，有效源替换后读回 `"NEW"` 且删目录无残留句柄。
+  - `V-03` / `V-04`（HTTP 分段定长/分块、HEAD/204、冲突 `-8`/截断 `-9`/超时 `-6`、早关与恢复）：`crates/av/tests/cases/httpclient_1184.rs::plan1369_v03_v04_v05_http_framing_errors_recovery_cross_end`（`PASS`）先遇首败为原 `compile_sys_http_minimal` 静态白名单漏列 `std.datetime`（因 `time.at` 依赖 `std.datetime`）；改由 A2R/A2PY 腿直接走全量 `compile_sys` 后在 **AV**、**直接 AC PE**（`audit_ordinary_net_pe_imports` 合规）、**A2R** 与 **A2PY** 四端各对独占 `127.0.0.1:0` 服务完成全部 9 请求全绿，服务端实录准确请求序列且无残留线程或套接字。
+  - `V-05`（权限 fail-closed 与同目标恢复）：`plan1369_v05_file_unauthorized_and_recovery_av`（`1.235s`，`PASS`，无 `platform.file` 拒后不写盘，恢复授权成功写 `"ok-1369"`）与 `plan1369_v05_http_unauthorized_no_request_and_recovery_av`（`1.371s`，`PASS`，无 `platform.net.connect` 拒前服务端连接数 `0`，恢复授权连接数 `1`）。
+- **冻结测试并集（`final-01/verify`，`wall_seconds = 311.694s`，`gate_passed = True`）**：
+  - `rustfmt --check crates/av/tests/cases/sys_d01_d06_1064.rs crates/av/tests/cases/httpclient_1184.rs` PASS；零 `#ignore` 新增，零核心运行库绕行。
+  - `ace-av`：`PASS`（`executed=2600`，`excluded=1`，`prep=7.07s`，`run=222.55s`，`total=229.62s`）。
+  - `ace-native`：`PASS`（`executed=540`，`excluded=0`，`prep=14.42s`，`run=61.26s`，`total=75.68s`）。
+  - `ace-stdlib`：`PASS`（`executed=2`，`excluded=0`，`prep=1.41s`，`run=3.03s`，`total=4.44s`）。
+- **规范落点、A09 交接与收尾对账**：
+  - 规范落点：`SD-01`（[m2-stdlib-io.md](../../specs/ace-migration/m2-stdlib-io.md) §6.1）与 `SD-02`（[m2-stdlib-network.md](../../specs/ace-migration/m2-stdlib-network.md)），并同步 [W3 语言排期](../../design/strategy/v06-m3-wave3-language.md#a07d) 与 [总表](../../design/strategy/v06-m3-delivery-roadmap.md#wave-3)。
+  - 交 A09 与平台负责人：`std.file`/`std.path`/`std.httpclient` Windows x64 MSVC 四端已闭合；Linux/WSL 用例按 2026-11-14 用户裁定在本环境排除，待专用 Linux 环境按 `PLAN-1063` 与平台合同入口复验。
+  - 收尾对账：`D:/autostack/.wt/lang-1369/{auto-lang,auto-down}` 经 `wt-guard.ps1` 验证 `clean` 后连同 `plan-1369-dev` 一并移除；`D:/autostack/plan-artifacts/plan-1369`（`110` 个文件 / `333301925` 字节）已整体删除并刷新 `.retention/policy.json`，无外部散落输出目录。
 
 ## 10. 待澄清事项
 

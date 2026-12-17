@@ -74,6 +74,15 @@ sys 模块经 packages-aggregates 装配集冻结：`stdlib_sys_files()` + `is_f
 | 宿主 facade | verified | ace-host e0/t02/t08 11 例 |
 | A2C | 按原适用域不减（`bstr_1064_v_codec_five_ends` + `stdlib_asm_972`/`v08` C 腿全 PASS；完整 D-01..D-09 对齐为增强项） | — |
 
+### 6.1 PLAN-1369 跨端同源磁盘回读、替换保旧与权限恢复（2026-12-17）
+
+- **四端同源同判（`sys_d01_d06_1064::plan1369_v01_v02_file_path_nul_replace_and_reopen_cross_end`）**：同一份 `std.file` / `std.path` 源程序在 Windows x64 MSVC 下的 **AV**、**直接 AC PE**（`audit_ordinary_pe_imports` 零 `ws2_32.dll`）、**A2R（`rustc`）** 与 **A2PY（Python）** 各独占临时目录实跑通过：
+  - 含 NUL UTF-8 写入（`"中文 文件.txt"` `"A中\0Z"`）四端均经宿主 `std::fs::read` 独立回读验证为精确 6 字节 `[0x41, 0xE4, 0xB8, 0xAD, 0x00, 0x5A]`；`read_bytes`、`read_text`（`len == 4`、`Z` 保留）与 `read_text_range` 全一致。
+  - 空文件与缺失文件区分：`read_text` 对两者均返回 `""`，必须以 `exists`（`true` / `false`）、`size`（`0i64` / `-1i64`）与 `read_bytes`（`Some([])` / `None`）区分。
+  - 路径与替换保旧：`canonicalize`/`canonical` 对缺失目标返回 `""`，不存在父目录 `write_text` 返回 `-1`；`replace_atomic` 在不存在源时失败（`< 0`）并保持目标原字节 `"OLD"` 不变，有效源替换后读回 `"NEW"` 且源移除；关闭重开及删目录无残留句柄。
+- **权限 fail-closed 与同目标恢复（`plan1369_v05_file_unauthorized_and_recovery_av`）**：撤去 `platform.file` 授权后触发 `host.unauthorized` 且磁盘不创建目标文件，恢复授权后同一 `PackageAvTarget` 与 `Win32PlatformIo` 写盘成功。
+- **平台边界**：Linux/WSL 用例按 2026-11-14 用户裁定在本 Windows 环境排除，待专用 Linux 环境按 `PLAN-1063` 入口独立复验。
+
 测试车道：`cargo nextest -p ace-av --test conformance stdlib_sys_973` 等；单例 ≤10s（冷缓存首跑超限按环境归因+热复跑记录）。
 
 ## 7. 已裁定移交缺口（不冒已交付）
