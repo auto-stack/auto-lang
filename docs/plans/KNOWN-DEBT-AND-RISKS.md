@@ -1,6 +1,7 @@
-## D-1368-01 — `avrs_l1_full.case.ad` 与 `avrs_stdlib_1114.rs` 对 `clock_ms_lo` 低 32 位时间戳假设有符号正值（OPEN，2026-12-17，PLAN-1368 核实）
+## D-1368-01 — `avrs_l1_full.case.ad` 与 `avrs_stdlib_1114.rs` 对 `clock_ms_lo` 低 32 位时间戳假设有符号正值（CLOSED，2026-12-17，PLAN-1373）
 
 `stdlib/ace/avrs/time.rs.at::clock_ms_lo` 返回 `(ms_since_epoch(clock.born) as u32 as i32)`（Unix 纪元毫秒的低 32 位有符号切片，每 49.7 天周期中有 24.85 天最高位为 1、呈负 `i32` 值；实测 `ms=1797485367640` 时 `lo=-2105929384`）。`crates/auto-lang/test/cases/stdlib/ffi/avrs_l1_full.case.ad:42`（`lo <= 0 || hi <= 0` 返回 `-8`，导致 `ace-stdlib-full` 中 `ace-abi::conformance stdlib_autodown_ffi_1293::stdlib_autodown_ffi_1293_exec` 在该半周期稳定 `I32(-8)` 失败）与 `crates/abi/tests/cases/avrs_stdlib_1114.rs:390`（`if lo > 0`）均假设低 32 位有符号为正。owner：`A08` / `PLAN-1293` AV/Rust FFI 用例维护方。关闭条件：按无符号或 64 位组合非零语义（如仅判 `hi <= 0 || (lo == 0 && hi == 0)` 或单独单调差值）修正上述两处时间窗口断言，并在双半周期复验 `ace-stdlib-full` `23/23 PASS`。来源：PLAN-1368 T-05/§9。
+- **关闭记录（2026-12-17，PLAN-1373，提交 `ff30b1d181`）**：两处判断改为只按高字 `hi > 0` 与成功 `clock_close` 校验，低字允许全部位型；`avrs_l1_full.case.ad` 与 `avrs_stdlib_1114.rs` 均从原 Auto 源只替换两处读数做固定输入（`hi=1` 的 `lo`=0、1、2147483647、-2147483648、-1，Rust 按 `((hi as u32 as u64)<<32)|(lo as u32 as u64)` 复原并对照 4294967296/4294967297/6442450943/6442450944/8589934591），负半周期实测 1293/9140；`(0,0)` 和负高字仍拒绝，真实 provider/close/后续逻辑保留。完整组证据见 PLAN-1373 §9。
 
 ## D-1361-01 — `case-a2r-owned-temporaries-931` 的 `a2x-emit` 金样 `a2x_runtime.rs`/`manifest.json` 在主分支既有漂移（OPEN，2026-12-16，PLAN-1361 核实）
 
