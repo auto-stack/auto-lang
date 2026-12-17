@@ -750,3 +750,176 @@ recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
+
+## Case: 100-json-dup-type-and-recovery
+id: "av.parity.1368.json-dup-type-and-recovery"
+tags: ["av-language-parity", "plan-1368", "stdlib", "json"]
+links: ["PLAN-1368"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+    let raw1 = "{\"a\":1,\"b\":2,\"a\":3}"
+    let v1 = parse_strict(raw1)
+    let k1 = v1.keys()
+    if k1.len() != 2 || k1.get(0).clone() != "a" || k1.get(1).clone() != "b" { return 1 }
+    if v1.get_int("a") != 3 || v1.get_int("b") != 2 { return 2 }
+
+    let raw2 = "{\"a\":1,\"b\":2,\"a\":\"3\"}"
+    let v2 = parse_strict(raw2)
+    let k2 = v2.keys()
+    if k2.len() != 2 || k2.get(0).clone() != "a" || k2.get(1).clone() != "b" { return 3 }
+    let a_node = v2.get("a") ?? parse_strict("null")
+    if !a_node.is_string() || a_node.type_of() != "string" || v2.get_str("a") != "3" || v2.get_int("b") != 2 { return 4 }
+
+    let bad = parse("{\"a\":1}x")
+    is bad {
+        Some(_) -> { return 5 }
+        None -> {}
+    }
+    var caught = 0
+    try {
+        let _err = parse_strict("{\"a\":1}x")
+    } catch e {
+        if e.contains("JsonError") { caught = caught + 1 }
+    }
+    if caught != 1 { return 6 }
+
+    let v3 = parse_strict(raw1)
+    if v3.get_int("a") != 3 || v3.get_int("b") != 2 || v3.minify() != "{\"a\":3,\"b\":2}" { return 7 }
+    return 42
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:42
+```
+
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:42
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 42
+
+## Case: 110-csv-delimiters-bytes-and-recovery
+id: "av.parity.1368.csv-delimiters-bytes-and-recovery"
+tags: ["av-language-parity", "plan-1368", "stdlib", "csv"]
+links: ["PLAN-1368"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+    let empty_rows = csv_parse_rows("")
+    if empty_rows.len() != 0 || csv_parse("") != "[]" { return 1 }
+
+    let crlf_raw = "a,b,c\r\n\"x,y\",\"z\"\"q\","
+    let rows = csv_parse_rows(crlf_raw)
+    if rows.len() != 2 || rows.get(0).len() != 3 || rows.get(1).len() != 3 { return 2 }
+    if rows.get(1).get(0).clone() != "x,y" || rows.get(1).get(1).clone() != "z\"q" || rows.get(1).get(2).clone() != "" { return 3 }
+    let lf_out = csv_encode_rows(rows)
+    if lf_out != "a,b,c\n\"x,y\",\"z\"\"q\"," { return 4 }
+
+    let nl_rows = csv_parse_rows("\"h1\nh2\",\"v\r\nw\"")
+    if nl_rows.len() != 1 || nl_rows.get(0).get(0).clone() != "h1\nh2" || nl_rows.get(0).get(1).clone() != "v\r\nw" { return 5 }
+
+    let tab_json = csv_parse_with_delimiter("k\tv\n1\t2", "\t")
+    if tab_json != "[[\"k\",\"v\"],[\"1\",\"2\"]]" || csv_encode_with_delimiter(tab_json, "\t") != "k\tv\n1\t2" { return 6 }
+
+    let non_ascii = csv_parse_with_delimiter("x；\"y；z\"\n1；2", "；")
+    if non_ascii != "[[\"x\",\"y；z\"],[\"1\",\"2\"]]" { return 7 }
+    if csv_encode_with_delimiter(non_ascii, "；") != "x；\"y；z\"\n1；2" { return 8 }
+
+    var caught = 0
+    try {
+        let _u = csv_parse("\"unclosed")
+    } catch e {
+        if e.contains("CsvError") { caught = caught + 1 }
+    }
+    try {
+        let _d = csv_parse_with_delimiter("a,b", "::")
+    } catch e {
+        if e.contains("CsvError") { caught = caught + 1 }
+    }
+    if caught != 2 { return 9 }
+
+    let recovered = csv_parse_rows(crlf_raw)
+    if recovered.len() != 2 || recovered.get(1).get(0).clone() != "x,y" || recovered.get(1).get(1).clone() != "z\"q" { return 10 }
+    return 42
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:42
+```
+
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:42
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 42
