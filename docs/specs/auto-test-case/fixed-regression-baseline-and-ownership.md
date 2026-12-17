@@ -64,3 +64,14 @@
 对"守卫敏感"的复验：伪造 legacy 组选 ACE 前缀（如 `test_cases::ac_mn::refusal_tests::`）
 → 守卫在执行前拒绝；合法 legacy 命名空间对照正常执行。修复前的守卫实跳即天然
 正例。`infra-fixed`（60 例）持续钉住 loader/合并/退役/ACE 声明等组级不变量。
+
+## Spark 原生 ARM64 环境准入与宿主判据（PLAN-1379 SD-01）
+
+- **宿主与目标分离**：Spark 原生开发机按 `uname -srm`（`Linux ... aarch64`）、`rustc -vV`
+  （`host: aarch64-unknown-linux-gnu`）、页大小（`4096`）、glibc 版本及产物的真实 ELF64
+  `Machine: AArch64` + 动态解释器（`/lib/ld-linux-aarch64.so.1`）识别；仅凭主机名或文件名
+  后缀不构成原生宿主证明。无图形会话时控制台构建可独立推进，但不得据此宣称 GUI 通过。
+- **独立可用组准入边界**：新增或启用原生固定组前，须先验证 `Cargo.lock` 未漂移、工作区
+  `cargo metadata --locked` 可解析、单包 `cargo check --locked` 与原生工具依赖（含 user-space
+  `cargo-nextest` 等）就绪情况；缺失工具与产品编译错误须按责任方分别登记，不得靠跳过或
+  伪造目标三元组放行。`cargo t all` 与 Windows 批量收据仍留在 Windows 主检出单实例口径。

@@ -10,7 +10,7 @@
 
 | 代号与正式计划 | 开始条件 | 阶段产物和实际验收 |
 |---|---|---|
-| <a id="s0a"></a>S0a · [1379 Spark 机器、工具链与构建准入](../../plans/1379-m35-spark-host-baseline.md) | 首先接手已获准的 Spark 账户和源码，未接机时先核路径 | 交主机与源身份、原生工具及干净树冒烟。保留子模块和编译失败的原始原因 |
+| <a id="s0a"></a>S0a · [1379 Spark 机器、工具链与构建准入](../../plans/archive/1379-m35-spark-host-baseline.md) | ✅ 已归档（2026-12-18，基面 `9823e5c20`） | 交主机与源身份、原生工具及干净树冒烟（`ace-syntax-runtime`、`ace-av-core` `cargo check` 通过）；报告 [plan-1379](../../reports/plan-1379.md) |
 | <a id="s0b"></a>S0b · [1380 原生编译、测试成本与并发容量](../../plans/1380-m35-spark-build-and-test-cost.md) | 1379 交首个可重复构建，可与 S1 开发并行 | 同量冷、增量、热测、内存与磁盘成本，确认可用并发和回归窗口。后续组增加时重测 |
 | <a id="s1a"></a>S1a · [1381 Linux 原生工作区与测试工具](../../plans/1381-m35-arm64-linux-host-tools.md) | 先查根工作区和固定组。实测接 1379 | 本机小组的准备、发现、运行、清理和拒绝错架构。交 1383、1384 统一入口 |
 | <a id="s1b"></a>S1b · [1382 AV 的 AArch64 系统调用与平台 I/O](../../plans/1382-m35-arm64-av-platform-io.md) | 可立即查 AV 及 AC 共享常量，实测接 1379 | Linux ARM64 实际平台调用、页大小及回收。保证 x86-64 生成不随宿主改变 |
