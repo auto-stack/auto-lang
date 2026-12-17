@@ -26,9 +26,14 @@ lowering 合同：唯一映射、单元身份、准入面与资源语义。
 ## mut-record 写回 ABI（按值）
 
 - av.data/1：mut record 参数把被调结果包装为 `t_MutRet_<fn>`（`f0`=源结
-  果，`wb*`=各 mut 参数终值）；借用临时与写回均为 **Copy**（纯值语义；
+  果，`wb_p<param-index>`=各 mut 参数终值，参数位按签名计）；借用与写
+  回均为 **Copy**（纯值语义；
   排他为源级 `verify.mut-conflict` 合同）。owned 域 copyable record 的
   `.mut` 同为 Copy 表示；资源 record（可达 `Str`）保持 Move 传递对。
+- record `.mut` 实参直接使用调用者的实际槽：owned 域仍由调用 ABI
+  move-in，data 域仍为 Copy 值；正常返回由包装逐字段写回同一槽。语言
+  错误展开在释放被调帧前按 `wb_p<param-index>` 把最终参数值转回该槽；
+  字段名编码签名参数位，不按字段类型或字段序猜测。
 - 单元路径：`lower_function_data_unit_with_modes` 携保留模式事实（单体文
   档的 body-less scaffold 无法在类型节表达 mut 模式——沿 828 R3-F07 约定，
   binder 对 body-less 方法声明取 `u32::MAX` sentinel；整模块 verify 仍要求

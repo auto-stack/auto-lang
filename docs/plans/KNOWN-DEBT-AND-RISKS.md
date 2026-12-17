@@ -5601,13 +5601,14 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - owner：AV 语言通道（PLAN-1096/1078 的 owner；PLAN-1145 转出）。
 - 关闭条件：AV 接纳该形态并给出各自 oracle，或由 AV owner 具名裁定「记录 `.move` 不在 AV 源域」，并同步 `docs/specs/auto-a2r/ordinary-language-and-stdlib.md` 的边界。
 
-### D-1145-05 — 跨帧语言错误下 AV 丢失 `mut` 参数写回（OPEN，2026-11-29 PLAN-1145）
+### D-1145-05 — 跨帧语言错误下 AV 丢失 `mut` 参数写回（CLOSED，2026-12-18 PLAN-1372）
 
 - **2026-12-04 后继**：[PLAN-1226](1226-ace-av-and-fixed-gate-closure.md) T-02，AV/A2R 语义复验。
 
 - 现象：`av.parity.1145.cross-call-finally-cleanup`（`inner(mut t)`/`middle(mut t)` 两级 `finally` 各写一次，外层 `catch e` 校验 `t.n == 12`）在 AV 视图 `value: 0`（receipt `handled_language_errors: 3`，即 catch 命中但 `t.n` 未写回）；A2R 视图 `value:42`。同文件既有 `010-finally-return-order` 的正常返回路径 AV 为 42，差异只在「错误穿过 `mut` 参数帧」。
 - owner：AV 语言通道（PLAN-1096/1078 的 owner；PLAN-1145 转出）。
 - 关闭条件：AV 在该形态得到 42 并给各自 oracle，或由 AV owner 具名裁定该写回不在 AV 语义内并更新 spec 边界。
+- **关闭记录（2026-12-18，PLAN-1372）**：在 `plan-1372-dev` 的实现上，原始 1145 输入由 AV 返回 42（`handled_language_errors=3`，`last_language_error` 指回原始 `"deep-boom"` span）；内层系数 1→3 的改数近邻跨两层 `finally` 得到 `t.n=32` 并返回 42；正常返回写成 12，仅内层写入的中间帧对照得到 1，catch 后二次调用为 1→11，两帧局部 Str 分配/释放身份相同且 `arena.live()=0`。同源 A2R 实产 exe 实跑 stdout `value:42`；共享作者 `av.parity.1372.cross-call-finally-cleanup` 另行由 AV、直接 AC、A2PY、A2R 评判。修因是 lowering 将 record `.mut` 实参直接绑定调用者槽，并在 `t_MutRet` 的 `wb_p<param-index>` 字段保留参数位；AV 错误展开在驱动帧清理前把最终参数转入调用者实参槽。详见 [PLAN-1372 §9](1372-m3-error-unwind-and-writeback.md#9-复审记录)。
 
 ### D-1145-06 — AV 视图 `legacy.cookbook.asynchronous.002_timeout` 存量红（CLOSED，2026-12-17 PLAN-1370 复验）
 
@@ -6915,7 +6916,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   （`CrossProcessLock`，创建-重试-偷陈旧锁）可直接照搬。
 - **关闭条件**：`prepare` 持跨进程文件锁后再做哈希/重建/删除，并有测试钉住两个进程并发冷准备。
 
-## D-1163-02 — 原五条正例在语言原生车道以 trap(70) 结束而 AV 车道返回 42（1 OPEN；4 条 CLOSED，PLAN-1364/1371 复核）
+## D-1163-02 — 原五条正例在语言原生车道以 trap(70) 结束而 AV 车道返回 42（CLOSED，2026-12-18；五行逐条复证，PLAN-1364/1371/1372）
 
 - **现象**：`av.parity.1084.boxed-nil-arithmetic-script-catch`、`av.parity.1089.owned-list-items`、`av.parity.1089.payload-owner-early-stop`、`av.parity.1088.dispatch-owned-multiple-methods`（T-02）以及 `av.parity.1089.cancel-during-suspension`（T-03 新进入可执行面后暴露，分配器路径）经 `ac/mir-native-language-v1` 真实 PE 退出 70（trap），而同源 AV 车道给出 42。五行因此未翻转，保留具名缺口（原 `D-1144-C2`）。
 - **归因**：语言 lowering 产出的 MIR 在这四条形状上让原生后端选择 trap 分支（未逐条定根因：空值算术、owned 列表元素、早期停止的 owner、多重方法派发各一）。**不是**前端/食谱问题（同样源在前端通过并以 exit 70 结束），归后端/运行期语义分歧。
@@ -6933,6 +6934,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **PLAN-1364 V-05 复核（2026-12-17，分派行关闭，总债仍 OPEN）**：`av.parity.1088.dispatch-owned-multiple-methods` 在干净基线 `5a6f479f5c` 的 `prepare` manifest 上以 `ac/mir-native-language-v1` 实跑，`mn-probe-receipt.json` 的 `exit_code` 为 42（AV 同源实测 42，A2R `value:42`），不是原记 trap(70)。该行作者检查早已无 `#ignore`，现由真实 PE 复证；本次只关闭 D-1163-02 的多重方法分派这一行，不改其余四行（`1084.boxed-nil-arithmetic-script-catch`、`1089.owned-list-items`、`1089.payload-owner-early-stop`、`1089.cancel-during-suspension`）的 OPEN 状态，也不关闭整笔 D-1144-01。`filter-order-calls`（`mn.unsupported.place: place element must be Copy (i32/bool)`）和 `dispatch-borrowed-implementation`（`mn.admit.runtime-value`）仍按原具名原因 SKIP，无放宽。复核收据见 [PLAN-1364 §9](../plans/archive/1364-m3-generic-constraint-composition.md#9-复审记录）。
 
 - **PLAN-1371 V-02 复核（2026-12-17，关闭三条 1089 行，总债只余 1084 归 1372）**：在 `plan-1371-dev` / `939463bb4a` 的 prepared 语言套件上，`av.parity.1089.owned-list-items`、`av.parity.1089.payload-owner-early-stop`、`av.parity.1089.cancel-during-suspension` 的 AV 均得到 42（AV receipt `step.value=42`），A2R 实产 exe stdout 均为 `value:42`（cancel 例前两行为 `twenty`、`twenty-two`，随后 `value:42`），直接 AC 的 `mn-probe-receipt.json` 原始 PE `exit_code=42`。AC 三例 `MN-COLL` 分别 `live=0 allocs/frees=28/28`、`31/31`、`19/19`，`arena_live=0 invalid=0`；三例契约 oracle 及实际产物身份见 `round-03/probe-summary.json`（清理前保留）。因此关闭这三行，不关闭 `1084.boxed-nil-arithmetic-script-catch`，也不关闭 D-1144-01 整笔；独立复审应重跑或核对上述回执。详细复跑见 [PLAN-1371 §9](../plans/archive/1371-m3-generator-ownership-and-close.md#9-复审记录)。
+
+- **PLAN-1372 V-03 复核（2026-12-18，关闭 1084 脚本行，整笔关闭）**：`av.parity.1084.boxed-nil-arithmetic-script-catch` 的原始脚本在 `plan-1372-dev` 的 `case-ac-language-parity` 工具上以 `ac/mir-native-language-v1` 实跑，原始 PE `exit_code=42`（`mn-probe-receipt.json`；`mir-lowering=7`；`MN-COLL live=0 allocs=12 frees=12 invalid=0`；stderr 无 `MN-LANG-ERROR`）；将 catch 比较中的 `'NoneType'` 改一字符为 `'Nonetype'` 的同源变异程序得原始退出 0，AV、A2PY、A2R 的同源变异对照也各为 0。结合 PLAN-1364 关闭 1088 行、PLAN-1371 关闭三条 1089 行，D-1163-02 五行全部关闭；不关闭整笔 D-1144-01。详见 [PLAN-1372 §9](1372-m3-error-unwind-and-writeback.md#9-复审记录)。
 
 ## D-1371-01 — `close-finally-once` 在直接 AC 仍受单文件入口与生成器写全局的双层边界阻挡（OPEN，2026-12-17 PLAN-1371 T-04 复证）
 
