@@ -39,13 +39,13 @@ Auto 标准库、Rust 装配与 conformance、AutoDown、已有 Python API 生�
 
 ## 4. 需求分析与背景调查
 
-依据 [Design 78 §9](../design/78-v06-aace-and-product-architecture.md#m3-wave3-language)、[M3 W3 总表](../design/strategy/v06-m3-delivery-roadmap.md#wave-3)、[A07c 分工](../design/strategy/v06-m3-wave3-language.md#a07c)、[仓库概览](../specs/overview.md)和[语言矩阵](../specs/auto-test-case/language-feature-matrix.md) LFM-07、16。专项合同见 [ace-six-backend-matrix](../specs/stdlib/design/ace-six-backend-matrix.md)、[ace-stdlib-api-reference](../specs/stdlib/reference/ace-stdlib-api-reference.md)、[m2-stdlib-data](../specs/ace-migration/m2-stdlib-data.md)、[feature-organized-corpus](../specs/auto-test-case/feature-organized-corpus.md)。
+依据 [Design 78 §9](../../design/78-v06-aace-and-product-architecture.md#m3-wave3-language)、[M3 W3 总表](../../design/strategy/v06-m3-delivery-roadmap.md#wave-3)、[A07c 分工](../../design/strategy/v06-m3-wave3-language.md#a07c)、[仓库概览](../../specs/overview.md)和[语言矩阵](../../specs/auto-test-case/language-feature-matrix.md) LFM-07、16。专项合同见 [ace-six-backend-matrix](../../specs/stdlib/design/ace-six-backend-matrix.md)、[ace-stdlib-api-reference](../../specs/stdlib/reference/ace-stdlib-api-reference.md)、[m2-stdlib-data](../../specs/ace-migration/m2-stdlib-data.md)、[feature-organized-corpus](../../specs/auto-test-case/feature-organized-corpus.md)。
 
 r1 取材于本仓 `fe9e44d049`。r2 在 `5a6f479f5c` 核过以下文件与入口。`crates/av/tests/cases/stdlib_matrix_audit_1235.rs` 已检查装配和文档完整性。`23_stdlib/json-csv.case.ad` 有 9 例，`legacy-native-library.case.ad` 的 54 条旧检查由实编消费者承接。`plan1124_json_csv.rs` 已有跨模块 schema、字节预算、浮点和 CSV 测试。公开清单相符仍需确认消费者实际走到相应实现。
 
 **并行与授权**　T-01 可先行，把文件、网络模块名和平台适用性立即交 [PLAN-1369](1369-m3-stdlib-file-and-network-parity.md)。数据语料独立写入 23_stdlib。`JsonEncodable` 可见性与四端旧债由 [PLAN-1366](1366-m3-package-identity-and-visibility.md) 修复或回判，接其结果后重验数据。不得和包线同时修改 `packages/stdlib.rs`。
 
-本轮仅细化计划。实施时先核主检出当前授权和采用提交。1362、1363 已归档，参照 [1363 最终记录](archive/1363-m3-call-defaults-and-closures.md#9-复审记录)，使用本树的实际分母。未获跨仓改动授权。
+本轮仅细化计划。实施时先核主检出当前授权和采用提交。1362、1363 已归档，参照 [1363 最终记录](1363-m3-call-defaults-and-closures.md#9-复审记录)，使用本树的实际分母。未获跨仓改动授权。
 
 ## 5. 详细设计
 
@@ -55,7 +55,7 @@ r1 取材于本仓 `fe9e44d049`。r2 在 `5a6f479f5c` 核过以下文件与入�
 
 ### 5.1 T-01 · 先交文件和网络三行，再清点其余模块
 
-从 [1235 的 V-03](../../crates/av/tests/cases/stdlib_matrix_audit_1235.rs) 读 `stdlib_matrix_audit_1235_v03_matrix_and_api_reference_completeness_gate`。沿 [stdlib.rs](../../crates/core/src/source/packages/stdlib.rs) 逐个核 `stdlib_assembled_files` 及 sys、http、signal、netpoll、thread、netx、sysx、dl、sqlite 文件族。先从注册结果取名，再对照 [支持矩阵](../specs/stdlib/design/ace-six-backend-matrix.md) 和 [API 参考](../specs/stdlib/reference/ace-stdlib-api-reference.md)。使用实际公开导入名区分别名、内部实现文件与平台提供者。
+从 [1235 的 V-03](../../../crates/av/tests/cases/stdlib_matrix_audit_1235.rs) 读 `stdlib_matrix_audit_1235_v03_matrix_and_api_reference_completeness_gate`。沿 [stdlib.rs](../../../crates/core/src/source/packages/stdlib.rs) 逐个核 `stdlib_assembled_files` 及 sys、http、signal、netpoll、thread、netx、sysx、dl、sqlite 文件族。先从注册结果取名，再对照 [支持矩阵](../../specs/stdlib/design/ace-six-backend-matrix.md) 和 [API 参考](../../specs/stdlib/reference/ace-stdlib-api-reference.md)。使用实际公开导入名区分别名、内部实现文件与平台提供者。
 
 先把下面三行的**采用提交、目标、装配选择、已有测试、缺证**发回 1369 的交接记录。表中给出起点，不预填运行结果，1369 可以据此继续。无需等待全部 54 项核完。
 
@@ -67,11 +67,11 @@ r1 取材于本仓 `fe9e44d049`。r2 在 `5a6f479f5c` 核过以下文件与入�
 
 完整台账按 `公开名 / 别名 / 注册函数 / 源文件 / OS 与后端 / 消费者文件及测试名 / 证据或缺口` 记录。归一化名字后保留原始映射。执行两次差集，分别找“已注册但文档或消费者缺失”和“只有文档而未找到装配来源”。独立对内存副本做三个负控，移除一行公开名、移除某模块全部消费者、插入不存在的模块。每次只改一处，核报告明确点名，再从原表重建。
 
-[54 个历史 Case](../../crates/auto-lang/test/cases/language/23_stdlib/legacy-native-library.case.ad) 按原 ID 左连接 `crates/auto-lang/test/cases/language/migration/legacy-map.tsv` 和实编消费者。先从 `crates/av/tests/cases/stdlib_asm_972.rs`、`sys_d01_d06_1064.rs` 核具体断言。多个原 ID 可对应同一个测试，但要分别说明哪个断言覆盖哪个原行为。一条旧行关联两个消费者仍只算一个原 ID。没有实证就列为缺口。
+[54 个历史 Case](../../../crates/auto-lang/test/cases/language/23_stdlib/legacy-native-library.case.ad) 按原 ID 左连接 `crates/auto-lang/test/cases/language/migration/legacy-map.tsv` 和实编消费者。先从 `crates/av/tests/cases/stdlib_asm_972.rs`、`sys_d01_d06_1064.rs` 核具体断言。多个原 ID 可对应同一个测试，但要分别说明哪个断言覆盖哪个原行为。一条旧行关联两个消费者仍只算一个原 ID。没有实证就列为缺口。
 
 ### 5.2 T-02、T-03 · 数据用例按下面顺序做
 
-种子见 [1124 公共文件](../../crates/auto-lang/test/cases/language/23_stdlib/json-csv.case.ad)，专测见 [plan1124_json_csv.rs](../../crates/av/tests/cases/plan1124_json_csv.rs)。先在无包依赖的程序中验证值，再加显式导入。下列输入写的是数据本身，放进 Auto 或 Rust 字符串时按所在语言转义一次。
+种子见 [1124 公共文件](../../../crates/auto-lang/test/cases/language/23_stdlib/json-csv.case.ad)，专测见 [plan1124_json_csv.rs](../../../crates/av/tests/cases/plan1124_json_csv.rs)。先在无包依赖的程序中验证值，再加显式导入。下列输入写的是数据本身，放进 Auto 或 Rust 字符串时按所在语言转义一次。
 
 | 检查对象 | 最小输入或只改一处 | 独立期望与失败定位 |
 |---|---|---|
@@ -89,7 +89,7 @@ r1 取材于本仓 `fe9e44d049`。r2 在 `5a6f479f5c` 核过以下文件与入�
 - 若包身份正确但只有自动派生字段错误，查 `crates/core/src/source/json_encode_synth.rs` 与派生前后的字段表。若单文件和多文件均读错同一字节，先查 `stdlib/ace/std/json_auto.at`、`json.at` 或 `csv.at` 的对应函数。
 - 若只有一端失败，记录同源输入哈希、该端 recipe、真实执行路径和首个不同值。由 1366 保留 D-1347-02 的四端关闭依据，1368 在所采用版本核数据行为与本案影响范围。
 
-**路线交接**　向 1369 交可复算的模块清单及已有消费者。向 A09 交覆盖差集和未验平台，保留其他后端的原承诺。合入后更新 [W3 语言排期](../design/strategy/v06-m3-wave3-language.md#a07c) 和总表链接。
+**路线交接**　向 1369 交可复算的模块清单及已有消费者。向 A09 交覆盖差集和未验平台，保留其他后端的原承诺。合入后更新 [W3 语言排期](../../design/strategy/v06-m3-wave3-language.md#a07c) 和总表链接。
 
 ### 规范增量
 
@@ -102,7 +102,7 @@ r1 取材于本仓 `fe9e44d049`。r2 在 `5a6f479f5c` 核过以下文件与入�
 
 ## 6. 测试设计
 
-**读法**　先看 [执行指南](../guides/m3-wave3-language-execution.md#groups) 和本案 §5。按 T-01～04 分开做对照，T-05 汇总。不要整段无条件运行。下方 `$P` 使用计划材料目录下的示例轮次，执行时换成未占用的新轮次。
+**读法**　先看 [执行指南](../../guides/m3-wave3-language-execution.md#groups) 和本案 §5。按 T-01～04 分开做对照，T-05 汇总。不要整段无条件运行。下方 `$P` 使用计划材料目录下的示例轮次，执行时换成未占用的新轮次。
 
 以下均为待执行项。下列命令列出一个原例及完整公共组。按同一命令替换 Case 和目标，在独立子进程使用本次清单的工具。首次失败先保存原结果，修复后重建清单并换用新输出目录。
 
@@ -153,7 +153,7 @@ if ($LASTEXITCODE -ne 0) { throw "record API inventory failure" }
 cargo t @groups --run-prepared "$P/prepare/prepared.json" --out "$P/verify"
 ```
 
-**职责组**　`cargo t ace-stdlib ace-av`。注册表或公共装配变更补 `ace-source ace-stdlib-full`，影响 A2X 或原生实现补 `ace-a2x ace-native`，影响 A2PY 另跑 `case-a2py-language-parity`。正式压力另归 `ace-perf`。具体命令按 [固定组清单](../../scripts/test-groups.toml) 取并集。开发先跑反例及受影响完整组，复审定向核实，合入前在冻结提交验证并集。批量窗口与其他 Agent 错开。
+**职责组**　`cargo t ace-stdlib ace-av`。注册表或公共装配变更补 `ace-source ace-stdlib-full`，影响 A2X 或原生实现补 `ace-a2x ace-native`，影响 A2PY 另跑 `case-a2py-language-parity`。正式压力另归 `ace-perf`。具体命令按 [固定组清单](../../../scripts/test-groups.toml) 取并集。开发先跑反例及受影响完整组，复审定向核实，合入前在冻结提交验证并集。批量窗口与其他 Agent 错开。
 
 按修改前后各自对应的清单核对 Case、check、recipe、源码和预期哈希。核对每组 `report.json` 与驱动 `results.json`，AV、直接 AC 与 A2R 各自证明结果和拒绝，A2R 成功例需真实 rustc 和产物输出。未执行和跳过单列，首次失败与隔离重放并存。保留原样本、预算和平台条件。分别记录发现、执行、排除数与准备、发现、运行、清理和总耗时。
 
@@ -191,7 +191,7 @@ cargo t @groups --run-prepared "$P/prepare/prepared.json" --out "$P/verify"
 2026-12-17 · stage: new · PLAN-1368 r2 · outcome: pass · next: work（确认实施后从 T-01 开始）。补标准库范围交接、54 项旧义务对照及 JSON、CSV 的独立字节预期。 本次仅核计划与命令，未执行产品测试。
 
 2026-12-17 · stage: T-01 · handoff-to-1369 & reconciliation · adopted_commit: `51a2f01cf5c14717e6e9fa78e9184177a5d9ef1a`。
-- **三行交接给 [PLAN-1369](../1369-m3-stdlib-file-and-network-parity.md)**（Windows x64 MSVC Baseline；Linux/WSL 按 2026-11-14 用户裁定归专用 Linux 环境，Windows 不执行）：
+- **三行交接给 [PLAN-1369](1369-m3-stdlib-file-and-network-parity.md)**（Windows x64 MSVC Baseline；Linux/WSL 按 2026-11-14 用户裁定归专用 Linux 环境，Windows 不执行）：
   1. `std.file`：`stdlib_sys_files` → `stdlib/ace/sys/file.at`（平台：`#in sys is current` 分发 `sysplat_win`/`sysplat_lnx`/`sysplat_mac`；能力门：`platform.file`；后端：`AV`/`AV/C`(`avc/fs`)/`AV/Rust`(`avrs`)/`AC Win32`/`AC Linux`/`A2R`/`A2PY`）。优先消费者：`crates/av/tests/cases/sys_d01_d06_1064.rs`（`v02_d01_d02_file_text_range_and_dir_names_av`、`v02_d01_d06_a2r_cross_end`、`v02_d01_d06_a2py_cross_end`、`plan1337_files_paths_clock_and_cwd`）、`stdlib/sys/{file_fs_a2x,fs_file_path,negative_grants}.case.ad`。缺证（交 1369）：含 NUL UTF-8 文本 6 字节独立落盘回读、`empty` vs `missing` 区分、`replace_atomic` 失败保旧与 Linux 目标重验。
   2. `std.path`：`stdlib_sys_files` → `stdlib/ace/sys/path.at`（平台：`#in sys is current` 分发 `sysplat_{win,lnx,mac}::pf_canonical`；能力门：`platform.file.path`；后端：`AV`/`AC Win32`/`AC Linux`/`A2R`/`A2PY`；契约：`canonicalize`/`canonical` 对缺失/非法目标返回空串 `""`，其余路径解析纯 Auto 执行）。优先消费者：`sys_d01_d06_1064.rs::v02_d03_d06_env_path_process_av`、`stdlib/sys/fs_file_path.case.ad`。缺证（交 1369）：已存在/缺失路径及未建父目录写的平台错误分离与 Linux 目标重验。
   3. `std.httpclient`：`stdlib_http_files`（opt-in，不污染无网络 `std.sys` 程序）→ `stdlib/ace/sys/httpclient.at`（能力门：`platform.net.*`；后端：`AV`/`AC Win32`/`AC Linux`/`A2R`/`A2PY`）。优先消费者：`crates/av/tests/cases/httpclient_1184.rs`（`hc_1184_v04_consumer_av`、`_ac_pe`、`_a2r`、`_a2py`，以及 `v02_http_framing_headers_and_ipv6_av` / `v03_redirects_and_shared_deadline_av`）、`https_scraper_1218.rs`、`crates/abi/tests/cases/tls_sse_1195.rs`。缺证（交 1369）：定长/分块对比、`HEAD`/`204` 无体、`/conflict` (`-8`) / `/trunc` (`-9`) / timeout (`-6`) / early-close 回收、服务端实收计数与 Linux 目标重验。
@@ -217,6 +217,8 @@ cargo t @groups --run-prepared "$P/prepare/prepared.json" --out "$P/verify"
   - 交 A09：模块差集为 `adapter.rs` 2 项兼容性嫁接（`std.builder`/`std.map_str`）+ `stdlib.rs` 139 项（含 8 项非装配切片与 16 个内部垫片）；Windows x64 MSVC 覆盖 AV/AC/A2R/A2PY，`AC/Linux`、`sysplat_lnx*`/`sysplat_mac*` 及专用 Linux/macOS 原生腿保留未验（Linux/WSL 按 2026-11-14 裁定归专用 Linux 环境）。
   - 规范落点：`SD-01`（[language-feature-matrix.md](../../specs/auto-test-case/language-feature-matrix.md) `LFM-16`）与 `SD-02`（[m2-stdlib-data.md](../../specs/ace-migration/m2-stdlib-data.md) §10），并同步 [W3 语言排期](../../design/strategy/v06-m3-wave3-language.md#a07c) 与 [总表](../../design/strategy/v06-m3-delivery-roadmap.md#wave-3)。
   - 收尾对账：`D:/autostack/.wt/lang-1368/{auto-lang,auto-down}` 经 `wt-guard.ps1` 验证 `clean` 后连同 `plan-1368-dev` 一并移除；`D:/autostack/plan-artifacts/plan-1368`（`11167` 个文件 / `1332696737` 字节）已整体删除并刷新 `.retention/policy.json`，无外部散落输出目录。
+
+2026-12-17 · stage: merge closeout · PLAN-1368 · outcome: links repaired。归档后复核发现计划正文 `21` 处本地相对链接仍按 `docs/plans/` 旧深度、重复的 `archive/` 前缀或旧活动路径解析，且 [v06-m3-wave3.md](../../design/strategy/v06-m3-wave3.md) 的语言线分工行 1368 链接仍指向旧活动路径。本次仅修计划内 `design/specs/guides/scripts/crates`、同目录 `1363`/`1369` 相对链接及该路线图链接；复核计划内全部本地链接（含本回执 `29` 处）、`9` 处锚点全部可解析，全仓 `5` 处指向 1368 归档文件的反向链接均可达，不改实现、测试、规范内容或 `archived` 状态。
 
 ## 10. 待澄清事项
 
