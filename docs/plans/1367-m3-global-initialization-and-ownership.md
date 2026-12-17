@@ -4,8 +4,8 @@ status: drafting
 feature_name: M3 W3 A07b · 全局初始化顺序、失败恢复与所有权
 author: [Codex]
 created_at: 2026-12-16
-updated_at: 2026-12-16
-plan_revision: 1
+updated_at: 2026-12-17
+plan_revision: 2
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
@@ -17,6 +17,8 @@ total_steps: 7
 # [PLAN-1367] M3 W3 A07b · 全局初始化顺序、失败恢复与所有权
 
 ## 0. 变更摘要
+
+r2 · 补 23 个工程逐端清单、初始化图追踪、失败代回滚和资源释放步骤。 保留 T-01～07、V-01～05 和原 AC、SD 的对应关系。
 
 用 1085 的 23 个工程核对依赖顺序、状态共享与代际隔离。把 1262 的 13 条直接 AC 跳过和 9 条 A2R 未声明分别追到具体行为和责任路径。
 
@@ -36,17 +38,53 @@ Rust、包图、AV 程序代、Typed MIR、A2R 静态标量与初始化包装器
 
 依据 [Design 78 §9](../design/78-v06-aace-and-product-architecture.md#m3-wave3-language)、[M3 W3 总表](../design/strategy/v06-m3-delivery-roadmap.md#wave-3)、[A07b 分工](../design/strategy/v06-m3-wave3-language.md#a07b)、[仓库概览](../specs/overview.md)和[语言矩阵](../specs/auto-test-case/language-feature-matrix.md) LFM-03、13、16。专项合同见 [feature-organized-corpus](../specs/auto-test-case/feature-organized-corpus.md)、[language-parity](../specs/auto-av/language-parity.md)、[ordinary-language-and-stdlib](../specs/auto-a2r/ordinary-language-and-stdlib.md)。
 
-取材于本仓 `fe9e44d049`，已含 A01、A04、A05 和 Q1。[1262](archive/1262-ace-linux-language-modules-globals.md) 的 23 个 Case 在 AV 23、直接 AC 10、A2R 14 个启用检查，共 47。AC 有 13 项具名跳过，A2R 另有 9 项未声明，两者按 Case 交叉不得相加作失败数。A2R 已交付的模块全局限标量计算范围。
+r1 取材于本仓 `fe9e44d049`。r2 在 `5a6f479f5c` 核过以下文件与入口。[1262](archive/1262-ace-linux-language-modules-globals.md) 的 23 个 Case 在 AV 23、直接 AC 10、A2R 14 个启用检查，共 47。AC 有 13 项具名跳过，A2R 另有 9 项未声明，两者按 Case 交叉不得相加作失败数。A2R 已交付的模块全局限标量计算范围。
 
 **并行与授权**　可先做适用性核对和 AV 专测。异包状态接 [PLAN-1366](1366-m3-package-identity-and-visibility.md) T-01，改绑定图接该案交回。独占 `11_modules/imports-globals.case.ad` 的增量，1366 的原输入和哈希在双方核准前保持。
 
-本轮授权限 auto-lang 分析及立项。实施前确认计划和采用版本，不改外仓。
+本轮仅细化计划。实施时先核主检出当前授权和采用提交。1362、1363 已归档，参照 [1363 最终记录](archive/1363-m3-call-defaults-and-closures.md#9-复审记录)，使用本树的实际分母。未获跨仓改动授权。
 
 ## 5. 详细设计
 
 1. 冻结 23×3 按 Case 和端分列的清单，另列 `1122.legacy-global`。AC 原因按 1262 分 4 项解析/文本范围、7 项嵌套捕获、2 项前向/未定义。还原检查时保留旧 issue、原始期望及样本身份。只有适用性和原要求的双平台运行成立，才把原跳过转成通过。
 2. A2R 的 `owned-global-move`、`read-moved-global`、`read-moved-dependency-global`、`reassign-moved-global`、`string-global-replacement`、`list-global`、`variant-global`、`closure-global`、`object-global` 逐项列值类、写入、转移和销毁需求。未声明保持未声明。若当前合同已要求某行为，补检查和实现。扩展静态所有权需另行裁定。
 3. 用可辨副作用核真实初始化函数顺序与次数。在旧代可用时加载写入过资源后必然失败的候选，观察失败后仍指向旧代，重试用新单元。分开检查编译期环、运行期失败与读已移动值。
+
+### 5.1 T-01 · 从 23 个 Case 建立 69 格台账
+
+读 [原作者文件](../../crates/auto-lang/test/cases/language/11_modules/imports-globals.case.ad) 和 [1262 原始核对](archive/1262-ace-linux-language-modules-globals.md)。先按文件枚举所有 ID，再按每个 ID 左连接 AV、直接 AC、A2R。不要先丢弃跳过行或只按 `1085` 前缀筛选。下表省略 `av.parity.1085.` 前缀，legacy 行写全名。
+
+| 同一组内的 ID | 个数 | AV | 直接 AC 基面 | A2R 基面 |
+|---|---:|---|---|---|
+| `multifile-call`、`missing-import`、`dependency-reexport-alias`、`private-import`、`cyclic-import` | 5 | 启用 | 启用 | 启用 |
+| `legacy.17_modules.001_use_fn`、`script-import`、`dependency-script-refusal`、`competing-entries`、`initializer-cycle` | 5 | 启用 | 启用 | 启用 |
+| `module-global-once`、`diamond-initializer-order`、`same-module-name-in-two-packages` | 3 | 启用 | 跳过，解析或文本范围 | 启用 |
+| `forward-initializer` | 1 | 启用 | 跳过，未定义绑定 | 启用 |
+| `read-moved-dependency-global` | 1 | 启用 | 跳过，解析或文本范围 | 未声明 |
+| `string-global-replacement` | 1 | 启用 | 跳过，未定义绑定 | 未声明 |
+| `owned-global-move`、`read-moved-global`、`reassign-moved-global`、`list-global`、`variant-global`、`closure-global`、`object-global` | 7 | 启用 | 跳过，嵌套捕获 | 未声明 |
+
+基面对账为 47 RUN + 13 SKIP + 9 未声明，共 69 格。9 个未声明的 Case 同时落在 13 个 AC 跳过的 Case 中，但对应不同后端。每格保留 `case/check/recipe/state`、来源哈希、原原因与本轮处理。用材料目录中的清单副本删除一个 RUN 或把一个未声明写成 PASS，确认对账能发现变化。`av.parity.1122.legacy-global` 在 `03_numbers/wide-unsigned-conversion.case.ad`，另列一行组，不能并入 23 的分母。
+
+### 5.2 T-02 · 逐层查首个错误
+
+1. 接 1366 的虚拟路径和包键。先打印到测试断言消息或本案记录，列出依赖边、`init_order`、`module_init_order` 及 `module_init_fns` 的映射。实际函数列表取自绑定结果，不能在测试里自行排序掩盖错误。
+2. 前向例先读 right=40 再得 left=42。钻石例共享 leaf 只调用一次，AV 事件序列严格是 `aba` 且结果 42。分别核标记次数、先后与结果。无关文件重排后仍应满足既有确定顺序。合法分支只读一次后再读，不得重复初始化。
+3. 同名两包第一轮 bump 分别为 4 与 2。对比实际包键和全局格分配。若两端状态混用，先用 1366 的无状态同名包区分别名错误和分配错误。导入环与全局依赖环各自保留原例、首诊和入口未执行证据。
+4. 图已错时先核 `crates/core/src/source/packages/binding.rs` 的依赖提取和排序。图正确而 AV 错时查 `crates/av/src/modules/packages.rs` 中初始化调用表及发布时机。仅 A2R 失真时核生成的初始化包装、`GlobalRead` 和实际访问器，不在共享前端添加后端特判。
+
+### 5.3 T-03、T-04 · 把旧代、失败代和新代分开持有
+
+先读 [packages.rs](../../crates/av/src/modules/packages.rs) 的 `packages_av_init_failure_keeps_no_half_state` 与 `ordinary_packages_keep_owned_globals_per_generation`。前者用标量和除零证明失败回滚，后者用持有文本的闭包证明代际所有权。沿用真实加载与执行入口。不要用测试内的模拟状态机代替它们。
+
+| 次序 | 操作 | 不变量与反例 |
+|---|---|---|
+| 1 | 保留已成功加载的旧对象 A。用原 owned 闭包及 hit 计数器运行一次 | 第一次结果 42。当前仍有活的全局闭包，原测试 `arena.live() == 1`，此时强求零会误判 |
+| 2 | 单独建立候选 B。在已写入资源后触发真实初始化失败。先用原 `a=7`、`1/z()` 对照，再加拥有值 | 确认在失败前已写入，入口标记仍为零。保留 trap、未初始化状态、栈帧归零与候选资源释放。占位值按类型判断，不能要求所有值均为 int 0 |
+| 3 | 再次执行 A，单独重试 B | A 在原计数器上继续得 43。B 重试时没有半初始化数据。另用事务回滚原例核对失败事务内的自增没有发布 |
+| 4 | 修正失败输入，建立新代 C。按原例用 `PackageStore::prepare` / `restore` 冷恢复 | C 从独立单元开始，保留成功初始化次数和下一次读取。结束时再核最后一个持有者释放，区分正常存活与泄漏 |
+
+原移动对照中 `owned-global-move` 为 42，直接和经依赖读取已移走的值均为 `run/av.trap.global-moved`，回填后 `reassign-moved-global` 为 47，文本替换 `string-global-replacement` 为 5。核回填前读取确实失败，回填后只见新值，关闭时无重复释放。A2R 仅对声明且适用的值类签收。不要用 `--target` 命令强跑未声明或全跳过的行。
 
 **路线交接**　向 A08 交失败恢复与释放样本，向 A09 交清单、已修与未验行。模块归因不挪动 `D-1144-01` 的其他家族。合入后更新 [W3 语言排期](../design/strategy/v06-m3-wave3-language.md#a07b) 和总表链接。
 
@@ -61,7 +99,9 @@ Rust、包图、AV 程序代、Typed MIR、A2R 静态标量与初始化包装器
 
 ## 6. 测试设计
 
-以下均为待执行项。先重放原例，再做可区分错误实现的对照。下列命令列出一个原例及完整公共组。按同一命令替换 Case 和目标，在独立子进程使用本次清单的工具。首次失败先保存原结果，修复后重建清单并换用新输出目录。
+**读法**　先看 [执行指南](../guides/m3-wave3-language-execution.md#groups) 和本案 §5。按 T-01～04 分开做对照，T-05 汇总。不要整段无条件运行。下方 `$P` 使用计划材料目录下的示例轮次，执行时换成未占用的新轮次。
+
+以下均为待执行项。下列命令列出一个原例及完整公共组。按同一命令替换 Case 和目标，在独立子进程使用本次清单的工具。首次失败先保存原结果，修复后重建清单并换用新输出目录。
 
 | 编号 | 输入与入口 | 必须观察到的结果 | 验收 |
 |---|---|---|---|
@@ -71,8 +111,19 @@ Rust、包图、AV 程序代、Typed MIR、A2R 静态标量与初始化包装器
 | V-04 | AV 的有效旧代 → 写入资源后初始化失败 → 修正重试 → 关闭与新会话 | 候选入口未执行，旧代仍能读取原值。失败候选持有量归零，重试仅运行一轮初始化，下一会话无残留。用代标识、标记和释放计数共同判断 | AC-03 |
 | V-05 | `read-moved-global`、`read-moved-dependency-global`、`reassign-moved-global` 与替换已有值 | AV 未回填的直接及依赖读取为 `av.trap.global-moved`。回填后按原预期读取新值，旧拥有值只释放一次。AC/A2R 按适用性分列 | AC-01、AC-03 |
 
+**第一轮定向。** 从两个已有原生测试起步。先保留原终态，再以独立命名的测试补候选失败与恢复场景。每次核 nextest 实际选中数，遇到非零先读失败和终态。
+
 ```powershell
-$P = "D:/autostack/plan-artifacts/plan-1367"
+$P = "D:/autostack/plan-artifacts/plan-1367/auto-lang/before-01"
+cargo t ace-av --prepare-only
+cargo t ace-av --test-name packages_av_init_failure_keeps_no_half_state --out "$P/init-trap"
+cargo t ace-av --test-name ordinary_packages_keep_owned_globals_per_generation --out "$P/init-owned"
+```
+
+公共单例用下方命令。钻石例的直接 AC 是原跳过，用 `initializer-cycle` 作直接 AC 的拒绝对照。用 v2 清单的 `case_file` 定位作者文件，先查原始标签，再按运行报告记录真实状态。已批准范围内的缺陷需修复。任何跳过转启用按 §5 的双平台条件处理。
+
+```powershell
+# 沿用本轮 $P。修改后重新准备时，先将 $P 换成新的轮次。
 $groups = @('case-av-language-parity', 'case-ac-language-parity', 'case-a2r-language-parity')
 cargo t @groups --prepare-only --out "$P/prepare"
 if ($LASTEXITCODE -ne 0) { throw "prepare failed" }
@@ -91,6 +142,7 @@ pwsh -NoProfile -Command {
     exit $LASTEXITCODE
 } -Args $P,"av.parity.1085.diamond-initializer-order","av"
 if ($LASTEXITCODE -ne 0) { throw "record seed failure before continuing" }
+# T-05 核对本轮清单和原始报告后，再执行以下完整公共组。
 cargo t @groups --run-prepared "$P/prepare/prepared.json" --out "$P/verify"
 ```
 
@@ -108,19 +160,28 @@ cargo t @groups --run-prepared "$P/prepare/prepared.json" --out "$P/verify"
 
 ## 8. 执行步骤
 
-确认实施后用 `D:/autostack/.wt/lang-1367/auto-lang`、`plan-1367-dev`，按组补 auto-down。登记 `$P` 的 owner、用途和状态。任务簿同步下列 ID 和依赖。正文进度留主检出，代码和测试在专树。
+确认实施后用 `D:/autostack/.wt/lang-1367/auto-lang`、`plan-1367-dev`，按组补 auto-down。登记计划材料根目录的 owner、用途和状态，`$P` 指向其中的本轮目录。任务簿同步下列 ID 和依赖。正文进度留主检出，代码和测试在专树。
 
 - [ ] T-01 · work · 无前置。核 `11_modules/imports-globals.case.ad`、1262 和当前清单，复现 V-01 并登记每项适用性，单列 1122（AC-01）。
+  - 本步交付　交 69 格清单与删除、误标负控结果，单列 1122。即使原始 23 例数变化也要给出旧 ID 去向。
 - [ ] T-02 · work · 接 T-01 和 1366 的包键。比对 `packages/binding.rs` 与 AV、原生、Rust 的实际顺序，复核 V-02/03。共享改动待文件交回（AC-02）。
+  - 本步交付　交叶、左右分支、入口的依赖和真实顺序，以及同名两包的值和两类环首诊。
 - [ ] T-03 · work · 接 T-01。在 `crates/av/tests/cases/module_packages_960.rs` 或同组新例构造 V-04/05，观察程序代与释放，按首败修复（AC-03）。
+  - 本步交付　交 A、B、C 的状态序列，列清写入、失败、入口是否执行、释放及重试结果。
 - [ ] T-04 · work · 接 T-02/03。按归因补公共检查，沿 `lower_coll.rs` 与 AC 实跑核受支持候选，复查 V-01～05，保留平台和扩面未决项（AC-01～03）。
+  - 本步交付　给 13 个跳过和 9 个未声明行标注原约定、当前判定、证据和剩余复验条件。若改过 11_modules，通知 1366 对齐哈希。
 - [ ] T-05 · work · 汇齐 T-01～T-04。按 §6 复验完整职责组和消费者，回填 V 项、首败、重放、采用提交及未验边界，起草 SD 增量，核 AC-01～03。
+  - 本步交付　给 A08 交一条初始化失败回滚和一条回填成功的最小输入，给 A09 交适用性变化表。
 - [ ] T-06 · review · 接 T-05。独立复核 §5～7 及真实差异，填规范影响和 §9，核 AC-04。
+  - 交复审时写明候选提交和改前失败输入，让复审者从实际调用路径重新核验。若未通过，保留问题、修复提交和复验结果。
 - [ ] T-07 · merge · 接复审通过的候选。冻结并验受影响并集，合入、沉淀规范与交接、归档本计划。先经 wt-guard，再清理专树和已对账材料并刷新登记，核 AC-05。
+  - 回读合入后的测试与规范文件，核计划归档链接。确认在途材料已折叠或有具名保留理由，不清理属于其他计划的目录。
 
 ## 9. 复审记录
 
 2026-12-16 · stage: new · PLAN-1367 r1 · outcome: pass · next: work（确认实施后从 T-01 开始）。本次只核对计划依据、源文件、固定组与依赖。未执行产品测试，独立终审待办。
+
+2026-12-17 · stage: new · PLAN-1367 r2 · outcome: pass · next: work（确认实施后从 T-01 开始）。补 23 个工程逐端清单、初始化图追踪、失败代回滚和资源释放步骤。 本次仅核计划与命令，未执行产品测试。
 
 ## 10. 待澄清事项
 
