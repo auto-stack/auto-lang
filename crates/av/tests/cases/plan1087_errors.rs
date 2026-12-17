@@ -527,6 +527,145 @@ fn main() int {
     assert_released(&trace, 2);
 }
 
+const OWNED_MUT_UNWIND: &str = r#"type Holder { text Str; n int }
+fn inner(mut h Holder) int {
+  let local = "inner-unwind".clone()
+  if local.len() == 0 { return 0 }
+  h.text = "changed".clone()
+  h.n = 1
+  fail("owned-boom")
+}
+fn main() int {
+  var h = Holder("initial".clone(), 0)
+  try { inner(h.mut) }
+  catch e { return 73 }
+  return 0
+}
+"#;
+
+#[test]
+fn owned_mut_writeback_commits_before_the_remaining_frame_sweep() {
+    use ace_av_core::lifecycle::{Act, DisownVia, OwnVia, OwnerKind};
+
+    let (outcome, trace) = run_plan1372(OWNED_MUT_UNWIND);
+    assert!(
+        matches!(
+            outcome,
+            ExecOutcome::Success {
+                value: Value::I32(73),
+                ..
+            }
+        ),
+        "the owned record's error must reach the catch: {outcome:?}"
+    );
+    assert_eq!(trace.handled_language_errors, 1);
+    let origin = trace
+        .last_language_error
+        .expect("original error observation");
+    let span = origin.span.expect("original fail span");
+    assert_eq!(
+        &OWNED_MUT_UNWIND[span.start as usize..span.end as usize],
+        r#""owned-boom""#
+    );
+    assert_released(&trace, 2);
+
+    let events = trace.lifecycle.events();
+    let root = events
+        .iter()
+        .find(|event| event.act == Act::FrameEnter)
+        .expect("root frame enter")
+        .frame;
+    let callee = events
+        .iter()
+        .find(|event| event.act == Act::FrameEnter && event.frame != root)
+        .expect("callee frame enter")
+        .frame;
+    let installed = events
+        .iter()
+        .position(|event| {
+            event.act == Act::Own
+                && event.frame == root
+                && event.kind == Some(OwnerKind::Record)
+                && event.via_owned == Some(OwnVia::Received)
+        })
+        .expect("the caller slot receives the write-back");
+    let swept = events
+        .iter()
+        .position(|event| {
+            event.act == Act::Disown
+                && event.frame == callee
+                && event.via_disowned == Some(DisownVia::Swept)
+        })
+        .expect("the remaining callee local is swept");
+    let left = events
+        .iter()
+        .position(|event| event.act == Act::FrameLeave && event.frame == callee)
+        .expect("callee frame leave");
+    assert!(
+        installed < swept && installed < left,
+        "write-back must be installed before remaining locals are swept: \
+         installed={installed}, swept={swept}, frame-leave={left}"
+    );
+}
+
+#[test]
+fn owned_mut_writeback_commit_fault_finishes_unwound_frame_cleanup() {
+    use ace_av_core::lifecycle::{Act, DisownVia, OwnVia, OwnerKind};
+
+    let module = load(&lower(OWNED_MUT_UNWIND));
+    let cancel = CancelFlag::new(false);
+    let mut discovery = ExecLimits::default();
+    discovery.fault_after_allocs = Some(u64::MAX);
+    let (ok, discovery_trace) = execute_observed(&module, &discovery, &cancel);
+    assert!(matches!(ok, ExecOutcome::Success { .. }), "{ok:?}");
+    let attempts = discovery_trace.alloc_events;
+    assert!(attempts >= 1, "the fixture must allocate at least once");
+
+    let mut saw_writeback_fault = false;
+    for k in 1..=attempts {
+        let mut limits = ExecLimits::default();
+        limits.fault_after_allocs = Some(k);
+        let (outcome, trace) = execute_observed(&module, &limits, &cancel);
+        let ExecOutcome::Infra(message) = &outcome else {
+            continue;
+        };
+        assert!(
+            message.contains("fault-injected at value allocation"),
+            "unexpected Infra at k={k}: {message}"
+        );
+        let events = trace.lifecycle.events();
+        let root = events
+            .iter()
+            .find(|event| event.act == Act::FrameEnter)
+            .expect("root frame enter")
+            .frame;
+        let moved_parameter = events.iter().any(|event| {
+            event.act == Act::Disown
+                && event.frame != root
+                && event.kind == Some(OwnerKind::Record)
+                && event.via_disowned == Some(DisownVia::MovedOut)
+        });
+        let installed = events.iter().any(|event| {
+            event.act == Act::Own
+                && event.frame == root
+                && event.kind == Some(OwnerKind::Record)
+                && event.via_owned == Some(OwnVia::Received)
+        });
+        if moved_parameter && !installed {
+            saw_writeback_fault = true;
+            assert_eq!(
+                trace.handled_language_errors, 0,
+                "a write-back fault is Infra, never a caught language error"
+            );
+            assert_released(&trace, 2);
+        }
+    }
+    assert!(
+        saw_writeback_fault,
+        "no fault point reached the write-back commit inside unwind"
+    );
+}
+
 #[test]
 fn uncaught_language_error_keeps_message_and_releases_frames() {
     let source = r#"fn leaf() int {

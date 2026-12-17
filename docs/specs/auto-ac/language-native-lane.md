@@ -69,7 +69,7 @@ exit 判定。**零新前端、零新 IR**；AV/A2R/Gen1 车道读取同一份�
 | 11_modules / 19_ffi | 0 | 28 | frontend（packages / F1，PLAN-1164、1171） |
 | 12_ownership | 39 | 25 | `mn.admit.collections-closure`（Dyn 入口 10）、frontend、`mn.unsupported.mir` |
 | 13_errors | 19 | 5 | frontend |
-| 14_generators | 17 | 12 | frontend、`mn.invoke` 3、`D-1163-02` 3 |
+| 14_generators | 17 | 12 | frontend、`mn.invoke` 3、`D-1163-02` 3（该表为 PLAN-1170 时点；三条后经 PLAN-1371 关闭，五行已全闭） |
 | 15_generics | 73 | 37 | frontend 24、多文件、owned 元素 place 5 |
 | 16_comptime | 5 | 16 | frontend（CTE 未接入） |
 | 17_async | 21 | 21 | future/deferred/detach（调度运行时无 future 单元） |
@@ -83,7 +83,7 @@ exit 判定。**零新前端、零新 IR**；AV/A2R/Gen1 车道读取同一份�
 - AV 运行时语义（trace/取消/预算/错误消息字符串）不要求在原生面等价。
 - 调度、错误展开、float 打印三条旧边界已由 [native-scheduler-and-unwind.md](native-scheduler-and-unwind.md)
   取代；该规范 §4 列出新的具名边界（future/detach、singleton、owned 元素 place、`Dyn(List)`
-  动态下标、`D-1163-02` 等）。
+  动态下标等；`D-1163-02` 五行已由 PLAN-1364/1371/1372 逐行关闭）。
 - CT（`#{…}`/`#if`）与包/多文件（`use`）：**自 PLAN-1171（2026-12-04，归档收据见 `docs/plans/archive/1171-ac-direct-frontend-parity.md`）起已接入直接 AC 语言车道**：
   - CTE：`ace-native/src/driver.rs::prepare_ct_language` 接入 `ace-source-cte`（`CtService::for_auto` + `prepare_auto_ct`），以 `ac.source.cte.scalar/v1` 能力门控制，缺能力/越权按 `source.cte.capability` / `cte.capability/denied` / `cte.resource/*` / `cte.type/value-domain` 精确拒绝。
   - 包/多文件：`ac_mn.rs` → `mn-worker.rs` → `driver.rs::compile_language_project` 复用 `compile_package_product_auto_prepared`，并按报错文件精确绑定 `source-v1` 的 `path`/`source_len`/`source_sha256`/`span`。

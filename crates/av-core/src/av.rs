@@ -4797,10 +4797,10 @@ fn unwind_to_invoke(
         let bytes = frame_slots_bytes(&frame.slots, &mut visited);
         st.steps += visited;
         st.slot_bytes = st.slot_bytes.saturating_sub(bytes);
-        // A mut-record parameter's final value transfers to the caller's
-        // actual-argument slot before this frame's remaining locals sweep.
-        // Extract it first so the sweep cannot free the record's buffers
-        // before the write-back exists in the surviving activation.
+        // Extract each mut-record parameter before the sweep, then install it
+        // in the caller's actual-argument slot BEFORE releasing the rest of
+        // this frame. The caller owns the value by the time any remaining
+        // local is swept.
         let mut writebacks = Vec::with_capacity(frame.mut_writebacks.len());
         for (callee_slot, caller_slot) in frame.mut_writebacks.drain(..) {
             let idx = callee_slot as usize;
@@ -4820,12 +4820,28 @@ fn unwind_to_invoke(
             }
             writebacks.push((caller_slot, value));
         }
+        let mut pending = writebacks.into_iter();
+        while let Some((caller_slot, value)) = pending.next() {
+            if let Err(outcome) =
+                commit_slot_write(st, caller_slot as usize, value, limits)
+            {
+                // A resource/fault rejection happens before the caller slot
+                // takes the value. Still finish this frame's cleanup and the
+                // not-yet-committed write-backs before propagating the
+                // terminal outcome; never leave a popped frame's owners live.
+                release_frame_owned_lifo(st, &mut frame);
+                if st.lifecycle_on {
+                    st.trace.lifecycle.push_frame_leave(frame.seq, true);
+                }
+                for (_, pending_value) in pending {
+                    drop_owned_reverse(st, pending_value);
+                }
+                return Err(outcome);
+            }
+        }
         release_frame_owned_lifo(st, &mut frame);
         if st.lifecycle_on {
             st.trace.lifecycle.push_frame_leave(frame.seq, true);
-        }
-        for (caller_slot, value) in writebacks {
-            commit_slot_write(st, caller_slot as usize, value, limits)?;
         }
     }
 
