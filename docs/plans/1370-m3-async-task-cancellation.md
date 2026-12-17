@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1370
-status: drafting
+status: executing
 feature_name: M3 W4 A08a · 异步任务、捕获与取消恢复
 author: [Codex]
 created_at: 2026-12-17
