@@ -5617,7 +5617,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - 该 Case 的源使用 `fn main() ~void` + `print(f"Result: ${result}")`（1090 async 语料）；`uint` 结果与 `${...}` 插值组合在 AV 语言通道被判 `verify.type-mismatch`。
 - owner：AV 语言通道（PLAN-1090 语料 / 1078 视图的 owner；PLAN-1145 转出）。
 - 关闭条件：该行在 AV 视图转绿或由 owner 具名裁定源/预期的正确形态；`case-av-language-parity` 届时回到全绿。
-- **关闭记录（2026-12-17，PLAN-1370）**：work-stage `case-av-language-parity` 为 `752 PASS / 348 SKIP / 0 FAIL / 0 ERROR`，`legacy.cookbook.asynchronous.002_timeout` 的 `av` 单条 PASS（`1420ms`，receipt 见 [PLAN-1370 §9](1370-m3-async-task-cancellation.md)）。原始 receipt：`outcome=success`、`channel=unit`、`stdout_b64=UmVzdWx0OiA4OQo=`（`Result: 89\n`），源与 oracle 身份保持原值；A2R 仍未声明该行。
+- **关闭记录（2026-12-17，PLAN-1370）**：work-stage `case-av-language-parity` 为 `752 PASS / 348 SKIP / 0 FAIL / 0 ERROR`，`legacy.cookbook.asynchronous.002_timeout` 的 `av` 单条 PASS（`1420ms`，receipt 见 [PLAN-1370 §9](archive/1370-m3-async-task-cancellation.md)）。原始 receipt：`outcome=success`、`channel=unit`、`stdout_b64=UmVzdWx0OiA4OQo=`（`Result: 89\n`），源与 oracle 身份保持原值；A2R 仍未声明该行。
 
 ## D-1141-01 — 固定组计时敏感门在并发构建负载下抖动（OPEN，2026-11-26 PLAN-1141 merge 登记）
 
@@ -7434,6 +7434,13 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **影响**：prepared 运行在冷树或收据失效时会在执行段编译，墙钟与"零 lazy build"的合同不符；热树上是复用，不触发。
 - **owner**：`scripts/fixed-tests.py` 与 `input_inventory.py` 的维护者。
 - **关闭条件**：使用包装器的固定组在准备阶段显式准备 `case-parent`，发现路径只消费已备产物；缺件时给出具名准备错误而不是构建。
+## D-BATCH-03-S07-STDLIB-PIN — PLAN-1368 规范增量后 S-07 收据钉过期（OPEN，2026-12-18 PLAN-1370 batch 观测）
+
+- 现象：2026-12-18 `cargo t all` 批次的 `auto-test-cases` 5/41 红（f9486 快照），全为 `obligation_ledger::tests::p985_*`：`crates/auto-lang/test/cases/ace-m2/m2-cert-985/ab-obligations.tsv:57` 的 `S-07` 钉 `docs/specs/ace-migration/m2-stdlib-data.md` 仍为 `9c71d3d15809c996`，实际 SHA-256 `c909a8acb8f5c92257615b9001c471ee8159d7d95badff969f54eb81c0dc18b8`。
+- 归因：该规范在 PLAN-1368 归档提交 `4b08a0e4a7` 追加 §10（+5 行）后未同步收据钉；PLAN-1370 未触及该规范/账本，亦无产品代码改动。
+- owner：PLAN-1368（A07c）规范沉淀方 / `obligation_ledger` 钉维护方。关闭条件：按现行 `m2-stdlib-data.md` 内容复核并重钉（或由 owner 决定回滚增量），`auto-test-cases` 完整组与同批重跑转绿；本轮不改测试期望/钉，不将批次计为全绿。
+
+
 
 ## D-1108-03 — `auto-lang-core` 的 11 个内容 pin 断言红（CLOSED，2026-12-01 PLAN-1108 merge 记录，基面既有）
 
