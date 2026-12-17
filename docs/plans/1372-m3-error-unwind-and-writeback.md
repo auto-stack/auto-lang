@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-1372
-status: drafting
+status: executing
 feature_name: M3 W4 A08c · 跨帧错误、写回与清理
 author: [Codex]
 created_at: 2026-12-17
-updated_at: 2026-12-17
+updated_at: 2026-12-18
 plan_revision: 1
 supersedes_spec_components: []
 new_spec_components: []
