@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1372
-status: execution_done
+status: reviewed
 feature_name: M3 W4 A08c · 跨帧错误、写回与清理
 author: [Codex]
 created_at: 2026-12-17
@@ -20,7 +20,7 @@ touched_goals:
   - D-1163-02
   - D-1372-01
 affects: [auto-av, auto-ac, auto-a2r, auto-test-case]
-current_step: 5
+current_step: 6
 total_steps: 7
 ---
 
@@ -132,7 +132,7 @@ Invoke-M3LanguageProbe 'av.parity.1084.boxed-nil-arithmetic-script-catch' ac
 - [x] T-03 · work · 接 T-02，修复已定位根因，补未捕获、重抛和宿主分类，交 1374（V-04、05，AC-02）。[✅ 2026-12-18：首轮修复 lowering 同槽与 `wb_p<param-index>` 后，复审 F-01 要求写回先于帧释放；修复提交 `2cdd1b5c8c` 把 `unwind_to_invoke` 改为取出 mut 终值 → `commit_slot_write` 到调用者实参槽 → `release_frame_owned_lifo`/frame leave，commit 资源/故障拒绝时仍先清完已弹出帧及未提交的 write-back 再终止（不进入 catch）。新增 `owned_mut_writeback_commits_before_the_remaining_frame_sweep`（lifecycle `Own Received` 必须在 `Swept` 与 `FrameLeave` 之前）和 `owned_mut_writeback_commit_fault_finishes_unwound_frame_cleanup`（遍历 fault 点命中 write-back 拒绝，Infra、handled=0、frames_remaining=0、alloc/free 身份相同且 arena.live()=0）；聚焦 16/16 PASS（最终组中新两测 0.092658/0.086573 s）。V-04 未捕获文本/span、`return 73` 成功断言、原重抛 span、frame-budget/console-IO/取消及恢复均保持 PASS。]
 - [x] T-04 · work · 接 T-01，独立核脚本、直接 AC 和合法对照，按实际支持补作者行（V-03，AC-03）。[✅ 2026-12-18：1084 原始脚本直接 AC 原始 PE exit42（`mir-lowering=7`、MN-COLL live=0 allocs=12 frees=12 invalid=0）；一字符 `'NoneType'`→`'Nonetype'` 变异后直接 AC exit0、AV/A2PY/A2R 同源对照亦为 0；共享作者新增 `av.parity.1372.cross-call-finally-cleanup`（四端）；复审 F-02 后已把矩阵头部更新为 AV/AC/A2R/A2PY = 753/636/670/668 RUN（A2PY 另 2 既有 SKIP）并清掉 D-1163-02/D-1145-05 的 OPEN 残留（含 m2-denominator、language-native-lane 的时点注记）；F-04 已新增具名 `D-1372-01` 包装器债务。]
 - [x] T-05 · work · 接 T-03、04，核 24 例增量、专测、释放及组结果，交差异表（V-01～05，AC-01～03）。[✅ 2026-12-18：修复后冻结提交 `2cdd1b5c8c` 的 `final-03` 准备 10 组（327.773 s，prepared sha `57d77429…`）；`run-main10-r3` **gate_passed=true，8175 executed 全 PASS**（ace-av 2623、ace-native 540、ace-a2x 713、ace-lowering 12、ace-source 1431、ace-adapters 129、四端 753/636/670/668；23 既有 ignored，0 nextest not_run；driver 724.086 s），`run-965` **15/15 PASS**（gate true，driver 2.543 s）。首轮/r2 的 HTTP、UDP、A2PY 打印序 flaky 均隔离重放 PASS，首败与重放分开保留；详细见 §9。]
-- [ ] T-06 · review · 接 T-01～05。独立核原始输入、实际路径、反例与每项 AC，按 §7 的 AC-04 专查易误判处。记录遗漏、未解项、格式和告警、SD 范围及复审提交。有缺口退回对应任务。
+- [x] T-06 · review · 接 T-01～05。独立核原始输入、实际路径、反例与每项 AC，按 §7 的 AC-04 专查易误判处。记录遗漏、未解项、格式和告警、SD 范围及复审提交。有缺口退回对应任务。[✅ 2026-12-18：独立 `review-1372` final-scope 三轮：首轮 needs_fix F-01..F-04、第二轮 needs_fix F-05/F-06、第三轮 final pass；无新 finding。reviewed_commit `a2e82507f4cf0b672f95282fdfa917ecaeb601b7`，正式复审 [plan-1372.md](../reviews/plan-1372.md)（docs-only commit `24eb8597af2be3d53d4451a1157db6852d24b034`）；AC-01..AC-04、SD-01..SD-06 PASS，AC-05 留 T-07/merge。]
 - [ ] T-07 · merge · 接 T-06。按 AC-05 验冻结并集与交接，核主线采用身份、规范、归档和链接，按 AGENTS 处理材料、登记、守卫扫描与专树。按批量台账核是否到期，单实例错开其他 Agent。
 
 ## 9. 复审记录
@@ -166,6 +166,8 @@ Invoke-M3LanguageProbe 'av.parity.1084.boxed-nil-arithmetic-script-catch' ac
 2026-12-18 · stage: work follow-up（F-05/F-06 后） · PLAN-1372 r1 · outcome: work-owned AC-01..AC-03 pass（待再复审） · next: review · worktree `D:/autostack/.wt/lang-1372/auto-lang` / branch `plan-1372-dev` / HEAD `a2e82507f4cf0b672f95282fdfa917ecaeb601b7`（parent `2cdd1b5c8c`；clean）。**F-05 修复**：仅把 av.rs 新建 `if let Err(outcome) = commit_slot_write(...)` 按 rustfmt 合为单行；`rustfmt --edition 2021 --check --config skip_children=true crates/av-core/src/av.rs` 的 diff header 列表回到既有 `…4534, 4917…`，不再含本修复新行；`plan1087_errors.rs` rustfmt PASS。**F-06 修复**：m2-denominator 的伪 anchor 改为真实文件链接 `[language-feature-matrix.md](../auto-test-case/language-feature-matrix.md)` 的 LFM-12；`D-1372-01` owner 改为实际 `scripts/fixed-tests.py` 与 `scripts/test-groups.toml`。`scripts/spec-lint.py` 复跑为 4 个既有缺 project.md errors / **483 warnings**（无 1372 新 warning；c77 基线亦 483）。`git -c core.whitespace=cr-at-eol diff --check` 0。
 
 **a2e 重新冻结并集（`final-04`，clean `a2e82507f4`）**：10 组一次 `cargo t @groups --prepare-only --out final-04/prepare` exit0、command 301.382 s、preparation 301.075 s、prepared sha256 `86fe50e915109ad059181527bc3ba0f62f2b90d80b3817dc0880428693eb83b2`；`run-main10` command exit0、driver 716.456 s、command 718.589 s、`gate_passed=true`、`source_state=prepared=7383fb78c7779e1b2955f8d626b9392f1cf1c0eb5f8d0c90b50418cff17108e9`：`ace-av` **2623 PASS**（excluded 1 ignored）、`ace-native` 540、`ace-a2x` 713（excluded 15）、`ace-lowering` 12、`ace-source` 1431（excluded 1）、`ace-adapters` 129（excluded 6）、`case-av-language-parity` 753、`case-ac-language-parity` 636、`case-a2r-language-parity` 670、`case-a2py-language-parity` 668；合计 **8175 executed、0 FAIL/ERROR、0 nextest not_run、23 既有 ignored excluded**。`final-04/run-main10/results.json` sha256 `6500191c23c27f95c2a941156ee45f484de2906965c4b269cd4c9b072a897cf1`；新两测 exec_time 0.0875259/0.0843721 s。`final-04/prepare/prepared-965.json`（sha256 `64bbe55f56a62f75cbfebfcb5b08103c46265300fba7f2704da8725861c8714e`，同一派生单 965 条目方式）跑 `run-965` **15/15 PASS**、`gate_passed=true`、driver 2.574 s、command 3.188 s，结果 sha256 `43c2fdbd1fa12da7bc02a1bc597ba95068de3d97241154a173984f0cbaf66643`。`final-04` 首跑无失败；`final-03`（2cdd）的 r1/r2 flaky 首败与 r3 绿、`final-02` 的 11-entry 审计失败和 `D-1372-01` 均保留在旧轮证据与上文，不冒充本冻结提交回放。`final-04` 是 F-05/F-06 后当前冻结身份；T-06 再复审与 T-07 merge/归档/清理 pending。
+
+2026-12-18 · stage: review（final，第三轮） · PLAN-1372 r1 · reviewer_identity: `review-1372` 独立子代理（distinct context；实现/测试/规范/计划只读，不重跑 union/prepare） · reviewed_commit: `a2e82507f4cf0b672f95282fdfa917ecaeb601b7` · review_record_commit: `24eb8597af2be3d53d4451a1157db6852d24b034`（docs-only 新增 [plan-1372.md](../reviews/plan-1372.md)） · outcome: **final pass** · next: merge（T-07）。F-01..F-06 全部关闭、无新 finding；AC-01..AC-04 与 SD-01..SD-06 PASS；AC-05 留 merge。独立核对 `final-04` 原始 JSON/日志/receipts/hashes（`86fe50e9…` prepared、`6500191c…` main10 results、`64bbe55f…` prepared-965、`43c2fdbd…` 965 results，source_state `7383fb78…`），新两测 0.0875259/0.0843721 s；A2R/A2PY 保留产物直接 `value:42 exit0`。review 限制：未重跑 union/prepare；历史 `final-02` 11-entry 审计失败与 `final-03` 首败/r3 绿保留，`D-1372-01` 仍 OPEN 交 owner。
 
 ## 10. 待澄清事项
 
