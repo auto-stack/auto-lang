@@ -256,3 +256,62 @@ fn main() int {
     // 有能力（scalar-instances 裁剪）：同一源码仍 Ok（超集面）。
     assert!(matches!(with_caps(src), FrontOutcome::Ok(_)));
 }
+
+/// PLAN-1364 T-01: each `<Param has Spec>` surface is one slot. Two parameters
+/// can each carry a bound, while a comma after the first bound starts another
+/// parameter instead of a second constraint on the same parameter.
+#[test]
+fn plan1364_single_slot_bounds_project_per_parameter() {
+    let two = "\
+fn choose<T has First, U has Second>(a T, b U) int { return 0 }
+fn main() int { return 0 }
+";
+    let ok = match with_caps(two) {
+        FrontOutcome::Ok(ok) => ok,
+        other => panic!("two independently bounded parameters must parse: {other:?}"),
+    };
+    let choose = fn_of(&ok.program, "choose");
+    assert_eq!(
+        choose
+            .type_params
+            .iter()
+            .map(|p| p.name.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["T", "U"],
+        "declaration order is preserved"
+    );
+    assert_eq!(
+        choose
+            .type_params
+            .iter()
+            .map(|p| p.bound.as_ref().map(|b| b.name.as_str()))
+            .collect::<Vec<_>>(),
+        vec![Some("First"), Some("Second")],
+        "each parameter keeps its own single bound"
+    );
+
+    let comma = "\
+fn join<T has First, Second>(a T, b Second) int { return 0 }
+fn main() int { return 0 }
+";
+    let FrontOutcome::Ok(ok) = with_caps(comma) else {
+        panic!("the single-slot surface accepts this shape as two parameters");
+    };
+    let join = fn_of(&ok.program, "join");
+    assert_eq!(
+        join.type_params
+            .iter()
+            .map(|p| p.name.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["T", "Second"],
+        "the comma begins the next parameter, named Second"
+    );
+    assert_eq!(
+        join.type_params
+            .iter()
+            .map(|p| p.bound.as_ref().map(|b| b.name.as_str()))
+            .collect::<Vec<_>>(),
+        vec![Some("First"), None],
+        "the second parameter is unconstrained; this is not a multi-bound list"
+    );
+}

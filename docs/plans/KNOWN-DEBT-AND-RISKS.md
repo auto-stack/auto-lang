@@ -6884,7 +6884,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   （`CrossProcessLock`，创建-重试-偷陈旧锁）可直接照搬。
 - **关闭条件**：`prepare` 持跨进程文件锁后再做哈希/重建/删除，并有测试钉住两个进程并发冷准备。
 
-## D-1163-02 — 五条正例在语言原生车道以 trap(70) 结束而 AV 车道返回 42（OPEN，2026-11-30 PLAN-1163 T-03 执行探针更新）
+## D-1163-02 — 原五条正例在语言原生车道以 trap(70) 结束而 AV 车道返回 42（4 OPEN；分派行 CLOSED PLAN-1364，2026-12-17 复核）
 
 - **现象**：`av.parity.1084.boxed-nil-arithmetic-script-catch`、`av.parity.1089.owned-list-items`、`av.parity.1089.payload-owner-early-stop`、`av.parity.1088.dispatch-owned-multiple-methods`（T-02）以及 `av.parity.1089.cancel-during-suspension`（T-03 新进入可执行面后暴露，分配器路径）经 `ac/mir-native-language-v1` 真实 PE 退出 70（trap），而同源 AV 车道给出 42。五行因此未翻转，保留具名缺口（原 `D-1144-C2`）。
 - **归因**：语言 lowering 产出的 MIR 在这四条形状上让原生后端选择 trap 分支（未逐条定根因：空值算术、owned 列表元素、早期停止的 owner、多重方法派发各一）。**不是**前端/食谱问题（同样源在前端通过并以 exit 70 结束），归后端/运行期语义分歧。
@@ -6898,6 +6898,9 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   `boxed-nil-arithmetic-script-catch` 在 boxed 脚本值的 nil 算术上以 code=30 拒绝，先于任何 handler。
   AV 均以 42 完成。五行保留 `#ignore`，`skip-reason` 已改为实测码。修复归属生成器/变体状态表示的 owner
   （`ace-native` collections 车道与 `ace-collections-runtime`），关闭条件不变。
+
+- **PLAN-1364 V-05 复核（2026-12-17，分派行关闭，总债仍 OPEN）**：`av.parity.1088.dispatch-owned-multiple-methods` 在干净基线 `5a6f479f5c` 的 `prepare` manifest 上以 `ac/mir-native-language-v1` 实跑，`mn-probe-receipt.json` 的 `exit_code` 为 42（AV 同源实测 42，A2R `value:42`），不是原记 trap(70)。该行作者检查早已无 `#ignore`，现由真实 PE 复证；本次只关闭 D-1163-02 的多重方法分派这一行，不改其余四行（`1084.boxed-nil-arithmetic-script-catch`、`1089.owned-list-items`、`1089.payload-owner-early-stop`、`1089.cancel-during-suspension`）的 OPEN 状态，也不关闭整笔 D-1144-01。`filter-order-calls`（`mn.unsupported.place: place element must be Copy (i32/bool)`）和 `dispatch-borrowed-implementation`（`mn.admit.runtime-value`）仍按原具名原因 SKIP，无放宽。复核收据见 [PLAN-1364 §9](../plans/1364-m3-generic-constraint-composition.md#9-复审记录）。
+
 ## D-1100-G2-AV-01 — platformer-2d 完整 G2 玩法面在 AGE 受检前门/AV 服务之外（OPEN，2026-11-29 PLAN-1100 merge 登记）
 
 - **现象**：原游戏源（PLAN-032 `components2d` 方言）不能开为 AV 会话：`components2d { audio/cue/hud/trigger/patrol/atlas }` 块、`character2d`/`solid2d`/`camera2d`、带载荷 `Life.Tick(dt)`、`input.snapshot()`、`refs.*.move_and_slide/grounded` 语法拒；动态 `visible`/参数化 `position` 拒 `source.age.scene-value`。PLAN-1100 按用户裁定（DEC-1100-01）只交有界适用集（根回合状态机、HUD 文本、Hero 跳闸/朝向/姿态纯逻辑、场景冻结值）。G2-01 位移/释放停止、G2-02 物理跳、G2-03 碰撞、G2-05 巡逻/触敌、G2-07 相机、G2-09 音频与音画预算、终局 fresh Enter 新 Run 均未交。

@@ -17749,10 +17749,27 @@ fn expand_user_generic_types_with_origins(
     // PLAN-963（T-03）：`<T has S>` 的核验面——bound 名必须是已声明 spec，
     // 实参必须是遵从该 spec 的记录（合成实例的遵从列表随模板复制）。
     let spec_names: BTreeSet<String> = specs.iter().map(|s| s.name.name.clone()).collect();
+    let all_specs: BTreeMap<&str, &SpecDecl> =
+        specs.iter().map(|s| (s.name.name.as_str(), s)).collect();
     let mut record_specs: BTreeMap<String, Vec<ConformRef>> = BTreeMap::new();
     for item in items.iter() {
         if let Item::Type(t) = item {
-            record_specs.insert(t.name.name.clone(), t.conforms.clone());
+            let mut memberships = Vec::new();
+            let mut ignored_diags = Vec::new();
+            for claim in &t.conforms {
+                let Some(spec) = all_specs.get(claim.name.name.as_str()).copied() else {
+                    continue;
+                };
+                for inherited in spec_obligations(spec, &all_specs, &mut ignored_diags) {
+                    if !memberships.contains(&inherited.name.name) {
+                        memberships.push(inherited.name.name.clone());
+                    }
+                }
+            }
+            record_specs.insert(
+                t.name.name.clone(),
+                record_specs_with_memberships(&t.conforms, &memberships, t.name.span),
+            );
         }
     }
     let mut templates: BTreeMap<String, TypeItem> = BTreeMap::new();
@@ -17827,8 +17844,10 @@ pub fn materialize_auto_record_instances(
         let Item::Type(t) = item else { continue };
         gt.taken.insert(t.name.name.clone());
         gt.spec_names.extend(t.spec_memberships.iter().cloned());
-        gt.record_specs
-            .insert(t.name.name.clone(), t.conforms.clone());
+        gt.record_specs.insert(
+            t.name.name.clone(),
+            record_specs_with_memberships(&t.conforms, &t.spec_memberships, t.name.span),
+        );
         if let Some(instance) = &t.instance {
             let spellings: Option<Vec<_>> = instance.arguments.iter().map(type_spelling).collect();
             if let Some(spellings) = spellings {
@@ -17851,6 +17870,31 @@ pub fn materialize_auto_record_instances(
     } else {
         Err(gt.diags)
     }
+}
+
+/// PLAN-1364: ordinary Auto record-template bounds must see the same spec
+/// closure as function-template bounds. `conforms` lists only the written
+/// claims; `spec_memberships` also carries inherited supers. Keep the written
+/// list on the synthesized type, but make the bound-check index complete.
+fn record_specs_with_memberships(
+    conforms: &[ConformRef],
+    memberships: &[String],
+    span: Span,
+) -> Vec<ConformRef> {
+    let mut specs = conforms.to_vec();
+    for name in memberships {
+        if !specs.iter().any(|claim| claim.name.name == *name) {
+            specs.push(ConformRef {
+                name: Ident {
+                    name: name.clone(),
+                    span,
+                },
+                args: Vec::new(),
+                assoc: Vec::new(),
+            });
+        }
+    }
+    specs
 }
 
 impl GenericExpand {
@@ -18767,8 +18811,19 @@ impl GenericExpand {
                 self.origin.insert(candidate.clone(), name.name.clone());
                 // PLAN-963（T-03）：合成实例的遵从列表随模板复制，登记后供
                 // 外层 `Box<Pair<int>>` 之类嵌套实参的 bound 核验使用。
+                let synthesized_specs = self
+                    .record_specs
+                    .get(&tpl.name.name)
+                    .cloned()
+                    .unwrap_or_else(|| {
+                        record_specs_with_memberships(
+                            &tpl.conforms,
+                            &tpl.spec_memberships,
+                            tpl.name.span,
+                        )
+                    });
                 self.record_specs
-                    .insert(candidate.clone(), tpl.conforms.clone());
+                    .insert(candidate.clone(), synthesized_specs);
                 let subst: BTreeMap<String, TypeAnn> = tpl
                     .type_params
                     .iter()
