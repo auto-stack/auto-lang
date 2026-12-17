@@ -281,26 +281,45 @@ mod flock {
 
 #[cfg(not(windows))]
 mod flock {
-    use std::fs::{File, OpenOptions};
+    use std::fs::{File, OpenOptions, TryLockError};
     use std::io;
     use std::path::Path;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     pub struct FileGuard {
-        _file: File,
+        file: File,
+    }
+
+    fn try_lock_once(file: &File, exclusive: bool) -> io::Result<bool> {
+        let res = if exclusive {
+            file.try_lock()
+        } else {
+            file.try_lock_shared()
+        };
+        match res {
+            Ok(()) => Ok(true),
+            Err(TryLockError::WouldBlock) => Ok(false),
+            Err(TryLockError::Error(err)) => Err(err),
+        }
     }
 
     impl FileGuard {
-        pub fn try_lock(path: &Path, _exclusive: bool) -> io::Result<Option<FileGuard>> {
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent)?;
+        pub fn try_lock(path: &Path, exclusive: bool) -> io::Result<Option<FileGuard>> {
+            let _timing = super::timing::measure("lock_open");
+            let mut options = OpenOptions::new();
+            options.read(true).write(true).create(true);
+            let file = match options.open(path) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    std::fs::create_dir_all(path.parent().ok_or(error)?)?;
+                    options.open(path)?
+                }
+                result => result?,
+            };
+            if try_lock_once(&file, exclusive)? {
+                Ok(Some(FileGuard { file }))
+            } else {
+                Ok(None)
             }
-            let file = OpenOptions::new()
-                .read(true)
-                .write(true)
-                .create(true)
-                .open(path)?;
-            Ok(Some(FileGuard { _file: file }))
         }
 
         pub fn lock_timeout(
@@ -308,7 +327,28 @@ mod flock {
             exclusive: bool,
             deadline: Duration,
         ) -> io::Result<Option<FileGuard>> {
-            Self::try_lock(path, exclusive)
+            if let Some(g) = Self::try_lock(path, exclusive)? {
+                return Ok(Some(g));
+            }
+            let _timing = super::timing::measure("lock_wait");
+            let end = Instant::now() + deadline;
+            loop {
+                std::thread::sleep(Duration::from_millis(10));
+                match Self::try_lock(path, exclusive)? {
+                    Some(g) => return Ok(Some(g)),
+                    None => {
+                        if Instant::now() >= end {
+                            return Ok(None);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    impl Drop for FileGuard {
+        fn drop(&mut self) {
+            let _ = self.file.unlock();
         }
     }
 }
