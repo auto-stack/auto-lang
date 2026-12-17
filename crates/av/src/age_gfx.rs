@@ -387,4 +387,122 @@ mod tests {
         assert_eq!(credit_cost("age.input.space.v1"), 1);
         assert_eq!(credit_cost("age.tick.dt.v1"), 1);
     }
+
+    #[test]
+    fn script3_ops_are_zero_credit_and_compile_execute_via_host() {
+        use ace_av_core::contract::{StrHandle, StrViewSrc};
+        use ace_core::source::age_resources::CAP_AGE2D_SCRIPT3;
+        use ace_core::source::compile_language_source;
+        use ace_core::source::packages::PACKAGES_CAPABILITY;
+
+        fn extract_str(v: Option<&Value>) -> String {
+            match v {
+                Some(Value::Str(h)) => String::from_utf8_lossy(h.bytes()).into_owned(),
+                Some(Value::StrView(sv)) => {
+                    let bytes = match &sv.src {
+                        StrViewSrc::Share(h) => h.bytes(),
+                        StrViewSrc::Static { buf } => &buf[..],
+                    };
+                    let text = String::from_utf8_lossy(bytes);
+                    text.chars()
+                        .skip(sv.start as usize)
+                        .take((sv.end.saturating_sub(sv.start)) as usize)
+                        .collect()
+                }
+                _ => String::new(),
+            }
+        }
+
+        for sym in [
+            "age.node2d.self_id.v1",
+            "age.vec2.dist.v1",
+            "age.state.get_str.v1",
+            "age.phys2d.raycast_hit.v1",
+            "age.coro.wait_frames.v1",
+            "age.fx2d.spawn_burst.v1",
+        ] {
+            assert_eq!(credit_cost(sym), 0, "{sym} should be zero credit");
+        }
+
+        struct Script3TestHost {
+            saved_mode: String,
+        }
+        impl AgeGfxHost for Script3TestHost {
+            fn dispatch(&mut self, symbol: &str, args: &[Value]) -> Result<AgeGfxReturn, AgeGfxFault> {
+                match symbol {
+                    "age.node2d.self_id.v1" => Ok(AgeGfxReturn::Scalar(Value::I32(7))),
+                    "age.vec2.dist.v1" => Ok(AgeGfxReturn::Scalar(Value::F32(5.0))),
+                    "age.state.set_str.v1" => {
+                        self.saved_mode = extract_str(args.get(2));
+                        Ok(AgeGfxReturn::Scalar(Value::Bool(true)))
+                    }
+                    "age.state.get_str.v1" => Ok(AgeGfxReturn::Scalar(Value::Str(
+                        StrHandle::detached(self.saved_mode.clone().into_bytes().into_boxed_slice()),
+                    ))),
+                    "age.coro.wait_frames.v1" => Ok(AgeGfxReturn::Scalar(Value::Bool(true))),
+                    "age.phys2d.raycast_hit.v1" => Ok(AgeGfxReturn::Scalar(Value::Bool(true))),
+                    "age.fx2d.spawn_burst.v1" => Ok(AgeGfxReturn::Scalar(Value::Bool(true))),
+                    _ => Err(AgeGfxFault::new("unknown", format!("unexpected {symbol}"))),
+                }
+            }
+        }
+
+        let mut session = AgeGfxSession::new(Box::new(Script3TestHost {
+            saved_mode: String::new(),
+        }));
+        session.begin_tick();
+        {
+            let mut host = LedgerHost {
+                provider: session.provider.clone(),
+                ledger: session.ledger.clone(),
+                tick: session.tick_index(),
+                callback: 1,
+                query_epoch: session.query_epoch.clone(),
+            };
+            for _ in 0..100 {
+                host.dispatch("age.node2d.self_id.v1", &[])
+                    .expect("script3 ops never exhaust credit budget");
+            }
+            assert_eq!(session.credits_used(), 0);
+        }
+
+        let src = r#"
+fn tick_script3() str {
+    let me = node2d.self_id()
+    let d = vec2.dist(0.0, 0.0, 3.0, 4.0)
+    let hit = phys2d.raycast_hit(0.0, 0.0, 1.0, 0.0, d)
+    let ok = state.set_str(me, "phase", "dash")
+    let w = coro.wait_frames(me, "dash", 12)
+    let fx = fx2d.spawn_burst(1.0, 2.0, "spark", 8)
+    if hit && ok && w && fx {
+        return state.get_str(me, "phase", "idle")
+    }
+    return "err"
+}
+"#;
+        let compiled = compile_language_source(
+            src,
+            "script3.at",
+            &[PACKAGES_CAPABILITY.to_string(), CAP_AGE2D_SCRIPT3.to_string()],
+        )
+        .expect("script3 source should compile");
+        let mir = ace_lowering::lower_checked_auto_language(&compiled.checked, "d_tick_script3", 0)
+            .expect("script3 should lower");
+        mir_verify::verify_mir(&mir).expect("MIR valid");
+        let wire = encode_abc(&mir).expect("encode abc");
+        let flat = wire.to_flat();
+        let decoded = decode_abc(&flat).expect("decode abc");
+        let loaded = abc_verify::verify_abc(decoded, &mir.owner).expect("verify abc");
+        let cb = session.begin_callback().expect("begin callback");
+        let _prev = ace_av_core::age_gfx::install(cb);
+        let (outcome, _trace) =
+            execute_with_age_gfx(&loaded, &ExecLimits::default(), &CancelFlag::new(false));
+        let _ = ace_av_core::age_gfx::uninstall();
+        match outcome {
+            ExecOutcome::Success { value: Value::Str(s), .. } => {
+                assert_eq!(s.bytes(), b"dash");
+            }
+            other => panic!("expected Str(\"dash\"), got {other:?}"),
+        }
+    }
 }
