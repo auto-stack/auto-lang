@@ -36,8 +36,10 @@ fn sys_grants() -> Vec<String> {
 }
 
 fn scratch(tag: &str) -> std::path::PathBuf {
-    let d = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join(format!("../../target/v02_1064/{tag}-{}", std::process::id()));
+    let d = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../../target/v02_1064/{tag}-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
@@ -56,7 +58,10 @@ fn compile_sys(backend: AssemblyBackend, main: &str) -> PackageProduct {
                     .iter()
                     .map(|d| format!(
                         "{:?} @{}..{}: {}",
-                        d.module, d.diagnostic.span.start, d.diagnostic.span.end, d.diagnostic.message
+                        d.module,
+                        d.diagnostic.span.start,
+                        d.diagnostic.span.end,
+                        d.diagnostic.message
                     ))
                     .collect::<Vec<_>>()
             )
@@ -170,7 +175,13 @@ fn main() int {{
 
     let (out, store) = run_av_check("d01_d02", &src);
     assert!(
-        matches!(out, ExecOutcome::Success { value: ace_av_core::contract::Value::I32(0), .. }),
+        matches!(
+            out,
+            ExecOutcome::Success {
+                value: ace_av_core::contract::Value::I32(0),
+                ..
+            }
+        ),
         "av D-01/D-02 status: {out:?}"
     );
     let report = std::fs::read_to_string(&report_path).unwrap();
@@ -191,9 +202,18 @@ fn main() int {{
     for (i, exp) in expected_058.iter().enumerate() {
         assert_eq!(lines[i], *exp, "058 line {} mismatch", i + 1);
     }
-    assert_eq!(lines[10], r#"{"text":"","total":-1,"next_offset":null}"#, "bad utf8");
-    assert_eq!(lines[11], r#"{"text":"","total":-1,"next_offset":null}"#, "negative offset");
-    assert_eq!(lines[12], r#"{"text":"a\"b\\c\nd\te","total":9,"next_offset":null}"#, "json escape");
+    assert_eq!(
+        lines[10], r#"{"text":"","total":-1,"next_offset":null}"#,
+        "bad utf8"
+    );
+    assert_eq!(
+        lines[11], r#"{"text":"","total":-1,"next_offset":null}"#,
+        "negative offset"
+    );
+    assert_eq!(
+        lines[12], r#"{"text":"a\"b\\c\nd\te","total":9,"next_offset":null}"#,
+        "json escape"
+    );
 
     let _ = std::fs::remove_dir_all(&store);
     let _ = std::fs::remove_dir_all(&tmp);
@@ -295,7 +315,13 @@ fn main() int {{
 
     let (out, store) = run_av_check("d03_d06", &src);
     assert!(
-        matches!(out, ExecOutcome::Success { value: ace_av_core::contract::Value::I32(0), .. }),
+        matches!(
+            out,
+            ExecOutcome::Success {
+                value: ace_av_core::contract::Value::I32(0),
+                ..
+            }
+        ),
         "av D-03..D-05 status: {out:?}"
     );
     let _ = std::fs::remove_dir_all(&store);
@@ -344,12 +370,20 @@ fn main() int {{
     )
     .expect("av exec");
     assert!(
-        matches!(out, ExecOutcome::Success { value: ace_av_core::contract::Value::I32(0), .. }),
+        matches!(
+            out,
+            ExecOutcome::Success {
+                value: ace_av_core::contract::Value::I32(0),
+                ..
+            }
+        ),
         "av D-06 status: {out:?}, stats={stats:?}"
     );
     let sw1 = std::fs::read_to_string(&report_path).unwrap();
     assert!(
-        sw1.contains(r#""exit_code":7"#) && sw1.contains(r#""stderr":"ew""#) && sw1.contains(r#"\"q\""#),
+        sw1.contains(r#""exit_code":7"#)
+            && sw1.contains(r#""stderr":"ew""#)
+            && sw1.contains(r#"\"q\""#),
         "unexpected spawn_with_output JSON: {sw1}"
     );
 
@@ -457,17 +491,36 @@ fn v02_d01_d06_a2r_cross_end() {
 
     let prod = compile_sys(AssemblyBackend::A2R, &src);
     let store = scratch("d01_d06_a2r_store");
-    let r_t = PackageA2xTarget::cold_aggregates(&store, "d16r", "app", 16 << 20, RustTargetProvider::v1(), &prod).unwrap();
+    let r_t = PackageA2xTarget::cold_aggregates(
+        &store,
+        "d16r",
+        "app",
+        16 << 20,
+        RustTargetProvider::v1(),
+        &prod,
+    )
+    .unwrap();
     let bdir = scratch("d01_d06_a2r_build");
     for (p, c) in &r_t.current.files {
         std::fs::write(bdir.join(p), c).unwrap();
     }
     let exe = bdir.join("d16r.exe");
-    let mut cmd = std::process::Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()));
+    let mut cmd =
+        std::process::Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()));
     cmd.args(["--edition", "2021", "main.rs", "-o"]).arg(&exe);
     cmd.current_dir(&bdir);
-    let compile = auto_tool_execution::run_command_capture(cmd, auto_tool_execution::TreeScope::ProcessTree, None).unwrap();
-    assert_eq!(compile.kind, auto_tool_execution::ExitKind::Success, "{}", String::from_utf8_lossy(compile.stderr.as_deref().unwrap_or(&[])));
+    let compile = auto_tool_execution::run_command_capture(
+        cmd,
+        auto_tool_execution::TreeScope::ProcessTree,
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        compile.kind,
+        auto_tool_execution::ExitKind::Success,
+        "{}",
+        String::from_utf8_lossy(compile.stderr.as_deref().unwrap_or(&[]))
+    );
 
     let run = std::process::Command::new(&exe)
         .current_dir(&bdir)
@@ -497,7 +550,15 @@ fn v02_d01_d06_a2py_cross_end() {
 
     let prod = compile_sys(AssemblyBackend::A2Py, &src);
     let store = scratch("d01_d06_a2py_store");
-    let py_t = PackageA2xTarget::cold_aggregates(&store, "d16py", "app", 16 << 20, PythonTargetProvider, &prod).unwrap();
+    let py_t = PackageA2xTarget::cold_aggregates(
+        &store,
+        "d16py",
+        "app",
+        16 << 20,
+        PythonTargetProvider,
+        &prod,
+    )
+    .unwrap();
     let pdir = scratch("d01_d06_a2py_build");
     for (p, c) in &py_t.current.files {
         std::fs::write(pdir.join(p), c).unwrap();
@@ -603,4 +664,323 @@ fn main() int {
         ),
         "{out:?}"
     );
+}
+
+#[test]
+fn plan1369_v01_v02_file_path_nul_replace_and_reopen_cross_end() {
+    use ace_native::driver::MnDriver;
+    use ace_native::platform_io::audit_ordinary_pe_imports;
+
+    let build_src = |dir_fwd: &str| {
+        format!(
+            r#"use std.file.exists
+use std.file.size
+use std.file.write_text
+use std.file.read_text
+use std.file.read_bytes
+use std.file.read_text_range
+use std.file.replace_atomic
+use std.file.delete
+use std.path.canonicalize
+use std.path.canonical
+use std.path.filename
+
+fn main() int {{
+    let d Str = "{dir_fwd}"
+    let nul_path Str = d + "/中文 文件.txt"
+    let nul_payload Str = "A中\0Z"
+    if (write_text(nul_path.clone(), nul_payload) != 0) {{ return 1 }}
+
+    let rb = read_bytes(nul_path.clone())
+    is rb {{
+        None -> {{ return 2 }}
+        Some(bs) -> {{
+            if (bs.len() != 6) {{ return 3 }}
+            if (bs.get(0) != 65 || bs.get(1) != 228 || bs.get(2) != 184 || bs.get(3) != 173 || bs.get(4) != 0 || bs.get(5) != 90) {{ return 4 }}
+        }}
+    }}
+    let rt = read_text(nul_path.clone())
+    if (rt.len() != 4) {{ return 5 }}
+    if (rt.char_at(0).to_codepoint() != 65 || rt.char_at(2).to_codepoint() != 0 || rt.char_at(3).to_codepoint() != 90) {{ return 6 }}
+    if (read_text_range(nul_path.clone(), 0, 4) != "{{\"text\":\"A中\",\"total\":6,\"next_offset\":4}}") {{ return 7 }}
+
+    let empty_p Str = d + "/empty.txt"
+    let missing_p Str = d + "/missing.txt"
+    if (write_text(empty_p.clone(), "") != 0) {{ return 8 }}
+    if (!exists(empty_p.clone()) || size(empty_p.clone()) != 0i64 || read_text(empty_p.clone()) != "") {{ return 9 }}
+    let eb = read_bytes(empty_p.clone())
+    is eb {{
+        None -> {{ return 10 }}
+        Some(xs) -> {{ if (xs.len() != 0) {{ return 11 }} }}
+    }}
+    if (exists(missing_p.clone()) || size(missing_p.clone()) != -1i64 || read_text(missing_p.clone()) != "") {{ return 12 }}
+    let mb = read_bytes(missing_p.clone())
+    is mb {{
+        Some(_) -> {{ return 13 }}
+        None -> {{}}
+    }}
+
+    let c1 = canonicalize(d + "/./中文 文件.txt")
+    let c2 = canonical(nul_path.clone())
+    if (c1.len() == 0 || c1 != c2 || filename(c1) != "中文 文件.txt") {{ return 14 }}
+    if (canonicalize(missing_p.clone()) != "" || canonical(missing_p.clone()) != "") {{ return 15 }}
+    if (write_text(d + "/no_such_parent/child.txt", "x") != -1) {{ return 16 }}
+    if (exists(d + "/no_such_parent/child.txt")) {{ return 17 }}
+
+    let dst_p Str = d + "/dst.txt"
+    let src_p Str = d + "/src.txt"
+    if (write_text(dst_p.clone(), "OLD") != 0) {{ return 18 }}
+    if (replace_atomic(d + "/no_such_src.txt", dst_p.clone()) >= 0) {{ return 19 }}
+    if (read_text(dst_p.clone()) != "OLD") {{ return 20 }}
+    if (write_text(src_p.clone(), "NEW") != 0) {{ return 21 }}
+    if (replace_atomic(src_p.clone(), dst_p.clone()) != 0) {{ return 22 }}
+    if (exists(src_p.clone()) || read_text(dst_p.clone()) != "NEW") {{ return 23 }}
+
+    let reopened = read_text(dst_p.clone())
+    if (reopened != "NEW") {{ return 24 }}
+    let tmp_clean Str = d + "/reopen_tmp.txt"
+    if (write_text(tmp_clean.clone(), "ok") != 0 || delete(tmp_clean.clone()) != 0 || exists(tmp_clean)) {{ return 25 }}
+    if (delete(empty_p) != 0) {{ return 26 }}
+    return 0
+}}
+"#
+        )
+    };
+
+    let verify_disk = |tag: &str, tmp: &std::path::Path| {
+        let raw = std::fs::read(tmp.join("中文 文件.txt"))
+            .unwrap_or_else(|e| panic!("{tag} read 中文 文件.txt: {e}"));
+        assert_eq!(
+            raw,
+            vec![0x41, 0xE4, 0xB8, 0xAD, 0x00, 0x5A],
+            "{tag} exact 6 NUL-containing UTF-8 bytes"
+        );
+        let dst = std::fs::read(tmp.join("dst.txt"))
+            .unwrap_or_else(|e| panic!("{tag} read dst.txt: {e}"));
+        assert_eq!(dst, b"NEW", "{tag} dst.txt after replace_atomic");
+        assert!(!tmp.join("src.txt").exists(), "{tag} src.txt removed");
+        assert!(
+            !tmp.join("reopen_tmp.txt").exists(),
+            "{tag} reopen_tmp.txt deleted"
+        );
+        assert!(!tmp.join("empty.txt").exists(), "{tag} empty.txt deleted");
+    };
+
+    // 1. AV
+    {
+        let tmp = scratch("p1369_file_av");
+        let tp = tmp.to_string_lossy().replace('\\', "/");
+        let (out, store) = run_av_check("p1369_file_av", &build_src(&tp));
+        assert!(
+            matches!(
+                out,
+                ExecOutcome::Success {
+                    value: ace_av_core::contract::Value::I32(0),
+                    ..
+                }
+            ),
+            "AV p1369 file: {out:?}"
+        );
+        verify_disk("AV", &tmp);
+        let _ = std::fs::remove_dir_all(&store);
+        std::fs::remove_dir_all(&tmp).expect("AV tmp cleanup (no open handles)");
+    }
+
+    // 2. Direct AC Windows PE
+    {
+        let tmp = scratch("p1369_file_ac");
+        let tp = tmp.to_string_lossy().replace('\\', "/");
+        let prod = compile_sys(AssemblyBackend::Ac, &build_src(&tp));
+        let bdir = scratch("p1369_file_ac_bin");
+        let mut grants = sys_grants();
+        grants.push("platform.process.argv".into());
+        let mut driver = MnDriver::ephemeral();
+        let built = driver
+            .build_checked_with_capabilities(
+                &prod.compiled.checked,
+                "d_main",
+                &bdir,
+                None,
+                None,
+                1369,
+                &grants,
+            )
+            .expect("AC p1369 build");
+        let pe_bytes = std::fs::read(&built.exe_path).expect("read AC PE");
+        let report = audit_ordinary_pe_imports(&pe_bytes).expect("PE audit");
+        for (dll, sym) in &report.symbols {
+            assert!(
+                !dll.eq_ignore_ascii_case("ws2_32.dll"),
+                "AC file PE must not import {dll}!{sym}"
+            );
+        }
+        let run = std::process::Command::new(&built.exe_path)
+            .current_dir(&bdir)
+            .output()
+            .expect("run AC file PE");
+        assert_eq!(
+            run.status.code(),
+            Some(0),
+            "AC file exit={:?} stderr={}",
+            run.status.code(),
+            String::from_utf8_lossy(&run.stderr)
+        );
+        verify_disk("AC", &tmp);
+        let _ = std::fs::remove_dir_all(&bdir);
+        std::fs::remove_dir_all(&tmp).expect("AC tmp cleanup (no open handles)");
+    }
+
+    // 3. A2R (real rustc)
+    {
+        let tmp = scratch("p1369_file_a2r");
+        let tp = tmp.to_string_lossy().replace('\\', "/");
+        let prod = compile_sys(AssemblyBackend::A2R, &build_src(&tp));
+        let store = scratch("p1369_file_a2r_store");
+        let r_t = PackageA2xTarget::cold_aggregates(
+            &store,
+            "p1369r",
+            "app",
+            16 << 20,
+            RustTargetProvider::v1(),
+            &prod,
+        )
+        .unwrap();
+        let bdir = scratch("p1369_file_a2r_build");
+        for (p, c) in &r_t.current.files {
+            std::fs::write(bdir.join(p), c).unwrap();
+        }
+        let exe = bdir.join("p1369r.exe");
+        let mut cmd =
+            std::process::Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()));
+        cmd.args(["--edition", "2021", "main.rs", "-o"])
+            .arg(&exe)
+            .current_dir(&bdir);
+        let compile = auto_tool_execution::run_command_capture(
+            cmd,
+            auto_tool_execution::TreeScope::ProcessTree,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            compile.kind,
+            auto_tool_execution::ExitKind::Success,
+            "A2R compile: {}",
+            String::from_utf8_lossy(compile.stderr.as_deref().unwrap_or(&[]))
+        );
+        let run = std::process::Command::new(&exe)
+            .current_dir(&bdir)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&run.stdout);
+        assert!(
+            run.status.success() && stdout.contains("value:0"),
+            "A2R file run exit={:?} stdout={stdout:?} stderr={:?}",
+            run.status.code(),
+            String::from_utf8_lossy(&run.stderr)
+        );
+        verify_disk("A2R", &tmp);
+        let _ = std::fs::remove_dir_all(&store);
+        let _ = std::fs::remove_dir_all(&bdir);
+        std::fs::remove_dir_all(&tmp).expect("A2R tmp cleanup (no open handles)");
+    }
+
+    // 4. A2PY (real Python)
+    {
+        let tmp = scratch("p1369_file_a2py");
+        let tp = tmp.to_string_lossy().replace('\\', "/");
+        let prod = compile_sys(AssemblyBackend::A2Py, &build_src(&tp));
+        let store = scratch("p1369_file_a2py_store");
+        let py_t = PackageA2xTarget::cold_aggregates(
+            &store,
+            "p1369py",
+            "app",
+            16 << 20,
+            PythonTargetProvider,
+            &prod,
+        )
+        .unwrap();
+        let pdir = scratch("p1369_file_a2py_build");
+        for (p, c) in &py_t.current.files {
+            std::fs::write(pdir.join(p), c).unwrap();
+        }
+        let rt = ace_a2x_python::python_runtime_source(&[]);
+        let rt_hash = ace_core::runtime_contract::sha256_hex(rt.as_bytes());
+        let tool = ace_a2x_worker::pyrun::resolve_python(&rt_hash).expect("python");
+        let run = ace_a2x_worker::pyrun::run_py_fileset(&tool, &pdir, &[]).unwrap();
+        let stdout = String::from_utf8_lossy(&run.stdout);
+        assert!(
+            run.exit_code == Some(0) && stdout.contains("value:0"),
+            "A2PY file run exit={:?} stdout={stdout:?} stderr={:?}",
+            run.exit_code,
+            String::from_utf8_lossy(&run.stderr)
+        );
+        verify_disk("A2PY", &tmp);
+        let _ = std::fs::remove_dir_all(&store);
+        let _ = std::fs::remove_dir_all(&pdir);
+        std::fs::remove_dir_all(&tmp).expect("A2PY tmp cleanup (no open handles)");
+    }
+}
+
+#[test]
+fn plan1369_v05_file_unauthorized_and_recovery_av() {
+    let tmp = scratch("p1369_file_unauth");
+    let target_file = tmp.join("guarded.txt");
+    let tf = target_file.to_string_lossy().replace('\\', "/");
+    let src = format!(
+        r#"use std.file.write_text
+fn main() int {{
+    return write_text("{tf}", "ok-1369")
+}}
+"#
+    );
+    let prod = compile_sys(AssemblyBackend::Av, &src);
+    let store = scratch("p1369_file_unauth_store");
+    let target = PackageAvTarget::cold(&store, &prod).expect("cold");
+    let mut backend = Win32PlatformIo::default();
+
+    let denied_grants: Vec<String> = sys_grants()
+        .into_iter()
+        .filter(|g| g != "platform.file")
+        .collect();
+    let denied = target.run_platform_value(&denied_grants, &mut backend);
+    match denied {
+        Err(e) => {
+            let msg = format!("{e}");
+            assert!(
+                msg.contains("host.unauthorized") || msg.contains("platform.file"),
+                "unexpected deny error: {msg}"
+            );
+        }
+        Ok((outcome, _)) => match outcome {
+            ExecOutcome::Trap { kind, .. } => {
+                assert!(
+                    format!("{kind:?}").contains("Unauthorized")
+                        || format!("{kind:?}").contains("unauthorized"),
+                    "unexpected trap: {kind:?}"
+                );
+            }
+            other => panic!("expected unauthorized rejection, got {other:?}"),
+        },
+    }
+    assert!(
+        !target_file.exists(),
+        "denied write_text must not touch disk"
+    );
+
+    let (ok_out, _) = target
+        .run_platform_value(&sys_grants(), &mut backend)
+        .expect("authorized recovery");
+    assert!(
+        matches!(
+            ok_out,
+            ExecOutcome::Success {
+                value: ace_av_core::contract::Value::I32(0),
+                ..
+            }
+        ),
+        "authorized recovery failed: {ok_out:?}"
+    );
+    assert_eq!(std::fs::read(&target_file).unwrap(), b"ok-1369");
+    let _ = std::fs::remove_dir_all(&store);
+    std::fs::remove_dir_all(&tmp).expect("tmp cleanup");
 }
