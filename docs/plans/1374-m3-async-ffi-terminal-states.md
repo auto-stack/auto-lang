@@ -1,16 +1,16 @@
 ---
 plan_id: PLAN-1374
-status: drafting
+status: reviewed
 feature_name: M3 W4 A08e · 异步 FFI 完成、取消与迟到结果
 author: [Codex]
 created_at: 2026-12-17
-updated_at: 2026-12-17
+updated_at: 2026-12-18
 plan_revision: 2
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-abi, auto-av, auto-ac, auto-a2r]
-current_step: 0
+current_step: 6
 total_steps: 7
 ---
 
@@ -124,12 +124,12 @@ if ($LASTEXITCODE) { throw 'inspect preparation' }
 
 预定 `plan-1374-dev`，按仓内分组布局使用 `D:/autostack/.wt/lang-1374/auto-lang` 或宿主已关联的本案专树，已有树不重复创建。主检出更新本文件。登记 `D:/autostack/plan-artifacts/plan-1374/`，任务系统如有则沿用下列 ID。
 
-- [ ] T-01 · work · 取 1310、1311 原程序，核 AV、AC、A2R、A2C 的终态与等待参数，列上游缺项（V-01、05，AC-01、03）。
-- [ ] T-02 · work · 接 T-01 与 1370/1373 阶段结果，在原 ABI 测试或 AV 内部测试加入屏障与 A/B 交错（V-02，AC-02）。
-- [ ] T-03 · work · 接 T-02 与 1372 错误表，补提交失败、错误返回及安全重复控制，修已证实的合同内差异（V-03，AC-01）。
-- [ ] T-04 · work · 接 T-03，隔离复跑 1311，核占槽、超时和工作者退出后回收（V-04，AC-02）。
-- [ ] T-05 · work · 接 T-04，核每端实际入口与完整组，交付 L-06 分项表及反例（V-05，AC-03）。另按 §5.4 把取消、迟到、重试对照交 S4c（V-06，AC-06）。
-- [ ] T-06 · review · 接 T-01～05。独立核原始输入、实际路径、反例与每项 AC，按 §7 的 AC-04 专查易误判处，独立核 AC-06 平台归属。记录遗漏、未解项、格式和告警、SD 范围及复审提交。有缺口退回对应任务。
+- [x] T-01 · work · 取 1310、1311 原程序，核 AV、AC、A2R、A2C 的终态与等待参数，列上游缺项（V-01、05，AC-01、03）。
+- [x] T-02 · work · 接 T-01 与 1370/1373 阶段结果，在原 ABI 测试或 AV 内部测试加入屏障与 A/B 交错（V-02，AC-02）。
+- [x] T-03 · work · 接 T-02 与 1372 错误表，补提交失败、错误返回及安全重复控制，修已证实的合同内差异（V-03，AC-01）。
+- [x] T-04 · work · 接 T-03，隔离复跑 1311，核占槽、超时和工作者退出后回收（V-04，AC-02）。
+- [x] T-05 · work · 接 T-04，核每端实际入口与完整组，交付 L-06 分项表及反例（V-05，AC-03）。另按 §5.4 把取消、迟到、重试对照交 S4c（V-06，AC-06）。
+- [x] T-06 · review · 接 T-01～05。独立核原始输入、实际路径、反例与每项 AC，按 §7 的 AC-04 专查易误判处，独立核 AC-06 平台归属。记录遗漏、未解项、格式和告警、SD 范围及复审提交。有缺口退回对应任务。
 - [ ] T-07 · merge · 接 T-06。按 AC-05 验冻结并集与交接，核主线采用身份、规范、归档和链接，按 AGENTS 处理材料、登记、守卫扫描与专树。按批量台账核是否到期，单实例错开其他 Agent。
 
 ## 9. 复审记录
@@ -137,6 +137,14 @@ if ($LASTEXITCODE) { throw 'inspect preparation' }
 2026-12-17 · stage: new · PLAN-1374 r1 · outcome: pass · next: work（T-01 可先读，T-02 等挂起与租约交接）。仅完成规划核查，未建实施树，V 项、独立复审和合并均未执行。执行时按 [§4 交接格式](../guides/m3-wave45-execution.md)记录各轮实测、首败和未验项。
 
 2026-12-17 · stage: new · PLAN-1374 r2 · outcome: pass · next: work（准备可移植回调控制，实施继续接原上游）。用户批准 M3.5 并行。基于 b18d7d97e5 增补 §5.4、V-06、AC-06 与 T-05/06，保留 r1 原验收与任务数。原未执行，未复用结果。
+
+2026-12-18 · stage: work · PLAN-1374 r2 · outcome: started · next: T-01（先复现旧例并核 AV/AC/A2R/A2C 终态与等待参数）。实施树 `D:/autostack/.wt/lang-1374/auto-lang` @ `plan-1374-dev`，基线 `e361073e5a7f2ea48c71fce73117535268181970`；材料范围 `D:/autostack/plan-artifacts/plan-1374/`。T-02/T-03 按 §4 接 1370/1373 已归档结果与 1372 错误表（1372 仍在执行，先做无交叉的 T-01）。V 项、独立复审与合并尚未执行。
+
+2026-12-18 · stage: work · PLAN-1374 r2 · T-01～T-05 evidence round. Baseline `before-01`: `cargo t ace-abi --prepare-only --out .../before-01/prepare` exit 0, **1431.158s**; targeted prepared runs `v03_async_ffi_completion_and_cancel_late_drop_av_and_ac` exit 0 (driver 4.276s), `v05_four_backend_same_source_parity_av_ac_a2r_a2c` exit 0 (driver 6.331s), `v06_p0_async_safety_hardening_1311` exit 0 (driver 4.682s). Source audit mapped AV `ForeignSession::execute`/`foreign_exec::call_dynamic` (`register_async_wait`, `cancel_async_wait`, `async_done_trampoline`, `CompletionPorts`), AC direct `native::lower` 7559–7639 + `collections-runtime` 256-slot `ace_async_port_*`, A2R `foreign_bridge` wrapper (Condvar wait), A2C `lower_coll`/`lower_rt` + `a2x_async_slot` (SRW infinite wait). Confirmed L-06 remains: AC generated wait hardcodes `timeout_ms=-1`, A2R/A2C generated paths do not read passed `cancel_flag` and have no language timeout/cancel/select. Two in-contract defects fixed: (1) `auto-bindgen::c_import` wrongly required a synchronous trailing out pointer for plain `async_completion` fallible C entries even though the async ABI carries status/value via callback (new unit `c_async_fallible_has_no_synchronous_trailing_out_parameter`, 0.00s); (2) AV `async_done_trampoline` now retires the released port tombstone after the last external callback (new/extended AV unit tests `async_wait_submit_rejection_releases_registry_and_port_once` + `async_wait_cancel_flag_survives_cancel_until_late_completion`, both ok). V03/V06 were extended in the same existing ABI test functions (no new test module/compiler invocation path): AV controlled Win32-event provider verifies normal 42 with safe duplicate callback (one Published), cancel A while worker holds callback (cancel flag readable after Released), B submitted before A late 999 (A dropped, B only 44), B-first/A-late order, completion-before-cancel remains success 42, clean submit rejection reclaims and leaves session usable, accepted fallible status -7 traps ForeignStatus outside `try/catch` and publishes only `Status(-7)`. AC PE C harness verifies distinct A/B, same-slot generation reuse against old A late 999, 15ms timeout `-2147483641` with slot held until late complete, abort_submit cleanup, duplicate complete, completion-before-cancel. Direct binary runs after edits: V03 ok 1.15s, V06 ok 0.73s, V05 ok 1.52s. Worktree commits `7d327a737a` (code+tests), `d6bc515613` and `546491ea83` (SD-01/SD-02 specs) on `plan-1374-dev`; this is an intermediate evidence round—see the final work handoff below.
+
+2026-12-18 · stage: work · PLAN-1374 r2 · outcome: work-owned AC-01/02/03/06 pass · next: review（T-06） · worktree `D:/autostack/.wt/lang-1374/auto-lang` @ `plan-1374-dev`, base `e361073e5a7f2ea48c71fce73117535268181970`, clean HEAD `546491ea832e37514f282481d6a84dddd21c67e5` (commits `7d327a737a` code/tests, `d6bc515613` + `546491ea83` specs); sole scratch `D:/autostack/plan-artifacts/plan-1374/`. Frozen affected union `after-01`: `cargo t auto-bindgen ace-av ace-abi ace-native ace-a2x --prepare-only --out .../after-01/prepare` exit 0, **482.224s** (manifest SHA-256 `9f007c7203a7b452c3a8d65d7e6f4c2fa1f87dea87e51dd89c86ade0748fcabd`, `source_state=b893f221c42ae2e056c4912b9554fc7fdb47d145ffeeb7ee032f68db70608d59`, config `4b98a603667be78cc6b8824ef55af3cbc426576780682aec05d040b6b19be052`, debug_tools=false); same manifest `--run-prepared --timings` exit 0, **393.721s**, gate_passed=true, wall_seconds 392.386, results SHA-256 `6185286c026b0f8f3580b77f509571552d848ef171e0bd43f2f1793fea830e79`: **auto-bindgen 48/48**, **ace-av 2614/2614** (1 existing ignored excluded `publish_1147::pub_1147_race_helper`), **ace-abi 454/454**, **ace-native 540/540**, **ace-a2x 713/713** (15 existing ignored excluded); **4369 executed, 0 failed/error, 0 not_run**. Affected per-test exec_time: V03 3.4122675s, V06 2.6905088s, V05 7.2600372s, AV registry tests 0.3048756s/0.0213371s, new c_import unit 0.0189436s (all <10s). V-06 platform receipt: `work/platform-receipt-windows.json` SHA-256 `a70016723f1afedb5579a3673d0d391897b61820c5ffeb36265fb0a69c69f08d`, bound to PE/COFF x86_64 artifact `conformance-3780aa350e123ff0.exe` SHA-256 `e9db6afa41ebca5b547450e72f04c8de55430e9059396bda1eb7bf5457a3c7e8` and final results platform `win32`; validator positive exit0, mutated Linux/AArch64 receipt SHA-256 `2eda60abe3034714b379f2730dc95cfb7e96466c5223af18cd3c8df2fc7a1be4` rejected exit1 (`platform/arch/target/object_format/results_platform` mismatch), restored copy SHA-256 identical to original accepted exit0; `arm64_measured=false`, `linux_measured=false`, no ARM/Linux result counted PASS. S4c handoff is the platform-independent order and per-endpoint table in SD-01/SD-02; only Win64 PE evidence exists. Received PLAN-1372 r1 work handoff (`execution_done`, HEAD `c77f909ff3`): language errors/resources/budget/cancel stay outside catch; our accepted fallible status -7 is `Trap(ForeignStatus)`, not a language catch. T-01..T-05 checked; T-06 independent review and T-07 merge/archive/cleanup remain pending.
+
+2026-12-18 · stage: review · PLAN-1374 r2 · scope: final · reviewer: `review-1374 subagent` (independent separate context, read-only) · outcome: **final pass** · reviewed_commit `546491ea832e37514f282481d6a84dddd21c67e5` · AC-01/02/03/04/06 satisfied; AC-05 and T-07 merge/landing/archive/cleanup remain pending. No blocking findings; one non-blocking style finding F-01 records new-hunk rustfmt drift in `c_import.rs` and the extended async test (pre-existing files are not rustfmt-clean; no new warnings/semantic/evidence impact; left unchanged per review guidance). Reviewer independently recomputed prepared/results hashes and source_state, inspected full 5-file diff/actual entrypoints, and ran the platform receipt positive/negative/restored checks; no cargo/test replay launched by reviewer. Lead occupancy: before the frozen `after-01` preparation and before the final union run, machine-wide cargo/rustc/nextest/cl/link/auto-case process checks were performed; peer 1372/1375 preparation/union jobs were waited out until idle, then the two Plan 1374 commands ran (prep 482.224s, final 393.721s). Formal review: [docs/reviews/plan-1374.md](../reviews/plan-1374.md). T-06 checked.
 
 2026-12-17 · stage: handoff · from PLAN-1373 r1（交付 `784ad3ea8b` / 合入 `652bc3a5a6`，正式复审 final pass）· outcome: received. 接收租约状态、拒绝路径与可复用安全夹具：AV `crates/av-core/src/callback_bridge.rs` 的租约 token 含 slot+generation，撤销/代际后 fail-closed 返回原哨兵（i32 为 `i32::MIN`），旧 token 不命中或撤销新实例；代际推进回收旧会话租约/池槽；可存储回调同线程旧帧失效时回退注册的 `SendClosureSnapshot`；同步回调仍单次 per-call，不默认跨线程。测试可复用 `crates/abi/tests/cases/ffi_3a_general_callback_1309.rs` V02 的 C 表保存 A/B `(fn_ptr, token)` 安全对照和精确拒绝增量，以及 `av-core::callback_bridge` 的回调体计数/池槽回收单测。未改 ABI/完成端口；AC `ace_cb_*` 路径保持原实现且 V04 复测。完结证据折叠于 [PLAN-1373 归档 §9](../plans/archive/1373-m3-ffi-callbacks-and-clock.md#9-复审记录) 与 [正式复审](../reviews/plan-1373.md)。冲突路径 `crates/av-core/src/foreign_exec.rs`、完成端口与 1374 写入权未由 1373 改动，保留给 1374。
 
