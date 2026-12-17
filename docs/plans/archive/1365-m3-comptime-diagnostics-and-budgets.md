@@ -1,16 +1,16 @@
 ---
 plan_id: PLAN-1365
-status: drafting
+status: archived
 feature_name: M3 W3 A06d · 编译期求值、错误定位与资源预算
 author: [Codex]
 created_at: 2026-12-16
 updated_at: 2026-12-17
 plan_revision: 2
-supersedes_spec_components: []
-new_spec_components: []
-touched_goals: []
+supersedes_spec_components: [LFM-15@v0.6-m3]
+new_spec_components: [source-query-integration@plan-1365-sd02]
+touched_goals: [M3-W3-A06d]
 affects: [auto-cte, auto-av, auto-test-case]
-current_step: 0
+current_step: 7
 total_steps: 7
 ---
 
@@ -161,26 +161,36 @@ cargo t @groups --run-prepared "$P/prepare/prepared.json" --out "$P/verify"
 
 确认实施后用 `D:/autostack/.wt/lang-1365/auto-lang`、`plan-1365-dev`，按组补 auto-down。登记计划材料根目录的 owner、用途和状态，`$P` 指向其中的本轮目录。任务簿同步下列 ID 和依赖。正文进度留主检出，代码和测试在专树。
 
-- [ ] T-01 · work · 无前置。对照 `16_comptime/evaluation-macros.case.ad`、`crates/core/tests/cases/source_ct_936.rs` 与 `plan966_ct_product.rs` 建 V-01～05 的阶段表（AC-01～03）。
-  - 本步交付　给出 21 例按装配、求值、运行日志的逐行归类，标出原 AC 跳过和首个未覆盖的组合。
-- [ ] T-02 · work · 接 T-01。在 16_comptime 原作者文件加入分支与调用组合，在 `product.rs` 的受检结果边界核 V-01/02，区分未选中和已求值（AC-01、02）。
-  - 本步交付　附 42→43 的替换前后观察与分支翻转结果，注明单例 ID、服务入口和实际运行端。
-- [ ] T-03 · work · 接 T-01。以 `crates/source-cte/src/schedule.rs` 与服务入口定位 V-03/04 负例，保留预算并修正首个偏差及源码位置（AC-02、03）。
-  - 本步交付　附 capability、IO、Frames、循环、类型域五种错误的原始位置和公开阶段，列明危险副作用是否发生。
-- [ ] T-04 · work · 接 T-02/03。在 `plan966_ct_product.rs` 或现有 source-cte 服务测试中完成 V-05 的同进程重试与实际产物复核，列出原始拒绝与修复后结果（AC-03）。
-  - 本步交付　按 A～E 记录服务身份、请求差异、计数变化、返回值和最后一次成功执行。保留冷态对照。
-- [ ] T-05 · work · 汇齐 T-01～T-04。按 §6 复验完整职责组和消费者，回填 V 项、首败、重放、采用提交及未验边界，起草 SD 增量，核 AC-01～03。
-  - 本步交付　给 A09 留下最小程序、明确 caps、目标和重放入口，列出阶段与端的差异。
-- [ ] T-06 · review · 接 T-05。独立复核 §5～7 及真实差异，填规范影响和 §9，核 AC-04。
-  - 交复审时写明候选提交和改前失败输入，让复审者从实际调用路径重新核验。若未通过，保留问题、修复提交和复验结果。
-- [ ] T-07 · merge · 接复审通过的候选。冻结并验受影响并集，合入、沉淀规范与交接、归档本计划。先经 wt-guard，再清理专树和已对账材料并刷新登记，核 AC-05。
-  - 回读合入后的测试与规范文件，核计划归档链接。确认在途材料已折叠或有具名保留理由，不清理属于其他计划的目录。
+- [x] T-01 · work · 无前置。对照 `16_comptime/evaluation-macros.case.ad`、`crates/core/tests/cases/source_ct_936.rs` 与 `plan966_ct_product.rs` 建 V-01～05 的阶段表（AC-01～03）。
+  - 本步交付　21 原例按装配（8 例：`020/030/040/050/060/130/140/180`）、求值 `#{...}`（12 例：`010/070/080/090/100/110/150/160/170/190/200/210`，其中 `080-readonly-module-value` 保留原 `ac-direct` `#ignore` / `D-1144-C1`）、运行日志（1 例：`120-runtime-log-streams`）；标出 5 个未覆盖组合并补齐 `220`～`260`。基线定向 `source_ct_936`（10/10 PASS，3.544s）、`ordinary_source_cold_hit_and_callee_edit_observations_941`（1/1 PASS，12.030s）、`ace-toolchain --test-name plan966_ct_product`（2/2 PASS，25.110s）、种子 `av.parity.1091.real-cte-call`（av PASS=1）。
+- [x] T-02 · work · 接 T-01。在 `16_comptime/evaluation-macros.case.ad` 追加 `av.parity.1365.{real-cte-call-changed-input, branch-unselected-ct-io-not-evaluated, branch-selected-ct-io-denied, finite-recursion-within-frame-budget, assembly-loop-within-budget}`；在 `crates/source-cte/tests/plan1365_ct_recovery.rs` 核 V-01/V-02（`all_hash_sites` 服务前后由 1→0、替换为 `IntLit(42)`/`IntLit(43)`、运行时 `ct_execute` 零增量；`#if` 未选 `#{ helper() }` 分支 zero hash site / `RecordingConsole.dispatches == 0`，选中分支 `Stage::Bind` / `cte.capability/denied` / `ct_freeze_publishes` 零增量 / 前置 UTF-8 注释偏移精确切片 `#{ helper() }`；`unknown-target-fact` `Stage::Bind` / `source.cte.in-name`）。
+- [x] T-03 · work · 接 T-01。以 `crates/source-cte/tests/plan1365_ct_recovery.rs::plan1365_ct_recovery_v03_v04_five_negative_classes_spans_and_controls` 核五类负例（`source.cte.capability`、`cte.capability/denied`、`cte.resource/Frames`、<5s 受控退出非超时、`source.cte.in-budget` `#for 0..1025`、`cte.type/value-domain` `"text"` 与 `[40, 2]`）与合法上限对照（`down(6)+21=42`、`#for 0..4`）；内部均保持 `Stage::Bind`、UTF-8 偏移切片准确、零 `ct_freeze_publishes`、产品代码零缺陷无需改动。
+- [x] T-04 · work · 接 T-02/03。`plan1365_ct_recovery_v05_same_service_a_through_e_and_cold_control` 与 `plan966_ct_product.rs::plan1365_v05_av_consumer_recovery_and_runtime_log_streams` 分别在共享 `CtService` 与共享 `store_root` 的 `language_source_worker::serve` 上完成 A（`#{40+2}`→42，`ct_execute` +1）→B（撤 `ac.source.cte.scalar/v1`→`source.cte.capability`，AV/publish +0）→C（恢复→42，`ct_hits` +1）→D（`2→3`→43，`ct_execute` +1，key_hash 变更）→E（失败请求→0 publish，再试 D→43，与全新冷服务一致），并核 `#debug/#info/#warn/#error` 的 `stdout`/`stderr` 按流精确输出与未选/选中 `#if` 空流。
+- [x] T-05 · work · 汇齐 T-01～T-04，按冻结代码实跑完整职责组、4 条 parity 车道、`source-cte-936.suite.ad` 与 `identity-inventory`；已沉淀 SD-01（`language-feature-matrix.md` §1.1/§3.1 `LFM-15`/§4.1）与 SD-02（`source-query-integration.md`），AC-01～03 全部实证如下：
+
+  | 验证集合 | 实跑结果与观察细节 |
+  |---|---|
+  | 定向新增专测 | `ace-comptime --test-name plan1365_ct_recovery`: 4/4 PASS（12.214s）；`ace-av --test-name plan1365_v05_av_consumer_recovery_and_runtime_log_streams`: 1/1 PASS（13.830s）；`ace-toolchain --test-name plan966_ct_product`: 2/2 PASS（22.339s） |
+  | Rust 职责组（冻结） | `ace-comptime`: 140/140 PASS（excl 2 `::performance::`, prep 5.912s, run 17.191s）；`ace-source`: 1430/1430 PASS（excl 1, prep 1.511s, run 13.978s）；`ace-av`: 2587/2589 批 PASS + 2 并行 `<10s` 墙钟超限但功能输出 PASS（`stdlib_matrix_audit_1235_v01`: `15.566s > 10s`、隔离重放 PASS `8.098s`; `storage_io_1220_v01`: `13.868s > 10s`、隔离重放 PASS `7.114s`） |
+  | `source-cte-936.suite.ad` | `case-ace-source-cte-936` 在 `test-groups.toml` 原配置为 `tools=[]`（单组准备缺 `case-parent`）；使用 `prepare-parity/prepared.json` 工具并集（含 `AC_AV_CASE_WORKER` + `AC_MN_CASE_WORKER`）实跑 14/14 PASS（`av` 7/7 + `ac-native` 7/7） |
+  | `identity-inventory` | `language.suite.ad`: 805 唯一 Case（+5）/ 3053 声明检查（+20）；RUN = `av` 737、`ac-direct` 622（+1 `ac-native` +28 `gen1`）、`a2r` 654、`a2py` 665；0 `load_errors`、0 `coverage_gaps`；`16_comptime` 仅 `av.parity.1091.readonly-module-value` `ac-direct` 保留 `D-1144-C1` `#ignore` |
+  | Parity 4 车道 | `case-ac-language-parity`: 622/622 PASS（89.838s，`16_comptime` 25 RUN PASS + 1 `D-1144-C1` SKIP）；`case-a2r-language-parity`: 654/654 PASS（85.605s，`16_comptime` 26 RUN PASS + 1 `D-1144-C1` SKIP）；`case-a2py-language-parity`: 665/665 PASS（137.283s，`16_comptime` 26/26 PASS）；`case-av-language-parity`: 735/737 PASS（124.733s，`16_comptime` 26 RUN PASS + 1 `D-1144-C1` SKIP；批内 2 条存量 PyTorch `av.resource.execution-wall` `ERROR`：`py.slicing.1127.numpy-torch` 隔离重放 PASS，`py.float-args.1129.torch-lr-computed` 冷启单进程仍触及 PyTorch 导入墙钟上限） |
+
+  **交接 A09（最小复现与边界）**：最小程序见 `crates/auto-lang/test/cases/language/16_comptime/evaluation-macros.case.ad` (`av.parity.1365.*` 与 `150..200`) 及 `crates/source-cte/tests/plan1365_ct_recovery.rs`；`caps` 显式区分 `ac.source.cte.scalar/v1` 授予与撤销、`cte.meta.fields/v1` 与运行期控制台授权；内部诊断 stage 为 `Stage::Bind`（worker JSON `"bind"`），公共语言探针映射为 `"resolve"`；Windows基线不执行 Linux/WSL 用例（`::linux::` 归专用 Linux 环境）。
+
+- [x] T-06 · review · 接 T-05。独立复核 §5～7 及真实差异，填规范影响和 §9，核 AC-04（`rustfmt --check` 通过、触面 `plan1365_ct_recovery` / `plan966_ct_product` 新增代码零编译告警、零调试残留、零新增/扩大跳过、`git diff --stat` 仅含 3 个预期测试/语料文件、SD-01/SD-02 对账成立）。
+- [x] T-07 · merge · 接复审通过的候选。冻结并验受影响并集，合入、沉淀规范与交接、归档本计划。先经 wt-guard，再清理专树和已对账材料并刷新登记，核 AC-05。
+  - 交付提交 `81242f3fdaa7a1c9c74f6e87f494b9b0578f0325`，合入 `master` 提交 `d8b7f4774c8c8434fd62e5999c9ee6155aff1c15`；`wt-guard.ps1` 验证 `D:/autostack/.wt/lang-1365/{auto-lang,auto-down}` 均输出 `clean`（无 reparse point）后已移除双 worktree、组目录 `.wt/lang-1365` 与分支 `plan-1365-dev`；已删除暂存目录 `D:/autostack/plan-artifacts/plan-1365`（共 `11599` 文件 / `1681175843` 字节，无具名持有）并刷新 `.retention/policy.json`；本计划归档至 `docs/plans/archive/1365-m3-comptime-diagnostics-and-budgets.md` 并同步 [language-feature-matrix.md](../specs/auto-test-case/language-feature-matrix.md)、[source-query-integration.md](../specs/auto-cte/source-query-integration.md)、[v06-m3-wave3-language.md](../design/strategy/v06-m3-wave3-language.md) 与 [v06-m3-delivery-roadmap.md](../design/strategy/v06-m3-delivery-roadmap.md)。
 
 ## 9. 复审记录
 
 2026-12-16 · stage: new · PLAN-1365 r1 · outcome: pass · next: work（确认实施后从 T-01 开始）。本次只核对计划依据、源文件、固定组与依赖。未执行产品测试，独立终审待办。
 
 2026-12-17 · stage: new · PLAN-1365 r2 · outcome: pass · next: work（确认实施后从 T-01 开始）。补编译期分支筛选、能力撤销、同服务重试和预算诊断的独立判据。 本次仅核计划与命令，未执行产品测试。
+
+2026-12-17 · stage: review · PLAN-1365 · outcome: pass · next: merge。独立复审对照 `plan-1365-dev` 变更（`16_comptime/evaluation-macros.case.ad` +268 行、`plan1365_ct_recovery.rs` 新建 4 测、`plan966_ct_product.rs` +124 行）：① V-01～V-05 及 A→B→C→D→E 恢复顺序全部实跑通过（`plan1365_ct_recovery` 4/4、`plan1365_v05_av_consumer_recovery_and_runtime_log_streams` 1/1、`plan966_ct_product` 2/2）；② 冻结职责组 `ace-comptime`（140/140）、`ace-source`（1430/1430）、`source-cte-936.suite.ad`（14/14，补全 `AC_MN_CASE_WORKER` 工具环境）、`ace-av`（2587/2589 + 2 条 `<10s` 并行墙钟误报隔离重放均绿）及 4 条 parity 车道（AC 622/622、A2R 654/654、A2PY 665/665、AV 735/737 含 `16_comptime` 26/26 RUN PASS，批内 2 条存量 PyTorch `av.resource.execution-wall` 单列不充 PASS）；③ 无新增编译器告警、无 workaround、未扩大 `#ignore`（仅保留 `1091.readonly-module-value` `ac-direct` `D-1144-C1`），`rustfmt --check` 清；④ SD-01 与 SD-02 已落位至 `language-feature-matrix.md` 与 `source-query-integration.md`，准予合入与归档。
+
+2026-12-17 · stage: merge · PLAN-1365 · outcome: pass · next: archived。已合入 `master`（交付 `81242f3fda` / 合入 `d8b7f4774c`），`wt-guard` 双树 `clean` 并移除工作树与 `plan-artifacts/plan-1365`（`11599` 文件 / `1681175843` 字节），规范（SD-01/SD-02）、路线图与归档收口。
 
 ## 10. 待澄清事项
 

@@ -123,3 +123,22 @@ worker contract does not establish warm CT reuse or public restore pages.
 - 请求累计 deadline 可在前端阶段耗尽：`ct_execute` 只计到达 AV 的尝试（AV 前耗尽恒 0），
   资源态分态与不发布不变；计数断言按 `av_execute` 阶段事实双向核对。（F-941-07；
   AC-22）
+
+## 分支筛选、同服务恢复与源码定位合同（PLAN-1365，SD-02）
+
+- **装配选择先于 CT 服务**：`#if` / `#is` / `#for` 在 `parse_front` / `assemble_standalone_auto`
+  阶段按当前目标事实裁减未选分支。仅出现在未选分支内的 `#{ ... }`（即便调用带 `print`
+  等运行时 IO 的函数）既不进入 CT 需求表，也不在入口运行时产生副作用；翻转目标条件选中该
+  分支时，在同一编译流程内于 `prepare_auto_ct` 阶段被 `cte.capability/denied` 拒绝，程序
+  入口不执行。
+- **能力撤销与同服务 A→B→C→D→E 恢复不串态**：`prepare_auto_ct` 对每次重新解析后的未替换
+  `Program` 独立执行能力准入（缺 `ac.source.cte.scalar/v1` 时于 `Stage::Bind` 报
+  `source.cte.capability`，`ct_execute`/`ct_freeze_publishes` 零增量），不破坏既有已冻结页
+  面；恢复能力后可合法命中或重算；单处常量或被调修改改变求值键并产生新常量；任何失败请求
+  （`cte.capability/denied`、`cte.resource/Frames`、`cte.type/value-domain`）均不发布页且不
+  污染同一 `CtService` 的后续重试。
+- **内部阶段、公共探针阶段与 UTF-8 源区间映射**：`prepare_auto_ct` 及装配选择诊断的内部
+  stage 为 `Stage::Bind`（AV worker JSON `"stage": "bind"`），公共语言探针将其投影为
+  `stage: "resolve"`；两者语义等价但不混淆原始断言词表。诊断 `span` 为原始 UTF-8 source
+  的字节区间，随前置空行与多字节注释后移仍准确指向对应的 `#{ ... }` 需求、装配指令或目标
+  事实记号。
