@@ -4487,6 +4487,11 @@ impl CompletionPorts {
         let mut inner = self.inner.lock().expect("port registry");
         std::mem::take(&mut inner.events)
     }
+
+    #[cfg(test)]
+    fn live_port_count(&self) -> usize {
+        self.inner.lock().expect("port registry").open.len()
+    }
 }
 
 struct AsyncWaitState {
@@ -4586,6 +4591,12 @@ unsafe extern "C" fn async_done_trampoline(ctx: u64, status: i32, value: i64) {
         *guard = Some((status, value));
         entry.waiter.cv.notify_all();
     }
+    drop(guard);
+    // The trampoline is the last external access for this registration. A
+    // published export port is already removed by `complete`; a late dropped
+    // port keeps its tombstone only until this point so the next callback
+    // cannot keep an unbounded released entry in a long-lived session.
+    entry.ports.retire(entry.port);
 }
 
 fn decode_async_completion(
@@ -8161,8 +8172,10 @@ mod tests {
         let base_len = async_wait_registry_len();
         let ports = Arc::new(CompletionPorts::new(1));
         ports.enable_observation();
+        let base_ports = ports.live_port_count();
         let (slot_id, port, waiter) = register_async_wait(&ports, "p1311.async.op").unwrap();
         assert_eq!(async_wait_registry_len(), base_len + 1);
+        assert_eq!(ports.live_port_count(), base_ports + 1);
         let cancel_ptr = (&waiter.cancel_flag as *const std::sync::atomic::AtomicU8) as usize;
 
         // Simulate waiter timeout/cancellation: drop waiter handle on caller side
@@ -8173,18 +8186,63 @@ mod tests {
 
         // Slot remains registered until worker fires `async_done_trampoline`.
         assert_eq!(async_wait_registry_len(), base_len + 1);
+        assert_eq!(
+            ports.live_port_count(),
+            base_ports + 1,
+            "cancelled port stays observable until the late external callback"
+        );
         let observed = unsafe { &*(cancel_ptr as *const std::sync::atomic::AtomicU8) }
             .load(Ordering::Acquire);
         assert_eq!(observed, 1);
 
         unsafe { async_done_trampoline(slot_id, 0, 777) };
         assert_eq!(async_wait_registry_len(), base_len);
+        assert_eq!(
+            ports.live_port_count(),
+            base_ports,
+            "last external callback must reclaim the released port tombstone"
+        );
         let events = ports.take_events();
         assert!(
             events
                 .iter()
                 .any(|e| matches!(e, ace_foreign_contract::PortEvent::LateDropped { .. })),
             "expected LateDropped after late trampoline completion, got {events:?}"
+        );
+    }
+
+    #[test]
+    fn async_wait_submit_rejection_releases_registry_and_port_once() {
+        use std::sync::Arc;
+
+        let base_len = async_wait_registry_len();
+        let ports = Arc::new(CompletionPorts::new(1));
+        ports.enable_observation();
+        let base_ports = ports.live_port_count();
+        let (slot_id, port, waiter) = register_async_wait(&ports, "p1374.async.reject").unwrap();
+        assert_eq!(async_wait_registry_len(), base_len + 1);
+        assert_eq!(ports.live_port_count(), base_ports + 1);
+
+        // A clean submit rejection transfers no callback context to the
+        // provider, so the caller owns both the registry entry and the port.
+        waiter
+            .cancel_flag
+            .store(1, std::sync::atomic::Ordering::SeqCst);
+        cancel_async_wait(slot_id, &ports, port);
+        ports.retire(port);
+        assert_eq!(async_wait_registry_len(), base_len);
+        assert_eq!(ports.live_port_count(), base_ports);
+        assert_eq!(
+            ports.take_events(),
+            vec![
+                ace_foreign_contract::PortEvent::Registered {
+                    port,
+                    symbol: "p1374.async.reject".into(),
+                },
+                ace_foreign_contract::PortEvent::Cancelled { port },
+                ace_foreign_contract::PortEvent::Released { port },
+            ],
+            "submit rejection must reclaim without publishing"
         );
     }
 }
