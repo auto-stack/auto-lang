@@ -351,6 +351,14 @@ Actor 支持 typed、变体、字符串、guard 和 else handler，以及状态�
 
 `IF-AV-PARITY-SCHEDULER` 绑定 `av.closures/1`、`avworker/1`、MIR lowering 8、当前 host/provider 授权和逐检查结果。41 条普通 AV 源码检查与旧义务身份见 [任务和异步语料](../../../crates/auto-lang/test/cases/language/17_async/tasks-actors.case.ad) 和 [PLAN-1090](../../plans/archive/1090-av-parity-tasks-async-and-actors.md)。
 
+## PLAN-1370 增量（A08a，异步取消与恢复）
+
+AV 调度观测能区分真正等待与同步完成，并给出取消后重试的基线。`av.parity.1090.wait-chain-interleave` 按序输出 `before`/`other`/`after`/`42`，scheduler facts 的 `parked_awaits`/`woken_awaits` 为 1/1；`av.parity.1090.owned-capture` 正常执行为 42（1/1），任务写出拥有文本后才置取消标志时得到 `ExecOutcome::Cancelled`（parked 1、woken 0、`text_allocations > 0`、`live_text_after_cleanup == 0`）。同一已受检模块依次执行 A 正常、B 以独立取消标志取消、清空观察缓冲后 C 用新的未取消标志重跑：C 恢复 A 的 stdout 与文本分配基线，且不含 B 的输出残留。该测试只证明同模块跨执行复用，不宣称同一调度会话内的任务 ID 隔离；同一会话的作用域须由另立的存续会话对照证明。
+
+经过泛型实例化后，`~{}` 任务体可调用已具体化的双约束泛型函数，并按实例与实参值得到结果：直接调用 Alpha/Beta 得 42，异步体互换实例并改输入后 `.wait` 得 43，两个带输出的实参各求值一次；`Alpha.second` 返回 0 而 `Beta.second` 返回 `.n`，故任一参数槽误用另一实例的方法 witness 都会改变结果并暴露。缺少 `Second` 约束在运行前由 `source.instances-bound` 拒绝，异步体的 `must-not-run` 输出不执行。直接声明泛型异步函数仍不在当前能力内，诊断包含 `source.closure-capture-unsupported`（捕获 `a`）并伴随后续绑定诊断，本案不扩展该语法。借用边界保持既有合同：先在同步作用域消费借用捕获闭包、再将标量结果交给 future 的邻例在 AV 合法（挂起/唤醒 1/1，清理后无存活文本）；把该借用闭包带进异步体（470）三端均由共享 Verify 报 `verify.closure-borrow-escape`（A2R 尚含 `verify.closure-borrow-synchronous`），且不执行任务体。460 的 A2R 仍以 `backend/a2x.unsupported-op` 保留既有 owned-Borrow 边界；direct AC 的 440/460（含 `~{}` future）按 `D-1144-01` 跳过 native scheduler future 缺口（460 原始 ac-direct 报 `mn.backend.lowering`，不是 `mn.unsupported.capture`）；既有 1363 同步借用闭包仍按 `typecheck/mn.unsupported.capture` 拒绝。`av.parity.1090.owned-capture` 的 A2R 实跑、二次消费/分离/退出仍由 PLAN-1361 的永久测试独立覆盖。
+
+`legacy.cookbook.asynchronous.002_timeout` 在 work-stage 的 `case-av-language-parity`（源内容与提交 `d73ff06add` 一致；merge 在冻结提交上的重跑记于 PLAN-1370 §9）以 AV 单条 PASS（1420ms；source 与 oracle 身份不变）：receipt 的 `stdout_b64` 为 `UmVzdWx0OiA4OQo=`（`Result: 89\n`），`channel` 为 `unit`、`outcome` 为 `success`；故 `D-1145-06` 与同例 `D-1148-01` 以本计划证据关闭。A2R 仍未声明该行，A2R 分母不因本案变化。
+
 ## PLAN-1092 增量（AVP-14，标注与元数据）
 
 普通 AV 的共享 CST 接受 `#[with(T)]` 和 `#[with(T as Spec)]`。绑定和实例化沿用显式泛型和名义 spec 见证。重复参数、重复属性、未知属性和错误位置有具名绑定诊断。普通 AV 选择 `#[vm]` 的实现，排除仅写 `#[c]` 或 `#[rs]` 的声明。包 `pub` 可见性由现有模块绑定器判定。
