@@ -76,3 +76,10 @@
 ## Q0 快速入口
 
 smoke、daily-core 都是既有完整职责组的具名子集，按日常代表集的[外部命令预算](../../guides/q0-test-cost.md)验收，不加入完整 ACE 单组数量。原始用例在其完整组保留原身份、判据和资源约束。
+
+## Spark ARM64 原生基线口径与适用范围（PLAN-1380 SD-01，2026-12-18）
+
+- **分机器独立建账（禁止混算）**：DGX Spark（`Linux 6.11.0-1014-nvidia aarch64`、`rustc 1.100.1`、`aarch64-unknown-linux-gnu`、`RUSTC_WRAPPER=unset`、默认 `[build] jobs = 12`）的构建与热测成本按本机基线单独建账，不与 Q1 Windows 样本（`756.815s`）或 Windows 28 日常模块组混算，也不得把首批 Spark 小组当成完整 ACE 全集。
+- **计量口径分离**：`cold`（隔离 `CARGO_TARGET_DIR`）、`same`（无改动复建，`fresh` 计数）、`inc`（`syntax-runtime/src/lib.rs` 单点注释前后 SHA-256 与重编集及字节复原）、`--prepare-only` 与 `--run-prepared` 须分开记录；不得把已编译工作树或含下载时间的样本冒作热测或冷构建基准。
+- **实测基准（见 [plan-1380](../../reports/plan-1380.md)）**：`ace-syntax`（175 tests）`prepare=30.164s`（`/usr/bin/time` 墙钟 `0:30.50`、单进程峰值 RSS `2,707,604 KB`），两次同版 `--run-prepared` 热测 `2.207s` / `2.202s`（墙钟 `0:02.40` / `0:02.43`、RSS ~`291.9 MB`），满足 ≤60s 目标；Spark 四组并集（`ace-spark-platform-io` 12 + `ace-spark-av` 4 + `ace-spark-a2r` 19 + `ace-spark-stdlib` 13 = 48 tests）`prepare=178.124s`、热测 `91.865s`（在 ≤120s 验收上限内；若逐组分摊另报，不与 `ace-syntax` 混列）。
+- **并发与窗口约束**：`ace-syntax-runtime --lib`（9 crate 图）在 `-j 4/8/12/20` 下饱和于 ~`1.72–1.86s`（最高 `-j 12` 为 `1.72s`）；含全套 `prepare` 的重编译阶段单进程峰值已达 ~`2.6 GiB`、`661%` CPU，建议 Spark 默认维持仓库 `build.jobs = 12` 单重编译窗口，独占计量、图形窗口实测与跨机传输错峰进行；`/usr/bin/time -v` 单进程峰值 RSS 不代表多进程总并发内存上限。

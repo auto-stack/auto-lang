@@ -951,7 +951,7 @@ pub fn run_check(
             "package": sema.package,
             "module": sema.module,
             "fn_name": sema.fn_name,
-            "store_root": store_root.display().to_string().replace('/', "\\"),
+            "store_root": store_root.display().to_string().replace('/', std::path::MAIN_SEPARATOR_STR),
             "steps": steps_json,
         });
         let request_hash = hex(&sha256(request.to_string().as_bytes()));

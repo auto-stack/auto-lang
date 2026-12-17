@@ -118,17 +118,18 @@ W1 的 [1352 语言矩阵](plans/archive/1352-m3-language-feature-matrix.md)、[
 
 ### v0.6-M3.5 · DGX Spark、原生 Linux 与 ARM64
 
-[整体设计 83](design/83-spark-native-linux-and-arm64.md) · [S0～S5 分工和首批计划](design/strategy/v06-m35-delivery-roadmap.md#first) · [X1～X4 交叉构建](design/strategy/v06-m35-delivery-roadmap.md#cross) · [原生执行指南](guides/m35-spark-execution.md)
+[整体设计 83](design/83-spark-native-linux-and-arm64.md) · [S0～S5 分工和首批计划](design/strategy/v06-m35-delivery-roadmap.md#first) · [X0～X4 部署与交叉构建](design/strategy/v06-m35-delivery-roadmap.md#cross) · [原生执行指南](guides/m35-spark-execution.md)
 
 | 阶段 | 采用条件 | 工作迁移 |
 |---|---|---|
 | S0、S1 | 主机与工具实测，AV、A2R 和标准库在 ARM64 上产生真实结果 | Linux 日常构建和回归按通过的组迁入 Spark |
 | S2 | X11 真窗口、独立 RQHost、受检 AV 和 A2R。Aunix 发行保持纯 Wayland | Counter、Notes 起步，随后按仓推进全部 Linux 应用 |
+| [X0](design/strategy/v06-m35-delivery-roadmap.md#x0)，与 X1、X2 并行 | Aunix 主动拉取为主，Windows 中转为备。两路均须验证目标、内容、失败恢复和结果回收 | 沿用 VMware NAT，供真实应用交付使用 |
 | X1～X4，与 S0～S2 并行 | Spark 工具链和版本化 SDK 通过核查，Counter 和整批应用在 x86-64 Aunix 实跑 | 提前用 Spark 生产候选，保留 Windows 对照与故障回退 |
 | S3、S4 | 直接 AC ARM64 发射、链接、运行时、FFI 及两架构对照 | S4d 签 x86 语言制备，S4e 签桌面发行采用。分别通过再切换 |
 | S5 | 核所有 Linux 应用的实际支持、例外、工具、成本和回退结果 | 联合签收 M3.5，向 M4～M8 交付可重用的语料、ABI 和工具链 |
 
-M3 的 50 项及选配范围保持独立。M3.5 按 29 个交付单元排期。Lang-1386、UI-264～266 与 Lang-1379～1385、UI-263 并行，合计 12 份正式计划。两边复用样本和准备工具，分别签收。M3 的安装、恢复、x86-64 三端和 Windows 回归不等待 ARM64 全线。S2 可在 S1 可用后先迁移应用，直接 AC 独立推进。Aunix ARM64 发行、ROS2 板卡及后续自举仍按各自审批和验证范围办理。
+M3 的 50 项及选配范围保持独立。M3.5 按 30 个交付单元排期。Lang-1389、Lang-1386、UI-264～266 与 Lang-1379～1385、UI-263 并行，合计 13 份正式计划。两边复用样本和准备工具，分别签收。M3 的安装、恢复、x86-64 三端和 Windows 回归不等待 ARM64 全线。S2 可在 S1 可用后先迁移应用，直接 AC 独立推进。Aunix ARM64 发行、ROS2 板卡及后续自举仍按各自审批和验证范围办理。
 
 <a id="joint-m4-m10"></a>
 <a id="joint-m4-m13"></a>

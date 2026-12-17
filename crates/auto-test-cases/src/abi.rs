@@ -992,7 +992,7 @@ pub fn run_check(
             "nonce": nonce,
             "deck_b64": b64(&deck),
             "leg": abi.leg,
-            "store_root": store_root.display().to_string().replace('/', "\\"),
+            "store_root": store_root.display().to_string().replace('/', std::path::MAIN_SEPARATOR_STR),
             "steps": [step_json],
         });
         let request_hash = hex(&sha256(request.to_string().as_bytes()));

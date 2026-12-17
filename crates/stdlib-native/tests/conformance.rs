@@ -156,7 +156,11 @@ fn offline_pack_build_four_tier_precedence_and_fail_closed_controls() {
     // Negative C: Wrong target_triple in manifest -> TargetMismatch
     let mpath = ov_pack_dir.join(MANIFEST_FILENAME);
     let mut m: StdlibNativeManifest = serde_json::from_slice(&std::fs::read(&mpath).unwrap()).unwrap();
-    m.target_triple = "aarch64-unknown-linux-musl".to_string();
+    m.target_triple = if target == "aarch64-unknown-linux-musl" {
+        "x86_64-unknown-linux-musl".to_string()
+    } else {
+        "aarch64-unknown-linux-musl".to_string()
+    };
     std::fs::write(&mpath, serde_json::to_vec_pretty(&m).unwrap()).unwrap();
     assert!(matches!(
         resolve_library(NativeLibId::Sqlite, &ctx2),
@@ -352,4 +356,90 @@ fn real_sqlite_and_tls_providers_via_offline_pack() {
         assert_eq!(finalize(q), 0);
         assert_eq!(close(f2), 0);
     }
+}
+
+#[test]
+fn plan1384_wrong_elf_arch_and_byte_tamper_rejected() {
+    let tmp = tempfile::tempdir().unwrap();
+    let target = "aarch64-unknown-linux-gnu";
+    let mut arm64_elf = vec![0u8; 64];
+    arm64_elf[0..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
+    arm64_elf[16..18].copy_from_slice(&3u16.to_le_bytes()); // ET_DYN
+    arm64_elf[18..20].copy_from_slice(&183u16.to_le_bytes()); // EM_AARCH64
+
+    let src_arm64 = tmp.path().join("arm64.so");
+    std::fs::write(&src_arm64, &arm64_elf).unwrap();
+    let pack_root = tmp.path().join("valid");
+    let pack_dir = build_offline_pack_dir(
+        &pack_root,
+        target,
+        DEFAULT_TOOLCHAIN_VERSION,
+        &[(NativeLibId::Sqlite, &src_arm64)],
+    )
+    .unwrap();
+    let ctx = ResolveContext {
+        app_exe_dir: None,
+        override_dir: Some(pack_dir.clone()),
+        user_cache_root: None,
+        compiler_install_dir: None,
+        toolchain_version: DEFAULT_TOOLCHAIN_VERSION.to_string(),
+        target_triple: target.to_string(),
+    };
+    assert!(resolve_library(NativeLibId::Sqlite, &ctx).is_ok());
+
+    // 1. Re-signed wrong-arch ELF (e_machine=62 x86_64) must still be rejected
+    let mut x86_elf = arm64_elf.clone();
+    x86_elf[18..20].copy_from_slice(&62u16.to_le_bytes());
+    let src_x86 = tmp.path().join("x86.so");
+    std::fs::write(&src_x86, &x86_elf).unwrap();
+    let wrong_arch_root = tmp.path().join("wrong_arch");
+    let wrong_arch_dir = build_offline_pack_dir(
+        &wrong_arch_root,
+        target,
+        DEFAULT_TOOLCHAIN_VERSION,
+        &[(NativeLibId::Sqlite, &src_x86)],
+    )
+    .unwrap();
+    let wrong_ctx = ResolveContext {
+        override_dir: Some(wrong_arch_dir),
+        ..ctx.clone()
+    };
+    assert!(matches!(
+        resolve_library(NativeLibId::Sqlite, &wrong_ctx),
+        Err(StdlibNativeError::TargetMismatch { .. })
+    ));
+
+    // 2. PE/COFF MZ bytes in a Linux pack must be rejected
+    let mut pe_bytes = vec![0u8; 64];
+    pe_bytes[0..2].copy_from_slice(b"MZ");
+    let src_pe = tmp.path().join("win.dll");
+    std::fs::write(&src_pe, &pe_bytes).unwrap();
+    let pe_root = tmp.path().join("wrong_pe");
+    let pe_dir = build_offline_pack_dir(
+        &pe_root,
+        target,
+        DEFAULT_TOOLCHAIN_VERSION,
+        &[(NativeLibId::Sqlite, &src_pe)],
+    )
+    .unwrap();
+    let pe_ctx = ResolveContext {
+        override_dir: Some(pe_dir),
+        ..ctx.clone()
+    };
+    assert!(matches!(
+        resolve_library(NativeLibId::Sqlite, &pe_ctx),
+        Err(StdlibNativeError::TargetMismatch { .. })
+    ));
+
+    // 3. Single-byte tamper in original pack -> ChecksumMismatch; restore passes
+    let lib_file = pack_dir.join(NativeLibId::Sqlite.filename_for_target(target));
+    let mut tampered = std::fs::read(&lib_file).unwrap();
+    tampered[63] ^= 0xff;
+    std::fs::write(&lib_file, &tampered).unwrap();
+    assert!(matches!(
+        resolve_library(NativeLibId::Sqlite, &ctx),
+        Err(StdlibNativeError::ChecksumMismatch { .. })
+    ));
+    std::fs::write(&lib_file, &arm64_elf).unwrap();
+    assert!(resolve_library(NativeLibId::Sqlite, &ctx).is_ok());
 }

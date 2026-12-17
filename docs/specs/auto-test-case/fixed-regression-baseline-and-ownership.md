@@ -64,3 +64,37 @@
 对"守卫敏感"的复验：伪造 legacy 组选 ACE 前缀（如 `test_cases::ac_mn::refusal_tests::`）
 → 守卫在执行前拒绝；合法 legacy 命名空间对照正常执行。修复前的守卫实跳即天然
 正例。`infra-fixed`（60 例）持续钉住 loader/合并/退役/ACE 声明等组级不变量。
+
+## Spark 原生 ARM64 环境准入与宿主判据（PLAN-1379 SD-01）
+
+- **宿主与目标分离**：Spark 原生开发机按 `uname -srm`（`Linux ... aarch64`）、`rustc -vV`
+  （`host: aarch64-unknown-linux-gnu`）、页大小（`4096`）、glibc 版本及产物的真实 ELF64
+  `Machine: AArch64` + 动态解释器（`/lib/ld-linux-aarch64.so.1`）识别；仅凭主机名或文件名
+  后缀不构成原生宿主证明。无图形会话时控制台构建可独立推进，但不得据此宣称 GUI 通过。
+- **独立可用组准入边界**：新增或启用原生固定组前，须先验证 `Cargo.lock` 未漂移、工作区
+  `cargo metadata --locked` 可解析、单包 `cargo check --locked` 与原生工具依赖（含 user-space
+  `cargo-nextest` 等）就绪情况；缺失工具与产品编译错误须按责任方分别登记，不得靠跳过或
+  伪造目标三元组放行。`cargo t all` 与 Windows 批量收据仍留在 Windows 主检出单实例口径。
+
+## Spark ARM64 原生准备、工具身份与新组接入规则（PLAN-1381 SD-01）
+
+- **准备清单宿主与工具架构校验**：`scripts/fixed-tests.py::prepare_plan` 写入 `host` 字段
+  （`{system, machine, rustc_host}`）；`verify_prepared` 在存在 `host` 时强制核对本机一致，
+  并在 Linux 宿主通过 `verify_native_artifact_arch` 对已准备的工具产物读取 ELF64/PE 头，
+  启动前拒绝跨架构 ELF 或 Windows PE/COFF 误用（报 `PREPARATION_REQUIRED`）。
+- **零命中与平台隔离**：`ace-linux` 仅限 x86-64 原生 Linux，在 ARM64 上只允许 `--select-only`
+  与 `--list` 只读预览，实际执行于 `check_platform()` 前置拒绝；原生组选择零实际测试时
+  (`fixed group selected zero actual tests`) 一律判 `FAIL`，并在通过或失败后均清理
+  `target/test-groups/active` 租约。
+- **跨平台锁原语**：`crates/artifacts/src/store/mod.rs` 的 `#[cfg(not(windows))] mod flock`
+  使用 `std::fs::File::{try_lock, try_lock_shared, unlock}` 实现与 Windows `LockFileEx` 等价的
+  租约/写入互锁，支撑 `ace-syntax-artifacts` 等 store 租约测试在 Linux 原生闭环。
+- **后续显式组接入约定（供 1382～1384）**：候选显式组名 `ace-spark-av`、`ace-spark-a2r`、
+  `ace-spark-stdlib` 必须满足 `all = false`、`domain = "ace"`、已有可发现的真实注册测试、
+  显式最小工具集且不放宽 `ace-linux` 或改变 Windows 默认/全量范围；配置由当前写入者按序落盘。
+
+## 同组对照、环境负载与十号批量边界（PLAN-1380 SD-02，2026-12-18）
+
+- **同版热测守恒比较**：对比同版 `--run-prepared` 多次运行时，须同时核对 `config_sha256` 一致性与全部选中 `(binary, test)` 全集摘要一致；在副本中缺项（如 `175` vs `174`）或篡改 `config_sha256` 时须在合并统计前拒绝，不得按部分集合折算对比成绩。
+- **环境负载必录**：每次独占计量必须同期留档 `Cargo.lock` SHA-256、`RUSTC_WRAPPER`、`rustc -vV`、`uptime` 负载、`free -b`、`df -k` 与 `nvidia-smi` 状态，并注明 `/usr/bin/time -v` 为单进程最大驻留集峰值。
+- **十号批量回归边界**：虽然 `PLAN-1380` 为 10 的倍数计划（1380），依据 2026-11-14 用户裁定及 `PLAN-1379`/`1381` 约定，完整 `cargo t all`（含 Windows 全部组）只在 Windows 主检出单实例按既有覆盖提交错峰执行，不在 Spark 上用 `ace-syntax` 或 Spark 显式小组替代 Windows 批量回归；Spark 本机重测仅在新增固定组或改动工作区默认并发后触发。

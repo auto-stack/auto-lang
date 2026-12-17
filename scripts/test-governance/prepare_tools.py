@@ -160,7 +160,10 @@ def prepare(root, names, output, prepared, source_state=None, *, tools=None):
             prepared.add(name)
         profile_dir = target / ("debug" if tool["profile"] == "test" else tool["profile"])
         paths=[profile_dir/(binary+(".exe" if os.name=="nt" else "")) for binary in tool["binaries"]]
-        paths += [profile_dir/artifact for artifact in tool.get("artifacts",[])]
+        for artifact in tool.get("artifacts",[]):
+            if os.name != "nt" and artifact.endswith(".dll"):
+                artifact = "lib" + artifact[:-4] + ".so"
+            paths.append(profile_dir / artifact)
         if reused is not None:
             receipts.append({"tool":name,"reused":True,"identity":identity,
                              "artifacts":reused["artifacts"]})

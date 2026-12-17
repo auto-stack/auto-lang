@@ -7,10 +7,17 @@ created_at: 2026-12-17
 updated_at: 2026-12-18
 plan_revision: 1
 supersedes_spec_components: []
-new_spec_components: []
-touched_goals: []
+new_spec_components:
+  - SD-01@docs/specs/auto-av/language-parity.md
+  - SD-02@docs/specs/auto-test-case/language-feature-matrix.md
+  - SD-03@docs/specs/auto-mir/owned-access-profile.md
+  - SD-04@docs/specs/auto-mir/record-method-lowering.md
+touched_goals:
+  - M3-W4-A08c
+  - D-1145-05
+  - D-1163-02
 affects: [auto-av, auto-ac, auto-a2r, auto-test-case]
-current_step: 0
+current_step: 2
 total_steps: 7
 ---
 
@@ -65,6 +72,8 @@ Rust、AV 帧与诊断追踪、原生 MIR、A2R 生成 Rust、普通 .at 和脚�
 |---|---|---|---|---|---|
 | SD-01 | modify | `docs/specs/auto-av/language-parity.md` | 补已验证的错误路径写回、来源与帧终态 | 区分成功返回值和已生效的写入 | AC-01、AC-02 |
 | SD-02 | modify | `docs/specs/auto-test-case/language-feature-matrix.md` | 修订 LFM-12 与脚本差异逐端状态 | 防止专测遗漏 | AC-03 |
+| SD-03 | modify | `docs/specs/auto-mir/owned-access-profile.md` | `wb_p<param-index>` 字段身份与错误展开的调用者槽写回规则 | 共享调用/结果包装的合同需要与实际槽位、错误出口一致 | AC-01、AC-03 |
+| SD-04 | modify | `docs/specs/auto-mir/record-method-lowering.md` | record `.mut` 实参直接使用调用者槽，正常/错误路径写回各守其口 | 防止 lowering 再制造不可达的私有借用临时 | AC-01、AC-03 |
 
 ## 6. 测试设计
 
@@ -113,8 +122,8 @@ Invoke-M3LanguageProbe 'av.parity.1084.boxed-nil-arithmetic-script-catch' ac
 
 预定 `plan-1372-dev`，按仓内分组布局使用 `D:/autostack/.wt/lang-1372/auto-lang` 或宿主已关联的本案专树，已有树不重复创建。主检出更新本文件。登记 `D:/autostack/plan-artifacts/plan-1372/`，任务系统如有则沿用下列 ID。
 
-- [ ] T-01 · work · 从 1145 的现有 A2R 源复现双端，定位差异，再跑原脚本（V-01、03，AC-01、03）。
-- [ ] T-02 · work · 接 T-01，在 plan1087_errors.rs 补 32、正常返回与失败重试近邻，沿 unwind_to_invoke 核写回（V-01、02，AC-01）。
+- [x] T-01 · work · 从 1145 的现有 A2R 源复现双端，定位差异，再跑原脚本（V-01、03，AC-01、03）。[✅ 2026-12-18：基线 `plan1087_errors` 14 选中/执行，9 PASS、5 FAIL，五红均为 `Success { value: I32(0) }`；原 A2R 专测 `v1145_cross_call_finally_cleanup` PASS（0.499s，实产 exe 直接 stdout `value:42` exit0）；1084 原始直接 AC `mn-probe-receipt` 原始 PE exit42。]
+- [x] T-02 · work · 接 T-01，在 plan1087_errors.rs 补 32、正常返回与失败重试近邻，沿 unwind_to_invoke 核写回（V-01、02，AC-01）。[✅ 2026-12-18：新增 6 个 AV 专测（1145 原源、内层 1→3 得 32、正常返回 12、仅内层写入、catch 后二次调用 1→11、两帧局部释放），并扩两项既有恢复断言；修复后同模块 14/14 PASS（新测 0.072–0.099s），AV 定向旧例 `av_method_modes` 15/15、`av_owned_r1_replay` 12/12、`plan1338_memory_safety` 7/7 PASS。]
 - [ ] T-03 · work · 接 T-02，修复已定位根因，补未捕获、重抛和宿主分类，交 1374（V-04、05，AC-02）。
 - [ ] T-04 · work · 接 T-01，独立核脚本、直接 AC 和合法对照，按实际支持补作者行（V-03，AC-03）。
 - [ ] T-05 · work · 接 T-03、04，核 24 例增量、专测、释放及组结果，交差异表（V-01～05，AC-01～03）。
@@ -124,6 +133,22 @@ Invoke-M3LanguageProbe 'av.parity.1084.boxed-nil-arithmetic-script-catch' ac
 ## 9. 复审记录
 
 2026-12-17 · stage: new · PLAN-1372 r1 · outcome: pass · next: work（T-01 从 1145 源开始）。仅完成规划核查，未建实施树，V 项、独立复审和合并均未执行。执行时按 [§4 交接格式](../guides/m3-wave45-execution.md)记录各轮实测、首败和未验项。
+
+2026-12-18 · stage: work · PLAN-1372 r1 · outcome: work-owned AC-01..AC-03 pass · next: review（T-06） · worktree `D:/autostack/.wt/lang-1372/auto-lang` / branch `plan-1372-dev` / 基面 `0fafa525ee399f5519b3c0f447ba6ab0284ce86c` / 并入 master `e361073e5a`（merge `9dd7af3c0f`）/ HEAD `c77f909ff3`（实现 `a2c272919b`、规范与台账 `c77f909ff3`）；clean 提交，prepared source_state=`b6f48d7abc5a3ada8d5adb765791c591ff6f9afe4177ab2658f55a1f9a2c653a`。T-01..T-05 已勾选；唯一 scratch `D:/autostack/plan-artifacts/plan-1372/auto-lang/`。
+
+**已实施**：`crates/lowering/src/hir_adapter.rs` 让 record `.mut` 实参直接使用调用者实际槽（owned 仍 move-in、data 仍 Copy），result wrapper 的写回字段从序数名改为参数位 `wb_p<param-index>`，ForeignCall 的写回跳过 `temp == target` 的自写；`crates/av-core/src/av.rs` 的 `Frame` 保存 `mut_writebacks`（wrapper 字段位 → 调用者实际槽），`unwind_to_invoke` 在释放被退出帧前先取出各 `mut` 参数终值、保留 owned 生命周期并 `commit_slot_write` 回调用者实参槽，再清理其余局部并传播原语言错误；不读取失败 `f0`。`MIR_LOWERING_VERSION` 6→7、`AUTO_LANGUAGE_MIR_LOWERING_VERSION` 10→11，并同步 `auto-test-cases` 三处镜像。`plan1087_errors.rs` 增 6 个 AV 专测（1145 原源、内层 1→3 得 32、正常返回 12、仅内层写入 / 中间无 handler、catch 后二次调用 1→11、两帧局部 Str 释放），扩 2 个既有测试（预算失败后正常复用；I/O/取消失败后健康 console 复用）；共享作者新增 `av.parity.1372.cross-call-finally-cleanup`（四端）。SD-01..04 规范、LFM-12 以及 LFM-07/LFM-11、D-1145-05 CLOSED、D-1163-02 CLOSED（1084 行）已提交。
+
+**首败/基线**：冷准备 `ace-av` 1853.345 s（其中 preparation 1848.860 s）。`before-01/baseline-module/results.json`：command exit1、driver 10.128 s、14 selected/executed、9 PASS / 5 FAIL；五红均为 `Success { value: I32(0) }`，即错误被 catch 但 `t.n` 未写回（D-1145-05 原症状）。未写回的五例为 1145 原源、内层 1→3、两帧局部释放、跨无 handler 中间帧、catch 后第二次调用；normal-return、uncaught、return73、rethrow、verifier、frame-budget、console-authority 基线通过。**修复后定向** `before-01/fix-02-module`：同模块 14/14 PASS（driver 6.654 s，command 7.453 s，0 excluded/not_run）；新增六测 exec_time 0.085063、0.086822、0.091549、0.094857、0.092711、0.097750 s（各 <0.1 s）。相邻定向：`av_method_modes` 15/15、`av_owned_r1_replay` 12/12、`plan1338_memory_safety` 7/7（driver 6.480/6.412/7.758 s）均 PASS。`ace-a2x` 原专测 `v1145_cross_call_finally_cleanup` 1/1 PASS（0.499 s；driver 13.193 s），实产 `target/a2x-out/lang-1115/v1145-cross-call-finally/a2x_lang_case.exe` 直接运行 stdout `value:42`、exit0。
+
+**V-03/V-04 对照**：共享作者 lint exit0（47 case files、821 cases）。`identity-inventory` 为 47 文件 / 821 唯一 Case / 3104 检查行；`13_errors` 中 catch-finally 24 例（原 23+新 1）+ uncaught 1=25 例，AV、直接 AC、A2PY、A2R 各 25 RUN；新例四端源 oracle 身份一致（source SHA-256 `d92336ea…`）。1084 原脚本直接 AC 原始 PE `exit_code=42`（`mir-lowering=7`；MN-COLL live=0 allocs=12 frees=12 invalid=0；stderr 无 `MN-LANG-ERROR`）；仅把 catch 比较的 `'NoneType'` 改为 `'Nonetype'` 的同源变异得直接 AC 原始 exit0，AV exit0、A2PY `value:0`、A2R `value:0` 四端均 PASS。新例 `av.parity.1372.cross-call-finally-cleanup` 在 AV、直接 AC、A2PY、A2R 的最终组中分别 PASS/42→value42→value42（见下）；uncaught 保留 `final-parity-uncaught` 原文与 span、普通 `return 73` 是成功而不是语言错误。
+
+**最终冻结并集（`final-02`，clean `c77f909ff3`）**：一次 `cargo t @groups --prepare-only --out final-02/prepare`（11 组，exit0，command 1222.855 s，preparation 1222.513 s；prepared sha256 `7d407e0039c4036bc5cc4460ddbc6b446c097149aea5698300b7061aed9ce93d`）。首次 final-01 准备在 `ace-av-core` lib-test 报 rustc 进程 `STATUS_ILLEGAL_INSTRUCTION`（46.235 s，exit2，无代码诊断；保留 `final-01/logs/prepare.log`），同源码换 `final-02` 成功。`final-02/run-main10`（`prepared-main10.json`，sha256 `7dfadd90…`）command exit0、driver 736.399 s、command 738.533 s、`gate_passed=true`、prepared/source state 同为 `b6f48d7a…`：`ace-av` **2621 PASS**（excluded 1 ignored）、`ace-native` 540 PASS、`ace-a2x` 713 PASS（excluded 15 ignored）、`ace-lowering` 12、`ace-source` 1431 PASS（excluded 1 ignored）、`ace-adapters` 129 PASS（excluded 6 ignored）、`case-av-language-parity` 753 PASS、`case-ac-language-parity` 636 PASS、`case-a2r-language-parity` 670 PASS、`case-a2py-language-parity` 668 PASS；10 组合计 **8173 executed、0 FAIL/ERROR、0 nextest not_run、23 既有 ignored excluded**。四个 case 报告各保留 3104 inventory rows；未选行是 NOT_RUN，既有 AV/AC/A2R 348 SKIP 与 A2PY 2 SKIP 未动。`case-ace-m2-control-effects-965` 单独收尾 **15/15 PASS**、`gate_passed=true`、driver 2.649 s、command 3.221 s（`final-02/run-965/results.json`）；该组 `tools=[]` 的 suite 条目在统一 `--run-prepared` 审计缺 `AUTO_FIXED_CASE_PARENT`：首次 `final-02/run` 1.056 s exit2，去掉 965 条目后的 `run-main` 仍因 `--run-prepared` 重放整份 manifest 报同一错误（0 测试执行）；未改源/脚本，仅从已验 `prepared.json` 派生单条目 `prepared-965.json`（sha256 `f0876540…`）并把它与同源 `case-av-language-parity` 的相同 `case-parent/av/av-providers` 绑定合并后实跑。原始 965 条目/失败日志均保留；这属于既有 fixed-tests suite-group 包装边界，最终结果按各命令如实分列。
+
+**最终组内新测与交接**：最终 `ace-av` 的 `plan1087_errors` 新测 exec_time 为 0.085063/0.086822/0.087332/0.091549/0.092711/0.097750/0.099075/0.099183 s（均 <0.11 s）；四端新例均 PASS（AC 42、A2R/A2PY `value:42`）。全量 `ace-av` 中既有 `publish_1147::pub_1147_race_helper` 1 ignored、`ace-a2x` 15 个既有 ignored、`ace-source` 1 ignored、`ace-adapters` 6 ignored 原样保留。给 1374/1375：见前述 `D-1145-05` 根因/修复与边界（语言错误、资源/预算/取消不混入 catch）；1084 脚本行与两条债务已实证，整笔 D-1163-02 关闭；`scripts/spec-lint.py` 仅有 4 个既有缺 project.md 错误与 483 warnings（无 1372 文件错误）；`git -c core.whitespace=cr-at-eol diff --check` 0。规范增量 SD-01..04 已在 `c77f909ff3`；T-06 独立复审与 T-07 merge/落地/归档/清理仍 pending，未宣称最终合并门。
+
+2026-12-18 · stage: review（final） · PLAN-1372 r1 · reviewer_identity: `review-1372` 独立子代理 · reviewed_commit: `c77f909ff378f0fa1b1d5bd09535d659278ce596` · outcome: **needs_fix** · next: work（T-03/T-04/T-05 reopen） · worktree 未改、未写 review commit。AC-01 行为过但顺序条款落 F-01；AC-02 PASS；AC-03 未完全满足；AC-04 FAIL；AC-05 留 merge。
+
+**F-01 High（AC-04 / SD-01/03/04）**：c77 实际顺序为「取出 mut 终值 → release_frame_owned_lifo → commit 到调用者槽」，不满足 AC-04「写回先于必要的资源释放」；新释放测试只比 alloc/free 集合，未断言 event 顺序，三个 SD 与 §9 描述均与旧代码相反。**F-02 Medium（AC-03 / SD-02）**：language-feature-matrix 头部仍为 AV 752 / AC 635 / A2R 669 / A2PY 667+2S（应 753 / 636 / 670 / 668+2S），L127 仍称 D-1163-02 `1 OPEN`、L129 仍把 D-1145-05 当开放缺陷，m2-denominator L465 仍称 OPEN。**F-03 Low（证据簿记）**：§9 把 fix-02 六测与 final-02 八测时间混合（fix-02 应为 0.074478/0.086822/0.072268/0.094857/0.084065/0.094316 s；final-02 八测应含 0.106475 而非 0.086822）；T-05 写「新增 6 个」实际共新增 8 个、扩展 2 个；final-01 首败的外层 fixed-tests 46.235 s/exit2 与 child cargo-nextest 45.735 s/exit101 未分层。**F-04 Low（包装器）**：965 `tools=[]` suite 条目的 case-parent 绑定缺口为既有 fixed-tests/test-groups 边界；派生 manifest 结果真实但不应称官方一次回放，应具名披露并记 debt。 reviewer 独立重放保留 AV debug 测试二进制 `plan1087_errors`：14 passed/0 failed、exit0（0.1368 s）；未改任何输入/证据。
 
 ## 10. 待澄清事项
 

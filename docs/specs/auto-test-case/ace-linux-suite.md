@@ -149,3 +149,12 @@ python3 /abs/bundle/ace_linux_suite.py --bundle /abs/bundle --revision <修订> 
 
 WSL 分发与路径映射属于既往执行证据。当前准入控制覆盖错平台、清单/文件哈希漂移、缺工具、
 ABI/COFF 错件以及本机进程清理。Windows 的构建与测试收据和 Aunix 的发现、实跑与清理收据独立记账。
+
+## 与 Spark 原生 ARM64 主机探针的边界（PLAN-1379 SD-02 / PLAN-1381 SD-02）
+
+`cargo t ace-linux` 及其配套脚本 `scripts/ace_linux_suite.py`（`TARGET = 'x86_64-unknown-linux-musl'`）
+是面向 Windows 交叉制备、`x86_64-unknown-linux-musl` 静态包与 Aunix x86-64 目标机的显式专项入口。
+它不承担 DGX Spark（`aarch64-unknown-linux-gnu`）本机宿主准入与原生测试探针职责；在 ARM64 Linux
+宿主上运行该专项必须保持在 `check_platform()` 前置拒绝（`ace-linux requires native Linux x86-64; got Linux aarch64`），
+同时保留 `cargo t ace-linux --select-only` 与 `cargo t --list` 的只读可读性，不得通过放宽架构校验冒用旧入口。
+Spark 原生固定组走独立的 `prepare_plan` 宿主绑定与 `verify_native_artifact_arch` 门禁。

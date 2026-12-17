@@ -114,9 +114,10 @@ fn load_library(path: &Path) -> Result<LibHandle, String> {
 fn export_of(
     library: LibHandle,
     name: &str,
-) -> Result<unsafe extern "system" fn() -> isize, String> {
+) -> Result<*const core::ffi::c_void, String> {
     let bytes: Vec<u8> = name.bytes().chain(std::iter::once(0)).collect();
     unsafe { windows_sys::Win32::System::LibraryLoader::GetProcAddress(library, bytes.as_ptr()) }
+        .map(|f| f as *const core::ffi::c_void)
         .ok_or_else(|| format!("export `{name}` missing from the provider DLL"))
 }
 
@@ -639,9 +640,31 @@ pub unsafe fn bind_rust_exports(
     generation: u64,
     table: &mut ForeignStubTable,
 ) -> Result<(), String> {
-    bind_rust_panic_flag(library, table)?;
+    bind_rust_exports_with(
+        |name| export_of(library, name),
+        manifest,
+        manual,
+        generation,
+        table,
+    )
+}
+
+/// Populate the checked Rust provider table using an arbitrary symbol resolver
+/// (either `dlsym`/`GetProcAddress` for a loaded cdylib or an in-process
+/// static symbol lookup).
+pub unsafe fn bind_rust_exports_with<F>(
+    mut resolve: F,
+    manifest: &auto_bindgen::rust_import::RustProviderManifest,
+    manual: &ace_foreign_contract::manual::ManualManifest,
+    generation: u64,
+    table: &mut ForeignStubTable,
+) -> Result<(), String>
+where
+    F: FnMut(&str) -> Result<*const core::ffi::c_void, String>,
+{
+    bind_rust_panic_flag_with(&mut resolve, table)?;
     for f in &manifest.functions {
-        let sym = export_of(library, &f.export)?;
+        let sym = resolve(&f.export)?;
         // PLAN-967 T-11: mixed view+scalar frames select their callable
         // by the PARAM SHAPE + form (view first, then i32 lanes).
         let view_first = matches!(
@@ -720,7 +743,7 @@ pub unsafe fn bind_rust_exports(
             let (class, close) = manifest
                 .owned_close(&owned.type_name)
                 .ok_or_else(|| format!("missing close export for {}", owned.type_name))?;
-            let close = export_of(library, close)?;
+            let close = resolve(close)?;
             // Every export was generated from the importer-checked Rust
             // signature; its physical C function type is fixed by the role.
             let close: OwnedHandleFn = unsafe { std::mem::transmute(close) };
@@ -901,7 +924,7 @@ pub unsafe fn bind_rust_exports(
         if manifest_exports.contains(fact.symbol.as_str()) {
             continue;
         }
-        let sym = export_of(library, &fact.symbol)?;
+        let sym = resolve(&fact.symbol)?;
         let Some(sig) = fact.resource.as_ref() else {
             return Err(format!(
                 "foreign.signature: missing ResourceSig for {}",
@@ -930,7 +953,7 @@ pub unsafe fn bind_rust_exports(
             })
             .map_err(|e| e.to_string())?;
     }
-    register_handle_drop_symbols(library, &manual.provider, manual, table)?;
+    register_handle_drop_symbols_with(&mut resolve, &manual.provider, manual, table)?;
     Ok(())
 }
 
@@ -1106,8 +1129,12 @@ fn load_prepared_c(
                 diag("foreign.load", e.to_string())
             })?;
     }
-    if let Err(e) = register_handle_drop_symbols(library, &manifest.provider, &manifest, &mut table)
-    {
+    if let Err(e) = register_handle_drop_symbols_with(
+        &mut |name| export_of(library, name),
+        &manifest.provider,
+        &manifest,
+        &mut table,
+    ) {
         free_library(library);
         return Err(diag("foreign.load", e));
     }
@@ -1120,13 +1147,15 @@ fn diag_wrap(code: &'static str) -> impl Fn(String) -> Json {
 }
 
 /// Resolve and register every unique handle `drop_symbol` from `manual` into `table`.
-#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
-fn register_handle_drop_symbols(
-    library: LibHandle,
+fn register_handle_drop_symbols_with<F>(
+    resolve: &mut F,
     provider: &str,
     manual: &ace_foreign_contract::manual::ManualManifest,
     table: &mut ForeignStubTable,
-) -> Result<(), String> {
+) -> Result<(), String>
+where
+    F: FnMut(&str) -> Result<*const core::ffi::c_void, String>,
+{
     use ace_foreign_contract::resource::{ResKind, ResOut, ResourceForm};
     let mut syms = std::collections::BTreeSet::<String>::new();
     for f in &manual.facts.functions {
@@ -1156,19 +1185,18 @@ fn register_handle_drop_symbols(
         }
     }
     for sym in syms {
-        let ptr = export_of(library, &sym)?;
+        let ptr = resolve(&sym)?;
         table.register_symbol(provider, sym, ptr as usize);
     }
     Ok(())
 }
 
 /// The F0 panic-flag export a generated Rust shim always provides.
-#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
-fn bind_rust_panic_flag(
-    library: LibHandle,
-    table: &mut ForeignStubTable,
-) -> Result<(), String> {
-    let flag_sym = export_of(library, "f0_panic_flag")?;
+fn bind_rust_panic_flag_with<F>(resolve: &mut F, table: &mut ForeignStubTable) -> Result<(), String>
+where
+    F: FnMut(&str) -> Result<*const core::ffi::c_void, String>,
+{
+    let flag_sym = resolve("f0_panic_flag")?;
     let flag_fn: unsafe extern "C" fn() -> *mut u32 = unsafe { std::mem::transmute(flag_sym) };
     table.set_panic_flag(unsafe { flag_fn() });
     Ok(())

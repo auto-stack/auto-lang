@@ -2417,6 +2417,87 @@ class PreparedRunGate(unittest.TestCase):
                 fixed.execute_plan([], None, {'prepared_source_state': 'original'}, None, {})
 
 
+class Plan1381NativeHostControls(unittest.TestCase):
+    """PLAN-1381: native ARM64 Linux host binding, ELF arch guard, and platform isolation."""
+
+    @staticmethod
+    def _minimal_elf64(machine):
+        import struct
+        ehdr = bytearray(64)
+        ehdr[:7] = b'\x7fELF\x02\x01\x01'
+        struct.pack_into('<HH', ehdr, 16, 3, machine)  # ET_DYN
+        return bytes(ehdr)
+
+    def test_plan1381_host_identity_binding_and_mismatch_rejection(self):
+        gate = PreparedRunGate()
+        with tempfile.TemporaryDirectory() as temp:
+            manifest = gate._manifest(temp, host=fixed.host_identity())
+            fixed.verify_prepared(manifest)
+            bad = copy.deepcopy(manifest)
+            bad['host']['machine'] = 'x86_64' if bad['host']['machine'] != 'x86_64' else 'aarch64'
+            with self.assertRaisesRegex(ValueError, 'PREPARATION_REQUIRED: prepared host mismatch'):
+                fixed.verify_prepared(bad)
+
+    def test_plan1381_linux_elf_arch_gate_rejects_foreign_elf_and_pe(self):
+        with tempfile.TemporaryDirectory() as temp:
+            elf_arm64 = Path(temp) / 'tool-arm64'
+            elf_x86 = Path(temp) / 'tool-x86'
+            pe_win = Path(temp) / 'tool.exe'
+            elf_arm64.write_bytes(self._minimal_elf64(183))
+            elf_x86.write_bytes(self._minimal_elf64(62))
+            pe_win.write_bytes(b'MZ' + b'\x00' * 64)
+            with mock.patch.object(fixed.os, 'name', 'posix'), \
+                    mock.patch.object(fixed.platform, 'system', return_value='Linux'), \
+                    mock.patch.object(fixed.platform, 'machine', return_value='aarch64'):
+                fixed.verify_native_artifact_arch(elf_arm64)
+                with self.assertRaisesRegex(ValueError, 'ELF architecture mismatch'):
+                    fixed.verify_native_artifact_arch(elf_x86)
+                with self.assertRaisesRegex(ValueError, 'PE/COFF, not native ELF'):
+                    fixed.verify_native_artifact_arch(pe_win)
+
+    def test_plan1381_ace_linux_rejects_aarch64_before_execution_while_select_only_works(self):
+        suite_spec = importlib.util.spec_from_file_location('ace_linux_suite', ROOT / 'scripts/ace_linux_suite.py')
+        suite = importlib.util.module_from_spec(suite_spec)
+        suite_spec.loader.exec_module(suite)
+        fake_uname = mock.Mock(system='Linux', machine='aarch64', release='6.11.0-1014-nvidia', version='#14')
+        with mock.patch.object(suite.platform, 'uname', return_value=fake_uname):
+            with self.assertRaisesRegex(ValueError, 'native Linux x86-64; got Linux aarch64'):
+                suite.check_platform()
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = fixed.main(['ace-linux', '--select-only'])
+        self.assertEqual(rc, 0)
+        selected = json.loads(buf.getvalue())
+        self.assertEqual(selected['selected_groups'], ['ace-linux'])
+
+    def test_plan1381_zero_match_is_rejected_and_releases_lease(self):
+        document = {'rust-suites': {'p': {'package-name': 'p', 'binary-name': 'p', 'status': 'listed', 'testcases': {
+            'real_test': {'ignored': False, 'filter-match': {'status': 'not-matches'}}}}}}
+        listing = subprocess.CompletedProcess([], 0, json.dumps(document).encode(), b'')
+        with tempfile.TemporaryDirectory() as temp:
+            group = {'groups': ['ace-syntax'], 'workspace': '.', 'domain': 'ace',
+                     'expression': 'test(nonexistent_plan1381)', 'expressions': ['test(nonexistent_plan1381)'],
+                     'args': ['-p', 'ace-syntax-runtime', '--lib'], 'config_file': None}
+            with mock.patch.object(fixed, 'invoke', return_value=(listing, {})):
+                with self.assertRaisesRegex(ValueError, 'zero actual tests'):
+                    fixed.run_rust(group, Path(temp), {})
+
+    def test_plan1381_windows_and_explicit_ace_linux_boundaries_preserved(self):
+        value, groups = fixed.configuration()
+        self.assertEqual(value['default'], ['daily'])
+        self.assertFalse(groups['ace-linux']['all'])
+        self.assertEqual(groups['ace-linux']['tools'], [])
+        with mock.patch.object(fixed.os, 'name', 'nt'):
+            nt_daily = [g['name'] for g in fixed.select([], value, groups)]
+            self.assertEqual(nt_daily, ['daily', 'daily-core'])
+        with mock.patch.object(fixed.os, 'name', 'posix'):
+            posix_daily = [g['name'] for g in fixed.select([], value, groups)]
+            self.assertEqual(posix_daily, ['daily'])
+        all_names = {g['name'] for g in fixed.select(['all'], value, groups)}
+        self.assertNotIn('ace-linux', all_names)
+        self.assertNotIn('ace-perf', all_names)
+
+
 class PerformanceSelection(unittest.TestCase):
     """PLAN-1098 T-03: formal timing cases are selected by ace-perf only."""
 

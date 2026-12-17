@@ -2529,7 +2529,7 @@ fn run_check_with_transport(
         "source_b64": b64(&input_bytes),
         "entry": av.entry,
         "caps": av.caps,
-        "store_root": store_root.display().to_string().replace('/', "\\"),
+        "store_root": store_root.display().to_string().replace('/', std::path::MAIN_SEPARATOR_STR),
         "steps": steps_json,
     });
     // PLAN-1093: a prepared foreign provider binds through the ordinary

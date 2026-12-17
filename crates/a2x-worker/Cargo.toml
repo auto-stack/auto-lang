@@ -52,3 +52,7 @@ windows-sys = { version = "0.59", features = [
 [[test]]
 name = "conformance"
 path = "tests/conformance.rs"
+
+[[test]]
+name = "spark_parity_1383"
+path = "tests/spark_parity_1383.rs"

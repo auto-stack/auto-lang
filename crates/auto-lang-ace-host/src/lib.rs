@@ -81,8 +81,15 @@ pub fn parse_source_ast_debug(code: &str) -> Result<String, String> {
 use std::sync::atomic::Ordering;
 
 #[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
+enum ProviderBackend {
+    DynamicLibrary,
+    Inproc(ace_abi::rust_provider::InprocSymbolResolver),
+}
+
+#[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
 struct ProviderEntry {
     build: ace_abi::rust_provider::RustProviderBuild,
+    backend: ProviderBackend,
     /// Revoked entries refuse every request BEFORE any dispatch until the
     /// host readmits them.
     revoked: AtomicBool,
@@ -152,9 +159,10 @@ pub fn build_f0_text_providers(names: &[&str], root: &Path) -> Result<(), String
 }
 
 #[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
-fn register_built_provider(
+fn register_built_provider_with_backend(
     name: &str,
     build: &ace_abi::rust_provider::RustProviderBuild,
+    backend: ProviderBackend,
 ) -> Result<(), String> {
     let granted_caps = vec![
         ace_foreign_contract::manual::SOURCE_CAP.to_string(),
@@ -171,11 +179,20 @@ fn register_built_provider(
         name.to_string(),
         Arc::new(ProviderEntry {
             build: clone_build(build),
+            backend,
             revoked: AtomicBool::new(false),
             granted_caps,
         }),
     );
     Ok(())
+}
+
+#[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
+fn register_built_provider(
+    name: &str,
+    build: &ace_abi::rust_provider::RustProviderBuild,
+) -> Result<(), String> {
+    register_built_provider_with_backend(name, build, ProviderBackend::DynamicLibrary)
 }
 
 /// Field-wise copy of an already-built provider unit (registry entries
@@ -223,6 +240,25 @@ pub fn register_prepared_source_provider(
     let build = ace_abi::rust_provider::load_prepared_source(root, source, rustc_identity)?;
     register_built_provider(name, &build)?;
     Ok(build.cdylib)
+}
+
+/// Admit an in-process static Rust provider without any external `.so`/`.dll`
+/// or `rustc` invocation, enforcing identical F0 manifest, digest, and stub
+/// binding checks.
+#[cfg(any(windows, all(target_os = "linux", not(target_env = "musl"))))]
+pub fn register_inproc_source_provider(
+    name: &str,
+    source: &str,
+    resolver: ace_abi::rust_provider::InprocSymbolResolver,
+) -> Result<(), String> {
+    let build = ace_abi::rust_provider::describe_rust_provider(
+        source,
+        "inproc-builtin".into(),
+        PathBuf::new(),
+        PathBuf::new(),
+    )?;
+    let _table = ace_abi::rust_provider::load_inproc(&build, 1, &resolver)?;
+    register_built_provider_with_backend(name, &build, ProviderBackend::Inproc(resolver))
 }
 
 /// Report whether the provider is registered and currently admits requests.
@@ -1099,13 +1135,35 @@ impl HostExecutor {
         };
         // Per-run provider load: an OWN table gives this request isolated
         // counters and a session that can be torn down atomically.
-        let mut loaded = match ace_abi::rust_provider::load(&entry.build, generation) {
-            Ok(loaded) => loaded,
-            Err(e) => {
-                return host_report(
-                    "ace.provider/load-failed",
-                    format!("provider `{name}` failed to load: {e}"),
+        let (mut _loaded_dyn, mut table) = match &entry.backend {
+            ProviderBackend::DynamicLibrary => {
+                let mut loaded = match ace_abi::rust_provider::load(&entry.build, generation) {
+                    Ok(loaded) => loaded,
+                    Err(e) => {
+                        return host_report(
+                            "ace.provider/load-failed",
+                            format!("provider `{name}` failed to load: {e}"),
+                        );
+                    }
+                };
+                let table = std::mem::replace(
+                    &mut loaded.table,
+                    ace_av_core::foreign_exec::ForeignStubTable::new(generation),
                 );
+                (Some(loaded), table)
+            }
+            ProviderBackend::Inproc(resolver) => {
+                let table =
+                    match ace_abi::rust_provider::load_inproc(&entry.build, generation, resolver) {
+                        Ok(table) => table,
+                        Err(e) => {
+                            return host_report(
+                                "ace.provider/load-failed",
+                                format!("in-process provider `{name}` failed to bind: {e}"),
+                            );
+                        }
+                    };
+                (None, table)
             }
         };
         // Compile the source against the admitted environment.
@@ -1135,20 +1193,14 @@ impl HostExecutor {
             Ok(mir) => mir,
             Err(report) => return report,
         };
-        let loaded_module = match wire_admit(&mir, Some(&mut loaded.table)) {
+        let loaded_module = match wire_admit(&mir, Some(&mut table)) {
             Ok(loaded_module) => loaded_module,
             Err(report) => return report,
         };
         // Session spine: adopt → execute (per-run authority re-check) →
         // teardown (late callees refuse before any dispatch).
         let mut session = ace_av_core::foreign_exec::ForeignSession::new();
-        // Same extraction seam as `open_session_from_build`: the table
-        // moves into the session, a fresh empty table stays with the
-        // provider (which keeps the cdylib alive until scope end).
-        session.adopt(std::mem::replace(
-            &mut loaded.table,
-            ace_av_core::foreign_exec::ForeignStubTable::new(generation),
-        ));
+        session.adopt(table);
         let fallback = CancelFlag::new(false);
         let result = session.execute(
             &loaded_module,

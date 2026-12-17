@@ -12,7 +12,9 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import shutil
+import struct
 import subprocess
 import uuid
 import sys
@@ -802,6 +804,47 @@ def _reclaim_dead_lease(active, root):
 
 PREPARED_SCHEMA = 'fixed-test-prepared/1'
 PREPARED_ROOT = ROOT / 'target/test-groups/prepared'
+_HOST_IDENTITY = None
+
+
+def host_identity():
+    """Host OS, CPU architecture, and rustc host triple for prepared manifests."""
+    global _HOST_IDENTITY
+    if _HOST_IDENTITY is None:
+        rustc_host = 'unknown'
+        try:
+            out = subprocess.check_output(['rustc', '-vV'], text=True, stderr=subprocess.DEVNULL)
+            for line in out.splitlines():
+                if line.startswith('host:'):
+                    rustc_host = line.split(':', 1)[1].strip()
+                    break
+        except (OSError, subprocess.SubprocessError):
+            pass
+        _HOST_IDENTITY = {
+            'system': platform.system(),
+            'machine': platform.machine(),
+            'rustc_host': rustc_host,
+        }
+    return dict(_HOST_IDENTITY)
+
+
+def verify_native_artifact_arch(path):
+    """On Linux, reject foreign-architecture ELF or PE/COFF tool artifacts pre-spawn."""
+    if os.name == 'nt' or platform.system() != 'Linux':
+        return
+    expected_machine = {'aarch64': 183, 'arm64': 183, 'x86_64': 62, 'amd64': 62}.get(platform.machine().lower())
+    with path.open('rb') as stream:
+        header = stream.read(20)
+    if header[:2] == b'MZ':
+        raise ValueError('PREPARATION_REQUIRED: prepared tool artifact is PE/COFF, not native ELF: ' + str(path))
+    if header[:4] == b'\x7fELF':
+        if len(header) < 20 or header[4] != 2 or header[5] != 1:
+            raise ValueError('PREPARATION_REQUIRED: prepared tool artifact is not little-endian ELF64: ' + str(path))
+        machine = struct.unpack_from('<H', header, 18)[0]
+        if expected_machine is not None and machine != expected_machine:
+            raise ValueError(
+                f'PREPARATION_REQUIRED: prepared tool ELF architecture mismatch '
+                f'(expected e_machine={expected_machine}, got {machine}): {path}')
 
 
 def find_matching_manifest(names):
@@ -868,7 +911,8 @@ def prepare_plan(plan, output, summary, args):
     prepared = set()
     manifest = {'schema': PREPARED_SCHEMA, 'driver': 'scripts/fixed-tests.py',
                 'config_sha256': summary['config_sha256'], 'source_state': before,
-                'toolchain': toolchain_marker(), 'created_at': time.strftime('%Y-%m-%dT%H:%M:%S'),
+                'toolchain': toolchain_marker(), 'host': host_identity(),
+                'created_at': time.strftime('%Y-%m-%dT%H:%M:%S'),
                 'debug_tools': args.debug_tools, 'invocations': []}
     started = time.monotonic()
     entries = []
@@ -953,6 +997,9 @@ def verify_prepared(manifest):
         raise ValueError('PREPARATION_REQUIRED: source/input state changed since preparation')
     if manifest.get('toolchain') != toolchain_marker():
         raise ValueError('PREPARATION_REQUIRED: rustc toolchain changed since preparation')
+    if 'host' in manifest and manifest['host'] != host_identity():
+        raise ValueError('PREPARATION_REQUIRED: prepared host mismatch: '
+                         + json.dumps(manifest['host'], sort_keys=True))
     debug_tools = manifest.get('debug_tools', False)
     if not isinstance(debug_tools, bool):
         raise ValueError('PREPARATION_REQUIRED: invalid prepared tool mode')
@@ -987,6 +1034,7 @@ def verify_prepared(manifest):
             path = Path(row['path'])
             if not check_hash(path, row['sha256']):
                 raise ValueError('PREPARATION_REQUIRED: tool artifact missing or tampered: ' + str(path))
+            verify_native_artifact_arch(path)
             artifacts.setdefault(row.get('tool'), row['path'])
         if entry.get('suite') and 'case-parent' in entry.get('tools', []):
             parent = entry['tool_env'].get('AUTO_FIXED_CASE_PARENT')

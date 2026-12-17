@@ -473,7 +473,7 @@ pub fn run_check(
             "recipe": CTE_RECIPE,
             "nonce": nonce,
             "deck_b64": b64(deck.as_bytes()),
-            "store_root": store_root.display().to_string().replace('/', "\\"),
+            "store_root": store_root.display().to_string().replace('/', std::path::MAIN_SEPARATOR_STR),
             "steps": steps_json,
         });
         if let Some(sess) = &cte.session {
