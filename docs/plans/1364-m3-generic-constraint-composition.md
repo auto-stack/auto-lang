@@ -38,7 +38,7 @@ Auto 泛型、spec、Rust、受检实例、直接 AC 原生执行与 A2R。普�
 
 取材于本仓 `fe9e44d049`，已含 A01、A04、A05 和 Q1。15_generics 四个作者文件共 111 例。`crates/core/tests/cases/source_generics_963.rs` 已有 `spec_multiple_conformance_963` 和 `bound_through_nested_instance_963`。`TypeParamDecl.bound` 为 `Option<Ident>`，可声明多个遵从的记录与单槽 bound 要分开验证。直接 AC 有两条原跳过，另有 `D-1163-02` 中一条分派历史失败。
 
-**并行与授权**　可先独立核语法与单包反例。组合调用接 [PLAN-1362](1362-m3-scope-return-and-recursion.md) 的签名对照，跨包身份接 [PLAN-1366](1366-m3-package-identity-and-visibility.md) 的包键样例。`cst/project.rs` 本案负责泛型段，`packages/binding.rs` 按包线交回顺序。只读 1363 的共享捕获对照。
+**并行与授权**　可先独立核语法与单包反例。组合调用接 [PLAN-1362](archive/1362-m3-scope-return-and-recursion.md) 的签名对照，跨包身份接 [PLAN-1366](1366-m3-package-identity-and-visibility.md) 的包键样例。`cst/project.rs` 本案负责泛型段，`packages/binding.rs` 按包线交回顺序。只读 1363 的共享捕获对照。
 
 本轮授权限 auto-lang 分析及立项。实施前确认计划和采用版本，不改外仓。
 
@@ -49,6 +49,32 @@ Auto 泛型、spec、Rust、受检实例、直接 AC 原生执行与 A2R。普�
 3. 区分参数化类型、普通 spec 方法、默认实现与显式覆盖。重放 `dispatch-owned-multiple-methods`，只处理 `D-1163-02` 属于分派的行。`filter-order-calls` 和 `dispatch-borrowed-implementation` 的原 AC 跳过须按原因逐项核查。
 
 **路线交接**　给 [PLAN-1365](1365-m3-comptime-diagnostics-and-budgets.md) 交确定可服务的具体实例，给 A08 留泛型任务使用的合法与缺约束类型，给 A09 留分派分歧。合入后更新 [W3 语言排期](../design/strategy/v06-m3-wave3-language.md#a06c) 和总表链接。
+
+### 5.1 在途执行提示（沿用 r1 的 T、V、AC）
+
+先读当前专树与主检出的 §8、§9。已经做过的步骤凭记录接着做，下面的示例只解释原判据。通用命令和结果核对见[执行指南](../guides/m3-wave3-language-execution.md#case)。1362 已交[函数值与递归对照](archive/1362-m3-scope-return-and-recursion.md)，1363 已交[共享闭包修复](archive/1363-m3-call-defaults-and-closures.md)。无需重做这两案。
+
+**T-01 · 先判定哪一种“多约束”成立。** 在 `crates/core/src/source/` 按 `ast.rs::TypeParamDecl` → `cst/project.rs::project_type_params` / `project_type_param_decls` → `resolve_instances.rs::discover_auto_instance_calls` 核形参、实际类型和被选目标。分别记下以下三行。语法未产生对应节点时，先查语法与投影，不先改后端。
+
+| 表达形态 | 最短起点与单因素改动 | 记录什么 |
+|---|---|---|
+| 一个记录遵从两份 spec | `crates/core/tests/cases/source_generics_963.rs::spec_multiple_conformance_963` 中 `Both as First, Second`。保留两个方法体，单独去掉一项遵从声明 | 记录的遵从集合与方法是否仍可直接调用。要经受约束的调用点检查缺项，直接调同名方法无法证明 bound 生效 |
+| 两个约束分别作用于类型参数 | 从 `15_generics/spec-methods.case.ad` 的 `av.parity.1088.bound-missing` 拆出两个单约束函数，再组合两个已支持的形参或两层约束实例 | 两个方法分别返回 40、2，合法组合取 42。将第二个值改 3 应得 43。分别替换为只缺第一、只缺第二的类型。原 Plain 缺 S 的负例保持 `resolve/source.instances-bound` |
+| 同一形参并列多个约束 | 对照 `TypeParamDecl.bound`、语法定义和两条投影入口。以 `bound_through_nested_instance_963` 检查传递性 | 单个 `Option<Ident>` 只能直接存一项。分别记录语法接受、投影保留、具体化执行的项数。若需新增语法，按 §10 提交最小输入与影响，不把两函数组合记成单槽已支持 |
+
+**T-02 · 先构造会失败的近邻。** 用原 Case 的 `### Auto`、各端 Probe 和声明方式，在本案持有的作者文件追加独立 ID。先测两个单独合法的调用，再合成一个返回值。变体只改一个声明或一种实参。若第一个负例正确、第二个却放行，检查形参和实参的索引配对、约束集合是否丢失。若两个负例都在解析阶段失败，输入尚未到达要验证的层。原 `spec-default-ambiguity` 仍须报 `ambiguous-candidates`，显式覆盖只应改变被选实现。
+
+**T-03 · 让错误复用可见。** 先独立完成单包对照。向 1366 接收两个包的虚拟路径、包名、版本和别名映射。用同一编译上下文按 A、B、A 调用，保留每次选中的具体类型与函数身份。以新上下文单独编 B 比较。如果冷态 B 也是 42，先查源包选择。如果只有交替运行时 B 错误，才沿 `probe_template_call`、`probe_template_method` 和实例键检查复用。不要用三次独立启动证明同一缓存内隔离。
+
+**T-04 · 只回判以下分派行。** 三例均以 `av.parity.1088.` 为前缀。先跑 AV 与 A2R 原检查，再按清单核直接 AC。已有跳过保留原标记并追原因。
+
+| 后缀 | 现成判据 | 失败时先查 |
+|---|---|---|
+| `dispatch-owned-multiple-methods` | `Named(39,"abc")` 先取 39 再取长度 3，结果 42。对照只改文本长度 | trap 70 时分别查第一次调用后接收者仍有效、第二次调用使用同一对象。核 `D-1163-02` 本行，保留其他四行归属 |
+| `filter-order-calls` | 原 AV/A2R 按顺序执行谓词并返回 42 | AC 原因 `mn.unsupported.place`，核集合元素 Copy 范围，勿把 1363 共享单元修复当作该项证据 |
+| `dispatch-borrowed-implementation` | 输出两行 `bc`、`abcd`，第二行证明来源仍可读 | AC 原因 `mn.admit.runtime-value`。不要把借入视图改成无条件复制 |
+
+**定位命令。** 在本计划专树使用 `cargo t ace-source --prepare-only` 后执行 `cargo t ace-source --test-name source_generics_963 --out "$P/core-963"`。核选中名称后，再按 §6 补公共组与受影响完整组。T-05 交出三种形态的结论、A/B/A 的实际身份记录、三个历史行终态及一个可供 1365 使用的具体实例。
 
 ### 规范增量
 
