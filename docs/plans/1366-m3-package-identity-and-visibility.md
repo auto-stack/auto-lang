@@ -50,6 +50,35 @@ AutoDown 多文件 Case、Rust、Auto 包绑定、标准库装配、AV / AC / A2
 
 **路线交接**　交付可复现包键、清单与各自哈希。`D-1347-01` 的子问题分别记结论，`D-1347-02` 仅在四端原检查逐项取得证据后再关闭，Gen1 的 `module-missing` 交 A09。合入后更新 [W3 语言排期](../design/strategy/v06-m3-wave3-language.md#a07a) 和总表链接。
 
+### 5.1 在途执行提示（沿用 r1 的 T、V、AC）
+
+先对照本计划 §8、§9 与专树实际输出，已交接的输入可继续使用。以下按根因分工，不改变既有验收条件。§6 的示例演示 AV，**A2PY 使用 `--check a2py`**。四端重放及部分选择的退出码见[执行指南](../guides/m3-wave3-language-execution.md#case)。
+
+**T-01 · 先交两个能被下游复用的小样本。** 在 `crates/av/tests/cases/module_packages_960.rs` 从 `input`、`four_end_inputs`、`packages_960_isolation_rejections_and_repair` 找多文件输入和修复后重编的写法。第一份给 1364、1367，列出入口、每个虚拟文件的包名、模块名、版本、别名及预期。第二份给 1368，保留 `av.parity.1124.json-csv-packages` 的 `main.at` 与 `model.at`、原 recipe、首条诊断或实跑值。交接可写在 §9，不需要复制整套源码。
+
+**T-02 · 拆开包身份、导入可见性和全局状态。**
+
+1. 从 `11_modules/imports-globals.case.ad` 读 `same-module-name-in-two-packages` 的文件布局。先另建无全局状态的 Rust 测试输入。两个包都提供 `values.answer`，分别返回 4、2，入口用两个不同别名计算 `10 * a() + b()`。声明和依赖原顺序得 42，倒换文件枚举顺序仍得 42，仅交换两个别名绑定得 24。
+2. 先保留同名方法与相同调用，再仅将其中一个改成私有，验证直接引用及经 facade 转发的错误。删除真正定义触发 missing，补回后原上下文应恢复。分别核 `source.module-private`、`source.module-missing`、`source.module-cycle`，不要和 1367 的 `source.module-init-cycle` 混淆。
+3. 若枚举顺序改变结果，先查 `crates/core/src/source/packages/binding.rs` 的 `unit_key`、`fn_symbol` 与重导出目标。若前端身份正确而只有某一端结果不同，再查该端符号和实际调用。只在单端失败时保留另外几端的有效输出。
+
+**T-03 · D-1347-01 两个现象分开判。** 同一份被调单元逐步扩展，固定返回值与实参内容，只改表内一项。检查调用前的实际元素类型、形参类型和参数位置。
+
+| 对照 | 保持不变 | 改动与结论 |
+|---|---|---|
+| 单个导出 → 两个导出 | 同一个已成功的 int 调用 | 新增参数类型为 byte 列表、但本次并未调用的函数。若原调用不再链接，优先查导出签名集合和元素类型映射 |
+| 单文件 → 跨模块 | 同一对具体函数，先各自单独验证 | 保留实际调用并移动定义位置，再分别用 `[]T`、`List<T>`。仅跨包失败时检查导出与导入后的类型身份 |
+| 显式 byte → 推断字面量 | 调用位置和 byte 形参 | 用已核准的显式 byte 输入、未定型字面量、明确错误的 int 列表逐一测试。先记录实际定型，再按 §10 裁定。若首诊只有 `expected list, found list`，同时记录双方元素类型和源码位置 |
+| 列表 → 只读切片 | 相同元素及底层数据 | 只在前一行有效类型上增加 Slice 对照。纯列表已能触发的差异保留在包绑定行 |
+
+**T-04 · D-1347-02 先找原始失败层。** 从 `stdlib/ace/std/json_auto.at` 的 `pub spec JsonEncodable`，追到 `crates/core/src/source/packages/stdlib.rs` 的 `auto_json_source` 和 `AUTO_JSON_NAMES`。接着看 `packages/binding.rs` 中 `Faces::Auto` 对 `std::json` 的 `Target::Spec` 分支，最后再看 `json_encode_synth.rs`。单文件嫁接通过并不能证明工程路径通过。
+
+- 原包按 1124 的路径显式导入，读回 `sku-9` 和数量 3，CSV、TSV 的原判据全部保留。AV、AC、A2R、A2PY 分别读报告。A2R/A2PY 的程序值 42 可以由输出承载，按各自原 oracle 判定。
+- 用自己的普通包声明同名私有 spec，去掉或加回公开修饰。若只有 std 能通过，核真实来源和可见性。若用户私有声明也能跨包导入，检查是否把特例扩散到了所有同名项。
+- 旧债若无法重现，记录原例源码和工具身份、四端逐项结果及近邻负控，不为制造代码变更添加多余特判。若只在 23_stdlib 的数据行为失败，将最小输入交 1368，保留本案的工程回验。
+
+定向先用 `cargo t ace-av --prepare-only` 与 `cargo t ace-av --test-name module_packages_960 --out "$P/packages"`。最终在 §9 按“包键、双暴露、字面量、1124 四端、文件交回”分别写出结论，注明 `packages/binding.rs` 的可接收提交。
+
 ### 规范增量
 
 下列为拟交付增量。复审按实际变更核对文档路径和影响字段，同一规范分段接续，实跑数字留在本计划。
