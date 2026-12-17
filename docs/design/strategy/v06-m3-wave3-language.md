@@ -1,6 +1,6 @@
 # v0.6 M3 · Wave 3 语言线实施路线
 
-2026-12-17 · r4 · [M3 总表](v06-m3-delivery-roadmap.md#wave-3) · [W3 联合排期与下游输入](v06-m3-wave3.md#language) · [Design 78 §9](../78-v06-aace-and-product-architecture.md#m3-wave3-language) · [上一波](v06-m3-wave2.md#language)
+2026-12-17 · r5 · [M3 总表](v06-m3-delivery-roadmap.md#wave-3) · [W3 联合排期与下游输入](v06-m3-wave3.md#language) · [Design 78 §9](../78-v06-aace-and-product-architecture.md#m3-wave3-language) · [上一波](v06-m3-wave2.md#language)
 
 **进度**　2026-12-17：**Wave 3 语言线 8/8 全部已交付归档**——A06a（1362，交付 `8dba699e55` / 合入 `2ca8446686`）、A06b（1363，交付 `c3dffdbd20` / 合入 `44ef4ac473`）、A06c（1364，交付 `fcaae470f6` / 合入 `936b871867`）、A06d（1365，交付 `81242f3fda` / 合入 `d8b7f4774c`）、A07a（1366，交付 `52bf4d40bf` / 合入 `13806d3e0f`）、A07b（1367，交付 `7e85c42a02` / 合入 `30fced07f9`）、A07c（1368，交付 `48efc88777` / 合入 `7fdf01cae9`）与 A07d（1369，交付 `b7ee185bbf` / 合入 `607ec937fa`）；规范 [language-parity](../../specs/auto-av/language-parity.md)、[closure-environments](../../specs/auto-av/closure-environments.md)、[source-query-integration](../../specs/auto-cte/source-query-integration.md)、[m2-stdlib-data](../../specs/ace-migration/m2-stdlib-data.md)、[m2-stdlib-io](../../specs/ace-migration/m2-stdlib-io.md)、[m2-stdlib-network](../../specs/ace-migration/m2-stdlib-network.md) 与 [语言矩阵](../../specs/auto-test-case/language-feature-matrix.md) 已同步。外仓余下 B06、B07、D04、C02、C03 按各仓依赖推进；语言单项通过不签收应用、镜像或 M3。
 
@@ -21,20 +21,20 @@
 | <a id="a07c"></a>A07c · ✅ 已归档 | [1368 公开标准库与 JSON、CSV](../../plans/archive/1368-m3-stdlib-surface-and-json-csv.md)（交付 `48efc88777` / 合入 `7fdf01cae9`） | `stdlib.rs` `139` 项 + `adapter.rs` `2` 项嫁接双向对账、3 项清单负控、`54` 旧 ID 守恒、`json-csv.case.ad` 11 例四端全过与 UTF-8 字节预算/恢复 | 已交三行模块清单给 1369、覆盖差集与 `D-1368-01` 给 A08/A09 |
 | <a id="a07d"></a>A07d · ✅ 已归档 | [1369 文件和网络的平台行为](../../plans/archive/1369-m3-stdlib-file-and-network-parity.md)（交付 `b7ee185bbf` / 合入 `607ec937fa`） | Windows AV/AC PE/A2R/A2PY 四端文件 NUL 6B 回读、empty vs missing、`replace_atomic` 保旧、回环 HTTP 9 场景与 `host.unauthorized` 恢复 | 已向 A09 与平台负责人交四端实证与 Linux/WSL 排除口径（语言区 8/8 全部已闭合归档） |
 
-## 2. 按交接结果安排余下六案
+## 2. 后六案的阶段交接记录
 
-接手时先读[执行指南](../../guides/m3-wave3-language-execution.md)与对应计划 §5、§6。1362 的签名和递归、1363 的默认参数和共享捕获已交付。计划在执行时沿用原树和已完成证据，尚未实施的计划按下表分批进入。
+1362、1363 之后的六案均已归档，保留原[执行指南](../../guides/m3-wave3-language-execution.md)供重放。后续按 [W4/W5 排期](v06-m3-wave45.md)接收。
 
 | 计划 | 第一项独立工作 | 等到什么再做下一步 | 交出去的结果 |
 |---|---|---|---|
 | 1364 · ✅ 已归档 | 多形参单槽/多遵从/继承 bound 与逐项缺失反例全部闭合；实现 `fcaae470f6` / 合入 `936b871867` | 独立复审 final pass；三端 27/27 PASS、AV 全组 741/741 重放 PASS，原负控/具名债务与排除保留 | 约束组合、实例身份/缓存隔离与显式分派记录已交下游 |
 | 1366 · ✅ 已归档 | 同名双包 `unit_key`/`fn_symbol`、间接重导出归因、显式 `[]byte` 字面量定型与 `1124` 四端闭合 | 合入提交 `13806d3e0f`（关闭 `D-1347-01`/`02`，移除 `Target::Spec` 旁路） | 包键（`one::values`/`p3_onem6_values_val`）与四端工程基线已交 1364、1367、1368 |
 | 1365 · ✅ 已归档 | 同服务 A→B→C→D→E 恢复、`#if` 未选/选中含 IO 调用分支、UTF-8 偏移定位与五类预算/域负控实跑通过 | 合入提交 `d8b7f4774c`（`plan1365_ct_recovery` 4/4 + `plan966_ct_product` + 4 车道 + `source-cte-936` 14/14） | 选中分支隔离、五类拒绝位置、同服务恢复及最小复现已交 A09 |
-| 1368 · 可独立启动 | 先列 file、path、httpclient 三行给 1369，再核 54 条原 ID 和数据样本 | 跨包 JSON 复验接 1366 的原工程和可见性结论 | 给 1369 实现与消费者入口，给 A09 差集及实跑范围 |
+| 1368 · ✅ 已归档 | 先列 file、path、httpclient 三行给 1369，再核 54 条原 ID 和数据样本 | 跨包 JSON 复验接 1366 的原工程和可见性结论 | 给 1369 实现与消费者入口，给 A09 差集及实跑范围 |
 | 1367 · ✅ 已归档 | `packages_1367_*`（3/3）、69 格守恒双负控、冻结组（`ace-source`/`ace-av`）与 4 车道全部实跑通过 | 合入提交 `30fced07f9`（13 条 AC 跳过保留 `D-1144-01`/`1262`，9 条 A2R 未声明保持 1262 边界） | 失败回滚、回填复现与 69 格台账已交 A08、A09 |
-| 1369 · 可先备夹具 | 熟悉 1064 和 1184 的临时路径、回环端口及关闭机制 | 接 1368 T-01 三个模块暴露范围后冻结平台表，无需等待 JSON 验完 | 独立磁盘回读、服务端观察、错误阶段和清理结果 |
+| 1369 · ✅ 已归档 | 熟悉 1064 和 1184 的临时路径、回环端口及关闭机制 | 接 1368 T-01 三个模块暴露范围后冻结平台表，无需等待 JSON 验完 | 独立磁盘回读、服务端观察、错误阶段和清理结果 |
 
-**调度建议**　先保护 1364、1366 的在途工作。若增加执行者，优先 1365 和 1368。1367、1369 分别接包键和模块清单。机器负载高时先做输入、负控和只读对账，把完整组安排到空闲窗口。每案写清接收的提交或具体样本、仍需等的输入以及下一条可执行任务。
+**交接结果**　1366 的包键已交 1364 和 1367。1368 的模块清单已交 1369。A08 消费最小样本，A09 按采用版本重算适用性。
 
 ## 3. 共享文件与合入
 
@@ -61,6 +61,6 @@
 
 **验证窗口**　开发先复现具名反例，按修改层补完整职责组。独立复审查真实生产者和消费者。合入前在冻结提交核受影响并集，同身份、同输入的有效证据可复用。三端公共组、四端旧债复验以及其他 Agent 的批量任务错峰。保留 [Q0/Q1 预算与用法](../../guides/q0-test-cost.md)。不把每份草案变成一次 `cargo t all`。按实际交付编号、里程碑与批量台账判断触发条件。
 
-**A06b 交付后的当前分母**　2026-12-17 在交付提交 `c3dffdbd20` 复算：47 个作者 Case 文件、800 个唯一 Case、3033 条声明检查（AV RUN 732、直接 AC RUN 617、A2R RUN 649；PLAN-1362 与 1363 各增 14 Case / +42 RUN）。`case-av-language-parity` 730 PASS / 2 ERROR / 346 SKIP / 1955 未选，`case-ac-language-parity` 617 PASS / 346 SKIP / 2070 未选，`case-a2r-language-parity` 649 PASS / 346 SKIP / 2038 未选；两条 AV ERROR 仍为既有 PyTorch 墙钟项，空闲隔离重放均 PASS（2.003 / 2.607s），横幅 FAIL 保留。默认/命名求值、同步借用/逃逸、高阶环境隔离、owned-text 成功/失败释放与共享可变标量（含 A2R bool 自引用 RHS 修复）三端/允许面均有最终实测；A2R owned-Borrow debt 与直接 AC Shared/Borrow 有限域拒绝不放宽。归档、复审、首红与清理证据见 [1363 §9](../../plans/archive/1363-m3-call-defaults-and-closures.md#9-复审记录)。
+**A06b 交付时的历史分母**　2026-12-17 在交付提交 `c3dffdbd20` 复算：47 个作者 Case 文件、800 个唯一 Case、3033 条声明检查（AV RUN 732、直接 AC RUN 617、A2R RUN 649；PLAN-1362 与 1363 各增 14 Case / +42 RUN）。`case-av-language-parity` 730 PASS / 2 ERROR / 346 SKIP / 1955 未选，`case-ac-language-parity` 617 PASS / 346 SKIP / 2070 未选，`case-a2r-language-parity` 649 PASS / 346 SKIP / 2038 未选；两条 AV ERROR 仍为既有 PyTorch 墙钟项，空闲隔离重放均 PASS（2.003 / 2.607s），横幅 FAIL 保留。默认/命名求值、同步借用/逃逸、高阶环境隔离、owned-text 成功/失败释放与共享可变标量（含 A2R bool 自引用 RHS 修复）三端/允许面均有最终实测；A2R owned-Borrow debt 与直接 AC Shared/Borrow 有限域拒绝不放宽。归档、复审、首红与清理证据见 [1363 §9](../../plans/archive/1363-m3-call-defaults-and-closures.md#9-复审记录)。
 
 **交出条件**　A06 与 A07 分别要求各自四案的承诺内失败闭合、已批准差异和未执行项有来源、实际消费者及采用提交可追溯。A08 接受泛型、同步捕获和资源失败的对照。A09 在同一候选复验三端与 AAC 增量。普通调用暴露的语言回归留在 M3，独属 AGE 事件的扩展交 M4。既有 931 金样漂移和 AV 的 Python 超时若在本轮遇到，逐项保留原结果并交原责任方，不扩大跳过。

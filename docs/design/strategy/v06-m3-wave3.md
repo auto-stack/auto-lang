@@ -1,12 +1,12 @@
 # v0.6 M3 · Wave 3 联合排期与验收
 
-2026-12-17 · r2 · [M3 总表](v06-m3-delivery-roadmap.md#wave-3) · [语言线 1362～1369](v06-m3-wave3-language.md) · [W2 交接](v06-m3-wave2.md) · [Design 78 §9](../78-v06-aace-and-product-architecture.md#m3-wave3-language)
+2026-12-17 · r3 · [M3 总表](v06-m3-delivery-roadmap.md#wave-3) · [语言线 1362～1369](v06-m3-wave3-language.md) · [W2 交接](v06-m3-wave2.md) · [Design 78 §9](../78-v06-aace-and-product-architecture.md#m3-wave3-language)
 
-**本波交付**　语言线完成八项组合验证。桌面和应用线在同一候选上证明 Counter 与 Notes 既能从源码调试，也能从只读安装目录直接运行。共 13 项。下文是跨仓协作建议，五项外仓工作沿用 B06、B07、D04、C02、C03 代号，实施状态和正式编号由责任仓维护。本轮只做分析和规划，未改变各仓执行状态。
+**本波交付**　语言线完成八项组合验证。桌面和应用线在同一候选上证明 Counter 与 Notes 既能从源码调试，也能从只读安装目录直接运行。共 13 项。下文是跨仓协作建议，五项外仓工作沿用 B06、B07、D04、C02、C03 代号，实施状态和正式编号由责任仓维护。语言八案已归档，接续[W4/W5 联合排期](v06-m3-wave45.md)。
 
 ## 1. 可以立即开始的工作
 
-W2 已归档，1362、1363 已交付。语言线按[剩余六案](v06-m3-wave3-language.md)和[执行指南](../../guides/m3-wave3-language-execution.md)继续。平台线先核 B02～B05 的采用版本与真实输入。应用线应提前核对 Notes 的依赖、服务和数据目录。**D04 需要的是可打包的 Notes 候选，C03 最终验收需要的是 D04 的安装件。** 把候选准备放在镜像前，安装验证放在镜像后，可避免两项相互等待。
+W2 已归档，语言线 1362～1369 全部交付。B06 见 [UI-261](../../../../auto-ui/docs/plans/261-m3-desktop-input-and-file-services.md)。下表保留原语言协作顺序供回溯。平台线先核 B02～B05 的采用版本与真实输入。应用线应提前核对 Notes 的依赖、服务和数据目录。**D04 需要的是可打包的 Notes 候选，C03 最终验收需要的是 D04 的安装件。** 把候选准备放在镜像前，安装验证放在镜像后，可避免两项相互等待。
 
 | 顺序 | 语言团队 | 平台与应用团队 | 下一步所需结果 |
 |---|---|---|---|
@@ -27,7 +27,7 @@ W2 已归档，1362、1363 已交付。语言线按[剩余六案](v06-m3-wave3-l
 |---|---|---|
 | [1362](../../plans/archive/1362-m3-scope-return-and-recursion.md) | 显式、推导、无解三类签名，阶乘与奇偶互递归的值和原始位置 | 1363 分离签名与参数绑定错误，1364 比较普通调用和具体实例 |
 | [1366](../../plans/archive/1366-m3-package-identity-and-visibility.md) | 同名异包、私有重导出、双元素类型、1124 原包的四端结果。记录实际装配和首次差异 | 1364 接类型身份，1367 接初始化前的包图，1368 只处理数据层。Notes 导入失败先提取最小包 |
-| [1365](../../plans/1365-m3-comptime-diagnostics-and-budgets.md) | 1091 选中分支、能力撤销、恢复的连续请求，区分装配和求值错误 | 无需等泛型扩展。若新增具体实例，接 1364 后增量复验 |
+| [1365](../../plans/archive/1365-m3-comptime-diagnostics-and-budgets.md) | 1091 选中分支、能力撤销、恢复的连续请求，区分装配和求值错误 | 无需等泛型扩展。若新增具体实例，接 1364 后增量复验 |
 | [1368](../../plans/archive/1368-m3-stdlib-surface-and-json-csv.md) | 公开名、实际实现、适用平台、消费者四列映射。先交 file、path、httpclient，保留旧义务来源 | 1369 可开始文件与回环验证。Notes 对象序列化异常先区分导入、schema 和存储 |
 | [1363](../../plans/archive/1363-m3-call-defaults-and-closures.md)、[1364](../../plans/archive/1364-m3-generic-constraint-composition.md) | 参数求值次数、同步捕获、约束与分派的合法及非法输入 | 给 A08 复用同步对照。普通函数差异在 M3 修复，AGE 事件专属扩展交 M4 |
 | [1367](../../plans/archive/1367-m3-global-initialization-and-ownership.md)、[1369](../../plans/archive/1369-m3-stdlib-file-and-network-parity.md) | 初始化顺序、未发布失败代、磁盘与对端观察、资源收尾 | A09 按实际平台与适用性复验。应用保存失败要先辨认所用存储和服务，不能只凭错误文本归给标准库 |
