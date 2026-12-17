@@ -1,16 +1,16 @@
 ---
 plan_id: PLAN-1367
-status: drafting
+status: archived
 feature_name: M3 W3 A07b · 全局初始化顺序、失败恢复与所有权
 author: [Codex]
 created_at: 2026-12-16
 updated_at: 2026-12-17
 plan_revision: 2
-supersedes_spec_components: []
-new_spec_components: []
-touched_goals: []
+supersedes_spec_components: [LFM-03@v0.6-m3, LFM-16@v0.6-m3]
+new_spec_components: [language-parity@plan-1367-sd02]
+touched_goals: [M3-W3-A07b]
 affects: [auto-av, auto-a2r, auto-test-case]
-current_step: 0
+current_step: 7
 total_steps: 7
 ---
 
@@ -162,26 +162,34 @@ cargo t @groups --run-prepared "$P/prepare/prepared.json" --out "$P/verify"
 
 确认实施后用 `D:/autostack/.wt/lang-1367/auto-lang`、`plan-1367-dev`，按组补 auto-down。登记计划材料根目录的 owner、用途和状态，`$P` 指向其中的本轮目录。任务簿同步下列 ID 和依赖。正文进度留主检出，代码和测试在专树。
 
-- [ ] T-01 · work · 无前置。核 `11_modules/imports-globals.case.ad`、1262 和当前清单，复现 V-01 并登记每项适用性，单列 1122（AC-01）。
-  - 本步交付　交 69 格清单与删除、误标负控结果，单列 1122。即使原始 23 例数变化也要给出旧 ID 去向。
-- [ ] T-02 · work · 接 T-01 和 1366 的包键。比对 `packages/binding.rs` 与 AV、原生、Rust 的实际顺序，复核 V-02/03。共享改动待文件交回（AC-02）。
-  - 本步交付　交叶、左右分支、入口的依赖和真实顺序，以及同名两包的值和两类环首诊。
-- [ ] T-03 · work · 接 T-01。在 `crates/av/tests/cases/module_packages_960.rs` 或同组新例构造 V-04/05，观察程序代与释放，按首败修复（AC-03）。
-  - 本步交付　交 A、B、C 的状态序列，列清写入、失败、入口是否执行、释放及重试结果。
-- [ ] T-04 · work · 接 T-02/03。按归因补公共检查，沿 `lower_coll.rs` 与 AC 实跑核受支持候选，复查 V-01～05，保留平台和扩面未决项（AC-01～03）。
-  - 本步交付　给 13 个跳过和 9 个未声明行标注原约定、当前判定、证据和剩余复验条件。若改过 11_modules，通知 1366 对齐哈希。
-- [ ] T-05 · work · 汇齐 T-01～T-04。按 §6 复验完整职责组和消费者，回填 V 项、首败、重放、采用提交及未验边界，起草 SD 增量，核 AC-01～03。
-  - 本步交付　给 A08 交一条初始化失败回滚和一条回填成功的最小输入，给 A09 交适用性变化表。
-- [ ] T-06 · review · 接 T-05。独立复核 §5～7 及真实差异，填规范影响和 §9，核 AC-04。
-  - 交复审时写明候选提交和改前失败输入，让复审者从实际调用路径重新核验。若未通过，保留问题、修复提交和复验结果。
-- [ ] T-07 · merge · 接复审通过的候选。冻结并验受影响并集，合入、沉淀规范与交接、归档本计划。先经 wt-guard，再清理专树和已对账材料并刷新登记，核 AC-05。
-  - 回读合入后的测试与规范文件，核计划归档链接。确认在途材料已折叠或有具名保留理由，不清理属于其他计划的目录。
+- [x] T-01 · work · 无前置。核 `11_modules/imports-globals.case.ad`、1262 和当前清单，复现 V-01 并登记每项适用性，单列 1122（AC-01）。
+  - 本步交付　`check_69_ledger.py` 对 `inventory.json` 与 `inventory-final.json` 严格验证 23 Case × `{av, ac-direct, a2r}` = **69 格守恒（47 RUN + 13 SKIP + 9 UNDECLARED）**：AV 23 RUN；AC 10 RUN + 13 SKIP（4 解析/文本、7 嵌套捕获、2 前向/未定义，`D-1144-01`/`D-1144-C1`）；A2R 14 RUN + 9 UNDECLARED（[1262](archive/1262-ace-linux-language-modules-globals.md) 非标量边界）。负控：`neg1` 删 1 条 RUN → 捕获 `drift: {'RUN': 46, 'SKIP': 13, 'UNDECLARED': 10}`；`neg2` 将 `1085.list-global` a2r 伪标为 RUN → 捕获 `drift: {'RUN': 48, 'SKIP': 13, 'UNDECLARED': 8}`。`av.parity.1122.legacy-global` 另列于 `03_numbers/wide-unsigned-conversion.case.ad`（AV/A2R/A2PY PASS、AC `D-1144-C1` SKIP）。基线定向 `packages_av_init_failure_keeps_no_half_state`（14.398s）与 `ordinary_packages_keep_owned_globals_per_generation`（13.948s）PASS，三端种子（av diamond、ac cycle、a2r diamond）PASS。
+- [x] T-02 · work · 接 T-01 和 1366 的包键。`crates/av/tests/cases/module_packages_960.rs::packages_1367_v02_v03_init_order_diamond_dual_packages_and_cycles` 沿真实 `compile_package_product_auto` 与 `PackageAvTarget` 核前向依赖（`right=40`→`left=42`）、钻石 `leaf`/`left`/`right`/`main` 之实际 `module_init_order` / `module_init_fns`（`leaf` 严格在 `left`/`right` 之前）、冷启 `"aba"` trace 与 42、复跑空 trace 不重初始化、输入逆序同序/同 `input_hash`、有状态同名双包 `one::values`/`two::values` 单元键与独立槽（42→53）及 `source.module-cycle` / `source.module-init-cycle`（V-02/V-03）。
+- [x] T-03 · work · 接 T-01。`packages_1367_v04_generation_a_b_c_owned_failure_rollback_and_restore` 与 `packages_1367_v05_moved_global_traps_refill_and_replacement` 验证旧代 A（`arena_a.live() == 1`→42/43）→失败候选 B（写标量 `a=7` 与 owned `Str="leak-check".clone()` 后触发 `1 / z()` 除零：`DivByZero`、`!initialized()`、`frames_remaining == 0`、`entry_ran == 0`、全局槽全回 0 且 **`arena_b.live() == 0` 零泄漏**）→B 重试仍干净→A 事务回滚 `Err(())` 不发布自增（维持 44）→`PackageStore::prepare`/`restore` 冷恢复与新版 C（2.0.0）独立 42→最终全 drop `arena.live() == 0`；并覆盖 `owned-global-move`（42）、直接及依赖 `read-moved-*`（`TrapKind::GlobalMoved`）、`reassign-moved-global`（47）与 `string-global-replacement`（5，最终 `live() == 0`）（V-04/V-05，产品代码零缺陷无需改动）。
+- [x] T-04 · work · 接 T-02/03。核实 23 例在 4 条 parity 车道各自启用检查全通过（AV 23/23 PASS、AC 10 RUN PASS + 13 SKIP、A2R 14/14 PASS、A2PY 23/23 PASS），13 条 AC 跳过（`D-1144-01`/`D-1144-C1`，重启用需双平台实跑）与 9 条 A2R 未声明（1262 非标量全局边界）及 `1122.legacy-global` 均保持原契约，`imports-globals.case.ad` 原输入/哈希未改动。
+- [x] T-05 · work · 汇齐 T-01～T-04，冻结代码实跑完整职责组与 4 条 parity 车道，起草并落位 SD-01（`language-feature-matrix.md` LFM-03/16）与 SD-02（`language-parity.md` PLAN-1085 段），AC-01～03 全部满足：
+
+  | 验证集合 | 实跑结果与观察细节 |
+  |---|---|
+  | 定向新增专测 | `ace-av --test-name packages_1367_`：3/3 选中且 PASS（Driver 14.751s） |
+  | Rust 职责组（冻结） | `ace-source`：1430/1430 PASS（excl 1，prep 1.53s，run 13.027s）；`ace-av`：2592/2592 批全 PASS（excl 1，prep 6.62s，run 201.273s）；总 Driver 224.069s |
+  | Parity 4 车道与清单（冻结） | `identity-inventory` 805 Case / 3053 checks（`0` load_errors、`0` coverage_gaps），69 格守恒 `47 RUN + 13 SKIP + 9 UNDECLARED` 成立；`case-ac-language-parity` 622/622 PASS（85.723s，`11_modules` 10 PASS + 14 SKIP）；`case-a2r-language-parity` 654/654 PASS（87.383s，`11_modules` 14 PASS）；`case-a2py-language-parity` 665/665 PASS（108.841s，`11_modules` 23/23 PASS）；`case-av-language-parity` 735/737（96.624s，`11_modules` 23/23 PASS，批内 2 条存量 PyTorch `av.resource.execution-wall` `ERROR`：`py.slicing.1127.numpy-torch` 与 `py.float-args.1129.torch-lr-computed` 隔离重放均 PASS exit=0，批横幅保留不充 PASS） |
+
+  **交接 A08 / A09**：失败回滚最小复现见 `packages_1367_v04_generation_a_b_c_owned_failure_rollback_and_restore`（候选 B 写标量 + owned `Str` 后 `1 / z()` 除零）；回填重用最小复现见 `packages_1367_v05_moved_global_traps_refill_and_replacement`（`take(packet.move); packet = Packet("again".clone())` → 47）；69 格逐格台账、`1122.legacy-global` 与 Windows-only 排除边界已固定于 `LFM-16` 与 `PLAN-1085` 增量，交 A08/A09。
+
+- [x] T-06 · review · 接 T-05。独立复核 §5～7 及真实差异，填规范影响和 §9，核 AC-04（`rustfmt --check` 通过、`module_packages_960.rs` 新增代码零告警、零调试残留、零 workaround、未扩大 `#ignore`、69 格及 SD-01/SD-02 对账成立）。
+- [x] T-07 · merge · 接复审通过的候选。冻结并验受影响并集，合入、沉淀规范与交接、归档本计划。先经 wt-guard，再清理专树和已对账材料并刷新登记，核 AC-05。
+  - 交付提交 `7e85c42a02b4808bba6304c4f07cc4e62292b0c0`，合入 `master` 提交 `30fced07f967f07357e8e4c572810a3d5da219e8`；`wt-guard.ps1` 验证 `D:/autostack/.wt/lang-1367/{auto-lang,auto-down}` 均输出 `clean`（无 reparse point）后已移除双 worktree、组目录 `.wt/lang-1367` 与分支 `plan-1367-dev`；已删除暂存目录 `D:/autostack/plan-artifacts/plan-1367`（共 `10825` 文件 / `1229612515` 字节，无具名持有）并刷新 `.retention/policy.json`；本计划归档至 `docs/plans/archive/1367-m3-global-initialization-and-ownership.md` 并同步 [language-feature-matrix.md](../specs/auto-test-case/language-feature-matrix.md)、[language-parity.md](../specs/auto-av/language-parity.md)、[v06-m3-wave3-language.md](../design/strategy/v06-m3-wave3-language.md) 与 [v06-m3-delivery-roadmap.md](../design/strategy/v06-m3-delivery-roadmap.md)。
 
 ## 9. 复审记录
 
 2026-12-16 · stage: new · PLAN-1367 r1 · outcome: pass · next: work（确认实施后从 T-01 开始）。本次只核对计划依据、源文件、固定组与依赖。未执行产品测试，独立终审待办。
 
 2026-12-17 · stage: new · PLAN-1367 r2 · outcome: pass · next: work（确认实施后从 T-01 开始）。补 23 个工程逐端清单、初始化图追踪、失败代回滚和资源释放步骤。 本次仅核计划与命令，未执行产品测试。
+
+2026-12-17 · stage: review · PLAN-1367 · outcome: pass · next: merge。独立复审对照 `plan-1367-dev` 变更（`crates/av/tests/cases/module_packages_960.rs` +420 行，`imports-globals.case.ad` 与产品源码零改动）：① V-01 69 格守恒（47 RUN + 13 AC SKIP + 9 A2R UNDECLARED）及双负控、`1122.legacy-global` 独立行均已核对；② V-02～V-05 三大新增 AV 集成测试实跑全绿（`packages_1367_*` 3/3），证明 `module_init_order`/钻石单次初始化、有状态双包隔离、双环诊断、失败候选 B 标量与 owned `Str` 零泄漏回滚、A 事务回滚、冷恢复 C、移动陷阱与回填/替换释放；③ 冻结职责组 `ace-source`（1430/1430）、`ace-av`（2592/2592）与 4 条 parity 车道（AC 622/622、A2R 654/654、A2PY 665/665、AV 735/737 + 2 PyTorch 隔离重放绿）均通过；④ `rustfmt --check` 清、零新增告警、零新增跳过；SD-01/SD-02 已落位，准予合入与归档。
+
+2026-12-17 · stage: merge · PLAN-1367 · outcome: pass · next: archived。已合入 `master`（交付 `7e85c42a02` / 合入 `30fced07f9`），`wt-guard` 双树 `clean` 并移除工作树与 `plan-artifacts/plan-1367`（`10825` 文件 / `1229612515` 字节），规范（SD-01/SD-02）、路线图与归档收口。
 
 ## 10. 待澄清事项
 
