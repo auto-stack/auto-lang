@@ -1,6 +1,8 @@
-# Auto v0.6 Roadmap · M1～M13
+# Auto v0.6 Roadmap · M1～M13 与并行里程碑 M3.5
 
 **2026-12-13 联合版本决策。** v0.6 在 M13 后联合验收。[M2 Windows 联合验收](#v06-m2-tag-gate)已完成。Q1 已收尾，按 [M3 分波路线](design/strategy/v06-m3-delivery-roadmap.md)推进语言稳定化与 Aunix 交付。接续 [M4～M13](#joint-m4-m13)，其中 M6 强化 Rust FFI，M7 完成自举，M8 才切换主力。见[整体设计](design/78-v06-aace-and-product-architecture.md)和[在途计划核查](v06-plan-impact-2026-12-13.md)。
+
+**2026-12-17 更新。** [M3.5](#v06-m35) 与 M3 并行。以 DGX Spark 为 Linux 日常开发目标，Aunix 负责 x86-64 目标兼容、发行集成与最终验收。Windows 保留原生产品和备用交叉构建。
 
 **M3-A 内存安全专项。** 按[内存长期路线](design/strategy/auto-memory-roadmap.md)验收 P0 所有权与 P1 确定性回收，结果回填语言矩阵。后续按[整体设计第六节](design/78-v06-aace-and-product-architecture.md#safety-amp)在 FFI、自举、主力切换及并发场景复验。P2 另行评审。
 
@@ -34,11 +36,12 @@
 - **v0.6-M1** 汇合拆分与重构 M1、ACE M1 与 AGE M1。拆分路线 1006/989/1015 已归档，本地已有 `v0.6-ACE-M1`、`v0.6-AGE-M1` 两个独立标签。联合标签按最终跨仓清单和适用回归证据核定。013 静态生成 AddTodo 按原裁定进入 M2 补证。[M1 收口记录](plans/reports/split-refactor-m1-closeout-2026-11-12.md)
 - **[v0.6-M2](#v06-m2-tag-gate)** 完成 ACE/AGE 替换，仅在 Windows 签收产品、安装与恢复、三后端共同语义和旧链退役。已完成 Windows 联合验收。
 - **[v0.6-M3](#v06-m3)** 以 Linux 支持和 Aunix 发行交付为主，扩大应用覆盖，同期推进 ACE 语言稳定化。
+- **[v0.6-M3.5](#v06-m35)** 原生 Linux 开发、ARM64 三端、双窗口后端与跨架构交付。
 - **[M4～M6](#joint-m4-m13)** 统一前端、整理工程边界，验收双向 Rust FFI。
 - **M7～M8** 先实现 AAC、AAV、AA2R 并自举，再接管产品和冻结手写 RACE 主体。
 - **M9～M13** 在 Auto 主体上交付类型、元编程、协程、调度和 IPC。[正式 v0.6](#v06-joint-acceptance) 在 M13 后同版联验。
 
-本页 M1～M13 为跨仓联合里程碑。ACE、AGE、发行版等各自的阶段编号和已有标签保持原义。Aunix 指本路线的 Linux 发行版，既有计划与仓库链接沿用 Autonix 名称。
+本页 M1～M13 及并行 M3.5 为跨仓联合里程碑，M4～M13 维持原编号。ACE、AGE、发行版等各自的阶段编号和已有标签保持原义。Aunix 指本路线的 Linux 发行版，既有计划与仓库链接沿用 Autonix 名称。
 
 <a id="v06-m2-tag-gate"></a>
 
@@ -93,7 +96,7 @@ W1 的 [1352 语言矩阵](plans/archive/1352-m3-language-feature-matrix.md)、[
 | 并行方向 | 责任仓 | 首批计划建议 | 验收依据 |
 |---|---|---|---|
 | M3-A 语言稳定化 | auto-lang | 以[旧测试台账](specs/ace-migration/legacy-test-triage.md)为起点，建立语言能力、旧行为、新用例和后端支持矩阵，再按缺口拆修复计划 | 每项承诺可追溯到规范、正反例、执行终态和适用后端。公共语义复验 AV、AC、A2R |
-| M3-B Linux 平台支持 | auto-ui | 从 COSMIC／Wayland 的独立窗和 RQHost 扩展到字体、输入法、剪贴板、拖放、文件对话框、媒体、终端与图形加速 | 按承诺的 AV 开发和 A2R 发布模式，在目标系统验证真实输入、宿主操作、渲染和资源回收 |
+| M3-B Linux 平台支持 | auto-ui | 与 M3.5 协同，Spark 先验开发路径。Aunix 从 COSMIC／Wayland 的独立窗和 RQHost 扩展到字体、输入法、剪贴板、拖放、文件对话框、媒体、终端与图形加速 | 按承诺的 AV 开发和 A2R 发布模式，在目标系统验证真实输入、宿主操作、渲染和资源回收 |
 | M3-C 应用移植与强化 | auto-os、各 App 仓 | 按[基础能力盘点](../../auto-os/docs/research/apps/basic-capability-audit-20261029.md)核定发行清单。沿用 Counter、Notes，优先评估 Explorer、AutoTerm、Launcher、Settings，再分批纳入编辑、阅读、多媒体和系统工具 | 每个应用先通过基础必要功能，再验安装、核心业务、数据持久化、重开及故障恢复。记录支持的部署方式 |
 | M3-D Aunix 发行 | auto-os-distro、auto-os | 从 ISO 预览重新验证安装，再集成工具链、运行库、桌面宿主与正式应用包，验证软件安装、升级和卸载 | 同版 ISO 和安装后系统可用，支持应用清单与实包一致，系统更新、回滚和故障恢复后复核用户数据与应用 |
 
@@ -110,6 +113,21 @@ W1 的 [1352 语言矩阵](plans/archive/1352-m3-language-feature-matrix.md)、[
 **M3-A 第二批，解决适用后端的语义差异。** 优先核所有权、模块全局与异步。接收 1337 对首次和重复移动的判定，按第一批清单分责任仓修复。1338 只验共享层、AV、直接 AC 和相连宿主。公共所有权语义由 M3-A 另在适用的 A2R 产物上复验。每项比较值、副作用、诊断和清理行为。保留 [1262 已说明的 9 个 A2R 全局边界](plans/archive/1262-ace-linux-language-modules-globals.md)，扩展前先裁定支持范围。涉及 M2 共同承诺的缺陷直接交回 M2 责任计划。
 
 **测试基础设施**由 [Q0 和 Q1](#v06-q0) 在 M3 前独立治理。[1336 实测记录](plans/archive/1336-m2-retirement-tail-and-joint-acceptance.md#parity-receipts)保留为并发与工具成本排查线索。
+
+<a id="v06-m35"></a>
+
+### v0.6-M3.5 · DGX Spark、原生 Linux 与 ARM64
+
+[整体设计 83](design/83-spark-native-linux-and-arm64.md) · [S0～S5 分工和首批计划](design/strategy/v06-m35-delivery-roadmap.md#first) · [原生执行指南](guides/m35-spark-execution.md)
+
+| 阶段 | 采用条件 | 工作迁移 |
+|---|---|---|
+| S0、S1 | 主机与工具实测，AV、A2R 和标准库在 ARM64 上产生真实结果 | Linux 日常构建和回归按通过的组迁入 Spark |
+| S2 | X11 真窗口、独立 RQHost、受检 AV 和 A2R。Aunix 发行保持纯 Wayland | Counter、Notes 起步，随后按仓推进全部 Linux 应用 |
+| S3、S4 | 直接 AC ARM64 发射、链接、运行时、FFI 及两架构对照 | Spark 增加 x86-64 交叉制备。Aunix 同版验证后再按路径切换 |
+| S5 | 核所有 Linux 应用的实际支持、例外、工具、成本和回退结果 | 联合签收 M3.5，向 M4～M8 交付可重用的语料、ABI 和工具链 |
+
+M3 的 50 项及选配范围保持独立。M3.5 按 25 个交付单元排期，首批 Lang-1379～1385 和 UI-263。两边复用样本和准备工具，分别签收。M3 的安装、恢复、x86-64 三端和 Windows 回归不等待 ARM64 全线。S2 可在 S1 可用后先迁移应用，直接 AC 独立推进。Aunix ARM64 发行、ROS2 板卡及后续自举仍按各自审批和验证范围办理。
 
 <a id="joint-m4-m10"></a>
 <a id="joint-m4-m13"></a>
@@ -137,8 +155,8 @@ M3～M5 可提前整理 FFI 使用清单、测试输入和性能基线。M2 的 
 
 ### M13 后 · 正式 v0.6 联合验收
 
-1. 汇合 M1～M13、ROS2 SDK R06-01..12、Linux/Aunix、AGE、AutoUI、AutoOS 与发行应用清单。冻结各仓提交、工具链、ABI、运行库、生成工程、安装物和恢复包身份。
-2. 同版复核 M8 接管后 M9～M13 的增量影响，重放适用的自举、三端、真实产品、系统安装更新与回滚、设备与恢复验证。未变输入可按原条件复用证据。Windows 与专用 Linux 环境分别签收，未运行或缺失不算通过。
+1. 汇合 M1～M13、M3.5 的 ARM64 与双架构结果、ROS2 SDK R06-01..12、Linux/Aunix、AGE、AutoUI、AutoOS 与发行应用清单。冻结各仓提交、工具链、ABI、运行库、生成工程、安装物和恢复包身份。
+2. 同版复核 M8 接管后 M9～M13 的增量影响，重放适用的自举、三端、真实产品、系统安装更新与回滚、设备与恢复验证。未变输入可按原条件复用证据。Windows、Spark 原生 Linux 与专用 Aunix 目标分别签收，未运行或缺失不算通过。
 3. 核所有必验结果与批准范围、独立复审和批量回归。确认发行物无旧引擎或 RACE 主体回退，恢复档可独立取得。满足条件后再按发布流程建立并回读正式标签。
 
 ### M2～M3 基线与 ROS2 并行交付

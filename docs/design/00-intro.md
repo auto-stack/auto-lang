@@ -8,6 +8,8 @@
 
 [M3 Wave 4](78-v06-aace-and-product-architecture.md#m3-wave4)规定取消、关闭、错误和外部回调的所有权。[Wave 5](78-v06-aace-and-product-architecture.md#m3-wave5)定义三端复验与同源比较。[W4/W5 联合排期](strategy/v06-m3-wave45.md)给出各案入口、并行条件和交接次序。
 
+[Design 83 · DGX Spark 与 ARM64 原生 Linux](83-spark-native-linux-and-arm64.md)定义构建宿主、输出目标和执行机，覆盖 AV、A2R、直接 AC、FFI、AutoUI 和应用交付。[M3.5 路线](strategy/v06-m35-delivery-roadmap.md)与 M3 并行，分阶段接手开发与交叉制备。
+
 [Design 81 · Q0 测试成本与一分钟日常回归](81-q0-test-cost-and-daily.md) 定义 M3 前独立专项的计时、覆盖与长期预算。进度见 [Q0 路线](strategy/q0-test-optimization-roadmap.md)。
 
 [Design 80 · 动态数组、借用切片与定长数组](80-array-types-and-slices.md) 定义 `[]T`、`Slice<T>`、`[N]T` 的关系与兼容策略，拟从 [M3-A](../roadmap-v0.6.md#array-types) 分期实施。
