@@ -26,7 +26,7 @@ W2 已归档，1362、1363 已交付。语言线按[剩余六案](v06-m3-wave3-l
 | 责任计划 | 第一份能独立核对的结果 | 下游如何使用 |
 |---|---|---|
 | [1362](../../plans/archive/1362-m3-scope-return-and-recursion.md) | 显式、推导、无解三类签名，阶乘与奇偶互递归的值和原始位置 | 1363 分离签名与参数绑定错误，1364 比较普通调用和具体实例 |
-| [1366](../../plans/1366-m3-package-identity-and-visibility.md) | 同名异包、私有重导出、双元素类型、1124 原包的四端结果。记录实际装配和首次差异 | 1364 接类型身份，1367 接初始化前的包图，1368 只处理数据层。Notes 导入失败先提取最小包 |
+| [1366](../../plans/archive/1366-m3-package-identity-and-visibility.md) | 同名异包、私有重导出、双元素类型、1124 原包的四端结果。记录实际装配和首次差异 | 1364 接类型身份，1367 接初始化前的包图，1368 只处理数据层。Notes 导入失败先提取最小包 |
 | [1365](../../plans/1365-m3-comptime-diagnostics-and-budgets.md) | 1091 选中分支、能力撤销、恢复的连续请求，区分装配和求值错误 | 无需等泛型扩展。若新增具体实例，接 1364 后增量复验 |
 | [1368](../../plans/1368-m3-stdlib-surface-and-json-csv.md) | 公开名、实际实现、适用平台、消费者四列映射。先交 file、path、httpclient，保留旧义务来源 | 1369 可开始文件与回环验证。Notes 对象序列化异常先区分导入、schema 和存储 |
 | [1363](../../plans/archive/1363-m3-call-defaults-and-closures.md)、[1364](../../plans/archive/1364-m3-generic-constraint-composition.md) | 参数求值次数、同步捕获、约束与分派的合法及非法输入 | 给 A08 复用同步对照。普通函数差异在 M3 修复，AGE 事件专属扩展交 M4 |
