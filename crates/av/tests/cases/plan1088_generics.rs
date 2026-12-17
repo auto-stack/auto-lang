@@ -252,3 +252,123 @@ fn main() int {
     ));
     assert_eq!(assert_released(trace), allocations);
 }
+
+/// PLAN-1364 V-03: Alpha and Beta both conform to both specs and have the same
+/// field value. The independent bound slots still select two concrete methods
+/// on each call: choose<Alpha,Beta> = 42, choose<Beta,Alpha> = 43, then 42 again.
+#[test]
+fn plan1364_alternating_multi_bound_instances_select_distinct_methods() {
+    let module = load(&lower(
+        r#"
+spec First { fn first() int }
+spec Second { fn second() int }
+type Alpha as First, Second {
+    n int
+    fn first() int { return .n }
+    fn second() int { return 0 }
+}
+type Beta as First, Second {
+    n int
+    fn first() int { return .n + 3 }
+    fn second() int { return 2 }
+}
+fn choose<T has First, U has Second>(a T, b U) int {
+    return a.first() + b.second()
+}
+fn main() int {
+    let a = Alpha { n: 40 }
+    let b = Beta { n: 40 }
+    let x = choose(a, b)
+    let y = choose(b, a)
+    let z = choose(a, b)
+    if x == 42 && y == 43 && z == 42 { return 42 }
+    return 0
+}
+"#,
+    ));
+    let (outcome, trace) =
+        execute_observed(&module, &ExecLimits::default(), &CancelFlag::new(false));
+    assert!(
+        matches!(
+            outcome,
+            ExecOutcome::Success {
+                value: Value::I32(42),
+                ..
+            }
+        ),
+        "{outcome:?}"
+    );
+    assert_eq!(trace.frames_remaining, 0);
+}
+
+/// PLAN-1364 V-02: the second independently bounded parameter is checked after
+/// the first one passes, and an unclaimed method name cannot satisfy it.
+#[test]
+fn plan1364_second_bound_missing_is_named_before_lowering() {
+    let caps = ["ac.source.language.av/v1".into(), "console.stdout".into()];
+    let source = r#"
+spec First { fn first() int }
+spec Second { fn second() int }
+type FirstOnly as First { n int; fn first() int { return .n } }
+type Lookalike { n int; fn second() int { return .n } }
+fn combine<T has First, U has Second>(a T, b U) int {
+    return a.first() + b.second()
+}
+fn main() int { return combine(FirstOnly(40), Lookalike(2)) }
+"#;
+    let error = match compile_language_source_with(source, "generics.at", &caps, |program| {
+        ace_source_query::instances::instantiate_auto_program(program, "generics.at", &caps)
+    }) {
+        Ok(_) => panic!("Lookalike has the method name but no Second conformance"),
+        Err(diagnostics) => diagnostics,
+    };
+    let detail: Vec<_> = error
+        .iter()
+        .map(|d| format!("{} {} {}", d.stage.as_str(), d.code, d.message))
+        .collect();
+    assert!(
+        error.iter().any(|d| {
+            d.code == "source.instances-bound"
+                && d.message.contains("does not satisfy `Second`")
+                && d.message.contains("bound of `U`")
+        }),
+        "expected the named second-slot rejection, got {detail:#?}"
+    );
+}
+
+/// PLAN-1364 V-01/V-02: a bound on a record template must see the full spec
+/// closure, including a synthesized generic record instance. Outer<T has Base>
+/// receives Num (declares only Derived) and Box<int> (template declares only
+/// Derived); their inherited Base member supplies base() while extra() adds 2.
+#[test]
+fn plan1364_inherited_bound_accepts_concrete_and_synthesized_record_arguments() {
+    let module = load(&lower(
+        r#"
+spec Base { fn base() int { return 40 } }
+spec Derived: Base { fn extra() int { return 2 } }
+type Num as Derived { n int }
+type Box<T> as Derived { inner T }
+type Outer<T has Base> { inner T }
+fn main() int {
+    let n = Num { n: 0 }
+    let by_value Outer<Num> = Outer { inner: n }
+    let b = Box<int> { inner: 0 }
+    let by_instance Outer<Box<int>> = Outer { inner: b }
+    return by_value.inner.base() + by_instance.inner.extra()
+}
+"#,
+    ));
+    let (outcome, trace) =
+        execute_observed(&module, &ExecLimits::default(), &CancelFlag::new(false));
+    assert!(
+        matches!(
+            outcome,
+            ExecOutcome::Success {
+                value: Value::I32(42),
+                ..
+            }
+        ),
+        "{outcome:?}"
+    );
+    assert_eq!(trace.frames_remaining, 0);
+}
