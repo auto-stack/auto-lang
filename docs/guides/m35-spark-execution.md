@@ -1,6 +1,6 @@
 # M3.5 · Spark 计划执行指南
 
-供 [首批计划](../design/strategy/v06-m35-delivery-roadmap.md#first) 使用。下列命令是待验证入口。用户本轮只批准规划。接到具体实施分派后再按当前仓规则执行。
+供 [首批计划](../design/strategy/v06-m35-delivery-roadmap.md#first) 与 [X1～X4](#cross) 使用。下列命令是待验证入口。用户本轮只批准规划。接到具体实施分派后再按当前仓规则执行。
 
 ## 1. 接手单案
 
@@ -69,3 +69,56 @@ run_m35 verify cargo t "${groups[@]}" --run-prepared "$P/prep/prepared.json" --o
 ## 4. 主检出簿记与交接
 
 每个 T 项在 §9 写 V/AC、采用提交、命令、必要数值、正负控、首次失败、重放及下一位可执行的动作。额外写清谁拥有当前共享文件、何时可接手。未验项禁止勾选，未批准扩面回 §10 的对应负责人。复审逐项从输入追到消费者，核缺口与假通过。归档折叠摘要和重建方法，核对本地及远端实际落点和留存，按仓内守卫及登记规则清理。不能仅把远端路径留给下一案。
+
+<a id="cross"></a>
+
+## 5. X1～X4 两机交接
+
+[联合排期](../design/strategy/v06-m35-delivery-roadmap.md#cross) · [设计依据](../design/83-spark-native-linux-and-arm64.md#cross) · [UI 实包](../../../auto-ui/docs/design/autoui/m3-linux-runtime-and-delivery.md#m35-cross)
+
+以下是四案约定的首版接口。脚本和参数由各案实施，立项时未交付。每一步只把已核内容交下游。下游试接可以用明确标记的阶段版本，最终签收必须按实际采用提交和输入复核。
+
+### 5.1 先认清三个位置
+
+| 位置 | 准备工作 | 允许计入的证据 |
+|---|---|---|
+| Windows | 按原入口准备同源对照，记录锁、工具版本和产物身份 | Windows 制备与 Windows 回归。Linux 程序留在专用 Linux 机器运行 |
+| Spark | 按 §1 核主机和专树，检查原生生成工具、Rust 目标标准库和 ARM64 Zig | 本机原生程序、发射、交叉编译与 ELF 静态核查。模拟器不能签 Aunix 的运行结果 |
+| Aunix | 单独登记本案目录、来源与系统代际，核实际 x86-64、解释器、运行库和图形会话 | 独立校验后装载执行，记录行为、恢复、退出与资源。不要在目标机现编应用 |
+
+按环境分别初始化 §1。每轮使用新的 `RUN_ID`。在 Spark 约定 `AUTO_LANG_ROOT` 为实际采用的语言仓绝对路径，`ZIG` 为已验 ARM64 程序，`TC` 指本机生成的 `toolchain.json`，`SDK_ROOT` 是本案已导入的目标依赖目录，`SDK_SHA256` 是从批准的接收记录独立取得的清单预期。UI 专树命令从 UI 根运行。禁止从不明目录搜索同名模块。Aunix 中 `PAYLOAD` 是本轮经核验的收件目录。变量只在相应阶段需要。
+
+### 5.2 首版接口与写入者
+
+| 输入 | 生产和读取 | 必须提供的字段与检查 |
+|---|---|---|
+| X1 工具 | Lang 的 `scripts/aunix_cross.py`，配置与核验入口供 X2～X4 共用 | `schema_version=1`，平台 host、rust_target、zig_target、abi，Rust 与 Zig 的版本及文件摘要，模板版本、实际包装器相对路径与摘要，工具指纹。记录实测 linker 和参数 |
+| X2 目标依赖 | UI 的 `scripts/aunix_sdk.py`，生成 `sysroot-manifest.json` | `schema_version=1`，target、abi、系统代际、Nix 来源和锁、dev/lib 输出关系、文件表和版本依赖。文件表按相对路径升序，含来源、字节数和 SHA-256。独立记录清单字节摘要 |
+| X3 单包 | UI 的 `scripts/build_aunix_a2r_package.py` | 在构建侧绑定源、锁、依赖、host 工具、X1 指纹、X2 清单摘要、特性、真实目标产物和发布记录。保留 OS-099 已消费的原包格式与独立发布凭据 |
+| X4 整批 | UI 的 `scripts/prepare_autoui_linux.py` 和拟增 `scripts/build_aunix_batch.py` | 每件记录类型、配置、相对路径、内容和凭据摘要、来源、校验状态。汇总缺件和失败。只有必做项齐全才交 S4e 复核 |
+
+**共同目标**　Rust 使用 `x86_64-unknown-linux-gnu`，Zig 使用 `x86_64-linux-gnu.2.42`，包 ABI 使用 `x86_64-unknown-linux-gnu.2.42`。不同字段按含义对照。实际 ELF 的架构、解释器、NEEDED、符号需求和运行库兼容性都要单验。SDK 仅补目标库，不能覆盖 Zig 基础 libc，不能从 Spark 宿主自动补库。
+
+首版拟采用 `aunix_cross.target_env(toolchain, zig)` 返回已验证的环境增量与 linker 路径，`aunix_sdk.target_env(sysroot, sdk_sha256, target)` 返回已验目标库环境增量。X1 在 T-02、X2 在 T-03 分别交完整参数示例和错误处理测试。两个环境增量只合入目标进程的环境副本。同名值冲突须报错。若实施中签名有变，先同步本节和两个调用方。X3、X4 用显式指定的仓根加载已采用版本。拒绝任意清单命令、未知模式、重名和越界路径。实际工具位置随宿主核定。语义指纹绑定内容与生成参数，绝对路径、时间戳单独记录。搬迁时重新配置并核对语义指纹及本轮实际字节。各案不复制其他计划的临时路径。
+
+### 5.3 UI 实施树的预检示例
+
+先完成 §1 初始化。仅在 X1、X2 对应接口落地并已准备来源后使用。X1 自测与下面命令使用不同轮次。若只做 X2 离线验证，可单独运行最后一条。
+
+```bash
+run_m35 lang git -C "$AUTO_LANG_ROOT" rev-parse HEAD
+run_m35 configure python3 -B "$AUTO_LANG_ROOT/scripts/aunix_cross.py" configure \
+  --zig "$ZIG" --out "$P/cross-tools"
+TC="$P/cross-tools/toolchain.json"
+run_m35 verify_tools python3 -B "$AUTO_LANG_ROOT/scripts/aunix_cross.py" verify \
+  --toolchain "$TC" --zig "$ZIG"
+run_m35 verify_sdk python3 -B scripts/aunix_sdk.py verify \
+  --sysroot "$SDK_ROOT" --sdk-sha256 "$SDK_SHA256"
+```
+
+### 5.4 收件和退回
+
+1. 生产者写明源提交、锁、命令、工具与 SDK 指纹、目标和输出相对路径、大小和内容摘要。可信预期从独立的交接记录取得，禁止在收件处重算同一份可变内容作为预期。只用已获准的传输方式，无需预设网络地址。
+2. 接收者先验清单来源、路径边界、文件集合、每件内容与实际架构，再执行包内脚本或二进制。先查 X1、X2 小探针，再排 X3、X4 的真实窗口。图形可预约同一时段顺序执行，避免与其他 Agent 共用会话。支持批次的同版证据可复用，逐项核实际输入一致。
+3. 故障注入仅操作独立测试副本。每次改变一个条件，记录错误阶段、返回值、未启动或未切换的证据、上个良品实际重开和修复后重放。启动失败时区分文件、装载、协议、服务、数据和业务行为。缺条件保留待验。
+4. 执行者在本案 §9 折叠关键结果及独立重建方式。归档前核对两台机器的材料目录，按各仓规则收尾。后续依赖的是已采用脚本、锁定来源和批准的版本记录，不能要求保留已归档计划的工作目录。
