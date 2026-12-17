@@ -558,7 +558,8 @@ fn packages_1366_v01_v02_v05_stateless_identity_and_visibility() {
     .err()
     .expect("private fake JsonEncodable must be rejected");
     assert!(
-        fake_err.contains("app::main: source.module-private private type `fake::json.JsonEncodable`"),
+        fake_err
+            .contains("app::main: source.module-private private type `fake::json.JsonEncodable`"),
         "{fake_err}"
     );
 
@@ -742,4 +743,437 @@ pub type OkFlag {
             .run_value(),
         Ok(Value::I32(42))
     );
+}
+
+#[test]
+fn packages_1367_v02_v03_init_order_diamond_dual_packages_and_cycles() {
+    use ace_av_core::contract::ExecOutcome;
+    use ace_av_core::mir::TraceEvent;
+
+    let compile_auto_caps = |inputs: &[PackageModuleInput], extra: &[&str]| {
+        let mut c = vec![PACKAGES_CAPABILITY.into(), AUTO_SOURCE_ADMISSION_CAP.into()];
+        for cap in extra {
+            c.push((*cap).into());
+        }
+        compile_package_product_auto(inputs, "app::main", &c, FrontBudget::WORK_OWNED_64MIB)
+    };
+
+    // 1) Forward initializer: `left` depends on `right` -> 42 (never default 0).
+    let fwd_prod = compile_auto(&[input(
+        "app",
+        "main",
+        "var left int = right + 2\nvar right = 40\nfn main() int { return left }",
+    )])
+    .expect("forward initializer");
+    assert!(fwd_prod.bound.module_init_fns.contains_key("app::main"));
+    let fwd_av = PackageAvTarget::cold(&scratch("1367-fwd"), &fwd_prod).unwrap();
+    assert_eq!(fwd_av.run_value(), Ok(Value::I32(42)));
+
+    // 2) Diamond initializer: leaf initialized strictly ONCE, exact "aba" trace on cold init,
+    //    empty trace + same leaf value on repeat run, identical order across input permutations.
+    let diamond_src = [
+        input(
+            "app",
+            "leaf",
+            "var n int = mark_a()\npub fn read() int { return n }",
+        ),
+        input(
+            "app",
+            "left",
+            "use leaf.read\nvar n = read() + mark_b()\npub fn result() int { return n }",
+        ),
+        input(
+            "app",
+            "right",
+            "use leaf.read\nvar n = read() + mark_a() - 1\npub fn result() int { return n }",
+        ),
+        input(
+            "app",
+            "main",
+            "use left.result as left_result\nuse right.result as right_result\nvar both = left_result() + right_result()\nfn main() int { return both + 38 }",
+        ),
+    ];
+    let diamond_rev: Vec<_> = diamond_src.iter().cloned().rev().collect();
+    let d1 = compile_auto_caps(&diamond_src, &["hir.test.trace.v1"]).expect("diamond forward");
+    let d2 = compile_auto_caps(&diamond_rev, &["hir.test.trace.v1"]).expect("diamond reversed");
+
+    // Inspect binding's actual init_order & module_init_fns without re-sorting in test.
+    assert_eq!(d1.bound.module_init_order, d2.bound.module_init_order);
+    assert_eq!(d1.bound.module_init_fns, d2.bound.module_init_fns);
+    assert_eq!(d1.bound.input_hash, d2.bound.input_hash);
+    let pos = |k: &str| {
+        d1.bound
+            .module_init_order
+            .iter()
+            .position(|x| x == k)
+            .unwrap_or_else(|| {
+                panic!(
+                    "missing `{k}` in init order {:?}",
+                    d1.bound.module_init_order
+                )
+            })
+    };
+    assert!(pos("app::leaf") < pos("app::left"));
+    assert!(pos("app::leaf") < pos("app::right"));
+    assert!(pos("app::left") < pos("app::main"));
+    assert!(pos("app::right") < pos("app::main"));
+
+    for (tag, prod) in [("fwd", &d1), ("rev", &d2)] {
+        let av = PackageAvTarget::cold(&scratch(&format!("1367-diamond-{tag}")), prod).unwrap();
+        let (first, trace1) = ace_av_core::execute_program(
+            &av.current,
+            &ace_av_core::ExecLimits::default(),
+            &ace_av_core::CancelFlag::default(),
+        );
+        assert!(matches!(
+            first,
+            ExecOutcome::Success {
+                value: Value::I32(42),
+                ..
+            }
+        ));
+        assert_eq!(
+            trace1.events,
+            vec![TraceEvent::MarkA, TraceEvent::MarkB, TraceEvent::MarkA],
+            "cold diamond init must trace exactly aba"
+        );
+        assert!(av.current.initialized());
+        let (second, trace2) = ace_av_core::execute_program(
+            &av.current,
+            &ace_av_core::ExecLimits::default(),
+            &ace_av_core::CancelFlag::default(),
+        );
+        assert!(matches!(
+            second,
+            ExecOutcome::Success {
+                value: Value::I32(42),
+                ..
+            }
+        ));
+        assert!(
+            trace2.events.is_empty(),
+            "repeat run must not re-initialize globals: {:?}",
+            trace2.events
+        );
+    }
+
+    // 3) Same module name (`values`) with independent stateful globals in packages `one` and `two`.
+    let dual_inputs = [
+        input("one", "values", "var n = 3\npub fn bump() int { n = n + 1; return n }"),
+        input("two", "values", "var n = 1\npub fn bump() int { n = n + 1; return n }"),
+        input(
+            "app",
+            "main",
+            "use one.values.bump as bump_one\nuse two.values.bump as bump_two\nfn main() int { return bump_one() * 10 + bump_two() }",
+        ),
+    ];
+    let dual = compile_auto(&dual_inputs).expect("dual stateful same-name packages");
+    assert!(dual.bound.units.contains_key("one::values"));
+    assert!(dual.bound.units.contains_key("two::values"));
+    assert!(dual.bound.module_init_fns.contains_key("one::values"));
+    assert!(dual.bound.module_init_fns.contains_key("two::values"));
+    assert_ne!(
+        dual.bound.module_init_fns.get("one::values"),
+        dual.bound.module_init_fns.get("two::values")
+    );
+    let dual_av = PackageAvTarget::cold(&scratch("1367-dual"), &dual).unwrap();
+    assert_eq!(dual_av.run_value(), Ok(Value::I32(42)));
+    // Second run increments independently (5 * 10 + 3 = 53; zero aliasing across modules).
+    assert_eq!(dual_av.run_value(), Ok(Value::I32(53)));
+
+    // 4) Both cycle diagnostics: import cycle (`source.module-cycle`) vs init cycle (`source.module-init-cycle`).
+    let import_cycle = compile_auto(&[
+        input("app", "a", "use b.two\npub fn one() int { return two() }"),
+        input("app", "b", "use a.one\npub fn two() int { return one() }"),
+        input("app", "main", "use a.one\nfn main() int { return one() }"),
+    ])
+    .err()
+    .expect("import cycle must be rejected");
+    assert!(
+        import_cycle.contains("source.module-cycle"),
+        "{import_cycle}"
+    );
+
+    let init_cycle = compile_auto(&[input(
+        "app",
+        "main",
+        "var first int = second\nvar second int = first\nfn main() int { return first }",
+    )])
+    .err()
+    .expect("initializer cycle must be rejected");
+    assert!(
+        init_cycle.contains("source.module-init-cycle"),
+        "{init_cycle}"
+    );
+}
+
+#[test]
+fn packages_1367_v04_generation_a_b_c_owned_failure_rollback_and_restore() {
+    use ace_av_core::contract::{ExecOutcome, TrapKind};
+
+    let caps = vec![PACKAGES_CAPABILITY.into(), AUTO_SOURCE_ADMISSION_CAP.into()];
+    let budget = FrontBudget::WORK_OWNED_64MIB;
+
+    // 1) Old generation A holding an owned global closure + hit counter -> 42, live() == 1.
+    let a_inputs = [input(
+        "app",
+        "main",
+        r#"fn make() fn(int) -> int {
+    let owned = "ok".clone()
+    return move (x int) => x + owned.len()
+}
+var f fn(int) -> int = make()
+var hit = 0
+fn main() int { hit = hit + 1; return f(39) + hit }"#,
+    )];
+    let prod_a = compile_package_product_auto(&a_inputs, "app::main", &caps, budget).unwrap();
+    let dir_a = scratch("1367-gen-a");
+    let receipt_a = PackageStore::prepare(&dir_a, &prod_a, &a_inputs, &[]).unwrap();
+    let gen_a = PackageAvTarget::cold(&dir_a, &prod_a).unwrap();
+    let (res_a1, trace_a1) = ace_av_core::execute_program(
+        &gen_a.current,
+        &ace_av_core::ExecLimits::default(),
+        &ace_av_core::CancelFlag::default(),
+    );
+    assert!(matches!(
+        res_a1,
+        ExecOutcome::Success {
+            value: Value::I32(42),
+            ..
+        }
+    ));
+    let arena_a = trace_a1.arena.expect("generation A arena");
+    assert_eq!(arena_a.live(), 1);
+
+    // 2) Candidate B writes BOTH scalar (`a = 7`) and owned (`owned = "leak-check".clone()`)
+    //    before trapping at `1 / z()`. Must roll back cleanly with zero leaked objects and zero half-state.
+    let b_inputs = [input(
+        "app",
+        "main",
+        r#"fn z() int { return 0 }
+var a int = 7
+var owned Str = "leak-check".clone()
+var entry_ran int = 0
+var bad int = 1 / z()
+fn main() int { entry_ran = 1; return a + owned.len() + bad }"#,
+    )];
+    let prod_b = compile_package_product_auto(&b_inputs, "app::main", &caps, budget).unwrap();
+    let gen_b = PackageAvTarget::cold(&scratch("1367-gen-b"), &prod_b).unwrap();
+    let (res_b1, trace_b1) = ace_av_core::execute_program(
+        &gen_b.current,
+        &ace_av_core::ExecLimits::default(),
+        &ace_av_core::CancelFlag::default(),
+    );
+    assert!(
+        matches!(
+            res_b1,
+            ExecOutcome::Trap {
+                kind: TrapKind::DivByZero,
+                ..
+            }
+        ),
+        "{res_b1:?}"
+    );
+    assert!(!gen_b.current.initialized());
+    assert_eq!(trace_b1.frames_remaining, 0);
+    assert!(gen_b.global_cells().iter().all(|v| *v == Value::I32(0)));
+    if let Some(arena_b) = trace_b1.arena.as_ref() {
+        assert_eq!(
+            arena_b.live(),
+            0,
+            "failed candidate B must roll back owned global written before trap"
+        );
+    }
+
+    // 3) Generation A keeps running unaffected (43), B retries cleanly with no half-published state,
+    //    and a failed global transaction on A does not publish its increment.
+    assert_eq!(gen_a.run_value(), Ok(Value::I32(43)));
+    let (res_b2, trace_b2) = ace_av_core::execute_program(
+        &gen_b.current,
+        &ace_av_core::ExecLimits::default(),
+        &ace_av_core::CancelFlag::default(),
+    );
+    assert!(matches!(
+        res_b2,
+        ExecOutcome::Trap {
+            kind: TrapKind::DivByZero,
+            ..
+        }
+    ));
+    assert!(!gen_b.current.initialized());
+    if let Some(arena_b2) = trace_b2.arena.as_ref() {
+        assert_eq!(arena_b2.live(), 0);
+    }
+
+    let rollback: Result<(), ()> = gen_a.current.with_global_transaction(|| {
+        assert_eq!(gen_a.run_value(), Ok(Value::I32(44)));
+        Err(())
+    });
+    assert_eq!(rollback, Err(()));
+    assert_eq!(gen_a.run_value(), Ok(Value::I32(44)));
+
+    // 4) Cold restore + repaired generation C (`version = 2.0.0`): independent init & final release.
+    let (restored_a, _) = PackageStore::restore(&dir_a, &receipt_a).unwrap();
+    let gen_a_cold = PackageAvTarget::cold(&dir_a, &restored_a).unwrap();
+    assert_eq!(gen_a_cold.run_value(), Ok(Value::I32(42)));
+
+    let mut c_inputs = a_inputs.to_vec();
+    c_inputs[0].version = "2.0.0".into();
+    let prod_c = compile_package_product_auto(&c_inputs, "app::main", &caps, budget).unwrap();
+    let gen_c = PackageAvTarget::cold(&scratch("1367-gen-c"), &prod_c).unwrap();
+    let (res_c, trace_c) = ace_av_core::execute_program(
+        &gen_c.current,
+        &ace_av_core::ExecLimits::default(),
+        &ace_av_core::CancelFlag::default(),
+    );
+    assert!(matches!(
+        res_c,
+        ExecOutcome::Success {
+            value: Value::I32(42),
+            ..
+        }
+    ));
+    let arena_c = trace_c.arena.expect("generation C arena");
+    assert_eq!(arena_c.live(), 1);
+    assert_eq!(gen_a.run_value(), Ok(Value::I32(45)));
+
+    drop(gen_b);
+    drop(gen_a_cold);
+    drop(gen_c);
+    assert_eq!(arena_c.live(), 0);
+    drop(gen_a);
+    assert_eq!(arena_a.live(), 0);
+}
+
+#[test]
+fn packages_1367_v05_moved_global_traps_refill_and_replacement() {
+    use ace_av_core::contract::{ExecOutcome, TrapKind};
+
+    let caps = vec![PACKAGES_CAPABILITY.into(), AUTO_SOURCE_ADMISSION_CAP.into()];
+    let budget = FrontBudget::WORK_OWNED_64MIB;
+
+    let run_checked = |tag: &str, inputs: &[PackageModuleInput]| {
+        let prod = compile_package_product_auto(inputs, "app::main", &caps, budget).unwrap();
+        let target = PackageAvTarget::cold(&scratch(tag), &prod).unwrap();
+        let (outcome, trace) = ace_av_core::execute_program(
+            &target.current,
+            &ace_av_core::ExecLimits::default(),
+            &ace_av_core::CancelFlag::default(),
+        );
+        (target, outcome, trace)
+    };
+
+    // 1) Move owned global cleanly -> 42, zero leaks after drop.
+    let (t_ok, out_ok, tr_ok) = run_checked(
+        "1367-move-ok",
+        &[input(
+            "app",
+            "main",
+            "type Packet { text Str }\nvar packet = Packet(\"answer\".clone())\nfn take(move p Packet) int { if p.text == \"answer\" { return 42 }; return 0 }\nfn main() int { return take(packet.move) }",
+        )],
+    );
+    assert!(matches!(
+        out_ok,
+        ExecOutcome::Success {
+            value: Value::I32(42),
+            ..
+        }
+    ));
+    drop(t_ok);
+    if let Some(arena) = tr_ok.arena {
+        assert_eq!(arena.live(), 0);
+    }
+
+    // 2) Direct read after move -> TrapKind::GlobalMoved.
+    let (t_rm, out_rm, tr_rm) = run_checked(
+        "1367-read-moved",
+        &[input(
+            "app",
+            "main",
+            "type Packet { text Str }\nvar packet = Packet(\"answer\".clone())\nfn take(move p Packet) int { if p.text == \"answer\" { return 42 }; return 0 }\nfn main() int { let v = take(packet.move); return packet.text.len() + v }",
+        )],
+    );
+    assert!(
+        matches!(
+            out_rm,
+            ExecOutcome::Trap {
+                kind: TrapKind::GlobalMoved,
+                ..
+            }
+        ),
+        "{out_rm:?}"
+    );
+    drop(t_rm);
+    if let Some(arena) = tr_rm.arena {
+        assert_eq!(arena.live(), 0);
+    }
+
+    // 3) Dependency-module read after move -> TrapKind::GlobalMoved.
+    let (t_dep, out_dep, tr_dep) = run_checked(
+        "1367-dep-moved",
+        &[
+            input(
+                "app",
+                "lib",
+                "type Packet { text Str }\nvar packet = Packet(\"answer\".clone())\nfn consume(move p Packet) int { return p.text.len() }\npub fn run() int { let used = consume(packet.move); return used + packet.text.len() }",
+            ),
+            input("app", "main", "use lib.run\nfn main() int { return run() }"),
+        ],
+    );
+    assert!(
+        matches!(
+            out_dep,
+            ExecOutcome::Trap {
+                kind: TrapKind::GlobalMoved,
+                ..
+            }
+        ),
+        "{out_dep:?}"
+    );
+    drop(t_dep);
+    if let Some(arena) = tr_dep.arena {
+        assert_eq!(arena.live(), 0);
+    }
+
+    // 4) Reassign after move -> 47, single-release on drop.
+    let (t_refill, out_refill, tr_refill) = run_checked(
+        "1367-refill",
+        &[input(
+            "app",
+            "main",
+            "type Packet { text Str }\nvar packet = Packet(\"answer\".clone())\nfn take(move p Packet) int { if p.text == \"answer\" { return 42 }; return 0 }\nfn main() int { let v = take(packet.move); packet = Packet(\"again\".clone()); return packet.text.len() + v }",
+        )],
+    );
+    assert!(matches!(
+        out_refill,
+        ExecOutcome::Success {
+            value: Value::I32(47),
+            ..
+        }
+    ));
+    let arena_refill = tr_refill.arena.expect("refill arena");
+    assert_eq!(arena_refill.live(), 1);
+    drop(t_refill);
+    assert_eq!(arena_refill.live(), 0);
+
+    // 5) Owned string replacement -> 5, old value released without double-free.
+    let (t_str, out_str, tr_str) = run_checked(
+        "1367-str-replace",
+        &[input(
+            "app",
+            "main",
+            "var title Str = \"old\".clone()\nfn main() int { title = \"hello\".clone(); return title.len() }",
+        )],
+    );
+    assert!(matches!(
+        out_str,
+        ExecOutcome::Success {
+            value: Value::I32(5),
+            ..
+        }
+    ));
+    let arena_str = tr_str.arena.expect("str replace arena");
+    assert_eq!(arena_str.live(), 1);
+    drop(t_str);
+    assert_eq!(arena_str.live(), 0);
 }
