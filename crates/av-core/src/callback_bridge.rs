@@ -180,13 +180,27 @@ pub fn allocate_session_id(initial_gen: u64) -> u64 {
 
 pub fn set_session_generation(session_id: u64, gen: u64) {
     let mut reg = registry().lock().unwrap_or_else(|e| e.into_inner());
-    let entry = reg.sessions.entry(session_id).or_insert(SessionMeta {
-        current_gen: gen,
-        rejected_calls: 0,
-        last_rejection: None,
-        last_lease_token: None,
-    });
-    entry.current_gen = gen;
+    let previous = reg.sessions.get(&session_id).map(|meta| meta.current_gen);
+    if let Some(meta) = reg.sessions.get_mut(&session_id) {
+        meta.current_gen = gen;
+    } else {
+        reg.sessions.insert(
+            session_id,
+            SessionMeta {
+                current_gen: gen,
+                rejected_calls: 0,
+                last_rejection: None,
+                last_lease_token: None,
+            },
+        );
+    }
+    // PLAN-1373: a generation change retires the old session's leases just
+    // like the AC runtime's `ace_cb_lease_advance_gen` already does. Otherwise
+    // their slots/snapshots and userdata-less pool tokens stay live forever,
+    // even though dispatch already treats them as expired.
+    if previous != Some(gen) {
+        revoke_session_leases_locked(&mut reg, session_id);
+    }
 }
 
 pub fn drop_session(session_id: u64) {
@@ -320,7 +334,14 @@ pub fn register_lease(
     closure_ref: ClosureRefV,
     send_snapshot: Option<Arc<SendClosureSnapshot>>,
 ) -> Result<RegisteredLease, String> {
+    sig.validate()?;
     let ud_phys = sig.userdata_phys_slot();
+    // Resolve the trampoline before mutating the registry: a rejected
+    // registration must not publish a token or leave a live slot behind.
+    let ud_trampoline = match ud_phys {
+        Some(pos) => Some(trampoline_addr_for_ud(pos)?),
+        None => None,
+    };
     let needs_pool = ud_phys.is_none();
 
     let mut reg = registry().lock().unwrap_or_else(|e| e.into_inner());
@@ -379,9 +400,12 @@ pub fn register_lease(
         sess.last_lease_token = Some(token);
     }
 
-    let (fn_ptr, userdata) = match ud_phys {
-        Some(pos) => (trampoline_addr_for_ud(pos)?, Some(token)),
-        None => (trampoline_addr_for_pool(pool_idx.unwrap()), None),
+    let (fn_ptr, userdata) = match ud_trampoline {
+        Some(addr) => (addr, Some(token)),
+        None => (
+            trampoline_addr_for_pool(pool_idx.expect("pool callback reserved a trampoline")),
+            None,
+        ),
     };
 
     Ok(RegisteredLease {
@@ -416,8 +440,7 @@ pub fn revoke_lease(token: u64) -> bool {
     true
 }
 
-pub fn revoke_session_leases(session_id: u64) {
-    let mut reg = registry().lock().unwrap_or_else(|e| e.into_inner());
+fn revoke_session_leases_locked(reg: &mut RegistryState, session_id: u64) {
     let mut pools = Vec::new();
     for slot in &mut reg.slots {
         if slot.session_id == session_id && slot.active {
@@ -432,6 +455,11 @@ pub fn revoke_session_leases(session_id: u64) {
     for pi in pools {
         reg.pool_tokens[pi] = 0;
     }
+}
+
+pub fn revoke_session_leases(session_id: u64) {
+    let mut reg = registry().lock().unwrap_or_else(|e| e.into_inner());
+    revoke_session_leases_locked(&mut reg, session_id);
 }
 
 pub fn session_has_active_callbacks(session_id: u64) -> bool {
@@ -597,6 +625,26 @@ unsafe fn decode_bridged_args(
     Ok(out)
 }
 
+fn run_snapshot_callback(
+    snapshot: &SendClosureSnapshot,
+    sig: &CallbackSig,
+    args: &[BridgedArg],
+) -> Result<Win64RawRet, (String, String)> {
+    let Some(runner) = SNAPSHOT_RUNNER.get().copied() else {
+        return Err((
+            "foreign.callback-infra".into(),
+            "AV snapshot callback runner not initialized".into(),
+        ));
+    };
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| runner(snapshot, sig, args)))
+        .unwrap_or_else(|_| {
+            Err((
+                "foreign.callback-panic".into(),
+                "storable callback panicked on worker thread".into(),
+            ))
+        })
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn ace_av_cb_tramp_dispatch(
     tramp_id: u32,
@@ -628,6 +676,7 @@ pub unsafe extern "C" fn ace_av_cb_tramp_dispatch(
             session_id: u64,
             sig: CallbackSig,
             closure_ref: ClosureRefV,
+            snapshot: Option<Arc<SendClosureSnapshot>>,
         },
         Snapshot {
             session_id: u64,
@@ -715,6 +764,7 @@ pub unsafe extern "C" fn ace_av_cb_tramp_dispatch(
                     session_id,
                     sig,
                     closure_ref,
+                    snapshot: send_snapshot,
                 })
             } else if sig.mode == CallbackMode::Storable {
                 if let Some(snapshot) = send_snapshot {
@@ -781,6 +831,7 @@ pub unsafe extern "C" fn ace_av_cb_tramp_dispatch(
             session_id,
             sig,
             closure_ref,
+            snapshot,
         } => {
             let decoded = match unsafe { decode_bridged_args(raw, &sig) } {
                 Ok(a) => a,
@@ -809,6 +860,24 @@ pub unsafe extern "C" fn ace_av_cb_tramp_dispatch(
                     "callback panicked across FFI boundary".into(),
                 ))
             });
+            // A storable lease can outlive the VM frame that created its
+            // closure environment. On the same OS thread a later execution
+            // still has a live hook, but it cannot resolve the old closure
+            // handle. The lease's owned snapshot is the valid execution plan;
+            // retry with it only for this pre-execution validity rejection.
+            let res = match res {
+                Err((code, message))
+                    if code == "foreign.callback-expired"
+                        && message == "callback closure environment is no longer valid" =>
+                {
+                    if let Some(snapshot) = snapshot {
+                        run_snapshot_callback(&snapshot, &sig, &decoded)
+                    } else {
+                        Err((code, message))
+                    }
+                }
+                other => other,
+            };
             (session_id, sig, res)
         }
         DispatchPlan::Snapshot {
@@ -824,24 +893,7 @@ pub unsafe extern "C" fn ace_av_cb_tramp_dispatch(
                     return;
                 }
             };
-            let Some(runner) = SNAPSHOT_RUNNER.get().copied() else {
-                record_rejection(
-                    Some(session_id),
-                    "foreign.callback-infra",
-                    "AV snapshot callback runner not initialized".into(),
-                );
-                unsafe { *raw_ret = fail_closed_ret(&sig.ret) };
-                return;
-            };
-            let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                runner(&snapshot, &sig, &decoded)
-            }))
-            .unwrap_or_else(|_| {
-                Err((
-                    "foreign.callback-panic".into(),
-                    "storable callback panicked on worker thread".into(),
-                ))
-            });
+            let res = run_snapshot_callback(&snapshot, &sig, &decoded);
             (session_id, sig, res)
         }
     };
@@ -1198,6 +1250,216 @@ mod tests {
         set_session_generation(sid, 6);
         f(42);
         assert_eq!(rejected_calls(sid), 1);
+        drop_session(sid);
+    }
+
+    thread_local! {
+        static COUNTED_CALLBACK_HITS: std::cell::RefCell<[u32; 2]> =
+            const { std::cell::RefCell::new([0, 0]) };
+    }
+
+    fn callback_hits(index: usize) -> u32 {
+        COUNTED_CALLBACK_HITS.with(|hits| hits.borrow()[index])
+    }
+
+    fn counted_callback_hook(
+        _ctx: *mut (),
+        cref: ClosureRefV,
+        _sig: &CallbackSig,
+        args: &[BridgedArg],
+    ) -> Result<Win64RawRet, (String, String)> {
+        let n = match args {
+            [BridgedArg::I32(n)] => *n,
+            _ => return Err(("test".into(), format!("unexpected args {args:?}"))),
+        };
+        let index = match cref.func {
+            13091 => 0,
+            13092 => 1,
+            other => {
+                return Err((
+                    "test".into(),
+                    format!("unexpected callback closure func {other}"),
+                ))
+            }
+        };
+        COUNTED_CALLBACK_HITS.with(|hits| {
+            let mut hits = hits.borrow_mut();
+            hits[index] += 1;
+        });
+        let value = if index == 0 { 100 + n } else { 200 + n };
+        Ok(Win64RawRet {
+            gp: (value as u32) as u64,
+            xmm: 0,
+        })
+    }
+
+    /// PLAN-1373 V-04: a revoked userdata token must not enter a replacement
+    /// closure in the reused slot, nor revoke the replacement, nor invoke a
+    /// lease from a generation retired by `set_session_generation`.
+    #[test]
+    fn revoked_userdata_token_does_not_reach_replacement_or_survive_generation() {
+        let sid = allocate_session_id(1);
+        COUNTED_CALLBACK_HITS.with(|hits| *hits.borrow_mut() = [0, 0]);
+        let sig = CallbackSig {
+            params: vec![CallbackVal::I32],
+            ret: CallbackVal::I32,
+            userdata_pos: Some(0),
+            mode: CallbackMode::Storable,
+        };
+        let cref = |func| ClosureRefV {
+            func,
+            sig: 0,
+            env: 1,
+            gen: 1,
+        };
+        let a = register_lease(sid, 1, sig.clone(), cref(13091), None).unwrap();
+        let _hook = LiveAvHookGuard::push(std::ptr::null_mut(), counted_callback_hook);
+        type Callback = extern "C" fn(u64, i32) -> i32;
+        let call_a: Callback = unsafe { std::mem::transmute(a.fn_ptr) };
+        let a_ud = a.userdata.expect("userdata callback carries its token");
+
+        assert_eq!(call_a(a_ud, 5), 105);
+        assert_eq!(callback_hits(0), 1);
+        assert_eq!(callback_hits(1), 0);
+
+        assert!(revoke_lease(a.token));
+        let rejected = rejected_calls(sid);
+        assert_eq!(call_a(a_ud, 6), i32::MIN);
+        assert_eq!(rejected_calls(sid), rejected + 1);
+        assert_eq!(callback_hits(0), 1, "revoked A closure body must not run");
+        assert_eq!(callback_hits(1), 0);
+
+        let b = register_lease(sid, 1, sig.clone(), cref(13092), None).unwrap();
+        assert_ne!(a.token, b.token, "replacement B needs a fresh lease token");
+        let call_b: Callback = unsafe { std::mem::transmute(b.fn_ptr) };
+        let b_ud = b.userdata.expect("replacement callback carries its token");
+        assert_eq!(call_b(b_ud, 7), 207);
+        assert_eq!(callback_hits(1), 1);
+
+        let rejected = rejected_calls(sid);
+        assert_eq!(
+            call_b(a_ud, 8),
+            i32::MIN,
+            "old token A must reject while replacement B is active"
+        );
+        assert_eq!(rejected_calls(sid), rejected + 1);
+        assert_eq!(callback_hits(0), 1, "old A token must not enter any body");
+        assert_eq!(callback_hits(1), 1, "old A token must not enter B body");
+        assert_eq!(call_b(b_ud, 9), 209);
+        assert_eq!(callback_hits(1), 2);
+        assert!(
+            !revoke_lease(a.token),
+            "old A token must not revoke replacement B"
+        );
+        assert!(session_has_active_callbacks(sid));
+        assert_eq!(call_b(b_ud, 10), 210);
+
+        let rejected = rejected_calls(sid);
+        set_session_generation(sid, 2);
+        assert_eq!(
+            call_b(b_ud, 11),
+            i32::MIN,
+            "B from the retired generation must not execute"
+        );
+        assert_eq!(rejected_calls(sid), rejected + 1);
+        assert_eq!(callback_hits(1), 3);
+        assert!(!session_has_active_callbacks(sid));
+        assert!(
+            !revoke_lease(b.token),
+            "generation change must retire B rather than leave its slot live"
+        );
+        {
+            let reg = registry().lock().unwrap_or_else(|e| e.into_inner());
+            assert!(
+                !reg.slots
+                    .iter()
+                    .any(|slot| slot.active && slot.session_id == sid),
+                "generation change must retire old-generation lease slots"
+            );
+        }
+        drop(_hook);
+        drop_session(sid);
+    }
+
+    /// PLAN-1373 V-04: userdata-less pool trampolines must also become
+    /// reusable after a generation change, while the retired token stays
+    /// inert. Before the fix one old active slot kept its pool token forever
+    /// and the 64th replacement registration failed.
+    #[test]
+    fn generation_change_releases_userdata_less_pool_slots() {
+        let sid = allocate_session_id(1);
+        let sig = CallbackSig {
+            params: vec![CallbackVal::I32],
+            ret: CallbackVal::I32,
+            userdata_pos: None,
+            mode: CallbackMode::Sync,
+        };
+        let cref = ClosureRefV {
+            func: 13091,
+            sig: 0,
+            env: 1,
+            gen: 1,
+        };
+        let stale = register_lease(sid, 1, sig.clone(), cref, None).unwrap();
+        assert!(stale.userdata.is_none());
+        set_session_generation(sid, 2);
+        assert!(!session_has_active_callbacks(sid));
+        assert!(
+            !revoke_lease(stale.token),
+            "a retired token must no longer be able to mutate a lease"
+        );
+        let mut live = Vec::with_capacity(POOL_SIZE);
+        for index in 0..POOL_SIZE {
+            let lease = register_lease(sid, 2, sig.clone(), cref, None).unwrap_or_else(|error| {
+                panic!("pool slot {index} should be free after generation change: {error}")
+            });
+            assert!(lease.userdata.is_none());
+            live.push(lease);
+        }
+        assert!(session_has_active_callbacks(sid));
+        drop(live);
+        drop_session(sid);
+    }
+
+    /// PLAN-1373 V-04 failure boundary: a rejected registration must not
+    /// publish a token or leave a live slot behind.
+    #[test]
+    fn failed_registration_does_not_publish_a_live_lease() {
+        let sid = allocate_session_id(1);
+        let bad = CallbackSig {
+            params: vec![CallbackVal::I32; 12],
+            ret: CallbackVal::I32,
+            userdata_pos: Some(12),
+            mode: CallbackMode::Storable,
+        };
+        assert!(bad.validate().is_err());
+        let error = match register_lease(
+            sid,
+            1,
+            bad,
+            ClosureRefV {
+                func: 13091,
+                sig: 0,
+                env: 1,
+                gen: 1,
+            },
+            None,
+        ) {
+            Ok(_) => panic!("an invalid callback signature must not register"),
+            Err(error) => error,
+        };
+        assert!(!error.is_empty());
+        assert!(!session_has_active_callbacks(sid));
+        assert_eq!(last_lease_token(sid), None);
+        {
+            let reg = registry().lock().unwrap_or_else(|e| e.into_inner());
+            assert!(
+                !reg.slots
+                    .iter()
+                    .any(|slot| slot.active && slot.session_id == sid),
+                "failed registration must not leave an active lease"
+            );
+        }
         drop_session(sid);
     }
 }

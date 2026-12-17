@@ -87,6 +87,63 @@ fn parse_string_list(raw: &str) -> Vec<String> {
         .collect()
 }
 
+/// PLAN-1373 V-01: replace only the two provider readings on a copy of the
+/// original `avrs_l1_full` source. Clock open/close, the actual Auto clock
+/// predicate and every step after the clock check stay unchanged.
+fn fixed_clock_case_source(source: &str, lo: i32, hi: i32) -> String {
+    const LOW_READ: &str = "let lo = clock_ms_lo(clk)";
+    const HIGH_READ: &str = "let hi = clock_ms_hi(clk)";
+    assert_eq!(
+        source.matches(LOW_READ).count(),
+        1,
+        "the low-half read must occur exactly once in avrs_l1_full"
+    );
+    assert_eq!(
+        source.matches(HIGH_READ).count(),
+        1,
+        "the high-half read must occur exactly once in avrs_l1_full"
+    );
+    let literal = |value: i32| {
+        if value == i32::MIN {
+            "(-2147483647 - 1)".to_string()
+        } else {
+            value.to_string()
+        }
+    };
+    source
+        .replacen(LOW_READ, &format!("let lo = {}", literal(lo)), 1)
+        .replacen(HIGH_READ, &format!("let hi = {}", literal(hi)), 1)
+}
+
+fn record_clock_probe(
+    failures: &mut Vec<String>,
+    label: &str,
+    lo: i32,
+    hi: i32,
+    outcome: ExecOutcome,
+    expected: i32,
+    elapsed: std::time::Duration,
+) {
+    let detail = format!("{outcome:?}");
+    let matched =
+        matches!(outcome, ExecOutcome::Success { value: Value::I32(v), .. } if v == expected);
+    let reconstructed = ((hi as u32 as u64) << 32) | (lo as u32 as u64);
+    eprintln!(
+        "[PLAN-1373] 1293 {label} lo={lo} hi={hi} reconstructed_ms={reconstructed} expected_exit={expected} elapsed_s={:.6} pass={matched}",
+        elapsed.as_secs_f64()
+    );
+    if !matched {
+        failures.push(format!(
+            "1293 {label} lo={lo} hi={hi}: expected {expected}, got {detail}"
+        ));
+    }
+    assert!(
+        elapsed.as_secs_f64() <= 10.0,
+        "PLAN-1373 fixed clock probe 1293 {label} lo={lo} hi={hi} took {:.3}s (>10s new-case limit)",
+        elapsed.as_secs_f64()
+    );
+}
+
 fn load_ffi_suite_cases() -> Vec<FfiAdCase> {
     let root = ffi_corpus_root();
     let suite_text = std::fs::read_to_string(root.join("ffi.suite.ad")).expect("read ffi.suite.ad");
@@ -322,9 +379,58 @@ fn stdlib_autodown_ffi_1293_exec() {
                     open_assembled_rs_stdlib_session(&avrs_root, "app::main", &mut ctx, 1)
                         .expect("open_assembled_rs_stdlib_session");
                 let out = run_avrs(&src, &mut sess);
+                let mut clock_failures = Vec::new();
+                let original_ok = matches!(
+                    &out,
+                    ExecOutcome::Success { value: Value::I32(v), .. } if *v == case.exit
+                );
+                if !original_ok {
+                    clock_failures.push(format!("real clock: expected {}, got {out:?}", case.exit));
+                }
+                if case.id == "ace.stdlib.ffi.avrs_l1_full" {
+                    for (lo, expected_ms) in [
+                        (0i32, 4_294_967_296u64),
+                        (1, 4_294_967_297),
+                        (i32::MAX, 6_442_450_943),
+                        (i32::MIN, 6_442_450_944),
+                        (-1, 8_589_934_591),
+                    ] {
+                        assert_eq!(
+                            ((1u32 as u64) << 32) | (lo as u32 as u64),
+                            expected_ms,
+                            "Rust bit reconstruction of hi=1 lo={lo}"
+                        );
+                        let fixed = fixed_clock_case_source(&src, lo, 1);
+                        let started = Instant::now();
+                        let fixed_out = run_avrs(&fixed, &mut sess);
+                        record_clock_probe(
+                            &mut clock_failures,
+                            "valid hi=1",
+                            lo,
+                            1,
+                            fixed_out,
+                            1293,
+                            started.elapsed(),
+                        );
+                    }
+                    for (lo, hi) in [(0, 0), (1, 0), (-1, 0), (0, -1), (i32::MIN, -1)] {
+                        let fixed = fixed_clock_case_source(&src, lo, hi);
+                        let started = Instant::now();
+                        let fixed_out = run_avrs(&fixed, &mut sess);
+                        record_clock_probe(
+                            &mut clock_failures,
+                            "invalid high",
+                            lo,
+                            hi,
+                            fixed_out,
+                            -8,
+                            started.elapsed(),
+                        );
+                    }
+                }
                 assert!(
-                    matches!(out, ExecOutcome::Success { value: Value::I32(v), .. } if v == case.exit),
-                    "{} expected {}, got {out:?}",
+                    clock_failures.is_empty(),
+                    "{} expected {}; PLAN-1373 V-01 clock mismatches: {clock_failures:#?}",
                     case.id,
                     case.exit
                 );

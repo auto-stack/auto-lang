@@ -402,6 +402,12 @@ int32_t c1309_run_on_thread(int32_t v);
 
 // auto-ffi-c fn c1309_invoke_stored_direct form=pure ret=i32
 int32_t c1309_invoke_stored_direct(int32_t v);
+
+// auto-ffi-c fn c1309_save_worker form=pure ret=i32
+int32_t c1309_save_worker(void);
+
+// auto-ffi-c fn c1309_invoke_saved form=pure ret=i32
+int32_t c1309_invoke_saved(int32_t v);
 "#;
 
 const C_V02_IMPL: &str = r#"#include "p1309_storable.h"
@@ -422,6 +428,8 @@ static WorkerCbFn g_worker_cb = 0;
 static void* g_worker_ud = 0;
 static int32_t g_worker_arg = 0;
 static int32_t g_worker_out = 0;
+static WorkerCbFn g_saved_cb = 0;
+static void* g_saved_ud = 0;
 
 static DWORD WINAPI worker_proc(LPVOID param) {
     (void)param;
@@ -453,6 +461,17 @@ int32_t c1309_invoke_stored_direct(int32_t v) {
     if (!g_worker_cb) return -3;
     return g_worker_cb(g_worker_ud, v);
 }
+
+int32_t c1309_save_worker(void) {
+    g_saved_cb = g_worker_cb;
+    g_saved_ud = g_worker_ud;
+    return g_saved_cb ? 1 : 0;
+}
+
+int32_t c1309_invoke_saved(int32_t v) {
+    if (!g_saved_cb) return -3;
+    return g_saved_cb(g_saved_ud, v);
+}
 "#;
 
 #[test]
@@ -470,6 +489,8 @@ fn v02_av_c_storable_cap_cross_thread_and_revoke() {
     let dll = build_c_dll_with(&provider, &root, &[], &sdk_include_dirs())
         .expect("build storable C DLL");
     let (_lib, mut table) = load_c_table(&provider, &admitted, &dll);
+    let denied_callees = table.callee_count();
+    let denied_rejections = table.callback_rejected_calls();
 
     let app_install = r#"
 use.c p1309_storable
@@ -502,6 +523,17 @@ fn main() int {
         rej_text.contains(STORABLE_CALLBACK_CAP),
         "unexpected rejection: {rej_text}"
     );
+    assert_eq!(
+        table.callee_count(),
+        denied_callees,
+        "denied compile must not touch the provider"
+    );
+    assert_eq!(
+        table.callback_rejected_calls(),
+        denied_rejections,
+        "denied compile must not enter the lease registry"
+    );
+    assert!(!table.has_active_callbacks());
 
     // With STORABLE_CALLBACK_CAP -> cross-thread CreateThread succeeds
     let caps_ok = vec![
@@ -516,9 +548,28 @@ fn main() int {
         "expected 63, got {out:?}"
     );
     assert!(table.has_active_callbacks());
+    assert_eq!(table.callback_rejected_calls(), denied_rejections);
+    assert_eq!(
+        table.callee_count() - denied_callees,
+        2,
+        "authorized install + worker thread ran exactly the two provider calls"
+    );
 
-    let token = table.last_callback_lease().expect("active lease token");
-    assert!(table.revoke_callback_lease(token));
+    let token_a = table.last_callback_lease().expect("active lease token A");
+    let app_save = r#"
+use.c p1309_storable
+
+fn main() int {
+    return c1309_save_worker()
+}
+"#;
+    let saved_out = run_foreign_av(app_save, &caps_ok, &admitted, &mut table);
+    assert!(
+        matches!(saved_out, ExecOutcome::Success { value: Value::I32(1), .. }),
+        "saving A outside the lease registry must copy only the live function/token pair: {saved_out:?}"
+    );
+    let rejected_before_revoke = table.callback_rejected_calls();
+    assert!(table.revoke_callback_lease(token_a));
     assert!(!table.has_active_callbacks());
 
     let app_late = r#"
@@ -533,7 +584,11 @@ fn main() int {
         matches!(late_out, ExecOutcome::Success { value: Value::I32(v), .. } if v == i32::MIN),
         "expected i32::MIN after revoke, got {late_out:?}"
     );
-    assert!(table.callback_rejected_calls() >= 1);
+    assert_eq!(
+        table.callback_rejected_calls(),
+        rejected_before_revoke + 1,
+        "the revoked A attempt must add exactly one rejection"
+    );
 
     // Re-install and test advance_generation invalidation
     let app_reinstall = r#"
@@ -550,15 +605,89 @@ fn main() int {
         "expected 1 on reinstall, got {reinstall_out:?}"
     );
     assert!(table.has_active_callbacks());
+    let token_b = table
+        .last_callback_lease()
+        .expect("replacement lease token B");
+    assert_ne!(token_a, token_b, "B must be a distinct lease");
+    assert!(
+        !table.revoke_callback_lease(token_a),
+        "the old A token must not revoke replacement B"
+    );
+    assert!(table.has_active_callbacks());
+
+    let rejected_before_b = table.callback_rejected_calls();
+    let b_out = run_foreign_av(app_late, &caps_ok, &admitted, &mut table);
+    assert!(
+        matches!(
+            b_out,
+            ExecOutcome::Success {
+                value: Value::I32(106),
+                ..
+            }
+        ),
+        "replacement B must still return 106, got {b_out:?}"
+    );
+    assert_eq!(table.callback_rejected_calls(), rejected_before_b);
+
+    // Keep A's old (static trampoline address, numeric token) pair alive in
+    // C and invoke it after B reuses the registry slot. Only the token is
+    // passed as data; no freed host context is dereferenced.
+    let app_saved_late = r#"
+use.c p1309_storable
+
+fn main() int {
+    return c1309_invoke_saved(99)
+}
+"#;
+    let rejected_before_saved = table.callback_rejected_calls();
+    let saved_late_out = run_foreign_av(app_saved_late, &caps_ok, &admitted, &mut table);
+    assert!(
+        matches!(saved_late_out, ExecOutcome::Success { value: Value::I32(v), .. } if v == i32::MIN),
+        "the old A token must reject while B is live, got {saved_late_out:?}"
+    );
+    assert_eq!(
+        table.callback_rejected_calls(),
+        rejected_before_saved + 1,
+        "the stale A call must add exactly one rejection"
+    );
+    assert!(
+        table.has_active_callbacks(),
+        "rejecting old A must not disturb the live B lease"
+    );
+    assert_eq!(table.last_callback_lease(), Some(token_b));
+    let rejected_after_saved = table.callback_rejected_calls();
+    let b_again = run_foreign_av(app_late, &caps_ok, &admitted, &mut table);
+    assert!(
+        matches!(
+            b_again,
+            ExecOutcome::Success {
+                value: Value::I32(106),
+                ..
+            }
+        ),
+        "B must still execute after old A is rejected, got {b_again:?}"
+    );
+    assert_eq!(table.callback_rejected_calls(), rejected_after_saved);
+
     let new_gen = table.advance_generation();
     assert!(!table.has_active_callbacks());
+    assert!(
+        !table.revoke_callback_lease(token_b),
+        "advancing the generation must retire B's lease rather than leave it revocable"
+    );
     table.rebind_generation(new_gen);
     let auth2 = c_authority(&provider, new_gen);
     let adm2 = provider.manifest.clone().admit(&auth2).expect("admit gen2");
+    let rejected_before_gen_late = table.callback_rejected_calls();
     let after_gen = run_foreign_av(app_late, &caps_ok, &adm2, &mut table);
     assert!(
         matches!(after_gen, ExecOutcome::Success { value: Value::I32(v), .. } if v == i32::MIN),
         "expected i32::MIN after generation advance, got {after_gen:?}"
+    );
+    assert_eq!(
+        table.callback_rejected_calls(),
+        rejected_before_gen_late + 1,
+        "the post-generation attempt must add exactly one rejection"
     );
 }
 

@@ -39,7 +39,7 @@ fn main() int {
     var clk = clock_open()
     let lo = clock_ms_lo(clk)
     let hi = clock_ms_hi(clk)
-    if (clock_close(clk) != 0 || lo <= 0 || hi <= 0) { return -8 }
+    if (clock_close(clk) != 0 || hi <= 0) { return -8 }
     if (process_pid("") <= 0 || process_cwd_len("") <= 0) { return -9 }
 
     // thread + atomic + signal + info + tty
