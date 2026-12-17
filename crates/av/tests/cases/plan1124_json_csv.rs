@@ -2149,3 +2149,340 @@ fn plan1337_json_legacy_values() {
     assert_eq!(value, Value::I32(0));
     assert_eq!(stdout, "");
 }
+
+#[test]
+fn plan1368_v02_json_dup_key_type_change_trailing_recovery_and_exact_bytes() {
+    let pretty_exp = "{\n  \"a\": 3,\n  \"b\": 2\n}";
+    let src = r#"
+fn main() int {
+    let raw1 = "{\"a\":1,\"b\":2,\"a\":3}"
+    let d1 = parse_strict(raw1)
+    let k1 = d1.keys()
+    if k1.len() != 2 || k1.get(0).clone() != "a" || k1.get(1).clone() != "b" { return 1 }
+    if d1.get_int("a") != 3 || d1.get_int("b") != 2 { return 2 }
+    if d1.minify() != "{\"a\":3,\"b\":2}" { return 3 }
+    print(d1.prettify())
+
+    let raw2 = "{\"a\":1,\"b\":2,\"a\":\"3\"}"
+    let d2 = parse_strict(raw2)
+    let k2 = d2.keys()
+    if k2.len() != 2 || k2.get(0).clone() != "a" || k2.get(1).clone() != "b" { return 4 }
+    let a_node = d2.get("a") ?? parse_strict("null")
+    if !a_node.is_string() || a_node.type_of() != "string" || d2.get_str("a") != "3" { return 5 }
+    if d2.get_int("b") != 2 { return 6 }
+    var type_err = 0
+    try {
+        let _i = d2.get_int("a")
+    } catch e {
+        if e.contains("TypeError") { type_err = type_err + 1 }
+    }
+    if type_err != 1 { return 7 }
+
+    let trailing = "{\"a\":1,\"b\":2}x"
+    if is_valid(trailing) { return 8 }
+    let soft = parse(trailing)
+    is soft {
+        Some(_) -> { return 9 }
+        None -> {}
+    }
+    var strict_err = 0
+    try {
+        let _bad = parse_strict(trailing)
+    } catch e {
+        if e.contains("JsonError") { strict_err = strict_err + 1 }
+    }
+    if strict_err != 1 { return 10 }
+
+    let d3 = parse_strict(raw1)
+    if d3.get_int("a") != 3 || d3.get_int("b") != 2 || d3.minify() != "{\"a\":3,\"b\":2}" { return 11 }
+    return 0
+}
+"#;
+    let (val, stdout) = run_stdout_released(src);
+    assert_eq!(val, Value::I32(0));
+    assert_eq!(stdout, format!("{pretty_exp}\n"));
+}
+
+#[test]
+fn plan1368_v03_csv_crlf_lf_quotes_delimiters_and_error_recovery() {
+    let src = r#"
+fn main() int {
+    let empty_rows = csv_parse_rows("")
+    if empty_rows.len() != 0 || csv_parse("") != "[]" { return 1 }
+
+    let crlf_raw = "a,b,c\r\n\"x,y\",\"z\"\"q\","
+    let rows = csv_parse_rows(crlf_raw)
+    if rows.len() != 2 || rows.get(0).len() != 3 || rows.get(1).len() != 3 { return 2 }
+    if rows.get(0).get(0).clone() != "a" || rows.get(0).get(1).clone() != "b" || rows.get(0).get(2).clone() != "c" { return 3 }
+    if rows.get(1).get(0).clone() != "x,y" || rows.get(1).get(1).clone() != "z\"q" || rows.get(1).get(2).clone() != "" { return 4 }
+
+    let lf_bytes = csv_encode_rows(rows)
+    print(lf_bytes)
+
+    let embedded = csv_parse_rows("\"l1\nl2\",\"v\"")
+    if embedded.len() != 1 || embedded.get(0).get(0).clone() != "l1\nl2" || embedded.get(0).get(1).clone() != "v" { return 5 }
+
+    let tab_json = csv_parse_with_delimiter("h1\th2\n\"v\t1\"\t", "\t")
+    if tab_json != "[[\"h1\",\"h2\"],[\"v\\t1\",\"\"]]" { return 6 }
+    if csv_encode_with_delimiter(tab_json, "\t") != "h1\th2\n\"v\t1\"\t" { return 7 }
+
+    let uni_json = csv_parse_with_delimiter("k；v\n\"a；b\"；", "；")
+    if uni_json != "[[\"k\",\"v\"],[\"a；b\",\"\"]]" { return 8 }
+    if csv_encode_with_delimiter(uni_json, "；") != "k；v\n\"a；b\"；" { return 9 }
+
+    var err_kinds = 0
+    try {
+        let _u = csv_parse("\"unclosed")
+    } catch e {
+        if e.contains("CsvError") && e.contains("unterminated quoted field") {
+            err_kinds = err_kinds + 1
+        }
+    }
+    try {
+        let _d = csv_parse_with_delimiter("a,b", "::")
+    } catch e {
+        if e.contains("CsvError") && e.contains("invalid delimiter") {
+            err_kinds = err_kinds + 10
+        }
+    }
+    if err_kinds != 11 { return 10 }
+
+    let recovered = csv_parse_rows(crlf_raw)
+    if recovered.len() != 2 || recovered.get(1).get(0).clone() != "x,y" || recovered.get(1).get(1).clone() != "z\"q" { return 11 }
+    return 0
+}
+"#;
+    let (val, stdout) = run_stdout_released(src);
+    assert_eq!(val, Value::I32(0));
+    assert_eq!(stdout, "a,b,c\n\"x,y\",\"z\"\"q\",\n");
+}
+
+#[test]
+fn plan1368_v04_package_vs_single_file_assembly_and_1366_controls() {
+    let single_src = r#"
+fn parse(s Str) Str {
+    return "own-parse:" + s
+}
+
+fn csv_parse(s Str) Str {
+    return "own-csv:" + s
+}
+
+type JsonValue {
+    mark int
+}
+
+fn main() int {
+    let encode = 10
+    fn is_valid(x int) int { return x + 1 }
+    let local_j = JsonValue { mark: 7 }
+    if parse("a") != "own-parse:a" || csv_parse("b") != "own-csv:b" { return 1 }
+    if encode != 10 || is_valid(31) != 32 || local_j.mark != 7 { return 2 }
+
+    let doc = parse_strict("{\"k\":\"v\"}")
+    if doc.get_str("k") != "v" || doc.minify() != "{\"k\":\"v\"}" { return 3 }
+    let tsv = csv_parse_with_delimiter("p\tq\n1\t2", "\t")
+    if tsv != "[[\"p\",\"q\"],[\"1\",\"2\"]]" { return 4 }
+    return 0
+}
+"#;
+    let (val, _) = run_stdout_released(single_src);
+    assert_eq!(val, Value::I32(0));
+
+    let pkg_val = run_pkg_value_released(
+        "p1368-v04-ok",
+        &[
+            pkg_input(
+                "app",
+                "model",
+                r#"
+use std.json.JsonEncodable
+
+pub type Item as JsonEncodable {
+    code Str
+    qty int
+    price f64
+}
+"#,
+            ),
+            pkg_input(
+                "app",
+                "main",
+                r#"
+use app.model.Item
+use std.json: encode, encode_pretty, parse_strict
+use std.csv: csv_encode, csv_parse_with_delimiter
+use std.encoding.csv.csv_parse
+
+pub fn main() int {
+    let it = Item { code: "sku-9", qty: 3, price: 4.5d }
+    let raw = encode(it)
+    if raw != "{\"code\":\"sku-9\",\"qty\":3,\"price\":4.5}" { return 1 }
+    let pretty = encode_pretty(it)
+    if minify(pretty) != raw { return 2 }
+    let doc = parse_strict(raw)
+    if doc.get_str("code") != "sku-9" || doc.get_int("qty") != 3 { return 3 }
+    let j = csv_parse("k,v\nx,\"1,2\"")
+    if csv_encode(j) != "k,v\nx,\"1,2\"" { return 4 }
+    if csv_parse_with_delimiter("a\tb\n1\t2", "\t") != "[[\"a\",\"b\"],[\"1\",\"2\"]]" { return 5 }
+    return 42
+}
+"#
+                .replace(
+                    "if minify(pretty) != raw",
+                    "if parse_strict(pretty).minify() != raw",
+                )
+                .as_str(),
+            ),
+        ],
+    );
+    assert_eq!(pkg_val, Value::I32(42));
+
+    let forged_std = compile_pkg(&[
+        pkg_input(
+            "std",
+            "json",
+            "pub fn parse_strict(s str) int { return 1 }\n",
+        ),
+        pkg_input(
+            "app",
+            "main",
+            "use std.json.parse_strict\npub fn main() int { return parse_strict(\"1\") }\n",
+        ),
+    ]);
+    let (_stage, forged_code, _detail) = forged_std.err().expect("forged std must fail");
+    assert_eq!(forged_code, "ace.stdlib-reserved");
+
+    let private_spec = compile_pkg(&[
+        pkg_input(
+            "app",
+            "custom",
+            "spec JsonEncodable {\n    fn json_encode() Str\n}\n",
+        ),
+        pkg_input(
+            "app",
+            "main",
+            "use app.custom.JsonEncodable\npub fn main() int { return 0 }\n",
+        ),
+    ]);
+    let (_stage2, priv_code, _detail2) =
+        private_spec.err().expect("private JsonEncodable must fail");
+    assert_eq!(priv_code, "source.module-private");
+
+    let (_stage3, bad_field_code) = compile_diag(
+        "type BadChar as JsonEncodable {\n    ch char\n}\nfn main() int { return 0 }\n",
+    );
+    assert_eq!(bad_field_code, "source.json-encode-unsupported");
+}
+
+#[test]
+fn plan1368_v05_utf8_byte_budget_vs_char_count_and_recovery() {
+    // `"中"` is 1 Unicode scalar (3 UTF-8 bytes):
+    // 349,525 * 3 = 1,048,575 bytes; adding `"\"\""` (+2B) or `"x"` (+1B) puts byte length
+    // at 1,048,577 / 1,048,576 while scalar count remains ~349,525 (<< 1,048,576 chars).
+    // Valid multi-byte JSON and CSV below budget roundtrip cleanly, and errors leave 0 arena leaks.
+    let src = r#"
+fn repeat_cjk(count int) Str {
+    var cur Str = "中"
+    var acc Str = ""
+    var n = count
+    for n > 0 {
+        let half = n / 2
+        if half * 2 != n {
+            acc = acc + cur
+        }
+        n = half
+        if n > 0 {
+            cur = cur + cur
+        }
+    }
+    return acc
+}
+
+fn check_over_json(base str) int {
+    let over_json = "\"" + base + "\""
+    if over_json.len() != 349527 || over_json.len_bytes() != 1048577 { return 3 }
+    if is_valid(over_json) { return 4 }
+    var caught = 0
+    try {
+        let _j1 = parse_strict(over_json)
+    } catch e {
+        if e.contains("byte budget") { caught = caught + 1 }
+    }
+    try {
+        let _j2 = minify(over_json)
+    } catch e {
+        if e.contains("byte budget") { caught = caught + 1 }
+    }
+    try {
+        let _j3 = prettify(over_json)
+    } catch e {
+        if e.contains("byte budget") { caught = caught + 1 }
+    }
+    return caught
+}
+
+fn check_edge_json(base str) int {
+    let edge_json = "x" + base
+    if edge_json.len_bytes() != 1048576 { return 0 }
+    var caught = 0
+    try {
+        let _je = parse_strict(edge_json)
+    } catch e {
+        if !e.contains("budget") && e.contains("JsonError") { caught = caught + 10 }
+    }
+    return caught
+}
+
+fn check_over_csv(base str) int {
+    let over_csv = base + "中"
+    if over_csv.len() != 349526 || over_csv.len_bytes() != 1048578 { return 0 }
+    var caught = 0
+    try {
+        let _c1 = csv_parse_rows(over_csv)
+    } catch e {
+        if e.contains("byte budget") { caught = caught + 100 }
+    }
+    try {
+        let _c2 = csv_encode(over_csv)
+    } catch e {
+        if e.contains("byte budget") { caught = caught + 100 }
+    }
+    return caught
+}
+
+fn check_edge_csv(base str) int {
+    let edge_csv = "\"a\"x" + base.slice(0, 349524)
+    if edge_csv.len_bytes() != 1048576 { return 0 }
+    var caught = 0
+    try {
+        let _ce = csv_parse_rows(edge_csv)
+    } catch e {
+        if !e.contains("budget") && e.contains("closing quote") { caught = caught + 1000 }
+    }
+    return caught
+}
+
+fn main() int {
+    let unit256 = repeat_cjk(256)
+    let small_json = parse_strict("{\"msg\":\"" + unit256 + "\"}")
+    if small_json.get_str("msg").len() != 256 { return 1 }
+    let small_csv = csv_parse_rows("\"cjk\"\n\"" + unit256 + "\"")
+    if small_csv.len() != 2 || small_csv.get(1).get(0).len() != 256 { return 2 }
+
+    let n349525 = repeat_cjk(349525)
+    let caught = check_over_json(n349525) + check_edge_json(n349525) + check_over_csv(n349525) + check_edge_csv(n349525)
+    if caught != 1213 { return 8 }
+
+    let ok_j = parse_strict("{\"k\":[\"中\",9]}")
+    let ok_arr = ok_j.get("k") ?? parse_strict("[]")
+    if ok_arr.at(0).as_str() != "中" || ok_arr.at(1).as_int() != 9 { return 9 }
+    let ok_c = csv_parse_rows("a,b\r\n中,\"1,2\"")
+    if ok_c.get(1).get(0).clone() != "中" || ok_c.get(1).get(1).clone() != "1,2" { return 10 }
+    return 0
+}
+"#;
+    let (code, _, steps, secs) = run_timed(src, RAISED_STEPS);
+    eprintln!("utf8 byte budget + recovery: {steps} steps, {secs:.2}s");
+    assert_eq!(code, Value::I32(0));
+}
