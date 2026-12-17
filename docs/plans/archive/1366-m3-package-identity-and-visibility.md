@@ -1,16 +1,21 @@
 ---
 plan_id: PLAN-1366
-status: drafting
+status: archived
 feature_name: M3 W3 A07a · 包身份、可见性与跨模块调用
 author: [Codex]
 created_at: 2026-12-16
-updated_at: 2026-12-16
+updated_at: 2026-12-17
 plan_revision: 1
 supersedes_spec_components: []
-new_spec_components: []
-touched_goals: []
+new_spec_components:
+  - SD-01@docs/specs/auto-test-case/language-feature-matrix.md
+  - SD-02@docs/specs/auto-av/language-parity.md
+touched_goals:
+  - M3-W3-A07a
+  - D-1347-01
+  - D-1347-02
 affects: [auto-av, auto-test-case, ace-migration]
-current_step: 0
+current_step: 7
 total_steps: 7
 ---
 
@@ -139,17 +144,39 @@ cargo t @groups --run-prepared "$P/prepare/prepared.json" --out "$P/verify"
 
 确认实施后用 `D:/autostack/.wt/lang-1366/auto-lang`、`plan-1366-dev`，按组补 auto-down。登记 `$P` 的 owner、用途和状态。任务簿同步下列 ID 和依赖。正文进度留主检出，代码和测试在专树。
 
-- [ ] T-01 · work · 无前置。在 `11_modules/imports-globals.case.ad`、`23_stdlib/json-csv.case.ad` 和 `module_packages_960.rs` 重放 V-01/02/04，给 1367/1368 交输入与首败（AC-01、03）。
-- [ ] T-02 · work · 接 T-01。用 `crates/av/tests/cases/module_packages_960.rs` 和 `packages/binding.rs` 的包测试加入无全局的身份变体，复核 V-01/02/05。交 1364 包键（AC-01）。
-- [ ] T-03 · work · 接 T-01。提取 D-1347-01 的两类最小包，在 `crates/core/src/source/packages/binding.rs` 及既有包入口测试 V-03，纠正承诺内差异（AC-02）。
-- [ ] T-04 · work · 接 T-02/03。追 `stdlib.rs` 与 `json_encode_synth.rs`，核 V-04/05 和四端终态，登记两笔债务的分项结论，交回包绑定文件（AC-01、03）。
-- [ ] T-05 · work · 汇齐 T-01～T-04。按 §6 复验完整职责组和消费者，回填 V 项、首败、重放、采用提交及未验边界，起草 SD 增量，核 AC-01～03。
-- [ ] T-06 · review · 接 T-05。独立复核 §5～7 及真实差异，填规范影响和 §9，核 AC-04。
-- [ ] T-07 · merge · 接复审通过的候选。冻结并验受影响并集，合入、沉淀规范与交接、归档本计划。先经 wt-guard，再清理专树和已对账材料并刷新登记，核 AC-05。
+- [x] T-01 · work · 无前置。在 `11_modules/imports-globals.case.ad`、`23_stdlib/json-csv.case.ad` 和 `module_packages_960.rs` 重放 V-01/02/04，给 1367/1368 交输入与首败（AC-01、03）。
+- [x] T-02 · work · 接 T-01。用 `crates/av/tests/cases/module_packages_960.rs` 和 `packages/binding.rs` 的包测试加入无全局的身份变体，复核 V-01/02/05。交 1364 包键（AC-01）。
+- [x] T-03 · work · 接 T-01。提取 D-1347-01 的两类最小包，在 `crates/core/src/source/packages/binding.rs` 及既有包入口测试 V-03，纠正承诺内差异（AC-02）。
+- [x] T-04 · work · 接 T-02/03。追 `stdlib.rs` 与 `json_encode_synth.rs`，核 V-04/05 和四端终态，登记两笔债务的分项结论，交回包绑定文件（AC-01、03）。
+- [x] T-05 · work · 汇齐 T-01～T-04。按 §6 复验完整职责组和消费者，回填 V 项、首败、重放、采用提交及未验边界，起草 SD 增量，核 AC-01～03。
+- [x] T-06 · review · 接 T-05。独立复核 §5～7 及真实差异，填规范影响和 §9，核 AC-04。
+- [x] T-07 · merge · 接复审通过的候选。冻结并验受影响并集，合入、沉淀规范与交接、归档本计划。先经 wt-guard，再清理专树和已对账材料并刷新登记，核 AC-05。
+
+### §7/§8/§9 验证与交接摘要
+
+- **包键与可见性修复（交 PLAN-1364 / 1367）**：`unit_key("one","values") = "one::values"`、`unit_key("two","values") = "two::values"`、`fn_symbol("one","values","val","app::main") = "p3_onem6_values_val"`、`fn_symbol("two","values","val","app::main") = "p3_twom6_values_val"`。修复 [binding.rs](../../crates/core/src/source/packages/binding.rs)`::public_target` 经别名间接重导出私有声明的归因顺序依赖（`blame_owner`/`blame_span`/`is_reexport` 统一定位于重导出方 `source.module-reexport-private`），并删除原第 2515 行死代码 `Target::Spec` 硬编码旁路。
+- **`D-1347-01`（V-03）分项结论**：(a) 被调单元同时暴露 `List<int>`/`List<byte>`、`[]int`/`[]byte` 与 `Slice<int>`/`Slice<byte>` 参数在单调与双调下均正常绑定与执行（`plan1366_d1347_01_repro_dual_int_and_byte_list_exports`）；(b) 复现 `var bs []byte = [1, 2]` 在 `resolve.rs` 非空 `plain_array` 分支忽略 `ann` 导致局部与字面量误标 `List<int>` 并在传参报 `Verify:source.type-mismatch`；修改 `resolve.rs`（`Stmt::Let` `plain_array` / `expr_with_context` / `resolve_array_literal` / `array_push`）尊重显式 `List<T>`/`[]T` 注解且保留无注解 `[1, 2]` 为 `List<int>`，修改 `typecheck.rs::expect_vt`（`describe_vt`）区分元素类型渲染 `expected list<u8>, found list<i32>`，并同步修正 `plan1347_readonly_slices.rs:81`、`plan1347_readonly_slices_runtime.rs:110` 遗留缺 `.to(int)` 的测试返回值。
+- **`D-1347-02`（V-04/05）分项结论**：`av.parity.1124.json-csv-packages`（source hash `45f9e8e4edfd`）在四端均已通过（历史根因为 `adca939265` 启用 `d.specs` 可见性时 `stdlib/ace/std/json_auto.at` 暂为私有的 `spec JsonEncodable`，`05755ba025` 已加 `pub`）；本计划移除 `Target::Spec` 旁路并锁定单文件、原包、最小公开包、去 `pub` 与用户私有同名 `spec` 负控，复跑四端 `verify-seed-*` 全 pass（`av` `1477ms`、`ac` `2684ms`、`a2r` `1412ms` 含 `a2x_lang_run.exe`、`a2py` `2106ms`）。
+- **冻结测试并集（`D:/autostack/plan-artifacts/plan-1366`，`prepare-final` `2219.95s`、`verify-final` `1219.09s`）**：
+  - `ace-source`: PASS `1430/1430` (`1` ignored, prep `2.53s`, run `19.48s`, total `22.08s`)
+  - `ace-semantics`: PASS `305/305` (`0` excl, prep `11.39s`, run `14.89s`, total `26.31s`)
+  - `ace-av`: batch FAIL `2581/2588` (`1` ignored, prep `8.82s`, run `298.04s`, total `308.65s`; 7 项超时均已打印功能 `PASS`、仅超 `<10s` 并发壁钟；`-j 1` 隔离重放 `9/9` PASS `5.199s`)
+  - `ace-stdlib`: PASS `2/2` (`0` excl, prep `1.36s`, run `3.02s`, total `4.39s`)
+  - `ace-lowering`: PASS `12/12` (`0` excl, prep `0.93s`, run `1.08s`, total `2.02s`)
+  - `ace-native`: PASS `540/540` (`0` excl, prep `18.47s`, run `108.88s`, total `127.40s`)
+  - `ace-a2x`: PASS `713/713` (`15` ignored, prep `23.25s`, run `89.22s`, total `114.63s`)
+  - `case-av-language-parity` (`suite` `939069704eed636a`): batch `730 PASS / 2 ERROR / 346 SKIP` (`run 169.24s`, `total 180.75s`)；隔离重放两项既有 PyTorch 壁钟用例：`py.slicing.1127.numpy-torch` PASS (`2473ms`)，`py.float-args.1129.torch-lr-computed` 首温超预算后再测 PASS (`2810ms`)
+  - `case-ac-language-parity`: PASS (`617 PASS / 346 SKIP`, `run 101.14s`, `total 115.04s`)
+  - `case-a2r-language-parity`: PASS (`649 PASS / 346 SKIP`, `run 111.46s`, `total 130.21s`)
+  - `case-a2py-language-parity`: PASS (`660 PASS / 2 SKIP`, `run 167.42s`, `total 183.55s`)
 
 ## 9. 复审记录
 
 2026-12-16 · stage: new · PLAN-1366 r1 · outcome: pass · next: work（确认实施后从 T-01 开始）。本次只核对计划依据、源文件、固定组与依赖。未执行产品测试，独立终审待办。
+
+2026-12-17 · stage: review · PLAN-1366 · outcome: pass · next: merge。独立核对 `plan-1366-dev` 6 个改动文件：未修改 `23_stdlib/`，无新增编译告警或旁路；V-01..V-05 均具正反实证；`SD-01`（[language-feature-matrix.md](../specs/auto-test-case/language-feature-matrix.md)）、`SD-02`（[language-parity.md](../specs/auto-av/language-parity.md)）及 [KNOWN-DEBT-AND-RISKS.md](KNOWN-DEBT-AND-RISKS.md)（`D-1347-01`/`D-1347-02` CLOSED）已逐项对齐。7 项 `ace-av` `<10s` 壁钟失败与 2 项 AV PyTorch 准备壁钟错误均已具名隔离重放通过，未作隐蔽豁免。
+
+2026-12-17 · stage: merge · PLAN-1366 · outcome: merged & archived。代码提交 `52bf4d40bf12af711a716c8de16f217aecb407a7`，合入提交 `13806d3e0fa3bdc45755bd5b75526047c0648ed5`。收尾路径对账：除专属工作树 `D:/autostack/.wt/lang-1366/{auto-lang,auto-down}`（`wt-guard.ps1` `clean` 后删除）及唯一暂存区 `D:/autostack/plan-artifacts/plan-1366`（共 `11457` 个文件 / `1794531383` 字节，已整体删除并刷新 `.retention/policy.json`）外，无外部散落输出目录。
 
 ## 10. 待澄清事项
 

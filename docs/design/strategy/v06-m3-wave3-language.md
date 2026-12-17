@@ -2,7 +2,7 @@
 
 2026-12-17 · r4 · [M3 总表](v06-m3-delivery-roadmap.md#wave-3) · [W3 联合排期与下游输入](v06-m3-wave3.md#language) · [Design 78 §9](../78-v06-aace-and-product-architecture.md#m3-wave3-language) · [上一波](v06-m3-wave2.md#language)
 
-**进度**　2026-12-17：A06a（1362）与 A06b（1363）已交付归档（A06a 交付 `8dba699e55` / 合入 `2ca8446686`；A06b 交付 `c3dffdbd20` / 合入 `44ef4ac473`；规范 [language-parity](../../specs/auto-av/language-parity.md) §6.6、[closure-environments](../../specs/auto-av/closure-environments.md) 与 [语言矩阵](../../specs/auto-test-case/language-feature-matrix.md)）。主检出本轮交接时 1364、1366 正在执行，1365、1367、1368、1369 已补至 r2 草案。最新进度按各案 §8、§9 和工作树复核。B06、B07、C02、C03、D04 仍按各仓依赖推进。语言单项通过不签收应用、镜像或 M3。
+**进度**　2026-12-17：A06a（1362）、A06b（1363）与 A07a（1366）已交付归档（A06a 交付 `8dba699e55` / 合入 `2ca8446686`；A06b 交付 `c3dffdbd20` / 合入 `44ef4ac473`；A07a 交付 `52bf4d40bf` / 合入 `13806d3e0f`；规范 [language-parity](../../specs/auto-av/language-parity.md) §6.6 & `PLAN-1085`、[closure-environments](../../specs/auto-av/closure-environments.md) 与 [语言矩阵](../../specs/auto-test-case/language-feature-matrix.md)）。主检出余下 1364、1365、1367、1368、1369 待推进。最新进度按各案 §8、§9 和工作树复核。B06、B07、C02、C03、D04 仍按各仓依赖推进。语言单项通过不签收应用、镜像或 M3。
 
 ## 1. 拆分依据
 
@@ -16,7 +16,7 @@
 | <a id="a06b"></a>A06b · ✅ 已归档 | [1363 默认实参与高阶闭包](../../plans/archive/1363-m3-call-defaults-and-closures.md)（交付 `c3dffdbd20` / 合入 `44ef4ac473`） | `resolve.rs` 的实参补位、调用求值次数/顺序与高阶捕获生命周期；A2R Shared 多闭包共享单元 | 已交 A08 可复用的同步/共享捕获样本与具名边界 |
 | <a id="a06c"></a>A06c | [1364 泛型约束组合与分派](../../plans/1364-m3-generic-constraint-composition.md) | `cst/project.rs` 的约束投影、实例与方法选择 | 接 1362 的调用对照和 1366 的异包样本 |
 | <a id="a06d"></a>A06d | [1365 编译期错误与预算](../../plans/1365-m3-comptime-diagnostics-and-budgets.md) | 装配选择、CT 求值、能力撤销、预算与恢复 | 先用现有具体泛型，新增组合才接 1364 |
-| <a id="a07a"></a>A07a | [1366 包身份与可见性](../../plans/1366-m3-package-identity-and-visibility.md) | 包键、私有和重导出、双元素类型、公开 spec | 先交 1367 包图和 1368 工程原例，交 1364 异包样本 |
+| <a id="a07a"></a>A07a · ✅ 已归档 | [1366 包身份与可见性](../../plans/archive/1366-m3-package-identity-and-visibility.md)（交付 `52bf4d40bf` / 合入 `13806d3e0f`） | 包键、私有和间接重导出归因、双元素类型、显式 `[]byte` 定型、公开 spec 与 `D-1347-01/02` 结案 | 已交 `unit_key`/`fn_symbol` 包键与工程复现样本给 1364、1367、1368 |
 | <a id="a07b"></a>A07b | [1367 全局初始化与所有权](../../plans/1367-m3-global-initialization-and-ownership.md) | 初始化图、失败代、回填及 1262 的范围复核 | 接 1366 包键与绑定文件，交 A08 资源反例 |
 | <a id="a07c"></a>A07c | [1368 公开标准库与 JSON、CSV](../../plans/1368-m3-stdlib-surface-and-json-csv.md) | 公开入口对账、数据兼容、错误恢复 | 先交 1369 模块清单，跨包数据复验接 1366 |
 | <a id="a07d"></a>A07d | [1369 文件和网络的平台行为](../../plans/1369-m3-stdlib-file-and-network-parity.md) | 真实文件回读、替换保旧、回环 HTTP 与清理 | 接 1368 首版模块清单，交 A09 平台证据 |
@@ -28,7 +28,7 @@
 | 计划 | 第一项独立工作 | 等到什么再做下一步 | 交出去的结果 |
 |---|---|---|---|
 | 1364 · 在途 | 用 963 区分多遵从、多个受限参数、单参多约束，核 1088 两类负例 | 跨包复用接 1366 的无状态同名双包。涉及新写法按 §10 裁定 | A/B/A 实例与分派记录，给 1365 一个具体实例 |
-| 1366 · 在途 | 回放 1085 和 1124，先交虚拟路径、包键、四端实际结果 | 需要更改字面量推导时先定元素合同。改动绑定器后再交回共享文件 | 分别交 1364、1367、1368，不等待下游归档 |
+| 1366 · ✅ 已归档 | 同名双包 `unit_key`/`fn_symbol`、间接重导出归因、显式 `[]byte` 字面量定型与 `1124` 四端闭合 | 合入提交 `13806d3e0f`（关闭 `D-1347-01`/`02`，移除 `Target::Spec` 旁路） | 包键（`one::values`/`p3_onem6_values_val`）与四端工程基线已交 1364、1367、1368 |
 | 1365 · 可独立启动 | 先用已有 1091 对照，在同一服务做允许、撤权、恢复和改值 | 只有增加新泛型组合才接 1364。若涉及包绑定则按 §3 排队 | 选中分支、真实求值、错误位置与恢复的独立证据 |
 | 1368 · 可独立启动 | 先列 file、path、httpclient 三行给 1369，再核 54 条原 ID 和数据样本 | 跨包 JSON 复验接 1366 的原工程和可见性结论 | 给 1369 实现与消费者入口，给 A09 差集及实跑范围 |
 | 1367 · 可先核清单 | 复算 23×3 清单，先验 AV 旧代、失败代和恢复 | 包图接 1366 T-01，改 `packages/binding.rs` 接 1366 交回的提交 | 分开说明 13 条 AC 跳过和 9 条 A2R 未声明，给 A08 失败恢复样本 |

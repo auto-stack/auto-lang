@@ -1,24 +1,31 @@
+## D-1361-01 — `case-a2r-owned-temporaries-931` 的 `a2x-emit` 金样 `a2x_runtime.rs`/`manifest.json` 在主分支既有漂移（OPEN，2026-12-16，PLAN-1361 核实）
+
+在未触碰 `crates/a2x-rust/src/rt.rs` 与 `golden-*-931/` 的提交基线上运行 `cargo t case-a2r-owned-temporaries-931`（5/5 `FAIL` on `a2x-emit`）：5 个用例的 `main.rs` 与 `generated.rs` SHA-256 与 `golden-*-931/manifest.json` 逐字节一致，仅 `a2x_runtime.rs`（7,216 B 扩至 22,975 B，字节 308 起漂移）与 `manifest.json` 失配。`git log` 确认主线 `6c065182ac` / `0dd7f87635`（2026-12-10）向 `rt.rs` 追加 688 行（`auto.http`/`auto.json`/clipboard 等）时未同步刷新 `PLAN-931` `record-text` 黄金包；同期 `cargo t ace-a2x` 中的 `a2r_owned_temporaries_931` Rust 套件（710/710）全绿。owner：A2R `rt.rs` 与 `931` 金样维护方。关闭条件：裁定 `record-text` 是否过滤无关运行时注入或按冻结语义同步更新 `golden-*-931` 并实跑 `case-a2r-owned-temporaries-931` `5/5 PASS`。来源：PLAN-1361 §7/§9。
+
 ## D-1351-02 — `sys973_v03_process_spawn_capture_timeout_exit` 在进程创建延迟尖峰下间歇报墙钟超预算（OPEN，2026-12-15）
 
 `crates/av/tests/cases/stdlib_sys_973.rs` 的 v03 派生/捕获/超时用例在最新 master `252bb58bfb` 上以驱动方式整组运行 `ace-av`（4 线程）共 7 轮：首跑失败（`stdlib_sys_973.rs:95:18: unexpected outcome Resource { kind: ExecutionWall, message: "platform call exceeded wall budget" }`，用例耗时 4.07 s），其后 6 轮通过（单例 3.46～4.04 s，整组 2554/2554）。首跑时机器上另有 5 个他会话构建/测试进程。失败形态与 D-954-2 同类：真实派生进程撞上本机进程创建延迟尖峰（Defender 实时保护开启时根进程入口 p90 约 116 ms、最大 229 ms），不是断言或产物缺失。与 D-954-2 的区别：这里被测的是 AV 运行时自身的派生墙钟预算，用例直接断言预算，不能靠改夹具计时规避。未改动用例与预算。
 
 owner：ACE AV 平台 IO（`Win32PlatformIo` 进程派生）与 sys973 用例维护方。关闭条件：定位该预算的取值与起算点，给出在进程创建延迟尖峰下仍能区分“预算生效”与“派生过慢”的判据（夹具就绪后计时，或按实测校准预算），并在真实组 4 线程下连续 14 轮 `ace-av` 整组无此失败。来源：PLAN-1351 §9 r3 重测。
 
-## D-1348-01 — 数组字面量不能直接作为 `push` 实参（OPEN，2026-12-14，PLAN-1348）
+## D-1348-01 — 数组字面量不能直接作为 `push` 实参（CLOSED，2026-12-16，PLAN-1359）
 
 `rows.push([1, 2, 3])` 报 `source.array-convert`（定长数组字面量无类型上下文，且作为拥有值传入需 `.move`）。
 绕行：先绑定到带类型的局部量再 `rows.push(r.move)`。关闭条件：解析器在实参位置按形参元素类型给字面量定型并接受 `.move`。
+- **关闭记录（2026-12-16，PLAN-1359，提交 `93a04c7f51`）**：`crates/core/src/source/resolve.rs` 增加 `push_bracket_lit_arg`/`Task::PushLiteralOut`，按形参定长数组元素定型并要求显式 `.move`，`plan1359_fixed_array_push_literal`（4 passed）与公共语料 `av.parity.1359.*` 实证。
 
-## D-1348-02 — AGE 定长字段上的 `insert`/`remove` 报通用 handler 诊断（OPEN，2026-12-14，PLAN-1348）
+## D-1348-02 — AGE 定长字段上的 `insert`/`remove` 报通用 handler 诊断（CLOSED，2026-12-16，PLAN-1359）
 
 store model 的 `[N]T` 字段上 `.insert(..)`/`.remove(..)` 被拒是对的（不退化），但首诊是
 `source.age.widget-runtime-handler`（handler 转移检查先行），而 `push`/`clear` 报 `source.array-size`。
 关闭条件：handler 转移检查与 resolve 的数组拒绝面同序，或在转移检查处识别定长接收者。
+- **关闭记录（2026-12-16，PLAN-1359，提交 `93a04c7f51`）**：`crates/core/src/source/age_package/widget_runtime.rs` 在通用 handler 检查前按 `TypeRef::FixedArr` 拦截 `.push`/`.insert`/`.remove` 并报 `source.array-size`，`plan1348_age_fixed_model`（1 passed）保留 `.cells.mystery()` 负控。
 
-## D-1348-03 — A2C 出口的定长数组拒绝无专门测试；公共语料未补定长案例（OPEN，2026-12-14，PLAN-1348）
+## D-1348-03 — A2C 出口的定长数组拒绝无专门测试；公共语料未补定长案例（CLOSED，2026-12-16，PLAN-1359）
 
 A2C 未接线数组，但没有用例证明它是具名拒绝而非静默退化。`crates/auto-lang/test/cases/language/07_collections/`
 未新增定长案例，四端一致性目前只由各后端测试文件里的同一份源码覆盖。关闭条件：补 A2C 拒绝用例，并把该源码登记进公共语料。
+- **关闭记录（2026-12-16，PLAN-1359，提交 `93a04c7f51`）**：`crates/a2x-c/tests/plan1359_fixed_array_reject.rs`（4 passed）锁 `a2x.unsupported-type` 与动态对照，`07_collections/array-type-syntax.case.ad` 及 `array-slice.case.ad` 新增 8 条 `av.parity.1359.*` 公共语料（三端 24/24 全 PASS）。
 
 ## D-1348-04 — `ace-a2x-worker` 两例在 lang-1348 专树失败（OPEN，2026-12-14，PLAN-1348）
 
@@ -26,10 +33,11 @@ A2C 未接线数组，但没有用例证明它是具名拒绝而非静默退化�
 上单独重放同样失败，属既有问题；`python_mixed_1133::rejects_the_shared_negative_cases_before_python_emission` 整组并行时首败、
 单独重放通过，与数组无关（负例是 Python 域的对象局部量）。关闭条件：内存例在主检出复测定性；负例例查清并发依赖。
 
-## D-1348-05 — 定长数组模型恢复的 store 路径只有代码没有测试（OPEN，2026-12-14，PLAN-1348）
+## D-1348-05 — 定长数组模型恢复的 store 路径只有代码没有测试（CLOSED，2026-12-16，PLAN-1359）
 
 `crates/av-core/src/program_snapshot/store.rs` 的数组物化与长度核对未单独测试，host 输入与保存格两条路径有单元测试。
 关闭条件：补一条“保存后恢复，长度不符拒绝、相符保持定长标记”的 store 级用例。
+- **关闭记录（2026-12-16，PLAN-1359，提交 `93a04c7f51`）**：`crates/av-core/src/program_snapshot/store.rs` `program_snapshot::store::tests`（3 passed）与 `crates/av/tests/cases/plan1359_fixed_array_store_recovery.rs`（2 passed）验证跨程序重构索引恢复及错长原子拒绝。
 
 ## D-1346-01 — 类型嵌套无显式深度上限（OPEN，2026-12-15 登记，PLAN-1346）
 
@@ -40,39 +48,45 @@ A2C 未接线数组，但没有用例证明它是具名拒绝而非静默退化�
 
 `rows.push([1, 2])` 报 `source.move-required`，须写 `rows.push([1, 2].move)`；`List<List<int>>` 与 `[]T` 拼写一致。与 D-1348-01 相邻（后者是定长数组字面量）。
 
-## D-1346-03 — A2R 对借入的嵌套行传列表形参生成 `&mut &A2xList<i32>`（OPEN，2026-12-15 登记，PLAN-1346）
+## D-1346-03 — A2R 对借入的嵌套行传列表形参生成 `&mut &A2xList<i32>`（CLOSED，2026-12-16，PLAN-1360）
 
 rustc 拒绝该生成代码；两种拼写生成代码逐字节相同（`plan1346_a2r_borrowed_row_to_list_parameter_twin_agrees` 钉住）。
+- **关闭记录（2026-12-16，PLAN-1360，提交 `96a87a0788`）**：`crates/a2x-rust/src/lower_coll.rs` 在 `shared_list_param` 通过 `a2x_coll_list_alias` 单次求值共享句柄传递 `&mut A2xList<E>`，双拼写实跑 `value:24` 并补 `plan1360_v01_*`（单次求值/越界 `trap:ListIndex`）。
 
-## D-1346-04 — A2R 不拒绝「含列表字段的记录移动后再读」（OPEN，2026-12-15 登记，PLAN-1346）
+## D-1346-04 — A2R 不拒绝「含列表字段的记录移动后再读」（CLOSED，2026-12-16，PLAN-1360）
 
 A2R 输出 `value:4`，AV/AC 为 `mir.use-after-move`。关闭条件：A2R 对该形给出与 AV 一致的受控失败。
+- **关闭记录（2026-12-16，PLAN-1360，提交 `96a87a0788`）**：`lower_coll.rs` 显式 `.move` 必杀资源记录（`use-after-move` -> `a2x.unsupported-expr`）并修分支早退并集与重新初始化，`070` 补 `### Probe a2r` 且 `plan1346_a2r_moved_record_with_list_field_twin_agrees` 与 `plan1360_v03_*` 通过。
 
 ## D-1346-05 — Tauri 生成器把 `byte` 映为 `i8`，`contract.rs` 归 Int（OPEN，2026-12-15 登记，PLAN-1346）
 
 Design 80 已记；1348 的定长守卫未改动这一点。
 
-## D-1347-01 — 包闭包对多元素类型 List 形参的既有局限（OPEN，2026-12-15 登记，PLAN-1347）
+## D-1347-01 — 包闭包对多元素类型 List 形参的既有局限（CLOSED，2026-12-17，PLAN-1366）
 
 被调单元暴露两个不同元素类型的 List 形参函数时不链接；`[]byte` 字面量的元素按 int 列表定型，与 `List<byte>`/`Slice<byte>` 形参互传报 `expected list, found list`。纯 List 代码同样触发，与切片无关。
+- **关闭记录（2026-12-17，PLAN-1366）**：分两子项结案——(1) 双暴露复核：`crates/av/tests/cases/plan1347_readonly_slices_runtime.rs::plan1366_d1347_01_repro_dual_int_and_byte_list_exports` 验证同一被调单元同时暴露 `List<int>`/`List<byte>`、`[]int`/`[]byte` 与 `Slice<int>`/`Slice<byte>` 并在同包单调与双调下均正常绑定与执行；(2) `[]byte` 字面量定型与可追查失配：`crates/core/src/source/resolve.rs`（`Stmt::Let` `plain_array` 与 `resolve_array_literal`/`array_push`）改按显式 `List<T>`/`[]T` 注解的元素期望类型定型并校验越界/错类元素（无注解 `[1, 2]` 保持 `List<int>`），同步修正原 `PLAN-1347` 遗留的两处依赖 `[]byte` 误作 `List<int>` 之返回值 `.to(int)`，并在 `crates/core/src/source/typecheck.rs::expect_vt`（`describe_vt`）区分元素类型渲染 `expected list<u8>, found list<i32>`；`crates/core/tests/cases/plan1347_readonly_slices.rs::plan1366_v03_annotated_byte_lists_and_traceable_mismatches` 与 `plan1347_readonly_slices_runtime` 全过。
 
-## D-1347-02 — `av.parity.1124.json-csv-packages` 四端失败 `source.module-private: std::json.JsonEncodable`（OPEN，2026-12-15 登记，PLAN-1347）
+## D-1347-02 — `av.parity.1124.json-csv-packages` 四端失败 `source.module-private: std::json.JsonEncodable`（CLOSED，2026-12-17，PLAN-1366）
 
 在 1347 之前的纯 master 上复现，属既有问题。
+- **关闭记录（2026-12-17，PLAN-1366）**：查明历史根因为 `adca939265`（2026-12-13 18:50）在 `packages/binding.rs` 启用 `d.specs` 可见性检查时 `stdlib/ace/std/json_auto.at` 仍为私有的 `spec JsonEncodable`，随后的 `05755ba025`（2026-12-13 23:03 `fix(std): expose JsonEncodable to importing modules`）已补充 `pub spec JsonEncodable`。本计划移除 `crates/core/src/source/packages/binding.rs` 冗余硬编码 `Target::Spec` 旁路，补足 `crates/av/tests/cases/module_packages_960.rs::packages_1366_v04_v05_json_csv_packages_and_minimal_spec_controls`（单文件、原双文件包、最小公开 `spec` 包、去 `pub` 与用户私有同名 `spec JsonEncodable` 负控），并验证 `av.parity.1124.json-csv-packages` 在 `av`、`ac`、`a2r`、`a2py` 四端（含真实 `rustc`/`collections.exe`/Python/AV）实跑全通。
 
 ## D-1347-03 — `for x in s` 不支持迭代切片（OPEN，2026-12-15 登记，PLAN-1347）
 
 具名拒绝；可按 `s.len()` 下标降层后续开放。
 
-## D-1347-04 — 切片逃逸的次生诊断（OPEN，2026-12-15 登记，PLAN-1347）
+## D-1347-04 — 切片逃逸的次生诊断（CLOSED，2026-12-16，PLAN-1360）
 
 `var t = s; t.len()` 首诊 `source.slice-escape`，其后仍跟一条关于 `len` 的连带类型诊断。关闭条件：逃逸后抑制连带诊断。
+- **关闭记录（2026-12-16，PLAN-1360，提交 `96a87a0788`）**：`crates/core/src/source/resolve.rs` 在 `var t = s` 报 `source.slice-escape` 后绑定恢复期切片标记，`plan1360_v04_slice_escape_suppresses_secondary_and_keeps_unrelated_errors`（`plan1347_readonly_slices` 24/24）验证单条首诊与独立错误共存。
 
-## D-1348-06 — 四个已入库的数组用例把构建产物写到写死的 `D:/autostack/plan-artifacts/plan-1348/`（OPEN，2026-12-15，PLAN-1348）
+## D-1348-06 — 四个已入库的数组用例把构建产物写到写死的 `D:/autostack/plan-artifacts/plan-1348/`（CLOSED，2026-12-16，PLAN-1359）
 
 `crates/a2x-rust/tests/plan1348_arrays_a2r.rs`、`crates/a2x-python/tests/plan1348_arrays_a2py.rs`、`crates/native/tests/cases/plan1348_arrays_native.rs` 等以该目录为输出根，每跑一次就重建计划已删除的暂存区
 （`a2r_build/`、`a2py_build/`、`native_build/`，约 3.8MB）。计划已归档，这些不再是计划材料。
 关闭条件：改用测试专属临时目录并清理，不再引用 `plan-artifacts`。
+- **关闭记录（2026-12-16，PLAN-1359，提交 `91909b8f06`）**：三处改为每调用 RAII `ScratchDir`（`drop` 清理）并补并发与 panic unwind 单测；`plan-1348` 目录零再生成，临时目录零残留。
 
 ## D-1351-01 — age-examples 画廊校验与单测在更名后的根失败（OPEN，2026-12-13）
 
@@ -475,9 +489,9 @@ PLAN-1051 的 `a2849cf3d6` 为 `ace-aac-bridge` 设置 `all = true`。在主检�
 - owner：auto-ui源/生成器域；依据[1015归档§10.5](archive/1015-split-refactor-closeout-supplement-and-contract-alignment.md#10-待澄清事项)所记用户裁定“回owner修复后消费”。1015有限完成/两债关闭不等该生产能力实现。
 - 阶段裁定（2026-11-12）：用户同意在不影响M1的前提下移至M2。按1015已接受的具名交付边界，本项**不阻拆分重构M1收口，也不单独阻联合v0.6-M1标签**；M1支持清单明确013静态生成AddTodo未交付，其他领域签章/来源门保持。
 - M1收口交接：用户已据上述M2安排确认进入本路线M1收尾；范围/正式源/实际验收/限制与联合待办见[M1收口记录](reports/split-refactor-m1-closeout-2026-11-12.md)。此记录不把本缺口改为已实现，也不新增实施Plan。
-- 排期：列入v0.6 M2阶段的AutoUI有界生产修复待办；尚无正式实施Plan，本轮不取号、不施工，不默认交给某个ACE/AGE计划。M2交付前须按下述条件真实关闭，或由用户另行明确裁定，不能仅持续转交owner。
+- 排期（2026-12-10）：归 [PLAN-1324 T-03](archive/1324-m2-windows-app-acceptance.md#8-执行步骤)，由 AutoUI 源/生成器 owner 处理实际绑定，App owner 以正式交付包执行关闭用例。当前保持开放，等待正式修复与实跑结果。
 - 现象：生成Rust中的App.input与TodoStore.input分离，真实type→submit不能使列表增长；scope oninput→store.SetInput方向探针可恢复，但未正式落地。Vue同形分离只是静态观察，未冒交互测试结论。
-- 下一步（M2）：先核源显式绑定/生成语义责任，再认领有限生产合同；不得按同名字段擅作全局共享或破坏组件/Store隔离。当前UI在途计划未找到已认领此缺口的正式合同，本轮不取号/实施。
+- 下一步（M2）：先核源显式绑定与生成语义责任，保持组件/Store 隔离，再以候选包复验 AddTodo。
 - 关闭条件：正式修复交付与源/工具身份可核，013 Rust交付A/B/恢复A各真实添加唯一marker→列表+1→勾选/可见状态读回；共享触面才选对应VM/Vue验证。代码方向探针/已写债务不代正式交付。
 - 边界：按1015记录与本轮阶段裁定，本路线M1不等该修复；M2或其他候选若声明完整AddTodo，先满足上述关闭条件。1006/989/1015归档不重开，不自行扩大标签支持。
 
@@ -5575,6 +5589,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 - **2026-12-13 关闭**。PLAN-1337 67570b0d1e 依 PLAN-1035 拒绝复制型记录的显式移动，620、630 均在第一次转移被拒。AV、直接 AC、A2R、A2PY 同源复验通过，资源型正控保留。
 
+- **2026-12-04 后继**：[PLAN-1226](1226-ace-av-and-fixed-gate-closure.md) T-02，AV/A2R 语义复验。
+
 - 现象：共享源 `av.parity.1145.move-transfer-value`（`type Boxed { n int }` + `fn consume(move b Boxed)` + `consume(b.move)`）在 AV 视图报 `diag mir.ownership-required`（`ac-av/language-source-run-v1`），A2R 视图真编真跑 `value:7`；`av.parity.1145.repeat-move-keeps-source-live`（`.move` 后再 `.move`）同形（A2R `value:14`）。两行已改为 A2R-only，AV 视图不含。
 - 判断依据：`.move` 的转移语义在 A2R 车道有具名实现（`Move{ReadLocal}`），AV 的 MIR 侧要求显式所有权标注才接纳记录值。
 - owner：AV 语言通道（PLAN-1096/1078 的 owner；PLAN-1145 转出）。
@@ -5582,11 +5598,15 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 ### D-1145-05 — 跨帧语言错误下 AV 丢失 `mut` 参数写回（OPEN，2026-11-29 PLAN-1145）
 
+- **2026-12-04 后继**：[PLAN-1226](1226-ace-av-and-fixed-gate-closure.md) T-02，AV/A2R 语义复验。
+
 - 现象：`av.parity.1145.cross-call-finally-cleanup`（`inner(mut t)`/`middle(mut t)` 两级 `finally` 各写一次，外层 `catch e` 校验 `t.n == 12`）在 AV 视图 `value: 0`（receipt `handled_language_errors: 3`，即 catch 命中但 `t.n` 未写回）；A2R 视图 `value:42`。同文件既有 `010-finally-return-order` 的正常返回路径 AV 为 42，差异只在「错误穿过 `mut` 参数帧」。
 - owner：AV 语言通道（PLAN-1096/1078 的 owner；PLAN-1145 转出）。
 - 关闭条件：AV 在该形态得到 42 并给各自 oracle，或由 AV owner 具名裁定该写回不在 AV 语义内并更新 spec 边界。
 
 ### D-1145-06 — AV 视图 `legacy.cookbook.asynchronous.002_timeout` 存量红（OPEN，2026-11-29 PLAN-1145 复现确认）
+
+- **2026-12-04 后继**：[PLAN-1226](1226-ace-av-and-fixed-gate-closure.md) T-02，与 D-1148-01 同例。
 
 - 现象：`case-av-language-parity` 中该行 AV 判定 `diag verify.type-mismatch`，期望 stdout `Result: 89`、`channel: unit`。在 PLAN-1145 的并集与**未改动的主检出**上用同一 AV worker 隔离重放均失败，故非本计划引入。
 - 该 Case 的源使用 `fn main() ~void` + `print(f"Result: ${result}")`（1090 async 语料）；`uint` 结果与 `${...}` 插值组合在 AV 语言通道被判 `verify.type-mismatch`。
@@ -6539,6 +6559,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 ## D-1097-17 — 状态根延迟释放队列的容量估计按槽计数，回收的文本局部会超出（OPEN，2026-11-30 PLAN-1097 T-03b）
 
+- **2026-12-04 后继**：[PLAN-1225](1225-ace-w2-desktop-remaining-receipts.md) T-03，Launcher 与释放队列。
+
 - **现象**：`acmod_state::queue_capacity` 以"文本槽数 + GlobalSet/Take 点数 + 4"估计一次派发的文本释放数。临时槽被
   回收复用时每次写入各释放一次（循环体尤甚），实际释放数无静态上界；溢出即污染 epoch，调用返回 `-31`
   （`ERR_QUEUE_FULL`）并回滚。实测：一个构造两条嵌套列表记录并读一个元素的 handler，首次派发释放 16、第二次 21，
@@ -6790,6 +6812,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 ## D-1148-01 — `legacy.cookbook.asynchronous.002_timeout` 的 AV 检查在 master 基线上即红（OPEN，2026-11-29 PLAN-1148 merge 门观测，基面既有）
 
+- **2026-12-04 后继**：[PLAN-1226](1226-ace-av-and-fixed-gate-closure.md) T-02，与 D-1145-06 同例。
+
 - **现象**：`case-av-language-parity` 中 `legacy.cookbook.asynchronous.002_timeout`（check `av`，`ac-av/language-source-run-v1`）FAIL：`completion[outcome] mismatch: expected "success", actual "diag (diag verify.type-mismatch)"`，stdout 期望 `Result: 89
 ` 实得空。
 - **归因**：基面既有。基线 `c646dbf6c` 的组级运行与单条重放同为该值；PLAN-1148 未触及该用例及其路径（它不声明夹具、无 foreign provider）。该用例是语料 AV 视图在本基线上唯一的非环境 FAIL。
@@ -6884,7 +6908,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   （`CrossProcessLock`，创建-重试-偷陈旧锁）可直接照搬。
 - **关闭条件**：`prepare` 持跨进程文件锁后再做哈希/重建/删除，并有测试钉住两个进程并发冷准备。
 
-## D-1163-02 — 五条正例在语言原生车道以 trap(70) 结束而 AV 车道返回 42（OPEN，2026-11-30 PLAN-1163 T-03 执行探针更新）
+## D-1163-02 — 原五条正例在语言原生车道以 trap(70) 结束而 AV 车道返回 42（4 OPEN；分派行 CLOSED PLAN-1364，2026-12-17 复核）
 
 - **现象**：`av.parity.1084.boxed-nil-arithmetic-script-catch`、`av.parity.1089.owned-list-items`、`av.parity.1089.payload-owner-early-stop`、`av.parity.1088.dispatch-owned-multiple-methods`（T-02）以及 `av.parity.1089.cancel-during-suspension`（T-03 新进入可执行面后暴露，分配器路径）经 `ac/mir-native-language-v1` 真实 PE 退出 70（trap），而同源 AV 车道给出 42。五行因此未翻转，保留具名缺口（原 `D-1144-C2`）。
 - **归因**：语言 lowering 产出的 MIR 在这四条形状上让原生后端选择 trap 分支（未逐条定根因：空值算术、owned 列表元素、早期停止的 owner、多重方法派发各一）。**不是**前端/食谱问题（同样源在前端通过并以 exit 70 结束），归后端/运行期语义分歧。
@@ -6898,6 +6922,9 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   `boxed-nil-arithmetic-script-catch` 在 boxed 脚本值的 nil 算术上以 code=30 拒绝，先于任何 handler。
   AV 均以 42 完成。五行保留 `#ignore`，`skip-reason` 已改为实测码。修复归属生成器/变体状态表示的 owner
   （`ace-native` collections 车道与 `ace-collections-runtime`），关闭条件不变。
+
+- **PLAN-1364 V-05 复核（2026-12-17，分派行关闭，总债仍 OPEN）**：`av.parity.1088.dispatch-owned-multiple-methods` 在干净基线 `5a6f479f5c` 的 `prepare` manifest 上以 `ac/mir-native-language-v1` 实跑，`mn-probe-receipt.json` 的 `exit_code` 为 42（AV 同源实测 42，A2R `value:42`），不是原记 trap(70)。该行作者检查早已无 `#ignore`，现由真实 PE 复证；本次只关闭 D-1163-02 的多重方法分派这一行，不改其余四行（`1084.boxed-nil-arithmetic-script-catch`、`1089.owned-list-items`、`1089.payload-owner-early-stop`、`1089.cancel-during-suspension`）的 OPEN 状态，也不关闭整笔 D-1144-01。`filter-order-calls`（`mn.unsupported.place: place element must be Copy (i32/bool)`）和 `dispatch-borrowed-implementation`（`mn.admit.runtime-value`）仍按原具名原因 SKIP，无放宽。复核收据见 [PLAN-1364 §9](../plans/1364-m3-generic-constraint-composition.md#9-复审记录）。
+
 ## D-1100-G2-AV-01 — platformer-2d 完整 G2 玩法面在 AGE 受检前门/AV 服务之外（OPEN，2026-11-29 PLAN-1100 merge 登记）
 
 - **现象**：原游戏源（PLAN-032 `components2d` 方言）不能开为 AV 会话：`components2d { audio/cue/hud/trigger/patrol/atlas }` 块、`character2d`/`solid2d`/`camera2d`、带载荷 `Life.Tick(dt)`、`input.snapshot()`、`refs.*.move_and_slide/grounded` 语法拒；动态 `visible`/参数化 `position` 拒 `source.age.scene-value`。PLAN-1100 按用户裁定（DEC-1100-01）只交有界适用集（根回合状态机、HUD 文本、Hero 跳闸/朝向/姿态纯逻辑、场景冻结值）。G2-01 位移/释放停止、G2-02 物理跳、G2-03 碰撞、G2-05 巡逻/触敌、G2-07 相机、G2-09 音频与音画预算、终局 fresh Enter 新 Run 均未交。
@@ -7299,11 +7326,15 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 ## D-1168-01 — A2R 生成器跨挂起捕获 List 视图参数无可观察别名（OPEN，2026-12-01 PLAN-1168 复审 r2 登记）
 
+- **2026-12-04 后继**：[PLAN-1222](1222-ace-a2r-language-parity-closeout.md) T-02，生成器状态表示。
+
 - **现象**：6 条 AV-only 生成器行（`av.parity.1089.*`，如 `drain-finally-once`、`nested-close`）在 generator body 的 `finally` 里 `events.push(…)`，期望关闭后调用方列表可见；A2R 生成器状态字段是 owned 快照，变更对调用方不可见。
 - **owner**：PLAN-1116（生成器状态表示）。
 - **关闭条件**：跨挂起捕获的 List 视图参数以真共享句柄（或等价借用状态）别名，6 行以独立 oracle 实跑绿；`A2xList` 为 904 冻结拥有式 Vec，需 1116 裁定表示升级。
 
 ## D-1168-02 — 跨线程 trap 传播未进 catch 链（OPEN，2026-12-01 PLAN-1168 复审 r2 登记）
+
+- **2026-12-04 后继**：[PLAN-1222](1222-ace-a2r-language-parity-closeout.md) T-03，调度错误传播。
 
 - **现象**：`av.parity.1090.recovery-after-error`（AV 期望 `exit 42`，`try { leaf().await } catch` 捕获 future 失败）在 A2R 中以进程级 sched fail 终止，`catch` 无法接收；该行曾被误作 adopted run-stage 行，本轮已撤下（语料 533 行）。
 - **owner**：PLAN-1116（scheduler 运行时）。
@@ -7311,17 +7342,25 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 ## D-1168-03 — 调度器变体消息载荷缺失（OPEN，2026-12-01 PLAN-1168 复审 r2 登记）
 
+- **2026-12-04 后继**：[PLAN-1222](1222-ace-a2r-language-parity-closeout.md) T-03，消息载荷。
+
 - **现象**：`legacy.23_actor.007_named_variants`、`legacy.23_actor.012_external_enum_msg` 以变体作为消息（`Add(3)`/枚举）；`SchedValue` 仅 int32/bool/text，无法承载变体载荷。
 - **owner**：PLAN-0968/1116（sched 值域）。
 - **关闭条件**：SchedValue 增变体载荷（或指针/句柄形式）并保持既有行字节/行为不变，两行实跑绿。
 
 ## D-1168-04 — 调度死锁检测与跨任务执行序（OPEN，2026-12-01 PLAN-1168 复审 r2 登记）
 
+- **2026-12-04 后继**：[PLAN-1222](1222-ace-a2r-language-parity-closeout.md) T-03，调度终态与执行序裁定。
+
 - **现象**：① `av.parity.1090.unreplied`（任务不回复即 await）在 AV 侧报 `lang.error`（调度器检测死锁），A2R 的 await 会挂起；② `av.parity.1090.typed-handle-return` 断言 `one\ntwo` 跨任务打印序，A2R 为 1116 规范的线程并发模型，顺序不保证（实测 flaky），该行已从冻结视图撤下。
 - **owner**：PLAN-1116（调度器语义）。
 - **关闭条件**：① 无回复等待以具名 `LangError` 收束；② 若需顺序义务，规范须给出跨任务序保证（或行改为顺序无关 oracle）。
 
+- **2026-12-08 补证**：PLAN-1299 在 A2PY 的同一行复现跨任务打印顺序漂移。相同预建 worker 重放 8 次，其中 7 次为 `one\ntwo`，1 次为 `two\none`，两条消息和返回 42 均可观测。原 Case 金样及调度语义保留。
+
 ## D-1168-05 — A2R 包车道残余缺口（OPEN，2026-12-01 PLAN-1168 复审 r2 登记）
+
+- **2026-12-04 后继**：[PLAN-1222](1222-ace-a2r-language-parity-closeout.md) T-04，A2R 包入口；共享前门问题交 1171。
 
 - **现象**：`av.parity.1091.assembly-namespace-package`（`#in sys` 两臂条件 + `use auto.math.answer` + `#{answer(40)}`）在包车道报 `source.module-missing: unknown module auto.math`；单臂变体同源可解析并返回 `value:42`，故缺口是**死臂的分支内模块解析**，不是缺工程上下文。`av.parity.1085.list-global` 实际被**标量域类型检查**拒绝（`module global items has type list — only compute-surface scalar globals`），不存在 list-operand 路径。
 - **owner**：PLAN-1116（工程入口）/ PLAN-1168 T-04 后续。
@@ -7363,12 +7402,16 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 ## D-1180-01 — `ace-native::collections_paged_coff_hit` 在 `runtime-dev` 下 `Partition::Io` 峰值超 8 MiB 上限 165 KiB（OPEN，2026-12-02 PLAN-1180 合并后固定组门禁发现，fix-forward）
 
+- **2026-12-04 后继**：[PLAN-1223](1223-ac-native-runtime-parity-closeout.md) T-04，原 runtime-dev 配置。
+
 - **现象**：主检出跑冻结触面固定组 `cargo t ace-native … --run-prepared` 时，`collections_driver_tier::collections_paged_coff_hit_keeps_required_closure_and_bounds_page_reads` 报 `mn.resource.managed-memory: partition 'io' peak 8554573 > cap 8388608`（超 165 KiB）。
 - **归因**：`ace_collections_runtime.lib`（`runtime-dev` 带调试信息）随 PLAN-1180 新增 `pio_1147.rs`/`pio_net.rs` 增至 **8,030,272 B**（7.66 MiB）；该用例同时在 `Partition::Io` 持有 524,301 B 的分页 COFF 缓冲，峰值合计 `8,554,573 B` 略越 8 MiB 冻结上限。
 - **owner**：`ace-collections-runtime` / `collections_driver` 维护方（fix-forward）。
 - **关闭条件**：通过流式分块哈希/读取 `runtime.library`（不在 `Partition::Io` 一次性持有整份 8 MiB `.lib`）或缩减 `runtime-dev` 静态库体积，使 `collections_paged_coff_hit_keeps_required_closure_and_bounds_page_reads` 与 `ace-native` 对应门禁复绿。
 
 ## D-1108-01 — `ace-aac-host` 的 nextest 退出后 `vctip.exe` 仍存活，组横幅 FAIL（OPEN，2026-12-01 PLAN-1108 T-05 登记，基面既有）
+
+- **2026-12-04 后继**：[PLAN-1226](1226-ace-av-and-fixed-gate-closure.md) T-05 会同原测试维护方复验同根因 SDK 门禁。
 
 - **现象**：prepared 路径下 `ace-aac-host` 22 例全部 `ok`、nextest 退出 0，驱动按进程树计量判 FAIL：`descendants live after workload exit`，存活进程为 `C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/VC/Tools/MSVC/14.44.35207/bin/Hostx64/x64/vctip.exe`，Job 回收完成（`cleanup_complete=true`、`remaining_active=0`）。
 - **归因**：基面 `9ff9c8078c` 既有，与 PLAN-1108 的配置改动无关。同一 archive 重放 6/6 复现：带 `--config-file`（峰值并发 4）3 次、不带（峰值并发 20）3 次，全部出现。PLAN-1142 在其自身分支上记录该组 PASS，差异未定位。
@@ -7410,6 +7453,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 ## D-1172-03 — `code-editor` 原页有两个 `CursorMoved` handler，真窗视图投影拒装（OPEN，2026-12-01 PLAN-1172 T-07）
 
+- **2026-12-04 后继**：[PLAN-1225](1225-ace-w2-desktop-remaining-receipts.md) T-05 接页面维护方交付并复验原页。
+
 - **现象**：`examples`/widgets 的 `code-editor.at` 里 `on` 块出现两次 `.CursorMoved`（其一为空体）。组件前门对同一消息只容一个 handler，真窗工具在视图投影处报 `source.age.component-duplicate`。
 - **影响**：引擎级装载与该页的游标读回用例不受影响（不经该投影）；真窗只能以去掉重复项的净化副本运行，且游标移动需真实输入、脚本无法合成。
 - **归口**：页面自身问题（owner：widgets-gallery 页维护）。去掉那个空的重复 handler 即可让真窗装载通过。
@@ -7445,6 +7490,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **关闭记录（2026-12-04，PLAN-1068 `a40d5c8002`）**：逐提交核实 `fca54b769a..HEAD -- experimental/ace/crates/a2x-c/src/runtime.rs` 全部变更均来自已复审合入的 `PLAN-972`（`603b14d41a`/`72fa9f73cb`/`82d032c8e7`），同步重钉 `experimental/ace/crates/abi/src/source_foreign.rs`（`CERTIFICATION_C_RUNTIME_SHA256`）与 `experimental/ace/crates/a2x-c/src/admitted_text.rs` 至 `0a4f68e30d7c445f2772ba480b4ac828c9dc6e27489e39af27ba40dc5a440299`。实测 `ace-a2c-abi` **9/9 PASS**（0 fail）。
 
 ## D-1177-01 — 029 AC 入口仍卡在动态行列表的 move-required（OPEN，2026-12-01 PLAN-1177 实查）
+
+- **2026-12-04 后继**：[PLAN-1225](1225-ace-w2-desktop-remaining-receipts.md) T-04，Gallery 动态行。
 
 - **现象**：`AUTO_UI_ENGINE=ac … ace_node_desktop_window --project examples/ui/029-photo-gallery/src/front/app.at` 首错
   `bind source.move-required: app::app:534:27 / 551:27 / 1177:22`（另有 `source.type-mismatch … found Str`，`749:51` 等）。
@@ -7490,6 +7537,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   （撤掉该分支时副本读到 `249` 垃圾、`count=0`）。
 
 ## D-1173-01 — 同一 AC handler 内连续两次 JSON 记录/列表解码重放触发 `-1019`/`-1029`（OPEN，2026-12-01 PLAN-1173 实测）
+
+- **2026-12-04 后继**：[PLAN-1225](1225-ace-w2-desktop-remaining-receipts.md) T-02，Notes 与多段 JSON 重放。
 
 - **现象**：单 handler 内先 `create_card(.draft).await`（POST JSON 解码 `Card`）再 `.cards = all_cards().await`（GET JSON 解码 `[{"id":1,"title":"alpha"}]`）时，第三次尝试（两条都在 journal 命中）在 `all_cards` 的 `DynTake`/`ObjectGet` 返回 `-1019`/`-1029` 并回滚；同一源拆成两个独立 handler（`Create` + `Load`）或 `all_cards` 返回 `[]` 或纯文本两段 await（`acmod_host_lane::a_package_derived_page_suspends_on_explicit_await_and_bare_await_stmt`）均正常通过。
 - **owner**：AC JSON/DynTake 多段重放（待立项）。
@@ -7552,8 +7601,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 - **现象**：PLAN-1181 在 `native/src/linux_lang.rs` 与 `no_std` Linux 运行时中交付了直接 AC 普通语言的通用臂与集合/动态值臂（覆盖 `01_controls` 与 `02_basics` 全部 21 条活跃直接 AC 检查），但 `closures_lower`（闭包车道）与 `sched-runtime`（调度器语言路由）仍仅实现 Windows COFF/Win32 腿。
 - **进展（2026-12-06 PLAN-1251）**：`closures_lower` 部分关闭——直接 AC Linux 车道已按 `closures → collections → generic` 路由闭包车道并安装语言 nonce 与 `DynAuto`；本批 8 条闭包/字符串/映射检查在 Aunix 直接 AC 通过。`sched-runtime` 仍仅 Windows，保持 OPEN。
-- **owner**：ACE Linux 后续语言批次（Batch B `05_calls`+`06_functions`+`09_patterns`，51 Case / 152 检查，待立项；`17_async` 独立批次）。
-- **关闭条件**：`closures_lower` 参数化 `MnOsTarget::LinuxGnu` 且 `sched-runtime` 具备 Linux 静态运行时，对应模块活跃直接 AC 检查在 Aunix 原生通过。
+- **owner**：ACE Linux 后续语言批次（Batch B `05_calls`+`06_functions`+`09_patterns`，51 Case / 152 检查，待立项；`17_async` 独立批次）。- **关闭条件**：`closures_lower` 参数化 `MnOsTarget::LinuxGnu` 且 `sched-runtime` 具备 Linux 静态运行时，对应模块活跃直接 AC 检查在 Aunix 原生通过。
 - **关闭记录（2026-12-08 PLAN-1267，合并提交 644d0344c3eabdb469b718d9503de04d9dd59fb0）**：代码提交 `14b9f7b3cf` 交付 `experimental/ace/crates/sched-runtime` Linux x86-64 `no_std` 原始系统调用运行时（`mmap`/`futex`/`clone`/`nanosleep`/`gettid` TLS/`write`/`exit_group`）、`native/src/{emit,sched,linux_lang}.rs` `sched` ELF 臂与 `CallConv::SystemV` 参数化、`prepare_ace_linux.py` 交叉构建链路及 `ace_linux_suite.py` `MN-LANG-EXIT`/`a2x.program-exit` 诊断判定。Aunix `t04/bundle-async` 实跑 `105 PASS / 0 FAIL / 19 SKIP`（`work_leftovers: []`），Windows `case-ac-language-parity` 528/528、`case-a2r-language-parity` 544/544、`case-ace-m2-scheduler-968` 11/11 与 `infra-fixed` 全部通过。
 
 ## D-1181-02 — 固定组 `--prepare-only --debug-tools` 与默认档准备共用工具钉住目录导致哈希冲突及 `runtime-dev` 身份戳不符（OPEN，2026-12-02 PLAN-1181 merge 门观测）
@@ -7878,7 +7926,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 ## D-1142-21 — PLAN-1142 有界收口后的 CL 余量：T-08/T-09 与 T-06/T-07 余量移交后续计划（OPEN，2026-12-05 PLAN-1142 r7/r8 用户裁定）
 
-- **承接计划（2026-12-06）**：[PLAN-1252](archive/1252-aac-cl-completeness.md) 负责逐行归因及语言、效果/异步、FFI 生产批次。native `EnvGet` 与通用对象/Map 的外部义务保留具名责任和复验条件，由 1143 接收适用的实际修复版本。债务继续 OPEN。
+- **承接计划（2026-12-06）**：[PLAN-1252](1252-aac-cl-completeness.md) 负责逐行归因及语言、效果/异步、FFI 生产批次。native `EnvGet` 与通用对象/Map 的外部义务保留具名责任和复验条件，由 1143 接收适用的实际修复版本。债务继续 OPEN。
 - **2026-12-07 PLAN-1252 进展（已归档 [PLAN-1252](archive/1252-aac-cl-completeness.md)，合入 `c642ffb2b361a175d2df7dd48233cce74aca8a7a`）**：CL Gen1 从 208 PASS 提升至 **506 PASS / 8 FAIL / 110 named_gap / 0 adapter_error**（required 624，净增 **+298 PASS**；合并前 41 文件 645 行含 21 `no_paired_av_check`，合并 `master` 后 44 文件 715 行含 91 `no_paired_av_check`，零回归）。`pending-work/effects=0`、`pending-work/foreign=0`、`pending-work/templates=0`，C/Rust FFI（`use.rs`/`use.c`）及 `ext` 运算符正向分派、列表 HOF、`try/catch/finally/rethrow`、`~Iter<T>` 生成器、捕获闭包/`async/await`/`task`/actor/调度器已闭。剩余 OPEN 余量：8 FAIL（7 `objects-null` 1142 r5 BOUNDARY + 1 `legacy.14_borrow.010_borrow_diff_types`）+ 110 `named_gap`（67 `AC-SCOPE-PYTHON` 归 `PLAN-1164`、19 `objects-null` BOUNDARY、8 `json-csv` stdlib、1 `node-values` AGE、15 项 AAC 余量：`imports-globals` 3、`borrows-moves` 2、`catch-finally` 2、`yield-close` 2、`wide-unsigned-conversion` 1、`references-closures` 1、`nested-match` 1、`record-templates` 1、`tasks-actors` 1、`python-mixed` 1）。
 
 - **现状**：AAC Gen1 CL 矩阵（`language.suite.ad`，645 行）在 `cf388cea78` 上 **208 PASS / 17 FAIL / 399 named_gap / 0 adapter_error**。未过行不是 PLAN-1142 的通过项。
@@ -7899,7 +7947,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 ## D-1142-23 — AAC 实例化实现（片七 `52fd61f6cd`）的复审遗留（OPEN，2026-12-05 PLAN-1142 r8 复审）
 
-- **承接计划（2026-12-06）**：[PLAN-1252](archive/1252-aac-cl-completeness.md) T-02 处理实例化正确性与原诊断，包括别名、跨模块与作用域、状态/越界及相关反例。合法拼写和纯格式事项按原记录。债务继续 OPEN。
+- **承接计划（2026-12-06）**：[PLAN-1252](1252-aac-cl-completeness.md) T-02 处理实例化正确性与原诊断，包括别名、跨模块与作用域、状态/越界及相关反例。合法拼写和纯格式事项按原记录。债务继续 OPEN。
 - **2026-12-07 PLAN-1252 进展（已归档 [PLAN-1252](archive/1252-aac-cl-completeness.md)，合入 `c642ffb2b361a175d2df7dd48233cce74aca8a7a`）**：泛型 record 别名、泛型与多载荷 enum、类型上的模板方法及 `mut` 接收者写回、跨模块身份与遮蔽保持、负控/约束诊断（`mismatch_list_element` 等）已落地并经 V-02/V-05 及 CL 重放实测，`pending-work/templates=0`；纯风格项（F-15/F-16）仍按原记录，剩余 1 条 `record-templates` 留作具名余量。
 
 - **别名指向泛型 record 实例的变通**：`semantic_driver.at` `expand_instances` 对 `type A = Box<int>` 报 `instance.unsupported`（`alias_of_type_application`）。根因是实例 pass 删除模板声明并物化 `Box_i32`，但不改写别名声明；求解器登记表（`resolve_type_code` 沿别名解析）与重解析后的 nominal 身份不一致（`mir.aggregate-field-type` / `mir.return-type`）。正确修法：类型 pass 一并改写别名声明。
@@ -7918,6 +7966,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **现象**：PLAN-1223 提交 `3300c6cb6a` 新增 `MnError::MirVerify { .. }` 后，`experimental/ace/crates/aac-bridge/src/execution.rs` 的 `native_failure` 对 `&MnError` 的匹配不再穷尽（E0004），master 上 `ace-aac-bridge` 及依赖它的 `prepare-gen1` 无法构建。
 - **处置**：`24a0dc8c8d`（PLAN-1142 分支）补 `MirVerify { .. } => FailureKind::Admission`，与 `abc_admission_failure` 对同类校验失败的映射一致；七个变体已全覆盖。随 PLAN-1142 合入 master。
 - **待核对**：PLAN-1223 自身的收尾记录是否已知该破损；若 1223 在别处另有修法，合并时以一处为准。
+
 ## D-984-08 — 桌面 `shell/*.at` 在 A2R 车道（Windows）4/5 模块不可用（CLOSED，2026-12-05 PLAN-984 B-CLOSURE-V 探针实测）
 
 - **现象**（`auto-os main@110e834` + PLAN-064 保留候选 `auto-ui-tool.exe`，隔离复制后 `AUTO_UI_ENGINE=a2r`，与 `test_v_shell_age.py` 同一隔离方式；脚本 `plan-artifacts/plan-984/b-closure/probe_desktop_lanes.py`，输出 `desktop-lane-probe.json`）：
@@ -7959,10 +8008,6 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **影响**：以“4s 存活”为判据的单次探针/门（含 OS-064 的 `V-SHELL-AGE`）对 `shell.at` 有偶发失败的可能；多次取多数可区分。
 - **owner**：auto-ui（`ace_node_desktop` 启动路径）/ auto-os shell。**关闭条件**：定位该退出码的来源（非 Rust panic 形态），修复或在探针里具名排除并留证。
 
-
-
-
-
 ## D-1216-01 — age-package 子组件的未知参数名与错类型参数被静默接受（OPEN，2026-12-06 PLAN-1216 收尾探针实测）
 
 - **现象**：`compile_age_package_widget_runtime` 对 `widget Badge (label: str = "init", count: int = 0)` 的使用点 `Badge (label: .title, countx: .title)`（未知参数名）与 `Badge (label: .title, count: .title)`（str 传给 int 参数）均返回 `Ok`。
@@ -7973,6 +8018,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 - **owner**：age-package 子组件参数绑定。**关闭条件**：未知参数名与参数类型不符均产生具名诊断，并补正反例。
 
+
 ## D-1216-02 — `p1072_untyped_scalar_field_stays_rejected` 在 master 既有红（OPEN，2026-12-06 PLAN-1216 收尾门禁实测）
 
 - **现象**：`ace-core` `plan1072_component_style::p1072_untyped_scalar_field_stays_rejected`（`plan1072_component_style.rs:1041`）以 "the age view-data expect names the boundary" 断言失败；`ace-core` 全量 conformance 长期按"2 条基线红"口头记录而未具名登记。
@@ -7980,6 +8026,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **归因**：在 PLAN-1216 首波之前的 `a4756b8632` 上以同一断言复现，早于 PLAN-1216。
 
 - **owner**：PLAN-1072 / age-component view-data。**关闭条件**：用例恢复绿（修正实现或按实际合同更新期望并留证）。
+
 
 ## D-1216-03 — `p981_age_package_grammar_id_is_frozen` 曾因 PLAN-1216 Wave 5o 漏重冻而红（CLOSED，2026-12-06 PLAN-1216 收尾修复）
 
@@ -7995,6 +8042,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 - **owner**：PLAN-1079（数值转换检查）/ PLAN-1100、PLAN-1101（原方言具名拒）。**关闭条件**：三条用例恢复绿，或按实际合同更新期望并留证。
 
+
 ## D-1216-05 — `io_seam_1147_ac_used_wide_type_still_rejected` 回归：AC 车道上"使用了的 i64 不应构建"现已能构建（OPEN，2026-12-06 PLAN-1216 收尾 `cargo t ace-av` 实测）
 
 - **现象**：`io_seam_1147.rs:1046` 断言 `a used i64 must not build` 失败，观察到 `exit=Some(0)`。
@@ -8003,14 +8051,15 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 - **owner**：PLAN-1224。**关闭条件**：用例恢复绿，或确认 i64 支持属预期合同并更新期望。
 
-## D-1216-06 — `auto-kanban` 在 ACE 入口报 `global.shared-store: field type cannot cross widget programs`（OPEN，2026-12-06 PLAN-1216 收尾产品入口实跑）
+
+## D-1216-06 — `auto-kanban` 在 ACE 入口报 `global.shared-store: field type cannot cross widget programs`（CLOSED，2026-12-06 用户裁定随退役关闭）
 
 - **现象**：`AUTO_UI_ENGINE=ace auto-ui-tool.exe --internal-vm-exec-ace D:/autostack/auto-kanban/src/front/app.at` 打印 topology 行后 `rc=1`，`VM_SESSION_FATAL: ace node desktop app lane: global.shared-store: field type cannot cross widget programs`。
 
 - **背景**：PLAN-1216 的原始阻塞（`assigns undeclared model field meta`）已消失；auto-os PLAN-064 已将该 App 记为"退役核销"。
 
 - **owner**：auto-kanban（已退役）/ auto-ui `global.shared-store` 跨组件字段类型校验。**关闭条件**：随退役处置具名关闭，或修复后入口进入运行期。
-
+- **关闭记录（2026-12-06 用户裁定）**：`auto-kanban` 随退役处置算作关闭——该 App 已退役，不再作为 PLAN-1216 AC-02 的验收对象；原始阻塞 `assigns undeclared model field meta` 已消失并经产品入口实测确认。
 ## D-1251-01 — 直接 AC Linux 把 lowering 适配器拒绝记成构建错误，与 Windows 父侧诊断不同（CLOSED，2026-12-07 PLAN-1258）
 
 - **现象**：首批（`01_controls`+`02_basics`）兼容交付包 87 条检查中 86 PASS、1 FAIL：`lang.02_basics_200_entry_missing` 在 AV 与 A2R 通过，直接 AC 判 `FAIL`。Windows 父侧对同一源给出 `typecheck / mn.unsupported.adapter` 前端诊断；`linux_lang.rs::build_direct_ac_linux` 的适配器返回拒绝时走构建错误出口，没有产出可绑定阶段与 code 的 `mn.source-diagnostic/1` 信封，判定器读不到预期诊断。本批四模块（`03_numbers`+`04_text`+`22_domain`+`23_stdlib`）不含该形状，88 PASS / 0 FAIL / 3 SKIP 不受影响。
@@ -8019,6 +8068,14 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 - **关闭条件**：`build_direct_ac_linux` 对 lowering 适配器拒绝产出带 `stage`/`code` 的源诊断信封（与 `ac_mn.rs` 的映射一致），`lang.02_basics_200_entry_missing` 在 Aunix 直接 AC 通过，首批兼容回放 87 PASS / 0 FAIL。
 - **关闭记录（2026-12-07 PLAN-1258，合并提交 ac0afcb9edf2d3d203ce23e9f3883d3381c85d3a）**：提交 `86f8bc441f` 通过 `source_diagnostics::source_diagnostic_for_adapter_error` 使 `linux_lang::adapter_error` 仅对 `lower_checked_auto_language` 适配器拒绝产出绑定源码 SHA-256 的 `mn.source-diagnostic/1` 信封（`verify` → `typecheck / mn.unsupported.adapter`），非源码构建失败仍维持 `Error`（`linux_lang` 3 项单测通过）。冻结修订 `64de99ac81` 在 Aunix 实跑 `t04/bundle-compat`（`01_controls`+`02_basics`）取得 87 PASS / 0 FAIL / 0 SKIP，`lang.02_basics_200_entry_missing` 直接 AC 通过。
+
+## D-1143-01 — ABC 线上输入上限由 4 MiB 上调到 8 MiB（OPEN，2026-12-07 PLAN-1143 work 登记）
+
+- **现象**：S 自编译出的编译器入口 ABC 为 4,195,867 B，超出编码器（`aac/mir/base_abc.at`）与解码器（`av-core/src/contract.rs`）两侧共用的 4 MiB 冻结上限 1,563 B；可达性统计显示 1853/1853 个函数全部可达，没有可裁的死代码。
+- **处置**：用户裁定（2026-12-06 方向、2026-12-07 定值 8 MiB）。`4ff9486a81`：S 侧编码器两处与桥客户端请求帧准入改为 8388608；Rust 侧新增 `MAX_ABC_INPUT_BYTES = 8 MiB`，仅用于 ABC 解码与桥 `REQUEST_CAP`。**源码与 HIR 输入仍为 `MAX_INPUT_BYTES = 4 MiB`**，`codec.at` 的 `default_max_payload`（4 MiB 帧默认上限）未动。
+- **遗留**：余量只有约 3.9 MiB，S 继续增长会再次触线；上限是常量而非派生值，两侧仍需手工同步。是否把上限改为派生/分档、或缩减 S 体量，由 1252 与 `aac_baseline` 原维护方评估（本计划未重钉 `aac_baseline`）。
+- **owner**：`ace-av-core` / `ace-aac-bridge` 维护方与 PLAN-1252。
+- **关闭条件**：上限有单一来源或经裁定确立分档，且 `aac_baseline` 由原维护方在 8 MiB 口径下重钉。
 
 ## D-1350-01 · PLAN-1350 的 W3 腿（AutoUI 真实路由接入）移交 AutoUI PLAN-216 T-02
 
