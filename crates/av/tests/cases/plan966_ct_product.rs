@@ -375,3 +375,127 @@ fn p966_ct_generated_declarations_change_end_results() {
     );
     assert_eq!(run.stdout, b"value:10\n");
 }
+
+#[test]
+fn plan1365_v05_av_consumer_recovery_and_runtime_log_streams() {
+    use base64::Engine;
+    use serde_json::{json, Value as Json};
+
+    let dir = scratch("plan1365-v05");
+    let store = dir.join("store");
+    let run_av = |src: &str, caps: &[&str]| -> Json {
+        let req = json!({
+            "recipe": ace_av::language_source_worker::RECIPE,
+            "nonce": "0".repeat(64),
+            "source_b64": base64::engine::general_purpose::STANDARD.encode(src),
+            "steps": [{"op": "run"}],
+            "source_path": "main.at",
+            "entry": "d_main",
+            "caps": caps,
+            "store_root": &store,
+        });
+        ace_av::language_source_worker::serve(&req).expect("language_source_worker response")
+            ["steps"][0]
+            .clone()
+    };
+    let decode_stream = |step: &Json, field: &str| -> String {
+        let b64 = step["console"][field].as_str().unwrap_or("");
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(b64)
+            .expect("valid base64 console stream");
+        String::from_utf8(bytes).expect("utf8 console stream")
+    };
+
+    let ct_caps = [
+        ace_core::source::AUTO_SOURCE_ADMISSION_CAP,
+        ace_core::source::cst::CT_CAPABILITY,
+        "console.stdout",
+        "console.stderr",
+    ];
+    let no_ct_caps = [
+        ace_core::source::AUTO_SOURCE_ADMISSION_CAP,
+        "console.stdout",
+        "console.stderr",
+    ];
+
+    let src_42 = "fn main() int { return #{ 40 + 2 } }\n";
+    let src_43 = "fn main() int { return #{ 40 + 3 } }\n";
+    let src_io =
+        "fn helper() int { print(42); return 42 }\nfn main() int { return #{ helper() } }\n";
+
+    // A -> B -> C -> D -> E -> D end-to-end against shared store_root.
+    let a = run_av(src_42, &ct_caps);
+    assert_eq!(a["value"], 42, "{a}");
+    assert_eq!(a["counters"]["ct_execute"], 1, "{a}");
+
+    let b = run_av(src_42, &no_ct_caps);
+    assert_eq!(b["outcome"], "diag", "{b}");
+    assert_eq!(b["diag"]["stage"], "bind", "{b}");
+    assert_eq!(b["diag"]["code"], "source.cte.capability", "{b}");
+    assert_eq!(b["counters"]["ct_execute"], 0, "{b}");
+
+    let c = run_av(src_42, &ct_caps);
+    assert_eq!(c["value"], 42, "{c}");
+    assert_eq!(c["counters"]["ct_execute"], 0, "{c}");
+    assert_eq!(c["counters"]["ct_hits"], 1, "{c}");
+
+    let d = run_av(src_43, &ct_caps);
+    assert_eq!(d["value"], 43, "{d}");
+    assert_eq!(d["counters"]["ct_execute"], 1, "{d}");
+
+    let e_bad = run_av(src_io, &ct_caps);
+    assert_eq!(e_bad["outcome"], "diag", "{e_bad}");
+    assert_eq!(e_bad["diag"]["stage"], "bind", "{e_bad}");
+    assert_eq!(e_bad["diag"]["code"], "cte.capability/denied", "{e_bad}");
+    assert_eq!(decode_stream(&e_bad, "stdout_b64"), "", "{e_bad}");
+
+    let e_retry = run_av(src_43, &ct_caps);
+    assert_eq!(e_retry["value"], 43, "{e_retry}");
+
+    // Unselected #if CT-IO branch succeeds cleanly with 42 and empty stdout/stderr.
+    let unselected = concat!(
+        "fn helper() int { print(42); return 42 }\n",
+        "#if sys.current == sys.host { fn answer() int { return 42 } } else { fn answer() int { return #{ helper() } } }\n",
+        "fn main() int { return answer() }\n",
+    );
+    let ok_branch = run_av(unselected, &ct_caps);
+    assert_eq!(ok_branch["value"], 42, "{ok_branch}");
+    assert_eq!(decode_stream(&ok_branch, "stdout_b64"), "", "{ok_branch}");
+    assert_eq!(decode_stream(&ok_branch, "stderr_b64"), "", "{ok_branch}");
+
+    // Selected #if CT-IO branch denies before entry execution with empty stdout/stderr.
+    let selected = concat!(
+        "// shift offset\n\n",
+        "fn helper() int { print(42); return 42 }\n",
+        "#if sys.current != sys.host { fn answer() int { return 42 } } else { fn answer() int { return #{ helper() } } }\n",
+        "fn main() int { return answer() }\n",
+    );
+    let denied_branch = run_av(selected, &ct_caps);
+    assert_eq!(denied_branch["outcome"], "diag", "{denied_branch}");
+    assert_eq!(denied_branch["diag"]["stage"], "bind", "{denied_branch}");
+    assert_eq!(
+        denied_branch["diag"]["code"], "cte.capability/denied",
+        "{denied_branch}"
+    );
+    assert_eq!(
+        decode_stream(&denied_branch, "stdout_b64"),
+        "",
+        "{denied_branch}"
+    );
+    assert_eq!(
+        decode_stream(&denied_branch, "stderr_b64"),
+        "",
+        "{denied_branch}"
+    );
+
+    // Runtime log streams: exact line order & newlines per stream.
+    let log_src = "fn main() {\n    let v = \"value\"\n    #debug(v)\n    #info(\"i\")\n    #warn(\"w\")\n    #error(\"e\")\n}\n";
+    let logs = run_av(log_src, &ct_caps);
+    assert_eq!(logs["outcome"], "success", "{logs}");
+    assert_eq!(
+        decode_stream(&logs, "stdout_b64"),
+        "[DEBUG] value\n[INFO] i\n[WARN] w\n",
+        "{logs}"
+    );
+    assert_eq!(decode_stream(&logs, "stderr_b64"), "[ERROR] e\n", "{logs}");
+}

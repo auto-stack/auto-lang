@@ -1117,3 +1117,271 @@ recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1"]
 exit: 42
+
+
+## Case: 220-real-cte-call-changed-input
+id: "av.parity.1365.real-cte-call-changed-input"
+tags: ["av-language-parity", "plan-1365"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn sum(a int, b int) int { return a + b }
+fn main() int { return #{ sum(20, 23) } }
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1"]
+exit: 43
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1"]
+exit: 43
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "ac.source.cte.scalar/v1"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:43
+```
+
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "ac.source.cte.scalar/v1"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:43
+```
+
+
+## Case: 230-branch-unselected-ct-io-not-evaluated
+id: "av.parity.1365.branch-unselected-ct-io-not-evaluated"
+tags: ["av-language-parity", "plan-1365"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn helper() int { print(42); return 42 }
+#if sys.current == sys.host { fn answer() int { return 42 } } else { fn answer() int { return #{ helper() } } }
+fn main() int { return answer() }
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1"]
+exit: 42
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1"]
+exit: 42
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:42
+```
+
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:42
+```
+
+
+## Case: 240-branch-selected-ct-io-denied
+id: "av.parity.1365.branch-selected-ct-io-denied"
+tags: ["av-language-parity", "plan-1365"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+// lead comment shifting source span
+
+fn helper() int { print(42); return 42 }
+#if sys.current != sys.host { fn answer() int { return 42 } } else { fn answer() int { return #{ helper() } } }
+fn main() int { return answer() }
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1"]
+stage: "resolve"
+code: "cte.capability/denied"
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1"]
+stage: "resolve"
+code: "cte.capability/denied"
+
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1"]
+stage: "resolve"
+code: "cte.capability/denied"
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1"]
+diagnostics: "source-v1"
+stage: "resolve"
+code: "cte.capability/denied"
+
+
+## Case: 250-finite-recursion-within-frame-budget
+id: "av.parity.1365.finite-recursion-within-frame-budget"
+tags: ["av-language-parity", "plan-1365"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn down(n int) int { if n <= 0 { return 0 }; return n + down(n - 1) }
+fn main() int { return #{ down(6) } + 21 }
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1"]
+exit: 42
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1"]
+exit: 42
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "ac.source.cte.scalar/v1"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:42
+```
+
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "ac.source.cte.scalar/v1"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:42
+```
+
+
+## Case: 260-assembly-loop-within-budget
+id: "av.parity.1365.assembly-loop-within-budget"
+tags: ["av-language-parity", "plan-1365"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int { var total = 2; #for i in 0..4 { total = total + 10 }; return total }
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1"]
+exit: 42
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 42
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:42
+```
+
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:42
+```
