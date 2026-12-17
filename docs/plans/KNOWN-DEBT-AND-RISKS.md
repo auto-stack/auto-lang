@@ -6927,7 +6927,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   AV 均以 42 完成。五行保留 `#ignore`，`skip-reason` 已改为实测码。修复归属生成器/变体状态表示的 owner
   （`ace-native` collections 车道与 `ace-collections-runtime`），关闭条件不变。
 
-- **PLAN-1364 V-05 复核（2026-12-17，分派行关闭，总债仍 OPEN）**：`av.parity.1088.dispatch-owned-multiple-methods` 在干净基线 `5a6f479f5c` 的 `prepare` manifest 上以 `ac/mir-native-language-v1` 实跑，`mn-probe-receipt.json` 的 `exit_code` 为 42（AV 同源实测 42，A2R `value:42`），不是原记 trap(70)。该行作者检查早已无 `#ignore`，现由真实 PE 复证；本次只关闭 D-1163-02 的多重方法分派这一行，不改其余四行（`1084.boxed-nil-arithmetic-script-catch`、`1089.owned-list-items`、`1089.payload-owner-early-stop`、`1089.cancel-during-suspension`）的 OPEN 状态，也不关闭整笔 D-1144-01。`filter-order-calls`（`mn.unsupported.place: place element must be Copy (i32/bool)`）和 `dispatch-borrowed-implementation`（`mn.admit.runtime-value`）仍按原具名原因 SKIP，无放宽。复核收据见 [PLAN-1364 §9](../plans/1364-m3-generic-constraint-composition.md#9-复审记录）。
+- **PLAN-1364 V-05 复核（2026-12-17，分派行关闭，总债仍 OPEN）**：`av.parity.1088.dispatch-owned-multiple-methods` 在干净基线 `5a6f479f5c` 的 `prepare` manifest 上以 `ac/mir-native-language-v1` 实跑，`mn-probe-receipt.json` 的 `exit_code` 为 42（AV 同源实测 42，A2R `value:42`），不是原记 trap(70)。该行作者检查早已无 `#ignore`，现由真实 PE 复证；本次只关闭 D-1163-02 的多重方法分派这一行，不改其余四行（`1084.boxed-nil-arithmetic-script-catch`、`1089.owned-list-items`、`1089.payload-owner-early-stop`、`1089.cancel-during-suspension`）的 OPEN 状态，也不关闭整笔 D-1144-01。`filter-order-calls`（`mn.unsupported.place: place element must be Copy (i32/bool)`）和 `dispatch-borrowed-implementation`（`mn.admit.runtime-value`）仍按原具名原因 SKIP，无放宽。复核收据见 [PLAN-1364 §9](../plans/archive/1364-m3-generic-constraint-composition.md#9-复审记录）。
 
 ## D-1100-G2-AV-01 — platformer-2d 完整 G2 玩法面在 AGE 受检前门/AV 服务之外（OPEN，2026-11-29 PLAN-1100 merge 登记）
 

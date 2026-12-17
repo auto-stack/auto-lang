@@ -2,7 +2,7 @@
 
 2026-12-17 · r4 · [M3 总表](v06-m3-delivery-roadmap.md#wave-3) · [W3 联合排期与下游输入](v06-m3-wave3.md#language) · [Design 78 §9](../78-v06-aace-and-product-architecture.md#m3-wave3-language) · [上一波](v06-m3-wave2.md#language)
 
-**进度**　2026-12-17：A06a（1362）、A06b（1363）、A06d（1365）、A07a（1366）与 A07b（1367）已交付归档（A06a 交付 `8dba699e55` / 合入 `2ca8446686`；A06b 交付 `c3dffdbd20` / 合入 `44ef4ac473`；A06d 交付 `81242f3fda` / 合入 `d8b7f4774c`；A07a 交付 `52bf4d40bf` / 合入 `13806d3e0f`；A07b 交付 `7e85c42a02` / 合入 `30fced07f9`；规范 [language-parity](../../specs/auto-av/language-parity.md) §6.6 & `PLAN-1085`、[closure-environments](../../specs/auto-av/closure-environments.md)、[source-query-integration](../../specs/auto-cte/source-query-integration.md) 与 [语言矩阵](../../specs/auto-test-case/language-feature-matrix.md)）。主检出余下 1364、1368、1369 待推进。最新进度按各案 §8、§9 和工作树复核。B06、B07、C02、C03、D04 仍按各仓依赖推进。语言单项通过不签收应用、镜像或 M3。
+**进度**　2026-12-17：A06a（1362）、A06b（1363）、A06c（1364）、A06d（1365）、A07a（1366）、A07b（1367）与 A07c（1368）已交付归档（A06a 交付 `8dba699e55` / 合入 `2ca8446686`；A06b 交付 `c3dffdbd20` / 合入 `44ef4ac473`；A06c 交付 `fcaae470f6` / 合入 `936b871867`；A06d 交付 `81242f3fda` / 合入 `d8b7f4774c`；A07a 交付 `52bf4d40bf` / 合入 `13806d3e0f`；A07b 交付 `7e85c42a02` / 合入 `30fced07f9`；A07c 交付 `48efc88777` / 合入 `7fdf01cae9`；规范 [language-parity](../../specs/auto-av/language-parity.md) §6.6 & `PLAN-1085`、[closure-environments](../../specs/auto-av/closure-environments.md)、[source-query-integration](../../specs/auto-cte/source-query-integration.md) 与 [语言矩阵](../../specs/auto-test-case/language-feature-matrix.md)）。主检出余下 1369 待推进。最新进度按各案 §8、§9 和工作树复核。B06、B07、C02、C03、D04 仍按各仓依赖推进。语言单项通过不签收应用、镜像或 M3。
 
 ## 1. 拆分依据
 
@@ -14,7 +14,7 @@
 |---|---|---|---|
 | <a id="a06a"></a>A06a · ✅ 已归档 | [1362 作用域、返回推导与递归](../../plans/archive/1362-m3-scope-return-and-recursion.md)（交付 `8dba699e55` / 合入 `2ca8446686`） | `infer.rs` 的签名、脚本入口与递归对照；三端 14 新 Case/42 RUN 与 HIR/首诊断言 | 已交签名稳定对照给 1363、1364 |
 | <a id="a06b"></a>A06b · ✅ 已归档 | [1363 默认实参与高阶闭包](../../plans/archive/1363-m3-call-defaults-and-closures.md)（交付 `c3dffdbd20` / 合入 `44ef4ac473`） | `resolve.rs` 的实参补位、调用求值次数/顺序与高阶捕获生命周期；A2R Shared 多闭包共享单元 | 已交 A08 可复用的同步/共享捕获样本与具名边界 |
-| <a id="a06c"></a>A06c | [1364 泛型约束组合与分派](../../plans/1364-m3-generic-constraint-composition.md) | `cst/project.rs` 的约束投影、实例与方法选择 | 接 1362 的调用对照和 1366 的异包样本 |
+| <a id="a06c"></a>A06c · ✅ 已归档 | [1364 泛型约束组合与分派](../../plans/archive/1364-m3-generic-constraint-composition.md)（交付 `fcaae470f6` / 合入 `936b871867`） | `cst/project.rs` 记录模板 bound 完整 `spec_memberships` 闭包；多形参单槽、多遵从、实例身份/显式分派与暖冷/包键隔离 | 已交 A08 约束组合与显式分派样本、A09 三端正反对照（9 新 Case/27 RUN） |
 | <a id="a06d"></a>A06d · ✅ 已归档 | [1365 编译期错误与预算](../../plans/archive/1365-m3-comptime-diagnostics-and-budgets.md)（交付 `81242f3fda` / 合入 `d8b7f4774c`） | 装配选择隔离、CT 求值/替换、能力撤销/恢复、UTF-8 偏移定位、五类预算/域诊断与 A→E 重试（`16_comptime` +5 例共 26 例） | 已交最小复现与 `Stage::Bind`/`resolve` 对照给 A09 |
 | <a id="a07a"></a>A07a · ✅ 已归档 | [1366 包身份与可见性](../../plans/archive/1366-m3-package-identity-and-visibility.md)（交付 `52bf4d40bf` / 合入 `13806d3e0f`） | 包键、私有和间接重导出归因、双元素类型、显式 `[]byte` 定型、公开 spec 与 `D-1347-01/02` 结案 | 已交 `unit_key`/`fn_symbol` 包键与工程复现样本给 1364、1367、1368 |
 | <a id="a07b"></a>A07b · ✅ 已归档 | [1367 全局初始化与所有权](../../plans/archive/1367-m3-global-initialization-and-ownership.md)（交付 `7e85c42a02` / 合入 `30fced07f9`） | 初始化顺序、钻石去重、失败零泄漏回滚、冷恢复、移动陷阱与 69 格/1262 适用性台账 | 已交失败回滚与回填最小复现给 A08、69 格与 `1122` 边界表给 A09 |
@@ -27,7 +27,7 @@
 
 | 计划 | 第一项独立工作 | 等到什么再做下一步 | 交出去的结果 |
 |---|---|---|---|
-| 1364 · 在途 | 用 963 区分多遵从、多个受限参数、单参多约束，核 1088 两类负例 | 跨包复用接 1366 的无状态同名双包。涉及新写法按 §10 裁定 | A/B/A 实例与分派记录，给 1365 一个具体实例 |
+| 1364 · ✅ 已归档 | 多形参单槽/多遵从/继承 bound 与逐项缺失反例全部闭合；实现 `fcaae470f6` / 合入 `936b871867` | 独立复审 final pass；三端 27/27 PASS、AV 全组 741/741 重放 PASS，原负控/具名债务与排除保留 | 约束组合、实例身份/缓存隔离与显式分派记录已交下游 |
 | 1366 · ✅ 已归档 | 同名双包 `unit_key`/`fn_symbol`、间接重导出归因、显式 `[]byte` 字面量定型与 `1124` 四端闭合 | 合入提交 `13806d3e0f`（关闭 `D-1347-01`/`02`，移除 `Target::Spec` 旁路） | 包键（`one::values`/`p3_onem6_values_val`）与四端工程基线已交 1364、1367、1368 |
 | 1365 · ✅ 已归档 | 同服务 A→B→C→D→E 恢复、`#if` 未选/选中含 IO 调用分支、UTF-8 偏移定位与五类预算/域负控实跑通过 | 合入提交 `d8b7f4774c`（`plan1365_ct_recovery` 4/4 + `plan966_ct_product` + 4 车道 + `source-cte-936` 14/14） | 选中分支隔离、五类拒绝位置、同服务恢复及最小复现已交 A09 |
 | 1368 · 可独立启动 | 先列 file、path、httpclient 三行给 1369，再核 54 条原 ID 和数据样本 | 跨包 JSON 复验接 1366 的原工程和可见性结论 | 给 1369 实现与消费者入口，给 A09 差集及实跑范围 |

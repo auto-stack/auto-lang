@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1364
-status: reviewed
+status: archived
 feature_name: M3 W3 A06c · 多重泛型约束、实例身份与方法分派
 author: [Codex]
 created_at: 2026-12-16
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-av/language-parity.md, docs/specs/a
 new_spec_components: []
 touched_goals: [GOAL-001, GOAL-003]
 affects: [auto-av, auto-a2r, auto-test-case]
-current_step: 6
+current_step: 7
 total_steps: 7
 ---
 
@@ -34,11 +34,11 @@ Auto 泛型、spec、Rust、受检实例、直接 AC 原生执行与 A2R。普�
 
 ## 4. 需求分析与背景调查
 
-依据 [Design 78 §9](../design/78-v06-aace-and-product-architecture.md#m3-wave3-language)、[M3 W3 总表](../design/strategy/v06-m3-delivery-roadmap.md#wave-3)、[A06c 分工](../design/strategy/v06-m3-wave3-language.md#a06c)、[仓库概览](../specs/overview.md)和[语言矩阵](../specs/auto-test-case/language-feature-matrix.md) LFM-08、09、10。专项合同见 [language-parity](../specs/auto-av/language-parity.md)、[ordinary-language-and-stdlib](../specs/auto-a2r/ordinary-language-and-stdlib.md)、[native-closures-source](../specs/auto-ac/native-closures-source.md)。
+依据 [Design 78 §9](../../design/78-v06-aace-and-product-architecture.md#m3-wave3-language)、[M3 W3 总表](../../design/strategy/v06-m3-delivery-roadmap.md#wave-3)、[A06c 分工](../../design/strategy/v06-m3-wave3-language.md#a06c)、[仓库概览](../../specs/overview.md)和[语言矩阵](../../specs/auto-test-case/language-feature-matrix.md) LFM-08、09、10。专项合同见 [language-parity](../../specs/auto-av/language-parity.md)、[ordinary-language-and-stdlib](../../specs/auto-a2r/ordinary-language-and-stdlib.md)、[native-closures-source](../../specs/auto-ac/native-closures-source.md)。
 
 取材于本仓 `fe9e44d049`，已含 A01、A04、A05 和 Q1。15_generics 四个作者文件共 111 例。`crates/core/tests/cases/source_generics_963.rs` 已有 `spec_multiple_conformance_963` 和 `bound_through_nested_instance_963`。`TypeParamDecl.bound` 为 `Option<Ident>`，可声明多个遵从的记录与单槽 bound 要分开验证。直接 AC 有两条原跳过，另有 `D-1163-02` 中一条分派历史失败。
 
-**并行与授权**　可先独立核语法与单包反例。组合调用接 [PLAN-1362](archive/1362-m3-scope-return-and-recursion.md) 的签名对照，跨包身份接 [PLAN-1366](1366-m3-package-identity-and-visibility.md) 的包键样例。`cst/project.rs` 本案负责泛型段，`packages/binding.rs` 按包线交回顺序。只读 1363 的共享捕获对照。
+**并行与授权**　可先独立核语法与单包反例。组合调用接 [PLAN-1362](1362-m3-scope-return-and-recursion.md) 的签名对照，跨包身份接 [PLAN-1366](1366-m3-package-identity-and-visibility.md) 的包键样例。`cst/project.rs` 本案负责泛型段，`packages/binding.rs` 按包线交回顺序。只读 1363 的共享捕获对照。
 
 本轮授权限 auto-lang 分析及立项。实施前确认计划和采用版本，不改外仓。
 
@@ -48,11 +48,11 @@ Auto 泛型、spec、Rust、受检实例、直接 AC 原生执行与 A2R。普�
 2. 类型甲、乙各提供可区分常量 40、2。构造两个需要独立约束的实参或两层必经实例，使结果必须同时取到两种方法。分别去掉其中一份声明、替换为只有同名方法的类型，再交换调用顺序。观察是否静默丢掉后一约束或错误命中上一次实例。
 3. 区分参数化类型、普通 spec 方法、默认实现与显式覆盖。重放 `dispatch-owned-multiple-methods`，只处理 `D-1163-02` 属于分派的行。`filter-order-calls` 和 `dispatch-borrowed-implementation` 的原 AC 跳过须按原因逐项核查。
 
-**路线交接**　给 [PLAN-1365](1365-m3-comptime-diagnostics-and-budgets.md) 交确定可服务的具体实例，给 A08 留泛型任务使用的合法与缺约束类型，给 A09 留分派分歧。合入后更新 [W3 语言排期](../design/strategy/v06-m3-wave3-language.md#a06c) 和总表链接。
+**路线交接**　给 [PLAN-1365](1365-m3-comptime-diagnostics-and-budgets.md) 交确定可服务的具体实例，给 A08 留泛型任务使用的合法与缺约束类型，给 A09 留分派分歧。合入后更新 [W3 语言排期](../../design/strategy/v06-m3-wave3-language.md#a06c) 和总表链接。
 
 ### 5.1 在途执行提示（沿用 r1 的 T、V、AC）
 
-先读当前专树与主检出的 §8、§9。已经做过的步骤凭记录接着做，下面的示例只解释原判据。通用命令和结果核对见[执行指南](../guides/m3-wave3-language-execution.md#case)。1362 已交[函数值与递归对照](archive/1362-m3-scope-return-and-recursion.md)，1363 已交[共享闭包修复](archive/1363-m3-call-defaults-and-closures.md)。无需重做这两案。
+先读当前专树与主检出的 §8、§9。已经做过的步骤凭记录接着做，下面的示例只解释原判据。通用命令和结果核对见[执行指南](../../guides/m3-wave3-language-execution.md#case)。1362 已交[函数值与递归对照](1362-m3-scope-return-and-recursion.md)，1363 已交[共享闭包修复](1363-m3-call-defaults-and-closures.md)。无需重做这两案。
 
 **T-01 · 先判定哪一种“多约束”成立。** 在 `crates/core/src/source/` 按 `ast.rs::TypeParamDecl` → `cst/project.rs::project_type_params` / `project_type_param_decls` → `resolve_instances.rs::discover_auto_instance_calls` 核形参、实际类型和被选目标。分别记下以下三行。语法未产生对应节点时，先查语法与投影，不先改后端。
 
@@ -120,7 +120,7 @@ if ($LASTEXITCODE -ne 0) { throw "record seed failure before continuing" }
 cargo t @groups --run-prepared "$P/prepare/prepared.json" --out "$P/verify"
 ```
 
-**职责组**　`cargo t ace-source case-ace-m2-generics-963 case-ace-source-instances-935`。触及共享实例或分派补 `ace-semantics ace-lowering ace-av ace-native ace-a2x`，有文法投影改动补 `ace-syntax`。具体命令按 [固定组清单](../../scripts/test-groups.toml) 取并集。开发先跑反例及受影响完整组，复审定向核实，合入前在冻结提交验证并集。批量窗口与其他 Agent 错开。
+**职责组**　`cargo t ace-source case-ace-m2-generics-963 case-ace-source-instances-935`。触及共享实例或分派补 `ace-semantics ace-lowering ace-av ace-native ace-a2x`，有文法投影改动补 `ace-syntax`。具体命令按 [固定组清单](../../../scripts/test-groups.toml) 取并集。开发先跑反例及受影响完整组，复审定向核实，合入前在冻结提交验证并集。批量窗口与其他 Agent 错开。
 
 按修改前后各自对应的清单核对 Case、check、recipe、源码和预期哈希。核对每组 `report.json` 与驱动 `results.json`，AV、直接 AC 与 A2R 各自证明结果和拒绝，A2R 成功例需真实 rustc 和产物输出。未执行和跳过单列，首次失败与隔离重放并存。保留原样本、预算和平台条件。分别记录发现、执行、排除数与准备、发现、运行、清理和总耗时。
 
@@ -141,8 +141,8 @@ cargo t @groups --run-prepared "$P/prepare/prepared.json" --out "$P/verify"
 - [x] T-03 · work · 接 T-02 及 1362、1366 的对照。用 `resolve_instances.rs` 和 `crates/av/tests/cases/plan1088_generics.rs` 做 V-03，查调用键和重用次序（AC-02）。[✅ 2026-12-17：AV 2 个新集成测与 source-query 3 个新缓存/包键测试全 PASS；Alpha/Beta 交换与方法选择 42/43/42，暖冷产物同字节、撤 Second 后暖拒绝，包身份隔离同模板同 swap 实参；core/AV/source-query 6 项新 Rust 测试均 ≤0.445s]
 - [x] T-04 · work · 接 T-02。重放 `15_generics/spec-dispatch.case.ad` 与 `list-methods.case.ad` 的 V-05，沿 native 实跑核真实终态，登记原债分项（AC-03）。[✅ 2026-12-17：基线 8 原例 AV/A2R 8/8、直接 AC 6/6 可执行+两条原具名 SKIP；`dispatch-owned-multiple-methods` 真实 PE receipt exit_code=42（非历史 trap70），D-1163-02 仅分派行关闭、其余 4 行仍 OPEN；KNOWN-DEBT 复核条已随集成基面 `3557d687c2` 在候选树中]
 - [x] T-05 · work · 汇齐 T-01～T-04。按 §6 复验完整职责组和消费者，回填 V 项、首败、重放、采用提交及未验边界，起草 SD 增量，核 AC-01～03。[✅ 2026-12-17：冻结 `fcaae470f6` 的 11 组并集 prepared exit0（689.895s）；主视图 8/9 组 PASS，AV 3 个既有 PyTorch ERROR 保留首红并各自隔离重放 PASS，随后 AV 全组重放 741/741 PASS（exit0 gate=true）；集成视图 10+12 PASS（exit0 gate=true）；SD-01/02 已落 `language-parity.md`/`language-feature-matrix.md`，27 新 Case 检查全 PASS]
-- [x] T-06 · review · 接 T-05。独立复核 §5～7 及真实差异，填规范影响和 §9，核 AC-04。[✅ 2026-12-17：`review-1364 subagent`（独立上下文、final scope、代码/测试/规范/证据只读）核 AC-01～04 与真实 8 文件 diff、重算 raw 结果并复放 5 个既有 A2R 产物，verdict **final pass** 绑定 `fcaae470f6`；第二独立 `review-1364b` 亦 final pass；正式 [Review](../reviews/plan-1364.md) 以 docs-only `1eb306e1e2` 落在分支；无 blocking，N-01 为延迟模板+继承 bound 组合的残余覆盖观察、N-02 为既有 rustfmt drift、N-03 为首红/排除记录，SD-01/02 通过]
-- [ ] T-07 · merge · 接复审通过的候选。冻结并验受影响并集，合入、沉淀规范与交接、归档本计划。先经 wt-guard，再清理专树和已对账材料并刷新登记，核 AC-05。
+- [x] T-06 · review · 接 T-05。独立复核 §5～7 及真实差异，填规范影响和 §9，核 AC-04。[✅ 2026-12-17：`review-1364 subagent`（独立上下文、final scope、代码/测试/规范/证据只读）核 AC-01～04 与真实 8 文件 diff、重算 raw 结果并复放 5 个既有 A2R 产物，verdict **final pass** 绑定 `fcaae470f6`；第二独立 `review-1364b` 亦 final pass；正式 [Review](../../reviews/plan-1364.md) 以 docs-only `1eb306e1e2` 落在分支；无 blocking，N-01 为延迟模板+继承 bound 组合的残余覆盖观察、N-02 为既有 rustfmt drift、N-03 为首红/排除记录，SD-01/02 通过]
+- [x] T-07 · merge · 接复审通过的候选。冻结并验受影响并集，合入、沉淀规范与交接、归档本计划。先经 wt-guard，再清理专树和已对账材料并刷新登记，核 AC-05。[✅ 2026-12-17：reviewed `fcaae470f6` + docs-only review `1eb306e1e2` 以 merge `936b871867` 落 master，合并树代码/测试/复审文档同 blob；矩阵把 1364/1365/1368 条目与计数在最新树重算为 816 Case/3088 checks（RUN2742/SKIP346）；路由/规范/债务链接归档后全通；两树 fresh wt-guard clean 后移除、删分支与空组，`$P` 整目录 9723 文件/6250 目录/2,640,127,083 字节删除并刷新保留登记，无 hold；本报告与归档同版]
 
 ## 9. 复审记录
 
@@ -162,7 +162,11 @@ cargo t @groups --run-prepared "$P/prepare/prepared.json" --out "$P/verify"
 
 重放补齐（同一冻结提交 `fcaae470f628a32ec60497ab3c14290af1d1c1e9`、同一 `source_state=e21c18ce…` 与 `final2-prepare/prepared.json`、工具全部 reused）：AV 全组单视图 `final4-run-av`（不带 `--timings`）exit 0、`gate_passed=true`、外层 156.125s / 驱动 154.654s，**741/741 PASS、346 SKIP、NOT_RUN 1973、0 ERROR**，9 个 `av.parity.1364.*` 全 PASS。三个首红既有用例的隔离证据：`final4-replay-py-slicing-1127-torch-zero` PASS 2038ms；第一轮另两条在并发构建窗口仍 ERROR（`numpy-torch` 13806ms、`torch-lr-computed` 7501ms），第二轮 `final4-replay2-py-slicing-1127-numpy-torch` PASS 2176ms、`final4-replay2-py-float-args-1129-torch-lr-computed` PASS 2875ms。集成视图 `final4-run-integration` exit 0、`gate_passed=true`、外层 18.821s / 驱动 17.208s：**case-ace-m2-generics-963 10/10 PASS 7.677s**、**case-ace-source-instances-935 12/12 PASS 9.283s**，预制工具全为 reused（无 build_seconds）。保留的已知非本计划边界：`case-av-language-parity` 三端检查里的 346 条 SKIP 不改，`ace-source` 1、`ace-av` 1、`ace-a2x` 15 条被固定配置的 performance/Linux/里程碑等原过滤器排除；直接 AC 的两条历史欠债行仍按 D-1144-01 具名 SKIP；本次未执行 Linux/WSL、未跑无关全仓回归；`spec-lint.py` 仍只有 4 个既存缺 `project.md` errors/482 warnings，无 PLAN-1364 链接告警。最终准备 689.895s + 主视图 877.126s + AV 全组重放 156.125s + 集成视图 18.821s + AV 定向重放 5 次约 80s（含首红了结）合计墙约 1822s（不含此前开发迭代/基线取证）；清理未独立计时。
 
-2026-12-17 · stage: review · PLAN-1364 r1 · outcome: **pass** · review_scope: final · reviewed_commit **`fcaae470f628a32ec60497ab3c14290af1d1c1e9`**（merge-base/base `3557d687c2`；docs-only review 提交 `1eb306e1e232a07a80f34eb51c20fa679992734c`，只加 `docs/reviews/plan-1364.md`，不改 reviewed_commit 的代码/测试/规范） · reviewer `review-1364 subagent`（独立上下文、product/test/spec/evidence 只读；第二独立 `review-1364b` 复核亦 final pass）。正式 [Formal Review](../reviews/plan-1364.md)。独立核：8 文件真实差异、parse-time/materialize/`GenericExpand::instance` bound 闭包、三端新增 27 行、原始 JSON 重算与 5 个既有 A2R 产物真实 stdout、原负控与 D-1163-02/D-1144-01 边界、SD-01/02、47 文件/809 Case/3060 检查；`git diff --check` 0、新增 Rust 无 debug/TODO/ignore、新 hunk rustfmt clean、spec-lint 4 个既存 errors/482 warnings 且无 1364 告警。AC-01～04 全部满足，无 blocking。保留非阻塞：N-01（延迟 deferred 模板 + 继承 bound 的组合未再单设辨别例，既有 parse-time/合成嵌套/三端行为与同闭包逻辑已核，属残余覆盖风险）；N-02（`plan1088_generics.rs` 139/146/152 为既有 rustfmt drift）；N-03（主视图 AV 3 既有 PyTorch ERROR 首红与隔离/全组重放、`--timings` 既有 `fixed_cost.py:62` KeyError 均如实保留，未把 dirty 主视图记成 exit0；346 SKIP 及固定排除不变）。SD-01/SD-02 modify-only 两项通过，`supersedes_spec_components` 两路径、`new_spec_components: []`、`touched_goals: [GOAL-001, GOAL-003]`；归档时须将 SD-02 与 KNOWN-DEBT 的 PLAN-1364 链接改到 `archive/`。`status: reviewed`、T-06 勾；下一步仅 merge-owned AC-05：合入、规范/路线图落地、归档、清理与保留登记。
+2026-12-17 · stage: review · PLAN-1364 r1 · outcome: **pass** · review_scope: final · reviewed_commit **`fcaae470f628a32ec60497ab3c14290af1d1c1e9`**（merge-base/base `3557d687c2`；docs-only review 提交 `1eb306e1e232a07a80f34eb51c20fa679992734c`，只加 `docs/reviews/plan-1364.md`，不改 reviewed_commit 的代码/测试/规范） · reviewer `review-1364 subagent`（独立上下文、product/test/spec/evidence 只读；第二独立 `review-1364b` 复核亦 final pass）。正式 [Formal Review](../../reviews/plan-1364.md)。独立核：8 文件真实差异、parse-time/materialize/`GenericExpand::instance` bound 闭包、三端新增 27 行、原始 JSON 重算与 5 个既有 A2R 产物真实 stdout、原负控与 D-1163-02/D-1144-01 边界、SD-01/02、47 文件/809 Case/3060 检查；`git diff --check` 0、新增 Rust 无 debug/TODO/ignore、新 hunk rustfmt clean、spec-lint 4 个既存 errors/482 warnings 且无 1364 告警。AC-01～04 全部满足，无 blocking。保留非阻塞：N-01（延迟 deferred 模板 + 继承 bound 的组合未再单设辨别例，既有 parse-time/合成嵌套/三端行为与同闭包逻辑已核，属残余覆盖风险）；N-02（`plan1088_generics.rs` 139/146/152 为既有 rustfmt drift）；N-03（主视图 AV 3 既有 PyTorch ERROR 首红与隔离/全组重放、`--timings` 既有 `fixed_cost.py:62` KeyError 均如实保留，未把 dirty 主视图记成 exit0；346 SKIP 及固定排除不变）。SD-01/SD-02 modify-only 两项通过，`supersedes_spec_components` 两路径、`new_spec_components: []`、`touched_goals: [GOAL-001, GOAL-003]`；归档时须将 SD-02 与 KNOWN-DEBT 的 PLAN-1364 链接改到 `archive/`。`status: reviewed`、T-06 勾；下一步仅 merge-owned AC-05：合入、规范/路线图落地、归档、清理与保留登记。
+
+2026-12-17 · stage: merge · PLAN-1364 r1 · outcome: **pass**（report/archive/cleanup 收尾） · 交付实现 `fcaae470f628a32ec60497ab3c14290af1d1c1e9`（审查用 reviewed_commit；之后只有 docs-only review `1eb306e1e2`），合入 master **`936b8718670f3658a65bc6c15d34f57f557e60ae`**，父 `c0c072ddd2`（reviewed 计划簿记）与 `1eb306e1e2`（正式 Review）。merge 后复核 `git diff 1eb306e1e2 936b871867 -- crates/core/src/source/cst/project.rs crates/core/tests/cases/source_instances_935.rs crates/source-query/tests/plan1364_generics.rs crates/av/tests/cases/plan1088_generics.rs crates/auto-lang/test/cases/language/15_generics/{record-templates,spec-methods}.case.ad docs/reviews/plan-1364.md` 为空；`language-parity.md` 自动并合，`language-feature-matrix.md` 仅计数/条目冲突按最新树人工并合，纳入 1365/1368 新增后用合并树 `auto-case identity-inventory` 复算 **47 `.case.ad` / 816 唯一 Case / 3088 检查，RUN2742/SKIP346**（AV748、直接 AC633、A2R665、A2PY667+2SKIP、Gen1 28、ac-native1），本计划贡献仍为 +9 Case/+27 RUN；未冒认并行计划新增。`KNOWN-DEBT-AND-RISKS.md` 的 PLAN-1364 D-1163-02 复核条已在合并基面，归档后其链接与本计划 §9/SD-02 链接均改 `archive/` 目录并为有效目标；`docs/specs/auto-av/language-parity.md`、W3 语言路线 A06c/进度、联合总表 A06c 行、W3 排期链接、[Report](../../reports/plan-1364.md) 已沉淀。保留 N-01（延迟 deferred 模板 + 继承 bound 组合的残余覆盖观察）、N-02（既有 rustfmt drift）、N-03（AV 首红/PyTorch 墙钟既有边界、`--timings` 既有 `fixed_cost.py:62` KeyError；AV/集成重放 exit0 gate true）；Linux/WSL 未验、原 346 SKIP/固定排除/两条 AC SKIP/D-1163-02 其余四行/D-1144-01 不变；未触发新批量。
+
+清理收据（merge-owned）：fresh `wt-guard.ps1` 对 `auto-lang` 与 `auto-down` 均输出 clean；移除 auto-lang 树（clean @ `1eb306e1e2`，target 中间产物随树消失）、由 auto-down owning 仓移除 detached `48cd962fbd4` 树、`git branch -d plan-1364-dev`（was `1eb306e1e2`）成功、空组 `D:/autostack/.wt/lang-1364` 删除。折叠证据后 `D:/autostack/plan-artifacts/plan-1364/` 整目录删除，按删除前 Python/PowerShell 清单计入 **9723 文件、6250 目录（含根）、2,640,127,083 字节**，耗时 **3.599s**，`verified_absent=true`、`remaining_files=0`；权威 `D:/autostack/plan-artifacts/.retention/policy.json` 的 plan-1364 更新为 `deleted-at-merge (no holds)`。原 `$P` 内仅本计划 baseline/iter/final 准备与运行、首败/重放日志与派生视图，专树 `target` 无外置输出，runtime artifact-copy cleanup complete；无散落目录、无活动进程依赖、无 hold。归档计划/报告/审查成为最终证据摘要；最终 T-07/AC-05 完成。
 
 ## 10. 待澄清事项
 
