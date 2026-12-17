@@ -3030,7 +3030,7 @@ spec Second { fn second() int }
 type Alpha as First, Second {
     n int
     fn first() int { return .n }
-    fn second() int { return .n }
+    fn second() int { return 0 }
 }
 type Beta as First, Second {
     n int
@@ -3065,7 +3065,7 @@ exit: 42
 42
 40
 2
-45
+43
 ```
 
 #### stderr
@@ -3086,7 +3086,7 @@ exit: 0
 42
 40
 2
-45
+43
 value:42
 ```
 
