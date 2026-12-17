@@ -138,6 +138,8 @@ if ($LASTEXITCODE) { throw 'inspect preparation' }
 
 2026-12-17 · stage: new · PLAN-1374 r2 · outcome: pass · next: work（准备可移植回调控制，实施继续接原上游）。用户批准 M3.5 并行。基于 b18d7d97e5 增补 §5.4、V-06、AC-06 与 T-05/06，保留 r1 原验收与任务数。原未执行，未复用结果。
 
+2026-12-17 · stage: handoff · from PLAN-1373 r1（交付 `784ad3ea8b` / 合入 `652bc3a5a6`，正式复审 final pass）· outcome: received. 接收租约状态、拒绝路径与可复用安全夹具：AV `crates/av-core/src/callback_bridge.rs` 的租约 token 含 slot+generation，撤销/代际后 fail-closed 返回原哨兵（i32 为 `i32::MIN`），旧 token 不命中或撤销新实例；代际推进回收旧会话租约/池槽；可存储回调同线程旧帧失效时回退注册的 `SendClosureSnapshot`；同步回调仍单次 per-call，不默认跨线程。测试可复用 `crates/abi/tests/cases/ffi_3a_general_callback_1309.rs` V02 的 C 表保存 A/B `(fn_ptr, token)` 安全对照和精确拒绝增量，以及 `av-core::callback_bridge` 的回调体计数/池槽回收单测。未改 ABI/完成端口；AC `ace_cb_*` 路径保持原实现且 V04 复测。完结证据折叠于 [PLAN-1373 归档 §9](../plans/archive/1373-m3-ffi-callbacks-and-clock.md#9-复审记录) 与 [正式复审](../reviews/plan-1373.md)。冲突路径 `crates/av-core/src/foreign_exec.rs`、完成端口与 1374 写入权未由 1373 改动，保留给 1374。
+
 ## 10. 待澄清事项
 
 现有能力缺陷按原合同修复。要把 L-06 提升为新的全端 CancelScope、超时或 select 承诺，须由语言与 ABI 负责人明确可用入口、等待预算和未应答 provider 的责任。未裁定前不宣称该能力完成。
