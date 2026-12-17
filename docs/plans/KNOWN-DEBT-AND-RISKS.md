@@ -6915,7 +6915,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   （`CrossProcessLock`，创建-重试-偷陈旧锁）可直接照搬。
 - **关闭条件**：`prepare` 持跨进程文件锁后再做哈希/重建/删除，并有测试钉住两个进程并发冷准备。
 
-## D-1163-02 — 原五条正例在语言原生车道以 trap(70) 结束而 AV 车道返回 42（4 OPEN；分派行 CLOSED PLAN-1364，2026-12-17 复核）
+## D-1163-02 — 原五条正例在语言原生车道以 trap(70) 结束而 AV 车道返回 42（1 OPEN；4 条 CLOSED，PLAN-1364/1371 复核）
 
 - **现象**：`av.parity.1084.boxed-nil-arithmetic-script-catch`、`av.parity.1089.owned-list-items`、`av.parity.1089.payload-owner-early-stop`、`av.parity.1088.dispatch-owned-multiple-methods`（T-02）以及 `av.parity.1089.cancel-during-suspension`（T-03 新进入可执行面后暴露，分配器路径）经 `ac/mir-native-language-v1` 真实 PE 退出 70（trap），而同源 AV 车道给出 42。五行因此未翻转，保留具名缺口（原 `D-1144-C2`）。
 - **归因**：语言 lowering 产出的 MIR 在这四条形状上让原生后端选择 trap 分支（未逐条定根因：空值算术、owned 列表元素、早期停止的 owner、多重方法派发各一）。**不是**前端/食谱问题（同样源在前端通过并以 exit 70 结束），归后端/运行期语义分歧。
@@ -6931,6 +6931,16 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   （`ace-native` collections 车道与 `ace-collections-runtime`），关闭条件不变。
 
 - **PLAN-1364 V-05 复核（2026-12-17，分派行关闭，总债仍 OPEN）**：`av.parity.1088.dispatch-owned-multiple-methods` 在干净基线 `5a6f479f5c` 的 `prepare` manifest 上以 `ac/mir-native-language-v1` 实跑，`mn-probe-receipt.json` 的 `exit_code` 为 42（AV 同源实测 42，A2R `value:42`），不是原记 trap(70)。该行作者检查早已无 `#ignore`，现由真实 PE 复证；本次只关闭 D-1163-02 的多重方法分派这一行，不改其余四行（`1084.boxed-nil-arithmetic-script-catch`、`1089.owned-list-items`、`1089.payload-owner-early-stop`、`1089.cancel-during-suspension`）的 OPEN 状态，也不关闭整笔 D-1144-01。`filter-order-calls`（`mn.unsupported.place: place element must be Copy (i32/bool)`）和 `dispatch-borrowed-implementation`（`mn.admit.runtime-value`）仍按原具名原因 SKIP，无放宽。复核收据见 [PLAN-1364 §9](../plans/archive/1364-m3-generic-constraint-composition.md#9-复审记录）。
+
+- **PLAN-1371 V-02 复核（2026-12-17，关闭三条 1089 行，总债只余 1084 归 1372）**：在 `plan-1371-dev` / `939463bb4a` 的 prepared 语言套件上，`av.parity.1089.owned-list-items`、`av.parity.1089.payload-owner-early-stop`、`av.parity.1089.cancel-during-suspension` 的 AV 均得到 42（AV receipt `step.value=42`），A2R 实产 exe stdout 均为 `value:42`（cancel 例前两行为 `twenty`、`twenty-two`，随后 `value:42`），直接 AC 的 `mn-probe-receipt.json` 原始 PE `exit_code=42`。AC 三例 `MN-COLL` 分别 `live=0 allocs/frees=28/28`、`31/31`、`19/19`，`arena_live=0 invalid=0`；三例契约 oracle 及实际产物身份见 `round-03/probe-summary.json`（清理前保留）。因此关闭这三行，不关闭 `1084.boxed-nil-arithmetic-script-catch`，也不关闭 D-1144-01 整笔；独立复审应重跑或核对上述回执。详细复跑见 [PLAN-1371 §9](../plans/1371-m3-generator-ownership-and-close.md#9-复审记录)。
+
+## D-1371-01 — `close-finally-once` 在直接 AC 仍受单文件入口与生成器写全局的双层边界阻挡（OPEN，2026-12-17 PLAN-1371 T-04 复证）
+
+- **现象**：公有行的 `av.parity.1089.close-finally-once` `ac-direct` 保留 `SKIP`（`source.nested-fn-no-capture: nested fn __nested_main_values cannot capture outer local closed`）。在 `plan-artifacts/plan-1371/auto-lang/scratch-close/` 隔离套件移除 `#ignore` 后，`ac/mir-native-language-v1` 原全局输入实测 `mn.unsupported.frontend`，而把全局计数器换成显式 `List<int>` 事件表的同形生成器 FINALLY 对照原始 PE 退出 42；`borrow-crosses-yield` 仍在直接 AC 为具名 `source.generator-borrow-param` PASS。
+- **归因**：直接 AC 的 `ac_mn` 在单文件且 probe 未声明 `ac.source.modules.packages/v1` 时不发送 `project`，worker 走 `request_language_with` 的单源 `compile_language_source`；该入口把顶层 `var closed = 0` 作为脚本主体起点，其后的 `fn values` 成为脚本内的嵌套函数，不能捕获脚本局部。隔离对照加上包能力后走 `compile_language_project`，绑定层通过，但原生运行以 `mn.trap.global-moved` 结束；因此只改路由仍不足，必须同时处理标量模块全局引用被生成器 finally 重写后的原生表示。
+- **影响**：该公共行仍是直接 AC 覆盖缺口，分母不改；三条 `D-1163-02` 生成器正例已独立关闭，不把本行算作那三行回归。扩大直接 AC 全局捕获范围需前端与原生负责人确认（PLAN-1371 §10），现有 AV/A2R/A2PY 行继续运行。
+- **owner / 交接**：前端/原生语言入口 owner；`PLAN-1375` 复核该 SKIP 的身份与处置，修实现时先核 `ac_mn.rs` 的 project 选择、单源脚本投影及 `mn.trap.global-moved` 两条路径。
+- **关闭条件**：原输入不经改写即可在直接 AC 真实 PE 返回与 AV 相同的 42（或按获准契约给出具名拒绝），显式事件表与借用拒绝对照保持通过，同时更新该行 `SKIP`/分母及复审记录。
 
 ## D-1100-G2-AV-01 — platformer-2d 完整 G2 玩法面在 AGE 受检前门/AV 服务之外（OPEN，2026-11-29 PLAN-1100 merge 登记）
 
@@ -8120,4 +8130,3 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：ace-av 固定组维护方。
 - **关闭条件**：在带完整 provider 准备产物的环境跑一次整组全绿，或逐例具名说明剩余红。
 - **关闭记录（2026-12-13，PLAN-1351）**：成因是 `ace-av` 组的 `tools` 列表不含 `av-providers` 车道，也没有车道构建 `ace_std_sqlite.dll`，测试按 `target/debug` 回退路径找不到产物。手工补齐三族产物（`cargo build -p ace-abi --bin prepare-av-providers` 并设 `ACE_AV_C_PROVIDER_DIR` 运行；`cargo build -p ace-sqlite-provider`）后，本条具名的红项全部取得终态并通过：`c_provider_1125` 8/8、`import_fixture_1148` 6/6、`sqlite_1301` 3/3、`py_lane_probe_1094` 7/7；原 8 例墙钟超预算所在的 `crypto_1229`、`crypto_x509_1245`、`kv_zip_1064`、`httpclient_1184` 也全部通过；`age_package` 家族 107/107。**整组仍未取得一次预算内的全绿**：驱动运行在 1800 s 组截止时只到 1254/2505（1252 通过、2 例 ed25519 校验墙钟超预算）；取消截止的完整重跑被用户叫停于 2161/2506（2157 通过、3 例墙钟类失败：`decompress_archive_1232_v02`、`digest_1186_v01_sha256/crc32`），345 例未轮到。本条按“逐例具名说明”关闭；组预算与墙钟类问题归用户裁定后的测试体系修改与整体回归，不在本条范围。组的 `tools` 列表未改。
-
