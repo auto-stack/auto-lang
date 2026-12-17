@@ -257,6 +257,8 @@ pub const CAP_AGE2D_QUERY: &str = "age2d.query";
 pub const CAP_AGE2D_INPUT: &str = "age2d.input";
 pub const CAP_AGE2D_SCENE: &str = "age2d.scene";
 pub const CAP_AGE2D_SPRITE: &str = "age2d.sprite";
+/// PLAN-1387 (Phase 15): typed Native/FFI Script 3.0 host service capability.
+pub const CAP_AGE2D_SCRIPT3: &str = "age2d.script3";
 /// PLAN-1193 (IF-TOPDOWN-TOUCH-ROUTE): typed scene-row to component-instance dispatch.
 pub const INSTANCE_DISPATCH_SYMBOL: &str = "age.instance.dispatch.v1";
 
@@ -268,6 +270,7 @@ const GP_IMG: AgeGfxParam = AgeGfxParam::Port("Image2D");
 const R_I32: AgeGfxResult = AgeGfxResult::Scalar(VT::I32);
 const R_F32: AgeGfxResult = AgeGfxResult::Scalar(VT::F32);
 const R_BOOL: AgeGfxResult = AgeGfxResult::Scalar(VT::Bool);
+const R_STR: AgeGfxResult = AgeGfxResult::Scalar(VT::Str);
 
 /// UI058 六覆盖项的服务签名（差额表 #1/#2/#3/#4/#6 的 981 侧接面）。
 pub const AGE_GFX_SERVICE_OPS: &[AgeGfxServiceOp] = &[
@@ -439,6 +442,365 @@ pub const AGE_GFX_SERVICE_OPS: &[AgeGfxServiceOp] = &[
         capability: CAP_AGE2D_SPRITE,
         lane: AgeGfxLane::ValueCtor,
     },
+    // PLAN-1387 (Phase 15): Typed Native/FFI Script 3.0 operations (0 credit cost).
+    // Node2D handle operations
+    AgeGfxServiceOp {
+        callee: "node2d.self_id",
+        symbol: "age.node2d.self_id.v1",
+        params: &[],
+        result: R_I32,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "node2d.find",
+        symbol: "age.node2d.find.v1",
+        params: &[GP_STR],
+        result: R_I32,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "node2d.get_x",
+        symbol: "age.node2d.get_x.v1",
+        params: &[GP_I32],
+        result: R_F32,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "node2d.get_y",
+        symbol: "age.node2d.get_y.v1",
+        params: &[GP_I32],
+        result: R_F32,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "node2d.set_pos",
+        symbol: "age.node2d.set_pos.v1",
+        params: &[GP_I32, GP_F32, GP_F32],
+        result: R_BOOL,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "node2d.move_by",
+        symbol: "age.node2d.move_by.v1",
+        params: &[GP_I32, GP_F32, GP_F32],
+        result: R_BOOL,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "node2d.get_vx",
+        symbol: "age.node2d.get_vx.v1",
+        params: &[GP_I32],
+        result: R_F32,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "node2d.get_vy",
+        symbol: "age.node2d.get_vy.v1",
+        params: &[GP_I32],
+        result: R_F32,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "node2d.set_vel",
+        symbol: "age.node2d.set_vel.v1",
+        params: &[GP_I32, GP_F32, GP_F32],
+        result: R_BOOL,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "node2d.set_rot",
+        symbol: "age.node2d.set_rot.v1",
+        params: &[GP_I32, GP_F32],
+        result: R_BOOL,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "node2d.get_hp",
+        symbol: "age.node2d.get_hp.v1",
+        params: &[GP_I32],
+        result: R_I32,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "node2d.set_hp",
+        symbol: "age.node2d.set_hp.v1",
+        params: &[GP_I32, GP_I32],
+        result: R_I32,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "node2d.set_anim",
+        symbol: "age.node2d.set_anim.v1",
+        params: &[GP_I32, GP_STR],
+        result: R_BOOL,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "node2d.set_visible",
+        symbol: "age.node2d.set_visible.v1",
+        params: &[GP_I32, GP_BOOL],
+        result: R_BOOL,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "node2d.emit_signal",
+        symbol: "age.node2d.emit_signal.v1",
+        params: &[GP_I32, GP_STR],
+        result: R_BOOL,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    // Vec2 math operations
+    AgeGfxServiceOp {
+        callee: "vec2.len",
+        symbol: "age.vec2.len.v1",
+        params: &[GP_F32, GP_F32],
+        result: R_F32,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "vec2.dist",
+        symbol: "age.vec2.dist.v1",
+        params: &[GP_F32, GP_F32, GP_F32, GP_F32],
+        result: R_F32,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "vec2.angle",
+        symbol: "age.vec2.angle.v1",
+        params: &[GP_F32, GP_F32],
+        result: R_F32,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "vec2.norm_x",
+        symbol: "age.vec2.norm_x.v1",
+        params: &[GP_F32, GP_F32],
+        result: R_F32,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "vec2.norm_y",
+        symbol: "age.vec2.norm_y.v1",
+        params: &[GP_F32, GP_F32],
+        result: R_F32,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "vec2.lerp",
+        symbol: "age.vec2.lerp.v1",
+        params: &[GP_F32, GP_F32, GP_F32],
+        result: R_F32,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "vec2.clamp",
+        symbol: "age.vec2.clamp.v1",
+        params: &[GP_F32, GP_F32, GP_F32],
+        result: R_F32,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    // Persistent per-instance state operations
+    AgeGfxServiceOp {
+        callee: "state.get_i32",
+        symbol: "age.state.get_i32.v1",
+        params: &[GP_I32, GP_STR, GP_I32],
+        result: R_I32,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "state.set_i32",
+        symbol: "age.state.set_i32.v1",
+        params: &[GP_I32, GP_STR, GP_I32],
+        result: R_I32,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "state.get_f32",
+        symbol: "age.state.get_f32.v1",
+        params: &[GP_I32, GP_STR, GP_F32],
+        result: R_F32,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "state.set_f32",
+        symbol: "age.state.set_f32.v1",
+        params: &[GP_I32, GP_STR, GP_F32],
+        result: R_F32,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "state.get_str",
+        symbol: "age.state.get_str.v1",
+        params: &[GP_I32, GP_STR, GP_STR],
+        result: R_STR,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "state.set_str",
+        symbol: "age.state.set_str.v1",
+        params: &[GP_I32, GP_STR, GP_STR],
+        result: R_BOOL,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "state.has",
+        symbol: "age.state.has.v1",
+        params: &[GP_I32, GP_STR],
+        result: R_BOOL,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "state.remove",
+        symbol: "age.state.remove.v1",
+        params: &[GP_I32, GP_STR],
+        result: R_BOOL,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    // Physics 2D operations
+    AgeGfxServiceOp {
+        callee: "phys2d.raycast_hit",
+        symbol: "age.phys2d.raycast_hit.v1",
+        params: &[GP_F32, GP_F32, GP_F32, GP_F32, GP_F32],
+        result: R_BOOL,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "phys2d.raycast_dist",
+        symbol: "age.phys2d.raycast_dist.v1",
+        params: &[GP_F32, GP_F32, GP_F32, GP_F32, GP_F32],
+        result: R_F32,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "phys2d.overlap_circle_count",
+        symbol: "age.phys2d.overlap_circle_count.v1",
+        params: &[GP_F32, GP_F32, GP_F32],
+        result: R_I32,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "phys2d.nearest_tag_id",
+        symbol: "age.phys2d.nearest_tag_id.v1",
+        params: &[GP_F32, GP_F32, GP_F32, GP_STR],
+        result: R_I32,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    // Coroutine wait / stage operations
+    AgeGfxServiceOp {
+        callee: "coro.wait_frames",
+        symbol: "age.coro.wait_frames.v1",
+        params: &[GP_I32, GP_STR, GP_I32],
+        result: R_BOOL,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "coro.wait_sec",
+        symbol: "age.coro.wait_sec.v1",
+        params: &[GP_I32, GP_STR, GP_F32],
+        result: R_BOOL,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "coro.stage",
+        symbol: "age.coro.stage.v1",
+        params: &[GP_I32, GP_STR],
+        result: R_I32,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "coro.set_stage",
+        symbol: "age.coro.set_stage.v1",
+        params: &[GP_I32, GP_STR, GP_I32],
+        result: R_I32,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "coro.is_ready",
+        symbol: "age.coro.is_ready.v1",
+        params: &[GP_I32, GP_STR],
+        result: R_BOOL,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "coro.reset",
+        symbol: "age.coro.reset.v1",
+        params: &[GP_I32, GP_STR],
+        result: R_BOOL,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    // FX 2D operations
+    AgeGfxServiceOp {
+        callee: "fx2d.spawn_burst",
+        symbol: "age.fx2d.spawn_burst.v1",
+        params: &[GP_F32, GP_F32, GP_STR, GP_I32],
+        result: R_BOOL,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "fx2d.camera_shake",
+        symbol: "age.fx2d.camera_shake.v1",
+        params: &[GP_F32, GP_F32],
+        result: R_BOOL,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "fx2d.play_sfx",
+        symbol: "age.fx2d.play_sfx.v1",
+        params: &[GP_STR, GP_F32],
+        result: R_BOOL,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    AgeGfxServiceOp {
+        callee: "fx2d.flash_tint",
+        symbol: "age.fx2d.flash_tint.v1",
+        params: &[GP_I32, GP_STR, GP_F32],
+        result: R_BOOL,
+        capability: CAP_AGE2D_SCRIPT3,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
 ];
 
 impl AgeGfxServiceOp {
@@ -470,6 +832,15 @@ pub fn gfx_credit_cost(callee: &str) -> u32 {
     match callee {
         "query2d.segment" => 8,
         "query2d.sweep" => 16,
+        c if c.starts_with("node2d.")
+            || c.starts_with("vec2.")
+            || c.starts_with("state.")
+            || c.starts_with("phys2d.")
+            || c.starts_with("coro.")
+            || c.starts_with("fx2d.") =>
+        {
+            0
+        }
         _ => 1,
     }
 }
