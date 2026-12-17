@@ -117,7 +117,19 @@ pub fn is_host_symbol(symbol: &str) -> bool {
     };
     matches!(
         group,
-        "query2d" | "input" | "tick" | "row" | "render2d" | "image2d" | "instance"
+        "query2d"
+            | "input"
+            | "tick"
+            | "row"
+            | "render2d"
+            | "image2d"
+            | "instance"
+            | "node2d"
+            | "vec2"
+            | "state"
+            | "phys2d"
+            | "coro"
+            | "fx2d"
     )
 }
 
@@ -183,6 +195,13 @@ mod tests {
         assert!(is_host_symbol("age.render2d.spawn.v1"));
         assert!(is_host_symbol("age.image2d.png.v1"));
         assert!(is_host_symbol("age.instance.dispatch.v1"));
+        assert!(is_host_symbol("age.node2d.self_id.v1"));
+        assert!(is_host_symbol("age.vec2.dist.v1"));
+        assert!(is_host_symbol("age.state.get_str.v1"));
+        assert!(is_host_symbol("age.phys2d.raycast_hit.v1"));
+        assert!(is_host_symbol("age.coro.wait_frames.v1"));
+        assert!(is_host_symbol("age.fx2d.spawn_burst.v1"));
+        assert!(is_gfx_capability("age2d.script3"));
         assert!(is_host_symbol("age.map2d.load.v1"));
         assert!(!is_host_symbol("age.map2d.load.v2"));
         assert!(is_host_symbol("age.scene3d.load.v1"));
