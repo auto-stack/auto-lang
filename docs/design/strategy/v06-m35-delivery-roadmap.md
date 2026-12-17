@@ -14,7 +14,7 @@
 | <a id="s0b"></a>S0b · [1380 原生编译、测试成本与并发容量](../../plans/1380-m35-spark-build-and-test-cost.md) | 1379 交首个可重复构建，可与 S1 开发并行 | 同量冷、增量、热测、内存与磁盘成本，确认可用并发和回归窗口。后续组增加时重测 |
 | <a id="s1a"></a>S1a · [1381 Linux 原生工作区与测试工具](../../plans/archive/1381-m35-arm64-linux-host-tools.md) | ✅ 已归档（2026-12-18，合入 `22fa63717`） | `ace-syntax` 原生闭环（`175/175 PASS`）、宿主/ELF 架构门禁、`infra-fixed` `132/132 PASS` 与后续显式组接入规则；报告 [plan-1381](../../reports/plan-1381.md) |
 | <a id="s1b"></a>S1b · [1382 AV 的 AArch64 系统调用与平台 I/O](../../plans/1382-m35-arm64-av-platform-io.md) | 可立即查 AV 及 AC 共享常量，实测接 1379 | Linux ARM64 实际平台调用、页大小及回收。保证 x86-64 生成不随宿主改变 |
-| <a id="s1c"></a>S1c · [1383 AV 与 A2R 原生同源执行](../../plans/1383-m35-arm64-av-a2r-parity.md) | 先核同源样本。实跑接 1381、1382 | 受检 AV 与真实 Rust 发射、编译及执行。两端业务值、双流和拒绝对齐 |
+| <a id="s1c"></a>S1c · [1383 AV 与 A2R 原生同源执行](../../plans/archive/1383-m35-arm64-av-a2r-parity.md) | ✅ 已归档（2026-12-18，合入 `76526aa08`） | `ace-spark-av`（4/4）与 `ace-spark-a2r`（19/19）原生闭环，ELF64 `AArch64`、1078/1085/1365/1090/1370/1115 与错件拒绝全验；报告 [plan-1383](../../reports/plan-1383.md) |
 | <a id="s1d"></a>S1d · [1384 原生标准库、文件与回环服务](../../plans/1384-m35-arm64-stdlib-baseline.md) | 先读 1368、1369 与原生装配，接 1382、1383 的最小闭环 | 真实标准库、文件、回环、错误和恢复。交图形和应用团队可用范围 |
 | <a id="s2a"></a>S2a · [UI-263 Spark X11 与 Aunix Wayland 构建配置](../../../../auto-ui/docs/plans/263-m35-spark-x11-and-wayland-profiles.md) | 先核已完成 X11 补丁来源。原生实测接 1379 和可构建的 UI 依赖 | 开发配置的 X11 真窗口和纯 Wayland 发行配置隔离验证。与 UI-261 的输入业务分工 |
 | <a id="s3a"></a>S3a · [1385 AC Native 目标、ABI 与缓存隔离](../../plans/1385-m35-ac-native-target-identity.md) | 可独立核现有目标约定，与 1382 先定共享边界 | AC 三目标身份和旧产物回归，未实现的 ARM64 发射须具名拒绝。供 S3b 接力 |

@@ -104,3 +104,9 @@
 - 文本语义：owned 文本读=拷贝；`legacy.14_borrow.017` 的 AV `mir.mut-conflict`（视图被 move
   失效）在 A2R 不适用（D-1145-04 类语义差异）。
 - 包工程：多文件/包走 a2x-store 冷路径（`ac_a2r_lang.rs` 已支持 `#in sys` 去重包推导）；store 会话面（a2x-store Family 路由）归 1116 工程交付。
+
+## Spark AArch64 原生发射、编译与执行证据要求（PLAN-1383 SD-02）
+
+- **真实编译链与产物核验**：在 `aarch64-unknown-linux-gnu` 上，`a2x-worker` 通过 `run-language` 发射 `auto.a2x.rust.language.fileset/1`（`main.rs`、`a2x_runtime.rs`、`generated.rs`）并调用本机 `rustc` 产生可执行的 ELF64 `AArch64`（`e_machine=183`，即使磁盘测试文件名沿用 `.exe` 后缀，亦须经 ELF 头核验，不得仅凭文件名或 `generated.rs` 签收）。
+- **Linux 构建隔离**：`crates/a2x-worker/src/crun.rs` 的 MSVC `cl.exe` 查找与 `crates/a2x-worker/tests/conformance.rs` 的 `plan1248_c_provider`（Windows C-DLL）以 `#[cfg(windows)]` 隔离，保留 Windows 原 C 通道合同不变，非 Windows 返回显式 `CToolError`。
+- **原生固定入口与子集边界**：`cargo test --locked -p ace-a2x-worker --test conformance lang_a2r_1115::`（15/15）与 [spark_parity_1383.rs](../../../crates/a2x-worker/tests/spark_parity_1383.rs) 注册于显式固定组 `cargo t ace-spark-a2r`（`all = false`，`tools = ["case-parent", "a2x"]`）；仅声明已覆盖样本（`1078`、`1085`、`1365`、`1090`、`1370` 与 `1115`），总语料分母 `a2r=669 RUN` 中的其余行待后续按需扩面。缺失或错架构 `a2x-worker` 必须显式报错，禁止回退到 AV。
