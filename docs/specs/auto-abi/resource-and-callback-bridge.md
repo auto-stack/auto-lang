@@ -64,9 +64,38 @@ handle 与同步 per-call callback 接到双真实消费者（native/A2C）。�
   provider-transition/callback-warm/recovery-edit），五暖门 P90≤2000ms
   实测 776–1025ms；原 797 六场景继续同 crate 绿。
 
+## PLAN-1373 回调租约实测边界（2026-12-17）
+
+在既有 937/1309 合同上复验 AV 宿主侧通用回调，不改变 ABI、不放宽权限、不扩展进程外承诺。
+
+- **授权**：`ResKind::GeneralCallback` 的 `CallbackMode::Storable` 仍需
+  `STORABLE_CALLBACK_CAP`；缺授权在编译期拒绝，不调用 provider、不发布租约。
+  `CallbackMode::Sync` 仍只在本次 foreign 调用/回调帧有效，调用返回后撤销，
+  不因具备可存储能力而默认跨线程或跨执行持有。
+- **租约身份**：每次注册分配包含 slot 与 generation 的 token。撤销 A 只使 A
+  失效；旧 A token 不得撤销、命中或消费后来复用同一 slot 的 B。代际推进回收
+  该会话旧租约、闭包快照及无 userdata trampoline 池槽；旧代回调在入口
+  fail-closed，并按返回类型给出失败哨兵（i32 为 `i32::MIN`）。槽仅在
+  `in_flight == 0` 时复用，在途调用由独立快照持有到返回结算。
+- **可存储执行**：跨线程执行使用注册时的 `SendClosureSnapshot`。同一线程在后续
+  VM 执行中遇到旧 closure 环境已失效时，回退到该已注册快照；原活帧闭包环境
+  仍有效时保留原 live 路径。撤销或代际后的 token 在入口先被拒绝，不执行闭包体。
+- **失败与回收**：无效回调签名在发布 slot/token 前拒绝，不留下活动租约；无
+  userdata 的池槽在撤销或代际推进后释放为可用容量。安全对照只通过 token、
+  登记表或存活回调表断言失配，不重复解引用已消费的原始指针。
+- **证据入口**：`crates/av-core/src/callback_bridge.rs` 的注册表单测覆盖
+  撤销 A→重注册 B 的旧 token 对照、回调体计数、代际回收 64 个池槽、失败不发布；
+  `ffi_3a_general_callback_1309::v01..v05` 覆盖 AV/C、AV/Rust、AC PE 与旧式回调；
+  `crates/abi/tests/cases/avrs_stdlib_1114.rs` 与
+  `crates/abi/tests/cases/stdlib_autodown_ffi_1293.rs` 从原 Auto 源替换读数，
+  固定 `hi=1` 的 `lo` 位型（0、1、2147483647、-2147483648、-1），保留真实
+  provider、`clock_close` 和后继逻辑，并拒绝 `(0,0)` 与负高字。
+
 ## 历史与证据
 
 - 计划过程与逐 finding 证据：`docs/plans/archive/`（PLAN-939 归档件，
   §9 rounds 1-22）。
 - 独立复审：r3 冻结提交 `c9f60314f` needs_fix→修复 `ea3eb327c` final
   pass（AC-01..08）。
+- PLAN-1373 work/review 记录见当前计划 §9；该计划只补 AV 宿主存量租约
+  的回收/快照回退及 FFI 时钟测试前提，不改变公开 ABI。
