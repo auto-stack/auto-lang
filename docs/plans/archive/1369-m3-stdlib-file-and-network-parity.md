@@ -39,13 +39,13 @@ Auto、Rust conformance、平台操作、独占文件夹、系统分配端口的
 
 ## 4. 需求分析与背景调查
 
-依据 [Design 78 §9](../design/78-v06-aace-and-product-architecture.md#m3-wave3-language)、[M3 W3 总表](../design/strategy/v06-m3-delivery-roadmap.md#wave-3)、[A07d 分工](../design/strategy/v06-m3-wave3-language.md#a07d)、[仓库概览](../specs/overview.md)和[语言矩阵](../specs/auto-test-case/language-feature-matrix.md) LFM-16。专项合同见 [m2-stdlib-io](../specs/ace-migration/m2-stdlib-io.md)、[m2-stdlib-network](../specs/ace-migration/m2-stdlib-network.md)、[ace-url-and-http-client](../specs/stdlib/design/ace-url-and-http-client.md)、[ace-filesystem-path-and-temp](../specs/stdlib/design/ace-filesystem-path-and-temp.md)。
+依据 [Design 78 §9](../../design/78-v06-aace-and-product-architecture.md#m3-wave3-language)、[M3 W3 总表](../../design/strategy/v06-m3-delivery-roadmap.md#wave-3)、[A07d 分工](../../design/strategy/v06-m3-wave3-language.md#a07d)、[仓库概览](../../specs/overview.md)和[语言矩阵](../../specs/auto-test-case/language-feature-matrix.md) LFM-16。专项合同见 [m2-stdlib-io](../../specs/ace-migration/m2-stdlib-io.md)、[m2-stdlib-network](../../specs/ace-migration/m2-stdlib-network.md)、[ace-url-and-http-client](../../specs/stdlib/design/ace-url-and-http-client.md)、[ace-filesystem-path-and-temp](../../specs/stdlib/design/ace-filesystem-path-and-temp.md)。
 
 r1 取材于本仓 `fe9e44d049`。r2 在 `5a6f479f5c` 核过以下文件与入口。`crates/av/tests/cases/sys_d01_d06_1064.rs` 验证真实文件及路径，`platform_io_1039.rs` 有错误与权限恢复对照。1184 已测实际 Windows AV、AC、A2R 及 A2PY。文件读错可返回空串，不能只断言一个空值。HTTP 客户端携带分帧、超时和截断的不同结果。
 
 **并行与授权**　可先准备临时目录和回环测试。接 [PLAN-1368](1368-m3-stdlib-surface-and-json-csv.md) T-01 的文件与网络范围再冻结样本。独占平台实测夹具和对应源文件。注册表变更先交 1368 对账。与 Aunix 桌面 Agent 协调目标与时段，绝不改系统安装。
 
-本轮仅细化计划。实施时先核主检出当前授权和采用提交。1362、1363 已归档，参照 [1363 最终记录](archive/1363-m3-call-defaults-and-closures.md#9-复审记录)，使用本树的实际分母。未获跨仓改动授权。
+本轮仅细化计划。实施时先核主检出当前授权和采用提交。1362、1363 已归档，参照 [1363 最终记录](1363-m3-call-defaults-and-closures.md#9-复审记录)，使用本树的实际分母。未获跨仓改动授权。
 
 ## 5. 详细设计
 
@@ -59,10 +59,10 @@ r1 取材于本仓 `fe9e44d049`。r2 在 `5a6f479f5c` 核过以下文件与入�
 
 | 已有测试文件 | 先读的入口 | 用途 |
 |---|---|---|
-| [sys_d01_d06_1064.rs](../../crates/av/tests/cases/sys_d01_d06_1064.rs) | `compile_sys`、`run_av_check`、`v02_d01_d06_a2r_cross_end`、`v02_d01_d06_a2py_cross_end` | 复用真实文件夹、Auto 输入、Rust 或 Python 产物与磁盘回读 |
-| [AV platform_io_1039.rs](../../crates/av/tests/cases/platform_io_1039.rs) 与 [native 同名测试](../../crates/native/tests/cases/platform_io_1039.rs) | 先看 AV 的 `pio02_av_os_error_last_error_and_per_run_grant_restore`，再找原生真实运行路径 | 核权限恢复与平台错误。旧测试只说明其原操作，新增文件断言要接真实文件 API |
-| [httpclient_1184.rs](../../crates/av/tests/cases/httpclient_1184.rs) | `spawn_consumer_server`、`consumer_source`、`hc_1184_v04_consumer_av`、`_ac_pe`、`_a2r`、`_a2py` | 相同业务输入在不同产物中运行。沿用包选择、原有网络能力及宿主审计 |
-| [平台操作](../../crates/core/src/source/platform_io.rs) | `PLATFORM_SOURCE_OPS` | 只在怀疑派发或参数形态有误时，核公开调用到实际操作的映射 |
+| [sys_d01_d06_1064.rs](../../../crates/av/tests/cases/sys_d01_d06_1064.rs) | `compile_sys`、`run_av_check`、`v02_d01_d06_a2r_cross_end`、`v02_d01_d06_a2py_cross_end` | 复用真实文件夹、Auto 输入、Rust 或 Python 产物与磁盘回读 |
+| [AV platform_io_1039.rs](../../../crates/av/tests/cases/platform_io_1039.rs) 与 [native 同名测试](../../../crates/native/tests/cases/platform_io_1039.rs) | 先看 AV 的 `pio02_av_os_error_last_error_and_per_run_grant_restore`，再找原生真实运行路径 | 核权限恢复与平台错误。旧测试只说明其原操作，新增文件断言要接真实文件 API |
+| [httpclient_1184.rs](../../../crates/av/tests/cases/httpclient_1184.rs) | `spawn_consumer_server`、`consumer_source`、`hc_1184_v04_consumer_av`、`_ac_pe`、`_a2r`、`_a2py` | 相同业务输入在不同产物中运行。沿用包选择、原有网络能力及宿主审计 |
+| [平台操作](../../../crates/core/src/source/platform_io.rs) | `PLATFORM_SOURCE_OPS` | 只在怀疑派发或参数形态有误时，核公开调用到实际操作的映射 |
 
 ### 5.2 T-02 · 文件实验按顺序回读
 
@@ -94,7 +94,7 @@ r1 取材于本仓 `fe9e44d049`。r2 在 `5a6f479f5c` 核过以下文件与入�
 
 按同一测试业务、不同端口和临时目录分别执行，保存输入模板及每端展开后的实际地址。先看服务器是否收到请求，再核报头、读体、错误码和清理。无请求时查能力、启动和端口，已有请求才检查协议层。区分无权限、用户提前关闭与进程超时。原有 A2PY 消费者保留。Linux 专属项列明所需目标、复现命令和责任方。只把相应平台的实际结果写进结论。
 
-**路线交接**　回填 1368 的模块和平台归属，把宿主差异、最小输入、目标版本及实际结果交 A09 与对应平台负责人。应用窗口和系统镜像仍由 B/D 线验收。合入后更新 [W3 语言排期](../design/strategy/v06-m3-wave3-language.md#a07d) 和总表链接。
+**路线交接**　回填 1368 的模块和平台归属，把宿主差异、最小输入、目标版本及实际结果交 A09 与对应平台负责人。应用窗口和系统镜像仍由 B/D 线验收。合入后更新 [W3 语言排期](../../design/strategy/v06-m3-wave3-language.md#a07d) 和总表链接。
 
 ### 规范增量
 
@@ -107,7 +107,7 @@ r1 取材于本仓 `fe9e44d049`。r2 在 `5a6f479f5c` 核过以下文件与入�
 
 ## 6. 测试设计
 
-**读法**　先看 [执行指南](../guides/m3-wave3-language-execution.md#groups) 和本案 §5。按 T-01～04 分开做对照，T-05 汇总。不要整段无条件运行。下方 `$P` 使用计划材料目录下的示例轮次，执行时换成未占用的新轮次。
+**读法**　先看 [执行指南](../../guides/m3-wave3-language-execution.md#groups) 和本案 §5。按 T-01～04 分开做对照，T-05 汇总。不要整段无条件运行。下方 `$P` 使用计划材料目录下的示例轮次，执行时换成未占用的新轮次。
 
 以下均为待执行项。下列命令列出主验收组。专测由表中指定文件接入相应 conformance 入口。
 
@@ -134,7 +134,7 @@ if ($LASTEXITCODE -ne 0) { throw "record HTTP failure" }
 cargo t @groups --out "$P/verify"
 ```
 
-**职责组**　准备清单保留在本树默认缓存，便于按组名复用子集。上述两个专测分别对应 `crates/av/tests/conformance.rs` 中的同名模块。先核 `--test-name` 实际选中项。新增用例以对应模块名接入。A2R 适配或源降层改动补 `ace-a2x`，触及 `crates/a2r-std` 才加 `a2r-std`。公共装配改动补 `ace-source ace-stdlib-full`，共享语言语义改变补 `case-av-language-parity case-ac-language-parity case-a2r-language-parity` 及真实下游。具体命令按 [固定组清单](../../scripts/test-groups.toml) 取并集。开发先跑反例及受影响完整组，复审定向核实，合入前在冻结提交验证并集。批量窗口与其他 Agent 错开。
+**职责组**　准备清单保留在本树默认缓存，便于按组名复用子集。上述两个专测分别对应 `crates/av/tests/conformance.rs` 中的同名模块。先核 `--test-name` 实际选中项。新增用例以对应模块名接入。A2R 适配或源降层改动补 `ace-a2x`，触及 `crates/a2r-std` 才加 `a2r-std`。公共装配改动补 `ace-source ace-stdlib-full`，共享语言语义改变补 `case-av-language-parity case-ac-language-parity case-a2r-language-parity` 及真实下游。具体命令按 [固定组清单](../../../scripts/test-groups.toml) 取并集。开发先跑反例及受影响完整组，复审定向核实，合入前在冻结提交验证并集。批量窗口与其他 Agent 错开。
 
 核对 nextest 逐例结果、子进程和实际产物。未执行和跳过单列，首次失败与隔离重放并存。保留原样本、预算和平台条件。分别记录发现、执行、排除数与准备、发现、运行、清理和总耗时。
 
@@ -193,6 +193,8 @@ cargo t @groups --out "$P/verify"
   - 规范落点：`SD-01`（[m2-stdlib-io.md](../../specs/ace-migration/m2-stdlib-io.md) §6.1）与 `SD-02`（[m2-stdlib-network.md](../../specs/ace-migration/m2-stdlib-network.md)），并同步 [W3 语言排期](../../design/strategy/v06-m3-wave3-language.md#a07d) 与 [总表](../../design/strategy/v06-m3-delivery-roadmap.md#wave-3)。
   - 交 A09 与平台负责人：`std.file`/`std.path`/`std.httpclient` Windows x64 MSVC 四端已闭合；Linux/WSL 用例按 2026-11-14 用户裁定在本环境排除，待专用 Linux 环境按 `PLAN-1063` 与平台合同入口复验。
   - 收尾对账：`D:/autostack/.wt/lang-1369/{auto-lang,auto-down}` 经 `wt-guard.ps1` 验证 `clean` 后连同 `plan-1369-dev` 一并移除；`D:/autostack/plan-artifacts/plan-1369`（`110` 个文件 / `333301925` 字节）已整体删除并刷新 `.retention/policy.json`，无外部散落输出目录。
+
+2026-12-17 · stage: merge closeout · PLAN-1369 · outcome: links repaired。归档后复核发现计划正文 `18` 处本地相对链接仍按 `docs/plans/` 旧深度或归档内重复的 `archive/` 前缀解析，且 [v06-m3-wave3.md](../../design/strategy/v06-m3-wave3.md) 的语言线分工行 1369 链接仍指向旧活动路径。本次仅修计划内 `design/specs/guides/scripts/crates` 与同目录 `1363` 相对链接及该路线图链接；复核计划内全部本地链接（含本回执 `24` 处）、`8` 处锚点全部可解析，全仓 `5` 处指向 1369 归档文件的反向链接均可达，不改实现、测试、规范内容或 `archived` 状态。
 
 ## 10. 待澄清事项
 
