@@ -95,17 +95,26 @@ fn text_list_element(program: &ResolvedProgram, vt: VT) -> bool {
     matches!(vt, VT::List(li) if program.lists.get(li).is_some_and(|elem| elem.is_text()))
 }
 
-fn mismatch(diags: &mut Vec<Diagnostic>, expected: VT, found: VT, span: Span) {
-    diags.push(Diagnostic::new(
-        Stage::Verify,
-        "source.type-mismatch",
-        format!("expected {}, found {}", expected.as_str(), found.as_str()),
-        span,
-    ));
+fn describe_vt(program: &ResolvedProgram, vt: VT) -> String {
+    fn inner(program: &ResolvedProgram, vt: VT, depth: usize) -> String {
+        if depth < 8 {
+            if let VT::List(li) = vt {
+                if let Some(&elem) = program.lists.get(li) {
+                    return format!("list<{}>", inner(program, elem, depth + 1));
+                }
+            } else if let VT::Array(ai) = vt {
+                if let Some(&(len, elem)) = program.arrays.get(ai) {
+                    return format!("[{len}]{}", inner(program, elem, depth + 1));
+                }
+            }
+        }
+        vt.as_str().to_string()
+    }
+    inner(program, vt, 0)
 }
 
 /// PLAN-120（T-14）：所有类型相等位的统一入口——先判动态列表边界，再报
-/// `expected …, found …`。`mismatch` 保持为只负责发诊断的内核。
+/// `expected …, found …`。
 fn expect_vt(
     program: &ResolvedProgram,
     diags: &mut Vec<Diagnostic>,
@@ -116,7 +125,16 @@ fn expect_vt(
     if expected != found && list_dynamic_boundary(program, expected, found) {
         return;
     }
-    mismatch(diags, expected, found, span);
+    diags.push(Diagnostic::new(
+        Stage::Verify,
+        "source.type-mismatch",
+        format!(
+            "expected {}, found {}",
+            describe_vt(program, expected),
+            describe_vt(program, found)
+        ),
+        span,
+    ));
 }
 
 /// PLAN-120（T-14）：AGE 面的**动态列表边界**——无类型 `list` 字段

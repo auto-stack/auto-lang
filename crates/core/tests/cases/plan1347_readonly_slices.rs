@@ -78,7 +78,15 @@ fn plan1347_v01_empty_slice_byte_elements_and_expression_index() {
     accepts(
         "fn main() int {\n var xs []int = [1, 2, 3]\n var s = xs.slice(1, 1)\n return s.len()\n}\n",
     );
-    accepts("fn main() int {\n var b []byte = [1, 2, 3, 4]\n var s = b.slice(1, 3)\n return b[s.len()]\n}\n");
+    accepts("fn main() int {\n var b []byte = [1, 2, 3, 4]\n var s = b.slice(1, 3)\n return b[s.len()].to(int)\n}\n");
+    let uncast = rejects(
+        "fn main() int {\n var b []byte = [1, 2, 3, 4]\n var s = b.slice(1, 3)\n return b[s.len()]\n}\n",
+        "source.type-mismatch",
+    );
+    assert!(
+        uncast.2.contains("expected i32, found u8"),
+        "expected genuine byte element type, got {uncast:?}"
+    );
     accepts("fn main() int {\n var xs []int = [1, 2, 3]\n var s = xs.slice(0, 2)\n return s[s.len() - 1]\n}\n");
 }
 
@@ -356,11 +364,54 @@ fn plan1347_v05_callee_reads_only_through_the_slice() {
 /// the ordinary call rule: `Slice<byte>` is the `List<byte>` domain.
 #[test]
 fn plan1347_v05_slice_argument_element_must_agree() {
-    for (param, owner) in [("Slice<byte>", "[]int"), ("Slice<int>", "List<byte>")] {
+    for (param, owner, want_msg) in [
+        ("Slice<byte>", "[]int", "expected list<u8>, found list<i32>"),
+        ("Slice<int>", "List<byte>", "expected list<i32>, found list<u8>"),
+    ] {
         let src = format!(
             "fn f(s {param}) int {{\n return s.len()\n}}\nfn main() int {{\n var xs {owner} = []\n return f(xs.slice(0, 0))\n}}\n"
         );
         let f = rejects(&src, "source.type-mismatch");
         assert_eq!(f.0, "verify", "{param} <- {owner}: {f:?}");
+        assert!(f.2.contains(want_msg), "{param} <- {owner}: {f:?}");
+    }
+}
+
+/// PLAN-1366 (T-03 / V-03): annotated `[]byte` / `List<byte>` array literals
+/// honor their element type while unannotated array literals remain `List<int>`,
+/// and invalid or out-of-range elements fail at the element span.
+#[test]
+fn plan1366_v03_annotated_byte_lists_and_traceable_mismatches() {
+    for ann in ["[]byte", "List<byte>"] {
+        accepts(&format!(
+            "fn take(bs {ann}) int {{\n return bs[0].to(int) + bs[1].to(int)\n}}\nfn main() int {{\n var bs {ann} = [1, 255]\n return take(bs)\n}}\n"
+        ));
+    }
+
+    // Unannotated array literals keep `List<int>` inference and reject `Slice<byte>` / `List<byte>`
+    // with element types in the mismatch message.
+    for param in ["List<byte>", "Slice<byte>"] {
+        let arg = if param.starts_with("Slice") { "xs.slice(0, 2)" } else { "xs" };
+        let src = format!(
+            "fn take(bs {param}) int {{\n return bs.len()\n}}\nfn main() int {{\n var xs = [1, 2]\n return take({arg})\n}}\n"
+        );
+        let f = rejects(&src, "source.type-mismatch");
+        assert_eq!(f.0, "verify", "{param}: {f:?}");
+        assert!(
+            f.2.contains("expected list<u8>, found list<i32>"),
+            "{param}: {f:?}"
+        );
+    }
+
+    // Out-of-range or wrong-typed element in an annotated byte list fails at the source element span.
+    for (bad_lit, needle, found_fragment) in [
+        ("[\"bad\", 1]", "\"bad\"", "expected list element `u8`, found `str`"),
+        ("[1, 300]", "300", "expected list element `u8`, found `i32`"),
+    ] {
+        let src = format!("fn main() int {{\n var bs []byte = {bad_lit}\n return bs.len()\n}}\n");
+        let f = rejects(&src, "source.type-mismatch");
+        assert!(f.2.contains(found_fragment), "{bad_lit}: {f:?}");
+        let start = src.find(needle).unwrap();
+        assert_eq!(f.3, start, "{bad_lit}: span should point at `{needle}`");
     }
 }
