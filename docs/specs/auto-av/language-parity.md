@@ -604,7 +604,7 @@ case-av-language-parity 固定组）真实执行并核逐行身份。本包新�
 ## PLAN-1372 增量（2026-12-18，跨帧语言错误的可变参数写回）
 
 - 普通 Auto AV 的 `mut` 记录参数在语言错误展开时保留已生效的写入。被调函数把最终参数值装入 `t_MutRet_<fn>` 的同位写回字段（`wb_p<param-index>`，索引按签名参数位计）；正常 `Return` 仍逐字段消费包装，错误出口则由 `unwind_to_invoke` 在释放被退出帧之前识别这些参数位，把最终值转入调用者实际绑定槽，再释放其余局部并传播原错误。失败的 `f0` 返回值不可读，只读 record、普通 move 实参与其他局部不会发布给调用者；原错误消息、类别和源码 span 不被替换。宿主授权、I/O、资源拒绝与取消继续沿各自终态退出，不进入语言 `catch`。
-- 共享作者新增 `av.parity.1372.cross-call-finally-cleanup`（`13_errors/catch-finally.case.ad`），即 PLAN-1145 的原始 A2R-only 跨两层 `finally` 输入：内层写到 `1`、外层写到 `12`，外层 catch 读 `12` 返回 `42`；AV、直接 AC、A2PY、A2R 分别独立判定，不把正常返回样本或最终退出码当作写回顺序的唯一证据。改内层系数为 `3`、只让内层写入、错误后再调用一次与帧局部释放均有 AV 专测（[`plan1087_errors.rs`](../../../crates/av/tests/cases/plan1087_errors.rs)）；跨帧验证同时保留未捕获文本与普通 `return 73` 的成功/错误区分。证据：[PLAN-1372](../../plans/1372-m3-error-unwind-and-writeback.md)。
+- 共享作者新增 `av.parity.1372.cross-call-finally-cleanup`（`13_errors/catch-finally.case.ad`），即 PLAN-1145 的原始 A2R-only 跨两层 `finally` 输入：内层写到 `1`、外层写到 `12`，外层 catch 读 `12` 返回 `42`；AV、直接 AC、A2PY、A2R 分别独立判定，不把正常返回样本或最终退出码当作写回顺序的唯一证据。改内层系数为 `3`、只让内层写入、错误后再调用一次与帧局部释放均有 AV 专测（[`plan1087_errors.rs`](../../../crates/av/tests/cases/plan1087_errors.rs)）；跨帧验证同时保留未捕获文本与普通 `return 73` 的成功/错误区分。证据：[PLAN-1372](../../plans/archive/1372-m3-error-unwind-and-writeback.md)。
 
 ## PLAN-1383 增量（2026-12-18，Spark ARM64 原生 AV worker 与真实事件验证边界，SD-01）
 
