@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1375
-status: drafting
+status: executing
 feature_name: M3 W5 A09a · 语料差集、历史债务与 Gen1 对账
 author: [Codex]
 created_at: 2026-12-17
