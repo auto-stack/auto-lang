@@ -180,6 +180,8 @@ if ($LASTEXITCODE) { throw 'worker controls failed' }
 
 2026-12-17 · stage: new · PLAN-1375 r2 · outcome: pass · next: work（先按新键清点 W3，保留原选版依赖）。用户批准 M3.5 并行。基于 b18d7d97e5 增补 §5.4、V-06、AC-06 与 T-02/05/06，保留 r1 原验收与任务数。原未执行，未复用结果。
 
+2026-12-17 · stage: handoff · from PLAN-1373 r1（交付 `784ad3ea8b` / 合入 `652bc3a5a6`，正式复审 final pass）· outcome: received. **D-1368-01 已关闭**：真实时钟负低字基线（epoch_ms 1797515906398，hi=418，lo=-2075390626）使两消费者得 -8 / 9040；修正后两处谓词均为高字 `hi>0` + 真实 `clock_close`，低字全部位型合法。固定 `hi=1` 的 `lo`=0、1、2147483647、-2147483648、-1 按 `((hi as u32 as u64)<<32)|(lo as u32 as u64)` 复原为 4294967296/4294967297/6442450943/6442450944/8589934591 并全部通过（1293 / 9140）；`(0,0)` 与负高字仍拒绝；真实读取、真实 close、句柄负控与后继逻辑保留。完整 `ace-stdlib-full` 23/23 PASS（23 zero-dep AVRS + AVC 21 modules），冻结并集 `ace-abi` 454/454、`ace-stdlib-full` 23/23、`ace-av` 2606/2606（1 原 ignored 排除）、`ace-foreign-contract` 70/70 共 3153/3153 PASS，空窗复跑同绿；只 Windows x64，Linux/WSL 按裁定不在 Windows 执行。证据与命令折入 [PLAN-1373 归档 §9](../plans/archive/1373-m3-ffi-callbacks-and-clock.md#9-复审记录) 与 [正式复审](../reviews/plan-1373.md)，规范见 [LFM-16](../specs/auto-test-case/language-feature-matrix.md) 与 [callback boundary](../specs/auto-abi/resource-and-callback-bridge.md)。
+
 ## 10. 待澄清事项
 
 新增类型深度限制由语言负责人决定，金样包含哪些运行时由 A2R 负责人决定。若影响当前承诺则明确阻塞对应签收。未获裁定不得变更支持范围。
