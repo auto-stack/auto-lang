@@ -4,8 +4,8 @@ status: drafting
 feature_name: M3 W3 A07c · 公开标准库清点与 JSON、CSV 一致性
 author: [Codex]
 created_at: 2026-12-16
-updated_at: 2026-12-16
-plan_revision: 1
+updated_at: 2026-12-17
+plan_revision: 2
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
@@ -17,6 +17,8 @@ total_steps: 7
 # [PLAN-1368] M3 W3 A07c · 公开标准库清点与 JSON、CSV 一致性
 
 ## 0. 变更摘要
+
+r2 · 补标准库范围交接、54 项旧义务对照及 JSON、CSV 的独立字节预期。 保留 T-01～07、V-01～05 和原 AC、SD 的对应关系。
 
 从公开模块、实际装配和测试消费者三个方向交叉清点标准库。在数据模块落实解析、序列化、跨包 schema 和错误恢复。给文件与网络计划交可直接定位的公开入口。
 
@@ -36,17 +38,53 @@ Auto 标准库、Rust 装配与 conformance、AutoDown、已有 Python API 生�
 
 依据 [Design 78 §9](../design/78-v06-aace-and-product-architecture.md#m3-wave3-language)、[M3 W3 总表](../design/strategy/v06-m3-delivery-roadmap.md#wave-3)、[A07c 分工](../design/strategy/v06-m3-wave3-language.md#a07c)、[仓库概览](../specs/overview.md)和[语言矩阵](../specs/auto-test-case/language-feature-matrix.md) LFM-07、16。专项合同见 [ace-six-backend-matrix](../specs/stdlib/design/ace-six-backend-matrix.md)、[ace-stdlib-api-reference](../specs/stdlib/reference/ace-stdlib-api-reference.md)、[m2-stdlib-data](../specs/ace-migration/m2-stdlib-data.md)、[feature-organized-corpus](../specs/auto-test-case/feature-organized-corpus.md)。
 
-取材于本仓 `fe9e44d049`，已含 A01、A04、A05 和 Q1。`crates/av/tests/cases/stdlib_matrix_audit_1235.rs` 已检查装配和文档完整性。`23_stdlib/json-csv.case.ad` 有 9 例，`legacy-native-library.case.ad` 的 54 条旧检查由实编消费者承接。`plan1124_json_csv.rs` 已有跨模块 schema、字节预算、浮点和 CSV 测试。公开清单相符仍需确认消费者实际走到相应实现。
+r1 取材于本仓 `fe9e44d049`。r2 在 `5a6f479f5c` 核过以下文件与入口。`crates/av/tests/cases/stdlib_matrix_audit_1235.rs` 已检查装配和文档完整性。`23_stdlib/json-csv.case.ad` 有 9 例，`legacy-native-library.case.ad` 的 54 条旧检查由实编消费者承接。`plan1124_json_csv.rs` 已有跨模块 schema、字节预算、浮点和 CSV 测试。公开清单相符仍需确认消费者实际走到相应实现。
 
 **并行与授权**　T-01 可先行，把文件、网络模块名和平台适用性立即交 [PLAN-1369](1369-m3-stdlib-file-and-network-parity.md)。数据语料独立写入 23_stdlib。`JsonEncodable` 可见性与四端旧债由 [PLAN-1366](1366-m3-package-identity-and-visibility.md) 修复或回判，接其结果后重验数据。不得和包线同时修改 `packages/stdlib.rs`。
 
-本轮授权限 auto-lang 分析及立项。实施前确认计划和采用版本，不改外仓。
+本轮仅细化计划。实施时先核主检出当前授权和采用提交。1362、1363 已归档，参照 [1363 最终记录](archive/1363-m3-call-defaults-and-closures.md#9-复审记录)，使用本树的实际分母。未获跨仓改动授权。
 
 ## 5. 详细设计
 
 1. 以公开导入名为主键，记录别名、标准库源、装配模式、平台实现、目标后端、实编消费者与最近证据。对照注册表和文档两个方向的差集，包括漏登记模块、文档孤项、同名覆盖和空消费者。核 54 条旧义务实际落点，划分已有证据、本轮新增、未验及明确不适用。
 2. 沿现有 1124 单文件与包样本补最小区分例。比较解析后的类型、顺序、UTF-8 字节、浮点往返及捕获错误。用独立常量或手写表验证，编码器与解码器共享错误时仍须失败。
 3. 数据和装配错误在本案闭合。文件与网络交 1369，包身份交 1366。其他模块按公开承诺逐项检查现有覆盖，缺少必要证据时补定向重放。发现范围外缺口列源、责任和后续验证入口。原生 FFI 历史语料不整批恢复。
+
+### 5.1 T-01 · 先交文件和网络三行，再清点其余模块
+
+从 [1235 的 V-03](../../crates/av/tests/cases/stdlib_matrix_audit_1235.rs) 读 `stdlib_matrix_audit_1235_v03_matrix_and_api_reference_completeness_gate`。沿 [stdlib.rs](../../crates/core/src/source/packages/stdlib.rs) 逐个核 `stdlib_assembled_files` 及 sys、http、signal、netpoll、thread、netx、sysx、dl、sqlite 文件族。先从注册结果取名，再对照 [支持矩阵](../specs/stdlib/design/ace-six-backend-matrix.md) 和 [API 参考](../specs/stdlib/reference/ace-stdlib-api-reference.md)。使用实际公开导入名区分别名、内部实现文件与平台提供者。
+
+先把下面三行的**采用提交、目标、装配选择、已有测试、缺证**发回 1369 的交接记录。表中给出起点，不预填运行结果，1369 可以据此继续。无需等待全部 54 项核完。
+
+| 公开名 | 注册与实现 | 优先查的消费者 |
+|---|---|---|
+| `std.file` | `stdlib_sys_files` → `stdlib/ace/sys/file.at` | `sys_d01_d06_1064.rs` 的 `v02_d01_d02_file_text_range_and_dir_names_av` 和 `v02_d01_d06_a2r_cross_end` |
+| `std.path` | `stdlib_sys_files` → `stdlib/ace/sys/path.at` | `v02_d03_d06_env_path_process_av`，另核实际适用的目标与原始错误约定 |
+| `std.httpclient` | `stdlib_http_files` → `stdlib/ace/sys/httpclient.at` | `httpclient_1184.rs` 的 `hc_1184_v04_consumer_` 系列，分别列 AV、AC PE、A2R、A2PY |
+
+完整台账按 `公开名 / 别名 / 注册函数 / 源文件 / OS 与后端 / 消费者文件及测试名 / 证据或缺口` 记录。归一化名字后保留原始映射。执行两次差集，分别找“已注册但文档或消费者缺失”和“只有文档而未找到装配来源”。独立对内存副本做三个负控，移除一行公开名、移除某模块全部消费者、插入不存在的模块。每次只改一处，核报告明确点名，再从原表重建。
+
+[54 个历史 Case](../../crates/auto-lang/test/cases/language/23_stdlib/legacy-native-library.case.ad) 按原 ID 左连接 `crates/auto-lang/test/cases/language/migration/legacy-map.tsv` 和实编消费者。先从 `crates/av/tests/cases/stdlib_asm_972.rs`、`sys_d01_d06_1064.rs` 核具体断言。多个原 ID 可对应同一个测试，但要分别说明哪个断言覆盖哪个原行为。一条旧行关联两个消费者仍只算一个原 ID。没有实证就列为缺口。
+
+### 5.2 T-02、T-03 · 数据用例按下面顺序做
+
+种子见 [1124 公共文件](../../crates/auto-lang/test/cases/language/23_stdlib/json-csv.case.ad)，专测见 [plan1124_json_csv.rs](../../crates/av/tests/cases/plan1124_json_csv.rs)。先在无包依赖的程序中验证值，再加显式导入。下列输入写的是数据本身，放进 Auto 或 Rust 字符串时按所在语言转义一次。
+
+| 检查对象 | 最小输入或只改一处 | 独立期望与失败定位 |
+|---|---|---|
+| JSON 重复键和类型 | `{"a":1,"b":2,"a":3}`，再把末值改成字符串 `"3"` | 键序 a、b，值为整数 3、2。变体 a 是字符串。若原序错误先查对象插入与替换，类型错误再查数字解析或生成层 |
+| 失败后再读 | 同一会话依次读合法对象、末尾多余字符、原合法对象 | 非严格接口返回 None，严格接口抛原 JsonError，后续读回原值。核最早失败位置与仍持有资源，不能只比较重新序列化的文本 |
+| CSV 字段与字节 | 第一行 `a,b,c`，第二行 `"x,y","z""q",`。输入行间 CRLF，末尾无换行 | 第二行三个字段依次为 `x,y`、`z"q` 和空串。编码结果行间只保留 LF。另测引号内换行、空文件、TAB 和单标量分隔符 |
+| CSV 拒绝 | 去掉一个闭引号，另让分隔符从一个标量变为两个 | 捕获 CsvError，随后原表仍能读回。确认首个负例走语法检查，第二个走分隔符校验 |
+| 数值与预算 | 重放 `numbers-exact`、`pretty-bytes`，复用 `f08_exact_midpoints_round_to_even`、`f07_json_byte_budget_on_every_entry`、`f07_csv_byte_budget_on_every_entry` | 先对原字节预期，再核数字类型和舍入。UTF-8 边界用同字节数的 ASCII、多字节内容比较。原上限 1,048,576 字节计入引号与结构字符，超限样本须语法仍合法 |
+
+### 5.3 T-04 · 用同一来源区分装配错误和数据错误
+
+先查 `v01_and_v02_packages_cross_module_json_schema_and_rename` 与 `v02_single_file_widths_empty_custom_override_and_forged_std_rejected`。在原 `json-csv-packages` 同一份工程验证 `model.Item` 的字段、调用的模块、编码后取值与输出。用 `graft-own-names`、`graft-local-names` 证明用户同名声明未被替换。
+
+- 在 `source.module-private` 或找不到 spec 时，先对齐 1366 交来的输入和采用提交，核 `auto_json_source`、虚拟路径和导出目标，避免两案同时改绑定器。
+- 若包身份正确但只有自动派生字段错误，查 `crates/core/src/source/json_encode_synth.rs` 与派生前后的字段表。若单文件和多文件均读错同一字节，先查 `stdlib/ace/std/json_auto.at`、`json.at` 或 `csv.at` 的对应函数。
+- 若只有一端失败，记录同源输入哈希、该端 recipe、真实执行路径和首个不同值。由 1366 保留 D-1347-02 的四端关闭依据，1368 在所采用版本核数据行为与本案影响范围。
 
 **路线交接**　向 1369 交可复算的模块清单及已有消费者。向 A09 交覆盖差集和未验平台，保留其他后端的原承诺。合入后更新 [W3 语言排期](../design/strategy/v06-m3-wave3-language.md#a07c) 和总表链接。
 
@@ -61,7 +99,9 @@ Auto 标准库、Rust 装配与 conformance、AutoDown、已有 Python API 生�
 
 ## 6. 测试设计
 
-以下均为待执行项。先重放原例，再做可区分错误实现的对照。下列命令列出一个原例及完整公共组。按同一命令替换 Case 和目标，在独立子进程使用本次清单的工具。首次失败先保存原结果，修复后重建清单并换用新输出目录。
+**读法**　先看 [执行指南](../guides/m3-wave3-language-execution.md#groups) 和本案 §5。按 T-01～04 分开做对照，T-05 汇总。不要整段无条件运行。下方 `$P` 使用计划材料目录下的示例轮次，执行时换成未占用的新轮次。
+
+以下均为待执行项。下列命令列出一个原例及完整公共组。按同一命令替换 Case 和目标，在独立子进程使用本次清单的工具。首次失败先保存原结果，修复后重建清单并换用新输出目录。
 
 | 编号 | 输入与入口 | 必须观察到的结果 | 验收 |
 |---|---|---|---|
@@ -71,8 +111,21 @@ Auto 标准库、Rust 装配与 conformance、AutoDown、已有 Python API 生�
 | V-04 | `json-csv-packages`、`json-encodable-schema` 和 `graft-local-names`，另核同名用户函数 | 显式包读回 sku-9、3，完整样本返回 42。派生按原字段合同，局部声明不被标准库替换。1366 的可见性负控继续有效 | AC-03 |
 | V-05 | `plan1124_json_csv.rs` 中已有深度和字节边界，注入多字节文本并夹入错误，再恢复正常 | 按 UTF-8 字节而非字符数裁定。错误在原阶段被捕获，退出后资源计数回到基线。保留原压力样本与归组 | AC-02、AC-03 |
 
+**第一轮定向。** 1235 和 1124 的原生入口都在 `ace-av`。从当前专树根执行。单行失败先核验错误，不要直接运行生成器重写文档。API 检查为只读。
+
 ```powershell
-$P = "D:/autostack/plan-artifacts/plan-1368"
+$P = "D:/autostack/plan-artifacts/plan-1368/auto-lang/before-01"
+python -B scripts/gen_ace_stdlib_api_docs.py --check
+cargo t ace-av --prepare-only
+cargo t ace-av --test-name stdlib_matrix_audit_1235_v03 --out "$P/module-audit"
+cargo t ace-av --test-name v01_json_dynamic_tree_keys_dup_types_and_errors_released --out "$P/json"
+cargo t ace-av --test-name v03_csv_rfc4180_delimiters_roundtrip_and_error_cleanup --out "$P/csv"
+```
+
+实际测试名以 `crates/av/tests/conformance.rs` 的模块注册为准。下方命令用于公共组，新增 Case 后复算本文件和全套分母。若 A2PY 受影响，在准备前把 `case-a2py-language-parity` 纳入组集合，并按指南的 `--check a2py` 选择。
+
+```powershell
+# 沿用本轮 $P。修改后重新准备时，先将 $P 换成新的轮次。
 $groups = @('case-av-language-parity', 'case-ac-language-parity', 'case-a2r-language-parity')
 cargo t @groups --prepare-only --out "$P/prepare"
 if ($LASTEXITCODE -ne 0) { throw "prepare failed" }
@@ -93,6 +146,7 @@ pwsh -NoProfile -Command {
 if ($LASTEXITCODE -ne 0) { throw "record seed failure before continuing" }
 python -B scripts/gen_ace_stdlib_api_docs.py --check
 if ($LASTEXITCODE -ne 0) { throw "record API inventory failure" }
+# T-05 核对本轮清单和原始报告后，再执行以下完整公共组。
 cargo t @groups --run-prepared "$P/prepare/prepared.json" --out "$P/verify"
 ```
 
@@ -110,19 +164,28 @@ cargo t @groups --run-prepared "$P/prepare/prepared.json" --out "$P/verify"
 
 ## 8. 执行步骤
 
-确认实施后用 `D:/autostack/.wt/lang-1368/auto-lang`、`plan-1368-dev`，按组补 auto-down。登记 `$P` 的 owner、用途和状态。任务簿同步下列 ID 和依赖。正文进度留主检出，代码和测试在专树。
+确认实施后用 `D:/autostack/.wt/lang-1368/auto-lang`、`plan-1368-dev`，按组补 auto-down。登记计划材料根目录的 owner、用途和状态，`$P` 指向其中的本轮目录。任务簿同步下列 ID 和依赖。正文进度留主检出，代码和测试在专树。
 
 - [ ] T-01 · work · 无前置。核 `packages/stdlib.rs`、`stdlib_matrix_audit_1235.rs`、六端矩阵与 API 参考，按 V-01 交首版范围给 1369。核 legacy 映射（AC-01）。
+  - 本步交付　先把三行交接内容与提交写入 §9，再完成全表。附 54 项按原 ID 的消费者去向和三种清单负控。
 - [ ] T-02 · work · 接 T-01。用 `23_stdlib/json-csv.case.ad` 与 `crates/av/tests/cases/plan1124_json_csv.rs` 落实 V-02/03，加入独立值与错误后的再读（AC-02）。
+  - 本步交付　给出 JSON 键和值、CSV 原始输入字节、独立字段期望、错误恢复的首败与对照。
 - [ ] T-03 · work · 接 T-02。沿 `json_auto.at`、`json.at` 与 `csv.at` 复验 V-05，修复受支持的值、错误或回收差异，保留预算（AC-02、03）。
+  - 本步交付　交按字节计量的临界样本、原位数值结果和捕获后资源观察，不把预算错误混作语法错误。
 - [ ] T-04 · work · 接 1366 的包结论与 T-02。核 V-04、装配来源及 V-01 差集。以现有生成器核文档，归纳清单及实跑边界（AC-01、03）。
+  - 本步交付　交 1366 的来源身份、显式包与单文件差异、实际绑定的声明及公开 API 检查结果。
 - [ ] T-05 · work · 汇齐 T-01～T-04。按 §6 复验完整职责组和消费者，回填 V 项、首败、重放、采用提交及未验边界，起草 SD 增量，核 AC-01～03。
+  - 本步交付　给 A09 留模块差集、已覆盖端、尚缺目标与原命令。1369 的平台实现结果另行填写，无需互等归档。
 - [ ] T-06 · review · 接 T-05。独立复核 §5～7 及真实差异，填规范影响和 §9，核 AC-04。
+  - 交复审时写明候选提交和改前失败输入，让复审者从实际调用路径重新核验。若未通过，保留问题、修复提交和复验结果。
 - [ ] T-07 · merge · 接复审通过的候选。冻结并验受影响并集，合入、沉淀规范与交接、归档本计划。先经 wt-guard，再清理专树和已对账材料并刷新登记，核 AC-05。
+  - 回读合入后的测试与规范文件，核计划归档链接。确认在途材料已折叠或有具名保留理由，不清理属于其他计划的目录。
 
 ## 9. 复审记录
 
 2026-12-16 · stage: new · PLAN-1368 r1 · outcome: pass · next: work（确认实施后从 T-01 开始）。本次只核对计划依据、源文件、固定组与依赖。未执行产品测试，独立终审待办。
+
+2026-12-17 · stage: new · PLAN-1368 r2 · outcome: pass · next: work（确认实施后从 T-01 开始）。补标准库范围交接、54 项旧义务对照及 JSON、CSV 的独立字节预期。 本次仅核计划与命令，未执行产品测试。
 
 ## 10. 待澄清事项
 

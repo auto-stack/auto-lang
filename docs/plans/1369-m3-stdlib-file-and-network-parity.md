@@ -4,8 +4,8 @@ status: drafting
 feature_name: M3 W3 A07d · 文件、路径与网络的平台行为
 author: [Codex]
 created_at: 2026-12-16
-updated_at: 2026-12-16
-plan_revision: 1
+updated_at: 2026-12-17
+plan_revision: 2
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
@@ -17,6 +17,8 @@ total_steps: 7
 # [PLAN-1369] M3 W3 A07d · 文件、路径与网络的平台行为
 
 ## 0. 变更摘要
+
+r2 · 补文件状态表、回环请求与读体分段断言及失败后清理步骤。 保留 T-01～07、V-01～05 和原 AC、SD 的对应关系。
 
 使用独占临时目录和本机回环服务，让同一份普通 Auto 程序从 AV、直接 AC 和 A2R 访问真实文件系统与 HTTP 接口。复核差异、资源清理和错误后的再次调用。
 
@@ -36,17 +38,58 @@ Auto、Rust conformance、平台操作、独占文件夹、系统分配端口的
 
 依据 [Design 78 §9](../design/78-v06-aace-and-product-architecture.md#m3-wave3-language)、[M3 W3 总表](../design/strategy/v06-m3-delivery-roadmap.md#wave-3)、[A07d 分工](../design/strategy/v06-m3-wave3-language.md#a07d)、[仓库概览](../specs/overview.md)和[语言矩阵](../specs/auto-test-case/language-feature-matrix.md) LFM-16。专项合同见 [m2-stdlib-io](../specs/ace-migration/m2-stdlib-io.md)、[m2-stdlib-network](../specs/ace-migration/m2-stdlib-network.md)、[ace-url-and-http-client](../specs/stdlib/design/ace-url-and-http-client.md)、[ace-filesystem-path-and-temp](../specs/stdlib/design/ace-filesystem-path-and-temp.md)。
 
-取材于本仓 `fe9e44d049`，已含 A01、A04、A05 和 Q1。`crates/av/tests/cases/sys_d01_d06_1064.rs` 验证真实文件及路径，`platform_io_1039.rs` 有错误与权限恢复对照。1184 已测实际 Windows AV、AC、A2R 及 A2PY。文件读错可返回空串，不能只断言一个空值。HTTP 客户端携带分帧、超时和截断的不同结果。
+r1 取材于本仓 `fe9e44d049`。r2 在 `5a6f479f5c` 核过以下文件与入口。`crates/av/tests/cases/sys_d01_d06_1064.rs` 验证真实文件及路径，`platform_io_1039.rs` 有错误与权限恢复对照。1184 已测实际 Windows AV、AC、A2R 及 A2PY。文件读错可返回空串，不能只断言一个空值。HTTP 客户端携带分帧、超时和截断的不同结果。
 
 **并行与授权**　可先准备临时目录和回环测试。接 [PLAN-1368](1368-m3-stdlib-surface-and-json-csv.md) T-01 的文件与网络范围再冻结样本。独占平台实测夹具和对应源文件。注册表变更先交 1368 对账。与 Aunix 桌面 Agent 协调目标与时段，绝不改系统安装。
 
-本轮授权限 auto-lang 分析及立项。实施前确认计划和采用版本，不改外仓。
+本轮仅细化计划。实施时先核主检出当前授权和采用提交。1362、1363 已归档，参照 [1363 最终记录](archive/1363-m3-call-defaults-and-closures.md#9-复审记录)，使用本树的实际分母。未获跨仓改动授权。
 
 ## 5. 详细设计
 
 1. 核公开入口、实际 provider、目标及句柄归属。按 1064、1184 已承诺的 OS 和后端选择代表输入。保留 A2PY 原有对照。每次调用使用计划目录内的独有子目录及 `127.0.0.1:0`，服务就绪后才启动客户端，禁止外部网络依赖。
 2. 同一源输入按实际后端编译运行。文件对比原始字节、路径、状态、错误码和清理。网络对比请求次数、请求路径、实际收到的字节、HTTP 状态和读取终态。全链路记录关闭与回收，不以包装退出码代替实际结果。
 3. 失败后在同一进程再使用，核句柄和连接已释放。保留资源串行配置和超时上限。Windows 与专用 Linux 结果分别列出，未有执行环境时标未验并交平台负责人，已承诺而必须重验的项在拿到证据前不得签收。
+
+### 5.1 T-01 · 冻结最小真实消费者
+
+先接 1368 的 `std.file`、`std.path`、`std.httpclient` 三行。若上游只完成清点，先复核下列原测试能否实际进入对应后端。把用例、操作、宿主、后端、允许的 provider、原预期和未验理由列成表。不要按组名推断某个后端已经运行。
+
+| 已有测试文件 | 先读的入口 | 用途 |
+|---|---|---|
+| [sys_d01_d06_1064.rs](../../crates/av/tests/cases/sys_d01_d06_1064.rs) | `compile_sys`、`run_av_check`、`v02_d01_d06_a2r_cross_end`、`v02_d01_d06_a2py_cross_end` | 复用真实文件夹、Auto 输入、Rust 或 Python 产物与磁盘回读 |
+| [AV platform_io_1039.rs](../../crates/av/tests/cases/platform_io_1039.rs) 与 [native 同名测试](../../crates/native/tests/cases/platform_io_1039.rs) | 先看 AV 的 `pio02_av_os_error_last_error_and_per_run_grant_restore`，再找原生真实运行路径 | 核权限恢复与平台错误。旧测试只说明其原操作，新增文件断言要接真实文件 API |
+| [httpclient_1184.rs](../../crates/av/tests/cases/httpclient_1184.rs) | `spawn_consumer_server`、`consumer_source`、`hc_1184_v04_consumer_av`、`_ac_pe`、`_a2r`、`_a2py` | 相同业务输入在不同产物中运行。沿用包选择、原有网络能力及宿主审计 |
+| [平台操作](../../crates/core/src/source/platform_io.rs) | `PLATFORM_SOURCE_OPS` | 只在怀疑派发或参数形态有误时，核公开调用到实际操作的映射 |
+
+### 5.2 T-02 · 文件实验按顺序回读
+
+在本轮独有子目录下准备源、目的和不存在的父目录。每个用例独占子目录。只在本案夹具里创建和替换文件。路径中的空格和中文按原例转义，预期字节由 Rust 端独立给出。
+
+| 次序 | Auto 操作 | 独立观察 |
+|---|---|---|
+| 1 | 写入 `中文 文件.txt`，内容为 A、中、一个真实 NUL、Z | `write_text` 返回 0，文件长度 6，十六进制为 `41 E4 B8 AD 00 5A`。宿主直接读文件，不能把反斜线和数字 0 当 NUL |
+| 2 | 读取上述文件、已存在空文件、缺失文件。复用 1064 的范围读取与非法 UTF-8 对照 | 逐字节核 NUL 后的 Z。空文件与缺文件的 `read_text` 都可能是空串，用 `exists`、`size`、`read_bytes` 区分。缺失文件大小为 -1，读取字节为 None |
+| 3 | 对存在、缺失路径各调一次 `std.path.canonicalize`，向未建父目录写文件 | 已存在路径应指向同一文件，失败的公开 canonical 为空串，写失败 -1。平台层错误单列，禁止把底层代码直接当作公开返回值 |
+| 4 | 目的内容为 OLD，先用不存在的源替换，再写一个内容为 NEW 的真实源做同卷替换 | 失败后原目的仍为 OLD。成功后独立回读完整 NEW。核 `file.at::replace_atomic` 对应的 `pf_replace` 约定，逐项记录源与目的状态 |
+| 5 | 关闭后立即重开、读取，再在夹具内验证改名与清理 | 失败和成功分支均无遗留占用。保留原文件内容对照和资源终态，避免靠进程退出自动释放掩盖错误 |
+
+若仅 Auto 读错而磁盘字节正确，先核读取范围、解码和字符串长度。若磁盘本身错误，从 `stdlib/ace/sys/file.at` 的打开、实际写入量、关闭返回值追下去。若仅一个后端失败，核该端的 provider、桥接长度与错误映射。
+
+### 5.3 T-03 · 网络实验按发送、读体、关闭三段断言
+
+沿 `hc_1184_v02_http_framing_headers_and_ipv6_av` 和 `hc_1184_v03_redirects_and_shared_deadline_av` 的原输入做定向对照。新增样本用 `127.0.0.1:0`，绑定成功后把实际端口传给消费者。按例核服务端看到的请求行、请求数和退出。给服务线程保留有限等待与清理路径，客户端提前拒绝时也能退出，不占用其他进程端口。
+
+| 场景 | 服务端行为 | 客户端应观察到什么 |
+|---|---|---|
+| 定长与分块 | 独立发送两次同内容，例如 `hello`。一条定长，一条分块。拆开写入报头和正文 | 两次内容均为 5 个字节。不要要求每次 socket 读取恰等于单次写入长度 |
+| 无体 | HEAD 给出非零 Content-Length 但不发体，另验 204 | 无正文，不等待不存在的字节，能及时关闭 |
+| 冲突分帧 | 复用原 `/conflict` 响应 | `http_send` 失败，`HTTP_ERR_FRAMING() = -8` |
+| 短体 | 复用原 `/trunc`，声明长度 10，只发 `abc` 后关闭 | 先确认 `http_send` 成功，再由 `http_body_read_text` 报 `HTTP_ERR_TRUNCATED() = -9`，不能把短体当作完整成功 |
+| 超时、提前关闭、重试 | 在监听已就绪且确认请求后按原时间预算延迟响应。另按 `/early` 先读 4 字节再显式关闭。最后正常请求 | 超时为库级 `HTTP_ERR_TIMEOUT() = -6`。提前关闭前读到 4，统计 requested 和 received 均为 4。资源释放后正常请求成功 |
+
+### 5.4 T-04 · 比较结果的顺序
+
+按同一测试业务、不同端口和临时目录分别执行，保存输入模板及每端展开后的实际地址。先看服务器是否收到请求，再核报头、读体、错误码和清理。无请求时查能力、启动和端口，已有请求才检查协议层。区分无权限、用户提前关闭与进程超时。原有 A2PY 消费者保留。Linux 专属项列明所需目标、复现命令和责任方。只把相应平台的实际结果写进结论。
 
 **路线交接**　回填 1368 的模块和平台归属，把宿主差异、最小输入、目标版本及实际结果交 A09 与对应平台负责人。应用窗口和系统镜像仍由 B/D 线验收。合入后更新 [W3 语言排期](../design/strategy/v06-m3-wave3-language.md#a07d) 和总表链接。
 
@@ -61,7 +104,9 @@ Auto、Rust conformance、平台操作、独占文件夹、系统分配端口的
 
 ## 6. 测试设计
 
-以下均为待执行项。先重放原例，再做可区分错误实现的对照。下列命令列出主验收组。专测由表中指定文件接入相应 conformance 入口。
+**读法**　先看 [执行指南](../guides/m3-wave3-language-execution.md#groups) 和本案 §5。按 T-01～04 分开做对照，T-05 汇总。不要整段无条件运行。下方 `$P` 使用计划材料目录下的示例轮次，执行时换成未占用的新轮次。
+
+以下均为待执行项。下列命令列出主验收组。专测由表中指定文件接入相应 conformance 入口。
 
 | 编号 | 输入与入口 | 必须观察到的结果 | 验收 |
 |---|---|---|---|
@@ -71,8 +116,10 @@ Auto、Rust conformance、平台操作、独占文件夹、系统分配端口的
 | V-04 | 固定长度声明大于实际发送后关连接，另测冲突分帧及已就绪后延迟响应。以正常请求收尾 | 按现有 HTTP API 读到截断 -9、分帧 -8、超时 -6。区分库错误与测试进程超时。正常请求成功，未遗留服务线程或连接 | AC-02、AC-03 |
 | V-05 | 跨 AV、直接 AC、A2R 复用同一来源与预期，保留 1184 的 A2PY 原腿。单列权限拒绝、提前关流、异常路径 | 记录实际 provider、平台、包来源、产物与输出。失败路径也有文件关闭、socket 释放及子进程终态，无长期句柄增长 | AC-03 |
 
+**第一轮定向。** 先执行下方准备和两条原生导航命令，确认目标实际执行。若只排查一个失败，文件用 `v02_d01_d02_file_text_range_and_dir_names_av`，网络用 `hc_1184_v02_http_framing_headers_and_ipv6_av` 或 `hc_1184_v04_consumer_` 替代相应 `--test-name`，换独立的输出子目录。对照路径走完再运行最后一行完整组。应用程序预期的 -6、-8、-9 不允许作为测试驱动的成功退出码。
+
 ```powershell
-$P = "D:/autostack/plan-artifacts/plan-1369"
+$P = "D:/autostack/plan-artifacts/plan-1369/auto-lang/before-01"
 $groups = @('ace-av', 'ace-native', 'ace-stdlib')
 cargo t @groups --prepare-only
 if ($LASTEXITCODE -ne 0) { throw "prepare failed" }
@@ -80,6 +127,7 @@ cargo t ace-av --test-name sys_d01_d06_1064 --out "$P/file"
 if ($LASTEXITCODE -ne 0) { throw "record file failure" }
 cargo t ace-av --test-name httpclient_1184 --out "$P/http"
 if ($LASTEXITCODE -ne 0) { throw "record HTTP failure" }
+# T-05 完整原生组。
 cargo t @groups --out "$P/verify"
 ```
 
@@ -97,19 +145,28 @@ cargo t @groups --out "$P/verify"
 
 ## 8. 执行步骤
 
-确认实施后用 `D:/autostack/.wt/lang-1369/auto-lang`、`plan-1369-dev`，按组补 auto-down。登记 `$P` 的 owner、用途和状态。任务簿同步下列 ID 和依赖。正文进度留主检出，代码和测试在专树。
+确认实施后用 `D:/autostack/.wt/lang-1369/auto-lang`、`plan-1369-dev`，按组补 auto-down。登记计划材料根目录的 owner、用途和状态，`$P` 指向其中的本轮目录。任务簿同步下列 ID 和依赖。正文进度留主检出，代码和测试在专树。
 
 - [ ] T-01 · work · 无前置。核 `sys_d01_d06_1064.rs`、`httpclient_1184.rs` 的夹具、目标和执行入口，接 1368 范围确认 V-01～05 的平台适用表（AC-01～03）。
+  - 本步交付　交三行模块来源、测试名、实际产物与平台表。没有准备好相应 OS 时，明确仍能独立完成的部分。
 - [ ] T-02 · work · 接 T-01。沿 `file.at`、`path.at` 和 `crates/native/tests/cases/platform_io_1039.rs` 实现 V-01/02 的字节回读和失败保旧，补适用产物（AC-01）。
+  - 本步交付　交含 NUL 的六字节对照、空与缺失文件的区别、替换失败前后旧目的字节及重开结果。
 - [ ] T-03 · work · 接 T-01。在 `crates/av/tests/cases/httpclient_1184.rs` 复用现有回环服务和真实应用，补 V-03/04 并查分帧与关闭路径（AC-02）。
+  - 本步交付　交请求顺序、响应分段、客户端发送和读取阶段、错误码与线程收尾。
 - [ ] T-04 · work · 接 T-02/03。按 V-05 对照跨端实物、回收、重试及平台例外，按根因修复并回放原例，回传 1368 清单映射（AC-03）。
+  - 本步交付　交实际端与原始退出、服务端次数、最后资源状态和成功重试的对应关系。
 - [ ] T-05 · work · 汇齐 T-01～T-04。按 §6 复验完整职责组和消费者，回填 V 项、首败、重放、采用提交及未验边界，起草 SD 增量，核 AC-01～03。
+  - 本步交付　向 1368 和 A09 交本案确认的模块覆盖、原样保留的排除条件及平台未验项。
 - [ ] T-06 · review · 接 T-05。独立复核 §5～7 及真实差异，填规范影响和 §9，核 AC-04。
+  - 交复审时写明候选提交和改前失败输入，让复审者从实际调用路径重新核验。若未通过，保留问题、修复提交和复验结果。
 - [ ] T-07 · merge · 接复审通过的候选。冻结并验受影响并集，合入、沉淀规范与交接、归档本计划。先经 wt-guard，再清理专树和已对账材料并刷新登记，核 AC-05。
+  - 回读合入后的测试与规范文件，核计划归档链接。确认在途材料已折叠或有具名保留理由，不清理属于其他计划的目录。
 
 ## 9. 复审记录
 
 2026-12-16 · stage: new · PLAN-1369 r1 · outcome: pass · next: work（确认实施后从 T-01 开始）。本次只核对计划依据、源文件、固定组与依赖。未执行产品测试，独立终审待办。
+
+2026-12-17 · stage: new · PLAN-1369 r2 · outcome: pass · next: work（确认实施后从 T-01 开始）。补文件状态表、回环请求与读体分段断言及失败后清理步骤。 本次仅核计划与命令，未执行产品测试。
 
 ## 10. 待澄清事项
 
