@@ -1,8 +1,10 @@
 # v0.6 M3 · Wave 4 与 Wave 5 联合排期
 
-2026-12-17 · r1 · [六波总表](v06-m3-delivery-roadmap.md#wave-4) · [设计 §10](../78-v06-aace-and-product-architecture.md#m3-wave4) / [§11](../78-v06-aace-and-product-architecture.md#m3-wave5) · [执行指南](../../guides/m3-wave45-execution.md)
+2026-12-17 · r2 · [六波总表](v06-m3-delivery-roadmap.md#wave-4) · [设计 §10](../78-v06-aace-and-product-architecture.md#m3-wave4) / [§11](../78-v06-aace-and-product-architecture.md#m3-wave5) · [执行指南](../../guides/m3-wave45-execution.md)
 
 **起点**　语言线 W1、W2、W3 分别归档 3、5、8 份。[W3 语言线](v06-m3-wave3-language.md)可直接交 A08。平台线 B06 在 [UI-261](../../../../auto-ui/docs/plans/261-m3-desktop-input-and-file-services.md) 执行。B07、D04、C02、C03 仍需责任仓提供同版结果。[八条产品记录](v06-m3-wave3.md#acceptance)保持原义。下表九案均为立项安排，实时阶段以主检出 Plan 的状态和 §9 为准。
+
+**与 [M3.5](v06-m35-delivery-roadmap.md#writers) 并行。** 1370、1371、1372、1373 继续执行原合同。新样本保留源、预期、端和平台，供 Spark 重放。1374 交生命周期控制。1375 按架构展开键，1376 签 Windows。1377 保持 Windows → x86-64 Aunix，并交通用输入。1378 分机型对照，ARM64 未就绪的部分交 S3e。M3 的 A09 和 B10 不以 ARM64 完工为前置。
 
 <a id="start"></a>
 
@@ -17,8 +19,8 @@
 | <a id="a08e"></a>A08e | [1374 异步 FFI 完成、取消与迟到结果](../../plans/1374-m3-async-ffi-terminal-states.md) | 接 1370、1373 的阶段结果及 1372 的错误分类。 | 分端核取消与迟到结果，保留 L-06 未交能力，交 1375 和 M6。 |
 | <a id="a09a"></a>A09a | [1375 语料差集、历史债务与 Gen1 对账](../../plans/1375-m3-corpus-and-gen1-reconciliation.md) | 可提前清点。A08 五项落主后重算增量和 AAC 单代。 | 可重建的键、变化理由、未配对项与采用版本交 1376、1377。 |
 | <a id="a09b"></a>A09b | [1376 Windows 三端同版复验](../../plans/1376-m3-windows-three-backend-acceptance.md) | 先定候选，接 1375 与 1377 制备入口的已采用版本。 | Windows 三组、标准库和例外证据交 D06、J01。 |
-| <a id="a09c"></a>A09c | [1377 Aunix 三端语言与标准库复验](../../plans/1377-m3-aunix-language-and-stdlib.md) | 先修制备入口并交 1378。最终与 1376 同版。 | Windows 只交叉制备，专用 Aunix 交三端语言及标准库逐行结果。 |
-| <a id="b10"></a>B10 | [1378 直接 AC 同源对照与 Counter 桌面调查](../../plans/1378-m3-native-comparison-and-counter.md) | 控制台接 1377 小包路径。桌面接 B07、C02、C03。 | 同源成本和桌面成功或首个阻断交 J01、M5/M6。 |
+| <a id="a09c"></a>A09c | [1377 Aunix 三端语言与标准库复验](../../plans/1377-m3-aunix-language-and-stdlib.md) | 先修制备入口并交 1378。最终与 1376 同版。 | Aunix 签 x86-64 三端与标准库，通用清单交 Spark，制备路径按 S4d 验收。 |
+| <a id="b10"></a>B10 | [1378 直接 AC 同源对照与 Counter 桌面调查](../../plans/1378-m3-native-comparison-and-counter.md) | 控制台接 1377 小包路径。桌面接 B07、C02、C03。 | x86-64 成本和桌面边界交 J01、M5/M6，ARM64 对照交 S3e。 |
 
 **有三个开发位时**　先派 1373、1370、1371，另让 1375 做只读清点。空出一位先接 1372。若有第四位可提前做 1372 的跨帧最小复现。1377 的路径核查也可提前，优先交一份能在独立树上重制的小样本。1374 可先读 1310/1311，拿到挂起点、租约与错误分类后接组合验证。1378 可先整理样本和 UI 入口。代码并行度按机器负载调整，完整组、重型构建、目标机性能测量和跨仓批量窗口错开。
 

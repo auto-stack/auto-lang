@@ -17,13 +17,15 @@
 | 5. 目标与成本 | 在 Windows 和专用 Linux 环境分别验证目标 ABI、回调及等待。其他架构按实际承诺单列，保留 ROS2 的 ARM64 义务。 | 对照直接 Rust、AV、原生 AC、A2R 的同一工作量，量化调用数、吞吐、延迟、复制量、峰值与回收。覆盖大模块后端、重复编译/缓存、图形帧批次和长期宿主。 |
 | 6. 自举预演 | 用现有工具和 AAC 对照编译所需声明、适配层和最小真实消费者，验证 Rust 工程中原生依赖可独立装配。 | 交 M7 一份可复验的接口/平台矩阵、失败反例与性能基线。M7 用 AAC 各代、AAV、AA2R 重验，M8 再检查无 RACE 的完整宿主。 |
 
-原 Phase 4A 对应跨平台 ABI 与回调，4B 对应 A2R 句柄、错误、通用回调与异步取消，4C 对应导入扩面和大缓冲。凡三组件迁移实际依赖的部分，改在 M6 正式解决，其余保持候选。
+<a id="m35-ffi"></a>
+
+**2026-12-17 · M3.5 恢复 Phase 4A 的 Linux 范围。** [S4a～S4c](v06-m35-delivery-roadmap.md#later)分别负责动态分发、聚合布局、回调与异步端口。按 [Design 83 §4](../83-spark-native-linux-and-arm64.md#native) 对照 AAPCS64 和 SysV AMD64，保留 Win64 原控制。1373、1374 只交现有合同样本。S1 的基础标准库先验已有可用能力。macOS、扩展槽数、4B/4C 不随此项自动启动。M6 按采用版本验证三组件实际依赖的双向调用与生命周期，未覆盖部分按原范围接续。
 
 M6 出口按消费方逐项判定。必需项未通过须修复或证明等价的独立服务已通过同一验收。未用特性保留依据和后续触发条件，不能将未执行的平台算作通过。旧阶段的完成状态只覆盖原范围。
 
 ## 已交基线与原分期
 
-> **状态**：`completed (Phase 1~3 + 加固)` · 主线 8 切片及 Post-FFI-3B 优先加固（`PLAN-1303` ～ `PLAN-1312`）已完成；Phase 4+ 长远优化已规划留档（**暂缓立项**，按需触发）
+> **状态**：`completed (Phase 1~3 + 加固)` · 主线 8 切片及 Post-FFI-3B 优先加固（`PLAN-1303` ～ `PLAN-1312`）已完成；Phase 4A 的 Linux 部分纳入 M3.5，其余按需触发
 > **现状审计基线**：[ACE FFI 语言能力差距审计](../../specs/auto-abi/ffi-capability-gap-audit.md)（G-01 ～ G-10）
 > **关联架构与下游消费**：
 > - [Design 41：统一接口元数据、Foreign Interface IR 与跨 ABI 架构](../41-interface-metadata-and-foreign-abi.md)
@@ -61,7 +63,7 @@ flowchart LR
   FFI3A --> FFI3B
   FFI3B --> P1311["✅ P0 异步安全与生命周期加固 (PLAN-1311)"]
   P1311 --> P1312["✅ i16/u16 + 结构体指针/CStr + Rust impl 方法 (PLAN-1312)"]
-  P1312 -.->|"Phase 4A · 暂缓"| FFI4A["⏳ FFI-4A: SysV/ARM64 ABI 与非 Windows 回调/异步端口"]
+  P1312 -.->|"Phase 4A · Linux 交 M3.5"| FFI4A["⏳ FFI-4A: SysV/ARM64 ABI 与非 Windows 回调/异步端口"]
   P1312 -.->|"Phase 4B · 暂缓"| FFI4B["⏳ FFI-4B: A2R/A2C 回调/RAII/Result 与异步 CancelScope"]
   P1312 -.->|"Phase 4C · 暂缓"| FFI4C["⏳ FFI-4C: 大型生态扩展与 TypedSlice 零拷贝"]
 ```
@@ -122,7 +124,7 @@ flowchart LR
 
 ---
 
-## 6. Post-FFI-3B 加固记录与长远优化路线（Phase 4+ · 暂缓实施）
+## 6. Post-FFI-3B 加固记录与长远优化路线（Phase 4+ · 分项实施）
 
 ### 6.1 已完成的 Post-FFI-3B 加固与覆盖补齐
 
@@ -131,7 +133,7 @@ flowchart LR
 | [`PLAN-1311`](../../plans/archive/1311-ffi-p0-async-safety-hardening.md) | ✅ `archived` | **P0 异步并发与生命周期加固**：`ResourceSig::validate()` 拒绝 `async_completion` 携带借用/栈生命周期参数并锁定 `phys_param_count() <= 16`；AV `ASYNC_WAIT_REGISTRY` 禁止未完成槽位驱逐（`cancel_flag` 防 UAF，`MAX_LIVE_ASYNC_WAITS = 4096`）；AC `collections-runtime` 扩至 `ACE_ASYNC_PORT_CAP = 256`、`CANCELLED` 仅由 `ace_async_port_complete` 回收（累计 `late_dropped`）并引入 `GetTickCount64` 单调截止时间，`native` 延后 `release_acquired_bytes!()` 至 `ace_async_port_wait` / `ace_async_port_abort_submit` 之后。 |
 | [`PLAN-1312`](../../plans/archive/1312-ffi-i16-u16-struct-ptr-cstr-rust-impl.md) | ✅ `archived` | **`i16`/`u16` + 结构体指针/`const char*` 字段 + Rust `impl` 方法**：新增 `CFieldType::{I16, U16, RawPtr, CStr}`、`SliceElem::{I16, U16}`、递归 `requires_unsafe_raw_ptr()`（`UNSAFE_RAW_PTR_CAP` 门控）、`async_completion` 对含 `CStr` 结构体拒收；`rust_auto_import` / `rust_import` 新增 `RustImplCall` 自动拍平公开 `impl Type` 方法为 `Type_method(...)`；打通 `AV`/`AC`/`A2R`/`A2C` 四端 `I16`/`U16`/`RawPtr`/`CStr` 封送及 `AV`/`AC` Rust `impl` 实测。 |
 
-### 6.2 长远优化路线（Deferred Backlog）
+### 6.2 分平台后续路线
 
 | 阶段 | 优先级 | 编号 | 目标与技术路线 | 触发条件 |
 |---|---|---|---|---|

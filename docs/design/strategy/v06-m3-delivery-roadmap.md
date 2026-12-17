@@ -1,6 +1,6 @@
 # v0.6 联合 M3 · ACE 语言稳定化与 Aunix 第一代发行
 
-2026-12-17 · r6 · W1、[W2](v06-m3-wave2.md) 全部归档，[W3 语言八项](v06-m3-wave3-language.md)已交付，外仓五项按验收推进。[W4/W5 联合排期](v06-m3-wave45.md)已立 1370～1378。承接[版本路线](../../roadmap-v0.6.md#v06-m3)与 [Design 78 §7](../78-v06-aace-and-product-architecture.md#m3-aunix)。本页维护联合 M3 分工与依赖，具体执行状态以各仓正式 Plan 为准。
+2026-12-17 · r7 · W1、[W2](v06-m3-wave2.md) 全部归档，[W3 语言八项](v06-m3-wave3-language.md)已交付，外仓五项按验收推进。[W4/W5 联合排期](v06-m3-wave45.md)已立 1370～1378。承接[版本路线](../../roadmap-v0.6.md#v06-m3)与 [Design 78 §7](../78-v06-aace-and-product-architecture.md#m3-aunix)。本页维护联合 M3 分工与依赖，具体执行状态以各仓正式 Plan 为准。
 
 **交付目标**　用户从空白测试盘安装 Aunix，拔掉安装介质后能登录、输入中文、打开应用、保存数据、更新并回退。开发者用 AV 调试同一份 Auto 源，用户安装用 ACE A2R 预编译的应用。AC Native 先做同源对照。语言团队交出 AV、直接 AC、A2R 的实测能力矩阵，以及 M4～M7 可沿用的用例与差距表。
 
@@ -44,7 +44,9 @@
 | RQHost 可用 | 明确宿主种类、端点和会话，输入到正确实例，退出后端点、映射和子进程回收 | 用独立窗或独立 RQ 证明桌面嵌载 |
 | 可安装发行 | 普通账户、只读包目录、无工程源码及 Rust 构建工具仍可启动、保存和重开 | 开发目录启动或首次运行时现编 |
 
-Linux 基线采用 x86-64、NixOS、COSMIC/Wayland。Auto 目标程序在 Windows 交叉构建，显式交付到专用 Linux 环境执行。发行镜像沿发行仓的 Nix 构建流程。分开标注普通语言静态 ELF 和桌面环境的实际动态库、加载器及 ABI。Windows 常规回归不跑 Linux/WSL，不用 WSL 充当 Linux 验收环境。
+M3 的发行目标仍为 x86-64、NixOS、COSMIC/Wayland。[M3.5](v06-m35-delivery-roadmap.md) 并行推进 Spark/Ubuntu ARM64 原生开发。原 Windows 交叉制备保留，Spark → x86-64 按 S4d/e 验收后才可接替对应路径。目标实跑仍在 Aunix。发行镜像沿发行仓的 Nix 构建流程。分开标注普通语言静态 ELF 和桌面环境的实际动态库、加载器及 ABI。Windows 常规回归不跑 Linux/WSL，不用 WSL 充当 Linux 验收环境。
+
+**分批交接。** 共同代码在 Spark 先验证。UI-261 保留 Aunix 输入实证，UI-263 验开发双后端与发行纯 Wayland。首包、共用启动/FFI/协议或发行配置变化时先在 Aunix 冒烟。D04、C02/C03、D06 与 J02 的安装态和系统代际要求不变。全部 Linux 应用在 Spark 另建覆盖表，未入选应用不增加 M3 首发分母。
 
 ### 2.2 为什么先做两款应用
 
@@ -157,10 +159,10 @@ A09 按[设计 §11](../78-v06-aace-and-product-architecture.md#m3-wave5)接收 
 
 | 代号 | 主责与计划 | 依赖及工作 | 交付与验收 |
 |---|---|---|---|
-| A09a | auto-lang · [1375 语料差集、历史债务与 Gen1 对账](../../plans/1375-m3-corpus-and-gen1-reconciliation.md) | 可提前清点。A08 五项落主后重算增量和 AAC 单代。 | 可重建的键、变化理由、未配对项与采用版本交 1376、1377。 |
+| A09a | auto-lang · [1375 语料差集、历史债务与 Gen1 对账](../../plans/1375-m3-corpus-and-gen1-reconciliation.md) | 可提前清点。A08 五项落主后重算增量和 AAC 单代。 | 平台无关键与架构分表交 1376、1377 和 M3.5。 |
 | A09b | auto-lang · [1376 Windows 三端同版复验](../../plans/1376-m3-windows-three-backend-acceptance.md) | 先定候选，接 1375 与 1377 制备入口的已采用版本。 | Windows 三组、标准库和例外证据交 D06、J01。 |
-| A09c | auto-lang · [1377 Aunix 三端语言与标准库复验](../../plans/1377-m3-aunix-language-and-stdlib.md) | 先修制备入口并交 1378。最终与 1376 同版。 | Windows 只交叉制备，专用 Aunix 交三端语言及标准库逐行结果。 |
-| B10 | auto-lang 与 auto-ui · [1378 直接 AC 同源对照与 Counter 桌面调查](../../plans/1378-m3-native-comparison-and-counter.md) | 控制台接 1377 小包路径。桌面接 B07、C02、C03。 | 同源成本和桌面成功或首个阻断交 J01、M5/M6。 |
+| A09c | auto-lang · [1377 Aunix 三端语言与标准库复验](../../plans/1377-m3-aunix-language-and-stdlib.md) | 先修制备入口并交 1378。最终与 1376 同版。 | 交独立 x86-64 目标结果和可复用的 Linux 输入清单。Spark 原生由 S1/S3 签。 |
+| B10 | auto-lang 与 auto-ui · [1378 直接 AC 同源对照与 Counter 桌面调查](../../plans/1378-m3-native-comparison-and-counter.md) | 控制台接 1377 小包路径。桌面接 B07、C02、C03。 | x86-64 同源成本与桌面边界交 J01、M5/M6。ARM 组交 S3e。 |
 | C08 | **选配** · AutoJade（jade-edit） | C01 入选、W3 四格、B06。大工程与复杂编辑 | 打开工程、编辑中文、保存、重新加载和错误恢复，记录冷启动与编辑响应 |
 | C09 | **选配** · auto-reader | C01 入选、W3 四格、B06。文档与阅读状态 | 打开指定格式、搜索、翻页、恢复阅读位置。损坏文件可恢复，退出释放句柄 |
 | C10 | **选配** · 入选的媒体或系统工具仓 | C01 入选、W3 四格、B09。先选一个能代表主要平台风险的产品 | 媒体验打开、播放、暂停、切换、停止与设备丢失，系统工具验真实数据、刷新与关闭。若选多个独立产品则重新估算 |
