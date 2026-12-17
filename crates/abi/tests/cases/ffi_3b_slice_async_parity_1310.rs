@@ -536,6 +536,48 @@ int32_t c1310_async_slow(int32_t delay_ms);
 
 // auto-ffi-c fn c1310_check_ac_late_drop form=pure ret=i32
 int32_t c1310_check_ac_late_drop(void);
+
+// auto-ffi-c fn p1374_async_op form=pure ret=i32 async=true
+int32_t p1374_async_op(int32_t id, int32_t value);
+
+// auto-ffi-c fn p1374_async_fallible form=fallible ret=i32 errors=bad:-7 async=true
+int32_t p1374_async_fallible(int32_t id, int32_t value);
+
+// auto-ffi-c fn p1374_async_reject form=pure ret=i32 async=true
+int32_t p1374_async_reject(int32_t id, int32_t value);
+
+// auto-ffi-c fn p1374_async_sync_done form=pure ret=i32 async=true
+int32_t p1374_async_sync_done(int32_t id, int32_t value);
+
+// auto-ffi-c fn p1374_reset form=pure ret=i32
+int32_t p1374_reset(void);
+
+// auto-ffi-c fn p1374_release form=pure ret=i32
+int32_t p1374_release(int32_t id, int32_t status, int64_t value);
+
+// auto-ffi-c fn p1374_wait_accepted form=pure ret=i32
+int32_t p1374_wait_accepted(int32_t id, int32_t timeout_ms);
+
+// auto-ffi-c fn p1374_wait_worker_done form=pure ret=i32
+int32_t p1374_wait_worker_done(int32_t id, int32_t timeout_ms);
+
+// auto-ffi-c fn p1374_wait_idle form=pure ret=i32
+int32_t p1374_wait_idle(int32_t timeout_ms);
+
+// auto-ffi-c fn p1374_wait_sync_done form=pure ret=i32
+int32_t p1374_wait_sync_done(int32_t id, int32_t timeout_ms);
+
+// auto-ffi-c fn p1374_continue_sync form=pure ret=i32
+int32_t p1374_continue_sync(int32_t id);
+
+// auto-ffi-c fn p1374_cancel_seen form=pure ret=i32
+int32_t p1374_cancel_seen(int32_t id);
+
+// auto-ffi-c fn p1374_done_calls form=pure ret=i32
+int32_t p1374_done_calls(int32_t id);
+
+// auto-ffi-c fn p1374_set_duplicate form=pure ret=i32
+int32_t p1374_set_duplicate(int32_t id, int32_t twice);
 "#;
 
 const ASYNC_C_IMPL: &str = r#"#include <stdint.h>
@@ -622,6 +664,194 @@ int32_t c1310_check_ac_late_drop(void) {
     ace_async_port_complete(slot, 0, 123);
     uint64_t after = ace_async_port_late_dropped_count();
     return (after == before + 1) ? 1 : -2;
+}
+
+// PLAN-1374 deterministic provider controls: Win32 events make acceptance,
+// cancellation observation, late delivery, and worker exit order explicit.
+__declspec(dllimport) HANDLE WINAPI CreateEventA(void*, int, int, const char*);
+__declspec(dllimport) int WINAPI SetEvent(HANDLE);
+__declspec(dllimport) int WINAPI ResetEvent(HANDLE);
+__declspec(dllimport) DWORD WINAPI WaitForSingleObject(HANDLE, DWORD);
+
+typedef struct {
+    AsyncDoneFn done;
+    uint64_t ctx;
+    const volatile uint8_t* cancel_flag;
+} P1374Job;
+
+static P1374Job g_p1374_jobs[2];
+static HANDLE g_p1374_accepted[2];
+static HANDLE g_p1374_release[2];
+static HANDLE g_p1374_worker_done[2];
+static HANDLE g_p1374_sync_done[2];
+static HANDLE g_p1374_sync_continue[2];
+static volatile long g_p1374_workers = 0;
+static volatile long g_p1374_done_calls[2];
+static volatile long g_p1374_duplicate[2];
+static int32_t g_p1374_status[2];
+static long long g_p1374_completion[2];
+static int g_p1374_initialized = 0;
+
+static int p1374_ensure(void) {
+    if (g_p1374_initialized) return 0;
+    for (int i = 0; i < 2; ++i) {
+        g_p1374_accepted[i] = CreateEventA(NULL, 1, 0, NULL);
+        g_p1374_release[i] = CreateEventA(NULL, 1, 0, NULL);
+        g_p1374_worker_done[i] = CreateEventA(NULL, 1, 0, NULL);
+        g_p1374_sync_done[i] = CreateEventA(NULL, 1, 0, NULL);
+        g_p1374_sync_continue[i] = CreateEventA(NULL, 1, 0, NULL);
+        if (!g_p1374_accepted[i] || !g_p1374_release[i] || !g_p1374_worker_done[i] ||
+            !g_p1374_sync_done[i] || !g_p1374_sync_continue[i]) return -94;
+    }
+    g_p1374_initialized = 1;
+    return 0;
+}
+
+static DWORD WINAPI p1374_worker(LPVOID raw_id) {
+    int id = (int)(uintptr_t)raw_id;
+    WaitForSingleObject(g_p1374_release[id], 5000);
+    AsyncDoneFn done = g_p1374_jobs[id].done;
+    uint64_t ctx = g_p1374_jobs[id].ctx;
+    int32_t st = g_p1374_status[id];
+    long long value = g_p1374_completion[id];
+    long calls = g_p1374_duplicate[id] ? 2 : 1;
+    g_p1374_done_calls[id] = calls;
+    for (long i = 0; i < calls; ++i) {
+        done(ctx, st, value);
+    }
+    _InterlockedDecrement(&g_p1374_workers);
+    SetEvent(g_p1374_worker_done[id]);
+    return 0;
+}
+
+static int32_t p1374_submit_job(int32_t id, int32_t value, AsyncDoneFn done,
+                                uint64_t ctx, const uint8_t* cancel_flag) {
+    if (id < 0 || id > 1 || !done) return -90;
+    int init = p1374_ensure();
+    if (init != 0) return init;
+    ResetEvent(g_p1374_accepted[id]);
+    ResetEvent(g_p1374_release[id]);
+    ResetEvent(g_p1374_worker_done[id]);
+    g_p1374_jobs[id].done = done;
+    g_p1374_jobs[id].ctx = ctx;
+    g_p1374_jobs[id].cancel_flag = (const volatile uint8_t*)cancel_flag;
+    g_p1374_status[id] = 0;
+    g_p1374_completion[id] = (long long)value * 2;
+    g_p1374_done_calls[id] = 0;
+    _InterlockedIncrement(&g_p1374_workers);
+    DWORD tid = 0;
+    HANDLE h = CreateThread(NULL, 0, p1374_worker, (LPVOID)(uintptr_t)id, 0, &tid);
+    if (!h) {
+        _InterlockedDecrement(&g_p1374_workers);
+        return -91;
+    }
+    CloseHandle(h);
+    SetEvent(g_p1374_accepted[id]);
+    return 0;
+}
+
+int32_t p1374_async_op(int32_t id, int32_t value, AsyncDoneFn done,
+                       uint64_t ctx, const uint8_t* cancel_flag) {
+    return p1374_submit_job(id, value, done, ctx, cancel_flag);
+}
+
+int32_t p1374_async_fallible(int32_t id, int32_t value, AsyncDoneFn done,
+                             uint64_t ctx, const uint8_t* cancel_flag) {
+    return p1374_submit_job(id, value, done, ctx, cancel_flag);
+}
+
+int32_t p1374_async_reject(int32_t id, int32_t value, AsyncDoneFn done,
+                           uint64_t ctx, const uint8_t* cancel_flag) {
+    (void)id; (void)value; (void)done; (void)ctx; (void)cancel_flag;
+    return -92;
+}
+
+int32_t p1374_async_sync_done(int32_t id, int32_t value, AsyncDoneFn done,
+                              uint64_t ctx, const uint8_t* cancel_flag) {
+    (void)cancel_flag;
+    if (id < 0 || id > 1 || !done) return -90;
+    int init = p1374_ensure();
+    if (init != 0) return init;
+    ResetEvent(g_p1374_sync_done[id]);
+    ResetEvent(g_p1374_sync_continue[id]);
+    done(ctx, 0, (long long)value);
+    SetEvent(g_p1374_sync_done[id]);
+    WaitForSingleObject(g_p1374_sync_continue[id], 5000);
+    return 0;
+}
+
+int32_t p1374_reset(void) {
+    if (g_p1374_workers != 0) return -93;
+    int init = p1374_ensure();
+    if (init != 0) return init;
+    for (int i = 0; i < 2; ++i) {
+        ResetEvent(g_p1374_accepted[i]);
+        ResetEvent(g_p1374_release[i]);
+        ResetEvent(g_p1374_worker_done[i]);
+        ResetEvent(g_p1374_sync_done[i]);
+        ResetEvent(g_p1374_sync_continue[i]);
+        g_p1374_done_calls[i] = 0;
+        g_p1374_duplicate[i] = 0;
+        g_p1374_status[i] = 0;
+        g_p1374_completion[i] = 0;
+        g_p1374_jobs[i].done = NULL;
+        g_p1374_jobs[i].ctx = 0;
+        g_p1374_jobs[i].cancel_flag = NULL;
+    }
+    return 0;
+}
+
+int32_t p1374_release(int32_t id, int32_t status, long long value) {
+    if (id < 0 || id > 1) return -90;
+    g_p1374_status[id] = status;
+    g_p1374_completion[id] = value;
+    SetEvent(g_p1374_release[id]);
+    return 0;
+}
+
+int32_t p1374_wait_accepted(int32_t id, int32_t timeout_ms) {
+    if (id < 0 || id > 1 || timeout_ms < 0) return 0;
+    return WaitForSingleObject(g_p1374_accepted[id], (DWORD)timeout_ms) == 0 ? 1 : 0;
+}
+
+int32_t p1374_wait_worker_done(int32_t id, int32_t timeout_ms) {
+    if (id < 0 || id > 1 || timeout_ms < 0) return 0;
+    return WaitForSingleObject(g_p1374_worker_done[id], (DWORD)timeout_ms) == 0 ? 1 : 0;
+}
+
+int32_t p1374_wait_idle(int32_t timeout_ms) {
+    for (int i = 0; i < timeout_ms; ++i) {
+        if (g_p1374_workers == 0) return 1;
+        Sleep(1);
+    }
+    return g_p1374_workers == 0 ? 1 : 0;
+}
+
+int32_t p1374_wait_sync_done(int32_t id, int32_t timeout_ms) {
+    if (id < 0 || id > 1 || timeout_ms < 0) return 0;
+    return WaitForSingleObject(g_p1374_sync_done[id], (DWORD)timeout_ms) == 0 ? 1 : 0;
+}
+
+int32_t p1374_continue_sync(int32_t id) {
+    if (id < 0 || id > 1) return -90;
+    SetEvent(g_p1374_sync_continue[id]);
+    return 0;
+}
+
+int32_t p1374_cancel_seen(int32_t id) {
+    if (id < 0 || id > 1 || !g_p1374_jobs[id].cancel_flag) return 0;
+    return *(volatile const uint8_t*)g_p1374_jobs[id].cancel_flag ? 1 : 0;
+}
+
+int32_t p1374_done_calls(int32_t id) {
+    if (id < 0 || id > 1) return -90;
+    return (int32_t)g_p1374_done_calls[id];
+}
+
+int32_t p1374_set_duplicate(int32_t id, int32_t twice) {
+    if (id < 0 || id > 1) return -90;
+    g_p1374_duplicate[id] = twice ? 1 : 0;
+    return 0;
 }
 "#;
 
@@ -770,6 +1000,403 @@ fn main() int {
         &[("async_prov", &obj_path)],
     );
     assert_eq!(exit_code, 43, "AC async PE expected 43, got {exit_code}");
+
+    // PLAN-1374 V-01/V-02/V-03: deterministic terminal-state controls through
+    // the same compiled provider (no additional compiler invocation).
+    use ace_av_core::av::CancelFlag;
+    use ace_foreign_contract::PortValue;
+    use std::sync::atomic::Ordering;
+    use std::sync::{mpsc, Arc};
+    use std::time::Duration;
+
+    let ctl_lib = RawLibrary::load(&dll).expect("load p1374 control library");
+    let ctl = P1374Ctl::from_lib(&ctl_lib);
+    let _cleanup = P1374Cleanup { ctl };
+    let source_a = "use.c p1310_async\n\nfn main() int {\n    return p1374_async_op(0, 21)\n}\n";
+    let source_b = "use.c p1310_async\n\nfn main() int {\n    return p1374_async_op(1, 22)\n}\n";
+
+    // Normal worker completion 21*2 = 42, published once. The provider calls
+    // the completion callback twice; AV's monotonic registry token makes the
+    // second callback inert (the raw A2R/A2C context is not safe to duplicate).
+    assert_eq!(ctl.reset(), 0);
+    assert_eq!(ctl.set_duplicate(0, 1), 0);
+    {
+        let mut session = ForeignSession::new();
+        let _lib = load_c_into_table(&provider, &admitted, &dll, session.table());
+        let ports = session.completion_ports();
+        let worker_ctl = ctl;
+        let worker = std::thread::spawn(move || {
+            assert_eq!(worker_ctl.wait_accepted(0, 3000), 1);
+            assert_eq!(worker_ctl.release(0, 0, 42), 0);
+            assert_eq!(worker_ctl.wait_worker_done(0, 3000), 1);
+        });
+        let cancel = CancelFlag::new(false);
+        let out = run_foreign_session_cancel(
+            source_a, &caps_ok, &admitted, &mut session, &cancel,
+        )
+        .expect("normal async run");
+        worker.join().expect("normal completion worker");
+        assert_eq!(ctl.wait_idle(3000), 1);
+        assert!(
+            matches!(out, ExecOutcome::Success { value: Value::I32(42), .. }),
+            "normal async expected 42, got {out:?}"
+        );
+        assert_eq!(ctl.done_calls(0), 2);
+        assert_eq!(
+            ports.take_events(),
+            vec![
+                PortEvent::Registered {
+                    port: 1,
+                    symbol: "p1374_async_op".into(),
+                },
+                PortEvent::Published {
+                    port: 1,
+                    value: PortValue::I32(42),
+                },
+                PortEvent::Released { port: 1 },
+            ],
+            "duplicate completion must not publish or release twice"
+        );
+    }
+
+    // A accepted, host cancel sets the provider-visible cancel flag, B is
+    // submitted while A's worker is still blocked, then A returns late 999
+    // before B's own 44. A's late message must not complete B.
+    assert_eq!(ctl.reset(), 0);
+    {
+        let mut session = ForeignSession::new();
+        let _lib = load_c_into_table(&provider, &admitted, &dll, session.table());
+        let ports = session.completion_ports();
+        let cancel = Arc::new(CancelFlag::new(false));
+        let cancel_thread = cancel.clone();
+        let worker_ctl = ctl;
+        let (tx, rx) = mpsc::channel::<i32>();
+        let orchestrator = std::thread::spawn(move || {
+            assert_eq!(worker_ctl.wait_accepted(0, 3000), 1);
+            cancel_thread.store(true, Ordering::SeqCst);
+            let mut seen = false;
+            for _ in 0..1000 {
+                if worker_ctl.cancel_seen(0) == 1 {
+                    seen = true;
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert!(seen, "cancel flag must stay readable after waiter cancellation");
+            assert_eq!(worker_ctl.wait_accepted(1, 3000), 1);
+            assert_eq!(worker_ctl.release(0, 0, 999), 0);
+            assert_eq!(worker_ctl.wait_worker_done(0, 3000), 1);
+            match rx.try_recv() {
+                Err(mpsc::TryRecvError::Empty) => {}
+                Ok(v) => panic!("B completed before its own release with {v}"),
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    panic!("B result channel closed before its own release")
+                }
+            }
+            assert_eq!(worker_ctl.release(1, 0, 44), 0);
+            assert_eq!(worker_ctl.wait_worker_done(1, 3000), 1);
+            assert_eq!(worker_ctl.wait_idle(3000), 1);
+        });
+        let out_a = run_foreign_session_cancel(
+            source_a, &caps_ok, &admitted, &mut session, &cancel,
+        )
+        .expect("A cancellation run");
+        assert!(
+            matches!(out_a, ExecOutcome::Cancelled),
+            "A must return Cancelled while provider still holds its callback, got {out_a:?}"
+        );
+        let cancel_b = CancelFlag::new(false);
+        let out_b = run_foreign_session_cancel(
+            source_b, &caps_ok, &admitted, &mut session, &cancel_b,
+        )
+        .expect("B completion run");
+        let b_value = match out_b {
+            ExecOutcome::Success {
+                value: Value::I32(v),
+                ..
+            } => {
+                let _ = tx.send(v);
+                v
+            }
+            other => panic!("B must succeed with 44, got {other:?}"),
+        };
+        orchestrator.join().expect("A-then-B orchestrator");
+        assert_eq!(b_value, 44, "A's late 999 must not complete B");
+        assert_eq!(ctl.done_calls(0), 1);
+        assert_eq!(ctl.done_calls(1), 1);
+        assert_eq!(
+            ports.take_events(),
+            vec![
+                PortEvent::Registered {
+                    port: 1,
+                    symbol: "p1374_async_op".into(),
+                },
+                PortEvent::Cancelled { port: 1 },
+                PortEvent::Released { port: 1 },
+                PortEvent::Registered {
+                    port: 2,
+                    symbol: "p1374_async_op".into(),
+                },
+                PortEvent::LateDropped {
+                    port: 1,
+                    value: PortValue::I32(999),
+                },
+                PortEvent::Published {
+                    port: 2,
+                    value: PortValue::I32(44),
+                },
+                PortEvent::Released { port: 2 },
+            ],
+            "A cancellation/release must precede B registration; A's late 999 must drop"
+        );
+    }
+
+    // Same A/B pair with B completing first and A returning late afterwards.
+    assert_eq!(ctl.reset(), 0);
+    {
+        let mut session = ForeignSession::new();
+        let _lib = load_c_into_table(&provider, &admitted, &dll, session.table());
+        let ports = session.completion_ports();
+        let cancel = Arc::new(CancelFlag::new(false));
+        let cancel_thread = cancel.clone();
+        let worker_ctl = ctl;
+        let orchestrator = std::thread::spawn(move || {
+            assert_eq!(worker_ctl.wait_accepted(0, 3000), 1);
+            cancel_thread.store(true, Ordering::SeqCst);
+            let mut seen = false;
+            for _ in 0..1000 {
+                if worker_ctl.cancel_seen(0) == 1 {
+                    seen = true;
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert!(seen, "cancel flag must stay readable before B completes");
+            assert_eq!(worker_ctl.wait_accepted(1, 3000), 1);
+            assert_eq!(worker_ctl.release(1, 0, 44), 0);
+            assert_eq!(worker_ctl.wait_worker_done(1, 3000), 1);
+            assert_eq!(worker_ctl.release(0, 0, 999), 0);
+            assert_eq!(worker_ctl.wait_worker_done(0, 3000), 1);
+            assert_eq!(worker_ctl.wait_idle(3000), 1);
+        });
+        let out_a = run_foreign_session_cancel(
+            source_a, &caps_ok, &admitted, &mut session, &cancel,
+        )
+        .expect("A cancellation run");
+        assert!(matches!(out_a, ExecOutcome::Cancelled), "A must be cancelled");
+        let cancel_b = CancelFlag::new(false);
+        let out_b = run_foreign_session_cancel(
+            source_b, &caps_ok, &admitted, &mut session, &cancel_b,
+        )
+        .expect("B completion run");
+        orchestrator.join().expect("B-then-A orchestrator");
+        assert!(
+            matches!(out_b, ExecOutcome::Success { value: Value::I32(44), .. }),
+            "B must complete with 44, got {out_b:?}"
+        );
+        assert_eq!(
+            ports.take_events(),
+            vec![
+                PortEvent::Registered {
+                    port: 1,
+                    symbol: "p1374_async_op".into(),
+                },
+                PortEvent::Cancelled { port: 1 },
+                PortEvent::Released { port: 1 },
+                PortEvent::Registered {
+                    port: 2,
+                    symbol: "p1374_async_op".into(),
+                },
+                PortEvent::Published {
+                    port: 2,
+                    value: PortValue::I32(44),
+                },
+                PortEvent::Released { port: 2 },
+                PortEvent::LateDropped {
+                    port: 1,
+                    value: PortValue::I32(999),
+                },
+            ],
+            "B's success must be published before A's late 999 is dropped"
+        );
+    }
+
+    // Completion publishes 42 before the host cancel flag is set; the provider
+    // blocks submit until that flag is set, so the waiter sees Some(42) first.
+    assert_eq!(ctl.reset(), 0);
+    {
+        let mut session = ForeignSession::new();
+        let _lib = load_c_into_table(&provider, &admitted, &dll, session.table());
+        let ports = session.completion_ports();
+        let cancel = Arc::new(CancelFlag::new(false));
+        let cancel_thread = cancel.clone();
+        let worker_ctl = ctl;
+        let orchestrator = std::thread::spawn(move || {
+            assert_eq!(worker_ctl.wait_sync_done(0, 3000), 1);
+            cancel_thread.store(true, Ordering::SeqCst);
+            assert_eq!(worker_ctl.continue_sync(0), 0);
+        });
+        let source = "use.c p1310_async\n\nfn main() int {\n    return p1374_async_sync_done(0, 42)\n}\n";
+        let out = run_foreign_session_cancel(
+            source, &caps_ok, &admitted, &mut session, &cancel,
+        )
+        .expect("completion-before-cancel run");
+        orchestrator.join().expect("completion-before-cancel orchestrator");
+        assert!(
+            matches!(out, ExecOutcome::Success { value: Value::I32(42), .. }),
+            "completion published before later cancel must remain the success, got {out:?}"
+        );
+        assert_eq!(
+            ports.take_events(),
+            vec![
+                PortEvent::Registered {
+                    port: 1,
+                    symbol: "p1374_async_sync_done".into(),
+                },
+                PortEvent::Published {
+                    port: 1,
+                    value: PortValue::I32(42),
+                },
+                PortEvent::Released { port: 1 },
+            ],
+            "later cancellation must not emit Cancelled or replace the published result"
+        );
+    }
+
+    // Clean submit rejection: no callback, no Published event, port reclaimed,
+    // and the same session can immediately accept another request.
+    assert_eq!(ctl.reset(), 0);
+    {
+        let mut session = ForeignSession::new();
+        let _lib = load_c_into_table(&provider, &admitted, &dll, session.table());
+        let ports = session.completion_ports();
+        let reject_source =
+            "use.c p1310_async\n\nfn main() int {\n    return p1374_async_reject(0, 21)\n}\n";
+        let out = run_foreign_session_cancel(
+            reject_source,
+            &caps_ok,
+            &admitted,
+            &mut session,
+            &CancelFlag::new(false),
+        )
+        .expect("submit rejection run");
+        assert!(
+            matches!(out, ExecOutcome::Infra(ref m) if m.contains("foreign.async-status")),
+            "submit rejection must be a host error, got {out:?}"
+        );
+        assert_eq!(ctl.done_calls(0), 0, "rejected submit must not callback");
+        assert_eq!(
+            ports.take_events(),
+            vec![
+                PortEvent::Registered {
+                    port: 1,
+                    symbol: "p1374_async_reject".into(),
+                },
+                PortEvent::Cancelled { port: 1 },
+                PortEvent::Released { port: 1 },
+            ],
+            "clean submit rejection must reclaim its port without publishing"
+        );
+        let worker_ctl = ctl;
+        let worker = std::thread::spawn(move || {
+            assert_eq!(worker_ctl.wait_accepted(0, 3000), 1);
+            assert_eq!(worker_ctl.release(0, 0, 42), 0);
+            assert_eq!(worker_ctl.wait_worker_done(0, 3000), 1);
+        });
+        let out2 = run_foreign_session_cancel(
+            source_a,
+            &caps_ok,
+            &admitted,
+            &mut session,
+            &CancelFlag::new(false),
+        )
+        .expect("post-rejection normal run");
+        worker.join().expect("post-rejection worker");
+        assert_eq!(ctl.wait_idle(3000), 1);
+        assert!(
+            matches!(out2, ExecOutcome::Success { value: Value::I32(42), .. }),
+            "session must remain usable after a rejected submit, got {out2:?}"
+        );
+        assert_eq!(
+            ports.take_events(),
+            vec![
+                PortEvent::Registered {
+                    port: 2,
+                    symbol: "p1374_async_op".into(),
+                },
+                PortEvent::Published {
+                    port: 2,
+                    value: PortValue::I32(42),
+                },
+                PortEvent::Released { port: 2 },
+            ]
+        );
+    }
+
+    // Accepted non-zero completion: terminal status is published once, but no
+    // success value is returned and the language catch arm must not run.
+    assert_eq!(ctl.reset(), 0);
+    {
+        let mut session = ForeignSession::new();
+        let _lib = load_c_into_table(&provider, &admitted, &dll, session.table());
+        let ports = session.completion_ports();
+        let source = r#"
+use.c p1310_async
+
+fn main() int {
+    var caught = 0
+    try {
+        let v = p1374_async_fallible(0, 21)
+        caught = v
+    } catch e {
+        caught = 123
+    }
+    return caught
+}
+"#;
+        let worker_ctl = ctl;
+        let worker = std::thread::spawn(move || {
+            assert_eq!(worker_ctl.wait_accepted(0, 3000), 1);
+            assert_eq!(worker_ctl.release(0, -7, 999), 0);
+            assert_eq!(worker_ctl.wait_worker_done(0, 3000), 1);
+        });
+        let out = run_foreign_session_cancel(
+            source,
+            &caps_ok,
+            &admitted,
+            &mut session,
+            &CancelFlag::new(false),
+        )
+        .expect("accepted error run");
+        worker.join().expect("accepted error worker");
+        assert_eq!(ctl.wait_idle(3000), 1);
+        assert!(
+            matches!(
+                out,
+                ExecOutcome::Trap {
+                    kind: ace_av_core::contract::TrapKind::ForeignStatus,
+                    ..
+                }
+            ),
+            "accepted non-zero completion must trap outside language catch, got {out:?}"
+        );
+        assert_eq!(ctl.done_calls(0), 1);
+        assert_eq!(
+            ports.take_events(),
+            vec![
+                PortEvent::Registered {
+                    port: 1,
+                    symbol: "p1374_async_fallible".into(),
+                },
+                PortEvent::Published {
+                    port: 1,
+                    value: PortValue::Status(-7),
+                },
+                PortEvent::Released { port: 1 },
+            ],
+            "failed completion publishes its terminal status once, never a success value"
+        );
+    }
 }
 
 // =========================================================================
@@ -1260,7 +1887,9 @@ fn v06_p0_async_safety_hardening_1311() {
         prov_dir.join("p1311_ac.h"),
         "// auto-ffi-c provider p1311_ac/1 target=x86_64-pc-windows-msvc\n\
          // auto-ffi-c fn c1311_check_port_hardening form=pure ret=i32\n\
-         int c1311_check_port_hardening(void);\n",
+         int c1311_check_port_hardening(void);\n\
+         // auto-ffi-c fn p1374_ac_ports form=pure ret=i32\n\
+         int p1374_ac_ports(void);\n",
     )
     .unwrap();
     std::fs::write(
@@ -1386,6 +2015,9 @@ fn v06_p0_async_safety_hardening_1311() {
          }\n",
     )
     .unwrap();
+    let mut c_source = std::fs::read_to_string(&c_path).unwrap();
+    c_source.push_str(P1374_AC_IMPL);
+    std::fs::write(&c_path, c_source).unwrap();
 
     let obj_path = compile_c_unit(&root, &c_path).expect("compile p1311_ac obj");
     let caps = vec![
@@ -1398,7 +2030,11 @@ fn v06_p0_async_safety_hardening_1311() {
 use.c p1311_ac
 
 fn main() int {
-    return c1311_check_port_hardening()
+    let a = c1311_check_port_hardening()
+    if a != 42 { return a }
+    let b = p1374_ac_ports()
+    if b != 42 { return b }
+    return 42
 }
 "#;
     let exit_code = run_ac_pe(
@@ -1411,6 +2047,186 @@ fn main() int {
     );
     assert_eq!(exit_code, 42, "AC port hardening expected 42, got {exit_code}");
 }
+
+// =========================================================================
+// PLAN-1374: Async FFI terminal states, cancellation/late interleavings,
+// submit rejection, completion-before-cancel, and safe duplicate completion.
+// =========================================================================
+
+#[derive(Clone, Copy)]
+struct P1374Ctl {
+    reset: unsafe extern "C" fn() -> i32,
+    release: unsafe extern "C" fn(i32, i32, i64) -> i32,
+    wait_accepted: unsafe extern "C" fn(i32, i32) -> i32,
+    wait_worker_done: unsafe extern "C" fn(i32, i32) -> i32,
+    wait_idle: unsafe extern "C" fn(i32) -> i32,
+    wait_sync_done: unsafe extern "C" fn(i32, i32) -> i32,
+    continue_sync: unsafe extern "C" fn(i32) -> i32,
+    cancel_seen: unsafe extern "C" fn(i32) -> i32,
+    done_calls: unsafe extern "C" fn(i32) -> i32,
+    set_duplicate: unsafe extern "C" fn(i32, i32) -> i32,
+}
+
+impl P1374Ctl {
+    fn from_lib(lib: &RawLibrary) -> Self {
+        unsafe fn sym<T: Copy>(lib: &RawLibrary, name: &str) -> T {
+            let ptr = lib
+                .symbol(name)
+                .unwrap_or_else(|| panic!("missing p1374 control symbol {name}"));
+            assert_eq!(
+                std::mem::size_of::<T>(),
+                std::mem::size_of::<*const core::ffi::c_void>(),
+                "function pointer size"
+            );
+            std::mem::transmute_copy(&ptr)
+        }
+        Self {
+            reset: unsafe { sym(lib, "p1374_reset") },
+            release: unsafe { sym(lib, "p1374_release") },
+            wait_accepted: unsafe { sym(lib, "p1374_wait_accepted") },
+            wait_worker_done: unsafe { sym(lib, "p1374_wait_worker_done") },
+            wait_idle: unsafe { sym(lib, "p1374_wait_idle") },
+            wait_sync_done: unsafe { sym(lib, "p1374_wait_sync_done") },
+            continue_sync: unsafe { sym(lib, "p1374_continue_sync") },
+            cancel_seen: unsafe { sym(lib, "p1374_cancel_seen") },
+            done_calls: unsafe { sym(lib, "p1374_done_calls") },
+            set_duplicate: unsafe { sym(lib, "p1374_set_duplicate") },
+        }
+    }
+    fn reset(&self) -> i32 {
+        unsafe { (self.reset)() }
+    }
+    fn release(&self, id: i32, status: i32, value: i64) -> i32 {
+        unsafe { (self.release)(id, status, value) }
+    }
+    fn wait_accepted(&self, id: i32, timeout_ms: i32) -> i32 {
+        unsafe { (self.wait_accepted)(id, timeout_ms) }
+    }
+    fn wait_worker_done(&self, id: i32, timeout_ms: i32) -> i32 {
+        unsafe { (self.wait_worker_done)(id, timeout_ms) }
+    }
+    fn wait_idle(&self, timeout_ms: i32) -> i32 {
+        unsafe { (self.wait_idle)(timeout_ms) }
+    }
+    fn wait_sync_done(&self, id: i32, timeout_ms: i32) -> i32 {
+        unsafe { (self.wait_sync_done)(id, timeout_ms) }
+    }
+    fn continue_sync(&self, id: i32) -> i32 {
+        unsafe { (self.continue_sync)(id) }
+    }
+    fn cancel_seen(&self, id: i32) -> i32 {
+        unsafe { (self.cancel_seen)(id) }
+    }
+    fn done_calls(&self, id: i32) -> i32 {
+        unsafe { (self.done_calls)(id) }
+    }
+    fn set_duplicate(&self, id: i32, twice: i32) -> i32 {
+        unsafe { (self.set_duplicate)(id, twice) }
+    }
+}
+
+struct P1374Cleanup {
+    ctl: P1374Ctl,
+}
+
+impl Drop for P1374Cleanup {
+    fn drop(&mut self) {
+        let _ = self.ctl.release(0, 0, 0);
+        let _ = self.ctl.release(1, 0, 0);
+        let _ = self.ctl.continue_sync(0);
+        let _ = self.ctl.continue_sync(1);
+        let _ = self.ctl.wait_idle(3000);
+    }
+}
+
+const P1374_AC_IMPL: &str = r#"
+int32_t p1374_ac_ports(void) {
+    uint64_t free0 = ace_async_port_free_count();
+    if (free0 < 8) return -101;
+    int32_t st = -1;
+    long long val = -1;
+
+    /* Distinct A/B: cancel A, deliver A's late 999, then B must still be
+       pending and wait(0) must observe only B's 44. */
+    uint64_t a = ace_async_port_open();
+    uint64_t b = ace_async_port_open();
+    if (!a || !b || a == b) return -102;
+    ace_async_port_cancel(a);
+    uint64_t late0 = ace_async_port_late_dropped_count();
+    ace_async_port_complete(a, 0, 999);
+    if (ace_async_port_late_dropped_count() != late0 + 1) return -103;
+    ace_async_port_complete(b, 0, 44);
+    if (ace_async_port_wait(b, 0, &st, &val) != 0 || st != 0 || val != 44) return -104;
+    if (ace_async_port_free_count() != free0) return -105;
+
+    /* Reuse the cancelled slot for B, then deliver old A's context again.
+       The generation mismatch must drop old 999 without touching B's 44. */
+    a = ace_async_port_open();
+    if (!a) return -106;
+    ace_async_port_cancel(a);
+    ace_async_port_complete(a, 0, 999);
+    b = ace_async_port_open();
+    if (!b) return -107;
+    uint64_t late1 = ace_async_port_late_dropped_count();
+    ace_async_port_complete(a, 0, 999);
+    if (ace_async_port_late_dropped_count() != late1 + 1) return -108;
+    ace_async_port_complete(b, 0, 44);
+    st = -1; val = -1;
+    if (ace_async_port_wait(b, 0, &st, &val) != 0 || st != 0 || val != 44) return -109;
+    if (ace_async_port_free_count() != free0) return -110;
+
+    /* Finite wait returns the exact timeout status; the cancelled slot stays
+       occupied (cancel flag alive) until the late external completion. */
+    uint64_t t = ace_async_port_open();
+    if (!t) return -111;
+    uint64_t late2 = ace_async_port_late_dropped_count();
+    int32_t w = ace_async_port_wait(t, 15, &st, &val);
+    if (w != -2147483641) return -112;
+    if (ace_async_port_free_count() != free0 - 1) return -113;
+    ace_async_port_complete(t, 0, 999);
+    if (ace_async_port_late_dropped_count() != late2 + 1) return -114;
+    if (ace_async_port_free_count() != free0) return -115;
+
+    /* Clean submit rejection frees immediately; a stray callback with the
+       freed generation is counted late and cannot corrupt a new request. */
+    uint64_t u = ace_async_port_open();
+    if (!u) return -116;
+    ace_async_port_abort_submit(u);
+    if (ace_async_port_free_count() != free0) return -117;
+    uint64_t late3 = ace_async_port_late_dropped_count();
+    ace_async_port_complete(u, 0, 999);
+    if (ace_async_port_late_dropped_count() != late3 + 1) return -118;
+    u = ace_async_port_open();
+    if (!u) return -119;
+    ace_async_port_complete(u, 0, 44);
+    st = -1; val = -1;
+    if (ace_async_port_wait(u, 0, &st, &val) != 0 || st != 0 || val != 44) return -120;
+    if (ace_async_port_free_count() != free0) return -121;
+
+    /* Duplicate completion after a successful wait is a late drop and does not
+       overwrite a new generation's result. */
+    uint64_t d = ace_async_port_open();
+    if (!d) return -122;
+    ace_async_port_complete(d, 0, 44);
+    st = -1; val = -1;
+    if (ace_async_port_wait(d, 0, &st, &val) != 0 || st != 0 || val != 44) return -123;
+    uint64_t late4 = ace_async_port_late_dropped_count();
+    ace_async_port_complete(d, 0, 999);
+    if (ace_async_port_late_dropped_count() != late4 + 1) return -124;
+    if (ace_async_port_free_count() != free0) return -125;
+
+    /* Completion first, then cancel: cancel is a no-op and the published 44
+       remains the only terminal value. */
+    uint64_t c = ace_async_port_open();
+    if (!c) return -126;
+    ace_async_port_complete(c, 0, 44);
+    ace_async_port_cancel(c);
+    st = -1; val = -1;
+    if (ace_async_port_wait(c, 0, &st, &val) != 0 || st != 0 || val != 44) return -127;
+    if (ace_async_port_free_count() != free0) return -128;
+    return 42;
+}
+"#;
 
 fn find_cl_command() -> Command {
     if let Ok(p) = std::env::var("CC") {

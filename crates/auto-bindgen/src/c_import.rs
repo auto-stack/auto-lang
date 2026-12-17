@@ -2514,13 +2514,8 @@ pub fn to_manual_manifest(
                 }
             }
         }
-        if matches!(
-            entry.form,
-            CForm::PureOwnedStr
-                | CForm::PureOwnedBytes
-                | CForm::FallibleOwnedStr { .. }
-                | CForm::FallibleOwnedBytes { .. }
-        ) && !matches!(params.last(), Some(CParam::OutOwnedBuf))
+        if matches!(entry.form, CForm::PureOwnedStr | CForm::PureOwnedBytes)
+            && !matches!(params.last(), Some(CParam::OutOwnedBuf))
         {
             return Err(err(
                 "c-import.domain",
@@ -2530,48 +2525,77 @@ pub fn to_manual_manifest(
                 ),
             ));
         }
-        if matches!(entry.form, CForm::FallibleI32 { .. })
-            && !matches!(params.last(), Some(CParam::OutI32))
-        {
-            return Err(err(
-                "c-import.domain",
-                format!(
-                    "fallible fn `{}` must declare the trailing `int32_t* out` parameter",
-                    entry.name
-                ),
-            ));
-        }
-        if let CForm::FallibleWide { out, .. } = &entry.form {
-            if !matches!(params.last(), Some(CParam::OutWide(w)) if w == out) {
+        // A plain async fallible entry has no ABI out pointer: the provider's
+        // completion callback carries (status, value), while the initiator
+        // returns only its submission status. Keep the synchronous trailing
+        // out-parameter contract for non-async forms and for structured-error
+        // async entries, whose backend support is tracked separately (L-05).
+        if !entry.async_completion || entry.structured_error.is_some() {
+            if matches!(entry.form, CForm::FallibleOwnedStr { .. } | CForm::FallibleOwnedBytes { .. })
+                && !matches!(params.last(), Some(CParam::OutOwnedBuf))
+            {
                 return Err(err(
                     "c-import.domain",
                     format!(
-                        "fallible fn `{}` must declare a matching trailing out pointer parameter",
+                        "fn `{}` annotated `ret=Str|Bytes` must declare a trailing `AceOwnedBuf* out` parameter",
                         entry.name
                     ),
                 ));
             }
-        }
-        if let CForm::FallibleStruct { name, .. } = &entry.form {
-            if !matches!(params.last(), Some(CParam::MutPtr { ty, .. }) if ty == name) {
+            if matches!(entry.form, CForm::FallibleI32 { .. })
+                && !matches!(params.last(), Some(CParam::OutI32))
+            {
                 return Err(err(
                     "c-import.domain",
                     format!(
-                        "fallible fn `{}` returning struct `{name}` must declare a trailing `{name}* out` parameter",
+                        "fallible fn `{}` must declare the trailing `int32_t* out` parameter",
                         entry.name
                     ),
                 ));
             }
-        }
-        if let CForm::FallibleEnum { name, .. } = &entry.form {
-            if !has_fallible_trailing_out {
-                return Err(err(
-                    "c-import.domain",
-                    format!(
-                        "fallible fn `{}` returning enum `{name}` must declare a trailing `{name}*`/`int32_t*`/`uint32_t*` out parameter",
-                        entry.name
-                    ),
-                ));
+            if let CForm::FallibleWide { out, .. } = &entry.form {
+                if !matches!(params.last(), Some(CParam::OutWide(w)) if w == out) {
+                    return Err(err(
+                        "c-import.domain",
+                        format!(
+                            "fallible fn `{}` must declare a matching trailing out pointer parameter",
+                            entry.name
+                        ),
+                    ));
+                }
+            }
+            if let CForm::FallibleStruct { name, .. } = &entry.form {
+                if !matches!(params.last(), Some(CParam::MutPtr { ty, .. }) if ty == name) {
+                    return Err(err(
+                        "c-import.domain",
+                        format!(
+                            "fallible fn `{}` returning struct `{name}` must declare a trailing `{name}* out` parameter",
+                            entry.name
+                        ),
+                    ));
+                }
+            }
+            if let CForm::FallibleEnum { name, .. } = &entry.form {
+                if !has_fallible_trailing_out {
+                    return Err(err(
+                        "c-import.domain",
+                        format!(
+                            "fallible fn `{}` returning enum `{name}` must declare a trailing `{name}*`/`int32_t*`/`uint32_t*` out parameter",
+                            entry.name
+                        ),
+                    ));
+                }
+            }
+            if let CForm::FallibleTypedHandle { name, .. } = &entry.form {
+                if !has_fallible_trailing_out {
+                    return Err(err(
+                        "c-import.domain",
+                        format!(
+                            "fallible fn `{}` returning handle `{name}` must declare a trailing `{name}*`/`{name}**` out parameter",
+                            entry.name
+                        ),
+                    ));
+                }
             }
         }
         for cp in &entry.consume_params {
@@ -2580,18 +2604,7 @@ pub fn to_manual_manifest(
                     "c-import.domain",
                     format!(
                         "fn `{}` consume=`{cp}` does not name a typed opaque handle parameter",
-                        entry.name
-                    ),
-                ));
-            }
-        }
-        if let CForm::FallibleTypedHandle { name, .. } = &entry.form {
-            if !has_fallible_trailing_out {
-                return Err(err(
-                    "c-import.domain",
-                    format!(
-                        "fallible fn `{}` returning handle `{name}` must declare a trailing `{name}*`/`{name}**` out parameter",
-                        entry.name
+                        entry.name,
                     ),
                 ));
             }
@@ -3458,5 +3471,42 @@ void register_cb(TickFn cb, void* ud);
         let f1 = m.facts.functions[1].resource.as_ref().unwrap();
         assert!(f1.async_completion);
         assert_eq!(f1.params, vec![ResKind::I32]);
+    }
+
+    #[test]
+    fn c_async_fallible_has_no_synchronous_trailing_out_parameter() {
+        let async_header = r#"
+        // auto-ffi-c provider p_async_fallible/1 target=x86_64-pc-windows-msvc
+        // auto-ffi-c fn async_fail form=fallible ret=i32 errors=bad:-7 async=true
+        int32_t async_fail(int32_t id, int32_t value);
+        "#;
+        let entries = parse_annotations(async_header).unwrap();
+        let decls = parse_declarations(async_header);
+        let m = to_manual_manifest("p_async_fallible", &entries, &decls, "r1", &"b".repeat(64))
+            .expect("async fallible has no ABI out pointer");
+        let f = m.facts.functions[0].resource.as_ref().unwrap();
+        assert!(f.async_completion);
+        assert_eq!(f.params, vec![ResKind::I32, ResKind::I32]);
+        assert!(matches!(
+            &f.form,
+            ResourceForm::Fallible {
+                out: Some(ResOut::I32),
+                ..
+            }
+        ));
+
+        let sync_header = r#"
+        // auto-ffi-c provider p_sync_fallible/1 target=x86_64-pc-windows-msvc
+        // auto-ffi-c fn sync_fail form=fallible ret=i32 errors=bad:-7
+        int32_t sync_fail(int32_t id, int32_t value);
+        "#;
+        let entries = parse_annotations(sync_header).unwrap();
+        let decls = parse_declarations(sync_header);
+        let err = to_manual_manifest("p_sync_fallible", &entries, &decls, "r1", &"c".repeat(64))
+            .expect_err("synchronous fallible still requires its trailing out pointer");
+        assert!(
+            err.message.contains("trailing `int32_t* out`"),
+            "{err:?}"
+        );
     }
 }
