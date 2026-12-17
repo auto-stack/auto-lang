@@ -1,6 +1,6 @@
 # Design 83 · DGX Spark 原生 Linux 开发与 ARM64 支持
 
-2026-12-17 · r1 · 已批准立项，待实施。承接 [v0.6 M3.5](../roadmap-v0.6.md#v06-m35) 与 [Design 78](78-v06-aace-and-product-architecture.md#m35-hosts)。[交付路线](strategy/v06-m35-delivery-roadmap.md)维护依赖与进度，[执行指南](../guides/m35-spark-execution.md)说明首次接手方法。
+2026-12-18 · r2 · 已批准立项，待实施。承接 [v0.6 M3.5](../roadmap-v0.6.md#v06-m35) 与 [Design 78](78-v06-aace-and-product-architecture.md#m35-hosts)。[交付路线](strategy/v06-m35-delivery-roadmap.md)维护依赖与进度，[执行指南](../guides/m35-spark-execution.md)说明首次接手方法。
 
 <a id="scope"></a>
 
@@ -70,6 +70,31 @@ A2R 先核本机生成的 Rust、rustc 及最终 ELF。与 AV 共用普通源和
 - 先验证原生 Iced 窗口和事件，再接受检 AV 与 A2R、独立窗与独立 RQHost。Counter 核键鼠、双实例、重开。Notes 核真实服务、中文、写失败保旧、恢复、重启回读。清单和启动器均要识别架构，OS 不应无条件放开旧包校验。
 - 根据 [C01](../../../auto-os/docs/specs/release/m3-release-app-scope.md) 分两套清单。Spark 逐仓盘点所有 Linux 应用，按产品去重，标明依赖、移植状态、失败负责人和验收入口。优先五款首发，再覆盖编辑、阅读、媒体、系统工具及其他产品。未移植和批准的范围外应用需分列。Spark 的扩面不改变 M3 的首发分母。
 - Spark 负责开发与高频回归。首个真实包、公共 ABI/宿主或窗口协议变化、系统服务或发行包变化时，在 Aunix 提前抽验。每批应用进入集成镜像后按安装态重测，最终由 D06、J02 核版本和回退。
+
+<a id="cross"></a>
+
+### 5.1 提前推进 Spark → Aunix 的应用构建（X1～X4）
+
+2026-12-18 · [X 线四案](strategy/v06-m35-delivery-roadmap.md#cross)在 S0～S2 期间并行推进。首个可用交付是由 Spark 生成并在 x86-64 Aunix 实跑的 Counter 整包。A2R 依赖受检前端、Rust 发射和宿主工具，可以在直接 AC 的 ARM64 发射尚未实现时交付。构建依赖若引用 ace-native，要求所需库能在 ARM64 编译或按既有特性隔离，不能删除受检入口。
+
+#### 构建的三个阶段
+
+| 阶段 | 执行机和输入 | 必须核实的结果 |
+|---|---|---|
+| 生成 | Spark 原生运行 Cargo、rustc、构建脚本、过程宏、`emit-aunix-a2r-app` 和 `prepare_ui980_target` | 核实际 ARM64 程序与采用提交。保存受检工程、主题和模块、服务及发射身份。预编译工具存在时也要验版本 |
+| 编译与链接 | Spark 的 Rust 目标 `x86_64-unknown-linux-gnu`，Zig 目标 `x86_64-linux-gnu.2.42`，X2 的目标依赖 | 核 Cargo 报告的真实 bin 或 cdylib、机器架构、动态解释器、NEEDED、符号版本及运行库。包 ABI 沿用 `x86_64-unknown-linux-gnu.2.42`。不能仅靠目标字符串证明实际兼容 |
+| 安装与执行 | 专用 x86-64 Aunix，普通用户、纯 Wayland、只读包及独立发布清单 | 核受检 A2R 事件和真实服务、数据位置、无现场编译、重开和失败保旧。Nix 包装改写文件后重绑最终身份 |
+
+#### 共享工具与 SDK
+
+1. **X1** 维护一套可复用的目标工具调用，分离宿主与目标子进程环境。Linux 不依赖 Windows 批处理。按目标作用域传递 linker、CC、CXX、AR 及必要的 pkg-config 和链接目录。使用显式选择的 Zig 版本，检查能否生成约定目标。Rust 三元组和 Zig 的 glibc 版本语法分开。保留原 Windows 入口，不默认增加第二套构建器。
+2. **X2** 把目标 SDK 定义为可重建、可搬迁且能验证的目标依赖集。Zig 提供的基础链与额外目标库分别记录。首版从实际链接需要的 OpenSSL 开始，按依赖扩充。核 Nix 来源、头与库对应关系、目标文件格式、内容摘要和实际链接路径。不能把单个 OpenSSL 目录当成完整系统根。开发机的 ARM 头库不得混入。只在合法来源和获准范围使用目标材料。
+3. **X3/X4** 用同一个版本化工具描述和 SDK 描述。构建记录绑定源码和锁、工具身份、目标参数、SDK 摘要、Cargo 特性、产物及发布清单。按架构、运行库、工具指纹、配置和应用隔离缓存。Windows 与 Spark 结果比较真实语义、适用 ABI 和同一组业务预期，不要求跨工具链逐字节相同。
+4. **候选与回退**　每个候选先在独立目录完整装配和核验，再交使用者。编译、链接、验包、切换或任一批次必做项失败时保留前一完整版本。保留首败、原始返回、恢复重试和每个实际执行者。工具、SDK 和发布输入须在归档后可按版本重建，不以其他计划的临时目录为永久依赖。
+
+#### 与其他路线的边界
+
+X3 在具备最小 ARM64 宿主后即可开始实包，不等 S2c 的 ARM 原生安装方案或 S4d 的语言包全部验收。X4 交批量候选与实际业务验证。S4d 消费 X1，继续负责语言、直接 AC、provider 和已有 x86-64 musl 路径。S4e 接 X4，负责发行安装、Nix 包装、版本采用和回退。S2c 仍验 ARM64 开发包。任何一项的结果不得替代另一项目标。发行 ISO 仍由原仓负责。
 
 <a id="delivery"></a>
 
