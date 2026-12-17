@@ -5,10 +5,12 @@
 
 use ace_av::console_host::ConsoleCapture;
 use ace_av_core::abc::encode_abc;
-use ace_av_core::av::{execute, execute_console, CancelFlag, ExecLimits};
+use ace_av_core::av::{
+    execute, execute_console, execute_observed, CancelFlag, ExecLimits, ExecTrace,
+};
 use ace_av_core::contract::{ExecOutcome, Value};
 use ace_av_core::verify_mir;
-use ace_core::source::compile_aggregates_source;
+use ace_core::source::{compile_aggregates_source, compile_language_source};
 
 fn run_ag_outcome(
     src: &str,
@@ -43,6 +45,71 @@ fn run_ag_outcome(
         .map(|a| a.free_events().len())
         .unwrap_or(0);
     Ok((out, live, allocs, frees))
+}
+
+fn run_language_outcome(
+    src: &str,
+    entry_name: &str,
+    caps: &[String],
+    limits: &ExecLimits,
+    cancel: &CancelFlag,
+) -> Result<(ExecOutcome, usize, usize, usize), String> {
+    let compiled = compile_language_source(src, "probe.at", caps).map_err(|ds| {
+        ds.iter()
+            .map(|d| d.render("probe.at", src))
+            .collect::<Vec<_>>()
+            .join("\n")
+    })?;
+    let mir = ace_lowering::lower_checked_auto_language(&compiled.checked, entry_name, 0)
+        .map_err(|e| format!("lower: {e:?}"))?;
+    let _checked = verify_mir(&mir).map_err(|e| format!("verify_mir: {e:?}"))?;
+    let abc = encode_abc(&mir).map_err(|e| format!("encode: {e:?}"))?;
+    let loaded = ace_av_core::abc_verify::verify_abc_bytes(&abc.to_flat(), &mir.owner)
+        .map_err(|e| e.to_string())?;
+    let (out, trace) = execute(&loaded, limits, cancel);
+    let live = trace.arena.as_ref().map(|a| a.live()).unwrap_or(0);
+    let allocs = trace
+        .arena
+        .as_ref()
+        .map(|a| a.alloc_events().len())
+        .unwrap_or(0);
+    let frees = trace
+        .arena
+        .as_ref()
+        .map(|a| a.free_events().len())
+        .unwrap_or(0);
+    Ok((out, live, allocs, frees))
+}
+
+fn run_language_trace(src: &str, entry_name: &str) -> (ExecOutcome, ExecTrace) {
+    let compiled = compile_language_source(src, "probe.at", &[]).expect("compile language source");
+    let mir = ace_lowering::lower_checked_auto_language(&compiled.checked, entry_name, 0)
+        .expect("lower checked language source");
+    let _checked = verify_mir(&mir).expect("verify MIR");
+    let abc = encode_abc(&mir).expect("encode ABC");
+    let loaded =
+        ace_av_core::abc_verify::verify_abc_bytes(&abc.to_flat(), &mir.owner).expect("admit ABC");
+    execute_observed(&loaded, &ExecLimits::default(), &CancelFlag::new(false))
+}
+
+fn expect_language_i32(src: &str, entry_name: &str) -> i32 {
+    let (out, live, allocs, frees) = run_language_outcome(
+        src,
+        entry_name,
+        &[],
+        &ExecLimits::default(),
+        &CancelFlag::new(false),
+    )
+    .expect("compile+lower+verify+execute language source");
+    assert_eq!(live, 0, "language Arena must have 0 live buffers at exit");
+    assert_eq!(allocs, frees, "language Arena allocs must equal frees");
+    match out {
+        ExecOutcome::Success {
+            value: Value::I32(v),
+            ..
+        } => v,
+        other => panic!("expected Success(I32), got {other:?}"),
+    }
 }
 
 fn expect_i32(src: &str, entry_name: &str) -> i32 {
@@ -310,6 +377,228 @@ fn main() int {
 }";
     // 0 + 10 + 10 + (-1) + 1 = 20
     assert_eq!(expect_i32(src, "d_main"), 20);
+}
+
+#[test]
+fn m3_generator_interleaved_instances_keep_caller_payloads_until_final_release() {
+    let helpers = r#"
+fn take_words(value ?List<Str>) List<Str> {
+    return is value {
+        Some(words) -> words,
+        None -> List<Str>.new(),
+    }
+}
+fn words_ended(value ?List<Str>) bool {
+    return is value {
+        Some(words) -> false,
+        None -> true,
+    }
+}
+fn supply(label Str, cleanup List<int>) ~Iter<List<Str>> {
+    try {
+        var row = List<Str>.new()
+        row.push(label.clone())
+        yield row
+    } finally {
+        cleanup.push(99)
+    }
+}
+"#;
+    let mut src = String::from(helpers);
+    src.push_str(
+        r#"
+fn main() int {
+    var clean_a = List<int>.new()
+    var clean_b = List<int>.new()
+    var a = supply("alpha".clone(), clean_a)
+    var b = supply("beta".clone(), clean_b)
+    let held_a = take_words(a.next())
+    let a_value_before = held_a.get(0) == "alpha".clone()
+    let a_clean_before = clean_a.len()
+    let held_b = take_words(b.next())
+    let b_second = b.next()
+    let b_drained = words_ended(b_second)
+    let b_once = clean_b.len() == 1 && clean_b.get(0) == 99
+    let b_third = b.next()
+    let b_stopped = words_ended(b_third)
+    b.close()
+    let b_clean_once = clean_b.len() == 1
+    let held_b_after = held_b.get(0) == "beta".clone()
+    a.close()
+    a.close()
+    let a_once = clean_a.len() == 1 && clean_a.get(0) == 99
+    let held_a_after = held_a.get(0) == "alpha".clone()
+    let a_third = a.next()
+    let a_stopped = words_ended(a_third)
+    var release_marker = List<int>.new()
+    release_marker.push(1)
+    let all_ok = a_value_before && a_clean_before == 0 && b_drained && b_once && b_stopped && b_clean_once && held_b_after && a_once && held_a_after && a_stopped
+    if all_ok { return 42 }
+    return 0
+}
+"#,
+    );
+    let (out, trace) = run_language_trace(&src, "d_main");
+    assert!(
+        matches!(
+            out,
+            ExecOutcome::Success {
+                value: Value::I32(42),
+                ..
+            }
+        ),
+        "two interleaved generators must preserve separate payload and cleanup state: {out:?}"
+    );
+    assert_eq!(trace.frames_remaining, 0, "all call frames release");
+    let arena = trace.arena.expect("arena ledger");
+    assert_eq!(
+        arena.live(),
+        0,
+        "all owned buffers release at the final holder's exit"
+    );
+    let mut allocs: Vec<_> = arena.alloc_events().iter().map(|event| event.id).collect();
+    let mut frees: Vec<_> = arena.free_events().iter().map(|event| event.id).collect();
+    allocs.sort_unstable();
+    frees.sort_unstable();
+    assert_eq!(
+        allocs, frees,
+        "every allocated buffer reports exactly one release"
+    );
+
+    // Separately return each payload from a function whose generators are
+    // already closed. The arena must still report that payload alive until
+    // the host drops the returned ListHandle, and then report its free.
+    let mut hold_src = String::from(helpers);
+    hold_src.push_str(
+        r#"
+fn hold_a() List<Str> {
+    var clean_a = List<int>.new()
+    var clean_b = List<int>.new()
+    var a = supply("alpha".clone(), clean_a)
+    var b = supply("beta".clone(), clean_b)
+    let held_a = take_words(a.next())
+    let held_b = take_words(b.next())
+    if !words_ended(b.next()) { fail("hold: B not drained") }
+    if clean_b.len() != 1 { fail("hold: B cleanup count") }
+    if held_a.get(0) != "alpha".clone() { fail("hold: A unreadable before close") }
+    if held_b.get(0) != "beta".clone() { fail("hold: B payload lost after drain") }
+    a.close()
+    if clean_a.len() != 1 { fail("hold: A cleanup count") }
+    if held_a.get(0) != "alpha".clone() { fail("hold: A payload lost after close") }
+    return held_a
+}
+fn hold_b() List<Str> {
+    var clean_a = List<int>.new()
+    var clean_b = List<int>.new()
+    var a = supply("alpha".clone(), clean_a)
+    var b = supply("beta".clone(), clean_b)
+    let held_a = take_words(a.next())
+    let held_b = take_words(b.next())
+    if !words_ended(b.next()) { fail("hold: B not drained") }
+    a.close()
+    b.close()
+    if clean_b.len() != 1 { fail("hold: B cleanup count") }
+    if held_a.get(0) != "alpha".clone() { fail("hold: A payload lost after close") }
+    return held_b
+}
+"#,
+    );
+    for entry in ["d_hold_a", "d_hold_b"] {
+        let (out, trace) = run_language_trace(&hold_src, entry);
+        let held = match out {
+            ExecOutcome::Success {
+                value: Value::List(list),
+                ..
+            } => list,
+            other => panic!("{entry}: expected a returned List<Str>, got {other:?}"),
+        };
+        let held_id = held.buf_id();
+        assert_eq!(held.len(), 1, "{entry}: expected one retained word");
+        assert_eq!(
+            trace.frames_remaining, 0,
+            "{entry}: generator/call frames release while the result remains caller-owned"
+        );
+        let arena = trace.arena.clone().expect("arena ledger");
+        assert!(
+            arena.live() >= 1,
+            "{entry}: the returned caller-owned payload must still be live"
+        );
+        assert!(
+            !arena.free_events().iter().any(|event| event.id == held_id),
+            "{entry}: the payload must not have been freed by generator close or drain"
+        );
+        drop(held);
+        assert!(
+            arena.free_events().iter().any(|event| event.id == held_id),
+            "{entry}: dropping the final caller handle must report the payload free"
+        );
+        assert_eq!(
+            arena.live(),
+            0,
+            "{entry}: no payload remains live after its final holder drops"
+        );
+    }
+}
+
+#[test]
+fn m3_generator_mutations_expose_wrong_payload_and_reachable_third_advance() {
+    let document = include_str!(
+        "../../../../crates/auto-lang/test/cases/language/14_generators/yield-close.case.ad"
+    );
+    let (_, tail) = document
+        .split_once("\n## Case: 250-payload-owner-early-stop\n")
+        .expect("payload-owner-early-stop case");
+    let (_, source) = tail.split_once("\n```auto\n").expect("Auto source");
+    let source = source.split_once("\n```").expect("source fence").0;
+    assert_eq!(
+        expect_language_i32(source, "d_main"),
+        42,
+        "restored oracle passes"
+    );
+
+    let wrong_text = source.replacen(
+        "first.push(\"first\".clone())",
+        "first.push(\"frist\".clone())",
+        1,
+    );
+    assert_ne!(
+        wrong_text, source,
+        "the mutation must change the yielded text"
+    );
+    assert_eq!(
+        expect_language_i32(&wrong_text, "d_main"),
+        -1,
+        "the original first-element oracle must reject a wrong yielded payload"
+    );
+
+    let without_break = source.replacen("if visits == 2 { break }", "", 1);
+    assert_ne!(
+        without_break, source,
+        "the mutation must remove the early-break guard"
+    );
+    let (out, live, allocs, frees) = run_language_outcome(
+        &without_break,
+        "d_main",
+        &[],
+        &ExecLimits::default(),
+        &CancelFlag::new(false),
+    )
+    .expect("third-advance mutation compiles");
+    assert!(
+        matches!(
+            &out,
+            ExecOutcome::Error { message, .. } if message == "third-next-must-not-run"
+        ),
+        "without the early break, the third advance must reach the guarded fail: {out:?}"
+    );
+    assert_eq!(
+        live, 0,
+        "the third-advance failure still releases all owned buffers"
+    );
+    assert_eq!(
+        allocs, frees,
+        "the third-advance failure leaks no arena buffer"
+    );
 }
 
 #[test]
