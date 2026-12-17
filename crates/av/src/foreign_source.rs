@@ -114,9 +114,10 @@ fn load_library(path: &Path) -> Result<LibHandle, String> {
 fn export_of(
     library: LibHandle,
     name: &str,
-) -> Result<unsafe extern "system" fn() -> isize, String> {
+) -> Result<*const core::ffi::c_void, String> {
     let bytes: Vec<u8> = name.bytes().chain(std::iter::once(0)).collect();
     unsafe { windows_sys::Win32::System::LibraryLoader::GetProcAddress(library, bytes.as_ptr()) }
+        .map(|f| f as *const core::ffi::c_void)
         .ok_or_else(|| format!("export `{name}` missing from the provider DLL"))
 }
 
