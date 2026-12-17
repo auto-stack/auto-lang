@@ -74,6 +74,25 @@ fn stage_modules(root: &Path, modules: &[&str], extra: &[(&str, &str)]) {
 /// The dependency-free batches (V-01/V-02): the plain rustc build path.
 const CORE_MODULES: &[&str] = &["str", "math", "console", "file", "env", "time", "net"];
 
+/// PLAN-1373 V-01: the original env/time/loopback program. The fixed-half
+/// matrix below derives its probes from this exact source, replacing only
+/// the two `clock_ms_*` readings.
+const V02_ENV_TIME_APP: &str = r#"use.rs avrs
+fn main() int {
+    var acc = 0
+    if env_has("AVRS_V02_PROBE") { acc = acc + 1 }
+    acc = acc + env_get_len("AVRS_V02_PROBE")
+    var unset = env_get_len("AVRS_V02_PROBE_UNSET")
+    var clock = clock_open()
+    var lo = clock_ms_lo(clock)
+    var hi = clock_ms_hi(clock)
+    acc = acc + clock_close(clock)
+    if hi > 0 { acc = acc + 10 }
+    acc = acc + net_loopback_echo("A中😀\0") * 100
+    var mismatch = net_loopback_echo("x") * 100
+    return acc * 10 + unset + 203 + mismatch - 100
+}"#;
+
 fn stage(root: &Path, extra: &[(&str, &str)]) {
     let mut names: Vec<String> = std::fs::read_dir(avrs_dir())
         .expect("the avrs stdlib tree exists")
@@ -157,6 +176,63 @@ fn expect_i32(out: ExecOutcome, want: i32, what: &str) {
         } => assert_eq!(v, want, "{what}"),
         other => panic!("{what}: expected Success(I32({want})), got {other:?}"),
     }
+}
+
+/// PLAN-1373 V-01: derive a fixed-half input from the original Auto source
+/// by replacing each provider reading exactly once. The clock open/close,
+/// the actual Auto predicate and all remaining logic stay byte-identical.
+fn fixed_v02_clock_source(lo: i32, hi: i32) -> String {
+    const LOW_READ: &str = "var lo = clock_ms_lo(clock)";
+    const HIGH_READ: &str = "var hi = clock_ms_hi(clock)";
+    assert_eq!(
+        V02_ENV_TIME_APP.matches(LOW_READ).count(),
+        1,
+        "the low-half read must occur exactly once in the source program"
+    );
+    assert_eq!(
+        V02_ENV_TIME_APP.matches(HIGH_READ).count(),
+        1,
+        "the high-half read must occur exactly once in the source program"
+    );
+    let literal = |value: i32| {
+        if value == i32::MIN {
+            "(-2147483647 - 1)".to_string()
+        } else {
+            value.to_string()
+        }
+    };
+    V02_ENV_TIME_APP
+        .replacen(LOW_READ, &format!("var lo = {}", literal(lo)), 1)
+        .replacen(HIGH_READ, &format!("var hi = {}", literal(hi)), 1)
+}
+
+fn record_clock_probe(
+    failures: &mut Vec<String>,
+    label: &str,
+    lo: i32,
+    hi: i32,
+    outcome: ExecOutcome,
+    expected: i32,
+    elapsed: std::time::Duration,
+) {
+    let detail = format!("{outcome:?}");
+    let matched =
+        matches!(outcome, ExecOutcome::Success { value: Value::I32(v), .. } if v == expected);
+    let reconstructed = ((hi as u32 as u64) << 32) | (lo as u32 as u64);
+    eprintln!(
+        "[PLAN-1373] {label} lo={lo} hi={hi} reconstructed_ms={reconstructed} expected_exit={expected} elapsed_s={:.6} pass={matched}",
+        elapsed.as_secs_f64()
+    );
+    if !matched {
+        failures.push(format!(
+            "{label} lo={lo} hi={hi}: expected {expected}, got {detail}"
+        ));
+    }
+    assert!(
+        elapsed.as_secs_f64() <= 10.0,
+        "PLAN-1373 fixed clock probe {label} lo={lo} hi={hi} took {:.3}s (>10s new-case limit)",
+        elapsed.as_secs_f64()
+    );
 }
 
 /// V-01: the core batch really runs. byte_len("A中😀\0") = 9 by UTF-8
@@ -377,26 +453,65 @@ fn v02_avrs_env_time_and_loopback() {
     let (mut session, _) =
         open_assembled_rs_stdlib_session(&root, "app::main", &mut rs_ctx(), 1)
             .expect("the avrs stdlib session opens");
-    let app = r#"use.rs avrs
-fn main() int {
-    var acc = 0
-    if env_has("AVRS_V02_PROBE") { acc = acc + 1 }
-    acc = acc + env_get_len("AVRS_V02_PROBE")
-    var unset = env_get_len("AVRS_V02_PROBE_UNSET")
-    var clock = clock_open()
-    var lo = clock_ms_lo(clock)
-    var hi = clock_ms_hi(clock)
-    acc = acc + clock_close(clock)
-    if lo > 0 { if hi > 0 { acc = acc + 10 } }
-    acc = acc + net_loopback_echo("A中😀\0") * 100
-    var mismatch = net_loopback_echo("x") * 100
-    return acc * 10 + unset + 203 + mismatch - 100
-}"#;
     // env: has(+1) + len(3) = 4; close 0; clock plausible +10;
     // loopback exact "A中😀\0" = 9 bytes -> +900; mismatch leg "x" = 1
     // byte echo (exact) -> +100 on the mismatch slot; unset -203 +203.
     // acc = 4 + 10 + 900 = 914; return 914*10 + 0 + (100 - 100) = 9140.
-    expect_i32(run_avrs_app(app, &mut session), 9140, "env/time/loopback face");
+    let mut clock_failures = Vec::new();
+    let real_out = run_avrs_app(V02_ENV_TIME_APP, &mut session);
+    let real_ok = matches!(
+        &real_out,
+        ExecOutcome::Success {
+            value: Value::I32(9140),
+            ..
+        }
+    );
+    if !real_ok {
+        clock_failures.push(format!("real clock: expected 9140, got {real_out:?}"));
+    }
+    for (lo, expected_ms) in [
+        (0i32, 4_294_967_296u64),
+        (1, 4_294_967_297),
+        (i32::MAX, 6_442_450_943),
+        (i32::MIN, 6_442_450_944),
+        (-1, 8_589_934_591),
+    ] {
+        assert_eq!(
+            ((1u32 as u64) << 32) | (lo as u32 as u64),
+            expected_ms,
+            "Rust bit reconstruction of hi=1 lo={lo}"
+        );
+        let source = fixed_v02_clock_source(lo, 1);
+        let started = std::time::Instant::now();
+        let outcome = run_avrs_app(&source, &mut session);
+        record_clock_probe(
+            &mut clock_failures,
+            "valid hi=1",
+            lo,
+            1,
+            outcome,
+            9140,
+            started.elapsed(),
+        );
+    }
+    for (lo, hi) in [(0, 0), (1, 0), (-1, 0), (0, -1), (i32::MIN, -1)] {
+        let source = fixed_v02_clock_source(lo, hi);
+        let started = std::time::Instant::now();
+        let outcome = run_avrs_app(&source, &mut session);
+        record_clock_probe(
+            &mut clock_failures,
+            "invalid high",
+            lo,
+            hi,
+            outcome,
+            9040,
+            started.elapsed(),
+        );
+    }
+    assert!(
+        clock_failures.is_empty(),
+        "PLAN-1373 V-01 avrs_stdlib_1114 fixed clock mismatches: {clock_failures:#?}"
+    );
     std::env::remove_var("AVRS_V02_PROBE");
 }
 
