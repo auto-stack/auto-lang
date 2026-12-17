@@ -39,7 +39,7 @@ AutoDown 多文件 Case、Rust、Auto 包绑定、标准库装配、AV / AC / A2
 
 ## 4. 需求分析与背景调查
 
-依据 [Design 78 §9](../design/78-v06-aace-and-product-architecture.md#m3-wave3-language)、[M3 W3 总表](../design/strategy/v06-m3-delivery-roadmap.md#wave-3)、[A07a 分工](../design/strategy/v06-m3-wave3-language.md#a07a)、[仓库概览](../specs/overview.md)和[语言矩阵](../specs/auto-test-case/language-feature-matrix.md) LFM-03、07、16。专项合同见 [language-parity](../specs/auto-av/language-parity.md)、[feature-organized-corpus](../specs/auto-test-case/feature-organized-corpus.md)、[m2-stdlib-data](../specs/ace-migration/m2-stdlib-data.md)、[array-slices](../specs/auto-semantics/array-slices.md)。
+依据 [Design 78 §9](../../design/78-v06-aace-and-product-architecture.md#m3-wave3-language)、[M3 W3 总表](../../design/strategy/v06-m3-delivery-roadmap.md#wave-3)、[A07a 分工](../../design/strategy/v06-m3-wave3-language.md#a07a)、[仓库概览](../../specs/overview.md)和[语言矩阵](../../specs/auto-test-case/language-feature-matrix.md) LFM-03、07、16。专项合同见 [language-parity](../../specs/auto-av/language-parity.md)、[feature-organized-corpus](../../specs/auto-test-case/feature-organized-corpus.md)、[m2-stdlib-data](../../specs/ace-migration/m2-stdlib-data.md)、[array-slices](../../specs/auto-semantics/array-slices.md)。
 
 取材于本仓 `fe9e44d049`，已含 A01、A04、A05 和 Q1。`11_modules/imports-globals.case.ad` 有 23 例。`D-1347-01` 同时记录不同元素类型 List 的跨单元暴露与 byte 字面量推导。`D-1347-02` 记录四端 `source.module-private`，但 `stdlib/ace/std/json_auto.at` 已有 `pub spec JsonEncodable`，`AUTO_JSON_NAMES` 及 `Faces::Auto` 的 `Target::Spec` 路径也已存在。1361 记录 A2R 组全过，须查当前原 Case 的独立终态。
 
@@ -53,11 +53,11 @@ AutoDown 多文件 Case、Rust、Auto 包绑定、标准库装配、AV / AC / A2
 2. 从两个显式带类型的参数开始，单文件、跨单元、单一暴露和双暴露逐步改变一个因子。另把推断的 int 列表、显式 byte 数据、切片视图及两种数组拼写分开。依据元素合同判定合法项，禁止去掉元素检查或整体隐式转换。
 3. 对原 `av.parity.1124.json-csv-packages` 保存完整作者输入与装配来源，沿 `auto_json_source`、导出表、`Target::Spec` 和 schema 合成逐层核。若已恢复，查明版本、路径或工具差异，补最小回归和债务依据。仍失败则只修归属层。以同名用户私有 spec 反证硬编码放行。
 
-**路线交接**　交付可复现包键、清单与各自哈希。`D-1347-01` 的子问题分别记结论，`D-1347-02` 仅在四端原检查逐项取得证据后再关闭，Gen1 的 `module-missing` 交 A09。合入后更新 [W3 语言排期](../design/strategy/v06-m3-wave3-language.md#a07a) 和总表链接。
+**路线交接**　交付可复现包键、清单与各自哈希。`D-1347-01` 的子问题分别记结论，`D-1347-02` 仅在四端原检查逐项取得证据后再关闭，Gen1 的 `module-missing` 交 A09。合入后更新 [W3 语言排期](../../design/strategy/v06-m3-wave3-language.md#a07a) 和总表链接。
 
 ### 5.1 在途执行提示（沿用 r1 的 T、V、AC）
 
-先对照本计划 §8、§9 与专树实际输出，已交接的输入可继续使用。以下按根因分工，不改变既有验收条件。§6 的示例演示 AV，**A2PY 使用 `--check a2py`**。四端重放及部分选择的退出码见[执行指南](../guides/m3-wave3-language-execution.md#case)。
+先对照本计划 §8、§9 与专树实际输出，已交接的输入可继续使用。以下按根因分工，不改变既有验收条件。§6 的示例演示 AV，**A2PY 使用 `--check a2py`**。四端重放及部分选择的退出码见[执行指南](../../guides/m3-wave3-language-execution.md#case)。
 
 **T-01 · 先交两个能被下游复用的小样本。** 在 `crates/av/tests/cases/module_packages_960.rs` 从 `input`、`four_end_inputs`、`packages_960_isolation_rejections_and_repair` 找多文件输入和修复后重编的写法。第一份给 1364、1367，列出入口、每个虚拟文件的包名、模块名、版本、别名及预期。第二份给 1368，保留 `av.parity.1124.json-csv-packages` 的 `main.at` 与 `model.at`、原 recipe、首条诊断或实跑值。交接可写在 §9，不需要复制整套源码。
 
@@ -128,7 +128,7 @@ if ($LASTEXITCODE -ne 0) { throw "record seed failure before continuing" }
 cargo t @groups --run-prepared "$P/prepare/prepared.json" --out "$P/verify"
 ```
 
-**职责组**　`cargo t ace-source ace-semantics ace-av`。动共享降层另验 `ace-lowering ace-native ace-a2x`，装配改动补 `ace-stdlib`。A2PY 仅为四端旧债和实际共享影响附加。具体命令按 [固定组清单](../../scripts/test-groups.toml) 取并集。开发先跑反例及受影响完整组，复审定向核实，合入前在冻结提交验证并集。批量窗口与其他 Agent 错开。
+**职责组**　`cargo t ace-source ace-semantics ace-av`。动共享降层另验 `ace-lowering ace-native ace-a2x`，装配改动补 `ace-stdlib`。A2PY 仅为四端旧债和实际共享影响附加。具体命令按 [固定组清单](../../../scripts/test-groups.toml) 取并集。开发先跑反例及受影响完整组，复审定向核实，合入前在冻结提交验证并集。批量窗口与其他 Agent 错开。
 
 按修改前后各自对应的清单核对 Case、check、recipe、源码和预期哈希。核对每组 `report.json` 与驱动 `results.json`，AV、直接 AC 与 A2R 各自证明结果和拒绝，A2R 成功例需真实 rustc 和产物输出。未执行和跳过单列，首次失败与隔离重放并存。保留原样本、预算和平台条件。分别记录发现、执行、排除数与准备、发现、运行、清理和总耗时。
 
@@ -154,7 +154,7 @@ cargo t @groups --run-prepared "$P/prepare/prepared.json" --out "$P/verify"
 
 ### §7/§8/§9 验证与交接摘要
 
-- **包键与可见性修复（交 PLAN-1364 / 1367）**：`unit_key("one","values") = "one::values"`、`unit_key("two","values") = "two::values"`、`fn_symbol("one","values","val","app::main") = "p3_onem6_values_val"`、`fn_symbol("two","values","val","app::main") = "p3_twom6_values_val"`。修复 [binding.rs](../../crates/core/src/source/packages/binding.rs)`::public_target` 经别名间接重导出私有声明的归因顺序依赖（`blame_owner`/`blame_span`/`is_reexport` 统一定位于重导出方 `source.module-reexport-private`），并删除原第 2515 行死代码 `Target::Spec` 硬编码旁路。
+- **包键与可见性修复（交 PLAN-1364 / 1367）**：`unit_key("one","values") = "one::values"`、`unit_key("two","values") = "two::values"`、`fn_symbol("one","values","val","app::main") = "p3_onem6_values_val"`、`fn_symbol("two","values","val","app::main") = "p3_twom6_values_val"`。修复 [binding.rs](../../../crates/core/src/source/packages/binding.rs)`::public_target` 经别名间接重导出私有声明的归因顺序依赖（`blame_owner`/`blame_span`/`is_reexport` 统一定位于重导出方 `source.module-reexport-private`），并删除原第 2515 行死代码 `Target::Spec` 硬编码旁路。
 - **`D-1347-01`（V-03）分项结论**：(a) 被调单元同时暴露 `List<int>`/`List<byte>`、`[]int`/`[]byte` 与 `Slice<int>`/`Slice<byte>` 参数在单调与双调下均正常绑定与执行（`plan1366_d1347_01_repro_dual_int_and_byte_list_exports`）；(b) 复现 `var bs []byte = [1, 2]` 在 `resolve.rs` 非空 `plain_array` 分支忽略 `ann` 导致局部与字面量误标 `List<int>` 并在传参报 `Verify:source.type-mismatch`；修改 `resolve.rs`（`Stmt::Let` `plain_array` / `expr_with_context` / `resolve_array_literal` / `array_push`）尊重显式 `List<T>`/`[]T` 注解且保留无注解 `[1, 2]` 为 `List<int>`，修改 `typecheck.rs::expect_vt`（`describe_vt`）区分元素类型渲染 `expected list<u8>, found list<i32>`，并同步修正 `plan1347_readonly_slices.rs:81`、`plan1347_readonly_slices_runtime.rs:110` 遗留缺 `.to(int)` 的测试返回值。
 - **`D-1347-02`（V-04/05）分项结论**：`av.parity.1124.json-csv-packages`（source hash `45f9e8e4edfd`）在四端均已通过（历史根因为 `adca939265` 启用 `d.specs` 可见性时 `stdlib/ace/std/json_auto.at` 暂为私有的 `spec JsonEncodable`，`05755ba025` 已加 `pub`）；本计划移除 `Target::Spec` 旁路并锁定单文件、原包、最小公开包、去 `pub` 与用户私有同名 `spec` 负控，复跑四端 `verify-seed-*` 全 pass（`av` `1477ms`、`ac` `2684ms`、`a2r` `1412ms` 含 `a2x_lang_run.exe`、`a2py` `2106ms`）。
 - **冻结测试并集（`D:/autostack/plan-artifacts/plan-1366`，`prepare-final` `2219.95s`、`verify-final` `1219.09s`）**：
@@ -174,9 +174,11 @@ cargo t @groups --run-prepared "$P/prepare/prepared.json" --out "$P/verify"
 
 2026-12-16 · stage: new · PLAN-1366 r1 · outcome: pass · next: work（确认实施后从 T-01 开始）。本次只核对计划依据、源文件、固定组与依赖。未执行产品测试，独立终审待办。
 
-2026-12-17 · stage: review · PLAN-1366 · outcome: pass · next: merge。独立核对 `plan-1366-dev` 6 个改动文件：未修改 `23_stdlib/`，无新增编译告警或旁路；V-01..V-05 均具正反实证；`SD-01`（[language-feature-matrix.md](../specs/auto-test-case/language-feature-matrix.md)）、`SD-02`（[language-parity.md](../specs/auto-av/language-parity.md)）及 [KNOWN-DEBT-AND-RISKS.md](KNOWN-DEBT-AND-RISKS.md)（`D-1347-01`/`D-1347-02` CLOSED）已逐项对齐。7 项 `ace-av` `<10s` 壁钟失败与 2 项 AV PyTorch 准备壁钟错误均已具名隔离重放通过，未作隐蔽豁免。
+2026-12-17 · stage: review · PLAN-1366 · outcome: pass · next: merge。独立核对 `plan-1366-dev` 6 个改动文件：未修改 `23_stdlib/`，无新增编译告警或旁路；V-01..V-05 均具正反实证；`SD-01`（[language-feature-matrix.md](../../specs/auto-test-case/language-feature-matrix.md)）、`SD-02`（[language-parity.md](../../specs/auto-av/language-parity.md)）及 [KNOWN-DEBT-AND-RISKS.md](../KNOWN-DEBT-AND-RISKS.md)（`D-1347-01`/`D-1347-02` CLOSED）已逐项对齐。7 项 `ace-av` `<10s` 壁钟失败与 2 项 AV PyTorch 准备壁钟错误均已具名隔离重放通过，未作隐蔽豁免。
 
 2026-12-17 · stage: merge · PLAN-1366 · outcome: merged & archived。代码提交 `52bf4d40bf12af711a716c8de16f217aecb407a7`，合入提交 `13806d3e0fa3bdc45755bd5b75526047c0648ed5`。收尾路径对账：除专属工作树 `D:/autostack/.wt/lang-1366/{auto-lang,auto-down}`（`wt-guard.ps1` `clean` 后删除）及唯一暂存区 `D:/autostack/plan-artifacts/plan-1366`（共 `11457` 个文件 / `1794531383` 字节，已整体删除并刷新 `.retention/policy.json`）外，无外部散落输出目录。
+
+2026-12-17 · stage: merge closeout · PLAN-1366 · outcome: links repaired。归档后复核发现计划正文 `16` 处本地相对链接仍按 `docs/plans/` 旧深度解析，且 [v06-m3-wave3.md](../../design/strategy/v06-m3-wave3.md) 的语言线分工行仍指向旧活动路径。本次仅修计划内 `design/specs/guides/scripts/crates/KNOWN-DEBT` 相对链接及该路线图链接；复核计划内全部本地链接可解析、全仓 `8` 处指向 1366 归档文件的反向链接均可达，不改实现、测试、规范内容或 `archived` 状态。
 
 ## 10. 待澄清事项
 
