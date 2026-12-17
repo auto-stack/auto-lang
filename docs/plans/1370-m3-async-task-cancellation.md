@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1370
-status: executing
+status: execution_done
 feature_name: M3 W4 A08a · 异步任务、捕获与取消恢复
 author: [Codex]
 created_at: 2026-12-17
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-av, auto-ac, auto-a2r, auto-test-case]
-current_step: 0
+current_step: 5
 total_steps: 7
 ---
 
@@ -116,11 +116,11 @@ Invoke-M3LanguageProbe 'legacy.cookbook.asynchronous.002_timeout' av
 
 预定 `plan-1370-dev`，按仓内分组布局使用 `D:/autostack/.wt/lang-1370/auto-lang` 或宿主已关联的本案专树，已有树不重复创建。主检出更新本文件。登记 `D:/autostack/plan-artifacts/plan-1370/`，任务系统如有则沿用下列 ID。
 
-- [ ] T-01 · work · 从 1090 两个原例取得 V-01 轨迹与三端适用表（AC-01）。
-- [ ] T-02 · work · 接 T-01，在 plan1090_tasks_actors.rs 完成 A/B/C 与资源断言，必要时修调度，交 1374（V-02，AC-01）。
-- [ ] T-03 · work · 接 T-01，构造泛型与借用两对近邻，补 17_async 与真实产物验证（V-03，AC-02）。
-- [ ] T-04 · work · 接 T-02，复验预算、控制台失败、重复回复及 1361 负控（V-04、05，AC-02）。
-- [ ] T-05 · work · 接 T-03、04，核 timeout 与三端差集、受影响组及 1375 交接（V-05，AC-03）。
+- [x] T-01 · work · 从 1090 两个原例取得 V-01 轨迹与三端适用表（AC-01）。[✅ 2026-12-17：`wait_resumes_only_after_another_ready_chain_runs` PASS（before/other/after/42，parked/woken 1/1，case 0.063s）；原 `cancellation_while_awaiting_clears_the_owned_capture` PASS（Cancelled、1/0、alloc>0、live=0，0.053s）；原 43 例台账 AV43 / AC24+19S / A2R41+2未声明，新 47 例见 T-05。]
+- [x] T-02 · work · 接 T-01，在 plan1090_tasks_actors.rs 完成 A/B/C 与资源断言，必要时修调度，交 1374（V-02，AC-01）。[✅ 2026-12-17：`plan1370_cancel_then_recover` PASS（0.095s）：B 在任务输出后独立置位取消，Cancelled、parked/woken 1/0、alloc>0/live0；清缓冲后 C 用新未取消标志成功，stdout 与文本分配回到 A 基线，A/B 标志互不改写，无产品代码改动；仅证明同模块跨执行复用，不声称同调度会话隔离。1374 交接：触发点=owned-capture 的 stdout 写入，计数 parked/woken=1/0 canc、1/1 正常，清理 live=0。]
+- [x] T-03 · work · 接 T-01，构造泛型与借用两对近邻，补 17_async 与真实产物验证（V-03，AC-02）。[✅ 2026-12-17：`plan1370_generic_async_body_observes_changed_values_and_instances`（AV `42\n40\n2\n45\n`，实参各一次，parked/woken 1/1，0.074s）、`plan1370_generic_async_limits_are_named_before_execution`（缺第二约束 `source.instances-bound`；直接泛型异步声明 `source.closure-capture-unsupported`，0.077s）、`plan1370_sync_borrow_before_wait_recovers_and_async_capture_rejects`（合法同步借用 42、live0；跨异步捕获 `verify.closure-borrow-escape`+`verify.closure-borrow-synchronous`，0.076s）；17_async 增 440–470 四例，AV/A2R 全 PASS，direct AC 两未来例 D-1144-01 SKIP、其余 PASS，全部真实三端复核 PASS。]
+- [x] T-04 · work · 接 T-02，复验预算、控制台失败、重复回复及 1361 负控（V-04、05，AC-02）。[✅ 2026-12-17：`budget_exhaustion_after_a_park_keeps_its_own_outcome` PASS 0.054s、`console_failure_while_awaiting_remains_a_host_failure` PASS 0.053s；`ace-native::scheduler_duplicate_reply_never_resurrects_the_future` PASS 0.577s；`ace-a2x` plan1361 V01–V05 全 PASS（v03 2.410s、v04 2.282s、v05 6.150s，v01 0.872s、v02 1.585s）；`case-ace-m2-scheduler-968` 直接运行 11/11 PASS。]
+- [x] T-05 · work · 接 T-03、04，核 timeout 与三端差集、受影响组及 1375 交接（V-05，AC-03）。[✅ 2026-12-17：AV timeout `PASS 1420ms`，`stdout_b64=UmVzdWx0OiA4OQo=`（`Result: 89\n`）、channel unit；A2R 仍不声明该行并单列。47 例台账 AV47 / AC26+21S / A2R45（2 未声明）/ A2PY43；三端 parity 冻结组 AV 752 / AC 635 / A2R 669 全 PASS（348 SKIP，0 FAIL）。`ace-av` 全组 2607 run：2602 PASS / 5 FAIL / 35 skipped，5 项均功能 PASS 后并发负载超 10s 墙钟，五项隔离重放全 PASS（0.380–0.955s）；`ace-a2x`、`ace-native` 定向 PASS；完整首败、重放与仍待合并的最终组见 §9 与 1375 交接。`D-1145-06`/`D-1148-01` 已按冻结 AV 全绿关闭。]
 - [ ] T-06 · review · 接 T-01～05。独立核原始输入、实际路径、反例与每项 AC，按 §7 的 AC-04 专查易误判处。记录遗漏、未解项、格式和告警、SD 范围及复审提交。有缺口退回对应任务。
 - [ ] T-07 · merge · 接 T-06。按 AC-05 验冻结并集与交接，核主线采用身份、规范、归档和链接，按 AGENTS 处理材料、登记、守卫扫描与专树。按批量台账核是否到期，单实例错开其他 Agent。本案为十号交付点，核 W3 里程碑覆盖范围，不能用本案定向组替代批次。
 
@@ -135,6 +135,12 @@ Invoke-M3LanguageProbe 'legacy.cookbook.asynchronous.002_timeout' av
 已得证据（详细原报告均在上述 scratch）：T-01 基线 V-01 `wait_resumes_only_after_another_ready_chain_runs` PASS（1 executed，case `0.063s`；before/other/after/42，parked/woken 1/1）；原 `cancellation_while_awaiting_clears_the_owned_capture` PASS（`0.053s`，Cancelled、1/0、alloc>0、live=0）。原 43 例适用表 AV 43 / AC 24+19SKIP / A2R 41+2未声明；加 4 例后 `identity-inventory-final.json`：AV 47 RUN / AC 26 RUN+21 SKIP / A2R 45 RUN+2 未声明（`typed-handle-return`、`timeout`）/ A2PY 43 RUN（新增四例未声明 A2PY腿）。T-02/T-03 工作树聚焦 `plan1370_` 4 测试全 PASS（case 0.095/0.074/0.076/0.077s；driver 19.307s，exec 8.67s；prep 18.633s）。T-04 定向 `budget_exhaustion_after_a_park_keeps_its_own_outcome` PASS（1，0.054s，driver 13.103s）、`console_failure_while_awaiting_remains_a_host_failure` PASS（1，0.053s，driver 14.468s）；`ace-native` duplicate 与 `ace-a2x` 1361 V03–V05 及 `case-ace-m2-scheduler-968` 待跑。
 
 三端 `case-av-language-parity case-ac-language-parity case-a2r-language-parity` 在最终代码内容上 PASS：AV `752 PASS / 348 SKIP / 0 FAIL`、AC `635 PASS / 348 SKIP / 0 FAIL`、A2R `669 PASS / 348 SKIP / 0 FAIL`（prepare `14.176s`；driver `406.548s`；三调用各 `155.958/139.140/107.648s`）。新 1370 用例在 AV 全 PASS；AC 440/460 按 D-1144-01 具名 SKIP，450/470 RUN PASS；A2R 440/450/460/470 RUN PASS（460 仍 `backend/a2x.unsupported-op`，470 `verify/verify.closure-borrow-escape`）。逾期/首败保留：`ace-av` 全组在并发 lang-1371/1373 构建负载下 `2607 run: 2602 PASS / 5 FAIL / 35 skipped`（driver 391.498s），5 失败均为功能 PASS 后超 10s 自测墙钟：`sync_cancel_1230_v01` 18.867s、v02 20.615s、`storage_io_1220_v02` 30.209s、v01 31.856s、`stdlib_matrix_audit_1235_v01` 44.059s；待安静窗口隔离重放并保留首败。T-05 timeout、`ace-native`、`ace-a2x`、`case-ace-m2-scheduler-968`、独立复审与合并待办。
+
+2026-12-17 · stage: work · PLAN-1370 r1 · outcome: work-owned AC-01..AC-03 pass · next: review（T-06）· worktree `D:/autostack/.wt/lang-1370/auto-lang` / branch `plan-1370-dev` / base `f47feff871` / HEAD `a77fc1ec61`（实现测试 `d73ff06add`；无产品代码改动；auto-down sibling read-only `48cd962`）· tasks T-01..T-05 marked。提交相对基面仅 5 文件：`plan1090_tasks_actors.rs` +328/-2（4 新测）、`17_async/tasks-actors.case.ad` +224（43→47 例）、两 SD 规范与 KNOWN-DEBT。`rustfmt --check` 0；`git -c core.whitespace=cr-at-eol diff --check` 0；新增测试无调试残留、无 `#ignore` 放宽；SD-01 [language-parity](../specs/auto-av/language-parity.md) 新增 PLAN-1370 段，SD-02 [language-feature-matrix](../specs/auto-test-case/language-feature-matrix.md) LFM-14 更新为 AV 47 / AC 26+21S / A2R 45（2 未声明；A2PY 43），债务行与 `D-1145-06`/`D-1148-01` 关闭。
+
+**本轮实测**（prep/total 分开；执行 meter 未单列 discovery/cleanup 时以 driver wall 为准；证据根 `D:/autostack/plan-artifacts/plan-1370/auto-lang/before-01`）：① 基线 V-01/V-02 聚焦：`wait_resumes_only_after_another_ready_chain_runs` 1/1 PASS（case 0.063s）、原 `cancellation_while_awaiting_clears_the_owned_capture` 1/1 PASS（0.053s）；首轮冷 prep `ace-av` 925.977s，driver 14.083/14.302s。② 新 `plan1370_` 4 测 PASS 4/4（generic-body 0.074s、borrow-boundary 0.076s、generic-limits 0.077s、cancel-recover 0.095s）；prep 18.633s，driver 19.307s，exec 8.670s。③ V-04 定向：budget 1/1 PASS 0.054s（driver 13.103s）、console 1/1 PASS 0.053s（14.468s）；`ace-native` duplicate-reply 1/1 PASS 0.577s（prep 25.211s，driver 34.324s）；`ace-a2x` plan1361 V01–V05 5/5 PASS（0.872/1.585/2.410/2.282/6.150s；prep 50.184s，driver 44.643s）。④ `case-ace-m2-scheduler-968` standalone `auto-case run` 绑定 prepared `case-parent`：**11/11 PASS**，wall 1.455s（`sched968-direct`）；固定 `--run-prepared` 子集报 `PREPARATION_REQUIRED: missing or ambiguous case-parent`（该 suite-group 无 target/tools，driver 未绑定，未手改 manifest/脚本；完整三端+集成尝试见下）。⑤ 三端 parity 全组（工作树代码内容同 `d73ff06add`，提交前）PASS：AV **752 PASS** / 348 SKIP、AC **635 PASS** / 348 SKIP、A2R **669 PASS** / 348 SKIP，每行 0 FAIL/0 ERROR（3100 checks，prepare 14.176s，driver 406.548s，exec meter 144.260/119.177/86.031s；新 1370 案例 AV 1.075/0.989/0.928/0.936s、A2R 0.947/0.035/0.031/0.046s、AC 450/470 0.221/0.225s）。⑥ `ace-av` 全组（提交后）：**首败** FAIL，2607 run / 2602 PASS / 5 FAIL / 35 skipped / 1 excluded，driver 391.498s；5 项均先打印功能 PASS 再因并发负载超 10s 自测墙钟（sync_cancel_v01 18.867s、v02 20.615s、storage_io_v02 30.209s、v01 31.856s、stdlib_matrix_v01 44.059s；同时有 lang-1371/1373 构建）。安静窗口逐项隔离重放全部 PASS：0.380/0.460/0.576/0.440/0.955s（driver 13.3–13.7s 各自）；未重跑整组。⑦ timeout 原例：AV `PASS 1420ms`，`stdout_b64=UmVzdWx0OiA4OQo=`（`Result: 89\n`）、channel unit、outcome success；A2R 仍缺声明不计入，A2R 45=47-2 undeclared。新例 `D-1144-01` AC SKIP 两行及 A2R `a2x.unsupported-op`/`verify.closure-borrow-escape` 均按声明能力，不冒充三端成功。
+
+**合并交接与剩余门（T-06/T-07）**：本工作记录的冻结并集在并入 master 后还需由 merge 在最终提交上重跑，至少 `case-av-language-parity case-ac-language-parity case-a2r-language-parity`（并集含 4 个新 1370 案例、`D-1145-06` 原例与 `D-1148-01` 同例）以及 `ace-av`/`ace-native`/`ace-a2x` 的受影响定向+已留首败重放；`case-ace-m2-scheduler-968` 已以直接 suite 11/11 取证，固定包装缺 case-parent 绑定为既有 driver 限制，不在本案改脚本。给 1374：挂起点=owned-capture 的 stdout 写入后取消，parked/woken=1/0、Cancelled、live=0；正常挂起/唤醒=1/1、Result 42；重试 C 文本与 A 等基线。给 1375：tasks-actors 47 例（AV47/AC26+21S/A2R45=2未声明/A2PY43），新增 4 例及 D-1145-06/D-1148-01 AV timeout 单例+全组复绿实证；`23_actor` 等仍属后续。批量台账待 T-07 在主线单实例核到十号门（1370）后跑全量并记录，不能用定向组替代。
 
 ## 10. 待澄清事项
 
