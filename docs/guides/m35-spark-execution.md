@@ -1,6 +1,6 @@
 # M3.5 · Spark 计划执行指南
 
-供 [首批计划](../design/strategy/v06-m35-delivery-roadmap.md#first)、[X0 三机部署](#transfer) 与 [X1～X4](#cross) 使用。下列命令是待验证入口。用户本轮只批准规划。接到具体实施分派后再按当前仓规则执行。
+供 [首批计划](../design/strategy/v06-m35-delivery-roadmap.md#first)、[X0 三机部署](#transfer) 与 [X1～X4](#cross) 使用。开始前先看[按机器分派表](../design/strategy/v06-m35-delivery-roadmap.md#dispatch)，确定主开发机、依赖和独占时段。下列命令是待验证入口。用户本轮只批准规划。接到具体实施分派后再按当前仓规则执行。
 
 ## 1. 接手单案
 
