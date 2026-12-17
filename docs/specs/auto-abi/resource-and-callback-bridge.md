@@ -91,6 +91,46 @@ handle 与同步 per-call callback 接到双真实消费者（native/A2C）。�
   固定 `hi=1` 的 `lo` 位型（0、1、2147483647、-2147483648、-1），保留真实
   provider、`clock_close` 和后继逻辑，并拒绝 `(0,0)` 与负高字。
 
+## PLAN-1374 异步完成、取消与迟到回收边界（2026-12-18）
+
+在 Win64 x64 上按受控 provider 屏障复验 1310/1311 的完成、取消、超时与迟到
+回收。等待者结束和外部最后一次访问是两件事，不能用一个 `Released` 事件代替
+全部资源回收。
+
+- **AV（`ForeignSession::execute` → `foreign_exec::call_dynamic` async 分支）**：
+  `register_async_wait` 同时分配登记 ID、`CompletionPorts` port 与 waiter。提交
+  返回 0 后，宿主 `CancelFlag`/墙钟唤醒等待方时会设置 `waiter.cancel_flag` 并
+  调用 `ports.cancel(port)`；事件流立即记录 `Cancelled`、`Released`，但
+  `ASYNC_WAIT_REGISTRY` 条目、waiter 与 cancel flag 仍由登记表持有，直到外部调用
+  `async_done_trampoline`。trampoline 先取出登记 ID，再用 `ports.complete` 对迟到
+  值记录 `LateDropped`；不写结果、不唤醒已经离开的等待方。trampoline 是最后一次
+  外部访问，完成端口记录终态后回收该 port 记录，避免长生命周期会话中的已释放
+  tombstone 无限累积。只有干净提交拒绝
+  （provider 返回非零且未受理）由调用方 `cancel_async_wait`/`retire` 立即回收
+  登记与 port；已受理后的失败/取消不得提前移除登记表项。
+- **AC 直接 PE（`ace-native` 生成 `ace_async_port_*` + `collections-runtime` Win64
+  SRWLOCK/CV，256 槽）**：`ace_async_port_cancel`/`wait` 超时把槽置 `CANCELLED`、
+  置 cancel flag；`wait(..., 15ms)` 返回 `-2147483641`。槽在外部迟到
+  `ace_async_port_complete` 到达前保持占用，迟到回调使槽回到 `FREE` 并增加
+  `late_dropped`。`abort_submit` 只用于未受理提交，立即置 `FREE`；旧 generation
+  的 `ctx` 不能完成复用后的新请求。`complete` 先发布时，后续 `cancel` 不覆盖成功。
+- **A2R/A2C 一次性原始上下文**：A2R 生成桥的 `done_cb` 对 `Arc<State>` 原始强引用
+  消费一次；A2C 生成桥使用调用栈上的 `a2x_async_slot`。两者只在已受理后调用一次
+  完成通知；对同一原始上下文再次解引用不是合同允许的故障注入，重复完成测试只
+  通过安全的 token/登记表/受控 trampoline 做。提交非零时 A2R 丢弃未移交原始引用、
+  A2C `ace_foreign_fail` 终止；受理后非零完成在提交写回前走宿主失败/陷阱，不成为
+  语言级业务 `catch`。
+- **C 声明侧**：`form=fallible ret=i32 errors=... async=true` 的 ABI 没有同步
+  `int32_t* out` 参数（终态由完成回调携带）；头文件只声明显式参数，C importer
+  不再错误地要求它带同步 out 指针。非 async 的 fallible 声明仍必须保留原末尾
+  out 参数；带 `structured_error` 的 async 声明仍按 L-05 单独处理，本项不放宽。
+- **保留差距（L-06）**：直接 AC 生成路径固定 `timeout_ms = -1`，没有从语言入口调用
+  `ace_async_port_cancel`/有限超时；A2R 生成桥等待 `Condvar::wait`（无超时）且不
+  读取传入的 `cancel_flag`；A2C 生成桥等待
+  `SleepConditionVariableSRW(..., 0xFFFFFFFFu, 0)` 且不读取 cancel flag。底层 AC
+  端口支持有限超时/取消不等同于语言入口已接线；新增 `CancelScope`/select/超时
+  承诺仍须设计裁定。
+
 ## 历史与证据
 
 - 计划过程与逐 finding 证据：`docs/plans/archive/`（PLAN-939 归档件，
