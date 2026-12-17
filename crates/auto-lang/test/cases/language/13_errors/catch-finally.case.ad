@@ -1425,3 +1425,75 @@ exit: 0
 ```text
 value:42
 ```
+
+## Case: 240-cross-call-finally-cleanup
+id: "av.parity.1372.cross-call-finally-cleanup"
+tags: ["av-language-parity", "plan-1372", "errors"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+type Trace { n int }
+fn inner(mut t Trace) int {
+  try { fail("deep-boom") } finally { t.n = t.n * 10 + 1 }
+  return 0
+}
+fn middle(mut t Trace) int {
+  try { return inner(t.mut) } finally { t.n = t.n * 10 + 2 }
+}
+fn main() int {
+  var t = Trace(0)
+  try { let r = middle(t.mut); if r != 0 { return 0 } }
+  catch e { if t.n == 12 { return 42 } }
+  return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+#### stdout
+
+```text
+```
+
+#### stderr
+
+```text
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 42
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```

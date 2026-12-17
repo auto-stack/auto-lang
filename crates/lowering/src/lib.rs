@@ -50,9 +50,14 @@ pub use hir_adapter::*;
 /// (console/platform/config/json/shell by the same symbol table the
 /// whole-module path uses) instead of rejecting the module with
 /// `lower.function-kind`; scheduler intrinsics stay a named rejection.
-pub const MIR_LOWERING_VERSION: &str = "6";
+/// v7 (PLAN-1372): mut-record arguments reuse the caller's actual slot and
+/// the result wrapper's write-back fields carry their positional index
+/// (`wb_p<index>`), so language-error unwinds can restore the caller slot.
+pub const MIR_LOWERING_VERSION: &str = "7";
 /// Ordinary Auto lowering identity, including the checked error edges.
 /// v10 (PLAN-1163 T-03): the Nil-only face declares the
 /// `av.language-values/1` capability (the native dynamic value lane's
 /// admission), alongside the Dyn face it already covered.
-pub const AUTO_LANGUAGE_MIR_LOWERING_VERSION: &str = "10";
+/// v11 (PLAN-1372): mut-record write-back survives language-error unwinds
+/// (the caller slot is restored from the callee's final mut parameter).
+pub const AUTO_LANGUAGE_MIR_LOWERING_VERSION: &str = "11";

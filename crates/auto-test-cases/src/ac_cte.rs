@@ -154,9 +154,9 @@ fn locate_worker() -> Result<PathBuf, String> {
 
 /// PLAN-868: admission mirror of `ace_lowering::MIR_LOWERING_VERSION` —
 /// the cte av driver lowers HIR→MIR through the shared crate.
-/// PLAN-1163 T-03 pinned the live lowering contract at v6 (the closures
-/// unit lowering admits referenced intrinsics).
-pub const EXPECTED_MIR_LOWERING_VERSION: &str = "6";
+/// PLAN-1163 T-03 pinned v6 (closures units admit referenced intrinsics);
+/// PLAN-1372 moves the live contract to v7.
+pub const EXPECTED_MIR_LOWERING_VERSION: &str = "7";
 
 pub fn current_toolchain_identity() -> std::collections::BTreeMap<String, String> {
     let mut m = std::collections::BTreeMap::new();

@@ -1835,14 +1835,16 @@ fn collections_fn_sig_for_def(
         });
     }
     let mut has_mut_record = false;
-    for (m_mode, base_ty) in modes.iter().zip(param_mir_tys.iter()) {
+    for (pi, (m_mode, base_ty)) in modes.iter().zip(param_mir_tys.iter()).enumerate() {
         if *m_mode != hir::ParamMode::MutBorrow {
             continue;
         }
         if matches!(out.types.get(*base_ty as usize), Some(MirType::Record(_))) {
             has_mut_record = true;
             fields.push(MirFieldDef {
-                name: format!("wb{}", fields.len()),
+                // The exception write-back path pairs every wb field with
+                // the caller's actual argument at this positional index.
+                name: format!("wb_p{pi}"),
                 ty: *base_ty,
             });
         }
@@ -3216,14 +3218,16 @@ fn owned_fn_sig_for_def(
         name: "f0".into(),
         ty: result,
     }];
-    for (m, p) in param_modes.iter().zip(hir_sig.params.iter()) {
+    for (pi, (m, p)) in param_modes.iter().zip(hir_sig.params.iter()).enumerate() {
         if *m != hir::ParamMode::MutBorrow {
             continue;
         }
         let ty = owned_type_idx_of(p, module, out, &mut memo, &mut visiting)?;
         if matches!(out.types.get(ty as usize), Some(MirType::Record(_))) {
             fields.push(MirFieldDef {
-                name: format!("wb{}", fields.len()),
+                // The exception write-back path pairs every wb field with
+                // the caller's actual argument at this positional index.
+                name: format!("wb_p{pi}"),
                 ty,
             });
         }
@@ -3305,14 +3309,16 @@ fn data_fn_sig_for_def(
         name: "f0".into(),
         ty: sig.result,
     }];
-    for (m, pt) in modes.iter().zip(sig.params.iter()) {
+    for (pi, (m, pt)) in modes.iter().zip(sig.params.iter()).enumerate() {
         if *m != hir::ParamMode::MutBorrow {
             continue;
         }
         if matches!(out.types.get(*pt as usize), Some(MirType::Record(_))) {
             has_mut = true;
             fields.push(MirFieldDef {
-                name: format!("wb{}", fields.len()),
+                // The exception write-back path pairs every wb field with
+                // the caller's actual argument at this positional index.
+                name: format!("wb_p{pi}"),
                 ty: *pt,
             });
         }
@@ -6189,6 +6195,12 @@ k 0
                             let target = self
                                 .mut_borrow_target(temp)
                                 .expect("filtered by mut_borrow_actuals");
+                            if temp == target {
+                                // A record `.mut` actual is the caller's real
+                                // local slot; the runtime already wrote the
+                                // updated shadow value into that slot.
+                                continue;
+                            }
                             let temp_ty_id = self.slot_ty_all(temp);
                             if ace_av_core::ownership::type_is_owned(self.out, temp_ty_id) {
                                 self.emit(
@@ -7626,6 +7638,16 @@ k 0
                         )
                     })?;
                 let ty = self.slot_ty_cache[slot as usize];
+                if matches!(self.out.types.get(ty as usize), Some(MirType::Record(_))) {
+                    // A record mut-argument uses the caller's actual slot
+                    // directly. Normal success restores it from the mut-return
+                    // wrapper, while a language-error unwind restores the same
+                    // slot from the callee's last written parameter value.
+                    // Copying into a private temp here would make the original
+                    // binding unreachable on the exceptional path.
+                    self.mut_borrow_temps.push((slot, slot));
+                    return Ok(slot);
+                }
                 let tmp = self.temp_ty(ty)?;
                 self.mut_borrow_temps.push((tmp, slot));
                 let owned_ty = ace_av_core::ownership::type_is_owned(self.out, ty);
