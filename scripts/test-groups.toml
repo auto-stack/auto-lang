@@ -2090,5 +2090,29 @@ domain = "ace"
 suite = "crates/auto-lang/test/cases/ace-m1-expanded/original-data-diagnostics.suite.ad"
 all = false
 
+# PLAN-1383: explicit Spark ARM64 Linux native AV & A2R同源执行组 (PLAN-1381 SD-01 rules).
+[[group]]
+name = "ace-spark-av"
+title = "Spark ARM64 原生 AV 语言与同源受检测试（PLAN-1383）"
+runner = "nextest"
+workspace = "."
+args = ["-p", "ace-av", "--test", "spark_parity_1383", "--config-file", ".config/nextest-full.toml"]
+expression = "(all()) and not test(/(^|::)performance::/)"
+tools = ["case-parent", "av"]
+domain = "ace"
+all = false
+
+[[group]]
+name = "ace-spark-a2r"
+title = "Spark ARM64 原生 A2R 发射、rustc 编译与同源受检测试（PLAN-1383）"
+runner = "nextest"
+workspace = "."
+args = ["-p", "ace-a2x-worker", "--test", "spark_parity_1383", "--test", "conformance", "--config-file", ".config/nextest-full.toml"]
+expression = "(test(/^spark_1383_/) or test(/^lang_a2r_1115::/)) and not test(/(^|::)performance::/)"
+tools = ["case-parent", "a2x"]
+domain = "ace"
+all = false
+
+
 
 

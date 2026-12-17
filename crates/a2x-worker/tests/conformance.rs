@@ -39,6 +39,7 @@ mod plan1346_dynamic_array_a2r;
 mod plan1361_owned_async_capture;
 #[path = "cases/plan1116_t01_pilots.rs"]
 mod plan1116_t01_pilots;
+#[cfg(windows)]
 #[path = "cases/plan1248_c_provider.rs"]
 mod plan1248_c_provider;
 #[path = "cases/aggregates_semantics.rs"]

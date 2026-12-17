@@ -50,8 +50,15 @@ impl std::fmt::Display for CToolError {
 /// Resolve the cl.exe path (env → vswhere → highest toolset; the PLAN-797
 /// locator, reused verbatim). A missing tool is an infra error.
 pub fn cl_exe() -> Result<PathBuf, CToolError> {
-    let tool = ace_abi::ctool::find_cl().map_err(|e| CToolError(format!("{e:?}")))?;
-    Ok(tool.cl_exe.clone())
+    #[cfg(windows)]
+    {
+        let tool = ace_abi::ctool::find_cl().map_err(|e| CToolError(format!("{e:?}")))?;
+        Ok(tool.cl_exe.clone())
+    }
+    #[cfg(not(windows))]
+    {
+        Err(CToolError("MSVC cl.exe toolchain requires Windows".into()))
+    }
 }
 
 /// The full MSVC/SDK toolchain environment for the C channel: cl path +
@@ -67,35 +74,42 @@ pub struct CToolchain {
 /// Resolve the full toolchain (cl via the frozen locator; vcvars64
 /// derived from the cl location, or `A2C_VCVARS64`).
 pub fn resolve_toolchain() -> Result<CToolchain, CToolError> {
-    let tool = ace_abi::ctool::find_cl().map_err(|e| CToolError(format!("{e:?}")))?;
-    let vcvars64 = match std::env::var("A2C_VCVARS64") {
-        Ok(p) if !p.is_empty() => PathBuf::from(p),
-        _ => {
-            // cl = <VS>/VC/Tools/MSVC/<v>/bin/Hostx64/x64/cl.exe
-            // ancestors() includes the file itself: nth(4) = the MSVC
-            // toolset dir (the abi::ctool convention), nth(7) = <VS>/VC
-            let vc = tool
-                .cl_exe
-                .ancestors()
-                .nth(7)
-                .ok_or_else(|| CToolError("cannot derive VC dir from cl path".into()))?
-                .to_path_buf();
-            let p = vc.join("Auxiliary").join("Build").join("vcvars64.bat");
-            if !p.is_file() {
-                return Err(CToolError(format!(
-                    "vcvars64.bat not found at {} (set A2C_VCVARS64 to override)",
-                    p.display()
-                )));
+    #[cfg(not(windows))]
+    {
+        Err(CToolError("MSVC cl.exe toolchain requires Windows".into()))
+    }
+    #[cfg(windows)]
+    {
+        let tool = ace_abi::ctool::find_cl().map_err(|e| CToolError(format!("{e:?}")))?;
+        let vcvars64 = match std::env::var("A2C_VCVARS64") {
+            Ok(p) if !p.is_empty() => PathBuf::from(p),
+            _ => {
+                // cl = <VS>/VC/Tools/MSVC/<v>/bin/Hostx64/x64/cl.exe
+                // ancestors() includes the file itself: nth(4) = the MSVC
+                // toolset dir (the abi::ctool convention), nth(7) = <VS>/VC
+                let vc = tool
+                    .cl_exe
+                    .ancestors()
+                    .nth(7)
+                    .ok_or_else(|| CToolError("cannot derive VC dir from cl path".into()))?
+                    .to_path_buf();
+                let p = vc.join("Auxiliary").join("Build").join("vcvars64.bat");
+                if !p.is_file() {
+                    return Err(CToolError(format!(
+                        "vcvars64.bat not found at {} (set A2C_VCVARS64 to override)",
+                        p.display()
+                    )));
+                }
+                p
             }
-            p
-        }
-    };
-    Ok(CToolchain {
-        cl_exe: tool.cl_exe.clone(),
-        cl_version: tool.version.clone(),
-        cl_hash: tool.cl_hash.clone(),
-        vcvars64,
-    })
+        };
+        Ok(CToolchain {
+            cl_exe: tool.cl_exe.clone(),
+            cl_version: tool.version.clone(),
+            cl_hash: tool.cl_hash.clone(),
+            vcvars64,
+        })
+    }
 }
 
 /// Run `cmd /D /C call vcvars64 >nul && <argv...> 2>&1` under the
