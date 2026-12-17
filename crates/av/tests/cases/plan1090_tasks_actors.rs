@@ -438,7 +438,7 @@ spec Second { fn second() int }
 type Alpha as First, Second {
     n int
     fn first() int { return .n }
-    fn second() int { return .n }
+    fn second() int { return 0 }
 }
 type Beta as First, Second {
     n int
@@ -475,7 +475,7 @@ fn main() int {
         ),
         "{outcome:?}"
     );
-    assert_eq!(host.stdout, b"42\n40\n2\n45\n");
+    assert_eq!(host.stdout, b"42\n40\n2\n43\n");
     assert!(host.stderr.is_empty());
     let schedule = trace.scheduler.expect("scheduler observation");
     assert_eq!(schedule.parked_awaits, 1);
