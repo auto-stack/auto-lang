@@ -107,7 +107,7 @@ fn plan1347_v01_offset_and_byte_slices() {
     // 20 * 100 + 30 * 10 + 2.
     assert_eq!((v, allocs), (2302, 1));
     let (v, allocs) = answer(
-        "fn main() int {\n var b []byte = [1, 2, 3, 4]\n var s = b.slice(1, 3)\n return s[0] * 10 + s[1]\n}\n",
+        "fn main() int {\n var b []byte = [1, 2, 3, 4]\n var s = b.slice(1, 3)\n return s[0].to(int) * 10 + s[1].to(int)\n}\n",
         "byte",
     );
     assert_eq!((v, allocs), (23, 1));
@@ -246,10 +246,9 @@ const LIB: &str = "pub fn pair(s Slice<int>) int {\n    return s[0] * 10 + s[1]\
 /// A `Slice<T>` parameter binds across modules for a slice binding and a
 /// fresh slice: 45 + 5600, one buffer, the arena empty.
 ///
-/// One slice function per closure: a callee unit exposing two list-taking
-/// functions of different element types does not link, and a `[]byte`
-/// owner is an `int` list while `List<byte>` is not (D-1347-01, both
-/// pre-existing package limits independent of slices).
+/// Historical note (D-1347-01, closed in PLAN-1366): both cross-module dual-type
+/// list/slice exports and annotated `[]byte = [...]` / `List<byte> = [...]`
+/// literals now bind and verify across modules.
 #[test]
 fn plan1347_v04_v05_cross_module_slice_parameter() {
     let inputs = [module("main", "use app.lib.pair\nfn main() int {\n    var xs []int = [4, 5, 6]\n    var s = xs.slice(0, 2)\n    return pair(s) + pair(xs.slice(1, 3)) * 100\n}\n"), module("lib", LIB)];
@@ -269,5 +268,151 @@ fn plan1347_v04_v05_cross_module_slice_argument_mismatches_reject() {
     ] {
         let inputs = [module("main", app), module("lib", lib)];
         assert_eq!(first_code(&inputs), code, "{app}");
+    }
+}
+
+/// PLAN-1366 (T-03 / V-03): reproduce D-1347-01 sub-issue 1A — callee unit
+/// exposing both `int` and `byte` List / Slice parameters, single vs dual export
+/// and single vs dual call.
+#[test]
+fn plan1366_d1347_01_repro_dual_int_and_byte_list_exports() {
+    // 1. Single-file baseline with dual int/byte List & Slice params.
+    let single_file = r#"
+fn sum_ints(xs List<int>) int {
+    return xs[0] + xs[1]
+}
+fn sum_bytes(bs List<byte>) int {
+    return bs[0].to(int) + bs[1].to(int)
+}
+fn slice_ints(s Slice<int>) int {
+    return s[0] + s[1]
+}
+fn slice_bytes(s Slice<byte>) int {
+    return s[0].to(int) + s[1].to(int)
+}
+fn main() int {
+    var xs = [10, 20]
+    var bs = [1u8, 2u8]
+    return sum_ints(xs) + sum_bytes(bs) + slice_ints(xs.slice(0, 2)) + slice_bytes(bs.slice(0, 2))
+}
+"#;
+    let (v, _) = answer(single_file, "single-file-dual");
+    assert_eq!(v, 66);
+
+    // 2. Cross-module: callee exposes ONLY sum_ints.
+    let single_export = [
+        module("lib", "pub fn sum_ints(xs List<int>) int { return xs[0] + xs[1] }\n"),
+        module("main", "use app.lib.sum_ints\nfn main() int {\n    var xs = [10, 20]\n    return sum_ints(xs)\n}\n"),
+    ];
+    assert_eq!(first_code(&single_export), "Ok", "single export");
+    let (v, _, _, _) = run_package("1366-1a-single", &single_export);
+    assert_eq!(v, Value::I32(30));
+
+    // 3. Cross-module: callee ALSO exposes sum_bytes, caller calls ONLY sum_ints.
+    let dual_lib = r#"
+pub fn sum_ints(xs List<int>) int {
+    return xs[0] + xs[1]
+}
+pub fn sum_bytes(bs List<byte>) int {
+    return bs[0].to(int) + bs[1].to(int)
+}
+"#;
+    let dual_call_one = [
+        module("lib", dual_lib),
+        module("main", "use app.lib.sum_ints\nfn main() int {\n    var xs = [10, 20]\n    return sum_ints(xs)\n}\n"),
+    ];
+    assert_eq!(first_code(&dual_call_one), "Ok", "dual export, one called");
+    let (v, _, _, _) = run_package("1366-1a-dual-one", &dual_call_one);
+    assert_eq!(v, Value::I32(30));
+
+    // 4. Cross-module: caller calls BOTH sum_ints and sum_bytes (with explicit byte elems first).
+    let dual_call_both = [
+        module("lib", dual_lib),
+        module(
+            "main",
+            "use app.lib.sum_ints\nuse app.lib.sum_bytes\nfn main() int {\n    var xs = [10, 20]\n    var bs = [1u8, 2u8]\n    return sum_ints(xs) + sum_bytes(bs)\n}\n",
+        ),
+    ];
+    assert_eq!(first_code(&dual_call_both), "Ok", "dual export, both called");
+    let (v, _, _, _) = run_package("1366-1a-dual-both", &dual_call_both);
+    assert_eq!(v, Value::I32(33));
+
+    // 5. Cross-module: Slice<int> and Slice<byte> dual export on same callee.
+    let dual_slice_lib = r#"
+pub fn slice_ints(s Slice<int>) int {
+    return s[0] + s[1]
+}
+pub fn slice_bytes(s Slice<byte>) int {
+    return s[0].to(int) + s[1].to(int)
+}
+"#;
+    let dual_slice_both = [
+        module("lib", dual_slice_lib),
+        module(
+            "main",
+            "use app.lib.slice_ints\nuse app.lib.slice_bytes\nfn main() int {\n    var xs = [10, 20]\n    var bs = [1u8, 2u8]\n    return slice_ints(xs.slice(0, 2)) + slice_bytes(bs.slice(0, 2))\n}\n",
+        ),
+    ];
+    assert_eq!(first_code(&dual_slice_both), "Ok", "dual slice export, both called");
+    let (v, _, _, _) = run_package("1366-1a-dual-slice", &dual_slice_both);
+    assert_eq!(v, Value::I32(33));
+
+    // 6. Cross-module: `[]int` and `[]byte` parameter spelling.
+    let bracket_lib = r#"
+pub fn b_ints(xs []int) int {
+    return xs[0] + xs[1]
+}
+pub fn b_bytes(bs []byte) int {
+    return bs[0].to(int) + bs[1].to(int)
+}
+"#;
+    let bracket_both = [
+        module("lib", bracket_lib),
+        module(
+            "main",
+            "use app.lib.b_ints\nuse app.lib.b_bytes\nfn main() int {\n    var xs []int = [10, 20]\n    var bs = [1u8, 2u8]\n    return b_ints(xs) + b_bytes(bs)\n}\n",
+        ),
+    ];
+    assert_eq!(first_code(&bracket_both), "Ok", "bracket param dual export");
+    let (v, _, _, _) = run_package("1366-1a-bracket", &bracket_both);
+    assert_eq!(v, Value::I32(33));
+
+    // 7. Sub-issue 1B: `var bs []byte = [1, 2]` and `var bs2 List<byte> = [1, 2]`
+    // honor their byte element type across single-file, Slice<byte>, and dual-export calls.
+    let byte_lit_lib = r#"
+pub fn sum_ints(xs List<int>) int { return xs[0] + xs[1] }
+pub fn sum_bytes(bs List<byte>) int { return bs[0].to(int) + bs[1].to(int) }
+pub fn slice_ints(s Slice<int>) int { return s[0] + s[1] }
+pub fn slice_bytes(s Slice<byte>) int { return s[0].to(int) + s[1].to(int) }
+"#;
+    let byte_lit_case = [
+        module("lib", byte_lit_lib),
+        module(
+            "main",
+            "use app.lib: sum_ints, sum_bytes, slice_ints, slice_bytes\nfn main() int {\n    var xs []int = [10, 20]\n    var bs []byte = [1, 2]\n    var bs2 List<byte> = [3, 4u8]\n    return sum_ints(xs) + sum_bytes(bs) + slice_ints(xs.slice(0, 2)) + slice_bytes(bs2.slice(0, 2))\n}\n",
+        ),
+    ];
+    assert_eq!(first_code(&byte_lit_case), "Ok", "annotated []byte and List<byte> literals");
+    let (v, _, _, _) = run_package("1366-1b-byte-lit", &byte_lit_case);
+    assert_eq!(v, Value::I32(70));
+
+    // 8. Negative control: unannotated `var xs = [1, 2]` remains `List<int>`
+    // and rejects cross-module `List<byte>` / `Slice<byte>` with element-distinguishing error.
+    for (call, msg) in [
+        ("sum_bytes(xs)", "expected list<u8>, found list<i32>"),
+        ("slice_bytes(xs.slice(0, 2))", "expected list<u8>, found list<i32>"),
+    ] {
+        let bad = [
+            module("lib", byte_lit_lib),
+            module(
+                "main",
+                &format!("use app.lib: sum_bytes, slice_bytes\nfn main() int {{\n    var xs = [1, 2]\n    return {call}\n}}\n"),
+            ),
+        ];
+        let ds = compile(&bad)
+            .err()
+            .expect("unannotated [1, 2] must not coerce to byte list");
+        assert_eq!(ds[0].diagnostic.code, "source.type-mismatch", "{ds:?}");
+        assert!(ds[0].diagnostic.message.contains(msg), "{ds:?}");
     }
 }

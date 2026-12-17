@@ -16,7 +16,10 @@ use ace_av::modules::packages::PackageAvTarget;
 use ace_av_core::contract::Value;
 use ace_core::source::cst::FrontBudget;
 use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
-use ace_source_query::modules::packages::{compile_package_product, PackageProduct};
+use ace_core::source::AUTO_SOURCE_ADMISSION_CAP;
+use ace_source_query::modules::packages::{
+    compile_package_product, compile_package_product_auto, PackageProduct,
+};
 use ace_source_query::modules::{PackageStore, PackageStoreReceipt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -441,4 +444,302 @@ fn packages_960_assembly_whitelist_admits_native_and_c_producers() {
         let m = Manifest::freeze(semantic, consumer).expect("freeze");
         assert!(m.validate().is_ok(), "{producer}");
     }
+}
+
+fn compile_auto(inputs: &[PackageModuleInput]) -> Result<PackageProduct, String> {
+    let caps = vec![PACKAGES_CAPABILITY.into(), AUTO_SOURCE_ADMISSION_CAP.into()];
+    compile_package_product_auto(inputs, "app::main", &caps, FrontBudget::WORK_OWNED_64MIB).map_err(
+        |ds| {
+            format!(
+                "{}: {} {} @{}..{}",
+                ds[0].module,
+                ds[0].diagnostic.code,
+                ds[0].diagnostic.message,
+                ds[0].diagnostic.span.start,
+                ds[0].diagnostic.span.end
+            )
+        },
+    )
+}
+
+#[test]
+fn packages_1366_v01_v02_v05_stateless_identity_and_visibility() {
+    // V-01: stateless same-name modules in two packages (4 and 2 -> 42;
+    // swap aliases -> 24; reverse input order -> unchanged 42 & input_hash).
+    let base_inputs = vec![
+        input("one", "values", "pub fn val() int { return 4 }"),
+        input("two", "values", "pub fn val() int { return 2 }"),
+        input(
+            "app",
+            "main",
+            "use one.values.val as first\nuse two.values.val as second\nfn main() int { return first() * 10 + second() }",
+        ),
+    ];
+    let p1 = compile(&base_inputs).unwrap();
+    assert_eq!(
+        PackageAvTarget::cold(&scratch("1366-v01-a"), &p1)
+            .unwrap()
+            .run_value(),
+        Ok(Value::I32(42))
+    );
+    let mut reversed = base_inputs.clone();
+    reversed.reverse();
+    let p_rev = compile(&reversed).unwrap();
+    assert_eq!(p_rev.bound.input_hash, p1.bound.input_hash);
+    assert_eq!(
+        PackageAvTarget::cold(&scratch("1366-v01-rev"), &p_rev)
+            .unwrap()
+            .run_value(),
+        Ok(Value::I32(42))
+    );
+
+    let swapped_alias = compile(&[
+        input("one", "values", "pub fn val() int { return 4 }"),
+        input("two", "values", "pub fn val() int { return 2 }"),
+        input(
+            "app",
+            "main",
+            "use two.values.val as first\nuse one.values.val as second\nfn main() int { return first() * 10 + second() }",
+        ),
+    ])
+    .unwrap();
+    assert_eq!(
+        PackageAvTarget::cold(&scratch("1366-v01-swap"), &swapped_alias)
+            .unwrap()
+            .run_value(),
+        Ok(Value::I32(24))
+    );
+
+    // V-02: indirect private re-export through alias fails with
+    // `source.module-reexport-private` on the facade unit.
+    let e_indirect = err(&[
+        input("lib", "inner", "fn secret() int { return 7 }"),
+        input("mid", "facade", "pub use lib.inner.secret as exposed"),
+        input(
+            "app",
+            "main",
+            "use mid.facade.exposed\nfn main() int { return exposed() }",
+        ),
+    ]);
+    assert!(
+        e_indirect.contains("mid::facade: source.module-reexport-private"),
+        "{e_indirect}"
+    );
+
+    // V-02: missing import and cyclic import diagnostics.
+    let e_missing = err(&[input(
+        "app",
+        "main",
+        "use absent.answer\nfn main() int { return answer() }",
+    )]);
+    assert!(e_missing.contains("source.module-missing"), "{e_missing}");
+
+    let e_cycle = err(&[
+        input("app", "a", "use b.two\npub fn one() int { return two() }"),
+        input("app", "b", "use a.one\npub fn two() int { return one() }"),
+        input("app", "main", "use a.one\nfn main() int { return one() }"),
+    ]);
+    assert!(e_cycle.contains("source.module-cycle"), "{e_cycle}");
+
+    // V-05: user-private `spec JsonEncodable` cannot be imported by name match
+    // and keeps original module identity & span; adjacent `pub` item works.
+    let fake_err = compile_auto(&[
+        input(
+            "fake",
+            "json",
+            "spec JsonEncodable {\n    fn json_encode() Str\n}\npub type Helper {\n    x int\n}",
+        ),
+        input(
+            "app",
+            "main",
+            "use fake.json.JsonEncodable\nfn main() int { return 1 }",
+        ),
+    ])
+    .err()
+    .expect("private fake JsonEncodable must be rejected");
+    assert!(
+        fake_err.contains("app::main: source.module-private private type `fake::json.JsonEncodable`"),
+        "{fake_err}"
+    );
+
+    let fake_ok = compile_auto(&[
+        input(
+            "fake",
+            "json",
+            "spec JsonEncodable {\n    fn json_encode() Str\n}\npub type Helper {\n    x int\n}",
+        ),
+        input(
+            "app",
+            "main",
+            "use fake.json.Helper\nfn main() int {\n    let h = Helper { x: 42 }\n    return h.x\n}",
+        ),
+    ])
+    .unwrap();
+    assert_eq!(
+        PackageAvTarget::cold(&scratch("1366-v05-fake-adj"), &fake_ok)
+            .unwrap()
+            .run_value(),
+        Ok(Value::I32(42))
+    );
+}
+
+#[test]
+fn packages_1366_v04_v05_json_csv_packages_and_minimal_spec_controls() {
+    let single_file_src = r#"
+type Item as JsonEncodable {
+    code Str
+    qty int
+    price f64
+}
+
+fn main() int {
+    let it = Item { code: "sku-9", qty: 3, price: 4.5d }
+    let doc = parse_strict(encode(it))
+    if doc.get_str("code") != "sku-9" || doc.get_int("qty") != 3 { return 1 }
+
+    let j = csv_parse("k,v\nx,\"1,2\"")
+    if csv_encode(j) != "k,v\nx,\"1,2\"" { return 2 }
+    let tsv = csv_parse_with_delimiter("a\tb\n1\t2", "\t")
+    if tsv != "[[\"a\",\"b\"],[\"1\",\"2\"]]" { return 3 }
+    return 42
+}
+"#;
+    let single_checked = ace_core::source::adapter::compile_language_source_with(
+        single_file_src,
+        "1366_single.at",
+        &[],
+        |program| {
+            ace_source_query::instances::instantiate_auto_program(program, "1366_single.at", &[])
+        },
+    )
+    .unwrap();
+    let single_mir =
+        ace_lowering::lower_checked_auto_language(&single_checked.checked, "d_main", 0x1366)
+            .unwrap();
+    ace_av_core::verify_mir(&single_mir).unwrap();
+    let single_abc = ace_av_core::abc::encode_abc(&single_mir).unwrap();
+    let single_loaded =
+        ace_av_core::abc_verify::verify_abc_bytes(&single_abc.to_flat(), &single_mir.owner)
+            .unwrap();
+    let mut single_capture = ace_av::console_host::ConsoleCapture::default();
+    let (single_outcome, _) = ace_av_core::av::execute_sched(
+        &single_loaded,
+        &ace_av_core::av::ExecLimits::default(),
+        &ace_av_core::av::CancelFlag::new(false),
+        &mut single_capture,
+    );
+    assert!(matches!(
+        single_outcome,
+        ace_av_core::contract::ExecOutcome::Success {
+            value: Value::I32(42),
+            ..
+        }
+    ));
+
+    // Original `av.parity.1124.json-csv-packages` package shape (`model.at` + `main.at`).
+    let model_full = r#"
+use std.json.JsonEncodable
+
+pub type Item as JsonEncodable {
+    code Str
+    qty int
+    price f64
+}
+"#;
+    let main_full = r#"
+use model.Item
+use std.json: encode, parse_strict
+use std.csv: csv_encode, csv_parse_with_delimiter
+use std.encoding.csv.csv_parse
+
+fn main() int {
+    let it = Item { code: "sku-9", qty: 3, price: 4.5d }
+    let doc = parse_strict(encode(it))
+    if doc.get_str("code") != "sku-9" || doc.get_int("qty") != 3 { return 1 }
+
+    let j = csv_parse("k,v\nx,\"1,2\"")
+    if csv_encode(j) != "k,v\nx,\"1,2\"" { return 2 }
+    let tsv = csv_parse_with_delimiter("a\tb\n1\t2", "\t")
+    if tsv != "[[\"a\",\"b\"],[\"1\",\"2\"]]" { return 3 }
+    return 42
+}
+"#;
+    let pkg_full = compile_auto(&[
+        input("app", "model", model_full),
+        input("app", "main", main_full),
+    ])
+    .unwrap();
+    assert_eq!(
+        PackageAvTarget::cold(&scratch("1366-v04-full"), &pkg_full)
+            .unwrap()
+            .run_value(),
+        Ok(Value::I32(42))
+    );
+
+    // Minimal public-spec package (`Item` + `encode` + `parse_strict` only).
+    let main_min = r#"
+use model.Item
+use std.json: encode, parse_strict
+
+fn main() int {
+    let it = Item { code: "sku-9", qty: 3, price: 4.5d }
+    let doc = parse_strict(encode(it))
+    if doc.get_str("code") != "sku-9" || doc.get_int("qty") != 3 { return 1 }
+    return 42
+}
+"#;
+    let pkg_min = compile_auto(&[
+        input("app", "model", model_full),
+        input("app", "main", main_min),
+    ])
+    .unwrap();
+    assert_eq!(
+        PackageAvTarget::cold(&scratch("1366-v04-min"), &pkg_min)
+            .unwrap()
+            .run_value(),
+        Ok(Value::I32(42))
+    );
+
+    // V-05: removing `pub` from `Item` while keeping adjacent `pub` item `OkFlag`
+    // rejects ONLY `model.Item` (`source.module-private` at `app::main`) and
+    // leaves the adjacent public item usable.
+    let model_stripped = r#"
+use std.json.JsonEncodable
+
+type Item as JsonEncodable {
+    code Str
+    qty int
+    price f64
+}
+
+pub type OkFlag {
+    v int
+}
+"#;
+    let stripped_err = compile_auto(&[
+        input("app", "model", model_stripped),
+        input("app", "main", main_min),
+    ])
+    .err()
+    .expect("private model.Item must be rejected");
+    assert!(
+        stripped_err.contains("app::main: source.module-private private type `app::model.Item`"),
+        "{stripped_err}"
+    );
+
+    let adj_ok = compile_auto(&[
+        input("app", "model", model_stripped),
+        input(
+            "app",
+            "main",
+            "use model.OkFlag\nfn main() int {\n    let f = OkFlag { v: 42 }\n    return f.v\n}",
+        ),
+    ])
+    .unwrap();
+    assert_eq!(
+        PackageAvTarget::cold(&scratch("1366-v05-stripped-adj"), &adj_ok)
+            .unwrap()
+            .run_value(),
+        Ok(Value::I32(42))
+    );
 }

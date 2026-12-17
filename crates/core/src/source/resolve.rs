@@ -16354,7 +16354,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                     return self.resolve_fixed_array_literal(ai, elems, v.span);
                 }
                 if let (VT::List(li), ExprKind::ArrayLit(elems)) = (expect, &v.kind) {
-                    if elems.is_empty() {
+                    if self.coll.lists[li] != VT::Dyn {
                         return self.resolve_array_literal(elems, v.span, false, Some(li));
                     }
                 }
@@ -18756,14 +18756,20 @@ impl<'a, 's> FnResolver<'a, 's> {
         {
             return self.resolve_conditional_array(elems, span, publish_script_result, explicit_list);
         }
+        let elem_expect = explicit_list
+            .map(|li| self.coll.lists[li])
+            .filter(|vt| *vt != VT::Dyn);
         let mut rs = Vec::with_capacity(elems.len());
         for el in elems {
-            let value = self.expr_iterative(el);
-            let value = if publish_script_result {
-                Self::own_dynamic_text(value)
-            } else {
-                value
-            };
+            let mut value = self.expr_with_expect(el, elem_expect);
+            if let Some(want_elem) = elem_expect {
+                retag_literal(&mut value, want_elem);
+                retag_integer_literal(&mut value, want_elem);
+                self.promote_auto_owned_storage(&mut value, want_elem);
+            }
+            if publish_script_result {
+                value = Self::own_dynamic_text(value);
+            }
             rs.push(value);
         }
         let li = explicit_list.unwrap_or_else(|| {
@@ -18886,6 +18892,8 @@ impl<'a, 's> FnResolver<'a, 's> {
         let element_type = self.coll.lists[list];
         if explicit_element_type {
             retag_literal(&mut value, element_type);
+            retag_integer_literal(&mut value, element_type);
+            self.promote_auto_owned_storage(&mut value, element_type);
             if value.vt != element_type {
                 self.bind_err(
                     "source.type-mismatch",
@@ -20568,17 +20576,63 @@ impl<'a, 's> FnResolver<'a, 's> {
                         _ => None,
                     };
                     if let Some(elems_ast) = plain_array {
-                        let mut elems = Vec::with_capacity(elems_ast.len());
-                        for e in elems_ast {
-                            elems.push(self.expr_iterative(e));
-                        }
                         let mut legacy_text = ann.as_ref().is_some_and(is_legacy_text_list);
                         let dynamic_widget_rows = self.coll.age_package && name.name.starts_with("__age_s_")
                             && ann.as_ref().is_some_and(super::age_package::is_bare_list_annotation);
+                        let explicit_list = if !elems_ast.is_empty()
+                            && self.profile.is_auto_language()
+                            && !dynamic_widget_rows
+                        {
+                            ann.as_ref().and_then(|a| {
+                                let mut discarded = Vec::new();
+                                match vt_of_ann_coll(
+                                    a,
+                                    self.rec_index,
+                                    self.coll,
+                                    &mut discarded,
+                                    TypePos::Local,
+                                ) {
+                                    VT::List(li)
+                                        if discarded.is_empty()
+                                            && self.coll.lists[li] != VT::Dyn =>
+                                    {
+                                        Some(li)
+                                    }
+                                    _ => None,
+                                }
+                            })
+                        } else {
+                            None
+                        };
+                        let explicit_elem = explicit_list.map(|li| self.coll.lists[li]);
+                        let mut elems = Vec::with_capacity(elems_ast.len());
+                        for e in elems_ast {
+                            let mut re = self.expr_with_expect(e, explicit_elem);
+                            if let Some(want_elem) = explicit_elem {
+                                retag_literal(&mut re, want_elem);
+                                retag_integer_literal(&mut re, want_elem);
+                                self.promote_auto_owned_storage(&mut re, want_elem);
+                                self.reject_elem_view_use(&re, "the literal element");
+                                if re.vt != want_elem {
+                                    self.bind_err(
+                                        "source.type-mismatch",
+                                        format!(
+                                            "expected list element `{}`, found `{}`",
+                                            want_elem.as_str(),
+                                            re.vt.as_str()
+                                        ),
+                                        e.span,
+                                    );
+                                }
+                            }
+                            elems.push(re);
+                        }
                         let li = if dynamic_widget_rows {
                             // Keep the projected model's storage and its
                             // literal at the same checked dynamic row type.
                             self.coll.intern_list(VT::Dyn)
+                        } else if let Some(explicit_li) = explicit_list {
+                            explicit_li
                         } else if elems.is_empty() {
                             let explicit = ann.as_ref().map(|ann| {
                                 vt_of_ann_coll(

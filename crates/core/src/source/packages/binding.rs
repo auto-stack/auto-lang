@@ -425,8 +425,6 @@ enum Target {
     /// PLAN-981（IF-981-ORIGINAL）：导入的是 AGE **node 声明**（领域引用目标）。
     /// 带稳定符号，但**不**进入值/类型命名空间。
     Node(String),
-    /// PLAN-1124: spec declaration import (e.g., `use std.json.JsonEncodable`).
-    Spec,
 }
 
 struct BoundImport {
@@ -2441,6 +2439,9 @@ fn bind_package_syntax_inner(
      -> Result<Target, PackageDiagnostic> {
         let mut seen: BTreeSet<(String, String)> = BTreeSet::new();
         let mut cursor = (target_key.to_string(), item.to_string());
+        let mut blame_owner = owner.to_string();
+        let mut blame_span = span;
+        let mut is_reexport = reexport;
         loop {
             if !seen.insert(cursor.clone()) {
                 return Err(fail(
@@ -2454,7 +2455,7 @@ fn bind_package_syntax_inner(
             let d = &decls[&cursor.0];
             let (pkg, module) = split_key(&cursor.0);
             let exported = unit.exports.contains(&cursor.1);
-            let private_code: &'static str = if reexport {
+            let private_code: &'static str = if is_reexport {
                 "source.module-reexport-private"
             } else {
                 "source.module-private"
@@ -2471,10 +2472,10 @@ fn bind_package_syntax_inner(
                     Ok(Target::Fn(fn_symbol(pkg, module, &cursor.1, entry)))
                 } else {
                     Err(fail(
-                        owner,
+                        &blame_owner,
                         private_code,
                         format!("private function `{}.{}`", cursor.0, cursor.1),
-                        span,
+                        blame_span,
                     ))
                 };
             }
@@ -2483,10 +2484,10 @@ fn bind_package_syntax_inner(
                     Ok(Target::Type(type_symbol(pkg, module, &cursor.1)))
                 } else {
                     Err(fail(
-                        owner,
+                        &blame_owner,
                         private_code,
                         format!("private type `{}.{}`", cursor.0, cursor.1),
-                        span,
+                        blame_span,
                     ))
                 };
             }
@@ -2495,10 +2496,10 @@ fn bind_package_syntax_inner(
                     Ok(Target::Const(global_symbol(pkg, module, &cursor.1)))
                 } else {
                     Err(fail(
-                        owner,
+                        &blame_owner,
                         private_code,
                         format!("private constant `{}.{}`", cursor.0, cursor.1),
-                        span,
+                        blame_span,
                     ))
                 };
             }
@@ -2512,15 +2513,12 @@ fn bind_package_syntax_inner(
             {
                 return Ok(Target::Node(age_node_symbol(&cursor.0, &cursor.1)));
             }
-            if face == Faces::Auto && cursor.0 == "std::json" && cursor.1 == "JsonEncodable" {
-                return Ok(Target::Spec);
-            }
             if d.stores.contains_key(&cursor.1) {
                 return Err(fail(
-                    owner,
+                    &blame_owner,
                     private_code,
                     format!("module store `{}.{}` is private", cursor.0, cursor.1),
-                    span,
+                    blame_span,
                 ));
             }
             if let Some(re) = unit
@@ -2528,19 +2526,27 @@ fn bind_package_syntax_inner(
                 .iter()
                 .find(|i| i.reexport && i.bound_name() == cursor.1)
             {
+                blame_owner = cursor.0.clone();
+                blame_span = re.span;
+                is_reexport = true;
                 cursor = resolve_path(&cursor.0, &re.path, re.span)?;
                 continue;
             }
             // PLAN-945：`std.math` 的 i64 公共族具名未支持（先于调用拒绝，
             // 无窄化适配）；`std` 身份保留保证未命中即冻结模块真实缺该导出。
             if let Some(reason) = super::stdlib::unwired_reason(&cursor.0, &cursor.1) {
-                return Err(fail(owner, super::stdlib::STDLIB_UNWIRED, reason, span));
+                return Err(fail(
+                    &blame_owner,
+                    super::stdlib::STDLIB_UNWIRED,
+                    reason,
+                    blame_span,
+                ));
             }
             return Err(fail(
-                owner,
+                &blame_owner,
                 "source.module-symbol",
                 format!("unknown declaration `{}.{}`", cursor.0, cursor.1),
-                span,
+                blame_span,
             ));
         }
     };
@@ -2833,7 +2839,6 @@ fn bind_package_syntax_inner(
             }
             let target = public_target(key, &target_key, &item, i.span, i.reexport)?;
             let b = match target {
-                Target::Spec => continue,
                 Target::Fn(s) => BoundImport {
                     symbol: s,
                     is_type: false,
@@ -7412,6 +7417,167 @@ fn main() int { return 1 }",
         ));
         let e = bind(&full, "app::main").unwrap_err();
         assert_eq!(e.diagnostic.code, "source.module-symbol");
+    }
+
+    /// PLAN-1366 (T-02 / V-01, V-02, V-05): stateless same-name modules across
+    /// packages bind to distinct `unit_key`/`fn_symbol` keys regardless of input
+    /// order; indirect private re-exports and fake private `JsonEncodable` specs
+    /// fail with their declaring module identity while adjacent public items work.
+    #[test]
+    fn plan1366_stateless_package_identity_and_visibility_controls() {
+        assert_eq!(unit_key("one", "values"), "one::values");
+        assert_eq!(unit_key("two", "values"), "two::values");
+        assert_eq!(
+            fn_symbol("one", "values", "val", "app::main"),
+            "p3_onem6_values_val"
+        );
+        assert_eq!(
+            fn_symbol("two", "values", "val", "app::main"),
+            "p3_twom6_values_val"
+        );
+
+        let inputs = vec![
+            input("one", "values", "pub fn val() int { return 4 }"),
+            input("two", "values", "pub fn val() int { return 2 }"),
+            input(
+                "app",
+                "main",
+                "use one.values.val as first\nuse two.values.val as second\nfn main() int { return first() * 10 + second() }",
+            ),
+        ];
+        let b1 = bind(&inputs, "app::main").unwrap();
+        let mut reversed = inputs.clone();
+        reversed.reverse();
+        let b2 = bind(&reversed, "app::main").unwrap();
+        assert_eq!(b1.input_hash, b2.input_hash);
+        assert_eq!(
+            b1.origins.get("p3_onem6_values_val"),
+            Some(&("one".into(), "values".into(), "val".into()))
+        );
+        assert_eq!(
+            b1.origins.get("p3_twom6_values_val"),
+            Some(&("two".into(), "values".into(), "val".into()))
+        );
+
+        // Indirect private re-export through an alias is rejected as
+        // `source.module-reexport-private` on the facade module, never falling
+        // back to `std` or `app::main`.
+        let e = bind(
+            &[
+                input("lib", "inner", "fn hidden() int { return 9 }"),
+                input("mid", "facade", "pub use lib.inner.hidden as exposed"),
+                input(
+                    "app",
+                    "main",
+                    "use mid.facade.exposed\nfn main() int { return exposed() }",
+                ),
+            ],
+            "app::main",
+        )
+        .unwrap_err();
+        assert_eq!(e.diagnostic.code, "source.module-reexport-private", "{e:?}");
+        assert_eq!(e.module, "mid::facade");
+
+        let e_sorted = bind(
+            &[
+                input("lib", "inner", "fn hidden() int { return 9 }"),
+                input("a_mid", "facade", "pub use lib.inner.hidden as exposed"),
+                input(
+                    "app",
+                    "main",
+                    "use a_mid.facade.exposed\nfn main() int { return exposed() }",
+                ),
+            ],
+            "app::main",
+        )
+        .unwrap_err();
+        assert_eq!(e_sorted.diagnostic.code, e.diagnostic.code);
+        assert_eq!(e_sorted.module, "a_mid::facade");
+
+        // User-private `spec JsonEncodable` in `fake::json` cannot be imported
+        // on the ordinary Auto face (`source.module-private` anchored at `app::main`
+        // naming `fake::json.JsonEncodable`), while adjacent `pub type Helper` binds.
+        let fake_priv = bind_auto(
+            &[
+                input(
+                    "fake",
+                    "json",
+                    "spec JsonEncodable {\n    fn json_encode() Str\n}\npub type Helper {\n    x int\n}",
+                ),
+                input(
+                    "app",
+                    "main",
+                    "use fake.json.JsonEncodable\nfn main() int { return 1 }",
+                ),
+            ],
+            "app::main",
+        )
+        .unwrap_err();
+        assert_eq!(fake_priv.diagnostic.code, "source.module-private", "{fake_priv:?}");
+        assert!(
+            fake_priv.diagnostic.message.contains("fake::json.JsonEncodable"),
+            "{fake_priv:?}"
+        );
+        assert_eq!(fake_priv.module, "app::main");
+        assert!(fake_priv.diagnostic.span.start < fake_priv.diagnostic.span.end);
+
+        let fake_adj = bind_auto(
+            &[
+                input(
+                    "fake",
+                    "json",
+                    "spec JsonEncodable {\n    fn json_encode() Str\n}\npub type Helper {\n    x int\n}",
+                ),
+                input(
+                    "app",
+                    "main",
+                    "use fake.json.Helper\nfn main() int {\n    let h = Helper { x: 42 }\n    return h.x\n}",
+                ),
+            ],
+            "app::main",
+        )
+        .unwrap();
+        assert!(fake_adj.type_origins.contains_key("t4_fakem4_json_Helper"));
+
+        // Minimal package with only one needed `pub` export: stripping `pub`
+        // rejects only that item (`source.module-private`), leaving adjacent
+        // `pub` declarations unaffected.
+        let stripped = bind_auto(
+            &[
+                input(
+                    "app",
+                    "model",
+                    "type Item {\n    qty int\n}\npub fn ok() int { return 42 }",
+                ),
+                input(
+                    "app",
+                    "main",
+                    "use model.Item\nuse model.ok\nfn main() int { return ok() }",
+                ),
+            ],
+            "app::main",
+        )
+        .unwrap_err();
+        assert_eq!(stripped.diagnostic.code, "source.module-private", "{stripped:?}");
+        assert!(stripped.diagnostic.message.contains("app::model.Item"), "{stripped:?}");
+
+        let adj_only = bind_auto(
+            &[
+                input(
+                    "app",
+                    "model",
+                    "type Item {\n    qty int\n}\npub fn ok() int { return 42 }",
+                ),
+                input(
+                    "app",
+                    "main",
+                    "use model.ok\nfn main() int { return ok() }",
+                ),
+            ],
+            "app::main",
+        )
+        .unwrap();
+        assert!(adj_only.origins.contains_key("p3_appm5_model_ok"));
     }
 }
 
