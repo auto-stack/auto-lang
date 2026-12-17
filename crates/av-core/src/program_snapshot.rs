@@ -600,15 +600,14 @@ impl ProgramSnapshot {
                     if let crate::mir::MirInstr::Call { callee, .. } = instr {
                         if let CalleeRef::Import(ix) = callee {
                             let bound = bindings[si].get(*ix as usize).and_then(|b| *b);
-                            if bound.is_none() {
+                            let sym_opt = u.imports.get(*ix as usize).map(|i| i.symbol.as_str());
+                            let is_gfx_host = sym_opt.is_some_and(crate::age_gfx::is_host_symbol);
+                            if bound.is_none() && !is_gfx_host {
                                 return Err(format!(
                                     "code `{}` calls import #{} (`{}`), which has no link-time binding — the call closure is unresolvable",
                                     c.name(),
                                     ix,
-                                    u.imports
-                                        .get(*ix as usize)
-                                        .map(|i| i.symbol.as_str())
-                                        .unwrap_or("?")
+                                    sym_opt.unwrap_or("?")
                                 ));
                             }
                         }
@@ -856,15 +855,16 @@ impl ProgramSnapshot {
                         } => *ix,
                         _ => continue,
                     };
-                    if matches!(slot_binds.get(import_idx as usize), None | Some(BindingTarget::Unbound)) {
+                    let sym_opt = u.imports.get(import_idx as usize).map(|i| i.symbol.as_str());
+                    let is_gfx_host = sym_opt.is_some_and(crate::age_gfx::is_host_symbol);
+                    if matches!(slot_binds.get(import_idx as usize), None | Some(BindingTarget::Unbound))
+                        && !is_gfx_host
+                    {
                         return Err(format!(
                             "code `{}` calls import #{} (`{}`), which has no link-time binding — the call closure is unresolvable",
                             c.name(),
                             import_idx,
-                            u.imports
-                                .get(import_idx as usize)
-                                .map(|i| i.symbol.as_str())
-                                .unwrap_or("?")
+                            sym_opt.unwrap_or("?")
                         ));
                     }
                 }
@@ -1722,6 +1722,16 @@ impl crate::av::ModuleView for UnitView<'_> {
             .host_imports
             .get(idx as usize)
             .cloned()
+    }
+
+    fn import_symbol_at(&self, func: u32, idx: u32) -> Option<&str> {
+        self.snap
+            .code_at(func as usize)?
+            .unit()
+            .module()
+            .imports
+            .get(idx as usize)
+            .map(|i| i.symbol.as_str())
     }
 
     /// PLAN-946 (T-02): the linked-program answer for the collections

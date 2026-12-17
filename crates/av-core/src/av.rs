@@ -2487,6 +2487,11 @@ pub(crate) trait ModuleView {
     fn import_symbol(&self, _idx: u32) -> Option<&str> {
         None
     }
+    /// PLAN-1388: per-function unit import lookup (`UnitView` indexes into each
+    /// unit's own `imports` table).
+    fn import_symbol_at(&self, _func: u32, idx: u32) -> Option<&str> {
+        self.import_symbol(idx)
+    }
     /// PLAN-982：模块是否声明了受检文本入口能力（`ac.runtime.text.v1`）。
     /// 默认 `false`——只有显式声明该能力的模块才允许入口收借用 `str`。
     fn has_text_entry_capability(&self) -> bool {
@@ -7126,7 +7131,7 @@ fn dispatch_with_host<V: ModuleView>(
                     // 终止本次运行（不写结果槽 → 零效果）；结果类型与调用槽
                     // `MirType` 不符同样具名拒。
                     if let CalleeRef::Import(idx) = callee {
-                        if let Some(sym) = v.import_symbol(*idx) {
+                        if let Some(sym) = v.import_symbol_at(func_idx, *idx) {
                             if crate::age_gfx::is_host_symbol(sym) {
                                 if st.frames.len() >= limits.max_frames {
                                     return Some(ExecOutcome::Resource {
