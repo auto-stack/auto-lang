@@ -1,16 +1,21 @@
 ---
 plan_id: PLAN-1370
-status: execution_done
+status: reviewed
 feature_name: M3 W4 A08a · 异步任务、捕获与取消恢复
 author: [Codex]
 created_at: 2026-12-17
-updated_at: 2026-12-17
+updated_at: 2026-12-18
 plan_revision: 1
 supersedes_spec_components: []
-new_spec_components: []
-touched_goals: []
+new_spec_components:
+  - SD-01@docs/specs/auto-av/language-parity.md
+  - SD-02@docs/specs/auto-test-case/language-feature-matrix.md
+touched_goals:
+  - M3-W4-A08a
+  - D-1145-06
+  - D-1148-01
 affects: [auto-av, auto-ac, auto-a2r, auto-test-case]
-current_step: 5
+current_step: 6
 total_steps: 7
 ---
 
@@ -121,7 +126,7 @@ Invoke-M3LanguageProbe 'legacy.cookbook.asynchronous.002_timeout' av
 - [x] T-03 · work · 接 T-01，构造泛型与借用两对近邻，补 17_async 与真实产物验证（V-03，AC-02）。[✅ 2026-12-17：`plan1370_generic_async_body_observes_changed_values_and_instances`（AV `42\n40\n2\n43\n`，实参各一次，parked/woken 1/1，0.077s）、`plan1370_generic_async_limits_are_named_before_execution`（缺第二约束 `source.instances-bound`；直接泛型异步声明 `source.closure-capture-unsupported`，0.068s）、`plan1370_sync_borrow_before_wait_recovers_and_async_capture_rejects`（合法同步借用 42、live0；跨异步捕获 `verify.closure-borrow-escape`+`verify.closure-borrow-synchronous`，0.065s）；17_async 增 440–470 四例，AV/A2R 全 PASS，direct AC 两未来例 D-1144-01 SKIP、其余 PASS，全部真实三端复核 PASS。]
 - [x] T-04 · work · 接 T-02，复验预算、控制台失败、重复回复及 1361 负控（V-04、05，AC-02）。[✅ 2026-12-17：`budget_exhaustion_after_a_park_keeps_its_own_outcome` PASS 0.054s、`console_failure_while_awaiting_remains_a_host_failure` PASS 0.053s；`ace-native::scheduler_duplicate_reply_never_resurrects_the_future` PASS 0.577s；`ace-a2x` plan1361 V01–V05 全 PASS（v03 2.410s、v04 2.282s、v05 6.150s，v01 0.872s、v02 1.585s）；`case-ace-m2-scheduler-968` 直接运行 11/11 PASS。]
 - [x] T-05 · work · 接 T-03、04，核 timeout 与三端差集、受影响组及 1375 交接（V-05，AC-03）。[✅ 2026-12-17：AV timeout `PASS`（初轮 1420ms；修复后 781ms），`stdout_b64=UmVzdWx0OiA4OQo=`（`Result: 89\n`）、channel unit；A2R 仍不声明该行并单列。47 例台账 AV47 / AC26+21S / A2R45（2 未声明）/ A2PY43；三端 parity 冻结组 AV 752 / AC 635 / A2R 669 全 PASS（348 SKIP，0 FAIL）。`ace-av` 全组 2607 run：2602 PASS / 5 FAIL / 35 skipped，5 项均功能 PASS 后并发负载超 10s 墙钟，五项隔离重放全 PASS（0.380–0.955s）；`ace-a2x`、`ace-native` 定向 PASS；完整首败、重放与仍待合并的最终组见 §9 与 1375 交接。`D-1145-06`/`D-1148-01` 已按冻结 AV 全绿关闭。]
-- [ ] T-06 · review · 接 T-01～05。独立核原始输入、实际路径、反例与每项 AC，按 §7 的 AC-04 专查易误判处。记录遗漏、未解项、格式和告警、SD 范围及复审提交。有缺口退回对应任务。
+- [x] T-06 · review · 接 T-01～05。独立核原始输入、实际路径、反例与每项 AC，按 §7 的 AC-04 专查易误判处。记录遗漏、未解项、格式和告警、SD 范围及复审提交。有缺口退回对应任务。 [✅ 2026-12-18：独立 `review-1370` 三轮复审（首轮 F-01 Medium→修强实例分派 oracle；二轮 Low F-05/F-06→查漏矩阵头部与 prepared 时点；终版 PASS，无残留 finding）。reviewed_commit `b342c21b193849132e9d79d0463d479186874bd3`，正式复审文档 [docs/reviews/plan-1370.md](../reviews/plan-1370.md)（docs-only 提交 `370b3a8e7d`，reviewed_commit 保持 b342）。AC-01..AC-04 + SD/debt 通过；AC-05 留 T-07，不得以 work-stage 证据代替最终冻结门。]
 - [ ] T-07 · merge · 接 T-06。按 AC-05 验冻结并集与交接，核主线采用身份、规范、归档和链接，按 AGENTS 处理材料、登记、守卫扫描与专树。按批量台账核是否到期，单实例错开其他 Agent。本案为十号交付点，核 W3 里程碑覆盖范围，不能用本案定向组替代批次。
 
 ## 9. 复审记录
@@ -129,6 +134,8 @@ Invoke-M3LanguageProbe 'legacy.cookbook.asynchronous.002_timeout' av
 2026-12-17 · stage: new · PLAN-1370 r1 · outcome: pass · next: work（T-01 原例可直接复现）。仅完成规划核查，未建实施树，V 项、独立复审和合并均未执行。执行时按 [§4 交接格式](../guides/m3-wave45-execution.md)记录各轮实测、首败和未验项。
 
 2026-12-17 · stage: work（in progress） · PLAN-1370 r1 · worktree `D:/autostack/.wt/lang-1370/auto-lang` · branch `plan-1370-dev` · 基面 `f47feff871` · `HEAD=a77fc1ec61`（代码/测试 `d73ff06add`，文档 `a77fc1ec61`，均仅 test/docs，无产品代码改动）。唯一 scratch `D:/autostack/plan-artifacts/plan-1370/auto-lang/before-01`（已登记 active）。
+
+> 历史初稿提示：以下 2026-12-17 初轮记录中的 generic 期望 `45` 是修复前旧 oracle；经独立复审 F-01，最终已由 2026-12-18 修复记录改为 `43`（并提交 `0bbc7e41de`）。旧 parity 收据只作过程证据，不作最终冻结门。
 
 已实施：`crates/av/tests/cases/plan1090_tasks_actors.rs` 增 `plan1370_cancel_then_recover`（A 正常/B 启动输出后取消并清空/C 新标志恢复，A/C 分配与 stdout 基线同、live=0）、`plan1370_generic_async_body_observes_changed_values_and_instances`（实例化后异步体调用双约束泛型，`42\n40\n2\n45\n`，实参各一次，parked/woken=1/1）、`plan1370_generic_async_limits_are_named_before_execution`（缺约束 `source.instances-bound`；直接泛型异步声明 `source.closure-capture-unsupported`）与 `plan1370_sync_borrow_before_wait_recovers_and_async_capture_rejects`（同步消费借用闭包合法；异步捕获触发 `verify.closure-borrow-escape` + `verify.closure-borrow-synchronous`）。`crates/auto-lang/test/cases/language/17_async/tasks-actors.case.ad` 43→47 例（440/450/460/470 四例）。SD-01 [language-parity.md](../specs/auto-av/language-parity.md)、SD-02 [language-feature-matrix.md](../specs/auto-test-case/language-feature-matrix.md) 与 [KNOWN-DEBT](KNOWN-DEBT-AND-RISKS.md) 的 `D-1145-06`/`D-1148-01` CLOSED 记录已在 docs commit。
 
@@ -147,6 +154,11 @@ Invoke-M3LanguageProbe 'legacy.cookbook.asynchronous.002_timeout' av
 
 
 2026-12-18 · stage: work repair2（二轮复审仅 Low 文档尾项，docs-only） · PLAN-1370 r1 · outcome: pass · worktree HEAD `b342c21b19`（新增 `docs(specs): align language matrix header totals after Plan 1370`）。`review-1370` 二轮已核 F-01 关闭、AC-01..AC-04 与 SD/debt 无阻断发现；F-05 已在 `b342c21b19` 更正矩阵头部：820 唯一 Case / 3100 声明行、AC 635 RUN（626 language-v1+9 scalar）/117 带因 SKIP（115 ac-direct+2 ac-native）、A2R 669 含 PLAN-1370 4；F-06 已在上一段更正 prepared/commit 时点并重算 clean source_state（`e3ed9a09` 是提交前工作树内容；clean `0bbc7e41de`=`531579234faece28…`、clean `60b07e779e`=`a9714e9c5de645f5…`）。复验证据仍有效（内容哈希一致），但仅 work-stage，不是 AC-05 冻结门。二轮复审无遗留阻断项；最终复审通过（可审 AC-01..04 / SD/debt，AC-05 留 T-07）；随后进入 merge。
+
+
+2026-12-18 · stage: review · PLAN-1370 r1 · review_scope: final · reviewer_identity: `review-1370` independent subagent（独立上下文、只读代码/规范/原始结果；三轮复审，未自行运行 cargo） · reviewed_commit: `b342c21b193849132e9d79d0463d479186874bd3` · review_record_commit: `370b3a8e7dce73f72fb733a30df2a4f0885a41b8`（docs-only `docs/reviews/plan-1370.md`） · outcome: pass（可审 AC-01..AC-04 + SD/debt；AC-05 归 merge） · worktree clean `plan-1370-dev`；正式文档 [plan-1370.md](../reviews/plan-1370.md)。
+
+独立复审发现与处置：**F-01 Medium（AC-02 oracle 不具区分力）** 原 `Alpha.second()=.n`、`Beta.second()=.n` 的 42→45 不能排除两方法都取 T 的 witness；`0bbc7e41de` 改为 `Alpha.second()=0`、`Beta.second()=.n`，正确直接 42 / 异步换实例 43，错槽变 40 或 45 即失败，Rust/AV/A2R oracle 与 SD 同步更新并重跑。**F-02/F-03/F-04 Low/Info** 已由 `60b07e779e` 修正矩阵计数、work-stage 证据措辞、能力边界措辞、KNOWN-DEBT 旧行 EOL 并删 stray backup。**F-05 Low** 矩阵头部旧 816/3088/633/665 计数已由 `b342c21b19` 更正为 820/3100、AC 635 RUN+117 SKIP、A2R 669。**F-06 Low** 主 Plan 已把 repair 证据标为“提交前工作树内容同 `0bbc7e41de`”，prepared source_state=`e3ed9a09…`，clean 0bbc=`531579234faece28…`、clean 60b=`a9714e9c5de645f5…`；不得充作最终冻结门。终版复核 AC-01..AC-04、SD-01/02 与债务关闭 PASS，F-01..F-06 全关，无残留 finding；未自跑测试/最终冻结并集/归档清理为复审声明限制，留 T-07。
 
 ## 10. 待澄清事项
 
