@@ -38,7 +38,7 @@ Rust、AutoDown、普通 Auto 和脚本入口、Checked HIR、Typed MIR、A2R。
 
 取材于本仓 `fe9e44d049`，已含 A01、A04、A05 和 Q1。`infer.rs` 由调用点约束参数，函数体尾值和显式返回共同约束结果，有迭代上限。1080 已有不一致和无约束反例。`crates/av/tests/cases/plan1081_function_values.rs::fn_value_recursive_and_mutual` 已以函数值运行阶乘和奇偶互递归。尚须把相同判据带到公共三端。`D-1144-02` 的旧记录早于 1164、1182 的入口交付。
 
-**并行与授权**　可独立启动。持有 `infer.rs` 和本计划新例。给 [PLAN-1363](../1363-m3-call-defaults-and-closures.md)、[PLAN-1364](../1364-m3-generic-constraint-composition.md) 交签名与诊断对照，若需修改 `resolve.rs`，与 1363 约定先后。
+**并行与授权**　可独立启动。持有 `infer.rs` 和本计划新例。给 [PLAN-1363](../1363-m3-call-defaults-and-closures.md)、[PLAN-1364](1364-m3-generic-constraint-composition.md) 交签名与诊断对照，若需修改 `resolve.rs`，与 1363 约定先后。
 
 本轮授权限 auto-lang 分析及立项。实施前确认计划和采用版本，不改外仓。
 

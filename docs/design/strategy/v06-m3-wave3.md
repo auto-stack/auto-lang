@@ -29,7 +29,7 @@ W2 已归档，1362、1363 已交付。语言线按[剩余六案](v06-m3-wave3-l
 | [1366](../../plans/1366-m3-package-identity-and-visibility.md) | 同名异包、私有重导出、双元素类型、1124 原包的四端结果。记录实际装配和首次差异 | 1364 接类型身份，1367 接初始化前的包图，1368 只处理数据层。Notes 导入失败先提取最小包 |
 | [1365](../../plans/1365-m3-comptime-diagnostics-and-budgets.md) | 1091 选中分支、能力撤销、恢复的连续请求，区分装配和求值错误 | 无需等泛型扩展。若新增具体实例，接 1364 后增量复验 |
 | [1368](../../plans/1368-m3-stdlib-surface-and-json-csv.md) | 公开名、实际实现、适用平台、消费者四列映射。先交 file、path、httpclient，保留旧义务来源 | 1369 可开始文件与回环验证。Notes 对象序列化异常先区分导入、schema 和存储 |
-| [1363](../../plans/archive/1363-m3-call-defaults-and-closures.md)、[1364](../../plans/1364-m3-generic-constraint-composition.md) | 参数求值次数、同步捕获、约束与分派的合法及非法输入 | 给 A08 复用同步对照。普通函数差异在 M3 修复，AGE 事件专属扩展交 M4 |
+| [1363](../../plans/archive/1363-m3-call-defaults-and-closures.md)、[1364](../../plans/archive/1364-m3-generic-constraint-composition.md) | 参数求值次数、同步捕获、约束与分派的合法及非法输入 | 给 A08 复用同步对照。普通函数差异在 M3 修复，AGE 事件专属扩展交 M4 |
 | [1367](../../plans/1367-m3-global-initialization-and-ownership.md)、[1369](../../plans/1369-m3-stdlib-file-and-network-parity.md) | 初始化顺序、未发布失败代、磁盘与对端观察、资源收尾 | A09 按实际平台与适用性复验。应用保存失败要先辨认所用存储和服务，不能只凭错误文本归给标准库 |
 
 第一批交的是可复验的输入、检查与归因，不要求上游整案归档。共享文件写入顺序见[语言线排期](v06-m3-wave3-language.md)。公共组与专测按各自计划执行，保留 13 条 AC 跳过与 9 条 A2R 未声明的原始区别。新增单参数多约束写法或扩展 A2R 拥有型全局需先裁定。

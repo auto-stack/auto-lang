@@ -48,7 +48,7 @@ Rust、普通 Auto、函数值、闭包环境与 MIR 调用指令。普通开发
 2. 对普通函数、高阶参数、复制标量捕获和已支持的拥有捕获分别比较同一实例调用两次与两个新实例。闭包借入值不得在借用终止后仍可访问。只在原允许面测合法借用，在原拒绝面核原因。
 3. 重用 1168 与 `nested-fn-capture`。把环境创建、调用、最后释放和中途报错分开记录。直接 AC 的 Borrow、Shared 等受限面不得放宽为任意编译失败。异步挂起、取消和 FFI 回调归 A08。
 
-**路线交接**　向 A08 提供同步作用域和捕获的成功、非法逃逸、资源清理对照。与 [PLAN-1364](../1364-m3-generic-constraint-composition.md) 共用 1168 的只读判据。合入后更新 [W3 语言排期](../../design/strategy/v06-m3-wave3-language.md#a06b) 和总表链接。
+**路线交接**　向 A08 提供同步作用域和捕获的成功、非法逃逸、资源清理对照。与 [PLAN-1364](1364-m3-generic-constraint-composition.md) 共用 1168 的只读判据。合入后更新 [W3 语言排期](../../design/strategy/v06-m3-wave3-language.md#a06b) 和总表链接。
 
 ### 规范增量
 
