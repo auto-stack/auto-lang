@@ -5608,7 +5608,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - owner：AV 语言通道（PLAN-1096/1078 的 owner；PLAN-1145 转出）。
 - 关闭条件：AV 在该形态得到 42 并给各自 oracle，或由 AV owner 具名裁定该写回不在 AV 语义内并更新 spec 边界。
 
-### D-1145-06 — AV 视图 `legacy.cookbook.asynchronous.002_timeout` 存量红（OPEN，2026-11-29 PLAN-1145 复现确认）
+### D-1145-06 — AV 视图 `legacy.cookbook.asynchronous.002_timeout` 存量红（CLOSED，2026-12-17 PLAN-1370 复验）
 
 - **2026-12-04 后继**：[PLAN-1226](1226-ace-av-and-fixed-gate-closure.md) T-02，与 D-1148-01 同例。
 
@@ -5616,6 +5616,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - 该 Case 的源使用 `fn main() ~void` + `print(f"Result: ${result}")`（1090 async 语料）；`uint` 结果与 `${...}` 插值组合在 AV 语言通道被判 `verify.type-mismatch`。
 - owner：AV 语言通道（PLAN-1090 语料 / 1078 视图的 owner；PLAN-1145 转出）。
 - 关闭条件：该行在 AV 视图转绿或由 owner 具名裁定源/预期的正确形态；`case-av-language-parity` 届时回到全绿。
+- **关闭记录（2026-12-17，PLAN-1370）**：最终冻结 `case-av-language-parity` 为 `752 PASS / 348 SKIP / 0 FAIL / 0 ERROR`，`legacy.cookbook.asynchronous.002_timeout` 的 `av` 单条 PASS（`1420ms`，receipt 见 [PLAN-1370 §9](1370-m3-async-task-cancellation.md)）。原始 receipt：`outcome=success`、`channel=unit`、`stdout_b64=UmVzdWx0OiA4OQo=`（`Result: 89\n`），源与 oracle 身份保持原值；A2R 仍未声明该行。
 
 ## D-1141-01 — 固定组计时敏感门在并发构建负载下抖动（OPEN，2026-11-26 PLAN-1141 merge 登记）
 
@@ -6814,7 +6815,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   cell 类型 `List<裸名>` 与注入槽位 `List<mangled>` 不等；包事件编译现对合并程序统一映射到绑定器符号
   并丢弃裸声明，`global.type` 2 页归零、014/024 前移到 `List` 载体（D-1166-01），107 输入通项集合不变。
 
-## D-1148-01 — `legacy.cookbook.asynchronous.002_timeout` 的 AV 检查在 master 基线上即红（OPEN，2026-11-29 PLAN-1148 merge 门观测，基面既有）
+## D-1148-01 — `legacy.cookbook.asynchronous.002_timeout` 的 AV 检查在 master 基线上即红（CLOSED，2026-12-17 PLAN-1370 复验）
 
 - **2026-12-04 后继**：[PLAN-1226](1226-ace-av-and-fixed-gate-closure.md) T-02，与 D-1145-06 同例。
 
@@ -6824,6 +6825,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **影响**：`cargo t case-av-language-parity` 的组横幅在 master 上恒为 FAIL（另有 torch 墙钟的 D-1129-04），只能靠按名对账判定回归。
 - **owner**：AV 语言源 verify（类型不匹配）+ `async` cookbook 用例作者。
 - **关闭条件**：定位 `verify.type-mismatch` 的具体类型与来源并修复（或确认用例期望需要更新并说明理由），该检查在 `case-av-language-parity` 转绿。
+- **关闭记录（2026-12-17，PLAN-1370）**：同 D-1145-06 的原例已随最终冻结 `case-av-language-parity`（`752 PASS / 348 SKIP / 0 FAIL / 0 ERROR`）转绿；`legacy.cookbook.asynchronous.002_timeout` 的 `av` 检查 `PASS 1420ms`，`outcome=success`、`channel=unit`、`stdout_b64=UmVzdWx0OiA4OQo=`（`Result: 89\n`）。原始作者期望未改，A2R 仍不声明该行。
 
 ## D-1148-02 — `corpus` 固定组的只读输入发现自身 panic，组无法进入执行（OPEN，2026-11-29 PLAN-1148 merge 门观测，基面既有）
 
