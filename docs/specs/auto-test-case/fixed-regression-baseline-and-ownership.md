@@ -75,3 +75,20 @@
   `cargo metadata --locked` 可解析、单包 `cargo check --locked` 与原生工具依赖（含 user-space
   `cargo-nextest` 等）就绪情况；缺失工具与产品编译错误须按责任方分别登记，不得靠跳过或
   伪造目标三元组放行。`cargo t all` 与 Windows 批量收据仍留在 Windows 主检出单实例口径。
+
+## Spark ARM64 原生准备、工具身份与新组接入规则（PLAN-1381 SD-01）
+
+- **准备清单宿主与工具架构校验**：`scripts/fixed-tests.py::prepare_plan` 写入 `host` 字段
+  （`{system, machine, rustc_host}`）；`verify_prepared` 在存在 `host` 时强制核对本机一致，
+  并在 Linux 宿主通过 `verify_native_artifact_arch` 对已准备的工具产物读取 ELF64/PE 头，
+  启动前拒绝跨架构 ELF 或 Windows PE/COFF 误用（报 `PREPARATION_REQUIRED`）。
+- **零命中与平台隔离**：`ace-linux` 仅限 x86-64 原生 Linux，在 ARM64 上只允许 `--select-only`
+  与 `--list` 只读预览，实际执行于 `check_platform()` 前置拒绝；原生组选择零实际测试时
+  (`fixed group selected zero actual tests`) 一律判 `FAIL`，并在通过或失败后均清理
+  `target/test-groups/active` 租约。
+- **跨平台锁原语**：`crates/artifacts/src/store/mod.rs` 的 `#[cfg(not(windows))] mod flock`
+  使用 `std::fs::File::{try_lock, try_lock_shared, unlock}` 实现与 Windows `LockFileEx` 等价的
+  租约/写入互锁，支撑 `ace-syntax-artifacts` 等 store 租约测试在 Linux 原生闭环。
+- **后续显式组接入约定（供 1382～1384）**：候选显式组名 `ace-spark-av`、`ace-spark-a2r`、
+  `ace-spark-stdlib` 必须满足 `all = false`、`domain = "ace"`、已有可发现的真实注册测试、
+  显式最小工具集且不放宽 `ace-linux` 或改变 Windows 默认/全量范围；配置由当前写入者按序落盘。
