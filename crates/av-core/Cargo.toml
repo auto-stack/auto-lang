@@ -30,6 +30,10 @@ path = "tests/p982_config_super_put.rs"
 name = "p982_console_stdin_contract"
 path = "tests/p982_console_stdin_contract.rs"
 
+[[test]]
+name = "linux_platform_io_native"
+path = "tests/linux_platform_io_native.rs"
+
 # PLAN-1040: the Linux AV runner — a static musl binary executing the
 # shared checked console ABC on the real Linux platform backend.
 [[bin]]

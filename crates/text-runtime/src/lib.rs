@@ -55,18 +55,33 @@ extern "system" {
     fn GetSystemTimeAsFileTime(out: *mut u64);
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
 mod linux_os {
     use core::arch::asm;
 
+    #[cfg(target_arch = "x86_64")]
     const SYS_WRITE: isize = 1;
+    #[cfg(target_arch = "x86_64")]
     const SYS_MMAP: isize = 9;
+    #[cfg(target_arch = "x86_64")]
     const SYS_MUNMAP: isize = 11;
+    #[cfg(target_arch = "x86_64")]
     const SYS_CLOCK_GETTIME: isize = 228;
+
+    #[cfg(target_arch = "aarch64")]
+    const SYS_WRITE: isize = 64;
+    #[cfg(target_arch = "aarch64")]
+    const SYS_MMAP: isize = 222;
+    #[cfg(target_arch = "aarch64")]
+    const SYS_MUNMAP: isize = 215;
+    #[cfg(target_arch = "aarch64")]
+    const SYS_CLOCK_GETTIME: isize = 113;
+
     const PROT_READ_WRITE: usize = 3;
     const MAP_PRIVATE_ANON: usize = 0x22;
     const PAGE: usize = 4096;
 
+    #[cfg(target_arch = "x86_64")]
     #[inline(always)]
     unsafe fn sc2(nr: isize, a1: usize, a2: usize) -> isize {
         let ret: isize;
@@ -82,6 +97,21 @@ mod linux_os {
         ret
     }
 
+    #[cfg(target_arch = "aarch64")]
+    #[inline(always)]
+    unsafe fn sc2(nr: isize, a1: usize, a2: usize) -> isize {
+        let ret: isize;
+        asm!(
+            "svc #0",
+            in("x8") nr,
+            inlateout("x0") a1 => ret,
+            in("x1") a2,
+            options(nostack),
+        );
+        ret
+    }
+
+    #[cfg(target_arch = "x86_64")]
     #[inline(always)]
     unsafe fn sc3(nr: isize, a1: usize, a2: usize, a3: usize) -> isize {
         let ret: isize;
@@ -98,6 +128,22 @@ mod linux_os {
         ret
     }
 
+    #[cfg(target_arch = "aarch64")]
+    #[inline(always)]
+    unsafe fn sc3(nr: isize, a1: usize, a2: usize, a3: usize) -> isize {
+        let ret: isize;
+        asm!(
+            "svc #0",
+            in("x8") nr,
+            inlateout("x0") a1 => ret,
+            in("x1") a2,
+            in("x2") a3,
+            options(nostack),
+        );
+        ret
+    }
+
+    #[cfg(target_arch = "x86_64")]
     #[inline(always)]
     unsafe fn sc6(
         nr: isize,
@@ -120,6 +166,32 @@ mod linux_os {
             in("r9") a6,
             lateout("rcx") _,
             lateout("r11") _,
+            options(nostack),
+        );
+        ret
+    }
+
+    #[cfg(target_arch = "aarch64")]
+    #[inline(always)]
+    unsafe fn sc6(
+        nr: isize,
+        a1: usize,
+        a2: usize,
+        a3: usize,
+        a4: usize,
+        a5: usize,
+        a6: usize,
+    ) -> isize {
+        let ret: isize;
+        asm!(
+            "svc #0",
+            in("x8") nr,
+            inlateout("x0") a1 => ret,
+            in("x1") a2,
+            in("x2") a3,
+            in("x3") a4,
+            in("x4") a5,
+            in("x5") a6,
             options(nostack),
         );
         ret
@@ -238,9 +310,14 @@ unsafe fn memory_alloc(bytes: usize) -> *mut core::ffi::c_void {
             {
                 HeapAlloc(GetProcessHeap(), 0, bytes)
             }
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
             {
                 linux_os::alloc(bytes)
+            }
+            #[cfg(not(any(windows, all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))))]
+            {
+                let _ = bytes;
+                core::ptr::null_mut()
             }
         }
     }
@@ -253,9 +330,14 @@ unsafe fn memory_free(ptr: *mut core::ffi::c_void) -> i32 {
             {
                 HeapFree(GetProcessHeap(), 0, ptr)
             }
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
             {
                 linux_os::free(ptr)
+            }
+            #[cfg(not(any(windows, all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))))]
+            {
+                let _ = ptr;
+                0
             }
         }
     }
@@ -742,7 +824,7 @@ impl Line {
                     core::ptr::null_mut(),
                 );
             }
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
             {
                 linux_os::write_stderr(buf.as_ptr(), *len);
             }
@@ -902,9 +984,13 @@ pub unsafe extern "system" fn ac_rt_time_now_sec() -> i32 {
         let secs = (filetime / 10_000_000).saturating_sub(11_644_473_600);
         secs as i32
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     {
         linux_os::clock_realtime_sec()
+    }
+    #[cfg(not(any(windows, all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))))]
+    {
+        0
     }
 }
 

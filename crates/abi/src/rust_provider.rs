@@ -2497,6 +2497,30 @@ impl Drop for RustLibrary {
 #[derive(Debug)]
 struct RustLibrary;
 
+/// Symbol lookup callback for an in-process static Rust F0 provider
+/// (no OS dynamic library / no `dlopen`; identical manifest & stub checks).
+pub type InprocSymbolResolver =
+    std::sync::Arc<dyn Fn(&str) -> Option<*const core::ffi::c_void> + Send + Sync>;
+
+/// Build a checked `ForeignStubTable` from an in-process static provider.
+pub fn load_inproc(
+    build: &RustProviderBuild,
+    generation: u64,
+    resolver: &InprocSymbolResolver,
+) -> Result<ace_av_core::foreign_exec::ForeignStubTable, String> {
+    let mut table = ace_av_core::foreign_exec::ForeignStubTable::new(generation);
+    unsafe {
+        ace_av::foreign_source::bind_rust_exports_with(
+            |name| resolver(name).ok_or_else(|| format!("missing in-process export `{name}`")),
+            &build.manifest,
+            &build.manual,
+            generation,
+            &mut table,
+        )?;
+    }
+    Ok(table)
+}
+
 /// Load the built cdylib in-process and resolve its exports into the AV
 /// stub table at `generation`.
 pub fn load(build: &RustProviderBuild, generation: u64) -> Result<LoadedRustProvider, String> {

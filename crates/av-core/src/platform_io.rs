@@ -7113,8 +7113,10 @@ impl PlatformIoBackend for CapturePlatformIo {
 // zero std::io / zero errno TLS)
 // ---------------------------------------------------------------------------
 
-/// x86-64 Linux syscall numbers used by the platform backend and the
-/// probe seam (target UAPI; arm64 needs its own table — out of scope).
+/// x86-64 Linux syscall numbers used by the x86-64 host backend and the
+/// probe seam / x86-64 ELF codegen (`crates/native`). Keep these values
+/// strictly x86-64; native arm64 host calls use `linux_sysno_aarch64`.
+#[allow(dead_code)]
 pub mod linux_sysno {
     pub const READ: isize = 0;
     pub const WRITE: isize = 1;
@@ -7164,7 +7166,59 @@ pub mod linux_sysno {
     pub const EXIT_GROUP: isize = 231;
 }
 
+/// AArch64 (`asm-generic`) Linux syscall numbers used by the native arm64
+/// host backend. Legacy x86-64 syscalls (`FORK`, `DUP2`, `POLL`, `PIPE`) do
+/// not exist on arm64 and are served via `CLONE`, `DUP3`, `PPOLL`, `PIPE2`.
+#[allow(dead_code)]
+pub mod linux_sysno_aarch64 {
+    pub const GETCWD: isize = 17;
+    pub const DUP3: isize = 24;
+    pub const FCNTL: isize = 25;
+    pub const IOCTL: isize = 29;
+    pub const MKDIRAT: isize = 34;
+    pub const UNLINKAT: isize = 35;
+    pub const LINKAT: isize = 37;
+    pub const RENAMEAT: isize = 38;
+    pub const CHDIR: isize = 49;
+    pub const OPENAT: isize = 56;
+    pub const CLOSE: isize = 57;
+    pub const PIPE2: isize = 59;
+    pub const GETDENTS64: isize = 61;
+    pub const LSEEK: isize = 62;
+    pub const READ: isize = 63;
+    pub const WRITE: isize = 64;
+    pub const PPOLL: isize = 73;
+    pub const READLINKAT: isize = 78;
+    pub const NEWFSTATAT: isize = 79;
+    pub const FSTAT: isize = 80;
+    pub const FSYNC: isize = 82;
+    pub const EXIT: isize = 93;
+    pub const EXIT_GROUP: isize = 94;
+    pub const NANOSLEEP: isize = 101;
+    pub const CLOCK_GETTIME: isize = 113;
+    pub const KILL: isize = 129;
+    pub const SETPGID: isize = 154;
+    pub const SOCKET: isize = 198;
+    pub const BIND: isize = 200;
+    pub const LISTEN: isize = 201;
+    pub const ACCEPT: isize = 202;
+    pub const CONNECT: isize = 203;
+    pub const GETSOCKNAME: isize = 204;
+    pub const SENDTO: isize = 206;
+    pub const RECVFROM: isize = 207;
+    pub const SETSOCKOPT: isize = 208;
+    pub const GETSOCKOPT: isize = 209;
+    pub const MUNMAP: isize = 215;
+    pub const CLONE: isize = 220;
+    pub const EXECVE: isize = 221;
+    pub const MMAP: isize = 222;
+    pub const ACCEPT4: isize = 242;
+    pub const WAIT4: isize = 260;
+    pub const GETRANDOM: isize = 278;
+}
+
 /// x86-64 O_ flag constants used by the file path (target UAPI).
+#[allow(dead_code)]
 pub mod linux_oflags {
     pub const O_RDONLY: i32 = 0;
     pub const O_WRONLY: i32 = 1;
@@ -7176,6 +7230,56 @@ pub mod linux_oflags {
     pub const O_DIRECTORY: i32 = 0o200000;
     pub const O_PATH: i32 = 0o10000000;
     pub const O_CLOEXEC: i32 = 0o2000000;
+}
+
+/// AArch64 `O_` flag constants (differs from x86-64 on `O_DIRECTORY`).
+#[allow(dead_code)]
+pub mod linux_oflags_aarch64 {
+    pub const O_RDONLY: i32 = 0;
+    pub const O_WRONLY: i32 = 1;
+    pub const O_RDWR: i32 = 2;
+    pub const O_CREAT: i32 = 0o100;
+    pub const O_EXCL: i32 = 0o200;
+    pub const O_TRUNC: i32 = 0o1000;
+    pub const O_APPEND: i32 = 0o2000;
+    pub const O_DIRECTORY: i32 = 0o40000;
+    pub const O_PATH: i32 = 0o10000000;
+    pub const O_CLOEXEC: i32 = 0o2000000;
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use linux_sysno as linux_host_sysno;
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+use linux_sysno_aarch64 as linux_host_sysno;
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use linux_oflags as linux_host_oflags;
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+use linux_oflags_aarch64 as linux_host_oflags;
+
+#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+mod linux_stat_layout {
+    #[cfg(target_arch = "x86_64")]
+    pub const STAT_BUF_LEN: usize = 144;
+    #[cfg(target_arch = "x86_64")]
+    pub const STAT_MODE_OFF: usize = 24;
+    #[cfg(target_arch = "x86_64")]
+    pub const STAT_SIZE_OFF: usize = 48;
+    #[cfg(target_arch = "x86_64")]
+    pub const STAT_MTIM_SEC_OFF: usize = 96;
+    #[cfg(target_arch = "x86_64")]
+    pub const STAT_MTIM_NSEC_OFF: usize = 104;
+
+    #[cfg(target_arch = "aarch64")]
+    pub const STAT_BUF_LEN: usize = 128;
+    #[cfg(target_arch = "aarch64")]
+    pub const STAT_MODE_OFF: usize = 16;
+    #[cfg(target_arch = "aarch64")]
+    pub const STAT_SIZE_OFF: usize = 48;
+    #[cfg(target_arch = "aarch64")]
+    pub const STAT_MTIM_SEC_OFF: usize = 88;
+    #[cfg(target_arch = "aarch64")]
+    pub const STAT_MTIM_NSEC_OFF: usize = 96;
 }
 
 /// x86-64 poll(2) constants.
@@ -7203,11 +7307,13 @@ pub fn linux_is_errno(ret: isize) -> bool {
     (-4095..=-1).contains(&ret)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
 mod linux_asm {
-    /// Raw syscall wrappers (x86-64 kernel ABI: nr in rax, args
-    /// rdi/rsi/rdx/r10/r8/r9; rcx/r11 clobbered). Stable `core::arch::asm!`
-    /// — no libc `syscall()`, no errno TLS, ever.
+    /// Raw syscall wrappers.
+    /// - x86-64 kernel ABI: nr in rax, args rdi/rsi/rdx/r10/r8/r9; rcx/r11 clobbered.
+    /// - aarch64 kernel ABI: nr in x8, args x0..x5, return in x0 (`svc #0`).
+    /// Stable `core::arch::asm!` — no libc `syscall()`, no errno TLS, ever.
+    #[cfg(target_arch = "x86_64")]
     #[inline]
     pub unsafe fn syscall1(nr: isize, a1: isize) -> isize {
         let ret: isize;
@@ -7221,6 +7327,20 @@ mod linux_asm {
         ret
     }
 
+    #[cfg(target_arch = "aarch64")]
+    #[inline]
+    pub unsafe fn syscall1(nr: isize, a1: isize) -> isize {
+        let ret: isize;
+        core::arch::asm!(
+            "svc #0",
+            in("x8") nr,
+            inlateout("x0") a1 => ret,
+            options(nostack)
+        );
+        ret
+    }
+
+    #[cfg(target_arch = "x86_64")]
     #[inline]
     pub unsafe fn syscall2(nr: isize, a1: isize, a2: isize) -> isize {
         let ret: isize;
@@ -7234,6 +7354,21 @@ mod linux_asm {
         ret
     }
 
+    #[cfg(target_arch = "aarch64")]
+    #[inline]
+    pub unsafe fn syscall2(nr: isize, a1: isize, a2: isize) -> isize {
+        let ret: isize;
+        core::arch::asm!(
+            "svc #0",
+            in("x8") nr,
+            inlateout("x0") a1 => ret,
+            in("x1") a2,
+            options(nostack)
+        );
+        ret
+    }
+
+    #[cfg(target_arch = "x86_64")]
     #[inline]
     pub unsafe fn syscall3(nr: isize, a1: isize, a2: isize, a3: isize) -> isize {
         let ret: isize;
@@ -7247,6 +7382,21 @@ mod linux_asm {
         ret
     }
 
+    #[cfg(target_arch = "aarch64")]
+    #[inline]
+    pub unsafe fn syscall3(nr: isize, a1: isize, a2: isize, a3: isize) -> isize {
+        let ret: isize;
+        core::arch::asm!(
+            "svc #0",
+            in("x8") nr,
+            inlateout("x0") a1 => ret,
+            in("x1") a2, in("x2") a3,
+            options(nostack)
+        );
+        ret
+    }
+
+    #[cfg(target_arch = "x86_64")]
     #[inline]
     pub unsafe fn syscall4(nr: isize, a1: isize, a2: isize, a3: isize, a4: isize) -> isize {
         let ret: isize;
@@ -7260,8 +7410,22 @@ mod linux_asm {
         ret
     }
 
-    /// PLAN-973: the 5-arg form (clone/execve-with-env/llseek families).
-    /// Reserved for the 1063 Linux process shim; allowed dead until then.
+    #[cfg(target_arch = "aarch64")]
+    #[inline]
+    pub unsafe fn syscall4(nr: isize, a1: isize, a2: isize, a3: isize, a4: isize) -> isize {
+        let ret: isize;
+        core::arch::asm!(
+            "svc #0",
+            in("x8") nr,
+            inlateout("x0") a1 => ret,
+            in("x1") a2, in("x2") a3, in("x3") a4,
+            options(nostack)
+        );
+        ret
+    }
+
+    /// PLAN-973: the 5-arg form (clone/linkat/ppoll/sockopt families).
+    #[cfg(target_arch = "x86_64")]
     #[allow(dead_code)]
     #[inline]
     pub unsafe fn syscall5(
@@ -7283,6 +7447,28 @@ mod linux_asm {
         ret
     }
 
+    #[cfg(target_arch = "aarch64")]
+    #[inline]
+    pub unsafe fn syscall5(
+        nr: isize,
+        a1: isize,
+        a2: isize,
+        a3: isize,
+        a4: isize,
+        a5: isize,
+    ) -> isize {
+        let ret: isize;
+        core::arch::asm!(
+            "svc #0",
+            in("x8") nr,
+            inlateout("x0") a1 => ret,
+            in("x1") a2, in("x2") a3, in("x3") a4, in("x4") a5,
+            options(nostack)
+        );
+        ret
+    }
+
+    #[cfg(target_arch = "x86_64")]
     #[inline]
     pub unsafe fn syscall6(
         nr: isize,
@@ -7304,14 +7490,107 @@ mod linux_asm {
         );
         ret
     }
+
+    #[cfg(target_arch = "aarch64")]
+    #[inline]
+    pub unsafe fn syscall6(
+        nr: isize,
+        a1: isize,
+        a2: isize,
+        a3: isize,
+        a4: isize,
+        a5: isize,
+        a6: isize,
+    ) -> isize {
+        let ret: isize;
+        core::arch::asm!(
+            "svc #0",
+            in("x8") nr,
+            inlateout("x0") a1 => ret,
+            in("x1") a2, in("x2") a3, in("x3") a4, in("x4") a5, in("x5") a6,
+            options(nostack)
+        );
+        ret
+    }
+
+    #[inline]
+    pub unsafe fn fork() -> isize {
+        #[cfg(target_arch = "x86_64")]
+        {
+            syscall1(super::linux_sysno::FORK, 0)
+        }
+        #[cfg(target_arch = "aarch64")]
+        {
+            // SIGCHLD (17) with NULL child_stack mimics POSIX fork(2) on arm64.
+            syscall5(super::linux_sysno_aarch64::CLONE, 17, 0, 0, 0, 0)
+        }
+    }
+
+    #[inline]
+    pub unsafe fn dup2(oldfd: isize, newfd: isize) -> isize {
+        #[cfg(target_arch = "x86_64")]
+        {
+            syscall2(super::linux_sysno::DUP2, oldfd, newfd)
+        }
+        #[cfg(target_arch = "aarch64")]
+        {
+            // dup3(fd, fd, 0) fails with -EINVAL, whereas dup2(fd, fd) returns fd.
+            if oldfd == newfd {
+                return newfd;
+            }
+            syscall3(super::linux_sysno_aarch64::DUP3, oldfd, newfd, 0)
+        }
+    }
+
+    #[inline]
+    pub unsafe fn poll(fds: *mut super::LinuxPollFd, nfds: usize, timeout_ms: i32) -> isize {
+        #[cfg(target_arch = "x86_64")]
+        {
+            syscall3(
+                super::linux_sysno::POLL,
+                fds as isize,
+                nfds as isize,
+                timeout_ms as isize,
+            )
+        }
+        #[cfg(target_arch = "aarch64")]
+        {
+            let ts = if timeout_ms < 0 {
+                [0i64; 2]
+            } else {
+                [
+                    (timeout_ms / 1000) as i64,
+                    ((timeout_ms % 1000) as i64) * 1_000_000,
+                ]
+            };
+            let tmo_ptr = if timeout_ms < 0 {
+                0isize
+            } else {
+                ts.as_ptr() as isize
+            };
+            syscall5(
+                super::linux_sysno_aarch64::PPOLL,
+                fds as isize,
+                nfds as isize,
+                tmo_ptr,
+                0,
+                8, // sizeof(sigset_t) in kernel ABI on 64-bit Linux
+            )
+        }
+    }
 }
 
 /// PLAN-1040: one raw `write` syscall (the runner's console host uses the
 /// same primitive surface as the platform backend — no libc stdio). Only
 /// compiled on Linux; returns the raw kernel value (count or -errno).
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub fn linux_raw_write(fd: i32, buf: usize, len: usize) -> isize {
-    unsafe { linux_asm::syscall3(linux_sysno::WRITE, fd as isize, buf as isize, len as isize) }
+    unsafe { linux_asm::syscall3(linux_host_sysno::WRITE, fd as isize, buf as isize, len as isize) }
+}
+
+#[cfg(all(target_os = "linux", not(any(target_arch = "x86_64", target_arch = "aarch64"))))]
+pub fn linux_raw_write(_fd: i32, _buf: usize, _len: usize) -> isize {
+    -38 // -ENOSYS
 }
 
 /// Discover the page size from THIS process's auxv (`AT_PAGESZ`, key 6)
@@ -7319,7 +7598,7 @@ pub fn linux_raw_write(fd: i32, buf: usize, len: usize) -> isize {
 /// + close. No `std::fs`, no libc `sysconf`, no cross-arch hardcode. A
 /// process whose /proc is missing gets `None` — the ledger then rejects
 /// mem ops fail-closed instead of guessing.
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
 fn linux_auxv_page_size() -> Option<u32> {
     use std::sync::OnceLock;
     static PAGE: OnceLock<Option<u32>> = OnceLock::new();
@@ -7330,7 +7609,7 @@ fn linux_auxv_page_size() -> Option<u32> {
         let path = b"/proc/self/auxv\0";
         let fd = unsafe {
             linux_asm::syscall4(
-                linux_sysno::OPENAT,
+                linux_host_sysno::OPENAT,
                 PROBE_AT_FDCWD as isize,
                 path.as_ptr() as isize,
                 0, // O_RDONLY
@@ -7345,14 +7624,14 @@ fn linux_auxv_page_size() -> Option<u32> {
         while filled < buf.len() {
             let n = unsafe {
                 linux_asm::syscall3(
-                    linux_sysno::READ,
+                    linux_host_sysno::READ,
                     fd,
                     buf.as_mut_ptr().add(filled) as isize,
                     (buf.len() - filled) as isize,
                 )
             };
             if linux_is_errno(n) {
-                unsafe { linux_asm::syscall1(linux_sysno::CLOSE, fd) };
+                unsafe { linux_asm::syscall1(linux_host_sysno::CLOSE, fd) };
                 return None;
             }
             if n == 0 {
@@ -7360,7 +7639,7 @@ fn linux_auxv_page_size() -> Option<u32> {
             }
             filled += n as usize;
         }
-        unsafe { linux_asm::syscall1(linux_sysno::CLOSE, fd) };
+        unsafe { linux_asm::syscall1(linux_host_sysno::CLOSE, fd) };
         for pair in buf[..filled].chunks_exact(16) {
             let key = isize::from_ne_bytes(pair[0..8].try_into().ok()?);
             let val = isize::from_ne_bytes(pair[8..16].try_into().ok()?);
@@ -7417,21 +7696,21 @@ pub struct LinuxPlatformIo {
 impl LinuxPlatformIo {
     /// True when this process can actually serve the Linux backend (raw
     /// syscalls + auxv page size). Hosts use it to fail closed.
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     pub fn available() -> bool {
         linux_auxv_page_size().is_some()
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))))]
     pub fn available() -> bool {
         false
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
 impl LinuxPlatformIo {
     fn map_open_flags(flags: i32) -> i32 {
-        use linux_oflags as o;
+        use linux_host_oflags as o;
         let mut native = if flags & OPEN_WRITE != 0 || flags & OPEN_APPEND != 0 {
             if flags & OPEN_READ != 0 {
                 o::O_RDWR
@@ -7465,14 +7744,13 @@ impl LinuxPlatformIo {
         Ok(buf)
     }
 
-    /// Read the x86-64 `struct stat` fields via `fstat` into a stack
-    /// buffer; returns (size, mtime_ms) — the fixed offsets are the
-    /// glibc/kernel stat64 layout (size at 48, mtim at 96).
+    /// Read the kernel `struct stat` fields via `fstat` into a stack
+    /// buffer; returns (size, mtime_ms) using arch-specific offsets.
     fn fstat_fields(os_handle: usize) -> Result<(u64, i64), u32> {
-        let mut st = [0u8; 144];
+        let mut st = [0u8; linux_stat_layout::STAT_BUF_LEN];
         let ret = unsafe {
             linux_asm::syscall2(
-                linux_sysno::FSTAT,
+                linux_host_sysno::FSTAT,
                 os_handle as isize,
                 st.as_mut_ptr() as isize,
             )
@@ -7483,9 +7761,21 @@ impl LinuxPlatformIo {
         if ret != 0 {
             return Err(linux_non_errno_fault(ret));
         }
-        let size = u64::from_le_bytes(st[48..56].try_into().unwrap());
-        let sec = i64::from_le_bytes(st[96..104].try_into().unwrap());
-        let nsec = i64::from_le_bytes(st[104..112].try_into().unwrap());
+        let size = u64::from_le_bytes(
+            st[linux_stat_layout::STAT_SIZE_OFF..linux_stat_layout::STAT_SIZE_OFF + 8]
+                .try_into()
+                .unwrap(),
+        );
+        let sec = i64::from_le_bytes(
+            st[linux_stat_layout::STAT_MTIM_SEC_OFF..linux_stat_layout::STAT_MTIM_SEC_OFF + 8]
+                .try_into()
+                .unwrap(),
+        );
+        let nsec = i64::from_le_bytes(
+            st[linux_stat_layout::STAT_MTIM_NSEC_OFF..linux_stat_layout::STAT_MTIM_NSEC_OFF + 8]
+                .try_into()
+                .unwrap(),
+        );
         Ok((size, sec.saturating_mul(1000) + nsec / 1_000_000))
     }
 
@@ -7494,23 +7784,29 @@ impl LinuxPlatformIo {
         let buf = Self::path_z(path)?;
         let fd = unsafe {
             linux_asm::syscall4(
-                linux_sysno::OPENAT,
+                linux_host_sysno::OPENAT,
                 PROBE_AT_FDCWD as isize,
                 buf.as_ptr() as isize,
-                (linux_oflags::O_PATH | linux_oflags::O_CLOEXEC) as isize,
+                (linux_host_oflags::O_PATH | linux_host_oflags::O_CLOEXEC) as isize,
                 0,
             )
         };
         if linux_is_errno(fd) {
             return Err((-fd) as u32);
         }
-        let mut st = [0u8; 144];
-        let ret = unsafe { linux_asm::syscall2(linux_sysno::FSTAT, fd, st.as_mut_ptr() as isize) };
-        unsafe { linux_asm::syscall1(linux_sysno::CLOSE, fd) };
+        let mut st = [0u8; linux_stat_layout::STAT_BUF_LEN];
+        let ret = unsafe {
+            linux_asm::syscall2(linux_host_sysno::FSTAT, fd, st.as_mut_ptr() as isize)
+        };
+        unsafe { linux_asm::syscall1(linux_host_sysno::CLOSE, fd) };
         if linux_is_errno(ret) || ret != 0 {
             return Err(5);
         }
-        let mode = u32::from_le_bytes(st[24..28].try_into().unwrap());
+        let mode = u32::from_le_bytes(
+            st[linux_stat_layout::STAT_MODE_OFF..linux_stat_layout::STAT_MODE_OFF + 4]
+                .try_into()
+                .unwrap(),
+        );
         let mut bits = 0;
         if mode & 0o170000 == 0o040000 {
             bits |= 1; // S_IFDIR
@@ -7528,7 +7824,11 @@ impl LinuxPlatformIo {
         // clock_gettime(clk, &timespec{tv_sec i64, tv_nsec i64})
         let mut ts = [0i64; 2];
         let ret = unsafe {
-            linux_asm::syscall2(linux_sysno::CLOCK_GETTIME, clk_id, ts.as_mut_ptr() as isize)
+            linux_asm::syscall2(
+                linux_host_sysno::CLOCK_GETTIME,
+                clk_id,
+                ts.as_mut_ptr() as isize,
+            )
         };
         if linux_is_errno(ret) || ret != 0 {
             return Err(22);
@@ -7540,10 +7840,10 @@ impl LinuxPlatformIo {
         let path = b"/proc/self/environ\0";
         let fd = unsafe {
             linux_asm::syscall4(
-                linux_sysno::OPENAT,
+                linux_host_sysno::OPENAT,
                 PROBE_AT_FDCWD as isize,
                 path.as_ptr() as isize,
-                linux_oflags::O_RDONLY as isize,
+                linux_host_oflags::O_RDONLY as isize,
                 0,
             )
         };
@@ -7555,14 +7855,14 @@ impl LinuxPlatformIo {
         loop {
             let n = unsafe {
                 linux_asm::syscall3(
-                    linux_sysno::READ,
+                    linux_host_sysno::READ,
                     fd,
                     buf.as_mut_ptr() as isize,
                     buf.len() as isize,
                 )
             };
             if linux_is_errno(n) {
-                unsafe { linux_asm::syscall1(linux_sysno::CLOSE, fd) };
+                unsafe { linux_asm::syscall1(linux_host_sysno::CLOSE, fd) };
                 return Err((-n) as u32);
             }
             if n == 0 {
@@ -7570,7 +7870,7 @@ impl LinuxPlatformIo {
             }
             raw.extend_from_slice(&buf[..n as usize]);
         }
-        unsafe { linux_asm::syscall1(linux_sysno::CLOSE, fd) };
+        unsafe { linux_asm::syscall1(linux_host_sysno::CLOSE, fd) };
         Ok(raw)
     }
 
@@ -7581,25 +7881,29 @@ impl LinuxPlatformIo {
         let is_exec_file = |cand_z: &[u8]| -> bool {
             let fd = unsafe {
                 linux_asm::syscall4(
-                    linux_sysno::OPENAT,
+                    linux_host_sysno::OPENAT,
                     PROBE_AT_FDCWD as isize,
                     cand_z.as_ptr() as isize,
-                    (linux_oflags::O_PATH | linux_oflags::O_CLOEXEC) as isize,
+                    (linux_host_oflags::O_PATH | linux_host_oflags::O_CLOEXEC) as isize,
                     0,
                 )
             };
             if linux_is_errno(fd) {
                 return false;
             }
-            let mut st = [0u8; 144];
+            let mut st = [0u8; linux_stat_layout::STAT_BUF_LEN];
             let ret = unsafe {
-                linux_asm::syscall2(linux_sysno::FSTAT, fd, st.as_mut_ptr() as isize)
+                linux_asm::syscall2(linux_host_sysno::FSTAT, fd, st.as_mut_ptr() as isize)
             };
-            unsafe { linux_asm::syscall1(linux_sysno::CLOSE, fd) };
+            unsafe { linux_asm::syscall1(linux_host_sysno::CLOSE, fd) };
             if linux_is_errno(ret) || ret != 0 {
                 return false;
             }
-            let mode = u32::from_le_bytes(st[24..28].try_into().unwrap());
+            let mode = u32::from_le_bytes(
+                st[linux_stat_layout::STAT_MODE_OFF..linux_stat_layout::STAT_MODE_OFF + 4]
+                    .try_into()
+                    .unwrap(),
+            );
             (mode & 0o170000) == 0o100000 && (mode & 0o111) != 0
         };
         if prog.contains(&b'/') {
@@ -7703,9 +8007,9 @@ impl LinuxPlatformIo {
         if capture {
             let r1 = unsafe {
                 linux_asm::syscall2(
-                    linux_sysno::PIPE2,
+                    linux_host_sysno::PIPE2,
                     out_pipe.as_mut_ptr() as isize,
-                    linux_oflags::O_CLOEXEC as isize,
+                    linux_host_oflags::O_CLOEXEC as isize,
                 )
             };
             if linux_is_errno(r1) {
@@ -7713,82 +8017,82 @@ impl LinuxPlatformIo {
             }
             let r2 = unsafe {
                 linux_asm::syscall2(
-                    linux_sysno::PIPE2,
+                    linux_host_sysno::PIPE2,
                     err_pipe.as_mut_ptr() as isize,
-                    linux_oflags::O_CLOEXEC as isize,
+                    linux_host_oflags::O_CLOEXEC as isize,
                 )
             };
             if linux_is_errno(r2) {
                 unsafe {
-                    linux_asm::syscall1(linux_sysno::CLOSE, out_pipe[0] as isize);
-                    linux_asm::syscall1(linux_sysno::CLOSE, out_pipe[1] as isize);
+                    linux_asm::syscall1(linux_host_sysno::CLOSE, out_pipe[0] as isize);
+                    linux_asm::syscall1(linux_host_sysno::CLOSE, out_pipe[1] as isize);
                 }
                 return Err((-r2) as u32);
             }
         }
-        let pid = unsafe { linux_asm::syscall1(linux_sysno::FORK, 0) };
+        let pid = unsafe { linux_asm::fork() };
         if linux_is_errno(pid) {
             if capture {
                 unsafe {
-                    linux_asm::syscall1(linux_sysno::CLOSE, out_pipe[0] as isize);
-                    linux_asm::syscall1(linux_sysno::CLOSE, out_pipe[1] as isize);
-                    linux_asm::syscall1(linux_sysno::CLOSE, err_pipe[0] as isize);
-                    linux_asm::syscall1(linux_sysno::CLOSE, err_pipe[1] as isize);
+                    linux_asm::syscall1(linux_host_sysno::CLOSE, out_pipe[0] as isize);
+                    linux_asm::syscall1(linux_host_sysno::CLOSE, out_pipe[1] as isize);
+                    linux_asm::syscall1(linux_host_sysno::CLOSE, err_pipe[0] as isize);
+                    linux_asm::syscall1(linux_host_sysno::CLOSE, err_pipe[1] as isize);
                 }
             }
             return Err((-pid) as u32);
         }
         if pid == 0 {
             unsafe {
-                let _ = linux_asm::syscall2(linux_sysno::SETPGID, 0, 0);
+                let _ = linux_asm::syscall2(linux_host_sysno::SETPGID, 0, 0);
                 if capture {
-                    let _ = linux_asm::syscall1(linux_sysno::CLOSE, out_pipe[0] as isize);
-                    let _ = linux_asm::syscall1(linux_sysno::CLOSE, err_pipe[0] as isize);
-                    let _ = linux_asm::syscall2(linux_sysno::DUP2, out_pipe[1] as isize, 1);
-                    let _ = linux_asm::syscall2(linux_sysno::DUP2, err_pipe[1] as isize, 2);
+                    let _ = linux_asm::syscall1(linux_host_sysno::CLOSE, out_pipe[0] as isize);
+                    let _ = linux_asm::syscall1(linux_host_sysno::CLOSE, err_pipe[0] as isize);
+                    let _ = linux_asm::dup2(out_pipe[1] as isize, 1);
+                    let _ = linux_asm::dup2(err_pipe[1] as isize, 2);
                     if out_pipe[1] > 2 {
-                        let _ = linux_asm::syscall1(linux_sysno::CLOSE, out_pipe[1] as isize);
+                        let _ = linux_asm::syscall1(linux_host_sysno::CLOSE, out_pipe[1] as isize);
                     }
                     if err_pipe[1] > 2 {
-                        let _ = linux_asm::syscall1(linux_sysno::CLOSE, err_pipe[1] as isize);
+                        let _ = linux_asm::syscall1(linux_host_sysno::CLOSE, err_pipe[1] as isize);
                     }
                 } else {
                     let devnull = b"/dev/null\0";
                     let dn = linux_asm::syscall4(
-                        linux_sysno::OPENAT,
+                        linux_host_sysno::OPENAT,
                         PROBE_AT_FDCWD as isize,
                         devnull.as_ptr() as isize,
-                        linux_oflags::O_RDWR as isize,
+                        linux_host_oflags::O_RDWR as isize,
                         0,
                     );
                     if dn >= 0 {
-                        let _ = linux_asm::syscall2(linux_sysno::DUP2, dn, 1);
-                        let _ = linux_asm::syscall2(linux_sysno::DUP2, dn, 2);
+                        let _ = linux_asm::dup2(dn, 1);
+                        let _ = linux_asm::dup2(dn, 2);
                         if dn > 2 {
-                            let _ = linux_asm::syscall1(linux_sysno::CLOSE, dn);
+                            let _ = linux_asm::syscall1(linux_host_sysno::CLOSE, dn);
                         }
                     }
                 }
                 if let Some(ref dz) = dir_z {
-                    let cr = linux_asm::syscall1(linux_sysno::CHDIR, dz.as_ptr() as isize);
+                    let cr = linux_asm::syscall1(linux_host_sysno::CHDIR, dz.as_ptr() as isize);
                     if linux_is_errno(cr) {
-                        linux_asm::syscall1(linux_sysno::EXIT_GROUP, 126);
+                        linux_asm::syscall1(linux_host_sysno::EXIT_GROUP, 126);
                     }
                 }
                 linux_asm::syscall3(
-                    linux_sysno::EXECVE,
+                    linux_host_sysno::EXECVE,
                     prog_z.as_ptr() as isize,
                     argv_ptrs.as_ptr() as isize,
                     envp_ptrs.as_ptr() as isize,
                 );
-                linux_asm::syscall1(linux_sysno::EXIT_GROUP, 127);
+                linux_asm::syscall1(linux_host_sysno::EXIT_GROUP, 127);
             }
             unreachable!();
         }
         let (out_r, err_r) = if capture {
             unsafe {
-                linux_asm::syscall1(linux_sysno::CLOSE, out_pipe[1] as isize);
-                linux_asm::syscall1(linux_sysno::CLOSE, err_pipe[1] as isize);
+                linux_asm::syscall1(linux_host_sysno::CLOSE, out_pipe[1] as isize);
+                linux_asm::syscall1(linux_host_sysno::CLOSE, err_pipe[1] as isize);
             }
             (out_pipe[0] as usize, err_pipe[0] as usize)
         } else {
@@ -7804,8 +8108,9 @@ impl LinuxPlatformIo {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[repr(C)]
+#[derive(Clone, Copy)]
 struct LinuxPollFd {
     fd: i32,
     events: i16,
@@ -7813,7 +8118,7 @@ struct LinuxPollFd {
 }
 
 impl PlatformIoBackend for LinuxPlatformIo {
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn std_handle(&mut self, stream: StreamKind) -> Result<usize, u32> {
         self.dispatches.std_handle += 1;
         Ok(match stream {
@@ -7823,13 +8128,13 @@ impl PlatformIoBackend for LinuxPlatformIo {
         })
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))))]
     fn std_handle(&mut self, _stream: StreamKind) -> Result<usize, u32> {
         self.dispatches.std_handle += 1;
         Err(PROBE_UNSUPPORTED)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn write_some(
         &mut self,
         _stream: StreamKind,
@@ -7853,7 +8158,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
             }
             let ret = unsafe {
                 linux_asm::syscall3(
-                    linux_sysno::WRITE,
+                    linux_host_sysno::WRITE,
                     os_handle as isize,
                     bytes.as_ptr() as isize,
                     bytes.len() as isize,
@@ -7873,7 +8178,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         }
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))))]
     fn write_some(
         &mut self,
         _stream: StreamKind,
@@ -7885,7 +8190,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         Err(PROBE_UNSUPPORTED)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn system_info(&mut self) -> (u32, u32) {
         self.dispatches.system_info += 1;
         match linux_auxv_page_size() {
@@ -7894,18 +8199,18 @@ impl PlatformIoBackend for LinuxPlatformIo {
         }
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))))]
     fn system_info(&mut self) -> (u32, u32) {
         self.dispatches.system_info += 1;
         (0, 0)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn virtual_alloc(&mut self, commit_bytes: usize) -> Result<*mut u8, u32> {
         self.dispatches.virtual_alloc += 1;
         let ret = unsafe {
             linux_asm::syscall6(
-                linux_sysno::MMAP,
+                linux_host_sysno::MMAP,
                 0, // addr: kernel chooses (never MAP_FIXED)
                 commit_bytes as isize,
                 LINUX_PROT_RW,
@@ -7920,17 +8225,18 @@ impl PlatformIoBackend for LinuxPlatformIo {
         Ok(ret as usize as *mut u8)
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))))]
     fn virtual_alloc(&mut self, _commit_bytes: usize) -> Result<*mut u8, u32> {
         self.dispatches.virtual_alloc += 1;
         Err(PROBE_UNSUPPORTED)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn virtual_free(&mut self, base: *mut u8, mapped_len: usize) -> Result<(), u32> {
         self.dispatches.virtual_free += 1;
-        let ret =
-            unsafe { linux_asm::syscall2(linux_sysno::MUNMAP, base as isize, mapped_len as isize) };
+        let ret = unsafe {
+            linux_asm::syscall2(linux_host_sysno::MUNMAP, base as isize, mapped_len as isize)
+        };
         if ret == 0 {
             return Ok(());
         }
@@ -7940,13 +8246,13 @@ impl PlatformIoBackend for LinuxPlatformIo {
         Err(linux_non_errno_fault(ret))
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))))]
     fn virtual_free(&mut self, _base: *mut u8, _mapped_len: usize) -> Result<(), u32> {
         self.dispatches.virtual_free += 1;
         Err(PROBE_UNSUPPORTED)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn probe_openat(&mut self, dirfd: i32, path: &[u8], flags: i32, mode: i32) -> Result<i32, u32> {
         if path.len() + 1 > MAX_PROBE_PATH_BYTES + 1 {
             return Err(36); // ENAMETOOLONG
@@ -7956,10 +8262,10 @@ impl PlatformIoBackend for LinuxPlatformIo {
         buf[..path.len()].copy_from_slice(path);
         let ret = unsafe {
             linux_asm::syscall4(
-                linux_sysno::OPENAT,
+                linux_host_sysno::OPENAT,
                 dirfd as isize,
                 buf.as_ptr() as isize,
-                (flags as isize) | 0o2000000, // O_CLOEXEC
+                (flags | linux_host_oflags::O_CLOEXEC) as isize,
                 mode as isize,
             )
         };
@@ -7969,7 +8275,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         Ok(ret as i32)
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))))]
     fn probe_openat(
         &mut self,
         _dirfd: i32,
@@ -7980,14 +8286,14 @@ impl PlatformIoBackend for LinuxPlatformIo {
         Err(PROBE_UNSUPPORTED)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn probe_write_fd(&mut self, fd: i32, bytes: &[u8]) -> Result<i32, u32> {
         if bytes.is_empty() {
             return Ok(0);
         }
         let ret = unsafe {
             linux_asm::syscall3(
-                linux_sysno::WRITE,
+                linux_host_sysno::WRITE,
                 fd as isize,
                 bytes.as_ptr() as isize,
                 bytes.len() as isize,
@@ -7996,18 +8302,18 @@ impl PlatformIoBackend for LinuxPlatformIo {
         Ok(ret as i32)
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))))]
     fn probe_write_fd(&mut self, _fd: i32, _bytes: &[u8]) -> Result<i32, u32> {
         Err(PROBE_UNSUPPORTED)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn probe_close(&mut self, fd: i32) -> Result<i32, u32> {
-        let ret = unsafe { linux_asm::syscall1(linux_sysno::CLOSE, fd as isize) };
+        let ret = unsafe { linux_asm::syscall1(linux_host_sysno::CLOSE, fd as isize) };
         Ok(ret as i32)
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))))]
     fn probe_close(&mut self, _fd: i32) -> Result<i32, u32> {
         Err(PROBE_UNSUPPORTED)
     }
@@ -8037,13 +8343,13 @@ impl PlatformIoBackend for LinuxPlatformIo {
     // NOT_RUN, owner = PLAN-1063) — they never silently stand in for the
     // Win32 arms on a Windows host.
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn file_open_bytes(&mut self, path: &[u8], flags: i32) -> Result<usize, u32> {
         self.dispatches.sys += 1;
         let buf = Self::path_z(path)?;
         let ret = unsafe {
             linux_asm::syscall4(
-                linux_sysno::OPENAT,
+                linux_host_sysno::OPENAT,
                 PROBE_AT_FDCWD as isize,
                 buf.as_ptr() as isize,
                 Self::map_open_flags(flags) as isize,
@@ -8060,7 +8366,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         Ok(ret as usize)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn file_read_some(
         &mut self,
         os_handle: usize,
@@ -8077,7 +8383,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         loop {
             let ret = unsafe {
                 linux_asm::syscall3(
-                    linux_sysno::READ,
+                    linux_host_sysno::READ,
                     os_handle as isize,
                     buf.as_mut_ptr() as isize,
                     buf.len() as isize,
@@ -8097,7 +8403,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn file_write_some(
         &mut self,
         os_handle: usize,
@@ -8114,7 +8420,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         loop {
             let ret = unsafe {
                 linux_asm::syscall3(
-                    linux_sysno::WRITE,
+                    linux_host_sysno::WRITE,
                     os_handle as isize,
                     bytes.as_ptr() as isize,
                     bytes.len() as isize,
@@ -8134,7 +8440,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn file_seek(&mut self, os_handle: usize, origin: i32, offset: i64) -> Result<i64, u32> {
         self.dispatches.sys += 1;
         let whence = match origin {
@@ -8145,7 +8451,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         };
         let ret = unsafe {
             linux_asm::syscall4(
-                linux_sysno::LSEEK,
+                linux_host_sysno::LSEEK,
                 os_handle as isize,
                 offset as isize,
                 whence as isize,
@@ -8158,32 +8464,33 @@ impl PlatformIoBackend for LinuxPlatformIo {
         Ok(ret as i64)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn file_tell(&mut self, os_handle: usize) -> Result<i64, u32> {
         self.dispatches.sys += 1;
-        let ret = unsafe { linux_asm::syscall4(linux_sysno::LSEEK, os_handle as isize, 0, 1, 0) };
+        let ret =
+            unsafe { linux_asm::syscall4(linux_host_sysno::LSEEK, os_handle as isize, 0, 1, 0) };
         if linux_is_errno(ret) {
             return Err((-ret) as u32);
         }
         Ok(ret as i64)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn file_size(&mut self, os_handle: usize) -> Result<u64, u32> {
         self.dispatches.sys += 1;
         Self::fstat_fields(os_handle).map(|(s, _)| s)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn file_mtime_ms(&mut self, os_handle: usize) -> Result<i64, u32> {
         self.dispatches.sys += 1;
         Self::fstat_fields(os_handle).map(|(_, m)| m)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn file_flush(&mut self, os_handle: usize) -> Result<(), u32> {
         self.dispatches.sys += 1;
-        let ret = unsafe { linux_asm::syscall1(linux_sysno::FSYNC, os_handle as isize) };
+        let ret = unsafe { linux_asm::syscall1(linux_host_sysno::FSYNC, os_handle as isize) };
         if linux_is_errno(ret) {
             return Err((-ret) as u32);
         }
@@ -8193,10 +8500,10 @@ impl PlatformIoBackend for LinuxPlatformIo {
         Ok(())
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn file_close(&mut self, os_handle: usize) -> Result<(), u32> {
         self.dispatches.sys += 1;
-        let ret = unsafe { linux_asm::syscall1(linux_sysno::CLOSE, os_handle as isize) };
+        let ret = unsafe { linux_asm::syscall1(linux_host_sysno::CLOSE, os_handle as isize) };
         if linux_is_errno(ret) {
             // A failed close never retries (the fd may already be gone).
             return Err((-ret) as u32);
@@ -8204,19 +8511,19 @@ impl PlatformIoBackend for LinuxPlatformIo {
         Ok(())
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn path_attrs_bytes(&mut self, path: &[u8]) -> Result<i32, u32> {
         self.dispatches.sys += 1;
         Self::attrs_by_open(path)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn file_delete_bytes(&mut self, path: &[u8]) -> Result<(), u32> {
         self.dispatches.sys += 1;
         let buf = Self::path_z(path)?;
         let ret = unsafe {
             linux_asm::syscall3(
-                linux_sysno::UNLINKAT,
+                linux_host_sysno::UNLINKAT,
                 PROBE_AT_FDCWD as isize,
                 buf.as_ptr() as isize,
                 0,
@@ -8231,13 +8538,13 @@ impl PlatformIoBackend for LinuxPlatformIo {
         Ok(())
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn dir_create_bytes(&mut self, path: &[u8]) -> Result<(), u32> {
         self.dispatches.sys += 1;
         let buf = Self::path_z(path)?;
         let ret = unsafe {
             linux_asm::syscall3(
-                linux_sysno::MKDIRAT,
+                linux_host_sysno::MKDIRAT,
                 PROBE_AT_FDCWD as isize,
                 buf.as_ptr() as isize,
                 0o777,
@@ -8252,14 +8559,14 @@ impl PlatformIoBackend for LinuxPlatformIo {
         Ok(())
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn dir_delete_bytes(&mut self, path: &[u8]) -> Result<(), u32> {
         self.dispatches.sys += 1;
         let buf = Self::path_z(path)?;
         // AT_REMOVEDIR = 0x200
         let ret = unsafe {
             linux_asm::syscall3(
-                linux_sysno::UNLINKAT,
+                linux_host_sysno::UNLINKAT,
                 PROBE_AT_FDCWD as isize,
                 buf.as_ptr() as isize,
                 0x200,
@@ -8274,14 +8581,14 @@ impl PlatformIoBackend for LinuxPlatformIo {
         Ok(())
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn file_replace_bytes(&mut self, src: &[u8], dst: &[u8]) -> Result<(), u32> {
         self.dispatches.sys += 1;
         let s = Self::path_z(src)?;
         let d = Self::path_z(dst)?;
         let ret = unsafe {
             linux_asm::syscall4(
-                linux_sysno::RENAMEAT,
+                linux_host_sysno::RENAMEAT,
                 PROBE_AT_FDCWD as isize,
                 s.as_ptr() as isize,
                 PROBE_AT_FDCWD as isize,
@@ -8305,16 +8612,16 @@ impl PlatformIoBackend for LinuxPlatformIo {
     /// syntactically: normalize separators and . / .. against the cwd
     /// WITHOUT symlink resolution, and says so via the plan's handover
     /// table; 1063 delivers the resolved walk and its fixtures.
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn canonical_bytes(&mut self, path: &[u8], out: &mut [u8]) -> Result<usize, u32> {
         self.dispatches.sys += 1;
         let buf = Self::path_z(path)?;
         let fd = unsafe {
             linux_asm::syscall4(
-                linux_sysno::OPENAT,
+                linux_host_sysno::OPENAT,
                 PROBE_AT_FDCWD as isize,
                 buf.as_ptr() as isize,
-                (linux_oflags::O_PATH | linux_oflags::O_CLOEXEC) as isize,
+                (linux_host_oflags::O_PATH | linux_host_oflags::O_CLOEXEC) as isize,
                 0,
             )
         };
@@ -8324,14 +8631,14 @@ impl PlatformIoBackend for LinuxPlatformIo {
         let proc_fd = format!("/proc/self/fd/{}\0", fd);
         let n = unsafe {
             linux_asm::syscall4(
-                linux_sysno::READLINKAT,
+                linux_host_sysno::READLINKAT,
                 PROBE_AT_FDCWD as isize,
                 proc_fd.as_ptr() as isize,
                 out.as_mut_ptr() as isize,
                 out.len() as isize,
             )
         };
-        unsafe { linux_asm::syscall1(linux_sysno::CLOSE, fd) };
+        unsafe { linux_asm::syscall1(linux_host_sysno::CLOSE, fd) };
         if linux_is_errno(n) {
             return Err((-n) as u32);
         }
@@ -8341,17 +8648,18 @@ impl PlatformIoBackend for LinuxPlatformIo {
         Ok(n as usize)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn dir_open_bytes(&mut self, path: &[u8]) -> Result<usize, u32> {
         self.dispatches.sys += 1;
         let buf = Self::path_z(path)?;
         let ret = unsafe {
             linux_asm::syscall4(
-                linux_sysno::OPENAT,
+                linux_host_sysno::OPENAT,
                 PROBE_AT_FDCWD as isize,
                 buf.as_ptr() as isize,
-                (linux_oflags::O_RDONLY | linux_oflags::O_DIRECTORY | linux_oflags::O_CLOEXEC)
-                    as isize,
+                (linux_host_oflags::O_RDONLY
+                    | linux_host_oflags::O_DIRECTORY
+                    | linux_host_oflags::O_CLOEXEC) as isize,
                 0,
             )
         };
@@ -8361,13 +8669,13 @@ impl PlatformIoBackend for LinuxPlatformIo {
         Ok(ret as usize)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn dir_fill_bytes(&mut self, os_handle: usize, buf: &mut [u8]) -> Result<usize, u32> {
         self.dispatches.sys += 1;
         loop {
             let ret = unsafe {
                 linux_asm::syscall3(
-                    linux_sysno::GETDENTS64,
+                    linux_host_sysno::GETDENTS64,
                     os_handle as isize,
                     buf.as_mut_ptr() as isize,
                     buf.len() as isize,
@@ -8387,7 +8695,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn dir_next_w16(&mut self, os_handle: usize, out: &mut [u16]) -> Result<usize, u32> {
         self.dispatches.sys += 1;
         let cur = self.dir_cursors.entry(os_handle).or_default();
@@ -8399,7 +8707,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
                 let ret = loop {
                     let r = unsafe {
                         linux_asm::syscall3(
-                            linux_sysno::GETDENTS64,
+                            linux_host_sysno::GETDENTS64,
                             os_handle as isize,
                             cur.buf.as_mut_ptr() as isize,
                             cur.buf.len() as isize,
@@ -8458,13 +8766,13 @@ impl PlatformIoBackend for LinuxPlatformIo {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn dir_close(&mut self, os_handle: usize) -> Result<(), u32> {
         self.dir_cursors.remove(&os_handle);
         self.file_close(os_handle)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn env_set_w16(&mut self, name: &[u16], value: &[u16]) -> Result<(), u32> {
         self.dispatches.sys += 1;
         let k = String::from_utf16(name).map_err(|_| 22u32)?.into_bytes();
@@ -8476,7 +8784,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         Ok(())
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn env_remove_w16(&mut self, name: &[u16]) -> Result<(), u32> {
         self.dispatches.sys += 1;
         let k = String::from_utf16(name).map_err(|_| 22u32)?.into_bytes();
@@ -8489,7 +8797,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
 
     /// /proc/self/environ snapshot (NUL-separated `KEY=VALUE` bytes) merged
     /// with process-scoped `env_overrides`.
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn env_get_bytes(&mut self, out: &mut [u8]) -> Result<usize, u32> {
         self.dispatches.sys += 1;
         let raw = self.read_proc_environ_raw()?;
@@ -8535,19 +8843,19 @@ impl PlatformIoBackend for LinuxPlatformIo {
         Ok(pos)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn clock_unix_ms(&mut self) -> Result<i64, u32> {
         self.dispatches.sys += 1;
         Self::clock_ms(0) // CLOCK_REALTIME
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn clock_mono_ms(&mut self) -> Result<i64, u32> {
         self.dispatches.sys += 1;
         Self::clock_ms(1) // CLOCK_MONOTONIC
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn sleep_ms(&mut self, ms: u32, cancel: &CancelFlag) -> Result<(), u32> {
         self.dispatches.sys += 1;
         const SLICE_MS: u32 = 50;
@@ -8562,12 +8870,14 @@ impl PlatformIoBackend for LinuxPlatformIo {
             let slice = remaining.min(SLICE_MS);
             // nanosleep(&{sec, nsec}, NULL) — EINTR keeps partial progress
             let mut ts = [(slice / 1000) as i64, ((slice % 1000) as i64) * 1_000_000];
-            unsafe { linux_asm::syscall2(linux_sysno::NANOSLEEP, ts.as_mut_ptr() as isize, 0) };
+            unsafe {
+                linux_asm::syscall2(linux_host_sysno::NANOSLEEP, ts.as_mut_ptr() as isize, 0)
+            };
             remaining -= slice;
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn rand_fill(&mut self, buf: &mut [u8]) -> Result<(), u32> {
         self.dispatches.sys += 1;
         if buf.is_empty() {
@@ -8577,7 +8887,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         while filled < buf.len() {
             let n = unsafe {
                 linux_asm::syscall4(
-                    linux_sysno::GETRANDOM,
+                    linux_host_sysno::GETRANDOM,
                     buf.as_mut_ptr().add(filled) as isize,
                     (buf.len() - filled) as isize,
                     0,
@@ -8596,7 +8906,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         Ok(())
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn file_publish_w16(&mut self, src: &[u16], dst: &[u16], mode: u32) -> Result<(), u32> {
         self.dispatches.sys += 1;
         let s = String::from_utf16(src).map_err(|_| 22u32)?;
@@ -8606,7 +8916,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         if mode == 0 {
             let ret = unsafe {
                 linux_asm::syscall4(
-                    linux_sysno::RENAMEAT,
+                    linux_host_sysno::RENAMEAT,
                     PROBE_AT_FDCWD as isize,
                     sz.as_ptr() as isize,
                     PROBE_AT_FDCWD as isize,
@@ -8620,7 +8930,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         }
         let ret = unsafe {
             linux_asm::syscall5(
-                linux_sysno::LINKAT,
+                linux_host_sysno::LINKAT,
                 PROBE_AT_FDCWD as isize,
                 sz.as_ptr() as isize,
                 PROBE_AT_FDCWD as isize,
@@ -8633,7 +8943,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         }
         let uret = unsafe {
             linux_asm::syscall3(
-                linux_sysno::UNLINKAT,
+                linux_host_sysno::UNLINKAT,
                 PROBE_AT_FDCWD as isize,
                 sz.as_ptr() as isize,
                 0,
@@ -8645,7 +8955,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         Ok(())
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn file_read_some_deadline(
         &mut self,
         os_handle: usize,
@@ -8671,14 +8981,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
                 events: LINUX_POLLIN,
                 revents: 0,
             };
-            let pret = unsafe {
-                linux_asm::syscall3(
-                    linux_sysno::POLL,
-                    &mut pfd as *mut LinuxPollFd as isize,
-                    1,
-                    slice_ms as isize,
-                )
-            };
+            let pret = unsafe { linux_asm::poll(&mut pfd as *mut LinuxPollFd, 1, slice_ms) };
             if linux_is_errno(pret) {
                 let errno = (-pret) as u32;
                 if errno == 4 {
@@ -8691,7 +8994,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
             }
             let n = unsafe {
                 linux_asm::syscall3(
-                    linux_sysno::READ,
+                    linux_host_sysno::READ,
                     os_handle as isize,
                     buf.as_mut_ptr() as isize,
                     buf.len() as isize,
@@ -8708,7 +9011,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn file_write_some_deadline(
         &mut self,
         os_handle: usize,
@@ -8734,14 +9037,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
                 events: LINUX_POLLOUT,
                 revents: 0,
             };
-            let pret = unsafe {
-                linux_asm::syscall3(
-                    linux_sysno::POLL,
-                    &mut pfd as *mut LinuxPollFd as isize,
-                    1,
-                    slice_ms as isize,
-                )
-            };
+            let pret = unsafe { linux_asm::poll(&mut pfd as *mut LinuxPollFd, 1, slice_ms) };
             if linux_is_errno(pret) {
                 let errno = (-pret) as u32;
                 if errno == 4 {
@@ -8754,7 +9050,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
             }
             let n = unsafe {
                 linux_asm::syscall3(
-                    linux_sysno::WRITE,
+                    linux_host_sysno::WRITE,
                     os_handle as isize,
                     bytes.as_ptr() as isize,
                     bytes.len() as isize,
@@ -8771,7 +9067,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn io_stdin_read_some(&mut self, buf: &mut [u8]) -> Result<usize, u32> {
         self.dispatches.sys += 1;
         if buf.is_empty() {
@@ -8780,7 +9076,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         loop {
             let n = unsafe {
                 linux_asm::syscall3(
-                    linux_sysno::READ,
+                    linux_host_sysno::READ,
                     0,
                     buf.as_mut_ptr() as isize,
                     buf.len() as isize,
@@ -8797,12 +9093,12 @@ impl PlatformIoBackend for LinuxPlatformIo {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn proc_spawn_bytes(&mut self, argv_blob: &[u8], capture: bool) -> Result<ProcSpawn, u32> {
         self.proc_spawn_inner(argv_blob, None, capture)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn proc_spawn_in_dir_bytes(
         &mut self,
         argv_blob: &[u8],
@@ -8812,13 +9108,13 @@ impl PlatformIoBackend for LinuxPlatformIo {
         self.proc_spawn_inner(argv_blob, Some(dir), capture)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn pipe_avail(&mut self, os_handle: usize) -> Result<usize, u32> {
         self.dispatches.sys += 1;
         let mut avail: i32 = 0;
         let ret = unsafe {
             linux_asm::syscall3(
-                linux_sysno::IOCTL,
+                linux_host_sysno::IOCTL,
                 os_handle as isize,
                 LINUX_FIONREAD,
                 &mut avail as *mut i32 as isize,
@@ -8830,7 +9126,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         Ok(avail.max(0) as usize)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn wait_child(&mut self, os_handle: usize, timeout_ms: i32) -> Result<bool, u32> {
         self.dispatches.sys += 1;
         if let Some(&st) = self.reaped_pids.get(&os_handle) {
@@ -8843,7 +9139,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         loop {
             let ret = unsafe {
                 linux_asm::syscall4(
-                    linux_sysno::WAIT4,
+                    linux_host_sysno::WAIT4,
                     os_handle as isize,
                     &mut status as *mut i32 as isize,
                     1, // WNOHANG
@@ -8862,12 +9158,14 @@ impl PlatformIoBackend for LinuxPlatformIo {
                 return Ok(false);
             }
             let mut ts = [0i64, 20_000_000i64]; // 20 ms
-            unsafe { linux_asm::syscall2(linux_sysno::NANOSLEEP, ts.as_mut_ptr() as isize, 0) };
+            unsafe {
+                linux_asm::syscall2(linux_host_sysno::NANOSLEEP, ts.as_mut_ptr() as isize, 0)
+            };
             waited += 20;
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn child_exit_code(&mut self, os_handle: usize) -> Result<i32, u32> {
         self.dispatches.sys += 1;
         let status = self
@@ -8881,12 +9179,13 @@ impl PlatformIoBackend for LinuxPlatformIo {
         Ok(-(status & 0x7F)) // signal death: negative signal number
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn kill_tree(&mut self, job_handle: usize) -> Result<(), u32> {
         self.dispatches.sys += 1;
         // kill(-pgid, SIGKILL) — the whole group (grandchildren included
         // unless they detached via setsid).
-        let ret = unsafe { linux_asm::syscall2(linux_sysno::KILL, -(job_handle as isize), 9) };
+        let ret =
+            unsafe { linux_asm::syscall2(linux_host_sysno::KILL, -(job_handle as isize), 9) };
         if linux_is_errno(ret) && (-ret) as u32 != 3 {
             // ESRCH (3) = already gone — success for our purpose
             return Err((-ret) as u32);
@@ -8894,21 +9193,21 @@ impl PlatformIoBackend for LinuxPlatformIo {
         Ok(())
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn close_raw(&mut self, os_handle: usize) -> Result<(), u32> {
         self.file_close(os_handle)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn proc_cmdline_fill_bytes(&mut self, out: &mut [u8]) -> Result<usize, u32> {
         self.dispatches.sys += 1;
         let path = b"/proc/self/cmdline\0";
         let fd = unsafe {
             linux_asm::syscall4(
-                linux_sysno::OPENAT,
+                linux_host_sysno::OPENAT,
                 PROBE_AT_FDCWD as isize,
                 path.as_ptr() as isize,
-                linux_oflags::O_RDONLY as isize,
+                linux_host_oflags::O_RDONLY as isize,
                 0,
             )
         };
@@ -8919,14 +9218,14 @@ impl PlatformIoBackend for LinuxPlatformIo {
         while filled < out.len() {
             let n = unsafe {
                 linux_asm::syscall3(
-                    linux_sysno::READ,
+                    linux_host_sysno::READ,
                     fd,
                     out.as_mut_ptr().add(filled) as isize,
                     (out.len() - filled) as isize,
                 )
             };
             if linux_is_errno(n) {
-                unsafe { linux_asm::syscall1(linux_sysno::CLOSE, fd) };
+                unsafe { linux_asm::syscall1(linux_host_sysno::CLOSE, fd) };
                 return Err((-n) as u32);
             }
             if n == 0 {
@@ -8934,16 +9233,16 @@ impl PlatformIoBackend for LinuxPlatformIo {
             }
             filled += n as usize;
         }
-        unsafe { linux_asm::syscall1(linux_sysno::CLOSE, fd) };
+        unsafe { linux_asm::syscall1(linux_host_sysno::CLOSE, fd) };
         Ok(filled)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn proc_cwd_bytes(&mut self, out: &mut [u8]) -> Result<usize, u32> {
         self.dispatches.sys += 1;
         let ret = unsafe {
             linux_asm::syscall2(
-                linux_sysno::GETCWD,
+                linux_host_sysno::GETCWD,
                 out.as_mut_ptr() as isize,
                 out.len() as isize,
             )
@@ -8957,11 +9256,12 @@ impl PlatformIoBackend for LinuxPlatformIo {
         Ok(ret as usize)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn proc_chdir_bytes(&mut self, path: &[u8]) -> Result<(), u32> {
         self.dispatches.sys += 1;
         let buf = Self::path_z(path)?;
-        let ret = unsafe { linux_asm::syscall1(linux_sysno::CHDIR, buf.as_ptr() as isize) };
+        let ret =
+            unsafe { linux_asm::syscall1(linux_host_sysno::CHDIR, buf.as_ptr() as isize) };
         if linux_is_errno(ret) {
             return Err((-ret) as u32);
         }
@@ -8971,7 +9271,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         Ok(())
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn net_connect(&mut self, host: &[u8], port: i32) -> Result<u64, u32> {
         self.dispatches.net_connect += 1;
         let host_s = core::str::from_utf8(host).map_err(|_| 22u32)?;
@@ -8988,9 +9288,9 @@ impl PlatformIoBackend for LinuxPlatformIo {
             sa[4..8].copy_from_slice(&octets);
             let fd = unsafe {
                 linux_asm::syscall3(
-                    linux_sysno::SOCKET,
+                    linux_host_sysno::SOCKET,
                     2, // AF_INET
-                    1 | (linux_oflags::O_CLOEXEC as isize) | 0o4000, // SOCK_STREAM|SOCK_CLOEXEC|SOCK_NONBLOCK
+                    1 | (linux_host_oflags::O_CLOEXEC as isize) | 0o4000, // SOCK_STREAM|SOCK_CLOEXEC|SOCK_NONBLOCK
                     6, // IPPROTO_TCP
                 )
             };
@@ -9002,9 +9302,9 @@ impl PlatformIoBackend for LinuxPlatformIo {
             sa[8..24].copy_from_slice(&v6.octets());
             let fd = unsafe {
                 linux_asm::syscall3(
-                    linux_sysno::SOCKET,
+                    linux_host_sysno::SOCKET,
                     10, // AF_INET6
-                    1 | (linux_oflags::O_CLOEXEC as isize) | 0o4000,
+                    1 | (linux_host_oflags::O_CLOEXEC as isize) | 0o4000,
                     6,
                 )
             };
@@ -9025,9 +9325,9 @@ impl PlatformIoBackend for LinuxPlatformIo {
                     sa[4..8].copy_from_slice(&v4.ip().octets());
                     let fd = unsafe {
                         linux_asm::syscall3(
-                            linux_sysno::SOCKET,
+                            linux_host_sysno::SOCKET,
                             2,
-                            1 | (linux_oflags::O_CLOEXEC as isize) | 0o4000,
+                            1 | (linux_host_oflags::O_CLOEXEC as isize) | 0o4000,
                             6,
                         )
                     };
@@ -9040,9 +9340,9 @@ impl PlatformIoBackend for LinuxPlatformIo {
                     sa[8..24].copy_from_slice(&v6.ip().octets());
                     let fd = unsafe {
                         linux_asm::syscall3(
-                            linux_sysno::SOCKET,
+                            linux_host_sysno::SOCKET,
                             10,
-                            1 | (linux_oflags::O_CLOEXEC as isize) | 0o4000,
+                            1 | (linux_host_oflags::O_CLOEXEC as isize) | 0o4000,
                             6,
                         )
                     };
@@ -9055,7 +9355,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         }
         let cret = unsafe {
             linux_asm::syscall3(
-                linux_sysno::CONNECT,
+                linux_host_sysno::CONNECT,
                 fd,
                 sa_ptr.as_ptr() as isize,
                 sa_len as isize,
@@ -9065,7 +9365,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
             let e = (-cret) as u32;
             if e != 115 {
                 // EINPROGRESS
-                unsafe { linux_asm::syscall1(linux_sysno::CLOSE, fd) };
+                unsafe { linux_asm::syscall1(linux_host_sysno::CLOSE, fd) };
                 return Err(e);
             }
             let mut pfd = LinuxPollFd {
@@ -9073,23 +9373,16 @@ impl PlatformIoBackend for LinuxPlatformIo {
                 events: LINUX_POLLOUT,
                 revents: 0,
             };
-            let pret = unsafe {
-                linux_asm::syscall3(
-                    linux_sysno::POLL,
-                    &mut pfd as *mut LinuxPollFd as isize,
-                    1,
-                    5000,
-                )
-            };
+            let pret = unsafe { linux_asm::poll(&mut pfd as *mut LinuxPollFd, 1, 5000) };
             if linux_is_errno(pret) || pret <= 0 {
-                unsafe { linux_asm::syscall1(linux_sysno::CLOSE, fd) };
+                unsafe { linux_asm::syscall1(linux_host_sysno::CLOSE, fd) };
                 return Err(if pret == 0 { 110 } else { (-pret) as u32 });
             }
             let mut so_err: i32 = 0;
             let mut optlen: u32 = 4;
             let gret = unsafe {
                 linux_asm::syscall5(
-                    linux_sysno::GETSOCKOPT,
+                    linux_host_sysno::GETSOCKOPT,
                     fd,
                     1, // SOL_SOCKET
                     4, // SO_ERROR
@@ -9098,7 +9391,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
                 )
             };
             if linux_is_errno(gret) || so_err != 0 {
-                unsafe { linux_asm::syscall1(linux_sysno::CLOSE, fd) };
+                unsafe { linux_asm::syscall1(linux_host_sysno::CLOSE, fd) };
                 return Err(if so_err != 0 {
                     so_err as u32
                 } else {
@@ -9109,7 +9402,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         Ok(fd as u64)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn net_write_some(
         &mut self,
         socket: u64,
@@ -9125,7 +9418,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         }
         let n = unsafe {
             linux_asm::syscall6(
-                linux_sysno::SENDTO,
+                linux_host_sysno::SENDTO,
                 socket as isize,
                 bytes.as_ptr() as isize,
                 bytes.len() as isize,
@@ -9144,7 +9437,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         Ok(n as usize)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn net_read_some(&mut self, socket: u64, buf: &mut [u8]) -> Result<usize, u32> {
         self.dispatches.net_read += 1;
         if buf.is_empty() {
@@ -9152,7 +9445,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         }
         let n = unsafe {
             linux_asm::syscall6(
-                linux_sysno::RECVFROM,
+                linux_host_sysno::RECVFROM,
                 socket as isize,
                 buf.as_mut_ptr() as isize,
                 buf.len() as isize,
@@ -9171,7 +9464,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         Ok(n as usize)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn net_read_some_deadline(
         &mut self,
         socket: u64,
@@ -9193,7 +9486,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
             }
             let n = unsafe {
                 linux_asm::syscall6(
-                    linux_sysno::RECVFROM,
+                    linux_host_sysno::RECVFROM,
                     socket as isize,
                     buf.as_mut_ptr() as isize,
                     buf.len() as isize,
@@ -9218,21 +9511,14 @@ impl PlatformIoBackend for LinuxPlatformIo {
                 events: LINUX_POLLIN,
                 revents: 0,
             };
-            let pret = unsafe {
-                linux_asm::syscall3(
-                    linux_sysno::POLL,
-                    &mut pfd as *mut LinuxPollFd as isize,
-                    1,
-                    slice_ms as isize,
-                )
-            };
+            let pret = unsafe { linux_asm::poll(&mut pfd as *mut LinuxPollFd, 1, slice_ms) };
             if linux_is_errno(pret) && (-pret) != 4 {
                 return Err((-pret) as u32);
             }
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn net_write_some_deadline(
         &mut self,
         socket: u64,
@@ -9254,7 +9540,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
             }
             let n = unsafe {
                 linux_asm::syscall6(
-                    linux_sysno::SENDTO,
+                    linux_host_sysno::SENDTO,
                     socket as isize,
                     bytes.as_ptr() as isize,
                     bytes.len() as isize,
@@ -9279,50 +9565,36 @@ impl PlatformIoBackend for LinuxPlatformIo {
                 events: LINUX_POLLOUT,
                 revents: 0,
             };
-            let pret = unsafe {
-                linux_asm::syscall3(
-                    linux_sysno::POLL,
-                    &mut pfd as *mut LinuxPollFd as isize,
-                    1,
-                    slice_ms as isize,
-                )
-            };
+            let pret = unsafe { linux_asm::poll(&mut pfd as *mut LinuxPollFd, 1, slice_ms) };
             if linux_is_errno(pret) && (-pret) != 4 {
                 return Err((-pret) as u32);
             }
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn net_close(&mut self, socket: u64) -> Result<(), u32> {
         self.dispatches.net_close += 1;
-        let ret = unsafe { linux_asm::syscall1(linux_sysno::CLOSE, socket as isize) };
+        let ret = unsafe { linux_asm::syscall1(linux_host_sysno::CLOSE, socket as isize) };
         if linux_is_errno(ret) {
             return Err((-ret) as u32);
         }
         Ok(())
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn net_poll_ready(
         &mut self,
         entries: &mut [(u64, bool, i32, i32)],
         timeout_ms: i32,
     ) -> Result<usize, u32> {
-        #[repr(C)]
-        #[derive(Clone, Copy)]
-        struct LnxPollFd {
-            fd: i32,
-            events: i16,
-            revents: i16,
-        }
         if entries.is_empty() {
             return Ok(0);
         }
         if entries.len() > 64 {
             return Err(22);
         }
-        let mut fds = [LnxPollFd { fd: -1, events: 0, revents: 0 }; 64];
+        let mut fds = [LinuxPollFd { fd: -1, events: 0, revents: 0 }; 64];
         for (i, &(id, _, ev, _)) in entries.iter().enumerate() {
             let mut pev: i16 = 0;
             if (ev & 1) != 0 {
@@ -9331,16 +9603,9 @@ impl PlatformIoBackend for LinuxPlatformIo {
             if (ev & 2) != 0 {
                 pev |= 0x4;
             }
-            fds[i] = LnxPollFd { fd: id as i32, events: pev, revents: 0 };
+            fds[i] = LinuxPollFd { fd: id as i32, events: pev, revents: 0 };
         }
-        let ret = unsafe {
-            linux_asm::syscall3(
-                7, // SYS_POLL
-                fds.as_mut_ptr() as isize,
-                entries.len() as isize,
-                timeout_ms as isize,
-            )
-        };
+        let ret = unsafe { linux_asm::poll(fds.as_mut_ptr(), entries.len(), timeout_ms) };
         if linux_is_errno(ret) {
             return Err((-ret) as u32);
         }
@@ -9368,14 +9633,14 @@ impl PlatformIoBackend for LinuxPlatformIo {
         Ok(ready)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn net_listen(&mut self, port: i32) -> Result<u64, u32> {
         let port_u16 = u16::try_from(port).map_err(|_| 22u32)?;
         let fd = unsafe {
             linux_asm::syscall3(
-                linux_sysno::SOCKET,
+                linux_host_sysno::SOCKET,
                 2, // AF_INET
-                1 | (linux_oflags::O_CLOEXEC as isize) | 0o4000,
+                1 | (linux_host_oflags::O_CLOEXEC as isize) | 0o4000,
                 6, // IPPROTO_TCP
             )
         };
@@ -9385,7 +9650,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         let one: i32 = 1;
         let _ = unsafe {
             linux_asm::syscall5(
-                linux_sysno::SETSOCKOPT,
+                linux_host_sysno::SETSOCKOPT,
                 fd,
                 1, // SOL_SOCKET
                 2, // SO_REUSEADDR
@@ -9398,35 +9663,28 @@ impl PlatformIoBackend for LinuxPlatformIo {
         sa[2..4].copy_from_slice(&port_u16.to_be_bytes());
         sa[4..8].copy_from_slice(&[127, 0, 0, 1]);
         let bret = unsafe {
-            linux_asm::syscall3(linux_sysno::BIND, fd, sa.as_ptr() as isize, 16)
+            linux_asm::syscall3(linux_host_sysno::BIND, fd, sa.as_ptr() as isize, 16)
         };
         if linux_is_errno(bret) {
-            unsafe { linux_asm::syscall1(linux_sysno::CLOSE, fd) };
+            unsafe { linux_asm::syscall1(linux_host_sysno::CLOSE, fd) };
             return Err((-bret) as u32);
         }
-        let lret = unsafe { linux_asm::syscall2(linux_sysno::LISTEN, fd, 64) };
+        let lret = unsafe { linux_asm::syscall2(linux_host_sysno::LISTEN, fd, 64) };
         if linux_is_errno(lret) {
-            unsafe { linux_asm::syscall1(linux_sysno::CLOSE, fd) };
+            unsafe { linux_asm::syscall1(linux_host_sysno::CLOSE, fd) };
             return Err((-lret) as u32);
         }
         Ok(fd as u64)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn net_accept(&mut self, listener: u64) -> Result<u64, u32> {
         let mut pfd = LinuxPollFd {
             fd: listener as i32,
             events: LINUX_POLLIN,
             revents: 0,
         };
-        let pret = unsafe {
-            linux_asm::syscall3(
-                linux_sysno::POLL,
-                &mut pfd as *mut LinuxPollFd as isize,
-                1,
-                50,
-            )
-        };
+        let pret = unsafe { linux_asm::poll(&mut pfd as *mut LinuxPollFd, 1, 50) };
         if linux_is_errno(pret) {
             return Err((-pret) as u32);
         }
@@ -9437,11 +9695,11 @@ impl PlatformIoBackend for LinuxPlatformIo {
         let mut slen: u32 = 28;
         let cfd = unsafe {
             linux_asm::syscall4(
-                linux_sysno::ACCEPT4,
+                linux_host_sysno::ACCEPT4,
                 listener as isize,
                 sa.as_mut_ptr() as isize,
                 &mut slen as *mut u32 as isize,
-                (linux_oflags::O_CLOEXEC as isize) | 0o4000,
+                (linux_host_oflags::O_CLOEXEC as isize) | 0o4000,
             )
         };
         if linux_is_errno(cfd) {
@@ -9454,13 +9712,13 @@ impl PlatformIoBackend for LinuxPlatformIo {
         Ok(cfd as u64)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
     fn net_local_port(&mut self, listener: u64) -> Result<i32, u32> {
         let mut sa = [0u8; 28];
         let mut slen: u32 = 28;
         let ret = unsafe {
             linux_asm::syscall3(
-                linux_sysno::GETSOCKNAME,
+                linux_host_sysno::GETSOCKNAME,
                 listener as isize,
                 sa.as_mut_ptr() as isize,
                 &mut slen as *mut u32 as isize,
@@ -9474,9 +9732,9 @@ impl PlatformIoBackend for LinuxPlatformIo {
 }
 
 /// A raw syscall returned a negative value outside the errno interval —
-/// cannot happen on x86-64 Linux; report it as a distinct host fault
+/// cannot happen on x86-64/aarch64 Linux; report it as a distinct host fault
 /// instead of misclassifying it. (Only reachable from the linux cfg arms.)
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
 fn linux_non_errno_fault(ret: isize) -> u32 {
     let bits = ret as u64;
     u32::try_from(bits & 0xFFFF).unwrap_or(0xFFFF) | 0x0010_4000
