@@ -20,7 +20,7 @@ touched_goals:
   - D-1163-02
   - D-1372-01
 affects: [auto-av, auto-ac, auto-a2r, auto-test-case]
-current_step: 6
+current_step: 7
 total_steps: 7
 ---
 
