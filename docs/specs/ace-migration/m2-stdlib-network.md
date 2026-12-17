@@ -81,6 +81,13 @@ r2 合同的显式可选 provider 道由 AV/Rust 标准库的 `tls` 层承接
 | `std.httpclient` HTTPS/SSE/取消 | `transport_kind = 1` 接入 `net_tls_*`；`http_sse_next` 支持 `event:`/多行 `data:`/`id:`/注释/分片帧/干净 EOF/半帧断连（`-9`）；`http_body_cancel`（`-18`）及取消后后续请求复用；认证辅助 `http_post_with_key`/`http_post_bearer` | `stdlib/ace/sys/httpclient.at`、`tls_sse_1195` |
 | `std.httpserver`（按需装配） | 仅当消费者源码提及 `std.httpserver` 时由 `assemble_stdlib_sys_inputs` 装配，客户端程序零 `platform.net.listen` 继承；A2R 独立监听槽 `PIO_LISTENERS`（`a2x_net_tcp_{listen,accept,local_port,listener_close}`）支持 400 畸形请求拒绝与关闭后同端口重启 | `stdlib/ace/sys/httpserver.at`、`source-query/src/modules/packages.rs`、`http_listen_1195` |
 
+## PLAN-1369 跨端回环 HTTP 分帧、错误与恢复（2026-12-17）
+
+- **四端同源 9 请求回环合同（`httpclient_1184::plan1369_v03_v04_v05_http_framing_errors_recovery_cross_end`）**：同一份 `std.httpclient` 客户端程序在 **AV**、**直接 AC PE**（`audit_ordinary_net_pe_imports` 仅放行允许的 `ws2_32.dll` 符号）、**A2R（`rustc`）** 与 **A2PY（Python）** 四端各自对独占 `127.0.0.1:0` 回环服务按序发出 9 条请求，全部退出 `0` 且服务端逐条录得准确请求行：
+  - 分段写头与分段的 `Content-Length`（`/fixed`）及 `Transfer-Encoding: chunked`（`/chunked`）均精确读得 `"hello"`（5 字节）；`HEAD /head`（声明非零长度）与 `GET /204` 均零阻塞返回空正文；`/conflict` 冲突分帧触发 `HTTP_ERR_FRAMING() == -8`；`/trunc`（声明 10 字节、仅发 `"abc"`）`http_send` 成功随后 `http_body_read_text` 报 `HTTP_ERR_TRUNCATED() == -9`；`/slow` 触发库级 `HTTP_ERR_TIMEOUT() == -6`；`/early` 读 4 字节后 `http_body_stats` 得 `requested=4/received=4/closed=false` 并显式关闭；收尾 `/ok-final` 恢复成功读得 `"recover"`。
+- **权限拦截零建连（`plan1369_v05_http_unauthorized_no_request_and_recovery_av`）**：撤去 `platform.net.connect` 后在建连前 fail-closed 拒绝（`host.unauthorized`），回环服务端连接计数为 `0`；恢复授权后同一 target 请求成功（连接计数 `1`）。
+- **平台边界**：Windows x64 MSVC 覆盖 AV/AC PE/A2R/A2PY；Linux/WSL 腿按 2026-11-14 用户裁定在本环境排除，留待专用 Linux 环境复验。
+
 ## 边界(具名开放项,非静默)
 
 - **TLS/proxy**:Windows AV 由显式 `tls` 层交付(上节);**Linux 实跑（PLAN-1063，2026-12-03）**：明文 TCP / `httpclient`（canned & chunked）/ `httpfile` / `httpserver` / `sse_stream` 已在 Aunix `6.18.57`（`bundle-frozen` `06242db3...`）跨 AV / AC-Direct / A2R / A2PY 4/4 PASS；`ace-tls-stream-provider`（`cdylib`）因 `x86_64-unknown-linux-musl` 不支持产 `cdylib` 保持具名 `NOT_RUN`（需 GNU/动态目标或静态接入）。详见 [linux-validation](../stdlib/design/linux-validation.md)。
