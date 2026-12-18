@@ -160,7 +160,7 @@ A09 按[设计 §11](../78-v06-aace-and-product-architecture.md#m3-wave5)接收 
 | 代号 | 主责与计划 | 依赖及工作 | 交付与验收 |
 |---|---|---|---|
 | A09a | auto-lang · ✅ 已归档 · [1375 语料差集、历史债务与 Gen1 对账](../../plans/archive/1375-m3-corpus-and-gen1-reconciliation.md) | **已交付**（代码候选 `9dc0f8c675` / 复审 `2c0ef14e3a` / 合入 `b53f9fb2db`）：47 文件 / 821 Case / 3104 检查；W3→候选 +16 行/5 新 Case，A01→ +320 行/84 净新 Case。 | Gen1 单代 **553 PASS/50 FAIL/149 named_gap/69 排除/0 adapter_error**；931 5/5 FAIL；四平台 3104×4=12416 UNVERIFIED 预清单交 1376/1377；D-1375-01/02、D-1361-01、D-1346-01 仍 OPEN；不宣三代认证。 |
-| A09b | auto-lang · [1376 Windows 三端同版复验](../../plans/1376-m3-windows-three-backend-acceptance.md) | 先定候选，接 1375 与 1377 制备入口的已采用版本。 | Windows 三组、标准库和例外证据交 D06、J01。 |
+| A09b | auto-lang · ✅ 已归档 · [1376 Windows 三端同版复验](../../plans/archive/1376-m3-windows-three-backend-acceptance.md) | **已交付**（代码候选 `9dc0f8c675` / 复审 `30e09822fa` / 合入 `9b0293f67a`）：与1375同版 821 Case/3104 检查。 | Windows x64 三组：AV 752 PASS+1 已知墙钟 ERROR（隔离 PASS）、AC 636 PASS、A2R 670 PASS；stdlib 首红后23/23 PASS、1369四测4/4、ace-av2624/ace-abi454/A08七组全 PASS；PE x64实测、V06错平台拒绝；D-1375-02等 OPEN。 |
 | A09c | auto-lang · [1377 Aunix 三端语言与标准库复验](../../plans/1377-m3-aunix-language-and-stdlib.md) | 先修制备入口并交 1378。最终与 1376 同版。 | 交独立 x86-64 目标结果和可复用的 Linux 输入清单。Spark 原生由 S1/S3 签。 |
 | B10 | auto-lang 与 auto-ui · [1378 直接 AC 同源对照与 Counter 桌面调查](../../plans/1378-m3-native-comparison-and-counter.md) | 控制台接 1377 小包路径。桌面接 B07、C02、C03。 | x86-64 同源成本与桌面边界交 J01、M5/M6。ARM 组交 S3e。 |
 | C08 | **选配** · AutoJade（jade-edit） | C01 入选、W3 四格、B06。大工程与复杂编辑 | 打开工程、编辑中文、保存、重新加载和错误恢复，记录冷启动与编辑响应 |

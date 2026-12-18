@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1376
-status: reviewed
+status: archived
 feature_name: M3 W5 A09b · Windows 三端同版复验
 author: [Codex]
 created_at: 2026-12-17
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case, auto-av, auto-ac, auto-a2r]
-current_step: 6
+current_step: 7
 total_steps: 7
 ---
 
@@ -30,21 +30,21 @@ total_steps: 7
 
 ## 3. 技术栈
 
-Windows x86-64 MSVC、PowerShell、固定组、nextest、AV worker、直接 AC PE、rustc 与 AutoDown。 采用本仓锁定的工具链与 [固定测试组](../../scripts/test-groups.toml)。复用已注册测试和真实产物，新增夹具在 §5 标为拟增。
+Windows x86-64 MSVC、PowerShell、固定组、nextest、AV worker、直接 AC PE、rustc 与 AutoDown。 采用本仓锁定的工具链与 [固定测试组](../../../scripts/test-groups.toml)。复用已注册测试和真实产物，新增夹具在 §5 标为拟增。
 
 ## 4. 需求分析与背景调查
 
-依据 [Design 78 §11](../design/78-v06-aace-and-product-architecture.md#m3-wave5)、[A09b 主排期](../design/strategy/v06-m3-wave45.md#a09b)、[规范总览](../specs/overview.md)及[矩阵](../specs/auto-test-case/language-feature-matrix.md)、[直接 AC](../specs/auto-ac/language-native-lane.md)、[内存验收](archive/1338-ace-memory-safety-acceptance.md)。规划基面 `bd3845a36f`，实测另记采用提交。
+依据 [Design 78 §11](../../design/78-v06-aace-and-product-architecture.md#m3-wave5)、[A09b 主排期](../../design/strategy/v06-m3-wave45.md#a09b)、[规范总览](../../specs/overview.md)及[矩阵](../../specs/auto-test-case/language-feature-matrix.md)、[直接 AC](../../specs/auto-ac/language-native-lane.md)、[内存验收](../archive/1338-ace-memory-safety-acceptance.md)。规划基面 `bd3845a36f`，实测另记采用提交。
 
 W3 末静态启用数 AV 748、直接 AC 633、A2R 665。各案测过不同提交，不能拼为这一版全绿。三个组在 test-groups.toml 中均为 `all = false`。AV 的历史 PyTorch 墙钟首败和隔离重放均需保留。
 
-**前置与分工**　可先读 1375 预清单。最终轮需要 A08、1377 的候选工具及 1375 同版键。与 1377 同时推进，互不等待对方最终签字。主写 Windows 结论，未获确认不改产品语义或公共预期。 按[共享文件顺序](../design/strategy/v06-m3-wave45.md#writers)办理。用户已授权本轮设计与立项，分派实施后仅在 auto-lang 本案范围工作。其他仓只读核对，需改动时交责任仓。
+**前置与分工**　可先读 1375 预清单。最终轮需要 A08、1377 的候选工具及 1375 同版键。与 1377 同时推进，互不等待对方最终签字。主写 Windows 结论，未获确认不改产品语义或公共预期。 按[共享文件顺序](../../design/strategy/v06-m3-wave45.md#writers)办理。用户已授权本轮设计与立项，分派实施后仅在 auto-lang 本案范围工作。其他仓只读核对，需改动时交责任仓。
 
 ## 5. 详细设计
 
 ### 5.1 选版及报告对账
 
-1. 按[冻结顺序](../design/strategy/v06-m3-wave45.md#freeze)取得完整 Git SHA、Cargo.lock、suite、作者、工具和依赖摘要。用 1375 §6 前两条 inventory 重建，校验工作树无待交实现。清单上的输入或工具若变化，回到选版步骤。
+1. 按[冻结顺序](../../design/strategy/v06-m3-wave45.md#freeze)取得完整 Git SHA、Cargo.lock、suite、作者、工具和依赖摘要。用 1375 §6 前两条 inventory 重建，校验工作树无待交实现。清单上的输入或工具若变化，回到选版步骤。
 2. 从 `prepared.json` 的 invocations 取三条语言视图，分别确认 av、ac、a2r。直接 AC 只接受 `ac/mir-native-language-v1` 与 `ac/mir-native-scalar-v1`。拒绝把 gen1 或 ac-native 名称当作直接 AC。
 3. 每组以该视图的 RUN 集合为分母，把 `results.json` 的子调用指向对应 `report.json`，按 suite、case、check、平台连接。核逐行状态与源、oracle 身份。单列其他视图的 NOT_RUN、原 SKIP 与缺声明，不把三份报告里的相同排除重复累加。应跑集合有漏项、重复、ERROR、BLOCKED 或 FAIL 时先定位。保留首败。若某报告负例原预期是拒绝，核实际阶段和码，通过后才算符合预期。
 
@@ -64,9 +64,9 @@ W3 末静态启用数 AV 748、直接 AC 633、A2R 665。各案测过不同提�
 
 ### 5.4 Windows 专属签收（r2）
 
-按 [Design 83](../design/83-spark-native-linux-and-arm64.md#identity) 和 [M3.5 分工](../design/strategy/v06-m35-delivery-roadmap.md#writers) 办理。沿用 Windows x64 三组与标准库的全部义务。接 1375 新表，对进程、直接 AC PE、A2R 目标和运行时查实际 Windows 身份。跨平台源和预期可复用，执行结果不可转记。跨机器复核分别列失败阶段和差异。若 Windows 任务已卸载到 Spark 运行 Linux 副本，在 Windows 栏保留未验，补实测后再签。
+按 [Design 83](../../design/83-spark-native-linux-and-arm64.md#identity) 和 [M3.5 分工](../../design/strategy/v06-m35-delivery-roadmap.md#writers) 办理。沿用 Windows x64 三组与标准库的全部义务。接 1375 新表，对进程、直接 AC PE、A2R 目标和运行时查实际 Windows 身份。跨平台源和预期可复用，执行结果不可转记。跨机器复核分别列失败阶段和差异。若 Windows 任务已卸载到 Spark 运行 Linux 副本，在 Windows 栏保留未验，补实测后再签。
 
-**合入交接**　向 D06、J01 和 1377 交三端按域汇总、原始失败和例外逐键表、候选指纹与重建命令。单独注明尚缺 Linux、安装或联验的部分。 同步[总表](../design/strategy/v06-m3-delivery-roadmap.md#wave-5)与[本案排期](../design/strategy/v06-m3-wave45.md#a09b)的状态、提交和归档链接。
+**合入交接**　向 D06、J01 和 1377 交三端按域汇总、原始失败和例外逐键表、候选指纹与重建命令。单独注明尚缺 Linux、安装或联验的部分。 同步[总表](../../design/strategy/v06-m3-delivery-roadmap.md#wave-5)与[本案排期](../../design/strategy/v06-m3-wave45.md#a09b)的状态、提交和归档链接。
 
 ### 规范增量
 
@@ -92,7 +92,7 @@ W3 末静态启用数 AV 748、直接 AC 633、A2R 665。各案测过不同提�
 
 ### 操作顺序
 
-在本案专树按[执行指南](../guides/m3-wave45-execution.md)第 1 节设置 `$plan = 1376` 和独立新轮次 `$P`。先在同一 PowerShell 会话载入[单例函数](../guides/m3-wave45-execution.md#probe)。
+在本案专树按[执行指南](../../guides/m3-wave45-execution.md)第 1 节设置 `$plan = 1376` 和独立新轮次 `$P`。先在同一 PowerShell 会话载入[单例函数](../../guides/m3-wave45-execution.md#probe)。
 
 ```powershell
 $groups = @('case-av-language-parity','case-ac-language-parity','case-a2r-language-parity')
@@ -101,7 +101,7 @@ if ($LASTEXITCODE) { throw 'inspect preparation' }
 Invoke-M3LanguageProbe 'av.parity.1078.baseline-value' ac
 ```
 
-按[指南 §3](../guides/m3-wave45-execution.md#gates)执行完整三组。单例只用于先验入口或失败重放。再用独立准备目录核标准库，避免混用清单。
+按[指南 §3](../../guides/m3-wave45-execution.md#gates)执行完整三组。单例只用于先验入口或失败重放。再用独立准备目录核标准库，避免混用清单。
 
 ```powershell
 $libs = @('ace-stdlib','ace-stdlib-full')
@@ -134,15 +134,15 @@ if ($LASTEXITCODE) { throw 'inspect stdlib child results' }
 - [x] T-04 · work · 接 T-01，补两组标准库、1369 文件网络、A08 与安全用例的未覆盖部分（V-03，AC-02）。
 - [x] T-05 · work · 接 T-03、04，分端复算并定位全部分歧，交 1377 和 D06 候选记录（V-05，AC-03）。另按 §5.4 核实际执行机与 PE 身份，交 Windows 专表（V-06，AC-06）。
 - [x] T-06 · review · 接 T-01～05。独立核原始输入、实际路径、反例与每项 AC，按 §7 的 AC-04 专查易误判处，独立核 AC-06 平台归属。记录遗漏、未解项、格式和告警、SD 范围及复审提交。有缺口退回对应任务。
-- [ ] T-07 · merge · 接 T-06。按 AC-05 验冻结并集与交接，核主线采用身份、规范、归档和链接，按 AGENTS 处理材料、登记、守卫扫描与专树。按批量台账核是否到期，单实例错开其他 Agent。
+- [x] T-07 · merge · 接 T-06。按 AC-05 验冻结并集与交接，核主线采用身份、规范、归档和链接，按 AGENTS 处理材料、登记、守卫扫描与专树。按批量台账核是否到期，单实例错开其他 Agent。
 
 ## 9. 复审记录
 
-2026-12-17 · stage: new · PLAN-1376 r1 · outcome: pass · next: work（先核预清单，T-01 选版等待 1375）。仅完成规划核查，未建实施树，V 项、独立复审和合并均未执行。执行时按 [§4 交接格式](../guides/m3-wave45-execution.md)记录各轮实测、首败和未验项。
+2026-12-17 · stage: new · PLAN-1376 r1 · outcome: pass · next: work（先核预清单，T-01 选版等待 1375）。仅完成规划核查，未建实施树，V 项、独立复审和合并均未执行。执行时按 [§4 交接格式](../../guides/m3-wave45-execution.md)记录各轮实测、首败和未验项。
 
 2026-12-17 · stage: new · PLAN-1376 r2 · outcome: pass · next: work（等 1375 同版清单，提前准备错平台负控）。用户批准 M3.5 并行。基于 b18d7d97e5 增补 §5.4、V-06、AC-06 与 T-05/06，保留 r1 原验收与任务数。原未执行，未复用结果。
 
-2026-12-18 · stage: handoff · from PLAN-1374 r2（交付 `546491ea83` / 合入 `8e550884fe`，正式复审 final pass）· outcome: received. Windows-only 终态证据与平台归属控制可复用：`ffi_3b_slice_async_parity_1310` V03 的 AV 受控 Win32-event provider（正常 42、重复完成、取消后 cancel flag 仍可读、A/B 迟到 999 vs 44 两种次序、提交拒绝、受理后 -7 非 catch）与 V06 的直接 AC PE C harness（256 槽、generation 复用、15ms `-2147483641`、abort_submit、重复完成、完成优先于 cancel）；平台 receipt 将 Win64 x64 PE/COFF `conformance-3780aa350e123ff0.exe` 与 final `results.json platform=win32` 绑定，改成 Linux/AArch64 后 validator exit1，恢复后 exit0（见 [正式复审](../reviews/plan-1374.md) 与 [归档计划](archive/1374-m3-async-ffi-terminal-states.md)）。这些证据只在 Win64 x64 成立；Linux/AArch64 未实测、不计 PASS。L-06 未交范围与分端能力表见 [FFI 能力表 §5.3](../specs/auto-abi/ffi-capability-gap-audit.md#53-plan-1374-分端异步终态实测表win64-x64)。
+2026-12-18 · stage: handoff · from PLAN-1374 r2（交付 `546491ea83` / 合入 `8e550884fe`，正式复审 final pass）· outcome: received. Windows-only 终态证据与平台归属控制可复用：`ffi_3b_slice_async_parity_1310` V03 的 AV 受控 Win32-event provider（正常 42、重复完成、取消后 cancel flag 仍可读、A/B 迟到 999 vs 44 两种次序、提交拒绝、受理后 -7 非 catch）与 V06 的直接 AC PE C harness（256 槽、generation 复用、15ms `-2147483641`、abort_submit、重复完成、完成优先于 cancel）；平台 receipt 将 Win64 x64 PE/COFF `conformance-3780aa350e123ff0.exe` 与 final `results.json platform=win32` 绑定，改成 Linux/AArch64 后 validator exit1，恢复后 exit0（见 [正式复审](../../reviews/plan-1374.md) 与 [归档计划](../archive/1374-m3-async-ffi-terminal-states.md)）。这些证据只在 Win64 x64 成立；Linux/AArch64 未实测、不计 PASS。L-06 未交范围与分端能力表见 [FFI 能力表 §5.3](../../specs/auto-abi/ffi-capability-gap-audit.md#53-plan-1374-分端异步终态实测表win64-x64)。
 
 2026-12-18 · stage: work · PLAN-1376 r2 · outcome: started · next: T-01（用 1375 归档同版候选重建 Windows 三端身份）。工作树 `D:/autostack/.wt/lang-1376/auto-lang` / branch `plan-1376-dev` @ `32f5ee69c8b508f4d59671cab0f7de1f651b31c0`（1375 归档后的主线；代码候选 `9dc0f8c6756dd14bc13de62d4cf662f3c20bcdbf`）；组内 auto-down 只读 detached @ `48cd962`（其主检出不改）；材料独占 `D:/autostack/plan-artifacts/plan-1376/`（OWNER.md）。T-01..T-07 尚未完成，不继承 1375 的执行结果作为 Windows 实跑；仅用其归档同版键作应跑集合。
 
@@ -158,7 +158,10 @@ if ($LASTEXITCODE) { throw 'inspect stdlib child results' }
 
 2026-12-18 · stage: work · PLAN-1376 r2 · **work handoff（SD-01/SD-02，待 T-06）**。work 证据文档提交=`30e09822fa`（`docs/specs/auto-test-case/language-feature-matrix.md` 新增 §3.2 Windows x64 同候选实测；`feature-organized-corpus.md` 追加 Windows 同候选复验、无新增/改语料、迁移与端选择不变），父 `32f5ee69c8`，工作树 clean；status=`execution_done`，T-01..T-05 全勾，T-06/T-07 待办。证据根 `plan-artifacts/plan-1376/`，同候选代码 `9dc0…`、identity `5bb9273e…`、三组/标准库/A08/V-06 结果见上。spec-lint exit1 仅既有 4 errors/484warnings（新增段无引用错误）；审查/复核前不宣称 reviewed。
 
-2026-12-18 · stage: review（final） · PLAN-1376 r2 · reviewer_identity: `review-1376` 独立子代理 · reviewed_commit: `30e09822fa1952383ca9e5a22fc506b1aeb9a77d` · **outcome: final pass** · next: T-07 merge。正式复审 [plan-1376.md](../reviews/plan-1376.md)（docs-only commit `f09d3116c40788aab381f698b091504d92effd0d`）无 blocking findings：独立重算 821 Case/3104、AV 753→752 PASS+1保留 ERROR、AC636、A2R670、0漏/额外/hash mismatch；stdlib 21/23首红保留→23/23同源重跑；plan1369 4/4、ace-av2624、ace-abi454、A08七组数字吻合；V04负控和V06 PE SHA/架构/同exit14错配均复现；1367格47/13/9；SD-01/SD-02为证据增量并保留四OPEN debt及Windows-only边界。非阻断备注：prepared manifest绑定32f5，源态检查先于工具摘要校验；V06/V01负控仅有summary记录。AC-05/T-07、land/archive/cleanup/recipient handoff待 merge。
+2026-12-18 · stage: review（final） · PLAN-1376 r2 · reviewer_identity: `review-1376` 独立子代理 · reviewed_commit: `30e09822fa1952383ca9e5a22fc506b1aeb9a77d` · **outcome: final pass** · next: T-07 merge。正式复审 [plan-1376.md](../../reviews/plan-1376.md)（docs-only commit `f09d3116c40788aab381f698b091504d92effd0d`）无 blocking findings：独立重算 821 Case/3104、AV 753→752 PASS+1保留 ERROR、AC636、A2R670、0漏/额外/hash mismatch；stdlib 21/23首红保留→23/23同源重跑；plan1369 4/4、ace-av2624、ace-abi454、A08七组数字吻合；V04负控和V06 PE SHA/架构/同exit14错配均复现；1367格47/13/9；SD-01/SD-02为证据增量并保留四OPEN debt及Windows-only边界。非阻断备注：prepared manifest绑定32f5，源态检查先于工具摘要校验；V06/V01负控仅有summary记录。AC-05/T-07、land/archive/cleanup/recipient handoff待 merge。
+
+2026-12-18 · stage: merge（T-07） · PLAN-1376 r2 · **prepared/landed/canonical_verified**。最终 pass 绑定 reviewed commit `30e09822fa1952383ca9e5a22fc506b1aeb9a77d`（review commit `f09d3116c40788aab381f698b091504d92effd0d`；代码候选仍 `9dc0f8c675…`）。合并提交 **`9b0293f67ab7e47199a72afb63b3178299eaf69b`**（parents `5de13ccfb9…` + `f09d3116c4…`），reviewed commit 为祖先、隔离 merge-stage 与主线 fast-forward 后 HEAD 相同。主线无关 WIP 未入提交。SD-01 落在 `docs/specs/auto-test-case/language-feature-matrix.md` §3.2 Windows 同候选实测，SD-02 落在 `docs/specs/auto-test-case/feature-organized-corpus.md` 同候选复验；`docs/reviews/plan-1376.md`、`docs/reports/plan-1376.md` 入库；A09b 总表/排期改归档链接和交付事实。
+- 2026-12-18 · stage: merge closeout · PLAN-1376 r2 · **cleaned**。清理前 `plan-artifacts/plan-1376` scope 实测 24,454 文件 / 6,935 目录 / 2,353,165,862 B、0 reparse point；先 `git worktree remove` 临时 merge-stage（差额 14,774 文件 / 2,333 目录 / 550,605,722 B），再 `wt-guard.ps1` 两处 clean 后移除 1376 auto-lang、auto-down 两个 worktree，删 `plan-1376-dev` 分支与空组目录；`Remove-Item` 删除剩余 plan-artifacts/plan-1376（9,680 文件 / 4,602 目录 / 1,802,560,140 B），总删除量与清理前对账一致（24,454 / 6,935 / 2,353,165,862 B），目录不存在。无 holds；retention 外置 policy 刷新为 deleted-at-merge（no holds）。1376 非 10 倍数、非新里程碑，不触发 `cargo t all`。1377 独立平台结果仍未由本案冒签；四个 OPEN debt 保留，未宣称三代或 Linux/ARM 认证。
 
 ## 10. 待澄清事项
 

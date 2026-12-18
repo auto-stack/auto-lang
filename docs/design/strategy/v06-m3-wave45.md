@@ -4,7 +4,7 @@
 
 **起点**　语言线 W1、W2、W3 分别归档 3、5、8 份。[W3 语言线](v06-m3-wave3-language.md)可直接交 A08。平台线 B06 在 [UI-261](../../../../auto-ui/docs/plans/261-m3-desktop-input-and-file-services.md) 执行。B07、D04、C02、C03 仍需责任仓提供同版结果。[八条产品记录](v06-m3-wave3.md#acceptance)保持原义。下表九案均为立项安排，实时阶段以主检出 Plan 的状态和 §9 为准。
 
-**与 [M3.5](v06-m35-delivery-roadmap.md#writers) 并行。** 1373、1370、1371、1372、1374、1375 已按原合同归档。新样本保留源、预期、端和平台，供 Spark 重放。1374 交生命周期控制。1375 已交可重建键，1376 签 Windows。1377 保持 Windows → x86-64 Aunix，并交通用输入。1378 分机型对照，ARM64 未就绪的部分交 S3e。M3 的 A09 和 B10 不以 ARM64 完工为前置。
+**与 [M3.5](v06-m35-delivery-roadmap.md#writers) 并行。** 1373、1370、1371、1372、1374、1375 已按原合同归档。新样本保留源、预期、端和平台，供 Spark 重放。1374 交生命周期控制。1375 已交可重建键，1376 已签 Windows 并归档。1377 保持 Windows → x86-64 Aunix，并交通用输入。1378 分机型对照，ARM64 未就绪的部分交 S3e。M3 的 A09 和 B10 不以 ARM64 完工为前置。
 
 <a id="start"></a>
 
@@ -18,7 +18,7 @@
 | <a id="a08d"></a>A08d | [1373 FFI 回调租约与时钟边界（已归档）](../../plans/archive/1373-m3-ffi-callbacks-and-clock.md) | 先修低字断言，再核 1309 租约与撤销。 | ✅ **已交付**（交付 `784ad3ea8b` / 合入 `652bc3a5a6`）：两处时钟断言改为低字全位型并复验真实 1293/9140；AV 回调补代际回收、失败原子性、旧 token 拒绝和同线程快照回退；3153/3153 PASS、`ace-stdlib-full` 23/23；D-1368-01 关闭，租约/夹具与双半周期证据交 1374、1375。 |
 | <a id="a08e"></a>A08e | [1374 异步 FFI 完成、取消与迟到结果（已归档）](../../plans/archive/1374-m3-async-ffi-terminal-states.md) | 接 1370、1373 的阶段结果及 1372 的错误分类。 | ✅ **已交付**（交付 `546491ea83` / 合入 `8e550884fe`）：AV 取消后 cancel flag 保活、A/B 迟到 999 vs 44、完成优先取消与 port 回收；AC PE generation 复用/15ms timeout/abort/duplicate；c_import plain async fallible 无同步 out。冻结并集 4369 executed、0 failed；L-06 保留，交 1375、1376、1377 与 M6。 |
 | <a id="a09a"></a>A09a | [1375 语料差集、历史债务与 Gen1 对账（已归档）](../../plans/archive/1375-m3-corpus-and-gen1-reconciliation.md) | 已归档：接 A08 五项最终采用与 1377 早交工具，候选 `9dc0f8c675`。 | ✅ **已交付**（复审 `2c0ef14e3a` / 合入 `b53f9fb2db`）：821 Case/3104 检查，W3→+16 行/5 净新 Case；Gen1 单代 553 PASS/50 FAIL/149 named_gap/69 排除/0 adapter_error，固定组 Gen1 29/29 PASS、931 5/5 FAIL；预清单交 1376/1377，D-1375-02 OPEN；不宣三代认证。 |
-| <a id="a09b"></a>A09b | [1376 Windows 三端同版复验](../../plans/1376-m3-windows-three-backend-acceptance.md) | 先定候选，接 1375 与 1377 制备入口的已采用版本。 | Windows 三组、标准库和例外证据交 D06、J01。 |
+| <a id="a09b"></a>A09b | [1376 Windows 三端同版复验（已归档）](../../plans/archive/1376-m3-windows-three-backend-acceptance.md) | 已归档：接1375同版清单/早交工具，候选 `9dc0f8c675`。 | ✅ **已交付**（复审 `30e09822fa` / 合入 `9b0293f67a`）：AV 752 PASS+1 保留墙钟 ERROR、AC636 PASS、A2R670 PASS；标准库23/23、1369 4/4、AV/ABI/A08七组PASS；实际 PE x64、V06错平台拒绝；四个OPEN debt保留，不宣三代/Linux/ARM。 |
 | <a id="a09c"></a>A09c | [1377 Aunix 三端语言与标准库复验](../../plans/1377-m3-aunix-language-and-stdlib.md) | 先修制备入口并交 1378。最终与 1376 同版。 | Aunix 签 x86-64 三端与标准库，通用清单交 Spark，制备路径按 S4d 验收。 |
 | <a id="b10"></a>B10 | [1378 直接 AC 同源对照与 Counter 桌面调查](../../plans/1378-m3-native-comparison-and-counter.md) | 控制台接 1377 小包路径。桌面接 B07、C02、C03。 | x86-64 成本和桌面边界交 J01、M5/M6，ARM64 对照交 S3e。 |
 
