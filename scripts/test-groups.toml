@@ -2125,6 +2125,18 @@ tools = ["sqlite-provider", "tls-stream-provider"]
 domain = "ace"
 all = false
 
+# PLAN-1382: explicit Spark ARM64 Linux platform I/O, UAPI, runner, and x86 isolation group.
+[[group]]
+name = "ace-spark-platform-io"
+title = "Spark ARM64 原生 AV 平台 I/O、UAPI、Runner 与 x86 隔离（PLAN-1382）"
+runner = "nextest"
+workspace = "."
+args = ["-p", "ace-av-core", "-p", "ace-av", "--test", "linux_platform_io_native", "--test", "spark_platform_io_1382", "--config-file", ".config/nextest-full.toml"]
+expression = "(all()) and not test(/(^|::)performance::/)"
+tools = ["linux-av-runner"]
+domain = "ace"
+all = false
+
 
 
 

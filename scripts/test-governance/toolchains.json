@@ -257,6 +257,16 @@
       "profile": "debug",
       "target": "target",
       "env": "ACE_TLS_STREAM_PROVIDER_DLL"
+    },
+    "linux-av-runner": {
+      "workspace": ".",
+      "package": "ace-av-core",
+      "binaries": [
+        "mn-linux-av-runner"
+      ],
+      "profile": "debug",
+      "target": "target",
+      "env": "MN_LINUX_AV_RUNNER"
     }
   }
 }

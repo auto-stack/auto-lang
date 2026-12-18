@@ -99,3 +99,7 @@ path = "tests/spark_parity_1383.rs"
 [[test]]
 name = "spark_stdlib_1384"
 path = "tests/spark_stdlib_1384.rs"
+
+[[test]]
+name = "spark_platform_io_1382"
+path = "tests/spark_platform_io_1382.rs"
