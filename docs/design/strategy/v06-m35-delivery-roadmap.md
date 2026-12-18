@@ -11,7 +11,7 @@
 | 代号与正式计划 | 开始条件 | 阶段产物和实际验收 |
 |---|---|---|
 | <a id="s0a"></a>S0a · [1379 Spark 机器、工具链与构建准入](../../plans/archive/1379-m35-spark-host-baseline.md) | ✅ 已归档（2026-12-18，基面 `9823e5c20`） | 交主机与源身份、原生工具及干净树冒烟（`ace-syntax-runtime`、`ace-av-core` `cargo check` 通过）；报告 [plan-1379](../../reports/plan-1379.md) |
-| <a id="s0b"></a>S0b · [1380 原生编译、测试成本与并发容量](../../plans/1380-m35-spark-build-and-test-cost.md) | 1379 交首个可重复构建，可与 S1 开发并行 | 同量冷、增量、热测、内存与磁盘成本，确认可用并发和回归窗口。后续组增加时重测 |
+| <a id="s0b"></a>S0b · [1380 原生编译、测试成本与并发容量](../../plans/archive/1380-m35-spark-build-and-test-cost.md) | ✅ 已归档（2026-12-18，基面 `e71e4827f`） | 独占计量：冷 `1.76s`/复建 `0.11s`/单点增量 `0.28s`、`ace-syntax` 准备 `30.164s`/热测 `2.207s`/`2.202s`（175/175）、Spark 四组 `91.865s`（48/48）、建议维持 `build.jobs=12`；报告 [plan-1380](../../reports/plan-1380.md) |
 | <a id="s1a"></a>S1a · [1381 Linux 原生工作区与测试工具](../../plans/archive/1381-m35-arm64-linux-host-tools.md) | ✅ 已归档（2026-12-18，合入 `22fa63717`） | `ace-syntax` 原生闭环（`175/175 PASS`）、宿主/ELF 架构门禁、`infra-fixed` `132/132 PASS` 与后续显式组接入规则；报告 [plan-1381](../../reports/plan-1381.md) |
 | <a id="s1b"></a>S1b · [1382 AV 的 AArch64 系统调用与平台 I/O](../../plans/archive/1382-m35-arm64-av-platform-io.md) | ✅ 已归档（2026-12-18，合入 `419e35588`） | `ace-spark-platform-io`（12/12）闭环：AArch64 C UAPI 全表校对、6B 文件/页边界/子进程超时/回环、`mn-linux-av-runner` 实跑及 x86 AC 常量隔离交 1385；报告 [plan-1382](../../reports/plan-1382.md) |
 | <a id="s1c"></a>S1c · [1383 AV 与 A2R 原生同源执行](../../plans/archive/1383-m35-arm64-av-a2r-parity.md) | ✅ 已归档（2026-12-18，合入 `76526aa08`） | `ace-spark-av`（4/4）与 `ace-spark-a2r`（19/19）原生闭环，ELF64 `AArch64`、1078/1085/1365/1090/1370/1115 与错件拒绝全验；报告 [plan-1383](../../reports/plan-1383.md) |

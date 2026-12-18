@@ -92,3 +92,9 @@
 - **后续显式组接入约定（供 1382～1384）**：候选显式组名 `ace-spark-av`、`ace-spark-a2r`、
   `ace-spark-stdlib` 必须满足 `all = false`、`domain = "ace"`、已有可发现的真实注册测试、
   显式最小工具集且不放宽 `ace-linux` 或改变 Windows 默认/全量范围；配置由当前写入者按序落盘。
+
+## 同组对照、环境负载与十号批量边界（PLAN-1380 SD-02，2026-12-18）
+
+- **同版热测守恒比较**：对比同版 `--run-prepared` 多次运行时，须同时核对 `config_sha256` 一致性与全部选中 `(binary, test)` 全集摘要一致；在副本中缺项（如 `175` vs `174`）或篡改 `config_sha256` 时须在合并统计前拒绝，不得按部分集合折算对比成绩。
+- **环境负载必录**：每次独占计量必须同期留档 `Cargo.lock` SHA-256、`RUSTC_WRAPPER`、`rustc -vV`、`uptime` 负载、`free -b`、`df -k` 与 `nvidia-smi` 状态，并注明 `/usr/bin/time -v` 为单进程最大驻留集峰值。
+- **十号批量回归边界**：虽然 `PLAN-1380` 为 10 的倍数计划（1380），依据 2026-11-14 用户裁定及 `PLAN-1379`/`1381` 约定，完整 `cargo t all`（含 Windows 全部组）只在 Windows 主检出单实例按既有覆盖提交错峰执行，不在 Spark 上用 `ace-syntax` 或 Spark 显式小组替代 Windows 批量回归；Spark 本机重测仅在新增固定组或改动工作区默认并发后触发。
