@@ -443,6 +443,68 @@ class FixedGroups(unittest.TestCase):
                 for producer in (target, bundle, prep, execute):
                     producer.assert_not_called()
 
+    def _load_linux_preparer(self):
+        spec = importlib.util.spec_from_file_location(
+            'prepare_ace_linux_fixed_groups', ROOT / 'scripts/prepare_ace_linux.py')
+        producer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(producer)
+        return producer
+
+    def test_linux_prepare_inputs_resolve_in_promoted_workspace_on_windows(self):
+        producer = self._load_linux_preparer()
+        self.assertEqual(producer.ROOT, ROOT)
+        self.assertEqual(producer.NATIVE, ROOT / 'crates' / 'native')
+        self.assertEqual(producer.missing_preparation_inputs(producer.ROOT, producer.NATIVE), [])
+        inputs = [path for _, path in producer.BASE_INPUTS]
+        self.assertNotIn('experimental/ace', '\n'.join(map(str, inputs)))
+
+    def test_linux_prepare_missing_inputs_are_listed_before_bundle_creation(self):
+        producer = self._load_linux_preparer()
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / 'root'
+            native = root / 'crates' / 'native'
+            root.mkdir()
+            (root / 'Cargo.lock').write_text('lock\n', encoding='utf-8')
+            missing_spec = Path(temp) / 'missing-stdlib-spec.json'
+            bundle = Path(temp) / 'bundle'
+            with (mock.patch.object(producer, 'ROOT', root),
+                  mock.patch.object(producer, 'NATIVE', native),
+                  mock.patch.object(producer, 'check_elf',
+                                    side_effect=AssertionError('preflight must precede ELF/tool checks'))):
+                with self.assertRaisesRegex(ValueError, 'missing preparation inputs') as raised:
+                    producer.prepare(bundle, Path('zig'), Path('elf-linker'),
+                                     stdlib_spec=missing_spec, allow_dirty=True)
+            message = str(raised.exception)
+            self.assertIn(f'workspace manifest: {root / "Cargo.toml"}', message)
+            self.assertNotIn(f'workspace lock: {root / "Cargo.lock"}', message)
+            self.assertIn(f'hello source: {native / "tests" / "cases" / "linux_hello.at"}', message)
+            self.assertIn(f'C provider source: {root / "crates" / "foreign-contract" / "c" / "parity1093_c" / "parity1093_c.c"}', message)
+            self.assertIn(f'stdlib spec: {missing_spec}', message)
+            self.assertFalse(bundle.exists(), 'missing inputs must not leave a partial bundle')
+
+    def test_linux_prepare_defaults_run_and_cargo_at_current_workspace(self):
+        producer = self._load_linux_preparer()
+        with tempfile.TemporaryDirectory() as temp:
+            prep = producer.Preparation(Path(temp))
+            completed = subprocess.CompletedProcess([], 0, 'checked\n', '')
+            with mock.patch.object(producer.subprocess, 'run', return_value=completed) as run:
+                self.assertEqual(prep.checked(['tool', 'arg']), 'checked')
+                call = run.call_args
+                self.assertEqual(Path(call.kwargs['cwd']), ROOT)
+                self.assertEqual(call.args[0], ['tool', 'arg'])
+            artifact = Path(temp) / 'auto-case.exe'
+            rows = [{'reason': 'compiler-artifact', 'executable': str(artifact),
+                     'target': {'name': 'auto-case'}}]
+            completed = subprocess.CompletedProcess([], 0, '\n'.join(map(json.dumps, rows)), '')
+            with mock.patch.object(producer.subprocess, 'run', return_value=completed) as run:
+                self.assertEqual(prep.cargo(['build', '-p', 'auto-lang'], 'auto-case'), artifact)
+                call = run.call_args
+                self.assertEqual(Path(call.kwargs['cwd']), ROOT)
+                argv = call.args[0]
+                target = Path(argv[argv.index('--target-dir') + 1])
+                self.assertEqual(target, ROOT / 'target')
+                self.assertIn('--locked', argv)
+
     def test_ace_formal_suite_is_explicit_and_keeps_original_conditions(self):
         formal = self.groups['ace-perf']
         self.assertEqual(formal['expression'], 'test(/(^|::)performance::/)')

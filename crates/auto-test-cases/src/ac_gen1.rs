@@ -475,6 +475,13 @@ pub fn run_check_observed(
             let closure_env = code == "gen1.bridge"
                 && (detail.contains("closure-env unit") || detail.contains("EnvGet"));
             let foreign_python = code == "gen1.scope.foreign-python";
+            // Gen1's scalar `NativeRuntime::None` link does not pull a
+            // support library, while native lowering emits CRT `fmod`/
+            // `fmodf` imports for float remainder. The text runtime defines
+            // those symbols, but is only selected for text-capability
+            // programs. Record the link boundary as an owned gap, never as a
+            // PASS and never as an unowned adapter error.
+            let float_runtime_link = unlinkable_float_runtime_gap(&code, &detail);
             let (phase, gap) = if resource {
                 (
                     Some("compile"),
@@ -525,6 +532,8 @@ pub fn run_check_observed(
                         detail: format!("{code}: {detail}"),
                     }),
                 )
+            } else if let Some(gap) = float_runtime_link {
+                (Some("link"), Some(gap))
             } else {
                 (Some(failure_phase(&code)), None)
             };
@@ -689,6 +698,21 @@ fn failure_phase(code: &str) -> &'static str {
         "gen1.io" => "io",
         _ => "worker",
     }
+}
+
+fn unlinkable_float_runtime_gap(code: &str, detail: &str) -> Option<GapNote> {
+    if code == "gen1.link"
+        && (detail.contains("undefined symbol: fmod")
+            || detail.contains("undefined symbol: fmodf"))
+    {
+        return Some(GapNote {
+            family: "runtime",
+            code: "gen1.link.fmod".into(),
+            owner: "PLAN-1142",
+            detail: format!("{code}: {detail}"),
+        });
+    }
+    None
 }
 
 /// One parsed `channel` observation (PLAN-1141): the entry signature's result
@@ -1779,6 +1803,21 @@ mod tests {
         let gap = pending.gap.expect("a named pending-work gap");
         assert_eq!(gap.family, "pending-work/effects");
         assert_eq!(gap.code, "aac.pending-work/1");
+    }
+
+    #[test]
+    fn missing_float_runtime_link_is_a_named_gap_not_an_adapter_error() {
+        let detail = "gen1.link: Infra(\"rust-lld exit Some(1): rust-lld: error: undefined symbol: fmod\")";
+        let gap = unlinkable_float_runtime_gap("gen1.link", detail).expect("named runtime gap");
+        assert_eq!(gap.family, "runtime");
+        assert_eq!(gap.code, "gen1.link.fmod");
+        assert_eq!(gap.owner, "PLAN-1142");
+        assert!(gap.detail.contains("undefined symbol: fmod"));
+
+        // A different link failure remains an unowned adapter error; the
+        // classifier must not hide general linker failures.
+        assert!(unlinkable_float_runtime_gap("gen1.link", "undefined symbol: printf").is_none());
+        assert!(unlinkable_float_runtime_gap("gen1.compile", detail).is_none());
     }
 
     #[test]
