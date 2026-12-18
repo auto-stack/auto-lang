@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1375
-status: executing
+status: execution_done
 feature_name: M3 W5 A09a · 语料差集、历史债务与 Gen1 对账
 author: [Codex]
 created_at: 2026-12-17
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case, auto-ac, auto-a2r]
-current_step: 3
+current_step: 5
 total_steps: 7
 ---
 
@@ -169,8 +169,8 @@ if ($LASTEXITCODE) { throw 'worker controls failed' }
 - [x] T-01 · work · 按三个时间点先建 A01/W3 两张身份表，核分母与历史路径（V-01，AC-01）。
 - [x] T-02 · work · 接 T-01，做键与状态变异、69 格、迁移表及范围检查，按 §5.4 先交各平台预清单和去重样表（V-02、06，AC-01、06）。
 - [x] T-03 · work · 接 T-01，复验 931、清点深度边界和历史债，给出单独修复决定所需输入（V-03，AC-02）。
-- [ ] T-04 · work · 接 T-02、03 与已采用 A08/1377 工具，核候选增量，完成 Gen1 真实单代与反控（V-01、04，AC-01、03）。
-- [ ] T-05 · work · 接 T-04，交可重建清单，在接收树核对摘要及差异，报告未决项（V-05，AC-02）。另按 §5.4 复算四条路径的身份与去重表并交双方（V-06，AC-06）。
+- [x] T-04 · work · 接 T-02、03 与已采用 A08/1377 工具，核候选增量，完成 Gen1 真实单代与反控（V-01、04，AC-01、03）。
+- [x] T-05 · work · 接 T-04，交可重建清单，在接收树核对摘要及差异，报告未决项（V-05，AC-02）。另按 §5.4 复算四条路径的身份与去重表并交双方（V-06，AC-06）。
 - [ ] T-06 · review · 接 T-01～05。独立核原始输入、实际路径、反例与每项 AC，按 §7 的 AC-04 专查易误判处，独立核 AC-06 平台归属。记录遗漏、未解项、格式和告警、SD 范围及复审提交。有缺口退回对应任务。
 - [ ] T-07 · merge · 接 T-06。按 AC-05 验冻结并集与交接，核主线采用身份、规范、归档和链接，按 AGENTS 处理材料、登记、守卫扫描与专树。按批量台账核是否到期，单实例错开其他 Agent。
 
@@ -203,12 +203,15 @@ if ($LASTEXITCODE) { throw 'worker controls failed' }
 2026-12-18 · stage: handoff · from PLAN-1372 r1（reviewed `a2e82507f4` / 复审 final pass / 合入 master `5c3f0d1b2f`）· outcome: received. 共享作者新增 `av.parity.1372.cross-call-finally-cleanup`（`13_errors/catch-finally.case.ad`，四端各 1 检查行）。最终 identity-inventory：47 `.case.ad` / 821 Case / 3104 声明检查行；AV 753 RUN、直接 AC 636 RUN+117 带因 SKIP、A2R 670 RUN+2 未声明、A2PY 668 RUN+2 SKIP，Gen1 29；13_errors 四端各 25 PASS。D-1145-05（AV 跨帧 mut 写回）与 D-1163-02（1084 脚本行收束五行）已 CLOSED；D-1372-01 仍 OPEN，仅指 fixed-tests 对 `tools=[]` 的 case suite 缺 case-parent 绑定、官方 11-entry 合并 manifest 不能一次回放，owner/关闭条件见 [KNOWN-DEBT](KNOWN-DEBT-AND-RISKS.md) 的 D-1372-01。最终 AV/AC/A2R/A2PY 证据与 1084 原脚本/单字符变异收据见归档计划 [1372 §9](archive/1372-m3-error-unwind-and-writeback.md#9-复审记录)；请 1375 最终候选按采用提交重取身份，不把 1372 的 `final-04`/`merge-01` 计数当作最终冻结值。
 
 - 2026-12-18 · stage: work · PLAN-1375 r2 · **T-04 候选预冻结（A08 最终主线，仍待 1377 工具）**：1372 已归档为 `archived`（最终复审 final pass，主线 `dabf7dd342`），1374 已归档。1375 专树已再次合入主线，合并提交 `8ddc129abe`，clean。重编 `auto-case` exit 0、13.845s，工具 SHA-256 `9275a2c4a8ef8b8af2914d9ccb2b0e5e717510ea7d57bb3f7e0e5481e4e1dea2`。以 `dabf7dd342e74db0505009b7934103ac8cad510c` 导出 tar SHA-256 `65df7b0c896e2b06bf07a47bc4b8ede56e744265f72da83b7cfdb8c0a8df589b`，identity+migration 9.695s exit0：47 文件 / **821 Case / 3104 检查**；W3→此点 +16 行 / +5 Case（1370 四个 12 行 + `av.parity.1372.cross-call-finally-cleanup` 四端 4 行）、0 删除、0 语义变化；A01→此点 +320/108 Case、4 语义变化。视图 AV 753、AC 636 RUN +117 SKIP、A2R 670、A2PY 668+2 SKIP、Gen1 29；suite SHA 仍 `93906970…`。identity SHA `e592119c…`、migration SHA `27649413…`，证据 `t04-01/prefreeze-dabf7/`。1377 当前已 `executing`（专树 `lang-1377`、T-01 开始），但尚无早交工具采用提交；待其交付后取最终含工具提交并重算工具/依赖指纹，T-04 才可签收，本预冻结不代替 AC-05。
+- 2026-12-18 · stage: work · PLAN-1375 r2 · **T-04 pass（V-01、V-04；AC-01、AC-03）**。1372 最终 `archived`（reviewed `a2e82507f4`，合入 `5c3f0d1b2f`），1377 T-02早交 `2b9be23fde`（经其 clean worktree T-02 pass 后本专树合并）；最终候选代码提交 `9dc0f8c6756dd14bc13de62d4cf662f3c20bcdbf`（含 master `d7880cd505`、1377 工具、适配器归类 `9615f627ea`；tree `74f162e3…`）。重编 `auto-case` exit0 / 6.824s，工具 SHA-256 `55aac1ac68fc2c21c819c5e62b1533b57f1fb072098823d7b31f7dbb2a3a44b9`，tool binary built from same source at `target/debug/auto-case.exe`。以 `9dc0…` 导出 suite tar SHA-256 `ee79516e28528852eecbe3781c1f5f1e6929e0899baa6d7b5642713a63a65eff`；identity+migration exit0 / 10.004s：47 文件 / **821 Case / 3104 检查**；Cargo.lock `f5eecabe…24c1`，suite SHA `93906970…66cc`；AV 753、AC 636 RUN+117 SKIP、A2R 670、A2PY 668+2 SKIP、Gen1 29；W3→候选 +16 行/5 Case、0 删除、0 语义变化，A01→候选 +320 行/108 Case、0 删除、4 语义变化。identity SHA-256 `4e3fe728e075601c4539210d2adfc07480f6e3c1b99303a7881967553468c364`、migration SHA `060d403be3fa3e97316364b2c12845c63ab69623a1133e36846ce16f46a663ea`，完整键表/审计 `t04-01/candidate-final/{candidate-audit.json,identity.json,migration-v2.json}`。**Gen1 单代**：最终候选 `gen1_cl_corpus_freeze` exit0、manifest 256,059 B SHA `d2522601…7b97`；runtime-release 0.246s、providers 9.475s、bridge 0.362s、worker 0.361s、prepare-gen1 258.211s，总272.511s（exit0，无 SKIPPED）。`gen1_cl_matrix_replay` exit0 / 1 passed，reused=0、executed=752，wall272.088s（测试278.53s）：**553 PASS / 50 FAIL / 149 named_gap / 69 no_paired_av_check / 0 adapter_error**；receipt SHA `21446e19…f8e1c`（929,930 B）、rows SHA `70fadaaf…60ea`（771,227 B）。A08-only 预冻结首跑 `552/50/147/3 adapter_error` 原样保留在 `t04-01/prefreeze-dabf7`；`legacy.99_idiom2.m07_ext_method` 的 compile 超时经隔离 `spec-methods.case.ad` 63/63 PASS 恢复 PASS；两条 `fmod/fmodf` 链接缺符号由 `9615f627ea` 归类为 `runtime/gen1.link.fmod/PLAN-1142` named_gap（不是 PASS，单测1 passed、隔离 float 2 PASS/1 FAIL/2 named_gap，登记 D-1375-02）。最终候选重跑 0 adapter_error；`ac_gen1_receipt::tests::` 11/11 PASS；`pinned_worker_` 首跑并发 fixture temp 碰撞保留首败，`--test-threads=1` 重放 2/2 PASS。固定组：`case-aac-gen1-language-parity` prep4.558s/run26.078s，29/29 executed PASS（348 SKIP、2727 NOT_RUN 另列）；`case-a2r-owned-temporaries-931` prep93.258s/run0.952s，5/5 FAIL 保持 D-1361-01（5/5 main/generated 等金样；runtime actual 22,975B=`1400e697…`、golden 7,216B=`7ba09969…`，manifest files[]差异唯一）。T-04 已知未通过：50 FAIL +147 既有 named_gap +2 新 runtime named_gap 进入差距，未称 PASS/认证。
+- 2026-12-18 · stage: work · PLAN-1375 r2 · **T-05 pass（V-05/V-06；AC-02/AC-06）**。另一干净树由 `git archive 9dc0…`（clean-source.tar SHA `67c903e67d81f79b8f916ca8d663220f6a4f22610126e97cc63f6f5b31b0b980`、563,179,520 B）独立重建：`cargo build --locked --offline -p auto-lang --bin auto-case` exit0 / 69.937s，clean 工具 SHA `47384642c2045c72fc45fdd4ba7e976b838f5e37dde33570b4fbed547d47c070`；**显式报差**：与工作树工具 `55aac1ac…` 不同（重编路径不同），故不借 clean 工具冒充签收工具；clean 输出 `identity.json`（SHA `a1d055ed…`、8,275,944 B）与 `migration-v2.json`（SHA `92da1b9a…`、12,546,820 B）的原始 SHA 不同（suite_path/fixture_base/case_file/input_paths 51 条绝对根前缀），归一化路径后 3104×2 逐字段相等（normalized SHA `883fe643…`/`13ff432b…`），无源/预期摘要变化。证据 `t05-01/`。四路径重新复算：3104 唯一源键 ×4 =12416 声明格（AV 753、AC 753、A2R 670、A2PY 670、Gen1 29、legacy-or-other 229；RUN2756/SKIP348），全部 UNVERIFIED、各平台 observed_runs=0，owner 1376/1377/1383-84/S3e 保持；prelist SHA `1c436249…cba5`、rows SHA `0f5ed74d…8770`，V06 swap/缺执行机/重复制备 controls 均通过。候选指纹与增量已写 [AAC认证基线段6](../specs/auto-ac/aac-certification.md)、矩阵（D-1375-02）；W3→候选身份差、1143六类116原身份(8 FAIL+110 gap不变)、最终50 FAIL/149 named_gap 分组、Gen1 与固定组实测见 aac-certification §6，证据根 `D:/autostack/plan-artifacts/plan-1375/auto-lang/`。D-1375-01、D-1361-01、D-1346-01 和 D-1375-02 仍 OPEN，分批交各 owner；未宣称三代认证。work 阶段完成，待 T-06 独立复审。
 
 ## 10. 待澄清事项
 
 新增类型深度限制由语言负责人决定，金样包含哪些运行时由 A2R 负责人决定。若影响当前承诺则明确阻塞对应签收。未获裁定不得变更支持范围。
 
-- **T-04/T-05 外部前置（当前未冻结最终候选）**：`1372` 已到 `execution_done` 等待独立复审/采用，`1374` 仍 `executing`，`1377` 仍 `drafting` 未交制备工具。最终候选必须按[同版顺序](../design/strategy/v06-m3-wave45.md#freeze)包含 A08 五项采用内容与 1377 早交工具；在这些提交实际落入主线/候选前，只用 W3 历史基线做 T-01～T-03，不把 HEAD 临时状态称最终候选，不跑需要最终身份的 Gen1 单代/接收方复算，也不得签 1376。恢复后先重取提交、锁、suite、工具与依赖身份并重算差集。
+- **T-04/T-05 外部前置（已解除）**：1372 已 `archived`、1374 已 `archived`，1377 T-02 早交 `2b9be23fde` 已入最终候选（其全案仍 executing；T-03 之后归 1377）；最终候选为 `9dc0f8c675`，T-04/T-05 完成并交 T-06 独立复审。候选的后续采用与归档由 T-06/T-07 处理，未签 1376。
+- **D-1375-02 决策（T-04 新发现）**：Gen1 标量 float `%` 的 `fmod/fmodf` import 在 `NativeRuntime::None` 无支持库，不冒充 PASS；PLAN-1375 只做具名归类，交 PLAN-1142/AAC Gen1 native lane 与 M7 后继按 [KNOWN-DEBT](KNOWN-DEBT-AND-RISKS.md) 关闭，关闭后重放原 752 必验。
 - **D-1346-01 决策**：语言负责人须决定类型深度上限的兼容边界、预算单位、适用入口（至少 `[]T`、`[N]T`、`List<T>`、`?T` 及其混合嵌套）以及可接受的固定 1024 层兼容范围；1375 只给实测输入，不设阈值。若决定新增限制，应另立修复案并在声明/类型位递归入口加具名诊断与深度边界正反控。
 - **D-1361-01 决策**：A2R `rt.rs`/931 金样维护方须在 1375 T-03 复验基础上裁定：过滤与 record-text 消费无关的运行时注入，或按冻结语义更新五个 `golden-*-931`/manifest；须在原组 5/5 真实 PASS 后，再由隔离 Rust 套件核行为，不以一组绿替换另一组。未修前该组保持 FAIL、D-1361-01 OPEN。
 - **D-1375-01 / legacy-map 决策**：AV/A05 测试语料维护者须逐条裁定 30 个 Rust-AV-only 目标、4 条内嵌换行记录和 15 条不可定位旧路径的最终规范；可选择回指公共 Case/check 或写明 Rust-AV-only 人工 lookup，并保留旧 ID/oracle。该 traceability 债不阻止 W3 身份/69 格复核，但在 owner 关闭前不得声称 30 行已是公共检查。
