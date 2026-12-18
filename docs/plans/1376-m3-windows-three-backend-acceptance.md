@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case, auto-av, auto-ac, auto-a2r]
-current_step: 0
+current_step: 1
 total_steps: 7
 ---
 
@@ -128,7 +128,7 @@ if ($LASTEXITCODE) { throw 'inspect stdlib child results' }
 
 预定 `plan-1376-dev`，按仓内分组布局使用 `D:/autostack/.wt/lang-1376/auto-lang` 或宿主已关联的本案专树，已有树不重复创建。主检出更新本文件。登记 `D:/autostack/plan-artifacts/plan-1376/`，任务系统如有则沿用下列 ID。
 
-- [ ] T-01 · work · 取得 1375 预清单与同版提交，重建检查身份、核三个入口（V-01，AC-01）。
+- [x] T-01 · work · 取得 1375 预清单与同版提交，重建检查身份、核三个入口（V-01，AC-01）。
 - [ ] T-02 · work · 接 T-01，做清单与错误预期的副本负控，再复原正控（V-04，AC-01）。
 - [ ] T-03 · work · 接 T-02，错峰完成 AV、直接 AC、A2R 三组，保留首轮报告（V-02，AC-02）。
 - [ ] T-04 · work · 接 T-01，补两组标准库、1369 文件网络、A08 与安全用例的未覆盖部分（V-03，AC-02）。
@@ -145,6 +145,8 @@ if ($LASTEXITCODE) { throw 'inspect stdlib child results' }
 2026-12-18 · stage: handoff · from PLAN-1374 r2（交付 `546491ea83` / 合入 `8e550884fe`，正式复审 final pass）· outcome: received. Windows-only 终态证据与平台归属控制可复用：`ffi_3b_slice_async_parity_1310` V03 的 AV 受控 Win32-event provider（正常 42、重复完成、取消后 cancel flag 仍可读、A/B 迟到 999 vs 44 两种次序、提交拒绝、受理后 -7 非 catch）与 V06 的直接 AC PE C harness（256 槽、generation 复用、15ms `-2147483641`、abort_submit、重复完成、完成优先于 cancel）；平台 receipt 将 Win64 x64 PE/COFF `conformance-3780aa350e123ff0.exe` 与 final `results.json platform=win32` 绑定，改成 Linux/AArch64 后 validator exit1，恢复后 exit0（见 [正式复审](../reviews/plan-1374.md) 与 [归档计划](archive/1374-m3-async-ffi-terminal-states.md)）。这些证据只在 Win64 x64 成立；Linux/AArch64 未实测、不计 PASS。L-06 未交范围与分端能力表见 [FFI 能力表 §5.3](../specs/auto-abi/ffi-capability-gap-audit.md#53-plan-1374-分端异步终态实测表win64-x64)。
 
 2026-12-18 · stage: work · PLAN-1376 r2 · outcome: started · next: T-01（用 1375 归档同版候选重建 Windows 三端身份）。工作树 `D:/autostack/.wt/lang-1376/auto-lang` / branch `plan-1376-dev` @ `32f5ee69c8b508f4d59671cab0f7de1f651b31c0`（1375 归档后的主线；代码候选 `9dc0f8c6756dd14bc13de62d4cf662f3c20bcdbf`）；组内 auto-down 只读 detached @ `48cd962`（其主检出不改）；材料独占 `D:/autostack/plan-artifacts/plan-1376/`（OWNER.md）。T-01..T-07 尚未完成，不继承 1375 的执行结果作为 Windows 实跑；仅用其归档同版键作应跑集合。
+
+2026-12-18 · stage: work · PLAN-1376 r2 · **T-01 pass（V-01 身份/入口）**。在专树 `plan-1376-dev@32f5ee69c8`（9dc0→32f5 仅 docs 8 文件，无代码差异；suite SHA `939069704eed…66cc`、Cargo.lock `f5eecabe…24c1` 与 1375 同）重编 `auto-case` exit0 / 54.407s，工具 SHA `069bddbfff2873ff2fdcdf3f83fe19bb491159707411446ba397375e65e01c4f`；`identity-inventory` + `migration-inventory` exit0 / 10.428s，identity SHA `5bb9273e…f4c0`、migration SHA `82fac9bc…5db5`：47 文件 / 821 Case / 3104 检查、RUN2756+SKIP348，与 1375 归档同版。三入口：AV 753（752 language-source+1 collections；753 RUN）、直接 AC 753（627+1 language，9 RUN+116 SKIP scalar；总636 RUN+117 SKIP，仅这俩 recipe，拒绝 gen1/ac-native）、A2R 670 RUN；A2PY/Gen1/legacy 不混入三组分母。`t01/t01-summary.json`。下一步 T-02 负控并复用候选身份做 Windows 实跑。
 
 ## 10. 待澄清事项
 
