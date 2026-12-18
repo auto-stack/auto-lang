@@ -2847,6 +2847,12 @@ class AceLinuxBundleAdmissionControls(unittest.TestCase):
             'target': self.suite.TARGET,
             'profile': 'debug/test',
             'generated': {'a2r': {'status': 'not_run'}, 'a2c': {'status': 'not_run'}},
+            'stdlib': {
+                'spec_sha256': '0' * 64,
+                'total_rows': 1,
+                'ready_rows': 1,
+                'error_rows': 0,
+            },
             'files': manifest_files,
         }
         mpath = root / 'manifest.json'
@@ -2912,6 +2918,36 @@ class AceLinuxBundleAdmissionControls(unittest.TestCase):
         ok, err = self.suite._judge_stdlib_expect({'value': 99}, 'a2py', 0, b'value:42\n', b'')
         self.assertFalse(ok)
         self.assertIn('a2py', err)
+
+    def test_admit_stdlib_plan_rejects_count_duplicate_status_and_summary_drift(self):
+        with tempfile.TemporaryDirectory() as td:
+            bundle = Path(td)
+            _, _, manifest = self._write_stdlib_bundle(bundle)
+            plan_path = bundle / 'stdlib-plan.json'
+            original = json.loads(plan_path.read_text(encoding='utf-8'))
+
+            with mock.patch.dict(manifest['stdlib'], {'total_rows': 2}):
+                with self.assertRaisesRegex(ValueError, 'plan row count 1 .*total_rows 2'):
+                    self.suite.admit_stdlib_plan(bundle, manifest)
+
+            duplicated = copy.deepcopy(original)
+            duplicated['rows'].append(copy.deepcopy(original['rows'][0]))
+            plan_path.write_text(json.dumps(duplicated), encoding='utf-8')
+            with mock.patch.dict(manifest['stdlib'], {'total_rows': 2}):
+                with self.assertRaisesRegex(ValueError, 'duplicate stdlib plan row'):
+                    self.suite.admit_stdlib_plan(bundle, manifest)
+
+            status_drift = copy.deepcopy(original)
+            status_drift['rows'][0]['status'] = 'error'
+            plan_path.write_text(json.dumps(status_drift), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'ready/error counts do not match'):
+                self.suite.admit_stdlib_plan(bundle, manifest)
+
+            plan_path.write_text(json.dumps(original), encoding='utf-8')
+            without_summary = copy.deepcopy(manifest)
+            del without_summary['stdlib']
+            with self.assertRaisesRegex(ValueError, 'missing stdlib preparation summary'):
+                self.suite.admit_stdlib_plan(bundle, without_summary)
 
 
 if __name__ == '__main__':

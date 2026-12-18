@@ -976,6 +976,25 @@ def admit_stdlib_plan(bundle, manifest):
     rows = plan.get('rows')
     if not isinstance(rows, list) or not rows:
         raise ValueError('PREPARATION_REQUIRED: empty stdlib plan')
+    summary = manifest.get('stdlib')
+    if not isinstance(summary, dict):
+        raise ValueError('PREPARATION_REQUIRED: missing stdlib preparation summary')
+    for field in ('total_rows', 'ready_rows', 'error_rows'):
+        if type(summary.get(field)) is not int or summary[field] < 0:
+            raise ValueError(f'PREPARATION_REQUIRED: invalid stdlib summary {field}')
+    if len(rows) != summary['total_rows']:
+        raise ValueError(
+            f"PREPARATION_REQUIRED: stdlib plan row count {len(rows)} "
+            f"does not match prepared total_rows {summary['total_rows']}")
+    keys = [(row.get('id'), row.get('backend')) for row in rows]
+    if len(keys) != len(set(keys)):
+        raise ValueError('PREPARATION_REQUIRED: duplicate stdlib plan row')
+    ready = sum(1 for row in rows if row.get('status') == 'ready')
+    errors = sum(1 for row in rows if row.get('status') != 'ready')
+    if ready != summary['ready_rows'] or errors != summary['error_rows']:
+        raise ValueError(
+            'PREPARATION_REQUIRED: stdlib plan ready/error counts do not match '
+            'the prepared summary')
     files = manifest['files']
     for row in rows:
         if hashlib.sha256(row['source_text'].encode('utf-8')).hexdigest() != row['source_sha256']:
