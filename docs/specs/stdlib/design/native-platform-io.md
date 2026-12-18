@@ -67,5 +67,11 @@
 
 - 内部模块 `stdlib/ace/internal/platform_mem.at` 提供非公开（`fn`，非 `pub fn`）的 `io_write_all` 与 `mem_region_*` 封装，
   供下游 `946`/`972` 等自有容器与区域算法消费；不导出公共符号，也不写入 `stdlib/contracts/compatibility.toml`。
-- **未交付 / 待后继**：Linux ELF/系统调用归 `PLAN-1040`，Unicode/宽字符控制台归 `PLAN-1041`，
+- **未交付 / 待后继**：Linux ELF/系统调用归 `PLAN-1040`（x86-64），Unicode/宽字符控制台归 `PLAN-1041`，
   完整 File/Network 公共库归 `PLAN-973`/`974`，Rust/C host provider（A2R/A2C）维持缺口单列，公共 `Storage` API 维持未冻结。
+
+## 5. ARM64 Linux AV 平台 I/O 与 UAPI 实证基线（PLAN-1382，2026-12-18）
+
+- **交付报告与测试**：[plan-1382](../../../reports/plan-1382.md)、固定组 `ace-spark-platform-io`（`crates/av-core/tests/linux_platform_io_native.rs` 与 `crates/av/tests/spark_platform_io_1382.rs`）。
+- **UAPI 与系统调用表**：在 DGX Spark（`Linux aarch64` / `glibc 2.39`）通过独立 C UAPI 探针逐项核验 `PAGESIZE=4096`（`/proc/self/auxv` 裸 syscall 读取）、`linux_sysno_aarch64` 44 个 `asm-generic` 编号（含 `CLONE=220`/`DUP3=24`/`PPOLL=73`/`PIPE2=59`/`WAIT4=260` 替代 x86 遗留调用）、`linux_oflags_aarch64`（`O_DIRECTORY=0o40000`）及 `linux_stat_layout`（128 B、`st_mode=16`、`st_size=48`、`st_mtim=88`、`st_mtim_nsec=96`）。
+- **宿主执行语义（`LinuxPlatformIo`）**：在 `aarch64-unknown-linux-gnu` 上实测 `platform.io`（`stdout`/`stderr` UTF-8 + NUL、6 字节 `41 00 e4 b8 ad 0a` seek/read/size/mtime 校验、`empty` vs `missing`、`openat` 坏父目录保旧重开）、`platform.mem`（实际 `P=4096` 边界与 `P+1` 映射、借用阻断释放在前、`virtual_alloc(0)` 返回 `EINVAL` 与 `munmap` 零泄漏清理）、子进程 `proc_spawn` 超时回收与独立邻居存活、双向回环 TCP `net_poll_ready` 以及缺失能力 pre-OS `host.unauthorized`（零 OS 分派）。`mn-linux-av-runner` 已编译为 ELF64 `AArch64` 并实跑 `linux_hello.at` 与 `d_missing` 入口拒绝对照；既有 Windows `platform_io_1039.rs` 保留不变（其中 `CapturePlatformIo` / `Win32PlatformIo` 测试在 Linux 按设计返回失败，不改写原 Windows 断言）。

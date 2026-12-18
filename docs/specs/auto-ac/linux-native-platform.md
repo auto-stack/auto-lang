@@ -123,3 +123,10 @@
   及 `a2x-python` `net.tcp_{listen,local_port,accept,listener_close,write_some}` 等对齐。
 - **诚实边界**：`ace-tls-stream-provider`（`cdylib`）与 `std.sqlite`（外库 `cdylib`）在 `x86_64-unknown-linux-musl`
   静态交叉目标下不可产 `cdylib`，保持具名 `NOT_RUN`。完整实跑台账见 [linux-validation](../stdlib/design/linux-validation.md)。
+
+## 4. AV 宿主表与直接 AC x86-64 目标常量选择边界（PLAN-1382，2026-12-18）
+
+- **单源不混用原则**：[av-core::platform_io](../../../crates/av-core/src/platform_io.rs) 同时承载两类常量表：
+  1. `linux_sysno`（`WRITE=1`、`OPENAT=257`、`MMAP=9`、`MUNMAP=11`、`CLOSE=3`、`FORK=57`、`DUP2=33`、`POLL=7`、`FSTAT=5`、`WAIT4=61`）与 `linux_oflags`（`O_DIRECTORY=0o200000`）：**严格保持 x86-64 内核值**，由直接 AC 发射器 [crates/native/src/console.rs](../../../crates/native/src/console.rs)（`598/1388/1666`）及 [crates/native/src/platform_io_linux.rs](../../../crates/native/src/platform_io_linux.rs)（`24/342/562/638/992/1058/1092`）无条件消费；禁止随 Rust `cfg(target_arch = "aarch64")` 改写上述常量。
+  2. `linux_sysno_aarch64` / `linux_oflags_aarch64` 与内部别名 `linux_host_sysno` / `linux_host_oflags`：仅由 `LinuxPlatformIo`、`linux_asm` 与 `linux_raw_write` 按 Rust 编译宿主选路，在 Spark ARM64 宿主启用 `svc #0` 原语且不污染直接 AC 的 x86-64 发射结果。
+- **验证与交接**：`ace-spark-platform-io`（`plan1382_v01_arch_constants_and_x86_isolation`、`plan1382_v05_native_x86_constants_unchanged_on_aarch64_host`）证实 ARM64 宿主编译运行期间上述 x86 常量与 `ace_native::console::console_compile` 保持原值；直接 AC 的 `MnOsTarget` 扩展与 AArch64 发射实现归 `PLAN-1385` 及后续 S3b～S3e 路线。
