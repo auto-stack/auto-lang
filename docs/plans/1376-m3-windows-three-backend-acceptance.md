@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1376
-status: drafting
+status: executing
 feature_name: M3 W5 A09b · Windows 三端同版复验
 author: [Codex]
 created_at: 2026-12-17
@@ -143,6 +143,8 @@ if ($LASTEXITCODE) { throw 'inspect stdlib child results' }
 2026-12-17 · stage: new · PLAN-1376 r2 · outcome: pass · next: work（等 1375 同版清单，提前准备错平台负控）。用户批准 M3.5 并行。基于 b18d7d97e5 增补 §5.4、V-06、AC-06 与 T-05/06，保留 r1 原验收与任务数。原未执行，未复用结果。
 
 2026-12-18 · stage: handoff · from PLAN-1374 r2（交付 `546491ea83` / 合入 `8e550884fe`，正式复审 final pass）· outcome: received. Windows-only 终态证据与平台归属控制可复用：`ffi_3b_slice_async_parity_1310` V03 的 AV 受控 Win32-event provider（正常 42、重复完成、取消后 cancel flag 仍可读、A/B 迟到 999 vs 44 两种次序、提交拒绝、受理后 -7 非 catch）与 V06 的直接 AC PE C harness（256 槽、generation 复用、15ms `-2147483641`、abort_submit、重复完成、完成优先于 cancel）；平台 receipt 将 Win64 x64 PE/COFF `conformance-3780aa350e123ff0.exe` 与 final `results.json platform=win32` 绑定，改成 Linux/AArch64 后 validator exit1，恢复后 exit0（见 [正式复审](../reviews/plan-1374.md) 与 [归档计划](archive/1374-m3-async-ffi-terminal-states.md)）。这些证据只在 Win64 x64 成立；Linux/AArch64 未实测、不计 PASS。L-06 未交范围与分端能力表见 [FFI 能力表 §5.3](../specs/auto-abi/ffi-capability-gap-audit.md#53-plan-1374-分端异步终态实测表win64-x64)。
+
+2026-12-18 · stage: work · PLAN-1376 r2 · outcome: started · next: T-01（用 1375 归档同版候选重建 Windows 三端身份）。工作树 `D:/autostack/.wt/lang-1376/auto-lang` / branch `plan-1376-dev` @ `32f5ee69c8b508f4d59671cab0f7de1f651b31c0`（1375 归档后的主线；代码候选 `9dc0f8c6756dd14bc13de62d4cf662f3c20bcdbf`）；组内 auto-down 只读 detached @ `48cd962`（其主检出不改）；材料独占 `D:/autostack/plan-artifacts/plan-1376/`（OWNER.md）。T-01..T-07 尚未完成，不继承 1375 的执行结果作为 Windows 实跑；仅用其归档同版键作应跑集合。
 
 ## 10. 待澄清事项
 
