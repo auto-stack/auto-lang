@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case, auto-av, auto-ac, auto-a2r]
-current_step: 4
+current_step: 5
 total_steps: 7
 ---
 
@@ -132,7 +132,7 @@ if ($LASTEXITCODE) { throw 'inspect stdlib child results' }
 - [x] T-02 · work · 接 T-01，做清单与错误预期的副本负控，再复原正控（V-04，AC-01）。
 - [x] T-03 · work · 接 T-02，错峰完成 AV、直接 AC、A2R 三组，保留首轮报告（V-02，AC-02）。
 - [x] T-04 · work · 接 T-01，补两组标准库、1369 文件网络、A08 与安全用例的未覆盖部分（V-03，AC-02）。
-- [ ] T-05 · work · 接 T-03、04，分端复算并定位全部分歧，交 1377 和 D06 候选记录（V-05，AC-03）。另按 §5.4 核实际执行机与 PE 身份，交 Windows 专表（V-06，AC-06）。
+- [x] T-05 · work · 接 T-03、04，分端复算并定位全部分歧，交 1377 和 D06 候选记录（V-05，AC-03）。另按 §5.4 核实际执行机与 PE 身份，交 Windows 专表（V-06，AC-06）。
 - [ ] T-06 · review · 接 T-01～05。独立核原始输入、实际路径、反例与每项 AC，按 §7 的 AC-04 专查易误判处，独立核 AC-06 平台归属。记录遗漏、未解项、格式和告警、SD 范围及复审提交。有缺口退回对应任务。
 - [ ] T-07 · merge · 接 T-06。按 AC-05 验冻结并集与交接，核主线采用身份、规范、归档和链接，按 AGENTS 处理材料、登记、守卫扫描与专树。按批量台账核是否到期，单实例错开其他 Agent。
 
@@ -153,6 +153,8 @@ if ($LASTEXITCODE) { throw 'inspect stdlib child results' }
 2026-12-18 · stage: work · PLAN-1376 r2 · **T-03 pass（V-02 三组完整实跑；AC-02，保留首败）**。`cargo t @groups --run-prepared t03/prepare/prepared.json --out t03/final`：driver279.298s / 总280.876s，exit1。`prepared_source_state=source_state=6a60c6f41c15c924c4d0210ef82759e85162ba100a87b3918aae593f73d819db`。**AV** executed753：752 PASS +1 ERROR +348 SKIP +2003 NOT_RUN；唯一 ERROR `py.float-args.1129.torch-lr-computed` duration3077ms：`worker[infra] mismatch ... av.resource.execution-wall: console preparation exceeded wall budget` → 同 prepared AV 工具/同 suite 空闲单例重放（`t03/isolated-torch`）exit0/PASS、duration2618ms、actual run success/channel value；保留完整组 AV FAIL 和原始 ERROR，不充绿。**直接 AC** executed636：636 PASS+348 SKIP+2120 NOT_RUN，outcome PASS（only language/scalar recipes）；**A2R** executed670：670 PASS+348 SKIP+2086 NOT_RUN，outcome PASS。每个 child report 与 final results 的 3104 行/状态/身份同版；三组同一 PASS 分母合计 2058（752+636+670；AV单例补证不并入）。证据 `t03/{prepare/prepared.json,final/results.json,t03-summary.json,isolated-torch-summary.json}`；下一步 T-04 标准库/1369/A08。
 
 2026-12-18 · stage: work · PLAN-1376 r2 · **T-04 pass（V-03，AC-02；标准库、A08 与安全专测同候选 Windows 实跑）**。① `ace-stdlib ace-stdlib-full` 独立清单 prepare253.912s / source_state同6a60c6…；首跑 `t04/lib-final` exit1 / 38.197s：ace-stdlib 2/2 PASS，ace-stdlib-full 23 executed **21 PASS/2 FAIL**（`ace-abi::avc_1219_v01_avc_contract_faces_and_fs_process_time_dll`、`stdlib_autodown_ffi_1293_exec`，均 0.028s，panic `missing built provider dll ace_std_sqlite.dll`）→ 不是断言失败，独立清单 `tools=[]` 未预建 provider；保留首跑失败。② 准备 `ace-av`（`t04/av-prepare` exit0 / 479.834s，构建 sqlite/tls providers）后，用原 `lib-prepare` 清单重跑 `lib-final-02` exit0 / 29.535s，`ace-stdlib` **2 PASS**、`ace-stdlib-full` **23 PASS**（2+23，0 excluded/errors）；首红未抹。③ `ace-av --run-prepared av-prepare --test-name plan1369_` exit0 / 18.89s，**4 selected/4 PASS**（file/path NUL/reopen、HTTP framing/errors/recovery、unauthorized 两测；18.141s invocation）。④ `ace-av` 完整组 exit0 / 219.324s，**2624 PASS** /1 原 ignored excluded /0 errors（覆盖 plan1338 安全回归与1370–1372 AV专测）；`ace-abi` prep167.846s，完整组 exit0 / 82.545s，**454 PASS**/0 errors（1373 callbacks/clock、1374 async FFI terminal states）。⑤ 剩余 A08 并集 `core-prepare` exit0 / 407.984s（7 invocation）→ `core-final` exit0 / 184.854s：`ace-native` **540 PASS**、`ace-a2x` **713 PASS**（15 原 excluded）、`ace-lowering` **12 PASS**、`ace-source` **1431 PASS**（1 excluded）、`ace-adapters` **130 PASS**（6 excluded）、`ace-foreign-contract` **70 PASS**、`auto-bindgen` **48 PASS**；0 errors。证据 `t04/{lib-prepare,lib-final,lib-final-02,av-prepare,av-plan1369,av-final,abi-prepare,abi-final,core-prepare,core-final}`；全部同 candidate/同 source_state，不借用其他提交。下一步 T-05 分端复算 + V-06 Windows 平台专表。
+
+2026-12-18 · stage: work · PLAN-1376 r2 · **T-05 pass（V-05/V-06，AC-03/AC-06）**。逐行复核对 `t01/identity.json`（3104 键）与三份 child report：AV expected RUN753 = actual752 PASS+1 ERROR，选中=753、无漏/额外选中/源oracle/contract/case_file SHA错配/0 load_errors/0 coverage_gaps；AC expected RUN636=636 PASS，A2R expected RUN670=670 PASS；三组均无漏选、无额外选中或身份错配，shared 348 SKIP 是同一批声明跳过，不跨组重复累计。分端差异仅 AV torch 墙钟 ERROR（full保留、隔离 PASS），标准库首跑 provider DLL 缺失（同一 source_state 补 provider 后 23/23 PASS、首红保留）；剩余 exclusions 原样保留；不把未验当PASS。**V-06 Windows 专表**：actual ac-direct PE `mn8-out-16648.exe` 2560 B/SHA `d441270d…b428`，读取 MZ、PE\0\0、COFF machine `0x8664`、optional magic `0x20b`，receipt exit14、expected_exit14、result PASS；host `win32/AMD64/Windows 11`（`timing_environment.platform=win32`）。结果副本改 AArch64/ELF字段但保留同一 exit14 → **8 个 PLATFORM_MISMATCH**（host/target/ABI/format/arch/run host/os/platform），原件/恢复后均 valid=true。Windows候选交接 `t05/{reconciliation.json,v06-windows-platform-record.json,v06-platform-controls.json,windows-candidate-handoff.json}`；范围仅 Windows x64，不含 Gen2/Gen3、Linux/AArch64/Spark、16平台；1377/D06 接收依据本表但外部握手未冒称完成。下一步 T-06 独立复审。
 
 ## 10. 待澄清事项
 
