@@ -29,8 +29,7 @@ from ace_linux_suite import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-ACE = ROOT / 'experimental' / 'ace'
-NATIVE = ACE / 'crates' / 'native'
+NATIVE = ROOT / 'crates' / 'native'
 LANGUAGE_SUITE = ROOT / 'crates' / 'auto-lang' / 'test' / 'cases' / 'language.suite.ad'
 ZIG_TARGET = 'x86_64-linux-musl'
 GNU_TARGET = 'x86_64-unknown-linux-gnu'
@@ -44,13 +43,52 @@ LANGUAGE_RECIPES = {
 }
 LANGUAGE_BACKENDS = ('av', 'ac-direct', 'a2r')
 
+BASE_INPUTS = (
+    ('workspace manifest', 'Cargo.toml'),
+    ('workspace lock', 'Cargo.lock'),
+    ('fixed group config', 'scripts/test-groups.toml'),
+    ('Linux suite', 'scripts/ace_linux_suite.py'),
+    ('language suite', 'crates/auto-lang/test/cases/language.suite.ad'),
+    ('native manifest', 'crates/native/Cargo.toml'),
+    ('Linux test registry', 'crates/native/tests/linux.rs'),
+    ('hello source', 'crates/native/tests/cases/linux_hello.at'),
+    ('linux text runtime', 'crates/native/src/linux_text_runtime.rs'),
+    ('hello producer', 'crates/native/examples/ace-linux-hello.rs'),
+    ('AC language producer', 'crates/native/examples/ace-linux-ac-lang.rs'),
+    ('AV worker source', 'crates/av/src/bin/av-worker.rs'),
+    ('foreign prep producer', 'crates/av/examples/ace-linux-foreign-prep.rs'),
+    ('stdlib prep producer', 'crates/av/examples/ace-linux-stdlib-prep.rs'),
+    ('AV runner manifest', 'crates/av-core/Cargo.toml'),
+    ('AV runner source', 'crates/av-core/src/bin/mn-linux-av-runner.rs'),
+    ('REPL manifest', 'crates/ace-session-host/Cargo.toml'),
+    ('REPL source', 'crates/ace-session-host/src/bin/av-repl.rs'),
+    ('A2R worker manifest', 'crates/a2x-worker/Cargo.toml'),
+    ('A2R worker source', 'crates/a2x-worker/src/bin/a2x-worker.rs'),
+    ('language inventory source', 'crates/auto-lang/src/bin/auto-case.rs'),
+    ('text runtime manifest', 'crates/text-runtime/Cargo.toml'),
+    ('collections runtime manifest', 'crates/collections-runtime/Cargo.toml'),
+    ('scheduler runtime manifest', 'crates/sched-runtime/Cargo.toml'),
+    ('C provider source', 'crates/foreign-contract/c/parity1093_c/parity1093_c.c'),
+    ('C provider implementation', 'crates/foreign-contract/c/parity1093_c/parity1093_c_impl.c'),
+    ('C provider header', 'crates/foreign-contract/c/parity1093_c/parity1093_c.h'),
+)
+
+
+def missing_preparation_inputs(root, native, *, stdlib_spec=None):
+    """Return the complete Windows-side source preflight, without building."""
+    inputs = [(name, root / relative) for name, relative in BASE_INPUTS]
+    inputs.append(('Linux test cases', native / 'tests' / 'cases' / 'linux.rs'))
+    if stdlib_spec is not None:
+        inputs.append(('stdlib spec', Path(stdlib_spec)))
+    return [f'{name}: {path}' for name, path in inputs if not path.is_file()]
+
 
 class Preparation:
     def __init__(self, work):
         self.work = work
         self.commands = []
 
-    def run(self, argv, *, cwd=ACE, env=None, payload=None):
+    def run(self, argv, *, cwd=ROOT, env=None, payload=None):
         argv = [str(item) for item in argv]
         started = time.monotonic()
         process = subprocess.run(argv, cwd=cwd, env=env, input=payload, text=True,
@@ -70,8 +108,8 @@ class Preparation:
                              f'see {self.work / f"{len(self.commands)-1:02}.stderr"}')
         return process.stdout.strip()
 
-    def cargo(self, args, target_name, *, cwd=ACE, target_dir=None, env=None):
-        td = target_dir or (ACE / 'target')
+    def cargo(self, args, target_name, *, cwd=ROOT, target_dir=None, env=None):
+        td = target_dir or (ROOT / 'target')
         output = self.checked(
             ['cargo', *args, '--locked', '--target-dir', td, '--message-format=json'],
             cwd=cwd, env=env,
@@ -248,7 +286,7 @@ def _prepare_foreign_providers(output, prep, *, zig, providers):
 
     if 'parity1093_c' in providers:
         provider_root = output / 'providers' / 'parity1093_c'
-        c_dir = ROOT / 'experimental' / 'ace' / 'crates' / 'foreign-contract' / 'c' / 'parity1093_c'
+        c_dir = ROOT / 'crates' / 'foreign-contract' / 'c' / 'parity1093_c'
         prep_json = json.loads(prep.checked([
             foreign_prep,
             '--provider', 'parity1093_c',
@@ -413,9 +451,9 @@ def _prepare_language_corpus(output, prep, *, modules, cases, zig, win_lld, work
     prep.checked(
         ['cargo', 'build', '--locked', '--target', TARGET, '--profile', 'runtime-dev',
          '-p', 'ace-text-runtime', '-p', 'ace-collections-runtime', '-p', 'ace-sched-runtime',
-         '--target-dir', ACE / 'target'],
+         '--target-dir', ROOT / 'target'],
     )
-    rt_dir = ACE / 'target' / TARGET / 'runtime-dev'
+    rt_dir = ROOT / 'target' / TARGET / 'runtime-dev'
     text_lib_linux = rt_dir / 'libac_text_runtime.a'
     coll_lib_linux = rt_dir / 'libace_collections_runtime.a'
     sched_lib_linux = rt_dir / 'libac_sched_runtime.a'
@@ -745,9 +783,9 @@ def _prepare_stdlib(output, prep, *, spec_path, win_lld, zig, cc, env):
 
     prep.checked(
         ['cargo', 'build', '--locked', '--target', TARGET, '--profile', 'runtime-dev',
-         '-p', 'ace-text-runtime', '-p', 'ace-collections-runtime', '--target-dir', ACE / 'target'],
+         '-p', 'ace-text-runtime', '-p', 'ace-collections-runtime', '--target-dir', ROOT / 'target'],
     )
-    coll_lib_linux = ACE / 'target' / TARGET / 'runtime-dev' / 'libace_collections_runtime.a'
+    coll_lib_linux = ROOT / 'target' / TARGET / 'runtime-dev' / 'libace_collections_runtime.a'
     if not coll_lib_linux.is_file():
         raise ValueError('missing prepared Linux no_std collections staticlib')
 
@@ -817,6 +855,9 @@ def prepare(output, zig, elf_linker, *, language_modules=None, language_cases=No
         raise ValueError('bundle parent must be an existing plan material scope')
     if not allow_dirty and subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT).strip():
         raise ValueError('bundle preparation needs a clean, frozen source checkout')
+    missing_inputs = missing_preparation_inputs(ROOT, NATIVE, stdlib_spec=stdlib_spec)
+    if missing_inputs:
+        raise ValueError('missing preparation inputs: ' + '; '.join(missing_inputs))
     check_elf(elf_linker, static=False)
     config = ROOT / 'scripts' / CONFIG
     group = load_group(config)
@@ -893,7 +934,7 @@ def prepare(output, zig, elf_linker, *, language_modules=None, language_cases=No
                 rel = path.relative_to(output).as_posix()
                 file_hashes[rel] = sha256(path)
         manifest = {'schema': schema, 'revision': revision, 'target': TARGET,
-                    'profile': 'debug/test', 'lock_sha256': sha256(ACE / 'Cargo.lock'),
+                    'profile': 'debug/test', 'lock_sha256': sha256(ROOT / 'Cargo.lock'),
                     'tools': versions, 'generated': generated, 'tests': expected_tests(),
                     'commands': prep.commands,
                     'files': file_hashes}
