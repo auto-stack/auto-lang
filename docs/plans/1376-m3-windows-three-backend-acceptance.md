@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1376
-status: execution_done
+status: reviewed
 feature_name: M3 W5 A09b · Windows 三端同版复验
 author: [Codex]
 created_at: 2026-12-17
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case, auto-av, auto-ac, auto-a2r]
-current_step: 5
+current_step: 6
 total_steps: 7
 ---
 
@@ -133,7 +133,7 @@ if ($LASTEXITCODE) { throw 'inspect stdlib child results' }
 - [x] T-03 · work · 接 T-02，错峰完成 AV、直接 AC、A2R 三组，保留首轮报告（V-02，AC-02）。
 - [x] T-04 · work · 接 T-01，补两组标准库、1369 文件网络、A08 与安全用例的未覆盖部分（V-03，AC-02）。
 - [x] T-05 · work · 接 T-03、04，分端复算并定位全部分歧，交 1377 和 D06 候选记录（V-05，AC-03）。另按 §5.4 核实际执行机与 PE 身份，交 Windows 专表（V-06，AC-06）。
-- [ ] T-06 · review · 接 T-01～05。独立核原始输入、实际路径、反例与每项 AC，按 §7 的 AC-04 专查易误判处，独立核 AC-06 平台归属。记录遗漏、未解项、格式和告警、SD 范围及复审提交。有缺口退回对应任务。
+- [x] T-06 · review · 接 T-01～05。独立核原始输入、实际路径、反例与每项 AC，按 §7 的 AC-04 专查易误判处，独立核 AC-06 平台归属。记录遗漏、未解项、格式和告警、SD 范围及复审提交。有缺口退回对应任务。
 - [ ] T-07 · merge · 接 T-06。按 AC-05 验冻结并集与交接，核主线采用身份、规范、归档和链接，按 AGENTS 处理材料、登记、守卫扫描与专树。按批量台账核是否到期，单实例错开其他 Agent。
 
 ## 9. 复审记录
@@ -157,6 +157,8 @@ if ($LASTEXITCODE) { throw 'inspect stdlib child results' }
 2026-12-18 · stage: work · PLAN-1376 r2 · **T-05 pass（V-05/V-06，AC-03/AC-06）**。逐行复核对 `t01/identity.json`（3104 键）与三份 child report：AV expected RUN753 = actual752 PASS+1 ERROR，选中=753、无漏/额外选中/源oracle/contract/case_file SHA错配/0 load_errors/0 coverage_gaps；AC expected RUN636=636 PASS，A2R expected RUN670=670 PASS；三组均无漏选、无额外选中或身份错配，shared 348 SKIP 是同一批声明跳过，不跨组重复累计。分端差异仅 AV torch 墙钟 ERROR（full保留、隔离 PASS），标准库首跑 provider DLL 缺失（同一 source_state 补 provider 后 23/23 PASS、首红保留）；剩余 exclusions 原样保留；不把未验当PASS。**V-06 Windows 专表**：actual ac-direct PE `mn8-out-16648.exe` 2560 B/SHA `d441270d…b428`，读取 MZ、PE\0\0、COFF machine `0x8664`、optional magic `0x20b`，receipt exit14、expected_exit14、result PASS；host `win32/AMD64/Windows 11`（`timing_environment.platform=win32`）。结果副本改 AArch64/ELF字段但保留同一 exit14 → **8 个 PLATFORM_MISMATCH**（host/target/ABI/format/arch/run host/os/platform），原件/恢复后均 valid=true。Windows候选交接 `t05/{reconciliation.json,v06-windows-platform-record.json,v06-platform-controls.json,windows-candidate-handoff.json}`；范围仅 Windows x64，不含 Gen2/Gen3、Linux/AArch64/Spark、16平台；1377/D06 接收依据本表但外部握手未冒称完成。下一步 T-06 独立复审。
 
 2026-12-18 · stage: work · PLAN-1376 r2 · **work handoff（SD-01/SD-02，待 T-06）**。work 证据文档提交=`30e09822fa`（`docs/specs/auto-test-case/language-feature-matrix.md` 新增 §3.2 Windows x64 同候选实测；`feature-organized-corpus.md` 追加 Windows 同候选复验、无新增/改语料、迁移与端选择不变），父 `32f5ee69c8`，工作树 clean；status=`execution_done`，T-01..T-05 全勾，T-06/T-07 待办。证据根 `plan-artifacts/plan-1376/`，同候选代码 `9dc0…`、identity `5bb9273e…`、三组/标准库/A08/V-06 结果见上。spec-lint exit1 仅既有 4 errors/484warnings（新增段无引用错误）；审查/复核前不宣称 reviewed。
+
+2026-12-18 · stage: review（final） · PLAN-1376 r2 · reviewer_identity: `review-1376` 独立子代理 · reviewed_commit: `30e09822fa1952383ca9e5a22fc506b1aeb9a77d` · **outcome: final pass** · next: T-07 merge。正式复审 [plan-1376.md](../reviews/plan-1376.md)（docs-only commit `f09d3116c40788aab381f698b091504d92effd0d`）无 blocking findings：独立重算 821 Case/3104、AV 753→752 PASS+1保留 ERROR、AC636、A2R670、0漏/额外/hash mismatch；stdlib 21/23首红保留→23/23同源重跑；plan1369 4/4、ace-av2624、ace-abi454、A08七组数字吻合；V04负控和V06 PE SHA/架构/同exit14错配均复现；1367格47/13/9；SD-01/SD-02为证据增量并保留四OPEN debt及Windows-only边界。非阻断备注：prepared manifest绑定32f5，源态检查先于工具摘要校验；V06/V01负控仅有summary记录。AC-05/T-07、land/archive/cleanup/recipient handoff待 merge。
 
 ## 10. 待澄清事项
 
