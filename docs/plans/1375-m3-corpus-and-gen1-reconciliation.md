@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1375
-status: executing
+status: reviewed
 feature_name: M3 W5 A09a · 语料差集、历史债务与 Gen1 对账
 author: [Codex]
 created_at: 2026-12-17
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case, auto-ac, auto-a2r]
-current_step: 5
+current_step: 6
 total_steps: 7
 ---
 
@@ -169,9 +169,9 @@ if ($LASTEXITCODE) { throw 'worker controls failed' }
 - [x] T-01 · work · 按三个时间点先建 A01/W3 两张身份表，核分母与历史路径（V-01，AC-01）。
 - [x] T-02 · work · 接 T-01，做键与状态变异、69 格、迁移表及范围检查，按 §5.4 先交各平台预清单和去重样表（V-02、06，AC-01、06）。
 - [x] T-03 · work · 接 T-01，复验 931、清点深度边界和历史债，给出单独修复决定所需输入（V-03，AC-02）。
-- [ ] T-04 · work · 接 T-02、03 与已采用 A08/1377 工具，核候选增量，完成 Gen1 真实单代与反控（V-01、04，AC-01、03）。
-- [ ] T-05 · work · 接 T-04，交可重建清单，在接收树核对摘要及差异，报告未决项（V-05，AC-02）。另按 §5.4 复算四条路径的身份与去重表并交双方（V-06，AC-06）。
-- [ ] T-06 · review · 接 T-01～05。独立核原始输入、实际路径、反例与每项 AC，按 §7 的 AC-04 专查易误判处，独立核 AC-06 平台归属。记录遗漏、未解项、格式和告警、SD 范围及复审提交。有缺口退回对应任务。
+- [x] T-04 · work · 接 T-02、03 与已采用 A08/1377 工具，核候选增量，完成 Gen1 真实单代与反控（V-01、04，AC-01、03）。
+- [x] T-05 · work · 接 T-04，交可重建清单，在接收树核对摘要及差异，报告未决项（V-05，AC-02）。另按 §5.4 复算四条路径的身份与去重表并交双方（V-06，AC-06）。
+- [x] T-06 · review · 接 T-01～05。独立核原始输入、实际路径、反例与每项 AC，按 §7 的 AC-04 专查易误判处，独立核 AC-06 平台归属。记录遗漏、未解项、格式和告警、SD 范围及复审提交。有缺口退回对应任务。
 - [ ] T-07 · merge · 接 T-06。按 AC-05 验冻结并集与交接，核主线采用身份、规范、归档和链接，按 AGENTS 处理材料、登记、守卫扫描与专树。按批量台账核是否到期，单实例错开其他 Agent。
 
 ## 9. 复审记录
@@ -207,6 +207,8 @@ if ($LASTEXITCODE) { throw 'worker controls failed' }
 - 2026-12-18 · stage: work · PLAN-1375 r2 · **T-05 pass（V-05/V-06；AC-02/AC-06）**。另一干净树由 `git archive 9dc0…`（clean-source.tar SHA `67c903e67d81f79b8f916ca8d663220f6a4f22610126e97cc63f6f5b31b0b980`、563,179,520 B）独立重建：`cargo build --locked --offline -p auto-lang --bin auto-case` exit0 / 69.937s，clean 工具 SHA `47384642c2045c72fc45fdd4ba7e976b838f5e37dde33570b4fbed547d47c070`；**显式报差**：与工作树工具 `55aac1ac…` 不同（重编路径不同），故不借 clean 工具冒充签收工具；clean 输出 `identity.json`（SHA `a1d055ed…`、8,275,944 B）与 `migration-v2.json`（SHA `92da1b9a…`、12,546,820 B）的原始 SHA 不同（suite_path/fixture_base/case_file/input_paths 51 条绝对根前缀），归一化路径后 3104×2 逐字段相等（normalized SHA `883fe643…`/`13ff432b…`），无源/预期摘要变化。证据 `t05-01/`。四路径重新复算：3104 唯一源键 ×4 =12416 声明格（AV 753、AC 753、A2R 670、A2PY 670、Gen1 29、legacy-or-other 229；RUN2756/SKIP348），全部 UNVERIFIED、各平台 observed_runs=0，owner 1376/1377/1383-84/S3e 保持；prelist SHA `1c436249…cba5`、rows SHA `0f5ed74d…8770`，V06 swap/缺执行机/重复制备 controls 均通过。候选指纹与增量已写 [AAC认证基线段6](../specs/auto-ac/aac-certification.md)、矩阵（D-1375-02）；W3→候选身份差、1143六类116原身份(8 FAIL+108 gap不变)、最终50 FAIL/149 named_gap 分组、Gen1 与固定组实测见 aac-certification §6，证据根 `D:/autostack/plan-artifacts/plan-1375/auto-lang/`。D-1375-01、D-1361-01、D-1346-01 和 D-1375-02 仍 OPEN，分批交各 owner；未宣称三代认证。work 阶段完成，待 T-06 独立复审。
 
 - 2026-12-18 · stage: review（final） · PLAN-1375 r2 · reviewer_identity: `review-1375` 独立子代理（只读证据复核）· reviewed_commit: `bd693c02b4f5ee45a5b1eedf3799796c88a612a0`（docs-only child of frozen code candidate `9dc0f8c675…`）· outcome: **needs_fix** · next: work 修复 T-04/T-05 的只读复核 finding。正式复审 [plan-1375.md](../reviews/plan-1375.md)（docs-only commit `023fe1baf21abb41dfba78d619d9d9f8a941af5d`）。 **F-01** SD-02 把 1353 基线文件数误写为 1143 的 44，应 46 文件/737 行/648；**F-02** 原116桶写 8 FAIL+110 named_gap（=118），应 8 FAIL+108 named_gap；**F-03** `added_cases=108` 是新增检查触及的 Case ID 数，净新增 Case 737→821=84（A01→W3 737→816=79，非103）。三项均文档/簿记计数，产品代码、测试、回执与 T-05 重建证据不受影响；D-1375-02 归类被复审接受（仍非 PASS）。复审未跑重型回放，Windows x64 范围；T-06/T-07、AC-05 未过。
+
+- 2026-12-18 · stage: review（final） · PLAN-1375 r2 · reviewer_identity: `review-1375` 独立子代理 · reviewed_commit: `2c0ef14e3a65c5ad2c7894effaf10b6a612405f7` · **outcome: final pass** · next: T-07 merge。focused re-review 核 F-01/F-02/F-03 已由 docs-only repair `2c0ef14e3a` 全解（1353基线 46文件/737/648 与1143 prior 44/715/624 分列；原116=8 FAIL+108 named_gap；A01→candidate +320行/108个被触及Case=84新+24既有、总数737→821 +84；A01→W3 +304行/103触及=79新+24既有、737→816 +79）；共享计划簿记已同步。无新 finding；冻结代码候选仍 `9dc0f8c6756dd14bc13de62d4cf662f3c20bcdbf`，自其起只有文档改动。正式复审 [plan-1375.md](../reviews/plan-1375.md) 更新/最终绑定在 review commit `c9e16a99522b037f7a6d48b269404ba1757891ae`（docs-only）。AC-01..AC-04、AC-06 证据范围通过；AC-05、T-07、主线采用/归档/清理/接收方握手留给 merge；Windows x64 证据，不宣称 Gen2/Gen3/Linux/ARM/16平台或最终认证。
 
 ## 10. 待澄清事项
 
