@@ -174,3 +174,15 @@ run_m35 verify_sdk python3 -B scripts/aunix_sdk.py verify \
 **SDK 反向**　Aunix 只交 X2 确认的来源文件与材料。Spark 收件区的写权限需单独核实。未配置直送且已经批准中转时可从 Windows 反向中转。接收后 X2 再核摘要、代际、匹配的头库和链接。不得因收件主机为 ARM64 改写库的 x86-64 目标。
 
 **清理**　Windows、Spark、Aunix 的实际暂存位置分别登记。失败时保留本轮诊断和上次可用版本，归档时按所属计划折叠摘要和核对释放。不得把其他计划即将清理的临时目录写进长期配置。
+
+<a id="batch2"></a>
+
+## 7. 第二批四案的接手顺序
+
+[按机器分派](../design/strategy/v06-m35-delivery-roadmap.md#dispatch) · [正式计划入口](../design/strategy/v06-m35-delivery-roadmap.md#batch2)
+
+1. **先在各自实施机核实际版本。** Windows 和 Spark 的工作树可能不同步，先核已采用提交、计划号、修订、归档位置、在途分支和未提交变更。不要用较早的 drafting 文件覆盖归档或执行记录。若同一计划两端有调整，保留已有任务与实测，按内容核未覆盖项。可用 `git log -1 --oneline`、`git status --short`、`git log --oneline --all -- docs/plans/` 追踪来源。
+2. **语言仓前置。** 远端 `2f8369116f` 中已归档 1379～1384。按需读取 `docs/reports/plan-1382.md`、`plan-1383.md`、`plan-1384.md` 与实际代码。该版本已有 `ace-spark-platform-io`、`ace-spark-av`、`ace-spark-a2r`、`ace-spark-stdlib`，只复用相关子集。先在采用树核真实组名，若 Windows 这边尚未同步，不应从旧树推断 Spark 缺实现。
+3. **UI 开发配置。** UI-263 在 `a77b79f7` 记录了 `plan-263-dev@910a2bbd` 的 `linux-x11` 与无显示验证。核实际采用树的 runtime 与 tools 的 Cargo 特性名，再运行 UI-270/271。已有等价实现时不再引入第二个开关。记录若仍显示锁屏，先做无头与包验证，等待已授权桌面再验真实点击。UI-263 对 Aunix 的原验收单列。
+4. **按入口调度。** UI-270 先交独立宿主启动和清理方法，UI-271 先交包目标、只读验包与独立窗，RQ 试验按窗口串行。Windows 上的 1385 先交实际目标模型及拒绝测试，1390 才改公共发射。1391 可先核链接器和启动约定，等 1390 的真实对象后接线。每个共享文件由路线表中的主写者先交冻结提交。
+5. **分别交证据。** UI 记录实际源码、事件处理者、后端、协议、进程和窗口状态。AC 记录源码、受检入口、目标、对象、镜像、执行环境与原始输出。每次增加固定组或改变图形并发，按 1380 的测量边界交 S5c 复核，避免在性能测量时并发重载。

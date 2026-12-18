@@ -1,6 +1,6 @@
 # Design 83 · DGX Spark 原生 Linux 开发与 ARM64 支持
 
-2026-12-18 · r3 · 已批准立项，待实施。承接 [v0.6 M3.5](../roadmap-v0.6.md#v06-m35) 与 [Design 78](78-v06-aace-and-product-architecture.md#m35-hosts)。[交付路线](strategy/v06-m35-delivery-roadmap.md)维护依赖与进度，[执行指南](../guides/m35-spark-execution.md)说明首次接手方法。
+2026-12-18 · r4 · 已批准立项，待实施。承接 [v0.6 M3.5](../roadmap-v0.6.md#v06-m35) 与 [Design 78](78-v06-aace-and-product-architecture.md#m35-hosts)。[交付路线](strategy/v06-m35-delivery-roadmap.md)维护依赖与进度，[执行指南](../guides/m35-spark-execution.md)说明首次接手方法。
 
 <a id="scope"></a>
 
@@ -61,6 +61,20 @@ A2R 先核本机生成的 Rust、rustc 及最终 ELF。与 AV 共用普通源和
 3. **运行时。** 分开验 Text、Collections、Scheduler、内存和平台对象。原生 AC 直接产生机器码，证据须追踪生产者和入口，禁止替换为 AV、Gen1 或 A2R。纳入 A09 的同源清单后复查错误、所有权和回收。
 4. **FFI。** [Phase 4A](strategy/ace-ffi-completion-roadmap.md#m35-ffi)恢复 Linux 范围。按 [AAPCS64](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst)和 x86-64 各自规则验证标量、浮点、聚合、按值返回、跨线程回调、租约、迟到与回收。以真实 C/Rust 双向调用为对照。保留不匹配声明的拒绝。M3 的 1373/1374 提供生命周期样本，新架构适配在 M3.5，M6 仍负责迁移前的 Rust 双向验收。
 
+<a id="ac-native"></a>
+
+### 4.1 AArch64 先交对象，再交可执行程序
+
+[第二批 S3b / S3c](strategy/v06-m35-delivery-roadmap.md#batch2)均在 Spark 主办。Windows 的 1385 交目标选择、私有 ABI、能力和缓存边界。按“可识别 → 可生成对象 → 可链接并执行 → 支持完整运行时”分别记录能力。未达到的层级沿用明确拒绝。禁止仅因能构造 ISA 而放开全部 Linux 输出。
+
+| 层次 | 实际路径 | 交付要求 |
+|---|---|---|
+| S3b · 1390 | 受检 MIR → 单元 → [Cranelift 发射](../../crates/native/src/emit.rs) → [对象与缓存](../../crates/native/src/cache.rs) | 同一目标贯穿签名、符号、ELF64 ET_REL、重定位及恢复。[旧 ELF 准入](../../crates/av/src/elf_admission.rs) 保持 x86 默认，按显式目标补 ARM 验证 |
+| S3c · 1391 | 函数对象 → 目标专属启动和系统调用 → [console](../../crates/native/src/console.rs) → [链接](../../crates/native/src/link_driver.rs) → 本机直接执行 | 核实际入口、辅助向量与页大小、静态 ELF、双流、完整返回、陷阱及失败保旧。对象和镜像分别校验，旧 x86 接口不变 |
+| 交 S3d/e | 已验最小能力和具名拒绝清单 | 进一步移植运行库、集合、调度和扩展语料，再补 1378 的 ARM 成本对照。首个 Hello 只代表最小控制台路径 |
+
+AArch64 对象按 [Arm ELF 规范](https://github.com/ARM-software/abi-aa/blob/main/aaelf64/aaelf64.rst) 核机器类型 183，公共接口按 [AAPCS64](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst) 核栈与调用边界。工具链、目标类型和执行 CPU 单列。Windows 验 Win64，Aunix 验原 x86-64 ELF，Spark 不运行 x86 文件代替验收。
+
 <a id="ui"></a>
 
 ## 5. 图形开发与应用交付
@@ -116,6 +130,16 @@ X3 在具备最小 ARM64 宿主后即可开始实包，不等 S2c 的 ARM 原生
 **接收与恢复**　绑定受信的源提交、清单摘要、构建目标、来宾标识和本轮请求。收件在同一文件系统内先暂存，完整核对后才交出版本目录。传输中断或内容错误不得改变上次可用版本。重复请求先核已完成收据。对旧版本重验和恢复只操作本案候选。工具运行、窗口验证、正式安装与系统回退继续由相应消费者负责。X0 不解释业务脚本，也不从包内接受命令。
 
 **并行边界**　可用独立小样本先打通 X0，X1 和 X2 同期推进。X3、X4 在目标机接收阶段复用 X0，先前可继续编译、打包和本地校验。1377、1378 保留 Windows 制备与原有目标机验收，通道可用后按需接入。S4d、S4e 仍需各自的目标实跑与采用证据。
+
+<a id="ui-native"></a>
+
+### 5.3 Spark 原生的两条应用路径
+
+[第二批 S2b / S2c](strategy/v06-m35-delivery-roadmap.md#batch2) 复用 1383 已验的原生 AV 与 A2R 子集和 UI-263 已采用的开发配置，使用同版 Counter 及主题。两案并行，不要求直接 AC 已输出 ARM64。开发目标、发行目标、执行机与图形协议分别核对。
+
+- **UI-270 · S2b**　从 AutoMan 的公开 AV 窗口选项追到受检工具和事件处理者。独立窗和独立 RQHost 分开核进程身份、真实键鼠、可见状态、会话隔离、EOF 和重开。进程内 ui980 注册不代表已存在单独的 RQHost，也不证明 Aunix 已采用预制件。
+- **UI-271 · S2c**　从同一源生成受检 Rust，显式让生成工程选择开发配置，生成本机 ARM64 GNU 整包。开发入口按独立预期验证构建记录、清单、ELF 与图形配置后才创建子进程。Aunix 既有安装入口维持原 x86-64 合同。交叉生产 x86-64 应用仍由 X3/X4 负责。
+- **后续**　S2d 按同版汇总两种后端和两种模式，补同源变体、异常和多实例组合，已验同版结果可复用。S2e 再接 1384 与真实 Notes 服务。开发机上的原生四格不能代替 M3 的 Aunix 安装验收。
 
 <a id="delivery"></a>
 
