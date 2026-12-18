@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1386
-status: drafting
+status: executing
 feature_name: M3.5 X1 · Spark 到 x86-64 的 Rust、C 和 C++ 工具链
 author: [Codex]
 created_at: 2026-12-18
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case]
-current_step: 0
+current_step: 2
 total_steps: 7
 ---
 
@@ -120,8 +120,8 @@ run_m35 elf readelf -hW -lW -dW --version-info "$P/probe/bin/mixed"
 
 一案一树，预定 `plan-1386-dev`。分组参考 `D:/autostack/.wt/lang-1386/auto-lang` 或宿主已关联的本案专树，Spark 采用经核实的对应原生检出。已有实施树不重复创建。主检出维护本文件。登记 `D:/autostack/plan-artifacts/plan-1386/` 与远端实际路径，区分仓名，沿用下列任务 ID。
 
-- [ ] T-01 · work · 盘点 1379、现有两套 UI 包装和原 Linux 目标。列工具与冲突项，先给 X2～X4 格式样例，准备 V-01。
-- [ ] T-02 · work · 接 T-01。实现 configure、verify、环境函数和专测。跑 V-01、V-02，达到 AC-01 后交首个可调用版本。
+- [x] T-01 · work · 盘点 1379、现有两套 UI 包装和原 Linux 目标。列工具与冲突项，先给 X2～X4 格式样例，准备 V-01。
+- [ ] T-02 · work · 接 T-01。实现 configure、verify、环境函数和专测。跑 V-01、V-02，达到 AC-01 后交首个可调用版本。（Spark 离线/代码阶段已完成；真实 ARM64 `zig` 与 `x86_64-unknown-linux-gnu` 标准库实测待装齐后重放）
 - [ ] T-03 · work · 接 T-02。生成四样本和产物清单，取实际编译与链接记录，完成 V-03 的正控。
 - [ ] T-04 · work · 接 T-03。加错对象、错摘要、缺库、缓存变体和搬迁测试，核 V-03、V-04、V-06 与 AC-02。
 - [ ] T-05 · work · 接 T-04。与 X2 共预约 Aunix 窗口，跑 V-05、V-06，核 AC-03，回填重建步骤和消费者反馈。
@@ -131,6 +131,18 @@ run_m35 elf readelf -hW -lW -dW --version-info "$P/probe/bin/mixed"
 ## 9. 复审记录
 
 2026-12-18 · stage: new · PLAN-1386 r1 · outcome: pass · next: work（从 T-01 开始，不等完整 ACE 构建）。已核对计划结构、任务和验收对应关系、跨仓引用与 Bash 示例语法。未连接 Spark，未执行产品测试。按[指南 §4](../guides/m35-spark-execution.md)记录后续任务和未验项。
+
+2026-12-18 · stage: work (T-01 + T-02/T-03 offline seam) · host: DGX Spark (`aarch64-unknown-linux-gnu`, `rustc 1.100.1 (20ddd0171 2026-11-25)`, `cargo 1.100.1`) · branch: `plan-1386-dev` @ `24efa8e4b5ccb181ab2e6ec9fe11437dcc984fb0` · worktree: `/home/zpm/github/.wt/lang-1386/auto-lang` · scope: `/home/zpm/github/plan-artifacts/plan-1386/1386-r01/` · status: blocked on missing host cross prerequisites (T-02..T-05 remain open, AC-01..AC-03 unchecked):
+- Delivered in `plan-1386-dev`: `scripts/aunix_cross.py` (`configure`, `verify`, `probe`, `target_env` / `cross_env_for_target`, `merge_env`, `verify_x86_64_elf`, `verify_x86_64_archive`, `generate_probe_workspace`, POSIX wrapper emission, semantic fingerprint excluding `metadata`, and fail-closed diagnostics) + `scripts/test_aunix_cross.py`.
+- Verified (after final edit on `24efa8e4b`):
+  - `python3 -B -m unittest discover -s scripts -p 'test_aunix_cross.py' -v`: **14/14 PASS** (covers spaces in `--zig`/`--out`, relocated fingerprint stability, wrong-arch `EM_X86_64` Zig rejection, tampered wrapper & `schema_version`/command-key/traversal rejections, `rustup` proxy `rustc` resolution, real Spark missing `x86_64-unknown-linux-gnu` stdlib fail-closed detection, `merge_env` conflict detection, native AArch64 host binary execution alongside `target_env`, ELF64 & GNU `ar` `EM_AARCH64` member rejection, and v19/v20/`extra_link_lib` probe generation).
+  - `cargo t infra-fixed`: **132/132 PASS** (`gate_passed: True`, `0` skipped, `0` failed, `6.203s` driver wall).
+  - Real Spark CLI probe `python3 -B scripts/aunix_cross.py configure --zig /nonexistent/zig --out .../no-zig-out`: exited `2` with `ERROR [zig] ARM64 zig executable not found` and wrote zero partial files.
+- **Exact external blockers preventing T-02..T-05 completion** (per §5.1, zero auto-install performed):
+  1. No ARM64 `zig` binary installed on Spark.
+  2. `rustup target list --installed` contains only `aarch64-unknown-linux-gnu` (missing `x86_64-unknown-linux-gnu` target stdlib at `/home/zpm/.rustup/toolchains/stable-aarch64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/lib`).
+  3. Aunix target (`192.168.29.131:22`) SSH unreachable for V-05.
+- **Next unblock actions**: Install ARM64 `zig` (`--zig <PATH>`) and `rustup target add x86_64-unknown-linux-gnu` on Spark, then re-run `configure`, `verify`, `probe`, and V-03/V-04 missing-lib negative control; execute V-05 once Aunix SSH is reachable.
 
 ## 10. 待澄清事项
 
