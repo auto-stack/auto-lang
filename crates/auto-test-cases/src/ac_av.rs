@@ -286,11 +286,11 @@ pub const EXPECTED_AV_CORE_VERSION: &str = "av.core-i32/1";
 /// PLAN-868: admission mirror of `ace_lowering::MIR_LOWERING_VERSION` —
 /// every av recipe family lowers HIR→MIR through the shared crate; a
 /// lowering contract bump without a mirror update fails the identity axis.
-/// PLAN-1163 T-03 pinned the live lowering contract at v6.
-pub const EXPECTED_MIR_LOWERING_VERSION: &str = "6";
-/// PLAN-1163 T-03: the auto-language lowering contract is v10 (the
-/// Nil-only face declares av.language-values/1).
-const EXPECTED_AUTO_LANGUAGE_MIR_LOWERING_VERSION: &str = "10";
+/// PLAN-1163 T-03 pinned v6; PLAN-1372 moves the live contract to v7.
+pub const EXPECTED_MIR_LOWERING_VERSION: &str = "7";
+/// PLAN-1163 T-03 pinned v10 (Nil-only face declares av.language-values/1);
+/// PLAN-1372 moves the auto-language contract to v11.
+const EXPECTED_AUTO_LANGUAGE_MIR_LOWERING_VERSION: &str = "11";
 
 fn expected_mir_lowering_version(family: RecipeFamily) -> &'static str {
     if family == RecipeFamily::LanguageSource {

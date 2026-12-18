@@ -230,6 +230,10 @@ struct Frame {
     /// bound to (set by CALL_CLOSURE; the env itself is owned by the
     /// store/closure value, never by the frame).
     closure_env: Option<u64>,
+    /// `mut` record parameters paired with the caller's actual-argument
+    /// slots. Normal Return already carries the `t_MutRet` wrapper; this
+    /// table is used only when a language error unwinds the activation.
+    mut_writebacks: Vec<(u32, u32)>,
 }
 
 /// Evaluation error: language traps vs. admission-violation internals stay
@@ -4714,6 +4718,36 @@ fn has_invoke_handler(v: &dyn ModuleView, st: &LoopState) -> bool {
     })
 }
 
+/// Resolve the language-error write-back pairs for a wrapper-returning
+/// callee. Lowering names each `t_MutRet` write-back field `wb_p<index>`
+/// with the zero-based signature/actual position; only those fields are
+/// propagated, never read-only views or ordinary by-value record params.
+fn callee_mut_writebacks(
+    v: &dyn ModuleView,
+    callee_idx: u32,
+    callee: &MirFunction,
+    args: &[u32],
+) -> Vec<(u32, u32)> {
+    let Some(MirType::Fn(sig)) = v.mir_type_of(callee_idx, callee.sig) else {
+        return Vec::new();
+    };
+    let Some(MirType::Record(wrapper)) = v.mir_type_of(callee_idx, sig.result) else {
+        return Vec::new();
+    };
+    if !wrapper.name.starts_with("t_MutRet_") {
+        return Vec::new();
+    }
+    let param_slots = callee.param_slots();
+    wrapper
+        .fields
+        .iter()
+        .filter_map(|field| {
+            let pi = field.name.strip_prefix("wb_p")?.parse::<usize>().ok()?;
+            Some((*param_slots.get(pi)?, *args.get(pi)?))
+        })
+        .collect()
+}
+
 /// Deliver a language error to the nearest suspended invoke, keeping the
 /// caller activation and its locals alive. Infrastructure and resource exits
 /// never call this path.
@@ -4763,6 +4797,46 @@ fn unwind_to_invoke(
         let bytes = frame_slots_bytes(&frame.slots, &mut visited);
         st.steps += visited;
         st.slot_bytes = st.slot_bytes.saturating_sub(bytes);
+        // Extract each mut-record parameter before the sweep, then install it
+        // in the caller's actual-argument slot BEFORE releasing the rest of
+        // this frame. The caller owns the value by the time any remaining
+        // local is swept.
+        let mut writebacks = Vec::with_capacity(frame.mut_writebacks.len());
+        for (callee_slot, caller_slot) in frame.mut_writebacks.drain(..) {
+            let idx = callee_slot as usize;
+            let value = std::mem::replace(&mut frame.slots[idx], Value::I32(0));
+            if st.lifecycle_on {
+                if let Some((kind, id, key)) = owned_identity(&value) {
+                    st.trace.lifecycle.push_disown(
+                        kind,
+                        id,
+                        key,
+                        crate::lifecycle::DisownVia::MovedOut,
+                        frame.seq,
+                        callee_slot,
+                        frame.gens[idx],
+                    );
+                }
+            }
+            writebacks.push((caller_slot, value));
+        }
+        let mut pending = writebacks.into_iter();
+        while let Some((caller_slot, value)) = pending.next() {
+            if let Err(outcome) = commit_slot_write(st, caller_slot as usize, value, limits) {
+                // A resource/fault rejection happens before the caller slot
+                // takes the value. Still finish this frame's cleanup and the
+                // not-yet-committed write-backs before propagating the
+                // terminal outcome; never leave a popped frame's owners live.
+                release_frame_owned_lifo(st, &mut frame);
+                if st.lifecycle_on {
+                    st.trace.lifecycle.push_frame_leave(frame.seq, true);
+                }
+                for (_, pending_value) in pending {
+                    drop_owned_reverse(st, pending_value);
+                }
+                return Err(outcome);
+            }
+        }
         release_frame_owned_lifo(st, &mut frame);
         if st.lifecycle_on {
             st.trace.lifecycle.push_frame_leave(frame.seq, true);
@@ -4945,6 +5019,7 @@ fn run_foreign_callback<V: ModuleView>(
         _allocation: allocation,
         ret_dst: None,
         closure_env: Some(closure.env),
+        mut_writebacks: Vec::new(),
     });
     let outcome = dispatch(v, limits, cancel, &[], st, None, false);
     st.foreign_callback = None;
@@ -5165,6 +5240,7 @@ fn run_general_foreign_callback<V: ModuleView>(
         _allocation: allocation,
         ret_dst: None,
         closure_env: Some(closure.env),
+        mut_writebacks: Vec::new(),
     });
     let outcome = dispatch(v, limits, cancel, &[], st, None, false);
     while st.frames.len() > frame_base {
@@ -5499,6 +5575,7 @@ fn dispatch_with_host<V: ModuleView>(
             _allocation: allocation,
             ret_dst: None,
             closure_env: None,
+            mut_writebacks: Vec::new(),
         };
         let mut arg_iter = args.iter().cloned();
         for s in &entry_fn.slots {
@@ -7291,6 +7368,7 @@ fn dispatch_with_host<V: ModuleView>(
                         };
                     st.frame_seq += 1;
                     let seq = st.frame_seq;
+                    let mut_writebacks = callee_mut_writebacks(v, target, callee_fn, args);
                     let mut nf = Frame {
                         func: target,
                         block: callee_fn.entry,
@@ -7301,6 +7379,7 @@ fn dispatch_with_host<V: ModuleView>(
                         _allocation: allocation,
                         ret_dst: Some(*dst),
                         closure_env: None,
+                        mut_writebacks,
                     };
                     let caller = st.frames.last().expect("frame present");
                     let mut ai = args.iter().map(|a| caller.slots[*a as usize].clone());
@@ -7864,6 +7943,7 @@ fn dispatch_with_host<V: ModuleView>(
                         _allocation: allocation,
                         ret_dst: Some(*dst),
                         closure_env: Some(cref.env),
+                        mut_writebacks: Vec::new(),
                     };
                     let caller = st.frames.last().expect("frame present");
                     let mut ai = args.iter().map(|a| caller.slots[*a as usize].clone());
@@ -12839,6 +12919,7 @@ fn sched_new_chain<V: ModuleView>(
         _allocation: allocation,
         ret_dst: None,
         closure_env: None,
+        mut_writebacks: Vec::new(),
     };
     let mut ai = args.iter();
     for sl in &f.slots {

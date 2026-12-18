@@ -158,6 +158,8 @@ python3 "$b/ace_linux_suite.py" --bundle "$b" --revision "$REV" --manifest-sha25
 
 2026-12-17 · stage: new · PLAN-1377 r2 · outcome: pass · next: work（先恢复 x86 路径，同时提取可重建的通用输入）。用户批准 M3.5 并行。基于 b18d7d97e5 增补 §5.4、V-06、AC-06 与 T-01/05/06，保留 r1 原验收与任务数。原未执行，未复用结果。
 
+2026-12-18 · stage: handoff · from PLAN-1374 r2（交付 `546491ea83` / 合入 `8e550884fe`，正式复审 final pass）· outcome: received. S4c 可复用平台无关次序与受控源：`crates/abi/tests/cases/ffi_3b_slice_async_parity_1310.rs` V03/V06 给出 A 受理/取消、cancel flag 在 port Released 后保活、B 登记后 A 迟到 999 只 drop、B 44、复用 generation 隔离、15ms timeout `-2147483641`、`abort_submit`、重复完成和完成优先于 cancel 的可重建序列；AC 直接端 256 槽/PE/返回码与 Win64 event/SRW API 是 Windows 特定实现，POSIX 等待、Linux ABI 与实际加载由 S4a～c 实施。Windows receipt 与 Linux/AArch64 误标负控见 [正式复审](../reviews/plan-1374.md) 与 [归档计划](archive/1374-m3-async-ffi-terminal-states.md)；Win64 结果不得复制为 Linux 结果。L-06 保留：直接 AC 生成路径固定 `timeout_ms=-1`，A2R/A2C 无语言取消/超时/select；分端表见 [FFI 能力表 §5.3](../specs/auto-abi/ffi-capability-gap-audit.md#53-plan-1374-分端异步终态实测表win64-x64)。
+
 ## 10. 待澄清事项
 
 目标机、交付目录与工具来源由平台负责人确认。缺窗口时先做可独立的制备和输入核对，保留目标阶段待验。历史缺原始预期或要新增平台能力时请对应标准库负责人裁定。

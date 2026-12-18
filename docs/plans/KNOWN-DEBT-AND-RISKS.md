@@ -5607,13 +5607,14 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - owner：AV 语言通道（PLAN-1096/1078 的 owner；PLAN-1145 转出）。
 - 关闭条件：AV 接纳该形态并给出各自 oracle，或由 AV owner 具名裁定「记录 `.move` 不在 AV 源域」，并同步 `docs/specs/auto-a2r/ordinary-language-and-stdlib.md` 的边界。
 
-### D-1145-05 — 跨帧语言错误下 AV 丢失 `mut` 参数写回（OPEN，2026-11-29 PLAN-1145）
+### D-1145-05 — 跨帧语言错误下 AV 丢失 `mut` 参数写回（CLOSED，2026-12-18 PLAN-1372）
 
 - **2026-12-04 后继**：[PLAN-1226](1226-ace-av-and-fixed-gate-closure.md) T-02，AV/A2R 语义复验。
 
 - 现象：`av.parity.1145.cross-call-finally-cleanup`（`inner(mut t)`/`middle(mut t)` 两级 `finally` 各写一次，外层 `catch e` 校验 `t.n == 12`）在 AV 视图 `value: 0`（receipt `handled_language_errors: 3`，即 catch 命中但 `t.n` 未写回）；A2R 视图 `value:42`。同文件既有 `010-finally-return-order` 的正常返回路径 AV 为 42，差异只在「错误穿过 `mut` 参数帧」。
 - owner：AV 语言通道（PLAN-1096/1078 的 owner；PLAN-1145 转出）。
 - 关闭条件：AV 在该形态得到 42 并给各自 oracle，或由 AV owner 具名裁定该写回不在 AV 语义内并更新 spec 边界。
+- **关闭记录（2026-12-18，PLAN-1372）**：在 `plan-1372-dev` 的实现上，原始 1145 输入由 AV 返回 42（`handled_language_errors=3`，`last_language_error` 指回原始 `"deep-boom"` span）；内层系数 1→3 的改数近邻跨两层 `finally` 得到 `t.n=32` 并返回 42；正常返回写成 12，仅内层写入的中间帧对照得到 1，catch 后二次调用为 1→11，两帧局部 Str 分配/释放身份相同且 `arena.live()=0`。同源 A2R 实产 exe 实跑 stdout `value:42`；共享作者 `av.parity.1372.cross-call-finally-cleanup` 另行由 AV、直接 AC、A2PY、A2R 评判。修因是 lowering 将 record `.mut` 实参直接绑定调用者槽，并在 `t_MutRet` 的 `wb_p<param-index>` 字段保留参数位；AV 错误展开在驱动帧清理前把最终参数转入调用者实参槽。详见 [PLAN-1372 §9](archive/1372-m3-error-unwind-and-writeback.md#9-复审记录)。
 
 ### D-1145-06 — AV 视图 `legacy.cookbook.asynchronous.002_timeout` 存量红（CLOSED，2026-12-17 PLAN-1370 复验）
 
@@ -6921,7 +6922,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   （`CrossProcessLock`，创建-重试-偷陈旧锁）可直接照搬。
 - **关闭条件**：`prepare` 持跨进程文件锁后再做哈希/重建/删除，并有测试钉住两个进程并发冷准备。
 
-## D-1163-02 — 原五条正例在语言原生车道以 trap(70) 结束而 AV 车道返回 42（1 OPEN；4 条 CLOSED，PLAN-1364/1371 复核）
+## D-1163-02 — 原五条正例在语言原生车道以 trap(70) 结束而 AV 车道返回 42（CLOSED，2026-12-18；五行逐条复证，PLAN-1364/1371/1372）
 
 - **现象**：`av.parity.1084.boxed-nil-arithmetic-script-catch`、`av.parity.1089.owned-list-items`、`av.parity.1089.payload-owner-early-stop`、`av.parity.1088.dispatch-owned-multiple-methods`（T-02）以及 `av.parity.1089.cancel-during-suspension`（T-03 新进入可执行面后暴露，分配器路径）经 `ac/mir-native-language-v1` 真实 PE 退出 70（trap），而同源 AV 车道给出 42。五行因此未翻转，保留具名缺口（原 `D-1144-C2`）。
 - **归因**：语言 lowering 产出的 MIR 在这四条形状上让原生后端选择 trap 分支（未逐条定根因：空值算术、owned 列表元素、早期停止的 owner、多重方法派发各一）。**不是**前端/食谱问题（同样源在前端通过并以 exit 70 结束），归后端/运行期语义分歧。
@@ -6939,6 +6940,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **PLAN-1364 V-05 复核（2026-12-17，分派行关闭，总债仍 OPEN）**：`av.parity.1088.dispatch-owned-multiple-methods` 在干净基线 `5a6f479f5c` 的 `prepare` manifest 上以 `ac/mir-native-language-v1` 实跑，`mn-probe-receipt.json` 的 `exit_code` 为 42（AV 同源实测 42，A2R `value:42`），不是原记 trap(70)。该行作者检查早已无 `#ignore`，现由真实 PE 复证；本次只关闭 D-1163-02 的多重方法分派这一行，不改其余四行（`1084.boxed-nil-arithmetic-script-catch`、`1089.owned-list-items`、`1089.payload-owner-early-stop`、`1089.cancel-during-suspension`）的 OPEN 状态，也不关闭整笔 D-1144-01。`filter-order-calls`（`mn.unsupported.place: place element must be Copy (i32/bool)`）和 `dispatch-borrowed-implementation`（`mn.admit.runtime-value`）仍按原具名原因 SKIP，无放宽。复核收据见 [PLAN-1364 §9](../plans/archive/1364-m3-generic-constraint-composition.md#9-复审记录）。
 
 - **PLAN-1371 V-02 复核（2026-12-17，关闭三条 1089 行，总债只余 1084 归 1372）**：在 `plan-1371-dev` / `939463bb4a` 的 prepared 语言套件上，`av.parity.1089.owned-list-items`、`av.parity.1089.payload-owner-early-stop`、`av.parity.1089.cancel-during-suspension` 的 AV 均得到 42（AV receipt `step.value=42`），A2R 实产 exe stdout 均为 `value:42`（cancel 例前两行为 `twenty`、`twenty-two`，随后 `value:42`），直接 AC 的 `mn-probe-receipt.json` 原始 PE `exit_code=42`。AC 三例 `MN-COLL` 分别 `live=0 allocs/frees=28/28`、`31/31`、`19/19`，`arena_live=0 invalid=0`；三例契约 oracle 及实际产物身份见 `round-03/probe-summary.json`（清理前保留）。因此关闭这三行，不关闭 `1084.boxed-nil-arithmetic-script-catch`，也不关闭 D-1144-01 整笔；独立复审应重跑或核对上述回执。详细复跑见 [PLAN-1371 §9](../plans/archive/1371-m3-generator-ownership-and-close.md#9-复审记录)。
+
+- **PLAN-1372 V-03 复核（2026-12-18，关闭 1084 脚本行，整笔关闭）**：`av.parity.1084.boxed-nil-arithmetic-script-catch` 的原始脚本在 `plan-1372-dev` 的 `case-ac-language-parity` 工具上以 `ac/mir-native-language-v1` 实跑，原始 PE `exit_code=42`（`mn-probe-receipt.json`；`mir-lowering=7`；`MN-COLL live=0 allocs=12 frees=12 invalid=0`；stderr 无 `MN-LANG-ERROR`）；将 catch 比较中的 `'NoneType'` 改一字符为 `'Nonetype'` 的同源变异程序得原始退出 0，AV、A2PY、A2R 的同源变异对照也各为 0。结合 PLAN-1364 关闭 1088 行、PLAN-1371 关闭三条 1089 行，D-1163-02 五行全部关闭；不关闭整笔 D-1144-01。详见 [PLAN-1372 §9](archive/1372-m3-error-unwind-and-writeback.md#9-复审记录)。
 
 ## D-1371-01 — `close-finally-once` 在直接 AC 仍受单文件入口与生成器写全局的双层边界阻挡（OPEN，2026-12-17 PLAN-1371 T-04 复证）
 
@@ -8137,3 +8140,10 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：ace-av 固定组维护方。
 - **关闭条件**：在带完整 provider 准备产物的环境跑一次整组全绿，或逐例具名说明剩余红。
 - **关闭记录（2026-12-13，PLAN-1351）**：成因是 `ace-av` 组的 `tools` 列表不含 `av-providers` 车道，也没有车道构建 `ace_std_sqlite.dll`，测试按 `target/debug` 回退路径找不到产物。手工补齐三族产物（`cargo build -p ace-abi --bin prepare-av-providers` 并设 `ACE_AV_C_PROVIDER_DIR` 运行；`cargo build -p ace-sqlite-provider`）后，本条具名的红项全部取得终态并通过：`c_provider_1125` 8/8、`import_fixture_1148` 6/6、`sqlite_1301` 3/3、`py_lane_probe_1094` 7/7；原 8 例墙钟超预算所在的 `crypto_1229`、`crypto_x509_1245`、`kv_zip_1064`、`httpclient_1184` 也全部通过；`age_package` 家族 107/107。**整组仍未取得一次预算内的全绿**：驱动运行在 1800 s 组截止时只到 1254/2505（1252 通过、2 例 ed25519 校验墙钟超预算）；取消截止的完整重跑被用户叫停于 2161/2506（2157 通过、3 例墙钟类失败：`decompress_archive_1232_v02`、`digest_1186_v01_sha256/crc32`），345 例未轮到。本条按“逐例具名说明”关闭；组预算与墙钟类问题归用户裁定后的测试体系修改与整体回归，不在本条范围。组的 `tools` 列表未改。
+
+## D-1372-01 — `tools=[]` 的 case suite 缺 `case-parent` 绑定，官方合并 manifest 的 `--run-prepared` 审计被拒（OPEN，2026-12-18 PLAN-1372 T-05）
+
+- **来源**：PLAN-1372 最终并集 `final-02`（冻结 `c77f909ff3`）。`scripts/test-groups.toml` 的 `case-ace-m2-control-effects-965` 有 `runner=case`、`suite`，但 `tools=[]`；`prepare-only` 的条目因此 `tool_env={}`、`tools=[]`。`fixed-tests.py` 的 `execute_plan` 从全部 prepared 条目的 suite 项收集 `AUTO_FIXED_CASE_PARENT`，得到 `{None, <case-av-parent>}`，在测试执行前报 `PREPARATION_REQUIRED: missing or ambiguous case-parent`（exit2）。且显式 `--run-prepared` 用 `plan_from_manifest` 重放整份 manifest，不会按命令行组名取子集；去掉 965 条目的命令行尝试仍报同一错误。原始日志为 `final-02/logs/run.log`、`final-02/logs/run-main.log`、`final-02/logs/case965.log`（失败 run 的 stdout 日志保留；当时未另建失败 run 目录元数据）。
+- **影响/本次处置**：不能用一份官方 11-entry `prepared.json` 一次 `--run-prepared`。保留原始失败；只对已验证 prepared 条目派生两个只读副本：`prepared-main10.json` 去掉第 11 条后跑 10 组共 **8173 executed 全 PASS**；`prepared-965.json`（单条目）借用同源 `case-av-language-parity` 已验的 `case-parent/av/av-providers` `tools/tool_env/receipts/tool_identity` 后跑 **15/15 PASS**。两个派生 manifest 不改源码、工具字节、config、source_state；证据真实但不是官方一次回放。不把该包装器红算作产品失败，也不因它在本次改 `fixed-tests.py`/`test-groups.toml`。
+- **owner**：`scripts/fixed-tests.py` 与 `scripts/test-groups.toml` 维护方（`case` suite `tools=[]` 元数据或 prepared 审计）。
+- **关闭条件**：为 `case-ace-m2-control-effects-965` 正确绑定 `case-parent`/AV 工具，或让 `fixed-tests.py` 对 `runner=case` 的 suite 自动绑定并支持官方 manifest 的子集/完整回放；关闭时在干净冻结面用原始 11-entry `prepared.json` 一次 `--run-prepared` 得 15/15、0 wrapper error，不放宽 `missing or ambiguous case-parent` 断言。

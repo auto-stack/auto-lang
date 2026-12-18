@@ -99,6 +99,22 @@ fn frame_budget_exit_does_not_enter_language_handler() {
     assert_eq!(trace.handled_language_errors, 0);
     assert_eq!(trace.call_frame_commits, 2);
     assert_released(&trace, 2);
+
+    // A non-language terminal state must leave the admitted module reusable.
+    let (outcome, trace) =
+        execute_observed(&module, &ExecLimits::default(), &CancelFlag::new(false));
+    assert!(
+        matches!(
+            outcome,
+            ExecOutcome::Success {
+                value: Value::I32(42),
+                ..
+            }
+        ),
+        "the same module must run normally after the frame budget outcome: {outcome:?}"
+    );
+    assert_eq!(trace.handled_language_errors, 1);
+    assert_released(&trace, 6);
 }
 
 #[test]
@@ -154,6 +170,7 @@ fn verifier_rejects_reading_the_failed_call_result() {
 fn console_authority_cancellation_and_io_failure_stay_outside_catch() {
     struct RejectingConsole {
         cancel: bool,
+        fail_io: bool,
         writes: Vec<Vec<u8>>,
     }
 
@@ -173,8 +190,10 @@ fn console_authority_cancellation_and_io_failure_stay_outside_catch() {
             if self.cancel {
                 flag.store(true, std::sync::atomic::Ordering::Relaxed);
                 Err(HostError::Cancelled)
-            } else {
+            } else if self.fail_io {
                 Err(HostError::Io("deliberate failure".into()))
+            } else {
+                Ok(())
             }
         }
     }
@@ -195,6 +214,7 @@ fn main() int {
     let limits = ExecLimits::default();
     let mut host = RejectingConsole {
         cancel: false,
+        fail_io: false,
         writes: Vec::new(),
     };
     let (absent, trace) = execute_observed(&module, &limits, &CancelFlag::new(false));
@@ -204,6 +224,7 @@ fn main() int {
     assert_eq!(trace.handled_language_errors, 0);
     assert!(host.writes.is_empty());
 
+    host.fail_io = true;
     let flag = CancelFlag::new(false);
     let (outcome, trace) = execute_sched(&module, &limits, &flag, &mut host);
     assert!(
@@ -215,11 +236,29 @@ fn main() int {
 
     host.writes.clear();
     host.cancel = true;
+    host.fail_io = false;
     let (outcome, trace) = execute_sched(&module, &limits, &flag, &mut host);
     assert!(matches!(outcome, ExecOutcome::Cancelled));
     assert_eq!(trace.handled_language_errors, 0);
     assert_eq!(trace.frames_remaining, 0);
     assert_eq!(host.writes, [b"entered\n".to_vec()]);
+
+    // The host failure/cancellation ends this execution, not the module:
+    // a fresh execution with a healthy console can still catch its own error.
+    host.writes.clear();
+    host.cancel = false;
+    let fresh = CancelFlag::new(false);
+    let (outcome, trace) = execute_sched(&module, &limits, &fresh, &mut host);
+    assert!(matches!(
+        outcome,
+        ExecOutcome::Success {
+            value: Value::I32(42),
+            ..
+        }
+    ));
+    assert_eq!(trace.handled_language_errors, 1);
+    assert_eq!(trace.frames_remaining, 0);
+    assert_eq!(host.writes, [b"entered\n".to_vec(), b"caught\n".to_vec()]);
 }
 
 #[test]
@@ -253,4 +292,426 @@ fn main() int { try { return leaf() } catch { rethrow() } }
     assert_eq!(origin.kind, LanguageErrorKind::Explicit);
     assert_eq!(origin.span, Some(span));
     assert_released(&trace, 1);
+}
+
+/// The exact source frozen by PLAN-1145's A2R-only cross-call probe. Two
+/// `finally` frames write through a `mut` record before the error reaches
+/// the outer catch.
+const CROSS_CALL_FINALLY: &str = r#"type Trace { n int }
+fn inner(mut t Trace) int {
+  try { fail("deep-boom") } finally { t.n = t.n * 10 + 1 }
+  return 0
+}
+fn middle(mut t Trace) int {
+  try { return inner(t.mut) } finally { t.n = t.n * 10 + 2 }
+}
+fn main() int {
+  var t = Trace(0)
+  try { let r = middle(t.mut); if r != 0 { return 0 } }
+  catch e { if t.n == 12 { return 42 } }
+  return 0
+}
+"#;
+
+fn run_plan1372(source: &str) -> (ExecOutcome, ExecTrace) {
+    let module = load(&lower(source));
+    execute_observed(&module, &ExecLimits::default(), &CancelFlag::new(false))
+}
+
+#[test]
+fn cross_call_finally_preserves_mut_writeback_and_origin() {
+    let (outcome, trace) = run_plan1372(CROSS_CALL_FINALLY);
+    assert!(
+        matches!(
+            outcome,
+            ExecOutcome::Success {
+                value: Value::I32(42),
+                ..
+            }
+        ),
+        "both finally write-backs must reach the outer catch: {outcome:?}"
+    );
+    assert_eq!(trace.handled_language_errors, 3);
+    let origin = trace
+        .last_language_error
+        .expect("the original error observation survives");
+    assert_eq!(origin.kind, LanguageErrorKind::Explicit);
+    let span = origin
+        .span
+        .expect("the original fail keeps its source span");
+    assert_eq!(
+        &CROSS_CALL_FINALLY[span.start as usize..span.end as usize],
+        r#""deep-boom""#
+    );
+    assert_released(&trace, 0);
+}
+
+#[test]
+fn cross_call_finally_changed_inner_write_reaches_the_catch() {
+    let source = CROSS_CALL_FINALLY
+        .replace("t.n * 10 + 1", "t.n * 10 + 3")
+        .replace("t.n == 12", "t.n == 32");
+    assert_ne!(source, CROSS_CALL_FINALLY);
+    let (outcome, trace) = run_plan1372(&source);
+    assert!(
+        matches!(
+            outcome,
+            ExecOutcome::Success {
+                value: Value::I32(42),
+                ..
+            }
+        ),
+        "the changed inner coefficient must produce 32, not match a literal 12: {outcome:?}"
+    );
+    assert_eq!(trace.handled_language_errors, 3);
+    let origin = trace.last_language_error.expect("origin preserved");
+    let span = origin.span.expect("original fail span preserved");
+    assert_eq!(
+        &source[span.start as usize..span.end as usize],
+        r#""deep-boom""#
+    );
+    assert_released(&trace, 0);
+}
+
+#[test]
+fn cross_call_finally_normal_return_writes_back_once_per_frame() {
+    let source = r#"type Trace { n int }
+fn inner(mut t Trace) int {
+  try { return 19 } finally { t.n = t.n * 10 + 1 }
+}
+fn middle(mut t Trace) int {
+  try { return inner(t.mut) } finally { t.n = t.n * 10 + 2 }
+}
+fn main() int {
+  var t = Trace(0)
+  let r = middle(t.mut)
+  if r != 19 { return 0 }
+  if t.n != 12 { return 0 }
+  return r * 2 + 4
+}
+"#;
+    let (outcome, trace) = run_plan1372(source);
+    assert!(
+        matches!(
+            outcome,
+            ExecOutcome::Success {
+                value: Value::I32(42),
+                ..
+            }
+        ),
+        "normal return must preserve both write-backs exactly once: {outcome:?}"
+    );
+    assert_eq!(trace.handled_language_errors, 0);
+    assert!(trace.last_language_error.is_none());
+    assert_released(&trace, 0);
+}
+
+#[test]
+fn mut_writeback_after_a_caught_error_allows_a_second_call() {
+    let source = r#"type Trace { n int }
+fn bump(mut t Trace) int {
+  t.n = t.n * 10 + 1
+  if t.n == 1 { fail("first") }
+  return t.n
+}
+fn main() int {
+  var t = Trace(0)
+  try {
+    let first = bump(t.mut)
+    if first != 0 { return 0 }
+  }
+  catch e { if e != "first" { return 0 } }
+  if t.n != 1 { return 0 }
+  let second = bump(t.mut)
+  if second != 11 { return 0 }
+  if t.n != 11 { return 0 }
+  return 42
+}
+"#;
+    let (outcome, trace) = run_plan1372(source);
+    assert!(
+        matches!(
+            outcome,
+            ExecOutcome::Success {
+                value: Value::I32(42),
+                ..
+            }
+        ),
+        "the catch must observe the first write and a second call must update it again: {outcome:?}"
+    );
+    assert_eq!(trace.handled_language_errors, 1);
+    let origin = trace
+        .last_language_error
+        .expect("original error observation");
+    let span = origin.span.expect("original fail span");
+    assert_eq!(
+        &source[span.start as usize..span.end as usize],
+        r#""first""#
+    );
+    assert_released(&trace, 0);
+}
+
+#[test]
+fn mut_writeback_crosses_an_intermediate_frame_without_a_local_handler() {
+    let source = r#"type Trace { n int }
+fn inner(mut t Trace) int {
+  t.n = t.n * 10 + 1
+  fail("inner-only")
+}
+fn middle(mut t Trace) int {
+  return inner(t.mut)
+}
+fn main() int {
+  var t = Trace(0)
+  try { return middle(t.mut) }
+  catch e { if t.n == 1 { return 42 } }
+  return 0
+}
+"#;
+    let (outcome, trace) = run_plan1372(source);
+    assert!(
+        matches!(
+            outcome,
+            ExecOutcome::Success {
+                value: Value::I32(42),
+                ..
+            }
+        ),
+        "the innermost write must cross both unwound frames: {outcome:?}"
+    );
+    assert_eq!(trace.handled_language_errors, 1);
+    let origin = trace
+        .last_language_error
+        .expect("original error observation");
+    let span = origin.span.expect("original fail span");
+    assert_eq!(
+        &source[span.start as usize..span.end as usize],
+        r#""inner-only""#
+    );
+    assert_released(&trace, 0);
+}
+
+#[test]
+fn cross_call_finally_releases_unwound_frame_locals_after_writing_back() {
+    let source = r#"type Trace { n int }
+fn inner(mut t Trace) int {
+  let inner_text = "inner-frame".clone()
+  if inner_text.len() == 0 { return 0 }
+  try { fail("deep-boom") } finally { t.n = t.n * 10 + 1 }
+  return 0
+}
+fn middle(mut t Trace) int {
+  let middle_text = "middle-frame".clone()
+  if middle_text.len() == 0 { return 0 }
+  try { return inner(t.mut) } finally { t.n = t.n * 10 + 2 }
+}
+fn main() int {
+  var t = Trace(0)
+  try { let r = middle(t.mut); if r != 0 { return 0 } }
+  catch e { if t.n == 12 { return 42 } }
+  return 0
+}
+"#;
+    let (outcome, trace) = run_plan1372(source);
+    assert!(
+        matches!(
+            outcome,
+            ExecOutcome::Success {
+                value: Value::I32(42),
+                ..
+            }
+        ),
+        "the write-backs survive while both unwound frames release their owned locals: {outcome:?}"
+    );
+    assert_eq!(trace.handled_language_errors, 3);
+    assert_released(&trace, 2);
+}
+
+const OWNED_MUT_UNWIND: &str = r#"type Holder { text Str; n int }
+fn inner(mut h Holder) int {
+  let local = "inner-unwind".clone()
+  if local.len() == 0 { return 0 }
+  h.text = "changed".clone()
+  h.n = 1
+  fail("owned-boom")
+}
+fn main() int {
+  var h = Holder("initial".clone(), 0)
+  try { inner(h.mut) }
+  catch e { return 73 }
+  return 0
+}
+"#;
+
+#[test]
+fn owned_mut_writeback_commits_before_the_remaining_frame_sweep() {
+    use ace_av_core::lifecycle::{Act, DisownVia, OwnVia, OwnerKind};
+
+    let (outcome, trace) = run_plan1372(OWNED_MUT_UNWIND);
+    assert!(
+        matches!(
+            outcome,
+            ExecOutcome::Success {
+                value: Value::I32(73),
+                ..
+            }
+        ),
+        "the owned record's error must reach the catch: {outcome:?}"
+    );
+    assert_eq!(trace.handled_language_errors, 1);
+    let origin = trace
+        .last_language_error
+        .expect("original error observation");
+    let span = origin.span.expect("original fail span");
+    assert_eq!(
+        &OWNED_MUT_UNWIND[span.start as usize..span.end as usize],
+        r#""owned-boom""#
+    );
+    assert_released(&trace, 2);
+
+    let events = trace.lifecycle.events();
+    let root = events
+        .iter()
+        .find(|event| event.act == Act::FrameEnter)
+        .expect("root frame enter")
+        .frame;
+    let callee = events
+        .iter()
+        .find(|event| event.act == Act::FrameEnter && event.frame != root)
+        .expect("callee frame enter")
+        .frame;
+    let installed = events
+        .iter()
+        .position(|event| {
+            event.act == Act::Own
+                && event.frame == root
+                && event.kind == Some(OwnerKind::Record)
+                && event.via_owned == Some(OwnVia::Received)
+        })
+        .expect("the caller slot receives the write-back");
+    let swept = events
+        .iter()
+        .position(|event| {
+            event.act == Act::Disown
+                && event.frame == callee
+                && event.via_disowned == Some(DisownVia::Swept)
+        })
+        .expect("the remaining callee local is swept");
+    let left = events
+        .iter()
+        .position(|event| event.act == Act::FrameLeave && event.frame == callee)
+        .expect("callee frame leave");
+    assert!(
+        installed < swept && installed < left,
+        "write-back must be installed before remaining locals are swept: \
+         installed={installed}, swept={swept}, frame-leave={left}"
+    );
+}
+
+#[test]
+fn owned_mut_writeback_commit_fault_finishes_unwound_frame_cleanup() {
+    use ace_av_core::lifecycle::{Act, DisownVia, OwnVia, OwnerKind};
+
+    let module = load(&lower(OWNED_MUT_UNWIND));
+    let cancel = CancelFlag::new(false);
+    let mut discovery = ExecLimits::default();
+    discovery.fault_after_allocs = Some(u64::MAX);
+    let (ok, discovery_trace) = execute_observed(&module, &discovery, &cancel);
+    assert!(matches!(ok, ExecOutcome::Success { .. }), "{ok:?}");
+    let attempts = discovery_trace.alloc_events;
+    assert!(attempts >= 1, "the fixture must allocate at least once");
+
+    let mut saw_writeback_fault = false;
+    for k in 1..=attempts {
+        let mut limits = ExecLimits::default();
+        limits.fault_after_allocs = Some(k);
+        let (outcome, trace) = execute_observed(&module, &limits, &cancel);
+        let ExecOutcome::Infra(message) = &outcome else {
+            continue;
+        };
+        assert!(
+            message.contains("fault-injected at value allocation"),
+            "unexpected Infra at k={k}: {message}"
+        );
+        let events = trace.lifecycle.events();
+        let root = events
+            .iter()
+            .find(|event| event.act == Act::FrameEnter)
+            .expect("root frame enter")
+            .frame;
+        let moved_parameter = events.iter().any(|event| {
+            event.act == Act::Disown
+                && event.frame != root
+                && event.kind == Some(OwnerKind::Record)
+                && event.via_disowned == Some(DisownVia::MovedOut)
+        });
+        let installed = events.iter().any(|event| {
+            event.act == Act::Own
+                && event.frame == root
+                && event.kind == Some(OwnerKind::Record)
+                && event.via_owned == Some(OwnVia::Received)
+        });
+        if moved_parameter && !installed {
+            saw_writeback_fault = true;
+            assert_eq!(
+                trace.handled_language_errors, 0,
+                "a write-back fault is Infra, never a caught language error"
+            );
+            assert_released(&trace, 2);
+        }
+    }
+    assert!(
+        saw_writeback_fault,
+        "no fault point reached the write-back commit inside unwind"
+    );
+}
+
+#[test]
+fn uncaught_language_error_keeps_message_and_releases_frames() {
+    let source = r#"fn leaf() int {
+  let held = "leaf-held".clone()
+  fail("final-parity-uncaught")
+}
+fn main() int { return leaf() }
+"#;
+    let (outcome, trace) = run_plan1372(source);
+    let ExecOutcome::Error {
+        message,
+        span: Some(span),
+    } = outcome
+    else {
+        panic!("uncaught fail must stay a language error with its span: {outcome:?}");
+    };
+    assert_eq!(message, "final-parity-uncaught");
+    assert_eq!(
+        &source[span.start as usize..span.end as usize],
+        r#""final-parity-uncaught""#
+    );
+    assert_eq!(trace.handled_language_errors, 0);
+    let origin = trace
+        .last_language_error
+        .expect("uncaught origin observation");
+    assert_eq!(origin.kind, LanguageErrorKind::Explicit);
+    assert_eq!(origin.span, Some(span));
+    assert_eq!(trace.frames_remaining, 0);
+    assert_released(&trace, 1);
+}
+
+#[test]
+fn plain_return_73_is_success_without_a_language_error() {
+    let source = "fn main() int { return 73 }";
+    let (outcome, trace) = run_plan1372(source);
+    assert!(
+        matches!(
+            outcome,
+            ExecOutcome::Success {
+                value: Value::I32(73),
+                ..
+            }
+        ),
+        "an ordinary integer return is not a language error: {outcome:?}"
+    );
+    assert_eq!(trace.handled_language_errors, 0);
+    assert!(trace.last_language_error.is_none());
+    assert_released(&trace, 0);
 }

@@ -601,6 +601,11 @@ case-av-language-parity 固定组）真实执行并核逐行身份。本包新�
 - **跨模块显式 List 移动与借用对比（V-02）**：`compile_package_product_auto`（AV）与 `MnDriver::request_language_project`（AC）经显式符号导入（如 `use app.prod.take_sum` / `use mn.prod.take_sum`）传入 `pair.move` 均返回 `42` 且零泄漏；传 `pair`（只读借用）后源列表仍可读取 `pair.get(0)`；移动后读 `p.get(0)`、写 `p.push(9)` 或二次 `.move` 均命中 `use-after-move` 拒绝。
 - **控制流合流、重新初始化、错误出口与 `mut` 重借冲突（V-03/V-04）**：AV 与直接 AC 同源通过两臂 `.move` 后重赋值、循环零/多次、已捕获 `try/catch/finally` 清理与单臂 `.move` 后读取拒绝（`use-after-move`）；使用后缀 `.mut` 的记录参数重借（`bump(p.mut)`）双端返回 `42`，同源双写参数 `pair(p.mut, p.mut)` 双端均具名拒绝 `mut-conflict`。证据：[AV 验收](../../../crates/av/tests/cases/plan1338_memory_safety.rs)、[Native 验收](../../../crates/native/tests/cases/plan1338_memory_safety.rs)、[PLAN-1338](../../plans/archive/1338-ace-memory-safety-acceptance.md)。
 
+## PLAN-1372 增量（2026-12-18，跨帧语言错误的可变参数写回）
+
+- 普通 Auto AV 的 `mut` 记录参数在语言错误展开时保留已生效的写入。被调函数把最终参数值装入 `t_MutRet_<fn>` 的同位写回字段（`wb_p<param-index>`，索引按签名参数位计）；正常 `Return` 仍逐字段消费包装，错误出口则由 `unwind_to_invoke` 在释放被退出帧之前识别这些参数位，把最终值转入调用者实际绑定槽，再释放其余局部并传播原错误。失败的 `f0` 返回值不可读，只读 record、普通 move 实参与其他局部不会发布给调用者；原错误消息、类别和源码 span 不被替换。宿主授权、I/O、资源拒绝与取消继续沿各自终态退出，不进入语言 `catch`。
+- 共享作者新增 `av.parity.1372.cross-call-finally-cleanup`（`13_errors/catch-finally.case.ad`），即 PLAN-1145 的原始 A2R-only 跨两层 `finally` 输入：内层写到 `1`、外层写到 `12`，外层 catch 读 `12` 返回 `42`；AV、直接 AC、A2PY、A2R 分别独立判定，不把正常返回样本或最终退出码当作写回顺序的唯一证据。改内层系数为 `3`、只让内层写入、错误后再调用一次与帧局部释放均有 AV 专测（[`plan1087_errors.rs`](../../../crates/av/tests/cases/plan1087_errors.rs)）；跨帧验证同时保留未捕获文本与普通 `return 73` 的成功/错误区分。证据：[PLAN-1372](../../plans/archive/1372-m3-error-unwind-and-writeback.md)。
+
 ## PLAN-1383 增量（2026-12-18，Spark ARM64 原生 AV worker 与真实事件验证边界，SD-01）
 
 - **原生宿主与受检执行**：在 DGX Spark（`aarch64-unknown-linux-gnu`）上，`auto-case` 通过 `AC_AV_CASE_WORKER` 驱动原生 ELF64 `AArch64` `av-worker` 执行 `language.suite.ad` 同源样本（验证子集覆盖 `1078` A/B/A 14→17→14、`1085` 多文件 `lib.at` 变更/缺失、`1365` CT 求值与 `cte.capability/denied`、`1090` 拥有捕获/等待交错/错误恢复、`1370` 异步泛型/借用逃逸拒绝，总语料分母 `av=752 RUN` 中仅声明已验子集与负控）。

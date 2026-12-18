@@ -25,12 +25,16 @@
 
 - callee 侧：MutBorrow record 参数为 move-in owned 槽；存在任一 mut record
   参数时，MIR 签名结果包装为 `t_MutRet_<fn>` record `{f0: 源结果,
-  wb*: 按 callee mut-record 参数序}`，Return 经 AGGREGATE 装配。
+  wb_p<param-index>: callee mut-record 参数终值}`（位置按签名参数位计），
+  Return 经 AGGREGATE 装配。
 - caller 侧：Call 得包装后，f0 可复制结果 FIELD_GET、owned 结果 FIELD_MOVE
-  转出；wb* 按 **callee 自身 mut 参数位**驱动逐字段 FIELDMOVE+MOVE 回写——
+  转出；wb_p* 按 **callee 自身 mut 参数位**驱动逐字段 FIELDMOVE+MOVE 回写——
   只读 record 实参与非 record 实参不消耗 wrapper 字段；包装必须被完全消费
   （f0+全部 wb）。永久例：单 mut 808、混只读 810、双 mut 8917、owned Str
   返回 801、mut 循环 9。
+- record `.mut` 实参直接使用调用者实际槽；正常返回写回该槽。语言错误
+  展开时，AV 在释放被调帧前把 callee 的最终 `wb_p<param-index>` 参数值
+  转入调用者实参槽，再清理其余局部并传播原错误；不读取失败的 f0。
 
 ## 借用与状态
 
