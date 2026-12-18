@@ -73,6 +73,15 @@
 
 ---
 
+
+### 3.2 同候选 Windows x64 冻结实测（PLAN-1376，2026-12-18）
+
+- **候选与身份**：代码候选 `9dc0f8c6756dd14bc13de62d4cf662f3c20bcdbf`（1376 工作树 `32f5ee69c8` 为仅 docs 的后继；suite SHA-256 `939069704eed636a827215f41f16c573c8f8ffbad6deca5a2764b5f7eccc66cc`、Cargo.lock `f5eecabe…24c1`）重建 identity `test-case-inventory/2`：47 `.case.ad` / **821 Case / 3104 检查**，RUN 2756 + SKIP 348。此节只添 Windows x64 实跑观测，不改 §3.1 的 69 格/三端能力边界、既有 APPROVED-DIFF 或未声明项。
+- **三组实跑（`src`/工具同源 `source_state=6a60c6…19db`；prepared 3 invocation）**：`case-av-language-parity` 应跑 753 → 实际 752 PASS +1 ERROR（348 原 SKIP、2003 NOT_RUN），组横幅 FAIL；唯一 ERROR 是 `py.float-args.1129.torch-lr-computed` 的既有 `av.resource.execution-wall`（full duration3077ms），隔离重放同工具 PASS（2618ms），不把 full ERROR 充绿。`case-ac-language-parity` 应跑 636 → **636 PASS**（348 SKIP、2120 NOT_RUN）且只选 language/scalar 两 recipe；`case-a2r-language-parity` 应跑 670 → **670 PASS**（348 SKIP、2086 NOT_RUN）。三份 child report 与 identity 的 RUN 集逐键一致：无漏、无额外、无 source/oracle/contract/case_file 摘要错配、无 load_errors/coverage_gaps。348 SKIP 是同一批声明跳过，不按三组累计。
+- **标准库与补充专测（同候选 Windows）**：`ace-stdlib` 2/2 PASS；`ace-stdlib-full` 独立清单首跑 21/23（两条 FAIL 均为新工作树未预建 `ace_std_sqlite.dll` 的 `missing built provider dll` panic，不是断言差），`ace-av` 准备构建 sqlite/tls providers 后同 `source_state` 重跑 23/23 PASS、`ace-stdlib` 2/2 PASS（首红保留）。`ace-av --test-name plan1369_` 4/4 PASS（文件/路径 NUL 替换与重开、HTTP framing/超时恢复、未授权无请求恢复）；`ace-av` 完整组 2624 PASS（1 ignored excluded）；`ace-abi` 454 PASS。补充 A08 并集：`ace-native` 540、`ace-a2x` 713（15 excluded）、`ace-lowering` 12、`ace-source` 1431（1 excluded）、`ace-adapters` 130（6 excluded）、`ace-foreign-contract` 70、`auto-bindgen` 48，全部 PASS / 0 errors。
+- **实际 Windows 平台与反控**：`av.parity.1078.baseline-value` ac-direct 的真实 `mn8-out-16648.exe`（2560B，SHA `d441270d…b428`）读得 MZ + PE\0\0 + COFF `0x8664` + Optional `0x20b`（PE32+ x86_64），receipt expected_exit=observed_exit=14，host `win32/AMD64` Windows 11。把结果副本改写成 AArch64 ELF（同 exit14）报 8 项 `PLATFORM_MISMATCH`，恢复原件 valid；Linux/AArch64/Spark/16平台未执行，不得转记。
+- **证伪与未决**：只有 Windows x64 这三组/这些补充组；不宣称 Gen2/Gen3 或 A2PY/Gen1，不关闭 D-1346-01、D-1361-01、D-1375-01、D-1375-02，也不改变任何原跳过。原始三组、标准库、专测与 V-06 JSON 的候选交接记录归 PLAN-1376 T-05；复算结果与可重建命令在该计划 §9。
+
 ## 4. 历史义务、M2 债务与五类缺口分流
 
 为避免后续波次混淆“没测”与“不能测/已批准差异/真缺陷”，按五类严格区分：
