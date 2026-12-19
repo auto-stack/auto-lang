@@ -8278,3 +8278,17 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **关闭条件**：对应 owner 定位并修复/确认既有产品边界；在原样输入或获准修订的 oracle 上复验该组，记录结果并回签；未关闭前保持 OPEN、不得计 PASS。
 
 - **修复复验（2026-12-19，PLAN-1377 T-15 work signoff）**：1 个原 FAIL 全部在最终 HEAD `1d9f153a4a` 的 x86-64 Aunix 实跑转 PASS（0 FAIL，原 PASS 不退化、原 SKIP 不变，见 `phase-b/T15/round01/final-language-reconciliation.json` SHA-256 `5d32ac3786fa6882d39ab392cb5cf05ecd48e3df835dade0e2a512f13e3c6f25`）。source commit(s)；修复提交 97dc3becdc。责任人/修复实施者按 r5 于本案内复核确认，独立 T06 复审待核。
+
+## D-1385-01 — `check_coff_relocatable` 不豁免未初始化数据节，带 `.bss` 的 console 单元进不了 A09 COFF 单元缓存（OPEN，2026-12-19，PLAN-1385 T-04 发现，交 S3b / PLAN-1390）
+
+`crates/av/src/coff_admission.rs::check_coff_relocatable` 对每个节要求原始数据窗口落在对象内，但不豁免 `SizeOfRawData > 0` 而 `PointerToRawData = 0` 的未初始化数据节。console 车道的单元各带一个 64 KiB 的 `.bss` 暂存，经 `ace_native::cache::put_unit` 存入 A09 后在读取时被拒：`Admit("coff", "section raw-data window overruns the object")`。现网不受影响：console 车道不缓存单元；Windows 驱动实际缓存的语言与标量单元只有 `.text`。ELF 检查器跳过 `SHT_NOBITS`，所以 ELF console 单元可以缓存，两侧不对称。
+- **影响**：目前没有消费者。任何今后把 console 单元纳入 A09 的车道都会在读取侧失败：存入成功、恢复被拒，污染留在存储里直到被逐出。
+- **关闭条件**：出现需要缓存 console 单元的车道时，按 `IMAGE_SCN_CNT_UNINITIALIZED_DATA` 豁免该类节，并补一条“`.bss` 节原始窗口越界仍然拒绝”的负控。owner 为 S3b / PLAN-1390 或首个受影响车道。
+- **来源**：PLAN-1385 用例 `plan1385_v01_windows_unit_lane_still_round_trips_its_product` 的首版误用了 console 单元（`1385-w04`），已改为语言单元；计划归档件 `docs/plans/archive/1385-m35-ac-native-target-identity.md` §9。
+
+## D-1385-02 — 固定组驱动对含 `case-*` 组的并集使用 `--timings` 时在结果写完后以退出码 2 结束（OPEN，2026-12-19，PLAN-1385 T-05 发现，交固定组驱动 owner）
+
+`scripts/test-governance/fixed_cost.py::summarize` 在汇总检查行时读取 `item['suite']`（第 63 行），而 `run_case` 产出的检查行没有 `suite` 键。`cargo t <含 case-* 组的并集> --run-prepared … --timings` 因此在 `results.json` 与各 `result.json` 已经写完、`gate_passed` 已为 `true` 之后抛 `KeyError: 'suite'`，被顶层处理器转成 `fixed tests: 'suite'` 与退出码 2。只含 nextest 组的并集不受影响。
+- **影响**：带 `--timings` 的混合并集无法充当“父进程退出码 0”的门禁，只能去掉 `--timings` 重跑；PLAN-1385 的 `1385-g04/verify` 即因此不计入通过执行。
+- **关闭条件**：`summarize` 改用检查行既有字段（例如 `execution_key` 的 suite 段），并补一条含 `case` 组的 `--timings` 回归。owner 为 `scripts/fixed-tests.py` 与 `fixed_cost.py` 的维护者（PLAN-1393 固定组平台审计线）。
+- **来源**：PLAN-1385 `1385-g04` 的 `union.err`；本案未改动 `scripts/`。

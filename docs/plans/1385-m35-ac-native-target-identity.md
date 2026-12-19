@@ -1,16 +1,16 @@
 ---
 plan_id: PLAN-1385
-status: execution_done
+status: reviewed
 feature_name: M3.5 S3a · AC Native 目标、ABI 与缓存隔离
 author: [Codex]
 created_at: 2026-12-17
 updated_at: 2026-12-19
 plan_revision: 1
-supersedes_spec_components: []
+supersedes_spec_components: [docs/specs/auto-ac/linux-native-platform.md, docs/specs/auto-ac/language-native-lane.md]
 new_spec_components: []
-touched_goals: []
+touched_goals: [v06-m35-s3a, ac-native-target-identity]
 affects: [auto-ac, auto-test-case]
-current_step: 5
+current_step: 6
 total_steps: 7
 ---
 
@@ -124,7 +124,7 @@ Windows 冻结组验 `ace-native`、`case-ac-language-parity`。x86-64 Linux 的
 - [x] T-03 · work · 接 T-02，核发射前拒绝和 ISA 特性选择，不调用错误支持对象（V-02、05，AC-02）。
 - [x] T-04 · work · 接 T-02，补冷暖键、原件与错误副本的 A/B/A 验证（V-03、04，AC-03）。
 - [x] T-05 · work · 接 T-03、04，核原平台及原生构建结果，交 S3b 与 S4（V-01～05，AC-01～03）。
-- [ ] T-06 · review · 接 T-01～05。独立复核 AC-01～04、从输入到真实消费者的证据、反控、平台排除、警告与遗漏。失败退回对应工作项，记录复审提交和 SD 结论。
+- [x] T-06 · review · 接 T-01～05。独立复核 AC-01～04、从输入到真实消费者的证据、反控、平台排除、警告与遗漏。失败退回对应工作项，记录复审提交和 SD 结论。
 - [ ] T-07 · merge · 接 T-06。按 AC-05 验冻结并集、核合入身份及下游接收，沉淀规范、修归档链接、对账材料和受保护工作树，按本仓守卫与批量台账办理。
 
 ## 9. 复审记录
@@ -296,6 +296,14 @@ Windows 冻结组验 `ace-native`、`case-ac-language-parity`。x86-64 Linux 的
 - **与上方证据的关系**　T-05 的 `1385-g04`、`1385-g05` 是 `34dd18d8d1` 上的工作证据；本节的 `1385-g06`、`1385-g07` 是再变基后的终证据，独立复审与合并门（AC-05）以此为据。
 
 2026-12-19 · stage: work · PLAN-1385 r1 · outcome: work-owned AC pass（T-01～T-05 完成；终证据为 HEAD `098d591ca6` 上的 `1385-g06`、`1385-g07`）· next: review（T-06，独立终审 AC-01～04 与 SD-01/02；AC-05 归 T-07）。
+
+### 2026-12-19 · stage: review
+
+2026-12-19 · stage: review · PLAN-1385 r1 · review_scope: final · outcome: pass · next: merge（T-07，AC-05）· reviewer `reviewer-1385`（独立子代理，全新上下文，只读）· 正式记录 [Review](../reviews/plan-1385.md)，reviewed_commit `e34dfe7721b0181286c525e45f16286cb9089cb4`（专树干净；基面 = master `a69ade3681`；终证据 `1385-g06`/`1385-g07` 产生于 `098d591ca6`，四提交经 range-diff 相同、树仅差计划文件）。
+
+- AC-01～AC-04 独立确认：host 误用零命中、`MnOsTarget` 封闭二值、八个守卫逐个建立“删之必红”归因。复审亲自重放 16 条日常用例（最慢 0.209s）与 2 条显式重放（0.093s、0.199s）全绿，并从原始 JSON 重算 `1385-g07`（`gate_passed=true`，清单 SHA-256 `107faf27…5f784`、`verify/results.json` SHA-256 `f4f5bc23…04e5`），与本文记载逐项一致。
+- 无阻断发现。N-01～N-04 非阻断：N-01 规范 SD-01 里 `is_elf()` 的“全仓零调用”已在复审提交之上以仅文档提交 `35acb2c17c` 改为“产品代码零调用”；N-02 本文 T-05 的 rustfmt 计数是变基前基面的值，最终基面上基线自身为 `console.rs` 9、`linux_lang.rs` 10、`emit.rs` 2，本案零新增格式差异；N-03 Linux 腿为裁定排除、归专用 Linux 环境；N-04 D-1385-01、D-1385-02 转 `KNOWN-DEBT-AND-RISKS.md`。
+- SD-01、SD-02 成立；`supersedes_spec_components`、`new_spec_components`、`touched_goals` 三项已按复审建议写入 frontmatter。AC-05 归 T-07。
 
 ## 10. 待澄清事项
 
