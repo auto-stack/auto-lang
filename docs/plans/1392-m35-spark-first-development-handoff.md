@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1392
-status: drafting
+status: executing
 feature_name: M3.5 D0 · Spark First 主机分工与跨机交接
 author: [Codex]
 created_at: 2026-12-19
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case]
-current_step: 0
+current_step: 1
 total_steps: 7
 ---
 
@@ -111,7 +111,7 @@ Windows 用独立的已登记 `$P`，在 Windows 验证树执行 `cargo t ace-sy
 
 预定 `plan-1392-dev`，一案一实施树，复用已有获准树。禁止目录链接。另一端只验冻结候选。任务系统如有沿用以下 ID，逐项记录执行人、采用提交和证据。实施、独立复审、合入依次交接。
 
-- [ ] T-01 · work · 复核 1379/1380、指南、现有组和机器身份，填五例分工（V-01，AC-01）。
+- [x] T-01 · work · 复核 1379/1380、指南、现有组和机器身份，填五例分工（V-01，AC-01）。
 - [ ] T-02 · work · 接 T-01。冻结请求、回执及反例，先交 1393、1396 字段；核清单与身份（V-02，AC-02）。
 - [ ] T-03 · work · 接 T-02。在 Spark 取真实结果，Windows 负责人在同一候选独立执行并交回执（V-03，AC-02）。
 - [ ] T-04 · work · 接 T-03。逐一验证错误副本和中断重试，整理可信判据（V-04，AC-03）。
@@ -122,6 +122,50 @@ Windows 用独立的已登记 `$P`，在 Windows 验证树执行 `cargo t ace-sy
 ## 9. 复审记录
 
 2026-12-19 · stage: new · PLAN-1392 r1 · outcome: pass · next: work（T-01）。依据用户批准的 Spark First 分工及本案 §4～8 立项。仅完成静态规划核查。产品实测、跨机交接和独立复审均待执行。
+
+2026-12-19 · stage: work (Spark side complete; blocked on real Windows sign-off) · host: DGX Spark (`Linux 6.11.0-1014-nvidia aarch64`, Ubuntu 24.04.3 LTS, 20 CPU, page 4096, `rustc 1.100.1 (20ddd0171 2026-11-25)` `aarch64-unknown-linux-gnu`, `cargo 1.100.1`, `cargo-nextest 0.9.154`, `Python 3.12.3`, `git 2.43.0`) · frozen cross-host candidate: `4998286250ebd2013189776e789753e58f43488e` (`origin/master`, `auto-down@48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9`) · branch: `plan-1392-dev` @ `65e2d4cc39bd2b4b2a9e5add49e0ee3cf7e46e5e` (based on `master@868eda2c25dca1b89eb7c36fbb6a92e998f5d578`, touches only `docs/guides/m35-spark-execution.md` §8.1～§8.3, 211 insertions, 0 symlinks, 0 path/secret leaks) · worktree: `/home/zpm/github/.wt/lang-1392/auto-lang` · scope: `/home/zpm/github/plan-artifacts/plan-1392/1392-r01/` · outcome: **T-01 PASS (AC-01)**; T-02/T-03/T-05 Spark 侧证据与全部负控已就绪（含跨 OS 确定性清单与每组 `expected.per_group` 升级），**因 Windows x64 MSVC 不可达，T-02～T-07 保持未勾选待 Windows 负责人实跑回签**（未合入、未归档、保留工作树与材料）：
+- **关键摘要（候选 `4998286250ebd2013189776e789753e58f43488e`）**：
+  - `Cargo.lock`: `f5eecabe5c8764389f3123f00075d90bfb179ea9ad05818eb841aaf3ba2024c1`（测试前后一致）
+  - `scripts/test-groups.toml` (`config_sha256`): `d7fd81e698a39e6c57a9ea58075ad8491e08a13eff0851ec574ea204a0390d10`（`--list` 174 行 = 1 set `ace` + 173 groups）
+  - `scripts/fixed-tests.py`: `b8f680ed4ce655dfb30f6670b70427a77cc0d857d57b47686c20915769db263c`
+  - `.config/nextest-full.toml`: `cb50ef4c34186076d80b555196e3b4d447f66c20075d2cf21e8a6a574cfc9705`
+  - `.cargo/config.toml`: `d68fcc3fc6f5ce4c38067544ef52706ddefbf7682dc41ccbbeea27ff094024e4`
+  - `.gitattributes`: `9d2f99ebeccb5f27be629595f3b7a4615ffa53f95130bcfb983d8b51cbbb1889`
+  - `scripts/test-governance/toolchains.json`: `1ff16dd1b5fd57cf29962c01129cb5fc41672f26842fb4918c499e1fc2949b87`
+  - `handoff/input-manifest.json` (`m35-input-manifest/1`, 59 files, 跨 OS 无关 `git-blob-raw-bytes`, 工作树/行尾诊断单存 `handoff/worktree-check.json`): `inputs_sha256 = 224796c58e0b15e3dfc9dad4fead6af19225c1919b4622a77c3480cac4120e2c`（旧含 `eol_attr`/`worktree_matches_blob` 版本 `ddfb0c1d...` 已废除）
+  - `handoff/request.json` (`m35-win-request/1`, `request_id = 1392-r01`, `groups = ["ace-syntax"]`, `expected.per_group.ace-syntax`, `target = x86_64-pc-windows-msvc`): `request_sha256 = 39451fc710d1e39d698b8da5c4f4029817cbc0a3c800365db51c637f721e5f0b`（旧扁平 `expected` 版本 `781d5c3e...` 已废除）
+- **Spark 实跑 `ace-syntax`（`4998286250ebd2013189776e789753e58f43488e`，干净工作树）**：
+  - `cargo t ace-syntax --prepare-only --out "$P/spark-prep"`: exit `0`（`host = {system: Linux, machine: aarch64, rustc_host: aarch64-unknown-linux-gnu}`）
+  - `cargo t ace-syntax --run-prepared "$P/spark-prep/prepared.json" --out "$P/spark-syntax"`: exit `0`，`gate_passed = true`，`selected = 175`、`executed = 175`、`passed = 175`、`failed = 0`、`skipped = 0`、`not_run = 0`、`excluded = 0`、`errors = []`，driver `2.553s`
+  - `test_set_sha256`: `2418aece5b058e9501066956957ad3777a24cbf3bc69e8aaa5cb485f015e9f05`
+  - `spark-syntax/results.json` (`evidence_sha256`): `e297a215826e04c3dc83cc0d48409f50150273f58f1e87f05863b1308731a041`
+- **独立校验与反控（`$P/d0_handoff_verify.py` + `$P/run_controls.py`，39/39 + `sha256sum -c` + 指南重建代码 `cmp` 全过；零修改 `scripts/fixed-tests.py` / `scripts/test-groups.toml` / 未提前实现 D6）**：
+  - **V-01（PASS）**：完整 12 列+例外/迁回列的五类场景 `dispatch-5-scenarios.json` 通过；去掉 Win32 `exception_reason`、去掉纯词法 Windows 回签时点、将 UI IME/剪贴板误路由至 `auto-lang` 全部拒绝（rc=1）。
+  - **V-02（Spark 侧 PASS，待 Windows 双机对齐）**：59 文件 `input-manifest.json` 两次重建逐字节一致；直接从指南 §8.3 提取的独立 Python 3 片段重建至 `rebuilt-manifest.json` 后 `cmp` exit `0`（`224796c5...`）；`request.json` 通过校验及 `sha256sum -c`；篡改清单夹具摘要（独立摘要与 git blob 校验）、清单夹带 OS 字段（`worktree_matches_blob`）、`expected.per_group` 键不匹配、请求重复键、未声明 `command` 字段、禁用组别名 `all` 全部拒绝。
+  - **V-03（Spark 侧 PASS，待 Windows 真实回执）**：Spark `ace-syntax` 175/175 真跑通过；以 `select.json`（`--select-only`）充当 `--raw-results` 被拒（`empty results[]`）。
+  - **V-04（PASS）**：基于 `controlled-baseline-result.json`（**显式标记 `SYNTHETIC_V04_FIXTURE_NOT_REAL_WINDOWS`，仅作反控夹具，绝非真实 Windows 回签**），11 项单变异负控（改 `request_id`、同 ID 异内容、改 `revision`、改 `groups`、改 `request_sha256`、改 `counts`、空执行、缺报告、`--select-only` 充报告、重复键、未声明 `shell` 字段）全部拒绝（rc=1），未改原件重验仍 PASS。
+  - **V-05（Spark 侧 PASS，待 Windows 对端复核）**：`NOT_RUN`（`exit_code=null`）默认拒签 PASS、`--allow-non-pass` 通过；`NOT_RUN` 带 `exit_code=0` 即使 `--allow-non-pass` 仍拒；`BLOCKED`（`exit_code=null`）正确区分；重试链 `attempt=2` + `retry_of=1392-r01` + `previous_attempts` 通过，缺失 `previous_attempts` 被拒。字段已与 `PLAN-1393`（D1）、`PLAN-1396`（D6）核对一致。
+- **外部阻塞（未宣称完成）**：按本案 §4 与 Design 83 §1.1，C 通道仅通 Spark → Aunix，Windows 无反向命令入口；在 Windows 负责人回传真实 `m35-win-result/1` 回执及原始 `results.json` 前，**V-02/V-03/V-05 双机闭环、T-02～T-07 及 AC-02～AC-05 均保留待验**。
+- **待 Windows 负责人执行的交接命令（PowerShell 7，禁止运行 Linux/WSL 用例）**：
+  ```powershell
+  # 1. 在干净验证树核候选提交 4998286250ebd2013189776e789753e58f43488e
+  git rev-parse HEAD
+  git status --porcelain
+  rustc -vV
+  # 2. 用指南 §8.3 独立重建清单并核对 input-manifest.json 与 request.json 原始字节摘要
+  # 预期 inputs_sha256:  224796c58e0b15e3dfc9dad4fead6af19225c1919b4622a77c3480cac4120e2c
+  # 预期 request_sha256: 39451fc710d1e39d698b8da5c4f4029817cbc0a3c800365db51c637f721e5f0b
+  Get-FileHash -Algorithm SHA256 "$P/handoff/input-manifest.json", "$P/handoff/request.json"
+  # 3. 准备并执行单组 ace-syntax，保存 $LASTEXITCODE 与 results.json 摘要
+  python -B scripts/fixed-tests.py ace-syntax --select-only > "$P/select.json"
+  cargo t ace-syntax --prepare-only --out "$P/win-prep"
+  if ($LASTEXITCODE -ne 0) { throw "prepare failed: $LASTEXITCODE" }
+  cargo t ace-syntax --run-prepared "$P/win-prep/prepared.json" --out "$P/win-syntax"
+  $winRc = $LASTEXITCODE
+  "$winRc" | Set-Content "$P/win-syntax.rc"
+  Get-FileHash -Algorithm SHA256 "$P/win-syntax/results.json"
+  ```
+  完成后按 `docs/guides/m35-spark-execution.md` §8.2 组装真实 `result.json` 并连同 `win-syntax/results.json` 回传 Spark，再由 Spark 复核、启动 T-06 独立复审与 T-07 合入归档。
 
 ## 10. 待澄清事项
 
