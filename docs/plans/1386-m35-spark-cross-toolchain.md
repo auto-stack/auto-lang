@@ -4,13 +4,13 @@ status: executing
 feature_name: M3.5 X1 · Spark 到 x86-64 的 Rust、C 和 C++ 工具链
 author: [Codex]
 created_at: 2026-12-18
-updated_at: 2026-12-18
+updated_at: 2026-12-19
 plan_revision: 1
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case]
-current_step: 4
+current_step: 5
 total_steps: 7
 ---
 
@@ -124,7 +124,7 @@ run_m35 elf readelf -hW -lW -dW --version-info "$P/probe/bin/mixed"
 - [x] T-02 · work · 接 T-01。实现 configure、verify、环境函数和专测。跑 V-01、V-02，达到 AC-01 后交首个可调用版本。
 - [x] T-03 · work · 接 T-02。生成四样本和产物清单，取实际编译与链接记录，完成 V-03 的正控。
 - [x] T-04 · work · 接 T-03。加错对象、错摘要、缺库、缓存变体和搬迁测试，核 V-03、V-04、V-06 与 AC-02。
-- [ ] T-05 · work · 接 T-04。与 X2 共预约 Aunix 窗口，跑 V-05、V-06，核 AC-03，回填重建步骤和消费者反馈。
+- [x] T-05 · work · 接 T-04。与 X2 共预约 Aunix 窗口，跑 V-05、V-06，核 AC-03，回填重建步骤和消费者反馈。
 - [ ] T-06 · review · 接 T-01～T-05。独立复核 AC-01、AC-02、AC-03、AC-04、从输入到真实消费者的证据、反控、平台排除、警告与遗漏。失败退回对应工作项，记录复审提交和 SD 结论。
 - [ ] T-07 · merge · 接 T-06。按 AC-05 验冻结并集、核合入身份及下游接收，沉淀规范、修归档链接、对账材料和受保护工作树，按本仓守卫与批量台账办理。
 
@@ -160,6 +160,17 @@ run_m35 elf readelf -hW -lW -dW --version-info "$P/probe/bin/mixed"
   - `python3 -B -m unittest discover -s scripts -p 'test_aunix_cross.py' -v`: **14/14 PASS** (`1.059s`).
   - `cargo t infra-fixed`: **132/132 PASS** (`gate_passed: True`, `0` skipped, `0` failed, `4.708s` driver).
 - **Remaining blocker**: T-05 / V-05 / AC-03 requires running the 4 `probe-v19` binaries + `probe-v20/bin/mixed` on reachable Aunix (`192.168.29.131:22`).
+
+2026-12-19 · stage: work (T-05 / V-05 / V-06 / AC-03 **PASS** on live Aunix via C tunnel) · host: DGX Spark (`aarch64`) → Aunix (`visus`, `Linux x86_64`, `/nix/store/rig5byqhf47sgywip89qxqxb13adjyc5-nixos-system-nixos-26.05.19800101.dirty`, `glibc 2.42`, C tunnel `127.0.0.1:22022` `stricthostkeychecking true`) · branch: `plan-1386-dev` @ `605efd4a2935e52b15124034e00c16527f48e80d` · Spark scope: `/home/zpm/github/plan-artifacts/plan-1386/1386-r03/` · Aunix scope: `~/plan-artifacts/plan-1386/auto-lang/r03-*/` · outcome: **AC-01 / AC-02 / AC-03 PASS** (T-01～T-05 complete; T-06 review & T-07 merge remain open):
+- **V-05 实机执行（`run_aunix_v05.sh`，按执行指南 §6 C 逐件 `rsync` → `sha256sum -c` → `mv -T incoming accepted` → `ldd` + `timeout 30` → `scp` 回收）**：
+  - `v19-c`: `sha256=58276f7d0324c24e608eea3646a7b2f86c92bd316d7738f47a563139e2efc88e`, `rc=0`, `stdout=c=42`, empty stderr, `libc.so.6` / `ld-linux-x86-64.so.2` resolved to `/nix/store/fsd4vbp9zjd9iaicq2fb9lpc1h5j973y-glibc-2.42-100/`.
+  - `v19-cpp`: `sha256=5488985f77ff9e43664f48be5fb30fb9523776d2c65e41f1399e14f9f97185bd`, `rc=0`, `stdout=cpp=42`, empty stderr, glibc 2.42-100.
+  - `v19-rust`: `sha256=3cd78b26438d588d8e0737a3db45665411f74a1a55e26646c272e2eb0c21ac30`, `rc=0`, `stdout=rust=42`, empty stderr, glibc 2.42-100.
+  - `v19-mixed`: `sha256=9d3f4955a5ea0b2a231e4a39acd71e499065d0d83b9f88e91b4a338c80709ea1`, `rc=0`, `stdout=mixed=42`, empty stderr, glibc 2.42-100.
+  - `v20-mixed`: `sha256=ca7a1b0a62fc5df3f100196bb7b70e6d71dc285725712983a560e372e53ade1f`, `rc=0`, `stdout=mixed=43`, empty stderr, glibc 2.42-100.
+  - **V-05 篡改负控 `v19-bad-sha`**（副本追加 `\x00`，`tampered_sha=564a2b2de6ec86e8ead75153b8f5e3c0cb453acb7c5a6d66b9cdc264ba43b5c1`）：Aunix 执行前 `sha256sum -c` 返回 `rc=1`（`incoming/probe: FAILED`），`accepted=absent`、`exec_rc=absent`（零执行）。
+- **V-06 兼容性与稳定指纹**：`git diff --stat "$(git merge-base master HEAD)..HEAD"` 仅含 `scripts/aunix_cross.py` 与 `scripts/test_aunix_cross.py`（`1576` 行新增，旧 `prepare_ace_linux.py` / `ace_linux_suite.py` 未触动）；`aunix_cross.py verify` 通过且语义指纹保持 `a605934d470ff7bd857a610c0b740f395f6de2e5f99a6e43b0cab7587f53c6c8`。
+- **材料留存**：保留 `1386-r02`、`1386-r03` 及 Aunix `~/plan-artifacts/plan-1386/auto-lang/r03-*` 供 T-06 复审与下游 X2（UI-264）消费；不提前清理。
 
 ## 10. 待澄清事项
 
