@@ -109,3 +109,8 @@ path = "tests/spark_platform_io_1382.rs"
 name = "plan1398_dynamic_scalar"
 path = "tests/plan1398_dynamic_scalar.rs"
 required-features = ["test-toolchain"]
+
+[[test]]
+name = "plan1403_aggregate"
+path = "tests/plan1403_aggregate.rs"
+required-features = ["test-toolchain"]
