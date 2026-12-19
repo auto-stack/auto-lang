@@ -106,7 +106,7 @@ def prepare_language(row, src, cell, root, tag):
         req = dict(common, recipe=row['recipe'], virtual_path=row['virtual_path'], project=project,
                    foreign=foreign, workdir=str(cell / 'link'), out_elf=str(product), lang_nonce=nonce,
                    text_lib_linux=str(LIB / 'libac_text_runtime.a'),
-                   collections_lib_linux=str(LIB / 'libac_collections_runtime.a'),
+                   collections_lib_linux=str(LIB / 'libace_collections_runtime.a'),
                    sched_lib_linux=str(LIB / 'libac_sched_runtime.a'))
         res = json.loads(command([EXAMPLES / 'ace-linux-ac-lang', '--aarch64'], cell, req)[1])
         if res['status'] != 'ready':
@@ -251,7 +251,7 @@ def stdlib(root):
     work.mkdir()
     (root / 'stdlib').mkdir()
     command([EXAMPLES / 'ace-linux-stdlib-prep', '--aarch64', '--spec', root / 'spec.json',
-             '--out', root, '--work', work, '--collections-lib', LIB / 'libac_collections_runtime.a'], root)
+             '--out', root, '--work', work, '--collections-lib', LIB / 'libace_collections_runtime.a'], root)
     rows = json.loads((work / 'stdlib-prep-manifest.json').read_bytes())['rows']
     expected = [(c, b) for c in spec['cases'] for b in c['backends']]
     for row, (case, backend) in zip(rows, expected, strict=True):
@@ -296,7 +296,7 @@ def main():
     else:
         tools.extend([BIN / 'auto-case', BIN / 'a2x-worker', EXAMPLES / 'ace-linux-ac-lang'])
     hashes = {str(t.relative_to(ROOT)): check_elf(t) for t in tools}
-    hashes.update({p.name: sha256(p) for p in LIB.glob('libac_*_runtime.a')})
+    hashes.update({p.name: sha256(p) for p in [LIB / name for name in ('libace_collections_runtime.a', 'libac_text_runtime.a', 'libac_sched_runtime.a')]})
     root.mkdir(parents=True)
     shutil.copy2(BIN / 'av-worker', root / 'av-worker')
     write(root / 'host.json', dict(host=platform.uname(), tools=hashes, lock=sha256(ROOT / 'Cargo.lock'),
