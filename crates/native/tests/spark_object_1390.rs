@@ -157,11 +157,12 @@ fn explicit_isa_and_stage_guards() {
     ));
     ARM.require(TargetStage::Objects).unwrap();
     ARM.require(TargetStage::Executable).unwrap();
-    {
-        let stage = TargetStage::Runtime;
-        let err = ARM.require(stage).unwrap_err().to_string();
-        assert!(err.contains(ARM.triple()) && err.contains(stage.handoff().0));
-    }
+    ARM.require(TargetStage::Runtime).unwrap();
+    // Stage delivery does not authorize a missing staticlib.
+    assert!(matches!(
+        ARM.require_runtime_library(std::path::Path::new("")),
+        Err(MnError::Infra(message)) if message.contains("PREPARATION_REQUIRED")
+    ));
 }
 
 #[test]
