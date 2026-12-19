@@ -105,9 +105,11 @@ handle 与同步 per-call callback 接到双真实消费者（native/A2C）。�
   `async_done_trampoline`。trampoline 先取出登记 ID，再用 `ports.complete` 对迟到
   值记录 `LateDropped`；不写结果、不唤醒已经离开的等待方。trampoline 是最后一次
   外部访问，完成端口记录终态后回收该 port 记录，避免长生命周期会话中的已释放
-  tombstone 无限累积。只有干净提交拒绝
-  （provider 返回非零且未受理）由调用方 `cancel_async_wait`/`retire` 立即回收
-  登记与 port；已受理后的失败/取消不得提前移除登记表项。
+  tombstone 无限累积。宿主调用未成功返回或 provider
+  明确拒绝提交（非零）时，调用方用 `reject_async_submit` 统一撤销登记、取消并
+  回收普通端口。返回零且导出 panic 标志时，调用方报告失败，仍须按已受理
+  保留取消标志到最后一次回调。提供方未受理时必须返回非零，受理后必须完成
+  回调。未完成的登记继续计入容量上限，不能把取消误作外部访问终止。
 - **AC 直接 PE（`ace-native` 生成 `ace_async_port_*` + `collections-runtime` Win64
   SRWLOCK/CV，256 槽）**：`ace_async_port_cancel`/`wait` 超时把槽置 `CANCELLED`、
   置 cancel flag；`wait(..., 15ms)` 返回 `-2147483641`。槽在外部迟到

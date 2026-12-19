@@ -3521,30 +3521,32 @@ impl ForeignStubTable {
 
             self.run_bytes = total;
             self.callee_count += 1;
-            let submit_bits = match submit_res {
-                Ok(b) => b,
+            let submit_status = match submit_res {
+                Ok(DynRetBits::Gp(v)) => v as i32,
+                Ok(_) => unreachable!("async submit always requests a GP result"),
                 Err(e) => {
-                    waiter.cancel_flag.store(1, std::sync::atomic::Ordering::SeqCst);
-                    cancel_async_wait(slot_id, &ports, port);
+                    // Host invocation failed before a successful ABI return.
+                    reject_async_submit(slot_id, &ports, port, &waiter);
                     return Err(e);
                 }
             };
             if self.take_panic_flag() {
-                waiter.cancel_flag.store(1, std::sync::atomic::Ordering::SeqCst);
-                cancel_async_wait(slot_id, &ports, port);
+                if submit_status == 0 {
+                    // Do not infer from a panic flag that the provider gave up
+                    // its raw cancel pointer. An accepted worker owns the last
+                    // access until its completion, just as for a timeout.
+                    waiter.cancel_flag.store(1, std::sync::atomic::Ordering::SeqCst);
+                    ports.cancel(port);
+                } else {
+                    reject_async_submit(slot_id, &ports, port, &waiter);
+                }
                 self.rejected_count += 1;
                 return Err(ForeignExecError::Panic(
                     "provider panic raised the exported flag (in-unit catch)".into(),
                 ));
             }
-            let submit_status = match submit_bits {
-                DynRetBits::Gp(v) => v as i32,
-                _ => 0,
-            };
             let (done_status, done_val) = if submit_status != 0 {
-                waiter.cancel_flag.store(1, std::sync::atomic::Ordering::SeqCst);
-                cancel_async_wait(slot_id, &ports, port);
-                ports.retire(port);
+                reject_async_submit(slot_id, &ports, port, &waiter);
                 (submit_status, 0i64)
             } else {
                 let mut guard = waiter.result.lock().expect("async wait mutex");
@@ -4558,21 +4560,27 @@ fn register_async_wait(
 }
 
 #[cfg(test)]
-fn async_wait_registry_len() -> usize {
+fn async_wait_registry_len(ports: &std::sync::Arc<CompletionPorts>) -> usize {
     async_wait_registry()
         .lock()
         .expect("async wait registry")
         .slots
-        .len()
+        .values()
+        .filter(|entry| std::sync::Arc::ptr_eq(&entry.ports, ports))
+        .count()
 }
 
-fn cancel_async_wait(slot_id: u64, ports: &CompletionPorts, port: u64) {
+/// Only for an unaccepted submission. There is no external completion
+/// left to retire this ordinary port after its cancellation.
+fn reject_async_submit(slot_id: u64, ports: &CompletionPorts, port: u64, waiter: &AsyncWaitState) {
+    waiter.cancel_flag.store(1, std::sync::atomic::Ordering::SeqCst);
     async_wait_registry()
         .lock()
         .expect("async wait registry")
         .slots
         .remove(&slot_id);
     ports.cancel(port);
+    ports.retire(port);
 }
 
 unsafe extern "C" fn async_done_trampoline(ctx: u64, status: i32, value: i64) {
@@ -7915,6 +7923,8 @@ mod tests {
             0
         }
 
+        static SUBMIT_PANIC: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        static LATE_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         extern "C" fn async_worker(
             val: i32,
             delay_ms: i32,
@@ -7922,6 +7932,15 @@ mod tests {
             ctx: u64,
             cancel_ptr: *const u8,
         ) -> i32 {
+            if val == -1 || val == -2 {
+                SUBMIT_PANIC.store(1, Ordering::SeqCst);
+                if val == -2 {
+                    // Successful submission, but the export also reported a panic.
+                    LATE_ID.store(ctx, Ordering::SeqCst);
+                    return 0;
+                }
+                return 7;
+            }
             let cancel_addr = cancel_ptr as usize;
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(delay_ms.max(0) as u64));
@@ -8126,6 +8145,32 @@ mod tests {
         assert_eq!(disp_err, ForeignDispatch::Fallible(-7, 0));
         assert!(muts_err.is_empty());
 
+        let ports = table.completion_ports.clone();
+        table.set_panic_flag(SUBMIT_PANIC.as_ptr());
+        let base_ports = ports.live_port_count();
+        let base_slots = async_wait_registry_len(&ports);
+        for val in [-1, -2].into_iter().cycle().take(64) {
+            let failed = table.dispatch_dynamic_with_muts(
+                decl_async,
+                &[DynamicArg::I32(val), DynamicArg::I32(0)],
+                &cancel,
+            );
+            assert!(matches!(failed, Err(ForeignExecError::Panic(_))));
+            if val == -2 {
+                let id = LATE_ID.swap(0, Ordering::SeqCst);
+                let waiter = {
+                    let reg = async_wait_registry().lock().unwrap();
+                    Arc::downgrade(&reg.slots.get(&id).expect("accepted flag still pinned").waiter)
+                };
+                assert_eq!(waiter.upgrade().unwrap().cancel_flag.load(Ordering::Acquire), 1);
+                unsafe { async_done_trampoline(id, 0, 11) };
+                assert!(waiter.upgrade().is_none());
+                unsafe { async_done_trampoline(id, 0, 12) };
+            }
+            assert_eq!(ports.live_port_count(), base_ports);
+            assert_eq!(async_wait_registry_len(&ports), base_slots);
+        }
+        // The same table must still deliver a later ordinary call.
         let (disp_async, _) = table
             .dispatch_dynamic_with_muts(
                 decl_async,
@@ -8135,7 +8180,6 @@ mod tests {
             .unwrap();
         assert_eq!(disp_async, ForeignDispatch::PureI32(42));
 
-        let ports = table.completion_ports.clone();
         ports.enable_observation();
         let waiter_cancel = Arc::new(crate::av::CancelFlag::new(false));
         let trigger = waiter_cancel.clone();
@@ -8169,12 +8213,12 @@ mod tests {
     fn async_wait_cancel_flag_survives_cancel_until_late_completion() {
         use std::sync::{atomic::Ordering, Arc};
 
-        let base_len = async_wait_registry_len();
         let ports = Arc::new(CompletionPorts::new(1));
+        let base_len = async_wait_registry_len(&ports);
         ports.enable_observation();
         let base_ports = ports.live_port_count();
         let (slot_id, port, waiter) = register_async_wait(&ports, "p1311.async.op").unwrap();
-        assert_eq!(async_wait_registry_len(), base_len + 1);
+        assert_eq!(async_wait_registry_len(&ports), base_len + 1);
         assert_eq!(ports.live_port_count(), base_ports + 1);
         let cancel_ptr = (&waiter.cancel_flag as *const std::sync::atomic::AtomicU8) as usize;
 
@@ -8185,7 +8229,7 @@ mod tests {
         drop(waiter);
 
         // Slot remains registered until worker fires `async_done_trampoline`.
-        assert_eq!(async_wait_registry_len(), base_len + 1);
+        assert_eq!(async_wait_registry_len(&ports), base_len + 1);
         assert_eq!(
             ports.live_port_count(),
             base_ports + 1,
@@ -8196,7 +8240,7 @@ mod tests {
         assert_eq!(observed, 1);
 
         unsafe { async_done_trampoline(slot_id, 0, 777) };
-        assert_eq!(async_wait_registry_len(), base_len);
+        assert_eq!(async_wait_registry_len(&ports), base_len);
         assert_eq!(
             ports.live_port_count(),
             base_ports,
@@ -8215,22 +8259,20 @@ mod tests {
     fn async_wait_submit_rejection_releases_registry_and_port_once() {
         use std::sync::Arc;
 
-        let base_len = async_wait_registry_len();
         let ports = Arc::new(CompletionPorts::new(1));
+        let base_len = async_wait_registry_len(&ports);
         ports.enable_observation();
         let base_ports = ports.live_port_count();
         let (slot_id, port, waiter) = register_async_wait(&ports, "p1374.async.reject").unwrap();
-        assert_eq!(async_wait_registry_len(), base_len + 1);
+        assert_eq!(async_wait_registry_len(&ports), base_len + 1);
         assert_eq!(ports.live_port_count(), base_ports + 1);
 
         // A clean submit rejection transfers no callback context to the
         // provider, so the caller owns both the registry entry and the port.
-        waiter
-            .cancel_flag
-            .store(1, std::sync::atomic::Ordering::SeqCst);
-        cancel_async_wait(slot_id, &ports, port);
-        ports.retire(port);
-        assert_eq!(async_wait_registry_len(), base_len);
+        reject_async_submit(slot_id, &ports, port, &waiter);
+        assert_eq!(waiter.cancel_flag.load(std::sync::atomic::Ordering::Acquire), 1);
+        unsafe { async_done_trampoline(slot_id, 0, 777) };
+        assert_eq!(async_wait_registry_len(&ports), base_len);
         assert_eq!(ports.live_port_count(), base_ports);
         assert_eq!(
             ports.take_events(),
