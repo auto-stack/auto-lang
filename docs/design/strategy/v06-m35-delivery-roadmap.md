@@ -96,7 +96,7 @@
 | 代号与正式计划 | 可立即开展的工作 | 实施前置、交付与下一项 |
 |---|---|---|
 | <a id="s2b"></a>S2b · [UI-272 受检 AV 独立窗口与 RQHost](../../../../auto-ui/docs/plans/archive/272-m35-spark-av-window-and-rqhost.md) | ✅ 已归档（2026-12-19，合入 `auto-ui` `1200e7b7`） | 新增 `auto-ui-tool rqhost [--pipe]`、修复单文件 `bind` 快捷键与 TTC 字体哈希去重（首帧 `~10.3s`→`2.719s`）；Spark X11 独立窗/RQ 双模式键鼠、双实例、`HostLost` EOF 与 Gen 2 关窗全绿，交 `UI-271` 复用 |
-| <a id="s2c"></a>S2c · [UI-271 ARM64 A2R 开发整包](../../../../auto-ui/docs/plans/271-m35-spark-a2r-native-package.md) | 核 UI-251 的 x86 绑定，和 UI-265 锁定共享入口 | 接 1383、开发特性和明确的 AArch64 包身份。验证独立启动、只读、错包与恢复，RQ 接 UI-272 的宿主。保留原系统安装入口。交 S2d |
+| <a id="s2c"></a>S2c · [UI-271 ARM64 A2R 开发整包](../../../../auto-ui/docs/plans/archive/271-m35-spark-a2r-native-package.md) | ✅ 已归档（2026-12-19，合入 `auto-ui` `bb2be5ac`） | 新增 `PackageTarget`（`spark-arm64-dev`）、`ElfAarch64` PIE/`PT_INTERP` 校验、Linux RQ 防递归、三阶段原子回滚与 `launch-dev`；`plan251` 3/3、`plan271` 4/4、只读包 Spark X11 `independent`/`rq` 真窗 `0→1→2`、重开 `0`、`HostLost` `0.008s` 均通过 |
 | <a id="s3b"></a>S3b · [Lang-1390 AC 对象与重定位](../../plans/1390-m35-ac-aarch64-object-emission.md) | 核 Cranelift 特性、最小样本与对象缓存限制 | 接 Windows 主办的 1385，验受检 AArch64 对象、跨单元导入和缓存，交 1391。仅生成对象不能签可执行 |
 | <a id="s3c"></a>S3c · [Lang-1391 AC 启动与 ELF](../../plans/1391-m35-ac-aarch64-startup-and-elf.md) | 核旧 x86 支持对象和 Spark 上可用的 GNU 风格链接器 | 接 1390 的目标对象和 1382 的平台资料，Spark 实跑 Hello、双流、宽退出和陷阱，交 S3d |
 
