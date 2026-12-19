@@ -60,6 +60,13 @@ AC-01 work · V-01 列表值读写、标量转换与参数正确，原非列表�
 
 ## 9. 复审记录
 
+stage: merge · frozen gate blocked · 复审后主检出 6be645532，专树守卫清，range-diff 3c9ad6f85→a8c60aa60、fb23f4563→d57a491e1、21802573a→832185d2c、feeaa232c→945b78f5e 四项等价，规范待交付 48c40fb2b01e85f370b056de704ac70d54f26303。crates、锁与审查版一致。AC-04 仍未签，未把 Windows 失败改成跳过。
+
+- V-03 全机核空档，5 jobs，NEXTEST_TEST_THREADS=4。cargo t ace-a2x --select-only 首次因外置 CARGO_TARGET_DIR 被驱动拒绝 0.254s，清除覆盖后选择 0.291s。--prepare-only --debug-tools 全命令 107.496s，驱动 107.351s，prepared.json SHA256 7ea653884796d9af41cfb6e2716b9e8e0b2d6f8969a69075fac1fc812e14d326。--run-prepared 同组全量首次 56.027s，589 过、74 失败。
+- 增补 cargo build --locked --offline -p auto-lang --bin auto-case -p ace-a2x-worker --bin a2x-worker -j5 原生工具 54.058s。设置 A2PY_PYTHON=/usr/bin/python3、RUST_MIN_STACK=67108864，按相同 prepared 全量重放 75.510s，组 74.313s 包含发现和清理，nextest 64.718s。Python 路径 2、原 500 层深度 2、真实 auto-case 4 均转绿。发现退出 0，run 退出 100，驱动 1，child_validation 有效，执行 663，597 过、66 失败，not_run 0，nextest 总计 18 跳过，驱动明列 ignored 15 和 native_unselected 12，口径重叠不加总。新增全局列表、文本、作用域、调用后复用分别 0.066、0.052、0.052、0.052s，web_lib 11 项全部通过。结果 SHA256 f82cf0b9eb91cb97f407145175489d1c30224a956ccac3e2ebeddbf91d24402a。
+- 平台核验。63 个失败明示 MSVC cl.exe requires Windows。cert_execution_941 的 c_real_actual_and_reference_raw_terminals 另以同树 a2x-worker identity 复现 C 目标同诊断退出 2，Rust 对照 0。plan1116 的 t03_probe_use_rs_foreign_real 要求 MSVC 的 f0_text_provider.dll.lib。a2r_platform_rt_157_ops_compile_and_execute_via_rustc 断言命名管道 srv > 0，rt_sys_ext.rs 在非 Windows 明定返回 -10。66 个失败全名按 run.stdout test failed 的 name 升序逐行含末换行 SHA256 2f4f6260920dfee0229d7fc7ecdad21ab1a6259875ac78374aa90ef3eaed7d22。等待按平台交接裁定或同版 Windows 完整绿。既有批次 covered_commit f9486f370d8944e70cfc6c3b94907d8dddef64d9 后 1380、1390 在 Windows 队列，1400 未归档，按 1390 §9 与 Spark 指南第 69 行，本机不改批次指针。
+
+
 stage: review · final pass · feeaa232c · AC-01～03 和 SD-01 通过，见[独立复审](../../reviews/plan-1410.md)。AC-04 交 merge。
 
 stage: work · 第二轮修复 pass · feeaa232c414e13840519d31f13cd430a5618a78。把 receiver 与下标写入的读取独立计数，按词法绑定在发射点区分局部和全局。对 xs 传值再 set、形参 ys 遮蔽同名全局再 set/get 两个旧版 E0382 都重放，值分别为 5 与 6，保留并通过首轮所有反例。V-01 11/11，过滤 7，运行 0.06s、全命令 1.335s，探针制备/发射/编译/执行 0.913/0.062/0.187/0.012s，均退出 0。V-02 c8 以 UI-280@1a7dbaed 和 TERM-029@ec8812a 原样发射 1.435s，生成 main.rs SHA256 3a053c9e7f0d8d077b056521fe26d92440f0b1954d662afa4f518cd6ddf02f92，Cargo.lock cb4bc3e537ae02c18a507d168b01a683b69c1f117858c2dd412bf262dd8251e3，编译 23.489s 零错误。产物、运行及下游窗口由对应两案继续核验。
