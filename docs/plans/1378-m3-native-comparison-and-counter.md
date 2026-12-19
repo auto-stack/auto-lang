@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1378
-status: executing
+status: execution_done
 feature_name: M3 W5 B10 · 直接 AC 同源对照与 Counter 桌面调查
 author: [Codex]
 created_at: 2026-12-17
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-test-case/ace-linux-suite.md, docs/
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac, auto-test-case]
-current_step: 4
+current_step: 5
 total_steps: 7
 ---
 
@@ -84,7 +84,7 @@ B01 留有静态 musl 控制台与动态 GNU 桌面的差异。`../auto-ui/crate
 
 ## 6. 测试设计
 
-**work 已执行 T-01～T-04；T-05 部分，T-06/T-07 待办。** 2026-12-19 的 V-01、V-02、V-03 是实跑证据；V-04、V-05
+**work 已执行 T-01～T-05；T-06/T-07 待办。** 2026-12-19 的 V-01、V-02、V-03 是实跑证据；V-04、V-05
 是静态调用链与合成副本负控，GUI 正控仍待验；V-06 的 ARM 未验栏与 S3e 交接已列，A09 最终采用候选未定。
 review 独立复核，merge 核冻结输入与适用并集；§5 的完整路径及精确值仍是相应检查的一部分。
 
@@ -141,7 +141,7 @@ python3 "$b/ace_linux_suite.py" --bundle "$b" --revision "$REV" --manifest-sha25
 - [x] T-02 · work · 接 T-01、1377 的小包路径，制备并在原生目标机做三端正负控（V-01、02，AC-01）。
 - [x] T-03 · work · 接 T-02，在互斥窗口采集成本原数并复算中位数，核工具开销（V-03，AC-02）。
 - [x] T-04 · work · 接 T-01、B07、C02、C03，验证桌面调用链，保留具体阻断或 GUI 数据，做错误归属控制（V-04、05，AC-03）。
-- [ ] T-05 · work · 接 T-03、04，按最终候选复核输入变化，整理对照与重验条件（V-01～05，AC-01～03）。另按 §5.4 提交双表与缺口接收人，保留 B10 x86 原门（V-06，AC-06）。
+- [x] T-05 · work · 接 T-03、04，按最终候选复核输入变化，整理对照与重验条件（V-01～05，AC-01～03）。另按 §5.4 提交双表与缺口接收人，保留 B10 x86 原门（V-06，AC-06）。
 - [ ] T-06 · review · 接 T-01～05。独立核原始输入、实际路径、反例与每项 AC，按 §7 的 AC-04 专查易误判处，独立核 AC-06 平台归属。记录遗漏、未解项、格式和告警、SD 范围及复审提交。有缺口退回对应任务。
 - [ ] T-07 · merge · 接 T-06。按 AC-05 验冻结并集与交接，核主线采用身份、规范、归档和链接，按 AGENTS 处理材料、登记、守卫扫描与专树。按批量台账核是否到期，单实例错开其他 Agent。
 
@@ -161,7 +161,7 @@ python3 "$b/ace_linux_suite.py" --bundle "$b" --revision "$REV" --manifest-sha25
 
 **T-04 / V-04 桌面第一阻断（静态，未签 GUI）**　只读冻结 `auto-ui@354983f877501c55335c2d0c9824d74d5348ed27`、`auto-os@0d30af3bbcd8a3ac718106f919935a143f9c2728` 与语言候选 `12b0d32d61`，反证表 `r1/derived/desktop-finding.json` SHA-256 `52cd6fc6…`。Counter 真实输入 `examples/ui/002-counter/src/front/app.at` 2816 B / `02a29bf0…c038`，`pac.at` 343 B / `4eb18e85…ef51`，主题包 `packages/themes` 的三个文件 `2e66212b…`/`329c2d56…`/`d691c961…`，五文件树 `7e0aaa4f…0d8b`；当前检出未找到只改 Inc 的变体（未找到 `count += 2/3`；普通 `+=1` 还见于 theme-lab 与测试夹具）。实际目标机观察（`r1/desktop-prereq-observation.txt`）：用户无 `WAYLAND_DISPLAY`/`DISPLAY`，`/run/user/1000/wayland-1` 不存在（用户 bus 存在；loginctl 有 visus user/manager 会话但没有活动图形/Wayland 显示），无 `ui-desktop`/`auto` 命令；当前检出无可引用同版 B07/C02/C03 结果（主检出 `67ddc6ab8f` 的 `docs/design/strategy/v06-m3-wave45.md` line 5 仍记它们需责任仓提供同版结果）。这些是未验环境/产品前置，不记 AC 技术阻断。静态链：B05 安装态 `ui-desktop --launch-installed` 仅接受 `engine=="a2r"` 和 `independent|rq`（`auto-os/host/desktop/src/linux_pkg.rs:16,19,253-257,683-687,930,993-1080`），无 AC 选择；候选 ACE `ui-desktop --ace-launch --ace-engine ac` 接受 `ac`（`ace_host.rs:41,50-67,175-198,208-253`, `main.rs:171-205`）后要求 `auto-ui-tool.exe`，给 `auto-ui-tool --internal-vm-exec-ace` 设 `AUTO_UI_ENGINE=ac`。选择后的首个技术阻断在 AutoUI：Linux 构建以 `cfg(all(windows, feature="ace-bridge"))` 排除 `ace_ac_guest`（`ui/mod.rs:158-161`），`BridgeEngine::Ac` 仅 `cfg(windows)`（`ace_node_desktop.rs:67-80`）；`require_guest_platform` 对非 Windows 的 `AUTO_UI_ENGINE=ac` 返回 `ace.desktop: ac guest requires Windows`（`ace_node_desktop.rs:3563-3571,3583,4540,4859`）。未到达的更远层：`acmod_load::LoadedModule` 为 `#[cfg(windows)]`，用 `LoadLibraryExW/GetProcAddress/FreeLibrary` 和 KERNEL32/BCRYPT PE 导入（`auto-lang/crates/native/src/acmod_load.rs:29,1268-1314,1362-1370`）；`ace_ac_guest.rs:4-8,429` 绑定 `.acmod.dll`；`acmod.rs:356-392,1104-1116` 写 `.acmod.dll`，无 Linux ELF64 `.so` 装载器、ABI 表、挂载/dispatch。**未运行** GUI，未观测到产品运行期拒绝；未签任何桌面 AC 耗时。V-05 `r1/derived/desktop-attribution-controls.json` SHA-256 `67b528db…`：把实际 A2R 控制台产物、实际 AC 控制台记录，以及把 A2R ELF 冒充 `.acmod` 的三份合成比较副本均被身份/场景校验拒绝（`all_negative_controls_rejected=true`, `desktop_ac_measurements_recorded=false`）；不得把控制台测量报告为桌面耗时。需要 M5/M6+UI 补 Linux AC 装载/ABI/宿主与 B07/C02 同版入口，随后对原 Counter（0→ArrowUp 1→点击+ 2→重开 0）与（若提供）Inc-only 变体（2/3），独立窗与 RQ 分列并用真实 COSMIC/Wayland 量首帧/事件到可见延迟和回收。
 
-**T-05 部分 / V-06 ARM64 未验栏**　x86 三端已由本案 `12b0d32d61`、manifest `715116bf…827d` 直接重测。ARM 只复用有来源的既成记录：`docs/reports/plan-1379.md`（DGX Spark, NVIDIA GB10 GPU, 20 logical CPU, Ubuntu 24.04.3, Linux 6.11.0-1014-nvidia aarch64, glibc 2.39, rustc 1.100.1, ld/readelf 2.42, X11 会话可用而 Wayland 未设, sccache 0.17.0）与 `docs/reports/plan-1383.md` / `docs/plans/archive/1383-m35-arm64-av-a2r-parity.md`（合入 `76526aa08`；AArch64 `e_machine=183`；1078 的 AV/A2R 14→17→14，1085 42→43；缺失/错件拒绝；明确不含直接 AC ARM64、GUI 和整套语料）。未得到 Spark 的同口径 hello 时间/RSS/体积原数，不能把 1383 功能 PASS 当成本；也不能把 1383/Spark 记录与 Aunix AC 时间配成跨机比值。`r1/derived/platform-and-arm64.json`（SHA-256 `a5e50cb2…b57f`）的验证器拒绝 Spark A2R + Aunix AC 的跨平台组合（platform/arch/host/source/target 混合等），接受换回同机 x86 的 AV/AC/A2R 三行（hello 同源哈希 `b29d31de…2721`，已修正早先误用的 1078 哈希）；列出 AV/A2R 功能已验但同口径成本未验、ARM 直接 AC 未交付（1390/1391/ S3e 接力）、X11/Wayland 分列和桌面未验，接收人为 S3e · Lang（`v06-m35-delivery-roadmap.md` 第 102 行）。缺 Spark 不减 x86 B10 原门；S3e 复验用同一 hello.at/1078/1085 源与预期、直接 Popen first-stdout/e2e、GNU time %M、产物大小及 ABI，并记录实际 CPU/缓存/窗口后端。T-05 仍未勾：A09（1377）在 2026-12-19 08:51 仍为 `executing`、已新增 r5 Phase B 修复范围，尚无最终采用提交；故“最终候选同版复核”和 AC-05 不签。SD-01/SD-02 已在 `5f67cc1b58` 以仅文档提交写入 `ace-linux-suite.md`（`7871ab1d…`）与 `language-native-lane.md`（`cf603796…`）；测试代码/行为冻结仍为 `12b0d32d61`。T-06 独立复审与 T-07 合并/采用身份/清理未做，AC-04/05 保留待验。J01/M5/M6 的交接草稿在 `r1/derived/handoff-to-j01-m5-m6.json`（SHA-256 `2e1b572b…47ac`），只汇总上述已证范围、首个阻断和所需接口；正式交付须待 T-05 最终候选同版核对及独立复审通过。
+**T-05 / V-06 ARM64 未验栏**　x86 三端已由本案 `12b0d32d61`、manifest `715116bf…827d` 直接重测。ARM 只复用有来源的既成记录：`docs/reports/plan-1379.md`（DGX Spark, NVIDIA GB10 GPU, 20 logical CPU, Ubuntu 24.04.3, Linux 6.11.0-1014-nvidia aarch64, glibc 2.39, rustc 1.100.1, ld/readelf 2.42, X11 会话可用而 Wayland 未设, sccache 0.17.0）与 `docs/reports/plan-1383.md` / `docs/plans/archive/1383-m35-arm64-av-a2r-parity.md`（合入 `76526aa08`；AArch64 `e_machine=183`；1078 的 AV/A2R 14→17→14，1085 42→43；缺失/错件拒绝；明确不含直接 AC ARM64、GUI 和整套语料）。未得到 Spark 的同口径 hello 时间/RSS/体积原数，不能把 1383 功能 PASS 当成本；也不能把 1383/Spark 记录与 Aunix AC 时间配成跨机比值。`r1/derived/platform-and-arm64.json`（SHA-256 `a5e50cb2…b57f`）的验证器拒绝 Spark A2R + Aunix AC 的跨平台组合（platform/arch/host/source/target 混合等），接受换回同机 x86 的 AV/AC/A2R 三行（hello 同源哈希 `b29d31de…2721`，已修正早先误用的 1078 哈希）；列出 AV/A2R 功能已验但同口径成本未验、ARM 直接 AC 未交付（1390/1391/ S3e 接力）、X11/Wayland 分列和桌面未验，接收人为 S3e · Lang（`v06-m35-delivery-roadmap.md` 第 102 行）。缺 Spark 不减 x86 B10 原门；S3e 复验用同一 hello.at/1078/1085 源与预期、直接 Popen first-stdout/e2e、GNU time %M、产物大小及 ABI，并记录实际 CPU/缓存/窗口后端。该轮回执时 T-05 尚未勾；最终采用边界与 work complete 回执见紧随的本日条。SD-01/SD-02 已在 `5f67cc1b58` 以仅文档提交写入 `ace-linux-suite.md`（`7871ab1d…`）与 `language-native-lane.md`（`cf603796…`）；测试代码/行为冻结仍为 `12b0d32d61`。T-06 独立复审与 T-07 合并/采用身份/清理未做，AC-04/05 保留待验。J01/M5/M6 的交接草稿在 `r1/derived/handoff-to-j01-m5-m6.json`（SHA-256 `2e1b572b…47ac`），只汇总上述已证范围、首个阻断和所需接口；正式交付须待 T-05 最终候选同版核对及独立复审通过。
 
 ### V-06 Spark ARM64 独立表（T-05 未验栏）
 
@@ -175,6 +175,12 @@ python3 "$b/ace_linux_suite.py" --bundle "$b" --revision "$REV" --manifest-sha25
 | 窗口后端 | 仅控制台; 无活动用户 Wayland/DISPLAY, 桌面上游未验 | 1379 记录 X11 会话可用、DISPLAY 设、WAYLAND 未设; 1383 仅控制台; GUI 未验 |
 | 工具 | rustc/cargo 1.98.0, Zig 0.15.1, GNU ld 2.46, GNU time 1.10 | rustc/cargo 1.100.1, GNU ld/readelf 2.42, sccache 0.17.0; Zig 在 1379 缺失(交 1386) |
 | 已验/未验 | hello 4/4, language 6/6 PASS; V-03 成本原数已量 | AV/A2R 子集功能 PASS(76526aa08); 直接 AC ARM64 未交付; AV/A2R 同口径成本、GUI 与整个语料均未验 |
+
+2026-12-19 · stage: work · PLAN-1378 r2 · outcome: **T-01～T-05 work complete → execution_done；待 T-06 独立复审** · candidate `12b0d32d6128e77fc8a72d7fa91de1e137d0e555`。
+
+T-05 的最终对照版本取 1377 T-05 `handoff-to-1378.json` 声明的同版边界：tested candidate `9dc0f8c675` + post-candidate admission fix `12b0d32d61`（1377 workspace head 在交接时为 `12b`；`9dc→12b` 只有两个脚本）。本案已在干净专属树用该提交重制、执行和复核，未改写或另选替代源码，满足与 A09 交接候选的同版输入；上述通用 1078/1085 两例为 6/6 PASS，且已在 `receipt-to-1377.json` 记录实际接收。1377 于 2026-12-19 新增 r5 Phase B 修复范围并仍为 `executing`（其 §5.7 明确 1378 接收、成本/桌面工作可并行，不要求整案归档；新候选若改变小包、worker、oracle、入口或制备，需传递差异并更新 1378 接收范围）；因此本结论只绑定已交接的 `12b0d32d61` 该候选，不声明 1377 r5 的新增失败已修复，也不把任何 A09 未来采用提交冒充已测。若后续 1377 最终候选改变本包/worker/oracle/入口，原“同版复核”覆盖范围按其 delta 重开受影响项；AC-05 在合并时按实际采用身份再核。
+
+最终候选复核无输入变化：`hello.at` 与 1078/1085 源 hash、工具与 manifest 均已绑定（见 T-01/T-02）；V-01～V-06 完成，未解项保持具名（直接 AC 桌面第一阻断、GUI 未验、Spark AV/A2R 同口径成本未验、S3e 接收待回签）。J01/M5/M6 交接草稿见 `r1/derived/handoff-to-j01-m5-m6.json`（`2e1b572b…47ac`），正式交付由 T-06/T-07 复核后转入报告。T-06 现可接 T-01～T-05；AC-04/AC-05 与 T-06/T-07 仍未签。
 
 ## 10. 待澄清事项
 
