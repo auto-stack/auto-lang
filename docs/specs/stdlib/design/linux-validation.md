@@ -46,6 +46,36 @@
 - **V-05 Bundle Relocation**: Verified by copying `bundle-t05` (`3bd37996...`) to `/tmp/v05-reloc-1063` outside `/home/visus/plan-artifacts` and executing `json_975` (`3/3 PASS`, `work_leftovers: []`).
 - **Negative Admission Controls**: Covered in `scripts/tests/test_fixed_groups.py::AceLinuxBundleAdmissionControls` (manifest SHA-256 drift, missing stdlib artifact, wrong target / non-ELF COFF bytes, and mutated stdlib oracle).
 
+## 4. PLAN-1377 r3 Regenerated x86-64 Stdlib Baseline (2026-12-18)
+
+The original PLAN-1063 `SpecDoc` JSON (claimed 36 unique cases / 130 backend cells) was not
+recoverable. By the 2026-12-18 user ruling and PLAN-1377 revision r3, the 36/130 row set is no
+longer an exact-recovery acceptance gate. The following new baseline is generated from current
+tracked `stdlib/ace/**`, tracked tests and the actual `ace-linux-stdlib-prep`/`ace_linux_suite`
+schema; expectations come from original tests or hand-computable contracts, never from a new run.
+The historical W5 receipts above are left unchanged.
+
+| Case | Declared backends | Independent basis | Result on Aunix x86-64 |
+|---|---|---|---|
+| `core_conv_972` | av, a2r, a2py | original `FROM_INT_MAIN`, assertion 1111511 | PASS 3/3 |
+| `core_math_i32` | av, a2r, a2py | current public `square(7)=49`, `cube(3)=27` self-check | PASS 3/3 |
+| `core_text_i32` | av, a2r, a2py | original `TEXT_MAIN` assertion 83343165 self-check | PASS 3/3 |
+| `core_file_ops` | av, ac-direct, a2r, a2py | original `sys973_dirs_and_replace` chain + missing-parent failure control | PASS 4/4 |
+| `net_http_loopback` | av, ac-direct, a2r, a2py | `std.httpclient` GET against real suite `http_canned` peer (`AUTO_TEST_PORT`) | PASS 4/4 |
+
+- Prepared `/4` manifest SHA-256: `32907873f7564d1e1c645cfc7c3300d98f1e3be7b9b3614e3102a41caf3d3502`
+  (17/17 ready), executed on Aunix 26.05 / Linux 6.18.57 x86-64 as **17/17 PASS**, `work_leftovers=[]`.
+- Named capability boundaries: AC-direct rejects `std.math` (I64) and `std.text` (Char); those
+  Cases declare only av/a2r/a2py and do not count AC as PASS. JSON data-format probing (current
+  `std.json` import/`auto-std`/inline legacy `for` syntax) did not produce a valid multi-backend
+  source and is not included in this baseline. No unsupported combination is counted as PASS.
+- The old ledger's 32 named cases/115 inferable cells and the 4 unknown cases/15 cells (sys
+  27/28 inconsistency) remain historical gaps. 54 old VM-only `legacy.18_ffi.*` cases from
+  PLAN-1269 are not mixed into this baseline.
+- Reproduction inputs: `build_new_stdlib_baseline.py` and `stdlib-new-baseline.json` under the
+  PLAN-1377 plan-artifacts scope; detailed evidence is folded in PLAN-1377 §9. Admission
+  validates the manifest `stdlib` summary row count/status counts and unique `(id, backend)`.
+
 ---
 
 ## 4. Spark ARM64 Linux（`aarch64-unknown-linux-gnu`）基线与原生标准库验证（PLAN-1384）

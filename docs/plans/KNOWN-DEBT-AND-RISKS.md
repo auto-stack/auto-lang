@@ -8153,3 +8153,128 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **影响/本次处置**：不能用一份官方 11-entry `prepared.json` 一次 `--run-prepared`。保留原始失败；只对已验证 prepared 条目派生两个只读副本：`prepared-main10.json` 去掉第 11 条后跑 10 组共 **8173 executed 全 PASS**；`prepared-965.json`（单条目）借用同源 `case-av-language-parity` 已验的 `case-parent/av/av-providers` `tools/tool_env/receipts/tool_identity` 后跑 **15/15 PASS**。两个派生 manifest 不改源码、工具字节、config、source_state；证据真实但不是官方一次回放。不把该包装器红算作产品失败，也不因它在本次改 `fixed-tests.py`/`test-groups.toml`。
 - **owner**：`scripts/fixed-tests.py` 与 `scripts/test-groups.toml` 维护方（`case` suite `tools=[]` 元数据或 prepared 审计）。
 - **关闭条件**：为 `case-ace-m2-control-effects-965` 正确绑定 `case-parent`/AV 工具，或让 `fixed-tests.py` 对 `runner=case` 的 suite 自动绑定并支持官方 manifest 的子集/完整回放；关闭时在干净冻结面用原始 11-entry `prepared.json` 一次 `--run-prepared` 得 15/15、0 wrapper error，不放宽 `missing or ambiguous case-parent` 断言。
+
+
+## D-1377-01 — Python AV lane missing third-party modules（CLOSED-WORK，2026-12-19，PLAN-1377 T-15，独立T06待核）
+- **来源/证据**：x86-64 Aunix 最终候选 9dc 的 language 实跑；t05/language-reconciliation.json 的 67 FAIL 明细，本组 14 行。成员逐条列在 t05/failure-routing.json。
+- **实际结果**：以下声明适用格真实 FAIL，不是 PASS、未改预期、未从分母删除。
+  - `av.parity.1094.py-dispatch-dual-len` / av / diag：outcome mismatch: expected success, actual 'diag' ({'stage': 'run', 'code': 'lang.error', 'message': "PyException ModuleNotFoundError: No module named 'numpy'"})
+  - `py.libraries.1126.numpy-json` / av / diag：outcome mismatch: expected success, actual 'diag' ({'stage': 'run', 'code': 'lang.error', 'message': "PyException ModuleNotFoundError: No module named 'numpy'"})
+  - `py.libraries.1126.numpy-shape-error-caught` / av / diag：outcome mismatch: expected success, actual 'diag' ({'stage': 'run', 'code': 'lang.error', 'message': "PyException ModuleNotFoundError: No module named 'numpy'"})
+  - `py.slicing.1127.numpy-torch` / av / diag：outcome mismatch: expected success, actual 'diag' ({'stage': 'run', 'code': 'lang.error', 'message': "PyException ModuleNotFoundError: No module named 'numpy'"})
+  - `py.slicing.1127.order-compatibility` / av / diag：outcome mismatch: expected success, actual 'diag' ({'stage': 'run', 'code': 'lang.error', 'message': "PyException ModuleNotFoundError: No module named 'numpy'"})
+  - `py.slicing.1127.numpy-zero` / av / diag：outcome mismatch: expected success, actual 'diag' ({'stage': 'run', 'code': 'lang.error', 'message': "PyException ModuleNotFoundError: No module named 'numpy'"})
+  - `py.slicing.1127.torch-negative` / av / diag：outcome mismatch: expected success, actual 'diag' ({'stage': 'run', 'code': 'lang.error', 'message': "PyException ModuleNotFoundError: No module named 'torch'"})
+  - `py.slicing.1127.bound-error` / av / diag：outcome mismatch: expected success, actual 'diag' ({'stage': 'run', 'code': 'lang.error', 'message': "PyException ModuleNotFoundError: No module named 'numpy'"})
+  - `py.slicing.1127.bound-error-shifted` / av / diag：outcome mismatch: expected success, actual 'diag' ({'stage': 'run', 'code': 'lang.error', 'message': "PyException ModuleNotFoundError: No module named 'numpy'"})
+  - `py.float-args.1129.torch-lr-computed` / av / diag：outcome mismatch: expected success, actual 'diag' ({'stage': 'run', 'code': 'lang.error', 'message': "PyException ModuleNotFoundError: No module named 'torch'"})
+  - `py.operators.1136.gradient` / av / diag：outcome mismatch: expected success, actual 'diag' ({'stage': 'run', 'code': 'lang.error', 'message': "PyException ModuleNotFoundError: No module named 'torch'"})
+  - `py.operators.1136.python-object-on-the-right` / av / diag：outcome mismatch: expected success, actual 'diag' ({'stage': 'run', 'code': 'lang.error', 'message': "PyException ModuleNotFoundError: No module named 'torch'"})
+  - `py.reflected.1137.torch-both-sides` / av / diag：outcome mismatch: expected success, actual 'diag' ({'stage': 'run', 'code': 'lang.error', 'message': "PyException ModuleNotFoundError: No module named 'torch'"})
+  - `py.reflected.1137.torch-runtime-left-values` / av / diag：outcome mismatch: expected success, actual 'diag' ({'stage': 'run', 'code': 'lang.error', 'message': "PyException ModuleNotFoundError: No module named 'torch'"})
+- **owner（待回签）**：AV Python foreign/import provider 维护方（含 CPython/providers 环境）。
+- **关闭条件**：对应 owner 定位并修复/确认既有产品边界；在原样输入或获准修订的 oracle 上复验该组，记录结果并回签；未关闭前保持 OPEN、不得计 PASS。
+
+- **修复复验（2026-12-19，PLAN-1377 T-15 work signoff）**：14 个原 FAIL 全部在最终 HEAD `1d9f153a4a` 的 x86-64 Aunix 实跑转 PASS（0 FAIL，原 PASS 不退化、原 SKIP 不变，见 `phase-b/T15/round01/final-language-reconciliation.json` SHA-256 `5d32ac3786fa6882d39ab392cb5cf05ecd48e3df835dade0e2a512f13e3c6f25`）。environment: matching Aunix Python3.14.7 env (provider PYO3 3.14 ABI), no source commit for the 60 Python rows；修复提交 （无源代码提交，目标解释器环境替换）。责任人/修复实施者按 r5 于本案内复核确认，独立 T06 复审待核。
+
+## D-1377-02 — Python AV worker crash/non-success before language result（CLOSED-WORK，2026-12-19，PLAN-1377 T-15，独立T06待核）
+- **来源/证据**：x86-64 Aunix 最终候选 9dc 的 language 实跑；t05/language-reconciliation.json 的 67 FAIL 明细，本组 33 行。成员逐条列在 t05/failure-routing.json。
+- **实际结果**：以下声明适用格真实 FAIL，不是 PASS、未改预期、未从分母删除。
+  - `py.parity.1110.nested-success` / av / None：av-worker exited -11:
+  - `av.parity.1094.context-manager-close` / av / None：av-worker exited -11:
+  - `av.parity.1094.with-error-message` / av / None：av-worker exited -11:
+  - `av.parity.1094.with-break-exits-once` / av / None：av-worker exited -11:
+  - `av.parity.1094.with-nested-exits` / av / None：av-worker exited -11:
+  - `py.libraries.1126.json-decode-error-uncaught` / av / None：av-worker exited -11:
+  - `py.float-args.1129.runtime-values` / av / None：av-worker exited -11:
+  - `py.float-args.1129.types-and-text` / av / None：av-worker exited -11:
+  - `py.float-args.1129.order-and-once` / av / None：av-worker exited -11:
+  - `py.float-args.1129.rounds-first` / av / None：av-worker exited -11:
+  - `py.float-args.1129.boundaries` / av / None：av-worker exited -11:
+  - `py.float-args.1129.signed-zero-f32` / av / None：av-worker exited -11:
+  - `py.float-args.1129.binop-float` / av / None：av-worker exited -11:
+  - `py.float-args.1129.negated-operands` / av / None：av-worker exited -11:
+  - `py.float-args.1129.containers-and-binop` / av / None：av-worker exited -11:
+  - `py.mixed.1133.signed-int` / av / None：av-worker exited -11:
+  - `py.reflected.1137.unrelated-forward` / av / None：av-worker exited 2: language-source request: foreign.import-fixture: did not succeed: Error { message: "PyException SystemError: null argument to internal routine", span: Some(SpanInfo { func: 10, start: 72, end: 183 })
+  - `py.reflected.1137.reflect-after-refusal` / av / None：av-worker exited 2: language-source request: foreign.import-fixture: did not succeed: Error { message: "PyException SystemError: null argument to internal routine", span: Some(SpanInfo { func: 10, start: 72, end: 183 })
+  - `py.reflected.1137.subclass-reflected` / av / None：av-worker exited 2: language-source request: foreign.import-fixture: did not succeed: Error { message: "PyException SystemError: null argument to internal routine", span: Some(SpanInfo { func: 10, start: 72, end: 183 })
+  - `py.reflected.1137.subclass-reflected-refuses` / av / None：av-worker exited 2: language-source request: foreign.import-fixture: did not succeed: Error { message: "PyException SystemError: null argument to internal routine", span: Some(SpanInfo { func: 10, start: 72, end: 183 })
+  - `py.reflected.1137.same-type-refuses` / av / None：av-worker exited 2: language-source request: foreign.import-fixture: did not succeed: Error { message: "PyException SystemError: null argument to internal routine", span: Some(SpanInfo { func: 10, start: 72, end: 183 })
+  - `py.reflected.1137.both-refuse` / av / None：av-worker exited 2: language-source request: foreign.import-fixture: did not succeed: Error { message: "PyException SystemError: null argument to internal routine", span: Some(SpanInfo { func: 10, start: 72, end: 183 })
+  - `py.reflected.1137.method-raises` / av / None：av-worker exited 2: language-source request: foreign.import-fixture: did not succeed: Error { message: "PyException SystemError: null argument to internal routine", span: Some(SpanInfo { func: 10, start: 72, end: 183 })
+  - `py.reflected.1137.uncaught-type-error` / av / None：av-worker exited 2: language-source request: foreign.import-fixture: did not succeed: Error { message: "PyException SystemError: null argument to internal routine", span: Some(SpanInfo { func: 10, start: 72, end: 183 })
+  - `py.reflected.1137.uncaught-method-raise` / av / None：av-worker exited 2: language-source request: foreign.import-fixture: did not succeed: Error { message: "PyException SystemError: null argument to internal routine", span: Some(SpanInfo { func: 10, start: 72, end: 183 })
+  - `py.reflected.1137.nested-left-fails-first` / av / None：av-worker exited 2: language-source request: foreign.import-fixture: did not succeed: Error { message: "PyException SystemError: null argument to internal routine", span: Some(SpanInfo { func: 10, start: 72, end: 183 })
+  - `py.reflected.1137.left-failure-skips-right` / av / None：av-worker exited 2: language-source request: foreign.import-fixture: did not succeed: Error { message: "PyException SystemError: null argument to internal routine", span: Some(SpanInfo { func: 10, start: 72, end: 183 })
+  - `py.reflected.1137.evaluation-order-sub` / av / None：av-worker exited 2: language-source request: foreign.import-fixture: did not succeed: Error { message: "PyException SystemError: null argument to internal routine", span: Some(SpanInfo { func: 10, start: 72, end: 183 })
+  - `py.reflected.1137.evaluation-order-div` / av / None：av-worker exited 2: language-source request: foreign.import-fixture: did not succeed: Error { message: "PyException SystemError: null argument to internal routine", span: Some(SpanInfo { func: 10, start: 72, end: 183 })
+  - `py.reflected.1137.runtime-left-values` / av / None：av-worker exited 2: language-source request: foreign.import-fixture: did not succeed: Error { message: "PyException SystemError: null argument to internal routine", span: Some(SpanInfo { func: 10, start: 72, end: 183 })
+  - `py.reflected.1137.shifted-positions` / av / None：av-worker exited 2: language-source request: foreign.import-fixture: did not succeed: Error { message: "PyException SystemError: null argument to internal routine", span: Some(SpanInfo { func: 10, start: 72, end: 183 })
+  - `py.reflected.1137.method-raises-with-reflected` / av / None：av-worker exited 2: language-source request: foreign.import-fixture: did not succeed: Error { message: "PyException SystemError: null argument to internal routine", span: Some(SpanInfo { func: 10, start: 72, end: 183 })
+  - `py.reflected.1137.text-left-operand` / av / None：av-worker exited 2: language-source request: foreign.import-fixture: did not succeed: Error { message: "PyException SystemError: null argument to internal routine", span: Some(SpanInfo { func: 10, start: 72, end: 183 })
+- **owner（待回签）**：AV Python foreign/import provider 与 av-worker 维护方。
+- **关闭条件**：对应 owner 定位并修复/确认既有产品边界；在原样输入或获准修订的 oracle 上复验该组，记录结果并回签；未关闭前保持 OPEN、不得计 PASS。
+
+- **修复复验（2026-12-19，PLAN-1377 T-15 work signoff）**：33 个原 FAIL 全部在最终 HEAD `1d9f153a4a` 的 x86-64 Aunix 实跑转 PASS（0 FAIL，原 PASS 不退化、原 SKIP 不变，见 `phase-b/T15/round01/final-language-reconciliation.json` SHA-256 `5d32ac3786fa6882d39ab392cb5cf05ecd48e3df835dade0e2a512f13e3c6f25`）。environment: matching Aunix Python3.14.7 env (provider PYO3 3.14 ABI), no source commit for the 60 Python rows；修复提交 （无源代码提交，目标解释器环境替换）。责任人/修复实施者按 r5 于本案内复核确认，独立 T06 复审待核。
+
+## D-1377-03 — Python AV runtime diagnostic/output/exit mismatch（CLOSED-WORK，2026-12-19，PLAN-1377 T-15，独立T06待核）
+- **来源/证据**：x86-64 Aunix 最终候选 9dc 的 language 实跑；t05/language-reconciliation.json 的 67 FAIL 明细，本组 13 行。成员逐条列在 t05/failure-routing.json。
+- **实际结果**：以下声明适用格真实 FAIL，不是 PASS、未改预期、未从分母删除。
+  - `av.parity.1094.nested-python-call` / av / diag：outcome mismatch: expected success, actual 'diag' ({'stage': 'run', 'code': 'lang.error', 'message': 'PyException SystemError: null argument to internal routine'})
+  - `av.parity.1094.python-error-catch` / av / success：error_kind mismatch: expected 'python.5', actual 'python.10'
+  - `av.parity.1094.python-error-uncaught` / av / diag：error_kind mismatch: expected 'python.5', actual 'python.10'
+  - `av.parity.1094.python-unicode` / av / success：exit mismatch: expected 42, actual 0
+  - `av.parity.1094.error-message-oracle` / av / success：stdout mismatch: expected b"caught: PyException ValueError: invalid literal for int() with base 10: 'abc'\nend\n", actual b'caught: PyException SystemError: null argument to internal routine\nend\n'
+  - `av.parity.1094.py-object-not-callable` / av / diag：outcome mismatch: expected success, actual 'diag' ({'stage': 'run', 'code': 'lang.error', 'message': 'PyException SystemError: null argument to internal routine'})
+  - `py.slicing.1127.torch-zero` / av / diag：error_kind mismatch: expected 'python.5', actual 'python.1'
+  - `py.float-args.1129.sqrt-runtime-negative` / av / diag：outcome mismatch: expected success, actual 'diag' ({'stage': 'run', 'code': 'lang.error', 'message': 'PyException TypeError: bad argument type for built-in operation'})
+  - `py.float-args.1129.sqrt-uncaught` / av / diag：error_kind mismatch: expected 'python.5', actual 'python.3'
+  - `py.float-args.1129.sqrt-nested-first` / av / success：stdout mismatch: expected b'PyException ValueError: expected a nonnegative input, got -4.0\n1\n', actual b'PyException TypeError: bad argument type for built-in operation\n1\n'
+  - `py.float-args.1129.sqrt-nested-shifted` / av / success：stdout mismatch: expected b'PyException ValueError: expected a nonnegative input, got -4.0\n1\n', actual b'PyException TypeError: bad argument type for built-in operation\n1\n'
+  - `py.mixed.1133.explicit-extraction` / av / success：stdout mismatch: expected b'-0.25\n-0.25\n3\n', actual b'<NULL>\n<NULL>\n<NULL>\n'
+  - `py.mixed.1133.list-mixed` / av / success：stdout mismatch: expected b'1\n2\n2\nany\ntrue\nall\nfalse\nfind\nfind\n2\n-2\n2\n23\n', actual b'1\n2\n2\nany\ntrue\nall\nfalse\nfind\nfind\n2\n-2\n<NULL>\n<NULL>\n'
+- **owner（待回签）**：AV Python foreign/import provider 运行时维护方。
+- **关闭条件**：对应 owner 定位并修复/确认既有产品边界；在原样输入或获准修订的 oracle 上复验该组，记录结果并回签；未关闭前保持 OPEN、不得计 PASS。
+
+- **修复复验（2026-12-19，PLAN-1377 T-15 work signoff）**：13 个原 FAIL 全部在最终 HEAD `1d9f153a4a` 的 x86-64 Aunix 实跑转 PASS（0 FAIL，原 PASS 不退化、原 SKIP 不变，见 `phase-b/T15/round01/final-language-reconciliation.json` SHA-256 `5d32ac3786fa6882d39ab392cb5cf05ecd48e3df835dade0e2a512f13e3c6f25`）。environment: matching Aunix Python3.14.7 env (provider PYO3 3.14 ABI), no source commit for the 60 Python rows；修复提交 （无源代码提交，目标解释器环境替换）。责任人/修复实施者按 r5 于本案内复核确认，独立 T06 复审待核。
+
+## D-1377-04 — ac-direct native closure capture domain unsupported/divergent（CLOSED-WORK，2026-12-19，PLAN-1377 T-15，独立T06待核）
+- **来源/证据**：x86-64 Aunix 最终候选 9dc 的 language 实跑；t05/language-reconciliation.json 的 67 FAIL 明细，本组 4 行。成员逐条列在 t05/failure-routing.json。
+- **实际结果**：以下声明适用格真实 FAIL，不是 PASS、未改预期、未从分母删除。
+  - `av.parity.1363.closure-borrow-sync` / ac-direct / build_error：build_error (mn.unsupported.capture): capture type Some(StrView) is outside the native closure domain (i32/bool by value, explicit move Str, non-recursive owned records, List \
+                 and Variant cells; closure
+  - `av.parity.1363.closure-shared-writer-reader` / ac-direct / build_error：build_error (mn.unsupported.capture): Shared captures are outside the native closure domain (explicit move, by-value scalars and typed-only deep clones; the shared/AV contracts keep their own support)
+  - `av.parity.1363.closure-shared-bool-toggle` / ac-direct / build_error：build_error (mn.unsupported.capture): Shared captures are outside the native closure domain (explicit move, by-value scalars and typed-only deep clones; the shared/AV contracts keep their own support)
+  - `av.parity.1168.closure-shared-capture-counts` / ac-direct / build_error：build_error (mn.unsupported.capture): Shared captures are outside the native closure domain (explicit move, by-value scalars and typed-only deep clones; the shared/AV contracts keep their own support)
+- **owner（待回签）**：ace-native direct AC closure/lowering 维护方。
+- **关闭条件**：对应 owner 定位并修复/确认既有产品边界；在原样输入或获准修订的 oracle 上复验该组，记录结果并回签；未关闭前保持 OPEN、不得计 PASS。
+
+- **修复复验（2026-12-19，PLAN-1377 T-15 work signoff）**：4 个原 FAIL 全部在最终 HEAD `1d9f153a4a` 的 x86-64 Aunix 实跑转 PASS（0 FAIL，原 PASS 不退化、原 SKIP 不变，见 `phase-b/T15/round01/final-language-reconciliation.json` SHA-256 `5d32ac3786fa6882d39ab392cb5cf05ecd48e3df835dade0e2a512f13e3c6f25`）。source commit(s)；修复提交 e230fec534。责任人/修复实施者按 r5 于本案内复核确认，独立 T06 复审待核。
+
+## D-1377-05 — ac-direct overflow trap rejected as lower.domain adapter（CLOSED-WORK，2026-12-19，PLAN-1377 T-15，独立T06待核）
+- **来源/证据**：x86-64 Aunix 最终候选 9dc 的 language 实跑；t05/language-reconciliation.json 的 67 FAIL 明细，本组 1 行。成员逐条列在 t05/failure-routing.json。
+- **实际结果**：以下声明适用格真实 FAIL，不是 PASS、未改预期、未从分母删除。
+  - `av.parity.1079.overflow-is-not-wrap` / ac-direct / diagnosed：stage mismatch: expected 'run', actual 'typecheck'
+- **owner（待回签）**：ace-native direct AC scalar/MIR lowering 维护方。
+- **关闭条件**：对应 owner 定位并修复/确认既有产品边界；在原样输入或获准修订的 oracle 上复验该组，记录结果并回签；未关闭前保持 OPEN、不得计 PASS。
+
+- **修复复验（2026-12-19，PLAN-1377 T-15 work signoff）**：1 个原 FAIL 全部在最终 HEAD `1d9f153a4a` 的 x86-64 Aunix 实跑转 PASS（0 FAIL，原 PASS 不退化、原 SKIP 不变，见 `phase-b/T15/round01/final-language-reconciliation.json` SHA-256 `5d32ac3786fa6882d39ab392cb5cf05ecd48e3df835dade0e2a512f13e3c6f25`）。source commit(s)；修复提交 295773a0a6, a1857d7747, 1d9f153a4a。责任人/修复实施者按 r5 于本案内复核确认，独立 T06 复审待核。
+
+## D-1377-06 — ac-direct entry/script coexistence exit value differs（CLOSED-WORK，2026-12-19，PLAN-1377 T-15，独立T06待核）
+- **来源/证据**：x86-64 Aunix 最终候选 9dc 的 language 实跑；t05/language-reconciliation.json 的 67 FAIL 明细，本组 1 行。成员逐条列在 t05/failure-routing.json。
+- **实际结果**：以下声明适用格真实 FAIL，不是 PASS、未改预期、未从分母删除。
+  - `av.parity.1362.entry-script-coexists-main` / ac-direct / None：exit mismatch: expected 42, actual 7
+- **owner（待回签）**：ace-native direct AC entry semantics 维护方。
+- **关闭条件**：对应 owner 定位并修复/确认既有产品边界；在原样输入或获准修订的 oracle 上复验该组，记录结果并回签；未关闭前保持 OPEN、不得计 PASS。
+
+- **修复复验（2026-12-19，PLAN-1377 T-15 work signoff）**：1 个原 FAIL 全部在最终 HEAD `1d9f153a4a` 的 x86-64 Aunix 实跑转 PASS（0 FAIL，原 PASS 不退化、原 SKIP 不变，见 `phase-b/T15/round01/final-language-reconciliation.json` SHA-256 `5d32ac3786fa6882d39ab392cb5cf05ecd48e3df835dade0e2a512f13e3c6f25`）。source commit(s)；修复提交 295773a0a6。责任人/修复实施者按 r5 于本案内复核确认，独立 T06 复审待核。
+
+## D-1377-07 — av entry-missing diagnostic stage differs（CLOSED-WORK，2026-12-19，PLAN-1377 T-15，独立T06待核）
+- **来源/证据**：x86-64 Aunix 最终候选 9dc 的 language 实跑；t05/language-reconciliation.json 的 67 FAIL 明细，本组 1 行。成员逐条列在 t05/failure-routing.json。
+- **实际结果**：以下声明适用格真实 FAIL，不是 PASS、未改预期、未从分母删除。
+  - `lang.02_basics_200_entry_missing` / av / diag：stage mismatch: expected 'verify', actual 'lower'
+- **owner（待回签）**：AV language lower/verify diagnostics 维护方。
+- **关闭条件**：对应 owner 定位并修复/确认既有产品边界；在原样输入或获准修订的 oracle 上复验该组，记录结果并回签；未关闭前保持 OPEN、不得计 PASS。
+
+- **修复复验（2026-12-19，PLAN-1377 T-15 work signoff）**：1 个原 FAIL 全部在最终 HEAD `1d9f153a4a` 的 x86-64 Aunix 实跑转 PASS（0 FAIL，原 PASS 不退化、原 SKIP 不变，见 `phase-b/T15/round01/final-language-reconciliation.json` SHA-256 `5d32ac3786fa6882d39ab392cb5cf05ecd48e3df835dade0e2a512f13e3c6f25`）。source commit(s)；修复提交 97dc3becdc。责任人/修复实施者按 r5 于本案内复核确认，独立 T06 复审待核。
