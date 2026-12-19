@@ -1435,14 +1435,15 @@ fn emit_unit_coff_mode(
         admit_console_unit(unit)?;
     } else if let Some(environment) = environment {
         if environment.manifest().target != target.triple()
-            && environment
-                .source_declarations_ref()
-                .iter()
-                .any(|decl| decl.resource().is_some_and(|sig| sig.has_by_value_record()))
+            && environment.source_declarations_ref().iter().any(|decl| {
+                decl.resource().is_some_and(|sig| {
+                    sig.has_by_value_record() || sig.general_callbacks || sig.async_completion
+                })
+            })
         {
             return Err(MnError::Unsupported(
                 "foreign.target",
-                "by-value provider and native object targets differ".into(),
+                "foreign provider and native object targets differ".into(),
             ));
         }
         admit_unit_shape(unit, mode)?;

@@ -26,16 +26,32 @@ impl Frame {
             ProviderAbi::Aapcs64 => 8,
             ProviderAbi::Win64 => return None,
         };
-        if !sig.is_sync_scalar() {
+        if !sig.is_sync_scalar() && !sig.is_linux_callback_or_async() {
             return None;
         }
-        let out = matches!(sig.form, ResourceForm::Fallible { out: Some(_), .. });
+        // A callback may expand into two GP arguments. Classify the
+        // flattened words, not the logical parameter at the same index.
+        let mut floating = [false; 16];
+        let mut explicit = 0;
+        for p in &sig.params {
+            floating[explicit] = matches!(p, ResKind::F32 | ResKind::F64);
+            explicit += p.phys_args();
+        }
+        let trailing = if sig.async_completion {
+            3 // done, context, cancellation byte
+        } else {
+            usize::from(matches!(
+                sig.form,
+                ResourceForm::Fallible { out: Some(_), .. }
+            ))
+        };
+        debug_assert_eq!(words.len(), explicit + trailing);
         let mut frame = Self::default();
         let (mut gp, mut fp, mut spill) = (0, 0, 0);
         for (index, &bits) in words.iter().enumerate() {
             // The checked marshaler puts f32 in the low 32 bits, never
             // converting it to f64. Same low-lane rule on the stack.
-            let float = matches!(sig.params.get(index), Some(ResKind::F32 | ResKind::F64));
+            let float = floating[index];
             if float && fp < 8 {
                 frame.fp[fp] = bits;
                 fp += 1;
@@ -47,7 +63,6 @@ impl Frame {
                 spill += 1;
             }
         }
-        debug_assert_eq!(words.len(), sig.params.len() + usize::from(out));
         Some(frame)
     }
 }
@@ -56,7 +71,8 @@ impl Frame {
 /// The live table owns the address of the admitted, non-unwinding C
 /// function. The caller has checked every argument and the 16-word cap.
 /// The frame and any trailing out cell live through this synchronous call
-/// on the invoking thread. No pointers may be retained by the provider.
+/// on the invoking thread. Only storable leases and accepted async
+/// registrations may escape, under their respective lifetime protocols.
 pub(super) unsafe fn invoke(
     addr: usize,
     sig: &ResourceSig,

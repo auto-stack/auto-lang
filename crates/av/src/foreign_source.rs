@@ -656,9 +656,22 @@ fn load_prepared_rust(
     let library = load_library(&dll).map_err(diag_wrap("foreign.load"))?;
     let lease = std::sync::Arc::new(PreparedLibrary(library));
     let mut table = ForeignStubTable::new(1);
-    table.pin_code_image(lease);
+    table.pin_code_image(lease.clone());
     unsafe { bind_rust_exports(library, &manifest, &manual, 1, &mut table) }
         .map_err(diag_wrap("foreign.load"))?;
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    if manual.facts.functions.iter().any(|f| {
+        use ace_foreign_contract::resource::{CallbackMode, ResKind};
+        f.resource.as_ref().is_some_and(|sig| {
+            sig.params.iter().any(
+                |p| matches!(p, ResKind::GeneralCallback(cb) if cb.mode == CallbackMode::Storable),
+            )
+        })
+    }) {
+        // Generated async Rust shims complete inline. Only a storable
+        // callback can outlive this table.
+        pin_background(lease);
+    }
     Ok((admitted, table))
 }
 
@@ -1176,24 +1189,29 @@ fn load_prepared_c(
     ) {
         return Err(diag("foreign.load", e));
     }
-    // These older C producers may return through provider code after the
-    // last completion/callback. Keep their existing process lifetime until
-    // the callback protocol has a join fence. Never pin a partial binding.
     if manifest.facts.functions.iter().any(|f| {
         f.resource
             .as_ref()
             .is_some_and(|sig| sig.async_completion || sig.general_callbacks)
     }) {
-        use std::sync::{Arc, LazyLock, Mutex};
-        static BACKGROUND: LazyLock<Mutex<std::collections::HashMap<usize, Arc<PreparedLibrary>>>> =
-            LazyLock::new(Mutex::default);
-        BACKGROUND
-            .lock()
-            .expect("provider leases")
-            .entry(library as usize)
-            .or_insert(lease);
+        pin_background(lease);
     }
     Ok((admitted, table))
+}
+
+// A worker returns through provider code after the final callback. Without
+// a join fence, keep one process reference per image after successful binding.
+// The table still releases handles, ports and leases at session close.
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
+fn pin_background(lease: std::sync::Arc<PreparedLibrary>) {
+    use std::sync::{Arc, LazyLock, Mutex};
+    static BACKGROUND: LazyLock<Mutex<std::collections::HashMap<usize, Arc<PreparedLibrary>>>> =
+        LazyLock::new(Mutex::default);
+    BACKGROUND
+        .lock()
+        .expect("provider leases")
+        .entry(lease.0 as usize)
+        .or_insert(lease);
 }
 
 #[cfg(any(windows, all(unix, not(target_env = "musl"))))]

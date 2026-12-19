@@ -192,4 +192,64 @@ mod tests {
         drop_session(sid);
         assert!(f(1, 2., 3, 4, 5, 6, 7, 8, 9, a.token, 10).is_nan());
     }
+
+    #[test]
+    fn close_during_callback_keeps_exactly_the_inflight_snapshot() {
+        let _serial = super::super::tests::SERIAL.lock().unwrap();
+        struct Context {
+            sid: u64,
+            snapshot: std::sync::Weak<SendClosureSnapshot>,
+        }
+        fn close(
+            ctx: *mut (),
+            _: ClosureRefV,
+            _: &CallbackSig,
+            _: &[BridgedArg],
+        ) -> Result<Win64RawRet, (String, String)> {
+            let ctx = unsafe { &*(ctx as *const Context) };
+            drop_session(ctx.sid);
+            assert!(!session_has_active_callbacks(ctx.sid));
+            assert_eq!(ctx.snapshot.strong_count(), 1);
+            Ok(Win64RawRet { gp: 77, xmm: 0 })
+        }
+        let sid = allocate_session_id(1);
+        let snapshot = Arc::new(SendClosureSnapshot {
+            module: Arc::new(MirModule::new(crate::mir::OwnerScope {
+                schema: "test".into(),
+                module: "close".into(),
+            })),
+            func: 0,
+            env_fields: vec![],
+            limits: ExecLimits::default(),
+            cancel: Arc::new(CancelFlag::new(false)),
+        });
+        let mut ctx = Context {
+            sid,
+            snapshot: Arc::downgrade(&snapshot),
+        };
+        let sig = CallbackSig {
+            params: vec![],
+            ret: CallbackVal::I32,
+            userdata_pos: Some(0),
+            mode: CallbackMode::Storable,
+        };
+        let a = register_lease(
+            sid,
+            1,
+            sig,
+            ClosureRefV {
+                func: 0,
+                sig: 0,
+                env: 0,
+                gen: 1,
+            },
+            Some(snapshot),
+        )
+        .unwrap();
+        let _hook = LiveAvHookGuard::push(core::ptr::from_mut(&mut ctx).cast(), close);
+        let call: extern "C" fn(u64) -> i32 = unsafe { std::mem::transmute(a.fn_ptr) };
+        assert_eq!(call(a.token), 77);
+        assert!(ctx.snapshot.upgrade().is_none());
+        assert_eq!(call(a.token), i32::MIN);
+    }
 }

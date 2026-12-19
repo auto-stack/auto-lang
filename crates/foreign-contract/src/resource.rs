@@ -978,9 +978,25 @@ impl ResourceSig {
     /// Physical subset shared by AAPCS64 provider admission and the Linux
     /// scalar marshaller. Callers still validate capabilities and slot limits.
     pub fn is_sync_scalar(&self) -> bool {
-        if self.async_completion
-            || !self.params.iter().all(|p| {
-                matches!(
+        !self.async_completion && self.scalar_frame(false)
+    }
+
+    /// The Linux callback and submission extension admits only scalar
+    /// neighbours and scalar results. validate() still enforces capabilities,
+    /// slot limits and the ban on borrowed parameters in async calls.
+    pub fn is_linux_callback_or_async(&self) -> bool {
+        (self.async_completion
+            || self
+                .params
+                .iter()
+                .any(|p| matches!(p, ResKind::GeneralCallback(_))))
+            && self.scalar_frame(true)
+    }
+
+    fn scalar_frame(&self, callbacks: bool) -> bool {
+        if !self.params.iter().all(|p| {
+            (callbacks && matches!(p, ResKind::GeneralCallback(_)))
+                || matches!(
                     p,
                     ResKind::I32
                         | ResKind::U32
@@ -991,8 +1007,7 @@ impl ResourceSig {
                         | ResKind::F32
                         | ResKind::F64
                 )
-            })
-        {
+        }) {
             return false;
         }
         match &self.form {
