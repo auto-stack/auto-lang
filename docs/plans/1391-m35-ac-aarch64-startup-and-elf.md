@@ -1,16 +1,16 @@
 ---
 plan_id: PLAN-1391
-status: execution_done
+status: reviewed
 feature_name: M3.5 S3c · AC Native AArch64 启动、ELF 链接与控制台实跑
 author: [Codex]
 created_at: 2026-12-18
 updated_at: 2026-12-20
 plan_revision: 3
-supersedes_spec_components: []
+supersedes_spec_components: [docs/specs/auto-ac/linux-native-platform.md, docs/specs/auto-ac/source-console-output.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac, auto-test-case]
-current_step: 5
+current_step: 6
 total_steps: 7
 ---
 
@@ -140,7 +140,7 @@ run_m35 digest sha256sum "$P/proof/hello.elf"
 - [✅] T-03 · work · 接 T-02。接目标 console 发射、链接和执行前审计，跑 V-01～V-03，核 AC-01 与 Hello、双流。
 - [✅] T-04 · work · 接 T-03。验证宽退出、错误报告和陷阱，完成 V-04、AC-02。
 - [✅] T-05 · work · 接 T-04。故障注入、旧产物恢复、超时回收与旧 ELF 结构核查，交 OS-102 重放，登记 W2 平台检查，完成 V-05、V-06、AC-03。
-- [ ] T-06 · review · 接 T-01～T-05。独立核对 AC-01～AC-04、实际入口与消费者、负控、未验项、警告和 SD-01、SD-02，失败退回相应工作项，补 §9 记录。
+- [✅] T-06 · review · 接 T-01～T-05。独立核对 AC-01～AC-04、实际入口与消费者、负控、未验项、警告和 SD-01、SD-02，失败退回相应工作项，补 §9 记录。
 - [ ] T-07 · merge · 接 T-06，按 AC-05 在冻结版本核验证并集、主线身份与交接，沉淀规范，更新链接、归档并核两端材料和工作树守卫。按本仓批量台账查覆盖和到期条件。
 
 ## 9. 复审记录
@@ -211,6 +211,10 @@ d71b83307 同版 cargo t ace-spark-platform-io ace-spark-av，按 --select-only�
 修复并冻结 d5fcda217c7ec1d5f00cb0aa7105e2ffbf53f66f，替代交接 revision d71b83307。按实际未定义导入在暂存前拒 ac_rt_、mn_coll_、mn_sched_，保留真实其它缺符号交给链接器。补前述三反例与中文 len_bytes 正控。定向 3/3，制备 10.366s，命令 0.456s，执行 0.32s。同一独立探针制备 2.246s，执行 0.153s，三件变为具名 S3d，len_bytes 成功，char_at 与前端拒绝保持。rustfmt 同步三个已改文件的存量格式，无新增依赖版本。
 
 00:15:57 核 1398 交叉制备已退，再跑前述统一门，参数、排除及身份同上。两份观察器 0.005+0.002s，Native 制备 4.062s，发现 0.160s。库与 1390 命令 1.295s（53/53 用 0.31s、5/5 用 0.85s），原忽略实链另 1/1 命令 0.258s（执行 0.12s），1391 专测 10/10 命令 3.017s（执行 2.89s），单独计时含清理 3.438s。按上表顺序分别 0.477879、1.739051、0.321192、0.320743、0.087829、0.236749、0.101367、0.113129、0.002875、0.002840s。工具读表与摘要 0.009s。ARM Hello、x86 对照、支持对象、页槽及宽值捕获摘要与修复前相同。AV、平台 I/O 未涉及改动，本轮复用两组结果，合入门再核实际输入。
+
+### 2026-12-20 · stage: review · review_scope: final · outcome: pass
+
+T-06，AC-01～04。Codex 在同一会话冻结 d5fcda217c7ec1d5f00cb0aa7105e2ffbf53f66f 后按 r3 复核，另用 struct 独立解码、GNU 风格 ld.lld 缺符号实链、冻结二进制重放宽值与回收。内部发现已关闭。见[正式复审](../reviews/plan-1391.md)（单独文档提交 814bbf853）。SD-01、02 修改现有组件。T-07 接冻结输入、采用和清理。
 
 ## 10. 待澄清事项
 
