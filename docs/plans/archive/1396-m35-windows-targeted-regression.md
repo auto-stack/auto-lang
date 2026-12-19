@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1396
-status: reviewed
+status: archived
 feature_name: M3.5 D6 · Windows 定向回归请求与结果回签
 author: [Codex]
 created_at: 2026-12-19
@@ -34,9 +34,9 @@ Python 3.11+ 标准库、PowerShell 7、Git、`cargo t`、已有 `scripts/fixed-
 
 ## 4. 需求分析与背景调查
 
-依据 [D 路线](../design/strategy/v06-m35-delivery-roadmap.md#d6)、[主机判定](../design/83-spark-native-linux-and-arm64.md#spark-first)、[执行指南](../guides/m35-spark-execution.md#d-work)及[规范总览](../specs/overview.md)。规划基面为 auto-lang `8a3944214c`，开工先核主检出最新计划、实际采用提交及依赖，不能把规划时版本当执行结果。
+依据 [D 路线](../../design/strategy/v06-m35-delivery-roadmap.md#d6)、[主机判定](../../design/83-spark-native-linux-and-arm64.md#spark-first)、[执行指南](../../guides/m35-spark-execution.md#d-work)及[规范总览](../../specs/overview.md)。规划基面为 auto-lang `8a3944214c`，开工先核主检出最新计划、实际采用提交及依赖，不能把规划时版本当执行结果。
 
-依据 [D0](archive/1392-m35-spark-first-development-handoff.md)、[D1](archive/1393-m35-fixed-group-platform-audit.md)、[测试政策](../specs/auto-test-case/ace-test-policy.md) 和 [Q0](../design/81-q0-test-cost-and-daily.md)。目前固定入口有 `--select-only`、`--out`、`--prepare-only`、`--run-prepared`。`results.json` 会报告实际执行和内部结果。终态通过需核 gate_passed 与每一项，不能由外层 exit 0 推导。C 只在 Spark 与 Aunix 之间生效。没有 Windows 回执时继续用 D0 人工流程。
+依据 [D0](1392-m35-spark-first-development-handoff.md)、[D1](1393-m35-fixed-group-platform-audit.md)、[测试政策](../../specs/auto-test-case/ace-test-policy.md) 和 [Q0](../../design/81-q0-test-cost-and-daily.md)。目前固定入口有 `--select-only`、`--out`、`--prepare-only`、`--run-prepared`。`results.json` 会报告实际执行和内部结果。终态通过需核 gate_passed 与每一项，不能由外层 exit 0 推导。C 只在 Spark 与 Aunix 之间生效。没有 Windows 回执时继续用 D0 人工流程。
 
 用户批准 D 路线和本批立项。分派执行后只写 auto-lang 的本案文件。主检出维护计划，其他仓只读。
 
@@ -44,7 +44,7 @@ Python 3.11+ 标准库、PowerShell 7、Git、`cargo t`、已有 `scripts/fixed-
 
 ### 5.1 准入与分工
 
-拟增 `scripts/m35_windows_regression.py`、`scripts/tests/test_m35_windows_regression.py`。不要修改 Cargo 别名和原分组。按 D0 的 request/result 版本设计 `validate`、`run`、`verify-result` 三个一次性子命令，validate 和 verify-result 可在两端运行，run 限 Windows。Spark 按 D0 产出请求。有等价生产工具就复用，不重复一套调度器。
+已交付 `scripts/m35_windows_regression.py`、`scripts/m35_windows_evidence.py` 及 `scripts/tests/test_m35_windows_regression.py`。不要修改 Cargo 别名和原分组。按 D0 的 request/result 版本设计 `validate`、`run`、`verify-result` 三个一次性子命令，validate 和 verify-result 可在两端运行，run 限 Windows。Spark 按 D0 产出请求。有等价生产工具就复用，不重复一套调度器。
 
 1. 信任根来自 Windows 本机已选干净专树和负责人独立确认的请求摘要、提交、锁、工具与组集合。请求正文只能选择本地已批准的候选，不能指定命令、路径、环境变量、shell、远端、仓库 URL、可执行文件或任意参数。已知字段逐型检查并拒绝重复键、未知版本、未知字段、空集合和重复项。限制为本仓、完整已核 HEAD、Windows MSVC 和新轮次。目标机标识与执行身份由本机实取。
 2. 首例只接 `ace-syntax`，以 D1 的同版证据为准。追加组须逐项完成平台和工具审计。拒绝组合别名 all/ace、无参数、Linux/Spark、perf、ignored、UI 外仓、未批准的 case 和预制输入。禁止把 `--test-name` 等字符串作为组。分组定义或调用参数与批准快照不符即拒绝。不能自动把未知项过滤后继续。
@@ -66,7 +66,7 @@ Python 3.11+ 标准库、PowerShell 7、Git、`cargo t`、已有 `scripts/fixed-
 |---|---|---|---|---|---|
 | SD-01 | modify | `docs/specs/auto-test-case/fixed-regression-baseline-and-ownership.md` | 补 Windows 定向回签入口，明确执行授权、状态、失败及回退 | 不改变固定组本身的职责 | AC-01～03 |
 
-设计与排期单列维护。实测后由本案负责人回填 [D 线](../design/strategy/v06-m35-delivery-roadmap.md#d6) 的状态、采用入口、版本和限制。正式采用或归档时再改链接，不能代签上游或其他平台。
+设计与排期单列维护。实测后由本案负责人回填 [D 线](../../design/strategy/v06-m35-delivery-roadmap.md#d6) 的状态、采用入口、版本和限制。正式采用或归档时再改链接，不能代签上游或其他平台。
 
 ## 6. 测试设计
 
@@ -174,13 +174,17 @@ Windows 与 Spark 都使用 §6 实际参数。Spark 同版 `validate` exit 0（
 | test_retry_chain | 错前件和伪造上轮状态被拒，保留原 NOT_RUN | 0.037406 |
 | test_round_trip_and_read_only_replay | 重复接件只核验，冲突不覆盖 | 0.020181 |
 
-2026-12-19 · stage: work · T-04 待授权。独立检查者 `independent_check` 在 Windows 逐键核对采集结果并对真实报告做漏项、错键和子校验失败反控，[内部检查记录](../reviews/plan-1396.md)列出范围和实测。Windows 登记已同步 Spark 的新路径。下游 D2/D3 只复用已核准同身份的这一组，D7 采用 §9 的分段口径。当前不移除两端材料，不重跑 `1396-r01`，授权后只回收现有回执及报告。
+2026-12-19 · stage: work · T-04 待授权。独立检查者 `independent_check` 在 Windows 逐键核对采集结果并对真实报告做漏项、错键和子校验失败反控，[内部检查记录](../../reviews/plan-1396.md)列出范围和实测。Windows 登记已同步 Spark 的新路径。下游 D2/D3 只复用已核准同身份的这一组，D7 采用 §9 的分段口径。当前不移除两端材料，不重跑 `1396-r01`，授权后只回收现有回执及报告。
 
 2026-12-19 18:04:51 +08 · stage: work · PLAN-1396 r1 · T-04、T-05 通过，AC-01～03 已核，next: T-06。用户明确批准向指定 DGX Spark 交两份文件，仅用于本次复核，归档后删除。重新核验两端冻结提交 `8c61504fa51a3833fa1b987676d85aa642ac2ebe`、依赖版本、原请求和新根。只把本轮 `result.json`、`fixed/results.json` 放入 Spark 登记根下新建私有目录 `1396-r01/`。两件哈希与上述 Windows 独立记录完全相同。使用 Spark 原件及 §6 的公共参数执行 `python3 -B scripts/m35_windows_regression.py verify-result`，另传 `--result` 与独立 `--result-sha256`，exit 0，0.181 s，PASS 180/180。独立逐项比对两端 source_state、invocations、排序后的 180 个选中键和终态键均一致，均为 ok。将独立回执摘要替换为 64 个零，exit 2，0.145 s。两端专树均干净，未重跑请求。授权阻塞已解除。
 
-T-05 接入说明见 [SD-01](../specs/auto-test-case/fixed-regression-baseline-and-ownership.md)。D2/D3 仅可对本版原组使用本入口，其他组和界面、发行验证仍由原负责人执行。D7 分列制备、发现、执行、交接与等待成本。重试必须核上轮身份、使用新请求 ID。回退可独立使用原组命令和 D0 人工交接。
+T-05 接入说明见 [SD-01](../../specs/auto-test-case/fixed-regression-baseline-and-ownership.md)。D2/D3 仅可对本版原组使用本入口，其他组和界面、发行验证仍由原负责人执行。D7 分列制备、发现、执行、交接与等待成本。重试必须核上轮身份、使用新请求 ID。回退可独立使用原组命令和 D0 人工交接。
 
-2026-12-19 · stage: review · scope: final · PLAN-1396 r1 · T-06 / AC-01～04 PASS。独立复审者 Codex `final_1396` 复核 `8c61504fa51a3833fa1b987676d85aa642ac2ebe`，基面及两端依赖见工作记录，原件与各项反控见[正式复审](../reviews/plan-1396.md)。SD-01 仅修改固定回归规范，无新增组件或目标。next: T-07，保留主线 D2 与已核 D6 的规范内容。
+2026-12-19 · stage: review · scope: final · PLAN-1396 r1 · T-06 / AC-01～04 PASS。独立复审者 Codex `final_1396` 复核 `8c61504fa51a3833fa1b987676d85aa642ac2ebe`，基面及两端依赖见工作记录，原件与各项反控见[正式复审](../../reviews/plan-1396.md)。SD-01 仅修改固定回归规范，无新增组件或目标。next: T-07，保留主线 D2 与已核 D6 的规范内容。
+
+2026-12-19 · stage: merge · prepared / landed / canonical_verified · AC-05。以 master `78f457c305cffe84143668c4b1bdef1e426836c4` 为第一父、冻结提交 `8c61504fa51a3833fa1b987676d85aa642ac2ebe` 为第二父，在本案专树合并后本地主线快进至 `b37c75fa41cec019d37bca52fe73676c0473d75e`。保留原签收提交便于按完整 HEAD 复核。唯一冲突为 D2 和 D6 同时在固定回归规范末尾增加章节，主线原文和复审过的 D6 增量逐字保留。增量 SHA-256 `50e57a0deb1a51c54f9cedd508849d32b8763dfc5ff3e0f79f211cff359dc777`，合并规范 `2f4505c70f2eabe3b8952b08304c4ef590c33117aaf121268fb96b407dc7b5e8`。三个脚本与冻结版逐字一致。依赖、60 个输入文件、固定调用、配置及工具均未变，复用上述 Windows 13 项专测和原入口的一次 180 项实际运行。主线 D1 的 D2 列表变化未改回执判据。合入版静态选择与实测一致（0.261709 s），在新 HEAD 提交旧请求按预期 exit 2（0.149916 s）。见[交付报告](../../reports/plan-1396.md)。
+
+2026-12-19 · stage: archived · 已交付。授权的两个文件及材料待归档后移除，最终清理回执另记。
 
 ## 10. 待澄清事项
 
