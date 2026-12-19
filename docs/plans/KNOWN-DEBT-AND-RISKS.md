@@ -1,3 +1,7 @@
+## D-1405-01 · Linux 直接 AC 异步端口链接（OPEN，2026-12-20）
+
+[1405](archive/1405-m35-linux-ffi-callback-async.md) 的受检 SysV 对象导入 ace_async_port_wait 等符号。S3d 的 ARM64 直接 AC 静态入口拒绝外部归档，零 CRT 链接没有 pthread 宿主。不能用 AV 或单独端口对照替签。owner 为 Native 与 ABI 负责人。关闭条件为目标核准外部归档及同步原语链接路线后，以受检 AC 程序实链同版运行库和真实 provider，核机器、依赖、等待、拒绝和回收。语言级取消和有限等待沿 L-06 单列。
+
 ## D-1398-01 · Spark 的 Small3 按值返回（CLOSED，2026-12-20，S4b / FFI-4A.2）
 
 [1398 归档](archive/1398-m35-linux-ffi-scalar-provider.md) 的基面 6fa63e219 与落地候选同红。Linux AArch64 上运行 `cargo test --locked -p ace-av-core --lib ffi_2a_repr_c_struct_and_enum_dynamic_dispatch_and_boundaries`，三字节结构体期望 [11,22,33]，实际 [0,0,0]。旧路径按 Win64 使用间接传参和隐藏结果指针。新 AAPCS64 provider 在准入时只接同步标量。S4b 按目标核对聚合参数及返回，以原例和同原型 C/Rust 实际调用通过为关闭条件。
