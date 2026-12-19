@@ -63,7 +63,7 @@ W 线进度按 2026-12-20 可见的 auto-lang 远端 `6de0a9ac6`、auto-ui 远�
 | Spark · 桌面交付 | [OS-100 · S4e](#s4e) 已归档 10/10 | H1～H3、安装预检和非图形恢复通过 | H4 归 OS-102，未签不得发行采用 |
 | Spark · 应用盘点 | [OS-101 · S5a](#s5a) 已归档 9/9 | 29 入口、28 产品、5 款首发。原盘点的检出状态按版本重核 | [S5b 产品计划](#s5b)逐个验业务，S5c 复核实际工作量 |
 | Spark · 应用验证 | [S5b](#s5b) 部分立项 | TERM-029 已单独立项。Explorer、Launcher、设置中心仅草拟 | Notes-009 为 S2e 来源，仍核产品版本差额。不得以单款代签全批 |
-| Spark · 计量与决策 | [1408 · S5c](#s5c) 已归档 8/8、[1409 · D7](#d7) 草案 | 1408 冻结工作量并测量，1409 按场景评估 | 仅在另行授权后执行。缺同版依据时保留原入口 |
+| Spark · 计量与决策 | [1408 · S5c](#s5c) 已归档 8/8、[1409 · D7](#d7) 已归档 7/7 | 1408 冻结工作量并测量，1409 按场景评估 | 仅在另行授权后执行。缺同版依据时保留原入口 |
 | Spark · 本地窗口 | [UI-279 · L1](#l1) 已归档 | Spark 已验证 AV 独立窗与 RQHost，确认错连被拒且原 X11 可恢复 | 按 [操作指南](../../../../auto-ui/docs/guides/spark-weston.md)复建环境。仅覆盖本机软件渲染，UI-277 已单验 X11，OS-102 仍须独立验收 |
 | Spark · 来宾可行性 | [OS-103 · L2](#l2) 已归档 | ARM64 KVM 两次新写层均进入 COSMIC，Counter 进程补库后三次交互通过 | [成本与复现](../../../../auto-os/docs/guides/aunix-arm64-kvm.md)交 S5c，S5d 仅采用单应用诊断，保留 x64 必验范围 |
 
@@ -139,7 +139,7 @@ W 线进度按 2026-12-20 可见的 auto-lang 远端 `6de0a9ac6`、auto-ui 远�
 | Spark | S0、S1 基础 | [1379](#s0a)、[1380](#s0b)、[1381](#s1a)、[1382](#s1b)、[1383](#s1c)、[1384](#s1d) | — |
 | Spark | [S2、S3 原生开发](#batch2) | [UI-263](#s2a)、[UI-272](#s2b)、[UI-271](#s2c)、[1390](#s3b)、[1391](#s3c)、[UI-277](#s2d)、[1404](#s3d)、[Notes-009](#s2e)、[1407](#s3e) | — |
 | Spark | [X 交叉制备](#cross) | [1386](#x1)、[UI-264](#x2)、[UI-265](#x3)、[UI-266 及 Notes 补充 UI-276](#x4) | — |
-| Spark | [D 开发迁移](#d-route) | [1392](#d0)、[1393](#d1)、[1394](#d2)、[1395](#d3)、[1406](#d4)、[UI-275](#d5) | [1409](#d7) 草案 |
+| Spark | [D 开发迁移](#d-route) | [1392](#d0)、[1393](#d1)、[1394](#d2)、[1395](#d3)、[1406](#d4)、[UI-275](#d5) | [1409](#d7) 已归档 7/7 |
 | Spark | S4 语言和桌面交付 | [1397](#s4d)、[1398](#s4a)、[1403](#s4b)、[1405](#s4c) | [OS-100](#s4e) |
 | Spark | S5 应用覆盖与容量 | [OS-101](#s5a) | [S5b 产品分案](#s5b)（[1408](#s5c) 已归档） |
 | Spark | [L 本地 Linux](#local-linux) | [UI-279](#l1)、[OS-103](#l2) | — |
@@ -182,7 +182,7 @@ W 线进度按 2026-12-20 可见的 auto-lang 远端 `6de0a9ac6`、auto-ui 远�
 | <a id="d4"></a>[D4 · 1406 AAC 原生 Host 和 Bridge](../../plans/archive/1406-m35-spark-aac-native.md) | Spark | 已归档（实施 `628c19f2a`） | 原生 Auto 客户端 CT 7，Gen1 标量源经 ABC、对象和静态 ELF 实跑。错架构、服务拒绝与恢复见[报告](../../reports/plan-1406.md)。Windows 保留 PE 对照，M7 接完整自举 |
 | <a id="d5"></a>[D5 · UI-275 普通组件与应用](../../../../auto-ui/docs/plans/archive/275-m35-spark-first-ui-components.md) | Spark | 已归档 `3a1eeb0d`，实现 `ea6b888b` | [D5 报告](../../../../auto-ui/docs/reports/plan-275.md)分列三端动作、版本、限制。W3a 补原生 100%，W3b 核来宾真实鼠标与现场差额 |
 | <a id="d6"></a>[D6 · 1396 Windows 按需回归](../../plans/archive/1396-m35-windows-targeted-regression.md) | Windows | 已归档（2026-12-19，合入 `b37c75fa41`） | [一次性入口](../../../scripts/m35_windows_regression.py) 仅接获准的 `ace-syntax`。请求与回执 v1 在 `8c61504fa5` 两端实跑 180/180，Spark 按原件复核。其他组保留 D0 手工交接，详见[报告](../../reports/plan-1396.md) |
-| <a id="d7"></a>[D7 · 1409 默认入口与回退](../../plans/1409-m35-spark-defaults-and-rollback.md) · 草案 | Spark，Windows 对照 | 接 D2～D6，成本复核依赖 [1408](#s5c) 同版记录 | 按场景核功能、成本和实际回退。缺对照、缺覆盖或回退失败均保留原入口 |
+| <a id="d7"></a>[D7 · 1409 默认入口与回退](../../plans/archive/1409-m35-spark-defaults-and-rollback.md) · 草案 | Spark，Windows 对照 | 接 D2～D6，成本复核依赖 [1408](#s5c) 同版记录 | 按场景核功能、成本和实际回退。缺对照、缺覆盖或回退失败均保留原入口 |
 
 **执行顺序**
 
@@ -288,7 +288,7 @@ UI-277、S2e 和 S5b 可在已验范围内复用 L1 结果。L2 交可复核的�
 | 优先级与草案 | 前置与范围 | 交付判据 |
 |---|---|---|
 | P1 · [1408 / S5c](../../plans/archive/1408-m35-spark-capacity-and-coverage.md) ✅ 已归档 8/8 | [报告](../../reports/plan-1408.md) · 174 组、独占冷/热/增量、`ace-syntax` 180/180、`ace-lowering` 12/12、Spark 四组 48/48；缺同版对端权重不发布总体比例 | 已沉淀 SD-01，交 1409 / D7 |
-| P1 · [1409 / D7](../../plans/1409-m35-spark-defaults-and-rollback.md) | 可先清点职责，采用判断等 1408 对照及各项必需回执 | 按场景列推荐入口、保留项和回退演练，不能以比例目标强制切换 |
+| P1 · [1409 / D7](../../plans/archive/1409-m35-spark-defaults-and-rollback.md) ✅ 已归档 7/7 | [报告](../../reports/plan-1409.md) · 0 项单边改用、5 类均诚实维持原入口；`ace-syntax` 篡改拒收 `rc=2` 与回退 `180/180` 演练通过 | 已沉淀 SD-01，交 S5d |
 
 **S5d 仍待立项。** 接 W4、S5b 各批、S5c、D7 与 L1/L2 的可用范围，独立复核三机同版、拒绝和恢复。
 
