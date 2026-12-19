@@ -1,16 +1,16 @@
 ---
 plan_id: PLAN-1385
-status: drafting
+status: executing
 feature_name: M3.5 S3a · AC Native 目标、ABI 与缓存隔离
 author: [Codex]
 created_at: 2026-12-17
-updated_at: 2026-12-17
+updated_at: 2026-12-19
 plan_revision: 1
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac, auto-test-case]
-current_step: 0
+current_step: 4
 total_steps: 7
 ---
 
@@ -119,10 +119,10 @@ Windows 冻结组验 `ace-native`、`case-ac-language-parity`。x86-64 Linux 的
 
 一案一树，预定 `plan-1385-dev`。分组参考 `D:/autostack/.wt/lang-1385/auto-lang` 或宿主已关联的本案专树，Spark 采用经核实的对应原生检出。已有实施树不重复创建。主检出维护本文件。登记 `D:/autostack/plan-artifacts/plan-1385/` 与远端实际路径，区分仓名，沿用下列任务 ID。
 
-- [ ] T-01 · work · 建双目标字段与调用图，确认 1382 共享常量职责（V-01、05，AC-01、02）。
-- [ ] T-02 · work · 接 T-01，加内部目标描述和兼容映射，补合法与非法控制（V-01、02，AC-01、02）。
-- [ ] T-03 · work · 接 T-02，核发射前拒绝和 ISA 特性选择，不调用错误支持对象（V-02、05，AC-02）。
-- [ ] T-04 · work · 接 T-02，补冷暖键、原件与错误副本的 A/B/A 验证（V-03、04，AC-03）。
+- [x] T-01 · work · 建双目标字段与调用图，确认 1382 共享常量职责（V-01、05，AC-01、02）。
+- [x] T-02 · work · 接 T-01，加内部目标描述和兼容映射，补合法与非法控制（V-01、02，AC-01、02）。
+- [x] T-03 · work · 接 T-02，核发射前拒绝和 ISA 特性选择，不调用错误支持对象（V-02、05，AC-02）。
+- [x] T-04 · work · 接 T-02，补冷暖键、原件与错误副本的 A/B/A 验证（V-03、04，AC-03）。
 - [ ] T-05 · work · 接 T-03、04，核原平台及原生构建结果，交 S3b 与 S4（V-01～05，AC-01～03）。
 - [ ] T-06 · review · 接 T-01～05。独立复核 AC-01～04、从输入到真实消费者的证据、反控、平台排除、警告与遗漏。失败退回对应工作项，记录复审提交和 SD 结论。
 - [ ] T-07 · merge · 接 T-06。按 AC-05 验冻结并集、核合入身份及下游接收，沉淀规范、修归档链接、对账材料和受保护工作树，按本仓守卫与批量台账办理。
@@ -130,6 +130,114 @@ Windows 冻结组验 `ace-native`、`case-ac-language-parity`。x86-64 Linux 的
 ## 9. 复审记录
 
 2026-12-17 · stage: new · PLAN-1385 r1 · outcome: pass · next: work（T-01 可从原两目标开始）。仅完成规划核查，未连接 Spark，未执行产品测试。按[指南 §4](../guides/m35-spark-execution.md)记录后续任务和未验项。
+
+### 2026-12-19 · stage: work（T-01）· Windows 主办
+
+- **身份**　host `Windows 10.0.26300 x86_64`、`rustc 1.98.0 (88d9e12ae 2026-08-18)`、`cargo-nextest 0.9.138`；worktree `D:/autostack/.wt/lang-1385/auto-lang` @ `plan-1385-dev`；基面 `master e305668a703d58cc9a6018c8322a7674fb8249ff`（规划基面 `b18d7d97e5` 按指南 §1.1 映射，采用时以当前 master 为准；`mn_target.rs`/`config.rs`/`linux_support.rs` 与 §4 调查一致）。材料区 `D:/autostack/plan-artifacts/plan-1385/`（`.retention/policy.json` 已登记 in-flight）。所有者为本会话：会话列表无其他 1385 执行者，接手前无 `plan-1385-dev` 分支或 `lang-1385` 组。依赖 `auto-down` 兄弟树 detached@`48cd962`，本案不消费。
+- **环境更正（等价）**　指南 §1 的 `[[ "$(pwd -P)" == "$(git rev-parse --show-toplevel)" ]]` 在本机 Git Bash 恒假（`/d/…` 对 `D:/…`）。`m35-init.sh` 以 `cygpath -m` 归一后比较，意图不变（当前目录必须正是本案专树根）。首轮 `1385-w01`：`owners`/`features`/`metadata` 均 `exit=0`。
+- **占用**　开工时另有 `lang-1377`（musl 交叉构建）、`parser-012`（Plan 012 测试）在编译，`auto-ui-p274` 自 09:37 起有一个 `window2d` 测试进程。未启动或停止他人进程；开发期构建限 `-j 4`，空闲内存约 6.8 GB。
+
+**T-01 · 两个已交付目标的字段（V-01）**
+
+| 字段 | `WinMsvc` | `LinuxGnu` |
+|---|---|---|
+| triple | `x86_64-pc-windows-msvc`（`MN_TARGET`） | `x86_64-unknown-linux-gnu`（`MN_TARGET_LINUX`） |
+| 私有 ABI | `msvc-x64/priv-i32-bool-v1`（`MN_ABI`） | `sysv-x64/priv-i32-bool-v1`（`MN_ABI_LINUX`） |
+| 运行时标签 | `trace=hir.test.trace.v1,trapexit=70` | `trace=hir.test.trace.v1,trapexit=70,exit=exit_group-raw` |
+| 私有调用约定 / 外部 C ABI | `WindowsFastcall` / win64 | `SystemV` / System V |
+| 退出 / 入口 | 导入 `ExitProcess` / PE 入口 `ac_start` | `mn_exit`（`exit_group` 231）/ 支持对象 `_start` 再 `call ac_start` |
+| 对象 / 机器 | COFF relocatable → PE，machine `0x8664` | ELF64 relocatable → 静态 ET_EXEC，`e_machine` 62 |
+| ISA / 特性 | `lookup(triple)` / `x86` | `lookup(triple)` / `x86` |
+| 缓存 | A09 `mn-coff 1`、A16 typed、A10 `mn-link 1`、A17 source memo | A09E `mn-elf 1`（schema `ac1040/a09-elf/v1`） |
+
+**调用图分类（`rg` 命中 104 处）**
+
+| 类别 | 位置 | 判断 |
+|---|---|---|
+| 平台选择（OS 边界） | `MnOsTarget::{exit_import,link_entry,runtime_tag}`；`sched.rs:345`（Win32 live-resources 审计导入）、`:362`（退出符号）、`:370`（宽退出 shim）；`console.rs` 各 `*_elf` shim/wrapper；`platform_io.rs`(Win32) 对 `platform_io_linux.rs`；`linux_support.rs` | Windows 与 Linux 的 OS 语义，ARM 不改变 |
+| 架构选择（x86-64 硬编码） | `linux_support.rs` 手工 x86-64 机器码、`Architecture::X86_64`、`R_X86_64_PLT32/PC32`、`exit_group`=231；`coff_buffer.rs:121,146`；`emit.rs:20 WINCALL` 与各 `CallConv::WindowsFastcall/SystemV` 字面量（架构＋OS ABI）；`platform_io.rs`/`platform_io_sys973.rs` 的 Win64 结构偏移；`{collections,typed,sched}_runtime.rs` 身份哈希的 `CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_` 前缀 | 全部只有 x86-64 实现，ARM 无对应物 |
+| 文件格式（按实际字节） | `cache.rs` `UnitFormat::{Coff,Elf}`、`mn-coff 1`/`mn-elf 1`、`put_unit_elf` 目标检查；`av::elf_admission::check_elf_relocatable`（硬判 `EM_X86_64`）；`platform_io_linux.rs:1211` 的 `e_machine == 62`，经 `elf64_x86_64_exec` 被 `linux_lang.rs:856` 消费 | 事实判断，保留 |
+| 混淆与通配分支 | `MnOsTarget::is_elf()` 即 `matches!(self, LinuxGnu)`（全仓零调用，把 Linux≡ELF64≡x86-64 并为一谈）；`sched.rs:345,362,370`、`collections_lower.rs:4424` 均为「等于 `LinuxGnu`，否则落入 Windows 臂」 | **给 `MnOsTarget` 加第三成员会被当作 Windows**，故本案保持其封闭 |
+
+旧入口汇合链：`build_direct_ac_linux{,_with_path,_with_sched,_with_foreign}` 与 `build_direct_ac_linux_project{,_with_sched}`、`build_stdlib_ac_linux` → `build_module_elf` → `build_{closures,collections,generic}_elf` → 各 `emit_*_elf*` → `emit_unit_coff_mode` → `make_isa_for(LinuxGnu)` → `make_isa_for_level` → `isa::lookup(triple)`；每臂另取 `linux_support::emit_linux_support_object()`，再 `link_elf_with_libs{,_opts}` → `publish_and_audit` → `audit_elf_dependencies`。`console::console_native_build_elf` 经 `emit_console_unit_elf` 汇入同一点。缓存查找：A09E `elf_unit_key`/`get_unit_elf` 在产品驱动中无调用方（仅 1040 `elf03`）；A09 与 A10（`get_link_manifest_for` 的 `man.target != MN_TARGET`）、A17（pipeline id 用 Windows 常量）均为 Windows 车道。
+
+**Cranelift 特性图（V-05）**
+
+`cargo tree --locked -p ace-native -e features -i cranelift-codegen`：`cranelift-codegen 0.126.2` 只经 default 启用 `host-arch`、`timing`、`unwind`、`std`，**没有显式 `x86` 或 `arm64`**。registry 源确认 `default = ["std","unwind","host-arch","timing"]`，build.rs 仅按 `TARGET` 的架构发出 `feature="<宿主 ISA>"`，`lookup` 对未启用后端返回 `SupportDisabled`。
+
+| 构建宿主 | 本机 ARM 目标 | 交叉 x86 目标（两个旧目标） |
+|---|---|---|
+| Windows x86-64（本案） | 需 `arm64`，当前未启用 | 已有（`host-arch` → `x86`） |
+| Spark AArch64 | 已有（`host-arch` → `arm64`） | 需显式 `x86`，当前未启用，两个旧目标的 ISA 查找均为 `SupportDisabled` |
+
+本案不改 Cargo 特性：注册与构建成本归 S3b（1390）。S3a 只保证缺后端时按 triple、特性名和阶段具名诊断，不回退宿主或默认 ISA。
+
+**与 1382 的常量边界**
+
+`av-core::platform_io::{linux_sysno,linux_sysno_aarch64}` 保持单源，本案不改。直接 AC 发射器（`console.rs` 598/1388/1666、`platform_io_linux.rs`）目前无条件消费 `linux_sysno`，即 x86-64 目标号表。本案交 `TargetDesc::linux_syscalls()`：按**目标**选表，与构建宿主的 `cfg(target_arch)` 无关；S3b/S3c 接线时以它替换字面引用。
+
+### 2026-12-19 · stage: work（T-02～T-04）
+
+- **提交**　`plan-1385-dev`：实现 `e2ca9f30ee`（8 文件，`crates/native/src/{mn_target,config,cache,emit,linux_support,console,linux_lang}.rs` 与新增 `mn_target_plan1385_tests.rs`）；文档 `d2a299b77a`（SD-01、SD-02 草案）；自查修复 `bae56299e3`（Linux 门拒绝已交付的 Windows 目标，见 T-03）；文档 `34dd18d8d1`。提交号为本案分支变基到 `master 1c41b6b4dc` 之后的值（变基前依次为 `7e1c8e90de`、`93ac2b7d22`、`2018d98493`、`1ab39396c5`，四个提交内容相同、仅父提交变化）；变基与占用见 T-05。
+
+**T-02 · 内部目标描述与兼容映射（V-01、V-02；AC-01、02）**
+
+- `TargetDesc` 是三值封闭描述（`WINDOWS_X86_64`、`LINUX_X86_64`、`LINUX_AARCH64`），每个访问器穷举匹配；只有 `parse`（受检四段 triple）与 `for_target`（旧目标精确映射）两个构造入口，无 `Default`、宿主构造或环境读取。`config.rs` 新增 `MN_TARGET_LINUX_AARCH64`、`MN_ABI_LINUX_AARCH64`（`aapcs64/priv-i32-bool-v1`）、`MN_RUNTIME_TAG_LINUX_AARCH64`。`MnOsTarget` 不变，仅补 `ALL` 与 `desc()`。
+- 拒绝分类（统一 `mn.unsupported.target`）：`""`/`host`/`default`/`native`/`local` → HostDefault；截断、多于四段、空白、非 ASCII、超 64 字节 → Malformed；未知 CPU → UnknownArchitecture；已知 CPU 配未受检 OS/环境 → NotAdmitted（含 `x86_64-unknown-linux-musl`、`aarch64-pc-windows-msvc`、`aarch64-unknown-linux-gnu.2.42`）。
+
+**T-03 · 发射前拒绝与 ISA 特性选择（V-02、V-05；AC-02）**
+
+- 能力三级 `TargetStage::{Objects,Executable,Runtime}`，唯一开关 `TargetDesc::support()`；`LINUX_AARCH64` 三级均为 `IdentifiedOnly`。守卫：`isa_builder` → `emit::make_isa_for_target`；`linux_support::emit_linux_support_object_for`（旧函数成为其 `LINUX_X86_64` 特例，x86-64 机器码不会以别的 triple 发出）；`console::console_native_build_elf_for_target`；`linux_lang::build_direct_ac_linux_for_target` 与 `…_project_for_target`（先过 Linux 门，再对每个静态运行库做成员级机器准入，然后才进入原管线）。
+- **自查修复（`bae56299e3`）**　首版三处 Linux 门只问“可执行能力已交付”，而 Windows 目标同样已交付——把 `x86_64-pc-windows-msvc` 递给 Linux 门会被放行并做成 Linux 产物（发出 x86-64 `_start` 支持对象、走 ELF 构建）。已改为 `TargetDesc::require_linux_door`：只接纳 `LINUX_X86_64`，识别态目标仍按能力拒绝，Windows 目标因自有 PE 车道被具名拒绝。用例 `plan1385_v02_linux_doors_refuse_the_delivered_windows_target` 钉住；其中同时可见“同为 x86-64 CPU，Linux 目标收 ELF 库、Windows 目标只收 COFF 库”。
+- `emit::make_isa_for_level` 改经描述取 ISA：两个旧目标行为不变；唯一差异是构建缺后端时的诊断由 `mn.infra("ISA lookup …")` 变为 `mn.unsupported.target-isa`（含 triple、特性名、阶段），仍不回退。
+- `TargetDesc::linux_syscalls()` 按**目标**从 1382 的单源常量取表（x86-64：`WRITE=1`、`MMAP=9`、`MUNMAP=11`、`OPENAT=257`、`CLOSE=3`、`EXIT_GROUP=231`；AArch64 取 `linux_sysno_aarch64`），供 S3b/S3c 替换发射器里的字面引用。
+
+**T-04 · 冷暖键与错误副本（V-03、V-04；AC-03）**
+
+- `CoffMeta::for_unit_elf_target` 由描述给出三条目标轴；`cache::admit_elf_unit_meta` 在**读写存储之前**结算：triple 必须命中介入的 ELF 目标、私有 ABI 与运行时标签必须同属该目标、其 `Objects` 能力必须已交付。错误类别保持 `mn.admit.target`；未受检 triple 的消息与原文相同。`put_unit_elf` 仍不校验载荷格式（1040 的污染负控允许存入、读取时拒绝，未静默改变）。
+- 本案未更换任何强制兼容字段：`mn-elf 1` 头格式、键的 11 个分量、分页与摘要均未变，旧产物按原目标可消费，无需清缓存。
+- **跨版本证据**：把工作树的 7 个产品文件检出回基线并挂临时探针（源码留 `plan-artifacts/plan-1385/legacy_probe.rs`，未入库），由**基线修订**向独立存储写入真实 x86-64 ELF 单元：`1385-legacy01`，冷编译 3m16s（`-j 4`，机器共享），探针 0.12s；记录 `unit d_main`、`fp plan1385-legacy-1232`、blake3 `4858ce01e68ee67420987d596acbe75ff15d5f13340d7124afbc55858a62ebe8`、1232 字节与 11 分量键。随后以新代码重放 `plan1385_v01_legacy_store_artifact_is_consumed_explicit`（0.112s）：恢复键逐分量等于基线键，恢复内容 blake3 相等，新代码重新发射的对象 blake3 也相同（Cranelift 输出确定）。还原后 8 个文件 SHA-256 与备份逐一相同。
+
+### 2026-12-19 · stage: work（T-05）
+
+- **变基**　施工期间 master 被改写（规划基面 `e305668a70` 不再是祖先），`git rebase master` 至 `1c41b6b4dc`：四个提交原样重放（`git range-diff` 内容相同、仅父提交变化），HEAD `34dd18d8d1c3a2f6436b658133925f1e2789faa8`，专树干净。新旧基面之间除 `docs/` 外只有新增的 `scripts/m35_group_audit.py` 及其测试（PLAN-1393）；`crates/`、`test/`、`tests/`、`stdlib/`、`grammars/`、`experimental/`、`.cargo/`、`.config/`、`Cargo.toml`、`Cargo.lock` 零差异，故编译输入未变，T-02～T-04 的用例结论继续有效，实测数字以下方变基后轮次为准。
+- **占用（按测试纪律单列，不计入测试时间）**　15:14 起另有 `lang-1377` 的 release/musl 交叉构建成波运行（`cargo build --release -p ace-av --example ace-linux-stdlib-prep`、`cargo test --target x86_64-unknown-linux-musl --no-run -p ace-native --test linux` 等，单个 rustc 可占 400+ CPU 秒），两次有界等待（各约 9.5 分钟）均未等到窗口；15:22:49 起全机 `rustc`/`nextest`/`link` 归零，15:24:12 以零他人构建启动下方单元轮次，15:25:24 他人构建重新开始。另有 `auto-ui-p274` 一组自 09:35/09:37 挂起的 `cargo test … window2d::` 及其测试进程（3 个 PID，约 8 分钟内仅增 3 CPU 秒），如实记为闲置的陈旧测试进程、不计为竞争负载，未触碰。固定组的准备构建与联合运行由门控脚本 `gated-run.sh` 在每个步骤启动前复查占用（间隔 20 秒两次采样），他人在编译/测试则等待。准备构建限 `-j 4`。
+
+**实测（`1385-g01`，变基后冻结 HEAD `34dd18d8d1`，Windows x86-64，debug/test profile，`-j 4`，15:24:12–15:24:19）**
+
+| 模块 / 范围 | 结果与执行/排除数 | 准备 | 发现 | 运行 | 收尾 | 合计墙钟 |
+|---|---|---|---|---|---|---|
+| `cargo check --locked -p ace-native --lib`（dev，`1385-w10`） | exit 0（自查修复前的提交；最终提交由下方 `cargo test` 的 lib 编译覆盖） | 32.78s（含依赖 check） | — | — | — | 33s |
+| `cargo test --locked -p ace-native --lib -- --list` | 列出 52（`plan1385_` 18） | 复用 | <1s | — | — | <1s |
+| `cargo test --locked -p ace-native --lib plan1385_ -- --nocapture` | **16 执行 / 16 通过 / 0 失败 / 2 ignored（显式重放，具名排除）** | 复用（变基未改 crate 输入，零编译） | — | 0.20s | — | 4s |
+| nextest `test(plan1385_)`（计时） | 16/16，36 skipped | 复用 | — | 0.229s（最慢 0.227s） | — | 1s |
+| nextest `--run-ignored only`（两例显式重放） | **2/2** | 复用 | — | 0.231s | — | 2s |
+
+| 新用例 | 行为与判据 | profile | 实测秒 | 结果 / ≤10s |
+|---|---|---|---|---|
+| `plan1385_v01_legacy_targets_keep_their_frozen_fields_and_map_exactly` | 两个旧目标的 triple/ABI/运行时/调用约定/入口/退出/格式/机器为字面值，`for_target` 与 `legacy` 互逆，三级均 Delivered | test | 0.013 | 通过 |
+| `plan1385_v01_legacy_isa_doors_and_real_objects_are_unchanged` | 真实 ISA 门（triple、`opt_level=none`、`is_pic=false`、Cranelift 默认调用约定）；真实 COFF 单元 `0x8664`、ELF 单元与支持对象 `e_machine` 62；描述路径与旧路径字节相同 | test | 0.116 | 通过 |
+| `plan1385_v01_windows_unit_lane_still_round_trips_its_product` | 语言车道单元（Windows 驱动真实缓存的种类）入 A09、重开存储后恢复字节相同；COFF 目标无 ELF meta | test | 0.113 | 通过 |
+| `plan1385_v01_legacy_store_artifact_is_consumed_explicit`（显式重放） | 基线修订写入的存储被新代码恢复，键与 blake3 相等 | test | 0.083 | 通过 |
+| `plan1385_v02_aarch64_is_identified_and_distinct` | AArch64 三轴、`e_machine` 183、外部 `aapcs64` 与私有 ABI 分列；三目标两两身份不同 | test | 0.018 | 通过 |
+| `plan1385_v02_undelivered_stages_are_refused_by_triple_and_stage` | 三级拒绝的消息含 triple、阶段与交付路线 | test | 0.021 | 通过 |
+| `plan1385_v02_unknown_or_malformed_requests_are_refused_by_name` | 24 条非法/未知请求各得对应拒绝类别，无一变成默认目标 | test | 0.045 | 通过 |
+| `plan1385_v02_emission_doors_refuse_aarch64_before_any_isa_or_object` | ISA 门、支持对象门、console ELF 门拒绝，工作目录零文件 | test | 0.144 | 通过 |
+| `plan1385_v02_linux_build_doors_refuse_aarch64_without_outputs` | 单文件与工程门拒绝 `mn.unsupported.target`；哨兵产物字节不变，目录条目数不变 | test | 0.017 | 通过 |
+| `plan1385_v02_linux_doors_refuse_the_delivered_windows_target` | 已交付的 Windows 目标在支持对象门、console ELF 门与两个 Linux 构建门均 `mn.unsupported.target`，工作目录零暂存，哨兵产物不变（即使所附运行库对 Linux x86-64 合法） | test | 0.123 | 通过 |
+| `plan1385_v02_x86_linux_request_passes_the_gate_into_the_legacy_pipeline` | `LINUX_X86_64` 经新门与旧门结果逐项相同（`Diagnosed mn.unsupported.adapter`，无需链接器） | test | 0.086 | 通过 |
+| `plan1385_v04_runtime_library_admission_refuses_foreign_machines` | 异机器成员、整库异构、Windows 库、无对象码、非归档、缺失分别拒绝；Windows 目标只收 COFF；AArch64 在打开文件前拒绝 | test | 0.165 | 通过 |
+| `plan1385_v05_target_selection_is_independent_of_the_build_host` | 描述为字面值；号表按目标取自 1382 单源，两 Linux 目标不同，Windows 无 | test | 0.010 | 通过 |
+| `plan1385_v05_backend_availability_is_a_build_fact_not_a_permission` | 后端已编入则 ISA 为该 triple；未编入则 `mn.unsupported.target-isa` 含 triple/特性/阶段；AArch64 无论后端是否编入均被能力拒绝 | test | 0.061 | 通过 |
+| `plan1385_v03_same_source_x86_a_arm_b_x86_a_keeps_a_and_never_shares_b` | A 冷键＝恢复键；B 键仅三轴不同；B 生产/恢复均拒、B 槽为空；重开后 A 字节相同；Windows meta 干净未命中 | test | 0.189 | 通过 |
+| `plan1385_v04_swapped_copies_are_refused_before_consumption_and_the_original_survives` | 换轴 4 例、自洽信封内错件 2 例、陈旧摘要、说谎请求、B 键下 x86 对象均拒；手写正控可恢复；原件存活 | test | 0.227 | 通过 |
+| `plan1385_v04_declared_target_never_overrides_the_actual_file` | 审计与真实发布门拒绝 `e_machine` 183，旧产物保留；A10 清单声明他目标被拒 | test | 0.199 | 通过 |
+| `plan1385_v04_real_linked_elf_audit_and_publish_explicit`（显式重放） | rust-lld 真实交叉链接 x86-64 静态 ELF 并通过审计；AArch64 请求零暂存；真实产物的错机器副本被发布门拒绝 | test | 0.230 | 通过 |
+
+- **构建事实（用例内记录，不作定值断言）**　本机 `x86` 后端对两个旧目标为 `true`，`arm64` 为 `false`，宿主 `x86_64`，与 T-01 的特性图一致。
+- **健康**　`ace-native` 警告 9 条与基线逐条同位置（唯一差异 `cache.rs:372→432` 是行号平移），各 crate 警告计数与基线相同（`ace-av-core` 3、`ace-av` 14、`ace-core` 28、`ace-lowering` 1、`ace-native` 9、`ace-source-query` 1）；本案新增代码零警告、无调试输出。rustfmt：`mn_target.rs`、`cache.rs`、`linux_support.rs` 与测试文件 0 差异；`linux_lang.rs` 9 处差异全在基线行；`config.rs`/`emit.rs`/`console.rs` 的基线差异均不在本案改动行内。
+- **首败与修复（保留）**　`w02` 编译失败 9 处、`w03` 1 处，均在测试文件（`OwnedTargetIsa` 无 `Debug`、漏 `&`、借用冲突等），产品代码一次编译通过。`w04` 12/15：①“超长 triple”实际只有 58 字节（测试构造错）；②三轴全换时准入先比 `abi`（测试预期错，已按真实顺序修正）；③console 单元入 COFF 单元缓存被结构检查拒绝（见下）。`w05` 13/15：①`x86_64-apple-darwin` 只有三段，属截断（测试预期错）；②“陈旧摘要”副本的信封摘要在构造时被按篡改内容重算，结果信封自洽而被正常恢复——该例没有测到声称的东西，已改为保留原件摘要。`w07` 起 15/15。`w11` 15/16：新增的 Windows 目标错门用例里有一句断言写反（断言 Windows 目标接受 ELF 运行库，而准入正确拒绝），产品行为无误，修正断言后 `w12` 16/16。
+- **债务候选 D-1385-01（不在本案范围，交 S3b）**　`av::coff_admission::check_coff_relocatable` 不豁免未初始化数据节（`SizeOfRawData>0`、`PointerToRawData=0`）。console 单元各带一个 64 KiB `.bss` 暂存，因此进不了 A09 COFF 单元缓存（`Admit("coff", "section raw-data window overruns the object")`）。现网不受影响：console 车道不缓存单元，Windows 驱动缓存的语言/标量单元无 `.bss`（`diag02`：语言单元仅 `.text`，检查通过）。ELF 检查器跳过 `SHT_NOBITS`，故 ELF console 单元可缓存。关闭条件：出现需要缓存 console 单元的 lanes 时豁免 `IMAGE_SCN_CNT_UNINITIALIZED_DATA` 并补负控。
 
 ## 10. 待澄清事项
 
