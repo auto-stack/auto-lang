@@ -916,6 +916,13 @@ class FixedGroups(unittest.TestCase):
         # trap + exit 70 -> the trap code; the line is stripped from guest stderr
         self.assertEqual(suite._language_transport(70, b'guest\n' + trap_line.encode(), nonce),
                          ('mn.trap.int-overflow', None, b'guest\n'))
+        # Linux scalar TrapProbe uses the six typed_entry::trap_label reasons;
+        # these are authenticated exactly like the existing collection traps.
+        for kind in ('mn.trap.div-overflow', 'mn.trap.add-overflow', 'mn.trap.sub-overflow',
+                     'mn.trap.mul-overflow', 'mn.trap.neg-overflow'):
+            self.assertEqual(
+                suite._language_transport(70, f'MN-LANG-TRAP {nonce} {kind}\n'.encode(), nonce)[0],
+                kind)
         # result frame + exit 0 -> the channel pair
         self.assertEqual(suite._language_transport(0, result_line.encode(), nonce),
                          (None, ('text', '42'), b''))

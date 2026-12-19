@@ -371,6 +371,10 @@ LANG_RESULT_PREFIX = 'MN-LANG-RESULT '
 LANG_EXIT_PREFIX = 'MN-LANG-EXIT '
 LANG_TRAP_KINDS = (
     'mn.trap.list-index', 'mn.trap.int-overflow', 'mn.trap.div-by-zero', 'mn.trap.dyn-type',
+    # Scalar TrapProbe reasons from `typed_entry::trap_label` (the Windows
+    # parent's `scalar_trap` accepts these six arithmetic trap names).
+    'mn.trap.div-overflow', 'mn.trap.add-overflow', 'mn.trap.sub-overflow',
+    'mn.trap.mul-overflow', 'mn.trap.neg-overflow',
     'mn.trap.object-missing', 'mn.trap.object-cycle', 'mn.trap.object-duplicate',
     'mn.trap.global-moved', 'mn.trap.variant-arm', 'mn.trap.resource',
 )
