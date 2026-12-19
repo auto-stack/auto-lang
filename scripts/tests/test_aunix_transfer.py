@@ -654,6 +654,9 @@ class ReceiverTests(X0Case):
                 route="relay", attempt_id="a-extra", initiator="windows",
             )
         self.assertEqual(ctxerr.exception.stage, "incoming")
+        with self.assertRaises(at.TransferError) as ctxerr:
+            self.commit(self.receiver, self.request, self.request_sha, "a-extra")
+        self.assertEqual(ctxerr.exception.stage, "incoming")
         result = self.accept(self.receiver, self.request, self.request_sha, "a-good", self.export_dir)
         self.assertEqual(result["state"], "accepted")
         status = at.status_receiver_local(
@@ -782,6 +785,16 @@ class ReceiverTests(X0Case):
         )
         self.assertEqual(status["state"], "accepted_not_run")
         self.assertEqual(status["receipt_sha256"], result["receipt_sha256"])
+        # The sender lost the success response and retries its commit with a fresh
+        # attempt id; the immutable accepted receipt wins without new staging.
+        retried = self.commit(
+            self.receiver, self.request, self.request_sha, "a-lost-retry"
+        )
+        self.assertEqual(retried["state"], "already_accepted")
+        self.assertEqual(retried["receipt_sha256"], result["receipt_sha256"])
+        self.assertFalse(
+            (self.round_dir(self.receiver, self.request) / "incoming" / "a-lost-retry").exists()
+        )
         accepted_value = self.round_dir(self.receiver, self.request) / "accepted" / "x0-v1" / "payload" / "value.txt"
         accepted_value.write_bytes(b"99\n")
         with self.assertRaises(at.TransferError) as ctxerr:
@@ -794,6 +807,26 @@ class ReceiverTests(X0Case):
             self.receiver, self.request, self.request_sha, "a-recheck2", self.export_dir
         )
         self.assertEqual(again["state"], "already_accepted")
+
+    def test_scope_ancestor_symlink_is_rejected_before_staging(self) -> None:
+        scope = Path(self.receiver.profile["targets"]["vm-a"]["scope"])
+        target_dir = scope / "vm-a"
+        outside = self.base / "outside"
+        outside.mkdir()
+        try:
+            os.symlink(outside, target_dir, target_is_directory=True)
+        except OSError as exc:
+            self.skipTest(f"directory symlinks unavailable: {exc}")
+        try:
+            with self.assertRaises(at.TransferError) as ctxerr:
+                at.prepare_incoming_local(
+                    self.receiver, self.request, self.request_sha, target_id="vm-a",
+                    role="target", route="relay", attempt_id="a-link", initiator="windows",
+                )
+            self.assertEqual(ctxerr.exception.stage, "incoming")
+            self.assertEqual(list(outside.iterdir()), [])
+        finally:
+            target_dir.unlink()
 
     def test_v1_reopen_v2_failure_retry_and_final_reopen(self) -> None:
         first = self.accept(self.receiver, self.request, self.request_sha, "a1", self.export_dir)
@@ -1018,6 +1051,29 @@ class CollectTests(X0Case):
         self.assertEqual(summary["exit_code"], 101)
         self.assertIn("intentional", summary["failure_reason"])
 
+    def test_collect_missing_input_is_internal_failure_not_business_fail(self) -> None:
+        req, path, _sha = self.accepted()
+        round_dir = self.round_dir(self.receiver, req)
+        (round_dir / "accepted" / "x0-v1" / "payload" / "value.txt").unlink()
+        rc, result_dir, _out, _err = self.consume(self.receiver, req, "42")
+        self.assertEqual(rc, 101)
+        result = json.loads((result_dir / "result.json").read_text(encoding="utf-8"))
+        self.assertEqual(result["status"], "internal_error")
+        self.assertIsNone(result["observed_value"])
+        status = at.status_receiver_local(
+            self.receiver, req, self.sha, target_id="vm-a", role="target"
+        )
+        self.assertEqual(status["state"], "internal_failure")
+        summary, code = at.collect_local(
+            self.receiver, "vm-a", path,
+            out=self.base / "collected-missing-input", require_result=True,
+        )
+        self.assertEqual(code, 5)
+        self.assertFalse(summary["ok"])
+        self.assertEqual(summary["state"], "internal_failure")
+        self.assertEqual(summary["exit_code"], 101)
+        self.assertNotEqual(summary["state"], "business_fail")
+
     def test_collect_pending_then_updates_without_rerunning_consumer(self) -> None:
         req, path, _sha = self.accepted()
         out = self.base / "collected-pending"
@@ -1104,6 +1160,42 @@ class CollectTests(X0Case):
         self.assertFalse(summary["ok"])
         self.assertEqual(summary["state"], "result_invalid")
         self.assertIn("streams", summary["failure_reason"])
+
+    def test_collect_binds_result_value_digest_to_accepted_payload(self) -> None:
+        req, path, _sha = self.accepted()
+        rc, result_dir, _out, _err = self.consume(self.receiver, req, "42")
+        self.assertEqual(rc, 0)
+        result_path = result_dir / "result.json"
+        result = json.loads(result_path.read_text(encoding="utf-8"))
+        result["value_file_sha256"] = "f" * 64
+        result_path.write_text(json.dumps(result), encoding="utf-8")
+        status = at.status_receiver_local(
+            self.receiver, req, self.sha, target_id="vm-a", role="target"
+        )
+        self.assertEqual(status["state"], "result_invalid")
+        summary, code = at.collect_local(
+            self.receiver, "vm-a", path,
+            out=self.base / "collected-value-digest", require_result=True,
+        )
+        self.assertEqual(code, 6)
+        self.assertEqual(summary["state"], "result_invalid")
+        self.assertIn("value_file_sha256", summary["failure_reason"])
+
+    def test_status_and_collect_handle_corrupt_non_object_result_json(self) -> None:
+        req, path, _sha = self.accepted()
+        rc, result_dir, _out, _err = self.consume(self.receiver, req, "42")
+        self.assertEqual(rc, 0)
+        (result_dir / "result.json").write_text("[]\n", encoding="utf-8")
+        status = at.status_receiver_local(
+            self.receiver, req, self.sha, target_id="vm-a", role="target"
+        )
+        self.assertEqual(status["state"], "result_invalid")
+        summary, code = at.collect_local(
+            self.receiver, "vm-a", path,
+            out=self.base / "collected-nonobject-result", require_result=True,
+        )
+        self.assertEqual(code, 6)
+        self.assertEqual(summary["state"], "result_invalid")
 
 
 class TransportLogicTests(X0Case):
@@ -1209,6 +1301,17 @@ class TransportLogicTests(X0Case):
         self.assertFalse(at._dev_loopback_ok({
             "hostname": "127.0.0.1", "port": "22022", "stricthostkeychecking": "ask",
         }))
+
+    def test_subprocess_timeout_is_classified_as_timeout_not_success(self) -> None:
+        runner = at.SubprocessRunner()
+        started = time.monotonic()
+        with self.assertRaises(at.TransferError) as ctxerr:
+            runner.run(
+                [sys.executable, "-B", "-c", "import time; time.sleep(2)"],
+                timeout=0.15,
+            )
+        self.assertEqual(ctxerr.exception.stage, "timeout")
+        self.assertLess(time.monotonic() - started, 5.0)
 
     def test_spark_listener_requires_only_loopback_22022(self) -> None:
         spark_path, _profile, _cfg = self.make_profile("spark")

@@ -1749,6 +1749,7 @@ def _read_result_summary(
     request: dict,
     request_sha: str,
     receipt_sha: str,
+    expected_value_sha: str | None = None,
 ) -> dict:
     raw = read_regular_file(result_path, MAX_RESULT_FILE_BYTES, "result")
     obj = strict_json_bytes(raw)
@@ -1794,8 +1795,13 @@ def _read_result_summary(
     validate_sha(result.get("stderr_sha256"), "stderr")
     if result.get("expected_value") != (request.get("expected") or {}).get("fixture_value"):
         raise TransferError("result_binding", "result expected_value differs from pinned request")
-    if result.get("observed_value") != result.get("expected_value"):
-        raise TransferError("business_fail", "observed fixture value differs from pinned expectation")
+    if expected_value_sha is not None and status != "internal_error":
+        if result.get("value_file_sha256") != expected_value_sha:
+            raise TransferError(
+                "result_binding", "result value_file_sha256 differs from accepted payload"
+            )
+    if status == "passed" and result.get("observed_value") != result.get("expected_value"):
+        raise TransferError("result_invalid", "passed result observed value differs from expectation")
     return {
         "result": result,
         "result_sha256": sha256_bytes(raw),
@@ -1805,7 +1811,11 @@ def _read_result_summary(
 
 
 def _result_artifacts(
-    round_dir: Path, request: dict, receipt_sha: str, request_sha: str
+    round_dir: Path,
+    request: dict,
+    receipt_sha: str,
+    request_sha: str,
+    expected_value_sha: str | None = None,
 ) -> dict:
     result_dir = round_dir / "results" / request["build_id"]
     if is_link_like(result_dir):
@@ -1830,18 +1840,26 @@ def _result_artifacts(
             }
         return {"present": False, "files": [], "state": "accepted_not_run"}
     try:
-        info = _read_result_summary(result_dir / "result.json", request, request_sha, receipt_sha)
-    except TransferError as exc:
-        raw_result = read_regular_file(
-            result_dir / "result.json", MAX_RESULT_FILE_BYTES, "result"
+        info = _read_result_summary(
+            result_dir / "result.json", request, request_sha, receipt_sha,
+            expected_value_sha=expected_value_sha,
         )
-        parsed = _expect_dict(strict_json_bytes(raw_result), "result", "result")
+    except TransferError as exc:
+        try:
+            raw_result = read_regular_file(
+                result_dir / "result.json", MAX_RESULT_FILE_BYTES, "result"
+            )
+            parsed = _expect_dict(strict_json_bytes(raw_result), "result", "result")
+            result_sha = sha256_bytes(raw_result)
+        except TransferError:
+            parsed = {}
+            result_sha = sha256_file(result_dir / "result.json")
         return {
             "present": True,
             "files": present_names,
-            "state": "business_fail" if exc.stage == "business_fail" else "result_invalid",
+            "state": "result_invalid",
             "failure_reason": exc.detail,
-            "result_sha256": sha256_bytes(raw_result),
+            "result_sha256": result_sha,
             "exit_code": parsed.get("exit_code"),
             "consumer_status": parsed.get("status"),
             "expected_value": parsed.get("expected_value"),
@@ -1863,6 +1881,7 @@ def _result_artifacts(
         "consumer_status": info["status"],
         "expected_value": result.get("expected_value"),
         "observed_value": result.get("observed_value"),
+        "failure_reason": result.get("failure_reason"),
     }
 
 
@@ -1875,6 +1894,55 @@ def _ensure_real_dir(path: Path, stage: str) -> None:
         path.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
         raise TransferError(stage, "cannot create registered directory") from exc
+
+
+def _receiver_root_path(ctx: ProfileContext, request: dict) -> Path:
+    if request["direction"] == "spark-to-aunix":
+        return Path(ctx.profile["targets"][request["target_id"]]["scope"])
+    return Path(ctx.profile["spark"]["inbox_root"])
+
+
+def _tree_parts(root: Path, target: Path, stage: str) -> list[Path]:
+    root = Path(root)
+    target = Path(target)
+    if is_link_like(root) or not root.is_dir():
+        raise TransferError(stage, "registered receiver root is missing or not a real directory")
+    try:
+        rel = target.relative_to(root)
+    except ValueError as exc:
+        raise TransferError(stage, "receiver path escapes registered root") from exc
+    paths: list[Path] = []
+    current = root
+    for part in rel.parts:
+        if part in ("", ".", ".."):
+            raise TransferError(stage, "invalid receiver path component")
+        current = current / part
+        paths.append(current)
+    return paths
+
+
+def _ensure_real_tree(root: Path, target: Path, stage: str) -> None:
+    for current in _tree_parts(root, target, stage):
+        if is_link_like(current):
+            raise TransferError(stage, "registered path contains a link")
+        if current.exists():
+            if not current.is_dir():
+                raise TransferError(stage, "registered path component is not a directory")
+            continue
+        try:
+            current.mkdir(mode=0o700)
+        except FileExistsError:
+            pass
+        except OSError as exc:
+            raise TransferError(stage, "cannot create registered directory") from exc
+        if is_link_like(current) or not current.is_dir():
+            raise TransferError(stage, "registered path became an invalid directory")
+
+
+def _assert_real_tree(root: Path, target: Path, stage: str) -> None:
+    for current in _tree_parts(root, target, stage):
+        if is_link_like(current) or not current.exists() or not current.is_dir():
+            raise TransferError(stage, "registered path component is missing or invalid")
 
 
 def _round_dir_local(ctx: ProfileContext, request: dict, role: str) -> Path:
@@ -2028,6 +2096,11 @@ def receipt_summary(receipt: dict, receipt_sha: str) -> dict:
     summary = {k: v for k, v in receipt.items() if k != "files"}
     summary["file_count"] = len(receipt.get("files", []))
     summary["receipt_sha256"] = receipt_sha
+    value_entry = next(
+        (e for e in receipt.get("files", []) if e.get("path") == "value.txt"), None
+    )
+    if value_entry is not None:
+        summary["payload_value_file_sha256"] = value_entry["sha256"]
     return summary
 
 
@@ -2043,7 +2116,7 @@ def _failure_record(
 ) -> None:
     failures_dir = round_dir / "failures"
     try:
-        _ensure_real_dir(failures_dir, "failure")
+        _ensure_real_tree(_receiver_root_path(ctx, request), failures_dir, "failure")
         record = {
             "schema_version": 1,
             "plan_id": PLAN_ID,
@@ -2231,11 +2304,7 @@ def prepare_incoming_local(
     if initiator not in allowed_initiators(role, route):
         raise TransferError("request", "initiator is not allowed for this route")
     _check_local_identity_for_role(ctx, role, target_id)
-    root = Path(
-        ctx.profile["targets"][target_id]["scope"]
-        if request["direction"] == "spark-to-aunix"
-        else ctx.profile["spark"]["inbox_root"]
-    )
+    root = _receiver_root_path(ctx, request)
     if is_link_like(root) or not root.is_dir() or not os.access(root, os.W_OK):
         raise TransferError("preflight", "registered receiver root is missing or not writable")
     already = _read_accepted_receipt(
@@ -2245,8 +2314,7 @@ def prepare_incoming_local(
         return already
     round_dir = _round_dir_local(ctx, request, role)
     incoming_dir = round_dir / "incoming"
-    _ensure_real_dir(round_dir, "incoming")
-    _ensure_real_dir(incoming_dir, "incoming")
+    _ensure_real_tree(root, incoming_dir, "incoming")
     attempt_dir = incoming_dir / attempt_id
     if attempt_dir.exists() or is_link_like(attempt_dir):
         raise TransferError("incoming", "attempt staging directory already exists")
@@ -2366,8 +2434,14 @@ def commit_incoming_local(
             )
             if already is not None:
                 return already
+            failed_record = round_dir / "failures" / f"{attempt_id}.json"
+            if failed_record.exists() or is_link_like(failed_record):
+                raise TransferError(
+                    "incoming", "attempt already has a failure record; start a new attempt"
+                )
             if not attempt_dir.exists() or is_link_like(attempt_dir) or not attempt_dir.is_dir():
                 raise TransferError("incoming", "attempt staging directory is missing")
+            _assert_real_tree(_receiver_root_path(ctx, request), attempt_dir, "incoming")
             marker_raw = read_regular_file(attempt_dir / ".attempt.json", MAX_REQUEST_BYTES, "incoming")
             marker = _expect_dict(strict_json_bytes(marker_raw), "incoming", "attempt marker")
             _verify_marker_against(marker, request, request_sha, attempt_id, route, role, target_id)
@@ -2396,7 +2470,7 @@ def commit_incoming_local(
                 raise TransferError("archive", "payload.tar length differs from manifest")
             if sha256_file(payload_path) != manifest["archive"]["sha256"]:
                 raise TransferError("archive", "payload.tar digest differs from manifest")
-            _ensure_real_dir(round_dir / "accepted", "accepted")
+            _ensure_real_tree(_receiver_root_path(ctx, request), round_dir / "accepted", "accepted")
             candidate_dir = Path(
                 tempfile.mkdtemp(prefix=f".{attempt_id}.candidate-", dir=str(incoming_dir))
             )
@@ -2519,7 +2593,8 @@ def status_receiver_local(
     }
     if accepted is not None:
         result_info = _result_artifacts(
-            round_dir, request, accepted["receipt_sha256"], request_sha
+            round_dir, request, accepted["receipt_sha256"], request_sha,
+            expected_value_sha=accepted.get("payload_value_file_sha256"),
         )
         accepted.update(base)
         accepted["accepted"] = True
@@ -2651,7 +2726,8 @@ def prepare_collect_local(
             raw = read_regular_file(p, MAX_RESULT_FILE_BYTES, "result")
             files.append({"name": name, "size": len(raw), "sha256": sha256_bytes(raw)})
     result_info = _result_artifacts(
-        round_dir, request, accepted["receipt_sha256"], request_sha
+        round_dir, request, accepted["receipt_sha256"], request_sha,
+        expected_value_sha=accepted.get("payload_value_file_sha256"),
     )
     return {
         "request_id": request["request_id"],
@@ -2688,7 +2764,7 @@ def _connection_opts(connect_timeout: int = SSH_CONNECT_TIMEOUT) -> list[str]:
     ]
 
 
-def _ssh_e_string(ctx: ProfileContext) -> str:
+def _ssh_e_string(ctx: ProfileContext, *, verbose: bool = False) -> str:
     ssh = _which(ctx, "ssh")
     if not ssh:
         raise TransferError("preflight", "local ssh client is missing")
@@ -2696,7 +2772,7 @@ def _ssh_e_string(ctx: ProfileContext) -> str:
     cfg = ctx.profile.get("ssh_config")
     if cfg:
         parts += ["-F", cfg]
-    parts += ["-T"] + _connection_opts()
+    parts += (["-v"] if verbose else []) + ["-T"] + _connection_opts()
     return shlex.join(parts)
 
 
@@ -2729,18 +2805,22 @@ def _run_transport(
     argv: list[str],
     *,
     stage: str,
-    expected_fpr: str | None = None,
+    expected_fpr: str | set[str] | tuple[str, ...] | None = None,
 ) -> ProcessResult:
     proc = ctx.runner.run(argv, timeout=ctx.deadline.timeout())
     fps = set(_fingerprints(proc.stderr))
-    if len(fps) > 1:
-        raise TransferError("hostkey", "multiple SSH host keys observed on transfer")
-    if fps and expected_fpr is not None and next(iter(fps)) != expected_fpr:
+    if expected_fpr is None:
+        expected_set: set[str] | None = None
+    elif isinstance(expected_fpr, str):
+        expected_set = {expected_fpr}
+    else:
+        expected_set = set(expected_fpr)
+    if expected_set is not None and fps and not fps.issubset(expected_set):
         raise TransferError("hostkey", "SSH host key differs from registered identity")
     if proc.returncode != 0:
         raise TransferError(stage, f"{Path(argv[0]).name} failed (exit {proc.returncode})")
-    if expected_fpr is not None and not fps:
-        raise TransferError("hostkey", "no SSH host key fingerprint observed on transfer")
+    if expected_set is not None and fps != expected_set:
+        raise TransferError("hostkey", "observed SSH host keys differ from registered identities")
     return proc
 
 
@@ -2762,6 +2842,7 @@ def _push_files_local(
     endpoint: Endpoint,
     local_dir: Path,
     remote_dir: str,
+    expected_fpr: str,
 ) -> None:
     names = ("transfer.json", "payload.tar")
     rsync = _which(ctx, "rsync") if os.name != "nt" else None
@@ -2774,19 +2855,27 @@ def _push_files_local(
                 "--protect-args",
                 "-t",
                 "-e",
-                _ssh_e_string(ctx),
+                _ssh_e_string(ctx, verbose=True),
                 "--",
                 src,
                 dest,
             ]
             proc = ctx.runner.run(argv, timeout=ctx.deadline.timeout())
+            fps = set(_fingerprints(proc.stderr))
+            if fps and not fps.issubset({expected_fpr}):
+                raise TransferError("hostkey", "rsync SSH host key differs from registered identity")
             if proc.returncode != 0:
                 raise TransferError("transfer", f"rsync push failed (exit {proc.returncode})")
+            if fps != {expected_fpr}:
+                raise TransferError("hostkey", "rsync did not expose the registered SSH host key")
         return
     for name in names:
         src = str(local_dir / name)
         dest = f"{endpoint.alias}:{remote_join(remote_dir, name)}"
-        _run_transport(ctx, _scp_args(ctx, [src], dest), stage="transfer")
+        _run_transport(
+            ctx, _scp_args(ctx, [src], dest, verbose=True),
+            stage="transfer", expected_fpr=expected_fpr,
+        )
 
 
 def _push_files_relay(
@@ -2795,11 +2884,18 @@ def _push_files_relay(
     source_dir: str,
     destination_alias: str,
     destination_dir: str,
+    source_expected_fpr: str,
+    destination_expected_fpr: str,
 ) -> None:
     for name in ("transfer.json", "payload.tar"):
         src = f"{source_alias}:{remote_join(source_dir, name)}"
         dst = f"{destination_alias}:{remote_join(destination_dir, name)}"
-        _run_transport(ctx, _scp_args(ctx, [src], dst, three=True), stage="transfer")
+        _run_transport(
+            ctx,
+            _scp_args(ctx, [src], dst, three=True, verbose=True),
+            stage="transfer",
+            expected_fpr={source_expected_fpr, destination_expected_fpr},
+        )
 
 
 def _pull_file_local(
@@ -3087,7 +3183,10 @@ def return_sdk_direct_local(ctx: ProfileContext, envelope: dict) -> dict:
         spark["inbox_root"], target_id, request["run_id"], "incoming", attempt_id
     )
     local_export = Path(remote_join(target["export_root"], request["build_id"]))
-    _push_files_local(ctx, endpoint, local_export, target_root)
+    _push_files_local(
+        ctx, endpoint, local_export, target_root,
+        expected_fpr=spark_ident["host_key_sha256"],
+    )
     commit_env = dict(prepare_env)
     commit_env["op"] = "commit-incoming"
     committed, _fpr = remote_call(
@@ -3305,7 +3404,10 @@ def deliver_local(
         remote_round = _receiver_round_string(ctx.profile, request)
         remote_dir = remote_join(remote_round, "incoming", attempt_id)
         local_export = sender_export_dir(ctx, "spark", target_id, request["build_id"])
-        _push_files_local(ctx, endpoint, local_export, remote_dir)
+        _push_files_local(
+            ctx, endpoint, local_export, remote_dir,
+            expected_fpr=target_ident["host_key_sha256"],
+        )
         committed, _fpr = remote_call(
             ctx,
             endpoint,
@@ -3393,6 +3495,8 @@ def deliver_local(
         source_dir,
         target["from_windows"],
         destination_dir,
+        spark_ident["host_key_sha256"],
+        target_ident["host_key_sha256"],
     )
     committed, _fpr = remote_call(
         ctx,
@@ -3537,6 +3641,7 @@ def _classify_result_files(
     request: dict,
     request_sha: str,
     receipt_sha: str,
+    expected_value_sha: str | None = None,
 ) -> dict:
     result_names = [n for n in file_names if n != "receipt.json"]
     if "result.json" not in result_names:
@@ -3547,7 +3652,8 @@ def _classify_result_files(
         return {"state": "result_invalid", "failure_reason": "stdout.txt/stderr.txt missing"}
     try:
         info = _read_result_summary(
-            root / "result.json", request, request_sha, receipt_sha
+            root / "result.json", request, request_sha, receipt_sha,
+            expected_value_sha=expected_value_sha,
         )
     except TransferError as exc:
         if exc.stage == "business_fail":
@@ -3674,8 +3780,10 @@ def collect_local(
                         ctx,
                         [f"{ep.alias}:{remote_relative}"],
                         str(dest),
+                        verbose=True,
                     ),
                     stage="collect",
+                    expected_fpr=ident["host_key_sha256"],
                 )
         for entry in files:
             local_file = temp_dir / entry["name"]
@@ -3696,8 +3804,13 @@ def collect_local(
             raise TransferError("collect", "receipt digest differs from prepared manifest")
         _validate_receipt_files_against_archive(receipt)
         names = [e["name"] for e in files]
+        receipt_files = _validate_receipt_files_against_archive(receipt)
+        value_entry = next(
+            (e for e in receipt_files if e.get("path") == "value.txt"), None
+        )
         outcome = _classify_result_files(
-            temp_dir, names, request, request_sha, receipt_sha
+            temp_dir, names, request, request_sha, receipt_sha,
+            expected_value_sha=value_entry["sha256"] if value_entry is not None else None,
         )
         state = outcome["state"]
         exit_code = 0
@@ -3930,6 +4043,8 @@ def return_sdk_local(
         source_dir,
         spark["from_windows"],
         destination_dir,
+        target_ident["host_key_sha256"],
+        spark_ident["host_key_sha256"],
     )
     committed, _fpr = remote_call(
         ctx,
