@@ -314,9 +314,14 @@ class LanguageObservations(unittest.TestCase):
                'recipe': 'ac-av/language-source-run-v1', 'nonce': HASH, 'steps': [{'op': 'run'}],
                'entry': 'main', 'caps': []}
         req['request_hash'] = inputs.digest(req)
-        step = {'outcome': 'success', 'value': 42, 'channel': 'value', 'trap': None, 'trace': list('aba')}
+        console = {'schema': 'av.console-capture/1', 'mir_lowering': '11', 'stdout_present': True,
+                   'stderr_present': True, 'stdout_truncated': False, 'stderr_truncated': False,
+                   'stdout_b64': '', 'stderr_b64': ''}
+        step = {'op': 'run', 'source_hash': '5314a70fc0565072', 'console': console,
+                'outcome': 'success', 'value': 42, 'channel': 'value', 'trap': None, 'trace': list('aba')}
         resp = {'schema': 'avworker/1', 'request_hash': req['request_hash'], 'nonce': HASH,
-                'ok': {'recipe': req['recipe'], 'av_core_version': 'av.closures/1', 'steps': [step]}}
+                'ok': {'recipe': req['recipe'], 'av_core_version': 'av.closures/1',
+                       'worker_version': 'avworker/1.0', 'steps': [step]}}
         plan = {'virtual_path': 'main.at', 'source_text': source, 'recipe': req['recipe'], 'caps': [],
                 'entry': 'main', 'expect': {'completion': {'kind': 'success'}, 'stdout': None,
                                            'stderr': None, 'exit': 42, 'trace': {'text': 'aba'}}}
@@ -324,6 +329,15 @@ class LanguageObservations(unittest.TestCase):
         compare.av_result(plan, result, b'', b'')
         with self.assertRaisesRegex(ValueError, 'console'):
             compare.av_result(plan, result, b'x', b'')
+        for obj, field, bad in ((resp['ok'], 'worker_version', 'wrong'), (step, 'op', 'check'),
+                                (step, 'source_hash', '0' * 16), (step, 'console', None),
+                                (console, 'stdout_present', False), (console, 'stderr_truncated', True),
+                                (console, 'stdout_b64', '===='), (console, 'mir_lowering', '10')):
+            old = obj[field]
+            obj[field] = bad
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                compare.av_result(plan, result, b'', b'')
+            obj[field] = old
         step['trace'] = list('abb')
         with self.assertRaisesRegex(ValueError, 'trace'):
             compare.av_result(plan, result, b'', b'')

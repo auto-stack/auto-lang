@@ -121,6 +121,31 @@ def nodes(expect, observed):
         equal([x['value'] for x in matches[0]['view']['texts']], texts, name)
 
 
+def av_source_hash(plan):
+    # For a project the inventory binds the complete source set, including
+    # the entry; the single-file worker instead reports FNV-1a of the bytes.
+    if plan.get('project'):
+        return plan['origin_source_sha256']
+    value = 0xcbf29ce484222325
+    for byte in plan['source_text'].encode():
+        value = ((value ^ byte) * 0x100000001b3) & 0xffffffffffffffff
+    return f'{value:016x}'
+
+
+def verify_console(step, out, err, *, collections):
+    if collections:
+        require(step.get('console') is None and not out and not err, 'unexpected collections console')
+        return
+    console = step.get('console')
+    require(isinstance(console, dict), 'missing AV console')
+    fields(console, {'schema': 'av.console-capture/1', 'mir_lowering': '11',
+                     'stdout_present': True, 'stderr_present': True,
+                     'stdout_truncated': False, 'stderr_truncated': False})
+    require(len(out) + len(err) <= 1 << 20, 'oversized AV console')
+    for key, data in (('stdout_b64', out), ('stderr_b64', err)):
+        equal(console.get(key), base64.b64encode(data).decode(), 'AV console ' + key)
+
+
 def av_result(plan, row, out, err):
     req, resp = row['request'], row['response']
     fields(row, {'exit': 0})
@@ -142,12 +167,11 @@ def av_result(plan, row, out, err):
     require(re.fullmatch('[0-9a-f]{64}', req['nonce']), 'AV nonce')
     fields(resp, {'schema': 'avworker/1', 'nonce': req['nonce'], 'request_hash': actual_hash})
     version = 'av.collections/1' if plan['recipe'] == 'ac-av/collections-source-run-v1' else 'av.closures/1'
-    fields(resp['ok'], {'recipe': plan['recipe'], 'av_core_version': version})
+    fields(resp['ok'], {'recipe': plan['recipe'], 'av_core_version': version, 'worker_version': 'avworker/1.0'})
     step, = resp['ok']['steps']
     fields(row, {k: step.get(k) for k in ('outcome', 'value', 'channel', 'trap')})
-    console = step.get('console') or {}
-    require(out == decode(console.get('stdout_b64', '')) and err == decode(console.get('stderr_b64', '')),
-            'worker console differs from guest streams')
+    fields(step, {'op': 'run', 'source_hash': av_source_hash(plan)})
+    verify_console(step, out, err, collections=version == 'av.collections/1')
     exp = plan['expect']
     want = (exp['stdout'] or {}).get('text', '').encode()
     if plan.get('python_reference'):
@@ -596,6 +620,8 @@ def receipt_identity(root, r, doc, generation, spec_hash, *, full=False):
     else:
         schema, digest = suite.LANGUAGE_SCHEMA, doc['batches'][batch]['input_sha256']
     fields(r, {'generation': generation, 'input_sha256': digest})
+    if 'revision' in r:
+        equal(r['revision'], doc['revision'], 'receipt revision')
     mp, rp = child(root, r['manifest']), child(root, r['result'])
     require(mp.name == 'manifest.json' and rp.name == 'result.json', 'unexpected receipt filenames')
     for key in ('manifest_sha256', 'result_sha256'):
