@@ -54,3 +54,4 @@ int32_t checked(double a, double b, double c, double d, double e, double *out) {
 extern int missing_dependency_1398(void);
 int dependency(void) { return missing_dependency_1398(); }
 #endif
+uint32_t bits(uint32_t word) { return word; }

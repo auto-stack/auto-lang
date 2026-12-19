@@ -34,3 +34,5 @@ void touch(uint64_t n);
 uint64_t count(void);
 // auto-ffi-c fn checked form=fallible ret=f64 errors=neg:-1
 int32_t checked(double a, double b, double c, double d, double e, double *out);
+// auto-ffi-c fn bits form=pure ret=u32
+uint32_t bits(uint32_t word);

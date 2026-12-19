@@ -26,7 +26,7 @@ impl Frame {
             ProviderAbi::Aapcs64 => 8,
             ProviderAbi::Win64 => return None,
         };
-        if sig.async_completion || sig.structured_error.is_some() {
+        if sig.async_completion {
             return None;
         }
         let (result, out) = match &sig.form {
@@ -35,6 +35,10 @@ impl Frame {
                 ctx: None,
                 out: Some(ret),
             } => (ret, true),
+            ResourceForm::Fallible {
+                ctx: None,
+                out: None,
+            } => (&ResOut::I32, false),
             _ => return None,
         };
         if !matches!(

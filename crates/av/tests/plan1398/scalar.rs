@@ -127,3 +127,7 @@ pub fn checked(a: f64, b: f64, c: f64, d: f64, e: f64) -> Option<f64> {
         Some(a + b + c + d + e)
     }
 }
+// auto-ffi fn bits symbol=r.bits.v1 form=pure ret=u32
+pub fn bits(word: u32) -> u32 {
+    word
+}

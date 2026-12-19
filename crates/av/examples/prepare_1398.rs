@@ -140,14 +140,27 @@ fn main() {
             }
             run(&mut cmd);
         } else {
-            run(cc().args([
+            let mut cmd = cc();
+            cmd.args([
                 "-shared",
                 "-fPIC",
                 "scalar.c",
                 &format!("-D{opt}"),
                 "-o",
                 &dll,
-            ]));
+            ]);
+            if name == "missing" {
+                fs::write("dep.c", "int missing_dependency_1398(void){return 0;}").unwrap();
+                run(cc().args([
+                    "-shared",
+                    "-fPIC",
+                    "dep.c",
+                    "-o",
+                    "libmissing_dependency_1398.so",
+                ]));
+                cmd.args(["-L.", "-lmissing_dependency_1398"]);
+            }
+            run(&mut cmd);
         }
     }
     if win {
@@ -178,6 +191,12 @@ fn main() {
             "from_rust",
         ]));
     }
+    fs::remove_file(if win {
+        "dep1398.dll"
+    } else {
+        "libmissing_dependency_1398.so"
+    })
+    .unwrap();
     manual.target = target.clone();
     manual.callconv = ace_foreign_contract::plan::ProviderAbi::for_target(&target)
         .expect("unsupported target")
