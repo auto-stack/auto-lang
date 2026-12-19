@@ -7,6 +7,7 @@
 
 use crate::config::*;
 use crate::fingerprint;
+use crate::mn_target::TargetDesc;
 use crate::symbols;
 use crate::MnError;
 use ace_artifacts::codec::ChunkKind;
@@ -280,10 +281,13 @@ impl CoffMeta {
 /// target exactly — triple, private ABI and runtime tag together (an
 /// x86-64 triple carrying another target's tag is not a meta the lane
 /// knows) — and that target's object emission must be delivered. The
-/// identified-only AArch64 identity is therefore refused by name on both
-/// production and restore until S3b / PLAN-1390 delivers it.
+/// expected machine is derived from this identity, never the payload.
 pub fn admit_elf_unit_meta(meta: &CoffMeta) -> Result<(), MnError> {
-    use crate::mn_target::{ObjectFormat, TargetDesc, TargetStage};
+    elf_unit_target(meta).map(|_| ())
+}
+
+fn elf_unit_target(meta: &CoffMeta) -> Result<TargetDesc, MnError> {
+    use crate::mn_target::{ObjectFormat, TargetStage};
     let Some(target) = TargetDesc::ALL
         .into_iter()
         .find(|t| t.object_format() == ObjectFormat::Elf && meta.target == t.triple())
@@ -304,7 +308,7 @@ pub fn admit_elf_unit_meta(meta: &CoffMeta) -> Result<(), MnError> {
         ));
     }
     match target.require(TargetStage::Objects) {
-        Ok(()) => Ok(()),
+        Ok(()) => Ok(target),
         Err(MnError::Unsupported("target", why)) => {
             Err(MnError::Admit("target", format!("ELF unit cache: {why}")))
         }
@@ -618,7 +622,13 @@ pub fn put_unit_elf(
             format!("ELF for `{}` exceeds the frozen cap", meta.unit),
         ));
     }
-    admit_elf_unit_meta(meta)?;
+    let target = elf_unit_target(meta)?;
+    // Keep the original x86 pollution-control contract (store now,
+    // reject on restore). The new ARM lane also checks before publication.
+    if target == TargetDesc::LINUX_AARCH64 {
+        ace_av::elf_admission::check_elf_unit(elf, target.elf_machine(), Some(&meta.symbol))
+            .map_err(|e| MnError::Admit("elf", e.to_string()))?;
+    }
     let sha = content_hash(elf);
     let pages = elf.len().div_ceil(PAGE_BYTES).max(1);
     let key = elf_unit_key(meta);
@@ -846,7 +856,8 @@ fn admit_payload_for(
                 .map_err(|e| MnError::Admit("coff", e.to_string()))?;
         }
         UnitFormat::Elf => {
-            ace_av::elf_admission::check_elf_relocatable(&body)
+            let target = elf_unit_target(meta)?;
+            ace_av::elf_admission::check_elf_unit(&body, target.elf_machine(), Some(&meta.symbol))
                 .map_err(|e| MnError::Admit("elf", e.to_string()))?;
         }
     }

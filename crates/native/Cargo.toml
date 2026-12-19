@@ -43,6 +43,15 @@ path = "src/bin/ac-native.rs"
 name = "runtime-warm"
 path = "src/bin/runtime-warm.rs"
 
+# Spark emits both native ARM64 and the existing x86-64 delivery objects.
+# Feature unification must not depend on a separate host tool or test.
+[target.'cfg(all(target_os = "linux", target_arch = "aarch64"))'.dependencies]
+cranelift-codegen = { version = "0.126", features = ["arm64", "x86"] }
+
+[[test]]
+name = "spark_object_1390"
+path = "tests/spark_object_1390.rs"
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
