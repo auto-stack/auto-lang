@@ -8309,7 +8309,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **关闭条件**：`summarize` 改用检查行既有字段（例如 `execution_key` 的 suite 段），并补一条含 `case` 组的 `--timings` 回归。owner 为 `scripts/fixed-tests.py` 与 `fixed_cost.py` 的维护者（PLAN-1393 固定组平台审计线）。
 - **来源**：PLAN-1385 `1385-g04` 的 `union.err`；本案未改动 `scripts/`。
 
-## D-1395-01 — Gen1 worker 的非 Windows 构建阻塞（OPEN，2026-12-19 PLAN-1395）
+## D-1395-01 — Gen1 worker 的非 Windows 构建阻塞（CLOSED，2026-12-20 PLAN-1406）
 
 - 在 Linux ARM64 的 D3 基面运行 `cargo t ace-aac-gen1 --discover-only`，nextest 构建子进程 exit 101。非 Windows 分支在构造提供方前返回，`tests/aac-gen1/src/bin/gen1-worker.rs:617` 的 `foreign_art` 只剩 `None`，到 647 行访问 `art.admitted` 时触发 E0282。单独列出 lib 的两例无法代表该组可运行。
-- D4 的 Gen1/FFI 负责人接手。恢复平台分支编译并在原生 Linux ARM64 重跑发现，保留无提供方和不支持提供方的明确结果，Windows x64 MSVC 重验原有提供方。构建通过与 ELF 自举分别核验。D3 覆盖和复现见 [PLAN-1395](archive/1395-m35-aac-portable-development.md) §9。
+- [D4](archive/1406-m35-spark-aac-native.md) 在 Spark 修复提供方的条件编译，重跑发现和真实编译、链接、执行。C/Python 明确拒绝，无提供方的下一次请求有效。W2 仍须在 Windows x64 MSVC 重验 PE 和原有提供方，完整自举归 M7。D3 覆盖和复现见 [PLAN-1395](archive/1395-m35-aac-portable-development.md) §9。

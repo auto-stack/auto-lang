@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1406
-status: reviewed               # drafting → executing → execution_done → reviewed → archived
+status: archived               # drafting → executing → execution_done → reviewed → archived
 feature_name: m35-spark-aac-native
 author: [Codex]
 plan_revision: 3
@@ -37,9 +37,9 @@ Rust dev/test、Auto、AV CT、Cranelift AAPCS64、LLD、静态 ELF，cargo t �
 
 ## 4. 需求分析与背景调查
 
-- [总览](../specs/overview.md) 的多后端职责按实际根 workspace 定位。[D4](../design/strategy/v06-m35-delivery-roadmap.md#d4)、[M3.5～M7](../design/strategy/aac-delivery-roadmap.md#hosts)、[59 Spark First](../design/59-aac-native-bootstrap-and-compiler-subject.md#spark-first-aac)、[83](../design/83-spark-native-linux-and-arm64.md#spark-first) 共同限定范围。
-- [1395 §9](archive/1395-m35-aac-portable-development.md) 和[报告](../reports/plan-1395.md)仅证 Host 8、Bridge 1，真实请求在 execution::run 被 bridge.domains 拒绝，host_files 受 cfg 限制。D-1395-01 仍 OPEN，gen1-worker::run_chain 非 Windows 的返回分支使 None 无类型。1053 制备带 MSVC /STACK，消费端仅 PE。
-- [1391 §9](archive/1391-m35-ac-aarch64-startup-and-elf.md) 主线 e61ba29f2 的显式目标、启动、静态链接与封存执行可先用。1404 fd01cdd69 只读，采用前复核主线与 §9。1398/1403 只证 AV 等已交付形状，1405 独立在途，禁止把准备能力推作 Gen1 动态装载授权。
+- [总览](../../specs/overview.md) 的多后端职责按实际根 workspace 定位。[D4](../../design/strategy/v06-m35-delivery-roadmap.md#d4)、[M3.5～M7](../../design/strategy/aac-delivery-roadmap.md#hosts)、[59 Spark First](../../design/59-aac-native-bootstrap-and-compiler-subject.md#spark-first-aac)、[83](../../design/83-spark-native-linux-and-arm64.md#spark-first) 共同限定范围。
+- [1395 §9](1395-m35-aac-portable-development.md) 和[报告](../../reports/plan-1395.md)仅证 Host 8、Bridge 1，真实请求在 execution::run 被 bridge.domains 拒绝，host_files 受 cfg 限制。D-1395-01 仍 OPEN，gen1-worker::run_chain 非 Windows 的返回分支使 None 无类型。1053 制备带 MSVC /STACK，消费端仅 PE。
+- [1391 §9](1391-m35-ac-aarch64-startup-and-elf.md) 主线 e61ba29f2 的显式目标、启动、静态链接与封存执行可先用。1404 fd01cdd69 只读，采用前复核主线与 §9。1398/1403 只证 AV 等已交付形状，1405 独立在途，禁止把准备能力推作 Gen1 动态装载授权。
 
 ## 5. 详细设计
 
@@ -99,7 +99,7 @@ T-01 先在原基面证首红。T-02 核真实文件读取、非 ASCII 和 NUL�
 
 ### stage: work · r3 真实依赖修正
 
-V3 3.071s 7/7，执行 0.40s。主线 1404 实施 103b91dc1、落地 f3dcedbb8、归档 57a9f3563 §9，承接 1405 e41242277。专树 guarded rebase 4/4 同义。锁 940cb44c20a24f98b12b87740ff816140cd76f5d8412f83e4f9ada378ab88d05。ARM 三库 1.342s、工具 14.121s、compile-only c1 79.309s。Auto 目标导入改用 #in，实跑 first 对 2+3*4 在 2.370s 报 gen1.compile，进程成功却无报告。strace -e trace=%file 0.187s 见 AAC1047_INPUT 届第 64 字节截断，OUTPUT 误写 P/../auto（14 B ERROR os.read，SHA256 4b22d0881a04f610d5ccae39ca760760d7377159bdb00dfdb234113556515555，核归属移 P/truncated.report）。Auto 原生 Host 首败命令 16.413s 含准备，执行 1.47s exit 80，allocs=frees=1915。跟踪先误选 .d 未执行，改用可执行件 1.92s 见 execve 路径截到 ace-。两个实证同源于 Linux 平台 t64 单层固定遍历。r3 在原 D4 范围修复必要调用路径并增加 SD-03，旧失败保留，原运行时、MSVC 和预算不变。
+V3 3.071s 7/7，执行 0.40s。主线 1404 实施 103b91dc1、落地 f3dcedbb8、归档 57a9f3563 §9，承接 1405 e41242277。专树 guarded rebase 4/4 同义。锁 940cb44c20a24f98b12b87740ff816140cd76f5d8412f83e4f9ada378ab88d05。ARM 三库 1.342s、工具 14.121s、compile-only c1 79.309s。Auto 目标导入改用 #in，实跑 first 对 2+3*4 在 2.370s 报 gen1.compile，进程成功却无报告。strace -e trace=%file 0.187s 见 AAC1047_INPUT 在第 64 字节截断，OUTPUT 误写 P/../auto（14 B ERROR os.read，SHA256 4b22d0881a04f610d5ccae39ca760760d7377159bdb00dfdb234113556515555，核归属移 P/truncated.report）。Auto 原生 Host 首败命令 16.413s 含准备，执行 1.47s exit 80，allocs=frees=1915。跟踪先误选 .d 未执行，改用可执行件 1.92s 见 execve 路径截到 ace-。两个实证同源于 Linux 平台 t64 单层固定遍历。r3 在原 D4 范围修复必要调用路径并增加 SD-03，旧失败保留，原运行时、MSVC 和预算不变。
 
 ### stage: work · r3 · 主线实链和恢复
 
@@ -156,7 +156,37 @@ stage: work · PLAN-1406 r3 · outcome: pass · T-01～05 / AC-01～04 和 AC-05
 
 ### stage: review · PLAN-1406 r3 · review_scope: final · outcome: pass
 
-[正式复审](../reviews/plan-1406.md) 36c655642 仅文档，实施 792e217f9，AC-01～05 通过。独立单文件 81-38 追踪到封存 fd 执行，真实 43，源、ABC、ELF 的摘要与收据相符，工作目录已回收。独立工具准备 0.147s，执行及 readelf 1.251s，重算 0.003s。T-07 接 SD-01～03 和十组冻结并集。无新增技术债，D-1395-01 的非 Windows 构建问题已在 Spark 闭合，保留 W2 回签。其他平台未签。
+[正式复审](../../reviews/plan-1406.md) 36c655642 仅文档，实施 792e217f9，AC-01～05 通过。独立单文件 81-38 追踪到封存 fd 执行，真实 43，源、ABC、ELF 的摘要与收据相符，工作目录已回收。独立工具准备 0.147s，执行及 readelf 1.251s，重算 0.003s。T-07 接 SD-01～03 和十组冻结并集。无新增技术债，D-1395-01 的非 Windows 构建问题已在 Spark 闭合，保留 W2 回签。其他平台未签。
+
+### stage: merge · r3 · prepared / landed / canonical_verified
+
+复核 1404 f3dcedbb8、1405 e41242277 及两案归档。与 1407 工具冷编译 4053454 错峰约 70s，期间写复审、核树和变基。冻结前重查全机进程，空闲启动。统一检查使用完整十组、十个 nextest 调用，顺序如下表。Windows 两个零发现组及需独立预制的 Native、实链范围见 work。没有用其他案的二进制。
+
+```bash
+groups=(ace-aac-host ace-aac-bridge ace-aac-gen1 ace-aac-frontend ace-aac ace-aac-incremental ace-spark-stdlib ace-spark-platform-io ace-spark-a2r ace-spark-av)
+cargo t "${groups[@]}" --select-only --out "$P/fselect"
+cargo t "${groups[@]}" --prepare-only --debug-tools --out "$P/devprep"
+cargo t "${groups[@]}" --run-prepared "$P/devprep/prepared.json" --out "$P/gates"
+```
+
+统一选择 0.091s。初次未显式指定 debug-tools，02:38:13 至约 02:40:07 在制备 Linux AV runner 阶段收到 SIGTERM（143，无总清单，外因未定）。第二次 146.061s，发现默认命令为 A2R 编了 release 工具。两份均未执行测试或用于签收。纠正调用方参数，显式 --debug-tools 36.730s，清单 debug_tools=true，执行 121.892s，驱动内 120.206s。封存和运行源码键均为 35a8118c0e05d67a7a1ee48209d51d0560d6c4a52d834bbde5178bed033249f0。逐组核发现与执行 exit、结果明细、errors、not_run、gate_passed，150/150 通过，13 条条件排除，0 漏跑。组内墙钟含发现、解包和清理，未单列项不从差值推断。下表不重复计入筛选范围外的同包用例。原 1384 跨端测试仍含既有 rustc 集成。未把链接器或供应方构建加入新增日常用例。
+
+| 组 | 发现 | 执行通过 | 排除 | nextest 秒 | 组内秒 |
+|---|---:|---:|---:|---:|---:|
+| ace-aac-host | 15 | 15 | 0 | 2.279 | 3.143 |
+| ace-aac-bridge | 11 | 11 | 0 | 0.164 | 1.191 |
+| ace-aac-gen1 | 35 | 22 | 13 | 1.279 | 4.647 |
+| ace-aac-frontend | 4 | 4 | 0 | 4.369 | 5.375 |
+| ace-aac | 28 | 28 | 0 | 4.911 | 6.07 |
+| ace-aac-incremental | 22 | 22 | 0 | 1.649 | 4.0 |
+| ace-spark-stdlib | 13 | 13 | 0 | 4.315 | 9.079 |
+| ace-spark-platform-io | 12 | 12 | 0 | 0.136 | 2.408 |
+| ace-spark-a2r | 19 | 19 | 0 | 30.564 | 33.523 |
+| ace-spark-av | 4 | 4 | 0 | 47.776 | 49.763 |
+
+两轮 Linux 守卫前后 clean，range-diff 在 f369cff46 和 0a0f33129 上分别 8/8、9/9 等价。复审 792e217f9 → 冻结 851305f16 → 实施采用 **628c19f2a907e174caa03ec9857ecd33963b0de3**，复审文档 ff3ff7425。git merge --ff-only 由 0a0f33129 到 **1f2402e63d32ed477cbcba68f41ebb2e03908b6e**。三者非文档树完全相同，保留 1407、Notes 进度。SD-01、02、03 和 Review 最终 SHA256 前缀 f8491d8e9c3d884d、c2d83e86e6bbe700、70c31be06f23f9e1、ac36ff62404ee34d。合入后按提交核三份规范，W1/W2 和 OS-102 采用上述映射。D-1395-01 关闭 Spark 构建项，M7、D-1405-01、Windows 与 Aunix 实机资格均未代签。
+
+[交付报告](../../reports/plan-1406.md)。归档时 T-07 尚待守卫清理。
 
 ## 10. 待澄清事项
 
