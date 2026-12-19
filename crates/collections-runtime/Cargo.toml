@@ -16,3 +16,6 @@ in-process = []
 
 [dependencies]
 ace-text-runtime = { path = "../text-runtime" }
+
+[target.'cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "aarch64", target_arch = "x86_64")))'.dependencies]
+libc = { version = "0.2", default-features = false }
