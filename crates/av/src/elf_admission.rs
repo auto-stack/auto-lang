@@ -126,6 +126,10 @@ pub fn check_elf_unit(
         if ty != SHT_NOBITS && (off > len || size > len - off) {
             return Err(err("section raw-data window overruns the object"));
         }
+        let align = u64_at(sh + 48);
+        if align > 1 && (!align.is_power_of_two() || (ty != SHT_NOBITS && off % align != 0)) {
+            return Err(err("invalid section alignment"));
+        }
         if machine == EM_AARCH64
             && u64_at(sh + 8) & SHF_EXECINSTR != 0
             && (ty != SHT_PROGBITS || size % 4 != 0 || off % 4 != 0 || u64_at(sh + 48) < 4)
@@ -152,15 +156,25 @@ pub fn check_elf_unit(
     // The full section windows above are validated before dereferencing
     // any entry, independent of the order in which sections were emitted.
     let symtab = symtab.ok_or(err("no symbol table — not a linkable object"))?;
-    let strings = link(symtab)?;
-    if u32_at(strings + 4) != SHT_STRTAB {
-        return Err(err("symbol table has no string table"));
-    }
-    let str_start = u64_at(strings + 24) as usize;
-    let names = &bytes[str_start..str_start + u64_at(strings + 32) as usize];
-    if names.first() != Some(&0) || names.last() != Some(&0) {
-        return Err(err("unterminated symbol string table"));
-    }
+    let string_table = |sh: usize| {
+        if u32_at(sh + 4) != SHT_STRTAB {
+            return Err(err("invalid string table type"));
+        }
+        let start = u64_at(sh + 24) as usize;
+        let table = &bytes[start..start + u64_at(sh + 32) as usize];
+        if table.first() != Some(&0) || table.last() != Some(&0) {
+            return Err(err("unterminated string table"));
+        }
+        Ok(table)
+    };
+    let names = string_table(link(symtab)?)?;
+    let name_index = u16_at(62);
+    let section_names = if name_index == 0 {
+        // SHN_UNDEF is valid only for sections without names.
+        None
+    } else {
+        Some(string_table(section(name_index as u64)?)?)
+    };
     let count = u64_at(symtab + 32) / ENTRY;
     let sym_at = |i| (u64_at(symtab + 24) + i * ENTRY) as usize;
     let mut found = false;
@@ -209,6 +223,10 @@ pub fn check_elf_unit(
     }
     for si in 1..shnum {
         let sh = section(si)?;
+        let name_offset = u32_at(sh) as usize;
+        if name_offset != 0 && !section_names.is_some_and(|table| name_offset < table.len()) {
+            return Err(err("invalid section name offset"));
+        }
         if u32_at(sh + 4) != SHT_RELA {
             continue;
         }
@@ -230,7 +248,8 @@ pub fn check_elf_unit(
             if expected_export.is_some() && machine == EM_AARCH64 && u64_at(r + 16) != 0 {
                 return Err(err("unexpected AArch64 unit relocation addend"));
             }
-            let width = match (machine, u32_at(r + 8)) {
+            let kind = u32_at(r + 8);
+            let width = match (machine, kind) {
                 (EM_X86_64, 1) => 8,                   // 64
                 (EM_X86_64, 2 | 4 | 9 | 10 | 11) => 4, // PC32, PLT32, GOTPCREL, 32, 32S
                 (EM_AARCH64, 257) => 8,                // ABS64, including inline literals
@@ -240,8 +259,18 @@ pub fn check_elf_unit(
             if pos > size || width > size - pos {
                 return Err(err("relocation exceeds target section"));
             }
-            if machine == EM_AARCH64 && u64_at(target + 8) & SHF_EXECINSTR != 0 && pos % 4 != 0 {
-                return Err(err("misaligned AArch64 text relocation"));
+            if machine == EM_AARCH64 {
+                let code = u64_at(target + 8) & SHF_EXECINSTR != 0;
+                if code && pos % 4 != 0 {
+                    return Err(err("misaligned AArch64 text relocation"));
+                }
+                // CALL26 patches the immediate of a BL instruction. A literal
+                // pool entry relabeled as a direct call is not such a site.
+                if kind == 283
+                    && (!code || u32_at((u64_at(target + 24) + pos) as usize) >> 26 != 0b100101)
+                {
+                    return Err(err("invalid AArch64 CALL26 site"));
+                }
             }
         }
     }

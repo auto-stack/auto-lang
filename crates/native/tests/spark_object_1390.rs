@@ -325,11 +325,13 @@ fn corrupt_objects_are_refused_even_with_matching_envelope_hashes() {
             })
             .unwrap();
             assert!(
-                matches!(cache::get_unit_elf(&copy,&meta), Err(MnError::Admit(k,_)) if k==field)
+                matches!(cache::get_unit_elf(&copy, &meta), Err(MnError::Admit(k, _)) if k == field)
             );
         }
-        let rel = object::File::parse(&good[..])
-            .unwrap()
+        let parsed = object::File::parse(&good[..]).unwrap();
+        let shoff = u64::from_le_bytes(good[40..48].try_into().unwrap()) as usize;
+        let text_header = shoff + 64 * parsed.section_by_name(".text").unwrap().index().0;
+        let rel = parsed
             .section_by_name(".rela.text")
             .unwrap()
             .file_range()
@@ -348,6 +350,9 @@ fn corrupt_objects_are_refused_even_with_matching_envelope_hashes() {
             ("header-only", relabeled),
             ("coff", coff.clone()),
             ("section", change(40, &u64::MAX.to_le_bytes())),
+            ("name-index", change(62, &u16::MAX.to_le_bytes())),
+            ("name-offset", change(text_header, &u32::MAX.to_le_bytes())),
+            ("alignment", change(text_header + 48, &5u64.to_le_bytes())),
             ("offset", change(rel, &u64::MAX.to_le_bytes())),
             ("kind", change(rel + 8, &foreign_type.to_le_bytes())),
             ("symbol", change(rel + 12, &u32::MAX.to_le_bytes())),
@@ -359,6 +364,10 @@ fn corrupt_objects_are_refused_even_with_matching_envelope_hashes() {
             .unwrap();
         bad.push(("export", change(name_offset, b"z")));
         if target == ARM {
+            bad.push((
+                "call-on-data",
+                change(rel + 8, &elf::R_AARCH64_CALL26.to_le_bytes()),
+            ));
             bad.push(("unaligned", change(rel, &1u64.to_le_bytes())));
             bad.push(("addend", change(rel + 16, &1u64.to_le_bytes())));
         }
