@@ -1,16 +1,16 @@
 ---
 plan_id: PLAN-1405
-status: execution_done
+status: reviewed
 plan_revision: 3
 feature_name: m35-linux-ffi-callback-async
 author: [Codex]
 created_at: 2026-12-20
 updated_at: 2026-12-20
-supersedes_spec_components: []
+supersedes_spec_components: [docs/specs/auto-abi/resource-and-callback-bridge.md, docs/specs/auto-abi/linux-dynamic-scalar-provider.md, docs/specs/auto-abi/ffi-capability-gap-audit.md]
 new_spec_components: []
 touched_goals: []
-affects: [auto-abi]
-current_step: 5
+affects: [auto-abi, auto-av, auto-native]
+current_step: 6
 total_steps: 7
 ---
 
@@ -78,7 +78,7 @@ Rust、目标汇编、GNU C、POSIX、Cargo dev/test、X1。增量编译，测�
 - [x] T-03 work 接 T-01，§5.3 实现并验 V-02。
 - [x] T-04 work 接 T-02，§5.2 加载与调用、V-03 集成。
 - [x] T-05 work 接 T-03/04，V-04、交叉制备、两端交接与 SD 草案。
-- [ ] T-06 review 接 T-05，AC-04 逐项审查。
+- [x] T-06 review 接 T-05，AC-04 逐项审查。
 - [ ] T-07 merge 接 T-06，AC-05，核最新主线与冻结门后收尾。
 
 ## 9. 复审记录
@@ -129,6 +129,10 @@ revision=8a320b082b9876acbaedef86f43db8fcfae2b2e7，adopted 见 T-07。锁、依
 | out/libcb_r.so | 5dd1e59fe4f0481f0adb356ec9cf3eab5106afaf63a50b1b2163b9e88756a2b2 | 6dd034102419b88f00f26a97db75a86e6bda85a6971e784568277ba676bfd13f |
 | from_rust | c50c38b163c269897838d356e79afef439ed36e18985a0c6d435af720e83e473 | 49e008a9322c7d8b7451440afd8b71851b23d23317cbe8749f4447ed702b9891 |
 | out/from_c | 0a14154c37d008aef3aaf925197e4d73bb6393f0e3cca4165518bf919428f764 | 30d939b0ccfa58948964127527975c0c35984f9e380b40d6bfd69e37fa0d6a93 |
+
+### stage: review · r3 · outcome: pass · T-06 [✅ 已完成]
+
+review_scope: final · AC-04 · next: merge。见[复审](../../reviews/plan-1405.md)，文档 b04d66b2c。专树同步 52e8a622d 前后守卫 clean，range-diff 5/5 等价，8a320b082 → 5d8b3978a，5b31c2661 → e0e8442f3，无非 docs 差异。复核 14/14、错件反控、关键路径及交接，0.608s，nm 0.120s。冻结门待 T-07。
 
 ## 10. 待澄清事项
 
