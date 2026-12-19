@@ -288,11 +288,8 @@ fn plan1385_v02_aarch64_is_identified_and_distinct() {
     );
     // It is not a legacy target: no fallback lane exists for it.
     assert_eq!(arm.legacy(), None);
-    for stage in [
-        TargetStage::Objects,
-        TargetStage::Executable,
-        TargetStage::Runtime,
-    ] {
+    assert_eq!(arm.level(TargetStage::Objects), TargetLevel::Delivered);
+    for stage in [TargetStage::Executable, TargetStage::Runtime] {
         assert_eq!(arm.level(stage), TargetLevel::IdentifiedOnly);
     }
     // Every pair of admitted targets differs in identity and CPU/format.
@@ -325,11 +322,8 @@ fn plan1385_v02_aarch64_is_identified_and_distinct() {
 #[test]
 fn plan1385_v02_undelivered_stages_are_refused_by_triple_and_stage() {
     let arm = TargetDesc::LINUX_AARCH64;
-    for stage in [
-        TargetStage::Objects,
-        TargetStage::Executable,
-        TargetStage::Runtime,
-    ] {
+    arm.require(TargetStage::Objects).expect("object stage");
+    for stage in [TargetStage::Executable, TargetStage::Runtime] {
         let (what, route) = stage.handoff();
         let err = arm.require(stage).unwrap_err();
         assert!(
@@ -453,14 +447,15 @@ fn plan1385_v02_unknown_or_malformed_requests_are_refused_by_name() {
 }
 
 #[test]
-fn plan1385_v02_emission_doors_refuse_aarch64_before_any_isa_or_object() {
+fn plan1385_v02_object_support_does_not_grant_aarch64_startup() {
     let arm = TargetDesc::LINUX_AARCH64;
-    // ISA door: the capability refuses before a backend is even asked.
-    let err = refused(crate::emit::make_isa_for_target(arm));
-    assert!(
-        matches!(&err, crate::MnError::Unsupported("target", m) if m.contains("object emission")),
-        "{err:?}"
-    );
+    if arm.isa_backend_compiled_in() {
+        let isa = crate::emit::make_isa_for_target(arm).expect("ARM ISA");
+        assert_eq!(isa.triple().to_string(), arm.triple());
+    } else {
+        let err = refused(crate::emit::make_isa_for_target(arm));
+        assert_eq!(err.code(), "mn.unsupported.target-isa");
+    }
     // Support-object door: the x86-64 stubs are never relabeled.
     let err = crate::linux_support::emit_linux_support_object_for(arm).unwrap_err();
     assert!(
@@ -864,7 +859,7 @@ fn plan1385_v05_backend_availability_is_a_build_fact_not_a_permission() {
         );
     }
     // A delivered target: the ISA is the target's own or a named diagnosis.
-    for target in [TargetDesc::WINDOWS_X86_64, TargetDesc::LINUX_X86_64] {
+    for target in TargetDesc::ALL {
         let want: Triple = target.triple().parse().unwrap();
         match target.isa_builder() {
             Ok(builder) => {
@@ -881,13 +876,6 @@ fn plan1385_v05_backend_availability_is_a_build_fact_not_a_permission() {
             Err(other) => panic!("unexpected ISA door refusal for {target:?}: {other:?}"),
         }
     }
-    // The identified-only target is refused by the capability whether or
-    // not this build happens to carry its backend.
-    let arm = TargetDesc::LINUX_AARCH64;
-    let err = refused(arm.isa_builder());
-    assert!(matches!(err, MnError::Unsupported("target", _)), "{err:?}");
-    assert_eq!(refused(arm.isa_builder()).code(), "mn.unsupported.target");
-
     // A missing backend is diagnosed by triple and feature, never replaced.
     let triple: Triple = TargetDesc::LINUX_X86_64.triple().parse().unwrap();
     let err = refused(isa_builder_with(
@@ -973,10 +961,10 @@ fn plan1385_v03_same_source_x86_a_arm_b_x86_a_keeps_a_and_never_shares_b() {
             .expect("cold read")
             .is_none());
         cache::put_unit_elf(&store, Some("plan1385"), &a, &object.bytes).expect("put A");
-        // ---- B asks: refused, and A is not B --------------------------------
+        // B is a real object lane now, but must refuse the x86 payload.
         let err = cache::put_unit_elf(&store, Some("plan1385"), &b, &object.bytes).unwrap_err();
         assert!(
-            matches!(&err, crate::MnError::Admit("target", m) if m.contains(TargetDesc::LINUX_AARCH64.triple())),
+            matches!(&err, crate::MnError::Admit("elf", m) if m.contains("machine")),
             "{err:?}"
         );
         assert!(
@@ -986,8 +974,7 @@ fn plan1385_v03_same_source_x86_a_arm_b_x86_a_keeps_a_and_never_shares_b() {
                 .is_none(),
             "nothing stored under B"
         );
-        let err = cache::get_unit_elf(&store, &b).unwrap_err();
-        assert!(matches!(err, crate::MnError::Admit("target", _)), "{err:?}");
+        assert!(cache::get_unit_elf(&store, &b).unwrap().is_none());
         // ---- A again: same key, same bytes ----------------------------------
         assert_eq!(cache::elf_unit_key(&a), cold_a);
         assert_eq!(
@@ -1009,10 +996,7 @@ fn plan1385_v03_same_source_x86_a_arm_b_x86_a_keeps_a_and_never_shares_b() {
             .get_artifact(ELF_UNIT_LAYER.id, &key_b)
             .expect("B slot")
             .is_none());
-        assert!(matches!(
-            cache::get_unit_elf(&store, &b),
-            Err(crate::MnError::Admit("target", _))
-        ));
+        assert!(cache::get_unit_elf(&store, &b).unwrap().is_none());
         // The Windows lane of the same unit never sees the ELF product.
         let w = CoffMeta::for_unit(unit, fp.clone()).expect("Windows meta");
         assert!(cache::get_unit_coff(&store, &w)
@@ -1200,7 +1184,7 @@ fn plan1385_v04_swapped_copies_are_refused_before_consumption_and_the_original_s
         .expect("B slot")
         .is_some());
     let err = cache::get_unit_elf(&store, &b).expect_err("B never consumes an x86-64 object");
-    assert!(matches!(err, MnError::Admit("target", _)), "{err:?}");
+    assert!(matches!(err, MnError::Admit("elf", m) if m.contains("machine")));
 
     // ---- the original survived every refusal above ------------------------
     assert_eq!(

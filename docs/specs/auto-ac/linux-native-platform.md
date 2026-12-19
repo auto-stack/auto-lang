@@ -133,7 +133,7 @@
 
 ## 5. 三目标身份、显式描述与 AArch64 的识别边界（PLAN-1385，2026-12-19）
 
-> 本节交付的是**目标准入、身份与通路保护**：两个已交付目标逐字段不变，第三个目标可识别、可区分，并在每一级尚未交付的能力处具名拒绝。真实 AArch64 对象（S3b / PLAN-1390）、启动与链接（S3c / PLAN-1391）和运行库（S3d）不在本节范围。
+> PLAN-1385 建立目标身份与准入。PLAN-1390 在 Spark 交付 AArch64 控制台单元的可重定位对象。启动与链接归 S3c，运行库归 S3d。
 
 - **显式描述**：[mn_target.rs](../../../crates/native/src/mn_target.rs) 的 `TargetDesc` 是直接 AC 的受检目标描述，只有两个构造入口——`TargetDesc::parse`（受检四段 `arch-vendor-os-env`）与 `TargetDesc::for_target`（旧目标的精确映射）。没有 `Default`、宿主构造或环境读取。`""`、`host`、`default`、`native`、`local`、截断的三元组、未知 CPU，以及已知 CPU 配未受检的 OS/环境（如 `x86_64-unknown-linux-musl`、`aarch64-pc-windows-msvc`、`aarch64-unknown-linux-gnu.2.42`）一律按原因拒绝（`mn.unsupported.target`），不补任何默认值。
 - **`MnOsTarget` 保持封闭两值**：`sched.rs`、`collections_lower.rs` 的 `== LinuxGnu` 分支与 `is_elf()`（产品代码零调用）会让多余成员落入 Windows 臂，所以第三目标不进入该枚举；`TargetDesc::legacy()` 只对两个已交付目标返回 `Some`。
@@ -145,17 +145,25 @@
 | `LINUX_X86_64` | `x86_64-unknown-linux-gnu` | `sysv-x64/priv-i32-bool-v1` | sysv | `…,exit=exit_group-raw` | ELF `e_machine` 62 | `x86` |
 | `LINUX_AARCH64` | `aarch64-unknown-linux-gnu` | `aapcs64/priv-i32-bool-v1` | aapcs64 | 与 `LINUX_X86_64` 相同，由 `target` 轴区分 | ELF `e_machine` 183 | `arm64` |
 
-- **能力分级**：`TargetStage::{Objects, Executable, Runtime}` 各自为 `Delivered` 或 `IdentifiedOnly`，唯一开关是 `TargetDesc::support()`。`LINUX_AARCH64` 三级均为 `IdentifiedOnly`，对应的守卫都在产出任何对象或暂存文件之前：
+- **能力分级**。以 `TargetDesc::support()` 分别判断对象、可执行文件、运行库。ARM64 的 Objects 已为 Delivered，Executable、Runtime 保持 IdentifiedOnly。尚未交付的入口在产生文件前拒绝。
 
 | 阶段 | 守卫 | 解除方 |
 |---|---|---|
-| `Objects` | `TargetDesc::isa_builder` → `emit::make_isa_for_target`；ELF 单元缓存 lane `cache::admit_elf_unit_meta`（`put_unit_elf` 与 `get_unit_elf`） | S3b（PLAN-1390） |
+| `Objects` | `TargetDesc::isa_builder` → `emit::make_isa_for_target`，ELF 单元缓存先按目标三轴准入 | S3b（PLAN-1390 已交控制台单元） |
 | `Executable` | `linux_support::emit_linux_support_object_for`、`console::console_native_build_elf_for_target`、`linux_lang::build_direct_ac_linux_for_target`、`linux_lang::build_direct_ac_linux_project_for_target` | S3c（PLAN-1391） |
 | `Runtime` | `TargetDesc::require_runtime_library`，由两个 Linux 受检入口对每个静态运行库调用 | S3d |
 
 - **已交付不等于处处准入**：上表 `Executable` 一行都是 Linux 门，经 `TargetDesc::require_linux_door` 只接纳 `LINUX_X86_64`。`WINDOWS_X86_64` 同样已交付，但它有自己的 PE 车道，递给任何 Linux 门都按名拒绝——请求不会被做成 Linux 产物。运行库准入同理：同为 x86-64 CPU，Linux 目标链接 ELF 机器 62，Windows 目标链接 COFF `0x8664`，互不接受对方的库。
 - **拒绝的类别与内容**：能力拒绝 `mn.unsupported.target`（消息含 triple、阶段与交付路线）；后端未编入 `mn.unsupported.target-isa`（含 triple、特性名与阶段）；运行库机器不符 `mn.unsupported.target-runtime`（含成员名、成员机器与目标 triple）；ELF 单元缓存 lane `mn.admit.target`。任何拒绝都不回退到另一架构、宿主或默认 ISA；受检入口被拒时不编译、不暂存、不写输出，也不覆盖已有的上一份产物。旧枚举入口 `emit::make_isa_for` 对两个已交付目标行为不变，只在构建缺后端时把原先的 `mn.infra` 诊断改为 `mn.unsupported.target-isa`。
-- **后端可用性是构建事实**：`ace-native` 对 `cranelift-codegen 0.126.2` 只启用 default（`host-arch`、`timing`、`unwind`、`std`），即只编译**构建宿主架构**的后端。Windows x86-64 构建没有 `arm64`；Spark AArch64 构建没有 `x86`，两个旧目标在那里的 ISA 查找为 `SupportDisabled`。`TargetDesc::isa_backend_compiled_in()` 只报告这一事实，是否允许发射由能力决定；显式启用特性归 S3b。
+- **后端可用性**。Linux aarch64 上的 `ace-native` 对 Cranelift 0.126.2 显式启用 arm64、x86。其余环境维持原依赖选择。按目标描述查找 ISA，缺后端时报告目标和特性，禁止回退到宿主。
 - **运行库准入**：静态库按 `ar` 成员检查对象码——ELF 成员读 `e_machine`（偏移 18），COFF 成员读机器字（导入成员在偏移 6），非对象成员（符号索引、长名表、Rust 元数据）跳过。出现另一种机器的成员、另一种文件格式的成员，或整库没有对象码，都在使用前拒绝。
 - **旧合同不变**：两个旧目标的 triple、私有 ABI、运行时标签、调用约定、入口与退出符号、ISA 门（`opt_level=none`、`is_pic=false`）与真实对象均不变；`CoffMeta::for_unit_elf` 就是 `LINUX_X86_64` 的 ELF 单元 meta。基线修订（PLAN-1385 之前）写入 A09E 的单元，在新代码下恢复键逐分量相等、内容摘要相等。
-- **已知边界（交 S3b）**：[coff_admission](../../../crates/av/src/coff_admission.rs) 的 `check_coff_relocatable` 不豁免未初始化数据节（`SizeOfRawData > 0` 而 `PointerToRawData = 0`）。console 单元各带一个 64 KiB 的 `.bss` 暂存，因此进不了 A09 COFF 单元缓存；console 车道本就不缓存单元。ELF 检查器对 `SHT_NOBITS` 跳过窗口检查，所以 ELF console 单元可以缓存。
+- **旧 COFF 边界（S3b 保留）**：[coff_admission](../../../crates/av/src/coff_admission.rs) 的 `check_coff_relocatable` 不豁免未初始化数据节（`SizeOfRawData > 0` 而 `PointerToRawData = 0`）。console 单元各带一个 64 KiB 的 `.bss` 暂存，因此进不了 A09 COFF 单元缓存；console 车道本就不缓存单元。ELF 检查器对 `SHT_NOBITS` 跳过窗口检查，所以 ELF console 单元可以缓存。
+
+## 6. ARM64 控制台单元对象（PLAN-1390）
+
+经 `console_compile`、`console_authorize`、`split_units` 后调用 [emit_console_unit_elf_for_target](../../../crates/native/src/emit.rs)。第一个参数为 `TargetDesc::LINUX_AARCH64`，第二个为受检单元。旧 `emit_console_unit_elf` 固定 x86-64。显式 ELF 入口拒绝 Windows 目标。
+
+- 请求的 ISA 决定函数、导入及控制台签名。ARM64 的 Cranelift 调用约定为 SystemV，私有载体标识为 `aapcs64/priv-i32-bool-v1`。不由此推导通用 FFI 或完整运行时可用。
+- 输出为 ELF64、小端、ET_REL、机器号 183。保持 `opt=none,pic=false,cpu=baseline`。锁定的对象后端不支持近数据引用所需的 ADR_PREL_PG_HI21，ARM64 将数据地址交远引用编码，当前样本用 LDR 与内嵌 ABS64 地址，跨单元调用经 BLR。8 字节文字池按 4 字节指令边界定位。
+- [Spark 专测](../../../crates/native/tests/spark_object_1390.rs) 从源码验证 42/43、跨单元 helper 和控制台输入。设置 `M35_OBJECT_OUT` 时生成五份对象与独立索引。S3c 需接手 `mn_exit`、`mn_console_write` 和启动入口，独立验证真实执行。

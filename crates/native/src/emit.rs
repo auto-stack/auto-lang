@@ -6,6 +6,7 @@
 
 use crate::config::*;
 use crate::lower;
+use crate::mn_target::{ObjectFormat, TargetDesc};
 use crate::symbols;
 use crate::MnError;
 use ace_av_core::contract::{AV_DATA_PROFILE, AV_OWNED_PROFILE, AV_PROFILE};
@@ -44,10 +45,7 @@ pub fn make_isa_for(
 }
 
 /// PLAN-1385: the ISA of an explicit checked target, behind the same frozen
-/// flags. This is the one emission door a target that is not a legacy
-/// `MnOsTarget` can enter: an identified-only target is refused by name
-/// here, before any ISA lookup — a backend that happens to be compiled in
-/// never turns into permission to emit.
+/// flags. The requested target must admit objects before any ISA lookup.
 pub fn make_isa_for_target(
     target: crate::mn_target::TargetDesc,
 ) -> Result<cranelift_codegen::isa::OwnedTargetIsa, MnError> {
@@ -662,7 +660,7 @@ fn stateful_age_import(mode: lower::LowerMode, symbol: &str) -> bool {
         && crate::acmod_host::age_service_id(symbol).is_some()
 }
 
-/// One emitted unit object: the COFF bytes plus the declared identities
+/// One emitted unit object: the COFF or ELF bytes plus the declared identities
 /// the A10' manifest records (export symbol + resolved import symbols).
 #[derive(Debug)]
 pub struct UnitObject {
@@ -680,7 +678,7 @@ pub fn emit_unit_coff(unit: &MirModule) -> Result<UnitObject, MnError> {
         None,
         lower::LowerMode::Numeric,
         false,
-        crate::mn_target::MnOsTarget::WinMsvc,
+        TargetDesc::WINDOWS_X86_64,
         None,
     )
     .map(|(object, _)| object)
@@ -693,7 +691,7 @@ pub fn emit_program_unit_coff(unit: &MirModule) -> Result<UnitObject, MnError> {
         None,
         lower::LowerMode::Program,
         false,
-        crate::mn_target::MnOsTarget::WinMsvc,
+        TargetDesc::WINDOWS_X86_64,
         None,
     )
     .map(|(object, _)| object)
@@ -719,7 +717,7 @@ pub fn emit_program_unit_stateful_with(
         None,
         lower::LowerMode::Stateful,
         false,
-        crate::mn_target::MnOsTarget::WinMsvc,
+        TargetDesc::WINDOWS_X86_64,
         None,
         lang_err,
     )
@@ -934,7 +932,7 @@ pub fn emit_console_unit_coff(unit: &MirModule) -> Result<UnitObject, MnError> {
         None,
         lower::LowerMode::Console,
         true,
-        crate::mn_target::MnOsTarget::WinMsvc,
+        TargetDesc::WINDOWS_X86_64,
         None,
     )
     .map(|(object, _)| object)
@@ -954,7 +952,7 @@ pub fn emit_sched_unit_coff(
         None,
         lower::LowerMode::Sched,
         false,
-        crate::mn_target::MnOsTarget::WinMsvc,
+        TargetDesc::WINDOWS_X86_64,
         Some(sched),
     )
     .map(|(object, _)| object)
@@ -964,13 +962,28 @@ pub fn emit_sched_unit_coff(
 /// ELF target (System V carriers, `mn_exit` trap import). Same admission
 /// door, same value surface — only the target object format differs.
 pub fn emit_console_unit_elf(unit: &MirModule) -> Result<UnitObject, MnError> {
+    emit_console_unit_elf_for_target(TargetDesc::LINUX_X86_64, unit)
+}
+
+/// Emit a checked console unit for a specific Linux object target. This
+/// does not grant permission to link, load a runtime, or execute the unit.
+pub fn emit_console_unit_elf_for_target(
+    target: TargetDesc,
+    unit: &MirModule,
+) -> Result<UnitObject, MnError> {
+    if target.object_format() != ObjectFormat::Elf {
+        return Err(MnError::Unsupported(
+            "target",
+            format!("{} is not an ELF object target", target.triple()),
+        ));
+    }
     emit_unit_coff_impl(
         unit,
         None,
         None,
         lower::LowerMode::Console,
         true,
-        crate::mn_target::MnOsTarget::LinuxGnu,
+        target,
         None,
     )
     .map(|(object, _)| object)
@@ -1009,7 +1022,7 @@ pub fn emit_language_unit_coff_with_foreign(
         None,
         lower::LowerMode::Language,
         false,
-        crate::mn_target::MnOsTarget::WinMsvc,
+        TargetDesc::WINDOWS_X86_64,
         None,
         lang_err,
     )
@@ -1028,7 +1041,7 @@ pub fn emit_language_unit_elf_with(
         None,
         lower::LowerMode::Language,
         false,
-        crate::mn_target::MnOsTarget::LinuxGnu,
+        TargetDesc::LINUX_X86_64,
         None,
         lang_err,
     )
@@ -1105,7 +1118,11 @@ pub fn emit_language_wrapper_elf_with(
             returns: vec![],
         };
         let ops = om
-            .declare_function(crate::console::LANG_TRACE_OPS_SYMBOL, Linkage::Import, &ops_sig)
+            .declare_function(
+                crate::console::LANG_TRACE_OPS_SYMBOL,
+                Linkage::Import,
+                &ops_sig,
+            )
             .map_err(|e| MnError::Backend(format!("declare trace ops: {e}")))?;
         let rep = om
             .declare_function(
@@ -1188,7 +1205,7 @@ pub fn emit_language_sched_unit_coff_with(
         None,
         lower::LowerMode::Language,
         false,
-        crate::mn_target::MnOsTarget::WinMsvc,
+        TargetDesc::WINDOWS_X86_64,
         Some(sched),
         lang_err,
     )
@@ -1207,7 +1224,7 @@ pub fn emit_language_sched_unit_elf_with(
         None,
         lower::LowerMode::Language,
         false,
-        crate::mn_target::MnOsTarget::LinuxGnu,
+        TargetDesc::LINUX_X86_64,
         Some(sched),
         lang_err,
     )
@@ -1227,7 +1244,7 @@ pub fn emit_language_foreign_unit_elf_with(
         None,
         lower::LowerMode::Language,
         false,
-        crate::mn_target::MnOsTarget::LinuxGnu,
+        TargetDesc::LINUX_X86_64,
         None,
         lang_err,
     )
@@ -1248,7 +1265,7 @@ pub fn emit_language_foreign_unit_elf_trap_probe_with(
         None,
         lower::LowerMode::TrapProbe,
         false,
-        crate::mn_target::MnOsTarget::LinuxGnu,
+        TargetDesc::LINUX_X86_64,
         None,
         lang_err,
     )
@@ -1268,7 +1285,7 @@ pub fn emit_unit_coff_trap_probe(unit: &MirModule) -> Result<UnitObject, MnError
         None,
         lower::LowerMode::TrapProbe,
         false,
-        crate::mn_target::MnOsTarget::WinMsvc,
+        TargetDesc::WINDOWS_X86_64,
         None,
     )
     .map(|(object, _)| object)
@@ -1284,7 +1301,7 @@ pub fn emit_foreign_unit_coff(
         None,
         lower::LowerMode::Numeric,
         false,
-        crate::mn_target::MnOsTarget::WinMsvc,
+        TargetDesc::WINDOWS_X86_64,
         None,
     )
     .map(|(object, _)| object)
@@ -1302,7 +1319,7 @@ pub fn emit_foreign_unit_coff_reserved(
         Some(resources),
         lower::LowerMode::Numeric,
         false,
-        crate::mn_target::MnOsTarget::WinMsvc,
+        TargetDesc::WINDOWS_X86_64,
         None,
     )?;
     Ok((object, reservation.expect("host-backed COFF reservation")))
@@ -1335,7 +1352,7 @@ fn emit_unit_coff_impl(
     resources: Option<&ace_source_query::resources::Resources>,
     mode: lower::LowerMode,
     console: bool,
-    target: crate::mn_target::MnOsTarget,
+    target: TargetDesc,
     sched: Option<&lower::SchedCtx>,
 ) -> Result<(UnitObject, Option<ace_source_query::resources::Reservation>), MnError> {
     emit_unit_coff_mode(
@@ -1362,7 +1379,7 @@ fn emit_unit_coff_mode(
     resources: Option<&ace_source_query::resources::Resources>,
     mode: lower::LowerMode,
     console: bool,
-    target: crate::mn_target::MnOsTarget,
+    target: TargetDesc,
     sched: Option<&lower::SchedCtx>,
     lang_err: bool,
 ) -> Result<(UnitObject, Option<ace_source_query::resources::Reservation>), MnError> {
@@ -1406,8 +1423,8 @@ fn emit_unit_coff_mode(
         None => None,
     };
     let f = &unit.funcs[0];
-    let conv = target.call_conv();
-    let isa = make_isa_for(target)?;
+    let isa = make_isa_for_target(target)?;
+    let conv = isa.default_call_conv();
     let obj_name = format!("mn8-{}", f.name);
     let builder = ObjectBuilder::new(isa, obj_name, default_libcall_names())
         .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
@@ -1504,7 +1521,10 @@ fn emit_unit_coff_mode(
                         }
                     };
                     for p in &res.params {
-                        if let ace_foreign_contract::resource::ResKind::TypedHandle { def, .. } = p {
+                        if let ace_foreign_contract::resource::ResKind::TypedHandle {
+                            def, ..
+                        } = p
+                        {
                             push_drop(def);
                         }
                     }
@@ -1634,6 +1654,16 @@ fn emit_unit_coff_mode(
         lang_err,
     )
     .map_err(|e| MnError::Backend(e))?;
+    if target == TargetDesc::LINUX_AARCH64 {
+        // cranelift-object 0.126 cannot encode ADR_PREL_PG_HI21 for
+        // colocated data. Use the non-PIC far form (ABS64 literal pool)
+        // for this target only, including console literals and scratch.
+        for value in ctx.func.global_values.values_mut() {
+            if let ir::GlobalValueData::Symbol { colocated, .. } = value {
+                *colocated = false;
+            }
+        }
+    }
     // D-1167-03 diagnostic: the CLIF body size before define_function — the
     // lane's CodeTooLarge is regalloc2's virtual-register ceiling, so value
     // count (not MIR instruction count) is the number that matters.
@@ -1658,6 +1688,10 @@ fn emit_unit_coff_mode(
 
     let product = om.finish();
     let (bytes, reservation) = coff_buffer::emit(&product.object, resources)?;
+    if target == TargetDesc::LINUX_AARCH64 {
+        ace_av::elf_admission::check_elf_unit(&bytes, target.elf_machine(), Some(&symbol))
+            .map_err(|e| MnError::Admit("elf", e.to_string()))?;
+    }
     // The emit workspace's ticket joins the output ticket in ONE account
     // entry (no release/reacquire gap); the caller holds both through its
     // cache handoff.

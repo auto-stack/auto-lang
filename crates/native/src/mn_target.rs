@@ -62,10 +62,7 @@ impl MnOsTarget {
     /// keeps `ExitProcess`; Linux targets the raw `exit_group` stub
     /// `mn_exit` defined by the 1040 linux support object.
     pub fn exit_import(self) -> &'static str {
-        match self {
-            MnOsTarget::WinMsvc => "ExitProcess",
-            MnOsTarget::LinuxGnu => "mn_exit",
-        }
+        self.desc().exit_import()
     }
 
     /// The process entry the OS jumps to: Windows links `ac_start` as the
@@ -154,7 +151,7 @@ pub enum ObjectFormat {
 /// A capability stage of a target, in the order the S3 route delivers them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TargetStage {
-    /// Cranelift object emission: unit objects, shims and wrappers.
+    /// Cranelift object emission. AArch64 admits console units only (no startup shims).
     Objects,
     /// The startup support object, the static link and the pre-run audit of an executable.
     Executable,
@@ -280,8 +277,7 @@ impl TargetDesc {
     pub const WINDOWS_X86_64: Self = Self(TargetId::WindowsX86_64);
     /// `x86_64-unknown-linux-gnu` — exactly `MnOsTarget::LinuxGnu`.
     pub const LINUX_X86_64: Self = Self(TargetId::LinuxX86_64);
-    /// `aarch64-unknown-linux-gnu` — identified only (PLAN-1385): every
-    /// stage is refused by name until S3b/S3c/S3d deliver it.
+    /// `aarch64-unknown-linux-gnu` — console unit objects only (PLAN-1390).
     pub const LINUX_AARCH64: Self = Self(TargetId::LinuxAarch64);
     /// Every admitted target, in a fixed order.
     pub const ALL: [Self; 3] = [
@@ -417,6 +413,14 @@ impl TargetDesc {
         }
     }
 
+    /// Termination symbol for the requested OS, independent of the build host.
+    pub fn exit_import(self) -> &'static str {
+        match self.os() {
+            TargetOs::Windows => "ExitProcess",
+            TargetOs::Linux => config::LINUX_EXIT_SYMBOL,
+        }
+    }
+
     /// ELF `e_machine` of this target's CPU (`EM_X86_64` = 62, `EM_AARCH64` = 183).
     pub fn elf_machine(self) -> u16 {
         match self.0 {
@@ -449,7 +453,7 @@ impl TargetDesc {
                 runtime: TargetLevel::Delivered,
             },
             TargetId::LinuxAarch64 => TargetSupport {
-                objects: TargetLevel::IdentifiedOnly,
+                objects: TargetLevel::Delivered,
                 executable: TargetLevel::IdentifiedOnly,
                 runtime: TargetLevel::IdentifiedOnly,
             },

@@ -19,6 +19,15 @@
   callee签名变化使相关 caller 失效；函数重排不串引用。cache hit 证明
   `codegen_emit_units=0`（禁调反控），link/run 每次真实执行、不缓存 PASS。
 
+## Linux 单元缓存 A09E（PLAN-1390）
+
+[单元缓存](../../../crates/native/src/cache.rs) 的 `CoffMeta::for_unit_elf_target` 从显式目标绑定 triple、私有 ABI 和运行时标签。旧 `for_unit_elf` 始终对应 x86-64。ELF 仍使用 `mn-elf 1` 和 11 项键，保留长度、分页、内容摘要与逻辑符号复算。相同输入的 x86、ARM 和 Windows 不能共享对象。
+
+[ELF 准入](../../../crates/av/src/elf_admission.rs) 以外部预期核机器号、导出函数、节表、字符串、符号范围和 RELA 的目标节、类型、符号索引及写入宽度。ARM 控制台单元还核指令对齐、零加数和 CALL26 指令位置。该结构检查不认证任意机器码语义。
+
+- ARM64 的生产、写入和恢复均检查对象，拒绝时保留良品。旧 x86-64 写入允许污染测试构造坏副本，恢复时按同一结构规则和机器号 62 拒绝坏件。
+- 元数据三轴不匹配报 `mn.admit.target`，配置与摘要不匹配按原字段报告，内部对象不匹配报 `mn.admit.elf`。重开后仍按键和实际载荷判定。
+
 ## store 生命周期（783 继承 + 818 新事实）
 
 - **单元 COFF 缓存项不带 project**（783 put 带 project 自动 soft-root 会使

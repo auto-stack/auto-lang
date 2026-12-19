@@ -72,17 +72,8 @@ pub const LINUX_EXIT_SYMBOL: &str = "mn_exit";
 /// (distinct schema string from the COFF layer — restore can never mix).
 pub const ELF_UNIT_SCHEMA: &str = "ac1040/a09-elf/v1";
 
-// ---- PLAN-1385 (M3.5 S3a): the Linux AArch64 target — IDENTIFIED ONLY ---
-//
-// The three constants below are the IDENTITY of `aarch64-unknown-linux-gnu`.
-// They exist so that no cache key, envelope header or manifest of the two
-// delivered targets can ever address an AArch64 product and vice versa.
-// Nothing is produced under them yet: object emission (S3b / PLAN-1390),
-// the startup object and static link (S3c / PLAN-1391) and the runtime
-// libraries (S3d) are each refused by name (`mn_target::TargetDesc`) until
-// their owning plan delivers them. A delivering plan that freezes a
-// different carrier shape bumps the tag it changes — it never reuses an
-// identity that was refused.
+// PLAN-1385 / PLAN-1390: Linux AArch64 console unit objects. The startup
+// object, static link and runtime libraries have separate capability gates.
 
 /// The first admitted ARM target triple. Same OS and environment as the
 /// PLAN-1040 target, a different CPU: the two never share a cache axis.
@@ -499,13 +490,17 @@ mod status_word_tests {
     fn language_run_result_authenticates_nonce_and_strips_transport() {
         let nonce = 0x1234_5678_9abc_def0_u64;
         // "hello" = 68656c6c6f
-        let stderr = format!("guest err\nMN-LANG-RESULT {nonce:016x} text 68656c6c6f\nMN-COLL live=0\n");
+        let stderr =
+            format!("guest err\nMN-LANG-RESULT {nonce:016x} text 68656c6c6f\nMN-COLL live=0\n");
         assert_eq!(
             language_run_result(Some(0), stderr.as_bytes(), nonce),
             Some(("text".into(), "hello".into()))
         );
         // Wrong nonce, zero nonce, or non-zero exit must never authenticate.
-        assert_eq!(language_run_result(Some(0), stderr.as_bytes(), nonce ^ 1), None);
+        assert_eq!(
+            language_run_result(Some(0), stderr.as_bytes(), nonce ^ 1),
+            None
+        );
         assert_eq!(language_run_result(Some(0), stderr.as_bytes(), 0), None);
         assert_eq!(language_run_result(Some(1), stderr.as_bytes(), nonce), None);
         // Object channel round-trips UTF-8.
@@ -517,20 +512,30 @@ mod status_word_tests {
         );
         // Transport stripping removes only the authenticated line.
         let stripped = strip_lang_transport_lines(stderr.as_bytes(), nonce);
-        assert_eq!(String::from_utf8(stripped).unwrap(), "guest err\nMN-COLL live=0\n");
+        assert_eq!(
+            String::from_utf8(stripped).unwrap(),
+            "guest err\nMN-COLL live=0\n"
+        );
     }
 
     #[test]
     fn language_run_trap_authenticates_nonce_and_rejects_unknown_or_forged() {
         let nonce = 0xfedc_ba98_7654_3210_u64;
-        let stderr = format!("MN-COLL-TRAP code=21\nMN-LANG-TRAP {nonce:016x} mn.trap.list-index\n");
+        let stderr =
+            format!("MN-COLL-TRAP code=21\nMN-LANG-TRAP {nonce:016x} mn.trap.list-index\n");
         assert_eq!(
             language_run_trap(Some(TRAP_EXIT_CODE), stderr.as_bytes(), nonce),
             Some("mn.trap.list-index".into())
         );
         assert_eq!(language_run_trap(Some(0), stderr.as_bytes(), nonce), None);
-        assert_eq!(language_run_trap(Some(TRAP_EXIT_CODE), stderr.as_bytes(), nonce ^ 1), None);
+        assert_eq!(
+            language_run_trap(Some(TRAP_EXIT_CODE), stderr.as_bytes(), nonce ^ 1),
+            None
+        );
         let bogus = format!("MN-LANG-TRAP {nonce:016x} mn.trap.bogus\n");
-        assert_eq!(language_run_trap(Some(TRAP_EXIT_CODE), bogus.as_bytes(), nonce), None);
+        assert_eq!(
+            language_run_trap(Some(TRAP_EXIT_CODE), bogus.as_bytes(), nonce),
+            None
+        );
     }
 }

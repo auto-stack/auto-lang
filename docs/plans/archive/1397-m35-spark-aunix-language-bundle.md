@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1397
-status: reviewed
+status: archived
 feature_name: M3.5 S4d · Spark 制备 x86-64 Aunix 完整语言与标准库验收包
 author: [Codex]
 created_at: 2026-12-19
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-test-case/ace-linux-suite.md, docs/
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case, auto-av, auto-ac, auto-a2r, auto-abi, stdlib]
-current_step: 11
+current_step: 12
 total_steps: 12
 ---
 
@@ -43,15 +43,15 @@ Python 3.11+、Cargo/Rust、Cranelift、Zig cc/ar、宿主 rust-lld、目标 GNU
 
 ## 4. 需求分析与背景调查
 
-依据 [Design 83 §§2、5.1、5.2、6](../design/83-spark-native-linux-and-arm64.md#identity)、[S4d 分派](../design/strategy/v06-m35-delivery-roadmap.md#s4d)、[仓库概览](../specs/overview.md)、[执行指南](../guides/m35-spark-execution.md)、[Linux 专组](../specs/auto-test-case/ace-linux-suite.md)与[标准库 §4](../specs/stdlib/design/linux-validation.md)。立项时 Windows 语言仓 `e1c64876b4`，Spark 语言仓 `04b8d9a46`，两端尚需对齐。实施前核共同候选，必须含 1377 最终代码 `e0b7ef36d1` 或经逐文件核验的等价变基提交。不要从缺少 r5 修复的旧 Spark 树取基准。
+依据 [Design 83 §§2、5.1、5.2、6](../../design/83-spark-native-linux-and-arm64.md#identity)、[S4d 分派](../../design/strategy/v06-m35-delivery-roadmap.md#s4d)、[仓库概览](../../specs/overview.md)、[执行指南](../../guides/m35-spark-execution.md)、[Linux 专组](../../specs/auto-test-case/ace-linux-suite.md)与[标准库 §4](../../specs/stdlib/design/linux-validation.md)。立项时 Windows 语言仓 `e1c64876b4`，Spark 语言仓 `04b8d9a46`，两端尚需对齐。实施前核共同候选，必须含 1377 最终代码 `e0b7ef36d1` 或经逐文件核验的等价变基提交。不要从缺少 r5 修复的旧 Spark 树取基准。
 
 | 已核来源 | 现在能依赖什么 | 本案要补什么 |
 |---|---|---|
-| [1377 §9](archive/1377-m3-aunix-language-and-stdlib.md)、[交付报告](../reports/plan-1377.md)、[1375](archive/1375-m3-corpus-and-gen1-reconciliation.md) | 语言 23 模块、821 Case、12 批、2174 声明格，2059 PASS、0 FAIL、115 SKIP。曾失败的 67 格已修复。标准库 5 Case / 17 格。原材料已清理 | 从在库来源重建，不能索取旧临时目录或把历史 36/130 当作现行标准库分母。历史结果只用于校准 |
-| [prepare_ace_linux.py](../../scripts/prepare_ace_linux.py) | `prepare` 只收 Windows，`cross_env`、`cross_gnu_env` 写 .cmd，硬编码 MSVC rust-lld.exe。`Preparation.cargo` 取唯一 Cargo artifact | 分离宿主适配。核生成端、运行时、worker、外部库、路径、环境及锁，保留公共编排 |
-| [aunix_cross.py](../../scripts/aunix_cross.py) 与 [1386](archive/1386-m35-spark-cross-toolchain.md) | X1 的 GNU 目标使用 Zig `x86_64-linux-gnu.2.42`，提供工具身份、封装和 ELF/归档检查 | 语言主包 musl，GNU 动态支路沿用 `.2.38`。保留 X1 的描述文件与既有 UI 调用语义，分开证明两个目标配置 |
-| [ace_linux_suite.py](../../scripts/ace_linux_suite.py) | `check_platform → admit_bundle → run_bundle`，接收 /1～/4、独立 revision 和 manifest 摘要。现有成功条件含“至少一个 PASS 且零 FAIL” | 外层还要逐键核完整覆盖、结构与结果，不能让少跑或替换 oracle 混过。兼容旧包，保留平台门禁 |
-| [固定入口](../../scripts/fixed-tests.py)、[现有反控](../../scripts/tests/test_fixed_groups.py) | `ace-linux` 仅原生 Linux x86-64 显式执行，Windows 与 ARM64 可只读选择 | 复用现有 admission 和 oracle 反例。不得把 ace-linux 并入 daily、ace、all 或在 Windows/WSL 执行 Linux 测试 |
+| [1377 §9](1377-m3-aunix-language-and-stdlib.md)、[交付报告](../../reports/plan-1377.md)、[1375](1375-m3-corpus-and-gen1-reconciliation.md) | 语言 23 模块、821 Case、12 批、2174 声明格，2059 PASS、0 FAIL、115 SKIP。曾失败的 67 格已修复。标准库 5 Case / 17 格。原材料已清理 | 从在库来源重建，不能索取旧临时目录或把历史 36/130 当作现行标准库分母。历史结果只用于校准 |
+| [prepare_ace_linux.py](../../../scripts/prepare_ace_linux.py) | `prepare` 只收 Windows，`cross_env`、`cross_gnu_env` 写 .cmd，硬编码 MSVC rust-lld.exe。`Preparation.cargo` 取唯一 Cargo artifact | 分离宿主适配。核生成端、运行时、worker、外部库、路径、环境及锁，保留公共编排 |
+| [aunix_cross.py](../../../scripts/aunix_cross.py) 与 [1386](1386-m35-spark-cross-toolchain.md) | X1 的 GNU 目标使用 Zig `x86_64-linux-gnu.2.42`，提供工具身份、封装和 ELF/归档检查 | 语言主包 musl，GNU 动态支路沿用 `.2.38`。保留 X1 的描述文件与既有 UI 调用语义，分开证明两个目标配置 |
+| [ace_linux_suite.py](../../../scripts/ace_linux_suite.py) | `check_platform → admit_bundle → run_bundle`，接收 /1～/4、独立 revision 和 manifest 摘要。现有成功条件含“至少一个 PASS 且零 FAIL” | 外层还要逐键核完整覆盖、结构与结果，不能让少跑或替换 oracle 混过。兼容旧包，保留平台门禁 |
+| [固定入口](../../../scripts/fixed-tests.py)、[现有反控](../../../scripts/tests/test_fixed_groups.py) | `ace-linux` 仅原生 Linux x86-64 显式执行，Windows 与 ARM64 可只读选择 | 复用现有 admission 和 oracle 反例。不得把 ace-linux 并入 daily、ace、all 或在 Windows/WSL 执行 Linux 测试 |
 
 ## 5. 详细设计
 
@@ -74,15 +74,15 @@ W 用 `D:/autostack/plan-artifacts/plan-1397/`，S 和 Aunix 用已登记的本�
 
 1. 使用当前 `auto-case migration-inventory --schema-version 2 --suite crates/auto-lang/test/cases/language.suite.ad`。按 `_module_of`、`LANGUAGE_RECIPES` 与 `LANGUAGE_BACKENDS` 复核 av、ac-direct、a2r 的真实声明。以模块、Case、check 为索引，保留 recipe、源和兄弟文件摘要、预期与跳过三元组。重键先查明来源，不用覆盖写消重。未声明的组合不补成 SKIP。
 2. 按 1377 §9 重建 12 批，含 `15_generics` 的 40/40/40 三组，拆批用显式 `--language-cases`，避免再次整模块入选。核分批互斥、并集、按后端小计及历史 67 格。若历史批序无法恢复，W、S 明列等价分批和逐键依据。若现行语料漂移，单列新增、删除和预期变化，交语料负责人确认后双端同版执行，禁止裁剪到旧数字。
-3. 按 [SpecCase](../../crates/av/examples/ace-linux-stdlib-prep.rs) 构造独立的 `cases` 输入，逐例保留 `id/bucket/mode/source/entry/caps/backends/expect/peer` 的有效值及来源。原 1377 脚本已清理，优先用在库源码、规范与断言重建。新输入记录自己的哈希，不声称复原已删字节。遇到不可证的输入或预期，W 列缺口，S 暂停该项验收，不能反推当前输出作预期。
+3. 按 [SpecCase](../../../crates/av/examples/ace-linux-stdlib-prep.rs) 构造独立的 `cases` 输入，逐例保留 `id/bucket/mode/source/entry/caps/backends/expect/peer` 的有效值及来源。原 1377 脚本已清理，优先用在库源码、规范与断言重建。新输入记录自己的哈希，不声称复原已删字节。遇到不可证的输入或预期，W 列缺口，S 暂停该项验收，不能反推当前输出作预期。
 
 | 标准库 Case | 后端 | 独立观察 |
 |---|---|---|
-| `core_conv_972` | av、a2r、a2py | [stdlib_asm_972.rs](../../crates/av/tests/cases/stdlib_asm_972.rs) 的 `FROM_INT_MAIN`，断言 1111511 |
-| `core_math_i32` | 同上 | [math.at](../../stdlib/ace/asm/math.at) 的 square(7)=49、cube(3)=27，保持 i32 自检 |
+| `core_conv_972` | av、a2r、a2py | [stdlib_asm_972.rs](../../../crates/av/tests/cases/stdlib_asm_972.rs) 的 `FROM_INT_MAIN`，断言 1111511 |
+| `core_math_i32` | 同上 | [math.at](../../../stdlib/ace/asm/math.at) 的 square(7)=49、cube(3)=27，保持 i32 自检 |
 | `core_text_i32` | 同上 | 同一 `stdlib_asm_972.rs` 的 `TEXT_MAIN`，断言 83343165 |
-| `core_file_ops` | 上述三端加 ac-direct | [stdlib_sys_973.rs](../../crates/av/tests/cases/stdlib_sys_973.rs) 的 `sys973_dirs_and_replace`，核目录、替换及缺父目录失败控制。源码含 NUL，可用 `rg -a` 定位 |
-| `net_http_loopback` | 上述三端加 ac-direct | [httpclient.at](../../stdlib/ace/sys/httpclient.at) 的 `http_get` 与 suite 的 `_start_loopback_peer`，核真实 `http_canned`、`AUTO_TEST_PORT`、GET 和响应 |
+| `core_file_ops` | 上述三端加 ac-direct | [stdlib_sys_973.rs](../../../crates/av/tests/cases/stdlib_sys_973.rs) 的 `sys973_dirs_and_replace`，核目录、替换及缺父目录失败控制。源码含 NUL，可用 `rg -a` 定位 |
+| `net_http_loopback` | 上述三端加 ac-direct | [httpclient.at](../../../stdlib/ace/sys/httpclient.at) 的 `http_get` 与 suite 的 `_start_loopback_peer`，核真实 `http_canned`、`AUTO_TEST_PORT`、GET 和响应 |
 
 S 将可复用的选择与基线生成逻辑置于拟新增的 `scripts/ace_linux_inputs.py`，配小型固定测试输入或纯源码夹具。将逐键比较置于拟新增的 `scripts/compare_ace_linux_results.py` 或现有同责模块。生成的分批 JSON、报告、源码副本只在材料区。W 独立检查抽样源码和预期，避免两条路径共用一个错误生成器。
 
@@ -103,17 +103,17 @@ S 将可复用的选择与基线生成逻辑置于拟新增的 `scripts/ace_linu
 | /3 外部依赖 | `_prepare_foreign_providers` → `av-worker-gnu`、py、f0_text、parity1093_c 的声明产物 | GNU 动态支路为 `x86_64-unknown-linux-gnu` 加 Zig `x86_64-linux-gnu.2.38`。检查 .so、静态 .a 成员、解释器与目标符号依赖。musl 静态归档与 GNU 动态库分开查。确认传输后 GNU worker 可执行 |
 | /4 标准库 | `_prepare_stdlib` → `ace-linux-stdlib-prep`、`stdlib-plan.json` 与声明文件 | 单独用 `--stdlib-spec` 制备，核汇总、17 格准备状态、产物与外部 peer。不能用仅含标准库的 /4 代替 /3 的 language 阶段 |
 
-核 [1377 r5 的 CPython 约定](../specs/auto-test-case/ace-linux-suite.md)。针对现行 Python provider 检查 PYO3_CONFIG_FILE、目标 x86-64 CPython 3.14 SOABI、libpython、numpy 与 torch 的实际导入。沿用 VM 已有匹配环境及 `_gnu_runtime_env`，不改系统 Python。D-1129-04 冷启动首败与暖重放分别记录，不扩时限。真实缺模块、worker 崩溃、基础设施错误不得改为通过或跳过。
+核 [1377 r5 的 CPython 约定](../../specs/auto-test-case/ace-linux-suite.md)。针对现行 Python provider 检查 PYO3_CONFIG_FILE、目标 x86-64 CPython 3.14 SOABI、libpython、numpy 与 torch 的实际导入。沿用 VM 已有匹配环境及 `_gnu_runtime_env`，不改系统 Python。D-1129-04 冷启动首败与暖重放分别记录，不扩时限。真实缺模块、worker 崩溃、基础设施错误不得改为通过或跳过。
 
 ### 5.5 发布、对账和回退
 
 1. 保留包内 manifest 的 revision、target、profile、lock、tools、generated、tests、commands、文件摘要和各计划摘要。平台路径、工具身份与输出二进制允许不同，分别记录，不能忽略源、预期、目标、架构或依赖漂移。对照索引放包外，不能修改清单去迎合另一侧。
-2. [X0](archive/1389-m35-spark-aunix-transfer.md) 已由 1389 交付并归档。开发联调按[已验 C](../guides/m35-spark-execution.md#dev-tunnel) 走 `ssh aunix`。正式跨机优先 B、备用 A，按实际已验能力和获准路径记收据。若在途版本早于该工具，可沿用 1377 的既有传输做对照并记录范围，不能冒签 X0 或正式默认切换。不得增改端口、账户、密钥、服务或安装路径。
+2. [X0](1389-m35-spark-aunix-transfer.md) 已由 1389 交付并归档。开发联调按[已验 C](../../guides/m35-spark-execution.md#dev-tunnel) 走 `ssh aunix`。正式跨机优先 B、备用 A，按实际已验能力和获准路径记收据。若在途版本早于该工具，可沿用 1377 的既有传输做对照并记录范围，不能冒签 X0 或正式默认切换。不得增改端口、账户、密钥、服务或安装路径。
 3. 目标端先从外部核对目标、revision、manifest SHA-256 及包内 suite 本身的文件摘要，确认安全路径和每件内容后才启动已核的 suite。Windows 与 Spark 的同批包放同一 VM 代际下的独立目录，按批串行。先两端小包，再全量。小包及首份全量包核公共阶段，后续批次仅在公共输入与二进制、工具和测试清单一致时复用该制备方的公共结果。切换代际重核依赖和受影响阶段。
 4. 以冻结的期望键集合分别对 W、S 核全量，再做 W/S 差分。逐项核源码、项目依赖、期望、实际阶段、退出语义、输出、诊断、结果和 SKIP 原因。nonce、绝对临时路径、计时只按规范归一化，先核真实性。出现未知、重复、缺失、额外、漏跑或首次失败须列明包、键、命令和归因。两边同错仍判失败。重放受影响的正常例与兄弟负例。
 5. 保留已验 W 包和原命令。在隔离候选上模拟传输截断、坏摘要和发布失败，确认旧版完整，重新选择 W 包并重跑 Hello 和多文件样例，再恢复 S 包。先测磁盘容量，允许逐批传输、核验和回收可再生大件，保留未决证据与回退包至复核结束。不得覆盖当前用户版本。
 
-**文档回填**　交付后 S 在执行指南新增 S4d 入口，写明两个 linker、平台工具、真实命令、成本、未迁路径与恢复。更新 [Design 83 §6](../design/83-spark-native-linux-and-arm64.md#delivery) 及[路线图](../design/strategy/v06-m35-delivery-roadmap.md#s4d) 的采用提交和签收范围。W 核对 Windows 入口仍有效。归档后保留在库的重建方法。
+**文档回填**　交付后 S 在执行指南新增 S4d 入口，写明两个 linker、平台工具、真实命令、成本、未迁路径与恢复。更新 [Design 83 §6](../../design/83-spark-native-linux-and-arm64.md#delivery) 及[路线图](../../design/strategy/v06-m35-delivery-roadmap.md#s4d) 的采用提交和签收范围。W 核对 Windows 入口仍有效。归档后保留在库的重建方法。
 
 ### 规范增量
 
@@ -121,8 +121,8 @@ S 将可复用的选择与基线生成逻辑置于拟新增的 `scripts/ace_linu
 
 | delta_id | add/modify/retire | target | before/after | rationale | acceptance IDs |
 |---|---|---|---|---|---|
-| SD-01 | modify | [docs/specs/auto-test-case/ace-linux-suite.md](../specs/auto-test-case/ace-linux-suite.md) | Windows 制备扩展到 Windows 与 Spark 双宿主，保留 x86-64 VM、/1～/4 准入和显式测试入口，记录 musl、GNU 与 X1 的边界 | 可验证地替换制备机并保留回退 | AC-02、03、04、05、06 |
-| SD-02 | modify | [docs/specs/stdlib/design/linux-validation.md](../specs/stdlib/design/linux-validation.md) | §4 原材料已清，补可重复生成的五例十七格来源、命令和两宿主验证范围，保留旧历史 | 清除对已删材料目录的依赖 | AC-01、04、05 |
+| SD-01 | modify | [docs/specs/auto-test-case/ace-linux-suite.md](../../specs/auto-test-case/ace-linux-suite.md) | Windows 制备扩展到 Windows 与 Spark 双宿主，保留 x86-64 VM、/1～/4 准入和显式测试入口，记录 musl、GNU 与 X1 的边界 | 可验证地替换制备机并保留回退 | AC-02、03、04、05、06 |
+| SD-02 | modify | [docs/specs/stdlib/design/linux-validation.md](../../specs/stdlib/design/linux-validation.md) | §4 原材料已清，补可重复生成的五例十七格来源、命令和两宿主验证范围，保留旧历史 | 清除对已删材料目录的依赖 | AC-01、04、05 |
 
 ## 6. 测试设计
 
@@ -169,11 +169,11 @@ python -B scripts/prepare_ace_linux.py --out "$P/pilot" --zig $zig --elf-linker 
 Get-FileHash -Algorithm SHA256 -LiteralPath "$P/pilot/manifest.json"
 ```
 
-H1 按解析后的有效输入比较，保留原件并另外定义统一的 UTF-8 序列化规则，不能把平台换行误报成语料改变。全量用原 [1377 §6](archive/1377-m3-aunix-language-and-stdlib.md) 的 Windows 命令，传入本轮锁定的模块数组或显式 Case 数组与重新生成的标准库 spec。每次只用一种语言选择器，空数组即停止。检查退出码和独立 SHA-256。
+H1 按解析后的有效输入比较，保留原件并另外定义统一的 UTF-8 序列化规则，不能把平台换行误报成语料改变。全量用原 [1377 §6](1377-m3-aunix-language-and-stdlib.md) 的 Windows 命令，传入本轮锁定的模块数组或显式 Case 数组与重新生成的标准库 spec。每次只用一种语言选择器，空数组即停止。检查退出码和独立 SHA-256。
 
 ### 6.2 S 的预检和制备
 
-先按[指南 §1](../guides/m35-spark-execution.md)建本轮 `P`，使用 Bash。预设 `ZIG`、`VM_LD`、`STDLIB_SPEC` 均指向已核绝对路径。若缺少 rustup，用该工具链自己的 sysroot 逐一确认，不自动安装。以下前半段是当前入口，后半段 `--spark-toolchain` **由 T-03 实现后**才能执行。
+先按[指南 §1](../../guides/m35-spark-execution.md)建本轮 `P`，使用 Bash。预设 `ZIG`、`VM_LD`、`STDLIB_SPEC` 均指向已核绝对路径。若缺少 rustup，用该工具链自己的 sysroot 逐一确认，不自动安装。以下前半段是当前入口，后半段 `--spark-toolchain` **由 T-03 实现后**才能执行。
 
 ```bash
 set -euo pipefail
@@ -245,7 +245,7 @@ done
 - [x] T-09 · work · W 独立对账，S 维护比较器。逐批接 T-08，复核真实结果与变异副本，签逐键差异表、成本和回退。最终勾选需 T-06～08 全部完成。输入、工具或实现有误则回到责任步骤重验。V-01、05～09，AC-01、04～06。
 - [x] T-10 · work · S 接 T-09。按 §6.3 跑受影响组，W 验原入口。补执行指南、可重建样例、采用边界和未验清单。核两侧交接及 T-01～09，再交 execution_done。V-10，AC-01～06。
 - [x] T-11 · review · 独立复审，接 T-10。按 §7 复算清单、抽取跨宿主到 VM 消费的真实链路，复查首败和变异敏感性、平台排除、SD-01/02。记录冻结提交与结论。V-01～10，AC-07。
-- [ ] T-12 · merge · S 接 T-11 通过，W 配合。复核最终受影响并集和双端回签，按实际范围沉淀两份规范与路线、归档并修链接。W 先交验证树及材料清理回执，S 核三机登记、工件及开发树清理，按仓库守卫办理。V-10，AC-08。
+- [x] T-12 · merge · S 接 T-11 通过，W 配合。复核最终受影响并集和双端回签，按实际范围沉淀两份规范与路线、归档并修链接。W 先交验证树及材料清理回执，S 核三机登记、工件及开发树清理，按仓库守卫办理。V-10，AC-08。
 
 ## 9. 复审记录
 
@@ -404,9 +404,61 @@ V-03/04/05/09 真包隔离反控 `vm_pilot.py --phase pilot --run-id 01` 17.506s
 
 **里程碑双端交接。** M3.5 / auto-lang / PLAN-1397 r1 · V-10。原入口和制备等价按上文 H2～H4 Windows 同提交独立制备 15 包、2196 命令、来宾实跑、W 独立核对和 S→W→S 回退签收，后续没有改该入口。仅覆盖上述语料和工具，保留冷启动风险、未验宿主条件装配、原发行与正式传输边界。按联合路线 r16 的集中验收规则，`1397-W1-AV` 交 1399，`1397-W2-Native` 交 1400。W 在冻结候选上检查原 provider 默认 Win64 行为和 Native，按 Windows 合法条件执行 `cargo t ace-native ace-av` 及其准备阶段，核计数、排除、恢复及旧目标拒绝。上文 ARM 准备失败不变，未收到 W 两个完整组的收据，不计作通过。OS-102 V-09 接 `1397-A-CLI`，按 §10 和本节的提交、锁、语料、工具、代际、五阶段及重放核同版复用。差异时重验受影响批次，不用 SSH 成功代替运行。T-12 必须另核 W 验证树与材料清理回执、三机清单和主线归档，本轮未执行清理。
 
+### 2026-12-19 · stage: work · execution_done · T-10 冻结并集
+
+- r1 生产与分析身份见上，W 保持 detached 619b02003，S `plan-1397-dev` 干净提交 b7d8700659。W 公开 CLI 直接执行指南 §10 的完整三摘要命令，3.606s 通过，原始 CLI JSON `5b4f152313b3df0104fcf2ad085da152957f1e7956645f76011535c2b19a49ef` 和独立紧凑版逐字段相等。V-07 两端反控 summary SHA-256 `5cd3620b74f627aeaa689fa78979697db937ee39ecb5759929149814d66f0628`。
+- S 在 b7d8700659 以 unittest 发现 `scripts/tests/test*ace_linux*.py` 46/46，无排除，发现 0.047s、运行含清理 0.708s、总 0.755s。新增资源/诊断三项分别 0.001271/0.000639/0.000043s，调度 0.000122s，补强 AV 0.000619s，含 setup/tearDown。X1 verify exit 0。空闲窗口 `cargo t infra-fixed`，内部 gate_passed=true，137 执行，3 个 Windows 专属路径排除，调用 4.125s、驱动 4.145s、总 4.303s，发现与清理未单列。初次读取错用 summary.json，改查实际 results.json。S 的 ace-spark-av 与 ace-spark-stdlib 4+13 见前，Rust、组配置及输入未变。S 无法制备 Windows 工具的两组由 W 按同版实跑。
+- W 在空闲窗口 `cargo t ace-native ace-av --prepare-only --out <R>/fixed-prep` 两个 invocation，准备 736.872s、总 737.55s。沿用原组内 ABI、A2X、store-gc 等既定 release 工具，非性能套件。prepared.json SHA-256 `d6841a5347a9e4ecdd2b8ed2f096c3a7fb7e4a2b7cb2d567482910345855329a`。选两组因触及 GNU 静态导入、Linux C 描述符和 AC 链接，未改共享语义、X1 实现或全仓分组。Windows 上 Linux/WSL 条件排除，来宾验收单列。
+- W 初跑 `cargo t ace-native ace-av --run-prepared <R>/fixed-prep/prepared.json --out <R>/fixed-run` exit 1，驱动 265.871s、总 266.790s。20 并发下 native 556/556，AV 2623/2624。唯一红项 `stdlib_matrix_audit_1235::stdlib_matrix_audit_1235_v01_bare_metal_zero_os_and_size_gate`，三项功能和体积 72704/108544/75776 B 符合，每项 ≤524288，耗时 14.839s 超原 10s。等待并行 auto-ape 等任务结束，原归档按 `cargo nextest run --archive-file <R>/fixed-prep/1/archive-1.tar.zst --archive-format tar-zst --workspace-remap <WT> --config-file .config/nextest-full.toml --ignore-default-filter -E 'test(=完整用例名)' --no-tests fail --success-output immediate` 隔离重放，原断言 5.202s，三值一致，含解包 7.595s。
+- W 同准备清单、同输入，仅设置进程内 `NEXTEST_TEST_THREADS=4` 并换新输出 fixed-run2，完整两组重验。总 353.266s，驱动 352.058s。native 发现 578、4.561s，执行 556/556、79.941s，20 性能过滤与 2 显式 ignore。AV 发现 2659、2.536s，执行 2624/2624、255.060s，34 性能过滤与 1 ignore。原超时项 1.005s。含解包及清理的调用分别 89.436/262.359s。两组 discovery/run 退出均为 0，child_validation.valid 均真，errors/not_run 均空，总 gate_passed=true，results.json `e60c5cd4657e0438315b7a2251c27caf775bd410fb212877880dcfe70401639c`。保留高并发计时敏感性，未改 oracle。既有编译告警留档，归档及工具日志未指向三份受改 Rust 源。未观察到测试临时解包残留。
+- SD-01/02、Design 83 §6、路线 S4d 和指南 §10 增量已在登记区冻结供复审，按主线 9b8f5026f5 保留并行版本，文件名到摘要的紧凑 JSON 指纹 `57feb00801aa3a3e924adadc97a05daa359fe39a6f7bab93a2684226d4d22711`。公开命令、冷/热/单改与跨宿主边界已列。下一步独立终审，未发布、未删除回退件。
+
+### 2026-12-19 · T-11 补记 · W 独立终审
+
+**stage: review · review_scope: final · outcome: pass**。原主办在 Spark 复审时尚未收到 W 完整固定组，现由 `dec298cd9a` 的收据补齐。独立上下文 independent_review 复算 AC-01～07，见[正式复审](../../reviews/plan-1397.md)中的 W 补记。复核了 32 个归档、12852 个原件和 47 个区分性变异。S/W 两个索引仅两条重放原因自由文本不同，实测字段无差异。两端分别保留原摘要。两份 T-10 依据均保留，当前状态以 T-11 双端复核为准。
+
 ### 2026-12-19 · T-11 · 独立复审
 
-**stage: review · review_scope: final · r1 · outcome: pass · next: T-12**。[正式复审](../reviews/plan-1397.md) 单独提交 `de4921baf950a7c3ea4d3b264d0c837d6facfd72`，仅复审文档。reviewed_commit 为 `c72bd56333baf67da9449982a98d93e880087f08`。按主线计划 `9f3054cc1`，AC-01～07 及 SD-01/02 已核。原制备提交及制备与离线检查关系见 T-10。独立重算两端各 15 个原件清单、2196 命令和各阶段结果，核各 2174 个声明与 17 格标准库，业务脚本未在本轮重跑，0.16s。真实 pilot 复制隔离后逐项重签外层结果，原对照通过、10 个变异全部被拒，合计 1.18s，无排除，逐项秒数见复审。旧格式差异未扩大，Rust 警告见复审。具名 Windows 常规验收与 OS-102 交接仍有效。AC-08 和三机清理尚未完成。
+**stage: review · review_scope: final · r1 · outcome: pass · next: T-12**。[正式复审](../../reviews/plan-1397.md) 单独提交 `de4921baf950a7c3ea4d3b264d0c837d6facfd72`，仅复审文档。reviewed_commit 为 `c72bd56333baf67da9449982a98d93e880087f08`。按主线计划 `9f3054cc1`，AC-01～07 及 SD-01/02 已核。原制备提交及制备与离线检查关系见 T-10。独立重算两端各 15 个原件清单、2196 命令和各阶段结果，核各 2174 个声明与 17 格标准库，业务脚本未在本轮重跑，0.16s。真实 pilot 复制隔离后逐项重签外层结果，原对照通过、10 个变异全部被拒，合计 1.18s，无排除，逐项秒数见复审。旧格式差异未扩大，Rust 警告见复审。具名 Windows 常规验收与 OS-102 交接仍有效。AC-08 和三机清理尚未完成。
+
+### 2026-12-19 · T-12 归档时点 · 清理交接
+
+**stage: merge · r1 · prepared / landed / canonical_verified / archived · cleanup pending**。AC-08 的冻结、合入及规范已核，清理未签，不勾 T-12。主线从 `03cbe05e63ec66ee265a0f6a137e3f95d34a56d4` 快进至 `3039b726903f1edb694403302239ccd3e485f2f4`。见[交付报告](../../reports/plan-1397.md)。未推送，未切换默认入口。
+
+- 变基前已吸收两份计划主线簿记，`git diff dbe242838 HEAD` 为空。以 `git range-diff 9b8f5026f..de4921baf 03cbe05e6..3039b7269` 核 15/15 补丁等价。原制备 `619b02003a` 对应 `bb6556dfa782e147cdbb166f0fa4c572c6aab615`，离线对账 `b7d8700659` 对应 `901a09d0110d4518622b4e210fc96985229dfe9c`，复审冻结 `c72bd5633` 对应 `c982f456a55189b62aa84557d72c7315086eef8d`，复审文档 `de4921baf` 对应合入点。原制备到等价补丁仅多 X0 三份独立脚本及文档。两份真实清单仍按原修订解释。
+- 冻结并集 `cargo t infra-fixed ace-spark-av ace-spark-stdlib --select-only` 只用于选组。首轮对账将 nextest 执行摘要直接与静态选择整对象比对未通过，原因是执行摘要不带 title 和 args。改核原始 selection、prepare 的 selection、prepared、run 及其配置和已执行子项，逐一对上 3 个 invocation，0.09s。复用 §9 实测 137 + 4 + 13 = 154 通过，3 项 Windows 原条件排除，无新增运行。冻结与实测的组、选择配置、Rust 源和依赖一致，离线分析专测按 T-10 终版结果。未执行 Windows 专组、全批或压力套件。
+- 主线 SD-01 `docs/specs/auto-test-case/ace-linux-suite.md` SHA-256 `cd1bc4d1049181cabb8f3ab549cad6a81d31d3ae233aa435e70d1bc3fedfe21d`，SD-02 `docs/specs/stdlib/design/linux-validation.md` SHA-256 `688f41f6d222a9fe67ae6cd420a00cd9320c66ba728bb7f21f0d84b7db3707c1`。指南 §10 SHA-256 `4d880890cd053920394d8cc55f284e70bdd519d5fd97b4afcd0e7d14417b66ed`。复审文档 SHA-256 `bd64f3d9654f9cac53dc50c957f270d926ad40f168a05e376312ae39d0c09963`。已核主树与实施树相同。
+- **HOLD-1397-T12**。W 负责 `D:/autostack/.wt/lang-1397/` 和 `D:/autostack/plan-artifacts/plan-1397/`。未取得 Windows 守卫和清理收据，未从 Spark 代签。S 按 §8 暂持本案 Aunix `~/plan-artifacts/plan-1397/`、Spark `~/autostack/plan-artifacts/plan-1397/` 与 `~/autostack/.wt/lang-1397/{auto-lang,auto-down}`。包括前述 probe01、r03、tools、spark 及 close07 回执副本。W 交树和材料清理回执后，S 复核三机路径及所有权、占用、链接、挂载、提交和恢复入口，按守卫清理，更新登记及释放量并补 T-12。归档状态保持。本轮仅盘点，未删除任何上述目录。
+
+### 2026-12-19 · T-12 补录 · Windows 同版组摘要
+
+归档后复核本案 Spark 收件区。取 `in/W-T10-dec298cd9a.md`（69678 B，SHA-256 `d2753f0c331262d3b6137e1eff4f1f7baa2aaafb394a2988c3409158f993f22d`）。与 `9b8f5026f` 的 r1 逐行比较，差额只含状态、计数、T-10 勾选及九行签收记录。S 的 timed06 和 infra06 与其中 S 段相符，W 段自述验证树为同版 detached `619b02003a`，该版的三个 Rust 文件、suite、测试组配置与落地主线逐字相同。另核 `handoff-s-docs.bundle`、`review-S.bundle` 单一引用分别为 `c72bd5633`、`3039b7269`，`1397-archive.pack` 的 12 个对象与本地一一对应，提交为 `cf67bbbb2`。这些归档对象是 Spark 已有交付，未导入，不作为 W 测试或清理依据。
+
+以下为 **W 侧传入摘要**，补充 T-10 及 T-11 当时未取得的 Windows 结果。核对时本地无 `dec298cd9a` 提交，原始 Windows prepared.json、results.json 和独立发送凭据未随文传入。故只签收为摘要，W1/W2 按采用版本复核，不标为本轮 Spark 重跑或独立验证 Windows 原始数据。
+
+- W 报告原 CLI 三摘要实跑 3.606s，通过，报告 SHA-256 `5b4f152313b3df0104fcf2ad085da152957f1e7956645f76011535c2b19a49ef`。这与本轮 S 从来宾独立重建索引和复算 150 份收据的记录分列。
+- W 报告 `cargo t ace-native ace-av --prepare-only` 准备 736.872s、总 737.55s，prepared.json SHA-256 `d6841a5347a9e4ecdd2b8ed2f096c3a7fb7e4a2b7cb2d567482910345855329a`。20 路 `--run-prepared` 首跑 exit 1，驱动 265.871s、总 266.790s。Native 556/556，AV 2623/2624。唯一计时红项 `stdlib_matrix_audit_1235::stdlib_matrix_audit_1235_v01_bare_metal_zero_os_and_size_gate` 14.839s 超原 10s，三个体积 72704、108544、75776 B，均在 524288 B 内。原归档隔离重放 5.202s，含解包 7.595s。
+- 同准备清单，`NEXTEST_TEST_THREADS=4` 整组重放，驱动 352.058s、总 353.266s。Native 发现 578 用时 4.561s，执行 556/556 用时 79.941s，20 项性能过滤、2 项 ignore，含解包清理 89.436s。AV 发现 2659 用时 2.536s，执行 2624/2624 用时 255.060s，34 项性能过滤、1 项 ignore，含解包清理 262.359s。原红项 1.005s。W 报告两个 child_validation 有效、errors/not_run 为空、gate_passed=true，results.json SHA-256 `e60c5cd4657e0438315b7a2251c27caf775bd410fb212877880dcfe70401639c`。Windows Linux/WSL 除外。该件未载 Windows 清理收据，HOLD-1397-T12 保持。
+
+### 2026-12-19 · T-12 最终签收 · 三机清理完成
+
+**stage: merge · r1 · outcome: pass · cleaned · 12/12**。AC-08 已核，HOLD-1397-T12 已解除，前述暂存和未收到凭据是分阶段历史状态。S 主线 `3039b726903f1edb694403302239ccd3e485f2f4`，归档 `cf67bbbb23`。W 以 `c8685fa3f0` 合并同一 S 落地点并保留两端 T-10 原文，`7e5e024622` 补签指南、复审与 SD-01，`404d612487` 接同一归档。两端的 12 个实施补丁 range-diff 均等价，14 份产品与测试文件和依赖身份未变。独立复核文档与身份 0.189 秒。两端互收文档补记，保留 S 的 `23dfac889` 接收记录。W 原始固定组由 W 独立复核，跨机只交验收摘要。
+
+| 清理范围 | 件数 | 文件逻辑字节 |
+|---|---:|---:|
+| W `D:/autostack/plan-artifacts/plan-1397`，含 h1、r03、cost03、固定组、H4 与文档预览 | 108788 | 17849793955 |
+| W `D:/autostack/.wt/lang-1397/auto-lang`，含 target | 373157 | 43883240696 |
+| W 同组 auto-down | 1376 | 27489539 |
+| Aunix `~/plan-artifacts/plan-1397`，含 probe01、r03、V06、失败件、回退件与原始流 | 12916 | 4622930033 |
+| S `~/autostack/plan-artifacts/plan-1397`，含工具链、in、spark、cost03/04、close07 | 234205 | 30416478915 |
+| S `~/autostack/.wt/lang-1397/auto-lang`，含 target | 65833 | 33415116680 |
+| S 同组 auto-down | 1376 | 27489546 |
+
+合并收尾共 797651 件、130242539364 逻辑字节。Aunix 此前另有 23 个获授权回收的已签语言副本，2431 件、19456355172 逻辑字节。硬链接按路径计数，不能当成物理空闲增量。无外部安装、发行根或第二套缓存。nextest 的临时解包路径已核无残留。W 检查活动进程，两个 detached 树及材料根逐个执行 `pwsh -NoProfile -File D:/autostack/wt-guard.ps1`，全部 clean，原生 git 移除树后复查两仓及空组。W 登记与清理回执分别为 `b1f3cdceca0105a825e15b78085918cc03adbe7ed31923c4d78fb7142bda32cd`、`73ae0fa2bd3c6f002d805fa8f8b8cbe2c5e48dbe5dd86bfb60d935b8d2ae698a`。回传尾部换行使 shell 一次退出异常，独立重读 SHA、路径和状态均正确，未重复收件。
+
+S 核 W 回执、采用祖先、分支、归属、真实路径、挂载、进程与链接。Aunix 持来宾锁复核索引、失败件、回退和反控后移除。S 两树各经 `scripts/check-junctions.sh` 和全深扫描，零符号链接及跨范围硬链接。受保护的 systemd、PAM、SSH 进程未枚举全部句柄，另核进程名与命令行无计划路径。移除两树、合入的 plan-1397-dev 及空组，删除专属材料。S 登记中两个 hold 转 deleted，清理时摘要 `e5ed1aa30d149bf2b9a528a646c653efe5cc504630e272c89cbee78897a4a7db`。无具名材料持有。
+
+批量回归按 f9486f370d 至交付窗口复核，1370 已有收据。1380 按其 §9 与 1396 §9 交 Windows 主检出单实例错峰，本案 1397 不新增十号或全路线里程碑。主检出另有无关 WIP，不改批量覆盖指针。后续 W1/W2 与 OS-102 按实际采用差额复核。
 
 ### 2026-12-19 · stage: work · execution_done · T-10 冻结并集
 

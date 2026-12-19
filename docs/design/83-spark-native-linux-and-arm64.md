@@ -118,7 +118,7 @@ A2R 先核本机生成的 Rust、rustc 及最终 ELF。与 AV 共用普通源和
 
 | 层次 | 实际路径 | 交付要求 |
 |---|---|---|
-| S3b · 1390 | 受检 MIR → 单元 → [Cranelift 发射](../../crates/native/src/emit.rs) → [对象与缓存](../../crates/native/src/cache.rs) | 同一目标贯穿签名、符号、ELF64 ET_REL、重定位及恢复。[旧 ELF 准入](../../crates/av/src/elf_admission.rs) 保持 x86 默认，按显式目标补 ARM 验证 |
+| S3b · [1390 已交对象](../reports/plan-1390.md) | 受检 MIR → 单元 → [Cranelift 发射](../../crates/native/src/emit.rs) → [对象与缓存](../../crates/native/src/cache.rs) | 同一目标贯穿签名、符号、ELF64 ET_REL、重定位及恢复。[旧 ELF 准入](../../crates/av/src/elf_admission.rs) 保持 x86 默认，显式目标按机器号核验 ARM 单元 |
 | S3c · 1391 | 函数对象 → 目标专属启动和系统调用 → [console](../../crates/native/src/console.rs) → [链接](../../crates/native/src/link_driver.rs) → 本机直接执行 | 核实际入口、辅助向量与页大小、静态 ELF、双流、完整返回、陷阱及失败保旧。对象和镜像分别校验，旧 x86 接口不变 |
 | 交 S3d/e | 已验最小能力和具名拒绝清单 | 进一步移植运行库、集合、调度和扩展语料，再补 1378 的 ARM 成本对照。首个 Hello 只代表最小控制台路径 |
 
@@ -140,7 +140,7 @@ AArch64 对象按 [Arm ELF 规范](https://github.com/ARM-software/abi-aa/blob/m
 
 | 场景 | 可以证明 | 不能据此签收 |
 |---|---|---|
-| L1 · X11 桌面中的独立 Weston | 原生 ARM64 客户端连接指定 Wayland socket，真实输入、绘制、关闭与恢复 | COSMIC、Nix 环境、来宾启动、XWayland 回退或 x64 |
+| [L1 · 嵌套 Weston](../../../auto-ui/docs/guides/spark-weston.md) | Spark ARM64 已实测 AV 独立窗及独立 RQHost 的 Wayland 连接、输入、绘制、关闭与恢复。使用 Pixman 和 tiny-skia | 硬件加速、COSMIC、Nix 环境、来宾启动、XWayland 回退或 x64 |
 | L2 · QEMU/KVM ARM64 来宾 | 加速生效、独立 NixOS 系统、来宾自己的 COSMIC、虚拟显卡与 ARM64 应用，按逐层实证采纳 | AMD64 ISA、动态库、VMware 集成、原生 GPU 性能或发行 ISO |
 | Mx-A · Windows VMware 中的 x86-64 Aunix | 同版交叉产物在受支持目标的实际行为与安装恢复 | Windows 本机能力或 ARM64 自举 |
 
@@ -214,6 +214,8 @@ X3 在具备最小 ARM64 宿主后即可开始实包，不等 S2c 的 ARM 原生
 <a id="delivery"></a>
 
 ## 6. 迁移与验收
+
+**S4d 采用范围。** [1397](../reports/plan-1397.md) 在 `3039b7269` 合入双宿主制备。Spark 可优先生产已验证的 x86-64 musl 语言包、GNU 2.38 provider 和独立标准库包。按[指南 §10](../guides/m35-spark-execution.md#s4d)检查同源输入及目标代际，在 Aunix 验实际行为并保留 Windows 原命令回退。宿主条件装配、正式通道切换、桌面发行和 ARM64 直接 AC 仍按各自范围验收。
 
 S0 建每台机器独立基线。S1 通过后允许按已验职责迁移开发，S2 通过后迁移相应应用。S3/S4 的未交付项独立记录。Spark 到 x86-64 的制备先用同源、同预期、同目标和真实 Aunix 对照现有 Windows 交叉路径，核实际包、依赖、错误拒绝和重开。不得仅按二进制逐字节相同判断跨工具链等价。可追溯且等价后按路径逐条切换，保留回退入口。
 
