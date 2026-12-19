@@ -1024,7 +1024,14 @@ pub struct ElfLink {
     pub exe_path: PathBuf,
     pub receipt_path: PathBuf,
     /// Captured before publishing. Never trust a mutable adjacent receipt at launch.
-    pub(crate) arm_digest: Option<blake3::Hash>,
+    arm_digest: Option<blake3::Hash>,
+}
+
+impl ElfLink {
+    /// Link-time identity for an admitted AArch64 executable.
+    pub fn arm_digest(&self) -> Option<blake3::Hash> {
+        self.arm_digest
+    }
 }
 
 /// Link only the freestanding AArch64 set. No runtime archives, linker
@@ -1036,16 +1043,32 @@ pub fn link_aarch64_elf(
 ) -> Result<ElfLink, MnError> {
     let target = crate::mn_target::TargetDesc::LINUX_AARCH64;
     target.require_linux_door()?;
-    link_elf_inner(
+    // A new private staging area prevents a failed or concurrent attempt
+    // from reusing another round's files. Do not delete a surviving backup.
+    std::fs::create_dir_all(workdir).map_err(|e| MnError::Infra(format!("ELF directory: {e}")))?;
+    let stage = workdir.join(format!(".arm-link-{}", std::process::id()));
+    std::fs::create_dir(&stage)
+        .map_err(|e| MnError::Infra(format!("ELF stage {}: {e}", stage.display())))?;
+    let result = link_elf_inner(
         objects,
         wrapper,
         LINUX_START_TRAMPOLINE,
-        workdir,
+        &stage,
         &[],
         "plan1391-linux-console",
         false,
-        Some(target),
-    )
+        Some((target, workdir)),
+    );
+    if let Err(e) = std::fs::remove_dir(&stage) {
+        let status = result
+            .err()
+            .map_or_else(|| "published".into(), |err| err.message());
+        return Err(MnError::Infra(format!(
+            "{status}; ELF cleanup {}: {e}",
+            stage.display()
+        )));
+    }
+    result
 }
 
 /// Link ELF64 objects into a static, interpreter-free Linux executable
@@ -1126,7 +1149,7 @@ fn link_elf_inner(
     support_libs: &[PathBuf],
     link_receipt_extra: &str,
     allow_multiple_definition: bool,
-    checked: Option<crate::mn_target::TargetDesc>,
+    checked: Option<(crate::mn_target::TargetDesc, &Path)>,
 ) -> Result<ElfLink, MnError> {
     let total: usize = objects.iter().map(|o| o.bytes.len()).sum::<usize>() + entry_wrapper.len();
     if total > MAX_LINK_INPUT_BYTES {
@@ -1136,7 +1159,7 @@ fn link_elf_inner(
         ));
     }
     let mut details = String::new();
-    if let Some(target) = checked {
+    if let Some((target, _)) = checked {
         for (name, bytes) in std::iter::once(("ac_start", entry_wrapper)).chain(
             objects
                 .iter()
@@ -1172,7 +1195,12 @@ fn link_elf_inner(
         err
     };
 
-    let stage = std::iter::once(("ac_start".to_string(), entry_wrapper))
+    let first = if checked.is_some() {
+        "ac_start"
+    } else {
+        "mn-linux-support"
+    };
+    let stage = std::iter::once((first.to_string(), entry_wrapper))
         .chain(objects.iter().map(|o| (o.name.clone(), o.bytes.as_slice())))
         .enumerate()
         .map(|(i, (name, bytes))| {
@@ -1218,8 +1246,9 @@ fn link_elf_inner(
     owned.push(tmp_exe.clone());
     let tmp_receipt = workdir.join(format!(".tmp-mn8-elf-link-{tag}.txt"));
     owned.push(tmp_receipt.clone());
-    let exe_path = workdir.join(format!("mn8-elf-out-{tag}.elf"));
-    let receipt_path = workdir.join(".mn-link.txt");
+    let output = checked.map_or(workdir, |(_, path)| path);
+    let exe_path = output.join(format!("mn8-elf-out-{tag}.elf"));
+    let receipt_path = output.join(".mn-link.txt");
     let backup = workdir.join(format!(".tmp-mn8-old-elf-{tag}.elf"));
 
     let mut cmd = Command::new(&lld);
@@ -1227,6 +1256,9 @@ fn link_elf_inner(
         cmd.args(["-flavor", "ld"]);
     }
     cmd.arg(format!("--entry={entry_symbol}"));
+    if checked.is_some() {
+        cmd.arg("-static");
+    }
     if allow_multiple_definition {
         cmd.arg("--allow-multiple-definition");
     }
@@ -1235,7 +1267,7 @@ fn link_elf_inner(
         stdout_max: STREAM_CAP,
         stderr_max: STREAM_CAP,
     };
-    if let Some(target) = checked {
+    if let Some((target, _)) = checked {
         details.push_str(&format!(
             "target={} argv={:?}\n",
             target.triple(),
@@ -1277,7 +1309,10 @@ fn link_elf_inner(
         link_wall(),
         caps,
     )
-    .map(|run| (run.exit_code, run.stderr));
+    .and_then(|run| match run.signal {
+        Some(signal) => Err(MnError::Infra(format!("ELF linker signal {signal}"))),
+        None => Ok((run.exit_code, run.stderr)),
+    });
     #[cfg(not(target_os = "linux"))]
     let launched = run_deadlined_captured(&mut cmd, link_wall(), caps)
         .map(|run| (run.exit_code, run.stderr))
@@ -1296,7 +1331,7 @@ fn link_elf_inner(
         ));
     }
 
-    let arm_digest = if let Some(target) = checked {
+    let arm_digest = if let Some((target, _)) = checked {
         let bytes = match read_console_image(&tmp_exe) {
             Ok(bytes) => bytes,
             Err(err) => return Err(fail(err, owned)),
@@ -1334,16 +1369,16 @@ fn link_elf_inner(
             exe_path: tmp_exe,
             receipt_path: tmp_receipt,
         };
-        if let Err(err) = publish_products(&candidate, &exe_path, &receipt_path) {
-            return Err(fail(err, owned));
-        }
         for p in &stage {
             if let Some(msg) = reclaim(p) {
                 return Err(fail(
-                    MnError::Infra(format!("ELF published, cleanup: {msg}")),
+                    MnError::Infra(format!("ELF input cleanup: {msg}")),
                     owned,
                 ));
             }
+        }
+        if let Err(err) = publish_products(&candidate, &exe_path, &receipt_path) {
+            return Err(fail(err, owned));
         }
         return Ok(ElfLink {
             exe_path,

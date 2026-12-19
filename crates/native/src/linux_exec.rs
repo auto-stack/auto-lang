@@ -84,15 +84,33 @@ pub fn run_aarch64_elf(
     link: &crate::link_driver::ElfLink,
     args: &[impl AsRef<OsStr>],
 ) -> Result<LinuxRun, MnError> {
+    use std::os::fd::AsRawFd;
+    let file = open_aarch64_elf(link)?;
+    let path = format!("/proc/self/fd/{}", file.as_raw_fd());
+    run_linux_argv(
+        Path::new(&path),
+        args,
+        RUN_BUDGET,
+        CaptureCaps {
+            stdout_max: STREAM_CAP,
+            stderr_max: STREAM_CAP,
+        },
+    )
+}
+
+/// Keep the handle live when running a checked image under a process-tree
+/// harness. A grandchild may open /proc/<holder pid>/fd/<fd> while it lives.
+#[cfg(target_arch = "aarch64")]
+pub fn open_aarch64_elf(link: &crate::link_driver::ElfLink) -> Result<std::fs::File, MnError> {
     use rustix::fs::{fcntl_add_seals, memfd_create, MemfdFlags, SealFlags};
-    use std::{io::Write, os::fd::AsRawFd};
+    use std::io::Write;
     let bytes = crate::link_driver::read_console_image(&link.exe_path)?;
     crate::platform_io_linux::audit_elf_for_target(
         crate::mn_target::TargetDesc::LINUX_AARCH64,
         &bytes,
         rustix::param::page_size() as u64,
     )?;
-    if Some(blake3::hash(&bytes)) != link.arm_digest {
+    if Some(blake3::hash(&bytes)) != link.arm_digest() {
         return Err(MnError::Admit("elf", "image changed since link".into()));
     }
     let fd = memfd_create(
@@ -108,14 +126,5 @@ pub fn run_aarch64_elf(
         SealFlags::SEAL | SealFlags::SHRINK | SealFlags::GROW | SealFlags::WRITE,
     )
     .map_err(|e| MnError::Infra(format!("ELF seal: {e}")))?;
-    let path = format!("/proc/self/fd/{}", file.as_raw_fd());
-    run_linux_argv(
-        Path::new(&path),
-        args,
-        RUN_BUDGET,
-        CaptureCaps {
-            stdout_max: STREAM_CAP,
-            stderr_max: STREAM_CAP,
-        },
-    )
+    Ok(file)
 }

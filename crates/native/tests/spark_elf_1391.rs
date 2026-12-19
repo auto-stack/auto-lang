@@ -302,3 +302,239 @@ assert trap(*overflow,'760419cb085ff013')[0] is None
 "#]).arg(path).status().unwrap();
     assert!(status.success());
 }
+
+#[test]
+#[ignore = "Spark integration: GNU ELF linker"]
+fn link_and_publish_recovery() {
+    let dir = Scratch::new("recover");
+    let hello = build(ARM, HELLO, &dir.0);
+    let old = fs::read(&hello.exe_path).unwrap();
+    let receipt = fs::read(&hello.receipt_path).unwrap();
+    let recover = || {
+        assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 2);
+        assert_eq!(fs::read(&hello.exe_path).unwrap(), old);
+        assert_eq!(fs::read(&hello.receipt_path).unwrap(), receipt);
+        assert_run(&hello, 0, b"Hello, world!\n", b"");
+    };
+    let support = emit_linux_support_object_for(ARM).unwrap();
+    let inputs = [ObjectInput {
+        name: "duplicate".into(),
+        bytes: support.clone(),
+    }];
+    for (objects, expected) in [
+        (&[][..], "undefined hidden symbol: ac_start"),
+        (&inputs[..], "duplicate symbol: _start"),
+    ] {
+        let err = link_aarch64_elf(objects, &support, &dir.0).unwrap_err();
+        assert!(
+            matches!(&err,ace_native::MnError::Infra(m) if m.contains("ELF linker exit") && m.contains(expected)),
+            "{err:?}"
+        );
+        recover();
+    }
+    let saved = dir.0.join("saved");
+    fs::rename(&hello.receipt_path, &saved).unwrap();
+    fs::create_dir(&hello.receipt_path).unwrap();
+    let mir = console::console_compile("fn main() int {return 99}", "d_main").unwrap();
+    let err =
+        console::console_native_build_elf_for_target(ARM, &mir, "d_main", &dir.0).unwrap_err();
+    assert!(err.message().contains("publish path"), "{err:?}");
+    fs::remove_dir(&hello.receipt_path).unwrap();
+    fs::rename(saved, &hello.receipt_path).unwrap();
+    recover();
+}
+
+#[test]
+#[ignore = "Spark integration: isolated linker process controls"]
+fn linker_selection() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+    let dir = Scratch::new("linker");
+    if let Ok(expected) = std::env::var("M35_EXPECT_FAILURE") {
+        let err = link_aarch64_elf(&[], &emit_linux_support_object_for(ARM).unwrap(), &dir.0)
+            .unwrap_err();
+        assert!(err.message().contains(&expected), "{err:?}");
+        assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 0);
+        return;
+    }
+    let invalid = dir.0.join("wrong-output");
+    fs::write(
+        &invalid,
+        b"#!/bin/sh\nif [ \"$1\" = --version ]; then echo fake; exit 0; fi\ncp /bin/true \"$4\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&invalid, fs::Permissions::from_mode(0o700)).unwrap();
+    let linker = std::env::var_os("ACE_LINUX_ELF_LINKER").unwrap();
+    for (path, expected) in [
+        (Path::new("ld.lld"), "nonabsolute ELF linker"),
+        (Path::new("/bin/false"), "linker --version failed"),
+        (invalid.as_path(), "wrong ELF64 executable"),
+    ] {
+        let out = Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact", "linker_selection"])
+            .env("ACE_LINUX_ELF_LINKER", path)
+            .env("M35_EXPECT_FAILURE", expected)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"),
+            "{out:?}"
+        );
+    }
+    assert_eq!(std::env::var_os("ACE_LINUX_ELF_LINKER").unwrap(), linker);
+}
+
+#[test]
+#[ignore = "Spark integration: GNU ELF linker"]
+fn reject_changed_images_and_preserve_x86() {
+    let dir = Scratch::new("admit");
+    let mut hello = build(ARM, HELLO, &dir.0);
+    let old = fs::read(&hello.exe_path).unwrap();
+    let x86 = build(X86, HELLO, &dir.0.join("x86"));
+    let xbytes = fs::read(x86.exe_path).unwrap();
+    assert!(
+        ace_native::platform_io_linux::audit_elf_dependencies(&xbytes)
+            .unwrap()
+            .elf64_x86_64_exec
+    );
+    audit_elf_for_target(X86, &xbytes, 4096).unwrap();
+    export("x86.elf", &xbytes);
+    let other = build(ARM, "fn main() int {return 89}", &dir.0.join("other"));
+    let real = hello.exe_path.clone();
+    hello.exe_path = other.exe_path;
+    let denied = |bytes: &[u8], why: &str| {
+        fs::write(&hello.exe_path, bytes).unwrap();
+        let err = run_aarch64_elf(&hello, &[] as &[&str]).unwrap_err();
+        assert!(
+            matches!(err,ace_native::MnError::Admit("elf",ref msg) if msg.contains(why)),
+            "{why} {err:?}"
+        );
+    };
+    denied(&fs::read(&hello.exe_path).unwrap(), "changed since link");
+    denied(&xbytes, "machine");
+    let ph = u64::from_le_bytes(old[32..40].try_into().unwrap()) as usize;
+    let load = ph + 56;
+    assert_eq!(&old[load..load + 4], &1u32.to_le_bytes());
+    for (offset, patch, why) in [
+        (16, 3u16.to_le_bytes().to_vec(), "header"),
+        (24, 0x200000u64.to_le_bytes().to_vec(), "entry"),
+        (ph, 2u32.to_le_bytes().to_vec(), "PT_DYNAMIC"),
+        (ph, 3u32.to_le_bytes().to_vec(), "PT_INTERP"),
+        (load + 32, u64::MAX.to_le_bytes().to_vec(), "PT_LOAD"),
+        (load + 48, 256u64.to_le_bytes().to_vec(), "alignment"),
+        (load + 8, 1u64.to_le_bytes().to_vec(), "alignment"),
+    ] {
+        let mut copy = old.clone();
+        copy[offset..offset + patch.len()].copy_from_slice(&patch);
+        denied(&copy, why);
+    }
+    let file = object::File::parse(old.as_slice()).unwrap();
+    let sym = file.symbol_by_name("mn_exit").unwrap().index().0;
+    let off = file
+        .section_by_name(".symtab")
+        .unwrap()
+        .file_range()
+        .unwrap()
+        .0 as usize
+        + 24 * sym;
+    let mut copy = old.clone();
+    copy[off + 4] = 0x12;
+    copy[off + 6..off + 8].fill(0);
+    denied(&copy, "undefined import");
+    hello.exe_path = real;
+    assert_run(&hello, 0, b"Hello, world!\n", b"");
+}
+
+#[test]
+fn runtime_and_platform_stay_closed() {
+    let dir = Scratch::new("reject");
+    for (src, provider, grants) in [
+        (
+            include_str!("cases/elf03_twin.at"),
+            "mn-platform-shim-elf",
+            vec!["platform.io.stdout".into(), "platform.io.write".into()],
+        ),
+        (
+            r#"fn main() int { let s = "ab"; print(s.char_at(1)); return 1 }"#,
+            "ACE_LINUX_TEXT_OBJECT",
+            vec!["console.stdout".into()],
+        ),
+    ] {
+        let mir = console::console_compile(src, "d_main").unwrap();
+        console::console_authorize(&mir, &grants).unwrap();
+        let err =
+            console::console_native_build_elf_for_target(ARM, &mir, "d_main", &dir.0).unwrap_err();
+        assert!(
+            matches!(err,ace_native::MnError::Unsupported("target",ref why) if why.contains(provider)&&why.contains("S3d")),
+            "{err:?}"
+        );
+        assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 0);
+    }
+}
+
+#[test]
+#[ignore = "Spark integration: process-tree deadline"]
+fn deadline_reaps_only_owned_processes() {
+    use ace_native::linux_exec::{open_aarch64_elf, run_linux_argv};
+    use std::{ffi::OsStr, os::fd::AsRawFd, process::Command, time::Duration};
+    let dir = Scratch::new("deadline");
+    let hello = build(ARM, HELLO, &dir.0);
+    let long = build(
+        ARM,
+        r#"fn main() int {
+        print("entered")
+        var i = 0
+        for i < 2000000000 { i = i + 1 }
+        return i
+    }"#,
+        &dir.0.join("long"),
+    );
+    let file = open_aarch64_elf(&long).unwrap();
+    let exe = format!("/proc/{}/fd/{}", std::process::id(), file.as_raw_fd());
+    let pids = dir.0.join("observed");
+    let marker = dir.0.join("entered");
+    let mut neighbor = Command::new("/bin/sleep").arg("10").spawn().unwrap();
+    let result = run_linux_argv(
+        Path::new("/bin/sh"),
+        &[
+            OsStr::new("-c"),
+            OsStr::new(
+                r#""$1" > "$3" & child=$!; printf '%s %s\n' "$$" "$child" > "$2"; wait "$child""#,
+            ),
+            OsStr::new("deadline"),
+            OsStr::new(&exe),
+            pids.as_os_str(),
+            marker.as_os_str(),
+        ],
+        Duration::from_millis(1500),
+        ace_core::link::CaptureCaps {
+            stdout_max: 1024,
+            stderr_max: 1024,
+        },
+    );
+    let live = neighbor.try_wait().unwrap().is_none();
+    if live {
+        neighbor.kill().unwrap();
+    }
+    neighbor.wait().unwrap();
+    assert!(live);
+    assert!(
+        matches!(&result,Err(ace_native::MnError::Infra(m)) if m.contains("exec deadline exceeded") && m.contains("cleanup completed=true")),
+        "{result:?}"
+    );
+    assert_eq!(fs::read(marker).unwrap(), b"entered\n");
+    let owned: Vec<u32> = fs::read_to_string(pids)
+        .unwrap()
+        .split_whitespace()
+        .map(|s| s.parse().unwrap())
+        .collect();
+    assert_eq!(owned.len(), 2);
+    assert_ne!(owned[0], owned[1]);
+    for pid in owned {
+        match fs::read_to_string(format!("/proc/{pid}/stat")) {
+            Ok(stat) => assert_eq!(stat.rsplit_once(") ").unwrap().1.as_bytes()[0], b'Z'),
+            Err(e) => assert_eq!(e.kind(), std::io::ErrorKind::NotFound),
+        }
+    }
+    assert_run(&hello, 0, b"Hello, world!\n", b"");
+}
