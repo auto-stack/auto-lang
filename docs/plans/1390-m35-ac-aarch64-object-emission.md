@@ -1,16 +1,16 @@
 ---
 plan_id: PLAN-1390
-status: execution_done
+status: reviewed
 feature_name: M3.5 S3b · AC Native AArch64 对象生成与重定位验证
 author: [Codex]
 created_at: 2026-12-18
 updated_at: 2026-12-19
 plan_revision: 3
-supersedes_spec_components: []
+supersedes_spec_components: [docs/specs/auto-ac/linux-native-platform.md, docs/specs/auto-ac/mir-native-cache.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac, auto-av, auto-test-case]
-current_step: 5
+current_step: 6
 total_steps: 7
 ---
 
@@ -132,7 +132,7 @@ run_m35 disasm objdump -dr "$P/objects/caller.o"
 - [x] T-03 · work · 接 T-02。核跨单元与控制台对象、独立反汇编及结构反例，跑 V-03、V-04、AC-02，先交 1391 接口。
 - [x] T-04 · work · 接 T-03。接通目标缓存与恢复，验证 V-05 和错件重放，复查旧入口。
 - [x] T-05 · work · 接 T-04。做 V-06 及固定组覆盖，交 OS-102 旧 ELF、1040 对照与预期，登记 W2 的旧 COFF、错目标拒绝和冷暖缓存用例，核 AC-03，交 1391 采用版本和可复建样本。
-- [ ] T-06 · review · 接 T-01～T-05。独立核对 AC-01～AC-04、实际入口与消费者、负控、未验项、警告和 SD-01、SD-02，失败退回相应工作项，补 §9 记录。
+- [x] T-06 · review · 接 T-01～T-05。独立核对 AC-01～AC-04、实际入口与消费者、负控、未验项、警告和 SD-01、SD-02，失败退回相应工作项，补 §9 记录。
 - [ ] T-07 · merge · 接 T-06，按 AC-05 在冻结版本核验证并集、主线身份与交接，沉淀规范，更新链接、归档并核两端材料和工作树守卫。本案编号为十的倍数。按本仓适用的批量台账查覆盖与到期条件，交主检出单实例错峰办理。Spark 定向验证不能冒充 Windows 全批。
 
 ## 9. 复审记录
@@ -179,6 +179,10 @@ run_m35 disasm objdump -dr "$P/objects/caller.o"
 - **1390-W2 · 1400**。冻结版本另验 Windows 原生 `cargo t ace-native case-ac-language-parity` 和受影响 ace-av（含准备阶段）。保留 x64 COFF 8664、WindowsFastcall、A09 冷暖命中、错目标与错格式拒绝，须验 audit1027_utf_02 的 SDK 路径，本机未签。原入口未删除。更换目标特性、依赖或缓存格式须按消费者重验。
 - **1390-A-ELF · OS-102 V-09**。在 Aunix x64 重建并执行旧 1040 的 elf03_twin，预期退出 7，stdout 为 twin 加 LF，stderr 为空，x86 ELF 静态且无未定义符号。保留同程序 COFF 不串槽、污染读拒绝、恢复原件的对照。Spark 通过 x86 实链、审计、坏件发布前拒绝及恢复，未在 ARM 运行 x86 ELF。异常时停止采用新产物，恢复原 1385 的 x86 入口和独立良库。两端兼容检查待集中复验。
 - stage: work · outcome: pass · T-01～05、AC-01～03 完成。进入独立复审。
+
+### 2026-12-19 · stage: review · final · r3 · pass
+
+T-06、AC-01～04。独立复核目标选择、生产入口、符号解码、错件及旧库，1397 Agent 交叉复核实现与执行回执。四个新增反例已证红转绿，未见未批准的延后或绕过。冻结 d57dd7dad，文档专交 c61dd4f66、3bb0aabe7。见[正式复审](../reviews/plan-1390.md)。SD-01、02 落现有组件，无新组件或目标 ID。T-07 核合入身份、引用和清理。
 
 ## 10. 待澄清事项
 
