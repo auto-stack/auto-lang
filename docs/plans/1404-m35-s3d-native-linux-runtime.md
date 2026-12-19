@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1404
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: executing
 feature_name: m35-s3d-native-linux-runtime
 author: [Codex]
 plan_revision: 1
