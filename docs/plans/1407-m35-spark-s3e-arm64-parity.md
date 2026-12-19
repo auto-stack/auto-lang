@@ -118,6 +118,20 @@ stage: new · PLAN-1407 r1 · outcome: pass · next: work。以本次合同提�
 - V3 stdlib 12/12（18.564s，结果 5868e9f4…d833），重用 1397 既有五例，AV 与 A2R 的 conv 1111511、math 0、text 内核 83343165 后返回 0，三端文件失败保旧、替换为 new 后重读并清理，三端 HTTP 各收到一次 GET / HTTP/1.1、200 OK、hello。AC 前三个未声明，A2Py 5 属本案外。制备 9.9556s + Rust 0.2126/0.1876/0.2104/0.3804/0.6973s，运行 AV 0.2642/0.1022/0.1410/2.3399/3.1249s，A2R 0.0012/0.0012/0.0018/0.0024/0.0237s，AC 0.0019/0.0049s。发现与清理未单计。
 - 1093 显式 C provider 尝试 5.245s，manual.validate 首拒，旧示例 expect 导致进程 101，整批未执行。bbbcb65a1 改为显式退出 2、每个 provider 的失败分列，并继续独立行。重编示例 4.493s，移除旧未使用导入。本机全语料基线 bbbcb65a1132f7a4848a62e6ea0ee98018ac2e7b，锁 940cb44c20a24f98b12b87740ff816140cd76f5d8412f83e4f9ada378ab88d05，套件 939069704eed636a827215f41f16c573c8f8ffbad6deca5a2764b5f7eccc66cc，inputs f0a5d944abc017ccf90992ca4cb2bc1678acf4a8f5065a8da774a7a362c878c4。
 
+### 里程碑双端交接 · M3.5 · auto-lang / PLAN-1407 r1 · AC-01～04
+
+本机非图形。来源 bbbcb65a1132f7a4848a62e6ea0ee98018ac2e7b，基线 1f2402e63，依赖 auto-down 48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9。输入和锁见上，采用待合入。各端重建，不能复用本地二进制。失败保留该端上一已验工具和数据，再实跑旧入口，按源、工具、目标、ABI 和结果逐项复核。
+
+| item / owner | target 与影响 | inputs / checks / rollback | 状态 |
+|---|---|---|---|
+| V1·V2 / W1 1399 | Windows-native 语言与标准库 | auto-case migration-inventory v2，比较同 revision 的 suite/case/check、工程、绑定、oracle、skip。按原生 AV/A2R 请求核 1078 14↔17、1085 42↔43、多文件缺件，不改预期。恢复作者文件后重跑。无发行包 | 本机见 V1/V2，Windows 未验 |
+| V3 / W1 1399 | Windows-native 文件、回环、纯数据包 | build_stdlib_inputs 输出原五例，沿 Windows 适用的本机入口核 1111511、文本、失败保旧、真实 GET 与权限恢复。不可把 Linux shim 和 PyO3 准入移作 Win64 | 本机见 V3，Windows 未验 |
+| V2·V3 / W2 1400 | Windows-native 直接 AC、PE/COFF 与动态库 | 核原 Win64 直接 AC 的 1078/1085、错误与完整值、1093 C/Rust 授权、错架构拒绝及合法 DLL 恢复。Linux 示例 opt-in 仅验宿主构建，不能把 ELF 当 PE 或把 AV 结果算给 AC。没有变更默认 Win64 ABI | Windows 未验 |
+| V2·V3 / OS-102 V-09 | Aunix-x64-CLI | 按 docs/guides/m35-spark-execution.md §10 原 /3 与 /4 入口重建，显式核来源、锁、manifest 和 suite 摘要。使用默认 x86 示例，核 EM62、实际运行、同版语言与标准库、错摘要/错 ISA、旧件恢复。1398/1403/1405 的 SysV 另验。ARM 本地探针不发布来宾包 | Aunix 未验 |
+| V4 / W2 与 OS-102 各自复核 | Windows-native 与 Aunix-x64-CLI 分机 | 只在本机核原 Hello、原始双流、guest 与 1078/1085。新 B10 只扩 Spark 栏，旧 1378 x86 独立保留，跨机错配拒绝。回退至原 1378 同源入口 | 未替签任何 x64 成本 |
+
+未动 GUI、发行选择、工具链默认、D-1405-01、M7。所改 ACE Linux 示例和 Python 探针不参与产品安装。W3a/b 现场与 S5c/D7 另案。
+
 ## 10. 待澄清事项
 
-既有授权覆盖上述步骤，无新增产品决策。若新 ABI、外部 provider 能力或成本判据需改变，交用户裁定，先完成不依赖该决定的部分。
+2026-12-20 用户确认保留 1378 独占判据。ToDesk_Session 持续约四核时仅交带竞争参考值，正式签收等待空闲窗口，不停止他人进程。若新 ABI、外部 provider 能力或成本判据需改变，交用户裁定，先完成不依赖该决定的部分。
