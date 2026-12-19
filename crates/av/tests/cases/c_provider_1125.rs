@@ -253,7 +253,6 @@ fn plan1125_c_revoked_capability_rejects_before_the_call() {
     }
 }
 
-
 #[cfg(windows)]
 mod prepared_dll {
     use super::*;
