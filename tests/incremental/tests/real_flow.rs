@@ -24,11 +24,17 @@ fn run_int_program(tag: &str, src: &str) -> Result<i32, String> {
     // the aggregates lane compiles the REAL user program (Gen0 frontend);
     // the driver modules are NOT part of this closure — the subject of this
     // test is the real incremental data flow, not the Auto policy reports.
-    files.extend(lane::incremental_modules().into_iter().filter(|(n, _)| n != "main.at"));
+    files.extend(
+        lane::incremental_modules()
+            .into_iter()
+            .filter(|(n, _)| n != "main.at"),
+    );
     let product = lane::product_from_files(tag, &files, "app::main")?;
-    let av =
-        ace_av::modules::packages::PackageAvTarget::cold(&lane::scratch(&format!("av-{tag}")), &product)
-            .map_err(|e| format!("av cold {tag}: {e}"))?;
+    let av = ace_av::modules::packages::PackageAvTarget::cold(
+        &lane::scratch(&format!("av-{tag}")),
+        &product,
+    )
+    .map_err(|e| format!("av cold {tag}: {e}"))?;
     let limits = ace_av_core::ExecLimits {
         max_steps: lane::AV_MAX_STEPS,
         wall: std::time::Duration::from_secs(lane::AV_WALL_SECS),
@@ -114,7 +120,10 @@ fn v04_bad_edit_then_repair() {
     // new root (4) — verified byte-exact against the Auto module.
     let report = lane::run_str("v04-driver", "driver", "v03_report", "v03_report()")
         .expect("Auto driver report");
-    assert_eq!(report, "1,2,0,4", "bad edit class + keep-old + repair produce");
+    assert_eq!(
+        report, "1,2,0,4",
+        "bad edit class + keep-old + repair produce"
+    );
 }
 
 /// V-01 REAL session counters: the source-query session over the SAME
@@ -133,7 +142,10 @@ fn v01_real_session_counters() {
     compile_scalar_product(src, "main.at", &caps, "app", "main", &mut session)
         .expect("cold product compile");
     let cold = session.counters();
-    assert_eq!(cold.solver_runs, 3, "cold must solve every body once (b, a, main)");
+    assert_eq!(
+        cold.solver_runs, 3,
+        "cold must solve every body once (b, a, main)"
+    );
     assert_eq!(cold.body_hits, 0, "cold has no hits");
 
     // the same source again in the SAME session: every body is a warm hit,
@@ -144,22 +156,33 @@ fn v01_real_session_counters() {
     assert_eq!(warm.solver_runs, 3, "identical source adds no solves");
     assert_eq!(warm.body_hits, 3, "all three bodies are warm hits");
 
-    // a body-only edit of B re-solves only B (the caller A's signature
-    // read stays warm — a fresh session, B's page key changed).
+    // In the same session a body-only edit must solve B alone. Keep a
+    // separate cold compile as a control for the edited source.
     let src4 = "fn b() int { return 4 }\nfn a() int { return b() }\nfn main() int { return a() }";
+    compile_scalar_product(src4, "main.at", &caps, "app", "main", &mut session)
+        .expect("warm body edit");
+    let delta = session.counters();
+    assert_eq!(delta.solver_runs - warm.solver_runs, 1, "only b changed");
+    assert_eq!(delta.body_hits - warm.body_hits, 2, "a and main reused");
+
     let mut session3 = SourceQuerySession::new("app", "main");
     compile_scalar_product(src4, "main.at", &caps, "app", "main", &mut session3)
         .expect("body-edit product compile");
     let edited = session3.counters();
-    // the body-edit compile is still a fresh cold solve (new session);
-    // the distinguishing observable is that the session's fn candidate
-    // set did not change (A's read set stays bound) — verified through the
-    // Auto neighbour decision (1 = callee-recompute, 0 = caller-reuse).
-    assert!(edited.solver_runs >= 1, "edited source must solve at least once");
+    assert_eq!(edited.solver_runs, 3);
+    assert_eq!(edited.body_hits, 0);
     // the two neighbour observations in ONE Auto program (one Gen0
     // compile): body edit = callee-recompute (1), unchanged caller =
     // caller-reuse (0).
-    let neighbours = lane::run_str("v01-neighbour", "query", "neighbour_report", "neighbour_report()")
-        .expect("Auto neighbour report");
-    assert_eq!(neighbours, "1,0", "body edit = callee-recompute, caller stays warm");
+    let neighbours = lane::run_str(
+        "v01-neighbour",
+        "query",
+        "neighbour_report",
+        "neighbour_report()",
+    )
+    .expect("Auto neighbour report");
+    assert_eq!(
+        neighbours, "1,0",
+        "body edit = callee-recompute, caller stays warm"
+    );
 }

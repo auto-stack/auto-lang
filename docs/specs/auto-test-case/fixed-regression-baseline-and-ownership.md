@@ -142,3 +142,50 @@
   - 回退：配置/宿主/源码/工具架构或摘要漂移触发 `verify_prepared` 拒收（`exit=2`）时，清理过期 `--out` 目录后以同版入口重新 `--prepare-only`，严禁篡改 `prepared.json`；代码回退恢复至前一提交并继续使用原 `cargo t <group>`。
 - **Windows x64 MSVC 跨机义务**：
   - 改动共享前端三组时，按 D0 `m35-win-request/1` / `m35-win-result/1` 在 Windows 主机执行同版原生核验（预期 `ace-syntax` 180、`ace-semantics` **308**、`ace-lowering` 12）；严禁在 Windows 上运行 `ace-spark-*` 或任何 Linux/WSL 用例。
+
+## Windows 一次性定向回签（PLAN-1396，D6）
+
+仅开放 D1 审核过的 `auto-lang` 原组 `ace-syntax`，目标为 Windows x64 MSVC。
+组表、nextest 配置、调用参数或工具变化时先重新审定。此入口不接收组合、
+筛选器、外部预制件、命令或远端地址。两端都使用已核准提交的干净专树。
+
+1. **Spark 发件。** 按[交接指南 §8](../../guides/m35-spark-execution.md#d-work)在
+   同版专树制备并实跑对照。用 D0 的 Git 原始字节清单和
+   `results[0].selected` 构造 `m35-win-request/1`。每个唯一的 `binary::test`
+   按码点排序，逐项加 LF 后按 UTF-8 计算 SHA-256。分母取本轮实际集合。
+   交原件，另行登记计划号、完整提交、输入及请求摘要。用途只填简短说明。
+2. **Windows 核准。** 负责人独立确认以上身份、锁、工具、组和窗口。
+   在专树根运行 `cargo t ace-syntax --prepare-only`，不传输出路径。
+   核对驱动打印的本树 `prepared.json`、归档、配置和工具指纹并记录清单摘要。
+   `--rustc-sha256` 使用本机 `rustc -vV` 的 UTF-8 文本摘要（换行 LF），与原驱动一致。
+   `--out` 必须是已登记的 `D:/autostack/plan-artifacts/plan-<编号>/auto-lang/<request_id>`，
+   父目录已存在，末级由工具独占创建。下列变量来自上述独立记录。
+
+   ```powershell
+   $tool = 'scripts/m35_windows_regression.py'
+   $common = @('--request', $Request, '--plan', $Plan, '--revision', $Revision,
+               '--sha256', $RequestSHA, '--inputs-sha256', $InputsSHA,
+               '--rustc-sha256', $RustcSHA, '--group', 'ace-syntax')
+   python -B $tool validate @common
+   if ($LASTEXITCODE) { throw 'request rejected' }
+   python -B $tool run @common --prepared-sha256 $PreparedSHA --out $Out --idle
+   $runExit = $LASTEXITCODE
+   ```
+
+3. **Spark 复核。** 先在 Windows 核对原始报告无敏感信息，仅通过获准渠道
+   送回 `result.json` 与同一轮子目录 `fixed/results.json`，另交 Windows 输出的
+   回执摘要。禁止交 target、密钥或环境表。Spark 在同版专树执行
+   `python3 -B scripts/m35_windows_regression.py verify-result`，带同一组公共参数
+   （请求路径指向 Spark 原件），再加 `--result "$P/result.json" --result-sha256 "$RESULT_SHA"`。
+   该命令只读静态选择及原始证据。必须核对实际主机、命令、组归属、每例终态、
+   子检查、计量与退出码。摘要用于对照独立交接记录，不能单独证明发送者身份。
+4. **状态与重试。** `validate` 返回 0 只表示静态准入。`run` 和 `verify-result`
+   仅在 PASS 时返回 0。有效非通过回执返回 1，区分 FAIL（实跑失败）、
+   BLOCKED（环境、漂移、报告缺失）和 NOT_RUN（未指定 `--idle`）。未启动时
+   `exit_code` 为空。错件或缺独立授权返回 2。重复运行同一 ID 只读复核。
+   中断时保留独占目录，由负责人先核进程、租约和原结果，必要时人工记录 D0
+   BLOCKED。重试须新 ID、递增 `attempt`，`retry_of` 指向上次请求，两端在同级
+   上次 ID 目录保留原回执并传 `--previous-sha256`。禁用工具可退回 D0 手工核签。
+
+D2、D3 仅能复用同版同输入的这一组。其他平台和组仍走各自入口。D7 分开计量
+制备、运行和交接，不可用选中或历史回执替代实跑。

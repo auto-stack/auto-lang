@@ -119,3 +119,22 @@ exit 判定。**零新前端、零新 IR**；AV/A2R/Gen1 车道读取同一份�
   才对原 `002-counter`（0→ArrowUp 1→点击加号 2→重开 0）及（若有）只改 Inc 的变体（2/3），
   在独立窗与 RQ 两列分别复验。宿主/图形会话缺位是尚未验收的环境前置，不是已证明的 AC 阻断；
   控制台 `hello` 记录或 A2R 产物不能改标为桌面 AC 耗时。
+
+## 7. 目标、恢复与错件校验的可观测结果（PLAN-1385，2026-12-19）
+
+直接 AC 的 Linux 语言车道（`linux_lang.rs` 的 `build_direct_ac_linux*`）仍只交付 `x86_64-unknown-linux-gnu`。目标受检入口 `build_direct_ac_linux_for_target` 与 `build_direct_ac_linux_project_for_target` 先结算目标，再进入同一前端、降层、发射与链接；`TargetDesc::LINUX_X86_64` 与旧入口的结果逐项相同。对 `aarch64-unknown-linux-gnu` 的请求返回 `LinuxAcBuildOutcome::Error { code: "mn.unsupported.target" }`：不编译、不暂存、不写 `out_elf`，已有的上一份产物字节不变。把已交付的 Windows 目标 `x86_64-pc-windows-msvc` 递给这两个 Linux 门同样返回 `mn.unsupported.target`（它有自己的 PE 车道），即使所附运行库对 Linux x86-64 完全合法。被递给 x86-64 运行库的 AArch64 请求先被目标拒绝；x86-64 请求配另一种机器的运行库返回 `mn.unsupported.target-runtime`。目标描述、能力分级与守卫位置的规范源是 [Linux 原生平台 §5](linux-native-platform.md)。
+
+以下结果由 `ace-native` 库内 `mn_target::plan1385_tests`（`plan1385_` 前缀，日常 16 例）钉住，均走真实入口：
+
+| 观测 | 入口 | 结果 |
+|---|---|---|
+| 同源 x86 A → AArch64 B → x86 A | `emit_console_unit_elf`、`put_unit_elf`/`get_unit_elf`、真实 `ManagedStore`（关闭再重开） | A 的冷键与恢复键逐分量相等；B 的键只在 `abi`、`target`、`runtime` 三轴上不同，前端事实（owner、unit、symbol、fp、flags、backend、mir 两轴）相同；B 的生产与恢复均 `mn.admit.target`，B 的槽位始终为空；A 每次恢复的字节相同；同一单元的 Windows meta 在 A09E 层是干净未命中 |
+| 信封换轴 | 手写的 `mn-elf 1` 信封：`target`、`abi`、`runtime` 单轴或全换 | `mn.admit.<首个不等的轴>`；准入按文件顺序先比 `abi` 再比 `target` |
+| 外层摘要自洽、内部错件 | 摘要与长度按篡改后的内容重算 | 只有内部准入能识别：`e_machine` 183 → `mn.admit.elf`；内含 COFF → `mn.admit.elf` |
+| 陈旧摘要 | 信封保留原件摘要，正文翻转一位 | `mn.admit.sha256` |
+| 说谎的请求 | x86-64 triple 配 Windows 的 ABI 与运行时标签，槽内信封完全自洽 | 读取存储之前 `mn.admit.target` |
+| 声明不能覆盖实际文件 | `linux_lang::publish_and_audit`、`platform_io_linux::audit_elf_dependencies`、A10 `get_link_manifest_for` | `e_machine` 183 的副本被拒，上一份产物保留；声明 Linux triple 的清单在 Windows 准入处 `mn.admit.manifest` |
+
+每个负控都有同构的正控：手写的未篡改信封可以恢复，并且所有拒绝结束后原件仍可恢复。
+
+显式重放不计入日常并集（`--run-ignored only`）：`plan1385_v01_legacy_store_artifact_is_consumed_explicit` 恢复基线修订写入的存储（需 `PLAN1385_LEGACY_STORE` 与 `PLAN1385_LEGACY_RECORD`）；`plan1385_v04_real_linked_elf_audit_and_publish_explicit` 以 rust-lld（Windows）或 `ACE_LINUX_ELF_LINKER`（Linux）真实交叉链接一份 x86-64 静态 ELF 后驱动发布门。

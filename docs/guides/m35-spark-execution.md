@@ -1,10 +1,10 @@
 # M3.5 · Spark 计划执行指南
 
-供 [Spark First 与 D 路线](#d-work)、[首批计划](../design/strategy/v06-m35-delivery-roadmap.md#first)、[X0 三机部署](#transfer) 与 [X1～X4](#cross) 使用。开始前先看[按机器分派表](../design/strategy/v06-m35-delivery-roadmap.md#dispatch)，确定主开发机、依赖和独占时段。[C 开发通道](#dev-tunnel)已在当前三机环境实测。各案工具和产品以各自记录为准，未完成的入口按实施分派推进。
+**M3.5～M13 先看[Windows 集中验收交接](#w-handoff)。** 普通 Spark 案在 Spark ARM64/X11 和 Aunix SSH 侧完成适用复验并登记后可独立复审、合入、归档，Windows 从 Git 领取。供 [Spark First 与 D 路线](#d-work)、[首批计划](../design/strategy/v06-m35-delivery-roadmap.md#first)、[X0 三机部署](#transfer) 与 [X1～X4](#cross) 使用。开始前先看[按机器分派表](../design/strategy/v06-m35-delivery-roadmap.md#dispatch)，确定主开发机、依赖和独占时段。[C 开发通道](#dev-tunnel)已在当前三机环境实测。各案工具和产品以各自记录为准，未完成的入口按实施分派推进。
 
 ## 1. 接手单案
 
-1. 先在主检出读计划的仓名、编号、修订、状态、§8 与 §9。核实际分支、主线采用提交与同组依赖。只有该案执行者写本案代码，进度留主检出。一个计划只用一套实施树和分支。Spark 若通过独立检出工作，先核负责人已采用的同步方式与目录映射，避免 Windows 与远端各有一份可修改实现。未同步修改不能用另一个检出的提交号代替。
+1. 先在主检出读计划的仓名、编号、修订、状态、§8 与 §9。核实际分支、主线采用提交与同组依赖。只有该案执行者写本案代码，进度留主检出。一个计划只用一套实施树和分支。Spark 若通过独立检出工作，先核负责人已采用的同步方式与目录映射，避免 Windows 与远端各有一份可修改实现。未同步修改不能用另一个检出的提交号代替。 当前 Spark 主检出在 `~/autostack`，在途树也可能位于 `~/.codex/worktrees`。先用 `git worktree list` 确认原树，禁止因示例路径不同再开一份。
 2. 使用已获准的账户、原生终端和图形会话。缺机器或依赖时记录具体前置，继续本地静态调查和可独立的原目标对照。不自行开通账户、升级驱动、改变系统设置或停止其他人的进程。保持原有 Windows 和 Aunix 开发任务。Windows 严禁执行任何 Linux/WSL 腿。
 3. 建立本案材料登记。语言仓归 `D:/autostack/plan-artifacts/plan-<编号>/`，按仓、平台和轮次区分。Spark 只用经确认并登记的本案远端暂存映射。下文 `M35_SCOPE` 是此映射在当前机器上的绝对路径，由分派方提供。常规构建使用专树默认 target，确需独立缓存时放本案登记路径。脚本、日志与额外副本不得散落在仓中。禁止在 worktree 内建立目录链接。禁止把账号、令牌、完整环境表或个人路径清单提交给仓库。
 4. 用下段初始化独立 Bash 会话。按当前计划换 `PLAN_NO` 和 `RUN_ID`。运行前人工核对工作树、登记路径、负责人及同组仓身份。UI 案在 auto-ui 根执行。命令失败时查看 `.rc`、`.out`、`.err`，完成归因再用全新轮次继续。保留失败样本。
@@ -83,7 +83,7 @@ run_m35 verify cargo t "${groups[@]}" --run-prepared "$P/prep/prepared.json" --o
 
 ## 4. 主检出簿记与交接
 
-每个 T 项在 §9 写 V/AC、采用提交、命令、必要数值、正负控、首次失败、重放及下一位可执行的动作。额外写清谁拥有当前共享文件、何时可接手。未验项禁止勾选，未批准扩面回 §10 的对应负责人。复审逐项从输入追到消费者，核缺口与假通过。归档折叠摘要和重建方法，核对本地及远端实际落点和留存，按仓内守卫及登记规则清理。不能仅把远端路径留给下一案。
+每个 T 项在 §9 写 V/AC、采用提交、命令、必要数值、正负控、首次失败、重放及下一位可执行的动作。额外写清谁拥有当前共享文件、何时可接手。未验项禁止勾选，未批准扩面回 §10 的对应负责人。复审逐项从输入追到消费者，核缺口与假通过。归档折叠摘要和重建方法，核对本地及远端实际落点和留存，按仓内守卫及登记规则清理。不能仅把远端路径留给下一案。 Windows 普通待验只在原案 §9 登记一次。原树清理前必须确认 W 负责人能从受版本控制的来源重建输入，不能只留本机临时目录。
 
 <a id="cross"></a>
 
@@ -104,7 +104,7 @@ run_m35 verify cargo t "${groups[@]}" --run-prepared "$P/prep/prepared.json" --o
 |---|---|---|
 | Windows | 按原入口准备同源对照，记录锁、工具版本和产物身份 | Windows 制备与 Windows 回归。Linux 程序留在专用 Linux 机器运行 |
 | Spark | 按 §1 核主机和专树，检查原生生成工具、Rust 目标标准库和 ARM64 Zig | 本机原生程序、发射、交叉编译与 ELF 静态核查。模拟器不能签 Aunix 的运行结果 |
-| Aunix | 单独登记本案目录、来源与系统代际，核实际 x86-64、解释器、运行库和图形会话 | 独立校验后装载执行，记录行为、恢复、退出与资源。不要在目标机现编应用 |
+| Aunix | 分别登记本案目录、来源与系统代际，经 SSH 核 x86-64、解释器、运行库和非图形结果 | Windows 侧 W3b 经 VMware 控制台核来宾会话、图形行为与恢复。禁止在目标机现编应用 |
 
 按环境分别初始化 §1。每轮使用新的 `RUN_ID`。在 Spark 约定 `AUTO_LANG_ROOT` 为实际采用的语言仓绝对路径，`ZIG` 为已验 ARM64 程序，`TC` 指本机生成的 `toolchain.json`，`SDK_ROOT` 是本案已导入的目标依赖目录，`SDK_SHA256` 是从批准的接收记录独立取得的清单预期。UI 专树命令从 UI 根运行。禁止从不明目录搜索同名模块。Aunix 中 `PAYLOAD` 是本轮经核验的收件目录。变量只在相应阶段需要。
 
@@ -139,7 +139,7 @@ run_m35 verify_sdk python3 -B scripts/aunix_sdk.py verify \
 ### 5.4 收件和退回
 
 1. 生产者写明源提交、锁、命令、工具与 SDK 指纹、目标和输出相对路径、大小和内容摘要。可信预期从独立的交接记录取得，禁止在收件处重算同一份可变内容作为预期。交给 VMware 来宾时按 [X0 三机流程](#transfer)核准路径，无需预设网络地址。
-2. 接收者先验清单来源、路径边界、文件集合、每件内容与实际架构，再执行包内脚本或二进制。先查 X1、X2 小探针，再排 X3、X4 的真实窗口。图形可预约同一时段顺序执行，避免与其他 Agent 共用会话。支持批次的同版证据可复用，逐项核实际输入一致。
+2. 接收者先验清单来源、路径边界、文件集合、每件内容与实际架构，再执行包内脚本或二进制。先查 X1、X2 小探针，再将 X3、X4 受影响的真实窗口交 W3b。图形可预约同一时段顺序执行，避免与其他 Agent 共用会话。支持批次的同版证据可复用，逐项核实际输入一致。
 3. 故障注入仅操作独立测试副本。每次改变一个条件，记录错误阶段、返回值、未启动或未切换的证据、上个良品实际重开和修复后重放。启动失败时区分文件、装载、协议、服务、数据和业务行为。缺条件保留待验。
 4. 执行者在本案 §9 折叠关键结果及独立重建方式。归档前核对两台机器的材料目录，按各仓规则收尾。后续依赖的是已采用脚本、锁定来源和批准的版本记录，不能要求保留已归档计划的工作目录。
 
@@ -252,7 +252,7 @@ python3 -B scripts/aunix_transfer.py collect --profile "<spark profile>" --targe
 | 2 | Spark 执行 `seal` | 已冻结修订、版本号、候选文件集合和原发布依据。另将清单摘要交调度方，取件目录在本案获准范围内 |
 | 3 | Windows 执行 `preflight` 和 `request` | Windows 能访问指定两端，取得独立预期。B 还需要 Aunix 以自己的获准身份读取本次 Spark 小样本 |
 | 4 | Windows 执行 `deliver`，目标机负责核验 | 默认 B 由来宾取件。明确改走 A 时 Windows 用 `scp -3` 中转。两路都须核对目标机收据和原业务清单 |
-| 5 | Aunix 上的实际消费者 | 先验收件再用批准的本机入口。按 §1 设置本轮根，消费结果在包外。X3/X4 另验图形、服务和恢复 |
+| 5 | Aunix 上的实际消费者 | 先验收件再用批准的本机入口。按 §1 设置本轮根，消费结果在包外。X3/X4 真实图形消费、服务和恢复交 W3b |
 | 6 | Windows 执行 `status` 与 `collect` | 收据、本轮、版本和来宾一致。需要业务验收时检查真实退出与报告。不能因 SSH 成功就登记通过 |
 
 ### 6.2 正式交接单
@@ -290,34 +290,34 @@ python3 -B scripts/aunix_transfer.py collect --profile "<spark profile>" --targe
 
 <a id="d-work"></a>
 
-## 8. Spark First · D 线接手与结果回签
+## 8. Spark First · D 线交接和本机定向回归
 
-先读 [D 路线分派](../design/strategy/v06-m35-delivery-roadmap.md#d-route) 和 [主机选择表](../design/83-spark-native-linux-and-arm64.md#spark-first)。本节是首批实施约定。D0 负责核定交接格式，D1 核真实固定组，D6 工具未交付前可以人工传递同一请求和回执。编号 D6 指 M3.5-D6，和发行的 D06 分开。
+先读 [W 线](../design/strategy/v06-m35-delivery-roadmap.md#w-route)与 [Design 83](../design/83-spark-native-linux-and-arm64.md#windows-acceptance)。§8.1 选择主机和验证窗口，§8.2、8.3 保留 D0 已冻结的定向请求协议和样例。§9 是普通计划默认的 Git 交接。D6 是可选的 Windows 本地执行工具，不能替代 W1～W4，也不要求普通 Spark 计划逐案生成 D6 请求。
 
 1. **确认版本。** 计划与进度看各仓主检出。Spark 上阅读 `~/autostack/auto-lang/docs/guides/m35-spark-execution.md`，旧实施树可能不含新文档。核 `git status -sb`、`git rev-parse HEAD`、依赖与锁。缺提交先交接，不重置在途分支。按 §1 初始化单案登记目录和全新轮次，输出只进本案材料区。严禁以共享 target 或文件链接跨仓顶替真实依赖。
-2. **申明分工。** 写主办机、代码提交、提交所含依赖、当前工具链、实际构建宿主、目标 ABI、实际执行机、桌面协议、固定组或用例、独立预期、Windows 接手点、负责人、回退版本。只在一处实施，另一端用同一干净提交验证。若不同提交包含纯簿记差异须给出差异及输入等价依据。
+2. **申明分工。** 写主办机、代码提交、提交所含依赖、当前工具链、实际构建宿主、目标 ABI、实际执行机、桌面协议、固定组或用例、独立预期、Windows 接手点、负责人、回退版本。只在一处实施，W 负责人在本期冻结候选复验，原提交可用于诊断。若不同提交包含纯簿记差异须给出差异及输入等价依据。
 3. **选择测试。** 在语言专树运行 `python3 -B scripts/fixed-tests.py --list`、`python3 -B scripts/fixed-tests.py ace-syntax --select-only`。Windows 使用 `python -B`。这是静态导航。实际验证按各案指定的 `cargo t` 组跑。核执行数、内部结果、首次红、重放、平台排除、准备与运行时间、资源和清理。UI 用 UI 仓入口。严禁用 zero tests、ignored、NOT_APPLICABLE、只编译或选中来替代业务结果。
-4. **跨机请求。** D0 的最小样单为 `m35-win-request/1`，回执为 `m35-win-result/1`。请求绑定 `request_id / plan_id / repo / revision / inputs_sha256 / groups / expected / target / reason`，外加独立保存的请求字节 SHA-256。回执绑定 `request_id / request_sha256 / revision / host / target / groups / counts / status / exit_code / evidence_sha256`。声明未执行时退出码为空并记录原因。逐组区分通过、失败、未执行与环境阻塞。D0 核定字段解释后按版本交接。首个工具仅接批准的语言仓 Windows 固定组，UI、原生专项及其他仓走各自人工入口。
-5. **送达与恢复。** Spark 生成请求，现有获准渠道交 Windows 负责人查收。Windows 主动在空闲时段核身份、复核范围并执行，禁止把请求当脚本。返回结果后 Spark 对照原请求、主机和实际用例。没有 Windows 证据时保留待验，不妨碍独立实现。C 只访问 Aunix，见[开发通道](#dev-tunnel)。Windows 不跑 Linux/WSL。无自动开端口、上传密钥、切换默认目标或触发全仓回归。
+4. **需要 D0 定向请求时。** D0 的最小样单为 `m35-win-request/1`，回执为 `m35-win-result/1`。请求绑定 `request_id / plan_id / repo / revision / inputs_sha256 / groups / expected / target / reason`，外加独立保存的请求字节 SHA-256。回执绑定 `request_id / request_sha256 / revision / host / target / groups / counts / status / exit_code / evidence_sha256`。声明未执行时退出码为空并记录原因。逐组区分通过、失败、未执行与环境阻塞。D0 核定字段解释后按版本交接。首个工具仅接批准的语言仓 Windows 固定组，UI、原生专项及其他仓走各自人工入口。
+5. **送达与恢复。** 普通兼容性走 §9。必要的定向请求按已批准渠道交本机负责人。Windows 主动在空闲时段核身份、复核范围并执行，禁止把请求当脚本。返回结果后 Spark 对照原请求、主机和实际用例。没有 Windows 证据时保留待验，不妨碍独立实现。C 只访问 Aunix，见[开发通道](#dev-tunnel)。Windows 不跑 Linux/WSL。无自动开端口、上传密钥、切换默认目标或触发全仓回归。
 6. **阶段记录。** 采用按职责生效。把同版成功集、未迁项、验证机、结果与重验触发写入计划 §9。S5c/D7 复用工作负载身份一致的结果，成本按首次、增量、热测和端到端分别记录。归档前折叠必要摘要，再按各机登记及守卫规则清理。
 
 ### 8.1 可复制任务分派模板与五类场景（按 Design 83 §1.1 实填）
 
-复制下表逐案登记。主办为非 Spark 时须补 `exception_reason`（缺少的工具/接口/用例）与 `migrate_back_condition`（迁回条件）；主办含 Spark 时须在 `最晚回签时点` 写明 Windows 复核节点；涉及 UI、IME 或剪贴板时不得仅凭组名转交语言仓。
+复制下表登记。主办为非 Spark 时写明原因和迁回条件。最晚回签时点默认是**本里程碑 W4 前**。早验是优先排队，真正以 Windows 为交付前置的例外须按 §9 写清依赖的具体步骤。UI 按 W3a 本机与 W3b 来宾分交，不能仅凭固定组名转交语言仓。
 
 | 仓 | 计划 | 主办 | 验证方 | 源码提交 | 依赖锁 (`Cargo.lock` SHA-256) | host / target / 执行机 | 窗口 | 受影响接口 | 最晚回签时点 | 证据位置 | 回退版本 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| `<repo>` | `PLAN-<NNN>` | `<Spark \| Windows \| 双端>` | `<对端>` | `<40位提交>` | `<64位摘要>` | `<build_host> / <target_triple> / <exec_host>` | `<独占/常规时段>` | `<模块/接口>` | `<阶段/模块完成前>` | `plan-artifacts/plan-<NNN>/<repo>/` | `<上一良品提交>` |
+| `<repo>` | `PLAN-<NNN>` | `<Spark \| Windows \| 双端>` | `<对端>` | `<40位提交>` | `<64位摘要>` | `<build_host> / <target_triple> / <exec_host>` | `<独占/常规时段>` | `<模块/接口>` | `<本期 W4 前或具体例外>` | `plan-artifacts/plan-<NNN>/<repo>/` | `<上一良品提交>` |
 
 五类基准场景（与 V-01 对应，完整 12 列 + 例外/迁回列；开工时将尖括号占位替换为实值）：
 
 | 场景 | 仓 | 计划 | 主办 | 验证方 | 源码提交 | 依赖锁 (`Cargo.lock` SHA-256) | host / target / 执行机 | 窗口 | 受影响接口 | 最晚回签时点 | 证据位置 | 回退版本 | 例外原因 / 迁回条件（非 Spark 主办必填） |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1. 纯词法算法 | `auto-lang` | `PLAN-1394`（示例） | Spark | Windows | `<40位提交>` | `<64位Cargo.lock摘要>` | `aarch64-unknown-linux-gnu` / `aarch64-unknown-linux-gnu` & `x86_64-pc-windows-msvc` / Spark 日常，模块前交 Windows | 常规低负载窗口 | `crates/syntax-runtime/src/lexer/` | 模块可独立交付前完成 Windows `ace-syntax` 复核 | `plan-artifacts/plan-<NNN>/auto-lang/` | `<上一良品提交>` | Spark 默认主办，无例外 |
-| 2. 共享 MIR 修改 | `auto-lang` | `PLAN-1394` / `1385`（示例） | Spark | Windows（+ Aunix 按需） | `<40位提交>` | `<64位Cargo.lock摘要>` | `aarch64-unknown-linux-gnu` / 各消费目标 / Spark + Windows 原消费者 | 各阶段冻结窗口 | MIR、AV、A2R、直接 AC、LSP/UI 调用端 | 每个独立阶段同步核 Windows 原消费者，按实际消费逐项追加 AV/A2R/AC/UI/LSP | `plan-artifacts/plan-<NNN>/auto-lang/` | `<上一良品提交>` | Spark 默认主办，无例外 |
+| 1. 纯词法算法 | `auto-lang` | `PLAN-1394`（示例） | Spark | Windows | `<40位提交>` | `<64位Cargo.lock摘要>` | `aarch64-unknown-linux-gnu` / `aarch64-unknown-linux-gnu` & `x86_64-pc-windows-msvc` / Spark 日常，模块前交 Windows | 常规低负载窗口 | `crates/syntax-runtime/src/lexer/` | W1 在本期候选上验 ace-syntax | `plan-artifacts/plan-<NNN>/auto-lang/` | `<上一良品提交>` | Spark 默认主办，无例外 |
+| 2. 共享 MIR 修改 | `auto-lang` | `PLAN-1394` / `1385`（示例） | Spark | Windows（+ Aunix 按需） | `<40位提交>` | `<64位Cargo.lock摘要>` | `aarch64-unknown-linux-gnu` / 各消费目标 / Spark + Windows 原消费者 | 各阶段冻结窗口 | MIR、AV、A2R、直接 AC、LSP/UI 调用端 | Linux 每阶段核受影响消费者。Windows 交 W1/W2，涉及 UI 加 W3，格式变化提早核 | `plan-artifacts/plan-<NNN>/auto-lang/` | `<上一良品提交>` | Spark 默认主办，无例外 |
 | 3. Win32 DLL 开发 | `auto-lang` | Win32 provider 案（示例） | Windows | Spark（改跨平台绑定时） | `<40位提交>` | `<64位Cargo.lock摘要>` | `x86_64-pc-windows-msvc` / `x86_64-pc-windows-msvc` / Windows | Windows MSVC 空闲窗口 | Win32 DLL、跨平台绑定 | 同一提交若修改跨平台绑定，同步补 Spark 侧证据 | `plan-artifacts/plan-<NNN>/auto-lang/` | `<上一良品提交>` | 例外：依赖 Win32 API、MSVC、PE/COFF DLL 装载，Linux/Spark 无法原生执行。迁回：恢复跨平台通用接口并提供 Linux 实现后迁回通用层 |
-| 4. FFI 布局与回调 | `auto-lang` | M3.5 S4a/b/c（示例） | 双端各自验证 | Windows + Spark（承诺 Linux x86-64 时加 Aunix） | `<40位提交>` | `<64位Cargo.lock摘要>` | ARM64 AAPCS64 与 Win64 MSVC 并排（SysV x86-64 另验 Aunix） | 首份样本起并排取证 | AAPCS64、Win64 ABI、SysV x86-64 ABI、回调 | 第一份可运行样本起即并排核 Windows Win64 与 AArch64；承诺 Linux x86-64 时加 Aunix | `plan-artifacts/plan-<NNN>/auto-lang/` | `<上一良品提交>` | 例外：AAPCS64、Win64 与 SysV x86-64 ABI/布局互不认证。迁回：仅纯算法层可由 Spark 单独推进，ABI 布局恒需多端并排取证 |
-| 5. 组件主题与 IME / 剪贴板 | `auto-ui` | `UI-275`（示例） | Spark | Windows + Aunix Wayland（触及 IME/剪贴板时） | `<40位提交>` | `<64位Cargo.lock摘要>` | Spark X11 先行；触及 IME 或剪贴板时预约真实 Windows 与 Aunix Wayland | 桌面窗口独占时段 | `auto-ui` 主题、IME、剪贴板 | 触及 IME 或剪贴板时及早预约真实平台；**禁止**仅凭 UI 组名转交 `auto-lang` | `plan-artifacts/plan-<NNN>/auto-ui/` | `<上一良品提交>` | Spark 默认主办通用组件；真实 IME/剪贴板按目标平台预约验收 |
+| 4. FFI 布局与回调 | `auto-lang` | M3.5 S4a/b/c（示例） | 双端各自验证 | Windows + Spark（承诺 Linux x86-64 时加 Aunix） | `<40位提交>` | `<64位Cargo.lock摘要>` | ARM64 AAPCS64 与 Win64 MSVC 并排（SysV x86-64 另验 Aunix） | 首份样本起并排取证 | AAPCS64、Win64 ABI、SysV x86-64 ABI、回调 | W2 首样排早验。Spark 和适用 Aunix 各自实跑，Win64 正式结果进 W2 | `plan-artifacts/plan-<NNN>/auto-lang/` | `<上一良品提交>` | 例外：AAPCS64、Win64 与 SysV x86-64 ABI/布局互不认证。迁回：仅纯算法层可由 Spark 单独推进，ABI 布局恒需多端并排取证 |
+| 5. 组件主题与 IME / 剪贴板 | `auto-ui` | `UI-275`（示例） | Spark | Windows + Aunix Wayland（触及 IME/剪贴板时） | `<40位提交>` | `<64位Cargo.lock摘要>` | Spark X11 先行；触及 IME 或剪贴板时预约真实 Windows 与 Aunix Wayland | 桌面窗口独占时段 | `auto-ui` 主题、IME、剪贴板 | W3a/b 分别复验，系统边界变化可提前预约真机 | `plan-artifacts/plan-<NNN>/auto-ui/` | `<上一良品提交>` | Spark 默认主办通用组件；真实 IME/剪贴板按目标平台预约验收 |
 
 ### 8.2 版本化请求与回执规约（D0 冻结字段，供 D1 / D6 消费）
 
@@ -500,7 +500,7 @@ payload = "".join(f"{s}\n" for s in ids).encode("utf-8")
 print(hashlib.sha256(payload).hexdigest())
 ```
 
-**双端重建与人工往返步骤**（D6 未交付前，D2/D3/D5 均按本流程人工复用）：
+**需要定向实跑时的双端重建样例**　以下针对 D0 的 ace-syntax，供已确认需要此流程的 Windows 本地验证使用。其他组按实际授权和本仓入口处理，UI、Native 和发布不套用该样例。
 
 1. **Spark 端（原生 Bash）**：在干净专树根初始化 `$P` 后，核身份、生成清单、静态选择并运行真实 `ace-syntax`（`domain = "ace"` 须先 `--prepare-only`）：
    ```bash
@@ -528,4 +528,56 @@ print(hashlib.sha256(payload).hexdigest())
    ```
    按 `$P/win-syntax/results.json` 逐项填写 `m35-win-result/1`（核 `gate_passed`、`selected_groups`、`executed`、`passed`、`failed`、`skipped`、`not_run`、`excluded` 及 `test_set_sha256`），随 `results.json` 回传 Spark。若 Windows 当前未执行，返回 `status: "NOT_RUN"`、`exit_code: null` 及原因；若环境或身份阻塞，返回 `status: "BLOCKED"`、`exit_code: null` 及原因。
 
-3. **回退与边界**：Windows 负责人未回签真实 `result.json` 与 `results.json` 前，相关跨机验证项必须保留待验，不得以 Spark 本地模拟或 `--select-only` 替代。若需回退，恢复前一已验提交与原 `cargo t <group>` 人工入口。
+3. **回退与边界**：Windows 负责人未回签真实 `result.json` 与 `results.json` 前，相关跨机验证项必须保留待验，不得以 Spark 本地模拟或 `--select-only` 替代。若需回退，恢复前一已验提交与原 `cargo t <group>` 人工入口。 这里的待验只限制 Windows 结论，不能据此暂停普通 Spark 案。
+
+<a id="w-handoff"></a>
+
+## 9. Spark 计划如何交给 Windows 与 Aunix 桌面集中验收
+
+**不需要从 Spark SSH 到 Windows。** 入口是各仓原计划 §9 随正常 Git 交付的文字记录。旧版计划没有 §9 时写在原有复审记录中，例如 Parser-015 的 §6。保留统一的“Windows 集中验收交接”标题，注明所在章节。Windows 侧读取本期已采用版本，独立选择和执行测试。Spark 不在 Windows 创建文件，不必等待在线接收人，也不依赖 C 通道、D6 自动化或临时目录。C 只用于指定 Aunix。
+
+**本轮接手**　先核 [当前分派](../design/strategy/v06-m35-delivery-roadmap.md#dispatch) 与各仓采用版本。保留 Spark 1390 的在途树和 T-01 记录。UI-275 已归档，见 [D5 实测报告](../../../auto-ui/docs/reports/plan-275.md)。按证据范围交 W3a/b，UI-277 直接开展四格、双实例和失联恢复。不要依赖旧临时探针。
+
+| 实际执行位置 | Spark 做什么 | 哪些交 W |
+|---|---|---|
+| Spark ARM64 | 编译、无头及真实 X11、业务值、恢复，保留各自失败和重放 | 共用应用输入及独立预期 |
+| Aunix x86-64 SSH | C 收件、摘要、ELF、依赖、CLI、无头检查、装载前拒绝、非图形回退 | 交同源重建命令、独立清单和版本，不依赖临时路径 |
+| Windows 原生 | 提供输入及预期，无须连 Windows | [W3a · UI-278](../design/strategy/v06-m35-delivery-roadmap.md#w3a) 核本机 DPI、窗口、环境及安装 |
+| Aunix x86-64 Wayland | 标明待验，给出控件、事件、启动与恢复步骤 | [W3b · OS-102](../design/strategy/v06-m35-delivery-roadmap.md#w3b) 由 Windows 侧在 VMware 控制台内操作，记录协议、进程、业务值和恢复 |
+
+锁屏或无图形会话时不尝试登录、注入显示变量或变更认证。SSH 成功不能填入 GUI。OS-100 的 H3 和非图形实测按原案交付，H4 归 OS-102。已证实会影响交付的真实故障先处理。1397 的两份制备与目标命令行对照不能转交为图形待验。
+
+### 9.1 Spark 在 work、review、merge 各做什么
+
+1. **work**　核各仓版本、实际采用关系、目标与影响。按上表完成 Spark 和适用 SSH 义务。以实际动作分别登记 W1、W2、W3a、W3b。没有目标消费者时列调用与构建依据。
+2. **review**　逐条检查承诺、真实结果、反例、受影响消费者和可重建输入，检查有没有把 Windows 生产依赖藏在待验里。普通项只要求交接完整。对明确需要双端样本、Win32 实现或已有实锤回归的条目，列责任人、阻塞的 AC/步骤和解除条件。
+3. **merge**　记录实际代码提交与采用关系，若合入或变基改变输入则更新来源和差额。归档前把必要样本、重建步骤、测试选择、回退方法写入可持久读取的位置。§9 的交接可与正常归档一起入库，无需等接收方改回原计划。未迁用例、失败和跳过保留原分类。
+
+### 9.2 复制到来源计划 §9 的模板
+
+每个实际检查一行。内容可写成列表或表格，无需新建全仓数据库。下面是说明性占位，签收前替换成实际值。只交换脱敏信息，路径使用仓内相对路径。
+
+```text
+Windows 集中验收交接
+milestone = M3.5
+source = <仓>/<计划文件名>@r<修订> / <AC 或接口>
+item = <唯一检查名>    owner = <M3.5-W1 / W2 / W3a / W3b 及接收计划>
+revision = <来源代码完整 SHA>    adopted = <采用提交或可复核的映射>
+inputs = <相关仓提交、锁/配置/夹具摘要、输入清单或可重建命令>
+impact = <变更入口、消费者、目标、平台专属边界>
+linux = <Spark ARM64/X11 及 Aunix SSH 分列实跑数、首败、重放与依据>
+target = <Windows-native 或 Aunix-Wayland，每个目标独立一条>
+checks = <命令或操作、工具、独立预期、负控、已知排除、隔离数据和回退>
+package = <来宾候选、外部清单摘要、来源版本、重建命令、拒收与恢复，非包任务说明不适用>
+timing = <集中 / 提前验证 / 核心双端交付>    blocks = <无或具体步骤与原因>
+result = <待验 / 已有可复核证据 / 不适用及依据>    fallback = <已验版本与恢复办法>
+```
+
+**UI-275 示例**　原件、变体、恢复版按加号再按 ArrowUp，分别应见 0→1→2、0→2→3、0→1→2。W3a 复核 `UI-275-win-r01` 的 `52902e76` 和原生 100% 缺口。W3b 使用本期检查名 `UI-275-aunix-r01`，按 `3a1eeb0d` 核已验六窗及其范围，补真实鼠标与版本差额。新检查名只用于索引，不能当作已有回执。
+
+### 9.3 Windows 领取和回填
+
+- W4 先列本期范围与采用版本。取件方核各仓 Git 主线、在途与归档目录、实施提交、已有交接和本期变更，不能只搜索模板。无登记的旧案按提交和历史记录补列，缺来源保留待查。以里程碑、仓、完整计划名、验收项、目标和检查名定位，版本单列。计划号冲突时不能合并两个来源。
+- W1、W2、W3a、W3b 各写本案 §9。同一候选同一目标可去重。Windows 不运行 Linux/WSL 用例。W3b 的 Linux 程序只在来宾执行，宿主仅操作控制台。Git 文本不作脚本。D6 首版只覆盖已获准的 ace-syntax。
+- 回填候选各仓 SHA、来源键、工具/锁、主机/目标、用例集合、执行数、结果、排除依据、首次失败、复验、负责人和回退。保留收据摘要与复核位置，原始材料按本仓清理规则处理。目录已清理且缺足够证据时重跑，不把历史摘要当作本次实跑。
+- W4 按来源集合反查缺失、重复、旧版、待验和不适用。失败回归交责任仓，已归档来源不重开。修复后逐项核依赖传播，未受影响的结果用等价证明复用。缺签、环境阻塞或未闭合回归不得放行。最终 W4 交本期联合签收，M3.5 对应 S5d。

@@ -14,6 +14,7 @@ import re
 import sys
 import tempfile
 import tomllib
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -394,6 +395,20 @@ class FixedGroups(unittest.TestCase):
                 self.assertTrue(group['expression'].endswith('and not test(/(^|::)performance::/)'),
                                 group['expression'])
 
+    def test_aac_frontend_selects_only_the_portable_target(self):
+        name = 'ace-aac-frontend'
+        for selection in ([], ['all'], ['ace'], ['ace-aac-syntax']):
+            self.assertNotIn(name, [g['name'] for g in fixed.select(selection, self.value, self.groups)])
+        group, = fixed.invocations(fixed.select([name], self.value, self.groups))
+        self.assertEqual(group['tools'], [])
+        self.assertEqual(group['args'], [
+            '-p', 'ace-aac-syntax-conformance', '--features', 'portable-frontend',
+            '--test', 'portable_frontend', '--config-file', '.config/nextest-full.toml'])
+        manifest = tomllib.loads((ROOT / 'tests/aac-syntax/Cargo.toml').read_text(encoding='utf-8'))
+        target, = [t for t in manifest['test'] if t['name'] == 'portable_frontend']
+        self.assertEqual(target['required-features'], ['portable-frontend'])
+        self.assertNotIn('portable-frontend', manifest['features'].get('default', []))
+
     def test_linux_is_only_selected_explicitly_and_navigation_keeps_exclusion(self):
         for selection in ([], ['all'], ['ace'], ['ace-native', 'ace-perf']):
             selected = fixed.select(selection, self.value, self.groups)
@@ -467,7 +482,10 @@ class FixedGroups(unittest.TestCase):
             (root / 'Cargo.lock').write_text('lock\n', encoding='utf-8')
             missing_spec = Path(temp) / 'missing-stdlib-spec.json'
             bundle = Path(temp) / 'bundle'
-            with (mock.patch.object(producer, 'ROOT', root),
+            # Reach the Windows input preflight without changing os.name
+            # process-wide (pathlib must still use the host filesystem).
+            with (mock.patch.object(producer, 'os', SimpleNamespace(name='nt')),
+                  mock.patch.object(producer, 'ROOT', root),
                   mock.patch.object(producer, 'NATIVE', native),
                   mock.patch.object(producer, 'check_elf',
                                     side_effect=AssertionError('preflight must precede ELF/tool checks'))):
@@ -916,6 +934,13 @@ class FixedGroups(unittest.TestCase):
         # trap + exit 70 -> the trap code; the line is stripped from guest stderr
         self.assertEqual(suite._language_transport(70, b'guest\n' + trap_line.encode(), nonce),
                          ('mn.trap.int-overflow', None, b'guest\n'))
+        # Linux scalar TrapProbe uses the six typed_entry::trap_label reasons;
+        # these are authenticated exactly like the existing collection traps.
+        for kind in ('mn.trap.div-overflow', 'mn.trap.add-overflow', 'mn.trap.sub-overflow',
+                     'mn.trap.mul-overflow', 'mn.trap.neg-overflow'):
+            self.assertEqual(
+                suite._language_transport(70, f'MN-LANG-TRAP {nonce} {kind}\n'.encode(), nonce)[0],
+                kind)
         # result frame + exit 0 -> the channel pair
         self.assertEqual(suite._language_transport(0, result_line.encode(), nonce),
                          (None, ('text', '42'), b''))
@@ -1032,6 +1057,18 @@ class FixedGroups(unittest.TestCase):
         self.assertEqual(suite._mn_corpus_stage('verify', 'mir.profile-type'), 'verify')
         self.assertEqual(suite._mn_corpus_stage('text', 'source.syntax'), 'parse')
         self.assertEqual(suite._corpus_stage('verify'), 'verify')
+        # AV has its own Windows-parent vocabulary: unknown stages default to
+        # verify, while the shared direct-AC/A2R STAGE_MAP stays untouched.
+        self.assertEqual(suite._av_corpus_stage('lower'), 'verify')
+        self.assertEqual(suite._av_corpus_stage('admission'), 'parse')
+        self.assertEqual(suite._av_corpus_stage('frontend'), 'parse')
+        self.assertEqual(suite._av_corpus_stage('parse'), 'parse')
+        self.assertEqual(suite._av_corpus_stage('text'), 'parse')
+        self.assertEqual(suite._av_corpus_stage('resolve'), 'resolve')
+        self.assertEqual(suite._av_corpus_stage('bind'), 'resolve')
+        self.assertEqual(suite._av_corpus_stage('typecheck'), 'typecheck')
+        self.assertEqual(suite._av_corpus_stage('run'), 'run')
+        self.assertEqual(suite._corpus_stage('lower'), 'lower')
         with tempfile.TemporaryDirectory() as tmp2:
             mn_diag = {'case': 'c', 'check': 'ac-direct', 'backend': 'ac-direct',
                        'source_sha256': src_sha,
@@ -2847,6 +2884,12 @@ class AceLinuxBundleAdmissionControls(unittest.TestCase):
             'target': self.suite.TARGET,
             'profile': 'debug/test',
             'generated': {'a2r': {'status': 'not_run'}, 'a2c': {'status': 'not_run'}},
+            'stdlib': {
+                'spec_sha256': '0' * 64,
+                'total_rows': 1,
+                'ready_rows': 1,
+                'error_rows': 0,
+            },
             'files': manifest_files,
         }
         mpath = root / 'manifest.json'
@@ -2912,6 +2955,36 @@ class AceLinuxBundleAdmissionControls(unittest.TestCase):
         ok, err = self.suite._judge_stdlib_expect({'value': 99}, 'a2py', 0, b'value:42\n', b'')
         self.assertFalse(ok)
         self.assertIn('a2py', err)
+
+    def test_admit_stdlib_plan_rejects_count_duplicate_status_and_summary_drift(self):
+        with tempfile.TemporaryDirectory() as td:
+            bundle = Path(td)
+            _, _, manifest = self._write_stdlib_bundle(bundle)
+            plan_path = bundle / 'stdlib-plan.json'
+            original = json.loads(plan_path.read_text(encoding='utf-8'))
+
+            with mock.patch.dict(manifest['stdlib'], {'total_rows': 2}):
+                with self.assertRaisesRegex(ValueError, 'plan row count 1 .*total_rows 2'):
+                    self.suite.admit_stdlib_plan(bundle, manifest)
+
+            duplicated = copy.deepcopy(original)
+            duplicated['rows'].append(copy.deepcopy(original['rows'][0]))
+            plan_path.write_text(json.dumps(duplicated), encoding='utf-8')
+            with mock.patch.dict(manifest['stdlib'], {'total_rows': 2}):
+                with self.assertRaisesRegex(ValueError, 'duplicate stdlib plan row'):
+                    self.suite.admit_stdlib_plan(bundle, manifest)
+
+            status_drift = copy.deepcopy(original)
+            status_drift['rows'][0]['status'] = 'error'
+            plan_path.write_text(json.dumps(status_drift), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'ready/error counts do not match'):
+                self.suite.admit_stdlib_plan(bundle, manifest)
+
+            plan_path.write_text(json.dumps(original), encoding='utf-8')
+            without_summary = copy.deepcopy(manifest)
+            del without_summary['stdlib']
+            with self.assertRaisesRegex(ValueError, 'missing stdlib preparation summary'):
+                self.suite.admit_stdlib_plan(bundle, without_summary)
 
 
 if __name__ == '__main__':

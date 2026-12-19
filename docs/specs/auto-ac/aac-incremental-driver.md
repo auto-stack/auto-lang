@@ -1,8 +1,8 @@
 # auto-ac AAC 增量查询、持久缓存与编译发布驱动（PLAN-1052）
 
-> **Status**: experimental（PLAN-1052 冻结；实现 = `experimental/ace/aac/store/` +
-> `experimental/ace/aac/driver/`，经 packages-aggregates-ct 车道 Gen0 编译、AV
-> 执行；conformance = `experimental/ace/tests/incremental/`）。
+> **Status**: experimental（PLAN-1052 冻结；实现 = `aac/store/` +
+> `aac/driver/`，经 packages-aggregates-ct 车道 Gen0 编译、AV
+> 执行；conformance = `tests/incremental/`）。
 > 现行规则以本文为准；既有 Rust 事实页/查询会话（SQ-A 934、实例 935、CT 936）
 > 与 978 工程身份不因本文改写。
 
@@ -57,6 +57,25 @@
 - 错误分类独立：language / resource / os / tool / admission 各自成类，资源拒绝
   与语言诊断互不冒充。
 
+## 可移植增量与恢复验证（PLAN-1395）
+
+用 `cargo t ace-aac ace-aac-incremental --prepare-only --out "$P/inc-prep"` 准备，
+再以 `cargo t ace-aac ace-aac-incremental --run-prepared "$P/inc-prep/prepared.json" --out "$P/inc"`
+执行。材料目录按[指南](../../guides/m35-spark-execution.md#d-work)初始化。两组已在 Linux ARM64 验证。
+
+- Auto 支撑包和 `aac/store/store.at` 经 Gen0 装配、AV 执行。
+  Rust 参考核对摘要、分段、分帧、六轴身份、页校验和及准入/发布码。
+- [查询计数](../../../tests/incremental/tests/real_flow.rs)以 `main → a → b` 为例。
+  冷编译求解三个函数，同一会话重编命中三个函数。仅把 `b` 的返回值从 3 改为 4，
+  新增一次求解、两次命中。另起冷会话仍求解三个函数。
+- [消费端验证](../../../tests/incremental/tests/session_restore.rs)用 AV 持久会话执行。
+  非法编辑保留可执行快照和返回值 3，修复只安装 `d_b`，调用方代码复用，
+  热运行、独立冷构建和重开都返回 4。旧身份副本拒绝旧清单后走冷路径，
+  下一次重开必须命中。篡改另一副本的 A09 块会触发 `ChunkAddressMismatch`，
+  恢复时纳入零个旧单元。原库重开仍纳入三个单元并返回 3。
+
+AV 缓存失效后的冷构建由消费端显式处理。Auto 准入策略的拒绝结果单独验证。
+此处不改变页格式、六轴键、原生发布协议或 Gen1 认证条件。
 ## 包闭包与生成 FFI 装配
 
 - 锁闭包身份 =（lock 内容摘要, 包集摘要, provider, target, capability 集）；

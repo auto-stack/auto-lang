@@ -701,10 +701,32 @@ fn failure_phase(code: &str) -> &'static str {
 }
 
 fn unlinkable_float_runtime_gap(code: &str, detail: &str) -> Option<GapNote> {
-    if code == "gen1.link"
-        && (detail.contains("undefined symbol: fmod")
-            || detail.contains("undefined symbol: fmodf"))
-    {
+    if code != "gen1.link" {
+        return None;
+    }
+    // The bridge may carry stderr inside Rust's Debug rendering of Infra.
+    // Accept only complete lld diagnostics, never a note mentioning a symbol.
+    let stderr = detail
+        .strip_prefix("gen1.link: Infra(\"")
+        .and_then(|s| s.strip_suffix("\")"))
+        .unwrap_or(detail);
+    let stderr = stderr.strip_prefix("rust-lld exit Some(1): ").unwrap_or(stderr);
+    let normalized = stderr.replace("\\r\\n", "\n").replace("\\n", "\n");
+    let mut known = false;
+    for line in normalized.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with(">>> ") {
+            continue;
+        }
+        let diagnostic = ["rust-lld: error: ", "lld-link: error: ", "ld.lld: error: ", "error: "]
+            .iter()
+            .find_map(|prefix| line.strip_prefix(prefix))
+            .unwrap_or(line);
+        match diagnostic.strip_prefix("undefined symbol: ") {
+            Some("fmod" | "fmodf") => known = true,
+            _ => return None,
+        }
+    }
+    if known {
         return Some(GapNote {
             family: "runtime",
             code: "gen1.link.fmod".into(),
@@ -1818,6 +1840,24 @@ mod tests {
         // classifier must not hide general linker failures.
         assert!(unlinkable_float_runtime_gap("gen1.link", "undefined symbol: printf").is_none());
         assert!(unlinkable_float_runtime_gap("gen1.compile", detail).is_none());
+        for text in [
+            "undefined symbol: fmodf",
+            "rust-lld: error: undefined symbol: fmod\n>>> referenced by obj\nld.lld: error: undefined symbol: fmodf",
+            r#"gen1.link: Infra("rust-lld exit Some(1): rust-lld: error: undefined symbol: fmodf\r\n>>> referenced by a.obj\n")"#,
+        ] {
+            assert!(unlinkable_float_runtime_gap("gen1.link", text).is_some(), "{text}");
+        }
+        for text in [
+            "undefined symbol: fmod_extra",
+            "undefined symbol: fmodff",
+            "undefined symbol: fmod\nundefined symbol: printf",
+            r"undefined symbol: fmodf\nrust-lld: error: undefined symbol: printf",
+            "rust-lld: error: duplicate symbol: other\nundefined symbol: fmod",
+            "note: undefined symbol: fmod",
+            ">>> referenced by undefined symbol: fmod",
+        ] {
+            assert!(unlinkable_float_runtime_gap("gen1.link", text).is_none(), "{text}");
+        }
     }
 
     #[test]

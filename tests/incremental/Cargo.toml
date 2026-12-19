@@ -37,3 +37,7 @@ path = "tests/package.rs"
 [[test]]
 name = "real_flow"
 path = "tests/real_flow.rs"
+
+[[test]]
+name = "session_restore"
+path = "tests/session_restore.rs"

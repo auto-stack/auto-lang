@@ -46,6 +46,36 @@
 - **V-05 Bundle Relocation**: Verified by copying `bundle-t05` (`3bd37996...`) to `/tmp/v05-reloc-1063` outside `/home/visus/plan-artifacts` and executing `json_975` (`3/3 PASS`, `work_leftovers: []`).
 - **Negative Admission Controls**: Covered in `scripts/tests/test_fixed_groups.py::AceLinuxBundleAdmissionControls` (manifest SHA-256 drift, missing stdlib artifact, wrong target / non-ELF COFF bytes, and mutated stdlib oracle).
 
+## 4. PLAN-1377 r3 Regenerated x86-64 Stdlib Baseline (2026-12-18)
+
+The original PLAN-1063 `SpecDoc` JSON (claimed 36 unique cases / 130 backend cells) was not
+recoverable. By the 2026-12-18 user ruling and PLAN-1377 revision r3, the 36/130 row set is no
+longer an exact-recovery acceptance gate. The following new baseline is generated from current
+tracked `stdlib/ace/**`, tracked tests and the actual `ace-linux-stdlib-prep`/`ace_linux_suite`
+schema; expectations come from original tests or hand-computable contracts, never from a new run.
+The historical W5 receipts above are left unchanged.
+
+| Case | Declared backends | Independent basis | Result on Aunix x86-64 |
+|---|---|---|---|
+| `core_conv_972` | av, a2r, a2py | original `FROM_INT_MAIN`, assertion 1111511 | PASS 3/3 |
+| `core_math_i32` | av, a2r, a2py | current public `square(7)=49`, `cube(3)=27` self-check | PASS 3/3 |
+| `core_text_i32` | av, a2r, a2py | original `TEXT_MAIN` assertion 83343165 self-check | PASS 3/3 |
+| `core_file_ops` | av, ac-direct, a2r, a2py | original `sys973_dirs_and_replace` chain + missing-parent failure control | PASS 4/4 |
+| `net_http_loopback` | av, ac-direct, a2r, a2py | `std.httpclient` GET against real suite `http_canned` peer (`AUTO_TEST_PORT`) | PASS 4/4 |
+
+- Prepared `/4` manifest SHA-256: `32907873f7564d1e1c645cfc7c3300d98f1e3be7b9b3614e3102a41caf3d3502`
+  (17/17 ready), executed on Aunix 26.05 / Linux 6.18.57 x86-64 as **17/17 PASS**, `work_leftovers=[]`.
+- Named capability boundaries: AC-direct rejects `std.math` (I64) and `std.text` (Char); those
+  Cases declare only av/a2r/a2py and do not count AC as PASS. JSON data-format probing (current
+  `std.json` import/`auto-std`/inline legacy `for` syntax) did not produce a valid multi-backend
+  source and is not included in this baseline. No unsupported combination is counted as PASS.
+- The old ledger's 32 named cases/115 inferable cells and the 4 unknown cases/15 cells (sys
+  27/28 inconsistency) remain historical gaps. 54 old VM-only `legacy.18_ffi.*` cases from
+  PLAN-1269 are not mixed into this baseline.
+- Reproduction inputs: `build_new_stdlib_baseline.py` and `stdlib-new-baseline.json` under the
+  PLAN-1377 plan-artifacts scope; detailed evidence is folded in PLAN-1377 §9. Admission
+  validates the manifest `stdlib` summary row count/status counts and unique `(id, backend)`.
+
 ---
 
 ## 4. Spark ARM64 Linux（`aarch64-unknown-linux-gnu`）基线与原生标准库验证（PLAN-1384）
@@ -63,6 +93,6 @@
    - 固定组 `ace-spark-stdlib`（`scripts/test-groups.toml`，`all = false`、`domain = "ace"`、`tools = ["sqlite-provider", "tls-stream-provider"]`）覆盖 13 项实测：`ace-stdlib-native`（5 项含 `plan1384_wrong_elf_arch_and_byte_tamper_rejected` 与真实 provider 加载）、`plan1124_json_csv::plan1368_*`（4 项 JSON/CSV 重复键、分隔符、包装配与 UTF-8 字节边界）、[crates/av/tests/spark_stdlib_1384.rs](../../../../crates/av/tests/spark_stdlib_1384.rs)（4 项 AV `LinuxPlatformIo` + 真实 `rustc` A2R 同源实跑：含中文空格路径 + 6 字节 `A中\0Z`、原子替换失败保旧与恢复、独占 `127.0.0.1:0` 9 场景 HTTP 回环与未授权零请求恢复）。
    - `auto-case run` 对 `av.parity.1124.json-csv-packages`、`av.parity.1368.json-dup-type-and-recovery`、`av.parity.1368.csv-delimiters-bytes-and-recovery` 在 `--target av` 与 `--target a2r` 双端全通过（A2R 产物均确认为 `ELF64` `AArch64`）。
 4. **明确未验 / 延后边界**：
-   - Direct AC ARM64 目标归 [PLAN-1385](../../../plans/1385-m35-ac-native-target-identity.md)（本案未运行 `ac-direct` PE 或 ARM64 AC 原生代码生成）。
+   - Direct AC ARM64 目标归 [PLAN-1385](../../../plans/archive/1385-m35-ac-native-target-identity.md)（本案未运行 `ac-direct` PE 或 ARM64 AC 原生代码生成）。
    - `std.sqlite` / `std.tls` / C-ABI 通用 FFI 回调经 Auto 语言层端到端接线归 S4 外部库专项；本案仅签署 `ace-stdlib-native` 加载、SHA-256/ELF 准入与 C-ABI 符号探针，以及纯 Auto + `LinuxPlatformIo` + A2R 后端基线。
    - `stdlib.rs` 其余非本批验证模块（`netpoll`、`signal`、`thread`/`atomic`、`udp`/`ipc`/`dns`、`dl` 等）保留未在 Spark 实跑标记，待后续专项覆盖。

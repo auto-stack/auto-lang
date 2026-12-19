@@ -413,7 +413,7 @@ pub(crate) fn compile_language(
 }
 
 impl Domain {
-    fn arm(&self) -> Arm {
+    pub(crate) fn arm(&self) -> Arm {
         match self {
             Domain::Scalar(_) => Arm::Scalar,
             // PLAN-999 (T-03): Core-domain bundles lower through the scalar
@@ -479,7 +479,7 @@ pub(crate) fn arm_of_domain(d: ace_core::hir::HirDomain) -> Option<Arm> {
 /// declaration callable as `d_main`. Select by role before any language
 /// lowering; declaration-only modules and explicit non-`d_main` entries keep
 /// their original spelling.
-fn effective_language_entry<'a>(
+pub(crate) fn effective_language_entry<'a>(
     arm: Arm,
     checked: &'a ace_core::verify::CheckedModule,
     entry: &'a str,

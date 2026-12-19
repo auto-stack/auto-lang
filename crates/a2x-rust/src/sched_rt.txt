@@ -420,7 +420,15 @@ pub fn a2x_sched_spawn(
         driver(inits);
     });
     let mut reg = registry().lock().unwrap();
-    reg.tasks.push(TaskEntry { tx: Some(tx), stopped, handle: Some(handle) });
+    // A draining parent may spawn and wait on this actor before the next
+    // join pass. No new mailbox can stay open during shutdown.
+    let tx = if reg.draining {
+        stopped.store(true, std::sync::atomic::Ordering::SeqCst);
+        None
+    } else {
+        Some(tx)
+    };
+    reg.tasks.push(TaskEntry { tx, stopped, handle: Some(handle) });
     reg.tasks.len() as i32
 }
 
@@ -463,44 +471,40 @@ pub fn a2x_sched_fail(message: &str) -> ! {
     std::process::exit(70);
 }
 
-pub fn a2x_sched_send(handle: i32, msg: SchedValue) -> i32 {
-    let reg = registry().lock().unwrap();
+// Clone while checking admission. A send admitted before stop owns one
+// producer until delivery ends. Never wait for mailbox space under the
+// registry lock: the consumer may need it before the next recv.
+fn mailbox_sender(reg: &SchedRegistry, handle: i32, closed: &str) -> std::sync::mpsc::SyncSender<Envelope> {
     let Some(entry) = reg.tasks.get((handle - 1).max(0) as usize) else {
         a2x_sched_fail("sched: unknown task handle");
     };
-    if entry.stopped.load(std::sync::atomic::Ordering::SeqCst) || entry.tx.is_none() {
-        a2x_sched_fail("sched: send on a closed task");
+    if entry.stopped.load(std::sync::atomic::Ordering::SeqCst) {
+        a2x_sched_fail(closed);
     }
-    if let Some(tx) = &entry.tx {
-        if tx.send(Envelope { msg, port: 0, reply: None }).is_err() {
-            a2x_sched_fail("sched: send on a closed task");
-        }
+    entry.tx.clone().unwrap_or_else(|| a2x_sched_fail(closed))
+}
+
+pub fn a2x_sched_send(handle: i32, msg: SchedValue) -> i32 {
+    let tx = mailbox_sender(&registry().lock().unwrap(), handle, "sched: send on a closed task");
+    if let Err(err) = tx.send(Envelope { msg, port: 0, reply: None }) {
+        a2x_sched_free_val(err.0.msg);
+        a2x_sched_fail("sched: send on a closed task");
     }
     0
 }
 
 pub fn a2x_sched_ask(handle: i32, msg: SchedValue) -> i32 {
     let (rtx, rrx) = std::sync::mpsc::channel::<SchedValue>();
-    let mut reg = registry().lock().unwrap();
-    let closed = match reg.tasks.get((handle - 1).max(0) as usize) {
-        Some(entry) => {
-            entry.stopped.load(std::sync::atomic::Ordering::SeqCst) || entry.tx.is_none()
-        }
-        None => a2x_sched_fail("sched: unknown task handle"),
+    let (tx, port) = {
+        let mut reg = registry().lock().unwrap();
+        let tx = mailbox_sender(&reg, handle, "sched: ask on a closed task");
+        let port = reg.awaiters.len() as i32 + 1;
+        reg.awaiters.push(Some(rrx));
+        (tx, port)
     };
-    if closed {
-        a2x_sched_fail("sched: ask on a closed task");
-    }
-    let port = reg.awaiters.len() as i32 + 1;
-    reg.awaiters.push(Some(rrx));
-    let delivered = match reg.tasks.get((handle - 1).max(0) as usize) {
-        Some(entry) => match &entry.tx {
-            Some(tx) => tx.send(Envelope { msg, port, reply: Some(rtx) }).is_ok(),
-            None => false,
-        },
-        None => false,
-    };
-    if !delivered {
+    if let Err(err) = tx.send(Envelope { msg, port, reply: Some(rtx) }) {
+        registry().lock().unwrap().awaiters[(port - 1) as usize].take();
+        a2x_sched_free_val(err.0.msg);
         a2x_sched_fail("sched: ask on a closed task");
     }
     port
@@ -641,24 +645,19 @@ pub fn a2x_sched_materialize(handle: i32) -> i32 {
         return handle;
     }
     let idx = (-handle - 1).max(0) as usize;
-    let (f, env, memo) = {
-        let mut reg = registry().lock().unwrap();
-        let Some(slot) = reg.lazy_futures.get_mut(idx) else {
-            a2x_sched_fail("sched: await on an unknown future");
-        };
-        let Some(future) = slot else {
-            a2x_sched_fail("sched: await on an unknown future");
-        };
-        if let Some(port) = future.port {
-            return port;
-        }
-        (
-            future.f,
-            std::mem::take(&mut future.env),
-            future.port,
-        )
+    // Reserve the port and transfer ownership in one critical section.
+    // A competing waiter must reuse this port, never start an empty thunk.
+    let mut reg = registry().lock().unwrap();
+    let port = reg.awaiters.len() as i32 + 1;
+    let Some(Some(future)) = reg.lazy_futures.get_mut(idx) else {
+        a2x_sched_fail("sched: await on an unknown future");
     };
-    let _ = memo;
+    if let Some(existing) = future.port {
+        return existing;
+    }
+    let f = future.f;
+    let env = std::mem::take(&mut future.env);
+    future.port = Some(port);
     let (rtx, rrx) = std::sync::mpsc::channel::<SchedValue>();
     let thread = std::thread::spawn(move || {
         let value = f(env);
@@ -668,18 +667,8 @@ pub fn a2x_sched_materialize(handle: i32) -> i32 {
             a2x_sched_free_val(err.0);
         }
     });
-    let port = {
-        let mut reg = registry().lock().unwrap();
-        let port = reg.awaiters.len() as i32 + 1;
-        reg.awaiters.push(Some(rrx));
-        reg.go_threads.push(thread);
-        if let Some(slot) = reg.lazy_futures.get_mut(idx) {
-            if let Some(future) = slot {
-                future.port = Some(port);
-            }
-        }
-        port
-    };
+    reg.awaiters.push(Some(rrx));
+    reg.go_threads.push(thread);
     port
 }
 
@@ -745,35 +734,30 @@ pub fn a2x_sched_drain() {
     reg.generation = reg.generation.saturating_add(1);
     let next_generation = reg.generation;
     reg.next_event_seq = 1;
-    // Close the mailboxes first: buffered messages still deliver on the
-    // receivers, then recv reports closure; the stop flags follow so the
-    // drivers' stop hooks run at the end of their loops.
-    for entry in reg.tasks.iter_mut() {
-        entry.tx = None;
+    // Joining a parent can publish more work. Stop late mailboxes too,
+    // and leave every lazy capture intact until no worker can start it.
+    loop {
+        let mut handles = std::mem::take(&mut reg.go_threads);
+        for entry in &mut reg.tasks {
+            entry.tx = None;
+            entry.stopped.store(true, std::sync::atomic::Ordering::SeqCst);
+            if let Some(handle) = entry.handle.take() {
+                handles.push(handle);
+            }
+        }
+        if handles.is_empty() {
+            break;
+        }
+        drop(reg);
+        for handle in handles {
+            let _ = handle.join();
+        }
+        reg = registry().lock().unwrap();
     }
-    for entry in reg.tasks.iter_mut() {
-        entry.stopped.store(true, std::sync::atomic::Ordering::SeqCst);
-    }
-    let lazy_envs: Vec<Vec<SchedValue>> = reg
-        .lazy_futures
-        .iter_mut()
-        .filter_map(|slot| slot.as_mut().map(|f| std::mem::take(&mut f.env)))
-        .collect();
-    let task_handles: Vec<Option<std::thread::JoinHandle<()>>> =
-        reg.tasks.iter_mut().map(|e| e.handle.take()).collect();
-    let go_handles: Vec<std::thread::JoinHandle<()>> =
-        std::mem::take(&mut reg.go_threads);
+    let lazy_envs: Vec<_> = reg.lazy_futures.iter_mut()
+        .filter_map(|slot| slot.take().map(|f| f.env)).collect();
+    let leftover_awaiters: Vec<_> = reg.awaiters.iter_mut().filter_map(Option::take).collect();
     drop(reg);
-    for h in task_handles.into_iter().flatten() {
-        let _ = h.join();
-    }
-    for h in go_handles {
-        let _ = h.join();
-    }
-    let leftover_awaiters: Vec<std::sync::mpsc::Receiver<SchedValue>> = {
-        let mut reg = registry().lock().unwrap();
-        reg.awaiters.iter_mut().filter_map(|s| s.take()).collect()
-    };
     for env in lazy_envs {
         a2x_sched_free_vec(env);
     }

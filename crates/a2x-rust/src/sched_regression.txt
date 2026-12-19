@@ -1,0 +1,93 @@
+
+// Appended only by the generated-runtime regression in coll.rs.
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::SeqCst};
+static SEEN: AtomicI32 = AtomicI32::new(0);
+static RELEASE: AtomicBool = AtomicBool::new(false);
+
+fn read_capture(env: Vec<SchedValue>) -> SchedValue {
+    if env.len() == 1 && a2x_sched_as_str(&env[0]) == "keep me" {
+        SEEN.fetch_add(1, SeqCst);
+    }
+    a2x_sched_free_vec(env);
+    a2x_v_i(42)
+}
+
+fn parent(args: Vec<SchedValue>) -> SchedValue {
+    while !registry().lock().unwrap().draining { std::thread::yield_now(); }
+    let handle = a2x_un_i(args.into_iter().next().unwrap());
+    let result = a2x_sched_await_any(handle);
+    assert_eq!(a2x_un_i(result), 42);
+    let port = a2x_sched_materialize(handle);
+    assert!(matches!(a2x_sched_await_raw(port), Err("sched: await on an already-consumed future")));
+    SEEN.fetch_add(1, SeqCst);
+    a2x_v_i(0)
+}
+
+fn driver(_: Vec<SchedValue>) {
+    while !RELEASE.load(SeqCst) { std::thread::yield_now(); }
+    // Must be able to acquire the registry while a producer is waiting for room.
+    a2x_sched_future_lazy(read_capture, vec![]);
+    for expected in [1, 2] {
+        assert_eq!(a2x_un_i(a2x_sched_recv()), expected);
+        if a2x_sched_port() != 0 { a2x_sched_reply(a2x_v_i(17)); }
+        SEEN.fetch_add(1, SeqCst);
+    }
+}
+
+fn main() {
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        eprintln!("scheduler progress deadline");
+        std::process::exit(90);
+    });
+    match std::env::args().nth(1).unwrap().as_str() {
+        "drain" => {
+            let normal = a2x_sched_future_lazy(read_capture, vec![a2x_v_lit("keep me")]);
+            assert_eq!(a2x_un_i(a2x_sched_await_any(normal)), 42);
+            let child = a2x_sched_future_lazy(read_capture, vec![a2x_v_lit("keep me")]);
+            a2x_sched_detach(a2x_sched_future_lazy(parent, vec![a2x_v_i(child)]));
+            let before = a2x_coll_live_str_bytes();
+            a2x_sched_future_lazy(read_capture, vec![a2x_v_lit("never started")]);
+            a2x_sched_drain();
+            assert_eq!(SEEN.load(SeqCst), 3);
+            assert_eq!(a2x_coll_live_str_bytes(), before);
+            let reg = registry().lock().unwrap();
+            assert!(reg.go_threads.is_empty());
+            assert!(reg.awaiters.iter().all(Option::is_none));
+        }
+        "mailbox" => {
+            for capacity in [2, 1] {
+                for ask in [false, true] {
+                    a2x_sched_reset_for_next_run();
+                    SEEN.store(0, SeqCst);
+                    RELEASE.store(false, SeqCst);
+                    let actor = a2x_sched_spawn(capacity, vec![], driver);
+                    a2x_sched_send(actor, a2x_v_i(1));
+                    let (tx, rx) = std::sync::mpsc::sync_channel(0);
+                    let writer = std::thread::spawn(move || {
+                        tx.send(()).unwrap();
+                        if ask { a2x_sched_ask(actor, a2x_v_i(2)) }
+                        else { a2x_sched_send(actor, a2x_v_i(2)) }
+                    });
+                    rx.recv().unwrap();
+                    if capacity == 1 {
+                        std::thread::sleep(std::time::Duration::from_millis(25));
+                        assert!(!writer.is_finished());
+                    }
+                    RELEASE.store(true, SeqCst);
+                    let port = writer.join().unwrap();
+                    if ask { assert_eq!(a2x_un_i(a2x_sched_await(port)), 17); }
+                    a2x_sched_stop(actor);
+                    a2x_sched_drain();
+                    assert_eq!(SEEN.load(SeqCst), 2);
+                }
+            }
+        }
+        "closed" => {
+            let actor = a2x_sched_spawn(1, vec![], |_| {});
+            a2x_sched_stop(actor);
+            a2x_sched_ask(actor, a2x_v_i(0));
+        }
+        _ => unreachable!(),
+    }
+}

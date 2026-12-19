@@ -150,6 +150,20 @@ python3 /abs/bundle/ace_linux_suite.py --bundle /abs/bundle --revision <修订> 
 WSL 分发与路径映射属于既往执行证据。当前准入控制覆盖错平台、清单/文件哈希漂移、缺工具、
 ABI/COFF 错件以及本机进程清理。Windows 的构建与测试收据和 Aunix 的发现、实跑与清理收据独立记账。
 
+## PLAN-1377 r3 `/4` standard-library admission amendment (2026-12-18)
+
+- `scripts/ace_linux_suite.py::admit_stdlib_plan` now requires `manifest.stdlib` summary and
+  rejects missing/non-integer `total_rows`/`ready_rows`/`error_rows`, row-count mismatch, duplicate
+  `(id, backend)`, and ready/error count drift before creating output or spawning a test process.
+  This closes a T-04 copy-control finding where a dropped `stdlib-plan` row with a refreshed
+  manifest file hash was accepted as 16 PASS. Covered by
+  `AceLinuxBundleAdmissionControls.test_admit_stdlib_plan_rejects_count_duplicate_status_and_summary_drift`.
+- PLAN-1377 r3 records a regenerated x86-64 baseline (5 cases / 17 declared rows) from current
+  stdlib code/tests; original PLAN-1063 36/130 is historical and not an exact-reproduction gate.
+  See `docs/specs/stdlib/design/linux-validation.md` §4 and PLAN-1377 §9. Aunix results remain
+  platform-specific; unsupported `std.math` I64 / `std.text` Char AC-direct combinations are
+  named boundaries and are not counted PASS.
+
 ## 与 Spark 原生 ARM64 主机探针的边界（PLAN-1379 SD-02 / PLAN-1381 SD-02）
 
 `cargo t ace-linux` 及其配套脚本 `scripts/ace_linux_suite.py`（`TARGET = 'x86_64-unknown-linux-musl'`）
@@ -192,6 +206,36 @@ Spark 原生固定组走独立的 `prepare_plan` 宿主绑定与 `verify_native_
 - **适用边界。** 本节的成本与判定只属于该 x86-64 Aunix、musl、控制台样本；不是 GUI、跨主机、
   跨架构或发布 SLA 的数字。GUI 直接 AC 的入口与阻断见
   [语言源原生车道](../auto-ac/language-native-lane.md)；Spark ARM64 的未验列交本案 §9 与 S3e。
+
+## PLAN-1377 r5 amendment — AV Python identity, Linux AC diagnostics and run transport (2026-12-19)
+
+- **AV Python interpreter/provider identity.** The GNU `av-worker` and its Python provider are
+  prepared with `PYO3_CONFIG_FILE` for CPython 3.14 (`version=3.14`, `abi3=false`,
+  `lib_name=python3.14`). The runner process must use a matching Python3.14 environment; running
+  the suite under the older Python 3.13.15 env does not supply the matching SOABI/libpython or
+  numpy/torch and misreported 60 language rows. On the Aunix host the existing
+  `python3-3.14.7-env` (`SOABI=cpython-314-x86_64-linux-gnu`, numpy 2.4.4, torch 2.11.0) is used
+  for the suite process only, with `_gnu_runtime_env` supplying its `PYTHONHOME`/libpython.
+  Missing modules, worker exits and Python exception classes remain real FAILs; `SKIP` is not
+  converted, and no global Python installation is changed. `py.float-args.1129.torch-lr-computed`
+  retains the pre-existing 2 s AV wall-clock boundary on a cold torch import (D-1129-04); isolated
+  warm replay succeeds and the wall budget was not relaxed.
+- **Direct AC source refusals.** `build_module_elf` returns `LinuxAcBuildOutcome::Diagnosed`
+  (not the generic build_error) for the real native closure-capture refusal: a bound
+  `mn.source-diagnostic/1` snapshot with path/source hash/`Operation::cold`, primary 0, stage
+  `verify`, code `mn.unsupported.capture`. Other `Unsupported` reasons and ordinary link/build
+  failures remain `Error`; capture types were not widened. Linux scalar generic ELFs use a
+  TrapProbe lowering with an `mn_typed_trap(reason)` shim; the shim writes the authenticated
+  `MN-LANG-TRAP <nonce> <label>` line for the six `typed_entry::trap_label` arithmetic reasons
+  and exits 70. The Linux `_language_transport` reader accepts the same authenticated trap
+  names as the Windows `scalar_trap` path (existing collection trap list plus the five scalar
+  overflow names); unknown/forged/wrong-nonce lines remain no-observation.
+- **Entry and stage mapping.** Linux direct AC language lowering now uses the same
+  domain-to-arm dispatch and `effective_language_entry` role selection as Windows (script
+  coexisting with declared `main` returns 42; declaration-only/normal addition controls stay
+  unchanged). The AV judge has its own `_av_corpus_stage` mirroring `ac_av.rs::map_diag_stage`
+  (known stages unchanged, unknown defaults to verify); the shared A2R `_corpus_stage` stays
+  unchanged. The existing source oracles and counts are not rewritten.
 
 ## Spark 到 x86-64 独立交叉工具链边界（PLAN-1386 SD-01，2026-12-19）
 
