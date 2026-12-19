@@ -1,4 +1,4 @@
-//! PLAN-1309 (`FFI-3A`): General Foreign Callback Win64 Trampoline Pool &
+//! PLAN-1309 (`FFI-3A`): General Foreign Callback Trampoline Pool &
 //! Generation-Guarded Lease Registry (`AV` Host).
 //!
 //! Replaces the single `thread_local! SYNC_CALLBACK` `(i32, i32) -> i32` slot
@@ -335,7 +335,7 @@ pub fn register_lease(
     send_snapshot: Option<Arc<SendClosureSnapshot>>,
 ) -> Result<RegisteredLease, String> {
     sig.validate()?;
-    let ud_phys = sig.userdata_phys_slot();
+    let ud_phys = userdata_slot(&sig);
     // Resolve the trampoline before mutating the registry: a rejected
     // registration must not publish a token or leave a live slot behind.
     let ud_trampoline = match ud_phys {
@@ -508,8 +508,21 @@ fn record_rejection(session_id: Option<u64>, code: &str, msg: String) {
     }
 }
 
+#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+mod linux;
+#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+use linux::{read_slot, userdata_slot, RawArgs};
+
+#[cfg(not(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64"))))]
+type RawArgs = Win64RawArgs;
+#[cfg(not(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64"))))]
+fn userdata_slot(sig: &CallbackSig) -> Option<usize> {
+    sig.userdata_phys_slot()
+}
+
+#[cfg(not(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64"))))]
 #[inline]
-unsafe fn read_win64_slot(args: &Win64RawArgs, phys_idx: usize, is_fp: bool) -> u64 {
+unsafe fn read_slot(args: &RawArgs, phys_idx: usize, _fp_before: usize, is_fp: bool) -> u64 {
     if phys_idx < 4 {
         if is_fp {
             args.xmm[phys_idx]
@@ -522,11 +535,12 @@ unsafe fn read_win64_slot(args: &Win64RawArgs, phys_idx: usize, is_fp: bool) -> 
 }
 
 unsafe fn decode_bridged_args(
-    raw: &Win64RawArgs,
+    raw: &RawArgs,
     sig: &CallbackSig,
 ) -> Result<Vec<BridgedArg>, (String, String)> {
     let ud_param_idx = sig.userdata_pos;
     let mut phys = 0usize;
+    let mut fp = 0usize;
     let mut out = Vec::with_capacity(sig.params.len());
     for (idx, p) in sig.params.iter().enumerate() {
         if ud_param_idx == Some(idx) {
@@ -534,47 +548,47 @@ unsafe fn decode_bridged_args(
         }
         match p {
             CallbackVal::I32 => {
-                let v = unsafe { read_win64_slot(raw, phys, false) } as u32 as i32;
+                let v = unsafe { read_slot(raw, phys, fp, false) } as u32 as i32;
                 out.push(BridgedArg::I32(v));
                 phys += 1;
             }
             CallbackVal::U32 => {
-                let v = unsafe { read_win64_slot(raw, phys, false) } as u32;
+                let v = unsafe { read_slot(raw, phys, fp, false) } as u32;
                 out.push(BridgedArg::U32(v));
                 phys += 1;
             }
             CallbackVal::I64 => {
-                let v = unsafe { read_win64_slot(raw, phys, false) } as i64;
+                let v = unsafe { read_slot(raw, phys, fp, false) } as i64;
                 out.push(BridgedArg::I64(v));
                 phys += 1;
             }
             CallbackVal::U64 => {
-                let v = unsafe { read_win64_slot(raw, phys, false) };
+                let v = unsafe { read_slot(raw, phys, fp, false) };
                 out.push(BridgedArg::U64(v));
                 phys += 1;
             }
             CallbackVal::RawPtr => {
-                let v = unsafe { read_win64_slot(raw, phys, false) } as i64;
+                let v = unsafe { read_slot(raw, phys, fp, false) } as i64;
                 out.push(BridgedArg::RawPtr(v));
                 phys += 1;
             }
             CallbackVal::F32 => {
-                let bits = unsafe { read_win64_slot(raw, phys, true) } as u32;
+                let bits = unsafe { read_slot(raw, phys, fp, true) } as u32;
                 out.push(BridgedArg::F32(f32::from_bits(bits)));
                 phys += 1;
             }
             CallbackVal::F64 => {
-                let bits = unsafe { read_win64_slot(raw, phys, true) };
+                let bits = unsafe { read_slot(raw, phys, fp, true) };
                 out.push(BridgedArg::F64(f64::from_bits(bits)));
                 phys += 1;
             }
             CallbackVal::Bool => {
-                let v = (unsafe { read_win64_slot(raw, phys, false) } & 0xFF) != 0;
+                let v = (unsafe { read_slot(raw, phys, fp, false) } & 0xFF) != 0;
                 out.push(BridgedArg::Bool(v));
                 phys += 1;
             }
             CallbackVal::Char => {
-                let v = unsafe { read_win64_slot(raw, phys, false) } as u32;
+                let v = unsafe { read_slot(raw, phys, fp, false) } as u32;
                 if char::from_u32(v).is_none() {
                     return Err((
                         "foreign.char".into(),
@@ -585,8 +599,8 @@ unsafe fn decode_bridged_args(
                 phys += 1;
             }
             CallbackVal::ViewText | CallbackVal::ViewBytes => {
-                let ptr = unsafe { read_win64_slot(raw, phys, false) } as usize as *const u8;
-                let len = unsafe { read_win64_slot(raw, phys + 1, false) } as usize;
+                let ptr = unsafe { read_slot(raw, phys, fp, false) } as usize as *const u8;
+                let len = unsafe { read_slot(raw, phys + 1, fp, false) } as usize;
                 phys += 2;
                 if len > MAX_CB_VIEW_BYTES {
                     return Err((
@@ -621,6 +635,7 @@ unsafe fn decode_bridged_args(
                 return Err(("foreign.callback".into(), "unexpected void param".into()));
             }
         }
+        fp += usize::from(matches!(p, CallbackVal::F32 | CallbackVal::F64));
     }
     Ok(out)
 }
@@ -648,7 +663,7 @@ fn run_snapshot_callback(
 #[no_mangle]
 pub unsafe extern "C" fn ace_av_cb_tramp_dispatch(
     tramp_id: u32,
-    raw_args: *const Win64RawArgs,
+    raw_args: *const RawArgs,
     raw_ret: *mut Win64RawRet,
 ) {
     if raw_args.is_null() || raw_ret.is_null() {
@@ -689,7 +704,7 @@ pub unsafe extern "C" fn ace_av_cb_tramp_dispatch(
         let mut reg = registry().lock().unwrap_or_else(|e| e.into_inner());
         let (token, expected_ud_phys, fallback_sid) = if tramp_id >= UD_TRAMP_BASE {
             let ud_phys = (tramp_id - UD_TRAMP_BASE) as usize;
-            let tok = unsafe { read_win64_slot(raw, ud_phys, false) };
+            let tok = unsafe { read_slot(raw, ud_phys, 0, false) };
             (tok, Some(ud_phys), None)
         } else {
             let pi = tramp_id as usize;
@@ -748,7 +763,7 @@ pub unsafe extern "C" fn ace_av_cb_tramp_dispatch(
                 "callback invoked after lease revocation or session generation advance".into(),
                 sig.ret,
             ))
-        } else if sig.userdata_phys_slot() != expected_ud_phys {
+        } else if userdata_slot(&sig) != expected_ud_phys {
             Err((
                 Some(session_id),
                 "foreign.callback-abi",
@@ -1031,7 +1046,7 @@ core::arch::global_asm!(
     dispatch = sym ace_av_cb_tramp_dispatch,
 );
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(any(all(windows, target_arch = "x86_64"), all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64"))))]
 extern "C" {
     fn ace_av_cb_tramp_0();
     fn ace_av_cb_tramp_1();
@@ -1111,7 +1126,7 @@ extern "C" {
     fn ace_av_cb_tramp_ud_11();
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(any(all(windows, target_arch = "x86_64"), all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64"))))]
 pub fn trampoline_addr_for_pool(pool_idx: usize) -> usize {
     let table: [unsafe extern "C" fn(); POOL_SIZE] = [
         ace_av_cb_tramp_0,  ace_av_cb_tramp_1,  ace_av_cb_tramp_2,  ace_av_cb_tramp_3,
@@ -1134,12 +1149,12 @@ pub fn trampoline_addr_for_pool(pool_idx: usize) -> usize {
     table[pool_idx] as usize
 }
 
-#[cfg(not(all(windows, target_arch = "x86_64")))]
+#[cfg(not(any(all(windows, target_arch = "x86_64"), all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))))]
 pub fn trampoline_addr_for_pool(_pool_idx: usize) -> usize {
     0
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(any(all(windows, target_arch = "x86_64"), all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64"))))]
 pub fn trampoline_addr_for_ud(ud_phys_slot: usize) -> Result<usize, String> {
     let table: [unsafe extern "C" fn(); UD_TRAMP_SLOTS] = [
         ace_av_cb_tramp_ud_0,  ace_av_cb_tramp_ud_1,  ace_av_cb_tramp_ud_2,
@@ -1155,15 +1170,17 @@ pub fn trampoline_addr_for_ud(ud_phys_slot: usize) -> Result<usize, String> {
         })
 }
 
-#[cfg(not(all(windows, target_arch = "x86_64")))]
+#[cfg(not(any(all(windows, target_arch = "x86_64"), all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))))]
 pub fn trampoline_addr_for_ud(_ud_phys_slot: usize) -> Result<usize, String> {
-    Err("foreign.callback: Win64 x86_64 required for general callback trampolines".into())
+    Err("foreign.callback: unsupported target for general callback trampolines".into())
 }
 
-#[cfg(all(test, windows, target_arch = "x86_64"))]
+#[cfg(all(test, any(all(windows, target_arch = "x86_64"), all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))))]
 mod tests {
     use super::*;
 
+    // These tests share a process-wide pool, including a full-capacity check.
+    pub(super) static SERIAL: Mutex<()> = Mutex::new(());
     fn mock_live_hook(
         _ctx: *mut (),
         _cref: ClosureRefV,
@@ -1189,6 +1206,7 @@ mod tests {
 
     #[test]
     fn win64_mixed_gp_fp_stack_userdata_trampoline() {
+        let _serial = SERIAL.lock().unwrap();
         let sid = allocate_session_id(1);
         let sig = CallbackSig {
             params: vec![
@@ -1226,6 +1244,7 @@ mod tests {
 
     #[test]
     fn pool_trampoline_userdata_less_and_stale_generation() {
+        let _serial = SERIAL.lock().unwrap();
         let sid = allocate_session_id(5);
         let sig = CallbackSig {
             params: vec![CallbackVal::I32],
@@ -1298,6 +1317,7 @@ mod tests {
     /// lease from a generation retired by `set_session_generation`.
     #[test]
     fn revoked_userdata_token_does_not_reach_replacement_or_survive_generation() {
+        let _serial = SERIAL.lock().unwrap();
         let sid = allocate_session_id(1);
         COUNTED_CALLBACK_HITS.with(|hits| *hits.borrow_mut() = [0, 0]);
         let sig = CallbackSig {
@@ -1387,6 +1407,7 @@ mod tests {
     /// and the 64th replacement registration failed.
     #[test]
     fn generation_change_releases_userdata_less_pool_slots() {
+        let _serial = SERIAL.lock().unwrap();
         let sid = allocate_session_id(1);
         let sig = CallbackSig {
             params: vec![CallbackVal::I32],
@@ -1425,6 +1446,7 @@ mod tests {
     /// publish a token or leave a live slot behind.
     #[test]
     fn failed_registration_does_not_publish_a_live_lease() {
+        let _serial = SERIAL.lock().unwrap();
         let sid = allocate_session_id(1);
         let bad = CallbackSig {
             params: vec![CallbackVal::I32; 12],
