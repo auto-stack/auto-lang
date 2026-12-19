@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1404
-status: reviewed
+status: archived
 feature_name: m35-s3d-native-linux-runtime
 author: [Codex]
 plan_revision: 1
@@ -194,6 +194,13 @@ reviewed_commit=79af3e31e66fe426f6b1883138f5d84dd4d27b1f，计划 bc17cdd3c r1�
 - 最新代码基线 e41242277ee96a5297e13829713b84663fca33bf 已含 1405。二次 guarded rebase，range-diff 8/8 等价，候选 970dd14c8ae0febba8c265b82663f826f853330c，实施 83e0a26c2d7087c1b3599a80ef89dd40b4b379a0。重叠仅 emit.rs 的外部检查与本案远引用、collections-runtime/src/lib.rs 的端口抽取与本案系统层，按符号各自保留。Cargo.lock SHA256 940cb44c20a24f98b12b87740ff816140cd76f5d8412f83e4f9ada378ab88d05。静态库重制 SHA256 前缀 Text、Collections、Sched，ARM 79faff23424bc157、5a9abab1c7cabd29、24fb8607c7237e07，x86 43d7963c5f882b1a、12c6223445710f9f、99323eab7d60bb98。
 - 等 1406 10s 后按 §6 重跑。三库 1.261/1.146s，Native 制备 38.614s，发现 0.164s。库 54/54 0.41s 和 1390 5/5 0.85s，命令 1.422s。原 ignore 实链 1/1 0.20s，命令 0.368s。1391 10/10 3.06s 和 1404 12/12 3.22s，命令 6.450s。84 发现、82 通过，SDK 与旧库专项仍未执行。44 项按前法实测命令 9.506s，新增 12 用例按上表顺序分别 0.197391、0.203429、0.201135、0.270601、0.188243、0.166721、0.151835、0.165636、0.196826、0.198752、1.223666、0.508734s。cargo test --locked -p ace-av --test linux_async -- --test-threads=1，1/1，制备 8.07s，执行 0.03s，命令 8.137s。以上全部退出 0，未分计清理。无新编译警告，Collections 仅余存量 munmap。
 - 独立 readelf 再核 9 件，EM183 八件、EM62 一件，无 INTERP、DYNAMIC、NEEDED 或 pthread_。集合 afa6f57969b17f66、错误 7f5fc26de4a24d4b、应答 56695f3a74bdb4ba、系统包 1f158a7ae587b04a、x86 c1686b244d208751。D-1405-01 维持 OPEN，端口单测未算作直接 AC 外部 provider。D4 已由 1406 认领，仍以本案最终采用提交为准。
+
+### stage: merge · landed / canonical_verified · 采用和冻结验证
+
+- 1405 差额后，首轮固定组准备 49.369s、运行 62.186s。12、4、13 分项通过，父命令 rc=1，gate_passed=false，本轮无效。运行期间 02:19:02 提交复审补文导致 HEAD 970dd14c8 → 5cfd2acee，唯一差异 docs/reviews/plan-1404.md 增 6 行。按 scripts/fixed-tests.py 的 checkout_state 复算摘要 f2d5ddcf9e32 → a450ff5c7746，命中 code/config/inputs changed during execution。失效 results.json SHA256 53befbd1bf99acab3d32caa56971293fe1f6062c9a2a0906030cf27a81d1b06e。
+- 等 Notes 15s 后冻结 5cfd2acee8b6b925b8b26708f7f6db9ecd4febe6，按 §6 全新准备 5.135s、整命令 61.899s（驱动 61.001s），两次 rc=0。ace-spark-platform-io、ace-spark-av、ace-spark-stdlib 选中/实跑/通过 12/12/12、4/4/4、13/13/13，排除、未跑、错误均 0。标准库表达式外另 2180 条跳过，不计通过。nextest 执行 0.139、46.682、4.387s，含发现与清理调用 2.451、48.606、9.379s。三次 child_validation.valid=true、gate_passed=true，最终 results.json SHA256 fedaa7cd181fe27cff0fefb90585d493d0ac20cdd2d4f68bb68ff23b96866baa。沿用同源码同锁的 Native、linux_async 和静态件复核。只验本案涉及的 Spark 固定组与直接执行入口。
+- 主线 e41242277 → d597d077c67088f2a1205a5f9ff9f03e2407fef8 仅计划与报告。Linux 守卫前后 clean，最终 rebase 9/9 range-diff 等价。两端交接最终以 103b91dc14a01c2268dd7ec7181931a7aaef0abf 为实施来源，承接复审 79af3e31e、差额 83e0a26c2。git merge --ff-only plan-1404-dev 本地落地 f3dcedbb879eab720e1505342cd4d386cb32b467，核对非 docs 与差额实施一致，Cargo.lock、async_port 与 1405 一致，未纳入远端分叉。Native 和系统层共用符号可据此交 1406，未改 D-1405-01 归属。
+- SD-01、02 在 157e91a80，逐字核对采用版与 5cfd2acee。docs/specs/auto-ac/linux-native-platform.md SHA256 6cc057965d32e2ba0c0c993f622522a5ddfe9d549c9b5ef636d3a6b0352545d3，docs/specs/auto-ac/source-console-output.md SHA256 b864db1cfd6a523a639f0cce858721287b8a7fa42d69ecd90eab01809220bddc。[复审](../../reviews/plan-1404.md) SHA256 a2be3607df09b1eebe0bb12acdd0a3cabaf1b08393546edc6f18cd7183df57fc。[报告](../../reports/plan-1404.md) 与 [M3.5 路线](../../design/strategy/v06-m35-delivery-roadmap.md#s3d) 随归档交付。T-07 余归档和清理对账。
 
 ## 10. 待澄清事项
 

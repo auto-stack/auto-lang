@@ -120,7 +120,7 @@ A2R 先核本机生成的 Rust、rustc 及最终 ELF。与 AV 共用普通源和
 |---|---|---|
 | S3b · [1390 已交对象](../reports/plan-1390.md) | 受检 MIR → 单元 → [Cranelift 发射](../../crates/native/src/emit.rs) → [对象与缓存](../../crates/native/src/cache.rs) | 同一目标贯穿签名、符号、ELF64 ET_REL、重定位及恢复。[旧 ELF 准入](../../crates/av/src/elf_admission.rs) 保持 x86 默认，显式目标按机器号核验 ARM 单元 |
 | [S3c · 1391](../reports/plan-1391.md) 已交最小控制台 | 函数对象 → 目标专属启动和系统调用 → [console](../../crates/native/src/console.rs) → [链接](../../crates/native/src/link_driver.rs) → 本机直接执行 | 核实际入口、辅助向量与页大小、静态 ELF、双流、完整返回、陷阱及失败保旧。对象和镜像分别校验，旧 x86 接口不变 |
-| 交 S3d/e | 已验最小能力和具名拒绝清单 | 进一步移植运行库、集合、调度和扩展语料，再补 1378 的 ARM 成本对照。首个 Hello 只代表最小控制台路径 |
+| [S3d · 1404](../reports/plan-1404.md) 已交运行库 | 目标专属 Text、Collections、Scheduler、页分配和平台 shim | Spark 实跑集合错误清理、线程、文件与授权失败。静态入口不接外部 provider。S3e 接同源语料和 1378 的 ARM 成本对照 |
 
 AArch64 对象按 [Arm ELF 规范](https://github.com/ARM-software/abi-aa/blob/main/aaelf64/aaelf64.rst) 核机器类型 183，公共接口按 [AAPCS64](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst) 核栈与调用边界。工具链、目标类型和执行 CPU 单列。Windows 验 Win64，Aunix 验原 x86-64 ELF，Spark 不运行 x86 文件代替验收。
 
