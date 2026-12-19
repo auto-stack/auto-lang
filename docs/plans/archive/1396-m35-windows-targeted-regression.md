@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-test-case/fixed-regression-baseline
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case]
-current_step: 6
+current_step: 7
 total_steps: 7
 ---
 
@@ -129,7 +129,7 @@ Spark 用同版脚本 `python3 -B scripts/m35_windows_regression.py verify-resul
 - [x] T-04 · work · 接 T-03。在冻结候选上由 Spark 交件、Windows 实跑、Spark 复核，记录时间与结果（V-03，AC-02）。
 - [x] T-05 · work · 接 T-04。核重复、漂移和恢复，交 D2/D3/D7 的接入说明（V-05、06，AC-03）。
 - [x] T-06 · review · 接 T-01～05。独立按 AC-01～04 对实际差异、原始输出和反控复审，检查漏项、跨机身份、格式、告警与规范影响。缺项退回对应任务，§9 记录 reviewer 和冻结提交。
-- [ ] T-07 · merge · 接 T-06。按 AC-05 核最终并集、回退与采用入口，沉淀已核规范，修归档链接。对账各机材料、仅保留具名未决项，按仓守卫清理工作树与分支。
+- [x] T-07 · merge · 接 T-06。按 AC-05 核最终并集、回退与采用入口，沉淀已核规范，修归档链接。对账各机材料、仅保留具名未决项，按仓守卫清理工作树与分支。
 
 ## 9. 复审记录
 
@@ -185,6 +185,12 @@ T-05 接入说明见 [SD-01](../../specs/auto-test-case/fixed-regression-baselin
 2026-12-19 · stage: merge · prepared / landed / canonical_verified · AC-05。以 master `78f457c305cffe84143668c4b1bdef1e426836c4` 为第一父、冻结提交 `8c61504fa51a3833fa1b987676d85aa642ac2ebe` 为第二父，在本案专树合并后本地主线快进至 `b37c75fa41cec019d37bca52fe73676c0473d75e`。保留原签收提交便于按完整 HEAD 复核。唯一冲突为 D2 和 D6 同时在固定回归规范末尾增加章节，主线原文和复审过的 D6 增量逐字保留。增量 SHA-256 `50e57a0deb1a51c54f9cedd508849d32b8763dfc5ff3e0f79f211cff359dc777`，合并规范 `2f4505c70f2eabe3b8952b08304c4ef590c33117aaf121268fb96b407dc7b5e8`。三个脚本与冻结版逐字一致。依赖、60 个输入文件、固定调用、配置及工具均未变，复用上述 Windows 13 项专测和原入口的一次 180 项实际运行。主线 D1 的 D2 列表变化未改回执判据。合入版静态选择与实测一致（0.261709 s），在新 HEAD 提交旧请求按预期 exit 2（0.149916 s）。见[交付报告](../../reports/plan-1396.md)。
 
 2026-12-19 · stage: archived · 已交付。授权的两个文件及材料待归档后移除，最终清理回执另记。
+
+2026-12-19 · stage: cleaned · T-07 / AC-05 PASS，7/7。归档提交 `62b687eeaa4cfe60ce4d3611a761f51009d2b6eb`。归档操作前另一会话的主线同步触发相同规范冲突，本案未接管该会话，待其撤回变基后核实 `b37c75fa41` 仍是主线祖先。归档时 26 处链接、锚点按 Git 内容核实（0.612161 s）。未提交的路线草稿保留其余改动，另只修正 1399 草稿指向本案的链接，未纳入他案草稿。
+
+- **Spark**　按实查 `~/autostack` 新根核两个仓的 Git 登记、进程、文件和全深度链接。先核授权两件的长度与哈希，归档后删除两件并复查不存在。随后删除 `plan-artifacts/plan-1396`，合计 21 文件 572729 字节（含授权两件）。`scripts/check-junctions.sh` 与全深度检查均无链接，移除只读 `.wt/lang-1396/{auto-down,auto-lang}` 及空组，合计 19961 文件 2177078079 字节。二次远程核查无目标路径、链接或 Git 登记。
+- **Windows**　核对进程、所有权、HEAD、依赖、已合入祖先和实际输出。对 `D:/autostack/plan-artifacts/plan-1396` 与 `D:/autostack/.wt/lang-1396/{auto-lang,auto-down}` 先后两次执行 `pwsh -NoProfile -File D:/autostack/wt-guard.ps1` 均 clean。移除专树（18599 文件 2003028174 字节及 1376 文件 27489539 字节）、已合入的 `plan-1396-dev` 分支、空组与材料根（19 文件 1584783 字节），守卫后操作共 2.984081 s。两端普通构建缓存随树删除，未使用外部安装、其他盘符或仓内证据目录，未留存本案验证件，无具名持有。
+- **批次**　1396 不触发十号或独立里程碑。上次 `covered_commit=f9486f370d8944e70cfc6c3b94907d8dddef64d9` 之后的 1380 批次仍由 Windows 主检出另行单实例执行。主检出尚有无关的 `rust/src` 未跟踪源码，未触碰、未跑 `cargo t all`、未更新覆盖提交。
 
 ## 10. 待澄清事项
 
