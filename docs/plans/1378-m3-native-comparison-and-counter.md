@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1378
-status: execution_done
+status: reviewed
 feature_name: M3 W5 B10 · 直接 AC 同源对照与 Counter 桌面调查
 author: [Codex]
 created_at: 2026-12-17
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-test-case/ace-linux-suite.md, docs/
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac, auto-test-case]
-current_step: 5
+current_step: 6
 total_steps: 7
 ---
 
@@ -142,7 +142,7 @@ python3 "$b/ace_linux_suite.py" --bundle "$b" --revision "$REV" --manifest-sha25
 - [x] T-03 · work · 接 T-02，在互斥窗口采集成本原数并复算中位数，核工具开销（V-03，AC-02）。
 - [x] T-04 · work · 接 T-01、B07、C02、C03，验证桌面调用链，保留具体阻断或 GUI 数据，做错误归属控制（V-04、05，AC-03）。
 - [x] T-05 · work · 接 T-03、04，按最终候选复核输入变化，整理对照与重验条件（V-01～05，AC-01～03）。另按 §5.4 提交双表与缺口接收人，保留 B10 x86 原门（V-06，AC-06）。
-- [ ] T-06 · review · 接 T-01～05。独立核原始输入、实际路径、反例与每项 AC，按 §7 的 AC-04 专查易误判处，独立核 AC-06 平台归属。记录遗漏、未解项、格式和告警、SD 范围及复审提交。有缺口退回对应任务。
+- [x] T-06 · review · 接 T-01～05。独立核原始输入、实际路径、反例与每项 AC，按 §7 的 AC-04 专查易误判处，独立核 AC-06 平台归属。记录遗漏、未解项、格式和告警、SD 范围及复审提交。有缺口退回对应任务。
 - [ ] T-07 · merge · 接 T-06。按 AC-05 验冻结并集与交接，核主线采用身份、规范、归档和链接，按 AGENTS 处理材料、登记、守卫扫描与专树。按批量台账核是否到期，单实例错开其他 Agent。
 
 ## 9. 复审记录
@@ -176,11 +176,14 @@ python3 "$b/ace_linux_suite.py" --bundle "$b" --revision "$REV" --manifest-sha25
 | 工具 | rustc/cargo 1.98.0, Zig 0.15.1, GNU ld 2.46, GNU time 1.10 | rustc/cargo 1.100.1, GNU ld/readelf 2.42, sccache 0.17.0; Zig 在 1379 缺失(交 1386) |
 | 已验/未验 | hello 4/4, language 6/6 PASS; V-03 成本原数已量 | AV/A2R 子集功能 PASS(76526aa08); 直接 AC ARM64 未交付; AV/A2R 同口径成本、GUI 与整个语料均未验 |
 
+
 2026-12-19 · stage: work · PLAN-1378 r2 · outcome: **T-01～T-05 work complete → execution_done；待 T-06 独立复审** · candidate `12b0d32d6128e77fc8a72d7fa91de1e137d0e555`。
 
 T-05 的最终对照版本取 1377 T-05 `handoff-to-1378.json` 声明的同版边界：tested candidate `9dc0f8c675` + post-candidate admission fix `12b0d32d61`（1377 workspace head 在交接时为 `12b`；`9dc→12b` 只有两个脚本）。本案已在干净专属树用该提交重制、执行和复核，未改写或另选替代源码，满足与 A09 交接候选的同版输入；上述通用 1078/1085 两例为 6/6 PASS，且已在 `receipt-to-1377.json` 记录实际接收。1377 于 2026-12-19 新增 r5 Phase B 修复范围并仍为 `executing`（其 §5.7 明确 1378 接收、成本/桌面工作可并行，不要求整案归档；新候选若改变小包、worker、oracle、入口或制备，需传递差异并更新 1378 接收范围）；因此本结论只绑定已交接的 `12b0d32d61` 该候选，不声明 1377 r5 的新增失败已修复，也不把任何 A09 未来采用提交冒充已测。若后续 1377 最终候选改变本包/worker/oracle/入口，原“同版复核”覆盖范围按其 delta 重开受影响项；AC-05 在合并时按实际采用身份再核。
 
-最终候选复核无输入变化：`hello.at` 与 1078/1085 源 hash、工具与 manifest 均已绑定（见 T-01/T-02）；V-01～V-06 完成，未解项保持具名（直接 AC 桌面第一阻断、GUI 未验、Spark AV/A2R 同口径成本未验、S3e 接收待回签）。J01/M5/M6 交接草稿见 `r1/derived/handoff-to-j01-m5-m6.json`（`2e1b572b…47ac`），正式交付由 T-06/T-07 复核后转入报告。T-06 现可接 T-01～T-05；AC-04/AC-05 与 T-06/T-07 仍未签。
+最终候选复核无输入变化：`hello.at` 与 1078/1085 源 hash、工具与 manifest 均已绑定（见 T-01/T-02）；V-01～V-06 完成，未解项保持具名（直接 AC 桌面第一阻断、GUI 未验、Spark AV/A2R 同口径成本未验、S3e 接收待回签）。J01/M5/M6 交接草稿见 `r1/derived/handoff-to-j01-m5-m6.json`（`2e1b572b…47ac`），正式交付由 T-06/T-07 复核后转入报告。T-06 当时可接 T-01～T-05；AC-04/AC-05 与 T-06/T-07 随后由下条 review 与 T-07 继续。
+
+2026-12-19 · stage: review · PLAN-1378 r2 · **review_scope: final · outcome: pass（无阻塞 finding）** · reviewer `reviewer-1378`（fresh 独立 subagent 上下文，只读，未写实现/规范/证据）在 `reviewed_commit=5f67cc1b585daa5064c730ce600f71dde459a3c7`（clean `plan-1378-dev`）复审，正式记录 [docs/reviews/plan-1378.md](../reviews/plan-1378.md)。审查基线 main `101fc7dbf1` 的 `execution_done` Plan；实现只比 `12b0d32d61` 多两份文档（+64 行）；`9dc→12b` 仅两个脚本；手递 `7e086aee…2714` 同版。独立复核 AC-01/02/03/04/06 通过：重算 V-01/02 身份与 6 个负控、V-03 原数/中位数/GNU-time RSS 方法纠正与 build-size 算术、V-04 冻结源静态首阻断与 V-05 三个错误归属拒绝、V-06 同机/跨机控制及 ARM 未验栏；确认 SD-01/02 只补证据/测量边界、未扩能力、链接与 diff-check 通过。无阻塞 finding；非阻塞：合成 `counter_input_freeze.source_tree_sha256` 只可还原五个成员文件（汇总拼接规则未录；合并摘要不引该聚合）、SD-01 的“至少 5 热”较 Plan“建议”更强但无产品合同变化、合并时必须保留 master 后来加的 Spark 节与本 SD-01 节。**AC-05/T-07 仍 pending（merge-owned，不在复审签）**：A09/1377 当时仍 executing r5，未有新的采用提交；1378 结论只绑其 handoff `12b0d32d61`，若日后其候选改变本小包/worker/oracle/入口须按 §1377 5.7 传差并重验受影响项。合并仍需核当时 A09 采用身份、同步路线表/归档链接、折叠并清理材料与专树。独立复审未重跑 Aunix/GUI（只读证据与源码身份）；待 T-07。
 
 ## 10. 待澄清事项
 
