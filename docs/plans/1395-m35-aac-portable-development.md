@@ -1,11 +1,11 @@
 ---
 plan_id: PLAN-1395
-status: drafting
+status: executing
 feature_name: M3.5 D3 · AAC 支撑包、前端与增量开发迁移
 author: [Codex]
 created_at: 2026-12-19
 updated_at: 2026-12-19
-plan_revision: 1
+plan_revision: 2
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
@@ -60,7 +60,7 @@ Auto 源、Rust、Cargo、nextest、AV、编译器摘要与持久 store。Window
 
 ### 5.3 对端与后续
 
-使用同一提交，Windows 复核新增可移植样本。若改共享前端、预制接口或 native 文件，按原 1046/1053 说明重新准备并跑受影响 Windows 组，保留真实工具身份。未触及 PE 链则列明证据范围。列出 Host、Bridge、CTE、Gen1 各入口的现有 cfg、实际请求和消费者、工具格式、平台假设、对应 S3c/S3d/S4 依赖及最小失败，交 D4。禁止将部分 AV 通过升级为 Gen1 或完整自举结论。
+按 2026-12-19 用户裁定，沿用 1394 做法，Spark 独立验收后归档。Windows 负责人在同一提交复核新增可移植样本，单列待回签，收到实跑证据前不得记通过。若改共享前端、预制接口或 native 文件，按原 1046/1053 说明重新准备并跑受影响 Windows 组，保留真实工具身份。未触及 PE 链则列明证据范围。列出 Host、Bridge、CTE、Gen1 各入口的现有 cfg、实际请求和消费者、工具格式、平台假设、对应 S3c/S3d/S4 依赖及最小失败，交 D4。禁止将部分 AV 通过升级为 Gen1 或完整自举结论。
 
 ### 规范增量
 
@@ -75,7 +75,7 @@ Auto 源、Rust、Cargo、nextest、AV、编译器摘要与持久 store。Window
 
 ## 6. 测试设计
 
-**全部待执行。** 下表的预期来自既有合同或独立样本。拟增脚本在实现前不可用。留存首次失败、修复及重放，不以选中、零发现、未执行或条件排除代替通过。
+**执行中。** 下表的预期来自既有合同或独立样本。拟增脚本在实现前不可用。留存首次失败、修复及重放，不以选中、零发现、未执行或条件排除代替通过。
 
 | ID | 输入或操作 | 可核预期与反控 | 验收 |
 |---|---|---|---|
@@ -84,7 +84,7 @@ Auto 源、Rust、Cargo、nextest、AV、编译器摘要与持久 store。Window
 | V-03 | 前端 AV | 合法输入逐字节一致，缺闭合符有定位，修改 token 配旧预期失败，恢复成功 | AC-02 |
 | V-04 | 增量 | 实际 3→4，缺名修复、错误回滚、冷暖结果一致，计数器证明路径 | AC-03 |
 | V-05 | store | 错误身份或坏页被拒，未污染有效 store，正本可恢复 | AC-03 |
-| V-06 | 平台边界 | 同版 Windows 对照，误选 Windows 原生入口不能充 Spark 通过，D4 缺口可复现 | AC-01、02、03 |
+| V-06 | 平台边界 | 准备同版 Windows 对照交接，实跑另签。误选 Windows 原生入口不能充 Spark 通过，D4 缺口可复现 | AC-01、02、03 |
 
 ### 执行与复核
 
@@ -109,10 +109,10 @@ cargo t ace-aac-incremental --out "$P/incremental"
 | ID | 责任 | 通过条件 |
 |---|---|---|
 | AC-01 | work | V-01、02 每组边界和支撑包结果可核。 |
-| AC-02 | work | V-03、06 有真实 Auto 前端和独立预期、负控和 Windows 对照。 |
+| AC-02 | work | V-03、06 有真实 Auto 前端和独立预期、负控和 Windows 同版交接，Windows 实跑单列。 |
 | AC-03 | work | V-04、05、06 增量及恢复可信，D4 有可操作交接清单。 |
 | AC-04 | review | 独立追踪 Auto 源到 AV 及参考实现，排除参考自证、零例或伪装原生。 |
-| AC-05 | merge | 冻结受影响组、对端结果和 SD 实际落点，保留 Windows 认证与回退入口。 |
+| AC-05 | merge | 冻结受影响组、对端交接状态和 SD 实际落点，保留 Windows 认证与回退入口。 |
 
 ## 8. 执行步骤
 
@@ -122,13 +122,15 @@ cargo t ace-aac-incremental --out "$P/incremental"
 - [ ] T-02 · work · 接 T-01，核 support、编码和拒绝控制（V-02，AC-01）。
 - [ ] T-03 · work · 接 T-01、02，复用或登记 AV 前端 target，补真实正反例与固定入口（V-03，AC-02）。
 - [ ] T-04 · work · 接 T-01。核实际增量、store 失效与恢复，和 T-03 可独立推进（V-04、05，AC-03）。
-- [ ] T-05 · work · 接 T-02～04，复核 Windows 适用原组及 D4 前置，冻结覆盖边界（V-06，AC-01～03）。
+- [ ] T-05 · work · 接 T-02～04，复核 Windows 适用原组和交接件及 D4 前置，冻结覆盖边界（V-06，AC-01～03）。
 - [ ] T-06 · review · 接 T-01～05。独立按 AC-01～04 对实际差异、原始输出和反控复审，检查漏项、跨机身份、格式、告警与规范影响。缺项退回对应任务，§9 记录 reviewer 和冻结提交。
 - [ ] T-07 · merge · 接 T-06。按 AC-05 核最终并集、回退与采用入口，沉淀已核规范，修归档链接。对账各机材料、仅保留具名未决项，按仓守卫清理工作树与分支。
 
 ## 9. 复审记录
 
 2026-12-19 · stage: new · PLAN-1395 r1 · outcome: pass · next: work（T-01）。依据用户批准的 Spark First 分工及本案 §4～8 立项。仅完成静态规划核查。产品实测、跨机交接和独立复审均待执行。
+
+2026-12-19 · stage: work · r2（用户授权执行并调整 V-06、AC-02/05 及 T-05，Spark 验收后归档，Windows 实跑回签单列待验）。r1 原件 SHA-256 `01c4bdb25fdd4bc567743c87d294827bcbc94a9897db9cb9bf96e38353556545`。Codex 在 `~/.codex/worktrees/lang-1395/auto-lang`，分支 `plan-1395-dev`，采用/回退基面 `2a482ac0232924811eaaf6a190bafbf2e69fc23a`，同组 auto-down 只读 `48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9`。1393、1394 已归档，1396 独立。材料映射 `~/autostack/plan-artifacts/plan-1395/auto-lang`。DGX Spark（DMI NVIDIA_DGX_Spark）、Ubuntu 24.04.3、rustc 1.100.1、nextest 0.9.154，编译/运行 `aarch64-unknown-linux-gnu`，无桌面依赖。Cargo.lock SHA-256 `f5eecabe5c8764389f3123f00075d90bfb179ea9ad05818eb841aaf3ba2024c1`。
 
 ## 10. 待澄清事项
 
