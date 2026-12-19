@@ -590,3 +590,103 @@ result = <待验 / 已有可复核证据 / 不适用及依据>    fallback = <�
 - W1、W2、W3a、W3b 各写本案 §9。同一候选同一目标可去重。Windows 不运行 Linux/WSL 用例。W3b 的 Linux 程序只在来宾执行，宿主仅操作控制台。Git 文本不作脚本。D6 首版只覆盖已获准的 ace-syntax。
 - 回填候选各仓 SHA、来源键、工具/锁、主机/目标、用例集合、执行数、结果、排除依据、首次失败、复验、负责人和回退。保留收据摘要与复核位置，原始材料按本仓清理规则处理。目录已清理且缺足够证据时重跑，不把历史摘要当作本次实跑。
 - W4 按来源集合反查缺失、重复、旧版、待验和不适用。失败回归交责任仓，已归档来源不重开。修复后逐项核依赖传播，未受影响的结果用等价证明复用。缺签、环境阻塞或未闭合回归不得放行。M3.5 的 W4 交 S5d。后续两案直接交本期联合签收。
+
+<a id="s4d"></a>
+
+## 10. S4d · 从 Spark 或 Windows 制备 Aunix x86-64 语言包
+
+本节用于[完整语言与标准库对照](../design/strategy/v06-m35-delivery-roadmap.md#s4d)。普通开发按 §9 交接。制备机只执行本机工具，包内的 x86-64 程序在已核实的 Aunix 上运行。Windows 原入口和 Spark 入口共用 [prepare_ace_linux.py](../../scripts/prepare_ace_linux.py)。
+
+### 10.1 冻结并重建输入
+
+两端确认相同的干净提交、同组依赖、Cargo.lock、语料和独立预期。按 §1 建空白轮次目录 `P`。Rust 需要宿主和 x86-64 Linux 的 musl、gnu 目标库。确认宿主 rust-lld、Zig、离线 provider 依赖、CPython 3.14 目标配置及来宾可用的 numpy、torch。设置 `ZIG` 和 `VM_LD` 为已验绝对路径。前者为宿主工具，后者为从目标代际核过的 Linux x86-64 链接器。
+
+在 Spark 的专树根用 Bash 执行。若标准目标库仅装在计划专用工具链中，先在本会话指定该工具链的 `RUSTUP_HOME`。不要继承全局交叉编译参数或覆盖宿主编译器。
+
+```bash
+set -euo pipefail
+test -z "$(git status --porcelain)"
+REV=$(git rev-parse HEAD)
+rustc -Vv
+python3 -B scripts/aunix_cross.py configure --zig "$ZIG" --out "$P/x1"
+python3 -B scripts/aunix_cross.py verify --toolchain "$P/x1/toolchain.json" --zig "$ZIG"
+cargo build --locked -p auto-lang --bin auto-case --target-dir target
+target/debug/auto-case migration-inventory --schema-version 2 \
+  --suite crates/auto-lang/test/cases/language.suite.ad > "$P/inventory.json"
+python3 -B scripts/ace_linux_inputs.py --inventory "$P/inventory.json" --out "$P/inputs.json"
+python3 -B scripts/ace_linux_inputs.py --stdlib --out "$P/stdlib.json"
+sha256sum "$P/inputs.json" "$P/stdlib.json" "$VM_LD" Cargo.lock scripts/ace_linux_suite.py
+```
+
+Windows 在 PowerShell 7 启用 `$ErrorActionPreference = 'Stop'` 和 `$PSNativeCommandUseErrorActionPreference = $true`，使用 `target/debug/auto-case.exe`，inventory 经 `Set-Content -Encoding utf8NoBOM` 写入。独立执行同一生成器并用 `Get-FileHash -Algorithm SHA256` 逐项核对。不需要 X1 描述文件。先核 821 例、2174 个声明格、115 个具名跳过及标准库五例十七格。新语料用 `--against` 对上一次已核输入逐键查差，需重新审查变化，不裁掉新增项。文件摘要包含末尾 LF，不能用文件中的 `input_sha256` 代替。
+
+### 10.2 小包和全批
+
+Spark 的 X1 描述只核宿主和工具身份。主包走 musl，动态 worker 和 provider 走 GNU 2.38。不要套用 X1 的 GNU 2.42 应用配置。宿主 rust-lld 由入口从 sysroot 选择，Spark 自动启用 x86 发射并封装 GNU ld 调用。`--elf-linker` 只交给来宾。
+
+```bash
+prep=(python3 -B scripts/prepare_ace_linux.py --zig "$ZIG" --elf-linker "$VM_LD"
+      --spark-toolchain "$P/x1/toolchain.json")
+"${prep[@]}" --out "$P/base"
+"${prep[@]}" --out "$P/pilot" --language-cases av.parity.1078.baseline-value av.parity.1085.multifile-call
+```
+
+Windows 继续用原命令，以下示例的 `$zig`、`$elfLinker` 和 `$P` 均为 Windows 本机路径。
+
+```powershell
+python -B scripts/prepare_ace_linux.py --out "$P/base" --zig $zig --elf-linker $elfLinker
+python -B scripts/prepare_ace_linux.py --out "$P/pilot" --zig $zig --elf-linker $elfLinker --language-cases av.parity.1078.baseline-value av.parity.1085.multifile-call
+```
+
+两份 base 与 pilot 在同代来宾通过公共阶段，且 pilot 三端分别得到 14、42 后才扩批。两机各自读取本机重建的 `inputs.json`，依次使用 `batches.lang-01` 至 `batches.lang-12` 的 `selector` 和整个 `args` 数组。每批只允许 `--language-modules` 或 `--language-cases` 之一，拒绝空数组。泛型三批各 40 例，不能替换成整个模块。以下从 Spark 逐批制备，磁盘紧张时逐批交付、核验与回收。
+
+```bash
+for batch in lang-{01..12}; do
+  test "$(git rev-parse HEAD)" = "$REV"
+  python3 -B - "$P" "$batch" "${prep[@]}" <<'PY'
+import json, subprocess, sys
+from pathlib import Path
+p, name = Path(sys.argv[1]), sys.argv[2]
+item = json.loads((p / 'inputs.json').read_bytes())['batches'][name]
+option, args = item['selector'], item['args']
+if option not in ('--language-modules', '--language-cases') or not isinstance(args, list) or not args:
+    raise ValueError(name)
+subprocess.run([*sys.argv[3:], '--out', p / name, option, *args], check=True)
+PY
+done
+"${prep[@]}" --out "$P/stdlib" --stdlib-spec "$P/stdlib.json"
+```
+
+每包使用新的输出路径，独立复核 `*-preparation/commands.json` 和 `manifest.json`，逐项匹配预期诊断及准备状态。交出制备机、批名、提交、目标、锁、输入、清单及 suite 文件摘要。Windows 与 Spark 不互用编译产物。
+
+### 10.3 Aunix 实跑、离线核对和回退
+
+按 §6 核目标、代际、渠道和外部摘要。两份候选在隔离目录串行验收。先在包外核全部文件、清单和 suite 摘要，禁止直接执行未验证脚本。用本轮已验证的 Python 和独立的 `REV`、`SHA`、`SUITE_SHA`。下例 `B` 为一份 pilot 的绝对目录，`RUN` 为新的尝试名。受测入口要求正常的 0022 文件模式掩码。
+
+```bash
+set -euo pipefail
+test "$(uname -sm)" = "Linux x86_64"
+test "$(readlink -f /run/current-system)" = "$GENERATION"
+test "$(umask)" = 0022
+test "$(sha256sum "$B/manifest.json" | cut -d' ' -f1)" = "$SHA"
+test "$(sha256sum "$B/ace_linux_suite.py" | cut -d' ' -f1)" = "$SUITE_SHA"
+for stage in hello repl discover tests language; do
+  out="$(dirname "$B")/$RUN-$stage"
+  "$PY" -B "$B/ace_linux_suite.py" --bundle "$B" --revision "$REV" \
+    --manifest-sha256 "$SHA" --stage "$stage" --out "$out"
+  test -s "$out/result.json"
+done
+```
+
+base 只做前四阶段，十二批最后一项为 language，独立 /4 的最后一项改为 stdlib。逐阶段记录实际退出、结果和原始双流。失败保留首轮，复测不得放宽截止。使用[比较器](../../scripts/compare_ace_linux_results.py)文件头的索引格式。索引目录下保留 `W/<批名>/manifest.json`、同目录的计划 JSON 和各阶段独立结果目录，S 同理。每次尝试一行，`streams_sha256` 取结果目录中除 result.json 外的文件名到 SHA-256 映射，按键排序、紧凑 UTF-8 JSON 无末尾 LF 再取 SHA-256。失败的残留工作目录单独留证。重放行增加前轮结果摘要 `previous_result_sha256` 和实际 `reason`。索引用 `revision`、`generation`、`receipts` 三字段，由目标验证人另交文件摘要。不得从包内自报值生成可信预期。
+
+```bash
+python3 -B scripts/compare_ace_linux_results.py \
+  --language "$P/inputs.json" --language-sha256 "$INPUTS_SHA" \
+  --stdlib "$P/stdlib.json" --stdlib-sha256 "$STDLIB_SHA" \
+  --index "$P/H4.json" --index-sha256 "$H4_SHA" --out "$P/audit.json"
+```
+
+单批可用 `--pair pilot/language` 和仅含该对的索引排查。完整签收须核全部批次、两端来源、声明、预期、首败、执行和清理。制备或业务不一致时保留上一已验版本，退回 Windows 原入口，重验 Hello 与多文件 pilot，修复后再切回 S 对照。
+
+1397 的同版基线中，十二批制备耗时 Spark 892.119 秒，Windows 1302.140 秒，单独统计传输和来宾耗时。结果只支持已验同源语料与工具组合。Windows 原生命令验证、Aunix x64 实跑、未验的宿主条件装配和桌面发行仍分别处理。项目未切换全局默认，C 联调记录不抵扣正式 B/A 交付。

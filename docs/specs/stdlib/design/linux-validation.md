@@ -72,9 +72,31 @@ The historical W5 receipts above are left unchanged.
 - The old ledger's 32 named cases/115 inferable cells and the 4 unknown cases/15 cells (sys
   27/28 inconsistency) remain historical gaps. 54 old VM-only `legacy.18_ffi.*` cases from
   PLAN-1269 are not mixed into this baseline.
-- Reproduction inputs: `build_new_stdlib_baseline.py` and `stdlib-new-baseline.json` under the
-  PLAN-1377 plan-artifacts scope; detailed evidence is folded in PLAN-1377 §9. Admission
-  validates the manifest `stdlib` summary row count/status counts and unique `(id, backend)`.
+- PLAN-1377 §9 preserves the historical receipt. Its temporary generator and JSON were
+  retired. Admission checks declared artifacts, the source digest, summary counts, unique
+  `(id, backend)` pairs and the loopback peer where required.
+
+### Rebuild the five-case baseline on Windows and Spark (PLAN-1397 SD-02)
+
+Run in a frozen checkout with a new output file in the registered plan directory.
+
+```bash
+python3 -B scripts/ace_linux_inputs.py --stdlib --out "$P/stdlib.json"
+```
+
+The [generator](../../../../scripts/ace_linux_inputs.py) reads conversion and text fixtures
+from `stdlib_asm_972.rs`, reconstructs the arithmetic check, binds file and HTTP capabilities
+to the tracked tests, and records the expected response for the local peer. The compact
+UTF-8 document with final LF has SHA-256
+`e66358ac70f935c669dcf12abb9b85f4df9662b24054dad55628cd49b28d6d85` for this baseline.
+Review source or expectation changes before accepting a new digest.
+
+Use the [two-host preparation instructions](../../../guides/m35-spark-execution.md#s4d)
+with `--stdlib-spec` alone. Both independently prepared /4 bundles at `619b02003a` ran on
+the same Aunix x86-64 generation. Each passed 17/17, including failed replacement with the
+old file preserved, a subsequent successful replacement, and four real HTTP GETs. The
+offline comparison verifies individual outcomes and peer observations. The /4 run adds
+no language-stage or ARM64 execution coverage.
 
 ---
 
