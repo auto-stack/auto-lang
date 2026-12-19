@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1389
-status: drafting
+status: executing
 feature_name: M3.5 X0 · Spark、Windows 与 Aunix 三机部署通道和结果回收
 author: [Codex]
 created_at: 2026-12-18
