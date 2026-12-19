@@ -2571,15 +2571,17 @@ impl WebEmitter {
         if let RType::List(elem) = &r_ty {
             // Evaluate each argument before acquiring the list lock. Bound
             // the guard to a statement even in f(xs.get(i), xs.get(j)).
-            let base = match &global {
-                Some(g) => format!("{}.lock().unwrap()", g.rust_ident),
-                None => self.emit_expr(recv, ctx, None)?,
+            let list = |emitter: &mut Self, ctx: &mut FnCtx| match &global {
+                Some(g) => Ok(format!("{}.lock().unwrap()", g.rust_ident)),
+                None => emitter.emit_expr(recv, ctx, None),
             };
             match (method, args) {
                 ("len", []) if global.is_some() => {
+                    let base = list(self, ctx)?;
                     return Ok(format!("{{ let n = {base}.len() as i64; n }}"));
                 }
                 ("get", [i]) => {
+                    let base = list(self, ctx)?;
                     let i = self.emit_expr(arg_expr(i), ctx, None)?;
                     let clone = if elem.is_copy() { "" } else { ".clone()" };
                     return Ok(if global.is_some() {
@@ -2589,13 +2591,17 @@ impl WebEmitter {
                     });
                 }
                 ("set", [i, value]) if matches!(recv.kind, ExprKind::Var(_)) => {
+                    let base = list(self, ctx)?;
                     let i = self.emit_expr(arg_expr(i), ctx, None)?;
                     let v = self.emit_expr_owned(arg_expr(value), ctx, Some(elem))?;
                     // Use a match to avoid capturing local identifiers in the
                     // argument expressions and assign only to the real list.
-                    return Ok(format!("match (({i}) as usize, {v}) {{ (__idx, __val) => {base}[__idx] = __val }}"));
+                    return Ok(format!(
+                        "match (({i}) as usize, {v}, &mut ({base})[..]) {{ (idx, val, list) => list[idx] = val }}"
+                    ));
                 }
                 ("push", [value]) if global.is_some() => {
+                    let base = list(self, ctx)?;
                     let v = self.emit_expr_owned(arg_expr(value), ctx, Some(elem))?;
                     return Ok(format!("{{ let value = {v}; {base}.push(value); }}"));
                 }
@@ -3435,8 +3441,9 @@ pub fn update(i int) str {
 "#;
         let code = emit_web_module(source, &WebLibOptions::default()).unwrap().rust_code;
         assert!(code.contains("IDS.lock().unwrap()[index]; value"), "{code}");
-        assert!(code.contains("IDS.lock().unwrap()[__idx] = __val"), "{code}");
+        assert!(code.contains("&mut (IDS.lock().unwrap())[..]"), "{code}");
         assert!(code.contains(").to_string()"), "{code}");
+        assert!(code.contains("=> list[idx] = val"));
         assert!(!code.contains(".get(") && !code.contains(".set("));
     }
 
@@ -3456,7 +3463,7 @@ pub fn read(xs List<str>, i int) str {
         assert!(code.contains("use crate::bridge::read_name;"), "{code}");
         assert!(!code.contains("crate::json"));
         assert!(code.contains("(xs)[(i) as usize].clone()"), "{code}");
-        assert!(code.contains("out[__idx] = __val"), "{code}");
+        assert!(code.contains("&mut (out)[..]"), "{code}");
     }
 
     #[test]
