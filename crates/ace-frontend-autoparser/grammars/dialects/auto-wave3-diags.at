@@ -1,0 +1,20 @@
+dialect(
+    version: 2,
+    grammar: "auto-source/auto+auto-file-mode",
+    profile: "auto",
+    overlay: true,
+    entry: "main",
+    default-type: "int",
+    implicit-var-on-assign: false
+) {
+    diag-rules {
+        diag(on-token: "r-await", stage: "text", code: "wave3.await.retired", message: "use `future.wait` to wait for a Future")
+        diag(on-rule: "fn-item", stage: "text", code: "wave3.fn.syntax", message: "invalid function declaration")
+        diag(on-rule: "type-item", stage: "text", code: "wave3.type.syntax", message: "invalid type declaration")
+        diag(on-rule: "enum-item", stage: "text", code: "wave3.enum.syntax", message: "invalid enum declaration")
+        diag(on-rule: "task-item", stage: "text", code: "wave3.task.syntax", message: "invalid task declaration")
+        diag(on-rule: "stmt", stage: "text", code: "wave3.stmt.syntax", message: "expected statement")
+        diag(on-rule: "block", stage: "text", code: "wave3.block.syntax", message: "invalid block")
+        diag(on-rule: "expr", stage: "text", code: "wave3.expr.syntax", message: "expected expression")
+    }
+}

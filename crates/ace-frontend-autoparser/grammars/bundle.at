@@ -22,4 +22,16 @@ codegen-bundle(version: 1) {
         shadow-diff: true,
         out: "wave1_decls.rs"
     )
+    module(
+        name: "wave3_diags",
+        grammar: "../../../grammars/auto-source.at",
+        overlays: ["../../../grammars/overlays/auto-file-mode.at"],
+        profile: "auto",
+        dialect: "dialects/auto-wave3-diags.at",
+        lang: "rust",
+        target: "host-crate",
+        ast-crate: "ace_source_ast",
+        shadow-diff: true,
+        out: "wave3_diags.rs"
+    )
 }

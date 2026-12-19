@@ -5,3 +5,5 @@
 pub mod wave0_pilot;
 #[path = "wave1_decls.rs"]
 pub mod wave1_decls;
+#[path = "wave3_diags.rs"]
+pub mod wave3_diags;

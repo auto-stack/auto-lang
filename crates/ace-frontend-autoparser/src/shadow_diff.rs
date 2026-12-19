@@ -78,6 +78,83 @@ fn w2_mismatch(
     }
 }
 
+fn w3_mismatch(
+    context: &'static str,
+    field: &'static str,
+    handwritten: impl Into<String>,
+    autoparser: impl Into<String>,
+) -> ShadowDiffMismatch {
+    ShadowDiffMismatch {
+        wave: "wave3",
+        context,
+        field,
+        handwritten: handwritten.into(),
+        autoparser: autoparser.into(),
+    }
+}
+
+/// Strict fail-closed 4-tuple comparator for Wave 3 first diagnostics
+/// (`presence`, `stage`, `code`, `span.start`, `span.end`, `message`).
+pub fn compare_first_diag_quadruple(
+    context: &'static str,
+    hw: Option<&Diagnostic>,
+    ap: Option<&Diagnostic>,
+) -> Result<(), ShadowDiffMismatch> {
+    match (hw, ap) {
+        (None, None) => Ok(()),
+        (Some(h), Some(a)) => {
+            if h.stage != a.stage {
+                return Err(w3_mismatch(
+                    context,
+                    "diag.stage",
+                    format!("{:?}", h.stage),
+                    format!("{:?}", a.stage),
+                ));
+            }
+            if h.code != a.code {
+                return Err(w3_mismatch(context, "diag.code", &h.code, &a.code));
+            }
+            if h.span.start != a.span.start {
+                return Err(w3_mismatch(
+                    context,
+                    "diag.span.start",
+                    h.span.start.to_string(),
+                    a.span.start.to_string(),
+                ));
+            }
+            if h.span.end != a.span.end {
+                return Err(w3_mismatch(
+                    context,
+                    "diag.span.end",
+                    h.span.end.to_string(),
+                    a.span.end.to_string(),
+                ));
+            }
+            if h.message != a.message {
+                return Err(w3_mismatch(
+                    context,
+                    "diag.message",
+                    &h.message,
+                    &a.message,
+                ));
+            }
+            Ok(())
+        }
+        (Some(h), None) => Err(w3_mismatch(
+            context,
+            "diag.presence",
+            format!("{:?}:{}@{}..{}:{}", h.stage, h.code, h.span.start, h.span.end, h.message),
+            "None",
+        )),
+        (None, Some(a)) => Err(w3_mismatch(
+            context,
+            "diag.presence",
+            "None",
+            format!("{:?}:{}@{}..{}:{}", a.stage, a.code, a.span.start, a.span.end, a.message),
+        )),
+    }
+}
+
 pub fn compare_expr(
     context: &'static str,
     hw: &Expr,
@@ -897,6 +974,70 @@ mod tests {
         assert_eq!(
             compare_typed_lit_result("tl", &t1, &t2).unwrap_err().field,
             "typed_lit"
+        );
+    }
+
+    #[test]
+    fn wave3_first_diag_quadruple_detects_every_axis() {
+        let base = Diagnostic::new(
+            ace_source_ast::diag::Stage::Text,
+            "source.syntax",
+            "expected statement",
+            Span { start: 3, end: 7 },
+        );
+        assert!(compare_first_diag_quadruple("w3", None, None).is_ok());
+        assert!(compare_first_diag_quadruple("w3", Some(&base), Some(&base)).is_ok());
+        assert_eq!(
+            compare_first_diag_quadruple("w3", Some(&base), None)
+                .unwrap_err()
+                .field,
+            "diag.presence"
+        );
+        assert_eq!(
+            compare_first_diag_quadruple("w3", None, Some(&base))
+                .unwrap_err()
+                .field,
+            "diag.presence"
+        );
+        let mut d_stage = base.clone();
+        d_stage.stage = ace_source_ast::diag::Stage::Bind;
+        assert_eq!(
+            compare_first_diag_quadruple("w3", Some(&base), Some(&d_stage))
+                .unwrap_err()
+                .field,
+            "diag.stage"
+        );
+        let mut d_code = base.clone();
+        d_code.code = "source.unsupported".to_string();
+        assert_eq!(
+            compare_first_diag_quadruple("w3", Some(&base), Some(&d_code))
+                .unwrap_err()
+                .field,
+            "diag.code"
+        );
+        let mut d_start = base.clone();
+        d_start.span.start = 2;
+        assert_eq!(
+            compare_first_diag_quadruple("w3", Some(&base), Some(&d_start))
+                .unwrap_err()
+                .field,
+            "diag.span.start"
+        );
+        let mut d_end = base.clone();
+        d_end.span.end = 8;
+        assert_eq!(
+            compare_first_diag_quadruple("w3", Some(&base), Some(&d_end))
+                .unwrap_err()
+                .field,
+            "diag.span.end"
+        );
+        let mut d_msg = base.clone();
+        d_msg.message = "different".to_string();
+        assert_eq!(
+            compare_first_diag_quadruple("w3", Some(&base), Some(&d_msg))
+                .unwrap_err()
+                .field,
+            "diag.message"
         );
     }
 }

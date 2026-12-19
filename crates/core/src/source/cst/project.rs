@@ -933,7 +933,7 @@ pub(crate) fn project_program_with_caps_and_specs(
     }
     if tree_has_errors {
         // 结构层首错映射（与干净子树的能力拒绝按位置竞争，最早者胜）。
-        if let Some(d) = structural_first_diag(&eng.cx, tree) {
+        if let Some(d) = eng.structural_first_diag(tree) {
             eng.cx.diags.push((d.span.start as u64, d));
         }
         if let Some(first) = eng.cx.first_diag() {
@@ -1115,6 +1115,7 @@ fn subtree_has_errors(tree: &CstTree, root: u32) -> bool {
 }
 
 /// 顶层不被支持的纯 ident 单词（旧 TOPLEVEL_UNSUPPORTED_WORDS 的 ident 部分）。
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
 const TOPLEVEL_IDENT_WORDS: &[&str] = &[
     "struct", "trait", "impl", "pub", "checked", "unsafe", "macro", "import", "package",
 ];
@@ -1139,7 +1140,8 @@ fn console_name_check(cx: &mut Cx, name: &Ident) {
     }
 }
 
-fn structural_first_diag(cx: &Cx, tree: &CstTree) -> Option<Diagnostic> {
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+fn structural_first_diag_hw(cx: &Cx, tree: &CstTree) -> Option<Diagnostic> {
     use ace_syntax_runtime::cst::{FLAG_ERROR, FLAG_MISSING};
     // 候选：带内容（len>0）的 ERROR 节点优先（恢复路径在区域起点插入的
     // 零宽 MISSING 标记不携带位置事实，仅作无 ERROR 候选时的后备）。
@@ -1402,6 +1404,7 @@ fn structural_first_diag(cx: &Cx, tree: &CstTree) -> Option<Diagnostic> {
 
 
 /// 错误区域之后首个 token 的终点（旧 `span.join(end)` 形态的近似）。
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
 fn leaf_end(_cx: &Cx, tree: &CstTree, node: u32) -> usize {
     let leaves = lex::collect_leaves(tree);
     let (s, _) = tree.abs_range(node);
@@ -1422,6 +1425,7 @@ fn leaf_end(_cx: &Cx, tree: &CstTree, node: u32) -> usize {
 // 实现——接受/拒绝决定仍由规则程序与投影能力层做。
 
 /// 错误区域内的非 trivia 叶（文档序，含 error 叶）。
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
 fn region_leaves(cx: &Cx, tree: &CstTree, node: u32) -> Vec<(u32, u32, String)> {
     let mut out = Vec::new();
     let mut stack = vec![node];
@@ -1453,6 +1457,7 @@ fn region_leaves(cx: &Cx, tree: &CstTree, node: u32) -> Vec<(u32, u32, String)> 
 }
 
 /// 全树非 trivia 叶（根的孩子经树级 root_edges 目录起种）。
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
 fn tree_leaves(cx: &Cx, tree: &CstTree) -> Vec<(u32, u32, String)> {
     let mut out = Vec::new();
     let mut stack = tree.children(tree.root);
@@ -1481,6 +1486,7 @@ fn tree_leaves(cx: &Cx, tree: &CstTree) -> Vec<(u32, u32, String)> {
     out
 }
 
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
 fn walk_expectations(cx: &Cx, tree: &CstTree, node: u32) -> Option<Diagnostic> {
     let region = region_leaves(cx, tree, node);
     if region.is_empty() {
@@ -1569,12 +1575,14 @@ fn walk_expectations(cx: &Cx, tree: &CstTree, node: u32) -> Option<Diagnostic> {
     None
 }
 
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
 fn leaf_span(cx: &Cx, l: u32) -> Span {
     cx.span_of(l)
 }
 
 /// PLAN-928：叶级 fn 型跳跃（closures 面 ret/ann 位；`fn ( 词, ... ) [->] 词|嵌套fn型`）。
 /// 入参 `i` 指向 `fn` 词；返回越过整个 fn 型后的下标。
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
 fn skip_type_arguments(leaves: &[(u32, u32, String)], mut index: usize) -> usize {
     if !leaves.get(index).is_some_and(|token| token.2 == "<") {
         return index;
@@ -1594,6 +1602,7 @@ fn skip_type_arguments(leaves: &[(u32, u32, String)], mut index: usize) -> usize
     index
 }
 
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
 fn skip_fn_type_leaves(leaves: &[(u32, u32, String)], mut i: usize) -> usize {
     i += 1; // `fn`
     if i < leaves.len() && leaves[i].2 == "(" {
@@ -1619,6 +1628,7 @@ fn skip_fn_type_leaves(leaves: &[(u32, u32, String)], mut i: usize) -> usize {
 
 /// 旧 fn_item_tail 期望序列（fn 关键字已匹配）。`beyond` = 区域后首 token
 /// (kind, spelling)——恢复截断在 `)` 时，结果位错误在该 token 上。
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
 fn walk_fn_item(
     cx: &Cx,
     leaves: &[(u32, u32, String)],
@@ -1629,6 +1639,7 @@ fn walk_fn_item(
 
 /// 同 [`walk_fn_item`]，但成功走完时返回结束游标（`}` 后一位；相对
 /// `leaves` 下标）——type-item 成员序列游走续位用。
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
 fn walk_fn_item_ex(
     cx: &Cx,
     leaves: &[(u32, u32, String)],
@@ -2035,6 +2046,7 @@ fn walk_fn_item_ex(
 }
 
 /// 旧 EOF 期望：`expected X, found end of file` @ snap.len()（旧 eof_span）。
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
 fn eof_expected(cx: &Cx, what: &str) -> Diagnostic {
     let e = cx.snap.len() as usize;
     Diagnostic::new(
@@ -2049,6 +2061,7 @@ fn eof_expected(cx: &Cx, what: &str) -> Diagnostic {
 /// type_item() 成员循环：分隔纪律、field（self/可选 `:`/member_type
 /// 分类/duplicate）、static fn / fn 方法（fn_item_tail 镜像）、`mut fn`
 /// 与其他关键字拒绝、空 record 拒绝。
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
 fn walk_type_item(cx: &Cx, leaves: &[(u32, u32, String)]) -> Option<Diagnostic> {
     let k = cx.k;
     let w = Walker::new(cx, leaves);
@@ -2248,6 +2261,7 @@ fn walk_type_item(cx: &Cx, leaves: &[(u32, u32, String)]) -> Option<Diagnostic> 
 // 镜像旧 parser 的语句/表达式失败点（parse_stmt_head / expr 的帧机）：
 // 只用于定位**首个**违反期望的叶并给出旧消息；不构造 AST。
 
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
 struct Walker<'c, 'a> {
     cx: &'c Cx<'a>,
     leaves: &'c [(u32, u32, String)],
@@ -2262,6 +2276,7 @@ enum Br {
     Ctor,
 }
 
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
 impl<'c, 'a> Walker<'c, 'a> {
     fn new(cx: &'c Cx<'a>, leaves: &'c [(u32, u32, String)]) -> Self {
         // 行号：换行位置一次扫描 + 二分（后缀叶列可达全树——逐叶前缀计数
@@ -3781,6 +3796,7 @@ impl<'c, 'a> Walker<'c, 'a> {
 }
 
 /// 类型词游走（int/i32/bool/门控 ident；失败给 required 消息或类型拒绝）。
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
 fn walk_type_word(
     cx: &Cx,
     leaves: &[(u32, u32, String)],
@@ -3832,6 +3848,7 @@ fn walk_type_word(
     None
 }
 
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
 fn is_kw_leaf(g: u32, k: &super::kinds::SourceKinds) -> bool {
     [
         k.tok_let,
@@ -4218,6 +4235,7 @@ fn describe_g(g: u32, text: &str, k: &super::kinds::SourceKinds) -> String {
     }
 }
 
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
 fn describe_leaf_text(cx: &Cx, tree: &CstTree, leaf: Option<u32>) -> String {
     let Some(l) = leaf else {
         return "end of file".to_string();
@@ -4241,6 +4259,7 @@ fn describe_leaf_text(cx: &Cx, tree: &CstTree, leaf: Option<u32>) -> String {
     }
 }
 
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
 fn first_meaningful_leaf(_cx: &Cx, tree: &CstTree, node: u32) -> Option<u32> {
     let mut stack = vec![node];
     while let Some(n) = stack.pop() {
@@ -4264,6 +4283,7 @@ fn first_meaningful_leaf(_cx: &Cx, tree: &CstTree, node: u32) -> Option<u32> {
 }
 
 /// 节点 id 路径（path_to 收集 kind；结构层重根需要真实祖先节点）。
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
 fn node_path_to(tree: &CstTree, from: u32, target: u32, path: &mut Vec<u32>) -> bool {
     if from == target {
         return true;
@@ -4278,6 +4298,7 @@ fn node_path_to(tree: &CstTree, from: u32, target: u32, path: &mut Vec<u32>) -> 
     false
 }
 
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
 fn path_to(tree: &CstTree, from: u32, target: u32, path: &mut Vec<u32>) -> bool {
     if from == target {
         return true;
@@ -4822,6 +4843,8 @@ struct Engine<'a> {
     wave1_kinds: ace_frontend_autoparser::Wave1Kinds,
     #[cfg(any(feature = "autoparser-frontend", feature = "autoparser-shadow-diff"))]
     wave2_kinds: ace_frontend_autoparser::Wave2Kinds,
+    #[cfg(any(feature = "autoparser-frontend", feature = "autoparser-shadow-diff"))]
+    wave3_kinds: ace_frontend_autoparser::Wave3Kinds,
 }
 
 #[cfg(any(feature = "autoparser-frontend", feature = "autoparser-shadow-diff"))]
@@ -5757,6 +5780,48 @@ impl<'a> Engine<'a> {
             wave1_kinds: ace_frontend_autoparser::Wave1Kinds::from_program(p),
             #[cfg(any(feature = "autoparser-frontend", feature = "autoparser-shadow-diff"))]
             wave2_kinds: ace_frontend_autoparser::Wave2Kinds::from_program(p),
+            #[cfg(any(feature = "autoparser-frontend", feature = "autoparser-shadow-diff"))]
+            wave3_kinds: ace_frontend_autoparser::Wave3Kinds::from_program(p),
+        }
+    }
+
+    fn structural_first_diag(&self, tree: &CstTree) -> Option<Diagnostic> {
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            let w3_cx = ace_frontend_autoparser::Wave3Cx::new(
+                self.cx.p,
+                tree,
+                self.cx.snap,
+                &self.wave3_kinds,
+                self.cx.profile,
+                self.cx.age_face,
+            );
+            return ace_frontend_autoparser::wave3::structural_first_diag(&w3_cx, tree);
+        }
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let hw = structural_first_diag_hw(&self.cx, tree);
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let w3_cx = ace_frontend_autoparser::Wave3Cx::new(
+                    self.cx.p,
+                    tree,
+                    self.cx.snap,
+                    &self.wave3_kinds,
+                    self.cx.profile,
+                    self.cx.age_face,
+                );
+                let ap = ace_frontend_autoparser::wave3::structural_first_diag(&w3_cx, tree);
+                ace_frontend_autoparser::shadow_diff::compare_first_diag_quadruple(
+                    "structural_first_diag",
+                    hw.as_ref(),
+                    ap.as_ref(),
+                )
+                .unwrap_or_else(|e| panic!("{e}"));
+                return ap;
+            }
+            #[cfg(not(feature = "autoparser-shadow-diff"))]
+            hw
         }
     }
 
@@ -18050,6 +18115,7 @@ fn format_diag(message: impl Into<String>, span: Span) -> Diagnostic {
     Diagnostic::new(Stage::Text, "source.fstr-syntax", message, span)
 }
 
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
 fn retired_await_diag(span: Span) -> Diagnostic {
     syntax_diag("use `future.wait` to wait for a Future", span)
 }

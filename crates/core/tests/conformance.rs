@@ -229,6 +229,8 @@ mod plan017_parallel_frontend;
 mod plan018_wave1_decls;
 #[path = "cases/plan018_wave2_stmts_exprs.rs"]
 mod plan018_wave2_stmts_exprs;
+#[path = "cases/plan018_wave3_diags.rs"]
+mod plan018_wave3_diags;
 #[path = "cases/source_alias_963.rs"]
 mod source_alias_963;
 #[path = "cases/source_cst_927.rs"]

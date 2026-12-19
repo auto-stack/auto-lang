@@ -17,6 +17,14 @@
       "out": "wave1_decls.rs",
       "source_hash": "7b2947d5951beb7fba81fbae5a73ff9614d005afe30f6cce78842d1e62598036",
       "bytes": 6521
+    },
+    {
+      "name": "wave3_diags",
+      "lang": "rust",
+      "mode": "host-crate-diag-rules",
+      "out": "wave3_diags.rs",
+      "source_hash": "0d4753190258236ae1423dcda8c80152203f5447d2275d40af0e861be8a570ec",
+      "bytes": 7173
     }
   ]
 }
