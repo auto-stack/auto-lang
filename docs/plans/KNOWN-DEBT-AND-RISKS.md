@@ -1,3 +1,11 @@
+## D-1407-01 · Spark 的文本视图与 Python 帧（OPEN，2026-12-20）
+
+S3e 的 AV 实跑中，1093 Rust 文本视图三键、Python 帧 67 键在 foreign.manifest 被拒，C 两键在生成 manual 时被拒。当前 ARM64 合同只接已核资源签名，不能改标 SysV 绕过。A2R 的三条 1093 Rust 声明在 load_prepared_foreign 只识别 x86 GNU 和 Win64 F0，ARM 描述落入 Win64 目标不匹配。用 scripts/spark_parity.py language 追加 --case av.parity.1093.rust-length-not-strlen --case av.parity.1093.explicit-c-library --case py.float-args.1129.torch-lr-computed 复现。owner 为 ABI、AV 与 A2R。待审定借用视图和帧签名、验证目标准入、真实调用及寿命，再以完整 72 个 AV 与 3 个 A2R 原始业务或诊断预期复核。旧 x86 已验结果不受此 ARM 缺口影响。
+
+## D-1407-02 · ARM64 静态 AC 的 1093 外部接口（OPEN，2026-12-20）
+
+五个 av.parity.1093.* 的 ac-direct RUN 均在 build_source 触发 mn.foreign.target，尚未到真实调用或源诊断。复现同上，尤其保留 rust-missing-capability 及 c-header-spelling-rejected。owner 为 Native 与 ABI。待审定目标外部库和零 CRT 边界，验错机器、授权与错误码、同源值和旧件恢复后按原五键关闭。与 D-1405-01 的异步端口分列。
+
 ## D-1405-01 · Linux 直接 AC 异步端口链接（OPEN，2026-12-20）
 
 [1405](archive/1405-m35-linux-ffi-callback-async.md) 的受检 SysV 对象导入 ace_async_port_wait 等符号。S3d 的 ARM64 直接 AC 静态入口拒绝外部归档，零 CRT 链接没有 pthread 宿主。不能用 AV 或单独端口对照替签。owner 为 Native 与 ABI 负责人。关闭条件为目标核准外部归档及同步原语链接路线后，以受检 AC 程序实链同版运行库和真实 provider，核机器、依赖、等待、拒绝和回收。语言级取消和有限等待沿 L-06 单列。

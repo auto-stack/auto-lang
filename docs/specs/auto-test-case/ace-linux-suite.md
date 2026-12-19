@@ -269,3 +269,11 @@ Spark 原生固定组走独立的 `prepare_plan` 宿主绑定与 `verify_native_
   及 UI 下游交叉构建复用（`UI-264`/`UI-265`/`UI-266`）。
 - 与 `scripts/prepare_ace_linux.py`、`scripts/ace_linux_suite.py`（`x86_64-unknown-linux-musl` 完整语言包与 `cargo t ace-linux`）
   严格分离：`aunix_cross.py` 不修改旧包入口，其小样本探针结果**不能**替代完整 Linux 语言回归或正式 `ace-linux` 专组签收。
+
+## Spark 本机三端对照（PLAN-1407）
+
+在 Linux AArch64 的可信检出根运行[本机集成入口](../../../scripts/spark_parity.py)。先按计划 §6 同版构建 dev 工具与三份 runtime-dev 归档，指定全新、绝对、仓外的输出路径。四个 Linux 制备示例使用显式 `--aarch64`，省略时仍制备 x86。入口从当前 auto-case 导出 migration-inventory v2，经 [独立输入](../../../scripts/ace_linux_inputs.py) 核来源与语义。语料漂移时须先对差，保留新增检查。
+
+- `pilot` 运行 1078 和 1085，`controls` 分别修改主源和兄弟模块并复原，按原预期识别错误。`language` 按声明逐键制备和执行，支持重复传入 `--case` 做定向调查。缺声明、原 SKIP、预期诊断与实际成品执行分别统计。任一 RUN 不满足原预期时命令返回 1。制备外部库失败时保留受影响键，继续独立检查。
+- AV 用本机 GNU worker，A2R 在本机从生成的 Rust 编译，直接 AC 用显式目标的单源、工程与系统包入口，核 ELF64 LE 的 EM_AARCH64，沿用认证报告与完整值判读。`stdlib` 从五例系统探针选择三端各自声明，核文件操作和回环服务端证据。ARM 静态 AC 不接外部归档。旧 F0 文本视图和 Python 帧不属于已准入的 AAPCS64 签名，详见 D-1407-01/02。
+- [B10 入口](../../../scripts/spark_b10.py)先以一个新目录制备 Linux Hello 三端，保留返回的清单 SHA-256。复核来源和主机并取得空闲窗口后，传同一目录、`--manifest-sha256` 与全新 `--out`。本机静态 GNU runner 和 A2R、零 CRT AC 均无解释器与共享库依赖。首样和五个轮换热样的首次输出、端到端、独立 RSS 按上文 1378 分项核验。仅限同机控制台，不与 Aunix musl、GUI 或其他主机拼对。
