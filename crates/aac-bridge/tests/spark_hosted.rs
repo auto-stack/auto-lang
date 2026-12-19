@@ -9,6 +9,17 @@ use ace_native::mn_target::TargetDesc;
 
 #[test]
 fn auto_elf_exchanges_ct_and_releases_files() {
+    let mir = support::fixture(false);
+    exchange(support::request(Mode::CompileTime, &mir, 11), mir);
+}
+
+#[test]
+fn auto_elf_executes_ct_initializer() {
+    let (request, mir) = support::scalar_globals(Mode::CompileTime);
+    exchange(request, mir);
+}
+
+fn exchange(mut request: ace_aac_bridge::Request, mir: ace_av_core::mir::MirModule) {
     let root = std::env::var_os("AUTO_PLAN_ARTIFACTS").expect("private staging root");
     let stage = tempfile::tempdir_in(root).unwrap();
     let dir = stage.path();
@@ -16,9 +27,7 @@ fn auto_elf_exchanges_ct_and_releases_files() {
     let output = dir.join("输出 response.bin");
     let runtime = std::path::PathBuf::from(std::env::var_os("ACE_AAC_COLLECTIONS_LIB").unwrap());
     let bridge = env!("CARGO_BIN_EXE_ace-aac-bridge");
-    let mir = support::fixture(false);
     let abc = ace_av_core::encode_abc(&mir).unwrap().to_flat();
-    let mut request = support::request(Mode::CompileTime, &mir, 11);
     request.inputs.source = *blake3::hash(&abc).as_bytes();
     let metadata = serde_json::to_string(&request).unwrap();
     let mut main = String::from(
@@ -90,10 +99,27 @@ fn main() int {
     let stderr = String::from_utf8_lossy(&run.stderr);
     assert_eq!((run.exit_code, run.signal), (Some(7), None), "{stderr}");
     assert!(run.stdout.is_empty());
-    assert!(
-        stderr.lines().any(|line| line == "MN-COLL live=0"),
-        "{stderr}"
-    );
+    let counter = |key: &str| {
+        let prefix = format!("MN-COLL {key}=");
+        stderr
+            .lines()
+            .find_map(|line| line.strip_prefix(&prefix))
+            .unwrap_or_else(|| panic!("missing {key}: {stderr}"))
+            .parse::<u64>()
+            .unwrap()
+    };
+    for key in [
+        "live",
+        "bytes",
+        "invalid",
+        "arena_live",
+        "arena_invalid",
+        "text_metadata",
+    ] {
+        assert_eq!(counter(key), 0, "{key}: {stderr}");
+    }
+    assert_ne!(counter("allocs"), 0);
+    assert_eq!(counter("allocs"), counter("frees"));
     assert!(!input.exists() && !output.exists());
     stage.close().unwrap();
 }

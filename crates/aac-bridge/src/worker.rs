@@ -329,7 +329,13 @@ fn transport_failure(error: BoundedError) -> Failure {
     }
 }
 
-#[cfg(all(test, windows, target_arch = "x86_64", target_env = "msvc"))]
+#[cfg(all(
+    test,
+    any(
+        all(windows, target_arch = "x86_64", target_env = "msvc"),
+        all(target_os = "linux", target_arch = "aarch64", target_env = "gnu")
+    )
+))]
 mod tests {
     use super::*;
     use crate::execution::EXECUTION_ENTRIES;
@@ -373,7 +379,10 @@ mod tests {
         let request = Request {
             id: [1; 16],
             mode,
+            #[cfg(windows)]
             domains: Domains::windows(mode),
+            #[cfg(target_os = "linux")]
+            domains: Domains::spark(mode).unwrap(),
             inputs: InputIdentity {
                 source: [1; 32],
                 grammar: [2; 32],
@@ -383,7 +392,15 @@ mod tests {
             },
             owner: owner.module,
             mir_schema: owner.schema,
-            options: Options { remaining_ms: 2000, ..Default::default() },
+            options: Options {
+                remaining_ms: 2000,
+                lang_nonce: if cfg!(target_os = "linux") && mode == Mode::NativeObjects {
+                    11
+                } else {
+                    0
+                },
+                ..Default::default()
+            },
             capabilities: vec![],
             external_provider: None,
             globals: vec![],
@@ -478,7 +495,13 @@ mod tests {
             assert!(payload.is_empty());
         } else {
             assert!(matches!(outcome, Outcome::Objects { .. }));
+            #[cfg(windows)]
             assert_eq!(payload.get(..2), Some(&[0x64, 0x86][..]));
+            #[cfg(target_os = "linux")]
+            {
+                assert_eq!(&payload[..4], b"\x7fELF");
+                assert_eq!(&payload[18..20], &183u16.to_le_bytes());
+            }
         }
     }
 
