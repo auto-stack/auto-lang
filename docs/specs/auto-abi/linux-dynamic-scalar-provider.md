@@ -1,0 +1,24 @@
+# AV 动态标量 provider
+
+普通 AV 的 `foreign.scalar`、`foreign.resource` 声明沿用[受检入口](checked-source-foreign-calls.md)和原有能力位。ARM64 新目标在 manual 准入时仅收 ResourceSig::is_sync_scalar 识别的同步标量。调用者提供经过审核、运行期间保持不变的准备目录。该目录中的描述文件、头文件或 Rust 源和镜像共同构成信任边界。文件摘要用于检测错件和过期，无法证明任意外部函数的原型。
+
+## 进程与声明
+
+| AV 进程 | 声明 target 和 callconv | 机器与参数规则 | 验收边界 |
+|---|---|---|---|
+| Linux AArch64 GNU | `aarch64-unknown-linux-gnu` / `aapcs64` | ELF64 LE 183，8 GP 和 8 FP | Spark 动态实测 |
+| Linux x86-64 GNU | `x86_64-unknown-linux-gnu` / `sysv64` | ELF64 LE 62，6 GP 和 8 FP | 分配与交叉制备，实际调用待 OS-102 V-09 |
+| Win64 MSVC | `x86_64-pc-windows-msvc` / `windows-x64` | 原 Win64 前四位置和栈传参 | 本轮 DLL 回归待 W2 |
+
+`ProviderAbi::current` 来自执行进程。Native 编译目标不能覆盖它。`TargetDesc::external_c_abi` 的对应名称为 `aapcs64`、`sysv`、`win64`。旧 manual profile 和 schema 保持兼容。静态 musl 无动态入口。macOS、变参、按值聚合、HFA、回调和异步提交均不在 Linux 标量验证范围内。
+
+## 加载与调用
+
+1. `load_provider` 核对 descriptor 的 schema、kind、provider、准备目录内的镜像和 SHA-256。Linux 的 `dll` 字段可指定现有共享对象名，未指定时 C 用 `lib<provider>.so`，Rust 用 `out/libf0_text_provider.so`。加载前核 ELF64、小端、ET_DYN 与进程机器号。C 同时核头来源、目标与 manual，Rust 重导入源并重算 shim 与构建戳。
+2. 过期或缺件由 `foreign.prepared`、`foreign.artifact` 报告。身份、声明和 ELF 错误分别在 `foreign.identity`、`foreign.manifest` 或 `foreign.target` 阶段拒绝。缺依赖或导出落到 `foreign.load`。部分绑定失败释放此次引用。成功时表持有镜像，资源清理早于最后一次释放。C 通用回调与异步仍保留原进程寿命。更换同路径文件前须释放旧表和所有依赖方。
+3. `run_foreign_chain_primed` 编译、校验并运行受检源。`ForeignStubTable` 核对代际、签名哈希、参数类型和字符范围。每次最多 16 个逻辑参数、16 个物理字，逐签名更严的限制继续生效。同步固定标量直接返回或以最后一个 GP 指针输出并返回状态码。
+4. Linux 将 `f32` 和 `f64` 的原始位按声明宽度放入独立浮点参数组，整数、布尔和 Unicode 标量走 GP。单组耗尽后按源序溢出到 8 字节栈槽，调用前 SP 对齐 16 字节。返回按声明读取 GP、单精度、双精度或 void。非法 Unicode 返回值仍报 `foreign.char`。
+
+## 复验
+
+用目标 C 编译器和 Rust 工具链显式构建 `ace-av` 的 `prepare_1398` example，参数依次为新建目录路径和上表目标三元组。以 `AV_SCALAR_FIXTURES` 指向产物，运行 `cargo test --locked -p ace-av --features test-toolchain --test plan1398_dynamic_scalar -- --test-threads=1`。目标机缺编译器时使用同版交叉制备的测试程序和完整夹具。先在包外核验文件清单与摘要。两份有类型消费者验证 C 与 Rust 导出，另由受检 Auto 源和动态表调用两份 provider。外部互调不覆盖 Auto 回调。

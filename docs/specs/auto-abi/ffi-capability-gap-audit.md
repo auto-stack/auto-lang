@@ -84,11 +84,11 @@
 | **`D-01`** | Async FFI 在取消/超时路径下借用缓冲与 `cancel_flag` UAF；`ace_native` 过早 `release_acquired_bytes!()`；AC 64 槽复用重置 `cancel_flag` 与非单调超时 | ✅ [`PLAN-1311`](../../plans/archive/1311-ffi-p0-async-safety-hardening.md) 已闭环 |
 | **`D-02`** | `CFieldType`/`SliceElem` 缺少 `i16`/`u16`；结构体缺少指针/`const char*` 字段及递归 `UNSAFE_RAW_PTR_CAP` 门控；`rust_auto_import` 跳过公开 `impl Type` 方法 | ✅ [`PLAN-1312`](../../plans/archive/1312-ffi-i16-u16-struct-ptr-cstr-rust-impl.md) 已闭环 |
 
-### 5.2 长远优化留档清单（`L-01` ～ `L-08` · 状态：`deferred`）
+### 5.2 长远优化留档清单（`L-01` ～ `L-08`，分项跟踪）
 
 | 编号 | 优先级 | 现状定位（代码基线） | 长远优化方向 |
 |---|---|---|---|
-| **`L-01`** | P1 | `av-core/src/foreign_exec.rs` `invoke_c_dynamic` 依赖 Win64 4 槽 `fp_mask_0_3`，第 5 槽起按 `u64` 传递 | 为 SysV AMD64（6 GP + 8 XMM）与 AAPCS64（8 GP + 8 FP）补齐目标无关动态参数分类分发 |
+| **`L-01`** | P1 · 部分交付 | [AV 同步标量](linux-dynamic-scalar-provider.md)在 Spark AAPCS64 实测。SysV AMD64 已制备并验证分配。Win64 保留前四位置规则 | OS-102 V-09 验 GNU x64 实际调用，W2 验 Win64 DLL。macOS、聚合与回调未覆盖 |
 | **`L-02`** | P1 | `resource.rs` 与 `ace-native/src/foreign_lower.rs` 使用 `win64_is_register_sized`（`1\|2\|4\|8` 字节进 GP，其余 `sret`/间接） | 实现 SysV AMD64（`<=16B` eightbyte 分类至 `RAX/RDX/XMM0/XMM1`）与 AAPCS64 结构体按值传参/返回 |
 | **`L-03`** | P1 | `av-core::callback_bridge` 机器码 trampoline 仅覆盖 `windows + x86_64`（无 userdata 池 64 槽）；`collections-runtime` `ace_async_port_wait` 在非 Windows 返回 `INVALID` | 补齐 SysV AMD64 / AArch64 回调 trampoline（并扩槽位）及 POSIX `pthread_cond` + `CLOCK_MONOTONIC` 异步等待 |
 | **`L-04`** | P2 | `a2x-rust/src/foreign_bridge.rs` 与 `a2x-c/src/{lower_coll,lower_rt}.rs` 仍拒收 `ResKind::GeneralCallback` | 在 `A2R`/`A2C` 实现通用同步/可存储闭包桥，对齐 `AV`/`AC` |
