@@ -4770,6 +4770,14 @@ struct Engine<'a> {
     /// the only place an operator method may be declared.
     ext_depth: u32,
     allow_handler_return_value: bool,
+    #[cfg(any(feature = "autoparser-frontend", feature = "autoparser-shadow-diff"))]
+    wave1_kinds: ace_frontend_autoparser::Wave1Kinds,
+}
+
+#[cfg(any(feature = "autoparser-frontend", feature = "autoparser-shadow-diff"))]
+fn is_console_reserved_name(name: &str) -> bool {
+    crate::source::console::is_reserved_name(name)
+        || crate::source::platform_io::is_reserved_name(name)
 }
 
 fn first_leaf_span(cx: &Cx, node: u32) -> Span {
@@ -5695,6 +5703,24 @@ impl<'a> Engine<'a> {
             global_item: None,
             ext_depth: 0,
             allow_handler_return_value: false,
+            #[cfg(any(feature = "autoparser-frontend", feature = "autoparser-shadow-diff"))]
+            wave1_kinds: ace_frontend_autoparser::Wave1Kinds::from_program(p),
+        }
+    }
+
+    #[cfg(any(feature = "autoparser-frontend", feature = "autoparser-shadow-diff"))]
+    fn make_wave1_cx(&self) -> ace_frontend_autoparser::Wave1Cx<'_> {
+        ace_frontend_autoparser::Wave1Cx {
+            p: self.cx.p,
+            tree: self.cx.tree,
+            snap: self.cx.snap,
+            k: &self.wave1_kinds,
+            profile: self.cx.profile,
+            ty_params: &self.cx.ty_params,
+            age_face: self.cx.age_face,
+            instances_face: self.cx.instances_face,
+            is_console_reserved: &is_console_reserved_name,
+            diags: Vec::new(),
         }
     }
 
@@ -9720,6 +9746,91 @@ impl<'a> Engine<'a> {
     /// PLAN-1080（D-05）：`fn name(params) ret;` 原型臂投影——签名先行、无
     /// 体。`proto=true` + 空体 FnItem；补全遍负责与同签名实体合一并移除。
     fn run_fn_proto(&mut self, node: u32, owner: Option<Ident>, receiver: Receiver) -> FnItem {
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            let p = self.cx.p;
+            let tree = self.cx.tree;
+            let snap = self.cx.snap;
+            let k = self.wave1_kinds.clone();
+            let profile = self.cx.profile;
+            let ty_params = self.cx.ty_params.clone();
+            let age_face = self.cx.age_face;
+            let instances_face = self.cx.instances_face;
+            let mut w1 = ace_frontend_autoparser::Wave1Cx {
+                p,
+                tree,
+                snap,
+                k: &k,
+                profile,
+                ty_params: &ty_params,
+                age_face,
+                instances_face,
+                is_console_reserved: &is_console_reserved_name,
+                diags: Vec::new(),
+            };
+            let mut expr_cb = |expr_node: u32, diags: &mut Vec<(u64, Diagnostic)>| {
+                let before = self.cx.diags.len();
+                let e = self.project_expr_sync(expr_node);
+                diags.extend(self.cx.diags.drain(before..));
+                e
+            };
+            let ap = ace_frontend_autoparser::wave1::decls::project_fn_proto(
+                &mut w1,
+                node,
+                owner,
+                receiver,
+                &mut expr_cb,
+            );
+            let diags = w1.diags;
+            self.cx.diags.extend(diags);
+            return ap;
+        }
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let diag_start = self.cx.diags.len();
+            let hw = self.run_fn_proto_hw(node, owner.clone(), receiver);
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let mut w1 = self.make_wave1_cx();
+                // Replay memoized default expressions from hw params without re-running side effects.
+                let mut param_idx = 0usize;
+                let mut expr_cb = |_expr_node: u32, _diags: &mut Vec<(u64, Diagnostic)>| {
+                    while param_idx < hw.params.len() {
+                        let slot = &hw.params[param_idx].default;
+                        param_idx += 1;
+                        if let Some(e) = slot {
+                            return (**e).clone();
+                        }
+                    }
+                    panic!("autoparser-shadow-diff mismatch [wave1/run_fn_proto]: unexpected default expr");
+                };
+                let ap = ace_frontend_autoparser::wave1::decls::project_fn_proto(
+                    &mut w1,
+                    node,
+                    owner,
+                    receiver,
+                    &mut expr_cb,
+                );
+                if let Err(m) =
+                    ace_frontend_autoparser::shadow_diff::compare_fn_proto("run_fn_proto", &hw, &ap)
+                {
+                    panic!("{m}");
+                }
+                if let Err(m) = ace_frontend_autoparser::shadow_diff::compare_diag_slice(
+                    "run_fn_proto",
+                    &self.cx.diags[diag_start..],
+                    &w1.diags,
+                ) {
+                    panic!("{m}");
+                }
+            }
+            let _ = diag_start;
+            hw
+        }
+    }
+
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+    fn run_fn_proto_hw(&mut self, node: u32, owner: Option<Ident>, receiver: Receiver) -> FnItem {
         let name_leaf = self.cx.field_child(node, "name").expect("proto fn name");
         let name = ident_of(&mut self.cx, name_leaf);
         self.refuse_reserved_operator_name(&name);
@@ -9771,6 +9882,36 @@ impl<'a> Engine<'a> {
     /// prototypes — refuses the same names here, so no route can claim a
     /// reserved name and then bind as an operator slot.
     fn refuse_reserved_operator_name(&mut self, id: &Ident) {
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            let mut w1 = self.make_wave1_cx();
+            ace_frontend_autoparser::wave1::decls::refuse_reserved_operator_name(&mut w1, id);
+            let diags = w1.diags;
+            self.cx.diags.extend(diags);
+            return;
+        }
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let diag_start = self.cx.diags.len();
+            self.refuse_reserved_operator_name_hw(id);
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let mut w1 = self.make_wave1_cx();
+                ace_frontend_autoparser::wave1::decls::refuse_reserved_operator_name(&mut w1, id);
+                if let Err(m) = ace_frontend_autoparser::shadow_diff::compare_diag_slice(
+                    "refuse_reserved_operator_name",
+                    &self.cx.diags[diag_start..],
+                    &w1.diags,
+                ) {
+                    panic!("{m}");
+                }
+            }
+            let _ = diag_start;
+        }
+    }
+
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+    fn refuse_reserved_operator_name_hw(&mut self, id: &Ident) {
         if !self.cx.profile.is_auto_language() || !id.name.starts_with("__operator_") {
             return;
         }
@@ -9788,6 +9929,42 @@ impl<'a> Engine<'a> {
     /// PLAN-1136: the name after `fn`. A backtick token names an operator
     /// method; any other symbol between the backticks is a named rejection.
     fn fn_name_of(&mut self, leaf: u32) -> Ident {
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            let mut w1 = self.make_wave1_cx();
+            let ap = ace_frontend_autoparser::wave1::decls::fn_name_of(&mut w1, leaf);
+            let diags = w1.diags;
+            self.cx.diags.extend(diags);
+            return ap;
+        }
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let diag_start = self.cx.diags.len();
+            let hw = self.fn_name_of_hw(leaf);
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let mut w1 = self.make_wave1_cx();
+                let ap = ace_frontend_autoparser::wave1::decls::fn_name_of(&mut w1, leaf);
+                if let Err(m) =
+                    ace_frontend_autoparser::shadow_diff::compare_ident_exact("fn_name_of", &hw, &ap)
+                {
+                    panic!("{m}");
+                }
+                if let Err(m) = ace_frontend_autoparser::shadow_diff::compare_diag_slice(
+                    "fn_name_of",
+                    &self.cx.diags[diag_start..],
+                    &w1.diags,
+                ) {
+                    panic!("{m}");
+                }
+            }
+            let _ = diag_start;
+            hw
+        }
+    }
+
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+    fn fn_name_of_hw(&mut self, leaf: u32) -> Ident {
         if Some(self.cx.tree.kind(leaf)) != self.cx.k.tok_op_name {
             let id = ident_of(&mut self.cx, leaf);
             self.refuse_reserved_operator_name(&id);
@@ -10205,6 +10382,58 @@ impl<'a> Engine<'a> {
 
     fn merge_attribute_params(
         &mut self,
+        declared: Vec<TypeParamDecl>,
+        attribute_params: Vec<TypeParamDecl>,
+    ) -> Vec<TypeParamDecl> {
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            let mut w1 = self.make_wave1_cx();
+            let ap = ace_frontend_autoparser::wave1::decls::merge_attribute_params(
+                &mut w1,
+                declared,
+                attribute_params,
+            );
+            let diags = w1.diags;
+            self.cx.diags.extend(diags);
+            return ap;
+        }
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let diag_start = self.cx.diags.len();
+            #[cfg(feature = "autoparser-shadow-diff")]
+            let (declared_copy, attr_copy) = (declared.clone(), attribute_params.clone());
+            let hw = self.merge_attribute_params_hw(declared, attribute_params);
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let mut w1 = self.make_wave1_cx();
+                let ap = ace_frontend_autoparser::wave1::decls::merge_attribute_params(
+                    &mut w1,
+                    declared_copy,
+                    attr_copy,
+                );
+                if let Err(m) = ace_frontend_autoparser::shadow_diff::compare_type_param_decls(
+                    "merge_attribute_params",
+                    &hw,
+                    &ap,
+                ) {
+                    panic!("{m}");
+                }
+                if let Err(m) = ace_frontend_autoparser::shadow_diff::compare_diag_slice(
+                    "merge_attribute_params",
+                    &self.cx.diags[diag_start..],
+                    &w1.diags,
+                ) {
+                    panic!("{m}");
+                }
+            }
+            let _ = diag_start;
+            hw
+        }
+    }
+
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+    fn merge_attribute_params_hw(
+        &mut self,
         mut declared: Vec<TypeParamDecl>,
         attribute_params: Vec<TypeParamDecl>,
     ) -> Vec<TypeParamDecl> {
@@ -10418,6 +10647,45 @@ impl<'a> Engine<'a> {
     /// 只有 record/aggregates 面允许 `has`；`const N` 仍具名拒（值参数未在
     /// 本分片实现）。
     fn project_type_param_decls(&mut self, node: Option<u32>) -> Vec<TypeParamDecl> {
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            let mut w1 = self.make_wave1_cx();
+            let ap = ace_frontend_autoparser::wave1::decls::project_type_param_decls(&mut w1, node);
+            let diags = w1.diags;
+            self.cx.diags.extend(diags);
+            return ap;
+        }
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let diag_start = self.cx.diags.len();
+            let hw = self.project_type_param_decls_hw(node);
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let mut w1 = self.make_wave1_cx();
+                let ap =
+                    ace_frontend_autoparser::wave1::decls::project_type_param_decls(&mut w1, node);
+                if let Err(m) = ace_frontend_autoparser::shadow_diff::compare_type_param_decls(
+                    "project_type_param_decls",
+                    &hw,
+                    &ap,
+                ) {
+                    panic!("{m}");
+                }
+                if let Err(m) = ace_frontend_autoparser::shadow_diff::compare_diag_slice(
+                    "project_type_param_decls",
+                    &self.cx.diags[diag_start..],
+                    &w1.diags,
+                ) {
+                    panic!("{m}");
+                }
+            }
+            let _ = diag_start;
+            hw
+        }
+    }
+
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+    fn project_type_param_decls_hw(&mut self, node: Option<u32>) -> Vec<TypeParamDecl> {
         let mut out = Vec::new();
         let Some(n) = node else { return out };
         let Some(tp_kind) = self.cx.k.type_param else {
@@ -10482,6 +10750,88 @@ impl<'a> Engine<'a> {
     }
 
     fn project_params(&mut self, params_node: Option<u32>) -> Vec<Param> {
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            let p = self.cx.p;
+            let tree = self.cx.tree;
+            let snap = self.cx.snap;
+            let k = self.wave1_kinds.clone();
+            let profile = self.cx.profile;
+            let ty_params = self.cx.ty_params.clone();
+            let age_face = self.cx.age_face;
+            let instances_face = self.cx.instances_face;
+            let mut w1 = ace_frontend_autoparser::Wave1Cx {
+                p,
+                tree,
+                snap,
+                k: &k,
+                profile,
+                ty_params: &ty_params,
+                age_face,
+                instances_face,
+                is_console_reserved: &is_console_reserved_name,
+                diags: Vec::new(),
+            };
+            let mut expr_cb = |expr_node: u32, diags: &mut Vec<(u64, Diagnostic)>| {
+                let before = self.cx.diags.len();
+                let e = self.project_expr_sync(expr_node);
+                diags.extend(self.cx.diags.drain(before..));
+                e
+            };
+            let ap = ace_frontend_autoparser::wave1::decls::project_params(
+                &mut w1,
+                params_node,
+                &mut expr_cb,
+            );
+            let diags = w1.diags;
+            self.cx.diags.extend(diags);
+            return ap;
+        }
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let diag_start = self.cx.diags.len();
+            let hw = self.project_params_hw(params_node);
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let mut w1 = self.make_wave1_cx();
+                let mut param_idx = 0usize;
+                let mut expr_cb = |_expr_node: u32, _diags: &mut Vec<(u64, Diagnostic)>| {
+                    while param_idx < hw.len() {
+                        let slot = &hw[param_idx].default;
+                        param_idx += 1;
+                        if let Some(e) = slot {
+                            return (**e).clone();
+                        }
+                    }
+                    panic!("autoparser-shadow-diff mismatch [wave1/project_params]: unexpected default expr");
+                };
+                let ap = ace_frontend_autoparser::wave1::decls::project_params(
+                    &mut w1,
+                    params_node,
+                    &mut expr_cb,
+                );
+                if let Err(m) = ace_frontend_autoparser::shadow_diff::compare_params(
+                    "project_params",
+                    &hw,
+                    &ap,
+                ) {
+                    panic!("{m}");
+                }
+                if let Err(m) = ace_frontend_autoparser::shadow_diff::compare_diag_slice(
+                    "project_params",
+                    &self.cx.diags[diag_start..],
+                    &w1.diags,
+                ) {
+                    panic!("{m}");
+                }
+            }
+            let _ = diag_start;
+            hw
+        }
+    }
+
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+    fn project_params_hw(&mut self, params_node: Option<u32>) -> Vec<Param> {
         let mut out = Vec::new();
         let Some(pn) = params_node else { return out };
         let direct = collect_seq(&self.cx, pn, self.cx.k.param, "param-tail");
@@ -10582,6 +10932,54 @@ impl<'a> Engine<'a> {
     }
 
     fn classify_word_at(
+        &mut self,
+        node: u32,
+        ret_pos: bool,
+        param_pos: bool,
+        stored: bool,
+    ) -> TypeAnn {
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            let mut w1 = self.make_wave1_cx();
+            let ap = ace_frontend_autoparser::wave1::types::project_type_word_at(
+                &mut w1, node, ret_pos, param_pos, stored,
+            );
+            let diags = w1.diags;
+            self.cx.diags.extend(diags);
+            return ap;
+        }
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let diag_start = self.cx.diags.len();
+            let hw = self.classify_word_at_hw(node, ret_pos, param_pos, stored);
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let mut w1 = self.make_wave1_cx();
+                let ap = ace_frontend_autoparser::wave1::types::project_type_word_at(
+                    &mut w1, node, ret_pos, param_pos, stored,
+                );
+                if let Err(m) = ace_frontend_autoparser::shadow_diff::compare_type_ann(
+                    "classify_word_at",
+                    &hw,
+                    &ap,
+                ) {
+                    panic!("{m}");
+                }
+                if let Err(m) = ace_frontend_autoparser::shadow_diff::compare_diag_slice(
+                    "classify_word_at",
+                    &self.cx.diags[diag_start..],
+                    &w1.diags,
+                ) {
+                    panic!("{m}");
+                }
+            }
+            let _ = diag_start;
+            hw
+        }
+    }
+
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+    fn classify_word_at_hw(
         &mut self,
         node: u32,
         ret_pos: bool,
@@ -11890,6 +12288,7 @@ impl<'a> Engine<'a> {
     }
 
     /// PLAN-965 (M2-A): `~Iter<T>` generator stream type -> `TypeRef::Stream`.
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
     fn project_tilde_ty(&mut self, node: u32) -> TypeAnn {
         if let Some(inner) = self.cx.field_child(node, "inner") {
             let span = self.cx.span_of(node);
@@ -11932,6 +12331,7 @@ impl<'a> Engine<'a> {
     }
 
     /// PLAN-965 (M2-A): `!T` error type sugar -> `TypeRef::ResultBang`.
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
     fn project_err_ty(&mut self, node: u32) -> TypeAnn {
         let inner = match self.cx.field_child(node, "inner") {
             Some(i) => self.classify_storage_word(i),
@@ -11945,6 +12345,44 @@ impl<'a> Engine<'a> {
 
     /// PLAN-928（T-03）：类型实参（词/嵌套泛型/可选糖）。
     fn classify_ty_arg(&mut self, n: u32) -> TypeAnn {
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            let mut w1 = self.make_wave1_cx();
+            let ap = ace_frontend_autoparser::wave1::types::project_type_arg(&mut w1, n);
+            let diags = w1.diags;
+            self.cx.diags.extend(diags);
+            return ap;
+        }
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let diag_start = self.cx.diags.len();
+            let hw = self.classify_ty_arg_hw(n);
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let mut w1 = self.make_wave1_cx();
+                let ap = ace_frontend_autoparser::wave1::types::project_type_arg(&mut w1, n);
+                if let Err(m) = ace_frontend_autoparser::shadow_diff::compare_type_ann(
+                    "classify_ty_arg",
+                    &hw,
+                    &ap,
+                ) {
+                    panic!("{m}");
+                }
+                if let Err(m) = ace_frontend_autoparser::shadow_diff::compare_diag_slice(
+                    "classify_ty_arg",
+                    &self.cx.diags[diag_start..],
+                    &w1.diags,
+                ) {
+                    panic!("{m}");
+                }
+            }
+            let _ = diag_start;
+            hw
+        }
+    }
+
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+    fn classify_ty_arg_hw(&mut self, n: u32) -> TypeAnn {
         if let Some(g) = self.cx.field_child(n, "generic") {
             return self.project_generic_ty(g);
         }
@@ -11956,6 +12394,7 @@ impl<'a> Engine<'a> {
 
     /// PLAN-928：函数类型 `fn(T0, ...) [->] R`（嵌套允许；`->` 缺席 = K 语料
     /// 相邻结果拼写兼容形）。参数/结果经 classify_word（其 fn 分支承载嵌套）。
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
     fn project_fn_type(&mut self, node: u32) -> TypeAnn {
         let span = self.cx.span_of(node);
         let mut params = Vec::new();
@@ -12121,13 +12560,74 @@ impl<'a> Engine<'a> {
     /// PLAN-963（T-03）：`type Name = T` → 投影侧别名声明（不进 AST）。
     /// 目标按普通类型位置投影（`ann-ty`），展开由 `expand_type_aliases` 做。
     fn is_type_alias(&mut self, node: u32) -> bool {
-        self.cx
-            .field_child(node, "tail")
-            .and_then(|t| self.cx.field_child(t, "alias"))
-            .is_some()
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            let w1 = self.make_wave1_cx();
+            return ace_frontend_autoparser::wave1::decls::is_type_alias(&w1, node);
+        }
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let hw = self
+                .cx
+                .field_child(node, "tail")
+                .and_then(|t| self.cx.field_child(t, "alias"))
+                .is_some();
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let w1 = self.make_wave1_cx();
+                let ap = ace_frontend_autoparser::wave1::decls::is_type_alias(&w1, node);
+                assert_eq!(
+                    hw, ap,
+                    "autoparser-shadow-diff mismatch [wave1/is_type_alias]: hw={hw}, ap={ap}"
+                );
+            }
+            hw
+        }
     }
 
     fn run_type_alias_item(&mut self, node: u32) -> TypeAliasDecl {
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            let mut w1 = self.make_wave1_cx();
+            let (name, target) =
+                ace_frontend_autoparser::wave1::decls::project_type_alias(&mut w1, node);
+            let diags = w1.diags;
+            self.cx.diags.extend(diags);
+            return TypeAliasDecl { name, target };
+        }
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let diag_start = self.cx.diags.len();
+            let hw = self.run_type_alias_item_hw(node);
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let mut w1 = self.make_wave1_cx();
+                let (ap_name, ap_target) =
+                    ace_frontend_autoparser::wave1::decls::project_type_alias(&mut w1, node);
+                if let Err(m) = ace_frontend_autoparser::shadow_diff::compare_type_alias(
+                    "run_type_alias_item",
+                    &hw.name,
+                    &hw.target,
+                    &ap_name,
+                    &ap_target,
+                ) {
+                    panic!("{m}");
+                }
+                if let Err(m) = ace_frontend_autoparser::shadow_diff::compare_diag_slice(
+                    "run_type_alias_item",
+                    &self.cx.diags[diag_start..],
+                    &w1.diags,
+                ) {
+                    panic!("{m}");
+                }
+            }
+            let _ = diag_start;
+            hw
+        }
+    }
+
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+    fn run_type_alias_item_hw(&mut self, node: u32) -> TypeAliasDecl {
         let name_leaf = self.cx.field_child(node, "name").expect("alias name");
         let name = ident_of(&mut self.cx, name_leaf);
         let target_node = self
@@ -12300,6 +12800,44 @@ impl<'a> Engine<'a> {
 
     /// PLAN-963（T-03）：`as A, B` 遵从列表（书写序；空=无遵从声明）。
     fn project_specs(&mut self, node: Option<u32>) -> Vec<ConformRef> {
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            let mut w1 = self.make_wave1_cx();
+            let ap = ace_frontend_autoparser::wave1::decls::project_specs(&mut w1, node);
+            let diags = w1.diags;
+            self.cx.diags.extend(diags);
+            return ap;
+        }
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let diag_start = self.cx.diags.len();
+            let hw = self.project_specs_hw(node);
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let mut w1 = self.make_wave1_cx();
+                let ap = ace_frontend_autoparser::wave1::decls::project_specs(&mut w1, node);
+                if let Err(m) = ace_frontend_autoparser::shadow_diff::compare_conform_refs(
+                    "project_specs",
+                    &hw,
+                    &ap,
+                ) {
+                    panic!("{m}");
+                }
+                if let Err(m) = ace_frontend_autoparser::shadow_diff::compare_diag_slice(
+                    "project_specs",
+                    &self.cx.diags[diag_start..],
+                    &w1.diags,
+                ) {
+                    panic!("{m}");
+                }
+            }
+            let _ = diag_start;
+            hw
+        }
+    }
+
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+    fn project_specs_hw(&mut self, node: Option<u32>) -> Vec<ConformRef> {
         let mut out = Vec::new();
         let Some(n) = node else { return out };
         if let Some(head) = self.cx.field_child(n, "head") {
@@ -12317,6 +12855,7 @@ impl<'a> Engine<'a> {
     }
 
     /// PLAN-963（T-03/T-05）：一条 `as S` / `as S<int>` / `as S<int, Item=str>`。
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
     fn project_conform_ref(&mut self, node: u32) -> ConformRef {
         let spec_node = self.cx.field_child(node, "spec").expect("spec name");
         let name = ident_of(&mut self.cx, spec_node);
@@ -17090,6 +17629,7 @@ fn syntax_diag(msg: &str, span: Span) -> Diagnostic {
     Diagnostic::new(Stage::Text, "source.syntax", msg.to_string(), span)
 }
 
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
 fn unsupported_ty(word: &str, span: Span) -> Diagnostic {
     Diagnostic::new(
         Stage::Text,

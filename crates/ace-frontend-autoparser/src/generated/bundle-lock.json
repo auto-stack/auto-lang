@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "generator_version": "0.1.0",
+  "modules": [
+    {
+      "name": "wave0_pilot",
+      "lang": "rust",
+      "mode": "pilot-decls-host-crate",
+      "out": "wave0_pilot.rs",
+      "source_hash": "3c1ac4c39bfeca44477b5488314ab9e06a2aad1edf4dcfb45cb87d15d722b335",
+      "bytes": 12191
+    },
+    {
+      "name": "wave1_decls",
+      "lang": "rust",
+      "mode": "host-crate-wave1",
+      "out": "wave1_decls.rs",
+      "source_hash": "7b2947d5951beb7fba81fbae5a73ff9614d005afe30f6cce78842d1e62598036",
+      "bytes": 6521
+    }
+  ]
+}

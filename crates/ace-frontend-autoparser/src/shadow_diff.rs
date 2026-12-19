@@ -6,7 +6,7 @@
 
 use std::fmt;
 
-use ace_source_ast::ast::{Ident, Item};
+use ace_source_ast::ast::{ConformRef, FnItem, Ident, Item, Param, TypeAnn, TypeParamDecl};
 use ace_source_ast::diag::{Diagnostic, Span};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,6 +43,306 @@ fn mismatch(
         handwritten: handwritten.into(),
         autoparser: autoparser.into(),
     }
+}
+
+fn w1_mismatch(
+    context: &'static str,
+    field: &'static str,
+    handwritten: impl Into<String>,
+    autoparser: impl Into<String>,
+) -> ShadowDiffMismatch {
+    ShadowDiffMismatch {
+        wave: "wave1",
+        context,
+        field,
+        handwritten: handwritten.into(),
+        autoparser: autoparser.into(),
+    }
+}
+
+/// Strictly compare ordered `(pos, Diagnostic)` slices including `surface`.
+pub fn compare_diag_slice(
+    context: &'static str,
+    hw: &[(u64, Diagnostic)],
+    ap: &[(u64, Diagnostic)],
+) -> Result<(), ShadowDiffMismatch> {
+    if hw.len() != ap.len() {
+        return Err(w1_mismatch(
+            context,
+            "diag.len",
+            hw.len().to_string(),
+            ap.len().to_string(),
+        ));
+    }
+    for (i, ((hp, hd), (ap_pos, ad))) in hw.iter().zip(ap.iter()).enumerate() {
+        if hp != ap_pos {
+            return Err(w1_mismatch(
+                context,
+                "diag.pos",
+                format!("#{i}:{hp}"),
+                format!("#{i}:{ap_pos}"),
+            ));
+        }
+        compare_diag_4tuple(context, hd, ad).map_err(|mut m| {
+            m.wave = "wave1";
+            m
+        })?;
+        if hd.surface != ad.surface {
+            return Err(w1_mismatch(
+                context,
+                "diag.surface",
+                format!("{:?}", hd.surface),
+                format!("{:?}", ad.surface),
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub fn compare_ident_exact(
+    context: &'static str,
+    hw: &Ident,
+    ap: &Ident,
+) -> Result<(), ShadowDiffMismatch> {
+    if hw != ap {
+        return Err(w1_mismatch(
+            context,
+            "ident",
+            format!("{hw:?}"),
+            format!("{ap:?}"),
+        ));
+    }
+    Ok(())
+}
+
+pub fn compare_type_ann(
+    context: &'static str,
+    hw: &TypeAnn,
+    ap: &TypeAnn,
+) -> Result<(), ShadowDiffMismatch> {
+    if hw != ap {
+        return Err(w1_mismatch(
+            context,
+            "type_ann",
+            format!("{hw:?}"),
+            format!("{ap:?}"),
+        ));
+    }
+    Ok(())
+}
+
+pub fn compare_type_param_decls(
+    context: &'static str,
+    hw: &[TypeParamDecl],
+    ap: &[TypeParamDecl],
+) -> Result<(), ShadowDiffMismatch> {
+    if hw.len() != ap.len() {
+        return Err(w1_mismatch(
+            context,
+            "type_params.len",
+            hw.len().to_string(),
+            ap.len().to_string(),
+        ));
+    }
+    for (h, a) in hw.iter().zip(ap.iter()) {
+        if h.name != a.name {
+            return Err(w1_mismatch(
+                context,
+                "type_param.name",
+                format!("{:?}", h.name),
+                format!("{:?}", a.name),
+            ));
+        }
+        if h.bound != a.bound {
+            return Err(w1_mismatch(
+                context,
+                "type_param.bound",
+                format!("{:?}", h.bound),
+                format!("{:?}", a.bound),
+            ));
+        }
+        if h.kind != a.kind {
+            return Err(w1_mismatch(
+                context,
+                "type_param.kind",
+                format!("{:?}", h.kind),
+                format!("{:?}", a.kind),
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub fn compare_conform_refs(
+    context: &'static str,
+    hw: &[ConformRef],
+    ap: &[ConformRef],
+) -> Result<(), ShadowDiffMismatch> {
+    if hw.len() != ap.len() {
+        return Err(w1_mismatch(
+            context,
+            "conform.len",
+            hw.len().to_string(),
+            ap.len().to_string(),
+        ));
+    }
+    for (h, a) in hw.iter().zip(ap.iter()) {
+        if h.name != a.name {
+            return Err(w1_mismatch(
+                context,
+                "conform.name",
+                format!("{:?}", h.name),
+                format!("{:?}", a.name),
+            ));
+        }
+        if h.args != a.args {
+            return Err(w1_mismatch(
+                context,
+                "conform.args",
+                format!("{:?}", h.args),
+                format!("{:?}", a.args),
+            ));
+        }
+        if h.assoc != a.assoc {
+            return Err(w1_mismatch(
+                context,
+                "conform.assoc",
+                format!("{:?}", h.assoc),
+                format!("{:?}", a.assoc),
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub fn compare_type_alias(
+    context: &'static str,
+    hw_name: &Ident,
+    hw_target: &TypeAnn,
+    ap_name: &Ident,
+    ap_target: &TypeAnn,
+) -> Result<(), ShadowDiffMismatch> {
+    if hw_name != ap_name {
+        return Err(w1_mismatch(
+            context,
+            "alias.name",
+            format!("{hw_name:?}"),
+            format!("{ap_name:?}"),
+        ));
+    }
+    compare_type_ann(context, hw_target, ap_target)
+}
+
+pub fn compare_params(
+    context: &'static str,
+    hw: &[Param],
+    ap: &[Param],
+) -> Result<(), ShadowDiffMismatch> {
+    if hw.len() != ap.len() {
+        return Err(w1_mismatch(
+            context,
+            "params.len",
+            hw.len().to_string(),
+            ap.len().to_string(),
+        ));
+    }
+    for (h, a) in hw.iter().zip(ap.iter()) {
+        if h.name != a.name {
+            return Err(w1_mismatch(
+                context,
+                "param.name",
+                format!("{:?}", h.name),
+                format!("{:?}", a.name),
+            ));
+        }
+        if h.ty != a.ty {
+            return Err(w1_mismatch(
+                context,
+                "param.ty",
+                format!("{:?}", h.ty),
+                format!("{:?}", a.ty),
+            ));
+        }
+        if h.mode != a.mode {
+            return Err(w1_mismatch(
+                context,
+                "param.mode",
+                format!("{:?}", h.mode),
+                format!("{:?}", a.mode),
+            ));
+        }
+        let hd = format!("{:?}", h.default);
+        let ad = format!("{:?}", a.default);
+        if hd != ad {
+            return Err(w1_mismatch(context, "param.default", hd, ad));
+        }
+        if h.span != a.span {
+            return Err(w1_mismatch(
+                context,
+                "param.span",
+                format!("{:?}", h.span),
+                format!("{:?}", a.span),
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub fn compare_fn_proto(
+    context: &'static str,
+    hw: &FnItem,
+    ap: &FnItem,
+) -> Result<(), ShadowDiffMismatch> {
+    if hw.name != ap.name {
+        return Err(w1_mismatch(
+            context,
+            "fn_proto.name",
+            format!("{:?}", hw.name),
+            format!("{:?}", ap.name),
+        ));
+    }
+    compare_params(context, &hw.params, &ap.params)?;
+    if hw.ret != ap.ret {
+        return Err(w1_mismatch(
+            context,
+            "fn_proto.ret",
+            format!("{:?}", hw.ret),
+            format!("{:?}", ap.ret),
+        ));
+    }
+    if hw.proto != ap.proto {
+        return Err(w1_mismatch(
+            context,
+            "fn_proto.proto",
+            hw.proto.to_string(),
+            ap.proto.to_string(),
+        ));
+    }
+    if hw.receiver != ap.receiver {
+        return Err(w1_mismatch(
+            context,
+            "fn_proto.receiver",
+            format!("{:?}", hw.receiver),
+            format!("{:?}", ap.receiver),
+        ));
+    }
+    if hw.owner != ap.owner {
+        return Err(w1_mismatch(
+            context,
+            "fn_proto.owner",
+            format!("{:?}", hw.owner),
+            format!("{:?}", ap.owner),
+        ));
+    }
+    if hw.span != ap.span {
+        return Err(w1_mismatch(
+            context,
+            "fn_proto.span",
+            format!("{:?}", hw.span),
+            format!("{:?}", ap.span),
+        ));
+    }
+    Ok(())
 }
 
 /// Strictly compare the diagnostic 4-tuple (`stage`, `code`, `span`, `message`).
@@ -354,6 +654,110 @@ mod tests {
                 .unwrap_err()
                 .field,
             "pragma.presence"
+        );
+    }
+
+    #[test]
+    fn wave1_comparators_detect_every_tamper() {
+        use ace_source_ast::ast::{Block, ParamMode, Receiver, TypeParamKind, TypeRef, TypeWord};
+        use ace_source_ast::diag::SurfaceFact;
+
+        let sp = Span { start: 0, end: 3 };
+        let d1 = Diagnostic::new(Stage::Text, "source.unsupported", "m", sp)
+            .tagged(SurfaceFact::ProfileSurface);
+        let d2 = Diagnostic::new(Stage::Text, "source.unsupported", "m", sp);
+        assert!(compare_diag_slice("t", &[(0, d1.clone())], &[(0, d1.clone())]).is_ok());
+        assert_eq!(
+            compare_diag_slice("t", &[(0, d1.clone())], &[(1, d1.clone())])
+                .unwrap_err()
+                .field,
+            "diag.pos"
+        );
+        assert_eq!(
+            compare_diag_slice("t", &[(0, d1)], &[(0, d2)])
+                .unwrap_err()
+                .field,
+            "diag.surface"
+        );
+
+        let ty_int = TypeAnn {
+            kind: TypeRef::Builtin(TypeWord::Int),
+            span: sp,
+        };
+        let ty_bool = TypeAnn {
+            kind: TypeRef::Builtin(TypeWord::Bool),
+            span: sp,
+        };
+        assert!(compare_type_ann("ty", &ty_int, &ty_int).is_ok());
+        assert_eq!(
+            compare_type_ann("ty", &ty_int, &ty_bool)
+                .unwrap_err()
+                .field,
+            "type_ann"
+        );
+
+        let tp_a = TypeParamDecl {
+            name: Ident { name: "T".into(), span: sp },
+            bound: Some(Ident { name: "S".into(), span: sp }),
+            kind: TypeParamKind::Type,
+        };
+        let mut tp_b = tp_a.clone();
+        tp_b.bound = None;
+        assert_eq!(
+            compare_type_param_decls("tp", &[tp_a], &[tp_b])
+                .unwrap_err()
+                .field,
+            "type_param.bound"
+        );
+
+        let cr_a = ConformRef {
+            name: Ident { name: "Spec".into(), span: sp },
+            args: vec![ty_int.clone()],
+            assoc: vec![(Ident { name: "Item".into(), span: sp }, ty_int.clone())],
+        };
+        let mut cr_b = cr_a.clone();
+        cr_b.assoc.clear();
+        assert_eq!(
+            compare_conform_refs("cr", &[cr_a], &[cr_b])
+                .unwrap_err()
+                .field,
+            "conform.assoc"
+        );
+
+        let p_a = Param {
+            span: sp,
+            name: Ident { name: "x".into(), span: sp },
+            ty: ty_int.clone(),
+            mode: ParamMode::Default,
+            default: None,
+        };
+        let mut p_b = p_a.clone();
+        p_b.mode = ParamMode::Mut;
+        assert_eq!(
+            compare_params("p", &[p_a.clone()], &[p_b])
+                .unwrap_err()
+                .field,
+            "param.mode"
+        );
+
+        let fn_a = FnItem {
+            name: Ident { name: "f".into(), span: sp },
+            type_params: vec![],
+            params: vec![p_a],
+            ret: ty_int,
+            body: Block { stmts: vec![], span: sp },
+            span: sp,
+            receiver: Receiver::Free,
+            owner: None,
+            script: false,
+            proto: true,
+            test_attribute: None,
+        };
+        let mut fn_b = fn_a.clone();
+        fn_b.ret = ty_bool;
+        assert_eq!(
+            compare_fn_proto("fp", &fn_a, &fn_b).unwrap_err().field,
+            "fn_proto.ret"
         );
     }
 }

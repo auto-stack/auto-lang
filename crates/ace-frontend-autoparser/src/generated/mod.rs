@@ -3,3 +3,5 @@
 
 #[path = "wave0_pilot.rs"]
 pub mod wave0_pilot;
+#[path = "wave1_decls.rs"]
+pub mod wave1_decls;

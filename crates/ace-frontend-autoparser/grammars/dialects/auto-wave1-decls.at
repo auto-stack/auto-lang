@@ -1,0 +1,20 @@
+dialect(
+    version: 2,
+    grammar: "auto-source/auto+auto-file-mode",
+    profile: "auto",
+    overlay: true,
+    entry: "main",
+    default-type: "int",
+    implicit-var-on-assign: false
+) {
+    wave1-decls {
+        type-alias(rule: "type-item", name: "name", type-field: "alias")
+        spec-decl(rule: "spec-item", name: "name", method-rule: "spec-member")
+        ext-decl(rule: "ext-item", target: "ty")
+        decl-attr(rule: "declaration-attribute", targets: ["fn", "type", "enum", "task"])
+    }
+    diag-rules {
+        diag(on-rule: "spec-item", stage: "text", code: "wave1.spec.syntax", message: "invalid spec declaration")
+        diag(on-rule: "ext-item", stage: "text", code: "wave1.ext.syntax", message: "invalid ext declaration")
+    }
+}

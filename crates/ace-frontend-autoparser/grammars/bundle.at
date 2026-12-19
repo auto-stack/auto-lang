@@ -10,4 +10,16 @@ codegen-bundle(version: 1) {
         ast-crate: "ace_source_ast",
         out: "wave0_pilot.rs"
     )
+    module(
+        name: "wave1_decls",
+        grammar: "../../../grammars/auto-source.at",
+        overlays: ["../../../grammars/overlays/auto-file-mode.at"],
+        profile: "auto",
+        dialect: "dialects/auto-wave1-decls.at",
+        lang: "rust",
+        target: "host-crate",
+        ast-crate: "ace_source_ast",
+        shadow-diff: true,
+        out: "wave1_decls.rs"
+    )
 }
