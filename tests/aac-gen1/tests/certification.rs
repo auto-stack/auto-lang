@@ -468,20 +468,31 @@ fn cert_valid_chain_with_metadata_only_differences_yields_unsigned_candidate() {
         "work-stage gate must produce UnsignedCandidate, got {outcome:?}"
     );
 
-    // Also prove bounded normalization succeeds on the REAL host PE32+ test executable
-    // when COFF TimeDateStamp is mutated in memory.
-    let self_pe =
-        std::fs::read(std::env::current_exe().expect("current_exe")).expect("read self PE");
-    let pe_off = u32::from_le_bytes(self_pe[0x3C..0x40].try_into().unwrap()) as usize;
-    let mut mutated_ts = self_pe.clone();
-    mutated_ts[pe_off + 8..pe_off + 12].copy_from_slice(&0x12345678u32.to_le_bytes());
-    let n1 = normalize_pe_for_determinism(&self_pe).expect("normalize real PE");
-    let n2 = normalize_pe_for_determinism(&mutated_ts)
-        .expect("normalize real PE with mutated timestamp");
-    assert_eq!(n1.normalized_blake3, n2.normalized_blake3);
-    assert!(n1.fields.coff_timestamp);
-    assert!(n1.fields.debug_timestamps >= 1);
-
+    #[cfg(windows)]
+    {
+        // Also prove bounded normalization succeeds on the REAL host PE32+ test executable
+        // when COFF TimeDateStamp is mutated in memory.
+        let self_pe =
+            std::fs::read(std::env::current_exe().expect("current_exe")).expect("read self PE");
+        let pe_off = u32::from_le_bytes(self_pe[0x3C..0x40].try_into().unwrap()) as usize;
+        let mut mutated_ts = self_pe.clone();
+        mutated_ts[pe_off + 8..pe_off + 12].copy_from_slice(&0x12345678u32.to_le_bytes());
+        let n1 = normalize_pe_for_determinism(&self_pe).expect("normalize real PE");
+        let n2 = normalize_pe_for_determinism(&mutated_ts)
+            .expect("normalize real PE with mutated timestamp");
+        assert_eq!(n1.normalized_blake3, n2.normalized_blake3);
+        assert!(n1.fields.coff_timestamp);
+        assert!(n1.fields.debug_timestamps >= 1);
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let elf = std::fs::read(std::env::current_exe().unwrap()).unwrap();
+        assert_eq!(&elf[..4], b"\x7fELF");
+        assert_eq!(
+            normalize_pe_for_determinism(&elf).unwrap_err(),
+            "not an MZ executable"
+        );
+    }
     assert!(started.elapsed().as_secs_f64() <= 10.0);
 }
 
@@ -1147,7 +1158,10 @@ fn cert_t07_cs_per_module_ledger_and_controls() {
     // 2. Missing CS ledger is refused as cert.ledger-missing.
     let mut missing = bundle.clone();
     missing.gen2.as_mut().unwrap().cs_receipt.ledger = None;
-    assert_eq!(evaluate_bundle(&missing).unwrap_err().code, "cert.ledger-missing");
+    assert_eq!(
+        evaluate_bundle(&missing).unwrap_err().code,
+        "cert.ledger-missing"
+    );
 
     // 3. Dropped CS module is refused as cert.cs-incomplete.
     let mut dropped = bundle.clone();
@@ -1156,20 +1170,29 @@ fn cert_t07_cs_per_module_ledger_and_controls() {
     ledger.rows.pop();
     ledger.rows_total = 1;
     g2.cs_receipt.passed_rows = 1;
-    assert_eq!(evaluate_bundle(&dropped).unwrap_err().code, "cert.cs-incomplete");
+    assert_eq!(
+        evaluate_bundle(&dropped).unwrap_err().code,
+        "cert.cs-incomplete"
+    );
 
     // 4. Duplicate CS module row is refused as cert.duplicate-row.
     let mut dup = bundle.clone();
     let g2 = dup.gen2.as_mut().unwrap();
     let ledger = g2.cs_receipt.ledger.as_mut().unwrap();
     ledger.rows[1] = ledger.rows[0].clone();
-    assert_eq!(evaluate_bundle(&dup).unwrap_err().code, "cert.duplicate-row");
+    assert_eq!(
+        evaluate_bundle(&dup).unwrap_err().code,
+        "cert.duplicate-row"
+    );
 
     // 5. Drifted source_sha256 is refused as cert.source-mismatch.
     let mut drifted = bundle.clone();
     let g2 = drifted.gen2.as_mut().unwrap();
     g2.cs_receipt.ledger.as_mut().unwrap().rows[0].source_sha256 = "wrong-src".into();
-    assert_eq!(evaluate_bundle(&drifted).unwrap_err().code, "cert.source-mismatch");
+    assert_eq!(
+        evaluate_bundle(&drifted).unwrap_err().code,
+        "cert.source-mismatch"
+    );
 
     // 6. Wrong generation in CS ledger is refused as cert.stale-generation-report.
     let mut stale = bundle.clone();

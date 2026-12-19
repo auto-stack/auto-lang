@@ -37,6 +37,21 @@ pub const SPARK: bool = cfg!(all(
     target_arch = "aarch64",
     target_env = "gnu"
 ));
+/// The compiler, worker and bridge are Linux host tools, distinct from the
+/// static program checked at link/launch. Bind the machine before trusting
+/// even a matching manifest. Loader and dependencies are audited at preparation.
+pub fn host_tool_digest(bytes: &[u8]) -> Result<blake3::Hash, String> {
+    if SPARK
+        && (bytes.len() < 64
+            || &bytes[..7] != b"\x7fELF\x02\x01\x01"
+            || !matches!(u16::from_le_bytes([bytes[16], bytes[17]]), 2 | 3)
+            || bytes[18..20] != 183u16.to_le_bytes())
+    {
+        return Err("expected an ARM64 Linux ELF host executable".into());
+    }
+    Ok(blake3::hash(bytes))
+}
+
 pub const GEN1_EXE: &str = "aac1053-gen1.exe";
 pub const DRIVER_MANIFEST: &str = "driver.manifest";
 pub const GEN1_MAIN_SOURCE: &str = include_str!("../gen1_main.at");
@@ -817,7 +832,7 @@ pub fn prepare_gen1(root: &Path, runtime: &Path) -> Result<PathBuf, Box<dyn std:
             let cmanifest = format!(
                 "{}\n{}\n{}\n{}\nrustc_args={}\n",
                 compile_fingerprint(),
-                blake3::hash(&std::fs::read(&cexe)?),
+                host_tool_digest(&std::fs::read(&cexe)?)?,
                 runtime_identity,
                 tool_id.trim_end(),
                 rustc_args.join(" "),
@@ -827,15 +842,15 @@ pub fn prepare_gen1(root: &Path, runtime: &Path) -> Result<PathBuf, Box<dyn std:
             // The declared machine-backend service, pinned alongside the exes so
             // archive/remap group runners admit the same tool identity.
             let bridge_src = std::env::var_os("ACE_AAC1053_BRIDGE")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute() && p.is_file())
-        .or_else(|| {
-            std::env::current_exe()
-                .ok()
-                .and_then(|p| p.parent().map(|d| d.join(BRIDGE_EXE)))
-                .filter(|p| p.is_file())
-        })
-        .ok_or("set ACE_AAC1053_BRIDGE to the built ace-aac-bridge.exe (or build it in this target dir)")?;
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute() && p.is_file())
+                .or_else(|| {
+                    std::env::current_exe()
+                        .ok()
+                        .and_then(|p| p.parent().map(|d| d.join(BRIDGE_EXE)))
+                        .filter(|p| p.is_file())
+                })
+                .ok_or("set ACE_AAC1053_BRIDGE to the built bridge")?;
             std::fs::copy(&bridge_src, root.join(BRIDGE_EXE))?;
             // The bounded corpus worker is part of the declared tool set: pin its
             // digest too so a parent-side adapter can refuse a substituted or
@@ -855,9 +870,9 @@ pub fn prepare_gen1(root: &Path, runtime: &Path) -> Result<PathBuf, Box<dyn std:
             std::fs::copy(&worker_src, root.join(WORKER_EXE))?;
             let tools_manifest = format!(
                 "ace-aac-bridge\n{}\n{}\ngen1-worker\n{}\n{}",
-                blake3::hash(&std::fs::read(root.join(BRIDGE_EXE))?),
+                host_tool_digest(&std::fs::read(root.join(BRIDGE_EXE))?)?,
                 bridge_src.display(),
-                blake3::hash(&std::fs::read(root.join(WORKER_EXE))?),
+                host_tool_digest(&std::fs::read(root.join(WORKER_EXE))?)?,
                 worker_src.display(),
             );
             std::fs::write(root.join(TOOLS_MANIFEST), tools_manifest)?;
@@ -918,7 +933,7 @@ fn admit_manifest(
     }
     let exe = root.join(executable);
     let bytes = std::fs::read(&exe).map_err(|err| format!("read Gen1 executable: {err}"))?;
-    if fields.next() != Some(blake3::hash(&bytes).to_hex().as_str()) {
+    if fields.next() != Some(host_tool_digest(&bytes)?.to_hex().as_str()) {
         return Err("Gen1 executable digest differs from preparation".into());
     }
     Ok(exe)
@@ -957,7 +972,7 @@ pub fn prepared_worker() -> Result<&'static Path, String> {
             let exe = root.join(WORKER_EXE);
             let bytes =
                 std::fs::read(&exe).map_err(|err| format!("read worker executable: {err}"))?;
-            if fields.next() != Some(blake3::hash(&bytes).to_hex().as_str()) {
+            if fields.next() != Some(host_tool_digest(&bytes)?.to_hex().as_str()) {
                 return Err("worker executable digest differs from preparation".into());
             }
             Ok(exe)
@@ -991,7 +1006,7 @@ pub fn prepared_bridge() -> Result<&'static Path, String> {
             let exe = root.join(BRIDGE_EXE);
             let bytes =
                 std::fs::read(&exe).map_err(|err| format!("read bridge executable: {err}"))?;
-            if fields.next() != Some(blake3::hash(&bytes).to_hex().as_str()) {
+            if fields.next() != Some(host_tool_digest(&bytes)?.to_hex().as_str()) {
                 return Err("bridge executable digest differs from preparation".into());
             }
             Ok(exe)
@@ -1103,7 +1118,7 @@ pub fn prepared_gen1() -> Result<&'static Path, String> {
             let exe = root.join(GEN1_EXE);
             let bytes =
                 std::fs::read(&exe).map_err(|err| format!("read Gen1 executable: {err}"))?;
-            if fields.next() != Some(blake3::hash(&bytes).to_hex().as_str()) {
+            if fields.next() != Some(host_tool_digest(&bytes)?.to_hex().as_str()) {
                 return Err("Gen1 executable digest differs from preparation".into());
             }
             Ok(exe)
