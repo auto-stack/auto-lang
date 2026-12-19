@@ -111,7 +111,8 @@ def prepare_language(row, src, cell, root, tag):
         res = json.loads(command([EXAMPLES / 'ace-linux-ac-lang', '--aarch64'], cell, req)[1])
         if res['status'] != 'ready':
             return res
-        if res['target'] != TARGET or int(res['lang_nonce_hex'], 16) != nonce:
+        if (res['target'] != TARGET or res['abi'] != 'aapcs64/priv-i32-bool-v1'
+                or int(res['lang_nonce_hex'], 16) != nonce):
             raise ValueError(f'wrong AC target or nonce: {res}')
         res['artifact_sha256'] = check_elf(product, static=True)
     else:
@@ -186,7 +187,7 @@ def language(root, mode, cases):
                               '--suite', SUITE.resolve()], root)[1])
     inputs = build_language_inputs(inv)
     write(root / 'inputs.json', inputs)
-    wanted = set(PILOT if mode == 'pilot' else cases)
+    wanted = set(PILOT if mode in ('pilot', 'controls') else cases)
     rows = [(i, row) for i, row in enumerate(inputs['rows']) if not wanted or row['case'] in wanted]
     if not rows or wanted - {r['case'] for _, r in rows}:
         raise ValueError('empty or unknown selection')
@@ -198,6 +199,8 @@ def language(root, mode, cases):
         import sysconfig
         env['PYTHONPATH'] = sysconfig.get_path('purelib')
         env['TORCHINDUCTOR_CACHE_DIR'] = str(root / 'torch')
+    if mode == 'controls':
+        return controls(rows, root, env)
     counts = Counter()
     with (root / 'results.jsonl').open('x') as log:
         for idx, row in rows:
@@ -208,6 +211,35 @@ def language(root, mode, cases):
                 print(idx, row['case'], row['backend'], str(record.get('error') or record.get('mismatches'))[:250], flush=True)
     print(counts)
     return any(key[1] == 'FAIL' for key in counts)
+
+
+def controls(rows, root, env):
+    """Rebuild actual mutants with the old expectation, then restore the originals."""
+    for i, original in rows:
+        row = dict(original)
+        if row['case'] == PILOT[0]:
+            source = row['source_text'].replace('3 * 4', '3 * 5')
+            if source == original['source_text']:
+                raise ValueError('1078 mutation no longer applies')
+            row.update(source_text=source, source_sha256=hashlib.sha256(source.encode()).hexdigest())
+            actual = '17'
+        else:
+            project = row['project']
+            sibling, = project['files']
+            text = sibling['text'].replace('return 42', 'return 43')
+            if text == sibling['text']:
+                raise ValueError('1085 mutation no longer applies')
+            row['project'] = dict(project, files=[dict(sibling, text=text,
+                                                      sha256=hashlib.sha256(text.encode()).hexdigest())])
+            actual = '43'
+        mutant = language_row(row, root, i, env)
+        restored = language_row(original, root, i + len(rows) + 10000, env)
+        write(root / f'{i}.json', dict(mutant=mutant, restored=restored))
+        if (mutant['result'] != 'FAIL' or len(mutant.get('mismatches', [])) != 1
+                or actual not in mutant['mismatches'][0] or restored['result'] != 'PASS'):
+            raise ValueError(f'failed mutation or recovery: {i}')
+        print(i, row['backend'], mutant['mismatches'], 'restored')
+    return False
 
 
 def stdlib(root):
@@ -246,7 +278,7 @@ def stdlib(root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode', choices=['pilot', 'language', 'stdlib'])
+    parser.add_argument('mode', choices=['pilot', 'language', 'controls', 'stdlib'])
     parser.add_argument('--case', action='append', default=[])
     parser.add_argument('--out', type=Path, required=True)
     args = parser.parse_args()
