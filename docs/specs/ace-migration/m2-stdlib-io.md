@@ -13,6 +13,10 @@
 - watch：旧公开 API 无此面（调研记录，无义务）。
 - 旧 `random.rand_int`/`Random`（Plan 250 非凭据 PRNG）不移植——熵面以 `entropy.rand_fill`/`secure_hex` 承接（973 §10 具名裁定）。
 
+### Linux 环境记录和进程参数（PLAN-1406）
+
+Linux 的 pf_env_get_opt 在平台返回的 65536 字节快照上按 NUL 分隔记录，逐字节匹配完整键和等号，完整读取值。末尾残缺项不作为键值返回。cps_to_argv_blob 将解析后的每个参数完整编码成 UTF-8，再追加 NUL。64 字节遍历块不构成单条记录或单个参数的长度限制，平台快照、集合和执行预算仍生效。已在 Spark ARM64 用长键、跨界中文、带空格的参数和[原生 AAC 客户端](../auto-ac/aac-hosted-profile.md)验证。Linux x64 由相应目标机重放。Windows 与 macOS 的实现没有改动。
+
 ## 2. 平台操作冻结（四表对齐 50/50/50/51）
 
 50 个 `i32→i32` 冻结操作（io_stdin×1、file×11、path/dir/canonical/replace/attrs×17、env×4、clock×4、entropy×1、proc×12），64 位值（size/offset/now_ms/mtime）以 lo+hi 两 i32 组合，配 `file_hi`/`clock_hi` 高半查询。路径协议：Windows 收 UTF-16LE units region，Linux 收原始 bytes view；UTF-8↔UTF-16 转换在共享 Auto 源内完成。四表对齐点：

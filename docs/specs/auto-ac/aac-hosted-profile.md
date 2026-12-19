@@ -66,7 +66,7 @@ Design59 D-S01..D-S04/D-S07 给出 AAC 启动所需的库操作族；1044 冻结
 - A2R 端 argv 读取经本模块形状非确定损坏（内容与长度均曾红）：具名债务 D-1045-01
   （KNOWN-DEBT-AND-RISKS），owner=a2x-rust runtime；V-05 argv 值子腿具名阻塞，
   不交付弱化 fallback 绑定。
-- Linux host 运行留 PLAN-1063；`cargo t ace-perf` 不承载本包用例（无 `::performance::` 行）。
+- Spark Linux ARM64 Host 的已验范围见 §9；`cargo t ace-perf` 不承载本包用例（无 `::performance::` 行）。
 
 ## 7. 验证（真实命令与结果）
 
@@ -82,3 +82,9 @@ f04718cc9 复跑 22/22）、`ace-source`、`ace-native` 全绿（计时/计数�
 - **1068**：本包 host 客户端/SDK 消费收据可作 AAC 实证输入；V-01..V-04 独立 oracle 全绿，V-05 除具名阻塞的 argv 值子腿（D-1045-01）外全绿。
 - **1046/1047**：CS-101..107 的语法/语义主体不在本包（本包仅库消费面）。
 - **1052**：工件/恢复消费 digest/codec 时沿 `aac-support` 单源（1056 §9 既有交接不变）。
+
+## 9. Spark ARM64 的 Host 消费面（PLAN-1406）
+
+[本机复建](../../plans/archive/1406-m35-spark-aac-native.md)使用 Linux 目标装配。Host 的 AV 路径使用 LinuxPlatformIo，已覆盖非 ASCII 目录和文件、内容 NUL、路径 NUL 拒绝、文件枚举与模块定位、环境变量、替换失败保旧与重试。进程验证区分普通退出、超时回收和子进程 execve 失败的 127。Windows 的 cmd.exe、链接器定位和 SDK 仍按原平台条件执行。
+
+Auto 分页文件和桥客户端按系统选择平台导入。显式集成由直接 AC 将 Auto 客户端链接为静态 ARM64 ELF，客户端写入具名请求、启动本机 Bridge、验证返回、提取 CT i32 并清理交换文件。单标量和带初始化器的请求均验证运行库余额和分配回收。Gen1 的单文件入口另用 [本机服务](aac-service-boundary.md)。本范围未认证完整 Host SDK 或 D-1045-01 的 A2R argv 读回。
