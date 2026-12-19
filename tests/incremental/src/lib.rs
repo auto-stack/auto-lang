@@ -87,20 +87,21 @@ pub fn product_from_files(
     files: &[(String, String)],
     entry: &str,
 ) -> Result<PackageProduct, String> {
-    product_from_files_diag(tag, files, entry).map_err(|ds| format!("{tag} compile: {}", describe(&ds)))
+    product_from_files_diag(tag, files, entry)
+        .map_err(|ds| format!("{tag} compile: {}", describe(&ds)))
 }
 
 /// The raw diagnostics of a refused assembly (the canonical code/stage/
 /// span the negative controls assert — never a folded error string).
 pub fn product_from_files_diag(
-    tag: &str,
+    _tag: &str,
     files: &[(String, String)],
     entry: &str,
 ) -> Result<PackageProduct, Vec<PackageDiagnostic>> {
     let mut ctx =
         PackageAssemblyContext::new(AssemblyBackend::Av, ProviderChoice::Auto, TargetOs::Windows);
-    let inputs = assemble_stdlib_aggregates_inputs(files, entry, &mut ctx)
-        .map_err(|e| vec![PackageDiagnostic {
+    let inputs = assemble_stdlib_aggregates_inputs(files, entry, &mut ctx).map_err(|e| {
+        vec![PackageDiagnostic {
             module: entry.to_string(),
             function: None,
             diagnostic: ace_core::atom_text::Diagnostic::new(
@@ -109,7 +110,8 @@ pub fn product_from_files_diag(
                 e,
                 ace_core::atom_text::Span { start: 0, end: 0 },
             ),
-        }])?;
+        }]
+    })?;
     compile_assembled_aggregates_inputs(&inputs, entry, BUDGET, &ctx)
 }
 
@@ -210,15 +212,18 @@ pub fn axis2(domain: &str, a: &str, b: &str) -> String {
 
 /// Mirror of `store.six_axis_key`: schema/target/stdlib/grammar/pass/bridge
 /// as nested pair hashes (the same framing the Auto module composes).
-pub fn six_axis_key(schema: &str, target: &str, stdlib: &str, grammar: &str, pass: &str, bridge: &str) -> String {
+pub fn six_axis_key(
+    schema: &str,
+    target: &str,
+    stdlib: &str,
+    grammar: &str,
+    pass: &str,
+    bridge: &str,
+) -> String {
     let st = axis2("ac1052/axis2/v1", schema, target);
     let sg = axis2("ac1052/axis2/v1", stdlib, grammar);
     let pb = axis2("ac1052/axis2/v1", pass, bridge);
-    axis2(
-        "ac1052/build/v1",
-        &axis2("ac1052/pair/v1", &st, &sg),
-        &pb,
-    )
+    axis2("ac1052/build/v1", &axis2("ac1052/pair/v1", &st, &sg), &pb)
 }
 
 /// Mirror of `store.page_key`: owner/sig/body/caps page identity.
