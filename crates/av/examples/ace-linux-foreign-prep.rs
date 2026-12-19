@@ -38,7 +38,8 @@ fn main() {
                         let norm = p.replace('\\', "/");
                         format!("pyo3 = {{ path = \"{norm}\", features = [\"auto-initialize\"] }}")
                     }
-                    None => "pyo3 = { version = \"0.29.3\", features = [\"auto-initialize\"] }".to_string(),
+                    None => "pyo3 = { version = \"0.29.3\", features = [\"auto-initialize\"] }"
+                        .to_string(),
                 };
                 (
                     include_str!("../../foreign-contract/py/py_bridge_provider.rs"),
@@ -59,8 +60,10 @@ fn main() {
                 &format!("target={}", abi.target()),
                 1,
             );
-            let manifest = auto_bindgen::rust_import::import(&provider_source)
-                .unwrap_or_else(|e| panic!("auto_bindgen import failed: {}: {}", e.code, e.message));
+            let manifest =
+                auto_bindgen::rust_import::import(&provider_source).unwrap_or_else(|e| {
+                    panic!("auto_bindgen import failed: {}: {}", e.code, e.message)
+                });
             let shim_source = auto_bindgen::rust_import::generate_shim(&manifest);
             let provider_digest = auto_bindgen::rust_import::provider_digest(&provider_source);
             let shim_digest = auto_bindgen::rust_import::shim_digest(&shim_source);
@@ -84,7 +87,8 @@ fn main() {
             let stamp = format!("{provider_digest}\n{shim_digest}\n{rustc_identity}\n");
             std::fs::write(out_dir.join(stamp_name), &stamp).expect("write build stamp");
 
-            let source_b64 = base64::engine::general_purpose::STANDARD.encode(provider_source.as_bytes());
+            let source_b64 =
+                base64::engine::general_purpose::STANDARD.encode(provider_source.as_bytes());
             let out_json = json!({
                 "provider": provider,
                 "provider_digest": provider_digest,
@@ -105,11 +109,25 @@ fn main() {
                 &header_source,
                 abi.target(),
             )
-            .unwrap_or_else(|e| panic!("auto_bindgen c_import header failed: {}: {}", e.code, e.message));
-            let entries = auto_bindgen::c_import::parse_annotations(&header_source)
-                .unwrap_or_else(|e| panic!("auto_bindgen c_import annotations failed: {}: {}", e.code, e.message));
-            auto_bindgen::c_import::audit_shapes(&header_source)
-                .unwrap_or_else(|e| panic!("auto_bindgen c_import shape audit failed: {}: {}", e.code, e.message));
+            .unwrap_or_else(|e| {
+                panic!(
+                    "auto_bindgen c_import header failed: {}: {}",
+                    e.code, e.message
+                )
+            });
+            let entries =
+                auto_bindgen::c_import::parse_annotations(&header_source).unwrap_or_else(|e| {
+                    panic!(
+                        "auto_bindgen c_import annotations failed: {}: {}",
+                        e.code, e.message
+                    )
+                });
+            auto_bindgen::c_import::audit_shapes(&header_source).unwrap_or_else(|e| {
+                panic!(
+                    "auto_bindgen c_import shape audit failed: {}: {}",
+                    e.code, e.message
+                )
+            });
             let preprocessed: String = header_source
                 .lines()
                 .map(|l| l.split("//").next().unwrap_or(""))
