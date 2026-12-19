@@ -545,6 +545,96 @@ fn plan1385_v02_linux_build_doors_refuse_aarch64_without_outputs() {
     std::fs::remove_dir_all(dir).expect("cleanup");
 }
 
+/// Delivered is not thereby admitted everywhere: the Windows target has its
+/// own PE lane, and every Linux door refuses it by name — a request for it
+/// is never built as a Linux product.
+#[test]
+fn plan1385_v02_linux_doors_refuse_the_delivered_windows_target() {
+    use crate::linux_lang::{
+        build_direct_ac_linux_for_target, build_direct_ac_linux_project_for_target,
+        LinuxAcBuildOutcome,
+    };
+    let windows = TargetDesc::WINDOWS_X86_64;
+    assert_eq!(windows.require(TargetStage::Executable), Ok(()));
+    assert!(windows.require_linux_door().is_err());
+    // Startup support object door.
+    let err = crate::linux_support::emit_linux_support_object_for(windows).unwrap_err();
+    assert!(
+        matches!(&err, crate::MnError::Unsupported("target", m) if m.contains(windows.triple())),
+        "{err:?}"
+    );
+    // Console ELF door: nothing staged.
+    let mir = crate::console::console_compile(SRC, "d_main").expect("compile");
+    let dir = temp_dir("windows-linux-doors");
+    let err = crate::console::console_native_build_elf_for_target(windows, &mir, "d_main", &dir)
+        .unwrap_err();
+    assert!(
+        matches!(&err, crate::MnError::Unsupported("target", m) if m.contains(windows.triple())),
+        "{err:?}"
+    );
+    assert_eq!(
+        std::fs::read_dir(&dir).expect("workdir").count(),
+        0,
+        "nothing staged"
+    );
+    // The Linux build doors, with a runtime library that is genuine for
+    // Linux x86-64: refused by the door before the library is opened.
+    let support = crate::linux_support::emit_linux_support_object().expect("support object");
+    let lib = dir.join("libx86.a");
+    write(&lib, &archive(&[("member.o", support.as_slice())]));
+    // (The library is genuine for Linux x86-64 — the same CPU, another
+    // object format: the Windows target does not link it.)
+    assert_eq!(
+        TargetDesc::LINUX_X86_64.require_runtime_library(&lib),
+        Ok(())
+    );
+    assert!(windows.require_runtime_library(&lib).is_err());
+    let out = dir.join("out.elf");
+    write(&out, b"previous-good-product");
+    let outcome = build_direct_ac_linux_for_target(
+        windows,
+        "ac/mir-native-language-v1",
+        SRC,
+        "mn.at",
+        "d_main",
+        &[],
+        &dir,
+        &out,
+        &lib,
+        &lib,
+        None,
+        None,
+        &[],
+        0,
+    );
+    let LinuxAcBuildOutcome::Error { code, message } = outcome else {
+        panic!("expected Error, got {outcome:?}")
+    };
+    assert_eq!(code, "mn.unsupported.target");
+    assert!(message.contains("Windows PE target"), "{message}");
+    let mut files = std::collections::BTreeMap::new();
+    files.insert("mn.at".to_string(), SRC.to_string());
+    let outcome = build_direct_ac_linux_project_for_target(
+        windows,
+        "mn.at",
+        files,
+        "d_main",
+        &[],
+        &dir,
+        &out,
+        &lib,
+        &lib,
+        None,
+        0,
+    );
+    let LinuxAcBuildOutcome::Error { code, .. } = outcome else {
+        panic!("expected Error, got {outcome:?}")
+    };
+    assert_eq!(code, "mn.unsupported.target");
+    assert_eq!(std::fs::read(&out).unwrap(), b"previous-good-product");
+    std::fs::remove_dir_all(dir).expect("cleanup");
+}
+
 #[test]
 fn plan1385_v02_x86_linux_request_passes_the_gate_into_the_legacy_pipeline() {
     use crate::linux_lang::{

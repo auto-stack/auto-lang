@@ -199,12 +199,13 @@ pub fn emit_linux_support_object() -> Result<Vec<u8>, MnError> {
 /// PLAN-1385: the startup support object of an explicit target. The stubs
 /// below are hand-assembled x86-64 machine code and belong to the Linux
 /// x86-64 target ONLY: an identified-only target is refused by name here,
-/// so the x86-64 bytes can never be handed out under another triple (the
-/// AArch64 support object is S3c / PLAN-1391's).
+/// and so is the Windows target (it never takes a Linux door), so the
+/// x86-64 bytes can never be handed out under another triple (the AArch64
+/// support object is S3c / PLAN-1391's).
 pub fn emit_linux_support_object_for(
     target: crate::mn_target::TargetDesc,
 ) -> Result<Vec<u8>, MnError> {
-    target.require(crate::mn_target::TargetStage::Executable)?;
+    target.require_linux_door()?;
     emit_x86_64_support_object()
 }
 

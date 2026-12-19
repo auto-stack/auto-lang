@@ -119,8 +119,9 @@ impl MnOsTarget {
 // - `Executable`: `linux_support::emit_linux_support_object_for`,
 //   `console::console_native_build_elf_for_target`,
 //   `linux_lang::build_direct_ac_linux_for_target` and
-//   `linux_lang::build_direct_ac_linux_project_for_target` — all before
-//   anything is compiled or staged.
+//   `linux_lang::build_direct_ac_linux_project_for_target` — all Linux
+//   doors (`TargetDesc::require_linux_door`), all before anything is
+//   compiled or staged.
 // - `Runtime`: `TargetDesc::require_runtime_library`, on every static
 //   runtime library the Linux doors are handed.
 //
@@ -480,6 +481,25 @@ impl TargetDesc {
                 self.triple()
             ),
         ))
+    }
+
+    /// Admit this target into a Linux build door (the startup support
+    /// object, the console ELF door, the direct-AC Linux doors). Being
+    /// delivered is not enough: the Windows target is delivered too, but it
+    /// has its own PE lane and never takes an ELF door — a request for it is
+    /// refused here instead of being built as a Linux product.
+    pub fn require_linux_door(self) -> Result<(), MnError> {
+        match self.0 {
+            TargetId::LinuxX86_64 => Ok(()),
+            TargetId::LinuxAarch64 => self.require(TargetStage::Executable),
+            TargetId::WindowsX86_64 => Err(MnError::Unsupported(
+                "target",
+                format!(
+                    "`{}` is a Windows PE target: it has no Linux build door",
+                    self.triple()
+                ),
+            )),
+        }
     }
 
     /// Whether this BUILD compiled in the Cranelift backend of the target's

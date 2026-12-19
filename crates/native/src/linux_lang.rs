@@ -7,7 +7,7 @@
 use crate::collections_lower::{self, ExitMode, WrapperKnobs};
 use crate::driver::{self, collections};
 use crate::link_driver::{self, ObjectInput};
-use crate::mn_target::{MnOsTarget, TargetDesc, TargetStage};
+use crate::mn_target::{MnOsTarget, TargetDesc};
 use crate::source_diagnostics as sd;
 use crate::{config, console, emit, linux_support, platform_io_linux, symbols, MnError};
 use ace_av_core::contract::fnv1a64;
@@ -417,14 +417,15 @@ pub fn build_direct_ac_linux_project_for_target(
     )
 }
 
-/// The target gate shared by the PLAN-1385 doors: the executable capability
-/// first (an identified-only target is refused before any file is opened),
-/// then each runtime library for the target's machine.
+/// The target gate shared by the PLAN-1385 doors: the Linux door first (an
+/// identified-only target is refused by its capability and the Windows
+/// target is refused outright, before any file is opened), then each
+/// runtime library for the target's machine.
 fn require_target_libraries<'a>(
     target: TargetDesc,
     libs: impl IntoIterator<Item = &'a Path>,
 ) -> Result<(), MnError> {
-    target.require(TargetStage::Executable)?;
+    target.require_linux_door()?;
     for lib in libs {
         target.require_runtime_library(lib)?;
     }

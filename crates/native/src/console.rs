@@ -708,8 +708,9 @@ pub fn emit_console_wrapper_elf(entry_symbol: &str, unit_result: bool) -> Result
 }
 
 /// PLAN-1385: `console_native_build_elf` for an explicit checked target. A
-/// target whose executable is not delivered is refused by name before the
-/// module is touched, so no unit, shim or support object is emitted for it.
+/// Linux door: a target whose executable is not delivered is refused by
+/// name, and so is the Windows target — before the module is touched, so no
+/// unit, shim or support object is emitted for either.
 /// `TargetDesc::LINUX_X86_64` is the legacy door exactly.
 pub fn console_native_build_elf_for_target(
     target: crate::mn_target::TargetDesc,
@@ -717,7 +718,7 @@ pub fn console_native_build_elf_for_target(
     entry: &str,
     workdir: &Path,
 ) -> Result<link_driver::ElfLink, MnError> {
-    target.require(crate::mn_target::TargetStage::Executable)?;
+    target.require_linux_door()?;
     console_native_build_elf(mir, entry, workdir)
 }
 
