@@ -204,6 +204,10 @@ W4 增量 03 已接收新增两键，当前共 30 键。6a85db0f00 已改 AST、
 | a2edf5ab2e · `353c8ac2e4718d61dc714c51d8283adc8c9660ac47dfc794e9caf8eb0ae0cd98` | auto-ape 39/39、ace-ape 53/53，含 compiler_dialect_v1_pack_sign_sideload_rollback_gc_and_negatives | 两配置相差 av feature，同名 39 个，不能说有 92 个不同用例。未排除。发现含构建 12.847/155.958s，运行 1.247/4.089s，驱动 174.193s |
 | 6a85db0f00 · `34478cb1382e24c33d2444fe1ca9c667ba0ecef06b7256df5959315b6c58effa` | ace-syntax 180/180 原过滤 3，ace-source 1434/1434，默认入口运行 p017 的文件模式与重复声明、退役 tag、外部类型及导入 | 另有 run_exe_60s_deadline_bounds_descendant_pipe_hold 原 ignore 1。发现 0.753/0.475s，运行 2.914/9.591s，驱动 13.821s，单独准备与清理未计。未覆盖其余组和非默认入口 |
 
+**交接 · work · 3/8，下一步 T-04。** 21:27:14～21:46:35 分段轮询全机窗口，约 1,161s（含并行静态核对）。先是主检出 ace-syntax / ace-source 预制与运行，之后有其他 workspace 和 musk-055；末次 PID 2488、20592 的 compare 054 与 agent_core 055 仍有 Rust 子进程。按单实例规则本轮不启动下一批。占用检查的 88 是调度端返回值。1395-r01 的三个产品组均 NOT_RUN，exit_code=null，未产出 prepared 或回执，未留排队进程。
+
+专树仍在 2284aa151f，干净。续做先复查机器及原请求摘要。空闲后在该树按 §6 对 **ace-aac ace-aac-frontend ace-aac-incremental** 同次 prepare-only、run-prepared，使用本轮 1395-r01 下新目录。分别核 28/4/22 的原始键、AV 诊断和恢复、用例内跳过与终态，再按 D1 摄入。不要切到共用前端新版冒充原件。原生预制仍由 W2 接，UI-278 保留已有窗口需求。无新增仓内用例、无产品修改，无复审或签收。
+
 ## 10. 待澄清事项
 
 原提交不可用、用例变化、预制缺失或工具版本改变由 W1 先查来源。证据不足先保留待验，核清替代检查范围后再跑。不得向 Spark 要求逐案重开。
