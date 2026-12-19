@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-test-case/ace-linux-suite.md, docs/
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case, auto-av, auto-ac, auto-a2r, auto-abi, stdlib]
-current_step: 6
+current_step: 9
 total_steps: 12
 ---
 
@@ -239,10 +239,10 @@ done
 - [x] T-03 · work · S 接 T-02。改 `scripts/prepare_ace_linux.py` 的宿主适配并补 `scripts/tests/test_spark_ace_linux.py`。先打通 /2、实际 Hello 和错误工具早拒，W 核原命令。V-02～04，AC-02、03。
 - [x] T-04 · work · S 接 T-01、03。实现 §5.2 生成器、§5.4 的 /3、/4 与 provider 适配。核项目/诊断、库身份、GNU worker 和静态归档。W 复查五例与分批。V-01、03～07，AC-01～04。
 - [x] T-05 · work · S 主办，W 接收。接 T-04，冻结候选与输入，完成 H2。双端制备 pilot，按 §6.3 在 Aunix 运行两份，验错件与缺件拒绝，确定批量窗口。V-02～04，AC-02、03。
-- [ ] T-06 · work · W 接 T-05。以同一提交和原 Windows 命令制备 12 批 /3 与独立 /4，向 S 逐批交 H3 和成本。只在 Windows 制备，目标执行归 T-08。V-05～09，AC-04～06。
+- [x] T-06 · work · W 接 T-05。以同一提交和原 Windows 命令制备 12 批 /3 与独立 /4，向 S 逐批交 H3 和成本。只在 Windows 制备，目标执行归 T-08。V-05～09，AC-04～06。
 - [x] T-07 · work · S 接 T-05，与 T-06 并行。独立生成同批完整候选、复核 manifest 和产物身份，交 H3。不得复制 W 的编译产物。V-05～09，AC-04～06。
-- [ ] T-08 · work · S 按 T-06、07 每对已到候选执行。依 §5.5、6.3 在 Aunix 逐批验收，记录两侧完整结果、GNU provider、公共阶段、负控与失败恢复，回传 H4。V-03～09，AC-03～06。
-- [ ] T-09 · work · W 独立对账，S 维护比较器。逐批接 T-08，复核真实结果与变异副本，签逐键差异表、成本和回退。最终勾选需 T-06～08 全部完成。输入、工具或实现有误则回到责任步骤重验。V-01、05～09，AC-01、04～06。
+- [x] T-08 · work · S 按 T-06、07 每对已到候选执行。依 §5.5、6.3 在 Aunix 逐批验收，记录两侧完整结果、GNU provider、公共阶段、负控与失败恢复，回传 H4。V-03～09，AC-03～06。
+- [x] T-09 · work · W 独立对账，S 维护比较器。逐批接 T-08，复核真实结果与变异副本，签逐键差异表、成本和回退。最终勾选需 T-06～08 全部完成。输入、工具或实现有误则回到责任步骤重验。V-01、05～09，AC-01、04～06。
 - [ ] T-10 · work · S 接 T-09。按 §6.3 跑受影响组，W 验原入口。补执行指南、可重建样例、采用边界和未验清单。核两侧交接及 T-01～09，再交 execution_done。V-10，AC-01～06。
 - [ ] T-11 · review · 独立复审，接 T-10。按 §7 复算清单、抽取跨宿主到 VM 消费的真实链路，复查首败和变异敏感性、平台排除、SD-01/02。记录冻结提交与结论。V-01～10，AC-07。
 - [ ] T-12 · merge · S 接 T-11 通过，W 配合。复核最终受影响并集和双端回签，按实际范围沉淀两份规范与路线、归档并修链接。W 先交验证树及材料清理回执，S 核三机登记、工件及开发树清理，按仓库守卫办理。V-10，AC-08。
@@ -351,6 +351,35 @@ V-03/04/05/09 真包隔离反控 `vm_pilot.py --phase pilot --run-id 01` 17.506s
 - H4 修复仅涉及离线检查，未改生产者、输入或套件。eaff251fc 按 collections-runtime 和 ac_mn 逐项核完整计数、有效页采样、峰值、增量、回收与 128 MiB 约束，仅在差分中替代四个进程读数。两例 /4 AC 严核 text-runtime 事件与分配释放、文件 old/new 读取、URL/Host/响应和 45 个动态端口数字事件。exit 73 须 nonce 和最近的消息前缀，拒绝将 EPOCH 当消息。3da0d209d 针对 lang-09 第 94 格 `av.parity.1090.typed-handle-return`，W 先 one，S 先 two，均 exit 42。按 native-scheduler-and-unwind §3 和 tasks-actors.case.ad 的 AC 约定，仅对该源、该 arm 允许两种各一行的顺序。AV 仍钉顺序。两份原始流摘要保留，归一后该批摘要 `d9ec57e0523970f6cb5ac148786c7e7de33d8e589cc82cdccb9b68f9d2df0ed3`。
 - 内部预审 F1 用 pilot 真实 AV 单变异发现，先前离线工具未拒缺 console、截断标志、错误 op/worker/source_hash。b7d870065 增核协议、单文件 FNV-1a、项目源集、规范 base64、1 MiB 上限和回执 revision。collections 特例不接受 console。仅四个离线文件及测试相对 619b02003 改动，S → W `audit06.bundle` SHA-256 `420431973a8aa810c49bee0ccce37c42bfe46afb5bd40dde9e8766700ec05a7b`，W 核先决提交、唯一分支与两个脚本摘要，离线分析独立于制备树。
 - V-09 等量子任务首轮 S 手工测量漏传正式命令的 `--features cranelift-codegen/x86`，35.56s 构建后发射拒绝 target-isa，未回退宿主。等待失败路径的后置任务因此未启动。全新空 target 恢复正式参数，冷/热/单改 37.199/0.277/0.271s，4 路，主构建峰值 1764060/95160/95244 KiB。仅测 Hello 宿主生成、musl runtime 对象及 AC/AV 发射，未清 OS/依赖缓存。
+
+<a id="s4d-results"></a>
+
+### 2026-12-19 · work · T-06～09 完成，H3/H4 双端签收
+
+同源制备提交 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f`，独立离线分析提交 `b7d8700659eb821a22f305d0b926d65e4decc944`，基面 `b724004c3c145cb184e2cbba5cba70b62b3ed55f`。W、S 各自交接清单与原件，Aunix 串行执行每端 15 包的四个公共阶段，再分别跑 pilot 6、12 批语言和独立 /4。没有跨生产者或跨批替用结果。W 逐项核验再向 S 回签。表列每端最终计数，SHA-256 前 12 位，末阶段实耗，W 在前。pilot 不计入正式语料。
+
+| 批 | PASS/SKIP | 输入 | 清单 W / S | 结果 W / S | 秒 W / S |
+|---|---:|---|---|---|---:|
+| lang-01 | 227/1 | 8cbb17de88c5 | def9a87a4561 / 94c206885b23 | ffa7108e8b46 / fd62f7f06bab | 8.722 / 7.711 |
+| lang-02 | 207/0 | a3b8e0ad0ab5 | 624cd5d77e1d / 1487cb1653b3 | 7573640a582e / 011bae3f6445 | 5.477 / 4.975 |
+| lang-03 | 189/0 | 725e75975a61 | d0af6688d0d2 / 1a4dd79725fa | ac756a61f3e2 / f4a95010ccf5 | 6.996 / 5.683 |
+| lang-04 | 204/0 | da535d2a3b3c | a2bac934a797 / 21da0bcf7318 | 9130f66d7644 / d7db7690a2d9 | 8.739 / 8.133 |
+| lang-05 | 167/4 | c93882cceef3 | 0665476a1a47 / e12fb6f03273 | 3d9227e65c85 / 47957543bb8c | 4.726 / 4.633 |
+| lang-06 | 237/14 | 9cd7adae0da5 | a3ecb4e86fc6 / 3b30b6edd9b5 | 5d129bf5254a / 1f91a0cf27fb | 13.679 / 8.034 |
+| lang-07 | 176/2 | b0c9ad2f7e63 | 2664373a8faa / 5c8736d108c7 | 74d2a4979c7d / b4822f672666 | 5.526 / 7.908 |
+| lang-08 | 119/1 | a486bd3916e6 | acf6c555939a / 39ef3d66c815 | 8bc957157517 / 57602808e9a2 | 3.823 / 3.473 |
+| lang-09 | 172/23 | 2fe0c14ec5eb | a95d6fb62e8d / 3a919150e65a | cc2a1f9de2ee / 064c20170f28 | 5.627 / 7.607 |
+| lang-10 | 120/0 | c093bc8d2e9f | 7ebc0a9b323c / b57d4cce43a9 | cfd7262346ad / 7c6f1c5956bc | 3.877 / 3.978 |
+| lang-11 | 119/1 | 21a6efc2b34a | f67d71ebba2c / c41b1016f48c | 40789f66fa2b / b8508191d449 | 3.977 / 4.045 |
+| lang-12 | 122/69 | 3ce9bd4471a8 | 2b1a69f3368d / f538c5352e7d | e1a5f29f62ed / ff89ad808ba5 | 41.121 / 32.739 |
+| stdlib | 17/0 | e66358ac70f9 | 19ab8309780f / 97f5cb7f1e0b | dfb02dc4374f / 9eb761ac31cc | 4.277 / 5.389 |
+
+- V-05 每端 821 例、2174 声明、2059 PASS、115 既有具名 SKIP、0 未决 FAIL，分批互斥。D-1377-01～07 各 14、33、13、4、1、1、1 格闭合。包含 60 个 Python 原失败格、4 个 verify/mn.unsupported.capture、绑定 nonce 与 70 的溢出、入口共存 42 及 AV 缺入口。AV 每端实跑 py 67、f0_text 3、parity1093_c 2。各 138 个非零制备子项逐项核为 A2R 预期 130 diagnosed、8 build_error。原始流仅语言 290 处进程采样与 1 处调度顺序、标准库 1 处进程采样及 1 处另含端口差异。独立复算 1596 个 AV 请求的 store_root、211 条外部依赖和 51 个导入路径，无错位。
+- 532 对 A2R ready 中 506 对 fileset 相同，另 26 对多文件及 pilot 中 1 对差在 `PackageAssemblyContext::local_av()` 将 W/S 的 sys.current、host 1/1 与 2/2 编入 input_hash 及 generated.rs 第 2 行。54/54 哈希按真实上下文复算正确，其余源码及描述字段完全相同。本批未使用宿主条件分支，不能推广到系统条件装配。
+- V-07 W /4 26 命令全 0，43 件含清单 389789615 B，450.673s、3210960 KiB，清单 `19ab8309780f73c153e5c4acb0bf56b231f1dffd4d05ccd056f4289f369b89b0`。S 见 freeze03。各 17/17，文件失败保旧再替换，各 4 次真实 GET、200 OK、hello，AC 端口 W 43725、S 38779。Aunix `vm_stdlib.py --phase stdlib --run-id 01` 31.415s，两端均拒误选 language、缺行、重行、缺 peer、缺声明 ELF（exit 2）。改期望与错 HTTP 正文各 1 FAIL（exit 1），错正文实际值 12。恢复后各 17/17，原件首尾验真。
+- V-08 W 从 30 个首交及两个补充归档重建索引，150 条与 Aunix 独立摘要 `669ee7b0781dc3ff8210c58f48a508cdeb348b084967c717b7958dd75c304e7b` 一致。S 的首败结果为 `98efd35df286aa6dc13832cdc2bca64733c4a6b54c2dc736399eb15dcca24922` 和 `c80959f346149e198b9c07acc80cf7bd44887f68ac6deb8bc208728e5349d73a`。原检查器保留 15 条拒绝记录，修复后全模式核 74 对、148 最终阶段全 0、无残留，报告 `812637af119e20b258e9dc440f71e1561511ac078fb616498c2db71a70806976`。真实单变异 53/53 拒绝，报告 `e49513a8c40ec0d53236934079b13d1eaa1b68240b5efdff2cc185bc5966aad5`，覆盖缺行、重键、零执行、错身份、残留、采样、HTTP、调度、诊断及 AV 截断、源哈希。
+- V-09 每端 15 包、2196 命令，目标终轮 W/S 209.737/198.772s，S 首败另计 37.408s。12 批语言 W/S 制备 1302.140/892.119s、SCP 434.584/406.890s、有效轮目标含公共阶段 188.478/175.357s，S 首败另计 33.768s。制备峰值 3121064/1482028 KiB，W 为进程树 RSS 采样加总，S 用 GNU time 最大 RSS，不能直接比较。目标峰值 391732/392536 KiB。/4 传输 11.584/15.055s，缓存不同。逐批制备与交付重叠，时间按实耗相加。冷/热/单改等量命令为新 target 下 `cargo build --locked --offline -j 4 -p ace-native --example ace-linux-hello`（S 追加上述特性）、musl 文本对象和 AV/AC 发射。W 52.017/0.530/0.528s，主构建峰值 2958736/109072/107616 KiB。W/S 最终占用 2608490350/2483416026 B。输入 b29d31de6b06 → 84076b4d4c26，仅将 world! 改为 world?，热轮 ABC 不变，单改后变化。
+- W 回签总表 final.json `760bface91abb880228f4a60439bc48fc326f5d4d22d3fb76b87c69cda8a416e`，批次表 `35a3d329534cefde9dfe59ba727d7a40d4b661eb74fab4a96c31bb26180f0bd5`，明细清单 `cf70e0c7106ce19a83267b40c6c65be1893d928514c66bc6a445de8c2f36ab09`。保留至复核和合入，后续按指南重建。
 
 ## 10. 待澄清事项
 
