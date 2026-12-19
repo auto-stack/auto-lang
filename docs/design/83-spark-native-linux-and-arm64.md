@@ -140,7 +140,7 @@ AArch64 对象按 [Arm ELF 规范](https://github.com/ARM-software/abi-aa/blob/m
 
 | 场景 | 可以证明 | 不能据此签收 |
 |---|---|---|
-| L1 · X11 桌面中的独立 Weston | 原生 ARM64 客户端连接指定 Wayland socket，真实输入、绘制、关闭与恢复 | COSMIC、Nix 环境、来宾启动、XWayland 回退或 x64 |
+| [L1 · 嵌套 Weston](../../../auto-ui/docs/guides/spark-weston.md) | Spark ARM64 已实测 AV 独立窗及独立 RQHost 的 Wayland 连接、输入、绘制、关闭与恢复。使用 Pixman 和 tiny-skia | 硬件加速、COSMIC、Nix 环境、来宾启动、XWayland 回退或 x64 |
 | L2 · QEMU/KVM ARM64 来宾 | 加速生效、独立 NixOS 系统、来宾自己的 COSMIC、虚拟显卡与 ARM64 应用，按逐层实证采纳 | AMD64 ISA、动态库、VMware 集成、原生 GPU 性能或发行 ISO |
 | Mx-A · Windows VMware 中的 x86-64 Aunix | 同版交叉产物在受支持目标的实际行为与安装恢复 | Windows 本机能力或 ARM64 自举 |
 

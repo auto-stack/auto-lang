@@ -540,7 +540,7 @@ print(hashlib.sha256(payload).hexdigest())
 
 **不需要从 Spark SSH 到 Windows。** 入口是各仓原计划 §9 随正常 Git 交付的文字记录。旧版计划没有 §9 时写在原有复审记录中，例如 Parser-015 的 §6。兼容旧“Windows 集中验收交接”和新“里程碑双端交接”标题，注明所在章节。Windows 侧读取本期已采用版本，独立选择和执行测试。Spark 不在 Windows 创建文件，不必等待在线接收人，也不依赖 C 通道、D6 自动化或临时目录。C 只用于指定 Aunix。
 
-**本轮接手**　先核 [当前分派](../design/strategy/v06-m35-delivery-roadmap.md#dispatch) 与各仓采用版本。1390 已交付 [ARM64 对象](../reports/plan-1390.md)，1391 按归档 §9 在本案目录复建。UI-275 已归档，见 [D5 实测报告](../../../auto-ui/docs/reports/plan-275.md)。按证据范围交 W3a/b，UI-277 直接开展四格、双实例和失联恢复。不要依赖旧临时探针。
+**本轮接手**　先核 [当前分派](../design/strategy/v06-m35-delivery-roadmap.md#dispatch) 与各仓采用版本。1390 已交付 [ARM64 对象](../reports/plan-1390.md)，1391 按归档 §9 在本案目录复建。UI-275 已归档，见 [D5 实测报告](../../../auto-ui/docs/reports/plan-275.md)。按证据范围交 W3a/b，UI-277 直接开展四格、双实例和失联恢复。按需使用 [UI-279 的嵌套 Weston 操作指南](../../../auto-ui/docs/guides/spark-weston.md)，单独登记 Wayland 验证。不要依赖旧临时探针。
 
 | 实际执行位置 | 来源案在 Spark 做什么 | 平台接收方 |
 |---|---|---|
