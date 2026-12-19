@@ -1,4 +1,4 @@
-# auto-ac Linux 原生平台与静态 ELF（PLAN-1040、1391）
+# auto-ac Linux 原生平台与静态 ELF（PLAN-1040、1391、1404）
 
 > Status: active（2026-11-14 PLAN-1040 交付）。同一普通 Auto 源经共享前门/MIR 可在
 > Linux x86-64 生成静态 ELF（自有入口 + 直接内核调用）并在真实 Linux 内核环境执行；
@@ -133,10 +133,10 @@
 
 ## 5. 三目标身份、显式描述与 AArch64 的识别边界（PLAN-1385，2026-12-19）
 
-> PLAN-1385 建立目标身份与准入。PLAN-1390 在 Spark 交付 AArch64 控制台单元的可重定位对象。PLAN-1391 交付最小控制台静态 ELF，运行库归 S3d。
+> PLAN-1385 建立目标身份与准入。PLAN-1390 在 Spark 交付 AArch64 控制台单元的可重定位对象。PLAN-1391 交付最小控制台静态 ELF，PLAN-1404 接入三种静态运行库。
 
 - **显式描述**：[mn_target.rs](../../../crates/native/src/mn_target.rs) 的 `TargetDesc` 是直接 AC 的受检目标描述，只有两个构造入口——`TargetDesc::parse`（受检四段 `arch-vendor-os-env`）与 `TargetDesc::for_target`（旧目标的精确映射）。没有 `Default`、宿主构造或环境读取。`""`、`host`、`default`、`native`、`local`、截断的三元组、未知 CPU，以及已知 CPU 配未受检的 OS/环境（如 `x86_64-unknown-linux-musl`、`aarch64-pc-windows-msvc`、`aarch64-unknown-linux-gnu.2.42`）一律按原因拒绝（`mn.unsupported.target`），不补任何默认值。
-- **`MnOsTarget` 保持封闭两值**：`sched.rs`、`collections_lower.rs` 的 `== LinuxGnu` 分支与 `is_elf()`（产品代码零调用）会让多余成员落入 Windows 臂，所以第三目标不进入该枚举；`TargetDesc::legacy()` 只对两个已交付目标返回 `Some`。
+- **旧接口**保留 `MnOsTarget` 的两个值。显式发射与包装使用 `TargetDesc`，按 OS 选退出符号，按目标选择 ISA、系统调用和静态库。
 - **三目标身份**（任何一轴都不共享）：
 
 | `TargetDesc` | triple | 私有 ABI（`abi_tag`） | 外部 C ABI | 运行时标签 | 对象 / 机器 | Cranelift 特性 |
@@ -145,15 +145,15 @@
 | `LINUX_X86_64` | `x86_64-unknown-linux-gnu` | `sysv-x64/priv-i32-bool-v1` | sysv | `…,exit=exit_group-raw` | ELF `e_machine` 62 | `x86` |
 | `LINUX_AARCH64` | `aarch64-unknown-linux-gnu` | `aapcs64/priv-i32-bool-v1` | aapcs64 | 与 `LINUX_X86_64` 相同，由 `target` 轴区分 | ELF `e_machine` 183 | `arm64` |
 
-- **能力分级**。以 `TargetDesc::support()` 分别判断对象、可执行文件、运行库。ARM64 的 Objects、Executable 为 Delivered，范围见 §6～7。Runtime 保持 IdentifiedOnly。尚未交付的入口在产生文件前拒绝。
+- **能力分级**。以 `TargetDesc::support()` 分别判断对象、可执行文件、运行库。ARM64 的 Objects、Executable、Runtime 均为 Delivered，范围见 §6～8。尚未交付的入口在产生文件前拒绝。
 
 | 阶段 | 守卫 | 解除方 |
 |---|---|---|
 | `Objects` | `TargetDesc::isa_builder` → `emit::make_isa_for_target`，ELF 单元缓存先按目标三轴准入 | S3b（PLAN-1390 已交控制台单元） |
 | `Executable` | `linux_support::emit_linux_support_object_for`、`console::console_native_build_elf_for_target`、`linux_lang::build_aarch64_scalar_probe` | S3c（PLAN-1391 已交） |
-| `Runtime` | `TargetDesc::require_runtime_library`，由两个 Linux 受检入口对每个静态运行库调用 | S3d |
+| `Runtime` | `TargetDesc::require_runtime_library`，受检语言、工程与包入口逐库验证，控制台按导入验证 Text | S3d（PLAN-1404 已交） |
 
-- **已交付不等于处处准入**：上表 `Executable` 一行都是 Linux 门，经 `TargetDesc::require_linux_door` 允许两个 Linux 目标。普通语言和工程入口仍要求运行库准入，ARM64 在打开库前拒绝。`WINDOWS_X86_64` 同样已交付，但它有自己的 PE 车道，递给任何 Linux 门都按名拒绝——请求不会被做成 Linux 产物。运行库准入同理：同为 x86-64 CPU，Linux 目标链接 ELF 机器 62，Windows 目标链接 COFF `0x8664`，互不接受对方的库。
+- **已交付不等于处处准入**：上表 `Executable` 一行都是 Linux 门，经 `TargetDesc::require_linux_door` 允许两个 Linux 目标。普通语言和工程入口仍要求运行库准入，ARM64 不接受外部 provider 或附加归档。`WINDOWS_X86_64` 同样已交付，但它有自己的 PE 车道，递给任何 Linux 门都按名拒绝——请求不会被做成 Linux 产物。运行库准入同理：同为 x86-64 CPU，Linux 目标链接 ELF 机器 62，Windows 目标链接 COFF `0x8664`，互不接受对方的库。
 - **拒绝的类别与内容**：能力拒绝 `mn.unsupported.target`（消息含 triple、阶段与交付路线）；后端未编入 `mn.unsupported.target-isa`（含 triple、特性名与阶段）；运行库机器不符 `mn.unsupported.target-runtime`（含成员名、成员机器与目标 triple）；ELF 单元缓存 lane `mn.admit.target`。任何拒绝都不回退到另一架构、宿主或默认 ISA；受检入口被拒时不编译、不暂存、不写输出，也不覆盖已有的上一份产物。旧枚举入口 `emit::make_isa_for` 对两个已交付目标行为不变，只在构建缺后端时把原先的 `mn.infra` 诊断改为 `mn.unsupported.target-isa`。
 - **后端可用性**。Linux aarch64 上的 `ace-native` 对 Cranelift 0.126.2 显式启用 arm64、x86。其余环境维持原依赖选择。按目标描述查找 ISA，缺后端时报告目标和特性，禁止回退到宿主。
 - **运行库准入**：静态库按 `ar` 成员检查对象码——ELF 成员读 `e_machine`（偏移 18），COFF 成员读机器字（导入成员在偏移 6），非对象成员（符号索引、长名表、Rust 元数据）跳过。出现另一种机器的成员、另一种文件格式的成员，或整库没有对象码，都在使用前拒绝。
@@ -174,8 +174,24 @@
 
 `mn_syscall1..6` 将 AAPCS64 的首参号送 x8，后续参数顺序移入 x0..x5，svc 后返回原始 x0，保留负 errno。write=64、exit_group=94。入口与桩不要求 CRT。已验系统为 Spark 原生 4096 字节页，其他页大小仅有静态或合成栈证据。
 
-[link_aarch64_elf](../../../crates/native/src/link_driver.rs) 在暂存前逐件验证 EM_AARCH64 与重定位，拒绝未移植的运行库导入。Linux 的 `ACE_LINUX_ELF_LINKER` 必须是 GNU 风格可执行文件的绝对路径，例如工具链的 `gcc-ld/ld.lld`。使用 `--entry=_start -static`，无重复定义豁免。先审计临时产物，再成对发布文件与收据，失败时保留旧件或报告残留。收据含输入 blake3、目标、参数、版本、入口、页大小与产物 blake3。
+[link_aarch64_elf](../../../crates/native/src/link_driver.rs) 在暂存前逐件验证 EM_AARCH64 与重定位，该无库入口拒绝运行库导入。带库链接另见 §8。Linux 的 `ACE_LINUX_ELF_LINKER` 必须是 GNU 风格可执行文件的绝对路径，例如工具链的 `gcc-ld/ld.lld`。使用 `--entry=_start -static`，无重复定义豁免。先审计临时产物，再成对发布文件与收据，失败时保留旧件或报告残留。收据含输入 blake3、目标、参数、版本、入口、页大小与产物 blake3。
 
 [audit_elf_for_target](../../../crates/native/src/platform_io_linux.rs) 验证目标、ET_EXEC、LOAD 范围与对齐、可执行文件区内的 _start，拒绝 PT_INTERP、PT_DYNAMIC 与 ARM 未定义导入。旧 `elf64_x86_64_exec` 只表示机器号 62。Spark 的 [run_aarch64_elf](../../../crates/native/src/linux_exec.rs) 复核本机页大小与链接时摘要，封存同一份字节到 memfd，通过文件描述符和受限进程树执行。依赖可执行 memfd 与 procfs。执行预算、双流上限、信号分类与定向回收沿用 Linux runner。
 
 运行范围和协议见[控制台规范](source-console-output.md)与[交付记录](../../plans/archive/1391-m35-ac-aarch64-startup-and-elf.md)。
+
+## 8. ARM64 直接 AC 运行库（PLAN-1404）
+
+在 [Linux 构建入口](../../../crates/native/src/linux_lang.rs) 显式传 `TargetDesc::LINUX_AARCH64`。单文件用 `build_direct_ac_linux_for_target`，工程用 `build_direct_ac_linux_project_for_target`，已检查的 Linux 标准库包用 `build_stdlib_ac_linux_for_target`，并提供原能力授权。旧 Linux 入口仍默认 x86-64。源码拒绝、运行库拒绝和真实进程结果分别处理。
+
+| 路径 | 静态库和实测边界 |
+|---|---|
+| 控制台与通用函数 | [Text](../../../crates/text-runtime/src/lib.rs) 提供 UTF-8 标量、克隆与释放、比较、字符访问。控制台根据实际未定义导入决定是否使用库。 |
+| 集合、闭包与系统包 | [Collections](../../../crates/collections-runtime/src/lib.rs) 内嵌 Text。按页提交 arena 与节点位图。集合摘要分别报告活动节点、字节、释放数、arena 和文本元数据。包路径链接带资源表的 [平台 shim](../../../crates/native/src/platform_io_linux.rs) 和真实系统原语。控制台探针只覆盖平台基础操作，SYS973 扩展仍按原协议返回不支持。 |
+| 任务与错误 | [Scheduler](../../../crates/sched-runtime/src/lib.rs) 内嵌 Text。任务通过单元内入口、Linux clone 与 futex 同步，线程退出清除 TID 后回收栈。正常退出检查 drain 余量。未捕获语言错误使用 73 和请求 nonce 尾行，工作线程保留 sched 前缀。集合错误在尾行前可有资源摘要。不得只凭退出码认定错误类型。 |
+
+每个静态 ELF 只选择一份运行库。以 `--profile runtime-dev --target aarch64-unknown-linux-gnu` 显式制备 `ace-text-runtime`、`ace-collections-runtime` 和 `ace-sched-runtime`，不在测试中隐式编译。入口在 `mn_pagesz` 后保存 auxv 基址，`getauxval` 按键查找供编译器内建函数使用。ARM64 线程栈按 16 字节对齐，clone 参数依次是 flags、SP、parent_tid、TLS、child_tid。[系统调用表](../../../crates/collections-runtime/src/linux_uapi.rs) 按架构区分，例如 ARM64 使用 ppoll、dup3 和 clone，stat 的 mode、size、mtime 秒位于 16、48、88。
+
+[链接器](../../../crates/native/src/link_driver.rs) 核实际 ARM ELF 单元、运行库 ar 成员和所需的 ac_rt_、mn_coll_、mn_sched_ 函数定义，暂存同一份库快照并记 blake3。带库时开启节回收，保持无动态依赖与重复定义检查。Rust 进程内可将 `LinuxAcBuildOutcome::Ready { link: Some(link), .. }` 交 `run_aarch64_elf`。链接身份不写入旧 worker JSON，不能凭一个可变路径或收据重新构造。
+
+见[可复建样本](../../../crates/native/tests/spark_runtime_1404.rs)。这些入口不签收外部库、POSIX 异步、整套标准库、AAC 自举或跨架构实机执行。每个目标按独立 ABI 验收。
