@@ -1032,6 +1032,18 @@ class FixedGroups(unittest.TestCase):
         self.assertEqual(suite._mn_corpus_stage('verify', 'mir.profile-type'), 'verify')
         self.assertEqual(suite._mn_corpus_stage('text', 'source.syntax'), 'parse')
         self.assertEqual(suite._corpus_stage('verify'), 'verify')
+        # AV has its own Windows-parent vocabulary: unknown stages default to
+        # verify, while the shared direct-AC/A2R STAGE_MAP stays untouched.
+        self.assertEqual(suite._av_corpus_stage('lower'), 'verify')
+        self.assertEqual(suite._av_corpus_stage('admission'), 'parse')
+        self.assertEqual(suite._av_corpus_stage('frontend'), 'parse')
+        self.assertEqual(suite._av_corpus_stage('parse'), 'parse')
+        self.assertEqual(suite._av_corpus_stage('text'), 'parse')
+        self.assertEqual(suite._av_corpus_stage('resolve'), 'resolve')
+        self.assertEqual(suite._av_corpus_stage('bind'), 'resolve')
+        self.assertEqual(suite._av_corpus_stage('typecheck'), 'typecheck')
+        self.assertEqual(suite._av_corpus_stage('run'), 'run')
+        self.assertEqual(suite._corpus_stage('lower'), 'lower')
         with tempfile.TemporaryDirectory() as tmp2:
             mn_diag = {'case': 'c', 'check': 'ac-direct', 'backend': 'ac-direct',
                        'source_sha256': src_sha,

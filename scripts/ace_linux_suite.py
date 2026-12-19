@@ -290,6 +290,25 @@ def _corpus_stage(stage):
     return STAGE_MAP.get(stage or '', stage or '')
 
 
+def _av_corpus_stage(stage):
+    """Mirror the AV Windows parent `ac_av.rs::map_diag_stage`.
+
+    The AV worker's source-diagnostic stages have their own vocabulary; it is
+    not the shared MIR `STAGE_MAP` used by the direct-AC/A2R oracles.  Unknown
+    AV stages (notably `lower`) default to Verify in the Windows parent.
+    """
+    stage = stage or ''
+    if stage in ('admission', 'frontend', 'parse', 'text'):
+        return 'parse'
+    if stage in ('resolve', 'bind'):
+        return 'resolve'
+    if stage == 'typecheck':
+        return 'typecheck'
+    if stage == 'run':
+        return 'run'
+    return 'verify'
+
+
 def _mn_corpus_stage(stage, code):
     # `ac_mn.rs` `mapped_stage`: a raw `verify` cause stays Verify when its
     # code is a MIR rejection (`mir.*`); every other verify cause is the
@@ -674,7 +693,7 @@ def judge_language_av(row, bundle, output, work, env, tag):
         else:
             diag = step['diag']
             mismatches.extend(_check_diagnostic_oracle(
-                comp, _corpus_stage(diag.get('stage')), diag.get('code'), diag.get('message')))
+                comp, _av_corpus_stage(diag.get('stage')), diag.get('code'), diag.get('message')))
     if row.get('error_kind'):
         got_kind = (step.get('language_error') or {}).get('kind')
         if got_kind != row['error_kind']:
