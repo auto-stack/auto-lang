@@ -3185,16 +3185,9 @@ pub fn to_manual_manifest_for_target(
             manifest.target
         ));
     }
-    let (contract_target, contract_callconv) = match expected_target {
-        F0_TARGET => (ace_foreign_contract::plan::TARGET, "windows-x64"),
-        F0_LINUX_TARGET => (
-            ace_foreign_contract::plan::LINUX_TARGET,
-            ace_foreign_contract::plan::LINUX_CALLCONV,
-        ),
-        other => {
-            return Err(format!("rust-import.target: unsupported target `{other}`"));
-        }
-    };
+    let abi = ace_foreign_contract::plan::ProviderAbi::for_target(expected_target)
+        .ok_or_else(|| format!("rust-import.target: unsupported target `{expected_target}`"))?;
+    let (contract_target, contract_callconv) = (abi.target(), abi.callconv());
     let mut functions = Vec::with_capacity(manifest.functions.len());
     let mut effects = Vec::new();
     let mut declarations = Vec::new();
