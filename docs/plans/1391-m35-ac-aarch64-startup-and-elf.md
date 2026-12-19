@@ -1,16 +1,16 @@
 ---
 plan_id: PLAN-1391
-status: executing
+status: execution_done
 feature_name: M3.5 S3c · AC Native AArch64 启动、ELF 链接与控制台实跑
 author: [Codex]
 created_at: 2026-12-18
-updated_at: 2026-12-19
+updated_at: 2026-12-20
 plan_revision: 3
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac, auto-test-case]
-current_step: 1
+current_step: 5
 total_steps: 7
 ---
 
@@ -76,7 +76,7 @@ Rust、Cranelift、ELF64、AArch64、GNU 风格 LLD、readelf、反汇编与进�
 
 ## 6. 测试设计
 
-**本案全部待执行。** 现有前置结果只证明已签范围。work 核同源正反控，review 独立抽查，merge 在冻结提交验证受影响并集。按机器和路径分别列发现、执行、忽略、未执行、首败、重放与耗时，不用进程退出码代替业务结果。
+**执行记录见 §9。** 现有前置结果只证明已签范围。work 核同源正反控，review 独立抽查，merge 在冻结提交验证受影响并集。按机器和路径分别列发现、执行、忽略、未执行、首败、重放与耗时，不用进程退出码代替业务结果。
 
 | ID | 输入和路径 | 可独立判断的结果 | 验收 |
 |---|---|---|---|
@@ -92,6 +92,7 @@ Rust、Cranelift、ELF64、AArch64、GNU 风格 LLD、readelf、反汇编与进�
 在 auto-lang 本案专树根、原生 Spark Bash 中按[指南 §1](../guides/m35-spark-execution.md)设 `PLAN_NO=1391`、登记的 `M35_SCOPE` 与全新 `RUN_ID`，初始化 `P` 和 `run_m35`。先读 §4 核条件。下列标为拟增的入口仅在相应任务实现后使用。入口名字有变时同步实际命令。一次运行一份输出。
 
 ```bash
+export ACE_LINUX_ELF_LINKER="$(rustc --print sysroot)/lib/rustlib/aarch64-unknown-linux-gnu/bin/gcc-ld/ld.lld"
 run_m35 rev git rev-parse HEAD
 run_m35 pages getconf PAGESIZE
 run_m35 paths rg -n 'emit_linux_support_object|emit_console_unit_elf|mn_pagesz|audit_elf_dependencies|ACE_LINUX_ELF_LINKER' crates/native/src
@@ -103,8 +104,13 @@ run_m35 objects cargo test --locked -p ace-native --test spark_object_1390 -- --
 最后一条接 1390，若实际目标名已调整按交接核实。T-02～T-04 后执行。先由专测内部完成静态检查和实际业务断言，再对导出的同一字节独立复核。额外手工重放前须确认摘要与静态准入。
 
 ```bash
+export M35_ABI_DIR="$P" TMPDIR="$P/tmp"
+mkdir "$TMPDIR"
+run_m35 abi as -o "$P/abi.o" crates/native/tests/cases/spark_abi_1391.s
+run_m35 synthetic as --defsym synthetic=1 -o "$P/synthetic.o" crates/native/tests/cases/spark_abi_1391.s
+run_m35 prep cargo test --locked -p ace-native --test spark_elf_1391 --no-run
 run_m35 list cargo test --locked -p ace-native --test spark_elf_1391 -- --list
-run_m35 verify env M35_ELF_OUT="$P/proof" cargo test --locked -p ace-native --test spark_elf_1391 -- --test-threads=1 --nocapture
+run_m35 verify env M35_ELF_OUT="$P/proof" cargo test --locked -p ace-native --test spark_elf_1391 -- --include-ignored --test-threads=1 --nocapture
 run_m35 support readelf -hW -sW -rW "$P/proof/support.o"
 run_m35 image readelf -hW -lW -dW -sW "$P/proof/hello.elf"
 run_m35 start objdump -dr "$P/proof/hello.elf"
@@ -130,10 +136,10 @@ run_m35 digest sha256sum "$P/proof/hello.elf"
 一案一树，预定 `plan-1391-dev`。在 Spark 使用已关联的本案分组专树，沿用实际同级依赖和原生路径。Windows 分组映射为 `D:/autostack/.wt/lang-1391/auto-lang`，不另建并写的第二份实现。主检出维护计划。登记 `D:/autostack/plan-artifacts/plan-1391/` 和 Spark 本案材料目录，分仓、机器与轮次留存。禁止在树内建立链接。任务系统沿用下列 ID。
 
 - [✅] T-01 · work · 先查目标提交、链接器和 1040 控制，列支持对象符号、页大小和退出预期，准备 V-01、V-02、AC-01。
-- [ ] T-02 · work · 接 T-01、1390。实现启动和最小系统调用，注册独立目标，核 V-01、V-02 对象及入口部分。
-- [ ] T-03 · work · 接 T-02。接目标 console 发射、链接和执行前审计，跑 V-01～V-03，核 AC-01 与 Hello、双流。
-- [ ] T-04 · work · 接 T-03。验证宽退出、错误报告和陷阱，完成 V-04、AC-02。
-- [ ] T-05 · work · 接 T-04。故障注入、旧产物恢复、超时回收与旧 ELF 结构核查，交 OS-102 重放，登记 W2 平台检查，完成 V-05、V-06、AC-03。
+- [✅] T-02 · work · 接 T-01、1390。实现启动和最小系统调用，注册独立目标，核 V-01、V-02 对象及入口部分。
+- [✅] T-03 · work · 接 T-02。接目标 console 发射、链接和执行前审计，跑 V-01～V-03，核 AC-01 与 Hello、双流。
+- [✅] T-04 · work · 接 T-03。验证宽退出、错误报告和陷阱，完成 V-04、AC-02。
+- [✅] T-05 · work · 接 T-04。故障注入、旧产物恢复、超时回收与旧 ELF 结构核查，交 OS-102 重放，登记 W2 平台检查，完成 V-05、V-06、AC-03。
 - [ ] T-06 · review · 接 T-01～T-05。独立核对 AC-01～AC-04、实际入口与消费者、负控、未验项、警告和 SD-01、SD-02，失败退回相应工作项，补 §9 记录。
 - [ ] T-07 · merge · 接 T-06，按 AC-05 在冻结版本核验证并集、主线身份与交接，沉淀规范，更新链接、归档并核两端材料和工作树守卫。按本仓批量台账查覆盖和到期条件。
 
@@ -150,6 +156,61 @@ run_m35 digest sha256sum "$P/proof/hello.elf"
 已分派，主检出单写本案计划。专树 ~/.codex/worktrees/lang-1391/auto-lang，plan-1391-dev，基线 6fa63e219dfdfcbc88a9a9011cb82c95f01eddeb 含 1385 的 81f8488cfb 和 1390 的 993cb35f22。auto-down 同组 detached 48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9。Cargo.lock SHA256 f5eecabe5c8764389f3123f00075d90bfb179ea9ad05818eb841aaf3ba2024c1。登记 ~/autostack/plan-artifacts/plan-1391/auto-lang，1398 独立负责 AV FFI。
 
 Ubuntu 24.04.3 NVIDIA_DGX_Spark，rustc 1.100.1 aarch64-unknown-linux-gnu，getconf PAGESIZE=4096。ACE_LINUX_ELF_LINKER 采用 $(rustc --print sysroot)/lib/rustlib/aarch64-unknown-linux-gnu/bin/gcc-ld/ld.lld，--version 返回 GNU 兼容 LLD 23.1.5，SHA256 d15019606d781d75db51731b8cd24e44146f4d61d03f3cb2e4a06ec95322bcbd。核 asm-generic/unistd.h 与 1382 号表，openat/close/write/exit_group/munmap/mmap=56/57/64/94/215/222。GNU as 和 objdump -dr 独立对照入口。_start 调 ac_start，mn_pagesz 八字节槽，mn_syscall1..6 传 x8 及 x0..5，mn_exit 终止。1040 elf01 两次 LF、内嵌 NUL 与 42，elf04 真缺符号，elf06 目标树消失且邻居存活。1258 正常 1 无报告，257 须匹配 nonce、00000101 和 OS 1，真陷阱另核 70。
+
+### 2026-12-20 · stage: work · T-02 · V-01、V-02 对象部分
+
+1390 基线 --no-run 37.450s，M35_OBJECT_OUT 下 cargo test --locked -p ace-native --test spark_object_1390 -- --nocapture 1.002s，5/5 通过，测试 0.87s。caller.o SHA256 07d81a8b7979aec22f20003de3bb0bd3c1b6a618c080cbda12e99ac810798bb3 同归档。readelf 核 Hello 的 0x10/24/5c/84 ABS64 均 +0，含 mn_console_write、mn_exit。冷编译因 1398、UI-277 错峰，从 23:55:25 左右至 23:57:25，非测试耗时。
+
+86748c4ad 对象与注册。支持对象定向制备 10.212s，测试 0.138s，1/1。UI 冷构建期间先等待两个 50s 窗口，定向增量限制 2 jobs。readelf -rsW、objdump -dr 核唯一导入 ac_start，0x58 BL 的 CALL26、0x70 地址槽 ABS64 均 +0，八字节 BSS，_start、mn_exit 与六桩。实跑接 T-03。
+
+### 2026-12-20 · stage: work · T-03 · V-01～03，AC-01
+
+03d3b298f。在 Spark 启用锁内 rustix 1.1.5 的 fs/param，Cargo.lock SHA256 2a6e07d0255d7e11b685dd6016a8484f3cd8c5f5517281eccac931aee30c6fd6。运行器以链接时 blake3 和实际页大小复核后只执行封存 memfd，保留 argv 预算和整树回收。制备首败 15.278s 因 PE 模板误插 details，恢复 PE 后 14.686s，hello_and_1040_streams 0.394s（执行 0.26s）通过。Hello 入口 0x210248，三 LOAD 对齐 65536，单元 blake3 14c63a522c426b359b994653a8ecaad1964cc502b81f171a2a8c3356dce9fa47 与 1390 同，单 LF、stderr 空、0。原 1040 双流含 NUL、42，helper(14) 跨单元 42。
+
+GNU as 显式制备观察对象，stack_pages_syscalls_and_return 制备 2.857s、命令 0.261s，执行 0.11s。od -An -tu8 pages.bin=4096 与 getconf 相同。pread64 的第四参 P+1 读 B，mmap 第六参 P 读 A，munmap 与 close 返回 0，再 close 返回 -9。SP 及保存寄存器见夹具，正常观察后 ret 进 70。合成栈缺项、123 均无输出且 70，16384 实读原值。格式化局部差异时 TargetDesc 导入漏移，制备 0.897s 红，补回后 9.032s，wrong_machine_before_staging 0.137s 通过，混入 x86 在暂存前拒绝。
+
+### 2026-12-20 · stage: work · T-04 · V-04，AC-02
+
+d89a76473。显式 --include-ignored authenticated_scalar_and_trap 制备 9.210s，命令 0.605s，执行 0.47s。build_aarch64_scalar_probe 从 console_compile 的受检纯标量 MIR 经 TrapProbe 与原语言 wrapper 发射，禁止零 nonce 和用户 stderr。inc(0) 与 inc(256) 进程均 1，前者空、后者真实 stderr 报 00000101；inc(-2) 报 ffffffff、OS 255。正常 inc(69) 无报告、OS 70，inc(2147483647) 算术溢出真实触发 mn.trap.add-overflow、OS 70。直接调用 scripts/ace_linux_suite.py 原 _language_wide_exit 和 _language_transport 解析捕获，错误 nonce、缺失、重复、伪造普通 eprint 不能给出宽值，低位不匹配具名错误。
+
+### 2026-12-20 · T-05 · V-05、06，AC-03 · d71b8330782164e45199dd0f4549616ee8899a76
+
+- 故障集首次制备 10.638s，运行命令 0.617s，4 项 2 绿 2 红。相对路径、/bin/false、伪产物、错件先过。LLD 真实报 undefined hidden symbol: ac_start，原断言漏 hidden。1.25 在 source.unsupported 前端停止，换为受检 s.char_at(1) 触发 ACE_LINUX_TEXT_OBJECT。复测 2.678s + 0.482s，2/2。缺符号、重复 _start、收据落点故障后原 ELF 和收据字节不变，无临时物，Hello 仍通过。旧入口、错机、错类型、坏段、PT_INTERP、PT_DYNAMIC、未定义符号、换入另一合法 ARM 程序验证层分开。平台 shim 与文本分别报 S3d。deadline_reaps_only_owned_processes 2.820s + 1.883s，1/1。实际 entered 后 1500ms 截止，cleanup completed=true，父子无运行态，独立 sleep 存活后单独回收，Hello 恢复。
+- 统一门 00:11:53 开始，避让 OS-103 约 45s。cargo t --list 与四组 --select-only 0.272/0.060s，只读。GNU as 0.004/0.002s。cargo test --locked -p ace-native --lib --test spark_object_1390 --test spark_elf_1391 --no-run --message-format=json 为 7.584s，-- --list 为 0.153s，56+5+10。库和 1390 用 --test-threads=3 --skip closures_incremental::tests::audit1027_utf_02（Windows SDK 归 W2），命令 1.298s，53/53、5/5，执行 0.30/0.85s。2 项原 ignore 中 plan1385_v04_real_linked_elf_audit_and_publish_explicit 用 --ignored 1/1（命令 0.260s，执行 0.12s），原 PLAN1385_LEGACY_STORE 专项未执行。无全量 Windows 或来宾运行。
+- 1391 以 §6 显式集成方式运行 10/10，命令 3.009s，执行 2.86s，含 7 个实链显式用例，零过滤。对本次 --no-run 产出的测试二进制逐个 --include-ignored --exact <name> --nocapture，以单进程外墙钟包含启动及清理，总 3.334s。未另分计清理。下表均为 test profile 的 spark_elf_1391 用例，≤10s。readelf、objdump、sha256sum 4 条命令共 0.006s。
+
+| case | 判据 | 秒 |
+|---|---|---:|
+| authenticated_scalar_and_trap | 1/257、负数、70、原解析器 | 0.466278 |
+| deadline_reaps_only_owned_processes | 父子、邻居、恢复 | 1.735146 |
+| hello_and_1040_streams | LF、双流、跨单元 | 0.255435 |
+| link_and_publish_recovery | 真链接拒绝和双件恢复 | 0.315638 |
+| linker_selection | 隔离子进程三种 linker | 0.087713 |
+| reject_changed_images_and_preserve_x86 | 坏头、段、导入、身份、x86 对照 | 0.237792 |
+| runtime_and_platform_stay_closed | 受检文本和平台拒绝 | 0.099449 |
+| stack_pages_syscalls_and_return | 栈、页、四和六参、原始 errno | 0.108258 |
+| support_symbols_and_relocations | 两处重定位、六桩和符号 | 0.002845 |
+| wrong_machine_before_staging | 混入 62 拒绝 | 0.002790 |
+
+### 里程碑双端交接 · M3.5 · auto-lang / PLAN-1391 r3 · AC-01～03
+
+revision=d71b8330782164e45199dd0f4549616ee8899a76，adopted 见 merge 记录。输入为本计划 §6、§9 所列锁、工具、源码和测试，分组配置 2f9da79214a3，驱动 b8f680ed4ce6。本机只签 Spark ARM64 CLI，结果、首次红和恢复见上。无独立发行包。以下两项集中待验，blocks=无普通合入阻塞。若发现影响交付的回归，停止采用，恢复 6fa63e219 的原入口、同版锁和独立良品目录再重放。
+
+- **1391-W2-native / Windows-native / W2 · 1400**。Win64 PE/COFF、调用约定、启动早退、输出与异常清理。按 1400 §6 对 cargo t ace-native 和 case-ac-language-parity 分别 --prepare-only / --run-prepared，核 audit1027_utf_02 及相同 Hello、STREAMS、inc 源。预期 WindowsFastcall、COFF 8664、PE 正常入口，单 LF/0、双流逐字节/42、完整 1 与 257 可区分，正常 70 和 trap 分开。错架构拒绝、旧件可重用。排除 Linux/WSL。
+- **1391-A-1040 / Aunix-x64-CLI / OS-102 V-09**。重建 1377 同版 x64 静态包，按指南 §6、§10 核来源版本与包/套件摘要，目标原生运行 ace-linux 的 linux_elf_1040，含 elf01、03、04、06。EM 62、_start、无动态依赖，Hello LF/0，双流 STREAMS/42，twin LF/7，缺 memcpy 真链接失败、换 ARM/错 ABI 拒绝，超时不伤邻居，恢复重跑。Spark 仅核同源 x86 链接结构与发布恢复，不复用不等价旧收据。
+- **S3d、S3e、S4c、D4**。显式 LINUX_AARCH64，按 §6 制备；console_compile → console_authorize → console_native_build_elf_for_target → run_aarch64_elf。OS 状态与信号分列，纯 i32 标量观察走 build_aarch64_scalar_probe + 每次非零独立 nonce。_start、mn_pagesz、mn_syscall1..6、mn_exit 和 ac_start 接口见 §5.1。完整运行库、平台 shim、通用语言与桌面未开；1398 独立负责 AV FFI。
+
+### 2026-12-20 · stage: review · review_scope: internal · needs_fix
+
+在 d71b83307 复核 AC-03、V-06，发现只枚举若干文本 MIR 会漏掉同类调用。用 --message-format=json 绑定本轮 rlib，rustc --edition=2021 --extern ace_native=… 编译探针 2.365s，运行 0.307s。源为 fn main() int { let s = "ab"; print(EXPR); return 1 }。s.len()、s.clone() 和 s == "ab" 到达真实 LLD 后才分别报缺 ac_rt_text_scalars、ac_rt_own_from_lit/free、ac_rt_text_eq。s.len_bytes() 可链接，s.char_at(0) 已有 S3d 拒绝，s.to_owned() 前端不收。退回 work 补实际导入门、正反控及同类边界，T-05 待复核。
+
+d71b83307 同版 cargo t ace-spark-platform-io ace-spark-av，按 --select-only、--prepare-only --out、--run-prepared --out 为 0.081/68.712/51.238s，两个 nextest 实际 12/12、4/4（2.048/48.159s），无错、无排除、未执行 0，分组发现与清理未分计。等待 prepare_1398 约 15s，核空闲启动后另一会话在制备期另开了 AV 目标发现。results.json SHA256 abbed162dc3f98cfc7f3d90cca4a722c54df4967b41cffebca395d0413b7aa86。
+
+### 2026-12-20 · stage: work · outcome: pass · r3 · T-01～05 / AC-01～03
+
+修复并冻结 d5fcda217c7ec1d5f00cb0aa7105e2ffbf53f66f，替代交接 revision d71b83307。按实际未定义导入在暂存前拒 ac_rt_、mn_coll_、mn_sched_，保留真实其它缺符号交给链接器。补前述三反例与中文 len_bytes 正控。定向 3/3，制备 10.366s，命令 0.456s，执行 0.32s。同一独立探针制备 2.246s，执行 0.153s，三件变为具名 S3d，len_bytes 成功，char_at 与前端拒绝保持。rustfmt 同步三个已改文件的存量格式，无新增依赖版本。
+
+00:15:57 核 1398 交叉制备已退，再跑前述统一门，参数、排除及身份同上。两份观察器 0.005+0.002s，Native 制备 4.062s，发现 0.160s。库与 1390 命令 1.295s（53/53 用 0.31s、5/5 用 0.85s），原忽略实链另 1/1 命令 0.258s（执行 0.12s），1391 专测 10/10 命令 3.017s（执行 2.89s），单独计时含清理 3.438s。按上表顺序分别 0.477879、1.739051、0.321192、0.320743、0.087829、0.236749、0.101367、0.113129、0.002875、0.002840s。工具读表与摘要 0.009s。ARM Hello、x86 对照、支持对象、页槽及宽值捕获摘要与修复前相同。AV、平台 I/O 未涉及改动，本轮复用两组结果，合入门再核实际输入。
 
 ## 10. 待澄清事项
 
