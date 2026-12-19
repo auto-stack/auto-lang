@@ -55,7 +55,12 @@ impl ProviderAbi {
     pub const fn current() -> Option<Self> {
         if cfg!(all(windows, target_arch = "x86_64", target_env = "msvc")) {
             Some(Self::Win64)
-        } else if cfg!(all(target_os = "linux", target_env = "gnu", target_pointer_width = "64", target_endian = "little")) {
+        } else if cfg!(all(
+            target_os = "linux",
+            target_env = "gnu",
+            target_pointer_width = "64",
+            target_endian = "little"
+        )) {
             if cfg!(target_arch = "x86_64") {
                 Some(Self::SysV)
             } else if cfg!(target_arch = "aarch64") {

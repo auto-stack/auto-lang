@@ -201,21 +201,39 @@ fn b64_bytes(value: &str, code: &str) -> Result<Vec<u8>, Json> {
 #[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 fn provider_image(dir: &Path, name: &str, digest: &str) -> Result<PathBuf, Json> {
     let path = dir.join(name);
-    let path = path.canonicalize().map_err(|e| diag("foreign.artifact", format!("{}: {e}", path.display())))?;
-    let root = dir.canonicalize().map_err(|e| diag("foreign.artifact", e.to_string()))?;
+    let path = path
+        .canonicalize()
+        .map_err(|e| diag("foreign.artifact", format!("{}: {e}", path.display())))?;
+    let root = dir
+        .canonicalize()
+        .map_err(|e| diag("foreign.artifact", e.to_string()))?;
     if !path.starts_with(root) || Path::new(name).is_absolute() {
-        return Err(diag("foreign.artifact", "provider outside prepared directory"));
+        return Err(diag(
+            "foreign.artifact",
+            "provider outside prepared directory",
+        ));
     }
     let bytes = std::fs::read(&path).map_err(|e| diag("foreign.artifact", e.to_string()))?;
     let actual = ace_core::runtime_contract::sha256_hex(&bytes);
     if actual != digest {
-        return Err(diag("foreign.artifact", format!("prepared provider dll sha {actual} != declared {digest}")));
+        return Err(diag(
+            "foreign.artifact",
+            format!("prepared provider dll sha {actual} != declared {digest}"),
+        ));
     }
     if let Some(machine) = process_abi()?.elf_machine() {
-        if bytes.len() < 64 || !bytes.starts_with(b"\x7fELF\x02\x01\x01")
-            || bytes[16..18] != 3u16.to_le_bytes() || bytes[18..20] != machine.to_le_bytes()
+        if bytes.len() < 64
+            || !bytes.starts_with(b"\x7fELF\x02\x01\x01")
+            || bytes[16..18] != 3u16.to_le_bytes()
+            || bytes[18..20] != machine.to_le_bytes()
         {
-            return Err(diag("foreign.target", format!("expected ELF64 LE ET_DYN machine {machine} for {}", path.display())));
+            return Err(diag(
+                "foreign.target",
+                format!(
+                    "expected ELF64 LE ET_DYN machine {machine} for {}",
+                    path.display()
+                ),
+            ));
         }
     }
     Ok(path)
@@ -223,8 +241,12 @@ fn provider_image(dir: &Path, name: &str, digest: &str) -> Result<PathBuf, Json>
 
 #[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 fn process_abi() -> Result<ace_foreign_contract::plan::ProviderAbi, Json> {
-    ace_foreign_contract::plan::ProviderAbi::current()
-        .ok_or_else(|| diag("foreign.platform", "unsupported dynamic provider process ABI"))
+    ace_foreign_contract::plan::ProviderAbi::current().ok_or_else(|| {
+        diag(
+            "foreign.platform",
+            "unsupported dynamic provider process ABI",
+        )
+    })
 }
 
 /// Resolve the prepared closure for the declared provider.
@@ -557,14 +579,20 @@ fn load_prepared_rust(
         expected_target,
     )
     .map_err(|e| diag("foreign.manifest", e))?;
-    let rustc_identity = descriptor
-        .rustc_identity
-        .as_deref()
-        .ok_or_else(|| diag("foreign.prepared", "rust provider closure lacks a rustc identity"))?;
-    let dll_name = descriptor
-        .dll
-        .clone()
-        .unwrap_or_else(|| if cfg!(windows) { "f0_text_provider.dll" } else { "libf0_text_provider.so" }.to_string());
+    let rustc_identity = descriptor.rustc_identity.as_deref().ok_or_else(|| {
+        diag(
+            "foreign.prepared",
+            "rust provider closure lacks a rustc identity",
+        )
+    })?;
+    let dll_name = descriptor.dll.clone().unwrap_or_else(|| {
+        if cfg!(windows) {
+            "f0_text_provider.dll"
+        } else {
+            "libf0_text_provider.so"
+        }
+        .to_string()
+    });
     #[cfg_attr(not(windows), allow(unused_variables))]
     let lib_name = descriptor
         .lib
@@ -597,7 +625,10 @@ fn load_prepared_rust(
         ));
     }
     if manifest.provider != descriptor.provider {
-        return Err(diag("foreign.identity", "Rust source provider identity mismatch"));
+        return Err(diag(
+            "foreign.identity",
+            "Rust source provider identity mismatch",
+        ));
     }
     let dll = provider_image(&out, &dll_name, &descriptor.artifact_sha256)?;
     let authority = ace_foreign_contract::manual::HostAuthority {
@@ -1003,10 +1034,13 @@ fn load_prepared_c(
             ),
         ));
     }
-    let dll_name = descriptor
-        .dll
-        .clone()
-        .unwrap_or_else(|| if cfg!(windows) { format!("{}.dll", descriptor.provider) } else { format!("lib{}.so", descriptor.provider) });
+    let dll_name = descriptor.dll.clone().unwrap_or_else(|| {
+        if cfg!(windows) {
+            format!("{}.dll", descriptor.provider)
+        } else {
+            format!("lib{}.so", descriptor.provider)
+        }
+    });
     let dll = provider_image(root, &dll_name, &descriptor.artifact_sha256)?;
     let provider_digest = descriptor
         .provider_digest
@@ -1036,7 +1070,10 @@ fn load_prepared_c(
         auto_bindgen::c_import::parse_provider_header_for_target(header_text, expected_target)
             .map_err(|e| diag("foreign.manifest", format!("{}: {}", e.code, e.message)))?;
     if parsed_header.name != descriptor.provider {
-        return Err(diag("foreign.identity", "C header provider identity mismatch"));
+        return Err(diag(
+            "foreign.identity",
+            "C header provider identity mismatch",
+        ));
     }
     if manifest.target != expected_target {
         return Err(diag(
@@ -1083,11 +1120,12 @@ fn load_prepared_c(
                     ret: ace_foreign_contract::resource::ResOut::I32,
                 },
             ) => unsafe {
-                ForeignCallable::PureI32(
-                    std::mem::transmute::<_, unsafe extern "C" fn(*const u8, u64) -> i32>(
-                        export_of(library, &f.symbol).map_err(diag_wrap("foreign.load"))?,
-                    ),
-                )
+                ForeignCallable::PureI32(std::mem::transmute::<
+                    _,
+                    unsafe extern "C" fn(*const u8, u64) -> i32,
+                >(
+                    export_of(library, &f.symbol).map_err(diag_wrap("foreign.load"))?,
+                ))
             },
             (
                 [ace_foreign_contract::resource::ResKind::ViewText],
@@ -1095,11 +1133,12 @@ fn load_prepared_c(
                     ret: ace_foreign_contract::resource::ResOut::Bool,
                 },
             ) => unsafe {
-                ForeignCallable::PureBool(
-                    std::mem::transmute::<_, unsafe extern "C" fn(*const u8, u64) -> u8>(
-                        export_of(library, &f.symbol).map_err(diag_wrap("foreign.load"))?,
-                    ),
-                )
+                ForeignCallable::PureBool(std::mem::transmute::<
+                    _,
+                    unsafe extern "C" fn(*const u8, u64) -> u8,
+                >(
+                    export_of(library, &f.symbol).map_err(diag_wrap("foreign.load"))?,
+                ))
             },
             _ if ace_av_core::foreign_exec::is_dynamic_admissible(sig) => {
                 let ptr = export_of(library, &f.symbol).map_err(diag_wrap("foreign.load"))?;
@@ -1141,12 +1180,18 @@ fn load_prepared_c(
     // last completion/callback. Keep their existing process lifetime until
     // the callback protocol has a join fence. Never pin a partial binding.
     if manifest.facts.functions.iter().any(|f| {
-        f.resource.as_ref().is_some_and(|sig| sig.async_completion || sig.general_callbacks)
+        f.resource
+            .as_ref()
+            .is_some_and(|sig| sig.async_completion || sig.general_callbacks)
     }) {
         use std::sync::{Arc, LazyLock, Mutex};
         static BACKGROUND: LazyLock<Mutex<std::collections::HashMap<usize, Arc<PreparedLibrary>>>> =
             LazyLock::new(Mutex::default);
-        BACKGROUND.lock().expect("provider leases").entry(library as usize).or_insert(lease);
+        BACKGROUND
+            .lock()
+            .expect("provider leases")
+            .entry(library as usize)
+            .or_insert(lease);
     }
     Ok((admitted, table))
 }
