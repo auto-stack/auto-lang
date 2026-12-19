@@ -1441,6 +1441,39 @@ class TransportLogicTests(X0Case):
             at.deliver_local(ctx, "vm-a", path, "a1", route="relay", reason="has\nnewline")
         self.assertEqual(ctxerr.exception.stage, "retry")
 
+    def test_deliver_pull_failure_stops_without_automatic_relay(self) -> None:
+        profile_path, _profile, _cfg = self.make_profile("windows")
+        ctx = self.ctx(profile_path)
+        _src, summary, _export = self.seal()
+        req = at.make_request(
+            ctx, target_id="vm-a", build_id="x0-v1", kind="fixture", revision=REV,
+            manifest_sha256=summary["manifest_sha256"], run_id="r01",
+            payload_machine=self.machine, abi="fixture-1", expect_value="42",
+        )
+        path, _raw, _sha = self.write_request(req)
+
+        def fake_probe(ctx_arg, endpoint, identity, target_id):
+            if endpoint.role == "spark":
+                return {"probe": {"roots": {"spark.export_root": {"exists": True, "writable": False}}}}
+            return {"probe": {"roots": {"vm-a.scope": {"exists": True, "writable": True}}}}
+
+        calls: list[str] = []
+
+        def fake_remote_call(ctx_arg, endpoint, envelope, expected_fpr, **kwargs):
+            op = envelope.get("op")
+            calls.append(str(op))
+            if op == "receive-pull":
+                raise at.TransferError("transfer", "simulated B direct unreachable")
+            raise AssertionError(f"unexpected automatic operation after B failure: {op}")
+
+        with mock.patch.object(at, "probe_endpoint", side_effect=fake_probe), \
+                mock.patch.object(at, "_inspect_export_remote", return_value={}), \
+                mock.patch.object(at, "remote_call", side_effect=fake_remote_call):
+            with self.assertRaises(at.TransferError) as ctxerr:
+                at.deliver_local(ctx, "vm-a", path, "b-fail", route="pull")
+        self.assertEqual(ctxerr.exception.stage, "transfer")
+        self.assertEqual(calls, ["receive-pull"])
+
     def test_request_role_and_direction_boundaries(self) -> None:
         spark_path, _profile, _cfg = self.make_profile("spark")
         spark_ctx = self.ctx(spark_path)
