@@ -89,7 +89,7 @@
 | 编号 | 优先级 | 现状定位（代码基线） | 长远优化方向 |
 |---|---|---|---|
 | **`L-01`** | P1 · 部分交付 | [AV 同步标量](linux-dynamic-scalar-provider.md)在 Spark AAPCS64 实测。SysV AMD64 已制备并验证分配。Win64 保留前四位置规则 | OS-102 V-09 验 GNU x64 实际调用，W2 验 Win64 DLL。macOS、聚合与回调未覆盖 |
-| **`L-02`** | P1 | `resource.rs` 与 `ace-native/src/foreign_lower.rs` 使用 `win64_is_register_sized`（`1\|2\|4\|8` 字节进 GP，其余 `sret`/间接） | 实现 SysV AMD64（`<=16B` eightbyte 分类至 `RAX/RDX/XMM0/XMM1`）与 AAPCS64 结构体按值传参/返回 |
+| **`L-02`** | P1 · 分端验收 | [按值传参与返回](linux-aggregate.md)由 foreign-contract、AV 及 x64 Native 共用目标分类，含 AAPCS64 HFA、SysV 混合返回和内存参数 | GNU x64 实机归 OS-102 V-09，Win64 回归归 W2。未扩大 ARM64 静态运行时 |
 | **`L-03`** | P1 | `av-core::callback_bridge` 机器码 trampoline 仅覆盖 `windows + x86_64`（无 userdata 池 64 槽）；`collections-runtime` `ace_async_port_wait` 在非 Windows 返回 `INVALID` | 补齐 SysV AMD64 / AArch64 回调 trampoline（并扩槽位）及 POSIX `pthread_cond` + `CLOCK_MONOTONIC` 异步等待 |
 | **`L-04`** | P2 | `a2x-rust/src/foreign_bridge.rs` 与 `a2x-c/src/{lower_coll,lower_rt}.rs` 仍拒收 `ResKind::GeneralCallback` | 在 `A2R`/`A2C` 实现通用同步/可存储闭包桥，对齐 `AV`/`AC` |
 | **`L-05`** | P2 | `A2R`/`A2C` 中 `TypedHandle` 退化为原始 `i64`/`long long` 无自动析构，`StructuredReturn` 以 `AutoTrap::Foreign`/`exit(70)` 终止 | 为 `A2R`/`A2C` 补齐 RAII 句柄释放包装及可捕获 `Result<T, i32>` / `Option<T>` 错误映射 |

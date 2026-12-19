@@ -1,6 +1,6 @@
 # AV 动态标量 provider
 
-普通 AV 的 `foreign.scalar`、`foreign.resource` 声明沿用[受检入口](checked-source-foreign-calls.md)和原有能力位。ARM64 新目标在 manual 准入时仅收 ResourceSig::is_sync_scalar 识别的同步标量。调用者提供经过审核、运行期间保持不变的准备目录。该目录中的描述文件、头文件或 Rust 源和镜像共同构成信任边界。文件摘要用于检测错件和过期，无法证明任意外部函数的原型。
+普通 AV 的 `foreign.scalar`、`foreign.resource` 声明沿用[受检入口](checked-source-foreign-calls.md)和原有能力位。ARM64 的 manual 准入支持 ResourceSig::is_sync_scalar 识别的同步标量及[同步结构体按值调用](linux-aggregate.md)。调用者提供经过审核、运行期间保持不变的准备目录。该目录中的描述文件、头文件或 Rust 源和镜像共同构成信任边界。文件摘要用于检测错件和过期，无法证明任意外部函数的原型。
 
 ## 进程与声明
 
