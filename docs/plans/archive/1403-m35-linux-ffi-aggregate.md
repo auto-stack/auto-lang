@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1403
-status: reviewed
+status: archived
 feature_name: M3.5 S4b · Linux 结构体按值调用
 author: [Codex]
 created_at: 2026-12-20
@@ -123,6 +123,26 @@ revision=156a1e35e861cb623ef35c2e94abc2bfeb01367f，采用映射见 T-07。Cargo
 ### stage: review · r1 · T-06 [✅ 已完成] · AC-04
 
 review_scope: final · outcome: pass · next: merge。Codex 同会话暂停实现后独立复核，见[正式复审](../../reviews/plan-1403.md)，复审文档提交 2ea4aaa6c。先接主线 UI-277 a436df10a 和执行记录 05e45fa37，守卫 clean。range-diff 4 个实施提交等价，156a1e35e → 089c7e7c13c3d9d85c64a77d326989b577a87c48，文档 e6cbf61f8 → c7b8af1c3，解路线冲突保留 UI-277。非 docs 零差异。8/8 重放及两端 26 件摘要，独立过期负控按预期 exit 101，合计 0.33s。未代签外端。
+
+### stage: merge · r1 · T-07 · AC-05 · 2026-12-20
+
+主检出 reviewed 1a725e4bd。第二次仅同步计划簿记，前后守卫 clean。range-diff 6/6 等价，089c7e7c1 → 3b576f755d0db0403ebda54ed54e860bea5948e1，c7b8af1c3 → 5ab610bfa，2ea4aaa6c → cbe8d459cc11ccaee592f6cf1e23ec308eab9e6d。冻结前后所有非 docs 以及锁、配置、依赖相同。git merge --ff-only 落地 cbe8d459c。SD-01～03 和复审 SHA-256 前缀 4a60a722e6ad、ffcf5885aaea、8746da273cae、725447c81d7f，逐字节符合。两端采用 cbe8d459c 复建，交接输入与预期同上。未推送。见[交付报告](../../reports/plan-1403.md)。
+
+冻结组与集成在同一专树执行，开始等占用 0s，均 exit 0。下表整命令合计 78.86s（分项四舍五入），实跑去重 233 过。清理含于测试或随 T-07，未另计者不拆分。
+
+| 命令或范围 | 执行与排除 | 准备 / 发现 / 运行 / 合计（秒） |
+|---|---|---|
+| cargo t ace-foreign-contract auto-bindgen --prepare-only --out P/prepg1，随后 --run-prepared P/prepg1/prepared.json --out P/resultg1 | 两次 nextest，69/69、48/48。prepared_source_state 一致，逐项 event=ok，child_validation 有效，排除、漏跑、错误均 0 | 7.65 含发现 / 0.88（调用 0.312、0.287） / 8.53 |
+| cargo test --locked -p ace-av --features test-toolchain --test plan1403_aggregate --test plan1398_dynamic_scalar --no-run --message-format=json | 当轮 executable --list 后逐项 --exact，4+7 过，0 排除 | 8.70 / 0.006518 / 含发现 0.52 / 9.22 |
+| ace-av-core --lib --test foreign_resources 同法 | foreign_exec:: 24/24，含 Small3 0.006389s，112 非本模块未选。foreign_resources 11/11 | 14.91 / 0.005260 / 含发现 2.08 / 16.99 |
+| ace-av --test p1007_foreign_views 与 ace-abi --lib，--test-threads=1 | 7/7，3/3 | 16.47、2.42 含发现 / 测试 0.10、0.00 / 总 16.61、2.46 |
+| ace-native --lib --test spark_object_1390 | 列 57+5，--test-threads=3 --skip closures_incremental::tests::audit1027_utf_02，54+5 过，1 Windows SDK 排除，2 ignore | 22.99 / 0.18 / 1.39 / 24.56 |
+| 1385 显式 ELF 审计 | ACE_LINUX_ELF_LINKER 用 rustc sysroot 的 gcc-ld/ld.lld，--lib plan1385_v04_real_linked_elf_audit_and_publish_explicit -- --ignored，另过 1。PLAN1385_LEGACY_STORE 原专项未执行 | 0.12 含发现 / 0.15 / 0.30 |
+| 新增 Native 与合同单例复计 | 1+2 通过，不重复计数 | Native 复用产物 0.02，合同准备 0.13、运行 0.04 / 0.19 |
+
+冻结新增用例用工作表序列，合同 0.002269、0.002107，Native 0.003021，AV core 0.001765，集成 0.104534、0.025564、0.086518、0.011685 秒。全部 ≤10s。复用同输入的 X1 交叉制备，Spark runner 摘要未变，重核两端 13+13 和标量 17 件。结果 SHA-256 6da10e3a6b44683b90c9e9629e104be60cc6688c68d22318e1a52610790c8073。辅助核验第一次误要求 discovery_complete 为真，第二次把 results 映射当数组。查 scripts/fixed-tests.py，实际执行模式该字段应为 false，按映射逐项核验成功，原始运行未改。
+
+批量收据 covered_commit=f9486f37，之后历史 1380、1390 已在 1398 交 Windows 主检出调度。1403 非十号且未达成 M3.5 里程碑，未新增触发，不推进收据。Windows/Aunix 实机结果仍待，非本机三组未冒充全组。归档时 6/7，T-07 等实际清理。
 
 ## 10. 待澄清事项
 
