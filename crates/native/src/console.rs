@@ -867,7 +867,6 @@ fn text_runtime_lib_musl() -> Result<std::path::PathBuf, MnError> {
     })
 }
 
-
 /// Build and run the console ELF on the current Linux environment.
 #[cfg(target_os = "linux")]
 pub fn console_native_run_elf(
@@ -878,7 +877,9 @@ pub fn console_native_run_elf(
     let linked = console_native_build_elf(mir, entry, workdir)?;
     let run = crate::linux_exec::run_elf_console_lane(&linked.exe_path)?;
     if let Some(signal) = run.signal {
-        return Err(MnError::Infra(format!("console ELF terminated by signal {signal}")));
+        return Err(MnError::Infra(format!(
+            "console ELF terminated by signal {signal}"
+        )));
     }
     Ok(ConsoleNativeRun {
         exit_code: run.exit_code,
@@ -1673,13 +1674,13 @@ pub(crate) fn emit_lang_exit_shim_elf_for(
     {
         let mut ctx = om.make_context();
         ctx.func.signature = sig;
-        let slot = ctx.func.create_sized_stack_slot(
-            cranelift_codegen::ir::StackSlotData::new(
+        let slot = ctx
+            .func
+            .create_sized_stack_slot(cranelift_codegen::ir::StackSlotData::new(
                 cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
                 40,
                 0,
-            ),
-        );
+            ));
         {
             let mut fbc = FunctionBuilderContext::new();
             let mut fb = FunctionBuilder::new(&mut ctx.func, &mut fbc);
@@ -1700,13 +1701,28 @@ pub(crate) fn emit_lang_exit_shim_elf_for(
             let p_gv = om.declare_data_in_func(prefix, fb.func);
             let p_ptr = fb.ins().global_value(T_I64, p_gv);
             for offset in [0_i32, 8, 16] {
-                let v = fb.ins().load(T_I64, cranelift_codegen::ir::MemFlags::trusted(), p_ptr, offset);
-                fb.ins().store(cranelift_codegen::ir::MemFlags::trusted(), v, buf, offset);
+                let v = fb.ins().load(
+                    T_I64,
+                    cranelift_codegen::ir::MemFlags::trusted(),
+                    p_ptr,
+                    offset,
+                );
+                fb.ins()
+                    .store(cranelift_codegen::ir::MemFlags::trusted(), v, buf, offset);
             }
-            let tail4 = fb.ins().load(T_I32, cranelift_codegen::ir::MemFlags::trusted(), p_ptr, 24);
-            fb.ins().store(cranelift_codegen::ir::MemFlags::trusted(), tail4, buf, 24);
-            let tail2 = fb.ins().load(cranelift_codegen::ir::types::I16, cranelift_codegen::ir::MemFlags::trusted(), p_ptr, 28);
-            fb.ins().store(cranelift_codegen::ir::MemFlags::trusted(), tail2, buf, 28);
+            let tail4 = fb
+                .ins()
+                .load(T_I32, cranelift_codegen::ir::MemFlags::trusted(), p_ptr, 24);
+            fb.ins()
+                .store(cranelift_codegen::ir::MemFlags::trusted(), tail4, buf, 24);
+            let tail2 = fb.ins().load(
+                cranelift_codegen::ir::types::I16,
+                cranelift_codegen::ir::MemFlags::trusted(),
+                p_ptr,
+                28,
+            );
+            fb.ins()
+                .store(cranelift_codegen::ir::MemFlags::trusted(), tail2, buf, 28);
 
             let h_gv = om.declare_data_in_func(hex_digits, fb.func);
             let h_ptr = fb.ins().global_value(T_I64, h_gv);
@@ -1720,11 +1736,20 @@ pub(crate) fn emit_lang_exit_shim_elf_for(
                 let nibble = fb.ins().band_imm(shifted, 0xf);
                 let nibble64 = fb.ins().uextend(T_I64, nibble);
                 let ch_ptr = fb.ins().iadd(h_ptr, nibble64);
-                let ch = fb.ins().load(cranelift_codegen::ir::types::I8, cranelift_codegen::ir::MemFlags::trusted(), ch_ptr, 0);
-                fb.ins().store(cranelift_codegen::ir::MemFlags::trusted(), ch, buf, 30 + i);
+                let ch = fb.ins().load(
+                    cranelift_codegen::ir::types::I8,
+                    cranelift_codegen::ir::MemFlags::trusted(),
+                    ch_ptr,
+                    0,
+                );
+                fb.ins()
+                    .store(cranelift_codegen::ir::MemFlags::trusted(), ch, buf, 30 + i);
             }
-            let nl = fb.ins().iconst(cranelift_codegen::ir::types::I8, b'\n' as i64);
-            fb.ins().store(cranelift_codegen::ir::MemFlags::trusted(), nl, buf, 38);
+            let nl = fb
+                .ins()
+                .iconst(cranelift_codegen::ir::types::I8, b'\n' as i64);
+            fb.ins()
+                .store(cranelift_codegen::ir::MemFlags::trusted(), nl, buf, 38);
 
             let nr = fb
                 .ins()
@@ -1844,12 +1869,14 @@ pub(crate) fn emit_lang_trap_shim_elf_for(
                 fb.ins().call(sc3_ref, &[nr, fd, ptr, lenv]);
                 let code70 = fb.ins().iconst(T_I32, crate::config::TRAP_EXIT_CODE as i64);
                 fb.ins().call(exit_ref, &[code70]);
-                fb.ins().trap(TrapCode::user(1).expect("valid user trap code"));
+                fb.ins()
+                    .trap(TrapCode::user(1).expect("valid user trap code"));
                 fb.switch_to_block(after);
             }
             let code70 = fb.ins().iconst(T_I32, crate::config::TRAP_EXIT_CODE as i64);
             fb.ins().call(exit_ref, &[code70]);
-            fb.ins().trap(TrapCode::user(1).expect("valid user trap code"));
+            fb.ins()
+                .trap(TrapCode::user(1).expect("valid user trap code"));
             fb.seal_all_blocks();
             fb.finalize();
         }

@@ -839,8 +839,8 @@ fn build_generic_elf(
             emit::emit_language_foreign_unit_elf_trap_probe_with(unit, foreign_env, lang_err)?
         } else {
             match &sched_ctx {
-            Some(ctx) => emit::emit_language_sched_unit_elf_with(unit, ctx, lang_err)?,
-            None => emit::emit_language_foreign_unit_elf_with(unit, foreign_env, lang_err)?,
+                Some(ctx) => emit::emit_language_sched_unit_elf_with(unit, ctx, lang_err)?,
+                None => emit::emit_language_foreign_unit_elf_with(unit, foreign_env, lang_err)?,
             }
         };
         objects.push(ObjectInput {
@@ -859,9 +859,11 @@ fn build_generic_elf(
         });
     }
     let uses_host = checked_mir.module().funcs.iter().any(|f| {
-        f.blocks
-            .iter()
-            .any(|b| b.instrs.iter().any(|i| matches!(i, MirInstr::HostCall { .. })))
+        f.blocks.iter().any(|b| {
+            b.instrs
+                .iter()
+                .any(|i| matches!(i, MirInstr::HostCall { .. }))
+        })
     });
     if uses_host {
         objects.push(ObjectInput {
@@ -892,11 +894,14 @@ fn build_generic_elf(
         .iter()
         .find(|u| u.funcs[0].name == entry)
         .ok_or_else(|| {
-            MnError::Unsupported("entry", format!("entry unit `{entry}` not among split units"))
+            MnError::Unsupported(
+                "entry",
+                format!("entry unit `{entry}` not among split units"),
+            )
         })?;
-    let sig = entry_unit
-        .sig_of(entry_unit.funcs[0].sig)
-        .ok_or_else(|| MnError::Unsupported("entry", format!("entry `{entry}` has no signature")))?;
+    let sig = entry_unit.sig_of(entry_unit.funcs[0].sig).ok_or_else(|| {
+        MnError::Unsupported("entry", format!("entry `{entry}` has no signature"))
+    })?;
     let mut unit_entry = false;
     let result_ok = match entry_unit.types.get(sig.result as usize) {
         Some(MirType::I32) | Some(MirType::Bool) | Some(MirType::Char) => true,
@@ -972,11 +977,14 @@ fn build_collections_elf(
         .iter()
         .find(|u| u.funcs[0].name == entry)
         .ok_or_else(|| {
-            MnError::Unsupported("entry", format!("entry unit `{entry}` not among split units"))
+            MnError::Unsupported(
+                "entry",
+                format!("entry unit `{entry}` not among split units"),
+            )
         })?;
-    let sig = entry_unit
-        .sig_of(entry_unit.funcs[0].sig)
-        .ok_or_else(|| MnError::Unsupported("entry", format!("entry `{entry}` has no signature")))?;
+    let sig = entry_unit.sig_of(entry_unit.funcs[0].sig).ok_or_else(|| {
+        MnError::Unsupported("entry", format!("entry `{entry}` has no signature"))
+    })?;
     // PLAN-1251: mirror the Windows language lane (`collections_driver.rs`
     // `use_lang_nonce`). A language-lane nonce lets the collections runtime
     // report an authenticated runtime trap (`MN-LANG-TRAP <nonce> …`) and
@@ -998,7 +1006,9 @@ fn build_collections_elf(
                 .types
                 .iter()
                 .position(|t| matches!(t, MirType::I32))
-                .ok_or_else(|| MnError::Unsupported("entry", "Dyn entry has no i32 descriptor".into()))?;
+                .ok_or_else(|| {
+                    MnError::Unsupported("entry", "Dyn entry has no i32 descriptor".into())
+                })?;
             ExitMode::DynI32(layouts[idx].words())
         }
         Some(MirType::I32 | MirType::Bool | MirType::Char | MirType::Unit) => ExitMode::Cell,
@@ -1035,7 +1045,8 @@ fn build_collections_elf(
             bytes: console::emit_lang_error_shim_elf(false, lang_nonce)?,
         });
     }
-    let report_wide_exit = lang_nonce != 0 && matches!(exit_mode, ExitMode::Cell | ExitMode::DynI32(_));
+    let report_wide_exit =
+        lang_nonce != 0 && matches!(exit_mode, ExitMode::Cell | ExitMode::DynI32(_));
     if report_wide_exit {
         objects.push(ObjectInput {
             name: "mn-lang-exit-shim-elf".into(),
@@ -1049,9 +1060,11 @@ fn build_collections_elf(
         ..WrapperKnobs::default()
     };
     let wrapper = match exit_mode {
-        ExitMode::Cell => {
-            collections_lower::emit_wrapper_elf_with_wide_exit(&entry_symbol, &knobs, report_wide_exit)?
-        }
+        ExitMode::Cell => collections_lower::emit_wrapper_elf_with_wide_exit(
+            &entry_symbol,
+            &knobs,
+            report_wide_exit,
+        )?,
         ExitMode::DynI32(words) => collections_lower::emit_wrapper_elf_dyn_entry_with_wide_exit(
             &entry_symbol,
             &knobs,
@@ -1256,7 +1269,8 @@ mod tests {
     use std::path::PathBuf;
 
     fn test_workdir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("plan1258-linux-lang-{tag}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("plan1258-linux-lang-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -1282,9 +1296,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         match outcome {
             LinuxAcBuildOutcome::Diagnosed {
-                code,
-                source_error,
-                ..
+                code, source_error, ..
             } => {
                 assert_eq!(code, "mn.unsupported.adapter");
                 let se = source_error.expect("must carry mn.source-diagnostic/1");
@@ -1406,9 +1418,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         match outcome {
             LinuxAcBuildOutcome::Diagnosed {
-                code,
-                source_error,
-                ..
+                code, source_error, ..
             } => {
                 assert_eq!(code, "mir.use-after-move");
                 let se = source_error.expect("must carry mn.source-diagnostic/1");
