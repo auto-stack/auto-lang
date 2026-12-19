@@ -45,9 +45,12 @@ windows-sys = { version = "0.59", features = [
 # 构建默认不含（编译期不可达=退役门）；本 crate 自身的测试经 dev 自依赖
 # 开启（927/928 差分 harness 沿用）。
 legacy-syntax-oracle = []
-# PLAN-017: dual-track parallel frontend switches (both default-off).
-# - `autoparser-frontend`: route migrated Wave 0..N projections through `ace-frontend-autoparser`.
-# - `autoparser-shadow-diff`: run handwritten and generated paths side-by-side and panic on any diff.
+# PLAN-018 T-06: parallel frontend default cutover (`ace-frontend-autoparser` ON by default).
+# - Default build: routes migrated Wave 0..4 projections/diagnostics/overlays through `ace-frontend-autoparser`;
+#   handwritten Wave 0..4 branches in `project.rs` are compile-time unreachable.
+# - Rollback: `--no-default-features` restores the handwritten baseline immediately (git tag `pre-autoparser-default`).
+# - `autoparser-shadow-diff`: runs handwritten and generated paths side-by-side and panics on any diff.
+default = ["autoparser-frontend"]
 autoparser-frontend = ["dep:ace-frontend-autoparser"]
 autoparser-shadow-diff = ["dep:ace-frontend-autoparser"]
 

@@ -13,7 +13,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::kinds::SourceKinds;
 use super::lex;
-use crate::atom_text::{Diagnostic, Span, Stage, SurfaceFact};
+use crate::atom_text::{Diagnostic, Span, Stage};
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+use crate::atom_text::SurfaceFact;
 use crate::source::age_package::widget_lists::WidgetListProjection;
 use crate::source::ast::*;
 use crate::source::parser::unary_expr;
@@ -28,7 +30,9 @@ use ace_syntax_runtime::cst::{CstTree, FLAG_TRIVIA};
 use ace_syntax_runtime::program::{GrammarProgram, KIND_CALL, KIND_POSTFIX};
 use ace_syntax_runtime::snapshot::Snapshot;
 
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
 const I32_MIN_MAG: u128 = 2147483648;
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
 const I32_MAX: u128 = 2147483647;
 /// 投影工作预算（访问帧数；超出 = 资源态受控拒绝）。
 const PROJECTION_NODE_BUDGET: usize = 1 << 22;
@@ -2327,6 +2331,7 @@ struct Walker<'c, 'a> {
     lines: Vec<u32>,
 }
 
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Br {
     Paren,
@@ -4030,6 +4035,7 @@ fn numeric_step_word(cx: &Cx, step: u32) -> Option<(Span, TypeWord)> {
 /// minus arm): a negative literal folds into the signed payload (an
 /// in-range magnitude never overflows on fold; unsigned negatives are
 /// range rejections; i64 accepts exactly -2^63).
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
 fn decode_typed_literal_neg(raw: &str, neg: bool) -> Result<ExprKind, String> {
     #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
     {
@@ -4265,6 +4271,7 @@ fn decode_typed_literal_hw(raw: &str) -> Result<ExprKind, String> {
     Ok(ExprKind::TypedLit { ty: word, bits })
 }
 
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
 fn raw_describe(g: u32, _text: &str, k: &super::kinds::SourceKinds) -> &'static str {
     if g == k.tok_affix_num {
         "suffixed/radix/float numeric literal"
@@ -5021,6 +5028,7 @@ pub(crate) fn project_age_nodes(
     snap: &Snapshot,
     profile: SourceProfile,
 ) -> Result<Vec<crate::source::age_h0::AgeNodeItem>, Vec<Diagnostic>> {
+    #[allow(unused_variables)]
     let age_kind = match p
         .rules
         .iter()
@@ -5091,6 +5099,7 @@ pub(crate) fn project_component_nodes(
     profile: SourceProfile,
     widget_lists: Option<&WidgetListProjection>,
 ) -> Result<Vec<crate::source::age_component::ComponentNode>, Vec<Diagnostic>> {
+    #[allow(unused_variables)]
     let item_kind = match p
         .rules
         .iter()
@@ -5104,11 +5113,13 @@ pub(crate) fn project_component_nodes(
     let mut out = Vec::new();
     // PLAN-105 T-02（U03 真语料 013/016）：模块级 `store` 声明的结构候选
     // （字段/消息/处理器）——统一收集后附到各候选节点。
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
     let store_kind = p
         .rules
         .iter()
         .position(|r| r.name == "age-store-item")
         .map(|i| ace_syntax_runtime::program::RULE_KIND_BASE + i as u32);
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
     let design_kind = p
         .rules
         .iter()
@@ -5236,6 +5247,7 @@ pub(crate) fn project_component_stores(
     snap: &Snapshot,
     profile: SourceProfile,
 ) -> Result<Vec<crate::source::age_component::ComponentStore>, Vec<Diagnostic>> {
+    #[allow(unused_variables)]
     let Some(store_kind) = p
         .rules
         .iter()
@@ -5309,6 +5321,7 @@ pub(crate) fn project_config_document(
     input_hash: String,
 ) -> Result<crate::source::config_document::ConfigDocumentSyntax, Vec<Diagnostic>> {
     use crate::source::config_document::ConfigDocumentSyntax;
+    #[allow(unused_variables)]
     let item_kind = match config_rule_kind(p, "cfg-document-item") {
         Some(kind) => kind,
         None => {
@@ -5319,6 +5332,7 @@ pub(crate) fn project_config_document(
             })
         }
     };
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
     let slot_kind = config_rule_kind(p, "cfg-document-slot");
     let mut eng = Engine::new(p, k, tree, snap, profile, false, false, false);
     let mut lines = Vec::new();
@@ -18441,6 +18455,7 @@ fn collect_seq(cx: &Cx, list_node: u32, item_kind: u32, tail_name: &str) -> Vec<
 /// token at a statement/expression boundary — the wider-profile-owned
 /// token spellings (`[`, `..`, `..=`) and the named-ctor `{` shape. This
 /// replaces message-substring routing: the escalation ladders read THIS.
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
 fn surface_shape_of_token(text: &str) -> Option<SurfaceFact> {
     match text {
         "{" => Some(SurfaceFact::OwnedShape),
