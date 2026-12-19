@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case]
-current_step: 2
+current_step: 4
 total_steps: 7
 ---
 
@@ -121,9 +121,9 @@ run_m35 elf readelf -hW -lW -dW --version-info "$P/probe/bin/mixed"
 一案一树，预定 `plan-1386-dev`。分组参考 `D:/autostack/.wt/lang-1386/auto-lang` 或宿主已关联的本案专树，Spark 采用经核实的对应原生检出。已有实施树不重复创建。主检出维护本文件。登记 `D:/autostack/plan-artifacts/plan-1386/` 与远端实际路径，区分仓名，沿用下列任务 ID。
 
 - [x] T-01 · work · 盘点 1379、现有两套 UI 包装和原 Linux 目标。列工具与冲突项，先给 X2～X4 格式样例，准备 V-01。
-- [ ] T-02 · work · 接 T-01。实现 configure、verify、环境函数和专测。跑 V-01、V-02，达到 AC-01 后交首个可调用版本。（Spark 离线/代码阶段已完成；真实 ARM64 `zig` 与 `x86_64-unknown-linux-gnu` 标准库实测待装齐后重放）
-- [ ] T-03 · work · 接 T-02。生成四样本和产物清单，取实际编译与链接记录，完成 V-03 的正控。
-- [ ] T-04 · work · 接 T-03。加错对象、错摘要、缺库、缓存变体和搬迁测试，核 V-03、V-04、V-06 与 AC-02。
+- [x] T-02 · work · 接 T-01。实现 configure、verify、环境函数和专测。跑 V-01、V-02，达到 AC-01 后交首个可调用版本。
+- [x] T-03 · work · 接 T-02。生成四样本和产物清单，取实际编译与链接记录，完成 V-03 的正控。
+- [x] T-04 · work · 接 T-03。加错对象、错摘要、缺库、缓存变体和搬迁测试，核 V-03、V-04、V-06 与 AC-02。
 - [ ] T-05 · work · 接 T-04。与 X2 共预约 Aunix 窗口，跑 V-05、V-06，核 AC-03，回填重建步骤和消费者反馈。
 - [ ] T-06 · review · 接 T-01～T-05。独立复核 AC-01、AC-02、AC-03、AC-04、从输入到真实消费者的证据、反控、平台排除、警告与遗漏。失败退回对应工作项，记录复审提交和 SD 结论。
 - [ ] T-07 · merge · 接 T-06。按 AC-05 验冻结并集、核合入身份及下游接收，沉淀规范、修归档链接、对账材料和受保护工作树，按本仓守卫与批量台账办理。
@@ -143,6 +143,23 @@ run_m35 elf readelf -hW -lW -dW --version-info "$P/probe/bin/mixed"
   2. `rustup target list --installed` contains only `aarch64-unknown-linux-gnu` (missing `x86_64-unknown-linux-gnu` target stdlib at `/home/zpm/.rustup/toolchains/stable-aarch64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/lib`).
   3. Aunix target (`192.168.29.131:22`) SSH unreachable for V-05.
 - **Next unblock actions**: Install ARM64 `zig` (`--zig <PATH>`) and `rustup target add x86_64-unknown-linux-gnu` on Spark, then re-run `configure`, `verify`, `probe`, and V-03/V-04 missing-lib negative control; execute V-05 once Aunix SSH is reachable.
+
+2026-12-19 · stage: work (T-02, T-03, T-04 live Spark cross-compile PASS) · host: DGX Spark (`aarch64-unknown-linux-gnu`, `rustc 1.100.1`, `cargo 1.100.1`, `zig 0.17.1` at `/home/zpm/soft/zig-aarch64-linux-0.17.1/zig` ELF64 `AArch64` `sha256=e7eef14c4b674845fa65bbd6ad0dbf82037f6cb4364db7973ed23579a5fc26c0`) · installed target: `rustup target add x86_64-unknown-linux-gnu` (`libcore-66dcf66899dde14b.rlib`) · branch: `plan-1386-dev` @ `605efd4a2935e52b15124034e00c16527f48e80d` · scope: `/home/zpm/github/plan-artifacts/plan-1386/1386-r02/` · outcome: **AC-01 / AC-02 PASS on real Spark tools**; T-05 (V-05 Aunix execution / AC-03) remains open:
+- Fixes committed on `605efd4a2`:
+  1. `scripts/aunix_cross.py`: forced `LC_ALL=C` when invoking `readelf` (Spark defaults to `LANG=zh_CN.utf8`), and fixed brace-escaping in `generate_probe_workspace`'s `build.rs` template using a raw template + `json_escape`.
+  2. `scripts/test_aunix_cross.py`: updated `test_05` to test missing-stdlib rejection via `_create_fake_rustc_with_x86_stdlib(..., include_target_stdlib=False)` so it stays deterministic after `x86_64-unknown-linux-gnu` is installed on Spark.
+- Live Spark X1 probe results (`fingerprint=a605934d470ff7bd857a610c0b740f395f6de2e5f99a6e43b0cab7587f53c6c8`, target `x86_64-linux-gnu.2.42`):
+  - `configure` & `verify`: PASS; V-06 relocated `configure` to `$P/tools-reloc` produced identical `fingerprint` (`RELOC_FP_STABLE=ok`).
+  - `probe-v19` (4 samples + mixed static archives, all ELF64 little-endian `EM_X86_64=62`, `interp=/lib64/ld-linux-x86-64.so.2`, no RPATH/RUNPATH, no ARM contamination):
+    - `bin/c`: `EXEC`, `NEEDED=[libc.so.6]`, `max_glibc=2.34`, `sha256=58276f7d0324c24e608eea3646a7b2f86c92bd316d7738f47a563139e2efc88e`
+    - `bin/cpp`: `EXEC`, `NEEDED=[libc.so.6, ld-linux-x86-64.so.2]`, `max_glibc=2.36`, `sha256=5488985f77ff9e43664f48be5fb30fb9523776d2c65e41f1399e14f9f97185bd`
+    - `bin/rust`: `DYN` (PIE), `NEEDED=[libc.so.6, ld-linux-x86-64.so.2]`, `max_glibc=2.34`, `sha256=3cd78b26438d588d8e0737a3db45665411f74a1a55e26646c272e2eb0c21ac30`
+    - `bin/mixed`: `DYN` (PIE), `NEEDED=[libc.so.6, ld-linux-x86-64.so.2]`, `max_glibc=2.36`, `sha256=9d3f4955a5ea0b2a231e4a39acd71e499065d0d83b9f88e91b4a338c80709ea1`; `libprobe_c.a` (`add_c.o`, `x86_64`, `2256B`), `libprobe_cpp.a` (`add_cpp.o`, `x86_64`, `9952B`); `build_trace.json`: `host="aarch64-unknown-linux-gnu"`, `target="x86_64-unknown-linux-gnu"`.
+  - `probe-v20` (`--c-value 20`): `bin/mixed` `sha256=ca7a1b0a62fc5df3f100196bb7b70e6d71dc285725712983a560e372e53ade1f` (differs from v19, `MIXED_DIFF=ok`).
+  - V-04 missing-lib negative control (`--extra-link-lib nonexistent_m35_lib`): exit `2`, real `zig-ld` error `unable to find dynamic system library "nonexistent_m35_lib"`, zero `bin/mixed` produced.
+  - `python3 -B -m unittest discover -s scripts -p 'test_aunix_cross.py' -v`: **14/14 PASS** (`1.059s`).
+  - `cargo t infra-fixed`: **132/132 PASS** (`gate_passed: True`, `0` skipped, `0` failed, `4.708s` driver).
+- **Remaining blocker**: T-05 / V-05 / AC-03 requires running the 4 `probe-v19` binaries + `probe-v20/bin/mixed` on reachable Aunix (`192.168.29.131:22`).
 
 ## 10. 待澄清事项
 
