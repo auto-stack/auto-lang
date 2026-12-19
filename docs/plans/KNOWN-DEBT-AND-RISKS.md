@@ -1,3 +1,7 @@
+## D-1398-01 · Spark 的 Small3 按值返回（OPEN，2026-12-20，S4b / FFI-4A.2）
+
+[1398 归档](archive/1398-m35-linux-ffi-scalar-provider.md) 的基面 6fa63e219 与落地候选同红。Linux AArch64 上运行 `cargo test --locked -p ace-av-core --lib ffi_2a_repr_c_struct_and_enum_dynamic_dispatch_and_boundaries`，三字节结构体期望 [11,22,33]，实际 [0,0,0]。旧路径按 Win64 使用间接传参和隐藏结果指针。新 AAPCS64 provider 在准入时只接同步标量。S4b 按目标核对聚合参数及返回，以原例和同原型 C/Rust 实际调用通过为关闭条件。
+
 ## D-1368-01 — `avrs_l1_full.case.ad` 与 `avrs_stdlib_1114.rs` 对 `clock_ms_lo` 低 32 位时间戳假设有符号正值（CLOSED，2026-12-17，PLAN-1373）
 
 `stdlib/ace/avrs/time.rs.at::clock_ms_lo` 返回 `(ms_since_epoch(clock.born) as u32 as i32)`（Unix 纪元毫秒的低 32 位有符号切片，每 49.7 天周期中有 24.85 天最高位为 1、呈负 `i32` 值；实测 `ms=1797485367640` 时 `lo=-2105929384`）。`crates/auto-lang/test/cases/stdlib/ffi/avrs_l1_full.case.ad:42`（`lo <= 0 || hi <= 0` 返回 `-8`，导致 `ace-stdlib-full` 中 `ace-abi::conformance stdlib_autodown_ffi_1293::stdlib_autodown_ffi_1293_exec` 在该半周期稳定 `I32(-8)` 失败）与 `crates/abi/tests/cases/avrs_stdlib_1114.rs:390`（`if lo > 0`）均假设低 32 位有符号为正。owner：`A08` / `PLAN-1293` AV/Rust FFI 用例维护方。关闭条件：按无符号或 64 位组合非零语义（如仅判 `hi <= 0 || (lo == 0 && hi == 0)` 或单独单调差值）修正上述两处时间窗口断言，并在双半周期复验 `ace-stdlib-full` `23/23 PASS`。来源：PLAN-1368 T-05/§9。
