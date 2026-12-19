@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1389
-status: execution_done
+status: reviewed
 feature_name: M3.5 X0 · Spark、Windows 与 Aunix 三机部署通道和结果回收
 author: [Codex]
 created_at: 2026-12-18
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case]
-current_step: 6
+current_step: 7
 total_steps: 8
 ---
 
@@ -285,7 +285,7 @@ Invoke-M35TransferCheck -Arguments (@("status") + $common + @("--request", $SdkR
 - [x] T-04 · work · 接 T-03 和三机授权环境。接入 B、A 和显式切换，分别交付 v1，复验坏副本与 v2 恢复。核 V-03、V-04、V-05、V-06、V-07、V-08 和 AC-02、AC-03。先交已验路径，缺任何一路不得整案结清。
 - [x] T-05 · work · 接 T-04，反向与回收单测可在 T-03 后先写。实现 return-sdk、collect，完成 V-09、V-10 和 AC-04。核首次失败、实际阶段用时和 X2/X3/X4 接收步骤，回填本案 §9。
 - [x] T-08 · work · 接 T-03，回收公共接口与 T-05 协调。复用环境，按 §5.6 补开发端点、状态和收据，核 V-11～13、AC-07。可与 T-04 并行验证，共享脚本串行写入。
-- [ ] T-06 · review · 接 T-01～T-05 和 T-08。独立按 AC-01～AC-05、AC-07 复查真实端点与调用、异常结果、回退边界、遗漏项和 SD-01。失败退回对应任务，写复审提交、未覆盖范围与规范影响。
+- [x] T-06 · review · 接 T-01～T-05 和 T-08。独立按 AC-01～AC-05、AC-07 复查真实端点与调用、异常结果、回退边界、遗漏项和 SD-01。失败退回对应任务，写复审提交、未覆盖范围与规范影响。
 - [ ] T-07 · merge · 接 T-06。按 AC-06 在冻结版本核实际并集和跨案交接，按采用事实更新指南、设计状态和路线。区分长期服务和计划材料，核三机登记与收尾、折叠摘要、归档链接、工作树守卫和批量台账。保留尚被其他案依赖的具名材料须注明负责人、理由和释放条件。
 
 ## 9. 复审记录
@@ -339,6 +339,9 @@ Invoke-M35TransferCheck -Arguments (@("status") + $common + @("--request", $SdkR
 - **收尾边界。** 工作阶段所有 work-owned 检查（V-01～V-13 与 AC-01/02/03/04/07，其中 V-13/AC-07 与 AC-04 按上述限定）已具证据，进入 T-06 独立复审；T-06/T-07 仍未完成。SD-01 仍未沉淀：本案未改 `scripts/ace_linux_suite.py`，由 T-06 判定是否只留指南。没有剩余 work-owned 阻塞。T-07 清理必含：三机 plan-artifacts 现场（包括 110 个日志/摘要/source/临时 export、bad、negative、requests、collect 目录与时间脚本）及**本次新增的临时 B 只读授权**（Spark authorized_keys 新行、Aunix 新 key 与 `m35_spark_b.conf`、profile 回退/转交所有者）；原共享隧道服务、原 c01/c02-guide 证据的清理按原规则。
 
 **T-07 前保留件。** Windows `D:/autostack/plan-artifacts/plan-1389/acceptance/`（110 JSON logs + summary/v05/v07 + scripts）、`config/`、`tools/`、`access/`；Spark `~/autostack/plan-artifacts/plan-1389/{tools,config,access,export,rounds,inbox,bad,negative,acceptance}` + 临时 authorized_keys 行；Aunix `~/plan-artifacts/plan-1389/{tools,config,guest-a,rounds,acceptance}` + 新 key/配置。所有均为本案在途材料，T-07 折叠摘要后清理；原共享通道与未改动的账号配置保留。
+
+2026-12-19 · stage: review · PLAN-1389 r2 · outcome: **pass** · reviewed_commit: `5089735ffc3ee2f7128c61df027730d341a1a88e` · review_commit: `a447af39cc83e0b0408eb9b0d7b59af635408669` · reviewer: independent `x0-final-reviewer`（非实现作者，只读复审；未改实现/测试/指南/远端；本机重跑 Windows 46 项专测 43 pass/3 环境跳过/0 fail）。正式 [final review](../reviews/plan-1389.md) 覆盖 AC-01/03 全量、AC-02（B/A/V-05 alias 模拟）、AC-04（仅显式 relay fixture 有界）、AC-07（V-13 仅离线超时/partial/丢答+复用 c01 重连，未新断线）与 AC-05（独立追查，错目标为隔离双目标负控）；无阻塞 finding；AC-06/T-07 尚待 merge。**SD-01 不沉淀正确**：未改 `scripts/ace_linux_suite.py`/specs，空 spec 字段保持，实际用法留指南。T-07 义务：先按 main 方案合入当前 origin（保留 main `44fd` 最终计划，不采用分支 311 行旧副本）并核集成后验证并集；清理临时 B key/alias/authorized_keys 行并恢复 Aunix profile（先撤授权再删 plan-artifacts）；折叠并删除三机现场后归档。下一步 T-07 merge。
+
 ## 10. 待澄清事项
 
 - B 的临时受限只读入口已于 2026-12-19 按用户授权新增并实测；Aunix 专用 key/conf、Spark `authorized_keys` 新行和 profile 改动均由 T-07 负责清理或以稳定长期入口移交，不得留下指向已删 plan-artifacts 的悬空命令。原 C 共享隧道仅在回环监听，重连证据沿用 c01。SDK 直送（Aunix→Spark 辅助入口/写入）仍未授权，保持未验；AC-04 仅按显式 relay 与 fixture 样例签收。
