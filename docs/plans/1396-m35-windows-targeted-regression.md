@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case]
-current_step: 0
+current_step: 3
 total_steps: 7
 ---
 
@@ -118,9 +118,9 @@ Spark 用同版脚本 `python3 -B scripts/m35_windows_regression.py verify-resul
 
 预定 `plan-1396-dev`，一案一实施树，复用已有获准树。禁止目录链接。另一端只验冻结候选。任务系统如有沿用以下 ID，逐项记录执行人、采用提交和证据。实施、独立复审、合入依次交接。
 
-- [ ] T-01 · work · 接 1392 样单和 1393 允许候选，先核原选择器、资源窗口与 Windows 身份（V-01，AC-01）。
-- [ ] T-02 · work · 接 T-01。实现只读 validate、路径和权限边界及负控（V-01、02，AC-01）。
-- [ ] T-03 · work · 接 T-02。实现 run、互斥、结果汇总和验证，先用替身覆盖失败与中断（V-04、05，AC-02、03）。
+- [x] T-01 · work · 接 1392 样单和 1393 允许候选，先核原选择器、资源窗口与 Windows 身份（V-01，AC-01）。
+- [x] T-02 · work · 接 T-01。实现只读 validate、路径和权限边界及负控（V-01、02，AC-01）。
+- [x] T-03 · work · 接 T-02。实现 run、互斥、结果汇总和验证，先用替身覆盖失败与中断（V-04、05，AC-02、03）。
 - [ ] T-04 · work · 接 T-03。在冻结候选上由 Spark 交件、Windows 实跑、Spark 复核，记录时间与结果（V-03，AC-02）。
 - [ ] T-05 · work · 接 T-04。核重复、漂移和恢复，交 D2/D3/D7 的接入说明（V-05、06，AC-03）。
 - [ ] T-06 · review · 接 T-01～05。独立按 AC-01～04 对实际差异、原始输出和反控复审，检查漏项、跨机身份、格式、告警与规范影响。缺项退回对应任务，§9 记录 reviewer 和冻结提交。
@@ -131,6 +131,15 @@ Spark 用同版脚本 `python3 -B scripts/m35_windows_regression.py verify-resul
 2026-12-19 · stage: new · PLAN-1396 r1 · outcome: pass · next: work（T-01）。依据用户批准的 Spark First 分工及本案 §4～8 立项。仅完成静态规划核查。产品实测、跨机交接和独立复审均待执行。
 
 2026-12-19 · stage: work · PLAN-1396 r1 · owner: Codex Windows · next: T-01。已核本地与 Spark 均无旧 1396 树或交接人。Windows master 在并行推进 1377 等工作，Spark 与 origin/master 已交付 D0（`e2a94093d648a4ba789a845863709030c283c296`），本案选这一双方均持有的主线提交为专树基面，仅将本案成果带回 Windows 主线。遵循已归档 1392 §9 及指南 §8.2 的排序去重 `binary::test` 逐行 LF 算法，重新交接请求原件，不复用旧分母和重建件。
+
+2026-12-19 · stage: work · T-01～03 · next: T-04。Windows 专树 `D:/autostack/.wt/lang-1396/auto-lang`，分支 `plan-1396-dev`，候选 `8c61504fa51a3833fa1b987676d85aa642ac2ebe`。Spark 在 `~/github/.wt/lang-1396/auto-lang` 仅 detached 验证；两端 auto-down 均为 `48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9`。两端材料均按 plan-1396/auto-lang 登记。1393 只推荐 ace-syntax，1392 已给 Windows 实例，采用 1392 归档的 §8.2 公式。此次只批准上述候选及这一组。组表 `d7fd81e698a39e6c57a9ea58075ad8491e08a13eff0851ec574ea204a0390d10`，锁 `f5eecabe5c8764389f3123f00075d90bfb179ea9ad05818eb841aaf3ba2024c1`，固定驱动 `b8f680ed4ce655dfb30f6670b70427a77cc0d857d57b47686c20915769db263c`，Windows rustc 1.98.0 x64 MSVC 摘要 `1fb10dcd2dd67ff767f95bad0b2d205e34c03d0a346f60593f2cbc35abf4bf52`，cargo 1.98.0，nextest 0.9.138，Python 3.14.2。Spark Linux aarch64 rustc 1.100.1、nextest 0.9.154。两端按独立实现分别从 Git 复算 60 文件，均为 `199e189124eb58167a575ceb6a3b9138a42994209cc0fb976253aee7634a6c17`。旧 4998286250 输入在 grammar/Cargo.toml 被拒。
+
+- Python 直接静态选择 exit 0；受限环境的 `cargo t --list` 和 `cargo t ace-syntax --select-only` 首次 exit 2，无诊断，按正常用户权限重放均 0，174 行、一次 nextest 调用、4 包，Windows Linux/WSL 腿按裁定排除。未改驱动、测试分组或别名，不扩跑 infra-fixed。
+- 设计细化：SD-01 另用纯数据模块 `scripts/m35_windows_evidence.py` 以便跨机复核。独立核准增加 `--plan`、`--inputs-sha256`、`--rustc-sha256`，明确准备、回执与重试的独立摘要；固定输出为已登记根下的请求 ID，不能换另一个路径重跑。详见本案更新的固定回归规范。初轮离线专测 13/13（运行 0.621 s，整命令 0.973 s），含 17 个虚假成功反控，逐例见冻结验证。双机窗口分开核，Windows 16:18:59 见 1385 PID 17932、UI-276 PID 21352 等占用，Spark 16:26:39 见 1394 PID 2121518，均让行。
+
+2026-12-19 · stage: work · T-04 接件。Spark 同版 `cargo t ace-syntax --prepare-only --timings` 及 `cargo t ace-syntax --out "$P/spark-syntax" --timings` 退出均 0。16:27:08 空闲后启动，准备 35.159 s（整命令 35.567 s），实跑 180/180，排除 0，组 2.459 s、驱动 2.488 s、整命令 2.715 s，Linux 分段与清理未单独观测。原报告 SHA-256 `aaf898cec2ed7ecfb5475d0c6d9e38e8f9e66a62346eb80dc710d03a351b692e`。发件前首次读报告的临时探针误读 Linux 空 meter，exit 1，未生成请求。核实 Linux 的 list/run 两个 exit 均为 0、180 个事件均为 ok、无遗漏及子检查失败后重放探针成功，未重跑组，不改变 Windows Job 要求。
+
+Spark 取该组的调用字段和 D0 公式，`expected_test_count=180`，集合摘要 `7864038e6ad116505412e3b2c4c22b55707b3bae67e334f9c4ce351c559fe9d7`。首轮 `1396-r01` 原件独立登记 SHA-256 `3ec2443a265fff7ee6b6dd8ef3c82f6a71578ec3dbe04591471209b00e7abc85`，经原有严格 SSH 文件通道接件，Windows Get-FileHash 对齐，`validate` exit 0（0.462 s）。以原件分别替换授权提交、清单、组、请求摘要，再用临时副本换 runner、添加 command，逐例 exit 2（0.071176、0.070396、0.074946、0.075880、0.078322、0.075485 s），原件重放 exit 0（0.379514 s），合计 0.947313 s，未创建执行目录。
 
 ## 10. 待澄清事项
 
