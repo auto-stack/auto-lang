@@ -44,11 +44,70 @@ use ace_syntax_runtime::{
 };
 use auto_atom::{Atom as AtomDoc, AtomParser};
 
+use std::collections::{HashMap, HashSet};
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct CompileDiag {
     pub message: String,
     /// 配置中的节点路径（Atom 无字节位置，用路径标注定位）。
     pub path: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OverlayHeader {
+    pub name: String,
+    pub revision: u64,
+    pub extends: String,
+}
+
+/// 解析 overlay 语法文件的根头信息（`name` / `revision` / `extends`）。
+pub fn inspect_overlay_header(source: &str) -> Result<OverlayHeader, Vec<CompileDiag>> {
+    let atom = AtomParser::parse(source).map_err(|e| {
+        vec![CompileDiag {
+            message: format!("atom parse error: {e:?}"),
+            path: "<overlay>".into(),
+        }]
+    })?;
+    let AtomDoc::Node(root) = atom else {
+        return Err(vec![CompileDiag {
+            message: "overlay document must be a `grammar(...)` node".into(),
+            path: "<overlay>".into(),
+        }]);
+    };
+    if root.name.as_str() != "grammar" {
+        return Err(vec![CompileDiag {
+            message: format!("overlay root node must be `grammar`, found `{}`", root.name),
+            path: "<overlay>".into(),
+        }]);
+    }
+    let name = pstr(&root, "name").unwrap_or_default();
+    let extends = pstr(&root, "extends").unwrap_or_default();
+    let revision = pint(&root, "revision").unwrap_or(1) as u64;
+    let mut diags = Vec::new();
+    if name.is_empty() {
+        diags.push(CompileDiag {
+            message: "overlay missing `name`".into(),
+            path: "<overlay>/grammar".into(),
+        });
+    }
+    if extends.is_empty() {
+        diags.push(CompileDiag {
+            message: "overlay missing `extends`".into(),
+            path: if name.is_empty() {
+                "<overlay>/grammar".into()
+            } else {
+                format!("{name}/grammar")
+            },
+        });
+    }
+    if !diags.is_empty() {
+        return Err(diags);
+    }
+    Ok(OverlayHeader {
+        name,
+        revision,
+        extends,
+    })
 }
 
 /// 编译入口：Atom 文本 → 可执行语法程序（身份已绑定）。
@@ -61,6 +120,61 @@ pub fn compile(source: &str) -> Result<GrammarProgram, Vec<CompileDiag>> {
 /// alt/rule/pratt 表/op 不进入 canonical bytes。
 pub fn compile_profile(source: &str, profile: &str) -> Result<GrammarProgram, Vec<CompileDiag>> {
     compile_inner(source, Some(profile))
+}
+
+/// PLAN-011：组合基语法与一个或多个 Overlay 语法，产出单一确定性 `GrammarProgram`。
+pub fn compile_overlay(
+    base_src: &str,
+    overlays: &[&str],
+) -> Result<GrammarProgram, Vec<CompileDiag>> {
+    compile_profile_overlay(base_src, None, overlays)
+}
+
+/// PLAN-011：带可选 `profile` 的 Overlay 组合编译入口。
+pub fn compile_profile_overlay(
+    base_src: &str,
+    profile: Option<&str>,
+    overlays: &[&str],
+) -> Result<GrammarProgram, Vec<CompileDiag>> {
+    if overlays.is_empty() {
+        return compile_inner(base_src, profile);
+    }
+    let base_atom = AtomParser::parse(base_src).map_err(|e| {
+        vec![CompileDiag {
+            message: format!("atom parse error: {e:?}"),
+            path: "<document>".into(),
+        }]
+    })?;
+    let mut ov_atoms = Vec::with_capacity(overlays.len());
+    for (idx, src) in overlays.iter().enumerate() {
+        let ov_atom = AtomParser::parse(src).map_err(|e| {
+            vec![CompileDiag {
+                message: format!("atom parse error: {e:?}"),
+                path: format!("<overlay[{idx}]>"),
+            }]
+        })?;
+        ov_atoms.push(ov_atom);
+    }
+    compile_overlay_docs(base_atom, profile, &ov_atoms)
+}
+
+/// PLAN-011：接受已解析 `AtomDoc` 的 Overlay 组合编译入口（避免重复 parse）。
+pub fn compile_overlay_docs(
+    base: AtomDoc,
+    profile: Option<&str>,
+    overlays: &[AtomDoc],
+) -> Result<GrammarProgram, Vec<CompileDiag>> {
+    let mut c = Ctx {
+        diags: Vec::new(),
+        profile: None,
+        profile_names: Vec::new(),
+        included_profiles: Vec::new(),
+    };
+    let program = c.build_with_overlays(base, profile, overlays)?;
+    if !c.diags.is_empty() {
+        return Err(c.diags);
+    }
+    Ok(program)
 }
 
 /// 声明的 profile 能力清单名集（`profiles` 段；无该段 = 空集，任何
@@ -252,6 +366,15 @@ impl Ctx {
         atom: AtomDoc,
         profile: Option<&str>,
     ) -> Result<GrammarProgram, Vec<CompileDiag>> {
+        self.build_with_overlays(atom, profile, &[])
+    }
+
+    fn build_with_overlays(
+        &mut self,
+        atom: AtomDoc,
+        profile: Option<&str>,
+        overlays: &[AtomDoc],
+    ) -> Result<GrammarProgram, Vec<CompileDiag>> {
         let AtomDoc::Node(root) = atom else {
             return Err(vec![CompileDiag {
                 message: "grammar document must be a `grammar(...)` node".into(),
@@ -264,6 +387,9 @@ impl Ctx {
                 path: "<document>".into(),
             }]);
         };
+        if phas(&root, "extends") {
+            self.err("grammar", "base grammar cannot declare `extends`".into());
+        }
         self.profile = profile.map(|s| s.to_string());
         self.collect_profiles(&root);
         let name = pstr(&root, "name").unwrap_or_else(|| {
@@ -276,9 +402,92 @@ impl Ctx {
         let sync: Vec<String> = plist(&root, "sync").unwrap_or_default();
         let sep: Vec<String> = plist(&root, "sep").unwrap_or_default();
 
+        // Parse & validate overlay headers/sections early.
+        struct ParsedOverlay {
+            name: String,
+            revision: u64,
+            tokens_nodes: Vec<auto_val::Node>,
+            contextual_nodes: Vec<auto_val::Node>,
+            rules_nodes: Vec<auto_val::Node>,
+            extend_nodes: Vec<auto_val::Node>,
+            pratt_nodes: Vec<auto_val::Node>,
+        }
+        let mut parsed_overlays: Vec<ParsedOverlay> = Vec::with_capacity(overlays.len());
+        let mut seen_overlay_names: HashSet<String> = HashSet::new();
+        for (idx, ov_doc) in overlays.iter().enumerate() {
+            let fallback_path = format!("<overlay[{idx}]>");
+            let AtomDoc::Node(ov_root) = ov_doc else {
+                self.err(
+                    &fallback_path,
+                    "overlay document must be a `grammar(...)` node".into(),
+                );
+                continue;
+            };
+            if ov_root.name.as_str() != "grammar" {
+                self.err(
+                    &fallback_path,
+                    format!("overlay root node must be `grammar`, found `{}`", ov_root.name),
+                );
+                continue;
+            }
+            let ov_name = pstr(ov_root, "name").unwrap_or_default();
+            let ov_path = if ov_name.is_empty() {
+                format!("{fallback_path}/grammar")
+            } else {
+                format!("{ov_name}/grammar")
+            };
+            if ov_name.is_empty() {
+                self.err(&ov_path, "overlay missing `name`".into());
+                continue;
+            }
+            if ov_name == name || !seen_overlay_names.insert(ov_name.clone()) {
+                self.err(&ov_path, format!("duplicate overlay name `{ov_name}`"));
+                continue;
+            }
+            let ov_rev = pint(ov_root, "revision").unwrap_or(1) as u64;
+            let ov_extends = pstr(ov_root, "extends").unwrap_or_default();
+            if ov_extends.is_empty() {
+                self.err(&ov_path, format!("overlay `{ov_name}` missing `extends`"));
+            } else if ov_extends != name {
+                self.err(
+                    &ov_path,
+                    format!(
+                        "overlay `{ov_name}` extends `{ov_extends}`, but base grammar is `{name}`"
+                    ),
+                );
+            }
+            let mut ov = ParsedOverlay {
+                name: ov_name.clone(),
+                revision: ov_rev,
+                tokens_nodes: Vec::new(),
+                contextual_nodes: Vec::new(),
+                rules_nodes: Vec::new(),
+                extend_nodes: Vec::new(),
+                pratt_nodes: Vec::new(),
+            };
+            for (_k, kid) in ov_root.kids_iter() {
+                let node = match kid {
+                    auto_val::Kid::Node(n) => n.as_ref(),
+                    auto_val::Kid::Lazy(_) => continue,
+                };
+                match node.name.as_str() {
+                    "tokens" => ov.tokens_nodes.push(node.clone()),
+                    "contextual" => ov.contextual_nodes.push(node.clone()),
+                    "rules" => ov.rules_nodes.push(node.clone()),
+                    "extend" => ov.extend_nodes.push(node.clone()),
+                    "pratt" => ov.pratt_nodes.push(node.clone()),
+                    other => self.err(
+                        &ov_path,
+                        format!("section `{other}` is not allowed in an overlay"),
+                    ),
+                }
+            }
+            parsed_overlays.push(ov);
+        }
+
         let mut tokens_node = None;
         let mut rules_node = None;
-        let mut pratt_nodes: Vec<auto_val::Node> = Vec::new();
+        let mut pratt_nodes: Vec<(Option<String>, auto_val::Node)> = Vec::new();
         let mut indent_node = None;
         let mut outline = OutlineSpec {
             decl_rule: String::new(),
@@ -294,7 +503,7 @@ impl Ctx {
             match node.name.as_str() {
                 "tokens" => tokens_node = Some(node.clone()),
                 "rules" => rules_node = Some(node.clone()),
-                "pratt" => pratt_nodes.push(node.clone()),
+                "pratt" => pratt_nodes.push((None, node.clone())),
                 "indent" => indent_node = Some(node.clone()),
                 "profiles" => {}
                 // PLAN-979：上下文名称表在 tokens 之后单独解析。
@@ -308,146 +517,233 @@ impl Ctx {
                 other => self.err("grammar", format!("unknown section `{other}`")),
             }
         }
+        // Append overlay pratt tables, rejecting duplicates across base/overlays.
+        let mut seen_pratt_names: HashSet<String> = HashSet::new();
+        for (_, pn) in &pratt_nodes {
+            if let Some(pname) = pos_name(pn) {
+                seen_pratt_names.insert(pname);
+            }
+        }
+        for ov in &parsed_overlays {
+            for pn in &ov.pratt_nodes {
+                if let Some(pname) = pos_name(pn) {
+                    if !seen_pratt_names.insert(pname.clone()) {
+                        self.err(
+                            &format!("{}/pratt.{pname}", ov.name),
+                            format!("duplicate pratt table `{pname}`"),
+                        );
+                    }
+                }
+                pratt_nodes.push((Some(ov.name.clone()), pn.clone()));
+            }
+        }
 
         // ---- tokens ----
         let mut token_names: Vec<String> = Vec::new();
         let mut scan_rules: Vec<ScanRule> = Vec::new();
         let mut literal_of: Vec<Option<String>> = Vec::new();
-        if let Some(tn) = &tokens_node {
-            for (_k, kid) in tn.kids_iter() {
-                let auto_val::Kid::Node(t) = kid else {
-                    continue;
-                };
-                let t = t.as_ref();
-                let tname = t.name.to_string();
-                if !self.gate_allows(t, &format!("tokens.{tname}")) {
-                    continue;
-                }
-                let id = token_names.len() as u32;
-                if token_names.contains(&tname) {
-                    self.err(
-                        &format!("tokens.{tname}"),
-                        format!("duplicate token `{tname}`"),
-                    );
-                }
-                if let Some(syn) = pstr(t, "synthetic") {
-                    if !matches!(syn.as_str(), "indent" | "dedent") {
-                        self.err(
-                            &format!("tokens.{tname}"),
-                            format!("unknown synthetic token kind `{syn}` (expected indent/dedent)"),
-                        );
-                    }
-                    token_names.push(tname);
-                    literal_of.push(None);
-                    continue;
-                }
-                let trivia = pbool(t, "trivia").unwrap_or(false);
-                let matcher = if let Some(lit) = pstr(t, "literal") {
-                    if lit.is_empty() {
-                        self.err(&format!("tokens.{tname}"), "empty literal".into());
-                    }
-                    let ignore_case = pbool(t, "ignore-case").unwrap_or(false);
-                    literal_of.push(Some(lit.clone()));
-                    if ignore_case {
-                        Matcher::LiteralIgnoreCase(lit)
-                    } else {
-                        Matcher::Literal(lit)
-                    }
-                } else if let Some(start) = pstr(t, "delim") {
-                    let end = pstr(t, "close").unwrap_or_else(|| start.clone());
-                    if start.is_empty() || end.is_empty() {
-                        self.err(
-                            &format!("tokens.{tname}"),
-                            "delim requires non-empty start and close delimiters".into(),
-                        );
-                    }
-                    let escape = pbool(t, "escape").unwrap_or(false);
-                    literal_of.push(None);
-                    Matcher::DelimitedString { start, end, escape }
-                } else if let Some(cs) = pstr(t, "charset") {
-                    let cont_owned = pstr(t, "cont").unwrap_or_else(|| cs.clone());
-                    let first = parse_charset(&cs);
-                    let cont_set = parse_charset(&cont_owned);
-                    if first.is_empty() {
-                        self.err(
-                            &format!("tokens.{tname}"),
-                            format!(
-                                "charset `{cs}` matches nothing (non-progressing scanner rule)"
-                            ),
-                        );
-                    }
-                    literal_of.push(None);
-                    Matcher::Charset {
-                        first,
-                        cont: cont_set,
-                        min_len: 1,
-                    }
-                } else if phas(t, "quote") {
-                    let q = pstr(t, "quote").unwrap_or_else(|| "\"".into());
-                    let qb = q.as_bytes().first().copied().unwrap_or(b'"');
-                    let esc = pbool(t, "escape").unwrap_or(true);
-                    literal_of.push(None);
-                    Matcher::StringLit {
-                        quote: qb,
-                        escape: esc,
-                    }
-                } else if let Some(start) = pstr(t, "line-comment") {
-                    literal_of.push(None);
-                    Matcher::LineComment(start)
-                } else if let Some(start) = pstr(t, "line-text") {
-                    let close = pstr(t, "close").unwrap_or_default();
-                    let close = match close.as_bytes() {
-                        [byte] if byte.is_ascii() && !matches!(*byte, b'\r' | b'\n') => *byte,
-                        _ => {
-                            self.err(
-                                &format!("tokens.{tname}"),
-                                "line-text requires one ASCII closing delimiter".into(),
-                            );
-                            b'}'
-                        }
+        let mut collect_tokens_from =
+            |ctx: &mut Ctx, tn: &auto_val::Node, origin: Option<&str>| {
+                let is_overlay = origin.is_some();
+                let prefix = origin.map(|o| format!("{o}/")).unwrap_or_default();
+                for (_k, kid) in tn.kids_iter() {
+                    let auto_val::Kid::Node(t) = kid else {
+                        continue;
                     };
-                    literal_of.push(None);
-                    Matcher::LineText { start, close }
-                } else if phas(t, "block-comment") {
-                    let start = pstr(t, "block-comment").unwrap_or_else(|| "/*".into());
-                    let end = pstr(t, "close").unwrap_or_else(|| "*/".into());
-                    let nested = pbool(t, "nested").unwrap_or(false);
-                    literal_of.push(None);
-                    Matcher::BlockComment { start, end, nested }
-                } else {
-                    self.err(
-                        &format!("tokens.{tname}"),
-                        format!("token `{tname}` has no matcher (literal/charset/quote/line-comment/line-text/block-comment)"),
-                    );
-                    literal_of.push(None);
-                    Matcher::Literal("\u{0}impossible".into())
-                };
-                token_names.push(tname.clone());
-                scan_rules.push(ScanRule {
-                    mode: 0,
-                    matcher,
-                    token: id,
-                    trivia,
-                    next_mode: 0,
-                });
+                    let t = t.as_ref();
+                    let tname = t.name.to_string();
+                    let tpath = format!("{prefix}tokens.{tname}");
+                    if !ctx.gate_allows(t, &tpath) {
+                        continue;
+                    }
+                    let id = token_names.len() as u32;
+                    if token_names.contains(&tname) {
+                        ctx.err(&tpath, format!("duplicate token `{tname}`"));
+                    }
+                    if let Some(syn) = pstr(t, "synthetic") {
+                        if !matches!(syn.as_str(), "indent" | "dedent") {
+                            ctx.err(
+                                &tpath,
+                                format!("unknown synthetic token kind `{syn}` (expected indent/dedent)"),
+                            );
+                        }
+                        token_names.push(tname);
+                        literal_of.push(None);
+                        continue;
+                    }
+                    let trivia = pbool(t, "trivia").unwrap_or(false);
+                    let matcher = if let Some(lit) = pstr(t, "literal") {
+                        if lit.is_empty() {
+                            ctx.err(&tpath, "empty literal".into());
+                        } else if is_overlay
+                            && literal_of.iter().any(|l| l.as_deref() == Some(lit.as_str()))
+                        {
+                            ctx.err(&tpath, format!("duplicate token literal `{lit}`"));
+                        }
+                        let ignore_case = pbool(t, "ignore-case").unwrap_or(false);
+                        literal_of.push(Some(lit.clone()));
+                        if ignore_case {
+                            Matcher::LiteralIgnoreCase(lit)
+                        } else {
+                            Matcher::Literal(lit)
+                        }
+                    } else if let Some(start) = pstr(t, "delim") {
+                        let end = pstr(t, "close").unwrap_or_else(|| start.clone());
+                        if start.is_empty() || end.is_empty() {
+                            ctx.err(
+                                &tpath,
+                                "delim requires non-empty start and close delimiters".into(),
+                            );
+                        }
+                        let escape = pbool(t, "escape").unwrap_or(false);
+                        literal_of.push(None);
+                        Matcher::DelimitedString { start, end, escape }
+                    } else if let Some(cs) = pstr(t, "charset") {
+                        let cont_owned = pstr(t, "cont").unwrap_or_else(|| cs.clone());
+                        let first = parse_charset(&cs);
+                        let cont_set = parse_charset(&cont_owned);
+                        if first.is_empty() {
+                            ctx.err(
+                                &tpath,
+                                format!(
+                                    "charset `{cs}` matches nothing (non-progressing scanner rule)"
+                                ),
+                            );
+                        }
+                        literal_of.push(None);
+                        Matcher::Charset {
+                            first,
+                            cont: cont_set,
+                            min_len: 1,
+                        }
+                    } else if phas(t, "quote") {
+                        let q = pstr(t, "quote").unwrap_or_else(|| "\"".into());
+                        let qb = q.as_bytes().first().copied().unwrap_or(b'"');
+                        let esc = pbool(t, "escape").unwrap_or(true);
+                        literal_of.push(None);
+                        Matcher::StringLit {
+                            quote: qb,
+                            escape: esc,
+                        }
+                    } else if let Some(start) = pstr(t, "line-comment") {
+                        literal_of.push(None);
+                        Matcher::LineComment(start)
+                    } else if let Some(start) = pstr(t, "line-text") {
+                        let close = pstr(t, "close").unwrap_or_default();
+                        let close = match close.as_bytes() {
+                            [byte] if byte.is_ascii() && !matches!(*byte, b'\r' | b'\n') => *byte,
+                            _ => {
+                                ctx.err(
+                                    &tpath,
+                                    "line-text requires one ASCII closing delimiter".into(),
+                                );
+                                b'}'
+                            }
+                        };
+                        literal_of.push(None);
+                        Matcher::LineText { start, close }
+                    } else if phas(t, "block-comment") {
+                        let start = pstr(t, "block-comment").unwrap_or_else(|| "/*".into());
+                        let end = pstr(t, "close").unwrap_or_else(|| "*/".into());
+                        let nested = pbool(t, "nested").unwrap_or(false);
+                        literal_of.push(None);
+                        Matcher::BlockComment { start, end, nested }
+                    } else {
+                        ctx.err(
+                            &tpath,
+                            format!("token `{tname}` has no matcher (literal/charset/quote/line-comment/line-text/block-comment)"),
+                        );
+                        literal_of.push(None);
+                        Matcher::Literal("\u{0}impossible".into())
+                    };
+                    token_names.push(tname.clone());
+                    scan_rules.push(ScanRule {
+                        mode: 0,
+                        matcher,
+                        token: id,
+                        trivia,
+                        next_mode: 0,
+                    });
+                }
+            };
+        if let Some(tn) = &tokens_node {
+            collect_tokens_from(self, tn, None);
+        }
+        for ov in &parsed_overlays {
+            for tn in &ov.tokens_nodes {
+                collect_tokens_from(self, tn, Some(&ov.name));
             }
         }
         if token_names.is_empty() {
             self.err("tokens", "no tokens declared".into());
         }
 
-        // ---- contextual（PLAN-979 T-H0-I）----
-        // 槽位限定拼写的声明表：词法仍走通用 token，只有声明为 CtxName 的
-        // 规则步要求逐字节拼写。声明本身可被 profile 裁剪（未启用 = 该面
-        // 完全没有这些结构名），步骤引用被裁项 = 编译错误。
+        // ---- contextual（PLAN-979 T-H0-I + PLAN-011 overlay merging）----
         struct RawCtx {
             name: String,
             spelling: String,
             token: Option<u32>,
             role: String,
             enabled: bool,
+            origin: Option<String>,
         }
         let mut raw_ctx: Vec<RawCtx> = Vec::new();
+        let mut collect_ctx_from =
+            |ctx: &mut Ctx, node: &auto_val::Node, origin: Option<&str>| {
+                let prefix = origin.map(|o| format!("{o}/")).unwrap_or_default();
+                let sec_path = format!("{prefix}contextual");
+                let version = pint(node, "version").unwrap_or(1) as u64;
+                if version != 1 {
+                    ctx.err(
+                        &sec_path,
+                        format!("unsupported contextual schema version {version}"),
+                    );
+                }
+                for (_k2, kid2) in node.kids_iter() {
+                    let e = match kid2 {
+                        auto_val::Kid::Node(n) => n.as_ref(),
+                        auto_val::Kid::Lazy(_) => continue,
+                    };
+                    if e.name.as_str() != "name" {
+                        ctx.err(&sec_path, format!("unknown node `{}`", e.name));
+                        continue;
+                    }
+                    let cname = pos_name(e).unwrap_or_default();
+                    let path = format!("{prefix}contextual.{cname}");
+                    if cname.is_empty() {
+                        ctx.err(&path, "contextual name requires `name(<id>)`".into());
+                        continue;
+                    }
+                    if raw_ctx.iter().any(|x| x.name == cname) {
+                        ctx.err(&path, format!("duplicate contextual name `{cname}`"));
+                    }
+                    let spelling = pstr(e, "spelling").unwrap_or_default();
+                    if spelling.is_empty() {
+                        ctx.err(&path, "missing `spelling`".into());
+                    }
+                    let token_name = pstr(e, "token").unwrap_or_default();
+                    let token = token_names
+                        .iter()
+                        .position(|t| *t == token_name)
+                        .map(|i| i as u32);
+                    if token.is_none() {
+                        ctx.err(&path, format!("unknown `token` `{token_name}`"));
+                    }
+                    let role = pstr(e, "role").unwrap_or_default();
+                    if role.is_empty() {
+                        ctx.err(&path, "missing `role`".into());
+                    }
+                    let enabled = ctx.gate_allows(e, &path);
+                    raw_ctx.push(RawCtx {
+                        name: cname,
+                        spelling,
+                        token,
+                        role,
+                        enabled,
+                        origin: origin.map(str::to_string),
+                    });
+                }
+            };
         let mut ctx_section_seen = false;
         for (_k, kid) in root.kids_iter() {
             let node = match kid {
@@ -461,55 +757,11 @@ impl Ctx {
                 self.err("contextual", "duplicate `contextual` section".into());
             }
             ctx_section_seen = true;
-            let version = pint(node, "version").unwrap_or(1) as u64;
-            if version != 1 {
-                self.err(
-                    "contextual",
-                    format!("unsupported contextual schema version {version}"),
-                );
-            }
-            for (_k2, kid2) in node.kids_iter() {
-                let e = match kid2 {
-                    auto_val::Kid::Node(n) => n.as_ref(),
-                    auto_val::Kid::Lazy(_) => continue,
-                };
-                if e.name.as_str() != "name" {
-                    self.err("contextual", format!("unknown node `{}`", e.name));
-                    continue;
-                }
-                let path = format!("contextual.{}", pos_name(e).unwrap_or_default());
-                let cname = pos_name(e).unwrap_or_default();
-                if cname.is_empty() {
-                    self.err(&path, "contextual name requires `name(<id>)`".into());
-                    continue;
-                }
-                if raw_ctx.iter().any(|x| x.name == cname) {
-                    self.err(&path, format!("duplicate contextual name `{cname}`"));
-                }
-                let spelling = pstr(e, "spelling").unwrap_or_default();
-                if spelling.is_empty() {
-                    self.err(&path, "missing `spelling`".into());
-                }
-                let token_name = pstr(e, "token").unwrap_or_default();
-                let token = token_names
-                    .iter()
-                    .position(|t| *t == token_name)
-                    .map(|i| i as u32);
-                if token.is_none() {
-                    self.err(&path, format!("unknown `token` `{token_name}`"));
-                }
-                let role = pstr(e, "role").unwrap_or_default();
-                if role.is_empty() {
-                    self.err(&path, "missing `role`".into());
-                }
-                let enabled = self.gate_allows(e, &path);
-                raw_ctx.push(RawCtx {
-                    name: cname,
-                    spelling,
-                    token,
-                    role,
-                    enabled,
-                });
+            collect_ctx_from(self, node, None);
+        }
+        for ov in &parsed_overlays {
+            for node in &ov.contextual_nodes {
+                collect_ctx_from(self, node, Some(&ov.name));
             }
         }
         // 启用序压缩：id = 启用项下标（与规则/pratt 表同一纪律）。
@@ -522,8 +774,9 @@ impl Ctx {
                 .find(|p| p.token == token && p.spelling == r.spelling)
             {
                 if prev.role != r.role {
+                    let prefix = r.origin.as_deref().map(|o| format!("{o}/")).unwrap_or_default();
                     self.err(
-                        &format!("contextual.{}", r.name),
+                        &format!("{prefix}contextual.{}", r.name),
                         format!(
                             "spelling `{}` already declares role `{}`",
                             r.spelling, prev.role
@@ -552,18 +805,23 @@ impl Ctx {
         let tok_of_name =
             |n: &str| -> Option<u32> { token_names.iter().position(|t| t == n).map(|i| i as u32) };
 
-        // ---- rules（两遍：名字先行，允许前向引用）----
-        // PLAN-927 裁剪：pass1 记录每个规则的 `profiles:` 门；pass2 解析步骤
-        // 时跳过被裁 alt；随后压缩规则表并重映射 Rule 引用——存活步引用被裁
-        // 规则 = 编译错误（防静默错形状）。
+        // ---- rules（两遍：名字先行，允许前向引用 + PLAN-011 slot/extend 合并）----
         struct RawRule {
             name: String,
             recover: bool,
             reuse: bool,
+            slot: bool,
+            origin: Option<String>,
             node: auto_val::Node,
             enabled: bool,
         }
+        struct SlotMount {
+            overlay: String,
+            target_rule: String,
+            diag_path: String,
+        }
         let mut raw_rules: Vec<RawRule> = Vec::new();
+        let mut base_slots: HashSet<String> = HashSet::new();
         if let Some(rn) = &rules_node {
             for (_k, kid) in rn.kids_iter() {
                 let auto_val::Kid::Node(r) = kid else {
@@ -577,16 +835,148 @@ impl Ctx {
                         format!("duplicate rule `{rname}`"),
                     );
                 }
+                let is_slot = pbool(r, "slot").unwrap_or(false);
                 let enabled = self.gate_allows(r, &format!("rules.{rname}"));
+                if is_slot && enabled {
+                    base_slots.insert(rname.clone());
+                }
                 raw_rules.push(RawRule {
                     name: rname,
                     recover: pbool(r, "recover").unwrap_or(false),
                     reuse: pbool(r, "reuse").unwrap_or(false),
+                    slot: is_slot,
+                    origin: None,
                     node: r.clone(),
                     enabled,
                 });
             }
         }
+
+        let mut slot_mounts: HashMap<String, Vec<SlotMount>> = HashMap::new();
+        for ov in &parsed_overlays {
+            for rn in &ov.rules_nodes {
+                for (_k, kid) in rn.kids_iter() {
+                    let auto_val::Kid::Node(r) = kid else {
+                        continue;
+                    };
+                    let r = r.as_ref();
+                    let rname = r.name.to_string();
+                    let rpath = format!("{}/rules.{rname}", ov.name);
+                    if raw_rules.iter().any(|x| x.name == rname) {
+                        self.err(&rpath, format!("duplicate rule `{rname}`"));
+                    }
+                    if pbool(r, "slot").unwrap_or(false) {
+                        self.err(
+                            &rpath,
+                            "nested slot declaration in overlay is not supported".into(),
+                        );
+                    }
+                    let enabled = self.gate_allows(r, &rpath);
+                    raw_rules.push(RawRule {
+                        name: rname,
+                        recover: pbool(r, "recover").unwrap_or(false),
+                        reuse: pbool(r, "reuse").unwrap_or(false),
+                        slot: false,
+                        origin: Some(ov.name.clone()),
+                        node: r.clone(),
+                        enabled,
+                    });
+                }
+            }
+            for ext in &ov.extend_nodes {
+                let slot_name = pstr(ext, "slot").unwrap_or_default();
+                let ext_path = format!("{}/extend.{slot_name}", ov.name);
+                if slot_name.is_empty() {
+                    self.err(
+                        &format!("{}/extend", ov.name),
+                        "extend requires `slot: \"<slot-name>\"`".into(),
+                    );
+                    continue;
+                }
+                if !base_slots.contains(&slot_name) {
+                    self.err(
+                        &ext_path,
+                        format!("unknown or non-slot target `{slot_name}`"),
+                    );
+                    continue;
+                }
+                let mut entry_count = 0usize;
+                for (_k, kid) in ext.kids_iter() {
+                    let auto_val::Kid::Node(entry) = kid else {
+                        continue;
+                    };
+                    let entry = entry.as_ref();
+                    entry_count += 1;
+                    let (target_rule, diag_path) = if entry.name.as_str() == "ref" {
+                        let target = pstr(entry, "of")
+                            .or_else(|| pos_name(entry))
+                            .unwrap_or_default();
+                        let dp = format!("{ext_path}.{target}");
+                        if target.is_empty() {
+                            self.err(&ext_path, "extend `ref` requires `of: \"<rule>\"`".into());
+                            continue;
+                        }
+                        (target, dp)
+                    } else {
+                        let rname = entry.name.to_string();
+                        let dp = format!("{ext_path}.{rname}");
+                        if raw_rules.iter().any(|x| x.name == rname) {
+                            self.err(&dp, format!("duplicate rule `{rname}`"));
+                        }
+                        if pbool(entry, "slot").unwrap_or(false) {
+                            self.err(
+                                &dp,
+                                "nested slot declaration in overlay is not supported".into(),
+                            );
+                        }
+                        let enabled = self.gate_allows(entry, &dp);
+                        raw_rules.push(RawRule {
+                            name: rname.clone(),
+                            recover: pbool(entry, "recover").unwrap_or(false),
+                            reuse: pbool(entry, "reuse").unwrap_or(false),
+                            slot: false,
+                            origin: Some(ov.name.clone()),
+                            node: entry.clone(),
+                            enabled,
+                        });
+                        (rname, dp)
+                    };
+                    let mounts = slot_mounts.entry(slot_name.clone()).or_default();
+                    if mounts.iter().any(|m| m.target_rule == target_rule) {
+                        self.err(
+                            &diag_path,
+                            format!(
+                                "duplicate rule `{target_rule}` mounted into slot `{slot_name}`"
+                            ),
+                        );
+                        continue;
+                    }
+                    mounts.push(SlotMount {
+                        overlay: ov.name.clone(),
+                        target_rule,
+                        diag_path,
+                    });
+                }
+                if entry_count == 0 {
+                    self.err(&ext_path, "extend block has no entries".into());
+                }
+            }
+        }
+
+        // Unmounted empty base slots: disable them and prune enclosing `alt` branches
+        // so they never produce an empty Alt (which would become nullable!).
+        let mut unmounted_empty_slots: HashSet<String> = HashSet::new();
+        for r in &mut raw_rules {
+            if r.slot
+                && r.enabled
+                && r.node.kids_iter().next().is_none()
+                && slot_mounts.get(&r.name).is_none_or(|m| m.is_empty())
+            {
+                r.enabled = false;
+                unmounted_empty_slots.insert(r.name.clone());
+            }
+        }
+
         // 全名索引（未压缩 id 空间；压缩后重映射）。
         let full_rule_names: Vec<String> = raw_rules.iter().map(|r| r.name.clone()).collect();
         let rule_of_full = |n: &str| -> Option<u32> {
@@ -623,8 +1013,9 @@ impl Ctx {
         // pratt 表门控：被裁表不进入编译产物；存活表按启用序**压缩重映射**
         // （Atom::Pratt 索引 = 压缩后下标，与规则表同一纪律）。
         let mut pratt_enabled: Vec<bool> = Vec::new();
-        for pn in &pratt_nodes {
-            let path = format!("pratt.{}", pn.name);
+        for (origin, pn) in &pratt_nodes {
+            let prefix = origin.as_deref().map(|o| format!("{o}/")).unwrap_or_default();
+            let path = format!("{prefix}pratt.{}", pn.name);
             pratt_enabled.push(self.gate_allows(pn, &path));
         }
         let pratt_compact: Vec<Option<u32>> = {
@@ -645,7 +1036,7 @@ impl Ctx {
         let pratt_of_name = |n: &str| -> Option<u32> {
             pratt_nodes
                 .iter()
-                .position(|p| pos_name(p).as_deref() == Some(n))
+                .position(|(_, p)| pos_name(p).as_deref() == Some(n))
                 .and_then(|i| pratt_compact[i])
         };
 
@@ -714,13 +1105,22 @@ impl Ctx {
                     match compact_of[full as usize] {
                         Some(c) => c,
                         None => {
-                            ctx.err(
-                                rule_path,
-                                format!(
-                                    "step references rule `{}` which is trimmed for this profile",
-                                    full_rule_names[full as usize]
-                                ),
-                            );
+                            let target_name = &full_rule_names[full as usize];
+                            if unmounted_empty_slots.contains(target_name) {
+                                ctx.err(
+                                    rule_path,
+                                    format!(
+                                        "rule references empty unmounted slot `{target_name}`"
+                                    ),
+                                );
+                            } else {
+                                ctx.err(
+                                    rule_path,
+                                    format!(
+                                        "step references rule `{target_name}` which is trimmed for this profile"
+                                    ),
+                                );
+                            }
                             0
                         }
                     }
@@ -829,6 +1229,7 @@ impl Ctx {
         };
 
         let mut rules: Vec<RuleSpec> = Vec::new();
+        let mut rule_origins: Vec<Option<String>> = Vec::new();
         // PLAN-979：规则诊断标签（构造级诊断数据，与 rules 平行）。
         let mut rule_expects: Vec<Option<String>> = Vec::new();
         for r in &raw_rules {
@@ -836,14 +1237,16 @@ impl Ctx {
                 continue;
             }
             let rname = &r.name;
-            let path = format!("rules.{rname}");
+            let prefix = r.origin.as_deref().map(|o| format!("{o}/")).unwrap_or_default();
+            let path = format!("{prefix}rules.{rname}");
             let mut alts: Vec<Alt> = Vec::new();
+            let has_children = r.node.kids_iter().next().is_some();
             let has_alt_children = r
                 .node
                 .kids_iter()
                 .any(|(_k, kid)| matches!(kid, auto_val::Kid::Node(n) if n.name.as_str() == "alt"));
             if let Some(name) = pstr(&r.node, "tokens-like") {
-                if r.node.kids_iter().next().is_some() {
+                if has_children {
                     self.err(&path, "tokens-like cannot have rule children".into());
                 }
                 let adjacent = pbool(&r.node, "adjacent").unwrap_or(false);
@@ -855,6 +1258,7 @@ impl Ctx {
                     self.err(&path, format!("tokens-like `{name}` must reference a non-trivia charset token"));
                 }
             } else if has_alt_children {
+                let mut pruned_slot: Option<String> = None;
                 for (_k, kid) in r.node.kids_iter() {
                     let auto_val::Kid::Node(a) = kid else {
                         continue;
@@ -870,19 +1274,76 @@ impl Ctx {
                     if !self.gate_allows(a, &format!("{path}.alt")) {
                         continue;
                     }
+                    if let Some(slot_ref) = alt_references_unmounted_slot(a, &unmounted_empty_slots)
+                    {
+                        pruned_slot = Some(slot_ref);
+                        continue;
+                    }
                     alts.push(Alt {
                         steps: parse_steps(self, a, &path),
                     });
                 }
-            } else {
+                if alts.is_empty() && slot_mounts.get(rname).is_none_or(|m| m.is_empty()) {
+                    if let Some(slot_ref) = pruned_slot {
+                        self.err(
+                            &path,
+                            format!("rule `{rname}` has no alternatives (slot `{slot_ref}` is empty)"),
+                        );
+                    }
+                }
+            } else if has_children {
                 alts.push(Alt {
                     steps: parse_steps(self, &r.node, &path),
                 });
+            } else if !r.slot {
+                alts.push(Alt {
+                    steps: parse_steps(self, &r.node, &path),
+                });
+            }
+            // Append mounted overlay rules for base slot declarations in deterministic order.
+            if r.slot {
+                if let Some(mounts) = slot_mounts.get(rname) {
+                    for m in mounts {
+                        match rule_of_full(&m.target_rule) {
+                            Some(full_id) => {
+                                if let Some(compact_id) = compact_of[full_id as usize] {
+                                    alts.push(Alt {
+                                        steps: vec![Step {
+                                            atom: Atom::Rule(compact_id),
+                                            field: None,
+                                            repeat: Repeat::Once,
+                                            same_line: false,
+                                            cut: false,
+                                        }],
+                                    });
+                                } else {
+                                    self.err(
+                                        &m.diag_path,
+                                        format!(
+                                            "mounted rule `{}` is disabled or trimmed",
+                                            m.target_rule
+                                        ),
+                                    );
+                                }
+                            }
+                            None => {
+                                self.err(
+                                    &m.diag_path,
+                                    format!(
+                                        "mounted rule `{}` not found",
+                                        m.target_rule
+                                    ),
+                                );
+                            }
+                        }
+                    }
+                }
             }
             if alts.is_empty() {
                 self.err(&path, format!("rule `{rname}` has no alternatives"));
             }
             rule_expects.push(pstr(&r.node, "expect"));
+            rule_origins.push(r.origin.clone());
             rules.push(RuleSpec {
                 name: rname.clone(),
                 alts,
@@ -893,13 +1354,54 @@ impl Ctx {
         let rule_of =
             |n: &str| -> Option<u32> { rules.iter().position(|r| r.name == n).map(|i| i as u32) };
 
+        // PLAN-011: Same-slot leading-atom conflict check across mounted rules.
+        for (slot_name, mounts) in &slot_mounts {
+            if mounts.len() < 2 {
+                continue;
+            }
+            let mut seen_heads: Vec<(String, String, SlotHead)> = Vec::new();
+            for m in mounts {
+                let Some(ri) = rule_of(&m.target_rule) else {
+                    continue;
+                };
+                let mut heads = Vec::new();
+                collect_leading_heads(
+                    ri as usize,
+                    &rules,
+                    &ctx_names,
+                    &mut HashSet::new(),
+                    0,
+                    &mut heads,
+                );
+                for h in heads {
+                    if let Some((prev_ov, prev_rule, prev_h)) = seen_heads
+                        .iter()
+                        .find(|(_, _, ph)| heads_collide(ph, &h))
+                    {
+                        if prev_ov != &m.overlay || prev_rule != &m.target_rule {
+                            self.err(
+                                &m.diag_path,
+                                format!(
+                                    "same-slot conflict in `{slot_name}`: `{}` collides with `{prev_rule}` on leading {}",
+                                    m.target_rule,
+                                    fmt_slot_head(&h, &token_names, prev_h),
+                                ),
+                            );
+                        }
+                    }
+                    seen_heads.push((m.overlay.clone(), m.target_rule.clone(), h));
+                }
+            }
+        }
+
         // ---- pratt 表体 ----
         let mut pratt: Vec<PrattSpec> = Vec::new();
-        for (pi, pn) in pratt_nodes.iter().enumerate() {
+        for (pi, (origin, pn)) in pratt_nodes.iter().enumerate() {
             if !pratt_enabled[pi] {
                 continue;
             }
-            let path = format!("pratt.{}", pn.name);
+            let prefix = origin.as_deref().map(|o| format!("{o}/")).unwrap_or_default();
+            let path = format!("{prefix}pratt.{}", pn.name);
             let primary = pstr(pn, "primary")
                 .and_then(|n| rule_of(&n))
                 .unwrap_or_else(|| {
@@ -1013,7 +1515,7 @@ impl Ctx {
             }
         }
 
-        self.check_grammar(&rules)?;
+        self.check_grammar(&rules, &rule_origins)?;
 
         let stmt_end_ids: Vec<u32> = stmt_end
             .iter()
@@ -1056,9 +1558,26 @@ impl Ctx {
             0
         });
 
-        let prog_name = match &self.profile {
+        let base_prog_name = match &self.profile {
             Some(p) => format!("{name}/{p}"),
             None => name,
+        };
+        let (prog_name, prog_revision) = if parsed_overlays.is_empty() {
+            (base_prog_name, revision)
+        } else {
+            let mut combined = base_prog_name;
+            let mut rev_parts: Vec<Vec<u8>> = Vec::with_capacity(1 + parsed_overlays.len() * 2);
+            rev_parts.push(revision.to_le_bytes().to_vec());
+            for ov in &parsed_overlays {
+                combined.push('+');
+                combined.push_str(&ov.name);
+                rev_parts.push(ov.name.as_bytes().to_vec());
+                rev_parts.push(ov.revision.to_le_bytes().to_vec());
+            }
+            let part_refs: Vec<&[u8]> = rev_parts.iter().map(Vec::as_slice).collect();
+            let digest_hex = identity::domain_hash("overlay-rev", &part_refs);
+            let combined_rev = u64::from_str_radix(&digest_hex[..16], 16).unwrap_or(revision);
+            (combined, combined_rev)
         };
         let indent = if let Some(ind_node) = &indent_node {
             let mut req_tok = |field: &str| -> u32 {
@@ -1114,7 +1633,7 @@ impl Ctx {
 
         let mut p = GrammarProgram {
             name: prog_name,
-            revision,
+            revision: prog_revision,
             schema_version: GRAMMAR_SCHEMA_VERSION,
             scanner: ScannerProgram {
                 mode_names: vec!["code".into()],
@@ -1167,12 +1686,24 @@ impl Ctx {
     }
 
     /// 生成期检查：可空性 fixpoint、可空 repeat 拒绝、左递归（经可空前缀的环）。
-    fn check_grammar(&mut self, rules: &[RuleSpec]) -> Result<(), Vec<CompileDiag>> {
+    fn check_grammar(
+        &mut self,
+        rules: &[RuleSpec],
+        rule_origins: &[Option<String>],
+    ) -> Result<(), Vec<CompileDiag>> {
         let n = rules.len();
         if n == 0 {
             self.err("rules", "no rules".into());
             return Err(self.diags.clone());
         }
+        let rule_path = |ri: usize| -> String {
+            let prefix = rule_origins
+                .get(ri)
+                .and_then(Option::as_deref)
+                .map(|o| format!("{o}/"))
+                .unwrap_or_default();
+            format!("{prefix}rules.{}", rules[ri].name)
+        };
         let mut nullable = vec![false; n];
         let mut changed = true;
         while changed {
@@ -1206,7 +1737,7 @@ impl Ctx {
                 }
             }
         }
-        for r in rules {
+        for (ri, r) in rules.iter().enumerate() {
             for alt in &r.alts {
                 for s in &alt.steps {
                     let item_null = match s.atom {
@@ -1221,7 +1752,7 @@ impl Ctx {
                         )
                     {
                         self.err(
-                            &format!("rules.{}", r.name),
+                            &rule_path(ri),
                             "repeat of nullable item is forbidden: zero-progress loop".into(),
                         );
                     }
@@ -1232,6 +1763,7 @@ impl Ctx {
         fn dfs(
             ri: usize,
             rules: &[RuleSpec],
+            rule_origins: &[Option<String>],
             nullable: &[bool],
             state: &mut [u8],
             diags: &mut Vec<CompileDiag>,
@@ -1239,9 +1771,14 @@ impl Ctx {
         ) {
             if state[ri] == 1 {
                 let cycle: Vec<String> = path.iter().map(|&i| rules[i].name.clone()).collect();
+                let prefix = rule_origins
+                    .get(ri)
+                    .and_then(Option::as_deref)
+                    .map(|o| format!("{o}/"))
+                    .unwrap_or_default();
                 diags.push(CompileDiag {
                     message: format!("left recursion detected: {}", cycle.join(" -> ")),
-                    path: format!("rules.{}", rules[ri].name),
+                    path: format!("{prefix}rules.{}", rules[ri].name),
                 });
                 return;
             }
@@ -1253,7 +1790,7 @@ impl Ctx {
             for alt in &rules[ri].alts {
                 for s in &alt.steps {
                     if let Atom::Rule(sub) = s.atom {
-                        dfs(sub as usize, rules, nullable, state, diags, path);
+                        dfs(sub as usize, rules, rule_origins, nullable, state, diags, path);
                     }
                     let snull = match s.atom {
                         Atom::Tok(_) | Atom::TokAdjacent(_) | Atom::CtxName(_) => false,
@@ -1277,10 +1814,140 @@ impl Ctx {
         }
         let mut path = Vec::new();
         for i in 0..n {
-            dfs(i, &rules, &nullable, &mut state, &mut self.diags, &mut path);
+            dfs(
+                i,
+                rules,
+                rule_origins,
+                &nullable,
+                &mut state,
+                &mut self.diags,
+                &mut path,
+            );
         }
         Ok(())
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum SlotHead {
+    Tok(u32),
+    Ctx(u32, String),
+    Pratt(u32),
+}
+
+fn heads_collide(a: &SlotHead, b: &SlotHead) -> bool {
+    match (a, b) {
+        (SlotHead::Tok(t1), SlotHead::Tok(t2)) => t1 == t2,
+        (SlotHead::Ctx(t1, s1), SlotHead::Ctx(t2, s2)) => t1 == t2 && s1 == s2,
+        (SlotHead::Tok(t1), SlotHead::Ctx(t2, _))
+        | (SlotHead::Ctx(t1, _), SlotHead::Tok(t2)) => t1 == t2,
+        (SlotHead::Pratt(p1), SlotHead::Pratt(p2)) => p1 == p2,
+        _ => false,
+    }
+}
+
+fn fmt_slot_head(h: &SlotHead, token_names: &[String], other: &SlotHead) -> String {
+    let tok_name = |t: u32| {
+        token_names
+            .get(t as usize)
+            .map(String::as_str)
+            .unwrap_or("?")
+    };
+    match (h, other) {
+        (SlotHead::Ctx(t, s), _) => {
+            format!("contextual `{}` (`{s}`)", tok_name(*t))
+        }
+        (SlotHead::Tok(t), _) => format!("token `{}`", tok_name(*t)),
+        (SlotHead::Pratt(p), _) => format!("pratt #{p}"),
+    }
+}
+
+fn collect_leading_heads(
+    ri: usize,
+    rules: &[RuleSpec],
+    ctx_names: &[CtxNameSpec],
+    visiting: &mut HashSet<usize>,
+    depth: usize,
+    out: &mut Vec<SlotHead>,
+) {
+    if depth > 8 || !visiting.insert(ri) {
+        return;
+    }
+    if let Some(rule) = rules.get(ri) {
+        for alt in &rule.alts {
+            if let Some(first) = alt.steps.first() {
+                match first.atom {
+                    Atom::Tok(t) | Atom::TokAdjacent(t) => {
+                        let h = SlotHead::Tok(t);
+                        if !out.contains(&h) {
+                            out.push(h);
+                        }
+                    }
+                    Atom::CtxName(c) => {
+                        if let Some(spec) = ctx_names.get(c as usize) {
+                            let h = SlotHead::Ctx(spec.token, spec.spelling.clone());
+                            if !out.contains(&h) {
+                                out.push(h);
+                            }
+                        }
+                    }
+                    Atom::Pratt(p) => {
+                        let h = SlotHead::Pratt(p);
+                        if !out.contains(&h) {
+                            out.push(h);
+                        }
+                    }
+                    Atom::Rule(sub) => {
+                        collect_leading_heads(
+                            sub as usize,
+                            rules,
+                            ctx_names,
+                            visiting,
+                            depth + 1,
+                            out,
+                        );
+                    }
+                }
+            }
+        }
+    }
+    visiting.remove(&ri);
+}
+
+fn alt_references_unmounted_slot(
+    node: &auto_val::Node,
+    unmounted: &HashSet<String>,
+) -> Option<String> {
+    if unmounted.is_empty() {
+        return None;
+    }
+    for (_k, kid) in node.kids_iter() {
+        let auto_val::Kid::Node(s) = kid else {
+            continue;
+        };
+        let s = s.as_ref();
+        let target = match s.name.as_str() {
+            "list" | "list-nl" | "many" | "opt" => {
+                let mut inner_node = None;
+                for (_k2, kid2) in s.kids_iter() {
+                    if let auto_val::Kid::Node(sub) = kid2 {
+                        inner_node = Some(sub.as_ref());
+                    }
+                }
+                inner_node.unwrap_or(s)
+            }
+            _ => s,
+        };
+        let name = if target.name.as_str() == "ref" {
+            pstr(target, "of").unwrap_or_default()
+        } else {
+            target.name.to_string()
+        };
+        if unmounted.contains(&name) {
+            return Some(name);
+        }
+    }
+    None
 }
 
 /// 属性读取（auto-val `get_prop_of` 返回 Value，Nil = 缺席）。

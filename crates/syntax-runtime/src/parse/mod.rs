@@ -228,7 +228,7 @@ pub fn parse_tokens_with_graft(
     parse_tokens_full(p, toks, lex_diags, budget, graft, None)
 }
 
-fn parse_tokens_full<'t>(
+pub(crate) fn parse_tokens_full<'t>(
     p: &GrammarProgram,
     toks: Vec<Token>,
     lex_diags: Vec<LexDiag>,

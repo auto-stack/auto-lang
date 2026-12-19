@@ -12,7 +12,7 @@
 use crate::cst::CstTree;
 use crate::lexer::{CompiledScanner, LexDiag, LexOutput, ScanCheckpoint, Token};
 use crate::parse::{
-    parse_ordinary_edit, parse_snapshot_measured, parse_tokens_with_graft, SnapshotTokenText,
+    parse_ordinary_edit, parse_snapshot_measured, parse_tokens_full, SnapshotTokenText,
 };
 use crate::program::*;
 use crate::snapshot::{Edit, Snapshot};
@@ -285,9 +285,10 @@ pub fn incremental_reparse(
     budget: &Budget,
 ) -> Result<IncrementalResult, RtError> {
     let contextual = cs.has_line_text_alternatives();
+    let needs_ctx_text = contextual || !p.ctx_names.is_empty();
     let cold = |reason, prior_scanned: u64| {
         let ctx = SnapshotTokenText(new_snap);
-        let ctx = contextual.then_some(&ctx as &dyn crate::parse::CtxTokenText);
+        let ctx = needs_ctx_text.then_some(&ctx as &dyn crate::parse::CtxTokenText);
         let (out, scanned) = parse_snapshot_measured(p, cs, new_snap, budget, ctx)?;
         let reparsed_decls = out.tree.decls.len().max(out.tree.reparsed_reuse_units);
         Ok(IncrementalResult {
@@ -459,7 +460,9 @@ pub fn incremental_reparse(
         };
         out
     } else {
-        parse_tokens_with_graft(p, sp.tokens, indent_lex_diags, budget, graft)?
+        let ctx = SnapshotTokenText(new_snap);
+        let ctx_opt = (!p.ctx_names.is_empty()).then_some(&ctx as &dyn crate::parse::CtxTokenText);
+        parse_tokens_full(p, sp.tokens, indent_lex_diags, budget, graft, ctx_opt)?
     };
     // 复用计量 = 实际嫁接（共享采纳）次数（F787-R1-04：候选命中才算，
     // 未命中的声明被重解析——如实计数）。

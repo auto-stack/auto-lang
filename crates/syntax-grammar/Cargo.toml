@@ -16,3 +16,7 @@ blake3 = "1.5"
 [[test]]
 name = "conformance"
 path = "tests/conformance.rs"
+
+[[test]]
+name = "overlay"
+path = "tests/overlay.rs"
