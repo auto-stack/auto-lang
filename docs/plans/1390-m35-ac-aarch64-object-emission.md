@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac, auto-av, auto-test-case]
-current_step: 0
+current_step: 1
 total_steps: 7
 ---
 
@@ -127,7 +127,7 @@ run_m35 disasm objdump -dr "$P/objects/caller.o"
 
 一案一树，预定 `plan-1390-dev`。在 Spark 使用已关联的本案分组专树，沿用实际同级依赖和原生路径。Windows 分组映射为 `D:/autostack/.wt/lang-1390/auto-lang`，不另建并写的第二份实现。主检出维护计划。登记 `D:/autostack/plan-artifacts/plan-1390/` 和 Spark 本案材料目录，分仓、机器与轮次留存。禁止在树内建立链接。任务系统沿用下列 ID。
 
-- [ ] T-01 · work · 先核 1385 和当前源码差异，列 ISA、旧接口、符号与缓存矩阵，准备 V-01、AC-01。
+- [x] T-01 · work · 先核 1385 和当前源码差异，列 ISA、旧接口、符号与缓存矩阵，准备 V-01、AC-01。
 - [ ] T-02 · work · 接 T-01 与 1385 交付。接通目标参数并注册专测，跑 V-01、V-02，核 AC-01。
 - [ ] T-03 · work · 接 T-02。核跨单元与控制台对象、独立反汇编及结构反例，跑 V-03、V-04、AC-02，先交 1391 接口。
 - [ ] T-04 · work · 接 T-03。接通目标缓存与恢复，验证 V-05 和错件重放，复查旧入口。
@@ -149,6 +149,13 @@ run_m35 disasm objdump -dr "$P/objects/caller.o"
 2026-12-19 · stage: new · PLAN-1390 r2 · outcome: pass · next: work（按 §8 首个未完成项继续）。用户批准集中验收。保留 1385 采用前置、Spark 对象验证和 Aunix 原 x86 回归，PE/COFF、Win64 ISA 和缓存检查归 W2。 此修订取代旧记录中等待普通 Windows 回执的条件，原有实测、首败和回执请求保留，不代勾任何步骤。合入前在此记录来源提交、影响面、检查名、目标、独立预期、回退及接收计划 [W2 · 1400](1400-m35-windows-native-abi-acceptance.md)。
 
 2026-12-19 · stage: new · PLAN-1390 r3 · outcome: pass · next: work / 原树 T-01 核输入后续做。按用户批准的 M3.5 路线 r16 修订。Spark 核对象、启动或缓存的本机义务。旧 x64 运行转 OS-102，W2 保留 Win64。旧回执仅在输入等价时复用。 保留原状态、已验范围与历史记录。此处只评审计划，不计产品实测。
+
+### 2026-12-19 · work · r3 · T-01 完成
+
+- 同一实施树 `plan-1390-dev@b724004c3c145cb184e2cbba5cba70b62b3ed55f` 已包含 1385 的 `81f8488cfb`。与其目标模型、发射器、缓存、专测无差异。依赖 auto-down `48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9`，Cargo.lock SHA256 `f5eecabe5c8764389f3123f00075d90bfb179ea9ad05818eb841aaf3ba2024c1`。Spark aarch64，rustc 1.100.1。按主线 r3 继续，未新建实施树。
+- 目标矩阵按 [三目标身份](../specs/auto-ac/linux-native-platform.md#5-三目标身份显式描述与-aarch64-的识别边界plan-13852026-12-19) 复核。Windows x86-64 走 WindowsFastcall、COFF 8664、A09；Linux x86-64 与 ARM64 由各自 ISA 选择 SystemV，ELF 62/183、A09E，Linux runtime 标签相同，triple 和 private ABI 分开。均使用 opt=none、pic=false、cpu=baseline。旧 LinuxGnu 固定 x86。ARM 在基线三个阶段均拒绝。
+- cargo t --list 和 Native/AV/Spark platform-io --select-only 各 0.09s，未计作执行。cargo tree --locked -p ace-native -e features -i cranelift-codegen 0.18s，仅 host-arch 等默认特性。cargo check --locked -p ace-native --lib 5.53s。显式加 cranelift-codegen/x86 跑 cargo test --locked -p ace-native --lib plan1385（准备 29.52s，整命令 0.32s，执行 0.16s，16 通过，2 显式重放忽略，38 过滤，发现/清理未分计），均 exit 0。
+- 复核前轮只读样本和探针（非本轮产品实测）。42/43、helper(14) 和 linux_hello.at 覆盖立即数、跨单元导入、只读数据和 BSS。锁定 0.126.2 的近数据引用触发不支持的 Aarch64AdrPrelPgHi21，远地址形式保持原 flags，生成 ABS64。旧恢复曾误收坏 RELA 的 offset、type 和符号索引，列入 V-04/05 永久反控。T-02 接显式描述，不开放 ARM 链接。
 
 ## 10. 待澄清事项
 
