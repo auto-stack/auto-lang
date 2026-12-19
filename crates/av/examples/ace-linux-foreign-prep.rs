@@ -147,7 +147,10 @@ fn main() {
             // the Linux closure must describe the same ABI before serialization.
             manual.target = header.target;
             manual.callconv = abi.callconv().into();
-            manual.validate().expect("validate Linux C provider ABI");
+            if let Err(error) = manual.validate() {
+                eprintln!("validate Linux C provider ABI: {error}");
+                std::process::exit(2);
+            }
             let manifest_bytes = serde_json::to_vec(&manual).expect("serialize manual manifest");
             std::fs::create_dir_all(&provider_root).expect("create c provider root");
             let out_json = json!({
