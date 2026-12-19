@@ -16,7 +16,7 @@
 | <a id="s1b"></a>S1b · [1382 AV 的 AArch64 系统调用与平台 I/O](../../plans/archive/1382-m35-arm64-av-platform-io.md) | ✅ 已归档（2026-12-18，合入 `419e35588`） | `ace-spark-platform-io`（12/12）闭环：AArch64 C UAPI 全表校对、6B 文件/页边界/子进程超时/回环、`mn-linux-av-runner` 实跑及 x86 AC 常量隔离交 1385；报告 [plan-1382](../../reports/plan-1382.md) |
 | <a id="s1c"></a>S1c · [1383 AV 与 A2R 原生同源执行](../../plans/archive/1383-m35-arm64-av-a2r-parity.md) | ✅ 已归档（2026-12-18，合入 `76526aa08`） | `ace-spark-av`（4/4）与 `ace-spark-a2r`（19/19）原生闭环，ELF64 `AArch64`、1078/1085/1365/1090/1370/1115 与错件拒绝全验；报告 [plan-1383](../../reports/plan-1383.md) |
 | <a id="s1d"></a>S1d · [1384 原生标准库、文件与回环服务](../../plans/archive/1384-m35-arm64-stdlib-baseline.md) | ✅ 已归档（2026-12-18，合入 `98ce0f066`） | `ace-spark-stdlib`（13/13）与 `infra-fixed`（132/132）闭环：ELF64 `AArch64` `.so` + 架构门禁、JSON/CSV 1368、文件/原子替换与 9 场景 HTTP 回环恢复；报告 [plan-1384](../../reports/plan-1384.md) |
-| <a id="s2a"></a>S2a · [UI-263 Spark X11 与 Aunix Wayland 构建配置](../../../../auto-ui/docs/plans/263-m35-spark-x11-and-wayland-profiles.md) | 执行中，T-01、T-02 已完成。T-03 接 Spark 已隔离的 `linux-x11` 配置和可用桌面 | 开发配置的 X11 真窗口和纯 Wayland 发行配置隔离验证。与 UI-261 的输入业务分工 |
+| <a id="s2a"></a>S2a · [UI-263 Spark X11 与 Aunix Wayland 构建配置](../../../../auto-ui/docs/plans/archive/263-m35-spark-x11-and-wayland-profiles.md) | ✅ 已归档（2026-12-19，合入 `auto-ui` `b9f8c730`） | 显式 `linux-x11` 开发特性与纯 Wayland 发行配置隔离（4 张发行树 0 X11）；Spark X11 点击/双实例/无显示恢复与 Aunix Wayland `chart-widgets` 20/20、独立 `ui_counter`、错架构静态拒收均通过（`examples/file-dialog` 正交 `UI-261` 路由债已单列） |
 | <a id="s3a"></a>S3a · [1385 AC Native 目标、ABI 与缓存隔离](../../plans/1385-m35-ac-native-target-identity.md) | 可独立核现有目标约定，与 1382 先定共享边界 | AC 三目标身份和旧产物回归，未实现的 ARM64 发射须具名拒绝。供 S3b 接力 |
 
 **原生线三个开发位的建议顺序（历史）**　第一轮由一位负责 1379 并转 1380，一位负责 1382，一位负责 1381。独立 UI 位可同时核 UI-263。若共用三位，1379 交机器身份后先排 UI-263 的构建，计量另占低负载时段。1385 可以先做读查，待空位接入。第二轮先交 1383 样本和 1384 平台模块，再扩 A2R 实包与受检窗口。冻结的性能计量与大编译、模型负载和图形性能测量错开，互不改动会话和系统状态。
@@ -30,8 +30,8 @@
 | 代号 | 正式计划 | 立即可做与后续输入 | 交付 |
 |---|---|---|---|
 | <a id="x0"></a>X0 | [Lang-1389 三机部署通道与结果回收](../../plans/1389-m35-spark-aunix-transfer.md) | C 的开发环境已验证，Spark 可直接联调。Windows 主办正式工具，和 X1、X2 并行 | [C 操作](../../guides/m35-spark-execution.md#dev-tunnel)用于开发。正式 B 拉取、A 中转、C 工具接入、目标核验、保旧恢复、SDK 回传和结果回收按 r2 验收 |
-| <a id="x1"></a>X1 | [Lang-1386 Spark 到 x86-64 的 Rust、C 和 C++ 工具链](../../plans/1386-m35-spark-cross-toolchain.md) | 先查工具与脚本，接 1379 实机身份。无需 ACE 编译完成 | 在 Spark 用本机工具产生 x86-64 Rust、C、C++ 与混合样本。先交 X3/X4 工具调用、身份与负控，再在 Aunix 核实际值 |
-| <a id="x2"></a>X2 | [UI-264 Aunix SDK、目标库与 sysroot 版本化](../../../../auto-ui/docs/plans/264-m35-aunix-sdk-sysroot.md) | 独立核 Aunix 对应系统代际的开发包和运行库。接 1379 后在 Spark 复验 | 交可重建 SDK、相对路径、库与头文件来源、离线验证和拒绝错件。与 X1 合验链接 |
+| <a id="x1"></a>X1 | [Lang-1386 Spark 到 x86-64 的 Rust、C 和 C++ 工具链](../../plans/archive/1386-m35-spark-cross-toolchain.md) | ✅ 已归档（2026-12-19，合入 `a51d39bda`） | `scripts/aunix_cross.py` 交付（`test_aunix_cross.py` 14/14），语义指纹 `a605934d...`；Aunix 实跑 `v19` C/C++/Rust/混合（42）与 `v20` 混合（43）全绿，坏摘要执行前拒收 |
+| <a id="x2"></a>X2 | [UI-264 Aunix SDK、目标库与 sysroot 版本化](../../../../auto-ui/docs/plans/archive/264-m35-aunix-sdk-sysroot.md) | ✅ 已归档（2026-12-19，合入 `auto-ui` `2e78d054`） | `scripts/aunix_sdk.py` 交付（`test_aunix_sdk.py` 14/14），Aunix OpenSSL 3.6.5 同 derivation 导入校验（`74e009a9...`，146 文件）、交叉链接与 `nix-ld` 装载（`compile_ver=runtime_ver=0x30600050`）全绿，冻结重放通过 |
 | <a id="x3"></a>X3 | [UI-265 Spark 交叉构建 Counter 与 Aunix 实包验收](../../../../auto-ui/docs/plans/265-m35-spark-counter-cross-package.md) | 先固定 UI-251 正负控和 Windows 对照。接 X1、X2、能在 Spark 执行的受检发射器 | 首份 Counter 真包。核变体、只读安装、两窗口、真实操作及失败保旧。无需等待 AC ARM64、S2c、S4d |
 | <a id="x4"></a>X4 | [UI-266 AutoUI、AutoMan 与 Notes 的批量交叉制备](../../../../auto-ui/docs/plans/266-m35-spark-batch-cross-delivery.md) | 可提前核产品输入、工具包和 Notes 依赖。接 X1、X2、X3 的共享入口后批量集成 | auto-ui-tool、AutoMan、ui980、Counter 和 Notes 在同一候选核验，验证独立发布清单与整批失败恢复。交 S4e |
 
@@ -89,7 +89,7 @@
 
 | 代号与正式计划 | 可立即开展的工作 | 实施前置、交付与下一项 |
 |---|---|---|
-| <a id="s2b"></a>S2b · [UI-272 受检 AV 独立窗口与 RQHost](../../../../auto-ui/docs/plans/272-m35-spark-av-window-and-rqhost.md) | 核 AutoMan、工具特性、进程内 provider 与独立宿主，复用 UI-250/252 | 接已采用的 UI-263 开发路径与 1383。先交可用 RQHost，再验两种窗口、真实键鼠、断连和重开。交 S2d |
+| <a id="s2b"></a>S2b · [UI-272 受检 AV 独立窗口与 RQHost](../../../../auto-ui/docs/plans/archive/272-m35-spark-av-window-and-rqhost.md) | ✅ 已归档（2026-12-19，合入 `auto-ui` `1200e7b7`） | 新增 `auto-ui-tool rqhost [--pipe]`、修复单文件 `bind` 快捷键与 TTC 字体哈希去重（首帧 `~10.3s`→`2.719s`）；Spark X11 独立窗/RQ 双模式键鼠、双实例、`HostLost` EOF 与 Gen 2 关窗全绿，交 `UI-271` 复用 |
 | <a id="s2c"></a>S2c · [UI-271 ARM64 A2R 开发整包](../../../../auto-ui/docs/plans/271-m35-spark-a2r-native-package.md) | 核 UI-251 的 x86 绑定，和 UI-265 锁定共享入口 | 接 1383、开发特性和明确的 AArch64 包身份。验证独立启动、只读、错包与恢复，RQ 接 UI-272 的宿主。保留原系统安装入口。交 S2d |
 | <a id="s3b"></a>S3b · [Lang-1390 AC 对象与重定位](../../plans/1390-m35-ac-aarch64-object-emission.md) | 核 Cranelift 特性、最小样本与对象缓存限制 | 接 Windows 主办的 1385，验受检 AArch64 对象、跨单元导入和缓存，交 1391。仅生成对象不能签可执行 |
 | <a id="s3c"></a>S3c · [Lang-1391 AC 启动与 ELF](../../plans/1391-m35-ac-aarch64-startup-and-elf.md) | 核旧 x86 支持对象和 Spark 上可用的 GNU 风格链接器 | 接 1390 的目标对象和 1382 的平台资料，Spark 实跑 Hello、双流、宽退出和陷阱，交 S3d |
