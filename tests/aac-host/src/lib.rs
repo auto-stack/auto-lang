@@ -172,7 +172,7 @@ pub const SYS_GRANTS: &[&str] = &[
 ];
 
 /// Compile + run one generated driver main against the hosted sys set on
-/// the AV executor driving the REAL Win32PlatformIo backend (real files,
+/// the AV executor driving the host platform backend (real files,
 /// real child processes), returning the observed string bytes.
 pub fn run_sys_case(tag: &str, main_src: &str) -> Result<Vec<u8>, String> {
     let files = vec![
@@ -191,6 +191,9 @@ pub fn run_sys_case(tag: &str, main_src: &str) -> Result<Vec<u8>, String> {
     let target =
         ace_av::modules::packages::PackageAvTarget::cold(&scratch(&format!("sys-{tag}")), &product)
             .map_err(|e| format!("av cold {tag}: {e}"))?;
+    #[cfg(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"))]
+    let mut backend = ace_av_core::platform_io::LinuxPlatformIo::default();
+    #[cfg(not(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu")))]
     let mut backend = ace_av_core::platform_io::Win32PlatformIo::default();
     let (out, _stats) = target
         .run_platform_value(&grants, &mut backend)
@@ -204,7 +207,7 @@ pub fn run_sys_case(tag: &str, main_src: &str) -> Result<Vec<u8>, String> {
     }
 }
 
-/// Assemble + compile on the sys lane (aggregates + sys set, Windows).
+/// Assemble + compile on the sys lane (aggregates + sys set, host target).
 pub fn sys_product(tag: &str, files: &[(String, String)]) -> Result<PackageProduct, String> {
     sys_product_backend(tag, files, AssemblyBackend::Av)
 }
@@ -216,7 +219,12 @@ pub fn sys_product_backend(
     files: &[(String, String)],
     backend: AssemblyBackend,
 ) -> Result<PackageProduct, String> {
-    let mut ctx = PackageAssemblyContext::new(backend, ProviderChoice::Auto, TargetOs::Windows);
+    let target = if cfg!(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu")) {
+        TargetOs::Linux
+    } else {
+        TargetOs::Windows
+    };
+    let mut ctx = PackageAssemblyContext::new(backend, ProviderChoice::Auto, target);
     let inputs = ace_source_query::modules::packages::assemble_stdlib_sys_inputs(
         files,
         "app::main",

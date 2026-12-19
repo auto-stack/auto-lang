@@ -1,6 +1,6 @@
 //! PLAN-1045 T-03 conformance: the AAC hosted file/path/process client on
 //! the sys lane (aggregates + sys set), executed on the AV executor driving
-//! the REAL Win32PlatformIo backend — real Unicode-path file reads with
+//! the real host backend — real Unicode-path file reads with
 //! embedded content NULs, the adapter-level NUL-in-OS-string refusal,
 //! deterministic directory listing + module location, env round trip, real
 //! child processes (exit code / timeout-kill / missing tool) and the Auto
@@ -8,7 +8,7 @@
 //! Rust side (std::fs, blake3 crate, std::process) — never the client's
 //! own output.
 
-#![cfg(all(windows, target_arch = "x86_64"))]
+#![cfg(any(all(windows, target_arch = "x86_64"), all(target_os = "linux", target_arch = "aarch64", target_env = "gnu")))]
 
 use ace_aac_host_conformance as lane;
 
@@ -102,6 +102,7 @@ fn t03_env_target() {
 /// T-03 process assembly: real cmd.exe child with exit code 7; the ping
 /// child far over its 800 ms budget is timeout-KILLED (-11, controlled
 /// reclaim); the missing tool is an explicit -1 refusal, never a hang.
+#[cfg(windows)]
 #[test]
 fn t03_process() {
     let got = sys_case("process", "process_report", None);
@@ -111,6 +112,7 @@ fn t03_process() {
 /// T-03 linker discovery: the Auto replication must agree with the Rust
 /// `find_rust_lld` algorithm byte-for-byte on the discovered sysroot and
 /// the existence verdict of rust-lld.exe.
+#[cfg(windows)]
 #[test]
 fn t03_linker_discovery() {
     let got = sys_case("linker", "linker_report", None);
@@ -191,6 +193,7 @@ fn v02_publish_preserves_old() {
 /// write are both negative (distinct failure families, never success);
 /// the over-EOF read clamps; three children all exit 0 (balanced reaping);
 /// fifty sequential reads stay byte-stable (no handle leak).
+#[cfg(windows)]
 #[test]
 fn t04_io_failure_classification() {
     let root = publish_root("io");
@@ -209,4 +212,21 @@ fn t04_io_failure_classification() {
     assert_eq!(nums[5], 0, "child 2 reaped");
     assert_eq!(nums[6], 0, "child 3 reaped");
     assert_eq!(nums[7], 1, "fifty sequential reads byte-stable");
+}
+
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_process_exit_timeout_and_missing() {
+    let src = r#"use std.process.spawn5
+use std.conv.from_int
+fn main() Str {
+    let ok = spawn5("/bin/sh", "-c", "exit 7", "", "", 3000)
+    let slow = spawn5("/bin/sleep", "8", "", "", "", 800)
+    let miss = spawn5("/aac1045-missing-tool", "", "", "", "", 3000)
+    return from_int(ok) + "," + from_int(slow) + "," + from_int(miss)
+}"#;
+    let result = lane::run_sys_case("linux-process", src).unwrap();
+    // LinuxPlatformIo::proc_spawn_inner exits 127 in the child on exec failure.
+    assert_eq!(String::from_utf8(result).unwrap(), "7,-11,127");
 }
