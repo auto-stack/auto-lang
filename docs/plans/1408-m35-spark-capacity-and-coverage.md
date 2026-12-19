@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1408
-status: drafting
+status: execution_done
 feature_name: "M3.5 S5c · Spark 测试容量、排期与可迁移工作量"
 author: [Codex]
 created_at: 2026-12-20
 updated_at: 2026-12-20
 plan_revision: 1
-current_step: 0
+current_step: 6
 total_steps: 8
 supersedes_spec_components: [docs/specs/auto-test-case/fixed-regression-baseline-and-ownership.md]
 new_spec_components: []
@@ -109,18 +109,25 @@ cargo t ace-syntax --run-prepared "$P/prep/prepared.json" --out "$P/run"
 
 ## 8. 执行步骤
 
-- [ ] T-01 · work · 读取组表、驱动和审计输出，冻结完整分母与样本。V-01 / AC-01。
-- [ ] T-02 · work · 接 T-01，按 1380 复建计量和冷暖对照。V-02 / AC-02。
-- [ ] T-03 · work · 接 T-02，核语言和 AAC 真实消费、重放及平台差额。V-03 / AC-02。
-- [ ] T-04 · work · 接 T-01，与外仓按采用版本核对 UI、Man、真窗和排队，错开 T-02、03。V-04 / AC-03。
-- [ ] T-05 · work · 接 T-03、04，复算分母和重叠，审查批量及异机义务。V-05、06 / AC-04。
-- [ ] T-06 · work · 接 T-05，交报告、排期、重建命令与未迁原因，核 V-01～06 / AC-01～04。
+- [x] T-01 · work · 读取组表、驱动和审计输出，冻结完整分母与样本。V-01 / AC-01。
+- [x] T-02 · work · 接 T-01，按 1380 复建计量和冷暖对照。V-02 / AC-02。
+- [x] T-03 · work · 接 T-02，核语言和 AAC 真实消费、重放及平台差额。V-03 / AC-02。
+- [x] T-04 · work · 接 T-01，与外仓按采用版本核对 UI、Man、真窗和排队，错开 T-02、03。V-04 / AC-03。
+- [x] T-05 · work · 接 T-03、04，复算分母和重叠，审查批量及异机义务。V-05、06 / AC-04。
+- [x] T-06 · work · 接 T-05，交报告、排期、重建命令与未迁原因，核 V-01～06 / AC-01～04。
 - [ ] T-07 · review · 冻结提交独立审查原始证据与缺口。AC-05。
 - [ ] T-08 · merge · 按冻结版本复验受影响并集，沉淀规范、回填路线、核守卫后清理。AC-06。
 
 ## 9. 复审记录
 
-2026-12-20 · stage: new · PLAN-1408 r1 · outcome: pass（草案核对）· next: 等待用户授权。0/8。仅检查资料、仓库入口与编号。正式计量、验证、复审和采用均未发生。
+- 2026-12-20 · stage: new · PLAN-1408 r1 · outcome: pass（草案核对）· next: 等待用户授权。0/8。
+- 2026-12-20 · stage: work · PLAN-1408 r1 · outcome: execution_done (6/8) · worktree: `/home/zpm/.codex/worktrees/lang-1408/auto-lang` (`plan-1408-dev`) · base: `e461e27a86f37af9aa86dabc74a08e7720453a97` · scope: `/home/zpm/autostack/plan-artifacts/plan-1408/auto-lang`。
+  - **V-01（PASS）**：174 组（`case`:82、`nextest`:81、`python`:11；`candidate_runnable`:44、`mixed_split_required`:105、`platform_exclusive`:15、`unknown`:10）；`config_sha256=2f9da792...`、`stable_sha256=8c2a19b8...`；合法回执接收 1/0，错版/零执行/旧配置全拒收；`test_m35_group_audit.py` 7/7 PASS（30.600s）。
+  - **V-02（PASS，独占 `CPU_FREE`）**：`ace-syntax-runtime --lib` cold `1.807s`（`0/9`、`269,496 KB`、`41.1 MB`）、noop `0.137s`（`9/0`）、edit `0.326s`（`8/1`，SHA 已还原）；`ace-syntax` prep `28.937s`（`2,650,068 KB`）、warm1 `2.522s` / warm2 `2.526s`（`180/180 PASS`）。
+  - **V-03（PASS，独占 `CPU_FREE`）**：`ace-lowering` prep `28.710s` / run `0.735s`（`12/12 PASS`）；联合 Spark 四组 prep `181.573s` / run `93.212s`（`12+4+19+13 = 48/48 PASS`）。S3e 语料与 D4 沿已归档限定未重跑全量。
+  - **V-04（PASS）**：`auto-ui` `test_spark_counter_matrix.py` 30/30 PASS（0.035s）；`auto-man` 核 `.cargo/config.toml`（Linux 实跑待专项）。真窗受会话 `9776` 锁屏限制，保留待验。
+  - **V-05 / V-06（PASS）**：算术反控 `3/4`、`10/20`、重试 `4s` 单列、缺 `r4` 权重拒绝总体机时比；重叠 `[0,4)∪[2,5)=5s`。因缺同版 Windows/Aunix 全权重，不发布总体 80%～90% 迁移比例。
+  - **产出**：`docs/reports/plan-1408.md`、SD-01（`docs/specs/auto-test-case/fixed-regression-baseline-and-ownership.md`）。未修改脚本或 `build.jobs`，未触发 `cargo t all` / `ace-perf`。next: T-07 独立复审。
 
 ## 10. 待澄清事项
 
