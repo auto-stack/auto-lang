@@ -6,7 +6,10 @@ pub fn request(mode: Mode, mir: &MirModule, id: u8) -> Request {
     Request {
         id: [id; 16],
         mode,
+        #[cfg(windows)]
         domains: Domains::windows(mode),
+        #[cfg(target_os = "linux")]
+        domains: Domains::spark(mode).unwrap(),
         inputs: InputIdentity {
             source: [1; 32],
             grammar: [2; 32],
@@ -16,7 +19,10 @@ pub fn request(mode: Mode, mir: &MirModule, id: u8) -> Request {
         },
         owner: mir.owner.module.clone(),
         mir_schema: mir.owner.schema.clone(),
-        options: Options { remaining_ms: 2000, ..Default::default() },
+        options: Options {
+            remaining_ms: 2000,
+            ..Default::default()
+        },
         capabilities: mir.capabilities.clone(),
         external_provider: None,
         globals: mir

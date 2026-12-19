@@ -8,7 +8,10 @@
 //! Rust side (std::fs, blake3 crate, std::process) — never the client's
 //! own output.
 
-#![cfg(any(all(windows, target_arch = "x86_64"), all(target_os = "linux", target_arch = "aarch64", target_env = "gnu")))]
+#![cfg(any(
+    all(windows, target_arch = "x86_64"),
+    all(target_os = "linux", target_arch = "aarch64", target_env = "gnu")
+))]
 
 use ace_aac_host_conformance as lane;
 
@@ -213,7 +216,6 @@ fn t04_io_failure_classification() {
     assert_eq!(nums[6], 0, "child 3 reaped");
     assert_eq!(nums[7], 1, "fifty sequential reads byte-stable");
 }
-
 
 #[cfg(target_os = "linux")]
 #[test]

@@ -1318,7 +1318,7 @@ pub(crate) fn emit_scalar_probe_elf(
         None,
         None,
         lower::LowerMode::TrapProbe,
-        true,
+        unit.is_host_console_profile(),
         target,
         None,
     )
