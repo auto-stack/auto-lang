@@ -82,3 +82,152 @@ fn support_symbols_and_relocations() {
     }
     export("support.o", &bytes);
 }
+
+use ace_native::{
+    console, link_driver::ElfLink, linux_exec::run_aarch64_elf,
+    platform_io_linux::audit_elf_for_target,
+};
+use std::path::Path;
+const X86: TargetDesc = TargetDesc::LINUX_X86_64;
+const HELLO: &str = include_str!("cases/linux_hello.at");
+const STREAMS: &str = r#"
+fn main() int {
+    print("你好 wörld\n")
+    print("a\0b\n")
+    eprint("err!\n")
+    return 42
+}
+"#;
+
+struct Scratch(PathBuf);
+impl Scratch {
+    fn new(tag: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("spark-1391-{tag}-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        Self(dir)
+    }
+}
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
+fn build(target: TargetDesc, src: &str, dir: &Path) -> ElfLink {
+    let mir = console::console_compile(src, "d_main").unwrap();
+    console::console_authorize(&mir, &["console.stdout".into(), "console.stderr".into()]).unwrap();
+    console::console_native_build_elf_for_target(target, &mir, "d_main", dir).unwrap()
+}
+
+fn assert_run(link: &ElfLink, code: i32, out: &[u8], err: &[u8]) {
+    let run = run_aarch64_elf(link, &[] as &[&str]).unwrap();
+    assert_eq!((run.signal, run.exit_code), (None, Some(code)));
+    assert_eq!(run.stdout, out);
+    assert_eq!(run.stderr, err);
+}
+
+#[test]
+#[ignore = "Spark integration: GNU ELF linker"]
+fn hello_and_1040_streams() {
+    let dir = Scratch::new("hello");
+    let hello = build(ARM, HELLO, &dir.0);
+    assert_run(&hello, 0, b"Hello, world!\n", b"");
+    let bytes = fs::read(&hello.exe_path).unwrap();
+    assert!(
+        !ace_native::platform_io_linux::audit_elf_dependencies(&bytes)
+            .unwrap()
+            .elf64_x86_64_exec
+    );
+    assert!(audit_elf_for_target(X86, &bytes, 4096).is_err());
+    export("hello.elf", &bytes);
+    export("hello.txt", &fs::read(hello.receipt_path).unwrap());
+    let streams = build(ARM, STREAMS, &dir.0);
+    assert_run(
+        &streams,
+        42,
+        "你好 wörld\n\na\0b\n\n".as_bytes(),
+        b"err!\n\n",
+    );
+    let call = build(
+        ARM,
+        "fn helper(v int) int { return v * 3 }\nfn main() int { return helper(14) }\n",
+        &dir.0,
+    );
+    assert_run(&call, 42, b"", b"");
+}
+
+use ace_native::link_driver::{link_aarch64_elf, ObjectInput};
+
+fn abi_object(name: &str) -> Vec<u8> {
+    let dir = std::env::var_os("M35_ABI_DIR")
+        .expect("prepare cases/spark_abi_1391.s as described in Plan 1391");
+    fs::read(PathBuf::from(dir).join(name)).unwrap()
+}
+
+#[test]
+#[ignore = "Spark integration: prepared assembly observers and GNU ELF linker"]
+fn stack_pages_syscalls_and_return() {
+    let dir = Scratch::new("abi");
+    let page = rustix::param::page_size();
+    let data = dir.0.join("pages");
+    let mut pages = vec![0u8; page * 2];
+    pages[page..page + 2].copy_from_slice(b"AB");
+    fs::write(&data, pages).unwrap();
+    let mut support = ObjectInput {
+        name: "support".into(),
+        bytes: emit_linux_support_object_for(ARM).unwrap(),
+    };
+    let link =
+        link_aarch64_elf(std::slice::from_ref(&support), &abi_object("abi.o"), &dir.0).unwrap();
+    let run = run_aarch64_elf(&link, &[data]).unwrap();
+    assert_eq!((run.exit_code, run.signal), (Some(70), None));
+    assert_eq!(run.stdout, page.to_le_bytes());
+    assert!(run.stderr.is_empty());
+    export("pages.bin", &run.stdout);
+    // _start may share the suffix of ac_start in the ELF string table.
+    // Locate the name through the symbol table, keeping all instructions intact.
+    let file = object::File::parse(support.bytes.as_slice()).unwrap();
+    let entry = file.symbol_by_name("_start").unwrap().index().0;
+    let (off, _) = file
+        .section_by_name(".symtab")
+        .unwrap()
+        .file_range()
+        .unwrap();
+    let (names, _) = file
+        .section_by_name(".strtab")
+        .unwrap()
+        .file_range()
+        .unwrap();
+    let name = off as usize + 24 * entry;
+    let idx = u32::from_le_bytes(support.bytes[name..name + 4].try_into().unwrap()) as usize;
+    let start = names as usize + idx;
+    // Rename both labels when they share storage. ac_begin is the observer alias.
+    support.bytes[start..start + 6].copy_from_slice(b"_begin");
+    let fixture = link_aarch64_elf(&[support], &abi_object("synthetic.o"), &dir.0).unwrap();
+    for (args, want) in [
+        (vec![], vec![]),
+        (vec!["invalid"], vec![]),
+        (vec!["valid", "alt"], 16384u64.to_le_bytes().to_vec()),
+    ] {
+        let run = run_aarch64_elf(&fixture, &args).unwrap();
+        assert_eq!((run.exit_code, run.signal), (Some(70), None));
+        assert_eq!(run.stdout, want);
+        assert!(run.stderr.is_empty());
+    }
+}
+
+#[test]
+fn wrong_machine_before_staging() {
+    let dir = Scratch::new("mix");
+    let bad = ObjectInput {
+        name: "x86".into(),
+        bytes: emit_linux_support_object_for(X86).unwrap(),
+    };
+    let err =
+        link_aarch64_elf(&[bad], &emit_linux_support_object_for(ARM).unwrap(), &dir.0).unwrap_err();
+    assert!(
+        matches!(err,ace_native::MnError::Admit("elf", ref why) if why.contains("x86") && why.contains("machine")),
+        "{err:?}"
+    );
+    assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 0);
+}

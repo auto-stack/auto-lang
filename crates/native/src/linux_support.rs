@@ -260,6 +260,7 @@ pub fn emit_linux_support_object_for(
     target: crate::mn_target::TargetDesc,
 ) -> Result<Vec<u8>, MnError> {
     use cranelift_object::object::elf::{R_AARCH64_ABS64, R_AARCH64_CALL26};
+    target.require_linux_door()?;
     let arm = target == crate::mn_target::TargetDesc::LINUX_AARCH64;
     let (arch, align, call_kind, slot_kind, addend, start, exit_code) = if arm {
         let nr = target.linux_syscalls().unwrap().exit_group as u32;
@@ -274,7 +275,6 @@ pub fn emit_linux_support_object_for(
             arm_words(&[exit_group, SVC, BRK]),
         )
     } else {
-        target.require_linux_door()?;
         (
             Architecture::X86_64,
             1,

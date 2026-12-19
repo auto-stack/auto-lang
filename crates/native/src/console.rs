@@ -16,6 +16,7 @@ use crate::config::{
     RUN_BUDGET, START_SYMBOL, STREAM_CAP,
 };
 use crate::link_driver::{self, ObjectInput};
+use crate::mn_target::TargetDesc;
 use crate::{emit, symbols, MnError};
 use ace_av_core::mir::{MirModule, MirType};
 use ace_core::link::CaptureCaps;
@@ -507,7 +508,11 @@ pub fn console_reject_exit() -> i32 {
 /// budget; 3 OS write failure. Zero libc — the syscall goes through the
 /// `mn_syscall3` stub of the linux support object.
 pub fn emit_console_shim_elf() -> Result<Vec<u8>, MnError> {
-    let isa = emit::make_isa_for(crate::mn_target::MnOsTarget::LinuxGnu)?;
+    emit_console_shim_elf_for(TargetDesc::LINUX_X86_64)
+}
+
+fn emit_console_shim_elf_for(target: TargetDesc) -> Result<Vec<u8>, MnError> {
+    let isa = emit::make_isa_for_target(target)?;
     let builder = ObjectBuilder::new(isa, "mn-console-shim-elf", default_libcall_names())
         .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
     let mut om = ObjectModule::new(builder);
@@ -595,7 +600,7 @@ pub fn emit_console_shim_elf() -> Result<Vec<u8>, MnError> {
         let fd = fb.ins().select(is_out, fd_out, fd_err);
         let nr = fb
             .ins()
-            .iconst(T_I64, ace_av_core::platform_io::linux_sysno::WRITE as i64);
+            .iconst(T_I64, target.linux_syscalls().unwrap().write as i64);
         let sc_ref = om.declare_func_in_func(sc, fb.func);
         let call = fb.ins().call(sc_ref, &[nr, fd, ptr, len]);
         let raw = fb.inst_results(call)[0];
@@ -617,6 +622,7 @@ pub fn emit_console_shim_elf() -> Result<Vec<u8>, MnError> {
         ret(&mut fb, 0);
         fb.finalize();
     }
+    emit::prepare_elf_data(target, &mut ctx);
     om.define_function(write_id, &mut ctx)
         .map_err(|e| MnError::Backend(format!("define {CONSOLE_WRITE_SYMBOL}: {e}")))?;
     let mut counter_init = cranelift_module::DataDescription::new();
@@ -644,7 +650,15 @@ pub fn emit_console_shim_elf() -> Result<Vec<u8>, MnError> {
 /// — bit-exact, zero CRT. The process entry itself is the `_start`
 /// trampoline of the linux support object (which then `call`s `ac_start`).
 pub fn emit_console_wrapper_elf(entry_symbol: &str, unit_result: bool) -> Result<Vec<u8>, MnError> {
-    let isa = emit::make_isa_for(crate::mn_target::MnOsTarget::LinuxGnu)?;
+    emit_console_wrapper_elf_for(TargetDesc::LINUX_X86_64, entry_symbol, unit_result)
+}
+
+fn emit_console_wrapper_elf_for(
+    target: TargetDesc,
+    entry_symbol: &str,
+    unit_result: bool,
+) -> Result<Vec<u8>, MnError> {
+    let isa = emit::make_isa_for_target(target)?;
     let builder = ObjectBuilder::new(isa, "mn-console-start-elf", default_libcall_names())
         .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
     let mut om = ObjectModule::new(builder);
@@ -707,6 +721,20 @@ pub fn emit_console_wrapper_elf(entry_symbol: &str, unit_result: bool) -> Result
         .map_err(|e| MnError::Backend(format!("emit elf console wrapper: {e}")))
 }
 
+/// PLAN-1040: compile + link a verified `av.host-console/1` module to a
+/// static ELF for the Linux x86-64 target WITHOUT executing — the caller
+/// audits dependencies or runs it on native Linux.
+/// Object set: per-function SystemV units + the raw linux support object
+/// (`_start`/syscall stubs) + the ELF console shim + (when any
+/// `PlatformCall` exists) the ELF platform shim + the ELF wrapper.
+pub fn console_native_build_elf(
+    mir: &MirModule,
+    entry: &str,
+    workdir: &Path,
+) -> Result<link_driver::ElfLink, MnError> {
+    console_native_build_elf_for_target(TargetDesc::LINUX_X86_64, mir, entry, workdir)
+}
+
 /// PLAN-1385: `console_native_build_elf` for an explicit checked target. A
 /// Linux door: a target whose executable is not delivered is refused by
 /// name, and so is the Windows target — before the module is touched, so no
@@ -719,20 +747,9 @@ pub fn console_native_build_elf_for_target(
     workdir: &Path,
 ) -> Result<link_driver::ElfLink, MnError> {
     target.require_linux_door()?;
-    console_native_build_elf(mir, entry, workdir)
-}
-
-/// PLAN-1040: compile + link a verified `av.host-console/1` module to a
-/// static ELF for the Linux x86-64 target WITHOUT executing — the caller
-/// audits dependencies or runs it on native Linux.
-/// Object set: per-function SystemV units + the raw linux support object
-/// (`_start`/syscall stubs) + the ELF console shim + (when any
-/// `PlatformCall` exists) the ELF platform shim + the ELF wrapper.
-pub fn console_native_build_elf(
-    mir: &MirModule,
-    entry: &str,
-    workdir: &Path,
-) -> Result<link_driver::ElfLink, MnError> {
+    if target == TargetDesc::LINUX_AARCH64 {
+        ace_av_core::verify_mir(mir).map_err(|e| MnError::Admit("mir", format!("{e:?}")))?;
+    }
     let entry_unit = mir
         .funcs
         .get(mir.entry as usize)
@@ -774,11 +791,34 @@ pub fn console_native_build_elf(
             })
         })
     });
+    if target == TargetDesc::LINUX_AARCH64 {
+        if has_platform || has_text_ops {
+            let dependency = if has_platform {
+                "mn-platform-shim-elf"
+            } else {
+                "ACE_LINUX_TEXT_OBJECT"
+            };
+            return Err(MnError::Unsupported(
+                "target",
+                format!("{}: {dependency} is unavailable until S3d", target.triple()),
+            ));
+        }
+        if !mir.sig_of(entry_unit.sig).is_some_and(|sig| {
+            sig.params.is_empty()
+                && (unit_result
+                    || matches!(mir.types.get(sig.result as usize), Some(MirType::Unit)))
+        }) {
+            return Err(MnError::Unsupported(
+                "console.entry",
+                "expected () -> unit or i32 carrier".into(),
+            ));
+        }
+    }
     let units = ace_av::cache::split_units(mir)
         .map_err(|e| MnError::Backend(format!("console split: {e}")))?;
     let mut objects = Vec::with_capacity(units.len() + 3);
     for (i, unit) in units.iter().enumerate() {
-        let object = emit::emit_console_unit_elf(unit)?;
+        let object = emit::emit_console_unit_elf_for_target(target, unit)?;
         objects.push(ObjectInput {
             name: format!("mn-console-unit-{i}"),
             bytes: object.bytes,
@@ -786,11 +826,11 @@ pub fn console_native_build_elf(
     }
     objects.push(ObjectInput {
         name: "mn-linux-support".into(),
-        bytes: crate::linux_support::emit_linux_support_object()?,
+        bytes: crate::linux_support::emit_linux_support_object_for(target)?,
     });
     objects.push(ObjectInput {
         name: "mn-console-shim-elf".into(),
-        bytes: emit_console_shim_elf()?,
+        bytes: emit_console_shim_elf_for(target)?,
     });
     if has_platform {
         objects.push(ObjectInput {
@@ -798,7 +838,10 @@ pub fn console_native_build_elf(
             bytes: crate::platform_io_linux::emit_platform_shim_elf()?,
         });
     }
-    let wrapper = emit_console_wrapper_elf(&entry_symbol, unit_result)?;
+    let wrapper = emit_console_wrapper_elf_for(target, &entry_symbol, unit_result)?;
+    if target == TargetDesc::LINUX_AARCH64 {
+        return link_driver::link_aarch64_elf(&objects, &wrapper, workdir);
+    }
     let support_libs = if has_text_ops {
         vec![text_runtime_lib_musl()?]
     } else {

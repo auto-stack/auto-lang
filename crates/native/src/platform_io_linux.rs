@@ -1291,6 +1291,12 @@ pub fn audit_elf_dependencies(elf_bytes: &[u8]) -> Result<ElfDependencyReport, M
             } else {
                 &[][..]
             };
+            if sym_off
+                .checked_add(sym_size)
+                .is_none_or(|end| end > elf_bytes.len())
+            {
+                return Err(err("symbol table overruns the file"));
+            }
             for off in (0..sym_size).step_by(entsize) {
                 let sym = sym_off + off;
                 if sym + 24 > elf_bytes.len() {
@@ -1346,4 +1352,94 @@ pub fn audit_elf_dependencies(elf_bytes: &[u8]) -> Result<ElfDependencyReport, M
         has_dynamic,
         undefined_symbols,
     })
+}
+
+/// Admission for a freshly linked, unstripped console image. Unlike the
+/// legacy dependency report, this also checks what the kernel will map.
+pub fn audit_elf_for_target(
+    target: crate::mn_target::TargetDesc,
+    bytes: &[u8],
+    page: u64,
+) -> Result<u64, MnError> {
+    use cranelift_object::object::{
+        elf, read::elf::ElfFile64, LittleEndian as Le, Object, ObjectSymbol, SymbolKind,
+    };
+    target.require_linux_door()?;
+    let bad = |why: &str| MnError::Admit("elf", format!("{}: {why}", target.triple()));
+    let image = ElfFile64::<Le>::parse(bytes).map_err(|e| bad(&e.to_string()))?;
+    let header = image.elf_header();
+    if header.e_type.get(Le) != elf::ET_EXEC
+        || header.e_machine.get(Le) != target.elf_machine()
+        || header.e_version.get(Le) != 1
+        || header.e_ehsize.get(Le) != 64
+        || header.e_phentsize.get(Le) != 56
+        || header.e_shentsize.get(Le) != 64
+    {
+        return Err(bad("wrong ELF64 executable header or machine"));
+    }
+    let arm = target == crate::mn_target::TargetDesc::LINUX_AARCH64;
+    let entry = image.entry();
+    if !matches!(page, 4096 | 16384 | 65536) || entry == 0 || (arm && entry % 4 != 0) {
+        return Err(bad("invalid page size or entry alignment"));
+    }
+    let mut executable = false;
+    let mut end = 0;
+    for ph in image.elf_program_headers() {
+        match ph.p_type.get(Le) {
+            elf::PT_INTERP => return Err(bad("PT_INTERP")),
+            elf::PT_DYNAMIC => return Err(bad("PT_DYNAMIC")),
+            elf::PT_LOAD => (),
+            _ => continue,
+        }
+        let (off, va, align) = (ph.p_offset.get(Le), ph.p_vaddr.get(Le), ph.p_align.get(Le));
+        let (file, mem) = (ph.p_filesz.get(Le), ph.p_memsz.get(Le));
+        if !align.is_power_of_two()
+            || align < page
+            || va % align != off % align
+            || va < end
+            || file > mem
+            || off.checked_add(file).is_none_or(|n| n > bytes.len() as u64)
+        {
+            return Err(bad("invalid PT_LOAD range or alignment"));
+        }
+        end = va
+            .checked_add(mem)
+            .and_then(|v| v.checked_next_multiple_of(page))
+            .ok_or_else(|| bad("PT_LOAD address overflow"))?;
+        if ph.p_flags.get(Le) & elf::PF_X != 0
+            && entry >= va
+            && entry
+                .checked_add(if arm { 4 } else { 1 })
+                .is_some_and(|v| v <= va + file)
+        {
+            executable = true;
+        }
+    }
+    if !executable {
+        return Err(bad("entry outside executable file-backed PT_LOAD"));
+    }
+    let mut start = false;
+    for symbol in image.symbols().chain(image.dynamic_symbols()) {
+        if symbol.is_undefined() && !symbol.is_local() && (arm || !symbol.is_weak()) {
+            return Err(bad("undefined import"));
+        }
+        if symbol
+            .name_bytes()
+            .map_err(|_| bad("invalid symbol name"))?
+            == b"_start"
+        {
+            if start
+                || !symbol.is_definition()
+                || symbol.kind() != SymbolKind::Text
+                || symbol.address() != entry
+            {
+                return Err(bad("invalid _start"));
+            }
+            start = true;
+        }
+    }
+    if !start {
+        return Err(bad("missing _start"));
+    }
+    Ok(entry)
 }

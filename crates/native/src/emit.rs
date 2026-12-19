@@ -965,6 +965,19 @@ pub fn emit_console_unit_elf(unit: &MirModule) -> Result<UnitObject, MnError> {
     emit_console_unit_elf_for_target(TargetDesc::LINUX_X86_64, unit)
 }
 
+pub(crate) fn prepare_elf_data(target: TargetDesc, ctx: &mut cranelift_codegen::Context) {
+    if target == TargetDesc::LINUX_AARCH64 {
+        // cranelift-object 0.126 cannot encode ADR_PREL_PG_HI21 for
+        // colocated data. Use the non-PIC far form (ABS64 literal pool)
+        // for this target only, including console literals and scratch.
+        for value in ctx.func.global_values.values_mut() {
+            if let ir::GlobalValueData::Symbol { colocated, .. } = value {
+                *colocated = false;
+            }
+        }
+    }
+}
+
 /// Emit a checked console unit for a specific Linux object target. This
 /// does not grant permission to link, load a runtime, or execute the unit.
 pub fn emit_console_unit_elf_for_target(
@@ -1654,16 +1667,7 @@ fn emit_unit_coff_mode(
         lang_err,
     )
     .map_err(|e| MnError::Backend(e))?;
-    if target == TargetDesc::LINUX_AARCH64 {
-        // cranelift-object 0.126 cannot encode ADR_PREL_PG_HI21 for
-        // colocated data. Use the non-PIC far form (ABS64 literal pool)
-        // for this target only, including console literals and scratch.
-        for value in ctx.func.global_values.values_mut() {
-            if let ir::GlobalValueData::Symbol { colocated, .. } = value {
-                *colocated = false;
-            }
-        }
-    }
+    prepare_elf_data(target, &mut ctx);
     // D-1167-03 diagnostic: the CLIF body size before define_function — the
     // lane's CodeTooLarge is regalloc2's virtual-register ceiling, so value
     // count (not MIR instruction count) is the number that matters.
