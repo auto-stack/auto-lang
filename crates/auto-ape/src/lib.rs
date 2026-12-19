@@ -5,6 +5,7 @@ pub mod av;
 pub mod resident;
 pub mod abi;
 pub mod dev;
+pub mod dialect;
 pub mod diff;
 pub mod editor_tab;
 pub mod editor_view;
@@ -54,6 +55,12 @@ pub use editor_tab::EditorTabCodeRunner;
 pub use dev::{
     dev_reload_once, init_plugin_project, publish_plugin_to_tuf_catalog, test_plugin_project,
     DevPublishOutcome, DevReloadOutcome, DevSandboxState, DevTemplate, DevTestReport,
+};
+pub use dialect::{
+    parse_compiler_dialect_manifest, sha256_hex, validate_compiler_dialect_permissions,
+    CompilerDialectManifest, DialectBundleBytes, COMPILER_DIALECT_POINT, COMPILER_DIALECT_SCHEMA,
+    MAX_COMPILER_DIALECT_ASSET_BYTES, MAX_COMPILER_DIALECT_MANIFEST_BYTES, MAX_CTE_FUEL,
+    MAX_CTE_MEM_BYTES, MAX_CTE_OUTPUT_NODES,
 };
 pub use host_sdk::{
     ApeHostSdk, HARNESS_TOOL_POINT, HostMetricsSnapshot, HostPluginMetrics, TOOL_COMMAND_POINT,

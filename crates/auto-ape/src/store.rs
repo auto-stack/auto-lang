@@ -64,6 +64,9 @@ impl Payload {
             (Self::Resource, crate::task::PROCESS_TASK_POINT) => {
                 crate::task::MAX_TASK_RESOURCE_BYTES
             }
+            (Self::Resource, crate::dialect::COMPILER_DIALECT_POINT) => {
+                crate::dialect::MAX_COMPILER_DIALECT_MANIFEST_BYTES
+            }
             (
                 Self::Resource,
                 crate::editor_view::SYNTAX_V2_POINT
@@ -235,6 +238,11 @@ impl Declaration {
                         &self.permissions,
                     )?;
                     crate::task::validate_process_task_permissions(
+                        &contrib.point,
+                        contrib.payload,
+                        &self.permissions,
+                    )?;
+                    crate::dialect::validate_compiler_dialect_permissions(
                         &contrib.point,
                         contrib.payload,
                         &self.permissions,
@@ -882,6 +890,48 @@ impl PackageStore {
         Ok(bytes)
     }
 
+    /// Reads and SHA-256-verifies a `compiler.dialect/v1` manifest and all its
+    /// referenced asset blobs (`grammar.apg`, `dialect.apd`, optional `lower.abc`).
+    pub fn read_dialect_bundle(
+        &self,
+        package: &Package,
+        contrib: &Contribution,
+    ) -> Result<crate::dialect::DialectBundleBytes, Error> {
+        if contrib.point != crate::dialect::COMPILER_DIALECT_POINT {
+            return Err(Error::Compatibility(format!(
+                "contribution {} is {}, not {}",
+                contrib.id,
+                contrib.point,
+                crate::dialect::COMPILER_DIALECT_POINT
+            )));
+        }
+        let manifest_bytes = self.read_contribution_payload(package, contrib)?;
+        let manifest = crate::dialect::parse_compiler_dialect_manifest(&manifest_bytes)?;
+        let read_asset = |expected_sha256: &str| -> Result<Vec<u8>, Error> {
+            let bytes = read_bounded(
+                &self.blob(expected_sha256),
+                crate::dialect::MAX_COMPILER_DIALECT_ASSET_BYTES,
+            )?;
+            if digest(&bytes) != expected_sha256 {
+                return Err(Error::Integrity);
+            }
+            Ok(bytes)
+        };
+        let grammar_apg = read_asset(&manifest.grammar_sha256)?;
+        let dialect_apd = read_asset(&manifest.apd_sha256)?;
+        let lower_abc = manifest
+            .lower_abc_sha256
+            .as_deref()
+            .map(read_asset)
+            .transpose()?;
+        Ok(crate::dialect::DialectBundleBytes {
+            manifest,
+            grammar_apg,
+            dialect_apd,
+            lower_abc,
+        })
+    }
+
     pub fn read_contribution_payload(
         &self,
         package: &Package,
@@ -1172,15 +1222,66 @@ impl PackageStore {
         let mut out = BTreeMap::new();
         for contrib in package.contributions() {
             let bytes = self.read_contribution_payload(package, &contrib)?;
+            if contrib.point == crate::dialect::COMPILER_DIALECT_POINT {
+                let manifest = crate::dialect::parse_compiler_dialect_manifest(&bytes)?;
+                for (_, expected_sha256) in manifest.asset_entries() {
+                    let asset = read_bounded(
+                        &self.blob(expected_sha256),
+                        crate::dialect::MAX_COMPILER_DIALECT_ASSET_BYTES,
+                    )?;
+                    if digest(&asset) != expected_sha256 {
+                        return Err(Error::Integrity);
+                    }
+                    out.insert(expected_sha256.to_string(), asset);
+                }
+            }
             out.insert(contrib.digest, bytes);
         }
         Ok(out)
+    }
+
+    fn collect_live_digests(&self, catalog: &Catalog) -> BTreeSet<String> {
+        let mut live = BTreeSet::new();
+        let mut visit_pkg = |pkg: &Package| {
+            for d in pkg.all_digests() {
+                live.insert(d.to_string());
+            }
+            for contrib in pkg.contributions() {
+                if contrib.point == crate::dialect::COMPILER_DIALECT_POINT {
+                    if let Ok(bytes) = read_bounded(
+                        &self.blob(&contrib.digest),
+                        crate::dialect::MAX_COMPILER_DIALECT_MANIFEST_BYTES,
+                    ) {
+                        if digest(&bytes) == contrib.digest {
+                            if let Ok(manifest) =
+                                crate::dialect::parse_compiler_dialect_manifest(&bytes)
+                            {
+                                for ad in manifest.asset_sha256_digests() {
+                                    live.insert(ad.to_string());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        };
+        for record in catalog.plugins.values() {
+            visit_pkg(&record.active);
+            if let Some(old) = &record.previous {
+                visit_pkg(old);
+            }
+            if let Some(pend) = &record.pending {
+                visit_pkg(pend);
+            }
+        }
+        live
     }
 
     fn collect_unreferenced(&self, catalog: &Catalog) {
         let Ok(entries) = fs::read_dir(&self.root) else {
             return;
         };
+        let live = self.collect_live_digests(catalog);
         for entry in entries.flatten() {
             let name = entry.file_name();
             let Some(digest) = name.to_str().and_then(|name| name.strip_suffix(".blob")) else {
@@ -1188,17 +1289,7 @@ impl PackageStore {
             };
             if digest.len() == 64
                 && digest.bytes().all(|c| c.is_ascii_hexdigit())
-                && !catalog.plugins.values().any(|record| {
-                    record.active.all_digests().contains(&digest)
-                        || record
-                            .previous
-                            .as_ref()
-                            .is_some_and(|old| old.all_digests().contains(&digest))
-                        || record
-                            .pending
-                            .as_ref()
-                            .is_some_and(|pend| pend.all_digests().contains(&digest))
-                })
+                && !live.contains(digest)
             {
                 if let Err(error) = fs::remove_file(entry.path()) {
                     if error.kind() != io::ErrorKind::NotFound {
@@ -1342,6 +1433,17 @@ fn admit_candidate_for_point(point: &str, payload: Payload, bytes: &[u8]) -> Res
         return match payload {
             Payload::Resource => {
                 crate::task::parse_task_specs_resource(bytes)?;
+                Ok(())
+            }
+            Payload::Source | Payload::Abc | Payload::TreesitterQuery => {
+                Err(Error::Compatibility(point.to_string()))
+            }
+        };
+    }
+    if point == crate::dialect::COMPILER_DIALECT_POINT {
+        return match payload {
+            Payload::Resource => {
+                crate::dialect::parse_compiler_dialect_manifest(bytes)?;
                 Ok(())
             }
             Payload::Source | Payload::Abc | Payload::TreesitterQuery => {
@@ -1616,6 +1718,21 @@ fn open_distribution_any(path: &Path) -> Result<(Package, BTreeMap<String, Vec<u
             if digest(bytes) != contrib.digest {
                 return Err(Error::Integrity);
             }
+            if contrib.point == crate::dialect::COMPILER_DIALECT_POINT {
+                let manifest = crate::dialect::parse_compiler_dialect_manifest(bytes)?;
+                for (entry_path, expected_sha256) in manifest.asset_entries() {
+                    let asset_bytes = entries.get(entry_path).ok_or_else(|| {
+                        Error::Manifest(format!("apepkg missing dialect asset {entry_path}"))
+                    })?;
+                    if asset_bytes.len() > crate::dialect::MAX_COMPILER_DIALECT_ASSET_BYTES {
+                        return Err(Error::Budget("compiler dialect asset bytes"));
+                    }
+                    if digest(asset_bytes) != expected_sha256 {
+                        return Err(Error::Integrity);
+                    }
+                    payloads.insert(expected_sha256.to_string(), asset_bytes.clone());
+                }
+            }
             payloads.insert(contrib.digest, bytes.clone());
         }
         if package.schema() == "ape.plugin/v2"
@@ -1644,6 +1761,19 @@ fn open_distribution_any(path: &Path) -> Result<(Package, BTreeMap<String, Vec<u
         if digest(&bytes) != contrib.digest {
             return Err(Error::Integrity);
         }
+        if contrib.point == crate::dialect::COMPILER_DIALECT_POINT {
+            let manifest = crate::dialect::parse_compiler_dialect_manifest(&bytes)?;
+            for (entry_path, expected_sha256) in manifest.asset_entries() {
+                let asset_bytes = read_bounded(
+                    &path.join(entry_path),
+                    crate::dialect::MAX_COMPILER_DIALECT_ASSET_BYTES,
+                )?;
+                if digest(&asset_bytes) != expected_sha256 {
+                    return Err(Error::Integrity);
+                }
+                payloads.insert(expected_sha256.to_string(), asset_bytes);
+            }
+        }
         payloads.insert(contrib.digest, bytes);
     }
     Ok((package, payloads))
@@ -1665,6 +1795,19 @@ pub fn pack_apepkg(source: &Path, payload_root: &Path, out_pkg: &Path) -> Result
             contrib.payload.size_limit_for(&contrib.point),
         )?;
         admit_candidate_for_point(&contrib.point, contrib.payload, &bytes)?;
+        if contrib.point == crate::dialect::COMPILER_DIALECT_POINT {
+            let manifest = crate::dialect::parse_compiler_dialect_manifest(&bytes)?;
+            for (entry_path, expected_sha256) in manifest.asset_entries() {
+                let asset_bytes = read_bounded(
+                    &payload_root.join(entry_path),
+                    crate::dialect::MAX_COMPILER_DIALECT_ASSET_BYTES,
+                )?;
+                if digest(&asset_bytes) != expected_sha256 {
+                    return Err(Error::Integrity);
+                }
+                entries.insert(entry_path.to_string(), asset_bytes);
+            }
+        }
         contrib.digest = digest(&bytes);
         entries.insert(contrib.file.clone(), bytes);
     }

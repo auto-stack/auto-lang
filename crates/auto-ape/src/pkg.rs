@@ -71,6 +71,7 @@ impl Contribution {
                 | crate::editor_view::DECORATION_POINT
                 | crate::host_sdk::TOOL_COMMAND_POINT
                 | crate::host_sdk::HARNESS_TOOL_POINT
+                | crate::dialect::COMPILER_DIALECT_POINT
         ) {
             return Err(Error::Compatibility(self.point.clone()));
         }
@@ -111,7 +112,10 @@ impl Contribution {
                 }
             }
             Payload::Source | Payload::Abc => {
-                if self.point == OUTLINE_POINT || self.point == crate::task::PROCESS_TASK_POINT {
+                if self.point == OUTLINE_POINT
+                    || self.point == crate::task::PROCESS_TASK_POINT
+                    || self.point == crate::dialect::COMPILER_DIALECT_POINT
+                {
                     return Err(Error::Compatibility(format!(
                         "{} supports resource payload",
                         self.point

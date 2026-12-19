@@ -29,6 +29,26 @@ impl ExtensionRegistry {
             host_id: "automan".into(),
             allowed_payloads: vec![Payload::Resource],
         });
+        let _ = reg.register(ExtensionPointDescriptor {
+            id: crate::dialect::COMPILER_DIALECT_POINT.into(),
+            host_id: "automan".into(),
+            allowed_payloads: vec![Payload::Resource],
+        });
+        let _ = reg.register(ExtensionPointDescriptor {
+            id: crate::editor_view::SYNTAX_V2_POINT.into(),
+            host_id: "automan".into(),
+            allowed_payloads: vec![Payload::Resource],
+        });
+        let _ = reg.register(ExtensionPointDescriptor {
+            id: crate::editor_view::FOLDING_POINT.into(),
+            host_id: "automan".into(),
+            allowed_payloads: vec![Payload::Resource],
+        });
+        let _ = reg.register(ExtensionPointDescriptor {
+            id: crate::OUTLINE_POINT.into(),
+            host_id: "automan".into(),
+            allowed_payloads: vec![Payload::Resource],
+        });
         reg
     }
 }
@@ -192,6 +212,20 @@ impl ApeHostSdk {
         Ok(cat
             .select_contribution(point, suffix)?
             .map(|(pkg, contrib, gen_num)| (pkg.clone(), contrib, gen_num)))
+    }
+
+    /// Selects and reads a verified `compiler.dialect/v1` bundle matching `suffix`.
+    pub fn select_dialect_bundle(
+        &self,
+        suffix: &str,
+    ) -> Result<Option<(Package, Contribution, u64, crate::dialect::DialectBundleBytes)>, Error> {
+        let Some((pkg, contrib, gen_num)) =
+            self.select_contribution(crate::dialect::COMPILER_DIALECT_POINT, suffix)?
+        else {
+            return Ok(None);
+        };
+        let bundle = self.store.read_dialect_bundle(&pkg, &contrib)?;
+        Ok(Some((pkg, contrib, gen_num, bundle)))
     }
 
     /// Records a plugin invocation outcome for host monitoring.

@@ -5028,4 +5028,289 @@ fn autodown_registry_admits_v2_points_and_rejects_v1_syntax() {
     assert!(reg.get(SYNTAX_POINT).is_none());
 }
 
+fn sha256_hex_for_test(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let out = Sha256::digest(bytes);
+    let mut s = String::with_capacity(64);
+    for b in out {
+        use std::fmt::Write;
+        let _ = write!(&mut s, "{b:02x}");
+    }
+    s
+}
+
+#[test]
+fn compiler_dialect_v1_pack_sign_sideload_rollback_gc_and_negatives() {
+    use crate::dialect::{
+        parse_compiler_dialect_manifest, validate_compiler_dialect_permissions,
+        CompilerDialectManifest, COMPILER_DIALECT_POINT, COMPILER_DIALECT_SCHEMA,
+    };
+    use crate::host_sdk::ApeHostSdk;
+    use crate::pkg::{read_apepkg, write_apepkg};
+    use crate::store::{pack_apepkg, sign_apepkg, Command};
+    use crate::trust::KeyPairFile;
+    use crate::{Error, PackageStore, Payload};
+    use std::collections::BTreeMap;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let stage = tmp.path().join("stage");
+    std::fs::create_dir_all(&stage).unwrap();
+
+    let make_pkg = |name: &str,
+                    version: &str,
+                    apg: &[u8],
+                    apd: &[u8],
+                    abc: Option<&[u8]>,
+                    permissions: &[&str],
+                    key: Option<(&KeyPairFile, &str)>|
+     -> std::path::PathBuf {
+        let dir = stage.join(format!("{name}-{version}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let apg_hash = sha256_hex_for_test(apg);
+        let apd_hash = sha256_hex_for_test(apd);
+        std::fs::write(dir.join("grammar.apg"), apg).unwrap();
+        std::fs::write(dir.join("dialect.apd"), apd).unwrap();
+        let (abc_entry, abc_s256, abc_b3) = if let Some(b) = abc {
+            std::fs::write(dir.join("lower.abc"), b).unwrap();
+            let h = sha256_hex_for_test(b);
+            (Some("lower.abc".to_string()), Some(h.clone()), Some(h))
+        } else {
+            (None, None, None)
+        };
+        let mut budget = BTreeMap::new();
+        budget.insert("max_fuel".to_string(), 1_000_000);
+        budget.insert("max_mem_bytes".to_string(), 4 * 1024 * 1024);
+        budget.insert("max_output_nodes".to_string(), 1024);
+        let manifest = CompilerDialectManifest {
+            schema: COMPILER_DIALECT_SCHEMA.to_string(),
+            dialect_id: "age-lite".to_string(),
+            grammar_id: "gid-age-lite-v1".to_string(),
+            grammar_entry: "grammar.apg".to_string(),
+            grammar_sha256: apg_hash.clone(),
+            grammar_blake3: apg_hash,
+            apd_entry: "dialect.apd".to_string(),
+            apd_sha256: apd_hash.clone(),
+            apd_blake3: apd_hash,
+            lower_abc_entry: abc_entry,
+            lower_abc_sha256: abc_s256,
+            lower_abc_blake3: abc_b3,
+            cte_budget: budget,
+        };
+        std::fs::write(
+            dir.join("dialect_manifest.json"),
+            serde_json::to_vec_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+        let perms_at = permissions
+            .iter()
+            .map(|p| format!("\"{p}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let pac = format!(
+            "{{\n\
+             schema: \"ape.plugin/v2\"\n\
+             id: \"acme.age-lite\"\n\
+             version: \"{version}\"\n\
+             host: \"automan\"\n\
+             host_api: \"1.0.0\"\n\
+             permissions: [{perms_at}]\n\
+             contributes: [\n\
+               {{\n\
+                 id: \"compiler-dialect\"\n\
+                 point: \"compiler.dialect/v1\"\n\
+                 language: \"age-lite\"\n\
+                 suffixes: [\".agel\"]\n\
+                 payload: \"resource\"\n\
+                 file: \"dialect_manifest.json\"\n\
+               }}\n\
+             ]\n\
+             }}\n"
+        );
+        let pac_path = dir.join("pac.at");
+        std::fs::write(&pac_path, pac).unwrap();
+        let out_pkg = tmp.path().join(format!("{name}-{version}.apepkg"));
+        pack_apepkg(&pac_path, &dir, &out_pkg).unwrap();
+        if let Some((kp, pub_id)) = key {
+            sign_apepkg(kp, pub_id, &out_pkg).unwrap();
+        }
+        out_pkg
+    };
+
+    // Permission redline checks
+    for forbidden in [
+        "fs.workspace.read",
+        "net.http:https://example.com",
+        "process.task",
+    ] {
+        let err = validate_compiler_dialect_permissions(
+            COMPILER_DIALECT_POINT,
+            Payload::Resource,
+            &[forbidden.to_string()],
+        )
+        .unwrap_err();
+        assert!(matches!(err, Error::Permission(_)), "expected Permission for {forbidden}, got {err:?}");
+    }
+    assert!(matches!(
+        validate_compiler_dialect_permissions(COMPILER_DIALECT_POINT, Payload::Abc, &[]),
+        Err(Error::Compatibility(_))
+    ));
+    assert!(matches!(
+        validate_compiler_dialect_permissions(COMPILER_DIALECT_POINT, Payload::Source, &[]),
+        Err(Error::Compatibility(_))
+    ));
+
+    // Manifest cte_budget negative checks
+    let bad_budget = br#"{
+        "schema":"compiler.dialect.manifest/v1",
+        "dialect_id":"d",
+        "grammar_id":"g",
+        "grammar_entry":"g.apg",
+        "grammar_sha256":"0000000000000000000000000000000000000000000000000000000000000000",
+        "grammar_blake3":"0000000000000000000000000000000000000000000000000000000000000000",
+        "apd_entry":"d.apd",
+        "apd_sha256":"1111111111111111111111111111111111111111111111111111111111111111",
+        "apd_blake3":"1111111111111111111111111111111111111111111111111111111111111111",
+        "cte_budget":{"unknown_key":10}
+    }"#;
+    assert!(matches!(
+        parse_compiler_dialect_manifest(bad_budget),
+        Err(Error::Manifest(_))
+    ));
+    let zero_budget = br#"{
+        "schema":"compiler.dialect.manifest/v1",
+        "dialect_id":"d",
+        "grammar_id":"g",
+        "grammar_entry":"g.apg",
+        "grammar_sha256":"0000000000000000000000000000000000000000000000000000000000000000",
+        "grammar_blake3":"0000000000000000000000000000000000000000000000000000000000000000",
+        "apd_entry":"d.apd",
+        "apd_sha256":"1111111111111111111111111111111111111111111111111111111111111111",
+        "apd_blake3":"1111111111111111111111111111111111111111111111111111111111111111",
+        "cte_budget":{"max_fuel":0}
+    }"#;
+    assert!(matches!(
+        parse_compiler_dialect_manifest(zero_budget),
+        Err(Error::Manifest(_))
+    ));
+
+    // Signed lifecycle: install -> read_dialect_bundle -> update -> rollback -> uninstall GC
+    let kp = KeyPairFile::generate("k1").unwrap();
+    let v1_pkg = make_pkg(
+        "age-lite",
+        "0.1.0",
+        b"APG-V1",
+        b"APD1-V1",
+        Some(b"ABC-V1"),
+        &[],
+        Some((&kp, "acme")),
+    );
+    let v2_pkg = make_pkg(
+        "age-lite",
+        "0.2.0",
+        b"APG-V2",
+        b"APD1-V2",
+        Some(b"ABC-V2"),
+        &[],
+        Some((&kp, "acme")),
+    );
+
+    // Over-privileged pack rejected fail-closed at pack_apepkg
+    let bad_perm_dir = stage.join("bad-perm");
+    std::fs::create_dir_all(&bad_perm_dir).unwrap();
+    let pac_bad = "{\n\
+        schema: \"ape.plugin/v2\"\n\
+        id: \"acme.bad\"\n\
+        version: \"0.1.0\"\n\
+        host: \"automan\"\n\
+        permissions: [\"fs.workspace.read\"]\n\
+        contributes: [{\n\
+            id: \"d\"\n\
+            point: \"compiler.dialect/v1\"\n\
+            language: \"bad\"\n\
+            suffixes: [\".bad\"]\n\
+            payload: \"resource\"\n\
+            file: \"dialect_manifest.json\"\n\
+        }]\n\
+    }\n";
+    std::fs::write(bad_perm_dir.join("pac.at"), pac_bad).unwrap();
+    std::fs::write(bad_perm_dir.join("dialect_manifest.json"), b"{}").unwrap();
+    assert!(matches!(
+        pack_apepkg(
+            &bad_perm_dir.join("pac.at"),
+            &bad_perm_dir,
+            &tmp.path().join("bad.apepkg")
+        ),
+        Err(Error::Permission(_))
+    ));
+
+    let store_root = tmp.path().join("host-store");
+    let store = PackageStore::for_host(&store_root, "automan").unwrap();
+    // Untrusted publisher rejected when require_signed=true
+    let (_, t_cat) = store
+        .update_trust(|t| {
+            t.require_signed = true;
+            Ok(())
+        })
+        .unwrap();
+    assert!(matches!(
+        store.apply(t_cat.revision(), Command::Install(&v1_pkg)),
+        Err(Error::Trust(_))
+    ));
+
+    // Trust publisher key and install via ApeHostSdk::for_automan
+    let (_, cat) = store
+        .update_trust(|t| {
+            t.add_publisher_key("acme", "k1", kp.public_key_hex.clone())?;
+            Ok(())
+        })
+        .unwrap();
+    let sdk = ApeHostSdk::for_automan(&store_root).unwrap();
+    let cat1 = sdk.sideload(&v1_pkg).unwrap();
+    assert_eq!(cat1.active_version("acme.age-lite"), Some("0.1.0"));
+    let (_, _, _, b1) = sdk.select_dialect_bundle(".agel").unwrap().unwrap();
+    assert_eq!(b1.grammar_apg, b"APG-V1");
+    assert_eq!(b1.dialect_apd, b"APD1-V1");
+    assert_eq!(b1.lower_abc.as_deref(), Some(&b"ABC-V1"[..]));
+
+    // Stale expected revision must fail closed
+    assert!(matches!(
+        store.apply(cat.revision(), Command::Update(&v2_pkg)),
+        Err(Error::Conflict(_))
+    ));
+
+    // Tampered embedded asset inside .apepkg must fail integrity check
+    let tampered_pkg = tmp.path().join("tampered-v2.apepkg");
+    let mut entries = read_apepkg(&v2_pkg).unwrap();
+    entries.get_mut("dialect.apd").unwrap()[0] ^= 0xff;
+    write_apepkg(&entries, &tampered_pkg).unwrap();
+    assert!(matches!(
+        sdk.update_package(&tampered_pkg),
+        Err(Error::Integrity)
+    ));
+
+    // Valid update v1 -> v2, rollback v2 -> v1, uninstall & GC
+    let cat2 = sdk.update_package(&v2_pkg).unwrap();
+    assert_eq!(cat2.active_version("acme.age-lite"), Some("0.2.0"));
+    let (_, _, _, b2) = sdk.select_dialect_bundle(".agel").unwrap().unwrap();
+    assert_eq!(b2.dialect_apd, b"APD1-V2");
+
+    let cat_rb = store
+        .apply(cat2.revision(), Command::Rollback("acme.age-lite"))
+        .unwrap();
+    assert_eq!(cat_rb.active_version("acme.age-lite"), Some("0.1.0"));
+    let (_, _, _, brb) = sdk.select_dialect_bundle(".agel").unwrap().unwrap();
+    assert_eq!(brb.dialect_apd, b"APD1-V1");
+
+    let mut sdk_mut = sdk;
+    let cat_un = sdk_mut.uninstall("acme.age-lite").unwrap();
+    assert_eq!(cat_un.active_version("acme.age-lite"), None);
+    let remaining_blobs = std::fs::read_dir(&store_root)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".blob"))
+        .count();
+    assert_eq!(remaining_blobs, 0, "all dialect asset blobs must be GC'd on uninstall");
+}
+
+
 
