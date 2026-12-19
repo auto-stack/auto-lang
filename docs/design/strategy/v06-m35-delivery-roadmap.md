@@ -186,9 +186,9 @@
 
 <a id="s4d"></a>
 
-## 1.5 S4d · [1397 Spark 制备 x86-64 Aunix 完整语言与标准库验收包](../../plans/1397-m35-spark-aunix-language-bundle.md)
+## 1.5 S4d · [1397 Spark 制备 x86-64 Aunix 完整语言与标准库验收包](../../plans/archive/1397-m35-spark-aunix-language-bundle.md)
 
-**截至 `1f1457887f` 为 9/12，H3/H4 已双签。后续以计划 §8、§9 为准。保留 T-10～12 的核验、复审和合入要求。** 前置 [1377 r5](../../plans/archive/1377-m3-aunix-language-and-stdlib.md)、[1381](#s1a)、[1386](#x1) 均已交付。W 是 Windows 原 1377 Agent，S 是 Spark 的实施 Agent。只有 S 写实施代码并回填 §9，W 以同版只读验证树独立核对。无需等待 ARM64 Native 或 UI 全线收尾。
+**1397 已合入 `3039b7269` 并归档，11/12，清理回执待核。** H3/H4 均已签收。原制备 `619b02003a` 和离线对账 `b7d8700659` 的采用关系见[交付报告](../../reports/plan-1397.md)。[执行指南 §10](../../guides/m35-spark-execution.md#s4d)保留双端命令与回退。 前置 [1377 r5](../../plans/archive/1377-m3-aunix-language-and-stdlib.md)、[1381](#s1a)、[1386](#x1) 均已交付。W 是 Windows 原 1377 Agent，S 是 Spark 的实施 Agent。只有 S 写实施代码并回填 §9，W 以同版只读验证树独立核对。无需等待 ARM64 Native 或 UI 全线收尾。
 
 | 顺序 | Windows · W | Spark · S | 放行条件 |
 |---|---|---|---|
