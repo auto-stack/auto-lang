@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-source-frontend.md, docs/spe
 new_spec_components: []
 touched_goals: [GOAL-002, M3.5-D3]
 affects: [auto-ac, auto-test-case, auto-av]
-current_step: 6
+current_step: 7
 total_steps: 7
 ---
 
@@ -124,7 +124,7 @@ cargo t ace-aac ace-aac-incremental --run-prepared "$P/inc-prep/prepared.json" -
 - [x] T-04 · work · 接 T-01。核实际增量、store 失效与恢复，和 T-03 可独立推进（V-04、05，AC-03）。
 - [x] T-05 · work · 接 T-02～04，复核 Windows 适用原组和交接件及 D4 前置，冻结覆盖边界（V-06，AC-01～03）。
 - [x] T-06 · review · 接 T-01～05。独立按 AC-01～04 对实际差异、原始输出和反控复审，检查漏项、跨机身份、格式、告警与规范影响。缺项退回对应任务，§9 记录 reviewer 和冻结提交。
-- [ ] T-07 · merge · 接 T-06。按 AC-05 核最终并集、回退与采用入口，沉淀已核规范，修归档链接。对账各机材料、仅保留具名未决项，按仓守卫清理工作树与分支。
+- [x] T-07 · merge · 接 T-06。按 AC-05 核最终并集、回退与采用入口，沉淀已核规范，修归档链接。对账各机材料、仅保留具名未决项，按仓守卫清理工作树与分支。
 
 ## 9. 复审记录
 
@@ -279,7 +279,12 @@ cargo t "${groups[@]}" --run-prepared "$P/prepare/prepared.json" --out "$P/verif
 0.279849、0.093445、0.120665s。Python 选择隔离、缺输入预检分别为 0.008914、0.013974s。
 D1 审计另跑 7/7（31.378s），未计入六组。
 
-r03 按 §9 同一命令并附 `--timings`，exit 0，gate_passed=true。results.json SHA-256 `146c8a3a023697a815d63293a0138301f16fb5b91b502c9648275dbfb1a3bd01`，与 r02 各组实际测试身份、执行与排除计数一致，核原始成功事件和子项状态。D0 请求绑定的 `2284aa151` 保持可达，非 docs 输入无差异。Windows 未取得回执，独立待签。T-07 余现场清理。
+r03 按 §9 同一命令并附 `--timings`，exit 0，gate_passed=true。results.json SHA-256 `146c8a3a023697a815d63293a0138301f16fb5b91b502c9648275dbfb1a3bd01`，与 r02 各组实际测试身份、执行与排除计数一致，核原始成功事件和子项状态。D0 请求绑定的 `2284aa151` 保持可达，非 docs 输入无差异。Windows 未取得回执，独立待签。归档提交 `47dd36408fe10e209c8cbd83e7c5e1cbe84c27a4`。
+
+**T-07 完成，outcome: pass（Spark），7/7。** 核对 `git worktree list`、两树干净、合入祖先、只读依赖身份、目录归属、挂载点和可见进程。Linux 采用 1394 的 `scripts/check-junctions.sh` 及全深度 `find -type l`，两树和材料根均无链接。Windows 的 D 盘 PowerShell 守卫不适用于此 Spark 文件系统。首次 /proc 扫描遇 sshd 文件描述符权限限制，核对受保护进程名（sshd、ssh-agent、sd-pam、sd_espeak-ng-mb），其余无占用。
+- `~/.codex/worktrees/lang-1395/{auto-lang,auto-down}` 分别移除 36,060 文件 / 12,356,697,214 B（含专树 target 21,257 文件 / 11,805,446,007 B，2.814s）、1,376 文件 / 27,489,546 B（0.034s）。合并分支与空组已删。未动其他在途组。
+- `~/autostack/plan-artifacts/plan-1395` 含 r01～03、探针和 D0 原件，共 90,532 文件 / 1,359,561,057 B，已折叠摘要并删除（1.088s），更新同根 `.retention/policy.json`。无额外安装、分发或外置 target。nextest 临时解包已回收。Windows 此轮没有生成材料。D4 缺口及 Windows 请求可按 §9 重建，无材料留置。
+- 自动批量判定从上次 `covered_commit=f9486f370d8944e70cfc6c3b94907d8dddef64d9` 起核归档历史。1370 已有批量收据，1380 按其 §9 归 Windows 主检出错峰处理。1395 未触发新十号或整条里程碑，未运行 `cargo t all`，未改批量收据。
 
 ## 10. 待澄清事项
 
