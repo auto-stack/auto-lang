@@ -3230,11 +3230,13 @@ fn collect_block_reads_and_muts(
             }
             Stmt::IndexAssign(ia) => {
                 mutated.insert(ia.base.name.clone());
+                *reads.entry(ia.base.name.clone()).or_insert(0) += 1;
                 collect_expr_reads_and_muts(&ia.index, globals, reads, mutated);
                 collect_expr_reads_and_muts(&ia.value, globals, reads, mutated);
             }
             Stmt::PlaceAssign(pa) => {
                 mutated.insert(pa.base.name.clone());
+                *reads.entry(pa.base.name.clone()).or_insert(0) += 1;
                 for step in &pa.steps {
                     if let PlaceStep::Index(idx) = step {
                         collect_expr_reads_and_muts(idx, globals, reads, mutated);
@@ -3287,9 +3289,9 @@ fn collect_expr_reads_and_muts(
 ) {
     match &expr.kind {
         ExprKind::Var(id) => {
-            if !globals.contains_key(&id.name) {
-                *reads.entry(id.name.clone()).or_insert(0) += 1;
-            }
+            // A parameter or block-local may shadow a global. Count uses
+            // conservatively here. Only emission knows the lexical binding.
+            *reads.entry(id.name.clone()).or_insert(0) += 1;
         }
         ExprKind::Binary { lhs, rhs, .. } => {
             collect_expr_reads_and_muts(lhs, globals, reads, mutated);
@@ -3314,9 +3316,9 @@ fn collect_expr_reads_and_muts(
                 if let ExprKind::Var(id) = &recv.kind {
                     mutated.insert(id.name.clone());
                 }
-            } else {
-                collect_expr_reads_and_muts(recv, globals, reads, mutated);
             }
+            // Mutation also needs a live receiver after a by-value call.
+            collect_expr_reads_and_muts(recv, globals, reads, mutated);
             for a in args {
                 collect_expr_reads_and_muts(arg_expr(a), globals, reads, mutated);
             }
@@ -3475,6 +3477,32 @@ pub fn inferred() str {
         assert!(code.contains("let value = COUNT.lock().unwrap().clone()"), "{code}");
         assert!(code.contains("甲\".to_string()"), "{code}");
         assert!(code.contains("(items)[(0) as usize].clone()"), "{code}");
+    }
+
+    #[test]
+    fn list_mutation_keeps_receiver_alive_after_by_value_call() {
+        let source = r#"
+var ys List<int> = []
+fn first(xs List<int>) int {
+    return xs.get(0)
+}
+pub fn reuse(xs List<int>) int {
+    let n int = first(xs)
+    xs.set(0, n + 1)
+    return n
+}
+pub fn hide(ys List<int>) int {
+    let n int = first(ys)
+    ys.set(0, n + 1)
+    return ys.get(0)
+}
+"#;
+        let code = emit_web_module(source, &WebLibOptions::default()).unwrap().rust_code;
+        for name in ["xs", "ys"] {
+            assert!(code.contains(&format!("first({name}.clone())")), "{code}");
+            assert!(code.contains(&format!("&mut ({name})[..]")), "{code}");
+        }
+        assert!(!code.contains("YS.lock()"), "{code}");
     }
 
     #[test]
