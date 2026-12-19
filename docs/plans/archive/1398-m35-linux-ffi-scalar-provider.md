@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-abi/ffi-capability-gap-audit.md]
 new_spec_components: [docs/specs/auto-abi/linux-dynamic-scalar-provider.md]
 touched_goals: []
 affects: [auto-av, auto-abi, auto-test-case, auto-bindgen]
-current_step: 9
+current_step: 10
 total_steps: 10
 ---
 
@@ -138,7 +138,7 @@ S 在本机以 `cargo test --locked -p ace-av --features test-toolchain --test p
 - [x] T-07 · work · S 接 T-05，与 T-06 并行向 OS-102 交 V-01～07 清单和逐例预期，登记 W2 的 DLL、混合参数、返回值、降级边界、回收及受影响组，标明早验和重验条件。V-01～07，AC-01～04。
 - [x] T-08 · work · S 接 T-06、07，复查组缺口和最小反例，交 S4b/c 分类、分发接口、支持矩阵及重验条件。SysV 真实调用未通过前限制该目标采用。V-07，AC-04。
 - [x] T-09 · review · 独立复审 T-01～08、V-01～07，复算一个混合向量和一个错误装载，检查没有调用错误原型、无新增告警和范围漂移。AC-05。
-- [ ] T-10 · merge · 接复审通过，核最终采用版本、Spark 受影响并集及两端交接，沉淀 SD、路线与归档，按守卫核本案材料与实施树清理。AC-06。
+- [x] T-10 · merge · 接复审通过，核最终采用版本、Spark 受影响并集及两端交接，沉淀 SD、路线与归档，按守卫核本案材料与实施树清理。AC-06。
 
 ## 9. 复审记录
 
@@ -254,6 +254,15 @@ review_scope=final，outcome=pass。[正式复审](../../reviews/plan-1398.md) 4
 | SysV 交叉 | 仅制备 | 1.288+6.531 | NOT_RUN | 7.819 |
 
 同命令 --list 计入准备，原子测试清理计入运行，未独立拆时。新增 7 项按 T-05 表序另以 --exact 计 0.090262、0.034799、0.008070、0.025178、0.032115、0.018747、0.012545s，共含 list 0.224087s。core 分配 0.002187s，含 list 0.003677s。无超时。合计去重 165 过，D-1398-01 原聚合反例留红。混合组 Windows 部分交 W2，全量未执行。未变更 Native 生产文件。批量收据 f9486f37 之后历史触发 1380、1390 归 Windows 主检出合并调度，1398 未触发十号或完整里程碑，未推进 covered_commit。
+
+### 归档与清理 · 2026-12-20 · outcome: pass · 10/10
+
+归档 f2bd2771e3b304f1c03233f32b6d3638bba9572f。30 处本案链接和锚点核验通过（0.029s）。采用 1390/1391 同机 Linux 等价守卫。核 master 包含实施提交、分支和两仓 Git 注册、工作树干净、真实路径及父链、所有者、挂载、scripts/check-junctions.sh、find 全深度链接、进程 cwd/exe/fd/maps。无链接、子挂载或已知占用。受保护进程仅 systemd、sshd、ssh-agent、sd-pam、sd_espeak-ng-mb。
+
+- ~/.codex/worktrees/lang-1398/auto-lang 含 Cargo 默认和交叉 target、固定组驱动 target 及 Python 缓存，37488 文件，14279298369 字节，2.329s。
+- 同组 auto-down 为只读 detached，1376 文件，27489546 字节，0.044s。两树均用 git worktree remove，已删 plan-1398-dev 与空组目录。
+- ~/autostack/plan-artifacts/plan-1398 含 auto-lang 的 TMPDIR、两轮探针、X1、所有准备目录、反控副本、日志、审计和固定组结果，1190 文件，176790342 字节，0.062s。两端最终清单各 17 件在清理前核对一致。没有安装、副仓证据、Windows/Aunix 投放或外置 target。登记已转 deleted，无持有。OS-103、UI-277 的目录和登记保留。
+- 复核批量台账，1380、1390 既有调度不变。未触发新批次。SysV 来宾、W2 实机及 D-1398-01 未签收，范围见 §9。
 
 ## 10. 待澄清事项
 
