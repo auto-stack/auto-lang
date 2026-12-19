@@ -93,6 +93,6 @@ The historical W5 receipts above are left unchanged.
    - 固定组 `ace-spark-stdlib`（`scripts/test-groups.toml`，`all = false`、`domain = "ace"`、`tools = ["sqlite-provider", "tls-stream-provider"]`）覆盖 13 项实测：`ace-stdlib-native`（5 项含 `plan1384_wrong_elf_arch_and_byte_tamper_rejected` 与真实 provider 加载）、`plan1124_json_csv::plan1368_*`（4 项 JSON/CSV 重复键、分隔符、包装配与 UTF-8 字节边界）、[crates/av/tests/spark_stdlib_1384.rs](../../../../crates/av/tests/spark_stdlib_1384.rs)（4 项 AV `LinuxPlatformIo` + 真实 `rustc` A2R 同源实跑：含中文空格路径 + 6 字节 `A中\0Z`、原子替换失败保旧与恢复、独占 `127.0.0.1:0` 9 场景 HTTP 回环与未授权零请求恢复）。
    - `auto-case run` 对 `av.parity.1124.json-csv-packages`、`av.parity.1368.json-dup-type-and-recovery`、`av.parity.1368.csv-delimiters-bytes-and-recovery` 在 `--target av` 与 `--target a2r` 双端全通过（A2R 产物均确认为 `ELF64` `AArch64`）。
 4. **明确未验 / 延后边界**：
-   - Direct AC ARM64 目标归 [PLAN-1385](../../../plans/1385-m35-ac-native-target-identity.md)（本案未运行 `ac-direct` PE 或 ARM64 AC 原生代码生成）。
+   - Direct AC ARM64 目标归 [PLAN-1385](../../../plans/archive/1385-m35-ac-native-target-identity.md)（本案未运行 `ac-direct` PE 或 ARM64 AC 原生代码生成）。
    - `std.sqlite` / `std.tls` / C-ABI 通用 FFI 回调经 Auto 语言层端到端接线归 S4 外部库专项；本案仅签署 `ace-stdlib-native` 加载、SHA-256/ELF 准入与 C-ABI 符号探针，以及纯 Auto + `LinuxPlatformIo` + A2R 后端基线。
    - `stdlib.rs` 其余非本批验证模块（`netpoll`、`signal`、`thread`/`atomic`、`udp`/`ipc`/`dns`、`dl` 等）保留未在 Spark 实跑标记，待后续专项覆盖。

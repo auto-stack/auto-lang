@@ -17,7 +17,7 @@
 | <a id="s1c"></a>S1c · [1383 AV 与 A2R 原生同源执行](../../plans/archive/1383-m35-arm64-av-a2r-parity.md) | ✅ 已归档（2026-12-18，合入 `76526aa08`） | `ace-spark-av`（4/4）与 `ace-spark-a2r`（19/19）原生闭环，ELF64 `AArch64`、1078/1085/1365/1090/1370/1115 与错件拒绝全验；报告 [plan-1383](../../reports/plan-1383.md) |
 | <a id="s1d"></a>S1d · [1384 原生标准库、文件与回环服务](../../plans/archive/1384-m35-arm64-stdlib-baseline.md) | ✅ 已归档（2026-12-18，合入 `98ce0f066`） | `ace-spark-stdlib`（13/13）与 `infra-fixed`（132/132）闭环：ELF64 `AArch64` `.so` + 架构门禁、JSON/CSV 1368、文件/原子替换与 9 场景 HTTP 回环恢复；报告 [plan-1384](../../reports/plan-1384.md) |
 | <a id="s2a"></a>S2a · [UI-263 Spark X11 与 Aunix Wayland 构建配置](../../../../auto-ui/docs/plans/archive/263-m35-spark-x11-and-wayland-profiles.md) | ✅ 已归档（2026-12-19，合入 `auto-ui` `b9f8c730`） | 显式 `linux-x11` 开发特性与纯 Wayland 发行配置隔离（4 张发行树 0 X11）；Spark X11 点击/双实例/无显示恢复与 Aunix Wayland `chart-widgets` 20/20、独立 `ui_counter`、错架构静态拒收均通过（`examples/file-dialog` 正交 `UI-261` 路由债已单列） |
-| <a id="s3a"></a>S3a · [1385 AC Native 目标、ABI 与缓存隔离](../../plans/1385-m35-ac-native-target-identity.md) | 可独立核现有目标约定，与 1382 先定共享边界 | AC 三目标身份和旧产物回归，未实现的 ARM64 发射须具名拒绝。供 S3b 接力 |
+| <a id="s3a"></a>S3a · [1385 AC Native 目标、ABI 与缓存隔离](../../plans/archive/1385-m35-ac-native-target-identity.md) | ✅ 已归档（2026-12-19，合入 `81f8488cfb`） | `TargetDesc` 三目标身份与分级守卫，未实现的 ARM64 发射具名拒绝，A09E 按目标轴准入；Windows `ace-native` 556/556、`case-ac-language-parity` 636 PASS；报告 [plan-1385](../../reports/plan-1385.md) |
 
 **原生线三个开发位的建议顺序（历史）**　第一轮由一位负责 1379 并转 1380，一位负责 1382，一位负责 1381。独立 UI 位可同时核 UI-263。若共用三位，1379 交机器身份后先排 UI-263 的构建，计量另占低负载时段。1385 可以先做读查，待空位接入。第二轮先交 1383 样本和 1384 平台模块，再扩 A2R 实包与受检窗口。冻结的性能计量与大编译、模型负载和图形性能测量错开，互不改动会话和系统状态。
 

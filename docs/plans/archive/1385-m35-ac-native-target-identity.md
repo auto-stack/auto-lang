@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1385
-status: reviewed
+status: archived
 feature_name: M3.5 S3a · AC Native 目标、ABI 与缓存隔离
 author: [Codex]
 created_at: 2026-12-17
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-ac/linux-native-platform.md, docs/s
 new_spec_components: []
 touched_goals: [v06-m35-s3a, ac-native-target-identity]
 affects: [auto-ac, auto-test-case]
-current_step: 6
+current_step: 7
 total_steps: 7
 ---
 
@@ -30,15 +30,15 @@ total_steps: 7
 
 ## 3. 技术栈
 
-Rust、Cranelift 0.126、对象文件与缓存身份、Win64 PE、Linux ELF。可先在 Windows 做目标模型测试。 [执行指南](../guides/m35-spark-execution.md)给出证据目录和命令包装。所有拟增入口在完成对应任务前保持未执行。
+Rust、Cranelift 0.126、对象文件与缓存身份、Win64 PE、Linux ELF。可先在 Windows 做目标模型测试。 [执行指南](../../guides/m35-spark-execution.md)给出证据目录和命令包装。所有拟增入口在完成对应任务前保持未执行。
 
 ## 4. 需求分析与背景调查
 
-依据 [v0.6 总路线](../roadmap-v0.6.md#v06-m35)、[Design 83](../design/83-spark-native-linux-and-arm64.md#native)、[S3a 排期](../design/strategy/v06-m35-delivery-roadmap.md#s3a)、[规范总览](../specs/overview.md)和[AC Linux 合同](../specs/auto-ac/linux-native-platform.md)、[直接原生语言路径](../specs/auto-ac/language-native-lane.md)。规划基面 auto-lang `b18d7d97e5`，采用时重新核对。
+依据 [v0.6 总路线](../../roadmap-v0.6.md#v06-m35)、[Design 83](../../design/83-spark-native-linux-and-arm64.md#native)、[S3a 排期](../../design/strategy/v06-m35-delivery-roadmap.md#s3a)、[规范总览](../../specs/overview.md)和[AC Linux 合同](../../specs/auto-ac/linux-native-platform.md)、[直接原生语言路径](../../specs/auto-ac/language-native-lane.md)。规划基面 auto-lang `b18d7d97e5`，采用时重新核对。
 
 `MnOsTarget` 目前仅 WinMsvc 与 LinuxGnu，后者使用 `MN_TARGET_LINUX` 对应 x86_64-unknown-linux-gnu。`is_elf`、`call_conv`、`link_entry` 和 `runtime_tag` 各有不同语义。现有 `linux_support.rs` 是手工 x86-64 对象，不能作为 ARM64 入口。Cargo 显式特性与构建机默认 ISA 需对照实际依赖图。
 
-**接手条件**　可先核旧目标。与 1382 约定常量边界，主写目标模型与选择入口。与 1371、1372、1374 冲突的 native 降层文件先等待写入权释放。无需等待 ARM64 代码生成完整。 按[共享文件分工](../design/strategy/v06-m35-delivery-roadmap.md#writers)交接。用户已批准规划，实施分派后仅改 auto-lang 本案范围。外仓依赖按实际采用提交只读核对，需改动时交责任仓。
+**接手条件**　可先核旧目标。与 1382 约定常量边界，主写目标模型与选择入口。与 1371、1372、1374 冲突的 native 降层文件先等待写入权释放。无需等待 ARM64 代码生成完整。 按[共享文件分工](../../design/strategy/v06-m35-delivery-roadmap.md#writers)交接。用户已批准规划，实施分派后仅改 auto-lang 本案范围。外仓依赖按实际采用提交只读核对，需改动时交责任仓。
 
 ## 5. 详细设计
 
@@ -58,7 +58,7 @@ Rust、Cranelift 0.126、对象文件与缓存身份、Win64 PE、Linux ELF。�
 
 同一输入跑 x86 A → ARM B → x86 A。核 A 目标键稳定，B 与 A 不同，B 拒绝后原 A 仍可用。交换同源目标对象头、运行时标签和目标描述的隔离副本，必须在消费前被拦。分别验证冷键与恢复键，不能只比 enum 字符串。若目标尚不能写 B 对象，从真实缓存键函数和旧 A 的错误请求做反控。保持目标无关的前端事实可共享。更换强制兼容字段时明确旧版本失效与重建，禁止全局清缓存。
 
-**下游交接**　给 S3b 交字段定义、原生与交叉目标矩阵、守卫位置和兼容控制。向 1382 与 S4 交目标常量及 ABI 选择方式，避免平行定义。 合入后同步[联合排期](../design/strategy/v06-m35-delivery-roadmap.md#s3a)的状态、提交和归档入口。
+**下游交接**　给 S3b 交字段定义、原生与交叉目标矩阵、守卫位置和兼容控制。向 1382 与 S4 交目标常量及 ABI 选择方式，避免平行定义。 合入后同步[联合排期](../../design/strategy/v06-m35-delivery-roadmap.md#s3a)的状态、提交和归档入口。
 
 ### 规范增量
 
@@ -83,7 +83,7 @@ Rust、Cranelift 0.126、对象文件与缓存身份、Win64 PE、Linux ELF。�
 
 ### 操作顺序
 
-在获准的 Spark 原生 Bash 会话、本案专树根目录，先按[指南 §1](../guides/m35-spark-execution.md)设置已登记的 `M35_SCOPE`、`PLAN_NO=1385` 与新一轮 `RUN_ID`，执行初始化段定义 `P` 和 `run_m35`。命令用于原生依赖图检查。先在 Windows 时使用下方单独的 Windows 控制。
+在获准的 Spark 原生 Bash 会话、本案专树根目录，先按[指南 §1](../../guides/m35-spark-execution.md)设置已登记的 `M35_SCOPE`、`PLAN_NO=1385` 与新一轮 `RUN_ID`，执行初始化段定义 `P` 和 `run_m35`。命令用于原生依赖图检查。先在 Windows 时使用下方单独的 Windows 控制。
 
 ```bash
 run_m35 owners rg -n 'MnOsTarget|LinuxGnu|MN_TARGET_LINUX|is_elf\(|linux_sysno' crates/native/src
@@ -103,7 +103,7 @@ if ($LASTEXITCODE) { throw 'check PE twin' }
 
 Windows 冻结组验 `ace-native`、`case-ac-language-parity`。x86-64 Linux 的已有 ELF 交 1377 专机重放适用样本，核真实受影响层。记录身份与差异。
 
-按[指南 §2](../guides/m35-spark-execution.md#groups)核本次适用固定组。原生入口未就绪时保留诊断，不用选组或编译成功代替实跑。 Windows 只验自身与获准交叉制备，不在 Windows 或 WSL 执行 Linux 用例。
+按[指南 §2](../../guides/m35-spark-execution.md#groups)核本次适用固定组。原生入口未就绪时保留诊断，不用选组或编译成功代替实跑。 Windows 只验自身与获准交叉制备，不在 Windows 或 WSL 执行 Linux 用例。
 
 ## 7. 验收标准
 
@@ -125,11 +125,11 @@ Windows 冻结组验 `ace-native`、`case-ac-language-parity`。x86-64 Linux 的
 - [x] T-04 · work · 接 T-02，补冷暖键、原件与错误副本的 A/B/A 验证（V-03、04，AC-03）。
 - [x] T-05 · work · 接 T-03、04，核原平台及原生构建结果，交 S3b 与 S4（V-01～05，AC-01～03）。
 - [x] T-06 · review · 接 T-01～05。独立复核 AC-01～04、从输入到真实消费者的证据、反控、平台排除、警告与遗漏。失败退回对应工作项，记录复审提交和 SD 结论。
-- [ ] T-07 · merge · 接 T-06。按 AC-05 验冻结并集、核合入身份及下游接收，沉淀规范、修归档链接、对账材料和受保护工作树，按本仓守卫与批量台账办理。
+- [x] T-07 · merge · 接 T-06。按 AC-05 验冻结并集、核合入身份及下游接收，沉淀规范、修归档链接、对账材料和受保护工作树，按本仓守卫与批量台账办理。
 
 ## 9. 复审记录
 
-2026-12-17 · stage: new · PLAN-1385 r1 · outcome: pass · next: work（T-01 可从原两目标开始）。仅完成规划核查，未连接 Spark，未执行产品测试。按[指南 §4](../guides/m35-spark-execution.md)记录后续任务和未验项。
+2026-12-17 · stage: new · PLAN-1385 r1 · outcome: pass · next: work（T-01 可从原两目标开始）。仅完成规划核查，未连接 Spark，未执行产品测试。按[指南 §4](../../guides/m35-spark-execution.md)记录后续任务和未验项。
 
 ### 2026-12-19 · stage: work（T-01）· Windows 主办
 
@@ -299,11 +299,32 @@ Windows 冻结组验 `ace-native`、`case-ac-language-parity`。x86-64 Linux 的
 
 ### 2026-12-19 · stage: review
 
-2026-12-19 · stage: review · PLAN-1385 r1 · review_scope: final · outcome: pass · next: merge（T-07，AC-05）· reviewer `reviewer-1385`（独立子代理，全新上下文，只读）· 正式记录 [Review](../reviews/plan-1385.md)，reviewed_commit `e34dfe7721b0181286c525e45f16286cb9089cb4`（专树干净；基面 = master `a69ade3681`；终证据 `1385-g06`/`1385-g07` 产生于 `098d591ca6`，四提交经 range-diff 相同、树仅差计划文件）。
+2026-12-19 · stage: review · PLAN-1385 r1 · review_scope: final · outcome: pass · next: merge（T-07，AC-05）· reviewer `reviewer-1385`（独立子代理，全新上下文，只读）· 正式记录 [Review](../../reviews/plan-1385.md)，reviewed_commit `e34dfe7721b0181286c525e45f16286cb9089cb4`（专树干净；基面 = master `a69ade3681`；终证据 `1385-g06`/`1385-g07` 产生于 `098d591ca6`，四提交经 range-diff 相同、树仅差计划文件）。
 
 - AC-01～AC-04 独立确认：host 误用零命中、`MnOsTarget` 封闭二值、八个守卫逐个建立“删之必红”归因。复审亲自重放 16 条日常用例（最慢 0.209s）与 2 条显式重放（0.093s、0.199s）全绿，并从原始 JSON 重算 `1385-g07`（`gate_passed=true`，清单 SHA-256 `107faf27…5f784`、`verify/results.json` SHA-256 `f4f5bc23…04e5`），与本文记载逐项一致。
 - 无阻断发现。N-01～N-04 非阻断：N-01 规范 SD-01 里 `is_elf()` 的“全仓零调用”已在复审提交之上以仅文档提交 `35acb2c17c` 改为“产品代码零调用”；N-02 本文 T-05 的 rustfmt 计数是变基前基面的值，最终基面上基线自身为 `console.rs` 9、`linux_lang.rs` 10、`emit.rs` 2，本案零新增格式差异；N-03 Linux 腿为裁定排除、归专用 Linux 环境；N-04 D-1385-01、D-1385-02 转 `KNOWN-DEBT-AND-RISKS.md`。
 - SD-01、SD-02 成立；`supersedes_spec_components`、`new_spec_components`、`touched_goals` 三项已按复审建议写入 frontmatter。AC-05 归 T-07。
+
+### 2026-12-19 · stage: merge
+
+- **prepared**　复审 `PASS`（reviewed_commit `e34dfe7721`，其上只有一条仅文档提交，即 N-01）。复审之后 master 多次前进，分支逐次变基，五个提交经 `git range-diff` 始终相同。最终冻结并集的落点是基面 `master 78f457c305`、HEAD `c72f966dc9`（单元轮 `1385-g10` 18:08:16–18:12:35，固定组轮 `1385-g11` 18:13:03–18:24:37）。此前一轮 `1385-g08`、`1385-g09`（HEAD `5b4d72fec3`）虽然每步 exit 0，但运行期间 master 合入了改动 `ace-av-core`、`auto-test-cases` 等依赖的提交，故不计，按新基面重跑。
+- **landed**　变基到 `master 07db8b0718` 后 HEAD `81f8488cfb9e3cddad6c5a102ee9f9d73e3ddcd7`。相对出证据的 `c72f966dc9`，树差异只有文档和三个新增的独立脚本（`scripts/m35_windows_evidence.py`、`scripts/m35_windows_regression.py` 及其测试），固定组驱动不引用它们，受影响组的代码、依赖、配置与输入未变，因此复用 `1385-g10`、`1385-g11`。主检出以 `git merge --ff-only plan-1385-dev` 快进，交付提交 `81f8488cfb`：`d178838732` 实现、`00164a519a` SD 草案、`59dc7469a9` 自查修复、`f6ab1d108a` SD 更新、`81f8488cfb` 仅文档的复审备注 N-01，共 10 个文件 +2393/−18。
+- **AC-05 冻结并集（`1385-g11`，`debug_tools=false`，与 T-05 同一驱动默认模式）**
+
+  | 模块 / 范围 | 结果与执行/排除数 | 准备 | 发现 | 运行 | 合计墙钟 |
+  |---|---|---|---|---|---|
+  | `cargo check --locked -p ace-native --lib`（`1385-g10`，dev） | exit 0 | 42s | — | — | 42s |
+  | `cargo test --locked -p ace-native --lib plan1385_ -- --nocapture`（`1385-g10`） | 16 执行 / 16 通过 / 0 失败 / 2 ignored | 79s（依赖变更后重建） | — | 0.21s | 79s |
+  | nextest `test(plan1385_)`、`--run-ignored only`（`1385-g10`） | 16/16（最慢 0.322s）；显式重放 2/2（0.082s、0.197s） | 复用 | — | 0.327s、0.197s | 2s、1s |
+  | 固定组准备 `cargo t ace-native case-ac-language-parity --prepare-only --timings` | exit 0，2 个 invocation | 474.4s | — | — | 475s |
+  | 联合 `cargo t ace-native case-ac-language-parity --run-prepared <清单>` | **exit 0，`gate_passed: true`**。`ace-native`：556 执行 / 556 通过 / 0 失败，22 条 ignored 跳过，3 条 `performance::` 探针按表达式排除。`case-ac-language-parity`：执行 636，636 PASS / 348 SKIP，另 2120 项 `not selected (target=ac)` | 复用清单 | 1.7s | 58.0s + 92.6s | 156s（驱动 154.1s） |
+  | Windows PE twin `cargo t ace-native --test-name elf03_windows_twin_real_pe` | **exit 0，PASS** | 复用清单 | 2.0s | 0.276s | 11s（驱动 9.9s） |
+
+  清单 `target/test-groups/prepared/7ccd8b2c3951aa96/prepared.json`，SHA-256 `98b7b1347a1dbb6ea2b080a92cab30e5d477152878deafc11f8a94a1faff830b`；`verify/results.json` SHA-256 `06605d6d94e8d69c415aced48e4afd7067eb8157314dfaa592cb56c52417c233`；`source_state` 与 `prepared_source_state` 同为 `7ccd8b2c3951aa96afc7fc735f3f3ee8998607bc14ab3d328ca88953386668ac`。联合里本案 16 条 `plan1385_` 全部通过，最慢 0.319s。Linux 腿为裁定排除，归专用 Linux 环境。
+- **canonical_verified**　交付提交 `81f8488cfb` 上的文件与 SHA-256：`crates/native/src/mn_target.rs` `fff5d6cf497740555f88d9144cacb5a31242a5b0306b1a8694a16750cb557766`、`crates/native/src/mn_target_plan1385_tests.rs` `067fa1522212adf352b296d2595deab1b15e1f27c5ac5affc51829555f8672a8`、`docs/specs/auto-ac/linux-native-platform.md`（SD-01）`b2661d1b1dd89bb7e04478f3eb48f5a748b781e3dd3f47fb6cebd4e2067e69d8`、`docs/specs/auto-ac/language-native-lane.md`（SD-02）`1d0dd5cf6078c05d87d01ee97cf048aea40de8f5d52fb78f7c009e1ce789ac3f`。SD-01、SD-02 已随交付提交落在规范源；frontmatter 的 `supersedes_spec_components` 即这两个文件，`new_spec_components` 为空，`touched_goals` 为 `v06-m35-s3a` 与 `ac-native-target-identity`。
+- **批量回归**　未触发：1385 不是 10 的倍数，也没有具名里程碑；上次批量收据仍是 `docs/plans/.last-batch-regression.json` 的 `last_covered_plan_id: 1373`。
+- **债务**　D-1385-01（`check_coff_relocatable` 不豁免 `.bss`）与 D-1385-02（固定组驱动 `--timings` 对含 `case` 组的并集退出码 2）已以 OPEN 记入 [KNOWN-DEBT-AND-RISKS](../KNOWN-DEBT-AND-RISKS.md)。
+- **archived**　本文件移入 `docs/plans/archive/`，状态 `archived`；交付报告见 [plan-1385](../../reports/plan-1385.md)，正式复审见 [plan-1385 review](../../reviews/plan-1385.md)；联合排期 S3a 行与归档链接已更新。
 
 ## 10. 待澄清事项
 
