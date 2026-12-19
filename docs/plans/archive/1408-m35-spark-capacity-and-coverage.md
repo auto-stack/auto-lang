@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1408
-status: reviewed
+status: archived
 feature_name: "M3.5 S5c · Spark 测试容量、排期与可迁移工作量"
 author: [Codex]
 created_at: 2026-12-20
 updated_at: 2026-12-20
 plan_revision: 1
-current_step: 7
+current_step: 8
 total_steps: 8
 supersedes_spec_components: [docs/specs/auto-test-case/fixed-regression-baseline-and-ownership.md]
 new_spec_components: []
@@ -18,7 +18,7 @@ affects: [auto-test-case]
 
 ## 0. 变更摘要
 
-P1。给开发者一张按任务选择测试入口和运行时段的表，并向 [1409 / D7](1409-m35-spark-defaults-and-rollback.md) 交可复算的同版成本和缺口。本轮仅立项。未预约资源、未测量、未调整并发或默认入口。
+P1。给开发者一张按任务选择测试入口和运行时段的表，并向 [1409 / D7](../1409-m35-spark-defaults-and-rollback.md) 交可复算的同版成本和缺口。本轮仅立项。未预约资源、未测量、未调整并发或默认入口。
 
 ## 1. 目标
 
@@ -39,10 +39,10 @@ Cargo、nextest、现有分组驱动、Python 3、Git、GNU time 与 Linux 进�
 
 ## 4. 需求分析与背景调查
 
-- [总览](../specs/overview.md)、[Design 83 §1、§6](../design/83-spark-native-linux-and-arm64.md)、[联合路线 S5c](../design/strategy/v06-m35-delivery-roadmap.md#s5c)、[固定组规范](../specs/auto-test-case/fixed-regression-baseline-and-ownership.md)、[Spark 指南 §8～9](../guides/m35-spark-execution.md#d-work)。规划依据为本地主线 `8eaecce28` 及后续簿记，实施时重核本地与远端差异。
-- [1380](../reports/plan-1380.md) 有空缓存、复建、单点和同组测量，原任务使用 12 个构建作业。旧数据只作对照。[1393 审计](../../scripts/m35_group_audit.py) 的静态分类不能证明实跑。当前 [组表](../../scripts/test-groups.toml) 仍定义无参 `daily` 与 `ace` 集合，实际准备和执行见 [驱动](../../scripts/fixed-tests.py)。
-- [1407](../reports/plan-1407.md) 的四组 48/48 与语言 1979 通过、80 失败、115 跳过属于不同集合。B10 Hello 衡量样本启动，不能代表整个开发迭代。D-1407-01/02、D-1405-01 保留至相应责任方给出关闭证据。
-- 跨仓参考 [UI-277](../../../auto-ui/docs/reports/plan-277.md)、[Man 入口](../../../auto-man/README.md)、[OS-101](../../../auto-os/docs/reports/m35-linux-product-inventory.md) 和 [OS-103](../../../auto-os/docs/reports/plan-103-delivery.md)。应用分母为 29 入口、28 产品、5 款首发。ARM64 来宾的软件渲染和补库结果单列，不折成 x64 发行能力。
+- [总览](../../specs/overview.md)、[Design 83 §1、§6](../../design/83-spark-native-linux-and-arm64.md)、[联合路线 S5c](../../design/strategy/v06-m35-delivery-roadmap.md#s5c)、[固定组规范](../../specs/auto-test-case/fixed-regression-baseline-and-ownership.md)、[Spark 指南 §8～9](../../guides/m35-spark-execution.md#d-work)。规划依据为本地主线 `8eaecce28` 及后续簿记，实施时重核本地与远端差异。
+- [1380](../../reports/plan-1380.md) 有空缓存、复建、单点和同组测量，原任务使用 12 个构建作业。旧数据只作对照。[1393 审计](../../../scripts/m35_group_audit.py) 的静态分类不能证明实跑。当前 [组表](../../../scripts/test-groups.toml) 仍定义无参 `daily` 与 `ace` 集合，实际准备和执行见 [驱动](../../../scripts/fixed-tests.py)。
+- [1407](../../reports/plan-1407.md) 的四组 48/48 与语言 1979 通过、80 失败、115 跳过属于不同集合。B10 Hello 衡量样本启动，不能代表整个开发迭代。D-1407-01/02、D-1405-01 保留至相应责任方给出关闭证据。
+- 跨仓参考 [UI-277](../../../../auto-ui/docs/reports/plan-277.md)、[Man 入口](../../../../auto-man/README.md)、[OS-101](../../../../auto-os/docs/reports/m35-linux-product-inventory.md) 和 [OS-103](../../../../auto-os/docs/reports/plan-103-delivery.md)。应用分母为 29 入口、28 产品、5 款首发。ARM64 来宾的软件渲染和补库结果单列，不折成 x64 发行能力。
 
 ## 5. 详细设计
 
@@ -85,7 +85,7 @@ cargo t ace-syntax --prepare-only --out "$P/prep"
 cargo t ace-syntax --run-prepared "$P/prep/prepared.json" --out "$P/run"
 ```
 
-审计时先在同轮确认源码、工具、组定义和制备身份。驱动的 `source_state` 不能代替 Git 提交号。按 [1393 专测](../../scripts/tests/test_m35_group_audit.py) 的 `m35-audit-receipt/1` 结构生成 `$P/receipt.json`，绑定实测时记录的 40 位 `revision`、实测 `host.system/machine/rustc_host` 和 `run_result_path`（取 `run/results.json`，指向原始报告）。用 `python3 -B scripts/m35_group_audit.py --receipt "$P/receipt.json" --out "$P/observed.json"` 复核接受行和拒收原因。缺身份时不得事后补猜。
+审计时先在同轮确认源码、工具、组定义和制备身份。驱动的 `source_state` 不能代替 Git 提交号。按 [1393 专测](../../../scripts/tests/test_m35_group_audit.py) 的 `m35-audit-receipt/1` 结构生成 `$P/receipt.json`，绑定实测时记录的 40 位 `revision`、实测 `host.system/machine/rustc_host` 和 `run_result_path`（取 `run/results.json`，指向原始报告）。用 `python3 -B scripts/m35_group_audit.py --receipt "$P/receipt.json" --out "$P/observed.json"` 复核接受行和拒收原因。缺身份时不得事后补猜。
 
 | 编号 | 未来验证动作 | 可复核判据 |
 |---|---|---|
@@ -116,13 +116,13 @@ cargo t ace-syntax --run-prepared "$P/prep/prepared.json" --out "$P/run"
 - [x] T-05 · work · 接 T-03、04，复算分母和重叠，审查批量及异机义务。V-05、06 / AC-04。
 - [x] T-06 · work · 接 T-05，交报告、排期、重建命令与未迁原因，核 V-01～06 / AC-01～04。
 - [x] T-07 · review · 冻结提交独立审查原始证据与缺口。AC-05。
-- [ ] T-08 · merge · 按冻结版本复验受影响并集，沉淀规范、回填路线、核守卫后清理。AC-06。
+- [x] T-08 · merge · 按冻结版本复验受影响并集，沉淀规范、回填路线、核守卫后清理。AC-06。
 
 ## 9. 复审记录
 
 - 2026-12-20 · stage: new · PLAN-1408 r1 · outcome: pass（草案核对）· next: 等待用户授权。0/8。
 - 2026-12-20 · stage: work · PLAN-1408 r1 · outcome: execution_done (6/8) · worktree: `/home/zpm/.codex/worktrees/lang-1408/auto-lang` (`plan-1408-dev`) · base: `e461e27a86f37af9aa86dabc74a08e7720453a97` · commit: `82d5026de1ee8c32dd023dd163b639456fd6f14a` · scope: `/home/zpm/autostack/plan-artifacts/plan-1408/auto-lang`。
-- 2026-12-20 · stage: review · PLAN-1408 r1 · scope: final · reviewed_commit: `82d5026de1ee8c32dd023dd163b639456fd6f14a` · outcome: **pass**（零阻断发现）· review: [plan-1408.md](../reviews/plan-1408.md) · next: T-08 归档、路线回填与清理。
+- 2026-12-20 · stage: review · PLAN-1408 r1 · scope: final · reviewed_commit: `82d5026de1ee8c32dd023dd163b639456fd6f14a` · outcome: **pass**（零阻断发现）· review: [plan-1408.md](../../reviews/plan-1408.md) · 合入归档完成（纯文档，无代码变更）。
 
 ## 10. 待澄清事项
 
