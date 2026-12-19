@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1396
-status: drafting
+status: executing
 feature_name: M3.5 D6 · Windows 定向回归请求与结果回签
 author: [Codex]
 created_at: 2026-12-19
@@ -129,6 +129,8 @@ Spark 用同版脚本 `python3 -B scripts/m35_windows_regression.py verify-resul
 ## 9. 复审记录
 
 2026-12-19 · stage: new · PLAN-1396 r1 · outcome: pass · next: work（T-01）。依据用户批准的 Spark First 分工及本案 §4～8 立项。仅完成静态规划核查。产品实测、跨机交接和独立复审均待执行。
+
+2026-12-19 · stage: work · PLAN-1396 r1 · owner: Codex Windows · next: T-01。已核本地与 Spark 均无旧 1396 树或交接人。Windows master 在并行推进 1377 等工作，Spark 与 origin/master 已交付 D0（`e2a94093d648a4ba789a845863709030c283c296`），本案选这一双方均持有的主线提交为专树基面，仅将本案成果带回 Windows 主线。遵循已归档 1392 §9 及指南 §8.2 的排序去重 `binary::test` 逐行 LF 算法，重新交接请求原件，不复用旧分母和重建件。
 
 ## 10. 待澄清事项
 
