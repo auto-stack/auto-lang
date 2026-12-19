@@ -1,7 +1,7 @@
 row_id	kind	key	value	unit	note
 profile.identity.a-receipt	identity	a-receipt	docs/specs/ace-migration/m2-certification.md:045340642830E6B0	path:sha16	PLAN-985 T-A05 正式 M2A-08 收据（delivery 95c7fbad8）；G-AAC 开工门
-profile.identity.design59	identity	design59	docs/design/59-aac-native-bootstrap-and-compiler-subject.md:3F6B010E51F7E9F8	path:sha16	AAC 主体/需求审计设计（1047 阶段重绑）
-profile.identity.roadmap	identity	roadmap	docs/design/strategy/aac-delivery-roadmap.md:5B8B7FE0D2687E95	path:sha16	AAC 落地与独立验收路线（1047 阶段重绑）
+profile.identity.design59	identity	design59	docs/design/59-aac-native-bootstrap-and-compiler-subject.md:9C1280042AD15C33	path:sha16	AAC 主体/需求审计设计（1047 阶段重绑）
+profile.identity.roadmap	identity	roadmap	docs/design/strategy/aac-delivery-roadmap.md:F239FEA5BC83192E	path:sha16	AAC 落地与独立验收路线（1047 阶段重绑）
 profile.identity.source-mod	identity	source-mod	crates/core/src/source/mod.rs:E330ABDF3C36E8BA	path:sha16	前端源码身份（1055 接 PLAN-105）
 profile.identity.source-hir	identity	source-hir	crates/core/src/hir.rs:3BDDB1926F052063	path:sha16	受检 HIR 源码身份（1047 阶段重绑）
 profile.identity.mir	identity	mir	crates/av-core/src/mir.rs:6F2E539EEB23074F	path:sha16	共享 Typed MIR 源码身份（1055，含 1090 与 PLAN-105）
