@@ -59,6 +59,31 @@ Linux AArch64，Rust dev/runtime-dev，ld.lld，Python 3，readelf，GNU time。
 - V3 五个标准库输入按声明投影，核文件替换、回环服务端与实际值，1404 错机、缺符号、拒绝与旧件重开，1384 权限与恢复。
 - V4 1378 Hello 三端同一源，EM183、身份/错件控制，14 字节精确输出、空错误流、退出 0，AV guest 0。空闲时首样 + 5 热轮换，首输出、回收双流、独立 RSS、体积/共享依赖、制备分段和总时长。保留原始值、环境和竞争，拒跨机拼对。
 
+### 本机复建
+
+从干净实施树根目录运行。P 为本案已登记的新一轮绝对材料目录，TMPDIR 在其下。Python 用材料区内 --copies 建独立 venv，装 numpy==2.2.6 torch==2.7.1，使用系统 Python 3.12 与 libpython，Rust provider 用锁匹配的离线 pyo3。先核全机空闲。各目录必须全新。默认 x86 示例不带 --aarch64，Aunix 仍用原制备与准入。脚本只接受本机受信任源码与工具，执行前核制备提交、源锁和工具哈希。
+
+```bash
+export ACE_LINUX_ELF_LINKER="$(rustc --print sysroot)/lib/rustlib/aarch64-unknown-linux-gnu/bin/gcc-ld/ld.lld"
+export M35_RUNTIME_DIR="$PWD/target/aarch64-unknown-linux-gnu/runtime-dev"
+export M35_X86_RUNTIME_DIR="$PWD/target/x86_64-unknown-linux-gnu/runtime-dev"
+export ACE_LINUX_TEXT_OBJECT="$M35_RUNTIME_DIR/libac_text_runtime.a"
+export M35_ABI_DIR="$P" TMPDIR="$P/tmp" CARGO_BUILD_JOBS=5 RUST_MIN_STACK=16777216
+mkdir -p "$TMPDIR"
+cargo build --locked -p auto-lang --bin auto-case -p ace-av --bin av-worker -p ace-a2x-worker --bin a2x-worker
+for cpu in aarch64 x86_64; do
+  cargo build --locked --profile runtime-dev --target "$cpu-unknown-linux-gnu" -p ace-text-runtime -p ace-collections-runtime -p ace-sched-runtime
+done
+cargo build --locked -p ace-native --example ace-linux-hello --example ace-linux-ac-lang -p ace-av --example ace-linux-stdlib-prep --example ace-linux-foreign-prep
+cargo rustc --locked --target aarch64-unknown-linux-gnu -p ace-av-core --bin mn-linux-av-runner -- -C target-feature=+crt-static
+for stage in pilot controls stdlib language; do
+  "$P/py/bin/python" -B scripts/spark_parity.py "$stage" --out "$P/$stage"
+done
+python3 -B scripts/spark_b10.py "$P/hello"
+# H 取制备返回的 SHA256，独立复算后在空闲窗口执行
+python3 -B scripts/spark_b10.py "$P/hello" --manifest-sha256 "$H" --out "$P/b10"
+```
+
 ## 7. 验收标准
 
 - AC-01 work/review · V1 分母和差额可复建。
@@ -81,7 +106,7 @@ Linux AArch64，Rust dev/runtime-dev，ld.lld，Python 3，readelf，GNU time。
 
 stage: new · PLAN-1407 r1 · outcome: pass · next: work。以本次合同提交 §0～8 为授权快照。无原生任务跟踪器时以 §8 为准。
 合同 824953e07 §0～8，依据用户明确实施委派进入 work。
- 
+
 - [✅ 已完成] T-01 · 7714fbf8d，专树与 §3 一致，auto-down 48cd962。空窗 5 jobs，cargo build --locked dev 四工具 69.098s，ARM/x86 三库 1.297/1.120s。git archive 3601c359a crates/auto-lang/test/cases 到材料区，同一当前 auto-case migration-inventory --schema-version 2 --suite 各自 language.suite.ad 用 4.212/4.189s。3601c359a 为本地 1375 最后代码合并点，锁 f5eecabe…24c1 与归档匹配，语言输入树无差，非原 SHA 或原工具复跑。suite/case/check 全外连接，仅替换绝对根后两版各 47 文件/821 Case/3104 唯一键，增删改 0。按键排序的 [suite,case,check,semantic] 列表紧凑 UTF8 sort_keys SHA256 11c2d20407d2edf0d72fcdeb6e1c1a1f728ef488b45a2c120ddfd007e26008cf。V1 比对及 compare_rows 删末项、重首项、改首 oracle_sha256 均按预期拒，合计 1.150s。
 - ace_linux_inputs.py 0.295s 三端语义 2f559ee118efa3b0fa407606101f5768e8179d399598987e528564fe0c185335，2174 键，AV 753、AC-direct 636+115 SKIP、A2R 670，三端该 check ID 缺声明 68/70/151。另 ac-native 两条 scalar SKIP（1080 pipe、1092 with）属旧 117，其 1078 RUN 是 Gen1，与 28 gen1 合 29。其余 930 只对账。五标准库输入 0.061s，17 格含 5 A2Py。未把声明充实跑。
 
