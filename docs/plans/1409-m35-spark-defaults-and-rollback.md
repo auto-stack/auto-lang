@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1409
-status: execution_done
+status: reviewed
 feature_name: "M3.5 D7 · 复核迁移成本、选择默认开发入口与演练回退"
 author: [Codex]
 created_at: 2026-12-20
 updated_at: 2026-12-20
 plan_revision: 1
-current_step: 5
+current_step: 6
 total_steps: 7
 supersedes_spec_components: [docs/specs/auto-test-case/fixed-regression-baseline-and-ownership.md]
 new_spec_components: []
@@ -109,19 +109,14 @@ python3 -B scripts/m35_windows_regression.py verify-result \
 - [x] T-03 · work · 接 T-01，核 D0/D6 与 W 线回执，做变异和重复检查。V-03 / AC-02。
 - [x] T-04 · work · 接 T-02、03 及 1408 同版数据，出具各项初判与复测条件。V-04 / AC-03。
 - [x] T-05 · work · 接 T-04，隔离试用、故障及回退演练，交可复算报告。V-05 / AC-04。
-- [ ] T-06 · review · 冻结版本复核责任、反例、结论和 SD-01。AC-05。
+- [x] T-06 · review · 冻结版本复核责任、反例、结论和 SD-01。AC-05。
 - [ ] T-07 · merge · 复验差额、按已核结论更新指南，交 S5d、归档和核守卫清理。AC-06。
 
 ## 9. 复审记录
 
 - 2026-12-20 · stage: new · PLAN-1409 r1 · outcome: pass（草案核对）· next: 等待用户另行授权。0/7。
-- 2026-12-20 · stage: work · PLAN-1409 r1 · outcome: execution_done (5/7) · worktree: `/home/zpm/.codex/worktrees/lang-1409/auto-lang` (`plan-1409-dev`) · base: `1d797053339d3c9a0be62596dc29cd4b6b9267d4` · scope: `/home/zpm/autostack/plan-artifacts/plan-1409/auto-lang`。
-  - **V-01（PASS）**：`ace-syntax --select-only`（`config_sha256=2f9da792...`），债务清单 `D-1405-01`/`D-1407-01`/`D-1407-02` 均 `OPEN`。
-  - **V-02（PASS）**：复用同代已核 1408（`ace-syntax` 180/180、`ace-lowering` 12/12、Spark 四组 48/48）及 1406/1407 限定。
-  - **V-03（PASS）**：`test_m35_windows_regression.py` **13/13 PASS**（0.437s）；手工核查 S5b 三仓 §9 记录诚实区分非 X11 已验与阻断。
-  - **V-04（PASS）**：5/5 决策反控与正控全过；五类场景因缺同版 Windows/Aunix 基线、未关闭债务或 X11/A2R 阻断，本期全部诚实维持 **沿用原入口**（0 项“可改用 Spark”），列出明确重评条件。
-  - **V-05（PASS）**：`ace-syntax` 隔离演练准备 `29.629s`、候选 `2.634s`（180/180 PASS）、篡改 `prepared.json` 拒收 `rc=2`（原摘要 `360eba2d...` 未变）、回退复跑 `2.612s`（180/180 PASS）。
-  - **产出**：`docs/reports/plan-1409.md`、SD-01（`docs/specs/auto-test-case/fixed-regression-baseline-and-ownership.md`）。未改任何 Cargo 别名、目标三元组、`build.jobs` 或发行默认。next: T-06 独立复审。
+- 2026-12-20 · stage: work · PLAN-1409 r1 · outcome: execution_done (5/7) · worktree: `/home/zpm/.codex/worktrees/lang-1409/auto-lang` (`plan-1409-dev`) · base: `1d797053339d3c9a0be62596dc29cd4b6b9267d4` · commit: `b973764e873f8433ac7a6a148ecbcff3cc1f767e` · scope: `/home/zpm/autostack/plan-artifacts/plan-1409/auto-lang`。
+- 2026-12-20 · stage: review · PLAN-1409 r1 · scope: final · reviewed_commit: `b973764e873f8433ac7a6a148ecbcff3cc1f767e` · outcome: **pass**（零阻断发现）· review: [plan-1409.md](../reviews/plan-1409.md) · next: T-07 归档、路线回填与清理。
 
 ## 10. 待澄清事项
 
