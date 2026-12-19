@@ -1,0 +1,165 @@
+// auto-config — Configuration document Grammar Overlay extracted from auto-source.at (PLAN-018 T-04).
+// Mounts `cfg-document-item` into `cfg-document-slot` for the `config-document` profile
+// without altering any frozen profile GrammarId.
+grammar(name: "auto-config", revision: 1, extends: "auto-source") {
+    rules {
+        cfg-line(profiles: [config-document], expect: "a document line (`key: value`, a node, or a var/if/for line)") {
+            alt { cfg-pair() {} }
+            alt { cfg-node() {} }
+            alt { cfg-var() {} }
+            alt { cfg-if() {} }
+            alt { cfg-for() {} }
+            // JSON 形文档：整份文档就是一个对象字面量 `{ "k": v, ... }`
+            // （真实 pac.at 语料存在这种平台侧清单，legacy config 同样接受）。
+            alt { cfg-json-document() {} }
+        }
+        // JSON 形文档：`{ "k": v, ... }`，逗号分隔、允许尾逗号；条目值仍是
+        // `cfg-pair-value`（表达式或带体节点值），因此与 `key: value` 行同语义。
+        cfg-json-document(profiles: [config-document], expect: "a `{ \"k\": v, ... }` document object") {
+            lbrace() {}
+            opt { cfg-json-fields(field: "fields") {} }
+            rbrace() {}
+        }
+        cfg-json-fields(profiles: [config-document]) {
+            cfg-json-entry() {}
+            many { cfg-json-entry-tail() {} }
+            opt { comma() {} }
+        }
+        cfg-json-entry-tail(profiles: [config-document]) {
+            comma() {}
+            cfg-json-entry() {}
+        }
+        cfg-json-entry(profiles: [config-document]) {
+            cfg-json-key(field: "key")
+            colon(same-line: true)
+            cfg-pair-value(field: "value")
+        }
+        // 文档键：标识符、字符串字面量，**以及保留字**（真实 pac.at 会把
+        // `tag`／`type` 这类清单词当键用；键位置是文档语义、不是语句关键字）。
+        // 982/CONFIG 的语料缺口（`static-unknown-node-content.pac.at`）。
+        cfg-doc-key(profiles: [config-document]) {
+            alt { ident(field: "key") {} }
+            alt { str-lit(field: "key") {} }
+            alt { type-kw(field: "key") {} }
+        }
+        cfg-json-key(profiles: [config-document]) {
+            cfg-doc-key(field: "key")
+        }
+        // `key: value`／`key: node(…) { … }`（节点值**必须**带体：无体的
+        // `k: f(…)` 是普通调用表达式，交给 expr 备选）。
+        cfg-pair(profiles: [config-document], expect: "a `key: value` document pair") {
+            cfg-doc-key(field: "key")
+            colon(same-line: true)
+            cfg-pair-value(field: "value")
+        }
+        cfg-pair-value(profiles: [config-document]) {
+            // 块形对象值 `{ k: v … }`（换行分隔、无逗号）——真实 pac.at 的
+            // 常见写法（`workspace: { front: "./source/front" }`）；JSON 逗号
+            // 形走普通对象字面量表达式备选。
+            alt { cfg-object-block() {} }
+            // 带体节点值优先（`icf: file("linker/x.icf") { … }`）：它必须**带体**，
+            // 否则无体的 `kernel: kernel_config` 会被吃成节点；节点备选失败
+            // （没有体）时回退到表达式备选。
+            alt { cfg-value-node() {} }
+            alt { expr() {} }
+        }
+        // 块形对象值：`{ key: value … }`，条目按换行/`;` 分隔，值是
+        // `cfg-pair-value`（因此可嵌套块形对象）。
+        cfg-object-block(profiles: [config-document], expect: "a `{ key: value … }` object value") {
+            lbrace() {}
+            list-nl { cfg-pair() {} }
+            rbrace() {}
+        }
+        cfg-value-node(profiles: [config-document], expect: "a node value with a body (`name(args) { … }`)") {
+            cfg-node-head(field: "head")
+            opt { cfg-node-tail(field: "tail") {} }
+            cfg-node-body(field: "body")
+        }
+        cfg-node(profiles: [config-document], expect: "a document node (`name`, `name \"id\"`, `name(args)` or `name id`, optionally followed by `{ … }`)") {
+            cfg-node-head(field: "head")
+            opt { cfg-node-tail(field: "tail") {} }
+            opt { cfg-node-body(field: "body") {} }
+        }
+        // 节点头：普通名与三个在 manifest 位被当节点名的保留字（旧 Config
+        // 口径：`dep`/`pac`/`link` 在配置文件里是节点名，不是语言声明）。
+        cfg-node-head(profiles: [config-document]) {
+            alt { ident(field: "word") {} }
+            alt { r-dep(field: "word") {} }
+            alt { r-pac(field: "word") {} }
+            alt { r-link(field: "word") {} }
+        }
+        cfg-node-tail(profiles: [config-document]) {
+            alt { cfg-node-args(field: "args") {} }
+            // 节点头里的模板实参：`lib ${name} {}` 经模板 desugar 后是
+            // `lib __fstr("", name) {}` —— 名字后跟一个调用实参。
+            alt { cfg-node-call(field: "call") {} }
+            alt { cfg-node-id(field: "id") {} }
+        }
+        cfg-node-call(profiles: [config-document]) {
+            ident(same-line: true, field: "word")
+            lparen(same-line: true) {}
+            opt { args(field: "args") {} }
+            rparen() {}
+        }
+        // 节点头的 id 必须**同行**：否则 `z: mode` 的值会把下一行 `lib("a")`
+        // 吃成 `mode` 的调用尾部（实测：resolve 报 "no function named lib"）。
+        cfg-node-id(profiles: [config-document]) {
+            alt { ident(same-line: true, field: "id") {} }
+            alt { str-lit(same-line: true, field: "id") {} }
+        }
+        cfg-node-args(profiles: [config-document], expect: "a parenthesized argument list") {
+            lparen(same-line: true) {}
+            opt { args(field: "args") {} }
+            rparen() {}
+        }
+        cfg-node-body(profiles: [config-document], expect: "a `{ … }` document node body") {
+            lbrace(same-line: true) {}
+            list-nl { cfg-line() {} }
+            rbrace() {}
+        }
+        cfg-var(profiles: [config-document], expect: "a `var <name> = <expr>` document line") {
+            var(field: "kw")
+            ident(field: "name")
+            opt { ann-ty(field: "ann") {} }
+            assign() {}
+            expr(field: "value")
+        }
+        cfg-if(profiles: [config-document], expect: "an `if <cond> { … } [else { … }]` document line") {
+            if(field: "kw")
+            if-cond(field: "cond")
+            cfg-body(field: "then")
+            cfg-else(repeat: "opt")
+        }
+        cfg-else(profiles: [config-document]) {
+            else() {}
+            cfg-body() {}
+        }
+        cfg-for(profiles: [config-document], expect: "a `for <name> in <expr> { … }` document line") {
+            for(field: "kw")
+            ident(field: "var")
+            in(field: "in-kw")
+            cfg-iter(field: "iter")
+            cfg-body(field: "body")
+        }
+        // 迭代量：文档行里是普通值表达式，但**不能**把随后的 `{` 吃成 record
+        // 构造（`for d in modules {` 里的 `modules {` 不是 ctor）。故迭代位只
+        // 收裸名或括号表达式；更宽的表达式需要时用括号显式写。
+        cfg-iter(profiles: [config-document]) {
+            alt { ident(field: "word") {} }
+            // 字面数组迭代源：`for d in ["a", "b"] { … }`（legacy 的字面展开形）。
+            alt { array-lit(field: "elems") {} }
+            alt { lparen(same-line: true) {} expr(field: "inner") rparen() {} }
+        }
+        cfg-body(profiles: [config-document], expect: "a `{ … }` document body") {
+            lbrace(same-line: true) {}
+            list-nl { cfg-line() {} }
+            rbrace() {}
+        }
+    }
+    extend(slot: "cfg-document-slot") {
+        cfg-document-item(expect: "a configuration document line") {
+            cfg-line() {}
+            list-nl { cfg-line() {} }
+        }
+    }
+}

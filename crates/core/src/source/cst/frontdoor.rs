@@ -19,6 +19,10 @@ pub const AUTO_SOURCE_GRAMMAR: &str = include_str!("../../../../../grammars/auto
 pub const AUTO_FILE_MODE_OVERLAY: &str =
     include_str!("../../../../../grammars/overlays/auto-file-mode.at");
 
+/// PLAN-018 T-04: configuration document Grammar Overlay extracted from `auto-source.at`.
+pub const AUTO_CONFIG_OVERLAY: &str =
+    include_str!("../../../../../grammars/overlays/auto-config.at");
+
 fn compile_auto_source_profile(
     slug: &str,
 ) -> Result<GrammarProgram, Vec<ace_syntax_grammar::CompileDiag>> {
@@ -27,6 +31,12 @@ fn compile_auto_source_profile(
             AUTO_SOURCE_GRAMMAR,
             Some(slug),
             &[AUTO_FILE_MODE_OVERLAY],
+        )
+    } else if slug == "config-document" {
+        ace_syntax_grammar::compile_profile_overlay(
+            AUTO_SOURCE_GRAMMAR,
+            Some(slug),
+            &[AUTO_CONFIG_OVERLAY],
         )
     } else {
         ace_syntax_grammar::compile_profile(AUTO_SOURCE_GRAMMAR, slug)

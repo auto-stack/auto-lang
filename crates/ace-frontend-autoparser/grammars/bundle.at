@@ -34,4 +34,40 @@ codegen-bundle(version: 1) {
         shadow-diff: true,
         out: "wave3_diags.rs"
     )
+    module(
+        name: "wave4_config",
+        grammar: "../../../grammars/auto-source.at",
+        overlays: ["../../../grammars/overlays/auto-config.at"],
+        profile: "config-document",
+        dialect: "dialects/auto-wave4-config.at",
+        lang: "rust",
+        target: "host-crate",
+        ast-crate: "ace_source_ast",
+        shadow-diff: true,
+        out: "wave4_config.rs"
+    )
+    module(
+        name: "wave4_age",
+        grammar: "../../../grammars/auto-source.at",
+        overlays: ["../../../grammars/overlays/auto-age.at"],
+        profile: "age-h0",
+        dialect: "dialects/auto-wave4-age.at",
+        lang: "rust",
+        target: "host-crate",
+        ast-crate: "ace_source_ast",
+        shadow-diff: true,
+        out: "wave4_age.rs"
+    )
+    module(
+        name: "wave4_ui_component",
+        grammar: "../../../grammars/auto-source.at",
+        overlays: ["../../../grammars/overlays/auto-ui-component.at"],
+        profile: "age-component",
+        dialect: "dialects/auto-wave4-ui-component.at",
+        lang: "rust",
+        target: "host-crate",
+        ast-crate: "ace_source_ast",
+        shadow-diff: true,
+        out: "wave4_ui_component.rs"
+    )
 }

@@ -1,0 +1,15 @@
+dialect(
+    version: 2,
+    grammar: "auto-source/age-h0+auto-age",
+    profile: "auto",
+    overlay: true,
+    entry: "main",
+    default-type: "int",
+    implicit-var-on-assign: false
+) {
+    diag-rules {
+        diag(on-rule: "age-node-item", stage: "text", code: "wave4.age.node", message: "invalid AGE H0 node declaration")
+        diag(on-rule: "age-node-body", stage: "text", code: "wave4.age.body", message: "invalid AGE H0 view body")
+        diag(on-rule: "age-text-item", stage: "text", code: "wave4.age.text", message: "invalid AGE H0 text leaf")
+    }
+}

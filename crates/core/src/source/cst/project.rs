@@ -872,13 +872,42 @@ pub(crate) fn project_program_with_caps_and_specs(
                 let mut task = eng.run_task_item(node);
                 task.single = single;
                 items.push(Item::Task(task));
-            } else if p
-                .rules
-                .iter()
-                .position(|r| r.name == "age-store-item")
-                .map(|i| ace_syntax_runtime::program::RULE_KIND_BASE + i as u32)
-                .is_some_and(|k2| kind == k2)
-            {
+            } else if {
+                #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+                {
+                    matches!(
+                        ace_frontend_autoparser::wave4::classify_general_domain_decl(
+                            &eng.wave4_kinds,
+                            kind
+                        ),
+                        ace_frontend_autoparser::wave4::GeneralDomainDeclKind::AgeStore
+                    )
+                }
+                #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+                {
+                    let hw = p
+                        .rules
+                        .iter()
+                        .position(|r| r.name == "age-store-item")
+                        .map(|i| ace_syntax_runtime::program::RULE_KIND_BASE + i as u32)
+                        .is_some_and(|k2| kind == k2);
+                    #[cfg(feature = "autoparser-shadow-diff")]
+                    {
+                        let ap = matches!(
+                            ace_frontend_autoparser::wave4::classify_general_domain_decl(
+                                &eng.wave4_kinds,
+                                kind
+                            ),
+                            ace_frontend_autoparser::wave4::GeneralDomainDeclKind::AgeStore
+                        );
+                        assert_eq!(
+                            hw, ap,
+                            "shadow-diff mismatch [wave4/general_age_store]: kind={kind} hw={hw} ap={ap}"
+                        );
+                    }
+                    hw
+                }
+            } {
                 // PLAN-105 T-02（U03 真语料 013/016）：store 声明结构已入语法
                 // （S1 首刀）；语义（共享实例/.store 绑定/store 方法）未接线——
                 // **具名拒**，绝不静默降级成同名记录类型。
@@ -893,20 +922,49 @@ pub(crate) fn project_program_with_caps_and_specs(
                     )
                 });
                 continue;
-            } else if p
-                .rules
-                .iter()
-                .position(|r| {
-                    r.name == "age-node-item"
-                        || r.name == "age-node-c-item"
-                        || r.name == "age-pub-node-item"
-                        // PLAN-980 P3/PLAN-1072 刀A：style 声明由领域前门单独投影
-                        // （包面=str const/fn 糖；组件面=惰性视图数据表）。
-                        || r.name == "style-item"
-                })
-                .map(|i| ace_syntax_runtime::program::RULE_KIND_BASE + i as u32)
-                .is_some_and(|k2| kind == k2)
-            {
+            } else if {
+                #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+                {
+                    matches!(
+                        ace_frontend_autoparser::wave4::classify_general_domain_decl(
+                            &eng.wave4_kinds,
+                            kind
+                        ),
+                        ace_frontend_autoparser::wave4::GeneralDomainDeclKind::AgeNode { .. }
+                    )
+                }
+                #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+                {
+                    let hw = p
+                        .rules
+                        .iter()
+                        .position(|r| {
+                            r.name == "age-node-item"
+                                || r.name == "age-node-c-item"
+                                || r.name == "age-pub-node-item"
+                                // PLAN-980 P3/PLAN-1072 刀A：style 声明由领域前门单独投影
+                                // （包面=str const/fn 糖；组件面=惰性视图数据表）。
+                                || r.name == "style-item"
+                        })
+                        .map(|i| ace_syntax_runtime::program::RULE_KIND_BASE + i as u32)
+                        .is_some_and(|k2| kind == k2);
+                    #[cfg(feature = "autoparser-shadow-diff")]
+                    {
+                        let ap = matches!(
+                            ace_frontend_autoparser::wave4::classify_general_domain_decl(
+                                &eng.wave4_kinds,
+                                kind
+                            ),
+                            ace_frontend_autoparser::wave4::GeneralDomainDeclKind::AgeNode { .. }
+                        );
+                        assert_eq!(
+                            hw, ap,
+                            "shadow-diff mismatch [wave4/general_age_node]: kind={kind} hw={hw} ap={ap}"
+                        );
+                    }
+                    hw
+                }
+            } {
                 // PLAN-1095: on the ordinary Auto face the H0 node
                 // declaration is a real AST item (CPU-only — the view text
                 // facts come from the 979 producer on the same source).
@@ -4845,6 +4903,8 @@ struct Engine<'a> {
     wave2_kinds: ace_frontend_autoparser::Wave2Kinds,
     #[cfg(any(feature = "autoparser-frontend", feature = "autoparser-shadow-diff"))]
     wave3_kinds: ace_frontend_autoparser::Wave3Kinds,
+    #[cfg(any(feature = "autoparser-frontend", feature = "autoparser-shadow-diff"))]
+    wave4_kinds: ace_frontend_autoparser::Wave4Kinds,
 }
 
 #[cfg(any(feature = "autoparser-frontend", feature = "autoparser-shadow-diff"))]
@@ -4972,18 +5032,46 @@ pub(crate) fn project_age_nodes(
     };
     let mut eng = Engine::new(p, k, tree, snap, profile, false, false, false);
     let mut out = Vec::new();
-    for d in &tree.decls {
-        let node = if tree.kind(d.node) == k.item {
-            tree.children(d.node)
-                .into_iter()
-                .find(|&c| tree.node(c).flags & FLAG_TRIVIA == 0)
-                .unwrap_or(d.node)
-        } else {
-            d.node
-        };
-        if tree.kind(node) != age_kind {
-            continue;
+    let age_nodes: Vec<u32> = {
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            ace_frontend_autoparser::wave4::collect_age_h0_top_nodes(&eng.wave4_kinds, tree)
         }
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let mut hw = Vec::new();
+            for d in &tree.decls {
+                let node = if tree.kind(d.node) == k.item {
+                    tree.children(d.node)
+                        .into_iter()
+                        .find(|&c| tree.node(c).flags & FLAG_TRIVIA == 0)
+                        .unwrap_or(d.node)
+                } else {
+                    d.node
+                };
+                if tree.kind(node) == age_kind {
+                    hw.push(node);
+                }
+            }
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let ap = ace_frontend_autoparser::wave4::collect_age_h0_top_nodes(
+                    &eng.wave4_kinds,
+                    tree,
+                );
+                ace_frontend_autoparser::shadow_diff::compare_wave4_u32_vec(
+                    "project_age_nodes",
+                    &hw,
+                    &ap,
+                )
+                .unwrap_or_else(|e| panic!("{e}"));
+                ap
+            }
+            #[cfg(not(feature = "autoparser-shadow-diff"))]
+            hw
+        }
+    };
+    for node in age_nodes {
         out.push(eng.run_age_node_item(node));
     }
     if let Some(first) = eng.cx.first_diag() {
@@ -5029,36 +5117,103 @@ pub(crate) fn project_component_nodes(
     let mut stores = Vec::new();
     let mut top_design = Vec::new();
     for d in &tree.decls {
-        let node = if tree.kind(d.node) == k.item {
-            tree.children(d.node)
-                .into_iter()
-                .find(|&c| tree.node(c).flags & FLAG_TRIVIA == 0)
-                .unwrap_or(d.node)
-        } else {
-            d.node
-        };
-        if Some(tree.kind(node)) == store_kind {
-            stores.push(eng.run_component_store_item(node));
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            match ace_frontend_autoparser::wave4::classify_component_top_item(
+                &eng.wave4_kinds,
+                tree,
+                d.node,
+            ) {
+                ace_frontend_autoparser::wave4::ComponentTopItem::Store(node) => {
+                    stores.push(eng.run_component_store_item(node));
+                }
+                ace_frontend_autoparser::wave4::ComponentTopItem::Design(node) => {
+                    eng.collect_design_entries(node, &mut top_design);
+                }
+                ace_frontend_autoparser::wave4::ComponentTopItem::Node { node, public } => {
+                    out.push(eng.run_component_node_item(node, public, widget_lists));
+                }
+                ace_frontend_autoparser::wave4::ComponentTopItem::Other => {}
+            }
             continue;
         }
-        if Some(tree.kind(node)) == design_kind {
-            eng.collect_design_entries(node, &mut top_design);
-            continue;
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let node = if tree.kind(d.node) == k.item {
+                tree.children(d.node)
+                    .into_iter()
+                    .find(|&c| tree.node(c).flags & FLAG_TRIVIA == 0)
+                    .unwrap_or(d.node)
+            } else {
+                d.node
+            };
+            #[cfg(feature = "autoparser-shadow-diff")]
+            let hw_tag = if Some(tree.kind(node)) == store_kind {
+                format!("Store({node})")
+            } else if Some(tree.kind(node)) == design_kind {
+                format!("Design({node})")
+            } else {
+                let public = p
+                    .rules
+                    .iter()
+                    .position(|r| r.name == "age-pub-node-item")
+                    .map(|i| ace_syntax_runtime::program::RULE_KIND_BASE + i as u32)
+                    .is_some_and(|pk| tree.kind(node) == pk);
+                if tree.kind(node) == item_kind || public {
+                    format!("Node({node},{public})")
+                } else {
+                    "Other".to_string()
+                }
+            };
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let ap = ace_frontend_autoparser::wave4::classify_component_top_item(
+                    &eng.wave4_kinds,
+                    tree,
+                    d.node,
+                );
+                let ap_tag = match ap {
+                    ace_frontend_autoparser::wave4::ComponentTopItem::Store(n) => {
+                        format!("Store({n})")
+                    }
+                    ace_frontend_autoparser::wave4::ComponentTopItem::Design(n) => {
+                        format!("Design({n})")
+                    }
+                    ace_frontend_autoparser::wave4::ComponentTopItem::Node { node: n, public } => {
+                        format!("Node({n},{public})")
+                    }
+                    ace_frontend_autoparser::wave4::ComponentTopItem::Other => "Other".to_string(),
+                };
+                ace_frontend_autoparser::shadow_diff::compare_wave4_kind_tag(
+                    "project_component_nodes",
+                    &hw_tag,
+                    &ap_tag,
+                )
+                .unwrap_or_else(|e| panic!("{e}"));
+            }
+            if Some(tree.kind(node)) == store_kind {
+                stores.push(eng.run_component_store_item(node));
+                continue;
+            }
+            if Some(tree.kind(node)) == design_kind {
+                eng.collect_design_entries(node, &mut top_design);
+                continue;
+            }
+            // PLAN-981（IF-981-REF）：`pub node Foo { .. }` 壳——可见性位进候选，
+            // 实体是它包裹的 node 声明。
+            let public = p
+                .rules
+                .iter()
+                .position(|r| r.name == "age-pub-node-item")
+                .map(|i| ace_syntax_runtime::program::RULE_KIND_BASE + i as u32)
+                .is_some_and(|pk| tree.kind(node) == pk);
+            // `pub node` 与本面 node 声明**同形**（head/name/body 字段一致），只是
+            // 多一个 `pub` 前缀，故直接投影该壳节点本身（不再找嵌套子节点）。
+            if tree.kind(node) != item_kind && !public {
+                continue;
+            }
+            out.push(eng.run_component_node_item(node, public, widget_lists));
         }
-        // PLAN-981（IF-981-REF）：`pub node Foo { .. }` 壳——可见性位进候选，
-        // 实体是它包裹的 node 声明。
-        let public = p
-            .rules
-            .iter()
-            .position(|r| r.name == "age-pub-node-item")
-            .map(|i| ace_syntax_runtime::program::RULE_KIND_BASE + i as u32)
-            .is_some_and(|pk| tree.kind(node) == pk);
-        // `pub node` 与本面 node 声明**同形**（head/name/body 字段一致），只是
-        // 多一个 `pub` 前缀，故直接投影该壳节点本身（不再找嵌套子节点）。
-        if tree.kind(node) != item_kind && !public {
-            continue;
-        }
-        out.push(eng.run_component_node_item(node, public, widget_lists));
     }
     if let Some(first) = eng.cx.first_diag() {
         return Err(vec![first]);
@@ -5091,18 +5246,47 @@ pub(crate) fn project_component_stores(
     };
     let mut eng = Engine::new(p, k, tree, snap, profile, false, false, true);
     let mut out = Vec::new();
-    for d in &tree.decls {
-        let node = if tree.kind(d.node) == k.item {
-            tree.children(d.node)
-                .into_iter()
-                .find(|&c| tree.node(c).flags & FLAG_TRIVIA == 0)
-                .unwrap_or(d.node)
-        } else {
-            d.node
-        };
-        if tree.kind(node) == store_kind {
-            out.push(eng.run_component_store_item(node));
+    let store_nodes: Vec<u32> = {
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            ace_frontend_autoparser::wave4::collect_component_store_nodes(&eng.wave4_kinds, tree)
         }
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let mut hw = Vec::new();
+            for d in &tree.decls {
+                let node = if tree.kind(d.node) == k.item {
+                    tree.children(d.node)
+                        .into_iter()
+                        .find(|&c| tree.node(c).flags & FLAG_TRIVIA == 0)
+                        .unwrap_or(d.node)
+                } else {
+                    d.node
+                };
+                if tree.kind(node) == store_kind {
+                    hw.push(node);
+                }
+            }
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let ap = ace_frontend_autoparser::wave4::collect_component_store_nodes(
+                    &eng.wave4_kinds,
+                    tree,
+                );
+                ace_frontend_autoparser::shadow_diff::compare_wave4_u32_vec(
+                    "project_component_stores",
+                    &hw,
+                    &ap,
+                )
+                .unwrap_or_else(|e| panic!("{e}"));
+                ap
+            }
+            #[cfg(not(feature = "autoparser-shadow-diff"))]
+            hw
+        }
+    };
+    for node in store_nodes {
+        out.push(eng.run_component_store_item(node));
     }
     if let Some(first) = eng.cx.first_diag() {
         return Err(vec![first]);
@@ -5135,55 +5319,143 @@ pub(crate) fn project_config_document(
             })
         }
     };
+    let slot_kind = config_rule_kind(p, "cfg-document-slot");
     let mut eng = Engine::new(p, k, tree, snap, profile, false, false, false);
     let mut lines = Vec::new();
     for d in &tree.decls {
-        let node = if tree.kind(d.node) == k.item {
-            tree.children(d.node)
-                .into_iter()
-                .find(|&c| tree.node(c).flags & FLAG_TRIVIA == 0)
-                .unwrap_or(d.node)
-        } else {
-            d.node
+        let doc_node = {
+            #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+            {
+                ace_frontend_autoparser::wave4::unwrap_cfg_top_item(
+                    &eng.wave4_kinds,
+                    tree,
+                    d.node,
+                )
+            }
+            #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+            {
+                let mut node = if tree.kind(d.node) == k.item {
+                    tree.children(d.node)
+                        .into_iter()
+                        .find(|&c| tree.node(c).flags & FLAG_TRIVIA == 0)
+                        .unwrap_or(d.node)
+                } else {
+                    d.node
+                };
+                if slot_kind == Some(tree.kind(node)) {
+                    node = tree
+                        .children(node)
+                        .into_iter()
+                        .find(|&c| tree.node(c).flags & FLAG_TRIVIA == 0)
+                        .unwrap_or(node);
+                }
+                let hw = if tree.kind(node) == item_kind {
+                    Some(node)
+                } else {
+                    None
+                };
+                #[cfg(feature = "autoparser-shadow-diff")]
+                {
+                    let ap = ace_frontend_autoparser::wave4::unwrap_cfg_top_item(
+                        &eng.wave4_kinds,
+                        tree,
+                        d.node,
+                    );
+                    assert_eq!(
+                        hw, ap,
+                        "shadow-diff mismatch [wave4/unwrap_cfg_top_item]: hw={hw:?} ap={ap:?}"
+                    );
+                    ap
+                }
+                #[cfg(not(feature = "autoparser-shadow-diff"))]
+                hw
+            }
         };
-        if tree.kind(node) != item_kind {
+        let Some(node) = doc_node else {
             continue;
-        }
+        };
         lines.extend(eng.run_cfg_document_item(node));
     }
     // 文档行是严格面：任何 CST 错误都具名拒绝（保原 span），空结果更不能
     // 当成"空文档成功"——否则坏邻例会被静默吞成零行。
     // 具名拒绝要带**有用的位置**：通用"trailing unparsed tokens"（0..0）只是
     // 恢复兜底，若有带真实 span 的槽位/构造级诊断则优先用它（坏邻例仍保原源）。
-    let surfaced = tree
-        .diags
-        .iter()
-        .find(|d| d.end > d.start)
-        .or_else(|| tree.diags.first());
-    if let Some(d) = surfaced {
-        return Err(vec![Diagnostic::new(
-            Stage::Text,
-            "source.syntax",
-            d.message.clone(),
-            Span {
-                start: d.start as usize,
-                end: d.end as usize,
-            },
-        )]);
+    let surfaced_diag: Option<Diagnostic> = {
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            ace_frontend_autoparser::wave4::extract_config_surfaced_diag(tree)
+        }
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let hw = tree
+                .diags
+                .iter()
+                .find(|d| d.end > d.start)
+                .or_else(|| tree.diags.first())
+                .map(|d| {
+                    Diagnostic::new(
+                        Stage::Text,
+                        "source.syntax",
+                        d.message.clone(),
+                        Span {
+                            start: d.start as usize,
+                            end: d.end as usize,
+                        },
+                    )
+                });
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let ap = ace_frontend_autoparser::wave4::extract_config_surfaced_diag(tree);
+                ace_frontend_autoparser::shadow_diff::compare_wave4_diag_opt(
+                    "config_surfaced_diag",
+                    hw.as_ref(),
+                    ap.as_ref(),
+                )
+                .unwrap_or_else(|e| panic!("{e}"));
+                ap
+            }
+            #[cfg(not(feature = "autoparser-shadow-diff"))]
+            hw
+        }
+    };
+    if let Some(d) = surfaced_diag {
+        return Err(vec![d]);
     }
     if let Some(first) = eng.cx.first_diag() {
         return Err(vec![first]);
     }
     if lines.is_empty() {
-        return Err(vec![Diagnostic::new(
-            Stage::Text,
-            "source.config-document/structure",
-            "the document produced no document line (expected `key: value`, a node, or a var/if/for line)",
-            Span {
-                start: 0,
-                end: snap.len() as usize,
-            },
-        )]);
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            return Err(vec![
+                ace_frontend_autoparser::wave4::empty_config_document_diag(snap),
+            ]);
+        }
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let hw = Diagnostic::new(
+                Stage::Text,
+                "source.config-document/structure",
+                "the document produced no document line (expected `key: value`, a node, or a var/if/for line)",
+                Span {
+                    start: 0,
+                    end: snap.len() as usize,
+                },
+            );
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let ap = ace_frontend_autoparser::wave4::empty_config_document_diag(snap);
+                ace_frontend_autoparser::shadow_diff::compare_wave4_diag_opt(
+                    "empty_config_document_diag",
+                    Some(&hw),
+                    Some(&ap),
+                )
+                .unwrap_or_else(|e| panic!("{e}"));
+                return Err(vec![ap]);
+            }
+            #[cfg(not(feature = "autoparser-shadow-diff"))]
+            return Err(vec![hw]);
+        }
     }
     Ok(ConfigDocumentSyntax {
         lines,
@@ -5238,34 +5510,98 @@ impl<'a> Engine<'a> {
     /// 一行文档：`cfg-line` 的派发子节点决定形态。
     fn run_cfg_line(&mut self, node: u32) -> Vec<crate::source::config_document::ConfigLine> {
         use crate::source::config_document::ConfigLine;
-        let pair_k = self.cfg_kind("cfg-pair");
-        let node_k = self.cfg_kind("cfg-node");
-        let var_k = self.cfg_kind("cfg-var");
-        let if_k = self.cfg_kind("cfg-if");
-        let for_k = self.cfg_kind("cfg-for");
-        let json_k = self.cfg_kind("cfg-json-document");
-        for c in self.cx.children(node) {
-            let kind = self.cx.tree.kind(c);
-            if Some(kind) == pair_k {
-                return vec![ConfigLine::Pair(self.run_cfg_pair(c))];
-            }
-            if Some(kind) == node_k {
-                return vec![ConfigLine::Node(self.run_cfg_node(c))];
-            }
-            if Some(kind) == var_k {
-                return vec![ConfigLine::Var(self.run_cfg_var(c))];
-            }
-            if Some(kind) == if_k {
-                return vec![ConfigLine::If(self.run_cfg_if(c))];
-            }
-            if Some(kind) == for_k {
-                return vec![ConfigLine::For(self.run_cfg_for(c))];
-            }
-            if Some(kind) == json_k {
-                return self.run_cfg_json_document(c);
-            }
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            return match ace_frontend_autoparser::wave4::classify_cfg_line(
+                &self.wave4_kinds,
+                self.cx.tree,
+                node,
+            ) {
+                Some((ace_frontend_autoparser::wave4::CfgLineKind::Pair, c)) => {
+                    vec![ConfigLine::Pair(self.run_cfg_pair(c))]
+                }
+                Some((ace_frontend_autoparser::wave4::CfgLineKind::Node, c)) => {
+                    vec![ConfigLine::Node(self.run_cfg_node(c))]
+                }
+                Some((ace_frontend_autoparser::wave4::CfgLineKind::Var, c)) => {
+                    vec![ConfigLine::Var(self.run_cfg_var(c))]
+                }
+                Some((ace_frontend_autoparser::wave4::CfgLineKind::If, c)) => {
+                    vec![ConfigLine::If(self.run_cfg_if(c))]
+                }
+                Some((ace_frontend_autoparser::wave4::CfgLineKind::For, c)) => {
+                    vec![ConfigLine::For(self.run_cfg_for(c))]
+                }
+                Some((ace_frontend_autoparser::wave4::CfgLineKind::JsonDocument, c)) => {
+                    self.run_cfg_json_document(c)
+                }
+                Some((ace_frontend_autoparser::wave4::CfgLineKind::Unknown, _)) | None => Vec::new(),
+            };
         }
-        Vec::new()
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let pair_k = self.cfg_kind("cfg-pair");
+            let node_k = self.cfg_kind("cfg-node");
+            let var_k = self.cfg_kind("cfg-var");
+            let if_k = self.cfg_kind("cfg-if");
+            let for_k = self.cfg_kind("cfg-for");
+            let json_k = self.cfg_kind("cfg-json-document");
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let hw_hit = self.cx.children(node).into_iter().find_map(|c| {
+                    let kind = self.cx.tree.kind(c);
+                    if Some(kind) == pair_k {
+                        Some(format!("Pair({c})"))
+                    } else if Some(kind) == node_k {
+                        Some(format!("Node({c})"))
+                    } else if Some(kind) == var_k {
+                        Some(format!("Var({c})"))
+                    } else if Some(kind) == if_k {
+                        Some(format!("If({c})"))
+                    } else if Some(kind) == for_k {
+                        Some(format!("For({c})"))
+                    } else if Some(kind) == json_k {
+                        Some(format!("JsonDocument({c})"))
+                    } else {
+                        None
+                    }
+                });
+                let ap_hit = ace_frontend_autoparser::wave4::classify_cfg_line(
+                    &self.wave4_kinds,
+                    self.cx.tree,
+                    node,
+                )
+                .map(|(k, c)| format!("{k:?}({c})"));
+                ace_frontend_autoparser::shadow_diff::compare_wave4_kind_tag(
+                    "run_cfg_line",
+                    hw_hit.as_deref().unwrap_or("None"),
+                    ap_hit.as_deref().unwrap_or("None"),
+                )
+                .unwrap_or_else(|e| panic!("{e}"));
+            }
+            for c in self.cx.children(node) {
+                let kind = self.cx.tree.kind(c);
+                if Some(kind) == pair_k {
+                    return vec![ConfigLine::Pair(self.run_cfg_pair(c))];
+                }
+                if Some(kind) == node_k {
+                    return vec![ConfigLine::Node(self.run_cfg_node(c))];
+                }
+                if Some(kind) == var_k {
+                    return vec![ConfigLine::Var(self.run_cfg_var(c))];
+                }
+                if Some(kind) == if_k {
+                    return vec![ConfigLine::If(self.run_cfg_if(c))];
+                }
+                if Some(kind) == for_k {
+                    return vec![ConfigLine::For(self.run_cfg_for(c))];
+                }
+                if Some(kind) == json_k {
+                    return self.run_cfg_json_document(c);
+                }
+            }
+            Vec::new()
+        }
     }
 
     /// JSON 形文档：每个条目 = 一个顶层 pair（键可为标识符或字符串字面量）。
@@ -5782,6 +6118,8 @@ impl<'a> Engine<'a> {
             wave2_kinds: ace_frontend_autoparser::Wave2Kinds::from_program(p),
             #[cfg(any(feature = "autoparser-frontend", feature = "autoparser-shadow-diff"))]
             wave3_kinds: ace_frontend_autoparser::Wave3Kinds::from_program(p),
+            #[cfg(any(feature = "autoparser-frontend", feature = "autoparser-shadow-diff"))]
+            wave4_kinds: ace_frontend_autoparser::Wave4Kinds::from_program(p),
         }
     }
 

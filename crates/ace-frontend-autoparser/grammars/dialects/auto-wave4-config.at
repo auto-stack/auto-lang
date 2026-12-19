@@ -1,0 +1,20 @@
+dialect(
+    version: 2,
+    grammar: "auto-source/config-document+auto-config",
+    profile: "auto",
+    overlay: true,
+    entry: "main",
+    default-type: "int",
+    implicit-var-on-assign: false
+) {
+    diag-rules {
+        diag(on-rule: "cfg-document-item", stage: "text", code: "wave4.cfg.document", message: "invalid configuration document")
+        diag(on-rule: "cfg-line", stage: "text", code: "wave4.cfg.line", message: "expected configuration document line")
+        diag(on-rule: "cfg-pair", stage: "text", code: "wave4.cfg.pair", message: "invalid `key: value` document pair")
+        diag(on-rule: "cfg-node", stage: "text", code: "wave4.cfg.node", message: "invalid configuration node")
+        diag(on-rule: "cfg-var", stage: "text", code: "wave4.cfg.var", message: "invalid `var` document line")
+        diag(on-rule: "cfg-if", stage: "text", code: "wave4.cfg.if", message: "invalid `if` document line")
+        diag(on-rule: "cfg-for", stage: "text", code: "wave4.cfg.for", message: "invalid `for` document line")
+        diag(on-rule: "cfg-json-document", stage: "text", code: "wave4.cfg.json", message: "invalid JSON-form configuration document")
+    }
+}

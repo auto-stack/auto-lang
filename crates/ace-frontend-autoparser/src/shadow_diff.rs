@@ -93,6 +93,62 @@ fn w3_mismatch(
     }
 }
 
+fn w4_mismatch(
+    context: &'static str,
+    field: &'static str,
+    handwritten: impl Into<String>,
+    autoparser: impl Into<String>,
+) -> ShadowDiffMismatch {
+    ShadowDiffMismatch {
+        wave: "wave4",
+        context,
+        field,
+        handwritten: handwritten.into(),
+        autoparser: autoparser.into(),
+    }
+}
+
+pub fn compare_wave4_u32_vec(
+    context: &'static str,
+    hw: &[u32],
+    ap: &[u32],
+) -> Result<(), ShadowDiffMismatch> {
+    if hw != ap {
+        return Err(w4_mismatch(
+            context,
+            "node_ids",
+            format!("{hw:?}"),
+            format!("{ap:?}"),
+        ));
+    }
+    Ok(())
+}
+
+pub fn compare_wave4_diag_opt(
+    context: &'static str,
+    hw: Option<&Diagnostic>,
+    ap: Option<&Diagnostic>,
+) -> Result<(), ShadowDiffMismatch> {
+    match compare_first_diag_quadruple(context, hw, ap) {
+        Ok(()) => Ok(()),
+        Err(mut m) => {
+            m.wave = "wave4";
+            Err(m)
+        }
+    }
+}
+
+pub fn compare_wave4_kind_tag(
+    context: &'static str,
+    hw: &str,
+    ap: &str,
+) -> Result<(), ShadowDiffMismatch> {
+    if hw != ap {
+        return Err(w4_mismatch(context, "kind_tag", hw, ap));
+    }
+    Ok(())
+}
+
 /// Strict fail-closed 4-tuple comparator for Wave 3 first diagnostics
 /// (`presence`, `stage`, `code`, `span.start`, `span.end`, `message`).
 pub fn compare_first_diag_quadruple(
@@ -1039,5 +1095,33 @@ mod tests {
                 .field,
             "diag.message"
         );
+    }
+
+    #[test]
+    fn wave4_comparators_detect_every_tamper() {
+        assert!(compare_wave4_u32_vec("nodes", &[1, 2], &[1, 2]).is_ok());
+        assert_eq!(
+            compare_wave4_u32_vec("nodes", &[1, 2], &[1, 3])
+                .unwrap_err()
+                .field,
+            "node_ids"
+        );
+        assert!(compare_wave4_kind_tag("tag", "Store(4)", "Store(4)").is_ok());
+        assert_eq!(
+            compare_wave4_kind_tag("tag", "Store(4)", "Other")
+                .unwrap_err()
+                .field,
+            "kind_tag"
+        );
+        let d = Diagnostic::new(
+            ace_source_ast::diag::Stage::Text,
+            "source.config-document/structure",
+            "empty",
+            Span { start: 0, end: 0 },
+        );
+        assert!(compare_wave4_diag_opt("cfg", Some(&d), Some(&d)).is_ok());
+        let err = compare_wave4_diag_opt("cfg", Some(&d), None).unwrap_err();
+        assert_eq!(err.wave, "wave4");
+        assert_eq!(err.field, "diag.presence");
     }
 }

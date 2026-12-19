@@ -231,6 +231,8 @@ mod plan018_wave1_decls;
 mod plan018_wave2_stmts_exprs;
 #[path = "cases/plan018_wave3_diags.rs"]
 mod plan018_wave3_diags;
+#[path = "cases/plan018_wave4_overlays.rs"]
+mod plan018_wave4_overlays;
 #[path = "cases/source_alias_963.rs"]
 mod source_alias_963;
 #[path = "cases/source_cst_927.rs"]

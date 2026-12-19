@@ -1,0 +1,13 @@
+// auto-age — AGE H0 domain Grammar Overlay registered with `auto-source` (PLAN-018 T-04).
+// Anchors the AGE H0 overlay extension contract alongside frozen `AgeH0` in `auto-source.at`
+// without altering any frozen profile GrammarId.
+grammar(name: "auto-age", revision: 1, extends: "auto-source") {
+    contextual {
+        name(age-overlay-marker) { spelling: "age_overlay", token: "ident", role: "age overlay marker" }
+    }
+    rules {
+        age-overlay-meta {
+            name(of: "age-overlay-marker", field: "marker")
+        }
+    }
+}

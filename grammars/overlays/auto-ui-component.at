@@ -1,0 +1,13 @@
+// auto-ui-component — AGE UI Component/Store Grammar Overlay registered with `auto-source` (PLAN-018 T-04).
+// Anchors the UI Component/Store overlay extension contract alongside frozen `AgeComponent`
+// and `AgePackage` in `auto-source.at` without altering any frozen profile GrammarId.
+grammar(name: "auto-ui-component", revision: 1, extends: "auto-source") {
+    contextual {
+        name(ui-overlay-marker) { spelling: "ui_overlay", token: "ident", role: "ui component overlay marker" }
+    }
+    rules {
+        ui-component-overlay-meta {
+            name(of: "ui-overlay-marker", field: "marker")
+        }
+    }
+}

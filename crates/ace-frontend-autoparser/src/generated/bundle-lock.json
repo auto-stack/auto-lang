@@ -25,6 +25,30 @@
       "out": "wave3_diags.rs",
       "source_hash": "0d4753190258236ae1423dcda8c80152203f5447d2275d40af0e861be8a570ec",
       "bytes": 7173
+    },
+    {
+      "name": "wave4_age",
+      "lang": "rust",
+      "mode": "host-crate-diag-rules",
+      "out": "wave4_age.rs",
+      "source_hash": "19552452014bf936e9298f24c7c7c91ddf965f061727007e73af68f3f91fbedf",
+      "bytes": 6330
+    },
+    {
+      "name": "wave4_config",
+      "lang": "rust",
+      "mode": "host-crate-diag-rules",
+      "out": "wave4_config.rs",
+      "source_hash": "2360bafa78c31ba47bd1ce377fae7ab0da218a2112289ce77d576df68b2386c9",
+      "bytes": 7214
+    },
+    {
+      "name": "wave4_ui_component",
+      "lang": "rust",
+      "mode": "host-crate-diag-rules",
+      "out": "wave4_ui_component.rs",
+      "source_hash": "7035e6c93d97d86730bcf900b1fb49cf003e031512505de5ad1873940f9dc661",
+      "bytes": 6848
     }
   ]
 }

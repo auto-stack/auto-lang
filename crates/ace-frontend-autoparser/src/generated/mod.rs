@@ -7,3 +7,9 @@ pub mod wave0_pilot;
 pub mod wave1_decls;
 #[path = "wave3_diags.rs"]
 pub mod wave3_diags;
+#[path = "wave4_age.rs"]
+pub mod wave4_age;
+#[path = "wave4_config.rs"]
+pub mod wave4_config;
+#[path = "wave4_ui_component.rs"]
+pub mod wave4_ui_component;
