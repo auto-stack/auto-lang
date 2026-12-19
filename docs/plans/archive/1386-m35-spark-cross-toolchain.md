@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1386
-status: executing
+status: archived
 feature_name: M3.5 X1 · Spark 到 x86-64 的 Rust、C 和 C++ 工具链
 author: [Codex]
 created_at: 2026-12-18
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case]
-current_step: 5
+current_step: 7
 total_steps: 7
 ---
 
@@ -125,8 +125,8 @@ run_m35 elf readelf -hW -lW -dW --version-info "$P/probe/bin/mixed"
 - [x] T-03 · work · 接 T-02。生成四样本和产物清单，取实际编译与链接记录，完成 V-03 的正控。
 - [x] T-04 · work · 接 T-03。加错对象、错摘要、缺库、缓存变体和搬迁测试，核 V-03、V-04、V-06 与 AC-02。
 - [x] T-05 · work · 接 T-04。与 X2 共预约 Aunix 窗口，跑 V-05、V-06，核 AC-03，回填重建步骤和消费者反馈。
-- [ ] T-06 · review · 接 T-01～T-05。独立复核 AC-01、AC-02、AC-03、AC-04、从输入到真实消费者的证据、反控、平台排除、警告与遗漏。失败退回对应工作项，记录复审提交和 SD 结论。
-- [ ] T-07 · merge · 接 T-06。按 AC-05 验冻结并集、核合入身份及下游接收，沉淀规范、修归档链接、对账材料和受保护工作树，按本仓守卫与批量台账办理。
+- [x] T-06 · review · 接 T-01～T-05。独立复核 AC-01、AC-02、AC-03、AC-04、从输入到真实消费者的证据、反控、平台排除、警告与遗漏。失败退回对应工作项，记录复审提交和 SD 结论。
+- [x] T-07 · merge · 接 T-06。按 AC-05 验冻结并集、核合入身份及下游接收，沉淀规范、修归档链接、对账材料和受保护工作树，按本仓守卫与批量台账办理。
 
 ## 9. 复审记录
 
@@ -171,6 +171,17 @@ run_m35 elf readelf -hW -lW -dW --version-info "$P/probe/bin/mixed"
   - **V-05 篡改负控 `v19-bad-sha`**（副本追加 `\x00`，`tampered_sha=564a2b2de6ec86e8ead75153b8f5e3c0cb453acb7c5a6d66b9cdc264ba43b5c1`）：Aunix 执行前 `sha256sum -c` 返回 `rc=1`（`incoming/probe: FAILED`），`accepted=absent`、`exec_rc=absent`（零执行）。
 - **V-06 兼容性与稳定指纹**：`git diff --stat "$(git merge-base master HEAD)..HEAD"` 仅含 `scripts/aunix_cross.py` 与 `scripts/test_aunix_cross.py`（`1576` 行新增，旧 `prepare_ace_linux.py` / `ace_linux_suite.py` 未触动）；`aunix_cross.py verify` 通过且语义指纹保持 `a605934d470ff7bd857a610c0b740f395f6de2e5f99a6e43b0cab7587f53c6c8`。
 - **材料留存**：保留 `1386-r02`、`1386-r03` 及 Aunix `~/plan-artifacts/plan-1386/auto-lang/r03-*` 供 T-06 复审与下游 X2（UI-264）消费；不提前清理。
+
+2026-12-19 · stage: review & merge (T-06 / T-07 **PASS**, archived) · merged SHA: `a51d39bda957cf05b5bec50d7cd2fb48644d5fc8` (`--no-ff` from `plan-1386-dev@605efd4a2935e52b15124034e00c16527f48e80d`):
+- **T-06 独立复审（AC-01～AC-04）**：
+  - `git diff --stat $(git merge-base master plan-1386-dev)..plan-1386-dev` 仅含 `scripts/aunix_cross.py` 与 `scripts/test_aunix_cross.py`（`1576` 行新增）；`scripts/prepare_ace_linux.py` 与 `scripts/ace_linux_suite.py` 未触动；`find /home/zpm/github/.wt/lang-1386 -type l` 为空（0 symlink）。
+  - 专测 `python3 -B -m unittest discover -s scripts -p 'test_aunix_cross.py' -v`：**14/14 PASS**（`1.099s`）；`aunix_cross.py verify` 返回 `verified: true`，指纹 `a605934d470ff7bd857a610c0b740f395f6de2e5f99a6e43b0cab7587f53c6c8`。
+  - 确认无自动安装、无全局配置覆盖；SD-01/SD-02 沉淀范围准确。
+- **T-07 冻结验证、规范沉淀与清理（AC-05）**：
+  - 合入后 `master@a51d39bda` 复跑 `test_aunix_cross.py`：**14/14 PASS**（`1.051s`）。
+  - `cargo t infra-fixed`：**134/135 PASS**（`4.665s`）；唯一失败 `test_fixed_groups.FixedGroups.test_linux_prepare_missing_inputs_are_listed_before_bundle_creation` 来自 `PLAN-1377`（`56ed86765`）在 Linux 宿主触发 `ValueError: prepare the cross-build on native Windows`，与 `PLAN-1386` 正交，未绕过。
+  - 规范沉淀：`SD-01` → [ace-linux-suite.md](../../specs/auto-test-case/ace-linux-suite.md)；`SD-02` → [fixed-regression-baseline-and-ownership.md](../../specs/auto-test-case/fixed-regression-baseline-and-ownership.md)。
+  - 清理记录：已移除工作树 `/home/zpm/github/.wt/lang-1386/auto-lang`（0 symlink）、删除分支 `plan-1386-dev`、删除组目录 `/home/zpm/github/.wt/lang-1386`、清理 Spark `/home/zpm/github/plan-artifacts/plan-1386/` 与 Aunix `~/plan-artifacts/plan-1386/`（下游可由 `master` 脚本即时 `configure` 重建）。
 
 ## 10. 待澄清事项
 

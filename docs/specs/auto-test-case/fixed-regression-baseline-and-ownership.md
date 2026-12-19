@@ -98,3 +98,12 @@
 - **同版热测守恒比较**：对比同版 `--run-prepared` 多次运行时，须同时核对 `config_sha256` 一致性与全部选中 `(binary, test)` 全集摘要一致；在副本中缺项（如 `175` vs `174`）或篡改 `config_sha256` 时须在合并统计前拒绝，不得按部分集合折算对比成绩。
 - **环境负载必录**：每次独占计量必须同期留档 `Cargo.lock` SHA-256、`RUSTC_WRAPPER`、`rustc -vV`、`uptime` 负载、`free -b`、`df -k` 与 `nvidia-smi` 状态，并注明 `/usr/bin/time -v` 为单进程最大驻留集峰值。
 - **十号批量回归边界**：虽然 `PLAN-1380` 为 10 的倍数计划（1380），依据 2026-11-14 用户裁定及 `PLAN-1379`/`1381` 约定，完整 `cargo t all`（含 Windows 全部组）只在 Windows 主检出单实例按既有覆盖提交错峰执行，不在 Spark 上用 `ace-syntax` 或 Spark 显式小组替代 Windows 批量回归；Spark 本机重测仅在新增固定组或改动工作区默认并发后触发。
+
+## Spark 交叉构建宿主与目标执行拆分（PLAN-1386 SD-02，2026-12-19）
+
+- **三段环境隔离**：使用 `scripts/aunix_cross.py` 时，宿主 `build.rs`/过程宏运行于 ARM64（`aarch64-unknown-linux-gnu`），
+  目标编译/归档显式绑定 `x86_64-unknown-linux-gnu` 并经 `LC_ALL=C readelf` 校验 ELF64、`EM_X86_64` 与 GNU `ar` 成员架构，
+  实际执行仅在 Aunix x86-64 普通用户经 `sha256sum -c` 后进行（Spark 不运行目标 ELF）。
+- **语义指纹与兼容边界**：`toolchain.json` 仅存数据并拒绝未知版本/可执行命令串；重定位到新目录生成时语义指纹保持不变。
+  `cargo t all` 与 Windows 批量回归仍留在 Windows 主检出单实例口径；新增的 `scripts/tests/test_fixed_groups.py` Windows 专属准备用例
+  （如 `PLAN-1377` `test_linux_prepare_missing_inputs_are_listed_before_bundle_creation`）在 Spark Linux 上会触发平台拒绝（不充 `PLAN-1386` 失败）。

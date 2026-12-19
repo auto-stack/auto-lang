@@ -192,3 +192,12 @@ Spark 原生固定组走独立的 `prepare_plan` 宿主绑定与 `verify_native_
 - **适用边界。** 本节的成本与判定只属于该 x86-64 Aunix、musl、控制台样本；不是 GUI、跨主机、
   跨架构或发布 SLA 的数字。GUI 直接 AC 的入口与阻断见
   [语言源原生车道](../auto-ac/language-native-lane.md)；Spark ARM64 的未验列交本案 §9 与 S3e。
+
+## Spark 到 x86-64 独立交叉工具链边界（PLAN-1386 SD-01，2026-12-19）
+
+- `scripts/aunix_cross.py` 提供面向 DGX Spark（`aarch64-unknown-linux-gnu`）的独立 GNU 交叉工具链模块
+  （`configure` / `verify` / `probe` / `target_env` / `merge_env` / `verify_x86_64_elf` / `verify_x86_64_archive`），
+  默认目标 `x86_64-unknown-linux-gnu`（`zig cc -target x86_64-linux-gnu.2.42`），用于 Rust、C、C++ 与混合静态库探针
+  及 UI 下游交叉构建复用（`UI-264`/`UI-265`/`UI-266`）。
+- 与 `scripts/prepare_ace_linux.py`、`scripts/ace_linux_suite.py`（`x86_64-unknown-linux-musl` 完整语言包与 `cargo t ace-linux`）
+  严格分离：`aunix_cross.py` 不修改旧包入口，其小样本探针结果**不能**替代完整 Linux 语言回归或正式 `ace-linux` 专组签收。
