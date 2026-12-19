@@ -121,3 +121,8 @@ libc = { version = "0.2", default-features = false }
 [[test]]
 name = "linux_async"
 path = "tests/linux_async.rs"
+
+[[test]]
+name = "plan1405_callbacks"
+path = "tests/plan1405_callbacks.rs"
+required-features = ["test-toolchain"]
