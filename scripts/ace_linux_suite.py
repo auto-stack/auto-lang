@@ -55,8 +55,12 @@ def check_platform():
             or any(os.environ.get(name) for name in ('WSL_INTEROP', 'WSL_DISTRO_NAME'))
             or Path('/proc/sys/fs/binfmt_misc/WSLInterop').exists()):
         raise ValueError('ace-linux requires native Linux x86-64; WSL is unsupported')
-    return {'system': host.system, 'architecture': host.machine, 'kernel': host.release,
-            'os_release': Path('/etc/os-release').read_text(encoding='utf-8')}
+    identity = {'system': host.system, 'architecture': host.machine, 'kernel': host.release,
+                'os_release': Path('/etc/os-release').read_text(encoding='utf-8')}
+    current = Path('/run/current-system')
+    if current.exists():
+        identity['generation'] = str(current.resolve(strict=True))
+    return identity
 
 
 def sha256(path):
@@ -80,13 +84,71 @@ def local_path(path):
     return path
 
 
+def _unique_fields(pairs):
+    obj = {}
+    for name, value in pairs:
+        if name in obj:
+            raise ValueError(f'duplicate JSON field {name!r}')
+        obj[name] = value
+    return obj
+
+
+def _read_document(path):
+    document = json.loads(path.read_text(encoding='utf-8'), object_pairs_hook=_unique_fields)
+    if not isinstance(document, dict):
+        raise ValueError(f'expected JSON object in {path.name}')
+    return document
+
+
+def _relative_parts(name):
+    if (not isinstance(name, str) or '\\' in name or ':' in name or '\0' in name
+            or any(part in ('', '.', '..') for part in name.split('/'))):
+        raise ValueError(f'invalid bundle file path: {name!r}')
+    return name.split('/')
+
+
+def _check_linux_c_contract(descriptor):
+    manual = json.loads(base64.b64decode(descriptor['manifest_b64'], validate=True),
+                        object_pairs_hook=_unique_fields)
+    header = base64.b64decode(descriptor['source_b64'], validate=True).decode('utf-8')
+    if (manual.get('provider') != descriptor['provider']
+            or manual.get('target') != 'x86_64-unknown-linux-gnu'
+            or manual.get('callconv') != 'sysv64'
+            or not re.search(r'^// auto-ffi-c provider parity1093_c/\d+ target=x86_64-unknown-linux-gnu\s*$',
+                             header, re.M)):
+        raise ValueError('C provider header and manifest must agree on Linux x86-64 SysV')
+
+
+def _check_provider(bundle, files, provider):
+    shared = {'py': 'out/libpy_bridge.so', 'f0_text': 'out/libf0_text_provider.so',
+              'parity1093_c': 'libparity1093_c.so'}
+    if provider not in shared:
+        raise ValueError(f'unsupported Linux provider: {provider!r}')
+    root = f'providers/{provider}/'
+    descriptor = root + provider + '.descriptor.json'
+    library = root + shared[provider]
+    required = [AV_WORKER_GNU_BINARY, descriptor, library]
+    if provider != 'py':
+        required.append(library.removesuffix('.so') + '.a')
+    for path in required:
+        if path not in files:
+            raise ValueError(f'PREPARATION_REQUIRED: missing provider artifact {path}')
+    identity = _read_document(bundle / descriptor)
+    if (identity.get('provider') != provider or identity.get('dll') != Path(library).name
+            or identity.get('artifact_sha256') != files[library]):
+        raise ValueError(f'PREPARATION_REQUIRED: provider identity mismatch for {provider}')
+
+
 def check_elf(path, *, relocatable=False, static=True):
     with path.open('rb') as stream:
         header = stream.read(64)
         if len(header) != 64 or header[:7] != b'\x7fELF\x02\x01\x01':
             raise ValueError(f'not a little-endian ELF64 artifact: {path.name}')
         kind, machine = struct.unpack_from('<HH', header, 16)
-        if machine != 62 or kind not in ({1} if relocatable else {2, 3}):
+        allowed = {1} if relocatable else {2, 3}
+        if path.suffix == '.so':
+            allowed = {3}
+        if machine != 62 or kind not in allowed:
             raise ValueError(f'wrong ELF x86-64 type/machine: {path.name}')
         if not relocatable and static:
             offset = struct.unpack_from('<Q', header, 32)[0]
@@ -99,11 +161,126 @@ def check_elf(path, *, relocatable=False, static=True):
                     raise ValueError(f'ELF requires a dynamic interpreter: {path.name}')
 
 
+def check_gnu_elf(path):
+    """Inspect the language GNU 2.38 ABI from loadable segments, even without section headers."""
+    import mmap
+
+    check_elf(path, static=False)
+    worker = path.name == AV_WORKER_GNU_BINARY
+    if not worker and path.suffix != '.so':
+        raise ValueError(f'unknown GNU artifact: {path.name}')
+
+    def require(condition, message):
+        if not condition:
+            raise ValueError(f'GNU ELF {path.name}: {message}')
+
+    # The worker includes debug symbols. Map only the pages the loader inspects.
+    with path.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        entry, phoff = struct.unpack_from('<QQ', data, 24)
+        size, count = struct.unpack_from('<HH', data, 54)
+        require(size == 56 and 0 < count and 64 <= phoff and phoff + count * size <= len(data),
+                'invalid program headers')
+        loads, dynamic, interp = [], None, None
+        for pos in range(phoff, phoff + count * size, size):
+            kind, flags, off, addr, _, length, mem, _ = struct.unpack_from('<II6Q', data, pos)
+            require(off + length <= len(data), 'truncated segment')
+            if kind == 1:  # PT_LOAD
+                require(length <= mem, 'invalid load size')
+                loads.append((addr, off, length, flags))
+            elif kind == 2:  # PT_DYNAMIC
+                require(dynamic is None and length and length % 16 == 0, 'invalid dynamic table')
+                dynamic = (addr, off, length)
+            elif kind == 3:  # PT_INTERP
+                loader = b'/lib64/ld-linux-x86-64.so.2\0'
+                require(worker and interp is None and length == len(loader)
+                        and data[off:off + length] == loader, 'unexpected interpreter')
+                interp = loader[:-1].decode('ascii')
+        require(not worker or interp, 'missing interpreter')
+        require(not worker or entry and any(a <= entry < a + n and f & 1 for a, _, n, f in loads),
+                'invalid worker entry point')
+
+        def mapped(address, length):
+            offsets = [o + address - a for a, o, n, _ in loads if a <= address and address + length <= a + n]
+            require(len(offsets) == 1, 'unmapped or ambiguous dynamic data')
+            return offsets[0]
+
+        require(dynamic, 'missing dynamic table')
+        addr, off, length = dynamic
+        require(mapped(addr, length) == off, 'invalid dynamic table mapping')
+        needed_offsets, tags = [], {}
+        verneed, verneednum = 0x6ffffffe, 0x6fffffff
+        for pos in range(off, off + length, 16):
+            tag, value = struct.unpack_from('<QQ', data, pos)
+            if tag == 0:
+                break
+            if tag == 1:  # DT_NEEDED
+                needed_offsets.append(value)
+            if tag in (5, 10, verneed, verneednum):
+                require(tag not in tags, 'duplicate dynamic tag')
+                tags[tag] = value
+            require(tag not in (15, 29), 'unexpected RPATH or RUNPATH')
+        else:
+            raise ValueError(f'GNU ELF {path.name}: unterminated dynamic table')
+        require(len(tags) == 4, 'missing string or version table')
+        start = mapped(tags[5], tags[10])  # DT_STRTAB and DT_STRSZ
+
+        def string(index):
+            require(index < tags[10], 'invalid string offset')
+            end = data.find(b'\0', start + index, start + tags[10])
+            require(end > start + index, 'empty or unterminated string')
+            return data[start + index:end].decode('ascii')
+
+        needed = [string(index) for index in needed_offsets]
+        allowed = {'libc.so.6', 'ld-linux-x86-64.so.2'}
+        require(len(needed) == len(set(needed)) and 'libc.so.6' in needed
+                and set(needed) <= allowed and (not worker or set(needed) == allowed),
+                f'unexpected DT_NEEDED {needed}')
+        # Walk Elf64_Verneed and Vernaux. Reading arbitrary GLIBC_* strings
+        # instead would include unrelated debug data and ignore table corruption.
+        base = tags[verneed]
+        require(tags[verneednum] == len(needed), 'wrong version dependency count')
+        versions, seen = set(), set()
+        for i in range(tags[verneednum]):
+            version, count, file, first, following = struct.unpack_from('<HHIII', data, mapped(base, 16))
+            library = string(file)
+            require(version == 1 and count and first >= 16 and library in needed and library not in seen,
+                    'invalid version dependency')
+            seen.add(library)
+            aux = base + first
+            for j in range(count):
+                name, step = struct.unpack_from('<II', data, mapped(aux, 16) + 8)
+                label = string(name)
+                require(re.fullmatch(r'GLIBC_[0-9]+\.[0-9]+(?:\.[0-9]+)?', label),
+                        f'unsupported version {label!r}')
+                number = tuple(map(int, label.removeprefix('GLIBC_').split('.')))
+                require(number <= (2, 38, 0), f'{label} exceeds GLIBC_2.38')
+                versions.add(label)
+                require(step == 0 if j == count - 1 else step >= 16, 'broken version chain')
+                aux += step
+            require(following == 0 if i == len(needed) - 1 else following >= 16, 'broken dependency chain')
+            base += following
+    return {'interpreter': interp, 'needed': needed, 'glibc_versions': sorted(versions)}
+
+
+def _check_python_abi():
+    import sys
+    import sysconfig
+
+    soabi = sysconfig.get_config_var('SOABI')
+    library = sysconfig.get_config_var('LDLIBRARY')
+    directory = sysconfig.get_config_var('LIBDIR')
+    if (sys.implementation.name != 'cpython' or sys.version_info[:2] != (3, 14)
+            or soabi != 'cpython-314-x86_64-linux-gnu' or library != 'libpython3.14.so'
+            or not directory or not (Path(directory) / library).is_file()):
+        raise ValueError(f'PREPARATION_REQUIRED: provider requires x86-64 CPython 3.14, '
+                         f'found SOABI={soabi!r} LDLIBRARY={library!r}')
+
+
 def admit_language_plan(bundle, manifest):
     plan_path = local_path(bundle / LANGUAGE_PLAN)
     if not plan_path.is_file():
         raise ValueError(f'PREPARATION_REQUIRED: missing {LANGUAGE_PLAN}')
-    plan = json.loads(plan_path.read_text(encoding='utf-8'))
+    plan = _read_document(plan_path)
     if plan.get('schema') != 'ace-linux-language-plan/1':
         raise ValueError('PREPARATION_REQUIRED: unsupported language plan schema')
     rows = plan.get('rows')
@@ -114,12 +291,26 @@ def admit_language_plan(bundle, manifest):
     actual_keys = [(r['case'], r['check'], r['backend']) for r in rows]
     if len(actual_keys) != len(set(actual_keys)):
         raise ValueError('PREPARATION_REQUIRED: duplicate cell in language corpus plan')
-    missing = [key for key in expected_keys if key not in set(actual_keys)]
-    extra = [key for key in actual_keys if key not in set(expected_keys)]
+    if len(expected_keys) != len(set(expected_keys)):
+        raise ValueError('PREPARATION_REQUIRED: duplicate expected cell in language corpus plan')
+    missing = set(expected_keys) - set(actual_keys)
+    extra = set(actual_keys) - set(expected_keys)
     if missing or extra:
         raise ValueError(f'PREPARATION_REQUIRED: language corpus grid mismatch: missing={missing} extra={extra}')
+    if 'language_corpus' in manifest:
+        summary = manifest['language_corpus']
+        counts = {'selected_checks': len(rows),
+                  'active_checks': sum(r['state'] == 'RUN' for r in rows),
+                  'skipped_checks': sum(r['state'] == 'SKIP' for r in rows)}
+        if any(type(summary.get(k)) is not int or summary[k] != v for k, v in counts.items()):
+            raise ValueError('PREPARATION_REQUIRED: language corpus summary mismatch')
+    providers = set()
     files = manifest['files']
     for row in rows:
+        if (row['backend'] not in ('av', 'ac-direct', 'a2r')
+                or row['state'] not in ('RUN', 'SKIP')
+                or (row['state'] == 'SKIP') != (row.get('skip') is not None)):
+            raise ValueError('PREPARATION_REQUIRED: invalid language backend, state or skip reason')
         if hashlib.sha256(row['source_text'].encode('utf-8')).hexdigest() != row['source_sha256']:
             raise ValueError(f"PREPARATION_REQUIRED: source SHA-256 drift for {row['case']}/{row['check']}")
         project = row.get('project')
@@ -129,6 +320,8 @@ def admit_language_plan(bundle, manifest):
                 if hashlib.sha256(extra['text'].encode('utf-8')).hexdigest() != extra['sha256']:
                     raise ValueError(f"PREPARATION_REQUIRED: project file SHA-256 drift for {extra['path']}")
                 paths.append(extra['path'])
+            for path in paths:
+                _relative_parts(path)
             if len(set(paths)) != len(paths):
                 raise ValueError(f"PREPARATION_REQUIRED: duplicate project path for {row['case']}/{row['check']}")
         im = row.get('import_module')
@@ -142,6 +335,8 @@ def admit_language_plan(bundle, manifest):
         if row['state'] != 'RUN':
             continue
 
+        if row.get('foreign') is not None:
+            providers.add(row['foreign']['provider'])
         prepared = row.get('prepared') or {}
         if row['backend'] in ('ac-direct', 'a2r') and prepared.get('status') == 'ready':
             artifact = prepared.get('artifact')
@@ -150,6 +345,10 @@ def admit_language_plan(bundle, manifest):
             if files[artifact] != prepared.get('artifact_sha256'):
                 raise ValueError(f'PREPARATION_REQUIRED: artifact hash drift for {artifact}')
             check_elf(bundle / artifact, static=True)
+    for provider in providers:
+        _check_provider(bundle, files, provider)
+        if provider == 'parity1093_c' and manifest.get('tools', {}).get('host'):
+            _check_linux_c_contract(_read_document(bundle / 'providers/parity1093_c/parity1093_c.descriptor.json'))
     return plan
 
 
@@ -157,7 +356,7 @@ def admit_bundle(bundle, revision, manifest_sha256):
     manifest_path = local_path(bundle / 'manifest.json')
     if not manifest_path.is_file() or sha256(manifest_path) != manifest_sha256:
         raise ValueError('PREPARATION_REQUIRED: missing or changed Linux bundle manifest')
-    manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+    manifest = _read_document(manifest_path)
     if (manifest['schema'] not in SUPPORTED_SCHEMAS or manifest['revision'] != revision
             or manifest['target'] != TARGET or manifest['profile'] != 'debug/test'):
         raise ValueError('PREPARATION_REQUIRED: Linux bundle revision/ABI/profile mismatch')
@@ -182,27 +381,33 @@ def admit_bundle(bundle, revision, manifest_sha256):
         if name not in files:
             raise ValueError(f'PREPARATION_REQUIRED: missing manifest entry for {name}')
     for name, digest in files.items():
-        parts = Path(name).parts
-        if (name in ('.', '..') or '\\' in name or name.startswith('/')
-                or '..' in parts or (len(parts) > 1 and parts[0] not in ('stdlib', 'providers'))):
+        parts = _relative_parts(name)
+        if (name == 'manifest.json'
+                or (len(parts) > 1 and parts[0] not in ('stdlib', 'providers'))):
             raise ValueError(f'invalid bundle file path: {name}')
         path = local_path(bundle / name)
-        if not path.is_file() or sha256(path) != digest:
+        if not path.is_file() or path.stat().st_nlink != 1 or sha256(path) != digest:
             raise ValueError(f'PREPARATION_REQUIRED: missing or changed {name}')
     load_group(bundle / CONFIG)
     for name in tuple(runnable) + tuple(name for name in files if name.endswith('.elf')):
         path = bundle / name
         check_elf(path, static=name != 'elf-linker')
     check_elf(bundle / 'linux-text.o', relocatable=True)
-    if AV_WORKER_GNU_BINARY in files:
-        check_elf(bundle / AV_WORKER_GNU_BINARY, static=False)
     for name in files:
-        if name.endswith('.so'):
-            check_elf(bundle / name, static=False)
+        if name == AV_WORKER_GNU_BINARY or name.endswith('.so'):
+            if 'host' in manifest.get('tools', {}):
+                check_gnu_elf(bundle / name)
+            else:
+                check_elf(bundle / name, static=False)
     if has_lang and LANGUAGE_PLAN in files:
         admit_language_plan(bundle, manifest)
     if has_stdlib:
         admit_stdlib_plan(bundle, manifest)
+    for path in bundle.rglob('*'):
+        if path.is_symlink():
+            raise ValueError(f'unexpected bundle link: {path.name}')
+        if path != manifest_path and not path.is_dir() and path.relative_to(bundle).as_posix() not in files:
+            raise ValueError(f'unlisted bundle file: {path.name}')
     return manifest
 
 
@@ -228,9 +433,12 @@ def invoke(argv, cwd, env, timeout, *, input_bytes=None):
     return child.returncode, stdout, stderr, time.monotonic() - started
 
 
-def discover(bundle, work, env, manifest):
+def discover(bundle, work, env, manifest, output=None):
     code, stdout, stderr, elapsed = invoke(
         [bundle / 'ace-native-linux', '--list', '--format', 'terse'], work, env, 10)
+    if output is not None:
+        (output / 'discover.stdout').write_bytes(stdout)
+        (output / 'discover.stderr').write_bytes(stderr)
     if code or stderr:
         raise ValueError(f'Linux libtest discovery failed with exit {code}: {stderr!r}')
     rows = [line.removesuffix(': test') for line in stdout.decode('utf-8').splitlines()
@@ -329,6 +537,10 @@ def _check_diagnostic_oracle(expect_completion, obs_stage, obs_code, obs_message
     if want_code and obs_code != want_code:
         mismatches.append(f'code mismatch: expected {want_code!r}, actual {obs_code!r}')
     if isinstance(want_msg, dict):
+        if 'kind' in want_msg:
+            if want_msg['kind'] not in ('contains', 'exact') or not isinstance(want_msg.get('text'), str):
+                return [*mismatches, 'invalid message oracle']
+            want_msg = {want_msg['kind']: want_msg['text']}
         if 'exact' in want_msg and obs_message != want_msg['exact']:
             mismatches.append(f'message mismatch: expected exact {want_msg["exact"]!r}, actual {obs_message!r}')
         if 'contains' in want_msg and want_msg['contains'] not in (obs_message or ''):
@@ -523,10 +735,10 @@ def _gnu_runtime_env(env, *, preload_py=False):
     if py_libdir and os.path.isdir(py_libdir) and py_libdir not in lib_dirs:
         lib_dirs.append(py_libdir)
     run_env = dict(env)
-    if preload_py and py_libdir and py_ldlib:
-        so_path = str(Path(py_libdir) / py_ldlib)
-        if os.path.exists(so_path):
-            run_env['LD_PRELOAD'] = so_path
+    if preload_py:
+        if not py_libdir or not py_ldlib or not (Path(py_libdir) / py_ldlib).is_file():
+            raise ValueError('PREPARATION_REQUIRED: missing libpython for the active Python provider')
+        run_env['LD_PRELOAD'] = str(Path(py_libdir) / py_ldlib)
         run_env['PYTHONHOME'] = sys.prefix
     return ld_so, ':'.join(lib_dirs), run_env
 
@@ -552,7 +764,7 @@ def _f32_ulp_distance(a_str, b_str):
     return abs(oa - ob)
 
 
-def _check_python_reference_stdout(raw_stdout, want_out, ref_spec, work, env, tag):
+def _check_python_reference_stdout(raw_stdout, want_out, ref_spec, work, env, tag, observation):
     import sys
 
     pyref_dir = work / f'pyref-{tag}'
@@ -564,6 +776,11 @@ def _check_python_reference_stdout(raw_stdout, want_out, ref_spec, work, env, ta
         [sys.executable, '-I', '-B', str(ref_file), ref_spec['case_arg']],
         pyref_dir, ref_env, 45,
     )
+    observation['python_reference'] = {
+        'exit': rc,
+        'stdout_b64': base64.b64encode(ref_stdout).decode('ascii'),
+        'stderr_b64': base64.b64encode(ref_stderr).decode('ascii'),
+    }
     if rc != 0:
         return [f'python reference failed ({rc}): {ref_stderr.decode("utf-8", "replace")[:300]}']
     mismatches = []
@@ -635,16 +852,24 @@ def judge_language_av(row, bundle, output, work, env, tag):
         argv, work, run_env, 45 if foreign is not None else 10,
         input_bytes=(json.dumps(req) + '\n').encode('utf-8'),
     )
+    observation = {'exit': code, 'request': req}
+    (output / f'{tag}.worker.stderr').write_bytes(stderr)
     mismatches = []
     if code != 0:
         (output / f'{tag}.stdout').write_bytes(stdout)
         (output / f'{tag}.stderr').write_bytes(stderr)
-        return {'result': 'FAIL', 'exit': code, 'wall_seconds': elapsed,
+        return {**observation, 'result': 'FAIL', 'wall_seconds': elapsed,
                 'mismatches': [f'av-worker exited {code}: {stderr.decode("utf-8", "replace")[:300]}']}
-    resp = json.loads(stdout.decode('utf-8').splitlines()[0])
+    try:
+        resp = json.loads(stdout, object_pairs_hook=_unique_fields)
+    except ValueError as error:
+        (output / f'{tag}.worker.stdout').write_bytes(stdout)
+        return {**observation, 'result': 'FAIL', 'wall_seconds': elapsed,
+                'mismatches': [f'invalid av-worker response: {error}']}
+    observation['response'] = resp
     if (resp.get('schema') != 'avworker/1' or resp.get('nonce') != nonce
             or resp.get('request_hash') != req['request_hash']):
-        return {'result': 'FAIL', 'exit': code, 'wall_seconds': elapsed,
+        return {**observation, 'result': 'FAIL', 'wall_seconds': elapsed,
                 'mismatches': ['av-worker envelope echo mismatch']}
     ok = resp.get('ok') or {}
     expected_av_ver = (
@@ -653,8 +878,11 @@ def judge_language_av(row, bundle, output, work, env, tag):
         else 'av.closures/1'
     )
     if ok.get('recipe') != row['recipe'] or ok.get('av_core_version') != expected_av_ver:
-        return {'result': 'FAIL', 'exit': code, 'wall_seconds': elapsed,
+        return {**observation, 'result': 'FAIL', 'wall_seconds': elapsed,
                 'mismatches': [f'av-worker identity mismatch: {ok.get("recipe")} / {ok.get("av_core_version")}']}
+    if not isinstance(ok.get('steps'), list) or len(ok['steps']) != 1:
+        return {**observation, 'result': 'FAIL', 'wall_seconds': elapsed,
+                'mismatches': ['expected exactly one av-worker step']}
     step = ok['steps'][0]
     console = step.get('console') or {}
     raw_stdout = base64.b64decode(console.get('stdout_b64', ''))
@@ -671,6 +899,12 @@ def judge_language_av(row, bundle, output, work, env, tag):
                 mismatches.append(f'exit mismatch: expected {expect["exit"]!r}, actual {step.get("value")!r}')
             if expect.get('av_channel') is not None and step.get('channel') != expect['av_channel']:
                 mismatches.append(f'channel mismatch: expected {expect["av_channel"]!r}, actual {step.get("channel")!r}')
+            if expect.get('av_channel') == 'unit' and step.get('value') is not None:
+                mismatches.append('unit channel carried a value')
+            if expect.get('av_channel') == 'value' and step.get('value') is None:
+                mismatches.append('missing value channel payload')
+            if expect.get('trace') is not None and ''.join(step.get('trace') or []) != expect['trace']['text']:
+                mismatches.append(f'trace mismatch: got {step.get("trace")!r}')
             if expect.get('result') is not None:
                 want_res = expect['result']
                 want_text = want_res['text'] if isinstance(want_res, dict) else want_res
@@ -680,7 +914,7 @@ def judge_language_av(row, bundle, output, work, env, tag):
             want_err = (expect['stderr']['text'].encode('utf-8') if expect.get('stderr') else b'')
             if row.get('python_reference') is not None:
                 mismatches.extend(_check_python_reference_stdout(
-                    raw_stdout, want_out, row['python_reference'], work, env, tag,
+                    raw_stdout, want_out, row['python_reference'], work, env, tag, observation,
                 ))
             elif raw_stdout != want_out:
                 mismatches.append(f'stdout mismatch: expected {want_out!r}, actual {raw_stdout!r}')
@@ -698,6 +932,10 @@ def judge_language_av(row, bundle, output, work, env, tag):
             diag = step['diag']
             mismatches.extend(_check_diagnostic_oracle(
                 comp, _av_corpus_stage(diag.get('stage')), diag.get('code'), diag.get('message')))
+    if comp['kind'] == 'error':
+        for stream, actual in [('stdout', raw_stdout), ('stderr', raw_stderr)]:
+            if expect.get(stream) is not None and actual != expect[stream]['text'].encode('utf-8'):
+                mismatches.append(f'{stream} mismatch on expected error: got {actual!r}')
     if row.get('error_kind'):
         got_kind = (step.get('language_error') or {}).get('kind')
         if got_kind != row['error_kind']:
@@ -708,6 +946,7 @@ def judge_language_av(row, bundle, output, work, env, tag):
         if not got_span or got_span.get('start') != want_start or got_span.get('end') != want_end:
             mismatches.append(f'error_span mismatch: expected {want_start}..{want_end}, actual {got_span!r}')
     return {
+        **observation,
         'result': 'PASS' if not mismatches else 'FAIL',
         'wall_seconds': elapsed,
         'outcome': step.get('outcome'),
@@ -728,6 +967,7 @@ def judge_language_ac(row, bundle, output, work, env, tag):
     if prepared['status'] == 'ready':
         elf = bundle / prepared['artifact']
         code, stdout, stderr, elapsed = invoke([elf], work, env, 10)
+        (output / f'{tag}.raw.stderr').write_bytes(stderr)
         # A real scalar TrapProbe ELF authenticates its reason-bearing
         # `MN-LANG-TRAP` line with this link nonce.  Pass it for every ready
         # AC artifact that has one (not only lang_error/sched arms); the
@@ -779,6 +1019,8 @@ def judge_language_ac(row, bundle, output, work, env, tag):
             # run-stage `mn.trap.*` diagnosis, the same verdict as the Windows parent.
             mismatches.extend(_check_diagnostic_oracle(
                 comp, 'run', trap, f'native language runtime trap ({trap})'))
+        elif trap is not None:
+            mismatches.append(f'unexpected runtime trap: {trap}')
         elif comp['kind'] == 'success':
             if expect.get('av_channel') is not None:
                 if code != 0:
@@ -998,7 +1240,7 @@ def admit_stdlib_plan(bundle, manifest):
     plan_path = local_path(bundle / STDLIB_PLAN)
     if not plan_path.is_file():
         raise ValueError(f'PREPARATION_REQUIRED: missing {STDLIB_PLAN}')
-    plan = json.loads(plan_path.read_text(encoding='utf-8'))
+    plan = _read_document(plan_path)
     if plan.get('schema') != 'ace-linux-stdlib-plan/1':
         raise ValueError('PREPARATION_REQUIRED: unsupported stdlib plan schema')
     rows = plan.get('rows')
@@ -1027,12 +1269,24 @@ def admit_stdlib_plan(bundle, manifest):
     for row in rows:
         if hashlib.sha256(row['source_text'].encode('utf-8')).hexdigest() != row['source_sha256']:
             raise ValueError(f"PREPARATION_REQUIRED: source SHA-256 drift for {row['id']}/{row['backend']}")
+        if (not re.fullmatch(r'[\w.-]+', row['id'])
+                or row['backend'] not in ('av', 'ac-direct', 'a2r', 'a2py', 'a2c')):
+            raise ValueError('PREPARATION_REQUIRED: invalid stdlib id or backend')
+        peer = row.get('peer')
+        if peer is not None and (not isinstance(peer, dict) or peer.get('kind') not in
+                                 ('http_canned', 'http_chunked', 'tcp_echo', 'sse_stream', 'ws_echo', 'redis_mock')):
+            raise ValueError('PREPARATION_REQUIRED: invalid stdlib peer')
+        if 'AUTO_TEST_PORT' in row['source_text'] and peer is None:
+            raise ValueError('PREPARATION_REQUIRED: missing stdlib peer for AUTO_TEST_PORT')
         if row['status'] != 'ready':
             continue
         artifact = row.get('artifact')
         if row['backend'] in ('ac-direct', 'a2r', 'a2c', 'a2py'):
             if not artifact or artifact not in files:
                 raise ValueError(f"PREPARATION_REQUIRED: missing artifact for {row['id']}/{row['backend']}")
+            suffix = '.py' if row['backend'] == 'a2py' else '.elf'
+            if not artifact.startswith('stdlib/') or not artifact.endswith(suffix):
+                raise ValueError(f'PREPARATION_REQUIRED: invalid stdlib artifact {artifact!r}')
             if row['backend'] in ('ac-direct', 'a2r', 'a2c'):
                 check_elf(bundle / artifact)
     return plan
@@ -1044,6 +1298,7 @@ def _start_loopback_peer(peer_spec):
     import threading
 
     kind = peer_spec.get('kind', '')
+    evidence = {'kind': kind, 'connections': 0, 'requests': []}
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(('127.0.0.1', 0))
@@ -1060,6 +1315,7 @@ def _start_loopback_peer(peer_spec):
                 continue
             except OSError:
                 break
+            evidence['connections'] += 1
             with conn:
                 conn.settimeout(2.0)
                 if kind == 'tcp_echo':
@@ -1075,11 +1331,17 @@ def _start_loopback_peer(peer_spec):
                         if not chunk:
                             break
                         buf += chunk
+                    if b'\r\n\r\n' not in buf:
+                        continue
                     body = peer_spec.get('body', 'hello').encode('utf-8')
                     status = peer_spec.get('status', '200 OK')
                     resp = (f'HTTP/1.1 {status}\r\nContent-Length: {len(body)}\r\n'
                             f'Connection: close\r\n\r\n').encode('ascii') + body
                     conn.sendall(resp)
+                    evidence['requests'].append({
+                        'request_line': buf.split(b'\r\n', 1)[0].decode('latin-1'),
+                        'status': status, 'body': body.decode('utf-8'),
+                    })
                 elif kind == 'http_chunked':
                     buf = b''
                     while b'\r\n\r\n' not in buf:
@@ -1194,7 +1456,13 @@ def _start_loopback_peer(peer_spec):
                     except (ConnectionResetError, BrokenPipeError, TimeoutError, OSError):
                         pass
 
-    t = threading.Thread(target=serve, daemon=True)
+    def run_peer():
+        try:
+            serve()
+        except OSError as error:
+            evidence['error'] = str(error)
+
+    t = threading.Thread(target=run_peer, daemon=True)
     t.start()
 
     def stop():
@@ -1203,9 +1471,26 @@ def _start_loopback_peer(peer_spec):
             srv.close()
         except OSError:
             pass
-        t.join(timeout=2.0)
+        t.join(timeout=2.5)
+        if t.is_alive():
+            evidence['error'] = 'peer did not stop'
+        return evidence
 
     return port, stop
+
+
+def _peer_failure(evidence):
+    if 'error' in evidence:
+        return f"peer failure: {evidence['error']}"
+    if not evidence['connections']:
+        return 'loopback peer received no connection'
+    if evidence['kind'] == 'http_canned':
+        requests = evidence['requests']
+        if (len(requests) != evidence['connections']
+                or any(not re.fullmatch(r'GET /\S* HTTP/1\.[01]', request['request_line'])
+                       for request in requests)):
+            return 'loopback peer did not serve a complete HTTP GET'
+    return None
 
 
 def _judge_stdlib_expect(expect, backend, code, stdout, stderr, av_obj=None):
@@ -1222,6 +1507,8 @@ def _judge_stdlib_expect(expect, backend, code, stdout, stderr, av_obj=None):
         if sub not in out_text:
             return False, f'stdout missing {sub!r}: got {out_text!r}'
     if backend == 'av':
+        if code != 0:
+            return False, f'av worker exited {code}, stderr={stderr!r}'
         if not av_obj or av_obj.get('status') != 'ok':
             return False, f'av error: {av_obj}'
         if 'value' in expect and av_obj.get('value') != expect['value']:
@@ -1238,19 +1525,19 @@ def _judge_stdlib_expect(expect, backend, code, stdout, stderr, av_obj=None):
         if code != 0:
             return False, f'a2r exit {code}, stderr={stderr!r}'
         want = expect.get('value', expect.get('exit', 0))
-        if f'value:{want}' not in out_text:
+        if f'value:{want}' not in out_text.splitlines():
             return False, f'a2r missing value:{want} in {out_text!r}'
         return True, None
     elif backend == 'a2c':
         want = expect.get('exit', expect.get('value', 0))
-        if code != want and f'value:{want}' not in out_text:
+        if code != want and (code != 0 or f'value:{want}' not in out_text.splitlines()):
             return False, f'a2c mismatch exit={code} out={out_text!r} want={want}'
         return True, None
     elif backend == 'a2py':
         if code != 0:
             return False, f'a2py exit {code}, stderr={stderr!r}'
         want = expect.get('value', expect.get('exit', 0))
-        if f'value:{want}' not in out_text and out_text.strip() != str(want):
+        if f'value:{want}' not in out_text.splitlines() and out_text.strip() != str(want):
             return False, f'a2py missing value:{want} in {out_text!r}'
         return True, None
     return False, f'unknown backend {backend}'
@@ -1279,6 +1566,7 @@ def run_stdlib(bundle, output, work, env, manifest, *, case_filter=None, backend
         cell_work = work / f'cell-{idx:03d}'
         cell_work.mkdir(parents=True, exist_ok=True)
         cell_env = {**env, 'TMPDIR': str(cell_work), 'AUTO_TEST_WORK': str(cell_work)}
+        cell_env.pop('AUTO_TEST_PORT', None)
         stop_peer = None
         if row.get('peer'):
             port, stop_peer = _start_loopback_peer(row['peer'])
@@ -1307,6 +1595,15 @@ def run_stdlib(bundle, output, work, env, manifest, *, case_filter=None, backend
             (output / f'{tag}.stdout').write_bytes(stdout)
             (output / f'{tag}.stderr').write_bytes(stderr)
             res = {**base, 'result': 'PASS' if ok else 'FAIL', 'exit': code, 'wall_seconds': elapsed}
+            if row['backend'] == 'av':
+                res['av_obj'] = av_obj
+            if stop_peer is not None:
+                res['peer'] = stop_peer()
+                stop_peer = None
+                peer_error = _peer_failure(res['peer'])
+                if peer_error:
+                    res['result'] = 'FAIL'
+                    detail = f'{detail}; {peer_error}' if detail else peer_error
             if detail:
                 res['detail'] = detail
             results.append(res)
@@ -1337,6 +1634,9 @@ def run_bundle(bundle, revision, manifest_sha256, output, *, stage, test_name=No
         raise ValueError('PREPARATION_REQUIRED: language corpus requires an ACE Linux bundle version 3')
     if stage == 'stdlib' and not has_stdlib:
         raise ValueError('PREPARATION_REQUIRED: stdlib requires an ACE Linux bundle version 4')
+    if (stage == 'language' and 'host' in manifest.get('tools', {})
+            and 'providers/py/out/libpy_bridge.so' in manifest['files']):
+        _check_python_abi()
     output = local_path(output)
     if not output.is_relative_to(bundle.parent) or output.is_relative_to(bundle) or output.exists():
         raise ValueError('output must be a fresh path in the bundle parent scope, outside the bundle')
@@ -1347,7 +1647,7 @@ def run_bundle(bundle, revision, manifest_sha256, output, *, stage, test_name=No
     if has_repl:
         exec_names.add(REPL_BINARY)
     if has_lang:
-        exec_names.add(AV_WORKER_BINARY)
+        exec_names.update((AV_WORKER_BINARY, AV_WORKER_GNU_BINARY))
     for name in manifest['files']:
         if name in exec_names or name.endswith('.elf'):
             path = bundle / name
@@ -1384,7 +1684,7 @@ def run_bundle(bundle, revision, manifest_sha256, output, *, stage, test_name=No
                 receipt['hello'] = run_hello(bundle, output, work, env, manifest)
                 receipt['passed'] = all(row['result'] == 'PASS' for row in receipt['hello'])
             else:
-                rows, elapsed = discover(bundle, work, env, manifest)
+                rows, elapsed = discover(bundle, work, env, manifest, output)
                 selected = [name for name in rows if test_name is None or test_name in name]
                 if not selected:
                     raise ValueError('the Linux test filter selected no cases')
@@ -1400,6 +1700,9 @@ def run_bundle(bundle, revision, manifest_sha256, output, *, stage, test_name=No
                                                  'result': 'PASS' if passed else 'FAIL'})
                 receipt['passed'] = all(row['result'] == 'PASS'
                                         for row in receipt['tests'] + receipt.get('repl', []))
+    except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError) as error:
+        receipt['error'] = str(error)
+        raise
     finally:
         for child in list(work.iterdir()):
             if child.is_dir() and (
@@ -1409,7 +1712,9 @@ def run_bundle(bundle, revision, manifest_sha256, output, *, stage, test_name=No
             ):
                 shutil.rmtree(child, ignore_errors=True)
         receipt['work_leftovers'] = sorted(path.name for path in work.iterdir())
-        if not receipt['work_leftovers']:
+        if receipt['work_leftovers']:
+            receipt['passed'] = False
+        else:
             work.rmdir()
         receipt['wall_seconds'] = time.monotonic() - started
         (output / 'result.json').write_text(json.dumps(receipt, indent=2) + '\n', encoding='utf-8')
@@ -1432,7 +1737,7 @@ def main():
         return run_bundle(args.bundle, args.revision, args.manifest_sha256, args.out,
                           stage=args.stage, test_name=args.test_name,
                           case_filter=args.case_filter, backend_filter=args.backend_filter)
-    except (OSError, ValueError, KeyError, TypeError) as error:
+    except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError) as error:
         parser.exit(2, f'ace-linux: {error}\n')
 
 

@@ -1,4 +1,4 @@
-//! PLAN-1270: Windows-host helper to prepare the Linux `py` foreign provider
+//! PLAN-1270: Cross-build helper to prepare the Linux `py` foreign provider
 //! crate (`libpy_bridge.so`) and its `py-build-stamp.txt` / descriptor metadata.
 
 use base64::Engine as _;
@@ -95,7 +95,7 @@ fn main() {
                 "target=x86_64-unknown-linux-gnu",
                 1,
             );
-            let _ = auto_bindgen::c_import::parse_provider_header_for_target(
+            let header = auto_bindgen::c_import::parse_provider_header_for_target(
                 &header_source,
                 auto_bindgen::c_import::C_LINUX_TARGET,
             )
@@ -111,7 +111,7 @@ fn main() {
                 .join("\n");
             let decls = auto_bindgen::c_import::parse_declarations(&preprocessed);
             let provider_digest = ace_foreign_contract::blake3_hex(header_source.as_bytes());
-            let manual = auto_bindgen::c_import::to_manual_manifest(
+            let mut manual = auto_bindgen::c_import::to_manual_manifest(
                 "parity1093_c",
                 &entries,
                 &decls,
@@ -119,6 +119,11 @@ fn main() {
                 &provider_digest,
             )
             .unwrap_or_else(|e| panic!("to_manual_manifest failed: {}: {}", e.code, e.message));
+            // The shared C importer defaults to Win64. The admitted header and
+            // the Linux closure must describe the same ABI before serialization.
+            manual.target = header.target;
+            manual.callconv = ace_foreign_contract::plan::LINUX_CALLCONV.into();
+            manual.validate().expect("validate Linux C provider ABI");
             let manifest_bytes = serde_json::to_vec(&manual).expect("serialize manual manifest");
             std::fs::create_dir_all(&provider_root).expect("create c provider root");
             let out_json = json!({

@@ -239,7 +239,7 @@ pub fn load_provider(
 /// PLAN-1164 T-04: prepared foreign provider artifacts for direct native AC
 /// linking (`rust-lld` consumes `import_lib`; the linked PE loads `runtime_dll`
 /// staged beside the executable under `runtime_dll_name`). No compilation happens here.
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os = "linux", target_env = "gnu")))]
 #[derive(Debug, Clone)]
 pub struct NativeProviderArtifacts {
     pub admitted: ace_foreign_contract::manual::AdmittedForeign,
@@ -251,8 +251,9 @@ pub struct NativeProviderArtifacts {
 /// PLAN-1164 T-04: verify a prepared foreign provider closure and return its
 /// `AdmittedForeign` contract plus static import-lib / runtime DLL paths for
 /// direct native AC linking. Reuses the exact AV descriptor/stamp/SHA checks
-/// without loading the DLL into the worker process.
-#[cfg(windows)]
+/// without loading the library into the worker process. A GNU Linux build
+/// host can therefore prepare a different architecture's static link inputs.
+#[cfg(any(windows, all(target_os = "linux", target_env = "gnu")))]
 pub fn load_provider_for_native(spec: &ForeignSpec) -> Result<NativeProviderArtifacts, Json> {
     let root = Path::new(&spec.artifact_root);
     let descriptor_path = root.join(format!("{}.descriptor.json", spec.provider));
@@ -318,8 +319,7 @@ pub fn load_provider_for_native(spec: &ForeignSpec) -> Result<NativeProviderArti
                 .dll
                 .clone()
                 .unwrap_or_else(|| "f0_text_provider.dll".to_string());
-            #[cfg_attr(not(windows), allow(unused_variables))]
-    let lib_name = descriptor
+            let lib_name = descriptor
                 .lib
                 .clone()
                 .unwrap_or_else(|| "f0_text_provider.lib".to_string());
@@ -418,8 +418,7 @@ pub fn load_provider_for_native(spec: &ForeignSpec) -> Result<NativeProviderArti
                     ),
                 ));
             }
-            #[cfg_attr(not(windows), allow(unused_variables))]
-    let lib_name = descriptor
+            let lib_name = descriptor
                 .lib
                 .clone()
                 .unwrap_or_else(|| format!("{}.lib", descriptor.provider));

@@ -2,14 +2,14 @@
 
 ## 固定入口
 
-`cargo t ace-linux` 显式选择 `experimental/ace` 的 `ace-native` 包、`linux` 集成测试目标和
+`cargo t ace-linux` 显式选择 `ace-native` 包、`linux` 集成测试目标和
 `(^|::)linux::` 命名空间。Windows 常规、ACE 聚合和正式 PERF 入口都排除该专项。
 原生 Linux x86-64 的平台检查在准备前执行。Windows、WSL 和其他架构会在此步退出。
 `--list` 和 `--select-only` 支持只读预览。
 
-## Windows 准备与 Aunix 验收
+## Windows 或 Spark 制备与 Aunix 验收
 
-在干净、冻结的 Windows 原生工作树执行：
+Windows 在干净、冻结的工作树沿用原命令。Spark 在同一命令追加 `--spark-toolchain <X1 toolchain.json>`。两机各自在本机取得 Zig，目标链接器均为同代来宾可用的 x86-64 ELF。
 
 ```text
 python -B scripts/prepare_ace_linux.py --out <绝对交付包路径> --zig <Zig路径> --elf-linker <供VM执行的ELF链接器>
@@ -38,6 +38,28 @@ AV 另核宿主执行摘要和 guest 返回值。准备阶段报告受阻的路�
 完整组核对真实 libtest 发现与清单逐名一致，逐条实跑并保存独立的原始双流、终态、时长与收尾。
 过程使用本地绝对路径与受管进程组。截止时定点清理专项进程组。
 
+## S4d 双宿主制备与逐键签收（PLAN-1397 SD-01）
+
+- [执行指南 §10](../../guides/m35-spark-execution.md#s4d) 给出双端命令、分批选择、验收与回退。宿主只允许
+  Windows x64 MSVC 和 Linux AArch64 GNU。Spark 校验 X1 的工具与 Zig 身份，宿主选用 AArch64 rust-lld，
+  生成器显式启用 Cranelift x86。X1 的 GNU 2.42 应用目标不参与语言包链接。交付物中的 `elf-linker`
+  是经独立核验的目标工具。准备前拒绝混用两类链接器、目标环境污染和覆盖已有输出。
+- 无选择器产出 /2，模块或显式用例产出 /3，独立 `--stdlib-spec` 产出 /4。三类选择不得混用。
+  `ace_linux_inputs.py` 从同版 inventory v2 和仓内断言重建语言与标准库输入。/3 按源、兄弟文件、
+  预期和具名跳过核每个声明键。主包及静态归档沿用 musl。动态 worker、Python、Rust 和 C 的共享库
+  走 GNU 2.38，按实际依赖核装载条件。目标 Python 要求 CPython 3.14 x86-64 的匹配 SOABI。
+  GNU Linux 制备机可静态读取已准备的 provider。直接 AC 只接受 Linux x86-64 SysV 合同和 .a，
+  不在 ARM 宿主装载目标库。每包记录 provider 锁，双方核同批一致。
+- 同代 Aunix x86-64 执行后，`compare_ace_linux_results.py` 完整模式要求外部提供输入、标准库和索引
+  三份文件摘要，核实每轮清单、结果、原始双流、批次与真实系统代际。重放保留原失败和理由，
+  最终轮无失败、无未清理工作目录。仅同一制备方且公共输入相同的后续批次可复用公共结果。
+  核 12 批 2174 个语言声明格（2059 个执行项、115 个具名跳过项）与 5 例 17 个标准库格。
+  只核单批或单宿主不能签全量。动态端口、内存采样和具名调度顺序须先按
+  `ace_linux_resources.py` 核业务约束及原始流，再比较有效观察。
+- 旧 /1～/4 的平台和阶段边界保留。制备通过不授予 ARM64 执行 x64 专组的能力，也不改变
+  Windows 本机验收、正式传输或桌面发行要求。版本、输入、工具或平台条件失配时保留旧入口，
+  先恢复经验证的 Windows 制备包并复核 Hello 与多文件 pilot。
+
 ## AV 交互入口与回归（PLAN-1179）
 
 进入交付包目录运行 `./av-repl`。在提示符输入 `2 + 3 * 4` 得到 `14`，再输入 `var n = 41` 和 `n + 1` 得到 `42`。交互命令与支持范围见 [ACE 会话规范](../ace-migration/m2-sessions.md)。
@@ -54,7 +76,7 @@ python -B scripts/prepare_ace_linux.py --out <绝对交付包路径> --zig <Zig�
 python3 /abs/bundle/ace_linux_suite.py --bundle /abs/bundle --revision <修订> --manifest-sha256 <摘要> --out /abs/lang-result --stage language [--case <Case ID>] [--backend av|ac-direct|a2r]
 ```
 
-- **准备职责（Windows 干净冻结工作树）**：通过 `auto-case migration-inventory --schema-version 2` 从
+- **准备职责（Windows 或 Spark 干净冻结工作树）**：通过 `auto-case migration-inventory --schema-version 2` 从
   `language.suite.ad` 无损投影选中模块/用例，拒绝零选择；交叉构建静态 musl `av-worker`、
   `no_std` Linux 静态运行时（`libac_text_runtime.a` / `libace_collections_runtime.a`），用
   `ace-linux-ac-lang` 为直接 AC 启用行生成通过依赖审计的静态 ELF64（或捕获 `mn.source-diagnostic/1`），
@@ -167,7 +189,7 @@ ABI/COFF 错件以及本机进程清理。Windows 的构建与测试收据和 Au
 ## 与 Spark 原生 ARM64 主机探针的边界（PLAN-1379 SD-02 / PLAN-1381 SD-02）
 
 `cargo t ace-linux` 及其配套脚本 `scripts/ace_linux_suite.py`（`TARGET = 'x86_64-unknown-linux-musl'`）
-是面向 Windows 交叉制备、`x86_64-unknown-linux-musl` 静态包与 Aunix x86-64 目标机的显式专项入口。
+是面向 Windows 或 Spark 交叉制备、`x86_64-unknown-linux-musl` 静态包与 Aunix x86-64 目标机的显式专项入口。
 它不承担 DGX Spark（`aarch64-unknown-linux-gnu`）本机宿主准入与原生测试探针职责；在 ARM64 Linux
 宿主上运行该专项必须保持在 `check_platform()` 前置拒绝（`ace-linux requires native Linux x86-64; got Linux aarch64`），
 同时保留 `cargo t ace-linux --select-only` 与 `cargo t --list` 的只读可读性，不得通过放宽架构校验冒用旧入口。

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cross-build the ACE Linux debug/test bundle from a clean Windows checkout."""
+"""Cross-build the ACE Linux debug/test bundle from a clean Windows x64 or DGX Spark checkout."""
 
 import argparse
 import collections
@@ -11,8 +11,13 @@ import re
 import shutil
 import subprocess
 import time
+import tomllib
+
+import ace_linux_host as host_tools
 
 from ace_linux_suite import (
+    _a2r_backend_outcome,
+    _check_diagnostic_oracle,
     AV_WORKER_BINARY,
     AV_WORKER_GNU_BINARY,
     CONFIG,
@@ -24,6 +29,7 @@ from ace_linux_suite import (
     STDLIB_SCHEMA,
     TARGET,
     check_elf,
+    check_gnu_elf,
     load_group,
     sha256,
 )
@@ -31,9 +37,9 @@ from ace_linux_suite import (
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE = ROOT / 'crates' / 'native'
 LANGUAGE_SUITE = ROOT / 'crates' / 'auto-lang' / 'test' / 'cases' / 'language.suite.ad'
-ZIG_TARGET = 'x86_64-linux-musl'
-GNU_TARGET = 'x86_64-unknown-linux-gnu'
-GNU_ZIG_TARGET = 'x86_64-linux-gnu.2.38'
+ZIG_TARGET = host_tools.ZIG_TARGETS[TARGET]
+GNU_TARGET = host_tools.GNU
+GNU_ZIG_TARGET = host_tools.ZIG_TARGETS[GNU_TARGET]
 LANGUAGE_RECIPES = {
     'ac-av/language-source-run-v1': 'av',
     'ac-av/collections-source-run-v1': 'av',
@@ -75,7 +81,7 @@ BASE_INPUTS = (
 
 
 def missing_preparation_inputs(root, native, *, stdlib_spec=None):
-    """Return the complete Windows-side source preflight, without building."""
+    """Return the complete source preflight, without building."""
     inputs = [(name, root / relative) for name, relative in BASE_INPUTS]
     inputs.append(('Linux test cases', native / 'tests' / 'cases' / 'linux.rs'))
     if stdlib_spec is not None:
@@ -87,6 +93,8 @@ class Preparation:
     def __init__(self, work):
         self.work = work
         self.commands = []
+        self.archives = {}
+        self.provider_locks = {}
 
     def run(self, argv, *, cwd=ROOT, env=None, payload=None):
         argv = [str(item) for item in argv]
@@ -109,6 +117,7 @@ class Preparation:
         return process.stdout.strip()
 
     def cargo(self, args, target_name, *, cwd=ROOT, target_dir=None, env=None):
+        args = host_tools.host_features(args, target_name)
         td = target_dir or (ROOT / 'target')
         output = self.checked(
             ['cargo', *args, '--locked', '--target-dir', td, '--message-format=json'],
@@ -139,42 +148,54 @@ def expected_tests():
 
 
 def cross_env(zig, work):
-    if '%' in str(zig) or any(char in str(zig) for char in '\r\n"'):
-        raise ValueError('Zig path cannot be represented in a Windows command file')
-    cc = work / 'zig-cc.cmd'
-    ar = work / 'zig-ar.cmd'
-    cc.write_text(f'@"{zig}" cc -target {ZIG_TARGET} %*\n', encoding='ascii')
-    ar.write_text(f'@"{zig}" ar %*\n', encoding='ascii')
-    env = {**os.environ, 'RUSTC_WRAPPER': '', 'RUSTC_WORKSPACE_WRAPPER': '',
-           'CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER': str(cc),
-           'CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS':
-               '-C linker-flavor=gcc -C link-self-contained=no',
-           'CC_x86_64_unknown_linux_musl': str(cc), 'CFLAGS_x86_64_unknown_linux_musl': '-fPIC',
-           'AR_x86_64_unknown_linux_musl': str(ar), 'CRATE_CC_NO_DEFAULTS': '1',
-           'ZIG_GLOBAL_CACHE_DIR': str(work / 'zig-cache'),
-           'ZIG_LOCAL_CACHE_DIR': str(work / 'zig-local')}
-    for name in ('RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS'):
-        env.pop(name, None)
-    return cc, env
+    return host_tools.cross_tools(zig, work, TARGET)
 
 
 def cross_gnu_env(zig, work):
-    cc = work / 'zig-cc-gnu.cmd'
-    ar = work / 'zig-ar-gnu.cmd'
-    cc.write_text(f'@"{zig}" cc -target {GNU_ZIG_TARGET} %*\n', encoding='ascii')
-    ar.write_text(f'@"{zig}" ar %*\n', encoding='ascii')
-    env = {**os.environ, 'RUSTC_WRAPPER': '', 'RUSTC_WORKSPACE_WRAPPER': '',
-           'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER': str(cc),
-           'CC_x86_64_unknown_linux_gnu': str(cc), 'CFLAGS_x86_64_unknown_linux_gnu': '-fPIC',
-           'AR_x86_64_unknown_linux_gnu': str(ar), 'CRATE_CC_NO_DEFAULTS': '1',
-           'ZIG_GLOBAL_CACHE_DIR': str(work / 'zig-cache'),
-           'ZIG_LOCAL_CACHE_DIR': str(work / 'zig-local')}
-    for name in ('RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS', 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS'):
-        env.pop(name, None)
-    return cc, env
+    return host_tools.cross_tools(zig, work, GNU_TARGET)
+
+
+def build_provider(prep, crate_dir, target, env):
+    manifest = crate_dir / 'Cargo.toml'
+    lock = crate_dir / 'Cargo.lock'
+    if crate_dir.name not in prep.provider_locks:
+        # Start with the workspace versions. A fresh offline resolution alone
+        # selects whichever newer compatible crates happen to be cached locally.
+        shutil.copyfile(ROOT / 'Cargo.lock', lock)
+        prep.checked(['cargo', 'tree', '--offline', '--target', target,
+                      '--manifest-path', manifest], cwd=crate_dir, env=env)
+        with (ROOT / 'Cargo.lock').open('rb') as stream:
+            packages = tomllib.load(stream)['package']
+        with lock.open('rb') as stream:
+            selected = tomllib.load(stream)['package']
+        def identity(pkg):
+            return tuple(pkg.get(k) for k in ('name', 'version', 'source', 'checksum'))
+        frozen = {identity(pkg) for pkg in packages}
+        for pkg in selected:
+            if 'source' in pkg and identity(pkg) not in frozen:
+                raise ValueError(f'provider dependency drift: {pkg["name"]} {pkg["version"]}')
+        prep.provider_locks[crate_dir.name] = sha256(lock)
+    prep.checked(['cargo', 'build', '--release', '--offline', '--locked', '--target', target,
+                  '--manifest-path', manifest, '--target-dir', crate_dir / 'target'],
+                 cwd=crate_dir, env=env)
+    if sha256(lock) != prep.provider_locks[crate_dir.name]:
+        raise ValueError(f'provider lock changed: {crate_dir.name}')
+
+
+def locked_pyo3():
+    registry = Path(os.environ.get('CARGO_HOME', Path.home() / '.cargo')) / 'registry'
+    with (ROOT / 'Cargo.lock').open('rb') as stream:
+        package, = (p for p in tomllib.load(stream)['package'] if p['name'] == 'pyo3')
+    name = 'pyo3-' + package['version']
+    for src in sorted((registry / 'src').glob('*/' + name)):
+        crate = registry / 'cache' / src.parent.name / (name + '.crate')
+        if (src / 'Cargo.toml').is_file() and crate.is_file() and sha256(crate) == package['checksum']:
+            return src
+    raise ValueError(f'no checksum-matching cached {name} in {registry}')
 
 
 def _prepare_foreign_providers(output, prep, *, zig, providers):
+    host_tools.require_std(GNU_TARGET)
     _, gnu_env = cross_gnu_env(zig, prep.work)
     av_worker_gnu = prep.cargo(
         ['build', '--target', GNU_TARGET, '-p', 'ace-av', '--bin', AV_WORKER_BINARY],
@@ -183,7 +204,7 @@ def _prepare_foreign_providers(output, prep, *, zig, providers):
     shutil.copyfile(av_worker_gnu, output / AV_WORKER_GNU_BINARY)
     check_elf(output / AV_WORKER_GNU_BINARY, static=False)
 
-    if 'py' in providers or 'f0_text' in providers or 'parity1093_c' in providers:
+    if providers:
         foreign_prep = prep.cargo(
             ['build', '-p', 'ace-av', '--example', 'ace-linux-foreign-prep'],
             'ace-linux-foreign-prep',
@@ -191,9 +212,7 @@ def _prepare_foreign_providers(output, prep, *, zig, providers):
         rustc_id = prep.checked(['rustc', '-Vv'])
 
     if 'py' in providers:
-        pyo3_matches = sorted((Path.home() / '.cargo' / 'registry' / 'src').glob('*/pyo3-0.29*'))
-        if not pyo3_matches:
-            raise ValueError('cached pyo3-0.29* crate not found in ~/.cargo/registry/src')
+        pyo3 = locked_pyo3()
         crate_dir = prep.work / 'py-bridge-crate'
         provider_root = output / 'providers' / 'py'
         prep_json = json.loads(prep.checked([
@@ -202,7 +221,7 @@ def _prepare_foreign_providers(output, prep, *, zig, providers):
             '--crate-dir', crate_dir,
             '--provider-root', provider_root,
             '--rustc-identity', rustc_id,
-            '--pyo3-path', pyo3_matches[0],
+            '--pyo3-path', pyo3,
         ]))
         cfg_path = prep.work / 'pyo3-linux-314.cfg'
         cfg_path.write_text(
@@ -216,11 +235,7 @@ def _prepare_foreign_providers(output, prep, *, zig, providers):
             'PYO3_CONFIG_FILE': str(cfg_path),
             'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS': '-C link-arg=-Wl,--allow-shlib-undefined',
         }
-        prep.checked(
-            ['cargo', 'build', '--release', '--offline', '--target', GNU_TARGET,
-             '--manifest-path', crate_dir / 'Cargo.toml'],
-            cwd=crate_dir, env=py_env,
-        )
+        build_provider(prep, crate_dir, GNU_TARGET, py_env)
         built_so = crate_dir / 'target' / GNU_TARGET / 'release' / 'libpy_bridge.so'
         dest_so = provider_root / 'out' / 'libpy_bridge.so'
         shutil.copyfile(built_so, dest_so)
@@ -249,19 +264,11 @@ def _prepare_foreign_providers(output, prep, *, zig, providers):
             '--provider-root', provider_root,
             '--rustc-identity', rustc_id,
         ]))
-        prep.checked(
-            ['cargo', 'build', '--release', '--offline', '--target', GNU_TARGET,
-             '--manifest-path', crate_dir / 'Cargo.toml'],
-            cwd=crate_dir, env=gnu_env,
-        )
+        build_provider(prep, crate_dir, GNU_TARGET, gnu_env)
         _, musl_env = cross_env(zig, prep.work)
         musl_env = dict(musl_env)
         musl_env['CARGO_PROFILE_RELEASE_PANIC'] = 'abort'
-        prep.checked(
-            ['cargo', 'build', '--release', '--offline', '--target', TARGET,
-             '--manifest-path', crate_dir / 'Cargo.toml'],
-            cwd=crate_dir, env=musl_env,
-        )
+        build_provider(prep, crate_dir, TARGET, musl_env)
         built_so = crate_dir / 'target' / GNU_TARGET / 'release' / 'libf0_text_provider.so'
         dest_so = provider_root / 'out' / 'libf0_text_provider.so'
         shutil.copyfile(built_so, dest_so)
@@ -269,6 +276,7 @@ def _prepare_foreign_providers(output, prep, *, zig, providers):
         built_a = crate_dir / 'target' / TARGET / 'release' / 'libf0_text_provider.a'
         dest_a = provider_root / 'out' / 'libf0_text_provider.a'
         shutil.copyfile(built_a, dest_a)
+        prep.archives[dest_a.name] = host_tools.archive(dest_a)
         descriptor = {
             'schema': 'plan1093.provider-descriptor/1',
             'kind': 'rust',
@@ -294,21 +302,23 @@ def _prepare_foreign_providers(output, prep, *, zig, providers):
             '--provider-root', provider_root,
             '--rustc-identity', rustc_id,
         ]))
+        _, musl_env = cross_env(zig, prep.work)
         dest_so = provider_root / 'libparity1093_c.so'
         prep.checked([
-            zig, 'cc', '-target', 'x86_64-linux-gnu.2.38', '-shared', '-fPIC', '-O2',
+            zig, 'cc', '-target', GNU_ZIG_TARGET, '-shared', '-fPIC', '-O2',
             '-I', c_dir,
             c_dir / 'parity1093_c.c',
             c_dir / 'parity1093_c_impl.c',
             '-o', dest_so,
-        ])
+        ], env=gnu_env)
         check_elf(dest_so, static=False)
         obj1 = prep.work / 'parity1093_c.o'
         obj2 = prep.work / 'parity1093_c_impl.o'
-        prep.checked([zig, 'cc', '-target', 'x86_64-linux-musl', '-O2', '-I', c_dir, '-c', c_dir / 'parity1093_c.c', '-o', obj1])
-        prep.checked([zig, 'cc', '-target', 'x86_64-linux-musl', '-O2', '-I', c_dir, '-c', c_dir / 'parity1093_c_impl.c', '-o', obj2])
+        prep.checked([zig, 'cc', '-target', ZIG_TARGET, '-O2', '-I', c_dir, '-c', c_dir / 'parity1093_c.c', '-o', obj1], env=musl_env)
+        prep.checked([zig, 'cc', '-target', ZIG_TARGET, '-O2', '-I', c_dir, '-c', c_dir / 'parity1093_c_impl.c', '-o', obj2], env=musl_env)
         dest_a = provider_root / 'libparity1093_c.a'
-        prep.checked([zig, 'ar', 'rcs', dest_a, obj1, obj2])
+        prep.checked([zig, 'ar', 'rcs', dest_a, obj1, obj2], env=musl_env)
+        prep.archives[dest_a.name] = host_tools.archive(dest_a)
         descriptor = {
             'schema': 'plan1093.provider-descriptor/1',
             'kind': 'c',
@@ -405,7 +415,36 @@ def _source_uses(sources):
     return uses
 
 
-def _prepare_language_corpus(output, prep, *, modules, cases, zig, win_lld, worker, cc, env):
+def verify_language_preparation(rows):
+    """A successful builder process may have returned a structured build failure."""
+    failures = []
+    for row in rows:
+        prep = row['prepared']
+        status = prep.get('status')
+        want = row['expect']['completion']
+        if row['state'] == 'SKIP':
+            valid = status == 'skipped'
+        elif row['backend'] == 'av':
+            valid = status == 'native_worker'
+        elif status == 'ready':
+            valid = True  # Runtime traps also need an executable.
+        elif status == 'diagnosed':
+            valid = want['kind'] == 'error'
+        elif (row['backend'] == 'a2r' and status == 'build_error'
+              and want['kind'] == 'error' and prep.get('stage') in ('lowering', 'frontend', 'compile')):
+            detail = prep.get('detail', '')
+            stage, code = _a2r_backend_outcome(prep['stage'], detail)
+            valid = not _check_diagnostic_oracle(want, stage, code, detail)
+        else:
+            valid = False
+        if not valid:
+            failures.append(f"{row['case']}/{row['check']}: {status} "
+                            f"{prep.get('code', '')} {prep.get('message', prep.get('detail', ''))[:240]}")
+    if failures:
+        raise ValueError('unprepared language rows: ' + '; '.join(failures))
+
+
+def _prepare_language_corpus(output, prep, *, modules, cases, zig, host_lld, worker, cc, env):
     t_start = time.monotonic()
     auto_case = prep.cargo(
         ['build', '-p', 'auto-lang', '--bin', 'auto-case'],
@@ -435,6 +474,11 @@ def _prepare_language_corpus(output, prep, *, modules, cases, zig, win_lld, work
         if cases and cid not in cases:
             continue
         selected_raw.append((mod, row))
+    if modules or cases:
+        chosen = {m if modules else r['semantic']['case']['id'] for m, r in selected_raw}
+        absent = set(modules or cases) - chosen
+        if absent:
+            raise ValueError(f'unknown language selection: {sorted(absent)}')
     if not selected_raw:
         raise ValueError('language corpus selection matched zero checks: '
                          f'{seen["checks"]} checks, by backend {dict(seen["backend"])}, '
@@ -451,7 +495,7 @@ def _prepare_language_corpus(output, prep, *, modules, cases, zig, win_lld, work
     prep.checked(
         ['cargo', 'build', '--locked', '--target', TARGET, '--profile', 'runtime-dev',
          '-p', 'ace-text-runtime', '-p', 'ace-collections-runtime', '-p', 'ace-sched-runtime',
-         '--target-dir', ROOT / 'target'],
+         '--target-dir', ROOT / 'target'], env=env,
     )
     rt_dir = ROOT / 'target' / TARGET / 'runtime-dev'
     text_lib_linux = rt_dir / 'libac_text_runtime.a'
@@ -460,6 +504,8 @@ def _prepare_language_corpus(output, prep, *, modules, cases, zig, win_lld, work
     if not text_lib_linux.is_file() or not coll_lib_linux.is_file() or not sched_lib_linux.is_file():
         raise ValueError('missing prepared Linux no_std runtime staticlibs')
 
+    for path in (text_lib_linux, coll_lib_linux, sched_lib_linux):
+        prep.archives[path.name] = host_tools.archive(path)
     ac_lang_builder = prep.cargo(
         ['build', '-p', 'ace-native', '--example', 'ace-linux-ac-lang'],
         'ace-linux-ac-lang',
@@ -467,7 +513,7 @@ def _prepare_language_corpus(output, prep, *, modules, cases, zig, win_lld, work
 
     lang_work = prep.work / 'language-corpus'
     lang_work.mkdir(parents=True, exist_ok=True)
-    ac_env = {**os.environ, 'AC741_RUST_LLD': str(win_lld)}
+    ac_env = host_tools.host_link_env(host_lld, prep.work)
 
     foreign_providers = set()
     for _, raw in selected_raw:
@@ -479,6 +525,8 @@ def _prepare_language_corpus(output, prep, *, modules, cases, zig, win_lld, work
             fb = (bindings.get(lane_key) or {}).get('foreign')
             if fb and fb.get('provider'):
                 foreign_providers.add(fb['provider'])
+    if foreign_providers - {'py', 'f0_text', 'parity1093_c'}:
+        raise ValueError(f'unknown providers: {foreign_providers}')
     if foreign_providers:
         _prepare_foreign_providers(output, prep, zig=zig, providers=sorted(foreign_providers))
 
@@ -762,6 +810,7 @@ def _prepare_language_corpus(output, prep, *, modules, cases, zig, win_lld, work
         'rows': plan_rows,
     }
     (output / LANGUAGE_PLAN).write_text(json.dumps(plan_doc, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+    verify_language_preparation(plan_rows)
     return {
         'modules': plan_doc['modules'],
         'cases_filter': plan_doc['cases_filter'],
@@ -772,7 +821,7 @@ def _prepare_language_corpus(output, prep, *, modules, cases, zig, win_lld, work
     }
 
 
-def _prepare_stdlib(output, prep, *, spec_path, win_lld, zig, cc, env):
+def _prepare_stdlib(output, prep, *, spec_path, host_lld, zig, cc, env):
     t_start = time.monotonic()
     av_worker = prep.cargo(
         ['build', '--release', '--target', TARGET, '-p', 'ace-av', '--bin', AV_WORKER_BINARY],
@@ -783,12 +832,13 @@ def _prepare_stdlib(output, prep, *, spec_path, win_lld, zig, cc, env):
 
     prep.checked(
         ['cargo', 'build', '--locked', '--target', TARGET, '--profile', 'runtime-dev',
-         '-p', 'ace-text-runtime', '-p', 'ace-collections-runtime', '--target-dir', ROOT / 'target'],
+         '-p', 'ace-text-runtime', '-p', 'ace-collections-runtime', '--target-dir', ROOT / 'target'], env=env,
     )
     coll_lib_linux = ROOT / 'target' / TARGET / 'runtime-dev' / 'libace_collections_runtime.a'
     if not coll_lib_linux.is_file():
         raise ValueError('missing prepared Linux no_std collections staticlib')
 
+    prep.archives[coll_lib_linux.name] = host_tools.archive(coll_lib_linux)
     prep_bin = prep.cargo(
         ['build', '--release', '-p', 'ace-av', '--example', 'ace-linux-stdlib-prep'],
         'ace-linux-stdlib-prep',
@@ -801,7 +851,7 @@ def _prepare_stdlib(output, prep, *, spec_path, win_lld, zig, cc, env):
         '--out', output,
         '--collections-lib', coll_lib_linux,
         '--work', std_work,
-    ], env={**os.environ, 'AC741_RUST_LLD': str(win_lld)})
+    ], env=host_tools.host_link_env(host_lld, prep.work))
     raw_manifest = json.loads((std_work / 'stdlib-prep-manifest.json').read_text(encoding='utf-8'))
     rows = []
     for row in raw_manifest['rows']:
@@ -845,9 +895,16 @@ def _prepare_stdlib(output, prep, *, spec_path, win_lld, zig, cc, env):
 
 
 def prepare(output, zig, elf_linker, *, language_modules=None, language_cases=None,
-            stdlib_spec=None, allow_dirty=False):
-    if os.name != 'nt':
-        raise ValueError('prepare the cross-build on native Windows')
+            stdlib_spec=None, allow_dirty=False, spark_toolchain=None):
+    if spark_toolchain is not None and allow_dirty:
+        raise ValueError('Spark requires a clean, frozen source checkout')
+    if sum(x is not None for x in (language_modules, language_cases, stdlib_spec)) > 1:
+        raise ValueError('use one selection per language or stdlib bundle')
+    for items in (language_modules, language_cases):
+        if items is not None and (not items or len(set(items)) != len(items) or not all(items)):
+            raise ValueError('empty or duplicate language selection')
+    if output.is_symlink():
+        raise ValueError('bundle output must not be a symlink')
     if not output.is_absolute() or output.resolve().is_relative_to(ROOT):
         raise ValueError('bundle output must be an absolute path outside the checkout')
     output = output.resolve()
@@ -858,12 +915,15 @@ def prepare(output, zig, elf_linker, *, language_modules=None, language_cases=No
     missing_inputs = missing_preparation_inputs(ROOT, NATIVE, stdlib_spec=stdlib_spec)
     if missing_inputs:
         raise ValueError('missing preparation inputs: ' + '; '.join(missing_inputs))
-    check_elf(elf_linker, static=False)
+    work = output.parent / (output.name + '-preparation')
+    if any(p.exists() or p.is_symlink() for p in (output, work)):
+        raise ValueError(f'bundle or preparation directory already exists: {output}')
+    host_lld, identities = host_tools.preflight(zig, elf_linker, spark_toolchain,
+                                               need_gnu=bool(spark_toolchain and (language_modules or language_cases)))
     config = ROOT / 'scripts' / CONFIG
     group = load_group(config)
-    output.mkdir()
-    work = output.parent / (output.name + '-preparation')
     work.mkdir()
+    output.mkdir()
     prep = Preparation(work)
     cc, env = cross_env(zig, work)
     try:
@@ -873,11 +933,9 @@ def prepare(output, zig, elf_linker, *, language_modules=None, language_cases=No
         shutil.copyfile(ROOT / 'scripts' / 'ace_linux_suite.py', output / 'ace_linux_suite.py')
         shutil.copyfile(config, output / CONFIG)
         shutil.copyfile(elf_linker, output / 'elf-linker')
-        sysroot = Path(prep.checked(['rustc', '--print', 'sysroot']))
-        win_lld = sysroot / 'lib' / 'rustlib' / 'x86_64-pc-windows-msvc' / 'bin' / 'rust-lld.exe'
-        versions = {'rustc': prep.checked(['rustc', '-Vv']), 'cargo': prep.checked(['cargo', '-V']),
+        versions = {'allow_dirty': allow_dirty, 'rustc': prep.checked(['rustc', '-Vv']), 'cargo': prep.checked(['cargo', '-V']),
                     'zig': prep.checked([zig, 'version']), 'zig_sha256': sha256(zig),
-                    'win_rust_lld_sha256': sha256(win_lld)}
+                    **identities}
         text_object = output / 'linux-text.o'
         prep.checked(['rustc', '--edition', '2021', '--crate-type', 'lib', '--emit', 'obj',
                       '--target', TARGET, '-C', 'opt-level=2', '-C', 'debug-assertions=off',
@@ -886,7 +944,7 @@ def prepare(output, zig, elf_linker, *, language_modules=None, language_cases=No
         host = prep.cargo(['build', '-p', 'ace-native', '--example', 'ace-linux-hello'],
                           'ace-linux-hello')
         prep.checked([host, source, output],
-                     env={**os.environ, 'AC741_RUST_LLD': str(win_lld),
+                     env={**host_tools.host_link_env(host_lld, work),
                           'ACE_LINUX_TEXT_OBJECT': str(text_object)})
         av = prep.cargo(['build', '--target', TARGET, '-p', 'ace-av-core', '--bin',
                          'mn-linux-av-runner'], 'mn-linux-av-runner', env=env)
@@ -898,6 +956,9 @@ def prepare(output, zig, elf_linker, *, language_modules=None, language_cases=No
         generated = {'av': {'status': 'ready'}, 'ac': {'status': 'ready'}}
         for route in ('a2r', 'a2c'):
             generated[route] = generate(route, worker, source, output, prep, zig, cc, env)
+        for name, item in generated.items():
+            if item['status'] != 'ready':
+                raise ValueError(f'failed to generate {name}: {item}')
         tests = prep.cargo(['test', '--target', TARGET, '--no-run', *group['args']],
                            'linux', env=env)
         shutil.copyfile(tests, output / 'ace-native-linux')
@@ -909,15 +970,22 @@ def prepare(output, zig, elf_linker, *, language_modules=None, language_cases=No
             language_summary = _prepare_language_corpus(
                 output, prep,
                 modules=language_modules, cases=language_cases,
-                zig=zig, win_lld=win_lld, worker=worker, cc=cc, env=env,
+                zig=zig, host_lld=host_lld, worker=worker, cc=cc, env=env,
             )
             schema = LANGUAGE_SCHEMA
         if stdlib_spec is not None:
             stdlib_summary = _prepare_stdlib(
-                output, prep, spec_path=stdlib_spec, win_lld=win_lld, zig=zig, cc=cc, env=env,
+                output, prep, spec_path=stdlib_spec, host_lld=host_lld, zig=zig, cc=cc, env=env,
             )
             schema = STDLIB_SCHEMA
 
+        if (output / AV_WORKER_GNU_BINARY).is_file():
+            for shared in [output / AV_WORKER_GNU_BINARY, *(output / 'providers').rglob('*.so')]:
+                check_gnu_elf(shared)
+        versions['runtime_archives'] = prep.archives
+        versions['provider_locks'] = prep.provider_locks
+        if stdlib_summary is not None and (not stdlib_summary['total_rows'] or stdlib_summary['error_rows']):
+            raise ValueError('unprepared standard-library rows; inspect stdlib-plan.json')
         for path in output.glob('*.elf'):
             check_elf(path)
         for path in (output / 'stdlib').glob('*.elf') if (output / 'stdlib').is_dir() else ():
@@ -928,6 +996,8 @@ def prepare(output, zig, elf_linker, *, language_modules=None, language_cases=No
         if not allow_dirty and (prep.checked(['git', 'rev-parse', 'HEAD']) != revision
                                 or prep.checked(['git', 'status', '--porcelain'])):
             raise ValueError('source changed during bundle preparation')
+        if sha256(output / 'elf-linker') != identities['elf_linker']['sha256']:
+            raise ValueError('guest linker changed during preparation')
         file_hashes = {}
         for path in sorted(output.rglob('*')):
             if path.is_file():
@@ -952,6 +1022,7 @@ def prepare(output, zig, elf_linker, *, language_modules=None, language_cases=No
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', required=True, type=Path)
+    parser.add_argument('--spark-toolchain', type=Path, help='verified X1 descriptor on Linux AArch64')
     parser.add_argument('--zig', required=True, type=Path)
     parser.add_argument('--elf-linker', required=True, type=Path, help='native Linux ELF linker staged for the VM')
     parser.add_argument('--language-modules', nargs='+', help='canonical language corpus module dirs (e.g. 01_controls 02_basics)')
@@ -962,8 +1033,9 @@ def main():
     try:
         prepare(args.out, args.zig.resolve(strict=True), args.elf_linker.resolve(strict=True),
                 language_modules=args.language_modules, language_cases=args.language_cases,
-                stdlib_spec=args.stdlib_spec, allow_dirty=args.allow_dirty)
-    except (OSError, ValueError, subprocess.SubprocessError) as error:
+                stdlib_spec=args.stdlib_spec, allow_dirty=args.allow_dirty,
+                spark_toolchain=args.spark_toolchain)
+    except (OSError, ValueError, subprocess.SubprocessError, host_tools.x1.CrossToolchainError) as error:
         parser.exit(2, f'ace-linux prepare: {error}\n')
 
 
