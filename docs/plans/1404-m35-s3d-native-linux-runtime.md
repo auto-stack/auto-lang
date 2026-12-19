@@ -13,7 +13,7 @@ new_spec_components: []
 touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
 
 affects: [auto-ac]
-current_step: 0
+current_step: 2
 total_steps: 7
 ---
 
@@ -68,8 +68,8 @@ console_native_build_elf_for_target 对显式 text/platform 先拒，link_aarch6
 
 专树 ~/.codex/worktrees/lang-1404/auto-lang，plan-1404-dev。进度仅主检出本文件维护。
 
-- [ ] T-01 work · 登记与 1391 V1 基面，核 ld.lld、console、link_driver，AC-01。
-- [ ] T-02 work · 接 T-01，crates/native/src/{mn_target,link_driver,console}.rs 和 text-runtime，V1、V3，AC-01。
+- [✅] T-01 work · 登记与 1391 V1 基面，核 ld.lld、console、link_driver，AC-01。
+- [✅] T-02 work · 接 T-01，crates/native/src/{mn_target,link_driver,console}.rs 和 text-runtime，V1、V3，AC-01。
 - [ ] T-03 work · 接 T-02，collections-runtime、platform_io_linux、linux_lang、collections_lower 接目标、页和清理，V2，AC-02。
 - [ ] T-04 work · 接 T-02，sched-runtime、native 调度和发射，V2，AC-02。
 - [ ] T-05 work · 合验前三项，crates/native/tests 和 §9，V1–3，AC-01–03。
@@ -79,6 +79,16 @@ console_native_build_elf_for_target 对显式 text/platform 先拒，link_aarch6
 ## 9. 复审记录
 
 2026-12-20 · stage: new · PLAN-1404 r1 · outcome: pass · next: work T-01。按用户 S3d 直接实施授权，范围见 §0–5。flock 保护核号，33c5930bd 仅骨架与 .next-id。远端 00bea2bbb 下号 1403，本地已含 1403。1405 单独取号。
+
+### 2026-12-20 · stage: work · T-01
+
+专树与 §8 一致，基线 e45125549，同组 auto-down detached 48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9。已关联，登记 ~/autostack/plan-artifacts/plan-1404/auto-lang。Cargo.lock SHA256 2a6e07d0255d7e11b685dd6016a8484f3cd8c5f5517281eccac931aee30c6fd6。DMI NVIDIA_DGX_Spark，Linux aarch64，P=4096，rustc 1.100.1。按 1391 §6 设置 ACE_LINUX_ELF_LINKER，LLD 23.1.5 SHA256 d15019606d781d75db51731b8cd24e44146f4d61d03f3cb2e4a06ec95322bcbd，未见并发构建。原 1391 --no-run 冷编 48.141s，--include-ignored runtime_and_platform hello_and_1040 --test-threads=1 2/2，8 过滤，命令 0.523s 执行 0.36s。len/clone/等值在 ac_rt_text_scalars/own_/text_eq，char_at 在显式 MIR，twin 在平台门拒绝，中文 len_bytes 输出 3。
+
+### 2026-12-20 · stage: work · T-02 / T-03、04 准备
+
+ARM64 runtime-dev 以正常 panic=abort 静态库实链。Text 首败 ar 成员二字节对齐导致解析拒绝，修正后 LLD 暴露编译器 outlined atomics 依赖 getauxval。诊断 -outline-atomics 有不稳定告警且编译耗时 48.718s，未采用。按 GNU as/objdump 对照扩展 _start，在页槽后保存 auxv 基址，真实 getauxval 查找，BL 0x5c，槽仍 0x70。1391 合成栈、真页与未知键、缺库、重定位 3/3（14.961s 命令含 Text 重放仍红）。修正默认 TRACE_OPS 写入 stderr 后正常工具链 Text 五件与 twin 2/2，命令 0.707s，测试 0.57s。T-03/04 三库制备 0.554s，Native 首编 3.837s 暴露 Win wrapper 参数与旧测试调用两错，已修。1405 linux_async 在本案一次定向增量期间运行，后续避让 1405 与 Notes 009 编译，未同时启动统一门。
+
+给 1405 的接口：Rust 运行库路径 $PWD/target/aarch64-unknown-linux-gnu/runtime-dev/lib{ac_text,ace_collections,ac_sched}_runtime.a，链接必须无 libc/CRT，collections 的 POSIX async 依赖不得从非异步根意外引入。显式 ARM 的 build_direct_ac_linux_for_target 在语言入口通过真实符号核验，非空 foreign 或 extra_libs 仍未授权为 S3d 支持。
 
 ## 10. 待澄清事项
 
