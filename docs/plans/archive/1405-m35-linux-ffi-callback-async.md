@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-abi/resource-and-callback-bridge.md
 new_spec_components: []
 touched_goals: []
 affects: [auto-abi, auto-av, auto-native]
-current_step: 6
+current_step: 7
 total_steps: 7
 ---
 
@@ -79,7 +79,7 @@ Rust、目标汇编、GNU C、POSIX、Cargo dev/test、X1。增量编译，测�
 - [x] T-04 work 接 T-02，§5.2 加载与调用、V-03 集成。
 - [x] T-05 work 接 T-03/04，V-04、交叉制备、两端交接与 SD 草案。
 - [x] T-06 review 接 T-05，AC-04 逐项审查。
-- [ ] T-07 merge 接 T-06，AC-05，核最新主线与冻结门后收尾。
+- [x] T-07 merge 接 T-06，AC-05，核最新主线与冻结门后收尾。
 
 ## 9. 复审记录
 
@@ -147,6 +147,14 @@ review_scope: final · AC-04 · next: merge。见[复审](../../reviews/plan-140
 测试清理含进程内，其余随 T-07。等待 1406、Notes、1404 另计 20+55+55+33s，部分与簿记重叠。Native 辅助脚本首轮把非测试目标 runtime-warm 当作可列测试的程序，--list 误触其默认 runtime-release Windows 准备，0.724s exit 1，MSVC 目标缺 core，三库未产出。这轮不计通过，未复用该缓存。限定 profile.test 和两个 target 名后按上表完成，测试均 debug/test。归档时 6/7，待实际清理。
 
 批量台账 covered_commit=f9486f37，1380/1390 已交 Windows 主检出，1400 尚未交付。1405 非十号，无新增里程碑触发，未跑全批、未推移收据。W2、OS-102、D-1405-01 继续按原分工。
+
+### T-07 [✅ 已完成] · outcome: pass · 7/7
+
+归档 38566b9d6，前后 19 个相关链接与锚点通过（0.033、0.052s）。归档及删除前核分支祖先、两树注册与清洁、材料登记、所有者、父链与实际路径。Spark 无 Windows D 盘及 pwsh，沿 1398/1403 本机等价守卫 scripts/check-junctions.sh、全深度链接扫描、findmnt 及 /proc 的 cwd/exe/fd/maps。预演查到本案等待中的 bash PID 3947299，未删除。进程结束后两次 clean，无链接、子挂载或可见占用。受保护进程为 systemd、sshd、ssh-agent、(sd-pam)、sd_espeak-ng-mb。
+
+- /home/zpm/.codex/worktrees/lang-1405/auto-lang 含默认 target、runtime-dev、两 GNU 目标、误选工具留下的 runtime-release / x86_64-pc-windows-msvc 失败缓存、固定组与驱动缓存。40061 文件、17075558555 字节，3.0059s。
+- 同组 /home/zpm/.codex/worktrees/lang-1405/auto-down 为只读 detached，1376 文件、27489546 字节，0.0419s。均 git worktree remove，已删 plan-1405-dev 和空组目录。
+- /home/zpm/autostack/plan-artifacts/plan-1405 含 auto-lang 下 tmp、arm/arm2/arm3、ag-arm3、sc-arm3、stale、x1 与缓存、sysv1/2、prep-g1、res-g1、探针、静态 ELF、收据和脚本。1133 文件、278889028 字节，0.0763s。归属对账后已移除，登记 deleted、无持有。无额外外置 target、安装、消费或投放。未动 1404、1406、OS-100 及 Notes 的树和登记。批量触发条件不变。
 
 ## 10. 待澄清事项
 
