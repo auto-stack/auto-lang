@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1399
-status: drafting
+status: executing
 feature_name: M3.5 W1 · 语言、AV/A2R、标准库与 AAC 可移植路径的 Windows 验收
 author: [Codex]
 created_at: 2026-12-19
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case, auto-av, auto-a2r, auto-ac]
-current_step: 0
+current_step: 2
 total_steps: 8
 ---
 
@@ -116,8 +116,8 @@ cargo t ace-aac-incremental --out "$P/inc"
 
 ## 8. 执行步骤
 
-- [ ] T-01 · work · 从 1394-r02、1395 和主线差异提取 W1 检查，先和 W2 确认共享组。V-01，AC-01。
-- [ ] T-02 · work · 接 T-01，核 D0 身份、D1 组定义、D6 适用范围，重建原请求并验错件。V-01、02，AC-01。
+- [x] T-01 · work · 从 1394-r02、1395 和主线差异提取 W1 检查，先和 W2 确认共享组。V-01，AC-01。
+- [x] T-02 · work · 接 T-01，核 D0 身份、D1 组定义、D6 适用范围，重建原请求并验错件。V-01、02，AC-01。
 - [ ] T-03 · work · 接 T-02，按 §6 验语言三组与同版消费者，保留首次结果并独立核内部结果。V-02、03，AC-01、02。
 - [ ] T-04 · work · 接 T-01，可独立准备。核 AAC 七组和新增 target，跑支撑、前端、真实 AV 与增量恢复。V-04、05，AC-03。
 - [ ] T-05 · work · 接 T-03、04，补实际共享变更和标准库消费者，登记 Windows 专属与 W2/W3 接手证据。V-03、06，AC-02、04。
@@ -132,6 +132,25 @@ cargo t ace-aac-incremental --out "$P/inc"
 首批待核来源为 1394-r02、1395 及前期共享组。每条登记检查键、来源与最终提交、用例集合、命令、计数、内部结果、首败、重放、排除、复用依据和 W4 引用。
 
 2026-12-19 · stage: new · PLAN-1399 r2 · outcome: pass · next: work / T-01。按用户批准的 M3.5 路线 r16 修订。本期 Windows 迁移案内分工负责语言、AAC、标准库及工具。 保留原状态、已验范围与历史记录。此处只评审计划，不计产品实测。
+
+### 2026-12-19 · work · r2 · Windows 早验
+
+用户要求在 Windows 继续推进，保留 1397 的独立执行。唯一实施树见 §5.1，分支 `plan-1399-dev`，材料轮 `r01`，组内 auto-down 固定 `48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9`。先按原请求检出 1394-r02 的 6f30838737，再按祖先链快进到 1395-r01 的 2284aa151f，最终候选另验。W4 预查点 `9b8f5026f500e4327281b604b7217e746f0b25af` 尚未冻结。Windows x86_64-pc-windows-msvc，rustc 1.98.0 (88d9e12ae)，Cargo 1.98.0，nextest 0.9.138，Python 3.14.2。
+
+T-01 · 对两份原始请求与预查点分别执行 `git diff --stat <rev> 9b8f5026f5 -- ':!docs'`，差 38 / 28 文件。W1 领取 D2 三组及 AV、A2R 真例，D3 的 ace-aac、ace-aac-frontend、ace-aac-incremental 与 infra 的路径和选组检查。新 lexer、grammar、增量恢复、A2R 调度、Case 预期和执行工具均需核差。W2 已接收 ace-aac-syntax 的 1046/1047/适用 CT、Host、Bridge、1053 Gen1、case-aac-gen1-language-parity 及变更的 Native、foreign_exec。共同的 AV 结果按用例去重、保留消费点，原生预制不可从早期工作树搬用。W3a 领取界面。Windows 不执行 Linux/WSL 用例。
+
+#### T-02 · 两份历史请求的独立重建
+
+W4 stage02 的 W1 表共 27 键，另有 W2 的 18 键。核 [D0](archive/1392-m35-spark-first-development-handoff.md) 原 1392-r01 仅 175 项，未含 grammar overlay 五项。[D1](archive/1393-m35-fixed-group-platform-audit.md) 的组数按 `git show <rev>:scripts/test-groups.toml` 解 TOML 复算（0.096s）。D2 有 173 个原生组，nextest / case / python 为 80 / 82 / 11。D3、预查点、后到 a2edf5ab2e 均为 174，只增 ace-aac-frontend，原七项 AAC 仍在。D6 原 180 项仅 ace-syntax 单组及旧配置，多组和新组表均走原生固定入口。
+
+按交接指南 §8.3 取 `git ls-tree -rz <rev>`、`git cat-file --batch` 原字节，POSIX 路径升序，清单和请求均为 UTF-8、sort_keys、indent=2、末尾 LF。1394 取归档 §9 的 9 文件和 9 目录，先核 r01 原件 5a65f8af…3546b，再仅改 request_id、revision、inputs_sha256。1395 取归档原 JSON 与全部非 docs blob，按请求绑定实施版，未以合入 SHA 替换。以下四个摘要均与独立历史记录逐字节相符。
+
+| 请求和实际提交 | 文件 / 字节 | inputs_sha256 | request_sha256 | 复算与拒绝 |
+|---|---:|---|---|---|
+| 1394-r02 · `6f30838737f03971938edf7ac57512409934eb91` | 148 / 3,473,696 | `7ec1f4214f56a7463c6592fcce9d60e39eedffbf4f8d6109c15ab0960d06b7bb` | `95135ebf4c4569701b00c615864afe1595a57ce9a1a6d7b467e495b6cf6a3e3c` | 0.3103s，错仓、改组、错目标、旧 r01、改锁 5/5 拒绝 |
+| 1395-r01 · `2284aa151f650f95003e68260144d2528ccea3d4` | 8,466 / 167,225,951 | `850dc97a5c0e8accb9843c9ddb01d22a75f22c22db0badc3a149d605bf1f6c4c` | `249aa1916518d4a93e7ac7ef11d84ccaf2654749d60c9ee8572ab630a1cd8fc8` | 1.7422s，错仓、改组、错目标、改锁 4/4 拒绝 |
+
+重建合计 2.053s，原件在本轮各请求名下。T-02 只验请求，逐例终态与假通过副本归 T-03、04。实测以各自提交、同一 Cargo.lock `f5eecabe5c8764389f3123f00075d90bfb179ea9ad05818eb841aaf3ba2024c1` 和各自组表为准，不能按数量吸收旧回执。
 
 ## 10. 待澄清事项
 

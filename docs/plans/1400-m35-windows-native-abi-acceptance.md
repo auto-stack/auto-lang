@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1400
-status: drafting
+status: executing
 feature_name: M3.5 W2 · Native、Win64 ABI、PE/COFF、DLL 与缓存兼容验收
 author: [Codex]
 created_at: 2026-12-19
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac, auto-abi, auto-av]
-current_step: 0
+current_step: 1
 total_steps: 8
 ---
 
@@ -120,7 +120,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath "$P/native/results.json"
 
 ## 8. 执行步骤
 
-- [ ] T-01 · work · 独立读取 1385、1390/91、1398 及后续计划，分配 W1/W2 的 AAC 责任，核首批可复用证据。V-01、06，AC-01、04。
+- [x] T-01 · work · 独立读取 1385、1390/91、1398 及后续计划，分配 W1/W2 的 AAC 责任，核首批可复用证据。V-01、06，AC-01、04。
 - [ ] T-02 · work · 接 T-01，核 Win64 旧入口、目标身份及缓存 A/B/A，先做高风险早验。V-01、02，AC-01。
 - [ ] T-03 · work · 接 T-02，对采用版本实跑 PE、双流、错误与恢复。V-03，AC-02。
 - [ ] T-04 · work · 接 T-01 和首个 FFI 样本，可与 T-02/03 的准备并行。核 Win64 真 DLL、位权、原生对照及负控。V-04、05，AC-03。
@@ -138,6 +138,12 @@ Get-FileHash -Algorithm SHA256 -LiteralPath "$P/native/results.json"
 登记来源键、工具、库与 PE 来源、实际进程、用例和参考、首次失败、重验、排除与旧件恢复。1385 的历史记录和后续提交须分别核实。
 
 2026-12-19 · stage: new · PLAN-1400 r2 · outcome: pass · next: work / T-01。按用户批准的 M3.5 路线 r16 修订。本期 Windows 迁移案内分工负责 Native、FFI、DLL、目标缓存与运行库。 保留原状态、已验范围与历史记录。此处只评审计划，不计产品实测。
+
+### 2026-12-19 · work · r2 · Windows 早验
+
+T-01 · 唯一专树见 §5.1，`plan-1400-dev`，材料轮 `r01`，早验基面 `9b8f5026f500e4327281b604b7217e746f0b25af`，同组 auto-down `48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9`，W4 最终候选待定。用户指定 Windows，避开 1397。按 `git diff --numstat 81f8488cfb9e3cddad6c5a102ee9f9d73e3ddcd7 9b8f5026f5 -- crates Cargo.* .cargo scripts/fixed-tests.py scripts/test-groups.toml` 核 1385 落地后这些路径仅组表新增 portable-frontend 11 行。g10/g11 为旧证据，保留磁盘中断及后续重放。D-1385-01 的 .bss 仍单列，A09 当前标量路径不覆盖，console 不缓存。1390 在途，1391、1398 草案，未见相应实现落主，S4b/c、D4 到件再增验。预查点可先验旧 Win64，不能代签后续增量。
+
+与 1399 T-01 分工确认。W2 接 1395 原生 ace-aac-syntax 1046/1047、适用 CT、ace-aac-host、ace-aac-bridge、ace-aac-gen1 1053 和 case-aac-gen1-language-parity。原生预制按同版 lexer、grammar 与工具重新制备，核实际 PE、manifest、调用及 SKIPPED。W1 只执行 D3 可移植三组及路径反控。共同 AV 用例保留一个执行身份。1398 七参双 provider 与缺件、坏摘要、符号拒绝和释放等到同源向量交付再对照，旧函数指针单测单列。本轮不触发交付批量回归。
 
 ## 10. 待澄清事项
 

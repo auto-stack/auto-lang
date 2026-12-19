@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1401
-status: drafting
+status: executing
 feature_name: M3.5 W4 · Windows 与 Aunix x64候选对账、差额复验和里程碑签收
 author: [Codex]
 created_at: 2026-12-19
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case, auto-abi, auto-av, auto-ac]
-current_step: 0
+current_step: 2
 total_steps: 8
 ---
 
@@ -124,8 +124,8 @@ Compare-Object @($expected.key) @($actual.key) -CaseSensitive
 
 ## 8. 执行步骤
 
-- [ ] T-01 · work · 独立于 W1～W3，建立基点、仓库清单和历史风险，标出 1394-r02。V-01，AC-01。
-- [ ] T-02 · work · 接 T-01，建立唯一来源键和 W1～W3 责任分配，交分线复核，未交项保留。V-01、03，AC-01。
+- [x] T-01 · work · 独立于 W1～W3，建立基点、仓库清单和历史风险，标出 1394-r02。V-01，AC-01。
+- [x] T-02 · work · 接 T-01，建立唯一来源键和 W1～W3 责任分配，交分线复核，未交项保留。V-01、03，AC-01。
 - [ ] T-03 · work · 接 T-02。与各线确定冻结候选和新版本增量规则，登记依赖与回退。V-02，AC-02。
 - [ ] T-04 · work · 接 T-03。先在副本做去重、缺件和版本变异，分批汇入 W 线真实结果。V-02～04，AC-02、03。
 - [ ] T-05 · work · 接 T-04，逐个交办首败和未闭项，复核修复、旧正例及下游差额。无真实失败时仅用标明的反控证明程序有效。V-05，AC-03。
@@ -152,6 +152,69 @@ Compare-Object @($expected.key) @($actual.key) -CaseSensitive
 2026-12-19 · stage: new · PLAN-1401 r2 · 用户批准按操作环境拆分 W3。W4 同时收 W3a 和 W3b，分别结算 Windows 本机及 Aunix GUI。 此处只调整交付与验收范围，未新增实测结论。
 
 2026-12-19 · stage: new · PLAN-1401 r3 · outcome: pass · next: work / T-01。按用户批准的 M3.5 路线 r16 修订。本期总账接收两端。L1、L2 独立核适用性，不能抵扣 x64。 保留原状态、已验范围与历史记录。此处只评审计划，不计产品实测。
+
+### 2026-12-19 · work · r3 · 第一轮范围准备
+
+Windows 已接手 T-01、T-02。专树 `D:/autostack/.wt/lang-1401/auto-lang` 的 `plan-1401-dev` 基面与执行提交均为 `9b8f5026f500e4327281b604b7217e746f0b25af`。本轮材料区为 `D:/autostack/plan-artifacts/plan-1401/auto-lang/r01/`，由 W4 管理。主检出只记本案，保留其他在途工作树。下文只核已提交对象和交接记录，未签任何产品或平台。
+
+#### T-01 · 采用边界与已知风险
+
+`W4-r01` 是分线早验对照点。按 §6 从 Git 原字节取证，另跑 `git merge-base --is-ancestor`、`git diff --name-status <基点> <候选> -- . ':!docs/'` 和同范围 `git log`。摘要为 Git blob 内容的 SHA-256，表内锁只列前 16 位。没有跨仓同版总签记录，分别采用最近相关实测或首次采用记录。下表差额为非 docs 文件数。
+
+| 仓 | 本轮完整提交 | 锁摘要 | 对照起点与差额 |
+|---|---|---|---|
+| auto-lang | `9b8f5026f500e4327281b604b7217e746f0b25af` | `f5eecabe5c876438` | 1376 实测 `9dc0f8c675` 起 74，D2 起 38，D3 起 28 |
+| auto-ui | `e5df9779214831673e3acb0bbc6b298e5e7b645f` | `af65e4d8f71a549c` | `3c249287` 起 64，D5 Windows 候选 `eda3559a` 起 4，复审 `e080cbf4` 起 0 |
+| auto-os | `5b82222d965a369ebbf27f53a517cd2f1ded22dc` | `ddd550a636812947` | OS-099 `0d30af3` 起 4，涉及锁、desktop 配置、ace_host 和 linux_pkg |
+| auto-man | `664b9adc64e0fd4661a1d76222cf9c3a53658d07` | `4bc373caa1cb443e` | UI-275 的 `80527ac` 起 5，安装服务、provider 和测试 |
+| auto-os-distro | `1097f41c9e59e8c49e41d030a8c1f87c7cd2d1ee` | flake.lock `aef717f9cd42bf03` | D02 `afe986f` 起 0，x86_64-linux，未见 H3 专用桌面产物 |
+
+UI-275 依赖 auto-web `10db13179af1f1cf35ba9f5ca7d05bd9e37082f0`、auto-down `48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9` 不变。Lang 从 `2a482ac023`、Man 从 `80527ac` 换版，重核共享消费。另取 auto-musk `c26a47ca17d6ddd4373a49be42bfc1c70b264d7c`、jade-edit `52fc8fdee6efbda1fdf6747f32441fc96acaef8b`，组合以 OS gitlink 为准。主检出的 UI 锁与工程改动、Lang 和 Man 未提交内容、OS 子仓偏移均未拿来作候选。
+
+- 历史重排要逐项对照。1376 实测 `9dc0f8c675` 和旧合入 `9b0293f67a` 均可取但非当前祖先，现史合入 `6a9ef521fc`，现史同题 `3601c359a8` 相比原实测仍差 23 项非 docs 文件。S1a～d 的旧 `22fa63717/419e35588/76526aa08/98ce0f066` 本地不可解析，现史按 `43ed141b0a/dff4ae5f93/6fae650998/6ae6ff3bc1` 核入口。UI-271、266、276 的旧 `bb2be5ac/796a434e/900de348/c1eb2d36` 不可解析，取现史 `6370e495/cb9c1296/550a70ed/dc165c73` 追查，均未断言历史等价。
+- 反查额外变更。W1 收 `068e196a72` 语法覆盖、`8eb1a4e83e/ebac51a10a` A2R worker 与 `4d39dd56b5/63068839be` 预期摘要。W2 收 `58a625210a` 异步 FFI、`9574495633` Gen1 fmod、`8afa3946d3/57502d383d` 诊断与陷阱，保留 D-1385-01 的 COFF .bss 和 D-1385-02 的 case 计时问题。W3 分收 UI `3eed2834/02095771` 验包、OS `063396e/ec6e9eb` 启动前拒绝和 Man `8f95114/e5925e5/664b9ad` 安装恢复。AGE 独立工程和同号水面效果不充当 Counter、Notes 或启动器证据。
+- C01 `84604e5f` 至本轮 OS 的 `apps.manifest`、`.gitmodules`、`apps/` 零差异。29 个唯一入口含 25 个 gitlink、3 个外部入口和 1 个本仓 syslog。AutoJade 两入口合为一个产品，共 28 产品。首发仍为 Notes、Explorer、Term、Launcher、OS Config，Counter 单列。25 个 pin 在独立仓均可解析。OS 工作区 16 个子仓偏移，独立仓 8 个 HEAD 不同，其中 Calendar、Charts、Get、OS Config、Reader、Scape 有非 docs 差异。Notes pin `78d2b4a77a` 与独立 `70cc02828c` 树同为 `d481fac5b1`，子检出 `938760ee7b` 不同。Launcher 子检出 `92ff75c332` 不能解析 pin `7d20c1e886`，在独立仓比较两者差 `src/front/app.at` 和 `tests/ace_acceptance.py`。
+- **未闭首红**　UI-278 T-05 在 OS `5b82222d` 执行 `python -B scripts/verify-app-links.py --root "$PWD" --metadata-only` 拒绝 auto-get。W4 复核该提交 `.gitmodules` 的 `git@github.com:auto-stack/auto-get.git` 不匹配脚本的 HTTPS 全串规则。保留原失败，交 auto-os 核已采用配置与校验契约，修复后同版重放原命令、pin 与正常项。静态数量对账不冲销该项，OS-101 待交。
+
+#### T-02 · 交各线复核的来源表
+
+按 r16 和三个仓的归档、在途文件并集复算。S/X/D/L 为 25/5/8/2 共 40 单元，其中 30 已立项，21 已归档，2 执行中，7 草案。X4 在 30 个单元内保留两份文件，故已立来源文件 31 份。另 5 个 W 案只负责验收，不能反复计入来源。待立的 S2e、S3d/e、S4b/c、S5b/c/d、D4、D7 已留分工，交付后按正式文件和实际接口增键。S5d 收 W4，不倒挂等待。
+
+| 来源 | 拆分与接收 |
+|---|---|
+| S0a/b、S1a～d、X0/X1、D0/D1/D6 | W1 核宿主工具、分组、AV/A2R 和标准库。W2 核目标、DLL，OS-102 核 x64 实际消费。D0 的 175、D1 的 173 组、D6 的 `8c61504fa5` 语法 180 仅作原始边界 |
+| D2、D3 | W1 接 `1394-r02@6f30838737` 的 syntax、semantics、lowering（历史 180/308/12），拒旧 r01。D3 只找到 `1395-r01@2284aa151f`，采用 `fc36279d18`。W1 接 ace-aac、ace-aac-frontend、ace-aac-incremental，Windows 重核路径排除。W2 接涉及 1046、1047 预制和 CT 的 ace-aac-syntax，另接 Host、Bridge、Gen1 及语言 parity |
+| S3a～c、S4a、S4d | W2 接 1385 早验、1390/91 采用后 PE 与缓存、1398 同源七参和库回收。OS-102 V-09 接旧 ELF/1040 与 GNU SysV 的 GP6/7、FP8/9、零调用拒绝。1397 制备 `619b02003a` 及离线 `b7d870065` 仍归原案，W1 只核旧入口，OS-102 另核双包全批与语言 H4 |
+| S2a～d、X2～4、D5 | W3a 接 Windows 真窗与旧包入口，W3b 接 SDK、收件和实际独立窗/RQ。X4 精确取 UI-266 和 `276-m35-spark-notes-a2r-package-and-os-launch.md`。D5 `UI-275-win-r01@52902e76` 原生 175% 与 96 DPI 兼容共 15 窗。W3a-278-r01 预约 T-02 后独占原生 168/96 DPI，串行 T-03、04、06，未改桌面。W3b `UI-275-aunix-r01` 为索引，6 窗仍缺物理指针，A/B/A 点击再上键分别 012/023/012 |
+| S4e、S5a | W3a 核启动、安装和 Windows 适用性。OS-102 接 H3 非图形与现场 H4，Counter/真实 Notes × independent/rq × 菜单/CLI 共八格及失败保旧。C01 各入口保留 Windows、来宾 CLI、来宾 GUI 三项适用性。缺服务或证据保持未闭 |
+| L1、L2 | W3a 审 UI-279 的宿主 X11 嵌套 Weston，W3b 审 OS-103 的独立 ARM64 来宾。均只核目标与共享触面，不折抵 x64，也未预签排除 |
+
+首轮 202 个检查键，按 §5.2 的仓、完整来源名或提交、接口、目标与检查名展开，版本单列。第一版 W1/W2 为 28/17，双方复核后只调整 ace-aac-syntax。当前 W1/W2/W3a/W3b 分别为 **27/18/52/105**。Windows 96、Aunix CLI 51、ABI 3、Wayland 50、L1/L2 适用性 2。检查键包含适用性与交接预留，不能换算成已执行测试数。W3b 另列扩展键的产品、入口与模式。分线只取所领行，真实结果由各案 §9 交回，按候选、目标、测试身份与输入去重。
+
+#### T-03 · 未冻结，继续接收增量
+
+增量 01 为 `a2edf5ab2eccd026f74c97ac9b66ee6b91dd47f7`。对预查点仅改 `crates/auto-ape/src/` 六文件（+706/−12），锁和固定组配置未变。已单列 W1 的 `auto-ape` 与 `ace-ape` 两键，核 compiler.dialect/v1、权限边界与存储，不挪用早验。后续交付每次另立候选，逐仓比较锁、工具、用例清单、输入、功能、服务、gitlink、安装件及实际装载身份。只使受影响来源和消费者失效，复用须列等价证据。保留首败和重放。
+
+当前仍缺 Spark 最终联合提交与配置、1390/91/98 交付、UI-277 与 OS-101 实际消费清单、OS-100 H3 包装及相关 SDK、外部摘要和两代输入。W4 不等待 H4 才冻结。遇失配保持原版，语言按原锁和预制恢复 `cargo t <组>`，Native 用 Win64 原入口和隔离空缓存重建，应用在隔离副本按 A → 坏 B 保 A → 有效 B → A 并重开数据。发行回退还须核 H3 指定的真实代际。未收齐前无最终候选，不启用默认切换。
+
+#### 可复算记录
+
+`$P` 取本轮 r01。在专树运行 `python -I -B "$P/w4_keys.py" prepare stage02` 和 `python -I -B "$P/w4_keys.py" verify stage02`，均 exit 0。重建使用新轮次目录。Git 取件覆盖原始提交、文件变更、锁与配置、计划目录、25 pin 和入口。按路线代号展开目标、按提交反查额外消费者，比较分线并集与唯一键集。第一版 `w4.py` 的 stage01 已由 stage02 取代，分派差异见上。仅静态核账，无产品构建、Linux/WSL、窗口实测或新增仓内用例，无构建等待。
+
+| 阶段 | 取件与盘点 | 展开 | 静态核查 | 准备与核查命令墙钟 |
+|---|---:|---:|---:|---:|
+| stage01 | 4.815410s | 1.873694s | 12/12，0.015159s | 6.803940s + 0.123084s |
+| stage02 | 5.100517s | 1.958963s | 12/12，0.015084s | 7.185023s + 0.131759s |
+
+stage02 的原件和重排恢复均通过。漏 r02、同数换 r01、同号 AGE、改 UI 锁、改 Notes pin、复制替行、错来源提交、错 owner、H4 换 CLI、旧候选均拒绝。各次副本建立至释放为 0.000780～0.000912s，范围检查脚本含启动低于 10s。此处 V-01～03 只验证清单敏感性，T-04 还需独立核真实结果和执行去重。材料保留待复审，清理未执行。
+
+`stage02/` 的 `refs.json` SHA-256 为 `455c877ff428df644b7bdde19cd78a31e45ef86ea231c83e3a9933214dfbad56`，`scope.csv` 为 `6bd521c36cb3e015921baadba27cdb3ecd846df3eb4adaced0a8736eb57d1eda`，`expected.csv` 为 `b15fd0341963a2c2f05598d27749b883a4982b1a8902b526b8b5205d08d94672`。分派文件按 W1、W2、W3a、W3b 命名，原始范围与首红分别保存在 expected 和 incidents，未伪造 actual 或签收。下一步为 T-03 同版冻结。
+
+另以 Python 标准库核主计划状态、8 项步骤、10 个文件链接和上述三个完整摘要，逐键比较 stage01/02，确认 202 键集合相同且只有 ace-aac-syntax 从 W1 转 W2。`git diff --check` 与专树身份复核通过，总计 0.670737s。
+
+#### 分线接收与阻断
+
+1399、1400 已接收 stage02 的 27、18 键。UI-278 预查提交 `14cd7cdc6525ec618fccfac806fb326aba1816a2`，OS-100/102 交接提交 `db9fedeb391afe747043c36ef15f841e31064ada`，均仅更新计划或债务。OS-100 已交 Windows H1 输入，待 Spark 复核与 H2。OS-102 已交 T-01 来源，待 V-09 与现场。UI 和 OS 两处均复现 auto-get 元数据拒绝，合为同一个 [OS102-APP-LINKS](../../../auto-os/docs/plans/DEBTS.md#os102-app-links)，另核历史 23 个 pin 换版和 auto-kanban 退役。等待正式修复与重验。上述进度不改变预查点，也不视为正式签收。
 
 ## 10. 待澄清事项
 
