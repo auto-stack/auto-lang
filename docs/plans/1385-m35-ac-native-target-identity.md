@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1385
-status: executing
+status: execution_done
 feature_name: M3.5 S3a · AC Native 目标、ABI 与缓存隔离
 author: [Codex]
 created_at: 2026-12-17
@@ -294,6 +294,8 @@ Windows 冻结组验 `ace-native`、`case-ac-language-parity`。x86-64 Linux 的
 
 - **固定组事实（`1385-g07`）**　清单 `target/test-groups/prepared/fb0909fa605d8b85/prepared.json`，SHA-256 `107faf279410eeb59ced15b89300f3ccc7d36af93a6affd2f225db7b5ac5f784`；`source_state` 与 `prepared_source_state` 同为 `fb0909fa605d8b858d29605eff8e5f0d58ab3dbdfaa1d8401b35f2254f913a7e`；`config_sha256 d7fd81e698a39e6c57a9ea58075ad8491e08a13eff0851ec574ea204a0390d10`；`debug_tools=false`（驱动默认模式，profile 事实同 `1385-g04`）。`verify/results.json` SHA-256 `f4f5bc2360fdd3e90057edfa882edb07af97b10f1db41323f83aac1e12b304e5`。联合里 nextest 最大并行 20，峰值 Job 内存 556 MB；`ace-native` 现有最慢用例 `k02_full_seam_sweep_every_injection_traps_clean_or_completes` 30.5s（非本案新增）。本案 16 条 `plan1385_` 在联合里全部通过，最慢 0.300s。Linux 腿同前：Windows 表达式排除，裁定排除、归专用 Linux 环境。警告各 crate 计数与基线相同（28 / 3 / 1 / 1 / 14 / 9）。
 - **与上方证据的关系**　T-05 的 `1385-g04`、`1385-g05` 是 `34dd18d8d1` 上的工作证据；本节的 `1385-g06`、`1385-g07` 是再变基后的终证据，独立复审与合并门（AC-05）以此为据。
+
+2026-12-19 · stage: work · PLAN-1385 r1 · outcome: work-owned AC pass（T-01～T-05 完成；终证据为 HEAD `098d591ca6` 上的 `1385-g06`、`1385-g07`）· next: review（T-06，独立终审 AC-01～04 与 SD-01/02；AC-05 归 T-07）。
 
 ## 10. 待澄清事项
 
