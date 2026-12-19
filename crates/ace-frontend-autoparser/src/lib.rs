@@ -7,6 +7,7 @@
 pub mod generated;
 pub mod shadow_diff;
 pub mod wave1;
+pub mod wave2;
 
 pub use generated::wave0_pilot::{
     PilotDispatch, PILOT_GENERATOR_VERSION, PILOT_GRAMMAR_ID, PILOT_SOURCE_HASH,
@@ -16,3 +17,4 @@ pub use generated::wave1_decls::{
     SOURCE_HASH as WAVE1_SOURCE_HASH,
 };
 pub use wave1::{Wave1Cx, Wave1Kinds, Wave1Out};
+pub use wave2::{Wave2Cx, Wave2Kinds};

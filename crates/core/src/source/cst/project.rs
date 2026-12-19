@@ -3956,6 +3956,30 @@ fn numeric_step_word(cx: &Cx, step: u32) -> Option<(Span, TypeWord)> {
 /// in-range magnitude never overflows on fold; unsigned negatives are
 /// range rejections; i64 accepts exactly -2^63).
 fn decode_typed_literal_neg(raw: &str, neg: bool) -> Result<ExprKind, String> {
+    #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+    {
+        return ace_frontend_autoparser::wave2::literals::decode_typed_literal_neg(raw, neg);
+    }
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+    {
+        let hw = decode_typed_literal_neg_hw(raw, neg);
+        #[cfg(feature = "autoparser-shadow-diff")]
+        {
+            let ap = ace_frontend_autoparser::wave2::literals::decode_typed_literal_neg(raw, neg);
+            if let Err(m) = ace_frontend_autoparser::shadow_diff::compare_typed_lit_result(
+                "decode_typed_literal_neg",
+                &hw,
+                &ap,
+            ) {
+                panic!("{m}");
+            }
+        }
+        hw
+    }
+}
+
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+fn decode_typed_literal_neg_hw(raw: &str, neg: bool) -> Result<ExprKind, String> {
     if !neg {
         return decode_typed_literal(raw);
     }
@@ -4014,6 +4038,30 @@ fn decode_typed_literal_neg(raw: &str, neg: bool) -> Result<ExprKind, String> {
 }
 
 fn decode_typed_literal(raw: &str) -> Result<ExprKind, String> {
+    #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+    {
+        return ace_frontend_autoparser::wave2::literals::decode_typed_literal(raw);
+    }
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+    {
+        let hw = decode_typed_literal_hw(raw);
+        #[cfg(feature = "autoparser-shadow-diff")]
+        {
+            let ap = ace_frontend_autoparser::wave2::literals::decode_typed_literal(raw);
+            if let Err(m) = ace_frontend_autoparser::shadow_diff::compare_typed_lit_result(
+                "decode_typed_literal",
+                &hw,
+                &ap,
+            ) {
+                panic!("{m}");
+            }
+        }
+        hw
+    }
+}
+
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+fn decode_typed_literal_hw(raw: &str) -> Result<ExprKind, String> {
     use crate::source::ast::TypeWord as TW;
     let (radix, rest) = if let Some(b) = raw.strip_prefix("0x") {
         (16u32, b)
@@ -4772,6 +4820,8 @@ struct Engine<'a> {
     allow_handler_return_value: bool,
     #[cfg(any(feature = "autoparser-frontend", feature = "autoparser-shadow-diff"))]
     wave1_kinds: ace_frontend_autoparser::Wave1Kinds,
+    #[cfg(any(feature = "autoparser-frontend", feature = "autoparser-shadow-diff"))]
+    wave2_kinds: ace_frontend_autoparser::Wave2Kinds,
 }
 
 #[cfg(any(feature = "autoparser-frontend", feature = "autoparser-shadow-diff"))]
@@ -5705,6 +5755,22 @@ impl<'a> Engine<'a> {
             allow_handler_return_value: false,
             #[cfg(any(feature = "autoparser-frontend", feature = "autoparser-shadow-diff"))]
             wave1_kinds: ace_frontend_autoparser::Wave1Kinds::from_program(p),
+            #[cfg(any(feature = "autoparser-frontend", feature = "autoparser-shadow-diff"))]
+            wave2_kinds: ace_frontend_autoparser::Wave2Kinds::from_program(p),
+        }
+    }
+
+    #[cfg(any(feature = "autoparser-frontend", feature = "autoparser-shadow-diff"))]
+    fn make_wave2_cx(&self) -> ace_frontend_autoparser::Wave2Cx<'_> {
+        ace_frontend_autoparser::Wave2Cx {
+            p: self.cx.p,
+            tree: self.cx.tree,
+            snap: self.cx.snap,
+            k: &self.wave2_kinds,
+            profile: self.cx.profile,
+            age_face: self.cx.age_face,
+            is_console_reserved: &is_console_reserved_name,
+            diags: Vec::new(),
         }
     }
 
@@ -13014,6 +13080,42 @@ impl<'a> Engine<'a> {
     /// in-ct-expr 节点 → 共享 CT 标量表达式（与项位 #in 同一谓词域/同一映射；
     /// 越域按 Text 阶段具名拒，不静默成运行期表达式）。
     fn ct_expr(&mut self, node: u32) -> CtExpr {
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            let mut w2 = self.make_wave2_cx();
+            let ap = ace_frontend_autoparser::wave2::ct::ct_expr(&mut w2, node);
+            let diags = w2.diags;
+            self.cx.diags.extend(diags);
+            return ap;
+        }
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let diag_start = self.cx.diags.len();
+            let hw = self.ct_expr_hw(node);
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let mut w2 = self.make_wave2_cx();
+                let ap = ace_frontend_autoparser::wave2::ct::ct_expr(&mut w2, node);
+                if let Err(m) =
+                    ace_frontend_autoparser::shadow_diff::compare_ct_expr("ct_expr", &hw, &ap)
+                {
+                    panic!("{m}");
+                }
+                if let Err(m) = ace_frontend_autoparser::shadow_diff::compare_diag_slice(
+                    "ct_expr",
+                    &self.cx.diags[diag_start..],
+                    &w2.diags,
+                ) {
+                    panic!("{m}");
+                }
+            }
+            let _ = diag_start;
+            hw
+        }
+    }
+
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+    fn ct_expr_hw(&mut self, node: u32) -> CtExpr {
         if Some(self.cx.tree.kind(node)) == self.cx.k.in_ct_expr {
             let inner = self
                 .cx
@@ -13026,6 +13128,7 @@ impl<'a> Engine<'a> {
         self.ct_expr_node(node)
     }
 
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
     fn ct_expr_node(&mut self, node: u32) -> CtExpr {
         let kind = self.cx.tree.kind(node);
         let k = self.cx.k;
@@ -13157,6 +13260,42 @@ impl<'a> Engine<'a> {
     /// `#for` 的迭代域：分解形（start/end 字段）或融合单 token（`0..3` 被
     /// affix-num 连续字符集吞成单 token——按 `..` 拆分），与项位 in-range 同。
     fn ct_range(&mut self, iter: u32) -> (CtExpr, CtExpr) {
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            let mut w2 = self.make_wave2_cx();
+            let ap = ace_frontend_autoparser::wave2::ct::ct_range(&mut w2, iter);
+            let diags = w2.diags;
+            self.cx.diags.extend(diags);
+            return ap;
+        }
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let diag_start = self.cx.diags.len();
+            let hw = self.ct_range_hw(iter);
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let mut w2 = self.make_wave2_cx();
+                let ap = ace_frontend_autoparser::wave2::ct::ct_range(&mut w2, iter);
+                if let Err(m) =
+                    ace_frontend_autoparser::shadow_diff::compare_ct_range("ct_range", &hw, &ap)
+                {
+                    panic!("{m}");
+                }
+                if let Err(m) = ace_frontend_autoparser::shadow_diff::compare_diag_slice(
+                    "ct_range",
+                    &self.cx.diags[diag_start..],
+                    &w2.diags,
+                ) {
+                    panic!("{m}");
+                }
+            }
+            let _ = diag_start;
+            hw
+        }
+    }
+
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+    fn ct_range_hw(&mut self, iter: u32) -> (CtExpr, CtExpr) {
         if let Some(both) = self.cx.field_child(iter, "both") {
             if let Some(lit) = self.cx.field_child(both, "lit") {
                 let text = self.cx.spelling(lit);
@@ -14040,14 +14179,33 @@ impl<'a> Engine<'a> {
     }
 
     fn unary_operator(&self, node: u32) -> Option<(UnaryOp, Span)> {
-        self.cx
-            .child_of_kind(node, self.cx.k.tok_bang)
-            .map(|token| (UnaryOp::Not, self.cx.span_of(token)))
-            .or_else(|| {
-                self.cx
-                    .child_of_kind(node, self.cx.k.tok_minus)
-                    .map(|token| (UnaryOp::Neg, self.cx.span_of(token)))
-            })
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            let w2 = self.make_wave2_cx();
+            return ace_frontend_autoparser::wave2::ops::unary_operator(&w2, node);
+        }
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let hw = self
+                .cx
+                .child_of_kind(node, self.cx.k.tok_bang)
+                .map(|token| (UnaryOp::Not, self.cx.span_of(token)))
+                .or_else(|| {
+                    self.cx
+                        .child_of_kind(node, self.cx.k.tok_minus)
+                        .map(|token| (UnaryOp::Neg, self.cx.span_of(token)))
+                });
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let w2 = self.make_wave2_cx();
+                let ap = ace_frontend_autoparser::wave2::ops::unary_operator(&w2, node);
+                assert_eq!(
+                    hw, ap,
+                    "autoparser-shadow-diff mismatch [wave2/unary_operator]: hw={hw:?}, ap={ap:?}"
+                );
+            }
+            hw
+        }
     }
 
     fn enter_expr(&mut self, node: u32) {
@@ -15091,6 +15249,45 @@ impl<'a> Engine<'a> {
     }
 
     fn project_int_literal(&mut self, node: u32) -> Expr {
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            let mut w2 = self.make_wave2_cx();
+            let ap = ace_frontend_autoparser::wave2::literals::project_int_literal(&mut w2, node);
+            let diags = w2.diags;
+            self.cx.diags.extend(diags);
+            return ap;
+        }
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let diag_start = self.cx.diags.len();
+            let hw = self.project_int_literal_hw(node);
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let mut w2 = self.make_wave2_cx();
+                let ap =
+                    ace_frontend_autoparser::wave2::literals::project_int_literal(&mut w2, node);
+                if let Err(m) = ace_frontend_autoparser::shadow_diff::compare_expr(
+                    "project_int_literal",
+                    &hw,
+                    &ap,
+                ) {
+                    panic!("{m}");
+                }
+                if let Err(m) = ace_frontend_autoparser::shadow_diff::compare_diag_slice(
+                    "project_int_literal",
+                    &self.cx.diags[diag_start..],
+                    &w2.diags,
+                ) {
+                    panic!("{m}");
+                }
+            }
+            let _ = diag_start;
+            hw
+        }
+    }
+
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+    fn project_int_literal_hw(&mut self, node: u32) -> Expr {
         // PLAN-961: the numeric profile's int-literal node may carry an
         // affix-num leaf (typed word, optionally under the minus arm —
         // `-9223372036854775808i64` folds HERE where the minus is visible).
@@ -15163,6 +15360,29 @@ impl<'a> Engine<'a> {
     }
 
     fn split_postfix(&self, node: u32) -> (u32, Vec<u32>) {
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            let w2 = self.make_wave2_cx();
+            return ace_frontend_autoparser::wave2::ops::split_postfix(&w2, node);
+        }
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let hw = self.split_postfix_hw(node);
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let w2 = self.make_wave2_cx();
+                let ap = ace_frontend_autoparser::wave2::ops::split_postfix(&w2, node);
+                assert_eq!(
+                    hw, ap,
+                    "autoparser-shadow-diff mismatch [wave2/split_postfix]: hw={hw:?}, ap={ap:?}"
+                );
+            }
+            hw
+        }
+    }
+
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+    fn split_postfix_hw(&self, node: u32) -> (u32, Vec<u32>) {
         // KIND_POSTFIX（调用收尾续读）：孩子 = [操作数, postfix-tail 规则节点]。
         if self.cx.expression_kind(node) == KIND_POSTFIX {
             let kids = self.cx.children(node);
@@ -15204,6 +15424,29 @@ impl<'a> Engine<'a> {
     }
 
     fn step_member(&self, step: u32) -> Option<u32> {
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            let w2 = self.make_wave2_cx();
+            return ace_frontend_autoparser::wave2::ops::step_member(&w2, step);
+        }
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let hw = self.step_member_hw(step);
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let w2 = self.make_wave2_cx();
+                let ap = ace_frontend_autoparser::wave2::ops::step_member(&w2, step);
+                assert_eq!(
+                    hw, ap,
+                    "autoparser-shadow-diff mismatch [wave2/step_member]: hw={hw:?}, ap={ap:?}"
+                );
+            }
+            hw
+        }
+    }
+
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+    fn step_member_hw(&self, step: u32) -> Option<u32> {
         self.cx.children(step).into_iter().find(|&m| {
             let mk = self.cx.tree.kind(m);
             mk == self.cx.k.tok_ident
@@ -15236,22 +15479,58 @@ impl<'a> Engine<'a> {
     /// PLAN-964: whether a postfix step is a bracket index step (`[expr]`,
     /// no dot member) rather than a member/call step.
     fn step_is_index(&self, step: u32) -> bool {
-        self.cx.field_child(step, "py_slice").is_some()
-            || self
-                .cx
-                .children(step)
-                .into_iter()
-                .any(|c| self.cx.tree.kind(c) == self.cx.k.tok_lbracket)
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            let w2 = self.make_wave2_cx();
+            return ace_frontend_autoparser::wave2::ops::step_is_index(&w2, step);
+        }
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let hw = self.cx.field_child(step, "py_slice").is_some()
+                || self
+                    .cx
+                    .children(step)
+                    .into_iter()
+                    .any(|c| self.cx.tree.kind(c) == self.cx.k.tok_lbracket);
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let w2 = self.make_wave2_cx();
+                let ap = ace_frontend_autoparser::wave2::ops::step_is_index(&w2, step);
+                assert_eq!(
+                    hw, ap,
+                    "autoparser-shadow-diff mismatch [wave2/step_is_index]: hw={hw}, ap={ap}"
+                );
+            }
+            hw
+        }
     }
 
     /// PLAN-965: whether a postfix step is `.?` or `.?(fallback)`.
     fn step_is_dotquestion(&self, step: u32) -> bool {
-        self.cx.k.tok_dotquestion.is_some_and(|dq| {
-            self.cx
-                .children(step)
-                .into_iter()
-                .any(|c| self.cx.tree.kind(c) == dq)
-        })
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            let w2 = self.make_wave2_cx();
+            return ace_frontend_autoparser::wave2::ops::step_is_dotquestion(&w2, step);
+        }
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let hw = self.cx.k.tok_dotquestion.is_some_and(|dq| {
+                self.cx
+                    .children(step)
+                    .into_iter()
+                    .any(|c| self.cx.tree.kind(c) == dq)
+            });
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let w2 = self.make_wave2_cx();
+                let ap = ace_frontend_autoparser::wave2::ops::step_is_dotquestion(&w2, step);
+                assert_eq!(
+                    hw, ap,
+                    "autoparser-shadow-diff mismatch [wave2/step_is_dotquestion]: hw={hw}, ap={ap}"
+                );
+            }
+            hw
+        }
     }
 
     fn fold_one_postfix(
@@ -16063,6 +16342,30 @@ impl<'a> Engine<'a> {
         }
 
     fn callee_base_leading_dot(&self, callee_n: u32) -> bool {
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            let w2 = self.make_wave2_cx();
+            return ace_frontend_autoparser::wave2::ops::callee_base_leading_dot(&w2, callee_n);
+        }
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let hw = self.callee_base_leading_dot_hw(callee_n);
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let w2 = self.make_wave2_cx();
+                let ap =
+                    ace_frontend_autoparser::wave2::ops::callee_base_leading_dot(&w2, callee_n);
+                assert_eq!(
+                    hw, ap,
+                    "autoparser-shadow-diff mismatch [wave2/callee_base_leading_dot]: hw={hw}, ap={ap}"
+                );
+            }
+            hw
+        }
+    }
+
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+    fn callee_base_leading_dot_hw(&self, callee_n: u32) -> bool {
         let mut n = callee_n;
         for _ in 0..10 {
             let kind = self.cx.expression_kind(n);
@@ -16122,6 +16425,29 @@ impl<'a> Engine<'a> {
 
     /// PLAN-928（T-07）：callee 无 ident 叶（括号组/λ 值位被调）→ None。
     fn first_ident_opt(&self, node: u32) -> Option<Ident> {
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            let w2 = self.make_wave2_cx();
+            return ace_frontend_autoparser::wave2::ops::first_ident_opt(&w2, node);
+        }
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let hw = self.first_ident_opt_hw(node);
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let w2 = self.make_wave2_cx();
+                let ap = ace_frontend_autoparser::wave2::ops::first_ident_opt(&w2, node);
+                assert_eq!(
+                    hw, ap,
+                    "autoparser-shadow-diff mismatch [wave2/first_ident_opt]: hw={hw:?}, ap={ap:?}"
+                );
+            }
+            hw
+        }
+    }
+
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+    fn first_ident_opt_hw(&self, node: u32) -> Option<Ident> {
         // 复用 first_ident 的下降逻辑但返回 Option。
         let mut stack = vec![node];
         while let Some(n) = stack.pop() {
@@ -16156,6 +16482,29 @@ impl<'a> Engine<'a> {
     }
 
     fn describe_node(&self, node: u32) -> String {
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            let w2 = self.make_wave2_cx();
+            return ace_frontend_autoparser::wave2::ops::describe_node(&w2, node);
+        }
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let hw = self.describe_node_hw(node);
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let w2 = self.make_wave2_cx();
+                let ap = ace_frontend_autoparser::wave2::ops::describe_node(&w2, node);
+                assert_eq!(
+                    hw, ap,
+                    "autoparser-shadow-diff mismatch [wave2/describe_node]: hw={hw:?}, ap={ap:?}"
+                );
+            }
+            hw
+        }
+    }
+
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+    fn describe_node_hw(&self, node: u32) -> String {
         let mut n = node;
         loop {
             if self.cx.tree.node(n).child_count == 0 {
@@ -16190,6 +16539,27 @@ impl<'a> Engine<'a> {
     }
 
     fn is_op_token(&self, kind: u32) -> bool {
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            return ace_frontend_autoparser::wave2::ops::is_op_token(&self.wave2_kinds, kind);
+        }
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let hw = self.is_op_token_hw(kind);
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let ap = ace_frontend_autoparser::wave2::ops::is_op_token(&self.wave2_kinds, kind);
+                assert_eq!(
+                    hw, ap,
+                    "autoparser-shadow-diff mismatch [wave2/is_op_token]: kind={kind} hw={hw}, ap={ap}"
+                );
+            }
+            hw
+        }
+    }
+
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+    fn is_op_token_hw(&self, kind: u32) -> bool {
         [
             self.cx.k.op_plus,
             self.cx.k.op_minus,
@@ -16215,6 +16585,27 @@ impl<'a> Engine<'a> {
     }
 
     fn op_of_token(&self, kind: u32) -> BinOp {
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            return ace_frontend_autoparser::wave2::ops::op_of_token(&self.wave2_kinds, kind);
+        }
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let hw = self.op_of_token_hw(kind);
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let ap = ace_frontend_autoparser::wave2::ops::op_of_token(&self.wave2_kinds, kind);
+                assert_eq!(
+                    hw, ap,
+                    "autoparser-shadow-diff mismatch [wave2/op_of_token]: kind={kind} hw={hw:?}, ap={ap:?}"
+                );
+            }
+            hw
+        }
+    }
+
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+    fn op_of_token_hw(&self, kind: u32) -> BinOp {
         if kind == self.cx.k.op_plus {
             BinOp::Add
         } else if kind == self.cx.k.op_minus {
@@ -16280,6 +16671,44 @@ impl<'a> Engine<'a> {
     }
 
     fn project_agg_pat(&mut self, pat_n: u32) -> MatchPattern {
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            let mut w2 = self.make_wave2_cx();
+            let ap = ace_frontend_autoparser::wave2::patterns::project_agg_pat(&mut w2, pat_n);
+            let diags = w2.diags;
+            self.cx.diags.extend(diags);
+            return ap;
+        }
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        {
+            let diag_start = self.cx.diags.len();
+            let hw = self.project_agg_pat_hw(pat_n);
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let mut w2 = self.make_wave2_cx();
+                let ap = ace_frontend_autoparser::wave2::patterns::project_agg_pat(&mut w2, pat_n);
+                if let Err(m) = ace_frontend_autoparser::shadow_diff::compare_match_pattern(
+                    "project_agg_pat",
+                    &hw,
+                    &ap,
+                ) {
+                    panic!("{m}");
+                }
+                if let Err(m) = ace_frontend_autoparser::shadow_diff::compare_diag_slice(
+                    "project_agg_pat",
+                    &self.cx.diags[diag_start..],
+                    &w2.diags,
+                ) {
+                    panic!("{m}");
+                }
+            }
+            let _ = diag_start;
+            hw
+        }
+    }
+
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+    fn project_agg_pat_hw(&mut self, pat_n: u32) -> MatchPattern {
         let k = &self.cx.k;
         for c in self.cx.children(pat_n) {
             let ck = self.cx.tree.kind(c);

@@ -227,6 +227,8 @@ mod retirement_gate_929;
 mod plan017_parallel_frontend;
 #[path = "cases/plan018_wave1_decls.rs"]
 mod plan018_wave1_decls;
+#[path = "cases/plan018_wave2_stmts_exprs.rs"]
+mod plan018_wave2_stmts_exprs;
 #[path = "cases/source_alias_963.rs"]
 mod source_alias_963;
 #[path = "cases/source_cst_927.rs"]

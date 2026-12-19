@@ -6,7 +6,10 @@
 
 use std::fmt;
 
-use ace_source_ast::ast::{ConformRef, FnItem, Ident, Item, Param, TypeAnn, TypeParamDecl};
+use ace_source_ast::ast::{
+    ConformRef, CtExpr, Expr, ExprKind, FnItem, Ident, Item, MatchPattern, Param, TypeAnn,
+    TypeParamDecl,
+};
 use ace_source_ast::diag::{Diagnostic, Span};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,6 +61,100 @@ fn w1_mismatch(
         handwritten: handwritten.into(),
         autoparser: autoparser.into(),
     }
+}
+
+fn w2_mismatch(
+    context: &'static str,
+    field: &'static str,
+    handwritten: impl Into<String>,
+    autoparser: impl Into<String>,
+) -> ShadowDiffMismatch {
+    ShadowDiffMismatch {
+        wave: "wave2",
+        context,
+        field,
+        handwritten: handwritten.into(),
+        autoparser: autoparser.into(),
+    }
+}
+
+pub fn compare_expr(
+    context: &'static str,
+    hw: &Expr,
+    ap: &Expr,
+) -> Result<(), ShadowDiffMismatch> {
+    let hs = format!("{hw:?}");
+    let as_ = format!("{ap:?}");
+    if hs != as_ {
+        return Err(w2_mismatch(context, "expr", hs, as_));
+    }
+    Ok(())
+}
+
+pub fn compare_match_pattern(
+    context: &'static str,
+    hw: &MatchPattern,
+    ap: &MatchPattern,
+) -> Result<(), ShadowDiffMismatch> {
+    let hs = format!("{hw:?}");
+    let as_ = format!("{ap:?}");
+    if hs != as_ {
+        return Err(w2_mismatch(context, "match_pattern", hs, as_));
+    }
+    Ok(())
+}
+
+pub fn compare_ct_expr(
+    context: &'static str,
+    hw: &CtExpr,
+    ap: &CtExpr,
+) -> Result<(), ShadowDiffMismatch> {
+    if hw != ap {
+        return Err(w2_mismatch(
+            context,
+            "ct_expr",
+            format!("{hw:?}"),
+            format!("{ap:?}"),
+        ));
+    }
+    Ok(())
+}
+
+pub fn compare_ct_range(
+    context: &'static str,
+    hw: &(CtExpr, CtExpr),
+    ap: &(CtExpr, CtExpr),
+) -> Result<(), ShadowDiffMismatch> {
+    if hw.0 != ap.0 {
+        return Err(w2_mismatch(
+            context,
+            "ct_range.start",
+            format!("{:?}", hw.0),
+            format!("{:?}", ap.0),
+        ));
+    }
+    if hw.1 != ap.1 {
+        return Err(w2_mismatch(
+            context,
+            "ct_range.end",
+            format!("{:?}", hw.1),
+            format!("{:?}", ap.1),
+        ));
+    }
+    Ok(())
+}
+
+pub fn compare_typed_lit_result(
+    context: &'static str,
+    hw: &Result<ExprKind, String>,
+    ap: &Result<ExprKind, String>,
+) -> Result<(), ShadowDiffMismatch> {
+    let hs = format!("{hw:?}");
+    let as_ = format!("{ap:?}");
+    if hs != as_ {
+        return Err(w2_mismatch(context, "typed_lit", hs, as_));
+    }
+    Ok(())
 }
 
 /// Strictly compare ordered `(pos, Diagnostic)` slices including `surface`.
@@ -758,6 +855,48 @@ mod tests {
         assert_eq!(
             compare_fn_proto("fp", &fn_a, &fn_b).unwrap_err().field,
             "fn_proto.ret"
+        );
+    }
+
+    #[test]
+    fn wave2_comparators_detect_every_tamper() {
+        let sp = Span { start: 0, end: 4 };
+        let e1 = Expr {
+            kind: ExprKind::IntLit(42),
+            span: sp,
+        };
+        let e2 = Expr {
+            kind: ExprKind::IntLit(43),
+            span: sp,
+        };
+        assert!(compare_expr("e", &e1, &e1).is_ok());
+        assert_eq!(compare_expr("e", &e1, &e2).unwrap_err().field, "expr");
+
+        let p1 = MatchPattern::IntLit(-5);
+        let p2 = MatchPattern::Else;
+        assert!(compare_match_pattern("p", &p1, &p1).is_ok());
+        assert_eq!(
+            compare_match_pattern("p", &p1, &p2).unwrap_err().field,
+            "match_pattern"
+        );
+
+        let c1 = CtExpr::Int(1);
+        let c2 = CtExpr::Int(2);
+        assert!(compare_ct_expr("c", &c1, &c1).is_ok());
+        assert_eq!(compare_ct_expr("c", &c1, &c2).unwrap_err().field, "ct_expr");
+        assert_eq!(
+            compare_ct_range("r", &(c1.clone(), c1.clone()), &(c1, c2))
+                .unwrap_err()
+                .field,
+            "ct_range.end"
+        );
+
+        let t1: Result<ExprKind, String> = Ok(ExprKind::IntLit(1));
+        let t2: Result<ExprKind, String> = Err("bad".to_string());
+        assert!(compare_typed_lit_result("tl", &t1, &t1).is_ok());
+        assert_eq!(
+            compare_typed_lit_result("tl", &t1, &t2).unwrap_err().field,
+            "typed_lit"
         );
     }
 }
