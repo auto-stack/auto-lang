@@ -13,7 +13,7 @@ new_spec_components: []
 touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
 
 affects: [auto-test-case/ace-linux-suite]                   # 受影响的 specs 路径，如 [auto-lang/vm]
-current_step: 6
+current_step: 7
 total_steps: 7
 ---
 
@@ -105,7 +105,7 @@ python3 -B scripts/spark_b10.py "$P/hello" --manifest-sha256 "$H" --out "$P/b10"
 - [x] T-04 work · 接 T-02 pilot，crates/native/examples/ace-linux-hello.rs、scripts/spark_parity.py，V4/AC-04。
 - [x] T-05 work · 接前四项，核修复、重验、§9 交接与 SD-01，AC-01～04。
 - [x] T-06 review · 冻结提交逐条复审，复核 SD、遗漏与债务，AC-01～04。
-- [ ] T-07 merge · 复审通过后核冻结并集、采用、归档及清理，AC-05。
+- [x] T-07 merge · 复审通过后核冻结并集、采用、归档及清理，AC-05。
 
 ## 9. 复审记录
 
@@ -206,8 +206,18 @@ stage: new · PLAN-1407 r1 · outcome: pass · next: work。以本次合同提�
 - 四组固定联合验证在 46732a318 专树，先核全机。03:04:13 首轮准备至第 3 组时上层会话退出 143，原因未定，未生成完整 prepared.json，未算执行。03:05:09 AutoTerm rustc 50646 占用，等待 5s 后新目录重试。cargo t --list 和 cargo t 下述四组 --select-only 0.096/0.079s，选择不算 PASS。相同组名一次 --prepare-only --debug-tools --out "$P/final2-prep" 后 --run-prepared "$P/final2-prep/prepared.json" --out "$P/final2-verify"，命令 58.269/98.143s，驱动 58.113/96.771s，合计墙钟 156.412s。prepared SHA256 692c4d61842c86f2dc17ab5fdb5453a927c8caa20f71ee9f88171e1617e99a68，结果 9dd5cc2e80850dc73eadbe8f51632a8759452940e9166ea5e08a5348337d18b5。
 - 逐项核对 0.159s，gate_passed、source_state、4/4 child_validation 均通过，discovery 和 run 各 exit 0。各组调用含发现与清理，未独立拆时。ace-spark-av 4/4 用 49.731974s，ace-spark-a2r 19/19 用 33.482494s，ace-spark-stdlib 13/13 用 9.347950s，ace-spark-platform-io 12/12 用 2.548219s。48 项全部 event ok，条件排除 0，not_run 0，另 A2R 组外 inventory_941 和 plan1116_t01_pilots 各 2 原样未选。既有 spark_1383 的 1365_ct_denial_and_1090_capture 最长 AV 47.841860s 与 A2R 30.563606s，未设新样本或削减原义务。
 - 批量台账 f9486f370d8944e70cfc6c3b94907d8dddef64d9 后的 1380/1390 依 1404、1406 §9 归 Windows 主检出原队列。1400 尚未交付，1407 不新增整十号或里程碑触发。未执行 cargo t all 或移动指针。
-- archived · [报告](../../reports/plan-1407.md) 与路线图、Design 83 同步。6/7，待本案守卫与清理收据。
+- archived · [报告](../../reports/plan-1407.md) 与路线图、Design 83 同步。归档提交 8eaecce28，归档时 6/7，清理后 7/7。
+
+- [✅ 已完成] T-07 · cleaned · AC-05。沿用 1391、1404、1406 的 Spark Linux 守卫，本机无 D 盘及 pwsh，未运行 Windows 脚本。先核 Git 注册、分支祖先、脏态、属主、进程 cwd/exe/fd/argv、挂载、scripts/check-junctions.sh 与全深度文件类型。工作树无链接。仓外独立 venv 的 py/lib64 → lib 先核实并只摘链接。三处终检 clean。删除前文件数、字节和耗时如下。
+
+| 绝对根 | 文件 | 字节 | 删除秒 |
+|---|---:|---:|---:|
+| /home/zpm/.codex/worktrees/lang-1407/auto-lang | 54970 | 24578739441 | 4.7876 |
+| /home/zpm/.codex/worktrees/lang-1407/auto-down | 1376 | 27489546 | 0.0260 |
+| /home/zpm/autostack/plan-artifacts/plan-1407 | 61568 | 7139866812 | 2.0745 |
+
+专树仅 target 与 scripts/full-regression-driver/target 有忽略缓存。材料区含 old、py、tmp、各轮探针、制备、工具、语言产物、Hello、计量、反控、review、final-prep 与 final2-prep/verify，均随本案删除。未用独立 SDK 或其他盘。分支、组和材料根均不存在，登记 deleted。两条开放债务可从作者键重放，无额外持有。无推送或对外发送。主检出同期其他计划由各自 owner 维护。
 
 ## 10. 待澄清事项
 
-2026-12-20 用户确认保留 1378 独占判据。ToDesk_Session 持续约四核时仅交带竞争参考值，正式签收等待空闲窗口，不停止他人进程。若新 ABI、外部 provider 能力或成本判据需改变，交用户裁定，先完成不依赖该决定的部分。
+无待裁定。2026-12-20 用户确认保留 1378 独占判据。ToDesk_Session 持续约四核时仅交带竞争参考值，正式签收等待空闲窗口，不停止他人进程。实际空窗已取得，见 V4。若新 ABI、外部 provider 能力或成本判据需改变，交用户裁定，先完成不依赖该决定的部分。
