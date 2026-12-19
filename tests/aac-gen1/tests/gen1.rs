@@ -1418,3 +1418,34 @@ fn plan1252_t06_foreign_providers_and_controls() {
     assert_eq!(n_tamper["outcome"]["kind"], "failure", "{n_tamper}");
     assert_eq!(n_tamper["outcome"]["code"], "gen1.foreign", "{n_tamper}");
 }
+
+#[cfg(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"))]
+#[test]
+fn spark_refuses_foreign_machine_even_with_matching_digest() {
+    use ace_aac_gen1_conformance::{
+        admit_compile_from, compile_fingerprint, COMPILE_EXE, COMPILE_MANIFEST,
+    };
+    let root = scratch("wrong-machine");
+    let mut bytes = std::fs::read(prepared_compile().unwrap()).unwrap();
+    assert_eq!(&bytes[18..20], &183u16.to_le_bytes());
+    let install = |bytes: &[u8], fingerprint: blake3::Hash| {
+        std::fs::write(root.join(COMPILE_EXE), bytes).unwrap();
+        std::fs::write(
+            root.join(COMPILE_MANIFEST),
+            format!("{fingerprint}\n{}\n", blake3::hash(bytes)),
+        )
+        .unwrap();
+    };
+    let fingerprint = compile_fingerprint();
+    bytes[18..20].copy_from_slice(&62u16.to_le_bytes());
+    install(&bytes, fingerprint);
+    assert!(admit_compile_from(&root)
+        .unwrap_err()
+        .contains("ARM64 Linux ELF"));
+    bytes[18..20].copy_from_slice(&183u16.to_le_bytes());
+    install(&bytes, blake3::hash(b"old"));
+    assert!(admit_compile_from(&root).unwrap_err().contains("stale"));
+    install(&bytes, fingerprint);
+    assert_eq!(admit_compile_from(&root).unwrap(), root.join(COMPILE_EXE));
+    std::fs::remove_dir_all(root).unwrap();
+}

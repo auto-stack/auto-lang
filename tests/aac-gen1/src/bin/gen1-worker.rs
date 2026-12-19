@@ -42,7 +42,7 @@
 //! PLAN-1141 observation contract: every observation face is a REAL product
 //! of this chain or is explicitly declared unobservable with a reason. The
 //! entry channel comes from the decoded ABC entry signature (`unit` vs an
-//! i32 `value`); the i32 payload is the real PE exit code. A text/object
+//! i32 `value`); the i32 payload is the native exit result. A text/object
 //! program result has no PE-carried form, so `result` reports
 //! `observable: false` rather than inventing text; the corpus artifact,
 //! mark-trace and node faces likewise declare their producer boundary.
@@ -261,6 +261,7 @@ impl ChannelKind {
     fn detail(self) -> &'static str {
         match self {
             ChannelKind::Unit => "the entry returns Unit (no i32 payload)",
+            ChannelKind::Value if SPARK => "the ARM64 ELF returned an i32 through the checked Linux exit channel",
             ChannelKind::Value => "the entry returns an integer/bool result carried as the PE exit code",
             ChannelKind::Text => {
                 "the entry result is a text value; the native program lane carries only the int exit code, so no text channel is observable"
@@ -623,8 +624,10 @@ fn run_chain(
         let identity = lines.next().unwrap_or("");
         let declared = lines.next().unwrap_or("");
         let exe = prep.join(exe_name);
-        let digest =
-            file_digest(&exe).map_err(|e| ("gen1.preparation", format!("read {exe:?}: {e}")))?;
+        let bytes =
+            std::fs::read(&exe).map_err(|e| ("gen1.preparation", format!("read {exe:?}: {e}")))?;
+        let digest = ace_aac_gen1_conformance::host_tool_digest(&bytes)
+            .map_err(|e| ("gen1.preparation", format!("{exe:?}: {e}")))?;
         if declared != digest.to_hex().as_str() {
             return Err((
                 "gen1.preparation",
@@ -1101,10 +1104,10 @@ fn run_chain(
     let scalar_trap = scalar_trap.map_err(|detail| ("gen1.scalar-trap", detail))?;
     let stdout = result
         .stdout
-        .ok_or(("gen1.run", "PE stdout was not captured".into()))?;
+        .ok_or(("gen1.run", "native stdout was not captured".into()))?;
     let raw_stderr = result
         .stderr
-        .ok_or(("gen1.run", "PE stderr was not captured".into()))?;
+        .ok_or(("gen1.run", "native stderr was not captured".into()))?;
     let (code, raw_stderr) = if SPARK {
         spark_exit(code, raw_stderr, lang_nonce)?
     } else {
@@ -1333,7 +1336,7 @@ fn collect_observations(
             json!({
                 "observable": false,
                 "entries": [],
-                "reason": "the Gen1 program lane produces the linked PE and link receipt (reported in evidence), not corpus-declared logical artifact paths",
+                "reason": "the linked executable and link receipt are identified in evidence",
             }),
         )
     });
