@@ -731,6 +731,19 @@ impl ManualManifest {
         {
             return Err("foreign.abi: unsupported target/profile/callconv/direction".into());
         }
+        // Only fixed scalar prototypes have a verified ARM64 provider frame.
+        // Do not let a new target inherit Win64 aggregate or callback lowering.
+        if self.target == crate::plan::LINUX_ARM_TARGET
+            && self
+                .facts
+                .functions
+                .iter()
+                .any(|f| !f.resource.as_ref().is_some_and(|sig| sig.is_sync_scalar()))
+        {
+            return Err(
+                "foreign.abi: AAPCS64 requires synchronous scalar resource signatures".into(),
+            );
+        }
         if self.review_id.is_empty()
             || self.provider.is_empty()
             || !digest(&self.header_digest)
