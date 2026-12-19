@@ -181,6 +181,7 @@ fn scalar_returns_and_limits() {
     for kind in ["c", "rust"] {
         let mut p = Provider::load(&spec(kind));
         p.check("version", &[], D::PureI32(1398));
+        p.check("bits", &[A::U32(u32::MAX)], D::PureWide(V::U32(u32::MAX)));
         p.check("negate", &[A::I32(-123)], D::PureI32(123));
         p.check(
             "high",
@@ -257,7 +258,15 @@ fn checked_source() {
     use ace_av_core::contract::{ExecOutcome, Value};
     for (kind, import) in [("c", "use.c scalar_c"), ("rust", "use.rs scalar_r")] {
         let s = spec(kind);
-        let src=format!("{import}\nfn main() int {{\n    let x = mix(1.to(i64), 2.5.to(f32), 3.to(u32), 4.25.to(f64), 5.5.to(f32), 6.to(u64), 7.25.to(f64))\n    if x != 146.25.to(f64) {{ return -1 }}\n    return version()\n}}\n");
+        let src = format!(
+            r#"{import}
+fn main() int {{
+    let x = mix(1.to(i64), 2.5.to(f32), 3.to(u32), 4.25.to(f64), 5.5.to(f32), 6.to(u64), 7.25.to(f64))
+    if x != 146.25.to(f64) {{ return -1 }}
+    return version()
+}}
+"#
+        );
         let run = |text: &str, caps: &[String]| {
             run_foreign_chain_primed(None, text, "main.at", caps, &s, &mut Default::default())
                 .unwrap()
@@ -337,6 +346,16 @@ fn load_rejections_and_reload() {
         assert!(!mapped(&path), "leaked provider on {error}");
     };
     let mut d = install(".");
+    let mut unknown = s.clone();
+    unknown.kind = "unknown".to_string();
+    d["kind"] = "unknown".into();
+    fs::write(dir.join(desc), d.to_string()).unwrap();
+    assert_eq!(
+        load_provider(&unknown).err().unwrap()["code"],
+        "foreign.kind"
+    );
+    assert!(!mapped(&path));
+    let mut d = template.clone();
     d["provider"] = "unknown".into();
     reject(d, "foreign.prepared", "identity");
     let mut d = template.clone();
@@ -385,6 +404,7 @@ fn load_rejections_and_reload() {
     );
     install(".");
     let mut a = Provider::load(&s);
+    a.check("count", &[], D::PureWide(V::U64(0)));
     let mut b = Provider::load(&s);
     assert!(mapped(&path));
     a.check("version", &[], D::PureI32(1398));
@@ -428,4 +448,42 @@ fn process_abi_matches_native() {
         Abi::SysV
     };
     assert_eq!(Abi::current(), Some(expected));
+}
+
+#[test]
+fn rust_stamp_and_image_lifetime() {
+    let mut s = spec("rust");
+    let src = PathBuf::from(&s.artifact_root);
+    let desc = "scalar_r.descriptor.json";
+    let mut d: Json = serde_json::from_slice(&fs::read(src.join(desc)).unwrap()).unwrap();
+    let dir = std::env::temp_dir().join(format!("scalar-rust-1398-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    fs::create_dir(dir.join("out")).unwrap();
+    s.artifact_root = dir.to_str().unwrap().into();
+    let image = PathBuf::from("out").join(d["dll"].as_str().unwrap());
+    let path = dir.join(&image);
+    fs::copy(src.join(&image), &path).unwrap();
+    #[cfg(windows)]
+    fs::copy(
+        src.join("out/scalar_r.dll.lib"),
+        dir.join("out/scalar_r.dll.lib"),
+    )
+    .unwrap();
+    fs::write(dir.join(desc), d.to_string()).unwrap();
+    assert_eq!(load_provider(&s).err().unwrap()["code"], "foreign.prepared");
+    assert!(!mapped(&path));
+    let stamp = "out/f0-build-stamp.txt";
+    fs::copy(src.join(stamp), dir.join(stamp)).unwrap();
+    d["artifact_sha256"] = "0".repeat(64).into();
+    fs::write(dir.join(desc), d.to_string()).unwrap();
+    assert_eq!(load_provider(&s).err().unwrap()["code"], "foreign.artifact");
+    assert!(!mapped(&path));
+    fs::copy(src.join(desc), dir.join(desc)).unwrap();
+    let mut p = Provider::load(&s);
+    assert!(mapped(&path));
+    p.check("version", &[], D::PureI32(1398));
+    drop(p);
+    assert!(!mapped(&path));
+    fs::remove_dir_all(dir).unwrap();
 }

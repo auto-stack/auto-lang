@@ -10,6 +10,7 @@ pub const INPUTS: [(&str, &str); 5] = [
 
 pub fn identity() -> String {
     let mut hash = blake3::Hasher::new();
+    hash.update(include_bytes!("../../examples/prepare_1398.rs"));
     for (name, src) in INPUTS {
         hash.update(name.as_bytes());
         hash.update(src.as_bytes());
