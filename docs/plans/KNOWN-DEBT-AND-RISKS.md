@@ -5370,6 +5370,8 @@ AutoWeb VM/Gallery proxy 的旧 013 路由表会先匹配动态 DELETE /api/todo
 
 ## D-1129-04 — AV 普通语言入口的 2 秒墙钟含第三方包导入，torch 冷缓存必超（OPEN，2026-11-24 PLAN-1129 复审 r2 观察 R-09）
 
+2026-12-19 PLAN-1397 在 Aunix 复现。S 第 12 批第 67 格 `torch-lr-computed` 初跑超时，同代同包同预算重放完整语言阶段通过。保留首次失败，未证明冷缓存稳定。
+
 `torch-lr-computed` 在 torch 冷缓存导入时以 `av.resource.execution-wall` 出错（实测 3055 ms、7770 ms、7960 ms），缓存热后通过。该属性早于本计划，1127 的 torch 用例同样暴露。预算是既有裁定，本计划不改。2026-11-24 修复轮 3 增补：把安静判据放宽到「0 构建/测试进程且 CPU 均值 < 15%」后，3 个安静窗口（CPU 5.2%、13.7%、9.5%）里的重放仍全部越界（2712、3295、8189 ms），安静机器上连跑三次为 7271（冷）、2921、2903 ms；同一轮语料组里 1127 的三个 torch 用例在同一环境下 2308–2861 ms 通过，说明本例的调用量本身就压在 2 秒上，不只是导入冷热。owner=AV 执行预算；关闭条件=预算对导入阶段另有口径，或 owner 明文接受「训练类用例须在空闲且缓存热的环境重放」并写入用例说明，或该用例改到墙钟内（减少训练步数或给语料显式墙钟）。 2026-11-26 PLAN-1137 merge 增补：范围并入 `py.reflected.1137.torch-both-sides`、`py.reflected.1137.torch-runtime-left-values` 与 1136 的 `py.operators.1136.python-object-on-the-right`——同样只做一次 torch 导入加少量运算；空闲机器串行重放 12 次 2 次 `execution-wall`，全并集负载下偶发 ERROR、空闲并集里通过（约 2.0 s）。
 
 ## D-1129-05 — 浮点字面量不支持指数记法（OPEN，2026-11-24 PLAN-1129 复审 r2 观察，早于本计划）
@@ -5633,6 +5635,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **关闭记录（2026-12-17，PLAN-1370）**：work-stage `case-av-language-parity` 为 `752 PASS / 348 SKIP / 0 FAIL / 0 ERROR`，`legacy.cookbook.asynchronous.002_timeout` 的 `av` 单条 PASS（`1420ms`，receipt 见 [PLAN-1370 §9](archive/1370-m3-async-task-cancellation.md)）。原始 receipt：`outcome=success`、`channel=unit`、`stdout_b64=UmVzdWx0OiA4OQo=`（`Result: 89\n`），源与 oracle 身份保持原值；A2R 仍未声明该行。
 
 ## D-1141-01 — 固定组计时敏感门在并发构建负载下抖动（OPEN，2026-11-26 PLAN-1141 merge 登记）
+
+- 2026-12-19 PLAN-1397 在 Windows `ace-av` 的 `stdlib_matrix_audit_1235_v01_bare_metal_zero_os_and_size_gate` 复现。20 路首轮实测 14.839s 超 10s，三项 PE 大小均合格。原归档隔离 5.202s，4 路完整两组复验该项 1.005s。保留首败与原阈值，不据重放关闭并发风险。
 
 - **现象**：ACE 固定组内自带墙钟门的用例在并发构建/测试负载下会偶发红。`cargo t ace-adapters` 中的 `test_cases::ac_a2r_hir::audit1034_ipc_03::hang_hits_exec_deadline_as_error` 在负载下报 `exactly one spawn: 0`（约 1.05 s），同一 prepared manifest 即时重放通过、隔离重放 5/5 通过（0.67–0.71 s）；`ace-aac-gen1` 的 `gen1_corpus_sweep_ac_native_probes` 在并发负载下实测 10.61 s，超过其用例自带 10 s 门（安静环境 6.6–9.1 s）。两者均在 PLAN-1141 的测试/实现触面之外（1141 未改 `ac_a2r_hir`/a2r IPC 与 `gen1.rs` 的固定组用例）。
 - **影响**：固定组并集在负载窗口内可能以既有计时门出现假红；计划级验证按"隔离重放/换窗口重放"归因，不据此判被测计划红，也不把抖动项计为 PASS。

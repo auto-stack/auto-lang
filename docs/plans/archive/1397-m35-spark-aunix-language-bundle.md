@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-test-case/ace-linux-suite.md, docs/
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case, auto-av, auto-ac, auto-a2r, auto-abi, stdlib]
-current_step: 11
+current_step: 12
 total_steps: 12
 ---
 
@@ -245,7 +245,7 @@ done
 - [x] T-09 · work · W 独立对账，S 维护比较器。逐批接 T-08，复核真实结果与变异副本，签逐键差异表、成本和回退。最终勾选需 T-06～08 全部完成。输入、工具或实现有误则回到责任步骤重验。V-01、05～09，AC-01、04～06。
 - [x] T-10 · work · S 接 T-09。按 §6.3 跑受影响组，W 验原入口。补执行指南、可重建样例、采用边界和未验清单。核两侧交接及 T-01～09，再交 execution_done。V-10，AC-01～06。
 - [x] T-11 · review · 独立复审，接 T-10。按 §7 复算清单、抽取跨宿主到 VM 消费的真实链路，复查首败和变异敏感性、平台排除、SD-01/02。记录冻结提交与结论。V-01～10，AC-07。
-- [ ] T-12 · merge · S 接 T-11 通过，W 配合。复核最终受影响并集和双端回签，按实际范围沉淀两份规范与路线、归档并修链接。W 先交验证树及材料清理回执，S 核三机登记、工件及开发树清理，按仓库守卫办理。V-10，AC-08。
+- [x] T-12 · merge · S 接 T-11 通过，W 配合。复核最终受影响并集和双端回签，按实际范围沉淀两份规范与路线、归档并修链接。W 先交验证树及材料清理回执，S 核三机登记、工件及开发树清理，按仓库守卫办理。V-10，AC-08。
 
 ## 9. 复审记录
 
@@ -404,11 +404,24 @@ V-03/04/05/09 真包隔离反控 `vm_pilot.py --phase pilot --run-id 01` 17.506s
 
 **里程碑双端交接。** M3.5 / auto-lang / PLAN-1397 r1 · V-10。原入口和制备等价按上文 H2～H4 Windows 同提交独立制备 15 包、2196 命令、来宾实跑、W 独立核对和 S→W→S 回退签收，后续没有改该入口。仅覆盖上述语料和工具，保留冷启动风险、未验宿主条件装配、原发行与正式传输边界。按联合路线 r16 的集中验收规则，`1397-W1-AV` 交 1399，`1397-W2-Native` 交 1400。W 在冻结候选上检查原 provider 默认 Win64 行为和 Native，按 Windows 合法条件执行 `cargo t ace-native ace-av` 及其准备阶段，核计数、排除、恢复及旧目标拒绝。上文 ARM 准备失败不变，未收到 W 两个完整组的收据，不计作通过。OS-102 V-09 接 `1397-A-CLI`，按 §10 和本节的提交、锁、语料、工具、代际、五阶段及重放核同版复用。差异时重验受影响批次，不用 SSH 成功代替运行。T-12 必须另核 W 验证树与材料清理回执、三机清单和主线归档，本轮未执行清理。
 
+### 2026-12-19 · stage: work · execution_done · T-10 冻结并集
+
+- r1 生产与分析身份见上，W 保持 detached 619b02003，S `plan-1397-dev` 干净提交 b7d8700659。W 公开 CLI 直接执行指南 §10 的完整三摘要命令，3.606s 通过，原始 CLI JSON `5b4f152313b3df0104fcf2ad085da152957f1e7956645f76011535c2b19a49ef` 和独立紧凑版逐字段相等。V-07 两端反控 summary SHA-256 `5cd3620b74f627aeaa689fa78979697db937ee39ecb5759929149814d66f0628`。
+- S 在 b7d8700659 以 unittest 发现 `scripts/tests/test*ace_linux*.py` 46/46，无排除，发现 0.047s、运行含清理 0.708s、总 0.755s。新增资源/诊断三项分别 0.001271/0.000639/0.000043s，调度 0.000122s，补强 AV 0.000619s，含 setup/tearDown。X1 verify exit 0。空闲窗口 `cargo t infra-fixed`，内部 gate_passed=true，137 执行，3 个 Windows 专属路径排除，调用 4.125s、驱动 4.145s、总 4.303s，发现与清理未单列。初次读取错用 summary.json，改查实际 results.json。S 的 ace-spark-av 与 ace-spark-stdlib 4+13 见前，Rust、组配置及输入未变。S 无法制备 Windows 工具的两组由 W 按同版实跑。
+- W 在空闲窗口 `cargo t ace-native ace-av --prepare-only --out <R>/fixed-prep` 两个 invocation，准备 736.872s、总 737.55s。沿用原组内 ABI、A2X、store-gc 等既定 release 工具，非性能套件。prepared.json SHA-256 `d6841a5347a9e4ecdd2b8ed2f096c3a7fb7e4a2b7cb2d567482910345855329a`。选两组因触及 GNU 静态导入、Linux C 描述符和 AC 链接，未改共享语义、X1 实现或全仓分组。Windows 上 Linux/WSL 条件排除，来宾验收单列。
+- W 初跑 `cargo t ace-native ace-av --run-prepared <R>/fixed-prep/prepared.json --out <R>/fixed-run` exit 1，驱动 265.871s、总 266.790s。20 并发下 native 556/556，AV 2623/2624。唯一红项 `stdlib_matrix_audit_1235::stdlib_matrix_audit_1235_v01_bare_metal_zero_os_and_size_gate`，三项功能和体积 72704/108544/75776 B 符合，每项 ≤524288，耗时 14.839s 超原 10s。等待并行 auto-ape 等任务结束，原归档按 `cargo nextest run --archive-file <R>/fixed-prep/1/archive-1.tar.zst --archive-format tar-zst --workspace-remap <WT> --config-file .config/nextest-full.toml --ignore-default-filter -E 'test(=完整用例名)' --no-tests fail --success-output immediate` 隔离重放，原断言 5.202s，三值一致，含解包 7.595s。
+- W 同准备清单、同输入，仅设置进程内 `NEXTEST_TEST_THREADS=4` 并换新输出 fixed-run2，完整两组重验。总 353.266s，驱动 352.058s。native 发现 578、4.561s，执行 556/556、79.941s，20 性能过滤与 2 显式 ignore。AV 发现 2659、2.536s，执行 2624/2624、255.060s，34 性能过滤与 1 ignore。原超时项 1.005s。含解包及清理的调用分别 89.436/262.359s。两组 discovery/run 退出均为 0，child_validation.valid 均真，errors/not_run 均空，总 gate_passed=true，results.json `e60c5cd4657e0438315b7a2251c27caf775bd410fb212877880dcfe70401639c`。保留高并发计时敏感性，未改 oracle。既有编译告警留档，归档及工具日志未指向三份受改 Rust 源。未观察到测试临时解包残留。
+- SD-01/02、Design 83 §6、路线 S4d 和指南 §10 增量已在登记区冻结供复审，按主线 9b8f5026f5 保留并行版本，文件名到摘要的紧凑 JSON 指纹 `57feb00801aa3a3e924adadc97a05daa359fe39a6f7bab93a2684226d4d22711`。公开命令、冷/热/单改与跨宿主边界已列。下一步独立终审，未发布、未删除回退件。
+
+### 2026-12-19 · T-11 补记 · W 独立终审
+
+**stage: review · review_scope: final · outcome: pass**。原主办在 Spark 复审时尚未收到 W 完整固定组，现由 `dec298cd9a` 的收据补齐。独立上下文 independent_review 复算 AC-01～07，见[正式复审](../../reviews/plan-1397.md)中的 W 补记。复核了 32 个归档、12852 个原件和 47 个区分性变异。S/W 两个索引仅两条重放原因自由文本不同，实测字段无差异。两端分别保留原摘要。两份 T-10 依据均保留，当前状态以 T-11 双端复核为准。
+
 ### 2026-12-19 · T-11 · 独立复审
 
 **stage: review · review_scope: final · r1 · outcome: pass · next: T-12**。[正式复审](../../reviews/plan-1397.md) 单独提交 `de4921baf950a7c3ea4d3b264d0c837d6facfd72`，仅复审文档。reviewed_commit 为 `c72bd56333baf67da9449982a98d93e880087f08`。按主线计划 `9f3054cc1`，AC-01～07 及 SD-01/02 已核。原制备提交及制备与离线检查关系见 T-10。独立重算两端各 15 个原件清单、2196 命令和各阶段结果，核各 2174 个声明与 17 格标准库，业务脚本未在本轮重跑，0.16s。真实 pilot 复制隔离后逐项重签外层结果，原对照通过、10 个变异全部被拒，合计 1.18s，无排除，逐项秒数见复审。旧格式差异未扩大，Rust 警告见复审。具名 Windows 常规验收与 OS-102 交接仍有效。AC-08 和三机清理尚未完成。
 
-### 2026-12-19 · T-12 · 已交付归档，三机清理待回执
+### 2026-12-19 · T-12 归档时点 · 清理交接
 
 **stage: merge · r1 · prepared / landed / canonical_verified / archived · cleanup pending**。AC-08 的冻结、合入及规范已核，清理未签，不勾 T-12。主线从 `03cbe05e63ec66ee265a0f6a137e3f95d34a56d4` 快进至 `3039b726903f1edb694403302239ccd3e485f2f4`。见[交付报告](../../reports/plan-1397.md)。未推送，未切换默认入口。
 
@@ -426,6 +439,26 @@ V-03/04/05/09 真包隔离反控 `vm_pilot.py --phase pilot --run-id 01` 17.506s
 - W 报告原 CLI 三摘要实跑 3.606s，通过，报告 SHA-256 `5b4f152313b3df0104fcf2ad085da152957f1e7956645f76011535c2b19a49ef`。这与本轮 S 从来宾独立重建索引和复算 150 份收据的记录分列。
 - W 报告 `cargo t ace-native ace-av --prepare-only` 准备 736.872s、总 737.55s，prepared.json SHA-256 `d6841a5347a9e4ecdd2b8ed2f096c3a7fb7e4a2b7cb2d567482910345855329a`。20 路 `--run-prepared` 首跑 exit 1，驱动 265.871s、总 266.790s。Native 556/556，AV 2623/2624。唯一计时红项 `stdlib_matrix_audit_1235::stdlib_matrix_audit_1235_v01_bare_metal_zero_os_and_size_gate` 14.839s 超原 10s，三个体积 72704、108544、75776 B，均在 524288 B 内。原归档隔离重放 5.202s，含解包 7.595s。
 - 同准备清单，`NEXTEST_TEST_THREADS=4` 整组重放，驱动 352.058s、总 353.266s。Native 发现 578 用时 4.561s，执行 556/556 用时 79.941s，20 项性能过滤、2 项 ignore，含解包清理 89.436s。AV 发现 2659 用时 2.536s，执行 2624/2624 用时 255.060s，34 项性能过滤、1 项 ignore，含解包清理 262.359s。原红项 1.005s。W 报告两个 child_validation 有效、errors/not_run 为空、gate_passed=true，results.json SHA-256 `e60c5cd4657e0438315b7a2251c27caf775bd410fb212877880dcfe70401639c`。Windows Linux/WSL 除外。该件未载 Windows 清理收据，HOLD-1397-T12 保持。
+
+### 2026-12-19 · T-12 最终签收 · 三机清理完成
+
+**stage: merge · r1 · outcome: pass · cleaned · 12/12**。AC-08 已核，HOLD-1397-T12 已解除，前述暂存和未收到凭据是分阶段历史状态。S 主线 `3039b726903f1edb694403302239ccd3e485f2f4`，归档 `cf67bbbb23`。W 以 `c8685fa3f0` 合并同一 S 落地点并保留两端 T-10 原文，`7e5e024622` 补签指南、复审与 SD-01，`404d612487` 接同一归档。两端的 12 个实施补丁 range-diff 均等价，14 份产品与测试文件和依赖身份未变。独立复核文档与身份 0.189 秒。两端互收文档补记，保留 S 的 `23dfac889` 接收记录。W 原始固定组由 W 独立复核，跨机只交验收摘要。
+
+| 清理范围 | 件数 | 文件逻辑字节 |
+|---|---:|---:|
+| W `D:/autostack/plan-artifacts/plan-1397`，含 h1、r03、cost03、固定组、H4 与文档预览 | 108788 | 17849793955 |
+| W `D:/autostack/.wt/lang-1397/auto-lang`，含 target | 373157 | 43883240696 |
+| W 同组 auto-down | 1376 | 27489539 |
+| Aunix `~/plan-artifacts/plan-1397`，含 probe01、r03、V06、失败件、回退件与原始流 | 12916 | 4622930033 |
+| S `~/autostack/plan-artifacts/plan-1397`，含工具链、in、spark、cost03/04、close07 | 234205 | 30416478915 |
+| S `~/autostack/.wt/lang-1397/auto-lang`，含 target | 65833 | 33415116680 |
+| S 同组 auto-down | 1376 | 27489546 |
+
+合并收尾共 797651 件、130242539364 逻辑字节。Aunix 此前另有 23 个获授权回收的已签语言副本，2431 件、19456355172 逻辑字节。硬链接按路径计数，不能当成物理空闲增量。无外部安装、发行根或第二套缓存。nextest 的临时解包路径已核无残留。W 检查活动进程，两个 detached 树及材料根逐个执行 `pwsh -NoProfile -File D:/autostack/wt-guard.ps1`，全部 clean，原生 git 移除树后复查两仓及空组。W 登记与清理回执分别为 `b1f3cdceca0105a825e15b78085918cc03adbe7ed31923c4d78fb7142bda32cd`、`73ae0fa2bd3c6f002d805fa8f8b8cbe2c5e48dbe5dd86bfb60d935b8d2ae698a`。回传尾部换行使 shell 一次退出异常，独立重读 SHA、路径和状态均正确，未重复收件。
+
+S 核 W 回执、采用祖先、分支、归属、真实路径、挂载、进程与链接。Aunix 持来宾锁复核索引、失败件、回退和反控后移除。S 两树各经 `scripts/check-junctions.sh` 和全深扫描，零符号链接及跨范围硬链接。受保护的 systemd、PAM、SSH 进程未枚举全部句柄，另核进程名与命令行无计划路径。移除两树、合入的 plan-1397-dev 及空组，删除专属材料。S 登记中两个 hold 转 deleted，清理时摘要 `e5ed1aa30d149bf2b9a528a646c653efe5cc504630e272c89cbee78897a4a7db`。无具名材料持有。
+
+批量回归按 f9486f370d 至交付窗口复核，1370 已有收据。1380 按其 §9 与 1396 §9 交 Windows 主检出单实例错峰，本案 1397 不新增十号或全路线里程碑。主检出另有无关 WIP，不改批量覆盖指针。后续 W1/W2 与 OS-102 按实际采用差额复核。
 
 ## 10. 待澄清事项
 
