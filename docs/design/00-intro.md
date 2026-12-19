@@ -10,6 +10,8 @@
 
 [Design 83 · DGX Spark 与 ARM64 原生 Linux](83-spark-native-linux-and-arm64.md)定义构建宿主、输出目标和执行机，覆盖 AV、A2R、直接 AC、FFI、AutoUI 和应用交付。[M3.5 路线](strategy/v06-m35-delivery-roadmap.md)与 M3 并行。[X0 三机部署](83-spark-native-linux-and-arm64.md#transfer)与 [X1～X4](strategy/v06-m35-delivery-roadmap.md#cross)共同支持 Spark 到 x86-64 Aunix 的应用交付。[C 开发通道](../guides/m35-spark-execution.md#dev-tunnel)已完成命令行验证，正式交付保留 B 主 A 备。[第二批四案](strategy/v06-m35-delivery-roadmap.md#batch2)在 Spark 推进原生 AV 窗口、A2R 开发包与 AC 对象和启动。
 
+[Spark First 开发原则](83-spark-native-linux-and-arm64.md#spark-first)及 [M3.5 D0～D7](strategy/v06-m35-delivery-roadmap.md#d-route)规定主办机、跨机回归时机、平台例外及回退。另见 [AAC 宿主迁移](59-aac-native-bootstrap-and-compiler-subject.md#spark-first-aac)和 [AutoUI 开发分工](../../../auto-ui/docs/design/autoui/m3-linux-runtime-and-delivery.md#spark-first-ui)。
+
 [Design 81 · Q0 测试成本与一分钟日常回归](81-q0-test-cost-and-daily.md) 定义 M3 前独立专项的计时、覆盖与长期预算。进度见 [Q0 路线](strategy/q0-test-optimization-roadmap.md)。
 
 [Design 80 · 动态数组、借用切片与定长数组](80-array-types-and-slices.md) 定义 `[]T`、`Slice<T>`、`[N]T` 的关系与兼容策略，拟从 [M3-A](../roadmap-v0.6.md#array-types) 分期实施。

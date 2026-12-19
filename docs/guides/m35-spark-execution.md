@@ -1,6 +1,6 @@
 # M3.5 · Spark 计划执行指南
 
-供 [首批计划](../design/strategy/v06-m35-delivery-roadmap.md#first)、[X0 三机部署](#transfer) 与 [X1～X4](#cross) 使用。开始前先看[按机器分派表](../design/strategy/v06-m35-delivery-roadmap.md#dispatch)，确定主开发机、依赖和独占时段。[C 开发通道](#dev-tunnel)已在当前三机环境实测。各案工具和产品以各自记录为准，未完成的入口按实施分派推进。
+供 [Spark First 与 D 路线](#d-work)、[首批计划](../design/strategy/v06-m35-delivery-roadmap.md#first)、[X0 三机部署](#transfer) 与 [X1～X4](#cross) 使用。开始前先看[按机器分派表](../design/strategy/v06-m35-delivery-roadmap.md#dispatch)，确定主开发机、依赖和独占时段。[C 开发通道](#dev-tunnel)已在当前三机环境实测。各案工具和产品以各自记录为准，未完成的入口按实施分派推进。
 
 ## 1. 接手单案
 
@@ -240,3 +240,16 @@ cat "$P/c-results/err" >&2
 3. **UI 开发配置。** UI-263 在 `a77b79f7` 记录了 `plan-263-dev@910a2bbd` 的 `linux-x11` 与无显示验证。核实际采用树的 runtime 与 tools 的 Cargo 特性名，再运行 UI-272、UI-271。已有等价实现时不再引入第二个开关。记录若仍显示锁屏，先做无头与包验证，等待已授权桌面再验真实点击。UI-263 对 Aunix 的原验收单列。
 4. **按入口调度。** UI-272 先交独立宿主启动和清理方法，UI-271 先交包目标、只读验包与独立窗，RQ 试验按窗口串行。Windows 上的 1385 先交实际目标模型及拒绝测试，1390 才改公共发射。1391 可先核链接器和启动约定，等 1390 的真实对象后接线。每个共享文件由路线表中的主写者先交冻结提交。
 5. **分别交证据。** UI 记录实际源码、事件处理者、后端、协议、进程和窗口状态。AC 记录源码、受检入口、目标、对象、镜像、执行环境与原始输出。每次增加固定组或改变图形并发，按 1380 的测量边界交 S5c 复核，避免在性能测量时并发重载。
+
+<a id="d-work"></a>
+
+## 8. Spark First · D 线接手与结果回签
+
+先读 [D 路线分派](../design/strategy/v06-m35-delivery-roadmap.md#d-route) 和 [主机选择表](../design/83-spark-native-linux-and-arm64.md#spark-first)。本节是首批实施约定。D0 负责核定交接格式，D1 核真实固定组，D6 工具未交付前可以人工传递同一请求和回执。编号 D6 指 M3.5-D6，和发行的 D06 分开。
+
+1. **确认版本。** 计划与进度看各仓主检出。Spark 上阅读 `~/github/auto-lang/docs/guides/m35-spark-execution.md`，旧实施树可能不含新文档。核 `git status -sb`、`git rev-parse HEAD`、依赖与锁。缺提交先交接，不重置在途分支。按 §1 初始化单案登记目录和全新轮次，输出只进本案材料区。严禁以共享 target 或文件链接跨仓顶替真实依赖。
+2. **申明分工。** 写主办机、代码提交、提交所含依赖、当前工具链、实际构建宿主、目标 ABI、实际执行机、桌面协议、固定组或用例、独立预期、Windows 接手点、负责人、回退版本。只在一处实施，另一端用同一干净提交验证。若不同提交包含纯簿记差异须给出差异及输入等价依据。
+3. **选择测试。** 在语言专树运行 `python3 -B scripts/fixed-tests.py --list`、`python3 -B scripts/fixed-tests.py ace-syntax --select-only`。Windows 使用 `python -B`。这是静态导航。实际验证按各案指定的 `cargo t` 组跑。核执行数、内部结果、首次红、重放、平台排除、准备与运行时间、资源和清理。UI 用 UI 仓入口。严禁用 zero tests、ignored、NOT_APPLICABLE、只编译或选中来替代业务结果。
+4. **跨机请求。** D0 的最小样单为 `m35-win-request/1`，回执为 `m35-win-result/1`。请求绑定 `request_id / plan_id / repo / revision / inputs_sha256 / groups / expected / target / reason`，外加独立保存的请求字节 SHA-256。回执绑定 `request_id / request_sha256 / revision / host / target / groups / counts / status / exit_code / evidence_sha256`。声明未执行时退出码为空并记录原因。逐组区分通过、失败、未执行与环境阻塞。D0 核定字段解释后按版本交接。首个工具仅接批准的语言仓 Windows 固定组，UI、原生专项及其他仓走各自人工入口。
+5. **送达与恢复。** Spark 生成请求，现有获准渠道交 Windows 负责人查收。Windows 主动在空闲时段核身份、复核范围并执行，禁止把请求当脚本。返回结果后 Spark 对照原请求、主机和实际用例。没有 Windows 证据时保留待验，不妨碍独立实现。C 只访问 Aunix，见[开发通道](#dev-tunnel)。Windows 不跑 Linux/WSL。无自动开端口、上传密钥、切换默认目标或触发全仓回归。
+6. **阶段记录。** 采用按职责生效。把同版成功集、未迁项、验证机、结果与重验触发写入计划 §9。S5c/D7 复用工作负载身份一致的结果，成本按首次、增量、热测和端到端分别记录。归档前折叠必要摘要，再按各机登记及守卫规则清理。

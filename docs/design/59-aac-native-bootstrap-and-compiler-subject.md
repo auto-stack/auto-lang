@@ -2,6 +2,20 @@
 
 > **2026-12-13 · v0.6 联合路线。** [1143 认证](../specs/auto-ac/aac-certification.md)已取得固定点，语言认证待补。[联合 M7](strategy/aac-delivery-roadmap.md#v06-m7)扩大到共享层、AAC、AAV、AA2R 和双路径恢复。[M8](78-v06-aace-and-product-architecture.md#cutover)另验部署和 RACE 冻结。以下启动条件与早期计划进度按当时范围阅读。
 
+<a id="spark-first-aac"></a>
+
+## Spark First · AAC 的开发与认证边界（2026-12-19）
+
+[AAC 排期](strategy/aac-delivery-roadmap.md#hosts)与 [Design 83](83-spark-native-linux-and-arm64.md#spark-first)共同生效。D3 先把可以独立反馈的开发任务迁到 Spark；D4 适配原生宿主；M7 按冻结范围完成认证。下文旧日期的 Windows 专用描述保留为历史实现和回归依据。
+
+| 层次 | Spark ARM64 的交付 | Windows 与跨代对照 |
+|---|---|---|
+| D3，通用开发 | Auto 源、摘要与编解码、增量查询、冷暖恢复、前端可移植片段，先用真实 AV 及独立参考核。列明实现中 Gen0、Rust 参考与 Auto 各自承担什么 | 原始语料、错误阶段及稳定字段对齐。带 Windows 条件的测试须报排除，零发现不能算覆盖。PE 专属执行保留 |
+| D4，原生执行 | S3c/d 提供 AArch64 ELF 启动和运行时后，逐项接 Host、Bridge、CTE 与 Gen1 最小入口。先核目标、服务协议、调用来源、预算、清理与错目标拒绝。受 FFI 限制的能力接 S4 | 保留 MSVC、PE 导入白名单、真实进程与桥的原准入。ELF 按目标 ABI、动态加载器、依赖与重定位另验，不照搬 COFF 时间戳掩码 |
+| M7，自举认证 | 以已核 ARM64 种子按代重建编译器及主体，独立记录 Gen0 → 1 → 2 → 3 的输入、实际生成者、CTE 运行者、宿主服务、产物哈希和负控。保留旧种子与恢复路径 | 固定点在同一平台、工具链及明确规范化规则下比较。跨架构比较规范化语义、逐例结果与未配对清单，不能把 PE 和 ELF 的二进制相等作为跨架构条件 |
+
+[1143 认证基线](../specs/auto-ac/aac-certification.md) 的 508 PASS、8 FAIL、108 named_gap、91 no_paired_av_check 及不完整裁定继续保留。D3/D4 的子集不能冲抵原缺口或证明三代收敛。只有真实后继代输出能证明自举，Rust 代跑、AV 测试和宿主探针按实际身份签收。共享 ABI、MIR、服务或缓存更改在每个独立阶段同时核受影响的 Windows 消费者。
+
 G-AAC 已于 2026-11-17 取得 985/T-A05 正式 M2A-08（95c7fbad8），当时由 1044/T-01 接续。
 
 > 2026-11-16 · proposed r4（规划复核）。用户授权本轮正式设计、需求审计与拆计划；**仅规划，未施工**。AAC 在 M2-A 稳定出口后可与 M2-B 并行实施，独立验收，不作为 M2-A、M2-B 或 v0.6 发布硬门。交付仍属独立后续路线（沿用 v0.7 归属），不必等 M2-B 全部产品迁完才开工。[执行路线](strategy/aac-delivery-roadmap.md)。

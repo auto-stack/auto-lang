@@ -2,7 +2,7 @@
 
 **2026-12-13 联合版本决策。** v0.6 在 M13 后联合验收。[M2 Windows 联合验收](#v06-m2-tag-gate)已完成。Q1 已收尾，按 [M3 分波路线](design/strategy/v06-m3-delivery-roadmap.md)推进语言稳定化与 Aunix 交付。接续 [M4～M13](#joint-m4-m13)，其中 M6 强化 Rust FFI，M7 完成自举，M8 才切换主力。见[整体设计](design/78-v06-aace-and-product-architecture.md)和[在途计划核查](v06-plan-impact-2026-12-13.md)。
 
-**2026-12-18 更新。** [M3.5](#v06-m35) 与 M3 并行。以 DGX Spark 为 Linux 日常开发目标，Aunix 负责 x86-64 目标兼容、发行集成与最终验收。Windows 保留原生产品和备用交叉构建。
+**2026-12-19 · Spark First**　[M3.5](#v06-m35) 与 M3 并行。通用语言、AAC 可移植部分和普通 UI 的新案优先在 Spark 实施。Windows 主办专属实现并按风险提前验证。Aunix 负责 x86-64 Linux 目标、发行集成与最终验收。见 [D0～D7 和首批六案](design/strategy/v06-m35-delivery-roadmap.md#d-route)。
 
 **M3-A 内存安全专项。** 按[内存长期路线](design/strategy/auto-memory-roadmap.md)验收 P0 所有权与 P1 确定性回收，结果回填语言矩阵。后续按[整体设计第六节](design/78-v06-aace-and-product-architecture.md#safety-amp)在 FFI、自举、主力切换及并发场景复验。P2 另行评审。
 
@@ -116,7 +116,9 @@ W1 的 [1352 语言矩阵](plans/archive/1352-m3-language-feature-matrix.md)、[
 
 <a id="v06-m35"></a>
 
-### v0.6-M3.5 · DGX Spark、原生 Linux 与 ARM64
+### v0.6-M3.5 · Spark First、原生 Linux 与 ARM64
+
+**2026-12-19 · Spark First。** 新任务默认在 DGX Spark（Linux ARM64）开专树、实现和做日常回归，计划写明主开发机、目标与验证机。存在明确 Windows 原生依赖或尚无等价 Spark 入口时，记录具体原因和迁回条件，继续使用 Windows。已在执行的计划保留原工作树与取证身份。默认分派今天生效，各项验证按 [D 路线](design/strategy/v06-m35-delivery-roadmap.md#d-route)逐项取得替代资格。
 
 [整体设计 83](design/83-spark-native-linux-and-arm64.md) · [S0～S5 分工和首批计划](design/strategy/v06-m35-delivery-roadmap.md#first) · [X0～X4 部署与交叉构建](design/strategy/v06-m35-delivery-roadmap.md#cross) · [第二批四案](design/strategy/v06-m35-delivery-roadmap.md#batch2) · [按机器分派](design/strategy/v06-m35-delivery-roadmap.md#dispatch) · [原生执行指南](guides/m35-spark-execution.md)
 
@@ -127,9 +129,13 @@ W1 的 [1352 语言矩阵](plans/archive/1352-m3-language-feature-matrix.md)、[
 | [X0](design/strategy/v06-m35-delivery-roadmap.md#x0)，与 X1、X2 并行 | [C 开发通道](guides/m35-spark-execution.md#dev-tunnel)已验证 Spark 自主上传、Aunix x86-64 执行和结果回收。正式交付以 B 来宾拉取为主、A Windows 中转为备 | 保留 VMware NAT。正式双路收件、恢复与产品验收分别举证 |
 | X1～X4，与 S0～S2 并行 | Spark 工具链和版本化 SDK 通过核查，Counter 和整批应用在 x86-64 Aunix 实跑 | 提前用 Spark 生产候选，保留 Windows 对照与故障回退 |
 | S3、S4 | 直接 AC ARM64 发射、链接、运行时、FFI 及两架构对照 | S4d 签 x86 语言制备，S4e 签桌面发行采用。分别通过再切换 |
+
+| [D0～D7 开发环境迁移](design/83-spark-native-linux-and-arm64.md#spark-first) | D0/D1 先交分工与测试底账，D2/D3/D5 实证语言、AAC 和普通 UI，D6 由 Windows 接定向回归 | D4 接 S3c/d 做 ARM64 执行适配，D7 逐项核成本、覆盖与回退。完整 AAC 自举留在 M7 |
 | S5 | 核所有 Linux 应用的实际支持、例外、工具、成本和回退结果 | 联合签收 M3.5，向 M4～M8 交付可重用的语料、ABI 和工具链 |
 
-M3 的 50 项及选配范围保持独立。M3.5 按 30 个交付单元排期。合计 17 份正式计划，Windows 主办 1385、1389，Spark 主办另 15 案。第二批 UI-272、UI-271 在 Spark 并行验证 AV 窗口和 A2R 开发包，Lang-1390、1391 在 Spark 依次验证 AArch64 对象和可执行程序。两边复用样本和准备工具，分别签收。M3 的安装、恢复、x86-64 三端和 Windows 回归不等待 ARM64 全线。S2 可在 S1 可用后先迁移应用，直接 AC 独立推进。Aunix ARM64 发行、ROS2 板卡及后续自举仍按各自审批和验证范围办理。
+M3 的 50 项及选配范围保持独立。M3.5 按 S 线 25、X 线 5、D 线 8 共 38 个交付单元排期。已立项 23 案（含归档），Windows 主办 1385、1389、1396，Spark 主办 20 案。第二批 UI-272、UI-271 在 Spark 并行验证 AV 窗口和 A2R 开发包，Lang-1390、1391 在 Spark 依次验证 AArch64 对象和可执行程序。两边复用样本和准备工具，分别签收。M3 的安装、恢复、x86-64 三端和 Windows 回归不等待 ARM64 全线。S2 可在 S1 可用后先迁移应用，直接 AC 独立推进。Aunix ARM64 发行、ROS2 板卡及后续自举仍按各自审批和验证范围办理。
+
+**后续里程碑的默认分工**　M3 收尾按原分工。M4 语义、M5 模块治理与普通 UI 优先在 Spark 实现。M6 按平台 ABI 双端并行。M7 争取在 Spark 跑通 AAC 原生三代自举，保留 Windows 独立认证。M8 接管须双端验证，M9～M13 延续 Spark 优先。普通算法、布局到模块完成再核 Windows；共享 AST/HIR/MIR 每个独立阶段核下游；文件、进程、网络、输入和加载器在开发中同步验证；FFI、ABI、内存布局从首个样本就双端核实。Windows 批量门与 Aunix 正式验收保留。
 
 <a id="joint-m4-m10"></a>
 <a id="joint-m4-m13"></a>
