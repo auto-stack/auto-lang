@@ -8303,3 +8303,13 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 - 在 Linux ARM64 的 D3 基面运行 `cargo t ace-aac-gen1 --discover-only`，nextest 构建子进程 exit 101。非 Windows 分支在构造提供方前返回，`tests/aac-gen1/src/bin/gen1-worker.rs:617` 的 `foreign_art` 只剩 `None`，到 647 行访问 `art.admitted` 时触发 E0282。单独列出 lib 的两例无法代表该组可运行。
 - D4 的 Gen1/FFI 负责人接手。恢复平台分支编译并在原生 Linux ARM64 重跑发现，保留无提供方和不支持提供方的明确结果，Windows x64 MSVC 重验原有提供方。构建通过与 ELF 自举分别核验。D3 覆盖和复现见 [PLAN-1395](archive/1395-m35-aac-portable-development.md) §9。
+
+## D-1400-01 — Windows AV 成功加载 C provider 后，销毁调用表仍占用 DLL（OPEN，2026-12-19 PLAN-1400）
+
+- Windows x64 MSVC，`404d612487`。用 `prepare-av-providers` 制备 parity1093_c，经 `foreign_source::load_provider` 装载，`dispatch_view(c_strlen, b"a\0b")` 返回 1。销毁声明与最后一张表后，GetModuleHandleW / GetModuleFileNameW 仍查到原路径，非截断写打开报 Windows 32。两次装卸的映射序列为 0/1/1/1/1。旧进程退出后才在同一副本路径装入新版本，返回 11，销毁后再次复现。Rust 对照 0/1/0/1/0，同进程 3→13。C 缺第二个导出的失败分支正确卸载。
+- `crates/av/src/foreign_source.rs` 的 `load_prepared_c` 成功返回表时没有像 Rust 路径那样绑定库的所有权。该路径源自 1093。与 `3943fb3a0b` 的相关源文件一致，未定位为本期新引入。交 AV 加载器维护者与 1398 T-05，阻断 1400 V-05。关闭需证明合法调用至最后一名持有者退出、部分绑定失败均准确释放，旧表存续期间合法，释放后可同进程原路径换版，并重跑 [1400 §9](1400-m35-windows-native-abi-acceptance.md) 的原输入与正常邻例。
+
+## D-1400-02 — C provider 仅缺 DLL 时失败分类与 AV 规范不一致（OPEN，2026-12-19 PLAN-1400）
+
+- 在完整 parity1093_c 描述符旁只缺 DLL。`load_provider` 与 `language_source_worker::serve` 均在 admit 阶段给出 `foreign.artifact`，未产生调用值。按 [既有规范](../specs/auto-av/language-parity.md) 应为 `foreign.prepared`。对照缺描述符、Rust 缺 DLL 均为 `foreign.prepared`，确有文件但摘要错误为 `foreign.artifact`，完整闭包重试 `c_strlen("hello")` 返回 5。
+- 交 AV 加载器及固定组准备入口维护者，关联 1398 和 [1400 V-05](1400-m35-windows-native-abi-acceptance.md)。`load_prepared_c` 在文件缺失时直接将摘要读取错误映射为 artifact。关闭需按既有合同区分缺件与坏摘要，核 worker 与直接入口、同名库不可替代、拒绝无调用和恢复后成功。

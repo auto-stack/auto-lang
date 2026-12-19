@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case, auto-av, auto-a2r, auto-ac]
-current_step: 3
+current_step: 4
 total_steps: 8
 ---
 
@@ -119,7 +119,7 @@ cargo t ace-aac-incremental --out "$P/inc"
 - [x] T-01 · work · 从 1394-r02、1395 和主线差异提取 W1 检查，先和 W2 确认共享组。V-01，AC-01。
 - [x] T-02 · work · 接 T-01，核 D0 身份、D1 组定义、D6 适用范围，重建原请求并验错件。V-01、02，AC-01。
 - [x] T-03 · work · 接 T-02，按 §6 验语言三组与同版消费者，保留首次结果并独立核内部结果。V-02、03，AC-01、02。
-- [ ] T-04 · work · 接 T-01，可独立准备。核 AAC 七组和新增 target，跑支撑、前端、真实 AV 与增量恢复。V-04、05，AC-03。
+- [x] T-04 · work · 接 T-01，可独立准备。核 AAC 七组和新增 target，跑支撑、前端、真实 AV 与增量恢复。V-04、05，AC-03。
 - [ ] T-05 · work · 接 T-03、04，补实际共享变更和标准库消费者，登记 Windows 专属与 W2/W3 接手证据。V-03、06，AC-02、04。
 - [ ] T-06 · work · 接 T-05 和 W4 最终候选，复核身份、重验差额和修复，交本期结果表及回退说明。V-06，AC-04。 同时交 M3.5-W 的来源键、复用依据和未闭项。
 - [ ] T-07 · review · 接所有 work 项。独立复核 AC-01～04、V-01～06，抽查一次真实原始结果和一项变异拒绝，核来源、遗漏、警告及规范影响。记录提交和结论。AC-05。
@@ -207,6 +207,26 @@ W4 增量 03 已接收新增两键，当前共 30 键。6a85db0f00 已改 AST、
 **交接 · work · 3/8，下一步 T-04。** 21:27:14～21:46:35 分段轮询全机窗口，约 1,161s（含并行静态核对）。先是主检出 ace-syntax / ace-source 预制与运行，之后有其他 workspace 和 musk-055；末次 PID 2488、20592 的 compare 054 与 agent_core 055 仍有 Rust 子进程。按单实例规则本轮不启动下一批。占用检查的 88 是调度端返回值。1395-r01 的三个产品组均 NOT_RUN，exit_code=null，未产出 prepared 或回执，未留排队进程。
 
 专树仍在 2284aa151f，干净。续做先复查机器及原请求摘要。空闲后在该树按 §6 对 **ace-aac ace-aac-frontend ace-aac-incremental** 同次 prepare-only、run-prepared，使用本轮 1395-r01 下新目录。分别核 28/4/22 的原始键、AV 诊断和恢复、用例内跳过与终态，再按 D1 摄入。不要切到共用前端新版冒充原件。原生预制仍由 W2 接，UI-278 保留已有窗口需求。无新增仓内用例、无产品修改，无复审或签收。
+
+#### T-04 · 1395-r01 的 Windows 回执
+
+2026-12-19 22:01:40 复查时 musk-055 仍忙，22:02:01 起持续轮询 145.32s，22:04:27 空闲。核 §9 T-02 两个原摘要，在 2284aa151f 干净专树取本轮 `$P = r01/1395-r01` 的绝对路径。依次运行 `cargo t ace-aac ace-aac-frontend ace-aac-incremental --prepare-only --out "$P/prep"` 和同三组 `--run-prepared "$P/prep/prepared.json" --out "$P/run"`，均 exit 0。三次 nextest 调度，按全部 Cargo target 与原请求逐键核实。
+
+| 固定组 | 发现 / 执行 / 通过 | 准备 | 发现 | 执行 | 运行调用 | 最慢用例 |
+|---|---|---|---|---|---|---|
+| ace-aac | 28 / 28 / 28 | 65.533s | 0.628s | 8.010s | 8.654s | 2.3341281s |
+| ace-aac-frontend | 4 / 4 / 4 | 34.767s | 0.336s | 6.605s | 6.949s | 6.2391531s |
+| ace-aac-incremental | 22 / 22 / 22 | 2.422s | 2.575s | 3.786s | 6.372s | 0.8191864s |
+
+合计 54/54，排除、跳过、未执行和失败均为 0，子项与总门全部通过。外层准备 103.1166849s，运行 22.6316814s（驱动 21.9904s），合计 125.7484s，清理在调用内未单计。组内集合 SHA-256 依次为 `cbf695bfd668e8c7fd81ae03d9fae172157dcd7290254822a5f68c3ef043ba34`、`792657a9da0111fabaeb55daca3060297855622ce8b2c421ad1b7952766bf09a`、`8e6d9a4a9273540d0916431ca93db3acddd5f75606fee6bb82d769fb9bb7ae37`。历史版 core、av、source-query、av-core、a2x-core、a2x-rust、native、lowering 的编译警告保留。
+
+支撑包 atom_data 17、conformance 11。前端 4 项含真实标量 CST、1→12 失效、缺右括号诊断与恢复及截断拒绝。最慢为 `missing_close_reports_span_then_recovers`。增量 conformance / driver / package / query / real_flow / session_restore / store 分别为 2 / 3 / 2 / 5 / 5 / 2 / 3。非法改为 true 后保留原内容，改成 4 仅换 d_b，旧 manifest 与坏 A09 不得误准入，完好重开与冷执行同为 3。
+
+`prepared.json`、`run/results.json`、`result.json` 的 SHA-256 依次为 `293eed722d5185d28946778f852b22292b8342423051131270634e89b75314f5`、`ca27d16ef29dace0681055f19c3e4822030b1ea04d3a84be398189286375f268`、`c606584818d5978caffad5539814a76c76bca6aad58c2c702a881923b84a394c`。独立核 10 个二进制目标 0.0044s，按 T-03 同法验收据并拒绝 9/9 个变异副本 0.2414s。原版 `python -B scripts/m35_group_audit.py --receipt <result.json> --out <新路径>` exit 0，9.949s，accepted=1、rejected=0，三组均 verified_pass。
+
+V-05 同一项目同一存储的独立复验。另等 132.925s，`cargo test --locked --offline -p ace-aac-incremental-conformance --lib --tests --no-run --message-format=json-render-diagnostics` exit 0，Cargo 报 63s。材料区 `aba.rs` SHA-256 `a7a79d3c8a9bc831f54335ab2bcf7acb3bd962d69ee6f9650d2a0b1b67d2b6b0`，仅引用本次 ace_av / ace_av_core。初次 rustc 缺少 windows.0.52.0.lib 搜索路径，exit 1，未运行。等 055 完成 1,206.24s，按同次 Cargo 的 linked_paths 补齐原生依赖，重新链接 0.6565746s，执行 0.1973587s，均 exit 0，首次链接和清理未单计。用 main→a→b，b 返回 3，`warmup_persisted` 后销毁重开，连续 edit 至 4、3，每次销毁后 `restore`。三次与独立 `warmup` 同为 3/4/3，manifest 匹配各 1，准入各 3，更新只装 d_b，a 的 Arc 未换，b 内容版本随复原恢复。此项单列，不增加 54 项分母。
+
+**交接 · work · r2 · 4/8，下一步 T-05。** 1395-r01 可移植范围已验，原生五组见 1400 T-01 接收记录。继续核共享语义、标准库与其他消费者，冻结版按 T-06 核输入和差额。以上均为原请求证据，未签最终版。无新增仓内用例或产品改动。
 
 ## 10. 待澄清事项
 

@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac, auto-abi, auto-av]
-current_step: 1
+current_step: 3
 total_steps: 8
 ---
 
@@ -121,8 +121,8 @@ Get-FileHash -Algorithm SHA256 -LiteralPath "$P/native/results.json"
 ## 8. 执行步骤
 
 - [x] T-01 · work · 独立读取 1385、1390/91、1398 及后续计划，分配 W1/W2 的 AAC 责任，核首批可复用证据。V-01、06，AC-01、04。
-- [ ] T-02 · work · 接 T-01，核 Win64 旧入口、目标身份及缓存 A/B/A，先做高风险早验。V-01、02，AC-01。
-- [ ] T-03 · work · 接 T-02，对采用版本实跑 PE、双流、错误与恢复。V-03，AC-02。
+- [x] T-02 · work · 接 T-01，核 Win64 旧入口、目标身份及缓存 A/B/A，先做高风险早验。V-01、02，AC-01。
+- [x] T-03 · work · 接 T-02，对采用版本实跑 PE、双流、错误与恢复。V-03，AC-02。
 - [ ] T-04 · work · 接 T-01 和首个 FFI 样本，可与 T-02/03 的准备并行。核 Win64 真 DLL、位权、原生对照及负控。V-04、05，AC-03。
 - [ ] T-05 · work · 接 T-03、04，按接口实际采用补原生 AAC、资源回收与跨模块消费者，核 W1 已有结果的适用性。V-05、06，AC-03、04。
 - [ ] T-06 · work · 接 T-05 及 W4 冻结身份，重验失效证据与修复，交 W4 分项结论及回退。V-01～06，AC-04。 同时交 M3.5-W 的来源键、复用依据和未闭项。
@@ -154,6 +154,56 @@ MSVC 工具目录 14.44.35207，cl 19.44.35222.0，link 14.44.35222.0，项目�
 W4 增量 03 已接收第 20 键。6a85db0f00 的 ace-source-ast 与锁发生变化。保留 404d612487 作为旧版早验点，正式冻结时重核受检声明到 COFF、PE 和真实输出，不以 1397 旧版组替代。等待 W1 先用本机窗口，Win64 具名执行、ABA 重开与深层错件尚未计入结果。
 
 **交接 · work · 1/8，下一步 T-02。** 与 W1 共用同一 Windows 测试位，21:46:35 仍有 musk-055 校验和 Rust 子进程，占用时间见 1399，不重复统计。当前专树 `404d612487`。本轮仅完成选组和源码核对。材料区 `r01/win64.rs` 为未编译的临时验证源码，拟以 MnDriver::with_store 分次重开，main 返回 42/42/43/42，第二和第四次 forbid_codegen。核发射与命中、机器码、PE 真实退出、元数据单轴拒绝及重算外层摘要后的错机器类型，另接 §6 双流、陷阱及保旧。未启动产品构建或测试，不以早期收据代签，未保留后台进程。
+
+#### T-02、03 · Win64 实跑及恢复
+
+2026-12-19 · stage: work · r2 · 专树与组内依赖均干净，早验提交 `404d6124870a343399e8bc5dfc566ee03f53f789`，auto-down 同 T-01。22:30:25 W1 补充验证结束后才启动 W2。等 W1 的首次调度超时返回 89，未启动产品。CIM 复查全机活跃进程和本树租约，22:30:29 空闲后首次预编译，因本次设置 CARGO_INCREMENTAL=1 与本机 sccache 冲突，0.0937513s exit 101，尚未编译用例。只将本次命令的该变量改为 0，原锁原组重试。采用 MSVC Rust 1.98.0、test profile 与 §9 原工具，临时目录均在本轮 r01。
+
+`cargo test --locked --offline -p ace-native -p ace-av-core -p ace-abi -p ace-av --lib --test conformance --no-run --message-format=json-render-diagnostics` exit 0，联合准备 122.7460406s。按 Cargo JSON 的 target.src_path、profile.test 与 executable 取本次二进制。逐项先 `--list`，再以相同过滤串 `--test-threads=1 --nocapture`，核逐键终态、内部跳过及 stderr。下表的“未选”仅是 libtest 的 filtered out，不计排除或通过。单次调用含启动和内部清理，未另测清理。预制和专项集成单列，不计固定组全量成绩。
+
+| 标签与实际目标 | 选择范围 | 发现 / 通过 / 未选 | 发现耗时 | 执行耗时 |
+|---|---|---|---|---|
+| coff · ace-native lib | plan1385_v01_windows_unit_lane_still_round_trips_its_product | 1 / 1 / 51 | 0.1441528s | 0.0817130s |
+| pe · ace-native conformance | cache_tier::mir_native_ 10 项、transaction_tier 的 link_failure 和 publish_io_failure 两项、console_lane 的 exact 与 trap、pio01/04、elf03_windows_twin_real_pe | 17 / 17 / 273 | 0.1543699s | 4.5705208s |
+| ffi · ace-av-core lib | ffi_1b_wide_scalars_win64_fp_gp_neg_zero_void_and_invalid_char、dynamic_multiarg_dispatch_handles_zero_two_str_and_stack_spill、rejections_happen_before_dispatch_with_callee_count_zero | 3 / 3 / 141 | 0.0582980s | 0.0115649s |
+| abi · ace-abi conformance | ffi_1a_multiarg_1303、ffi_1b_wide_scalars_1304，含实际 DLL 构建、C 原生 PE 对照与 Rust 入口 | 4 / 4 / 335 | 0.1342560s | 1.5875140s |
+| av1125 · ace-av conformance | c_provider_1125，真实 C strlen、来源与权限反控 | 8 / 8 / 2332 | 0.1573573s | 0.0876857s |
+
+五次发现共 0.648434s，运行 6.3389984s，33/33，0 ignored、0 失败、0 内部跳过。按 `标签/全测试名` 升序每项 LF，SHA-256 `bcd87cfc128ff20f70046033a76f135a86b88983cf077e5e669d9212e854d58a`。仅运行 Windows PE 孪生例，不运行 Linux 目标、WSL 或性能套件。旧版 core、av、av-core、source-query、lowering、a2x、native、abi 和 conformance 的既有告警保留。未新增仓内用例。
+
+**V-01、02。** 以同次 JSON 中的 rlib、linked_paths、`rustc --edition=2021 -L dependency=target/debug/deps -C linker=rust-lld.exe -C link-arg=/STACK:33554432` 构建外置 `win64-v2.rs`，0.754721s，运行 0.9093947s，均 exit 0。旧 MnOsTarget 与显式解析 x86_64-pc-windows-msvc 的 TargetDesc 对应 ISA 均为 WindowsFastcall，外部 ABI win64，非 PIC、opt None，错误 triple 拒绝。MnDriver 的原入口没有独立 --target 参数。用显式描述映射的链接入口对同一 COFF 和入口包装再链接，实跑退出 42。两路核 PE32+ AMD64、仅 KERNEL32.dll!ExitProcess、空双流。
+
+同一项目、同一存储每轮重建驱动，main 依次返回 42、42、43、42。发射 / COFF 命中 / source memo 命中依次 100、011、100、011，第二、四次禁发射。每轮链接和执行各一次，另起进程直接启动原路径同值。PE 2048 B，COFF 190 B，A、B 的 BLAKE3 前缀 5fe3eb1dd7219472、fe1856cd6e76d22d。清单指纹、链接收据、工具和系统库身份、单元 ID 与内容逐项核符，A 原件 ID 恢复。改 ABI、target、runtime 分别键未命中且按 ID 读取命中对应拒绝。单独把 COFF 机器字段换为 0xaa64 或 0，再入独立库重算外层摘要，均在 coff 拒绝，原件仍可读。
+
+**V-03。** UTF-8 和 NUL 双流、陷阱前输出与退出 70、PE 孪生例退出 7、导入反控和发布 I/O 回滚通过。另在显式链接目录以 100 个 0x58 作为无效目标文件，确认 rust-lld 报错，已有 PE 与 .mn-link.txt 逐字节不变，未留 .tmp-，再次启动仍退出 42。上述结论关闭本版 T-02、03，未涉及 D-1385-01 的 .bss。
+
+#### T-04 · 七参、16 字与 DLL 装卸，部分未通过
+
+`ACE_AV_C_PROVIDER_DIR` 指向本树 crates/foreign-contract/c/parity1093_c。复制并核实本次 `target/debug/prepare-av-providers.exe`，在 r01/providers 制备，14.6431333s exit 0。按描述符重算 parity1093_c 和 f0_text 的 DLL SHA-256 为 `21cc6118139cfb9a58ef2365b1f37c1e056673bb3630c6b044cd5bade42b13d9`、`e1108b39a7009a1ef904b2eea6cc4a500d3dd95b091882f4c010f50310a6b594`。核 Rust stamp 与 lib。附带生成的 Python 适配器未计执行。
+
+外置专项均由同版本 Rust 依赖与本机工具执行。以下为每次进程外层实测秒数，含内部设置与销毁。构建 DLL 的场景仅作显式集成测试。每一行内的顺序和返回码对应原记录，正常退出 0，断言失败 101。所有探针单次均 ≤10s。
+
+| 输入与检查 | 构建 | 实测与结果 |
+|---|---|---|
+| win64-v2 · 上述目标、缓存、保旧 | 0.754721 | 0.9093947 通过 |
+| weighted-v2 · C / Rust 有类型调用、AV 动态与 Auto 源 | 0.7569347 | 0.3826305 / 0.3035470 均通过，显式库持有者退出后卸载 |
+| 同一七参库经描述符再装，Rust / C | 复用 | 0.0531371 通过 / 0.0732945 退出 101，C 返回值正确但仍映射 |
+| wide16 · C / Rust 各 8 个整数与 8 个浮点交替 | 0.7864285 | 0.3817465 / 0.3058470 均通过 |
+| lease · 原版 Rust / C，UTF-8、NUL 和两轮装卸 | 0.4605766 | 0.0473821 通过 / 0.0144399 退出 101，C 未卸载 |
+| lease · 缺描述符 C/Rust、错摘要 C/Rust、缺导出 C、缺 DLL Rust/C | 复用 | 0.0052488 / 0.0054150 / 0.0059125 / 0.0063497 / 0.0075552 / 0.0062743 / 0.0103514，末项分类断言 101，其余通过 |
+| PATH 前置合法同名件，按上行后五项重放 | 复用 | 0.0112982 / 0.0077052 / 0.0104653 / 0.0072879 / 0.0303507，诊断逐字不变，末项仍 101 |
+| reload · 缺第二个导出、Rust 更新、C 更新、C 跨进程更新、AV worker 重试 | 0.6342801 | 0.0946643 / 0.0258300 通过。0.0228771 / 0.0271954 / 0.0612560 退出 101，分别为 C 两版文件占用和缺件分类 |
+
+另制备两份测试专用新版本，仅将同一接口返回值加 10。C 的制备 0.7306042s，Rust 的制备工具构建 0.5555981s、制备 0.3187076s，仅导出第一项的对照 DLL 构建 0.0856584s。三者均只写 r01。
+
+**V-04。** 参照 1304 的合法原型，取 1398 规定的 (i64, f32, u32, f64, f32, u64, f64)，按位置乘 1～7 之和。基准 (1, 2.5, 3, 4.25, 5.5, 6, 7.25)，第 5 位加一、复原、第 7 位加一、仅第 4 位加一。两库的固定原型实调与动态返回位逐项相符，依次 146.25、151.25、146.25、153.25、150.25。核实际映像路径，Auto 源检查、MIR、ABC、AV 实跑均返回 1398，混合与比较共 10 次。分别经现有 `load_provider` 再验同一声明与输出。16 字实调用 i64、f64 交替取 1～16，同法加权为 1496，末位改 17 为 1512，均经 Auto 真源。仅第 15 位加 2^32 的固定原型与动态调用为 64424510936。17 个整数、16 个参数含一个双字视图仅验静态拒绝。负零、宽整数、void 和非法字符见原版 1304 与 ffi。此为本地同向量早验，待 1398 正式交样后再核来源与差额。
+
+**V-05。** 错摘要、缺首符号、仅缺第二个符号 c1304_f64_eq_int 均在调用前拒绝。后者已解析第一符号，返回 foreign.load，确认库已卸载。原版两库非法 UTF-8 被拒且 callee_count=0，随后合法 `a\0b` 分别返回 1 与 3。用不增引用的 GetModuleHandleW、GetModuleFileNameW 核实际路径及最后一张表退出后的映射。发现两项阻断，见 [债务台账](KNOWN-DEBT-AND-RISKS.md)。
+
+1. **D-1400-01**。Rust 映射序列 0/1/0/1/0，原路径可写，同进程 3→13。C 为 0/1/1/1/1。原件和七参件都在销毁表后残留。非截断写打开返回 Windows 32，停止同进程更新。退出后在同一专用副本路径换版，新进程得到 11，销毁后仍占用。成功路径 `load_prepared_c` 没有 Rust 所用的 pin_code_image。禁止以进程退出代替库释放。
+2. **D-1400-02**。保留 C 描述符但只缺 DLL 时，直接入口与 `language_source_worker::serve` 都给 admit / foreign.artifact，无运行值。[规范](../specs/auto-av/language-parity.md) 要求 foreign.prepared。worker 同进程换合法闭包重试 `c_strlen("hello")` 返回 5。PATH 中已有同名件仍拒绝，未发生误加载。
+
+**交接 · work · r2 · 3/8。** 上述 33 项之外另执行 26 次进程探针，19 次通过、7 次断言失败，归并为两个问题。26 次共 2.8174563s。48 条计时命令合计 152.3713231s，含首次准备失败，不含进程间核对、人工间隔与等候。W2 资源复查与等待共 156.198s，含 musk-056 的 27.952、21.812 和 83.408s，W1 等待另计。逐键与探针复核 0.006s。按 times.txt 中唯一标签升序依次拼 .log 和 .err 原字节（native-prep 取重试）SHA-256 `7e268d4a2f2cdbb9421b5759dd4e331d5c5c680133665f9e9e8bc7b4bb5b8460`。无工作树代码修改，材料在途保留。至主线 `3943fb3a0b`，foreign_source.rs、foreign_exec.rs、rust_provider.rs 和上述规范内容一致，未将代码比对记作新版实跑。T-04 保持开放，交 AV 加载器负责人、1398 及 W4。修复后在实际采用版重放原反例、邻例和受影响组，再接 T-05 原生 AAC。冻结、复审与交付批量回归尚未执行。
 
 ## 10. 待澄清事项
 
