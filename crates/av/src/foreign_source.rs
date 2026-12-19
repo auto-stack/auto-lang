@@ -196,11 +196,45 @@ fn b64_bytes(value: &str, code: &str) -> Result<Vec<u8>, Json> {
         .map_err(|e| diag(code, format!("{e}")))
 }
 
+/// The descriptor is a prepared, trusted closure. Bind the digest and target
+/// to the same bytes and pass an absolute path to the loader (no name search).
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
+fn provider_image(dir: &Path, name: &str, digest: &str) -> Result<PathBuf, Json> {
+    let path = dir.join(name);
+    let path = path.canonicalize().map_err(|e| diag("foreign.artifact", format!("{}: {e}", path.display())))?;
+    let root = dir.canonicalize().map_err(|e| diag("foreign.artifact", e.to_string()))?;
+    if !path.starts_with(root) || Path::new(name).is_absolute() {
+        return Err(diag("foreign.artifact", "provider outside prepared directory"));
+    }
+    let bytes = std::fs::read(&path).map_err(|e| diag("foreign.artifact", e.to_string()))?;
+    let actual = ace_core::runtime_contract::sha256_hex(&bytes);
+    if actual != digest {
+        return Err(diag("foreign.artifact", format!("prepared provider dll sha {actual} != declared {digest}")));
+    }
+    if let Some(machine) = process_abi()?.elf_machine() {
+        if bytes.len() < 64 || !bytes.starts_with(b"\x7fELF\x02\x01\x01")
+            || bytes[16..18] != 3u16.to_le_bytes() || bytes[18..20] != machine.to_le_bytes()
+        {
+            return Err(diag("foreign.target", format!("expected ELF64 LE ET_DYN machine {machine} for {}", path.display())));
+        }
+    }
+    Ok(path)
+}
+
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
+fn process_abi() -> Result<ace_foreign_contract::plan::ProviderAbi, Json> {
+    ace_foreign_contract::plan::ProviderAbi::current()
+        .ok_or_else(|| diag("foreign.platform", "unsupported dynamic provider process ABI"))
+}
+
 /// Resolve the prepared closure for the declared provider.
 #[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 pub fn load_provider(
     spec: &ForeignSpec,
 ) -> Result<(ace_foreign_contract::manual::AdmittedForeign, ForeignStubTable), Json> {
+    if spec.provider.is_empty() || spec.provider.contains(['/', '\\', ':']) {
+        return Err(diag("foreign.prepared", "invalid provider name"));
+    }
     let root = Path::new(&spec.artifact_root);
     let descriptor = root.join(format!("{}.descriptor.json", spec.provider));
     let bytes = std::fs::read(&descriptor).map_err(|e| {
@@ -505,11 +539,7 @@ fn load_prepared_rust(
             .map_err(|e| diag("foreign.source", format!("{e}")))?;
     let manifest = auto_bindgen::rust_import::import(&provider_source)
         .map_err(|e| diag("foreign.import", format!("{}: {}", e.code, e.message)))?;
-    let expected_target = if cfg!(windows) {
-        auto_bindgen::rust_import::F0_TARGET
-    } else {
-        auto_bindgen::rust_import::F0_LINUX_TARGET
-    };
+    let expected_target = process_abi()?.target();
     if manifest.target != expected_target {
         return Err(diag(
             "foreign.manifest",
@@ -534,7 +564,7 @@ fn load_prepared_rust(
     let dll_name = descriptor
         .dll
         .clone()
-        .unwrap_or_else(|| "f0_text_provider.dll".to_string());
+        .unwrap_or_else(|| if cfg!(windows) { "f0_text_provider.dll" } else { "libf0_text_provider.so" }.to_string());
     #[cfg_attr(not(windows), allow(unused_variables))]
     let lib_name = descriptor
         .lib
@@ -566,17 +596,10 @@ fn load_prepared_rust(
             ),
         ));
     }
-    let dll = out.join(&dll_name);
-    let actual = sha256_hex(&dll).map_err(diag_wrap("foreign.artifact"))?;
-    if actual != descriptor.artifact_sha256 {
-        return Err(diag(
-            "foreign.artifact",
-            format!(
-                "prepared provider dll sha {actual} != declared {}",
-                descriptor.artifact_sha256
-            ),
-        ));
+    if manifest.provider != descriptor.provider {
+        return Err(diag("foreign.identity", "Rust source provider identity mismatch"));
     }
+    let dll = provider_image(&out, &dll_name, &descriptor.artifact_sha256)?;
     let authority = ace_foreign_contract::manual::HostAuthority {
         review_id: manual.review_id.clone(),
         contract_digest: manual
@@ -600,7 +623,7 @@ fn load_prepared_rust(
         .admit(&authority)
         .map_err(|e| diag("foreign.admit", e))?;
     let library = load_library(&dll).map_err(diag_wrap("foreign.load"))?;
-    let lease = std::sync::Arc::new(PreparedRustLibrary(library));
+    let lease = std::sync::Arc::new(PreparedLibrary(library));
     let mut table = ForeignStubTable::new(1);
     table.pin_code_image(lease);
     unsafe { bind_rust_exports(library, &manifest, &manual, 1, &mut table) }
@@ -610,16 +633,16 @@ fn load_prepared_rust(
 
 #[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 #[derive(Debug)]
-struct PreparedRustLibrary(LibHandle);
+struct PreparedLibrary(LibHandle);
 
 // A loaded dynamic library reference may be held and freed on any worker thread.
 #[cfg(any(windows, all(unix, not(target_env = "musl"))))]
-unsafe impl Send for PreparedRustLibrary {}
+unsafe impl Send for PreparedLibrary {}
 #[cfg(any(windows, all(unix, not(target_env = "musl"))))]
-unsafe impl Sync for PreparedRustLibrary {}
+unsafe impl Sync for PreparedLibrary {}
 
 #[cfg(any(windows, all(unix, not(target_env = "musl"))))]
-impl Drop for PreparedRustLibrary {
+impl Drop for PreparedLibrary {
     fn drop(&mut self) {
         free_library(self.0);
     }
@@ -983,18 +1006,8 @@ fn load_prepared_c(
     let dll_name = descriptor
         .dll
         .clone()
-        .unwrap_or_else(|| format!("{}.dll", descriptor.provider));
-    let dll = PathBuf::from(root).join(dll_name);
-    let actual = sha256_hex(&dll).map_err(diag_wrap("foreign.artifact"))?;
-    if actual != descriptor.artifact_sha256 {
-        return Err(diag(
-            "foreign.artifact",
-            format!(
-                "prepared provider dll sha {actual} != declared {}",
-                descriptor.artifact_sha256
-            ),
-        ));
-    }
+        .unwrap_or_else(|| if cfg!(windows) { format!("{}.dll", descriptor.provider) } else { format!("lib{}.so", descriptor.provider) });
+    let dll = provider_image(root, &dll_name, &descriptor.artifact_sha256)?;
     let provider_digest = descriptor
         .provider_digest
         .clone()
@@ -1018,20 +1031,19 @@ fn load_prepared_c(
     }
     let header_text = std::str::from_utf8(&header_source)
         .map_err(|e| diag("foreign.source", format!("header is not utf-8: {e}")))?;
-    let expected_target = if cfg!(windows) {
-        auto_bindgen::c_import::C_TARGET
-    } else {
-        auto_bindgen::c_import::C_LINUX_TARGET
-    };
+    let expected_target = process_abi()?.target();
     let parsed_header =
         auto_bindgen::c_import::parse_provider_header_for_target(header_text, expected_target)
             .map_err(|e| diag("foreign.manifest", format!("{}: {}", e.code, e.message)))?;
-    if parsed_header.target != expected_target {
+    if parsed_header.name != descriptor.provider {
+        return Err(diag("foreign.identity", "C header provider identity mismatch"));
+    }
+    if manifest.target != expected_target {
         return Err(diag(
             "foreign.manifest",
             format!(
                 "provider target `{}` does not match host `{expected_target}`",
-                parsed_header.target
+                manifest.target
             ),
         ));
     }
@@ -1054,7 +1066,9 @@ fn load_prepared_c(
         .admit(&authority)
         .map_err(|e| diag("foreign.admit", e))?;
     let library = load_library(&dll).map_err(diag_wrap("foreign.load"))?;
+    let lease = std::sync::Arc::new(PreparedLibrary(library));
     let mut table = ForeignStubTable::new(1);
+    table.pin_code_image(lease.clone());
     for f in &manifest.facts.functions {
         let sig = f.resource.as_ref().ok_or_else(|| {
             diag(
@@ -1071,10 +1085,7 @@ fn load_prepared_c(
             ) => unsafe {
                 ForeignCallable::PureI32(
                     std::mem::transmute::<_, unsafe extern "C" fn(*const u8, u64) -> i32>(
-                        export_of(library, &f.symbol).map_err(|e| {
-                            free_library(library);
-                            diag("foreign.load", e)
-                        })?,
+                        export_of(library, &f.symbol).map_err(diag_wrap("foreign.load"))?,
                     ),
                 )
             },
@@ -1086,25 +1097,18 @@ fn load_prepared_c(
             ) => unsafe {
                 ForeignCallable::PureBool(
                     std::mem::transmute::<_, unsafe extern "C" fn(*const u8, u64) -> u8>(
-                        export_of(library, &f.symbol).map_err(|e| {
-                            free_library(library);
-                            diag("foreign.load", e)
-                        })?,
+                        export_of(library, &f.symbol).map_err(diag_wrap("foreign.load"))?,
                     ),
                 )
             },
             _ if ace_av_core::foreign_exec::is_dynamic_admissible(sig) => {
-                let ptr = export_of(library, &f.symbol).map_err(|e| {
-                    free_library(library);
-                    diag("foreign.load", e)
-                })?;
+                let ptr = export_of(library, &f.symbol).map_err(diag_wrap("foreign.load"))?;
                 ForeignCallable::Dynamic(ace_av_core::foreign_exec::DynamicCallable {
                     addr: ptr as usize,
                     sig_hash: ace_av_core::foreign_exec::resource_sig_hash(sig),
                 })
             }
             _ => {
-                free_library(library);
                 return Err(diag(
                     "foreign.unsupported-shape",
                     format!(
@@ -1123,10 +1127,7 @@ fn load_prepared_c(
                 callable,
                 frame: false,
             })
-            .map_err(|e| {
-                free_library(library);
-                diag("foreign.load", e.to_string())
-            })?;
+            .map_err(|e| diag("foreign.load", e.to_string()))?;
     }
     if let Err(e) = register_handle_drop_symbols_with(
         &mut |name| export_of(library, name),
@@ -1134,8 +1135,18 @@ fn load_prepared_c(
         &manifest,
         &mut table,
     ) {
-        free_library(library);
         return Err(diag("foreign.load", e));
+    }
+    // These older C producers may return through provider code after the
+    // last completion/callback. Keep their existing process lifetime until
+    // the callback protocol has a join fence. Never pin a partial binding.
+    if manifest.facts.functions.iter().any(|f| {
+        f.resource.as_ref().is_some_and(|sig| sig.async_completion || sig.general_callbacks)
+    }) {
+        use std::sync::{Arc, LazyLock, Mutex};
+        static BACKGROUND: LazyLock<Mutex<std::collections::HashMap<usize, Arc<PreparedLibrary>>>> =
+            LazyLock::new(Mutex::default);
+        BACKGROUND.lock().expect("provider leases").entry(library as usize).or_insert(lease);
     }
     Ok((admitted, table))
 }
@@ -1226,7 +1237,7 @@ pub type SideProgram = (&'static str, String);
 /// provider session (PLAN-1148).
 ///
 /// The provider closure is loaded by this chain and released when it returns
-/// (`PreparedRustLibrary` is dropped with the stub table), so a separate
+/// (`PreparedLibrary` is dropped with the stub table), so a separate
 /// chain can never prepare the interpreter for another one: a declared import
 /// fixture has to be installed on the case's own session.
 /// `insert` runs before the case, `release` after it on every outcome.

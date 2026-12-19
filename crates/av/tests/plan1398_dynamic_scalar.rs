@@ -23,6 +23,12 @@ fn root() -> PathBuf {
         serde_json::from_slice(&fs::read(root.join("fixture.json")).expect("missing fixture.json"))
             .unwrap();
     assert_eq!(meta["source"], inputs::identity(), "stale fixture");
+    assert_eq!(
+        meta["target"],
+        ace_foreign_contract::plan::ProviderAbi::current()
+            .unwrap()
+            .target()
+    );
     for (file, sha) in meta["files"].as_object().unwrap() {
         assert_eq!(
             format!(
@@ -336,6 +342,37 @@ fn load_rejections_and_reload() {
     let mut d = template.clone();
     d["artifact_sha256"] = "0".repeat(64).into();
     reject(d, "foreign.artifact", "sha");
+    let mut d = template.clone();
+    d["dll"] = "../other.so".into();
+    reject(d, "foreign.artifact", "other.so");
+    #[cfg(target_os = "linux")]
+    {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let mut d = template.clone();
+        let mut manual: Json = serde_json::from_slice(
+            &STANDARD
+                .decode(d["manifest_b64"].as_str().unwrap())
+                .unwrap(),
+        )
+        .unwrap();
+        manual["target"] = "x86_64-pc-windows-msvc".into();
+        manual["callconv"] = "windows-x64".into();
+        d["manifest_b64"] = STANDARD.encode(manual.to_string()).into();
+        reject(d, "foreign.manifest", "does not match host");
+        let mut bytes = fs::read(&path).unwrap();
+        bytes[18..20].copy_from_slice(
+            &if cfg!(target_arch = "aarch64") {
+                62u16
+            } else {
+                183
+            }
+            .to_le_bytes(),
+        );
+        fs::write(&path, &bytes).unwrap();
+        let mut d = template.clone();
+        d["artifact_sha256"] = ace_core::runtime_contract::sha256_hex(&bytes).into();
+        reject(d, "foreign.target", "machine");
+    }
     reject(install("partial"), "foreign.load", "ninth");
     reject(
         install("missing"),
@@ -364,4 +401,31 @@ fn load_rejections_and_reload() {
     drop(v2);
     assert!(!mapped(&path));
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn process_abi_matches_native() {
+    use ace_foreign_contract::plan::ProviderAbi as Abi;
+    use ace_native::mn_target::TargetDesc as Target;
+    for (target, abi, external) in [
+        (Target::WINDOWS_X86_64, Abi::Win64, "win64"),
+        (Target::LINUX_X86_64, Abi::SysV, "sysv"),
+        (Target::LINUX_AARCH64, Abi::Aapcs64, "aapcs64"),
+    ] {
+        assert_eq!(Abi::for_target(target.triple()), Some(abi));
+        assert_eq!(abi.target(), target.triple());
+        assert_eq!(target.external_c_abi(), external);
+        if abi != Abi::Win64 {
+            assert_eq!(abi.elf_machine(), Some(target.elf_machine()));
+        }
+    }
+    assert_eq!(Abi::for_target("x86_64-unknown-linux-musl"), None);
+    let expected = if cfg!(windows) {
+        Abi::Win64
+    } else if cfg!(target_arch = "aarch64") {
+        Abi::Aapcs64
+    } else {
+        Abi::SysV
+    };
+    assert_eq!(Abi::current(), Some(expected));
 }

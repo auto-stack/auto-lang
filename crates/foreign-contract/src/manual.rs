@@ -723,10 +723,8 @@ impl ManualManifest {
                     .into(),
             );
         }
-        let valid_target_callconv = (self.target == crate::plan::TARGET
-            && self.callconv == "windows-x64")
-            || (self.target == crate::plan::LINUX_TARGET
-                && self.callconv == crate::plan::LINUX_CALLCONV);
+        let valid_target_callconv = crate::plan::ProviderAbi::for_target(&self.target)
+            .is_some_and(|abi| self.callconv == abi.callconv());
         if !valid_target_callconv
             || self.profile != crate::plan::PROFILE
             || self.direction != "source-import"
