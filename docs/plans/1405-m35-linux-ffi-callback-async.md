@@ -1,7 +1,7 @@
 ---
 plan_id: PLAN-1405
 status: executing
-plan_revision: 2
+plan_revision: 3
 feature_name: m35-linux-ffi-callback-async
 author: [Codex]
 created_at: 2026-12-20
@@ -52,6 +52,7 @@ Rust、目标汇编、GNU C、POSIX、Cargo dev/test、X1。增量编译，测�
 |---|---|---|---|---|
 | SD-01 | modify | docs/specs/auto-abi/resource-and-callback-bridge.md | 从 Win64 样本扩至 Linux 租约、异步、POSIX 与平台限制 | AC-01～03 |
 | SD-02 | modify | docs/specs/auto-abi/linux-dynamic-scalar-provider.md | 补 ARM 受检准入、Linux Rust 完成签名及两类后台镜像寿命 | AC-01、03 |
+| SD-03 | modify | docs/specs/auto-abi/ffi-capability-gap-audit.md | L-03 由未实现改为 Linux 分层边界，保留 L-06 | AC-01～03 |
 
 ## 6. 测试设计
 
@@ -59,7 +60,7 @@ Rust、目标汇编、GNU C、POSIX、Cargo dev/test、X1。增量编译，测�
 - V-01 / AC-01：cargo test --locked -p ace-av-core --lib callback_bridge 与 foreign_exec::，真实混合寄存器、溢出、旧代、64 槽、失败不发布。新旧体计数和返回值分开核。
 - V-02 / AC-02：独立驱动实际 ace_async_port_*，线程完成、失败值、15ms 单调限时、取消、迟到、重复、拒绝、复用及计数。核取消码 -2147483641、无早回收、旧结果不覆盖、恢复 256。
 - V-03 / AC-03：新 crates/av/tests/plan1405_callbacks.rs 和对应显式准备器，cargo test --locked -p ace-av --features test-toolchain --test plan1405_callbacks，真实 C/Rust 双向和 Auto 受检调用，权限或声明拒绝，跨线程及关闭后寿命。复跑 1398/1403。X1 制备同源 x64 并核 ELF，不在 Spark 运行。
-- V-04 / AC-03：复核 1404 实际入口，具备条件后核受检 AC → 目标代码 → 端口及输出，未具备则交具体依赖。W2 和 OS-102 分列输入、命令、回退与差额。
+- V-04 / AC-03：复核 1404 实际入口，核原 SysV 受检 AC 异步对象及 ARM 错目标拒绝，具备条件后核受检 AC → 目标代码 → 端口及输出，未具备则交具体依赖。W2 和 OS-102 分列输入、命令、回退与差额。
 
 ## 7. 验收标准
 
@@ -90,6 +91,10 @@ stage: new · PLAN-1405 r1 · outcome: pass · next: work。呈现 r1 后按本�
 - V-01 首开 Linux 同名测试，--exact callback_bridge::tests::win64_mixed_gp_fp_stack_userdata_trampoline exit 101，Win64 required，1 红 140 过滤，18.173s。§6 串行回放 exit 0，5/5，136 过滤，准备 6.59、执行 <0.01、总 6.634s。再加栈上 userdata 与第九浮点后 6/6，136 过滤，总 6.799s。53d5b917e 加串行锁后待冻结重核。
 - V-02 提取原端口。cargo test -p ace-collections-runtime --test linux_async 受 no_std panic 限制 exit 101，0.381s。rustc --edition=2021 --test 独立编译 0.242s，执行 0.017s，原超时码 -2147483646，1 红。改由 ace-av --test linux_async 引用同一生产模块。首次路径解析失败 47.401s，修复后准备 0.35、执行 0.03、总 0.412s，1/1，exit 0，等 1404 两轮各 5s。714b406a7 使用锁中 libc 0.2.191。cargo build --locked -p ace-collections-runtime --profile runtime-dev 0.894s exit 101，arena.rs os_reserve、physical.rs 等 7 处平台缺口，交 T-05 按 1404 复核。
 - stage: new · r2 · outcome: pass · next: work T-04。核 Rust 导入只填 async_completion，原 generate_shim 未发完成尾参，放开 ARM 会导致错误调用。补实际生产者、负控和 SD-02，仍是已授权 FFI-4A.3，同步完成沿 1374，Win64 与其他任务不变。
+
+### T-04/05 进行中
+
+stage: new · r3 · outcome: pass · next: work。基于 r2 e20d5477e，SD-03 补现行 L-03 过期记录，V-04 补可独立核的原 SysV 对象。1404 的 11d2b3808 明确 build_direct_ac_linux_for_target 的 ARM 非空 foreign/extra_libs 不支持，运行库链须零 CRT，不能用 pthread 动态宿主代签。ARM 直接 AC 接受外部归档并提供 POSIX 宿主链接条件后由 Native/ABI 负责人复验。计划按用户指示将此项列为待验，原 AV 和 POSIX 义务不变。
 
 ## 10. 待澄清事项
 
