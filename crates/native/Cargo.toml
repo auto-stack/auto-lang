@@ -49,6 +49,10 @@ path = "src/bin/runtime-warm.rs"
 cranelift-codegen = { version = "0.126", features = ["arm64", "x86"] }
 
 [[test]]
+name = "spark_elf_1391"
+path = "tests/spark_elf_1391.rs"
+
+[[test]]
 name = "spark_object_1390"
 path = "tests/spark_object_1390.rs"
 

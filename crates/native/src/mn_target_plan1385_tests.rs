@@ -447,7 +447,7 @@ fn plan1385_v02_unknown_or_malformed_requests_are_refused_by_name() {
 }
 
 #[test]
-fn plan1385_v02_object_support_does_not_grant_aarch64_startup() {
+fn plan1385_v02_arm_stubs_are_distinct_from_legacy_support() {
     let arm = TargetDesc::LINUX_AARCH64;
     if arm.isa_backend_compiled_in() {
         let isa = crate::emit::make_isa_for_target(arm).expect("ARM ISA");
@@ -457,11 +457,9 @@ fn plan1385_v02_object_support_does_not_grant_aarch64_startup() {
         assert_eq!(err.code(), "mn.unsupported.target-isa");
     }
     // Support-object door: the x86-64 stubs are never relabeled.
-    let err = crate::linux_support::emit_linux_support_object_for(arm).unwrap_err();
-    assert!(
-        matches!(&err, crate::MnError::Unsupported("target", m) if m.contains("startup")),
-        "{err:?}"
-    );
+    let stubs = crate::linux_support::emit_linux_support_object_for(arm).unwrap();
+    assert_eq!(elf_machine(&stubs), 183);
+    assert_ne!(stubs, crate::linux_support::emit_linux_support_object().unwrap());
     // Console ELF door: refused with nothing staged in the workdir.
     let mir = crate::console::console_compile(SRC, "d_main").expect("compile");
     let dir = temp_dir("arm-console-door");
