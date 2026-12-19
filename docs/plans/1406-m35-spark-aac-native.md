@@ -2,7 +2,8 @@
 plan_id: PLAN-1406
 status: drafting               # drafting → executing → execution_done → reviewed → archived
 feature_name: m35-spark-aac-native
-author: []
+author: [Codex]
+plan_revision: 1
 created_at: 2026-12-20
 updated_at: 2026-12-20
 
@@ -11,43 +12,80 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
 
-affects: []                   # 受影响的 specs 路径，如 [auto-lang/vm]
+affects: [auto-ac/aac-service-boundary, auto-ac/aac-hosted-profile]
 current_step: 0
-total_steps: 0
+total_steps: 7
 ---
 
 # [PLAN-1406] m35-spark-aac-native
 
 ## 0. 变更摘要
 
+2026-12-20，OS-103 归档后用户从 01a28efe-4551-7da0-bc44-5699278cad28 分派本独立会话只实施 D4，授权立项至条件式本地归档。限 auto-lang，不推送，不动并行案。本案主办 Spark Linux ARM64。
+
 ## 1. 目标
+
+让真实 Auto 编译入口读取最小输入，经 ABC 服务得到可运行 ARM64 ELF。独立核 Host、Bridge 和 CT 失效恢复。保留 Windows 及既有认证分母，不承诺 M7 全量自举。
 
 ## 2. 架构方案
 
+复用 Gen0 制备的 1053 compile 入口（Auto 语义驱动经 A2R 生成），worker 管身份、预算和生命周期，服务重验 Typed MIR 后按域发射或执行。只接已验证的本机标量路径，错误闭合，不隐式换后端。分清宿主工具 ELF、服务产生的可重定位对象和被执行的成品。
+
 ## 3. 技术栈
 
+Rust dev/test、Auto、AV CT、Cranelift AAPCS64、LLD、静态 ELF，cargo t 固定组。所有制备显式分离，在专树内操作。材料 P=~/autostack/plan-artifacts/plan-1406/auto-lang，普通 target 专树独占。
+
 ## 4. 需求分析与背景调查
-（承接哪条路线或已接受 Design；调用方今天能依赖什么：引用 docs/specs/overview.md 与相关 module Spec；
-缺 Spec 时记明并核源码、测试与调用者）
+
+- [总览](../specs/overview.md) 的多后端职责按实际根 workspace 定位。[D4](../design/strategy/v06-m35-delivery-roadmap.md#d4)、[M3.5～M7](../design/strategy/aac-delivery-roadmap.md#hosts)、[59 Spark First](../design/59-aac-native-bootstrap-and-compiler-subject.md#spark-first-aac)、[83](../design/83-spark-native-linux-and-arm64.md#spark-first) 共同限定范围。
+- [1395 §9](archive/1395-m35-aac-portable-development.md) 和[报告](../reports/plan-1395.md)仅证 Host 8、Bridge 1，真实请求在 execution::run 被 bridge.domains 拒绝，host_files 受 cfg 限制。D-1395-01 仍 OPEN，gen1-worker::run_chain 非 Windows 的返回分支使 None 无类型。1053 制备带 MSVC /STACK，消费端仅 PE。
+- [1391 §9](archive/1391-m35-ac-aarch64-startup-and-elf.md) 主线 e61ba29f2 的显式目标、启动、静态链接与封存执行可先用。1404 fd01cdd69 只读，采用前复核主线与 §9。1398/1403 只证 AV 等已交付形状，1405 独立在途，禁止把准备能力推作 Gen1 动态装载授权。
 
 ## 5. 详细设计
 
+T-01 先在原基面证首红。T-02 核真实文件读取、非 ASCII 和 NUL。T-03 沿 AQ01/AR01 和 Client 核目标域、请求身份、ABC 检验和响应摘要，独立 ARM 分支限定模式，拒错 ABI、未授权外部和超范围服务。T-04 显式制备编译器、worker 与桥，核源与工具身份，编译源→ABC→桥→静态链接→核架构、装载及依赖→运行；调用方拥有临时文件和子进程，所有终态回收。原 MSVC/COFF/PE 校验不降级。T-05 核 S3d 主线采用与涉及 FFI 的实际边界，登记双端差额；路线仅在实际状态变化时更新。
+
 ### 规范增量
-（每项已交付的契约变化一行，用稳定 SD-* ID；无契约变化时在此写明原因，表中不留占位行。
-Design/Roadmap 状态更新单列在上方正文，不要求合成 Spec 增量）
 
 | delta_id | add/modify/retire | target | before/after | rationale | acceptance IDs |
 |---|---|---|---|---|---|
+| SD-01 | modify | docs/specs/auto-ac/aac-service-boundary.md | Windows → 另列 Spark 标量对象、CT 和 Gen1 入口及拒绝 | 界定可用服务 | AC-01,03,04 |
+| SD-02 | modify | docs/specs/auto-ac/aac-hosted-profile.md | 追加实测 ARM64 文件服务与未迁项 | 标明真实后端 | AC-02 |
 
 ## 6. 测试设计
 
+以下均为拟验，work 定向、review 独立核断言、merge 冻结并集。新用例含清理 ≤10s；冷构建和真实编译链接在独立准备/集成阶段计时。错峰前核全机进程。
+- V1 cargo t ace-aac-gen1 --discover-only 前后对照 E0282，实跑非零，拒绝 provider 与空提供方正控。
+- V2 ace-aac-host 的 Auto host_files 读 Unicode 路径与内嵌 NUL，核字节/错误和恢复。
+- V3 ace-aac-bridge 的真实 Client/worker 以 fixture(false) 等编码闭包，验对象机器、CT i32 7，错域、坏 ABC、限额、取消后新请求仍为 7，失败空载荷、无遗留。
+- V4 prepare-gen1 编译入口及 gen1-worker 请求最小 main，校验真实 ABC、ELF 与退出值、变值、错误源、错件、服务拒绝后重放。核独立观察和资源清理，不用 Hello/参考替代。
+- V5 cargo t --list、组 --select-only、--prepare-only / --run-prepared，含上述三组及实改职责与下游；原平台条件保留，零发现另列。指南 §9 交 W1/W2、OS-102。
+
 ## 7. 验收标准
-（每条用稳定 AC-* ID，并标明由 work、review 还是 merge 核验）
+
+- AC-01 work V1 构建根因修复并核提供方边界。
+- AC-02 work V2 真实文件服务和失败恢复。
+- AC-03 work V3 ARM 对象、CT、拒绝与恢复。
+- AC-04 work V4 真编译器、产物执行和负控。
+- AC-05 work/review 依赖采用、适用组和 V5 交接，独立逐项审计、健康与债务。
+- AC-06 merge 冻结验证、规范对账、归档及安全清理。
 
 ## 8. 执行步骤
-（原子任务：精确文件路径 + 确切操作 + 验证命令；每步完成后追加 [✅ 已完成] 一行证据）
+
+专树 /home/zpm/.codex/worktrees/lang-1406/auto-lang，plan-1406-dev，同组 auto-down detached。
+
+- [ ] T-01 work tests/aac-gen1/src/bin/gen1-worker.rs 复现并修复 V1 / AC-01。
+- [ ] T-02 work tests/aac-host/src/lib.rs、tests/host_files.rs 接 V2 / AC-02。
+- [ ] T-03 work crates/aac-bridge/src/{protocol,execution}.rs、tests/conformance.rs 实施 V3 / AC-03。
+- [ ] T-04 work T-01/03 后 tests/aac-gen1/src/lib.rs 与 worker 接 V4 / AC-04。
+- [ ] T-05 work 复核主线依赖、V5 和 §9 交接 / AC-05。
+- [ ] T-06 review 冻结复审 V1～5、差额和 SD / AC-01～05。
+- [ ] T-07 merge V5 冻结并集及采用、落规范、归档、守卫、登记核销 / AC-06。
 
 ## 9. 复审记录
-（本次计划的结果、数字、限制与来源写在这里，不写入 current-state Spec）
+
+2026-12-20 stage: new · PLAN-1406 r1 · outcome: pass · next: work。用户分派见 §0，基面 0048e0a3f 与 §4 各节。核现有会话、计划、worktree 无重复，远端 master 00bea2bbb 下号 1403，v0.6-dev 下号 746，本地 1406，由 scripts/new-plan.sh 原子取号 faebc4576。master 保留分叉。未执行产品测试。
 
 ## 10. 待澄清事项
+
+暂无用户决策。运行时依赖由 T-05 核 1404 实际采用，缺口未闭则保持 executing。
