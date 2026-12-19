@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1406
-status: executing               # drafting → executing → execution_done → reviewed → archived
+status: execution_done               # drafting → executing → execution_done → reviewed → archived
 feature_name: m35-spark-aac-native
 author: [Codex]
 plan_revision: 3
@@ -13,7 +13,7 @@ new_spec_components: []
 touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
 
 affects: [auto-ac/aac-service-boundary, auto-ac/aac-hosted-profile, ace-migration/m2-stdlib-io]
-current_step: 1
+current_step: 5
 total_steps: 7
 ---
 
@@ -77,11 +77,11 @@ T-01 先在原基面证首红。T-02 核真实文件读取、非 ASCII 和 NUL�
 
 专树 /home/zpm/.codex/worktrees/lang-1406/auto-lang，plan-1406-dev，同组 auto-down detached。
 
-- [ ] T-01 work tests/aac-gen1/src/bin/gen1-worker.rs 复现并修复 V1 / AC-01。
+- [✅] T-01 work tests/aac-gen1/src/bin/gen1-worker.rs 复现并修复 V1 / AC-01。
 - [✅] T-02 work tests/aac-host/src/lib.rs、tests/host_files.rs 接 V2 / AC-02。
-- [ ] T-03 work crates/aac-bridge/src/{protocol,execution}.rs、tests/conformance.rs 及 crates/native/src/{emit,linux_lang}.rs 复用 1391 标量发射，实施 V3 / AC-03。
-- [ ] T-04 work T-01/03 后 tests/aac-gen1/src/lib.rs 与 worker 接 V4 / AC-04。含 aac/support/paged_file.at、aac/host/bridge/client.at、crates/aac-bridge/tests/spark_hosted.rs 与 stdlib/ace/sys/sysplat_lnx.at 的实跑阻断修复。
-- [ ] T-05 work 复核主线依赖、V5 和 §9 交接 / AC-05。
+- [✅] T-03 work crates/aac-bridge/src/{protocol,execution}.rs、tests/conformance.rs 及 crates/native/src/{emit,linux_lang}.rs 复用 1391 标量发射，实施 V3 / AC-03。
+- [✅] T-04 work T-01/03 后 tests/aac-gen1/src/lib.rs 与 worker 接 V4 / AC-04。含 aac/support/paged_file.at、aac/host/bridge/client.at、crates/aac-bridge/tests/spark_hosted.rs 与 stdlib/ace/sys/sysplat_lnx.at 的实跑阻断修复。
+- [✅] T-05 work 复核主线依赖、V5 和 §9 交接 / AC-05。
 - [ ] T-06 review 冻结复审 V1～5、差额和 SD / AC-01～05。
 - [ ] T-07 merge V5 冻结并集及采用、落规范、归档、守卫、登记核销 / AC-06。
 
@@ -101,6 +101,59 @@ T-01 先在原基面证首红。T-02 核真实文件读取、非 ASCII 和 NUL�
 
 V3 3.071s 7/7，执行 0.40s。主线 1404 实施 103b91dc1、落地 f3dcedbb8、归档 57a9f3563 §9，承接 1405 e41242277。专树 guarded rebase 4/4 同义。锁 940cb44c20a24f98b12b87740ff816140cd76f5d8412f83e4f9ada378ab88d05。ARM 三库 1.342s、工具 14.121s、compile-only c1 79.309s。Auto 目标导入改用 #in，实跑 first 对 2+3*4 在 2.370s 报 gen1.compile，进程成功却无报告。strace -e trace=%file 0.187s 见 AAC1047_INPUT 届第 64 字节截断，OUTPUT 误写 P/../auto（14 B ERROR os.read，SHA256 4b22d0881a04f610d5ccae39ca760760d7377159bdb00dfdb234113556515555，核归属移 P/truncated.report）。Auto 原生 Host 首败命令 16.413s 含准备，执行 1.47s exit 80，allocs=frees=1915。跟踪先误选 .d 未执行，改用可执行件 1.92s 见 execve 路径截到 ace-。两个实证同源于 Linux 平台 t64 单层固定遍历。r3 在原 D4 范围修复必要调用路径并增加 SD-03，旧失败保留，原运行时、MSVC 和预算不变。
 
+### stage: work · r3 · 主线实链和恢复
+
+Linux aarch64 Spark，rustc 1.100.1 20ddd0171，LLD 23.1.5 d15019606d781d75，专树与 §8 一致。实施 eacf980d15d818663665f08be08d1fab7db64624，基面 f3dcedbb8。复用 1404 §9 核定的源码入口与命令，在本树新建所有产物。CARGO_BUILD_JOBS=6。部分检查前后可见 NOTES-009 或 1404 后续进程，先检查全机错峰，未停止他案进程。不同阶段并发时间不累加。
+
+**复建命令**　取本案全新绝对材料目录 P，专树根执行。c3 是首次实测后的独立制备版。P/inc 仅本树相同工具链增量缓存。制备时主线程栈 32768 KiB，没有提高用例墙钟或语言资源上限。
+
+```bash
+export AUTO_PLAN_ARTIFACTS="$P" TMPDIR="$P/tmp" CARGO_BUILD_JOBS=6
+mkdir -p "$TMPDIR" "$P/c3-tools"
+export ACE_LINUX_ELF_LINKER="$(rustc --print sysroot)/lib/rustlib/aarch64-unknown-linux-gnu/bin/gcc-ld/ld.lld"
+export ACE_AAC_COLLECTIONS_LIB="$PWD/target/aarch64-unknown-linux-gnu/runtime-dev/libace_collections_runtime.a"
+export ACE_PREPARE_GEN1_COMPILE_ONLY=1 ACE_PREPARE_GEN1_RUSTC_INCR="$P/inc"
+cargo build --locked --profile runtime-dev --target aarch64-unknown-linux-gnu -p ace-collections-runtime -p ace-text-runtime -p ace-sched-runtime
+cargo build --locked -p ace-aac-bridge -p ace-aac-gen1-conformance --bin gen1-worker --bin prepare-gen1 --bin ace-aac-bridge
+for f in ace-aac-bridge gen1-worker; do objcopy --strip-debug "target/debug/$f" "$P/c3-tools/$f"; done
+export ACE_AAC1053_BRIDGE="$P/c3-tools/ace-aac-bridge" ACE_AAC1053_WORKER="$P/c3-tools/gen1-worker"
+(ulimit -s 32768 && target/debug/prepare-gen1 "$P/c3")
+export AAC1053_GEN1_DIR="$P/c3"
+cargo test --locked -p ace-aac-bridge --test spark_hosted -- --test-threads=1
+cargo test --locked -p ace-aac-gen1-conformance --features spark-integration --test spark_gen1 -- --test-threads=1
+cargo test --locked -p ace-aac-gen1-conformance --test gen1 -- --ignored --exact gen1_worker_request_admission_refuses_wrong_invocations
+```
+
+- 旧基面只编工具 36.435s。c2 工具 10.767s、制备 79.352s。修正 Linux argv 每参数与环境扫描，防丢字节和残缺记录误匹配，实际长路径同源重放 2.503s 返回 14，ABC 110ecfaf0ca54cd4。host/bridge 16.630s 含编译 10.24s，27/27。genfirst 8.705s 编 7.12s，当时 34 项中 21 执行，20 绿、1 红、另 13 原 ignore/平台及显式集成不计通过。真实 ELF 被旧测试当 PE，报 not an MZ executable。保留 MSVC 时间戳变体和独立 PE 正负样本，在 Linux 同时断言当前 ELF 被 PE 归一化拒绝。
+- 专项首编 6.329s。c2 未去调试区的 Bridge 116 MiB、worker 94 MiB，重复校验大文件，恢复测试 10.571098s 超门、提供方 5.059100s。c3 保 dev、溢出检查与调试断言，只在制备阶段对两个工具副本 objcopy --strip-debug，分别 0.187、0.041s。未减输入、请求数或摘要检查。c3 工具 4.796s、制备 77.788s，另一次 dev 复建 0.161s 和相同 objcopy 后 cmp 两件逐字相同。首次试比 target/debug 出现差异，查明 cargo test 复用此路径放测试配置工具，使用独立预制目录的校验有效。readelf -hW -lW -dW 三宿主均 ARM64 ELF，解释器 /lib/ld-linux-aarch64.so.1，依赖 libgcc_s.so.1、libc.so.6，Bridge 和 worker 另有 libm.so.6、ld-linux-aarch64.so.1。编译器、Bridge、worker SHA256 前缀分别 0a1c485811673a78、ca47b6559829b1db、6586c19f4e8310f1。编译器源、可执行件 BLAKE3 97fcdaaaa0615fcd、30198356f2618be2。
+- c3 联合 --no-run 6.953s，逐例跑实际 test 档二进制 --include-ignored --exact，以下单进程外墙钟包含子进程和清理。试验重放 cargo test --locked -p ace-aac-host-conformance -p ace-aac-bridge --test host_files --test spark_hosted --test conformance --lib --no-fail-fast -- --test-threads=2 共 28/28 6.519s，Gen1 --test gen1 --lib --test certification --bin gen-next 22/22 8.067s，13 项条件另列。真实 worker 请求准入用例单独实链重放，余 11 个 PE/生命周期/外部案和 1 个 gen-next 原 ignore 的完整代际预制案未执行。未把认证夹具通过计为 1143 认证。
+- Native 同 1404 §6，M35_RUNTIME_DIR、M35_X86_RUNTIME_DIR 指本树 runtime-dev 目录，M35_ABI_DIR=P，ACE_LINUX_TEXT_OBJECT=ARM Text 库。x86 三库 1.167s，as 两次 0.0043/0.0041s，cargo test --locked -p ace-native --lib --test spark_object_1390 --test spark_elf_1391 --test spark_runtime_1404 制备 16.782s，--list 0.170s。lib 跳 Windows audit1027_utf_02，原 ignore 2，54+5 通过，命令 1.407s；显式 1385 v04 实链 1 通过 0.372s。1391 和 1404 --include-ignored --test-threads=1，10+12 全过 6.397s，含内部子进程。84 项中 82 执行。另一未跑项是需要旧仓材料的 1385 v01 原 ignore。Windows ace-native 和 x64 ace-linux 按对应主机签收。
+
+| 实际专项用例 | 秒 | 观察 |
+|---|---:|---|
+| auto_elf_exchanges_ct_and_releases_files / auto_elf_executes_ct_initializer | 1.380615 / 1.457479 | Auto AC 客户端实链 ELF，非 ASCII 路径，标量与带初始化器均返回 7，交换文件消失、分配释放相等非零、六计数清零 |
+| compiler_output_changes_and_survives_refusal | 5.141929 | 2+3*4 → 14、未绑定名拒绝、257、重复 14，源和工具重算摘要、不同 ABC/对象/ELF、恢复 ABC 同一 |
+| provider_refusals_do_not_poison_a_plain_request | 2.417907 | C/Python 分别 gen1.foreign / gen1.scope.foreign-python，普通 70 有效 |
+| gen1_worker_request_admission_refuses_wrong_invocations / spark_refuses_foreign_machine_even_with_matching_digest | 1.285006 / 0.145439 | 错请求、真实 7，改 EM62 重签、旧源拒绝再恢复 |
+| cert_valid_chain_with_metadata_only_differences_yields_unsigned_candidate | 0.061141 | 认证夹具和真实 ELF 拒绝 |
+| linux_long_environment_records_and_argv / linux_process_exit_timeout_and_missing | 0.931481 / 1.843249 | 长键值、跨 64 字节 UTF-8 与带空格参数，7/-11/127 |
+| t03_dir_locate / t03_env_target / v01_module_read / v01_nul_path_refused / v02_publish_preserves_old | 0.872091 / 0.925853 / 0.921826 / 0.929871 / 0.921108 | 路径、环境、NUL、发布回退 |
+| spark_ct_cancels_a_running_worker_and_reaps_it / spark_ct_exhausts_fuel_then_recovers / spark_scalar_objects_and_refusals | 0.106274 / 0.204498 / 0.201068 | 观察请求线程真实子进程后取消并回收，指令耗尽和零墙钟后 7，错域、坏 ABC 与 ELF 单元校验 |
+| ct_cancellation_has_its_own_terminal_class_and_next_request_runs / ct_links_initializer_and_rejects_a_missing_global_table / ct_rejects_target_and_host_capability_changes / ct_reverifies_owned_slots_and_recovers / file_exchange_preserves_existing_bytes_and_admits_the_next_request | 0.028311 / 0.133068 / 0.107451 / 0.108205 / 0.030210 | 原 CT 正反控和文件交换 |
+| worker::tests::a_previous_valid_response_cannot_bind_to_a_new_id_or_request_digest / gate_rejects_bad_frames_and_owner_reference_before_either_executor | 0.003122 / 0.005521 | 帧与请求绑定、错误不进入执行器 |
+| trap_and_unsupported_service_recover_without_fallback | 3.856280 | 42 / 0 报 gen1.trap / mn.trap.div-zero，List<int> 要求未开的 NativeCollections 被拒，21 * 2 返回 42 |
+
+补测上述三个输入，worker 命令 1.257、1.201、1.229s，外层退出均 0，按 outcome 判。加入永久专项后冻结 **792e217f9b5285d6a02be15deaab3c2f3f58e690**，仅新增该专项用例。专项编译 2.754s，重放完整三个用例 5.090658、2.416881、3.856280s。复用未变输入的其他组。cargo t ace-stdlib ace-aac-syntax --discover-only 77.910s，两个 Windows cfg 组均 0 例，不计通过。联测选择 0.078s。计时未单列的发现、清理含在命令内。生成 Rust 有存量命名、括号和可变性等告警（c1 为 19356），保留原诊断，未在本案重写发射器或全仓去警告。源码构建存量告警含 ace-core/ace-native 等，已对照首轮，无本案新增未处理告警。
+
+### 里程碑双端交接
+
+milestone=M3.5，source=auto-lang/1406-m35-spark-aac-native.md@r3 AC-01～05，revision=792e217f9b5285d6a02be15deaab3c2f3f58e690，adopted 见合入映射。inputs=§9 所列命令和样本，锁 940cb44c20a2、scripts/test-groups.toml 2f9da79214a3、scripts/fixed-tests.py b8f680ed4ce6。linux=上述 Spark 裸机 ARM64 CLI。timing=集中，W4 前，blocks=不阻塞本机普通归档，result=待验，未代发。package=本案无发行包。fallback=主线 f3dcedbb8 干净检出与匹配制备工具、原组，保留 D3 可移植入口与 D-1395-01 原限制，Windows 仅用同源 PE，拒绝混用不同版预制件。发生摘要、ABI、错误或回收回归即停止采用，隔离重建，原良品复跑。
+- 1406-W1-files · Windows-native / W1 1399。Host 文件、语法身份与增量消费者。在 MSVC 新目录按 D3 原命令重制 1046、1047 semantic、适用 CT，并 cargo t ace-aac ace-aac-host ace-aac-frontend ace-aac-incremental ace-aac-syntax ace-stdlib。每组 --prepare-only / --run-prepared，核目录 Unicode、内容 NUL、路径拒绝、发布保旧、cmd.exe 7/-11/-1、标量 CST 与坏编辑恢复。Linux/WSL 排除。
+- 1406-W2-native · Windows-native / W2 1400。原 Windows 完整 prepare-gen1（不置 compile-only）与 PE、runtime、DLL、受信 provider、bridge 同版，跑 ace-aac-bridge、ace-aac-gen1、ace-native 及 case-aac-gen1-language-parity，重放 hosted、plan1252_t06、真 PE COFF 时间戳与导入白名单、启动/缓存/回退。WindowsFastcall、8664、CT 7、错误源、供方错摘要拒绝，实跑 2+3*4 为 14。PE 及 1143 原完整分母均保留。
+- 1406-A-linux · Aunix-x64-CLI / OS-102 V-09。共享 sysplat_lnx、旧 x64 Linux 启动和 ELF。按执行指南 §6/§10 从冻结版重制 ace-linux 与标准库，核清单及实际包摘要，在来宾重放原 1040 和 Linux 环境、进程与文件测试。补测 host_files.rs 的长键值和 argv 输入（A0 跨 64 字节的中文、后续键、前 64 字节相同的 test 参数），要求全文相等、后项可读、参数区分、缺工具 127、超时后可恢复。EM62、拒 ARM 及旧件回退。D4 本身限定 Spark，本案不交付 x64 原生 AAC，图形不涉及。
+
+stage: work · PLAN-1406 r3 · outcome: pass · T-01～05 / AC-01～04 和 AC-05 工作部分。next: review。固定组冻结并集交 merge，Windows、Aunix 另签。
+
 ## 10. 待澄清事项
 
-暂无用户决策。运行时依赖由 T-05 核 1404 实际采用，缺口未闭则保持 executing。
+无。1404、1405 的实际采用和直接 AC 外部调用限制已核。
