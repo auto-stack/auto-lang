@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1391
-status: reviewed
+status: archived
 feature_name: M3.5 S3c · AC Native AArch64 启动、ELF 链接与控制台实跑
 author: [Codex]
 created_at: 2026-12-18
@@ -18,7 +18,9 @@ total_steps: 7
 
 ## 0. 变更摘要
 
-**r3 · Spark 本地验收。** 接 1390 对象，在 Spark 实跑启动、退出、恢复和拒绝路径。 x86 生成、结构和错件测试在本机保留，旧 ELF 实际运行交 [OS-102](../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md) V-09。无需逐案启动来宾。按[交接模板](../guides/m35-spark-execution.md#w-handoff)在 §9 登记至 [W2 · 1400](1400-m35-windows-native-abi-acceptance.md)。本案复审核 Linux 实测、反控和登记完整性。普通 Windows 待验不阻塞本案合入归档，不得标成 Windows 通过。确认影响交付的回归先修复。
+**2026-12-20 · 交付**　[报告](../../reports/plan-1391.md) · [复审](../../reviews/plan-1391.md)。Spark 最小控制台和标量观察已签。§4～5 的调查和预案保留基面语境，实际实现、首败与交接见 §9。
+
+**r3 · Spark 本地验收。** 接 1390 对象，在 Spark 实跑启动、退出、恢复和拒绝路径。 x86 生成、结构和错件测试在本机保留，旧 ELF 实际运行交 [OS-102](../../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md) V-09。无需逐案启动来宾。按[交接模板](../../guides/m35-spark-execution.md#w-handoff)在 §9 登记至 [W2 · 1400](../1400-m35-windows-native-abi-acceptance.md)。本案复审核 Linux 实测、反控和登记完整性。普通 Windows 待验不阻塞本案合入归档，不得标成 Windows 通过。确认影响交付的回归先修复。
 
 **主开发机为 DGX Spark（Linux AArch64）。** 将 1390 的受检 AArch64 函数对象链接为可原生执行的静态 ELF，完成最小启动、控制台、页大小、退出和失败恢复。与 UI 两案并行。直接 AC 的第一份可执行成果以真实 Spark 进程为准。
 
@@ -36,11 +38,11 @@ Rust、Cranelift、ELF64、AArch64、GNU 风格 LLD、readelf、反汇编与进�
 
 ## 4. 需求分析与背景调查
 
-依据 [v0.6 路线](../roadmap-v0.6.md#v06-m35)、[Design 83](../design/83-spark-native-linux-and-arm64.md#ac-native)、[S3c 排期](../design/strategy/v06-m35-delivery-roadmap.md#s3c)、[规范总览](../specs/overview.md)和[1390](archive/1390-m35-ac-aarch64-object-emission.md)、[Linux 平台](../specs/auto-ac/linux-native-platform.md)、[控制台](../specs/auto-ac/source-console-output.md)、[AAPCS64](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst)和[Arm ELF](https://github.com/ARM-software/abi-aa/blob/main/aaelf64/aaelf64.rst)。规划依据包括 Windows 的 auto-lang `72fde995d3`、auto-ui `e9ac403a`，另核 Spark 已推的语言仓 `2f8369116f` 和 UI 仓 `8578ada3`。两端尚未在本轮合并。启动前按[第二批交接](../guides/m35-spark-execution.md#batch2)核实际采用提交、特性、锁及前置材料，按内容处理差异。
+依据 [v0.6 路线](../../roadmap-v0.6.md#v06-m35)、[Design 83](../../design/83-spark-native-linux-and-arm64.md#ac-native)、[S3c 排期](../../design/strategy/v06-m35-delivery-roadmap.md#s3c)、[规范总览](../../specs/overview.md)和[1390](1390-m35-ac-aarch64-object-emission.md)、[Linux 平台](../../specs/auto-ac/linux-native-platform.md)、[控制台](../../specs/auto-ac/source-console-output.md)、[AAPCS64](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst)和[Arm ELF](https://github.com/ARM-software/abi-aa/blob/main/aaelf64/aaelf64.rst)。规划依据包括 Windows 的 auto-lang `72fde995d3`、auto-ui `e9ac403a`，另核 Spark 已推的语言仓 `2f8369116f` 和 UI 仓 `8578ada3`。两端尚未在本轮合并。启动前按[第二批交接](../../guides/m35-spark-execution.md#batch2)核实际采用提交、特性、锁及前置材料，按内容处理差异。
 
-[linux_support.rs](../../crates/native/src/linux_support.rs) 的 `assemble_start`、`assemble_syscall_n`、`assemble_exit`、`emit_linux_support_object` 生成 x86-64 机器码和 R_X86_64 重定位。[console.rs](../../crates/native/src/console.rs) 组装单元、支持对象、shim 和 wrapper，部分路径引用 x86 WRITE。`platform_io_linux.rs` 的 `audit_elf_dependencies` 使用机器号 62。`tests/linux.rs` 仅为 Linux x86-64 编译，ARM 上的零发现不能证明完成。
+[linux_support.rs](../../../crates/native/src/linux_support.rs) 的 `assemble_start`、`assemble_syscall_n`、`assemble_exit`、`emit_linux_support_object` 生成 x86-64 机器码和 R_X86_64 重定位。[console.rs](../../../crates/native/src/console.rs) 组装单元、支持对象、shim 和 wrapper，部分路径引用 x86 WRITE。`platform_io_linux.rs` 的 `audit_elf_dependencies` 使用机器号 62。`tests/linux.rs` 仅为 Linux x86-64 编译，ARM 上的零发现不能证明完成。
 
-**接手与并行**　T-01 可提前查链接器、现有退出约定和测试样本。正式发射接 1385、1390 的采用版本。复用 Spark 1382 的目标号表核查结果与页大小对照。1390 完成前不并改 emit、缓存与 Cargo 注册；本案先在独立夹具验证布局。与 1377 保持旧 Linux 验收包兼容。 用户已批准制定计划，分派实施后只在 auto-lang 专树修改本案范围。跨仓只读核验，确需外仓改动时把复现、调用方、修复要求和复验条件交相应负责人。按[写入分工](../design/strategy/v06-m35-delivery-roadmap.md#writers)协调。
+**接手与并行**　T-01 可提前查链接器、现有退出约定和测试样本。正式发射接 1385、1390 的采用版本。复用 Spark 1382 的目标号表核查结果与页大小对照。1390 完成前不并改 emit、缓存与 Cargo 注册；本案先在独立夹具验证布局。与 1377 保持旧 Linux 验收包兼容。 用户已批准制定计划，分派实施后只在 auto-lang 专树修改本案范围。跨仓只读核验，确需外仓改动时把复现、调用方、修复要求和复验条件交相应负责人。按[写入分工](../../design/strategy/v06-m35-delivery-roadmap.md#writers)协调。
 
 ## 5. 详细设计
 
@@ -52,18 +54,18 @@ Rust、Cranelift、ELF64、AArch64、GNU 风格 LLD、readelf、反汇编与进�
 
 ### 5.2 从同一目标描述到执行
 
-1. 追 [console_native_build_elf](../../crates/native/src/console.rs) 的 `emit_console_shim_elf`、`emit_console_wrapper_elf`、单元发射、可选 platform shim 和 runtime。所有实际采用的对象须来自同一目标。首批允许无需额外运行库的最小受检输出。涉及只为 x86 准备的 `ACE_LINUX_TEXT_OBJECT` 或其他未移植运行库时，在链接前具名拒绝，交 S3d。不得静默删除业务指令或降为解释执行。
-2. [link_driver.rs](../../crates/native/src/link_driver.rs) 的 `link_elf_with_libs_opts` 在 Linux 读取 `ACE_LINUX_ELF_LINKER` 的绝对路径。原环境覆盖分支按 GNU 风格调用，不能把未指定风格的通用 rust-lld 当作 ld.lld。记录实际参数、版本、所有输入摘要、入口和产物。拒绝相对路径、错误机器、未定义符号和不兼容支持库。沿用输出预算、截止、临时目录、备份及失败回滚，禁止放宽重复符号规则。
-3. 在 [platform_io_linux.rs](../../crates/native/src/platform_io_linux.rs) 的现有审计旁补目标感知检查，保持旧 `elf64_x86_64_exec` 字段原义。核 ET_EXEC、EM_AARCH64、入口落在可执行段、加载段范围、实际页大小兼容、无解释器、无动态依赖、无未解析导入。只对通过检查的文件用 [linux_exec.rs](../../crates/native/src/linux_exec.rs) 的 `run_elf_console_lane` 或 `run_linux_argv` 运行。绑定被验文件与实际启动路径，错件零启动。
+1. 追 [console_native_build_elf](../../../crates/native/src/console.rs) 的 `emit_console_shim_elf`、`emit_console_wrapper_elf`、单元发射、可选 platform shim 和 runtime。所有实际采用的对象须来自同一目标。首批允许无需额外运行库的最小受检输出。涉及只为 x86 准备的 `ACE_LINUX_TEXT_OBJECT` 或其他未移植运行库时，在链接前具名拒绝，交 S3d。不得静默删除业务指令或降为解释执行。
+2. [link_driver.rs](../../../crates/native/src/link_driver.rs) 的 `link_elf_with_libs_opts` 在 Linux 读取 `ACE_LINUX_ELF_LINKER` 的绝对路径。原环境覆盖分支按 GNU 风格调用，不能把未指定风格的通用 rust-lld 当作 ld.lld。记录实际参数、版本、所有输入摘要、入口和产物。拒绝相对路径、错误机器、未定义符号和不兼容支持库。沿用输出预算、截止、临时目录、备份及失败回滚，禁止放宽重复符号规则。
+3. 在 [platform_io_linux.rs](../../../crates/native/src/platform_io_linux.rs) 的现有审计旁补目标感知检查，保持旧 `elf64_x86_64_exec` 字段原义。核 ET_EXEC、EM_AARCH64、入口落在可执行段、加载段范围、实际页大小兼容、无解释器、无动态依赖、无未解析导入。只对通过检查的文件用 [linux_exec.rs](../../../crates/native/src/linux_exec.rs) 的 `run_elf_console_lane` 或 `run_linux_argv` 运行。绑定被验文件与实际启动路径，错件零启动。
 4. 先只为该最小可执行范围解除 1385 的未实现拒绝。保持其它语言入口和 AC 桌面边界。出错时区分前端、对象、链接、准入、执行、信号和清理，不能将编译器错误算作负向链接成功。
 
 ### 5.3 业务、宽退出与恢复
 
-复用 [1040](../../crates/native/tests/cases/linux_elf_1040.rs) 的 `elf01_linux_elf_real_run_bytes_and_exit` 字节预期、`elf04_undefined_external_symbol_link_red_control` 与 `elf06_linux_deadline_targeted_cleanup` 的方法。保留原 x86 专组。拟新增 `crates/native/tests/spark_elf_1391.rs`，按 `autotests = false` 显式注册。设 `M35_ELF_OUT` 时导出本轮最小 Hello、支持对象、入口及构建摘要供独立检查。
+复用 [1040](../../../crates/native/tests/cases/linux_elf_1040.rs) 的 `elf01_linux_elf_real_run_bytes_and_exit` 字节预期、`elf04_undefined_external_symbol_link_red_control` 与 `elf06_linux_deadline_targeted_cleanup` 的方法。保留原 x86 专组。拟新增 `crates/native/tests/spark_elf_1391.rs`，按 `autotests = false` 显式注册。设 `M35_ELF_OUT` 时导出本轮最小 Hello、支持对象、入口及构建摘要供独立检查。
 
-核 [linux_lang.rs](../../crates/native/src/linux_lang.rs) 和 `emit_lang_exit_shim_elf` 的原宽退出协议，选择可到达的受检标量入口。以 1 与 257 等低位相同的返回值判别完整 i32 报告。若某入口只提供 OS 状态，明确区分，必须另经真实宽退出报告路径验证。对缺报告、错误 nonce、伪造普通输出和真实陷阱分别判定。不能通过读取已知输入替代运行结果。失败轮隔离并证明上一版 Hello 仍可重跑。
+核 [linux_lang.rs](../../../crates/native/src/linux_lang.rs) 和 `emit_lang_exit_shim_elf` 的原宽退出协议，选择可到达的受检标量入口。以 1 与 257 等低位相同的返回值判别完整 i32 报告。若某入口只提供 OS 状态，明确区分，必须另经真实宽退出报告路径验证。对缺报告、错误 nonce、伪造普通输出和真实陷阱分别判定。不能通过读取已知输入替代运行结果。失败轮隔离并证明上一版 Hello 仍可重跑。
 
-**下游交接**　给 S3d、S3e、S4c 交目标启动接口、运行方法、原始退出与清理结果、可用范围和仍具名拒绝的库。保留 1377 原 x86 判据。 采用后同步[本案排期](../design/strategy/v06-m35-delivery-roadmap.md#s3c)的实际版本、状态与归档入口。
+**下游交接**　给 S3d、S3e、S4c 交目标启动接口、运行方法、原始退出与清理结果、可用范围和仍具名拒绝的库。保留 1377 原 x86 判据。 采用后同步[本案排期](../../design/strategy/v06-m35-delivery-roadmap.md#s3c)的实际版本、状态与归档入口。
 
 ### 规范增量
 
@@ -89,7 +91,7 @@ Rust、Cranelift、ELF64、AArch64、GNU 风格 LLD、readelf、反汇编与进�
 
 ### 操作顺序
 
-在 auto-lang 本案专树根、原生 Spark Bash 中按[指南 §1](../guides/m35-spark-execution.md)设 `PLAN_NO=1391`、登记的 `M35_SCOPE` 与全新 `RUN_ID`，初始化 `P` 和 `run_m35`。先读 §4 核条件。下列标为拟增的入口仅在相应任务实现后使用。入口名字有变时同步实际命令。一次运行一份输出。
+在 auto-lang 本案专树根、原生 Spark Bash 中按[指南 §1](../../guides/m35-spark-execution.md)设 `PLAN_NO=1391`、登记的 `M35_SCOPE` 与全新 `RUN_ID`，初始化 `P` 和 `run_m35`。先读 §4 核条件。下列标为拟增的入口仅在相应任务实现后使用。入口名字有变时同步实际命令。一次运行一份输出。
 
 ```bash
 export ACE_LINUX_ELF_LINKER="$(rustc --print sysroot)/lib/rustlib/aarch64-unknown-linux-gnu/bin/gcc-ld/ld.lld"
@@ -119,7 +121,7 @@ run_m35 digest sha256sum "$P/proof/hello.elf"
 
 恢复与反控均用独立副本，检查实际收尾及所有退出路径。保留原工具身份。W2 在 Windows 按影响集中核 `ace-native`、`case-ac-language-parity`，x86 ELF 的 1040 路径由 OS-102 验证，1377 旧证据须有等价依据。
 
-按[指南 §2](../guides/m35-spark-execution.md#groups)核实际适用组。保持 ace-linux 的原 x86-64 边界。若需新增 Spark 固定组，先与当前驱动负责人对接并证明实际发现。 与 1380 性能计量及其他大编译错峰，不把完整压力套件加入每案。
+按[指南 §2](../../guides/m35-spark-execution.md#groups)核实际适用组。保持 ace-linux 的原 x86-64 边界。若需新增 Spark 固定组，先与当前驱动负责人对接并证明实际发现。 与 1380 性能计量及其他大编译错峰，不把完整压力套件加入每案。
 
 ## 7. 验收标准
 
@@ -147,7 +149,7 @@ run_m35 digest sha256sum "$P/proof/hello.elf"
 
 2026-12-18 · stage: new · PLAN-1391 r1 · outcome: pass · next: work（先核 GNU 链接器与 1390 交接字段）。用户批准 M3.5 第二批四案。规划依据见 §4 及 Design 83 r4。本轮只核文档、入口与依赖，没有执行产品测试或签收前置以外的结果。后续按 T/V/AC 记录采用提交、原始命令、退出、关键观测、未验和下一步。
 
-2026-12-19 · stage: new · PLAN-1391 r2 · outcome: pass · next: work（按 §8 首个未完成项继续）。用户批准集中验收。保留 1390 真实对象、Spark 启动和 Aunix 旧 ELF 对照，Windows 启动、返回与原生恢复交 W2。 此修订取代旧记录中等待普通 Windows 回执的条件，原有实测、首败和回执请求保留，不代勾任何步骤。合入前在此记录来源提交、影响面、检查名、目标、独立预期、回退及接收计划 [W2 · 1400](1400-m35-windows-native-abi-acceptance.md)。
+2026-12-19 · stage: new · PLAN-1391 r2 · outcome: pass · next: work（按 §8 首个未完成项继续）。用户批准集中验收。保留 1390 真实对象、Spark 启动和 Aunix 旧 ELF 对照，Windows 启动、返回与原生恢复交 W2。 此修订取代旧记录中等待普通 Windows 回执的条件，原有实测、首败和回执请求保留，不代勾任何步骤。合入前在此记录来源提交、影响面、检查名、目标、独立预期、回退及接收计划 [W2 · 1400](../1400-m35-windows-native-abi-acceptance.md)。
 
 2026-12-19 · stage: new · PLAN-1391 r3 · outcome: pass · next: work / T-01，T-02 先核 1390。按用户批准的 M3.5 路线 r16 修订。Spark 核对象、启动或缓存的本机义务。旧 x64 运行转 OS-102，W2 保留 Win64。旧回执仅在输入等价时复用。 保留原状态、已验范围与历史记录。此处只评审计划，不计产品实测。
 
@@ -214,7 +216,15 @@ d71b83307 同版 cargo t ace-spark-platform-io ace-spark-av，按 --select-only�
 
 ### 2026-12-20 · stage: review · review_scope: final · outcome: pass
 
-T-06，AC-01～04。Codex 在同一会话冻结 d5fcda217c7ec1d5f00cb0aa7105e2ffbf53f66f 后按 r3 复核，另用 struct 独立解码、GNU 风格 ld.lld 缺符号实链、冻结二进制重放宽值与回收。内部发现已关闭。见[正式复审](../reviews/plan-1391.md)（单独文档提交 814bbf853）。SD-01、02 修改现有组件。T-07 接冻结输入、采用和清理。
+T-06，AC-01～04。Codex 在同一会话冻结 d5fcda217c7ec1d5f00cb0aa7105e2ffbf53f66f 后按 r3 复核，另用 struct 独立解码、GNU 风格 ld.lld 缺符号实链、冻结二进制重放宽值与回收。内部发现已关闭。见[正式复审](../../reviews/plan-1391.md)（单独文档提交 814bbf853）。SD-01、02 修改现有组件。T-07 接冻结输入、采用和清理。
+
+### 2026-12-20 · stage: merge · landed / canonical_verified / archived
+
+两轮变基前后均通过 Linux 守卫，range-diff 7/7、8/8 等价。基面至 41a6b26ee 仅两案计划簿记。86748c4ad、03d3b298f、d89a76473、d71b83307、d5fcda217 依次对应 9cf880413、16688776e、76b6be5a3、c94053134、86b2a13ff。冻结实现最终采用 **86b2a13ffd34f17c95ea0a62b0c662f59b3c1b03**，git merge --ff-only 落地 **e61ba29f233618ecf42b9f46380955abb942ec57**。所有非文档文件与复审提交逐字节相同。复审文件、SD-01、SD-02 核 SHA256 前缀 b30cc43127f9、f955dd17750b、b64967f3c776。SD-02 顺修 947 归档引用。两端交接均采用此映射，OS-102 原指向在途路径的外仓引用交 auto-os 维护，接收方按本归档文件名查找。
+
+- AC-05 复用冻结 Native 结果。最终在 be7c2d842（随后只改 947 引用和计划记录）重跑 cargo t ace-spark-platform-io ace-spark-av，--select-only 0.076s，--prepare-only 11.175s，--run-prepared 51.061s。开工核空闲，无等待。两次 nextest 12/12、4/4，调用 2.046/47.973s，子项校验真、排除与未执行均 0，发现/清理未分计。results.json SHA256 d44b18eef53e51387a9e43712c5703b5189b93634ad6eda76ae41ff272dd39e6。涉及 Native ELF 与平台号表、同源控制台，未改前端、AV 实现、A2R 或标准库。完整 Windows 混合组交 W2，旧 Linux x64 执行交 OS-102，不加 ACE 压力。
+- GNU 兼容 LLD 23.1.5 参数 --entry=_start -static -o <tmp> <wrapper> <unit> <support> <shim>。四件 blake3 前缀 fce5fc0c2d63、14c63a522c42、ca5fd211ec77、aa371c2f0ff2。ARM Hello SHA256 998779037feedfc7624751a5eb1cb63a6df1a33f03af8504693024d624beca41，支持对象 f95842110aa46b46adfe3567cf461cae242dfde86fe53e3769ad6c7b5e8ebfa0，x86 对照 7f64a49068e4a1ecf19f0cb6831a4fec9595fd39ade91f5555c04ec53f285e71。归档只存摘要与重建方法，原始材料清理后核登记。
+- 批量指针 f9486f370d8944e70cfc6c3b94907d8dddef64d9。1370 已有收据，1380、1390 触发仍归 Windows 主检出统一调度。1391 非十号，M3.5 未整体签收，未改指针。
 
 ## 10. 待澄清事项
 
