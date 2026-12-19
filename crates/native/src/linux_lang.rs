@@ -7,7 +7,7 @@
 use crate::collections_lower::{self, ExitMode, WrapperKnobs};
 use crate::driver::{self, collections};
 use crate::link_driver::{self, ObjectInput};
-use crate::mn_target::MnOsTarget;
+use crate::mn_target::{MnOsTarget, TargetDesc};
 use crate::source_diagnostics as sd;
 use crate::{config, console, emit, linux_support, platform_io_linux, symbols, MnError};
 use ace_av_core::contract::fnv1a64;
@@ -153,10 +153,7 @@ pub fn build_direct_ac_linux_with_foreign(
                 Err(failure) => return diagnosed(src, module_path, failure),
             };
             let snapshot = fnv1a64(src.as_bytes());
-            let scalar_owned = matches!(
-                driver::arm_of_domain(compiled.checked().bundle().domain),
-                Some(driver::Arm::Owned)
-            );
+            let arm = compiled.arm();
             build_module_elf(
                 compiled.checked(),
                 src,
@@ -171,7 +168,7 @@ pub fn build_direct_ac_linux_with_foreign(
                 extra_libs,
                 None,
                 lang_nonce,
-                scalar_owned,
+                arm,
             )
         }
         "ac/mir-native-language-v1" => {
@@ -217,6 +214,7 @@ pub fn build_direct_ac_linux_with_foreign(
             };
             foreign_libs.extend_from_slice(extra_libs);
             let snapshot = fnv1a64(src.as_bytes());
+            let arm = compiled.arm();
             build_module_elf(
                 compiled.checked(),
                 src,
@@ -231,7 +229,7 @@ pub fn build_direct_ac_linux_with_foreign(
                 &foreign_libs,
                 foreign_admitted.as_ref(),
                 lang_nonce,
-                false,
+                arm,
             )
         }
         other => LinuxAcBuildOutcome::Error {
@@ -303,6 +301,7 @@ pub fn build_direct_ac_linux_project_with_sched(
             return diagnosed(&failing_src, &failing_path, failure)
         }
     };
+    let arm = compiled.arm();
     build_module_elf(
         compiled.checked(),
         &entry_src,
@@ -317,8 +316,120 @@ pub fn build_direct_ac_linux_project_with_sched(
         &[],
         None,
         lang_nonce,
-        false,
+        arm,
     )
+}
+
+/// PLAN-1385: `build_direct_ac_linux_with_foreign` for an explicit checked
+/// target. The request is settled before anything is compiled, emitted or
+/// written: a target whose executable is not delivered is refused by name,
+/// then every runtime library is admitted for that target's machine.
+/// `TargetDesc::LINUX_X86_64` is the legacy door exactly.
+#[allow(clippy::too_many_arguments)]
+pub fn build_direct_ac_linux_for_target(
+    target: TargetDesc,
+    recipe: &str,
+    src: &str,
+    module_path: &str,
+    entry: &str,
+    caps: &[String],
+    workdir: &Path,
+    out_elf: &Path,
+    text_lib_linux: &Path,
+    collections_lib_linux: &Path,
+    sched_lib_linux: Option<&Path>,
+    foreign: Option<&ace_av::foreign_source::ForeignSpec>,
+    extra_libs: &[std::path::PathBuf],
+    lang_nonce: u64,
+) -> LinuxAcBuildOutcome {
+    let libs = [
+        Some(text_lib_linux),
+        Some(collections_lib_linux),
+        sched_lib_linux,
+    ]
+    .into_iter()
+    .flatten()
+    .chain(extra_libs.iter().map(|p| p.as_path()));
+    if let Err(err) = require_target_libraries(target, libs) {
+        return LinuxAcBuildOutcome::Error {
+            code: err.code(),
+            message: err.message(),
+        };
+    }
+    build_direct_ac_linux_with_foreign(
+        recipe,
+        src,
+        module_path,
+        entry,
+        caps,
+        workdir,
+        out_elf,
+        text_lib_linux,
+        collections_lib_linux,
+        sched_lib_linux,
+        foreign,
+        extra_libs,
+        lang_nonce,
+    )
+}
+
+/// PLAN-1385: `build_direct_ac_linux_project_with_sched` for an explicit
+/// checked target — the same up-front settlement as
+/// [`build_direct_ac_linux_for_target`].
+#[allow(clippy::too_many_arguments)]
+pub fn build_direct_ac_linux_project_for_target(
+    target: TargetDesc,
+    entry_path: &str,
+    files: std::collections::BTreeMap<String, String>,
+    entry: &str,
+    caps: &[String],
+    workdir: &Path,
+    out_elf: &Path,
+    text_lib_linux: &Path,
+    collections_lib_linux: &Path,
+    sched_lib_linux: Option<&Path>,
+    lang_nonce: u64,
+) -> LinuxAcBuildOutcome {
+    let libs = [
+        Some(text_lib_linux),
+        Some(collections_lib_linux),
+        sched_lib_linux,
+    ]
+    .into_iter()
+    .flatten();
+    if let Err(err) = require_target_libraries(target, libs) {
+        return LinuxAcBuildOutcome::Error {
+            code: err.code(),
+            message: err.message(),
+        };
+    }
+    build_direct_ac_linux_project_with_sched(
+        entry_path,
+        files,
+        entry,
+        caps,
+        workdir,
+        out_elf,
+        text_lib_linux,
+        collections_lib_linux,
+        sched_lib_linux,
+        lang_nonce,
+    )
+}
+
+/// The target gate shared by the PLAN-1385 doors: the Linux door first (an
+/// identified-only target is refused by its capability and the Windows
+/// target is refused outright, before any file is opened), then each
+/// runtime library for the target's machine.
+fn require_target_libraries<'a>(
+    target: TargetDesc,
+    libs: impl IntoIterator<Item = &'a Path>,
+) -> Result<(), MnError> {
+    target.require_linux_door()?;
+    for lib in libs {
+        target.require_runtime_library(lib)?;
+    }
+    Ok(())
 }
 
 fn oversized(bytes: usize) -> LinuxAcBuildOutcome {
@@ -361,12 +472,21 @@ fn build_module_elf(
     extra_libs: &[std::path::PathBuf],
     foreign_env: Option<&ace_foreign_contract::manual::AdmittedForeign>,
     lang_nonce: u64,
-    use_owned_lowering: bool,
+    arm: driver::Arm,
 ) -> LinuxAcBuildOutcome {
-    let lowered = if use_owned_lowering {
-        ace_lowering::lower_checked_owned(checked, entry, snapshot)
-    } else {
-        ace_lowering::lower_checked_auto_language(checked, entry, snapshot)
+    // Mirror the Windows `build_arm` dispatch and role-based language entry
+    // selection.  The source front door's domain (Scalar/Core/Data/Owned/
+    // Numeric/Aggregates/LanguageAuto) already chose the arm; the Linux
+    // builder must not flatten every non-Owned source into the language arm.
+    let entry = driver::effective_language_entry(arm, checked, entry);
+    let lowered = match arm {
+        driver::Arm::Scalar => ace_lowering::lower_checked(checked, entry, snapshot),
+        driver::Arm::Data => ace_lowering::lower_checked_data(checked, entry, snapshot),
+        driver::Arm::Owned => ace_lowering::lower_checked_owned(checked, entry, snapshot),
+        driver::Arm::Numeric => ace_lowering::lower_checked_closures(checked, entry, snapshot),
+        driver::Arm::Language => {
+            ace_lowering::lower_checked_auto_language(checked, entry, snapshot)
+        }
     };
     let module = match lowered {
         Ok(m) => m,
@@ -435,6 +555,7 @@ fn build_module_elf(
             extra_libs,
             foreign_env,
             nonce,
+            arm == driver::Arm::Scalar && nonce != 0,
         )
     };
     match res {
@@ -479,6 +600,24 @@ fn build_module_elf(
                     .unwrap_or_else(|| "mn.source".into()),
                 message: primary.map(|c| c.message.clone()).unwrap_or_default(),
                 source_error: Some(*snap),
+            }
+        }
+        Err(MnError::Unsupported(kind, message)) if kind == "capture" => {
+            // Native closure-capture admission is a real source-language
+            // refusal on Windows (default typecheck stage), not a build
+            // failure.  Preserve the original code/message and bind the
+            // structured cause to this exact source; all other Unsupported
+            // errors and normal build/link failures remain Error outcomes.
+            let code = format!("mn.unsupported.{kind}");
+            let source_error = Some(sd::source_diagnostic_for_unsupported_capture(
+                src,
+                path,
+                message.clone(),
+            ));
+            LinuxAcBuildOutcome::Diagnosed {
+                code,
+                message,
+                source_error,
             }
         }
         Err(err) => LinuxAcBuildOutcome::Error {
@@ -584,6 +723,7 @@ fn build_generic_elf(
     extra_libs: &[std::path::PathBuf],
     foreign_env: Option<&ace_foreign_contract::manual::AdmittedForeign>,
     lang_nonce: u64,
+    scalar_trap_probe: bool,
 ) -> Result<(&'static str, bool), MnError> {
     let checked_mir = verify_mir(module).map_err(|e| {
         let code = match &e {
@@ -622,9 +762,13 @@ fn build_generic_elf(
     }
     let mut objects = Vec::with_capacity(units.len() + 4);
     for (i, unit) in units.iter().enumerate() {
-        let obj = match &sched_ctx {
+        let obj = if scalar_trap_probe {
+            emit::emit_language_foreign_unit_elf_trap_probe_with(unit, foreign_env, lang_err)?
+        } else {
+            match &sched_ctx {
             Some(ctx) => emit::emit_language_sched_unit_elf_with(unit, ctx, lang_err)?,
             None => emit::emit_language_foreign_unit_elf_with(unit, foreign_env, lang_err)?,
+            }
         };
         objects.push(ObjectInput {
             name: format!("mn-lang-unit-{i}"),
@@ -635,6 +779,12 @@ fn build_generic_elf(
         name: "mn-linux-support".into(),
         bytes: linux_support::emit_linux_support_object()?,
     });
+    if scalar_trap_probe {
+        objects.push(ObjectInput {
+            name: "mn-lang-trap-shim-elf".into(),
+            bytes: console::emit_lang_trap_shim_elf(lang_nonce)?,
+        });
+    }
     let uses_host = checked_mir.module().funcs.iter().any(|f| {
         f.blocks
             .iter()
@@ -849,7 +999,11 @@ fn build_collections_elf(
     Ok(lang_err)
 }
 
-fn publish_and_audit(built_elf: &Path, out_elf: &Path) -> Result<(), MnError> {
+/// The post-link gate: the actual file is audited (ELF64 x86-64 ET_EXEC, no
+/// interpreter, no dynamic segment, no undefined symbol) before it replaces
+/// `out_elf` — a request's or a manifest's declared target never overrides
+/// what the bytes are.
+pub(crate) fn publish_and_audit(built_elf: &Path, out_elf: &Path) -> Result<(), MnError> {
     let bytes = std::fs::read(built_elf)
         .map_err(|e| MnError::Infra(format!("read built elf {}: {e}", built_elf.display())))?;
     let report = platform_io_linux::audit_elf_dependencies(&bytes)?;

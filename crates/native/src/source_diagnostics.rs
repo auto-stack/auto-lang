@@ -405,6 +405,37 @@ pub fn source_diagnostic_for_adapter_error(
     }
 }
 
+/// Build the structured native closure-capture refusal. The Windows parent
+/// judges this source-language admission as `typecheck`; the strict Linux
+/// judge requires the same `mn.source-diagnostic/1` cause (verify stage),
+/// source hash/path binding and primary index instead of a legacy build error.
+pub fn source_diagnostic_for_unsupported_capture(
+    src: &str,
+    path: &str,
+    message: String,
+) -> SourceDiagnosticSnapshot {
+    SourceDiagnosticSnapshot {
+        schema: SD_SCHEMA.to_string(),
+        mode: SD_MODE.to_string(),
+        producer: SD_PRODUCER.to_string(),
+        profile: SourceProfile::Language,
+        attempted: vec![SourceProfile::Language],
+        surface_rejections: vec![],
+        path: path.to_string(),
+        source_sha256: sha256_hex(src.as_bytes()),
+        source_len: src.len(),
+        span_basis: SD_SPAN_BASIS.to_string(),
+        causes: vec![RawCause {
+            stage: "verify".to_string(),
+            code: "mn.unsupported.capture".to_string(),
+            message,
+            span: RawSpan { start: 0, end: 0 },
+        }],
+        primary: 0,
+        operation: Operation::cold(src),
+    }
+}
+
 /// Why a warm edit was refused — the Rust enum, serialized directly;
 /// never derived from the rendered reason text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

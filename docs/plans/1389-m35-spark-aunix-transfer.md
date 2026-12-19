@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1389
-status: drafting
+status: executing
 feature_name: M3.5 X0 · Spark、Windows 与 Aunix 三机部署通道和结果回收
 author: [Codex]
 created_at: 2026-12-18
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case]
-current_step: 0
+current_step: 5
 total_steps: 8
 ---
 
@@ -19,6 +19,8 @@ total_steps: 8
 ## 0. 变更摘要
 
 **r2 · 2026-12-19**　用户批准 C 用于日常开发。基础环境已建，Spark 可用 `ssh aunix` 自主上传、执行和取回报告，见[现用指南](../guides/m35-spark-execution.md#dev-tunnel)与 §9。统一工具的开发和验收仍待执行。T-01～07 保留原编号，新增 T-08，接 T-03 后可与 T-04 并行。首选复用现有服务，不再生成密钥或重建同一监听。
+
+**work · 2026-12-19 · a4a968ada8**　统一工具、fixture 与 44 项离线专测已落地，三文件均经 Windows、Spark、Aunix 复验；独立复审后的结果分类/传输指纹/路径边界修复已并入最终硬化提交。正式 A 中转、C 全链、v1/v2 恢复、受控坏副本、SDK 反向 relay 和结果回收均已在真实三机重跑，证据与剩余阻塞见 §9。B 拉取与 Aunix 直送 Spark 仍缺独立授权，T-04、T-06、T-07 未闭合；本案继续 `executing`。
 
 正式交付保留 VMware NAT。Windows 负责选择构建和来宾、发起交付与回收结果。默认 B 由 x86-64 Aunix 主动从 ARM64 Spark 拉取。备用 A 由 Windows 用 `scp -3` 中转同一批字节。两路共用对端身份、独立摘要、暂存校验、失败恢复与结果记录。另给 X2 从来宾向 Spark 反向交付已批准 SDK 材料的入口。
 
@@ -186,7 +188,7 @@ X2 或本案独立夹具在 Aunix 的授权目录生成只含来源记录和批�
 
 ### 6.2 实施后的预期命令
 
-按[执行指南 §1](../guides/m35-spark-execution.md)登记三端根和每轮身份，按[§6](../guides/m35-spark-execution.md#transfer)核权限与别名。下列入口均为拟增。T-02 交封装、预期与离线测试，T-03 交收件和状态，T-04 交正式双路，T-05 交反向与回收，T-08 交 C 的工具接入。实现若调整参数，同步本节与指南后再交下一案。
+按[执行指南 §1](../guides/m35-spark-execution.md)登记三端根和每轮身份，按[§6](../guides/m35-spark-execution.md#transfer)核权限与别名。下列入口已在 `plan-1389-dev` 的 `a4a968ada8` 实现，完整参数见执行指南 §6.0；实际结果见 §9。T-02 交封装、预期与离线测试，T-03 交收件和状态，T-04 交正式双路，T-05 交反向与回收，T-08 交 C 的工具接入。
 
 **第一步，专树根做离线专测。** Windows 用 PowerShell 7，Spark 和 Aunix 以原生 Python 复验适用的文件权限和路径行为。要求列出实际发现数和失败测试名，零发现不能通过。
 
@@ -208,7 +210,7 @@ run_m35 seal python3 -B scripts/aunix_transfer.py seal \
 run_m35 digest sha256sum "$P/export/x0-v1/transfer.json"
 ```
 
-在同一修订用新目录制备 v2。Windows 通过已核控制通道独立确认构建记录。拟由 `request` 子命令把已核摘要、构建号、预期修订、类型、来宾和轮次写入不可覆盖的请求文件。样例用两个 run_id 和同一 build_id。实际文件路径在本次登记根内，变量由执行者按 §5.1 核实后给出。`$X0Scope` 为新一轮本机材料根，`$ProfileFile` 位于本机登记区，`$VmId` 为选中的逻辑 ID，`$ExpectedSha`、`$SourceRevision` 来自独立生产记录。
+在同一修订用新目录制备 v2。Windows 通过已核控制通道独立确认构建记录。由 `request` 子命令把已核摘要、构建号、预期修订、类型、来宾和轮次写入不可覆盖的请求文件及同名 `.sha256`。样例用两个 run_id 和同一 build_id。fixture 的 `request` 必须带 `--expect-value`（v1 为 `42`，v2 为 `43`），并显式写 `--payload-machine x86_64 --abi fixture-1`；`collect` 省略 `--out` 时默认写到请求旁的 `collected/<target>/<run>/<build>/`。实际文件路径在本次登记根内，变量由执行者按 §5.1 核实后给出。`$X0Scope` 为新一轮本机材料根，`$ProfileFile` 位于本机登记区，`$VmId` 为选中的逻辑 ID，`$ExpectedSha`、`$SourceRevision` 来自独立生产记录。
 
 **第三步，Windows 调度两个真实试验。** 先跑 B，保留收据并完成消费。A 另起轮次。以下 PowerShell 函数只在当前会话使用。发生意外非零立即停当前试验，保留现场后再按原因决定是否重试。
 
@@ -220,7 +222,8 @@ function Invoke-M35TransferCheck {
 }
 $common = @("--profile", $ProfileFile, "--target", $VmId)
 $producer = @("--build-id", "x0-v1", "--kind", "fixture", "--revision", $SourceRevision,
-              "--manifest-sha256", $ExpectedSha)
+              "--manifest-sha256", $ExpectedSha, "--payload-machine", "x86_64",
+              "--abi", "fixture-1", "--expect-value", "42")
 $pull = Join-Path $X0Scope "pull.json"
 $relay = Join-Path $X0Scope "relay.json"
 Invoke-M35TransferCheck -Arguments (@("preflight") + $common + @("--route", "pull"))
@@ -254,7 +257,7 @@ Invoke-M35TransferCheck -Arguments (@("return-sdk") + $common + @("--request", $
 Invoke-M35TransferCheck -Arguments (@("status") + $common + @("--request", $SdkRequest))
 ```
 
-**第五步，Spark 的 C 联调。** 在 Spark 的已核本案工具副本中，用 §6.2 第二步生成的同一 v1 字节另开 `c01-tool` 轮次。先用 §5.6 的开发路由执行 `preflight → request → deliver → status`，按第三步的受信夹具消费，再由 Spark `collect`。核对 v1、错误内容、非零、丢答恢复与重收，断线负控优先使用替身。具体工具参数在实现后同步。V-11～13 不使用 Windows 中转，也不得以这条通道替代 V-03、04、09。
+**第五步，Spark 的 C 联调。** 在 Spark 的已核本案工具副本中，用 §6.2 第二步生成的同一 v1 字节另开 `c01-tool` 轮次。先用 §5.6 的开发路由执行 `preflight → request → deliver → status`，按第三步的受信夹具消费，再由 Spark `collect`。核对 v1、错误内容、非零、丢答恢复与重收，断线负控优先使用替身。实际参数已同步指南 §6.0。V-11～13 不使用 Windows 中转，也不得以这条通道替代 V-03、04、09。
 
 **证据和测试范围**　记录每轮阶段、双方实际字节、传输时间、目标校验时间、消费时间和结果回收时间。分别列首败和重试。只改独立 Python 工具时做上述专测与真实三机验证。若触及其他入口，先按责任分工协调，追加对应完整固定组。仅选组、编译成功和模拟网络均不得代签 Linux 或产品实跑。无需为本案默认发起完整 ACE、图形或全仓回归。
 
@@ -274,12 +277,12 @@ Invoke-M35TransferCheck -Arguments (@("status") + $common + @("--request", $SdkR
 
 预定 `plan-1389-dev`，一案一树，按仓内布局 `D:/autostack/.wt/lang-1389/auto-lang` 或已关联的本案专树。主检出维护计划。先登记 `D:/autostack/plan-artifacts/plan-1389/` 及两端实际专用目录、用途、负责人和在途状态。只在专树写代码。远端实施副本必须能对应采用的同一修订。若有任务系统，沿用下列 ID。
 
-- [ ] T-01 · work · 可立即开始。核 §4 的现有脚本、1379 身份与三机目录。形成目标映射、请求和结果样例，先交 X1～X4。核 V-01 和 AC-01 的前置，缺端点时继续离线工作。
-- [ ] T-02 · work · 接 T-01。新增 `scripts/aunix_transfer.py`、`scripts/tests/test_aunix_transfer.py` 和 `scripts/tests/aunix_transfer_fixture.py`。实现配置核对、preflight、seal、request 和基准样本，跑 V-01、V-02，核 AC-01。
-- [ ] T-03 · work · 接 T-02。在同一工具实现共用接收、独立校验、收据、status 和版本恢复。用隔离替身核 V-06、V-07、V-08，交 AC-03 的离线结果及实际需要补验的分支。
+- [x] T-01 · work · 可立即开始。核 §4 的现有脚本、1379 身份与三机目录。形成目标映射、请求和结果样例，先交 X1～X4。核 V-01 和 AC-01 的前置，缺端点时继续离线工作。
+- [x] T-02 · work · 接 T-01。新增 `scripts/aunix_transfer.py`、`scripts/tests/test_aunix_transfer.py` 和 `scripts/tests/aunix_transfer_fixture.py`。实现配置核对、preflight、seal、request 和基准样本，跑 V-01、V-02，核 AC-01。
+- [x] T-03 · work · 接 T-02。在同一工具实现共用接收、独立校验、收据、status 和版本恢复。用隔离替身核 V-06、V-07、V-08，交 AC-03 的离线结果及实际需要补验的分支。
 - [ ] T-04 · work · 接 T-03 和三机授权环境。接入 B、A 和显式切换，分别交付 v1，复验坏副本与 v2 恢复。核 V-03、V-04、V-05、V-06、V-07、V-08 和 AC-02、AC-03。先交已验路径，缺任何一路不得整案结清。
-- [ ] T-05 · work · 接 T-04，反向与回收单测可在 T-03 后先写。实现 return-sdk、collect，完成 V-09、V-10 和 AC-04。核首次失败、实际阶段用时和 X2/X3/X4 接收步骤，回填本案 §9。
-- [ ] T-08 · work · 接 T-03，回收公共接口与 T-05 协调。复用环境，按 §5.6 补开发端点、状态和收据，核 V-11～13、AC-07。可与 T-04 并行验证，共享脚本串行写入。
+- [x] T-05 · work · 接 T-04，反向与回收单测可在 T-03 后先写。实现 return-sdk、collect，完成 V-09、V-10 和 AC-04。核首次失败、实际阶段用时和 X2/X3/X4 接收步骤，回填本案 §9。
+- [x] T-08 · work · 接 T-03，回收公共接口与 T-05 协调。复用环境，按 §5.6 补开发端点、状态和收据，核 V-11～13、AC-07。可与 T-04 并行验证，共享脚本串行写入。
 - [ ] T-06 · review · 接 T-01～T-05 和 T-08。独立按 AC-01～AC-05、AC-07 复查真实端点与调用、异常结果、回退边界、遗漏项和 SD-01。失败退回对应任务，写复审提交、未覆盖范围与规范影响。
 - [ ] T-07 · merge · 接 T-06。按 AC-06 在冻结版本核实际并集和跨案交接，按采用事实更新指南、设计状态和路线。区分长期服务和计划材料，核三机登记与收尾、折叠摘要、归档链接、工作树守卫和批量台账。保留尚被其他案依赖的具名材料须注明负责人、理由和释放条件。
 
@@ -305,7 +308,35 @@ Invoke-M35TransferCheck -Arguments (@("status") + $common + @("--request", $SdkR
 
 后续每轮追加任务、V/AC、采用提交、机器与逻辑目标、构建号、轮次、尝试号、方向、方式、独立摘要、命令、返回、阶段时间、旧版重开、回收、未验项和下一步。避免写入凭据、完整账户配置或未经脱敏的日志。
 
+### 2026-12-19 · work · 统一工具、独立审查修复与真实三机验收（部分；B 阻塞）
+
+**身份与版本。** 实施树 `D:/autostack/.wt/lang-1389/auto-lang`，分支 `plan-1389-dev`，原基线 `ccaa2538ba`；收口前重放到 `origin/master@2a482ac023`。初版工具/专测提交 `5fd15bbf19`，说明提交 `74bb52dc08`；独立复审发现结果分类与覆盖缺口后，在 `98a7033e2a` 修复，最终硬化提交 **`a4a968ada8869c51dc2753e56cd10728041f1637`** 通过全部验证并保持工作树干净。最终工具 blob SHA-256 **`3b2662dda2ec9b8d271bc3fe93e038405bd45f82b6b42fec568822385f58b20e`**，fixture `06f3a5977512bd0f8f5fe9c9cf6e5f76d53e17b0ae2ba8b98baf28a63096a1d2`，专测 `fa89cebfd4617b3dabe6309055fde3c8037bcec023ba0ec9e12818a9716902be`；三机独立读取的 helper SHA-256 均等于前者。实施期间 Spark 由环境负责人整体搬到 `~/autostack`（主检出 `/home/zpm/autostack/auto-lang`、本案根 `/home/zpm/autostack/plan-artifacts/plan-1389`）；最终验收全部在迁移后重做，身份仍为 Spark `aarch64`/`SHA256:/jFKwCqMsBhb40xh0duo0Zw+TLgRW22Afvs7UWKuWWA`、Aunix `x86_64`/`SHA256:uG9NejavVUHlJbvPYhYsU7Q2/O9g77zXSHyqp21zRFs`。主机名、地址与密钥未写入仓库。
+
+**独立复审与修复。** 首轮只读独立审查在 `74bb52dc08` 上复跑 38 项专测并发现：`internal_error` 但未取得观测值时会被误判为 `business_fail`；V-13 的离线超时/丢答覆盖不足；传输子进程缺少登记指纹核验、读路径未检查祖先链接、结果文件摘要未绑定已接受载荷、异常文件类型可能使 status 崩溃。这些均在 `98a7033e2a`/`a4a968ada8` 修复并由复审复核；复审确认“实现的部分范围内无剩余阻塞代码缺陷”，并认可 T-05/AC-04（仅显式 relay）与 T-08/AC-07（带 V-13 限制）。修复后无新的代码债务；原 38 例与新增 6 例共同构成 44 例专测。
+
+**离线专测（基线无既有 X0 用例；新增 44 项）。** 三机均运行 `python -B -m unittest discover -s scripts/tests -p "test_aunix_transfer.py" -v`（Windows 为 PowerShell 同命令）。无编译/准备步骤；`suite_wall` 从发现开始到 teardown 结束并在脚本内部计时（未单列发现/清理分项），逐例计时包含 setup/断言/cleanup（含子进程与临时目录）：
+
+| 主机/解释器 | 发现/执行/跳过 | 逐例总时长 | 发现+执行+清理 wall | 进程 wall | 单例最大 | 结论 |
+|---|---|---|---|---|---|---|
+| Windows Python 3.14.2 | 44/44/3（仅三个 POSIX 链接负控受 Windows 权限限制跳过） | 6.900s | 7.080s | 7.080s | 0.639s | 41 pass + 3 环境跳过；每例 <10s |
+| Spark Python 3.12.3 | 44/44/0 | 2.993s | 3.046s | 3.046s | 0.215s | 44 pass；含全部链接与可执行位 |
+| Aunix Python 3.13.15 | 44/44/0 | 2.653s | 2.729s | 2.729s | 0.264s | 44 pass；含全部链接与可执行位 |
+
+逐例耗时保存在 `D:/autostack/plan-artifacts/plan-1389/acceptance/logs/unit_{windows,spark,aunix}_timings.json`；最大单例分别为 0.639/0.215/0.264s。覆盖：fixture 文件类型；seal 清单摘要=文件字节 SHA-256、确定性、源变化拒绝、链接/日志/路径注入/大小写冲突/父子路径碰撞；profile 缺身份/重复身份/缺目标拒绝；request 不可覆盖/防篡改/方向用途约束；接收暂存独占、逐件摘要/归档成员/权限/错架构/错摘要拒绝；失败留痕与失败尝试不可复用、旧版重开、并发只提交一次、丢答后重试 commit 与 status 找回仍返回原收据；结果 `internal_error`（含取得观测值之前就失败）严格映射为 `internal_failure`、业务失败单独映射、`value_file_sha256` 必须匹配已接受载荷、异常/非对象 `result.json` 报 `result_invalid` 而非崩溃；collect 通过/失败/未运行/内部失败/无效绑定/待验→完成更新/重复不改写；host key 与 helper 摘要不符拒绝；真实 `SubprocessRunner` 超时、祖先链接读写路径拒绝、C 回环、弱校验和监听负控。测试体逐例均 <10s；Windows 的 3 个跳过在 Spark/Aunix 均实际执行通过。
+
+**真实三机证据（`acceptance/logs/*.json`、`summary.json`、`v07_summary.json`）。**
+
+- **V-01 / V-11 · preflight 与负控。** Windows `preflight --route relay` rc0：`scp_dash3=true`、两端可达、严格主机校验通过；`preflight --route pull` rc2 且 stage=`b_read_access`（Aunix 读不到登记 Spark readiness，未写目标）；Spark `preflight --route dev-tunnel` rc0，回环端点 `127.0.0.1:22022`。隔离负配置三例均 rc2 且未改真实配置：非回环别名在联网前 `preflight` 拒；错误登记主机指纹 `hostkey` 拒；错误登记 CPU `identity` 拒。Aunix `guest-a/vm-a` 清单与 `~/.ssh/known_hosts`、`authorized_keys` 摘要前后完全相同。
+- **V-02 · 真实 Spark seal。** 以最终提交修订封 v1/v2：`transfer.json` SHA-256 `1e51293bc688ca26af420beccae3bfcb7bef3549534bf27084239d39ab160fee` / `af5d7b662a7e07ba51c04227f4066ff6e49f9cc0c0ee523fa9a0f1f7b1786b02`；归档 `payload.tar` `bff69089…f5c93e9`（10240B）/ `b9f91cfd…5f7c30f`（10240B）；每版 6 件，含中文/空格/嵌套/空文件/256 字节二进制、`bin/run.sh` executable=true。清单摘要与独立 `sha256sum transfer.json` 一致且不含自身。
+- **V-04 · 正式 A（仅 A 腿，不能代替 V-03）。** run `r-a01`，Windows `deliver --route relay --attempt-id a01a --reason "independent A relay comparison leg"` rc0，state=accepted，receipt `922a72c7855acd7a294102c1809382a4ce6daefbd4d803839637a472f7467e22`；status 先 accepted_not_run。Aunix 消费 `--expect 42` 输出 `value=42`、exit 0、result SHA-256 `83fb9e472b46f37af802c66c1057a97af5c43afb50764c81efbc2a53c5ddd05b`；结果出现前 collect rc3 `pending_result`，出现后 rc0 `business_pass`、complete=true，再 collect rc0 `already_collected`。重复 deliver（新尝试 a01b）返回 `already_accepted` 且 receipt 不变；结果文件 SHA-256 与结果目录仍只含 `x0-v1`。最终传输已核登记 host key（`scp -3 -v` 两端指纹）。**B 未证，故 V-04 的 B 对照及 AC-02 不闭合。**
+- **V-05 · 权限拒绝边界（不签收为合法换路）。** run `r-authfail01`：`deliver --attempt-id fb1 --route pull` rc2 stage=`transfer`（Aunix 原有受限密钥无法读取 Spark；scp exit 255）；status 报 rejected、`pending_attempts=[]`、failure `fb1/transfer`、accepted=false。按 §5.3 授权/认证拒绝必须停止，本次**没有**为该请求调用 relay，也不把该权限失败当作可换路条件；V-05 的“网络不可达/直连未配置时显式换 A”仍未取得合规实测。
+- **V-06 / V-07 / V-08 · 拒绝、重开与恢复。** 真实受控坏副本：Spark `bad/r-bad01` 把 v1 `payload.tar` 截为 100B、保留原始 `transfer.json`；Windows 经 `prepare-incoming`→受登记指纹约束的 `scp -3` 送入 Aunix `r-bad01/incoming/bad01a`，提交 stage=`archive`（`payload.tar length differs from manifest`），status=rejected/failure archive，Aunix `accepted/x0-v1` 与 `results/x0-v1` 均不存在（未启动业务）。离线专测同时覆盖多余/重复/链接/越界成员、大小写、未知架构和发布摘要不符。真实 `r-v07`（C）：v1 接受并消费得 42（receipt `d0ac1f70dd9a2f7b638096cfa3f23fe4b7bdf9888c3fe0e086668e3d87737471`）；错误摘要 v2 deliver 在发送端 stage=`manifest` 拒绝、status=`not_received`；v1 仍可重开得 42；正确 v2 接受（receipt `bf8cdc621d1e5741c574de2550567a5fca1addfb9d1e37edc72f0d0fa25564f2`）并消费得 43；再重开原 v1 仍得 42，两版 status 都 business_pass。并发只提交一次、同号冲突、丢答后 status/重试 commit、失败尝试不可复用由离线专测及重复请求实测覆盖；未注入真实进程级断线。
+- **V-09 / V-10 / AC-04 · 反向与回收（仅显式 relay 可签）。** Aunix seal `sdk-fixture`（build `sdk-v1`，manifest `8586cb1464f0cf29f90ee9451107d4f37c9c52d45c70c2152d1e89ca0d84a14a`，value.txt SHA-256 `084c799c…39cc0`），由 Aunix `request --direction aunix-to-spark` 生成 sidecar 后复制到 Windows。run `r-sdk01`：`return-sdk --route direct --attempt-id s01a` rc2 stage=preflight（Aunix→Spark exec/写入授权缺失），status=`not_received`、accepted=false。**另开独立轮次** `r-sdk02`：`return-sdk --route relay --attempt-id s02a --reason "comparison: explicit relay alternative for approved SDK material"` rc0 accepted，receipt `b45e52d50ef9e5c3b0f448c060e3de73013f6a337c3abef6b37c940d5a5f74af`，receiver Spark aarch64、payload_machine=x86_64；Spark 实收 `value.txt` 摘要与 Aunix 源相同（`084c…`）；status accepted_not_run。AC-04 只据此显式 relay 替代路径和 fixture 样例签收；direct 默认路线尚未验证且仍受 Spark inbox 写授权阻塞。collect 的通过/业务失败/内部失败/待验与绑定检查见 V-12。
+- **V-12 / V-13 / AC-07 · C 开发路由（V-13 有界）。** Spark 自行 `request --route dev-tunnel`；run `r-c01`：deliver rc0 accepted（receipt `3f0871c9c97d8e620c895ae0bcd0508cdbe35de42a4776a8c8580970892dfc96`），initiator=spark、route=dev-tunnel；status accepted_not_run → Aunix 消费 42 → Spark collect rc0 business_pass；重复 deliver（c01b）为 `already_accepted` 且 receipt 不变，重复 collect 为 `already_collected`，结果目录仍只含 `x0-v1`，业务未重跑。`r-c02`（预期 43）：consume exit 7，status/collect business_fail（collect rc4，receipt `291d6a96…8b0df`）；`r-c03`：`--fail-internal` exit 101，status/collect internal_failure（collect rc5，receipt `3421148a…d5a13`）。错误摘要（全 0）发送端 stage=manifest 拒，status not_received。迁移后服务查询 active/running、MainPID=1217、NRestarts=1、Spark 仅 `127.0.0.1:22022`。V-13 仅由以下证据支持：新增离线真实子进程超时（`timeout` 非成功）和提交后丢答重试 commit/status 恢复、提交前 partial/staged 状态；**未**做传输级断线注入或超时后经接收器状态机的恢复演练。真实重连沿用 §9 同服务 c01 证据（空闲窗口中断约 15 秒自动重连、重启计数 1），本次未再次中断服务。故 T-08/AC-07 仅在该明确边界下签收。
+- **B 阻塞与未验项。** 正式 B 拉取未成功，`win_preflight_pull` rc2 `b_read_access` 与 `r-authfail01` 的 deliver rc2 `transfer` 是实测边界；Aunix 只有被 forced-command 禁止执行的隧道密钥，没有 Spark export 读取授权，直送 SDK 也无 Spark inbox 写入授权。AC-02 要求 B/A 两条真实对照，故 AC-02 继续待验，T-04 不勾选，T-06（独立复审最终签收）和 T-07（合并/归档）不能开工。需要环境负责人在空闲窗口给出 Aunix→Spark 的受限只读别名（Spark export/readiness）及单独批准的直送写权限并更新登记；不改密钥授权、网络或安全配置，不以 A 或 C 冒充 B。其他尚未做：真实传输级断线注入、T-05 默认直送路线、独立复审最终签收、跨案最终交接、T-07 清理与 SD-01 决策。本案不改 `scripts/ace_linux_suite.py`，未沉淀 SD-01，交由 T-06 判定。
+
+**T-07 前保留件。** 现场证据统一在 Windows `D:/autostack/plan-artifacts/plan-1389/acceptance/`（90 个日志 JSON + `summary.json` + `v07_summary.json` + `run_acceptance.py`/`run_v07.py`/`time_tests.py`）；Spark `~/autostack/plan-artifacts/plan-1389/{tools,config,export,rounds,inbox,bad,negative,acceptance}`；Aunix `~/plan-artifacts/plan-1389/{tools,config,guest-a,rounds,acceptance}`；早期 c01/c02-guide 随迁移在 Spark `~/autostack/plan-artifacts/plan-1389/auto-lang/`。这些均为本案在途材料，T-07 折叠摘要后删除；无长期服务需撤销（现有共享通道保留）。
 ## 10. 待澄清事项
 
-- C 的逻辑别名与用户服务已具备。整机重启后的重连需预约 Aunix 维护窗口，当前只验证单个服务进程退出后的自动恢复。正式 B 读取、A 中转和反向收件权限仍由环境负责人逐项确认。
+- C 的逻辑别名与用户服务已具备；2026-12-19 迁移后仍在，仅回环监听，重连证据沿用 c01。A 中转和 Windows 中转到 Spark 的反向收件已实测。正式 B 仍需环境负责人在空闲窗口给出 Aunix→Spark 的受限只读权限（Spark export/readiness），SDK 直送另需 Spark inbox 写权限；未获授权前 AC-02 维持待验，不用 A 或 C 代签。
 - X2 负责人提供可合法交付的真实 SDK 来源及预期，X3、X4 负责人提供可独立验证的发布依据和消费报告。X0 先以受控小样本验证通道，真实库与产品的验收保留在对应计划。

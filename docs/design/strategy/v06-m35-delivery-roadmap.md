@@ -17,7 +17,7 @@
 | <a id="s1c"></a>S1c · [1383 AV 与 A2R 原生同源执行](../../plans/archive/1383-m35-arm64-av-a2r-parity.md) | ✅ 已归档（2026-12-18，合入 `76526aa08`） | `ace-spark-av`（4/4）与 `ace-spark-a2r`（19/19）原生闭环，ELF64 `AArch64`、1078/1085/1365/1090/1370/1115 与错件拒绝全验；报告 [plan-1383](../../reports/plan-1383.md) |
 | <a id="s1d"></a>S1d · [1384 原生标准库、文件与回环服务](../../plans/archive/1384-m35-arm64-stdlib-baseline.md) | ✅ 已归档（2026-12-18，合入 `98ce0f066`） | `ace-spark-stdlib`（13/13）与 `infra-fixed`（132/132）闭环：ELF64 `AArch64` `.so` + 架构门禁、JSON/CSV 1368、文件/原子替换与 9 场景 HTTP 回环恢复；报告 [plan-1384](../../reports/plan-1384.md) |
 | <a id="s2a"></a>S2a · [UI-263 Spark X11 与 Aunix Wayland 构建配置](../../../../auto-ui/docs/plans/archive/263-m35-spark-x11-and-wayland-profiles.md) | ✅ 已归档（2026-12-19，合入 `auto-ui` `b9f8c730`） | 显式 `linux-x11` 开发特性与纯 Wayland 发行配置隔离（4 张发行树 0 X11）；Spark X11 点击/双实例/无显示恢复与 Aunix Wayland `chart-widgets` 20/20、独立 `ui_counter`、错架构静态拒收均通过（`examples/file-dialog` 正交 `UI-261` 路由债已单列） |
-| <a id="s3a"></a>S3a · [1385 AC Native 目标、ABI 与缓存隔离](../../plans/1385-m35-ac-native-target-identity.md) | 可独立核现有目标约定，与 1382 先定共享边界 | AC 三目标身份和旧产物回归，未实现的 ARM64 发射须具名拒绝。供 S3b 接力 |
+| <a id="s3a"></a>S3a · [1385 AC Native 目标、ABI 与缓存隔离](../../plans/archive/1385-m35-ac-native-target-identity.md) | ✅ 已归档（2026-12-19，合入 `81f8488cfb`） | `TargetDesc` 三目标身份与分级守卫，未实现的 ARM64 发射具名拒绝，A09E 按目标轴准入；Windows `ace-native` 556/556、`case-ac-language-parity` 636 PASS；报告 [plan-1385](../../reports/plan-1385.md) |
 
 **原生线三个开发位的建议顺序（历史）**　第一轮由一位负责 1379 并转 1380，一位负责 1382，一位负责 1381。独立 UI 位可同时核 UI-263。若共用三位，1379 交机器身份后先排 UI-263 的构建，计量另占低负载时段。1385 可以先做读查，待空位接入。第二轮先交 1383 样本和 1384 平台模块，再扩 A2R 实包与受检窗口。冻结的性能计量与大编译、模型负载和图形性能测量错开，互不改动会话和系统状态。
 
@@ -78,7 +78,7 @@
 | D 首轮 | [Lang-1393 · D1](#d1) 测试组盘点 | Spark | 已归档，复用 D1 分组审计 | Windows 核专属组，先交 D2/D3/D6 的子集 |
 | D 第二轮 | [Lang-1394 · D2](#d2) 通用语言试点 | Spark | D1 交试点清单，D0 交身份格式 | Windows 验共享消费者，Aunix 保留原 x86 验收 |
 | D 第二轮 | [Lang-1395 · D3](#d3) AAC 通用开发 | Spark | D1 交 AAC 清单，D0 交身份格式 | Windows 核 native/PE 边界，D4 接未迁项 |
-| D 第二轮 | [Lang-1396 · D6](#d6) Windows 定向回归 | Windows | 先审接口，实接 D0、D1 | Spark 出请求、核回执，Windows 本机运行 |
+| D 第二轮 | [Lang-1396 · D6](#d6) Windows 定向回归 | Windows | 已归档 | Spark 已核回执，首版仅开放获准的 `ace-syntax` |
 | D 图形 | [UI-275 · D5](#d5) 普通 UI 组件 | Spark | 先做业务与无头基线，真机按 UI-263/272/271 接入 | Windows 同源组件核验，Aunix 验 Wayland 目标 |
 
 **首轮已有代码**　2026-12-18 同步时，auto-lang 的 `cc5db864c9` 已提供 AArch64 平台 I/O、`linux_platform_io_native.rs` 和进程内 F0 支持。auto-ui 的 `3c249287` 已给 Iced 和 tiny-skia 增加 X11，并接入进程内 ui980。此后 1382 已归档。UI-263 的开发特性隔离和 Aunix 发行配置验收已归档，UI-261 路由问题单列。UI-266 单独核预制 provider。
@@ -106,7 +106,7 @@
 
 ## 1.4 D 路线 · 开发环境迁移
 
-**主办与依赖。** D0～D7 属 M3.5。在交接中写 `M3.5-D6` 或正式计划号，避免与 M3 的 D06 发行工作混淆。下表描述分工，现有 S/X、1377、1385、1389 和在途 UI 计划保持原主办机与验收。D0～D3 已归档，Windows 对照以各案回签状态为准。执行前复核主检出的最新版和[操作指南](../../guides/m35-spark-execution.md#d-work)。
+**主办与依赖。** D0～D7 属 M3.5。在交接中写 `M3.5-D6` 或正式计划号，避免与 M3 的 D06 发行工作混淆。下表描述分工，现有 S/X、1377、1385、1389 和在途 UI 计划保持原主办机与验收。D0～D3 与 D6 已归档，Windows 对照以各案回签状态为准。执行前复核主检出的最新版和[操作指南](../../guides/m35-spark-execution.md#d-work)。
 
 **交 M4～M13。** D0/D1 交可核对的样本和未覆盖组，D2/D5 交 M4 语言与 UI 入口，D3/D4 交 M6/M7 的 AAC 缺口及宿主证据，D6/D7 交各阶段回签和回退依据。S3/S4、X 线按[能力与采用条件](v06-m4-m13-platforms.md#entry)分别交 ARM64 原生、Windows AMD64 兼容对照和 Linux AMD64 目标证据。后续接力不增加 M3.5 的交付单元，不改变在途主机。
 
@@ -118,13 +118,13 @@
 | <a id="d3"></a>[D3 · 1395 AAC 通用开发](../../plans/archive/1395-m35-aac-portable-development.md) | Spark | ✅ 已归档（2026-12-19，实现 `2284aa151`） | `ace-aac` 28、`ace-aac-frontend` 4、`ace-aac-incremental` 22 例通过，见[报告](../../reports/plan-1395.md)。Windows 同版回签待验。D4 接 Host 文件服务、Bridge 域拒绝、CTE 和 Gen1 worker 构建问题 |
 | <a id="d4"></a>D4 · AAC 原生 Host 和 Bridge，待立项 | Spark | D3 和 S3c 可先核最小进程，运行时接 S3d，涉及 FFI 再接对应 S4 项 | 从 ARM64 ELF 启动、host、桥接、CTE 到真实 Gen1 最小输入，核错架构和服务拒绝。Windows 保留 PE 对照。M7 完成三代与完整认证 |
 | <a id="d5"></a>[D5 · UI-275 普通组件与应用](../../../../auto-ui/docs/plans/275-m35-spark-first-ui-components.md) | Spark | 复用 UI-263 的 X11 和 UI-272 的 AV，A2R 接 UI-271 | 同源组件修改、事件、主题、重建和恢复，Windows/Wayland 各验平台差异。复用 S2 不重做宿主 |
-| <a id="d6"></a>[D6 · 1396 Windows 按需回归](../../plans/1396-m35-windows-targeted-regression.md) | Windows | D0 样单、D1 安全子集。与 D2/D3 并行 | Spark 提交明确请求，Windows 本地核准后按空闲窗口运行，Spark 复核结果。D6 未就绪时使用 D0 人工交接 |
+| <a id="d6"></a>[D6 · 1396 Windows 按需回归](../../plans/archive/1396-m35-windows-targeted-regression.md) | Windows | 已归档（2026-12-19，合入 `b37c75fa41`） | [一次性入口](../../../scripts/m35_windows_regression.py) 仅接获准的 `ace-syntax`。请求与回执 v1 在 `8c61504fa5` 两端实跑 180/180，Spark 按原件复核。其他组保留 D0 手工交接，详见[报告](../../reports/plan-1396.md) |
 | <a id="d7"></a>D7 · 成本复核与默认入口切换，待立项 | Spark，Windows 对照 | D2～D6 分项交数据，与 1380、S5c 共用同版结果 | 按场景核等价、资源成本、实际迁移量和回退演练，明确推荐入口、例外与复核触发。无同口径数据保留原路径 |
 
 **执行顺序**
 
 1. 1392 交接规约与 1393 分组审计均已归档，后续按采用版本直接复用指南 §8 与 D1 审计结果。
-2. D1 先交语言与 AAC 的具名清单，1394、1395 分树并行，1396 在 Windows 做真实回归。阶段交接必须钉提交和字段版本，输入变更要复核。D2/D3 不以 D6 工具交付作为开工或收尾的循环依赖。
+2. D1 先交语言与 AAC 的具名清单，1394、1395 分树并行，1396 已完成一次 Windows 定向回归及 Spark 回签。阶段交接必须钉提交和字段版本，输入变更要复核。D2/D3 不以 D6 工具交付作为开工或收尾的循环依赖。
 3. UI-275 可同期做无头验证，复用已归档的 UI-263、UI-271 和 UI-272，真实窗口预约错峰，先 AV 后 A2R。依赖未交或锁屏不能记产品失败或通过。若只能再开一个 Spark 实施位，优先 1394，然后 1395，已获桌面窗口时优先完成 UI 真机段。
 4. D3 给出 Host/Bridge 证据且 S3c 可启动后再细分 D4；D7 等 D2～D6 有可比较结果再立项。D4/D7 本批不取号。S3e 的后端比较、S5c 的容量调查和 D7 的采用决定分别记账。
 

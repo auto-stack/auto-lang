@@ -446,7 +446,15 @@ fn instrument_runtime_for_lifecycle(rt: &str) -> String {
     let header = r#"
 static OBS_NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 static OBS_NEXT_TID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-static OBS_SPAWN_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+fn obs_worker(id: std::thread::ThreadId) -> usize {
+    static WORKERS: std::sync::Mutex<Vec<std::thread::ThreadId>> = std::sync::Mutex::new(Vec::new());
+    let mut workers = WORKERS.lock().unwrap();
+    if let Some(i) = workers.iter().position(|&w| w == id) {
+        return i + 1;
+    }
+    workers.push(id);
+    workers.len()
+}
 fn obs_tid() -> u64 {
     std::thread_local! {
         static TID: u64 = OBS_NEXT_TID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -499,14 +507,20 @@ fn obs_tid() -> u64 {
         "pub fn a2x_sched_as_str(v: &SchedValue) -> &str {\n    match v {\n        SchedValue::S(s) => { if s.obs_id != 0 { eprintln!(\"obs:read:{}:{}:{}\", s.obs_id, s.as_str().len(), obs_tid()); } s.as_str() }",
         1,
     );
+    // Match the concrete worker to its join, including work registered by
+    // another worker after the first drain pass. Never infer IDs by position.
+    let start = "    let thread = std::thread::spawn(move || {\n        let value = f(env);";
+    let join = "            let _ = handle.join();";
+    assert_eq!(s.matches(start).count(), 1, "scheduler worker hook changed");
+    assert_eq!(s.matches(join).count(), 1, "scheduler join hook changed");
     s = s.replacen(
-        "    let thread = std::thread::spawn(move || {\n        let value = f(env);",
-        "    let tid = OBS_SPAWN_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);\n    eprintln!(\"obs:thread_start:{}\", tid);\n    let thread = std::thread::spawn(move || {\n        let value = f(env);",
+        start,
+        "    let thread = std::thread::spawn(move || {\n        eprintln!(\"obs:thread_start:{}\", obs_worker(std::thread::current().id()));\n        let value = f(env);",
         1,
     );
     s = s.replacen(
-        "    for h in go_handles {\n        let _ = h.join();\n    }",
-        "    for (i, h) in go_handles.into_iter().enumerate() {\n        let _ = h.join();\n        eprintln!(\"obs:thread_join:{}\", i + 1);\n    }",
+        join,
+        "            let tid = obs_worker(handle.thread().id());\n            handle.join().expect(\"worker panic\");\n            eprintln!(\"obs:thread_join:{}\", tid);",
         1,
     );
     s

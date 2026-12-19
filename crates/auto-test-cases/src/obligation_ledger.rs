@@ -133,7 +133,7 @@ pub struct LedgerReport {
 
 fn sha16_hex(bytes: &[u8]) -> String {
     // Local SHA-256 is overkill to reimplement; reuse the contract crate.
-    auto_test_case::sha256::hex(&auto_test_case::sha256::sha256(bytes))
+    auto_test_case::sha256::hex(&auto_test_case::sha256::sha256(bytes))[..16].to_owned()
 }
 
 /// Validate a ledger text against the frozen denominator. Structural,
@@ -274,7 +274,7 @@ pub fn validate_ledger(text: &str, workspace_root: &Path) -> Result<LedgerReport
                     )
                 })?;
                 let actual = sha16_hex(&bytes);
-                if !actual.starts_with(pinned) {
+                if actual != pinned {
                     return Err(format!(
                         "line {}: row `{}` receipt `{path}` sha256 mismatch: pinned `{pinned}` actual `{actual}` (stale or forged receipt)",
                         index + 2,
@@ -420,6 +420,22 @@ mod tests {
         assert_ne!(mutated, text, "mutation must change a pinned hash");
         let err = validate_ledger(&mutated, &root()).expect_err("wrong hash must be RED");
         assert!(err.contains("sha256 mismatch"), "{err}");
+    }
+
+    #[test]
+    fn p985_receipt_requires_exact_sha16() {
+        let text = real_text();
+        let reference = text.lines().find(|l| l.starts_with("L-01\t")).unwrap();
+        let (row, pin) = reference.rsplit_once(':').unwrap();
+        let full = auto_test_case::sha256::hex(&auto_test_case::sha256::sha256(
+            &std::fs::read(root().join(row.rsplit('\t').next().unwrap())).unwrap(),
+        ));
+        assert_eq!(pin, &full[..16]);
+        for invalid in ["", &pin[..1], &pin[..15], &full[..17], &full, "not-a-hex-digest"] {
+            let mutated = text.replacen(reference, &format!("{row}:{invalid}"), 1);
+            let err = validate_ledger(&mutated, &root()).expect_err("malformed receipt accepted");
+            assert!(err.contains("L-01") && err.contains("sha256 mismatch"), "{err}");
+        }
     }
 
     /// Wrong-source control: a receipt outside the reviewed roots (e.g.

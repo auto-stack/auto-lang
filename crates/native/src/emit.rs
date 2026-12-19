@@ -43,21 +43,34 @@ pub fn make_isa_for(
     make_isa_for_level(target, "none")
 }
 
+/// PLAN-1385: the ISA of an explicit checked target, behind the same frozen
+/// flags. This is the one emission door a target that is not a legacy
+/// `MnOsTarget` can enter: an identified-only target is refused by name
+/// here, before any ISA lookup — a backend that happens to be compiled in
+/// never turns into permission to emit.
+pub fn make_isa_for_target(
+    target: crate::mn_target::TargetDesc,
+) -> Result<cranelift_codegen::isa::OwnedTargetIsa, MnError> {
+    make_isa_for_desc(target, "none")
+}
+
 fn make_isa_for_level(
     target: crate::mn_target::MnOsTarget,
     opt_level: &str,
 ) -> Result<cranelift_codegen::isa::OwnedTargetIsa, MnError> {
+    make_isa_for_desc(crate::mn_target::TargetDesc::for_target(target), opt_level)
+}
+
+fn make_isa_for_desc(
+    target: crate::mn_target::TargetDesc,
+    opt_level: &str,
+) -> Result<cranelift_codegen::isa::OwnedTargetIsa, MnError> {
+    let builder = target.isa_builder()?;
     let mut b = cranelift_codegen::settings::builder();
     b.set("opt_level", opt_level)
         .and_then(|_| b.set("is_pic", "false"))
         .map_err(|e| MnError::Backend(format!("flags: {e}")))?;
     let flags = cranelift_codegen::settings::Flags::new(b);
-    let triple_str = target.triple();
-    let parsed: Triple = triple_str
-        .parse()
-        .map_err(|e| MnError::Infra(format!("target triple {triple_str} rejected: {e:?}")))?;
-    let builder = cranelift_codegen::isa::lookup(parsed)
-        .map_err(|e| MnError::Infra(format!("ISA lookup for {triple_str}: {e:?}")))?;
     builder
         .finish(flags)
         .map_err(|e| MnError::Backend(format!("isa finish: {e}")))
@@ -1213,6 +1226,27 @@ pub fn emit_language_foreign_unit_elf_with(
         environment,
         None,
         lower::LowerMode::Language,
+        false,
+        crate::mn_target::MnOsTarget::LinuxGnu,
+        None,
+        lang_err,
+    )
+    .map(|(object, _)| object)
+}
+
+/// Linux System V scalar TrapProbe emission: ordinary-language units with
+/// reason-carrying trap branches (`mn_typed_trap`) for the authenticated
+/// trap observation ELF.  Never used for production language-edges wrappers.
+pub fn emit_language_foreign_unit_elf_trap_probe_with(
+    unit: &MirModule,
+    environment: Option<&ace_foreign_contract::manual::AdmittedForeign>,
+    lang_err: bool,
+) -> Result<UnitObject, MnError> {
+    emit_unit_coff_mode(
+        unit,
+        environment,
+        None,
+        lower::LowerMode::TrapProbe,
         false,
         crate::mn_target::MnOsTarget::LinuxGnu,
         None,

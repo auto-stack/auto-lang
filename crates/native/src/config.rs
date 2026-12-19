@@ -72,6 +72,31 @@ pub const LINUX_EXIT_SYMBOL: &str = "mn_exit";
 /// (distinct schema string from the COFF layer — restore can never mix).
 pub const ELF_UNIT_SCHEMA: &str = "ac1040/a09-elf/v1";
 
+// ---- PLAN-1385 (M3.5 S3a): the Linux AArch64 target — IDENTIFIED ONLY ---
+//
+// The three constants below are the IDENTITY of `aarch64-unknown-linux-gnu`.
+// They exist so that no cache key, envelope header or manifest of the two
+// delivered targets can ever address an AArch64 product and vice versa.
+// Nothing is produced under them yet: object emission (S3b / PLAN-1390),
+// the startup object and static link (S3c / PLAN-1391) and the runtime
+// libraries (S3d) are each refused by name (`mn_target::TargetDesc`) until
+// their owning plan delivers them. A delivering plan that freezes a
+// different carrier shape bumps the tag it changes — it never reuses an
+// identity that was refused.
+
+/// The first admitted ARM target triple. Same OS and environment as the
+/// PLAN-1040 target, a different CPU: the two never share a cache axis.
+pub const MN_TARGET_LINUX_AARCH64: &str = "aarch64-unknown-linux-gnu";
+/// Private ABI tag reserved for the Linux AArch64 lane. The EXTERNAL C ABI
+/// (AAPCS64) is listed separately by `mn_target::TargetDesc::external_c_abi`;
+/// this tag names the mn-private carrier ABI, whose rules S3b delivers.
+pub const MN_ABI_LINUX_AARCH64: &str = "aapcs64/priv-i32-bool-v1";
+/// Runtime policy tag reserved for the Linux AArch64 lane — the same
+/// trace/trap/raw-`exit_group` contract as the x86-64 Linux lane. The
+/// `target` axis keeps the two lanes apart; the runtime itself is S3d's.
+pub const MN_RUNTIME_TAG_LINUX_AARCH64: &str =
+    "trace=hir.test.trace.v1,trapexit=70,exit=exit_group-raw";
+
 /// Exit code of the frozen experiment trap path (landed contract).
 pub const TRAP_EXIT_CODE: i32 = 70;
 /// PLAN-1165 B-3: a guard failure inside a stateful function returns

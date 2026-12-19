@@ -290,6 +290,25 @@ def _corpus_stage(stage):
     return STAGE_MAP.get(stage or '', stage or '')
 
 
+def _av_corpus_stage(stage):
+    """Mirror the AV Windows parent `ac_av.rs::map_diag_stage`.
+
+    The AV worker's source-diagnostic stages have their own vocabulary; it is
+    not the shared MIR `STAGE_MAP` used by the direct-AC/A2R oracles.  Unknown
+    AV stages (notably `lower`) default to Verify in the Windows parent.
+    """
+    stage = stage or ''
+    if stage in ('admission', 'frontend', 'parse', 'text'):
+        return 'parse'
+    if stage in ('resolve', 'bind'):
+        return 'resolve'
+    if stage == 'typecheck':
+        return 'typecheck'
+    if stage == 'run':
+        return 'run'
+    return 'verify'
+
+
 def _mn_corpus_stage(stage, code):
     # `ac_mn.rs` `mapped_stage`: a raw `verify` cause stays Verify when its
     # code is a MIR rejection (`mir.*`); every other verify cause is the
@@ -352,6 +371,10 @@ LANG_RESULT_PREFIX = 'MN-LANG-RESULT '
 LANG_EXIT_PREFIX = 'MN-LANG-EXIT '
 LANG_TRAP_KINDS = (
     'mn.trap.list-index', 'mn.trap.int-overflow', 'mn.trap.div-by-zero', 'mn.trap.dyn-type',
+    # Scalar TrapProbe reasons from `typed_entry::trap_label` (the Windows
+    # parent's `scalar_trap` accepts these six arithmetic trap names).
+    'mn.trap.div-overflow', 'mn.trap.add-overflow', 'mn.trap.sub-overflow',
+    'mn.trap.mul-overflow', 'mn.trap.neg-overflow',
     'mn.trap.object-missing', 'mn.trap.object-cycle', 'mn.trap.object-duplicate',
     'mn.trap.global-moved', 'mn.trap.variant-arm', 'mn.trap.resource',
 )
@@ -674,7 +697,7 @@ def judge_language_av(row, bundle, output, work, env, tag):
         else:
             diag = step['diag']
             mismatches.extend(_check_diagnostic_oracle(
-                comp, _corpus_stage(diag.get('stage')), diag.get('code'), diag.get('message')))
+                comp, _av_corpus_stage(diag.get('stage')), diag.get('code'), diag.get('message')))
     if row.get('error_kind'):
         got_kind = (step.get('language_error') or {}).get('kind')
         if got_kind != row['error_kind']:
@@ -705,6 +728,11 @@ def judge_language_ac(row, bundle, output, work, env, tag):
     if prepared['status'] == 'ready':
         elf = bundle / prepared['artifact']
         code, stdout, stderr, elapsed = invoke([elf], work, env, 10)
+        # A real scalar TrapProbe ELF authenticates its reason-bearing
+        # `MN-LANG-TRAP` line with this link nonce.  Pass it for every ready
+        # AC artifact that has one (not only lang_error/sched arms); the
+        # reader remains prefix+nonce authenticated and leaves other streams
+        # untouched.
         nonce_hex = prepared.get('lang_nonce_hex')
         lang_err_msg = _language_run_error(
             code, stderr,
@@ -976,6 +1004,25 @@ def admit_stdlib_plan(bundle, manifest):
     rows = plan.get('rows')
     if not isinstance(rows, list) or not rows:
         raise ValueError('PREPARATION_REQUIRED: empty stdlib plan')
+    summary = manifest.get('stdlib')
+    if not isinstance(summary, dict):
+        raise ValueError('PREPARATION_REQUIRED: missing stdlib preparation summary')
+    for field in ('total_rows', 'ready_rows', 'error_rows'):
+        if type(summary.get(field)) is not int or summary[field] < 0:
+            raise ValueError(f'PREPARATION_REQUIRED: invalid stdlib summary {field}')
+    if len(rows) != summary['total_rows']:
+        raise ValueError(
+            f"PREPARATION_REQUIRED: stdlib plan row count {len(rows)} "
+            f"does not match prepared total_rows {summary['total_rows']}")
+    keys = [(row.get('id'), row.get('backend')) for row in rows]
+    if len(keys) != len(set(keys)):
+        raise ValueError('PREPARATION_REQUIRED: duplicate stdlib plan row')
+    ready = sum(1 for row in rows if row.get('status') == 'ready')
+    errors = sum(1 for row in rows if row.get('status') != 'ready')
+    if ready != summary['ready_rows'] or errors != summary['error_rows']:
+        raise ValueError(
+            'PREPARATION_REQUIRED: stdlib plan ready/error counts do not match '
+            'the prepared summary')
     files = manifest['files']
     for row in rows:
         if hashlib.sha256(row['source_text'].encode('utf-8')).hexdigest() != row['source_sha256']:

@@ -235,20 +235,80 @@ impl CoffMeta {
     /// same axes with the Linux target/ABI/runtime identity (never the
     /// Windows constants), so cache keys can never collide across targets.
     pub fn for_unit_elf(unit: &MirModule, fp: String) -> Result<Self, MnError> {
+        Self::for_unit_elf_target(unit, fp, crate::mn_target::TargetDesc::LINUX_X86_64)
+    }
+
+    /// PLAN-1385: the A09-ELF unit meta of one unit under an explicit ELF
+    /// target — the three target axes come from the description, so two
+    /// targets' metas (and keys) differ even for the same unit and `fp`.
+    /// A COFF target has no ELF lane. An identified-only target gets its
+    /// meta (its identity exists) but neither stores nor restores: see
+    /// [`admit_elf_unit_meta`].
+    pub fn for_unit_elf_target(
+        unit: &MirModule,
+        fp: String,
+        target: crate::mn_target::TargetDesc,
+    ) -> Result<Self, MnError> {
+        if target.object_format() != crate::mn_target::ObjectFormat::Elf {
+            return Err(MnError::Unsupported(
+                "target",
+                format!(
+                    "`{}` is a COFF target: it has no ELF unit meta",
+                    target.triple()
+                ),
+            ));
+        }
         let f = &unit.funcs[0];
         Ok(CoffMeta {
             owner: unit.owner.clone(),
             unit: f.name.clone(),
             symbol: symbols::function_symbol(&unit.owner, &f.name),
             fp,
-            abi: crate::config::MN_ABI_LINUX.to_string(),
-            target: crate::config::MN_TARGET_LINUX.to_string(),
+            abi: target.abi_tag().to_string(),
+            target: target.triple().to_string(),
             flags: MN_FLAGS.to_string(),
             backend: MN_BACKEND_TAG.to_string(),
-            runtime: crate::config::MN_RUNTIME_TAG_LINUX.to_string(),
+            runtime: target.runtime_tag().to_string(),
             mir_schema: MIR_SCHEMA_AXIS.to_string(),
             mir_semantics: MIR_SEMANTICS_AXIS.to_string(),
         })
+    }
+}
+
+/// PLAN-1385: settle a meta's three target axes against the ELF unit lane
+/// BEFORE the store is read or written. The meta must name one admitted ELF
+/// target exactly — triple, private ABI and runtime tag together (an
+/// x86-64 triple carrying another target's tag is not a meta the lane
+/// knows) — and that target's object emission must be delivered. The
+/// identified-only AArch64 identity is therefore refused by name on both
+/// production and restore until S3b / PLAN-1390 delivers it.
+pub fn admit_elf_unit_meta(meta: &CoffMeta) -> Result<(), MnError> {
+    use crate::mn_target::{ObjectFormat, TargetDesc, TargetStage};
+    let Some(target) = TargetDesc::ALL
+        .into_iter()
+        .find(|t| t.object_format() == ObjectFormat::Elf && meta.target == t.triple())
+    else {
+        return Err(MnError::Admit(
+            "target",
+            "elf unit cache accepts only the frozen Linux target meta".to_string(),
+        ));
+    };
+    if meta.abi != target.abi_tag() || meta.runtime != target.runtime_tag() {
+        return Err(MnError::Admit(
+            "target",
+            format!(
+                "ELF unit meta axes do not name one admitted target: target `{}`, abi `{}`, \
+                 runtime `{}`",
+                meta.target, meta.abi, meta.runtime
+            ),
+        ));
+    }
+    match target.require(TargetStage::Objects) {
+        Ok(()) => Ok(()),
+        Err(MnError::Unsupported("target", why)) => {
+            Err(MnError::Admit("target", format!("ELF unit cache: {why}")))
+        }
+        Err(other) => Err(other),
     }
 }
 
@@ -558,12 +618,7 @@ pub fn put_unit_elf(
             format!("ELF for `{}` exceeds the frozen cap", meta.unit),
         ));
     }
-    if meta.target != crate::config::MN_TARGET_LINUX {
-        return Err(MnError::Admit(
-            "target",
-            "elf unit cache accepts only the frozen Linux target meta".to_string(),
-        ));
-    }
+    admit_elf_unit_meta(meta)?;
     let sha = content_hash(elf);
     let pages = elf.len().div_ceil(PAGE_BYTES).max(1);
     let key = elf_unit_key(meta);
@@ -608,6 +663,7 @@ pub fn put_unit_elf(
 /// a clean miss; a present-but-wrong artifact is a controlled rejection
 /// (identity axes + sha/len bind + structural ELF admission).
 pub fn get_unit_elf(store: &ManagedStore, meta: &CoffMeta) -> Result<Option<Vec<u8>>, MnError> {
+    admit_elf_unit_meta(meta)?;
     let key = elf_unit_key(meta);
     let Some(first) = store
         .get_artifact(UnitFormat::Elf.layer().id, &key)

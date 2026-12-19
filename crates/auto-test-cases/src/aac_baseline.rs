@@ -333,10 +333,7 @@ fn check_path_pin(
         std::fs::read(&full).map_err(|e| format!("{row_id}: identity `{path}` unreadable: {e}"))?;
     let actual = sha256_hex(&bytes);
     // Hex pins are case-insensitive (PowerShell/lowercase tooling differ).
-    if !actual
-        .to_ascii_lowercase()
-        .starts_with(&pinned.to_ascii_lowercase())
-    {
+    if !actual[..16].eq_ignore_ascii_case(pinned) {
         return Err(format!(
             "{row_id}: identity `{path}` sha256 mismatch: pinned `{pinned}` actual `{actual}` (stale or forged identity)"
         ));
@@ -1095,6 +1092,27 @@ mod tests {
         assert_eq!(report.supply_rows, required_supply_rows().len());
         assert_eq!(report.stage_rows, required_stage_rows().len());
         assert!(path.is_file() || path.is_dir());
+    }
+
+    #[test]
+    fn path_identity_requires_exact_sha16_ignoring_hex_case() {
+        let root = root();
+        let path = "docs/design/59-aac-native-bootstrap-and-compiler-subject.md";
+        let digest = sha256_hex(&std::fs::read(root.join(path)).unwrap());
+        let check = |pin: &str| {
+            check_path_pin(
+                &format!("{path}:{pin}"),
+                &root,
+                "profile.identity.design59",
+                &["docs/design/"],
+            )
+        };
+        check(&digest[..16]).unwrap();
+        check(&digest[..16].to_ascii_uppercase()).unwrap();
+        for bad in ["", &digest[..15], &digest[..17], "not-a-hex-digest"] {
+            let err = check(bad).expect_err("ambiguous identity accepted");
+            assert!(err.contains("sha256 mismatch"), "{err}");
+        }
     }
 
     /// V-02: deleting an A-merged identity row, dropping one CL line, or
