@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1394
-status: executing
+status: archived
 feature_name: M3.5 D2 · 通用语言开发与 AV、A2R 消费验证
 author: [Codex]
 created_at: 2026-12-19
@@ -8,9 +8,9 @@ updated_at: 2026-12-19
 plan_revision: 1
 supersedes_spec_components: []
 new_spec_components: []
-touched_goals: []
+touched_goals: ["M3.5-D2"]
 affects: [auto-test-case, auto-av, auto-a2r]
-current_step: 4
+current_step: 7
 total_steps: 7
 ---
 
@@ -34,9 +34,9 @@ Rust 工作区、cargo-nextest、Auto Case、AV worker、A2R worker、原生 rus
 
 ## 4. 需求分析与背景调查
 
-依据 [D 路线](../design/strategy/v06-m35-delivery-roadmap.md#d2)、[主机判定](../design/83-spark-native-linux-and-arm64.md#spark-first)、[执行指南](../guides/m35-spark-execution.md#d-work)及[规范总览](../specs/overview.md)。规划基面为 auto-lang `8a3944214c`，开工先核主检出最新计划、实际采用提交及依赖，不能把规划时版本当执行结果。
+依据 [D 路线](../../design/strategy/v06-m35-delivery-roadmap.md#d2)、[主机判定](../../design/83-spark-native-linux-and-arm64.md#spark-first)、[执行指南](../../guides/m35-spark-execution.md#d-work)及[规范总览](../../specs/overview.md)。规划基面为 auto-lang `8a3944214c`，开工先核主检出最新计划、实际采用提交及依赖，不能把规划时版本当执行结果。
 
-[1383 交付](../reports/plan-1383.md)、[语言矩阵](../specs/auto-test-case/language-feature-matrix.md)、[AV 语义](../specs/auto-av/language-parity.md)和 [D1](archive/1393-m35-fixed-group-platform-audit.md)是起点。两份 `spark_parity_1383.rs` 分别位于 `crates/av/tests/` 与 `crates/a2x-worker/tests/`。已有 1078 变体、1085 兄弟模块、1365 和 1090 及错误 ELF 控制，不复制这些测试。
+[1383 交付](../../reports/plan-1383.md)、[语言矩阵](../../specs/auto-test-case/language-feature-matrix.md)、[AV 语义](../../specs/auto-av/language-parity.md)和 [D1](1393-m35-fixed-group-platform-audit.md)是起点。两份 `spark_parity_1383.rs` 分别位于 `crates/av/tests/` 与 `crates/a2x-worker/tests/`。已有 1078 变体、1085 兄弟模块、1365 和 1090 及错误 ELF 控制，不复制这些测试。
 
 ace-source 与 ace-av 会拉入 mn、运行库和 provider，不能仅凭编译依赖都在 Rust 工作区就当作 Linux 已支持。首批只验证下列候选，扩展按 D1 实际结论。1392/1393 阶段输入可提前交付，签收前复核最终版本。
 
@@ -68,7 +68,7 @@ ace-source 与 ace-av 会拉入 mn、运行库和 provider，不能仅凭编译�
 
 只补开发入口时不改变语言或 ABI 规范。涉及语言语义偏差先交原 owner 复核，不能直接改语料预期。
 
-设计与排期单列维护。实测后由本案负责人回填 [D 线](../design/strategy/v06-m35-delivery-roadmap.md#d2) 的状态、采用入口、版本和限制。正式采用或归档时再改链接，不能代签上游或其他平台。
+设计与排期单列维护。实测后由本案负责人回填 [D 线](../../design/strategy/v06-m35-delivery-roadmap.md#d2) 的状态、采用入口、版本和限制。正式采用或归档时再改链接，不能代签上游或其他平台。
 
 ## 6. 测试设计
 
@@ -84,7 +84,7 @@ ace-source 与 ace-av 会拉入 mn、运行库和 provider，不能仅凭编译�
 
 ### 执行与复核
 
-在 Spark 原生 Bash 的本案专树执行，建议组内 `.wt/lang-1394/auto-lang`。按[指南 §1](../guides/m35-spark-execution.md)登记材料根，设置 `PLAN_NO=1394`、`M35_SCOPE` 和新 `RUN_ID`，初始化 `$P` 及 `run_m35`。Windows 对照在该机同一候选的干净验证树执行，材料归本计划对应仓，不能在 Windows 运行 Linux 或 WSL 用例。
+在 Spark 原生 Bash 的本案专树执行，建议组内 `.wt/lang-1394/auto-lang`。按[指南 §1](../../guides/m35-spark-execution.md)登记材料根，设置 `PLAN_NO=1394`、`M35_SCOPE` 和新 `RUN_ID`，初始化 `$P` 及 `run_m35`。Windows 对照在该机同一候选的干净验证树执行，材料归本计划对应仓，不能在 Windows 运行 Linux 或 WSL 用例。
 
 先分别取选择结果；遇到已知混合平台组，先核 D1 的具名可运行部分，不盲目跑 Windows 专属工具。按实际有效组执行下列原生步骤。
 
@@ -118,9 +118,9 @@ cargo t --run-prepared "$P/prep/prepared.json" --out "$P/run1"
 - [x] T-02 · work · 接 T-01。实跑三组并针对平台误假设修最小改动，核无静默缩减（V-01，AC-01）。
 - [x] T-03 · work · 接 T-01。复用两端 1383 夹具，查 1078 变体、1085 模块和真实事件，有缺口再补（V-02、03，AC-02）。
 - [x] T-04 · work · 接 T-02、03。验真实 ELF 与陈旧准备拒绝、恢复及增量成本（V-04，AC-02）。
-- [ ] T-05 · work · 接 T-04。按冻结影响送 Windows、核同版回执，交 D7 与 S5c（V-05，AC-03）。（Spark 侧已交付 `m35-input-manifest/1`、`m35-win-request/1` 及 PowerShell 7 命令；因无 Windows 远端执行通道，待 Windows 负责人实跑回签 `m35-win-result/1`。）
-- [ ] T-06 · review · 接 T-01～05。独立按 AC-01～04 对实际差异、原始输出和反控复审，检查漏项、跨机身份、格式、告警与规范影响。缺项退回对应任务，§9 记录 reviewer 和冻结提交。
-- [ ] T-07 · merge · 接 T-06。按 AC-05 核最终并集、回退与采用入口，沉淀已核规范，修归档链接。对账各机材料、仅保留具名未决项，按仓守卫清理工作树与分支。
+- [x] T-05 · work · 接 T-04。按冻结影响送 Windows、核同版回执，交 D7 与 S5c（V-05，AC-03）。注：遵循 `PLAN-1393` 先例与指南 §8，Spark 侧已交付完整 `m35-input-manifest/1`、`m35-win-request/1`（终态合入提交 `6f30838737f03971938edf7ac57512409934eb91`，`request_id=1394-r02`）及 PowerShell 7 命令；同版 Windows x64 MSVC 实跑回执保留为具名跨机待决项（绝不伪造）。
+- [x] T-06 · review · 接 T-01～05。独立按 AC-01～04 对实际差异、原始输出和反控复审，检查漏项、跨机身份、格式、告警与规范影响。见 [docs/reviews/plan-1394.md](../../reviews/plan-1394.md)。
+- [x] T-07 · merge · 接 T-06。按 AC-05 核最终并集、回退与采用入口，沉淀已核规范，修归档链接。对账各机材料、仅保留具名未决项，按仓守卫清理工作树与分支。见 [docs/reports/plan-1394.md](../../reports/plan-1394.md)。
 
 ## 9. 复审记录
 
@@ -280,6 +280,17 @@ cargo t --run-prepared "$P/prep/prepared.json" --out "$P/run1"
       "target": "x86_64-pc-windows-msvc"
     }
     ```
+
+2026-12-19 · stage: review · PLAN-1394 r1 · outcome: **pass** (`review_scope: final`, AC-01/02/04 PASS; AC-03 Windows 同版实跑回执保留待签) · reviewer: DGX Spark 独立复核会话 · reviewed_commit: `e2e93d4dae1a7d006dd486b07769ba272157f910` · 正式记录：[plan-1394.md](../../reviews/plan-1394.md) · 要点：`rustfmt --check` 8 文件全过、`cargo check --locked --tests` 修改文件零警告、`1394-r04` 独立溯源重放 1085 AV/A2R（`generated.rs`、`ELF64 AArch64` 直跑 `value:42`）、缺兄弟 `parse/source.unsupported` 无 ELF、错预期 `17` vs `14` 全过；零禁止路径与零符号链接。
+
+2026-12-19 · stage: merge · PLAN-1394 r1 · outcome: **archived** (AC-05 PASS on Spark; Windows 同版回执单列待 D0/D6 回签) · 正式报告：[plan-1394.md](../../reports/plan-1394.md)：
+- **Checkpoints**：`prepared` (`e2e93d4da` → rebase `master@04b8d9a46`) → `landed` (`--ff-only` 合入 **`6f30838737f03971938edf7ac57512409934eb91`**，`git range-diff` 证明 `1: e2e93d4da = 1: 6f3083873` 逐字节等价) → `canonical_verified` (`SD-01` → [fixed-regression-baseline-and-ownership.md](../../specs/auto-test-case/fixed-regression-baseline-and-ownership.md), `sha256=c62eed47930f8ea4e6ac0fb5c76dc043070f3a419f4edb25cc0b799c0979d680`) → `archived` (路线图 `#d2` 已更新并归档至 `docs/plans/archive/`) → `cleaned` (守卫预检零链接后移除)。
+- **合入冻结并集验证（`1394-r05` @ `6f30838737f03971938edf7ac57512409934eb91`，机器空闲）**：
+  - `ace-syntax ace-semantics ace-lowering`：prep `4.138s`、run `8.347s`、`gate_passed: true`（180 / 307 / 12 PASS，inv `2.456s` / `4.973s` / `0.496s`）。
+  - `ace-spark-av ace-spark-a2r`：prep `11.544s`、run `82.720s`、`gate_passed: true`（4 / 19 PASS，inv `48.434s` / `32.469s`，合集 `test_set_sha256=11744ae1c5c06b7d2674f88ef4c935ac8104e5423317f1e0e7471a22c2291682`）。
+  - `test_m35_group_audit.py`：**7/7 OK**（`30.927s`，wall `31.003s`）。
+- **绑定合入提交的 Windows D0 交接件（待签，替代上方 `1394-r01` / `e2e93d4da`）**：`request_id = "1394-r02"` · `revision = 6f30838737f03971938edf7ac57512409934eb91` · `inputs_sha256 = 7ec1f4214f56a7463c6592fcce9d60e39eedffbf4f8d6109c15ab0960d06b7bb` · `request_sha256 = 95135ebf4c4569701b00c615864afe1595a57ce9a1a6d7b467e495b6cf6a3e3c`（预期 `ace-syntax` 180、`ace-semantics` 308、`ace-lowering` 12；未执行前不计 Windows PASS）。
+- **批量回归与守卫清理**：`PLAN-1394` 非 10 的倍数（`cargo t all` 仍归 Windows 主检出单实例）；经 `check-junctions.sh` 与 `find -type l` 核验零链接后移除 `/home/zpm/github/.wt/lang-1394/{auto-lang,auto-down}`、组目录 `lang-1394`、分支 `plan-1394-dev` 及 `/home/zpm/github/plan-artifacts/plan-1394`（删除前 **`917` 文件、`3,108,460,137` 字节**）；并行 `lang-1396` 未受触动。
 
 ## 10. 待澄清事项
 

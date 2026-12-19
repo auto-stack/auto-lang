@@ -125,3 +125,20 @@
 - **漂移失效与回退**：
   - `--diff` 对任何新增、删除、改工具、改平台或定义指纹变化的组均将旧推荐标为 `prior_recommendation_revoked = true` 与 `reusable_prior_evidence = false`；未变更项仅在同版本与同输入前提下可沿用证据。
   - 生产调度单一事实源仍为 `scripts/test-groups.toml` 与 `scripts/fixed-tests.py`；回退或移除 `scripts/m35_group_audit.py` 对 `cargo t` 零影响。
+
+## M3.5 D2 共享前端与 AV/A2R 原生开发基线及 Windows 义务（PLAN-1394 SD-01，2026-12-19）
+
+- **共享前端零工具组合（Spark ARM64 原生已实跑，未改动 `scripts/test-groups.toml` 与 `scripts/fixed-tests.py`）**：
+  - `ace-syntax`（`180/180`，排除 `3` 项 `performance::`；含新增 `ace-syntax-grammar::overlay` 5 项）。
+  - `ace-semantics`（Spark **`307/307`**，排除 `10` 项 `performance::`）：已解除 `crates/semantics-store/tests/cases/` 中 6 个文件的过时文件级 `#![cfg(windows)]`（释放 53 项可移植缓存/预算/边界测试，Spark 单测 `0.0050s`–`0.5656s`）；仅在 `sema_boundary_audit.rs::sema_boundary_split_route_hotspots_untouched` 上保留单函数级 `#[cfg(windows)]`（硬编码过滤前 PLAN-796 哈希 `5666c123..b76eca8d` 不在过滤后历史中），因此 D1 仍将其如实分类为 `mixed_split_required`。
+  - `ace-lowering`（`12/12`，`0` 排除）。
+- **原生消费与未覆盖通用消费者边界**：
+  - Spark 原生消费者子集 `ace-spark-av`（`4/4`）与 `ace-spark-a2r`（`19/19`，含 `spark_1383_*` 与 `lang_a2r_1115::` 15 项）已在就地补强后覆盖：1078 错预期值诊断与 `generated.rs` 差异/恢复、直接执行编译出的 ELF64 `AArch64`（`value:14/17/42/43`）、1085 双模块 `store_writes: 2` / 缺兄弟文件精确前端拒绝 `source.unsupported`（且 A2R 无 ELF 产出）及缺失后恢复 `42`。
+  - 通用消费者 `ace-source`、`ace-av` 仍含 Windows `.lib` / `av-providers` 工具面，维持 `mixed_split_required`，未宣称已在 Spark 覆盖。
+- **推荐日常反馈命令与回退规则**：
+  - 共享前端：`cargo t ace-syntax ace-semantics ace-lowering --prepare-only --out <prep>` → `cargo t ace-syntax ace-semantics ace-lowering --run-prepared <prep>/prepared.json --out <run>`（Spark 增量准备 `~4.1s`、运行 `~8.3s`；未准备裸跑以 `exit=2` / `PREPARATION_REQUIRED` 拒收）。
+  - 单组快速迭代：`cargo t ace-lowering --prepare-only --out <lp>` → `--run-prepared`（Spark 无改 `0.81s+0.75s`、单行改动增量 `2.01s+0.73s`）。
+  - 原生消费：`cargo t ace-spark-av ace-spark-a2r --prepare-only --out <cp>` → `--run-prepared`（增量准备 `3.8–11.5s`、运行 `~82.7s`）。
+  - 回退：配置/宿主/源码/工具架构或摘要漂移触发 `verify_prepared` 拒收（`exit=2`）时，清理过期 `--out` 目录后以同版入口重新 `--prepare-only`，严禁篡改 `prepared.json`；代码回退恢复至前一提交并继续使用原 `cargo t <group>`。
+- **Windows x64 MSVC 跨机义务**：
+  - 改动共享前端三组时，按 D0 `m35-win-request/1` / `m35-win-result/1` 在 Windows 主机执行同版原生核验（预期 `ace-syntax` 180、`ace-semantics` **308**、`ace-lowering` 12）；严禁在 Windows 上运行 `ace-spark-*` 或任何 Linux/WSL 用例。
