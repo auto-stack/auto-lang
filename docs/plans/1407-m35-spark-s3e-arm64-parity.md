@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1407
-status: execution_done               # drafting → executing → execution_done → reviewed → archived
+status: reviewed               # drafting → executing → execution_done → reviewed → archived
 feature_name: m35-spark-s3e-arm64-parity
 author: [Codex]
 plan_revision: 1
@@ -8,12 +8,12 @@ created_at: 2026-12-20
 updated_at: 2026-12-20
 
 # /auto-plan:review 逐项核过 §5 的 SD-* 后定稿（无契约变化则保持为空）：
-supersedes_spec_components: []
+supersedes_spec_components: [docs/specs/auto-test-case/ace-linux-suite.md]
 new_spec_components: []
 touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
 
 affects: [auto-test-case/ace-linux-suite]                   # 受影响的 specs 路径，如 [auto-lang/vm]
-current_step: 5
+current_step: 6
 total_steps: 7
 ---
 
@@ -70,7 +70,7 @@ export M35_X86_RUNTIME_DIR="$PWD/target/x86_64-unknown-linux-gnu/runtime-dev"
 export ACE_LINUX_TEXT_OBJECT="$M35_RUNTIME_DIR/libac_text_runtime.a"
 export M35_ABI_DIR="$P" TMPDIR="$P/tmp" CARGO_BUILD_JOBS=5 RUST_MIN_STACK=16777216
 mkdir -p "$TMPDIR"
-cargo build --locked -p auto-lang --bin auto-case -p ace-av --bin av-worker -p ace-a2x-worker --bin a2x-worker
+cargo build --locked -p auto-lang --bin auto-case -p ace-av --bin av-worker -p ace-a2x-worker --bin a2x-worker -p ace-av-core --bin mn-linux-av-runner
 for cpu in aarch64 x86_64; do
   cargo build --locked --profile runtime-dev --target "$cpu-unknown-linux-gnu" -p ace-text-runtime -p ace-collections-runtime -p ace-sched-runtime
 done
@@ -79,6 +79,11 @@ cargo rustc --locked --target aarch64-unknown-linux-gnu -p ace-av-core --bin mn-
 for stage in pilot controls stdlib language; do
   "$P/py/bin/python" -B scripts/spark_parity.py "$stage" --out "$P/$stage"
 done
+# language 有已知失败，单独保留 rc=1 后再进行本段。空闲窗口逐条计时
+rustc -Vv
+cargo build --locked -p ace-native --example ace-linux-hello
+cargo rustc --locked --target aarch64-unknown-linux-gnu -p ace-av-core --bin mn-linux-av-runner -- -C target-feature=+crt-static
+cargo build --locked -p ace-a2x-worker --bin a2x-worker
 python3 -B scripts/spark_b10.py "$P/hello"
 # H 取制备返回的 SHA256，独立复算后在空闲窗口执行
 python3 -B scripts/spark_b10.py "$P/hello" --manifest-sha256 "$H" --out "$P/b10"
@@ -99,7 +104,7 @@ python3 -B scripts/spark_b10.py "$P/hello" --manifest-sha256 "$H" --out "$P/b10"
 - [x] T-03 work · 接 T-01，crates/av/examples/ace-linux-stdlib-prep.rs 与 spark_runtime_1404，V3/AC-03。
 - [x] T-04 work · 接 T-02 pilot，crates/native/examples/ace-linux-hello.rs、scripts/spark_parity.py，V4/AC-04。
 - [x] T-05 work · 接前四项，核修复、重验、§9 交接与 SD-01，AC-01～04。
-- [ ] T-06 review · 冻结提交逐条复审，复核 SD、遗漏与债务，AC-01～04。
+- [x] T-06 review · 冻结提交逐条复审，复核 SD、遗漏与债务，AC-01～04。
 - [ ] T-07 merge · 复审通过后核冻结并集、采用、归档及清理，AC-05。
 
 ## 9. 复审记录
@@ -189,6 +194,11 @@ stage: new · PLAN-1407 r1 · outcome: pass · next: work。以本次合同提�
 - [✅ 已完成] T-03 · V3 另核 1391/1404。02:56:40 见 AutoTerm 4170373 等待 10s，空窗后按 1404 §6 as 两观察器并设输出目录。cargo test --locked -p ace-native --test spark_runtime_1404 --test spark_elf_1391 依次 --no-run、-- --list、-- --include-ignored --test-threads=1。制备 52.445s、发现 0.139s、执行 5.947s。22/22，含嵌套重放一次不重计。错机器/库、缺符号、回退、页与系统 I/O、调度和清理均通过。另 cargo build --locked -p ace-av --features test-toolchain --example prepare_1398 后运行 prepare_1398 "$AV_SCALAR_FIXTURES" aarch64-unknown-linux-gnu（11.591+0.440s），同包同 feature 的 --test plan1398_dynamic_scalar 制备 17.963s、发现 0.118s、串行执行 0.350s，7/7，含受检 Auto 源和动态库拒绝/重开，证明已支持标量路径正常。以上均未单独量清理。
 - [✅ 已完成] T-05 · a6eff6e1d658bd35cfcc9364c6e2d714fdb91001 仅追加 SD-01 和 D-1407-01/02，代码同 bbbcb65a1。复验 stdlib 12/12（13.466s），controls 6 组（7.224s），pilot 6/6（6.018s），未加 --aarch64 时 C/Rust 制备仍为旧目标，Hello 生成 EM62 不运行（合计 0.162s）。脚本 46/46（0.804s），四个 Rust 示例 rustfmt --check 0.020s，git diff --check 干净。未改依赖中的既存编译警告保留，变更示例无新增警告。
 - stage: work · PLAN-1407 r1 · outcome: pass（调查合同，保留外部失败）· plan-1407-dev @ a6eff6e1d，§3 专树与 §9 来源。next: review T-06，冻结代码。T-07 复核采用、固定组、归档及清理。普通案不要求 x64 实机签收。
+
+### 独立复审
+
+- [✅ 已完成] T-06 · stage: review · review_scope: final · PLAN-1407 r1 · outcome: pass · next: merge。独立上下文 s3e_review 核对 AC-01～04、SD-01 与两个开放缺口，reviewed_commit a6eff6e1d658bd35cfcc9364c6e2d714fdb91001，[复审](../../reviews/plan-1407.md) 4dd8322b8eb30e9fc26fe02faffc9ab1e1640882。完整重算 2.435s，成品定向重放含清理 12/12 用 0.712s，脚本 46/46 测试 0.714s 命令 0.819s，格式 0.017s、diff 0.023s、链接 0.025s。未重测成本。
+- 工具身份补记。全量联合制备 AV 3e349a70…80f7，1398 后 checkpoint 为 eb00e853…482f，A2R 两轮分别见 V4，复验未替换原始全量。静态 GNU runner 链接提示 getaddrinfo/getpwuid_r 路径可能需要对应 glibc，只签 Hello 无 INTERP/NEEDED。未发现改判、未批准延后或新增未处理警告。AC-05 待冻结并集与合入。
 
 ## 10. 待澄清事项
 
