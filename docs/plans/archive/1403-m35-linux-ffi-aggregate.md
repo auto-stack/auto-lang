@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-abi/linux-dynamic-scalar-provider.m
 new_spec_components: [docs/specs/auto-abi/linux-aggregate.md]
 touched_goals: []
 affects: [auto-abi, auto-av, auto-native]
-current_step: 6
+current_step: 7
 total_steps: 7
 ---
 
@@ -70,7 +70,7 @@ ResourceSig / CStructDef → manual 与动态准入 → AV 来源编译、MIR �
 - [x] T-04 work · 接 T-03，crates/av/{examples,tests} 新夹具及 V-03，AC-01/02。
 - [x] T-05 work · 接 T-04，V-04、SD-01～03 和交接，AC-03。
 - [x] T-06 review · 接 T-05，docs/reviews/plan-1403.md 独立复审，AC-04。
-- [ ] T-07 merge · 接 T-06，终门及 docs/reports/plan-1403.md、归档与清理，AC-05。
+- [x] T-07 merge · 接 T-06，终门及 docs/reports/plan-1403.md、归档与清理，AC-05。
 
 ## 9. 复审记录
 
@@ -143,6 +143,14 @@ review_scope: final · outcome: pass · next: merge。Codex 同会话暂停实�
 冻结新增用例用工作表序列，合同 0.002269、0.002107，Native 0.003021，AV core 0.001765，集成 0.104534、0.025564、0.086518、0.011685 秒。全部 ≤10s。复用同输入的 X1 交叉制备，Spark runner 摘要未变，重核两端 13+13 和标量 17 件。结果 SHA-256 6da10e3a6b44683b90c9e9629e104be60cc6688c68d22318e1a52610790c8073。辅助核验第一次误要求 discovery_complete 为真，第二次把 results 映射当数组。查 scripts/fixed-tests.py，实际执行模式该字段应为 false，按映射逐项核验成功，原始运行未改。
 
 批量收据 covered_commit=f9486f37，之后历史 1380、1390 已在 1398 交 Windows 主检出调度。1403 非十号且未达成 M3.5 里程碑，未新增触发，不推进收据。Windows/Aunix 实机结果仍待，非本机三组未冒充全组。归档时 6/7，T-07 等实际清理。
+
+### T-07 [✅ 已完成] · outcome: pass · 7/7
+
+归档 86b6f235b939e8af18e2ccab784486f049251d3e。26 处本案相对链接与锚点复核通过，归档前 0.058s、后 0.065s。确认主线包含本案、1391、1398 与 UI-277 路线，未引入远端前端迁移。两仓注册、分支、祖先、干净状态、父链与真实路径、所有者、链接和挂载均核验。Spark 无 Windows pwsh 或 D 盘脚本，按 1391/1398 的 Linux 等价守卫，用 scripts/check-junctions.sh、全深度 find、findmnt 及 /proc 的 cwd/exe/fd/maps 复核。无链接、子挂载或可见占用。受保护用户进程为 systemd、sshd、ssh-agent、sd-pam、sd_espeak-ng-mb。
+
+- /home/zpm/.codex/worktrees/lang-1403/auto-lang 含默认、x64 交叉及固定组构建缓存，39875 文件、17076973410 字节、2.6203s。
+- 同组 auto-down 只读 detached，1376 文件、27489546 字节、0.0485s。均以 git worktree remove 清理，已删 plan-1403-dev 和空组。
+- /home/zpm/autostack/plan-artifacts/plan-1403 包含 auto-lang 下的 TMPDIR、脚本与日志、arm9、sysv1、scalar、stale、x1、objg1、组准备和执行收据。1079 文件、118325791 字节、0.0372s。全部移除，登记转 deleted，无持有。无额外 target、安装、外部投放或其他输出目录。OS-100、OS-103 登记和工作树保持独立。批量历史触发未变。
 
 ## 10. 待澄清事项
 
