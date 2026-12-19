@@ -2,7 +2,9 @@
 
 2026-12-19 · [逐阶段分工](design/strategy/v06-m4-m13-platforms.md) · [M3.5 已有分派](design/strategy/v06-m35-delivery-roadmap.md#dispatch) · [上次核查](v06-plan-impact-2026-12-13.md)
 
-**2026-12-19 核查后更新。** 用户已确认 [Parser-012～015](../../auto-parser/docs/design/roadmap.md#spark-4-5) 和 [UI-167](../../auto-ui/docs/plans/167-rust-component-programmatic-scroll.md) 由 Spark 主办，五案都已修订至 r2。Parser-012 在修订期间已由 Windows 开工，先按该案 §0 交接在途成果，再由 Spark 续做。其余四案保留草案状态。UI-167 可与解析器线并行。下表数量与状态保留首次扫描时点，最新进度以各计划为准。
+**集中验收调整（2026-12-19）**　[Windows 分工](design/strategy/v06-m4-m13-platforms.md#windows-acceptance)按首次采用里程碑执行。Parser-012、013 已归档，014 已复审，保留原记录。Parser-015 采用 r3，UI-167 采用 r4，普通 Windows 对照移交本期 W 线，签名/装载与已知 AutoPub 回归可提前验证。下表保留历史扫描与各端检查范围，实际版本和状态以计划为准。
+
+**W3 现场分工**　按[联合路线](design/strategy/v06-m35-delivery-roadmap.md#w-route)执行。UI-167 r4 与相关后续产品按首次采用期分别交 W3a 本机、W3b 来宾图形验收。Spark 在 Aunix 只做 SSH 验证，原有历史检查记录保留。
 
 这五案可为联合 M4～M13 提前提供语料、工具和宿主证据。各里程碑仍独立验收，其余计划的分派建议保持不变。
 
@@ -12,8 +14,8 @@
 
 | 顺序与计划 | 建议交 Spark 实施 | 需保留的验证及写入边界 |
 |---|---|---|
-| 1 · [Parser-012](../../auto-parser/docs/plans/012-dialect-schema-v2-full-auto-and-domain.md) → M4 | 在 010、011 已交基线上推进 T-01～04 的 schema/2、完整 Auto 输入、领域侧表、受控展开。先跑可用的 AV、A2R 与 Python | T-05 保留 AV、直接 AC、A2R、A2PY 四端和 A2C 既有对照。ARM64 直接 AC 未覆盖样本时把同源输入交已验 AMD64 环境，以原合同核四端。缺后端仍记缺口，不拼成一次 ARM64 全绿 |
-| 2 · [Parser-013](../../auto-parser/docs/plans/013-incremental-unit-projection-and-tier-a.md) → M4/M5 | 接 011、012 的单元边界。做增量投影、编辑回滚、源码定位与大文件基准 | 保留 100 步编辑序列、增量与全新构建对照。Windows 复验路径、换行与跨度，性能改进在同机同配置计算 |
+| 1 · [Parser-012](../../auto-parser/docs/plans/archived/012-dialect-schema-v2-full-auto-and-domain.md) → M4 | 在 010、011 已交基线上推进 T-01～04 的 schema/2、完整 Auto 输入、领域侧表、受控展开。先跑可用的 AV、A2R 与 Python | T-05 保留 AV、直接 AC、A2R、A2PY 四端和 A2C 既有对照。ARM64 直接 AC 未覆盖样本时把同源输入交已验 AMD64 环境，以原合同核四端。缺后端仍记缺口，不拼成一次 ARM64 全绿 |
+| 2 · [Parser-013](../../auto-parser/docs/plans/archived/013-incremental-unit-projection-and-tier-a.md) → M4/M5 | 接 011、012 的单元边界。做增量投影、编辑回滚、源码定位与大文件基准 | 保留 100 步编辑序列、增量与全新构建对照。Windows 复验路径、换行与跨度，性能改进在同机同配置计算 |
 | 3 · [Parser-014](../../auto-parser/docs/plans/014-aot-dual-mode-codegen-rust-and-auto.md) → M4/M7 | 接 011～013。生成 Rust/Auto、验证确定性和试点规则。T-05 同组增加 auto-lang，先与 M4 锁定试点文件及合入次序 | Windows 核同源生成工程和路径，涉及目标产物时另验 Linux AMD64。保留旧规则差分、实际调用和回退。生成器通过不等于 AAC 三代通过 |
 | 4 · [Parser-015](../../auto-parser/docs/plans/015-ape-compiler-dialect-plugin-and-cutover.md) → M5/M8 | 接 011、012、014，做 APE 方言包、权限、更新与回滚。012 冻结后只提前做 T-01/02 允许的只读调查 | 保留 auto-parser、auto-lang 和按需接入的 auto-man 边界。Windows 核实际装载和路径，Linux 发行采用时验 Aunix。避免与 M5 同改包服务 |
 | 与解析器并行 · [UI-167](../../auto-ui/docs/plans/167-rust-component-programmatic-scroll.md) → M4/M5/M8 | T-01 先核 AutoPub G-01 当前是否仍复现。对照 Rust 组件与桌面宿主，跑已有 `p043_scrollable_offset_pending_registry`，再用 Spark X11 观察真实视口与回报。T-02 仅修仍存在的差异 | 队列出入测试无法证明画面移动。Windows 复验 AutoPub 原始路径、第二次命令、超界与过期视口。公共宿主变更时补 Aunix Wayland。与 UI-275 共用已验配置、错峰用窗，保留各案独立验收 |

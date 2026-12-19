@@ -30,6 +30,8 @@ total_steps: 8
 
 范围止于隔离的候选部署与结果回收。保留 Windows 原制备、Aunix 现有网络和安装状态。不做镜像、全局安装、正式版本切换、任意远程命令执行器或额外业务守护进程。复用已单独批准的 Aunix 用户级隧道。不得替 X1 判 ABI、替 X2 证明库同源或替 X3/X4 签应用通过。
 
+**调用边界说明（不改变 r2 验收与在途进度）**　Spark 通过 SSH 向 Aunix 交件、执行命令行和无头检查、回收结果。传输成功、进程退出和应用画面分项记录。真实 Wayland 操作与恢复由 Windows 侧 [W3b · OS-102](../design/strategy/v06-m35-delivery-roadmap.md#w3b) 在来宾控制台完成。X0 无需等图形窗口，也不能用图形通过抵扣 B/A 路由验证。
+
 ## 2. 架构方案
 
 | 角色 | 输入与动作 | 可交给下一步的输出 |
@@ -141,7 +143,7 @@ total_steps: 8
 
 X2 或本案独立夹具在 Aunix 的授权目录生成只含来源记录和批准文件的候选。Windows 选择 `return-sdk`，显式核方向和 Spark 的独立收件权限。首选由 Aunix 向专用收件区发送，具备替代条件时可由 Windows 用 `scp -3` 从来宾向 Spark 中转。正式 SDK 反向交付仍由来宾或 Windows 发起。C 只允许经登记的回环端点做开发操作与按轮回收，不能据此扩大 SDK 授权。没有写入授权时停止并明确缺项。
 
-接收机为 ARM64 Spark，SDK 描述的库仍面向 x86-64 Aunix。把运输方向、接收主机、目标 ABI 分开验证。Spark 先验运输内容，再交 X2 独立检查代际、dev/lib 来源、导入和链接。本案可用非敏感小样本完成真实双向传输，X2 的材料验收单列。向 [X3](../../../auto-ui/docs/plans/265-m35-spark-counter-cross-package.md) 和 [X4](../../../auto-ui/docs/plans/266-m35-spark-batch-cross-delivery.md) 交调用、目录、收据及失败恢复例子。设计与路线只在实际采用后回填已验范围和提交。
+接收机为 ARM64 Spark，SDK 描述的库仍面向 x86-64 Aunix。把运输方向、接收主机、目标 ABI 分开验证。Spark 先验运输内容，再交 X2 独立检查代际、dev/lib 来源、导入和链接。本案可用非敏感小样本完成真实双向传输，X2 的材料验收单列。向 [X3](../../../auto-ui/docs/plans/archive/265-m35-spark-counter-cross-package.md) 和 [X4](../../../auto-ui/docs/plans/archive/266-m35-spark-batch-cross-delivery.md) 交调用、目录、收据及失败恢复例子。设计与路线只在实际采用后回填已验范围和提交。
 
 ### 5.6 C · 接入已验证的开发端点（T-08）
 
