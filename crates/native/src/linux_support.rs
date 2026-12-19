@@ -187,11 +187,28 @@ fn assemble_exit() -> Vec<u8> {
     c
 }
 
-/// Emit the standalone `mn-linux-support` ELF64 relocatable object.
+/// Emit the standalone `mn-linux-support` ELF64 relocatable object — the
+/// Linux x86-64 target's support object (`TargetDesc::LINUX_X86_64`).
 /// Symbols: `_start`, `mn_syscall1..6`, `mn_exit` (global text) and the
 /// writable zero-initialized `mn_pagesz` slot. Exactly two relocations:
 /// the `ac_start` call (PLT32) and the local `mn_pagesz` reference (PC32).
 pub fn emit_linux_support_object() -> Result<Vec<u8>, MnError> {
+    emit_linux_support_object_for(crate::mn_target::TargetDesc::LINUX_X86_64)
+}
+
+/// PLAN-1385: the startup support object of an explicit target. The stubs
+/// below are hand-assembled x86-64 machine code and belong to the Linux
+/// x86-64 target ONLY: an identified-only target is refused by name here,
+/// so the x86-64 bytes can never be handed out under another triple (the
+/// AArch64 support object is S3c / PLAN-1391's).
+pub fn emit_linux_support_object_for(
+    target: crate::mn_target::TargetDesc,
+) -> Result<Vec<u8>, MnError> {
+    target.require(crate::mn_target::TargetStage::Executable)?;
+    emit_x86_64_support_object()
+}
+
+fn emit_x86_64_support_object() -> Result<Vec<u8>, MnError> {
     let mut obj = Object::new(BinaryFormat::Elf, Architecture::X86_64, Endianness::Little);
     let text = obj.add_section(Vec::new(), b".text".to_vec(), SectionKind::Text);
     let bss = obj.add_section(Vec::new(), b".bss".to_vec(), SectionKind::UninitializedData);

@@ -7,7 +7,7 @@
 use crate::collections_lower::{self, ExitMode, WrapperKnobs};
 use crate::driver::{self, collections};
 use crate::link_driver::{self, ObjectInput};
-use crate::mn_target::MnOsTarget;
+use crate::mn_target::{MnOsTarget, TargetDesc, TargetStage};
 use crate::source_diagnostics as sd;
 use crate::{config, console, emit, linux_support, platform_io_linux, symbols, MnError};
 use ace_av_core::contract::fnv1a64;
@@ -318,6 +318,117 @@ pub fn build_direct_ac_linux_project_with_sched(
         lang_nonce,
         arm,
     )
+}
+
+/// PLAN-1385: `build_direct_ac_linux_with_foreign` for an explicit checked
+/// target. The request is settled before anything is compiled, emitted or
+/// written: a target whose executable is not delivered is refused by name,
+/// then every runtime library is admitted for that target's machine.
+/// `TargetDesc::LINUX_X86_64` is the legacy door exactly.
+#[allow(clippy::too_many_arguments)]
+pub fn build_direct_ac_linux_for_target(
+    target: TargetDesc,
+    recipe: &str,
+    src: &str,
+    module_path: &str,
+    entry: &str,
+    caps: &[String],
+    workdir: &Path,
+    out_elf: &Path,
+    text_lib_linux: &Path,
+    collections_lib_linux: &Path,
+    sched_lib_linux: Option<&Path>,
+    foreign: Option<&ace_av::foreign_source::ForeignSpec>,
+    extra_libs: &[std::path::PathBuf],
+    lang_nonce: u64,
+) -> LinuxAcBuildOutcome {
+    let libs = [
+        Some(text_lib_linux),
+        Some(collections_lib_linux),
+        sched_lib_linux,
+    ]
+    .into_iter()
+    .flatten()
+    .chain(extra_libs.iter().map(|p| p.as_path()));
+    if let Err(err) = require_target_libraries(target, libs) {
+        return LinuxAcBuildOutcome::Error {
+            code: err.code(),
+            message: err.message(),
+        };
+    }
+    build_direct_ac_linux_with_foreign(
+        recipe,
+        src,
+        module_path,
+        entry,
+        caps,
+        workdir,
+        out_elf,
+        text_lib_linux,
+        collections_lib_linux,
+        sched_lib_linux,
+        foreign,
+        extra_libs,
+        lang_nonce,
+    )
+}
+
+/// PLAN-1385: `build_direct_ac_linux_project_with_sched` for an explicit
+/// checked target — the same up-front settlement as
+/// [`build_direct_ac_linux_for_target`].
+#[allow(clippy::too_many_arguments)]
+pub fn build_direct_ac_linux_project_for_target(
+    target: TargetDesc,
+    entry_path: &str,
+    files: std::collections::BTreeMap<String, String>,
+    entry: &str,
+    caps: &[String],
+    workdir: &Path,
+    out_elf: &Path,
+    text_lib_linux: &Path,
+    collections_lib_linux: &Path,
+    sched_lib_linux: Option<&Path>,
+    lang_nonce: u64,
+) -> LinuxAcBuildOutcome {
+    let libs = [
+        Some(text_lib_linux),
+        Some(collections_lib_linux),
+        sched_lib_linux,
+    ]
+    .into_iter()
+    .flatten();
+    if let Err(err) = require_target_libraries(target, libs) {
+        return LinuxAcBuildOutcome::Error {
+            code: err.code(),
+            message: err.message(),
+        };
+    }
+    build_direct_ac_linux_project_with_sched(
+        entry_path,
+        files,
+        entry,
+        caps,
+        workdir,
+        out_elf,
+        text_lib_linux,
+        collections_lib_linux,
+        sched_lib_linux,
+        lang_nonce,
+    )
+}
+
+/// The target gate shared by the PLAN-1385 doors: the executable capability
+/// first (an identified-only target is refused before any file is opened),
+/// then each runtime library for the target's machine.
+fn require_target_libraries<'a>(
+    target: TargetDesc,
+    libs: impl IntoIterator<Item = &'a Path>,
+) -> Result<(), MnError> {
+    target.require(TargetStage::Executable)?;
+    for lib in libs {
+        target.require_runtime_library(lib)?;
+    }
+    Ok(())
 }
 
 fn oversized(bytes: usize) -> LinuxAcBuildOutcome {
@@ -887,7 +998,11 @@ fn build_collections_elf(
     Ok(lang_err)
 }
 
-fn publish_and_audit(built_elf: &Path, out_elf: &Path) -> Result<(), MnError> {
+/// The post-link gate: the actual file is audited (ELF64 x86-64 ET_EXEC, no
+/// interpreter, no dynamic segment, no undefined symbol) before it replaces
+/// `out_elf` — a request's or a manifest's declared target never overrides
+/// what the bytes are.
+pub(crate) fn publish_and_audit(built_elf: &Path, out_elf: &Path) -> Result<(), MnError> {
     let bytes = std::fs::read(built_elf)
         .map_err(|e| MnError::Infra(format!("read built elf {}: {e}", built_elf.display())))?;
     let report = platform_io_linux::audit_elf_dependencies(&bytes)?;

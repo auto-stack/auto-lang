@@ -707,6 +707,20 @@ pub fn emit_console_wrapper_elf(entry_symbol: &str, unit_result: bool) -> Result
         .map_err(|e| MnError::Backend(format!("emit elf console wrapper: {e}")))
 }
 
+/// PLAN-1385: `console_native_build_elf` for an explicit checked target. A
+/// target whose executable is not delivered is refused by name before the
+/// module is touched, so no unit, shim or support object is emitted for it.
+/// `TargetDesc::LINUX_X86_64` is the legacy door exactly.
+pub fn console_native_build_elf_for_target(
+    target: crate::mn_target::TargetDesc,
+    mir: &MirModule,
+    entry: &str,
+    workdir: &Path,
+) -> Result<link_driver::ElfLink, MnError> {
+    target.require(crate::mn_target::TargetStage::Executable)?;
+    console_native_build_elf(mir, entry, workdir)
+}
+
 /// PLAN-1040: compile + link a verified `av.host-console/1` module to a
 /// static ELF for the Linux x86-64 target WITHOUT executing — the caller
 /// audits dependencies or runs it on native Linux.
