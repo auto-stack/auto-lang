@@ -603,6 +603,31 @@ fn run_chain(
     };
     let source_digest = read_source_identity()?;
 
+    if let Some(spec) = foreign {
+        if spec.kind == "python" || spec.provider == "py" {
+            return Err((
+                "gen1.scope.foreign-python",
+                "Python foreign provider (use.py) is outside direct native AC PE scope; owned by AV and A2PY lanes".into(),
+            ));
+        }
+        #[cfg(not(windows))]
+        return Err(("gen1.foreign", "prepared foreign providers require Windows".into()));
+    }
+    #[cfg(windows)]
+    let foreign_art = foreign
+        .map(|spec| ace_av::foreign_source::load_provider_for_native(spec).map_err(|diag| {
+                let code = diag
+                    .get("code")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("foreign.prepared");
+                let msg = diag
+                    .get("message")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("prepared foreign provider error");
+                ("gen1.foreign", format!("{code}: {msg}"))
+            })
+        ).transpose()?;
+
     let work = std::env::temp_dir().join(format!(
         "aac1053-gen1worker-{}-{}",
         std::process::id(),
@@ -614,34 +639,9 @@ fn run_chain(
     // PLAN-1142 T-05: the compile transcript carries the module cells and the
     // initializer order (the ABC wire itself carries no cell table).
     let globals_path = work.join("globals.txt");
-    let foreign_art = if let Some(spec) = foreign {
-        if spec.kind == "python" || spec.provider == "py" {
-            return Err((
-                "gen1.scope.foreign-python",
-                "Python foreign provider (use.py) is outside direct native AC PE scope; owned by AV and A2PY lanes".into(),
-            ));
-        }
-        #[cfg(windows)]
-        {
-            Some(ace_av::foreign_source::load_provider_for_native(spec).map_err(|diag| {
-                let code = diag
-                    .get("code")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("foreign.prepared");
-                let msg = diag
-                    .get("message")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("prepared foreign provider error");
-                ("gen1.foreign", format!("{code}: {msg}"))
-            })?)
-        }
-        #[cfg(not(windows))]
-        {
-            return Err(("gen1.foreign", "prepared foreign providers require Windows".into()));
-        }
-    } else {
-        None
-    };
+    #[cfg(not(windows))]
+    let foreign_decls_info: Option<(PathBuf, String)> = None;
+    #[cfg(windows)]
     let foreign_decls_info = if let Some(ref art) = foreign_art {
         let decls_path = work.join("foreign-decls.json");
         let decls_bytes = serde_json::to_vec(art.admitted.source_declarations_ref())
@@ -804,6 +804,9 @@ fn run_chain(
     } else {
         0
     };
+    #[cfg(not(windows))]
+    let (foreign_cfg_info, foreign_hash_opt) = (None::<(PathBuf, [u8; 32])>, None);
+    #[cfg(windows)]
     let (foreign_cfg_info, foreign_hash_opt) = if let Some(ref art) = foreign_art {
         let canonical_dll = art
             .runtime_dll
@@ -905,11 +908,12 @@ fn run_chain(
     }
 
     // 3. Link + 4. run the real PE.
-    let mut libraries = ace_aac_gen1_conformance::native_runtime_libraries(runtime)
+    let libraries = ace_aac_gen1_conformance::native_runtime_libraries(runtime)
         .map_err(|detail| ("gen1.link", detail))?;
-    if let Some(ref art) = foreign_art {
-        libraries.push(art.import_lib.clone());
-    }
+    #[cfg(windows)]
+    let libraries = libraries.into_iter()
+        .chain(foreign_art.as_ref().map(|art| art.import_lib.clone()))
+        .collect::<Vec<_>>();
     let library_digests = libraries
         .iter()
         .map(|path| file_digest(path))
@@ -935,6 +939,7 @@ fn run_chain(
     let image_digest = file_digest(&image.exe_path).map_err(|e| ("gen1.link", e.to_string()))?;
     let link_receipt =
         file_digest(&image.receipt_path).map_err(|e| ("gen1.link", e.to_string()))?;
+    #[cfg(windows)]
     if let Some(ref art) = foreign_art {
         if let Some(pe_dir) = image.exe_path.parent() {
             let staged_dll = pe_dir.join(&art.runtime_dll_name);
