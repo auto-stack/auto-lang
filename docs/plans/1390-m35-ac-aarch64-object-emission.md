@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1390
-status: executing
+status: execution_done
 feature_name: M3.5 S3b · AC Native AArch64 对象生成与重定位验证
 author: [Codex]
 created_at: 2026-12-18
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac, auto-av, auto-test-case]
-current_step: 4
+current_step: 5
 total_steps: 7
 ---
 
@@ -131,7 +131,7 @@ run_m35 disasm objdump -dr "$P/objects/caller.o"
 - [x] T-02 · work · 接 T-01 与 1385 交付。接通目标参数并注册专测，跑 V-01、V-02，核 AC-01。
 - [x] T-03 · work · 接 T-02。核跨单元与控制台对象、独立反汇编及结构反例，跑 V-03、V-04、AC-02，先交 1391 接口。
 - [x] T-04 · work · 接 T-03。接通目标缓存与恢复，验证 V-05 和错件重放，复查旧入口。
-- [ ] T-05 · work · 接 T-04。做 V-06 及固定组覆盖，交 OS-102 旧 ELF、1040 对照与预期，登记 W2 的旧 COFF、错目标拒绝和冷暖缓存用例，核 AC-03，交 1391 采用版本和可复建样本。
+- [x] T-05 · work · 接 T-04。做 V-06 及固定组覆盖，交 OS-102 旧 ELF、1040 对照与预期，登记 W2 的旧 COFF、错目标拒绝和冷暖缓存用例，核 AC-03，交 1391 采用版本和可复建样本。
 - [ ] T-06 · review · 接 T-01～T-05。独立核对 AC-01～AC-04、实际入口与消费者、负控、未验项、警告和 SD-01、SD-02，失败退回相应工作项，补 §9 记录。
 - [ ] T-07 · merge · 接 T-06，按 AC-05 在冻结版本核验证并集、主线身份与交接，沉淀规范，更新链接、归档并核两端材料和工作树守卫。本案编号为十的倍数。按本仓适用的批量台账查覆盖与到期条件，交主检出单实例错峰办理。Spark 定向验证不能冒充 Windows 全批。
 
@@ -165,6 +165,20 @@ run_m35 disasm objdump -dr "$P/objects/caller.o"
 - **T-04，V-05**。真实 ManagedStore 同源 A(x86)→B(ARM)→A 两次冷缺、分键写入、A 命中、重开双命中，ABI 交换及坏写拒绝后原件仍在。两种对象均注入换机、只改头、COFF、坏节表、越界 offset、异架构类型、越界符号、改出口，ARM 加错对齐和 addend，共 18 个自洽摘要错件，另各核过期 schema 与错误摘要。ARM 写前检查且直接注入验证恢复，旧 x86 保留污染副本入库、读时拒绝。
 - **首败与平台界限**。首次整个 `cargo test --locked -p ace-native --lib` 0.48s，53 PASS、2 原 ignore、1 FAIL。唯一失败 `closures_incremental::tests::audit1027_utf_02` 在源码 Windows SDK um 断言停止，保留原测试并交 W2，Spark 用显式 --skip 同名项复跑 53/53（0.42s）。原 ignore 的 x86 ELF 实链发布专项用本机 rust-lld 23.1.5 的 GNU 模式独立重放通过，不在 ARM 执行该产物。
 - **同版回放**。在上述 4696fd473 上 `cargo test --locked -p ace-native --lib --test spark_object_1390` --no-run 8.61s，-- --list 0.15s，指定 M35_OBJECT_OUT 和 --test-threads=3 --skip 上述 Windows 项，1.11s（库 0.33s、专测 0.64s），53+5 通过，原忽略 2，过滤 1。实链专项 --ignored 另 1/1（0.26s）。专测 nextest --no-capture 1.51s，执行 1.085s。5 项依次为 checked_scalar 0.117、corrupt_objects 0.667、explicit_isa 0.089、imported_helper 0.088、same_source 0.123 秒，均含子项清理。前后五个对象 SHA-256 完全相同，caller 为 `07d81a8b7979aec22f20003de3bb0bd3c1b6a618c080cbda12e99ac810798bb3`。读头、反汇编和摘要三命令各低于计时分辨率 0.01s。
+
+### 2026-12-19 · work · r3 · T-05 与修复复测
+
+- **初查发现及修复**。在 `4696fd473` 完成平台组（准备 81.55s，整命令 51.44s，12/12、4/4）后，交叉检查提出 ELF 节名、对齐及调用位置不足。用同一 caller.o 独立逐个改 0x3e 的索引为 0xffff、0x1f0 为 5、0x138 为 283、0x1c0 为 0xffffffff。原检查器四次误收，探针 exit 101。修复 `ba3fd2ff4`，重放四者各按索引、对齐、CALL26 位置、节名偏移拒绝，原件通过，exit 0。探针编译 0.15/0.16s，运行各 <0.01s。重签错件扩至 25 个（ARM 14，x86 11），另 4 项版本与摘要。补充注释后冻结 `d57dd7dada7c1fabfc10ff8eb88a1c6ab8dd1fdc`。
+- **V-05/06**。用本案 T-01 阶段旧库副本实测，`cargo build --locked -p ace-native --lib --message-format=json` 7.75s，探针编译 3.09s、运行 0.11s。相同 CALL 源、d_main、原 blake3 键打开旧库，824 B 旧件与新发射完全相同，blake3 `a88d8a58492b932a7c8f5765531891de3b857f8ed3f2e6c43fd0e31862d203b8`。五个旧坏库分别拒 machine、section、offset、type、sym。额外重放不计为 1385 那份指定旧库测试。
+- **最终测试**。前述同一命令集合，库与目标准备 5.42s，发现 0.16s，整命令 1.29s，库 53/53（0.30s），2 ignore、1 Windows 过滤，专测 5/5（0.84s）。x86 实链专项 1/1（0.27s，执行 0.12s）。nextest 新例依上序分别 0.101/0.806/0.090/0.103/0.122s，执行 1.223s、总 1.66s。对象及 5 份索引与修复前逐字节相同。原始失败保持上列分类。
+- `cargo t ace-spark-platform-io ace-spark-av` 分 --select-only、--prepare-only --out、--run-prepared --out，分别 0.06/15.92/51.58s。选择清单与首轮相同。真实两次 nextest 调用 12/12（2.257s）、4/4（48.288s），排除、漏执行及错误均 0，子项验证和 gate_passed 均真，results.json SHA256 `5f8ed4319fae347b575437c1b267c699cff4b50955e9f4a22358f1250cdda388`。包含 AV 控制台与 x86 常量隔离、错 worker、A/B/A 与多文件。全机进程核空闲后启动，统一门独占等待 0s，组内发现及清理未另分计。共享改动限 ELF 单元，不涉及 A2R、标准库或性能样本。完整 Windows 组交 W2。
+
+### 里程碑双端交接 · M3.5 · auto-lang · PLAN-1390 r3
+
+- **1391 / S3c**。在合入版本的 Spark 运行 `M35_OBJECT_OUT="$P/objects" cargo test --locked -p ace-native --test spark_object_1390`。依次用 §6 两条 binutils 命令复查。生产入口为 console_compile、console_authorize、split_units、`emit_console_unit_elf_for_target(TargetDesc::LINUX_AARCH64, &unit)`。每份 .json 含源和对象 blake3、目标/ABI、导出、预期导入及 A09E 组成。1391 接显式 aarch64-unknown-linux-gnu、mn_exit、mn_console_write、非 PIC ABS64 和上述五件，不消费本案临时路径。启动、链接、运行时尚未交付。
+- **1390-W2 · 1400**。冻结版本另验 Windows 原生 `cargo t ace-native case-ac-language-parity` 和受影响 ace-av（含准备阶段）。保留 x64 COFF 8664、WindowsFastcall、A09 冷暖命中、错目标与错格式拒绝，须验 audit1027_utf_02 的 SDK 路径，本机未签。原入口未删除。更换目标特性、依赖或缓存格式须按消费者重验。
+- **1390-A-ELF · OS-102 V-09**。在 Aunix x64 重建并执行旧 1040 的 elf03_twin，预期退出 7，stdout 为 twin 加 LF，stderr 为空，x86 ELF 静态且无未定义符号。保留同程序 COFF 不串槽、污染读拒绝、恢复原件的对照。Spark 通过 x86 实链、审计、坏件发布前拒绝及恢复，未在 ARM 运行 x86 ELF。异常时停止采用新产物，恢复原 1385 的 x86 入口和独立良库。两端兼容检查待集中复验。
+- stage: work · outcome: pass · T-01～05、AC-01～03 完成。进入独立复审。
 
 ## 10. 待澄清事项
 
