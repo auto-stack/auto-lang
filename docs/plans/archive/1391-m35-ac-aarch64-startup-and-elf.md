@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-ac/linux-native-platform.md, docs/s
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac, auto-test-case]
-current_step: 6
+current_step: 7
 total_steps: 7
 ---
 
@@ -143,7 +143,7 @@ run_m35 digest sha256sum "$P/proof/hello.elf"
 - [✅] T-04 · work · 接 T-03。验证宽退出、错误报告和陷阱，完成 V-04、AC-02。
 - [✅] T-05 · work · 接 T-04。故障注入、旧产物恢复、超时回收与旧 ELF 结构核查，交 OS-102 重放，登记 W2 平台检查，完成 V-05、V-06、AC-03。
 - [✅] T-06 · review · 接 T-01～T-05。独立核对 AC-01～AC-04、实际入口与消费者、负控、未验项、警告和 SD-01、SD-02，失败退回相应工作项，补 §9 记录。
-- [ ] T-07 · merge · 接 T-06，按 AC-05 在冻结版本核验证并集、主线身份与交接，沉淀规范，更新链接、归档并核两端材料和工作树守卫。按本仓批量台账查覆盖和到期条件。
+- [✅] T-07 · merge · 接 T-06，按 AC-05 在冻结版本核验证并集、主线身份与交接，沉淀规范，更新链接、归档并核两端材料和工作树守卫。按本仓批量台账查覆盖和到期条件。
 
 ## 9. 复审记录
 
@@ -225,6 +225,18 @@ T-06，AC-01～04。Codex 在同一会话冻结 d5fcda217c7ec1d5f00cb0aa7105e2ff
 - AC-05 复用冻结 Native 结果。最终在 be7c2d842（随后只改 947 引用和计划记录）重跑 cargo t ace-spark-platform-io ace-spark-av，--select-only 0.076s，--prepare-only 11.175s，--run-prepared 51.061s。开工核空闲，无等待。两次 nextest 12/12、4/4，调用 2.046/47.973s，子项校验真、排除与未执行均 0，发现/清理未分计。results.json SHA256 d44b18eef53e51387a9e43712c5703b5189b93634ad6eda76ae41ff272dd39e6。涉及 Native ELF 与平台号表、同源控制台，未改前端、AV 实现、A2R 或标准库。完整 Windows 混合组交 W2，旧 Linux x64 执行交 OS-102，不加 ACE 压力。
 - GNU 兼容 LLD 23.1.5 参数 --entry=_start -static -o <tmp> <wrapper> <unit> <support> <shim>。四件 blake3 前缀 fce5fc0c2d63、14c63a522c42、ca5fd211ec77、aa371c2f0ff2。ARM Hello SHA256 998779037feedfc7624751a5eb1cb63a6df1a33f03af8504693024d624beca41，支持对象 f95842110aa46b46adfe3567cf461cae242dfde86fe53e3769ad6c7b5e8ebfa0，x86 对照 7f64a49068e4a1ecf19f0cb6831a4fec9595fd39ade91f5555c04ec53f285e71。归档只存摘要与重建方法，原始材料清理后核登记。
 - 批量指针 f9486f370d8944e70cfc6c3b94907d8dddef64d9。1370 已有收据，1380、1390 触发仍归 Windows 主检出统一调度。1391 非十号，M3.5 未整体签收，未改指针。
+
+### 2026-12-20 · stage: merge · cleaned · T-07 / AC-05 · pass
+
+归档 8e7ada293e82f1cf33ee5354a2bea6144e17e00b。11 份文档 361 个本地相对引用、目录与锚点核对通过（0.0562s）。按 1390 同机 Linux 守卫核验主线祖先、Git 注册、分支、依赖、两树 clean、实际父链、挂载点、scripts/check-junctions.sh 与全深度链接扫描。可见同用户进程无占用，受保护项为 systemd、sshd、ssh-agent、sd-pam、sd_espeak-ng-mb。此轮未在 Windows、来宾或其他磁盘创建本案树、发行或安装副本。
+
+| 已移除路径 | 文件数 | 逻辑字节 | 秒 |
+|---|---:|---:|---:|
+| ~/.codex/worktrees/lang-1391/auto-lang | 38024 | 13430371029 | 2.391 |
+| 同组 auto-down | 1376 | 27489545 | 0.028 |
+| ~/autostack/plan-artifacts/plan-1391 | 478 | 862775997 | 0.200 |
+
+专树内 target 23060 件，驱动 target 69 件，脚本缓存 10 件。旧库测试固定在专树 docs/plans/attachments/889 产生 4 个 packed 与 publish-rollback 目录，共 38 件 / 1163822 字节，未入库，随树清理。其余探针、二进制、制备包、命令与输出均在本案材料区。Git 原生移除两树、已合入分支与空组，登记转 deleted，无持有。批量覆盖与到期窗口复核同上，Windows 集中批次未在 Spark 运行。
 
 ## 10. 待澄清事项
 
