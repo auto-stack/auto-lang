@@ -103,3 +103,9 @@ path = "tests/spark_stdlib_1384.rs"
 [[test]]
 name = "spark_platform_io_1382"
 path = "tests/spark_platform_io_1382.rs"
+
+# Explicit provider preparation, outside the normal --tests sweep.
+[[test]]
+name = "plan1398_dynamic_scalar"
+path = "tests/plan1398_dynamic_scalar.rs"
+required-features = ["test-toolchain"]
