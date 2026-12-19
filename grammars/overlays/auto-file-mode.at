@@ -1,0 +1,23 @@
+// auto-file-mode — First Grammar Overlay extracted from auto-source.at (PLAN-014 pilot).
+// Mounts `#![script]` / `#![rust]` file-mode pragma declarations into `file-mode-slot`
+// for the `auto`, `auto-packages`, and `aac` profiles without altering any frozen profile.
+grammar(name: "auto-file-mode", revision: 1, extends: "auto-source") {
+    contextual {
+        name(script-mode) { spelling: "script", token: "ident", role: "source mode" }
+        name(rust-mode) { spelling: "rust", token: "ident", role: "source mode" }
+    }
+    rules {
+        file-mode-name {
+            alt { name(of: "script-mode", field: "name") }
+            alt { name(of: "rust-mode", field: "name") }
+        }
+    }
+    extend(slot: "file-mode-slot") {
+        file-mode-item {
+            hash() {}
+            lbracket() {}
+            file-mode-name(field: "mode")
+            rbracket() {}
+        }
+    }
+}

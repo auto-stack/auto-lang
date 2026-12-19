@@ -1,0 +1,8 @@
+[package]
+name = "ace-source-ast"
+version = "0.1.0"
+edition = "2021"
+description = "Pure-data leaf crate for Auto source AST, diagnostics, SourceProfile/HirDomain, and source metadata (PLAN-017)"
+publish = false
+
+[dependencies]

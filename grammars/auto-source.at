@@ -355,15 +355,13 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         // PLAN-968: `on { ... }` message-handler head inside a `task`
         // declaration (contextual `on` — not a reserved word).
         name(task-on-head) { spelling: "on", token: "ident", role: "on", profiles: [scheduler, auto] }
-        name(script-mode) { spelling: "script", token: "ident", role: "source mode", profiles: [auto, auto-packages] }
-        name(rust-mode) { spelling: "rust", token: "ident", role: "source mode", profiles: [auto, auto-packages] }
     }
     rules {
         // 旧 items() 顶层无行纪律（同线相邻声明合法，c05 差分）——ListPlain；
         // 块内语句序列才用 list-nl 的换行/`;` 分隔纪律。
         program { list { item() {} } }
         item {
-            alt(profiles: [auto, auto-packages]) { file-mode-item() {} }
+            alt(profiles: [auto, auto-packages]) { file-mode-slot() {} }
             alt(profiles: [auto, auto-packages, aac]) { attributed-item() {} }
             // PLAN-979（T-H0-I）：AGE 领域节点声明（领域包显式启用时才存在）。
             // PLAN-1095：普通 Auto 面一并接纳（CPU-only node 观察；不启
@@ -445,16 +443,8 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         }
         // Each attribute stays under its actual declaration or field. Keep
         // target selection and argument interpretation for the consumer.
-        file-mode-item(profiles: [auto, auto-packages]) {
-            hash() {}
-            lbracket() {}
-            file-mode-name(field: "mode")
-            rbracket() {}
-        }
-        file-mode-name(profiles: [auto, auto-packages]) {
-            alt { name(of: "script-mode", field: "name") }
-            alt { name(of: "rust-mode", field: "name") }
-        }
+        // PLAN-014 pilot: extracted to `grammars/overlays/auto-file-mode.at`.
+        file-mode-slot(slot: true, profiles: [auto, auto-packages]) {}
         attributed-item(profiles: [auto, auto-packages, aac]) {
             declaration-attribute(field: "attribute") {}
             many { declaration-attribute(field: "attribute") {} }

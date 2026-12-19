@@ -223,6 +223,8 @@ mod plan982_config_document;
 mod recovered_script_first_diag_941;
 #[path = "cases/retirement_gate_929.rs"]
 mod retirement_gate_929;
+#[path = "cases/plan017_parallel_frontend.rs"]
+mod plan017_parallel_frontend;
 #[path = "cases/source_alias_963.rs"]
 mod source_alias_963;
 #[path = "cases/source_cst_927.rs"]

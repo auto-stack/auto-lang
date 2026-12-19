@@ -1,0 +1,11 @@
+[package]
+name = "ace-frontend-autoparser"
+version = "0.1.0"
+edition = "2021"
+description = "Isolated AOT-generated ACE frontend over the shared ace-syntax-runtime CST engine (PLAN-017). Zero auto-parser-* runtime dependencies."
+publish = false
+
+[dependencies]
+ace-source-ast = { path = "../ace-source-ast" }
+ace-syntax-runtime = { path = "../syntax-runtime" }
+ace-syntax-grammar = { path = "../syntax-grammar" }

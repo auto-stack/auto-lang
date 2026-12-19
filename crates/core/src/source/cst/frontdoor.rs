@@ -15,6 +15,24 @@ use std::sync::OnceLock;
 /// 共享语法源（单文件单规则源；身份 = 裁剪后 canonical bytes 的 GrammarId）。
 pub const AUTO_SOURCE_GRAMMAR: &str = include_str!("../../../../../grammars/auto-source.at");
 
+/// PLAN-014/017 pilot: first Grammar Overlay extracted from `auto-source.at`.
+pub const AUTO_FILE_MODE_OVERLAY: &str =
+    include_str!("../../../../../grammars/overlays/auto-file-mode.at");
+
+fn compile_auto_source_profile(
+    slug: &str,
+) -> Result<GrammarProgram, Vec<ace_syntax_grammar::CompileDiag>> {
+    if matches!(slug, "auto" | "auto-packages" | "aac") {
+        ace_syntax_grammar::compile_profile_overlay(
+            AUTO_SOURCE_GRAMMAR,
+            Some(slug),
+            &[AUTO_FILE_MODE_OVERLAY],
+        )
+    } else {
+        ace_syntax_grammar::compile_profile(AUTO_SOURCE_GRAMMAR, slug)
+    }
+}
+
 /// profile 能力清单版本：语法语义/能力/映射面变更必须换键（计划 §5.2）。
 /// 与 `auto-source.at` 的 revision、grammar-id 一同进入前端结果身份。
 /// PLAN-936（T-04）：`ac-source-front/3` —— 新增 `scalar-ct` 裁剪面与
@@ -480,7 +498,7 @@ fn capability_grammar(
     if let Some(g) = slot.get() {
         return Ok(g);
     }
-    let program = ace_syntax_grammar::compile_profile(AUTO_SOURCE_GRAMMAR, slug)
+    let program = compile_auto_source_profile(slug)
         .map_err(|d| format!("auto-source grammar `{slug}`: {d:?}"))?;
     let scanner = CompiledScanner::compile(&program).map_err(|e| format!("scanner: {e}"))?;
     let kinds = SourceKinds::from_program(&program)
@@ -4260,8 +4278,7 @@ pub fn profile_grammar(profile: SourceProfile) -> Result<&'static CachedGrammar,
     if let Some(g) = slots[idx].get() {
         return Ok(g);
     }
-    let program = ace_syntax_grammar::compile_profile(AUTO_SOURCE_GRAMMAR, profile_slug(profile))
-        .map_err(|diags| {
+    let program = compile_auto_source_profile(profile_slug(profile)).map_err(|diags| {
         format!(
             "auto-source grammar failed to compile for `{}`: {:?}",
             profile_slug(profile),

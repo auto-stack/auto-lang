@@ -1,0 +1,90 @@
+//! Source pragmas, mode, metadata, and annotations (PLAN-017).
+
+use crate::diag::{Diagnostic, Span, Stage};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct SourcePragmas {
+    pub script: Option<Span>,
+    pub rust: Option<Span>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SourceMode {
+    Normal,
+    Script,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct SourceMetadata {
+    pub pragmas: SourcePragmas,
+    pub annotations: Vec<SourceAnnotation>,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct SourceAnnotation {
+    pub declaration: String,
+    pub owner_span: Span,
+    pub span: Span,
+    pub av_visible: bool,
+    pub kind: SourceAnnotationKind,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum SourceAnnotationKind {
+    Api {
+        method: String,
+        path: String,
+    },
+    Export {
+        abi: String,
+    },
+    Rust {
+        name: String,
+        arguments: Option<Span>,
+    },
+}
+
+impl SourcePragmas {
+    pub fn mode(self, path: &str) -> SourceMode {
+        if self.rust.is_some() {
+            SourceMode::Normal
+        } else if self.script.is_some()
+            || std::path::Path::new(path)
+                .extension()
+                .and_then(std::ffi::OsStr::to_str)
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("as"))
+        {
+            SourceMode::Script
+        } else {
+            SourceMode::Normal
+        }
+    }
+
+    pub fn insert(&mut self, name: &str, span: Span) -> Result<(), Diagnostic> {
+        let slot = match name {
+            "script" => &mut self.script,
+            "rust" => &mut self.rust,
+            _ => unreachable!("source mode is a schema contextual name"),
+        };
+        if slot.is_some() {
+            return Err(Diagnostic::new(
+                Stage::Bind,
+                "source.attribute-duplicate",
+                format!("duplicate file pragma `{name}`"),
+                span,
+            ));
+        }
+        *slot = Some(span);
+        Ok(())
+    }
+
+    pub fn merge(&mut self, next: Self) -> Result<(), Diagnostic> {
+        if let Some(span) = next.script {
+            self.insert("script", span)?;
+        }
+        if let Some(span) = next.rust {
+            self.insert("rust", span)?;
+        }
+        Ok(())
+    }
+}

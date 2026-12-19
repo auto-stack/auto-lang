@@ -16,31 +16,7 @@
 use crate::atom_text::Span;
 use std::fmt;
 
-/// Static keys of an object literal. Atom text preserves the value tag
-/// independently of the key's printable spelling.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum ObjectKey {
-    Text(String),
-    Int(i32),
-    Bool(bool),
-}
-
-impl ObjectKey {
-    pub(crate) fn text(&self) -> Option<&str> {
-        match self {
-            Self::Text(text) => Some(text),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn to_atom(&self, quote: impl FnOnce(&str) -> String) -> String {
-        match self {
-            Self::Text(text) => quote(text),
-            Self::Int(value) => value.to_string(),
-            Self::Bool(value) => format!("{{ bool: {value} }}"),
-        }
-    }
-}
+pub use ace_source_ast::ast::ObjectKey;
 
 macro_rules! typed_id {
     ($(#[$meta:meta])* $name:ident) => {
@@ -1127,81 +1103,7 @@ pub struct Module {
     pub span: Span,
 }
 
-/// Authoritative HIR identity domain the bundle was bound under
-/// (PLAN-767 §5.1). Derived from the descriptor triple — never guessed from
-/// the operator set — and carried from binder through verify, `CheckedModule`
-/// and the canonical writer.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum HirDomain {
-    /// `auto.hir.core.draft / 1 / core-i32-draft` (PLAN-741).
-    Core,
-    /// `auto.hir.scalar.draft / 1 / scalar-i32-draft` (PLAN-767).
-    Scalar,
-    /// `auto.hir.text.draft / 1 / text-i32-draft` (PLAN-770): the scalar
-    /// surface plus str/Str/char with the 774 data-resource contract.
-    Text,
-    /// `auto.hir.record.draft / 1 / record-i32-draft` (PLAN-771; identity
-    /// frozen by the 774 interface-contract §7.2 table).
-    Record,
-    /// `auto.hir.text-record.draft / 1 / text-record-i32-draft`
-    /// (PLAN-782): the union surface of the text and record profiles —
-    /// owned `Str` fields inside nominal records under the 774
-    /// data-resource contract.
-    TextRecord,
-    /// `auto.hir.entry-unit.draft / 1 / entry-unit-draft` (PLAN-862): the
-    /// scalar compute surface plus the ENTRY surface — a Unit (`void`)
-    /// function result, the entry matrix and the single-file script form.
-    /// Unit is a RESULT-only type in this domain.
-    EntryUnit,
-    /// PLAN-863: typed console host calls, text values and the entry matrix.
-    HostConsole,
-    /// `auto.hir.collections.draft / 1 / collections-draft` (PLAN-864): the
-    /// source-domain twin of `av.collections/1` — typed `List<T>` locals,
-    /// nominal `?T`/`Result<T,E>`/finite `enum` variants with payload
-    /// construction and `is` dispatch (resolve lowers to guard/project),
-    /// `for-in` iteration (resolve lowers to an index loop) and owned-type
-    /// element views under the 822 execution contract (no new MIR
-    /// instructions; profile id 4 is consumed unchanged).
-    Collections,
-    /// `auto.hir.closures.draft / 1 / source-closures-draft` (PLAN-865):
-    /// the entry-unit and collections source domain plus typed closure
-    /// values, environment construction, and indirect calls.
-    Closures,
-}
-
-impl HirDomain {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            HirDomain::Core => "core-i32-draft",
-            HirDomain::Scalar => "scalar-i32-draft",
-            HirDomain::Text => "text-i32-draft",
-            HirDomain::Record => "record-i32-draft",
-            HirDomain::TextRecord => "text-record-i32-draft",
-            HirDomain::EntryUnit => "entry-unit-draft",
-            HirDomain::HostConsole => "host-console-draft",
-            HirDomain::Collections => "collections-draft",
-            HirDomain::Closures => "source-closures-draft",
-        }
-    }
-
-    pub fn schema(&self) -> &'static str {
-        match self {
-            HirDomain::Core => "auto.hir.core.draft",
-            HirDomain::Scalar => "auto.hir.scalar.draft",
-            HirDomain::Text => "auto.hir.text.draft",
-            HirDomain::Record => "auto.hir.record.draft",
-            HirDomain::TextRecord => "auto.hir.text-record.draft",
-            HirDomain::EntryUnit => "auto.hir.entry-unit.draft",
-            HirDomain::HostConsole => "auto.hir.host-console.draft",
-            HirDomain::Collections => "auto.hir.collections.draft",
-            HirDomain::Closures => "auto.hir.closures.draft",
-        }
-    }
-
-    pub fn revision(&self) -> u32 {
-        1
-    }
-}
+pub use ace_source_ast::profile::HirDomain;
 
 /// Root of one parsed document: document-level `requires` capabilities plus
 /// one or more modules.

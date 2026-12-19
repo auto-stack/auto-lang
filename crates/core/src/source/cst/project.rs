@@ -33,92 +33,9 @@ const I32_MAX: u128 = 2147483647;
 /// 投影工作预算（访问帧数；超出 = 资源态受控拒绝）。
 const PROJECTION_NODE_BUDGET: usize = 1 << 22;
 
-#[derive(Clone, Copy, Debug, Default)]
-pub struct SourcePragmas {
-    pub script: Option<Span>,
-    pub rust: Option<Span>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SourceMode {
-    Normal,
-    Script,
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct SourceMetadata {
-    pub pragmas: SourcePragmas,
-    pub annotations: Vec<SourceAnnotation>,
-}
-
-#[derive(Clone, Debug)]
-pub struct SourceAnnotation {
-    pub declaration: String,
-    pub owner_span: Span,
-    pub span: Span,
-    pub av_visible: bool,
-    pub kind: SourceAnnotationKind,
-}
-
-#[derive(Clone, Debug)]
-pub enum SourceAnnotationKind {
-    Api {
-        method: String,
-        path: String,
-    },
-    Export {
-        abi: String,
-    },
-    Rust {
-        name: String,
-        arguments: Option<Span>,
-    },
-}
-
-impl SourcePragmas {
-    pub fn mode(self, path: &str) -> SourceMode {
-        if self.rust.is_some() {
-            SourceMode::Normal
-        } else if self.script.is_some()
-            || std::path::Path::new(path)
-                .extension()
-                .and_then(std::ffi::OsStr::to_str)
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("as"))
-        {
-            SourceMode::Script
-        } else {
-            SourceMode::Normal
-        }
-    }
-
-    fn insert(&mut self, name: &str, span: Span) -> Result<(), Diagnostic> {
-        let slot = match name {
-            "script" => &mut self.script,
-            "rust" => &mut self.rust,
-            _ => unreachable!("source mode is a schema contextual name"),
-        };
-        if slot.is_some() {
-            return Err(Diagnostic::new(
-                Stage::Bind,
-                "source.attribute-duplicate",
-                format!("duplicate file pragma `{name}`"),
-                span,
-            ));
-        }
-        *slot = Some(span);
-        Ok(())
-    }
-
-    pub(super) fn merge(&mut self, next: Self) -> Result<(), Diagnostic> {
-        if let Some(span) = next.script {
-            self.insert("script", span)?;
-        }
-        if let Some(span) = next.rust {
-            self.insert("rust", span)?;
-        }
-        Ok(())
-    }
-}
+pub use ace_source_ast::metadata::{
+    SourceAnnotation, SourceAnnotationKind, SourceMetadata, SourceMode, SourcePragmas,
+};
 
 pub(crate) fn project_program(
     p: &GrammarProgram,
@@ -267,7 +184,12 @@ pub(crate) fn project_program_with_caps_and_specs(
         .iter()
         .position(|r| r.name == "var-item")
         .map(|i| ace_syntax_runtime::program::RULE_KIND_BASE + i as u32);
+    // PLAN-017: dual-track parallel frontend dispatch (`need_ap` when either
+    // `autoparser-frontend` or `autoparser-shadow-diff` is enabled).
+    #[cfg(any(feature = "autoparser-frontend", feature = "autoparser-shadow-diff"))]
+    let pilot = ace_frontend_autoparser::PilotDispatch::for_program(p);
     // PLAN-967（F0/T-10）：`use.rs`/`use.c` 项 kind（仅 text-record 裁剪存在）。
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
     let use_rs_item_kind = p
         .rules
         .iter()
@@ -279,28 +201,33 @@ pub(crate) fn project_program_with_caps_and_specs(
         .iter()
         .position(|r| r.name == "age-node-item")
         .map(|i| ace_syntax_runtime::program::RULE_KIND_BASE + i as u32);
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
     let use_c_item_kind = p
         .rules
         .iter()
         .position(|r| r.name == "use-c-item")
         .map(|i| ace_syntax_runtime::program::RULE_KIND_BASE + i as u32);
     // PLAN-1026：`use.py <module.path>: <members>` 项 kind（aggregates 裁剪）。
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
     let use_py_item_kind = p
         .rules
         .iter()
         .position(|r| r.name == "use-py-item")
         .map(|i| ace_syntax_runtime::program::RULE_KIND_BASE + i as u32);
     // PLAN-1307：`extern type <Name>` 项 kind（aggregates/auto/auto-packages）。
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
     let extern_type_item_kind = p
         .rules
         .iter()
         .position(|r| r.name == "extern-type-item")
         .map(|i| ace_syntax_runtime::program::RULE_KIND_BASE + i as u32);
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
     let use_py_mod_tail_kind = p
         .rules
         .iter()
         .position(|r| r.name == "use-py-mod-tail")
         .map(|i| ace_syntax_runtime::program::RULE_KIND_BASE + i as u32);
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
     let use_py_member_tail_kind = p
         .rules
         .iter()
@@ -319,7 +246,10 @@ pub(crate) fn project_program_with_caps_and_specs(
     let mut exts: Vec<ExtDecl> = Vec::new();
     let mut saw_script = false;
     let mut pragmas = SourcePragmas::default();
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
     let file_mode_kind = eng.rule_kind_of("file-mode-item");
+    #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+    let file_mode_slot_kind = eng.rule_kind_of("file-mode-slot");
     // F-941-12（r9）：前一个非产物顶层 item 是否含错误子树（恢复产物 script
     // 区判定用）。
     let mut last_item_errored = false;
@@ -327,18 +257,77 @@ pub(crate) fn project_program_with_caps_and_specs(
         // decl 单元 = `item` 分派节点；真实声明是其首个非 trivia 孩子。
         let node = {
             let dn = d.node;
-            if tree.kind(dn) == k.item {
+            let raw = if tree.kind(dn) == k.item {
                 tree.children(dn)
                     .into_iter()
                     .find(|&c| tree.node(c).flags & FLAG_TRIVIA == 0)
                     .unwrap_or(dn)
             } else {
                 dn
+            };
+            #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+            {
+                pilot.unwrap_slot(tree, raw)
+            }
+            #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+            {
+                let hw_node = if file_mode_slot_kind == Some(tree.kind(raw)) {
+                    tree.children(raw)
+                        .into_iter()
+                        .find(|&c| tree.node(c).flags & FLAG_TRIVIA == 0)
+                        .unwrap_or(raw)
+                } else {
+                    raw
+                };
+                #[cfg(feature = "autoparser-shadow-diff")]
+                {
+                    let ap_node = pilot.unwrap_slot(tree, raw);
+                    assert_eq!(
+                        hw_node, ap_node,
+                        "autoparser-shadow-diff mismatch [wave0/unwrap-slot]: hw={hw_node}, ap={ap_node}"
+                    );
+                }
+                hw_node
             }
         };
-        if Some(tree.kind(node)) == file_mode_kind {
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        let is_file_mode = pilot.is_file_mode(tree.kind(node));
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        let is_file_mode = {
+            let hw = Some(tree.kind(node)) == file_mode_kind;
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let ap = pilot.is_file_mode(tree.kind(node));
+                assert_eq!(
+                    hw, ap,
+                    "autoparser-shadow-diff mismatch [wave0/is-file-mode]: hw={hw}, ap={ap}"
+                );
+            }
+            hw
+        };
+        if is_file_mode {
             if !tree_has_errors || !subtree_has_errors(tree, node) {
-                let mode = eng.cx.field_child(node, "mode").expect("file mode");
+                #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+                let mode = pilot.file_mode_child(tree, node).expect("file mode");
+                #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+                let mode = {
+                    let hw_mode = eng.cx.field_child(node, "mode").expect("file mode");
+                    #[cfg(feature = "autoparser-shadow-diff")]
+                    {
+                        let ap_mode = pilot.file_mode_child(tree, node).expect("file mode");
+                        let hw_name = eng.cx.spelling(hw_mode);
+                        let hw_span = eng.cx.span_of(hw_mode);
+                        let ap_name = eng.cx.spelling(ap_mode);
+                        let ap_span = eng.cx.span_of(ap_mode);
+                        if let Err(m) = ace_frontend_autoparser::shadow_diff::compare_file_mode_pragma(
+                            Some((&hw_name, hw_span)),
+                            Some((&ap_name, ap_span)),
+                        ) {
+                            panic!("{m}");
+                        }
+                    }
+                    hw_mode
+                };
                 let name = eng.cx.spelling(mode);
                 let span = eng.cx.span_of(mode);
                 if let Err(diagnostic) = pragmas.insert(&name, span) {
@@ -442,18 +431,61 @@ pub(crate) fn project_program_with_caps_and_specs(
         if !av_visible {
             continue;
         }
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        {
+            let span = first_leaf_span(&eng.cx, node);
+            if let Some(diagnostic) = pilot.try_project_retired(kind, span) {
+                eng.cx.reject(span, move || diagnostic);
+                continue;
+            }
+        }
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
         if kind == k.tag_item.unwrap_or(u32::MAX) {
             let span = first_leaf_span(&eng.cx, node);
-            eng.cx.reject(span, || {
-                Diagnostic::new(
-                    Stage::Text,
-                    "source.legacy-tag-declaration",
-                    "the `tag` declaration was retired; use `enum`",
-                    span,
-                )
-            });
+            let hw_diag = Diagnostic::new(
+                Stage::Text,
+                "source.legacy-tag-declaration",
+                "the `tag` declaration was retired; use `enum`",
+                span,
+            );
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let ap_diag = pilot
+                    .try_project_retired(kind, span)
+                    .expect("autoparser-shadow-diff mismatch [wave0/retired-tag]: missing diagnostic");
+                if let Err(m) = ace_frontend_autoparser::shadow_diff::compare_diag_4tuple(
+                    "retired-tag",
+                    &hw_diag,
+                    &ap_diag,
+                ) {
+                    panic!("{m}");
+                }
+            }
+            eng.cx.reject(span, move || hw_diag);
             continue;
         }
+        #[cfg(feature = "autoparser-shadow-diff")]
+        if let Some(ap_diag) = pilot.try_project_retired(kind, first_leaf_span(&eng.cx, node)) {
+            panic!("autoparser-shadow-diff mismatch [wave0/retired-tag]: unexpected diagnostic {ap_diag:?}");
+        }
+        #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+        let is_wave0_decl = pilot.is_decl_item(kind);
+        #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+        let is_wave0_decl = {
+            let hw = Some(kind) == use_rs_item_kind
+                || Some(kind) == use_c_item_kind
+                || Some(kind) == use_py_item_kind
+                || Some(kind) == extern_type_item_kind;
+            #[cfg(feature = "autoparser-shadow-diff")]
+            {
+                let ap = pilot.is_decl_item(kind);
+                assert_eq!(
+                    hw, ap,
+                    "autoparser-shadow-diff mismatch [wave0/is-decl-item] kind={kind}: hw={hw}, ap={ap}"
+                );
+            }
+            hw
+        };
         if kind == k.fn_item
             || kind == k.type_item.unwrap_or(u32::MAX)
             || kind == k.enum_item.unwrap_or(u32::MAX)
@@ -466,13 +498,8 @@ pub(crate) fn project_program_with_caps_and_specs(
             || Some(kind) == k.spec_item
             // PLAN-963（T-03）：`ext` 块也是声明项（须在 script 前）。
             || Some(kind) == k.ext_item
-            // PLAN-967（F0/T-10）：导入前门也是声明区项（须在 script 前）。
-            || Some(kind) == use_rs_item_kind
-            || Some(kind) == use_c_item_kind
-            // PLAN-1026：py 导入前门也是声明区项（须在 script 前）。
-            || Some(kind) == use_py_item_kind
-            // PLAN-1307：`extern type <Name>` 声明前门。
-            || Some(kind) == extern_type_item_kind
+            // PLAN-017: Wave 0 foreign/extern-type declarations (`use.rs`, `use.c`, `use.py`, `extern type`).
+            || is_wave0_decl
             // PLAN-968: `task` declarations are declaration-position items.
             || Some(kind) == k.task_item
             // PLAN-1095: H0 node declarations are declaration-position items
@@ -579,144 +606,256 @@ pub(crate) fn project_program_with_caps_and_specs(
                 || Some(kind) == auto_var_item_kind
             {
                 items.push(eng.run_global_item(node, Some(kind) != const_item_kind));
-            } else if Some(kind) == use_rs_item_kind || Some(kind) == use_c_item_kind {
-                // PLAN-967（F0）：`use.rs <provider>` —— lang 叶必须恰为
-                // `rs`；任何其它拼写是命名拒绝，不是静默的模块 use。
-                let lang_leaf = eng.cx.field_child(node, "lang").expect("use.rs lang leaf");
-                let lang = eng.cx.spelling(lang_leaf);
-                let kw_leaf = eng.cx.field_child(node, "kw").expect("use.rs kw leaf");
-                if lang != "rs" && lang != "c" {
-                    let span = eng.cx.span_of(lang_leaf);
-                    eng.cx.reject(span, move || {
-                        Diagnostic::new(
-                            Stage::Text,
-                            "source.use-rs.syntax",
-                            format!(
-                                "`use.{lang}` is not a supported import; the imports are `use.rs`/`use.c`"
-                            ),
-                            span,
-                        )
-                    });
-                    continue;
-                }
-                let provider_leaf = eng
-                    .cx
-                    .field_child(node, "provider")
-                    .expect("use.rs provider leaf");
-                let kw_span = eng.cx.span_of(kw_leaf);
-                // PLAN-1093: `use.c <string.h>` — the C header spelling
-                // projects the header name (ident spellings keep the
-                // normal name checks).
-                let provider = {
-                    let text = eng.cx.spelling(provider_leaf);
-                    if text.starts_with('<') {
-                        Ident {
-                            name: text
-                                .trim_start_matches('<')
-                                .trim_end_matches('>')
-                                .trim()
-                                .to_string(),
-                            span: eng.cx.span_of(provider_leaf),
-                        }
-                    } else {
-                        ident_of(&mut eng.cx, provider_leaf)
-                    }
-                };
-                let span = Span {
-                    start: kw_span.start,
-                    end: provider.span.end,
-                };
-                items.push(Item::UseRs(UseRsItem {
-                    lang,
-                    provider,
-                    span,
-                }));
-            } else if Some(kind) == use_py_item_kind {
-                // PLAN-1026：`use.py <module.path>: <members>` —— lang 叶
-                // 必须恰为 `py`；点路径段与成员清单从 many 尾子树收集。
-                let lang_leaf = eng.cx.field_child(node, "lang").expect("use.py lang leaf");
-                let lang = eng.cx.spelling(lang_leaf);
-                let kw_leaf = eng.cx.field_child(node, "kw").expect("use.py kw leaf");
-                if lang != "py" {
-                    let span = eng.cx.span_of(lang_leaf);
-                    eng.cx.reject(span, move || {
-                        Diagnostic::new(
-                            Stage::Text,
-                            "source.use-py.syntax",
-                            format!(
-                                "`use.{lang}` is not the Python import; the spelling is `use.py <module>: <members>`"
-                            ),
-                            span,
-                        )
-                    });
-                    continue;
-                }
-                let head_leaf = eng
-                    .cx
-                    .field_child(node, "mod-head")
-                    .expect("use.py module head");
-                let mut module = vec![ident_of(&mut eng.cx, head_leaf)];
-                // PLAN-1094: members may spell Auto keywords (Python builtins
-                // like `int`/`float`/`bool`) — they are bridge strings, not
-                // Auto declarations, so the spelling is read WITHOUT the
-                // regular name check.
-                let member_leaf_of = |cx: &mut Cx, node: u32| -> u32 {
-                    let name = cx
-                        .field_child(node, "name")
-                        .or_else(|| cx.field_child(node, "member-head"))
-                        .or_else(|| cx.field_child(node, "member"))
-                        .expect("use.py member name leaf");
-                    name
-                };
-                let member_ident_of = |cx: &Cx, leaf: u32| Ident {
-                    name: cx.spelling(leaf),
-                    span: cx.span_of(leaf),
-                };
-                let member_head_leaf = eng
-                    .cx
-                    .field_child(node, "member-head")
-                    .expect("use.py member head");
-                let head_leaf_n = member_leaf_of(&mut eng.cx, member_head_leaf);
-                let mut members = vec![member_ident_of(&eng.cx, head_leaf_n)];
-                let mut last_end = eng.cx.span_of(member_head_leaf).end;
-                for c in eng.cx.children(node) {
-                    let ck = eng.cx.tree.kind(c);
-                    if Some(ck) == use_py_mod_tail_kind {
-                        let seg = eng.cx.field_child(c, "seg").expect("use.py module segment");
-                        module.push(ident_of(&mut eng.cx, seg));
-                    } else if Some(ck) == use_py_member_tail_kind {
-                        let m = eng.cx.field_child(c, "member").expect("use.py member");
-                        let leaf_n = member_leaf_of(&mut eng.cx, m);
-                        let id = member_ident_of(&eng.cx, leaf_n);
-                        last_end = id.span.end;
-                        members.push(id);
-                    }
-                }
-                let kw_span = eng.cx.span_of(kw_leaf);
-                let span = Span {
-                    start: kw_span.start,
-                    end: last_end,
-                };
-                items.push(Item::UsePy(UsePyItem {
-                    module,
-                    members,
-                    span,
-                }));
-            } else if Some(kind) == extern_type_item_kind {
-                if let (Some(kw_leaf), Some(name_leaf)) = (
-                    eng.cx.field_child(node, "kw"),
-                    eng.cx.field_child(node, "name"),
-                ) {
-                    let kw_span = eng.cx.span_of(kw_leaf);
-                    let name = ident_of(&mut eng.cx, name_leaf);
-                    let span = Span {
-                        start: kw_span.start,
-                        end: name.span.end,
+            } else if is_wave0_decl {
+                #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
+                {
+                    let spelling_fn = |n: u32| {
+                        let (s, e) = tree.abs_range(n);
+                        snap.read_str(s, e).unwrap_or_default()
                     };
-                    items.push(Item::ExternType(crate::source::ast::ExternTypeItem {
-                        name,
-                        span,
-                    }));
+                    let span_of_fn = |n: u32| {
+                        let (s, e) = tree.abs_range(n);
+                        Span {
+                            start: s as usize,
+                            end: e as usize,
+                        }
+                    };
+                    let mut ident_checked_fn = |n: u32| ident_of(&mut eng.cx, n);
+                    match pilot.try_project_decl(
+                        tree,
+                        node,
+                        &spelling_fn,
+                        &span_of_fn,
+                        &mut ident_checked_fn,
+                    ) {
+                        Some(Ok(item)) => items.push(item),
+                        Some(Err((span, diagnostic))) => {
+                            eng.cx.reject(span, move || diagnostic);
+                        }
+                        None => unreachable!("pilot.is_decl_item matched kind {kind}"),
+                    }
+                }
+                #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+                {
+                    #[cfg(feature = "autoparser-shadow-diff")]
+                    let mut hw_checked_idents: Vec<(u32, Ident)> = Vec::new();
+                    let hw_outcome: Result<Item, (Span, Diagnostic)> =
+                        if Some(kind) == use_rs_item_kind || Some(kind) == use_c_item_kind {
+                            // PLAN-967（F0）：`use.rs <provider>` —— lang 叶必须恰为
+                            // `rs`；任何其它拼写是命名拒绝，不是静默的模块 use。
+                            let lang_leaf =
+                                eng.cx.field_child(node, "lang").expect("use.rs lang leaf");
+                            let lang = eng.cx.spelling(lang_leaf);
+                            let kw_leaf = eng.cx.field_child(node, "kw").expect("use.rs kw leaf");
+                            if lang != "rs" && lang != "c" {
+                                let span = eng.cx.span_of(lang_leaf);
+                                Err((
+                                    span,
+                                    Diagnostic::new(
+                                        Stage::Text,
+                                        "source.use-rs.syntax",
+                                        format!(
+                                            "`use.{lang}` is not a supported import; the imports are `use.rs`/`use.c`"
+                                        ),
+                                        span,
+                                    ),
+                                ))
+                            } else {
+                                let provider_leaf = eng
+                                    .cx
+                                    .field_child(node, "provider")
+                                    .expect("use.rs provider leaf");
+                                let kw_span = eng.cx.span_of(kw_leaf);
+                                // PLAN-1093: `use.c <string.h>` — the C header spelling
+                                // projects the header name (ident spellings keep the
+                                // normal name checks).
+                                let provider = {
+                                    let text = eng.cx.spelling(provider_leaf);
+                                    if text.starts_with('<') {
+                                        Ident {
+                                            name: text
+                                                .trim_start_matches('<')
+                                                .trim_end_matches('>')
+                                                .trim()
+                                                .to_string(),
+                                            span: eng.cx.span_of(provider_leaf),
+                                        }
+                                    } else {
+                                        let id = ident_of(&mut eng.cx, provider_leaf);
+                                        #[cfg(feature = "autoparser-shadow-diff")]
+                                        hw_checked_idents.push((provider_leaf, id.clone()));
+                                        id
+                                    }
+                                };
+                                let span = Span {
+                                    start: kw_span.start,
+                                    end: provider.span.end,
+                                };
+                                Ok(Item::UseRs(UseRsItem {
+                                    lang,
+                                    provider,
+                                    span,
+                                }))
+                            }
+                        } else if Some(kind) == use_py_item_kind {
+                            // PLAN-1026：`use.py <module.path>: <members>` —— lang 叶
+                            // 必须恰为 `py`；点路径段与成员清单从 many 尾子树收集。
+                            let lang_leaf =
+                                eng.cx.field_child(node, "lang").expect("use.py lang leaf");
+                            let lang = eng.cx.spelling(lang_leaf);
+                            let kw_leaf = eng.cx.field_child(node, "kw").expect("use.py kw leaf");
+                            if lang != "py" {
+                                let span = eng.cx.span_of(lang_leaf);
+                                Err((
+                                    span,
+                                    Diagnostic::new(
+                                        Stage::Text,
+                                        "source.use-py.syntax",
+                                        format!(
+                                            "`use.{lang}` is not the Python import; the spelling is `use.py <module>: <members>`"
+                                        ),
+                                        span,
+                                    ),
+                                ))
+                            } else {
+                                let head_leaf = eng
+                                    .cx
+                                    .field_child(node, "mod-head")
+                                    .expect("use.py module head");
+                                let head_id = ident_of(&mut eng.cx, head_leaf);
+                                #[cfg(feature = "autoparser-shadow-diff")]
+                                hw_checked_idents.push((head_leaf, head_id.clone()));
+                                let mut module = vec![head_id];
+                                // PLAN-1094: members may spell Auto keywords (Python builtins
+                                // like `int`/`float`/`bool`) — they are bridge strings, not
+                                // Auto declarations, so the spelling is read WITHOUT the
+                                // regular name check.
+                                let member_leaf_of = |cx: &mut Cx, node: u32| -> u32 {
+                                    cx.field_child(node, "name")
+                                        .or_else(|| cx.field_child(node, "member-head"))
+                                        .or_else(|| cx.field_child(node, "member"))
+                                        .expect("use.py member name leaf")
+                                };
+                                let member_ident_of = |cx: &Cx, leaf: u32| Ident {
+                                    name: cx.spelling(leaf),
+                                    span: cx.span_of(leaf),
+                                };
+                                let member_head_leaf = eng
+                                    .cx
+                                    .field_child(node, "member-head")
+                                    .expect("use.py member head");
+                                let head_leaf_n = member_leaf_of(&mut eng.cx, member_head_leaf);
+                                let mut members = vec![member_ident_of(&eng.cx, head_leaf_n)];
+                                let mut last_end = eng.cx.span_of(member_head_leaf).end;
+                                for c in eng.cx.children(node) {
+                                    let ck = eng.cx.tree.kind(c);
+                                    if Some(ck) == use_py_mod_tail_kind {
+                                        let seg = eng
+                                            .cx
+                                            .field_child(c, "seg")
+                                            .expect("use.py module segment");
+                                        let seg_id = ident_of(&mut eng.cx, seg);
+                                        #[cfg(feature = "autoparser-shadow-diff")]
+                                        hw_checked_idents.push((seg, seg_id.clone()));
+                                        module.push(seg_id);
+                                    } else if Some(ck) == use_py_member_tail_kind {
+                                        let m = eng
+                                            .cx
+                                            .field_child(c, "member")
+                                            .expect("use.py member");
+                                        let leaf_n = member_leaf_of(&mut eng.cx, m);
+                                        let id = member_ident_of(&eng.cx, leaf_n);
+                                        last_end = id.span.end;
+                                        members.push(id);
+                                    }
+                                }
+                                let kw_span = eng.cx.span_of(kw_leaf);
+                                let span = Span {
+                                    start: kw_span.start,
+                                    end: last_end,
+                                };
+                                Ok(Item::UsePy(UsePyItem {
+                                    module,
+                                    members,
+                                    span,
+                                }))
+                            }
+                        } else if Some(kind) == extern_type_item_kind {
+                            if let (Some(kw_leaf), Some(name_leaf)) = (
+                                eng.cx.field_child(node, "kw"),
+                                eng.cx.field_child(node, "name"),
+                            ) {
+                                let kw_span = eng.cx.span_of(kw_leaf);
+                                let name = ident_of(&mut eng.cx, name_leaf);
+                                #[cfg(feature = "autoparser-shadow-diff")]
+                                hw_checked_idents.push((name_leaf, name.clone()));
+                                let span = Span {
+                                    start: kw_span.start,
+                                    end: name.span.end,
+                                };
+                                Ok(Item::ExternType(crate::source::ast::ExternTypeItem {
+                                    name,
+                                    span,
+                                }))
+                            } else {
+                                Err((
+                                    Span { start: 0, end: 0 },
+                                    Diagnostic::new(
+                                        Stage::Text,
+                                        "source.syntax",
+                                        "malformed extern type declaration",
+                                        eng.cx.span_of(node),
+                                    ),
+                                ))
+                            }
+                        } else {
+                            unreachable!("is_wave0_decl matched kind {kind}");
+                        };
+                    #[cfg(feature = "autoparser-shadow-diff")]
+                    {
+                        let spelling_fn = |n: u32| {
+                            let (s, e) = tree.abs_range(n);
+                            snap.read_str(s, e).unwrap_or_default()
+                        };
+                        let span_of_fn = |n: u32| {
+                            let (s, e) = tree.abs_range(n);
+                            Span {
+                                start: s as usize,
+                                end: e as usize,
+                            }
+                        };
+                        let mut ident_shadow_fn = |n: u32| {
+                            hw_checked_idents
+                                .iter()
+                                .find(|(leaf, _)| *leaf == n)
+                                .map(|(_, id)| id.clone())
+                                .unwrap_or_else(|| {
+                                    panic!("autoparser-shadow-diff mismatch [wave0/ident-check]: leaf {n} was not checked by handwritten path")
+                                })
+                        };
+                        let ap_outcome = pilot
+                            .try_project_decl(
+                                tree,
+                                node,
+                                &spelling_fn,
+                                &span_of_fn,
+                                &mut ident_shadow_fn,
+                            )
+                            .expect("pilot.is_decl_item matched kind");
+                        if let Err(m) = ace_frontend_autoparser::shadow_diff::compare_wave0_decl_outcome(
+                            "wave0-decl",
+                            &hw_outcome,
+                            &ap_outcome,
+                        ) {
+                            panic!("{m}");
+                        }
+                    }
+                    match hw_outcome {
+                        Ok(item) => items.push(item),
+                        Err((span, diagnostic)) => {
+                            eng.cx.reject(span, move || diagnostic);
+                        }
+                    }
                 }
             } else if Some(kind) == k.spec_item {
                 // PLAN-963（T-03）：spec 声明——只进投影侧表，不产出 Item。

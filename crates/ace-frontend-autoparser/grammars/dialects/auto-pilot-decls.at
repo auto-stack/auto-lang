@@ -1,0 +1,61 @@
+dialect(
+    version: 2,
+    grammar: "auto-source/auto+auto-file-mode",
+    profile: "auto",
+    overlay: true,
+    entry: "main",
+    default-type: "int",
+    implicit-var-on-assign: false
+) {
+    pilot-decls {
+        file-mode(
+            rule: "file-mode-item",
+            mode-field: "mode",
+            slot-rule: "file-mode-slot"
+        )
+        retired-decl(
+            rule: "tag-item",
+            code: "source.legacy-tag-declaration",
+            message: "the `tag` declaration was retired; use `enum`"
+        )
+        extern-type(
+            rule: "extern-type-item",
+            kw-field: "kw",
+            name-field: "name"
+        )
+        use-foreign(
+            rule: "use-rs-item",
+            kw-field: "kw",
+            lang-field: "lang",
+            provider-field: "provider",
+            allowed-langs: ["rs", "c"],
+            strip-angle-brackets: true,
+            err-code: "source.use-rs.syntax",
+            err-template: "`use.{lang}` is not a supported import; the imports are `use.rs`/`use.c`"
+        )
+        use-foreign(
+            rule: "use-c-item",
+            kw-field: "kw",
+            lang-field: "lang",
+            provider-field: "provider",
+            allowed-langs: ["rs", "c"],
+            strip-angle-brackets: true,
+            err-code: "source.use-rs.syntax",
+            err-template: "`use.{lang}` is not a supported import; the imports are `use.rs`/`use.c`"
+        )
+        use-py(
+            rule: "use-py-item",
+            kw-field: "kw",
+            lang-field: "lang",
+            mod-head-field: "mod-head",
+            mod-tail-rule: "use-py-mod-tail",
+            mod-seg-field: "seg",
+            member-head-field: "member-head",
+            member-tail-rule: "use-py-member-tail",
+            member-field: "member",
+            member-name-fields: ["name", "member-head", "member"],
+            err-code: "source.use-py.syntax",
+            err-template: "`use.{lang}` is not the Python import; the spelling is `use.py <module>: <members>`"
+        )
+    }
+}

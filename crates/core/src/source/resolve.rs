@@ -269,28 +269,7 @@ pub fn bin_op_vt(op: BinOp) -> VT {
     }
 }
 
-/// PLAN-961: the source spelling of a type word (diagnostics).
-pub(crate) fn word_text(w: TypeWord) -> &'static str {
-    match w {
-        TypeWord::Int => "int",
-        TypeWord::I32 => "i32",
-        TypeWord::Bool => "bool",
-        TypeWord::Str => "str",
-        TypeWord::StrOwned => "Str",
-        TypeWord::Char => "char",
-        TypeWord::Void => "void",
-        TypeWord::I8 => "i8",
-        TypeWord::U8 => "u8",
-        TypeWord::Byte => "byte",
-        TypeWord::Uint => "uint",
-        TypeWord::U32 => "u32",
-        TypeWord::I64 => "i64",
-        TypeWord::U64 => "u64",
-        TypeWord::Float => "float",
-        TypeWord::Double => "double",
-        TypeWord::F64 => "f64",
-    }
-}
+pub(crate) use ace_source_ast::ast::word_text;
 
 /// PLAN-961: whether a VT is a numeric value type (the operator domain).
 pub fn vt_is_numeric(v: VT) -> bool {

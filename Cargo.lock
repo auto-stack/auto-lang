@@ -394,6 +394,8 @@ version = "0.1.0"
 dependencies = [
  "ace-core",
  "ace-foreign-contract",
+ "ace-frontend-autoparser",
+ "ace-source-ast",
  "ace-syntax-grammar",
  "ace-syntax-runtime",
  "anyhow",
@@ -428,6 +430,15 @@ dependencies = [
  "blake3",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "ace-frontend-autoparser"
+version = "0.1.0"
+dependencies = [
+ "ace-source-ast",
+ "ace-syntax-grammar",
+ "ace-syntax-runtime",
 ]
 
 [[package]]
@@ -537,6 +548,10 @@ dependencies = [
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "ace-source-ast"
+version = "0.1.0"
 
 [[package]]
 name = "ace-source-cte"

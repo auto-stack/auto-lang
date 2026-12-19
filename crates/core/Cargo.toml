@@ -11,6 +11,7 @@ publish = false
 # backend now lives in ac-mn); this crate is frontend/HIR/verify/link only.
 anyhow = "1"
 ace-foreign-contract = { path = "../foreign-contract" }
+ace-source-ast = { path = "../ace-source-ast" }
 serde_json = "1"
 # PLAN-927 T-03: the unified source front door consumes the shared CST
 # machinery (scanner/rule program/snapshot) and the .at profile compiler.
@@ -19,6 +20,8 @@ serde_json = "1"
 # ace-syntax-core keeps its thin re-export seam ABOVE core.
 ace-syntax-runtime = { path = "../syntax-runtime" }
 ace-syntax-grammar = { path = "../syntax-grammar" }
+# PLAN-017: isolated AOT-generated parallel frontend crate (default-off).
+ace-frontend-autoparser = { path = "../ace-frontend-autoparser", optional = true }
 # PLAN-913 T-03: the portable closures DECLARATION context is serialized as
 # untrusted data (serde derive on the context module's own mirror types only —
 # no core AST/HIR/resolver type gains a serialized form).
@@ -42,6 +45,11 @@ windows-sys = { version = "0.59", features = [
 # 构建默认不含（编译期不可达=退役门）；本 crate 自身的测试经 dev 自依赖
 # 开启（927/928 差分 harness 沿用）。
 legacy-syntax-oracle = []
+# PLAN-017: dual-track parallel frontend switches (both default-off).
+# - `autoparser-frontend`: route migrated Wave 0..N projections through `ace-frontend-autoparser`.
+# - `autoparser-shadow-diff`: run handwritten and generated paths side-by-side and panic on any diff.
+autoparser-frontend = ["dep:ace-frontend-autoparser"]
+autoparser-shadow-diff = ["dep:ace-frontend-autoparser"]
 
 [dev-dependencies]
 ace-core = { path = ".", features = ["legacy-syntax-oracle"] }

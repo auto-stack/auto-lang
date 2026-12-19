@@ -1,0 +1,13 @@
+codegen-bundle(version: 1) {
+    module(
+        name: "wave0_pilot",
+        grammar: "../../../grammars/auto-source.at",
+        overlays: ["../../../grammars/overlays/auto-file-mode.at"],
+        profile: "auto",
+        dialect: "dialects/auto-pilot-decls.at",
+        lang: "rust",
+        target: "host-crate",
+        ast-crate: "ace_source_ast",
+        out: "wave0_pilot.rs"
+    )
+}
