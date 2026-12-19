@@ -252,3 +252,92 @@ fn plan1125_c_revoked_capability_rejects_before_the_call() {
         rejected(&step, "source.foreign-capability");
     }
 }
+
+
+#[cfg(windows)]
+mod prepared_dll {
+    use super::*;
+    use ace_av::foreign_source::{load_provider, load_provider_for_native, ForeignSpec};
+    use ace_av_core::foreign_exec::ForeignDispatch;
+    use std::fs;
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+
+    const DLL: &str = "parity1093_c.dll";
+
+    fn fixture(root: &Path) -> ForeignSpec {
+        let prepared = closure();
+        for file in [DLL, "parity1093_c.lib", "parity1093_c.descriptor.json"] {
+            fs::copy(prepared.join(file), root.join(file)).unwrap();
+        }
+        ForeignSpec {
+            kind: "c".into(),
+            provider: "parity1093_c".into(),
+            artifact_root: root.to_str().unwrap().to_owned(),
+        }
+    }
+
+    // Use the absolute copy path. Querying a borrowed handle adds no loader reference.
+    fn mapped(path: &Path) -> bool {
+        let wide: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
+        !unsafe { GetModuleHandleW(wide.as_ptr()) }.is_null()
+    }
+
+    #[test]
+    fn last_table_releases_c_dll_for_replacement() {
+        let guard = tempfile::TempDirGuard::new();
+        let root = guard.path();
+        let spec = fixture(root);
+        let dll = root.join(DLL);
+        assert!(!mapped(&dll));
+        let first = load_provider(&spec).unwrap();
+        let (admitted, mut second) = load_provider(&spec).unwrap();
+        drop(first);
+        assert!(mapped(&dll));
+        let decl = admitted
+            .source_declarations_ref()
+            .iter()
+            .find(|d| d.function.symbol == "c_strlen")
+            .unwrap();
+        assert!(matches!(
+            second.dispatch_view(decl, b"a\0b").unwrap(),
+            ForeignDispatch::PureI32(1)
+        ));
+        second.bump_generation();
+        assert!(second.dispatch_view(decl, b"a\0b").is_err());
+        assert_eq!(second.callee_count(), 1);
+        drop(second);
+        assert!(!mapped(&dll));
+        fs::copy(closure().join(DLL), &dll).unwrap();
+        control(root);
+        assert!(!mapped(&dll));
+    }
+
+    #[test]
+    fn missing_c_dll_is_distinct_from_bad_digest_and_retry_succeeds() {
+        let guard = tempfile::TempDirGuard::new();
+        let root = guard.path();
+        let spec = fixture(root);
+        let dll = root.join(DLL);
+        assert_eq!(load_provider_for_native(&spec).unwrap().runtime_dll, dll);
+        assert!(!mapped(&dll));
+        fs::remove_file(&dll).unwrap();
+        for code in ["foreign.prepared", "foreign.artifact"] {
+            if code == "foreign.artifact" {
+                fs::write(&dll, b"invalid DLL content").unwrap();
+            }
+            let direct = load_provider(&spec).unwrap_err();
+            let native = load_provider_for_native(&spec).unwrap_err();
+            let step = run(CALL, &CAPS, root);
+            let worker = rejected(&step, code);
+            for error in [&direct, &native, worker] {
+                assert_eq!(error["stage"], "admit", "{error}");
+                assert_eq!(error["code"], code, "{error}");
+            }
+            assert!(!mapped(&dll));
+        }
+        fs::copy(closure().join(DLL), &dll).unwrap();
+        assert_eq!(load_provider_for_native(&spec).unwrap().runtime_dll, dll);
+        control(root);
+    }
+}

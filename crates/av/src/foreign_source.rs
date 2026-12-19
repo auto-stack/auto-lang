@@ -183,9 +183,23 @@ fn free_library(library: LibHandle) {
 }
 
 #[cfg(any(windows, all(unix, not(target_env = "musl"))))]
-fn sha256_hex(path: &Path) -> Result<String, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("read artifact {}: {e}", path.display()))?;
-    Ok(ace_core::runtime_contract::sha256_hex(&bytes))
+fn verify_provider_artifact(path: &Path, expected: &str) -> Result<(), Json> {
+    let bytes = std::fs::read(path).map_err(|e| {
+        let code = if e.kind() == std::io::ErrorKind::NotFound {
+            "foreign.prepared"
+        } else {
+            "foreign.artifact"
+        };
+        diag(code, format!("read artifact {}: {e}", path.display()))
+    })?;
+    let actual = ace_core::runtime_contract::sha256_hex(&bytes);
+    if actual != expected {
+        return Err(diag(
+            "foreign.artifact",
+            format!("prepared provider dll sha {actual} != declared {expected}"),
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(any(windows, all(unix, not(target_env = "musl"))))]
@@ -352,16 +366,7 @@ pub fn load_provider_for_native(spec: &ForeignSpec) -> Result<NativeProviderArti
                     ),
                 ));
             }
-            let actual = sha256_hex(&dll).map_err(diag_wrap("foreign.artifact"))?;
-            if actual != descriptor.artifact_sha256 {
-                return Err(diag(
-                    "foreign.artifact",
-                    format!(
-                        "prepared provider dll sha {actual} != declared {}",
-                        descriptor.artifact_sha256
-                    ),
-                ));
-            }
+            verify_provider_artifact(&dll, &descriptor.artifact_sha256)?;
             let authority = ace_foreign_contract::manual::HostAuthority {
                 review_id: manual.review_id.clone(),
                 contract_digest: manual
@@ -408,16 +413,7 @@ pub fn load_provider_for_native(spec: &ForeignSpec) -> Result<NativeProviderArti
                 .clone()
                 .unwrap_or_else(|| format!("{}.dll", descriptor.provider));
             let dll = PathBuf::from(root).join(&dll_name);
-            let actual = sha256_hex(&dll).map_err(diag_wrap("foreign.artifact"))?;
-            if actual != descriptor.artifact_sha256 {
-                return Err(diag(
-                    "foreign.artifact",
-                    format!(
-                        "prepared provider dll sha {actual} != declared {}",
-                        descriptor.artifact_sha256
-                    ),
-                ));
-            }
+            verify_provider_artifact(&dll, &descriptor.artifact_sha256)?;
             let lib_name = descriptor
                 .lib
                 .clone()
@@ -567,16 +563,7 @@ fn load_prepared_rust(
         ));
     }
     let dll = out.join(&dll_name);
-    let actual = sha256_hex(&dll).map_err(diag_wrap("foreign.artifact"))?;
-    if actual != descriptor.artifact_sha256 {
-        return Err(diag(
-            "foreign.artifact",
-            format!(
-                "prepared provider dll sha {actual} != declared {}",
-                descriptor.artifact_sha256
-            ),
-        ));
-    }
+    verify_provider_artifact(&dll, &descriptor.artifact_sha256)?;
     let authority = ace_foreign_contract::manual::HostAuthority {
         review_id: manual.review_id.clone(),
         contract_digest: manual
@@ -599,27 +586,35 @@ fn load_prepared_rust(
         .clone()
         .admit(&authority)
         .map_err(|e| diag("foreign.admit", e))?;
-    let library = load_library(&dll).map_err(diag_wrap("foreign.load"))?;
-    let lease = std::sync::Arc::new(PreparedRustLibrary(library));
-    let mut table = ForeignStubTable::new(1);
-    table.pin_code_image(lease);
+    let (library, mut table) = load_provider_table(&dll)?;
     unsafe { bind_rust_exports(library, &manifest, &manual, 1, &mut table) }
         .map_err(diag_wrap("foreign.load"))?;
     Ok((admitted, table))
 }
 
 #[cfg(any(windows, all(unix, not(target_env = "musl"))))]
+fn load_provider_table(path: &Path) -> Result<(LibHandle, ForeignStubTable), Json> {
+    let library = load_library(path).map_err(diag_wrap("foreign.load"))?;
+    // Pin before binding any symbol. A partial bind drops the same owner as a
+    // successful session, after the table has finished its resource cleanup.
+    let lease = std::sync::Arc::new(PreparedLibrary(library));
+    let mut table = ForeignStubTable::new(1);
+    table.pin_code_image(lease);
+    Ok((library, table))
+}
+
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 #[derive(Debug)]
-struct PreparedRustLibrary(LibHandle);
+struct PreparedLibrary(LibHandle);
 
 // A loaded dynamic library reference may be held and freed on any worker thread.
 #[cfg(any(windows, all(unix, not(target_env = "musl"))))]
-unsafe impl Send for PreparedRustLibrary {}
+unsafe impl Send for PreparedLibrary {}
 #[cfg(any(windows, all(unix, not(target_env = "musl"))))]
-unsafe impl Sync for PreparedRustLibrary {}
+unsafe impl Sync for PreparedLibrary {}
 
 #[cfg(any(windows, all(unix, not(target_env = "musl"))))]
-impl Drop for PreparedRustLibrary {
+impl Drop for PreparedLibrary {
     fn drop(&mut self) {
         free_library(self.0);
     }
@@ -985,16 +980,7 @@ fn load_prepared_c(
         .clone()
         .unwrap_or_else(|| format!("{}.dll", descriptor.provider));
     let dll = PathBuf::from(root).join(dll_name);
-    let actual = sha256_hex(&dll).map_err(diag_wrap("foreign.artifact"))?;
-    if actual != descriptor.artifact_sha256 {
-        return Err(diag(
-            "foreign.artifact",
-            format!(
-                "prepared provider dll sha {actual} != declared {}",
-                descriptor.artifact_sha256
-            ),
-        ));
-    }
+    verify_provider_artifact(&dll, &descriptor.artifact_sha256)?;
     let provider_digest = descriptor
         .provider_digest
         .clone()
@@ -1053,8 +1039,7 @@ fn load_prepared_c(
         .clone()
         .admit(&authority)
         .map_err(|e| diag("foreign.admit", e))?;
-    let library = load_library(&dll).map_err(diag_wrap("foreign.load"))?;
-    let mut table = ForeignStubTable::new(1);
+    let (library, mut table) = load_provider_table(&dll)?;
     for f in &manifest.facts.functions {
         let sig = f.resource.as_ref().ok_or_else(|| {
             diag(
@@ -1069,14 +1054,12 @@ fn load_prepared_c(
                     ret: ace_foreign_contract::resource::ResOut::I32,
                 },
             ) => unsafe {
-                ForeignCallable::PureI32(
-                    std::mem::transmute::<_, unsafe extern "C" fn(*const u8, u64) -> i32>(
-                        export_of(library, &f.symbol).map_err(|e| {
-                            free_library(library);
-                            diag("foreign.load", e)
-                        })?,
-                    ),
-                )
+                ForeignCallable::PureI32(std::mem::transmute::<
+                    _,
+                    unsafe extern "C" fn(*const u8, u64) -> i32,
+                >(
+                    export_of(library, &f.symbol).map_err(diag_wrap("foreign.load"))?,
+                ))
             },
             (
                 [ace_foreign_contract::resource::ResKind::ViewText],
@@ -1084,27 +1067,21 @@ fn load_prepared_c(
                     ret: ace_foreign_contract::resource::ResOut::Bool,
                 },
             ) => unsafe {
-                ForeignCallable::PureBool(
-                    std::mem::transmute::<_, unsafe extern "C" fn(*const u8, u64) -> u8>(
-                        export_of(library, &f.symbol).map_err(|e| {
-                            free_library(library);
-                            diag("foreign.load", e)
-                        })?,
-                    ),
-                )
+                ForeignCallable::PureBool(std::mem::transmute::<
+                    _,
+                    unsafe extern "C" fn(*const u8, u64) -> u8,
+                >(
+                    export_of(library, &f.symbol).map_err(diag_wrap("foreign.load"))?,
+                ))
             },
             _ if ace_av_core::foreign_exec::is_dynamic_admissible(sig) => {
-                let ptr = export_of(library, &f.symbol).map_err(|e| {
-                    free_library(library);
-                    diag("foreign.load", e)
-                })?;
+                let ptr = export_of(library, &f.symbol).map_err(diag_wrap("foreign.load"))?;
                 ForeignCallable::Dynamic(ace_av_core::foreign_exec::DynamicCallable {
                     addr: ptr as usize,
                     sig_hash: ace_av_core::foreign_exec::resource_sig_hash(sig),
                 })
             }
             _ => {
-                free_library(library);
                 return Err(diag(
                     "foreign.unsupported-shape",
                     format!(
@@ -1123,20 +1100,15 @@ fn load_prepared_c(
                 callable,
                 frame: false,
             })
-            .map_err(|e| {
-                free_library(library);
-                diag("foreign.load", e.to_string())
-            })?;
+            .map_err(|e| diag("foreign.load", e))?;
     }
-    if let Err(e) = register_handle_drop_symbols_with(
+    register_handle_drop_symbols_with(
         &mut |name| export_of(library, name),
         &manifest.provider,
         &manifest,
         &mut table,
-    ) {
-        free_library(library);
-        return Err(diag("foreign.load", e));
-    }
+    )
+    .map_err(diag_wrap("foreign.load"))?;
     Ok((admitted, table))
 }
 
@@ -1226,7 +1198,7 @@ pub type SideProgram = (&'static str, String);
 /// provider session (PLAN-1148).
 ///
 /// The provider closure is loaded by this chain and released when it returns
-/// (`PreparedRustLibrary` is dropped with the stub table), so a separate
+/// (`PreparedLibrary` is dropped with the stub table), so a separate
 /// chain can never prepare the interpreter for another one: a declared import
 /// fixture has to be installed on the case's own session.
 /// `insert` runs before the case, `release` after it on every outcome.
