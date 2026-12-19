@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1410
-status: execution_done
+status: executing
 feature_name: Web 后端有类型的列表与标量生成
 author: [Codex]
 created_at: 2026-12-20
@@ -9,7 +9,7 @@ plan_revision: 1
 supersedes_spec_components: [docs/specs/auto-a2r/ordinary-language-and-stdlib.md]
 new_spec_components: []
 touched_goals: []
-current_step: 3
+current_step: 1
 total_steps: 5
 ---
 # PLAN-1410 · Web 后端有类型的列表与标量生成
@@ -53,12 +53,13 @@ AC-01 work · V-01 列表值读写、标量转换与参数正确，原非列表�
 ## 8. 执行步骤
 
 - [✅] T-01 work · 建独立专树和材料，查调用与复现，V-01。
-- [✅] T-02 work · 接 T-01 补生成和正反例，V-01，AC-01。
-- [✅] T-03 work · 接 T-02 原样消费 V-02，AC-02。
+- [ ] T-02 work · 接 T-01 补生成和正反例，V-01，AC-01。
+- [ ] T-03 work · 接 T-02 原样消费 V-02，AC-02。
 - [ ] T-04 review · 接 T-03 核冻结差异与 SD-01，AC-03。
 - [ ] T-05 merge · 接复审 V-03 固定组与本地收尾，AC-04。
 
 ## 9. 复审记录
+nstage: review · final needs_fix · r1 · fb23f4563 · 独立上下文 lang_review 发现 AC-01、03 未通过。仅 set 的形参未标可变，ids.set(0, ids.clone().get(0)) 持锁至 match 结束，块内遮蔽泄漏，推断文本数组值类型有误。已重现 E0596、去掉首例后 timeout 3 退出 124，重开 T-02、03，保留原 V-02 消费记录。
 
 stage: work · r1 · pass · AC-01、02。用户明确确认按语言仓规独立处理 C05 的生成问题。契约 849672679 §1～8，专树 /home/zpm/.codex/worktrees/lang-1410/auto-lang，codex/lang-1410，auto-down 48cd962，rustc 1.100.1，Linux aarch64，冻结 fb23f456386daa5f2a4babaa13770affb40b1199。无其他仓改动在此树。材料 ~/autostack/plan-artifacts/plan-1410/auto-lang。
 
