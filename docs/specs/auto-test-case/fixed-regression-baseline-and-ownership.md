@@ -107,3 +107,21 @@
 - **语义指纹与兼容边界**：`toolchain.json` 仅存数据并拒绝未知版本/可执行命令串；重定位到新目录生成时语义指纹保持不变。
   `cargo t all` 与 Windows 批量回归仍留在 Windows 主检出单实例口径；新增的 `scripts/tests/test_fixed_groups.py` Windows 专属准备用例
   （如 `PLAN-1377` `test_linux_prepare_missing_inputs_are_listed_before_bundle_creation`）在 Spark Linux 上会触发平台拒绝（不充 `PLAN-1386` 失败）。
+
+## M3.5 固定组平台审计入口、分类证据与失效条件（PLAN-1393 SD-01，2026-12-19）
+
+- **只读审计入口与单测**：
+  - `python3 -B scripts/m35_group_audit.py --out <new-file>`（可选 `--receipt <file>`、`--slices-dir <dir>`、`--config`、`--toolchains`、`--repo-root`、`--no-git`）及差异模式 `--diff <old.json> <new.json> --out <new-file>`。
+  - 专测：`python3 -B -m unittest discover -s scripts/tests -p 'test_m35_group_audit.py' -v`。
+  - 严格只读：禁止调用 `cargo`、`cargo-nextest`、`rustc` 或 `auto-case`；所有 `--out` 与切片输出均拒绝覆盖既有文件，通过同目录临时文件原子写入。
+- **五态分类与证据隔离**：
+  - 每组 `platform.classification` 取值为 `candidate_runnable`、`live_verified_same_rev`、`mixed_split_required`、`platform_exclusive` 或 `unknown`，静态分析绝不单独升级为 `live_verified_same_rev`。
+  - 静态扫描、历史参考与同版实跑回执严格分列；`--receipt` 仅接受校验通过的 `fixed-test-run/1`、`m35-audit-receipt/1` 或 D0 `m35-win-result/1`。`--select-only`、零执行、`NOT_APPLICABLE`、错 `revision`、错 `config_sha256` 或宿主不符的回执一律拒收并记入 `observation.rejected_receipts`，不得升级状态。
+  - `autotests = false` 的测试入口须递归展开 `#[path = "..."]` 子模块；工具缺失（如 `toolchains.json` 缺项）或无法静态解析的 Case 套件必须归为 `unknown` 并给出 `unknown_gaps`。
+- **优先交付切片（D2 / D3 / D6）**：
+  - **D2（9 组）**：对照 `ace-syntax`、`ace-semantics`、`ace-lowering`、`ace-source`、`ace-av` 与四项 `ace-spark-*`；突出 `ace-semantics-store` 的 6 个 `#![cfg(windows)]` 文件、`ace-source`/`ace-av` 的 `.lib` + `av-providers` 工具面与 Spark 原生子集边界。
+  - **D3（7 组）**：覆盖 `ace-aac`、`ace-aac-host`、`ace-aac-bridge`、`ace-aac-syntax`、`ace-aac-incremental`、`ace-aac-gen1` 与 `case-aac-gen1-language-parity`，分别标明 Spark 可编译、非 `cfg` 用例存在（如 `aac1050_mir.rs` 103 例、`protocol.rs` 1 例）与 Windows 预制件依赖（`AAC1046_NATIVE_DIR`、`AAC1053_GEN1_DIR`、`ACE_AAC_COLLECTIONS_LIB`）。
+  - **D6（最小 Windows 候选）**：仅列原始组 `ace-syntax`（排除 `all`、`ace`、`default` 集合别名），并固定 `advisory_only_not_execution_permit = true`——报告不直接构成运行许可，须由 D6 自行审定。
+- **漂移失效与回退**：
+  - `--diff` 对任何新增、删除、改工具、改平台或定义指纹变化的组均将旧推荐标为 `prior_recommendation_revoked = true` 与 `reusable_prior_evidence = false`；未变更项仅在同版本与同输入前提下可沿用证据。
+  - 生产调度单一事实源仍为 `scripts/test-groups.toml` 与 `scripts/fixed-tests.py`；回退或移除 `scripts/m35_group_audit.py` 对 `cargo t` 零影响。

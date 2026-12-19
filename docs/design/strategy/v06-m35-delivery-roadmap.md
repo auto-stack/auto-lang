@@ -111,7 +111,7 @@
 | 路线与计划 | 主办 | 接手条件 | 交付与独立验证 |
 |---|---|---|---|
 | <a id="d0"></a>[D0 · 1392 开发分工与交接](../../plans/1392-m35-spark-first-development-handoff.md) | Spark | S0 已有实测，可立即开始 | 主机判定、候选和回签示例，验证同一提交在两端的身份。先交 D1/D6 字段版本 |
-| <a id="d1"></a>[D1 · 1393 固定组平台审计](../../plans/1393-m35-fixed-group-platform-audit.md) | Spark | 独立盘点，合并前与 D0 对齐 | 全量静态分母、实跑抽样、Windows 专属和混合组证据。不给未验证组贴可替代标签 |
+| <a id="d1"></a>[D1 · 1393 固定组平台审计](../../plans/archive/1393-m35-fixed-group-platform-audit.md) | Spark | ✅ 已归档（2026-12-19，合入 `f4dd1600c`） | `scripts/m35_group_audit.py`（只读审计/diff/回执校验）+ `test_m35_group_audit.py` 7/7；173 组全分母（`candidate_runnable` 43、`mixed_split_required` 105、`platform_exclusive` 15、`unknown` 10），交 D2/D3/D6 切片；Spark 实跑 `ace-syntax` 175/175、`ace-spark-av` 4/4；同版 Windows `ace-syntax` 回执待 Windows D0/D6 回签 |
 | <a id="d2"></a>[D2 · 1394 语言开发试点](../../plans/1394-m35-language-spark-development.md) | Spark | D0/D1 的对应输出，复用 1381、1383 | 前端、语义、降层及真实 AV、A2R 消费；只迁有证据的入口，Windows 核同版影响 |
 | <a id="d3"></a>[D3 · 1395 AAC 通用开发](../../plans/1395-m35-aac-portable-development.md) | Spark | 与 D2 并行，先接 D1 的 AAC 子集 | 验支撑包、源码和增量行为。区分可移植与 Windows 专属路径，向 D4 交具体缺口 |
 | <a id="d4"></a>D4 · AAC 原生 Host 和 Bridge，待立项 | Spark | D3 和 S3c 可先核最小进程，运行时接 S3d，涉及 FFI 再接对应 S4 项 | 从 ARM64 ELF 启动、host、桥接、CTE 到真实 Gen1 最小输入，核错架构和服务拒绝。Windows 保留 PE 对照。M7 完成三代与完整认证 |
