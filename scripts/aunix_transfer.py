@@ -2334,6 +2334,7 @@ def prepare_incoming_local(
         raise TransferError("preflight", "registered receiver root is missing or not writable")
     round_dir = _round_dir_local(ctx, request, role)
     _assert_real_existing_prefix(root, round_dir, "incoming")
+    _assert_real_existing_prefix(root, round_dir / "accepted", "incoming")
     already = _read_accepted_receipt(
         ctx, request, request_sha, role, target_id, verify_payload=True
     )
@@ -2457,6 +2458,9 @@ def commit_incoming_local(
         try:
             _assert_real_existing_prefix(
                 _receiver_root_path(ctx, request), round_dir, "incoming"
+            )
+            _assert_real_existing_prefix(
+                _receiver_root_path(ctx, request), round_dir / "accepted", "incoming"
             )
             already = _read_accepted_receipt(
                 ctx, request, request_sha, role, target_id, verify_payload=True
@@ -2609,6 +2613,8 @@ def status_receiver_local(
             "direction": request["direction"],
         }
     _assert_real_existing_prefix(root, round_dir, "status")
+    _assert_real_existing_prefix(root, round_dir / "accepted", "status")
+    _assert_real_existing_prefix(root, round_dir / "results", "status")
     try:
         accepted = _read_accepted_receipt(
             ctx, request, request_sha, role, target_id, verify_payload=False
@@ -2742,6 +2748,12 @@ def prepare_collect_local(
     _check_local_identity_for_role(ctx, role, target_id)
     round_dir = _round_dir_local(ctx, request, role)
     _assert_real_existing_prefix(_receiver_root_path(ctx, request), round_dir, "collect")
+    _assert_real_existing_prefix(
+        _receiver_root_path(ctx, request), round_dir / "accepted", "collect"
+    )
+    _assert_real_existing_prefix(
+        _receiver_root_path(ctx, request), round_dir / "results", "collect"
+    )
     accepted = _read_accepted_receipt(
         ctx, request, request_sha, role, target_id, verify_payload=False
     )
@@ -2825,6 +2837,7 @@ def _scp_args(
     *,
     three: bool = False,
     verbose: bool = False,
+    legacy: bool = False,
 ) -> list[str]:
     scp = _which(ctx, "scp")
     if not scp:
@@ -2835,6 +2848,8 @@ def _scp_args(
         args += ["-F", cfg]
     if three:
         args.append("-3")
+    if legacy:
+        args.append("-O")
     args.append("-v" if verbose else "-q")
     args += _connection_opts()
     args += list(sources)
@@ -2950,10 +2965,87 @@ def _pull_file_local(
     source = f"{alias}:{remote_source}"
     _run_transport(
         ctx,
-        _scp_args(ctx, [source], str(destination), verbose=True),
+        _scp_args(ctx, [source], str(destination), verbose=True, legacy=True),
         stage="transfer",
         expected_fpr=expected_fpr,
     )
+
+
+def restricted_spark_read_argv(
+    original_command: str | None,
+    export_root: Path,
+    scp_bin: str | None = None,
+) -> list[str]:
+    """Validate SSH_ORIGINAL_COMMAND for the forced read-only Spark entry point."""
+    if not isinstance(original_command, str) or not original_command or len(original_command) > 4096:
+        raise TransferError("gate", "missing or oversized original command")
+    try:
+        tokens = shlex.split(original_command)
+    except ValueError as exc:
+        raise TransferError("gate", "malformed original command") from exc
+    if not tokens or tokens[0] not in ("scp", "/usr/bin/scp"):
+        raise TransferError("gate", "only restricted source scp mode is allowed")
+    flags: list[str] = []
+    index = 1
+    while index < len(tokens) and tokens[index].startswith("-"):
+        token = tokens[index]
+        if token == "--":
+            index += 1
+            break
+        if token not in ("-f", "-p", "-v", "-q"):
+            raise TransferError("gate", "scp option is not allowed on read entry")
+        flags.append(token)
+        index += 1
+    remainder = tokens[index:]
+    if len(remainder) != 1 or "-f" not in flags:
+        raise TransferError("gate", "restricted entry accepts exactly one source-mode path")
+    raw_path = remainder[0]
+    root = Path(export_root)
+    if is_link_like(root) or not root.is_dir():
+        raise TransferError("gate", "Spark export root is not a real directory")
+    target = Path(raw_path)
+    if not target.is_absolute():
+        raise TransferError("gate", "Spark read path must be absolute")
+    try:
+        rel = target.relative_to(root)
+    except ValueError as exc:
+        raise TransferError("gate", "Spark read path escapes registered export root") from exc
+    parts = rel.parts
+    if len(parts) == 1 and parts[0] == "readiness.txt":
+        pass
+    elif (
+        len(parts) == 2
+        and ID_RE.fullmatch(parts[0])
+        and parts[1] in ("transfer.json", "payload.tar")
+    ):
+        pass
+    else:
+        raise TransferError("gate", "Spark read path is not an approved export member")
+    current = root
+    for part in parts[:-1]:
+        current = current / part
+        if is_link_like(current) or not current.is_dir():
+            raise TransferError("gate", "Spark export path contains a link or non-directory")
+    leaf = current / parts[-1]
+    if is_link_like(leaf) or not leaf.is_file():
+        raise TransferError("gate", "Spark export member is missing or not regular")
+    if scp_bin is None:
+        scp_bin = shutil.which("scp", path="/usr/bin:/bin") or "/usr/bin/scp"
+    return [scp_bin, *flags, str(leaf)]
+
+
+def restricted_read_helper_main() -> int:
+    root = Path(__file__).resolve().parents[2] / "export"
+    try:
+        argv = restricted_spark_read_argv(os.environ.get("SSH_ORIGINAL_COMMAND"), root)
+    except TransferError as exc:
+        sys.stderr.write(f"[restricted-read] {exc.detail}\n")
+        return 2
+    try:
+        os.execv(argv[0], argv)
+    except OSError:
+        sys.stderr.write("[restricted-read] cannot start local scp source mode\n")
+        return 2
 
 
 def decode_request_envelope(envelope: dict) -> tuple[dict, str, bytes]:
@@ -4198,6 +4290,7 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--profile", required=True)
 
     sp = subs.add_parser("remote-helper", help="fixed remote helper entry (JSON on stdin)")
+    subs.add_parser("restricted-read-helper", help=argparse.SUPPRESS)
 
     sp = subs.add_parser("preflight", help="verify selected registered route and identities")
     add_profile(sp)
@@ -4280,6 +4373,8 @@ def main(argv: list[str] | None = None) -> int:
             sys.stdout.write(compact_json_bytes(response).decode("utf-8") + "\n")
             sys.stdout.flush()
             return 0
+        if args.command == "restricted-read-helper":
+            return restricted_read_helper_main()
         if args.command == "seal":
             result = seal_source(
                 args.source,

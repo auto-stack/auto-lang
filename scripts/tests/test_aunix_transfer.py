@@ -1354,6 +1354,51 @@ class TransportLogicTests(X0Case):
         self.assertEqual(ctxerr.exception.stage, "timeout")
         self.assertLess(time.monotonic() - started, 5.0)
 
+    def test_restricted_spark_read_gate_allowlist_and_legacy_scp(self) -> None:
+        export = self.base / "export-root"
+        (export / "x0-v1").mkdir(parents=True)
+        (export / "readiness.txt").write_bytes(b"ready\n")
+        (export / "x0-v1" / "transfer.json").write_text("{}", encoding="utf-8")
+        (export / "x0-v1" / "payload.tar").write_bytes(b"tar")
+        outside = self.base / "outside.txt"
+        outside.write_text("no", encoding="utf-8")
+        readiness = export / "readiness.txt"
+        payload = export / "x0-v1" / "payload.tar"
+        for command, final in (
+            (f"scp -f {readiness.as_posix()}", str(readiness)),
+            (f"scp -f -p -- {payload.as_posix()}", str(payload)),
+            (
+                f"scp -v -f {(export / 'x0-v1' / 'transfer.json').as_posix()}",
+                str(export / "x0-v1" / "transfer.json"),
+            ),
+        ):
+            argv = at.restricted_spark_read_argv(command, export, "/usr/bin/scp")
+            self.assertEqual(argv[0], "/usr/bin/scp")
+            self.assertEqual(argv[-1], final)
+            self.assertIn("-f", argv)
+        denied = [
+            f"cat {readiness}",
+            f"scp -t {readiness.as_posix()}",
+            f"scp -f {outside.as_posix()}",
+            f"scp -f {(export / 'x0-v1' / 'other.bin').as_posix()}",
+            f"scp -f {(export / 'x0-v1' / '..' / 'x0-v1' / 'transfer.json').as_posix()}",
+            f"scp -rf {(export / 'x0-v1').as_posix()}",
+            f"scp -f {readiness.as_posix()} extra",
+            f"scp -f -oProxyCommand=x {readiness.as_posix()}",
+            "scp -f relative/path",
+            "",
+            None,
+        ]
+        for command in denied:
+            with self.assertRaises(at.TransferError) as ctxerr:
+                at.restricted_spark_read_argv(command, export, "/usr/bin/scp")
+            self.assertEqual(ctxerr.exception.stage, "gate")
+        profile_path, _profile, _cfg = self.make_profile("windows")
+        ctx = self.ctx(profile_path)
+        args = at._scp_args(ctx, ["alias:path"], "local", verbose=True, legacy=True)
+        self.assertIn("-O", args)
+        self.assertIn("-v", args)
+
     def test_spark_listener_requires_only_loopback_22022(self) -> None:
         spark_path, _profile, _cfg = self.make_profile("spark")
         ctx = self.ctx(spark_path)
