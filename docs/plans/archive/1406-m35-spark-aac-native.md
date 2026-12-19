@@ -13,7 +13,7 @@ new_spec_components: []
 touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
 
 affects: [auto-ac/aac-service-boundary, auto-ac/aac-hosted-profile, ace-migration/m2-stdlib-io]
-current_step: 6
+current_step: 7
 total_steps: 7
 ---
 
@@ -83,7 +83,7 @@ T-01 先在原基面证首红。T-02 核真实文件读取、非 ASCII 和 NUL�
 - [✅] T-04 work T-01/03 后 tests/aac-gen1/src/lib.rs 与 worker 接 V4 / AC-04。含 aac/support/paged_file.at、aac/host/bridge/client.at、crates/aac-bridge/tests/spark_hosted.rs 与 stdlib/ace/sys/sysplat_lnx.at 的实跑阻断修复。
 - [✅] T-05 work 复核主线依赖、V5 和 §9 交接 / AC-05。
 - [✅] T-06 review 冻结复审 V1～5、差额和 SD / AC-01～05。
-- [ ] T-07 merge V5 冻结并集及采用、落规范、归档、守卫、登记核销 / AC-06。
+- [✅] T-07 merge V5 冻结并集及采用、落规范、归档、守卫、登记核销 / AC-06。
 
 ## 9. 复审记录
 
@@ -187,6 +187,22 @@ cargo t "${groups[@]}" --run-prepared "$P/devprep/prepared.json" --out "$P/gates
 两轮 Linux 守卫前后 clean，range-diff 在 f369cff46 和 0a0f33129 上分别 8/8、9/9 等价。复审 792e217f9 → 冻结 851305f16 → 实施采用 **628c19f2a907e174caa03ec9857ecd33963b0de3**，复审文档 ff3ff7425。git merge --ff-only 由 0a0f33129 到 **1f2402e63d32ed477cbcba68f41ebb2e03908b6e**。三者非文档树完全相同，保留 1407、Notes 进度。SD-01、02、03 和 Review 最终 SHA256 前缀 f8491d8e9c3d884d、c2d83e86e6bbe700、70c31be06f23f9e1、ac36ff62404ee34d。合入后按提交核三份规范，W1/W2 和 OS-102 采用上述映射。D-1395-01 关闭 Spark 构建项，M7、D-1405-01、Windows 与 Aunix 实机资格均未代签。
 
 [交付报告](../../reports/plan-1406.md)。归档时 T-07 尚待守卫清理。
+
+### stage: merge · archived / cleaned · 2026-12-20 · T-07 / AC-06 · pass
+
+归档 0ae97ff30fd5d9006ae72dd4bb98452914d960ad。报告中的真实 worker 命令在专树 1.219s 复跑为 14。主检出核 11 份文档、38 处相关引用、状态与任务计数 0.015s，D-1395-01 关闭，路线按当时已取号的 1407 和 Notes 归档同步计数。未改他案计划或分支。未推送。
+
+清理前核两仓注册、真实路径、分支和已合入祖先、归属及清单。沿用 1391/1404 的 Linux 守卫（此机无 Windows D 盘或 pwsh），scripts/check-junctions.sh、全深度 find -type l、挂载与可读进程 cwd/exe/fd/maps 均无命中。受保护进程名为 systemd、sshd、ssh-agent、sd_espeak-ng-mb、(sd-pam)。删除统计按逻辑字节，含 Git 检出文件和硬链接路径，不折算实际磁盘释放量。
+
+| 已移除的根 | 文件 | 字节 | 删除秒 |
+|---|---:|---:|---:|
+| ~/.codex/worktrees/lang-1406/auto-lang | 59202 | 30365937354 | 6.0153 |
+| ~/.codex/worktrees/lang-1406/auto-down | 1376 | 27489546 | 0.0399 |
+| ~/autostack/plan-artifacts/plan-1406 | 153471 | 5624650111 | 2.4012 |
+
+专树 target（含双目标、默认 release 误制备缓存和 test-groups）、scripts/full-regression-driver/target、Python 缓存、collections_artifacts.rs 和 link_driver.rs 的旧 Native 测试写入 docs/plans/attachments/889 的 19 件 581911 字节随树清除。P 下的 tmp、inc、制备副本和日志、错误落点回收件、各轮探针、固定组和审计副本均随材料根清除。未使用外部 SDK、其他盘或独立消费根。plan-1406-dev 及空组已移除，登记更新为 deleted，无持有。
+
+批量核对 f9486f370d8944e70cfc6c3b94907d8dddef64d9 至本次归档。1370 已有批次收据，1380/1390 沿用 1404 §9 的 Windows 主检出队列，1400 尚未交付。本案 1406 未新增十号或里程碑触发，未运行 cargo t all 或推进批次收据。至此 7/7。
 
 ## 10. 待澄清事项
 
