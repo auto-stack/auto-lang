@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1394
-status: drafting
+status: executing
 feature_name: M3.5 D2 · 通用语言开发与 AV、A2R 消费验证
 author: [Codex]
 created_at: 2026-12-19
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case, auto-av, auto-a2r]
-current_step: 0
+current_step: 4
 total_steps: 7
 ---
 
@@ -114,17 +114,172 @@ cargo t --run-prepared "$P/prep/prepared.json" --out "$P/run1"
 
 预定 `plan-1394-dev`，一案一实施树，复用已有获准树。禁止目录链接。另一端只验冻结候选。任务系统如有沿用以下 ID，逐项记录执行人、采用提交和证据。实施、独立复审、合入依次交接。
 
-- [ ] T-01 · work · 核 D0/D1 采用身份及三组选择，交差额与原命令（V-01，AC-01）。
-- [ ] T-02 · work · 接 T-01。实跑三组并针对平台误假设修最小改动，核无静默缩减（V-01，AC-01）。
-- [ ] T-03 · work · 接 T-01。复用两端 1383 夹具，查 1078 变体、1085 模块和真实事件，有缺口再补（V-02、03，AC-02）。
-- [ ] T-04 · work · 接 T-02、03。验真实 ELF 与陈旧准备拒绝、恢复及增量成本（V-04，AC-02）。
-- [ ] T-05 · work · 接 T-04。按冻结影响送 Windows、核同版回执，交 D7 与 S5c（V-05，AC-03）。
+- [x] T-01 · work · 核 D0/D1 采用身份及三组选择，交差额与原命令（V-01，AC-01）。
+- [x] T-02 · work · 接 T-01。实跑三组并针对平台误假设修最小改动，核无静默缩减（V-01，AC-01）。
+- [x] T-03 · work · 接 T-01。复用两端 1383 夹具，查 1078 变体、1085 模块和真实事件，有缺口再补（V-02、03，AC-02）。
+- [x] T-04 · work · 接 T-02、03。验真实 ELF 与陈旧准备拒绝、恢复及增量成本（V-04，AC-02）。
+- [ ] T-05 · work · 接 T-04。按冻结影响送 Windows、核同版回执，交 D7 与 S5c（V-05，AC-03）。（Spark 侧已交付 `m35-input-manifest/1`、`m35-win-request/1` 及 PowerShell 7 命令；因无 Windows 远端执行通道，待 Windows 负责人实跑回签 `m35-win-result/1`。）
 - [ ] T-06 · review · 接 T-01～05。独立按 AC-01～04 对实际差异、原始输出和反控复审，检查漏项、跨机身份、格式、告警与规范影响。缺项退回对应任务，§9 记录 reviewer 和冻结提交。
 - [ ] T-07 · merge · 接 T-06。按 AC-05 核最终并集、回退与采用入口，沉淀已核规范，修归档链接。对账各机材料、仅保留具名未决项，按仓守卫清理工作树与分支。
 
 ## 9. 复审记录
 
 2026-12-19 · stage: new · PLAN-1394 r1 · outcome: pass · next: work（T-01）。依据用户批准的 Spark First 分工及本案 §4～8 立项。仅完成静态规划核查。产品实测、跨机交接和独立复审均待执行。
+
+2026-12-19 · stage: work (Spark side T-01～T-04 **PASS**; T-05 Windows handoff prepared & awaiting native Windows x64 MSVC sign-off) · host: DGX Spark (`Linux 6.11.0-1014-nvidia aarch64`, Ubuntu 24.04.3 LTS, pagesize `4096`, `glibc 2.39`, `rustc 1.100.1 (20ddd0171 2026-11-25)` `aarch64-unknown-linux-gnu`, `cargo 1.100.1`, `cargo-nextest 0.9.154`, `Python 3.12.3`, `build.jobs=12`, 无 `RUSTC_WRAPPER`) · worktree: `/home/zpm/github/.wt/lang-1394/auto-lang` · branch: `plan-1394-dev` · base: `e2a94093d648a4ba789a845863709030c283c296` (`auto-down@48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9`) · frozen commit: **`e2e93d4dae1a7d006dd486b07769ba272157f910`** (10 files, `+337/-81`, 0 compiler warnings, 0 symlinks, clean tree) · scope: `/home/zpm/github/plan-artifacts/plan-1394/auto-lang/` (`1394-r01` / `1394-r02` / `1394-r03`, 保留至 T-07 合入清理):
+
+- **基线输入摘要（运行前后一致）**：
+  - `Cargo.lock`: `f5eecabe5c8764389f3123f00075d90bfb179ea9ad05818eb841aaf3ba2024c1`
+  - `scripts/test-groups.toml` (`config_sha256`): `d7fd81e698a39e6c57a9ea58075ad8491e08a13eff0851ec574ea204a0390d10`（未改动）
+  - `scripts/fixed-tests.py`: `b8f680ed4ce655dfb30f6670b70427a77cc0d857d57b47686c20915769db263c`（未改动）
+  - `scripts/test-governance/toolchains.json`: `1ff16dd1b5fd57cf29962c01129cb5fc41672f26842fb4918c499e1fc2949b87`（未改动）
+  - `.config/nextest-full.toml`: `cb50ef4c34186076d80b555196e3b4d447f66c20075d2cf21e8a6a574cfc9705`
+  - `.cargo/config.toml`: `d68fcc3fc6f5ce4c38067544ef52706ddefbf7682dc41ccbbeea27ff094024e4`
+  - `.gitattributes`: `9d2f99ebeccb5f27be629595f3b7a4615ffa53f95130bcfb983d8b51cbbb1889`
+- **提交变更（`e2e93d4dae1a7d006dd486b07769ba272157f910`，未改动 `scripts/test-groups.toml` / `scripts/fixed-tests.py`）**：
+  - `crates/semantics-store/tests/cases/`：移除 6 个文件过时的文件级 `#![cfg(windows)]`（`sema_cache_first_case.rs`、`sema_cache_more.rs`、`sema_budget_pressure.rs`、`sema_cache_r4_repairs.rs`、`sema_turnaround_scenarios.rs`、`sema_boundary_audit.rs`；后者仅在 `sema_boundary_split_route_hotspots_untouched` 上保留单函数级 `#[cfg(windows)]`，因硬编码的过滤前 PLAN-796 提交 `5666c123..b76eca8d` 不在过滤后 `origin/master` 历史中）。
+  - `scripts/m35_group_audit.py`：`d2.mixed_general_groups` 改为由 `d2_rows` 动态推导（不再硬编码）。
+  - `scripts/tests/test_m35_group_audit.py`：同步校验 `ace-semantics` 仅余 1 条 `cfg_windows_item` 与 0 条 `cfg_windows_file`，并在 `ace-spark-a2r` 上保留 `tests/cases/` 递归 `#[path]` `cfg_windows_file` 检出断言。
+  - `crates/av/tests/spark_parity_1383.rs`、`crates/a2x-worker/tests/spark_parity_1383.rs`：就地补强（零新依赖、零重复用例）：AV 1078 核 `report.json` `PASS`/`FAIL` 与 `exit_code: 17` vs `14`；AV 1085 核 `probe-receipt.json` `value: 42/43`、`store_writes: 2`、缺兄弟 `diag` `text`/`source.unsupported` 及缺失后恢复 42；A2R 1078 核 `main.rs`/`generated.rs` 差异与恢复一致性、直接执行编译出的 AArch64 ELF 输出 `value:14\n`/`value:17\n` 及错预期 `value:17` vs `value:14`；A2R 1085 核 `generated.rs` 差异、直跑 `value:42\n`/`value:43\n`、缺兄弟 `parse/source.unsupported` 且未产生 ELF、以及缺失后恢复 `value:42\n`。
+- **机器占用等待（单独计列）**：`1394-r01` 基线前等待 `plan-276` 释放 `cargo build --release` 约 **`142s`**（`08:17:52Z → 08:20:14Z`）；`1394-r02` 增强复验前检测到 `lang-1396` 归档 `ace-syntax`，复检空闲后启动。其余阶段均在 `IDLE` 状态单实例执行。
+- **本会话实跑测试与耗时表（遵循 `test-discipline.md`）**：
+
+| 模块 / 实际范围 | 轮次与结果（实跑 / 排除） | 准备/构建 | 发现 | 测试运行 | 清理 | 总墙钟时间 |
+|---|---|---:|---:|---:|---:|---:|
+| `ace-syntax ace-semantics ace-lowering`（未修基线） | `r01`: PASS（180 / 254 / 12；排除 perf 3 / 10 / 0） | `81.676s` | 含于 run | `8.484s`（inv `2.416s` / `5.083s` / `0.530s`） | 未单计 | `90.160s` |
+| `ace-syntax ace-semantics ace-lowering`（修复后） | `r02`: PASS（180 / **307** / 12；**+53 新解锁全绿**，perf 3 / 10 / 0） | `4.603s` | 含于 run | `8.767s`（inv `2.451s` / `5.285s` / `0.538s`） | 未单计 | `13.370s` |
+| `ace-spark-av ace-spark-a2r`（增强前准备） | `r02`: prep PASS（`auto-case` / `av-worker` / `a2x-worker`） | `179.084s` | — | — | 未单计 | `179.084s` |
+| `ace-spark-av ace-spark-a2r`（增强后验证） | `r02`: PASS（4 / 19；0 excluded） | `8.495s` | 含于 run | `82.966s`（inv `48.471s` / `32.627s`） | 未单计 | `91.461s` |
+| `ace-spark-av ace-spark-a2r`（冻结 `e2e93d4da` `run1`） | `r03`: PASS（4 / 19；0 excluded；`test_set_sha256=11744ae1...`） | `3.762s` | 含于 run | `82.962s`（inv `48.450s` / `32.655s`） | 未单计 | `86.724s` |
+| `ace-spark-av ace-spark-a2r`（冻结 `e2e93d4da` `run2` 恢复重放） | `r03`: PASS（4 / 19；同 `test_set_sha256=11744ae1...`） | `0s`（复用） | 含于 run | `82.876s`（inv `48.390s` / `32.621s`） | 未单计 | `82.876s` |
+| `ace-lowering` 可逆增量演练（无改） | `r03`: PASS（12/12） | `0.808s` | 含于 run | `0.752s` | 未单计 | `1.560s` |
+| `ace-lowering` 可逆增量演练（单行改 `env.len()==2`） | `r03`: 预期 FAIL（1 failure）→ `git checkout` 还原 SHA 一致 | `2.011s` | 含于 run | `0.729s` | 未单计 | `2.740s` |
+| `ace-syntax ace-semantics ace-lowering`（冻结 `e2e93d4da`） | `r03`: PASS（180 / 307 / 12；perf 3 / 10 / 0） | `4.017s` | 含于 run | `8.406s`（nextest `1.617s` / `1.380s` / `0.089s`） | 未单计 | `12.423s` |
+| `test_m35_group_audit.py`（冻结 `e2e93d4da`） | `r03`: PASS（7/7 OK） | `0s` | 含于 run | `30.975s` | 未单计 | `31.079s` |
+| `infra-fixed`（冻结 `e2e93d4da`） | `r03`: 134/135 OK；1 失败为既有正交 `PLAN-1377` Windows 制备项（`test_linux_prepare_missing_inputs_are_listed_before_bundle_creation`），不计 PASS | `0s` | 含于 run | `4.397s` | 未单计 | `4.791s` |
+
+- **逐例耗时（无新增独立测试用例；已解锁与已补强既有测试实测）**：
+  - `ace-semantics` 新解锁 53 项（`sema_boundary_audit`: 7、`sema_budget_pressure`: 9、`sema_cache_first_case`: 7、`sema_cache_more`: 5、`sema_cache_r4_repairs`: 25）：**`min=0.0050s`、`max=0.5656s`**（`sema_cache_r6_reuse_roots_current_project_and_survives_gc`），**0 项超过 10s**。
+  - `r03 run1` `spark_parity_1383` 8 项：`av_1078=18.2536s`、`av_1085=23.2661s`、`av_1365_1090=46.6269s`、`av_neg=4.7112s`；`a2r_1078=1.4204s`、`a2r_1085=1.4989s`、`a2r_1365_1090=29.8544s`、`a2r_neg=0.2277s`；`lang_a2r_1115::`（15 项）：`0.3872s`–`0.9739s`。
+  - 注：无新增独立测试义务（上述 53 项为既有测试解除过时 `cfg(windows)`，8 项为既有 `PLAN-1383` 端到端测试就地补强断言）。
+- **代表性用例与 D1 回执摄入（V-01 / AC-01）**：
+  - `ace-syntax`（180，较 `PLAN-1392` 的 175 增 5 项为 `ace-syntax-grammar::overlay`）：`autodown::tests::fence_predicates_mirror_current_parser`、`overlay::overlays_compose_deterministically_and_roundtrip_grammar_id`、`syntax_admission::audit1029_adm_04_paged_decl_entry_admission_and_checked_spans`。
+  - `ace-semantics`（307）：`infer::tests::infer_core_ambiguous_candidates_diag`、`sema_cache_first_case::sema_cache_first_case_cross_process_roundtrip`、`sema_boundary_audit::sema_boundary_description_surface_frozen`、`assembly_944::common_identity_is_consumer_neutral_but_physical_inputs_are_not`。
+  - `ace-lowering`（12）：`auto_unit_checked_1312::sp3a_age_unit_checked_sets_dynamic_envelope_and_verifies_mir`、`closures_lowering::source_closure_lowers_to_env_get_create_and_indirect_call`。
+  - `m35_group_audit.py --receipt` 摄入 `spark-frontend-receipt.json` + `spark-consumers-receipt.json`：**`accepted=2 rejected=0`**；D2 切片 `ace-syntax`/`ace-lowering` 升至 `live_verified_same_rev`（`live_verified_spark`），`ace-semantics` 保 `mixed_split_required`（`live_verified_spark`），`ace-spark-av`/`ace-spark-a2r` 保 `platform_exclusive`（`live_verified_spark`），Windows 侧均如实为 `not_run`。
+  - 另注：D1 扫描在 `ace-semantics` 中标出的 3 条 `windows_toolchain_or_env` 为 `assembly_944.rs:7` 与 `assembly.rs:16,254` 中的测试字面量 `"x86_64-pc-windows-msvc"`（跨平台可运行）。
+- **ELF 身份与 `verify_prepared` 负控（V-04 / AC-02）**：
+  - 裸 `cargo t ace-syntax ace-semantics ace-lowering` 拒收（`exit=2`, `PREPARATION_REQUIRED`）。
+  - Prepared 工具与产物均经 `readelf -hW/-lW` 确认为 **ELF64 little-endian DYN `AArch64`**，解释器 `/lib/ld-linux-aarch64.so.1`：`auto-case` (`703c247bd60d97b3...`)、`av-worker` (`4cdbaff863ec4477...`)、`a2x-worker` (`764cc58957ef854f...`)、`target/debug/sema-worker`、独立 A2R `a2x_lang_run.exe` (`32a5ea3e918e17e3...`，直跑 stdout **`value:14`** exit `0`)。
+  - 5 项单变异负控（隔离副本，原 `prepared.json` 未改）全部执行前 **`exit=2` 拒收**：Neg-1 改 `config_sha256`（`fixed configuration changed since preparation`）、Neg-2 改 `host.machine=x86_64`（`prepared host mismatch`）、Neg-3a 改 ELF `e_machine=62` 并重算摘要（`prepared tool ELF architecture mismatch (expected e_machine=183, got 62)`）、Neg-3b 改字节留原摘要（`tool artifact missing or tampered`）、Neg-4 改 `source_state`（`source/input state changed since preparation`）。
+  - `run2` 重放未改原件 `exit=0`，`gate_passed: true`，`test_set_sha256` 与 `run1` 一致。
+  - 末态负载：`load average: 7.27, 8.40, 10.96`，可用内存 `~54.6 GiB`，磁盘 `/` 已用 `14%`。
+- **交 D7 / S5c 的日常推荐命令与回退方法**：
+  - 共享前端日常：`cargo t ace-syntax ace-semantics ace-lowering --prepare-only --out "$P/prep"` → `cargo t ace-syntax ace-semantics ace-lowering --run-prepared "$P/prep/prepared.json" --out "$P/run"`（增量准备 `~4.0s`、运行 `~8.4s`）。
+  - 单组快速反馈：`cargo t ace-lowering --prepare-only --out "$P/lp"` → `--run-prepared`（无改 `0.81s+0.75s`，单改 `2.01s+0.73s`）。
+  - Spark 消费者：`cargo t ace-spark-av ace-spark-a2r --prepare-only --out "$P/cp"` → `--run-prepared`（增量准备 `3.76s`、运行 `82.9s`）。
+  - 回退：若 Spark 工具异常或输入变更触发 `PREPARATION_REQUIRED`，删除过期 `--out` 目录并以同版原入口重跑 `--prepare-only`；如涉回退代码，恢复 `e2a94093d648a4ba789a845863709030c283c296` 与原 `cargo t <group>`（`test-groups.toml` 与 `fixed-tests.py` 零改动）。
+- **外部阻塞与待 Windows 负责人执行的 D0 交接（T-05 / V-05 / AC-03）**：
+  - Spark 无 Windows 远端执行通道，未伪造任何 Windows 回执；**T-05～T-07 保持未勾选**。
+  - 冻结候选提交：**`e2e93d4dae1a7d006dd486b07769ba272157f910`**（`m35-input-manifest/1` 含 148 个跟踪文件，`git-blob-raw-bytes`，零路径/秘密泄漏；清单范围 = 9 个固定文件 `.cargo/config.toml`、`.config/nextest-full.toml`、`.gitattributes`、`Cargo.lock`、`scripts/fixed-tests.py`、`scripts/m35_group_audit.py`、`scripts/test-governance/toolchains.json`、`scripts/test-groups.toml`、`scripts/tests/test_m35_group_audit.py` + 9 个目录全部跟踪文件 `crates/syntax-{artifacts,core,grammar,runtime}`、`crates/semantics-contract`、`crates/semantics`、`crates/semantics-store`、`crates/source-query`、`crates/lowering`）：
+    - `inputs_sha256`: `b21c73b41157fa0b5723e4c5dc649ba57ac33920105de1cc69c8814128c4008f`
+    - `request_sha256`: `5a65f8af87753ac64d87b2a1a64f0fc2b5979cb2eaf8c1012ccd27465f53546b`
+    - Spark `test_set_sha256`（冻结公式）：`ace-syntax` (180) `7864038e6ad116505412e3b2c4c22b55707b3bae67e334f9c4ce351c559fe9d7`、`ace-semantics` (307) `9b8abe608a52dc2ba4c6242463c80f54bcac216592dec4713b5d0549bac57dbc`、`ace-lowering` (12) `55e49020b7652f5def3b4fe1723d5fe6a5c5903472ed22e7bf34d8e06d54fc9f`。
+    - Windows 预期：`ace-syntax` 180、`ace-semantics` **308**（含 `sema_boundary_split_route_hotspots_untouched`，`expected_test_set_sha256=cfdfd8ccaa2f95a7762887373a9e1d53574f6a8117e073a245db306990753a37`）、`ace-lowering` 12。
+  - 待 Windows 负责人执行（PowerShell 7，禁止跑 Linux/WSL 用例；完成后回传 `m35-win-result/1` 与原始 `results.json`）：
+    ```powershell
+    git rev-parse HEAD  # e2e93d4dae1a7d006dd486b07769ba272157f910
+    git status --porcelain
+    rustc -vV
+    Get-FileHash -Algorithm SHA256 "$P/handoff/input-manifest.json", "$P/handoff/request.json"
+    python -B scripts/fixed-tests.py ace-syntax ace-semantics ace-lowering --select-only > "$P/select.json"
+    cargo t ace-syntax ace-semantics ace-lowering --prepare-only --out "$P/win-prep"
+    if ($LASTEXITCODE -ne 0) { throw "prepare failed: $LASTEXITCODE" }
+    cargo t ace-syntax ace-semantics ace-lowering --run-prepared "$P/win-prep/prepared.json" --out "$P/win-frontend"
+    $winRc = $LASTEXITCODE
+    "$winRc" | Set-Content "$P/win-frontend.rc"
+    Get-FileHash -Algorithm SHA256 "$P/win-frontend/results.json"
+    python -B -m unittest discover -s scripts/tests -p 'test_m35_group_audit.py' -v
+    ```
+  - 脱敏 `request.json`（`sha256 = 5a65f8af87753ac64d87b2a1a64f0fc2b5979cb2eaf8c1012ccd27465f53546b`）：
+    ```json
+    {
+      "attempt": 1,
+      "expected": {
+        "config_sha256": "d7fd81e698a39e6c57a9ea58075ad8491e08a13eff0851ec574ea204a0390d10",
+        "per_group": {
+          "ace-lowering": {
+            "allow_zero_executed": false,
+            "allowed_exclusions": [
+              "performance::",
+              "linux::",
+              "tests::aavm2_t3::test_aavm2_t3_tower_milestone"
+            ],
+            "config_file": ".config/nextest-full.toml",
+            "domain": "ace",
+            "expected_test_count": 12,
+            "expected_test_set_sha256": "55e49020b7652f5def3b4fe1723d5fe6a5c5903472ed22e7bf34d8e06d54fc9f",
+            "expression": "((((all()) and not test(/(^|::)performance::/))) and not test(/(^|::)linux::/)) and not test(=tests::aavm2_t3::test_aavm2_t3_tower_milestone)",
+            "min_executed": 1,
+            "require_gate_passed": true,
+            "runner": "nextest",
+            "tools": [],
+            "workspace": "."
+          },
+          "ace-semantics": {
+            "allow_zero_executed": false,
+            "allowed_exclusions": [
+              "performance::",
+              "linux::",
+              "tests::aavm2_t3::test_aavm2_t3_tower_milestone"
+            ],
+            "config_file": ".config/nextest-full.toml",
+            "domain": "ace",
+            "expected_test_count": 308,
+            "expected_test_set_sha256": "cfdfd8ccaa2f95a7762887373a9e1d53574f6a8117e073a245db306990753a37",
+            "expression": "((((all()) and not test(/(^|::)performance::/))) and not test(/(^|::)linux::/)) and not test(=tests::aavm2_t3::test_aavm2_t3_tower_milestone)",
+            "min_executed": 1,
+            "require_gate_passed": true,
+            "runner": "nextest",
+            "tools": [],
+            "workspace": "."
+          },
+          "ace-syntax": {
+            "allow_zero_executed": false,
+            "allowed_exclusions": [
+              "performance::",
+              "linux::",
+              "tests::aavm2_t3::test_aavm2_t3_tower_milestone"
+            ],
+            "config_file": ".config/nextest-full.toml",
+            "domain": "ace",
+            "expected_test_count": 180,
+            "expected_test_set_sha256": "7864038e6ad116505412e3b2c4c22b55707b3bae67e334f9c4ce351c559fe9d7",
+            "expression": "((((all()) and not test(/(^|::)performance::/))) and not test(/(^|::)linux::/)) and not test(=tests::aavm2_t3::test_aavm2_t3_tower_milestone)",
+            "min_executed": 1,
+            "require_gate_passed": true,
+            "runner": "nextest",
+            "tools": [],
+            "workspace": "."
+          }
+        }
+      },
+      "groups": [
+        "ace-syntax",
+        "ace-semantics",
+        "ace-lowering"
+      ],
+      "inputs_sha256": "b21c73b41157fa0b5723e4c5dc649ba57ac33920105de1cc69c8814128c4008f",
+      "plan_id": "PLAN-1394",
+      "reason": "M3.5 D2 cross-host frontend/semantics/lowering verification after unlocking 53 portable semantics-store tests",
+      "repo": "auto-lang",
+      "request_id": "1394-r01",
+      "retry_of": null,
+      "revision": "e2e93d4dae1a7d006dd486b07769ba272157f910",
+      "schema": "m35-win-request/1",
+      "target": "x86_64-pc-windows-msvc"
+    }
+    ```
 
 ## 10. 待澄清事项
 
