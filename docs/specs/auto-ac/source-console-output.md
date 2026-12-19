@@ -12,7 +12,7 @@ PLAN-947 adds the 943-frozen public spelling `say(msg str)`: str-only (str or ow
 
 Reference: `../auto-av/host-import-and-console.md`. Implementation: `experimental/ace/crates/core/src/source/console.rs`, host-console descriptor, shared `experimental/ace/crates/lowering/src/hir_adapter.rs`.
 
-来源：[PLAN-863](../../plans/archive/863-av-console-host-import-and-print.md)；say 公共绑定与四端分账：[PLAN-947](../../plans/947-ace-stdlib-console-and-resource-host-contract.md)。
+来源：[PLAN-863](../../plans/archive/863-av-console-host-import-and-print.md)；say 公共绑定与四端分账：[PLAN-947](../../plans/archive/947-ace-stdlib-console-and-resource-host-contract.md)。
 
 ## ARM64 Linux direct AC console (PLAN-1391)
 
