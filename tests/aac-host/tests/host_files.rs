@@ -232,3 +232,32 @@ fn main() Str {
     // LinuxPlatformIo::proc_spawn_inner exits 127 in the child on exec failure.
     assert_eq!(String::from_utf8(result).unwrap(), "7,-11,127");
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_long_environment_records_and_argv() {
+    // The 65th byte lies inside UTF-8. The next key must remain visible.
+    let prefix = "q".repeat(64);
+    let key = format!("AAC_{prefix}");
+    let value = format!("{}路径 and spaces", "x".repeat(61));
+    let argument = format!("{prefix} 你好");
+    let src = format!(
+        r#"use std.env.set
+use std.env.get
+use std.env.remove
+use std.process.spawn5
+use std.conv.from_int
+fn main() Str {{
+    let a = set("A0", "{value}")
+    let b = set("{key}", "next")
+    let first = get("A0")
+    let second = get("{key}")
+    let c = remove("A0")
+    let d = remove("{key}")
+    let status = spawn5("/usr/bin/test", "{argument}", "!=", "{prefix}", "", 2500)
+    return first + "|" + second + "|" + from_int(status)
+}}"#
+    );
+    let bytes = lane::run_sys_case("long-linux-records", &src).unwrap();
+    assert_eq!(String::from_utf8(bytes).unwrap(), format!("{value}|next|0"));
+}

@@ -634,3 +634,48 @@ fn spark_ct_exhausts_fuel_then_recovers() {
     );
     assert!(bytes.is_empty());
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn spark_ct_cancels_a_running_worker_and_reaps_it() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let client = client();
+    let mut looping = fixture(false);
+    looping.funcs[0].blocks[0].term = Terminator::Jump { target: 0 };
+    let input = request(Mode::CompileTime, &looping, 62);
+    let abc = ace_av_core::encode_abc(&looping).unwrap().to_flat();
+    let cancel = AtomicBool::new(false);
+    // Observe only this calling thread's children, even under the Rust harness.
+    let children = std::fs::canonicalize("/proc/thread-self/children").unwrap();
+    let tool = std::fs::canonicalize(env!("CARGO_BIN_EXE_ace-aac-bridge")).unwrap();
+    std::thread::scope(|scope| {
+        let watcher = scope.spawn(|| {
+            let start = Instant::now();
+            while start.elapsed() < std::time::Duration::from_secs(1) {
+                let ids = std::fs::read_to_string(&children).unwrap();
+                for pid in ids.split_whitespace() {
+                    let child = std::path::PathBuf::from("/proc").join(pid);
+                    if std::fs::read_link(child.join("exe")).as_ref().ok() == Some(&tool) {
+                        cancel.store(true, Ordering::Release);
+                        return child;
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            panic!("did not observe the CT worker");
+        });
+        let error = client.run_cancellable(&input, &abc, &cancel).unwrap_err();
+        assert_eq!(error.kind, ace_aac_bridge::FailureKind::Cancelled);
+        assert_eq!(error.code, "bridge.cancelled");
+        assert!(!watcher.join().unwrap().exists());
+    });
+    let scalar = fixture(false);
+    let (outcome, _) = execute(&client, &request(Mode::CompileTime, &scalar, 63), &scalar);
+    assert!(matches!(
+        outcome,
+        Outcome::Value {
+            value: Value::I32(7),
+            ..
+        }
+    ));
+}
