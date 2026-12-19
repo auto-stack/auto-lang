@@ -14,6 +14,7 @@ import re
 import sys
 import tempfile
 import tomllib
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -481,7 +482,10 @@ class FixedGroups(unittest.TestCase):
             (root / 'Cargo.lock').write_text('lock\n', encoding='utf-8')
             missing_spec = Path(temp) / 'missing-stdlib-spec.json'
             bundle = Path(temp) / 'bundle'
-            with (mock.patch.object(producer, 'ROOT', root),
+            # Reach the Windows input preflight without changing os.name
+            # process-wide (pathlib must still use the host filesystem).
+            with (mock.patch.object(producer, 'os', SimpleNamespace(name='nt')),
+                  mock.patch.object(producer, 'ROOT', root),
                   mock.patch.object(producer, 'NATIVE', native),
                   mock.patch.object(producer, 'check_elf',
                                     side_effect=AssertionError('preflight must precede ELF/tool checks'))):
