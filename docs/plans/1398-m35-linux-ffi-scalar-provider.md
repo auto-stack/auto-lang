@@ -1,16 +1,16 @@
 ---
 plan_id: PLAN-1398
-status: drafting
+status: executing
 feature_name: M3.5 S4a · Linux AV 动态 FFI 的标量、浮点与双向 provider 验证
 author: [Codex]
 created_at: 2026-12-19
-updated_at: 2026-12-19
+updated_at: 2026-12-20
 plan_revision: 3
 supersedes_spec_components: [docs/specs/auto-abi/ffi-capability-gap-audit.md]
 new_spec_components: [docs/specs/auto-abi/linux-dynamic-scalar-provider.md]
 touched_goals: []
 affects: [auto-av, auto-abi, auto-test-case]
-current_step: 0
+current_step: 2
 total_steps: 10
 ---
 
@@ -110,11 +110,11 @@ cargo test --locked -p ace-av-core --lib -- --list
 ```
 
 ```bash
-cargo test --locked -p ace-av --test plan1398_dynamic_scalar -- --list
-cargo test --locked -p ace-av --test plan1398_dynamic_scalar -- --test-threads=1 --nocapture
+cargo test --locked -p ace-av --features test-toolchain --test plan1398_dynamic_scalar -- --list
+cargo test --locked -p ace-av --features test-toolchain --test plan1398_dynamic_scalar -- --test-threads=1 --nocapture
 ```
 
-S 在本机以 `cargo test --locked -p ace-av --test plan1398_dynamic_scalar --target x86_64-unknown-linux-gnu --no-run --message-format=json` 指定同一个包和测试 target 制备，取唯一测试可执行文件和匹配的夹具。OS-102 在来宾运行前比对独立摘要与依赖，直接从材料目录执行该二进制，记录 `--list` 和完整输出。Windows 的 W2 先核具名 Win64 回归，再在合适窗口运行受影响固定组。涉及 AV 时核 `cargo t ace-av`，涉及 ABI 合同或消费者时加 `ace-abi`。Spark 按 D1 复核平台适用性，已知 Windows 专属项交 W2 验，混合组逐项登记。共享语义扩大时补实际下游。禁止在 Windows 启动 Linux 用例。
+S 在本机以 `cargo test --locked -p ace-av --features test-toolchain --test plan1398_dynamic_scalar --target x86_64-unknown-linux-gnu --no-run --message-format=json` 指定同一个包和测试 target 制备，取唯一测试可执行文件和匹配的夹具。OS-102 在来宾运行前比对独立摘要与依赖，直接从材料目录执行该二进制，记录 `--list` 和完整输出。Windows 的 W2 先核具名 Win64 回归，再在合适窗口运行受影响固定组。涉及 AV 时核 `cargo t ace-av`，涉及 ABI 合同或消费者时加 `ace-abi`。Spark 按 D1 复核平台适用性，已知 Windows 专属项交 W2 验，混合组逐项登记。共享语义扩大时补实际下游。禁止在 Windows 启动 Linux 用例。
 
 ## 7. 验收标准
 
@@ -129,8 +129,8 @@ S 在本机以 `cargo test --locked -p ace-av --test plan1398_dynamic_scalar --t
 
 ## 8. 执行步骤
 
-- [ ] T-01 · work · S 读 §4 三处生产路径，S 记录 W2 要核的 Win64 对照。列目标、参数、返回、生命周期与旧测试，记录 1385 是否已采用。V-01、07，AC-01。
-- [ ] T-02 · work · S 接 T-01，可先于 1385。先造 C/Rust 参考、位权向量及安全边界负控，将旧入口交 W2。记录旧实现可区分的样本和失败阶段。V-02～05，AC-02、03。
+- [x] T-01 · work · S 读 §4 三处生产路径，S 记录 W2 要核的 Win64 对照。列目标、参数、返回、生命周期与旧测试，记录 1385 是否已采用。V-01、07，AC-01。
+- [x] T-02 · work · S 接 T-01，可先于 1385。先造 C/Rust 参考、位权向量及安全边界负控，将旧入口交 W2。记录旧实现可区分的样本和失败阶段。V-02～05，AC-02、03。
 - [ ] T-03 · work · S 接 T-02 和 1385 采用版本。核依赖方向，补目标选择、provider 身份和装载前拒绝，保留 fixture 与产品边界。V-01、06，AC-01。
 - [ ] T-04 · work · S 接 T-03，在 av-core 完成类型与返回分类和调用，复查同步路径及共享调用点，先过混合、溢出与符号位测试。V-02～04，AC-02。
 - [ ] T-05 · work · S 接 T-04，按 §5.3 注册真实受检链路与双向夹具，验部分失败、关停和二次载入。V-05、06，AC-03、04。
@@ -147,6 +147,18 @@ S 在本机以 `cargo test --locked -p ace-av --test plan1398_dynamic_scalar --t
 2026-12-19 · stage: new · PLAN-1398 r2 · outcome: pass · next: work（按 §8 首个未完成项继续）。用户批准集中验收。Win64 混合参数、DLL 和 ABI 属提前验证范围，W2 可从首个样本实测。T-07 核移交。S 必须分别通过 AAPCS64 和 SysV，不能代签 Win64。 此修订取代旧记录中等待普通 Windows 回执的条件，原有实测、首败和回执请求保留，不代勾任何步骤。合入前在此记录来源提交、影响面、检查名、目标、独立预期、回退及接收计划 [W2 · 1400](1400-m35-windows-native-abi-acceptance.md)。
 
 2026-12-19 · stage: new · PLAN-1398 r3 · outcome: pass · next: work / T-01。按用户批准的 M3.5 路线 r16 修订。AAPCS64 实跑和 x64 可重建输入归 Spark，Win64 归 W2，SysV 实际验收交 OS-102 V-09。 保留原状态、已验范围与历史记录。此处只评审计划，不计产品实测。
+
+### work · r3 · T-01 · V-01/07 · AC-01
+
+2026-12-19 在主线 6fa63e219dfdfcbc88a9a9011cb82c95f01eddeb 开工，用户分派专树 ~/.codex/worktrees/lang-1398/auto-lang，plan-1398-dev，同组 auto-down 48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9，材料 plan-artifacts/plan-1398/auto-lang 已登记。Cargo.lock SHA-256 f5eecabe5c8764389f3123f00075d90bfb179ea9ad05818eb841aaf3ba2024c1。DMI NVIDIA_DGX_Spark，Ubuntu 24.04.3 aarch64，Rust 1.100.1。已含 1385 d17883873、59dc7469a，复用 TargetDesc 的 triple、external_c_abi、elf_machine 作开发依赖对照。相对 e1c64876b4 与 2a482ac02，AV 新增静态跨目标准备、对象校验和异步生命周期修复（前者另有 1383 测试差），动态 mask 没变。Native 发射归 1391。
+
+锁定 cargo tree --locked -p ace-av-core -e features 及 python3 -B scripts/fixed-tests.py ace-av ace-abi --select-only exit 0。core 仅依赖下层合同，锁内无 libffi。cargo test --locked -p ace-av-core --lib -- --list 冷建含发现 17.365s，134 项，9 个原警告。W2 早验在原生 Windows 复跑 foreign_exec::tests::{ffi_1b_wide_scalars_win64_fp_gp_neg_zero_void_and_invalid_char,dynamic_multiarg_dispatch_handles_zero_two_str_and_stack_spill}，核 1303/1304 及后续 V-01～06，保留 Win64 四位置和原诊断。OS-102 V-09 仅收 GNU x64。未签收。
+
+run_foreign_chain_primed 经 load_provider、compile_foreign_program、execute_foreign_program，SlotArg → DynamicArg，lookup 核资源哈希和准入。16 逻辑项，View 双字、out、异步追加 3 字等另受 16 物理字限制。同步返回 GP/F32/F64/Void，异步提交只收 GP。C 成功路径原无 lease，Rust 持有至表及关联工作释放。原 Linux 只承认 x64，Rust 导入、C 头、manual.target/callconv 与进程须共同校验；不动静态 load_provider_for_native。
+
+### T-02 · V-02～05 · AC-02/03 · W2 早验
+
+2026-12-20 实施树 2e5757029。新 target 需要显式准备，用现有 --features test-toolchain 隔离，避免普通 --tests 在没有 provider 时误跑或自动编译。cargo build --locked -p ace-av --example prepare_1398（dev 冷 37.093s，UI-277 PID 3255489 占用累计等约 135s），target/debug/examples/prepare_1398 <新目录> aarch64-unknown-linux-gnu（0.439s）。fixture.json 562c1128415032f6d0addbf4c9851267bddb13092955c1bcee7d9624ebca4827。独立 out/from_c 及 from_rust 各 exit 0（0.002/0.001s），146.25/151.25/153.25，FP9=285，16 字=1496，FP 满后 GP=506，7 项原始位一致。objdump -d out/from_c 在 bl r_mix_v1 前见 x0/s0/w1/d1/s2/x2/d3，栈减 0x90。首败 cargo test --locked -p ace-av-core --lib ffi_1b_wide_scalars_win64_fp_gp_neg_zero_void_and_invalid_char 为 10375000578.75，期望 9294967312.75（101，0.119s）。AV_SCALAR_FIXTURES 指准备目录，§6 加上述 feature，发现 5（冷编和发现 65.064s），执行 0.179s 仅 typed_consumers 通过，余 4 首败 foreign.manifest，原 C 头仅收 x86_64-unknown-linux-gnu，未过门不推断原 AV 数值。W2 用 MSVC x64 开发环境改目标为 x86_64-pc-windows-msvc，取同源 .exe/.dll，按 T-01 及此向量核 Win64，最终版本见 T-07。
 
 ## 10. 待澄清事项
 
