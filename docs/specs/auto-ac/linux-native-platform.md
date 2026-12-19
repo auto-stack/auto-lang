@@ -136,7 +136,7 @@
 > 本节交付的是**目标准入、身份与通路保护**：两个已交付目标逐字段不变，第三个目标可识别、可区分，并在每一级尚未交付的能力处具名拒绝。真实 AArch64 对象（S3b / PLAN-1390）、启动与链接（S3c / PLAN-1391）和运行库（S3d）不在本节范围。
 
 - **显式描述**：[mn_target.rs](../../../crates/native/src/mn_target.rs) 的 `TargetDesc` 是直接 AC 的受检目标描述，只有两个构造入口——`TargetDesc::parse`（受检四段 `arch-vendor-os-env`）与 `TargetDesc::for_target`（旧目标的精确映射）。没有 `Default`、宿主构造或环境读取。`""`、`host`、`default`、`native`、`local`、截断的三元组、未知 CPU，以及已知 CPU 配未受检的 OS/环境（如 `x86_64-unknown-linux-musl`、`aarch64-pc-windows-msvc`、`aarch64-unknown-linux-gnu.2.42`）一律按原因拒绝（`mn.unsupported.target`），不补任何默认值。
-- **`MnOsTarget` 保持封闭两值**：`sched.rs`、`collections_lower.rs` 的 `== LinuxGnu` 分支与 `is_elf()`（全仓零调用）会让多余成员落入 Windows 臂，所以第三目标不进入该枚举；`TargetDesc::legacy()` 只对两个已交付目标返回 `Some`。
+- **`MnOsTarget` 保持封闭两值**：`sched.rs`、`collections_lower.rs` 的 `== LinuxGnu` 分支与 `is_elf()`（产品代码零调用）会让多余成员落入 Windows 臂，所以第三目标不进入该枚举；`TargetDesc::legacy()` 只对两个已交付目标返回 `Some`。
 - **三目标身份**（任何一轴都不共享）：
 
 | `TargetDesc` | triple | 私有 ABI（`abi_tag`） | 外部 C ABI | 运行时标签 | 对象 / 机器 | Cranelift 特性 |
