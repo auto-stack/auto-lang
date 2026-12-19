@@ -331,6 +331,8 @@ base03、pilot03、stdlib03 分别 17、28、26 条命令均为 0。pilot 六格
 
 **stage: work · outcome: blocked · next: H2。** 首次自动审批拒绝由 Windows 向 Spark 发送未公开 Git 增量和计划文件，原动作未重试。两端后来已有共同基面，已用本地引用消除该次发件的需要。已询问本案三机私有材料交接授权，尚待答复。W 尚未接收本案实施提交，S 本地封包不代表 W 收件。下一步核准范围内由 W 接收 freeze03，验包、同版重建并在 W 执行 ace-native、ace-av，S 主持 Aunix 双包实跑。只有架构探针和解释器环境已在 Aunix 核实，尚未在那里执行本案的实际 Hello、REPL、集成、语言、标准库或回退。T-03/04 制备代码已提交，缺目标实跑与同版验收，暂不勾选。未进入 T-06/07 全批和 T-11/12，不作推荐切换，不清在途材料和验证树。
 
+**2026-12-19 · H2 前外部验包演练。** 复核 W 仍未取得 619b02003，S 的工作树、freeze03.bundle 和两份输入摘要未变，Aunix 仍是同一系统代际，本案来宾目录仅 probe01。S 在材料区 `spark/admission03` 以 `python3 -I -B precheck.py <绝对包路径> <revision> <2|3|4> <manifest SHA> <suite SHA> <lock SHA> <ld SHA> <W|S>` 只做数据检查，不加载包内模块。预检脚本 SHA-256 `3eabed554178c4e493cade6ff5b7ea473b240be00a99911f25d9b257b8a60ace`。四份包按上表复算 109 个文件一致。base03、providers03、stdlib03、pilot03 分别用时 0.234217、0.405255、0.252563、0.310134s。错提交、错清单摘要、错 suite 摘要、多出未声明文件、截短 suite、截短 hello-ac.elf、截短 av-worker 七次均 exit 2，用时分别 0.027803、0.015595、0.016812、0.103113、0.100743、0.256976、0.237925s。恢复副本与复核正本均 exit 0，用时 0.281158、0.295678s。run.jsonl SHA-256 `0a9a7a2e462371ee368855824f5d2a43f96cf4e7c7b577e0ccedbfe6476c2bb6`。此为 S 单机控制，不计 Aunix 正式接收、业务实跑或 W 回退。未重试被拒绝的私有文件传输。
+
 ## 10. 待澄清事项
 
 | 情况 | 处理人与解除条件 |
