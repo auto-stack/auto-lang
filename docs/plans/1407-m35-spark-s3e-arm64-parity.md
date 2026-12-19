@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1407
-status: executing               # drafting → executing → execution_done → reviewed → archived
+status: execution_done               # drafting → executing → execution_done → reviewed → archived
 feature_name: m35-spark-s3e-arm64-parity
 author: [Codex]
 plan_revision: 1
@@ -13,7 +13,7 @@ new_spec_components: []
 touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
 
 affects: [auto-test-case/ace-linux-suite]                   # 受影响的 specs 路径，如 [auto-lang/vm]
-current_step: 1
+current_step: 5
 total_steps: 7
 ---
 
@@ -95,10 +95,10 @@ python3 -B scripts/spark_b10.py "$P/hello" --manifest-sha256 "$H" --out "$P/b10"
 ## 8. 执行步骤
 
 - [x] T-01 work · 独立，scripts/ace_linux_inputs.py 与两树 inventory，V1/AC-01。
-- [ ] T-02 work · 接 T-01，crates/native/examples/ace-linux-ac-lang.rs 与 scripts/spark_parity.py（新），V2/AC-02。
-- [ ] T-03 work · 接 T-01，crates/av/examples/ace-linux-stdlib-prep.rs 与 spark_runtime_1404，V3/AC-03。
-- [ ] T-04 work · 接 T-02 pilot，crates/native/examples/ace-linux-hello.rs、scripts/spark_parity.py，V4/AC-04。
-- [ ] T-05 work · 接前四项，核修复、重验、§9 交接与 SD-01，AC-01～04。
+- [x] T-02 work · 接 T-01，crates/native/examples/ace-linux-ac-lang.rs 与 scripts/spark_parity.py（新），V2/AC-02。
+- [x] T-03 work · 接 T-01，crates/av/examples/ace-linux-stdlib-prep.rs 与 spark_runtime_1404，V3/AC-03。
+- [x] T-04 work · 接 T-02 pilot，crates/native/examples/ace-linux-hello.rs、scripts/spark_parity.py，V4/AC-04。
+- [x] T-05 work · 接前四项，核修复、重验、§9 交接与 SD-01，AC-01～04。
 - [ ] T-06 review · 冻结提交逐条复审，复核 SD、遗漏与债务，AC-01～04。
 - [ ] T-07 merge · 复审通过后核冻结并集、采用、归档及清理，AC-05。
 
@@ -118,6 +118,57 @@ stage: new · PLAN-1407 r1 · outcome: pass · next: work。以本次合同提�
 - V3 stdlib 12/12（18.564s，结果 5868e9f4…d833），重用 1397 既有五例，AV 与 A2R 的 conv 1111511、math 0、text 内核 83343165 后返回 0，三端文件失败保旧、替换为 new 后重读并清理，三端 HTTP 各收到一次 GET / HTTP/1.1、200 OK、hello。AC 前三个未声明，A2Py 5 属本案外。制备 9.9556s + Rust 0.2126/0.1876/0.2104/0.3804/0.6973s，运行 AV 0.2642/0.1022/0.1410/2.3399/3.1249s，A2R 0.0012/0.0012/0.0018/0.0024/0.0237s，AC 0.0019/0.0049s。发现与清理未单计。
 - 1093 显式 C provider 尝试 5.245s，manual.validate 首拒，旧示例 expect 导致进程 101，整批未执行。bbbcb65a1 改为显式退出 2、每个 provider 的失败分列，并继续独立行。重编示例 4.493s，移除旧未使用导入。本机全语料基线 bbbcb65a1132f7a4848a62e6ea0ee98018ac2e7b，锁 940cb44c20a24f98b12b87740ff816140cd76f5d8412f83e4f9ada378ab88d05，套件 939069704eed636a827215f41f16c573c8f8ffbad6deca5a2764b5f7eccc66cc，inputs f0a5d944abc017ccf90992ca4cb2bc1678acf4a8f5065a8da774a7a362c878c4。
 
+### V2 全量 · bbbcb65a1
+
+- 02:48:24～02:55:55，§6 language 返回 1，451.220s，2174 唯一声明 = 1979 PASS + 80 FAIL + 115 SKIP。auto-case 发现 4.205s，provider 制备约 6.92s。AV 工作者墙钟合计 65.408s，AC 制备/目标 165.222/0.455s，A2R 发射编译/目标 204.296/0.907s，清理计入逐项总时间未独立计。最慢旧样本 av.parity.1124.json-csv-packages 的 AC 3.146847s。三端同有 RUN 的 632 例中 629 三端通过，差 1093 Rust 三例。
+- AV 启动 worker 751，499 成功、151 预期诊断、31 预期陷阱、70 非预期准入拒绝。2 个 C provider 未制备。AC 492 成品运行，含成功 467 与运行负例 25，generic 179、collections 251、closures 39、sched 23。另 139 预期制备诊断，5 外部拒绝。13 项完整值与 OS 状态不同（1080 pipe-neighbor-binop 603/91）。A2R 530 成品运行，含成功 524 与运行负例 6，另 129 前端及 8 后端预期诊断，3 外部拒绝。工程 AV/AC/A2R 为 43/27/34，其中多文件 30/24/29，包能力 15/5/7。
+- 每格 PASS/FAIL/SKIP。缺声明不补格。AC SKIP 原因 AC-SCOPE-PYTHON 67、D-1144-01 36、D-1144-C1 12。历史 1377 的 x64 结果不搬用。
+
+| 模块 | AV | AC-direct | A2R |
+|---|---|---|---|
+| 01_controls | 19/0/0 | 19/0/0 | 19/0/0 |
+| 02_basics | 24/0/0 | 24/0/0 | 24/0/0 |
+| 03_numbers | 33/0/0 | 32/0/1 | 33/0/0 |
+| 04_text | 5/0/0 | 5/0/0 | 5/0/0 |
+| 05_calls | 30/0/0 | 30/0/0 | 30/0/0 |
+| 06_functions | 34/0/0 | 34/0/0 | 34/0/0 |
+| 07_collections | 63/0/0 | 63/0/0 | 63/0/0 |
+| 08_types | 43/0/0 | 43/0/0 | 43/0/0 |
+| 09_patterns | 15/0/0 | 15/0/0 | 15/0/0 |
+| 10_dynamic | 42/0/0 | 38/0/4 | 42/0/0 |
+| 11_modules | 23/0/0 | 10/0/13 | 14/0/0 |
+| 12_ownership | 64/0/0 | 63/0/1 | 63/0/0 |
+| 13_errors | 25/0/0 | 25/0/0 | 25/0/0 |
+| 14_generators | 29/0/0 | 28/0/1 | 29/0/0 |
+| 15_generics | 120/0/0 | 118/0/2 | 120/0/0 |
+| 16_comptime | 26/0/0 | 25/0/1 | 26/0/0 |
+| 17_async | 47/0/0 | 26/0/21 | 45/0/0 |
+| 18_metadata | 20/0/0 | 16/0/2 | 18/0/0 |
+| 19_ffi | 0/5/0 | 0/5/0 | 0/3/0 |
+| 20_script | 3/67/0 | 3/0/67 | 3/0/0 |
+| 21_composition | 4/0/0 | 2/0/2 | 4/0/0 |
+| 22_domain | 1/0/0 | 1/0/0 | 1/0/0 |
+| 23_stdlib | 11/0/0 | 11/0/0 | 11/0/0 |
+
+- 独立重算 2.622s。按 index 从新建 inventory 核每行 declaration、源及 oracle 摘要、状态、成功业务值、ELF SHA/机器、AC 目标/nonce 和 530 份 A2R manifest 共 1590 个源文件。工具锁及内容匹配，host.json SHA 262f9e729d43410e0a54be8346808dbfca71c51c3cadf53e94c1991a737afca0。results.jsonl SHA 6322ae8204675e4c245a6cd64820dbafbbb9fdc0b8a4a5e0305ca3140fc3994b。按原始行序，ace_linux_inputs.digest 对 [case,check,result] 列表为 c644761513600fc45c91933d0ee15b8e267d8a2bde16a86a6231b68f79a4d331，对失败 [case,check] 列表为 cfcde39b884cb7bd8eff5de80897b6ce30f8a17c7318a875636f1d1ea799dd20。
+- **反例与边界**。以 §6 language 追加 --case av.parity.1093.rust-length-not-strlen、--case av.parity.1093.explicit-c-library、--case py.float-args.1129.torch-lr-computed 可最小复现。80 失败恰为三端所有 RUN 且有 foreign 绑定的键。AV py 67 与 f0_text 3 实际 foreign.manifest，C parity1093_c 两条在制备 manual.validate 因 foreign.abi 被拒。A2R 三条 f0_text 在 load_prepared_foreign 选冻结 Win64 F0 目标时拒 ARM。AC 5 条均 mn.foreign.target。含 AV/AC/A2R 16/2/1 条预期报错也因阶段或错误码不符判 FAIL。新增借用视图、帧和外部静态链接需 ABI owner 另立合同，不旁路准入。D-1405-01 仍开。
+
+### V4 · 1378 ARM 扩展
+
+- [✅ 已完成] T-04 · bbbcb65a1。本机 Ubuntu 24.04.3 Linux 6.11.0-1014-nvidia AArch64，GB10 20 逻辑 CPU，127606636 KiB，rustc 1.100.1，binutils 2.42，无清缓存和 CPU 固定。早前 ToDesk_Session 占约四核，02:53:37 起确认已退出，未停止任何进程。语料跑完 02:55:55，核完结果后才启动 B10。02:56:23～29 进程复核无其他编译/测试/重载，mpstat 前后 99.32/98.17% idle，load 1.80/4.34/6.66 → 1.66/4.27/6.62。仅有低占用后台服务。AutoTerm 编译在其后约 02:56:39 开始。满足原独占窗口，未把竞争测量计入。
+- 成本从已备三库和已有 target 起算。/usr/bin/time 仅在单独 RSS 腿使用。制备外墙钟 21.199s，rustc -Vv 0.015s，cargo build --locked -p ace-native --example ace-linux-hello 17.062s，§6 静态 runner cargo rustc 0.102s，cargo build --locked -p ace-a2x-worker --bin a2x-worker 3.206s，spark_b10.py 制备 0.812s（内部 0.756808s），外层差 0.002s。末项内 AV wire 与 AC 生成链接共享 0.154117s，A2R 发射 0.071965s，rustc 0.344625s，其余 0.241293s 含解释器、复制与核验。单独构建的 a2x-worker SHA a2373441…ef6d 与语言联合制备 a1aeaeef…6446 分列，Hello 工具 f3103faf…6259。生成 manifest aa6912a2…69af，复算 main.rs、generated.rs、a2x_runtime.rs 与来源一致。
+- 46 B 源 b29d31de…2721，manifest SHA d8cb3e540a5b728b4d3fec04175a351c4800cee0ce6f7c9e3b04fac49bb9e9ff。运行闭包按路径和内容均 5 件 30,969,822 B，ABC 305、owner 5、AV runner 25,513,136、AC 2,528、A2R 5,453,848 B，加制备源清单 6 件 30,969,868 B。三件 readelf 均 EM183 无 INTERP/NEEDED，AC EXEC，AV/A2R 静态 PIE 有调试信息。没有 A2C、GUI、发行包、x86 计量。
+- 六次副本反控合计 0.668s。错外部摘要、改 revision 重绑、改 host 重绑、用 A2R 替 AC、不重绑改源、改 AC e_machine=62 后重绑（秒 0.077162/0.102393/0.114866/0.114227/0.116747/0.108953），全部退出 2 且未建输出，原件再验成功。V2 重绑 17/43 实际业务失败见上。
+- 原件先三端正控，首样与热样计时 18、另测 RSS 18，逐次核退出 0、14 B Hello, world! 加 LF、stderr 空、AV guest success 和 0，命令总计 0.169s。samples.jsonl SHA 46fa4430782d8def4352774140cf9bbf851d38181b937eb3ffbf51f14abfc2f3。热样次序 ABC/BCA/CAB/ABC/BCA（A=AV、B=AC、C=A2R）。下表为首样再五热，时间单位 ns。
+
+| 后端 | 首输出 | 双流收完及回收 | GNU time %M KiB |
+|---|---|---|---|
+| AV | 680704,552657,561248,553392,552768,547728 | 961840,815777,815728,808288,802480,791632 | 6 次均 4740 |
+| AC | 177360,153312,101920,113488,114672,103472 | 206880,184768,124800,139024,138928,128928 | 6 次均 192 |
+| A2R | 405264,231536,181872,204353,205921,227872 | 461280,291824,238192,262849,259457,279792 | 6 次均 772 |
+
+热中位及范围 ns，AV 552768 [547728,561248] / 808288 [791632,815777]，AC 113488 [101920,153312] / 138928 [124800,184768]，A2R 205921 [181872,231536] / 262849 [238192,291824]。只比较本机同源小样，不扩展到 S5c 或 D7。
+
 ### 里程碑双端交接 · M3.5 · auto-lang / PLAN-1407 r1 · AC-01～04
 
 本机非图形。来源 bbbcb65a1132f7a4848a62e6ea0ee98018ac2e7b，基线 1f2402e63，依赖 auto-down 48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9。输入和锁见上，采用待合入。各端重建，不能复用本地二进制。失败保留该端上一已验工具和数据，再实跑旧入口，按源、工具、目标、ABI 和结果逐项复核。
@@ -131,6 +182,13 @@ stage: new · PLAN-1407 r1 · outcome: pass · next: work。以本次合同提�
 | V4 / W2 与 OS-102 各自复核 | Windows-native 与 Aunix-x64-CLI 分机 | 只在本机核原 Hello、原始双流、guest 与 1078/1085。新 B10 只扩 Spark 栏，旧 1378 x86 独立保留，跨机错配拒绝。回退至原 1378 同源入口 | 未替签任何 x64 成本 |
 
 未动 GUI、发行选择、工具链默认、D-1405-01、M7。所改 ACE Linux 示例和 Python 探针不参与产品安装。W3a/b 现场与 S5c/D7 另案。
+
+### Work 交接
+
+- [✅ 已完成] T-02 · 逐项重建、V2 和反控见上。交付是按适用范围实测和保留缺口。80 个原始失败与 115 个跳过均未签 PASS。没有修改 ABI、前端或期望。新入口是显式编译集成工具，语料与五个标准库样本均沿用，不加入日常测试。新增反控耗时见 V2/V4。
+- [✅ 已完成] T-03 · V3 另核 1391/1404。02:56:40 见 AutoTerm 4170373 等待 10s，空窗后按 1404 §6 as 两观察器并设输出目录。cargo test --locked -p ace-native --test spark_runtime_1404 --test spark_elf_1391 依次 --no-run、-- --list、-- --include-ignored --test-threads=1。制备 52.445s、发现 0.139s、执行 5.947s。22/22，含嵌套重放一次不重计。错机器/库、缺符号、回退、页与系统 I/O、调度和清理均通过。另 cargo build --locked -p ace-av --features test-toolchain --example prepare_1398 后运行 prepare_1398 "$AV_SCALAR_FIXTURES" aarch64-unknown-linux-gnu（11.591+0.440s），同包同 feature 的 --test plan1398_dynamic_scalar 制备 17.963s、发现 0.118s、串行执行 0.350s，7/7，含受检 Auto 源和动态库拒绝/重开，证明已支持标量路径正常。以上均未单独量清理。
+- [✅ 已完成] T-05 · a6eff6e1d658bd35cfcc9364c6e2d714fdb91001 仅追加 SD-01 和 D-1407-01/02，代码同 bbbcb65a1。复验 stdlib 12/12（13.466s），controls 6 组（7.224s），pilot 6/6（6.018s），未加 --aarch64 时 C/Rust 制备仍为旧目标，Hello 生成 EM62 不运行（合计 0.162s）。脚本 46/46（0.804s），四个 Rust 示例 rustfmt --check 0.020s，git diff --check 干净。未改依赖中的既存编译警告保留，变更示例无新增警告。
+- stage: work · PLAN-1407 r1 · outcome: pass（调查合同，保留外部失败）· plan-1407-dev @ a6eff6e1d，§3 专树与 §9 来源。next: review T-06，冻结代码。T-07 复核采用、固定组、归档及清理。普通案不要求 x64 实机签收。
 
 ## 10. 待澄清事项
 
