@@ -511,7 +511,7 @@ pub fn emit_console_shim_elf() -> Result<Vec<u8>, MnError> {
     emit_console_shim_elf_for(TargetDesc::LINUX_X86_64)
 }
 
-fn emit_console_shim_elf_for(target: TargetDesc) -> Result<Vec<u8>, MnError> {
+pub(crate) fn emit_console_shim_elf_for(target: TargetDesc) -> Result<Vec<u8>, MnError> {
     let isa = emit::make_isa_for_target(target)?;
     let builder = ObjectBuilder::new(isa, "mn-console-shim-elf", default_libcall_names())
         .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
@@ -792,17 +792,6 @@ pub fn console_native_build_elf_for_target(
         })
     });
     if target == TargetDesc::LINUX_AARCH64 {
-        if has_platform || has_text_ops {
-            let dependency = if has_platform {
-                "mn-platform-shim-elf"
-            } else {
-                "ACE_LINUX_TEXT_OBJECT"
-            };
-            return Err(MnError::Unsupported(
-                "target",
-                format!("{}: {dependency} is unavailable until S3d", target.triple()),
-            ));
-        }
         if !mir.sig_of(entry_unit.sig).is_some_and(|sig| {
             sig.params.is_empty()
                 && (unit_result
@@ -835,12 +824,17 @@ pub fn console_native_build_elf_for_target(
     if has_platform {
         objects.push(ObjectInput {
             name: "mn-platform-shim-elf".into(),
-            bytes: crate::platform_io_linux::emit_platform_shim_elf()?,
+            bytes: crate::platform_io_linux::emit_platform_shim_elf_for(target, false)?,
         });
     }
     let wrapper = emit_console_wrapper_elf_for(target, &entry_symbol, unit_result)?;
     if target == TargetDesc::LINUX_AARCH64 {
-        return link_driver::link_aarch64_elf(&objects, &wrapper, workdir);
+        return link_driver::link_arm(
+            &objects,
+            &wrapper,
+            workdir,
+            link_driver::ArmRuntime::Console,
+        );
     }
     let support_libs = if has_text_ops {
         vec![text_runtime_lib_musl()?]
@@ -1362,7 +1356,18 @@ pub fn emit_lang_error_shim_coff(tls_cell: bool, nonce: u64) -> Result<Vec<u8>, 
 /// Writes stderr through `mn_syscall3(SYS_WRITE, 2, ptr, len)` and exits via
 /// `mn_exit(73)` with zero libc imports.
 pub fn emit_lang_error_shim_elf(tls_cell: bool, nonce: u64) -> Result<Vec<u8>, MnError> {
-    let isa = emit::make_isa_for(crate::mn_target::MnOsTarget::LinuxGnu)?;
+    emit_lang_error_shim_elf_for(TargetDesc::LINUX_X86_64, tls_cell, nonce)
+}
+
+pub(crate) fn emit_lang_error_shim_elf_for(
+    target: TargetDesc,
+    tls_cell: bool,
+    nonce: u64,
+) -> Result<Vec<u8>, MnError> {
+    let isa = emit::make_isa_for_target(target)?;
+    let sys = target
+        .linux_syscalls()
+        .ok_or_else(|| MnError::Unsupported("target", target.triple().into()))?;
     let builder = ObjectBuilder::new(isa, "mn-lang-error-shim-elf", default_libcall_names())
         .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
     let mut om = ObjectModule::new(builder);
@@ -1442,9 +1447,7 @@ pub fn emit_lang_error_shim_elf(tls_cell: bool, nonce: u64) -> Result<Vec<u8>, M
                             fb: &mut FunctionBuilder,
                             ptr: cranelift_codegen::ir::Value,
                             len_i32: cranelift_codegen::ir::Value| {
-        let nr = fb
-            .ins()
-            .iconst(T_I64, ace_av_core::platform_io::linux_sysno::WRITE as i64);
+        let nr = fb.ins().iconst(T_I64, sys.write as i64);
         let fd = fb.ins().iconst(T_I64, 2);
         let len64 = fb.ins().uextend(T_I64, len_i32);
         let r = om.declare_func_in_func(sc3, fb.func);
@@ -1475,6 +1478,7 @@ pub fn emit_lang_error_shim_elf(tls_cell: bool, nonce: u64) -> Result<Vec<u8>, M
             fb.seal_all_blocks();
             fb.finalize();
         }
+        emit::prepare_elf_data(target, &mut ctx);
         om.define_function(cell, &mut ctx).map_err(backend)?;
         if let Some(record) = record {
             let mut init = cranelift_module::DataDescription::new();
@@ -1502,6 +1506,7 @@ pub fn emit_lang_error_shim_elf(tls_cell: bool, nonce: u64) -> Result<Vec<u8>, M
             fb.seal_all_blocks();
             fb.finalize();
         }
+        emit::prepare_elf_data(target, &mut ctx);
         om.define_function(pending, &mut ctx).map_err(backend)?;
     }
     {
@@ -1558,6 +1563,7 @@ pub fn emit_lang_error_shim_elf(tls_cell: bool, nonce: u64) -> Result<Vec<u8>, M
             fb.seal_all_blocks();
             fb.finalize();
         }
+        emit::prepare_elf_data(target, &mut ctx);
         om.define_function(print, &mut ctx).map_err(backend)?;
     }
     {
@@ -1576,6 +1582,7 @@ pub fn emit_lang_error_shim_elf(tls_cell: bool, nonce: u64) -> Result<Vec<u8>, M
             fb.seal_all_blocks();
             fb.finalize();
         }
+        emit::prepare_elf_data(target, &mut ctx);
         om.define_function(trailer_func, &mut ctx)
             .map_err(backend)?;
     }
@@ -1611,6 +1618,7 @@ pub fn emit_lang_error_shim_elf(tls_cell: bool, nonce: u64) -> Result<Vec<u8>, M
             fb.seal_all_blocks();
             fb.finalize();
         }
+        emit::prepare_elf_data(target, &mut ctx);
         om.define_function(report, &mut ctx).map_err(backend)?;
     }
     let product = om.finish();

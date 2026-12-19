@@ -9017,9 +9017,19 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         let mut thunk_sig = Signature::new(self.conv);
         thunk_sig.params.push(AbiParam::new(types::I64));
         thunk_sig.returns.push(AbiParam::new(types::I32));
+        // The thunk is reached only by address inside this unit. Preserve
+        // the single exported function invariant of ARM unit admission.
+        let linkage = if matches!(
+            self.om.isa().triple().architecture,
+            target_lexicon::Architecture::Aarch64(_)
+        ) {
+            Linkage::Local
+        } else {
+            Linkage::Export
+        };
         let thunk_id = self
             .om
-            .declare_function(&thunk_sym, Linkage::Export, &thunk_sig)
+            .declare_function(&thunk_sym, linkage, &thunk_sig)
             .map_err(|e| format!("declare scheduler thunk `{thunk_sym}`: {e}"))?;
         let mut ctx = self.om.make_context();
         ctx.func.signature = thunk_sig;

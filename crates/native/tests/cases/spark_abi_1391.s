@@ -39,6 +39,13 @@ ac_start:
     mov x29, sp
     ldr x19, =mn_pagesz
     ldr x20, [x19]
+    mov x0, #6
+    bl getauxval
+    cmp x0, x20
+    b.ne failed
+    mov x0, #65535
+    bl getauxval
+    cbnz x0, failed
     mov x0, #64
     mov x1, #1
     mov x2, x19

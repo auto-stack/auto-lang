@@ -290,7 +290,7 @@ fn plan1385_v02_aarch64_is_identified_and_distinct() {
     assert_eq!(arm.legacy(), None);
     assert_eq!(arm.level(TargetStage::Objects), TargetLevel::Delivered);
     assert_eq!(arm.level(TargetStage::Executable), TargetLevel::Delivered);
-    assert_eq!(arm.level(TargetStage::Runtime), TargetLevel::IdentifiedOnly);
+    assert_eq!(arm.level(TargetStage::Runtime), TargetLevel::Delivered);
     // Every pair of admitted targets differs in identity and CPU/format.
     for pair in [
         (TargetDesc::WINDOWS_X86_64, TargetDesc::LINUX_X86_64),
@@ -319,22 +319,12 @@ fn plan1385_v02_aarch64_is_identified_and_distinct() {
 }
 
 #[test]
-fn plan1385_v02_undelivered_stages_are_refused_by_triple_and_stage() {
+fn plan1385_v02_arm_runtime_stage_is_now_delivered() {
     let arm = TargetDesc::LINUX_AARCH64;
     arm.require(TargetStage::Objects).expect("object stage");
     arm.require(TargetStage::Executable)
         .expect("executable stage");
-    {
-        let stage = TargetStage::Runtime;
-        let (what, route) = stage.handoff();
-        let err = arm.require(stage).unwrap_err();
-        assert!(
-            matches!(&err, crate::MnError::Unsupported("target", m)
-                if m.contains(arm.triple()) && m.contains(what) && m.contains(route)),
-            "{err:?}"
-        );
-        assert_eq!(err.code(), "mn.unsupported.target");
-    }
+    arm.require(TargetStage::Runtime).expect("runtime stage");
 }
 
 #[test]
@@ -465,23 +455,11 @@ fn plan1385_v02_arm_stubs_are_distinct_from_legacy_support() {
         stubs,
         crate::linux_support::emit_linux_support_object().unwrap()
     );
-    // The console door still rejects x86 platform shims before staging.
-    let mir =
-        crate::console::console_compile(include_str!("../tests/cases/elf03_twin.at"), "d_main")
-            .expect("compile");
-    let dir = temp_dir("arm-console-door");
-    let err =
-        crate::console::console_native_build_elf_for_target(arm, &mir, "d_main", &dir).unwrap_err();
-    assert!(
-        matches!(&err, crate::MnError::Unsupported("target", m) if m.contains(arm.triple())),
-        "{err:?}"
-    );
-    assert_eq!(
-        std::fs::read_dir(&dir).expect("workdir").count(),
-        0,
-        "nothing staged"
-    );
-    std::fs::remove_dir_all(dir).expect("cleanup");
+    if arm.isa_backend_compiled_in() {
+        let shim = crate::platform_io_linux::emit_platform_shim_elf_for(arm, false).unwrap();
+        ace_av::elf_admission::check_elf_unit(&shim, 183, None).unwrap();
+        assert!(ace_av::elf_admission::check_elf_unit(&shim, 62, None).is_err());
+    }
 }
 
 #[test]
@@ -491,8 +469,7 @@ fn plan1385_v02_linux_build_doors_refuse_aarch64_without_outputs() {
         LinuxAcBuildOutcome,
     };
     let arm = TargetDesc::LINUX_AARCH64;
-    // The x86-64 Linux runtime offered to an AArch64 request: refused by the
-    // target first, before the library is even opened.
+    // Missing prepared runtimes still fail before compiling the module.
     let dir = temp_dir("arm-build-doors");
     let out = dir.join("out.elf");
     write(&out, b"previous-good-product");
@@ -517,8 +494,8 @@ fn plan1385_v02_linux_build_doors_refuse_aarch64_without_outputs() {
     let LinuxAcBuildOutcome::Error { code, message } = outcome else {
         panic!("expected Error, got {outcome:?}")
     };
-    assert_eq!(code, "mn.unsupported.target");
-    assert!(message.contains(arm.triple()), "{message}");
+    assert_eq!(code, "mn.infra");
+    assert!(message.contains("PREPARATION_REQUIRED"), "{message}");
     let mut files = std::collections::BTreeMap::new();
     files.insert("mn.at".to_string(), SRC.to_string());
     let outcome = build_direct_ac_linux_project_for_target(
@@ -537,8 +514,8 @@ fn plan1385_v02_linux_build_doors_refuse_aarch64_without_outputs() {
     let LinuxAcBuildOutcome::Error { code, message } = outcome else {
         panic!("expected Error, got {outcome:?}")
     };
-    assert_eq!(code, "mn.unsupported.target");
-    assert!(message.contains(arm.triple()), "{message}");
+    assert_eq!(code, "mn.infra");
+    assert!(message.contains("PREPARATION_REQUIRED"), "{message}");
     // No output, no overwrite of the previous good product, nothing staged.
     assert_eq!(std::fs::read(&out).unwrap(), b"previous-good-product");
     assert_eq!(std::fs::read_dir(&dir).expect("workdir").count(), before);
@@ -792,15 +769,14 @@ fn plan1385_v04_runtime_library_admission_refuses_foreign_machines() {
         Err(MnError::Unsupported("target-runtime", _))
     ));
 
-    // An identified-only runtime is refused by the target before the file is
-    // opened — even for the genuine x86-64 library, even for a missing path.
-    for path in [&genuine, &dir.join("missing.a")] {
-        let err = arm.require_runtime_library(path).unwrap_err();
-        assert!(
-            matches!(&err, MnError::Unsupported("target", m) if m.contains("runtime")),
-            "{err:?}"
-        );
-    }
+    assert!(matches!(
+        arm.require_runtime_library(&genuine),
+        Err(MnError::Unsupported("target-runtime", _))
+    ));
+    assert!(matches!(
+        arm.require_runtime_library(&dir.join("missing.a")),
+        Err(MnError::Infra(_))
+    ));
     std::fs::remove_dir_all(dir).expect("cleanup");
 }
 

@@ -51,7 +51,7 @@ fn support_symbols_and_relocations() {
     assert_eq!(
         refs,
         [
-            (0x58, elf::R_AARCH64_CALL26, "ac_start", true, 0),
+            (0x5c, elf::R_AARCH64_CALL26, "ac_start", true, 0),
             (0x70, elf::R_AARCH64_ABS64, "mn_pagesz", false, 0)
         ]
     );
@@ -67,7 +67,7 @@ fn support_symbols_and_relocations() {
     };
     let start = words("_start");
     assert_eq!(
-        (start[0], start[22], start[28], start[29]),
+        (start[0], start[23], start[28], start[29]),
         (0x910003e9, 0x94000000, 0, 0)
     );
     assert_eq!(words("mn_exit"), [0xd2800bc8, 0xd4000001, 0xd4200000]);
@@ -452,17 +452,22 @@ fn reject_changed_images_and_preserve_x86() {
 }
 
 #[test]
-fn runtime_and_platform_stay_closed() {
+fn runtime_imports_require_preparation() {
+    // Keep this negative control independent of an operator's environment.
+    if std::env::var_os("ACE_LINUX_TEXT_OBJECT").is_some() {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "runtime_imports_require_preparation"])
+            .env_remove("ACE_LINUX_TEXT_OBJECT")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
     let dir = Scratch::new("reject");
     for (src, provider, grants) in [
         (
-            include_str!("cases/elf03_twin.at"),
-            "mn-platform-shim-elf",
-            vec!["platform.io.stdout".into(), "platform.io.write".into()],
-        ),
-        (
             r#"fn main() int { let s = "ab"; print(s.char_at(1)); return 1 }"#,
-            "ACE_LINUX_TEXT_OBJECT",
+            "ac_rt_char_at",
             vec!["console.stdout".into()],
         ),
         (
@@ -486,7 +491,7 @@ fn runtime_and_platform_stay_closed() {
         let err =
             console::console_native_build_elf_for_target(ARM, &mir, "d_main", &dir.0).unwrap_err();
         assert!(
-            matches!(err,ace_native::MnError::Unsupported("target",ref why) if why.contains(provider)&&why.contains("S3d")),
+            matches!(err,ace_native::MnError::Infra(ref why) if why.contains(provider)&&why.contains("ACE_LINUX_TEXT_OBJECT")),
             "{err:?}"
         );
         assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 0);
