@@ -1,7 +1,7 @@
 ---
 plan_id: PLAN-1405
 status: executing
-plan_revision: 1
+plan_revision: 2
 feature_name: m35-linux-ffi-callback-async
 author: [Codex]
 created_at: 2026-12-20
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-abi]
-current_step: 0
+current_step: 3
 total_steps: 7
 ---
 
@@ -42,6 +42,7 @@ Rust、目标汇编、GNU C、POSIX、Cargo dev/test、X1。增量编译，测�
 
 1. crates/av-core/src/callback_bridge.rs 保 Win64，Linux 分 GP/FP、栈、双返回通道。同步回调限本线程本次帧，跨线程仅可发送的可存储快照。撤销及会话关闭使旧 token 失效，无 userdata 地址重用受原 provider 停用约束。
 2. crates/foreign-contract/src/manual.rs、resource.rs 与 crates/av-core/src/foreign_exec.rs、foreign_exec/linux_scalar.rs 共用限定准入。异步追加 done/ctx/cancel，拒绝借用。拒绝提交立即清登记，已接受取消标志保留到完成。核 crates/av/src/foreign_source.rs 两条加载路径，未获线程退出保证的后台代码保持进程寿命，失败绑定不发布。
+   核 crates/auto-bindgen/src/rust_import.rs 的 Linux async=true 实际导出，受限标量 i32 结果采用协议允许的提交中完成，不能生成错误原型。C 真线程验挂起。
 3. collections-runtime 端口同步访问、按代际校验，超时/取消唤醒且不提前重用，迟到释放，重复丢弃。与 1404 按符号分工。若尚无可用直连 AC 的运行库/链接接口，独立实测生产端口，列明待验条件，不替签。
 4. 更新两份路线的 S4c 进度、平台边界与交接。
 
@@ -50,7 +51,7 @@ Rust、目标汇编、GNU C、POSIX、Cargo dev/test、X1。增量编译，测�
 | ID | 动作 | 路径 | 前后与原因 | 验收 |
 |---|---|---|---|---|
 | SD-01 | modify | docs/specs/auto-abi/resource-and-callback-bridge.md | 从 Win64 样本扩至 Linux 租约、异步、POSIX 与平台限制 | AC-01～03 |
-| SD-02 | modify | docs/specs/auto-abi/linux-dynamic-scalar-provider.md | 补 ARM 受检准入及两类后台镜像寿命 | AC-01、03 |
+| SD-02 | modify | docs/specs/auto-abi/linux-dynamic-scalar-provider.md | 补 ARM 受检准入、Linux Rust 完成签名及两类后台镜像寿命 | AC-01、03 |
 
 ## 6. 测试设计
 
@@ -71,9 +72,9 @@ Rust、目标汇编、GNU C、POSIX、Cargo dev/test、X1。增量编译，测�
 ## 8. 执行步骤
 
 专树 ~/.codex/worktrees/lang-1405/auto-lang，plan-1405-dev，同组 auto-down。材料 ~/autostack/plan-artifacts/plan-1405/auto-lang。
-- [ ] T-01 work 按 §4 核身份、登记、原有失效边界与 V-01～02 基线。
-- [ ] T-02 work 接 T-01，§5.1 实现并验 V-01。
-- [ ] T-03 work 接 T-01，§5.3 实现并验 V-02。
+- [x] T-01 work 按 §4 核身份、登记、原有失效边界与 V-01～02 基线。
+- [x] T-02 work 接 T-01，§5.1 实现并验 V-01。
+- [x] T-03 work 接 T-01，§5.3 实现并验 V-02。
 - [ ] T-04 work 接 T-02，§5.2 加载与调用、V-03 集成。
 - [ ] T-05 work 接 T-03/04，V-04、交叉制备、两端交接与 SD 草案。
 - [ ] T-06 review 接 T-05，AC-04 逐项审查。
@@ -82,6 +83,13 @@ Rust、目标汇编、GNU C、POSIX、Cargo dev/test、X1。增量编译，测�
 ## 9. 复审记录
 
 stage: new · PLAN-1405 r1 · outcome: pass · next: work。呈现 r1 后按本会话明确实施授权继续。未取得新增范围授权。
+
+### T-01～03 [✅ 已完成] · 2026-12-20 Spark
+
+授权 r1 基面 1c9f15953。专树与分支同 §8 已关联，起点 063772dd8，auto-down 48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9，锁 2a6e07d0255d7e11b685dd6016a8484f3cd8c5f5517281eccac931aee30c6fd6。aarch64-unknown-linux-gnu，rustc 1.100.1。材料独立登记。错开 1404、OS-103，01:47:01 至 01:47:40 边查边等。
+- V-01 首开 Linux 同名测试，--exact callback_bridge::tests::win64_mixed_gp_fp_stack_userdata_trampoline exit 101，Win64 required，1 红 140 过滤，18.173s。§6 串行回放 exit 0，5/5，136 过滤，准备 6.59、执行 <0.01、总 6.634s。再加栈上 userdata 与第九浮点后 6/6，136 过滤，总 6.799s。53d5b917e 加串行锁后待冻结重核。
+- V-02 提取原端口。cargo test -p ace-collections-runtime --test linux_async 受 no_std panic 限制 exit 101，0.381s。rustc --edition=2021 --test 独立编译 0.242s，执行 0.017s，原超时码 -2147483646，1 红。改由 ace-av --test linux_async 引用同一生产模块。首次路径解析失败 47.401s，修复后准备 0.35、执行 0.03、总 0.412s，1/1，exit 0，等 1404 两轮各 5s。714b406a7 使用锁中 libc 0.2.191。cargo build --locked -p ace-collections-runtime --profile runtime-dev 0.894s exit 101，arena.rs os_reserve、physical.rs 等 7 处平台缺口，交 T-05 按 1404 复核。
+- stage: new · r2 · outcome: pass · next: work T-04。核 Rust 导入只填 async_completion，原 generate_shim 未发完成尾参，放开 ARM 会导致错误调用。补实际生产者、负控和 SD-02，仍是已授权 FFI-4A.3，同步完成沿 1374，Win64 与其他任务不变。
 
 ## 10. 待澄清事项
 
