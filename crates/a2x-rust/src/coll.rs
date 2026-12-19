@@ -2475,6 +2475,42 @@ mod tests {
     use super::{collections_runtime_source, language_runtime_source};
 
     #[test]
+    fn scheduler_nested_drain_and_bounded_mailboxes() {
+        use std::process::Command;
+        let start = std::time::Instant::now();
+        let dir = std::env::temp_dir().join(format!("a2r-sched-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let rs = dir.join("probe.rs");
+        let exe = dir.join(format!("probe{}", std::env::consts::EXE_SUFFIX));
+        let mut source = collections_runtime_source(&[]);
+        source.push_str(include_str!("sched_rt.txt"));
+        source.push_str(include_str!("sched_regression.txt"));
+        std::fs::write(&rs, source).unwrap();
+        let mut compiler = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()));
+        compiler.args(["--edition=2021", "-C", "debuginfo=0"]).arg(&rs).arg("-o").arg(&exe);
+        let out = ace_core::link::run_contained_output(&mut compiler).unwrap();
+        let runs = if out.status.success() {
+            ["drain", "mailbox", "closed"]
+                .map(|case| Command::new(&exe).arg(case).output().unwrap())
+                .to_vec()
+        } else {
+            Vec::new()
+        };
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        for (i, run) in runs.iter().enumerate() {
+            let err = String::from_utf8_lossy(&run.stderr);
+            if i == 2 {
+                assert_eq!(run.status.code(), Some(70), "{err}");
+                assert!(err.contains("ask on a closed task"), "{err}");
+            } else {
+                assert!(run.status.success(), "scenario {i}: {err}");
+            }
+        }
+        eprintln!("scheduler compile, run and cleanup {:?}", start.elapsed());
+    }
+
+    #[test]
     fn collections_and_language_runtime_sources_both_compile_with_rustc() {
         let coll_src = collections_runtime_source(&[]);
         assert!(
