@@ -28,6 +28,7 @@ import re
 
 import ace_linux_inputs as inputs
 import ace_linux_suite as suite
+from ace_linux_resources import checked_stderr
 from prepare_ace_linux import expected_tests
 
 
@@ -191,6 +192,21 @@ def av_result(plan, row, out, err):
     return ('run', step['outcome'], step.get('channel'), step.get('value'), step.get('value_text'))
 
 
+def native_error(code, raw, nonce):
+    # config.rs::language_run_error. The exit audit can intervene between
+    # the message and the nonce; never accept EPOCH as a diagnostic.
+    if code != suite.LANG_ERROR_EXIT_CODE or not nonce:
+        return None
+    lines = [line.rstrip() for line in raw.split(b'\n') if line.rstrip()]
+    if not lines or lines.pop() != (suite.LANG_ERROR_TRAILER_PREFIX + nonce).encode():
+        return None
+    for line in reversed(lines):
+        for prefix in (suite.LANG_ERROR_PREFIX.encode(), b'sched: '):
+            if line.startswith(prefix):
+                return line[len(prefix):].decode('utf8', 'replace')
+    raise ValueError('native error without diagnostic')
+
+
 def native_result(plan, row, out, err, raw, index):
     exp, prep = plan['expect'], plan['prepared']
     fields(prep, {'target': 'x86_64-unknown-linux-gnu', 'abi': 'sysv-x64/priv-i32-bool-v1'})
@@ -206,7 +222,7 @@ def native_result(plan, row, out, err, raw, index):
     value = code if wide is None else wide
     fields(row, {'exit': value, 'arm': prep['arm'], 'trap': trap,
                  'result_channel': frame[0] if frame else None})
-    error = suite._language_run_error(code, raw, nonce if prep['lang_error'] or prep['arm'] == 'sched' else None)
+    error = native_error(code, raw, nonce if prep['lang_error'] or prep['arm'] == 'sched' else None)
     if error is not None:
         return diagnostic(exp['completion'], 'run', 'lang.error', error)
     if trap is not None:
@@ -275,7 +291,8 @@ def language_cell(plan, row, outdir, idx):
             obs = native_result(plan, row, out, err, child(outdir, tag + '.raw.stderr').read_bytes(), idx)
             if obs[:3] == ('diagnostic', 'run', 'lang.error'):
                 # Nonce authenticated above, remove only the verified trailer.
-                err = err.rstrip().rsplit(b'\n', 1)[0]
+                err = err.rstrip().rsplit(b'\n', 1)[0] + b'\n'
+            err = checked_stderr(err, required=p['arm'] in ('collections', 'closures'))
         elif exp['completion']['kind'] == 'error':
             require(backend == 'a2r' and type(row['exit']) is int and 0 < row['exit'] <= 255,
                     'A2R program exit')
@@ -308,7 +325,10 @@ def stdlib_cell(plan, row, outdir, idx):
     fields(row, {'result': 'PASS', 'bucket': plan['bucket'], 'source_sha256': plan['source_sha256']})
     backend = plan['backend']
     out, err = streams(outdir, f"std-{idx:03d}-{plan['id']}-{backend}")
-    require(not err, 'unexpected stdlib stderr')
+    if backend == 'ac-direct' and plan['id'] in ('core_file_ops', 'net_http_loopback'):
+        err = checked_stderr(err, case=plan['id'])
+    else:
+        require(not err, 'unexpected stdlib stderr')
     if backend in ('av', 'ac-direct'):
         require(not out, 'unexpected stdlib stdout')
     require(not row.get('detail'), 'unexpected stdlib failure detail')
@@ -681,6 +701,7 @@ def audit(index, language, stdlib=None, *, single=None, pair=None, index_sha256=
             'passed': True, 'replays': replays, 'verified': [
                 {'producer': p, 'batch': b, 'stage': s, 'count': len(rows),
                  'manifest_sha256': manifests[p, b], 'result_sha256': grouped[p, b, s][len(grouped[p, b, s])]['result_sha256'],
+                 'streams_sha256': grouped[p, b, s][len(grouped[p, b, s])].get('streams_sha256'),
                  'observation_sha256': inputs.digest(sorted(rows.items()))}
                 for (p, b, s), rows in observed.items()]}
 
