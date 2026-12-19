@@ -8,7 +8,7 @@
 
 ## 0. 当前分派 · 先按主机选队列
 
-**26 项已归档，9 项未归档。** Windows 主办 5 项均已执行到范围核对或早验准备，Spark 主办 4 项。已立项共 35 个交付单元，X4 补充案单独计文件。UI-275 的 Windows 清理回执待核。1397、OS-100 的 Windows 协作步骤不重复计数。
+**27 项已归档，8 项未归档。** Windows 主办 5 项均已执行到范围核对或早验准备，Spark 主办 3 项。已立项共 35 个交付单元，X4 补充案单独计文件。UI-275 的 Windows 清理回执待核。1397、OS-100 的 Windows 协作步骤不重复计数。
 
 **2026-12-19 交接基线**　Windows 主检出在 `D:/autostack`，Spark 在 `~/autostack`。auto-lang、auto-ui 用 master，auto-os 用 main。旧检出中的状态保留作历史对照，执行前先核本次实际采用提交和修订。
 
@@ -16,7 +16,7 @@
 |---|---|---|---|
 | auto-lang | 1385、1389、1396 已归档，1397 已完成同版核验 | 1390、1391、1395、1397、1398、1403 已归档 | S3d 接 1391 的启动与链接。S4c 接 1398 和 1403 的同步调用边界。Windows 接 1399/1400 r2 与 1401 r3 |
 | auto-ui | UI-277 r4、UI-278 r3、UI-279 r1 | UI-275、UI-277、UI-279 已归档 | UI-277 已核 X11 四格、双实例和恢复。L1 的 Wayland 检查单列 |
-| auto-os | OS-100/101 r4、OS-102 r2、OS-103 r1 | OS-101 已归档，组合入口缺项保留 | Windows 已交 OS-100 H1 和 OS-102 来源表。Spark 复核 H1，接 OS-100 T-02 与 OS-103 T-01。按清单准备 S5b |
+| auto-os | OS-100/101 r4、OS-102 r2、OS-103 r1 | OS-101、OS-103 已归档，组合入口缺项保留 | OS-103 限于补库后的 ARM64 Counter 验证。Windows 已交 OS-100 H1 和 OS-102 来源表。Spark 复核 H1，接 OS-100 T-02。按清单准备 S5b |
 
 **分派边界**　普通案只在 Spark 本机验收，按[交接模板](../../guides/m35-spark-execution.md#w-handoff)登记即可独立复审归档。无需 Windows 同步、Aunix 在线或 SSH。1397 首次制备等价、OS-100 发行包装仍由原案证明。其余 x64 执行和真实桌面集中交 OS-102。Windows 端 W1/W2/W3a 与之并行，1401 对账后交 S5d。
 
@@ -57,9 +57,9 @@
 | Spark · 桌面交付 | [OS-100 · S4e](#s4e) 执行中 1/10 | 同步后做 T-02 核 X4 和 B05，复核 W 的 H1 后冻结 H2 | 接发行仓包装后的 H3，SSH 核闭包与非图形拒绝。非图形切换和双份交接后可归档。现场 H4 归 OS-102，未签不得发行采用 |
 | Spark · 应用盘点 | [OS-101 · S5a](#s5a) 已归档 9/9 | 已核 29 入口、28 产品、5 款首发。4 入口见源码，25 入口未检出 | 按[清单](../../../../auto-os/docs/reports/m35-linux-product-inventory.md)交 S5b、S5c、W3。产品运行仍需各自验证 |
 | Spark · 本地窗口 | [UI-279 · L1](#l1) 已归档 | Spark 已验证 AV 独立窗与 RQHost，确认错连被拒且原 X11 可恢复 | 按 [操作指南](../../../../auto-ui/docs/guides/spark-weston.md)复建环境。仅覆盖本机软件渲染，UI-277 已单验 X11，OS-102 仍须独立验收 |
-| Spark · 来宾可行性 | [OS-103 · L2](#l2) 0/11 | 独立核发行仓、KVM、Nix 和磁盘 | 启动 ARM64 来宾，先串口再 COSMIC 与原生包，结论交 S5d |
+| Spark · 来宾可行性 | [OS-103 · L2](#l2) 已归档 | ARM64 KVM 两次新写层均进入 COSMIC，Counter 进程补库后三次交互通过 | [成本与复现](../../../../auto-os/docs/guides/aunix-arm64-kvm.md)交 S5c，S5d 仅采用单应用诊断，保留 x64 必验范围 |
 
-**Spark 排序**　1391 已交付静态 ELF，1398 已交 ARM64 标量。UI-277 已完成 X11 四格，UI-279 的嵌套 Weston 单列。OS-100 T-02 复核 Windows H1。OS-103 独立调查，重构建与语言全批错峰。
+**Spark 排序**　1391 已交付静态 ELF，1398 已交 ARM64 标量。UI-277 已完成 X11 四格，UI-279 的嵌套 Weston 单列。OS-100 T-02 复核 Windows H1。OS-103 已交付独立调查，复测时仍与语言全批错峰。
 
 <a id="parallel"></a>
 
@@ -244,12 +244,12 @@ M3.5-W 复用 W1、W2、W3a，M3.5-A 由 W3b 负责。各端验收均从同一�
 
 ## 1.8 L 路线 · Spark 本地 Linux 验证
 
-L1 已在 Spark 解锁的本地 X11 会话验收。按 [Weston 指南](../../../../auto-ui/docs/guides/spark-weston.md)重建隔离环境，先核桌面身份、套接字和真正建窗的进程，再核业务输入与恢复。L2 单独验证来宾系统。
+L1 已在 Spark 解锁的本地 X11 会话验收。按 [Weston 指南](../../../../auto-ui/docs/guides/spark-weston.md)重建隔离环境，先核桌面身份、套接字和真正建窗的进程，再核业务输入与恢复。L2 已在 Spark 单独验证来宾系统。
 
 | 计划 | 前置与实施 | 交付和限制 |
 |---|---|---|
 | <a id="l1"></a>[L1 · UI-279 Weston](../../../../auto-ui/docs/plans/archive/279-m35-spark-nested-weston.md) | 已归档（合入 `180c822e`）。使用 Weston 13、Pixman 与 tiny-skia。Counter 独立窗 A、B、恢复 A 首次点击后分别为 1、2、1，恢复的 9 帧像素一致。RQ 焦点切换、缩放重绘和正常关闭均通过 | 错误 socket 拒绝、合成器中止后重开及原 X11 恢复已验。键鼠事件限定在本轮 Xephyr 测试显示，未验硬件加速或来宾 |
-| <a id="l2"></a>[L2 · OS-103 ARM64 来宾](../../../../auto-os/docs/plans/103-m35-aunix-arm64-kvm-feasibility.md) | Spark 本地 KVM、发行仓独立配置、Nix 构建、来宾桌面与应用。与 L1 无上下游硬依赖 | 按层报告可用、受限或不可行。向 S5c 交成本，向 S5d 交使用建议及 x64 边界。不能签 H3/H4 |
+| <a id="l2"></a>[L2 · OS-103 ARM64 来宾](../../../../auto-os/docs/plans/archive/103-m35-aunix-arm64-kvm-feasibility.md) | 已归档（合入 `0256754`）。实测 KVM、NixOS、COSMIC 1.2.0 和原生 Wayland，llvmpipe 软件渲染。原 Counter 直接启动缺库，进程内追加 Wayland、libxkbcommon 后两次冷启和一次重开均为 0→1→2→0 | [交付报告](../../../../auto-os/docs/reports/plan-103-delivery.md)交 S5c/d，建议仅用于单应用诊断。不能签 H3/H4，保留 x64 发行和真实产品窗口验收 |
 
 UI-277、S2e 和 S5b 可在已验范围内复用 L1 结果。L2 交可复核的可行性结论，不承诺 ARM64 正式发行或图形加速。前置未获授权、缺窗口或没有实测保留待验，不伪造技术否决，也不阻塞原 x64 路线。S5d 记录结果与未覆盖项，不以成功移植为前提。
 
