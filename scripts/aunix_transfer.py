@@ -1620,7 +1620,7 @@ def write_request_file(request: dict, out: str | Path) -> dict:
     except OSError as exc:
         raise TransferError("request", "cannot create request parent") from exc
     data = json_bytes(request)
-    sidecar_data = f"{sha256_bytes(data)}  {path.name}\n".encode("ascii")
+    sidecar_data = f"{sha256_bytes(data)}  {path.name}\n".encode("utf-8")
     write_exclusive(path, data, 0o600)
     try:
         write_exclusive(request_sidecar(path), sidecar_data, 0o600)
@@ -1643,7 +1643,7 @@ def load_request_file(path: str | Path) -> tuple[bytes, dict, str]:
     data = read_regular_file(p, MAX_REQUEST_BYTES, "request")
     side = read_regular_file(request_sidecar(p), 256, "request")
     try:
-        text = side.decode("ascii").strip()
+        text = side.decode("utf-8").strip()
         parts = text.split()
         expected = parts[0] if parts else ""
     except (UnicodeDecodeError, ValueError) as exc:
@@ -1828,7 +1828,15 @@ def _result_artifacts(
     for name in ALLOWED_RESULT_FILES:
         p = result_dir / name
         if p.exists() or is_link_like(p):
-            raw = read_regular_file(p, MAX_RESULT_FILE_BYTES, "result")
+            try:
+                raw = read_regular_file(p, MAX_RESULT_FILE_BYTES, "result")
+            except TransferError as exc:
+                return {
+                    "present": True,
+                    "files": present_names + [name],
+                    "state": "result_invalid",
+                    "failure_reason": exc.detail,
+                }
             present_names.append(name)
     if "result.json" not in present_names:
         if present_names:
@@ -1845,15 +1853,22 @@ def _result_artifacts(
             expected_value_sha=expected_value_sha,
         )
     except TransferError as exc:
+        result_sha: str | None = None
+        parsed: dict = {}
         try:
             raw_result = read_regular_file(
                 result_dir / "result.json", MAX_RESULT_FILE_BYTES, "result"
             )
-            parsed = _expect_dict(strict_json_bytes(raw_result), "result", "result")
             result_sha = sha256_bytes(raw_result)
+            try:
+                parsed = _expect_dict(strict_json_bytes(raw_result), "result", "result")
+            except TransferError:
+                parsed = {}
         except TransferError:
-            parsed = {}
-            result_sha = sha256_file(result_dir / "result.json")
+            try:
+                result_sha = sha256_file(result_dir / "result.json")
+            except OSError:
+                result_sha = None
         return {
             "present": True,
             "files": present_names,
@@ -1943,6 +1958,16 @@ def _assert_real_tree(root: Path, target: Path, stage: str) -> None:
     for current in _tree_parts(root, target, stage):
         if is_link_like(current) or not current.exists() or not current.is_dir():
             raise TransferError(stage, "registered path component is missing or invalid")
+
+
+def _assert_real_existing_prefix(root: Path, target: Path, stage: str) -> None:
+    for current in _tree_parts(root, target, stage):
+        if is_link_like(current):
+            raise TransferError(stage, "registered path contains a link")
+        if not current.exists():
+            break
+        if not current.is_dir():
+            raise TransferError(stage, "registered path component is not a directory")
 
 
 def _round_dir_local(ctx: ProfileContext, request: dict, role: str) -> Path:
@@ -2307,12 +2332,13 @@ def prepare_incoming_local(
     root = _receiver_root_path(ctx, request)
     if is_link_like(root) or not root.is_dir() or not os.access(root, os.W_OK):
         raise TransferError("preflight", "registered receiver root is missing or not writable")
+    round_dir = _round_dir_local(ctx, request, role)
+    _assert_real_existing_prefix(root, round_dir, "incoming")
     already = _read_accepted_receipt(
         ctx, request, request_sha, role, target_id, verify_payload=True
     )
     if already is not None:
         return already
-    round_dir = _round_dir_local(ctx, request, role)
     incoming_dir = round_dir / "incoming"
     _ensure_real_tree(root, incoming_dir, "incoming")
     attempt_dir = incoming_dir / attempt_id
@@ -2429,6 +2455,9 @@ def commit_incoming_local(
     candidate_dir: Path | None = None
     with _ExclusiveFileLock(round_dir / ".commit.lock"):
         try:
+            _assert_real_existing_prefix(
+                _receiver_root_path(ctx, request), round_dir, "incoming"
+            )
             already = _read_accepted_receipt(
                 ctx, request, request_sha, role, target_id, verify_payload=True
             )
@@ -2568,6 +2597,18 @@ def status_receiver_local(
             raise TransferError("role", "status receiver role mismatch")
     else:
         raise TransferError("role", "unknown status role")
+    if is_link_like(root := _receiver_root_path(ctx, request)) or not root.is_dir():
+        return {
+            "state": "not_received",
+            "accepted": False,
+            "reason": "registered receiver root is missing",
+            "request_id": request["request_id"],
+            "build_id": request["build_id"],
+            "run_id": request["run_id"],
+            "target_id": request["target_id"],
+            "direction": request["direction"],
+        }
+    _assert_real_existing_prefix(root, round_dir, "status")
     try:
         accepted = _read_accepted_receipt(
             ctx, request, request_sha, role, target_id, verify_payload=False
@@ -2700,6 +2741,7 @@ def prepare_collect_local(
 ) -> dict:
     _check_local_identity_for_role(ctx, role, target_id)
     round_dir = _round_dir_local(ctx, request, role)
+    _assert_real_existing_prefix(_receiver_root_path(ctx, request), round_dir, "collect")
     accepted = _read_accepted_receipt(
         ctx, request, request_sha, role, target_id, verify_payload=False
     )

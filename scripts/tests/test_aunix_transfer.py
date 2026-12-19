@@ -828,6 +828,39 @@ class ReceiverTests(X0Case):
         finally:
             target_dir.unlink()
 
+    def test_status_and_collect_reject_accepted_scope_ancestor_link(self) -> None:
+        self.accept(self.receiver, self.request, self.request_sha, "a-linkcheck", self.export_dir)
+        req, path, sha = self.request, self.request_path, self.request_sha
+        rc, _result_dir, _out, _err = self.consume(self.receiver, req, "42")
+        self.assertEqual(rc, 0)
+        scope = Path(self.receiver.profile["targets"]["vm-a"]["scope"])
+        target_dir = scope / "vm-a"
+        moved = self.base / "moved-scope"
+        moved.mkdir()
+        os.rename(target_dir, moved / "vm-a")
+        try:
+            os.symlink(moved / "vm-a", target_dir, target_is_directory=True)
+        except OSError as exc:
+            os.rename(moved / "vm-a", target_dir)
+            self.skipTest(f"directory symlinks unavailable: {exc}")
+        try:
+            with self.assertRaises(at.TransferError):
+                at.status_receiver_local(
+                    self.receiver, req, sha, target_id="vm-a", role="target"
+                )
+            with self.assertRaises(at.TransferError):
+                at.collect_local(
+                    self.receiver, "vm-a", path,
+                    out=self.base / "collected-via-link", require_result=True,
+                )
+            with self.assertRaises(at.TransferError):
+                at.prepare_collect_local(
+                    self.receiver, req, sha, target_id="vm-a", role="target"
+                )
+        finally:
+            target_dir.unlink()
+            os.rename(moved / "vm-a", target_dir)
+
     def test_v1_reopen_v2_failure_retry_and_final_reopen(self) -> None:
         first = self.accept(self.receiver, self.request, self.request_sha, "a1", self.export_dir)
         round_dir = self.round_dir(self.receiver, self.request)
@@ -1196,6 +1229,14 @@ class CollectTests(X0Case):
         )
         self.assertEqual(code, 6)
         self.assertEqual(summary["state"], "result_invalid")
+        # A directory in place of result.json is also a recorded invalid result,
+        # not an uncaught status failure.
+        (result_dir / "result.json").unlink()
+        (result_dir / "result.json").mkdir()
+        status2 = at.status_receiver_local(
+            self.receiver, req, self.sha, target_id="vm-a", role="target"
+        )
+        self.assertEqual(status2["state"], "result_invalid")
 
 
 class TransportLogicTests(X0Case):
