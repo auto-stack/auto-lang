@@ -9,7 +9,11 @@ has producer (W/S), batch (base/pilot/lang-01..12/stdlib), stage, generation,
 round (1-based), exit, input_sha256, manifest, manifest_sha256, result, result_sha256.
 Paths point to manifest.json and result.json below the index directory. Keep the
 respective plan JSON next to its manifest and raw observations next to result.json.
-An optional streams_sha256 covers the raw files. Retries require previous_result_sha256
+For full verification pass --index-sha256, --language-sha256 and --stdlib-sha256
+from independently exchanged file digests, including final newlines. Each receipt
+must include streams_sha256 (computed by streams_sha256 on the original output
+directory). The generation is the VM's resolved /run/current-system path.
+Retries require previous_result_sha256
 and a nonempty reason. A changed input, manifest or VM needs its own index.
 Input hashes are the language document's input_sha256 for base, the batch's
 input_sha256 for /3 and the literal SpecDoc file digest for /4. Bundle admission
@@ -19,7 +23,7 @@ import argparse
 import base64
 import hashlib
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 
 import ace_linux_inputs as inputs
@@ -50,6 +54,11 @@ def fields(row, expected):
     for k, v in expected.items():
         require(k in row, f'missing {k}')
         equal(row[k], v, k)
+
+
+def checked_digest(value, label):
+    require(isinstance(value, str) and re.fullmatch('[0-9a-f]{64}', value), f'invalid {label} SHA-256')
+    return value
 
 
 def read(path, digest=None):
@@ -172,6 +181,8 @@ def av_result(plan, row, out, err):
         equal(step['channel'], exp['av_channel'], 'AV channel')
         if exp['av_channel'] == 'unit':
             equal(step.get('value'), None, 'unit payload')
+        if exp['av_channel'] == 'value':
+            require(type(step.get('value')) is int, 'missing AV value payload')
     if exp.get('result'):
         equal(step['value_text'], exp['result']['text'], 'AV result')
     if exp.get('trace'):
@@ -253,7 +264,10 @@ def language_cell(plan, row, outdir, idx):
     fields(row, {'stdout_bytes': len(out), 'stderr_bytes': len(err)})
     if backend == 'av':
         fields(p, {'status': 'native_worker', 'worker': suite.AV_WORKER_BINARY})
-        obs = av_result(plan, row, out, err)
+        worker_err = child(outdir, tag + '.worker.stderr').read_bytes()
+        obs = (av_result(plan, row, out, err), stream_hash(worker_err))
+        if plan.get('python_reference'):
+            obs += (stream_hash(decode(row['python_reference']['stderr_b64'])),)
     else:
         equal(row['artifact'], p['artifact'], 'artifact')
         exp = plan['expect']
@@ -263,14 +277,15 @@ def language_cell(plan, row, outdir, idx):
                 # Nonce authenticated above, remove only the verified trailer.
                 err = err.rstrip().rsplit(b'\n', 1)[0]
         elif exp['completion']['kind'] == 'error':
-            require(backend == 'a2r' and row['exit'] > 0, 'A2R program exit')
+            require(backend == 'a2r' and type(row['exit']) is int and 0 < row['exit'] <= 255,
+                    'A2R program exit')
             detail = f"stage=run: exit {row['exit']}: stdout={out.decode()!r} stderr={err.decode()!r}"
             obs = diagnostic(exp['completion'], 'run', 'a2x.program-exit', detail)
         else:
             require(backend == 'a2r', 'unknown backend')
-            equal(row['exit'], exp['exit'], 'A2R exit')
-            equal(out.decode(), exp['stdout']['text'], 'A2R stdout')
-            equal(err.decode().rstrip(), (exp['stderr'] or {}).get('text', '').rstrip(), 'A2R stderr')
+            equal(row['exit'], 0 if exp['exit'] is None else exp['exit'], 'A2R exit')
+            equal(out.decode(), (exp['stdout'] or {}).get('text', ''), 'A2R stdout')
+            equal(err.decode().rstrip(), (exp.get('stderr') or {}).get('text', '').rstrip(), 'A2R stderr')
             obs = ('run', row['exit'])
     return (obs, stream_hash(out), stream_hash(err))
 
@@ -293,12 +308,17 @@ def stdlib_cell(plan, row, outdir, idx):
     fields(row, {'result': 'PASS', 'bucket': plan['bucket'], 'source_sha256': plan['source_sha256']})
     backend = plan['backend']
     out, err = streams(outdir, f"std-{idx:03d}-{plan['id']}-{backend}")
+    require(not err, 'unexpected stdlib stderr')
+    if backend in ('av', 'ac-direct'):
+        require(not out, 'unexpected stdlib stdout')
+    require(not row.get('detail'), 'unexpected stdlib failure detail')
     want = plan['expect']
     require(set(want) in ({'value'}, {'exit'}), 'unsupported stdlib expectation')
     value = want.get('value', want.get('exit'))
     equal(row['exit'], value if backend == 'ac-direct' else 0, 'stdlib exit')
     if backend == 'av':
         fields(row['av_obj'], {'status': 'ok', 'value': value})
+        require(row['av_obj']['kind'] in ('success', 'exit'), 'unexpected AV stdlib outcome')
     elif backend in ('a2py', 'a2r'):
         allowed = [f'value:{value}']
         if backend == 'a2py':
@@ -308,11 +328,13 @@ def stdlib_cell(plan, row, outdir, idx):
         equal(backend, 'ac-direct', 'stdlib backend')
     if plan.get('peer'):
         peer = plan['peer']
+        require('error' not in row['peer'], 'HTTP peer error')
         fields(row['peer'], {'kind': 'http_canned', 'connections': 1, 'requests': [
             {'request_line': 'GET / HTTP/1.1', 'status': peer['status'], 'body': peer['body']}]})
     else:
         require(not row.get('peer'), 'unexpected peer')
-    return ('run', row['exit'], value, stream_hash(out), stream_hash(err), row.get('peer'))
+    return ('run', row['exit'], value, stream_hash(out), stream_hash(err), row.get('peer'),
+            row['av_obj']['kind'] if backend == 'av' else None)
 
 
 def corpus_stage(stage, batch, doc, spec, manifest, folder, result, outdir):
@@ -329,6 +351,10 @@ def corpus_stage(stage, batch, doc, spec, manifest, folder, result, outdir):
     equal(ordered(actual['results'], key), keys, 'result keys')
     if lang:
         want = inputs.batch_rows(doc, batch)
+        provider_names = {r['foreign']['provider'] for r in want if r.get('foreign') and r['state'] == 'RUN'}
+        crates = {'py': 'py-bridge-crate', 'f0_text': 'f0-text-crate'}
+        expected_locks = sorted(crates[name] for name in provider_names if name in crates)
+        equal(sorted(manifest['tools']['provider_locks']), expected_locks, 'required provider locks')
         inputs.compare_rows(want, rows)
         equal(keys, ordered(want, key), 'producer order')
         equal(plan['expected_cells'], [list(k[1:]) for k in keys], 'plan grid')
@@ -400,7 +426,8 @@ def public_stage(stage, manifest, result, outdir):
             equal(ordered(result['tests'], ('name',)), [(k,) for k in names], 'test identities')
             for i, row in enumerate(result['tests']):
                 fields(row, {'result': 'PASS', 'exit': 0})
-                out, _ = streams(outdir, f'{i:02d}')
+                out, err = streams(outdir, f'{i:02d}')
+                require(not err, f"unexpected libtest stderr {row['name']}")
                 require(f"test {row['name']} ... ok".encode() in out
                         and out.count(b'1 passed; 0 failed; 0 ignored;') == 1, f"libtest {row['name']}")
                 observed[(row['name'],)] = 0
@@ -450,7 +477,82 @@ def common_identity(manifest):
                           {k: manifest['files'][k] for k in names}])
 
 
-def receipt_identity(root, r, doc, generation, spec_hash):
+def tool_identity(manifest):
+    tools = manifest['tools']
+    require(tools.get('allow_dirty', False) is False, 'dirty preparation')
+    linker = checked_digest(tools['elf_linker']['sha256'], 'guest linker')
+    equal(manifest['files']['elf-linker'], linker, 'packaged linker')
+    locks = tools['provider_locks']
+    require(isinstance(locks, dict), 'invalid provider locks')
+    for name, digest in locks.items():
+        checked_digest(digest, name)
+    return linker, locks
+
+
+def verify_replay(stage, result, receipt, doc, spec):
+    """Keep a failed attempt attributable, even when a later attempt passed."""
+    require(result['passed'] is False and type(receipt['exit']) is int,
+            'only failed attempts can be superseded')
+    require(isinstance(result['work_leftovers'], list), 'missing replay cleanup evidence')
+    if 'error' in result:
+        require(receipt['exit'] == 2 and isinstance(result['error'], str) and result['error'].strip(),
+                'invalid infrastructure failure')
+        return {'error': result['error']}
+    equal(receipt['exit'], 1, 'failed suite exit')
+    failures = []
+    if stage in ('language', 'stdlib'):
+        lang = stage == 'language'
+        expected = inputs.batch_rows(doc, receipt['batch']) if lang else stdlib_rows(spec)
+        key = LANG_KEY if lang else STD_KEY
+        rows = result[stage]['results']
+        keys = ordered(rows, key)
+        equal(keys, ordered(expected, key), 'first failure keys')
+        counts = {'total': len(rows), 'PASS': 0, 'FAIL': 0}
+        if lang:
+            counts['SKIP'] = 0
+        for identity, row, source in zip(keys, rows, expected):
+            if source.get('state') == 'SKIP':
+                fields(row, {'result': 'SKIP', 'skip': source['skip']})
+            else:
+                require(row['result'] in ('PASS', 'FAIL'), 'invalid first attempt result')
+            counts[row['result']] += 1
+            if row['result'] == 'FAIL':
+                reason = row.get('mismatches') if lang else row.get('detail')
+                require(reason, f'missing first failure reason for {identity}')
+                failures.append({'cell': identity, 'reason': reason})
+        equal(result[stage]['counts'], counts, 'first failure counts')
+    else:
+        names = {'hello': ('route', ROUTES), 'repl': ('name', ('state-and-recovery', 'eof')),
+                 'tests': ('name', expected_tests())}
+        for part in (('repl', 'tests') if stage == 'tests' else (stage,)):
+            require(part in names, 'invalid public stage failure')
+            field, identities = names[part]
+            rows = result[part]
+            equal(ordered(rows, (field,)), [(k,) for k in identities], 'first failure keys')
+            for row in rows:
+                require(row['result'] in ('PASS', 'FAIL'), 'invalid public stage result')
+                if row['result'] == 'FAIL':
+                    failures.append({'cell': (part, row[field]), 'exit': row['exit']})
+    require(failures or result['work_leftovers'], 'no evidence for failed attempt')
+    return {'failures': failures}
+
+
+def common_observations(common, observed):
+    """Only borrow a producer's own public results when all common inputs match."""
+    effective = dict(observed)
+    for (producer, batch), digest in common.items():
+        if batch not in (*BATCHES, 'stdlib'):
+            continue
+        for stage in COMMON:
+            key = producer, batch, stage
+            if key not in effective:
+                require(digest == common[producer, BATCHES[0]],
+                        f'{producer}/{batch}: common inputs changed, rerun public stages')
+                effective[key] = observed[producer, BATCHES[0], stage]
+    return effective
+
+
+def receipt_identity(root, r, doc, generation, spec_hash, *, full=False):
     producer, batch, stage = r['producer'], r['batch'], r['stage']
     if batch == 'base':
         schema, digest = suite.SCHEMA, doc['input_sha256']
@@ -463,7 +565,7 @@ def receipt_identity(root, r, doc, generation, spec_hash):
     mp, rp = child(root, r['manifest']), child(root, r['result'])
     require(mp.name == 'manifest.json' and rp.name == 'result.json', 'unexpected receipt filenames')
     for key in ('manifest_sha256', 'result_sha256'):
-        require(isinstance(r[key], str) and re.fullmatch('[0-9a-f]{64}', r[key]), f'invalid {key}')
+        checked_digest(r[key], key)
     manifest = read(mp, r['manifest_sha256'])
     result = read(rp, r['result_sha256'])
     fields(manifest, {'schema': schema, 'target': suite.TARGET, 'profile': 'debug/test',
@@ -479,18 +581,28 @@ def receipt_identity(root, r, doc, generation, spec_hash):
     host = result['host']
     fields(host, {'system': 'Linux', 'architecture': 'x86_64'})
     require(host['os_release'] and host['kernel'] and 'microsoft' not in host['kernel'].lower(), 'invalid VM')
+    if full or 'generation' in host:
+        equal(host.get('generation'), generation, 'actual VM generation')
+    if full:
+        checked_digest(r.get('streams_sha256'), 'raw streams')
     if 'streams_sha256' in r:
         equal(streams_sha256(rp.parent), r['streams_sha256'], 'raw streams digest')
     return manifest, mp.parent, result, rp.parent
 
 
-def audit(index, language, stdlib=None, *, single=None, pair=None, index_sha256=None):
+def audit(index, language, stdlib=None, *, single=None, pair=None, index_sha256=None,
+          language_sha256=None, stdlib_sha256=None):
     """Check the selected index in isolation. Full mode requires both complete producers."""
     require(not (single and pair), 'choose either single or pair')
     full = not (single or pair)
+    if full:
+        checked_digest(index_sha256, 'external index')
+        checked_digest(language_sha256, 'external language inputs')
+        checked_digest(stdlib_sha256, 'external stdlib inputs')
+        require(stdlib is not None, '--stdlib is required for a full audit')
     root = Path(index).resolve().parent
     envelope = read(Path(index), index_sha256)
-    doc = read(Path(language))
+    doc = read(Path(language), language_sha256)
     equal(doc['input_sha256'], inputs.digest({k: v for k, v in doc.items() if k != 'input_sha256'}),
           'frozen input digest')
     equal(doc['schema'], inputs.SCHEMA, 'language inputs schema')
@@ -499,9 +611,16 @@ def audit(index, language, stdlib=None, *, single=None, pair=None, index_sha256=
     require(re.fullmatch('[0-9a-f]{40}', doc['revision']), 'invalid revision')
     generation = envelope['generation']
     require(isinstance(generation, str) and generation.strip(), 'empty VM generation')
-    spec = read(Path(stdlib)) if stdlib else None
+    spec = read(Path(stdlib), stdlib_sha256) if stdlib else None
     spec_hash = suite.sha256(Path(stdlib)) if stdlib else None
     grouped = group_receipts(envelope['receipts'], selection(single, pair), full)
+    if full:
+        require(PurePosixPath(generation).is_absolute() and '..' not in PurePosixPath(generation).parts,
+                'expected resolved VM generation path')
+        equal(spec, inputs.build_stdlib_inputs(), 'standard library source baseline')
+        equal(doc['lock_sha256'], suite.sha256(inputs.ROOT / 'Cargo.lock'), 'checkout Cargo.lock')
+        equal(doc['suite_sha256'], suite.sha256(inputs.ROOT / inputs.SUITE), 'checkout language suite')
+    locks, guest_linker = {}, None
     observed, manifests, common, replays = {}, {}, {}, []
     host, seen = None, set()
     for key, rounds in sorted(grouped.items()):
@@ -509,7 +628,7 @@ def audit(index, language, stdlib=None, *, single=None, pair=None, index_sha256=
         for n in sorted(rounds):
             r = rounds[n]
             try:
-                m, folder, result, outdir = receipt_identity(root, r, doc, generation, spec_hash)
+                m, folder, result, outdir = receipt_identity(root, r, doc, generation, spec_hash, full=full)
                 require(outdir not in seen, f'duplicate receipt path {outdir}')
                 seen.add(outdir)
                 if host is None:
@@ -517,12 +636,17 @@ def audit(index, language, stdlib=None, *, single=None, pair=None, index_sha256=
                 equal(result['host'], host, 'VM identity')
                 prior = manifests.setdefault((producer, batch), r['manifest_sha256'])
                 equal(r['manifest_sha256'], prior, 'mixed manifests')
+                linker, providers = tool_identity(m)
+                if guest_linker is None:
+                    guest_linker = linker
+                equal(linker, guest_linker, 'VM linker SHA-256')
+                equal(locks.setdefault(batch, providers), providers, f'{batch} W/S provider locks')
                 common[producer, batch] = common_identity(m)
                 if n != len(rounds):
-                    require(result['passed'] is False and type(r['exit']) is int and r['exit'] != 0,
-                            'only failed attempts can be superseded')
+                    failure = verify_replay(stage, result, r, doc, spec)
                     replays.append({'key': key, 'first': r['result_sha256'], 'round': n, 'exit': r['exit'],
-                                    'reason': rounds[n + 1]['reason'], 'leftovers': result.get('work_leftovers')})
+                                    'reason': rounds[n + 1]['reason'], 'leftovers': result['work_leftovers'],
+                                    **failure})
                     continue
                 fields(r, {'exit': 0})
                 fields(result, {'work_leftovers': []})
@@ -536,10 +660,6 @@ def audit(index, language, stdlib=None, *, single=None, pair=None, index_sha256=
             except ERRORS as e:
                 raise ValueError(f'{producer}/{batch}/{stage} round {n}: {e}') from e
     if full:
-        for (p, batch), digest in common.items():
-            if batch in BATCHES and digest != common[p, BATCHES[0]]:
-                require(all((p, batch, stage) in observed for stage in COMMON),
-                        f'{p}/{batch}: common inputs changed, rerun public stages')
         cells = [k for b in BATCHES for k in observed['W', b, 'language']]
         require(len(cells) == len(set(cells)) == 2174 and set(cells) == set(ordered(doc['rows'], LANG_KEY)),
                 'incomplete or overlapping language corpus')
@@ -548,13 +668,16 @@ def audit(index, language, stdlib=None, *, single=None, pair=None, index_sha256=
         std = observed['W', 'stdlib', 'stdlib']
         require(len(std) == 17 and len({k[0] for k in std}) == 5, 'incomplete stdlib corpus')
     if not single:
-        for p, batch, stage in sorted(observed):
-            if p == 'W' and ('S', batch, stage) in observed:
-                w, s = observed[p, batch, stage], observed['S', batch, stage]
+        effective = common_observations(common, observed) if full else observed
+        for p, batch, stage in sorted(effective):
+            if p == 'W':
+                w, s = effective[p, batch, stage], effective['S', batch, stage]
                 require(w.keys() == s.keys(), f'{batch}/{stage}: W/S keys')
                 for cell in w:
                     equal(s[cell], w[cell], f'{batch}/{stage} W/S {cell}')
     return {'scope': single or pair or 'full', 'revision': doc['revision'], 'generation': generation,
+            'index_sha256': index_sha256, 'language_sha256': language_sha256, 'stdlib_sha256': stdlib_sha256,
+            'provider_locks': locks, 'elf_linker_sha256': guest_linker,
             'passed': True, 'replays': replays, 'verified': [
                 {'producer': p, 'batch': b, 'stage': s, 'count': len(rows),
                  'manifest_sha256': manifests[p, b], 'result_sha256': grouped[p, b, s][len(grouped[p, b, s])]['result_sha256'],
@@ -566,6 +689,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--index', required=True, type=Path)
     parser.add_argument('--index-sha256')
+    parser.add_argument('--language-sha256', help='external language input file SHA-256')
+    parser.add_argument('--stdlib-sha256', help='external SpecDoc file SHA-256')
     parser.add_argument('--language', required=True, type=Path)
     parser.add_argument('--stdlib', type=Path)
     parser.add_argument('--out', type=Path)
@@ -575,7 +700,8 @@ def main():
     args = parser.parse_args()
     try:
         report = audit(args.index, args.language, args.stdlib, single=args.single,
-                       pair=args.pair, index_sha256=args.index_sha256)
+                       pair=args.pair, index_sha256=args.index_sha256,
+                       language_sha256=args.language_sha256, stdlib_sha256=args.stdlib_sha256)
         encoded = json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False) + '\n'
         if args.out:
             with args.out.open('x', encoding='utf-8', newline='\n') as handle:

@@ -56,13 +56,14 @@ class ReceiptControls(unittest.TestCase):
         host = 'x86_64-pc-windows-msvc' if producer == 'W' else 'aarch64-unknown-linux-gnu'
         manifest = {'schema': suite.STDLIB_SCHEMA, 'revision': REVISION, 'lock_sha256': HASH,
                     'target': suite.TARGET, 'profile': 'debug/test', 'tests': compare.expected_tests(),
-                    'tools': {'host': host}, 'generated': {r: {'status': 'ready'} for r in compare.ROUTES},
+                    'tools': {'host': host, 'elf_linker': {'sha256': HASH}, 'provider_locks': {}},
+                    'generated': {r: {'status': 'ready'} for r in compare.ROUTES},
                     'files': {**files, suite.STDLIB_PLAN: plan_hash},
                     'stdlib': {'total_rows': 2, 'ready_rows': 2, 'error_rows': 0, 'spec_sha256': self.spec_sha}}
         mh = write(folder / 'manifest.json', manifest)
         rows = [{**{k: x[k] for k in ('id', 'bucket', 'source_sha256', 'backend')},
                  'result': 'PASS', 'exit': 0} for x in self.plan]
-        rows[0]['av_obj'] = {'status': 'ok', 'value': 14}
+        rows[0]['av_obj'] = {'status': 'ok', 'kind': 'success', 'value': 14}
         result = {'revision': REVISION, 'target': suite.TARGET, 'manifest_sha256': mh,
                   'stage': 'stdlib', 'work_leftovers': [], 'passed': True,
                   'host': {'architecture': 'x86_64', 'system': 'Linux', 'os_release': 'test', 'kernel': '6.18'},
@@ -83,12 +84,86 @@ class ReceiptControls(unittest.TestCase):
     def test_single_pair_and_full_scope(self):
         self.assertTrue(self.audit()['passed'])
         self.assertEqual(len(self.audit(self.receipts[:1], single='W/stdlib/stdlib')['verified']), 1)
-        with self.assertRaisesRegex(ValueError, 'missing receipts'):
+        with self.assertRaisesRegex(ValueError, 'external index'):
             compare.audit(self.index, self.language, self.spec)
+        with self.assertRaisesRegex(ValueError, 'missing receipts'):
+            compare.audit(self.index, self.language, self.spec, index_sha256=suite.sha256(self.index),
+                          language_sha256=suite.sha256(self.language), stdlib_sha256=self.spec_sha)
         with self.assertRaisesRegex(ValueError, 'missing receipts'):
             self.audit(self.receipts[:1])
         with self.assertRaisesRegex(ValueError, 'duplicate round'):
             self.audit(self.receipts + self.receipts[:1])
+
+    def test_full_requires_both_independent_input_digests(self):
+        self.audit()
+        options = {'index_sha256': suite.sha256(self.index), 'language_sha256': suite.sha256(self.language),
+                   'stdlib_sha256': self.spec_sha}
+        for key in ('language_sha256', 'stdlib_sha256'):
+            for digest in (None, 'c' * 64):
+                with self.subTest(key=key, digest=digest), self.assertRaisesRegex(ValueError, 'SHA-256'):
+                    compare.audit(self.index, self.language, self.spec, **{**options, key: digest})
+
+    def test_full_checks_the_actual_vm_and_independent_raw_streams(self):
+        entry = self.receipts[0]
+        path = self.root / entry['result']
+        result = compare.read(path)
+        generation = '/nix/store/guest-generation'
+        entry['generation'] = generation
+
+        def verify():
+            entry['result_sha256'] = write(path, result)
+            compare.receipt_identity(self.root, entry, self.doc, generation, self.spec_sha, full=True)
+
+        with self.assertRaisesRegex(ValueError, 'actual VM generation'):
+            verify()
+        result['host']['generation'] = generation
+        with self.assertRaisesRegex(ValueError, 'raw streams'):
+            verify()
+        entry['streams_sha256'] = compare.streams_sha256(path.parent)
+        verify()
+        (path.parent / 'std-000-count-av.stderr').write_bytes(b'unexpected')
+        with self.assertRaisesRegex(ValueError, 'raw streams digest'):
+            verify()
+
+    def test_pair_rejects_tool_lock_and_linker_drift(self):
+        entry = self.receipts[0]
+        mp, rp = self.root / entry['manifest'], self.root / entry['result']
+        original, result = compare.read(mp), compare.read(rp)
+        for mutation in ('dirty preparation', 'packaged linker', 'VM linker', 'provider locks'):
+            manifest = copy.deepcopy(original)
+            tools = manifest['tools']
+            if mutation == 'dirty preparation':
+                tools['allow_dirty'] = True
+            elif mutation == 'provider locks':
+                tools['provider_locks']['py-bridge-crate'] = HASH
+            else:
+                tools['elf_linker']['sha256'] = 'c' * 64
+                if mutation == 'VM linker':
+                    manifest['files']['elf-linker'] = 'c' * 64
+            result['manifest_sha256'] = entry['manifest_sha256'] = write(mp, manifest)
+            entry['result_sha256'] = write(rp, result)
+            with self.subTest(mutation=mutation), self.assertRaisesRegex(ValueError, mutation):
+                self.audit()
+
+    def test_public_reuse_is_per_producer_and_includes_stdlib(self):
+        baseline = {('W', 'lang-01', stage): stage for stage in compare.COMMON}
+        for batch in ('lang-02', 'stdlib'):
+            common = {('W', 'lang-01'): HASH, ('W', batch): HASH}
+            effective = compare.common_observations(common, baseline)
+            self.assertEqual(effective['W', batch, 'hello'], 'hello')
+            common['W', batch] = 'c' * 64
+            with self.assertRaisesRegex(ValueError, 'common inputs changed'):
+                compare.common_observations(common, baseline)
+            actual = {('W', batch, stage): stage + '-actual' for stage in compare.COMMON}
+            self.assertEqual(compare.common_observations(common, {**baseline, **actual})['W', batch, 'hello'],
+                             'hello-actual')
+
+    def test_matching_unexpected_streams_are_still_rejected(self):
+        for receipt in self.receipts:
+            folder = (self.root / receipt['result']).parent
+            emit(folder, 'std-000-count-av', b'bad')
+        with self.assertRaisesRegex(ValueError, 'unexpected stdlib stdout'):
+            self.audit()
 
     def test_anchored_inputs_receipts_and_generation(self):
         for key, value in [('input_sha256', HASH), ('result_sha256', HASH), ('manifest_sha256', HASH),
@@ -147,11 +222,20 @@ class ReceiptControls(unittest.TestCase):
     def test_replay_keeps_the_failed_round_bound(self):
         w, s = self.receipts
         bad = {**compare.read(self.root / w['result']), 'passed': False}
+        with self.assertRaisesRegex(ValueError, 'no evidence for failed attempt'):
+            compare.verify_replay('stdlib', bad, {'exit': 1}, self.doc, compare.read(self.spec))
+        bad['stdlib']['results'][1].update(result='FAIL', exit=1, detail='program exit 1')
+        bad['stdlib']['counts'].update(PASS=1, FAIL=1)
         first = {**w, 'exit': 1, 'result': 'W/first/result.json'}
         first['result_sha256'] = write(self.root / first['result'], bad)
         retry = {**w, 'round': 2, 'previous_result_sha256': first['result_sha256'], 'reason': 'warm replay'}
         report = self.audit([retry, s, first])
         self.assertEqual(report['replays'][0]['first'], first['result_sha256'])
+        self.assertEqual(report['replays'][0]['failures'][0]['cell'], ('count', 'a2r'))
+        inconsistent = copy.deepcopy(bad)
+        inconsistent['stdlib']['counts']['FAIL'] = 0
+        with self.assertRaisesRegex(ValueError, 'first failure counts'):
+            compare.verify_replay('stdlib', inconsistent, first, self.doc, compare.read(self.spec))
         with self.assertRaisesRegex(ValueError, 'predecessor'):
             self.audit([first, {**retry, 'previous_result_sha256': HASH}, s])
         with self.assertRaisesRegex(ValueError, 'reason'):
@@ -164,12 +248,32 @@ class ReceiptControls(unittest.TestCase):
         result = compare.read(self.root / self.receipts[0]['result'])['stdlib']['results'][0]
         result['peer'] = {'connections': 1, 'kind': 'http_canned', 'requests': [request]}
         compare.stdlib_cell(case, result, self.root / 'W/run', 0)
+        result['peer']['error'] = 'broken pipe'
+        with self.assertRaisesRegex(ValueError, 'peer error'):
+            compare.stdlib_cell(case, result, self.root / 'W/run', 0)
+        del result['peer']['error']
         request['request_line'] = 'POST / HTTP/1.1'
         with self.assertRaisesRegex(ValueError, 'requests'):
             compare.stdlib_cell(case, result, self.root / 'W/run', 0)
 
 
 class LanguageObservations(unittest.TestCase):
+    def test_a2r_absent_success_output_and_signal(self):
+        plan = {'recipe': 'a2r', 'state': 'RUN', 'backend': 'a2r', 'source_sha256': HASH,
+                'origin_source_sha256': HASH, 'oracle_sha256': HASH,
+                'prepared': {'status': 'ready', 'artifact': 'program.elf'},
+                'expect': {'completion': {'kind': 'success'}, 'exit': None, 'stdout': None}}
+        obs = {**plan, 'platform': suite.TARGET, 'artifact': 'program.elf', 'result': 'PASS',
+               'exit': 0, 'stdout_bytes': 0, 'stderr_bytes': 0, 'mismatches': []}
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            emit(out, 'lang-000-a2r', b'')
+            compare.language_cell(plan, obs, out, 0)
+            plan['expect']['completion'] = {'kind': 'error', 'stage': 'run', 'code': 'a2x.program-exit'}
+            for rc in (-11, True, 256):
+                with self.subTest(rc=rc), self.assertRaisesRegex(ValueError, 'A2R program exit'):
+                    compare.language_cell(plan, {**obs, 'exit': rc}, out, 0)
+
     def test_bound_primary_capture_diagnosis(self):
         d = {'schema': 'mn.source-diagnostic/1', 'source_sha256': HASH, 'primary': 0,
              'causes': [{'stage': 'verify', 'code': 'mn.unsupported.capture', 'message': 'captured value'}]}
