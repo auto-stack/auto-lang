@@ -2,7 +2,7 @@
 // mode: host-crate-diag-rules
 // grammar: auto-source/config-document+auto-config
 // grammar_id: 130f7519724d77c03e26d759a74c43c163993b5a13209752c9b50b86a0ed02cd
-// source_hash: 2360bafa78c31ba47bd1ce377fae7ab0da218a2112289ce77d576df68b2386c9
+// source_hash: be4a49d5c395b2a42e6e03c38fcd9bf26b6e264de574572678f53ab81400e65d
 // profile: auto
 // DO NOT EDIT BY HAND
 
@@ -16,7 +16,7 @@ use ace_syntax_runtime::snapshot::Snapshot;
 
 pub const GENERATOR_VERSION: &str = "0.1.0";
 pub const GRAMMAR_ID: &str = "130f7519724d77c03e26d759a74c43c163993b5a13209752c9b50b86a0ed02cd";
-pub const SOURCE_HASH: &str = "2360bafa78c31ba47bd1ce377fae7ab0da218a2112289ce77d576df68b2386c9";
+pub const SOURCE_HASH: &str = "be4a49d5c395b2a42e6e03c38fcd9bf26b6e264de574572678f53ab81400e65d";
 pub const PROFILE_NAME: &str = "auto";
 
 #[inline]
