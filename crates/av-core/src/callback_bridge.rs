@@ -508,19 +508,39 @@ fn record_rejection(session_id: Option<u64>, code: &str, msg: String) {
     }
 }
 
-#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 mod linux;
-#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 use linux::{read_slot, userdata_slot, RawArgs};
 
-#[cfg(not(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64"))))]
+#[cfg(not(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+)))]
 type RawArgs = Win64RawArgs;
-#[cfg(not(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64"))))]
+#[cfg(not(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+)))]
 fn userdata_slot(sig: &CallbackSig) -> Option<usize> {
     sig.userdata_phys_slot()
 }
 
-#[cfg(not(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64"))))]
+#[cfg(not(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+)))]
 #[inline]
 unsafe fn read_slot(args: &RawArgs, phys_idx: usize, _fp_before: usize, is_fp: bool) -> u64 {
     if phys_idx < 4 {
@@ -1046,7 +1066,14 @@ core::arch::global_asm!(
     dispatch = sym ace_av_cb_tramp_dispatch,
 );
 
-#[cfg(any(all(windows, target_arch = "x86_64"), all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64"))))]
+#[cfg(any(
+    all(windows, target_arch = "x86_64"),
+    all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    )
+))]
 extern "C" {
     fn ace_av_cb_tramp_0();
     fn ace_av_cb_tramp_1();
@@ -1126,7 +1153,14 @@ extern "C" {
     fn ace_av_cb_tramp_ud_11();
 }
 
-#[cfg(any(all(windows, target_arch = "x86_64"), all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64"))))]
+#[cfg(any(
+    all(windows, target_arch = "x86_64"),
+    all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    )
+))]
 pub fn trampoline_addr_for_pool(pool_idx: usize) -> usize {
     let table: [unsafe extern "C" fn(); POOL_SIZE] = [
         ace_av_cb_tramp_0,  ace_av_cb_tramp_1,  ace_av_cb_tramp_2,  ace_av_cb_tramp_3,
@@ -1149,12 +1183,26 @@ pub fn trampoline_addr_for_pool(pool_idx: usize) -> usize {
     table[pool_idx] as usize
 }
 
-#[cfg(not(any(all(windows, target_arch = "x86_64"), all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))))]
+#[cfg(not(any(
+    all(windows, target_arch = "x86_64"),
+    all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    )
+)))]
 pub fn trampoline_addr_for_pool(_pool_idx: usize) -> usize {
     0
 }
 
-#[cfg(any(all(windows, target_arch = "x86_64"), all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64"))))]
+#[cfg(any(
+    all(windows, target_arch = "x86_64"),
+    all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    )
+))]
 pub fn trampoline_addr_for_ud(ud_phys_slot: usize) -> Result<usize, String> {
     let table: [unsafe extern "C" fn(); UD_TRAMP_SLOTS] = [
         ace_av_cb_tramp_ud_0,  ace_av_cb_tramp_ud_1,  ace_av_cb_tramp_ud_2,
@@ -1170,12 +1218,29 @@ pub fn trampoline_addr_for_ud(ud_phys_slot: usize) -> Result<usize, String> {
         })
 }
 
-#[cfg(not(any(all(windows, target_arch = "x86_64"), all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))))]
+#[cfg(not(any(
+    all(windows, target_arch = "x86_64"),
+    all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    )
+)))]
 pub fn trampoline_addr_for_ud(_ud_phys_slot: usize) -> Result<usize, String> {
     Err("foreign.callback: unsupported target for general callback trampolines".into())
 }
 
-#[cfg(all(test, any(all(windows, target_arch = "x86_64"), all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))))]
+#[cfg(all(
+    test,
+    any(
+        all(windows, target_arch = "x86_64"),
+        all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        )
+    )
+))]
 mod tests {
     use super::*;
 
@@ -1438,6 +1503,10 @@ mod tests {
             live.push(lease);
         }
         assert!(session_has_active_callbacks(sid));
+        assert!(matches!(
+            register_lease(sid, 2, sig, cref, None),
+            Err(error) if error.starts_with("foreign.callback-pool")
+        ));
         drop(live);
         drop_session(sid);
     }

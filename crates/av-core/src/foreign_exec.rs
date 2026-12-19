@@ -3542,6 +3542,14 @@ impl ForeignStubTable {
 
             let addr = dyn_callable.addr;
             let submit_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || unsafe {
+                #[cfg(all(
+                    target_os = "linux",
+                    target_env = "gnu",
+                    any(target_arch = "x86_64", target_arch = "aarch64")
+                ))]
+                if let Some(bits) = linux_scalar::invoke(addr, sig, &words[..wlen], DynRetBank::Gp) {
+                    return bits;
+                }
                 invoke_c_dynamic(addr, &words, wlen, fp_mask_0_3, DynRetBank::Gp)
             }))
             .map_err(|payload| {

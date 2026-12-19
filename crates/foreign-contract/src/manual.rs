@@ -739,9 +739,9 @@ impl ManualManifest {
                 .flatten();
             if abi == crate::plan::ProviderAbi::Aapcs64
                 && aggregate.is_none()
-                && !sig.is_some_and(|s| s.is_sync_scalar())
+                && !sig.is_some_and(|s| s.is_sync_scalar() || s.is_linux_callback_or_async())
             {
-                return Err("foreign.abi: AAPCS64 requires synchronous scalar or by-value resource signatures".into());
+                return Err("foreign.abi: AAPCS64 requires supported scalar, callback, async or by-value resource signatures".into());
             }
         }
         if self.review_id.is_empty()
