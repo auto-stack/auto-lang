@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1403
-status: executing
+status: execution_done
 feature_name: M3.5 S4b · Linux 结构体按值调用
 author: [Codex]
 created_at: 2026-12-20
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-abi/linux-dynamic-scalar-provider.m
 new_spec_components: [docs/specs/auto-abi/linux-aggregate.md]
 touched_goals: []
 affects: [auto-abi, auto-av, auto-native]
-current_step: 0
+current_step: 5
 total_steps: 7
 ---
 
@@ -64,17 +64,61 @@ ResourceSig / CStructDef → manual 与动态准入 → AV 来源编译、MIR �
 
 主检出唯一计划，实施树 /home/zpm/.codex/worktrees/lang-1403/auto-lang，plan-1403-dev，同组 detached auto-down。暂存 /home/zpm/autostack/plan-artifacts/plan-1403/auto-lang。
 
-- [ ] T-01 work · 基线及 V-01，核 crates/av-core/src/foreign_exec.rs，AC-01。
-- [ ] T-02 work · 接 T-01，crates/foreign-contract/src 新分类、manual.rs 及 Native 两入口，V-02，AC-02。
-- [ ] T-03 work · 接 T-02，foreign_exec.rs 和 Linux 帧，V-01/02，AC-01/02。
-- [ ] T-04 work · 接 T-03，crates/av/{examples,tests} 新夹具及 V-03，AC-01/02。
-- [ ] T-05 work · 接 T-04，V-04、SD-01～03 和交接，AC-03。
+- [x] T-01 work · 基线及 V-01，核 crates/av-core/src/foreign_exec.rs，AC-01。
+- [x] T-02 work · 接 T-01，crates/foreign-contract/src 新分类、manual.rs 及 Native 两入口，V-02，AC-02。
+- [x] T-03 work · 接 T-02，foreign_exec.rs 和 Linux 帧，V-01/02，AC-01/02。
+- [x] T-04 work · 接 T-03，crates/av/{examples,tests} 新夹具及 V-03，AC-01/02。
+- [x] T-05 work · 接 T-04，V-04、SD-01～03 和交接，AC-03。
 - [ ] T-06 review · 接 T-05，docs/reviews/plan-1403.md 独立复审，AC-04。
 - [ ] T-07 merge · 接 T-06，终门及 docs/reports/plan-1403.md、归档与清理，AC-05。
 
 ## 9. 复审记录
 
 stage: new · PLAN-1403 r1 · outcome: pass · next: work。S4b 既定分派含实施、验证、收尾，呈现 r1 后按该授权执行。无新范围授权。
+
+### T-01 [✅ 已完成] · Spark · 2026-12-20
+
+主检出 §0～8 语义基面 299f7f08a61b8d99b29f65668350f3be71e1ee18。专树和分支同 §8，已关联，起点 0bedbfe0d3856279cf0c805f3975ce73b42e6a6b，auto-down 48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9，Cargo.lock SHA-256 2a6e07d0255d7e11b685dd6016a8484f3cd8c5f5517281eccac931aee30c6fd6。Linux aarch64-unknown-linux-gnu，rustc 1.100.1。暂存目录及登记已核，未改其他仓。
+
+V-01 按 §6 命令，等待 OS-100/103 64s 后运行。exit 101，17.90s 含准备 17.85s，测试 0.01s，1 失败、134 过滤。foreign_exec.rs:7591 实 [0,0,0]，应 [11,22,33]。3 字节被当作隐藏首指针和间接实参。首版分类和帧后，cargo test --locked -p ace-foreign-contract --lib aggregate::tests 2/2，67 过滤，2.43s，cargo test --locked -p ace-av-core --lib foreign_exec:: 23/23，112 过滤，13.64s 含执行 0.07s。两者 exit 0。原例及旧断言未改。待完整交叉对照。
+
+### stage: work · r1 · outcome: pass · T-02～05 [✅ 已完成] · AC-01～03
+
+实施树基面见 T-01，分支 plan-1403-dev。T-02 e09ffe6a5、eb914d657 共用目标分类，Native 仅在已开放 x64 ELF 入口验证，额外核 emit.rs 拒绝不同目标。T-03 59e74502e 按签名驱动帧，Linux 对按值声明还绑定递归字段，防同名换布局改变分组。T-04 156a1e35e861cb623ef35c2e94abc2bfeb01367f，T-05 e6cbf61f8750922bd0a56f930e406374fbfbe0f6 仅 SD 与路线、债务。V-01 原例与两种编译器的 Small3 均绿。下一步 T-06。
+
+| 本轮 debug/test，exit 0 | 发现及观察 | 准备/发现/运行/总秒 |
+|---|---|---|
+| cargo build --locked -p ace-av --example prepare_1403 --example prepare_1398，分别传新目录与 aarch64-unknown-linux-gnu | GCC 13.3、rustc 1.100.1，独立两个消费者、两库、描述与摘要。准备阶段编译 | 38.59 + 0.39 + 0.53，清理随 T-07 |
+| cargo test --locked -p ace-av --features test-toolchain --test plan1403_aggregate -- --test-threads=1 --nocapture | 4/4 通过，无排除，含两个外部进程 | 44.44 含发现 / 0.20 / 44.70 |
+| cargo test --locked -p ace-native -p ace-av-core -p ace-foreign-contract -p ace-av --features ace-av/test-toolchain --lib --test plan1403_aggregate --test plan1398_dynamic_scalar --no-run --message-format=json-render-diagnostics | 取当轮 executable 逐项 --list / --exact --nocapture。aggregate::tests 2、foreign_lower::aggregate_tests 1、foreign_exec:: 24、plan1403 4、plan1398 7，38/38。未选项不计。每例含启动清理 | 14.07 / 0.017402 / 含发现 0.74 / 14.81 |
+| cargo t --list，cargo t ace-foreign-contract auto-bindgen ace-av ace-abi ace-native --select-only，python3 -B scripts/m35_group_audit.py --out P/d1.json | 五组均含 mixed_split_required。前两组有本机整组先例，其余含 MSVC、PE、SDK、av-providers 或运行库，按 1391、1398 的本机范围选定向集成 | 0.35、0.07、6.61，均不计测试 |
+| GNU x64 交叉 | X1 配置、制备、runner --no-run 与 readelf，执行 0 | 11.104 夹具、46.366 runner、总 58.16 |
+
+等占用与独立写作重合，首次红前 64s，分类验证前约 45s，制备轮 01:22:26～01:32:09 共 583s。避让 OS-103 Nix、OS-100 ui-desktop 与 X4。后续开始前均重核占用。首次启动交叉后另案曾启动 Notes，未干预。新增用例成本（秒，逐例 test profile，均 ≤10，清理含于进程）如下。
+
+| 模块 | 用例与预期 | 实测 |
+|---|---|---|
+| ace_foreign_contract::aggregate::tests | nested_classes_and_boundaries 递归和边界、rollback_exhaustion_and_budget 整参回退和超限 | 0.001976、0.001296 |
+| ace_native::foreign_lower::aggregate_tests | sysv_parts_memory_and_win64_control 签名、栈和 Win64 控制 | 0.004617 |
+| ace_av_core::foreign_exec::linux_scalar::tests | sysv_record_registers_stack_and_result 真实分配、首参和混合回收 | 0.001485 |
+| plan1403_aggregate | checked_source 两种 use 与无能力/错类型、checked_table_and_layout_identity 同名换字段和错误实参零调用、sysv_native_object 正确机器与错目标拒绝、typed_consumers 两种独立消费者 | 0.097970、0.019121、0.083571、0.009258 |
+
+### 里程碑双端交接 · M3.5 · auto-lang/1403-m35-linux-ffi-aggregate.md@r1
+
+revision=156a1e35e861cb623ef35c2e94abc2bfeb01367f，采用映射见 T-07。Cargo.lock、auto-down 同 T-01。源码 crates/av/tests/plan1403 五项及 examples/prepare_1403.rs 的 BLAKE3 991636e2233ff348d69278e81e8f28b7ab2fb03d0541907cf8a116fbf4f5ecda。版本、特性、ABI、工具链、夹具或依赖变更须重新制备，不跨机器混件。回退至 0bedbfe0d 标量基线，停用 Linux 按值入口。D-1398-01 仅按 Spark 关闭。S4c 接回调与异步，1402 Windows DLL 归原主办。
+
+- item=1403-win-aggregate，owner=W2 Lang-1400，Windows x64 MSVC 早验和冻结复验，NOT_RUN。使用采用提交，按原 Windows 准备流程跑 cargo t ace-foreign-contract auto-bindgen ace-av ace-abi ace-native，具名核 1306 的 C、Rust、AV、Native 原例，V-01，1398 标量与 1402 后 DLL 回归。核 Win64 1/2/4/8 GP、Small3 间接、16B 隐藏首参、PE 和失败清理。Windows 不跑 Linux 或 WSL。
+- item=1403-gnu-aggregate，owner=OS-102 V-09，Aunix x86-64 GNU CLI，NOT_RUN。按 1398 归档 §9 GNU 生成步骤，X1 仍用 Zig 0.17.1，指纹 a605934d470ff7bd857a610c0b740f395f6de2e5f99a6e43b0cab7587f53c6c8，目标 x86_64-linux-gnu.2.42。将其中 prepare_1398 和 plan1398_dynamic_scalar 分别替换为 prepare_1403、plan1403_aggregate。目标 x86_64-unknown-linux-gnu。B/A 接收 runner 与完整夹具目录、外部摘要，核实际主机、系统代际、readelf -hW -lW -dW -VW 和 ldd 解析。解释器 /lib64/ld-linux-x86-64.so.2，最高 GLIBC runner 2.39、C 2.36、Rust 2.34，消费者按 $ORIGIN 找库。用独立 TMPDIR、RUST_MIN_STACK=16777216、AV_AGG_FIXTURES 指向收件目录。runner --list 应有 4 项，runner --test-threads=1 --nocapture 须全过。另核 x64 Native ELF 实链与调用，Spark 仅发对象。任一错件、缺符号、错值须保留失败、恢复前版，不能以对象或制备代签。
+- 独立常量按顺序为 bump(10,20,30)→(11,22,33)，rotate→(5.5,-0.5,3)，swapq→((10.5,1),(5,4))，mixed→(4.5,-12)，big→(35,110,18)，pressure→(29,34)。C->Rust 6 和 Rust->C 6 均 exit 0，受检两源均返回 1403，动态表每库 6 次正调、3 次拒绝无调用。
+
+| SHA-256 | Spark | SysV 制备 |
+|---|---|---|
+| runner | cf40171651a86f9dcf1d7b01c6d6f53bb99e6377f0cb6ff4b5912f6fa2c61dea | 913738103442bb66bdbc7301fd40e196e45ad7f74181b6ee24b5bf0633c1758c |
+| fixture.json | d101acc9da494032669d4bea5561246a33eb4fd2449b4594c41237c8eebbeaf3 | 4b7a7c94ca0c2478512daa2a6221ec2bb662053654297a6a09f03f0cbeaaee10 |
+| libagg_c.so | cd54525d3ceada089ae56a749f86dbece1a1f28518d243180cdf3c92eac9c5aa | 43b23bbe066cd2e8e9db28709d113e85229372ce7dafcae9cabf5f8d075b0ca0 |
+| out/libagg_r.so | 213bd41c2d50fe700038b90f371f42951ad49db50249c993ad535eba24805a1d | c2a0be74e6b3dae8a5ef96ab15cfe9f6c7f6cd0216c4a66b4979557ef82cadc4 |
+| out/from_c | 27fc3fb87fc9b41f76b9ec8b6d226407de0da66c35902ea1b265d78c632151fd | 9bf88f74a0e19a3de25796460fe51c18c86edb6c58829dedfd171d9da0b4be4f |
+| from_rust | a1ec73ca3bb631347d76ed382b582f1859147561f63620a882111523082a8d46 | 91b066b76f756c4395bbf65ff6752f56a65a9c041b3baa1806cf21a13afcd3b2 |
 
 ## 10. 待澄清事项
 
