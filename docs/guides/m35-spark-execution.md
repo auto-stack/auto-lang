@@ -91,6 +91,11 @@ run_m35 verify cargo t "${groups[@]}" --run-prepared "$P/prep/prepared.json" --o
 
 [联合排期](../design/strategy/v06-m35-delivery-roadmap.md#cross) · [设计依据](../design/83-spark-native-linux-and-arm64.md#cross) · [UI 实包](../../../auto-ui/docs/design/autoui/m3-linux-runtime-and-delivery.md#m35-cross)
 
+**2026-12-19 · Spark 上接手 1386 / UI-264。** 早期进度记录中的 VMware 私网地址超时保留作首败。现在从 Spark 使用 [C 开发通道](#dev-tunnel)，先运行 `ssh -nT aunix 'uname -sm; readlink -f /run/current-system'`，核实际来宾、`Linux x86_64` 和系统代际。不要再从 Spark 直连历史私网地址。若在途 worktree 早于本说明，在 Spark 上读主检出的 `~/github/auto-lang/docs/guides/m35-spark-execution.md` §6，计划进度仍看各仓主检出。无需为读取文档而改动或重置实施分支。
+
+- **1386 T-05**　接 T-04 已制备的四个 `probe-v19` 和 `probe-v20/bin/mixed`，先核构建指纹与独立摘要。按 §6 的单件示例分轮或按原清单整包交付，核原版 42、变体 43、退出码及坏摘要执行前拒绝，回收原始报告，按 V-05、06 记录实际结果。C 通道自测不能代签这些探针。
+- **UI-264**　先核当前 Aunix 的 OpenSSL 运行库与 dev 的 Nix 同源关系。仅使用批准的 SDK 来源，导入和验证仍走离线入口。按 V-05、06 分别核 Spark 交叉链接及 Aunix 真实装载，保留污染反控。两个计划共用来宾时错开验证窗口、分开材料目录。
+
 以下是四案约定的首版接口。脚本和参数由各案实施，立项时未交付。每一步只把已核内容交下游。下游试接可以用明确标记的阶段版本，最终签收必须按实际采用提交和输入复核。
 
 ### 5.1 先认清三个位置
