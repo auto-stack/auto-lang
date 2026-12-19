@@ -480,6 +480,7 @@ dependencies = [
  "cranelift-frontend",
  "cranelift-module",
  "cranelift-object",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",

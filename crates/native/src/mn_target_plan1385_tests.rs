@@ -289,9 +289,8 @@ fn plan1385_v02_aarch64_is_identified_and_distinct() {
     // It is not a legacy target: no fallback lane exists for it.
     assert_eq!(arm.legacy(), None);
     assert_eq!(arm.level(TargetStage::Objects), TargetLevel::Delivered);
-    for stage in [TargetStage::Executable, TargetStage::Runtime] {
-        assert_eq!(arm.level(stage), TargetLevel::IdentifiedOnly);
-    }
+    assert_eq!(arm.level(TargetStage::Executable), TargetLevel::Delivered);
+    assert_eq!(arm.level(TargetStage::Runtime), TargetLevel::IdentifiedOnly);
     // Every pair of admitted targets differs in identity and CPU/format.
     for pair in [
         (TargetDesc::WINDOWS_X86_64, TargetDesc::LINUX_X86_64),
@@ -323,7 +322,10 @@ fn plan1385_v02_aarch64_is_identified_and_distinct() {
 fn plan1385_v02_undelivered_stages_are_refused_by_triple_and_stage() {
     let arm = TargetDesc::LINUX_AARCH64;
     arm.require(TargetStage::Objects).expect("object stage");
-    for stage in [TargetStage::Executable, TargetStage::Runtime] {
+    arm.require(TargetStage::Executable)
+        .expect("executable stage");
+    {
+        let stage = TargetStage::Runtime;
         let (what, route) = stage.handoff();
         let err = arm.require(stage).unwrap_err();
         assert!(
@@ -459,9 +461,14 @@ fn plan1385_v02_arm_stubs_are_distinct_from_legacy_support() {
     // Support-object door: the x86-64 stubs are never relabeled.
     let stubs = crate::linux_support::emit_linux_support_object_for(arm).unwrap();
     assert_eq!(elf_machine(&stubs), 183);
-    assert_ne!(stubs, crate::linux_support::emit_linux_support_object().unwrap());
-    // Console ELF door: refused with nothing staged in the workdir.
-    let mir = crate::console::console_compile(SRC, "d_main").expect("compile");
+    assert_ne!(
+        stubs,
+        crate::linux_support::emit_linux_support_object().unwrap()
+    );
+    // The console door still rejects x86 platform shims before staging.
+    let mir =
+        crate::console::console_compile(include_str!("../tests/cases/elf03_twin.at"), "d_main")
+            .expect("compile");
     let dir = temp_dir("arm-console-door");
     let err =
         crate::console::console_native_build_elf_for_target(arm, &mir, "d_main", &dir).unwrap_err();
@@ -1314,7 +1321,7 @@ fn plan1385_v04_real_linked_elf_audit_and_publish_explicit() {
     assert!(report.elf64_x86_64_exec);
     assert!(report.interpreter.is_none() && !report.has_dynamic);
     assert!(report.undefined_symbols.is_empty());
-    // The AArch64 request never stages a single object.
+    // This source needs the x86 platform shim, so ARM rejects it before staging.
     let arm_dir = dir.join("arm");
     std::fs::create_dir_all(&arm_dir).expect("arm workdir");
     let err = crate::console::console_native_build_elf_for_target(

@@ -151,7 +151,7 @@ pub enum ObjectFormat {
 /// A capability stage of a target, in the order the S3 route delivers them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TargetStage {
-    /// Cranelift object emission. AArch64 admits console units only (no startup shims).
+    /// Cranelift object emission. AArch64 admits the self-contained console and scalar subset.
     Objects,
     /// The startup support object, the static link and the pre-run audit of an executable.
     Executable,
@@ -277,7 +277,7 @@ impl TargetDesc {
     pub const WINDOWS_X86_64: Self = Self(TargetId::WindowsX86_64);
     /// `x86_64-unknown-linux-gnu` — exactly `MnOsTarget::LinuxGnu`.
     pub const LINUX_X86_64: Self = Self(TargetId::LinuxX86_64);
-    /// `aarch64-unknown-linux-gnu` — console unit objects only (PLAN-1390).
+    /// `aarch64-unknown-linux-gnu` — freestanding console and scalar probe (PLAN-1391).
     pub const LINUX_AARCH64: Self = Self(TargetId::LinuxAarch64);
     /// Every admitted target, in a fixed order.
     pub const ALL: [Self; 3] = [
@@ -454,7 +454,7 @@ impl TargetDesc {
             },
             TargetId::LinuxAarch64 => TargetSupport {
                 objects: TargetLevel::Delivered,
-                executable: TargetLevel::IdentifiedOnly,
+                executable: TargetLevel::Delivered,
                 runtime: TargetLevel::IdentifiedOnly,
             },
         }

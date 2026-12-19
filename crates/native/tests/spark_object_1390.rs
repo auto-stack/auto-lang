@@ -156,7 +156,9 @@ fn explicit_isa_and_stage_guards() {
         Err(MnError::Unsupported("target", _))
     ));
     ARM.require(TargetStage::Objects).unwrap();
-    for stage in [TargetStage::Executable, TargetStage::Runtime] {
+    ARM.require(TargetStage::Executable).unwrap();
+    {
+        let stage = TargetStage::Runtime;
         let err = ARM.require(stage).unwrap_err().to_string();
         assert!(err.contains(ARM.triple()) && err.contains(stage.handoff().0));
     }

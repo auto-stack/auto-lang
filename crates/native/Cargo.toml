@@ -47,6 +47,7 @@ path = "src/bin/runtime-warm.rs"
 # Feature unification must not depend on a separate host tool or test.
 [target.'cfg(all(target_os = "linux", target_arch = "aarch64"))'.dependencies]
 cranelift-codegen = { version = "0.126", features = ["arm64", "x86"] }
+rustix = { version = "1", features = ["fs", "param"] }
 
 [[test]]
 name = "spark_elf_1391"
