@@ -481,6 +481,24 @@ fn build_module_elf(
                 source_error: Some(*snap),
             }
         }
+        Err(MnError::Unsupported(kind, message)) if kind == "capture" => {
+            // Native closure-capture admission is a real source-language
+            // refusal on Windows (default typecheck stage), not a build
+            // failure.  Preserve the original code/message and bind the
+            // structured cause to this exact source; all other Unsupported
+            // errors and normal build/link failures remain Error outcomes.
+            let code = format!("mn.unsupported.{kind}");
+            let source_error = Some(sd::source_diagnostic_for_unsupported_capture(
+                src,
+                path,
+                message.clone(),
+            ));
+            LinuxAcBuildOutcome::Diagnosed {
+                code,
+                message,
+                source_error,
+            }
+        }
         Err(err) => LinuxAcBuildOutcome::Error {
             code: err.code().to_string(),
             message: err.message().to_string(),
