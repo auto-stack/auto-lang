@@ -167,6 +167,126 @@ Windows 用独立的已登记 `$P`，在 Windows 验证树执行 `cargo t ace-sy
   ```
   完成后按 `docs/guides/m35-spark-execution.md` §8.2 组装真实 `result.json` 并连同 `win-syntax/results.json` 回传 Spark，再由 Spark 复核、启动 T-06 独立复审与 T-07 合入归档。
 
+2026-12-19 · stage: work (Windows x64 MSVC independent verification complete; handed back to Spark for cross-check & T-06/T-07) · host: Windows x64 MSVC (`Microsoft Windows NT 10.0.26300.0`, 20 CPU, `PowerShell 7.6.11`, `rustc 1.98.0 (88d9e12ae 2026-08-18)` `x86_64-pc-windows-msvc`, `cargo 1.98.0`, `cargo-nextest 0.9.138`, `Python 3.14.2`, `git 2.47.1.windows.1`; 相对 Spark 的 `rustc 1.100.1` / `cargo-nextest 0.9.154` 存在工具链版本差异，本轮 `ace-syntax` 全量编过且 175/175 全绿) · frozen cross-host candidate: `4998286250ebd2013189776e789753e58f43488e` (`auto-down@48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9`, 干净分离验证工作树组运行前后 `git status --porcelain` 均为空、零符号链接/junction，验证后已通过 `wt-guard.ps1` `clean` 安全移除) · scope: `plan-artifacts/plan-1392/1392-r01-win/`（已在 `.retention/policy.json` 登记 `active`，保留至 T-07 合入清理；未运行任何 Linux/WSL 用例；未修改 `plan-1392-dev` 或其他文件；T-02～T-07 保持未勾选，待 Spark 拉取交叉核对并完结）：
+- **V-02 跨 OS 输入清单对齐（PASS）**：
+  - 按 `origin/plan-1392-dev:docs/guides/m35-spark-execution.md` §8.3 独立 Python 片段重建 `input-manifest.json`（59 文件，`git-blob-raw-bytes`），`Get-FileHash -Algorithm SHA256` 与 Python 输出均为 **`224796c58e0b15e3dfc9dad4fead6af19225c1919b4622a77c3480cac4120e2c`**，与 Spark 逐字节一致。
+  - 全部 7 个固定文件摘要（`Cargo.lock` `f5eecabe...`、`scripts/test-groups.toml` `d7fd81e6...`、`scripts/fixed-tests.py` `b8f680ed...`、`.config/nextest-full.toml` `cb50ef4c...`、`.cargo/config.toml` `d68fcc3f...`、`.gitattributes` `9d2f99eb...`、`scripts/test-governance/toolchains.json` `1ff16dd1...`）均完全一致。
+  - 本地诊断 `worktree-check.json`：`clean=true`、`core.autocrlf=input`、`diff_count=0`。
+- **V-03 Windows x64 MSVC 实跑 `ace-syntax`（PASS，175/175）**：
+  - `python -B scripts/fixed-tests.py ace-syntax --select-only` → `select rc=0`
+  - `cargo t ace-syntax --prepare-only --out "$P/win-prep"` → `prepare rc=0`（`Preparation: 132.782s`，总耗时 `134.499s`）
+  - `cargo t ace-syntax --run-prepared "$P/win-prep/prepared.json" --out "$P/win-syntax"` → `run rc=0`（`Driver: 6.500s`，`wall_seconds: 6.499647399992682`，总耗时 `7.243s`）
+  - `results.json`（`fixed-test-run/1`）：`gate_passed = true`、`config_sha256 = d7fd81e698a39e6c57a9ea58075ad8491e08a13eff0851ec574ea204a0390d10`、`selected = 175`、`executed = 175`、`passed = 175`、`failed = 0`、`skipped = 0`、`not_run = 0`、`excluded = 0`、`errors = 0`、`outcome = PASS`
+  - `evidence_sha256`（`win-syntax/results.json`）：`a97b0a64c635a47aa9e2efcf7a12c7c0c9fc0bcfbe93003f5dfcc96d7fa5c5c5`；运行后 `Cargo.lock` 摘要仍为 `f5eecabe5c8764389f3123f00075d90bfb179ea9ad05818eb841aaf3ba2024c1`
+  - 5 个测试二进制分布：`ace-syntax-artifacts::conformance`: 31、`ace-syntax-core::conformance`: 29、`ace-syntax-grammar::conformance`: 60、`ace-syntax-runtime`: 48、`ace-syntax-runtime::autodown_mixed_editing`: 7；四个 `crates/syntax-*` crate 源码中零 `cfg(windows)` / `cfg(unix)` / `cfg(target_arch)` / `cfg(target_os)` 门控。
+- **独立反控与 D1 兼容性（25/25 PASS）**：
+  - `$P/win_verify_controls.py` 全部通过（`passed=25 failed=0`）：正控（manifest / request / result）、V-02（篡改夹具摘要、夹带 `worktree_matches_blob` 均拒）、V-03（`select.json` 充当原始结果拒）、V-04（`request_id`/`request_sha256`/`revision`/`groups`/`counts`/零执行/`command`/`shell`/缺报告/重复键 10 项单变异全拒，原件重验 PASS）、V-05（`NOT_RUN` `exit_code=null` 拒签 PASS 且允许 non-pass、`NOT_RUN` `exit_code=0` 恒拒、`BLOCKED` 区分、重试链 `attempt=2` 有/无 `previous_attempts` 正负控）。
+  - D1 `scripts/m35_group_audit.py` 的 `ingest_receipts` 对真实 Windows `result.json` 验收通过：`accepted=1 rejected=0 side=windows groups={'ace-syntax': 175}`。
+- **需 Spark 在 T-06/T-07 前冻结/对齐的两项跨机合同发现（按 §5.2 不自证、不盲抄）**：
+  1. **`test_set_sha256` 序列化公式未写入指南 §8.2/§8.3**：指南仅写了占位 `"<64-hex-sorted-binary-test-sha256>"`，仓库 `scripts/fixed-tests.py` 与 `scripts/m35_group_audit.py` 亦无该定义，Spark 的 `d0_handoff_verify.py` 留在远端本地未入仓。Windows 对 80+ 种常见序列化探测均未复现 Spark 的 `2418aece5b058e9501066956957ad3777a24cbf3bc69e8aaa5cb485f015e9f05`；严格校验反控确认不匹配会按预期拒收。以下列出 Windows 实跑生成的全部候选摘要供 Spark 与 `d0_handoff_verify.py` 直接比对，并将精确公式冻结进 `plan-1392-dev`：
+     - `sorted(f"{binary}::{test}")` UTF-8 LF+trailing `\n`（写入下方 `result.json`）：`80f47e7b37940313777f41234015ceefb77fa30ac97038d4658db3c8436617fa`
+     - `sorted(results.keys())` UTF-8 LF+trailing `\n`：`a94ea7ea009fc83562b00a18d5ec38a47b02cb740289090f73ee40bf513ad223`
+     - `json.dumps(sorted([binary, test]), separators=(",", ":"))`：`6c32adc78b00a7d016a01f419978b2c2e7ac036102b8b0a580a4ffcae46312f8`
+     - `json.dumps(sorted(f"{binary}::{test}"), separators=(",", ":"))`：`f8e1de3bc93ebb555b2c88bc579f3b77a3b043e047d619fbc02f0189e537af07`
+     - `json.dumps(sorted(f"{binary}${test}"), separators=(",", ":"))`：`f8ff3db36511eb419e40c03b7b1ef542c1fd721e08f325621a5ba3f0aeb121c7`
+     - `json.dumps(sorted(results.keys()), separators=(",", ":"))`：`8d83c50e37fc6b438a183888b492aabc7acd1a0113b6a68a0d974a9ff860873e`
+  2. **Spark 本地 `request.json` 原始字节未随 git 传输**：Windows 未收到 Spark 本地的 `39451fc710d1e39d698b8da5c4f4029817cbc0a3c800365db51c637f721e5f0b` 原件，故按 `origin/plan-1392-dev:docs/guides/m35-spark-execution.md` §8.3 重建规范 `request.json`（SHA-256 `e53cf755f288992373322cc428e5537cf2d84c341549db5079c1a386362613c3`），并在 `result.json` 中如实绑定实际核准的 `request_sha256`，未盲填 `39451fc7...`。
+- **脱敏 `request.json`（Windows 重建并核准，`sha256 = e53cf755f288992373322cc428e5537cf2d84c341549db5079c1a386362613c3`）**：
+  ```json
+  {
+    "attempt": 1,
+    "expected": {
+      "config_sha256": "d7fd81e698a39e6c57a9ea58075ad8491e08a13eff0851ec574ea204a0390d10",
+      "per_group": {
+        "ace-syntax": {
+          "allow_zero_executed": false,
+          "allowed_exclusions": [
+            "performance::",
+            "linux::",
+            "tests::aavm2_t3::test_aavm2_t3_tower_milestone"
+          ],
+          "config_file": ".config/nextest-full.toml",
+          "domain": "ace",
+          "expected_test_count": 175,
+          "expected_test_set_sha256": "2418aece5b058e9501066956957ad3777a24cbf3bc69e8aaa5cb485f015e9f05",
+          "expression": "((((all()) and not test(/(^|::)performance::/))) and not test(/(^|::)linux::/)) and not test(=tests::aavm2_t3::test_aavm2_t3_tower_milestone)",
+          "min_executed": 1,
+          "require_gate_passed": true,
+          "runner": "nextest",
+          "tools": [],
+          "workspace": "."
+        }
+      }
+    },
+    "groups": [
+      "ace-syntax"
+    ],
+    "inputs_sha256": "224796c58e0b15e3dfc9dad4fead6af19225c1919b4622a77c3480cac4120e2c",
+    "plan_id": "PLAN-1392",
+    "reason": "M3.5 D0 cross-host ace-syntax roundtrip signoff",
+    "repo": "auto-lang",
+    "request_id": "1392-r01",
+    "retry_of": null,
+    "revision": "4998286250ebd2013189776e789753e58f43488e",
+    "schema": "m35-win-request/1",
+    "target": "x86_64-pc-windows-msvc"
+  }
+  ```
+- **脱敏 `result.json`（真实 Windows x64 MSVC `m35-win-result/1` 回执，`sha256 = d77f3b8ea9e273c71f87ea1b74826423c340690fababb0390e17d8c175bad98e`）**：
+  ```json
+  {
+    "attempt": 1,
+    "checks": {
+      "config_sha256": "d7fd81e698a39e6c57a9ea58075ad8491e08a13eff0851ec574ea204a0390d10",
+      "gate_passed": true,
+      "invocations": [
+        {
+          "executed": 175,
+          "groups": [
+            "ace-syntax"
+          ],
+          "outcome": "PASS",
+          "test_set_sha256": "80f47e7b37940313777f41234015ceefb77fa30ac97038d4658db3c8436617fa"
+        }
+      ],
+      "wall_seconds": 6.5
+    },
+    "counts": {
+      "ace-syntax": {
+        "discovered": 175,
+        "excluded": 0,
+        "executed": 175,
+        "failed": 0,
+        "not_run": 0,
+        "passed": 175,
+        "selected": 175,
+        "skipped": 0
+      }
+    },
+    "evidence_sha256": "a97b0a64c635a47aa9e2efcf7a12c7c0c9fc0bcfbe93003f5dfcc96d7fa5c5c5",
+    "exit_code": 0,
+    "groups": [
+      "ace-syntax"
+    ],
+    "host": {
+      "arch": "x86_64",
+      "os": "Windows",
+      "rustc_host": "x86_64-pc-windows-msvc"
+    },
+    "inputs_sha256": "224796c58e0b15e3dfc9dad4fead6af19225c1919b4622a77c3480cac4120e2c",
+    "plan_id": "PLAN-1392",
+    "reason": "Windows x64 MSVC independent ace-syntax verification on frozen candidate 4998286250 (test_set_sha256 uses sorted binary::test LF+nl; §8.2 formula pending Spark freeze)",
+    "repo": "auto-lang",
+    "request_id": "1392-r01",
+    "request_sha256": "e53cf755f288992373322cc428e5537cf2d84c341549db5079c1a386362613c3",
+    "retry_of": null,
+    "revision": "4998286250ebd2013189776e789753e58f43488e",
+    "schema": "m35-win-result/1",
+    "status": "PASS",
+    "target": "x86_64-pc-windows-msvc"
+  }
+  ```
+
 ## 10. 待澄清事项
 
 若提交无法在两端取得或目录未获授权，交两仓负责人核对，先做 V-01 和样例。未获实际 Windows 回执前保留待验。对字段有冲突时由 D0 锁定共同版本，D6 不私设同名异义。
