@@ -30,7 +30,7 @@ total_steps: 8
 
 | 输入 | Windows 责任 | 分界 |
 |---|---|---|
-| [1385](archive/1385-m35-ac-native-target-identity.md)、[1390](1390-m35-ac-aarch64-object-emission.md)、[1391](1391-m35-ac-aarch64-startup-and-elf.md) | 目标选择、原 Win64 ISA、PE/COFF、缓存、链接、双流与退出 | ARM64 对象和 Linux ELF 由原案在 Linux 验，W2 不运行对应测试 |
+| [1385](archive/1385-m35-ac-native-target-identity.md)、[1390](archive/1390-m35-ac-aarch64-object-emission.md)、[1391](1391-m35-ac-aarch64-startup-and-elf.md) | 目标选择、原 Win64 ISA、PE/COFF、缓存、链接、双流与退出 | ARM64 对象和 Linux ELF 由原案在 Linux 验，W2 不运行对应测试 |
 | [1398](1398-m35-linux-ffi-scalar-provider.md) 和后续 S4b/c | Win64 标量、浮点、DLL 准入、运行与回收，按触面加聚合、回调和异步 | S4a 不承担 S4b/c 尚未交付的承诺。后续有交付须追加检查 |
 | [1395](../design/strategy/v06-m35-delivery-roadmap.md#d3)、D4 和共享运行时 | 原生驱动、Host/Bridge、外部工具、PE 和 ABI 消费点 | W1 验可移植语义，W2 只核受影响的原生和集成路径。M7 认证单独保留 |
 

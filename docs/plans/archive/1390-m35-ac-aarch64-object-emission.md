@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1390
-status: reviewed
+status: archived
 feature_name: M3.5 S3b · AC Native AArch64 对象生成与重定位验证
 author: [Codex]
 created_at: 2026-12-18
@@ -18,7 +18,7 @@ total_steps: 7
 
 ## 0. 变更摘要
 
-**r3 · Spark 本地验收。** 核 1385 后保留原树，实测 AArch64 对象与目标缓存隔离。 x86 生成、结构和错件测试在本机保留，旧 ELF 实际运行交 [OS-102](../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md) V-09。无需逐案启动来宾。按[交接模板](../guides/m35-spark-execution.md#w-handoff)在 §9 登记至 [W2 · 1400](1400-m35-windows-native-abi-acceptance.md)。本案复审核 Linux 实测、反控和登记完整性。普通 Windows 待验不阻塞本案合入归档，不得标成 Windows 通过。确认影响交付的回归先修复。
+**r3 · Spark 本地验收。** 核 1385 后保留原树，实测 AArch64 对象与目标缓存隔离。 x86 生成、结构和错件测试在本机保留，旧 ELF 实际运行交 [OS-102](../../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md) V-09。无需逐案启动来宾。按[交接模板](../../guides/m35-spark-execution.md#w-handoff)在 §9 登记至 [W2 · 1400](../1400-m35-windows-native-abi-acceptance.md)。本案复审核 Linux 实测、反控和登记完整性。普通 Windows 待验不阻塞本案合入归档，不得标成 Windows 通过。确认影响交付的回归先修复。
 
 **主开发机为 DGX Spark（Linux AArch64）。** 承接 Windows 主办的 1385，交付同一份受检 Auto 源码的 AArch64 ELF64 可重定位对象。先验 ISA、符号、重定位和缓存命中，再交 1391 链接。此次只开放通过验证的对象生成能力。
 
@@ -36,11 +36,11 @@ Rust、Cranelift 0.126.2（以采用锁为准）、target-lexicon、ELF64、read
 
 ## 4. 需求分析与背景调查
 
-依据 [v0.6 路线](../roadmap-v0.6.md#v06-m35)、[Design 83](../design/83-spark-native-linux-and-arm64.md#ac-native)、[S3b 排期](../design/strategy/v06-m35-delivery-roadmap.md#s3b)、[规范总览](../specs/overview.md)和[1385](archive/1385-m35-ac-native-target-identity.md)、[Linux 目标](../specs/auto-ac/linux-native-platform.md)、[单元缓存](../specs/auto-ac/mir-native-cache.md)与[Arm ELF 规范](https://github.com/ARM-software/abi-aa/blob/main/aaelf64/aaelf64.rst)。规划依据包括 Windows 的 auto-lang `72fde995d3`、auto-ui `e9ac403a`，另核 Spark 已推的语言仓 `2f8369116f` 和 UI 仓 `8578ada3`。两端尚未在本轮合并。启动前按[第二批交接](../guides/m35-spark-execution.md#batch2)核实际采用提交、特性、锁及前置材料，按内容处理差异。
+依据 [v0.6 路线](../../roadmap-v0.6.md#v06-m35)、[Design 83](../../design/83-spark-native-linux-and-arm64.md#ac-native)、[S3b 排期](../../design/strategy/v06-m35-delivery-roadmap.md#s3b)、[规范总览](../../specs/overview.md)和[1385](1385-m35-ac-native-target-identity.md)、[Linux 目标](../../specs/auto-ac/linux-native-platform.md)、[单元缓存](../../specs/auto-ac/mir-native-cache.md)与[Arm ELF 规范](https://github.com/ARM-software/abi-aa/blob/main/aaelf64/aaelf64.rst)。规划依据包括 Windows 的 auto-lang `72fde995d3`、auto-ui `e9ac403a`，另核 Spark 已推的语言仓 `2f8369116f` 和 UI 仓 `8578ada3`。两端尚未在本轮合并。启动前按[第二批交接](../../guides/m35-spark-execution.md#batch2)核实际采用提交、特性、锁及前置材料，按内容处理差异。
 
-[mn_target.rs](../../crates/native/src/mn_target.rs) 当前只列 WinMsvc 和 LinuxGnu。[emit.rs](../../crates/native/src/emit.rs) 的 `make_isa_for_level` 已按目标 triple 查 ISA，`emit_console_unit_elf` 仍传 LinuxGnu。[Cargo.toml](../../crates/native/Cargo.toml) 关闭 autotests，Cranelift 依赖未在此显式选择两个 ISA。锁定版本的特性名是 `arm64` 和 `x86`。实际启用情况以目标构建的特性树为准。Spark 的 1382 只交付 AV 宿主层，没有交付 AC 机器码。
+[mn_target.rs](../../../crates/native/src/mn_target.rs) 当前只列 WinMsvc 和 LinuxGnu。[emit.rs](../../../crates/native/src/emit.rs) 的 `make_isa_for_level` 已按目标 triple 查 ISA，`emit_console_unit_elf` 仍传 LinuxGnu。[Cargo.toml](../../../crates/native/Cargo.toml) 关闭 autotests，Cranelift 依赖未在此显式选择两个 ISA。锁定版本的特性名是 `arm64` 和 `x86`。实际启用情况以目标构建的特性树为准。Spark 的 1382 只交付 AV 宿主层，没有交付 AC 机器码。
 
-**接手与并行**　T-01 的样本、审计和命令准备可即刻开始。修改公共目标模型前须接 1385 已采用的目标定义、测试和缓存边界。1385 未交时禁止自行约定新枚举或把 LinuxGnu 改成当前机器。可与 UI-272、UI-271 和 1391 的只读调查并行。1390 主写 emit、对象准入及缓存，1391 主写启动、链接和执行。 用户已批准制定计划，分派实施后只在 auto-lang 专树修改本案范围。跨仓只读核验，确需外仓改动时把复现、调用方、修复要求和复验条件交相应负责人。按[写入分工](../design/strategy/v06-m35-delivery-roadmap.md#writers)协调。
+**接手与并行**　T-01 的样本、审计和命令准备可即刻开始。修改公共目标模型前须接 1385 已采用的目标定义、测试和缓存边界。1385 未交时禁止自行约定新枚举或把 LinuxGnu 改成当前机器。可与 UI-272、UI-271 和 1391 的只读调查并行。1390 主写 emit、对象准入及缓存，1391 主写启动、链接和执行。 用户已批准制定计划，分派实施后只在 auto-lang 专树修改本案范围。跨仓只读核验，确需外仓改动时把复现、调用方、修复要求和复验条件交相应负责人。按[写入分工](../../design/strategy/v06-m35-delivery-roadmap.md#writers)协调。
 
 ## 5. 详细设计
 
@@ -48,23 +48,23 @@ Rust、Cranelift 0.126.2（以采用锁为准）、target-lexicon、ELF64、read
 
 1. 核 1385 的完整提交与实际名称。列 Win64、Linux x86-64 GNU、Linux AArch64 GNU 三行，分别填 triple、对象格式、私有 ABI、运行时标签、调优档、调用约定、缓存模式和发射能力。以 `aarch64-unknown-linux-gnu` 为首个 ARM 目标。识别、能建 ISA、能发对象、能链接四列逐层判断。若 1385 已完成某层，复用其路径与反控。
 2. 用 §6 记录 Cargo 特性及实际 ISA 名。按需在现有 crate 最小启用目标后端，核启用前后对两个旧目标构建成本的影响。不得把本机架构或 `is_elf()` 作为 ISA 选择器。后端缺失要输出请求 triple 和失败阶段。保留 1385 未实现链接时的拒绝。
-3. 按 [console.rs](../../crates/native/src/console.rs) 复用 `console_compile`、`console_authorize`、`ace_av::cache::split_units`、`symbols::function_symbol`、`admit_console_unit` 与 `emit_unit_coff_impl` 所在路径。将目标传至签名、函数导入、对象模块和最终字节。保留旧入口的原目标映射。原本在 Linux 使用的 `mn_exit` 及控制台导入交 1391 解析。
+3. 按 [console.rs](../../../crates/native/src/console.rs) 复用 `console_compile`、`console_authorize`、`ace_av::cache::split_units`、`symbols::function_symbol`、`admit_console_unit` 与 `emit_unit_coff_impl` 所在路径。将目标传至签名、函数导入、对象模块和最终字节。保留旧入口的原目标映射。原本在 Linux 使用的 `mn_exit` 及控制台导入交 1391 解析。
 
 ### 5.2 固定最小样本与可观察输出
 
 - 标量样本以现有 `fn main() int { return 42 }` 形式进入受检编译，另改为 43。先核独立预期、实际 MIR 和函数符号，再读最终对象对应符号范围的代码或常量变化。排除仅因临时路径或调试节不同造成的摘要变化。执行值由 1391 再证。
-- 选一个真实调用另一个 Auto 函数的源，保留未内联的跨单元调用。检查调用方、被调方的定义与未定义项、可执行节、重定位引用的符号、偏移与 addend。若优化消除了调用，换用已能观察该导入的等价受检样本，不按零条重定位通过。另以 [linux_hello.at](../../crates/native/tests/cases/linux_hello.at) 核控制台导入。记录进入目标代码的具体符号，避免硬编码易变的辅助符号名。
+- 选一个真实调用另一个 Auto 函数的源，保留未内联的跨单元调用。检查调用方、被调方的定义与未定义项、可执行节、重定位引用的符号、偏移与 addend。若优化消除了调用，换用已能观察该导入的等价受检样本，不按零条重定位通过。另以 [linux_hello.at](../../../crates/native/tests/cases/linux_hello.at) 核控制台导入。记录进入目标代码的具体符号，避免硬编码易变的辅助符号名。
 - 核 ELF64、小端、ET_REL、EM_AARCH64=183。对每种实际出现的指令或数据重定位按 Arm 规范核类型、符号索引、节范围和对齐。区分直接调用、间接地址装载和数据访问，不要求每个后端都生成同一个 opcode。独立工具反汇编至少覆盖所测函数和一处跨函数引用。拒绝 x86 机器类型 62、COFF、损坏节表和越界重定位。用仅改头的错件验证不能靠头字段验完载荷；不宣称可识别任意机器码伪装。
 
 ### 5.3 缓存恢复与交接
 
-[cache.rs](../../crates/native/src/cache.rs) 的 `CoffMeta::for_unit_elf`、`put_unit_elf`、`elf_unit_key`、`get_unit_elf` 和 [elf_admission.rs](../../crates/av/src/elf_admission.rs) 的 `check_elf_relocatable` 可见旧 x86 假设。沿 1385 的字段增加带预期目标的校验，保留原入口只接受 x86。对生产、入库、恢复分别标出拒绝点，保留原尺寸预算、内容哈希和错误类别。不要将旧负控中允许存入、读取时拒绝的行为静默改变。
+[cache.rs](../../../crates/native/src/cache.rs) 的 `CoffMeta::for_unit_elf`、`put_unit_elf`、`elf_unit_key`、`get_unit_elf` 和 [elf_admission.rs](../../../crates/av/src/elf_admission.rs) 的 `check_elf_relocatable` 可见旧 x86 假设。沿 1385 的字段增加带预期目标的校验，保留原入口只接受 x86。对生产、入库、恢复分别标出拒绝点，保留原尺寸预算、内容哈希和错误类别。不要将旧负控中允许存入、读取时拒绝的行为静默改变。
 
-在独立空库跑同源 A(x86)→B(ARM)→A，关闭再重开。核三次真实命中/未命中、恢复对象与独立原件。另用同源交换两种对象、错版本、改摘要和结构损坏副本，至少有一例让外层摘要自洽，确实到达内部准入。失败不覆盖良品。测试覆盖参照 [1040 旧样本](../../crates/native/tests/cases/linux_elf_1040.rs) 的 `elf03_cross_target_cache_identity_and_restore_admission`。
+在独立空库跑同源 A(x86)→B(ARM)→A，关闭再重开。核三次真实命中/未命中、恢复对象与独立原件。另用同源交换两种对象、错版本、改摘要和结构损坏副本，至少有一例让外层摘要自洽，确实到达内部准入。失败不覆盖良品。测试覆盖参照 [1040 旧样本](../../../crates/native/tests/cases/linux_elf_1040.rs) 的 `elf03_cross_target_cache_identity_and_restore_admission`。
 
 拟新增 `crates/native/tests/spark_object_1390.rs` 与显式 `[[test]]`。按实际目标注册，保留原 `tests/linux.rs` 的 x86 限定。测试读取本轮 `M35_OBJECT_OUT` 时输出可核对副本，不设时使用受控临时目录。列源摘要、目标、ABI、单元、预期导入、产物与缓存键。1391 按正式提交重制，不长期引用本案目录。
 
-**下游交接**　交 [1391](1391-m35-ac-aarch64-startup-and-elf.md) 已采用目标选择 API、最小样本、导入清单、重定位与重建命令。交 S3d 明确未开放的运行时功能。 采用后同步[本案排期](../design/strategy/v06-m35-delivery-roadmap.md#s3b)的实际版本、状态与归档入口。
+**下游交接**　交 [1391](../1391-m35-ac-aarch64-startup-and-elf.md) 已采用目标选择 API、最小样本、导入清单、重定位与重建命令。交 S3d 明确未开放的运行时功能。 采用后同步[本案排期](../../design/strategy/v06-m35-delivery-roadmap.md#s3b)的实际版本、状态与归档入口。
 
 ### 规范增量
 
@@ -90,7 +90,7 @@ Rust、Cranelift 0.126.2（以采用锁为准）、target-lexicon、ELF64、read
 
 ### 操作顺序
 
-在 auto-lang 本案专树根、原生 Spark Bash 中按[指南 §1](../guides/m35-spark-execution.md)设 `PLAN_NO=1390`、登记的 `M35_SCOPE` 与全新 `RUN_ID`，初始化 `P` 和 `run_m35`。先读 §4 核条件。下列标为拟增的入口仅在相应任务实现后使用。入口名字有变时同步实际命令。一次运行一份输出。
+在 auto-lang 本案专树根、原生 Spark Bash 中按[指南 §1](../../guides/m35-spark-execution.md)设 `PLAN_NO=1390`、登记的 `M35_SCOPE` 与全新 `RUN_ID`，初始化 `P` 和 `run_m35`。先读 §4 核条件。下列标为拟增的入口仅在相应任务实现后使用。入口名字有变时同步实际命令。一次运行一份输出。
 
 ```bash
 run_m35 rev git rev-parse HEAD
@@ -111,7 +111,7 @@ run_m35 disasm objdump -dr "$P/objects/caller.o"
 
 若本机 objdump 不支持对应架构，使用已安装且可核身份的等价工具。核发现数、非零真实执行、实际入口和错件拒绝原因。补跑 1385 同目标测试。涉及共享 ELF 准入时覆盖受影响的 AV 恢复路径。W2 在 Windows 集中核 `ace-native`、`case-ac-language-parity` 和适用的 `ace-av`，旧 x86 ELF 的执行结果由 OS-102 集中复核。
 
-按[指南 §2](../guides/m35-spark-execution.md#groups)核实际适用组。保持 ace-linux 的原 x86-64 边界。若需新增 Spark 固定组，先与当前驱动负责人对接并证明实际发现。 与 1380 性能计量及其他大编译错峰，不把完整压力套件加入每案。
+按[指南 §2](../../guides/m35-spark-execution.md#groups)核实际适用组。保持 ace-linux 的原 x86-64 边界。若需新增 Spark 固定组，先与当前驱动负责人对接并证明实际发现。 与 1380 性能计量及其他大编译错峰，不把完整压力套件加入每案。
 
 ## 7. 验收标准
 
@@ -146,14 +146,14 @@ run_m35 disasm objdump -dr "$P/objects/caller.o"
 
 **同步补记**　Windows 主线已合入 1385（原实现树 `81f8488cfb`，归档 `a424a82cb6`）。保留 Spark 实施树，按相应主线版本核目标、拒绝测试和缓存边界后再做 T-02。原 T-01 接手记录保留，不代表已经勾选。
 
-2026-12-19 · stage: new · PLAN-1390 r2 · outcome: pass · next: work（按 §8 首个未完成项继续）。用户批准集中验收。保留 1385 采用前置、Spark 对象验证和 Aunix 原 x86 回归，PE/COFF、Win64 ISA 和缓存检查归 W2。 此修订取代旧记录中等待普通 Windows 回执的条件，原有实测、首败和回执请求保留，不代勾任何步骤。合入前在此记录来源提交、影响面、检查名、目标、独立预期、回退及接收计划 [W2 · 1400](1400-m35-windows-native-abi-acceptance.md)。
+2026-12-19 · stage: new · PLAN-1390 r2 · outcome: pass · next: work（按 §8 首个未完成项继续）。用户批准集中验收。保留 1385 采用前置、Spark 对象验证和 Aunix 原 x86 回归，PE/COFF、Win64 ISA 和缓存检查归 W2。 此修订取代旧记录中等待普通 Windows 回执的条件，原有实测、首败和回执请求保留，不代勾任何步骤。合入前在此记录来源提交、影响面、检查名、目标、独立预期、回退及接收计划 [W2 · 1400](../1400-m35-windows-native-abi-acceptance.md)。
 
 2026-12-19 · stage: new · PLAN-1390 r3 · outcome: pass · next: work / 原树 T-01 核输入后续做。按用户批准的 M3.5 路线 r16 修订。Spark 核对象、启动或缓存的本机义务。旧 x64 运行转 OS-102，W2 保留 Win64。旧回执仅在输入等价时复用。 保留原状态、已验范围与历史记录。此处只评审计划，不计产品实测。
 
 ### 2026-12-19 · work · r3 · T-01 完成
 
 - 同一实施树 `plan-1390-dev@b724004c3c145cb184e2cbba5cba70b62b3ed55f` 已包含 1385 的 `81f8488cfb`。与其目标模型、发射器、缓存、专测无差异。依赖 auto-down `48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9`，Cargo.lock SHA256 `f5eecabe5c8764389f3123f00075d90bfb179ea9ad05818eb841aaf3ba2024c1`。Spark aarch64，rustc 1.100.1。按主线 r3 继续，未新建实施树。
-- 目标矩阵按 [三目标身份](../specs/auto-ac/linux-native-platform.md#5-三目标身份显式描述与-aarch64-的识别边界plan-13852026-12-19) 复核。Windows x86-64 走 WindowsFastcall、COFF 8664、A09；Linux x86-64 与 ARM64 由各自 ISA 选择 SystemV，ELF 62/183、A09E，Linux runtime 标签相同，triple 和 private ABI 分开。均使用 opt=none、pic=false、cpu=baseline。旧 LinuxGnu 固定 x86。ARM 在基线三个阶段均拒绝。
+- 目标矩阵按 [三目标身份](../../specs/auto-ac/linux-native-platform.md) 复核。Windows x86-64 走 WindowsFastcall、COFF 8664、A09；Linux x86-64 与 ARM64 由各自 ISA 选择 SystemV，ELF 62/183、A09E，Linux runtime 标签相同，triple 和 private ABI 分开。均使用 opt=none、pic=false、cpu=baseline。旧 LinuxGnu 固定 x86。ARM 在基线三个阶段均拒绝。
 - cargo t --list 和 Native/AV/Spark platform-io --select-only 各 0.09s，未计作执行。cargo tree --locked -p ace-native -e features -i cranelift-codegen 0.18s，仅 host-arch 等默认特性。cargo check --locked -p ace-native --lib 5.53s。显式加 cranelift-codegen/x86 跑 cargo test --locked -p ace-native --lib plan1385（准备 29.52s，整命令 0.32s，执行 0.16s，16 通过，2 显式重放忽略，38 过滤，发现/清理未分计），均 exit 0。
 - 复核前轮只读样本和探针（非本轮产品实测）。42/43、helper(14) 和 linux_hello.at 覆盖立即数、跨单元导入、只读数据和 BSS。锁定 0.126.2 的近数据引用触发不支持的 Aarch64AdrPrelPgHi21，远地址形式保持原 flags，生成 ABS64。旧恢复曾误收坏 RELA 的 offset、type 和符号索引，列入 V-04/05 永久反控。T-02 接显式描述，不开放 ARM 链接。
 
@@ -182,7 +182,12 @@ run_m35 disasm objdump -dr "$P/objects/caller.o"
 
 ### 2026-12-19 · stage: review · final · r3 · pass
 
-T-06、AC-01～04。独立复核目标选择、生产入口、符号解码、错件及旧库，1397 Agent 交叉复核实现与执行回执。四个新增反例已证红转绿，未见未批准的延后或绕过。冻结 d57dd7dad，文档专交 c61dd4f66、3bb0aabe7。见[正式复审](../reviews/plan-1390.md)。SD-01、02 落现有组件，无新组件或目标 ID。T-07 核合入身份、引用和清理。
+T-06、AC-01～04。独立复核目标选择、生产入口、符号解码、错件及旧库，1397 Agent 交叉复核实现与执行回执。四个新增反例已证红转绿，未见未批准的延后或绕过。冻结 d57dd7dad，文档专交 c61dd4f66、3bb0aabe7。见[正式复审](../../reviews/plan-1390.md)。SD-01、02 落现有组件，无新组件或目标 ID。T-07 核合入身份、引用和清理。
+
+### 2026-12-19 · stage: merge · T-07 · 已合入归档
+
+- 经 Linux 守卫预检后变基至 `06627f771`。git range-diff 5/5 等价，按顺序 4696fd473、ba3fd2ff4、d57dd7dad、c61dd4f66、3bb0aabe7 对应 d001dcf2d、51c52e5a6、e9ad6665e、2c254a9a1、993cb35f2。git merge --ff-only 实际交付 `993cb35f220d9b80fcd5232496344c99254f3033`。原冻结点至落地仅文档差异，测试组、锁、实现及所用样本无变化，复用最终门。主检出比对 SD-01、SD-02 与复审文件内容逐字节相同，摘要前缀 da06556ad44f、0f6ce42dffcf、02175b1cdad3。见[交付报告](../../reports/plan-1390.md)。
+- AC-05 交接同版五件及入口，未签 Windows 或 Aunix 执行。上次批量覆盖 `f9486f370d8944e70cfc6c3b94907d8dddef64d9`。1370 已有收据，1380、1390 十号触发归 Windows 主检出单实例合并调度 `cargo t all`，见[固定组归属](../../specs/auto-test-case/fixed-regression-baseline-and-ownership.md)。本机未跑 Windows 全批，未推进批量指针。M3.5 未整体签收。
 
 ## 10. 待澄清事项
 
