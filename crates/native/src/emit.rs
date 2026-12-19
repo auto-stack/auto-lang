@@ -1081,8 +1081,23 @@ pub fn emit_language_wrapper_elf_with(
     lang_error: bool,
     report_wide_exit: bool,
 ) -> Result<Vec<u8>, MnError> {
-    use cranelift_codegen::ir::InstBuilder as _;
-    let isa = make_isa_for(crate::mn_target::MnOsTarget::LinuxGnu)?;
+    emit_language_wrapper_for(
+        TargetDesc::LINUX_X86_64,
+        entry_symbol,
+        unit_entry,
+        lang_error,
+        report_wide_exit,
+    )
+}
+
+pub(crate) fn emit_language_wrapper_for(
+    target: TargetDesc,
+    entry_symbol: &str,
+    unit_entry: bool,
+    lang_error: bool,
+    report_wide_exit: bool,
+) -> Result<Vec<u8>, MnError> {
+    let isa = make_isa_for_target(target)?;
     let builder = ObjectBuilder::new(isa, "mn-lang-start-elf", default_libcall_names())
         .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
     let mut om = ObjectModule::new(builder);
@@ -1260,6 +1275,24 @@ pub fn emit_language_foreign_unit_elf_with(
         TargetDesc::LINUX_X86_64,
         None,
         lang_err,
+    )
+    .map(|(object, _)| object)
+}
+
+/// Self-contained checked scalar units use the same reason-carrying
+/// arithmetic lowering as the ordinary language TrapProbe.
+pub(crate) fn emit_scalar_probe_elf(
+    target: TargetDesc,
+    unit: &MirModule,
+) -> Result<UnitObject, MnError> {
+    emit_unit_coff_impl(
+        unit,
+        None,
+        None,
+        lower::LowerMode::TrapProbe,
+        true,
+        target,
+        None,
     )
     .map(|(object, _)| object)
 }

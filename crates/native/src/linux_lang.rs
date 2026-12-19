@@ -445,6 +445,66 @@ fn require_target_libraries<'a>(
     Ok(())
 }
 
+/// Observation-only freestanding ARM64 entry. No user stderr, runtime
+/// library or foreign environment shares the authenticated report channel.
+/// Callers choose a fresh nonzero nonce independent of guest input.
+pub fn build_aarch64_scalar_probe(
+    module: &MirModule,
+    workdir: &Path,
+    nonce: u64,
+) -> Result<link_driver::ElfLink, MnError> {
+    let target = TargetDesc::LINUX_AARCH64;
+    target.require_linux_door()?;
+    verify_mir(module).map_err(|e| MnError::Admit("mir", format!("{e:?}")))?;
+    let entry = module
+        .funcs
+        .get(module.entry as usize)
+        .ok_or_else(|| MnError::Unsupported("scalar", "missing entry".into()))?;
+    if nonce == 0
+        || !module.is_host_console_profile()
+        || !module.host_imports.is_empty()
+        || !module.sig_of(entry.sig).is_some_and(|s| {
+            s.params.is_empty() && matches!(module.types.get(s.result as usize), Some(MirType::I32))
+        })
+        || module.funcs.iter().flat_map(|f| &f.slots).any(|s| {
+            !matches!(
+                module.types.get(s.ty as usize),
+                Some(MirType::I32 | MirType::Bool)
+            )
+        })
+    {
+        return Err(MnError::Unsupported(
+            "scalar",
+            "ARM64 probe requires pure i32/bool code, () -> i32 and a nonzero nonce".into(),
+        ));
+    }
+    let units = ace_av::cache::split_units(module)
+        .map_err(|e| MnError::Backend(format!("scalar split: {e}")))?;
+    let mut objects = Vec::with_capacity(units.len() + 3);
+    for unit in &units {
+        let obj = emit::emit_scalar_probe_elf(target, unit)?;
+        objects.push(ObjectInput {
+            name: obj.symbol,
+            bytes: obj.bytes,
+        });
+    }
+    objects.push(ObjectInput {
+        name: "mn-linux-support".into(),
+        bytes: linux_support::emit_linux_support_object_for(target)?,
+    });
+    objects.push(ObjectInput {
+        name: "mn-lang-trap".into(),
+        bytes: console::emit_lang_trap_shim_elf_for(target, nonce)?,
+    });
+    objects.push(ObjectInput {
+        name: "mn-lang-exit".into(),
+        bytes: console::emit_lang_exit_shim_elf_for(target, nonce)?,
+    });
+    let symbol = symbols::function_symbol(&module.owner, &entry.name);
+    let wrapper = emit::emit_language_wrapper_for(target, &symbol, false, false, true)?;
+    link_driver::link_aarch64_elf(&objects, &wrapper, workdir)
+}
+
 fn oversized(bytes: usize) -> LinuxAcBuildOutcome {
     LinuxAcBuildOutcome::Error {
         code: "mn.unsupported.input-size".into(),
