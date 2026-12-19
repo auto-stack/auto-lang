@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1405
-status: reviewed
+status: archived
 plan_revision: 3
 feature_name: m35-linux-ffi-callback-async
 author: [Codex]
@@ -56,7 +56,7 @@ Rust、目标汇编、GNU C、POSIX、Cargo dev/test、X1。增量编译，测�
 
 ## 6. 测试设计
 
-均待执行。work 定向，review 独立复核关键反例，merge 冻结受影响并集。先查系统占用，cargo t --list、--select-only。完整 cargo t ace-foreign-contract auto-bindgen，ace-av、ace-abi、ace-native 按 Spark 混合组实际条件选相关 Linux 测试及集成。非本端交接。
+初始均待执行，实测见 §9。work 定向，review 独立复核关键反例，merge 冻结受影响并集。先查系统占用，cargo t --list、--select-only。完整 cargo t ace-foreign-contract auto-bindgen，ace-av、ace-abi、ace-native 按 Spark 混合组实际条件选相关 Linux 测试及集成。非本端交接。
 - V-01 / AC-01：cargo test --locked -p ace-av-core --lib callback_bridge 与 foreign_exec::，真实混合寄存器、溢出、旧代、64 槽、失败不发布。新旧体计数和返回值分开核。
 - V-02 / AC-02：独立驱动实际 ace_async_port_*，线程完成、失败值、15ms 单调限时、取消、迟到、重复、拒绝、复用及计数。核取消码 -2147483641、无早回收、旧结果不覆盖、恢复 256。
 - V-03 / AC-03：新 crates/av/tests/plan1405_callbacks.rs 和对应显式准备器，cargo test --locked -p ace-av --features test-toolchain --test plan1405_callbacks，真实 C/Rust 双向和 Auto 受检调用，权限或声明拒绝，跨线程及关闭后寿命。复跑 1398/1403。X1 制备同源 x64 并核 ELF，不在 Spark 运行。
@@ -92,7 +92,7 @@ stage: new · PLAN-1405 r1 · outcome: pass · next: work。呈现 r1 后按本�
 - V-02 提取原端口。cargo test -p ace-collections-runtime --test linux_async 受 no_std panic 限制 exit 101，0.381s。rustc --edition=2021 --test 独立编译 0.242s，执行 0.017s，原超时码 -2147483646，1 红。改由 ace-av --test linux_async 引用同一生产模块。首次路径解析失败 47.401s，修复后准备 0.35、执行 0.03、总 0.412s，1/1，exit 0，等 1404 两轮各 5s。714b406a7 使用锁中 libc 0.2.191。cargo build --locked -p ace-collections-runtime --profile runtime-dev 0.894s exit 101，arena.rs os_reserve、physical.rs 等 7 处平台缺口，交 T-05 按 1404 复核。
 - stage: new · r2 · outcome: pass · next: work T-04。核 Rust 导入只填 async_completion，原 generate_shim 未发完成尾参，放开 ARM 会导致错误调用。补实际生产者、负控和 SD-02，仍是已授权 FFI-4A.3，同步完成沿 1374，Win64 与其他任务不变。
 
-### T-04/05 进行中
+### T-04/05 合同复核
 
 stage: new · r3 · outcome: pass · next: work。基于 r2 e20d5477e，SD-03 补现行 L-03 过期记录，V-04 补可独立核的原 SysV 对象。1404 的 11d2b3808 明确 build_direct_ac_linux_for_target 的 ARM 非空 foreign/extra_libs 不支持，运行库链须零 CRT，不能用 pthread 动态宿主代签。ARM 直接 AC 接受外部归档并提供 POSIX 宿主链接条件后由 Native/ABI 负责人复验。计划按用户指示将此项列为待验，原 AV 和 POSIX 义务不变。
 
@@ -133,6 +133,20 @@ revision=8a320b082b9876acbaedef86f43db8fcfae2b2e7，adopted 见 T-07。锁、依
 ### stage: review · r3 · outcome: pass · T-06 [✅ 已完成]
 
 review_scope: final · AC-04 · next: merge。见[复审](../../reviews/plan-1405.md)，文档 b04d66b2c。专树同步 52e8a622d 前后守卫 clean，range-diff 5/5 等价，8a320b082 → 5d8b3978a，5b31c2661 → e0e8442f3，无非 docs 差异。复核 14/14、错件反控、关键路径及交接，0.608s，nm 0.120s。冻结门待 T-07。
+
+### stage: merge · r3 · AC-05 · 2026-12-20
+
+主检出 995184c03 已 reviewed。实施专树两次同步至 995184c03、83b481318，均前后 clean、range-diff 6/6 等价，5d8b3978a → f79dddd91 → b9d9984ab41727337b38da9ecac9d4a9cbc3635e，e0e8442f3 → 1d5e5fb01 → 251b614dd，b04d66b2c → 8fc91a24b → e41242277ee96a5297e13829713b84663fca33bf。两次同步仅主线 1404/1406 计划簿记，8a320b082 至最终所有非 docs、依赖、锁、配置、工具、用例及特性不变。短锁内 git merge --ff-only 采用 e41242277。SD-01/02/03 与复审 SHA-256 前缀 ec807df65e6a、02db48c587d1、b883b6c438ec、38546a85f236，逐字节一致。两端用该采用提交按 §9 同源复建。见[报告](../../reports/plan-1405.md)，未推送。另核 1404 修复 79af3e31e → 510efadfe 只改标准库包准入与对应控制，不改合测的运行库和 build_direct_ac_linux_for_target 外部声明拒绝路径。该案在途，合入后由后落地方核组合。
+
+| 冻结门，去重 247 过 | 选择、执行与排除 | 准备 / 发现 / 执行 / 总秒 |
+|---|---|---|
+| cargo t ace-foreign-contract auto-bindgen --prepare-only --out P/prep-g1，随后 --run-prepared P/prep-g1/prepared.json --out P/res-g1 | 69/69、48/48，源指纹相同，逐例 event=ok，child_validation.valid，空 excluded、not_run、native_unselected、errors，gate_passed。results SHA-256 a7ac65390da6be16d66348455cd71ac397da411329c706c8517cb725aa98661a | 8.295 含发现 / 0.794（调用 0.310、0.225） / 9.089 |
+| §9 工作轮 AV、ABI、1398/1403、1405 | 同输入 70/70，重用逐例及制备，原 112 项非模块过滤。复审重放不重计。GNU 交叉制备不算执行 | 11.839+21.806 / 0.021613 / 含发现 3.215 / 36.860 |
+| cargo test --locked -p ace-native --lib --test spark_object_1390 --no-run --message-format=json-render-diagnostics | 当轮 profile.test=true，--list 后 --test-threads=3 --skip closures_incremental::tests::audit1027_utf_02。对象 5/5、lib 列 57 过 54、1 Windows SDK 未选、2 ignore。再以 sysroot ld.lld 跑 --ignored plan1385_v04_real_linked_elf_audit_and_publish_explicit 1/1。余 PLAN1385_LEGACY_STORE 专项未跑 | 14.463 / 0.006986 / 0.98、0.37、0.14 / 16.001 |
+
+测试清理含进程内，其余随 T-07。等待 1406、Notes、1404 另计 20+55+55+33s，部分与簿记重叠。Native 辅助脚本首轮把非测试目标 runtime-warm 当作可列测试的程序，--list 误触其默认 runtime-release Windows 准备，0.724s exit 1，MSVC 目标缺 core，三库未产出。这轮不计通过，未复用该缓存。限定 profile.test 和两个 target 名后按上表完成，测试均 debug/test。归档时 6/7，待实际清理。
+
+批量台账 covered_commit=f9486f37，1380/1390 已交 Windows 主检出，1400 尚未交付。1405 非十号，无新增里程碑触发，未跑全批、未推移收据。W2、OS-102、D-1405-01 继续按原分工。
 
 ## 10. 待澄清事项
 
