@@ -219,7 +219,11 @@ pub fn sys_product_backend(
     files: &[(String, String)],
     backend: AssemblyBackend,
 ) -> Result<PackageProduct, String> {
-    let target = if cfg!(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu")) {
+    let target = if cfg!(all(
+        target_os = "linux",
+        target_arch = "aarch64",
+        target_env = "gnu"
+    )) {
         TargetOs::Linux
     } else {
         TargetOs::Windows

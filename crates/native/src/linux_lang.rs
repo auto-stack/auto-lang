@@ -532,6 +532,30 @@ pub fn build_aarch64_scalar_probe(
     workdir: &Path,
     nonce: u64,
 ) -> Result<link_driver::ElfLink, MnError> {
+    if !module.is_host_console_profile() {
+        return Err(MnError::Unsupported(
+            "scalar",
+            "expected host console MIR".into(),
+        ));
+    }
+    let mut objects = Vec::new();
+    let wrapper = emit_aarch64_scalar_objects(module, nonce, |unit| {
+        objects.push(ObjectInput {
+            name: unit.symbol,
+            bytes: unit.bytes,
+        });
+        Ok(())
+    })?;
+    link_driver::link_aarch64_elf(&objects, &wrapper.bytes, workdir)
+}
+
+/// Stream reverified freestanding scalar objects to a bounded consumer.
+/// No domain conversion: each split unit keeps its original MIR profile.
+pub fn emit_aarch64_scalar_objects(
+    module: &MirModule,
+    nonce: u64,
+    mut push: impl FnMut(emit::UnitObject) -> Result<(), MnError>,
+) -> Result<emit::UnitObject, MnError> {
     let target = TargetDesc::LINUX_AARCH64;
     target.require_linux_door()?;
     verify_mir(module).map_err(|e| MnError::Admit("mir", format!("{e:?}")))?;
@@ -540,7 +564,9 @@ pub fn build_aarch64_scalar_probe(
         .get(module.entry as usize)
         .ok_or_else(|| MnError::Unsupported("scalar", "missing entry".into()))?;
     if nonce == 0
-        || !module.is_host_console_profile()
+        || module.is_unit
+        || !module.init.is_empty()
+        || !module.globals.is_empty()
         || !module.host_imports.is_empty()
         || !module.sig_of(entry.sig).is_some_and(|s| {
             s.params.is_empty() && matches!(module.types.get(s.result as usize), Some(MirType::I32))
@@ -559,29 +585,31 @@ pub fn build_aarch64_scalar_probe(
     }
     let units = ace_av::cache::split_units(module)
         .map_err(|e| MnError::Backend(format!("scalar split: {e}")))?;
-    let mut objects = Vec::with_capacity(units.len() + 3);
     for unit in &units {
-        let obj = emit::emit_scalar_probe_elf(target, unit)?;
-        objects.push(ObjectInput {
-            name: obj.symbol,
-            bytes: obj.bytes,
-        });
+        push(emit::emit_scalar_probe_elf(target, unit)?)?;
     }
-    objects.push(ObjectInput {
-        name: "mn-linux-support".into(),
-        bytes: linux_support::emit_linux_support_object_for(target)?,
-    });
-    objects.push(ObjectInput {
-        name: "mn-lang-trap".into(),
-        bytes: console::emit_lang_trap_shim_elf_for(target, nonce)?,
-    });
-    objects.push(ObjectInput {
-        name: "mn-lang-exit".into(),
-        bytes: console::emit_lang_exit_shim_elf_for(target, nonce)?,
-    });
+    let shim = |name: &str, bytes| emit::UnitObject {
+        symbol: name.into(),
+        imports: Vec::new(),
+        bytes,
+    };
+    push(shim(
+        config::LINUX_START_TRAMPOLINE,
+        linux_support::emit_linux_support_object_for(target)?,
+    ))?;
+    push(shim(
+        "mn_typed_trap",
+        console::emit_lang_trap_shim_elf_for(target, nonce)?,
+    ))?;
+    push(shim(
+        console::LANG_EXIT_REPORT_SYMBOL,
+        console::emit_lang_exit_shim_elf_for(target, nonce)?,
+    ))?;
     let symbol = symbols::function_symbol(&module.owner, &entry.name);
-    let wrapper = emit::emit_language_wrapper_for(target, &symbol, false, false, true)?;
-    link_driver::link_aarch64_elf(&objects, &wrapper, workdir)
+    Ok(shim(
+        config::START_SYMBOL,
+        emit::emit_language_wrapper_for(target, &symbol, false, false, true)?,
+    ))
 }
 
 fn oversized(bytes: usize) -> LinuxAcBuildOutcome {

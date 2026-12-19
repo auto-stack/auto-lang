@@ -21,12 +21,28 @@ pub(crate) fn run(
     started: Instant,
     permit: Option<&ForeignPermit>,
 ) -> Result<(Outcome, Vec<u8>), Failure> {
-    if !cfg!(all(windows, target_arch = "x86_64", target_env = "msvc"))
-        || request.domains != Domains::windows(request.mode)
-    {
+    let spark = cfg!(all(
+        target_os = "linux",
+        target_arch = "aarch64",
+        target_env = "gnu"
+    ));
+    let expected = if spark {
+        Domains::spark(request.mode)
+    } else if cfg!(all(windows, target_arch = "x86_64", target_env = "msvc")) {
+        Some(Domains::windows(request.mode))
+    } else {
+        None
+    };
+    if expected.as_ref() != Some(&request.domains) {
         return Err(Failure::admission(
             "bridge.domains",
-            "build, host, target, execution domain or ABI is outside the Windows x64 service contract",
+            "build, host, target, execution domain or ABI is outside the local service contract",
+        ));
+    }
+    if spark && request.external_provider.is_some() {
+        return Err(Failure::admission(
+            "bridge.foreign-domain",
+            "Spark AAC services do not load external providers",
         ));
     }
     remaining(&request, started)?;
@@ -198,6 +214,7 @@ pub(crate) fn run(
     #[cfg(test)]
     EXECUTION_ENTRIES.with(|entries| entries.set(entries.get() + 1));
     match request.mode {
+        Mode::NativeObjects if spark => spark_objects(loaded.module(), request.options.lang_nonce),
         Mode::NativeObjects | Mode::NativeCollections | Mode::NativeHostedCollections => {
             native_objects(
                 loaded.module(),
@@ -412,6 +429,32 @@ fn append_object(object: emit::UnitObject, payload: &mut Vec<u8>) -> Result<Obje
     })
 }
 
+fn spark_objects(module: &MirModule, nonce: u64) -> Result<(Outcome, Vec<u8>), Failure> {
+    let mut payload = Vec::new();
+    let mut units = Vec::new();
+    let wrapper = ace_native::linux_lang::emit_aarch64_scalar_objects(module, nonce, |object| {
+        units.push(
+            append_object(object, &mut payload)
+                .map_err(|e| MnError::Resource("object-bytes", e.message))?,
+        );
+        Ok(())
+    })
+    .map_err(native_failure)?;
+    let entry = ace_native::symbols::function_symbol(
+        &module.owner,
+        &module.funcs[module.entry as usize].name,
+    );
+    Ok((
+        Outcome::Objects {
+            entry,
+            units,
+            wrapper: append_object(wrapper, &mut payload)?,
+            runtime: NativeRuntime::None,
+        },
+        payload,
+    ))
+}
+
 fn native_objects(
     module: &MirModule,
     mode: Mode,
@@ -543,7 +586,8 @@ fn native_objects(
         observe: observe_lifecycle,
         // The resource summary the PLAN-919 decoder reads is text tracing.
         quiet_text: !observe_lifecycle,
-        bind_platform_ledger: mode == Mode::NativeHostedCollections && !module.host_imports.is_empty(),
+        bind_platform_ledger: mode == Mode::NativeHostedCollections
+            && !module.host_imports.is_empty(),
         lang_error: collections && has_lang_err,
         lang_nonce,
         sched_drain: collections && has_sched,
