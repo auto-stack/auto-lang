@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1391
-status: drafting
+status: executing
 feature_name: M3.5 S3c · AC Native AArch64 启动、ELF 链接与控制台实跑
 author: [Codex]
 created_at: 2026-12-18
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac, auto-test-case]
-current_step: 0
+current_step: 1
 total_steps: 7
 ---
 
@@ -129,7 +129,7 @@ run_m35 digest sha256sum "$P/proof/hello.elf"
 
 一案一树，预定 `plan-1391-dev`。在 Spark 使用已关联的本案分组专树，沿用实际同级依赖和原生路径。Windows 分组映射为 `D:/autostack/.wt/lang-1391/auto-lang`，不另建并写的第二份实现。主检出维护计划。登记 `D:/autostack/plan-artifacts/plan-1391/` 和 Spark 本案材料目录，分仓、机器与轮次留存。禁止在树内建立链接。任务系统沿用下列 ID。
 
-- [ ] T-01 · work · 先查目标提交、链接器和 1040 控制，列支持对象符号、页大小和退出预期，准备 V-01、V-02、AC-01。
+- [✅] T-01 · work · 先查目标提交、链接器和 1040 控制，列支持对象符号、页大小和退出预期，准备 V-01、V-02、AC-01。
 - [ ] T-02 · work · 接 T-01、1390。实现启动和最小系统调用，注册独立目标，核 V-01、V-02 对象及入口部分。
 - [ ] T-03 · work · 接 T-02。接目标 console 发射、链接和执行前审计，跑 V-01～V-03，核 AC-01 与 Hello、双流。
 - [ ] T-04 · work · 接 T-03。验证宽退出、错误报告和陷阱，完成 V-04、AC-02。
@@ -144,6 +144,12 @@ run_m35 digest sha256sum "$P/proof/hello.elf"
 2026-12-19 · stage: new · PLAN-1391 r2 · outcome: pass · next: work（按 §8 首个未完成项继续）。用户批准集中验收。保留 1390 真实对象、Spark 启动和 Aunix 旧 ELF 对照，Windows 启动、返回与原生恢复交 W2。 此修订取代旧记录中等待普通 Windows 回执的条件，原有实测、首败和回执请求保留，不代勾任何步骤。合入前在此记录来源提交、影响面、检查名、目标、独立预期、回退及接收计划 [W2 · 1400](1400-m35-windows-native-abi-acceptance.md)。
 
 2026-12-19 · stage: new · PLAN-1391 r3 · outcome: pass · next: work / T-01，T-02 先核 1390。按用户批准的 M3.5 路线 r16 修订。Spark 核对象、启动或缓存的本机义务。旧 x64 运行转 OS-102，W2 保留 Win64。旧回执仅在输入等价时复用。 保留原状态、已验范围与历史记录。此处只评审计划，不计产品实测。
+
+### 2026-12-19 · stage: work · r3 · T-01
+
+已分派，主检出单写本案计划。专树 ~/.codex/worktrees/lang-1391/auto-lang，plan-1391-dev，基线 6fa63e219dfdfcbc88a9a9011cb82c95f01eddeb 含 1385 的 81f8488cfb 和 1390 的 993cb35f22。auto-down 同组 detached 48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9。Cargo.lock SHA256 f5eecabe5c8764389f3123f00075d90bfb179ea9ad05818eb841aaf3ba2024c1。登记 ~/autostack/plan-artifacts/plan-1391/auto-lang，1398 独立负责 AV FFI。
+
+Ubuntu 24.04.3 NVIDIA_DGX_Spark，rustc 1.100.1 aarch64-unknown-linux-gnu，getconf PAGESIZE=4096。ACE_LINUX_ELF_LINKER 采用 $(rustc --print sysroot)/lib/rustlib/aarch64-unknown-linux-gnu/bin/gcc-ld/ld.lld，--version 返回 GNU 兼容 LLD 23.1.5，SHA256 d15019606d781d75db51731b8cd24e44146f4d61d03f3cb2e4a06ec95322bcbd。核 asm-generic/unistd.h 与 1382 号表，openat/close/write/exit_group/munmap/mmap=56/57/64/94/215/222。GNU as 和 objdump -dr 独立对照入口。_start 调 ac_start，mn_pagesz 八字节槽，mn_syscall1..6 传 x8 及 x0..5，mn_exit 终止。1040 elf01 两次 LF、内嵌 NUL 与 42，elf04 真缺符号，elf06 目标树消失且邻居存活。1258 正常 1 无报告，257 须匹配 nonce、00000101 和 OS 1，真陷阱另核 70。
 
 ## 10. 待澄清事项
 
