@@ -1,6 +1,6 @@
 # v0.6 M3.5 · Spark 与 ARM64 联合交付路线
 
-2026-12-19 · r8 · [D 路线与首批六案](#d-route) · [按机器分派 23 案](#dispatch) · [第二批四案](#batch2) · [版本路线](../../roadmap-v0.6.md#v06-m35) · [Design 83](../83-spark-native-linux-and-arm64.md) · [执行指南](../../guides/m35-spark-execution.md) · [M3 联合排期](v06-m3-wave45.md)
+2026-12-19 · r9 · [D 路线与首批六案](#d-route) · [按机器分派 23 案](#dispatch) · [第二批四案](#batch2) · [版本路线](../../roadmap-v0.6.md#v06-m35) · [Design 83](../83-spark-native-linux-and-arm64.md) · [执行指南](../../guides/m35-spark-execution.md) · [M3 联合排期](v06-m3-wave45.md)
 
 **目标**　按 [Spark First](../83-spark-native-linux-and-arm64.md#spark-first) 组织开发。S0～S5 建立原生 Linux 与 ARM64 能力，[X0～X4](#cross) 交付到 x86-64 Aunix，D0～D7 迁移开发、回归和验证工作。共 **38 个交付单元**。S 首批 8、X 五案、S 第二批 4、D 首批 6，共 **23 份正式计划**（语言仓 16、UI 仓 7，含已归档），其余 15 项待细化。与 M3 的 50 项和可选范围分别统计。
 
@@ -107,6 +107,8 @@
 ## 1.4 D 路线 · 开发环境迁移
 
 **主办与依赖。** D0～D7 属 M3.5。在交接中写 `M3.5-D6` 或正式计划号，避免与 M3 的 D06 发行工作混淆。下表描述分工，现有 S/X、1377、1385、1389 和在途 UI 计划保持原主办机与验收。第一批六案均为 drafting。执行前复核主检出的最新版和[操作指南](../../guides/m35-spark-execution.md#d-work)。
+
+**交 M4～M13。** D0/D1 交可核对的样本和未覆盖组，D2/D5 交 M4 语言与 UI 入口，D3/D4 交 M6/M7 的 AAC 缺口及宿主证据，D6/D7 交各阶段回签和回退依据。S3/S4、X 线按[能力与采用条件](v06-m4-m13-platforms.md#entry)分别交 ARM64 原生、Windows AMD64 兼容对照和 Linux AMD64 目标证据。后续接力不增加 M3.5 的交付单元，不改变在途主机。
 
 | 路线与计划 | 主办 | 接手条件 | 交付与独立验证 |
 |---|---|---|---|

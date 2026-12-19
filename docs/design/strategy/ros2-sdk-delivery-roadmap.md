@@ -2,6 +2,8 @@
 
 > **2026-12-13 · v0.6 联合路线。** ROS2 SDK 保持 R0～R5、官方示例和 R06-01..12。M6 用真实视图、回调和取消检验互操作，M8 复验发行 SDK 与 AV/A2R 身份，M13 联调 IPC、Topic、Action 和故障恢复。首版不依赖 M13。1012 交付专项收据，[正式版本](../../roadmap-v0.6.md#v06-joint-acceptance)另核同版差异。
 
+**[M13 的互通输入](v06-m4-m13-platforms.md#m13)**　1018 → 1019 → 1011 → 1012 仍独立执行。Spark 可承接已具备官方依赖的开发任务和通用控制台，另记 Linux ARM64 结果。原 Humble AMD64 对端、Aunix 本地安装和[指定板卡](../ros2/platform-and-provider-contract.md)逐项保留。M13 复用已交 SDK 的同版样本，重验断连、重试、取消和持有者退出。
+
 > 与语言、FFI、标准库、Python、AGE及AAC的关系见[ACE统一计划总览](ace-route-plan-map.md)。核心SDK消费ACE所需接口，可以独立于AGE推进。
 
 **2026-12-13 · R0–R3、B1–B7 已归档，下一项为 1018。** 在 Ubuntu 22.04 x86_64、ROS 2 Humble、Fast DDS 回环，冻结 SDK 后新建的接口包经 AV 和 A2R 验证 12/12，传递字段升级后再次通过 12/12。后续顺序为 **1018 → 1019 → 1011 → 1012**。

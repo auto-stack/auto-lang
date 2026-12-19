@@ -12,6 +12,8 @@
 2. [D4](v06-m35-delivery-roadmap.md#d4) 在 D3 交付边界清单、S3c 有真 ELF 后立项；接 S3d、相关 S4 能力补运行时、服务桥、CTE 和 Gen1 执行。保留各平台原生对照，明确回退条件。不能用 S3 Hello 替代编译器进程。
 3. M7 在 M6 等原依赖就绪后进行跨代重建、完整语料复核、服务约束、原生固定点与 Rust 恢复。宿主迁移不更改既有 M7/M8 的入口与签收范围。
 
+**[M7 的两份清单](v06-m4-m13-platforms.md#m7)**　自举宿主列 Spark Linux ARM64 和 Windows AMD64，分别记录每代实际运行的编译器、AA2R 快照重建与恢复。输出目标另列 Linux AMD64，由 Spark 或已验证的 Windows 路径制备，在 Aunix 执行。若增加 Linux AMD64 原生自举，需独立的同架构逐代重建和恢复证据，不能用跨编译产物替代。M8 按[接管设计](../78-v06-aace-and-product-architecture.md#cutover)复验产品、工具和恢复包。
+
 <a id="v06-m7"></a>
 
 ## 联合 M7 · AAC、AAV、AA2R 完整自举（2026-12-13）

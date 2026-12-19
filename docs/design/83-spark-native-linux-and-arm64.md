@@ -1,6 +1,6 @@
 # Design 83 · DGX Spark 原生 Linux 开发与 ARM64 支持
 
-2026-12-19 · r6 · 确立 Spark First，新增 D 路线。X0 的 C 开发通道已实测。承接 [v0.6 M3.5](../roadmap-v0.6.md#v06-m35) 与 [Design 78](78-v06-aace-and-product-architecture.md#m35-hosts)。[交付路线](strategy/v06-m35-delivery-roadmap.md)维护依赖与进度，[执行指南](../guides/m35-spark-execution.md)说明首次接手方法。
+2026-12-19 · r7 · 补充 M4～M13 的 ARM64 开发与 AMD64 目标交接。X0 的 C 开发通道已实测。承接 [v0.6 M3.5](../roadmap-v0.6.md#v06-m35) 与 [Design 78](78-v06-aace-and-product-architecture.md#m35-hosts)。[交付路线](strategy/v06-m35-delivery-roadmap.md)维护依赖与进度，[执行指南](../guides/m35-spark-execution.md)说明首次接手方法。
 
 <a id="scope"></a>
 
@@ -38,6 +38,12 @@
 **证据与回退。** 对照两端同一源码及锁、输入及独立预期、选择配置和逐例身份。宿主工具、特性、ABI、排除及执行结果分别列出。无用例、跳过、仅选中、仅准备和未运行均不算通过。可复用同身份结果。组失配、接口变化、错误回归或成本明显恶化时，先恢复上一个已验的主机和入口，保留失败，缩小到具体组或消费者后重验。不得替换原覆盖口径。执行细则见[跨机指南](../guides/m35-spark-execution.md#d-work)。
 
 **切换条件。** D7 与 S5c 共用测量记录。按工作类型单列同版首次准备、无改动重建、单点修改、发现、执行、清理、排队、传输、峰值内存和磁盘。比较相同用例交集并列出剩余集合，用相同任务的实际运行轮数与机器占用秒分别核算迁移比例。重试、失败和排队单列，避免重复计算。无可比 Windows 样本时只报绝对值。80%～90% 是观察目标。允许按模块分批采用，保留回退证据与具名未迁项。
+
+### 1.2 后续里程碑怎样采用结果
+
+M3.5 交出每项能力可用的宿主、目标、执行入口和限制。[Design 78](78-v06-aace-and-product-architecture.md#platform-scope)分别核开发、自举、输出和产品交付。[M4～M13 分工](strategy/v06-m4-m13-platforms.md)按实际依赖接收。AMD64 包含 Windows 和 Linux 两条实现，Win64 与 SysV AMD64 的成功记录不可互换。
+
+例如 S3 在 Spark 原生执行 ARM64 程序，S4d 由 Spark 制备 AMD64 语言包并在 Aunix 运行，D4 验 ARM64 编译器宿主。这三项供 M6、M7 分别采用。换编译器、升级目标 SDK、变更 ABI 或恢复种子后，保留未变输入，重新验证受影响的产物与消费者。
 
 <a id="identity"></a>
 

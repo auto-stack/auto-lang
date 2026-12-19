@@ -2,6 +2,8 @@
 
 **联合 M5 与 AMP。** 在已有依赖清单中区分语义查询、编译期调度、执行与结果准入。用 [AGE 编译会话](../79-amp-unified-meta-programming.md#amp-m4-m6)核对宿主能否仅凭服务接口提交包、定位诊断并释放结果。编辑后迟到的旧结果不得覆盖当前版本。将仍依赖 Rust 私有类型的调用及替换方式交给 M6。
 
+**[M5 平台分工](v06-m4-m13-platforms.md#m5)**　Spark 主办共享拆分。每个模块标明“在何处运行工具、为哪个目标生成、在哪里载入”。用一个可独立构建的消费工程检查 ARM64 构建脚本与 AMD64 目标库分离，改变目标后旧库不能命中。Windows 单验 MSVC 与 DLL，Aunix 核实际 ELF 依赖。把可重建清单和错件反例交 M6、M8。
+
 > **2026-12-13 · v0.6 联合路线。** [联合 M5](../../roadmap-v0.6.md#joint-m4-m13)在既有拆仓成果上核语言主体、宿主、平台与工具的依赖。逐项登记源码、Cargo、生成工程、SDK 和缓存中的 RACE 耦合，交出可独立构建的服务边界和版本清单，供 M6 验双向调用、M8 做移除试验。本文拆仓阶段号保持原义。
 
 更新：2026-11-12，v56。当前事实见[路线v56](../../plans/reports/v06-extraction-execution-roadmap.md)及[1015归档](../../plans/archive/1015-split-refactor-closeout-supplement-and-contract-alignment.md)。1006/989/1015均已正式交付；本路线M1按1015所记用户裁定的有限边界收口，013 AddTodo已按本轮用户裁定列M2 AutoUI修复项，不阻M1。不是全部能力无遗留，联合标签不自动就绪。用户本轮确认进入M1收尾；[M1收口确认与联合交接](../../plans/reports/split-refactor-m1-closeout-2026-11-12.md)已完成工作区整理，本轮不施工或打tag。

@@ -135,7 +135,7 @@ W1 的 [1352 语言矩阵](plans/archive/1352-m3-language-feature-matrix.md)、[
 
 M3 的 50 项及选配范围保持独立。M3.5 按 S 线 25、X 线 5、D 线 8 共 38 个交付单元排期。已立项 23 案（含归档），Windows 主办 1385、1389、1396，Spark 主办 20 案。第二批 UI-272、UI-271 在 Spark 并行验证 AV 窗口和 A2R 开发包，Lang-1390、1391 在 Spark 依次验证 AArch64 对象和可执行程序。两边复用样本和准备工具，分别签收。M3 的安装、恢复、x86-64 三端和 Windows 回归不等待 ARM64 全线。S2 可在 S1 可用后先迁移应用，直接 AC 独立推进。Aunix ARM64 发行、ROS2 板卡及后续自举仍按各自审批和验证范围办理。
 
-**后续里程碑的默认分工**　M3 收尾按原分工。M4 语义、M5 模块治理与普通 UI 优先在 Spark 实现。M6 按平台 ABI 双端并行。M7 争取在 Spark 跑通 AAC 原生三代自举，保留 Windows 独立认证。M8 接管须双端验证，M9～M13 延续 Spark 优先。普通算法、布局到模块完成再核 Windows；共享 AST/HIR/MIR 每个独立阶段核下游；文件、进程、网络、输入和加载器在开发中同步验证；FFI、ABI、内存布局从首个样本就双端核实。Windows 批量门与 Aunix 正式验收保留。
+**M4～M13 的开发与验收**　[按里程碑分派](design/strategy/v06-m4-m13-platforms.md#stage) · [跨仓草案核查](v06-plan-impact-2026-12-19.md)。Spark 原生为 ARM64。AMD64 即 x86-64，保留 Windows 和 Aunix 两组目标。通用开发优先放在 Spark，可交叉制备 Linux AMD64 候选。Windows 负责本机专属实现与回归，Aunix 实跑 Linux AMD64 候选并验收发行环境。M3 在途分工不变。
 
 <a id="joint-m4-m10"></a>
 <a id="joint-m4-m13"></a>
@@ -144,18 +144,20 @@ M3 的 50 项及选配范围保持独立。M3.5 按 S 线 25、X 线 5、D 线 8
 
 下表是联合里程碑目标。原草案 M4、M5 保号，新增 M6、M7、M8，原 M6～M10 顺延为 M9～M13。局部计划中的 M、W、R、Phase 和既有标签不随之改号。条目不自动分配计划号或改变执行状态。
 
-| 里程碑 | 主要交付与依赖 | 进入下一阶段的依据 |
-|---|---|---|
-| M4 前端与语义统一 | 取 M3 特性矩阵，把 AGE 普通表达式、类型和借用规则交给 ACE，保留领域声明和受检 UI 语义。逐项撤掉运行时文本改写。 | 同源正反例覆盖普通代码和组件、事件及诊断，列清 AGE、UI、LSP 的编译调用。 |
-| M5 模块化与工程治理 | [模块路线](design/strategy/modularization-and-refactoring-strategy.md)按职责拆分核心模块、统一 crate 命名与接口说明，分离语言主体、后端和原生服务。 | 可追溯依赖图、SDK 清单和可独立构建的宿主接口。每处保留的 Rust 调用有所有者和替换方案。 |
-| **M6 Rust FFI 全面强化** | [互操作专项](design/strategy/ace-ffi-completion-roadmap.md#v06-m6)核 Auto 与 Rust 双向调用、绑定、数据布局、资源、异步、平台和成本。 | 真实服务、负例和批量性能对照通过，三端及反向宿主所需接口可用。先验证迁移依赖，再启动 M7 主体迁移。 |
-| **M7 AACE 完整自举** | [三组件路线](design/strategy/aac-delivery-roadmap.md#v06-m7)以 Auto 实现共享前端、AAC、AAV、AA2R，三者同等优先。 | 完整语言与工程行为、Native 三代固定点、AA2R 自译、无 Auto 种子的 Rust 源码恢复和性能对照通过。RACE 仍可作参考。 |
-| **M8 AACE 主力替换** | [独立构建和恢复](design/78-v06-aace-and-product-architecture.md#cutover)覆盖 CLI、SDK、IDE、宿主、安装发行、AutoOS 和应用实测。 | 正常构建与执行不依赖手写 RACE 主体，三条恢复路径可演练，跨仓同版验证通过后冻结 RACE，恢复 ACE、AC、AV、A2R 产品命名。 |
-| M9 高级类型系统 | 在 Auto 主体统一约束求解，完善泛型、所有权、借用、效果与跨挂起、跨线程边界。 | 约束冲突、借用逃逸和合法组合的诊断与三端行为符合预期。 |
-| M10 编译期执行与元编程 | 扩展可冻结复合值、反射和受控生成。 | 重放确定、超预算受控拒绝、依赖变化正确失效，编译器源码仍能逐代构建。 |
-| M11 无栈协程 | 生成可挂起、恢复的状态机，先以单线程执行器验证。 | 对照合法持有与跨挂起借用逃逸，核 I/O 唤醒、重复唤醒、取消及异常退出后的恰好一次清理。 |
-| M12 结构化任务与线程调度 | 统一 Task、Actor、有界 Channel 与 M:N 调度。 | 核跨线程移动与共享限制、背压、阻塞隔离和 UI 线程亲和。取消任务树、关闭 Channel 后核待交付值与任务资源释放。 |
-| M13 跨进程通信 | 交付类型化 IPC、请求应答、Topic、Action 和大对象共享，联调已交付 ROS2 SDK。 | 核交付语义、断连恢复、失败重试与真实业务。进程异常退出或远端失联后核共享区持有者、访问失效和最后释放，再冻结正式版候选。 |
+[Design 78 的签收边界](design/78-v06-aace-and-product-architecture.md#platform-scope)适用于下表。按[可用能力](design/strategy/v06-m4-m13-platforms.md#entry)逐项接 M3.5。准备工作可并行，接口和版本按原依赖交接。共享层每阶段核受影响消费者，平台接口从首个样本起并验，普通算法与布局按模块回签。
+
+| 里程碑 | 主要交付与依赖 | 实施与平台分工 | 进入下一阶段的依据 |
+|---|---|---|---|
+| M4 前端与语义统一 | 取 M3 特性矩阵，把 AGE 普通表达式、类型和借用规则交给 ACE，保留领域声明和受检 UI 语义。逐项撤掉运行时文本改写。 | **Spark** 主办。Windows 核共享层，Aunix 核 Linux 宿主 [分工](design/strategy/v06-m4-m13-platforms.md#m4) | 同源正反例覆盖普通代码和组件、事件及诊断，列清 AGE、UI、LSP 的编译调用。 |
+| M5 模块化与工程治理 | [模块路线](design/strategy/modularization-and-refactoring-strategy.md)按职责拆分核心模块、统一 crate 命名与接口说明，分离语言主体、后端和原生服务。 | **Spark** 拆模块和 SDK。Windows 管 MSVC，Aunix 验目标装载 [分工](design/strategy/v06-m4-m13-platforms.md#m5) | 可追溯依赖图、SDK 清单和可独立构建的宿主接口。每处保留的 Rust 调用有所有者和替换方案。 |
+| **M6 Rust FFI 全面强化** | [互操作专项](design/strategy/ace-ffi-completion-roadmap.md#v06-m6)核 Auto 与 Rust 双向调用、绑定、数据布局、资源、异步、平台和成本。 | **分平台并行**。Spark 主办共享层和 AAPCS64，Windows 验 Win64，Aunix 验 SysV AMD64 [分工](design/strategy/v06-m4-m13-platforms.md#m6) | 真实服务、负例和批量性能对照通过，三端及反向宿主所需接口可用。先验证迁移依赖，再启动 M7 主体迁移。 |
+| **M7 AACE 完整自举** | [三组件路线](design/strategy/aac-delivery-roadmap.md#v06-m7)以 Auto 实现共享前端、AAC、AAV、AA2R，三者同等优先。 | **Spark** 主办三组件，Windows 独立自举，Aunix 验 AMD64 输出 [分工](design/strategy/v06-m4-m13-platforms.md#m7) | 完整语言与工程行为、Native 三代固定点、AA2R 自译、无 Auto 种子的 Rust 源码恢复和性能对照通过。RACE 仍可作参考。 |
+| **M8 AACE 主力替换** | [独立构建和恢复](design/78-v06-aace-and-product-architecture.md#cutover)覆盖 CLI、SDK、IDE、宿主、安装发行、AutoOS 和应用实测。 | **三机联合**。Spark 重建共享产品，Windows 与 Aunix 分别验安装和恢复 [分工](design/strategy/v06-m4-m13-platforms.md#m8) | 正常构建与执行不依赖手写 RACE 主体，三条恢复路径可演练，跨仓同版验证通过后冻结 RACE，恢复 ACE、AC、AV、A2R 产品命名。 |
+| M9 高级类型系统 | 在 Auto 主体统一约束求解，完善泛型、所有权、借用、效果与跨挂起、跨线程边界。 | **Spark** 主办求解器。两个 AMD64 目标核平台条件和降层 [分工](design/strategy/v06-m4-m13-platforms.md#m9) | 约束冲突、借用逃逸和合法组合的诊断与三端行为符合预期。 |
+| M10 编译期执行与元编程 | 扩展可冻结复合值、反射和受控生成。 | **Spark** 主办编译期执行。切换目标验缓存，Windows 和 Aunix 验生成物 [分工](design/strategy/v06-m4-m13-platforms.md#m10) | 重放确定、超预算受控拒绝、依赖变化正确失效，编译器源码仍能逐代构建。 |
+| M11 无栈协程 | 生成可挂起、恢复的状态机，先以单线程执行器验证。 | **Spark** 主办状态机和 Linux I/O。Windows 并行接等待接口，Aunix 验唤醒 [分工](design/strategy/v06-m4-m13-platforms.md#m11) | 对照合法持有与跨挂起借用逃逸，核 I/O 唤醒、重复唤醒、取消及异常退出后的恰好一次清理。 |
+| M12 结构化任务与线程调度 | 统一 Task、Actor、有界 Channel 与 M:N 调度。 | **Spark** 主办调度。Windows 与 Aunix 验并发交接和 UI 线程 [分工](design/strategy/v06-m4-m13-platforms.md#m12) | 核跨线程移动与共享限制、背压、阻塞隔离和 UI 线程亲和。取消任务树、关闭 Channel 后核待交付值与任务资源释放。 |
+| M13 跨进程通信 | 交付类型化 IPC、请求应答、Topic、Action 和大对象共享，联调已交付 ROS2 SDK。 | **Spark** 主办协议和 Linux 传输。Windows 负责本机传输，Aunix 验互通与失联 [分工](design/strategy/v06-m4-m13-platforms.md#m13) | 核交付语义、断连恢复、失败重试与真实业务。进程异常退出或远端失联后核共享区持有者、访问失效和最后释放，再冻结正式版候选。 |
 
 M3～M5 可提前整理 FFI 使用清单、测试输入和性能基线。M2 的 Windows 承诺若仍有失败，须由原责任方解决。M6～M8 未签收时继续使用最后通过验证的实现，缺口回到对应责任方。直接 LLVM、完整 AGE Auto 化和所有原生库重写不进入本版必验范围。
 
@@ -164,7 +166,7 @@ M3～M5 可提前整理 FFI 使用清单、测试输入和性能基线。M2 的 
 ### M13 后 · 正式 v0.6 联合验收
 
 1. 汇合 M1～M13、M3.5 的 ARM64 与双架构结果、ROS2 SDK R06-01..12、Linux/Aunix、AGE、AutoUI、AutoOS 与发行应用清单。冻结各仓提交、工具链、ABI、运行库、生成工程、安装物和恢复包身份。
-2. 同版复核 M8 接管后 M9～M13 的增量影响，重放适用的自举、三端、真实产品、系统安装更新与回滚、设备与恢复验证。未变输入可按原条件复用证据。Windows、Spark 原生 Linux 与专用 Aunix 目标分别签收，未运行或缺失不算通过。
+2. 同版复核 M8 接管后 M9～M13 的增量影响，重放适用的自举、三端、真实产品、系统安装更新与回滚、设备与恢复验证。未变输入可按原条件复用证据。Windows AMD64、Spark 原生 Linux ARM64、Aunix Linux AMD64 按冻结的宿主、输出与发行清单分别签收。缺失的目标结果不能用同架构另一系统或交叉构建记录补齐。
 3. 核所有必验结果与批准范围、独立复审和批量回归。确认发行物无旧引擎或 RACE 主体回退，恢复档可独立取得。满足条件后再按发布流程建立并回读正式标签。
 
 ### M2～M3 基线与 ROS2 并行交付

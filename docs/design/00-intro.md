@@ -12,6 +12,8 @@
 
 [Spark First 开发原则](83-spark-native-linux-and-arm64.md#spark-first)及 [M3.5 D0～D7](strategy/v06-m35-delivery-roadmap.md#d-route)规定主办机、跨机回归时机、平台例外及回退。另见 [AAC 宿主迁移](59-aac-native-bootstrap-and-compiler-subject.md#spark-first-aac)和 [AutoUI 开发分工](../../../auto-ui/docs/design/autoui/m3-linux-runtime-and-delivery.md#spark-first-ui)。
 
+[M4～M13 开发机与目标平台](strategy/v06-m4-m13-platforms.md)按[整体设计的平台范围](78-v06-aace-and-product-architecture.md#platform-scope)分列 ARM64 与两组 AMD64 责任。[现有计划核查](../v06-plan-impact-2026-12-19.md)标出可迁任务与保留条件。
+
 [Design 81 · Q0 测试成本与一分钟日常回归](81-q0-test-cost-and-daily.md) 定义 M3 前独立专项的计时、覆盖与长期预算。进度见 [Q0 路线](strategy/q0-test-optimization-roadmap.md)。
 
 [Design 80 · 动态数组、借用切片与定长数组](80-array-types-and-slices.md) 定义 `[]T`、`Slice<T>`、`[N]T` 的关系与兼容策略，拟从 [M3-A](../roadmap-v0.6.md#array-types) 分期实施。
