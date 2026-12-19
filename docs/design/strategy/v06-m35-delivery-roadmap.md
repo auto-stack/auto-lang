@@ -249,7 +249,7 @@ L1 已在 Spark 解锁的本地 X11 会话验收。按 [Weston 指南](../../../
 | 计划 | 前置与实施 | 交付和限制 |
 |---|---|---|
 | <a id="l1"></a>[L1 · UI-279 Weston](../../../../auto-ui/docs/plans/archive/279-m35-spark-nested-weston.md) | 已归档（合入 `180c822e`）。使用 Weston 13、Pixman 与 tiny-skia。Counter 独立窗 A、B、恢复 A 首次点击后分别为 1、2、1，恢复的 9 帧像素一致。RQ 焦点切换、缩放重绘和正常关闭均通过 | 错误 socket 拒绝、合成器中止后重开及原 X11 恢复已验。键鼠事件限定在本轮 Xephyr 测试显示，未验硬件加速或来宾 |
-| <a id="l2"></a>[L2 · OS-103 ARM64 来宾](../../../../auto-os/docs/plans/archive/103-m35-aunix-arm64-kvm-feasibility.md) | 已归档（合入 `0256754`）。实测 KVM、NixOS、COSMIC 1.2.0 和原生 Wayland，llvmpipe 软件渲染。原 Counter 直接启动缺库，进程内追加 Wayland、libxkbcommon 后两次冷启和一次重开均为 0→1→2→0 | [交付报告](../../../../auto-os/docs/reports/plan-103-delivery.md)交 S5c/d，建议仅用于单应用诊断。不能签 H3/H4，保留 x64 发行和真实产品窗口验收 |
+| <a id="l2"></a>[L2 · OS-103 ARM64 来宾](../../../../auto-os/docs/plans/archive/103-m35-aunix-arm64-kvm-feasibility.md) | 已归档（合入 `01350de`）。实测 KVM、NixOS、COSMIC 1.2.0 和原生 Wayland，llvmpipe 软件渲染。原 Counter 直接启动缺库，进程内追加 Wayland、libxkbcommon 后两次冷启和一次重开均为 0→1→2→0 | [交付报告](../../../../auto-os/docs/reports/plan-103-delivery.md)交 S5c/d，建议仅用于单应用诊断。不能签 H3/H4，保留 x64 发行和真实产品窗口验收 |
 
 UI-277、S2e 和 S5b 可在已验范围内复用 L1 结果。L2 交可复核的可行性结论，不承诺 ARM64 正式发行或图形加速。前置未获授权、缺窗口或没有实测保留待验，不伪造技术否决，也不阻塞原 x64 路线。S5d 记录结果与未覆盖项，不以成功移植为前提。
 
