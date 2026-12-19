@@ -175,7 +175,7 @@ pub fn build_direct_ac_linux_with_foreign(
             let mut foreign_libs: Vec<std::path::PathBuf> = Vec::new();
             let mut foreign_admitted: Option<ace_foreign_contract::manual::AdmittedForeign> = None;
             let compiled = if let Some(spec) = foreign {
-                #[cfg(windows)]
+                #[cfg(any(windows, all(target_os = "linux", target_env = "gnu")))]
                 {
                     let artifacts = match ace_av::foreign_source::load_provider_for_native(spec) {
                         Ok(a) => a,
@@ -186,6 +186,16 @@ pub fn build_direct_ac_linux_with_foreign(
                             };
                         }
                     };
+                    let manifest = artifacts.admitted.manifest();
+                    if manifest.target != MnOsTarget::LinuxGnu.triple()
+                        || manifest.callconv != ace_foreign_contract::plan::LINUX_CALLCONV
+                        || artifacts.import_lib.extension().and_then(|v| v.to_str()) != Some("a")
+                    {
+                        return LinuxAcBuildOutcome::Error {
+                            code: "mn.foreign.target".into(),
+                            message: "expected Linux x86-64 SysV provider and static archive".into(),
+                        };
+                    }
                     foreign_libs.push(artifacts.import_lib);
                     foreign_admitted = Some(artifacts.admitted);
                     match driver::compile_language_foreign(
@@ -198,12 +208,12 @@ pub fn build_direct_ac_linux_with_foreign(
                         Err(failure) => return diagnosed(src, module_path, failure),
                     }
                 }
-                #[cfg(not(windows))]
+                #[cfg(not(any(windows, all(target_os = "linux", target_env = "gnu"))))]
                 {
                     let _ = spec;
                     return LinuxAcBuildOutcome::Error {
                         code: "mn.foreign.platform".into(),
-                        message: "Linux AC foreign cross-compilation runs from Windows host".into(),
+                        message: "Linux AC foreign preparation requires a Windows or GNU Linux host".into(),
                     };
                 }
             } else {
