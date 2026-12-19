@@ -35,24 +35,23 @@ mod native;
 #[cfg(windows)]
 pub use native::observe_hir_publication;
 pub use native::observe_project_inventory;
-#[cfg(all(windows, feature = "aac-ct-bootstrap"))]
-pub use native::{prepare_ct_bootstrap, run_ct_bootstrap_case};
-pub use native::{hir_schema_source, run_global_hir_admission};
 #[cfg(all(windows, feature = "aac-foreign-semantics"))]
 pub use native::run_semantic_foreign_case;
+pub use native::{hir_schema_source, run_global_hir_admission};
+#[cfg(all(windows, feature = "aac-ct-bootstrap"))]
+pub use native::{prepare_ct_bootstrap, run_ct_bootstrap_case};
 
-pub use native::{
-    builtin_source_module,
-    native_command, native_fingerprint, run_base_mir_case, run_base_mir_control, run_core_hir_case,
-    run_core_hir_project, run_core_hir_sys_project, run_control_case, run_ct_report_case, run_domains_case,
-    run_instance_case, run_instance_project, run_meta_case, run_native_case,
-    run_native_catalog, run_native_projection, run_resources_case, run_semantic_case,
-    run_semantic_project, run_type_case, run_type_project, semantic_fingerprint,
-    semantic_modules, DRIVER_EXE, DRIVER_MANIFEST, NATIVE_DRIVER_SOURCE, SEMANTIC_DRIVER_EXE,
-    SEMANTIC_DRIVER_SOURCE,
-};
 #[cfg(all(windows, feature = "aac-ct-bootstrap"))]
 pub use native::run_instance_ct_case;
+pub use native::{
+    builtin_source_module, native_command, native_fingerprint, run_base_mir_case,
+    run_base_mir_control, run_control_case, run_core_hir_case, run_core_hir_project,
+    run_core_hir_sys_project, run_ct_report_case, run_domains_case, run_instance_case,
+    run_instance_project, run_meta_case, run_native_case, run_native_catalog,
+    run_native_projection, run_resources_case, run_semantic_case, run_semantic_project,
+    run_type_case, run_type_project, semantic_fingerprint, semantic_modules, DRIVER_EXE,
+    DRIVER_MANIFEST, NATIVE_DRIVER_SOURCE, SEMANTIC_DRIVER_EXE, SEMANTIC_DRIVER_SOURCE,
+};
 
 pub const SYNTAX_PROFILES: [&str; 8] = [
     "auto",
@@ -136,7 +135,10 @@ pub fn platform_signatures_source() -> String {
     let mut cap_ids = String::from("pub fn platform_capability_id(index int) int {\n");
     let mut symbol_ids = String::new();
     let mut known_capabilities = std::collections::BTreeMap::new();
-    assert!(PLATFORM_SOURCE_OPS.len() < 700, "platform reference namespace");
+    assert!(
+        PLATFORM_SOURCE_OPS.len() < 700,
+        "platform reference namespace"
+    );
     for (index, operation) in PLATFORM_SOURCE_OPS.iter().enumerate() {
         assert_eq!(operation.result, VT::I32);
         assert!(operation.params.len() <= 8);
@@ -145,14 +147,20 @@ pub fn platform_signatures_source() -> String {
             match lane {
                 VT::I32 => {}
                 VT::Str => mask |= 1 << position,
-                lane => panic!("{} has unsupported AAC parameter {lane:?}", operation.callee),
+                lane => panic!(
+                    "{} has unsupported AAC parameter {lane:?}",
+                    operation.callee
+                ),
             }
         }
         let word = operation.params.len() * 256 + mask;
-        writeln!(identity, "    if (name == {:?}) {{ return {index} }}", operation.callee)
-            .expect("write to string");
-        writeln!(shapes, "    if (index == {index}) {{ return {word} }}")
-            .expect("write to string");
+        writeln!(
+            identity,
+            "    if (name == {:?}) {{ return {index} }}",
+            operation.callee
+        )
+        .expect("write to string");
+        writeln!(shapes, "    if (index == {index}) {{ return {word} }}").expect("write to string");
         let spec = ace_av_core::platform_io::lookup_symbol(operation.symbol)
             .expect("source platform operation has a wire declaration");
         assert_eq!(spec.capability, operation.capability);
@@ -168,8 +176,12 @@ pub fn platform_signatures_source() -> String {
             spec.symbol
         )
         .expect("write to string");
-        writeln!(symbols, "    if (index == {index}) {{ return {:?} }}", spec.symbol)
-            .expect("write to string");
+        writeln!(
+            symbols,
+            "    if (index == {index}) {{ return {:?} }}",
+            spec.symbol
+        )
+        .expect("write to string");
         writeln!(
             categories,
             "    if (index == {index}) {{ return {:?} }}",
@@ -216,17 +228,32 @@ pub fn syntax_av_modules() -> Vec<(String, String)> {
         ("syntax_lexer.at".to_string(), LEXER_SOURCE.to_string()),
         ("syntax_cst.at".to_string(), CST_SOURCE.to_string()),
         ("syntax_parse.at".to_string(), PARSE_SOURCE.to_string()),
-        ("syntax_snapshot.at".to_string(), SNAPSHOT_SOURCE.to_string()),
-        ("syntax_incremental.at".to_string(), INCREMENTAL_SOURCE.to_string()),
+        (
+            "syntax_snapshot.at".to_string(),
+            SNAPSHOT_SOURCE.to_string(),
+        ),
+        (
+            "syntax_incremental.at".to_string(),
+            INCREMENTAL_SOURCE.to_string(),
+        ),
         (
             "syntax_grammar_data.at".to_string(),
             GRAMMAR_DATA_SOURCE.to_string(),
         ),
-        ("syntax_frontend.at".to_string(), SYNTAX_FRONTEND.to_string()),
+        (
+            "syntax_frontend.at".to_string(),
+            SYNTAX_FRONTEND.to_string(),
+        ),
         ("syntax_fstr.at".to_string(), SYNTAX_FSTR.to_string()),
-        ("syntax_format_edit.at".to_string(), SYNTAX_FORMAT_EDIT.to_string()),
+        (
+            "syntax_format_edit.at".to_string(),
+            SYNTAX_FORMAT_EDIT.to_string(),
+        ),
         ("source_ast.at".to_string(), SOURCE_AST.to_string()),
-        ("source_position.at".to_string(), SOURCE_POSITION.to_string()),
+        (
+            "source_position.at".to_string(),
+            SOURCE_POSITION.to_string(),
+        ),
         ("source_catalog.at".to_string(), SOURCE_CATALOG.to_string()),
         ("syntax_smoke.at".to_string(), SMOKE_SOURCE.to_string()),
     ]
@@ -284,7 +311,10 @@ pub fn product_from_files(
 /// bytes (byte-exact comparison, never a checksum proxy). `case_use` is the
 /// full 3-segment item path (`app.<module>.<fn>`).
 pub fn run_case(tag: &str, case_use: &str, call: &str) -> Result<Vec<u8>, String> {
-    let budget: u64 = std::env::var("AV_BUDGET").ok().and_then(|v| v.parse().ok()).unwrap_or(AV_MAX_STEPS);
+    let budget: u64 = std::env::var("AV_BUDGET")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(AV_MAX_STEPS);
     let main_src = format!("use {case_use}\nfn main() Str {{ return {call} }}");
     let mut files = syntax_av_modules();
     // The in-memory smoke driver has no file I/O. Keep the native driver
