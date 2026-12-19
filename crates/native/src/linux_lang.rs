@@ -153,10 +153,7 @@ pub fn build_direct_ac_linux_with_foreign(
                 Err(failure) => return diagnosed(src, module_path, failure),
             };
             let snapshot = fnv1a64(src.as_bytes());
-            let scalar_owned = matches!(
-                driver::arm_of_domain(compiled.checked().bundle().domain),
-                Some(driver::Arm::Owned)
-            );
+            let arm = compiled.arm();
             build_module_elf(
                 compiled.checked(),
                 src,
@@ -171,7 +168,7 @@ pub fn build_direct_ac_linux_with_foreign(
                 extra_libs,
                 None,
                 lang_nonce,
-                scalar_owned,
+                arm,
             )
         }
         "ac/mir-native-language-v1" => {
@@ -217,6 +214,7 @@ pub fn build_direct_ac_linux_with_foreign(
             };
             foreign_libs.extend_from_slice(extra_libs);
             let snapshot = fnv1a64(src.as_bytes());
+            let arm = compiled.arm();
             build_module_elf(
                 compiled.checked(),
                 src,
@@ -231,7 +229,7 @@ pub fn build_direct_ac_linux_with_foreign(
                 &foreign_libs,
                 foreign_admitted.as_ref(),
                 lang_nonce,
-                false,
+                arm,
             )
         }
         other => LinuxAcBuildOutcome::Error {
@@ -303,6 +301,7 @@ pub fn build_direct_ac_linux_project_with_sched(
             return diagnosed(&failing_src, &failing_path, failure)
         }
     };
+    let arm = compiled.arm();
     build_module_elf(
         compiled.checked(),
         &entry_src,
@@ -317,7 +316,7 @@ pub fn build_direct_ac_linux_project_with_sched(
         &[],
         None,
         lang_nonce,
-        false,
+        arm,
     )
 }
 
@@ -361,12 +360,21 @@ fn build_module_elf(
     extra_libs: &[std::path::PathBuf],
     foreign_env: Option<&ace_foreign_contract::manual::AdmittedForeign>,
     lang_nonce: u64,
-    use_owned_lowering: bool,
+    arm: driver::Arm,
 ) -> LinuxAcBuildOutcome {
-    let lowered = if use_owned_lowering {
-        ace_lowering::lower_checked_owned(checked, entry, snapshot)
-    } else {
-        ace_lowering::lower_checked_auto_language(checked, entry, snapshot)
+    // Mirror the Windows `build_arm` dispatch and role-based language entry
+    // selection.  The source front door's domain (Scalar/Core/Data/Owned/
+    // Numeric/Aggregates/LanguageAuto) already chose the arm; the Linux
+    // builder must not flatten every non-Owned source into the language arm.
+    let entry = driver::effective_language_entry(arm, checked, entry);
+    let lowered = match arm {
+        driver::Arm::Scalar => ace_lowering::lower_checked(checked, entry, snapshot),
+        driver::Arm::Data => ace_lowering::lower_checked_data(checked, entry, snapshot),
+        driver::Arm::Owned => ace_lowering::lower_checked_owned(checked, entry, snapshot),
+        driver::Arm::Numeric => ace_lowering::lower_checked_closures(checked, entry, snapshot),
+        driver::Arm::Language => {
+            ace_lowering::lower_checked_auto_language(checked, entry, snapshot)
+        }
     };
     let module = match lowered {
         Ok(m) => m,
