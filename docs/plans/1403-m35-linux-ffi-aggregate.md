@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1403
-status: execution_done
+status: reviewed
 feature_name: M3.5 S4b · Linux 结构体按值调用
 author: [Codex]
 created_at: 2026-12-20
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-abi/linux-dynamic-scalar-provider.m
 new_spec_components: [docs/specs/auto-abi/linux-aggregate.md]
 touched_goals: []
 affects: [auto-abi, auto-av, auto-native]
-current_step: 5
+current_step: 6
 total_steps: 7
 ---
 
@@ -69,7 +69,7 @@ ResourceSig / CStructDef → manual 与动态准入 → AV 来源编译、MIR �
 - [x] T-03 work · 接 T-02，foreign_exec.rs 和 Linux 帧，V-01/02，AC-01/02。
 - [x] T-04 work · 接 T-03，crates/av/{examples,tests} 新夹具及 V-03，AC-01/02。
 - [x] T-05 work · 接 T-04，V-04、SD-01～03 和交接，AC-03。
-- [ ] T-06 review · 接 T-05，docs/reviews/plan-1403.md 独立复审，AC-04。
+- [x] T-06 review · 接 T-05，docs/reviews/plan-1403.md 独立复审，AC-04。
 - [ ] T-07 merge · 接 T-06，终门及 docs/reports/plan-1403.md、归档与清理，AC-05。
 
 ## 9. 复审记录
@@ -119,6 +119,10 @@ revision=156a1e35e861cb623ef35c2e94abc2bfeb01367f，采用映射见 T-07。Cargo
 | out/libagg_r.so | 213bd41c2d50fe700038b90f371f42951ad49db50249c993ad535eba24805a1d | c2a0be74e6b3dae8a5ef96ab15cfe9f6c7f6cd0216c4a66b4979557ef82cadc4 |
 | out/from_c | 27fc3fb87fc9b41f76b9ec8b6d226407de0da66c35902ea1b265d78c632151fd | 9bf88f74a0e19a3de25796460fe51c18c86edb6c58829dedfd171d9da0b4be4f |
 | from_rust | a1ec73ca3bb631347d76ed382b582f1859147561f63620a882111523082a8d46 | 91b066b76f756c4395bbf65ff6752f56a65a9c041b3baa1806cf21a13afcd3b2 |
+
+### stage: review · r1 · T-06 [✅ 已完成] · AC-04
+
+review_scope: final · outcome: pass · next: merge。Codex 同会话暂停实现后独立复核，见[正式复审](../../reviews/plan-1403.md)，复审文档提交 2ea4aaa6c。先接主线 UI-277 a436df10a 和执行记录 05e45fa37，守卫 clean。range-diff 4 个实施提交等价，156a1e35e → 089c7e7c13c3d9d85c64a77d326989b577a87c48，文档 e6cbf61f8 → c7b8af1c3，解路线冲突保留 UI-277。非 docs 零差异。8/8 重放及两端 26 件摘要，独立过期负控按预期 exit 101，合计 0.33s。未代签外端。
 
 ## 10. 待澄清事项
 
