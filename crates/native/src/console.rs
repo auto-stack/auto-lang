@@ -1632,7 +1632,14 @@ pub fn emit_lang_error_shim_elf(tls_cell: bool, nonce: u64) -> Result<Vec<u8>, M
 /// `mn_syscall3(SYS_WRITE, 2, ptr, 39)` so the Linux runner can verify the
 /// full 32-bit signed exit code without OS 8-bit truncation loss.
 pub fn emit_lang_exit_shim_elf(nonce: u64) -> Result<Vec<u8>, MnError> {
-    let isa = emit::make_isa_for(crate::mn_target::MnOsTarget::LinuxGnu)?;
+    emit_lang_exit_shim_elf_for(TargetDesc::LINUX_X86_64, nonce)
+}
+
+pub(crate) fn emit_lang_exit_shim_elf_for(
+    target: TargetDesc,
+    nonce: u64,
+) -> Result<Vec<u8>, MnError> {
+    let isa = emit::make_isa_for_target(target)?;
     let builder = ObjectBuilder::new(isa, "mn-lang-exit-shim-elf", default_libcall_names())
         .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
     let mut om = ObjectModule::new(builder);
@@ -1721,7 +1728,7 @@ pub fn emit_lang_exit_shim_elf(nonce: u64) -> Result<Vec<u8>, MnError> {
 
             let nr = fb
                 .ins()
-                .iconst(T_I64, ace_av_core::platform_io::linux_sysno::WRITE as i64);
+                .iconst(T_I64, target.linux_syscalls().unwrap().write as i64);
             let fd = fb.ins().iconst(T_I64, 2);
             let len = fb.ins().iconst(T_I64, 39);
             let r = om.declare_func_in_func(sc3, fb.func);
@@ -1730,6 +1737,7 @@ pub fn emit_lang_exit_shim_elf(nonce: u64) -> Result<Vec<u8>, MnError> {
             fb.seal_all_blocks();
             fb.finalize();
         }
+        emit::prepare_elf_data(target, &mut ctx);
         om.define_function(report, &mut ctx).map_err(backend)?;
     }
     let product = om.finish();
@@ -1753,8 +1761,15 @@ pub fn emit_lang_exit_shim_elf(nonce: u64) -> Result<Vec<u8>, MnError> {
 /// nonce.  This object is linked only into the scalar TrapProbe ELF, not into
 /// ordinary language-error shims.
 pub fn emit_lang_trap_shim_elf(nonce: u64) -> Result<Vec<u8>, MnError> {
+    emit_lang_trap_shim_elf_for(TargetDesc::LINUX_X86_64, nonce)
+}
+
+pub(crate) fn emit_lang_trap_shim_elf_for(
+    target: TargetDesc,
+    nonce: u64,
+) -> Result<Vec<u8>, MnError> {
     use cranelift_codegen::ir::TrapCode;
-    let isa = emit::make_isa_for(crate::mn_target::MnOsTarget::LinuxGnu)?;
+    let isa = emit::make_isa_for_target(target)?;
     let builder = ObjectBuilder::new(isa, "mn-lang-trap-shim-elf", default_libcall_names())
         .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
     let mut om = ObjectModule::new(builder);
@@ -1821,10 +1836,9 @@ pub fn emit_lang_trap_shim_elf(nonce: u64) -> Result<Vec<u8>, MnError> {
                 fb.switch_to_block(hit);
                 let gv = om.declare_data_in_func(data_id, fb.func);
                 let ptr = fb.ins().symbol_value(T_I64, gv);
-                let nr = fb.ins().iconst(
-                    T_I64,
-                    ace_av_core::platform_io::linux_sysno::WRITE as i64,
-                );
+                let nr = fb
+                    .ins()
+                    .iconst(T_I64, target.linux_syscalls().unwrap().write as i64);
                 let fd = fb.ins().iconst(T_I64, 2);
                 let lenv = fb.ins().iconst(T_I64, len);
                 fb.ins().call(sc3_ref, &[nr, fd, ptr, lenv]);
@@ -1839,6 +1853,7 @@ pub fn emit_lang_trap_shim_elf(nonce: u64) -> Result<Vec<u8>, MnError> {
             fb.seal_all_blocks();
             fb.finalize();
         }
+        emit::prepare_elf_data(target, &mut ctx);
         om.define_function(trap, &mut ctx).map_err(backend)?;
     }
     let product = om.finish();

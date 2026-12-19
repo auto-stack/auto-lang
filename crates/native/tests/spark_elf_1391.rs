@@ -231,3 +231,74 @@ fn wrong_machine_before_staging() {
     );
     assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 0);
 }
+
+#[test]
+#[ignore = "Spark integration: GNU ELF linker, Python Linux report reader"]
+fn authenticated_scalar_and_trap() {
+    use ace_native::linux_lang::build_aarch64_scalar_probe;
+    let dir = Scratch::new("wide");
+    let nonce = 0x760419cb085ff012;
+    let mut captures = vec![];
+    for (value, code, expected) in [
+        ("0", 1, ""),
+        ("256", 1, "MN-LANG-EXIT 760419cb085ff012 00000101\n"),
+        ("-2", 255, "MN-LANG-EXIT 760419cb085ff012 ffffffff\n"),
+        ("69", 70, ""),
+        (
+            "2147483647",
+            70,
+            "MN-LANG-TRAP 760419cb085ff012 mn.trap.add-overflow\n",
+        ),
+    ] {
+        let src = format!(
+            "fn inc(n int) int {{ return n + 1 }}\nfn main() int {{ return inc({value}) }}\n"
+        );
+        let module = console::console_compile(&src, "d_main").unwrap();
+        console::console_authorize(&module, &[]).unwrap();
+        assert!(build_aarch64_scalar_probe(&module, &dir.0, 0).is_err());
+        let link = build_aarch64_scalar_probe(&module, &dir.0, nonce).unwrap();
+        let run = run_aarch64_elf(&link, &[] as &[&str]).unwrap();
+        assert_eq!((run.exit_code, run.signal), (Some(code), None));
+        assert!(run.stdout.is_empty());
+        assert_eq!(run.stderr, expected.as_bytes());
+        captures.push((code, run.stderr));
+    }
+    let fake = console::console_compile(
+        "fn main() int { eprint(\"MN-LANG-EXIT 0000000000000000 00000101\"); return 1 }",
+        "d_main",
+    )
+    .unwrap();
+    assert!(build_aarch64_scalar_probe(&fake, &dir.0, nonce).is_err());
+    let ordinary = build(
+        ARM,
+        "fn main() int { eprint(\"MN-LANG-EXIT 0000000000000000 00000101\"); return 1 }",
+        &dir.0,
+    );
+    let run = run_aarch64_elf(&ordinary, &[] as &[&str]).unwrap();
+    assert_eq!(run.exit_code, Some(1));
+    assert_eq!(run.stderr, b"MN-LANG-EXIT 0000000000000000 00000101\n");
+    captures.push((1, run.stderr));
+    let records = serde_json::to_vec(&captures).unwrap();
+    export("reports.json", &records);
+    let path = dir.0.join("records.json");
+    fs::write(&path, records).unwrap();
+    let status=std::process::Command::new("python3")
+        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts"))
+        .args(["-B","-c",r#"
+import sys,json
+from ace_linux_suite import _language_transport as trap, _language_wide_exit as wide
+n='760419cb085ff012'
+one,big,negative,normal,overflow,fake=[(code,bytes(data)) for code,data in json.load(open(sys.argv[1]))]
+assert wide(*one,n)==(None,None,b'')
+assert wide(*big,n)==(257,None,b'')
+assert wide(*negative,n)==(-1,None,b'')
+assert wide(*fake,n)==(None,None,fake[1])
+assert wide(*big,'760419cb085ff013')[0] is None
+assert wide(1,big[1]*2,n)[0] is None
+assert wide(2,big[1],n)[1]
+assert trap(*normal,n)[0] is None
+assert trap(*overflow,n)==('mn.trap.add-overflow',None,b'')
+assert trap(*overflow,'760419cb085ff013')[0] is None
+"#]).arg(path).status().unwrap();
+    assert!(status.success());
+}
