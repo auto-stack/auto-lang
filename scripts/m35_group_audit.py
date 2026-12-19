@@ -1762,7 +1762,12 @@ def build_slices(records_by_name: dict[str, dict[str, Any]], cfg_sha256: str) ->
             "ace-spark-av", "ace-spark-a2r", "ace-spark-stdlib", "ace-spark-platform-io"
         ],
         "uncovered_general_consumers": ["ace-source", "ace-av"],
-        "mixed_general_groups": ["ace-semantics"],
+        "mixed_general_groups": [
+            r["name"]
+            for r in d2_rows
+            if r["name"] in ("ace-syntax", "ace-semantics", "ace-lowering")
+            and r["static_classification"] == "mixed_split_required"
+        ],
         "tool_diff_summary": {
             "zero_tool_frontend_groups": ["ace-syntax", "ace-semantics", "ace-lowering"],
             "spark_subset_tools": sorted({

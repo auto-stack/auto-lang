@@ -7,8 +7,6 @@
 //! (`CARGO_BIN_EXE_sema_probe`); the store write happens in a process
 //! that then exits before the reader starts.
 
-#![cfg(windows)]
-
 use ace_artifacts::store::ManagedStore;
 use ace_semantics::query::QueryKind;
 use ace_semantics::InferOutcome;

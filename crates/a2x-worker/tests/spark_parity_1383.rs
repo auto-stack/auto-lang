@@ -84,7 +84,7 @@ fn write_mini_suite(dir: &Path, name: &str, case_body: &str) -> PathBuf {
     suite_path
 }
 
-fn find_compiled_a2r_elf(root: &Path) -> Option<PathBuf> {
+fn find_named_file(root: &Path, name: &str) -> Option<PathBuf> {
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
         let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -94,12 +94,43 @@ fn find_compiled_a2r_elf(root: &Path) -> Option<PathBuf> {
             let path = entry.path();
             if path.is_dir() {
                 stack.push(path);
-            } else if path.file_name().and_then(|n| n.to_str()) == Some("a2x_lang_run.exe") {
+            } else if path.file_name().and_then(|n| n.to_str()) == Some(name) {
                 return Some(path);
             }
         }
     }
     None
+}
+
+fn find_compiled_a2r_elf(root: &Path) -> Option<PathBuf> {
+    find_named_file(root, "a2x_lang_run.exe")
+}
+
+fn find_emitted_main_rs(root: &Path) -> Option<PathBuf> {
+    find_named_file(root, "main.rs")
+}
+
+fn find_emitted_generated_rs(root: &Path) -> Option<PathBuf> {
+    find_named_file(root, "generated.rs")
+}
+
+fn read_report_json(out_dir: &Path) -> String {
+    let path = out_dir.join("report.json");
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
+}
+
+fn run_compiled_elf_stdout(elf: &Path) -> String {
+    let out = Command::new(elf)
+        .output()
+        .unwrap_or_else(|e| panic!("execute {}: {e}", elf.display()));
+    assert!(
+        out.status.success(),
+        "compiled A2R ELF {} exited {:?}: stderr={}",
+        elf.display(),
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).expect("UTF-8 stdout from A2R ELF")
 }
 
 fn run_auto_case(
@@ -138,19 +169,31 @@ fn spark_1383_a2r_1078_aba_emits_compiles_aarch64_elf_and_distinguishes() {
         "A pass failed: {}",
         String::from_utf8_lossy(&out_a.stderr)
     );
+    assert!(
+        find_emitted_main_rs(&out_a_dir).is_some(),
+        "emitted main.rs missing for A"
+    );
+    let gen_a = std::fs::read_to_string(
+        find_emitted_generated_rs(&out_a_dir).expect("emitted generated.rs for A"),
+    )
+    .unwrap();
     let elf_a = find_compiled_a2r_elf(&out_a_dir).expect("compiled A2R binary");
     assert_elf64_aarch64(&elf_a);
+    assert_eq!(run_compiled_elf_stdout(&elf_a), "value:14\n");
 
     let s_bad = write_mini_suite(&dir.join("bad"), "s1078bad", &make_case("2 + 3 * 5", 14));
-    let out_bad = run_auto_case(
-        &s_bad,
-        "av.parity.1078.baseline-value",
-        &dir.join("out_bad"),
-        None,
-    );
+    let out_bad_dir = dir.join("out_bad");
+    let out_bad = run_auto_case(&s_bad, "av.parity.1078.baseline-value", &out_bad_dir, None);
     assert!(
         !out_bad.status.success(),
         "mutated source with stale oracle 14 must fail"
+    );
+    let rep_bad = read_report_json(&out_bad_dir);
+    assert!(
+        rep_bad.contains("\"FAIL\": 1")
+            && rep_bad.contains("value:14")
+            && rep_bad.contains("value:17"),
+        "stale oracle failure must report value:17 vs value:14: {rep_bad}"
     );
 
     let s_good = write_mini_suite(&dir.join("good"), "s1078good", &make_case("2 + 3 * 5", 17));
@@ -161,15 +204,40 @@ fn spark_1383_a2r_1078_aba_emits_compiles_aarch64_elf_and_distinguishes() {
         "B pass failed: {}",
         String::from_utf8_lossy(&out_good.stderr)
     );
-    assert_elf64_aarch64(&find_compiled_a2r_elf(&out_g_dir).expect("compiled B binary"));
-
-    let out_a2 = run_auto_case(
-        &s_a,
-        "av.parity.1078.baseline-value",
-        &dir.join("out_a2"),
-        None,
+    assert!(
+        find_emitted_main_rs(&out_g_dir).is_some(),
+        "emitted main.rs missing for B"
     );
+    let gen_b = std::fs::read_to_string(
+        find_emitted_generated_rs(&out_g_dir).expect("emitted generated.rs for B"),
+    )
+    .unwrap();
+    assert_ne!(
+        gen_a, gen_b,
+        "variant A and variant B must emit distinct generated.rs"
+    );
+    let elf_b = find_compiled_a2r_elf(&out_g_dir).expect("compiled B binary");
+    assert_elf64_aarch64(&elf_b);
+    assert_eq!(run_compiled_elf_stdout(&elf_b), "value:17\n");
+
+    let out_a2_dir = dir.join("out_a2");
+    let out_a2 = run_auto_case(&s_a, "av.parity.1078.baseline-value", &out_a2_dir, None);
     assert!(out_a2.status.success(), "A restore failed");
+    assert!(
+        find_emitted_main_rs(&out_a2_dir).is_some(),
+        "emitted main.rs missing for restored A"
+    );
+    let gen_a2 = std::fs::read_to_string(
+        find_emitted_generated_rs(&out_a2_dir).expect("emitted generated.rs for restored A"),
+    )
+    .unwrap();
+    assert_eq!(
+        gen_a, gen_a2,
+        "restored A generated.rs must match original A"
+    );
+    let elf_a2 = find_compiled_a2r_elf(&out_a2_dir).expect("compiled restored A binary");
+    assert_elf64_aarch64(&elf_a2);
+    assert_eq!(run_compiled_elf_stdout(&elf_a2), "value:14\n");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -191,37 +259,95 @@ fn spark_1383_a2r_1085_multifile_sibling_and_missing_module() {
             .status
             .success()
     );
-    assert_elf64_aarch64(&find_compiled_a2r_elf(&out42_dir).expect("1085 ELF"));
+    assert!(
+        find_emitted_main_rs(&out42_dir).is_some(),
+        "emitted main.rs missing for 1085 42"
+    );
+    let gen42 = std::fs::read_to_string(
+        find_emitted_generated_rs(&out42_dir).expect("emitted generated.rs for 1085 42"),
+    )
+    .unwrap();
+    let elf42 = find_compiled_a2r_elf(&out42_dir).expect("1085 ELF");
+    assert_elf64_aarch64(&elf42);
+    assert_eq!(run_compiled_elf_stdout(&elf42), "value:42\n");
 
     let s43_bad = write_mini_suite(&dir.join("bad"), "s1085_43b", &make_case(lib43, 42));
-    assert!(!run_auto_case(
-        &s43_bad,
-        "av.parity.1085.multifile-call",
-        &dir.join("out43b"),
-        None
-    )
-    .status
-    .success());
+    let out43b_dir = dir.join("out43b");
+    assert!(
+        !run_auto_case(&s43_bad, "av.parity.1085.multifile-call", &out43b_dir, None)
+            .status
+            .success()
+    );
+    let rep43b = read_report_json(&out43b_dir);
+    assert!(
+        rep43b.contains("\"FAIL\": 1")
+            && rep43b.contains("value:42")
+            && rep43b.contains("value:43"),
+        "expected sibling mismatch value:43 vs value:42: {rep43b}"
+    );
 
     let s43_good = write_mini_suite(&dir.join("good"), "s1085_43g", &make_case(lib43, 43));
+    let out43g_dir = dir.join("out43g");
     assert!(run_auto_case(
         &s43_good,
         "av.parity.1085.multifile-call",
-        &dir.join("out43g"),
+        &out43g_dir,
         None
     )
     .status
     .success());
+    assert!(
+        find_emitted_main_rs(&out43g_dir).is_some(),
+        "emitted main.rs missing for 1085 43"
+    );
+    let gen43 = std::fs::read_to_string(
+        find_emitted_generated_rs(&out43g_dir).expect("emitted generated.rs for 1085 43"),
+    )
+    .unwrap();
+    assert_ne!(
+        gen42, gen43,
+        "sibling edit must change emitted generated.rs"
+    );
+    let elf43 = find_compiled_a2r_elf(&out43g_dir).expect("1085 43 ELF");
+    assert_elf64_aarch64(&elf43);
+    assert_eq!(run_compiled_elf_stdout(&elf43), "value:43\n");
 
     let s_miss = write_mini_suite(&dir.join("miss"), "s1085_miss", &make_case("", 42));
+    let out_miss_dir = dir.join("out_miss");
     assert!(!run_auto_case(
         &s_miss,
         "av.parity.1085.multifile-call",
-        &dir.join("out_miss"),
+        &out_miss_dir,
         None
     )
     .status
     .success());
+    let rep_miss = read_report_json(&out_miss_dir);
+    assert!(
+        rep_miss.contains("\"FAIL\": 1") && rep_miss.contains("parse/source.unsupported"),
+        "expected frontend rejection parse/source.unsupported in {rep_miss}"
+    );
+    assert!(
+        find_compiled_a2r_elf(&out_miss_dir).is_none(),
+        "missing sibling module must fail before emitting/compiling ELF"
+    );
+
+    // Restore original multi-file suite after missing-sibling rejection.
+    let out42_restore_dir = dir.join("out42_restore");
+    let out42_restore = run_auto_case(
+        &s42,
+        "av.parity.1085.multifile-call",
+        &out42_restore_dir,
+        None,
+    );
+    assert!(
+        out42_restore.status.success(),
+        "restore 42 after missing-sibling failure failed: {}",
+        String::from_utf8_lossy(&out42_restore.stderr)
+    );
+    let elf42_r = find_compiled_a2r_elf(&out42_restore_dir).expect("restored 1085 ELF");
+    assert_elf64_aarch64(&elf42_r);
+    assert_eq!(run_compiled_elf_stdout(&elf42_r), "value:42\n");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

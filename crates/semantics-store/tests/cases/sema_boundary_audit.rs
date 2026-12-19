@@ -5,8 +5,6 @@
 //! complete per the frozen description set, and the pending AutoDown
 //! contract stays honestly marked until T-06.
 
-#![cfg(windows)]
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -111,6 +109,11 @@ fn sema_boundary_core_tree_has_no_product_backends() {
 /// shared TestCase protocol files ARE the sanctioned write face — while
 /// the 783 store, ac-core, root manifest and cargo config remain
 /// byte-identical to the fork point on master.
+// Historical pre-filter PLAN-796 commit hashes (5666c123..b76eca8d) are
+// present only in the pre-filter Windows repository history and absent from
+// the filtered origin/master clone; keep this single check Windows-gated
+// rather than weakening its assertion.
+#[cfg(windows)]
 #[test]
 fn sema_boundary_split_route_hotspots_untouched() {
     let root = repo_root();

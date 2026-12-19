@@ -102,16 +102,37 @@ class M35GroupAuditTests(unittest.TestCase):
         for g in self.stable["groups"]:
             self.assertNotEqual(g["platform"]["classification"], "live_verified_same_rev")
 
-        # ace-semantics carries the 6 #![cfg(windows)] files from crates/semantics-store.
+        # ace-semantics retains only the 1 Windows/pre-filter-history item in
+        # crates/semantics-store/tests/cases/sema_boundary_audit.rs after PLAN-1394
+        # removed the obsolete file-level #![cfg(windows)] gates.
         sem = self.groups["ace-semantics"]
         self.assertEqual(sem["platform"]["static_classification"], "mixed_split_required")
-        win_cfg_files = {
-            r["source_relpath"]
+        win_cfg_items = [
+            r
+            for r in sem["platform"]["restrictions"]
+            if r["category"] == "cfg_windows_item"
+            and r["source_relpath"] == "crates/semantics-store/tests/cases/sema_boundary_audit.rs"
+        ]
+        self.assertEqual(len(win_cfg_items), 1)
+        win_cfg_files_sem = [
+            r
             for r in sem["platform"]["restrictions"]
             if r["category"] == "cfg_windows_file"
+            and "semantics-store" in r["source_relpath"]
+        ]
+        self.assertEqual(win_cfg_files_sem, [])
+
+        # Verify recursive #[path = "cases/..."] cfg_windows_file detection remains
+        # active on autotests=false crates that genuinely carry Windows-only files.
+        a2r_win_cfg_files = {
+            r["source_relpath"]
+            for r in self.groups["ace-spark-a2r"]["platform"]["restrictions"]
+            if r["category"] == "cfg_windows_file"
         }
-        self.assertGreaterEqual(len(win_cfg_files), 6)
-        self.assertTrue(any("semantics-store" in p for p in win_cfg_files))
+        self.assertTrue(
+            any("tests/cases/" in p for p in a2r_win_cfg_files),
+            f"expected recursive tests/cases/ cfg_windows_file detection, got {a2r_win_cfg_files}",
+        )
 
         # ace-syntax keeps cfg!(windows) inside excluded mod performance without misclassifying.
         syn = self.groups["ace-syntax"]

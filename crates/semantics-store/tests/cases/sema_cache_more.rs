@@ -3,8 +3,6 @@
 //! staleness, corrupted-block read rejection (好 frame 错地址), and
 //! lease pinning against GC.
 
-#![cfg(windows)]
-
 use ace_artifacts::store::{run_gc, GcConfig};
 use ace_core::source::SourceProfile;
 use ace_semantics::adapter::parse_into_input;
