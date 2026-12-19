@@ -130,3 +130,31 @@
   1. `linux_sysno`（`WRITE=1`、`OPENAT=257`、`MMAP=9`、`MUNMAP=11`、`CLOSE=3`、`FORK=57`、`DUP2=33`、`POLL=7`、`FSTAT=5`、`WAIT4=61`）与 `linux_oflags`（`O_DIRECTORY=0o200000`）：**严格保持 x86-64 内核值**，由直接 AC 发射器 [crates/native/src/console.rs](../../../crates/native/src/console.rs)（`598/1388/1666`）及 [crates/native/src/platform_io_linux.rs](../../../crates/native/src/platform_io_linux.rs)（`24/342/562/638/992/1058/1092`）无条件消费；禁止随 Rust `cfg(target_arch = "aarch64")` 改写上述常量。
   2. `linux_sysno_aarch64` / `linux_oflags_aarch64` 与内部别名 `linux_host_sysno` / `linux_host_oflags`：仅由 `LinuxPlatformIo`、`linux_asm` 与 `linux_raw_write` 按 Rust 编译宿主选路，在 Spark ARM64 宿主启用 `svc #0` 原语且不污染直接 AC 的 x86-64 发射结果。
 - **验证与交接**：`ace-spark-platform-io`（`plan1382_v01_arch_constants_and_x86_isolation`、`plan1382_v05_native_x86_constants_unchanged_on_aarch64_host`）证实 ARM64 宿主编译运行期间上述 x86 常量与 `ace_native::console::console_compile` 保持原值；直接 AC 的 `MnOsTarget` 扩展与 AArch64 发射实现归 `PLAN-1385` 及后续 S3b～S3e 路线。
+
+## 5. 三目标身份、显式描述与 AArch64 的识别边界（PLAN-1385，2026-12-19）
+
+> 本节交付的是**目标准入、身份与通路保护**：两个已交付目标逐字段不变，第三个目标可识别、可区分，并在每一级尚未交付的能力处具名拒绝。真实 AArch64 对象（S3b / PLAN-1390）、启动与链接（S3c / PLAN-1391）和运行库（S3d）不在本节范围。
+
+- **显式描述**：[mn_target.rs](../../../crates/native/src/mn_target.rs) 的 `TargetDesc` 是直接 AC 的受检目标描述，只有两个构造入口——`TargetDesc::parse`（受检四段 `arch-vendor-os-env`）与 `TargetDesc::for_target`（旧目标的精确映射）。没有 `Default`、宿主构造或环境读取。`""`、`host`、`default`、`native`、`local`、截断的三元组、未知 CPU，以及已知 CPU 配未受检的 OS/环境（如 `x86_64-unknown-linux-musl`、`aarch64-pc-windows-msvc`、`aarch64-unknown-linux-gnu.2.42`）一律按原因拒绝（`mn.unsupported.target`），不补任何默认值。
+- **`MnOsTarget` 保持封闭两值**：`sched.rs`、`collections_lower.rs` 的 `== LinuxGnu` 分支与 `is_elf()`（全仓零调用）会让多余成员落入 Windows 臂，所以第三目标不进入该枚举；`TargetDesc::legacy()` 只对两个已交付目标返回 `Some`。
+- **三目标身份**（任何一轴都不共享）：
+
+| `TargetDesc` | triple | 私有 ABI（`abi_tag`） | 外部 C ABI | 运行时标签 | 对象 / 机器 | Cranelift 特性 |
+|---|---|---|---|---|---|---|
+| `WINDOWS_X86_64` | `x86_64-pc-windows-msvc` | `msvc-x64/priv-i32-bool-v1` | win64 | `trace=hir.test.trace.v1,trapexit=70` | COFF `0x8664` | `x86` |
+| `LINUX_X86_64` | `x86_64-unknown-linux-gnu` | `sysv-x64/priv-i32-bool-v1` | sysv | `…,exit=exit_group-raw` | ELF `e_machine` 62 | `x86` |
+| `LINUX_AARCH64` | `aarch64-unknown-linux-gnu` | `aapcs64/priv-i32-bool-v1` | aapcs64 | 与 `LINUX_X86_64` 相同，由 `target` 轴区分 | ELF `e_machine` 183 | `arm64` |
+
+- **能力分级**：`TargetStage::{Objects, Executable, Runtime}` 各自为 `Delivered` 或 `IdentifiedOnly`，唯一开关是 `TargetDesc::support()`。`LINUX_AARCH64` 三级均为 `IdentifiedOnly`，对应的守卫都在产出任何对象或暂存文件之前：
+
+| 阶段 | 守卫 | 解除方 |
+|---|---|---|
+| `Objects` | `TargetDesc::isa_builder` → `emit::make_isa_for_target`；ELF 单元缓存 lane `cache::admit_elf_unit_meta`（`put_unit_elf` 与 `get_unit_elf`） | S3b（PLAN-1390） |
+| `Executable` | `linux_support::emit_linux_support_object_for`、`console::console_native_build_elf_for_target`、`linux_lang::build_direct_ac_linux_for_target`、`linux_lang::build_direct_ac_linux_project_for_target` | S3c（PLAN-1391） |
+| `Runtime` | `TargetDesc::require_runtime_library`，由两个 Linux 受检入口对每个静态运行库调用 | S3d |
+
+- **拒绝的类别与内容**：能力拒绝 `mn.unsupported.target`（消息含 triple、阶段与交付路线）；后端未编入 `mn.unsupported.target-isa`（含 triple、特性名与阶段）；运行库机器不符 `mn.unsupported.target-runtime`（含成员名、成员机器与目标 triple）；ELF 单元缓存 lane `mn.admit.target`。任何拒绝都不回退到另一架构、宿主或默认 ISA；受检入口被拒时不编译、不暂存、不写输出，也不覆盖已有的上一份产物。旧枚举入口 `emit::make_isa_for` 对两个已交付目标行为不变，只在构建缺后端时把原先的 `mn.infra` 诊断改为 `mn.unsupported.target-isa`。
+- **后端可用性是构建事实**：`ace-native` 对 `cranelift-codegen 0.126.2` 只启用 default（`host-arch`、`timing`、`unwind`、`std`），即只编译**构建宿主架构**的后端。Windows x86-64 构建没有 `arm64`；Spark AArch64 构建没有 `x86`，两个旧目标在那里的 ISA 查找为 `SupportDisabled`。`TargetDesc::isa_backend_compiled_in()` 只报告这一事实，是否允许发射由能力决定；显式启用特性归 S3b。
+- **运行库准入**：静态库按 `ar` 成员检查对象码——ELF 成员读 `e_machine`（偏移 18），COFF 成员读机器字（导入成员在偏移 6），非对象成员（符号索引、长名表、Rust 元数据）跳过。出现另一种机器的成员、另一种文件格式的成员，或整库没有对象码，都在使用前拒绝。
+- **旧合同不变**：两个旧目标的 triple、私有 ABI、运行时标签、调用约定、入口与退出符号、ISA 门（`opt_level=none`、`is_pic=false`）与真实对象均不变；`CoffMeta::for_unit_elf` 就是 `LINUX_X86_64` 的 ELF 单元 meta。基线修订（PLAN-1385 之前）写入 A09E 的单元，在新代码下恢复键逐分量相等、内容摘要相等。
+- **已知边界（交 S3b）**：[coff_admission](../../../crates/av/src/coff_admission.rs) 的 `check_coff_relocatable` 不豁免未初始化数据节（`SizeOfRawData > 0` 而 `PointerToRawData = 0`）。console 单元各带一个 64 KiB 的 `.bss` 暂存，因此进不了 A09 COFF 单元缓存；console 车道本就不缓存单元。ELF 检查器对 `SHT_NOBITS` 跳过窗口检查，所以 ELF console 单元可以缓存。
