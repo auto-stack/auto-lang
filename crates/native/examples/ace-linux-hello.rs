@@ -1,13 +1,21 @@
 //! Materialize the shared console program as AV wire bytes and a linked AC ELF.
 
-use ace_native::console::{console_authorize, console_compile, console_native_build_elf};
+use ace_native::console::{
+    console_authorize, console_compile, console_native_build_elf_for_target,
+};
+use ace_native::mn_target::TargetDesc;
 use std::path::PathBuf;
 
 fn main() {
     let mut args = std::env::args_os().skip(1);
     let source = PathBuf::from(args.next().expect("Auto source path"));
     let output = PathBuf::from(args.next().expect("output directory"));
-    assert!(args.next().is_none(), "expected source and output paths");
+    let target = match args.next() {
+        None => TargetDesc::LINUX_X86_64,
+        Some(arg) if arg == "--aarch64" => TargetDesc::LINUX_AARCH64,
+        _ => panic!("expected source and output paths followed by optional --aarch64"),
+    };
+    assert!(args.next().is_none());
 
     let text = std::fs::read_to_string(source).expect("read Auto source");
     let entry = "d_main";
@@ -18,6 +26,7 @@ fn main() {
 
     let mir = console_compile(&text, entry).expect("prepare the AC MIR");
     console_authorize(&mir, &grants).expect("authorize the AC console");
-    let linked = console_native_build_elf(&mir, entry, &output).expect("link the AC ELF");
+    let linked =
+        console_native_build_elf_for_target(target, &mir, entry, &output).expect("link the AC ELF");
     std::fs::rename(linked.exe_path, output.join("hello-ac.elf")).expect("publish AC ELF");
 }

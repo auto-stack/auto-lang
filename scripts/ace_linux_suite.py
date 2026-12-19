@@ -800,7 +800,7 @@ def _check_python_reference_stdout(raw_stdout, want_out, ref_spec, work, env, ta
     return mismatches
 
 
-def judge_language_av(row, bundle, output, work, env, tag):
+def judge_language_av(row, bundle, output, work, env, tag, *, native_gnu=False):
     store = work / f'store-{tag}'
     store.mkdir(parents=True, exist_ok=True)
     nonce = hashlib.sha256(f'{os.getpid()}|{row["case"]}|{row["check"]}|av'.encode('utf-8')).hexdigest()
@@ -841,7 +841,7 @@ def judge_language_av(row, bundle, output, work, env, tag):
     req['request_hash'] = hashlib.sha256(
         json.dumps(req, sort_keys=True, separators=(',', ':')).encode('utf-8')
     ).hexdigest()
-    if foreign is not None:
+    if foreign is not None and not native_gnu:
         ld_so, lib_path, run_env = _gnu_runtime_env(env, preload_py=(foreign.get('provider') == 'py'))
         run_env['TORCHINDUCTOR_CACHE_DIR'] = str(store / 'torchinductor')
         argv = [ld_so, '--library-path', lib_path, str(bundle / AV_WORKER_GNU_BINARY), 'case-serve']
@@ -1544,8 +1544,6 @@ def _judge_stdlib_expect(expect, backend, code, stdout, stderr, av_obj=None):
 
 
 def run_stdlib(bundle, output, work, env, manifest, *, case_filter=None, backend_filter=None):
-    import sys
-
     plan = admit_stdlib_plan(bundle, manifest)
     selected = [
         row for row in plan['rows']
@@ -1554,6 +1552,13 @@ def run_stdlib(bundle, output, work, env, manifest, *, case_filter=None, backend
     ]
     if not selected:
         raise ValueError('stdlib filter matched zero rows')
+    return run_stdlib_rows(selected, bundle, output, work, env)
+
+
+def run_stdlib_rows(selected, bundle, output, work, env):
+    """Execute already admitted rows. Each target owns its ELF and plan admission."""
+    import sys
+
     results = []
     for idx, row in enumerate(selected):
         tag = f'std-{idx:03d}-{row["id"]}-{row["backend"]}'
