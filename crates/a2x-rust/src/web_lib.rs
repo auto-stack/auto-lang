@@ -1364,6 +1364,29 @@ impl WebEmitter {
         self.guess_expr_type(value, &locals)
     }
 
+    fn visible_global(&self, name: &str, ctx: &FnCtx) -> Option<&GlobalInfo> {
+        self.globals.get(name).filter(|_| !ctx.locals.contains_key(name))
+    }
+
+    // Locals expire with their Rust block. Keep the shared read counts
+    // and mutation analysis, but restore enclosing bindings between arms.
+    fn emit_scoped_stmts(
+        &mut self,
+        block: &Block,
+        ctx: &mut FnCtx,
+        indent: &str,
+        lines: &mut Vec<String>,
+    ) -> Result<(), String> {
+        let outer = ctx.locals.clone();
+        for stmt in &block.stmts {
+            for line in self.emit_stmt(stmt, ctx, false)? {
+                lines.push(format!("{indent}{line}"));
+            }
+        }
+        ctx.locals = outer;
+        Ok(())
+    }
+
     fn emit_stmt(
         &mut self,
         stmt: &Stmt,
@@ -1438,7 +1461,7 @@ impl WebEmitter {
                 let target_ty = self.resolve_assign_target_type(&target.base.name, &target.path, ctx);
                 let val_str = self.emit_expr_owned(value, ctx, target_ty.as_ref())?;
                 if target.path.is_empty() {
-                    if let Some(g) = self.globals.get(&target.base.name) {
+                    if let Some(g) = self.visible_global(&target.base.name, ctx) {
                         // A literal self-increment needs one shared lock. A
                         // guard used by the RHS would live through assignment.
                         if let ExprKind::Binary { op: BinOp::Add, lhs, rhs } = &value.kind {
@@ -1463,7 +1486,7 @@ impl WebEmitter {
                     Ok(vec![format!("{} = {};", escape_rust_ident(&target.base.name), val_str)])
                 } else {
                     let fields: Vec<&str> = target.path.iter().map(|i| i.name.as_str()).collect();
-                    if let Some(g) = self.globals.get(&target.base.name) {
+                    if let Some(g) = self.visible_global(&target.base.name, ctx) {
                         return Ok(vec![format!(
                             "{}.lock().unwrap().{} = {};",
                             g.rust_ident,
@@ -1482,7 +1505,7 @@ impl WebEmitter {
             Stmt::IndexAssign(ia) => {
                 let idx_str = self.emit_expr(&ia.index, ctx, None)?;
                 let val_str = self.emit_expr_owned(&ia.value, ctx, None)?;
-                if let Some(g) = self.globals.get(&ia.base.name) {
+                if let Some(g) = self.visible_global(&ia.base.name, ctx) {
                     return Ok(vec![format!(
                         "{}.lock().unwrap()[({}) as usize] = {};",
                         g.rust_ident, idx_str, val_str
@@ -1503,7 +1526,7 @@ impl WebEmitter {
                     PlaceOp::Mul => "*=",
                     PlaceOp::Div => "/=",
                 };
-                let mut lhs = if let Some(g) = self.globals.get(&pa.base.name) {
+                let mut lhs = if let Some(g) = self.visible_global(&pa.base.name, ctx) {
                     format!("{}.lock().unwrap()", g.rust_ident)
                 } else {
                     escape_rust_ident(&pa.base.name)
@@ -1547,18 +1570,10 @@ impl WebEmitter {
             Stmt::If { cond, then, els, .. } => {
                 let cond_s = self.emit_cond_expr(cond, ctx)?;
                 let mut lines = vec![format!("if {} {{", cond_s)];
-                for s in &then.stmts {
-                    for l in self.emit_stmt(s, ctx, false)? {
-                        lines.push(format!("    {}", l));
-                    }
-                }
+                self.emit_scoped_stmts(then, ctx, "    ", &mut lines)?;
                 if let Some(els_blk) = els {
                     lines.push("} else {".to_string());
-                    for s in &els_blk.stmts {
-                        for l in self.emit_stmt(s, ctx, false)? {
-                            lines.push(format!("    {}", l));
-                        }
-                    }
+                    self.emit_scoped_stmts(els_blk, ctx, "    ", &mut lines)?;
                 }
                 lines.push("}".to_string());
                 Ok(lines)
@@ -1567,11 +1582,7 @@ impl WebEmitter {
                 ctx.loop_depth += 1;
                 let cond_s = self.emit_cond_expr(cond, ctx)?;
                 let mut lines = vec![format!("while {} {{", cond_s)];
-                for s in &body.stmts {
-                    for l in self.emit_stmt(s, ctx, false)? {
-                        lines.push(format!("    {}", l));
-                    }
-                }
+                self.emit_scoped_stmts(body, ctx, "    ", &mut lines)?;
                 lines.push("}".to_string());
                 ctx.loop_depth -= 1;
                 Ok(lines)
@@ -1579,11 +1590,7 @@ impl WebEmitter {
             Stmt::Loop { body, .. } => {
                 ctx.loop_depth += 1;
                 let mut lines = vec!["loop {".to_string()];
-                for s in &body.stmts {
-                    for l in self.emit_stmt(s, ctx, false)? {
-                        lines.push(format!("    {}", l));
-                    }
-                }
+                self.emit_scoped_stmts(body, ctx, "    ", &mut lines)?;
                 lines.push("}".to_string());
                 ctx.loop_depth -= 1;
                 Ok(lines)
@@ -1627,6 +1634,7 @@ impl WebEmitter {
                     ty if ty.is_string_like() => RType::Char,
                     _ => RType::Unknown,
                 };
+                let outer = ctx.locals.clone();
                 let pat = if let Some(val) = value {
                     ctx.locals.insert(var.name.clone(), RType::Unknown);
                     ctx.locals.insert(val.name.clone(), RType::Unknown);
@@ -1636,12 +1644,9 @@ impl WebEmitter {
                     escape_rust_ident(&var.name)
                 };
                 let mut lines = vec![format!("for {} in {} {{", pat, iter_s)];
-                for s in &body.stmts {
-                    for l in self.emit_stmt(s, ctx, false)? {
-                        lines.push(format!("    {}", l));
-                    }
-                }
+                self.emit_scoped_stmts(body, ctx, "    ", &mut lines)?;
                 lines.push("}".to_string());
+                ctx.locals = outer;
                 ctx.loop_depth -= 1;
                 Ok(lines)
             }
@@ -1660,11 +1665,7 @@ impl WebEmitter {
                         "match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Option<{inner}> {{"
                     ));
                     ctx.try_depth += 1;
-                    for s in &body.stmts {
-                        for line in self.emit_stmt(s, ctx, false)? {
-                            lines.push(format!("    {line}"));
-                        }
-                    }
+                    self.emit_scoped_stmts(body, ctx, "    ", &mut lines)?;
                     ctx.try_depth -= 1;
                     lines.push("    None".to_string());
                     lines.push("})) {".to_string());
@@ -1676,11 +1677,7 @@ impl WebEmitter {
                         lines.push("    Ok(None) => {}".to_string());
                     }
                     lines.push("    Err(_) => {".to_string());
-                    for s in &catch.body.stmts {
-                        for line in self.emit_stmt(s, ctx, false)? {
-                            lines.push(format!("        {line}"));
-                        }
-                    }
+                    self.emit_scoped_stmts(&catch.body, ctx, "        ", &mut lines)?;
                     lines.push("    }".to_string());
                     lines.push("}".to_string());
                     return Ok(lines);
@@ -1693,11 +1690,7 @@ impl WebEmitter {
                     };
                     ctx.try_depth += 1;
                     let mut try_lines = Vec::new();
-                    for s in &body.stmts {
-                        for l in self.emit_stmt(s, ctx, false)? {
-                            try_lines.push(l);
-                        }
-                    }
+                    self.emit_scoped_stmts(body, ctx, "", &mut try_lines)?;
                     ctx.try_depth -= 1;
                     let outer_ret = if ctx.try_depth > 0 {
                         "return Some(__v);"
@@ -1738,6 +1731,7 @@ impl WebEmitter {
                     .get(&name.name)
                     .cloned()
                     .unwrap_or(RType::Unknown);
+                let outer = ctx.locals.clone();
                 ctx.locals.insert(bind.name.clone(), b_ty);
                 let mut lines = vec!["{".to_string()];
                 lines.push(format!(
@@ -1745,12 +1739,9 @@ impl WebEmitter {
                     escape_rust_ident(&bind.name),
                     escape_rust_ident(&name.name)
                 ));
-                for s in &body.stmts {
-                    for l in self.emit_stmt(s, ctx, false)? {
-                        lines.push(format!("    {}", l));
-                    }
-                }
+                self.emit_scoped_stmts(body, ctx, "    ", &mut lines)?;
                 lines.push("}".to_string());
+                ctx.locals = outer;
                 Ok(lines)
             }
             Stmt::IsMatch {
@@ -1767,11 +1758,7 @@ impl WebEmitter {
                         None => p,
                     };
                     lines.push(format!("    {} => {{", pat));
-                    for s in &arm.body.stmts {
-                        for l in self.emit_stmt(s, ctx, false)? {
-                            lines.push(format!("        {}", l));
-                        }
-                    }
+                    self.emit_scoped_stmts(&arm.body, ctx, "        ", &mut lines)?;
                     lines.push("    }".to_string());
                 }
                 lines.push("}".to_string());
@@ -1816,11 +1803,7 @@ impl WebEmitter {
                     lines.push(format!("    {}{} => {{", pat, guard_str));
                     match &arm.body {
                         AggArmBody::Block(b) => {
-                            for s in &b.stmts {
-                                for l in self.emit_stmt(s, ctx, false)? {
-                                    lines.push(format!("        {}", l));
-                                }
-                            }
+                            self.emit_scoped_stmts(b, ctx, "        ", &mut lines)?;
                         }
                         AggArmBody::Expr(e) => {
                             let es = self.emit_expr(e, ctx, None)?;
@@ -1846,11 +1829,7 @@ impl WebEmitter {
                 } else {
                     lines.push(format!("    let _guard = {};", es));
                 }
-                for s in &body.stmts {
-                    for l in self.emit_stmt(s, ctx, false)? {
-                        lines.push(format!("    {}", l));
-                    }
-                }
+                self.emit_scoped_stmts(body, ctx, "    ", &mut lines)?;
                 lines.push("}".to_string());
                 Ok(lines)
             }
@@ -1932,7 +1911,7 @@ impl WebEmitter {
                 return Ok(s);
             }
             ExprKind::Var(id) => {
-                if let Some(g) = self.globals.get(&id.name).filter(|_| !ctx.locals.contains_key(&id.name)) {
+                if let Some(g) = self.visible_global(&id.name, ctx) {
                     // A guard temporary in a call can live through the whole
                     // statement, including another call using the same global.
                     return Ok(format!("{{ let value = {}.lock().unwrap().clone(); value }}", g.rust_ident));
@@ -2001,7 +1980,7 @@ impl WebEmitter {
                 match &expr.kind {
                     ExprKind::StrLit(_) => Ok(s),
                     ExprKind::Var(id) => {
-                        if self.globals.contains_key(&id.name) && !ctx.locals.contains_key(&id.name) {
+                        if self.visible_global(&id.name, ctx).is_some() {
                             return Ok(format!("&({s})"));
                         }
                         if actual == RType::StrView {
@@ -2090,7 +2069,7 @@ impl WebEmitter {
             ExprKind::NilLit if matches!(expected, Some(RType::Option(_))) => Ok("None".to_string()),
             ExprKind::NilLit => Ok("serde_json::Value::Null".to_string()),
             ExprKind::Var(id) => {
-                if let Some(g) = self.globals.get(&id.name).filter(|_| !ctx.locals.contains_key(&id.name)) {
+                if let Some(g) = self.visible_global(&id.name, ctx) {
                     // A guard temporary in a call can live through the whole
                     // statement, including another call using the same global.
                     return Ok(format!("{{ let value = {}.lock().unwrap().clone(); value }}", g.rust_ident));
@@ -2561,7 +2540,7 @@ impl WebEmitter {
     ) -> Result<String, String> {
         let r_ty = self.guess_expr_type(recv, &ctx.locals);
         let global = match &recv.kind {
-            ExprKind::Var(id) if !ctx.locals.contains_key(&id.name) => self.globals.get(&id.name).cloned(),
+            ExprKind::Var(id) => self.visible_global(&id.name, ctx).cloned(),
             _ => None,
         };
         if method == "str" && args.is_empty() && r_ty.is_copy() && r_ty != RType::Unit {
@@ -2576,6 +2555,10 @@ impl WebEmitter {
                 None => emitter.emit_expr(recv, ctx, None),
             };
             match (method, args) {
+                ("clone", []) if global.is_some() => {
+                    // A global read is already an owned copy with a scoped guard.
+                    return self.emit_expr(recv, ctx, None);
+                }
                 ("len", []) if global.is_some() => {
                     let base = list(self, ctx)?;
                     return Ok(format!("{{ let n = {base}.len() as i64; n }}"));
@@ -2597,7 +2580,7 @@ impl WebEmitter {
                     // Use a match to avoid capturing local identifiers in the
                     // argument expressions and assign only to the real list.
                     return Ok(format!(
-                        "match (({i}) as usize, {v}, &mut ({base})[..]) {{ (idx, val, list) => list[idx] = val }}"
+                        "match ({{ let i = ({i}) as usize; i }}, {{ let v = {v}; v }}, &mut ({base})[..]) {{ (idx, val, list) => list[idx] = val }}"
                     ));
                 }
                 ("push", [value]) if global.is_some() => {
@@ -3128,7 +3111,10 @@ impl WebEmitter {
                     .first()
                     .map(|e| self.guess_expr_type(e, locals))
                     .unwrap_or(RType::Unknown);
-                RType::List(Box::new(inner))
+                RType::List(Box::new(match inner {
+                    RType::StrView => RType::StringOwned,
+                    other => other,
+                }))
             }
             ExprKind::If { then, .. } => self.guess_expr_type(then, locals),
             _ => RType::Unknown,
@@ -3323,7 +3309,7 @@ fn collect_expr_reads_and_muts(
         ExprKind::Method { recv, name, args } | ExprKind::MethodCall { recv, name, args, .. } => {
             if matches!(
                 name.name.as_str(),
-                "push" | "pop" | "insert" | "remove" | "clear" | "retain" | "exec"
+                "push" | "set" | "pop" | "insert" | "remove" | "clear" | "retain" | "exec"
             ) {
                 if let ExprKind::Var(id) = &recv.kind {
                     mutated.insert(id.name.clone());
@@ -3435,6 +3421,7 @@ mod tests {
 var ids List<int> = []
 pub fn update(i int) str {
     ids.push(i)
+    ids.set(i, ids.clone().get(i))
     ids.set(i, ids.get(i) + 1)
     return ids.get(i).str()
 }
@@ -3444,6 +3431,7 @@ pub fn update(i int) str {
         assert!(code.contains("&mut (IDS.lock().unwrap())[..]"), "{code}");
         assert!(code.contains(").to_string()"), "{code}");
         assert!(code.contains("=> list[idx] = val"));
+        assert!(code.contains("let value = IDS.lock().unwrap().clone(); value"), "{code}");
         assert!(!code.contains(".get(") && !code.contains(".set("));
     }
 
@@ -3464,6 +3452,29 @@ pub fn read(xs List<str>, i int) str {
         assert!(!code.contains("crate::json"));
         assert!(code.contains("(xs)[(i) as usize].clone()"), "{code}");
         assert!(code.contains("&mut (out)[..]"), "{code}");
+    }
+
+    #[test]
+    fn list_set_marks_parameters_and_preserves_owned_elements_and_lexical_scope() {
+        let source = r#"
+var count int = 5
+pub fn upd(xs List<int>) int {
+    xs.set(0, 42)
+    if true {
+        let count int = 8
+    }
+    return count
+}
+pub fn inferred() str {
+    var items = ["甲"]
+    return items.get(0)
+}
+"#;
+        let code = emit_web_module(source, &WebLibOptions::default()).unwrap().rust_code;
+        assert!(code.contains("mut xs: Vec<i64>"), "{code}");
+        assert!(code.contains("let value = COUNT.lock().unwrap().clone()"), "{code}");
+        assert!(code.contains("甲\".to_string()"), "{code}");
+        assert!(code.contains("(items)[(0) as usize].clone()"), "{code}");
     }
 
     #[test]
