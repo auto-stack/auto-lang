@@ -3444,6 +3444,12 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 args,
                 callbacks,
             } => {
+                if self.conv == cranelift_codegen::isa::CallConv::SystemV
+                    && declaration.resource().is_some_and(|r| r.has_by_value_record())
+                    && self.om.isa().triple().architecture != target_lexicon::Architecture::X86_64
+                {
+                    return Err("foreign.abi: native aggregate lowering requires x86-64".into());
+                }
                 let signature = crate::foreign_lower::signature_with(declaration, self.conv)?;
                 let id = self
                     .om
@@ -6834,6 +6840,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         use cranelift_codegen::ir::{StackSlotData, StackSlotKind};
         const WIDE_RANGE_STATUS: i64 = -2147483646;
         let mut values: Vec<Value> = Vec::new();
+        use ace_foreign_contract::aggregate::Pass;
+        let aggregate = crate::foreign_lower::aggregate_call(res, self.conv)?;
         let sret_slot_addr: Option<(ace_foreign_contract::resource::CStructDef, Value)> =
             if !res.async_completion {
                 if let ResourceForm::Pure {
@@ -6841,7 +6849,10 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 } = &res.form
                 {
                     let cl = def.layout()?;
-                    if !win64_is_register_sized(cl.size) {
+                    if aggregate.as_ref().map_or_else(
+                        || !win64_is_register_sized(cl.size),
+                        |call| call.result == Some(Pass::Indirect),
+                    ) {
                         let align_log2 = cl.align.max(4).trailing_zeros() as u8;
                         let ss = self.fb.create_sized_stack_slot(StackSlotData::new(
                             StackSlotKind::ExplicitSlot,
@@ -7056,20 +7067,39 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     let ace_addr = self.view_addr(slot)?;
                     let ace_ty = self.slot_ty(slot);
                     let cl = def.layout()?;
+                    // Whole eightbyte loads and stack copies include tail padding.
+                    let size = if aggregate.is_some() {
+                        cl.size.next_multiple_of(8)
+                    } else {
+                        cl.size
+                    };
                     let align_log2 = cl.align.max(4).trailing_zeros() as u8;
                     let ss = self.fb.create_sized_stack_slot(StackSlotData::new(
                         StackSlotKind::ExplicitSlot,
-                        cl.size.max(1),
+                        size.max(1),
                         align_log2,
                     ));
                     let c_addr = self.fb.ins().stack_addr(types::I64, ss, 0);
                     let zero = self.fb.ins().iconst(types::I8, 0);
                     let flags = cranelift_codegen::ir::MemFlags::trusted();
-                    for off in 0..cl.size {
+                    for off in 0..size {
                         self.fb.ins().store(flags, zero, c_addr, off as i32);
                     }
                     self.emit_pack_c_struct(def, ace_ty, ace_addr, c_addr, &mut acquired_raw_bufs)?;
-                    if win64_is_register_sized(cl.size) {
+                    if let Some(call) = &aggregate {
+                        match &call.args[i].place {
+                            Pass::Registers(lanes) => {
+                                for (index, &lane) in lanes.iter().enumerate() {
+                                    let ty = crate::foreign_lower::eightbyte_ty(lane);
+                                    values.push(self.fb.ins().stack_load(ty, ss, index as i32 * 8));
+                                }
+                            }
+                            Pass::Stack(_) => values.push(c_addr),
+                            Pass::Indirect => {
+                                unreachable!("SysV MEMORY arguments live on the stack")
+                            }
+                        }
+                    } else if win64_is_register_sized(cl.size) {
                         let rty = match cl.size {
                             1 => types::I8,
                             2 => types::I16,
@@ -8266,10 +8296,13 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         let align_log2 = cl.align.max(4).trailing_zeros() as u8;
                         let ss = self.fb.create_sized_stack_slot(StackSlotData::new(
                             StackSlotKind::ExplicitSlot,
-                            cl.size.max(1),
+                            cl.size.next_multiple_of(8),
                             align_log2,
                         ));
-                        self.fb.ins().stack_store(raw_ret, ss, 0);
+                        let parts = self.fb.inst_results(call).to_vec();
+                        for (index, part) in parts.into_iter().enumerate() {
+                            self.fb.ins().stack_store(part, ss, index as i32 * 8);
+                        }
                         let c_addr = self.fb.ins().stack_addr(types::I64, ss, 0);
                         self.emit_unpack_c_struct(def, dst_ty, c_addr, dst_addr)?;
                     }
