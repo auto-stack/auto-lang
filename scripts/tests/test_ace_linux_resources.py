@@ -61,3 +61,21 @@ class NativeAudit(unittest.TestCase):
                 norm('core_file_ops', bad, 6, 6)
         with self.assertRaises(ValueError):
             norm('net_http_loopback', trace, 6, 6)
+
+    def test_only_named_scheduler_events_are_unordered(self):
+        plan = {'module': '17_async', 'case': 'av.parity.1090.typed-handle-return',
+                'check': 'ac-direct', 'backend': 'ac-direct', 'expect': {'stdout': None, 'exit': 42},
+                'source_sha256': '6c4653d23c319a1e0dd7cfddbb69f3a3c21cb6e3517032e8dea04dee758be479'}
+        row = {'arm': 'sched', 'exit': 42}
+        ordered, reverse = b'one\ntwo\n', b'two\none\n'
+        check = compare.native_stdout
+        self.assertEqual(check(plan, row, ordered), check(plan, row, reverse))
+        self.assertEqual(check({**plan, 'case': 'other'}, row, reverse), reverse)
+        for bad in (b'one\n', b'one\none\n', ordered + b'two\n', b'two\none'):
+            with self.assertRaises(ValueError):
+                check(plan, row, bad)
+        for changed in ({'source_sha256': '0' * 64}, {'backend': 'av'}, {'expect': {'stdout': 'one'}}):
+            with self.assertRaises(ValueError):
+                check({**plan, **changed}, row, reverse)
+        with self.assertRaises(ValueError):
+            check(plan, {**row, 'exit': 0}, reverse)

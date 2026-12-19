@@ -192,6 +192,19 @@ def av_result(plan, row, out, err):
     return ('run', step['outcome'], step.get('channel'), step.get('value'), step.get('value_text'))
 
 
+def native_stdout(plan, row, out):
+    # native-scheduler-and-unwind.md §3: independent mailboxes have no
+    # inter-task stdout order. Require both events once; AV stays ordered.
+    if plan['case'] != 'av.parity.1090.typed-handle-return':
+        return out
+    fields(plan, {'module': '17_async', 'check': 'ac-direct', 'backend': 'ac-direct',
+                  'source_sha256': '6c4653d23c319a1e0dd7cfddbb69f3a3c21cb6e3517032e8dea04dee758be479'})
+    fields(plan['expect'], {'stdout': None, 'exit': 42})
+    fields(row, {'arm': 'sched', 'exit': 42})
+    require(out in (b'one\ntwo\n', b'two\none\n'), 'typed handles must each print once')
+    return b'one\ntwo\n'
+
+
 def native_error(code, raw, nonce):
     # config.rs::language_run_error. The exit audit can intervene between
     # the message and the nonce; never accept EPOCH as a diagnostic.
@@ -292,6 +305,7 @@ def language_cell(plan, row, outdir, idx):
             if obs[:3] == ('diagnostic', 'run', 'lang.error'):
                 # Nonce authenticated above, remove only the verified trailer.
                 err = err.rstrip().rsplit(b'\n', 1)[0] + b'\n'
+            out = native_stdout(plan, row, out)
             err = checked_stderr(err, required=p['arm'] in ('collections', 'closures'))
         elif exp['completion']['kind'] == 'error':
             require(backend == 'a2r' and type(row['exit']) is int and 0 < row['exit'] <= 255,
