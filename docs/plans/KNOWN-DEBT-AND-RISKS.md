@@ -7462,6 +7462,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **关闭条件**：使用包装器的固定组在准备阶段显式准备 `case-parent`，发现路径只消费已备产物；缺件时给出具名准备错误而不是构建。
 ## D-BATCH-03-S07-STDLIB-PIN — PLAN-1368 规范增量后 S-07 收据钉过期（OPEN，2026-12-18 PLAN-1370 batch 观测）
 
+- **2026-12-19 M3 独立修复**　已核四份规范原义务并修复 18 个引用（`4d39dd56b5`）。组内另有两条 AAC 文档旧摘要，已在 `63068839be` 修复。最终 p985 9/9、auto-test-cases 43/43、ace-adapters 130/130。见[复验记录](../reviews/m3-quality-2026-12-19.md)。保留原首败，整仓同批复验仍由批量窗口确认。
+
 - 现象：2026-12-18 `cargo t all` 批次的 `auto-test-cases` 5/41 红（f9486 快照），全为 `obligation_ledger::tests::p985_*`：`crates/auto-lang/test/cases/ace-m2/m2-cert-985/ab-obligations.tsv:57` 的 `S-07` 钉 `docs/specs/ace-migration/m2-stdlib-data.md` 仍为 `9c71d3d15809c996`，实际 SHA-256 `c909a8acb8f5c92257615b9001c471ee8159d7d95badff969f54eb81c0dc18b8`。
 - 归因：该规范在 PLAN-1368 归档提交 `4b08a0e4a7` 追加 §10（+5 行）后未同步收据钉；PLAN-1370 未触及该规范/账本，亦无产品代码改动。
 - owner：PLAN-1368（A07c）规范沉淀方 / `obligation_ledger` 钉维护方。关闭条件：按现行 `m2-stdlib-data.md` 内容复核并重钉（或由 owner 决定回滚增量），`auto-test-cases` 完整组与同批重跑转绿；本轮不改测试期望/钉，不将批次计为全绿。
