@@ -13,7 +13,7 @@ new_spec_components: []
 touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
 
 affects: [auto-ac]
-current_step: 6
+current_step: 7
 total_steps: 7
 ---
 
@@ -104,7 +104,7 @@ cargo t "${groups[@]}" --run-prepared "$P/prep/prepared.json" --out "$P/verify"
 - [✅] T-04 work · 接 T-02，sched-runtime、native 调度和发射，V2，AC-02。
 - [✅] T-05 work · 合验前三项，crates/native/tests 和 §9，V1–3，AC-01–03。
 - [✅] T-06 review · 冻结独立核验 §5–7 与下游负控，AC-04。
-- [ ] T-07 merge · 冻结并集、两份规范、路线、归档和守卫清理，AC-05。
+- [✅] T-07 merge · 冻结并集、两份规范、路线、归档和守卫清理，AC-05。
 
 ## 9. 复审记录
 
@@ -201,6 +201,22 @@ reviewed_commit=79af3e31e66fe426f6b1883138f5d84dd4d27b1f，计划 bc17cdd3c r1�
 - 等 Notes 15s 后冻结 5cfd2acee8b6b925b8b26708f7f6db9ecd4febe6，按 §6 全新准备 5.135s、整命令 61.899s（驱动 61.001s），两次 rc=0。ace-spark-platform-io、ace-spark-av、ace-spark-stdlib 选中/实跑/通过 12/12/12、4/4/4、13/13/13，排除、未跑、错误均 0。标准库表达式外另 2180 条跳过，不计通过。nextest 执行 0.139、46.682、4.387s，含发现与清理调用 2.451、48.606、9.379s。三次 child_validation.valid=true、gate_passed=true，最终 results.json SHA256 fedaa7cd181fe27cff0fefb90585d493d0ac20cdd2d4f68bb68ff23b96866baa。沿用同源码同锁的 Native、linux_async 和静态件复核。只验本案涉及的 Spark 固定组与直接执行入口。
 - 主线 e41242277 → d597d077c67088f2a1205a5f9ff9f03e2407fef8 仅计划与报告。Linux 守卫前后 clean，最终 rebase 9/9 range-diff 等价。两端交接最终以 103b91dc14a01c2268dd7ec7181931a7aaef0abf 为实施来源，承接复审 79af3e31e、差额 83e0a26c2。git merge --ff-only plan-1404-dev 本地落地 f3dcedbb879eab720e1505342cd4d386cb32b467，核对非 docs 与差额实施一致，Cargo.lock、async_port 与 1405 一致，未纳入远端分叉。Native 和系统层共用符号可据此交 1406，未改 D-1405-01 归属。
 - SD-01、02 在 157e91a80，逐字核对采用版与 5cfd2acee。docs/specs/auto-ac/linux-native-platform.md SHA256 6cc057965d32e2ba0c0c993f622522a5ddfe9d549c9b5ef636d3a6b0352545d3，docs/specs/auto-ac/source-console-output.md SHA256 b864db1cfd6a523a639f0cce858721287b8a7fa42d69ecd90eab01809220bddc。[复审](../../reviews/plan-1404.md) SHA256 a2be3607df09b1eebe0bb12acdd0a3cabaf1b08393546edc6f18cd7183df57fc。[报告](../../reports/plan-1404.md) 与 [M3.5 路线](../../design/strategy/v06-m35-delivery-roadmap.md#s3d) 随归档交付。T-07 余归档和清理对账。
+
+### stage: merge · archived / cleaned · pass
+
+归档 57a9f35636cf41eb0fba377d25220c532caee763，7 份文档 292 个本地引用检查 0.041s，未见失效项。报告 SHA256 df478453791204f89824390ccd794cc15f257fa1648c41c42ebc6faade6a4552。Design 83 与 M3.5 路线 r17 的归档版 SHA256 分别为 85ba084f1841f23376fd022412b5df764f6b6a5f4b09f69aba44ff079d44d855、92d7eb231a296653935ff10c22d3ff9c702e89f776fbf2ede4bb18d678461b56。按执行中 1406 和 Notes-009、已交 1403/1404/1405 与 OS-103 复核，45 个交付单元中 40 已立项，32 已归档。
+
+按 1391 同机做法在 Linux 运行 scripts/check-junctions.sh，另核路径父链、Git 注册与祖先、工作区状态、文件类型、全深度链接、挂载和同用户可见进程占用。无 D 盘或 pwsh，未运行 Windows 脚本。三处 clean，无可见占用，终检共 0.5892s。按实际文件大小计数如下。
+
+| 原路径 | 文件数 | 字节数 | 删除秒 |
+|---|---:|---:|---:|
+| ~/.codex/worktrees/lang-1404/auto-lang | 40984 | 17489282686 | 3.2694 |
+| ~/.codex/worktrees/lang-1404/auto-down | 1376 | 27489546 | 0.0395 |
+| ~/autostack/plan-artifacts/plan-1404 | 721 | 2609728032 | 0.4284 |
+
+已移除 plan-1404-dev 与空组。构建 target、scripts/full-regression-driver/target、脚本缓存和旧 Native 测试在专树 docs/plans/attachments/889 下写的 95 件 2909555 字节随树清除，未入库。实测 ELF、探针、日志、固定组、复审反例、TMPDIR 均属表中 plan-1404/auto-lang，整目录删除。未创建外部安装、其他盘、Windows、来宾或发行包副本，无本案保留件，.retention/policy.json 已登记删除。T-07 和 AC-05 通过。
+
+已核批量记录 covered_commit=f9486f370d8944e70cfc6c3b94907d8dddef64d9。1370 收据随 e0ecdfbb3 归档，后续 1380、1390 按 1398/1403/1405 原交接归 Windows 主检出调度。1400 未交付，1404 无新增十号或里程碑触发，未跑全批、未推进收据。双端待验和 D-1405-01 按 §9 交接，无推送。
 
 ## 10. 待澄清事项
 
