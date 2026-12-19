@@ -110,6 +110,14 @@ stage: new · PLAN-1407 r1 · outcome: pass · next: work。以本次合同提�
 - [✅ 已完成] T-01 · 7714fbf8d，专树与 §3 一致，auto-down 48cd962。空窗 5 jobs，cargo build --locked dev 四工具 69.098s，ARM/x86 三库 1.297/1.120s。git archive 3601c359a crates/auto-lang/test/cases 到材料区，同一当前 auto-case migration-inventory --schema-version 2 --suite 各自 language.suite.ad 用 4.212/4.189s。3601c359a 为本地 1375 最后代码合并点，锁 f5eecabe…24c1 与归档匹配，语言输入树无差，非原 SHA 或原工具复跑。suite/case/check 全外连接，仅替换绝对根后两版各 47 文件/821 Case/3104 唯一键，增删改 0。按键排序的 [suite,case,check,semantic] 列表紧凑 UTF8 sort_keys SHA256 11c2d20407d2edf0d72fcdeb6e1c1a1f728ef488b45a2c120ddfd007e26008cf。V1 比对及 compare_rows 删末项、重首项、改首 oracle_sha256 均按预期拒，合计 1.150s。
 - ace_linux_inputs.py 0.295s 三端语义 2f559ee118efa3b0fa407606101f5768e8179d399598987e528564fe0c185335，2174 键，AV 753、AC-direct 636+115 SKIP、A2R 670，三端该 check ID 缺声明 68/70/151。另 ac-native 两条 scalar SKIP（1080 pipe、1092 with）属旧 117，其 1078 RUN 是 Gen1，与 28 gen1 合 29。其余 930 只对账。五标准库输入 0.061s，17 格含 5 A2Py。未把声明充实跑。
 
+### 开发与首轮
+
+- 在 02:38:14 起观察到 1406 cargo-nextest archive ace-aac-host 4069932，后有 4086885、4100746 的重制备和 4106588 run-prepared。先做比对、轻量改动与文档，02:45:43 进程空窗才启四例构建（距首次观察约 449s，含并行轻工作）。scripts/tests 的 test_ace_linux_*.py 19 项 0.726s，扩 test_*ace_linux*.py 46 项全部通过，0.829s 含运行 0.728s，不叠加。无产品判据变化。
+- d74a7171d 示例构建 40.410s，静态 GNU AV runner 10.572s。首轮 pilot 4/6（5.804s）和 stdlib 10/12（15.173s）。新脚本误写 libac_collections_runtime.a，导致 4 项 AC 制备失败，未启动目标。e69c47d36 修正为 libace_collections_runtime.a，并显式核三库。同步主线 1f2402e63 的 D4 环境变量与标量改动，653f6aeb1 重编工具/示例 9.986/10.970s，未改锁与语料。保留原 1406 全部内容。
+- V2 pilot 6/6（6.250s，结果 83ed8e10…5d1f），controls 6 组实改 + 恢复全部符合（7.443s，含导出输入）。新控制逐项业务墙钟（秒，含制备、子进程和工作目录清理）为 1078 AV 0.075070/0.061457、AC 0.225558/0.232259、A2R 0.313617/0.293346，1085 AV 0.147561/0.132892、AC 0.223442/0.232103、A2R 0.309917/0.307530。新源和新 ELF 绑定，原预期 14、42 各收到 17、43 并拒绝，恢复原源码后重新通过。
+- V3 stdlib 12/12（18.564s，结果 5868e9f4…d833），重用 1397 既有五例，AV 与 A2R 的 conv 1111511、math 0、text 内核 83343165 后返回 0，三端文件失败保旧、替换为 new 后重读并清理，三端 HTTP 各收到一次 GET / HTTP/1.1、200 OK、hello。AC 前三个未声明，A2Py 5 属本案外。制备 9.9556s + Rust 0.2126/0.1876/0.2104/0.3804/0.6973s，运行 AV 0.2642/0.1022/0.1410/2.3399/3.1249s，A2R 0.0012/0.0012/0.0018/0.0024/0.0237s，AC 0.0019/0.0049s。发现与清理未单计。
+- 1093 显式 C provider 尝试 5.245s，manual.validate 首拒，旧示例 expect 导致进程 101，整批未执行。bbbcb65a1 改为显式退出 2、每个 provider 的失败分列，并继续独立行。重编示例 4.493s，移除旧未使用导入。本机全语料基线 bbbcb65a1132f7a4848a62e6ea0ee98018ac2e7b，锁 940cb44c20a24f98b12b87740ff816140cd76f5d8412f83e4f9ada378ab88d05，套件 939069704eed636a827215f41f16c573c8f8ffbad6deca5a2764b5f7eccc66cc，inputs f0a5d944abc017ccf90992ca4cb2bc1678acf4a8f5065a8da774a7a362c878c4。
+
 ## 10. 待澄清事项
 
 既有授权覆盖上述步骤，无新增产品决策。若新 ABI、外部 provider 能力或成本判据需改变，交用户裁定，先完成不依赖该决定的部分。
