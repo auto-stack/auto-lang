@@ -185,6 +185,14 @@ T-05 的最终对照版本取 1377 T-05 `handoff-to-1378.json` 声明的同版�
 
 2026-12-19 · stage: review · PLAN-1378 r2 · **review_scope: final · outcome: pass（无阻塞 finding）** · reviewer `reviewer-1378`（fresh 独立 subagent 上下文，只读，未写实现/规范/证据）在 `reviewed_commit=5f67cc1b585daa5064c730ce600f71dde459a3c7`（clean `plan-1378-dev`）复审，正式记录 [docs/reviews/plan-1378.md](../../reviews/plan-1378.md)。审查基线 main `101fc7dbf1` 的 `execution_done` Plan；实现只比 `12b0d32d61` 多两份文档（+64 行）；`9dc→12b` 仅两个脚本；手递 `7e086aee…2714` 同版。独立复核 AC-01/02/03/04/06 通过：重算 V-01/02 身份与 6 个负控、V-03 原数/中位数/GNU-time RSS 方法纠正与 build-size 算术、V-04 冻结源静态首阻断与 V-05 三个错误归属拒绝、V-06 同机/跨机控制及 ARM 未验栏；确认 SD-01/02 只补证据/测量边界、未扩能力、链接与 diff-check 通过。无阻塞 finding；非阻塞：合成 `counter_input_freeze.source_tree_sha256` 只可还原五个成员文件（汇总拼接规则未录；合并摘要不引该聚合）、SD-01 的“至少 5 热”较 Plan“建议”更强但无产品合同变化、合并时必须保留 master 后来加的 Spark 节与本 SD-01 节。**AC-05/T-07 仍 pending（merge-owned，不在复审签）**：A09/1377 当时仍 executing r5，未有新的采用提交；1378 结论只绑其 handoff `12b0d32d61`，若日后其候选改变本小包/worker/oracle/入口须按 §1377 5.7 传差并重验受影响项。合并仍需核当时 A09 采用身份、同步路线表/归档链接、折叠并清理材料与专树。独立复审未重跑 Aunix/GUI（只读证据与源码身份）；待 T-07。
 
+2026-12-19 · stage: merge（T-07） · PLAN-1378 r2 · **prepared / landed / canonical_verified / archived；cleanup 待终回执** · **归档交付提交 `44f2a0a9c50fa6059ade76642e90fb2736d2bc14`**（main fast-forward `1154c48c0d → 44f2a0a9c5`）。
+
+- **prepared**：T-06 final pass 绑 `reviewed_commit=5f67cc1b58`；在 `plan-1378-dev` 上将该仅文档提交 `rebase --onto master 12b0d32d61`，得到等价文档提交 `e618251a76`（父 `1154c48c0d`）；冲突解只合并主线后来追加的 Spark 探针节与 SD-01 新节，未改 SD-01 语义；`git range-diff` 显示文档增量一致、仅上下文位置随主线迁移。无源代码、测试、依赖或锁改动。
+- **landed**：main `1154c48c0d` fast-forward 到 `44f2a0a9c5`；交付提交包含 `e618251a76`（SD-01/SD-02）与 `44f2a0a9c5`（归档、报告、两张路线表 B10 行）。`git show --stat 44f2` 仅 4 个 docs 文件；`git merge-base --is-ancestor` 与主线 HEAD 均核实。主线其它未提交 WIP 在落地前后保留（临时 stash 后恢复；两路线表冲突只保留其 A09c r5 行与本 B10 行）。
+- **AC-05 / A09 采用身份**：合并时再核 `D:/autostack/.wt/lang-1377/auto-lang` HEAD 仍为 `12b0d32d6128e77fc8a72d7fa91de1e137d0e555`（与 1377 T-05 `handoff-to-1378.json` 及本案测试候选一致；其 r5 仍 executing，尚无新代码候选）；故本次采用/对照提交与 A09 当前 handoff 候选一致。若 1377 后续产生新采用提交并改变本小包/worker/oracle/入口，按其 §5.7 传差、确认影响并重验受影响项；不冒签 1377 r5 新增修复。
+- **canonical_verified**：合并解决后 `docs/specs/auto-test-case/ace-linux-suite.md` SHA-256 `ed08805b…42d0`，`docs/specs/auto-ac/language-native-lane.md` SHA-256 `cf603796…1234`；[正式复审](../../reviews/plan-1378.md)与 [交付报告](../../reports/plan-1378.md)均在库；两张路线表 B10 行改归档链接/状态（后续补记为实际交付提交 `44f2a0a9c5`）；Plan 归档在 `docs/plans/archive/1378-m3-native-comparison-and-counter.md`，状态 `archived`、T-01～T-07 全勾。所有 15 个相对链接在归档路径下重算通过（两外仓链接在 canonical main 路径核实）。
+- **待清理**：`plan-artifacts/plan-1378` 与远端 scope 的折叠后删除、`wt-guard.ps1` clean 后 worktree/分支/空组删除、retention 记录；完成结果折入本条的终回执。J01/M5/M6 handoff 内容与 S3e 未验栏、全部 V-01～V-06 证据仍在 §9 上条及交付报告；无具名 hold。1378 非 10 的倍数、非新里程碑，主台账无 due batch。
+
 ## 10. 待澄清事项
 
 Aunix GUI 加载器或宿主 ABI 的新增实现交 M5/M6 和 UI 负责人裁定。本案只做对照与调查。缺图形窗口或缺 W3 交接属于尚未验收，不能计为已证明阻断。
