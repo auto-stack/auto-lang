@@ -101,6 +101,53 @@ class HostTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'selection'):
                 producer.prepare(self.root / 'out', self.zig, self.ld, **args)
 
+    def test_generated_crate_lock_is_stable_and_output_is_explicit(self):
+        from unittest.mock import Mock
+        prep = producer.Preparation(self.root)
+        prep.checked = Mock()
+        lock = self.root / 'Cargo.lock'
+        lock.write_text('frozen')
+        for target in (host.GNU, host.TARGET):
+            producer.build_provider(prep, self.root, target, {})
+            args = prep.checked.call_args.args[0]
+            self.assertIn('--locked', args)
+            self.assertIn('--offline', args)
+            self.assertEqual(args[args.index('--target-dir') + 1], self.root / 'target')
+        self.assertEqual(prep.checked.call_count, 3)
+        lock.write_text('drift')
+        with self.assertRaisesRegex(ValueError, 'lock changed'):
+            producer.build_provider(prep, self.root, host.TARGET, {})
+
+    def test_locked_python_cache_rejects_wrong_version_and_corruption(self):
+        with patch.object(producer, 'ROOT', self.root), patch.dict(os.environ, {'CARGO_HOME': str(self.root)}):
+            src = self.root / 'registry' / 'src' / 'mirror' / 'pyo3-0.29.3'
+            src.mkdir(parents=True)
+            (src / 'Cargo.toml').touch()
+            archive = self.root / 'registry' / 'cache' / 'mirror' / (src.name + '.crate')
+            archive.parent.mkdir(parents=True)
+            archive.write_bytes(b'known')
+            digest = host.sha256(archive)
+            definition = '[[package]]\nname="pyo3"\nversion="0.29.3"\nchecksum="' + digest + '"'
+            lock = self.root / 'Cargo.lock'
+            lock.write_text(definition.replace('0.29.3', '0.29.2'))
+            with self.assertRaisesRegex(ValueError, '0.29.2'):
+                producer.locked_pyo3()
+            lock.write_text(definition)
+            self.assertEqual(producer.locked_pyo3(), src)
+            archive.write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError, 'checksum'):
+                producer.locked_pyo3()
+
+    def test_stdlib_reconstruction_and_oracles(self):
+        from ace_linux_inputs import build_stdlib_inputs, digest
+        data = build_stdlib_inputs()
+        self.assertEqual(digest(data), 'cd4ec853d660ba05c689060661f06b64efa758c0c860b205fb700f2c7bc7540a')
+        cases = data['cases']
+        self.assertEqual(sum(len(case['backends']) for case in cases), 17)
+        self.assertEqual(cases[0]['expect'], {'value': 1111511})
+        self.assertIn('p/missing/', cases[3]['source'])
+        self.assertEqual(cases[4]['peer']['kind'], 'http_canned')
+
 
 if __name__ == '__main__':
     unittest.main()

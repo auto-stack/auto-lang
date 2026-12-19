@@ -55,8 +55,12 @@ def check_platform():
             or any(os.environ.get(name) for name in ('WSL_INTEROP', 'WSL_DISTRO_NAME'))
             or Path('/proc/sys/fs/binfmt_misc/WSLInterop').exists()):
         raise ValueError('ace-linux requires native Linux x86-64; WSL is unsupported')
-    return {'system': host.system, 'architecture': host.machine, 'kernel': host.release,
-            'os_release': Path('/etc/os-release').read_text(encoding='utf-8')}
+    identity = {'system': host.system, 'architecture': host.machine, 'kernel': host.release,
+                'os_release': Path('/etc/os-release').read_text(encoding='utf-8')}
+    current = Path('/run/current-system')
+    if current.exists():
+        identity['generation'] = str(current.resolve(strict=True))
+    return identity
 
 
 def sha256(path):
@@ -143,6 +147,121 @@ def check_elf(path, *, relocatable=False, static=True):
                 stream.seek(offset + index * size)
                 if struct.unpack('<I', stream.read(4))[0] == 3:
                     raise ValueError(f'ELF requires a dynamic interpreter: {path.name}')
+
+
+def check_gnu_elf(path):
+    """Inspect the language GNU 2.38 ABI from loadable segments, even without section headers."""
+    import mmap
+
+    check_elf(path, static=False)
+    worker = path.name == AV_WORKER_GNU_BINARY
+    if not worker and path.suffix != '.so':
+        raise ValueError(f'unknown GNU artifact: {path.name}')
+
+    def require(condition, message):
+        if not condition:
+            raise ValueError(f'GNU ELF {path.name}: {message}')
+
+    # The worker includes debug symbols. Map only the pages the loader inspects.
+    with path.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        entry, phoff = struct.unpack_from('<QQ', data, 24)
+        size, count = struct.unpack_from('<HH', data, 54)
+        require(size == 56 and 0 < count and 64 <= phoff and phoff + count * size <= len(data),
+                'invalid program headers')
+        loads, dynamic, interp = [], None, None
+        for pos in range(phoff, phoff + count * size, size):
+            kind, flags, off, addr, _, length, mem, _ = struct.unpack_from('<II6Q', data, pos)
+            require(off + length <= len(data), 'truncated segment')
+            if kind == 1:  # PT_LOAD
+                require(length <= mem, 'invalid load size')
+                loads.append((addr, off, length, flags))
+            elif kind == 2:  # PT_DYNAMIC
+                require(dynamic is None and length and length % 16 == 0, 'invalid dynamic table')
+                dynamic = (addr, off, length)
+            elif kind == 3:  # PT_INTERP
+                loader = b'/lib64/ld-linux-x86-64.so.2\0'
+                require(worker and interp is None and length == len(loader)
+                        and data[off:off + length] == loader, 'unexpected interpreter')
+                interp = loader[:-1].decode('ascii')
+        require(not worker or interp, 'missing interpreter')
+        require(not worker or entry and any(a <= entry < a + n and f & 1 for a, _, n, f in loads),
+                'invalid worker entry point')
+
+        def mapped(address, length):
+            offsets = [o + address - a for a, o, n, _ in loads if a <= address and address + length <= a + n]
+            require(len(offsets) == 1, 'unmapped or ambiguous dynamic data')
+            return offsets[0]
+
+        require(dynamic, 'missing dynamic table')
+        addr, off, length = dynamic
+        require(mapped(addr, length) == off, 'invalid dynamic table mapping')
+        needed_offsets, tags = [], {}
+        verneed, verneednum = 0x6ffffffe, 0x6fffffff
+        for pos in range(off, off + length, 16):
+            tag, value = struct.unpack_from('<QQ', data, pos)
+            if tag == 0:
+                break
+            if tag == 1:  # DT_NEEDED
+                needed_offsets.append(value)
+            if tag in (5, 10, verneed, verneednum):
+                require(tag not in tags, 'duplicate dynamic tag')
+                tags[tag] = value
+            require(tag not in (15, 29), 'unexpected RPATH or RUNPATH')
+        else:
+            raise ValueError(f'GNU ELF {path.name}: unterminated dynamic table')
+        require(len(tags) == 4, 'missing string or version table')
+        start = mapped(tags[5], tags[10])  # DT_STRTAB and DT_STRSZ
+
+        def string(index):
+            require(index < tags[10], 'invalid string offset')
+            end = data.find(b'\0', start + index, start + tags[10])
+            require(end > start + index, 'empty or unterminated string')
+            return data[start + index:end].decode('ascii')
+
+        needed = [string(index) for index in needed_offsets]
+        allowed = {'libc.so.6', 'ld-linux-x86-64.so.2'}
+        require(len(needed) == len(set(needed)) and 'libc.so.6' in needed
+                and set(needed) <= allowed and (not worker or set(needed) == allowed),
+                f'unexpected DT_NEEDED {needed}')
+        # Walk Elf64_Verneed and Vernaux. Reading arbitrary GLIBC_* strings
+        # instead would include unrelated debug data and ignore table corruption.
+        base = tags[verneed]
+        require(tags[verneednum] == len(needed), 'wrong version dependency count')
+        versions, seen = set(), set()
+        for i in range(tags[verneednum]):
+            version, count, file, first, following = struct.unpack_from('<HHIII', data, mapped(base, 16))
+            library = string(file)
+            require(version == 1 and count and first >= 16 and library in needed and library not in seen,
+                    'invalid version dependency')
+            seen.add(library)
+            aux = base + first
+            for j in range(count):
+                name, step = struct.unpack_from('<II', data, mapped(aux, 16) + 8)
+                label = string(name)
+                require(re.fullmatch(r'GLIBC_[0-9]+\.[0-9]+(?:\.[0-9]+)?', label),
+                        f'unsupported version {label!r}')
+                number = tuple(map(int, label.removeprefix('GLIBC_').split('.')))
+                require(number <= (2, 38, 0), f'{label} exceeds GLIBC_2.38')
+                versions.add(label)
+                require(step == 0 if j == count - 1 else step >= 16, 'broken version chain')
+                aux += step
+            require(following == 0 if i == len(needed) - 1 else following >= 16, 'broken dependency chain')
+            base += following
+    return {'interpreter': interp, 'needed': needed, 'glibc_versions': sorted(versions)}
+
+
+def _check_python_abi():
+    import sys
+    import sysconfig
+
+    soabi = sysconfig.get_config_var('SOABI')
+    library = sysconfig.get_config_var('LDLIBRARY')
+    directory = sysconfig.get_config_var('LIBDIR')
+    if (sys.implementation.name != 'cpython' or sys.version_info[:2] != (3, 14)
+            or soabi != 'cpython-314-x86_64-linux-gnu' or library != 'libpython3.14.so'
+            or not directory or not (Path(directory) / library).is_file()):
+        raise ValueError(f'PREPARATION_REQUIRED: provider requires x86-64 CPython 3.14, '
+                         f'found SOABI={soabi!r} LDLIBRARY={library!r}')
 
 
 def admit_language_plan(bundle, manifest):
@@ -260,11 +379,12 @@ def admit_bundle(bundle, revision, manifest_sha256):
         path = bundle / name
         check_elf(path, static=name != 'elf-linker')
     check_elf(bundle / 'linux-text.o', relocatable=True)
-    if AV_WORKER_GNU_BINARY in files:
-        check_elf(bundle / AV_WORKER_GNU_BINARY, static=False)
     for name in files:
-        if name.endswith('.so'):
-            check_elf(bundle / name, static=False)
+        if name == AV_WORKER_GNU_BINARY or name.endswith('.so'):
+            if 'host' in manifest.get('tools', {}):
+                check_gnu_elf(bundle / name)
+            else:
+                check_elf(bundle / name, static=False)
     if has_lang and LANGUAGE_PLAN in files:
         admit_language_plan(bundle, manifest)
     if has_stdlib:
@@ -1500,6 +1620,9 @@ def run_bundle(bundle, revision, manifest_sha256, output, *, stage, test_name=No
         raise ValueError('PREPARATION_REQUIRED: language corpus requires an ACE Linux bundle version 3')
     if stage == 'stdlib' and not has_stdlib:
         raise ValueError('PREPARATION_REQUIRED: stdlib requires an ACE Linux bundle version 4')
+    if (stage == 'language' and 'host' in manifest.get('tools', {})
+            and 'providers/py/out/libpy_bridge.so' in manifest['files']):
+        _check_python_abi()
     output = local_path(output)
     if not output.is_relative_to(bundle.parent) or output.is_relative_to(bundle) or output.exists():
         raise ValueError('output must be a fresh path in the bundle parent scope, outside the bundle')
