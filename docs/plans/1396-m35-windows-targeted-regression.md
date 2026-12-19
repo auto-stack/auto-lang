@@ -6,7 +6,7 @@ author: [Codex]
 created_at: 2026-12-19
 updated_at: 2026-12-19
 plan_revision: 1
-supersedes_spec_components: []
+supersedes_spec_components: [docs/specs/auto-test-case/fixed-regression-baseline-and-ownership.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case]
@@ -70,7 +70,7 @@ Python 3.11+ 标准库、PowerShell 7、Git、`cargo t`、已有 `scripts/fixed-
 
 ## 6. 测试设计
 
-**全部待执行。** 下表的预期来自既有合同或独立样本。拟增脚本在实现前不可用。留存首次失败、修复及重放，不以选中、零发现、未执行或条件排除代替通过。
+**执行情况见 §9。** 下表的预期来自既有合同或独立样本。留存首次失败、修复及重放，不以选中、零发现、未执行或条件排除代替通过。
 
 | ID | 输入或操作 | 可核预期与反控 | 验收 |
 |---|---|---|---|
@@ -83,20 +83,25 @@ Python 3.11+ 标准库、PowerShell 7、Git、`cargo t`、已有 `scripts/fixed-
 
 ### 执行与复核
 
-Windows 本案专树 `D:/autostack/.wt/lang-1396/auto-lang`，按仓规则登记 `D:/autostack/plan-artifacts/plan-1396/auto-lang/`。PowerShell 7 使用 `$P` 指向登记根下全新轮次，先核 Git 身份与机器空闲情况。
+Windows 本案专树 `D:/autostack/.wt/lang-1396/auto-lang`，按仓规则登记 `D:/autostack/plan-artifacts/plan-1396/auto-lang/`。PowerShell 7 下先核 Git 身份与机器空闲情况，输出固定为登记根下的全新请求 ID。
 
-先核 `git status --porcelain`、`git rev-parse HEAD`、`rustc -vV`。下方 CLI 为拟实现合同，`$Request`、`$Digest`、`$Revision` 取自受信的 D0 交接两侧，不从同一请求反推。执行时每步检查退出码，负控用新目录。
+先核 `git status --porcelain`、`git rev-parse HEAD`、`rustc -vV`。下方为采用的 CLI。`$P` 为已登记的 plan-1396/auto-lang 根，`$ID` 为获准轮次。计划、提交、请求、输入及 Windows rustc 摘要来自独立核准记录。准备与回签摘要分别来自受信的本机准备及执行记录。执行时每步检查退出码，负控用新目录。
 
 ```powershell
 python -B scripts/fixed-tests.py ace-syntax --select-only
 python -B -m unittest discover -s scripts/tests -p test_m35_windows_regression.py -v
 $tool = 'scripts/m35_windows_regression.py'
-$common = @('--request', $Request, '--sha256', $Digest, '--revision', $Revision, '--group', 'ace-syntax')
+$common = @('--request', $Request, '--sha256', $Digest, '--revision', $Revision,
+            '--plan', 'PLAN-1396', '--inputs-sha256', $InputsSHA, '--group', 'ace-syntax',
+            '--rustc-sha256', $RustcSHA)
 python -B $tool validate @common
 if ($LASTEXITCODE) { throw 'request rejected' }
-python -B $tool run @common --out "$P/attempt-01"
+cargo t ace-syntax --prepare-only --timings
+if ($LASTEXITCODE) { throw 'prepare failed' }
+# 核清单身份、工具与归档，记录 $PreparedSHA，再次确认窗口
+python -B $tool run @common --out "$P/$ID" --prepared-sha256 $PreparedSHA --idle
 $runExit = $LASTEXITCODE
-python -B $tool verify-result @common --result "$P/attempt-01/result.json"
+python -B $tool verify-result @common --result "$P/$ID/result.json" --result-sha256 $ResultSHA
 if ($LASTEXITCODE -or $runExit) { throw 'inspect request, execution and receipt' }
 ```
 
@@ -140,6 +145,36 @@ Spark 用同版脚本 `python3 -B scripts/m35_windows_regression.py verify-resul
 2026-12-19 · stage: work · T-04 接件。Spark 同版 `cargo t ace-syntax --prepare-only --timings` 及 `cargo t ace-syntax --out "$P/spark-syntax" --timings` 退出均 0。16:27:08 空闲后启动，准备 35.159 s（整命令 35.567 s），实跑 180/180，排除 0，组 2.459 s、驱动 2.488 s、整命令 2.715 s，Linux 分段与清理未单独观测。原报告 SHA-256 `aaf898cec2ed7ecfb5475d0c6d9e38e8f9e66a62346eb80dc710d03a351b692e`。发件前首次读报告的临时探针误读 Linux 空 meter，exit 1，未生成请求。核实 Linux 的 list/run 两个 exit 均为 0、180 个事件均为 ok、无遗漏及子检查失败后重放探针成功，未重跑组，不改变 Windows Job 要求。
 
 Spark 取该组的调用字段和 D0 公式，`expected_test_count=180`，集合摘要 `7864038e6ad116505412e3b2c4c22b55707b3bae67e334f9c4ce351c559fe9d7`。首轮 `1396-r01` 原件独立登记 SHA-256 `3ec2443a265fff7ee6b6dd8ef3c82f6a71578ec3dbe04591471209b00e7abc85`，经原有严格 SSH 文件通道接件，Windows Get-FileHash 对齐，`validate` exit 0（0.462 s）。以原件分别替换授权提交、清单、组、请求摘要，再用临时副本换 runner、添加 command，逐例 exit 2（0.071176、0.070396、0.074946、0.075880、0.078322、0.075485 s），原件重放 exit 0（0.379514 s），合计 0.947313 s，未创建执行目录。
+
+Windows 与 Spark 都使用 §6 实际参数。Spark 同版 `validate` exit 0（0.156 s），以同一已核请求执行非 Windows `run` 平台拒绝反控 exit 2（0.198 s），没有创建运行目录。
+
+2026-12-19 17:32 +08 · stage: work · T-04 等 Windows 空闲窗口。16:28:38 接件后按 CIM 进程、父链、命令行和存活租约复核，1385、AutoGraphics、parser-014、DSH、m3-quality 先后占用。17:29:53 尚见 m3-quality 的 25620 正在准备 ace-a2x、ace-av、ace-abi、ace-adapters，另有 27612、8012、27012。无 1396 启动或回执，不计运行时间。只读确认工作树仍为冻结提交，原始请求、锁、四包源码、组表及固定驱动未漂移。
+
+2026-12-19 · stage: work · T-04 Windows 实跑，Spark 回收待验。候选、工具和输入沿用上文。16:28:38 接件至 17:42:54 空闲约 74 分 16 秒（含交叉核查），`cargo t ace-syntax --prepare-only --timings` exit 0，普通 test profile，驱动 62.515 s，整命令 65.688492 s，12 个二进制，制备清单 `cfefacd17725c5d9c14377496dd60d724bef66bf6cb4743d828a8332eb2f61c2`，归档 `80bcb270ff6654334a02670a7437a51729f9c3d15c3b8e460a74bcf55c462432`。28 条告警均来自未改的 ace-core（2 条文档注释、3 条 import、3 条变量、2 条 mut、2 条可见性、16 条未用代码）。本案不改 Rust 或测试策略。
+
+- 17:44:00 准备结束，因其他 rustc、m3-quality PID 28076 及 DSH PID 11640 活动，继续让行约 11 分 39 秒。17:55:39 全机检查和本树租约检查通过，按 §6 `run` 实际启动一次，exit 0，D0 结果 `1f7a20980cd14085a33b2122a301565dd07b18e66d06af887735ffb0cc7c2b60`，原始 `fixed/results.json` 为 138783 字节，SHA-256 `9d7f72734b59b0db9b0337b65755029d4ffb6d941a729ff13a9d38aa77755eb2`。固定驱动 3.639694 s，组 3.627482 s，发现 0.748177 s，执行 2.860347 s，D6 整命令 5.413294 s。计量峰值 809422848 字节，CPU 合计 13031.25 ms，并发峰值 20。租约已释放，清理未单独计时。
+- nextest 枚举 183，按原表达式筛除 3 个 performance 项（artifacts 1、core 2），选中 180。六个 suite 通过 31+29+60+5+48+7，组内失败、跳过、未执行和排除均 0。gate_passed、child_validation.valid 均 true，无不完整子记录；list/run 与两层 Job 退出均 0。Windows `verify-result` exit 0（0.314625 s），重复 `run` exit 0（0.356355 s），原报告时间与摘要不变。`python -B scripts/m35_group_audit.py --receipt "$P/1396-r01/result.json" --out "$P/d1.json"` exit 0（既有 D1 工具直接消费 15.116966 s，非新增日常用例），接受同版 Windows ace-syntax 180，拒绝 0。
+- 等待期间 Spark 工作区由 `~/github` 迁到 `~/autostack`。只读复核新根下同组专树、auto-down、登记材料、原请求、清单与原报告身份均一致。两端独立对排序后绑定输入、终态键和调用计划计算紧凑 JSON 摘要分别为 `51098d4a511c9fec964d294d3af9659ca7ac6550cd964ef27907a84374501f29`、`bf5b5d4b488394642288514dc820033b40e1a727d82efe3f97d0cfdafa9478cc`、`a78385bf3d53fa7d8d2478ebbb94fc658f0712f531997cdc6e5d8916695f1461`。Windows 回传动作经自动审批拒绝，因原始文件含机器名及专树路径，需要明确授权该目标和两份文件，未传送。以上对照不能替代 Spark 对 Windows 回执原件的验证。
+
+冻结版 Windows 专测 `python -B -W error -` 通过 unittest 的 discover 加载 `scripts/tests/test_m35_windows_regression.py`，以 TextTestResult 从 startTest 至 stopTest 计时（含 setUp、退出清理，Python 3.14.2，无构建）。13/13，发现 0.120656 s，测试 0.482 s，整命令 0.684643 s，未跳过，无新增项超过 10 s。下列方法均属 `test_m35_windows_regression.Handoff`，均 PASS。
+
+| 方法 | 判据 | 秒 |
+|---|---|---:|
+| test_busy_and_unapproved | 忙或缺窗口时不启动，BLOCKED 与 NOT_RUN 可区分 | 0.023593 |
+| test_closed_schema | 重复键、命令、类型、别名和路径注入拒绝 | 0.038038 |
+| test_d0_hash_and_expected_set | 规范排序及错集合不能通过 | 0.012922 |
+| test_drift_and_unavailable_preparation | 准备缺失和执行后漂移 | 0.020540 |
+| test_failure_and_missing_report | 实际非零退出与缺报告 | 0.022273 |
+| test_false_success_controls | 父 exit 0 下的 17 项伪通过反控 | 0.229198 |
+| test_in_flight_and_interrupted | 并发重入、中断后无半份回执 | 0.011646 |
+| test_inputs_and_selection_drift | 锁和选择快照不符拒绝 | 0.001635 |
+| test_output_confinement | 越界和 reparse 替身拒绝 | 0.006792 |
+| test_recompute_from_raw_report | 错签、错字段和重新计算摘要的损坏原件被拒 | 0.047916 |
+| test_request_and_independent_approval | 指定身份必须与独立核准一致 | 0.009206 |
+| test_retry_chain | 错前件和伪造上轮状态被拒，保留原 NOT_RUN | 0.037406 |
+| test_round_trip_and_read_only_replay | 重复接件只核验，冲突不覆盖 | 0.020181 |
+
+2026-12-19 · stage: work · T-04 待授权。独立检查者 `independent_check` 在 Windows 逐键核对采集结果并对真实报告做漏项、错键和子校验失败反控，[内部检查记录](../reviews/plan-1396.md)列出范围和实测。Windows 登记已同步 Spark 的新路径。下游 D2/D3 只复用已核准同身份的这一组，D7 采用 §9 的分段口径。当前不移除两端材料，不重跑 `1396-r01`，授权后只回收现有回执及报告。
 
 ## 10. 待澄清事项
 
