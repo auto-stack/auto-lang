@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1410
-status: execution_done
+status: reviewed
 feature_name: Web 后端有类型的列表与标量生成
 author: [Codex]
 created_at: 2026-12-20
@@ -9,7 +9,7 @@ plan_revision: 1
 supersedes_spec_components: [docs/specs/auto-a2r/ordinary-language-and-stdlib.md]
 new_spec_components: []
 touched_goals: []
-current_step: 3
+current_step: 4
 total_steps: 5
 ---
 # PLAN-1410 · Web 后端有类型的列表与标量生成
@@ -55,15 +55,17 @@ AC-01 work · V-01 列表值读写、标量转换与参数正确，原非列表�
 - [✅] T-01 work · 建独立专树和材料，查调用与复现，V-01。
 - [✅] T-02 work · 接 T-01 补生成和正反例，V-01，AC-01。
 - [✅] T-03 work · 接 T-02 原样消费 V-02，AC-02。
-- [ ] T-04 review · 接 T-03 核冻结差异与 SD-01，AC-03。
+- [✅] T-04 review · 接 T-03 核冻结差异与 SD-01，AC-03。
 - [ ] T-05 merge · 接复审 V-03 固定组与本地收尾，AC-04。
 
 ## 9. 复审记录
 
+stage: review · final pass · feeaa232c · AC-01～03 和 SD-01 通过，见[独立复审](../../reviews/plan-1410.md)。AC-04 交 merge。
+
 stage: work · 第二轮修复 pass · feeaa232c414e13840519d31f13cd430a5618a78。把 receiver 与下标写入的读取独立计数，按词法绑定在发射点区分局部和全局。对 xs 传值再 set、形参 ys 遮蔽同名全局再 set/get 两个旧版 E0382 都重放，值分别为 5 与 6，保留并通过首轮所有反例。V-01 11/11，过滤 7，运行 0.06s、全命令 1.335s，探针制备/发射/编译/执行 0.913/0.062/0.187/0.012s，均退出 0。V-02 c8 以 UI-280@1a7dbaed 和 TERM-029@ec8812a 原样发射 1.435s，生成 main.rs SHA256 3a053c9e7f0d8d077b056521fe26d92440f0b1954d662afa4f518cd6ddf02f92，Cargo.lock cb4bc3e537ae02c18a507d168b01a683b69c1f117858c2dd412bf262dd8251e3，编译 23.489s 零错误。产物、运行及下游窗口由对应两案继续核验。
 stage: review · final needs_fix · r1 · 21802573a。独立复审确认首轮四项已修，AC-01、03 另发现传值后 set 的 E0382。首轮仅以 set 或 get 开始，未在前面加一次取所有权的调用，读计数错误被遮住。补入 first(xs) 后写入、同名全局 ys 遮蔽后读回的执行断言，旧版两处编译均重现 E0382。修正方向为读取与突变分别统计，保守计入同名接收者，由作用域判断全局。重新打开 T-02、03。
 
-stage: work · repair pass · 21802573abb400fd7f14fe448b0d866ab61ec976。前轮反例均已在旧生成物编译或运行复现，见[复审](../reviews/plan-1410.md)。set 纳入突变登记，块退出恢复外层符号，全局 clone 与 set 两实参分语句，推断数组将文本存储归一为 String。V-01 10/10 过滤 7，运行 0.07s，全命令 1.417s。V-01 外部重放新增只 set 的 xs、局部遮蔽后读全局、推断列表和嵌套 clone，结果 42、5、甲、id42、乙!。制备、发射、编译、执行分别 0.873/0.073/0.166/0.002s，均退出 0。V-02 UI-280@1a7dbaed 同源 c7（c6 错传语言工作组作 UI 根，发射 1.428s 拒绝），原样编译 30.245s、finalize 15.934s，main.rs SHA256 6b631be64afad0dba769202637c5c7e6aa3b8dd6af6b2106bb58a0632a2f4c48，ELF b24d07b78eea7edd755ab4c642d3ee09437323a3f6b9680d941121e9f1cf751b。申请重新复审。
+stage: work · repair pass · 21802573abb400fd7f14fe448b0d866ab61ec976。前轮反例均已在旧生成物编译或运行复现，见[复审](../../reviews/plan-1410.md)。set 纳入突变登记，块退出恢复外层符号，全局 clone 与 set 两实参分语句，推断数组将文本存储归一为 String。V-01 10/10 过滤 7，运行 0.07s，全命令 1.417s。V-01 外部重放新增只 set 的 xs、局部遮蔽后读全局、推断列表和嵌套 clone，结果 42、5、甲、id42、乙!。制备、发射、编译、执行分别 0.873/0.073/0.166/0.002s，均退出 0。V-02 UI-280@1a7dbaed 同源 c7（c6 错传语言工作组作 UI 根，发射 1.428s 拒绝），原样编译 30.245s、finalize 15.934s，main.rs SHA256 6b631be64afad0dba769202637c5c7e6aa3b8dd6af6b2106bb58a0632a2f4c48，ELF b24d07b78eea7edd755ab4c642d3ee09437323a3f6b9680d941121e9f1cf751b。申请重新复审。
 
 stage: review · final needs_fix · r1 · fb23f4563 · 独立上下文 lang_review 发现 AC-01、03 未通过。仅 set 的形参未标可变，ids.set(0, ids.clone().get(0)) 持锁至 match 结束，块内遮蔽泄漏，推断文本数组值类型有误。已重现 E0596、去掉首例后 timeout 3 退出 124，重开 T-02、03，保留原 V-02 消费记录。
 
