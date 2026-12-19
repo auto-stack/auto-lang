@@ -158,3 +158,37 @@ ABI/COFF 错件以及本机进程清理。Windows 的构建与测试收据和 Au
 宿主上运行该专项必须保持在 `check_platform()` 前置拒绝（`ace-linux requires native Linux x86-64; got Linux aarch64`），
 同时保留 `cargo t ace-linux --select-only` 与 `cargo t --list` 的只读可读性，不得通过放宽架构校验冒用旧入口。
 Spark 原生固定组走独立的 `prepare_plan` 宿主绑定与 `verify_native_artifact_arch` 门禁。
+
+## 同源静态对照与成本口径（PLAN-1378 B10，2026-12-19）
+
+- **同源样本。** `ace-linux-bundle/3` 的 `--stage hello` 与 `--stage language` 是同一修订、manifest
+  摘要和静态 x86-64 musl 产物上的可比较入口。hello 的 `hello.at` 须与
+  `crates/native/tests/cases/linux_hello.at` 逐字节相同；AV 用 `hello.abc`、`av-owner.txt` 和
+  `mn-linux-av-runner`，直接 AC 用 `hello-ac.elf`，A2R 用由实际生成 Rust 和 rustc 命令得到的
+  `hello-a2r.elf`，A2C 行保留来源并单列。四路都要求退出 0、stdout 精确 `Hello, world!\n`、空 stderr，
+  AV 另核 guest 摘要的成功终态和入口值 0；A2C 或框架退出 0 不并入三端结论。
+- **语言同源正控。** `av.parity.1078.baseline-value` 的 AV/AC/A2R 业务值为 14（A2R 的 stdout 为
+  `value:14\n`），`av.parity.1085.multifile-call` 连同 `lib.at` 的同一工程为 42（A2R 为
+  `value:42\n`）；逐 Case、逐 Check、逐后端判定，退出 0 本身不等于通过。host、adapter、工具和来源
+  摘要随行保留；畸形或缺失反馈回到对应 owner，不改写原预期。
+- **身份与反控。** 执行前核修订、manifest SHA-256、全部清单文件哈希、静态 ELF 类型/机器和语言网格
+  的源/预期摘要。错修订、错 manifest 摘要，或替换源/二进制而未重绑身份，必须在创建输出、执行目标
+  前以 exit 2 拒绝。把源或二进制合法重绑为值 17 的副本，原 14 预期仍必须执行后判 exit 1 FAIL
+  （`expected 14, actual 17`）；不得以新值回填旧预期或把重绑副本当作正控。
+- **时间边界。** 启动项从直接创建目标子进程前量到首次 stdout 观察，端到端另量到退出被回收且双流
+  收完；两值分别留原数，不把传输、验包外层或计时工具有的开销混进去。至少保留每端一次首样与五次热
+  运行，按 AV→AC→A2R、AC→A2R→AV、A2R→AV→AC 轮换，逐次留原始数与中位数、范围。首样在本轮已验正控
+  之后量取，页面缓存为热，不宣称冷缓存；不设性能门槛。
+- **内存与体积边界。** 单子进程峰值 RSS 用目标机可用的进程统计工具量取，单位为 KiB（例如 GNU time
+  的 `%M`，并由每次同 argv 的独立运行核业务结果）；AV 包含 runner，不把进程树各进程峰值相加。
+  体积分别列 ABC/ELF、必须的运行器和 provider/资源、共享依赖及完整交付总量，按路径和内容去重；
+  静态 musl ELF 的“无动态依赖”须由 ELF 头核实。源码、链接器、测试框架、日志与仅制备用产物不计入
+  hello 运行闭包，完整 manifest 总量另列。
+- **制备成本。** 以 `manifest.json` 的 `commands` 和同级 `*-preparation/commands.json` 的逐条墙钟
+  为源，归类为公共工具/身份核对、AV runner 编译、AC 生成与链接、A2R 发射与 rustc、单列 A2C、
+  共享 worker 构建和其他测试语料工作。单条命令同时生成 AV wire 和 AC ELF 时只记一次并标明共享，
+  不把同一墙钟复制给多个端；工具自身合并的阶段只报可量边界。命令和与最外层准备墙钟之差另列为
+  控制器开销；顺序命令是在已有 target 缓存上实测，不宣称为每端清洁构建耗时。
+- **适用边界。** 本节的成本与判定只属于该 x86-64 Aunix、musl、控制台样本；不是 GUI、跨主机、
+  跨架构或发布 SLA 的数字。GUI 直接 AC 的入口与阻断见
+  [语言源原生车道](../auto-ac/language-native-lane.md)；Spark ARM64 的未验列交本案 §9 与 S3e。

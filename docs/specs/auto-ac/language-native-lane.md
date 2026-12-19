@@ -89,3 +89,33 @@ exit 判定。**零新前端、零新 IR**；AV/A2R/Gen1 车道读取同一份�
   - 包/多文件：`ac_mn.rs` → `mn-worker.rs` → `driver.rs::compile_language_project` 复用 `compile_package_product_auto_prepared`，并按报错文件精确绑定 `source-v1` 的 `path`/`source_len`/`source_sha256`/`span`。
 - 实测覆盖更新（PLAN-1171，2026-12-04）：`case-ac-language-parity` 活跃 `ac-direct` 由 408 增至 **508 PASS / 135 SKIP / 0 FAIL / 0 ERROR**（`67` `AC-SCOPE-PYTHON`、`67` 移交 `PLAN-1223` 含模块全局/lowering/place/variant-arm、`1` 移交 `PLAN-1226` `cookbook.asynchronous.002_timeout`）。
 - 实测覆盖更新（PLAN-1223，2026-12-04，代码合入 `9bc3f5d4bc`）：`case-ac-language-parity` 活跃 `ac-direct` 由 508 增至 **528 PASS / 115 SKIP / 0 FAIL / 0 ERROR**（+20 行：`12_ownership/borrows-moves` 6、`14_generators/yield-close` 7、`15_generics/list-methods` 4、`15_generics/spec-dispatch` 1、`17_async/tasks-actors` 1、`20_script/python-mixed` 1）；`ace-native`（`--lib --test conformance --test sched_m2_1067`）**324/324 PASS**、`case-ac-native` **PASS**（44 checks）。同时 `collections_artifacts::put_blob_from_file` 在保留 8 MiB `Partition::Io` 冻结上限的前提下改为按 `PAGE_BYTES`（256 KiB）流式持久化 `ace_collections_runtime.lib`，关闭 `D-1180-01`（`ACE_NATIVE_RUNTIME_MODE=run-debug` `collections_paged_coff_hit_keeps_required_closure_and_bounds_page_reads` **PASS**）。`Arm::Language` 的 `verify_mir` 失败现经 `MnError::MirVerify` 映射为 `source-v1` `stage: "verify"`（`mir.*`）。余 115 SKIP 中 67 属 `AC-SCOPE-PYTHON`（`PLAN-1164`）、48 属既有前端/运行时显式边界（`PLAN-1068` 其余前置与后续裁定）。
+
+## 6. 同源比较入口与桌面 AC 边界（PLAN-1378 B10，2026-12-19）
+
+- **可比较入口。** 当前直接 AC 在同一 x86-64 Aunix 上的可比较入口是
+  `scripts/ace_linux_suite.py --stage hello` 与 `--stage language`（`ace-linux-bundle/3`）：
+  hello 的 AV/AC/A2R 以同一 `hello.at`、同一修订和同一 manifest 判；语言同源样本至少含
+  `av.parity.1078.baseline-value`（14）和 `av.parity.1085.multifile-call`（42，带 `lib.at`），
+  三分端逐行判定。它执行静态 x86-64 musl 控制台 ELF，使用
+  `ac/mir-native-language-v1`；A2C 或测试框架结果单列，不充直接 AC。不得把该入口的存在外推为
+  GUI/桌面 AC 支持。
+- **桌面选路边界。** M3 的安装态入口 `ui-desktop --launch-installed <app_id> --render-mode
+  independent|rq` 只接受 `package-manifest.json` 的 `engine == "a2r"`，不提供 AC 选择；
+  `--ace-launch --ace-engine ac` 属于候选 ACE 宿主入口，会设 `AUTO_UI_ENGINE=ac` 并拉起
+  `auto-ui-tool --internal-vm-exec-ace`，但要求候选身份清单和 `auto-ui-tool.exe`，不是 B05
+  安装态路径。两者不可混写。
+- **选择后的首个技术阻断。** AutoUI 的 Linux 构建在
+  `auto-ui-runtime/src/ui/mod.rs` 以 `cfg(all(windows, feature = "ace-bridge"))` 排除
+  `ace_ac_guest`，`BridgeEngine::Ac` 也仅 `cfg(windows)`；即使运行环境给出
+  `AUTO_UI_ENGINE=ac`，`NodeDesktopBridge::load`/`load_app_in` 先经
+  `require_guest_platform()` 返回 `ace.desktop: ac guest requires Windows`
+  （`ace_node_desktop.rs:3563-3571,3583,4540,4859`）。模块侧更远：`acmod_load::LoadedModule`
+  仅 `cfg(windows)`，用 `LoadLibraryExW`/`GetProcAddress`/`FreeLibrary` 和
+  KERNEL32/BCRYPT PE 导入表（`crates/native/src/acmod_load.rs`），`ace_ac_guest.rs` 绑定
+  `<stem>.acmod.dll`。Linux 没有 ELF64 `.so` AC 装载器、host ABI 表或挂载/dispatch 路径。
+- **未达层与复验。** 选择后的 Linux 模块生成、装载/实例状态根、host ABI、Counter 业务派发、
+  可见状态、首帧/事件到可见延迟，以及关闭、失联、重开和旧实例回收均未验；不能签发桌面 AC
+  能力。补上 Linux AC 宿主/装载器并由 B07/C02 责任仓给同版公开入口、包、宿主和真实图形会话后，
+  才对原 `002-counter`（0→ArrowUp 1→点击加号 2→重开 0）及（若有）只改 Inc 的变体（2/3），
+  在独立窗与 RQ 两列分别复验。宿主/图形会话缺位是尚未验收的环境前置，不是已证明的 AC 阻断；
+  控制台 `hello` 记录或 A2R 产物不能改标为桌面 AC 耗时。
