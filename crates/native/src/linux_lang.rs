@@ -193,7 +193,8 @@ pub fn build_direct_ac_linux_with_foreign(
                     {
                         return LinuxAcBuildOutcome::Error {
                             code: "mn.foreign.target".into(),
-                            message: "expected Linux x86-64 SysV provider and static archive".into(),
+                            message: "expected Linux x86-64 SysV provider and static archive"
+                                .into(),
                         };
                     }
                     foreign_libs.push(artifacts.import_lib);
@@ -213,7 +214,9 @@ pub fn build_direct_ac_linux_with_foreign(
                     let _ = spec;
                     return LinuxAcBuildOutcome::Error {
                         code: "mn.foreign.platform".into(),
-                        message: "Linux AC foreign preparation requires a Windows or GNU Linux host".into(),
+                        message:
+                            "Linux AC foreign preparation requires a Windows or GNU Linux host"
+                                .into(),
                     };
                 }
             } else {

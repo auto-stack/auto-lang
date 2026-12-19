@@ -107,6 +107,18 @@ def _relative_parts(name):
     return name.split('/')
 
 
+def _check_linux_c_contract(descriptor):
+    manual = json.loads(base64.b64decode(descriptor['manifest_b64'], validate=True),
+                        object_pairs_hook=_unique_fields)
+    header = base64.b64decode(descriptor['source_b64'], validate=True).decode('utf-8')
+    if (manual.get('provider') != descriptor['provider']
+            or manual.get('target') != 'x86_64-unknown-linux-gnu'
+            or manual.get('callconv') != 'sysv64'
+            or not re.search(r'^// auto-ffi-c provider parity1093_c/\d+ target=x86_64-unknown-linux-gnu\s*$',
+                             header, re.M)):
+        raise ValueError('C provider header and manifest must agree on Linux x86-64 SysV')
+
+
 def _check_provider(bundle, files, provider):
     shared = {'py': 'out/libpy_bridge.so', 'f0_text': 'out/libf0_text_provider.so',
               'parity1093_c': 'libparity1093_c.so'}
@@ -335,6 +347,8 @@ def admit_language_plan(bundle, manifest):
             check_elf(bundle / artifact, static=True)
     for provider in providers:
         _check_provider(bundle, files, provider)
+        if provider == 'parity1093_c' and manifest.get('tools', {}).get('host'):
+            _check_linux_c_contract(_read_document(bundle / 'providers/parity1093_c/parity1093_c.descriptor.json'))
     return plan
 
 

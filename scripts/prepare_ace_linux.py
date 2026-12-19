@@ -16,6 +16,8 @@ import tomllib
 import ace_linux_host as host_tools
 
 from ace_linux_suite import (
+    _a2r_backend_outcome,
+    _check_diagnostic_oracle,
     AV_WORKER_BINARY,
     AV_WORKER_GNU_BINARY,
     CONFIG,
@@ -413,6 +415,35 @@ def _source_uses(sources):
     return uses
 
 
+def verify_language_preparation(rows):
+    """A successful builder process may have returned a structured build failure."""
+    failures = []
+    for row in rows:
+        prep = row['prepared']
+        status = prep.get('status')
+        want = row['expect']['completion']
+        if row['state'] == 'SKIP':
+            valid = status == 'skipped'
+        elif row['backend'] == 'av':
+            valid = status == 'native_worker'
+        elif status == 'ready':
+            valid = True  # Runtime traps also need an executable.
+        elif status == 'diagnosed':
+            valid = want['kind'] == 'error'
+        elif (row['backend'] == 'a2r' and status == 'build_error'
+              and want['kind'] == 'error' and prep.get('stage') in ('lowering', 'frontend', 'compile')):
+            detail = prep.get('detail', '')
+            stage, code = _a2r_backend_outcome(prep['stage'], detail)
+            valid = not _check_diagnostic_oracle(want, stage, code, detail)
+        else:
+            valid = False
+        if not valid:
+            failures.append(f"{row['case']}/{row['check']}: {status} "
+                            f"{prep.get('code', '')} {prep.get('message', prep.get('detail', ''))[:240]}")
+    if failures:
+        raise ValueError('unprepared language rows: ' + '; '.join(failures))
+
+
 def _prepare_language_corpus(output, prep, *, modules, cases, zig, host_lld, worker, cc, env):
     t_start = time.monotonic()
     auto_case = prep.cargo(
@@ -779,6 +810,7 @@ def _prepare_language_corpus(output, prep, *, modules, cases, zig, host_lld, wor
         'rows': plan_rows,
     }
     (output / LANGUAGE_PLAN).write_text(json.dumps(plan_doc, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+    verify_language_preparation(plan_rows)
     return {
         'modules': plan_doc['modules'],
         'cases_filter': plan_doc['cases_filter'],
@@ -952,6 +984,8 @@ def prepare(output, zig, elf_linker, *, language_modules=None, language_cases=No
                 check_gnu_elf(shared)
         versions['runtime_archives'] = prep.archives
         versions['provider_locks'] = prep.provider_locks
+        if stdlib_summary is not None and (not stdlib_summary['total_rows'] or stdlib_summary['error_rows']):
+            raise ValueError('unprepared standard-library rows; inspect stdlib-plan.json')
         for path in output.glob('*.elf'):
             check_elf(path)
         for path in (output / 'stdlib').glob('*.elf') if (output / 'stdlib').is_dir() else ():

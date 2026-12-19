@@ -148,6 +148,42 @@ class HostTests(unittest.TestCase):
         self.assertIn('p/missing/', cases[3]['source'])
         self.assertEqual(cases[4]['peer']['kind'], 'http_canned')
 
+    def test_structured_build_error_cannot_publish_a_successful_case(self):
+        check = {'case': 'ac-consumer', 'check': 'ac-direct', 'backend': 'ac-direct',
+                 'state': 'RUN', 'expect': {'completion': {'kind': 'success'}},
+                 'prepared': {'status': 'build_error', 'code': 'mn.foreign.platform'}}
+        with self.assertRaisesRegex(ValueError, 'ac-consumer/ac-direct.*mn.foreign.platform'):
+            producer.verify_language_preparation([check])
+        check.update(backend='a2r', check='a2r')
+        check['prepared'].update(stage='lowering', detail='a2x.lowering')
+        check['expect']['completion'] = {'kind': 'error', 'stage': 'backend', 'code': 'a2x.lowering'}
+        producer.verify_language_preparation([check])
+        check['prepared']['stage'] = 'link'
+        with self.assertRaisesRegex(ValueError, 'ac-consumer/a2r'):
+            producer.verify_language_preparation([check])
+
+    def test_c_provider_rejects_disagreement_between_header_and_manual(self):
+        import base64
+        import json
+        from ace_linux_suite import _check_linux_c_contract
+        target = 'x86_64-unknown-linux-gnu'
+        header = f'// auto-ffi-c provider parity1093_c/1 target={target}\n'
+        manual = dict(provider='parity1093_c', target=target, callconv='sysv64')
+
+        def verify():
+            _check_linux_c_contract(dict(provider='parity1093_c',
+                source_b64=base64.b64encode(header.encode()).decode(),
+                manifest_b64=base64.b64encode(json.dumps(manual).encode()).decode()))
+
+        verify()
+        manual['callconv'] = 'windows-x64'
+        with self.assertRaisesRegex(ValueError, 'SysV'):
+            verify()
+        manual['callconv'] = 'sysv64'
+        header = header.replace(target, 'x86_64-pc-windows-msvc')
+        with self.assertRaisesRegex(ValueError, 'SysV'):
+            verify()
+
 
 if __name__ == '__main__':
     unittest.main()
