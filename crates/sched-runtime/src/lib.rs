@@ -183,26 +183,56 @@ extern "system" {
     fn ExitProcess(code: u32) -> !;
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 mod linux_os {
+    #[cfg(target_arch = "aarch64")]
+    use ac_text_runtime::linux_os::{sc1, sc2, sc3, sc4, sc6};
+    #[cfg(target_arch = "x86_64")]
     use core::arch::asm;
     use core::ffi::c_void;
     use core::ptr::{addr_of_mut, null, null_mut};
     use core::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 
+    #[cfg(target_arch = "x86_64")]
     const SYS_WRITE: isize = 1;
+    #[cfg(target_arch = "aarch64")]
+    const SYS_WRITE: isize = 64;
+    #[cfg(target_arch = "x86_64")]
     const SYS_MMAP: isize = 9;
+    #[cfg(target_arch = "aarch64")]
+    const SYS_MMAP: isize = 222;
+    #[cfg(target_arch = "x86_64")]
     const SYS_MUNMAP: isize = 11;
+    #[cfg(target_arch = "aarch64")]
+    const SYS_MUNMAP: isize = 215;
+    #[cfg(target_arch = "x86_64")]
     const SYS_NANOSLEEP: isize = 35;
+    #[cfg(target_arch = "aarch64")]
+    const SYS_NANOSLEEP: isize = 101;
+    #[cfg(target_arch = "x86_64")]
     const SYS_CLONE: isize = 56;
+    #[cfg(target_arch = "x86_64")]
     const SYS_EXIT: isize = 60;
+    #[cfg(target_arch = "aarch64")]
+    const SYS_EXIT: isize = 93;
+    #[cfg(target_arch = "x86_64")]
     const SYS_GETTID: isize = 186;
+    #[cfg(target_arch = "aarch64")]
+    const SYS_GETTID: isize = 178;
+    #[cfg(target_arch = "x86_64")]
     const SYS_FUTEX: isize = 202;
+    #[cfg(target_arch = "aarch64")]
+    const SYS_FUTEX: isize = 98;
+    #[cfg(target_arch = "x86_64")]
     const SYS_EXIT_GROUP: isize = 231;
+    #[cfg(target_arch = "aarch64")]
+    const SYS_EXIT_GROUP: isize = 94;
 
     const PROT_READ_WRITE: usize = 3;
     const MAP_PRIVATE_ANON: usize = 0x22;
-    const PAGE: usize = 4096;
     const THREAD_STACK_LEN: usize = 1024 * 1024;
 
     const FUTEX_WAIT: u32 = 0;
@@ -239,6 +269,7 @@ mod linux_os {
         tid: AtomicI32,
     }
 
+    #[cfg(target_arch = "x86_64")]
     #[inline(always)]
     unsafe fn sc1(nr: isize, a1: usize) -> isize {
         let ret: isize;
@@ -253,6 +284,7 @@ mod linux_os {
         ret
     }
 
+    #[cfg(target_arch = "x86_64")]
     #[inline(always)]
     unsafe fn sc2(nr: isize, a1: usize, a2: usize) -> isize {
         let ret: isize;
@@ -268,6 +300,7 @@ mod linux_os {
         ret
     }
 
+    #[cfg(target_arch = "x86_64")]
     #[inline(always)]
     unsafe fn sc3(nr: isize, a1: usize, a2: usize, a3: usize) -> isize {
         let ret: isize;
@@ -284,6 +317,7 @@ mod linux_os {
         ret
     }
 
+    #[cfg(target_arch = "x86_64")]
     #[inline(always)]
     unsafe fn sc4(nr: isize, a1: usize, a2: usize, a3: usize, a4: usize) -> isize {
         let ret: isize;
@@ -301,6 +335,7 @@ mod linux_os {
         ret
     }
 
+    #[cfg(target_arch = "x86_64")]
     #[inline(always)]
     unsafe fn sc6(
         nr: isize,
@@ -346,10 +381,11 @@ mod linux_os {
     }
 
     unsafe fn os_alloc_zeroed(bytes: usize) -> *mut u8 {
+        let page = ac_text_runtime::linux_os::page_size();
         let Some(total) = bytes
             .checked_add(16)
-            .and_then(|n| n.checked_add(PAGE - 1))
-            .map(|n| n & !(PAGE - 1))
+            .and_then(|n| n.checked_add(page - 1))
+            .map(|n| n & !(page - 1))
         else {
             return null_mut();
         };
@@ -633,7 +669,11 @@ mod linux_os {
         *((child_sp + 8) as *mut usize) = linux_thread_trampoline as *const () as usize;
 
         let tid_ptr = (*state).tid.as_ptr() as usize;
+        #[cfg(target_arch = "aarch64")]
+        let ret = ac_text_runtime::linux_os::clone_thread(CLONE_FLAGS, child_sp, tid_ptr);
+        #[cfg(target_arch = "x86_64")]
         let ret: isize;
+        #[cfg(target_arch = "x86_64")]
         asm!(
             "syscall",
             "test rax, rax",
@@ -721,7 +761,10 @@ mod linux_os {
     }
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 use linux_os::{
     AcquireSRWLockExclusive, CloseHandle, CondVar, CreateThread, ExitProcess, GetProcessHeap,
     GetStdHandle, HeapAlloc, HeapFree, ReleaseSRWLockExclusive, Sleep, SleepConditionVariableSRW,

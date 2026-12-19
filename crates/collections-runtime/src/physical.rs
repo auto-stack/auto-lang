@@ -17,7 +17,10 @@ static mut PEAK: usize = 0;
 static mut STARTED: bool = false;
 static mut HEALTHY: bool = true;
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 fn linux_sample_bytes() -> Option<usize> {
     let mut buf = [0u8; 128];
     let n = unsafe { crate::linux_os::read_proc_file(b"/proc/self/statm\0", &mut buf) };
@@ -28,7 +31,9 @@ fn linux_sample_bytes() -> Option<usize> {
     let mut i = 0usize;
     let mut first = 0usize;
     while i < slice.len() && slice[i].is_ascii_digit() {
-        first = first.saturating_mul(10).saturating_add((slice[i] - b'0') as usize);
+        first = first
+            .saturating_mul(10)
+            .saturating_add((slice[i] - b'0') as usize);
         i += 1;
     }
     while i < slice.len() && slice[i] == b' ' {
@@ -37,12 +42,14 @@ fn linux_sample_bytes() -> Option<usize> {
     let mut rss = 0usize;
     let mut saw_rss = false;
     while i < slice.len() && slice[i].is_ascii_digit() {
-        rss = rss.saturating_mul(10).saturating_add((slice[i] - b'0') as usize);
+        rss = rss
+            .saturating_mul(10)
+            .saturating_add((slice[i] - b'0') as usize);
         saw_rss = true;
         i += 1;
     }
     let pages = if saw_rss && rss > 0 { rss } else { first };
-    Some(pages.saturating_mul(4096))
+    Some(pages.saturating_mul(crate::arena::page_size()))
 }
 
 #[inline(always)]
@@ -72,7 +79,10 @@ fn begin_cold() {
                 BASE = c.sizes[8];
                 PEAK = c.sizes[7];
             }
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(
+                target_os = "linux",
+                any(target_arch = "x86_64", target_arch = "aarch64")
+            ))]
             {
                 if let Some(v) = linux_sample_bytes() {
                     HEALTHY = true;
@@ -118,7 +128,10 @@ pub fn finish() -> Observation {
                 ok: HEALTHY && ok && BASE > 0 && c.sizes[7] > 0 && c.sizes[8] > 0,
             }
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(
+            target_os = "linux",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ))]
         {
             let (ok, current) = match linux_sample_bytes() {
                 Some(v) => (true, v),

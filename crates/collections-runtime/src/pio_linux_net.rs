@@ -1,32 +1,15 @@
-//! PLAN-1063: Ordinary AC Linux (`x86_64-unknown-linux-musl`, `#![no_std]`)
-//! TCP socket and listener operations using raw x86_64 Linux syscalls +
+//! PLAN-1063: Ordinary AC Linux (`#![no_std]`)
+//! TCP socket and listener operations using raw Linux syscalls +
 //! `mn-platform-shim` ledger hooks. Zero libc/CRT.
 
 use core::ptr::{copy_nonoverlapping, null};
 
 use crate::linux_os::{is_errno, sc1, sc2, sc3, sc4, sc6};
+use crate::linux_uapi::*;
 use crate::pio_1147::{
     find_mem_slot, mn_pio_local_alloc_slot, mn_pio_local_find_slot, mn_pio_state_address,
     mn_pio_xfer_state_address, PioRecord,
 };
-
-const SYS_READ: isize = 0;
-const SYS_WRITE: isize = 1;
-const SYS_CLOSE: isize = 3;
-const SYS_POLL: isize = 7;
-const SYS_SOCKET: isize = 41;
-const SYS_CONNECT: isize = 42;
-const SYS_SENDTO: isize = 44;
-const SYS_RECVFROM: isize = 45;
-const SYS_SHUTDOWN: isize = 48;
-const SYS_BIND: isize = 49;
-const SYS_LISTEN: isize = 50;
-const SYS_GETSOCKNAME: isize = 51;
-const SYS_SETSOCKOPT: isize = 54;
-const SYS_GETSOCKOPT: isize = 55;
-const SYS_CLOCK_GETTIME: isize = 228;
-const SYS_UNLINKAT: isize = 263;
-const SYS_ACCEPT4: isize = 288;
 
 const AF_UNIX: usize = 1;
 const AF_INET: usize = 2;
@@ -195,7 +178,7 @@ pub unsafe extern "system" fn mn_pio_net_connect(host: *const u8, len: i32, port
             events: POLLOUT,
             revents: 0,
         };
-        let pret = sc3(SYS_POLL, &mut pfd as *mut PollFd as usize, 1, 5000);
+        let pret = poll(&mut pfd as *mut PollFd as usize, 1, 5000);
         if is_errno(pret) || pret <= 0 {
             let _ = sc1(SYS_CLOSE, fd as usize);
             return if pret == 0 {
@@ -406,7 +389,7 @@ pub unsafe extern "system" fn mn_pio_net_read_into_deadline(
             events: POLLIN,
             revents: 0,
         };
-        let pret = sc3(SYS_POLL, &mut pfd as *mut PollFd as usize, 1, slice_ms);
+        let pret = poll(&mut pfd as *mut PollFd as usize, 1, slice_ms);
         if is_errno(pret) && (-pret) != 4 {
             return set_last_err((-pret) as u32);
         }
@@ -471,7 +454,7 @@ pub unsafe extern "system" fn mn_pio_net_write_region_deadline(
             events: POLLOUT,
             revents: 0,
         };
-        let pret = sc3(SYS_POLL, &mut pfd as *mut PollFd as usize, 1, slice_ms);
+        let pret = poll(&mut pfd as *mut PollFd as usize, 1, slice_ms);
         if is_errno(pret) && (-pret) != 4 {
             return set_last_err((-pret) as u32);
         }
@@ -579,7 +562,7 @@ pub unsafe extern "system" fn mn_pio_net_accept(handle: i32) -> i32 {
         events: POLLIN,
         revents: 0,
     };
-    let pret = sc3(SYS_POLL, &mut pfd as *mut PollFd as usize, 1, 50);
+    let pret = poll(&mut pfd as *mut PollFd as usize, 1, 50);
     if is_errno(pret) {
         return set_last_err((-pret) as u32);
     }
@@ -675,8 +658,7 @@ pub unsafe extern "system" fn mn_pio_net_poll_ready(
             revents: 0,
         };
     }
-    let pret = sc3(
-        SYS_POLL,
+    let pret = poll(
         fds.as_mut_ptr() as usize,
         count as usize,
         timeout_ms as usize,
@@ -779,7 +761,7 @@ unsafe fn _keep_copy(src: *const u8, dst: *mut u8, n: usize) {
 }
 
 // ---------------------------------------------------------------------------
-// PLAN-1242: UDP, AF_UNIX IPC, DNS, socket options & TLS server (Linux x86_64)
+// PLAN-1242: UDP, AF_UNIX IPC, DNS, socket options & TLS server (Linux)
 // ---------------------------------------------------------------------------
 
 const KIND_UDP: i32 = 8;
@@ -987,8 +969,12 @@ pub unsafe extern "system" fn mn_pio_net_udp_recv_from(
         events: POLLIN,
         revents: 0,
     };
-    let wait = if timeout_ms < 0 { usize::MAX } else { timeout_ms as usize };
-    let pr = sc3(SYS_POLL, &mut pfd as *mut PollFd as usize, 1, wait);
+    let wait = if timeout_ms < 0 {
+        usize::MAX
+    } else {
+        timeout_ms as usize
+    };
+    let pr = poll(&mut pfd as *mut PollFd as usize, 1, wait);
     if pr == 0 {
         return TIMEOUT;
     }
@@ -1156,8 +1142,12 @@ pub unsafe extern "system" fn mn_pio_net_ipc_accept(lh: i32, timeout_ms: i32) ->
         events: POLLIN,
         revents: 0,
     };
-    let wait = if timeout_ms < 0 { usize::MAX } else { timeout_ms as usize };
-    let pr = sc3(SYS_POLL, &mut pfd as *mut PollFd as usize, 1, wait);
+    let wait = if timeout_ms < 0 {
+        usize::MAX
+    } else {
+        timeout_ms as usize
+    };
+    let pr = poll(&mut pfd as *mut PollFd as usize, 1, wait);
     if pr == 0 {
         return TIMEOUT;
     }
@@ -1216,8 +1206,12 @@ pub unsafe extern "system" fn mn_pio_net_ipc_io(
             events: POLLIN,
             revents: 0,
         };
-        let wait = if timeout_ms < 0 { usize::MAX } else { timeout_ms as usize };
-        let pr = sc3(SYS_POLL, &mut pfd as *mut PollFd as usize, 1, wait);
+        let wait = if timeout_ms < 0 {
+            usize::MAX
+        } else {
+            timeout_ms as usize
+        };
+        let pr = poll(&mut pfd as *mut PollFd as usize, 1, wait);
         if pr == 0 {
             return TIMEOUT;
         }

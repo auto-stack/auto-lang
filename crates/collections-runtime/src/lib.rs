@@ -11,15 +11,28 @@ extern crate ac_text_runtime;
 mod arena;
 mod json;
 mod physical;
-#[cfg(windows)]
-mod sched;
-#[cfg(any(windows, all(target_os = "linux", target_arch = "x86_64")))]
+#[cfg(any(
+    windows,
+    all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    )
+))]
 mod pio_1147;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 mod pio_linux;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 mod pio_linux_net;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 mod pio_linux_sysx;
 #[cfg(windows)]
 mod pio_net;
@@ -53,19 +66,22 @@ extern "system" {
     fn GetTickCount64() -> u64;
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+mod linux_uapi;
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 pub(crate) mod linux_os {
+    use crate::linux_uapi::*;
+    #[cfg(target_arch = "aarch64")]
+    pub(crate) use ac_text_runtime::linux_os::{sc0, sc1, sc2, sc3, sc4, sc6};
+    #[cfg(target_arch = "x86_64")]
     use core::arch::asm;
 
-    const SYS_READ: isize = 0;
-    const SYS_WRITE: isize = 1;
-    const SYS_CLOSE: isize = 3;
-    const SYS_MMAP: isize = 9;
-    const SYS_MPROTECT: isize = 10;
-    const SYS_MUNMAP: isize = 11;
-    const SYS_MADVISE: isize = 28;
-    const SYS_EXIT_GROUP: isize = 231;
-    const SYS_OPENAT: isize = 257;
     const AT_FDCWD: usize = (-100isize) as usize;
 
     #[inline(always)]
@@ -73,6 +89,7 @@ pub(crate) mod linux_os {
         (-4095..=-1).contains(&ret)
     }
 
+    #[cfg(target_arch = "x86_64")]
     #[inline(always)]
     pub(crate) unsafe fn sc0(nr: isize) -> isize {
         let ret: isize;
@@ -86,6 +103,7 @@ pub(crate) mod linux_os {
         ret
     }
 
+    #[cfg(target_arch = "x86_64")]
     #[inline(always)]
     pub(crate) unsafe fn sc1(nr: isize, a1: usize) -> isize {
         let ret: isize;
@@ -100,6 +118,7 @@ pub(crate) mod linux_os {
         ret
     }
 
+    #[cfg(target_arch = "x86_64")]
     #[inline(always)]
     pub(crate) unsafe fn sc2(nr: isize, a1: usize, a2: usize) -> isize {
         let ret: isize;
@@ -115,6 +134,7 @@ pub(crate) mod linux_os {
         ret
     }
 
+    #[cfg(target_arch = "x86_64")]
     #[inline(always)]
     pub(crate) unsafe fn sc3(nr: isize, a1: usize, a2: usize, a3: usize) -> isize {
         let ret: isize;
@@ -131,6 +151,7 @@ pub(crate) mod linux_os {
         ret
     }
 
+    #[cfg(target_arch = "x86_64")]
     #[inline(always)]
     pub(crate) unsafe fn sc4(nr: isize, a1: usize, a2: usize, a3: usize, a4: usize) -> isize {
         let ret: isize;
@@ -148,6 +169,7 @@ pub(crate) mod linux_os {
         ret
     }
 
+    #[cfg(target_arch = "x86_64")]
     #[inline(always)]
     pub(crate) unsafe fn sc6(
         nr: isize,
@@ -191,6 +213,11 @@ pub(crate) mod linux_os {
 
     #[cfg(not(feature = "in-process"))]
     pub unsafe fn exit_group(code: u32) -> ! {
+        #[cfg(target_arch = "aarch64")]
+        loop {
+            sc1(SYS_EXIT_GROUP, code as usize);
+        }
+        #[cfg(target_arch = "x86_64")]
         asm!(
             "syscall",
             in("rax") SYS_EXIT_GROUP,
@@ -680,7 +707,10 @@ fn write_out(buf: &[u8]) {
             );
         }
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
     unsafe {
         linux_os::write_fd(2, buf);
     }
@@ -714,7 +744,10 @@ fn console_write(stream: i32, buf: &[u8]) {
             );
         }
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
     unsafe {
         let fd = if stream == 0 { 1 } else { 2 };
         linux_os::write_fd(fd, buf);
@@ -976,7 +1009,10 @@ unsafe fn bitmap_reserve(bytes: usize) -> *mut u8 {
     VirtualAlloc(null_mut(), bytes, 0x2000, 4)
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 unsafe fn bitmap_reserve(bytes: usize) -> *mut u8 {
     let r = linux_os::mmap(0, bytes, 0, 0x22);
     if linux_os::is_errno(r) {
@@ -991,7 +1027,10 @@ unsafe fn bitmap_commit(addr: *mut u8, bytes: usize) -> *mut u8 {
     VirtualAlloc(addr, bytes, 0x1000, 4)
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 unsafe fn bitmap_commit(addr: *mut u8, bytes: usize) -> *mut u8 {
     if linux_os::mprotect(addr as usize, bytes, 3) == 0 {
         addr
@@ -1003,7 +1042,8 @@ unsafe fn bitmap_commit(addr: *mut u8, bytes: usize) -> *mut u8 {
 unsafe fn node_table_insert(p: *mut Node) {
     let s = state();
     if s.node_bitmap.is_null() {
-        let max_bytes = ((arena::reserve_limit() >> 7) + 4095) & !4095;
+        let max_bytes =
+            ((arena::reserve_limit() >> 7) + arena::page_size() - 1) & !(arena::page_size() - 1);
         let raw = bitmap_reserve(max_bytes);
         if raw.is_null() {
             mn_coll_abort(RESOURCE);
@@ -1013,7 +1053,7 @@ unsafe fn node_table_insert(p: *mut Node) {
     }
     let off = (p as usize) - arena::base_addr();
     let word = off >> 10;
-    let need_bytes = (((word + 1) << 3) + 4095) & !4095;
+    let need_bytes = (((word + 1) << 3) + arena::page_size() - 1) & !(arena::page_size() - 1);
     if need_bytes > s.node_bitmap_committed {
         if need_bytes > s.node_bitmap_reserved {
             mn_coll_abort(RESOURCE);
@@ -4306,7 +4346,11 @@ unsafe fn abort_execution() -> ! {
     {
         ExitProcess(70)
     }
-    #[cfg(all(not(feature = "in-process"), target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(
+        not(feature = "in-process"),
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
     {
         linux_os::exit_group(70)
     }
@@ -4314,6 +4358,9 @@ unsafe fn abort_execution() -> ! {
     // maps it to a negative status; the host process keeps running.
     #[cfg(feature = "in-process")]
     {
+        #[cfg(target_arch = "aarch64")]
+        core::arch::asm!("brk #0", options(noreturn));
+        #[cfg(target_arch = "x86_64")]
         core::arch::asm!("ud2", options(noreturn));
     }
 }
