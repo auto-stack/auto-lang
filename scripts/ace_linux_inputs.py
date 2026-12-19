@@ -273,13 +273,120 @@ def build_language_inputs(inventory, *, root=ROOT, against=None):
     return document
 
 
+
+def build_stdlib_inputs(root=ROOT):
+    """SpecDoc for the five documented Linux probes, independent of execution results."""
+    tests = root / 'crates' / 'av' / 'tests' / 'cases'
+    asm = (tests / 'stdlib_asm_972.rs').read_text(encoding='utf-8')
+
+    def fixture(key):
+        body, = re.findall(r'const ' + key + r': &str = r#"(.*?)"#;', asm, re.S)
+        return body
+
+    def grants(file, function):
+        code = (tests / file).read_text(encoding='utf-8')
+        body = code.split('fn ' + function + '()', 1)[1].split('\n}', 1)[0]
+        capabilities = re.findall(r'"(platform\.[a-z.]+)"\.into\(\)', body)
+        if not capabilities or len(capabilities) != len(set(capabilities)):
+            raise ValueError(f'invalid capability list in {function}')
+        return capabilities
+
+    def spec(name, source, *, caps=None, peer=None, expect=None):
+        return dict(id=name, entry='main', source=source, caps=caps or [], peer=peer,
+                    expect=expect or {'exit': 0}, mode='sys' if caps else 'aggregates',
+                    bucket='T-04-net' if peer else 'T-03-sys' if caps else 'T-02-core-asm',
+                    backends=['av', 'ac-direct', 'a2r', 'a2py'] if caps else ['av', 'a2r', 'a2py'])
+
+    text = fixture('TEXT_MAIN')
+    if text.count('return code') != 1:
+        raise ValueError('TEXT_MAIN no longer exposes its integer check')
+    text = text.replace('return code', 'if (code == 83343165) { return 0 }\n    return 1')
+    cases = [
+        spec('core_conv_972', fixture('FROM_INT_MAIN'), expect={'value': 1111511}),
+        spec('core_math_i32', """use std.math.square
+use std.math.cube
+fn main() int {
+    if (square(7) != 49) { return 1 }
+    if (cube(3) != 27) { return 2 }
+    return 0
+}
+"""),
+        spec('core_text_i32', text),
+        # sys973_dirs_and_replace, plus a missing source that must leave the old bytes intact.
+        spec('core_file_ops', """use std.file.create_dir
+use std.file.is_dir
+use std.file.write_text
+use std.file.read_bytes_len
+use std.file.read_text
+use std.file.replace_atomic
+use std.file.delete
+use std.file.exists
+use std.file.remove_dir
+fn main() int {
+    if (create_dir("p") != 0) { return 1 }
+    if (create_dir("p/sub") != 0) { return 2 }
+    if (!is_dir("p/sub")) { return 3 }
+    if (write_text("p/sub/a.txt", "old") != 0) { return 4 }
+    if (write_text("p/missing/b.txt", "new") == 0 || exists("p/missing/b.txt")) { return 5 }
+    if (replace_atomic("p/missing/b.txt", "p/sub/a.txt") == 0) { return 6 }
+    if (read_text("p/sub/a.txt") != "old") { return 7 }
+    if (write_text("p/sub/b.txt", "new") != 0) { return 8 }
+    if (replace_atomic("p/sub/b.txt", "p/sub/a.txt") != 0) { return 9 }
+    if (read_bytes_len("p/sub/a.txt") != 3 || read_text("p/sub/a.txt") != "new" || exists("p/sub/b.txt")) { return 10 }
+    if (delete("p/sub/a.txt") != 0) { return 11 }
+    if (remove_dir("p/sub") != 0) { return 12 }
+    if (exists("p/sub")) { return 13 }
+    if (remove_dir("p") != 0) { return 14 }
+    return 0
+}
+""", caps=grants('stdlib_sys_973.rs', 'sys_grants')),
+        # Use the public request API to keep the original three-second GET timeout.
+        spec('net_http_loopback', """use std.env.get
+use std.httpclient.http_request
+use std.httpclient.http_req_timeout
+use std.httpclient.http_send
+use std.httpclient.http_body_read_text
+use std.httpclient.http_body_close
+fn main() int {
+    let port = get("AUTO_TEST_PORT")
+    if (port == "") { return 10 }
+    let url = "http://127.0.0.1:" + port + "/"
+    let r = http_send(http_req_timeout(http_request("GET", url), 3000))
+    if (!r.ok) { return 10 }
+    if (r.status != 200) {
+        let _c = http_body_close(r.body_handle)
+        return 11
+    }
+    let b = http_body_read_text(r.body_handle, 4096)
+    if (!b.ok || b.text != "hello") { return 12 }
+    return 0
+}
+""", caps=grants('httpclient_1184.rs', 'full_grants'),
+             peer={'kind': 'http_canned', 'body': 'hello', 'status': '200 OK'}),
+    ]
+    return {'cases': cases}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--inventory', type=Path, required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument('--inventory', type=Path)
+    source.add_argument('--stdlib', action='store_true', help='write the five-case SpecDoc instead')
     parser.add_argument('--against', type=Path, help='previous language inputs for per-key drift checks')
     parser.add_argument('--out', required=True, type=Path, help='new JSON file outside the bundle')
     args = parser.parse_args()
     try:
+        if args.out.resolve().is_relative_to(ROOT):
+            raise ValueError('choose a new material path outside the checkout')
+        if args.stdlib:
+            data = build_stdlib_inputs()
+            if args.against and data != json.loads(args.against.read_bytes()):
+                raise ValueError('stdlib input drift')
+            with args.out.open('xb') as output:
+                output.write(canonical(data) + b'\n')
+            print(json.dumps({'file_sha256': sha256(args.out), 'cases': len(data['cases']),
+                              'rows': sum(len(c['backends']) for c in data['cases'])}))
+            return
         reference = json.loads(args.against.read_bytes()) if args.against else None
         document = build_language_inputs(json.loads(args.inventory.read_bytes()), against=reference)
         with args.out.open('xb') as output:
