@@ -1297,18 +1297,21 @@ fn plan1385_v04_real_linked_elf_audit_and_publish_explicit() {
     assert!(report.elf64_x86_64_exec);
     assert!(report.interpreter.is_none() && !report.has_dynamic);
     assert!(report.undefined_symbols.is_empty());
-    // This source needs the x86 platform shim, so ARM rejects it before staging.
+    // The same platform source now gets its own AArch64 shim. A build
+    // missing that backend still refuses the request before staging.
+    let arm = TargetDesc::LINUX_AARCH64;
     let arm_dir = dir.join("arm");
     std::fs::create_dir_all(&arm_dir).expect("arm workdir");
-    let err = crate::console::console_native_build_elf_for_target(
-        TargetDesc::LINUX_AARCH64,
-        &mir,
-        "d_main",
-        &arm_dir,
-    )
-    .unwrap_err();
-    assert!(matches!(err, MnError::Unsupported("target", _)), "{err:?}");
-    assert_eq!(std::fs::read_dir(&arm_dir).expect("arm workdir").count(), 0);
+    let result = crate::console::console_native_build_elf_for_target(arm, &mir, "d_main", &arm_dir);
+    if arm.isa_backend_compiled_in() {
+        let other = std::fs::read(result.unwrap().exe_path).unwrap();
+        crate::platform_io_linux::audit_elf_for_target(arm, &other, 4096).unwrap();
+        assert!(crate::platform_io_linux::audit_elf_for_target(arm, &bytes, 4096).is_err());
+        assert_ne!(bytes, other);
+    } else {
+        assert!(matches!(result, Err(MnError::Unsupported("target-isa", _))));
+        assert_eq!(std::fs::read_dir(&arm_dir).unwrap().count(), 0);
+    }
     // The wrong-machine copy of the REAL product is refused; the previous
     // product stays; the genuine product replaces it.
     let mut copy = bytes.clone();
