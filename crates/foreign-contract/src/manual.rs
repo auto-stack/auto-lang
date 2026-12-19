@@ -723,26 +723,26 @@ impl ManualManifest {
                     .into(),
             );
         }
-        let valid_target_callconv = crate::plan::ProviderAbi::for_target(&self.target)
-            .is_some_and(|abi| self.callconv == abi.callconv());
-        if !valid_target_callconv
+        let abi = crate::plan::ProviderAbi::for_target(&self.target)
+            .ok_or("foreign.abi: unsupported target/profile/callconv/direction")?;
+        if self.callconv != abi.callconv()
             || self.profile != crate::plan::PROFILE
             || self.direction != "source-import"
         {
             return Err("foreign.abi: unsupported target/profile/callconv/direction".into());
         }
-        // Only fixed scalar prototypes have a verified ARM64 provider frame.
-        // Do not let a new target inherit Win64 aggregate or callback lowering.
-        if self.target == crate::plan::LINUX_ARM_TARGET
-            && self
-                .facts
-                .functions
-                .iter()
-                .any(|f| !f.resource.as_ref().is_some_and(|sig| sig.is_sync_scalar()))
-        {
-            return Err(
-                "foreign.abi: AAPCS64 requires synchronous scalar resource signatures".into(),
-            );
+        for f in &self.facts.functions {
+            let sig = f.resource.as_ref();
+            let aggregate = sig
+                .map(|s| crate::aggregate::LinuxCall::plan(abi, s))
+                .transpose()?
+                .flatten();
+            if abi == crate::plan::ProviderAbi::Aapcs64
+                && aggregate.is_none()
+                && !sig.is_some_and(|s| s.is_sync_scalar())
+            {
+                return Err("foreign.abi: AAPCS64 requires synchronous scalar or by-value resource signatures".into());
+            }
         }
         if self.review_id.is_empty()
             || self.provider.is_empty()
