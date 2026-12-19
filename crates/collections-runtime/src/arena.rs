@@ -1,10 +1,15 @@
 //! A bounded native allocation domain. Every allocator header, alignment gap,
 //! free fragment, text ledger and buffer occupies the same committed pages.
 //! Reserve is virtual address space; commit/peak are actual private page bytes.
-use core::ptr::{null_mut, write};
 #[cfg(not(target_arch = "x86_64"))]
 use core::ptr::write_volatile;
-const PAGE: usize = 4096;
+use core::ptr::{null_mut, write};
+#[cfg(windows)]
+pub(crate) fn page_size() -> usize {
+    4096
+}
+#[cfg(target_os = "linux")]
+pub(crate) use ac_text_runtime::linux_os::page_size;
 pub const LIMIT: usize = 32 << 20;
 #[cfg(windows)]
 extern "system" {
@@ -12,7 +17,10 @@ extern "system" {
     fn VirtualFree(address: *mut u8, bytes: usize, kind: u32) -> i32;
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 unsafe fn os_reserve(bytes: usize) -> *mut u8 {
     let r = crate::linux_os::mmap(0, bytes, 0, 0x22);
     if (-4095..=-1).contains(&r) {
@@ -27,7 +35,10 @@ unsafe fn os_reserve(bytes: usize) -> *mut u8 {
     VirtualAlloc(null_mut(), bytes, 0x2000, 4)
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 unsafe fn os_commit(addr: *mut u8, bytes: usize) -> *mut u8 {
     if crate::linux_os::mprotect(addr as usize, bytes, 3) == 0 {
         addr
@@ -41,7 +52,10 @@ unsafe fn os_commit(addr: *mut u8, bytes: usize) -> *mut u8 {
     VirtualAlloc(addr, bytes, 0x1000, 4)
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 unsafe fn os_decommit(addr: *mut u8, bytes: usize) -> bool {
     let a = crate::linux_os::madvise(addr as usize, bytes, 4);
     let p = crate::linux_os::mprotect(addr as usize, bytes, 0);
@@ -134,7 +148,7 @@ pub fn enable_hosted_limit(bytes: usize) -> bool {
     if !arena().base.is_null() || bytes < LIMIT || bytes > (2048 << 20) {
         return false;
     }
-    let aligned = bytes & !(PAGE - 1);
+    let aligned = bytes & !(page_size() - 1);
     arena().reserve_limit = aligned;
     arena().limit = aligned;
     true
@@ -262,7 +276,7 @@ pub unsafe fn allocate_uninit(bytes: usize) -> *mut u8 {
         let Some(end) = arena().used.checked_add(size).filter(|n| *n <= limit) else {
             return null_mut();
         };
-        let commit = (end + PAGE - 1) & !(PAGE - 1);
+        let commit = (end + page_size() - 1) & !(page_size() - 1);
         if commit > limit {
             return null_mut();
         }
@@ -368,7 +382,7 @@ pub unsafe fn release(data: *mut u8) -> bool {
         let used = block as usize - arena().base as usize;
         arena().last_size = (*block).previous();
         arena().used = used;
-        let commit = (used + PAGE - 1) & !(PAGE - 1);
+        let commit = (used + page_size() - 1) & !(page_size() - 1);
         if commit < arena().committed {
             if !os_decommit(arena().base.add(commit), arena().committed - commit) {
                 arena().invalid += 1;
@@ -423,7 +437,7 @@ pub fn domain_peak() -> usize {
 /// Probe seam only tightens the fixed production ceiling; an active domain
 /// cannot set a ceiling below pages that are already committed.
 pub fn tighten_limit(bytes: usize) -> bool {
-    let bytes = (bytes.min(arena().reserve_limit)) & !(PAGE - 1);
+    let bytes = (bytes.min(arena().reserve_limit)) & !(page_size() - 1);
     if bytes < arena().committed || bytes > arena().limit {
         return false;
     }

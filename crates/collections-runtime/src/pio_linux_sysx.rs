@@ -1,8 +1,9 @@
-//! PLAN-1243: Opt-in Linux x86_64 `std.fsx`, `std.info`, and `std.dl` primitives (`no_std`).
+//! PLAN-1243: Opt-in Linux `std.fsx`, `std.info`, and `std.dl` primitives (`no_std`).
 
 use core::ptr::copy_nonoverlapping;
 
 use crate::linux_os::{is_errno, sc1, sc2, sc3, sc4, sc6};
+use crate::linux_uapi::*;
 use crate::pio_1147::{find_mem_slot, mn_pio_local_find_slot, KIND_FILE};
 
 const INVALID_VALUE: i32 = -1;
@@ -15,25 +16,6 @@ const MAX_CALL_BYTES: i32 = 65_536;
 
 const AT_FDCWD: usize = (-100isize) as usize;
 const AT_SYMLINK_NOFOLLOW: usize = 0x100;
-
-const SYS_READ: isize = 0;
-const SYS_CLOSE: isize = 3;
-const SYS_FSTAT: isize = 5;
-const SYS_POLL: isize = 7;
-const SYS_MMAP: isize = 9;
-const SYS_MUNMAP: isize = 11;
-const SYS_UNAME: isize = 63;
-const SYS_FLOCK: isize = 73;
-const SYS_SCHED_GETAFFINITY: isize = 204;
-const SYS_INOTIFY_ADD_WATCH: isize = 254;
-const SYS_OPENAT: isize = 257;
-const SYS_NEWFSTATAT: isize = 262;
-const SYS_LINKAT: isize = 265;
-const SYS_SYMLINKAT: isize = 266;
-const SYS_READLINKAT: isize = 267;
-const SYS_FCHMODAT: isize = 268;
-const SYS_UTIMENSAT: isize = 280;
-const SYS_INOTIFY_INIT1: isize = 294;
 
 const PROT_READ: usize = 1;
 const MAP_PRIVATE: usize = 2;
@@ -50,7 +32,7 @@ struct LinuxStat {
 
 impl LinuxStat {
     fn mode(&self) -> u32 {
-        u32::from_le_bytes([self.raw[24], self.raw[25], self.raw[26], self.raw[27]])
+        u32::from_le_bytes(self.raw[STAT_MODE..STAT_MODE + 4].try_into().unwrap())
     }
     fn size(&self) -> i64 {
         i64::from_le_bytes([
@@ -401,7 +383,7 @@ pub unsafe extern "system" fn mn_pio_fs_watch_op(
                 events: 1,
                 revents: 0,
             };
-            let pr = sc3(SYS_POLL, &mut pfd as *mut PollFd as usize, 1, 0);
+            let pr = poll(&mut pfd as *mut PollFd as usize, 1, 0);
             if pr <= 0 {
                 return 0;
             }
@@ -449,7 +431,10 @@ pub unsafe extern "system" fn mn_pio_sys_info_str(kind: i32, reg: i32, max_len: 
             n as i32
         }
         1 => {
+            #[cfg(target_arch = "x86_64")]
             let s = b"x86_64";
+            #[cfg(target_arch = "aarch64")]
+            let s = b"aarch64";
             let n = s.len().min(dst.len());
             dst[..n].copy_from_slice(&s[..n]);
             n as i32
@@ -528,7 +513,7 @@ pub unsafe extern "system" fn mn_pio_sys_info_i32(kind: i32) -> i32 {
             }
             cnt.max(1)
         }
-        1 => 4096,
+        1 => crate::arena::page_size() as i32,
         2 => 0,
         _ => INVALID_VALUE,
     }
