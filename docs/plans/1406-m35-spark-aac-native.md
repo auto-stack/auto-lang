@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1406
-status: execution_done               # drafting → executing → execution_done → reviewed → archived
+status: reviewed               # drafting → executing → execution_done → reviewed → archived
 feature_name: m35-spark-aac-native
 author: [Codex]
 plan_revision: 3
@@ -8,12 +8,12 @@ created_at: 2026-12-20
 updated_at: 2026-12-20
 
 # /auto-plan:review 逐项核过 §5 的 SD-* 后定稿（无契约变化则保持为空）：
-supersedes_spec_components: []
+supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md, docs/specs/auto-ac/aac-hosted-profile.md, docs/specs/ace-migration/m2-stdlib-io.md]
 new_spec_components: []
 touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
 
 affects: [auto-ac/aac-service-boundary, auto-ac/aac-hosted-profile, ace-migration/m2-stdlib-io]
-current_step: 5
+current_step: 6
 total_steps: 7
 ---
 
@@ -82,7 +82,7 @@ T-01 先在原基面证首红。T-02 核真实文件读取、非 ASCII 和 NUL�
 - [✅] T-03 work crates/aac-bridge/src/{protocol,execution}.rs、tests/conformance.rs 及 crates/native/src/{emit,linux_lang}.rs 复用 1391 标量发射，实施 V3 / AC-03。
 - [✅] T-04 work T-01/03 后 tests/aac-gen1/src/lib.rs 与 worker 接 V4 / AC-04。含 aac/support/paged_file.at、aac/host/bridge/client.at、crates/aac-bridge/tests/spark_hosted.rs 与 stdlib/ace/sys/sysplat_lnx.at 的实跑阻断修复。
 - [✅] T-05 work 复核主线依赖、V5 和 §9 交接 / AC-05。
-- [ ] T-06 review 冻结复审 V1～5、差额和 SD / AC-01～05。
+- [✅] T-06 review 冻结复审 V1～5、差额和 SD / AC-01～05。
 - [ ] T-07 merge V5 冻结并集及采用、落规范、归档、守卫、登记核销 / AC-06。
 
 ## 9. 复审记录
@@ -153,6 +153,10 @@ milestone=M3.5，source=auto-lang/1406-m35-spark-aac-native.md@r3 AC-01～05，r
 - 1406-A-linux · Aunix-x64-CLI / OS-102 V-09。共享 sysplat_lnx、旧 x64 Linux 启动和 ELF。按执行指南 §6/§10 从冻结版重制 ace-linux 与标准库，核清单及实际包摘要，在来宾重放原 1040 和 Linux 环境、进程与文件测试。补测 host_files.rs 的长键值和 argv 输入（A0 跨 64 字节的中文、后续键、前 64 字节相同的 test 参数），要求全文相等、后项可读、参数区分、缺工具 127、超时后可恢复。EM62、拒 ARM 及旧件回退。D4 本身限定 Spark，本案不交付 x64 原生 AAC，图形不涉及。
 
 stage: work · PLAN-1406 r3 · outcome: pass · T-01～05 / AC-01～04 和 AC-05 工作部分。next: review。固定组冻结并集交 merge，Windows、Aunix 另签。
+
+### stage: review · PLAN-1406 r3 · review_scope: final · outcome: pass
+
+[正式复审](../reviews/plan-1406.md) 36c655642 仅文档，实施 792e217f9，AC-01～05 通过。独立单文件 81-38 追踪到封存 fd 执行，真实 43，源、ABC、ELF 的摘要与收据相符，工作目录已回收。独立工具准备 0.147s，执行及 readelf 1.251s，重算 0.003s。T-07 接 SD-01～03 和十组冻结并集。无新增技术债，D-1395-01 的非 Windows 构建问题已在 Spark 闭合，保留 W2 回签。其他平台未签。
 
 ## 10. 待澄清事项
 
