@@ -171,7 +171,7 @@ python3 "$b/ace_linux_suite.py" --bundle "$b" --revision "$REV" --manifest-sha25
 | 实际 CPU | 13th Gen Intel Core i5-13600KF, 4 可见逻辑 CPU（报告值） | AArch64, 20 逻辑 CPU; 1379 未记 CPU 型号, GPU 为 NVIDIA GB10, 不充作 CPU |
 | 同源哈希 | hello.at `b29d31de…2721`; 1078 `b7e5f25e…c6`; 1085 `fd31cfec…41a` | 未验: 1379/1383 报告未记源码 SHA-256, 只记 1078/1085 与 14→17→14 / 42→43, 不补造 |
 | ABI/产物 | x86_64-unknown-linux-musl 静态 ELF64 EXEC; 四个 hello 产物 | ELF64 AArch64 `e_machine=183`; rustc host aarch64-unknown-linux-gnu; 未提供直接 AC ARM64 产物 |
-| 缓存 | target 缓存已热; 正控后页缓存热; 首样非冷缓存, 未清页缓存 | 共享 target/sccache; 1380 计量用 RUSTC_WRAPPER unset, build.jobs=12; 无本案口径的 per-lane 页面/RSS 成本 |
+| 缓存 | target 缓存已热; 正控后页缓存热; 首样非冷缓存, 未清页缓存 | 共享 target/cargo 缓存; sccache 已装但 1380 计量用 RUSTC_WRAPPER unset, build.jobs=12; 无本案口径的 per-lane 页面/RSS 成本 |
 | 窗口后端 | 仅控制台; 无活动用户 Wayland/DISPLAY, 桌面上游未验 | 1379 记录 X11 会话可用、DISPLAY 设、WAYLAND 未设; 1383 仅控制台; GUI 未验 |
 | 工具 | rustc/cargo 1.98.0, Zig 0.15.1, GNU ld 2.46, GNU time 1.10 | rustc/cargo 1.100.1, GNU ld/readelf 2.42, sccache 0.17.0; Zig 在 1379 缺失(交 1386) |
 | 已验/未验 | hello 4/4, language 6/6 PASS; V-03 成本原数已量 | AV/A2R 子集功能 PASS(76526aa08); 直接 AC ARM64 未交付; AV/A2R 同口径成本、GUI 与整个语料均未验 |
