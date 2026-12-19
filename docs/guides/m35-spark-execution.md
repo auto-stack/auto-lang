@@ -91,12 +91,12 @@ run_m35 verify cargo t "${groups[@]}" --run-prepared "$P/prep/prepared.json" --o
 
 [联合排期](../design/strategy/v06-m35-delivery-roadmap.md#cross) · [设计依据](../design/83-spark-native-linux-and-arm64.md#cross) · [UI 实包](../../../auto-ui/docs/design/autoui/m3-linux-runtime-and-delivery.md#m35-cross)
 
-**2026-12-19 · Spark 上接手 1386 / UI-264。** 早期进度记录中的 VMware 私网地址超时保留作首败。现在从 Spark 使用 [C 开发通道](#dev-tunnel)，先运行 `ssh -nT aunix 'uname -sm; readlink -f /run/current-system'`，核实际来宾、`Linux x86_64` 和系统代际。不要再从 Spark 直连历史私网地址。若在途 worktree 早于本说明，在 Spark 上读主检出的 `~/github/auto-lang/docs/guides/m35-spark-execution.md` §6，计划进度仍看各仓主检出。无需为读取文档而改动或重置实施分支。
+**2026-12-19 · Spark 上复用 1386 / UI-264 的交付。** 早期进度记录中的 VMware 私网地址超时保留作首败。现在从 Spark 使用 [C 开发通道](#dev-tunnel)，先运行 `ssh -nT aunix 'uname -sm; readlink -f /run/current-system'`，核实际来宾、`Linux x86_64` 和系统代际。不要再从 Spark 直连历史私网地址。若在途 worktree 早于本说明，在 Spark 上读主检出的 `~/github/auto-lang/docs/guides/m35-spark-execution.md` §6，计划进度仍看各仓主检出。无需为读取文档而改动或重置实施分支。
 
-- **1386 T-05**　接 T-04 已制备的四个 `probe-v19` 和 `probe-v20/bin/mixed`，先核构建指纹与独立摘要。按 §6 的单件示例分轮或按原清单整包交付，核原版 42、变体 43、退出码及坏摘要执行前拒绝，回收原始报告，按 V-05、06 记录实际结果。C 通道自测不能代签这些探针。
-- **UI-264**　先核当前 Aunix 的 OpenSSL 运行库与 dev 的 Nix 同源关系。仅使用批准的 SDK 来源，导入和验证仍走离线入口。按 V-05、06 分别核 Spark 交叉链接及 Aunix 真实装载，保留污染反控。两个计划共用来宾时错开验证窗口、分开材料目录。
+- **[1386 已归档](../plans/archive/1386-m35-spark-cross-toolchain.md)**　Aunix 上四个 v19 探针和 v20 混合变体分别通过 42、43 及错误摘要拒收。后续按采用版本用 `scripts/aunix_cross.py` 重建工具并复核指纹，勿依赖已清理的计划目录。
+- **[UI-264 已归档](../../../auto-ui/docs/plans/archive/264-m35-aunix-sdk-sysroot.md)**　已核同源 OpenSSL 3.6.5 开发头和库、交叉链接与实际装载。后续按采用的系统代际与独立摘要导入和核验 SDK。不同计划使用独立材料目录，错开来宾窗口。
 
-以下是四案约定的首版接口。脚本和参数由各案实施，立项时未交付。每一步只把已核内容交下游。下游试接可以用明确标记的阶段版本，最终签收必须按实际采用提交和输入复核。
+以下是四案的接口约定。X1、X2 以已归档版本和实际工具为准，X3、X4 按各自计划推进。每一步只把已核内容交下游。下游试接可以用明确标记的阶段版本，最终签收必须按实际采用提交和输入复核。
 
 ### 5.1 先认清三个位置
 
@@ -237,8 +237,8 @@ cat "$P/c-results/err" >&2
 
    1382 以 [Spark 归档](../plans/archive/1382-m35-arm64-av-platform-io.md)和[交付报告](../reports/plan-1382.md)为准。Windows 的 r2 草案早于归档，后续复验可对照其关注的非零业务返回、释放后访问、超时后邻进程存活、回环双向收发和 x86 目标号表隔离。逐项查实测范围，未覆盖的项目不计为通过，无需重开 1382。
 
-3. **UI 开发配置。** UI-263 在 `a77b79f7` 记录了 `plan-263-dev@910a2bbd` 的 `linux-x11` 与无显示验证。核实际采用树的 runtime 与 tools 的 Cargo 特性名，再运行 UI-272、UI-271。已有等价实现时不再引入第二个开关。记录若仍显示锁屏，先做无头与包验证，等待已授权桌面再验真实点击。UI-263 对 Aunix 的原验收单列。
-4. **按入口调度。** UI-272 先交独立宿主启动和清理方法，UI-271 先交包目标、只读验包与独立窗，RQ 试验按窗口串行。Windows 上的 1385 先交实际目标模型及拒绝测试，1390 才改公共发射。1391 可先核链接器和启动约定，等 1390 的真实对象后接线。每个共享文件由路线表中的主写者先交冻结提交。
+3. **UI 开发配置。** UI-263 已归档，复用已验证的 `linux-x11` 与纯 Wayland 隔离配置。UI-272 已交付独立窗和 RQHost，UI-271 复用已采用的入口。窗口类测试按可用的真实桌面安排。
+4. **按入口调度。** 沿用 UI-272 的独立宿主启动和清理方法，UI-271 先交包目标、只读验包与独立窗，RQ 试验按窗口串行。Windows 上的 1385 先交实际目标模型及拒绝测试，1390 才改公共发射。1391 可先核链接器和启动约定，等 1390 的真实对象后接线。每个共享文件由路线表中的主写者先交冻结提交。
 5. **分别交证据。** UI 记录实际源码、事件处理者、后端、协议、进程和窗口状态。AC 记录源码、受检入口、目标、对象、镜像、执行环境与原始输出。每次增加固定组或改变图形并发，按 1380 的测量边界交 S5c 复核，避免在性能测量时并发重载。
 
 <a id="d-work"></a>

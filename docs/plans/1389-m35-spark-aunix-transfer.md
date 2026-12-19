@@ -59,7 +59,7 @@ total_steps: 8
 
 ### 4.2 依赖和写入边界
 
-[1379](archive/1379-m35-spark-host-baseline.md)已归档并交出实际 Spark 身份与可用工具。T-01 复核当前身份，可先做 T-01～03 的本地工作。与 [X1](1386-m35-spark-cross-toolchain.md)、[X2](../../../auto-ui/docs/plans/264-m35-aunix-sdk-sysroot.md) 并行，先发格式样例。X0 只新增独立工具与专测。X2 负责 SDK 的来源和导入，X3、X4 持有单包、工具包及整批脚本。1377、1378 原路径继续可用，无需等待 X0。避免占用 1380、批量回归或图形专测时段。只访问已分派的三机账户、指定目标和登记材料目录。
+[1379](archive/1379-m35-spark-host-baseline.md)已归档并交出实际 Spark 身份与可用工具。T-01 复核当前身份，可先做 T-01～03 的本地工作。与 [X1](archive/1386-m35-spark-cross-toolchain.md)、[X2](../../../auto-ui/docs/plans/archive/264-m35-aunix-sdk-sysroot.md) 并行，先发格式样例。X0 只新增独立工具与专测。X2 负责 SDK 的来源和导入，X3、X4 持有单包、工具包及整批脚本。1377、1378 原路径继续可用，无需等待 X0。避免占用 1380、批量回归或图形专测时段。只访问已分派的三机账户、指定目标和登记材料目录。
 
 ## 5. 详细设计
 
