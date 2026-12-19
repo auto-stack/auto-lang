@@ -187,6 +187,14 @@ R1 反例在空授权 Linux 包给显式 x86 传 ARM 库，实际 mn.unsupported
 
 reviewed_commit=79af3e31e66fe426f6b1883138f5d84dd4d27b1f，计划 bc17cdd3c r1。Codex 在本会话独立检查实施树和负控，无外部分派。复审 7 项含两个预期失败 2.626s，等 1406 35s。R1 已闭合，AC-01～04 通过。[正式记录](../../reviews/plan-1404.md) 冻结 SD-01、02。下一步 merge。
 
+### stage: merge · prepared · 1405 主线差额复核
+
+首次 guarded rebase 到 83b481318，range-diff 7/7 等价，非文档同 79af3e31e，规范与复审后 7f1d7025f。等 Notes 50s 后 ARM/x86 三库 0.457/0.471s，制备与发现 5.300/0.170s。库 54 和对象 5 命令 1.352s，双目标实链 1 命令 0.349s，1391 10 与本案 12 命令 6.531s，均通过。三组 27.713s、再等待 15s、运行 62.182s，12/4/13 绿。收据 SHA256 409f7bb3649833580bc14051bcdfd50ce7360ea32d805ae478f8163ad749af79。此时 master 已先进 1405，落地前检查停止，不把此轮作为新主线结果。
+
+- 最新代码基线 e41242277ee96a5297e13829713b84663fca33bf 已含 1405。二次 guarded rebase，range-diff 8/8 等价，候选 970dd14c8ae0febba8c265b82663f826f853330c，实施 83e0a26c2d7087c1b3599a80ef89dd40b4b379a0。重叠仅 emit.rs 的外部检查与本案远引用、collections-runtime/src/lib.rs 的端口抽取与本案系统层，按符号各自保留。Cargo.lock SHA256 940cb44c20a24f98b12b87740ff816140cd76f5d8412f83e4f9ada378ab88d05。静态库重制 SHA256 前缀 Text、Collections、Sched，ARM 79faff23424bc157、5a9abab1c7cabd29、24fb8607c7237e07，x86 43d7963c5f882b1a、12c6223445710f9f、99323eab7d60bb98。
+- 等 1406 10s 后按 §6 重跑。三库 1.261/1.146s，Native 制备 38.614s，发现 0.164s。库 54/54 0.41s 和 1390 5/5 0.85s，命令 1.422s。原 ignore 实链 1/1 0.20s，命令 0.368s。1391 10/10 3.06s 和 1404 12/12 3.22s，命令 6.450s。84 发现、82 通过，SDK 与旧库专项仍未执行。44 项按前法实测命令 9.506s，新增 12 用例按上表顺序分别 0.197391、0.203429、0.201135、0.270601、0.188243、0.166721、0.151835、0.165636、0.196826、0.198752、1.223666、0.508734s。cargo test --locked -p ace-av --test linux_async -- --test-threads=1，1/1，制备 8.07s，执行 0.03s，命令 8.137s。以上全部退出 0，未分计清理。无新编译警告，Collections 仅余存量 munmap。
+- 独立 readelf 再核 9 件，EM183 八件、EM62 一件，无 INTERP、DYNAMIC、NEEDED 或 pthread_。集合 afa6f57969b17f66、错误 7f5fc26de4a24d4b、应答 56695f3a74bdb4ba、系统包 1f158a7ae587b04a、x86 c1686b244d208751。D-1405-01 维持 OPEN，端口单测未算作直接 AC 外部 provider。D4 已由 1406 认领，仍以本案最终采用提交为准。
+
 ## 10. 待澄清事项
 
 当前无新增决定。若实际交付须改变 ABI 或下游分工，先反馈影响与所需决定。
