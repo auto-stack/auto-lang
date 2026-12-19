@@ -13,7 +13,7 @@ new_spec_components: []
 touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
 
 affects: [auto-test-case/ace-linux-suite]                   # 受影响的 specs 路径，如 [auto-lang/vm]
-current_step: 0
+current_step: 1
 total_steps: 7
 ---
 
@@ -69,7 +69,7 @@ Linux AArch64，Rust dev/runtime-dev，ld.lld，Python 3，readelf，GNU time。
 
 ## 8. 执行步骤
 
-- [ ] T-01 work · 独立，scripts/ace_linux_inputs.py 与两树 inventory，V1/AC-01。
+- [x] T-01 work · 独立，scripts/ace_linux_inputs.py 与两树 inventory，V1/AC-01。
 - [ ] T-02 work · 接 T-01，crates/native/examples/ace-linux-ac-lang.rs 与 scripts/spark_parity.py（新），V2/AC-02。
 - [ ] T-03 work · 接 T-01，crates/av/examples/ace-linux-stdlib-prep.rs 与 spark_runtime_1404，V3/AC-03。
 - [ ] T-04 work · 接 T-02 pilot，crates/native/examples/ace-linux-hello.rs、scripts/spark_parity.py，V4/AC-04。
@@ -81,6 +81,9 @@ Linux AArch64，Rust dev/runtime-dev，ld.lld，Python 3，readelf，GNU time。
 
 stage: new · PLAN-1407 r1 · outcome: pass · next: work。以本次合同提交 §0～8 为授权快照。无原生任务跟踪器时以 §8 为准。
 合同 824953e07 §0～8，依据用户明确实施委派进入 work。
+ 
+- [✅ 已完成] T-01 · 7714fbf8d，专树与 §3 一致，auto-down 48cd962。空窗 5 jobs，cargo build --locked dev 四工具 69.098s，ARM/x86 三库 1.297/1.120s。git archive 3601c359a crates/auto-lang/test/cases 到材料区，同一当前 auto-case migration-inventory --schema-version 2 --suite 各自 language.suite.ad 用 4.212/4.189s。3601c359a 为本地 1375 最后代码合并点，锁 f5eecabe…24c1 与归档匹配，语言输入树无差，非原 SHA 或原工具复跑。suite/case/check 全外连接，仅替换绝对根后两版各 47 文件/821 Case/3104 唯一键，增删改 0。按键排序的 [suite,case,check,semantic] 列表紧凑 UTF8 sort_keys SHA256 11c2d20407d2edf0d72fcdeb6e1c1a1f728ef488b45a2c120ddfd007e26008cf。V1 比对及 compare_rows 删末项、重首项、改首 oracle_sha256 均按预期拒，合计 1.150s。
+- ace_linux_inputs.py 0.295s 三端语义 2f559ee118efa3b0fa407606101f5768e8179d399598987e528564fe0c185335，2174 键，AV 753、AC-direct 636+115 SKIP、A2R 670，三端该 check ID 缺声明 68/70/151。另 ac-native 两条 scalar SKIP（1080 pipe、1092 with）属旧 117，其 1078 RUN 是 Gen1，与 28 gen1 合 29。其余 930 只对账。五标准库输入 0.061s，17 格含 5 A2Py。未把声明充实跑。
 
 ## 10. 待澄清事项
 
