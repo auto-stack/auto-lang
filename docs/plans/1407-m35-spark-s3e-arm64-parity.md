@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1407
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: executing               # drafting → executing → execution_done → reviewed → archived
 feature_name: m35-spark-s3e-arm64-parity
 author: [Codex]
 plan_revision: 1
@@ -80,6 +80,7 @@ Linux AArch64，Rust dev/runtime-dev，ld.lld，Python 3，readelf，GNU time。
 ## 9. 复审记录
 
 stage: new · PLAN-1407 r1 · outcome: pass · next: work。以本次合同提交 §0～8 为授权快照。无原生任务跟踪器时以 §8 为准。
+合同 824953e07 §0～8，依据用户明确实施委派进入 work。
 
 ## 10. 待澄清事项
 
