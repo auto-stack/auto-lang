@@ -156,6 +156,7 @@ def inspect_elf(path: Path) -> dict:
     if readelf_bin:
         proc = subprocess.run(
             [readelf_bin, "-lW", "-dW", "--version-info", str(resolved)],
+            env={**os.environ, "LC_ALL": "C"},
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -965,19 +966,22 @@ def generate_probe_workspace(
         if extra_link_lib
         else ""
     )
-    (mixed_dir / "build.rs").write_text(
-        f'''use std::env;
+    build_rs_template = r'''use std::env;
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-fn run_checked(cmd: &mut Command) {{
-    let desc = format!("{{cmd:?}}");
-    let status = cmd.status().unwrap_or_else(|e| panic!("failed to spawn {{desc}}: {{e}}"));
-    assert!(status.success(), "command failed: {{desc}} ({{status}})");
-}}
+fn run_checked(cmd: &mut Command) {
+    let desc = format!("{cmd:?}");
+    let status = cmd.status().unwrap_or_else(|e| panic!("failed to spawn {desc}: {e}"));
+    assert!(status.success(), "command failed: {desc} ({status})");
+}
 
-fn main() {{
+fn json_escape(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+fn main() {
     println!("cargo:rerun-if-changed=c/add_c.c");
     println!("cargo:rerun-if-changed=cpp/add_cpp.cpp");
     let host = env::var("HOST").expect("HOST");
@@ -999,16 +1003,23 @@ fn main() {{
     run_checked(Command::new(&ar).arg("rcs").arg(&cpp_lib).arg(&cpp_obj));
 
     let trace = format!(
-        "{{\\"host\\":\\"{{host}}\\",\\"target\\":\\"{{target}}\\",\\"cc\\":\\"{{cc}}\\",\\"cxx\\":\\"{{cxx}}\\",\\"ar\\":\\"{{ar}}\\"}}"
+        "{{\"host\":\"{}\",\"target\":\"{}\",\"cc\":\"{}\",\"cxx\":\"{}\",\"ar\":\"{}\"}}",
+        json_escape(&host),
+        json_escape(&target),
+        json_escape(&cc),
+        json_escape(&cxx),
+        json_escape(&ar),
     );
     fs::write(out_dir.join("build_trace.json"), trace).expect("write build_trace.json");
 
-    println!("cargo:rustc-link-search=native={{}}", out_dir.display());
+    println!("cargo:rustc-link-search=native={}", out_dir.display());
     println!("cargo:rustc-link-lib=static=probe_c");
     println!("cargo:rustc-link-lib=static=probe_cpp");
     println!("cargo:rustc-link-lib=c++");
-{extra_line}}}
-''',
+__EXTRA_LINE__}
+'''
+    (mixed_dir / "build.rs").write_text(
+        build_rs_template.replace("__EXTRA_LINE__", extra_line),
         encoding="utf-8",
     )
     (mixed_dir / "src" / "main.rs").write_text(

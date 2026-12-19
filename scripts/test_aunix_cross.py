@@ -177,10 +177,14 @@ class TestAunixCross(unittest.TestCase):
         self.assertEqual(ctx.exception.stage, "zig_arch")
         self.assertIn("x86_64", ctx.exception.detail)
 
-    def test_05_reject_real_spark_rustc_missing_x86_64_target_stdlib(self) -> None:
+    def test_05_reject_rustc_missing_x86_64_target_stdlib(self) -> None:
         zig = _compile_native_dummy_zig(self.root / "zig")
+        rustc, cargo = _create_fake_rustc_with_x86_stdlib(
+            self.root / "rust_missing_target",
+            include_target_stdlib=False,
+        )
         with self.assertRaises(ac.CrossToolchainError) as ctx:
-            ac.inspect_host_tools(zig, rustc="rustc", cargo="cargo", rustup="rustup")
+            ac.inspect_host_tools(zig, rustc=rustc, cargo=cargo, rustup=None)
         self.assertEqual(ctx.exception.stage, "rust_target")
         self.assertIn("x86_64-unknown-linux-gnu", ctx.exception.detail)
 
