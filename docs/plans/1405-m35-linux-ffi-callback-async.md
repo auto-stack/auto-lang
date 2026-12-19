@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1405
-status: drafting
+status: executing
 plan_revision: 1
 feature_name: m35-linux-ffi-callback-async
 author: [Codex]
