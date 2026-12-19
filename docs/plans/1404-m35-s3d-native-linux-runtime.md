@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1404
-status: execution_done
+status: reviewed
 feature_name: m35-s3d-native-linux-runtime
 author: [Codex]
 plan_revision: 1
@@ -8,12 +8,12 @@ created_at: 2026-12-20
 updated_at: 2026-12-20
 
 # /auto-plan:review 逐项核过 §5 的 SD-* 后定稿（无契约变化则保持为空）：
-supersedes_spec_components: []
+supersedes_spec_components: [docs/specs/auto-ac/linux-native-platform.md, docs/specs/auto-ac/source-console-output.md]
 new_spec_components: []
 touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
 
 affects: [auto-ac]
-current_step: 5
+current_step: 6
 total_steps: 7
 ---
 
@@ -103,7 +103,7 @@ cargo t "${groups[@]}" --run-prepared "$P/prep/prepared.json" --out "$P/verify"
 - [✅] T-03 work · 接 T-02，collections-runtime、platform_io_linux、linux_lang、collections_lower 接目标、页和清理，V2，AC-02。
 - [✅] T-04 work · 接 T-02，sched-runtime、native 调度和发射，V2，AC-02。
 - [✅] T-05 work · 合验前三项，crates/native/tests 和 §9，V1–3，AC-01–03。
-- [ ] T-06 review · 冻结独立核验 §5–7 与下游负控，AC-04。
+- [✅] T-06 review · 冻结独立核验 §5–7 与下游负控，AC-04。
 - [ ] T-07 merge · 冻结并集、两份规范、路线、归档和守卫清理，AC-05。
 
 ## 9. 复审记录
@@ -182,6 +182,10 @@ readelf -hW -lW -dW -sW 核导出 8 件 EM183、1 件 EM62。全部 _start、静
 ### stage: work · r1 · 修复通过 · execution_done
 
 R1 反例在空授权 Linux 包给显式 x86 传 ARM 库，实际 mn.unsupported.host.unauthorized 抢在错库前，退出 101，0.59s，命令 3.943s，等 Notes 50s。79af3e31e66fe426f6b1883138f5d84dd4d27b1f 将显式双向机器校验前移，旧 build_stdlib_ac_linux 保持原顺序。永久 stdlib_round_trip 对两种错件均核目标诊断与零文件，同机正确库仍须授权。重制 7.227s，定向 2/2 命令 1.535s，执行 1.37s，44/44 独立逐例重放 9.910s。新增 12 项按上表顺序为 0.198795、0.205944、0.194688、0.233594、0.178044、0.164491、0.164019、0.223817、0.225379、0.194957、1.158048、0.592994s，全部含清理。T-05 完成，取代 fd01cdd69 的实施交接。本案未改 1405 已临时合测的库符号。
+
+### stage: review · review_scope: final · pass · 第二轮
+
+reviewed_commit=79af3e31e66fe426f6b1883138f5d84dd4d27b1f，计划 bc17cdd3c r1。Codex 在本会话独立检查实施树和负控，无外部分派。复审 7 项含两个预期失败 2.626s，等 1406 35s。R1 已闭合，AC-01～04 通过。[正式记录](../../reviews/plan-1404.md) 冻结 SD-01、02。下一步 merge。
 
 ## 10. 待澄清事项
 
