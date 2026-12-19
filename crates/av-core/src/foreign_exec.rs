@@ -891,6 +891,13 @@ enum DynRetBits {
     Void,
 }
 
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+mod linux_scalar;
+
 macro_rules! invoke_fp_gp_ret {
     ($addr:expr, $w:expr, $wlen:expr, $fp:expr, $ret:ty) => {{
         macro_rules! call16 {
@@ -3630,6 +3637,16 @@ impl ForeignStubTable {
         };
         let addr = dyn_callable.addr;
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || unsafe {
+            // lookup validated the signature, generation and resource hash.
+            // Use the same signature that drove argument checking and packing.
+            #[cfg(all(
+                target_os = "linux",
+                target_env = "gnu",
+                any(target_arch = "x86_64", target_arch = "aarch64")
+            ))]
+            if let Some(bits) = linux_scalar::invoke(addr, sig, &words[..wlen], ret_bank) {
+                return bits;
+            }
             invoke_c_dynamic(addr, &words, wlen, fp_mask_0_3, ret_bank)
         }))
         .map_err(|payload| {
