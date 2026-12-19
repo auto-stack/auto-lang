@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1405
-status: executing
+status: execution_done
 plan_revision: 3
 feature_name: m35-linux-ffi-callback-async
 author: [Codex]
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-abi]
-current_step: 3
+current_step: 5
 total_steps: 7
 ---
 
@@ -76,8 +76,8 @@ Rust、目标汇编、GNU C、POSIX、Cargo dev/test、X1。增量编译，测�
 - [x] T-01 work 按 §4 核身份、登记、原有失效边界与 V-01～02 基线。
 - [x] T-02 work 接 T-01，§5.1 实现并验 V-01。
 - [x] T-03 work 接 T-01，§5.3 实现并验 V-02。
-- [ ] T-04 work 接 T-02，§5.2 加载与调用、V-03 集成。
-- [ ] T-05 work 接 T-03/04，V-04、交叉制备、两端交接与 SD 草案。
+- [x] T-04 work 接 T-02，§5.2 加载与调用、V-03 集成。
+- [x] T-05 work 接 T-03/04，V-04、交叉制备、两端交接与 SD 草案。
 - [ ] T-06 review 接 T-05，AC-04 逐项审查。
 - [ ] T-07 merge 接 T-06，AC-05，核最新主线与冻结门后收尾。
 
@@ -95,6 +95,40 @@ stage: new · PLAN-1405 r1 · outcome: pass · next: work。呈现 r1 后按本�
 ### T-04/05 进行中
 
 stage: new · r3 · outcome: pass · next: work。基于 r2 e20d5477e，SD-03 补现行 L-03 过期记录，V-04 补可独立核的原 SysV 对象。1404 的 11d2b3808 明确 build_direct_ac_linux_for_target 的 ARM 非空 foreign/extra_libs 不支持，运行库链须零 CRT，不能用 pthread 动态宿主代签。ARM 直接 AC 接受外部归档并提供 POSIX 宿主链接条件后由 Native/ABI 负责人复验。计划按用户指示将此项列为待验，原 AV 和 POSIX 义务不变。
+
+### stage: work · r3 · outcome: pass · T-04/05 [✅ 已完成]
+
+AC-01～03 本端通过，next: review。r3 合同 5f36fa702，专树同 §8，auto-down 同上。锁 SHA-256 940cb44c20a24f98b12b87740ff816140cd76f5d8412f83e4f9ada378ab88d05。首次同步守卫 clean，53d5b917e→76acb220a，714b406a7 合入 9a3fcbca9（清理多余空 test 表和 Win 专用导入），773250596→ba64cdc5e，581287fa2→8a320b082b9876acbaedef86f43db8fcfae2b2e7，非 docs 零差异。规范与路线草案 5b31c26612ef7beaa51bc521d7f14fde29d189e4。未改 1404 的平台逻辑。
+
+- 显式准备器首试多余空 test 表 exit 101，0.015s，已修。初次三例 build 26.794s、1405 制备 0.373s。再制备 2.169+0.336s，集成 4/4，准备 16.22、执行 0.15、总 16.407s。C 直接连 POSIX 后 5/5，2.270s。新增 SysV 对象反控首轮 5/6 缺 storable 能力，3.196s。补齐后 5/6，2.925s。单例 2.711s 确认混用两端声明只报 foreign.authority。改用成对 ARM 输入后错误生成 1720B，2.641s，以上四轮均 exit 101。emit.rs 在原聚合守卫扩查回调及异步，错目标报 foreign.target，匹配对象含 twice 和五个端口符号。6/6，4.181s。关闭中快照与第 65 槽对照后 callback_bridge 7/7，7.397s。
+- GNU x64 cargo build --locked -p ace-collections-runtime --profile runtime-dev --target x86_64-unknown-linux-gnu 0.944、重放 0.397s。用 sysroot 的 gcc-ld/ld.lld -static --entry=mn_coll_arena_limit，分别 --gc-sections / --no-gc-sections，0.015/0.017s，两个同步 ELF 均静态，无 pthread 依赖。cargo t --list / cargo t ace-foreign-contract auto-bindgen ace-av ace-abi ace-native --select-only / python3 -B scripts/m35_group_audit.py --out P/audit.json 为 0.251/0.061/5.230s。审计均含 mixed_split_required。沿 1403 前两整组，后三组按本机可用模块，不运行 MSVC、PE、SDK 及未准备 Windows provider。ace-spark-av 的 spark_parity_1383 未覆盖本次 FFI。
+- 工作轮（debug/test，exit 0）cargo build --locked -p ace-av --example prepare_1405 --example prepare_1398 --example prepare_1403，10.487s，各 example 传新目录与 aarch64-unknown-linux-gnu，0.436/0.541/0.375s。AV_CALLBACK_FIXTURES、AV_SCALAR_FIXTURES、AV_AGG_FIXTURES 各指对应目录，RUST_MIN_STACK=16777216。cargo test --locked -p ace-av -p ace-av-core -p ace-abi --features ace-av/test-toolchain --lib --test plan1405_callbacks --test linux_async --test plan1398_dynamic_scalar --test plan1403_aggregate --test foreign_resources --test p1007_foreign_views --no-run --message-format=json-render-diagnostics 21.806s。取当次 executable --list 后逐项 --exact --nocapture。ace_av_core 列 143，callback_bridge 7、foreign_exec 24，112 非本模块未选。foreign_resources 11、p1007_foreign_views 7、ace_abi 3、1398/1403 7/4、1405 6、linux_async 1。合计 70/70，发现 0.021613s，含发现与进程清理 3.215s。新用例实耗秒（每项≤10）如下。
+
+| 模块 | 逐例与观察 | 秒 |
+|---|---|---|
+| callback_bridge::linux::tests | close_during_callback_keeps_exactly_the_inflight_snapshot 关闭时仅在途持有、返回后释放，spilled_userdata_and_ninth_float 栈位置和值 55 | 0.003181、0.001411 |
+| callback_bridge::tests | failed_registration、generation_change（含第65次失败）、pool_trampoline、revoked_userdata、win64_mixed 在 Linux 执行原控制 | 0.001672、0.001428、0.001519、0.001320、0.001389 |
+| linux_async | terminal_states_and_reuse 见 V-02 | 0.027485 |
+| plan1405_callbacks | async_terminals A/B 及最后持有，c_submission_to_posix_port 真实 C 读原子取消、重复与回收，checked_callbacks_and_close 权限、跨线程、撤销、关闭，rust_async_result_and_rejection 成功/失败/拒绝，sysv_async_object 目标与符号，typed_consumers 两个外部程序 | 0.042174、0.032133、0.097469、0.017984、0.076083、0.022399 |
+
+V-04 临时合测树 42ea73f6285200d42749e98f2dbd9fb3aeef41a1。专树 clean 后仅临时叠加 1404 fd01cdd69e4045cbe6c6b8c340585375ca4df389，核树后已 git merge --abort，无落地。cargo build --locked --profile runtime-dev --target aarch64-unknown-linux-gnu -p ace-text-runtime -p ace-collections-runtime -p ace-sched-runtime 1.128s。该轮 libace_collections_runtime.a SHA-256 9732a1ce80976b46cb45f783558b78d50b77014a3ca638f980206dccd6bf2b0b。cc -pthread -Wl,--gc-sections 直接连库 0.084s、线程驱动 0.022s，A 等 15ms 取消字节 1，B 睡 5ms 后完成 -7/44 再重复，迟到计 2，空闲 256。cargo test --locked -p ace-native --test spark_runtime_1404 --no-run --message-format=json-render-diagnostics 21.684s。探针首次用旧 deps 目录找不到 crate 0.097s，按当轮 JSON 每件目录加 -L dependency 及 --extern 后准备 2.833s，执行 0.024s。用例以 1404 source() 的 ARM 参数传该三库、cb_c 外部描述、sysv_async_object 同源和能力，build_direct_ac_linux_for_target 返回 mn.foreign.target，未产出文件。M35_RUNTIME_DIR 和 ACE_LINUX_ELF_LINKER 指三库及 sysroot ld.lld，--ignored --test-threads=1 collection_ 实跑 2/2，10 过滤，0.343s。D-1405-01 仍待。等待另计，包含 1404、OS-103、Notes 009，轮询累计 15+55+20+5+45+10+10+55+35 秒，部分与文档重叠。
+
+### 里程碑双端交接 · M3.5 · auto-lang/1405-m35-linux-ffi-callback-async.md@r3
+
+revision=8a320b082b9876acbaedef86f43db8fcfae2b2e7，adopted 见 T-07。锁、依赖及 Spark 结果同上，crates/av/tests/plan1405 五件和 examples/prepare_1405.rs 组合 BLAKE3 5b2ecaddc82e561e5ccef6eaa02ace85bb140a255362275967d773184e34fdf0。源码、特性、目标、工具、锁或制备变化须重建。异常隔离整件，记录失败和具体环境，回退 5f36fa702 的 S4b 同步入口并停用新形状。常规集中待验不阻本案，签收前交 W4。
+- item=1405-win，owner=W2 Lang-1400，Windows-native MSVC x64 提前与冻结，NOT_RUN。按 Windows 原准备运行 cargo t ace-foreign-contract auto-bindgen ace-av ace-abi ace-native，核 1309、1310、1311、1373/74 Win64 回调、64 槽、SRWLOCK 终态与拒绝释放、PE 和 DLL 旧控制。1402 单独签收。Windows 不跑 Linux/WSL。
+- item=1405-gnu，owner=OS-102 V-09，Aunix-x64-CLI 集中，NOT_RUN。按 1398 归档 §9 GNU 步骤用 Zig 0.17.1，X1 指纹 a605934d470ff7bd857a610c0b740f395f6de2e5f99a6e43b0cab7587f53c6c8，目标 x86_64-linux-gnu.2.42。宿主构建 prepare_1405，替换示例名与产物路径，用 --test plan1405_callbacks --test linux_async 取两个当轮 runner，--target x86_64-unknown-linux-gnu --no-run。首制备 43.995s，更新至 6+1 后 16.098s，零执行。B/A 核同版包外清单、两个 runner 与完整目录，uname、readelf -hW -lW -dW -VW、ldd，ELF64 LE 62，解释器 /lib64/ld-linux-x86-64.so.2，两个 runner 最高 GLIBC 2.39，C 2.36，Rust 2.34，消费者按 $ORIGIN 找库。设置独立 TMPDIR、RUST_MIN_STACK=16777216、AV_CALLBACK_FIXTURES 指收件目录，两个 runner 各 --list 后 --test-threads=1 --nocapture。期望 6+1 全过，C→Rust、Rust→C 各三值 6.5/63/45，旧 token 为 i32::MIN，A 999 丢弃、B 44 只发布一次，取消后晚到释放最后持有，端口回 256。SysV 对象不算 AC 实链。
+- 工作轮核对两端 13+13 件和 ELF 身份，另核 1398/1403 的 17+13 件。SHA-256 如下。
+
+| 文件 | Spark | GNU x64 |
+|---|---|---|
+| plan1405_callbacks | be98047b7f96f757248ad5bcf00d09541820305e66f3c25dff393e4745fd18e9 | 94f09069c4fc19782ec3e7816cbc892cf32f6fa7b45cb08e24ca682555c2e629 |
+| linux_async | f08d3460a789f87ce1cdaab71b016f1865e3c56a966338437c66045c5dadd6ed | 1d33d3322b954f0cf28e6a1d085724fe7de2db251330a1d871dce42bffb7513f |
+| fixture.json | 11114c4a134e93ddd98a69355eaff07c24ee5fce264650f5a71e06a71f228c2a | 94c4224d1e2e1b5d212026e7699ffebdb47c1ee0fda038c9b6be174844bf5bc4 |
+| libcb_c.so | a6a1ccdb91e2d200f63aecc130c33012f9dec8c3419e6fbecd6e36c210f0d421 | 4c6bd80ecc06f6bcdac26c4e776221e980c85060ac7db267669b18b1e1262724 |
+| out/libcb_r.so | 5dd1e59fe4f0481f0adb356ec9cf3eab5106afaf63a50b1b2163b9e88756a2b2 | 6dd034102419b88f00f26a97db75a86e6bda85a6971e784568277ba676bfd13f |
+| from_rust | c50c38b163c269897838d356e79afef439ed36e18985a0c6d435af720e83e473 | 49e008a9322c7d8b7451440afd8b71851b23d23317cbe8749f4447ed702b9891 |
+| out/from_c | 0a14154c37d008aef3aaf925197e4d73bb6393f0e3cca4165518bf919428f764 | 30d939b0ccfa58948964127527975c0c35984f9e380b40d6bfd69e37fa0d6a93 |
 
 ## 10. 待澄清事项
 
