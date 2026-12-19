@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1404
-status: execution_done
+status: executing
 feature_name: m35-s3d-native-linux-runtime
 author: [Codex]
 plan_revision: 1
@@ -13,7 +13,7 @@ new_spec_components: []
 touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
 
 affects: [auto-ac]
-current_step: 5
+current_step: 4
 total_steps: 7
 ---
 
@@ -102,7 +102,7 @@ cargo t "${groups[@]}" --run-prepared "$P/prep/prepared.json" --out "$P/verify"
 - [✅] T-02 work · 接 T-01，crates/native/src/{mn_target,link_driver,console}.rs 和 text-runtime，V1、V3，AC-01。
 - [✅] T-03 work · 接 T-02，collections-runtime、platform_io_linux、linux_lang、collections_lower 接目标、页和清理，V2，AC-02。
 - [✅] T-04 work · 接 T-02，sched-runtime、native 调度和发射，V2，AC-02。
-- [✅] T-05 work · 合验前三项，crates/native/tests 和 §9，V1–3，AC-01–03。
+- [ ] T-05 work · 合验前三项，crates/native/tests 和 §9，V1–3，AC-01–03。
 - [ ] T-06 review · 冻结独立核验 §5–7 与下游负控，AC-04。
 - [ ] T-07 merge · 冻结并集、两份规范、路线、归档和守卫清理，AC-05。
 
@@ -174,6 +174,10 @@ readelf -hW -lW -dW -sW 核导出 8 件 EM183、1 件 EM62。全部 _start、静
 | ace_native | mn_target::plan1385_tests::plan1385_v04_runtime_library_admission_refuses_foreign_machines | 0.105177 |
 
 复审核实际 ARM 车道、窄接口、故障与双端交接。固定组可按完全相同输入复用，若 1405 先合入需重验受影响部分。
+
+### stage: review · review_scope: final · r1 · needs_fix
+
+首轮 fd01cdd69 见 [复审](../../reviews/plan-1404.md)。AC-03 发现显式 x86 标准库准入优先级缺口。退回 work 修入口并补同源负控，保留原有验证。
 
 ## 10. 待澄清事项
 
