@@ -113,3 +113,24 @@ fn provider_refusals_do_not_poison_a_plain_request() {
     assert_eq!(accepted["code"], 70, "{accepted}");
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn trap_and_unsupported_service_recover_without_fallback() {
+    let dir = gen1::scratch("spark-refusal");
+    let trap = request(&dir, "fn main() int { return 42 / 0 }\n", None);
+    assert_eq!(trap["code"], "gen1.trap");
+    assert_eq!(trap["detail"], "mn.trap.div-zero");
+    let denied = request(
+        &dir,
+        "fn main() int { let xs = List<int>.new(); xs.push(2); return xs.get(0) }\n",
+        None,
+    );
+    assert_eq!(denied["code"], "gen1.bridge");
+    assert!(denied["detail"]
+        .as_str()
+        .unwrap()
+        .contains("NativeCollections"));
+    let accepted = request(&dir, "fn main() int { return 21 * 2 }\n", None);
+    assert_eq!(accepted["code"], 42);
+    fs::remove_dir_all(dir).unwrap();
+}
