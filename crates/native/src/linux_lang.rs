@@ -1260,7 +1260,7 @@ pub fn build_stdlib_ac_linux(
     snapshot: u64,
     lang_nonce: u64,
 ) -> LinuxAcBuildOutcome {
-    build_stdlib_ac_linux_for_target(
+    build_stdlib_product(
         TargetDesc::LINUX_X86_64,
         checked,
         entry,
@@ -1285,14 +1285,39 @@ pub fn build_stdlib_ac_linux_for_target(
     snapshot: u64,
     lang_nonce: u64,
 ) -> LinuxAcBuildOutcome {
-    if target != TargetDesc::LINUX_X86_64 {
-        if let Err(e) = require_target_libraries(target, [collections_lib_linux]) {
-            return LinuxAcBuildOutcome::Error {
-                code: e.code(),
-                message: e.message(),
-            };
-        }
+    if let Err(e) = require_target_libraries(target, [collections_lib_linux]) {
+        return LinuxAcBuildOutcome::Error {
+            code: e.code(),
+            message: e.message(),
+        };
     }
+    build_stdlib_product(
+        target,
+        checked,
+        entry,
+        caps,
+        workdir,
+        out_elf,
+        collections_lib_linux,
+        snapshot,
+        lang_nonce,
+    )
+}
+
+// Preserve the implicit x86 entry's original source/authorization diagnostic
+// order. Explicit targets always validate the archive before lowering.
+#[allow(clippy::too_many_arguments)]
+fn build_stdlib_product(
+    target: TargetDesc,
+    checked: &ace_core::verify::CheckedModule,
+    entry: &str,
+    caps: &[String],
+    workdir: &Path,
+    out_elf: &Path,
+    collections_lib_linux: &Path,
+    snapshot: u64,
+    lang_nonce: u64,
+) -> LinuxAcBuildOutcome {
     match build_stdlib_ac_linux_inner(
         target,
         checked,
