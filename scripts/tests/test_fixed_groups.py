@@ -14,6 +14,7 @@ import re
 import sys
 import tempfile
 import tomllib
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -394,6 +395,20 @@ class FixedGroups(unittest.TestCase):
                 self.assertTrue(group['expression'].endswith('and not test(/(^|::)performance::/)'),
                                 group['expression'])
 
+    def test_aac_frontend_selects_only_the_portable_target(self):
+        name = 'ace-aac-frontend'
+        for selection in ([], ['all'], ['ace'], ['ace-aac-syntax']):
+            self.assertNotIn(name, [g['name'] for g in fixed.select(selection, self.value, self.groups)])
+        group, = fixed.invocations(fixed.select([name], self.value, self.groups))
+        self.assertEqual(group['tools'], [])
+        self.assertEqual(group['args'], [
+            '-p', 'ace-aac-syntax-conformance', '--features', 'portable-frontend',
+            '--test', 'portable_frontend', '--config-file', '.config/nextest-full.toml'])
+        manifest = tomllib.loads((ROOT / 'tests/aac-syntax/Cargo.toml').read_text(encoding='utf-8'))
+        target, = [t for t in manifest['test'] if t['name'] == 'portable_frontend']
+        self.assertEqual(target['required-features'], ['portable-frontend'])
+        self.assertNotIn('portable-frontend', manifest['features'].get('default', []))
+
     def test_linux_is_only_selected_explicitly_and_navigation_keeps_exclusion(self):
         for selection in ([], ['all'], ['ace'], ['ace-native', 'ace-perf']):
             selected = fixed.select(selection, self.value, self.groups)
@@ -467,7 +482,10 @@ class FixedGroups(unittest.TestCase):
             (root / 'Cargo.lock').write_text('lock\n', encoding='utf-8')
             missing_spec = Path(temp) / 'missing-stdlib-spec.json'
             bundle = Path(temp) / 'bundle'
-            with (mock.patch.object(producer, 'ROOT', root),
+            # Reach the Windows input preflight without changing os.name
+            # process-wide (pathlib must still use the host filesystem).
+            with (mock.patch.object(producer, 'os', SimpleNamespace(name='nt')),
+                  mock.patch.object(producer, 'ROOT', root),
                   mock.patch.object(producer, 'NATIVE', native),
                   mock.patch.object(producer, 'check_elf',
                                     side_effect=AssertionError('preflight must precede ELF/tool checks'))):

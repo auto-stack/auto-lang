@@ -8,7 +8,7 @@
 
 按 [Design 59](../59-aac-native-bootstrap-and-compiler-subject.md#spark-first-aac)分三步，主开发机优先 Spark，按模块取得资格。Windows 对照继续由原负责人签收。
 
-1. [D3 · 1395](../../plans/1395-m35-aac-portable-development.md) 与 D2 并行，接 D1 的 AAC 组底账。先做支撑包、增量与源码前端的可移植验证，按实际能力公布命令、用例和限制。需要真实 PE、native 驱动和完整 Gen1 的项留在 Windows。
+1. [D3 · 1395](../../plans/archive/1395-m35-aac-portable-development.md) 已在 Spark 归档。`ace-aac`、`ace-aac-frontend`、`ace-aac-incremental` 共 54 例，含 Auto 标量 CST、错误恢复和持久会话校验。见[命令与限制](../../reports/plan-1395.md)。Windows 同版实跑待签，原生驱动、PE 和完整 Gen1 仍由 Windows 负责。
 2. [D4](v06-m35-delivery-roadmap.md#d4) 在 D3 交付边界清单、S3c 有真 ELF 后立项；接 S3d、相关 S4 能力补运行时、服务桥、CTE 和 Gen1 执行。保留各平台原生对照，明确回退条件。不能用 S3 Hello 替代编译器进程。
 3. M7 在 M6 等原依赖就绪后进行跨代重建、完整语料复核、服务约束、原生固定点与 Rust 恢复。宿主迁移不更改既有 M7/M8 的入口与签收范围。
 

@@ -30,7 +30,14 @@ ace-aac-bridge = { path = "../../crates/aac-bridge" }
 name = "conformance"
 path = "tests/conformance.rs"
 
+# Keep the original --tests native group unchanged, including on Windows.
+[[test]]
+name = "portable_frontend"
+path = "tests/portable_frontend.rs"
+required-features = ["portable-frontend"]
+
 [features]
+portable-frontend = []
 aac-semantics = []
 aac-foreign-semantics = ["aac-semantics", "dep:ace-abi", "dep:serde_json"]
 aac-ct-bootstrap = ["aac-semantics", "dep:ace-aac-host-conformance", "dep:ace-native", "dep:serde_json"]

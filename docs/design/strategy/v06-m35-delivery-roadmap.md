@@ -106,7 +106,7 @@
 
 ## 1.4 D 路线 · 开发环境迁移
 
-**主办与依赖。** D0～D7 属 M3.5。在交接中写 `M3.5-D6` 或正式计划号，避免与 M3 的 D06 发行工作混淆。下表描述分工，现有 S/X、1377、1385、1389 和在途 UI 计划保持原主办机与验收。1392、1393、1394 和 1396 已归档，其余各案按各自前置条件接手。执行前复核主检出的最新版和[操作指南](../../guides/m35-spark-execution.md#d-work)。
+**主办与依赖。** D0～D7 属 M3.5。在交接中写 `M3.5-D6` 或正式计划号，避免与 M3 的 D06 发行工作混淆。下表描述分工，现有 S/X、1377、1385、1389 和在途 UI 计划保持原主办机与验收。D0～D3、D6 已归档，Windows 对照以各案回签状态为准。执行前复核主检出的最新版和[操作指南](../../guides/m35-spark-execution.md#d-work)。
 
 **交 M4～M13。** D0/D1 交可核对的样本和未覆盖组，D2/D5 交 M4 语言与 UI 入口，D3/D4 交 M6/M7 的 AAC 缺口及宿主证据，D6/D7 交各阶段回签和回退依据。S3/S4、X 线按[能力与采用条件](v06-m4-m13-platforms.md#entry)分别交 ARM64 原生、Windows AMD64 兼容对照和 Linux AMD64 目标证据。后续接力不增加 M3.5 的交付单元，不改变在途主机。
 
@@ -115,7 +115,7 @@
 | <a id="d0"></a>[D0 · 1392 开发分工与交接](../../plans/archive/1392-m35-spark-first-development-handoff.md) | Spark | ✅ 已归档（2026-12-19，合入 `e35490e2e`） | 冻结指南 §8.1～§8.3（12 列五场景表、`m35-input-manifest/1`、`m35-win-request/1`、`m35-win-result/1`、跨 OS `inputs_sha256` 与 `test_set_sha256` 公式）；Spark 与 Windows 同版 `4998286250` 实跑 `ace-syntax` 均 `175/175 PASS`（`inputs_sha256=224796c5...`、`test_set_sha256=80f47e7b...`、`D1 ingest_receipts` 验收通过，39/39 + 25/25 反控全过） |
 | <a id="d1"></a>[D1 · 1393 固定组平台审计](../../plans/archive/1393-m35-fixed-group-platform-audit.md) | Spark | ✅ 已归档（2026-12-19，合入 `f4dd1600c`） | `scripts/m35_group_audit.py`（只读审计/diff/回执校验）+ `test_m35_group_audit.py` 7/7；173 组全分母（`candidate_runnable` 43、`mixed_split_required` 105、`platform_exclusive` 15、`unknown` 10），交 D2/D3/D6 切片；Spark 实跑 `ace-syntax` 175/175、`ace-spark-av` 4/4；同版 Windows `ace-syntax` 回执待 Windows D0/D6 回签 |
 | <a id="d2"></a>[D2 · 1394 语言开发试点](../../plans/archive/1394-m35-language-spark-development.md) | Spark | ✅ 已归档（2026-12-19，合入 `6f3083873`） | `ace-syntax` 180/180、`ace-semantics` 307/307（解锁 53 项可移植测试，余 1 条过滤前历史 `cfg(windows)` 项）、`ace-lowering` 12/12、`ace-spark-av` 4/4、`ace-spark-a2r` 19/19（含 ELF64 `AArch64` 直跑与负控），报告 [plan-1394](../../reports/plan-1394.md)；同版 Windows x64 MSVC 回执待 D0/D6 回签 |
-| <a id="d3"></a>[D3 · 1395 AAC 通用开发](../../plans/1395-m35-aac-portable-development.md) | Spark | 与 D2 并行，先接 D1 的 AAC 子集 | 验支撑包、源码和增量行为。区分可移植与 Windows 专属路径，向 D4 交具体缺口 |
+| <a id="d3"></a>[D3 · 1395 AAC 通用开发](../../plans/archive/1395-m35-aac-portable-development.md) | Spark | ✅ 已归档（2026-12-19，实现 `2284aa151`） | `ace-aac` 28、`ace-aac-frontend` 4、`ace-aac-incremental` 22 例通过，见[报告](../../reports/plan-1395.md)。Windows 同版回签待验。D4 接 Host 文件服务、Bridge 域拒绝、CTE 和 Gen1 worker 构建问题 |
 | <a id="d4"></a>D4 · AAC 原生 Host 和 Bridge，待立项 | Spark | D3 和 S3c 可先核最小进程，运行时接 S3d，涉及 FFI 再接对应 S4 项 | 从 ARM64 ELF 启动、host、桥接、CTE 到真实 Gen1 最小输入，核错架构和服务拒绝。Windows 保留 PE 对照。M7 完成三代与完整认证 |
 | <a id="d5"></a>[D5 · UI-275 普通组件与应用](../../../../auto-ui/docs/plans/275-m35-spark-first-ui-components.md) | Spark | 复用 UI-263 的 X11 和 UI-272 的 AV，A2R 接 UI-271 | 同源组件修改、事件、主题、重建和恢复，Windows/Wayland 各验平台差异。复用 S2 不重做宿主 |
 | <a id="d6"></a>[D6 · 1396 Windows 按需回归](../../plans/archive/1396-m35-windows-targeted-regression.md) | Windows | 已归档（2026-12-19，合入 `b37c75fa41`） | [一次性入口](../../../scripts/m35_windows_regression.py) 仅接获准的 `ace-syntax`。请求与回执 v1 在 `8c61504fa5` 两端实跑 180/180，Spark 按原件复核。其他组保留 D0 手工交接，详见[报告](../../reports/plan-1396.md) |

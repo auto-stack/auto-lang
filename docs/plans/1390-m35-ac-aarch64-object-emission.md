@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-1390
-status: drafting
+status: executing
 feature_name: M3.5 S3b · AC Native AArch64 对象生成与重定位验证
 author: [Codex]
 created_at: 2026-12-18
-updated_at: 2026-12-18
+updated_at: 2026-12-19
 plan_revision: 1
 supersedes_spec_components: []
 new_spec_components: []
@@ -136,6 +136,11 @@ run_m35 disasm objdump -dr "$P/objects/caller.o"
 ## 9. 复审记录
 
 2026-12-18 · stage: new · PLAN-1390 r1 · outcome: pass · next: work（T-01 可先做，目标接线等 Windows 的 1385）。用户批准 M3.5 第二批四案。规划依据见 §4 及 Design 83 r4。本轮只核文档、入口与依赖，没有执行产品测试或签收前置以外的结果。后续按 T/V/AC 记录采用提交、原始命令、退出、关键观测、未验和下一步。
+
+### 2026-12-19 · stage: work · r1 · T-01 接手
+
+- Spark 由 Codex 单写。主线基面 `06fdcffbacece0348f0d71cf4183ad4799c82a46`，原计划 SHA-256 `95f77a7b36d3ac707dd9f947df697d9acfb34358c606b439e805fe0c7d5370d9`，计划树 `~/.codex/worktrees/lang-1390/auto-lang`（`plan-1390-dev`），材料登记 `~/autostack/plan-artifacts/plan-1390/auto-lang`。接手前无同案树、分支或在途材料。
+- 本地 1385 为 drafting。首次核对 origin/master `990598d3f4bfedb6543d202695719d9bd3298ea2` 有 1385 终审记录，尚无对应源码。终审 `e34dfe7721b0181286c525e45f16286cb9089cb4` 与等价前版 `098d591ca605073a863649cdef579617d5ca5d06` 均返回 `upload-pack: not our ref`。按 §4 先做独立准备，公共接线须等实物。
 
 ## 10. 待澄清事项
 
