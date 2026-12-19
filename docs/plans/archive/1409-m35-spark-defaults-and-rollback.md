@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1409
-status: reviewed
+status: archived
 feature_name: "M3.5 D7 · 复核迁移成本、选择默认开发入口与演练回退"
 author: [Codex]
 created_at: 2026-12-20
 updated_at: 2026-12-20
 plan_revision: 1
-current_step: 6
+current_step: 7
 total_steps: 7
 supersedes_spec_components: [docs/specs/auto-test-case/fixed-regression-baseline-and-ownership.md]
 new_spec_components: []
@@ -26,7 +26,7 @@ P1。对开发者的具体任务给出主办机、首选命令、强制复验目
 
 ## 2. 架构方案
 
-[1408 / S5c](archive/1408-m35-spark-capacity-and-coverage.md) 负责采集、去重与比较，D7 按任务复核结果、补足回退演练并编制采用表。W1、W2、W3a、W3b 分别对其平台结果负责，W4 汇签。D7 可取各线分项，不用等待 W4 全案完成，也不能替 W4 或 S5d 签收。
+[1408 / S5c](./1408-m35-spark-capacity-and-coverage.md) 负责采集、去重与比较，D7 按任务复核结果、补足回退演练并编制采用表。W1、W2、W3a、W3b 分别对其平台结果负责，W4 汇签。D7 可取各线分项，不用等待 W4 全案完成，也不能替 W4 或 S5d 签收。
 
 ## 3. 技术栈
 
@@ -34,10 +34,10 @@ Git、固定 Cargo 组、D1 审计、D0 交接模板、D6 已授权的离线验�
 
 ## 4. 需求分析与背景调查
 
-- [总览](../specs/overview.md)、[Design 83 §1](../design/83-spark-native-linux-and-arm64.md)、[D7 排期](../design/strategy/v06-m35-delivery-roadmap.md#d7)、[指南 §8～9](../guides/m35-spark-execution.md#d-work) 和 [固定组规范](../specs/auto-test-case/fixed-regression-baseline-and-ownership.md)。基线为本地 `8eaecce28` 所含交付，先核候选与远端差异。
-- D2～D6 均已归档。[D2](../reports/plan-1394.md) 保留平台差集，[D3](../reports/plan-1395.md) 只覆盖可移植部分，[D4](../reports/plan-1406.md) 的真实 Gen1 限单文件纯标量。[D5](../../../auto-ui/docs/reports/plan-275.md) 的组件结果与 [UI-277](../../../auto-ui/docs/reports/plan-277.md) 的 Counter 结果按业务动作分列。
-- [D6](../reports/plan-1396.md) 的历史对照为两端各 180 个 ace-syntax 用例，Windows 枚举 183、条件排除 3。现行工具仅接批准的该单组。其他组、外仓和新输入按本轮职责复核。
-- [S3e](../reports/plan-1407.md) 的 80 项失败与 115 项跳过保留在覆盖表。直接 AC 异步链接及 C/Rust 文本视图、Python 帧缺口见[债务记录](KNOWN-DEBT-AND-RISKS.md)。不得由已归档或计时改善推断缺口已消失。
+- [总览](../../specs/overview.md)、[Design 83 §1](../../design/83-spark-native-linux-and-arm64.md)、[D7 排期](../../design/strategy/v06-m35-delivery-roadmap.md#d7)、[指南 §8～9](../../guides/m35-spark-execution.md#d-work) 和 [固定组规范](../../specs/auto-test-case/fixed-regression-baseline-and-ownership.md)。基线为本地 `8eaecce28` 所含交付，先核候选与远端差异。
+- D2～D6 均已归档。[D2](../../reports/plan-1394.md) 保留平台差集，[D3](../../reports/plan-1395.md) 只覆盖可移植部分，[D4](../../reports/plan-1406.md) 的真实 Gen1 限单文件纯标量。[D5](../../../../auto-ui/docs/reports/plan-275.md) 的组件结果与 [UI-277](../../../../auto-ui/docs/reports/plan-277.md) 的 Counter 结果按业务动作分列。
+- [D6](../../reports/plan-1396.md) 的历史对照为两端各 180 个 ace-syntax 用例，Windows 枚举 183、条件排除 3。现行工具仅接批准的该单组。其他组、外仓和新输入按本轮职责复核。
+- [S3e](../../reports/plan-1407.md) 的 80 项失败与 115 项跳过保留在覆盖表。直接 AC 异步链接及 C/Rust 文本视图、Python 帧缺口见[债务记录](../KNOWN-DEBT-AND-RISKS.md)。不得由已归档或计时改善推断缺口已消失。
 
 ## 5. 详细设计
 
@@ -75,7 +75,7 @@ Git、固定 Cargo 组、D1 审计、D0 交接模板、D6 已授权的离线验�
 | 用例 | 入口与操作 | 判据 |
 |---|---|---|
 | V-01 | 对 §5.1 每行读取实际组、工具、锁、作用域和双方结果；以 `cargo t ace-syntax --select-only` 对照组表 | 选中不计实跑；只在一端出现的键逐项列出。重复键、旧版本、少一条失败记录均须被发现。 |
-| V-02 | 依 [D2](../reports/plan-1394.md) 按触面核前端与 1078/1085；依 [D4](../reports/plan-1406.md) 核 CT、Gen1 的运行和拒绝 | CT 得 7，Gen1 单源得 14，错误后可恢复；MIR 变体与真实 ELF 输出同源。不能由一个标量推出完整自举。 |
+| V-02 | 依 [D2](../../reports/plan-1394.md) 按触面核前端与 1078/1085；依 [D4](../../reports/plan-1406.md) 核 CT、Gen1 的运行和拒绝 | CT 得 7，Gen1 单源得 14，错误后可恢复；MIR 变体与真实 ELF 输出同源。不能由一个标量推出完整自举。 |
 | V-03 | 对批准的 D6 请求按下方命令验原件和副本。分别换错输入哈希、重放旧请求、替换组、去掉子检查。另用指南 §9 手工核一个外仓样本 | 真回执可重算。拒绝错误绑定；相同请求不能重复计量。FAIL、BLOCKED、NOT_RUN 均不增加通过数。 |
 | V-04 | 读 1408 同一份交接，将成本改善但少跑一例、无同版 Windows、资源激增和全条件满足分别代入 | 前三项保留原入口并给出具体原因；正控只能采用有证据的范围。不能用虚构对照产生正式决定。 |
 | V-05 | 按下方命令在两个独立轮次核候选和良品，再以失配副本验证拒绝和恢复。另验可用的人工交接路径 | 故障不污染良品，同源选择、结果及退出码可复算；保留回退耗时、执行主机和实际命令。 |
@@ -110,13 +110,13 @@ python3 -B scripts/m35_windows_regression.py verify-result \
 - [x] T-04 · work · 接 T-02、03 及 1408 同版数据，出具各项初判与复测条件。V-04 / AC-03。
 - [x] T-05 · work · 接 T-04，隔离试用、故障及回退演练，交可复算报告。V-05 / AC-04。
 - [x] T-06 · review · 冻结版本复核责任、反例、结论和 SD-01。AC-05。
-- [ ] T-07 · merge · 复验差额、按已核结论更新指南，交 S5d、归档和核守卫清理。AC-06。
+- [x] T-07 · merge · 复验差额、按已核结论更新指南，交 S5d、归档和核守卫清理。AC-06。
 
 ## 9. 复审记录
 
 - 2026-12-20 · stage: new · PLAN-1409 r1 · outcome: pass（草案核对）· next: 等待用户另行授权。0/7。
 - 2026-12-20 · stage: work · PLAN-1409 r1 · outcome: execution_done (5/7) · worktree: `/home/zpm/.codex/worktrees/lang-1409/auto-lang` (`plan-1409-dev`) · base: `1d797053339d3c9a0be62596dc29cd4b6b9267d4` · commit: `b973764e873f8433ac7a6a148ecbcff3cc1f767e` · scope: `/home/zpm/autostack/plan-artifacts/plan-1409/auto-lang`。
-- 2026-12-20 · stage: review · PLAN-1409 r1 · scope: final · reviewed_commit: `b973764e873f8433ac7a6a148ecbcff3cc1f767e` · outcome: **pass**（零阻断发现）· review: [plan-1409.md](../reviews/plan-1409.md) · next: T-07 归档、路线回填与清理。
+- 2026-12-20 · stage: review · PLAN-1409 r1 · scope: final · reviewed_commit: `b973764e873f8433ac7a6a148ecbcff3cc1f767e` · outcome: **pass**（零阻断发现）· review: [plan-1409.md](../../reviews/plan-1409.md) · 合入归档完成（纯文档，无代码/默认配置变更）。
 
 ## 10. 待澄清事项
 
