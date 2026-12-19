@@ -325,6 +325,7 @@ Windows 冻结组验 `ace-native`、`case-ac-language-parity`。x86-64 Linux 的
 - **批量回归**　未触发：1385 不是 10 的倍数，也没有具名里程碑；上次批量收据仍是 `docs/plans/.last-batch-regression.json` 的 `last_covered_plan_id: 1373`。
 - **债务**　D-1385-01（`check_coff_relocatable` 不豁免 `.bss`）与 D-1385-02（固定组驱动 `--timings` 对含 `case` 组的并集退出码 2）已以 OPEN 记入 [KNOWN-DEBT-AND-RISKS](../KNOWN-DEBT-AND-RISKS.md)。
 - **archived**　本文件移入 `docs/plans/archive/`，状态 `archived`；交付报告见 [plan-1385](../../reports/plan-1385.md)，正式复审见 [plan-1385 review](../../reviews/plan-1385.md)；联合排期 S3a 行与归档链接已更新。
+- **cleaned**　路径对账：本案命令与日志写过的位置只有三处——材料区 `D:/autostack/plan-artifacts/plan-1385/`、专树组 `D:/autostack/.wt/lang-1385/`（构建缓存在 `auto-lang/target` 内）和驱动留在系统临时目录的 6 个 `fixed-admission-*` 诊断目录（各 9 KB，内容引用本案专树）；没有其他盘符或外部消费根。移除前以 `pwsh -NoProfile -File D:/autostack/wt-guard.ps1` 检查两个工作树，均输出 clean，并确认 `plan-1385-dev` 已是 master 的祖先、两树干净。随后 `git worktree remove` 两个工作树（`auto-lang` 约 12.8 GB 随树删除）、`git branch -d plan-1385-dev`（原 `81f8488cfb`）、`rmdir D:/autostack/.wt/lang-1385`。材料区整目录删除：11450 个文件、10850 个目录、286294819 字节（273.0 MB），删除前复核无链接、无保留件；6 个临时诊断目录一并删除。其余 64 个 `fixed-admission-*` 与 1 个 `tmcase-*` 属其他会话，未触碰。两份登记表均已刷新（`D:/autostack/auto-lang/.retention/policy.json`、`D:/autostack/plan-artifacts/.retention/policy.json`）。没有具名未解决问题持有。
 
 ## 10. 待澄清事项
 
