@@ -460,19 +460,6 @@ S 核 W 回执、采用祖先、分支、归属、真实路径、挂载、进程
 
 批量回归按 f9486f370d 至交付窗口复核，1370 已有收据。1380 按其 §9 与 1396 §9 交 Windows 主检出单实例错峰，本案 1397 不新增十号或全路线里程碑。主检出另有无关 WIP，不改批量覆盖指针。后续 W1/W2 与 OS-102 按实际采用差额复核。
 
-### 2026-12-19 · stage: work · execution_done · T-10 冻结并集
-
-- r1 生产与分析身份见上，W 保持 detached 619b02003，S `plan-1397-dev` 干净提交 b7d8700659。W 公开 CLI 直接执行指南 §10 的完整三摘要命令，3.606s 通过，原始 CLI JSON `5b4f152313b3df0104fcf2ad085da152957f1e7956645f76011535c2b19a49ef` 和独立紧凑版逐字段相等。V-07 两端反控 summary SHA-256 `5cd3620b74f627aeaa689fa78979697db937ee39ecb5759929149814d66f0628`。
-- S 在 b7d8700659 以 unittest 发现 `scripts/tests/test*ace_linux*.py` 46/46，无排除，发现 0.047s、运行含清理 0.708s、总 0.755s。新增资源/诊断三项分别 0.001271/0.000639/0.000043s，调度 0.000122s，补强 AV 0.000619s，含 setup/tearDown。X1 verify exit 0。空闲窗口 `cargo t infra-fixed`，内部 gate_passed=true，137 执行，3 个 Windows 专属路径排除，调用 4.125s、驱动 4.145s、总 4.303s，发现与清理未单列。初次读取错用 summary.json，改查实际 results.json。S 的 ace-spark-av 与 ace-spark-stdlib 4+13 见前，Rust、组配置及输入未变。S 无法制备 Windows 工具的两组由 W 按同版实跑。
-- W 在空闲窗口 `cargo t ace-native ace-av --prepare-only --out <R>/fixed-prep` 两个 invocation，准备 736.872s、总 737.55s。沿用原组内 ABI、A2X、store-gc 等既定 release 工具，非性能套件。prepared.json SHA-256 `d6841a5347a9e4ecdd2b8ed2f096c3a7fb7e4a2b7cb2d567482910345855329a`。选两组因触及 GNU 静态导入、Linux C 描述符和 AC 链接，未改共享语义、X1 实现或全仓分组。Windows 上 Linux/WSL 条件排除，来宾验收单列。
-- W 初跑 `cargo t ace-native ace-av --run-prepared <R>/fixed-prep/prepared.json --out <R>/fixed-run` exit 1，驱动 265.871s、总 266.790s。20 并发下 native 556/556，AV 2623/2624。唯一红项 `stdlib_matrix_audit_1235::stdlib_matrix_audit_1235_v01_bare_metal_zero_os_and_size_gate`，三项功能和体积 72704/108544/75776 B 符合，每项 ≤524288，耗时 14.839s 超原 10s。等待并行 auto-ape 等任务结束，原归档按 `cargo nextest run --archive-file <R>/fixed-prep/1/archive-1.tar.zst --archive-format tar-zst --workspace-remap <WT> --config-file .config/nextest-full.toml --ignore-default-filter -E 'test(=完整用例名)' --no-tests fail --success-output immediate` 隔离重放，原断言 5.202s，三值一致，含解包 7.595s。
-- W 同准备清单、同输入，仅设置进程内 `NEXTEST_TEST_THREADS=4` 并换新输出 fixed-run2，完整两组重验。总 353.266s，驱动 352.058s。native 发现 578、4.561s，执行 556/556、79.941s，20 性能过滤与 2 显式 ignore。AV 发现 2659、2.536s，执行 2624/2624、255.060s，34 性能过滤与 1 ignore。原超时项 1.005s。含解包及清理的调用分别 89.436/262.359s。两组 discovery/run 退出均为 0，child_validation.valid 均真，errors/not_run 均空，总 gate_passed=true，results.json `e60c5cd4657e0438315b7a2251c27caf775bd410fb212877880dcfe70401639c`。保留高并发计时敏感性，未改 oracle。既有编译告警留档，归档及工具日志未指向三份受改 Rust 源。未观察到测试临时解包残留。
-- SD-01/02、Design 83 §6、路线 S4d 和指南 §10 增量已在登记区冻结供复审，按主线 9b8f5026f5 保留并行版本，文件名到摘要的紧凑 JSON 指纹 `57feb00801aa3a3e924adadc97a05daa359fe39a6f7bab93a2684226d4d22711`。公开命令、冷/热/单改与跨宿主边界已列。下一步独立终审，未发布、未删除回退件。
-
-### 2026-12-19 · T-11 补记 · W 独立终审
-
-**stage: review · review_scope: final · outcome: pass**。原主办在 Spark 复审时尚未收到 W 完整固定组，现由 `dec298cd9a` 的收据补齐。独立上下文 independent_review 复算 AC-01～07，见[正式复审](../reviews/plan-1397.md)中的 W 补记。复核了 32 个归档、12852 个原件和 47 个区分性变异。S/W 两个索引仅两条重放原因自由文本不同，实测字段无差异。两端分别保留原摘要。两份 T-10 依据均保留，当前状态以 T-11 双端复核为准。
-
 ## 10. 待澄清事项
 
 | 情况 | 处理人与解除条件 |
