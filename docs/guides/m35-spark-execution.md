@@ -147,9 +147,11 @@ run_m35 verify_sdk python3 -B scripts/aunix_sdk.py verify \
 
 ## 6. X0 · 在 VMware NAT 下交付到指定 Aunix
 
-[设计与切换条件](../design/83-spark-native-linux-and-arm64.md#transfer) · [Lang-1389 实施与命令](../plans/1389-m35-spark-aunix-transfer.md) · [排期](../design/strategy/v06-m35-delivery-roadmap.md#x0)
+[设计与切换条件](../design/83-spark-native-linux-and-arm64.md#transfer) · [Lang-1389 实施与命令](../plans/archive/1389-m35-spark-aunix-transfer.md) · [排期](../design/strategy/v06-m35-delivery-roadmap.md#x0)
 
-**按用途选择。** 2026-12-19 起，日常开发先用下方 C；正式交付保留 B 主用、A 备用。统一工具 `scripts/aunix_transfer.py` 已实现；实际采用提交、已验路线和未获授权项以 [PLAN-1389 §9](../plans/1389-m35-spark-aunix-transfer.md) 为准。1377、1378 原制备路径不变。
+**按用途选择。** 2026-12-19 起，日常开发先用下方 C；正式交付保留 B 主用、A 备用。统一工具 `scripts/aunix_transfer.py` 已实现；实际采用提交、已验路线和未获授权项以 [PLAN-1389 §9](../plans/archive/1389-m35-spark-aunix-transfer.md) 为准。1377、1378 原制备路径不变。
+
+**B 的访问边界（2026-12-19 实测）。** B 读取需要环境负责人另行为 Aunix 登记受限只读别名与专用密钥；C 隧道密钥被 forced command 禁止执行远程命令，不能复用。本案临时验证入口已随归档撤销，后续在稳定路径重新登记并核指纹，勿指向已清理的临时助手。B gate 只允许 legacy `scp -f` 源模式读取 Spark 登记 `export/readiness.txt` 与 `export/<安全 build-id>/{transfer.json,payload.tar}`，越界、写与非 scp 命令均拒绝。A relay 与 C 开发不因该入口撤回而失效；SDK 默认直送仍缺写入授权，只保留显式 relay 的有界证据。
 
 <a id="dev-tunnel"></a>
 
@@ -163,7 +165,7 @@ run_m35 verify_sdk python3 -B scripts/aunix_sdk.py verify \
 | 核开发目标 | `ssh -nT aunix 'uname -sm; getconf GNU_LIBC_VERSION; command -v rsync'` | 返回 Linux x86_64、来宾 glibc 和工具。核对登记的实例及系统代际后才能上传 |
 | 传输与回收 | 由 Spark 调 `rsync` 或 `scp`，目标为 `aunix:` 下的本轮目录 | 包外固定预期，先验件再运行，取回程序退出、双流、测试结果和摘要。连接失败需分清是否已经执行 |
 
-**单文件开发探针示例（[c02-guide 已实测](../plans/1389-m35-spark-aunix-transfer.md)）。** 在 Spark 的 Bash 会话操作（默认 fish 时先进入 `bash`）。按 §1 设置 `PLAN_NO`、`RUN_ID`、`P`，提前核准并登记来宾的计划根和仓名。`PROBE` 为已核的无参数、单文件 ELF，`EXPECTED_SHA` 从独立构建记录取得，`EXPECTED_RC` 默认为 0。一次一个新轮次，先核上表身份及回环条件。以下不修改受管安装目录。仅用于已核来源的独立样本。需要多个输入文件或 SDK 的应用须按本案清单完整传送并使用原验证器。
+**单文件开发探针示例（[c02-guide 已实测](../plans/archive/1389-m35-spark-aunix-transfer.md)）。** 在 Spark 的 Bash 会话操作（默认 fish 时先进入 `bash`）。按 §1 设置 `PLAN_NO`、`RUN_ID`、`P`，提前核准并登记来宾的计划根和仓名。`PROBE` 为已核的无参数、单文件 ELF，`EXPECTED_SHA` 从独立构建记录取得，`EXPECTED_RC` 默认为 0。一次一个新轮次，先核上表身份及回环条件。以下不修改受管安装目录。仅用于已核来源的独立样本。需要多个输入文件或 SDK 的应用须按本案清单完整传送并使用原验证器。
 
 ```bash
 set -euo pipefail
@@ -257,7 +259,7 @@ python3 -B scripts/aunix_transfer.py collect --profile "<spark profile>" --targe
 
 ### 6.2 正式交接单
 
-同一构建可以给多个目标，每个目标、每次独立对照都用新的轮次。示例为调度方传给下一位执行者的字段说明，尖括号标记实际取值，禁止把占位值交给收件端。详细命令见 [1389 §6](../plans/1389-m35-spark-aunix-transfer.md)。
+同一构建可以给多个目标，每个目标、每次独立对照都用新的轮次。示例为调度方传给下一位执行者的字段说明，尖括号标记实际取值，禁止把占位值交给收件端。详细命令见 [1389 §6](../plans/archive/1389-m35-spark-aunix-transfer.md)。
 
 | 字段 | 示例或来源 |
 |---|---|

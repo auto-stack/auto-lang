@@ -29,7 +29,7 @@
 | 分工与顺序 | 计划 | 现在做什么 | 交付条件与下一步 |
 |---|---|---|---|
 | Win-A 交接 | [1385 · S3a](#s3a) 已归档 7/7 | 本地 master 已含 `81f8488cfb`。向 Spark 交目标定义、测试和缓存边界，无需重做 T-07 | Spark 取得实际采用版本并核验后，解锁 **1390 T-02、1398 T-03** |
-| Win-B 有条件 | [1389 · X0](#x0) 执行中 5/8 | T-01～03、05、08 已勾。T-04 等 Aunix 读取 Spark export/readiness 的受限授权。A 中转、C 开发已实测 | B 拉取与合规换路实测后接 T-06 → T-07。授权拒绝须停止，A/C 不代签 B。SDK 直送另核写权限 |
+| Win-B 已归档 | [1389 · X0](#x0) 已归档 8/8 | 2026-12-19 工具、46 项专测及真实 B/A/C、坏副本与 v2 恢复、显式换路和回收验收完成；独立复审 pass。临时 B 只读授权已撤，SDK 直送仍待写权限 | 下游 X1～X4 按归档 §9 与指南复用；SDK 反向只签显式 relay 有界；真实传输级断线未注入 |
 | 已释放 | [1396 · D6](#d6) 已归档 7/7 | 两端已复核 `ace-syntax` 180/180，清理完成。空出的验证位可先做 W4 范围核对 | 仅复用身份相符的结果，仍须核 1394-r02 及 1395 的其余范围 |
 | 原 1377 Agent | [1397 · S4d](#s4d) 协作，原案 0/12 | **原负责人续做 T-01**，重建语言和标准库基准，交 H1。与 1385、1389、Spark T-02 独立 | 接 H2 做双机制备小样，T-06 与 Spark T-07 并行，T-09 独立复算 |
 | Windows 发行仓 | [OS-100 · S4e](#s4e) 协作，原案 0/10 | T-01 先交 H1 发行配置、锁、目标、回退口径。H2 到位后主写发行仓接入 | 与 Spark T-02 并行。Nix 构建和实际装载交已核 x86-64 环境 |
@@ -39,7 +39,7 @@
 | W3b | [OS-102 Aunix Wayland](#w3b) 0/11 | T-01 建表。T-02 核可用来宾会话。UI-275 先核六窗证据与指针差额，不等 H3 | T-05～06 接 OS-100 H3 验安装与恢复，交 H4。T-07 逐批接 OS-101、S5b。与 W3a 独立 |
 | W4 | [1401 集中签收](#w4) 0/8 | T-01～02 独立建账，先核 1394 等已归档来源 | W1、W2、W3a、W3b 分别签收后核候选及 H4，两种目标的结果交 S5d |
 
-**Windows 排序**　优先交接 1385 的主线版本。1397 T-01 和 OS-100 T-01 可由各自负责人同时交 H1，不等 1389。1389 在权限就绪后续 T-04。另有验收位时先做 W4 T-01～02，并行准备 W1/W2/W3。冻结后各自补测，W4 复核并交 S5d。只有一个验收位时按 W1 → W2 → W3a → W3b 轮转，已预约的真窗优先。
+**Windows 排序**　优先交接 1385 的主线版本。1397 T-01 和 OS-100 T-01 可由各自负责人同时交 H1，不等 1389。1389 已于 2026-12-19 完成并归档。另有验收位时先做 W4 T-01～02，并行准备 W1/W2/W3。冻结后各自补测，W4 复核并交 S5d。只有一个验收位时按 W1 → W2 → W3a → W3b 轮转，已预约的真窗优先。
 
 <a id="spark"></a>
 
@@ -101,7 +101,7 @@
 
 | 代号 | 正式计划 | 立即可做与后续输入 | 交付 |
 |---|---|---|---|
-| <a id="x0"></a>X0 | [Lang-1389 三机部署通道与结果回收](../../plans/1389-m35-spark-aunix-transfer.md) | 执行中 5/8。A 中转、[C 开发](../../guides/m35-spark-execution.md#dev-tunnel)已实测，B 拉取因缺读取权限受阻 | 先补 T-04 的真实 B/A 对照与符合条件的换路验证，再复审、归档。SDK 反向取件仅签已验中转范围 |
+| <a id="x0"></a>X0 | [Lang-1389 三机部署通道与结果回收](../../plans/archive/1389-m35-spark-aunix-transfer.md) | ✅ 已归档 8/8（2026-12-19，合入 `a8a55c813d`；独立复审 pass） | `scripts/aunix_transfer.py`、fixture 与 46 项专测；真实 B/A（6 件逐项 SHA-256 相同）、[C 开发](../../guides/m35-spark-execution.md#dev-tunnel)、坏副本拒收、v1/v2 恢复、显式换路与 collect；SDK 反向仅显式 relay 有界，V-13/直接直送边界见归档 §9 |
 | <a id="x1"></a>X1 | [Lang-1386 Spark 到 x86-64 的 Rust、C 和 C++ 工具链](../../plans/archive/1386-m35-spark-cross-toolchain.md) | ✅ 已归档（2026-12-19，合入 `a51d39bda`） | `scripts/aunix_cross.py` 交付（`test_aunix_cross.py` 14/14），语义指纹 `a605934d...`；Aunix 实跑 `v19` C/C++/Rust/混合（42）与 `v20` 混合（43）全绿，坏摘要执行前拒收 |
 | <a id="x2"></a>X2 | [UI-264 Aunix SDK、目标库与 sysroot 版本化](../../../../auto-ui/docs/plans/archive/264-m35-aunix-sdk-sysroot.md) | ✅ 已归档（2026-12-19，合入 `auto-ui` `2e78d054`） | `scripts/aunix_sdk.py` 交付（`test_aunix_sdk.py` 14/14），Aunix OpenSSL 3.6.5 同 derivation 导入校验（`74e009a9...`，146 文件）、交叉链接与 `nix-ld` 装载（`compile_ver=runtime_ver=0x30600050`）全绿，冻结重放通过 |
 | <a id="x3"></a>X3 | UI-265 · Spark 交叉构建 Counter 与 Aunix 实包验收 | 已归档，UI 仓归档提交 `aa7c08a3`，见[单包规范](../../../../auto-ui/docs/specs/runtime/linux-a2r-app-package.md) | X1 + X2 制备。Aunix Wayland 已验原件与变体、只读安装、独立窗、RQ 首帧与宿主失联。UI-275 可复用制备入口，本轮组件行为另验 |
@@ -109,10 +109,10 @@
 
 **跨仓核对**　查 [UI 计划归档目录](../../../../auto-ui/docs/plans/archive/) 的 `265-m35-spark-counter-cross-package.md`、`266-m35-spark-batch-cross-delivery.md` 和 `276-m35-spark-notes-a2r-package-and-os-launch.md` §9。最后一份以 Spark 的 `89b8491e` 和上述完整文件名为准，同一历史另有同号 AGE 水面效果计划，不能互相覆盖或当成 X4 证据。Windows 同量成本和发行回退按实际记录另核。
 
-**当前接力（2026-12-19）**　Aunix 已主动建立 C。Spark 上运行 `ssh aunix 'uname -m'` 应得到 `x86_64`。实测 Spark ARM64 用 Rust + Zig 编出两个 GNU ELF，目标程序输出 42，测试 4/4 通过，坏摘要、坏输入与失败用例均有独立结果。见 [1389 §9](../../plans/1389-m35-spark-aunix-transfer.md)。本次只验证开发通道，不抵扣 B/A 及应用测试。
+**当前状态（2026-12-19）**　X0/1389 已归档：统一工具、正式 B/A 与同版对照、C 开发、坏副本拒收、v1/v2 恢复、显式换路和 collect 均已验。Aunix 仍以用户服务维持 C；Spark 上 `ssh aunix 'uname -m'` 实测为 `x86_64`。交付范围、原始摘要和限定（SDK 反向仅 relay、V-13 未新断线）见[归档 1389 §9](../../plans/archive/1389-m35-spark-aunix-transfer.md)。应用级产品验收仍归 X3/X4 等原责任案。
 
 1. **Spark**　复用 X1 的交叉工具、X2 的 SDK 和 X3/X4 的包入口。按采用版本复核锁文件、工具、SDK 摘要和来宾代际，输入变化时在本案目录重建。受检发射器须能在 Spark 生成 Rust，若依赖失败按首错交对应的 1381、1382 或 1383 责任模块。
-2. **Windows**　1389 独立于 1377、1378。继续核收件、签收与失败恢复，重点对照同一候选经 B、A 的实际结果。正式交付优先 B，改用 A 记录原因和收据，B 的实测仍需完成。虚拟机完整重启后的自恢复留到维护窗口。
+2. **Windows**　1389 已归档并交工具、B/A 同版对照与恢复收据，独立于 1377、1378。下游按各案复用；正式交付优先 B，改用 A 必须新起尝试并记录原因和收据。虚拟机完整重启后的自恢复仍留维护窗口。
 3. **Aunix**　Spark 经 C 做包检查、SSH 探针及非图形验证。Windows 侧在 W 阶段通过 VMware 控制台操作 Aunix 的真实 Wayland 桌面，核 Counter、Notes、安装与恢复。Windows 原生与来宾结果分开记录。S4d、S4e 按各自验证结果独立切换，ISO 仍归发行仓。
 
 <a id="plans"></a>
@@ -217,7 +217,7 @@
 | 2 个 | 一位做 UI-277 → OS-100，另一位做 OS-101 → 1398。两位先交输入，等待阶段可穿插各自下一案的准备 |
 | 3～4 个 | UI-277、OS-100、OS-101 各一位，1398 可先由清单负责人接续。第四位可独立做 1398 的原版探针和后续实现 |
 
-**共用窗口**　Spark 的 X11 真窗与 Windows 侧的现场验收可跨机并行。Aunix 上的 1389 恢复演练、1397 全批、1398 GNU 专项及 OS-100 发布/回退分时。UI-277 若影响发行路径，Wayland 对照排入 W 阶段。Nix 构建机、Spark 制备机和真实执行机均需具名。
+**共用窗口**　Spark 的 X11 真窗与 Windows 侧的现场验收可跨机并行。Aunix 上的 1397 全批、1398 GNU 专项及 OS-100 发布/回退分时。UI-277 若影响发行路径，Wayland 对照排入 W 阶段。Nix 构建机、Spark 制备机和真实执行机均需具名。
 
 <a id="w-route"></a>
 
@@ -280,7 +280,7 @@
 
 | 写入者 | 文件或边界 | 交接规则 |
 |---|---|---|
-| [1397 · S4d](#s4d) | `scripts/prepare_ace_linux.py`、`scripts/ace_linux_suite.py` 及原 x86-64 包格式 | 1377 已交付。Spark 统一写入宿主适配与共享脚本，Windows 以原命令核对。涉及 Native 特性先与 1385/1390 协调，传输工具由 1389 主写 |
+| [1397 · S4d](#s4d) | `scripts/prepare_ace_linux.py`、`scripts/ace_linux_suite.py` 及原 x86-64 包格式 | 1377 已交付。Spark 统一写入宿主适配与共享脚本，Windows 以原命令核对。涉及 Native 特性先与 1385/1390 协调，传输工具 1389 已交付 |
 | [1398 · S4a](#s4a) | `av-core/src/foreign_exec.rs`、`av/src/foreign_source.rs` 与标量专测 | 接 1385 目标事实，1390 继续主写 Native 注册。更新动态加载时向 1397 交最小复验集 |
 | [UI-277 · S2d](#s2d) | Counter 组合检查器、实例与宿主恢复 | 不改公共 Counter 原件。与 UI-275 先交变体与后端版本。若改包或运行时，交 OS-100 复验 |
 | [OS-100 · S4e](#s4e) | OS 安装态预检与真实候选，W 维护发行仓接口 | 交 H1～H3，OS-102 接续 H4。UI、Man 产品修复归各仓，D04 独立采用 |
@@ -294,7 +294,7 @@
 | S3c · Lang-1391 | 启动对象、console shim、ELF 链接、审计与执行 | 1390 交公共 emit 接口后接线。保留 1377 的 x86 入口，不改 AV 号表 |
 | S2b · UI-272 | 受检 AV 入口、窗口和独立 RQHost 验证 | 接 UI-263 的开发特性，与 UI-261 协调输入文件。UI-271 只消费宿主 |
 | S2c · UI-271 | 整包目标、图像校验、开发启动入口 | 复用已交付的 ARM64 开发接口，X3 持有原交叉脚本。Man、OS 的产品改动交责任仓 |
-| X0 · Lang-1389 | 专树已实现 `scripts/aunix_transfer.py` 与传输专测，负责开发 C、正式 B/A、目标核验、恢复与回收 | 复用现有用户服务与别名，工具不改网络、密钥或账户。X1 管工具链，X2 管 SDK，X3/X4 管包。1377、1378 保留原路径 |
+| X0 · Lang-1389 | 已归档，交付 `scripts/aunix_transfer.py`、专测与指南 §6.0，覆盖开发 C、正式 B/A、目标核验、失败恢复与回收 | 复用现有用户服务；B 需环境侧单独受限只读别名，临时验证授权已撤。工具不改网络、密钥或账户。X1 管工具链，X2 管 SDK，X3/X4 管包。1377、1378 保留原路径 |
 | X1 · Lang-1386 | 通用 Rust/Zig 目标工具与混合探针 | 独立工具模块。1381 维护固定测试组，1377 保留旧语言包脚本。X1 不改两者入口 |
 | X2 · UI-264 | SDK 来源、重建与校验，`prepare_autoui_linux.py` 中的 SDK 取用 | 先交独立 SDK 模块，再交该脚本写入权给 X4。X3 仅调用 SDK 接口 |
 | X3 · UI-265 | `build_aunix_a2r_package.py`、单包生成与发布 | 复用 X1 包装与 X2 库，保留 UI-263 桌面特性和 S2c 的 ARM64 目标隔离 |
