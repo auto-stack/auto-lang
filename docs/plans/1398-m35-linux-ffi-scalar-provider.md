@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1398
-status: executing
+status: execution_done
 feature_name: M3.5 S4a · Linux AV 动态 FFI 的标量、浮点与双向 provider 验证
 author: [Codex]
 created_at: 2026-12-19
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-abi/ffi-capability-gap-audit.md]
 new_spec_components: [docs/specs/auto-abi/linux-dynamic-scalar-provider.md]
 touched_goals: []
 affects: [auto-av, auto-abi, auto-test-case]
-current_step: 2
+current_step: 8
 total_steps: 10
 ---
 
@@ -88,7 +88,7 @@ S 在 `~/autostack/.wt/lang-1398/auto-lang` 创建 `plan-1398-dev` 及必要兄�
 
 ## 6. 测试设计
 
-全部待执行。先建立修复前可判别的失败或受控变异。用不相等的参数、位权或逐项原始位回传避免交换后求和仍相等。新测试名为拟新增，实际注册后先核发现清单。 V-01～06 的本机部分在 Spark 真验，SysV 执行部分转 OS-102 V-09，Win64 实跑转 1400。复审逐项核移交的测试名、对端产物构建方法、独立预期和待验状态。
+实际结果见 §9。先建立修复前可判别的失败或受控变异。用不相等的参数、位权或逐项原始位回传避免交换后求和仍相等。新测试名为拟新增，实际注册后先核发现清单。 V-01～06 的本机部分在 Spark 真验，SysV 执行部分转 OS-102 V-09，Win64 实跑转 1400。复审逐项核移交的测试名、对端产物构建方法、独立预期和待验状态。
 
 | ID | 真实输入与调用 | 独立判据及负例 |
 |---|---|---|
@@ -131,12 +131,12 @@ S 在本机以 `cargo test --locked -p ace-av --features test-toolchain --test p
 
 - [x] T-01 · work · S 读 §4 三处生产路径，S 记录 W2 要核的 Win64 对照。列目标、参数、返回、生命周期与旧测试，记录 1385 是否已采用。V-01、07，AC-01。
 - [x] T-02 · work · S 接 T-01，可先于 1385。先造 C/Rust 参考、位权向量及安全边界负控，将旧入口交 W2。记录旧实现可区分的样本和失败阶段。V-02～05，AC-02、03。
-- [ ] T-03 · work · S 接 T-02 和 1385 采用版本。核依赖方向，补目标选择、provider 身份和装载前拒绝，保留 fixture 与产品边界。V-01、06，AC-01。
-- [ ] T-04 · work · S 接 T-03，在 av-core 完成类型与返回分类和调用，复查同步路径及共享调用点，先过混合、溢出与符号位测试。V-02～04，AC-02。
-- [ ] T-05 · work · S 接 T-04，按 §5.3 注册真实受检链路与双向夹具，验部分失败、关停和二次载入。V-05、06，AC-03、04。
-- [ ] T-06 · work · S 接 T-05，在 Spark 实跑并制备 Aunix 候选，核 AAPCS64 真调用、SysV 独立分配表、测试目标和库摘要，后者仅计制备。V-01～07，AC-01～04。
-- [ ] T-07 · work · S 接 T-05，与 T-06 并行向 OS-102 交 V-01～07 清单和逐例预期，登记 W2 的 DLL、混合参数、返回值、降级边界、回收及受影响组，标明早验和重验条件。V-01～07，AC-01～04。
-- [ ] T-08 · work · S 接 T-06、07，复查组缺口和最小反例，交 S4b/c 分类、分发接口、支持矩阵及重验条件。SysV 真实调用未通过前限制该目标采用。V-07，AC-04。
+- [x] T-03 · work · S 接 T-02 和 1385 采用版本。核依赖方向，补目标选择、provider 身份和装载前拒绝，保留 fixture 与产品边界。V-01、06，AC-01。
+- [x] T-04 · work · S 接 T-03，在 av-core 完成类型与返回分类和调用，复查同步路径及共享调用点，先过混合、溢出与符号位测试。V-02～04，AC-02。
+- [x] T-05 · work · S 接 T-04，按 §5.3 注册真实受检链路与双向夹具，验部分失败、关停和二次载入。V-05、06，AC-03、04。
+- [x] T-06 · work · S 接 T-05，在 Spark 实跑并制备 Aunix 候选，核 AAPCS64 真调用、SysV 独立分配表、测试目标和库摘要，后者仅计制备。V-01～07，AC-01～04。
+- [x] T-07 · work · S 接 T-05，与 T-06 并行向 OS-102 交 V-01～07 清单和逐例预期，登记 W2 的 DLL、混合参数、返回值、降级边界、回收及受影响组，标明早验和重验条件。V-01～07，AC-01～04。
+- [x] T-08 · work · S 接 T-06、07，复查组缺口和最小反例，交 S4b/c 分类、分发接口、支持矩阵及重验条件。SysV 真实调用未通过前限制该目标采用。V-07，AC-04。
 - [ ] T-09 · review · 独立复审 T-01～08、V-01～07，复算一个混合向量和一个错误装载，检查没有调用错误原型、无新增告警和范围漂移。AC-05。
 - [ ] T-10 · merge · 接复审通过，核最终采用版本、Spark 受影响并集及两端交接，沉淀 SD、路线与归档，按守卫核本案材料与实施树清理。AC-06。
 
@@ -159,6 +159,76 @@ run_foreign_chain_primed 经 load_provider、compile_foreign_program、execute_f
 ### T-02 · V-02～05 · AC-02/03 · W2 早验
 
 2026-12-20 实施树 2e5757029。新 target 需要显式准备，用现有 --features test-toolchain 隔离，避免普通 --tests 在没有 provider 时误跑或自动编译。cargo build --locked -p ace-av --example prepare_1398（dev 冷 37.093s，UI-277 PID 3255489 占用累计等约 135s），target/debug/examples/prepare_1398 <新目录> aarch64-unknown-linux-gnu（0.439s）。fixture.json 562c1128415032f6d0addbf4c9851267bddb13092955c1bcee7d9624ebca4827。独立 out/from_c 及 from_rust 各 exit 0（0.002/0.001s），146.25/151.25/153.25，FP9=285，16 字=1496，FP 满后 GP=506，7 项原始位一致。objdump -d out/from_c 在 bl r_mix_v1 前见 x0/s0/w1/d1/s2/x2/d3，栈减 0x90。首败 cargo test --locked -p ace-av-core --lib ffi_1b_wide_scalars_win64_fp_gp_neg_zero_void_and_invalid_char 为 10375000578.75，期望 9294967312.75（101，0.119s）。AV_SCALAR_FIXTURES 指准备目录，§6 加上述 feature，发现 5（冷编和发现 65.064s），执行 0.179s 仅 typed_consumers 通过，余 4 首败 foreign.manifest，原 C 头仅收 x86_64-unknown-linux-gnu，未过门不推断原 AV 数值。W2 用 MSVC x64 开发环境改目标为 x86_64-pc-windows-msvc，取同源 .exe/.dll，按 T-01 及此向量核 Win64，最终版本见 T-07。
+
+### T-03/04 · V-01～06 · AC-01～04
+
+42745ecf6 在 foreign-contract 统一 ProviderAbi，manual 及 Rust shim 投影核 target + callconv，AV 只认当前进程。Linux 动态库核规范路径、摘要、ELF64 LE ET_DYN 和 machine，声明与进程独立比对。C 部分绑定走同一 RAII 回收，表持有镜像至析构之后；异步和通用回调的原有进程寿命保留到 S4c。T-03 准备等 15s，发现含编译 23.549s，单跑 load_rejections_and_reload 通过（0.209s，4 未选）。不改 Native 静态产物入口或 musl 拒绝。
+
+c16d36b0a 的同步固定标量使用 Rust 内联汇编，已有签名/实参匹配及 16 字检查后逐字分 GP、FP 与栈，调用处保 16 字节对齐。未增加 libffi、原型枚举或平台运行库。非标量和异步保留旧入口。Spark 原 mask 失败复验绿。cargo test --locked -p ace-av-core --lib foreign_exec:: -- --test-threads=1 总 29.674s，运行 0.11s，23 选 22 过，112 过滤。唯一失败 ffi_2a_repr_c_struct_and_enum_dynamic_dispatch_and_boundaries 的 Small3 应 [11,22,33] 实 [0,0,0]。专树还原 6fa63e219 同版 foreign_exec 和 foreign-contract 单测此项仍 exit 101、相同结果（28.798s），已恢复候选。L-02 交 S4b，不能缩减用例或计通过。§6 真实集成扩至 6，等 OS-103/UI-277 两轮各 60s 后以单任务定向重放，发现含编译 45.725s，6/6 通过，测试 0.19s。全量门另记。
+
+### stage: work · r3 · T-05～08 · AC-01～04 pass · 2026-12-20
+
+冻结代码 e07ab80540d87004923464545612d9434ab6bf78，拟沉淀文档 410a1dad7cde1888841dccc0cfa54f488fedfea1。路径、分支、锁、依赖同 T-01。b78092bcd 补真实 DT_NEEDED 缺库、Rust 戳/卸载、u32 最大值。e07ab8054 用 ResourceSig::is_sync_scalar 统一新目标准入和 Linux 帧选择，避免新 AAPCS64 入口执行旧 Win64 聚合规则。合法标量 manifest 与只改一个参数为 ViewText 的有效资源签名分别通过和拒绝。原 Win64 及 x64 的非标量入口未改。选受限内联汇编，因为锁内无通用调用库，按原型枚举随参数数目指数增长。机器调用前保 16 字节对齐，GP/FP 溢出顺序按源，分别最多 10/8 个栈字。无新增系统依赖。
+
+| 冻结 debug/test 实测 | 计数、命令和实际判据 | 准备/发现/运行/清理/总计（秒） |
+|---|---|---|
+| Spark 构建 | cargo build --locked -p ace-av --example prepare_1398；按 T-02 准备，GCC 13.3.0、Rust 1.100.1、页 4096 | 7.376+0.472；产物同 host2，额外清理随 T-10 |
+| ace-av::plan1398_dynamic_scalar | §6 发现 7，7 通过，0 跳过。冻结夹具逐个进程 --exact，含启动、核摘要、子进程、临时目录清理 | 编译含发现 9.035，整次重放 0.356，逐个测时另计 0.279205（list 0.001364，清理含于用例） |
+| ace-av-core::foreign_exec | --lib --no-run 11.260，过滤 112，22 通过，1 已溯源 L-02。未改原测试 | 单项 list 0.003620，单项执行 0.002146，模块 0.098，清理未单测 |
+| x64 交叉 | 1386 X1，Zig 0.17.1，目标 x86_64-linux-gnu.2.42，--no-run。零执行 | 首轮夹具 9.586、runner 72.172，冻结重建 1.335、5.957，等待 1391 的 60+12 另计 |
+| D1 | python3 -B scripts/m35_group_audit.py --out <新文件>，四组均 mixed_split_required。ace-av/abi 的 av-providers、MSVC、PE、.lib 不在 Spark 配置 | 静态 5.175，固定组及集成终门归 T-10 |
+
+新增用例耗时含各自准备和清理，均 ≤10s。AV 前缀 plan1398_dynamic_scalar，core 前缀 foreign_exec::linux_scalar::tests。
+
+| 检查名 | 核对内容 | 秒 |
+|---|---|---|
+| checked_source | use.c scalar_c 和 use.rs scalar_r 调 mix，核 146.25 再调 version 返回 1398，错误参数数、无授权均拒绝 | 0.110455 |
+| load_rejections_and_reload | 未知 kind、错误身份或 SHA、目录、错声明、错机器、缺第 2 符号、缺依赖，检查进程映射，双表共持，关停后同名 1398→2398、计数归零 | 0.066425 |
+| process_abi_matches_native | 三种目标与 1385 反查，musl 无映射，旧 cfg 的 foreign.platform 拒绝静态复核，未跑 musl | 0.008127 |
+| rust_stamp_and_image_lifetime | 失戳、错摘要、实际映射和最后一次卸载 | 0.026002 |
+| scalar_returns_and_limits | 逐标量返回、非法 char、负零、void、fallible out、错误 lane 和计数，17 参数及含隐藏 out 的 17 字仅做准入测试 | 0.033330 |
+| scalar_vectors | 两种 provider 的混合、溢出、逐位对照见下 | 0.018953 |
+| typed_consumers | C→Rust shim、Rust→C，两个进程真装载并核输出与退出 | 0.014406 |
+| independent_banks_and_spill_order | SysV 6/8 和 AAPCS64 8/8 分配、溢出次序、拒绝 ViewText 进固定标量帧 | 0.002146 |
+
+### 里程碑双端交接 · M3.5 · auto-lang/1398-m35-linux-ffi-scalar-provider.md@r3 · V-01～07
+
+revision=e07ab80540d87004923464545612d9434ab6bf78，adopted 见 T-10。inputs 为 T-01 锁、同版代码和 crates/av/tests/plan1398/ 五个输入加准备器，组合 BLAKE3 f176854cdf500b49cedde4fbd28f9d6361611cdede7fcc82e07501114c928d63。期望以测试内独立常数及两种有类型消费者为准。源和产物不得跨端混用。若锁、ABI、编译器、夹具、特性或依赖变化须重建、重验受影响行。回退至 6fa63e219 的原 Win64 与 x64 旧路径，停止使用新增目标。
+
+- item=1398-win-scalar，owner=W2 · Lang-1400 T-04，Windows native 早验及冻结复验，NOT_RUN。MSVC x64 Developer 环境按 T-02 构建 example，运行 target/debug/examples/prepare_1398.exe <新目录> x86_64-pc-windows-msvc，核 scalar_c.dll、out/scalar_r.dll 和导入库、PE x64 身份及实际映射。设置 AV_SCALAR_FIXTURES 及独立 TEMP/TMP，执行 §6 两个 test 命令，核 7 项的适用分支。复验 T-01 两旧例、cargo t ace-av ace-abi ace-foreign-contract auto-bindgen 按域准备和执行，保留平台排除、首次失败和恢复。不得跑 Linux 或 WSL。未改 Windows 专属实现，无 Win64 回归实证。
+- item=1398-gnu-scalar，owner=OS-102 V-09，Aunix-x64-CLI 集中，NOT_RUN。按下方 X1 步骤在 Spark 同源重建。正式 B/A 收 runner、整个新目录和独立摘要，确认实际来宾 uname、系统代际、glibc 及解释器能加载，readelf -hW/-lW/-dW/-VW 与 ldd 核每件路径。拒绝错件，禁止把依赖安装到系统目录。设置 AV_SCALAR_FIXTURES=<收件目录>、TMPDIR=<独立可写材料目录>、RUST_MIN_STACK=16777216，直接运行 runner --list 和 runner --test-threads=1 --nocapture，核非零 7 项、两子进程、逐例结果和退出。出错保留失败轮次，恢复上次签收版本。两端实跑前不得在相应 ABI 上宣告通过。
+- 共同判据为 mix 的 146.25/151.25/153.25，ninth=285，spill=1496，fps=506，lane 七项十六进制 fffffffe00000001、40200000、3、4011000000000000、80000000、200000001、401d000000000000。检查传参与返回独立，拒绝项和回收见上表。C↔Rust 互调不代表 Auto 回调支持。
+- S4b 领取 L-02 的 Small3 反例及 is_sync_scalar 分界，另验 HFA、间接和直接返回。S4c 接通用回调和异步提交、进程级旧 C 镜像与回收时机，复用 1373/1374 反例。1397 原 py、f0_text、parity1093_c 沿用明确 .so 名称，未重跑全包，若其工具链或入口变化，重验三个真实入口及上述 GNU 小包。
+
+**GNU 生成步骤** 在干净专树根先按 T-02 构建宿主 example，设置 P 为本案材料新轮次，ZIG 为授权 Zig 绝对路径。工具指纹 a605934d470ff7bd857a610c0b740f395f6de2e5f99a6e43b0cab7587f53c6c8。复建以当轮审核的清单为准，变更路径会改变调试信息。
+
+```bash
+python3 -B scripts/aunix_cross.py configure --zig "$ZIG" --out "$P/x1"
+python3 -B scripts/aunix_cross.py verify --zig "$ZIG" --toolchain "$P/x1/toolchain.json"
+python3 -B - "$P" "$ZIG" <<'PY1398'
+import os, sys, subprocess, json
+from pathlib import Path
+sys.path.insert(0, "scripts")
+import aunix_cross as x
+p = Path(sys.argv[1])
+env = x.merge_env(dict(os.environ), x.target_env(p/"x1/toolchain.json", sys.argv[2])["env"])
+target = "x86_64-unknown-linux-gnu"
+subprocess.run(["target/debug/examples/prepare_1398", p/"sysv", target], env=env, check=True)
+args = "cargo test --locked -p ace-av --features test-toolchain --test plan1398_dynamic_scalar --no-run --message-format=json".split()
+rows = map(json.loads, subprocess.check_output(args + ["--target", target], env=env).splitlines())
+runner, = [r["executable"] for r in rows if r.get("executable") and r["target"]["name"] == "plan1398_dynamic_scalar"]
+print(runner)
+PY1398
+```
+
+ELF64 LE x86-64，解释器 /lib64/ld-linux-x86-64.so.2，runner 需 libc.so.6、ld-linux-x86-64.so.2，最高 GLIBC_2.39。消费者按 $ORIGIN 找对应 provider，C/Rust 最高 2.36/2.34。仅 missing 故意缺 libmissing_dependency_1398.so。以 1386 同代 glibc 2.42 为制备基准，目标实收须重核。
+
+| SHA-256 | Spark | GNU x64 制备 |
+|---|---|---|
+| runner | 6cfbf212bd636e39665e9366727d580c028d135083e4835dc8af2ae6d8ee03a4 | 1fabca712846f2935e47741520fc8ba72bf459716a80edeaf568e0e11ac57fdf |
+| fixture.json | a5de000f9124a1f1923d5e411de028df88516a97e22f81b9860d08e39d34367b | 1afe3f7cfb63567c9a74e51c5c722229fc3964d49b691de5c90ab69a029766aa |
+| libscalar_c.so | 7a58a812355aeb68bd49f989f5502b651e116459e9de170e5ea29f6edf3ed36b | d0271505e326426de3cf4fb0bd2812d8e703bbb1f6c059312dc1edc27f68ff67 |
+| out/libscalar_r.so | e7de190ab33cd31de0ca83cd7f3867e42470278a4ce76c654476f618c11efc85 | c1b758a62c45f2c9ba42d00c19a60c6646ff38cd0cb1c51a32c5c80330cdc8ee |
 
 ## 10. 待澄清事项
 
