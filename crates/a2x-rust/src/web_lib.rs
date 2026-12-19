@@ -980,6 +980,18 @@ impl WebEmitter {
                 let m = imp.path[1].as_str();
                 let sym = imp.path.last().unwrap().as_str();
                 let bound = imp.bound_name().to_string();
+                // Named imports from a native companion follow the same
+                // crate-relative path as a bare "use auto.<module>".
+                if first == "auto" && imp.path.len() == 3 && !CORE_STDLIB_MODULES.contains(&m) {
+                    let item = if bound == sym {
+                        sym.to_owned()
+                    } else {
+                        format!("{sym} as {bound}")
+                    };
+                    self.imported_items.insert(bound);
+                    self.imported_modules.entry(m.to_owned()).or_default().push(item);
+                    return;
+                }
                 self.imported_items.insert(bound);
                 self.stdlib_imports.push((m.to_string(), sym.to_string()));
                 self.record_stdlib_import(m, sym);
@@ -1920,8 +1932,10 @@ impl WebEmitter {
                 return Ok(s);
             }
             ExprKind::Var(id) => {
-                if let Some(g) = self.globals.get(&id.name) {
-                    return Ok(format!("{}.lock().unwrap().clone()", g.rust_ident));
+                if let Some(g) = self.globals.get(&id.name).filter(|_| !ctx.locals.contains_key(&id.name)) {
+                    // A guard temporary in a call can live through the whole
+                    // statement, including another call using the same global.
+                    return Ok(format!("{{ let value = {}.lock().unwrap().clone(); value }}", g.rust_ident));
                 }
                 if ty == RType::StrView && expected != Some(&RType::StrView) {
                     return Ok(format!("{}.to_string()", s));
@@ -1987,8 +2001,8 @@ impl WebEmitter {
                 match &expr.kind {
                     ExprKind::StrLit(_) => Ok(s),
                     ExprKind::Var(id) => {
-                        if let Some(g) = self.globals.get(&id.name) {
-                            return Ok(format!("{}.lock().unwrap().as_str()", g.rust_ident));
+                        if self.globals.contains_key(&id.name) && !ctx.locals.contains_key(&id.name) {
+                            return Ok(format!("&({s})"));
                         }
                         if actual == RType::StrView {
                             Ok(s)
@@ -2076,8 +2090,10 @@ impl WebEmitter {
             ExprKind::NilLit if matches!(expected, Some(RType::Option(_))) => Ok("None".to_string()),
             ExprKind::NilLit => Ok("serde_json::Value::Null".to_string()),
             ExprKind::Var(id) => {
-                if let Some(g) = self.globals.get(&id.name) {
-                    return Ok(format!("{}.lock().unwrap().clone()", g.rust_ident));
+                if let Some(g) = self.globals.get(&id.name).filter(|_| !ctx.locals.contains_key(&id.name)) {
+                    // A guard temporary in a call can live through the whole
+                    // statement, including another call using the same global.
+                    return Ok(format!("{{ let value = {}.lock().unwrap().clone(); value }}", g.rust_ident));
                 }
                 if id.name == "None" {
                     return Ok("None".to_string());
@@ -2543,6 +2559,49 @@ impl WebEmitter {
         ctx: &mut FnCtx,
         expected: Option<&RType>,
     ) -> Result<String, String> {
+        let r_ty = self.guess_expr_type(recv, &ctx.locals);
+        let global = match &recv.kind {
+            ExprKind::Var(id) if !ctx.locals.contains_key(&id.name) => self.globals.get(&id.name).cloned(),
+            _ => None,
+        };
+        if method == "str" && args.is_empty() && r_ty.is_copy() && r_ty != RType::Unit {
+            let value = self.emit_expr(recv, ctx, None)?;
+            return Ok(format!("({value}).to_string()"));
+        }
+        if let RType::List(elem) = &r_ty {
+            // Evaluate each argument before acquiring the list lock. Bound
+            // the guard to a statement even in f(xs.get(i), xs.get(j)).
+            let base = match &global {
+                Some(g) => format!("{}.lock().unwrap()", g.rust_ident),
+                None => self.emit_expr(recv, ctx, None)?,
+            };
+            match (method, args) {
+                ("len", []) if global.is_some() => {
+                    return Ok(format!("{{ let n = {base}.len() as i64; n }}"));
+                }
+                ("get", [i]) => {
+                    let i = self.emit_expr(arg_expr(i), ctx, None)?;
+                    let clone = if elem.is_copy() { "" } else { ".clone()" };
+                    return Ok(if global.is_some() {
+                        format!("{{ let index = ({i}) as usize; let value = {base}[index]{clone}; value }}")
+                    } else {
+                        format!("({base})[({i}) as usize]{clone}")
+                    });
+                }
+                ("set", [i, value]) if matches!(recv.kind, ExprKind::Var(_)) => {
+                    let i = self.emit_expr(arg_expr(i), ctx, None)?;
+                    let v = self.emit_expr_owned(arg_expr(value), ctx, Some(elem))?;
+                    // Use a match to avoid capturing local identifiers in the
+                    // argument expressions and assign only to the real list.
+                    return Ok(format!("match (({i}) as usize, {v}) {{ (__idx, __val) => {base}[__idx] = __val }}"));
+                }
+                ("push", [value]) if global.is_some() => {
+                    let v = self.emit_expr_owned(arg_expr(value), ctx, Some(elem))?;
+                    return Ok(format!("{{ let value = {v}; {base}.push(value); }}"));
+                }
+                _ => {}
+            }
+        }
         // Generic `List<T>.new(...)`
         if let ExprKind::GenericType { name, args: targs } = &recv.kind {
             if name.name == "List" && method == "new" {
@@ -2747,7 +2806,7 @@ impl WebEmitter {
                 }
                 return Ok(format!("crate::{}::{}({})", mod_raw, method, arg_strs.join(", ")));
             }
-            if let Some(g) = self.globals.get(mod_raw).cloned() {
+            if let Some(g) = global {
                 let mut arg_strs = Vec::with_capacity(args.len());
                 for a in args {
                     let arg_exp = match (&g.ty, method) {
@@ -2768,7 +2827,6 @@ impl WebEmitter {
             }
         }
 
-        let r_ty = self.guess_expr_type(recv, &ctx.locals);
         if r_ty == RType::JsonValue && method == "as_bool" {
             if !args.is_empty() {
                 return Err("JsonValue.as_bool expects no arguments".to_string());
@@ -3011,6 +3069,11 @@ impl WebEmitter {
                     "slice" | "sub" | "substr" | "to_string" | "trim" | "lower" | "to_lowercase" | "to_uppercase" | "replace" => {
                         RType::StringOwned
                     }
+                    "get" => match self.guess_expr_type(recv, locals) {
+                        RType::List(elem) => *elem,
+                        _ => RType::Unknown,
+                    },
+                    "str" if self.guess_expr_type(recv, locals).is_copy() => RType::StringOwned,
                     "split" => RType::List(Box::new(RType::StringOwned)),
                     "contains" | "starts_with" | "ends_with" => RType::Bool,
                     "clone" => self.guess_expr_type(recv, locals),
@@ -3359,6 +3422,42 @@ fn escape_rust_ident(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn emits_list_values_and_short_lived_global_guards() {
+        let source = r#"
+var ids List<int> = []
+pub fn update(i int) str {
+    ids.push(i)
+    ids.set(i, ids.get(i) + 1)
+    return ids.get(i).str()
+}
+"#;
+        let code = emit_web_module(source, &WebLibOptions::default()).unwrap().rust_code;
+        assert!(code.contains("IDS.lock().unwrap()[index]; value"), "{code}");
+        assert!(code.contains("IDS.lock().unwrap()[__idx] = __val"), "{code}");
+        assert!(code.contains(").to_string()"), "{code}");
+        assert!(!code.contains(".get(") && !code.contains(".set("));
+    }
+
+    #[test]
+    fn owns_string_elements_and_keeps_native_imports_distinct_from_stdlib() {
+        let source = r#"
+use auto.bridge: read_name
+use auto.json: JsonValue
+pub fn read(xs List<str>, i int) str {
+    var out List<str> = []
+    out.push(xs.get(i))
+    out.set(0, read_name())
+    return out.get(0)
+}
+"#;
+        let code = emit_web_module(source, &WebLibOptions::default()).unwrap().rust_code;
+        assert!(code.contains("use crate::bridge::read_name;"), "{code}");
+        assert!(!code.contains("crate::json"));
+        assert!(code.contains("(xs)[(i) as usize].clone()"), "{code}");
+        assert!(code.contains("out[__idx] = __val"), "{code}");
+    }
 
     #[test]
     fn emits_global_literal_increment_with_one_lock() {
