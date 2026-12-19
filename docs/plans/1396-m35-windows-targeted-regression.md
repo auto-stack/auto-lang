@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1396
-status: executing
+status: execution_done
 feature_name: M3.5 D6 · Windows 定向回归请求与结果回签
 author: [Codex]
 created_at: 2026-12-19
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-test-case/fixed-regression-baseline
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case]
-current_step: 3
+current_step: 5
 total_steps: 7
 ---
 
@@ -126,8 +126,8 @@ Spark 用同版脚本 `python3 -B scripts/m35_windows_regression.py verify-resul
 - [x] T-01 · work · 接 1392 样单和 1393 允许候选，先核原选择器、资源窗口与 Windows 身份（V-01，AC-01）。
 - [x] T-02 · work · 接 T-01。实现只读 validate、路径和权限边界及负控（V-01、02，AC-01）。
 - [x] T-03 · work · 接 T-02。实现 run、互斥、结果汇总和验证，先用替身覆盖失败与中断（V-04、05，AC-02、03）。
-- [ ] T-04 · work · 接 T-03。在冻结候选上由 Spark 交件、Windows 实跑、Spark 复核，记录时间与结果（V-03，AC-02）。
-- [ ] T-05 · work · 接 T-04。核重复、漂移和恢复，交 D2/D3/D7 的接入说明（V-05、06，AC-03）。
+- [x] T-04 · work · 接 T-03。在冻结候选上由 Spark 交件、Windows 实跑、Spark 复核，记录时间与结果（V-03，AC-02）。
+- [x] T-05 · work · 接 T-04。核重复、漂移和恢复，交 D2/D3/D7 的接入说明（V-05、06，AC-03）。
 - [ ] T-06 · review · 接 T-01～05。独立按 AC-01～04 对实际差异、原始输出和反控复审，检查漏项、跨机身份、格式、告警与规范影响。缺项退回对应任务，§9 记录 reviewer 和冻结提交。
 - [ ] T-07 · merge · 接 T-06。按 AC-05 核最终并集、回退与采用入口，沉淀已核规范，修归档链接。对账各机材料、仅保留具名未决项，按仓守卫清理工作树与分支。
 
@@ -175,6 +175,10 @@ Windows 与 Spark 都使用 §6 实际参数。Spark 同版 `validate` exit 0（
 | test_round_trip_and_read_only_replay | 重复接件只核验，冲突不覆盖 | 0.020181 |
 
 2026-12-19 · stage: work · T-04 待授权。独立检查者 `independent_check` 在 Windows 逐键核对采集结果并对真实报告做漏项、错键和子校验失败反控，[内部检查记录](../reviews/plan-1396.md)列出范围和实测。Windows 登记已同步 Spark 的新路径。下游 D2/D3 只复用已核准同身份的这一组，D7 采用 §9 的分段口径。当前不移除两端材料，不重跑 `1396-r01`，授权后只回收现有回执及报告。
+
+2026-12-19 18:04:51 +08 · stage: work · PLAN-1396 r1 · T-04、T-05 通过，AC-01～03 已核，next: T-06。用户明确批准向指定 DGX Spark 交两份文件，仅用于本次复核，归档后删除。重新核验两端冻结提交 `8c61504fa51a3833fa1b987676d85aa642ac2ebe`、依赖版本、原请求和新根。只把本轮 `result.json`、`fixed/results.json` 放入 Spark 登记根下新建私有目录 `1396-r01/`。两件哈希与上述 Windows 独立记录完全相同。使用 Spark 原件及 §6 的公共参数执行 `python3 -B scripts/m35_windows_regression.py verify-result`，另传 `--result` 与独立 `--result-sha256`，exit 0，0.181 s，PASS 180/180。独立逐项比对两端 source_state、invocations、排序后的 180 个选中键和终态键均一致，均为 ok。将独立回执摘要替换为 64 个零，exit 2，0.145 s。两端专树均干净，未重跑请求。授权阻塞已解除。
+
+T-05 接入说明见 [SD-01](../specs/auto-test-case/fixed-regression-baseline-and-ownership.md)。D2/D3 仅可对本版原组使用本入口，其他组和界面、发行验证仍由原负责人执行。D7 分列制备、发现、执行、交接与等待成本。重试必须核上轮身份、使用新请求 ID。回退可独立使用原组命令和 D0 人工交接。
 
 ## 10. 待澄清事项
 
