@@ -417,6 +417,16 @@ V-03/04/05/09 真包隔离反控 `vm_pilot.py --phase pilot --run-id 01` 17.506s
 - 主线 SD-01 `docs/specs/auto-test-case/ace-linux-suite.md` SHA-256 `cd1bc4d1049181cabb8f3ab549cad6a81d31d3ae233aa435e70d1bc3fedfe21d`，SD-02 `docs/specs/stdlib/design/linux-validation.md` SHA-256 `688f41f6d222a9fe67ae6cd420a00cd9320c66ba728bb7f21f0d84b7db3707c1`。指南 §10 SHA-256 `4d880890cd053920394d8cc55f284e70bdd519d5fd97b4afcd0e7d14417b66ed`。复审文档 SHA-256 `bd64f3d9654f9cac53dc50c957f270d926ad40f168a05e376312ae39d0c09963`。已核主树与实施树相同。
 - **HOLD-1397-T12**。W 负责 `D:/autostack/.wt/lang-1397/` 和 `D:/autostack/plan-artifacts/plan-1397/`。未取得 Windows 守卫和清理收据，未从 Spark 代签。S 按 §8 暂持本案 Aunix `~/plan-artifacts/plan-1397/`、Spark `~/autostack/plan-artifacts/plan-1397/` 与 `~/autostack/.wt/lang-1397/{auto-lang,auto-down}`。包括前述 probe01、r03、tools、spark 及 close07 回执副本。W 交树和材料清理回执后，S 复核三机路径及所有权、占用、链接、挂载、提交和恢复入口，按守卫清理，更新登记及释放量并补 T-12。归档状态保持。本轮仅盘点，未删除任何上述目录。
 
+### 2026-12-19 · T-12 补录 · Windows 同版组摘要
+
+归档后复核本案 Spark 收件区。取 `in/W-T10-dec298cd9a.md`（69678 B，SHA-256 `d2753f0c331262d3b6137e1eff4f1f7baa2aaafb394a2988c3409158f993f22d`）。与 `9b8f5026f` 的 r1 逐行比较，差额只含状态、计数、T-10 勾选及九行签收记录。S 的 timed06 和 infra06 与其中 S 段相符，W 段自述验证树为同版 detached `619b02003a`，该版的三个 Rust 文件、suite、测试组配置与落地主线逐字相同。另核 `handoff-s-docs.bundle`、`review-S.bundle` 单一引用分别为 `c72bd5633`、`3039b7269`，`1397-archive.pack` 的 12 个对象与本地一一对应，提交为 `cf67bbbb2`。这些归档对象是 Spark 已有交付，未导入，不作为 W 测试或清理依据。
+
+以下为 **W 侧传入摘要**，补充 T-10 及 T-11 当时未取得的 Windows 结果。核对时本地无 `dec298cd9a` 提交，原始 Windows prepared.json、results.json 和独立发送凭据未随文传入。故只签收为摘要，W1/W2 按采用版本复核，不标为本轮 Spark 重跑或独立验证 Windows 原始数据。
+
+- W 报告原 CLI 三摘要实跑 3.606s，通过，报告 SHA-256 `5b4f152313b3df0104fcf2ad085da152957f1e7956645f76011535c2b19a49ef`。这与本轮 S 从来宾独立重建索引和复算 150 份收据的记录分列。
+- W 报告 `cargo t ace-native ace-av --prepare-only` 准备 736.872s、总 737.55s，prepared.json SHA-256 `d6841a5347a9e4ecdd2b8ed2f096c3a7fb7e4a2b7cb2d567482910345855329a`。20 路 `--run-prepared` 首跑 exit 1，驱动 265.871s、总 266.790s。Native 556/556，AV 2623/2624。唯一计时红项 `stdlib_matrix_audit_1235::stdlib_matrix_audit_1235_v01_bare_metal_zero_os_and_size_gate` 14.839s 超原 10s，三个体积 72704、108544、75776 B，均在 524288 B 内。原归档隔离重放 5.202s，含解包 7.595s。
+- 同准备清单，`NEXTEST_TEST_THREADS=4` 整组重放，驱动 352.058s、总 353.266s。Native 发现 578 用时 4.561s，执行 556/556 用时 79.941s，20 项性能过滤、2 项 ignore，含解包清理 89.436s。AV 发现 2659 用时 2.536s，执行 2624/2624 用时 255.060s，34 项性能过滤、1 项 ignore，含解包清理 262.359s。原红项 1.005s。W 报告两个 child_validation 有效、errors/not_run 为空、gate_passed=true，results.json SHA-256 `e60c5cd4657e0438315b7a2251c27caf775bd410fb212877880dcfe70401639c`。Windows Linux/WSL 除外。该件未载 Windows 清理收据，HOLD-1397-T12 保持。
+
 ## 10. 待澄清事项
 
 | 情况 | 处理人与解除条件 |
