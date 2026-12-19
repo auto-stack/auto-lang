@@ -1,4 +1,4 @@
-// AAC host-side exchange for the Windows service. The caller owns a private
+// AAC host-side exchange for the native service. The caller owns a private
 // request directory and supplies two unused paths. The returned frame stays
 // owned by Auto, including the service's typed success or failure metadata.
 use app.paged.paged_append_range
@@ -12,12 +12,24 @@ use app.digest.blake3_bytes_paged
 use app.digest.utf8_bytes
 use std.file.delete
 use std.file.exists
-use std.sysplat_win.OPEN_READ
-use std.sysplat_win.buf_alloc
-use std.sysplat_win.buf_free
-use std.sysplat_win.pf_close
-use std.sysplat_win.pf_open
-use std.sysplat_win.pf_read_some
+#in sys is current {
+    Windows -> {
+        use std.sysplat_win.OPEN_READ
+        use std.sysplat_win.buf_alloc
+        use std.sysplat_win.buf_free
+        use std.sysplat_win.pf_close
+        use std.sysplat_win.pf_open
+        use std.sysplat_win.pf_read_some
+    }
+    Linux -> {
+        use std.sysplat_lnx.OPEN_READ
+        use std.sysplat_lnx.buf_alloc
+        use std.sysplat_lnx.buf_free
+        use std.sysplat_lnx.pf_close
+        use std.sysplat_lnx.pf_open
+        use std.sysplat_lnx.pf_read_some
+    }
+}
 use std.syscommon.read_region_bytes
 use std.process.spawn5
 

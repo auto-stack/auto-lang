@@ -41,3 +41,12 @@ path = "src/bin/abc-av-run.rs"
 [[bin]]
 name = "prepare-gen1"
 path = "src/bin/prepare-gen1.rs"
+
+# Explicit linker integration. The daily group only consumes prepared tools.
+[features]
+spark-integration = []
+
+[[test]]
+name = "spark_gen1"
+path = "tests/spark_gen1.rs"
+required-features = ["spark-integration"]

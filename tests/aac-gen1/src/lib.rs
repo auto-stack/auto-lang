@@ -31,6 +31,12 @@ pub mod certification;
 pub mod pe;
 pub mod scalar_trap;
 
+/// D4 prepares the Auto compile entry only. The PE boot image belongs to MSVC.
+pub const SPARK: bool = cfg!(all(
+    target_os = "linux",
+    target_arch = "aarch64",
+    target_env = "gnu"
+));
 pub const GEN1_EXE: &str = "aac1053-gen1.exe";
 pub const DRIVER_MANIFEST: &str = "driver.manifest";
 pub const GEN1_MAIN_SOURCE: &str = include_str!("../gen1_main.at");
@@ -120,35 +126,35 @@ pub fn native_bridge_route_module_with_cells(
             || cap_needs_collections
             || ace_native::sched::module_has_sched_instructions(module)
             || module.funcs.iter().any(|f| {
-            f.slots.iter().any(|s| {
-                matches!(
-                    module.types.get(s.ty as usize),
-                    Some(
-                        MirType::Fn(_)
-                            | MirType::List(_)
-                            | MirType::Variant(_)
-                            | MirType::Place(_)
-                            | MirType::Closure(_)
-                    )
-                )
-            }) || f.blocks.iter().any(|b| {
-                matches!(b.term, Terminator::LangFail { .. })
-                    || b.instrs.iter().any(|i| {
-                        matches!(
-                            i,
-                            MirInstr::CreateClosure { .. }
-                                | MirInstr::CallClosure { .. }
-                                | MirInstr::EnvGet { .. }
-                                | MirInstr::ListNew { .. }
-                                | MirInstr::VariantPack { .. }
-                                | MirInstr::VariantSwitch { .. }
-                                | MirInstr::VariantGuard { .. }
-                                | MirInstr::VariantProject { .. }
-                                | MirInstr::FieldSet { .. }
+                f.slots.iter().any(|s| {
+                    matches!(
+                        module.types.get(s.ty as usize),
+                        Some(
+                            MirType::Fn(_)
+                                | MirType::List(_)
+                                | MirType::Variant(_)
+                                | MirType::Place(_)
+                                | MirType::Closure(_)
                         )
-                    })
-            })
-        });
+                    )
+                }) || f.blocks.iter().any(|b| {
+                    matches!(b.term, Terminator::LangFail { .. })
+                        || b.instrs.iter().any(|i| {
+                            matches!(
+                                i,
+                                MirInstr::CreateClosure { .. }
+                                    | MirInstr::CallClosure { .. }
+                                    | MirInstr::EnvGet { .. }
+                                    | MirInstr::ListNew { .. }
+                                    | MirInstr::VariantPack { .. }
+                                    | MirInstr::VariantSwitch { .. }
+                                    | MirInstr::VariantGuard { .. }
+                                    | MirInstr::VariantProject { .. }
+                                    | MirInstr::FieldSet { .. }
+                            )
+                        })
+                })
+            });
         if needs_collections {
             mode = NativeCollections;
         }
@@ -221,7 +227,9 @@ mod native_route_tests {
     }
 }
 
-pub fn native_runtime_libraries(runtime: ace_aac_bridge::NativeRuntime) -> Result<Vec<PathBuf>, String> {
+pub fn native_runtime_libraries(
+    runtime: ace_aac_bridge::NativeRuntime,
+) -> Result<Vec<PathBuf>, String> {
     use ace_aac_bridge::NativeRuntime;
 
     let variable = match runtime {
@@ -241,84 +249,309 @@ pub fn native_runtime_libraries(runtime: ace_aac_bridge::NativeRuntime) -> Resul
 /// appended per build; `hir_schema_data` is synthesized below.
 pub fn gen1_modules() -> Vec<(String, String)> {
     let mut files: Vec<(String, String)> = vec![
-        ("syntax_cst.at".into(), include_str!("../../../aac/syntax/syntax_cst.at").into()),
-        ("syntax_format_edit.at".into(), include_str!("../../../aac/syntax/syntax_format_edit.at").into()),
-        ("syntax_frontend.at".into(), include_str!("../../../aac/syntax/syntax_frontend.at").into()),
-        ("syntax_fstr.at".into(), include_str!("../../../aac/syntax/syntax_fstr.at").into()),
-        ("syntax_grammar_data.at".into(), include_str!("../../../aac/syntax/syntax_grammar_data.at").into()),
-        ("syntax_incremental.at".into(), include_str!("../../../aac/syntax/syntax_incremental.at").into()),
-        ("syntax_lexer.at".into(), include_str!("../../../aac/syntax/syntax_lexer.at").into()),
-        ("syntax_parse.at".into(), include_str!("../../../aac/syntax/syntax_parse.at").into()),
-        ("syntax_program.at".into(), include_str!("../../../aac/syntax/syntax_program.at").into()),
-        ("syntax_smoke.at".into(), include_str!("../../../aac/syntax/syntax_smoke.at").into()),
-        ("syntax_snapshot.at".into(), include_str!("../../../aac/syntax/syntax_snapshot.at").into()),
-        ("source_ast.at".into(), include_str!("../../../aac/source/source_ast.at").into()),
-        ("source_catalog.at".into(), include_str!("../../../aac/source/source_catalog.at").into()),
-        ("source_position.at".into(), include_str!("../../../aac/source/source_position.at").into()),
-        ("binding.at".into(), include_str!("../../../aac/semantics/binding.at").into()),
-        ("choices.at".into(), include_str!("../../../aac/semantics/choices.at").into()),
-        ("declarations.at".into(), include_str!("../../../aac/semantics/declarations.at").into()),
-        ("specs.at".into(), include_str!("../../../aac/semantics/specs.at").into()),
-        ("ct_bounds.at".into(), include_str!("../../../aac/semantics/ct_bounds.at").into()),
-        ("ct_expand.at".into(), include_str!("../../../aac/semantics/ct_expand.at").into()),
-        ("facts_report.at".into(), include_str!("../../../aac/semantics/facts_report.at").into()),
-        ("float_literal.at".into(), include_str!("../../../aac/semantics/float_literal.at").into()),
-        ("foreign_contract.at".into(), include_str!("../../../aac/semantics/foreign_contract.at").into()),
-        ("foreign_json.at".into(), include_str!("../../../aac/semantics/foreign_json.at").into()),
-        ("initializers.at".into(), include_str!("../../../aac/semantics/initializers.at").into()),
-        ("nominal_layout.at".into(), include_str!("../../../aac/semantics/nominal_layout.at").into()),
-        ("numeric_literal.at".into(), include_str!("../../../aac/semantics/numeric_literal.at").into()),
-        ("patterns.at".into(), include_str!("../../../aac/semantics/patterns.at").into()),
-        ("semantic_tree.at".into(), include_str!("../../../aac/semantics/semantic_tree.at").into()),
-        ("typecheck.at".into(), include_str!("../../../aac/semantics/typecheck.at").into()),
-        ("types.at".into(), include_str!("../../../aac/semantics/types.at").into()),
-        ("control.at".into(), include_str!("../../../aac/semantics/control/control.at").into()),
-        ("cte.at".into(), include_str!("../../../aac/semantics/cte/cte.at").into()),
-        ("domains.at".into(), include_str!("../../../aac/semantics/domains/domains.at").into()),
-        ("desugar_gen.at".into(), include_str!("../../../aac/semantics/desugar_gen.at").into()),
-        ("desugar_sched.at".into(), include_str!("../../../aac/semantics/desugar_sched.at").into()),
-        ("desugar_source.at".into(), include_str!("../../../aac/semantics/desugar_source.at").into()),
-        ("instances_core.at".into(), include_str!("../../../aac/semantics/instances/instances_core.at").into()),
-        ("instances_solve.at".into(), include_str!("../../../aac/semantics/instances/instances_solve.at").into()),
-        ("instances_expand.at".into(), include_str!("../../../aac/semantics/instances/instances_expand.at").into()),
-        ("instances_types.at".into(), include_str!("../../../aac/semantics/instances/instances_types.at").into()),
-        ("instances_methods.at".into(), include_str!("../../../aac/semantics/instances/instances_methods.at").into()),
-        ("meta.at".into(), include_str!("../../../aac/semantics/meta/meta.at").into()),
-        ("resources.at".into(), include_str!("../../../aac/semantics/resources/resources.at").into()),
-        ("core_atom_bound.at".into(), include_str!("../../../aac/hir/core_atom_bound.at").into()),
-        ("core_globals.at".into(), include_str!("../../../aac/hir/core_globals.at").into()),
-        ("core_index.at".into(), include_str!("../../../aac/support/core_index.at").into()),
-        ("paged.at".into(), include_str!("../../../aac/support/paged.at").into()),
-        ("paged_file.at".into(), include_str!("../../../aac/support/paged_file.at").into()),
-        ("core_hir.at".into(), include_str!("../../../aac/hir/core_hir.at").into()),
-        ("core_ops.at".into(), include_str!("../../../aac/hir/core_ops.at").into()),
-        ("core_records.at".into(), include_str!("../../../aac/hir/core_records.at").into()),
-        ("base_abc.at".into(), include_str!("../../../aac/mir/base_abc.at").into()),
-        ("base_ir.at".into(), include_str!("../../../aac/mir/base_ir.at").into()),
-        ("lower_base.at".into(), include_str!("../../../aac/mir/lower_base.at").into()),
-        ("verify_base.at".into(), include_str!("../../../aac/mir/verify_base.at").into()),
-        ("client.at".into(), include_str!("../../../aac/host/bridge/client.at").into()),
-        ("factory.at".into(), include_str!("../../../aac/host/cte-entry/factory.at").into()),
-        ("invoke.at".into(), include_str!("../../../aac/host/cte-entry/invoke.at").into()),
-        ("host_client.at".into(), include_str!("../../../aac/host/host_client.at").into()),
-        ("host_diag.at".into(), include_str!("../../../aac/host/host_diag.at").into()),
-        ("host_files.at".into(), include_str!("../../../aac/host/host_files.at").into()),
-        ("host_main.at".into(), include_str!("../../../aac/host/host_main.at").into()),
-        ("host_publish.at".into(), include_str!("../../../aac/host/host_publish.at").into()),
-        ("store.at".into(), include_str!("../../../aac/store/store.at").into()),
-        ("driver.at".into(), include_str!("../../../aac/driver/driver.at").into()),
-        ("package.at".into(), include_str!("../../../aac/driver/package.at").into()),
-        ("query.at".into(), include_str!("../../../aac/driver/query.at").into()),
-        ("atom_data.at".into(), include_str!("../../../aac/support/atom_data.at").into()),
-        ("codec.at".into(), include_str!("../../../aac/support/codec.at").into()),
-        ("digest.at".into(), include_str!("../../../aac/support/digest.at").into()),
+        (
+            "syntax_cst.at".into(),
+            include_str!("../../../aac/syntax/syntax_cst.at").into(),
+        ),
+        (
+            "syntax_format_edit.at".into(),
+            include_str!("../../../aac/syntax/syntax_format_edit.at").into(),
+        ),
+        (
+            "syntax_frontend.at".into(),
+            include_str!("../../../aac/syntax/syntax_frontend.at").into(),
+        ),
+        (
+            "syntax_fstr.at".into(),
+            include_str!("../../../aac/syntax/syntax_fstr.at").into(),
+        ),
+        (
+            "syntax_grammar_data.at".into(),
+            include_str!("../../../aac/syntax/syntax_grammar_data.at").into(),
+        ),
+        (
+            "syntax_incremental.at".into(),
+            include_str!("../../../aac/syntax/syntax_incremental.at").into(),
+        ),
+        (
+            "syntax_lexer.at".into(),
+            include_str!("../../../aac/syntax/syntax_lexer.at").into(),
+        ),
+        (
+            "syntax_parse.at".into(),
+            include_str!("../../../aac/syntax/syntax_parse.at").into(),
+        ),
+        (
+            "syntax_program.at".into(),
+            include_str!("../../../aac/syntax/syntax_program.at").into(),
+        ),
+        (
+            "syntax_smoke.at".into(),
+            include_str!("../../../aac/syntax/syntax_smoke.at").into(),
+        ),
+        (
+            "syntax_snapshot.at".into(),
+            include_str!("../../../aac/syntax/syntax_snapshot.at").into(),
+        ),
+        (
+            "source_ast.at".into(),
+            include_str!("../../../aac/source/source_ast.at").into(),
+        ),
+        (
+            "source_catalog.at".into(),
+            include_str!("../../../aac/source/source_catalog.at").into(),
+        ),
+        (
+            "source_position.at".into(),
+            include_str!("../../../aac/source/source_position.at").into(),
+        ),
+        (
+            "binding.at".into(),
+            include_str!("../../../aac/semantics/binding.at").into(),
+        ),
+        (
+            "choices.at".into(),
+            include_str!("../../../aac/semantics/choices.at").into(),
+        ),
+        (
+            "declarations.at".into(),
+            include_str!("../../../aac/semantics/declarations.at").into(),
+        ),
+        (
+            "specs.at".into(),
+            include_str!("../../../aac/semantics/specs.at").into(),
+        ),
+        (
+            "ct_bounds.at".into(),
+            include_str!("../../../aac/semantics/ct_bounds.at").into(),
+        ),
+        (
+            "ct_expand.at".into(),
+            include_str!("../../../aac/semantics/ct_expand.at").into(),
+        ),
+        (
+            "facts_report.at".into(),
+            include_str!("../../../aac/semantics/facts_report.at").into(),
+        ),
+        (
+            "float_literal.at".into(),
+            include_str!("../../../aac/semantics/float_literal.at").into(),
+        ),
+        (
+            "foreign_contract.at".into(),
+            include_str!("../../../aac/semantics/foreign_contract.at").into(),
+        ),
+        (
+            "foreign_json.at".into(),
+            include_str!("../../../aac/semantics/foreign_json.at").into(),
+        ),
+        (
+            "initializers.at".into(),
+            include_str!("../../../aac/semantics/initializers.at").into(),
+        ),
+        (
+            "nominal_layout.at".into(),
+            include_str!("../../../aac/semantics/nominal_layout.at").into(),
+        ),
+        (
+            "numeric_literal.at".into(),
+            include_str!("../../../aac/semantics/numeric_literal.at").into(),
+        ),
+        (
+            "patterns.at".into(),
+            include_str!("../../../aac/semantics/patterns.at").into(),
+        ),
+        (
+            "semantic_tree.at".into(),
+            include_str!("../../../aac/semantics/semantic_tree.at").into(),
+        ),
+        (
+            "typecheck.at".into(),
+            include_str!("../../../aac/semantics/typecheck.at").into(),
+        ),
+        (
+            "types.at".into(),
+            include_str!("../../../aac/semantics/types.at").into(),
+        ),
+        (
+            "control.at".into(),
+            include_str!("../../../aac/semantics/control/control.at").into(),
+        ),
+        (
+            "cte.at".into(),
+            include_str!("../../../aac/semantics/cte/cte.at").into(),
+        ),
+        (
+            "domains.at".into(),
+            include_str!("../../../aac/semantics/domains/domains.at").into(),
+        ),
+        (
+            "desugar_gen.at".into(),
+            include_str!("../../../aac/semantics/desugar_gen.at").into(),
+        ),
+        (
+            "desugar_sched.at".into(),
+            include_str!("../../../aac/semantics/desugar_sched.at").into(),
+        ),
+        (
+            "desugar_source.at".into(),
+            include_str!("../../../aac/semantics/desugar_source.at").into(),
+        ),
+        (
+            "instances_core.at".into(),
+            include_str!("../../../aac/semantics/instances/instances_core.at").into(),
+        ),
+        (
+            "instances_solve.at".into(),
+            include_str!("../../../aac/semantics/instances/instances_solve.at").into(),
+        ),
+        (
+            "instances_expand.at".into(),
+            include_str!("../../../aac/semantics/instances/instances_expand.at").into(),
+        ),
+        (
+            "instances_types.at".into(),
+            include_str!("../../../aac/semantics/instances/instances_types.at").into(),
+        ),
+        (
+            "instances_methods.at".into(),
+            include_str!("../../../aac/semantics/instances/instances_methods.at").into(),
+        ),
+        (
+            "meta.at".into(),
+            include_str!("../../../aac/semantics/meta/meta.at").into(),
+        ),
+        (
+            "resources.at".into(),
+            include_str!("../../../aac/semantics/resources/resources.at").into(),
+        ),
+        (
+            "core_atom_bound.at".into(),
+            include_str!("../../../aac/hir/core_atom_bound.at").into(),
+        ),
+        (
+            "core_globals.at".into(),
+            include_str!("../../../aac/hir/core_globals.at").into(),
+        ),
+        (
+            "core_index.at".into(),
+            include_str!("../../../aac/support/core_index.at").into(),
+        ),
+        (
+            "paged.at".into(),
+            include_str!("../../../aac/support/paged.at").into(),
+        ),
+        (
+            "paged_file.at".into(),
+            include_str!("../../../aac/support/paged_file.at").into(),
+        ),
+        (
+            "core_hir.at".into(),
+            include_str!("../../../aac/hir/core_hir.at").into(),
+        ),
+        (
+            "core_ops.at".into(),
+            include_str!("../../../aac/hir/core_ops.at").into(),
+        ),
+        (
+            "core_records.at".into(),
+            include_str!("../../../aac/hir/core_records.at").into(),
+        ),
+        (
+            "base_abc.at".into(),
+            include_str!("../../../aac/mir/base_abc.at").into(),
+        ),
+        (
+            "base_ir.at".into(),
+            include_str!("../../../aac/mir/base_ir.at").into(),
+        ),
+        (
+            "lower_base.at".into(),
+            include_str!("../../../aac/mir/lower_base.at").into(),
+        ),
+        (
+            "verify_base.at".into(),
+            include_str!("../../../aac/mir/verify_base.at").into(),
+        ),
+        (
+            "client.at".into(),
+            include_str!("../../../aac/host/bridge/client.at").into(),
+        ),
+        (
+            "factory.at".into(),
+            include_str!("../../../aac/host/cte-entry/factory.at").into(),
+        ),
+        (
+            "invoke.at".into(),
+            include_str!("../../../aac/host/cte-entry/invoke.at").into(),
+        ),
+        (
+            "host_client.at".into(),
+            include_str!("../../../aac/host/host_client.at").into(),
+        ),
+        (
+            "host_diag.at".into(),
+            include_str!("../../../aac/host/host_diag.at").into(),
+        ),
+        (
+            "host_files.at".into(),
+            include_str!("../../../aac/host/host_files.at").into(),
+        ),
+        (
+            "host_main.at".into(),
+            include_str!("../../../aac/host/host_main.at").into(),
+        ),
+        (
+            "host_publish.at".into(),
+            include_str!("../../../aac/host/host_publish.at").into(),
+        ),
+        (
+            "store.at".into(),
+            include_str!("../../../aac/store/store.at").into(),
+        ),
+        (
+            "driver.at".into(),
+            include_str!("../../../aac/driver/driver.at").into(),
+        ),
+        (
+            "package.at".into(),
+            include_str!("../../../aac/driver/package.at").into(),
+        ),
+        (
+            "query.at".into(),
+            include_str!("../../../aac/driver/query.at").into(),
+        ),
+        (
+            "atom_data.at".into(),
+            include_str!("../../../aac/support/atom_data.at").into(),
+        ),
+        (
+            "codec.at".into(),
+            include_str!("../../../aac/support/codec.at").into(),
+        ),
+        (
+            "digest.at".into(),
+            include_str!("../../../aac/support/digest.at").into(),
+        ),
         // stem disambiguation, see module header: same bytes, unique path.
-        ("support_driver.at".into(), include_str!("../../../aac/support/driver.at").into()),
+        (
+            "support_driver.at".into(),
+            include_str!("../../../aac/support/driver.at").into(),
+        ),
         // crate-local boot reduction helpers (not part of S).
         ("boot_lib.at".into(), include_str!("../boot_lib.at").into()),
-        ("hir_schema_data.at".into(), ace_aac_syntax_conformance::hir_schema_source()),
-        ("builtin_source.at".into(), ace_aac_syntax_conformance::builtin_source_module()),
-        ("platform_data.at".into(), ace_aac_syntax_conformance::platform_signatures_source()),
+        (
+            "hir_schema_data.at".into(),
+            ace_aac_syntax_conformance::hir_schema_source(),
+        ),
+        (
+            "builtin_source.at".into(),
+            ace_aac_syntax_conformance::builtin_source_module(),
+        ),
+        (
+            "platform_data.at".into(),
+            ace_aac_syntax_conformance::platform_signatures_source(),
+        ),
     ];
     files.sort_by(|a, b| a.0.cmp(&b.0));
     files
@@ -337,7 +570,10 @@ pub fn gen1_fingerprint() -> blake3::Hash {
 }
 
 pub fn compile_fingerprint() -> blake3::Hash {
-    fingerprint_of(COMPILE_DRIVER_SOURCE, ace_aac_syntax_conformance::semantic_modules())
+    fingerprint_of(
+        COMPILE_DRIVER_SOURCE,
+        ace_aac_syntax_conformance::semantic_modules(),
+    )
 }
 
 static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -398,7 +634,11 @@ pub fn compile_gen1_compile() -> Result<PackageProduct, String> {
     let mut ctx = PackageAssemblyContext::new(
         AssemblyBackend::A2R,
         ProviderChoice::Auto,
-        TargetOs::Windows,
+        if SPARK {
+            TargetOs::Linux
+        } else {
+            TargetOs::Windows
+        },
     );
     let inputs = assemble_stdlib_sys_inputs(&files, "app::main", &mut ctx)
         .map_err(|e| format!("aac1053-compile assemble: {e}"))?;
@@ -421,7 +661,11 @@ pub fn compile_gen1_compile() -> Result<PackageProduct, String> {
 }
 
 fn product_from(tag: &str, files: Vec<(String, String)>) -> Result<PackageProduct, String> {
-    ace_aac_host_conformance::sys_product_backend(tag, &files, ace_core::source::packages::AssemblyBackend::Ac)
+    ace_aac_host_conformance::sys_product_backend(
+        tag,
+        &files,
+        ace_core::source::packages::AssemblyBackend::Ac,
+    )
 }
 
 fn fingerprint_of(main_source: &str, modules: Vec<(String, String)>) -> blake3::Hash {
@@ -443,7 +687,11 @@ fn fingerprint_of(main_source: &str, modules: Vec<(String, String)>) -> blake3::
         fingerprint_part(&mut hash, source.as_bytes());
     }
     for source in [
-        "windows-x64/a2r/dev/stack-16777216/v1",
+        if SPARK {
+            "linux-aarch64/a2r/dev/compile-only/v1"
+        } else {
+            "windows-x64/a2r/dev/stack-16777216/v1"
+        },
         include_str!("bin/prepare-gen1.rs"),
         include_str!("../../../Cargo.lock"),
     ] {
@@ -456,10 +704,7 @@ fn fingerprint_of(main_source: &str, modules: Vec<(String, String)>) -> blake3::
 /// manifests: the whole-subject boot exe and the whole-subject compile
 /// exe (1047 pipeline driver entry). `runtime` is the pinned
 /// collections-runtime library (`ACE_AAC_COLLECTIONS_LIB`).
-pub fn prepare_gen1(
-    root: &Path,
-    runtime: &Path,
-) -> Result<PathBuf, Box<dyn std::error::Error>> {
+pub fn prepare_gen1(root: &Path, runtime: &Path) -> Result<PathBuf, Box<dyn std::error::Error>> {
     let runtime_identity = ace_native::collections_runtime::file_hash(runtime)?;
     std::fs::create_dir(root)?;
     let tool = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
@@ -473,6 +718,9 @@ pub fn prepare_gen1(
     let compile_only = std::env::var("ACE_PREPARE_GEN1_COMPILE_ONLY")
         .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
         .unwrap_or(false);
+    if SPARK && !compile_only {
+        return Err("Spark requires ACE_PREPARE_GEN1_COMPILE_ONLY=1 (PE boot is MSVC only)".into());
+    }
     let exe = root.join(GEN1_EXE);
     if !compile_only {
         let product = compile_gen1().map_err(|e| format!("compile whole AAC subject S: {e}"))?;
@@ -514,70 +762,71 @@ pub fn prepare_gen1(
         }
     };
     if let Some(compile) = compile {
-    let compile_prep: Result<(), Box<dyn std::error::Error>> = (|| {
-    // A2R emit + host rustc link — the delivered stage-driver lane (the
-    // AC(mn) lane cannot lower this entry within the frozen admission
-    // budget; see the function's NOTE).
-    let generated = root.join("generated-compile");
-    std::fs::create_dir(&generated)?;
-    let target = ace_a2x_store::modules::packages::PackageA2xTarget::cold_aggregates(
-        &root.join("store-compile"),
-        "aac1053-compile",
-        "app",
-        // This is the A2R driver's build store quota. The paged front end
-        // and collections lowering together exceed 16 MiB of fragments.
-        64 << 20,
-        ace_a2x_rust::RustTargetProvider::v1(),
-        &compile,
-    )
-    .map_err(|e| format!("emit aac1053-compile: {e:?}"))?;
-    for (path, source) in &target.current.files {
-        std::fs::write(generated.join(path), source)?;
-    }
-    let cexe = root.join(COMPILE_EXE);
-    // The whole subject can exhaust the stage deadline in rustc's default
-    // unoptimized build. Keep debug assertions and overflow checks in the
-    // A2R runtime while optimizing the compiler's execution.
-    let incr_flag = std::env::var("ACE_PREPARE_GEN1_RUSTC_INCR")
-        .ok()
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .map(|p| {
-            let _ = std::fs::create_dir_all(&p);
-            format!("incremental={}", p.display())
-        });
-    let mut rustc_args: Vec<&str> = vec![
-        "--edition", "2021", "-C", "link-arg=/STACK:16777216", "-C", "opt-level=1",
-        "-C", "debug-assertions=yes", "-C", "overflow-checks=yes",
-    ];
-    if let Some(ref flag) = incr_flag {
-        rustc_args.push("-C");
-        rustc_args.push(flag.as_str());
-    }
-    let output = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
-        .args(&rustc_args)
-        .arg("main.rs")
-        .arg("-o")
-        .arg(&cexe)
-        .current_dir(&generated)
-        .output()?;
-    std::fs::write(root.join("rustc-compile.log"), &output.stderr)?;
-    if !output.status.success() {
-        return Err(format!("compile-entry rustc failed: {}", output.status).into());
-    }
-    let cmanifest = format!(
-        "{}\n{}\n{}\n{}\nrustc_args={}\n",
-        compile_fingerprint(),
-        blake3::hash(&std::fs::read(&cexe)?),
-        runtime_identity,
-        tool_id.trim_end(),
-        rustc_args.join(" "),
-    );
-    std::fs::write(root.join(COMPILE_MANIFEST), cmanifest)?;
+        let compile_prep: Result<(), Box<dyn std::error::Error>> = (|| {
+            // A2R emit + host rustc link — the delivered stage-driver lane (the
+            // AC(mn) lane cannot lower this entry within the frozen admission
+            // budget; see the function's NOTE).
+            let generated = root.join("generated-compile");
+            std::fs::create_dir(&generated)?;
+            let target = ace_a2x_store::modules::packages::PackageA2xTarget::cold_aggregates(
+                &root.join("store-compile"),
+                "aac1053-compile",
+                "app",
+                // This is the A2R driver's build store quota. The paged front end
+                // and collections lowering together exceed 16 MiB of fragments.
+                64 << 20,
+                ace_a2x_rust::RustTargetProvider::v1(),
+                &compile,
+            )
+            .map_err(|e| format!("emit aac1053-compile: {e:?}"))?;
+            for (path, source) in &target.current.files {
+                std::fs::write(generated.join(path), source)?;
+            }
+            let cexe = root.join(COMPILE_EXE);
+            // The whole subject can exhaust the stage deadline in rustc's default
+            // unoptimized build. Keep debug assertions and overflow checks in the
+            // A2R runtime while optimizing the compiler's execution.
+            let incr_flag = std::env::var("ACE_PREPARE_GEN1_RUSTC_INCR")
+                .ok()
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+                .map(|p| {
+                    let _ = std::fs::create_dir_all(&p);
+                    format!("incremental={}", p.display())
+                });
+            let mut rustc_args = vec!["--edition", "2021"];
+            if !SPARK {
+                rustc_args.extend(["-C", "link-arg=/STACK:16777216", "-C", "opt-level=1"]);
+            }
+            rustc_args.extend(["-C", "debug-assertions=yes", "-C", "overflow-checks=yes"]);
+            if let Some(ref flag) = incr_flag {
+                rustc_args.push("-C");
+                rustc_args.push(flag.as_str());
+            }
+            let output = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
+                .args(&rustc_args)
+                .arg("main.rs")
+                .arg("-o")
+                .arg(&cexe)
+                .current_dir(&generated)
+                .output()?;
+            std::fs::write(root.join("rustc-compile.log"), &output.stderr)?;
+            if !output.status.success() {
+                return Err(format!("compile-entry rustc failed: {}", output.status).into());
+            }
+            let cmanifest = format!(
+                "{}\n{}\n{}\n{}\nrustc_args={}\n",
+                compile_fingerprint(),
+                blake3::hash(&std::fs::read(&cexe)?),
+                runtime_identity,
+                tool_id.trim_end(),
+                rustc_args.join(" "),
+            );
+            std::fs::write(root.join(COMPILE_MANIFEST), cmanifest)?;
 
-    // The declared machine-backend service, pinned alongside the exes so
-    // archive/remap group runners admit the same tool identity.
-    let bridge_src = std::env::var_os("ACE_AAC1053_BRIDGE")
+            // The declared machine-backend service, pinned alongside the exes so
+            // archive/remap group runners admit the same tool identity.
+            let bridge_src = std::env::var_os("ACE_AAC1053_BRIDGE")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute() && p.is_file())
         .or_else(|| {
@@ -587,40 +836,44 @@ pub fn prepare_gen1(
                 .filter(|p| p.is_file())
         })
         .ok_or("set ACE_AAC1053_BRIDGE to the built ace-aac-bridge.exe (or build it in this target dir)")?;
-    std::fs::copy(&bridge_src, root.join(BRIDGE_EXE))?;
-    // The bounded corpus worker is part of the declared tool set: pin its
-    // digest too so a parent-side adapter can refuse a substituted or
-    // tampered worker (the fake-pass control).
-    let worker_src = std::env::var_os("ACE_AAC1053_WORKER")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute() && p.is_file())
-        .or_else(|| {
-            std::env::current_exe()
-                .ok()
-                .and_then(|p| p.parent().map(|d| d.join(WORKER_EXE)))
-                .filter(|p| p.is_file())
-        })
-        .ok_or("build gen1-worker and set ACE_AAC1053_WORKER (or keep it in this target dir)")?;
-    std::fs::copy(&worker_src, root.join(WORKER_EXE))?;
-    let tools_manifest = format!(
-        "ace-aac-bridge\n{}\n{}\ngen1-worker\n{}\n{}",
-        blake3::hash(&std::fs::read(root.join(BRIDGE_EXE))?),
-        bridge_src.display(),
-        blake3::hash(&std::fs::read(root.join(WORKER_EXE))?),
-        worker_src.display(),
-    );
-    std::fs::write(root.join(TOOLS_MANIFEST), tools_manifest)?;
-    scalar_trap::prepare(root)?;
-    Ok(())
-    })();
-    if let Err(err) = compile_prep {
-        let _ = std::fs::remove_file(root.join(COMPILE_MANIFEST));
-        let _ = std::fs::remove_file(root.join(COMPILE_EXE));
-        if compile_only {
-            return Err(format!("compile-only prepare_gen1 failed: {err}").into());
+            std::fs::copy(&bridge_src, root.join(BRIDGE_EXE))?;
+            // The bounded corpus worker is part of the declared tool set: pin its
+            // digest too so a parent-side adapter can refuse a substituted or
+            // tampered worker (the fake-pass control).
+            let worker_src = std::env::var_os("ACE_AAC1053_WORKER")
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute() && p.is_file())
+                .or_else(|| {
+                    std::env::current_exe()
+                        .ok()
+                        .and_then(|p| p.parent().map(|d| d.join(WORKER_EXE)))
+                        .filter(|p| p.is_file())
+                })
+                .ok_or(
+                    "build gen1-worker and set ACE_AAC1053_WORKER (or keep it in this target dir)",
+                )?;
+            std::fs::copy(&worker_src, root.join(WORKER_EXE))?;
+            let tools_manifest = format!(
+                "ace-aac-bridge\n{}\n{}\ngen1-worker\n{}\n{}",
+                blake3::hash(&std::fs::read(root.join(BRIDGE_EXE))?),
+                bridge_src.display(),
+                blake3::hash(&std::fs::read(root.join(WORKER_EXE))?),
+                worker_src.display(),
+            );
+            std::fs::write(root.join(TOOLS_MANIFEST), tools_manifest)?;
+            if !SPARK {
+                scalar_trap::prepare(root)?;
+            }
+            Ok(())
+        })();
+        if let Err(err) = compile_prep {
+            let _ = std::fs::remove_file(root.join(COMPILE_MANIFEST));
+            let _ = std::fs::remove_file(root.join(COMPILE_EXE));
+            if compile_only {
+                return Err(format!("compile-only prepare_gen1 failed: {err}").into());
+            }
+            eprintln!("aac1053-compile preparation SKIPPED (named external blocker): {err}");
         }
-        eprintln!("aac1053-compile preparation SKIPPED (named external blocker): {err}");
-    }
     }
     if compile_only {
         return Ok(root.join(COMPILE_EXE));
@@ -786,8 +1039,12 @@ pub fn run_compile_case(
     if let Some(abc) = abc_path {
         cmd.env("AAC1055_ABC", abc);
     }
-    let run = run_command_capture(cmd, TreeScope::ProcessTree, Some(std::time::Duration::from_secs(8)))
-        .map_err(|err| format!("run Gen1 compile: {err}"))?;
+    let run = run_command_capture(
+        cmd,
+        TreeScope::ProcessTree,
+        Some(std::time::Duration::from_secs(8)),
+    )
+    .map_err(|err| format!("run Gen1 compile: {err}"))?;
     if !matches!(run.kind, ExitKind::Success) {
         return Err(format!(
             "Gen1 compile: {:?} {}",
@@ -844,8 +1101,8 @@ pub fn prepared_gen1() -> Result<&'static Path, String> {
                 return Err("Gen1 preparation is stale (source fingerprint differs)".into());
             }
             let exe = root.join(GEN1_EXE);
-            let bytes = std::fs::read(&exe)
-                .map_err(|err| format!("read Gen1 executable: {err}"))?;
+            let bytes =
+                std::fs::read(&exe).map_err(|err| format!("read Gen1 executable: {err}"))?;
             if fields.next() != Some(blake3::hash(&bytes).to_hex().as_str()) {
                 return Err("Gen1 executable digest differs from preparation".into());
             }
@@ -860,8 +1117,12 @@ pub fn prepared_gen1() -> Result<&'static Path, String> {
 pub fn run_gen1_boot(exe: &Path) -> Result<i32, String> {
     let mut cmd = Command::new(exe);
     cmd.env("A2X_RT_BUDGET", "33554432");
-    let run = run_command_capture(cmd, TreeScope::ProcessTree, Some(std::time::Duration::from_secs(8)))
-        .map_err(|err| format!("run Gen1 boot: {err}"))?;
+    let run = run_command_capture(
+        cmd,
+        TreeScope::ProcessTree,
+        Some(std::time::Duration::from_secs(8)),
+    )
+    .map_err(|err| format!("run Gen1 boot: {err}"))?;
     match run.kind {
         ExitKind::Success => Ok(0),
         ExitKind::Failure(code) => Ok(code),
