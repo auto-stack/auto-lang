@@ -1,6 +1,6 @@
 # M3.5 · Spark 计划执行指南
 
-供 [首批计划](../design/strategy/v06-m35-delivery-roadmap.md#first)、[X0 三机部署](#transfer) 与 [X1～X4](#cross) 使用。开始前先看[按机器分派表](../design/strategy/v06-m35-delivery-roadmap.md#dispatch)，确定主开发机、依赖和独占时段。下列命令是待验证入口。用户本轮只批准规划。接到具体实施分派后再按当前仓规则执行。
+供 [首批计划](../design/strategy/v06-m35-delivery-roadmap.md#first)、[X0 三机部署](#transfer) 与 [X1～X4](#cross) 使用。开始前先看[按机器分派表](../design/strategy/v06-m35-delivery-roadmap.md#dispatch)，确定主开发机、依赖和独占时段。[C 开发通道](#dev-tunnel)已在当前三机环境实测。各案工具和产品以各自记录为准，未完成的入口按实施分派推进。
 
 ## 1. 接手单案
 
@@ -144,9 +144,55 @@ run_m35 verify_sdk python3 -B scripts/aunix_sdk.py verify \
 
 [设计与切换条件](../design/83-spark-native-linux-and-arm64.md#transfer) · [Lang-1389 实施与命令](../plans/1389-m35-spark-aunix-transfer.md) · [排期](../design/strategy/v06-m35-delivery-roadmap.md#x0)
 
-**使用时机**　下列是待实现的操作约定。X0 先验小样本，X1、X2、X3、X4 交付各自实际材料时复用已通过的路径。Windows 的原制备入口保留，1377、1378 无需改用 X0 才能验收。
+**按用途选择。** 2026-12-19 起，日常开发先用下方 C。正式交付保留 B 主用、A 备用，§6.1～6.2 的统一工具命令仍待 1389 实现。1377、1378 原制备路径不变。
 
-### 6.1 到哪台机器做哪一步
+<a id="dev-tunnel"></a>
+
+### C · 在 Spark 自主传输和验证（已通）
+
+**当前入口**　从有授权的 Spark 账户直接运行 `ssh -nT aunix 'id -un; uname -m; readlink -f /run/current-system'`。核返回为已登记用户、`x86_64` 及预期系统代际。Windows 只需保持 VMware 和指定来宾运行。使用 SSH 别名，不从 Spark 直连来宾的私网地址。Aunix 的默认非交互 PATH 可能没有 Python，使用经确认的解释器绝对路径。不要换用管理员身份。
+
+| 目的 | 在 Spark 执行 | 通过条件 |
+|---|---|---|
+| 核配置 | `ssh -G aunix`，再用 `ss -H -lnt 'sport = :22022'` | 用户和主机别名正确，端口只绑定 `127.0.0.1:22022`，严格主机校验生效 |
+| 核开发目标 | `ssh -nT aunix 'uname -sm; getconf GNU_LIBC_VERSION; command -v rsync'` | 返回 Linux x86_64、来宾 glibc 和工具。核对登记的实例及系统代际后才能上传 |
+| 传输与回收 | 由 Spark 调 `rsync` 或 `scp`，目标为 `aunix:` 下的本轮目录 | 包外固定预期，先验件再运行，取回程序退出、双流、测试结果和摘要。连接失败需分清是否已经执行 |
+
+**单文件开发探针示例（[c02-guide 已实测](../plans/1389-m35-spark-aunix-transfer.md)）。** 在 Spark 的 Bash 会话操作（默认 fish 时先进入 `bash`）。按 §1 设置 `PLAN_NO`、`RUN_ID`、`P`，提前核准并登记来宾的计划根和仓名。`PROBE` 为已核的无参数、单文件 ELF，`EXPECTED_SHA` 从独立构建记录取得，`EXPECTED_RC` 默认为 0。一次一个新轮次，先核上表身份及回环条件。以下不修改受管安装目录。仅用于已核来源的独立样本。需要多个输入文件或 SDK 的应用须按本案清单完整传送并使用原验证器。
+
+```bash
+set -euo pipefail
+: "${PROBE:?absolute path of a trusted x86-64 probe}"
+: "${EXPECTED_SHA:?approved SHA-256}"
+: "${EXPECTED_RC:=0}"
+: "${REPO_NAME:?auto-lang or auto-ui}"
+[[ "$REPO_NAME" == auto-lang || "$REPO_NAME" == auto-ui ]]
+[[ "$PLAN_NO" =~ ^[0-9]+$ && "$RUN_ID" =~ ^[a-zA-Z0-9_-]+$ ]]
+[[ "$EXPECTED_SHA" =~ ^[a-f0-9]{64}$ && "$EXPECTED_RC" =~ ^[0-9]+$ ]]
+[[ "$PROBE" == /* && -f "$PROBE" && ! -L "$PROBE" && -x "$PROBE" ]]
+[[ "$(sha256sum < "$PROBE" | cut -d' ' -f1)" == "$EXPECTED_SHA" ]]
+LC_ALL=C readelf -h "$PROBE" | grep -F 'Advanced Micro Devices X86-64'
+base="plan-artifacts/plan-$PLAN_NO/$REPO_NAME"
+job="$base/$RUN_ID"
+mkdir -m 700 -- "$P/c-results"
+ssh -nT aunix "set -eu; umask 077; test \"\$(uname -m)\" = x86_64; cd '$base'; test \"\$(pwd -P)\" = \"\$HOME/$base\"; mkdir '$RUN_ID'; cd '$RUN_ID'; mkdir incoming results"
+rsync -rtpc --itemize-changes -- "$PROBE" "aunix:$job/incoming/probe"
+ssh -nT aunix "set -eu; cd '$job'; printf '%s  incoming/probe\\n' '$EXPECTED_SHA' | sha256sum -c -; test ! -e accepted; mv -T incoming accepted"
+rc=0
+ssh -nT aunix "cd '$job' || exit 125; timeout 30 ./accepted/probe >results/out 2>results/err; r=\$?; printf '%s\\n' \"\$r\" >results/rc; exit \"\$r\"" || rc=$?
+scp -q "aunix:$job/results/out" "aunix:$job/results/err" "aunix:$job/results/rc" "$P/c-results/"
+[[ "$rc" != 255 && "$rc" == "$(cat "$P/c-results/rc")" && "$rc" == "$EXPECTED_RC" ]]
+cat "$P/c-results/out"
+cat "$P/c-results/err" >&2
+```
+
+最后按该探针的独立预期断言输出和内部测试结果。c02-guide 另核 stdout 为 `linux x86_64 42` 加换行、stderr 为空和返回码 0。退出 255、断线、超时、缺收据或内部失败都不能按成功处理。失败先只读查本轮状态，执行结果未知时不重跑。涉及图形时需另核 Aunix 上相应 Wayland 会话、授权、窗口与真实交互，不从 SSH 返回码推断图形通过。
+
+**运行与维护**　Aunix 的 `m35-spark-tunnel.service` 为已启用的 systemd 用户服务，读取 `~/.ssh/m35_spark.conf`。该用户已启用 linger。连接中断由 SSH 保活检测，进程退出后由 systemd 等约 15 秒重试。原生客户端可通过 `systemctl --user status m35-spark-tunnel.service`、`journalctl --user -u m35-spark-tunnel.service -n 30 --no-pager` 查因。Spark 侧的 `~/.ssh/config` 中 `Host aunix` 指向本机端点。主机身份、来源地址或系统代际变化交环境负责人核对。不得关闭严格校验或放宽为全网监听。
+
+**权限和撤回**　两把专用密钥分别用于来宾维持隧道和 Spark 使用开发账户。前者限制来源、监听和命令，后者限制为来宾回环来源并禁用转发和 PTY。开发密钥仍可执行普通用户权限内的命令，不能用于不可信产物。用户只需暂停时在 Aunix 用 `systemctl --user stop m35-spark-tunnel.service`，恢复用 `start`。永久撤回前确认无在途任务，用 `disable --now` 停用，仅按指纹撤销这两条授权与对应配置，核对是否有其他用户服务依赖 linger。计划归档不撤销共用通道。完整关机再启动后的恢复仍待维护窗口核实。
+
+### 6.1 正式交付 B/A 在哪台机器执行
 
 | 顺序 | 在哪台机器操作 | 看什么才可以继续 |
 |---|---|---|
@@ -157,7 +203,7 @@ run_m35 verify_sdk python3 -B scripts/aunix_sdk.py verify \
 | 5 | Aunix 上的实际消费者 | 先验收件再用批准的本机入口。按 §1 设置本轮根，消费结果在包外。X3/X4 另验图形、服务和恢复 |
 | 6 | Windows 执行 `status` 与 `collect` | 收据、本轮、版本和来宾一致。需要业务验收时检查真实退出与报告。不能因 SSH 成功就登记通过 |
 
-### 6.2 交接单
+### 6.2 正式交接单
 
 同一构建可以给多个目标，每个目标、每次独立对照都用新的轮次。示例为调度方传给下一位执行者的字段说明，尖括号标记实际取值，禁止把占位值交给收件端。详细命令见 [1389 §6](../plans/1389-m35-spark-aunix-transfer.md)。
 
@@ -169,7 +215,7 @@ run_m35 verify_sdk python3 -B scripts/aunix_sdk.py verify \
 | 传输记录 | `pull` 或 `relay`、实际发起机、失败后换路原因、长度、耗时和终态 |
 | 回收记录 | 目标收据摘要、实际消费入口和退出、报告摘要、失败或未执行原因、旧版本核对和剩余材料 |
 
-**换路规则**　直连未配置或已确认网络不可达时，保留 B 结果，核实目标尚未提交，再明确选择 A。不得把主机身份变化、认证或授权失败、摘要不符、错误平台或业务错误当作网络问题。状态不清先查 `status`，只缺结果先重试 `collect`。B、A 的比较必须确认两边实际发生了传输。
+**正式换路规则**　直连未配置或已确认网络不可达时，保留 B 结果，核实目标尚未提交，再明确选择 A。不得把主机身份变化、认证或授权失败、摘要不符、错误平台或业务错误当作网络问题。状态不清先查 `status`，只缺结果先重试 `collect`。B、A 的比较必须确认两边实际发生了传输。
 
 **SDK 反向**　Aunix 只交 X2 确认的来源文件与材料。Spark 收件区的写权限需单独核实。未配置直送且已经批准中转时可从 Windows 反向中转。接收后 X2 再核摘要、代际、匹配的头库和链接。不得因收件主机为 ARM64 改写库的 x86-64 目标。
 

@@ -124,7 +124,7 @@ W1 的 [1352 语言矩阵](plans/archive/1352-m3-language-feature-matrix.md)、[
 |---|---|---|
 | S0、S1 | 主机与工具实测，AV、A2R 和标准库在 ARM64 上产生真实结果 | Linux 日常构建和回归按通过的组迁入 Spark |
 | S2 | X11 真窗口、独立 RQHost、受检 AV 和 A2R。Aunix 发行保持纯 Wayland | Counter、Notes 起步，随后按仓推进全部 Linux 应用 |
-| [X0](design/strategy/v06-m35-delivery-roadmap.md#x0)，与 X1、X2 并行 | Aunix 主动拉取为主，Windows 中转为备。两路均须验证目标、内容、失败恢复和结果回收 | 沿用 VMware NAT，供真实应用交付使用 |
+| [X0](design/strategy/v06-m35-delivery-roadmap.md#x0)，与 X1、X2 并行 | [C 开发通道](guides/m35-spark-execution.md#dev-tunnel)已验证 Spark 自主上传、Aunix x86-64 执行和结果回收。正式交付以 B 来宾拉取为主、A Windows 中转为备 | 保留 VMware NAT。正式双路收件、恢复与产品验收分别举证 |
 | X1～X4，与 S0～S2 并行 | Spark 工具链和版本化 SDK 通过核查，Counter 和整批应用在 x86-64 Aunix 实跑 | 提前用 Spark 生产候选，保留 Windows 对照与故障回退 |
 | S3、S4 | 直接 AC ARM64 发射、链接、运行时、FFI 及两架构对照 | S4d 签 x86 语言制备，S4e 签桌面发行采用。分别通过再切换 |
 | S5 | 核所有 Linux 应用的实际支持、例外、工具、成本和回退结果 | 联合签收 M3.5，向 M4～M8 交付可重用的语料、ABI 和工具链 |
