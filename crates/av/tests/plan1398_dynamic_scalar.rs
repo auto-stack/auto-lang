@@ -439,6 +439,24 @@ fn process_abi_matches_native() {
             assert_eq!(abi.elf_machine(), Some(target.elf_machine()));
         }
     }
+    // A new triple alone must never admit old Win64-only prototypes.
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let d: Json =
+        serde_json::from_slice(&fs::read(root().join("scalar_c.descriptor.json")).unwrap())
+            .unwrap();
+    let mut m: ace_foreign_contract::manual::ManualManifest = serde_json::from_slice(
+        &STANDARD
+            .decode(d["manifest_b64"].as_str().unwrap())
+            .unwrap(),
+    )
+    .unwrap();
+    m.target = Abi::Aapcs64.target().into();
+    m.callconv = Abi::Aapcs64.callconv().into();
+    m.validate().unwrap();
+    let sig = m.facts.functions[0].resource.as_mut().unwrap();
+    sig.params[0] = ace_foreign_contract::resource::ResKind::ViewText;
+    sig.validate().unwrap();
+    assert!(m.validate().unwrap_err().contains("AAPCS64"));
     assert_eq!(Abi::for_target("x86_64-unknown-linux-musl"), None);
     let expected = if cfg!(windows) {
         Abi::Win64

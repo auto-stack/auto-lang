@@ -975,6 +975,51 @@ pub struct ResourceSig {
 }
 
 impl ResourceSig {
+    /// Physical subset shared by AAPCS64 provider admission and the Linux
+    /// scalar marshaller. Callers still validate capabilities and slot limits.
+    pub fn is_sync_scalar(&self) -> bool {
+        if self.async_completion
+            || !self.params.iter().all(|p| {
+                matches!(
+                    p,
+                    ResKind::I32
+                        | ResKind::U32
+                        | ResKind::I64
+                        | ResKind::U64
+                        | ResKind::Bool
+                        | ResKind::Char
+                        | ResKind::F32
+                        | ResKind::F64
+                )
+            })
+        {
+            return false;
+        }
+        match &self.form {
+            ResourceForm::Pure { ret }
+            | ResourceForm::Fallible {
+                ctx: None,
+                out: Some(ret),
+            } => matches!(
+                ret,
+                ResOut::I32
+                    | ResOut::U32
+                    | ResOut::I64
+                    | ResOut::U64
+                    | ResOut::Bool
+                    | ResOut::Char
+                    | ResOut::F32
+                    | ResOut::F64
+                    | ResOut::Void
+            ),
+            ResourceForm::Fallible {
+                ctx: None,
+                out: None,
+            } => true,
+            _ => false,
+        }
+    }
+
     fn any_struct(&self, pred: impl Fn(&CStructDef) -> bool) -> bool {
         let in_params = self.params.iter().any(|p| match p {
             ResKind::RecVal(def) | ResKind::RecPtr { def, .. } => pred(def),

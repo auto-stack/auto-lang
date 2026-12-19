@@ -4,7 +4,7 @@
 use super::{DynRetBank, DynRetBits};
 use ace_foreign_contract::{
     plan::ProviderAbi,
-    resource::{ResKind, ResOut, ResourceForm, ResourceSig},
+    resource::{ResKind, ResourceForm, ResourceSig},
 };
 
 // A 16-word signature can spill at most ten GP words on SysV or eight
@@ -26,53 +26,16 @@ impl Frame {
             ProviderAbi::Aapcs64 => 8,
             ProviderAbi::Win64 => return None,
         };
-        if sig.async_completion {
+        if !sig.is_sync_scalar() {
             return None;
         }
-        let (result, out) = match &sig.form {
-            ResourceForm::Pure { ret } => (ret, false),
-            ResourceForm::Fallible {
-                ctx: None,
-                out: Some(ret),
-            } => (ret, true),
-            ResourceForm::Fallible {
-                ctx: None,
-                out: None,
-            } => (&ResOut::I32, false),
-            _ => return None,
-        };
-        if !matches!(
-            result,
-            ResOut::I32
-                | ResOut::U32
-                | ResOut::I64
-                | ResOut::U64
-                | ResOut::Bool
-                | ResOut::Char
-                | ResOut::F32
-                | ResOut::F64
-                | ResOut::Void
-        ) {
-            return None;
-        }
+        let out = matches!(sig.form, ResourceForm::Fallible { out: Some(_), .. });
         let mut frame = Self::default();
         let (mut gp, mut fp, mut spill) = (0, 0, 0);
         for (index, &bits) in words.iter().enumerate() {
             // The checked marshaler puts f32 in the low 32 bits, never
             // converting it to f64. Same low-lane rule on the stack.
-            let float = match sig.params.get(index) {
-                Some(ResKind::F32 | ResKind::F64) => true,
-                Some(
-                    ResKind::I32
-                    | ResKind::U32
-                    | ResKind::I64
-                    | ResKind::U64
-                    | ResKind::Bool
-                    | ResKind::Char,
-                ) => false,
-                None if out && index == sig.params.len() => false,
-                _ => return None,
-            };
+            let float = matches!(sig.params.get(index), Some(ResKind::F32 | ResKind::F64));
             if float && fp < 8 {
                 frame.fp[fp] = bits;
                 fp += 1;
@@ -171,6 +134,7 @@ mod tests {
     use super::*;
     #[test]
     fn independent_banks_and_spill_order() {
+        use ace_foreign_contract::resource::ResOut;
         use ResKind::{F32, F64, U64};
         let mut sig = ResourceSig {
             format: ace_foreign_contract::resource::RESOURCE_SIG_FORMAT.into(),
