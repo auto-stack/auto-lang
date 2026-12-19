@@ -3,7 +3,7 @@ plan_id: PLAN-1406
 status: executing               # drafting → executing → execution_done → reviewed → archived
 feature_name: m35-spark-aac-native
 author: [Codex]
-plan_revision: 1
+plan_revision: 2
 created_at: 2026-12-20
 updated_at: 2026-12-20
 
@@ -13,7 +13,7 @@ new_spec_components: []
 touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
 
 affects: [auto-ac/aac-service-boundary, auto-ac/aac-hosted-profile]
-current_step: 0
+current_step: 1
 total_steps: 7
 ---
 
@@ -75,8 +75,8 @@ T-01 先在原基面证首红。T-02 核真实文件读取、非 ASCII 和 NUL�
 专树 /home/zpm/.codex/worktrees/lang-1406/auto-lang，plan-1406-dev，同组 auto-down detached。
 
 - [ ] T-01 work tests/aac-gen1/src/bin/gen1-worker.rs 复现并修复 V1 / AC-01。
-- [ ] T-02 work tests/aac-host/src/lib.rs、tests/host_files.rs 接 V2 / AC-02。
-- [ ] T-03 work crates/aac-bridge/src/{protocol,execution}.rs、tests/conformance.rs 实施 V3 / AC-03。
+- [✅] T-02 work tests/aac-host/src/lib.rs、tests/host_files.rs 接 V2 / AC-02。
+- [ ] T-03 work crates/aac-bridge/src/{protocol,execution}.rs、tests/conformance.rs 及 crates/native/src/{emit,linux_lang}.rs 复用 1391 标量发射，实施 V3 / AC-03。
 - [ ] T-04 work T-01/03 后 tests/aac-gen1/src/lib.rs 与 worker 接 V4 / AC-04。
 - [ ] T-05 work 复核主线依赖、V5 和 §9 交接 / AC-05。
 - [ ] T-06 review 冻结复审 V1～5、差额和 SD / AC-01～05。
@@ -85,6 +85,14 @@ T-01 先在原基面证首红。T-02 核真实文件读取、非 ASCII 和 NUL�
 ## 9. 复审记录
 
 2026-12-20 stage: new · PLAN-1406 r1 · outcome: pass · next: work。用户分派见 §0，基面 0048e0a3f 与 §4 各节。核现有会话、计划、worktree 无重复，远端 master 00bea2bbb 下号 1403，v0.6-dev 下号 746，本地 1406，由 scripts/new-plan.sh 原子取号 faebc4576。master 保留分叉。未执行产品测试。
+
+### stage: work · 执行中 r2 · 2026-12-20
+
+- 已关联 §8 树 167fea07f，auto-down 48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9。登记 P、TMPDIR=P/tmp、AUTO_PLAN_ARTIFACTS=P。全机先核 cargo/nextest、rustc、linker 等，避让 NOTES-009 3903943、3932324 和 1404 多轮门，间隙独立实施，非连续等待不计测试时间。cargo t --list 0.319s，三组 --select-only 0.082s。
+- V1 原 cargo t ace-aac-gen1 --discover-only --out P/red 64.144s 首败（父 1、子 101，617/647 E0282），524790f23 将 Windows artifact 消费和生产同域，重放 8.043s 发现 34，执行 0。提供方负控随 V4 实跑。
+- T-02 V2 a6b745a16。cargo test --locked -p ace-aac-host-conformance --test host_files -- --test-threads=3 首轮 22.752s（编 19.96、执行 2.75）5/6。Linux 缺工具时子进程 EXECVE 返回后 EXIT_GROUP 127（crates/av-core/src/platform_io.rs），修正 Linux 独立预期，Windows cmd.exe 与 -1 保留。重放 5.032s（执行 2.63）6/6。真实文件、拒绝、原子发布保旧重试、子进程 7/-11/127。
+- V3 新的 ARM 请求在旧门 cargo test --locked -p ace-aac-bridge --test conformance -- --test-threads=2 首轮 3.257s，0/7，bridge.domains。接域后 5.460s，6/7，单导出判据不适合 _start 多导出支持件。r2 明列 native 共享发射路径，保持 1391 原入口 host-console 限制，独立核单符号和多符号对象。原基面 ARM runtime-dev 0.735s 首败 E0425 os_reserve 等，待 1404 实际采用重建。1398 04a7dff7b、1403 cbe8d459c、1405 e41242277 只交各自 AV、GNU 与回调范围，直接 AC 无动态 provider 准入。
+- 本案新增实链集成只在独立入口跑。Gen1 组 34 中 15 个 gen1.rs 用例分别核 Windows 依赖、可复用编译入口和显式集成，不拿无准备的 Windows 产物伪装通过。
 
 ## 10. 待澄清事项
 
