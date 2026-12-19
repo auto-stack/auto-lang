@@ -40,6 +40,7 @@
 //! internal mn/A2C private ABI (bool = I32 lane, text = ptr+len pair)
 //! is a DIFFERENT domain and is never aliased onto these public lanes.
 
+pub mod aggregate;
 pub mod codec;
 pub mod event_host;
 pub mod facts;
