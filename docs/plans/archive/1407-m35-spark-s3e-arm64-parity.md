@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1407
-status: reviewed               # drafting → executing → execution_done → reviewed → archived
+status: archived               # drafting → executing → execution_done → reviewed → archived
 feature_name: m35-spark-s3e-arm64-parity
 author: [Codex]
 plan_revision: 1
@@ -176,7 +176,7 @@ stage: new · PLAN-1407 r1 · outcome: pass · next: work。以本次合同提�
 
 ### 里程碑双端交接 · M3.5 · auto-lang / PLAN-1407 r1 · AC-01～04
 
-本机非图形。来源 bbbcb65a1132f7a4848a62e6ea0ee98018ac2e7b，基线 1f2402e63，依赖 auto-down 48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9。输入和锁见上，采用待合入。各端重建，不能复用本地二进制。失败保留该端上一已验工具和数据，再实跑旧入口，按源、工具、目标、ABI 和结果逐项复核。
+本机非图形。来源 bbbcb65a1132f7a4848a62e6ea0ee98018ac2e7b，基线 1f2402e63，依赖 auto-down 48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9。输入和锁见上，实际采用见 T-07 映射。各端重建，不能复用本地二进制。失败保留该端上一已验工具和数据，再实跑旧入口，按源、工具、目标、ABI 和结果逐项复核。
 
 | item / owner | target 与影响 | inputs / checks / rollback | 状态 |
 |---|---|---|---|
@@ -199,6 +199,14 @@ stage: new · PLAN-1407 r1 · outcome: pass · next: work。以本次合同提�
 
 - [✅ 已完成] T-06 · stage: review · review_scope: final · PLAN-1407 r1 · outcome: pass · next: merge。独立上下文 s3e_review 核对 AC-01～04、SD-01 与两个开放缺口，reviewed_commit a6eff6e1d658bd35cfcc9364c6e2d714fdb91001，[复审](../../reviews/plan-1407.md) 4dd8322b8eb30e9fc26fe02faffc9ab1e1640882。完整重算 2.435s，成品定向重放含清理 12/12 用 0.712s，脚本 46/46 测试 0.714s 命令 0.819s，格式 0.017s、diff 0.023s、链接 0.025s。未重测成本。
 - 工具身份补记。全量联合制备 AV 3e349a70…80f7，1398 后 checkpoint 为 eb00e853…482f，A2R 两轮分别见 V4，复验未替换原始全量。静态 GNU runner 链接提示 getaddrinfo/getpwuid_r 路径可能需要对应 glibc，只签 Hello 无 INTERP/NEEDED。未发现改判、未批准延后或新增未处理警告。AC-05 待冻结并集与合入。
+
+### T-07 · 冻结门与采用
+
+- stage: merge · prepared / landed / canonical_verified。复审后仅同步主线簿记，守卫前后 clean。专树 git rebase master，git range-diff 1f2402e63..4dd8322b8 ac292dd27..46732a318 共 7 个等价提交。实测 bbbcb65a1 → 456cc5734bee223d63aa81113879459838003825，规范和债务 a6eff6e1d → 6b4ef39a1efa616c66a1783fc1b3461d30cfa2d3，复审文件 4dd8322b8 → 46732a31832712680c6a4126edff22fd63639baf。非文档差为零，输入、工具链、锁和同组依赖不变，复用 V1～4 及 1391/1404/1398 同身份结果。master 自 ac292dd27 fast-forward 至 46732a318，核 SD-01 SHA256 868059adbeae67390ebc1d7d79583381a7989b858974687cdf1e7abda221f251，复审 b9b561fa4357563e2d5b5f817f2d8f6d7f47102e677557a484470f72a37a5c37，债务仅新增 8 行，无遗失并行改动。
+- 四组固定联合验证在 46732a318 专树，先核全机。03:04:13 首轮准备至第 3 组时上层会话退出 143，原因未定，未生成完整 prepared.json，未算执行。03:05:09 AutoTerm rustc 50646 占用，等待 5s 后新目录重试。cargo t --list 和 cargo t 下述四组 --select-only 0.096/0.079s，选择不算 PASS。相同组名一次 --prepare-only --debug-tools --out "$P/final2-prep" 后 --run-prepared "$P/final2-prep/prepared.json" --out "$P/final2-verify"，命令 58.269/98.143s，驱动 58.113/96.771s，合计墙钟 156.412s。prepared SHA256 692c4d61842c86f2dc17ab5fdb5453a927c8caa20f71ee9f88171e1617e99a68，结果 9dd5cc2e80850dc73eadbe8f51632a8759452940e9166ea5e08a5348337d18b5。
+- 逐项核对 0.159s，gate_passed、source_state、4/4 child_validation 均通过，discovery 和 run 各 exit 0。各组调用含发现与清理，未独立拆时。ace-spark-av 4/4 用 49.731974s，ace-spark-a2r 19/19 用 33.482494s，ace-spark-stdlib 13/13 用 9.347950s，ace-spark-platform-io 12/12 用 2.548219s。48 项全部 event ok，条件排除 0，not_run 0，另 A2R 组外 inventory_941 和 plan1116_t01_pilots 各 2 原样未选。既有 spark_1383 的 1365_ct_denial_and_1090_capture 最长 AV 47.841860s 与 A2R 30.563606s，未设新样本或削减原义务。
+- 批量台账 f9486f370d8944e70cfc6c3b94907d8dddef64d9 后的 1380/1390 依 1404、1406 §9 归 Windows 主检出原队列。1400 尚未交付，1407 不新增整十号或里程碑触发。未执行 cargo t all 或移动指针。
+- archived · [报告](../../reports/plan-1407.md) 与路线图、Design 83 同步。6/7，待本案守卫与清理收据。
 
 ## 10. 待澄清事项
 
