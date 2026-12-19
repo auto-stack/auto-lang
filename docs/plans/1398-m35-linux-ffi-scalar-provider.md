@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1398
-status: execution_done
+status: reviewed
 feature_name: M3.5 S4a · Linux AV 动态 FFI 的标量、浮点与双向 provider 验证
 author: [Codex]
 created_at: 2026-12-19
@@ -9,8 +9,8 @@ plan_revision: 3
 supersedes_spec_components: [docs/specs/auto-abi/ffi-capability-gap-audit.md]
 new_spec_components: [docs/specs/auto-abi/linux-dynamic-scalar-provider.md]
 touched_goals: []
-affects: [auto-av, auto-abi, auto-test-case]
-current_step: 8
+affects: [auto-av, auto-abi, auto-test-case, auto-bindgen]
+current_step: 9
 total_steps: 10
 ---
 
@@ -137,7 +137,7 @@ S 在本机以 `cargo test --locked -p ace-av --features test-toolchain --test p
 - [x] T-06 · work · S 接 T-05，在 Spark 实跑并制备 Aunix 候选，核 AAPCS64 真调用、SysV 独立分配表、测试目标和库摘要，后者仅计制备。V-01～07，AC-01～04。
 - [x] T-07 · work · S 接 T-05，与 T-06 并行向 OS-102 交 V-01～07 清单和逐例预期，登记 W2 的 DLL、混合参数、返回值、降级边界、回收及受影响组，标明早验和重验条件。V-01～07，AC-01～04。
 - [x] T-08 · work · S 接 T-06、07，复查组缺口和最小反例，交 S4b/c 分类、分发接口、支持矩阵及重验条件。SysV 真实调用未通过前限制该目标采用。V-07，AC-04。
-- [ ] T-09 · review · 独立复审 T-01～08、V-01～07，复算一个混合向量和一个错误装载，检查没有调用错误原型、无新增告警和范围漂移。AC-05。
+- [x] T-09 · review · 独立复审 T-01～08、V-01～07，复算一个混合向量和一个错误装载，检查没有调用错误原型、无新增告警和范围漂移。AC-05。
 - [ ] T-10 · merge · 接复审通过，核最终采用版本、Spark 受影响并集及两端交接，沉淀 SD、路线与归档，按守卫核本案材料与实施树清理。AC-06。
 
 ## 9. 复审记录
@@ -229,6 +229,10 @@ ELF64 LE x86-64，解释器 /lib64/ld-linux-x86-64.so.2，runner 需 libc.so.6�
 | fixture.json | a5de000f9124a1f1923d5e411de028df88516a97e22f81b9860d08e39d34367b | 1afe3f7cfb63567c9a74e51c5c722229fc3964d49b691de5c90ab69a029766aa |
 | libscalar_c.so | 7a58a812355aeb68bd49f989f5502b651e116459e9de170e5ea29f6edf3ed36b | d0271505e326426de3cf4fb0bd2812d8e703bbb1f6c059312dc1edc27f68ff67 |
 | out/libscalar_r.so | e7de190ab33cd31de0ca83cd7f3867e42470278a4ce76c654476f618c11efc85 | c1b758a62c45f2c9ba42d00c19a60c6646ff38cd0cb1c51a32c5c80330cdc8ee |
+
+### stage: review · r3 · T-09 · AC-05 · 2026-12-20
+
+review_scope=final，outcome=pass。[正式复审](../reviews/plan-1398.md) 498b801fd 仅文档。冻结实现 e07ab80540d87004923464545612d9434ab6bf78，SD-01/02 与路线 410a1dad7。Codex 同会话停止实现后另行复核，没有另派审查人。核 34 件摘要、独立值、错误装载、类型准入与调用边界，冻结二进制重放 5/5。L-02 留 S4b。进入 T-10，纳入主线 1391 更新的 Cargo.lock 与 Native 开发依赖再验。
 
 ## 10. 待澄清事项
 
