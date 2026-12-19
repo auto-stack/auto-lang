@@ -67,12 +67,12 @@ stage: merge · frozen gate blocked · 复审后主检出 6be645532，专树守�
 - 平台核验。63 个失败明示 MSVC cl.exe requires Windows。cert_execution_941 的 c_real_actual_and_reference_raw_terminals 另以同树 a2x-worker identity 复现 C 目标同诊断退出 2，Rust 对照 0。plan1116 的 t03_probe_use_rs_foreign_real 要求 MSVC 的 f0_text_provider.dll.lib。a2r_platform_rt_157_ops_compile_and_execute_via_rustc 断言命名管道 srv > 0，rt_sys_ext.rs 在非 Windows 明定返回 -10。66 个失败全名按 run.stdout test failed 的 name 升序逐行含末换行 SHA256 2f4f6260920dfee0229d7fc7ecdad21ab1a6259875ac78374aa90ef3eaed7d22。等待按平台交接裁定或同版 Windows 完整绿。既有批次 covered_commit f9486f370d8944e70cfc6c3b94907d8dddef64d9 后 1380、1390 在 Windows 队列，1400 未归档，按 1390 §9 与 Spark 指南第 69 行，本机不改批次指针。
 
 
-stage: review · final pass · feeaa232c · AC-01～03 和 SD-01 通过，见[独立复审](../../reviews/plan-1410.md)。AC-04 交 merge。
+stage: review · final pass · feeaa232c · AC-01～03 和 SD-01 通过，见[独立复审](../reviews/plan-1410.md)。AC-04 交 merge。
 
 stage: work · 第二轮修复 pass · feeaa232c414e13840519d31f13cd430a5618a78。把 receiver 与下标写入的读取独立计数，按词法绑定在发射点区分局部和全局。对 xs 传值再 set、形参 ys 遮蔽同名全局再 set/get 两个旧版 E0382 都重放，值分别为 5 与 6，保留并通过首轮所有反例。V-01 11/11，过滤 7，运行 0.06s、全命令 1.335s，探针制备/发射/编译/执行 0.913/0.062/0.187/0.012s，均退出 0。V-02 c8 以 UI-280@1a7dbaed 和 TERM-029@ec8812a 原样发射 1.435s，生成 main.rs SHA256 3a053c9e7f0d8d077b056521fe26d92440f0b1954d662afa4f518cd6ddf02f92，Cargo.lock cb4bc3e537ae02c18a507d168b01a683b69c1f117858c2dd412bf262dd8251e3，编译 23.489s 零错误。产物、运行及下游窗口由对应两案继续核验。
 stage: review · final needs_fix · r1 · 21802573a。独立复审确认首轮四项已修，AC-01、03 另发现传值后 set 的 E0382。首轮仅以 set 或 get 开始，未在前面加一次取所有权的调用，读计数错误被遮住。补入 first(xs) 后写入、同名全局 ys 遮蔽后读回的执行断言，旧版两处编译均重现 E0382。修正方向为读取与突变分别统计，保守计入同名接收者，由作用域判断全局。重新打开 T-02、03。
 
-stage: work · repair pass · 21802573abb400fd7f14fe448b0d866ab61ec976。前轮反例均已在旧生成物编译或运行复现，见[复审](../../reviews/plan-1410.md)。set 纳入突变登记，块退出恢复外层符号，全局 clone 与 set 两实参分语句，推断数组将文本存储归一为 String。V-01 10/10 过滤 7，运行 0.07s，全命令 1.417s。V-01 外部重放新增只 set 的 xs、局部遮蔽后读全局、推断列表和嵌套 clone，结果 42、5、甲、id42、乙!。制备、发射、编译、执行分别 0.873/0.073/0.166/0.002s，均退出 0。V-02 UI-280@1a7dbaed 同源 c7（c6 错传语言工作组作 UI 根，发射 1.428s 拒绝），原样编译 30.245s、finalize 15.934s，main.rs SHA256 6b631be64afad0dba769202637c5c7e6aa3b8dd6af6b2106bb58a0632a2f4c48，ELF b24d07b78eea7edd755ab4c642d3ee09437323a3f6b9680d941121e9f1cf751b。申请重新复审。
+stage: work · repair pass · 21802573abb400fd7f14fe448b0d866ab61ec976。前轮反例均已在旧生成物编译或运行复现，见[复审](../reviews/plan-1410.md)。set 纳入突变登记，块退出恢复外层符号，全局 clone 与 set 两实参分语句，推断数组将文本存储归一为 String。V-01 10/10 过滤 7，运行 0.07s，全命令 1.417s。V-01 外部重放新增只 set 的 xs、局部遮蔽后读全局、推断列表和嵌套 clone，结果 42、5、甲、id42、乙!。制备、发射、编译、执行分别 0.873/0.073/0.166/0.002s，均退出 0。V-02 UI-280@1a7dbaed 同源 c7（c6 错传语言工作组作 UI 根，发射 1.428s 拒绝），原样编译 30.245s、finalize 15.934s，main.rs SHA256 6b631be64afad0dba769202637c5c7e6aa3b8dd6af6b2106bb58a0632a2f4c48，ELF b24d07b78eea7edd755ab4c642d3ee09437323a3f6b9680d941121e9f1cf751b。申请重新复审。
 
 stage: review · final needs_fix · r1 · fb23f4563 · 独立上下文 lang_review 发现 AC-01、03 未通过。仅 set 的形参未标可变，ids.set(0, ids.clone().get(0)) 持锁至 match 结束，块内遮蔽泄漏，推断文本数组值类型有误。已重现 E0596、去掉首例后 timeout 3 退出 124，重开 T-02、03，保留原 V-02 消费记录。
 
@@ -87,4 +87,4 @@ stage: new · r1 · outcome: pass · 用户针对 C05 生成失败已明确授�
 
 ## 10. 待澄清事项
 
-无。非语言消费问题交还各自责任仓。
+待核 AC-04 的 Windows 交接裁定或同版 Windows 固定组通过。非语言消费问题交还各自责任仓。
