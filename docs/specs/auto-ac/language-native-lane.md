@@ -122,9 +122,9 @@ exit 判定。**零新前端、零新 IR**；AV/A2R/Gen1 车道读取同一份�
 
 ## 7. 目标、恢复与错件校验的可观测结果（PLAN-1385，2026-12-19）
 
-直接 AC 的 Linux 语言车道（`linux_lang.rs` 的 `build_direct_ac_linux*`）仍只交付 `x86_64-unknown-linux-gnu`。目标受检入口 `build_direct_ac_linux_for_target` 与 `build_direct_ac_linux_project_for_target` 先结算目标，再进入同一前端、降层、发射与链接；`TargetDesc::LINUX_X86_64` 与旧入口的结果逐项相同。对 `aarch64-unknown-linux-gnu` 的请求返回 `LinuxAcBuildOutcome::Error { code: "mn.unsupported.target" }`：不编译、不暂存、不写 `out_elf`，已有的上一份产物字节不变。被递给 x86-64 运行库的 AArch64 请求先被目标拒绝；x86-64 请求配另一种机器的运行库返回 `mn.unsupported.target-runtime`。目标描述、能力分级与守卫位置的规范源是 [Linux 原生平台 §5](linux-native-platform.md)。
+直接 AC 的 Linux 语言车道（`linux_lang.rs` 的 `build_direct_ac_linux*`）仍只交付 `x86_64-unknown-linux-gnu`。目标受检入口 `build_direct_ac_linux_for_target` 与 `build_direct_ac_linux_project_for_target` 先结算目标，再进入同一前端、降层、发射与链接；`TargetDesc::LINUX_X86_64` 与旧入口的结果逐项相同。对 `aarch64-unknown-linux-gnu` 的请求返回 `LinuxAcBuildOutcome::Error { code: "mn.unsupported.target" }`：不编译、不暂存、不写 `out_elf`，已有的上一份产物字节不变。把已交付的 Windows 目标 `x86_64-pc-windows-msvc` 递给这两个 Linux 门同样返回 `mn.unsupported.target`（它有自己的 PE 车道），即使所附运行库对 Linux x86-64 完全合法。被递给 x86-64 运行库的 AArch64 请求先被目标拒绝；x86-64 请求配另一种机器的运行库返回 `mn.unsupported.target-runtime`。目标描述、能力分级与守卫位置的规范源是 [Linux 原生平台 §5](linux-native-platform.md)。
 
-以下结果由 `ace-native` 库内 `mn_target::plan1385_tests`（`plan1385_` 前缀，日常 15 例）钉住，均走真实入口：
+以下结果由 `ace-native` 库内 `mn_target::plan1385_tests`（`plan1385_` 前缀，日常 16 例）钉住，均走真实入口：
 
 | 观测 | 入口 | 结果 |
 |---|---|---|

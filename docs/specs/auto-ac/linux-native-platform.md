@@ -153,6 +153,7 @@
 | `Executable` | `linux_support::emit_linux_support_object_for`、`console::console_native_build_elf_for_target`、`linux_lang::build_direct_ac_linux_for_target`、`linux_lang::build_direct_ac_linux_project_for_target` | S3c（PLAN-1391） |
 | `Runtime` | `TargetDesc::require_runtime_library`，由两个 Linux 受检入口对每个静态运行库调用 | S3d |
 
+- **已交付不等于处处准入**：上表 `Executable` 一行都是 Linux 门，经 `TargetDesc::require_linux_door` 只接纳 `LINUX_X86_64`。`WINDOWS_X86_64` 同样已交付，但它有自己的 PE 车道，递给任何 Linux 门都按名拒绝——请求不会被做成 Linux 产物。运行库准入同理：同为 x86-64 CPU，Linux 目标链接 ELF 机器 62，Windows 目标链接 COFF `0x8664`，互不接受对方的库。
 - **拒绝的类别与内容**：能力拒绝 `mn.unsupported.target`（消息含 triple、阶段与交付路线）；后端未编入 `mn.unsupported.target-isa`（含 triple、特性名与阶段）；运行库机器不符 `mn.unsupported.target-runtime`（含成员名、成员机器与目标 triple）；ELF 单元缓存 lane `mn.admit.target`。任何拒绝都不回退到另一架构、宿主或默认 ISA；受检入口被拒时不编译、不暂存、不写输出，也不覆盖已有的上一份产物。旧枚举入口 `emit::make_isa_for` 对两个已交付目标行为不变，只在构建缺后端时把原先的 `mn.infra` 诊断改为 `mn.unsupported.target-isa`。
 - **后端可用性是构建事实**：`ace-native` 对 `cranelift-codegen 0.126.2` 只启用 default（`host-arch`、`timing`、`unwind`、`std`），即只编译**构建宿主架构**的后端。Windows x86-64 构建没有 `arm64`；Spark AArch64 构建没有 `x86`，两个旧目标在那里的 ISA 查找为 `SupportDisabled`。`TargetDesc::isa_backend_compiled_in()` 只报告这一事实，是否允许发射由能力决定；显式启用特性归 S3b。
 - **运行库准入**：静态库按 `ar` 成员检查对象码——ELF 成员读 `e_machine`（偏移 18），COFF 成员读机器字（导入成员在偏移 6），非对象成员（符号索引、长名表、Rust 元数据）跳过。出现另一种机器的成员、另一种文件格式的成员，或整库没有对象码，都在使用前拒绝。
