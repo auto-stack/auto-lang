@@ -36,7 +36,7 @@ Python 3.11+ 标准库、PowerShell 7、Git、`cargo t`、已有 `scripts/fixed-
 
 依据 [D 路线](../design/strategy/v06-m35-delivery-roadmap.md#d6)、[主机判定](../design/83-spark-native-linux-and-arm64.md#spark-first)、[执行指南](../guides/m35-spark-execution.md#d-work)及[规范总览](../specs/overview.md)。规划基面为 auto-lang `8a3944214c`，开工先核主检出最新计划、实际采用提交及依赖，不能把规划时版本当执行结果。
 
-依据 [D0](1392-m35-spark-first-development-handoff.md)、[D1](1393-m35-fixed-group-platform-audit.md)、[测试政策](../specs/auto-test-case/ace-test-policy.md) 和 [Q0](../design/81-q0-test-cost-and-daily.md)。目前固定入口有 `--select-only`、`--out`、`--prepare-only`、`--run-prepared`。`results.json` 会报告实际执行和内部结果。终态通过需核 gate_passed 与每一项，不能由外层 exit 0 推导。C 只在 Spark 与 Aunix 之间生效。没有 Windows 回执时继续用 D0 人工流程。
+依据 [D0](1392-m35-spark-first-development-handoff.md)、[D1](archive/1393-m35-fixed-group-platform-audit.md)、[测试政策](../specs/auto-test-case/ace-test-policy.md) 和 [Q0](../design/81-q0-test-cost-and-daily.md)。目前固定入口有 `--select-only`、`--out`、`--prepare-only`、`--run-prepared`。`results.json` 会报告实际执行和内部结果。终态通过需核 gate_passed 与每一项，不能由外层 exit 0 推导。C 只在 Spark 与 Aunix 之间生效。没有 Windows 回执时继续用 D0 人工流程。
 
 用户批准 D 路线和本批立项。分派执行后只写 auto-lang 的本案文件。主检出维护计划，其他仓只读。
 

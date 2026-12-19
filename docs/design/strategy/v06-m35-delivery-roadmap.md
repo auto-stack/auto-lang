@@ -67,15 +67,15 @@
 | 2 | [UI-263 · S2a](#s2a) X11 与纯 Wayland 配置 | Spark | 已归档，沿用已验的开发特性与发行边界 | Spark 验 X11 真窗口，Aunix 验纯 Wayland。协调 UI-261 的 Cargo 和锁文件 |
 | 2 · 独占 | [Lang-1380 · S0b](#s0b) 构建和测试成本 | Spark | 1379 交首条稳定命令即可量构建，完整小组接 1381 | 单排低负载时段。避开大编译、批量回归、模型负载和图形计量，不阻塞 1381 |
 | 2 · 并行 | [UI-272 · S2b](#s2b) 受检 AV 两种窗口 | Spark | 接 1383 和 UI-263 的开发配置，先做无头和参数控制 | 实机 X11 独占，先交 UI-271 独立 RQHost。Windows 复核受影响的 CLI |
-| 2 · 并行 | [UI-271 · S2c](#s2c) ARM64 A2R 开发包 | Spark | 接 1383、ARM64 包目标及 UI-263 特性，独立窗可先验 | RQ 接 UI-272 宿主。Windows 制备原 x86 对照，Aunix 验 B05 不误收 |
+| 2 · 并行 | [UI-271 · S2c](#s2c) ARM64 A2R 开发包 | Spark | 已归档，复用 ARM64 整包与启动入口 | RQ 接 UI-272 宿主。Windows 制备原 x86 对照，Aunix 验 B05 不误收 |
 | 2 · 并行 | [Lang-1390 · S3b](#s3b) AArch64 对象 | Spark | 先核 ISA，正式接 Windows 的 1385 | 交 1391 可重建对象与符号。Windows 验 PE/缓存，Aunix 验原 x86 |
 | 3 | [Lang-1383 · S1c](#s1c) AV 与 A2R 同源执行 | Spark | 接 1381 工具和 1382 最小平台能力。1375/1377 清单晚到则补差 | 先交受检执行与发射能力，支持 1384 和 UI-265。无需直接 AC ARM64 完工 |
 | 3 | [UI-265 · X3](#x3) Counter 真包 | Spark | 先核 Windows 对照。实包接 X1、X2 和可在 Spark 运行的受检发射器 | 可与 1383 后续验证并行。交付接 X0 已验通道，Aunix 验两种窗口及变体，发行配置与 UI-263 对齐 |
 | 3 · 接力 | [Lang-1391 · S3c](#s3c) 启动与可执行 ELF | Spark | 先核链接器，发射接 1390 和 1382 | Spark 实跑直接 AC。可与两案 UI 窗口开发并行，旧目标分机复核 |
 | 4 | [Lang-1384 · S1d](#s1d) 原生标准库与回环 | Spark | 接 1382 平台能力和 1383 最小执行路径 | 和 UI-266 并行，交真实文件、网络与错误恢复结果。x86 验收仍由 1377 负责 |
 | 4 | [UI-266 · X4](#x4) 工具与应用批量交付 | Spark | 工具可在 X1、X2 和共享脚本交接后先做。整批接 X3 与真实 Notes 的 B07/C03 | Windows 留同版对照，X0 交包，Aunix 验 AutoUI、AutoMan、ui980、Counter、Notes 与整批恢复 |
-| D 首轮 | [Lang-1392 · D0](#d0) 分工与交接 | Spark | 立即，与 D1 并行 | Windows 核回签字段和例外，D6 消费 |
-| D 首轮 | [Lang-1393 · D1](#d1) 测试组盘点 | Spark | 立即，先读固定组与历史基线 | Windows 核专属组，先交 D2/D3/D6 的子集 |
+| D 首轮 | [Lang-1392 · D0](#d0) 分工与交接 | Spark | 已执行 T-01，待 Windows 回签 | Windows 核回签字段和例外，D6 消费 |
+| D 首轮 | [Lang-1393 · D1](#d1) 测试组盘点 | Spark | 已归档，复用 D1 分组审计 | Windows 核专属组，先交 D2/D3/D6 的子集 |
 | D 第二轮 | [Lang-1394 · D2](#d2) 通用语言试点 | Spark | D1 交试点清单，D0 交身份格式 | Windows 验共享消费者，Aunix 保留原 x86 验收 |
 | D 第二轮 | [Lang-1395 · D3](#d3) AAC 通用开发 | Spark | D1 交 AAC 清单，D0 交身份格式 | Windows 核 native/PE 边界，D4 接未迁项 |
 | D 第二轮 | [Lang-1396 · D6](#d6) Windows 定向回归 | Windows | 先审接口，实接 D0、D1 | Spark 出请求、核回执，Windows 本机运行 |
@@ -91,7 +91,7 @@
 
 2026-12-18 · [工具和实测前置](../../guides/m35-spark-execution.md#batch2) · [AV 与 A2R](../83-spark-native-linux-and-arm64.md#ui-native) · [直接 AC](../83-spark-native-linux-and-arm64.md#ac-native)
 
-**进度核对**　1379～1384、1386、UI-263、UI-264 和 UI-272 已归档。第二批 S2b 由 UI-272 交付，UI-271 复用其独立 RQHost。S3b、S3c 保留 1385 的目标合同前置。四案均由 Spark 主办。
+**进度核对**　1379～1384、1386、UI-263、UI-264、UI-271 和 UI-272 已归档。第二批 S2b 由 UI-272 交付，UI-271 复用其独立 RQHost。S3b、S3c 保留 1385 的目标合同前置。四案均由 Spark 主办。
 
 | 代号与正式计划 | 可立即开展的工作 | 实施前置、交付与下一项 |
 |---|---|---|
@@ -100,19 +100,19 @@
 | <a id="s3b"></a>S3b · [Lang-1390 AC 对象与重定位](../../plans/1390-m35-ac-aarch64-object-emission.md) | 核 Cranelift 特性、最小样本与对象缓存限制 | 接 Windows 主办的 1385，验受检 AArch64 对象、跨单元导入和缓存，交 1391。仅生成对象不能签可执行 |
 | <a id="s3c"></a>S3c · [Lang-1391 AC 启动与 ELF](../../plans/1391-m35-ac-aarch64-startup-and-elf.md) | 核旧 x86 支持对象和 Spark 上可用的 GNU 风格链接器 | 接 1390 的目标对象和 1382 的平台资料，Spark 实跑 Hello、双流、宽退出和陷阱，交 S3d |
 
-**建议分派**　Windows 优先交 1385 的目标合同，1389 独立推进。Spark 可同时推进 UI-271 和 1390 的准备。1385 到位后按 1390 → 1391 推进，UI-271 复用 UI-263 的开发特性与 UI-272 的受检窗口和宿主，按可用桌面预约实测。
+**建议分派**　Windows 优先交 1385 的目标合同，1389 独立推进。Spark 可先做 1390 的准备。1385 到位后按 1390 → 1391 推进。UI-275 和 S2d 按各自范围复用 UI-271、UI-272 的已验入口。
 
 <a id="d-route"></a>
 
 ## 1.4 D 路线 · 开发环境迁移
 
-**主办与依赖。** D0～D7 属 M3.5。在交接中写 `M3.5-D6` 或正式计划号，避免与 M3 的 D06 发行工作混淆。下表描述分工，现有 S/X、1377、1385、1389 和在途 UI 计划保持原主办机与验收。第一批六案均为 drafting。执行前复核主检出的最新版和[操作指南](../../guides/m35-spark-execution.md#d-work)。
+**主办与依赖。** D0～D7 属 M3.5。在交接中写 `M3.5-D6` 或正式计划号，避免与 M3 的 D06 发行工作混淆。下表描述分工，现有 S/X、1377、1385、1389 和在途 UI 计划保持原主办机与验收。1392 正在执行，待 Windows 实机回执。1393 已归档，其余四案按各自前置条件接手。执行前复核主检出的最新版和[操作指南](../../guides/m35-spark-execution.md#d-work)。
 
 **交 M4～M13。** D0/D1 交可核对的样本和未覆盖组，D2/D5 交 M4 语言与 UI 入口，D3/D4 交 M6/M7 的 AAC 缺口及宿主证据，D6/D7 交各阶段回签和回退依据。S3/S4、X 线按[能力与采用条件](v06-m4-m13-platforms.md#entry)分别交 ARM64 原生、Windows AMD64 兼容对照和 Linux AMD64 目标证据。后续接力不增加 M3.5 的交付单元，不改变在途主机。
 
 | 路线与计划 | 主办 | 接手条件 | 交付与独立验证 |
 |---|---|---|---|
-| <a id="d0"></a>[D0 · 1392 开发分工与交接](../../plans/1392-m35-spark-first-development-handoff.md) | Spark | S0 已有实测，可立即开始 | 主机判定、候选和回签示例，验证同一提交在两端的身份。先交 D1/D6 字段版本 |
+| <a id="d0"></a>[D0 · 1392 开发分工与交接](../../plans/1392-m35-spark-first-development-handoff.md) | Spark | 执行中，已交 Spark 侧基线与样例，待 Windows 回传真实结果 | 主机判定、候选和回签示例，验证同一提交在两端的身份。先交 D1/D6 字段版本 |
 | <a id="d1"></a>[D1 · 1393 固定组平台审计](../../plans/archive/1393-m35-fixed-group-platform-audit.md) | Spark | ✅ 已归档（2026-12-19，合入 `f4dd1600c`） | `scripts/m35_group_audit.py`（只读审计/diff/回执校验）+ `test_m35_group_audit.py` 7/7；173 组全分母（`candidate_runnable` 43、`mixed_split_required` 105、`platform_exclusive` 15、`unknown` 10），交 D2/D3/D6 切片；Spark 实跑 `ace-syntax` 175/175、`ace-spark-av` 4/4；同版 Windows `ace-syntax` 回执待 Windows D0/D6 回签 |
 | <a id="d2"></a>[D2 · 1394 语言开发试点](../../plans/1394-m35-language-spark-development.md) | Spark | D0/D1 的对应输出，复用 1381、1383 | 前端、语义、降层及真实 AV、A2R 消费；只迁有证据的入口，Windows 核同版影响 |
 | <a id="d3"></a>[D3 · 1395 AAC 通用开发](../../plans/1395-m35-aac-portable-development.md) | Spark | 与 D2 并行，先接 D1 的 AAC 子集 | 验支撑包、源码和增量行为。区分可移植与 Windows 专属路径，向 D4 交具体缺口 |
@@ -123,9 +123,9 @@
 
 **执行顺序**
 
-1. 有两个 Spark 实施位时各领 1392、1393，Windows 完成 1385、1389 原职责的同时可审 1396 回签格式。单实施位先交 1392 的样单再做 1393。D1 静态盘点无需等 D0 合并。
+1. Windows 依 1392 §9 回传真实结果，Spark 复核后再继续复审。1393 的分组审计已归档，后续按采用版本复核差异。
 2. D1 先交语言与 AAC 的具名清单，1394、1395 分树并行，1396 在 Windows 做真实回归。阶段交接必须钉提交和字段版本，输入变更要复核。D2/D3 不以 D6 工具交付作为开工或收尾的循环依赖。
-3. UI-275 可同期做无头验证，复用已归档的 UI-263 和 UI-272，UI-271 与 UI-275 的真实窗口预约错峰，先 AV 后 A2R。依赖未交或锁屏不能记产品失败或通过。若只能再开一个 Spark 实施位，优先 1394，然后 1395，已获桌面窗口时优先完成 UI 真机段。
+3. UI-275 可同期做无头验证，复用已归档的 UI-263、UI-271 和 UI-272，真实窗口预约错峰，先 AV 后 A2R。依赖未交或锁屏不能记产品失败或通过。若只能再开一个 Spark 实施位，优先 1394，然后 1395，已获桌面窗口时优先完成 UI 真机段。
 4. D3 给出 Host/Bridge 证据且 S3c 可启动后再细分 D4；D7 等 D2～D6 有可比较结果再立项。D4/D7 本批不取号。S3e 的后端比较、S5c 的容量调查和 D7 的采用决定分别记账。
 
 **共享写入。** 1392 管交接和指南公共段，1393 管盘点工具与分类，1394 管通用组的试点，1395 管 AAC 夹具与试点，1396 管 Windows 本地请求入口。每案优先独立文件，`scripts/test-groups.toml` 与 `scripts/fixed-tests.py` 如确需修改，先与原负责人核窗口，1393 → 1394 → 1395 → 1396 依次合入并重取静态分母，未改共享文件者无须串行。UI-275 只写 UI 仓，避开 X3/X4 包装和 S2 运行时主写文件。

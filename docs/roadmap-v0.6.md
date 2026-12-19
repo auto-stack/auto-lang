@@ -133,7 +133,7 @@ W1 的 [1352 语言矩阵](plans/archive/1352-m3-language-feature-matrix.md)、[
 | [D0～D7 开发环境迁移](design/83-spark-native-linux-and-arm64.md#spark-first) | D0/D1 先交分工与测试底账，D2/D3/D5 实证语言、AAC 和普通 UI，D6 由 Windows 接定向回归 | D4 接 S3c/d 做 ARM64 执行适配，D7 逐项核成本、覆盖与回退。完整 AAC 自举留在 M7 |
 | S5 | 核所有 Linux 应用的实际支持、例外、工具、成本和回退结果 | 联合签收 M3.5，向 M4～M8 交付可重用的语料、ABI 和工具链 |
 
-M3 的 50 项及选配范围保持独立。M3.5 按 S 线 25、X 线 5、D 线 8 共 38 个交付单元排期。已立项 23 案（含归档），Windows 主办 1385、1389、1396，Spark 主办 20 案。第二批 UI-272、UI-271 在 Spark 并行验证 AV 窗口和 A2R 开发包，Lang-1390、1391 在 Spark 依次验证 AArch64 对象和可执行程序。两边复用样本和准备工具，分别签收。M3 的安装、恢复、x86-64 三端和 Windows 回归不等待 ARM64 全线。S2 可在 S1 可用后先迁移应用，直接 AC 独立推进。Aunix ARM64 发行、ROS2 板卡及后续自举仍按各自审批和验证范围办理。
+M3 的 50 项及选配范围保持独立。M3.5 按 S 线 25、X 线 5、D 线 8 共 38 个交付单元排期。已立项 23 案（含归档），Windows 主办 1385、1389、1396，Spark 主办 20 案。第二批 UI-272、UI-271 已在 Spark 验证 AV 窗口和 A2R 开发包并归档，Lang-1390、1391 在 Spark 依次验证 AArch64 对象和可执行程序。两边复用样本和准备工具，分别签收。M3 的安装、恢复、x86-64 三端和 Windows 回归不等待 ARM64 全线。S2 可在 S1 可用后先迁移应用，直接 AC 独立推进。Aunix ARM64 发行、ROS2 板卡及后续自举仍按各自审批和验证范围办理。
 
 **M4～M13 的开发与验收**　[按里程碑分派](design/strategy/v06-m4-m13-platforms.md#stage) · [跨仓草案核查](v06-plan-impact-2026-12-19.md)。Spark 原生为 ARM64。AMD64 即 x86-64，保留 Windows 和 Aunix 两组目标。通用开发优先放在 Spark，可交叉制备 Linux AMD64 候选。Windows 负责本机专属实现与回归，Aunix 实跑 Linux AMD64 候选并验收发行环境。M3 在途分工不变。
 

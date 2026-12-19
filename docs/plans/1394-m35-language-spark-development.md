@@ -36,7 +36,7 @@ Rust 工作区、cargo-nextest、Auto Case、AV worker、A2R worker、原生 rus
 
 依据 [D 路线](../design/strategy/v06-m35-delivery-roadmap.md#d2)、[主机判定](../design/83-spark-native-linux-and-arm64.md#spark-first)、[执行指南](../guides/m35-spark-execution.md#d-work)及[规范总览](../specs/overview.md)。规划基面为 auto-lang `8a3944214c`，开工先核主检出最新计划、实际采用提交及依赖，不能把规划时版本当执行结果。
 
-[1383 交付](../reports/plan-1383.md)、[语言矩阵](../specs/auto-test-case/language-feature-matrix.md)、[AV 语义](../specs/auto-av/language-parity.md)和 [D1](1393-m35-fixed-group-platform-audit.md)是起点。两份 `spark_parity_1383.rs` 分别位于 `crates/av/tests/` 与 `crates/a2x-worker/tests/`。已有 1078 变体、1085 兄弟模块、1365 和 1090 及错误 ELF 控制，不复制这些测试。
+[1383 交付](../reports/plan-1383.md)、[语言矩阵](../specs/auto-test-case/language-feature-matrix.md)、[AV 语义](../specs/auto-av/language-parity.md)和 [D1](archive/1393-m35-fixed-group-platform-audit.md)是起点。两份 `spark_parity_1383.rs` 分别位于 `crates/av/tests/` 与 `crates/a2x-worker/tests/`。已有 1078 变体、1085 兄弟模块、1365 和 1090 及错误 ELF 控制，不复制这些测试。
 
 ace-source 与 ace-av 会拉入 mn、运行库和 provider，不能仅凭编译依赖都在 Rust 工作区就当作 Linux 已支持。首批只验证下列候选，扩展按 D1 实际结论。1392/1393 阶段输入可提前交付，签收前复核最终版本。
 

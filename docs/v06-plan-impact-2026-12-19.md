@@ -18,7 +18,7 @@
 | 4 · [Parser-015](../../auto-parser/docs/plans/015-ape-compiler-dialect-plugin-and-cutover.md) → M5/M8 | 接 011、012、014，做 APE 方言包、权限、更新与回滚。012 冻结后只提前做 T-01/02 允许的只读调查 | 保留 auto-parser、auto-lang 和按需接入的 auto-man 边界。Windows 核实际装载和路径，Linux 发行采用时验 Aunix。避免与 M5 同改包服务 |
 | 与解析器并行 · [UI-167](../../auto-ui/docs/plans/167-rust-component-programmatic-scroll.md) → M4/M5/M8 | T-01 先核 AutoPub G-01 当前是否仍复现。对照 Rust 组件与桌面宿主，跑已有 `p043_scrollable_offset_pending_registry`，再用 Spark X11 观察真实视口与回报。T-02 仅修仍存在的差异 | 队列出入测试无法证明画面移动。Windows 复验 AutoPub 原始路径、第二次命令、超界与过期视口。公共宿主变更时补 Aunix Wayland。与 UI-275 共用已验配置、错峰用窗，保留各案独立验收 |
 
-**迁移前先做两件事。** 本次主检出中 Parser-011 已归档，auto-parser 的 `main` 在 `2afeb76`，比本地跟踪分支多 9 笔提交。auto-lang 的配套语法改动在 `e305668a70`。分派方先确认 Spark 能取得两仓匹配的已发布版本，复核依赖锁、工具和现有工作树。缺少提交时不要在 Spark 重写 011。该检查只读，未推送这两笔基线。
+**迁移前先做两件事。** 本次主检出中 Parser-011 已归档，auto-parser 的 `main` 在 `2afeb76`，比本地跟踪分支多 9 笔提交。auto-lang 归档时的配套语法改动为 `e305668a70`，本轮 rebase 后对应 `068e196a72`。分派方先确认 Spark 能取得两仓匹配的已发布版本，复核依赖锁、工具和现有工作树。缺少提交时不要在 Spark 重写 011。该检查只读，未推送这两笔基线。
 
 第二步由计划所属仓把固定 Windows 实施路径改为该机工作根下的同组专树，例如 `.wt/parser-014/{auto-parser,auto-lang}` 或 `.wt/ui-167/auto-ui`。先核原计划分支、兄弟仓解析和材料登记。每案只设一台可编辑主机，对端按同一提交做验证。保留原任务号和验收范围，合同变更递增修订号。发现已有实施分支或未交接证据则维持现状。
 
