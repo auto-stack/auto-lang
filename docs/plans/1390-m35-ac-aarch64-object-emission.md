@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac, auto-av, auto-test-case]
-current_step: 1
+current_step: 4
 total_steps: 7
 ---
 
@@ -77,7 +77,7 @@ Rust、Cranelift 0.126.2（以采用锁为准）、target-lexicon、ELF64、read
 
 ## 6. 测试设计
 
-**本案全部待执行。** 现有前置结果只证明已签范围。work 核同源正反控，review 独立抽查，merge 在冻结提交验证受影响并集。按机器和路径分别列发现、执行、忽略、未执行、首败、重放与耗时，不用进程退出码代替业务结果。
+**执行进度见 §8、§9。** 现有前置结果只证明已签范围。work 核同源正反控，review 独立抽查，merge 在冻结提交验证受影响并集。按机器和路径分别列发现、执行、忽略、未执行、首败、重放与耗时，不用进程退出码代替业务结果。
 
 | ID | 输入和路径 | 可独立判断的结果 | 验收 |
 |---|---|---|---|
@@ -128,9 +128,9 @@ run_m35 disasm objdump -dr "$P/objects/caller.o"
 一案一树，预定 `plan-1390-dev`。在 Spark 使用已关联的本案分组专树，沿用实际同级依赖和原生路径。Windows 分组映射为 `D:/autostack/.wt/lang-1390/auto-lang`，不另建并写的第二份实现。主检出维护计划。登记 `D:/autostack/plan-artifacts/plan-1390/` 和 Spark 本案材料目录，分仓、机器与轮次留存。禁止在树内建立链接。任务系统沿用下列 ID。
 
 - [x] T-01 · work · 先核 1385 和当前源码差异，列 ISA、旧接口、符号与缓存矩阵，准备 V-01、AC-01。
-- [ ] T-02 · work · 接 T-01 与 1385 交付。接通目标参数并注册专测，跑 V-01、V-02，核 AC-01。
-- [ ] T-03 · work · 接 T-02。核跨单元与控制台对象、独立反汇编及结构反例，跑 V-03、V-04、AC-02，先交 1391 接口。
-- [ ] T-04 · work · 接 T-03。接通目标缓存与恢复，验证 V-05 和错件重放，复查旧入口。
+- [x] T-02 · work · 接 T-01 与 1385 交付。接通目标参数并注册专测，跑 V-01、V-02，核 AC-01。
+- [x] T-03 · work · 接 T-02。核跨单元与控制台对象、独立反汇编及结构反例，跑 V-03、V-04、AC-02，先交 1391 接口。
+- [x] T-04 · work · 接 T-03。接通目标缓存与恢复，验证 V-05 和错件重放，复查旧入口。
 - [ ] T-05 · work · 接 T-04。做 V-06 及固定组覆盖，交 OS-102 旧 ELF、1040 对照与预期，登记 W2 的旧 COFF、错目标拒绝和冷暖缓存用例，核 AC-03，交 1391 采用版本和可复建样本。
 - [ ] T-06 · review · 接 T-01～T-05。独立核对 AC-01～AC-04、实际入口与消费者、负控、未验项、警告和 SD-01、SD-02，失败退回相应工作项，补 §9 记录。
 - [ ] T-07 · merge · 接 T-06，按 AC-05 在冻结版本核验证并集、主线身份与交接，沉淀规范，更新链接、归档并核两端材料和工作树守卫。本案编号为十的倍数。按本仓适用的批量台账查覆盖与到期条件，交主检出单实例错峰办理。Spark 定向验证不能冒充 Windows 全批。
@@ -156,6 +156,15 @@ run_m35 disasm objdump -dr "$P/objects/caller.o"
 - 目标矩阵按 [三目标身份](../specs/auto-ac/linux-native-platform.md#5-三目标身份显式描述与-aarch64-的识别边界plan-13852026-12-19) 复核。Windows x86-64 走 WindowsFastcall、COFF 8664、A09；Linux x86-64 与 ARM64 由各自 ISA 选择 SystemV，ELF 62/183、A09E，Linux runtime 标签相同，triple 和 private ABI 分开。均使用 opt=none、pic=false、cpu=baseline。旧 LinuxGnu 固定 x86。ARM 在基线三个阶段均拒绝。
 - cargo t --list 和 Native/AV/Spark platform-io --select-only 各 0.09s，未计作执行。cargo tree --locked -p ace-native -e features -i cranelift-codegen 0.18s，仅 host-arch 等默认特性。cargo check --locked -p ace-native --lib 5.53s。显式加 cranelift-codegen/x86 跑 cargo test --locked -p ace-native --lib plan1385（准备 29.52s，整命令 0.32s，执行 0.16s，16 通过，2 显式重放忽略，38 过滤，发现/清理未分计），均 exit 0。
 - 复核前轮只读样本和探针（非本轮产品实测）。42/43、helper(14) 和 linux_hello.at 覆盖立即数、跨单元导入、只读数据和 BSS。锁定 0.126.2 的近数据引用触发不支持的 Aarch64AdrPrelPgHi21，远地址形式保持原 flags，生成 ABS64。旧恢复曾误收坏 RELA 的 offset、type 和符号索引，列入 V-04/05 永久反控。T-02 接显式描述，不开放 ARM 链接。
+
+### 2026-12-19 · work · r3 · T-02～04 · V-01～05
+
+- 代码 `beb9d0a24` 变基到已交 1397 的 `3039b7269`，range-diff 等价为 `4696fd47366be364a5aedc334f030f782b3d8bc0`。8 个文件，未改依赖锁、测试驱动或 1397 制备脚本。以下新基面重放覆盖依赖变化。
+- **T-02，AC-01**。Spark 的 `ace-native` 同时启用 Cranelift arm64 与 x86（复核特性树 0.15s），x86 宿主的依赖选择不变。沿原受检入口传 TargetDesc，用请求的 ISA 决定私有签名调用约定。新门仅接受 ELF。拒绝未知 triple、错误返回类型与未授权 stdout。42、43 实际生成 52800540 和 52800560，函数均以 d65f03c0 返回。
+- **T-03，AC-02**。首轮 3/3（准备 11.09s，测试 0.27s），后续 5/5（6.36s、发现 0.15s、0.68s）。按 §6 运行 readelf、objdump。五份 EM_AARCH64=183 的小端 ET_REL。调用者 d_main 的 0xc 为 58000042、0x10 为 14000003、0x14 为 ABS64 符号 3、0x1c 为 d63f0040，对应 LDR、跳过文字池、BLR x2。符号 `ac8.d0c0be5f3e2a5afe.d_helper` 由另一单元定义。helper 0x38 引用 mn_exit，Hello 0x10/24/5c/84 引用只读数据、BSS、mn_console_write、mn_exit，6 处 addend 均 0。各按 4 字节指令对齐检查 8 字节窗口。未链接 ARM。
+- **T-04，V-05**。真实 ManagedStore 同源 A(x86)→B(ARM)→A 两次冷缺、分键写入、A 命中、重开双命中，ABI 交换及坏写拒绝后原件仍在。两种对象均注入换机、只改头、COFF、坏节表、越界 offset、异架构类型、越界符号、改出口，ARM 加错对齐和 addend，共 18 个自洽摘要错件，另各核过期 schema 与错误摘要。ARM 写前检查且直接注入验证恢复，旧 x86 保留污染副本入库、读时拒绝。
+- **首败与平台界限**。首次整个 `cargo test --locked -p ace-native --lib` 0.48s，53 PASS、2 原 ignore、1 FAIL。唯一失败 `closures_incremental::tests::audit1027_utf_02` 在源码 Windows SDK um 断言停止，保留原测试并交 W2，Spark 用显式 --skip 同名项复跑 53/53（0.42s）。原 ignore 的 x86 ELF 实链发布专项用本机 rust-lld 23.1.5 的 GNU 模式独立重放通过，不在 ARM 执行该产物。
+- **同版回放**。在上述 4696fd473 上 `cargo test --locked -p ace-native --lib --test spark_object_1390` --no-run 8.61s，-- --list 0.15s，指定 M35_OBJECT_OUT 和 --test-threads=3 --skip 上述 Windows 项，1.11s（库 0.33s、专测 0.64s），53+5 通过，原忽略 2，过滤 1。实链专项 --ignored 另 1/1（0.26s）。专测 nextest --no-capture 1.51s，执行 1.085s。5 项依次为 checked_scalar 0.117、corrupt_objects 0.667、explicit_isa 0.089、imported_helper 0.088、same_source 0.123 秒，均含子项清理。前后五个对象 SHA-256 完全相同，caller 为 `07d81a8b7979aec22f20003de3bb0bd3c1b6a618c080cbda12e99ac810798bb3`。读头、反汇编和摘要三命令各低于计时分辨率 0.01s。
 
 ## 10. 待澄清事项
 
