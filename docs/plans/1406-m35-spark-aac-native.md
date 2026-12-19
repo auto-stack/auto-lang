@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1406
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: executing               # drafting → executing → execution_done → reviewed → archived
 feature_name: m35-spark-aac-native
 author: [Codex]
 plan_revision: 1
