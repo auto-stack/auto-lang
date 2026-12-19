@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1378
-status: reviewed
+status: archived
 feature_name: M3 W5 B10 · 直接 AC 同源对照与 Counter 桌面调查
 author: [Codex]
 created_at: 2026-12-17
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-test-case/ace-linux-suite.md, docs/
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac, auto-test-case]
-current_step: 6
+current_step: 7
 total_steps: 7
 ---
 
@@ -30,15 +30,15 @@ total_steps: 7
 
 ## 3. 技术栈
 
-Windows 交叉构建、原生 Aunix Linux x86-64、COSMIC/Wayland、计时与进程资源统计。外仓 AutoUI、AutoMan、AutoOS 只读取证。 采用本仓锁定的工具链与 [固定测试组](../../scripts/test-groups.toml)。复用已注册测试和真实产物，新增夹具在 §5 标为拟增。
+Windows 交叉构建、原生 Aunix Linux x86-64、COSMIC/Wayland、计时与进程资源统计。外仓 AutoUI、AutoMan、AutoOS 只读取证。 采用本仓锁定的工具链与 [固定测试组](../../../scripts/test-groups.toml)。复用已注册测试和真实产物，新增夹具在 §5 标为拟增。
 
 ## 4. 需求分析与背景调查
 
-依据 [Design 78 §11](../design/78-v06-aace-and-product-architecture.md#m3-wave5)、[B10 主排期](../design/strategy/v06-m3-wave45.md#b10)、[规范总览](../specs/overview.md)及[B01 §7](../../../auto-ui/docs/specs/runtime/linux-entry-and-packaging-decision.md)、[B05](../../../auto-os/docs/specs/release/linux-app-launch.md)、[首批路径](../design/strategy/v06-m3-wave3.md#acceptance)。规划基面 `bd3845a36f`，实测另记采用提交。
+依据 [Design 78 §11](../../design/78-v06-aace-and-product-architecture.md#m3-wave5)、[B10 主排期](../../design/strategy/v06-m3-wave45.md#b10)、[规范总览](../../specs/overview.md)及[B01 §7](../../../../auto-ui/docs/specs/runtime/linux-entry-and-packaging-decision.md)、[B05](../../../../auto-os/docs/specs/release/linux-app-launch.md)、[首批路径](../../design/strategy/v06-m3-wave3.md#acceptance)。规划基面 `bd3845a36f`，实测另记采用提交。
 
 B01 留有静态 musl 控制台与动态 GNU 桌面的差异。`../auto-ui/crates/auto-ui-runtime/src/ui/ace_node_desktop.rs` 的 `BridgeEngine::Ac` 受 Windows 条件限制，受检入口有 `guest requires Windows` 分支。`ace_ac_guest.rs` 使用 acmod_load 和 .acmod.dll。开工时在实际采用版本复核是否已有后继路径。
 
-**前置与分工**　样本盘点可先做。控制台接 1377 早交的制备修复，用本案干净专树重制。最终复验采用 A09 同版输入。桌面接 B07、C02、C03 与同版宿主、包和服务证据，缺 W3 产品结果时保留待验，不得把调度延误报为 AC 技术阻断。 按[共享文件顺序](../design/strategy/v06-m3-wave45.md#writers)办理。用户已授权本轮设计与立项，分派实施后仅在 auto-lang 本案范围工作。其他仓只读核对，需改动时交责任仓。
+**前置与分工**　样本盘点可先做。控制台接 1377 早交的制备修复，用本案干净专树重制。最终复验采用 A09 同版输入。桌面接 B07、C02、C03 与同版宿主、包和服务证据，缺 W3 产品结果时保留待验，不得把调度延误报为 AC 技术阻断。 按[共享文件顺序](../../design/strategy/v06-m3-wave45.md#writers)办理。用户已授权本轮设计与立项，分派实施后仅在 auto-lang 本案范围工作。其他仓只读核对，需改动时交责任仓。
 
 ## 5. 详细设计
 
@@ -69,9 +69,9 @@ B01 留有静态 musl 控制台与动态 GNU 桌面的差异。`../auto-ui/crate
 
 ### 5.4 双架构同源对照（r2）
 
-按 [Design 83](../design/83-spark-native-linux-and-arm64.md#identity) 和 [M3.5 分工](../design/strategy/v06-m35-delivery-roadmap.md#writers) 办理。原 Aunix x86-64 的控制台三端与桌面调查保留。在 §9 复制一张独立的 Spark ARM64 表，记录宿主、同源哈希、实际 CPU、ABI、缓存、窗口后端与工具。已具备的 AV/A2R 路径先接 1383。若同版直接 AC 已由 S3e 提供，按 §5 在同一 Spark 上重验三端。未具备时交 S3e 原样本、测量边界和未验栏，由 S3e 在 M3.5 内闭合。X11 和 COSMIC/Wayland 分开，禁止把环境差异解释为单一后端加速。缺 Spark 不阻断 M3 的 x86 对照。
+按 [Design 83](../../design/83-spark-native-linux-and-arm64.md#identity) 和 [M3.5 分工](../../design/strategy/v06-m35-delivery-roadmap.md#writers) 办理。原 Aunix x86-64 的控制台三端与桌面调查保留。在 §9 复制一张独立的 Spark ARM64 表，记录宿主、同源哈希、实际 CPU、ABI、缓存、窗口后端与工具。已具备的 AV/A2R 路径先接 1383。若同版直接 AC 已由 S3e 提供，按 §5 在同一 Spark 上重验三端。未具备时交 S3e 原样本、测量边界和未验栏，由 S3e 在 M3.5 内闭合。X11 和 COSMIC/Wayland 分开，禁止把环境差异解释为单一后端加速。缺 Spark 不阻断 M3 的 x86 对照。
 
-**合入交接**　供 J01 复核语言成本、M5/M6 接装载与宿主边界，M8 重测应用。只记录证实的桌面能力，不签发桌面 AC 发布。 同步[总表](../design/strategy/v06-m3-delivery-roadmap.md#wave-5)与[本案排期](../design/strategy/v06-m3-wave45.md#b10)的状态、提交和归档链接。
+**合入交接**　供 J01 复核语言成本、M5/M6 接装载与宿主边界，M8 重测应用。只记录证实的桌面能力，不签发桌面 AC 发布。 同步[总表](../../design/strategy/v06-m3-delivery-roadmap.md#wave-5)与[本案排期](../../design/strategy/v06-m3-wave45.md#b10)的状态、提交和归档链接。
 
 ### 规范增量
 
@@ -99,7 +99,7 @@ review 独立复核，merge 核冻结输入与适用并集；§5 的完整路径
 
 ### 操作顺序
 
-在本案专树按[执行指南](../guides/m3-wave45-execution.md)第 1 节设置 `$plan = 1378` 和独立新轮次 `$P`。取 1377 确认的 `$zig` 和 `$elfLinker`，在本案独立目录重制。UI 代码从实际采用检出只读核对，预设 `$uiRoot` 为该绝对路径。
+在本案专树按[执行指南](../../guides/m3-wave45-execution.md)第 1 节设置 `$plan = 1378` 和独立新轮次 `$P`。取 1377 确认的 `$zig` 和 `$elfLinker`，在本案独立目录重制。UI 代码从实际采用检出只读核对，预设 `$uiRoot` 为该绝对路径。
 
 ```powershell
 git rev-parse HEAD
@@ -143,11 +143,11 @@ python3 "$b/ace_linux_suite.py" --bundle "$b" --revision "$REV" --manifest-sha25
 - [x] T-04 · work · 接 T-01、B07、C02、C03，验证桌面调用链，保留具体阻断或 GUI 数据，做错误归属控制（V-04、05，AC-03）。
 - [x] T-05 · work · 接 T-03、04，按最终候选复核输入变化，整理对照与重验条件（V-01～05，AC-01～03）。另按 §5.4 提交双表与缺口接收人，保留 B10 x86 原门（V-06，AC-06）。
 - [x] T-06 · review · 接 T-01～05。独立核原始输入、实际路径、反例与每项 AC，按 §7 的 AC-04 专查易误判处，独立核 AC-06 平台归属。记录遗漏、未解项、格式和告警、SD 范围及复审提交。有缺口退回对应任务。
-- [ ] T-07 · merge · 接 T-06。按 AC-05 验冻结并集与交接，核主线采用身份、规范、归档和链接，按 AGENTS 处理材料、登记、守卫扫描与专树。按批量台账核是否到期，单实例错开其他 Agent。
+- [x] T-07 · merge · 接 T-06。按 AC-05 验冻结并集与交接，核主线采用身份、规范、归档和链接，按 AGENTS 处理材料、登记、守卫扫描与专树。按批量台账核是否到期，单实例错开其他 Agent。
 
 ## 9. 复审记录
 
-2026-12-17 · stage: new · PLAN-1378 r1 · outcome: pass · next: work（可先核样本与宿主来源，实测分阶段接件）。仅完成规划核查，未建实施树，V 项、独立复审和合并均未执行。执行时按 [§4 交接格式](../guides/m3-wave45-execution.md)记录各轮实测、首败和未验项。
+2026-12-17 · stage: new · PLAN-1378 r1 · outcome: pass · next: work（可先核样本与宿主来源，实测分阶段接件）。仅完成规划核查，未建实施树，V 项、独立复审和合并均未执行。执行时按 [§4 交接格式](../../guides/m3-wave45-execution.md)记录各轮实测、首败和未验项。
 
 2026-12-17 · stage: new · PLAN-1378 r2 · outcome: pass · next: work（样本可先准备，ARM 数据可分阶段加入）。用户批准 M3.5 并行。基于 b18d7d97e5 增补 §5.4、V-06、AC-06 与 T-05/06，保留 r1 原验收与任务数。原未执行，未复用结果。
 
@@ -183,7 +183,7 @@ T-05 的最终对照版本取 1377 T-05 `handoff-to-1378.json` 声明的同版�
 
 最终候选复核无输入变化：`hello.at` 与 1078/1085 源 hash、工具与 manifest 均已绑定（见 T-01/T-02）；V-01～V-06 完成，未解项保持具名（直接 AC 桌面第一阻断、GUI 未验、Spark AV/A2R 同口径成本未验、S3e 接收待回签）。J01/M5/M6 交接草稿见 `r1/derived/handoff-to-j01-m5-m6.json`（`2e1b572b…47ac`），正式交付由 T-06/T-07 复核后转入报告。T-06 当时可接 T-01～T-05；AC-04/AC-05 与 T-06/T-07 随后由下条 review 与 T-07 继续。
 
-2026-12-19 · stage: review · PLAN-1378 r2 · **review_scope: final · outcome: pass（无阻塞 finding）** · reviewer `reviewer-1378`（fresh 独立 subagent 上下文，只读，未写实现/规范/证据）在 `reviewed_commit=5f67cc1b585daa5064c730ce600f71dde459a3c7`（clean `plan-1378-dev`）复审，正式记录 [docs/reviews/plan-1378.md](../reviews/plan-1378.md)。审查基线 main `101fc7dbf1` 的 `execution_done` Plan；实现只比 `12b0d32d61` 多两份文档（+64 行）；`9dc→12b` 仅两个脚本；手递 `7e086aee…2714` 同版。独立复核 AC-01/02/03/04/06 通过：重算 V-01/02 身份与 6 个负控、V-03 原数/中位数/GNU-time RSS 方法纠正与 build-size 算术、V-04 冻结源静态首阻断与 V-05 三个错误归属拒绝、V-06 同机/跨机控制及 ARM 未验栏；确认 SD-01/02 只补证据/测量边界、未扩能力、链接与 diff-check 通过。无阻塞 finding；非阻塞：合成 `counter_input_freeze.source_tree_sha256` 只可还原五个成员文件（汇总拼接规则未录；合并摘要不引该聚合）、SD-01 的“至少 5 热”较 Plan“建议”更强但无产品合同变化、合并时必须保留 master 后来加的 Spark 节与本 SD-01 节。**AC-05/T-07 仍 pending（merge-owned，不在复审签）**：A09/1377 当时仍 executing r5，未有新的采用提交；1378 结论只绑其 handoff `12b0d32d61`，若日后其候选改变本小包/worker/oracle/入口须按 §1377 5.7 传差并重验受影响项。合并仍需核当时 A09 采用身份、同步路线表/归档链接、折叠并清理材料与专树。独立复审未重跑 Aunix/GUI（只读证据与源码身份）；待 T-07。
+2026-12-19 · stage: review · PLAN-1378 r2 · **review_scope: final · outcome: pass（无阻塞 finding）** · reviewer `reviewer-1378`（fresh 独立 subagent 上下文，只读，未写实现/规范/证据）在 `reviewed_commit=5f67cc1b585daa5064c730ce600f71dde459a3c7`（clean `plan-1378-dev`）复审，正式记录 [docs/reviews/plan-1378.md](../../reviews/plan-1378.md)。审查基线 main `101fc7dbf1` 的 `execution_done` Plan；实现只比 `12b0d32d61` 多两份文档（+64 行）；`9dc→12b` 仅两个脚本；手递 `7e086aee…2714` 同版。独立复核 AC-01/02/03/04/06 通过：重算 V-01/02 身份与 6 个负控、V-03 原数/中位数/GNU-time RSS 方法纠正与 build-size 算术、V-04 冻结源静态首阻断与 V-05 三个错误归属拒绝、V-06 同机/跨机控制及 ARM 未验栏；确认 SD-01/02 只补证据/测量边界、未扩能力、链接与 diff-check 通过。无阻塞 finding；非阻塞：合成 `counter_input_freeze.source_tree_sha256` 只可还原五个成员文件（汇总拼接规则未录；合并摘要不引该聚合）、SD-01 的“至少 5 热”较 Plan“建议”更强但无产品合同变化、合并时必须保留 master 后来加的 Spark 节与本 SD-01 节。**AC-05/T-07 仍 pending（merge-owned，不在复审签）**：A09/1377 当时仍 executing r5，未有新的采用提交；1378 结论只绑其 handoff `12b0d32d61`，若日后其候选改变本小包/worker/oracle/入口须按 §1377 5.7 传差并重验受影响项。合并仍需核当时 A09 采用身份、同步路线表/归档链接、折叠并清理材料与专树。独立复审未重跑 Aunix/GUI（只读证据与源码身份）；待 T-07。
 
 ## 10. 待澄清事项
 
