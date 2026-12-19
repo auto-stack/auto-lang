@@ -145,6 +145,14 @@ T-01 · 唯一专树见 §5.1，`plan-1400-dev`，材料轮 `r01`，早验基面
 
 与 1399 T-01 分工确认。W2 接 1395 原生 ace-aac-syntax 1046/1047、适用 CT、ace-aac-host、ace-aac-bridge、ace-aac-gen1 1053 和 case-aac-gen1-language-parity。原生预制按同版 lexer、grammar 与工具重新制备，核实际 PE、manifest、调用及 SKIPPED。W1 只执行 D3 可移植三组及路径反控。共同 AV 用例保留一个执行身份。1398 七参双 provider 与缺件、坏摘要、符号拒绝和释放等到同源向量交付再对照，旧函数指针单测单列。本轮不触发交付批量回归。
 
+#### T-02 准备 · 增量 02
+
+W4 新增 `1397-W2-Native`，现领 19 键。专树从 9b8f5026f5 干净快进至 `404d6124870a343399e8bc5dfc566ee03f53f789`。承接 [W4 的历史首红与同预制重放](1401-m35-windows-milestone-signoff.md)，不将 556 个 Native 旧通过项算作本次执行。Git 核实 `load_provider_for_native` 扩展 GNU 编译条件，Windows 既有判据保留。新 SysV、.a 及目标检查只在 Linux AC 制备入口，Windows 不执行该腿。复核原 Win64 的产物、缓存与 DLL 仍需真实证据。
+
+MSVC 工具目录 14.44.35207，cl 19.44.35222.0，link 14.44.35222.0，项目链接器 rust-lld。Cargo.lock、组表 SHA-256 前缀 f5eecabe5c876438、2f9da79214a3ce06。以 `python -B scripts/fixed-tests.py <组> --select-only` 分别核 Native、case-ac-language-parity、ace-av、ace-abi 以及接收的 5 个 AAC 组，共 9 项，0.713s。case 两项为 Case runner，其余 nextest。静态筛选不算执行。含跨目标发射的混合样本不在 Windows 运行。
+
+W4 增量 03 已接收第 20 键。6a85db0f00 的 ace-source-ast 与锁发生变化。保留 404d612487 作为旧版早验点，正式冻结时重核受检声明到 COFF、PE 和真实输出，不以 1397 旧版组替代。等待 W1 先用本机窗口，Win64 具名执行、ABA 重开与深层错件尚未计入结果。
+
 ## 10. 待澄清事项
 
 缺少受影响的编译工具、驱动或可复用依赖时由 W2 负责人排期。若观察到共享 ABI 变化，先核受影响真实调用方并冻结旧版作为回退。不能以未交付 ARM64 能力为由跳过既有 Win64 义务。

@@ -216,6 +216,22 @@ stage02 的原件和重排恢复均通过。漏 r02、同数换 r01、同号 AGE
 
 1399、1400 已接收 stage02 的 27、18 键。UI-278 预查提交 `14cd7cdc6525ec618fccfac806fb326aba1816a2`，OS-100/102 交接提交 `db9fedeb391afe747043c36ef15f841e31064ada`，均仅更新计划或债务。OS-100 已交 Windows H1 输入，待 Spark 复核与 H2。OS-102 已交 T-01 来源，待 V-09 与现场。UI 和 OS 两处均复现 auto-get 元数据拒绝，合为同一个 [OS102-APP-LINKS](../../../auto-os/docs/plans/DEBTS.md#os102-app-links)，另核历史 23 个 pin 换版和 auto-kanban 退役。等待正式修复与重验。上述进度不改变预查点，也不视为正式签收。
 
+#### T-03 增量 02 · S4d 已落主
+
+原 202 键保留。接 [1397 归档 §9 T-10 与 T-11](archive/1397-m35-spark-aunix-language-bundle.md)，合入 `c8685fa3f041c56c7cb93ce065fccd11283600ad`，本次复核点 `404d6124870a343399e8bc5dfc566ee03f53f789`。较增量 01 仅新增或修改 14 个非文档文件，含 3 处 Rust 与 11 个脚本/检查。S4d 新交 `1397-W1-AV/Windows-native/ace-av`、`1397-W2-Native/Windows-native/ace-native`，与原制备入口和两个来宾键分列。完整键沿用 §5.2 的 M3.5/auto-lang/1397-m35-spark-aunix-language-bundle.md 前缀。S4d 含上述五个来源，本期 40 单元不变。归档数在本轮由 21 变 22。
+
+Windows 历史实跑点 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f` 并非复核点祖先。首次祖先检查 exit 1，共同基面 `b724004c3c`。改按两端树比较，13 个非文档差异为 6 个 auto-ape 文件、7 个交付/对账工具及测试。Cargo.lock、.cargo、.config、fixed-tests.py、prepare_tools.py、组表、crates/av、av-core、native 和 tests 未变。未确认其余依赖、工具和最终候选一致前不签复用。
+
+原案记录的 Windows 证据只作历史引用。本轮未执行这些组。原准备 737.550s，首跑 266.790s 退出 1，Native 556/556，AV 2623/2624。stdlib_matrix_audit_1235 的零 OS 体积检查耗时 14.839s 超原 10s，隔离 5.202s。原预制、4 线程全组重跑 353.266s 通过，Native 发现 578、执行 556、性能过滤 20、ignore 2，AV 发现 2659、执行 2624、性能过滤 34、ignore 1，原项 1.005s。两组 child_validation.valid 与总 gate 均真，结果 SHA-256 `e60c5cd4657e0438315b7a2251c27caf775bd410fb212877880dcfe70401639c`。两份交接共享这一次重跑，后续不重复累计。来宾仅交 OS-102 核覆盖差异。
+
+在专树复制 stage02 的范围和分线行，仅更新 S4d 来源、阶段、交接与目标，读回逐键比对原 202 键保留，恰增上述两键。0.1454s，`r01/delta02/expected.csv` SHA-256 `62bad1bf4ba13a2f0f7dd91b1d36e6ef4142b02778148af013d2ae971537b46d`，scope 为 `a5b4a6f14e86801185aa65333b121b02e15b944a999059b8f9231123cd19ac70`。现 **204 键**，W1/W2/W3a/W3b 为 28/19/52/105。其余来源仍取原版本，整表未冻结。
+
+#### T-03 增量 03 · 前端与锁变更
+
+继 `f1d970662b` 的文档收尾后，`6a85db0f007d4e94d3cd861c902af11bb0a09331` 合入 27 个非文档文件，+3594/−2355。新增 ace-source-ast 为默认依赖，ace-frontend-autoparser 及 autoparser-frontend、autoparser-shadow-diff 两开关默认关闭。涉及 AST、HIR、CST 投影、解析、文法和诊断。组表没变，但 Cargo.lock 已变为 `4e042e32a77ecfbf4f73d5f2dab9324fc5bd35fb6fac0c73c8e47f6dbbd929d1`。1394/1395 请求、原 AV/Native 收据及 UI-275 只能证明各自原版。冻结时核启用的实际特性、工具与输入，重跑受影响路径。回退以 f1d970662b 和同版锁、工具及消费件为一套，未做实际切换。
+
+保留 delta02 的 204 行原件，按提交与 ace-source-ast 接口增六行。W1 两项覆盖语法、源、语义、降层及 AV/A2R/AAC 的值、失败阶段和缓存。W2 核原生 COFF/PE，W3a 核 Counter 事件和 UI 锁，W3b 分核 V-09 与现场包装差额。首轮生成查错分类名，实际 category 为 GUI，目标为 Aunix-x64-Wayland，修正后 0.0654s 复核全部唯一键与旧行，未减项。`r01/delta03/expected.csv` SHA-256 `e89a6899d69a8c1e25840748e43340298dfa083fcb8222c6527fd4b99d114134`。保留 delta02 的 40 单元范围，本轮 **210 键**，W1/W2/W3a/W3b 为 **30/20/53/107**。本轮截至该提交，后到变化继续按 T-03 增量核对。
+
 ## 10. 待澄清事项
 
 无上次基准或变基身份残缺时由该仓负责人提供实例、差异和重建链。范围变更须由对应负责人说明批准来源。无法确认时保持未签，不能让 Spark 重新打开所有历史计划。

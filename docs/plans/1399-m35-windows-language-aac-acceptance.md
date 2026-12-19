@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case, auto-av, auto-a2r, auto-ac]
-current_step: 2
+current_step: 3
 total_steps: 8
 ---
 
@@ -118,7 +118,7 @@ cargo t ace-aac-incremental --out "$P/inc"
 
 - [x] T-01 · work · 从 1394-r02、1395 和主线差异提取 W1 检查，先和 W2 确认共享组。V-01，AC-01。
 - [x] T-02 · work · 接 T-01，核 D0 身份、D1 组定义、D6 适用范围，重建原请求并验错件。V-01、02，AC-01。
-- [ ] T-03 · work · 接 T-02，按 §6 验语言三组与同版消费者，保留首次结果并独立核内部结果。V-02、03，AC-01、02。
+- [x] T-03 · work · 接 T-02，按 §6 验语言三组与同版消费者，保留首次结果并独立核内部结果。V-02、03，AC-01、02。
 - [ ] T-04 · work · 接 T-01，可独立准备。核 AAC 七组和新增 target，跑支撑、前端、真实 AV 与增量恢复。V-04、05，AC-03。
 - [ ] T-05 · work · 接 T-03、04，补实际共享变更和标准库消费者，登记 Windows 专属与 W2/W3 接手证据。V-03、06，AC-02、04。
 - [ ] T-06 · work · 接 T-05 和 W4 最终候选，复核身份、重验差额和修复，交本期结果表及回退说明。V-06，AC-04。 同时交 M3.5-W 的来源键、复用依据和未闭项。
@@ -151,6 +151,58 @@ W4 stage02 的 W1 表共 27 键，另有 W2 的 18 键。核 [D0](archive/1392-m
 | 1395-r01 · `2284aa151f650f95003e68260144d2528ccea3d4` | 8,466 / 167,225,951 | `850dc97a5c0e8accb9843c9ddb01d22a75f22c22db0badc3a149d605bf1f6c4c` | `249aa1916518d4a93e7ac7ef11d84ccaf2654749d60c9ee8572ab630a1cd8fc8` | 1.7422s，错仓、改组、错目标、改锁 4/4 拒绝 |
 
 重建合计 2.053s，原件在本轮各请求名下。T-02 只验请求，逐例终态与假通过副本归 T-03、04。实测以各自提交、同一 Cargo.lock `f5eecabe5c8764389f3123f00075d90bfb179ea9ad05818eb841aaf3ba2024c1` 和各自组表为准，不能按数量吸收旧回执。
+
+**D1 交叉核对。** 在 D2 与 9b8f5026f5 的 W2 专树分别执行 `python -B scripts/m35_group_audit.py --out <新文件>`，再用同工具 `--diff <D2> <W2> --out <新文件>`。耗时 9.837、9.802、0.105s，均 exit 0。两版分母、组表及 all、default、set:ace 展开均与原入口一致，173 组未变，新增 1 组，未删除，工具/平台/定义差异均 0。ace-semantics 混合组中 Windows 专有的 sema_boundary_split_route_hotspots_untouched 依赖 5666c123..b76eca8d，本地两提交可解析、祖先关系成立、差异 72 文件，实际运行另核。静态工具不执行产品测试。
+
+W4 增量 02 又交 `1397-W1-AV`，当前 28 键。原超时与 2624/2624 同预制重放见 [W4](1401-m35-windows-milestone-signoff.md) §9，仅作历史证据。D2 和 D3 原始提交与预期均不改。
+
+#### T-03 · 1394-r02 的 Windows 回执
+
+从 20:33:39 到 21:12:54，全机轮询未发现可启动窗口，历时约 2,355s，含并行静态准备。先后有其他专树的 Native/AV、auto-ape、parser-015/017、auto-musk 以及 lang-017 的三组准备及执行。空闲后在 6f30838737 干净专树按 §6 依次执行 `--select-only`、`cargo t ace-syntax ace-semantics ace-lowering --prepare-only` 与 `--run-prepared`，目录为本轮 `1394-r02/{prep,run}`，均 exit 0。另一个 autoparser-frontend 命令在本轮启动后并行进入，以下不作独占性能基线。
+
+| 组 | nextest 总数 / 选择 / 通过 / 原过滤 | 归档构建 | 发现 | 运行含解包 | invocation |
+|---|---:|---:|---:|---:|---:|
+| ace-syntax | 183 / 180 / 180 / 3 | 68.008s | 0.954s | 3.012s | 3.980s |
+| ace-semantics | 318 / 308 / 308 / 10 | 10.255s | 2.496s | 4.868s | 7.377s |
+| ace-lowering | 12 / 12 / 12 / 0 | 67.994s | 0.529s | 0.567s | 1.116s |
+
+准备外层 149.419s，运行外层 13.110s，合计 162.529s，清理含在调用内未单计。nextest 的 13 个原过滤不进入请求分母。500 个选择项均有唯一 ok，组内 skipped、not_run、failed、excluded 均 0，list/run 及子进程校验全通过，含历史 796 的 Windows 专项。保留原版本的 ace-core、ace-source-query、ace-av-core、ace-lowering 编译告警，不改源。三个逐键集合的 SHA-256 依次为 `7864038e6ad116505412e3b2c4c22b55707b3bae67e334f9c4ce351c559fe9d7`、`cfdfd8ccaa2f95a7762887373a9e1d53574f6a8117e073a245db306990753a37`、`55e49020b7652f5def3b4fe1723d5fe6a5c5903472ed22e7bf34d8e06d54fc9f`，与原请求完全相同。
+
+初版离线核对直接比较选择与运行两个 JSON 的 invocations，因准备后结构省略 title、args 等字段而断言失败。按原入口 `plan_from_manifest` 比较运行结构，另核全部原 args、archive 命令、路径和实物摘要。对同数换名、子检失败、丢终态、零执行、改配置、总门失败、旧源、改表达式、改为失败 9 个副本均拒绝，含正例 0.256s。原 `run/results.json` SHA-256 `6d0aba6a1d19ac10057ce1c9ba2198befae11c182292d135f3eb1b5702ac1ef2`，本地 `result.json` 为 `94fe8527eb58aa7f177a105e73fa1bf5276681a6f93fdc357c0ba5e7ad0554cb`。同版 `python -B scripts/m35_group_audit.py --receipt <result.json> --out <新路径>` exit 0，11.501s。显示脚本首次误读字面量 $P，改读实际文件，accepted=1、rejected=0，三个组均 verified_pass。未向外部发送。
+
+#### T-03 · 6f30838737 同版的 AV 和 A2R 消费
+
+21:16:14～21:23:32 等其他树 autoparser 两种 feature 的 nextest 释放。明确的集成准备 `cargo build --locked --offline -p auto-lang --bin auto-case -p ace-av --bin av-worker -p ace-a2x-worker --bin a2x-worker`，dev，76.612s，exit 0。三个 PE 的 SHA-256 前缀依次为 1574a92e09c1d9df、afd71027f61de648、406da4ca034fe061。AC_AV_CASE_WORKER、AC_A2X_HIR_WORKER 指向上述绝对路径。保留原编译告警。制备末期主检出另起组，后续仅串行调用单例，不并发开下个固定组。
+
+从 `crates/auto-lang/test/cases/language/` 下 expressions、imports-globals、evaluation-macros、tasks-actors 的 .case.ad 按下列 ID 原样截取，组装 `autolang.suite/2` 单例，输入和每个结果为不相交的同级目录。分别运行 `auto-case run --suite <suite> --case <ID> --target av|a2r --out <新绝对目录>`。核 report、AV probe 及 A2R 的 main.rs、generated.rs、PE 签名、Machine=8664 和真实重启输出。
+
+| 输入（均加 av.parity. 前缀） | 两端观察 | 本轮唯一调用 |
+|---|---|---:|
+| 1078.baseline-value | 2+3×4 → 2+3×5，保持旧预期两端均报错，改对预期后通过，恢复原件通过。AV 退出 14/17/17/14，A2R 退出 0、stdout 逐行 value:14 或 value:17 | 8 |
+| 1085.multifile-call | lib.at 的 42 改为 43，旧预期两端均失败，改对后通过。删库时 AV 原始 text/source.unsupported、A2R parse/source.unsupported，未产 PE。复原回到 42 | 10 |
+| 1365.branch-selected-ct-io-denied | AV 原始 bind 映射为 resolve（ac_av.rs 的 Stage::Resolve），cte.capability/denied、ct_execute=0。A2R 同诊断，无 PE | 2 |
+| 1090.owned-capture | AV 退出 42，解码 stdout_b64 得 stays owned 加 LF，未截断。A2R 重启退出 0，依次打印 stays owned 和 value:42，stderr 空 | 2 |
+
+共 22 个有效观察，16 次符合原 oracle 的 PASS、6 次要求 FAIL 的反例，最慢 1.097507s。9 个生成的 PE 均以实际路径复跑。另有 82 个未选目标行，不计执行。按 (编号、步骤、目标) 排序，拼各 report.json 的小写 SHA-256 加 LF 再摘要为 `178a1ebd310569f2c4b6b08f44b0d8a54eaa54ed13f431be36b52e78e05cba5a`。复核 0.003s。未新增仓内用例。
+
+保留验证脚本首差。首轮输出嵌在输入下遭入口拒绝，exit 2（外层 1，0.367s）。移至同级后前 18 项通过，脚本误在原始 AV 回执查规范化 resolve（外层 1，13.908s）。按适配器查 bind，1365 两项通过，1090 又误在父报告查解码后文本（外层 1，1.417s）。仅重放受影响的 1090，验实际 console 捕获和重启，exit 0，1.820s。未改产品或预期。各轮发现与清理时间未拆分，材料按 §5.1 在途保留。
+
+#### T-04 · Windows 盘符路径
+
+在 6f30838737 直接调用 `scripts/test-governance/build_storage.py::foreign_compiler_scope`，该文件与 2284aa151、404d612487 零差异，SHA-256 `b0799d4fde1fa0edfe201b4266a156c8e99b1517b0c9e79534573eadf9cf0218`。取本轮外置目录为 cwd，按原三个 drive_relative 用例检查 1 种盘符相对 target、11 种工具环境变量及 2 种无扩展名 argv。14/14 均在路径判定拒绝，绝对 target 1/1 正确返回，0.049s。仅读路径，不执行构建、回收或 Linux 用例。原组的正式执行另计。
+
+22 份回执复核后原专树干净快进至 2284aa151f。直接用 `python -B scripts/tests/test_fixed_groups.py -v` 选 FixedGroups 下的 test_aac_frontend_selects_only_the_portable_target 和 test_cleanup_rejects_drive_relative_ 的 paths、tool_environment、extensionless_argv 三项。4/4 通过，0 skip，执行 0.125s、外层 0.756s，准备、发现与清理未单计。该检查只覆盖选组和路径规则，不计入 AAC 实跑数。
+
+W4 增量 03 已接收新增两键，当前共 30 键。6a85db0f00 已改 AST、前端与锁，D2、D3 分别保留原请求回执和实际状态。T-05、06 按采用版重新核 Wave 0 的默认与实际启用入口、共享语法/语义、降层和下游。T-03 关闭历史请求，不等同 W1 整体验收。
+
+#### 增量 01、03 · 其他任务已完成的实测，仅作版本对照
+
+只读复查主检出既有 `target/test-groups/run-*/results.json` 和对应 run.stderr（两次盘点 0.008、0.010s）。核 source_state 为提交加空变更列表的摘要，win32，组表 2f9da79214a3ce06，发现与执行均 exit 0，逐组 gate、唯一选择、终态全 ok、child_validation.valid、incomplete=0、errors/not_run 空。下表不累加到本轮执行数，不据此签后续候选。
+
+| 已有版本、结果 SHA-256 | 入口与覆盖 | 同名、排除及计时 |
+|---|---|---|
+| a2edf5ab2e · `353c8ac2e4718d61dc714c51d8283adc8c9660ac47dfc794e9caf8eb0ae0cd98` | auto-ape 39/39、ace-ape 53/53，含 compiler_dialect_v1_pack_sign_sideload_rollback_gc_and_negatives | 两配置相差 av feature，同名 39 个，不能说有 92 个不同用例。未排除。发现含构建 12.847/155.958s，运行 1.247/4.089s，驱动 174.193s |
+| 6a85db0f00 · `34478cb1382e24c33d2444fe1ca9c667ba0ecef06b7256df5959315b6c58effa` | ace-syntax 180/180 原过滤 3，ace-source 1434/1434，默认入口运行 p017 的文件模式与重复声明、退役 tag、外部类型及导入 | 另有 run_exe_60s_deadline_bounds_descendant_pipe_hold 原 ignore 1。发现 0.753/0.475s，运行 2.914/9.591s，驱动 13.821s，单独准备与清理未计。未覆盖其余组和非默认入口 |
 
 ## 10. 待澄清事项
 
