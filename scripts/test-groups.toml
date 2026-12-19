@@ -1726,6 +1726,17 @@ domain = "ace"
 all = false
 
 [[group]]
+name = "ace-aac-frontend"
+title = "PLAN-1395 AAC 可移植源码前端（Auto 语法机经 AV 执行，对照 Rust CST 和诊断）"
+runner = "nextest"
+workspace = "."
+args = ["-p", "ace-aac-syntax-conformance", "--features", "portable-frontend", "--test", "portable_frontend", "--config-file", ".config/nextest-full.toml"]
+expression = "(all()) and not test(/(^|::)performance::/)"
+tools = []
+domain = "ace"
+all = false
+
+[[group]]
 name = "ace-aac-incremental"
 title = "PLAN-1052 AAC增量驱动与持久store：Auto查询host/六轴身份键/store恢复准入/包闭包FFI（aggregates-ct AV车道，独立Rust引用逐字节对账）"
 runner = "nextest"

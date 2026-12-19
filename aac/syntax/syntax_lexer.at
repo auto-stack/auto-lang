@@ -216,7 +216,7 @@ pub fn compile_scanner(pg List<int>) List<int> {
     i = 0
     for (i < 257) {
         let csi = cs.get(i)
-        out.push(csi.move)
+        out.push(csi)
         i = i + 1
     }
     var b = 0
@@ -224,7 +224,7 @@ pub fn compile_scanner(pg List<int>) List<int> {
         var k = cs.get(b)
         for (k < cs.get(b + 1)) {
             let idk = ids.get(k)
-            out.push(idk.move)
+            out.push(idk)
             k = k + 1
         }
         b = b + 1

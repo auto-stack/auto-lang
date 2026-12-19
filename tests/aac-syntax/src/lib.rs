@@ -287,11 +287,14 @@ pub fn run_case(tag: &str, case_use: &str, call: &str) -> Result<Vec<u8>, String
     let budget: u64 = std::env::var("AV_BUDGET").ok().and_then(|v| v.parse().ok()).unwrap_or(AV_MAX_STEPS);
     let main_src = format!("use {case_use}\nfn main() Str {{ return {call} }}");
     let mut files = syntax_av_modules();
+    // The in-memory smoke driver has no file I/O. Keep the native driver
+    // closure (std.sysplat_win and std.file) and its fingerprint intact.
+    files.retain(|(name, _)| name != "paged_file.at" && name != "source_catalog.at");
     files.push(("main.at".to_string(), main_src));
     let product = product_from_files(tag, &files, "app::main")?;
-    let av =
-        ace_av::modules::packages::PackageAvTarget::cold(&scratch(&format!("av-{tag}")), &product)
-            .map_err(|e| format!("av cold {tag}: {e}"))?;
+    let dir = scratch(&format!("av-{tag}"));
+    let av = ace_av::modules::packages::PackageAvTarget::cold(&dir, &product)
+        .map_err(|e| format!("av cold {tag}: {e}"))?;
     let limits = ace_av_core::ExecLimits {
         max_steps: budget,
         wall: std::time::Duration::from_secs(AV_WALL_SECS),
@@ -299,6 +302,8 @@ pub fn run_case(tag: &str, case_use: &str, call: &str) -> Result<Vec<u8>, String
     };
     let (out, _trace) =
         ace_av_core::execute_program(&av.current, &limits, &ace_av_core::CancelFlag::default());
+    drop(av);
+    std::fs::remove_dir_all(dir).map_err(|e| format!("av cleanup {tag}: {e}"))?;
     match out {
         ace_av_core::contract::ExecOutcome::Success {
             value: ace_av_core::contract::Value::Str(h),

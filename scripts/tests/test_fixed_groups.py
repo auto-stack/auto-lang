@@ -394,6 +394,20 @@ class FixedGroups(unittest.TestCase):
                 self.assertTrue(group['expression'].endswith('and not test(/(^|::)performance::/)'),
                                 group['expression'])
 
+    def test_aac_frontend_selects_only_the_portable_target(self):
+        name = 'ace-aac-frontend'
+        for selection in ([], ['all'], ['ace'], ['ace-aac-syntax']):
+            self.assertNotIn(name, [g['name'] for g in fixed.select(selection, self.value, self.groups)])
+        group, = fixed.invocations(fixed.select([name], self.value, self.groups))
+        self.assertEqual(group['tools'], [])
+        self.assertEqual(group['args'], [
+            '-p', 'ace-aac-syntax-conformance', '--features', 'portable-frontend',
+            '--test', 'portable_frontend', '--config-file', '.config/nextest-full.toml'])
+        manifest = tomllib.loads((ROOT / 'tests/aac-syntax/Cargo.toml').read_text(encoding='utf-8'))
+        target, = [t for t in manifest['test'] if t['name'] == 'portable_frontend']
+        self.assertEqual(target['required-features'], ['portable-frontend'])
+        self.assertNotIn('portable-frontend', manifest['features'].get('default', []))
+
     def test_linux_is_only_selected_explicitly_and_navigation_keeps_exclusion(self):
         for selection in ([], ['all'], ['ace'], ['ace-native', 'ace-perf']):
             selected = fixed.select(selection, self.value, self.groups)
