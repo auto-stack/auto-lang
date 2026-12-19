@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1392
-status: executing
+status: archived
 feature_name: M3.5 D0 · Spark First 主机分工与跨机交接
 author: [Codex]
 created_at: 2026-12-19
@@ -8,9 +8,9 @@ updated_at: 2026-12-19
 plan_revision: 1
 supersedes_spec_components: []
 new_spec_components: []
-touched_goals: []
+touched_goals: [M3.5-D0]
 affects: [auto-test-case]
-current_step: 1
+current_step: 7
 total_steps: 7
 ---
 
@@ -34,11 +34,11 @@ Git、Bash、PowerShell 7、Python 3.11+ 标准库、既有 `cargo t`。首版 J
 
 ## 4. 需求分析与背景调查
 
-依据 [D 路线](../design/strategy/v06-m35-delivery-roadmap.md#d0)、[主机判定](../design/83-spark-native-linux-and-arm64.md#spark-first)、[执行指南](../guides/m35-spark-execution.md#d-work)及[规范总览](../specs/overview.md)。规划基面为 auto-lang `8a3944214c`，开工先核主检出最新计划、实际采用提交及依赖，不能把规划时版本当执行结果。
+依据 [D 路线](../../design/strategy/v06-m35-delivery-roadmap.md#d0)、[主机判定](../../design/83-spark-native-linux-and-arm64.md#spark-first)、[执行指南](../../guides/m35-spark-execution.md#d-work)及[规范总览](../../specs/overview.md)。规划基面为 auto-lang `8a3944214c`，开工先核主检出最新计划、实际采用提交及依赖，不能把规划时版本当执行结果。
 
-[1379 主机](../reports/plan-1379.md)、[1380 成本](../reports/plan-1380.md)、[测试政策](../specs/auto-test-case/ace-test-policy.md)和[固定回归](../specs/auto-test-case/fixed-regression-baseline-and-ownership.md)给出实测与原分工。1380 已核 ace-syntax 175 例，但不能把该数硬写为未来分母。`scripts/fixed-tests.py` 中 `configuration/select/invocations` 和 `gate_passed` 决定实际口径。
+[1379 主机](../../reports/plan-1379.md)、[1380 成本](../../reports/plan-1380.md)、[测试政策](../../specs/auto-test-case/ace-test-policy.md)和[固定回归](../../specs/auto-test-case/fixed-regression-baseline-and-ownership.md)给出实测与原分工。1380 已核 ace-syntax 175 例，但不能把该数硬写为未来分母。`scripts/fixed-tests.py` 中 `configuration/select/invocations` 和 `gate_passed` 决定实际口径。
 
-现有 C 只能从 Spark 到 Aunix。Windows 未建立反向命令入口，不能借用隧道、共享私钥或在主检出接收任意命令。打开[指南 §8](../guides/m35-spark-execution.md#d-work)核实字段起点，再与 1393、1396 协调最小版本。
+现有 C 只能从 Spark 到 Aunix。Windows 未建立反向命令入口，不能借用隧道、共享私钥或在主检出接收任意命令。打开[指南 §8](../../guides/m35-spark-execution.md#d-work)核实字段起点，再与 1393、1396 协调最小版本。
 
 用户批准 D 路线和本批立项。分派执行后只写 auto-lang 的本案文件。主检出维护计划，其他仓只读。
 
@@ -68,7 +68,7 @@ Git、Bash、PowerShell 7、Python 3.11+ 标准库、既有 `cargo t`。首版 J
 
 本案只固化开发分工和交接流程，不更改产品、测试结果含义或现行分组。无产品 SD，正式操作说明留在指南 §8。不得修改全局 Agent 设置或强制全量测试。
 
-设计与排期单列维护。实测后由本案负责人回填 [D 线](../design/strategy/v06-m35-delivery-roadmap.md#d0) 的状态、采用入口、版本和限制。正式采用或归档时再改链接，不能代签上游或其他平台。
+设计与排期单列维护。实测后由本案负责人回填 [D 线](../../design/strategy/v06-m35-delivery-roadmap.md#d0) 的状态、采用入口、版本和限制。正式采用或归档时再改链接，不能代签上游或其他平台。
 
 ## 6. 测试设计
 
@@ -84,7 +84,7 @@ Git、Bash、PowerShell 7、Python 3.11+ 标准库、既有 `cargo t`。首版 J
 
 ### 执行与复核
 
-在 Spark 原生 Bash 的本案专树执行，建议组内 `.wt/lang-1392/auto-lang`。按[指南 §1](../guides/m35-spark-execution.md)登记材料根，设置 `PLAN_NO=1392`、`M35_SCOPE` 和新 `RUN_ID`，初始化 `$P` 及 `run_m35`。Windows 对照在该机同一候选的干净验证树执行，材料归本计划对应仓，不能在 Windows 运行 Linux 或 WSL 用例。
+在 Spark 原生 Bash 的本案专树执行，建议组内 `.wt/lang-1392/auto-lang`。按[指南 §1](../../guides/m35-spark-execution.md)登记材料根，设置 `PLAN_NO=1392`、`M35_SCOPE` 和新 `RUN_ID`，初始化 `$P` 及 `run_m35`。Windows 对照在该机同一候选的干净验证树执行，材料归本计划对应仓，不能在 Windows 运行 Linux 或 WSL 用例。
 
 先在两端核 `git rev-parse HEAD`、`git status --porcelain`、`rustc -vV` 和工具版本。Spark 记录静态选择并实跑对照。
 
@@ -112,12 +112,12 @@ Windows 用独立的已登记 `$P`，在 Windows 验证树执行 `cargo t ace-sy
 预定 `plan-1392-dev`，一案一实施树，复用已有获准树。禁止目录链接。另一端只验冻结候选。任务系统如有沿用以下 ID，逐项记录执行人、采用提交和证据。实施、独立复审、合入依次交接。
 
 - [x] T-01 · work · 复核 1379/1380、指南、现有组和机器身份，填五例分工（V-01，AC-01）。
-- [ ] T-02 · work · 接 T-01。冻结请求、回执及反例，先交 1393、1396 字段；核清单与身份（V-02，AC-02）。
-- [ ] T-03 · work · 接 T-02。在 Spark 取真实结果，Windows 负责人在同一候选独立执行并交回执（V-03，AC-02）。
-- [ ] T-04 · work · 接 T-03。逐一验证错误副本和中断重试，整理可信判据（V-04，AC-03）。
-- [ ] T-05 · work · 接 T-04。由另一端按指南复核一次，回填 D 线和接收记录（V-05，AC-03）。
-- [ ] T-06 · review · 接 T-01～05。独立按 AC-01～04 对实际差异、原始输出和反控复审，检查漏项、跨机身份、格式、告警与规范影响。缺项退回对应任务，§9 记录 reviewer 和冻结提交。
-- [ ] T-07 · merge · 接 T-06。按 AC-05 核最终并集、回退与采用入口，沉淀已核规范，修归档链接。对账各机材料、仅保留具名未决项，按仓守卫清理工作树与分支。
+- [x] T-02 · work · 接 T-01。冻结请求、回执及反例，先交 1393、1396 字段；核清单与身份（V-02，AC-02）。
+- [x] T-03 · work · 接 T-02。在 Spark 取真实结果，Windows 负责人在同一候选独立执行并交回执（V-03，AC-02）。
+- [x] T-04 · work · 接 T-03。逐一验证错误副本和中断重试，整理可信判据（V-04，AC-03）。
+- [x] T-05 · work · 接 T-04。由另一端按指南复核一次，回填 D 线和接收记录（V-05，AC-03）。
+- [x] T-06 · review · 接 T-01～05。独立按 AC-01～04 对实际差异、原始输出和反控复审，检查漏项、跨机身份、格式、告警与规范影响。缺项退回对应任务，§9 记录 reviewer 和冻结提交。
+- [x] T-07 · merge · 接 T-06。按 AC-05 核最终并集、回退与采用入口，沉淀已核规范，修归档链接。对账各机材料、仅保留具名未决项，按仓守卫清理工作树与分支。
 
 ## 9. 复审记录
 
@@ -232,6 +232,27 @@ Windows 用独立的已登记 `$P`，在 Windows 验证树执行 `cargo t ace-sy
     "target": "x86_64-pc-windows-msvc"
   }
   ```
+
+2026-12-19 · stage: cross-check & contract freeze (T-02～T-05 PASS) · branch: `plan-1392-dev` @ `46190808b313a1bcee4b5b955774f23de02b83b0` (rebased onto `master@00723017b`, touches only `docs/guides/m35-spark-execution.md` §8.1～§8.3, `229 insertions(+)`) · outcome: **AC-01～AC-03 PASS**：
+- **双端真实 `ace-syntax` 逐字节交叉核对（候选 `4998286250ebd2013189776e789753e58f43488e`）**：
+  - `inputs_sha256`：Spark 与 Windows 均独立算出 `224796c58e0b15e3dfc9dad4fead6af19225c1919b4622a77c3480cac4120e2c`（59 文件逐字节一致）。
+  - 5 个测试二进制分布完全一致：`ace-syntax-artifacts::conformance` 31、`ace-syntax-core::conformance` 29、`ace-syntax-grammar::conformance` 60、`ace-syntax-runtime` 48、`ace-syntax-runtime::autodown_mixed_editing` 7（合计 `175/175 PASS`）。
+  - Windows `e326b4763` 列出的全部 6 种 `test_set_sha256` 候选值均与 Spark `spark-syntax/results.json` **逐位匹配**（`80f47e7b...`、`a94ea7ea...`、`6c32adc7...`、`f8e1de3b...`、`f8ff3db3...`、`8d83c50e...`）。
+  - 从 `master` 提取的脱敏 `win-request.json`（SHA-256 `e53cf755f288992373322cc428e5537cf2d84c341549db5079c1a386362613c3`）与 `win-result.json`（SHA-256 `d77f3b8ea9e273c71f87ea1b74826423c340690fababb0390e17d8c175bad98e`）与 Windows 登记摘要完全一致；`d0_handoff_verify.py verify-request` 退出 `0`；Spark 侧执行 D1 `scripts/m35_group_audit.py::ingest_receipts` 对真实 Windows 回执返回 `accepted=1 rejected=0 side=windows groups={'ace-syntax': 175}`。
+- **两项跨机合同发现已在 `plan-1392-dev@46190808b` 冻结**：
+  1. **`test_set_sha256` 规范公式冻结**：写入 `docs/guides/m35-spark-execution.md` §8.2 及 §8.3 独立 Python 3 片段：`"".join(f"{s}\n" for s in sorted({f"{x['binary']}::{x['test']}" for x in selected}))`（UTF-8 小写 SHA-256；本候选结果为 `80f47e7b37940313777f41234015ceefb77fa30ac97038d4658db3c8436617fa`，与 Windows 真实 `result.json` 一致）。说明：Spark 初轮 `d0_handoff_verify.py` 未成文的 `json.dumps([b, t]) + "\n"` 历史值 `2418aece...` 仅作追溯，已更新为冻结公式并重跑 **39/39 反控全过**（冻结公式下 Spark `request_sha256 = fd02bbc2adab22446eb06e53f8ba029f8984680d71943112ff4345e84e57360b`）；用冻结前 `win-request.json`（`2418aece...`）严格校验 `win-result.json`（`80f47e7b...`）按预期拒收（rc=1）。
+  2. **`request.json` 原件传递说明**：写入指南 §8.2——须经获准渠道同时交付 `request.json` 原始字节与独立摘要；对端未收原件而重建时须绑定实际核准的 `request_sha256`（如 Windows 如实绑定 `e53cf755...` 而非盲抄 Spark 本地 `39451fc7...`）。
+
+2026-12-19 · stage: review (T-06 PASS, AC-01～AC-04) · reviewer: Spark independent audit · frozen branch: `plan-1392-dev` @ `46190808b313a1bcee4b5b955774f23de02b83b0`：
+- **AC-04 原件复算与错键反控**：直接从指南 §8.3 提取两段 Python 3 标准库片段运行——片段 1 在 `4998286250ebd2013189776e789753e58f43488e` 重建 `t06_rebuilt_manifest.json` 经字节比较与 `handoff/input-manifest.json` 一致（`224796c5...`）；片段 2 计算 `spark-syntax/results.json` 输出 `80f47e7b37940313777f41234015ceefb77fa30ac97038d4658db3c8436617fa`（与 Windows 回执一致）。在真实 `win-result.json` 副本上注入 `"command": "cmd /c dir"` 与重复 `"status"` 键均被 `d0_handoff_verify.py` 拒收（rc=1）。
+- **差异与安全审计**：`git diff --stat master..plan-1392-dev` 仅含 `docs/guides/m35-spark-execution.md`（`229 insertions(+)`）；正则扫描零本地路径、零账号、零密钥泄漏；`/home/zpm/github/.wt/lang-1392` 零符号链接；按 §5 本案无产品 SD，规范操作说明已沉淀至指南 §8。零未决代码告警。
+
+2026-12-19 · stage: merge (T-07 PASS, AC-05, archived) · merged SHA: `e35490e2ebb1180fef2553d140d2abae8012d257` (`--no-ff` from `plan-1392-dev@46190808b313a1bcee4b5b955774f23de02b83b0`)：
+- **采用与归档链接**：已更新 `docs/design/strategy/v06-m35-delivery-roadmap.md`（D0 标已归档）及 `docs/plans/1396-m35-windows-targeted-regression.md`（指向 `archive/1392-m35-spark-first-development-handoff.md`）；本文件相对路径已按 `docs/plans/archive/` 深度修正为 `../../`。
+- **材料对账与清理**：
+  - Spark 工作树组 `/home/zpm/github/.wt/lang-1392/{auto-lang,auto-down}` 经 `check-junctions.sh` 与 `find -type l` 核验零链接后安全移除，本地与远端 `plan-1392-dev` 分支同步删除。
+  - Spark 材料目录 `/home/zpm/github/plan-artifacts/plan-1392`（清理前 `243` 个文件、`47,213,429` 字节）经零链接核验后整体删除。
+  - **Windows 侧待清材料（具名留存交原机）**：Windows 负责人拉取归档后清理本地登记的 `plan-artifacts/plan-1392/1392-r01-win/` 并刷新 Windows `.retention/policy.json`（Spark 端无权跨机删除）。
 - **脱敏 `result.json`（真实 Windows x64 MSVC `m35-win-result/1` 回执，`sha256 = d77f3b8ea9e273c71f87ea1b74826423c340690fababb0390e17d8c175bad98e`）**：
   ```json
   {
@@ -286,6 +307,27 @@ Windows 用独立的已登记 `$P`，在 Windows 验证树执行 `cargo t ace-sy
     "target": "x86_64-pc-windows-msvc"
   }
   ```
+
+2026-12-19 · stage: cross-check & contract freeze (T-02～T-05 PASS) · branch: `plan-1392-dev` @ `46190808b313a1bcee4b5b955774f23de02b83b0` (rebased onto `master@00723017b`, touches only `docs/guides/m35-spark-execution.md` §8.1～§8.3, `229 insertions(+)`) · outcome: **AC-01～AC-03 PASS**：
+- **双端真实 `ace-syntax` 逐字节交叉核对（候选 `4998286250ebd2013189776e789753e58f43488e`）**：
+  - `inputs_sha256`：Spark 与 Windows 均独立算出 `224796c58e0b15e3dfc9dad4fead6af19225c1919b4622a77c3480cac4120e2c`（59 文件逐字节一致）。
+  - 5 个测试二进制分布完全一致：`ace-syntax-artifacts::conformance` 31、`ace-syntax-core::conformance` 29、`ace-syntax-grammar::conformance` 60、`ace-syntax-runtime` 48、`ace-syntax-runtime::autodown_mixed_editing` 7（合计 `175/175 PASS`）。
+  - Windows `e326b4763` 列出的全部 6 种 `test_set_sha256` 候选值均与 Spark `spark-syntax/results.json` **逐位匹配**（`80f47e7b...`、`a94ea7ea...`、`6c32adc7...`、`f8e1de3b...`、`f8ff3db3...`、`8d83c50e...`）。
+  - 从 `master` 提取的脱敏 `win-request.json`（SHA-256 `e53cf755f288992373322cc428e5537cf2d84c341549db5079c1a386362613c3`）与 `win-result.json`（SHA-256 `d77f3b8ea9e273c71f87ea1b74826423c340690fababb0390e17d8c175bad98e`）与 Windows 登记摘要完全一致；`d0_handoff_verify.py verify-request` 退出 `0`；Spark 侧执行 D1 `scripts/m35_group_audit.py::ingest_receipts` 对真实 Windows 回执返回 `accepted=1 rejected=0 side=windows groups={'ace-syntax': 175}`。
+- **两项跨机合同发现已在 `plan-1392-dev@46190808b` 冻结**：
+  1. **`test_set_sha256` 规范公式冻结**：写入 `docs/guides/m35-spark-execution.md` §8.2 及 §8.3 独立 Python 3 片段：`"".join(f"{s}\n" for s in sorted({f"{x['binary']}::{x['test']}" for x in selected}))`（UTF-8 小写 SHA-256；本候选结果为 `80f47e7b37940313777f41234015ceefb77fa30ac97038d4658db3c8436617fa`，与 Windows 真实 `result.json` 一致）。说明：Spark 初轮 `d0_handoff_verify.py` 未成文的 `json.dumps([b, t]) + "\n"` 历史值 `2418aece...` 仅作追溯，已更新为冻结公式并重跑 **39/39 反控全过**（冻结公式下 Spark `request_sha256 = fd02bbc2adab22446eb06e53f8ba029f8984680d71943112ff4345e84e57360b`）；用冻结前 `win-request.json`（`2418aece...`）严格校验 `win-result.json`（`80f47e7b...`）按预期拒收（rc=1）。
+  2. **`request.json` 原件传递说明**：写入指南 §8.2——须经获准渠道同时交付 `request.json` 原始字节与独立摘要；对端未收原件而重建时须绑定实际核准的 `request_sha256`（如 Windows 如实绑定 `e53cf755...` 而非盲抄 Spark 本地 `39451fc7...`）。
+
+2026-12-19 · stage: review (T-06 PASS, AC-01～AC-04) · reviewer: Spark independent audit · frozen branch: `plan-1392-dev` @ `46190808b313a1bcee4b5b955774f23de02b83b0`：
+- **AC-04 原件复算与错键反控**：直接从指南 §8.3 提取两段 Python 3 标准库片段运行——片段 1 在 `4998286250ebd2013189776e789753e58f43488e` 重建 `t06_rebuilt_manifest.json` 经字节比较与 `handoff/input-manifest.json` 一致（`224796c5...`）；片段 2 计算 `spark-syntax/results.json` 输出 `80f47e7b37940313777f41234015ceefb77fa30ac97038d4658db3c8436617fa`（与 Windows 回执一致）。在真实 `win-result.json` 副本上注入 `"command": "cmd /c dir"` 与重复 `"status"` 键均被 `d0_handoff_verify.py` 拒收（rc=1）。
+- **差异与安全审计**：`git diff --stat master..plan-1392-dev` 仅含 `docs/guides/m35-spark-execution.md`（`229 insertions(+)`）；正则扫描零本地路径、零账号、零密钥泄漏；`/home/zpm/github/.wt/lang-1392` 零符号链接；按 §5 本案无产品 SD，规范操作说明已沉淀至指南 §8。零未决代码告警。
+
+2026-12-19 · stage: merge (T-07 PASS, AC-05, archived) · merged SHA: `e35490e2ebb1180fef2553d140d2abae8012d257` (`--no-ff` from `plan-1392-dev@46190808b313a1bcee4b5b955774f23de02b83b0`)：
+- **采用与归档链接**：已更新 `docs/design/strategy/v06-m35-delivery-roadmap.md`（D0 标已归档）及 `docs/plans/1396-m35-windows-targeted-regression.md`（指向 `archive/1392-m35-spark-first-development-handoff.md`）；本文件相对路径已按 `docs/plans/archive/` 深度修正为 `../../`。
+- **材料对账与清理**：
+  - Spark 工作树组 `/home/zpm/github/.wt/lang-1392/{auto-lang,auto-down}` 经 `check-junctions.sh` 与 `find -type l` 核验零链接后安全移除，本地与远端 `plan-1392-dev` 分支同步删除。
+  - Spark 材料目录 `/home/zpm/github/plan-artifacts/plan-1392`（清理前 `243` 个文件、`47,213,429` 字节）经零链接核验后整体删除。
+  - **Windows 侧待清材料（具名留存交原机）**：Windows 负责人拉取归档后清理本地登记的 `plan-artifacts/plan-1392/1392-r01-win/` 并刷新 Windows `.retention/policy.json`（Spark 端无权跨机删除）。
 
 ## 10. 待澄清事项
 
