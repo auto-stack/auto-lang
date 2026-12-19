@@ -1686,3 +1686,112 @@ pub fn emit_lang_exit_shim_elf(nonce: u64) -> Result<Vec<u8>, MnError> {
     }
     Ok(bytes)
 }
+
+/// Linux scalar TrapProbe observation shim: `mn_typed_trap(reason)` writes
+/// the authenticated `MN-LANG-TRAP <nonce> <label>` line for the bounded
+/// native trap reason and exits with the frozen trap code 70.  The values
+/// are the same `native::typed_entry::trap_label` mapping as the Windows
+/// trap probe; no guest output can forge the diagnosis without the link's
+/// nonce.  This object is linked only into the scalar TrapProbe ELF, not into
+/// ordinary language-error shims.
+pub fn emit_lang_trap_shim_elf(nonce: u64) -> Result<Vec<u8>, MnError> {
+    use cranelift_codegen::ir::TrapCode;
+    let isa = emit::make_isa_for(crate::mn_target::MnOsTarget::LinuxGnu)?;
+    let builder = ObjectBuilder::new(isa, "mn-lang-trap-shim-elf", default_libcall_names())
+        .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
+    let mut om = ObjectModule::new(builder);
+    let sysv = CallConv::SystemV;
+    let trap_sig = Signature {
+        call_conv: sysv,
+        params: vec![AbiParam::new(T_I32)],
+        returns: vec![],
+    };
+    let sc3 = lang_import(
+        &mut om,
+        "mn_syscall3",
+        &Signature {
+            call_conv: sysv,
+            params: vec![
+                AbiParam::new(T_I64),
+                AbiParam::new(T_I64),
+                AbiParam::new(T_I64),
+                AbiParam::new(T_I64),
+            ],
+            returns: vec![AbiParam::new(T_I64)],
+        },
+    )?;
+    let exit = lang_import(
+        &mut om,
+        crate::config::LINUX_EXIT_SYMBOL,
+        &Signature {
+            call_conv: sysv,
+            params: vec![AbiParam::new(T_I32)],
+            returns: vec![],
+        },
+    )?;
+    let trap = lang_export(&mut om, "mn_typed_trap", &trap_sig)?;
+    let mut lines = Vec::new();
+    for code in 1..=6u32 {
+        let label = crate::typed_entry::trap_label(code).expect("bounded trap reason");
+        let line = format!("MN-LANG-TRAP {nonce:016x} {label}\n");
+        let len = line.len() as i64;
+        let id = static_bytes(
+            &mut om,
+            &format!("mn_lang_trap_line_{code}"),
+            line.as_bytes(),
+        )?;
+        lines.push((code, id, len));
+    }
+    let backend = |e: cranelift_module::ModuleError| MnError::Backend(format!("{e:?}"));
+    {
+        let mut ctx = om.make_context();
+        ctx.func.signature = trap_sig.clone();
+        {
+            let mut fbc = FunctionBuilderContext::new();
+            let mut fb = FunctionBuilder::new(&mut ctx.func, &mut fbc);
+            let entry = fb.create_block();
+            fb.append_block_params_for_function_params(entry);
+            fb.switch_to_block(entry);
+            let reason = fb.block_params(entry)[0];
+            let sc3_ref = om.declare_func_in_func(sc3, fb.func);
+            let exit_ref = om.declare_func_in_func(exit, fb.func);
+            for (code, data_id, len) in lines {
+                let hit = fb.create_block();
+                let after = fb.create_block();
+                let cond = fb.ins().icmp_imm(IntCC::Equal, reason, code as i64);
+                fb.ins().brif(cond, hit, &[], after, &[]);
+                fb.switch_to_block(hit);
+                let gv = om.declare_data_in_func(data_id, fb.func);
+                let ptr = fb.ins().symbol_value(T_I64, gv);
+                let nr = fb.ins().iconst(
+                    T_I64,
+                    ace_av_core::platform_io::linux_sysno::WRITE as i64,
+                );
+                let fd = fb.ins().iconst(T_I64, 2);
+                let lenv = fb.ins().iconst(T_I64, len);
+                fb.ins().call(sc3_ref, &[nr, fd, ptr, lenv]);
+                let code70 = fb.ins().iconst(T_I32, crate::config::TRAP_EXIT_CODE as i64);
+                fb.ins().call(exit_ref, &[code70]);
+                fb.ins().trap(TrapCode::user(1).expect("valid user trap code"));
+                fb.switch_to_block(after);
+            }
+            let code70 = fb.ins().iconst(T_I32, crate::config::TRAP_EXIT_CODE as i64);
+            fb.ins().call(exit_ref, &[code70]);
+            fb.ins().trap(TrapCode::user(1).expect("valid user trap code"));
+            fb.seal_all_blocks();
+            fb.finalize();
+        }
+        om.define_function(trap, &mut ctx).map_err(backend)?;
+    }
+    let product = om.finish();
+    let bytes = product
+        .emit()
+        .map_err(|e| MnError::Backend(format!("emit lang trap shim elf: {e}")))?;
+    if bytes.len() > MAX_COFF_BYTES {
+        return Err(MnError::Resource(
+            "coff-size",
+            "language-trap elf shim object above the frozen cap".into(),
+        ));
+    }
+    Ok(bytes)
+}

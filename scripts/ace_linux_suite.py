@@ -724,6 +724,11 @@ def judge_language_ac(row, bundle, output, work, env, tag):
     if prepared['status'] == 'ready':
         elf = bundle / prepared['artifact']
         code, stdout, stderr, elapsed = invoke([elf], work, env, 10)
+        # A real scalar TrapProbe ELF authenticates its reason-bearing
+        # `MN-LANG-TRAP` line with this link nonce.  Pass it for every ready
+        # AC artifact that has one (not only lang_error/sched arms); the
+        # reader remains prefix+nonce authenticated and leaves other streams
+        # untouched.
         nonce_hex = prepared.get('lang_nonce_hex')
         lang_err_msg = _language_run_error(
             code, stderr,

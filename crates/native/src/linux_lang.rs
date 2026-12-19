@@ -443,6 +443,7 @@ fn build_module_elf(
             extra_libs,
             foreign_env,
             nonce,
+            arm == driver::Arm::Scalar && nonce != 0,
         )
     };
     match res {
@@ -610,6 +611,7 @@ fn build_generic_elf(
     extra_libs: &[std::path::PathBuf],
     foreign_env: Option<&ace_foreign_contract::manual::AdmittedForeign>,
     lang_nonce: u64,
+    scalar_trap_probe: bool,
 ) -> Result<(&'static str, bool), MnError> {
     let checked_mir = verify_mir(module).map_err(|e| {
         let code = match &e {
@@ -648,9 +650,13 @@ fn build_generic_elf(
     }
     let mut objects = Vec::with_capacity(units.len() + 4);
     for (i, unit) in units.iter().enumerate() {
-        let obj = match &sched_ctx {
+        let obj = if scalar_trap_probe {
+            emit::emit_language_foreign_unit_elf_trap_probe_with(unit, foreign_env, lang_err)?
+        } else {
+            match &sched_ctx {
             Some(ctx) => emit::emit_language_sched_unit_elf_with(unit, ctx, lang_err)?,
             None => emit::emit_language_foreign_unit_elf_with(unit, foreign_env, lang_err)?,
+            }
         };
         objects.push(ObjectInput {
             name: format!("mn-lang-unit-{i}"),
@@ -661,6 +667,12 @@ fn build_generic_elf(
         name: "mn-linux-support".into(),
         bytes: linux_support::emit_linux_support_object()?,
     });
+    if scalar_trap_probe {
+        objects.push(ObjectInput {
+            name: "mn-lang-trap-shim-elf".into(),
+            bytes: console::emit_lang_trap_shim_elf(lang_nonce)?,
+        });
+    }
     let uses_host = checked_mir.module().funcs.iter().any(|f| {
         f.blocks
             .iter()

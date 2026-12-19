@@ -1221,6 +1221,27 @@ pub fn emit_language_foreign_unit_elf_with(
     .map(|(object, _)| object)
 }
 
+/// Linux System V scalar TrapProbe emission: ordinary-language units with
+/// reason-carrying trap branches (`mn_typed_trap`) for the authenticated
+/// trap observation ELF.  Never used for production language-edges wrappers.
+pub fn emit_language_foreign_unit_elf_trap_probe_with(
+    unit: &MirModule,
+    environment: Option<&ace_foreign_contract::manual::AdmittedForeign>,
+    lang_err: bool,
+) -> Result<UnitObject, MnError> {
+    emit_unit_coff_mode(
+        unit,
+        environment,
+        None,
+        lower::LowerMode::TrapProbe,
+        false,
+        crate::mn_target::MnOsTarget::LinuxGnu,
+        None,
+        lang_err,
+    )
+    .map(|(object, _)| object)
+}
+
 /// PLAN-1000 F-1000-01 (owner option a): the trap-probe observation build
 /// of one unit — the production `Numeric` lowering with reason-carrying
 /// trap branches (`mn_typed_trap` import, resolved by the typed-entry
