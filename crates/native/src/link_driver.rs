@@ -1034,6 +1034,17 @@ impl ElfLink {
     }
 }
 
+fn check_elf_input_budget(objects: &[ObjectInput], entry_wrapper: &[u8]) -> Result<(), MnError> {
+    let total: usize = objects.iter().map(|o| o.bytes.len()).sum::<usize>() + entry_wrapper.len();
+    if total > MAX_LINK_INPUT_BYTES {
+        return Err(MnError::Resource(
+            "link-input",
+            format!("link inputs total {total} bytes, above the frozen cap"),
+        ));
+    }
+    Ok(())
+}
+
 /// Link only the freestanding AArch64 set. No runtime archives, linker
 /// switches from the caller or duplicate-definition relaxation.
 pub fn link_aarch64_elf(
@@ -1043,6 +1054,41 @@ pub fn link_aarch64_elf(
 ) -> Result<ElfLink, MnError> {
     let target = crate::mn_target::TargetDesc::LINUX_AARCH64;
     target.require_linux_door()?;
+    check_elf_input_budget(objects, wrapper)?;
+    let mut details = String::new();
+
+    for (name, bytes) in std::iter::once(("ac_start", wrapper)).chain(
+        objects
+            .iter()
+            .map(|o| (o.name.as_str(), o.bytes.as_slice())),
+    ) {
+        ace_av::elf_admission::check_elf_unit(bytes, target.elf_machine(), None)
+            .map_err(|e| MnError::Admit("elf", format!("input {name}: {e}")))?;
+        // MIR instructions can acquire runtime imports in lowering
+        // (e.g. text equality and implicit ownership cleanup). The
+        // actual undefined symbols are authoritative for this gate.
+        use cranelift_object::object::{File, Object, ObjectSymbol};
+        let file = File::parse(bytes).map_err(|e| MnError::Admit("elf", e.to_string()))?;
+        for sym in file.symbols().filter(|s| s.is_undefined()) {
+            let import = sym
+                .name()
+                .map_err(|e| MnError::Admit("elf", e.to_string()))?;
+            if import.starts_with("ac_rt_")
+                || import.starts_with("mn_coll_")
+                || import.starts_with("mn_sched_")
+            {
+                return Err(MnError::Unsupported(
+                    "target",
+                    format!(
+                        "{}: runtime import {import} is unavailable until S3d",
+                        target.triple()
+                    ),
+                ));
+            }
+        }
+        details.push_str(&format!("input {name:?} blake3={}\n", blake3::hash(bytes)));
+    }
+
     // A new private staging area prevents a failed or concurrent attempt
     // from reusing another round's files. Do not delete a surviving backup.
     std::fs::create_dir_all(workdir).map_err(|e| MnError::Infra(format!("ELF directory: {e}")))?;
@@ -1057,7 +1103,7 @@ pub fn link_aarch64_elf(
         &[],
         "plan1391-linux-console",
         false,
-        Some((target, workdir)),
+        Some((target, workdir, &details)),
     );
     if let Err(e) = std::fs::remove_dir(&stage) {
         let status = result
@@ -1149,26 +1195,13 @@ fn link_elf_inner(
     support_libs: &[PathBuf],
     link_receipt_extra: &str,
     allow_multiple_definition: bool,
-    checked: Option<(crate::mn_target::TargetDesc, &Path)>,
+    checked: Option<(crate::mn_target::TargetDesc, &Path, &str)>,
 ) -> Result<ElfLink, MnError> {
-    let total: usize = objects.iter().map(|o| o.bytes.len()).sum::<usize>() + entry_wrapper.len();
-    if total > MAX_LINK_INPUT_BYTES {
-        return Err(MnError::Resource(
-            "link-input",
-            format!("link inputs total {total} bytes, above the frozen cap"),
-        ));
-    }
     let mut details = String::new();
-    if let Some((target, _)) = checked {
-        for (name, bytes) in std::iter::once(("ac_start", entry_wrapper)).chain(
-            objects
-                .iter()
-                .map(|o| (o.name.as_str(), o.bytes.as_slice())),
-        ) {
-            ace_av::elf_admission::check_elf_unit(bytes, target.elf_machine(), None)
-                .map_err(|e| MnError::Admit("elf", format!("input {name}: {e}")))?;
-            details.push_str(&format!("input {name:?} blake3={}\n", blake3::hash(bytes)));
-        }
+    if let Some((_, _, inputs)) = checked {
+        details = inputs.to_owned();
+    } else {
+        check_elf_input_budget(objects, entry_wrapper)?;
     }
     std::fs::create_dir_all(workdir)
         .map_err(|e| MnError::Infra(format!("create {}: {e}", workdir.display())))?;
@@ -1238,7 +1271,10 @@ fn link_elf_inner(
     };
     if !lld.is_absolute() || !lld.is_file() {
         return Err(fail(
-            MnError::Infra(format!("missing or nonabsolute ELF linker: {}", lld.display())),
+            MnError::Infra(format!(
+                "missing or nonabsolute ELF linker: {}",
+                lld.display()
+            )),
             owned,
         ));
     }
@@ -1246,7 +1282,7 @@ fn link_elf_inner(
     owned.push(tmp_exe.clone());
     let tmp_receipt = workdir.join(format!(".tmp-mn8-elf-link-{tag}.txt"));
     owned.push(tmp_receipt.clone());
-    let output = checked.map_or(workdir, |(_, path)| path);
+    let output = checked.map_or(workdir, |(_, path, _)| path);
     let exe_path = output.join(format!("mn8-elf-out-{tag}.elf"));
     let receipt_path = output.join(".mn-link.txt");
     let backup = workdir.join(format!(".tmp-mn8-old-elf-{tag}.elf"));
@@ -1267,7 +1303,7 @@ fn link_elf_inner(
         stdout_max: STREAM_CAP,
         stderr_max: STREAM_CAP,
     };
-    if let Some((target, _)) = checked {
+    if let Some((target, ..)) = checked {
         details.push_str(&format!(
             "target={} argv={:?}\n",
             target.triple(),
@@ -1331,7 +1367,7 @@ fn link_elf_inner(
         ));
     }
 
-    let arm_digest = if let Some((target, _)) = checked {
+    let arm_digest = if let Some((target, ..)) = checked {
         let bytes = match read_console_image(&tmp_exe) {
             Ok(bytes) => bytes,
             Err(err) => return Err(fail(err, owned)),

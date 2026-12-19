@@ -154,6 +154,12 @@ fn hello_and_1040_streams() {
         &dir.0,
     );
     assert_run(&call, 42, b"", b"");
+    let len = build(
+        ARM,
+        r#"fn main() int { let s = "你"; print(s.len_bytes()); return 1 }"#,
+        &dir.0,
+    );
+    assert_run(&len, 1, b"3\n", b"");
 }
 
 use ace_native::link_driver::{link_aarch64_elf, ObjectInput};
@@ -457,6 +463,21 @@ fn runtime_and_platform_stay_closed() {
         (
             r#"fn main() int { let s = "ab"; print(s.char_at(1)); return 1 }"#,
             "ACE_LINUX_TEXT_OBJECT",
+            vec!["console.stdout".into()],
+        ),
+        (
+            r#"fn main() int { let s = "ab"; print(s.len()); return 1 }"#,
+            "ac_rt_text_scalars",
+            vec!["console.stdout".into()],
+        ),
+        (
+            r#"fn main() int { let s = "ab"; print(s.clone()); return 1 }"#,
+            "ac_rt_own_",
+            vec!["console.stdout".into()],
+        ),
+        (
+            r#"fn main() int { let s = "ab"; print(s == "ab"); return 1 }"#,
+            "ac_rt_text_eq",
             vec!["console.stdout".into()],
         ),
     ] {
