@@ -5,7 +5,7 @@ feature_name: M3.5 S4a · Linux AV 动态 FFI 的标量、浮点与双向 provid
 author: [Codex]
 created_at: 2026-12-19
 updated_at: 2026-12-19
-plan_revision: 2
+plan_revision: 3
 supersedes_spec_components: [docs/specs/auto-abi/ffi-capability-gap-audit.md]
 new_spec_components: [docs/specs/auto-abi/linux-dynamic-scalar-provider.md]
 touched_goals: []
@@ -18,9 +18,9 @@ total_steps: 10
 
 ## 0. 变更摘要
 
-**r2 · Windows 集中验收**　Win64 混合参数、DLL 和 ABI 属提前验证范围，W2 可从首个样本实测。T-07 核移交。S 必须分别通过 AAPCS64 和 SysV，不能代签 Win64。 按[交接模板](../guides/m35-spark-execution.md#w-handoff)在 §9 登记至 [W2 · 1400](1400-m35-windows-native-abi-acceptance.md)。本案复审核 Linux 实测、反控和登记完整性。普通 Windows 待验不阻塞本案合入归档，不得标成 Windows 通过。确认影响交付的回归先修复。
+**r3 · 共享实现只在 Spark 验收。** 交付两种 Linux 分发实现，本机真验 AAPCS64，保留 SysV 分配与制备检查。按[模板](../guides/m35-spark-execution.md#w-handoff)交 [W2](1400-m35-windows-native-abi-acceptance.md) 和 [OS-102](../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md) V-09。两端未实跑前不得在规范或下游宣称其 ABI 通过。来源案可以独立归档。
 
-**Spark 主办，Aunix 验 x86-64 GNU，W2 负责 Windows。** T-01、02 立即准备，T-03 接 1385 的目标定义，T-05 交 W2 早验。若确实改动 Windows 专属实现或已证明 Win64 回归，先处理相应阻断。交 S4b、S4c Linux 加载与调用边界。
+**Spark 主办，OS-102 集中验 x86-64 GNU，W2 负责 Windows。** T-01、02 立即准备，T-03 接 1385 的目标定义，T-05 交 W2 早验。若确实改动 Windows 专属实现或已证明 Win64 回归，先处理相应阻断。交 S4b、S4c Linux 加载与调用边界。
 
 ## 1. 目标
 
@@ -32,9 +32,9 @@ total_steps: 10
 
 | 机器 | 责任 | 交接 |
 |---|---|---|
-| Spark S | 唯一实施树。建立独立 oracle、Linux 目标识别和标量分发，验证 ARM64 动态库，制备 x86-64 专项候选 | 先登记 W2 早验向量，再更新冻结提交。给 Aunix 交 GNU runner、provider、清单和预期 |
+| Spark S | 唯一实施树。建立独立 oracle、Linux 目标识别和标量分发，验证 ARM64 动态库，制备 x86-64 专项候选 | 先登记 W2 早验向量，再更新冻结提交。给 OS-102 交 GNU runner 与 provider 的重建入口、清单和预期 |
 | Windows W2 | 复核 [1385](archive/1385-m35-ac-native-target-identity.md) 的目标身份，运行 Win64 既有测试、混合参数及错误控制 | W2 按冻结候选记录实际 DLL、工具、输入与输出、组结果。不得运行 Linux 或 WSL 用例 |
-| Aunix，S 发起 | x86-64 GNU 独立进程实际装载和调用 | 回传 runner 和 .so 的身份、实际加载路径、逐例终态与退出。不得用 Spark 模拟值顶替 |
+| Aunix，OS-102 接收 | x86-64 GNU 独立进程实际装载和调用 | 回传 runner 和 .so 的身份、实际加载路径、逐例终态与退出。不得用 Spark 模拟值顶替 |
 
 实际链路为受检声明 → ForeignSpec/ProviderDescriptor → 受控装载与符号绑定 → ForeignStubTable → 动态参数和返回分类 → 原生调用 → Auto 值或诊断。保持原先对宽标量能力位、布尔、字符和资源的验证。Linux 目标共享参数描述与测试向量，按平台选调用实现。
 
@@ -55,12 +55,12 @@ Rust、C ABI、Cargo、现有 foreign-contract、AV/AV Core、C 工具链、Rust
 
 ### 5.1 开工、所有权和阶段交接
 
-S 在 `~/autostack/.wt/lang-1398/auto-lang` 创建 `plan-1398-dev` 及必要兄弟检出。W2 使用 1400 验证树核同版候选，不建第二份 1398 实现。按[指南](../guides/m35-spark-execution.md)登记 Spark、Aunix 的 plan-1398 材料，W2 独立登记，使用独立轮次。测试夹具源码与回归代码可入库，生成的库、二进制、日志和回执不得入库。每次交接含完整提交、Cargo.lock 摘要、工具、实际 target、向量版本、期望表摘要、产物摘要、测试计数、失败与重验范围。
+S 在 `~/autostack/.wt/lang-1398/auto-lang` 创建 `plan-1398-dev` 及必要兄弟检出。W2 使用 1400 验证树核同版候选，不建第二份 1398 实现。按[指南](../guides/m35-spark-execution.md)登记 Spark 的 plan-1398 材料，OS-102、W2 各自独立登记，使用独立轮次。测试夹具源码与回归代码可入库，生成的库、二进制、日志和回执不得入库。每次交接含完整提交、Cargo.lock 摘要、工具、实际 target、向量版本、期望表摘要、产物摘要、测试计数、失败与重验范围。
 
 1. T-01/02 先做只读调查与原版探针。S 核对 1385 采用提交、目标三元组、外部 C ABI 和能力查询边界。核宿主架构与将要装载的库相符。AV 进程只能动态装载当前进程 ABI，不允许用可选编译目标覆盖运行身份。
 2. 1385 若只在 native 定义 `TargetDesc::external_c_abi()`，在已有底层共享层复用事实或建立可验证映射。先核依赖图，不从 av-core 引入上层 native 造成环，不再维护另一套独立能力表。需跨模块调整时与 1390 串行交接目标注册文件。
 3. S 主写 AV 动态分发与相关测试。1397 主写制备脚本，本案交最小 GNU 目标清单和重验入口，不能并改其脚本或借用完整套件的成功。1395 若改共享 Cargo.lock 或 AV 测试入口，先约定合入顺序，再在采用版本复验。T-06、T-07 可按同一冻结候选并行。
-4. W2 按 Git 登记的样本在 Windows 本机验证 Win64。1396 的默认允许集合不自动包含 FFI。S 通过 [X0](../design/strategy/v06-m35-delivery-roadmap.md#x0) 的已验开发路径传送独立候选，Aunix 仅在本案隔离目录运行。不要安装到系统库路径。
+4. W2 在 Windows 验 Win64。1396 的默认允许集合不自动包含 FFI。OS-102 在集中窗口取 Spark 按冻结提交重建的 GNU 候选，经正式 B/A 收件后于来宾隔离目录实跑，禁止安装到系统库。可在首个新 ABI 样本提前抽验。
 
 ### 5.2 先对类型和调用路径建模
 
@@ -88,7 +88,7 @@ S 在 `~/autostack/.wt/lang-1398/auto-lang` 创建 `plan-1398-dev` 及必要兄�
 
 ## 6. 测试设计
 
-全部待执行。先建立修复前可判别的失败或受控变异。用不相等的参数、位权或逐项原始位回传避免交换后求和仍相等。新测试名为拟新增，实际注册后先核发现清单。
+全部待执行。先建立修复前可判别的失败或受控变异。用不相等的参数、位权或逐项原始位回传避免交换后求和仍相等。新测试名为拟新增，实际注册后先核发现清单。 V-01～06 的本机部分在 Spark 真验，SysV 执行部分转 OS-102 V-09，Win64 实跑转 1400。复审逐项核移交的测试名、对端产物构建方法、独立预期和待验状态。
 
 | ID | 真实输入与调用 | 独立判据及负例 |
 |---|---|---|
@@ -98,7 +98,7 @@ S 在 `~/autostack/.wt/lang-1398/auto-lang` 创建 `plan-1398-dev` 及必要兄�
 | V-04 | 既有 i32/u32/i64/u64、bool、char、f32/f64、void，正负零、窄值符号及非法 char | 核精确整数、浮点原始位、独立副作用计数和原诊断。选择合同允许的值，不引入新 NaN 语义 |
 | V-05 | 受检源→真实 AV→C/Rust 动态入口及 C↔Rust 互调 | shell/模拟值、只测类型化直调、只经静态链接均不可计。错误声明须被现有准入拒绝，不用不匹配的 ABI 真实调用 |
 | V-06 | 载入、调用、释放、部分失败、新版本重开，受影响的旧声明/能力反例 | 成功路径真实返回，失败无额外副作用，重开可识别新库，旧对象和句柄按合同释放 |
-| V-07 | 两个 Linux 目标实测，W2 交接 Win64 原例与受影响消费者 | Linux 分列执行、失败、重放和未覆盖。Win64 只在 W2 判定，不因缺回执否定两个 Linux 目标 |
+| V-07 | S 实跑 AAPCS64，形成 SysV 制备记录和两端交接 | 三端实跑、失败、重放与未覆盖分别记账。OS-102 和 W2 复核 V-01～06 各自的目标版本。缺签时对应 ABI 不可采用 |
 
 在主办专树核固定入口和依赖。第一段为现有静态入口。第二段在 T-05 完成测试注册后执行。新测试使用本案目录下经核的本机 provider，参数传递在 T-02 固定进测试帮助，不得运行零用例即签收。
 
@@ -114,18 +114,18 @@ cargo test --locked -p ace-av --test plan1398_dynamic_scalar -- --list
 cargo test --locked -p ace-av --test plan1398_dynamic_scalar -- --test-threads=1 --nocapture
 ```
 
-Aunix 有同版工具时按实际 GNU 目标重建，否则 S 以 `cargo test --target x86_64-unknown-linux-gnu --no-run --message-format=json` 指定同一个包和测试 target 制备，取唯一测试可执行文件和匹配的夹具。运行前比对独立摘要与依赖，直接从材料目录执行该二进制，记录 `--list` 和完整输出。Windows 的 W2 先核具名 Win64 回归，再在合适窗口运行受影响固定组。涉及 AV 时核 `cargo t ace-av`，涉及 ABI 合同或消费者时加 `ace-abi`。Spark 按 D1 复核平台适用性，已知 Windows 专属项交 W2 验，混合组逐项登记。共享语义扩大时补实际下游。禁止在 Windows 启动 Linux 用例。
+S 在本机以 `cargo test --locked -p ace-av --test plan1398_dynamic_scalar --target x86_64-unknown-linux-gnu --no-run --message-format=json` 指定同一个包和测试 target 制备，取唯一测试可执行文件和匹配的夹具。OS-102 在来宾运行前比对独立摘要与依赖，直接从材料目录执行该二进制，记录 `--list` 和完整输出。Windows 的 W2 先核具名 Win64 回归，再在合适窗口运行受影响固定组。涉及 AV 时核 `cargo t ace-av`，涉及 ABI 合同或消费者时加 `ace-abi`。Spark 按 D1 复核平台适用性，已知 Windows 专属项交 W2 验，混合组逐项登记。共享语义扩大时补实际下游。禁止在 Windows 启动 Linux 用例。
 
 ## 7. 验收标准
 
 | ID | 阶段 | 关闭条件 |
 |---|---|---|
 | AC-01 | work | V-01 单一目标事实、加载及拒绝边界可复现，Win64 兼容 |
-| AC-02 | work | V-02～04 在 Spark 和 Aunix 各自实跑，Win64 向量、诊断和边界交 W2 早验 |
+| AC-02 | work | V-02～04 在 Spark 动态实跑，SysV 的位置分配、ELF 和制备输入可核。交 OS-102 完整动态向量，Win64 交 W2。目标实际通过由两端签收 |
 | AC-03 | work | V-05 三种消费方向及 Auto 受检链路分别具名，未支持范围明确 |
 | AC-04 | work | V-06、07 回收、错误阶段和共享回归可追，平台缺口不计通过 |
 | AC-05 | review | 独立复查类型和 unsafe 前提、装载到返回、首败与反例，核 SD 和范围 |
-| AC-06 | merge | 冻结 Linux 受影响并集，W2 登记、文档、材料与 S4b/c 交接齐备。已证实回归已处理 |
+| AC-06 | merge | 冻结 Spark 受影响并集，W2 和 OS-102 登记、文档、材料与 S4b/c 交接齐备。已证实回归已处理 |
 
 ## 8. 执行步骤
 
@@ -134,17 +134,19 @@ Aunix 有同版工具时按实际 GNU 目标重建，否则 S 以 `cargo test --
 - [ ] T-03 · work · S 接 T-02 和 1385 采用版本。核依赖方向，补目标选择、provider 身份和装载前拒绝，保留 fixture 与产品边界。V-01、06，AC-01。
 - [ ] T-04 · work · S 接 T-03，在 av-core 完成类型与返回分类和调用，复查同步路径及共享调用点，先过混合、溢出与符号位测试。V-02～04，AC-02。
 - [ ] T-05 · work · S 接 T-04，按 §5.3 注册真实受检链路与双向夹具，验部分失败、关停和二次载入。V-05、06，AC-03、04。
-- [ ] T-06 · work · S 接 T-05，在 Spark 实跑并制备 Aunix 候选，核 AAPCS64 与 SysV 独立证据。V-01～07，AC-01～04。
-- [ ] T-07 · work · S 接 T-05，与 T-06 并行登记 W2 的 DLL、混合参数、返回值、降级边界、回收及受影响组，标明早验和重验条件。V-01～07，AC-01～04。
-- [ ] T-08 · work · S 接 T-06、07，复查组缺口和最小反例，交 S4b/c 分类、分发接口、支持矩阵及重验条件。V-07，AC-04。
+- [ ] T-06 · work · S 接 T-05，在 Spark 实跑并制备 Aunix 候选，核 AAPCS64 真调用、SysV 独立分配表、测试目标和库摘要，后者仅计制备。V-01～07，AC-01～04。
+- [ ] T-07 · work · S 接 T-05，与 T-06 并行向 OS-102 交 V-01～07 清单和逐例预期，登记 W2 的 DLL、混合参数、返回值、降级边界、回收及受影响组，标明早验和重验条件。V-01～07，AC-01～04。
+- [ ] T-08 · work · S 接 T-06、07，复查组缺口和最小反例，交 S4b/c 分类、分发接口、支持矩阵及重验条件。SysV 真实调用未通过前限制该目标采用。V-07，AC-04。
 - [ ] T-09 · review · 独立复审 T-01～08、V-01～07，复算一个混合向量和一个错误装载，检查没有调用错误原型、无新增告警和范围漂移。AC-05。
-- [ ] T-10 · merge · 接复审通过，核最终采用版本、Linux 受影响并集和 W2 交接，沉淀 SD、路线与归档，按守卫核本案材料与实施树清理。AC-06。
+- [ ] T-10 · merge · 接复审通过，核最终采用版本、Spark 受影响并集及两端交接，沉淀 SD、路线与归档，按守卫核本案材料与实施树清理。AC-06。
 
 ## 9. 复审记录
 
 2026-12-19 · stage: new · PLAN-1398 r1 · outcome: pass · next: work（T-01、T-02）。用户确认 S4a，基线 Design 83 §4 与 FFI-4A.1。已核现有源码和检查入口，未运行产品用例。每项按 §8 在此登记真实候选、命令、首败、复验与未验项。
 
 2026-12-19 · stage: new · PLAN-1398 r2 · outcome: pass · next: work（按 §8 首个未完成项继续）。用户批准集中验收。Win64 混合参数、DLL 和 ABI 属提前验证范围，W2 可从首个样本实测。T-07 核移交。S 必须分别通过 AAPCS64 和 SysV，不能代签 Win64。 此修订取代旧记录中等待普通 Windows 回执的条件，原有实测、首败和回执请求保留，不代勾任何步骤。合入前在此记录来源提交、影响面、检查名、目标、独立预期、回退及接收计划 [W2 · 1400](1400-m35-windows-native-abi-acceptance.md)。
+
+2026-12-19 · stage: new · PLAN-1398 r3 · outcome: pass · next: work / T-01。按用户批准的 M3.5 路线 r16 修订。AAPCS64 实跑和 x64 可重建输入归 Spark，Win64 归 W2，SysV 实际验收交 OS-102 V-09。 保留原状态、已验范围与历史记录。此处只评审计划，不计产品实测。
 
 ## 10. 待澄清事项
 

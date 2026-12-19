@@ -1,6 +1,6 @@
 # v0.6 联合 M3 · ACE 语言稳定化与 Aunix 第一代发行
 
-2026-12-17 · r7 · W1、[W2](v06-m3-wave2.md) 全部归档，[W3 语言八项](v06-m3-wave3-language.md)已交付，外仓五项按验收推进。[W4/W5 联合排期](v06-m3-wave45.md)已立 1370～1378。承接[版本路线](../../roadmap-v0.6.md#v06-m3)与 [Design 78 §7](../78-v06-aace-and-product-architecture.md#m3-aunix)。本页维护联合 M3 分工与依赖，具体执行状态以各仓正式 Plan 为准。
+2026-12-17 · r8 · W1、[W2](v06-m3-wave2.md) 全部归档，[W3 语言八项](v06-m3-wave3-language.md)已交付，外仓五项按验收推进。[W4/W5 联合排期](v06-m3-wave45.md)已立 1370～1378。承接[版本路线](../../roadmap-v0.6.md#v06-m3)与 [Design 78 §7](../78-v06-aace-and-product-architecture.md#m3-aunix)。本页维护联合 M3 分工与依赖，具体执行状态以各仓正式 Plan 为准。
 
 **交付目标**　用户从空白测试盘安装 Aunix，拔掉安装介质后能登录、输入中文、打开应用、保存数据、更新并回退。开发者用 AV 调试同一份 Auto 源，用户安装用 ACE A2R 预编译的应用。AC Native 先做同源对照。语言团队交出 AV、直接 AC、A2R 的实测能力矩阵，以及 M4～M7 可沿用的用例与差距表。
 
@@ -46,7 +46,7 @@
 
 M3 的发行目标仍为 x86-64、NixOS、COSMIC/Wayland。[M3.5](v06-m35-delivery-roadmap.md) 并行推进 Spark/Ubuntu ARM64 原生开发。原 Windows 交叉制备保留，Spark → x86-64 按 S4d/e 验收后才可接替对应路径。目标实跑仍在 Aunix。发行镜像沿发行仓的 Nix 构建流程。分开标注普通语言静态 ELF 和桌面环境的实际动态库、加载器及 ABI。Windows 常规回归不跑 Linux/WSL，不用 WSL 充当 Linux 验收环境。
 
-**分批交接。** 共同代码在 Spark 先验证。UI-261 保留 Aunix 输入实证，UI-263 验开发双后端与发行纯 Wayland。首包、共用启动/FFI/协议或发行配置变化时先在 Aunix 冒烟。D04、C02/C03、D06 与 J02 的安装态和系统代际要求不变。全部 Linux 应用在 Spark 另建覆盖表，未入选应用不增加 M3 首发分母。
+**M3 过渡。** 普通增量在 Spark 完成，本期 Windows 与 Aunix x64 两份检查表由 J01 语言与 J02 安装等既有责任人分平台汇入 J03，避免重复立项或重开已归档计划。保留 UI-261 的真实输入、UI-263 的开发双后端与发行纯 Wayland、D04、C02/C03、D06 与 J02 的安装和代际检查。平台首次集成可早验，其他项目集中在同版候选。共同样本交[执行指南](../../guides/m35-spark-execution.md#w-handoff)。M3.5 的 Weston 和 ARM64 来宾不能代签 M3 x64。全部 Linux 应用另列，首发分母不变。
 
 ### 2.2 为什么先做两款应用
 

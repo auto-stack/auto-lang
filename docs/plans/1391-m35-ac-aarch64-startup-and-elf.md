@@ -5,7 +5,7 @@ feature_name: M3.5 S3c · AC Native AArch64 启动、ELF 链接与控制台实�
 author: [Codex]
 created_at: 2026-12-18
 updated_at: 2026-12-19
-plan_revision: 2
+plan_revision: 3
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
@@ -18,7 +18,7 @@ total_steps: 7
 
 ## 0. 变更摘要
 
-**r2 · Windows 集中验收**　保留 1390 真实对象、Spark 启动和 Aunix 旧 ELF 对照，Windows 启动、返回与原生恢复交 W2。 按[交接模板](../guides/m35-spark-execution.md#w-handoff)在 §9 登记至 [W2 · 1400](1400-m35-windows-native-abi-acceptance.md)。本案复审核 Linux 实测、反控和登记完整性。普通 Windows 待验不阻塞本案合入归档，不得标成 Windows 通过。确认影响交付的回归先修复。
+**r3 · Spark 本地验收。** 接 1390 对象，在 Spark 实跑启动、退出、恢复和拒绝路径。 x86 生成、结构和错件测试在本机保留，旧 ELF 实际运行交 [OS-102](../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md) V-09。无需逐案启动来宾。按[交接模板](../guides/m35-spark-execution.md#w-handoff)在 §9 登记至 [W2 · 1400](1400-m35-windows-native-abi-acceptance.md)。本案复审核 Linux 实测、反控和登记完整性。普通 Windows 待验不阻塞本案合入归档，不得标成 Windows 通过。确认影响交付的回归先修复。
 
 **主开发机为 DGX Spark（Linux AArch64）。** 将 1390 的受检 AArch64 函数对象链接为可原生执行的静态 ELF，完成最小启动、控制台、页大小、退出和失败恢复。与 UI 两案并行。直接 AC 的第一份可执行成果以真实 Spark 进程为准。
 
@@ -32,7 +32,7 @@ total_steps: 7
 
 ## 3. 技术栈
 
-Rust、Cranelift、ELF64、AArch64、GNU 风格 LLD、readelf、反汇编与进程级观测。 在 Spark 原生检出实施和调试。Windows 只做适用的 Win64 控制、跨机协调与主检出簿记。Aunix 只验 x86-64 回归。禁止在 Windows 或 WSL 运行 Linux 专项。
+Rust、Cranelift、ELF64、AArch64、GNU 风格 LLD、readelf、反汇编与进程级观测。 在 Spark 原生检出实施和调试。Windows 只做适用的 Win64 控制、跨机协调与主检出簿记。OS-102 在集中窗口接 x86-64 回归。禁止在 Windows 或 WSL 运行 Linux 专项。
 
 ## 4. 需求分析与背景调查
 
@@ -85,7 +85,7 @@ Rust、Cranelift、ELF64、AArch64、GNU 风格 LLD、readelf、反汇编与进�
 | V-03 | 原 Hello 与 1040 双流、受控系统调用参数 | 真实进程 Hello 后一个 LF、空 stderr、退出 0。双流按原例含 NUL 逐字节一致，退出 42 | AC-02 |
 | V-04 | 1、257、真实陷阱和无效报告 | 完整返回可区分，70 的来源可证，假报告不能判成功 | AC-02 |
 | V-05 | 错误链接器、缺符号、错 ELF、动态依赖和超时 | 分层拒绝，旧产物可重开，超时仅回收目标与本案子进程 | AC-03 |
-| V-06 | 同源 x86 ELF、Windows 样本登记、未接运行时样本 | 核旧 Linux ABI、入口和结果，未支持范围具名拒绝。将早退、双流和恢复对照交 W2 | AC-03 |
+| V-06 | 同源 x86 ELF、Windows 样本登记、未接运行时样本 | 本机核旧 ELF 结构，交 OS-102 验旧 ABI、入口和结果，未支持范围具名拒绝。将早退、双流和恢复对照交 W2 | AC-03 |
 
 ### 操作顺序
 
@@ -111,7 +111,7 @@ run_m35 start objdump -dr "$P/proof/hello.elf"
 run_m35 digest sha256sum "$P/proof/hello.elf"
 ```
 
-恢复与反控均用独立副本，检查实际收尾及所有退出路径。保留原工具身份。W2 在 Windows 按影响集中核 `ace-native`、`case-ac-language-parity`，x86 ELF 的 1040 路径由 1377 或后续同版专机验证。
+恢复与反控均用独立副本，检查实际收尾及所有退出路径。保留原工具身份。W2 在 Windows 按影响集中核 `ace-native`、`case-ac-language-parity`，x86 ELF 的 1040 路径由 OS-102 验证，1377 旧证据须有等价依据。
 
 按[指南 §2](../guides/m35-spark-execution.md#groups)核实际适用组。保持 ace-linux 的原 x86-64 边界。若需新增 Spark 固定组，先与当前驱动负责人对接并证明实际发现。 与 1380 性能计量及其他大编译错峰，不把完整压力套件加入每案。
 
@@ -121,9 +121,9 @@ run_m35 digest sha256sum "$P/proof/hello.elf"
 |---|---|---|
 | AC-01 | work | V-01、V-02 真实支持对象、入口、页大小和 ABI 可独立观察。 |
 | AC-02 | work | V-03、V-04 原生直接 AC 完成字节级、完整退出和陷阱验证。 |
-| AC-03 | work | V-05、06 真实失败不破坏旧版，Linux 目标和未支持项边界保持，W2 已登记。 |
+| AC-03 | work | V-05、06 真实失败不破坏旧版，Linux 目标和未支持项边界保持，W2 和 OS-102 已登记。 |
 | AC-04 | review | 独立复核一次启动反汇编、同低位退出对、真实链接负控和回收，排除替代后端。 |
-| AC-05 | merge | 冻结后 ARM64 实跑、旧 ELF 回归、W2 登记及 S3d 交接齐全，未扩签完整语言能力。 |
+| AC-05 | merge | 冻结后 ARM64 实跑、旧 ELF 结构与拒绝、W2 及 OS-102 登记及 S3d 交接齐全，未扩签完整语言能力。 |
 
 ## 8. 执行步骤
 
@@ -133,7 +133,7 @@ run_m35 digest sha256sum "$P/proof/hello.elf"
 - [ ] T-02 · work · 接 T-01、1390。实现启动和最小系统调用，注册独立目标，核 V-01、V-02 对象及入口部分。
 - [ ] T-03 · work · 接 T-02。接目标 console 发射、链接和执行前审计，跑 V-01～V-03，核 AC-01 与 Hello、双流。
 - [ ] T-04 · work · 接 T-03。验证宽退出、错误报告和陷阱，完成 V-04、AC-02。
-- [ ] T-05 · work · 接 T-04。故障注入、旧产物恢复、超时回收与旧 ELF 重放，登记 W2 平台检查，完成 V-05、V-06、AC-03。
+- [ ] T-05 · work · 接 T-04。故障注入、旧产物恢复、超时回收与旧 ELF 结构核查，交 OS-102 重放，登记 W2 平台检查，完成 V-05、V-06、AC-03。
 - [ ] T-06 · review · 接 T-01～T-05。独立核对 AC-01～AC-04、实际入口与消费者、负控、未验项、警告和 SD-01、SD-02，失败退回相应工作项，补 §9 记录。
 - [ ] T-07 · merge · 接 T-06，按 AC-05 在冻结版本核验证并集、主线身份与交接，沉淀规范，更新链接、归档并核两端材料和工作树守卫。按本仓批量台账查覆盖和到期条件。
 
@@ -142,6 +142,8 @@ run_m35 digest sha256sum "$P/proof/hello.elf"
 2026-12-18 · stage: new · PLAN-1391 r1 · outcome: pass · next: work（先核 GNU 链接器与 1390 交接字段）。用户批准 M3.5 第二批四案。规划依据见 §4 及 Design 83 r4。本轮只核文档、入口与依赖，没有执行产品测试或签收前置以外的结果。后续按 T/V/AC 记录采用提交、原始命令、退出、关键观测、未验和下一步。
 
 2026-12-19 · stage: new · PLAN-1391 r2 · outcome: pass · next: work（按 §8 首个未完成项继续）。用户批准集中验收。保留 1390 真实对象、Spark 启动和 Aunix 旧 ELF 对照，Windows 启动、返回与原生恢复交 W2。 此修订取代旧记录中等待普通 Windows 回执的条件，原有实测、首败和回执请求保留，不代勾任何步骤。合入前在此记录来源提交、影响面、检查名、目标、独立预期、回退及接收计划 [W2 · 1400](1400-m35-windows-native-abi-acceptance.md)。
+
+2026-12-19 · stage: new · PLAN-1391 r3 · outcome: pass · next: work / T-01，T-02 先核 1390。按用户批准的 M3.5 路线 r16 修订。Spark 核对象、启动或缓存的本机义务。旧 x64 运行转 OS-102，W2 保留 Win64。旧回执仅在输入等价时复用。 保留原状态、已验范围与历史记录。此处只评审计划，不计产品实测。
 
 ## 10. 待澄清事项
 

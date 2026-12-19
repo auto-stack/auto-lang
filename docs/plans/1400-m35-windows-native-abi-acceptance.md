@@ -5,7 +5,7 @@ feature_name: M3.5 W2 · Native、Win64 ABI、PE/COFF、DLL 与缓存兼容验�
 author: [Codex]
 created_at: 2026-12-19
 updated_at: 2026-12-19
-plan_revision: 1
+plan_revision: 2
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
@@ -19,6 +19,8 @@ total_steps: 8
 ## 0. 变更摘要
 
 **Windows 主办，可提前验高风险样本。** 1385 已有候选时可做 T-01、02，1398 交第一个稳定向量即可做 T-04。无需等待所有 Spark 案归档。必须在里程碑冻结版本上复核差额。发现影响在途交付的真实缺陷时立即登记到责任仓，普通未回执不拦 Linux 开发。
+
+**M3.5-W 分工。** 本案只签 Native、FFI、DLL、目标缓存与运行库。按 1401 T-03 的同一批仓库提交、锁与输入领取，按来源键保留覆盖关系，共用组只计一次。准备与其他两组并行，冻结后在 Windows 本地集中补差，除高风险样本外无需逐案取件。目标故障在本端定位，公共故障交 Spark。修复换版后重验受影响项。独立于 OS-102，不能以 Weston、KVM 或来宾结果代签。
 
 ## 1. 目标
 
@@ -123,7 +125,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath "$P/native/results.json"
 - [ ] T-03 · work · 接 T-02，对采用版本实跑 PE、双流、错误与恢复。V-03，AC-02。
 - [ ] T-04 · work · 接 T-01 和首个 FFI 样本，可与 T-02/03 的准备并行。核 Win64 真 DLL、位权、原生对照及负控。V-04、05，AC-03。
 - [ ] T-05 · work · 接 T-03、04，按接口实际采用补原生 AAC、资源回收与跨模块消费者，核 W1 已有结果的适用性。V-05、06，AC-03、04。
-- [ ] T-06 · work · 接 T-05 及 W4 冻结身份，重验失效证据与修复，交 W4 分项结论及回退。V-01～06，AC-04。
+- [ ] T-06 · work · 接 T-05 及 W4 冻结身份，重验失效证据与修复，交 W4 分项结论及回退。V-01～06，AC-04。 同时交 M3.5-W 的来源键、复用依据和未闭项。
 - [ ] T-07 · review · 接所有 work 项。独立复核 AC-01～04、V-01～06，抽查一次真实原始结果和一项变异拒绝，核来源、遗漏、警告及规范影响。记录提交和结论。AC-05。
 - [ ] T-08 · merge · 接独立复审通过。核冻结后差额并重跑受影响项，写 §9、更新路线和归档链接，登记接收范围。按本仓守卫核本案材料与工作树清理，未闭项不得冒签。AC-06。
 
@@ -134,6 +136,8 @@ Get-FileHash -Algorithm SHA256 -LiteralPath "$P/native/results.json"
 2026-12-19 · stage: new · PLAN-1400 r1 · outcome: pass · next: work（T-01）。用户已批准 M3.5 Windows 集中验收，依据 Design 83 §1.1.1 与联合路线 r13。只做过立项静态核查，所有平台实跑与签收均待执行。
 
 登记来源键、工具、库与 PE 来源、实际进程、用例和参考、首次失败、重验、排除与旧件恢复。1385 的历史记录和后续提交须分别核实。
+
+2026-12-19 · stage: new · PLAN-1400 r2 · outcome: pass · next: work / T-01。按用户批准的 M3.5 路线 r16 修订。本期 Windows 迁移案内分工负责 Native、FFI、DLL、目标缓存与运行库。 保留原状态、已验范围与历史记录。此处只评审计划，不计产品实测。
 
 ## 10. 待澄清事项
 

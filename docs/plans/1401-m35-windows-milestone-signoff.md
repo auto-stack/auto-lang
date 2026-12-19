@@ -1,11 +1,11 @@
 ---
 plan_id: PLAN-1401
 status: drafting
-feature_name: M3.5 W4 · Windows 与 Aunix 图形界面候选对账、差额复验和里程碑签收
+feature_name: M3.5 W4 · Windows 与 Aunix x64候选对账、差额复验和里程碑签收
 author: [Codex]
 created_at: 2026-12-19
 updated_at: 2026-12-19
-plan_revision: 2
+plan_revision: 3
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
@@ -14,11 +14,13 @@ current_step: 0
 total_steps: 8
 ---
 
-# [PLAN-1401] M3.5 W4 · Windows 与 Aunix 图形界面候选对账、差额复验和里程碑签收
+# [PLAN-1401] M3.5 W4 · Windows 与 Aunix x64候选对账、差额复验和里程碑签收
 
 ## 0. 变更摘要
 
-**Windows 负责总账和最终结论。T-01、02 现在即可开始。** 不要求先完成 W1～W3。最终签收必须收齐其适用项。W4 分签 Windows 原生与 Aunix Wayland 现场范围，S5d 用同一候选联合核 Linux。不得等待 S5d 先签，也不负责创建版本标签或推送发布。
+**Windows 负责总账和最终结论。T-01、02 现在即可开始。** 不要求先完成 W1～W3。最终签收必须收齐其适用项。W4 分签 Windows 原生与 Aunix x64 非图形及 Wayland 现场范围，S5d 用同一候选联合核 Linux。不得等待 S5d 先签，也不负责创建版本标签或推送发布。
+
+**r3 · 仅本期沿用 W4。** M3.5-W 由 1399、1400、UI-278 分工，M3.5-A 由 OS-102 汇总。T-03 确认两案共用的冻结版本，平台各自签收，不互等。后续各期两份计划直接交里程碑收尾。
 
 ## 1. 目标
 
@@ -41,7 +43,7 @@ Git、PowerShell 7、仓内正式结果、按需 Python 标准库离线核对。
 
 依据 [v0.6 总路线](../roadmap-v0.6.md#v06-m35)、[Design 83](../design/83-spark-native-linux-and-arm64.md#windows-acceptance)、[本期分派](../design/strategy/v06-m35-delivery-roadmap.md#w4) 和[交接指南 §9](../guides/m35-spark-execution.md#w-handoff)。2026-12-19 用户批准 W 线，Spark 对已交付的 Linux 范围独立归档。以各仓已采用版本、交接记录和实际消费者确定本案范围。
 
-- [1399](1399-m35-windows-language-aac-acceptance.md) 管语言、AV/A2R 与 AAC 可移植范围。[1400](1400-m35-windows-native-abi-acceptance.md) 管 Native、Win64、FFI、PE 与二进制消费。[UI-278](../../../auto-ui/docs/plans/278-m35-windows-ui-desktop-acceptance.md) 只管 Windows 原生。[OS-102](../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md) 管 Aunix Wayland 与 OS-100 的现场 H4。下文 W3 均包含 W3a 和 W3b，各按独立目标出结果。
+- [1399](1399-m35-windows-language-aac-acceptance.md) 管语言、AV/A2R 与 AAC 可移植范围。[1400](1400-m35-windows-native-abi-acceptance.md) 管 Native、Win64、FFI、PE 与二进制消费。[UI-278](../../../auto-ui/docs/plans/278-m35-windows-ui-desktop-acceptance.md) 只管 Windows 原生。[OS-102](../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md) 管 Aunix x64 非图形、Wayland 与 OS-100 的现场 H4。下文 W3 均包含 W3a 和 W3b，各按独立目标出结果。
 - 已归档 1394 的 `1394-r02` 仍有 Windows 待验。D0 的历史 175 例、D1 静态审计、1396 工具试跑都不自动覆盖新候选。X4 的两份计划算一个能力，UI-276 与 AGE 同号，查完整文件名和修订。
 - [本期设计](../design/83-spark-native-linux-and-arm64.md#delivery) 保留 Linux 实机、默认切换和恢复边界。S5c 和 D7 可先取 W1～W3 的分项数据，最终交付不能用成本表代替通过。
 
@@ -54,9 +56,9 @@ Windows x64 MSVC 主办。先在主检出核本案修订与在用树，在 `D:/a
 ### 5.2 建立预期全集
 
 1. 在 auto-lang、auto-ui、auto-os、auto-man 和实际受影响应用/发行仓分别核上次 Windows 签收提交与本期候选。无历史基点的仓从首次被采用版本调查。列变更提交、未关联计划的修复、依赖锁、gitlink、入口和配置。跨仓不可凭同名分支判定同一版本。未推送或无法取得的候选注明未收到。
-2. 将路线、Git 差异、在途及归档计划 §9（旧版查实际复审章节，含各仓 archive 或 archived 目录）、显式例外与历史已知失败取并集。先对本期 S/X/D 的 38 个单元逐项标覆盖或待立状态。含未来 10 项的检查在交付时追补，不用当前 33 个已立项数作最终分母。W1～W4 是验收流程，W4 自身不能递归等待，W 线自身若有产品改动仍纳入受影响集合。
+2. 将路线、Git 差异、在途及归档计划 §9（旧版查实际复审章节，含各仓 archive 或 archived 目录）、显式例外与历史已知失败取并集。先对本期 S/X/D/L 的 40 个单元逐项标覆盖或待立状态。含未来 10 项的检查在交付时追补，不用当前 35 个已立项数作最终分母。W1～W4 是验收流程，W4 自身不能递归等待，W 线自身若有产品改动仍纳入受影响集合。
 3. 定义来源键为 `里程碑/仓/完整计划文件名或变更提交/AC或接口/目标/检查名`。候选修订单列，换版不丢原记录。同一组一次执行支撑多项，结果按真实测试身份去重，责任按来源键保留。跨界样例按消费者拆开，例如 FFI 调用归 W2、使用它的桌面动作归 W3。复用给出引用，不重复计入执行量。
-   对同一入口另核 `spark_native`、`aunix_ssh`、`windows_native`、`aunix_wayland` 四列。W3a 和 W3b 必须各设目标键。前两列用于追溯，不能冲销后两列。只有 Windows 不适用时仍须检查是否存在来宾 GUI 义务。
+   保留 spark_native、aunix_ssh、windows_native、aunix_wayland 四列，另列执行位置、架构、图形协议和 CLI/ABI 检查键。OS-102 领取 x64 非图形与桌面两组，SSH 仅为传输或执行方式。UI-279 对应宿主嵌套协议，OS-103 是独立 ARM 来宾。查 L1、L2 的适用性和结论，纯实验无目标消费者写明依据。不得把来宾尝试失败直接当 x64 失败或要求 ARM64 正式发行。
 4. 给每行指定唯一 W 主验、接收人、受影响平台、预期、用例或动作、早验条件、失败负责人及回退入口。纯 Linux 项写出无 Windows 消费者的依据和审核人。不能因机器不可用、来源计划已归档、测试名消失或暂时没有人执行而标成不适用。
 
 ### 5.3 冻结、差额与修复
@@ -86,7 +88,7 @@ git rev-parse --verify "$Candidate^{commit}"
 git diff --name-status $Base $Candidate
 git log --oneline "$Base..$Candidate"
 git ls-tree -r --name-only $Candidate -- docs/plans
-git grep -n -E 'Windows 集中验收交接|1394-r02|1395-r01|UI-275-win-r01|UI-275-aunix-r01|W3b' $Candidate -- docs/plans
+git grep -n -E '里程碑双端交接|Windows 集中验收交接|1394-r02|1395-r01|UI-275-win-r01|UI-275-aunix-r01|W3b' $Candidate -- docs/plans
 ```
 
 grep 无结果时回查变更文件和归档记录。T-04 将冻结范围与实际报告分别投影为 UTF-8 CSV，至少含 `key,owner,candidate,status,evidence`。以下两项仅作结构预检，还要逐项核结果真实性、版本、已批准例外和缺失行。
@@ -107,7 +109,7 @@ Compare-Object @($expected.key) @($actual.key) -CaseSensitive
 | V-03 | 错件与重复 | 复制结果替代另一个来源、篡改目标或用原请求的旧 SHA，必须被拒。多来源共享一次真实测试可追溯 |
 | V-04 | 反例与未闭状态 | 零执行、缺回执、缺 GUI、未解释 SKIP、无依据排除及未关闭首败都不能得到通过 |
 | V-05 | 修复重验 | 在副本模拟首败、修复、重验串联，原始首败不消失。实际失败必须用真实采用提交复验 |
-| V-06 | 签收与回退 | W1、W2、W3a、W3b 各取一项复核。将来宾记录换成 SSH、Windows 或旧候选，删除 H4 或只交 H3，均不得通过 |
+| V-06 | 签收与回退 | W1、W2、W3a、W3b 各取一项复核。将来宾记录换成 SSH、Windows 或旧候选，漏掉 OS-102 V-09、以 L1/L2 代 x64、删除 H4 或只交 H3，均不得通过 |
 
 ## 7. 验收标准
 
@@ -116,7 +118,7 @@ Compare-Object @($expected.key) @($actual.key) -CaseSensitive
 | AC-01 | work | V-01 范围闭合，每项有依据、责任和明确目标，历史漏项已追到。 |
 | AC-02 | work | V-02、03 版本映射、差额和重复控制有效，执行量未虚增。 |
 | AC-03 | work | V-04、05 所有必验通过，未决为零，例外有审核与范围，首败可追。 |
-| AC-04 | work | V-06 W1、W2、W3a、W3b 及现场 H4 结论与最终版本对应，回退和 S5d 接收清单可验证。 |
+| AC-04 | work | V-06 W1、W2、W3a、W3b（含 V-09）及现场 H4 结论与最终版本对应，回退和 S5d 接收清单可验证。 |
 | AC-05 | review | 独立复审全部工作条件，核原件、覆盖、反控、失败与重放，排除同数换项、假通过及过期证据。 |
 | AC-06 | merge | 冻结采用版本的必要并集已验，结论和未覆盖边界已交 [S5d](../design/strategy/v06-m35-delivery-roadmap.md#later)，复核变更及回退依据，完成归档和本案清理。 |
 
@@ -127,7 +129,7 @@ Compare-Object @($expected.key) @($actual.key) -CaseSensitive
 - [ ] T-03 · work · 接 T-02。与各线确定冻结候选和新版本增量规则，登记依赖与回退。V-02，AC-02。
 - [ ] T-04 · work · 接 T-03。先在副本做去重、缺件和版本变异，分批汇入 W 线真实结果。V-02～04，AC-02、03。
 - [ ] T-05 · work · 接 T-04，逐个交办首败和未闭项，复核修复、旧正例及下游差额。无真实失败时仅用标明的反控证明程序有效。V-05，AC-03。
-- [ ] T-06 · work · 接 T-05 和 W1、W2、W3a、W3b 正式结果及 H4。核最终候选、排除、回退、计数和 S5d 交接，形成待审结论。V-06，AC-04。
+- [ ] T-06 · work · 接 T-05 和 W1、W2、W3a、W3b 正式结果及 OS-102 的 V-09、现场 H4。核最终候选、排除、回退、计数和 S5d 交接，形成待审结论。V-06，AC-04。
 - [ ] T-07 · review · 接所有 work 项。独立复核 AC-01～04、V-01～06，抽查一次真实原始结果和一项变异拒绝，核来源、遗漏、警告及规范影响。记录提交和结论。AC-05。
 - [ ] T-08 · merge · 接独立复审通过。核冻结后差额并重跑受影响项，写 §9、更新路线和归档链接，登记接收范围。按本仓守卫核本案材料与工作树清理，未闭项不得冒签。AC-06。
 
@@ -141,13 +143,15 @@ Compare-Object @($expected.key) @($actual.key) -CaseSensitive
 |---|---|---|
 | Lang-1394，`1394-r02`，采用 `6f30838737` | W1 核三组实际用例和重建身份 | Spark 已归档。旧 r01 不计，Windows 待验 |
 | Lang-1395，归档 `47dd36408`，采用 `fc36279d18` | W1 核可移植用例与 Windows 路径，W2 查原生消费 | Spark 已归档。按原案确认 `1395-r01` 是否有替代，Windows 待验 |
-| Lang-1385、1390、1391、1398 | W2 按实际采用版本核目标选择、缓存、原有 PE、Win64 与 FFI | 高风险样本可早验。现有原案结果先核能否复用 |
+| Lang-1385、1390、1391、1398 | W2 按实际采用版本核目标选择、缓存、原有 PE、Win64 与 FFI，OS-102 核 ELF 和 SysV | 高风险样本可早验。现有原案结果先核能否复用 |
 | UI-275，归档 `3a1eeb0d` | W3a 核 `52902e76` 和原生 100% 缺口。W3b 核来宾六窗，补物理鼠标及受影响差额 | 控件调用与物理指针分开，另核 UI-277 与 OS-101 |
 | Lang-1397、OS-100 | 1397 核双端独立制备。OS-100 核 H1～H3、OS-102 核 H4 | H3 仅表明候选就绪。缺 H4 不签发行采用，不重开已归档来源 |
 
 签收记录按候选列各仓 SHA、四项 W 的采用提交、来源键总数、必验/通过/排除/待验/受阻/失败、未闭差异、早验复用项、真实重跑范围、最后可用版本、恢复命令及审核结论。未到实际签收时不得预填通过。
 
 2026-12-19 · stage: new · PLAN-1401 r2 · 用户批准按操作环境拆分 W3。W4 同时收 W3a 和 W3b，分别结算 Windows 本机及 Aunix GUI。 此处只调整交付与验收范围，未新增实测结论。
+
+2026-12-19 · stage: new · PLAN-1401 r3 · outcome: pass · next: work / T-01。按用户批准的 M3.5 路线 r16 修订。本期总账接收两端。L1、L2 独立核适用性，不能抵扣 x64。 保留原状态、已验范围与历史记录。此处只评审计划，不计产品实测。
 
 ## 10. 待澄清事项
 

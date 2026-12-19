@@ -6,7 +6,7 @@
 
 ## M3.5 到 M7 · AAC 主开发机迁移
 
-按 [Design 59](../59-aac-native-bootstrap-and-compiler-subject.md#spark-first-aac)分三步，主开发机优先 Spark，按模块取得资格。Windows 对照继续由原负责人签收。
+按 [Design 59](../59-aac-native-bootstrap-and-compiler-subject.md#spark-first-aac)分三步，主开发机优先 Spark，按模块取得资格。普通增量在 Spark 闭环。Windows 对照和 Aunix AMD64 消费由[本期迁移案](v06-m4-m13-platforms.md#windows-acceptance)集中签收。
 
 1. [D3 · 1395](../../plans/archive/1395-m35-aac-portable-development.md) 已在 Spark 归档。`ace-aac`、`ace-aac-frontend`、`ace-aac-incremental` 共 54 例，含 Auto 标量 CST、错误恢复和持久会话校验。见[命令与限制](../../reports/plan-1395.md)。Windows 同版实跑待签，原生驱动、PE 和完整 Gen1 仍由 Windows 负责。
 2. [D4](v06-m35-delivery-roadmap.md#d4) 在 D3 交付边界清单、S3c 有真 ELF 后立项；接 S3d、相关 S4 能力补运行时、服务桥、CTE 和 Gen1 执行。保留各平台原生对照，明确回退条件。不能用 S3 Hello 替代编译器进程。
@@ -42,7 +42,7 @@ G-AAC 已于 2026-11-17 取得 985/T-A05 正式 M2A-08（95c7fbad8），AAC 下�
 
 用户最新裁定：**M2最终AV/AC/A2R公共能力一致；A2C完整对齐为增强项。** M2-A仍须完整AV/A2R语言/库及原required真实验证，AC至少有能承载AAC启动的真实多模块/类型与owned数据、泛型/Option/Result基本链、所需CTE/FFI、文本/分配/同步文件等基础。AC其余具名差额允许移M2-B：原行ID/输入/oracle/错误及资源义务、实际来源、B-owner/关闭条件必须保留，不能记PASS/NA或从分母删除。仅“原native不支持/旧profile外”不再是M2最终豁免。
 
-[1067](../../plans/archive/1067-ace-ac-native-async-and-task-parity.md)已交原生异步/Future/Task 基础；[1068](../../plans/1068-ace-m2b-three-backend-parity-and-aac-proof.md)收各实施任务的语言/库/FFI/领域交付证据和 AAC 阶段实证，执行最终三端验收。985/A不等待两包，985/B及最终986/987必须收三端完整闭合；A2C现有代码/用例/支持记录保留、缺完整对齐不阻M2。A2PY既有标准库义务与AV三provider、Linux1063延期规则不变。
+[1067](../../plans/archive/1067-ace-ac-native-async-and-task-parity.md)已交原生异步/Future/Task 基础；[1068](../../plans/archive/1068-ace-m2b-three-backend-parity-and-aac-proof.md)收各实施任务的语言/库/FFI/领域交付证据和 AAC 阶段实证，执行最终三端验收。985/A不等待两包，985/B及最终986/987必须收三端完整闭合；A2C现有代码/用例/支持记录保留、缺完整对齐不阻M2。A2PY既有标准库义务与AV三provider、Linux1063延期规则不变。
 
 AC 共享语义由 1046–1049 对应任务交付，MIR 和机器执行由 1050/1051 交付，启动库及工程分别由 1045/1056 与 1052 交付。修复计划负责重新交付失败项。详见[逐任务归属](../59-aac-native-bootstrap-and-compiler-subject.md#现有-ac-差额的实施归属)。
 
@@ -67,19 +67,19 @@ flowchart TD
 
 | 序 | Plan / 独立交付 | 最小实施前置/可以并行的工作 |
 |---|---|---|
-| 1 | [1044：基线、需求与阶段契约](../../plans/1044-aac-baseline-and-stage-contracts.md) | G-AAC；首包冻结CS/CL、schema、语法和资源合同；本轮只读审计已在Design59，不冒该包T完成 |
-| 2 | [1056：精确摘要与编译器codec](../../plans/1056-aac-exact-digests-and-compiler-codecs.md) | 1044；复用/补统一Auto库及wire协议支撑，不依赖AAC语义/服务，不反加M2-A门 |
-| 3 | [1045：hosted标准库与SDK](../../plans/1045-aac-hosted-stdlib-and-sdk.md) | 1044+1056；消费M2-A库/OS/FFI/SDK，不实现第二套标准库 |
+| 1 | [1044：基线、需求与阶段契约](../../plans/archive/1044-aac-baseline-and-stage-contracts.md) | G-AAC；首包冻结CS/CL、schema、语法和资源合同；本轮只读审计已在Design59，不冒该包T完成 |
+| 2 | [1056：精确摘要与编译器codec](../../plans/archive/1056-aac-exact-digests-and-compiler-codecs.md) | 1044；复用/补统一Auto库及wire协议支撑，不依赖AAC语义/服务，不反加M2-A门 |
+| 3 | [1045：hosted标准库与SDK](../../plans/archive/1045-aac-hosted-stdlib-and-sdk.md) | 1044+1056；消费M2-A库/OS/FFI/SDK，不实现第二套标准库 |
 | 3A | [1046：Auto语法、源码与模块](../../plans/archive/1046-aac-syntax-source-and-modules.md) | 1044+1045；第一批Auto主体，先独立语法/模块验收 |
-| 3B | [1051：native后端与CTE服务桥](../../plans/1051-aac-native-backend-and-cte-bridges.md) | 1044+1045；transport有限试验后冻结，不等完整前端/MIR才做服务边界 |
+| 3B | [1051：native后端与CTE服务桥](../../plans/archive/1051-aac-native-backend-and-cte-bridges.md) | 1044+1045；transport有限试验后冻结，不等完整前端/MIR才做服务边界 |
 | 4 | [1047：绑定、类型与受检HIR](../../plans/archive/1047-aac-binding-types-and-checked-hir.md) | 1046；接已冻结HIR/语义接口，不依Rustsolver运行 |
-| 4B | [1055：基础MIR与CT启动闭环](../../plans/1055-aac-early-typed-mir-and-ct-bootstrap.md) | 1047+1051；Auto受检基础闭包→Auto MIR/verify→真AV/native；不等1048/1049/1050 |
-| 5A | [1048：泛型、meta与CT编排](../../plans/1048-aac-generics-meta-and-cte.md) | 1047+1051+1055；完整算法/基础CT工厂真跑，advanced CT组合具名交1050/T-09和1053，不反import完整1050 |
-| 5B | [1049：控制、dynamic与资源语义](../../plans/1049-aac-control-dynamic-and-resource-semantics.md) | 1047+1048；高级语义私有准备可先，最终生成/资源组合取已交1048，不把它移出CL |
-| 5C | [1052：增量驱动、缓存与发布](../../plans/1052-aac-incremental-driver-and-artifacts.md) | 通用身份/事务可在1047后准备；最终依1048/1049/1050/1051/1056，必须有完整Auto MIR，不能漏lowering输入 |
-| 6 | [1050：共享Typed MIR的Auto lowering](../../plans/1050-aac-shared-typed-mir-lowering.md) | 1047+1048+1049+1051+1055；继承基础MIR扩完整面，并接1048工厂验证高阶CT/资源/领域组合 |
-| 7 | [1053：Gen1全语言闭环与主体核验](../../plans/1053-aac-gen1-full-language-parity.md) | 1044–1052与1055/1056全部必要结果；Gen0真编Gen1，完整CL与无Rust语义回落证据 |
-| 8 | [1054：Gen2/Gen3及独立认证](../../plans/1054-aac-generations-and-independent-certification.md) | 1053；同源代际、独立oracle、可搬迁包/依赖清单；不切M2产品默认 |
+| 4B | [1055：基础MIR与CT启动闭环](../../plans/archive/1055-aac-early-typed-mir-and-ct-bootstrap.md) | 1047+1051；Auto受检基础闭包→Auto MIR/verify→真AV/native；不等1048/1049/1050 |
+| 5A | [1048：泛型、meta与CT编排](../../plans/archive/1048-aac-generics-meta-and-cte.md) | 1047+1051+1055；完整算法/基础CT工厂真跑，advanced CT组合具名交1050/T-09和1053，不反import完整1050 |
+| 5B | [1049：控制、dynamic与资源语义](../../plans/archive/1049-aac-control-dynamic-and-resource-semantics.md) | 1047+1048；高级语义私有准备可先，最终生成/资源组合取已交1048，不把它移出CL |
+| 5C | [1052：增量驱动、缓存与发布](../../plans/archive/1052-aac-incremental-driver-and-artifacts.md) | 通用身份/事务可在1047后准备；最终依1048/1049/1050/1051/1056，必须有完整Auto MIR，不能漏lowering输入 |
+| 6 | [1050：共享Typed MIR的Auto lowering](../../plans/archive/1050-aac-shared-typed-mir-lowering.md) | 1047+1048+1049+1051+1055；继承基础MIR扩完整面，并接1048工厂验证高阶CT/资源/领域组合 |
+| 7 | [1053：Gen1全语言闭环与主体核验](../../plans/archive/1053-aac-gen1-full-language-parity.md) | 1044–1052与1055/1056全部必要结果；Gen0真编Gen1，完整CL与无Rust语义回落证据 |
+| 8 | [1054：Gen2/Gen3及独立认证](../../plans/archive/1054-aac-generations-and-independent-certification.md) | 1053；同源代际、独立oracle、可搬迁包/依赖清单；不切M2产品默认 |
 
 默认单执行者按 `1044→1056→1045→1046→1047→1051→1055→1048→1049→1050→1052→1053→1054` 推进。多人/会话执行才按3A/3B、5A/5B/5C拆写窗；本轮不启动额外agent、会话、worktree或试验。共享 grammar/HIR/IR/固定组/SDK文件由owner串行交接，私有目录才可自由并行。
 

@@ -8,6 +8,8 @@
 
 [AAC 排期](strategy/aac-delivery-roadmap.md#hosts)与 [Design 83](83-spark-native-linux-and-arm64.md#spark-first)共同生效。D3 先把可以独立反馈的开发任务迁到 Spark；D4 适配原生宿主；M7 按冻结范围完成认证。下文旧日期的 Windows 专用描述保留为历史实现和回归依据。
 
+普通 AAC 变更以 Spark 本地受影响组、真实消费者与可重建交接完成，不等 Aunix SSH 或 Windows 回签。首次宿主接管、Gen1 和固定点按实际代际与目标验收，受影响的 Windows 工具与 Aunix AMD64 运行分别交[本期两案](strategy/v06-m4-m13-platforms.md#windows-acceptance)。
+
 | 层次 | Spark ARM64 的交付 | Windows 与跨代对照 |
 |---|---|---|
 | D3，通用开发 | Auto 源、摘要与编解码、增量查询、冷暖恢复、前端可移植片段，先用真实 AV 及独立参考核。列明实现中 Gen0、Rust 参考与 Auto 各自承担什么 | 原始语料、错误阶段及稳定字段对齐。带 Windows 条件的测试须报排除，零发现不能算覆盖。PE 专属执行保留 |
@@ -28,7 +30,7 @@ G-AAC 已于 2026-11-17 取得 985/T-A05 正式 M2A-08（95c7fbad8），当时�
 
 用户最新裁定：**M2最终AV/AC/A2R公共能力一致；A2C完整对齐为增强项。** M2-A仍须完整AV/A2R语言/库及原required真实验证，AC至少有能承载AAC启动的真实多模块/类型与owned数据、泛型/Option/Result基本链、所需CTE/FFI、文本/分配/同步文件等基础。AC其余具名差额允许移M2-B：原行ID/输入/oracle/错误及资源义务、实际来源、B-owner/关闭条件必须保留，不能记PASS/NA或从分母删除。仅“原native不支持/旧profile外”不再是M2最终豁免。
 
-[1067](../plans/archive/1067-ace-ac-native-async-and-task-parity.md)补原生异步/Future/Task；[1068](../plans/1068-ace-m2b-three-backend-parity-and-aac-proof.md)收全部三端语言/库/FFI/领域差额，并以AAC实际模块持续实证。985/A不等待两包，985/B及最终986/987必须收三端完整闭合；A2C现有代码/用例/支持记录保留、缺完整对齐不阻M2。A2PY既有标准库义务与AV三provider、Linux1063延期规则不变。
+[1067](../plans/archive/1067-ace-ac-native-async-and-task-parity.md)补原生异步/Future/Task；[1068](../plans/archive/1068-ace-m2b-three-backend-parity-and-aac-proof.md)收全部三端语言/库/FFI/领域差额，并以AAC实际模块持续实证。985/A不等待两包，985/B及最终986/987必须收三端完整闭合；A2C现有代码/用例/支持记录保留、缺完整对齐不阻M2。A2PY既有标准库义务与AV三provider、Linux1063延期规则不变。
 
 AAC在A出口后、M2-B期间推进，以真实Auto编译器模块检验AC语言/库；某任务所需能力未交只阻该任务/切片，缺口回语言/库真实owner补齐。AAC未使用的语言/领域/异步特性仍补独立三端用例。完整Gen1→Gen2→Gen3自举签章保持独立，不强加为M2通过前置；其所暴露的M2三端能力缺口必须在M2最终前关闭。此规则优先于旧“AC所有义务必须A期全齐”“M2-B与AAC完全无能力交接”“原A2C全量同等硬门”等表述。
 
@@ -119,18 +121,18 @@ AAC计划同时承担两件不同的事：用Auto实现编译器主体；使该�
 
 | 现有 AC 差额 | 实施和正式证据来源 |
 |---|---|
-| 框架及原后延账 | [1044](../plans/1044-aac-baseline-and-stage-contracts.md) T-01 起固定正式 M2A-08、CS/CL、任务和逐行独立预期。 |
+| 框架及原后延账 | [1044](../plans/archive/1044-aac-baseline-and-stage-contracts.md) T-01 起固定正式 M2A-08、CS/CL、任务和逐行独立预期。 |
 | 语法、模块、共享声明、全局初值 | [1046](../plans/archive/1046-aac-syntax-source-and-modules.md) T-02/04；[1047](../plans/archive/1047-aac-binding-types-and-checked-hir.md) T-02/04/09 交共享绑定/HIR/标注签名；否则正确的 global storage 仍由 1051 验。 |
-| 泛型/spec/ext、CTE 和 required 标注 | [1048](../plans/1048-aac-generics-meta-and-cte.md) T-02/03/04/09 负责共享 query/实例化、meta 语义、CT 执行编排、生成与重绑定。1055 先交有界 LowerCt，1050 接高级 LowerCt，1051/967 和实际标注消费者各交执行证据。 |
-| ~T/?T/!T、动态/对象、闭包、控制和资源 | [1049](../plans/1049-aac-control-dynamic-and-resource-semantics.md) T-02/03/04/09 修共享语义与各类合法/非法组合。 |
-| 共享 HIR→MIR | [1050](../plans/1050-aac-shared-typed-mir-lowering.md) T-03/04/05/09 交 global/dynamic/object、调用/调度/控制流、资源清理、错误阶段和源位置，补现 AC 所经共享构建层并复跑同源机器程序。 |
-| MIR→现 AC 机器码、runtime、网络/FFI | [1051](../plans/1051-aac-native-backend-and-cte-bridges.md) T-03/04/05/09 交真正的 native lower、值/全局/对象、调度、平台与 ABI，复用 1067/967 等已交接面。补 owned-text、外部取消、ask/reply 和 platform+sched；设备和库的公共协议/实现归其原生产者。1051 用现 Gen0 MIR 先独立交机器服务，1050 不反卡 1051。 |
-| AAC 启动库、SDK、真实工程和配置 | [1045](../plans/1045-aac-hosted-stdlib-and-sdk.md) T-02–05/T-09 与 1056 交启动平台/库/SDK；[1052](../plans/1052-aac-incremental-driver-and-artifacts.md) T-02–05/T-09 交实际驱动、缓存、恢复和包闭包，按需接 982/B-CONFIG 正式配置。启动必需薄层在 1045 或实际先行库交，不能等 1051/1052。 |
-| AutoUI/AGE 的 AC 领域实现 | [1097](../plans/1097-ace-ac-autoui-w2-and-age-host.md) 独立交 AC 宿主、W2 和 AGE 的正式 AC 域证据，1074 用 W2 继续 A2R。 |
-| 联合验收 | [1068](../plans/1068-ace-m2b-three-backend-parity-and-aac-proof.md) 收上述生产方已交证据及其阶段 AAC 模块，最终三端按独立预期验证并交 985/B。1053 全 CL 与 1054 代际签章沿 AAC 路线独立完成。 |
+| 泛型/spec/ext、CTE 和 required 标注 | [1048](../plans/archive/1048-aac-generics-meta-and-cte.md) T-02/03/04/09 负责共享 query/实例化、meta 语义、CT 执行编排、生成与重绑定。1055 先交有界 LowerCt，1050 接高级 LowerCt，1051/967 和实际标注消费者各交执行证据。 |
+| ~T/?T/!T、动态/对象、闭包、控制和资源 | [1049](../plans/archive/1049-aac-control-dynamic-and-resource-semantics.md) T-02/03/04/09 修共享语义与各类合法/非法组合。 |
+| 共享 HIR→MIR | [1050](../plans/archive/1050-aac-shared-typed-mir-lowering.md) T-03/04/05/09 交 global/dynamic/object、调用/调度/控制流、资源清理、错误阶段和源位置，补现 AC 所经共享构建层并复跑同源机器程序。 |
+| MIR→现 AC 机器码、runtime、网络/FFI | [1051](../plans/archive/1051-aac-native-backend-and-cte-bridges.md) T-03/04/05/09 交真正的 native lower、值/全局/对象、调度、平台与 ABI，复用 1067/967 等已交接面。补 owned-text、外部取消、ask/reply 和 platform+sched；设备和库的公共协议/实现归其原生产者。1051 用现 Gen0 MIR 先独立交机器服务，1050 不反卡 1051。 |
+| AAC 启动库、SDK、真实工程和配置 | [1045](../plans/archive/1045-aac-hosted-stdlib-and-sdk.md) T-02–05/T-09 与 1056 交启动平台/库/SDK；[1052](../plans/archive/1052-aac-incremental-driver-and-artifacts.md) T-02–05/T-09 交实际驱动、缓存、恢复和包闭包，按需接 982/B-CONFIG 正式配置。启动必需薄层在 1045 或实际先行库交，不能等 1051/1052。 |
+| AutoUI/AGE 的 AC 领域实现 | [1097](../plans/archive/1097-ace-ac-autoui-w2-and-age-host.md) 独立交 AC 宿主、W2 和 AGE 的正式 AC 域证据，1074 用 W2 继续 A2R。 |
+| 联合验收 | [1068](../plans/archive/1068-ace-m2b-three-backend-parity-and-aac-proof.md) 收上述生产方已交证据及其阶段 AAC 模块，最终三端按独立预期验证并交 985/B。1053 全 CL 与 1054 代际签章沿 AAC 路线独立完成。 |
 
 2026-11-24 用户裁定：1046–1052 归档后，AAC 前端的 CL 生产面改由
-[1068](../plans/1068-ace-m2b-three-backend-parity-and-aac-proof.md) 直接承接
+[1068](../plans/archive/1068-ace-m2b-three-backend-parity-and-aac-proof.md) 直接承接
 （T-11..T-17 / AC-11..AC-17：parser 列表迭代、Str/char 原语与泛型构造、HIR builtin callee、
 MIR/ABC lowering、std 闭包与 `aac.pending-work/1` 面）；上表 1046–1052 行作为历史归属保留，
 生产证据改由 1068 提供；1053/1054 的 CL/代际签章仍沿 AAC 路线独立完成。
@@ -310,7 +312,7 @@ M7 重写时先确定谁拥有语义、谁执行计算、谁检查结果。M8 �
 
 ## 10. 1142 后续语言补齐与 1143 交接（2026-12-06）
 
-[PLAN-1252](../plans/1252-aac-cl-completeness.md) 承接 `D-1142-21` 和 `D-1142-23` 中经复验仍有可观察影响的实例化正确性问题。[1143 的复跑](../plans/1143-aac-cl-three-generation-certification.md) 在 Windows x64 MSVC 冻结 645 行，其中 624 条 required，208 PASS、17 FAIL、399 named gap。其余 21 条无配对 AV 检查。96 条效果与 72 条 FFI 是当时的首错分类。每次打通一层后按原 Case/check、源码/输入与 oracle 重新归因，保留原义务和失败记录。
+[PLAN-1252](../plans/archive/1252-aac-cl-completeness.md) 承接 `D-1142-21` 和 `D-1142-23` 中经复验仍有可观察影响的实例化正确性问题。[1143 的复跑](../plans/archive/1143-aac-cl-three-generation-certification.md) 在 Windows x64 MSVC 冻结 645 行，其中 624 条 required，208 PASS、17 FAIL、399 named gap。其余 21 条无配对 AV 检查。96 条效果与 72 条 FFI 是当时的首错分类。每次打通一层后按原 Case/check、源码/输入与 oracle 重新归因，保留原义务和失败记录。
 
 | 批次 | 实现边界与决策 | 可观察的检查 |
 |---|---|---|

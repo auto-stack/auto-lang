@@ -10,7 +10,7 @@
 
 [Design 83 · DGX Spark 与 ARM64 原生 Linux](83-spark-native-linux-and-arm64.md)定义构建宿主、输出目标和执行机，覆盖 AV、A2R、直接 AC、FFI、AutoUI 和应用交付。[M3.5 路线](strategy/v06-m35-delivery-roadmap.md)与 M3 并行。[X0 三机部署](83-spark-native-linux-and-arm64.md#transfer)与 [X1～X4](strategy/v06-m35-delivery-roadmap.md#cross)共同支持 Spark 到 x86-64 Aunix 的应用交付。[C 开发通道](../guides/m35-spark-execution.md#dev-tunnel)已完成命令行验证，正式交付保留 B 主 A 备。[第二批四案](strategy/v06-m35-delivery-roadmap.md#batch2)在 Spark 推进原生 AV 窗口、A2R 开发包与 AC 对象和启动。
 
-[Spark First 开发原则](83-spark-native-linux-and-arm64.md#spark-first)及 [M3.5 D0～D7](strategy/v06-m35-delivery-roadmap.md#d-route)规定主办机、跨机回归时机、平台例外及回退。另见 [AAC 宿主迁移](59-aac-native-bootstrap-and-compiler-subject.md#spark-first-aac)和 [AutoUI 开发分工](../../../auto-ui/docs/design/autoui/m3-linux-runtime-and-delivery.md#spark-first-ui)。
+[M3～M13 开发与双平台交付](83-spark-native-linux-and-arm64.md#windows-acceptance)规定普通案只在 Spark 实施、两端集中迁移与签收。[M3.5 D 线](strategy/v06-m35-delivery-roadmap.md#d-route)迁移工具，[L 线](strategy/v06-m35-delivery-roadmap.md#local-linux)验证 Weston 与 ARM64 KVM，[M4～M13](strategy/v06-m4-m13-platforms.md#windows-acceptance)按里程碑验收。
 
 [M4～M13 开发机与目标平台](strategy/v06-m4-m13-platforms.md)按[整体设计的平台范围](78-v06-aace-and-product-architecture.md#platform-scope)分列 ARM64 与两组 AMD64 责任。[现有计划核查](../v06-plan-impact-2026-12-19.md)标出可迁任务与保留条件。
 

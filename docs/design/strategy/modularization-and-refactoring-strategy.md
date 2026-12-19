@@ -2,7 +2,7 @@
 
 **联合 M5 与 AMP。** 在已有依赖清单中区分语义查询、编译期调度、执行与结果准入。用 [AGE 编译会话](../79-amp-unified-meta-programming.md#amp-m4-m6)核对宿主能否仅凭服务接口提交包、定位诊断并释放结果。编辑后迟到的旧结果不得覆盖当前版本。将仍依赖 Rust 私有类型的调用及替换方式交给 M6。
 
-**[M5 平台分工](v06-m4-m13-platforms.md#m5)**　Spark 主办共享拆分。每个模块标明“在何处运行工具、为哪个目标生成、在哪里载入”。用一个可独立构建的消费工程检查 ARM64 构建脚本与 AMD64 目标库分离，改变目标后旧库不能命中。Windows 单验 MSVC 与 DLL，Aunix 核实际 ELF 依赖。把可重建清单和错件反例交 M6、M8。
+**[M5 平台分工](v06-m4-m13-platforms.md#m5)**　Spark 主办共享拆分。每个模块标明“在何处运行工具、为哪个目标生成、在哪里载入”。用一个可独立构建的消费工程检查 ARM64 构建脚本与 AMD64 目标库分离，改变目标后旧库不能命中。普通案在 Spark 完成本机验证，M5-W 集中验 MSVC 与 DLL，M5-A 集中验实际 ELF 依赖。把可重建清单和错件反例交 M6、M8。
 
 > **2026-12-13 · v0.6 联合路线。** [联合 M5](../../roadmap-v0.6.md#joint-m4-m13)在既有拆仓成果上核语言主体、宿主、平台与工具的依赖。逐项登记源码、Cargo、生成工程、SDK 和缓存中的 RACE 耦合，交出可独立构建的服务边界和版本清单，供 M6 验双向调用、M8 做移除试验。本文拆仓阶段号保持原义。
 
@@ -43,10 +43,10 @@
 
 ## 2. 当前真正卡点与责任
 
-[989 r8](../../plans/989-split-refactor-joint-delivery-and-tag-readiness.md)仍drafting0/9。当前Windows活动合同为1006→989；1006只是草案，不能由编号推断生产前置已闭：
+[989 r8](../../plans/archive/989-split-refactor-joint-delivery-and-tag-readiness.md)仍drafting0/9。当前Windows活动合同为1006→989；1006只是草案，不能由编号推断生产前置已闭：
 
 - C-01：P1已由1003正式关闭，当前候选fresh/locked/移根/反控按身份有效性复用或定向验；不是新生产修复。
-- **C-02/P2：由[1006 r1](../../plans/1006-web-generated-member-independent-delivery-and-recovery.md)正式立约，仍OPEN、未实施/交付。** auto-web主责、auto-generation-core中立支撑、Man必要时薄CLI编排。Web SDK安装/服务生成/HTTP成功和chat links修复不代独立成员包移根；不默认交全部ACE983/978。1006交公开export-only、成员闭包/移根HTTP与状态、首版A/B失败恢复；本轮不实施。
+- **C-02/P2：由[1006 r1](../../plans/archive/1006-web-generated-member-independent-delivery-and-recovery.md)正式立约，仍OPEN、未实施/交付。** auto-web主责、auto-generation-core中立支撑、Man必要时薄CLI编排。Web SDK安装/服务生成/HTTP成功和chat links修复不代独立成员包移根；不默认交全部ACE983/978。1006交公开export-only、成员闭包/移根HTTP与状态、首版A/B失败恢复；本轮不实施。
 - C-03：OS068有限支持域已有任务/移根/故障证据，当前同源组合待核。Video按明确裁定移交auto-video owner（真实媒体扫描/流服务back实现并正式交付才关），不能说已实现、不能类推豁免别的产品。
 - C-04：SDK/Man/Web正式基础来源可消费，L1/L2及各实际形态/错源控制由989核；语言controls不冒外仓全绿。
 - **C-05：[四类恢复对象合同r1](../../plans/reports/split-refactor-recovery-objects.md)已核定。** 旧正式源/N选择规则、数据/备份/成功失败恢复oracle已有定义；实际新源/生产命令/schema待1006交接及989 T-01绑定，再冻结/执行真实替换恢复；配置full回退、冷启动、Todo冷重开均不自动关闭整个渠道。
@@ -85,9 +85,9 @@
 
 ## 2. 后继工作与顺序
 
-- UI036已archived10/10，037最终收据完成（头计数待owner对账）、B1+B2按canonical累计22；038研究已archived8/8。新增[045](../../../../auto-ui/docs/plans/045-media-demo-theme-migration.md)/[046](../../../../auto-ui/docs/plans/046-image-and-file-demo-theme-migration.md)/[047](../../../../auto-ui/docs/plans/047-specialized-workbench-demo-theme-migration.md)三教学B3合同，覆盖3+3+6，原阻点/支持条件不削减。
-- 新立[041](../../../../auto-ui/docs/plans/041-component-and-store-instance-ownership.md) drafting0/10，有限实例/共享/receiver/退出实施合同；[042](../../../../auto-ui/docs/plans/042-reload-schema-and-effect-readiness.md) drafting0/8，Reload/schema/effect有界研究。完整Feature/命令/Service留后继，不同时造万能架构。
-- 新立[语言930](../../plans/930-generated-delivery-regression-and-source-boundary-closure.md) drafting0/9，接036三原红V04×2/V05a及语言L1/L2；不回退910成员身份、不把测试绿当真实tool可发行。918已交付，后继真实source照规则审计。
+- UI036已archived10/10，037最终收据完成（头计数待owner对账）、B1+B2按canonical累计22；038研究已archived8/8。新增[045](../../../../auto-ui/docs/plans/archived/045-media-demo-theme-migration.md)/[046](../../../../auto-ui/docs/plans/archived/046-image-and-file-demo-theme-migration.md)/[047](../../../../auto-ui/docs/plans/archived/047-specialized-workbench-demo-theme-migration.md)三教学B3合同，覆盖3+3+6，原阻点/支持条件不削减。
+- 新立[041](../../../../auto-ui/docs/plans/archived/041-component-and-store-instance-ownership.md) drafting0/10，有限实例/共享/receiver/退出实施合同；[042](../../../../auto-ui/docs/plans/archived/042-reload-schema-and-effect-readiness.md) drafting0/8，Reload/schema/effect有界研究。完整Feature/命令/Service留后继，不同时造万能架构。
+- 新立[语言930](../../plans/archived/930-generated-delivery-regression-and-source-boundary-closure.md) drafting0/9，接036三原红V04×2/V05a及语言L1/L2；不回退910成员身份、不把测试绿当真实tool可发行。918已交付，后继真实source照规则审计。
 - 实际产品仍单独按OS Design03/055–061。056八产品源码已主题接入但正式OS pin/组合等054具名hold；教学结果不抵产品，源码落地不冒已部署。其他OS状态按唯一合同核。
 - 本轮六新合同均只规划，设计见[两仓接续](../../../../auto-ui/docs/design/autoui/instance-state-and-reload-stage-one.md)。041/042/930不当全部主题迁移统一前置，只有真正所需接口/共同根因的腿接正式结果；语法927及SG/ACE按原合同，不接管。
 
@@ -170,7 +170,7 @@ U888且U890后研究，接受迁移后的真实公开基面；可与UI014无交�
 
 语言结构包已由884有限交付：运行桥接、stdlib域装配、call_inner形状族与转译主管线职责收口，保872注册/名字/ID与生成结果。实际现状见language-sdk Spec与884归档收据，不再按旧“待立约”描述调度。禁止以873结论为由启动parser/vm/trans全面拆crate或新性能改造。
 
-UI/Man结构包已正式落为[auto-ui/014](../../../../auto-ui/docs/plans/014-ui-man-structure-closure.md)，默认Man CLI→Vue生成→Aura构建→renderer。复用cmd_*/import_policy/shared，现有生产职责/状态/资源/测试与外部消费均须闭合，不以文件变短计功。设计见[UI仓结构边界](../../../../auto-ui/docs/design/autoui/ui-man-structure-closure.md)：890拥有Web领域迁移，014只整理其调用装配；007拥有全部examples归位与新主题，014只读回归现有示例，不提前搬迁/主题化。源码观察线索在U890后重新冻结。
+UI/Man结构包已正式落为[auto-ui/014](../../../../auto-ui/docs/plans/archived/014-ui-man-structure-closure.md)，默认Man CLI→Vue生成→Aura构建→renderer。复用cmd_*/import_policy/shared，现有生产职责/状态/资源/测试与外部消费均须闭合，不以文件变短计功。设计见[UI仓结构边界](../../../../auto-ui/docs/design/autoui/ui-man-structure-closure.md)：890拥有Web领域迁移，014只整理其调用装配；007拥有全部examples归位与新主题，014只读回归现有示例，不提前搬迁/主题化。源码观察线索在U890后重新冻结。
 
 873建议A1（根包默认ui-iced调整）另作签核候选，不并入当前结构/迁移包。细拆crate仅按873具名触发条件重评，mtime实验不动现网；测试治理按887义务守恒与实测范围推进，不以873重开分层或清共享缓存。869把U871泛化绑定A2R call_inner的旧前置已按实际写面纠正：871退役AC native HIR→CLIF，不自动退役Auto→Rust。当前范围见[路线v18](../../plans/reports/v06-extraction-execution-roadmap.md)及[结构包范围](../../plans/reports/post-873-structural-work-packages-2026-10-29.md)。
 

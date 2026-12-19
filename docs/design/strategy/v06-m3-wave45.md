@@ -4,7 +4,7 @@
 
 **起点**　语言线 W1、W2、W3 分别归档 3、5、8 份。[W3 语言线](v06-m3-wave3-language.md)可直接交 A08。平台线 B06 在 [UI-261](../../../../auto-ui/docs/plans/261-m3-desktop-input-and-file-services.md) 执行。B07、D04、C02、C03 仍需责任仓提供同版结果。[八条产品记录](v06-m3-wave3.md#acceptance)保持原义。下表九案均为立项安排，实时阶段以主检出 Plan 的状态和 §9 为准。
 
-**与 [M3.5](v06-m35-delivery-roadmap.md#writers) 并行。** 1373、1370、1371、1372、1374、1375 已按原合同归档。新样本保留源、预期、端和平台，供 Spark 重放。1374 交生命周期控制。1375 已交可重建键，1376 已签 Windows 并归档。1377 保持 Windows → x86-64 Aunix，并交通用输入。1378 分机型对照，ARM64 未就绪的部分交 S3e。M3 的 A09 和 B10 不以 ARM64 完工为前置。
+**与 [M3.5](v06-m35-delivery-roadmap.md#writers) 并行。** 1373、1370、1371、1372、1374、1375 已按原合同归档。新样本保留源、预期、端和平台，供 Spark 重放。1374 交生命周期控制。1375 已交可重建键，1376 已签 Windows 并归档。1377、1378 已归档，保留原 Windows 制备、x86-64 Aunix 实测和分机型对照。ARM64 未就绪的部分交 S3e。M3 的 A09 和 B10 不以 ARM64 完工为前置。 普通新增工作在 Spark 独立验收，两端差额交[联合路线](v06-m3-delivery-roadmap.md) J01～J03，专属安装和真实桌面仍在目标机完成。
 
 <a id="start"></a>
 

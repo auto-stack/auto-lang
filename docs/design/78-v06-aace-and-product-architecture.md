@@ -24,6 +24,8 @@ v0.6 在 M1 统一引擎基础，M2 只签收 Windows 的 ACE/AGE 替换与产�
 
 M4 从 M3 共同语言矩阵取样，按后端、目标和实际消费者列出适用项。M5 固化宿主依赖和目标依赖。M6 按三种 ABI 核真实服务。M7 冻结自举宿主和输出目标两份清单，M8 再冻结安装与恢复清单。M9～M13 变更须核对这些清单里的受影响项。新增平台声明须有实际证据，缩小已有范围须经裁定。缺工具、缺窗口或缺后端分别记为未验，保留最后可用实现。
 
+**2026-12-19 · M3～M13 验证时机。** [Design 83](83-spark-native-linux-and-arm64.md#windows-acceptance)规定普通案在 Spark 独立交付。M3 沿用 J01～J03，M3.5 保留 W 线，M4 起每期只设 Windows 与 Aunix x64 两个迁移计划。冻结同一批源码，分别核宿主编译器、输出与产品。Spark 的嵌套 Wayland、ARM64 来宾、AMD64 交叉构建和真实 x64 COSMIC 各记实际观察。跨架构不比较二进制固定点，不用来宾试验替代发行实证。
+
 ### 已有证据及限度
 
 - [旧 AAVM/AA2R 复盘](../specs/aavm/design/series-429-434-retrospective.md)和 [Plan 532 结论](../specs/aavm/project.md)已验证 VM 移植、转译器自译及代际对照。继承测试方法与反例。新版执行器消费 Typed MIR/ABC，转译器消费 Checked HIR，旧架构、旧用例数和历史产物都不能替新版签收。

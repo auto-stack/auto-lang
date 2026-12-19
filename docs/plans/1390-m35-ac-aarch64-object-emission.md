@@ -5,7 +5,7 @@ feature_name: M3.5 S3b · AC Native AArch64 对象生成与重定位验证
 author: [Codex]
 created_at: 2026-12-18
 updated_at: 2026-12-19
-plan_revision: 2
+plan_revision: 3
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
@@ -18,7 +18,7 @@ total_steps: 7
 
 ## 0. 变更摘要
 
-**r2 · Windows 集中验收**　保留 1385 采用前置、Spark 对象验证和 Aunix 原 x86 回归，PE/COFF、Win64 ISA 和缓存检查归 W2。 按[交接模板](../guides/m35-spark-execution.md#w-handoff)在 §9 登记至 [W2 · 1400](1400-m35-windows-native-abi-acceptance.md)。本案复审核 Linux 实测、反控和登记完整性。普通 Windows 待验不阻塞本案合入归档，不得标成 Windows 通过。确认影响交付的回归先修复。
+**r3 · Spark 本地验收。** 核 1385 后保留原树，实测 AArch64 对象与目标缓存隔离。 x86 生成、结构和错件测试在本机保留，旧 ELF 实际运行交 [OS-102](../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md) V-09。无需逐案启动来宾。按[交接模板](../guides/m35-spark-execution.md#w-handoff)在 §9 登记至 [W2 · 1400](1400-m35-windows-native-abi-acceptance.md)。本案复审核 Linux 实测、反控和登记完整性。普通 Windows 待验不阻塞本案合入归档，不得标成 Windows 通过。确认影响交付的回归先修复。
 
 **主开发机为 DGX Spark（Linux AArch64）。** 承接 Windows 主办的 1385，交付同一份受检 Auto 源码的 AArch64 ELF64 可重定位对象。先验 ISA、符号、重定位和缓存命中，再交 1391 链接。此次只开放通过验证的对象生成能力。
 
@@ -32,7 +32,7 @@ total_steps: 7
 
 ## 3. 技术栈
 
-Rust、Cranelift 0.126.2（以采用锁为准）、target-lexicon、ELF64、readelf、可解码 AArch64 的 objdump。 在 Spark 原生检出实施和调试。Windows 只做适用的 Win64 控制、跨机协调与主检出簿记。Aunix 只验 x86-64 回归。禁止在 Windows 或 WSL 运行 Linux 专项。
+Rust、Cranelift 0.126.2（以采用锁为准）、target-lexicon、ELF64、readelf、可解码 AArch64 的 objdump。 在 Spark 原生检出实施和调试。Windows 只做适用的 Win64 控制、跨机协调与主检出簿记。OS-102 在集中窗口接 x86-64 回归。禁止在 Windows 或 WSL 运行 Linux 专项。
 
 ## 4. 需求分析与背景调查
 
@@ -86,7 +86,7 @@ Rust、Cranelift 0.126.2（以采用锁为准）、target-lexicon、ELF64、read
 | V-03 | 多函数和 Hello 实际对象 | ET_REL 183、跨单元引用与目标符号匹配，独立工具同意 | AC-02 |
 | V-04 | 错机型、错节或坏重定位、旧 COFF | 分别命中预期拒绝层，无假成功、无发布 | AC-02 |
 | V-05 | 同源 A/B/A、冷库、重开、载荷互换 | 目标分离，原件可恢复，错件受拒且可恢复良品 | AC-03 |
-| V-06 | 原 x86 ELF 对照、Win64 交接与 ARM 链接边界 | 核 x86 行为并交 W2 旧目标样本。未就绪时不偷跑 x86，不产生假 ELF。若 1391 已接入则按其能力复核 | AC-03 |
+| V-06 | 原 x86 ELF 对照、Win64 交接与 ARM 链接边界 | 本机核 x86 对象结构、隔离与既有拒绝。交 OS-102 运行清单和 W2 旧目标样本。未就绪时不偷跑 x86，不产生假 ELF。若 1391 已接入则按其能力复核 | AC-03 |
 
 ### 操作顺序
 
@@ -109,7 +109,7 @@ run_m35 headers readelf -hW -SW -sW -rW "$P/objects/caller.o"
 run_m35 disasm objdump -dr "$P/objects/caller.o"
 ```
 
-若本机 objdump 不支持对应架构，使用已安装且可核身份的等价工具。核发现数、非零真实执行、实际入口和错件拒绝原因。补跑 1385 同目标测试。涉及共享 ELF 准入时覆盖受影响的 AV 恢复路径。W2 在 Windows 集中核 `ace-native`、`case-ac-language-parity` 和适用的 `ace-av`，旧 x86 ELF 由 Aunix 复核。
+若本机 objdump 不支持对应架构，使用已安装且可核身份的等价工具。核发现数、非零真实执行、实际入口和错件拒绝原因。补跑 1385 同目标测试。涉及共享 ELF 准入时覆盖受影响的 AV 恢复路径。W2 在 Windows 集中核 `ace-native`、`case-ac-language-parity` 和适用的 `ace-av`，旧 x86 ELF 的执行结果由 OS-102 集中复核。
 
 按[指南 §2](../guides/m35-spark-execution.md#groups)核实际适用组。保持 ace-linux 的原 x86-64 边界。若需新增 Spark 固定组，先与当前驱动负责人对接并证明实际发现。 与 1380 性能计量及其他大编译错峰，不把完整压力套件加入每案。
 
@@ -119,7 +119,7 @@ run_m35 disasm objdump -dr "$P/objects/caller.o"
 |---|---|---|
 | AC-01 | work | V-01、V-02 证明受检源和指定 ISA 贯穿生产端，旧调用未退化。 |
 | AC-02 | work | V-03、V-04 真实对象、符号和重定位可独立检查，错件按层拒绝。 |
-| AC-03 | work | V-05、06 真实缓存恢复可追，Linux 旧入口有效，链接边界清楚，W2 清单齐全。 |
+| AC-03 | work | V-05、06 真实缓存恢复可追，旧对象与链接边界本机已核，W2 和 OS-102 复验清单齐全。 |
 | AC-04 | review | 复审独立解码一处调用与重定位，重跑错对象恢复，核没有从宿主偷选 ISA。 |
 | AC-05 | merge | 冻结后交可复建对象样本和能力说明，适用 Linux 消费者结果齐备，Windows 结果由 W2 独立签收。 |
 
@@ -131,7 +131,7 @@ run_m35 disasm objdump -dr "$P/objects/caller.o"
 - [ ] T-02 · work · 接 T-01 与 1385 交付。接通目标参数并注册专测，跑 V-01、V-02，核 AC-01。
 - [ ] T-03 · work · 接 T-02。核跨单元与控制台对象、独立反汇编及结构反例，跑 V-03、V-04、AC-02，先交 1391 接口。
 - [ ] T-04 · work · 接 T-03。接通目标缓存与恢复，验证 V-05 和错件重放，复查旧入口。
-- [ ] T-05 · work · 接 T-04。做 V-06 及固定组覆盖，登记 W2 的旧 COFF、错目标拒绝和冷暖缓存用例，核 AC-03，交 1391 采用版本和可复建样本。
+- [ ] T-05 · work · 接 T-04。做 V-06 及固定组覆盖，交 OS-102 旧 ELF、1040 对照与预期，登记 W2 的旧 COFF、错目标拒绝和冷暖缓存用例，核 AC-03，交 1391 采用版本和可复建样本。
 - [ ] T-06 · review · 接 T-01～T-05。独立核对 AC-01～AC-04、实际入口与消费者、负控、未验项、警告和 SD-01、SD-02，失败退回相应工作项，补 §9 记录。
 - [ ] T-07 · merge · 接 T-06，按 AC-05 在冻结版本核验证并集、主线身份与交接，沉淀规范，更新链接、归档并核两端材料和工作树守卫。本案编号为十的倍数。按本仓适用的批量台账查覆盖与到期条件，交主检出单实例错峰办理。Spark 定向验证不能冒充 Windows 全批。
 
@@ -147,6 +147,8 @@ run_m35 disasm objdump -dr "$P/objects/caller.o"
 **同步补记**　Windows 主线已合入 1385（原实现树 `81f8488cfb`，归档 `a424a82cb6`）。保留 Spark 实施树，按相应主线版本核目标、拒绝测试和缓存边界后再做 T-02。原 T-01 接手记录保留，不代表已经勾选。
 
 2026-12-19 · stage: new · PLAN-1390 r2 · outcome: pass · next: work（按 §8 首个未完成项继续）。用户批准集中验收。保留 1385 采用前置、Spark 对象验证和 Aunix 原 x86 回归，PE/COFF、Win64 ISA 和缓存检查归 W2。 此修订取代旧记录中等待普通 Windows 回执的条件，原有实测、首败和回执请求保留，不代勾任何步骤。合入前在此记录来源提交、影响面、检查名、目标、独立预期、回退及接收计划 [W2 · 1400](1400-m35-windows-native-abi-acceptance.md)。
+
+2026-12-19 · stage: new · PLAN-1390 r3 · outcome: pass · next: work / 原树 T-01 核输入后续做。按用户批准的 M3.5 路线 r16 修订。Spark 核对象、启动或缓存的本机义务。旧 x64 运行转 OS-102，W2 保留 Win64。旧回执仅在输入等价时复用。 保留原状态、已验范围与历史记录。此处只评审计划，不计产品实测。
 
 ## 10. 待澄清事项
 
