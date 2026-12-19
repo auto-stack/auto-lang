@@ -1,6 +1,8 @@
-## D-1398-01 · Spark 的 Small3 按值返回（OPEN，2026-12-20，S4b / FFI-4A.2）
+## D-1398-01 · Spark 的 Small3 按值返回（CLOSED，2026-12-20，S4b / FFI-4A.2）
 
 [1398 归档](archive/1398-m35-linux-ffi-scalar-provider.md) 的基面 6fa63e219 与落地候选同红。Linux AArch64 上运行 `cargo test --locked -p ace-av-core --lib ffi_2a_repr_c_struct_and_enum_dynamic_dispatch_and_boundaries`，三字节结构体期望 [11,22,33]，实际 [0,0,0]。旧路径按 Win64 使用间接传参和隐藏结果指针。新 AAPCS64 provider 在准入时只接同步标量。S4b 按目标核对聚合参数及返回，以原例和同原型 C/Rust 实际调用通过为关闭条件。
+
+[1403 回归](../reports/plan-1403.md) 在 0bedbfe0d 原样复现。156a1e35e 依目标分类，Spark 原例、受检 Auto 源及表调用两库、C↔Rust 独立消费者均返回 [11,22,33]。本条按 ARM64 实测关闭。OS-102 和 W2 的实机验收仍各自独立。
 
 ## D-1368-01 — `avrs_l1_full.case.ad` 与 `avrs_stdlib_1114.rs` 对 `clock_ms_lo` 低 32 位时间戳假设有符号正值（CLOSED，2026-12-17，PLAN-1373）
 

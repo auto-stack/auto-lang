@@ -140,7 +140,7 @@ flowchart LR
 | 阶段 | 优先级 | 编号 | 目标与技术路线 | 触发条件 |
 |---|---|---|---|---|
 | **Phase 4A：跨平台 ABI 与 Trampoline 完备化** | P1 | `FFI-4A.1` | [1398 · AV 动态标量与浮点](../../specs/auto-abi/linux-dynamic-scalar-provider.md) 已交 AAPCS64 实测和 SysV AMD64 制备。C 与 Rust 受检调用及两种独立消费者分开验证 | GNU x64 运行待 OS-102 V-09，Win64 DLL 待 W2，macOS 另排 |
-| | P1 | `FFI-4A.2` | **跨平台结构体按值 ABI**：在 `foreign-contract` / `av-core` / `native` 中抽象目标 ABI 结构分类器，解除 `win64_is_register_sized` 单一规则，支持 SysV AMD64（`<=16B` eightbyte 分类至 `RAX/RDX/XMM0/XMM1`）与 AAPCS64（HFA / 16B）。 | 启动非 Windows `#[repr(C)]` FFI 验证时 |
+| | P1 | `FFI-4A.2` | [1403 · 结构体按值调用](../../specs/auto-abi/linux-aggregate.md) 已交 AAPCS64 受检调用、HFA、直接及间接返回和独立 C↔Rust 对照。SysV AMD64 按八字节分组，已核 AV 分配、Native 对象和交叉制备 | GNU x64 实机待 OS-102 V-09，Win64 回归待 W2，未扩 ARM64 静态运行时 |
 | | P1 | `FFI-4A.3` | **非 Windows 回调 Trampoline 与 POSIX 异步端口**：为 `av-core::callback_bridge` 补齐 SysV AMD64 与 AArch64 机器码 trampoline（并放宽无 userdata 回调 64 槽静态上限）；为 `collections-runtime` 补齐非 Windows POSIX (`pthread_mutex`/`pthread_cond` + `CLOCK_MONOTONIC`) `ace_async_port_wait` 实现。 | 非 Windows `FFI-3A/3B` 门禁开启时 |
 | **Phase 4B：四后端完全齐平与异步调度融合** | P2 | `FFI-4B.1` | **`A2R` / `A2C` 通用闭包回调（`GeneralCallback`）**：在 `a2x-rust` 与 `a2x-c` 补齐 `ResKind::GeneralCallback`（同步栈闭包与跨线程可存储 lease 桥接），不再直接拒收。 | `A2R`/`A2C` 消费含回调的第三方 C/Rust 库时 |
 | | P2 | `FFI-4B.2` | **`A2R` / `A2C` RAII 句柄与结构化 `Result`/`Option`**：为 `A2R`/`A2C` 的 `TypedHandle` 生成真实作用域析构包装（Rust RAII `Drop` wrapper / C scoped cleanup），并将 `StructuredReturn::{ResultI32, Option}` 映射为可捕获 `Result<T, i32>` / `Option<T>` 变体，取代 `AutoTrap::Foreign` / `ace_foreign_fail` (`exit(70)`)。 | `A2R`/`A2C` 作为生产发布后端承载外部资源管理时 |
