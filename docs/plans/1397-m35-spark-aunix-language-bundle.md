@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-test-case/ace-linux-suite.md, docs/
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case, auto-av, auto-ac, auto-a2r, auto-abi, stdlib]
-current_step: 2
+current_step: 5
 total_steps: 12
 ---
 
@@ -236,9 +236,9 @@ done
 
 - [x] T-01 · work · W 原 1377 Agent，独立启动。按 §5.2、6.1 从 1375、1377、SpecCase 和源码重建独立输入与成本口径，交 H1，记录无法复原项及依据。V-01，AC-01。
 - [x] T-02 · work · S，独立启动。按 §5.3、6.2 检查共同基面、X1、两个 target、两个 linker、磁盘和 Aunix 代际。用只在材料区的微型探针分别验证 ARM 宿主执行、x86 musl 静态与 GNU 动态装载，报告 x86 ISA 和 provider 缺口。V-02，AC-02。
-- [ ] T-03 · work · S 接 T-02。改 `scripts/prepare_ace_linux.py` 的宿主适配并补 `scripts/tests/test_spark_ace_linux.py`。先打通 /2、实际 Hello 和错误工具早拒，W 核原命令。V-02～04，AC-02、03。
-- [ ] T-04 · work · S 接 T-01、03。实现 §5.2 生成器、§5.4 的 /3、/4 与 provider 适配。核项目/诊断、库身份、GNU worker 和静态归档。W 复查五例与分批。V-01、03～07，AC-01～04。
-- [ ] T-05 · work · S 主办，W 接收。接 T-04，冻结候选与输入，完成 H2。双端制备 pilot，按 §6.3 在 Aunix 运行两份，验错件与缺件拒绝，确定批量窗口。V-02～04，AC-02、03。
+- [x] T-03 · work · S 接 T-02。改 `scripts/prepare_ace_linux.py` 的宿主适配并补 `scripts/tests/test_spark_ace_linux.py`。先打通 /2、实际 Hello 和错误工具早拒，W 核原命令。V-02～04，AC-02、03。
+- [x] T-04 · work · S 接 T-01、03。实现 §5.2 生成器、§5.4 的 /3、/4 与 provider 适配。核项目/诊断、库身份、GNU worker 和静态归档。W 复查五例与分批。V-01、03～07，AC-01～04。
+- [x] T-05 · work · S 主办，W 接收。接 T-04，冻结候选与输入，完成 H2。双端制备 pilot，按 §6.3 在 Aunix 运行两份，验错件与缺件拒绝，确定批量窗口。V-02～04，AC-02、03。
 - [ ] T-06 · work · W 接 T-05。以同一提交和原 Windows 命令制备 12 批 /3 与独立 /4，向 S 逐批交 H3 和成本。只在 Windows 制备，目标执行归 T-08。V-05～09，AC-04～06。
 - [ ] T-07 · work · S 接 T-05，与 T-06 并行。独立生成同批完整候选、复核 manifest 和产物身份，交 H3。不得复制 W 的编译产物。V-05～09，AC-04～06。
 - [ ] T-08 · work · S 按 T-06、07 每对已到候选执行。依 §5.5、6.3 在 Aunix 逐批验收，记录两侧完整结果、GNU provider、公共阶段、负控与失败恢复，回传 H4。V-03～09，AC-03～06。
@@ -332,6 +332,16 @@ base03、pilot03、stdlib03 分别 17、28、26 条命令均为 0。pilot 六格
 **stage: work · outcome: blocked · next: H2。** 首次自动审批拒绝由 Windows 向 Spark 发送未公开 Git 增量和计划文件，原动作未重试。两端后来已有共同基面，已用本地引用消除该次发件的需要。已询问本案三机私有材料交接授权，尚待答复。W 尚未接收本案实施提交，S 本地封包不代表 W 收件。下一步核准范围内由 W 接收 freeze03，验包、同版重建并在 W 执行 ace-native、ace-av，S 主持 Aunix 双包实跑。只有架构探针和解释器环境已在 Aunix 核实，尚未在那里执行本案的实际 Hello、REPL、集成、语言、标准库或回退。T-03/04 制备代码已提交，缺目标实跑与同版验收，暂不勾选。未进入 T-06/07 全批和 T-11/12，不作推荐切换，不清在途材料和验证树。
 
 **2026-12-19 · H2 前外部验包演练。** 复核 W 仍未取得 619b02003，S 的工作树、freeze03.bundle 和两份输入摘要未变，Aunix 仍是同一系统代际，本案来宾目录仅 probe01。S 在材料区 `spark/admission03` 以 `python3 -I -B precheck.py <绝对包路径> <revision> <2|3|4> <manifest SHA> <suite SHA> <lock SHA> <ld SHA> <W|S>` 只做数据检查，不加载包内模块。预检脚本 SHA-256 `3eabed554178c4e493cade6ff5b7ea473b240be00a99911f25d9b257b8a60ace`。四份包按上表复算 109 个文件一致。base03、providers03、stdlib03、pilot03 分别用时 0.234217、0.405255、0.252563、0.310134s。错提交、错清单摘要、错 suite 摘要、多出未声明文件、截短 suite、截短 hello-ac.elf、截短 av-worker 七次均 exit 2，用时分别 0.027803、0.015595、0.016812、0.103113、0.100743、0.256976、0.237925s。恢复副本与复核正本均 exit 0，用时 0.281158、0.295678s。run.jsonl SHA-256 `0a9a7a2e462371ee368855824f5d2a43f96cf4e7c7b577e0ccedbfe6476c2bb6`。此为 S 单机控制，不计 Aunix 正式接收、业务实跑或 W 回退。未重试被拒绝的私有文件传输。
+
+### 2026-12-19 · work · H2 双签，开始 H3 / H4
+
+用户授权三机既有 SSH/SCP 做本案交接，随后明确授权 §5.5 分批回收及 T-12 清理。前述传输阻塞解除。1389 收尾后无在途 B/A owner profile，W 沿用 1377 直达，S 用 C 的 `ssh aunix`。没有改账户、服务、转发或宣称正式 X0 切换。S → W 增量 Git bundle SHA-256 `a5d5086eb972c3965e826577470232d942e398d77691122211d6ec35400eaf90`，验前置与唯一 ref 后 detached 于 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f`。W 同版独立导出，输入文件 2999092 B，SHA 和 input_id 与上节一致。stdlib SHA-256 `e66358ac70f935c669dcf12abb9b85f4df9662b24054dad55628cd49b28d6d85`。check_w 0.493s 核 821 例、2174 格、115 SKIP、89 组有兄弟文件、67 历史格、12 批，8 项变异均拦截。
+
+W 原入口 pilot 28 命令 111.609s，清单 `e2fdef595a229554baa32adc66fac2cb01cc6ad51d3ac44e33eca38bcb719933`。base 17 命令 61.402s，清单 `efe51d93e9db40e8168c7f0d9d48d80b3da2376c4b1d7ed5ed483e2b0d5bd34d`。pilot/base 投递 W 12.869/7.021s，S 15.35/9.79s。Aunix 代际 `/nix/store/rig5byqhf47sgywip89qxqxb13adjyc5-nixos-system-nixos-26.05.19800101.dirty`。两端 /2 与 pilot 分别实跑 Hello 4、REPL 2、discover 11、tests 11 与 REPL 2，pilot 另跑 6 格，含 14/42。S /2 首轮 umask 077，elf02、05 期望 0640 实际 0600，9/11 及 REPL 2 通过。保留 r1，同包恢复常规 0022 后仅重放 tests，11/11 与 REPL 2 通过。W 复核 base-tests 和 pilot-language 报告 SHA-256 分别为 `994cf30d61ba76b7dfc87795c0fe333bb51d049a4a218e0541b371c964255a6e`、`a024815b335a958c264c570b8e095245a3a035bf9f463cc6e74a1cb45a569732`，双方 pilot 观察摘要 `6c7adea1263c85b94ff5144e4b668a9e3f8ca8782956d733550cc1f761cb1244`。
+
+V-03/04/05/09 真包隔离反控 `vm_pilot.py --phase pilot --run-id 01` 17.506s，summary SHA-256 `19166f2080febdb4428a77ddf577d80914e3765d77d8d3c27e220df774234ef6`。/2 误请求语言、错 SHA/revision/target、二进制及兄弟篡改、重复与缺行均 exit 2。1078 错期望 exit 1，恰好一格 FAIL。截断、坏摘要和发布中断后保旧，S → W → S 各次 Hello 4 与含多文件的 pilot 6 通过。W 对真实 pilot 做 V-08，21 项单变异均拒绝，报告 `494b7ce60d62b2d06c858070a38c0f1f6ee3d2934656f32c99d213e1817c0ba7`。
+
+首批对账发现 AC 内存读数随进程变化，另有 /4 AC 两格真实运行时跟踪，旧离线比较器报告差异。保留原始流，需复核采样约束和业务字段，暂未签全量。首次带回收的投递命令审批拒绝，分离投递与回收，获明确授权后才启用独立回收。每批先核制备方正本全件哈希、来宾清单、归档内五阶段成功及无残留，再核本机所有权、链接与活动进程，只回收已验语言副本。
 
 ## 10. 待澄清事项
 
