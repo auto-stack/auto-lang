@@ -92,11 +92,11 @@ UTF-8 document with final LF has SHA-256
 Review source or expectation changes before accepting a new digest.
 
 Use the [two-host preparation instructions](../../../guides/m35-spark-execution.md#s4d)
-with `--stdlib-spec` alone. Both independently prepared /4 bundles at `619b02003a` ran on
-the same Aunix x86-64 generation. Each passed 17/17, including failed replacement with the
-old file preserved, a subsequent successful replacement, and four real HTTP GETs. The
-offline comparison verifies individual outcomes and peer observations. The /4 run adds
-no language-stage or ARM64 execution coverage.
+with `--stdlib-spec` as the only selector. Run both independently prepared /4 bundles on
+the same Aunix x86-64 generation. Verify all 17 cells, including a failed replacement with
+the old file preserved, a subsequent successful replacement, and four real HTTP GETs.
+The offline comparison verifies individual outcomes and peer observations. The /4 run
+adds no language-stage or ARM64 execution coverage.
 
 ---
 
