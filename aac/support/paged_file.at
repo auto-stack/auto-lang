@@ -1,23 +1,40 @@
 // Chunked file IO for paged element stores (PLAN-1054 T-10).
 //
 // Kept apart from paged.at on purpose: these two functions need the host
-// platform calls (std.sysplat_win / std.syscommon), which the AV assembly
+// platform calls (std.sysplat_win or std.sysplat_lnx), which the AV assembly
 // lane does not carry, while every converted module imports the pure store.
 // Only the native stage drivers import this module.
 use app.paged.paged_append_range
 use app.paged.paged_get
 use app.paged.paged_len
-use std.sysplat_win.OPEN_CREATE
-use std.sysplat_win.OPEN_READ
-use std.sysplat_win.buf_alloc
-use std.sysplat_win.buf_free
-use std.sysplat_win.pf_close
-use std.sysplat_win.pf_open
-use std.sysplat_win.OPEN_TRUNCATE
-use std.sysplat_win.OPEN_WRITE
-use std.sysplat_win.pf_flush
-use std.sysplat_win.pf_write_some
-use std.sysplat_win.pf_read_some
+#in sys is current {
+    Windows -> {
+        use std.sysplat_win.OPEN_CREATE
+        use std.sysplat_win.OPEN_READ
+        use std.sysplat_win.buf_alloc
+        use std.sysplat_win.buf_free
+        use std.sysplat_win.pf_close
+        use std.sysplat_win.pf_open
+        use std.sysplat_win.OPEN_TRUNCATE
+        use std.sysplat_win.OPEN_WRITE
+        use std.sysplat_win.pf_flush
+        use std.sysplat_win.pf_write_some
+        use std.sysplat_win.pf_read_some
+    }
+    Linux -> {
+        use std.sysplat_lnx.OPEN_CREATE
+        use std.sysplat_lnx.OPEN_READ
+        use std.sysplat_lnx.buf_alloc
+        use std.sysplat_lnx.buf_free
+        use std.sysplat_lnx.pf_close
+        use std.sysplat_lnx.pf_open
+        use std.sysplat_lnx.OPEN_TRUNCATE
+        use std.sysplat_lnx.OPEN_WRITE
+        use std.sysplat_lnx.pf_flush
+        use std.sysplat_lnx.pf_write_some
+        use std.sysplat_lnx.pf_read_some
+    }
+}
 use std.syscommon.read_region_bytes
 
 /// Chunked file load into a paged store: the flat std.file.read_bytes

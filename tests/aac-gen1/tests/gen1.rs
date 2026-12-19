@@ -24,6 +24,10 @@ use ace_aac_gen1_conformance::{
     prepared_gen1, prepared_worker, run_compile_case, run_gen1_boot, scratch, DRIVER_MANIFEST,
     GEN1_EXE,
 };
+#[cfg_attr(
+    all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"),
+    ignore = "requires the Windows PE boot image, runtime or provider"
+)]
 #[test]
 fn gen1_boot_native_matches_independent_reference() {
     let started = Instant::now();
@@ -46,6 +50,10 @@ fn gen1_boot_native_matches_independent_reference() {
     );
 }
 
+#[cfg_attr(
+    all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"),
+    ignore = "requires the Windows PE boot image, runtime or provider"
+)]
 #[test]
 fn gen1_exe_is_a_pe_with_manifest_identity() {
     let started = Instant::now();
@@ -149,6 +157,10 @@ fn gen1_compile_entry_runs_pipeline_and_reports_stages() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[cfg_attr(
+    all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"),
+    ignore = "requires the Windows PE boot image, runtime or provider"
+)]
 #[test]
 fn gen1_end_to_end_source_to_real_pe_exit() {
     let started = Instant::now();
@@ -208,7 +220,10 @@ fn gen1_end_to_end_source_to_real_pe_exit() {
             module.owner.module.clone()
         },
         mir_schema: expected_schema.to_string(),
-        options: ace_aac_bridge::Options { remaining_ms: 7000, ..Default::default() },
+        options: ace_aac_bridge::Options {
+            remaining_ms: 7000,
+            ..Default::default()
+        },
         capabilities: module.capabilities.clone(),
         external_provider: None,
         globals: module
@@ -350,7 +365,10 @@ fn gen1_chain_exit(
             module.owner.module.clone()
         },
         mir_schema: expected_schema.to_string(),
-        options: ace_aac_bridge::Options { remaining_ms: 7000, ..Default::default() },
+        options: ace_aac_bridge::Options {
+            remaining_ms: 7000,
+            ..Default::default()
+        },
         capabilities: module.capabilities.clone(),
         external_provider: None,
         globals: module
@@ -423,6 +441,10 @@ fn gen1_chain_exit(
     }
 }
 
+#[cfg_attr(
+    all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"),
+    ignore = "requires the Windows PE boot image, runtime or provider"
+)]
 #[test]
 fn gen1_corpus_sweep_ac_native_probes() {
     let started = Instant::now();
@@ -599,8 +621,7 @@ fn gen1_corpus_sweep_ac_native_probes() {
     //   and execute to real PE). Re-add here if it ever regresses to a refusal.
     let expected_blocked: Vec<String> = Vec::new();
     assert_eq!(
-        blocked_ids,
-        expected_blocked,
+        blocked_ids, expected_blocked,
         "new blocked corpus probes must be named in PLAN-1053 before they may stay blocked"
     );
     assert!(
@@ -667,6 +688,10 @@ fn run_compile_flagged(
 /// shape (entry order, traversal, duplicate source) and a wrong observation
 /// face are named `gen1.request` failures — never a run, never a silent
 /// default.
+#[cfg_attr(
+    all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"),
+    ignore = "Spark linker integration, run explicitly"
+)]
 #[test]
 fn gen1_worker_request_admission_refuses_wrong_invocations() {
     use std::io::Write;
@@ -854,7 +879,10 @@ fn gen1_worker_identity_pin_refuses_tampering() {
         ace_aac_gen1_conformance::COMPILE_EXE,
         ace_aac_gen1_conformance::GEN1_EXE,
     ] {
-        std::fs::copy(root.join(name), tampered.join(name)).expect("copy tool");
+        // The Spark compile-only package does not contain a PE boot image.
+        if name != GEN1_EXE || !ace_aac_gen1_conformance::SPARK {
+            std::fs::copy(root.join(name), tampered.join(name)).expect("copy tool");
+        }
     }
     std::fs::copy(
         root.join("driver.manifest"),
@@ -906,6 +934,10 @@ fn prepared_worker_at(root: &std::path::Path) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg_attr(
+    all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"),
+    ignore = "requires the Windows PE boot image, runtime or provider"
+)]
 #[test]
 fn gen1_exe_imports_only_the_declared_runtime_surface() {
     let started = Instant::now();
@@ -928,6 +960,10 @@ fn gen1_exe_imports_only_the_declared_runtime_surface() {
     );
 }
 
+#[cfg_attr(
+    all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"),
+    ignore = "requires the Windows PE boot image, runtime or provider"
+)]
 #[test]
 fn gen1_stale_preparation_is_refused() {
     let started = Instant::now();
@@ -964,6 +1000,10 @@ fn gen1_stale_preparation_is_refused() {
     );
 }
 
+#[cfg_attr(
+    all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"),
+    ignore = "requires the Windows PE boot image, runtime or provider"
+)]
 #[test]
 fn gen1_relocated_package_runs_and_refuses_missing_helper() {
     use auto_tool_execution::{
@@ -1106,6 +1146,10 @@ fn events_of<'a>(
 /// A module list cell overwritten in the program: the old list is disowned
 /// for the `replaced` reason and freed exactly once while the program still
 /// runs, before the module's own cleanup, and the new list stays readable.
+#[cfg_attr(
+    all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"),
+    ignore = "requires the Windows PE boot image, runtime or provider"
+)]
 #[test]
 fn gen1_lifecycle_releases_a_replaced_cell_value_exactly_once() {
     let response = lifecycle_run(
@@ -1118,7 +1162,9 @@ fn gen1_lifecycle_releases_a_replaced_cell_value_exactly_once() {
     let lifecycle = &response["outcome"]["evidence"]["lifecycle"];
     assert_eq!(lifecycle["observable"], true, "{lifecycle}");
     // Two lists exist: the initializer's and the replacement, in that order.
-    let all = lifecycle["events"].as_array().expect("decoded lifecycle events");
+    let all = lifecycle["events"]
+        .as_array()
+        .expect("decoded lifecycle events");
     let created: Vec<u64> = all
         .iter()
         .filter(|event| event["act"] == "own" && event["via"] == "created")
@@ -1155,12 +1201,25 @@ fn gen1_lifecycle_releases_a_replaced_cell_value_exactly_once() {
             && event["frame"] == 1
             && event["slot"] == 0
     }));
-    let frees = |id: u64| events.iter().filter(|e| e["act"] == "free" && e["id"] == id).count();
-    assert_eq!((frees(created[0]), frees(created[1])), (1, 1), "{lifecycle}");
+    let frees = |id: u64| {
+        events
+            .iter()
+            .filter(|e| e["act"] == "free" && e["id"] == id)
+            .count()
+    };
+    assert_eq!(
+        (frees(created[0]), frees(created[1])),
+        (1, 1),
+        "{lifecycle}"
+    );
 }
 
 /// A failed initializer that already allocated: the list is reclaimed once,
 /// nothing stays live and nothing is freed twice.
+#[cfg_attr(
+    all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"),
+    ignore = "requires the Windows PE boot image, runtime or provider"
+)]
 #[test]
 fn gen1_lifecycle_reclaims_what_a_failed_initializer_allocated() {
     for (tag, failure, trap) in [
@@ -1185,6 +1244,10 @@ fn gen1_lifecycle_reclaims_what_a_failed_initializer_allocated() {
 
 /// Without the face nothing changes: no event channel, the program's console
 /// bytes stay clean.
+#[cfg_attr(
+    all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"),
+    ignore = "requires the Windows PE boot image, runtime or provider"
+)]
 #[test]
 fn gen1_lifecycle_is_observed_only_when_requested() {
     let response = lifecycle_run(
@@ -1194,11 +1257,19 @@ fn gen1_lifecycle_is_observed_only_when_requested() {
     );
     let outcome = &response["outcome"];
     assert_eq!(outcome["code"], 42, "{outcome}");
-    assert_eq!(outcome["stderr"].as_array().map(Vec::len), Some(0), "{outcome}");
+    assert_eq!(
+        outcome["stderr"].as_array().map(Vec::len),
+        Some(0),
+        "{outcome}"
+    );
     assert!(outcome.get("lifecycle").is_none(), "{outcome}");
     assert!(outcome["evidence"].get("lifecycle").is_none(), "{outcome}");
 }
 
+#[cfg_attr(
+    all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"),
+    ignore = "requires the Windows PE boot image, runtime or provider"
+)]
 #[test]
 fn plan1252_t06_foreign_providers_and_controls() {
     use auto_tool_execution::{
@@ -1209,41 +1280,51 @@ fn plan1252_t06_foreign_providers_and_controls() {
     let prep_dir = worker.parent().expect("prep dir").to_path_buf();
     let prov_root = std::env::var("ACE_AV_PROVIDER_ROOT").expect("ACE_AV_PROVIDER_ROOT");
 
-    let run_case = |tag: &str, src: &str, caps: &[&str], foreign: serde_json::Value| -> serde_json::Value {
-        let dir = scratch(&format!("t06-ffi-{tag}"));
-        let src_path = dir.join("main.at");
-        std::fs::write(&src_path, src).expect("write source");
-        let req = serde_json::json!({
-            "schema": "gen1worker/1",
-            "nonce": format!("t06-{tag}"),
-            "prep_dir": prep_dir,
-            "source_path": src_path,
-            "entry": "d_main",
-            "budget_ms": 8000,
-            "observe": ["channel"],
-            "caps": caps,
-            "foreign": foreign,
-        });
-        let mut spec = ExecutionSpec::new([worker.as_os_str()]);
-        spec.tree_scope = TreeScope::ProcessTree;
-        spec.stdin = StdioPolicy::Piped;
-        spec.stdin_data = Some(format!("{req}\n").into_bytes());
-        let out = run_bounded(
-            &spec,
-            &BoundedPolicy {
-                exec_deadline: std::time::Duration::from_secs(10),
-                cleanup_deadline: std::time::Duration::from_secs(1),
-                stdout_cap: Some(65536),
-                stderr_cap: Some(4096),
-            },
-        )
-        .expect("run gen1-worker");
-        assert_eq!(out.kind, ExitKind::Success, "{tag} worker exited {:?}", out.kind);
-        let stdout = out.stdout.expect("stdout");
-        serde_json::from_slice(stdout.as_slice().trim_ascii()).expect("worker json")
-    };
+    let run_case =
+        |tag: &str, src: &str, caps: &[&str], foreign: serde_json::Value| -> serde_json::Value {
+            let dir = scratch(&format!("t06-ffi-{tag}"));
+            let src_path = dir.join("main.at");
+            std::fs::write(&src_path, src).expect("write source");
+            let req = serde_json::json!({
+                "schema": "gen1worker/1",
+                "nonce": format!("t06-{tag}"),
+                "prep_dir": prep_dir,
+                "source_path": src_path,
+                "entry": "d_main",
+                "budget_ms": 8000,
+                "observe": ["channel"],
+                "caps": caps,
+                "foreign": foreign,
+            });
+            let mut spec = ExecutionSpec::new([worker.as_os_str()]);
+            spec.tree_scope = TreeScope::ProcessTree;
+            spec.stdin = StdioPolicy::Piped;
+            spec.stdin_data = Some(format!("{req}\n").into_bytes());
+            let out = run_bounded(
+                &spec,
+                &BoundedPolicy {
+                    exec_deadline: std::time::Duration::from_secs(10),
+                    cleanup_deadline: std::time::Duration::from_secs(1),
+                    stdout_cap: Some(65536),
+                    stderr_cap: Some(4096),
+                },
+            )
+            .expect("run gen1-worker");
+            assert_eq!(
+                out.kind,
+                ExitKind::Success,
+                "{tag} worker exited {:?}",
+                out.kind
+            );
+            let stdout = out.stdout.expect("stdout");
+            serde_json::from_slice(stdout.as_slice().trim_ascii()).expect("worker json")
+        };
 
-    let base_caps = ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"];
+    let base_caps = [
+        "ac.source.language.av/v1",
+        "foreign.scalar",
+        "foreign.resource",
+    ];
     // 1. Positive Rust f0_text
     let r1 = run_case(
         "rust-len",
@@ -1323,8 +1404,11 @@ fn plan1252_t06_foreign_providers_and_controls() {
         tampered_prov.join("parity1093_c.descriptor.json"),
     )
     .expect("copy descriptor");
-    std::fs::write(tampered_prov.join("parity1093_c.dll"), b"tampered dll bytes")
-        .expect("write tampered dll");
+    std::fs::write(
+        tampered_prov.join("parity1093_c.dll"),
+        b"tampered dll bytes",
+    )
+    .expect("write tampered dll");
     let n_tamper = run_case(
         "tamper-dll",
         "use.c parity1093_c\nfn main() int { return c_strlen(\"hello\") }\n",
