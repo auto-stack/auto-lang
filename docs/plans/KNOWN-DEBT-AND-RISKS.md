@@ -8153,3 +8153,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **影响/本次处置**：不能用一份官方 11-entry `prepared.json` 一次 `--run-prepared`。保留原始失败；只对已验证 prepared 条目派生两个只读副本：`prepared-main10.json` 去掉第 11 条后跑 10 组共 **8173 executed 全 PASS**；`prepared-965.json`（单条目）借用同源 `case-av-language-parity` 已验的 `case-parent/av/av-providers` `tools/tool_env/receipts/tool_identity` 后跑 **15/15 PASS**。两个派生 manifest 不改源码、工具字节、config、source_state；证据真实但不是官方一次回放。不把该包装器红算作产品失败，也不因它在本次改 `fixed-tests.py`/`test-groups.toml`。
 - **owner**：`scripts/fixed-tests.py` 与 `scripts/test-groups.toml` 维护方（`case` suite `tools=[]` 元数据或 prepared 审计）。
 - **关闭条件**：为 `case-ace-m2-control-effects-965` 正确绑定 `case-parent`/AV 工具，或让 `fixed-tests.py` 对 `runner=case` 的 suite 自动绑定并支持官方 manifest 的子集/完整回放；关闭时在干净冻结面用原始 11-entry `prepared.json` 一次 `--run-prepared` 得 15/15、0 wrapper error，不放宽 `missing or ambiguous case-parent` 断言。
+
+## D-1395-01 — Gen1 worker 的非 Windows 构建阻塞（OPEN，2026-12-19 PLAN-1395）
+
+- 在 Linux ARM64 的 D3 基面运行 `cargo t ace-aac-gen1 --discover-only`，nextest 构建子进程 exit 101。非 Windows 分支在构造提供方前返回，`tests/aac-gen1/src/bin/gen1-worker.rs:617` 的 `foreign_art` 只剩 `None`，到 647 行访问 `art.admitted` 时触发 E0282。单独列出 lib 的两例无法代表该组可运行。
+- D4 的 Gen1/FFI 负责人接手。恢复平台分支编译并在原生 Linux ARM64 重跑发现，保留无提供方和不支持提供方的明确结果，Windows x64 MSVC 重验原有提供方。构建通过与 ELF 自举分别核验。D3 覆盖和复现见 [PLAN-1395](archive/1395-m35-aac-portable-development.md) §9。
