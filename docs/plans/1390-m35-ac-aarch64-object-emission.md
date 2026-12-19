@@ -38,7 +38,7 @@ Rust、Cranelift 0.126.2（以采用锁为准）、target-lexicon、ELF64、read
 
 [mn_target.rs](../../crates/native/src/mn_target.rs) 当前只列 WinMsvc 和 LinuxGnu。[emit.rs](../../crates/native/src/emit.rs) 的 `make_isa_for_level` 已按目标 triple 查 ISA，`emit_console_unit_elf` 仍传 LinuxGnu。[Cargo.toml](../../crates/native/Cargo.toml) 关闭 autotests，Cranelift 依赖未在此显式选择两个 ISA。锁定版本的特性名是 `arm64` 和 `x86`。实际启用情况以目标构建的特性树为准。Spark 的 1382 只交付 AV 宿主层，没有交付 AC 机器码。
 
-**接手与并行**　T-01 的样本、审计和命令准备可即刻开始。修改公共目标模型前须接 1385 已采用的目标定义、测试和缓存边界。1385 未交时禁止自行约定新枚举或把 LinuxGnu 改成当前机器。可与 UI-270、UI-271 和 1391 的只读调查并行。1390 主写 emit、对象准入及缓存，1391 主写启动、链接和执行。 用户已批准制定计划，分派实施后只在 auto-lang 专树修改本案范围。跨仓只读核验，确需外仓改动时把复现、调用方、修复要求和复验条件交相应负责人。按[写入分工](../design/strategy/v06-m35-delivery-roadmap.md#writers)协调。
+**接手与并行**　T-01 的样本、审计和命令准备可即刻开始。修改公共目标模型前须接 1385 已采用的目标定义、测试和缓存边界。1385 未交时禁止自行约定新枚举或把 LinuxGnu 改成当前机器。可与 UI-272、UI-271 和 1391 的只读调查并行。1390 主写 emit、对象准入及缓存，1391 主写启动、链接和执行。 用户已批准制定计划，分派实施后只在 auto-lang 专树修改本案范围。跨仓只读核验，确需外仓改动时把复现、调用方、修复要求和复验条件交相应负责人。按[写入分工](../design/strategy/v06-m35-delivery-roadmap.md#writers)协调。
 
 ## 5. 详细设计
 
