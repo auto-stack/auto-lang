@@ -288,6 +288,8 @@ cat "$P/c-results/err" >&2
    - `plan_id`: `"PLAN-<NNN>"`；`repo`: `"auto-lang"`；`revision`: 40 位完整提交；`inputs_sha256`: 64 位小写 hex
    - `groups`: 唯一原 TOML 组名非空数组（首轮单组 `["ace-syntax"]`；拒绝 `all`、`ace`、`ace-linux`、`ace-perf`、`ace-spark-*` 及 `-` 开头参数）
    - `expected`: `{ config_sha256, per_group: { "<group>": { runner, domain, workspace, config_file, expression, tools, min_executed, expected_test_count, expected_test_set_sha256, allowed_exclusions, require_gate_passed: true, allow_zero_executed: false } } }`；`per_group` 的键集合必须与 `groups` 严格相等（不得写“进程退出 0 即可”）
+   - `test_set_sha256` 规范公式（**D0 冻结，跨平台统一**）：取 `results.json` 中 `results[i]["selected"]` 去重后的 `(str(item["binary"]), str(item["test"]))` 集合，逐项格式化为 `f"{binary}::{test}"`，按 Unicode/UTF-8 码点升序排列，每项后接 LF（`\n`，含末尾换行），对 UTF-8 字节计算小写 SHA-256（即 `"".join(f"{s}\n" for s in sorted({f"{x['binary']}::{x['test']}" for x in selected}))`）。
+   - `request.json` 传递要求：通过获准渠道同时交付 `request.json` **原始字节**与独立记录的 `request_sha256`；若对端未收到原件而按规约重建，须如实绑定其实际核准的 `request_sha256`，**禁止**盲抄未核验摘要。
    - `target`: `"x86_64-pc-windows-msvc"`；`reason`: 非空原因说明（仅说明用途，非命令）
    - `attempt`: 正整数（首轮 `1`）；`retry_of`: `attempt == 1` 时为 `null`，重试时填上一轮 `request_id`
 
@@ -433,6 +435,22 @@ doc = {
 raw = (json.dumps(doc, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
 out_path.write_bytes(raw)
 print(hashlib.sha256(raw).hexdigest())
+```
+
+**独立计算 `test_set_sha256`（Python 3 标准库，与上文 §8.2 冻结公式一致）**：
+
+```python
+import hashlib, json, sys
+from pathlib import Path
+
+doc = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+ids = sorted({
+    f"{item['binary']}::{item['test']}"
+    for inv in doc["results"]
+    for item in inv["selected"]
+})
+payload = "".join(f"{s}\n" for s in ids).encode("utf-8")
+print(hashlib.sha256(payload).hexdigest())
 ```
 
 **双端重建与人工往返步骤**（D6 未交付前，D2/D3/D5 均按本流程人工复用）：
