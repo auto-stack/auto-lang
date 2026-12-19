@@ -207,14 +207,39 @@ pub fn resource_signature(
     resource_signature_with(res, CallConv::WindowsFastcall)
 }
 
+use ace_foreign_contract::aggregate::{Lane, LinuxCall, Pass};
+
+// The existing SystemV foreign entrance is Linux x86-64. The emitter
+// checks the actual ISA before using this projection.
+pub(crate) fn aggregate_call(
+    res: &ace_foreign_contract::resource::ResourceSig,
+    conv: CallConv,
+) -> Result<Option<LinuxCall>, String> {
+    match conv {
+        CallConv::WindowsFastcall => Ok(None),
+        CallConv::SystemV => LinuxCall::plan(ace_foreign_contract::plan::ProviderAbi::SysV, res),
+        _ if res.has_by_value_record() => {
+            Err("foreign.abi: unsupported aggregate convention".into())
+        }
+        _ => Ok(None),
+    }
+}
+
+pub(crate) fn eightbyte_ty(lane: Lane) -> types::Type {
+    match lane {
+        Lane::Gp => types::I64,
+        Lane::Fp => types::F64,
+        Lane::Single => unreachable!("SysV aggregates use eightbytes"),
+    }
+}
+
 pub fn resource_signature_with(
     res: &ace_foreign_contract::resource::ResourceSig,
     conv: CallConv,
 ) -> Result<Signature, String> {
-    use ace_foreign_contract::resource::{
-        win64_is_register_sized, ResKind, ResOut, ResourceForm,
-    };
+    use ace_foreign_contract::resource::{win64_is_register_sized, ResKind, ResOut, ResourceForm};
     res.validate()?;
+    let aggregate = aggregate_call(res, conv)?;
     let mut signature = Signature::new(conv);
     let win64_reg_ty = |sz: u32| -> types::Type {
         match sz {
@@ -231,7 +256,10 @@ pub fn resource_signature_with(
         } = &res.form
         {
             let layout = def.layout()?;
-            if !win64_is_register_sized(layout.size) {
+            if aggregate.as_ref().map_or_else(
+                || !win64_is_register_sized(layout.size),
+                |call| call.result == Some(Pass::Indirect),
+            ) {
                 signature.params.push(AbiParam::new(types::I64));
             }
         }
@@ -255,7 +283,20 @@ pub fn resource_signature_with(
             | ResKind::TypedHandle { .. } => signature.params.push(AbiParam::new(types::I64)),
             ResKind::RecVal(def) => {
                 let sz = def.layout()?.size;
-                if win64_is_register_sized(sz) {
+                if let Some(plan) = &aggregate {
+                    match &plan.args[i].place {
+                        Pass::Registers(lanes) => signature
+                            .params
+                            .extend(lanes.iter().map(|&lane| AbiParam::new(eightbyte_ty(lane)))),
+                        Pass::Stack(words) => signature.params.push(AbiParam::special(
+                            types::I64,
+                            cranelift_codegen::ir::ArgumentPurpose::StructArgument(
+                                *words as u32 * 8,
+                            ),
+                        )),
+                        Pass::Indirect => unreachable!("SysV MEMORY arguments live on the stack"),
+                    }
+                } else if win64_is_register_sized(sz) {
                     signature.params.push(AbiParam::new(win64_reg_ty(sz)));
                 } else {
                     signature.params.push(AbiParam::new(types::I64));
@@ -302,6 +343,15 @@ pub fn resource_signature_with(
             }
             ResOut::RecVal(def) => {
                 let sz = def.layout()?.size;
+                if let Some(Pass::Registers(lanes)) =
+                    aggregate.as_ref().and_then(|p| p.result.as_ref())
+                {
+                    signature
+                        .returns
+                        .extend(lanes.iter().map(|&lane| AbiParam::new(eightbyte_ty(lane))));
+                    return Ok(signature);
+                }
+                // Both Win64 and SysV indirect returns echo the destination.
                 let rty = if win64_is_register_sized(sz) {
                     win64_reg_ty(sz)
                 } else {
@@ -401,4 +451,72 @@ fn admit_declarations(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod aggregate_tests {
+    use super::*;
+    use ace_foreign_contract::resource::{
+        CFieldType, CStructDef, ResKind, ResOut, ResourceForm, ResourceSig, RESOURCE_SIG_FORMAT,
+    };
+
+    #[test]
+    fn sysv_parts_memory_and_win64_control() {
+        use CFieldType::*;
+        let record = |fields: Vec<CFieldType>| CStructDef {
+            name: "Data".into(),
+            fields: fields
+                .into_iter()
+                .enumerate()
+                .map(|(i, t)| (format!("f{i}"), t))
+                .collect(),
+        };
+        let mix = record(vec![F64, U64]);
+        let mut sig = ResourceSig {
+            format: RESOURCE_SIG_FORMAT.into(),
+            params: vec![ResKind::RecVal(mix.clone())],
+            form: ResourceForm::Pure {
+                ret: ResOut::RecVal(mix),
+            },
+            atomic: false,
+            noescape: true,
+            typed_peer: false,
+            wide_scalars: true,
+            owned_bytes: false,
+            repr_c: true,
+            typed_handles: false,
+            structured_error: None,
+            general_callbacks: false,
+            typed_slices: false,
+            async_completion: false,
+        };
+        let win = resource_signature(&sig).unwrap();
+        let i64p = AbiParam::new(types::I64);
+        assert_eq!(win.params, [i64p, i64p]);
+        assert_eq!(win.returns, [i64p]);
+        let sysv = resource_signature_with(&sig, CallConv::SystemV).unwrap();
+        assert_eq!(sysv.params, [AbiParam::new(types::F64), i64p]);
+        assert_eq!(sysv.returns, sysv.params);
+        // Six GP arguments including sret. The mixed argument cannot
+        // consume XMM0 and must leave it available for the trailing double.
+        let large = record(vec![U64; 3]);
+        sig.form = ResourceForm::Pure {
+            ret: ResOut::RecVal(large.clone()),
+        };
+        sig.params.splice(0..0, vec![ResKind::U64; 5]);
+        sig.params.extend([ResKind::F64, ResKind::RecVal(large)]);
+        let sysv = resource_signature_with(&sig, CallConv::SystemV).unwrap();
+        let stack = |n| {
+            AbiParam::special(
+                types::I64,
+                cranelift_codegen::ir::ArgumentPurpose::StructArgument(n),
+            )
+        };
+        assert_eq!(sysv.params[..6], [i64p; 6]);
+        assert_eq!(
+            sysv.params[6..],
+            [stack(16), AbiParam::new(types::F64), stack(24)]
+        );
+        assert_eq!(sysv.returns, [i64p]);
+    }
 }
