@@ -18,7 +18,7 @@ use ace_native::linux_lang::{
 };
 use ace_native::mn_target::TargetDesc;
 use ace_source_query::modules::packages::{
-    assemble_stdlib_aggregates_inputs, assemble_stdlib_sys_inputs, assembled_aggregates_caps,
+    assemble_stdlib_aggregates_inputs, assemble_stdlib_sys_inputs,
     compile_assembled_aggregates_inputs, compile_package_product,
     compile_package_product_auto_prepared_with_context, PackageProduct,
 };

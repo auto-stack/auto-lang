@@ -193,8 +193,15 @@ def language(root, mode, cases):
         raise ValueError('empty or unknown selection')
     env = dict(os.environ)
     providers = {r['foreign']['provider'] for _, r in rows if r.get('foreign') and r['state'] == 'RUN'}
+    unavailable = {}
     for name in sorted(providers):
-        prepare_provider(name, root)
+        try:
+            prepare_provider(name, root)
+        except (ValueError, OSError) as error:
+            # The freestanding AC door rejects foreign imports before it
+            # reads the provider. Let AC see the request even in this case.
+            unavailable[name] = str(error)
+    write(root / 'provider-errors.json', unavailable)
     if 'py' in providers:
         import sysconfig
         env['PYTHONPATH'] = sysconfig.get_path('purelib')
@@ -204,7 +211,13 @@ def language(root, mode, cases):
     counts = Counter()
     with (root / 'results.jsonl').open('x') as log:
         for idx, row in rows:
-            record = language_row(row, root, idx, env)
+            provider = row.get('foreign', {}).get('provider')
+            if provider in unavailable and row['backend'] != 'ac-direct' and row['state'] == 'RUN':
+                record = {k: row[k] for k in ('module', 'case', 'check', 'source_sha256', 'oracle_sha256')}
+                record.update(index=idx, declaration=digest(row), result='FAIL', outcome='not_prepared',
+                              error=unavailable[provider], total_seconds=0.0)
+            else:
+                record = language_row(row, root, idx, env)
             counts[row['backend'], record['result']] += 1
             print(json.dumps(record), file=log, flush=True)
             if record['result'] == 'FAIL':
@@ -296,7 +309,8 @@ def main():
     else:
         tools.extend([BIN / 'auto-case', BIN / 'a2x-worker', EXAMPLES / 'ace-linux-ac-lang'])
     hashes = {str(t.relative_to(ROOT)): check_elf(t) for t in tools}
-    hashes.update({p.name: sha256(p) for p in [LIB / name for name in ('libace_collections_runtime.a', 'libac_text_runtime.a', 'libac_sched_runtime.a')]})
+    for lib in ('libace_collections_runtime.a', 'libac_text_runtime.a', 'libac_sched_runtime.a'):
+        hashes[lib] = sha256(LIB / lib)
     root.mkdir(parents=True)
     shutil.copy2(BIN / 'av-worker', root / 'av-worker')
     write(root / 'host.json', dict(host=platform.uname(), tools=hashes, lock=sha256(ROOT / 'Cargo.lock'),
