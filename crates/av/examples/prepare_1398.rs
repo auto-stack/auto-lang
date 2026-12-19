@@ -179,13 +179,11 @@ fn main() {
         ]));
     }
     manual.target = target.clone();
-    manual.callconv = match target.as_str() {
-        c::C_TARGET => "windows-x64",
-        c::C_LINUX_TARGET => "sysv64",
-        "aarch64-unknown-linux-gnu" => "aapcs64",
-        _ => panic!("unsupported target"),
-    }
-    .into();
+    manual.callconv = ace_foreign_contract::plan::ProviderAbi::for_target(&target)
+        .expect("unsupported target")
+        .callconv()
+        .into();
+    manual.validate().expect("C ABI");
     let sha = |p: &str| ace_core::runtime_contract::sha256_hex(&fs::read(p).unwrap());
     let schema = ace_av::foreign_source::DESCRIPTOR_SCHEMA;
     let descriptor = json!({"schema":schema,"provider":"scalar_c","kind":"c","dll":c_lib,"artifact_sha256":sha(c_lib),
