@@ -318,30 +318,45 @@ fn main() int {{
         &ctx,
     )
     .unwrap();
-    let build = |caps: &[String]| {
+    let build = |target, lib: &std::path::Path, caps: &[String]| {
         ace_native::linux_lang::build_stdlib_ac_linux_for_target(
-            ARM,
+            target,
             &product.compiled.checked,
             "main",
             caps,
             &dir.0,
             &dir.0.join("stdlib.elf"),
-            &runtime("ace_collections_runtime"),
+            lib,
             1404,
             1404,
         )
     };
-    let denied = build(&[]);
+    let arm_lib = runtime("ace_collections_runtime");
+    let x86_lib = PathBuf::from(std::env::var_os("M35_X86_RUNTIME_DIR").unwrap())
+        .join("libace_collections_runtime.a");
+    for (target, lib) in [(ARM, &x86_lib), (TargetDesc::LINUX_X86_64, &arm_lib)] {
+        let wrong = build(target, lib, &[]);
+        assert!(
+            matches!(&wrong,LinuxAcBuildOutcome::Error{code,message} if code=="mn.unsupported.target-runtime" && message.contains(target.triple())),
+            "{wrong:?}"
+        );
+        assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 0);
+    }
+    let denied = build(ARM, &arm_lib, &[]);
     assert!(
         matches!(&denied,LinuxAcBuildOutcome::Error{message,..} if message.contains("platform.")),
         "{denied:?}"
     );
     assert!(!file.exists() && !dir.0.join("stdlib.elf").exists());
-    let outcome = build(&[
-        "platform.mem".into(),
-        "platform.file".into(),
-        "platform.file.path".into(),
-    ]);
+    let outcome = build(
+        ARM,
+        &arm_lib,
+        &[
+            "platform.mem".into(),
+            "platform.file".into(),
+            "platform.file.path".into(),
+        ],
+    );
     let err = execute(outcome, "closures-platform-linux", 42, b"");
     clean(&err);
     assert_eq!(fs::read(file).unwrap(), "A中\0Z".as_bytes());
