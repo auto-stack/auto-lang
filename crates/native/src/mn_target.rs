@@ -151,7 +151,7 @@ pub enum ObjectFormat {
 /// A capability stage of a target, in the order the S3 route delivers them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TargetStage {
-    /// Cranelift object emission: unit objects, shims and wrappers.
+    /// Cranelift object emission. AArch64 admits console units only (no startup shims).
     Objects,
     /// The startup support object, the static link and the pre-run audit of an executable.
     Executable,
