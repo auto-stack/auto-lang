@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1403
-status: drafting
+status: executing
 feature_name: M3.5 S4b · Linux 结构体按值调用
 author: [Codex]
 created_at: 2026-12-20
