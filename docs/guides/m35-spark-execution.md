@@ -91,7 +91,7 @@ run_m35 verify cargo t "${groups[@]}" --run-prepared "$P/prep/prepared.json" --o
 
 [联合排期](../design/strategy/v06-m35-delivery-roadmap.md#cross) · [设计依据](../design/83-spark-native-linux-and-arm64.md#cross) · [UI 实包](../../../auto-ui/docs/design/autoui/m3-linux-runtime-and-delivery.md#m35-cross)
 
-**2026-12-19 · Spark 上复用 1386 / UI-264 的交付。** 早期进度记录中的 VMware 私网地址超时保留作首败。现在从 Spark 使用 [C 开发通道](#dev-tunnel)，先运行 `ssh -nT aunix 'uname -sm; readlink -f /run/current-system'`，核实际来宾、`Linux x86_64` 和系统代际。不要再从 Spark 直连历史私网地址。若在途 worktree 早于本说明，在 Spark 上读主检出的 `~/github/auto-lang/docs/guides/m35-spark-execution.md` §6，计划进度仍看各仓主检出。无需为读取文档而改动或重置实施分支。
+**2026-12-19 · Spark 上复用 1386 / UI-264 的交付。** 早期进度记录中的 VMware 私网地址超时保留作首败。现在从 Spark 使用 [C 开发通道](#dev-tunnel)，先运行 `ssh -nT aunix 'uname -sm; readlink -f /run/current-system'`，核实际来宾、`Linux x86_64` 和系统代际。不要再从 Spark 直连历史私网地址。若在途 worktree 早于本说明，在 Spark 上读主检出的 `~/autostack/auto-lang/docs/guides/m35-spark-execution.md` §6，计划进度仍看各仓主检出。无需为读取文档而改动或重置实施分支。
 
 - **[1386 已归档](../plans/archive/1386-m35-spark-cross-toolchain.md)**　Aunix 上四个 v19 探针和 v20 混合变体分别通过 42、43 及错误摘要拒收。后续按采用版本用 `scripts/aunix_cross.py` 重建工具并复核指纹，勿依赖已清理的计划目录。
 - **[UI-264 已归档](../../../auto-ui/docs/plans/archive/264-m35-aunix-sdk-sysroot.md)**　已核同源 OpenSSL 3.6.5 开发头和库、交叉链接与实际装载。后续按采用的系统代际与独立摘要导入和核验 SDK。不同计划使用独立材料目录，错开来宾窗口。
@@ -149,7 +149,7 @@ run_m35 verify_sdk python3 -B scripts/aunix_sdk.py verify \
 
 [设计与切换条件](../design/83-spark-native-linux-and-arm64.md#transfer) · [Lang-1389 实施与命令](../plans/1389-m35-spark-aunix-transfer.md) · [排期](../design/strategy/v06-m35-delivery-roadmap.md#x0)
 
-**按用途选择。** 2026-12-19 起，日常开发先用下方 C。正式交付保留 B 主用、A 备用，§6.1～6.2 的统一工具命令仍待 1389 实现。1377、1378 原制备路径不变。
+**按用途选择。** 2026-12-19 起，日常开发先用下方 C；正式交付保留 B 主用、A 备用。统一工具 `scripts/aunix_transfer.py` 已实现；实际采用提交、已验路线和未获授权项以 [PLAN-1389 §9](../plans/1389-m35-spark-aunix-transfer.md) 为准。1377、1378 原制备路径不变。
 
 <a id="dev-tunnel"></a>
 
@@ -196,6 +196,53 @@ cat "$P/c-results/err" >&2
 **运行与维护**　Aunix 的 `m35-spark-tunnel.service` 为已启用的 systemd 用户服务，读取 `~/.ssh/m35_spark.conf`。该用户已启用 linger。连接中断由 SSH 保活检测，进程退出后由 systemd 等约 15 秒重试。原生客户端可通过 `systemctl --user status m35-spark-tunnel.service`、`journalctl --user -u m35-spark-tunnel.service -n 30 --no-pager` 查因。Spark 侧的 `~/.ssh/config` 中 `Host aunix` 指向本机端点。主机身份、来源地址或系统代际变化交环境负责人核对。不得关闭严格校验或放宽为全网监听。
 
 **权限和撤回**　两把专用密钥分别用于来宾维持隧道和 Spark 使用开发账户。前者限制来源、监听和命令，后者限制为来宾回环来源并禁用转发和 PTY。开发密钥仍可执行普通用户权限内的命令，不能用于不可信产物。用户只需暂停时在 Aunix 用 `systemctl --user stop m35-spark-tunnel.service`，恢复用 `start`。永久撤回前确认无在途任务，用 `disable --now` 停用，仅按指纹撤销这两条授权与对应配置，核对是否有其他用户服务依赖 linger。计划归档不撤销共用通道。完整关机再启动后的恢复仍待维护窗口核实。
+
+### 6.0 统一工具入口（X0）
+
+`scripts/aunix_transfer.py` 同时充当本机 CLI 和固定远端辅助入口。每台机器使用本机登记的配置目录，里面放 `profile.json` 和 `identities.json`；不把密钥、令牌、完整 SSH 配置或机器地址写进仓库或包。`profile.json` 为 `schema_version=1`、`plan_id=PLAN-1389`、本机 `node_id`（`windows`/`spark`/`aunix`）、`identity_registry`、可选本机 `ssh_config`、`spark` 与 `targets`。机器块保存已登记的 SSH 别名、身份引用、OS/CPU、远端 profile/解释器/辅助入口和登记根；`spark` 还保存 `inbox_root` 与可选取件探针。`identities.json` 为每个 `identity_ref` 登记主机公钥指纹 `SHA256:...`、OS/CPU，及可选系统代际与实例摘要；缺项、主键重复或现值不符即拒绝。SSH 调用强制严格主机校验、无 agent 转发、无额外转发，远端只执行同一已核字节脚本的 `remote-helper`，结构化参数经 stdin 传入。根路径一律从本机 profile 派生，不取自请求正文。
+
+**在 Windows 调度正式交付（A 中转；B 默认入口见 §6.1）。** 以下尖括号均从本次登记与独立生产记录取得；不要用包内自报摘要代替预期。fixture 的 `--expect-value` 是业务预期，生产方应另行固定。
+
+```powershell
+$P = "D:/autostack/plan-artifacts/plan-1389/acceptance"
+$profile = "<windows registered profile.json>"
+python -B scripts/aunix_transfer.py preflight --profile $profile --target vm-a --route relay
+python -B scripts/aunix_transfer.py request --profile $profile --target vm-a `
+  --build-id x0-v1 --kind fixture --revision "<40-hex commit>" `
+  --manifest-sha256 "<sha256(transfer.json) from producer record>" `
+  --run-id b01 --out "$P/b01.json" --payload-machine x86_64 --abi fixture-1 --expect-value 42
+python -B scripts/aunix_transfer.py deliver --profile $profile --target vm-a `
+  --request "$P/b01.json" --attempt-id b01a --route relay --reason comparison
+python -B scripts/aunix_transfer.py status --profile $profile --target vm-a --request "$P/b01.json"
+python -B scripts/aunix_transfer.py collect --profile $profile --target vm-a `
+  --request "$P/b01.json" --out "$P/collected-b01" --require-result
+```
+
+`preflight` 只验证选中的一个来宾和所选路线。`request` 写不可覆盖的 `request.json` 及 `request.json.sha256`（复制到另一台机器时两份一起带）；`--direction aunix-to-spark` 只允许在 Aunix 生产 SDK 候选时使用。`--route pull` 是 B，`--route relay` 是 Windows `scp -3` 中转，且必填 `--reason`；`--route dev-tunnel` 只能用于 Spark 声明的开发请求，不能用于正式交付或 SDK 返程。`collect` 省略 `--out` 时写入请求同目录的 `collected/<target>/<run>/<build>/`。退出码：`0` 成功；`2` 配置/校验/传输错误；`3` 要求结果但业务尚未执行（待验）；`4` 业务失败；`5` 消费者内部失败；`6` 回收结果无法绑定/校验。
+
+**在 Spark 生产与 C 开发通道。** Spark 用本机登记的 Python 解释器执行同一工具；`seal` 先写隐藏暂存，完成后才发布到 `<export_root>/<build_id>`：
+
+```text
+python3 -B scripts/tests/aunix_transfer_fixture.py make --version v1 --out "<round>/input-v1"
+python3 -B scripts/aunix_transfer.py seal --source "<round>/input-v1" --kind fixture --build-id x0-v1 --revision "<40-hex commit>" --out "<spark export_root>/x0-v1" --payload-machine x86_64 --abi fixture-1
+sha256sum "<spark export_root>/x0-v1/transfer.json"
+```
+
+`seal` 只接受明确来源目录中的普通文件，拒绝链接、日志/控制文件、重复或大小写冲突路径，及在封装中发生变化的来源。它同时写 `payload.tar` 与逐件摘要清单 `transfer.json`；清单不含自身摘要，`manifest_sha256` 就是 `sha256sum transfer.json` 的文件字节摘要。文件表路径为排序后的相对 POSIX 路径，执行位由清单单独固定。把清单摘要单独交给调度方，再由调度方执行 `request`。
+
+C 的所有命令仍由 Spark 通过既有 `aunix` 别名调用；开发请求必须带 `--route dev-tunnel`，不得拿它的路径或收据签正式交付：
+
+```text
+python3 -B scripts/aunix_transfer.py preflight --profile "<spark profile>" --target vm-a --route dev-tunnel
+python3 -B scripts/aunix_transfer.py request --profile "<spark profile>" --target vm-a --build-id x0-v1 --kind fixture --revision "<40-hex commit>" --manifest-sha256 "<manifest>" --run-id c01 --out "<spark round>/request.json" --payload-machine x86_64 --abi fixture-1 --expect-value 42 --route dev-tunnel
+python3 -B scripts/aunix_transfer.py deliver --profile "<spark profile>" --target vm-a --request "<spark round>/request.json" --attempt-id c01a --route dev-tunnel
+python3 -B scripts/aunix_transfer.py status --profile "<spark profile>" --target vm-a --request "<spark round>/request.json" --route dev-tunnel
+python3 -B scripts/aunix_transfer.py collect --profile "<spark profile>" --target vm-a --request "<spark round>/request.json" --route dev-tunnel --out "<spark round>/collected" --require-result
+```
+
+`preflight --route dev-tunnel` 还核 Spark 本机架构、回环解析结果和 `ss` 的 `127.0.0.1:22022` 监听，并核实际来宾身份。收件布局：来宾为 `<target.scope>/<target_id>/<run_id>/{incoming/<attempt_id>,accepted/<build_id>/{payload,receipt.json},results/<build_id>}`；Spark 收件为 `<spark.inbox_root>/<target_id>/<run_id>/...`。接收器先独占暂存，完整校验后再原子提交，收据含请求摘要、身份、清单/归档摘要、尝试、路线与时间；R01 的收据与结果留在包外。`status` 只读，区分未收到、部分/已暂存未提交、拒绝、已提交未运行和业务通过/失败/内部失败；`collect` 只收回收据和允许的 `result.json`、`stdout.txt`、`stderr.txt`，不为回收重跑消费者。fixture 的消费者由 Aunix 上的 `scripts/tests/aunix_transfer_fixture.py consume --input <accepted>/payload --expect <value> --out <round>/results/<build_id>` 运行，结果必须绑定请求与收据摘要。
+
+**SDK 反向。** Aunix 用 `--direction aunix-to-spark --kind sdk-fixture` 生成请求并交出请求原始字节及 sidecar；Windows 用 `return-sdk --route relay --reason <...>` 可以将已批准候选从 Aunix 中转给 Spark 收件区，也可用默认 `--route direct` 由 Aunix 发送。接收机为 ARM64 Spark 时，运输主机的架构不替代 `payload_machine=x86_64` 及清单 ABI；X2 仍独立验收库代际、头库来源、导入与链接。直送权限未获批准时必须以写的 `--reason` 走已批准中转，不得由开发通道代签。
 
 ### 6.1 正式交付 B/A 在哪台机器执行
 
@@ -247,7 +294,7 @@ cat "$P/c-results/err" >&2
 
 先读 [D 路线分派](../design/strategy/v06-m35-delivery-roadmap.md#d-route) 和 [主机选择表](../design/83-spark-native-linux-and-arm64.md#spark-first)。本节是首批实施约定。D0 负责核定交接格式，D1 核真实固定组，D6 工具未交付前可以人工传递同一请求和回执。编号 D6 指 M3.5-D6，和发行的 D06 分开。
 
-1. **确认版本。** 计划与进度看各仓主检出。Spark 上阅读 `~/github/auto-lang/docs/guides/m35-spark-execution.md`，旧实施树可能不含新文档。核 `git status -sb`、`git rev-parse HEAD`、依赖与锁。缺提交先交接，不重置在途分支。按 §1 初始化单案登记目录和全新轮次，输出只进本案材料区。严禁以共享 target 或文件链接跨仓顶替真实依赖。
+1. **确认版本。** 计划与进度看各仓主检出。Spark 上阅读 `~/autostack/auto-lang/docs/guides/m35-spark-execution.md`，旧实施树可能不含新文档。核 `git status -sb`、`git rev-parse HEAD`、依赖与锁。缺提交先交接，不重置在途分支。按 §1 初始化单案登记目录和全新轮次，输出只进本案材料区。严禁以共享 target 或文件链接跨仓顶替真实依赖。
 2. **申明分工。** 写主办机、代码提交、提交所含依赖、当前工具链、实际构建宿主、目标 ABI、实际执行机、桌面协议、固定组或用例、独立预期、Windows 接手点、负责人、回退版本。只在一处实施，另一端用同一干净提交验证。若不同提交包含纯簿记差异须给出差异及输入等价依据。
 3. **选择测试。** 在语言专树运行 `python3 -B scripts/fixed-tests.py --list`、`python3 -B scripts/fixed-tests.py ace-syntax --select-only`。Windows 使用 `python -B`。这是静态导航。实际验证按各案指定的 `cargo t` 组跑。核执行数、内部结果、首次红、重放、平台排除、准备与运行时间、资源和清理。UI 用 UI 仓入口。严禁用 zero tests、ignored、NOT_APPLICABLE、只编译或选中来替代业务结果。
 4. **跨机请求。** D0 的最小样单为 `m35-win-request/1`，回执为 `m35-win-result/1`。请求绑定 `request_id / plan_id / repo / revision / inputs_sha256 / groups / expected / target / reason`，外加独立保存的请求字节 SHA-256。回执绑定 `request_id / request_sha256 / revision / host / target / groups / counts / status / exit_code / evidence_sha256`。声明未执行时退出码为空并记录原因。逐组区分通过、失败、未执行与环境阻塞。D0 核定字段解释后按版本交接。首个工具仅接批准的语言仓 Windows 固定组，UI、原生专项及其他仓走各自人工入口。
