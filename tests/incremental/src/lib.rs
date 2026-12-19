@@ -102,6 +102,7 @@ pub fn product_from_files_diag(
     let inputs = assemble_stdlib_aggregates_inputs(files, entry, &mut ctx)
         .map_err(|e| vec![PackageDiagnostic {
             module: entry.to_string(),
+            function: None,
             diagnostic: ace_core::atom_text::Diagnostic::new(
                 ace_core::atom_text::Stage::Bind,
                 "assembly.discovery",
