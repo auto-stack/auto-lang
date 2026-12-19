@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-test-case/ace-linux-suite.md, docs/
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case, auto-av, auto-ac, auto-a2r, auto-abi, stdlib]
-current_step: 0
+current_step: 2
 total_steps: 12
 ---
 
@@ -234,8 +234,8 @@ done
 
 在同一计划跟踪 T-01～12，注明 W、S 及依赖，按实际完成数更新 current_step。每步勾选前在 §9 附提交、入口、预期/实际、首次失败、修复重放、接收人和下一步。T-01 与 T-02 可立即并行，T-06 与 T-07 分机并行，T-08、09 按已签批次流水执行。
 
-- [ ] T-01 · work · W 原 1377 Agent，独立启动。按 §5.2、6.1 从 1375、1377、SpecCase 和源码重建独立输入与成本口径，交 H1，记录无法复原项及依据。V-01，AC-01。
-- [ ] T-02 · work · S，独立启动。按 §5.3、6.2 检查共同基面、X1、两个 target、两个 linker、磁盘和 Aunix 代际。用只在材料区的微型探针分别验证 ARM 宿主执行、x86 musl 静态与 GNU 动态装载，报告 x86 ISA 和 provider 缺口。V-02，AC-02。
+- [x] T-01 · work · W 原 1377 Agent，独立启动。按 §5.2、6.1 从 1375、1377、SpecCase 和源码重建独立输入与成本口径，交 H1，记录无法复原项及依据。V-01，AC-01。
+- [x] T-02 · work · S，独立启动。按 §5.3、6.2 检查共同基面、X1、两个 target、两个 linker、磁盘和 Aunix 代际。用只在材料区的微型探针分别验证 ARM 宿主执行、x86 musl 静态与 GNU 动态装载，报告 x86 ISA 和 provider 缺口。V-02，AC-02。
 - [ ] T-03 · work · S 接 T-02。改 `scripts/prepare_ace_linux.py` 的宿主适配并补 `scripts/tests/test_spark_ace_linux.py`。先打通 /2、实际 Hello 和错误工具早拒，W 核原命令。V-02～04，AC-02、03。
 - [ ] T-04 · work · S 接 T-01、03。实现 §5.2 生成器、§5.4 的 /3、/4 与 provider 适配。核项目/诊断、库身份、GNU worker 和静态归档。W 复查五例与分批。V-01、03～07，AC-01～04。
 - [ ] T-05 · work · S 主办，W 接收。接 T-04，冻结候选与输入，完成 H2。双端制备 pilot，按 §6.3 在 Aunix 运行两份，验错件与缺件拒绝，确定批量窗口。V-02～04，AC-02、03。
@@ -257,6 +257,79 @@ done
 - 材料登记在 W 的 `D:/autostack/plan-artifacts/plan-1397/auto-lang/windows`、S 的 `~/autostack/plan-artifacts/plan-1397/auto-lang` 和来宾的 `~/plan-artifacts/plan-1397/auto-lang`。起始可用空间约 144 GiB、3.1 TiB、12 GiB。核过 1389 指纹，C 仅监听 Spark 回环。正式 X0 未签。既有 SSH 只读核验可达。首次跨机发送 Git 增量及计划由自动审批在启动前拒绝，待用户明确授权后再传。
 - W 按 §6.1 预览 ace-linux 0.1368595s，未执行 Linux 或 WSL。曾观察到 AutoForge PID 29332 准备，复核无竞争才启动。auto-case 开发构建 exit 0，47.2790332s，有既有编译警告，inventory exit 0，5.2108449s，原始 SHA-256 `668bf7e57d6948d45bbabb3d010f76d565f8fcd8a432efdd5b1dbacc8cbf8250`。Windows rustc 1.98.0、Zig 0.15.1，宿主 rust-lld 摘要前缀 f436ddda。H1 下 `python -B stdlib_w.py` 与 `--check`（在 W 验证树以脚本绝对路径执行）分别 exit 0，0.146s、0.097s。5 例 17 格，conv/text 匹配历史源，math/file/http 为按断言重建，排序紧凑 UTF-8 加 LF 摘要 `e66358ac70f935c669dcf12abb9b85f4df9662b24054dad55628cd49b28d6d85`。
 - S 为 DGX Spark、Ubuntu 24.04.3、aarch64、rustc 1.100.1、Zig 0.17.1。原环境只有宿主与 x86 GNU，在登记区 `tools/rustup` 复制工具链并只给副本补 musl，未修改默认项。§6.2 X1 configure/verify 均成功，指纹 `a605934d470ff7bd857a610c0b740f395f6de2e5f99a6e43b0cab7587f53c6c8`。Aunix 为 Linux x86_64、系统代际 `rig5byqhf47sgywip89qxqxb13adjyc5`、glibc 2.42，GNU ld.bfd 2.46 摘要 `aec89023ac8e374bdbc4127c6d531c72c0d2988d186aa40acd2eb95287c6fb60`。Python 3.14 环境按裸名加载 libpython3.14.so 首败，须按 suite 的 sysconfig 绝对路径复查。
+
+### 2026-12-19 · work · V-01 重建、V-02 工具实证
+
+1. W 在 H1 运行 `python -B <H1>/language_w.py` exit 0，0.9378115s（源读取 0.339174s，核对 0.427718s）。独立解析 47 个作者文件和 3104 检查，23 模块 821 Case 中 753 例声明了三端中的至少一端，av/ac-direct/a2r 各 753/751/670，共 2174 键。2059 RUN、115 SKIP 是声明，未计产品通过。SKIP 的 AC-SCOPE-PYTHON、D-1144-01、D-1144-C1 分别 67、36、12。历史 67 按 KNOWN-DEBT 的 D-1377-01～07 逐键取回，全部 RUN。四种单变异（删行、重复、等量替换、改 SKIP 原因）均报到键。H1 的 language-summary.json 摘要 `094bd0f507fc696f7928ab844e54d81bf08c46b8b7d7cb040955d72d7895b308`，language-batches.json 摘要 `ea988b6ca7951c2e1960cd0eb91e8bfc2ca739dfdfc9633abbaf36042938f3dc`。原泛型精确顺序未留存，等价拆分按 list-methods、record-templates、spec-methods、spec-dispatch，文件内按 ID 升序，每 40 例一组，保持 1168 批位。
+2. S 在共同基面 990598d3f4 用离线锁定版 auto-case 独立生成（构建 28.689s、清单 4.139s，均 exit 0，原始 cb4773cf…）。按模块、Case、check 排序，无重复，纯键及带完整 semantic 的紧凑排序 JSON（UTF-8 无尾换行）SHA-256 分别为 `180bc7865bed175fe2f09c6d29d573612737110d7b6252061f1bbbbd3000bf30`、`2f559ee118efa3b0fa407606101f5768e8179d399598987e528564fe0c185335`，与 W 一致。待 H1 完整交接，H2 再核同一冻结提交。
+3. T-02 完成。S 的 `spark/probe01` 用 rustc 和 Zig 编译只输出架构与 6×7 的样本。ARM 宿主实跑 aarch64 42。GNU 首次错带 musl 的 link-self-contained=no，rustc 拒绝，去掉该参数后正确。静态 musl 和 .2.38 GNU 动态 ELF 经 C 独立验 SHA（0948a81b…、f72c0db0…）后在 Aunix 实跑，均为 x86_64 42，stdout 哈希 08f9d812…，未执行用户程序。W 和 S 分别从 Aunix 取 GNU ld，均匹配上行全摘要。用 sysconfig.LIBDIR 与 LDLIBRARY 拼绝对路径成功加载 libpython3.14.so，CPython 3.14.7、cpython-314-x86_64-linux-gnu、numpy 2.4.4、torch 2.11.0，未修改系统 Python。S 有 pyo3 0.29.3 缓存，实际 provider 构建和加载另验。
+4. T-03 初测。默认 Cranelift 只有 host-arch，显式 `-p ace-native --features cranelift-codegen/x86` 构建两个 ARM 生成器 29.476s，不动 1390 的依赖或 Native。仅传 AC741_RUST_LLD 首次 panic，Linux link_driver 还要求 ACE_LINUX_ELF_LINKER。将其指向执行宿主 rust-lld -flavor ld 的临时脚本后产出静态 x86-64 hello-ac.elf。宿主适配提交 `faf28e0b0`。runtime-dev 0.875702s，text/sched/collections 的 376/391/443 个归档成员均为 x86-64 ET_REL，三项 musl runner/REPL/worker 26.283064s，集成程序 test --no-run 32.591740s，均 exit 0。仅为制备，目标端业务待验。
+
+### 2026-12-19 · work · H1 对账完成，开发试制
+
+W 交 H1，S 在本会话核对独立重建值，未发送原始私有 Git 包。两端主线另已同步，直接采用两机已有 `b724004c3c145cb184e2cbba5cba70b62b3ed55f`（含 1385、1395），S 合入专树后 `811dfb93d`，W 验证树切到该共同基面。原发件要求已消除，本案后续候选和包交接仍须核授权。
+
+| H1，W → S | 独立核对结论 |
+|---|---|
+| 语料与预期 | 纯键、完整语义均同上。12 批声明数 228/207/189/204/171/251/178/120/195/120/120/191，SKIP 1/0/0/0/4/14/2/1/23/0/1/69。按键排序并附整数批号的 SHA-256 两侧同为 `2fc04c738a5ab45d8916016cf7b95aede9a0075e2719cafc9d34231d0dd5605d`，67 旧失败键同为 `9b6d91e93402affc1953ad4d38a71d7295b7d0266c5dfaed30d6ae6d50dc3012`。 |
+| 标准库 | S 在 `9db1cd18e` 用 `python3 -B scripts/ace_linux_inputs.py --stdlib --out "$P/stdlib.json"` 生成 5012 B，摘要与 W 的 e66358ac… 全值相等。保留缺父目录写入失败、替换失败保旧与成功替换、GET 3000ms、200/hello。 |
+| 工具与命令 | 两端按 §6.1、§6.2 分别制备。S 用本案 RUSTUP_HOME，X1 仅认证 Zig 与工具身份，musl 和 GNU 分开。W 用 0.15.1，保持原 CLI。两侧客机链接器取自同代 Nix binutils-2.46/bin/ld.bfd。 |
+| 成本口径 | 等量命令按空目标和缓存、同版复用、独立单输入改动分轮。分记准备、传送、准入、业务、清理和等待。另记实际并发、峰值内存、字节、退出码、首次失败。未测不推算。此次探查存在预编译和逐轮局部缓存，不计正式冷启动。 |
+
+S 的 `8aad267c7` 宿主专测 7/7（发现 0.037424s，含清理 0.042362s），`dc7e489e6` 输入和准入 13/13（发现 0.041502s，含清理 0.661157s），`811dfb93d` 的 FixedGroups.test_linux_* 与 AceLinuxBundleAdmissionControls 20/20（含发现清理 0.362864s），`c52e4e34e` 对账 9/9（发现 0.045872s，含清理 0.083499s）。均为开发证据，新增项最大 0.4037938s。S 单独调用 _prepare_foreign_providers 耗时 51.048149s，三个 .so 和 GNU worker 均为 x86-64，py/f0_text/parity1093_c/worker 最大 GLIBC 版本依次 2.34/2.34/2.14/2.36。两个 .a 核 337、2 个成员。W 调查用制备等待 PID 27832/9544 结束后开工，不作正式 H2 证据。
+
+### 2026-12-19 · work · T-03、T-04 制备，未签目标业务
+
+| 生产者、修订、轮次 | 真实命令与资源 | 实际结果 |
+|---|---|---|
+| W b724004c3c · investigation01 | §6.1 pilot 原命令，222.871962s，先测 D 盘尚余 147316072448 B | 原入口 29 条命令均 exit 0，20 文件、11 个测试名，manifest `ae6cadcbdfa3aaf2680906efc12570900b8e362e9ddb94cafce59525d81b1e25`。独立重验全部文件及 ELF 身份 0.270357s，6/6 逐项与 H1 源、预期、兄弟吻合。只读 Windows 验包，未执行 Linux。 |
+| S c52e4e34e · base01 | §6.2 /2，57.96s，315% CPU，最大 RSS 1488464 KiB | 14 文件，17 条命令均 exit 0，四端生成 ready，manifest `80a8037e07d23aee833f508e014ee9526707413f9638366ac026871ffd049b66`。 |
+| S c52e4e34e · pilot01 | §6.2 /3，56.57s，302% CPU，最大 RSS 1525456 KiB | 20 文件，28 条命令均 exit 0，6/6 与独立清单一致，manifest `e84b84a3611077a40e0a544b32c826c6f576a48e51c20f0984e676c34c9208b6`。与 base01 的部分公共二进制摘要不同，不允许跨批直接复用公共结果。 |
+| S c52e4e34e · stdlib01 | §6.2 /4，145.50s，743% CPU，最大 RSS 2245012 KiB | 43 文件，26 条命令均 exit 0，17 ready、0 error，manifest `0bcfd95ae903cd1e83f59a0658f47a4631134014b8504ab544cb725b97032ca1`。副本删一行且重签表层 SHA，16/17 被拒，正本复验成功。 |
+
+**开发期修复。** 原离线生成的 py-bridge 锁选中了 target-lexicon 0.13.6，仓库锁为 0.13.5。在 `813fcdae0` 改为从工作区锁出发、用 cargo tree --offline 解析独立目录，逐包核来源，cargo build --locked，精确选 PyO3 0.29.3 缓存及 crate 校验和。W 原基线独立探针 13 条命令全零、51.914796s，三份 .so 与 GNU worker 动态依赖仅 libc 和适用的 ld-linux，最高 GLIBC 2.34。S 修复后 gnu02 15 条全零、22.990047s，两份 .a 仍为 337 和 2 成员。两端各自从工作区锁解析，py-bridge 为 `07bd640144a1bae4b84495d94c8620c3f6f3a63ee03a580202144eb71c0d1878`，f0-text 为 `869692e5232f068d892bd3f0027cd86daddc2dd48d758acda77139c67eced2d0`。新准入另核 PT_INTERP、DT_NEEDED、GLIBC 和 CPython ABI，H4 拒脏候选、错代际、错预期、伪首败及无依据复用。对账补测首次 14/15，A2R 缺省 stderr 触发 KeyError，修复后 15/15。
+
+**候选 freeze01。** S 的 `plan-1397-dev@99a5c403cc3efd5c167f9f6b840951d075f76dfe`，相对 b724004c3c 仅 scripts 下 9 文件，git diff --check 与 git bundle verify 均通过。S 的 `spark/freeze01.bundle` SHA-256 `2130c06e3e02129e6fafa80ea3f7310739e20565c20d9885d293d748f84b59f3`，未外发。X1 复核成功。锁定 auto-case 增量构建 0.261s、inventory 4.137s，`scripts/ace_linux_inputs.py --inventory ... --against ... --out ...` 重建 2174 键零差，freeze01.inputs.json 文件摘要 `4b3424c2c192a8d06c08253b529cf5c942a65023e58e2c9570b06949368ddd6a`，input_sha256 `66a86ee39491f7d066999a76cd0b3a45a77fe5b19507a391a0c35f361b373f00`，freeze01.stdlib.json 仍为 e66358ac…。
+
+- S 的 pilot02，50.06s、330% CPU、1450500 KiB，28 命令全零、20 文件，6 键逐项相等，manifest `7cb73ed18431c567a057c79f1b0f2fa14273c196229e8aff46d4bf8e8086b38d`。真实 CLI 将 ARM 程序、宿主 LLD 误作客机链接器、缺 X1、错 X1 ABI、重复路径、Spark 脏树放行选项、污染的 GNU linker、空选择 8 项均在准备前拒绝，exit 2。隔离副本用 admit_bundle 静态复核 manifest、revision、普通改件、重签表层后错 machine、重复行、改主源、改 lib.at 共 7 项全部拒绝，正本未变。目标 CLI 及业务反例另验。
+- S 的 `cargo t infra-fixed --out .../infra01` 通过，发现和执行子命令均为 0，gate_passed=true，137 执行、0 失败、0 跳过、3 项 Windows 盘符专属排除，调用 4.206191s，驱动 4.222207s，含 Cargo 启动 4.61s，发现和清理未独立计时。没有将 ace-linux 纳入固定日常组。
+- S 的四个 Python unittest 模块在同一进程合跑 40/40，发现 0.032313s，执行含清理 0.700s，总 0.732196s。单例按 unittest 名字排序，秒数含 setup 和 teardown，全部小于 10s。独立日志 `spark/union-99a5c403cc3efd5c167f9f6b840951d075f76dfe.log`。
+  - test_spark_ace_linux.HostTests，0.0005258 / 0.0007068 / 0.0002316 / 0.0314148 / 0.0008202 / 0.0008804 / 0.0003422 / 0.0001210 / 0.0004250 / 0.0004077。
+  - test_ace_linux_inputs.LanguageInputs，0.0000551 / 0.0002175 / 0.0002105 / 0.0002402 / 0.0003037。
+  - test_ace_linux_admission.LinuxAdmission，0.0001211 / 0.0000820 / 0.0009993 / 0.4043929 / 0.0014928 / 0.2015878 / 0.0004776 / 0.0003021 / 0.0009584 / 0.0005191。
+  - test_compare_ace_linux_results.LanguageObservations，0.0004647 / 0.0002399 / 0.0000860 / 0.0001117。ReceiptControls，0.0171302 / 0.0063730 / 0.0027118 / 0.0024869 / 0.0012721 / 0.0016832 / 0.0055435 / 0.0010103 / 0.0035812 / 0.0040108 / 0.0048626。
+
+### 2026-12-19 · work · T-04 真实 provider 首败与修复
+
+- **freeze01 失效，禁止签收。** S 同版 stdlib02，96.67s、562% CPU、2234048 KiB，26 条命令均 0，17/17 ready，manifest `bec5901c7621672729ec198b3235774f02b4ea27852594e1ca06e27b99d1dd9e`。但是 providers02（71.54s，43 条命令均 0，manifest `7045eabc4fd46f9cd430a16eaded74625b0c9debce609b5f9f6fa3a31762c198`）的 1093 rust-length-not-strlen 和 explicit-c-library 的 ac-direct 实际都为 build_error，代码 mn.foreign.platform。查明 Linux 静态制备被 Windows cfg 挡住，C 输入头为 Linux 而原例程用默认 Windows manual。保留失败包，不作为 H2。
+- 已核 S 的 1390 树在 b724004c3c，未改本次两处文件，1398 没有活动树。本案只接静态准入，不改 1390 的 emit/缓存、1398 的动态分发或公共 Cargo 特性。`4da9183e1` 使 GNU Linux 宿主复用已准备的闭包校验，Linux 例程取已核头的目标和 sysv64，按原 ManualManifest 校验。Linux AC 另拒错误目标或非 .a，未在 ARM 加载目标 .so。原 Windows C 默认导入函数不变。两个宿主生成器在 Spark 离线构建 exit 0，10.135s。`619b02003` 加发布前逐行错误检查，保留声明的 A2R lowering 等诊断。42 项专测 42 通过，含发现清理 0.757650s。
+- **固定组准备首败。** S 空闲后选择两个 invocation，`cargo t ace-native ace-av --prepare-only --out .../native01/prepared` exit 2，154.75s。两份 nextest 归档已生成，trace-runtime 编译成功，但 prepare_tools 只识别 ace_trace_runtime.lib，实产 libace_trace_runtime.a。后续 runtime-warm 亦固定 .lib，prepare-av-providers 非 Windows 入口显式拒绝。未执行两组，未用改名或伪件绕过。保留在 W 的同版待验项。固定入口自行构建的 abi 和 a2x 工具使用其声明的 release profile，未作为日常 debug 成本。新增 Python 专测无编译。
+
+### 2026-12-19 · work · r1 · freeze03 待 H2
+
+S 唯一实施树干净，`plan-1397-dev@619b02003a1c4a6ca47790bdbdf8ac9e92772d0f`，与共同基面 b724004c3c 比较，涉及 9 个脚本与测试文件、上述三个 Rust 文件。Windows 只保留 detached 验证树。已有 1385 的 Native 边界未变。增量 `spark/freeze03.bundle` 仅留 S，git bundle verify 成功，SHA-256 `a5d5086eb972c3965e826577470232d942e398d77691122211d6ec35400eaf90`，先决提交 990598d3f4 与 b724004c3c。H2 取件应先复核该摘要、唯一引用和完整 SHA，再核干净检出、auto-down 及两机工具身份。原 freeze01 不可复用。
+
+- 用 `--language-cases` 选择 19_ffi 全部五例及 av.parity.1094.nested-python-call，providers03 95.86s，259% CPU，最大 RSS 1525504 KiB。32 文件、52 条命令。仅 #45 a2x-worker exit 2，恰为 rust-missing-capability 的 source.foreign-capability 诊断。15 声明键逐行与独立基线相同，两条原 AC build_error 均 ready，3 条预期诊断、1 条声明跳过。C 目标 x86_64-unknown-linux-gnu、sysv64。三份 .so 在隔离副本逐项变更机器号并重签文件摘要，均在准入时报错，恢复后 SHA `9dbf1b44d11b3fe1f1f2f1ddb4aa7282689a16bee8227c39695b1ecedd03a2e1` 仍通过。新门禁能按两个具体键拒绝 providers02。
+- `cargo t ace-spark-av ace-spark-stdlib --prepare-only` 两个 invocation，31.74s（驱动 31.600s），`--run-prepared` 57.14s（驱动 56.374588s），gate_passed=true，AV 4/4、47.891349s，stdlib 13/13、7.921525s，无排除。两组是 ARM 宿主证据，缺失的 W 大组与 Aunix 实跑另记。`cargo t infra-fixed` 复验 gate_passed=true，137/137，另排除 3，驱动 4.052930s，命令 4.20s。上述发现与收尾未独立量时。
+- `python3 -B` 运行 test_spark_ace_linux、test_ace_linux_inputs、test_ace_linux_admission、test_compare_ace_linux_results，42/42，发现 0.035043s，执行含收尾 0.696s，合计 0.730987s。最大 0.4033264s。按类内测试名排序，逐项秒数如下。
+  - HostTests，0.0005391 / 0.0003461 / 0.0007391 / 0.0002318 / 0.0327636 / 0.0011715 / 0.0011370 / 0.0003736 / 0.0001104 / 0.0004272 / 0.0004017 / 0.0001482。
+  - LanguageInputs，0.0000480 / 0.0002346 / 0.0002138 / 0.0001925 / 0.0003015。
+  - LinuxAdmission，0.0001061 / 0.0000802 / 0.0013101 / 0.4033264 / 0.0014349 / 0.2023278 / 0.0004628 / 0.0002929 / 0.0033600 / 0.0004936。
+  - LanguageObservations，0.0004447 / 0.0002383 / 0.0000808 / 0.0001002。ReceiptControls，0.0086511 / 0.0063243 / 0.0027098 / 0.0024905 / 0.0012652 / 0.0016868 / 0.0055820 / 0.0010367 / 0.0036558 / 0.0037468 / 0.0048271。
+- X1 在已登记的 RUSTUP_HOME 下复验通过。auto-case 锁定增量构建 0.219s，inventory 4.124s。freeze03.inputs.json 与 H1 同语义，文件 SHA-256 `0407e035b90f069570a8a4444a5e291eaec7aaf65d73f3d2e95585467270a38b`，输入 `10ba29a73c3e48620b44dbe4d12b6b040c958205482d5ff96daf03430bce1564`，pilot 输入 `a08b8ce0a9cc7795c3ed07486015f1405d2b5da3c8cb26859237827401c7d051`。标准库文件 e66358ac… 未变。目标端需另核套件文件本身 `13b742fa359a8810a69e2751f4fb470638bf6d09b93d7fd3f5f534def3e2b711` 及所有清单条目，严禁从交接件执行任意命令。
+
+**S 本地候选清单（开发轮，均由 619b02003 独立制备）。** §6.2 的三个命令分别使用新路径 base03、pilot03、stdlib03。逐件复算哈希、脚本身份、声明集及干净树。每包需独立实跑公共阶段，不能仅凭外观复用，当前四包公共身份不相同。
+
+| 包 | 文件数、含清单字节 | 时间，CPU，最大 RSS KiB | manifest SHA-256 |
+|---|---|---|---|
+| base03 | 14，318683502 | 42.87s，363%，1468940 | `f822080550e9ad3340842da5b4b418f3f8efca5edbd3d872e0c20e13cd541b2c` |
+| pilot03 | 20，489939360 | 50.45s，329%，1466252 | `82dc3206b447aaa188722f80fe864b952178622effa2cf44c8a621e0df754d22` |
+| providers03 | 32，694449559 | 95.86s，259%，1525504 | `9dbf1b44d11b3fe1f1f2f1ddb4aa7282689a16bee8227c39695b1ecedd03a2e1` |
+| stdlib03 | 43，393941967 | 108.93s，544%，2262404 | `97f5cb7f1e0bd7c5de3654788e00a14993174d30624e5a25479979dc5c23180f` |
+
+base03、pilot03、stdlib03 分别 17、28、26 条命令均为 0。pilot 六格逐项核实。stdlib 的 AV/A2R/A2PY 各五格、AC 两格，17/17 ready，源、entry、caps、peer、预期均和独立 SpecDoc 相符。rustfmt 与基面逐块比较，三个受影响文件分别 33→31、12→12、4→4 处既有格式差异，无新增差异，未批改无关行。构建存在基线告警，未据此宣称无告警。
+
+**stage: work · outcome: blocked · next: H2。** 首次自动审批拒绝由 Windows 向 Spark 发送未公开 Git 增量和计划文件，原动作未重试。两端后来已有共同基面，已用本地引用消除该次发件的需要。已询问本案三机私有材料交接授权，尚待答复。W 尚未接收本案实施提交，S 本地封包不代表 W 收件。下一步核准范围内由 W 接收 freeze03，验包、同版重建并在 W 执行 ace-native、ace-av，S 主持 Aunix 双包实跑。只有架构探针和解释器环境已在 Aunix 核实，尚未在那里执行本案的实际 Hello、REPL、集成、语言、标准库或回退。T-03/04 制备代码已提交，缺目标实跑与同版验收，暂不勾选。未进入 T-06/07 全批和 T-11/12，不作推荐切换，不清在途材料和验证树。
 
 ## 10. 待澄清事项
 
