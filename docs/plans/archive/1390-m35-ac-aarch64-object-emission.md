@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-ac/linux-native-platform.md, docs/s
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac, auto-av, auto-test-case]
-current_step: 6
+current_step: 7
 total_steps: 7
 ---
 
@@ -133,7 +133,7 @@ run_m35 disasm objdump -dr "$P/objects/caller.o"
 - [x] T-04 · work · 接 T-03。接通目标缓存与恢复，验证 V-05 和错件重放，复查旧入口。
 - [x] T-05 · work · 接 T-04。做 V-06 及固定组覆盖，交 OS-102 旧 ELF、1040 对照与预期，登记 W2 的旧 COFF、错目标拒绝和冷暖缓存用例，核 AC-03，交 1391 采用版本和可复建样本。
 - [x] T-06 · review · 接 T-01～T-05。独立核对 AC-01～AC-04、实际入口与消费者、负控、未验项、警告和 SD-01、SD-02，失败退回相应工作项，补 §9 记录。
-- [ ] T-07 · merge · 接 T-06，按 AC-05 在冻结版本核验证并集、主线身份与交接，沉淀规范，更新链接、归档并核两端材料和工作树守卫。本案编号为十的倍数。按本仓适用的批量台账查覆盖与到期条件，交主检出单实例错峰办理。Spark 定向验证不能冒充 Windows 全批。
+- [x] T-07 · merge · 接 T-06，按 AC-05 在冻结版本核验证并集、主线身份与交接，沉淀规范，更新链接、归档并核两端材料和工作树守卫。本案编号为十的倍数。按本仓适用的批量台账查覆盖与到期条件，交主检出单实例错峰办理。Spark 定向验证不能冒充 Windows 全批。
 
 ## 9. 复审记录
 
@@ -188,6 +188,13 @@ T-06、AC-01～04。独立复核目标选择、生产入口、符号解码、错
 
 - 经 Linux 守卫预检后变基至 `06627f771`。git range-diff 5/5 等价，按顺序 4696fd473、ba3fd2ff4、d57dd7dad、c61dd4f66、3bb0aabe7 对应 d001dcf2d、51c52e5a6、e9ad6665e、2c254a9a1、993cb35f2。git merge --ff-only 实际交付 `993cb35f220d9b80fcd5232496344c99254f3033`。原冻结点至落地仅文档差异，测试组、锁、实现及所用样本无变化，复用最终门。主检出比对 SD-01、SD-02 与复审文件内容逐字节相同，摘要前缀 da06556ad44f、0f6ce42dffcf、02175b1cdad3。见[交付报告](../../reports/plan-1390.md)。
 - AC-05 交接同版五件及入口，未签 Windows 或 Aunix 执行。上次批量覆盖 `f9486f370d8944e70cfc6c3b94907d8dddef64d9`。1370 已有收据，1380、1390 十号触发归 Windows 主检出单实例合并调度 `cargo t all`，见[固定组归属](../../specs/auto-test-case/fixed-regression-baseline-and-ownership.md)。本机未跑 Windows 全批，未推进批量指针。M3.5 未整体签收。
+
+### 2026-12-19 · stage: merge · cleaned · 7/7
+
+归档 `d33b8860b`。按用户明确批准的 Spark Linux 等价守卫，核主线祖先、真实路径、父链、专树 clean、注册归属、挂载、全深度链接和同用户占用。scripts/check-junctions.sh、find -type l 均 clean。可读进程无关联，受保护项仅 systemd、sshd、ssh-agent、sd-pam、sd_espeak-ng-mb。未在 Windows 或来宾建立本案专树、包或安装副本。
+
+- 移除 `~/.codex/worktrees/lang-1390/auto-lang` 40,365 文件 / 14,620,548,913 逻辑字节（2.816s）。含 target 25,367 / 14,053,522,941，驱动 target 69 / 12,050,518，两处脚本缓存 10 / 195,016。旧库测试 collections_artifacts、link_driver 固定在本专树 docs/plans/attachments/889 产生的 8 个 packed 或 publish-rollback 测试目录共 76 / 2,327,644，已核来源，随树删除，未入库。
+- 移除同组 auto-down 1,376 / 27,489,545（0.027s）、合入分支和空组。登记的 `~/autostack/plan-artifacts/plan-1390` 含初始探针及 r3 运行目录合计 768 / 1,685,944,278（0.294s）已删除。核 Git 工作树列表、分支、目录均无残留，已更新保留登记，零持有。332 个本地文档引用及锚点校验 0.016s，无缺失。OS-102 指向本归档的链接在 auto-os `7a2c08b` 更新。
 
 ## 10. 待澄清事项
 
