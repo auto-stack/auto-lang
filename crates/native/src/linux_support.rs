@@ -212,13 +212,14 @@ fn arm_start(exit_group: u32) -> (Vec<u8>, usize, usize) {
         0x910003e9,                                               // mov x9, sp
         0xaa1f03fd,                                               // mov x29, xzr
         0xf2400d3f,                                               // tst x9, #15
-        0x54000281,                                               // b.ne fail
+        0x540002a1,                                               // b.ne fail
         0xf840852a,                                               // ldr x10, [x9], #8   (argc)
         0x8b0a0d29,                                               // add x9, x9, x10, lsl #3
         0xf840852a, // ldr x10, [x9], #8   (argv terminator)
-        0xb500020a, // cbnz x10, fail
+        0xb500022a, // cbnz x10, fail
         0xf840852a, // env: ldr x10, [x9], #8
         0xb5ffffea, // cbnz x10, env
+        0xaa0903ed, // mov x13, x9 (auxv base)
         0xa8c12d2a, // aux: ldp x10, x11, [x9], #16
         0xb400018a, // cbz x10, fail
         0xf100195f, // cmp x10, #6
@@ -229,18 +230,17 @@ fn arm_start(exit_group: u32) -> (Vec<u8>, usize, usize) {
         0x54000060, // b.eq store
         0xf140417f, // cmp x11, #16, lsl #12
         0x54000081, // b.ne fail
-        0x5800010c, // store: ldr x12, slot
-        0xf900018b, // str x11, [x12]
-        0x94000000, // 0x58: bl ac_start
+        0x580000ec, // store: ldr x12, slot
+        0xa900358b, // stp x11, x13, [x12] (page size, auxv)
+        0x94000000, // 0x5c: bl ac_start
         0x52800000 | (crate::config::TRAP_EXIT_CODE as u32) << 5, // fail: mov w0, #70
         exit_group,
         SVC,
         BRK,
-        0xd503201f, // nop for literal alignment
         0,
         0, // 0x70: slot: .xword mn_pagesz
     ]);
-    (code, 0x70, 0x58)
+    (code, 0x70, 0x5c)
 }
 
 fn arm_syscall(n: usize) -> Vec<u8> {
@@ -293,6 +293,24 @@ pub fn emit_linux_support_object_for(
     let start_len = start_code.len();
     let mut text_all = start_code;
     let mut stub_offs: Vec<(&str, usize, usize)> = Vec::new(); // (name, off, len)
+    if arm {
+        // Compiler-builtins for outlined atomics reference getauxval.
+        // Read the actual kernel vector, including AT_HWCAP. The literal
+        // immediately preceding this function is the relocated page slot.
+        let getauxval = arm_words(&[
+            0x58ffffc1, // ldr x1, .-8
+            0xf9400421, // ldr x1, [x1, #8]
+            0xa8c10c22, // next: ldp x2, x3, [x1], #16
+            0xb40000a2, // cbz x2, missing
+            0xeb00005f, // cmp x2, x0
+            0x54ffffa1, // b.ne next
+            0xaa0303e0, // mov x0, x3
+            RET, 0xaa1f03e0, // missing: mov x0, xzr
+            RET,
+        ]);
+        stub_offs.push(("getauxval", text_all.len(), getauxval.len()));
+        text_all.extend_from_slice(&getauxval);
+    }
     for (i, name) in LINUX_SYSCALL_SYMBOLS.iter().enumerate() {
         let code = if arm {
             arm_syscall(i + 1)
@@ -355,6 +373,9 @@ pub fn emit_linux_support_object_for(
         flags: SymbolFlags::None,
     });
     obj.add_symbol_bss(pagesz_sym, bss, 8, 8);
+    if arm {
+        obj.append_section_bss(bss, 8, 8); // private auxv pointer at mn_pagesz + 8
+    }
 
     // The `ac_start` import the `_start` trampoline calls.
     let ac_start_sym = obj.add_symbol(WriteSymbol {

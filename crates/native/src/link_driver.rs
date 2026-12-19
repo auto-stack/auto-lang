@@ -1045,13 +1045,29 @@ fn check_elf_input_budget(objects: &[ObjectInput], entry_wrapper: &[u8]) -> Resu
     Ok(())
 }
 
-/// Link only the freestanding AArch64 set. No runtime archives, linker
-/// switches from the caller or duplicate-definition relaxation.
+/// Freestanding door. Keep the no-runtime invariant for scalar probes.
 pub fn link_aarch64_elf(
     objects: &[ObjectInput],
     wrapper: &[u8],
     workdir: &Path,
 ) -> Result<ElfLink, MnError> {
+    link_arm(objects, wrapper, workdir, ArmRuntime::None)
+}
+
+pub(crate) enum ArmRuntime<'a> {
+    None,
+    Console,
+    Language { archive: &'a Path, output: &'a Path },
+}
+
+pub(crate) fn link_arm(
+    objects: &[ObjectInput],
+    wrapper: &[u8],
+    workdir: &Path,
+    runtime: ArmRuntime<'_>,
+) -> Result<ElfLink, MnError> {
+    use cranelift_object::object::{File, Object, ObjectSymbol};
+    let mut imports = std::collections::BTreeSet::new();
     let target = crate::mn_target::TargetDesc::LINUX_AARCH64;
     target.require_linux_door()?;
     check_elf_input_budget(objects, wrapper)?;
@@ -1067,7 +1083,6 @@ pub fn link_aarch64_elf(
         // MIR instructions can acquire runtime imports in lowering
         // (e.g. text equality and implicit ownership cleanup). The
         // actual undefined symbols are authoritative for this gate.
-        use cranelift_object::object::{File, Object, ObjectSymbol};
         let file = File::parse(bytes).map_err(|e| MnError::Admit("elf", e.to_string()))?;
         for sym in file.symbols().filter(|s| s.is_undefined()) {
             let import = sym
@@ -1077,16 +1092,88 @@ pub fn link_aarch64_elf(
                 || import.starts_with("mn_coll_")
                 || import.starts_with("mn_sched_")
             {
-                return Err(MnError::Unsupported(
-                    "target",
-                    format!(
-                        "{}: runtime import {import} is unavailable until S3d",
-                        target.triple()
-                    ),
-                ));
+                imports.insert(import);
             }
         }
         details.push_str(&format!("input {name:?} blake3={}\n", blake3::hash(bytes)));
+    }
+
+    // Resolve implicit text operations too. Check and stage the same bytes so
+    // replacing a prepared archive cannot change what the linker consumes.
+    let missing = |name: &str| {
+        MnError::Unsupported(
+            "target-runtime",
+            format!("{}: no admitted definition of {name}", target.triple()),
+        )
+    };
+    let (path, output) = match runtime {
+        ArmRuntime::Language {
+            archive,
+            output: dest,
+        } => (Some(archive.to_owned()), Some(dest)),
+        ArmRuntime::Console if !imports.is_empty() => {
+            if let Some(name) = imports.iter().find(|name| !name.starts_with("ac_rt_")) {
+                return Err(missing(name));
+            }
+            let path = std::env::var_os("ACE_LINUX_TEXT_OBJECT")
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute() && p.is_file())
+                .ok_or_else(|| {
+                    MnError::Infra(format!(
+                        "PREPARATION_REQUIRED: ACE_LINUX_TEXT_OBJECT for {} imports {imports:?}",
+                        target.triple()
+                    ))
+                })?;
+            (Some(path), None)
+        }
+        _ => (None, None),
+    };
+    let archive = if let Some(path) = path {
+        target.require(crate::mn_target::TargetStage::Runtime)?;
+        let bytes = std::fs::read(&path)
+            .map_err(|e| MnError::Infra(format!("runtime {}: {e}", path.display())))?;
+        let total =
+            objects.iter().map(|o| o.bytes.len()).sum::<usize>() + wrapper.len() + bytes.len();
+        if total > MAX_LINK_INPUT_BYTES {
+            return Err(MnError::Resource(
+                "link-input",
+                format!("ARM link including runtime: {total} bytes above cap"),
+            ));
+        }
+        target.check_runtime_members(&path, &bytes, |body| {
+            // ar members are only two-byte aligned. object reads native ELF64 words.
+            let aligned = body.to_vec();
+            let member = File::parse(aligned.as_slice())
+                .map_err(|e| MnError::Admit("elf", format!("runtime member: {e}")))?;
+            if member.kind() != cranelift_object::object::ObjectKind::Relocatable
+                || !member.is_64()
+                || !member.is_little_endian()
+            {
+                return Err(MnError::Admit(
+                    "elf",
+                    "expected ELF64 LE runtime object".into(),
+                ));
+            }
+            if !imports.is_empty() {
+                for sym in member.symbols().filter(|s| {
+                    s.is_definition()
+                        && s.is_global()
+                        && s.kind() == cranelift_object::object::SymbolKind::Text
+                }) {
+                    if let Ok(name) = sym.name() {
+                        imports.remove(name);
+                    }
+                }
+            }
+            Ok(())
+        })?;
+        details.push_str(&format!("runtime blake3={}\n", blake3::hash(&bytes)));
+        Some(bytes)
+    } else {
+        None
+    };
+    if let Some(name) = imports.first() {
+        return Err(missing(name));
     }
 
     // A new private staging area prevents a failed or concurrent attempt
@@ -1095,16 +1182,32 @@ pub fn link_aarch64_elf(
     let stage = workdir.join(format!(".arm-link-{}", std::process::id()));
     std::fs::create_dir(&stage)
         .map_err(|e| MnError::Infra(format!("ELF stage {}: {e}", stage.display())))?;
-    let result = link_elf_inner(
-        objects,
-        wrapper,
-        LINUX_START_TRAMPOLINE,
-        &stage,
-        &[],
-        "plan1391-linux-console",
-        false,
-        Some((target, workdir, &details)),
-    );
+    let mut libs = Vec::new();
+    let result = (|| {
+        if let Some(bytes) = archive {
+            libs.push(stage.join("runtime.a"));
+            std::fs::write(&libs[0], bytes)
+                .map_err(|e| MnError::Infra(format!("stage runtime: {e}")))?;
+        }
+        link_elf_inner(
+            objects,
+            wrapper,
+            LINUX_START_TRAMPOLINE,
+            &stage,
+            &libs,
+            if output.is_some() {
+                "plan1404-linux-language"
+            } else {
+                "plan1391-linux-console"
+            },
+            false,
+            Some((target, workdir, &details, output)),
+        )
+    })();
+    // A remaining archive also fails the non-recursive stage cleanup below.
+    for path in libs {
+        let _ = std::fs::remove_file(path);
+    }
     if let Err(e) = std::fs::remove_dir(&stage) {
         let status = result
             .err()
@@ -1195,10 +1298,10 @@ fn link_elf_inner(
     support_libs: &[PathBuf],
     link_receipt_extra: &str,
     allow_multiple_definition: bool,
-    checked: Option<(crate::mn_target::TargetDesc, &Path, &str)>,
+    checked: Option<(crate::mn_target::TargetDesc, &Path, &str, Option<&Path>)>,
 ) -> Result<ElfLink, MnError> {
     let mut details = String::new();
-    if let Some((_, _, inputs)) = checked {
+    if let Some((_, _, inputs, _)) = checked {
         details = inputs.to_owned();
     } else {
         check_elf_input_budget(objects, entry_wrapper)?;
@@ -1282,8 +1385,23 @@ fn link_elf_inner(
     owned.push(tmp_exe.clone());
     let tmp_receipt = workdir.join(format!(".tmp-mn8-elf-link-{tag}.txt"));
     owned.push(tmp_receipt.clone());
-    let output = checked.map_or(workdir, |(_, path, _)| path);
-    let exe_path = output.join(format!("mn8-elf-out-{tag}.elf"));
+    let output = checked.map_or(workdir, |(_, path, ..)| path);
+    let exe_path = if let Some((_, _, _, Some(dest))) = checked {
+        if let Some(parent) = dest.parent() {
+            if let Err(e) = std::fs::create_dir_all(parent) {
+                return Err(fail(MnError::Infra(format!("ELF destination: {e}")), owned));
+            }
+        }
+        if dest.file_name() == Some(std::ffi::OsStr::new(".mn-link.txt")) {
+            return Err(fail(
+                MnError::Infra("ELF destination conflicts with receipt".into()),
+                owned,
+            ));
+        }
+        dest.to_owned()
+    } else {
+        output.join(format!("mn8-elf-out-{tag}.elf"))
+    };
     let receipt_path = output.join(".mn-link.txt");
     let backup = workdir.join(format!(".tmp-mn8-old-elf-{tag}.elf"));
 
@@ -1294,6 +1412,9 @@ fn link_elf_inner(
     cmd.arg(format!("--entry={entry_symbol}"));
     if checked.is_some() {
         cmd.arg("-static");
+        if !support_libs.is_empty() {
+            cmd.arg("--gc-sections");
+        }
     }
     if allow_multiple_definition {
         cmd.arg("--allow-multiple-definition");

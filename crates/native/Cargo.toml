@@ -157,3 +157,7 @@ path = "tests/plan1164_language_corpus.rs"
 [[test]]
 name = "linux"
 path = "tests/linux.rs"
+
+[[test]]
+name = "spark_runtime_1404"
+path = "tests/spark_runtime_1404.rs"

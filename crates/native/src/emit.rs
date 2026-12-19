@@ -970,6 +970,11 @@ pub(crate) fn prepare_elf_data(target: TargetDesc, ctx: &mut cranelift_codegen::
         // cranelift-object 0.126 cannot encode ADR_PREL_PG_HI21 for
         // colocated data. Use the non-PIC far form (ABS64 literal pool)
         // for this target only, including console literals and scratch.
+        // Taking a local code address (task trampoline or closure) has
+        // the same ADRP restriction as data.
+        for function in ctx.func.dfg.ext_funcs.values_mut() {
+            function.colocated = false;
+        }
         for value in ctx.func.global_values.values_mut() {
             if let ir::GlobalValueData::Symbol { colocated, .. } = value {
                 *colocated = false;
@@ -1277,6 +1282,29 @@ pub fn emit_language_foreign_unit_elf_with(
         lang_err,
     )
     .map(|(object, _)| object)
+}
+
+pub(crate) fn emit_arm_language_unit(
+    unit: &MirModule,
+    sched: Option<&lower::SchedCtx>,
+    lang_err: bool,
+    trap: bool,
+) -> Result<UnitObject, MnError> {
+    emit_unit_coff_mode(
+        unit,
+        None,
+        None,
+        if trap {
+            lower::LowerMode::TrapProbe
+        } else {
+            lower::LowerMode::Language
+        },
+        false,
+        TargetDesc::LINUX_AARCH64,
+        sched,
+        lang_err,
+    )
+    .map(|(obj, _)| obj)
 }
 
 /// Self-contained checked scalar units use the same reason-carrying

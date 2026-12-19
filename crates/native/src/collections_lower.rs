@@ -525,7 +525,14 @@ pub struct CollSchedCallee {
 
 pub fn emit_unit_coff(m: &MirModule) -> Result<emit::UnitObject, MnError> {
     let layouts = admit_layouts(m)?;
-    emit_admitted(m, &layouts, emit::make_isa()?, crate::mn_target::MnOsTarget::WinMsvc, false, &[])
+    emit_admitted(
+        m,
+        &layouts,
+        emit::make_isa()?,
+        crate::mn_target::TargetDesc::WINDOWS_X86_64,
+        false,
+        &[],
+    )
 }
 
 /// PLAN-1170 T-03 (D-1170-04): the ordinary-language route's unit object.
@@ -547,7 +554,7 @@ pub fn emit_unit_coff_language_with_sched(
         m,
         &layouts,
         emit::make_isa()?,
-        crate::mn_target::MnOsTarget::WinMsvc,
+        crate::mn_target::TargetDesc::WINDOWS_X86_64,
         lang_err,
         sched_callees,
     )
@@ -555,14 +562,35 @@ pub fn emit_unit_coff_language_with_sched(
 
 /// PLAN-1181: Linux System V ELF counterpart of `emit_unit_coff_language`.
 pub fn emit_unit_elf_language(m: &MirModule, lang_err: bool) -> Result<emit::UnitObject, MnError> {
+    emit_unit_elf_for(crate::mn_target::TargetDesc::LINUX_X86_64, m, lang_err)
+}
+
+pub(crate) fn emit_unit_elf_for(
+    target: crate::mn_target::TargetDesc,
+    m: &MirModule,
+    lang_err: bool,
+) -> Result<emit::UnitObject, MnError> {
     let layouts = admit_layouts(m)?;
-    let target = crate::mn_target::MnOsTarget::LinuxGnu;
-    emit_admitted(m, &layouts, emit::make_isa_for(target)?, target, lang_err, &[])
+    emit_admitted(
+        m,
+        &layouts,
+        emit::make_isa_for_target(target)?,
+        target,
+        lang_err,
+        &[],
+    )
 }
 
 pub fn emit_hosted_unit_coff(m: &MirModule) -> Result<emit::UnitObject, MnError> {
     let layouts = admit_layouts_lane(m, true, false)?;
-    emit_admitted(m, &layouts, emit::make_isa_speed()?, crate::mn_target::MnOsTarget::WinMsvc, false, &[])
+    emit_admitted(
+        m,
+        &layouts,
+        emit::make_isa_speed()?,
+        crate::mn_target::TargetDesc::WINDOWS_X86_64,
+        false,
+        &[],
+    )
 }
 
 pub fn emit_hosted_unit_coff_language(m: &MirModule, lang_err: bool) -> Result<emit::UnitObject, MnError> {
@@ -579,7 +607,7 @@ pub fn emit_hosted_unit_coff_language_with_sched(
         m,
         &layouts,
         emit::make_isa_speed()?,
-        crate::mn_target::MnOsTarget::WinMsvc,
+        crate::mn_target::TargetDesc::WINDOWS_X86_64,
         lang_err,
         sched_callees,
     )
@@ -589,7 +617,7 @@ pub(crate) fn emit_checked(checked: &CheckedCollectionUnit) -> Result<emit::Unit
         checked.module(),
         checked.layouts(),
         emit::make_isa()?,
-        crate::mn_target::MnOsTarget::WinMsvc,
+        crate::mn_target::TargetDesc::WINDOWS_X86_64,
         false,
         &[],
     )
@@ -598,7 +626,7 @@ fn emit_admitted(
     m: &MirModule,
     layouts: &[crate::collections_layout::Descriptor],
     isa: cranelift_codegen::isa::OwnedTargetIsa,
-    target: crate::mn_target::MnOsTarget,
+    target: crate::mn_target::TargetDesc,
     lang_err: bool,
     sched_callees: &[CollSchedCallee],
 ) -> Result<emit::UnitObject, MnError> {
@@ -949,6 +977,7 @@ fn emit_admitted(
         lower.fb.seal_all_blocks();
         lower.fb.finalize();
     }
+    emit::prepare_elf_data(target, &mut context);
     om.define_function(id, &mut context).map_err(backend)?;
     let bytes = om.finish().emit().map_err(backend)?;
     if bytes.len() > crate::config::MAX_COFF_BYTES {
@@ -3588,7 +3617,7 @@ pub fn emit_wrapper_coff(entry_symbol: &str, knobs: &WrapperKnobs) -> Result<Vec
         &[],
         0,
         ExitMode::Cell,
-        crate::mn_target::MnOsTarget::WinMsvc,
+        crate::mn_target::TargetDesc::WINDOWS_X86_64,
     )
 }
 
@@ -3601,7 +3630,7 @@ pub fn emit_wrapper_elf(entry_symbol: &str, knobs: &WrapperKnobs) -> Result<Vec<
         &[],
         0,
         ExitMode::Cell,
-        crate::mn_target::MnOsTarget::LinuxGnu,
+        crate::mn_target::TargetDesc::LINUX_X86_64,
     )
 }
 
@@ -3618,7 +3647,7 @@ pub fn emit_wrapper_elf_with_wide_exit(
         &[],
         0,
         ExitMode::Cell,
-        crate::mn_target::MnOsTarget::LinuxGnu,
+        crate::mn_target::TargetDesc::LINUX_X86_64,
         report_wide_exit,
     )
 }
@@ -3639,7 +3668,7 @@ pub fn emit_wrapper_coff_dyn_entry(
         &[],
         0,
         ExitMode::DynI32(i32_words),
-        crate::mn_target::MnOsTarget::WinMsvc,
+        crate::mn_target::TargetDesc::WINDOWS_X86_64,
     )
 }
 
@@ -3656,7 +3685,7 @@ pub fn emit_wrapper_elf_dyn_entry(
         &[],
         0,
         ExitMode::DynI32(i32_words),
-        crate::mn_target::MnOsTarget::LinuxGnu,
+        crate::mn_target::TargetDesc::LINUX_X86_64,
     )
 }
 
@@ -3674,7 +3703,7 @@ pub fn emit_wrapper_elf_dyn_entry_with_wide_exit(
         &[],
         0,
         ExitMode::DynI32(i32_words),
-        crate::mn_target::MnOsTarget::LinuxGnu,
+        crate::mn_target::TargetDesc::LINUX_X86_64,
         report_wide_exit,
     )
 }
@@ -3700,7 +3729,7 @@ pub fn emit_wrapper_coff_hosted_mode(
         &[],
         0,
         exit_mode,
-        crate::mn_target::MnOsTarget::WinMsvc,
+        crate::mn_target::TargetDesc::WINDOWS_X86_64,
     )
 }
 
@@ -3757,7 +3786,7 @@ pub fn emit_program_wrapper_coff_hosted_mode(
         &initializers,
         module.globals.len(),
         exit_mode,
-        crate::mn_target::MnOsTarget::WinMsvc,
+        crate::mn_target::TargetDesc::WINDOWS_X86_64,
     )
 }
 
@@ -3790,7 +3819,7 @@ pub fn emit_wrapper_coff_dyn_auto(
         &[],
         0,
         ExitMode::DynAuto,
-        crate::mn_target::MnOsTarget::WinMsvc,
+        crate::mn_target::TargetDesc::WINDOWS_X86_64,
     )
 }
 
@@ -3806,7 +3835,7 @@ pub fn emit_wrapper_elf_dyn_auto(
         &[],
         0,
         ExitMode::DynAuto,
-        crate::mn_target::MnOsTarget::LinuxGnu,
+        crate::mn_target::TargetDesc::LINUX_X86_64,
     )
 }
 
@@ -3817,7 +3846,7 @@ fn emit_wrapper(
     initializers: &[String],
     globals: usize,
     exit_mode: ExitMode,
-    target: crate::mn_target::MnOsTarget,
+    target: crate::mn_target::TargetDesc,
 ) -> Result<Vec<u8>, MnError> {
     emit_wrapper_impl(
         entry_symbol,
@@ -3832,21 +3861,21 @@ fn emit_wrapper(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn emit_wrapper_impl(
+pub(crate) fn emit_wrapper_impl(
     entry_symbol: &str,
     knobs: &WrapperKnobs,
     hosted_caps: Option<(u64, u64)>,
     initializers: &[String],
     globals: usize,
     exit_mode: ExitMode,
-    target: crate::mn_target::MnOsTarget,
+    target: crate::mn_target::TargetDesc,
     report_wide_exit: bool,
 ) -> Result<Vec<u8>, MnError> {
     let call_conv = target.call_conv();
     let exit_symbol = target.exit_import();
     let mut om = ObjectModule::new(
         ObjectBuilder::new(
-            emit::make_isa_for(target)?,
+            emit::make_isa_for_target(target)?,
             "mn-coll-start",
             default_libcall_names(),
         )
@@ -4421,7 +4450,7 @@ fn emit_wrapper_impl(
             None => result,
         };
         if report_wide_exit
-            && matches!(target, crate::mn_target::MnOsTarget::LinuxGnu)
+            && target.os() == crate::mn_target::TargetOs::Linux
             && matches!(exit_mode, ExitMode::Cell | ExitMode::DynI32(_))
         {
             let wide_sig = Signature {
@@ -4444,6 +4473,7 @@ fn emit_wrapper_impl(
         fb.seal_all_blocks();
         fb.finalize();
     }
+    emit::prepare_elf_data(target, &mut context);
     om.define_function(start, &mut context).map_err(backend)?;
     om.finish().emit().map_err(backend)
 }

@@ -843,6 +843,11 @@ where
         build(om, &mut fb, entry);
         fb.finalize();
     }
+    if om.isa().triple().architecture
+        == target_lexicon::Architecture::Aarch64(target_lexicon::Aarch64Architecture::Aarch64)
+    {
+        crate::emit::prepare_elf_data(crate::mn_target::TargetDesc::LINUX_AARCH64, &mut ctx);
+    }
     om.define_function(id, &mut ctx)
         .map_err(|e| MnError::Backend(format!("define platform shim fn: {e}")))
 }

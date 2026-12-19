@@ -551,14 +551,11 @@ pub fn emit_unit_coff_platform(m: &MirModule, lang_err: bool) -> Result<emit::Un
 
 /// PLAN-1063: Linux System V ELF counterpart of `emit_unit_coff_platform`.
 pub fn emit_unit_elf_platform(m: &MirModule, lang_err: bool) -> Result<emit::UnitObject, MnError> {
-    let layouts = admit_layouts_platform(m, true, true)?;
-    emit_admitted_for(
+    emit_unit_elf_for(
+        crate::mn_target::TargetDesc::LINUX_X86_64,
         m,
-        &layouts,
         lang_err,
         true,
-        true,
-        crate::mn_target::MnOsTarget::LinuxGnu,
     )
 }
 
@@ -584,15 +581,26 @@ pub fn emit_unit_elf_language_with(
     m: &MirModule,
     lang_err: bool,
 ) -> Result<emit::UnitObject, MnError> {
-    let layouts = admit_layouts_with(m, true)?;
-    emit_admitted_for(
+    emit_unit_elf_for(
+        crate::mn_target::TargetDesc::LINUX_X86_64,
         m,
-        &layouts,
         lang_err,
-        true,
         false,
-        crate::mn_target::MnOsTarget::LinuxGnu,
     )
+}
+
+pub(crate) fn emit_unit_elf_for(
+    target: crate::mn_target::TargetDesc,
+    m: &MirModule,
+    lang_err: bool,
+    platform: bool,
+) -> Result<emit::UnitObject, MnError> {
+    let layouts = if platform {
+        admit_layouts_platform(m, true, true)?
+    } else {
+        admit_layouts_with(m, true)?
+    };
+    emit_admitted_for(m, &layouts, lang_err, true, platform, target)
 }
 
 /// PLAN-1147 T-02b: the platform axis of the object cache identity — the
@@ -623,7 +631,7 @@ fn emit_admitted(
         lang_err,
         language,
         platform,
-        crate::mn_target::MnOsTarget::WinMsvc,
+        crate::mn_target::TargetDesc::WINDOWS_X86_64,
     )
 }
 
@@ -633,14 +641,18 @@ fn emit_admitted_for(
     lang_err: bool,
     language: bool,
     platform: bool,
-    target: crate::mn_target::MnOsTarget,
+    target: crate::mn_target::TargetDesc,
 ) -> Result<emit::UnitObject, MnError> {
     // PLAN-1147 T-02b: the authorized route emits the widened domain too.
     let language = language || platform;
     let call_conv = target.call_conv();
     let mut om = ObjectModule::new(
-        ObjectBuilder::new(emit::make_isa_for(target)?, "mn-closures", default_libcall_names())
-            .map_err(backend)?,
+        ObjectBuilder::new(
+            emit::make_isa_for_target(target)?,
+            "mn-closures",
+            default_libcall_names(),
+        )
+        .map_err(backend)?,
     );
     let f = &m.funcs[0];
     let mir_sig = m
@@ -984,6 +996,7 @@ fn emit_admitted_for(
         lower.fb.seal_all_blocks();
         lower.fb.finalize();
     }
+    emit::prepare_elf_data(target, &mut context);
     om.define_function(id, &mut context).map_err(backend)?;
     let bytes = om.finish().emit().map_err(backend)?;
     if bytes.len() > crate::config::MAX_COFF_BYTES {

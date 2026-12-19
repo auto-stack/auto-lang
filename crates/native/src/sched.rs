@@ -145,6 +145,14 @@ pub fn sched_callees_for_target(
     language: bool,
     target: crate::mn_target::MnOsTarget,
 ) -> Result<lower::SchedCtx, SchedDiag> {
+    sched_callees_for_desc(module, language, target.desc())
+}
+
+pub(crate) fn sched_callees_for_desc(
+    module: &MirModule,
+    language: bool,
+    target: crate::mn_target::TargetDesc,
+) -> Result<lower::SchedCtx, SchedDiag> {
     let mut callees = Vec::with_capacity(module.funcs.len());
     for f in &module.funcs {
         let symbol = symbols::function_symbol(&module.owner, &f.name);
@@ -226,7 +234,7 @@ fn has_host_call(module: &MirModule) -> bool {
 pub fn emit_sched_wrapper_coff(entry_symbol: &str) -> Result<Vec<u8>, MnError> {
     emit_wrapper(
         entry_symbol,
-        crate::mn_target::MnOsTarget::WinMsvc,
+        crate::mn_target::TargetDesc::WINDOWS_X86_64,
         false,
         false,
         false,
@@ -256,7 +264,7 @@ pub fn emit_sched_language_wrapper_coff(
     // drain and its state symbol ride the same link.
     emit_wrapper(
         entry_symbol,
-        crate::mn_target::MnOsTarget::WinMsvc,
+        crate::mn_target::TargetDesc::WINDOWS_X86_64,
         uses_platform,
         true,
         unit_entry,
@@ -277,7 +285,7 @@ pub fn emit_sched_language_wrapper_elf(
 ) -> Result<Vec<u8>, MnError> {
     emit_wrapper(
         entry_symbol,
-        crate::mn_target::MnOsTarget::LinuxGnu,
+        crate::mn_target::TargetDesc::LINUX_X86_64,
         uses_platform,
         true,
         unit_entry,
@@ -288,9 +296,9 @@ pub fn emit_sched_language_wrapper_elf(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn emit_wrapper(
+pub(crate) fn emit_wrapper(
     entry_symbol: &str,
-    target: crate::mn_target::MnOsTarget,
+    target: crate::mn_target::TargetDesc,
     uses_platform: bool,
     uses_net: bool,
     unit_entry: bool,
@@ -298,7 +306,7 @@ fn emit_wrapper(
     lang_nonce: u64,
     report_wide_exit: bool,
 ) -> Result<Vec<u8>, MnError> {
-    let isa = emit::make_isa_for(target)?;
+    let isa = emit::make_isa_for_target(target)?;
     let builder = ObjectBuilder::new(isa, "mn8-sched-start", default_libcall_names())
         .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
     let mut om = ObjectModule::new(builder);
@@ -342,7 +350,8 @@ fn emit_wrapper(
     } else {
         None
     };
-    let platform_audit = if uses_platform && target == crate::mn_target::MnOsTarget::WinMsvc {
+    let platform_audit = if uses_platform && target == crate::mn_target::TargetDesc::WINDOWS_X86_64
+    {
         Some(
             om.declare_function(
                 crate::platform_io::LIVE_RESOURCES,
@@ -359,7 +368,7 @@ fn emit_wrapper(
         params: vec![AbiParam::new(cranelift_codegen::ir::types::I32)],
         returns: vec![],
     };
-    let exit_symbol = if target == crate::mn_target::MnOsTarget::LinuxGnu {
+    let exit_symbol = if target.os() == crate::mn_target::TargetOs::Linux {
         crate::config::LINUX_EXIT_SYMBOL
     } else {
         "ExitProcess"
@@ -367,21 +376,19 @@ fn emit_wrapper(
     let exit_id = om
         .declare_function(exit_symbol, Linkage::Import, &exit_sig)
         .map_err(|e| MnError::Backend(format!("declare {exit_symbol}: {e}")))?;
-    let wide_exit_id = if target == crate::mn_target::MnOsTarget::LinuxGnu
-        && report_wide_exit
-        && !unit_entry
-    {
-        Some(
-            om.declare_function(
-                crate::console::LANG_EXIT_REPORT_SYMBOL,
-                Linkage::Import,
-                &exit_sig,
+    let wide_exit_id =
+        if target.os() == crate::mn_target::TargetOs::Linux && report_wide_exit && !unit_entry {
+            Some(
+                om.declare_function(
+                    crate::console::LANG_EXIT_REPORT_SYMBOL,
+                    Linkage::Import,
+                    &exit_sig,
+                )
+                .map_err(|e| MnError::Backend(format!("declare mn_lang_exit_report: {e}")))?,
             )
-            .map_err(|e| MnError::Backend(format!("declare mn_lang_exit_report: {e}")))?,
-        )
-    } else {
-        None
-    };
+        } else {
+            None
+        };
     let start_sig = Signature {
         call_conv: conv,
         params: vec![],
@@ -677,7 +684,7 @@ fn emit_objects(
     }
     let wrapper = emit_wrapper(
         &entry_symbol,
-        crate::mn_target::MnOsTarget::WinMsvc,
+        crate::mn_target::TargetDesc::WINDOWS_X86_64,
         uses_platform,
         uses_net,
         false,
