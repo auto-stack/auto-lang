@@ -3,8 +3,6 @@
 //! caps, 4096-level deep chains full-path, 512-revision churn with GC
 //! convergence and sentinel survival, and the 512 KiB payload cap.
 
-#![cfg(windows)]
-
 use ace_artifacts::identity::QueryKey;
 use ace_artifacts::store::{run_gc, GcConfig};
 use ace_core::source::SourceProfile;

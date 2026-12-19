@@ -4,8 +4,6 @@
 //! (F-796-R4-07), and the budget ledger wired into the REAL query
 //! paths (F-796-R4-08).
 
-#![cfg(windows)]
-
 use ace_artifacts::store::{run_gc, GcConfig, ManagedStore};
 use ace_core::source::SourceProfile;
 use ace_semantics::adapter::parse_into_input;

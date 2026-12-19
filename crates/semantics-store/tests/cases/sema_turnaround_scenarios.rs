@@ -4,8 +4,6 @@
 //! function body edit on the 1 MiB reference module must go
 //! request → current correct inference published at P90 <= 2000 ms.
 
-#![cfg(windows)]
-
 use ace_semantics_store::open_store;
 use ace_semantics_store::turnaround::{stats_of, Harness, HARD_GATE, SAMPLES};
 

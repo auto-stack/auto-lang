@@ -253,3 +253,232 @@ cat "$P/c-results/err" >&2
 4. **跨机请求。** D0 的最小样单为 `m35-win-request/1`，回执为 `m35-win-result/1`。请求绑定 `request_id / plan_id / repo / revision / inputs_sha256 / groups / expected / target / reason`，外加独立保存的请求字节 SHA-256。回执绑定 `request_id / request_sha256 / revision / host / target / groups / counts / status / exit_code / evidence_sha256`。声明未执行时退出码为空并记录原因。逐组区分通过、失败、未执行与环境阻塞。D0 核定字段解释后按版本交接。首个工具仅接批准的语言仓 Windows 固定组，UI、原生专项及其他仓走各自人工入口。
 5. **送达与恢复。** Spark 生成请求，现有获准渠道交 Windows 负责人查收。Windows 主动在空闲时段核身份、复核范围并执行，禁止把请求当脚本。返回结果后 Spark 对照原请求、主机和实际用例。没有 Windows 证据时保留待验，不妨碍独立实现。C 只访问 Aunix，见[开发通道](#dev-tunnel)。Windows 不跑 Linux/WSL。无自动开端口、上传密钥、切换默认目标或触发全仓回归。
 6. **阶段记录。** 采用按职责生效。把同版成功集、未迁项、验证机、结果与重验触发写入计划 §9。S5c/D7 复用工作负载身份一致的结果，成本按首次、增量、热测和端到端分别记录。归档前折叠必要摘要，再按各机登记及守卫规则清理。
+
+### 8.1 可复制任务分派模板与五类场景（按 Design 83 §1.1 实填）
+
+复制下表逐案登记。主办为非 Spark 时须补 `exception_reason`（缺少的工具/接口/用例）与 `migrate_back_condition`（迁回条件）；主办含 Spark 时须在 `最晚回签时点` 写明 Windows 复核节点；涉及 UI、IME 或剪贴板时不得仅凭组名转交语言仓。
+
+| 仓 | 计划 | 主办 | 验证方 | 源码提交 | 依赖锁 (`Cargo.lock` SHA-256) | host / target / 执行机 | 窗口 | 受影响接口 | 最晚回签时点 | 证据位置 | 回退版本 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `<repo>` | `PLAN-<NNN>` | `<Spark \| Windows \| 双端>` | `<对端>` | `<40位提交>` | `<64位摘要>` | `<build_host> / <target_triple> / <exec_host>` | `<独占/常规时段>` | `<模块/接口>` | `<阶段/模块完成前>` | `plan-artifacts/plan-<NNN>/<repo>/` | `<上一良品提交>` |
+
+五类基准场景（与 V-01 对应，完整 12 列 + 例外/迁回列；开工时将尖括号占位替换为实值）：
+
+| 场景 | 仓 | 计划 | 主办 | 验证方 | 源码提交 | 依赖锁 (`Cargo.lock` SHA-256) | host / target / 执行机 | 窗口 | 受影响接口 | 最晚回签时点 | 证据位置 | 回退版本 | 例外原因 / 迁回条件（非 Spark 主办必填） |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1. 纯词法算法 | `auto-lang` | `PLAN-1394`（示例） | Spark | Windows | `<40位提交>` | `<64位Cargo.lock摘要>` | `aarch64-unknown-linux-gnu` / `aarch64-unknown-linux-gnu` & `x86_64-pc-windows-msvc` / Spark 日常，模块前交 Windows | 常规低负载窗口 | `crates/syntax-runtime/src/lexer/` | 模块可独立交付前完成 Windows `ace-syntax` 复核 | `plan-artifacts/plan-<NNN>/auto-lang/` | `<上一良品提交>` | Spark 默认主办，无例外 |
+| 2. 共享 MIR 修改 | `auto-lang` | `PLAN-1394` / `1385`（示例） | Spark | Windows（+ Aunix 按需） | `<40位提交>` | `<64位Cargo.lock摘要>` | `aarch64-unknown-linux-gnu` / 各消费目标 / Spark + Windows 原消费者 | 各阶段冻结窗口 | MIR、AV、A2R、直接 AC、LSP/UI 调用端 | 每个独立阶段同步核 Windows 原消费者，按实际消费逐项追加 AV/A2R/AC/UI/LSP | `plan-artifacts/plan-<NNN>/auto-lang/` | `<上一良品提交>` | Spark 默认主办，无例外 |
+| 3. Win32 DLL 开发 | `auto-lang` | Win32 provider 案（示例） | Windows | Spark（改跨平台绑定时） | `<40位提交>` | `<64位Cargo.lock摘要>` | `x86_64-pc-windows-msvc` / `x86_64-pc-windows-msvc` / Windows | Windows MSVC 空闲窗口 | Win32 DLL、跨平台绑定 | 同一提交若修改跨平台绑定，同步补 Spark 侧证据 | `plan-artifacts/plan-<NNN>/auto-lang/` | `<上一良品提交>` | 例外：依赖 Win32 API、MSVC、PE/COFF DLL 装载，Linux/Spark 无法原生执行。迁回：恢复跨平台通用接口并提供 Linux 实现后迁回通用层 |
+| 4. FFI 布局与回调 | `auto-lang` | M3.5 S4a/b/c（示例） | 双端各自验证 | Windows + Spark（承诺 Linux x86-64 时加 Aunix） | `<40位提交>` | `<64位Cargo.lock摘要>` | ARM64 AAPCS64 与 Win64 MSVC 并排（SysV x86-64 另验 Aunix） | 首份样本起并排取证 | AAPCS64、Win64 ABI、SysV x86-64 ABI、回调 | 第一份可运行样本起即并排核 Windows Win64 与 AArch64；承诺 Linux x86-64 时加 Aunix | `plan-artifacts/plan-<NNN>/auto-lang/` | `<上一良品提交>` | 例外：AAPCS64、Win64 与 SysV x86-64 ABI/布局互不认证。迁回：仅纯算法层可由 Spark 单独推进，ABI 布局恒需多端并排取证 |
+| 5. 组件主题与 IME / 剪贴板 | `auto-ui` | `UI-275`（示例） | Spark | Windows + Aunix Wayland（触及 IME/剪贴板时） | `<40位提交>` | `<64位Cargo.lock摘要>` | Spark X11 先行；触及 IME 或剪贴板时预约真实 Windows 与 Aunix Wayland | 桌面窗口独占时段 | `auto-ui` 主题、IME、剪贴板 | 触及 IME 或剪贴板时及早预约真实平台；**禁止**仅凭 UI 组名转交 `auto-lang` | `plan-artifacts/plan-<NNN>/auto-ui/` | `<上一良品提交>` | Spark 默认主办通用组件；真实 IME/剪贴板按目标平台预约验收 |
+
+### 8.2 版本化请求与回执规约（D0 冻结字段，供 D1 / D6 消费）
+
+所有交接文件均为 **UTF-8 JSON 对象**，解析器必须**拒绝重复键**、**未知字段**及任何未声明的命令/执行/凭据/绝对路径字段（如 `command`、`cmd`、`shell`、`argv`、`args`、`script`、`exec`、`executable`、`env`、`cwd`、`url`、`remote`、`path`、`token`、`secret`、`private_key`、`username` 等）。
+
+1. **输入清单 `m35-input-manifest/1`**（计算跨 OS 确定性 `inputs_sha256`）：
+   - 顶层必填字段（无 OS 相关字段）：`schema`、`repo`、`revision`（40 位完整提交）、`hash_source`（固定 `"git-blob-raw-bytes"`）、`eol_policy`（固定 `"git-cat-file-blob-no-normalization; .gitattributes pinned in files[]"`）、`file_count`、`files`。
+   - `files` 按仓内 POSIX 相对路径升序唯一排列，至少包含 `.cargo/config.toml`、`.config/nextest-full.toml`、`.gitattributes`、`Cargo.lock`、`scripts/fixed-tests.py`、`scripts/test-governance/toolchains.json`、`scripts/test-groups.toml` 及受测组全部源码/夹具/预期文件（`ace-syntax` 为 `crates/syntax-{artifacts,core,grammar,runtime}/` 全部跟踪文件）。
+   - 每项**仅**包含 `{ path, sha256, size }`，均来自 `git cat-file blob <revision>:<path>` 原始字节（**禁止**把工作树行尾属性或 `worktree_matches_blob` 写入清单正文，以免 Windows `core.autocrlf` 导致两端 `inputs_sha256` 漂移）。本地工作树干净与行尾差异检查单独写入本机诊断文件 `worktree-check.json`。
+   - `inputs_sha256` = 规范化 JSON 清单文件（UTF-8、LF、`sort_keys=True`、`indent=2`、末尾换行）的**原始字节** SHA-256，必须由独立交接渠道传递，禁止用包内自报值自证。
+
+2. **执行请求 `m35-win-request/1`**（`request.json`，另附独立 `request.json.sha256`）：
+   - `schema`: `"m35-win-request/1"`
+   - `request_id`: 只含 `[A-Za-z0-9_-]` 的计划号+唯一轮次（如 `"1392-r01"`）
+   - `plan_id`: `"PLAN-<NNN>"`；`repo`: `"auto-lang"`；`revision`: 40 位完整提交；`inputs_sha256`: 64 位小写 hex
+   - `groups`: 唯一原 TOML 组名非空数组（首轮单组 `["ace-syntax"]`；拒绝 `all`、`ace`、`ace-linux`、`ace-perf`、`ace-spark-*` 及 `-` 开头参数）
+   - `expected`: `{ config_sha256, per_group: { "<group>": { runner, domain, workspace, config_file, expression, tools, min_executed, expected_test_count, expected_test_set_sha256, allowed_exclusions, require_gate_passed: true, allow_zero_executed: false } } }`；`per_group` 的键集合必须与 `groups` 严格相等（不得写“进程退出 0 即可”）
+   - `test_set_sha256` 规范公式（**D0 冻结，跨平台统一**）：取 `results.json` 中 `results[i]["selected"]` 去重后的 `(str(item["binary"]), str(item["test"]))` 集合，逐项格式化为 `f"{binary}::{test}"`，按 Unicode/UTF-8 码点升序排列，每项后接 LF（`\n`，含末尾换行），对 UTF-8 字节计算小写 SHA-256（即 `"".join(f"{s}\n" for s in sorted({f"{x['binary']}::{x['test']}" for x in selected}))`）。
+   - `request.json` 传递要求：通过获准渠道同时交付 `request.json` **原始字节**与独立记录的 `request_sha256`；若对端未收到原件而按规约重建，须如实绑定其实际核准的 `request_sha256`，**禁止**盲抄未核验摘要。
+   - `target`: `"x86_64-pc-windows-msvc"`；`reason`: 非空原因说明（仅说明用途，非命令）
+   - `attempt`: 正整数（首轮 `1`）；`retry_of`: `attempt == 1` 时为 `null`，重试时填上一轮 `request_id`
+
+3. **执行回执 `m35-win-result/1`**（`result.json`）：
+   - `schema`: `"m35-win-result/1"`
+   - 绑定字段：`request_id`、`request_sha256`（由接收方独立核准的请求原始字节 SHA-256）、`plan_id`、`repo`、`revision`、`inputs_sha256`、`target`、`groups`
+   - `host`: `{ rustc_host, os, arch, ... }`，其中 `rustc_host` 必须等于 `target`（且不得等于 Spark 宿主 `aarch64-unknown-linux-gnu`）
+   - `counts`: 按请求组逐组映射 `{ selected, discovered, executed, passed, failed, skipped, not_run, excluded }`
+   - `checks`: `{ config_sha256, gate_passed, invocations: [{ groups, outcome, executed, test_set_sha256, group_test_map? }], wall_seconds? }`；**混合 invocation 无法逐组还原时必须提供 `group_test_map`**；首轮单组 `ace-syntax`
+   - `status`: 仅取 `PASS` | `FAIL` | `BLOCKED` | `NOT_RUN`
+   - `exit_code`: `PASS` 必须为 `0`；`NOT_RUN` 或未启动的 `BLOCKED` 必须为 `null`
+   - `evidence_sha256`: `PASS` 必填原始 `results.json` 文件 SHA-256；`reason`: 非 `PASS` 时必填原因
+   - 重试链：`attempt > 1` 必须带 `retry_of` 与非空 `previous_attempts`（保留首败 `request_id`、`attempt`、`status`、`exit_code`、`reason`）
+
+4. **拒收规则**（任何一项命中均不得签 `PASS`）：同 `request_id` 异内容（`request_sha256` 不符）、错提交、错组名/`expected.per_group` 键不匹配/多组未映射、清单夹带 OS 相关字段、缺 `results.json` 报告或 `--select-only` 充当执行结果、零执行（`executed == 0`）、计数不一致（`executed != passed` 或 `failed/not_run/skipped > 0`）、重复键、未声明命令字段、`NOT_RUN` 带 `exit_code: 0`、重试缺失 `previous_attempts`、绝对路径或秘密信息泄漏。
+
+**与 D1 / D6 的字段冻结关系**：`PLAN-1393`（D1）与 `PLAN-1396`（D6）须直接复用上述 `schema` 与字段语义，不得私设同名异义字段；D6 工具 `scripts/m35_windows_regression.py` 交付前，人工流程严格使用同一格式。
+
+### 8.3 脱敏样例、双端重建步骤与无工具人工接力
+
+以下为**脱敏结构样例**（不含任何本地绝对路径、账号、主机地址或秘密；占位摘要须由实跑生成，**禁止**把示例或本地模拟当成真实 Windows 回签）：
+
+```json
+{
+  "attempt": 1,
+  "expected": {
+    "config_sha256": "<64-hex-test-groups-toml-sha256>",
+    "per_group": {
+      "ace-syntax": {
+        "allow_zero_executed": false,
+        "allowed_exclusions": [
+          "performance::",
+          "linux::",
+          "tests::aavm2_t3::test_aavm2_t3_tower_milestone"
+        ],
+        "config_file": ".config/nextest-full.toml",
+        "domain": "ace",
+        "expected_test_count": 175,
+        "expected_test_set_sha256": "<64-hex-sorted-binary-test-sha256>",
+        "expression": "((((all()) and not test(/(^|::)performance::/))) and not test(/(^|::)linux::/)) and not test(=tests::aavm2_t3::test_aavm2_t3_tower_milestone)",
+        "min_executed": 1,
+        "require_gate_passed": true,
+        "runner": "nextest",
+        "tools": [],
+        "workspace": "."
+      }
+    }
+  },
+  "groups": ["ace-syntax"],
+  "inputs_sha256": "<64-hex-manifest-sha256>",
+  "plan_id": "PLAN-1392",
+  "reason": "M3.5 D0 cross-host ace-syntax roundtrip signoff",
+  "repo": "auto-lang",
+  "request_id": "1392-r01",
+  "retry_of": null,
+  "revision": "<40-hex-full-commit-sha>",
+  "schema": "m35-win-request/1",
+  "target": "x86_64-pc-windows-msvc"
+}
+```
+
+```json
+{
+  "attempt": 1,
+  "checks": {
+    "config_sha256": "<64-hex-test-groups-toml-sha256>",
+    "gate_passed": true,
+    "invocations": [
+      {
+        "executed": 175,
+        "groups": ["ace-syntax"],
+        "outcome": "PASS",
+        "test_set_sha256": "<64-hex-sorted-binary-test-sha256>"
+      }
+    ],
+    "wall_seconds": 0.0
+  },
+  "counts": {
+    "ace-syntax": {
+      "discovered": 175,
+      "excluded": 0,
+      "executed": 175,
+      "failed": 0,
+      "not_run": 0,
+      "passed": 175,
+      "selected": 175,
+      "skipped": 0
+    }
+  },
+  "evidence_sha256": "<64-hex-windows-results-json-sha256>",
+  "exit_code": 0,
+  "groups": ["ace-syntax"],
+  "host": {
+    "arch": "x86_64",
+    "os": "Windows",
+    "rustc_host": "x86_64-pc-windows-msvc"
+  },
+  "inputs_sha256": "<64-hex-manifest-sha256>",
+  "plan_id": "PLAN-1392",
+  "reason": "Sanitized schema example only",
+  "repo": "auto-lang",
+  "request_id": "1392-r01",
+  "request_sha256": "<64-hex-request-json-sha256>",
+  "retry_of": null,
+  "revision": "<40-hex-full-commit-sha>",
+  "schema": "m35-win-result/1",
+  "status": "PASS",
+  "target": "x86_64-pc-windows-msvc"
+}
+```
+
+**独立重建 `input-manifest.json`（Python 3 标准库，双端跨 OS 逐字节一致）**：
+
+```python
+import hashlib, json, subprocess, sys
+from pathlib import Path
+
+rev, out_path = sys.argv[1], Path(sys.argv[2])
+paths = {
+    ".cargo/config.toml", ".config/nextest-full.toml", ".gitattributes",
+    "Cargo.lock", "scripts/fixed-tests.py",
+    "scripts/test-governance/toolchains.json", "scripts/test-groups.toml",
+}
+for d in (
+    "crates/syntax-artifacts", "crates/syntax-core",
+    "crates/syntax-grammar", "crates/syntax-runtime",
+):
+    out = subprocess.check_output(["git", "ls-tree", "-r", "--name-only", rev, d]).decode("utf-8")
+    paths.update(p.strip() for p in out.splitlines() if p.strip())
+files = []
+for rel in sorted(paths):
+    blob = subprocess.check_output(["git", "cat-file", "blob", f"{rev}:{rel}"])
+    files.append({"path": rel, "sha256": hashlib.sha256(blob).hexdigest(), "size": len(blob)})
+doc = {
+    "eol_policy": "git-cat-file-blob-no-normalization; .gitattributes pinned in files[]",
+    "file_count": len(files),
+    "files": files,
+    "hash_source": "git-blob-raw-bytes",
+    "repo": "auto-lang",
+    "revision": rev,
+    "schema": "m35-input-manifest/1",
+}
+raw = (json.dumps(doc, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
+out_path.write_bytes(raw)
+print(hashlib.sha256(raw).hexdigest())
+```
+
+**独立计算 `test_set_sha256`（Python 3 标准库，与上文 §8.2 冻结公式一致）**：
+
+```python
+import hashlib, json, sys
+from pathlib import Path
+
+doc = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+ids = sorted({
+    f"{item['binary']}::{item['test']}"
+    for inv in doc["results"]
+    for item in inv["selected"]
+})
+payload = "".join(f"{s}\n" for s in ids).encode("utf-8")
+print(hashlib.sha256(payload).hexdigest())
+```
+
+**双端重建与人工往返步骤**（D6 未交付前，D2/D3/D5 均按本流程人工复用）：
+
+1. **Spark 端（原生 Bash）**：在干净专树根初始化 `$P` 后，核身份、生成清单、静态选择并运行真实 `ace-syntax`（`domain = "ace"` 须先 `--prepare-only`）：
+   ```bash
+   git rev-parse HEAD && git status --porcelain && rustc -vV
+   python3 -B scripts/fixed-tests.py ace-syntax --select-only > "$P/select.json"
+   cargo t ace-syntax --prepare-only --out "$P/spark-prep"
+   cargo t ace-syntax --run-prepared "$P/spark-prep/prepared.json" --out "$P/spark-syntax"
+   sha256sum "$P/handoff/input-manifest.json" "$P/handoff/request.json" "$P/spark-syntax/results.json"
+   ```
+   经获准文件渠道将脱敏 `input-manifest.json`、`request.json` 以及**独立记录的** `inputs_sha256`、`request_sha256`、`revision` 交给 Windows 负责人。
+
+2. **Windows 端（PowerShell 7，禁止跑 Linux/WSL 用例）**：在已有干净验证树核同一 `<40-hex-full-commit-sha>`，先独立重建 `input-manifest.json` 并用 `Get-FileHash` 核准原始文件字节，再准备并执行单组 `ace-syntax`：
+   ```powershell
+   git rev-parse HEAD
+   git status --porcelain
+   rustc -vV
+   Get-FileHash -Algorithm SHA256 "$P/handoff/input-manifest.json", "$P/handoff/request.json"
+   python -B scripts/fixed-tests.py ace-syntax --select-only > "$P/select.json"
+   cargo t ace-syntax --prepare-only --out "$P/win-prep"
+   if ($LASTEXITCODE -ne 0) { throw "prepare failed: $LASTEXITCODE" }
+   cargo t ace-syntax --run-prepared "$P/win-prep/prepared.json" --out "$P/win-syntax"
+   $winRc = $LASTEXITCODE
+   "$winRc" | Set-Content "$P/win-syntax.rc"
+   Get-FileHash -Algorithm SHA256 "$P/win-syntax/results.json"
+   ```
+   按 `$P/win-syntax/results.json` 逐项填写 `m35-win-result/1`（核 `gate_passed`、`selected_groups`、`executed`、`passed`、`failed`、`skipped`、`not_run`、`excluded` 及 `test_set_sha256`），随 `results.json` 回传 Spark。若 Windows 当前未执行，返回 `status: "NOT_RUN"`、`exit_code: null` 及原因；若环境或身份阻塞，返回 `status: "BLOCKED"`、`exit_code: null` 及原因。
+
+3. **回退与边界**：Windows 负责人未回签真实 `result.json` 与 `results.json` 前，相关跨机验证项必须保留待验，不得以 Spark 本地模拟或 `--select-only` 替代。若需回退，恢复前一已验提交与原 `cargo t <group>` 人工入口。
