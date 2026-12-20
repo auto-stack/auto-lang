@@ -368,6 +368,8 @@ Windows 历史实跑点 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f` 并非复核�
 
 材料在 `D:/autostack/plan-artifacts/plan-1401/auto-lang/r01/delta09/`：`ingest.py` SHA-256 `ad5790bc7051becd28a80554611ca10d9a2687ecd36faefa73e6e223d94576c9`，`ingest.json` `886b24beba31e69042f93e52ca357d642b8f3c17341596c4cdd4fce471ce9524`，`actual.csv` `a15dc8eae6a3dcb271626274e6aa3f9eb15f3ad17d02e620a7e901a1de61fd73`，`actual-w1.csv` `698412a69ed31e71cad2e82137cb7bbb7e660afcf595e1f7ce8d68438146fdd4`，`actual-w2.csv` `7271837ce894874712bd39a2d82c1e42111aa9b52b2bf53bfdf24fbe3b3bd591`。本轮只读核对，无产品构建、无窗口实测、无 Linux/WSL。
 
+**已交办（2026-12-20）。** 三项已写入 [W2 §9](1400-m35-windows-native-abi-acceptance.md)（`1ff2031d30`）。UI-278（`597beb688`）与 OS-102（`bfd7054`）的 §10 前各留一份 W4 待交清单：逐键五态结果与摘要、冻结提交与锁、首败与重放、V-09、H4、回退入口。写入时 1400 专树有未提交的 `source_publication.rs` 改动且 cargo 在运行，W4 未触碰。
+
 **受阻项。** T-05 等 W2 重放 gen1 首红并处理 D-1400-08、09。T-06 等 UI-278 的 59 键、OS-102 的 120 键、V-09 与现场 H4，以及 auto-ui、auto-os 的冻结输入。T-07、T-08 依次后移。
 
 ### 2026-12-21 · stage: new · PLAN-1401 · revision: 4 · outcome: pass（仅分工修订） · next: work（T-03）
