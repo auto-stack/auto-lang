@@ -1,9 +1,11 @@
 use app.invoke.invoke_ct
+use app.paged.paged_len
+use app.paged.paged_new
+use app.paged_file.paged_read_file
+use app.paged_file.paged_write_file
 use std.conv.from_int
 use std.conv.to_int
 use std.env.get
-use std.file.read_bytes
-use std.file.write_bytes
 use std.file.write_text
 use std.time.mono_ms
 
@@ -11,19 +13,18 @@ fn run(deadline i64, abc List<List<int>>) Str {
     let result = invoke_ct(get("AAC1055_BRIDGE"), get("AAC1055_REQUEST"), get("AAC1055_RESPONSE"), abc, get("AAC1055_SOURCE_PIN"), get("AAC1055_GRAMMAR_PIN"), get("AAC1055_SDK_PIN"), get("AAC1055_PASS_PIN"), get("AAC1055_DEP_PIN"), get("AAC1055_CT_RESULT"), deadline)
     let status = result.status
     let frame = result.frame
-    if (frame.len() == 0) { return "ERROR ct.transport " + from_int(status) + "\n" }
-    if (write_bytes(get("AAC1055_FRAME"), frame) != 0) { return "ERROR os.write\n" }
+    if (paged_len(frame) == 0) { return "ERROR ct.transport " + from_int(status) + "\n" }
+    if (paged_write_file(get("AAC1055_FRAME"), frame) != 0) { return "ERROR os.write\n" }
     if (status == 0) { return "CT value\n" }
     return "CT failure\n"
 }
 
 fn read_inputs(deadline i64) Str {
-    let mir = read_bytes(get("AAC1055_ABC"))
-    is mir {
-        Some(abc) -> { return run(deadline, abc) }
-        None -> {}
+    var abc = paged_new()
+    if (paged_read_file(get("AAC1055_ABC"), abc) != 0) {
+        return "ERROR os.read\n"
     }
-    return "ERROR os.read\n"
+    return run(deadline, abc)
 }
 
 fn evaluate() Str {

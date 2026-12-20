@@ -70,13 +70,15 @@ fn run_gen0_ct_client(mut request: Request, abc: Vec<u8>, provider: Option<(&Pat
         r#"
 use app.client.exchange
 use app.client.ct_i32
+use app.paged.paged_new
+use app.paged.paged_push
 
 fn main() int {
-    let abc = List<int>.new()
+    var abc = paged_new()
 "#,
     );
     for octet in abc {
-        main.push_str(&format!("    abc.push({octet})\n"));
+        main.push_str(&format!("    paged_push(abc, {octet})\n"));
     }
     main.push_str(&format!(
         "    let response = exchange({}, {}, {}, {metadata:?}, abc, 5000, 65536)\n",
@@ -94,6 +96,14 @@ fn main() int {
 "#,
     );
     let modules = vec![
+        (
+            "paged.at".into(),
+            include_str!("../../../aac/support/paged.at").into(),
+        ),
+        (
+            "paged_file.at".into(),
+            include_str!("../../../aac/support/paged_file.at").into(),
+        ),
         (
             "digest.at".into(),
             ace_aac_host_conformance::DIGEST_SOURCE.into(),
