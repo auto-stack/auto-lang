@@ -376,6 +376,18 @@ Windows 历史实跑点 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f` 并非复核�
 
 **受阻项。** T-05 等 W2 处理 gen1 时限首红（安静机器复测或修正时限的依据）及 D-1400-08、09。T-06 等 UI-278 的 59 键、OS-102 的 120 键、V-09 与现场 H4，以及 auto-ui、auto-os 的冻结输入。T-07、T-08 依次后移。
 
+#### W3a 早验 · 2026-12-20 · 用户授权后由 W4 代跑
+
+用户授权 W4 现在占用桌面跑 UI-278 的 Windows 原生用例，并授权向 1400 会话发催办（已送达）。以下是冻结前早验，不代签 UI-278。
+
+- **UI 锁与语言候选不配。** auto-lang 候选 `17dfb1871f` 经 `6a85db0f` 默认启用 autoparser 前端，新增依赖 `ace-frontend-autoparser`。UI `e5df977921`（锁 `af65e4d8…`）与主线 `597beb688`（锁 `e708e6a6…`）配 auto-down `48cd962f`、auto-web `10db1317` 时，`--locked --offline` 的 tree、test、build 五条命令全部 rc=101、零执行。在一次性探针树对 `e5df977921` 执行 `cargo metadata --offline`，差异仅新增 `ace-frontend-autoparser`、`ace-source-ast` 两包与一条依赖边（补丁 14 行），结果锁 SHA-256 `2a91291a610fe776d1cc606305a0a75d5837a2bc9e7809438dc5ce479acfb67d`。auto-ui 须在采用提交上提交这条锁更新后才有可冻结的 UI 候选，已写入 [UI-278](../../../auto-ui/docs/plans/278-m35-windows-ui-desktop-acceptance.md)（`a1d5f33bf`）。
+- **无头用例（探针树：UI `e5df977921` 加上述锁差异、auto-lang `17dfb1871f`、auto-down `48cd962f`、auto-web `10db1317`）。** p022 栈点击 5/5（过滤 1552）；plan275 发现 1、执行 1、通过 1，A 与恢复 A 为 `0→1→2→1→0`，B 为 `0→2→3→2→0`，重开均为 0；auto-ui-tool 构建成功，SHA-256 `744d31d17ddeb4e4f533d28c6c5815dd5b81b47848c6070fbf2b27df9fd63a80`。编译告警沿用原状（runtime 297 条、tools 25 条）。首轮按 UI 原锁执行因上述锁差异零执行，不计。
+- **过程失误，如实记录。** 等待脚本把“连续 3 次未见 cargo”当作空闲，实际在第 60 秒已另有 12 个 cargo/rustc 进程，W4 的构建与之重叠约 6 分钟，可能影响 1400 会话当时的计时复测；若其 gen1 安静机器结论取自该时段，须重测。另一次是 W4 的窗口脚本把 `find_hwnd` 的秒级超时误传为 0.15，脚本提前断言，留下 3 个本案启动的 Counter 进程，已按 exe 路径只终止这 3 个并清理。
+- **真窗受阻：桌面锁屏。** 试启动 A 时窗口真实出现（PID、HWND 归属核对通过，窗口 DPI 168、系统 168、客户区 840×1190，与 UI-275 一致），但前台窗口是 `LockApp.exe`，后台启动器经输入队列附加也无法取得前台。锁屏下无法观察真实焦点，按键路径也不成立，V-03 不计。T-03 的 8 动作 A/B/A、T-04 双实例与恢复、96 DPI 轮次均**受阻**，等桌面解锁后重跑。
+- **T-05 静态核对**（auto-os `5b82222d`）：`apps.manifest` SHA-256 `9c4e0f8eb7805bc6c5863edca6b7ca0c786a873a06db06ef4b1c597ee07b8be8`，`.gitmodules` `5e8e1cb6ee754fb3dd56af07d3d8be5b3167d688dfcef19d85f7f7482e9a9a1a`。29 个入口、无重复 ID、28 个 repo 加 1 个本仓 syslog，全部 active，与 T-01 一致。`verify-app-links.py --metadata-only` 在 `5b82222d` 与主线 `bfd7054` 均以 rc=1 拒绝 auto-get 的 SSH 子模块 URL，OS102-APP-LINKS 仍未闭。
+
+材料在 `r01/delta09/w3a/`：`h2-plan275.log`、`h2-p022.log`、`ui-lock.delta.patch`、`t05-*`、`w3a_window.py`。探针组 `D:/autostack/.wt/w4probe/` 经守卫核为 clean 后已删除。`w3a/dev`（约 6.4GB）是本案的构建中间产物，登记为可删除缓存，合入时随材料区删除。`ui-278` 组内的 auto-lang 依赖已切到 `17dfb1871f`，其 UI 锁未动，故该组的 UI 命令在 auto-ui 提交锁更新前仍会以 `--locked` 拒绝。
+
 ### 2026-12-21 · stage: new · PLAN-1401 · revision: 4 · outcome: pass（仅分工修订） · next: work（T-03）
 
 用户确认两台主机、四种系统与架构组合。原计划 r3 文本 SHA-256 为 `18310264fbc1e09377a676659db565934dfd6db570df6f4ae295a4f8a32b5860`。本次仅修订计划，未新增验证通过项。此前排期和等待条件保留作历史，当前按 §§4、6～8 及 [分平台交接表](../design/strategy/v06-m3-m35-execution.md#handoff) 执行。
