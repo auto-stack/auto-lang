@@ -318,6 +318,35 @@ V-05 同一项目同一存储的独立复验。另等 132.925s，`cargo test --l
 
 **2026-12-20 · 排期核对**　[顺序 1 · Windows](../design/strategy/v06-m3-m35-execution.md#windows)。W1 按 T-06 核 Windows 语言、标准库和可移植 AAC。接 W4 冻结，分列 1386 的 Linux 工具验证。 本次仅更新分工，未新增实测或签收。
 
+#### T-05 补差 · r04 · 合并版 `00145dec1b` 与 1413 修复版 `5c9ce2ab25`
+
+2026-12-20。T-03 未冻结，先对 `0f7dfb336c` 之后合入 master 的非文档改动补差：1413 的 `a2r-std`（env/fs/http/json）与 `auto-host-runtime/a2r_std.rs`、1410 的 `a2x-rust/web_lib.rs`、1417 的 `av/coff_admission.rs`、1421 的 `scripts/fixed-tests.py`、`fixed_cost.py` 及 Python 测试，另含 1417 的 `native/tests/cases/cache_tier.rs`（归 W2）。`Cargo.lock` `5808a67e99459d7142c40ace3ca1022b62340841a8e63e108ccb2b872d611c40`、组表 `2f9da79214a3ce067cbb3fb9e83559b7d4288b28cecb0d87813bddc824190eba` 及 1044 合同 TSV 在此区间零差异，auto-test-cases 43/43 的 1416 证据输入未变，本轮不重跑。专树先快进至 `00145dec1bd931a6967ed85acac051074b3f1ae3`，后再快进至 `5c9ce2ab2581ea6ff138049bcd9fcb378c05c703`（仅多 `a2r-std` 测试代码与文档），auto-down 仍为 `48cd962fbd`。材料根 `D:/autostack/plan-artifacts/plan-1399/auto-lang/r04/`，`CARGO_BUILD_JOBS=2`、`NEXTEST_TEST_THREADS=2`、`CARGO_INCREMENTAL=0`、`RUSTUP_TOOLCHAIN=stable-x86_64-pc-windows-msvc`。开跑前按单实例规则等其他任务的 cargo 退出，等待 2842.1s，19:08:42 起。
+
+| 批次目录 | 版本 | 固定组 | 结果 | 选择 / 执行 / 通过 | 排除 | 外层（准备 / 运行） | `results.json` SHA-256 |
+|---|---|---|---|---|---:|---|---|
+| `a2x4-run` | `00145dec1b` | `ace-a2x` | PASS | 718 / 718 / 718 | 15 | 800.706s（四组合）/ 216.397s（四组合） | `b0200ec223c0655cb04cfe32a64945991817d671131728ad05b64d74a07fd210` |
+| `a2x4-run` | 同上 | `auto-generation-core` | PASS | 63 / 63 / 63 | 0 | 同上 | 同上 |
+| `a2x4-run` | 同上 | `a2r-std` | **FAIL（首败）** | 118 / 118 / 117 | 0 | 同上 | 同上 |
+| `a2x4-run` | 同上 | `auto-host-runtime` | PASS | 143 / 143 / 143 | 0 | 同上 | 同上 |
+| `infra-run` | 同上 | `infra-fixed` | PASS | — / 148 / 148 | 0 | — / 11.631s | `94eff6814cca1d42a6868be7fddd8b31b4a5956ecb2ab6dfc0cbe42f6251bd7a` |
+| `av-run` | 同上 | `ace-av` | PASS | 2624 / 2624 / 2624 | 5 跨目标 + 1 原忽略 | 346.855 / 441.734s | `84b063e7568ebe75e4c48f71e9c30af90871b996cf6df42179be45ae129062de` |
+| `case-a2r-run` | 同上 | `case-a2r-language-parity` | PASS | 670 项检查 PASS，0 FAIL | 2086 条 `probe/NOT_RUN`、348 条 SKIP 为原选择条件 | 902.960 / 90.603s | `493544bf1c75eb22ca6e6210a1983cf3454dc0bd8165b2c2f408211a7e023a82` |
+| `a2r-std-one-run`（单例重放） | 同上 | `a2r-std` | **FAIL（确定性复现）** | 1 / 1 / 0 | 0 | 2.074 / 1.993s | `caacae8300bf110c46b47c2da018d0c3977e1a67a7bdc02497b23fc51263d5ba` |
+| `a2r-std-fix-run` | `5c9ce2ab25` | `a2r-std` | PASS | 119 / 119 / 119 | 0 | 7.936 / 31.906s | `f7ef42e9398fa6e365cc7845f7fad5124cd47130bc4870efcdb4d121a941c5c8` |
+| `case-av-run` | `5c9ce2ab25` | `case-av-language-parity` | PASS | 753 项检查 PASS，0 FAIL | 2003 条 `probe/NOT_RUN`、348 条 SKIP 为原选择条件 | 283.053 / 128.478s | `51308795887137b57553287869d1114d6e7fea8207d7a1e309da5faea791eb2c` |
+
+通过组的 `gate_passed: true`，nextest 组 `child_validation.valid: true`，`not_run` 与 `errors` 均空。`a2x4-run` 的总 gate 为 false，仅由 `a2r-std` 一项失败造成，其余三组各自的逐例终态与子校验有效。`ace-av` 沿用 r02 的 `windows_av.py`（SHA-256 `0f65e90a…`，逐字节相同）按 2026-11-14 裁定排除 `console_load_1041` 2 项、`stdlib_assembly_1043` 2 项、`mac_sysplat_1257` 1 项。相对 `00145dec1b`，`5c9ce2ab25` 的非文档差异只有 `a2r-std/src/{fs,env}.rs` 的测试代码，故产品结果只重验 `a2r-std`，其余按输入未变沿用；`case-av-language-parity` 是 r02 之后唯一受 `coff_admission` 影响而未重验的组，一并补验，753 与 r02 同数。
+
+**首败与归属。** `a2r-std fs::plan1413_fs_tests::v02_read_dir_dotfiles_unicode_case_and_missing_distinction` 在 `fs.rs:549` 断言失败，`read_dir` 返回 `[".hidden", "Case.txt", "中文 文件.txt"]`，缺 `case.txt`。单例隔离重放输出逐字相同，排除并发因素。原因是 1413 新增的夹具在同一目录先后写 `Case.txt` 与 `case.txt`，Windows 的 NTFS 不区分大小写，第二次写入覆盖第一个文件，磁盘上只有 3 个名字。`read_dir` 实现原样列出磁盘内容，其余 117 项全过，不属产品回归。该夹具条件在 Windows 上不可表达，Spark 的 Linux 实测不会触发。同期负责 1413 Windows V-04 的会话独立得到相同首败，以 `14dbc71568` 把 `case.txt` 的写入与断言限定为 `#[cfg(not(windows))]`，Windows 改写并断言 `lower.txt`，另增 Windows 专属 `local_data_dir` 测试，产品代码零改动，随后归档 1413（`5c9ce2ab25`；2026-12-21 r2 已按分工修订重新开放）。本案未改产品、预期或跳过条件，首败与重放原件保留。修复版 119/119 含三个 plan1413 用例。
+
+**本轮脚本失误（均未执行产品，不计通过）。** `select-av` 的静态 `--select-only` 误带 `--out`，rc=2；`case-a2r-prep` 首次对 Case 组误传 `--debug-tools`，rc=2、零执行、未产预制，改以 `case-a2r-prep-v2` 重跑。`run_w1_r04.ps1` 首版一处多余括号被 PowerShell 解析拒绝，未启动任何步骤，经 `Parser::ParseFile` 零错误后重跑。`case-av-prep` 首次对 Case 组再次误传 `--debug-tools`，rc=2、零执行，去掉后重跑；重跑脚本只改了步骤名，输出目录仍为 `case-av-prep`、`case-av-run`。
+
+**W1 结果表。** 按 [W4 delta08](1401-m35-windows-milestone-signoff.md) 的 47 个 W1 键生成 `r04/actual-w1-r04.csv`（SHA-256 `7c03535d14f08c9a350dded954353ff42a38ac2b922aa090ce8da88fb1133c1e`）：**41 项有通过依据、6 项待验、0 项未闭失败**。待验为 1386 交叉工具的 Linux `cc/gcc` 部分（留专机）、1406 原生 AAC 的同版控制（原生五组归 W2）、1407 V1·V2 的 migration-inventory 语料、1407 V3 的 Windows 适用性、1408 V-06 的范围与回退、1409 的手动回退实切。41 项中多数的历史证据取自各自原版本，表中逐项注明证据版本，冻结时须按输入适用性重核。生成脚本 `build_w1_r04.py` 首版键与证据错位一项，逐键打印核对后更正。
+
+**V-06 反控补强（`r04/v06_controls_r04.py`）。** 以当前锁 `5808a67e…` 对 r04 的 `ace-av` 和修复版 `a2r-std` 两份真实回执各做 7 个变异副本：旧锁、同数换名、零执行、`child_validation.valid=false`、`gate_passed=false`、只换组名、单项终态改 failed，**14/14 全部拒绝**，0.091s，结果 `v06-controls-r04.json` SHA-256 `c7a86460a3e96b06553ed1f3cfa5b04132dd5c23eee90a715f5affea55707c78`。其中“只换组名”一项是本轮新发现的核对器缺口：r02 的 `v06_controls.py` 及本轮首版核对器只比对用例集，不比组名，换组副本被放过；补上组名比对后拒绝。r02 的 5/5 记录原样保留，但不覆盖该项。此为 1409 V-03 在 Windows 回执上的变异控制证据，仍属冻结前实测。
+
+**交接 · work · r2 · 5/8，下一步 T-06。** 以上均为冻结前实测，不构成同版正式签收，T-06～08 不勾选。W4 的 delta08 表把全部 W1 键列为待验且 T-03 未冻结；冻结后按实际输入重核历史键与本表中标明待重核的项。专树在 `5c9ce2ab25`，干净，无产品改动，无新增仓内用例。
+
 ### 2026-12-21 · stage: new · PLAN-1399 · revision: 3 · outcome: pass（仅分工修订） · next: work（T-06）
 
 用户确认两台主机、四种系统与架构组合。原计划 r2 文本 SHA-256 为 `d4c34d2097b12bac48c1e8841928154e8f264f34990c7fc0c58a6c38eb9b337a`。本次仅修订计划，未新增验证通过项。此前排期和等待条件保留作历史，当前按 §§4、6～8 及 [分平台交接表](../design/strategy/v06-m3-m35-execution.md#handoff) 执行。
