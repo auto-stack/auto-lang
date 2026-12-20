@@ -290,6 +290,8 @@ UI-277、S2e 和 S5b 可在已验范围内复用 L1 结果。L2 交可复核的�
 
 三案都按 AV、A2R 各自的独立窗与 RQ 验证。Launcher 可先使用真实已验的 Notes，再接 Explorer 和 AutoTerm，缺项保留。Spark 结果和安装态采用分开，W3a、W3b 按采用版本领取差额。
 
+**Spark 编译优先项 · 2026-12-20 仅规划。** [UI-282](../../../../auto-ui/docs/reports/plan-282.md) 记录 Explorer 和 Config 已发射 Rust 工程，均未通过离线检查。优先并行安排 [UI-283 控件与键盘](../../../../auto-ui/docs/plans/283-m35-spark-a2r-controls-and-keyboard.md) 和 [PLAN-1413 后端标准库](../../plans/1413-m35-spark-a2r-app-backend-stdlib.md)。[UI-284 实例与值绑定](../../../../auto-ui/docs/plans/284-m35-spark-a2r-store-and-value-binding.md) 接 UI-283，随后由 [UI-285 API 与整包编译](../../../../auto-ui/docs/plans/285-m35-spark-a2r-api-and-app-builds.md) 汇合三案。两款原样工程分别验收 ARM64 链接，Launcher 做回归对照。已有产品归档状态不变，独立窗和 RQ 仍须另验。
+
 <a id="s5c"></a>
 
 ### S5c 与 D7

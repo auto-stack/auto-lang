@@ -1,0 +1,92 @@
+---
+plan_id: PLAN-1413
+status: drafting
+feature_name: "M3.5 Spark A2R 应用后端的文件、环境与类型适配"
+author: [Codex]
+created_at: 2026-12-20
+updated_at: 2026-12-20
+plan_revision: 1
+supersedes_spec_components: [docs/specs/auto-a2r/ordinary-language-and-stdlib.md, docs/specs/a2r-std/project.md]
+new_spec_components: []
+touched_goals: []
+affects: [auto-lang/a2r-std, auto-lang/auto-a2r]
+current_step: 0
+total_steps: 6
+---
+
+# PLAN-1413 · M3.5 Spark A2R 应用后端的文件、环境与类型适配
+
+## 0. 变更摘要
+
+为 M3.5 Spark 上 Explorer 和 Config 生成的 Rust 后端补齐文件、环境访问和实际调用所需的类型适配。与 [UI-283](../../../auto-ui/docs/plans/283-m35-spark-a2r-controls-and-keyboard.md) 可并行。语言仓交付可编译、可运行的后端模块和明确签名，双应用整包由 [UI-285](../../../auto-ui/docs/plans/285-m35-spark-a2r-api-and-app-builds.md) 验收。
+
+## 1. 目标
+
+从两款应用原样源码复现失败，按真实调用链补齐标准库引用、参数和返回值。让 Explorer 的目录清单、预览和文件操作，Config 的偏好读写在隔离根上产生可观察结果。保留缺失、权限失败和符号链接保护。
+
+## 2. 架构方案
+
+沿用 AutoUI 合并后端 → auto-api-gen → auto-generation-core → ACE Rust Web 模块生成器 → 现有标准库及宿主适配层。只修改 auto-lang。先定位表达式、模块限定、运行时导出或调用方 ABI 中的首个偏差。UI 路由、Store、外部服务、终端引擎和产品代码由对应仓维护，禁止按产品名分支或注入空实现。
+
+## 3. 技术栈
+
+Spark AArch64 Linux、Rust、ace-a2x-rust、auto-generation-core、a2r-std、auto-host-runtime。依赖同组 auto-down，原样 UI 与产品仅作只读消费者。
+
+## 4. 需求分析与背景调查
+
+- 依据[模块总览](../specs/overview.md)、[S5b](../design/strategy/v06-m35-delivery-roadmap.md#s5b)、[Web 模块语义](../specs/auto-a2r/ordinary-language-and-stdlib.md)、[运行时标准库](../specs/a2r-std/project.md)与 [UI-282 报告](../../../auto-ui/docs/reports/plan-282.md)。UI-282 两款 emit 均通过，Explorer 与 Config 的 check 各有 196、334 个错误。E0425、E0423 不能直接等同于缺少运行时函数。
+- 取号前 auto-lang `05360e463`（含 [1410](1410-web-lib-list-terminal.md) 的列表与标量实现，Windows V-03 尚未签收），auto-down `48cd962f`、auto-ui `a257c045`、Explorer `9324b65a`、auto-get `0b49579e`、Config `ffb8f9ba`。开工更新实测版本，核对 1410 回传是否触及同一文件，串行合入重叠差异。1410 的分平台授权只适用原案。
+- [Explorer api.at](../../../auto-explorer/src/back/api.at) 的 impl_list 对 `fs.read_dir` 要求 JSON 名单字符串，空串表示失败，随后按项读取大小和时间。另查 [downloads.at](../../../auto-explorer/src/back/downloads.at)。[Config api.at](../../../auto-os-config/auto/src/back/api.at) 使用 `Env.get`、`Env.local_data_dir`、`File.exists/read_text/write_text` 和类型化列表。已存在的 `dir_names` 返回 Vec，不能直接代替 read_dir。
+- `crates/a2x-rust/src/web_lib.rs::emit_method_call` 已适配部分 File/file 调用。`crates/a2r-std/src/fs.rs` 有 read_text_range、exists、is_dir 等，`crates/auto-host-runtime/src/a2r_std.rs` 还包含 copy_recursive、remove_dir。须核最终工程实际指向的模块和整数宽度，优先复用现有实现。
+
+## 5. 详细设计
+
+1. 追踪 `auto-ui/crates/auto-ui-tools/src/rust_ui.rs` 的 `merged_route_a_impl`、`generate_merged_api_client` 实际选路。对照 `crates/auto-generation-core/src/shared_generation.rs` 的 `transpile_back_module_to_rs_with_proofs`、`verify_web_stdlib_refs`、`qualify_a2r_std`、`post_process_db_rs` 以及 `emit_web_module`，核处理前后调用、引用证明与消费 crate 的路径。区分转译失败、缺导出、类型错误与 UI 未生成包装器。
+2. 以当前 VM 合同和产品调用点逐一冻结必需签名。Explorer 核 canonical、parent、join、read_dir、is_dir、metadata、mtime、exists、read_text_range、create_dir、write、rename、copy_recursive、remove_dir、remove_dir_all、delete。Config 补核共享的 File 和 Env 实际入口。保持大小写、错误值、时间单位、路径及数字范围。权限失败、冲突和非法目标按既有语义返回。真实写操作只在隔离根中验证。
+3. 只对解析为内建的接收者生成适配。遮蔽、同名导入仍走原语义。处理已证实属于后端的有类型 List、数值转文本、记录字段、JSON 和字符串借用，实参只求值一次。无匹配签名时保留明确诊断。保留 1410 的锁、作用域和所有权规则。若 UI 工具未走预期分支，用公共转译入口独立复现并交 UI-285 对齐。
+4. 交付时给 UI-285 提供真实模块、调用签名和失败边界。路线图只更新已验范围。不得把非文件类服务、A2R 窗口或 Windows 验证计为通过。
+
+### 规范增量
+
+| delta_id | 动作 | 目标 | 行为变化与原因 | 验收 |
+|---|---|---|---|---|
+| SD-01 | modify | `docs/specs/auto-a2r/ordinary-language-and-stdlib.md` | 在既有 Web 列表和标量规则上明确已核内建的解析、实参转换、遮蔽与拒绝语义，避免误发射裸标识符 | AC-01、02 |
+| SD-02 | modify | `docs/specs/a2r-std/project.md` | 将文件和环境模块的已验可用子集、宿主复用、成功值与失败值列明，区分 JSON 名单和向量 | AC-02、03 |
+
+## 6. 测试设计
+
+均待执行。先核全机占用、依赖锁、工具与源码版本，保留冷编译、准备、发现、执行、清理、整命令耗时及每轮真实终态。
+
+| 检查 | 输入、入口与判据 |
+|---|---|
+| V-01 | 在 `crates/auto-generation-core/tests/plan1413_app_backend.rs`（新建）用两个产品的最小同构源及同仓真实转译 API 分别发射、编译、执行。记录旧版第一个失败位置。用未知方法、错误参数个数、同名局部或导入、计数型参数、调用后再次读源列表作反控。核引用证明和实际输出，禁止字符串替换生成物 |
+| V-02 | Explorer 隔离目录含空目录、中文与空格文件、大小写不同文件和超过预览上限的文本。解析目录 JSON 后按名称集合、大小、mtime 和实际文件对比。检查空目录与缺失目录可区分、路径拼接和分段读取。新建→重命名→复制→移动→删除逐步核磁盘，拒写、同名冲突、非空目录与符号链接删除守卫核返回及原目标内容不变。链接夹具仅限专属外部材料目录，严禁进入 worktree |
+| V-03 | Config 以两套 `AUTOOS_UI_STATE_PATH` 和隔离的用户数据目录测试默认路径、写入、重新读取、损坏输入与拒写，核另一根未改变。用真实 List、Unicode、整数转文本和 JSON 记录核类型，不碰用户配置。以同版 UI 工具按 UI-285 §6 原样生成两款工程，验证所列后端调用可达并无本案诊断，其他首因具名移交。UI 未能触达时保留阻断并另交公共 API 实跑结果 |
+| V-04 | 专树内 `cargo test --locked --offline -p auto-generation-core --test plan1413_app_backend` 和 `cargo test --locked --offline -p ace-a2x-rust --lib web_lib::tests`。冻结组以 `cargo t ace-a2x auto-generation-core a2r-std auto-host-runtime` 为起点，按真实修改补 auto-api-gen、auto-stdlib-assembly 等责任组，未触及的组说明理由。同一组集先 `--select-only`，再 `--prepare-only --debug-tools --out "$P/prep"`，成功后 `--run-prepared "$P/prep/prepared.json" --out "$P/verify"`。核逐例结果和子进程，保留原平台、性能、忽略条件，Windows 专项若失败则在 §9 交接，不自动放行归档 |
+
+## 7. 验收标准
+
+- AC-01 · work · V-01 复现并分清真实生产者、声明、导出与 UI 消费链，负控可区分错误实现。
+- AC-02 · work · V-01、02 的后端代码原样编译执行，磁盘结果、类型和失败路径符合合同。
+- AC-03 · work · V-03 的偏好持久化与隔离通过，双产品调用点逐项有结果，未达部分保持待验。
+- AC-04 · review · 独立复核签名、作用域、路径保护、消费者和 SD-01、02，核 V-04 组选择与回归。
+- AC-05 · merge · 冻结影响组通过，核合入、规范、报告、批次条件、归档与清理。平台例外须有本案依据。
+
+## 8. 执行步骤
+
+确认执行后用 `~/.codex/worktrees/lang-1413/auto-lang`、`codex/lang-1413`，同组真实检出依赖，UI 工具在同组只读源码的消费树构建。登记 `P=~/autostack/plan-artifacts/plan-1413/auto-lang`，外部工程与 target 分轮落 P。主检出仅记计划。
+
+- [ ] T-01 · work · 无前置，核 §4 源版本及 `shared_generation.rs` 真实分支，建立 V-01 首败和签名清单。AC-01。
+- [ ] T-02 · work · 接 T-01，补 `crates/a2r-std/src/{fs,env}.rs` 或已选宿主适配的缺项，验证 V-02、03 的原语结果。AC-02、03。
+- [ ] T-03 · work · 接 T-02，在 `web_lib.rs` 和必要的 `shared_generation.rs` 修正类型与引用并加入 V-01 正反例。AC-01、02。
+- [ ] T-04 · work · 接 T-03，执行 V-01～04，核真实生成工程和隔离根，按调用点交 UI-285。AC-02、03。
+- [ ] T-05 · review · 接 T-04，独立复核并写 `docs/reviews/plan-1413.md`。AC-04。
+- [ ] T-06 · merge · 接 T-05，冻结验证，落实两项规范、`docs/reports/plan-1413.md`、归档引用、守卫和材料清理。AC-05。
+
+## 9. 复审记录
+
+2026-12-20 · stage: new · r1 · outcome: pass · 只完成规划，next: work，待确认后从 T-01 开始。未开树、未构建、未测试。UI-283 可独立开始，UI-285 最终验证须采用本案可追溯的实现提交。
+
+## 10. 待澄清事项
+
+T-01 由语言仓负责人核分支、符号归属和被前置错误遮蔽的实际签名。涉及新文件权限协议、服务提供者或终端 ABI 的需求超出本案时保留具名阻断，交归属仓确认，不凭空定义语义。
