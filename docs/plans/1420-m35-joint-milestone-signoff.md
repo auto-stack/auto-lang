@@ -4,8 +4,8 @@ status: drafting
 feature_name: M3.5 S5d · Windows、Spark 与 Aunix 联合签收
 author: [Codex]
 created_at: 2026-12-20
-updated_at: 2026-12-20
-plan_revision: 1
+updated_at: 2026-12-21
+plan_revision: 2
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
@@ -52,7 +52,7 @@ Git、PowerShell 7、Python 标准库、[固定组表](../../scripts/test-groups
 
 每仓固定完整提交、依赖锁、工具和特性、输入与预期、目标 ABI、实际加载件和系统代际。记录来源、执行机、结果摘要、审核人及回退。跨版复用须证明相关输入和消费路径等价。候选变化先撤回受影响项，交原责任方按新版本补验，保留首次失败与重放。归档案不重开。
 
-### 5.2 三机与产品
+### 5.2 两台主机、四种环境与产品
 
 - Windows x64 MSVC 核 PE/COFF、Win64 DLL、AV、直接 AC、A2R 和原生 UI。Spark ARM64 GNU 核本机三后端、ELF、AAPCS64、X11 真窗及 AAC 已承诺范围。逐平台核源码、行为、拒绝与回收。保留 [1412](../reports/plan-1412.md) 的 CPython 文案差异及 D-1405-01 的直接 AC 异步限制，逐项核适用性与处置依据。
 - 双宿主分别制备，Aunix x86-64 在同代环境执行。语言 musl、动态 provider GNU 2.38、桌面 GNU 2.42 分列。比较同源预期、装载和行为，按各自摘要验包。S4d 语言结果与 S4e 桌面发行分开。核 OS-102 V-09、COSMIC/Wayland 真实交互、安装恢复和 H4。L1 嵌套 Weston、L2 ARM 来宾仅按[实验范围](../design/strategy/v06-m35-delivery-roadmap.md#local-linux)采用。
@@ -90,15 +90,25 @@ python -B scripts/m35_group_audit.py --out "$P/groups.json"
 
 对变更或缺证项，由对应平台在隔离树按实际触面核完整固定组。按 `cargo t <组名> --prepare-only --debug-tools --out <准备目录>` 制备，再用同组名与 `--run-prepared <准备目录>/prepared.json --out <新目录>` 重放。Windows 示例组为 `ace-syntax ace-source ace-a2x`，Native、AV 与 ABI 按 1400 §9 核适用集。Spark 示例组为 `ace-spark-platform-io ace-spark-av ace-spark-a2r ace-spark-stdlib`。核逐例终态、`child_validation` 与 `gate_passed`。UI、OS 和应用沿用责任仓入口。Windows 排除 Linux/WSL，Linux x64 执行归 Aunix。正式压力另排。
 
+### 集中验收交接
+
+用 W4、S5b、S5c、D7、L1/L2 和原规定输入核同版。分列 Spark 的 Linux/ARM64、KVM/QEMU Aunix/ARM64 与 Win 的 Windows/x86-64、Aunix/x86-64。原有双宿主制备和 x86-64 实跑仍须逐项验证。T-05 核未覆盖、拒绝与回退。
+
+按 [分平台交接表](../design/strategy/v06-m3-m35-execution.md#handoff) 复算适用键 **S5b-K、S5b-W、S5b-A、1413-W**，只引用对应阶段的原始结果，归入既有分母。
+
+记录来源提交、工具和包、系统/架构、预期、实际、失败重放及负责人。移交时状态为待核，已有同版证据核实后可复用。原始分母、排除依据和未执行项单列。缺件、零执行、其他架构通过均不能抵扣。
+
 ## 7. 验收标准
 
 | ID | 阶段 | 关闭条件 |
 |---|---|---|
 | AC-01 | work | V-01、02 覆盖清单与候选一致，每项有来源、目标、负责人和适用依据 |
-| AC-02 | work | V-02～04 三机、双宿主和产品的必验终态齐全，装载、拒绝、回退及 H4 可复核 |
+| AC-02 | work | V-02～04 两台主机、四种环境和产品的必验终态齐全，装载、拒绝、回退及 H4 可复核。核 §6 集中验收交接项及其适用范围。 |
 | AC-03 | work | V-05、06 成本可复算，未决必验为零，例外和原入口有据，明确后续能力边界 |
 | AC-04 | review | 独立复核 AC-01～03 及全部反控，核各平台独立复审、遗漏、延后与规范影响 |
 | AC-05 | merge | 冻结后差额已闭，必要并集与里程碑批次有据，联合记录、交接、归档及清理完成 |
+
+**集中验收通过条件**　上述本案适用项逐项有可复算的同版通过证据或明确范围裁定。首败需具名修复和重验。独立复审确认无漏项后方可归档或签收。
 
 ## 8. 执行步骤
 
@@ -107,7 +117,7 @@ python -B scripts/m35_group_audit.py --out "$P/groups.json"
 - [ ] T-01 · work · 授权后核 §4 与各仓 Git，按 §6 建立候选和来源清单。V-01，AC-01。
 - [ ] T-02 · work · 接 T-01，对照 1401 §9 和 Spark 各案，核唯一键、真实进程与变更影响。V-01、02，AC-01。
 - [ ] T-03 · work · 接 T-01，按 1397 §9 与指南 §10 复核双宿主、同代执行、错件拒收与回退。V-03，AC-02。
-- [ ] T-04 · work · 接 T-02，核 OS-101、S5b 各批、OS-102、L1/L2 与 W4 正式交接，列未闭项。V-02、04，AC-02。
+- [ ] T-04 · work · 接 T-02，核 OS-101、S5b 各批、OS-102、L1/L2 与 W4 正式交接，列未闭项。V-02、04，AC-02。同步核本案集中验收交接项。
 - [ ] T-05 · work · 接 T-03、04，复算 1408、1409，核修复重放与回退，交 §9 分平台结果及 M4～M13 采用表。V-05、06，AC-03。
 - [ ] T-06 · review · 接全部 work，独立复核 V-01～06，抽查真实结果和变异拒绝，记录遗漏、告警、规范影响与结论。AC-04。
 - [ ] T-07 · merge · 复审通过后重核冻结差额与受影响完整组并集。按 `docs/plans/.last-batch-regression.json` 核覆盖，在主检出单实例落实十号和里程碑 `cargo t all`，同版去重，保留原排除。V-06，AC-05。
@@ -115,9 +125,19 @@ python -B scripts/m35_group_audit.py --out "$P/groups.json"
 
 ## 9. 复审记录
 
+### 修订前记录（以下旧排期按本节末尾的修订执行）
+
 2026-12-20 · stage: new · PLAN-1420 r1 · outcome: pass · next: 待用户确认 §1～8 并授权 work。仅完成取号和草案静态核对。未建立实施树，未构建、运行测试、签收或打标签。
 
 **2026-12-20 · 排期核对**　[顺序 独立终签 · Windows](../design/strategy/v06-m3-m35-execution.md#windows)。S5d 接 W4、S5b、S5c、D7、L1/L2 及同版证据，核三机、拒绝和回退。与 M3 的 J03 分开。 S5b 汇总计划为 OS-105。 本次仅更新分工，未新增实测或签收。
+
+### 2026-12-21 · stage: new · PLAN-1420 · revision: 2 · outcome: pass（仅分工修订） · next: work（T-01）
+
+用户确认两台主机、四种系统与架构组合。原计划 r1 文本 SHA-256 为 `40d2172ffc3f1096e6aa1847e098076ac8d3c4dd1d119d5818f3a1969d08bb1d`。本次仅修订计划，未新增验证通过项。此前排期和等待条件保留作历史，当前按 §§4、6～8 及 [分平台交接表](../design/strategy/v06-m3-m35-execution.md#handoff) 执行。
+
+接收 S5b-K、S5b-W、S5b-A、1413-W。保留原有验证和未决项，按本版分工完成目标环境的实测或签收核对。
+
+采用版本、工具或场景变化时，原证据仅供对照，补验受影响项。本次修订不扩大执行、发布或环境操作授权。
 
 ## 10. 待澄清事项
 

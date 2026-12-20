@@ -1,16 +1,16 @@
 ---
 plan_id: PLAN-1413
-status: reviewed
+status: executing
 feature_name: "M3.5 Spark A2R 应用后端的文件、环境与类型适配"
 author: [Codex]
 created_at: 2026-12-20
-updated_at: 2026-12-20
-plan_revision: 1
+updated_at: 2026-12-21
+plan_revision: 2
 supersedes_spec_components: [docs/specs/auto-a2r/ordinary-language-and-stdlib.md, docs/specs/a2r-std/project.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/a2r-std, auto-lang/auto-a2r]
-current_step: 5
+current_step: 3
 total_steps: 6
 ---
 
@@ -18,7 +18,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-为 M3.5 Spark 上 Explorer 和 Config 生成的 Rust 后端补齐文件、环境访问和实际调用所需的类型适配。与 [UI-283](../../../auto-ui/docs/plans/283-m35-spark-a2r-controls-and-keyboard.md) 可并行。语言仓交付可编译、可运行的后端模块和明确签名，双应用整包由 [UI-285](../../../auto-ui/docs/plans/285-m35-spark-a2r-api-and-app-builds.md) 验收。
+为 M3.5 Spark 上 Explorer 和 Config 生成的 Rust 后端补齐文件、环境访问和实际调用所需的类型适配。与已归档的 [UI-283](../../../auto-ui/docs/plans/archive/283-m35-spark-a2r-controls-and-keyboard.md) 的成果对照。语言仓交付可编译、可运行的后端模块和明确签名，双应用整包引用 [UI-285](../../../auto-ui/docs/plans/archive/285-m35-spark-a2r-api-and-app-builds.md) 的既有验证。
 
 ## 1. 目标
 
@@ -35,16 +35,22 @@ Spark AArch64 Linux、Rust、ace-a2x-rust、auto-generation-core、a2r-std、aut
 ## 4. 需求分析与背景调查
 
 - 依据[模块总览](../specs/overview.md)、[S5b](../design/strategy/v06-m35-delivery-roadmap.md#s5b)、[Web 模块语义](../specs/auto-a2r/ordinary-language-and-stdlib.md)、[运行时标准库](../specs/a2r-std/project.md)与 [UI-282 报告](../../../auto-ui/docs/reports/plan-282.md)。UI-282 两款 emit 均通过，Explorer 与 Config 的 check 各有 196、334 个错误。E0425、E0423 不能直接等同于缺少运行时函数。
-- 取号前 auto-lang `05360e463`（含 [1410](archive/1410-web-lib-list-terminal.md) 的列表与标量实现，Windows V-03 尚未签收），auto-down `48cd962f`、auto-ui `a257c045`、Explorer `9324b65a`、auto-get `0b49579e`、Config `ffb8f9ba`。开工更新实测版本，核对 1410 回传是否触及同一文件，串行合入重叠差异。1410 的分平台授权只适用原案。
+- 取号前 auto-lang `05360e463`（含 [1410](archive/1410-web-lib-list-terminal.md) 的列表与标量实现，取号时 Windows V-03 尚未签收，现已 718/718 并归档），auto-down `48cd962f`、auto-ui `a257c045`、Explorer `9324b65a`、auto-get `0b49579e`、Config `ffb8f9ba`。开工更新实测版本，核对 1410 回传是否触及同一文件，串行合入重叠差异。1410 的分平台授权只适用原案。
 - [Explorer api.at](../../../auto-explorer/src/back/api.at) 的 impl_list 对 `fs.read_dir` 要求 JSON 名单字符串，空串表示失败，随后按项读取大小和时间。另查 [downloads.at](../../../auto-explorer/src/back/downloads.at)。[Config api.at](../../../auto-os-config/auto/src/back/api.at) 使用 `Env.get`、`Env.local_data_dir`、`File.exists/read_text/write_text` 和类型化列表。已存在的 `dir_names` 返回 Vec，不能直接代替 read_dir。
 - `crates/a2x-rust/src/web_lib.rs::emit_method_call` 已适配部分 File/file 调用。`crates/a2r-std/src/fs.rs` 有 read_text_range、exists、is_dir 等，`crates/auto-host-runtime/src/a2r_std.rs` 还包含 copy_recursive、remove_dir。须核最终工程实际指向的模块和整数宽度，优先复用现有实现。
+
+**本案归档边界**　按用户 2026-12-21 的分工，Spark 在 Linux/ARM64 完成本案实现与实际验证。涉及 Aunix/ARM64 的应用验收由 Spark 的 OS-105 集中执行（KVM/QEMU），按清单和适用范围收件。Windows/x86-64 和 Aunix/x86-64 分别由 Win 端验收。四种结果按系统与架构分列。
+
+本案在 §9 或正式报告中给出提交、工具与依赖锁、可复建输入、命令、逐项预期和实测、首败与剩余项。核 [分平台交接表](../design/strategy/v06-m3-m35-execution.md#handoff) 中的接收计划和键后，可独立复审、合入及归档，无需下游运行或回签。缺少本机必验证据、真实失败未处置或未通过复审仍阻断本案。下游失败阻断对应验收和签收，具名回交修复并按同版重测。
+
+- **1413-W** → [1399 · W1](1399-m35-windows-language-aac-acceptance.md)、[1400 · W2](1400-m35-windows-native-abi-acceptance.md)。在 Windows/MSVC 按 1413 V-04 复跑四组及受影响增量，逐例核 66 个 MSVC、/STACK:268435456、32 个 Node 依赖、worker 空 stderr 与 HTTP 截止。W1 主测，W2 核工具、链接和 ABI 差异，保留首败与重放。
 
 ## 5. 详细设计
 
 1. 追踪 `auto-ui/crates/auto-ui-tools/src/rust_ui.rs` 的 `merged_route_a_impl`、`generate_merged_api_client` 实际选路。对照 `crates/auto-generation-core/src/shared_generation.rs` 的 `transpile_back_module_to_rs_with_proofs`、`verify_web_stdlib_refs`、`qualify_a2r_std`、`post_process_db_rs` 以及 `emit_web_module`，核处理前后调用、引用证明与消费 crate 的路径。区分转译失败、缺导出、类型错误与 UI 未生成包装器。
 2. 以当前 VM 合同和产品调用点逐一冻结必需签名。Explorer 核 canonical、parent、join、read_dir、is_dir、metadata、mtime、exists、read_text_range、create_dir、write、rename、copy_recursive、remove_dir、remove_dir_all、delete。Config 补核共享的 File 和 Env 实际入口。保持大小写、错误值、时间单位、路径及数字范围。权限失败、冲突和非法目标按既有语义返回。真实写操作只在隔离根中验证。
 3. 只对解析为内建的接收者生成适配。遮蔽、同名导入仍走原语义。处理已证实属于后端的有类型 List、数值转文本、记录字段、JSON 和字符串借用，实参只求值一次。无匹配签名时保留明确诊断。保留 1410 的锁、作用域和所有权规则。若 UI 工具未走预期分支，用公共转译入口独立复现并交 UI-285 对齐。
-4. 交付时给 UI-285 提供真实模块、调用签名和失败边界。路线图只更新已验范围。不得把非文件类服务、A2R 窗口或 Windows 验证计为通过。
+4. 对照 UI-285 已归档结果核真实模块、调用签名和失败边界。路线图只更新已验范围。不得把非文件类服务、A2R 窗口或 Windows 验证计为通过。
 
 ### 规范增量
 
@@ -55,14 +61,16 @@ Spark AArch64 Linux、Rust、ace-a2x-rust、auto-generation-core、a2r-std、aut
 
 ## 6. 测试设计
 
-均待执行。先核全机占用、依赖锁、工具与源码版本，保留冷编译、准备、发现、执行、清理、整命令耗时及每轮真实终态。
+执行记录见 §9。先核全机占用、依赖锁、工具与源码版本，保留冷编译、准备、发现、执行、清理、整命令耗时及每轮真实终态。
 
 | 检查 | 输入、入口与判据 |
 |---|---|
 | V-01 | 在 `crates/auto-generation-core/tests/plan1413_app_backend.rs`（新建）用两个产品的最小同构源及同仓真实转译 API 分别发射、编译、执行。记录旧版第一个失败位置。用未知方法、错误参数个数、同名局部或导入、计数型参数、调用后再次读源列表作反控。核引用证明和实际输出，禁止字符串替换生成物 |
 | V-02 | Explorer 隔离目录含空目录、中文与空格文件、大小写不同文件和超过预览上限的文本。解析目录 JSON 后按名称集合、大小、mtime 和实际文件对比。检查空目录与缺失目录可区分、路径拼接和分段读取。新建→重命名→复制→移动→删除逐步核磁盘，拒写、同名冲突、非空目录与符号链接删除守卫核返回及原目标内容不变。链接夹具仅限专属外部材料目录，严禁进入 worktree |
 | V-03 | Config 以两套 `AUTOOS_UI_STATE_PATH` 和隔离的用户数据目录测试默认路径、写入、重新读取、损坏输入与拒写，核另一根未改变。用真实 List、Unicode、整数转文本和 JSON 记录核类型，不碰用户配置。以同版 UI 工具按 UI-285 §6 原样生成两款工程，验证所列后端调用可达并无本案诊断，其他首因具名移交。UI 未能触达时保留阻断并另交公共 API 实跑结果 |
-| V-04 | 专树内 `cargo test --locked --offline -p auto-generation-core --test plan1413_app_backend` 和 `cargo test --locked --offline -p ace-a2x-rust --lib web_lib::tests`。冻结组以 `cargo t ace-a2x auto-generation-core a2r-std auto-host-runtime` 为起点，按真实修改补 auto-api-gen、auto-stdlib-assembly 等责任组，未触及的组说明理由。同一组集先 `--select-only`，再 `--prepare-only --debug-tools --out "$P/prep"`，成功后 `--run-prepared "$P/prep/prepared.json" --out "$P/verify"`。核逐例结果和子进程，保留原平台、性能、忽略条件，Windows 专项若失败则在 §9 交接，不自动放行归档 |
+| V-04 | 专树内 `cargo test --locked --offline -p auto-generation-core --test plan1413_app_backend` 和 `cargo test --locked --offline -p ace-a2x-rust --lib web_lib::tests`。冻结组以 `cargo t ace-a2x auto-generation-core a2r-std auto-host-runtime` 为起点，按真实修改补 auto-api-gen、auto-stdlib-assembly 等责任组，未触及的组说明理由。同一组集先 `--select-only`，再 `--prepare-only --debug-tools --out "$P/prep"`，成功后 `--run-prepared "$P/prep/prepared.json" --out "$P/verify"`。核逐例结果和子进程，保留原平台、性能、忽略条件，Windows/MSVC 专属项逐例映射 1413-W，Spark 记录排除依据，绝不充通过 |
+
+本机保持完整组选择与原始分母。补齐 Node 或 A2TS_NODE 后重验 32 项，单列 tsready_02_worker_identity_daily_emit_and_run 空 stderr 和 plan727_execute_queued_deadline_bounded 超时。基线与修订版用同配置复现，处理失败并保留归因。仅生成文本断言不能代替 V-02、03 的生成工程运行和真实文件结果。
 
 ## 7. 验收标准
 
@@ -70,7 +78,7 @@ Spark AArch64 Linux、Rust、ace-a2x-rust、auto-generation-core、a2r-std、aut
 - AC-02 · work · V-01、02 的后端代码原样编译执行，磁盘结果、类型和失败路径符合合同。
 - AC-03 · work · V-03 的偏好持久化与隔离通过，双产品调用点逐项有结果，未达部分保持待验。
 - AC-04 · review · 独立复核签名、作用域、路径保护、消费者和 SD-01、02，核 V-04 组选择与回归。
-- AC-05 · merge · 冻结影响组通过，核合入、规范、报告、批次条件、归档与清理。平台例外须有本案依据。
+- AC-05 · merge · Spark 冻结影响组按平台规则通过并提交 1413-W 复现清单，核合入、规范、报告、批次、归档及清理。
 
 ## 8. 执行步骤
 
@@ -79,11 +87,13 @@ Spark AArch64 Linux、Rust、ace-a2x-rust、auto-generation-core、a2r-std、aut
 - [x] T-01 · work · 无前置，核 §4 源版本及 `shared_generation.rs` 真实分支，建立 V-01 首败和签名清单。AC-01。
 - [x] T-02 · work · 接 T-01，补 `crates/a2r-std/src/{fs,env}.rs` 或已选宿主适配的缺项，验证 V-02、03 的原语结果。AC-02、03。
 - [x] T-03 · work · 接 T-02，在 `web_lib.rs` 和必要的 `shared_generation.rs` 修正类型与引用并加入 V-01 正反例。AC-01、02。
-- [x] T-04 · work · 接 T-03，执行 V-01～04，核真实生成工程和隔离根，按调用点交 UI-285。AC-02、03。
-- [x] T-05 · review · 接 T-04，独立复核并写 `docs/reviews/plan-1413.md`。AC-04。
+- [ ] T-04 · work · 按 r2 复核 V-01～04 的本机证据，补运行与首败处置，交 1413-W。AC-02、03。
+- [ ] T-05 · review · 接 T-04，按 r2 独立复审并更新 docs/reviews/plan-1413.md。AC-04。
 - [ ] T-06 · merge · 接 T-05，冻结验证，落实两项规范、`docs/reports/plan-1413.md`、归档引用、守卫和材料清理。AC-05。
 
 ## 9. 复审记录
+
+### 修订前记录（以下旧排期按本节末尾的修订执行）
 
 2026-12-20 · stage: new · r1 · outcome: pass · 只完成规划，next: work，待确认后从 T-01 开始。未开树、未构建、未测试。UI-283 可独立开始，UI-285 最终验证须采用本案可追溯的实现提交。
 
@@ -94,6 +104,14 @@ Spark AArch64 Linux、Rust、ace-a2x-rust、auto-generation-core、a2r-std、aut
 2026-12-20 · stage: handoff · Windows V-04 待办（按 §6 V-04 及 PLAN-1410 先例，**保留本计划在 `docs/plans/` 未归档**）：Spark `verify-r2`（`558545bdf`, `59.26s`）实测 `auto-host-runtime` 142/142、`auto-generation-core` 60/61（1 个 Windows `/STACK:268435456`）、`a2r-std` 118/119（1 个既有 `plan727_execute_queued_deadline_bounded`）、`ace-a2x` 564/663（27 `ace-a2x-ts` + 6 `tsready_976` [其中 32/33 报缺 `node`/`A2TS_NODE`，1 例 `tsready_02_worker_identity_daily_emit_and_run` 空 stderr] + 66/66 精确匹配 PLAN-1410 Windows/MSVC 清单）。批次回归核对：`1413` 非 10 的倍数，Spark 未移动批次指针。非阻塞备注见报告。
 
 **2026-12-20 · 排期核对**　[顺序 0 · Windows](../design/strategy/v06-m3-m35-execution.md#windows)。Spark 已合入，Windows 在当前组合重跑 V-04 四组，核 Node、空 stderr、超时和 MSVC 首败。结果回传后核 T-06。 重排后当前语言仓实现 37bf31b75、修复 a11764938、规范 cd0a5c614、交接 6e8e90f6f。历史证据保留原提交。UI-285 已通过编译与离窗探针，不能抵扣本案冻结组。 本次仅更新分工，未新增实测或签收。
+
+### 2026-12-21 · stage: new · PLAN-1413 · revision: 2 · outcome: pass（仅分工修订） · next: work（T-04）
+
+用户确认两台主机、四种系统与架构组合。原计划 r1 文本 SHA-256 为 `3de1804684f5a4c43dbf543b39cda061f25aa80a2beea315b3b6a58b1b781744`。本次仅修订计划，未新增验证通过项。此前排期和等待条件保留作历史，当前按 §§4、6～8 及 [分平台交接表](../design/strategy/v06-m3-m35-execution.md#handoff) 执行。
+
+r1 已合入，原 T-04、05 已勾选，reviewed 5/6。验收边界变化，T-04、05 重新开放，executing 3/6。保留 r1 工作和证据，按实际差额补验并重新独立复审。T-06 取消等待 Windows 回传。
+
+采用版本、工具或场景变化时，原证据仅供对照，补验受影响项。本次修订不扩大执行、发布或环境操作授权。
 
 ## 10. 待澄清事项
 

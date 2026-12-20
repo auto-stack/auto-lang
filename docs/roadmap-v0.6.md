@@ -71,7 +71,7 @@
 
 ### v0.6-M3 · Linux、Aunix 与 ACE 语言稳定化
 
-**[M3 与 M3.5 未完成计划和执行顺序](design/strategy/v06-m3-m35-execution.md)**　2026-12-20 核对。M3 还有 16 个主项，M3.5 还有 7 个主项。另列 1410、1413 两份未归档支撑案，按下一责任端列 Spark 11 份、Windows 14 份（含 Aunix 现场）。
+**[M3 与 M3.5 未完成计划和执行顺序](design/strategy/v06-m3-m35-execution.md)**　2026-12-21 核对。M3 未完成 14/50，M3.5 未完成 7/45，另有 1413 支撑案，共 22 份。Spark 9 份，Win 13 份。1410、Term-030、UI-286 已归档，目标平台差额按[分平台交接表](design/strategy/v06-m3-m35-execution.md#handoff)验收。
 
 **2026-12-17 排期。** 依 [Design 78 §7](design/78-v06-aace-and-product-architecture.md#m3-aunix)，M3 在 Aunix 上采用 AV 开发、A2R 预编译发布，直接 AC 做同源对照。系统与应用无须等待 M7 自举。M8 用自举后的工具链重建，逐应用评估切换。计划数、主责仓、前置和验收条件统一维护在 [M3 六个 Wave](design/strategy/v06-m3-delivery-roadmap.md)。
 
@@ -134,9 +134,9 @@ W1 的 [1352 语言矩阵](plans/archive/1352-m3-language-feature-matrix.md)、[
 | X1～X4，与 S0～S2 并行 | Spark 工具链和版本化 SDK 通过核查，Counter 和整批应用在 x86-64 Aunix 实跑 | 提前用 Spark 生产候选，保留 Windows 对照与故障回退 |
 | S3、S4 | 直接 AC ARM64 发射、链接、运行时、FFI 及两架构对照 | S4d 签 x86 语言制备，S4e 交桌面候选，OS-102 交 H4 后方可发行采用。分别通过再切换 |
 | [D0～D7 开发环境迁移](design/83-spark-native-linux-and-arm64.md#spark-first) | D0/D1 先交分工与测试底账，D2/D3/D5 实证语言、AAC 和普通 UI，D6 由 Windows 接定向回归 | D4 接 S3c/d 做 ARM64 执行适配，D7 逐项核成本、覆盖与回退。完整 AAC 自举留在 M7 |
-| [L1、L2 本地 Linux](design/strategy/v06-m35-delivery-roadmap.md#local-linux) | Spark 部署 Weston 并排除 X11 回退。另行试验 ARM64 KVM 来宾、COSMIC 及应用 | 按实测决定可用范围。ARM64 发行不在本期承诺内，试验受限可保留原路径 |
+| [L1、L2 本地 Linux](design/strategy/v06-m35-delivery-roadmap.md#local-linux) | Spark 部署 Weston 并排除 X11 回退。OS-103 已验证 ARM64 KVM 来宾的 COSMIC 和 Counter，OS-105 接应用差额 | 按实测决定可用范围。ARM64 发行不在本期承诺内，试验受限可保留原路径 |
 | [M3.5 过渡验收](design/strategy/v06-m35-delivery-roadmap.md#w-route) | Windows 包含 W1、W2、W3a。Aunix x64 由 W3b 汇总非图形与现场。可并行准备，按冻结版集中实跑 | 本期保留 W4 对账交 S5d，后续并入里程碑签收 |
-| S5 | 核所有 Linux 应用的实际支持、例外、工具、成本和回退结果 | S5d 接 W4 和 Linux 证据联合签收 M3.5，向 M4～M13 交付适用范围 |
+| S5 | 核所有 Linux 应用的实际支持、例外、工具、成本和回退结果 | S5d 接 W4、Linux/ARM64 与 Aunix/ARM64 证据联合签收 M3.5，向 M4～M13 交付适用范围 |
 
 M3 的 50 项及选配范围独立。M3.5 的 S 25、X 5、D 8、W 5、L 2，共 **45 个交付单元**。Windows 主办 8 项，Spark 主办 36 项，语言仓牵头联签 1 项。其中 38 项归档，W1～W4（含 W3a、W3b）和 S5b 共 6 项在途，[1420 · S5d](plans/1420-m35-joint-milestone-signoff.md)已起草。[首发产品分案及 S5c、D7](design/strategy/v06-m35-delivery-roadmap.md#later)已归档，S5b 由 [OS-105](../../auto-os/docs/plans/105-m35-spark-apps-acceptance.md) 汇总和分批验收。1397 双端制备和 OS-100 的发行输入保留。ROS2 板卡及自举认证仍按各自范围。
 

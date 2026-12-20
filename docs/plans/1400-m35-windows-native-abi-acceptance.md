@@ -4,8 +4,8 @@ status: executing
 feature_name: M3.5 W2 · Native、Win64 ABI、PE/COFF、DLL 与缓存兼容验收
 author: [Codex]
 created_at: 2026-12-19
-updated_at: 2026-12-20
-plan_revision: 2
+updated_at: 2026-12-21
+plan_revision: 3
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
@@ -107,6 +107,16 @@ Get-FileHash -Algorithm SHA256 -LiteralPath "$P/native/results.json"
 | V-05 | DLL 身份与生命周期 | 错摘要、缺导出、重新装载和合法重试。核错误时未调用、成功时实际库、句柄释放和新版本结果。后续聚合/回调按已交合同扩展 |
 | V-06 | 原生消费者及冻结差额 | 追踪 Win64 AAC 或其他受影响调用方。旧版输入不符拒绝复用，适用组和错误案例在新候选重验 |
 
+### 集中验收交接
+
+仅核 1413-W 的 MSVC 工具、/STACK、链接和 ABI 影响。复用 W1 同版结果，有差异再复测，不重复计数。Windows 专项不回压 Spark。
+
+| 移交键 | 来源 | 验证范围（按上文分工执行） |
+|---|---|---|
+| 1413-W | [PLAN-1413 · 后端](1413-m35-spark-a2r-app-backend-stdlib.md) | 在 Windows/MSVC 按 1413 V-04 复跑四组及受影响增量，逐例核 66 个 MSVC、/STACK:268435456、32 个 Node 依赖、worker 空 stderr 与 HTTP 截止。W1 主测，W2 核工具、链接和 ABI 差异，保留首败与重放。 |
+
+记录来源提交、工具和包、系统/架构、预期、实际、失败重放及负责人。移交时状态为待核，已有同版证据核实后可复用。原始分母、排除依据和未执行项单列。缺件、零执行、其他架构通过均不能抵扣。
+
 ## 7. 验收标准
 
 | ID | 阶段 | 关闭条件 |
@@ -114,9 +124,11 @@ Get-FileHash -Algorithm SHA256 -LiteralPath "$P/native/results.json"
 | AC-01 | work | V-01、02 Win64 目标、缓存及恢复正确。 |
 | AC-02 | work | V-03 真实 PE 与原生运行时可用，受影响拒绝和失败保旧成立。 |
 | AC-03 | work | V-04、05 Win64 调用、加载、生命周期和已交扩展有独立参考，不能由 Linux 成绩代签。 |
-| AC-04 | work | V-06 责任组与真实消费者完整，首败闭合并交 W4。 |
+| AC-04 | work | V-06 责任组与真实消费者完整，首败闭合并交 W4。核 §6 集中验收交接项及其适用范围。 |
 | AC-05 | review | 独立复审全部工作条件，核原件、覆盖、反控、失败与重放，排除同数换项、假通过及过期证据。 |
 | AC-06 | merge | 冻结采用版本的必要并集已验，结论和未覆盖边界已交 [W4 · 1401](1401-m35-windows-milestone-signoff.md)，复核变更及回退依据，完成归档和本案清理。 |
+
+**集中验收通过条件**　上述本案适用项逐项有可复算的同版通过证据或明确范围裁定。首败需具名修复和重验。独立复审确认无漏项后方可归档或签收。
 
 ## 8. 执行步骤
 
@@ -125,13 +137,15 @@ Get-FileHash -Algorithm SHA256 -LiteralPath "$P/native/results.json"
 - [x] T-03 · work · 接 T-02，对采用版本实跑 PE、双流、错误与恢复。V-03，AC-02。
 - [x] T-04 · work · 接 T-01 和首个 FFI 样本，可与 T-02/03 的准备并行。核 Win64 真 DLL、位权、原生对照及负控。V-04、05，AC-03。
 - [x] T-05 · work · 接 T-03、04，按接口实际采用补原生 AAC、资源回收与跨模块消费者，核 W1 已有结果的适用性。V-05、06，AC-03、04。
-- [ ] T-06 · work · 接 T-05 及 W4 冻结身份，重验失效证据与修复，交 W4 分项结论及回退。V-01～06，AC-04。 同时交 M3.5-W 的来源键、复用依据和未闭项。
+- [ ] T-06 · work · 接 T-05 及 W4 冻结身份，重验失效证据与修复，交 W4 分项结论及回退。V-01～06，AC-04。 同时交 M3.5-W 的来源键、复用依据和未闭项。同步核本案集中验收交接项。
 - [ ] T-07 · review · 接所有 work 项。独立复核 AC-01～04、V-01～06，抽查一次真实原始结果和一项变异拒绝，核来源、遗漏、警告及规范影响。记录提交和结论。AC-05。
 - [ ] T-08 · merge · 接独立复审通过。核冻结后差额并重跑受影响项，写 §9、更新路线和归档链接，登记接收范围。按本仓守卫核本案材料与工作树清理，未闭项不得冒签。AC-06。
 
 **批量回归另计。** 本案编号为 10 的倍数，实际交付时按仓规核对 `.last-batch-regression.json` 的 `covered_commit` 和当期里程碑批次。需要补跑时由主检出负责人预约单实例 `cargo t all`，避开其他 Agent 的批量窗口，按 Windows 范围核子项终态，交 W4 引用。立项和分项早验不触发全量。
 
 ## 9. 复审记录
+
+### 修订前记录（以下旧排期按本节末尾的修订执行）
 
 2026-12-19 · stage: new · PLAN-1400 r1 · outcome: pass · next: work（T-01）。用户已批准 M3.5 Windows 集中验收，依据 Design 83 §1.1.1 与联合路线 r13。只做过立项静态核查，所有平台实跑与签收均待执行。
 
@@ -370,6 +384,14 @@ r06 在专树执行 `python -B audit206.py`，0.172s，exit 0。工具核对脚�
 [1417 §9](archive/1417-win64-coff-uninitialized-section-restore.md) 冻结于 `7924b8b470`。原 r04 的 569 B COFF 以相同 SHA、ID、指纹和读取入口重开成功。两入口及十类反控通过，D-1385-01 关闭。Win64-v3 的 42/42/43/42 及旧件恢复通过。Native 545/545 与 AV 2624/2624 各含一项同工具同归档空闲复验，原首败有记录，AC 636/636。audit1027_utf_02、Windows PE 孪生、Console Unit 拒绝和新增聚合对照均过。1391 和 1398 的三个早验缺口已有上述实测依据。T-06 尚待 W4 冻结和增量 08 的 ABI、聚合、回调、运行库与原生 AAC 逐键复核。
 
 **2026-12-20 · 排期核对**　[顺序 1 · Windows](../design/strategy/v06-m3-m35-execution.md#windows)。W2 按 T-06 核 Win64 ABI、缓存和 DLL。1417 已关闭 D-1385-01，按冻结差额补验。 本次仅更新分工，未新增实测或签收。
+
+### 2026-12-21 · stage: new · PLAN-1400 · revision: 3 · outcome: pass（仅分工修订） · next: work（T-06）
+
+用户确认两台主机、四种系统与架构组合。原计划 r2 文本 SHA-256 为 `6f492fb6bd3d7ef11cf739d8e48e7b7c21fed4842de4dcecd2abdaf0ba18d8e3`。本次仅修订计划，未新增验证通过项。此前排期和等待条件保留作历史，当前按 §§4、6～8 及 [分平台交接表](../design/strategy/v06-m3-m35-execution.md#handoff) 执行。
+
+接收 1413-W。保留原有验证和未决项，按本版分工完成目标环境的实测或签收核对。
+
+采用版本、工具或场景变化时，原证据仅供对照，补验受影响项。本次修订不扩大执行、发布或环境操作授权。
 
 ## 10. 待澄清事项
 
