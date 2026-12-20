@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1411
-status: executing
+status: archived
 feature_name: "M3.5 AV 受检组件懒编译模型类型一致性修复"
 author: [Antigravity]
 created_at: 2026-12-20
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/av]
-current_step: 0
+current_step: 6
 total_steps: 6
 ---
 
@@ -95,16 +95,23 @@ SD-01：无对外语言/规范契约变更（恢复 AV 受检组件内部 `LazyS
 
 ## 8. 执行步骤
 
-- [ ] T-01 · work · 建 `lang-1411` worktree 组，核对调用链并确认缓存版本常量引用。
-- [ ] T-02 · work · 实现 `ModelDataLazyHint` / `FrozenListElementHint` 扫描、透传、冻结、`admit_typed_model_data`、`infer_built_lists` 与 `cache.rs` v8 DTO。
-- [ ] T-03 · work · 新增 V-01 单测并跑真实 `auto-explorer` V-02 探针与 `ace-core` / `ace-av` 测试。AC-01、AC-02。
-- [ ] T-04 · review · 独立复审 `master..plan-1411-dev` 差异并记录 `docs/reviews/plan-1411.md` 与 `docs/reports/plan-1411.md`。AC-03。
-- [ ] T-05 · merge · 冻结后执行 `cargo t ace-syntax ace-spark-av`，合入 `master` 并归档。AC-04。
-- [ ] T-06 · merge · 守卫检查并清理 `lang-1411` worktree 组、分支及 `plan-artifacts/plan-1411/auto-lang`。AC-04。
+- [x] T-01 · work · 建 `lang-1411` worktree 组，核对调用链并确认缓存版本常量引用。
+- [x] T-02 · work · 实现 `ModelDataLazyHint` / `FrozenListElementHint` 扫描、透传、冻结、`admit_typed_model_data`、`infer_built_lists` 与 `cache.rs` v8 DTO。
+- [x] T-03 · work · 新增 V-01 单测并跑真实 `auto-explorer` V-02 探针与 `ace-core` / `ace-av` 测试。AC-01、AC-02。
+- [x] T-04 · review · 独立复审 `master..plan-1411-dev` 差异并记录 `docs/reviews/plan-1411.md` 与 `docs/reports/plan-1411.md`。AC-03。
+- [x] T-05 · merge · 冻结后执行 `cargo t ace-syntax ace-spark-av`，合入 `master` 并归档。AC-04。
+- [x] T-06 · merge · 守卫检查并清理 `lang-1411` worktree 组、分支及 `plan-artifacts/plan-1411/auto-lang`。AC-04。
 
 ## 9. 复审记录
 
 - 2026-12-20 · stage: new · PLAN-1411 r1 · outcome: pass · next: work
+- 2026-12-20 · stage: work · PLAN-1411 r1 · outcome: pass · commit: `dc141b387f4b9e8e6dd685bc94c4ff8899dd2997`（11 文件 `+824/-36`）· 零新增编译告警、`live_session.rs` 零改动、`WIDGET_PROGRAM_CACHE_VERSION` 升至 `v8`。
+  - `cargo test --locked --offline -p ace-av --lib age_package::live_session::lazy`：**13/13 PASS**（`0.20s`）。
+  - `cargo test --locked --offline -p ace-av --lib age_package`：**38/38 PASS**（`0.31s`）。
+  - `cargo test --locked --offline -p ace-core --lib`：**168 PASS / 1 既有 FAIL**（`plan1043_tests::asm03_runtime_object_or_plain_in_is_not_a_ct_namespace`，硬编码 `TargetOs::Windows`）。
+  - V-02（`auto-lang` 层收口）：独立 `rustc` 探针验证 `scan_package_lazy_hints` 在真实 `auto-explorer/src/front/app.at` 上识别 `files_view`（`assigned` + `view_iter`）、`d_ext`、`d_name` 等字段；未预处理原始源停在 `source.age.component-package-unresolved`（`official` 包由 `auto-ui` `ace_source_prep.rs` 展开），完整实窗 `Tick` 复验交 `auto-ui` 同步本修复后执行。
+- 2026-12-20 · stage: review · PLAN-1411 r1 · outcome: pass · [独立复审](../reviews/plan-1411.md) · AC-01～03 通过，无阻断。
+- 2026-12-20 · stage: merge · PLAN-1411 r1 · outcome: pass · `cargo t ace-syntax ace-spark-av` `gate_passed=True`（`ace-syntax` 180/180、`ace-spark-av` 4/4，`child_validation.valid=true`，`errors=[]`，`not_run=[]`，准备 `70.650s`，驱动 `50.887s`；`prepared.json` SHA-256 `261542837236108b3a0113b2d9522d4a3ecec304db207686dd92f5e23ba329e0`，`results.json` SHA-256 `8fb0f3073788c3765718dd6309ec06d8215a1e2bfb7961b16c060e63555d4b33`）。见[交付报告](../reports/plan-1411.md)。
 
 ## 10. 待澄清事项
 
