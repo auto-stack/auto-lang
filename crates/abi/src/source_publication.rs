@@ -632,13 +632,12 @@ fn pointer_lock(_: &Path) -> Result<File, String> {
 }
 #[cfg(windows)]
 fn atomic_replace(from: &Path, to: &Path) -> Result<(), String> {
-    use std::os::windows::ffi::OsStrExt;
     #[link(name = "kernel32")]
     extern "system" {
         fn MoveFileExW(from: *const u16, to: *const u16, flags: u32) -> i32;
     }
-    let from: Vec<u16> = from.as_os_str().encode_wide().chain(Some(0)).collect();
-    let to: Vec<u16> = to.as_os_str().encode_wide().chain(Some(0)).collect();
+    let from = verbatim(from)?;
+    let to = verbatim(to)?;
     // REPLACE_EXISTING | WRITE_THROUGH; both paths are on the same volume.
     if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0x1 | 0x8) } == 0 {
         Err(format!(
@@ -649,9 +648,153 @@ fn atomic_replace(from: &Path, to: &Path) -> Result<(), String> {
         Ok(())
     }
 }
+/// Verbatim wide form of an absolute path. The standard library converts its
+/// own opens, so the scratch temp is written fine; the raw call above is
+/// bounded by MAX_PATH without the prefix and reports a missing path
+/// (PLAN-1400 D-1400-08). A verbatim path rejects forward separators and
+/// relative segments, which callers do pass, so the path is resolved first.
+/// Existing verbatim and device paths are kept as they are.
+#[cfg(windows)]
+fn verbatim(path: &Path) -> Result<Vec<u16>, String> {
+    use std::os::windows::ffi::OsStrExt;
+    const VERBATIM: [u16; 4] = [0x5c, 0x5c, 0x3f, 0x5c]; // \\?\
+    const DEVICE: [u16; 4] = [0x5c, 0x5c, 0x2e, 0x5c]; // \\.\
+    const UNC: [u16; 8] = [0x5c, 0x5c, 0x3f, 0x5c, 0x55, 0x4e, 0x43, 0x5c]; // \\?\UNC\
+    let absolute =
+        std::path::absolute(path).map_err(|err| format!("foreign.publication.replace: {err}"))?;
+    let wide: Vec<u16> = absolute.as_os_str().encode_wide().collect();
+    Ok(
+        if wide.starts_with(&VERBATIM) || wide.starts_with(&DEVICE) {
+            wide
+        } else if wide.starts_with(&[0x5c, 0x5c]) {
+            [&UNC[..], &wide[2..]].concat()
+        } else {
+            [&VERBATIM[..], &wide[..]].concat()
+        }
+        .into_iter()
+        .chain(Some(0))
+        .collect(),
+    )
+}
 #[cfg(not(windows))]
 fn atomic_replace(_: &Path, _: &Path) -> Result<(), String> {
     Err("foreign.publication.target-unsupported".into())
+}
+
+#[cfg(all(test, windows))]
+mod atomic_replace_tests {
+    use super::*;
+
+    fn deep(root: &Path, depth: usize) -> PathBuf {
+        let mut dir = root.to_path_buf();
+        for _ in 0..depth {
+            dir.push("publication-segment-0123456789");
+        }
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// A private directory under the temp root, removed even when a test
+    /// fails; never inside the source tree.
+    struct TempRoot(PathBuf);
+
+    impl TempRoot {
+        fn new(tag: &str) -> Self {
+            let root = std::env::temp_dir().join(format!(
+                "{tag}-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+            std::fs::create_dir_all(&root).unwrap();
+            Self(root)
+        }
+    }
+
+    impl Drop for TempRoot {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn atomic_replace_publishes_a_pointer_beyond_max_path() {
+        let root = TempRoot::new("atomic-replace");
+        let dir = deep(&root.0, 13);
+        let from = dir.join("pointer-1-1.tmp");
+        let to = dir.join("source938-current-native.json");
+        assert!(
+            from.as_os_str().len() > 260,
+            "{} is not a long path",
+            from.display()
+        );
+        std::fs::write(&from, b"current").unwrap();
+        atomic_replace(&from, &to).expect("long-path replace");
+        assert_eq!(std::fs::read(&to).unwrap(), b"current");
+        assert!(!from.exists());
+        std::fs::write(&from, b"next").unwrap();
+        atomic_replace(&from, &to).expect("long-path replace over an existing pointer");
+        assert_eq!(std::fs::read(&to).unwrap(), b"next");
+    }
+
+    #[test]
+    fn atomic_replace_keeps_the_named_error_for_a_missing_temp() {
+        let root = TempRoot::new("atomic-replace-absent");
+        let error = atomic_replace(&root.0.join("absent.tmp"), &root.0.join("x.json"))
+            .expect_err("missing temp must not publish");
+        assert!(
+            error.starts_with("foreign.publication.replace: "),
+            "{error}"
+        );
+        assert!(!root.0.join("x.json").exists());
+    }
+
+    #[test]
+    fn verbatim_prefixes_absolute_and_unc_paths_once() {
+        let wide = |p: &Path| -> Vec<u16> {
+            use std::os::windows::ffi::OsStrExt;
+            p.as_os_str().encode_wide().collect()
+        };
+        let strip = |mut v: Vec<u16>| {
+            v.pop();
+            v
+        };
+        assert_eq!(
+            strip(verbatim(Path::new(r"D:\a\b")).unwrap()),
+            wide(Path::new(r"\\?\D:\a\b"))
+        );
+        assert_eq!(
+            strip(verbatim(Path::new(r"D:/a\b")).unwrap()),
+            wide(Path::new(r"\\?\D:\a\b"))
+        );
+        assert_eq!(
+            strip(verbatim(Path::new(r"\\server\share\b")).unwrap()),
+            wide(Path::new(r"\\?\UNC\server\share\b"))
+        );
+        assert_eq!(
+            strip(verbatim(Path::new(r"\\?\D:\a")).unwrap()),
+            wide(Path::new(r"\\?\D:\a"))
+        );
+        assert_eq!(
+            strip(verbatim(Path::new(r"\\.\pipe\x")).unwrap()),
+            wide(Path::new(r"\\.\pipe\x"))
+        );
+    }
+
+    #[test]
+    fn atomic_replace_accepts_a_root_with_forward_separators() {
+        let root = TempRoot::new("atomic-replace-forward");
+        let text = root.0.display().to_string().replace('\\', "/") + "/store";
+        let dir = Path::new(&text);
+        std::fs::create_dir_all(dir).unwrap();
+        let from = dir.join("pointer-2-1.tmp");
+        let to = dir.join("source938-current-c.json");
+        std::fs::write(&from, b"current").unwrap();
+        atomic_replace(&from, &to).expect("mixed-separator replace");
+        assert_eq!(std::fs::read(&to).unwrap(), b"current");
+    }
 }
 
 fn executable_identity(path: &Path) -> Result<(String, File), String> {
