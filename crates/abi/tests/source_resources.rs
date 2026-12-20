@@ -19,6 +19,7 @@ mod source_tool_scratch;
 const TRACKED_ALLOCATIONS: usize = 4096;
 struct LayoutPressure {
     size: usize,
+    align: Option<usize>,
     remaining: usize,
     resources: ace_source_query::resources::Resources,
     active: bool,
@@ -61,13 +62,18 @@ thread_local! {
     static RESIDENT_HITS: Cell<usize> = const { Cell::new(0) };
     static RESIDENT_ADMITTED: Cell<bool> = const { Cell::new(true) };
 }
-fn apply_layout_pressure(size: usize) {
+fn apply_layout_pressure(layout: Layout) {
+    let size = layout.size();
     let _ = LAYOUT_PRESSURE.try_with(|slot| {
         // Release this borrow before touching Resources: allocator callbacks
         // can nest. Mark first so that none can apply the pressure twice.
         let action = slot.try_borrow_mut().ok().and_then(|mut state| {
             let state = state.as_mut()?;
-            if !state.active || state.triggered || state.size != size {
+            if !state.active
+                || state.triggered
+                || state.size != size
+                || state.align.is_some_and(|align| align != layout.align())
+            {
                 return None;
             }
             state.triggered = true;
@@ -98,6 +104,23 @@ fn with_layout_pressure<T>(
     resources: &ace_source_query::resources::Resources,
     f: impl FnOnce() -> T,
 ) -> (T, bool) {
+    with_layout_pressure_impl(size, None, remaining, resources, f)
+}
+fn with_exact_layout_pressure<T>(
+    layout: Layout,
+    remaining: usize,
+    resources: &ace_source_query::resources::Resources,
+    f: impl FnOnce() -> T,
+) -> (T, bool) {
+    with_layout_pressure_impl(layout.size(), Some(layout.align()), remaining, resources, f)
+}
+fn with_layout_pressure_impl<T>(
+    size: usize,
+    align: Option<usize>,
+    remaining: usize,
+    resources: &ace_source_query::resources::Resources,
+    f: impl FnOnce() -> T,
+) -> (T, bool) {
     struct Reset;
     impl Drop for Reset {
         fn drop(&mut self) {
@@ -110,6 +133,7 @@ fn with_layout_pressure<T>(
         assert!(state.borrow().is_none());
         *state.borrow_mut() = Some(LayoutPressure {
             size,
+            align,
             remaining,
             resources: resources.clone(),
             active: false,
@@ -135,9 +159,10 @@ fn observe(size: usize) {
         }
     });
 }
-fn allocated(ptr: *mut u8, size: usize, replaced: Option<*mut u8>) {
+fn allocated(ptr: *mut u8, layout: Layout, replaced: Option<*mut u8>) {
+    let size = layout.size();
     if !ptr.is_null() {
-        apply_layout_pressure(size);
+        apply_layout_pressure(layout);
         if ARM_OUTPUT_FREE
             .try_with(|armed| armed.get() == size && size != 0)
             .unwrap_or(false)
@@ -325,20 +350,21 @@ unsafe impl GlobalAlloc for Allocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         observe(layout.size());
         let next = System.alloc(layout);
-        allocated(next, layout.size(), None);
+        allocated(next, layout, None);
         next
     }
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         observe(layout.size());
         let next = System.alloc_zeroed(layout);
-        allocated(next, layout.size(), None);
+        allocated(next, layout, None);
         next
     }
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
         observe(size);
         let next = System.realloc(ptr, layout, size);
         if !next.is_null() {
-            allocated(next, size, Some(ptr));
+            let next_layout = Layout::from_size_align(size, layout.align()).unwrap_or(layout);
+            allocated(next, next_layout, Some(ptr));
         }
         next
     }
@@ -2680,8 +2706,9 @@ mod source_foreign {
         let resources = Resources::default();
         let produced_bytes = bytes.clone();
         let deps = vec![header.clone()];
-        let ((denied, text_allocations, _), applied) = with_layout_pressure(
-            5 * std::mem::size_of::<(String, String)>(),
+        let key_layout = std::alloc::Layout::array::<(String, String)>(5).unwrap();
+        let ((denied, text_allocations, _), applied) = with_exact_layout_pressure(
+            key_layout,
             canonical - 1,
             &resources,
             || {
@@ -2721,8 +2748,8 @@ mod source_foreign {
         assert_eq!(store.space().blocks, 0);
         assert_eq!(resources.stats().current.io, 0);
         let mut produced = 0;
-        let ((repaired, text_allocations, admitted), applied) = with_layout_pressure(
-            5 * std::mem::size_of::<(String, String)>(),
+        let ((repaired, text_allocations, admitted), applied) = with_exact_layout_pressure(
+            key_layout,
             canonical,
             &resources,
             || {
@@ -2767,6 +2794,35 @@ mod source_foreign {
         .unwrap();
         assert!(hit);
         assert_eq!(cached, bytes);
+    }
+
+    #[test]
+    fn c_cache_canonical_text_admission_ignores_incidental_path_buffers_matching_key_size() {
+        use ace_source_query::resources::Resources;
+        let key_layout = std::alloc::Layout::array::<(String, String)>(5).unwrap();
+        let resources = Resources::default();
+        let ((wide_ok, bytes_ok, key_hit), applied) =
+            with_exact_layout_pressure(key_layout, 128, &resources, || {
+                LAYOUT_PRESSURE.with(|state| state.borrow_mut().as_mut().unwrap().active = true);
+                let wide = vec![0u16; key_layout.size() / std::mem::size_of::<u16>()];
+                assert_eq!(
+                    std::mem::size_of_val(wide.as_slice()),
+                    key_layout.size()
+                );
+                let wide_ok = resources.reserve(Charge::index(129)).is_ok();
+                let bytes = vec![0u8; key_layout.size()];
+                assert_eq!(bytes.len(), key_layout.size());
+                let bytes_ok = resources.reserve(Charge::index(129)).is_ok();
+                let mut key: Vec<(String, String)> = Vec::new();
+                key.reserve_exact(5);
+                let key_hit = resources.reserve(Charge::index(129)).is_err();
+                drop((key, bytes, wide));
+                (wide_ok, bytes_ok, key_hit)
+            });
+        assert!(applied, "did not trigger on the exact key-array layout");
+        assert!(wide_ok, "u16 path buffer prematurely triggered key pressure");
+        assert!(bytes_ok, "u8 path buffer prematurely triggered key pressure");
+        assert!(key_hit, "key-array layout did not apply pressure");
     }
 
     #[test]
