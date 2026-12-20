@@ -413,7 +413,7 @@ W2 在 [1400 §9 “W2 回交”](1400-m35-windows-native-abi-acceptance.md)（`
 
 **回执核对。** `r07/sweep/s1`～`s5.log` 每份均为 `running 1 test`、`1 passed`，用时 8.96、7.94、9.23、8.99、8.11s（门 10s）。`fx3-abi-long/results.json` 为 ace-abi 458/458、子校验有效、gate 为真；`fx2-abi-short` 457/458，唯一红项是 D-1400-10；`fix-run` 中 ace-native 545、ace-av 2624、ace-aac-syntax 56 全过，ace-abi 7 红作废。`t16.txt`、`t16-stage.txt` 摘要相符。**一处登记笔误**：1400 §9 把 `sweep/s4.log` 记为 `…6bfee6d3a827d64806`，文件实为 `1f77cf542ea61912580104a1a6a63eb83a4888fa672f29b6fee8d3a827d64806`（差第 51 位；文件修改时间 22:08 即运行时刻）。W4 以文件为准，已请 W2 更正。
 
-**候选变更。** D-1400-08 的修复 `4ff17c14c0` 已在 master，只改 `crates/abi/src/source_publication.rs`，锁与组表未变。auto-lang 候选由 `17dfb1871f` 推进到 **`4ff17c14c0`**。按 §5.3 先作废受影响记录：`cargo tree -e normal,dev` 显示 ace-abi、ace-av（测试的 dev 依赖）、ace-aac-host-conformance 链接该 crate，ace-a2x、auto-generation-core、ace-native 和三个 case-parity 目标不链接。ace-abi 已在修复版重验 458/458；**ace-av 与 ace-aac-host 的证据取自修复前**（W2 的 `fix-run` 跑在首版修复 `5d4d42b5a5` 上，与最终版只差该文件的后一步解析），须在 `4ff17c14c0` 重跑后回填。证据引用这两组的 18 键（W1 5、W2 13）在总账中降为待验。
+**候选变更。** D-1400-08 的修复 `4ff17c14c0` 已在 master，只改 `crates/abi/src/source_publication.rs`，锁与组表未变。auto-lang 候选由 `17dfb1871f` 推进到 **`4ff17c14c0`**。按 §5.3 先作废受影响记录：`cargo tree -e normal,dev` 显示 ace-abi、ace-av（测试的 dev 依赖）、ace-aac-host-conformance 链接该 crate，ace-a2x、auto-generation-core、ace-native 和三个 case-parity 目标不链接。ace-abi 已在修复版重验 458/458；**ace-av 与 ace-aac-host 的证据取自修复前**（W2 的 `fix-run` 跑在首版修复 `5d4d42b5a5` 上，与最终版只差该文件的后一步解析），须在 `4ff17c14c0` 重跑后回填。证据引用这两组的 18 键（W1 10、W2 8）在总账中降为待验。
 
 **状态变化。** gen1 两键由失败改通过（环境归因，首红保留，不改时限）。1407 V4 的 B10 由待验改已批准不适用（W2 正式请示，依据 1407 §9 V4：B10 仅扩 Spark 树，Windows 入口拒绝、产出 0）。新增三键：D-1400-08 通过；D-1400-09、D-1400-10 失败，均未闭。
 
