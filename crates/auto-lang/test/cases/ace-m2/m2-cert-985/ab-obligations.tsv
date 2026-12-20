@@ -55,14 +55,14 @@ S-04	S	collections域	946/972	A	inherited	landed	docs/specs/ace-migration/m2-std
 S-05	S	parse/format/encoding域	972	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-core.md:55d4e94104568fe6
 S-06	S	hash域	972	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-core.md:55d4e94104568fe6
 S-07	S	json域	948/975	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-data.md:c909a8acb8f5c922
-S-08	S	fs/path/file域	947/973	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-io.md:0bdca48cb49320e3
-S-09	S	env域	973	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-io.md:0bdca48cb49320e3
-S-10	S	process域	973	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-io.md:0bdca48cb49320e3
-S-11	S	time/datetime/duration域	973	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-io.md:0bdca48cb49320e3
-S-12	S	rand/random域	973	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-io.md:0bdca48cb49320e3
-S-13	S	zip域	973	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-io.md:0bdca48cb49320e3
-S-14	S	console/io/log域	947/973	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-io.md:0bdca48cb49320e3
-S-15	S	storage域	973	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-io.md:0bdca48cb49320e3
+S-08	S	fs/path/file域	947/973	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-io.md:70c31be06f23f9e1
+S-09	S	env域	973	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-io.md:70c31be06f23f9e1
+S-10	S	process域	973	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-io.md:70c31be06f23f9e1
+S-11	S	time/datetime/duration域	973	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-io.md:70c31be06f23f9e1
+S-12	S	rand/random域	973	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-io.md:70c31be06f23f9e1
+S-13	S	zip域	973	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-io.md:70c31be06f23f9e1
+S-14	S	console/io/log域	947/973	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-io.md:70c31be06f23f9e1
+S-15	S	storage域	973	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-io.md:70c31be06f23f9e1
 S-16	S	net/http/sse/url域	948/974/983	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-network.md:613524de208110c3
 S-17	S	sqlite域	975	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-data.md:c909a8acb8f5c922
 S-18	S	redis域	975	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-data.md:c909a8acb8f5c922
@@ -85,9 +85,9 @@ LIB-M2-01	LIB	公共API/稳定操作ID/core-alloc-host-domain分层	947/972	A	in
 LIB-M2-02	LIB	组织/装配/加载owner及版本	947/978	A	inherited	landed	docs/specs/ace-migration/m2-build.md:9c0ffe5b8b49b39a
 LIB-M2-03	LIB	#if/#is目标平台选择进依赖图	947/966/973/1043	A	named-replacement	landed	docs/specs/ace-migration/m2-metaprogramming.md:5add4013b1c982ba
 LIB-M2-04	LIB	基础/集合/文本算法四端一致	945/946/972	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-core.md:55d4e94104568fe6
-LIB-M2-05	LIB	文件/系统/宿主库统一语义平台ABI	973	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-io.md:0bdca48cb49320e3
+LIB-M2-05	LIB	文件/系统/宿主库统一语义平台ABI	973	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-io.md:70c31be06f23f9e1
 LIB-M2-06	LIB	兼容分母/安装/增量/恢复/退役含新库	948/978/985-987	A	inherited	landed	docs/specs/ace-migration/m2-build.md:9c0ffe5b8b49b39a
-LIB-M2-07	LIB	默认自有实现(无隐式libc委托)	947/972/973/978/985	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-io.md:0bdca48cb49320e3
+LIB-M2-07	LIB	默认自有实现(无隐式libc委托)	947/972/973/978/985	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-io.md:70c31be06f23f9e1
 LIB-M2-08	LIB	字符串/ABI边界(长度/编码/owner)	967/972/973/985	A	inherited	landed	docs/specs/ace-migration/m2-host.md:3d8cb024aa3b1dc4
 A-01	AENTRY	执行/config求值族入口	969/982	AB	inherited	landed	docs/specs/ace-migration/m2-facade.md:085ef2736e55a8b7
 A-02	AENTRY	脚本执行入口	969	AB	inherited	landed	docs/specs/ace-migration/m2-facade.md:085ef2736e55a8b7
@@ -102,7 +102,7 @@ A-10	AENTRY	pub use vm整包直连	967/980/983	AB	named-replacement	landed	docs/
 A-11	AENTRY	AutoInterpreter	982	B	product-B	landed	docs/specs/ace-migration/m2-retirement.md:f0db174d3a81b3c7
 A-12	AENTRY	a2r_std中立保留	959	B	inherited	landed	docs/specs/ace-migration/m2-denominator.md:ad5fb744cb670a13
 B-01	BENTRY	A2R Rust目标	969/980/982/983	AB	inherited	landed	docs/specs/ace-migration/m2-facade.md:085ef2736e55a8b7
-B-02	BENTRY	A2C C目标	982	AB	inherited	landed	docs/specs/ace-migration/m2-stdlib-io.md:0bdca48cb49320e3
+B-02	BENTRY	A2C C目标	982	AB	inherited	landed	docs/specs/ace-migration/m2-stdlib-io.md:70c31be06f23f9e1
 B-03	BENTRY	A2PY Python目标	977/1042	AB	inherited	landed	docs/specs/ace-migration/m2-other-targets.md:8f2eca68d39293e2
 B-04	BENTRY	A2GD Godot目标	977	AB	user-deferred	pending	
 B-05	BENTRY	A2TS TypeScript目标	976	AB	inherited	landed	docs/specs/ace-migration/m2-typescript.md:914bbadae9af3f85
