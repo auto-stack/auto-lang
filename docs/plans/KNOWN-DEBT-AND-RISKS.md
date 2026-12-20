@@ -8175,12 +8175,13 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **关闭条件**：在带完整 provider 准备产物的环境跑一次整组全绿，或逐例具名说明剩余红。
 - **关闭记录（2026-12-13，PLAN-1351）**：成因是 `ace-av` 组的 `tools` 列表不含 `av-providers` 车道，也没有车道构建 `ace_std_sqlite.dll`，测试按 `target/debug` 回退路径找不到产物。手工补齐三族产物（`cargo build -p ace-abi --bin prepare-av-providers` 并设 `ACE_AV_C_PROVIDER_DIR` 运行；`cargo build -p ace-sqlite-provider`）后，本条具名的红项全部取得终态并通过：`c_provider_1125` 8/8、`import_fixture_1148` 6/6、`sqlite_1301` 3/3、`py_lane_probe_1094` 7/7；原 8 例墙钟超预算所在的 `crypto_1229`、`crypto_x509_1245`、`kv_zip_1064`、`httpclient_1184` 也全部通过；`age_package` 家族 107/107。**整组仍未取得一次预算内的全绿**：驱动运行在 1800 s 组截止时只到 1254/2505（1252 通过、2 例 ed25519 校验墙钟超预算）；取消截止的完整重跑被用户叫停于 2161/2506（2157 通过、3 例墙钟类失败：`decompress_archive_1232_v02`、`digest_1186_v01_sha256/crc32`），345 例未轮到。本条按“逐例具名说明”关闭；组预算与墙钟类问题归用户裁定后的测试体系修改与整体回归，不在本条范围。组的 `tools` 列表未改。
 
-## D-1372-01 — `tools=[]` 的 case suite 缺 `case-parent` 绑定，官方合并 manifest 的 `--run-prepared` 审计被拒（OPEN，2026-12-18 PLAN-1372 T-05）
+## D-1372-01 — `tools=[]` 的 case suite 缺 `case-parent` 绑定，官方合并 manifest 的 `--run-prepared` 审计被拒（CLOSED，2026-12-20 PLAN-1421）
 
 - **来源**：PLAN-1372 最终并集 `final-02`（冻结 `c77f909ff3`）。`scripts/test-groups.toml` 的 `case-ace-m2-control-effects-965` 有 `runner=case`、`suite`，但 `tools=[]`；`prepare-only` 的条目因此 `tool_env={}`、`tools=[]`。`fixed-tests.py` 的 `execute_plan` 从全部 prepared 条目的 suite 项收集 `AUTO_FIXED_CASE_PARENT`，得到 `{None, <case-av-parent>}`，在测试执行前报 `PREPARATION_REQUIRED: missing or ambiguous case-parent`（exit2）。且显式 `--run-prepared` 用 `plan_from_manifest` 重放整份 manifest，不会按命令行组名取子集；去掉 965 条目的命令行尝试仍报同一错误。原始日志为 `final-02/logs/run.log`、`final-02/logs/run-main.log`、`final-02/logs/case965.log`（失败 run 的 stdout 日志保留；当时未另建失败 run 目录元数据）。
 - **影响/本次处置**：不能用一份官方 11-entry `prepared.json` 一次 `--run-prepared`。保留原始失败；只对已验证 prepared 条目派生两个只读副本：`prepared-main10.json` 去掉第 11 条后跑 10 组共 **8173 executed 全 PASS**；`prepared-965.json`（单条目）借用同源 `case-av-language-parity` 已验的 `case-parent/av/av-providers` `tools/tool_env/receipts/tool_identity` 后跑 **15/15 PASS**。两个派生 manifest 不改源码、工具字节、config、source_state；证据真实但不是官方一次回放。不把该包装器红算作产品失败，也不因它在本次改 `fixed-tests.py`/`test-groups.toml`。
 - **owner**：`scripts/fixed-tests.py` 与 `scripts/test-groups.toml` 维护方（`case` suite `tools=[]` 元数据或 prepared 审计）。
 - **关闭条件**：为 `case-ace-m2-control-effects-965` 正确绑定 `case-parent`/AV 工具，或让 `fixed-tests.py` 对 `runner=case` 的 suite 自动绑定并支持官方 manifest 的子集/完整回放；关闭时在干净冻结面用原始 11-entry `prepared.json` 一次 `--run-prepared` 得 15/15、0 wrapper error，不放宽 `missing or ambiguous case-parent` 断言。
+- **关闭记录（2026-12-20，PLAN-1421，提交 `77d5fa9883`）**：`prepare_plan` 对 `runner=case` 的整套、`check`、`target` 三种入口都先绑定同一受验 `case-parent`，再按清单 RUN 行求工具；`verify_prepared` 对每个 TestCase 条目要求已绑定父工具，重放时三种视图都把已验条目交给执行。`missing or ambiguous case-parent` 断言未放宽。冻结面 `77d5fa9883` 上用官方 11-entry `prepared.json`（SHA-256 `b30f7de2256f…`）一次 `--run-prepared --timings`：965 **15/15 PASS**、0 wrapper error，条目工具为 `case-parent`/`av`/`av-providers`，五个 TestCase 视图同一父工具。该轮另有 2 例 `py.*.torch*` 墙钟超预算（环境时序，隔离重放 PASS），见 [PLAN-1421](archive/1421-windows-fixed-case-replay-and-timings.md) §9。
 
 
 ## D-1377-01 — Python AV lane missing third-party modules（CLOSED-WORK，2026-12-19，PLAN-1377 T-15，独立T06待核）
@@ -8315,12 +8316,13 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **来源**：PLAN-1385 用例 `plan1385_v01_windows_unit_lane_still_round_trips_its_product` 的首版误用了 console 单元（`1385-w04`），已改为语言单元；计划归档件 `docs/plans/archive/1385-m35-ac-native-target-identity.md` §9。
 - **2026-12-20 Windows 再验**。[1400 r04 bss4](1400-m35-windows-native-abi-acceptance.md) 在 bcaa0f2661 直接写入 569 B 的 AMD64 console 单元，.bss 大小 65536，原始指针 0，flags c0100080。重新打开存储读取仍拒绝原始数据窗口。真实控制台不经过这条单元缓存路径。生产语言单元冷建、重开、变更、恢复均通过。W4 将额外检查记失败，不替代原关闭条件。
 
-## D-1385-02 — 固定组驱动对含 `case-*` 组的并集使用 `--timings` 时在结果写完后以退出码 2 结束（OPEN，2026-12-19，PLAN-1385 T-05 发现，交固定组驱动 owner）
+## D-1385-02 — 固定组驱动对含 `case-*` 组的并集使用 `--timings` 时在结果写完后以退出码 2 结束（CLOSED，2026-12-20，PLAN-1421）
 
 `scripts/test-governance/fixed_cost.py::summarize` 在汇总检查行时读取 `item['suite']`（第 63 行），而 `run_case` 产出的检查行没有 `suite` 键。`cargo t <含 case-* 组的并集> --run-prepared … --timings` 因此在 `results.json` 与各 `result.json` 已经写完、`gate_passed` 已为 `true` 之后抛 `KeyError: 'suite'`，被顶层处理器转成 `fixed tests: 'suite'` 与退出码 2。只含 nextest 组的并集不受影响。
 - **影响**：带 `--timings` 的混合并集无法充当“父进程退出码 0”的门禁，只能去掉 `--timings` 重跑；PLAN-1385 的 `1385-g04/verify` 即因此不计入通过执行。
 - **关闭条件**：`summarize` 改用检查行既有字段（例如 `execution_key` 的 suite 段），并补一条含 `case` 组的 `--timings` 回归。owner 为 `scripts/fixed-tests.py` 与 `fixed_cost.py` 的维护者（PLAN-1393 固定组平台审计线）。
 - **来源**：PLAN-1385 `1385-g04` 的 `union.err`；本案未改动 `scripts/`。
+- **关闭记录（2026-12-20，PLAN-1421，提交 `77d5fa9883`）**：`fixed_cost.summarize` 改以检查行的 `execution_key`（`suite:摘要:case:check`）取 suite，旧行的 `suite/case/check` 仍可读，畸形身份与重复键具名报错；回归为 `test_ace_cost_report.CheckTimingIdentity`（4 例）。冻结面同一份 11-entry 清单带 `--timings` 重放产出 `timings.json`（8219 条逐项复算相等，`complete` 随总门），不再以 `'suite'` 退出 2。`ace-native` + `case-ac-language-parity` 两端均在同一轮内。
 
 ## D-1395-01 — Gen1 worker 的非 Windows 构建阻塞（CLOSED，2026-12-20 PLAN-1406）
 
