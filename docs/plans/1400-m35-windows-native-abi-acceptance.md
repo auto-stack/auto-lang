@@ -4,7 +4,7 @@ status: executing
 feature_name: M3.5 W2 · Native、Win64 ABI、PE/COFF、DLL 与缓存兼容验收
 author: [Codex]
 created_at: 2026-12-19
-updated_at: 2026-12-19
+updated_at: 2026-12-20
 plan_revision: 2
 supersedes_spec_components: []
 new_spec_components: []
@@ -204,6 +204,32 @@ W4 增量 03 已接收第 20 键。6a85db0f00 的 ace-source-ast 与锁发生变
 2. **D-1400-02**。保留 C 描述符但只缺 DLL 时，直接入口与 `language_source_worker::serve` 都给 admit / foreign.artifact，无运行值。[规范](../specs/auto-av/language-parity.md) 要求 foreign.prepared。worker 同进程换合法闭包重试 `c_strlen("hello")` 返回 5。PATH 中已有同名件仍拒绝，未发生误加载。
 
 **交接 · work · r2 · 3/8。** 上述 33 项之外另执行 26 次进程探针，19 次通过、7 次断言失败，归并为两个问题。26 次共 2.8174563s。48 条计时命令合计 152.3713231s，含首次准备失败，不含进程间核对、人工间隔与等候。W2 资源复查与等待共 156.198s，含 musk-056 的 27.952、21.812 和 83.408s，W1 等待另计。逐键与探针复核 0.006s。按 times.txt 中唯一标签升序依次拼 .log 和 .err 原字节（native-prep 取重试）SHA-256 `7e268d4a2f2cdbb9421b5759dd4e331d5c5c680133665f9e9e8bc7b4bb5b8460`。无工作树代码修改，材料在途保留。至主线 `3943fb3a0b`，foreign_source.rs、foreign_exec.rs、rust_provider.rs 和上述规范内容一致，未将代码比对记作新版实跑。T-04 保持开放，交 AV 加载器负责人、1398 及 W4。修复后在实际采用版重放原反例、邻例和受影响组，再接 T-05 原生 AAC。冻结、复审与交付批量回归尚未执行。
+
+#### T-04 复验 · PLAN-1402 r1
+
+2026-12-19～20。用户要求先修复 D-1400-01、02 并复验，后续继续本案 Windows 验收。原 r01 的首红全部保留。取 1402 专树 `765ce704cb445ae6848b6c6dde1838ee4471b040`（含 018 T-01 基面 `1e0e60c76b`），auto-down 仍为 48cd962fbd。AV 装载器将 C 库绑定到调用表的代码引用，四个 AV 与 Native 分支在实际读取时区分缺库和坏件。无规范变更。
+
+对应 V-04、05 的 25 个实测探针全部通过，包含 7 个旧失败。使用同一批原源码和输入，替换绝对材料根后用同提交依赖重建。两库七参、16 字、超限签名的静态拒绝、缺少第二个导出时的部分绑定清理均成立。销毁最后一张表后 C 库不再映射，文件可写，原进程原路径更新返回 1→11，另进程再装返回 11，Rust 返回 3→13。直接装载、普通 worker 和 Native 均把缺 C DLL 判为 foreign.prepared，坏摘要仍为 foreign.artifact。worker 同进程恢复后得 5，PATH 有同名件也不替代。
+
+原 1125 八项及新回归两项 10/10，完整 ace-av Windows 实测 2621/2621，另 34 项原过滤、5 项 Linux 相关混合例裁定排除、1 项原忽略。AV、AC 同版 1093 消费共 10/10。上述为 1402 的同轮结果，W2 不重复计量。W2 专树干净快进至该修复提交，重建本版原生 AAC 预制，独立使用 r02。1398 仍待正式交付，所列为 Windows 本地早验，未签后到能力。
+
+#### T-05 准备 · 018 T-02 后的原生 AAC
+
+2026-12-20。主线采用 ab2b3d5e3e 后，1402 两笔修复换基等价。1400 先核无独立代码或修改，专树同步至 `42d9989bf5d18860cd925e145032f2940b64798d`，同组 auto-down 仍为 48cd962fbd。23:58:07～00:35:52 等 018、057 和其他编译，含静态准备约 2265s。新基面下只使用本次 r02 材料。
+
+- `cargo t ace-aac-syntax ace-aac-host ace-aac-bridge ace-aac-gen1 case-aac-gen1-language-parity --select-only` 2.9595301s。用 `cargo build --locked --offline --profile runtime-dev --target x86_64-pc-windows-msvc` 构建 ace-collections-runtime 与 ace-text-runtime，1.9444512s。以同树 target 中的 ace_collections_runtime.lib / ac_text_runtime.lib 为库，prepare-debug。debug 工具 ace-aac-bridge、prepare-gen1、gen1-worker、prepare-av-providers 63.6756565s。另以 `aac-ct-bootstrap,aac-foreign-semantics` 构建 prepare-native 与 prepare-semantic-foreign 35.6768076s。复制已核预制器至 r02/providers，同树 C 工程制备 9.1888555s，C、Rust DLL 摘要前缀 011e7be9ab0c6730 / 19ff002ba5dcebc3。
+- `prepare-gen1 <gen1>` 128.0456863s，driver、compile、tools、scalar-trap 四个 manifest 及两个 AAC PE、Bridge、worker、typed-entry 库齐全，无 SKIPPED。driver.manifest SHA-256 为 99b501c514b4a306ecac10370dc2300a30a65f8fc32c3d902f1b69217f91991d。`prepare-native <syntax>` 和 `prepare-native <sem> semantic` 14.0107702s、63.8808831s，以上均 exit 0。
+- `prepare-native <ct> ct` 1.1663467s exit 1，app::client 缺 app.paged，见 [D-1400-03](KNOWN-DEBT-AND-RISKS.md)。四个功能开关用例 aac1055_ct_executes_literal_arguments_and_lazy_bool_through_bridge、aac1055_ct_resource_failure_has_no_value_and_recovers、aac1048_ct_executes_instanced_generic_closure_through_bridge、aac1048_ct_constant_change_recomputes_no_stale_freeze 未执行，不计通过。其余语义用例按原 aac-foreign-semantics 入口分列。
+
+#### 2026-12-20 · 接 W4 增量 04
+
+保留原 20 键，新增 1390-W2 三组及 018 的原生消费一键，共 24 键。详见 [1401](1401-m35-windows-milestone-signoff.md)。[1390](archive/1390-m35-ac-aarch64-object-emission.md) 已归档，主线 WindowsFastcall 改由 ISA 默认约定导出，须核真 PE 和 SDK。018 T-04 改动 auto-source.at，AAC 语法驱动将其计入摘要，Gen1 boot_oracle 同样嵌入，前版不能直接复用。完整 ace-native、case-ac-language-parity 和受影响 ace-av 含准备阶段归冻结门。
+
+#### T-04 复验与 T-05 交接 · 2026-12-20
+
+收到 W4 增量 05 的 25 键。018 T-06 的默认前端已切换。1402 在 `955a68163aece34bddb9bebea03b6171d542bc0d` 复验通过，原 7 红均已闭合。定向 10/10，探针 25/25，ace-av 2621/2621，AV、AC 两端 1093 共 10/10，详情见 1402 §9，同轮不重复计量。上轮材料留存。
+
+08:20 接收 [1403](archive/1403-aac-ct-driver-paged-sync.md) 关闭 D-1400-03 的交付。1402 等价换基至 `022a363820c6b4bf659f6e595091fe7a1ab4e5cc`，无其他实现差异。1400 干净同步至该提交，auto-down 未变。使用 r03 重制原生 AAC、CT 和 hosted，再核 Windows 目标、缓存与 SDK。用户允许两路低并发，超时需空闲复验。
 
 ## 10. 待澄清事项
 

@@ -4,7 +4,7 @@ status: executing
 feature_name: M3.5 W1 · 语言、AV/A2R、标准库与 AAC 可移植路径的 Windows 验收
 author: [Codex]
 created_at: 2026-12-19
-updated_at: 2026-12-19
+updated_at: 2026-12-20
 plan_revision: 2
 supersedes_spec_components: []
 new_spec_components: []
@@ -227,6 +227,14 @@ W4 增量 03 已接收新增两键，当前共 30 键。6a85db0f00 已改 AST、
 V-05 同一项目同一存储的独立复验。另等 132.925s，`cargo test --locked --offline -p ace-aac-incremental-conformance --lib --tests --no-run --message-format=json-render-diagnostics` exit 0，Cargo 报 63s。材料区 `aba.rs` SHA-256 `a7a79d3c8a9bc831f54335ab2bcf7acb3bd962d69ee6f9650d2a0b1b67d2b6b0`，仅引用本次 ace_av / ace_av_core。初次 rustc 缺少 windows.0.52.0.lib 搜索路径，exit 1，未运行。等 055 完成 1,206.24s，按同次 Cargo 的 linked_paths 补齐原生依赖，重新链接 0.6565746s，执行 0.1973587s，均 exit 0，首次链接和清理未单计。用 main→a→b，b 返回 3，`warmup_persisted` 后销毁重开，连续 edit 至 4、3，每次销毁后 `restore`。三次与独立 `warmup` 同为 3/4/3，manifest 匹配各 1，准入各 3，更新只装 d_b，a 的 Arc 未换，b 内容版本随复原恢复。此项单列，不增加 54 项分母。
 
 **交接 · work · r2 · 4/8，下一步 T-05。** 1395-r01 可移植范围已验，原生五组见 1400 T-01 接收记录。继续核共享语义、标准库与其他消费者，冻结版按 T-06 核输入和差额。以上均为原请求证据，未签最终版。无新增仓内用例或产品改动。
+
+#### Windows 构建缓存 · 2026-12-20
+
+1402 复验排队期间 D 盘剩余约 4 GiB。仅核本树 `2284aa151f` 独有的 target/debug，核无活动进程和租约、git 无跟踪内容、wt-guard clean。策略拒绝清除增量目录，未删除。改用 NTFS 原生 compact /C，未使用 /EXE。incremental 内 .o、.bc、.bin、.rmeta 共 23323 个文件，压缩前后 7,676,857,006 逻辑字节，文件名与内容逐件校验汇总 SHA-256 `501a24d2b5fcf367146632c4219cbc9d2c228f854acaba6c1b67f2f2809a5db1`。另核 deps 下 .pdb、.rlib、.rmeta 共 1339 个文件，6,507,387,788 逻辑字节，汇总 `db74b81f404e626e67cc7520a20679ee9540d71ee3768c659c7f205e210b24ff`。两批均逐字节不变，耗时 134.15s / 61.07s。未改源或验收材料，原有可执行件保留。
+
+#### 2026-12-20 · 接 W4 增量 04
+
+[1401 的预查表](1401-m35-windows-milestone-signoff.md) 保留本线 30 键，增加 018 的语法、诊断和语义缓存两键。当前 32 键。1395-r01 的 54 项仍属于原版，不能代签新语法。1390 要求的 ace-av 由 W2 和 W1 核实际同版身份，共用时只计一次。
 
 ## 10. 待澄清事项
 

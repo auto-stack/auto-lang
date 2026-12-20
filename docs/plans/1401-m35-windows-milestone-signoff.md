@@ -4,7 +4,7 @@ status: executing
 feature_name: M3.5 W4 · Windows 与 Aunix x64候选对账、差额复验和里程碑签收
 author: [Codex]
 created_at: 2026-12-19
-updated_at: 2026-12-19
+updated_at: 2026-12-20
 plan_revision: 3
 supersedes_spec_components: []
 new_spec_components: []
@@ -237,6 +237,19 @@ Windows 历史实跑点 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f` 并非复核�
 2026-12-19。仍沿用 210 键，未改变冻结身份或选组。见 [1399 T-04](1399-m35-windows-language-aac-acceptance.md) 的 1395-r01，原实施版 `2284aa151f` 的 ace-aac / ace-aac-frontend / ace-aac-incremental 分别 28/28、4/4、22/22，收据摘要 `c606584818d5978caffad5539814a76c76bca6aad58c2c702a881923b84a394c`，另验恢复 3→4→3。冻结时按上段所述 AST、锁和实际消费者核重验范围。
 
 [1400 T-02～04](1400-m35-windows-native-abi-acceptance.md) 在 `404d612487` 具名 33/33，含 Win64 缓存及 PE。七参和 16 字结果正确。另有 7 次失败断言归并为 [D-1400-01、02](KNOWN-DEBT-AND-RISKS.md)，C DLL 成功路径未释放且缺 DLL 的错误分类不符。阻断 W2 的 DLL 验收与最终签收，待 AV 责任方和 1398 跟进，在实际采用版复测。未将该轮计作完整 Native、AV、ABI 组，未代签原生 AAC、1398 后续交付或新版候选。
+
+#### T-03 增量 04 · 1390 与 018 T-01～04
+
+2026-12-20。auto-lang 的 6a85db0f00 与 `6de0a9ac6a1d2a15828aff71d2506b64ac919d00` 分叉于 7e5e024622，按两端实树核 48 个非文档文件 +10465/−444。经 7f417b06d8 分拆，8 个为 S3b，40 个为前端。锁、scripts、.config 与 .cargo 未变。修复 1402 尚在独立专树，另按实际落地登记。
+
+- 对照 [1390 §9](archive/1390-m35-ac-aarch64-object-emission.md)，实际交付 993cb35f220d9b80fcd5232496344c99254f3033，归档 d33b8860b1，收尾 8b075d621f。保留 object 的 Win64 和 Aunix 两键，更新为已交付待补验。W2 增 1390-W2 三键，冻结时核 ace-native、case-ac-language-parity 和含预制的 ace-av。查 WindowsFastcall、8664、SDK、冷暖缓存与错件拒绝，按实际执行去重。W3b 增 1390-A-ELF 的 elf03_twin，需 x64 来宾真跑、静态无未定义、退出 7、twin 加 LF、空 stderr 和污染恢复。Windows 孪生 PE 不代签。
+- 018 的 0091bfbdaa、00bea2bbb7、099771ea5e、a9f2dd391a、6de0a9ac6a 合并成一组前端差额。核心默认路径也嵌入 auto-source.at 和配置语法。W1 增两键核声明、表达式、诊断和语义缓存。W2 增一键核同版语法的 Gen1 和 PE。W3a 增一键核配置、UI 与 Counter。W3b 增两键核 CLI 与 Wayland 实际包。若前端默认特性再变则重核消费路径。
+- 1401 专树内用 Python csv 及 git show/diff 复核原件并生成 `r01/delta04`，1.0457533s。40 个来源单元、41 行（X4 两行）。原 210 键全保留，新增 10 键，W1/W2/W3a/W3b 为 32/24/54/110，合计 **220**。scope.csv 与 expected.csv SHA-256 分别为 `b53efe1864710a0f30bd54aba098e7deccbf309f5abb98a8647137cbb67d17d3`、`b9b3635c29bbd5f5570ac563284cab41feaf32415224c12bc482879b805792f6`。仅更新本仓交接，外仓状态仍取旧快照。无签收和产品执行。
+- 另读 OS-100 的 62c0297，H3 已交，待 S 交叉核验和冻结。W3b 仍需 OS-102 的真实 V-09 与 H4。
+
+#### W2 接收增量 05 · 2026-12-20
+
+07:50 后按 32913f2c1b 复核默认前端。并行工作更新了同名 delta05，拟追加变更前核验摘要不符，停止写入，先前 228 键草稿废弃。以 W4 在 08:11 生成的 226 键清单为准。原 220 键全保留，W1/W2/W3a/W3b 的分线键集合分别 34/25/55/112，expected.csv SHA-256 为 `df97a80c3bee6cc59b6c082e6f70de3064fad83c6d454e9e979f10574bb914b7`。读取三份计划、分线表和逐键复核 0.020021s。W2 接默认前端 Native、PE、AAC 原生与 CT，另将 1402 与 1403 的修复按来源交给 W4，不将分派数计入实跑。
 
 ## 10. 待澄清事项
 
