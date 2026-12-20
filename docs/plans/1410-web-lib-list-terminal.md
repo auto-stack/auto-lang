@@ -16,7 +16,7 @@ total_steps: 5
 
 ## 0. 变更摘要
 
-**当前进度 4/5**。实现和规范已合入 `master`。Windows agent 从 `origin/master` 更新后，按 §9 完成 V-03 并推回验证结果。T-05 保持开放。
+**当前进度 4/5**。实现和规范已合入 `master`。Windows V-03 同归档重跑 718/718，原 66 项逐项通过。§9 已记录 Windows 回执，T-05 待两端核对及归档清理。
 
 受 TERM-029、UI-280 原样工程编译失败触发。只修语言仓 Rust 生成，独立取号，不代产品或 S5b 签收。
 
@@ -114,6 +114,18 @@ if ($LASTEXITCODE -ne 0) { throw '固定组未通过，请保留首次失败记�
 | `plan981_gfx_a2c_cl` | 6 | `p981_gfx_a2c_cl_f32_value_channel_locals_params_returns` `p981_gfx_a2c_cl_host_fault_folds_into_a_typed_trap` `p981_gfx_a2c_cl_image2d_owned_str_out_reaches_the_caller` `p981_gfx_a2c_cl_image2d_str_wrapper_trap_folds_zero_effect` `p981_gfx_a2c_cl_mutant_host_value_flips_the_result` `p981_gfx_a2c_cl_sweep_and_segment_run_through_the_real_host_abi` |
 
 </details>
+
+### Windows V-03 回执 · 2026-12-20
+
+原生 Windows x64 实测通过。主检出已有并行文档改动，在本机 fetch origin master 并验证 `61bc49475e4e48b9fb243e4c81d6263fef5acdbf` 为祖先，主线和远端同为 `0f7dfb336cc4b21e955bcafbed334070a95d158a`。直接从该远端版本建立干净专树 `D:/autostack/.wt/lang-1410/auto-lang`，同组 auto-down `48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9`。核六个 A2X 包、SD-01、固定组脚本及配置与 Spark 合入版无差异，Cargo.lock SHA-256 `5808a67e99459d7142c40ace3ca1022b62340841a8e63e108ccb2b872d611c40`。使用本树 target，单编译任务、测试并发 2、RUST_MIN_STACK=67108864。材料登记在 `D:/autostack/plan-artifacts/plan-1410/auto-lang/r01`，记为 P。Rust/Cargo 1.98.0，nextest 0.9.138，MSVC 19.44.35222，SDK 10.0.26100.0，Python 3.14.2，Node 25.2.1，TypeScript 5.9.3。
+
+- 依次按上文命令执行。先 `cargo t ace-a2x --select-only` 1.661s，工具 build 加 --offline 775.347s，--prepare-only --debug-tools 1884.987s，均 exit 0。P/prep/prepared.json SHA-256 `bebf32f397d8e1e6030c8fb67afd472b7817a5e9d14e03e74ae61219036f8e55`，归档包 SHA-256 `a544652a32fef31c16b466fd1dee12c0ce0bc7104298793a0653836129ba9f8b`。
+- 首轮 `--run-prepared` 至 P/verify，发现 10.307s、执行 249.831s、整命令 261.652s，exit 1。706/718，原 66 项与 web_lib 11 项全过。显式 A2PY_PYTHON 指向系统 Python，未加载宿主的 NumPy 和 Torch，导致 Python 的运算符、浮点参数与切片共 12 项失败（Torch 7、NumPy 5）。results.json SHA-256 `ada6b6ee9b29966fa70d7b7ee9700f52119dd3271a112d8ebe79ad7166b7dbba`。
+- 恢复原环境 `D:/autostack/.tools/a2py-py314-numpy/Scripts/python.exe`，原机导入 NumPy 2.5.1 与 PyTorch 2.14.0+cpu 2.143s，exit 0。未改实现、夹具、时限或名单。用同一归档重跑 `cargo t ace-a2x --run-prepared "$P/prep/prepared.json" --out "$P/verified"`，发现 8.068s、执行 273.792s、驱动含清理 282.061s、整命令 283.096s，exit 0。P/verified/results.json SHA-256 `d3f01c3a47e89a8e259efc3f8a221aee33dc78151e5aaad31e84b9bfd727d02a`。
+- 发现 736，性能排除 3，原忽略 15。逐一核对 718 个实跑键的 discovered、started 和 ok，worker 299、Rust 192、Python 128、TS 82、core 16、store 1，均通过。首轮 12 个原生 ignored、3 个仅 started。复跑原忽略中有 11 个带原生 ignored 事件，另 4 个只见合成 started，均有发现清单的 ignored 标记。11 项 native_unselected 已含于 15，不另扣。gate_passed 与 child_validation.valid 均真，无未执行、无错误。全组键按上方规则摘要 `01ad01393f8045930590ce6869d1761cf47af56edf170e6acd89126f44f7dc3b`。Windows 不执行 Linux/WSL 专测。
+- 本节 20 个模块的 65 项加 1 项独立 Rust 用例，逐名还原 SHA-256 `2f4f6260920dfee0229d7fc7ecdad21ab1a6259875ac78374aa90ef3eaed7d22`，两轮均 66/66。web_lib 11/11，较 1399 r02 的 714 项仅多该模块 4 项。保留 Spark 端原始失败，Windows 口径不与 Spark 相加。
+
+独立复核直接比对 54 个测试二进制的两份发现结果、原始事件、分组和汇总 JSON，确认两轮预制清单、归档和测试键相同，发现、执行、驱动的退出码依次为 0/100/1 和 0/0/0，Python 运行环境不同，每个实跑项各有一次启动与终态。复跑四项只有 started 的原忽略分别为 plan1192_hidden_record_free 三项和 plan1193_a2r_topdown_png_and_touch 一项，已核源码显式 ignore。正常运行的 discovery_complete 为 false，仅 --discover-only 使用该字段。Windows V-03 已通过。回传范围为本节摘要。两端最终提交核对、归档与各机守卫清理在回传后处理，AC-04 和 T-05 尚未勾选。1410 批次触发另核，不移动批量指针。
 
 ### Spark 主线合入复核
 
