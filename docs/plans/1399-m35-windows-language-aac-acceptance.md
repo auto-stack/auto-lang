@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case, auto-av, auto-a2r, auto-ac]
-current_step: 4
+current_step: 5
 total_steps: 8
 ---
 
@@ -120,7 +120,7 @@ cargo t ace-aac-incremental --out "$P/inc"
 - [x] T-02 · work · 接 T-01，核 D0 身份、D1 组定义、D6 适用范围，重建原请求并验错件。V-01、02，AC-01。
 - [x] T-03 · work · 接 T-02，按 §6 验语言三组与同版消费者，保留首次结果并独立核内部结果。V-02、03，AC-01、02。
 - [x] T-04 · work · 接 T-01，可独立准备。核 AAC 七组和新增 target，跑支撑、前端、真实 AV 与增量恢复。V-04、05，AC-03。
-- [ ] T-05 · work · 接 T-03、04，补实际共享变更和标准库消费者，登记 Windows 专属与 W2/W3 接手证据。V-03、06，AC-02、04。
+- [x] T-05 · work · 接 T-03、04，补实际共享变更和标准库消费者，登记 Windows 专属与 W2/W3 接手证据。V-03、06，AC-02、04。
 - [ ] T-06 · work · 接 T-05 和 W4 最终候选，复核身份、重验差额和修复，交本期结果表及回退说明。V-06，AC-04。 同时交 M3.5-W 的来源键、复用依据和未闭项。
 - [ ] T-07 · review · 接所有 work 项。独立复核 AC-01～04、V-01～06，抽查一次真实原始结果和一项变异拒绝，核来源、遗漏、警告及规范影响。记录提交和结论。AC-05。
 - [ ] T-08 · merge · 接独立复审通过。核冻结后差额并重跑受影响项，写 §9、更新路线和归档链接，登记接收范围。按本仓守卫核本案材料与工作树清理，未闭项不得冒签。AC-06。
@@ -235,6 +235,46 @@ V-05 同一项目同一存储的独立复验。另等 132.925s，`cargo test --l
 #### 2026-12-20 · 接 W4 增量 04
 
 [1401 的预查表](1401-m35-windows-milestone-signoff.md) 保留本线 30 键，增加 018 的语法、诊断和语义缓存两键。当前 32 键。1395-r01 的 54 项仍属于原版，不能代签新语法。1390 要求的 ace-av 由 W2 和 W1 核实际同版身份，共用时只计一次。
+
+#### T-05 · 2026-12-20 · r02 · 默认前端（`32913f2c1b`）+ `PLAN-1403`（`6be234d5c0`）全组实测
+
+专树 `D:/autostack/.wt/lang-1399/auto-lang`（`plan-1399-dev`）从 `2284aa151f` 快进至 `6be234d5c02e4063967354cc453dce6059fee7cc`（与 `master` `a084ed0288` 代码树逐字相同，后者仅文档更新；`PLAN-1402` 尚未合入，不混计）。同组 `auto-down` 仍为 `48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9`。`Cargo.lock` SHA-256 `4e042e32a77ecfbf4f73d5f2dab9324fc5bd35fb6fac0c73c8e47f6dbbd929d1`，`scripts/test-groups.toml` `2f9da79214a3ce067cbb3fb9e83559b7d4288b28cecb0d87813bddc824190eba`，rustc `1.98.0 (88d9e12ae)` `x86_64-pc-windows-msvc`。材料根 `D:/autostack/plan-artifacts/plan-1399/auto-lang/r02/`（`CARGO_BUILD_JOBS=2`、`NEXTEST_TEST_THREADS=2`、`CARGO_INCREMENTAL=0`、禁用 `RUSTC_WRAPPER` 与 `plan-1400` 低并发并行）。
+
+| 批次目录 | 固定组 | 结果 | 选择 / 执行 / 通过 | 过滤 / 排除 / 未跑 | 准备 | 发现 | 执行 | 调用 | `results.json` SHA-256 |
+|---|---|---|---:|---:|---:|---:|---:|---:|---|
+| `lang-run` | `ace-syntax` | PASS | 180 / 180 / 180 | 0 / 0 / 0 | 416.186s（三组合） | 0.951s | 6.473s | 7.444s | `b000155fc9574b786f3404a71cabed5d09ebf62d46ac6d7cb508bb59cc837c8b` |
+| `lang-run` | `ace-semantics` | PASS | 308 / 308 / 308 | 0 / 0 / 0 | 同上 | 2.655s | 12.162s | 14.836s | 同上 |
+| `lang-run` | `ace-lowering` | PASS | 12 / 12 / 12 | 0 / 0 / 0 | 同上 | 0.339s | 0.642s | 0.992s | 同上 |
+| `source-run` | `ace-source` | PASS | 1449 / 1449 / 1449 | 0 / 1 / 0 | 599.553s | 0.478s | 44.136s | 44.651s | `b38503084c2c867ec232b34c8231ad313031d2e9e11263867c2cc4278c471118` |
+| `aac-run` | `ace-aac` | PASS | 28 / 28 / 28 | 0 / 0 / 0 | 4.247s（三组合复用） | 0.664s | 13.186s | 13.865s | `a05dfcac48b43625fad8f3fb550f9f87beae9f03b97d7b6aa5e0f34af293d885` |
+| `aac-run` | `ace-aac-frontend` | PASS | 4 / 4 / 4 | 0 / 0 / 0 | 同上 | 0.380s | 8.209s | 8.600s | 同上 |
+| `aac-run` | `ace-aac-incremental` | PASS | 22 / 22 / 22 | 0 / 0 / 0 | 同上 | 1.314s | 5.762s | 7.087s | 同上 |
+| `stdlib-run` | `ace-stdlib` | PASS | 2 / 2 / 2 | 0 / 0 / 0 | 228.123s | 0.342s | 1.661s | 2.014s | `42fcc667512d749d6d49ef175c080fa3f1af7a07343cfd534a5f2e8ba499a6df` |
+| `a2x-run` | `ace-a2x` | PASS | 714 / 714 / 714 | 0 / 15 / 0 | 320.661s | 7.696s | 158.648s | 168.082s | `9b5043744be092111f07e32025e8ef8d2234c27b6c4b32a25a8b32f2a4f8f2ca` |
+| `ape-run` | `auto-ape` | PASS | 39 / 39 / 39 | 0 / 0 / 0 | 241.140s（两组合） | 0.300s | 1.074s | 1.386s | `5a93f9dfc4f9fc8cb06e39a3a01db09e1163364a712a2584c50e1883382bd0bd` |
+| `ape-run` | `ace-ape` | PASS | 53 / 53 / 53 | 0 / 0 / 0 | 同上 | 0.395s | 3.651s | 4.052s | 同上 |
+| `infra-run` | `infra-fixed` | PASS | — / 140 / 140 | 0 / 0 / 0 | — | 0.324s | 12.387s | 12.720s | `ea430219a19079f8ff8fa7314d7b7d84c9c28392e0d0ac775794ed3ea6d73462` |
+| `case-av-run` | `case-av-language-parity` | PASS | — / 753 / 753 | 0 / 0 / 0 | 7.104s | — | 82.169s | 87.893s | `b3c0ad0b1dd4376ad868fb6911f09a6cbf5b99a7a7af948359c949535197b4f0` |
+| `av-run-v2` | `ace-av` | PASS | 2619 / 2619 / 2619 | 0 / 1（+5 跨目标） / 0 | 151.518s | 2.549s | 409.432s | 413.159s | `fa039dd7dff514071025124d767e08f730fa9e6e1ae9914fbe949e9e2a8eb7be` |
+| `abi-run`（首败） | `ace-abi` | FAIL | 454 / 454 / 453 | 0 / 0 / 0 | 96.219s | 1.361s | 183.793s | 185.245s | `6f8170b827d4527cc387323130415890f83f5cdada2caa2ed994de00439d999e` |
+| `abi-replay-short` | `ace-abi`（单例重放） | PASS | 1 / 1 / 1 | 0 / 0 / 0 | 复用 | 1.179s | 4.692s | 5.887s | `110975f815715ee355046e4fa19daaf3bcb29bdae5be4623636a93dcebeb7c17` |
+
+上表所有通过组 `gate_passed: true`，nextest 组 `child_validation.valid: true`。`auto-ape` 与 `ace-ape` 有 39 项同名不重复计；`ace-av` 经外置 `windows_av.py` 按 2026-11-14 Windows 裁定排除 5 项 Linux/macOS 跨目标混合用例（`console_load_1041` 2 项、`stdlib_assembly_1043` 2 项、`mac_sysplat_1257` 1 项），保留原忽略 `publish_1147::pub_1147_race_helper`。`ace-stdlib` + `ace-av` + `ace-abi` 共同覆盖 `ace-stdlib-full` 触面（共享用例不重复计数）。
+
+**首败与环境归因（均非产品回归，原记录全部保留）：**
+- `av-run` 首轮 103 项失败全部为 `collections runtime: PREPARATION_REQUIRED: missing or stale runtime-dev runtime`，原因系 `windows_av.py` 绕过 `cargo` shim 导致未设置 `RUSTUP_TOOLCHAIN`，从而改变 `collections_runtime.rs` 计算的 `build_key`；补设 `RUSTUP_TOOLCHAIN=stable-x86_64-pc-windows-msvc` 后 `av-run-v2` 2619/2619 全绿。
+- `abi-run` 唯一失败 `source_foreign_formal_cache_discovery_budget_keeps_pointer_and_repairs_without_production`（`MoveFileExW` `os error 3`，`abi-replay-one` 同环境复现）：因 55 字符 `AUTO_PLAN_ARTIFACTS` 路径叠加子目录与临时文件名触及 Windows `MAX_PATH`（260 字符）。改用短临时根 `D:/t9` 后 `abi-replay-short` 1/1 PASS（5.887s）。建议后续在 `crates/abi/src/source_publication.rs::atomic_replace` 补 `\\?\` 长路径支持（不在本案改产品码）。
+- `stdlib-prep` 与 `case-av-prep` 首次 CLI 分别因取消残留非空目录和误传 `--debug-tools`（rc=2）重跑为 `stdlib-prep-v2` 与 `case-av-prep-v2`。
+- `run_w1_t05.ps1` 首版 `Invoke-Step` 因 `Tee-Object` 污染函数返回值提前取消，已修复为 `Add-Content`；已完成的 `lang-prep`/`source-prep` 复核有效后复用。
+
+**宿主工具审计、反控与 W4 接手：**
+- `m35_group_audit.py`（12.435s rc=0）与 `--diff r01/D2.json`（0.093s rc=0）：173→174 组（173 未变，新增 `ace-aac-frontend`）。
+- `test_m35_group_audit.py` 7/7 OK（57.969s）、`test_m35_windows_regression.py` 13/13 OK（0.491s）、`test_aunix_transfer.py` 46 tests OK / skipped=3（5.061s）。
+- `test_aunix_cross.py`：4 ok / 9 fail / 1 error（`Host C compiler (cc/gcc) required for native ELF test helper`）——属 Linux/Spark 专测，按 Windows 裁定不在此机执行，对应 W1 键 `1386` 在 `actual-w1.csv` 诚实保持 `待验`。
+- **V-06 反控**（`r02/v06_controls.py`）：5/5 通过（0.004958s，SHA-256 `3f680ff6cb97b7632a20687e3e9c418badf987f5be346991675eb87604a54b76`），验证旧 `Cargo.lock`、同数换名、零执行、`child_validation.valid=false`、`gate_passed=false` 均被拒。
+- 已生成 [1401](1401-m35-windows-milestone-signoff.md) `r01/delta05/actual-w1.csv`（34 键：**33 通过 / 1 待验**，SHA-256 `97b4b65579857648259391ff4bc4ea03ee81e925c2d917d5004951fbfca318a3`）。默认前端回退方式：`--no-default-features` 或 tag `pre-autoparser-default`（`d29d7d9e69`）/ `6de0a9ac6a`。
+
+**交接 · work · r2 · 5/8，下一步 T-06。** 待 W4 汇齐 W2/W3a/W3b 及 Spark 未交付项冻结最终候选后，按差额完成 T-06～T-08。
 
 ## 10. 待澄清事项
 

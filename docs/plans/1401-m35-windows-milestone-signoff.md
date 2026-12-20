@@ -251,6 +251,20 @@ Windows 历史实跑点 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f` 并非复核�
 
 07:50 后按 32913f2c1b 复核默认前端。并行工作更新了同名 delta05，拟追加变更前核验摘要不符，停止写入，先前 228 键草稿废弃。以 W4 在 08:11 生成的 226 键清单为准。原 220 键全保留，W1/W2/W3a/W3b 的分线键集合分别 34/25/55/112，expected.csv SHA-256 为 `df97a80c3bee6cc59b6c082e6f70de3064fad83c6d454e9e979f10574bb914b7`。读取三份计划、分线表和逐键复核 0.020021s。W2 接默认前端 Native、PE、AAC 原生与 CT，另将 1402 与 1403 的修复按来源交给 W4，不将分派数计入实跑。
 
+#### T-03 增量 05 · 018 T-06 默认切换与 PLAN-1403（D-1400-03 关闭）
+
+2026-12-20。基面推进至 `6be234d5c02e4063967354cc453dce6059fee7cc`（含 `32913f2c1b` PLAN-018 T-06 `default = ["autoparser-frontend"]` 及 `e3d1807ad1` / [PLAN-1403](archive/1403-aac-ct-driver-paged-sync.md) 关闭 [D-1400-03](KNOWN-DEBT-AND-RISKS.md)）。`Cargo.lock`（`4e042e32…`）与组表（`2f9da792…`）未变。`PLAN-1402` 尚未合入主线，仍独立追踪。回退默认前端：`--no-default-features` 或 tag `pre-autoparser-default`（`d29d7d9e69`）/ `6de0a9ac6a`。
+
+`r01/delta05/` 在保留 `delta04` 全部 220 键原样的基础上新增 6 键（W1 2、W2 1、W3a 1、W3b 2），合计 **226 唯一键**（W1/W2/W3a/W3b = **34/25/55/112**），40 单元范围不变。
+- `scope.csv`（10,736 B）：`b53efe1864710a0f30bd54aba098e7deccbf309f5abb98a8647137cbb67d17d3`
+- `expected.csv`（159,400 B）：`df97a80c3bee6cc59b6c082e6f70de3064fad83c6d454e9e979f10574bb914b7`
+- 分线切片：`W1.csv` `c5727ab1ac9f7276ef3ad610c09eae5fb587a1132128ee258063861371537ebc`、`W2.csv` `255ec2109ee28a10453760afdb7499fdce31b912edd32fcc98b863b6d55e7698`、`W3a.csv` `2fb545b4127acc16e67b75d4c9d2c54e935f5f844248b00df3b135e2d5df02b6`、`W3b.csv` `af0a507a041af36ec4b86378defaad444634612e47d91cb5847e995bb7c1cba9`。
+
+#### T-04 · 反控与 W1 首批汇入
+
+- **副本反控**（`r01/delta05/verify_t04_controls.py`）：**11/11 通过**（0.006409s，`t04-controls.json` SHA-256 `3fb687e60c12c45bb974dcb462606632d6414ac04ba6eb2f949e06e4d0c4cdbe`），覆盖 V-02（改锁/旧提交拒收）、V-03（跨目标证据替换/重复键拒收）、V-04（零执行/未解释 SKIP/未批准 N/A/未闭首败拒收）、V-05（重放丢首败拒收/保留首败通过）、V-06（漏键拒收）。
+- **W1 首批汇入**（`r01/delta05/actual-w1.csv`，SHA-256 `97b4b65579857648259391ff4bc4ea03ee81e925c2d917d5004951fbfca318a3`，候选 `6be234d5c0`）：**34 键中 33 通过、1 待验**（`1386` 交叉工具单测 `test_aunix_cross.py` 需 Linux `cc/gcc`，按 Windows 裁定留 Linux/Spark 确认）。详见 [1399 §9 T-05](1399-m35-windows-language-aac-acceptance.md)。W2（25 键）、W3a（55 键）、W3b（112 键）与未冻结 Spark 交付项仍保持 `待验`。
+
 ## 10. 待澄清事项
 
 无上次基准或变基身份残缺时由该仓负责人提供实例、差异和重建链。范围变更须由对应负责人说明批准来源。无法确认时保持未签，不能让 Spark 重新打开所有历史计划。
