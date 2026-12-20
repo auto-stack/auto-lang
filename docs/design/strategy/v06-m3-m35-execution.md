@@ -1,8 +1,29 @@
 # M3 与 M3.5 未完成计划和执行顺序
 
-2026-12-21 · 第 2 版 · [M3](v06-m3-delivery-roadmap.md#windows-allocation) · [M3.5](v06-m35-delivery-roadmap.md#dispatch) · [Spark](#spark) · [Windows](#windows) · [Aunix x86-64](#aunix) · [交接表](#handoff)
+2026-12-21 · 第 3 版 · [Win 接手入口](#win-start) · [M3](v06-m3-delivery-roadmap.md#windows-allocation) · [M3.5](v06-m35-delivery-roadmap.md#dispatch) · [Spark](#spark) · [Windows](#windows) · [Aunix x86-64](#aunix) · [交接表](#handoff)
 
 **22 份未完成，Spark 9 份，Win 13 份。** 现有执行者优先继续手里的计划。Spark 的 Term-031、Config-018 可以并行开工。Win 先由 1401 分发候选，同时准备四条验收线及 UI-261 的桌面场次。下表列执行顺序，不启动新会话或授权发布。
+
+<a id="win-start"></a>
+
+## Win 端接手入口
+
+**先读本文 §3、§4 和 §5 的[分平台交接表](#handoff)，再从 [1401 · W4](../../plans/1401-m35-windows-milestone-signoff.md) r4 的 T-03 继续。** 本页给出 M3 与 M3.5 的计划、依赖和本批移交项。具体输入、测试命令、反例和验收标准见各接收计划的 §5～8，已验范围与首败见 §9。UI-261 使用 §4～6。旧记录与修订冲突时使用最新修订。
+
+1. **同步和选版**　在 Win 主机按 §6 核九个独立仓的默认分支、上游与本地改动。对干净主检出逐仓执行 `git pull --rebase`，保留在途工作树。记录本机实际采用的完整 SHA、锁、工具与产物摘要。对照 AutoOS 的 `git ls-tree -r HEAD -- apps`，将独立产品版本和组合版本分列。使用已有的计划专树，先核基面差异。
+2. **核清验证范围**　查看 1401 §9 的「T-03 前置清点 · 合并版 delta08」及其后修复记录。历史表位于 Win 本机 `D:/autostack/plan-artifacts/plan-1401/auto-lang/r01/delta08/`，原有 271 个检查键（W1 47、W2 45、W3a 59、W3b 120）。先核原表摘要。若缺失，按 1401 §5～6 用已采用提交、来源计划及归档记录重建。旧表尚未冻结，不能用行数推算通过数。
+3. **分派与去重**　按来源、提交、目标、场景和检查名映射 §5。17 个移交键中，6 个 W 和 10 个 A 由 Win 端按阶段接收，S5b-K 留在 Spark。一个移交键可能覆盖多条检查，已有同版结果核实后复用，新增或变化项单列。M3 安装项走 §4，独立 WinGet 业务见 [Man-008](../../../../auto-man/docs/plans/008-install-windows-winget.md)。二者均不整体并入 W4。
+4. **先做可执行部分**　1401 分发同版候选后，W1、W2、W3a、W3b 可并行。已有输入可先准备，正式结果按冻结版复核。UI-261 的 M3 现场另排。Windows 主机只跑原生项目，Linux x86-64 目标在 Aunix 来宾执行，真实窗口错峰。某款应用尚缺包、宿主或服务时，标明缺件与提供方，继续其余可验项。
+
+| 第一批接收方 | 先做哪步 | 本轮重点 |
+|---|---|---|
+| [1399 · W1](../../plans/1399-m35-windows-language-aac-acceptance.md) r3 | T-06 | 语言、标准库、AAC 与 1413-W 四组，保留 Node、超时、MSVC 首败和重放 |
+| [1400 · W2](../../plans/1400-m35-windows-native-abi-acceptance.md) r3 | T-06 | Win64 ABI、链接、缓存与 DLL，复核 1417 修复及 1413-W 的 ABI 差额 |
+| [UI-278 · W3a](../../../../auto-ui/docs/plans/278-m35-windows-ui-desktop-acceptance.md) r4 | T-02、T-05 | A/B/A、真实 DPI、双实例和恢复。另核 B07-W、B08-W 的 4 例、B09-W 的 6 例、D05-W 宿主与 S5b-W |
+| [OS-102 · W3b](../../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md) r3 | T-02、V-09，分批接 T-07 | Aunix/x86-64 非图形检查、Wayland、B07-A 最小包、B08-A、B09-A 与 S5b-A。T-05/06 接 OS-100 H3，完成现场 H4 |
+| [UI-261 · M3 B06](../../../../auto-ui/docs/plans/261-m3-desktop-input-and-file-services.md) r3 | T-05 | 真实 COSMIC 的输入法、剪贴板、拖放、文件对话框及缩放指针命中。回交 OS-107、OS-108 |
+
+**结果回传**　每条检查保留 `key,owner,candidate,status,evidence`，另记系统与架构、执行命令、退出码、实际分母、首败、修复和复验。未执行、失败、批准排除与通过分列。在分项计划内提交可复建的验证摘要和复审结论，按仓推送，给汇总方回传提交号。原始日志、截图和构建产物留在本机材料区。1401 在 T-04～06 汇总四线、V-09 和 H4，交 1420。M3 按 OS-106 → OS-107 → OS-108 →（1418 与 OS-109 并行）→ 1419 推进。来源计划已归档不抵扣目标验收。
 
 ## 1. 统计口径
 
@@ -32,9 +53,9 @@
 |---|---|---|---|
 | 1 | [PLAN-1413 · 后端](../../plans/1413-m35-spark-a2r-app-backend-stdlib.md) | 执行中 3/6 | 复核真实生成工程和两款调用。处理 Node 依赖、空 stderr 和 HTTP 截止首败，再独立复审。Windows/MSVC 交 W1/W2。 |
 | 1 | [Man-009 · B07](../../../../auto-man/docs/plans/009-m3-public-av-a2r-rq.md) | 执行中 3/6 | 先交最小入口样本。核本机键鼠缺口、18/19 首败、R-06 和阶段合入差额，交 P-02/03 后独立复审。 |
-| 1 | [Notes-010 · C03](../../../../auto-notes/docs/plans/010-m3-notes-installed-recovery.md) | 执行中 3/6 | T-04 对照新增两格 A2R 记录，补 AV、中文、附件和恢复。先交 D04 所需包和服务。 |
-| 1 | [Explorer-009 · C04](../../../../auto-explorer/docs/plans/009-m3-explorer-a2r-file-flows.md) | 执行中 0/6 | 已有专树实现。核 AV/A2R 文件操作、205 项复制、拒写保护和关联。保持单一写入者。 |
-| 1 | [Launcher-005 · C06](../../../../auto-launcher/docs/plans/005-m3-launcher-activation-and-refresh.md) | 执行中 1/6 | 续接正在修改的真实宿主回执、聚焦、XDG 历史和目录刷新。与其他 auto-ui 改动协调合入。 |
+| 1 | [Notes-010 · C03](../../../../auto-notes/docs/plans/010-m3-notes-installed-recovery.md) | 执行中 3/6 | 真窗 4/4 已记。T-04 核中文、附件和恢复证据及端点回收。镜像输入交 D04。 |
+| 1 | [Explorer-009 · C04](../../../../auto-explorer/docs/plans/009-m3-explorer-a2r-file-flows.md) | 执行中 0/6 | 主线仍为 0/6，专树已做四步并在处理复审发现。按合入后实际提交核文件操作、拒写与下载。 |
+| 1 | [Launcher-005 · C06](../../../../auto-launcher/docs/plans/005-m3-launcher-activation-and-refresh.md) | 执行中 3/6 | T-04 待真实卸载刷新、A2R 回执和桌面失败路径。已验 AV 回执依赖本地 auto-ui 专树。 |
 | 1 | [Man-007 · D05](../../../../auto-man/docs/plans/007-install-app-and-featurepack.md) | 执行中 0/9 | 接已归档 006、062、088，核原生双入口与真实任务接口。和 Man-009 的共享 CLI 及清单改动串行合入。 |
 | 1 | [Term-031 · C05](../../../../auto-term/docs/plans/031-m3-terminal-installed-shell.md) | 草案 0/6 | 可开工。接 Term-030 的核心库，直接传 cwd 测文件、尺寸、中断、退出 37 和回收。无需等待 C04/C06。 |
 | 1 | [Config-018 · C07](../../../../auto-os-config/docs/plans/018-m3-settings-persistence-and-pty.md) | 草案 0/6 | 可与 C05 并行。核真实 autoos 服务、双根恢复和终端库加载，避免同时改共享桥接。 |
@@ -101,14 +122,20 @@
 
 来源案随 Git 提交可复建的 §9 或报告摘要，包含仓库和提交、依赖与工具、包身份、命令、场景、正反预期、实测及未验原因。接收方按键、环境、版本、窗口和场景追加实测。错误与未执行分列，变更后补验受影响项。真实失败须有责任人、复现和关闭条件，阻断相应验收与终签。归档来源不自动关闭下游结果，也不重开已归档来源。
 
-## 6. 本次核对基线
+## 6. 本批 Git 交接基线
 
-下表为修订前各独立主检出的提交，供复核计划状态。组合采用版本、包与 OS gitlink 另行核实。OS-105 的实际进度来自 codex/os-105 的 `9b120c0`，Explorer-009 的实施分支为 plan-009-dev 的 `4936fbb`。两处在途代码均未按主线交付计数。
+以下是本次 Win 端可获取的主线输入。auto-lang 以包含本文第 3 版的提交为准，可用 `git log -1 --format=%H -- docs/design/strategy/v06-m3-m35-execution.md` 核对本地版本。表中为短 SHA，验收时记录完整 SHA。正式采用组合由 1401 或 OS-108 分别确认。
 
-| 仓库 | 提交 | 仓库 | 提交 |
+| 独立仓 | 分支 | 本批输入 | AutoOS 当前 gitlink |
 |---|---|---|---|
-| auto-lang | 517340cf9b | auto-ui | d056b46a72 |
-| auto-os | 050f4388f3 | auto-man | 16510425c8 |
-| auto-notes | 130a81a4a7 | auto-term | 603a5f8c3e |
-| auto-explorer | c540341d88 | auto-os-config | c2cc4e4145 |
-| auto-launcher | 83795e83be | — | — |
+| auto-lang | master | 本文所在提交，前一版 `4dd68d78cf` | — |
+| auto-ui | master | `b77bc55c58` | — |
+| auto-man | master | `e70dca7f64` | — |
+| auto-os | main | `e0fbedc963` | — |
+| auto-notes | main | `56d8e67df2` | `78d2b4a77a` |
+| auto-explorer | main | `dd6b5d7789` | `47d26b49eb` |
+| auto-launcher | main | `644a21f4d9` | `7d20c1e886` |
+| auto-term | main | `893c1064db` | `a6a554bbc1` |
+| auto-os-config | main | `721e3f41dd` | `1afc7198ae` |
+
+**尚未落主的输入**　OS-105 的台账和脚本在 auto-os 的 `codex/os-105`（`b74c4cf2d2`），主线已有进度摘要。Explorer-009 的实现仍在 Spark 专树。Launcher-005 使用的 auto-ui 宿主改动 `a66a245c` 按原授权仅在本地分支，当前主线无法重现该组合。先登记受影响的格位，等对应版本交付后再验。Notes-010 已交 Spark 真窗 4/4，安装机验证仍由 OS-107 接收。
