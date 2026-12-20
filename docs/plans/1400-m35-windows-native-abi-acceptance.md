@@ -488,6 +488,13 @@ T-07 的 D-1400-08 部分完成；D-1400-09、D-1400-10 具名移交。T-06 仍�
 
 采用版本、工具或场景变化时，原证据仅供对照，补验受影响项。本次修订不扩大执行、发布或环境操作授权。
 
+### 2026-12-21 · work · r08 · `8132195d86` 差额与 `1413-W` ABI 复核
+
+- **变更影响核对（`w2-delta-audit.log` SHA-256 `651356bc25f95048b0f801ba25667a6636ab0c49bddeea2da2677f98503e8675`）**：自 `4ff17c14c0` 至 `8132195d86`，W2 责任组（`crates/native`、`crates/av`、`crates/abi`、`crates/foreign-contract`、`crates/auto-bindgen`、`tests/aac-syntax`、`tests/aac-host`、`tests/aac-gen1`）非文档零差异。`0d6835774a`（`auto-terminal-core` `7/7 PASS`）不改变 W2 Win64 ABI/PE/COFF/DLL 语义。
+- **`1413-W` 的 W2 链接与 ABI 复核（`auto-lang@8132195d86`）**：`/STACK:268435456`（`plan910_tests` `12/12 PASS`，`0.21s`），`ace-a2x-rust`（`web_lib::tests` `11/11`）、`a2r-std`（`plan1413` `3/3`、`plan727` `1/1`）、`auto-host-runtime`（`143/143 + 5/5 doc`）在 MSVC 工具链下编译链接与执行全部 exit 0；日志 `plan-1399/auto-lang/r05/w1-1413w-targeted.log`（SHA-256 `e22eebcd6aa626f6ecabcef048a42864b109509e789f1d62268fc7e5674d404e`）。
+- **未闭失败（阻断 W2 签收）**：[D-1400-09](KNOWN-DEBT-AND-RISKS.md)（`aac1068_t16` descriptor 阶段预算余量 1.8x）与 [D-1400-10](KNOWN-DEBT-AND-RISKS.md)（`c_cache_canonical_text` 间歇失败，根因未定）仍为 **OPEN FAIL**，未改预算或断言。
+- **进度**：`total_steps: 9`（含 `T-07 · 修复阶段`）；**`T-06` 保持开放（`5/9`）**，待 W4 冻结与上述两项闭环。
+
 ## 10. 待澄清事项
 
 缺少受影响的编译工具、驱动或可复用依赖时由 W2 负责人排期。若观察到共享 ABI 变化，先核受影响真实调用方并冻结旧版作为回退。不能以未交付 ARM64 能力为由跳过既有 Win64 义务。

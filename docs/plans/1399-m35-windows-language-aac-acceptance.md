@@ -355,6 +355,18 @@ V-05 同一项目同一存储的独立复验。另等 132.925s，`cargo test --l
 
 采用版本、工具或场景变化时，原证据仅供对照，补验受影响项。本次修订不扩大执行、发布或环境操作授权。
 
+### 2026-12-21 · work · r05 · `8132195d86` 增量与 `1413-W` 复核
+
+- **候选基线**：`auto-lang@8132195d86f69f3b150941b2f3fb1e0c8b9825e9`（`Cargo.lock` SHA-256 `5808a67e99459d7142c40ace3ca1022b62340841a8e63e108ccb2b872d611c40`），材料区 `D:/autostack/plan-artifacts/plan-1399/auto-lang/r05/`。Windows x86-64，未跑 Linux/WSL。
+- **变更影响核对**：自 `4ff17c14c0` 至 `8132195d86` 的非文档差异仅 `crates/auto-terminal-core/src/engine.rs`（`0d6835774a`，Linux `.so` 解析与 ABI 符号校验）。`cargo tree -e normal,dev -i auto-terminal-core` 显示 `auto-host-runtime` 及其上层消费者受影响；`ace-a2x`、`a2r-std` 未受 `4ff17c14c0` 后改动影响。
+- **本轮实跑（全部 exit 0，`w1-1413w-targeted.log` SHA-256 `e22eebcd6aa626f6ecabcef048a42864b109509e789f1d62268fc7e5674d404e`）**：
+  - `auto-terminal-core`：`7/7 PASS`（`0.11s`）。
+  - `auto-host-runtime`（`w1-host-and-6key-audit.log` SHA-256 `651356bc25f95048b0f801ba25667a6636ab0c49bddeea2da2677f98503e8675`）：lib `143/143 PASS`（`1.91s`）+ doc-tests `5/5 PASS`（2 ignored，`4.22s`）。
+  - `1413-W` 定向：`auto-generation-core --test plan1413_app_backend` `5/5 PASS`（`0.22s`）；`ace-a2x-rust --lib web_lib::tests` `11/11 PASS`（`0.05s`）；`a2r-std --lib -- plan1413` `3/3 PASS`（`0.00s`）；`auto-generation-core --lib plan910_tests`（`/STACK:268435456`）`12/12 PASS`（`0.21s`）；`a2r-std --lib plan727_execute_queued_deadline_bounded` `1/1 PASS`（`0.72s`）；`ace-a2x-ts`（7 个二进制 `20+25+3+17+7+4+6`）`82/82 PASS`（覆盖 32 个 Node 依赖与 `tsready_976`）。
+  - 结合 `25b79285a9` 的完整 4 组 `1043/1043 PASS`（含 66/66 MSVC 清单）与 `dep-impact.log` 无影响证明，`1413-W` 主测部分具备复核依据（仍待 W4 最终冻结）。
+- **可移植 AAC 与 1408 审计**：`tests/incremental`、`tests/aac-frontend`、`tests/aac-support`、`crates/source-ast` 自 `6be234d5c0` 零差异（仅 `crates/aac-bridge` 有变，W2 r07 已验 `12/12`）。`python -B scripts/m35_group_audit.py --repo-root D:/autostack/auto-lang --out .../group-audit-8132195d86.json` exit 0（SHA-256 `f8e1e4e0462ec0fbb24af5048877b60b655ad8d9c59f83a8e864b668f93ec0f2`）。
+- **6 个待验 W1 键状态不变**：`1386`（Windows 宿主隔离 `21/21`；Linux `cc/gcc` 腿归专机）、`1406`（可移植组未变，待冻结）、`1407 V1·V2`、`1407 V3`、`1408 V-06`、`1409 V-03·04`（待冻结/手动回退实切）。**`T-06` 保持开放（`5/8`）。**
+
 ## 10. 待澄清事项
 
 原提交不可用、用例变化、预制缺失或工具版本改变由 W1 先查来源。证据不足先保留待验，核清替代检查范围后再跑。不得向 Spark 要求逐案重开。

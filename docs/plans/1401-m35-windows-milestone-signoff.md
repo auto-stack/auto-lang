@@ -459,6 +459,17 @@ W2 在 `4ff17c14c0` 的产品内容上重跑并更正了 s4 摘要的笔误（14
 
 采用版本、工具或场景变化时，原证据仅供对照，补验受影响项。本次修订不扩大执行、发布或环境操作授权。
 
+#### T-03 增量 12 · 2026-12-21 九仓同步、274+17 键对账、实际验收顺序与首批复核
+
+- **九仓同步与配对检查（`D:/autostack/plan-artifacts/plan-1401/auto-lang/r01/delta12/repos-snapshot.json` SHA-256 `c68ddcf43c6c448e03bf8959e9ed487113abf2c059458a613f0186949237625c`）**：全部 9 仓已完成 `git pull --rebase`（保留工作树与未提交修改）；3 处纯文档变基冲突已无损合并（`auto-ui` 原 `0662677bd` 锁补丁因上游已含被自动跳过）：`auto-lang@8132195d86`（其后仅增 `adaf1ea732` 文档记录）、`auto-ui@9bf62b0525`（其后仅增 `f09377c24` 文档链接）、`auto-os@5b323af79b`、`auto-man@e70dca7f64`、`auto-term@893c1064db`、`auto-notes@56d8e67df2`、`auto-explorer@dd6b5d7789`、`auto-launcher@644a21f4d9`、`auto-os-config@721e3f41dd`。25 个 `auto-os` gitlink 全部入表。`--locked --offline`：`auto-lang`/`auto-ui`/`auto-man`（`F03` 已闭）/`auto-term` 为 rc 0；**`auto-os`（`F04`）与 `auto-web` 仍为 rc 101，T-03 仍未冻结。**
+- **271 → 274 键与新增 17 个移交键对账**：`delta08` 271 唯一键 ⊆ `delta11` 274 唯一键（仅增 `D-1400-08/09/10`：W1 41P/6Pending、W2 45P/1NA/2Fail、W3a 59Pending、W3b 120Pending；合计 86 通过 / 1 已批准不适用 / 2 失败 / 185 待验）。`v06-m3-m35-execution.md` 第 3 版 §5 新增 17 个移交键登记于 `delta12/handoff-scope.csv`（SHA-256 `c941843286ee83a9d67911c82dea4757b1b6c8c5c237d0539a0bfc727e660f8c`）：1 个留 Spark（`S5b-K`），10 个归 Win 第一批 M3.5/UI-261（`1413-W`、`B07-W`、`D05-W`、`B08-W`、`B09-W`、`S5b-W`、`B07-A`、`B08-A`、`B09-A`、`S5b-A`），6 个归 Win 第二批 M3 安装态（`D05-A`、`C03-A`、`C04-A`、`C05-A`、`C06-A`、`C07-A`）。`dep-impact.log`（SHA-256 `5f4e65508ae12cf268bdc3678d97877f24881d7d05b340c60e6e2ddbc5ed5232`）证明 `4ff17c14c0..8132195d86` 非文档改动仅 `auto-terminal-core/src/engine.rs`（`0d6835774a`）。
+- **实际验收顺序与首批结果**：
+  1. `1399`（W1）/`1400`（W2）@ `8132195d86`：`auto-terminal-core` 7/7、`auto-host-runtime` 143/143 + 5/5 doc、`1413-W` 定向（`plan1413_app_backend` 5/5、`web_lib::tests` 11/11、`a2r-std plan1413` 3/3、`plan910_tests` 12/12、`plan727` 1/1、`ace-a2x-ts` 82/82）全部 exit 0；`m35_group_audit.py` exit 0；W2 责任组非文档零差异。`D-1400-09`、`D-1400-10` 仍 **OPEN FAIL**。
+  2. `UI-278`（W3a）@ `9bf62b0525`/`e70dca7f64`/`893c1064db`：`D05-W` **`19/19 + 8/8` PASS**（关闭 `F03`）；`B07-W` 无头 CLI **`8/8` PASS**（8 窗口用例待 `Man-009` 与桌面）；`plan286` **`4/4` PASS**、`plan275` **`1/1` PASS**；**新增两项失败**：`B08-W` `autoterm_core.dll` `engine_ffi_integration` 3/7 报 **`0xC0000005` 崩溃**（交 `auto-term`）；`B09-W` `plan116_av_package_media` 整组 **3/6 FAIL**（单跑 3/3 PASS，属共享状态隔离缺陷，交 `auto-ui`）。
+  3. `UI-261`（B06）@ Aunix live Wayland：`plan261_desktop_input_and_file_services` **`4/4` PASS**、`linux_rq_clients` **`4/4` PASS**；物理交互检查待解锁 COSMIC 控制台。
+  4. `OS-102`（W3b）@ Aunix H3：`A.out`/`B.out` 30 路径闭包、`ELF64 x86_64` 与 SHA-256 逐字节吻合，4 项 `ui-desktop` 负控均 `rc=1` 拒绝。
+- **缺件台账（`delta12/missing-deliverables.json` SHA-256 `3a13c4ee28560a448adfbf4c619e15b513b602589467100a82dd1dd8609b7395`，14 项）**：`auto-os` F04 锁、`auto-web` 锁、`auto-os-distro` 本机检出、`origin/codex/os-105` 未合入、`Explorer-009` 未合入、`Launcher-005`（`auto-ui@a66a245c` 未落主）、`Term-031`/`Config-018` 草案 0/6、`Man-007` 0/9、`Man-009` 3/6、Aunix VM 缺 `libmpv`/`mpv` 与 `libautoterm_core.so` 与 V-09 x86-64 产物、`D-1400-09/10`、`OS102-APP-LINKS`（另增本轮 `B08-W`/`B09-W` 两项失败）。**T-03 仍未冻结，不签收 W4。**
+
 ## 10. 待澄清事项
 
 无上次基准或变基身份残缺时由该仓负责人提供实例、差异和重建链。范围变更须由对应负责人说明批准来源。无法确认时保持未签，不能让 Spark 重新打开所有历史计划。
