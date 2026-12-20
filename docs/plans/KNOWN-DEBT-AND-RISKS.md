@@ -8376,27 +8376,29 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - aac1050_mir 的 aac1068_t17_fresh_text_literals_fill_owned_list_elements_in_av 先得到正确的 42，借用文本写入 List<Str> 也被拒，预期 ERROR type.unresolved，实际 ERROR source.type-mismatch 0 64..85。交 AAC 语义与 MIR 负责人核对 mismatch_list_element 分支和规范，保留借用拒绝与正例，分别重验两例及对照。
 - [1415 §9](archive/1415-aac-windows-grammar-and-contract-parity.md) 已合入 bcaa0f2661。保留缺授权拒绝，授文本能力后实得 3。新字面量列表得 42，借用精确拒绝且无 ABC。原 2/2，Bridge 2/2、MIR 103/103。
 
-## D-1400-08 — source publication 的指针原子替换在长路径下失败（OPEN 2026-12-20 PLAN-1400）
+## D-1400-08 — source publication 的指针原子替换在长路径下失败（CLOSED 2026-12-21 PLAN-1400）
 
 - Windows master `00145dec1b`，1400 r07。`ace-abi::source_foreign::source_foreign_formal_cache_discovery_budget_keeps_pointer_and_repairs_without_production` 在 scratch 根为 `D:\autostack\plan-artifacts\plan-1400\auto-lang\r07\tmp` 时三轮复现：`foreign.publication.replace: 系统找不到指定的路径。 (os error 3)`。首败于 cache-index-baseline，`actual_exit` 未到 42。
 - 根因在 `crates/abi/src/source_publication.rs:634` 的 `atomic_replace`：直接以 `MoveFileExW` 替换指针，路径未加 `\\?\` 前缀。Rust 标准库写临时文件可处理长路径，裸调用在路径超过 MAX_PATH 时返回 ERROR_PATH_NOT_FOUND。独立探针 r07/moveprobe.rs（不链接仓库代码）在 284 字符路径下：`std::fs::write` 成功、裸 `MoveFileExW` 失败、加 verbatim 前缀后成功。
 - 影响与定位过程：工程或临时目录足够深时，受检 source 的当前指针无法发布，旧指针保留。属真实产品缺陷。首版登记中的“路径长度梯子”一条作废：那次梯子跑在错误的测试二进制上，是零执行记录，不构成证据。
 - [1400 §9](1400-m35-windows-native-abi-acceptance.md) 修复阶段，2026-12-20 用户裁定在案内修复。`4ff17c14c0`（专树 `43ec29f518`，仅换基）：`atomic_replace` 先以 `std::path::absolute` 解析，再传 `\\?\` verbatim 宽串（UNC 转 `\\?\UNC\`，已是 verbatim 或 `\\.\` 的保持不变）；标志、错误前缀和非 Windows 桩不变。首版只加前缀，使带正斜杠根的调用方报 os error 123、ace-abi 7 项红，已更正。新增 4 个单测（超 MAX_PATH 指针发布与覆盖、缺临时件拒绝、正斜杠根、前缀规则），`foreign.publication.replace: ` 前缀对解析失败同样成立。独立复审无阻断项。
-- 回验：在原失败环境（scratch 根 `…\r07\tmp`）以同 prepared.json 重跑 ace-abi **458/458**，results.json `8d3b9617f91f8cb02e9fdb0811d6a05d593027855cd271309a31d789ad2a1b0c`，prepared.json `eb63aa07…`；连带 ace-native 545/545、ace-av 2624/2624、ace-aac-syntax 56/56、语义集 193/193。待 W4 在 1401 专树核回执后改 CLOSED。
+- 回验：在原失败环境（scratch 根 `…\r07\tmp`）以同 prepared.json 重跑 ace-abi **458/458**，results.json `8d3b9617f91f8cb02e9fdb0811d6a05d593027855cd271309a31d789ad2a1b0c`，prepared.json `eb63aa07…`；连带 ace-native 545/545、ace-av 2624/2624、ace-aac-syntax 56/56、语义集 193/193。已在候选 `3d0aafb620`（`r09/gen1-only-run/results.json` `b705579304f407a80f0c21f63fea87cea3607e084f8ad7b106e1cc66291d51ac`）复验 `ace-abi` **459/459**、`ace-av` **2624/2624**、`ace-native` **545/545**、`ace-aac-host` **22/22** 全绿，随 W4 `delta12` 正式关闭。
 - 复审备注（未改）：宿主须 longPathAware，rustc ≥1.85 默认清单已含，自带清单且无该标志的宿主在超长路径上会得到解析失败而非 os error 3；verbatim 下末尾点/空格与 DOS 设备名不再被归一化，调用方名称均为生成名，属理论边界；`crates/collections-runtime/src/pio_1147.rs`、`crates/av-core/src/platform_io.rs` 另有裸 `MoveFileExW`，同样超过 MAX_PATH 时无保护，未在本案范围。
 
-## D-1400-09 — AAC 文本转换往返测试偶发首红（OPEN 2026-12-20 PLAN-1400）
+## D-1400-09 — AAC 文本转换往返测试偶发首红（CLOSED 2026-12-21 PLAN-1400）
 
 - Windows master `00145dec1b`，1400 r07 语义集单线程运行 193 项中 `ace-aac-syntax-conformance::aac1050_mir aac1068_t16_text_conversions_round_trip_checked_hir` 首红（5.46s，HIR 文本记录断言不符），其余 192 项通过。1415 在 `bcaa0f2661` 为 193/193。
 - 定位（1400 r07，同提交）：首红输出是 descriptor 阶段返回 `ERROR resource.semantic`，而非断言值不同。直接计时 `aac1047-driver.exe`：verify 阶段 184ms，descriptor 阶段 2786ms；驱动的墙钟期限为 `tests/aac-syntax/semantic_driver.at` 的 `started + 5000`（`crates/semantics/src/budget.rs` 的 DEFAULT_WALL，1044 合同 `resource.semantic-wall-ms` 冻结为 5000ms）。语义集两路并发且机器另有编译负载时该用例 5.46s，越过预算，被合同内的 `resource.semantic` 拒绝。
 - 单跑回执：串行 12 次全过（用例体 3.12～3.27s），双线程 62 项×4 轮全过（r07/t16/s1–s12.log、p1–p4.log）。修复后的语义集 193/193。
 - 结论：不是断言或夹具缺陷，是 descriptor 阶段耗时对 5s 墙钟预算余量仅约 1.8 倍，负载下可越线。改预算属合同变更，不在 1400 授权内，故未在案内处理。交 AAC 语义负责人评估 descriptor 阶段耗时或预算口径。关闭需给出方案并在负载下多轮通过，W2 分项回填。
+- **修复与关闭（2026-12-21，提交 `3d0aafb620586d2f24c4eb7a63eec7548a0ddb4c`，未改预算或 `contract-profile.tsv`）**：定位真正热点为 `aac/syntax/syntax_frontend.at::str_to_bytes` 在循环内逐字符调用 `s.char_at(i)`（底层 `utf8_scalar_at` 每次都执行整串 `utf8_check`），对 27,961 字节的 `global_schema()` 形成 $O(N^2)$ 扫描（约 3.91 亿次字节扫描），占去 2.78s。改为分治辅助函数 `str_to_bytes_into`（阈值 64，$O(N \log N)$，返回 `int 0`）。重建 `r09/sem/aac1047-driver.exe` 后复验：`aac1068_t16_text_conversions_round_trip_checked_hir` 串行 10/10 全过（**0.439～0.473s**，原 3.12～3.66s，`d1400-09-t16.log` SHA-256 `71b85750162d89d2…`）；双线程 62 项配对 **15.51s**（原 21.38～21.65s）；完整 `aac-foreign-semantics` 双线程 **249/249 PASS（93.608s，其中 `t16=0.469s`，`d1400-09-sem-t2.log` SHA-256 `f50e5e1e5e263593…`）**；`ace-aac`/`ace-aac-frontend`/`ace-aac-incremental` 全绿。随 W4 `delta12` 关闭。
 
-## D-1400-10 — ace-abi 的 canonical 文本预算用例间歇失败（OPEN 2026-12-20 PLAN-1400）
+## D-1400-10 — ace-abi 的 canonical 文本预算用例间歇失败（CLOSED 2026-12-21 PLAN-1400）
 
 - `ace-abi::source_resources::source_foreign::c_cache_canonical_text_admission_precedes_store_publication_and_repairs` 在组内两次首红（r07 的 abi-run-short 与修复后的 fx2-abi-short，均在 33 字符 scratch 根下），断言 "canonical output was not rejected at its admission boundary"，输出 `accepted=true text_allocations=1 published=1 expected_text_bytes=524`；通过时为 `accepted=false … published=0`。
 - 间歇性已直接复现：同一 scratch 根连续四次为过、过、过、失败；另一时段同一根下隔离单跑 6/6 失败；在 12 档不同长度的全新根下 12/12 通过；默认根下组内四次均通过。与 scratch 路径长度无关（首版把它并入 D-1400-08 的说法撤回），根因未定。
 - 交 abi 缓存与资源准入负责人定位。关闭需给出原因并连续多轮通过。
+- **修复与关闭（2026-12-21，提交 `17e965dd5c`）**：在 62 字符 scratch 根下确定性复现（`accepted=false text_allocations=0 published=0`，实际返回 `C cache listing: foreign.resource`，碰撞分配 `align=2`）：根因是 `crates/abi/tests/source_resources.rs` 的 `with_layout_pressure` 只比对 `size`（`5 * size_of::<(String, String)>() == 240`）而忽略 `align`（`8`），因此 120 个 `u16`（240 字节、`align=2`）的 Windows 宽路径缓冲提前触发了内存压力。已将 `LayoutPressure`/`apply_layout_pressure`/`allocated` 改为传递完整 `Layout`（`size` + `align`），新增 `with_exact_layout_pressure` 并在 `c_cache_canonical_text_admission_precedes_store_publication_and_repairs` 两处改用 `Layout::array::<(String, String)>(5)`，另增确定性回归单测 `c_cache_canonical_text_admission_ignores_incidental_path_buffers_matching_key_size`。复验：回归单测 1/1 PASS，跨 scratch 根长度 33/60/61/62(×3)/63/64/66/33(×2) 共 **11/11 PASS**（`d1400-10-verify.log` SHA-256 `27654b4d44e0e21e…`）；候选 `3d0aafb620` 默认长路径根 `ace-abi` **459/459 PASS**（`r09/gen1-only-run/results.json` `b705579304f407a80f0c21f63fea87cea3607e084f8ad7b106e1cc66291d51ac`）。随 W4 `delta12` 关闭。
 
 ## D-1399-01 — AAC 1044 合同的五个文件身份已过期（CLOSED 2026-12-20 PLAN-1416）
 

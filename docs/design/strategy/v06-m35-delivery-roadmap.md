@@ -241,8 +241,8 @@ M3.5-W 复用 W1、W2、W3a，M3.5-A 由 W3b 负责。各端验收均从同一�
 
 | 责任计划 | 立即准备 | 候选冻结后必须交付 |
 |---|---|---|
-| <a id="w1"></a>[W1 · Lang-1399](../../plans/1399-m35-windows-language-aac-acceptance.md) | 语言前端、语义、标准库、AV/A2R、AAC 可移植、固定组与工具。核 1394-r02、1395、已有 D0/D1 及 1396 的可复用证据 | 按组和真实消费者核覆盖，逐项给来源、预期、执行数、差额、旧版与复验。原生链交 W2 |
-| <a id="w2"></a>[W2 · Lang-1400](../../plans/1400-m35-windows-native-abi-acceptance.md) | 1385、1390/91、1398、Spark 1403～1406 和 Windows 1402、1414～1417。按实际采用版本复查 ABI、原生 AAC 和 COFF 恢复 | Win64 ABI、PE/COFF、DLL、缓存、恢复及错目标拒绝。Windows 只验本机，Aunix 结果另列 |
+| <a id="w1"></a>[W1 · Lang-1399](../../plans/archive/1399-m35-windows-language-aac-acceptance.md) | 语言前端、语义、标准库、AV/A2R、AAC 可移植、固定组与工具。核 1394-r02、1395、已有 D0/D1 及 1396 的可复用证据 | 按组和真实消费者核覆盖，逐项给来源、预期、执行数、差额、旧版与复验。原生链交 W2 |
+| <a id="w2"></a>[W2 · Lang-1400](../../plans/archive/1400-m35-windows-native-abi-acceptance.md) | 1385、1390/91、1398、Spark 1403～1406 和 Windows 1402、1414～1417。按实际采用版本复查 ABI、原生 AAC 和 COFF 恢复 | Win64 ABI、PE/COFF、DLL、缓存、恢复及错目标拒绝。Windows 只验本机，Aunix 结果另列 |
 | <a id="w3"></a><a id="w3a"></a>[W3a · UI-278](../../../../auto-ui/docs/plans/278-m35-windows-ui-desktop-acceptance.md) | UI-275、UI-277、OS-100/101 及已归档的共享 UI/工具触面，后续补 S2e、S5b | Windows 组件、输入、窗口、桌面、应用清单、安装与回退。Linux 专项说明不适用依据，缺 Windows 覆盖要具名 |
 | <a id="w3b"></a>[W3b · OS-102](../../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md) | 集中接 1390/91 旧 ELF 与 1404 静态运行库、1398、1403、1405 SysV、1397 语言实测、UI-275/277、OS-100 H3、OS-101 及后续交付 | x64 收件、命令与 ABI 分列。真实 COSMIC 核事件、菜单、服务、升级与恢复。H4 交 D04 和 W4 |
 | <a id="w4"></a>[W4 · Lang-1401](../../plans/1401-m35-windows-milestone-signoff.md) | 对主线变更、在途、归档、未登记旧案和跨仓输入独立清点，给 W1～W3 分配唯一责任 | 核每个检查的冻结身份、实际终态、复用依据、变更影响和回退。分别签 Windows 与来宾 x64 命令、ABI、GUI，交 S5d 联合签收 |

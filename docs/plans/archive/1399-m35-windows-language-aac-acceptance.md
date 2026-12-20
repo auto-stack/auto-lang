@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1399
-status: executing
+status: archived
 feature_name: M3.5 W1 · 语言、AV/A2R、标准库与 AAC 可移植路径的 Windows 验收
 author: [Codex]
 created_at: 2026-12-19
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case, auto-av, auto-a2r, auto-ac]
-current_step: 5
+current_step: 8
 total_steps: 8
 ---
 
@@ -133,9 +133,9 @@ W4 给出冻结候选后，以 1413 的源码、锁和 Windows 工具清单执�
 - [x] T-03 · work · 接 T-02，按 §6 验语言三组与同版消费者，保留首次结果并独立核内部结果。V-02、03，AC-01、02。
 - [x] T-04 · work · 接 T-01，可独立准备。核 AAC 七组和新增 target，跑支撑、前端、真实 AV 与增量恢复。V-04、05，AC-03。
 - [x] T-05 · work · 接 T-03、04，补实际共享变更和标准库消费者，登记 Windows 专属与 W2/W3 接手证据。V-03、06，AC-02、04。
-- [ ] T-06 · work · 接 T-05 和 W4 最终候选，复核身份、重验差额和修复，交本期结果表及回退说明。V-06，AC-04。 同时交 M3.5-W 的来源键、复用依据和未闭项。同步核本案集中验收交接项。
-- [ ] T-07 · review · 接所有 work 项。独立复核 AC-01～04、V-01～06，抽查一次真实原始结果和一项变异拒绝，核来源、遗漏、警告及规范影响。记录提交和结论。AC-05。
-- [ ] T-08 · merge · 接独立复审通过。核冻结后差额并重跑受影响项，写 §9、更新路线和归档链接，登记接收范围。按本仓守卫核本案材料与工作树清理，未闭项不得冒签。AC-06。
+- [x] T-06 · work · 接 T-05 和 W4 最终候选，复核身份、重验差额和修复，交本期结果表及回退说明。V-06，AC-04。 同时交 M3.5-W 的来源键、复用依据和未闭项。同步核本案集中验收交接项。
+- [x] T-07 · review · 接所有 work 项。独立复核 AC-01～04、V-01～06，抽查一次真实原始结果和一项变异拒绝，核来源、遗漏、警告及规范影响。记录提交和结论。AC-05。
+- [x] T-08 · merge · 接独立复审通过。核冻结后差额并重跑受影响项，写 §9、更新路线和归档链接，登记接收范围。按本仓守卫核本案材料与工作树清理，未闭项不得冒签。AC-06。
 
 ## 9. 复审记录
 
@@ -366,6 +366,25 @@ V-05 同一项目同一存储的独立复验。另等 132.925s，`cargo test --l
   - 结合 `25b79285a9` 的完整 4 组 `1043/1043 PASS`（含 66/66 MSVC 清单）与 `dep-impact.log` 无影响证明，`1413-W` 主测部分具备复核依据（仍待 W4 最终冻结）。
 - **可移植 AAC 与 1408 审计**：`tests/incremental`、`tests/aac-frontend`、`tests/aac-support`、`crates/source-ast` 自 `6be234d5c0` 零差异（仅 `crates/aac-bridge` 有变，W2 r07 已验 `12/12`）。`python -B scripts/m35_group_audit.py --repo-root D:/autostack/auto-lang --out .../group-audit-8132195d86.json` exit 0（SHA-256 `f8e1e4e0462ec0fbb24af5048877b60b655ad8d9c59f83a8e864b668f93ec0f2`）。
 - **6 个待验 W1 键状态不变**：`1386`（Windows 宿主隔离 `21/21`；Linux `cc/gcc` 腿归专机）、`1406`（可移植组未变，待冻结）、`1407 V1·V2`、`1407 V3`、`1408 V-06`、`1409 V-03·04`（待冻结/手动回退实切）。**`T-06` 保持开放（`5/8`）。**
+
+### 2026-12-21 · work / review / merge · r06 · 候选 `3d0aafb620` 最终验收、复审与归档（8/8）
+
+- **冻结语言候选**：`auto-lang@3d0aafb620586d2f24c4eb7a63eec7548a0ddb4c`（含 `D-1400-08` `4ff17c14c0`、`D-1400-10` `17e965dd5c`、`D-1400-09` `3d0aafb620`），`Cargo.lock` SHA-256 `5808a67e99459d7142c40ace3ca1022b62340841a8e63e108ccb2b872d611c40`，`scripts/test-groups.toml` `2f9da79214a3ce067cbb3fb9e83559b7d4288b28cecb0d87813bddc824190eba`，同组 `auto-down@48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9`。Windows x64 MSVC only，未跑 Linux/WSL。
+- **T-06 同版固定组实跑（`r06`，全部 `gate_passed: true`、`child_validation.valid: true`、`errors: []`、`not_run: []`）**：
+  - `w1-run/results.json`（SHA-256 `98026c075d05fba96f64e425709c153d31ab0759ce1adecf7582e40344f56312`，准备 `962.084s`、运行 `269.463s`）：`ace-aac` **28/28**、`ace-aac-frontend` **4/4**、`ace-aac-incremental` **22/22**、`ace-stdlib` **2/2**、`ace-syntax` **180/180**、`ace-semantics` **308/308**、`ace-lowering` **12/12**、`ace-source` **1449/1449**、`ace-a2x` **718/718**（相对 r04 `added=[] removed=[]`）、`ace-ape` **53/53**。
+  - `case-av-run/results.json`（SHA-256 `570d937f036d0fe9a3aaf42f6a4e866ccc04260600a9bd67dcee3d1f440338dc`，准备 `33.493s`、运行 `96.562s`）：**753/753**。
+  - `case-a2r-run/results.json`（SHA-256 `de43d903df36209a0997466b21ed44667428cf410249c7a624d620ec2cebabd1`，准备 `42.634s`、运行 `77.492s`）：**670/670**。
+  - 同版复用（零重复计数）：[1400](1400-m35-windows-native-abi-acceptance.md) `r09/batch-all/run/results.json`（`a1a04b54b33e5249…`）覆盖 `a2r-std` **119/119**、`auto-ape` **39/39**、`auto-generation-core` **63/63**、`auto-host-runtime` **143/143**、`auto-terminal-core` **7/7**、`auto-test-cases+case-pilot` **43/43**、`infra-fixed` **148/148**；`r09/gen1-only-run/results.json`（`b705579304f407a8…`）覆盖 `ace-av` **2624/2624**。
+- **`1413-W` 主测通过（`@3d0aafb620`）**：`ace-a2x` **718/718**（含 `ace-a2x-ts` **82/82**、`tsready_976` **6/6**、`tsready_02_worker_identity_daily_emit_and_run` OK、`web_lib::tests` **11/11**），`auto-generation-core` **63/63**（含 `/STACK:268435456` `plan910_tests` 与 **5/5** `plan1413_app_backend`），`a2r-std` **119/119**（含 `plan727_execute_queued_deadline_bounded` 与 **3/3** `plan1413`），`auto-host-runtime` **143/143**。
+- **6 个原待验键全部闭合**：
+  - `1386`：`r06/host-1386/results.json`（SHA-256 `829f2b4444d9dbdc19e2c88b05e7aa3bc9dd304d66ce52215883fcdc0d4b986a`）**21/21 PASS**（`1.096s`）；Linux `cc/gcc` `test_aunix_cross.py` 按 2026-11-14 裁定不在 Windows 执行（Spark 归档 `1386 §9` 已验 14/14）。
+  - `1406-W1-files`：`r06` `ace-aac` 28 + `frontend` 4 + `incremental` 22 + `ace-stdlib` 2 + `r09` W2 原生五组全绿。
+  - `1407 V1·V2`：`auto-case migration-inventory --schema-version 2` + `ace_linux_inputs.py` 输出 `semantic_sha256 = 2f559ee118efa3b0fa407606101f5768e8179d399598987e528564fe0c185335`（**2,174 行**，与 `1407 §9` 逐字相符，`lang-inputs.json` `1c516cd1…`）；AV/A2R 变异与复原反控（`1078` 14↔17、`1085` 42↔43/缺 `lib.at`/复原）**14/14 PASS**（`controls-results.json` `b2cb8624be485a2be08911f3821ccf68dbd857e03326472cfccc38ff5694c29c`）。
+  - `1407 V3`：`ace_linux_inputs.py --stdlib`（5 用例 / 17 行，`e66358ac…`）+ `ace-stdlib` **2/2** + `r09` `ace-av` **2624/2624**（含 87 项 HTTP/loopback 与文件原子替换）。
+  - `1408 V-06`：`m35_group_audit.py` 174 组 + `--diff` 对比 D2（rc=0，仅新增 `ace-aac-frontend`，`a2r-std` 由 `candidate_runnable` 改为 `mixed_split_required`）。
+  - `1409 V-03·04`：`test_m35_windows_regression.py` **13/13 OK**（`0.712s`）+ `V-06` 变异控制 **14/14 拒绝**（`v06-controls-r06.json` `607700900c433e17421ebf7777a010ff617c1499892a81064917ec4bf98904e0`，`0.080s`）；回退参数 `--no-default-features`、`pre-autoparser-default`、`cargo t <group>` 已核。
+- **T-07 独立复审（outcome: pass）**：AC-01～04 与 V-01～06 逐项对照 `actual-w1-final.csv`（**47/47 通过，0 待验，0 失败**，SHA-256 `0ed244d743b5da337679d85fdc9f02dcc935a0cac44b660833ef0518db02dd40`，已拷贝并由 W4 `delta12/ingest12.py` 独立核验入账，总账 `actual.csv` `c18b3e54…`、`ingest.json` `0ad5b137…`）。本案零产品代码改动，零新增告警，规范增量 SD 为空。
+- **T-08 归档与清理（2026-12-21）**：`wt-guard.ps1` 核查 `D:/autostack/.wt/lang-1399/auto-lang` 与 `D:/autostack/.wt/lang-1399/auto-down` 均为 `clean` 后移除双工作树、分支 `plan-1399-dev` 与空组目录；确认无 reparse point 与活动进程后删除 `D:/autostack/plan-artifacts/plan-1399`（**109,153 文件，4,959,212,749 字节**）；已保留 `plan-1401/r01/delta12/actual-w1-final.csv` 与 `.retention/policy.json` 登记。清理后 D 盘可用 **107.25 GB**（含 `1400` 同批清理）。**未签边界**：`UI-278`（W3a 59 键）、`OS-102`（W3b 120 键 + Aunix H4）及 `test_aunix_cross.py` Linux 专腿归各自责任方。
 
 ## 10. 待澄清事项
 

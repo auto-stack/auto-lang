@@ -1,26 +1,25 @@
 {
-  "last_covered_plan_id": 1373,
-  "timestamp": "2026-12-17T17:21:41Z",
-  "covered_commit": "f9486f370d8944e70cfc6c3b94907d8dddef64d9",
-  "command": "cd D:/autostack/.wt/lang-1370/auto-lang && NEXTEST_TEST_THREADS=4 cargo t all --prepare-only --out D:/autostack/plan-artifacts/plan-1370/auto-lang/before-01/batch-all/prep2 && NEXTEST_TEST_THREADS=4 cargo t all --run-prepared D:/autostack/plan-artifacts/plan-1370/auto-lang/before-01/batch-all/prep2/prepared.json --out D:/autostack/plan-artifacts/plan-1370/auto-lang/before-01/batch-all/runout2",
+  "last_covered_plan_id": 1400,
+  "timestamp": "2026-12-20T20:24:29Z",
+  "covered_commit": "3d0aafb620586d2f24c4eb7a63eec7548a0ddb4c",
+  "command": "cd D:/autostack/.wt/lang-1400/auto-lang && NEXTEST_TEST_THREADS=4 cargo t all --prepare-only --out D:/autostack/plan-artifacts/plan-1400/auto-lang/r09/batch-all/prep && NEXTEST_TEST_THREADS=4 cargo t all --run-prepared D:/autostack/plan-artifacts/plan-1400/auto-lang/r09/batch-all/prep/prepared.json --out D:/autostack/plan-artifacts/plan-1400/auto-lang/r09/batch-all/run",
   "legs": [
     "language-fixed-groups"
   ],
   "counts": {
-    "PASS": 34,
-    "FAIL": 1,
+    "PASS": 35,
+    "FAIL": 0,
     "isolated_replay_pass": 0,
-    "executed_atomic_items": 1640,
+    "executed_atomic_items": 1674,
     "invocations": 35,
     "excluded": 14
   },
   "preparation": {
-    "command": "cd D:/autostack/.wt/lang-1370/auto-lang && NEXTEST_TEST_THREADS=4 cargo t all --prepare-only --out D:/autostack/plan-artifacts/plan-1370/auto-lang/before-01/batch-all/prep2",
     "exit": 0,
-    "wall_seconds": 1116.151,
-    "config_sha256": "4b98a603667be78cc6b8824ef55af3cbc426576780682aec05d040b6b19be052",
-    "toolchain": "1fb10dcd2dd67ff767f95bad0b2d205e34c03d0a346f60593f2cbc35abf4bf52",
-    "prepared_sha256": "9c1ef104a34d127cc3eeefb3866e04c6b320758f40eb0d3aa10878682e3867af",
+    "wall_seconds": 1327.44,
+    "config_sha256": "2f9da79214a3ce067cbb3fb9e83559b7d4288b28cecb0d87813bddc824190eba",
+    "lock_sha256": "5808a67e99459d7142c40ace3ca1022b62340841a8e63e108ccb2b872d611c40",
+    "prepared_sha256": "29e6480bc24e4f5668a404dca08143800f144345fa03d7f29fd6c6066da30dc2",
     "selected_groups": [
       "a2r-std",
       "shim-metadata",
@@ -60,332 +59,216 @@
       "generated-delivery-controls"
     ],
     "invocations": 35,
-    "occupancy": "Windows only; clean plan-1370-dev worktree fast-forwarded to default-branch snapshot f9486; one cargo t all instance. Other agents had concurrent build/test processes during prep/run; no Linux/WSL."
+    "occupancy": "Windows x64 MSVC only; single-instance clean plan-1400-dev worktree at CAND 3d0aafb620586d2f24c4eb7a63eec7548a0ddb4c; no Linux/WSL."
   },
   "execution": {
-    "exit": 1,
-    "wall_seconds": 141.0182606999988,
-    "driver_seconds": 141.0182606999988,
-    "results": "D:/autostack/plan-artifacts/plan-1370/auto-lang/before-01/batch-all/runout2/results.json",
-    "results_sha256": "e419c8a34bdd6e1af5af1fdf44ee83aa43a514b777823f6b9048eed8c20ec51f",
-    "source_state": "5b6cae377cbf0f3be10e27e96f7b016693cd70c263c052d1cbcb579d6a91931a",
-    "prepared_source_state": "5b6cae377cbf0f3be10e27e96f7b016693cd70c263c052d1cbcb579d6a91931a",
-    "gate_passed": false,
+    "exit": 0,
+    "wall_seconds": 95.464,
+    "driver_seconds": 94.716,
+    "results": "D:/autostack/plan-artifacts/plan-1400/auto-lang/r09/batch-all/run/results.json",
+    "results_sha256": "a1a04b54b33e52497e3f7a144a1b7125c6e6e3e6e1591b8627cc14a81749fea9",
+    "source_state": "1d1227d844e14d65f461d1246a3a388948defad96671e927a248f3b9d3fd304e",
+    "prepared_source_state": "1d1227d844e14d65f461d1246a3a388948defad96671e927a248f3b9d3fd304e",
+    "gate_passed": true,
     "groups": [
       {
         "group": "a2r-std",
         "outcome": "PASS",
-        "executed": 116,
-        "invocation_seconds": 20.025
+        "executed": 119
       },
       {
         "group": "shim-metadata",
         "outcome": "PASS",
-        "executed": 16,
-        "invocation_seconds": 1.031
+        "executed": 16
       },
       {
         "group": "auto-ape",
         "outcome": "PASS",
-        "executed": 38,
-        "invocation_seconds": 1.97
+        "executed": 39
       },
       {
         "group": "auto-atom",
         "outcome": "PASS",
-        "executed": 53,
-        "invocation_seconds": 0.947
+        "executed": 53
       },
       {
         "group": "auto-test-case",
         "outcome": "PASS",
-        "executed": 169,
-        "invocation_seconds": 4.571
+        "executed": 169
       },
       {
         "group": "auto-gen",
         "outcome": "PASS",
-        "executed": 33,
-        "invocation_seconds": 2.229
+        "executed": 33
       },
       {
         "group": "auto-gen-core",
         "outcome": "PASS",
-        "executed": 12,
-        "invocation_seconds": 0.567
+        "executed": 12
       },
       {
         "group": "auto-media-core",
         "outcome": "PASS",
         "executed": 62,
-        "invocation_seconds": 3.426
+        "excluded": 2
       },
       {
         "group": "auto-lang",
         "outcome": "PASS",
-        "executed": 78,
-        "invocation_seconds": 1.262
+        "executed": 78
       },
       {
         "group": "auto-host-runtime",
         "outcome": "PASS",
-        "executed": 143,
-        "invocation_seconds": 2.508
+        "executed": 143
       },
       {
         "group": "auto-ace-config",
         "outcome": "PASS",
-        "executed": 1,
-        "invocation_seconds": 0.585
+        "executed": 1
       },
       {
         "group": "auto-stdlib-assembly",
         "outcome": "PASS",
-        "executed": 40,
-        "invocation_seconds": 2.42
+        "executed": 40
       },
       {
         "group": "auto-api-contract",
         "outcome": "PASS",
-        "executed": 25,
-        "invocation_seconds": 0.755
+        "executed": 25
       },
       {
         "group": "auto-s2s",
         "outcome": "PASS",
-        "executed": 12,
-        "invocation_seconds": 0.792
+        "executed": 12
       },
       {
-        "group": "auto-test-cases + case-pilot",
-        "outcome": "FAIL",
-        "executed": 41,
-        "invocation_seconds": 5.66
+        "group": "auto-test-cases+case-pilot",
+        "outcome": "PASS",
+        "executed": 43
       },
       {
         "group": "auto-text-core",
         "outcome": "PASS",
         "executed": 69,
-        "invocation_seconds": 0.864
+        "excluded": 3
       },
       {
         "group": "auto-diagnostics",
         "outcome": "PASS",
-        "executed": 1,
-        "invocation_seconds": 0.501
+        "executed": 1
       },
       {
         "group": "auto-project-model",
         "outcome": "PASS",
-        "executed": 42,
-        "invocation_seconds": 0.567
+        "executed": 42
       },
       {
         "group": "auto-macros",
         "outcome": "PASS",
         "executed": 13,
-        "invocation_seconds": 1.368
+        "excluded": 9
       },
       {
         "group": "auto-tool-execution",
         "outcome": "PASS",
-        "executed": 54,
-        "invocation_seconds": 10.638
+        "executed": 54
       },
       {
         "group": "auto-terminal-core",
         "outcome": "PASS",
-        "executed": 7,
-        "invocation_seconds": 0.723
+        "executed": 7
       },
       {
         "group": "auto-val",
         "outcome": "PASS",
-        "executed": 150,
-        "invocation_seconds": 0.765
+        "executed": 150
       },
       {
         "group": "auto-cache",
         "outcome": "PASS",
-        "executed": 64,
-        "invocation_seconds": 1.35
+        "executed": 64
       },
       {
         "group": "auto-playground",
         "outcome": "PASS",
-        "executed": 16,
-        "invocation_seconds": 1.782
+        "executed": 16
       },
       {
         "group": "auto-bindgen",
         "outcome": "PASS",
-        "executed": 47,
-        "invocation_seconds": 1.151
+        "executed": 48
       },
       {
         "group": "auto-tool-protocol",
         "outcome": "PASS",
-        "executed": 20,
-        "invocation_seconds": 0.874
+        "executed": 20
       },
       {
         "group": "auto-api-gen",
         "outcome": "PASS",
-        "executed": 5,
-        "invocation_seconds": 1.47
+        "executed": 5
       },
       {
         "group": "infra-meter",
         "outcome": "PASS",
-        "executed": 14,
-        "invocation_seconds": 16.022
+        "executed": 14
       },
       {
         "group": "infra-pilot-cli",
         "outcome": "PASS",
-        "executed": 2,
-        "invocation_seconds": 0.443
+        "executed": 2
       },
       {
         "group": "infra-ace-policy",
         "outcome": "PASS",
-        "executed": 12,
-        "invocation_seconds": 0.638
+        "executed": 12
       },
       {
         "group": "infra-ace-cost-report",
         "outcome": "PASS",
-        "executed": 63,
-        "invocation_seconds": 25.761
+        "executed": 67
       },
       {
         "group": "infra-fixed",
         "outcome": "PASS",
-        "executed": 130,
-        "invocation_seconds": 21.266
+        "executed": 148
       },
       {
         "group": "auto-generation-core",
         "outcome": "PASS",
-        "executed": 58,
-        "invocation_seconds": 2.026
+        "executed": 63
       },
       {
         "group": "web-delivery-controls",
         "outcome": "PASS",
-        "executed": 19,
-        "invocation_seconds": 1.931
+        "executed": 19
       },
       {
         "group": "generated-delivery-controls",
         "outcome": "PASS",
-        "executed": 15,
-        "invocation_seconds": 0.863
+        "executed": 15
       }
-    ],
-    "selected_groups": [
-      "a2r-std",
-      "shim-metadata",
-      "auto-ape",
-      "auto-atom",
-      "auto-test-case",
-      "auto-gen",
-      "auto-gen-core",
-      "auto-media-core",
-      "auto-lang",
-      "auto-host-runtime",
-      "auto-ace-config",
-      "auto-stdlib-assembly",
-      "auto-api-contract",
-      "auto-s2s",
-      "auto-test-cases",
-      "case-pilot",
-      "auto-text-core",
-      "auto-diagnostics",
-      "auto-project-model",
-      "auto-macros",
-      "auto-tool-execution",
-      "auto-terminal-core",
-      "auto-val",
-      "auto-cache",
-      "auto-playground",
-      "auto-bindgen",
-      "auto-tool-protocol",
-      "auto-api-gen",
-      "infra-meter",
-      "infra-pilot-cli",
-      "infra-ace-policy",
-      "infra-ace-cost-report",
-      "infra-fixed",
-      "auto-generation-core",
-      "web-delivery-controls",
-      "generated-delivery-controls"
     ]
   },
-  "isolated_replay": null,
-  "replay_environment": {
-    "NEXTEST_TEST_THREADS": "4"
-  },
-  "pilot_retirement": null,
-  "trigger": "PLAN-1370 T-07 multiple-of-10 batch regression on clean default-branch snapshot f9486 (covers deliveries after last receipt 1360, including 1370 and 1373)",
-  "batch_trigger_ids": [
-    1370
-  ],
-  "new_reds": [
-    {
-      "group": "auto-test-cases",
-      "test": "obligation_ledger::tests::p985_duplicate_row_is_red",
-      "first_red": "0.031–0.037s FAIL in auto-test-cases + case-pilot invocation (41 executed, 36 pass, 5 fail): obligation_ledger S-07 sha256 pin mismatch pinned 9c71d3d15809c996 actual c909a8acb8f5c922…",
-      "isolated_replay": "not replayed green: deterministic content-hash mismatch; not touched by PLAN-1370; attributed to PLAN-1368 archive 4b08a0e4a7 modifying docs/specs/ace-migration/m2-stdlib-data.md without updating ab-obligations.tsv:57",
-      "attribution": "PLAN-1368 (A07c) spec deposit / obligation_ledger pin maintainer; new debt D-BATCH-03-S07-STDLIB-PIN"
-    },
-    {
-      "group": "auto-test-cases",
-      "test": "obligation_ledger::tests::p985_missing_row_is_red",
-      "first_red": "0.031–0.037s FAIL in auto-test-cases + case-pilot invocation (41 executed, 36 pass, 5 fail): obligation_ledger S-07 sha256 pin mismatch pinned 9c71d3d15809c996 actual c909a8acb8f5c922…",
-      "isolated_replay": "not replayed green: deterministic content-hash mismatch; not touched by PLAN-1370; attributed to PLAN-1368 archive 4b08a0e4a7 modifying docs/specs/ace-migration/m2-stdlib-data.md without updating ab-obligations.tsv:57",
-      "attribution": "PLAN-1368 (A07c) spec deposit / obligation_ledger pin maintainer; new debt D-BATCH-03-S07-STDLIB-PIN"
-    },
-    {
-      "group": "auto-test-cases",
-      "test": "obligation_ledger::tests::p985_pending_row_with_receipt_is_red",
-      "first_red": "0.031–0.037s FAIL in auto-test-cases + case-pilot invocation (41 executed, 36 pass, 5 fail): obligation_ledger S-07 sha256 pin mismatch pinned 9c71d3d15809c996 actual c909a8acb8f5c922…",
-      "isolated_replay": "not replayed green: deterministic content-hash mismatch; not touched by PLAN-1370; attributed to PLAN-1368 archive 4b08a0e4a7 modifying docs/specs/ace-migration/m2-stdlib-data.md without updating ab-obligations.tsv:57",
-      "attribution": "PLAN-1368 (A07c) spec deposit / obligation_ledger pin maintainer; new debt D-BATCH-03-S07-STDLIB-PIN"
-    },
-    {
-      "group": "auto-test-cases",
-      "test": "obligation_ledger::tests::p985_real_matrix_validates",
-      "first_red": "0.031–0.037s FAIL in auto-test-cases + case-pilot invocation (41 executed, 36 pass, 5 fail): obligation_ledger S-07 sha256 pin mismatch pinned 9c71d3d15809c996 actual c909a8acb8f5c922…",
-      "isolated_replay": "not replayed green: deterministic content-hash mismatch; not touched by PLAN-1370; attributed to PLAN-1368 archive 4b08a0e4a7 modifying docs/specs/ace-migration/m2-stdlib-data.md without updating ab-obligations.tsv:57",
-      "attribution": "PLAN-1368 (A07c) spec deposit / obligation_ledger pin maintainer; new debt D-BATCH-03-S07-STDLIB-PIN"
-    },
-    {
-      "group": "auto-test-cases",
-      "test": "obligation_ledger::tests::p985_target_scope_deferred_rows_are_red",
-      "first_red": "0.031–0.037s FAIL in auto-test-cases + case-pilot invocation (41 executed, 36 pass, 5 fail): obligation_ledger S-07 sha256 pin mismatch pinned 9c71d3d15809c996 actual c909a8acb8f5c922…",
-      "isolated_replay": "not replayed green: deterministic content-hash mismatch; not touched by PLAN-1370; attributed to PLAN-1368 archive 4b08a0e4a7 modifying docs/specs/ace-migration/m2-stdlib-data.md without updating ab-obligations.tsv:57",
-      "attribution": "PLAN-1368 (A07c) spec deposit / obligation_ledger pin maintainer; new debt D-BATCH-03-S07-STDLIB-PIN"
-    }
-  ],
+  "first_reds": [],
   "known_reds_seen": [],
   "previous": {
-    "covered_commit": "96a87a07883abd783ef3cfd40893e88ce32d3ab5",
-    "last_covered_plan_id": 1360,
+    "covered_commit": "f9486f370d8944e70cfc6c3b94907d8dddef64d9",
+    "last_covered_plan_id": 1373,
     "counts": {
       "PASS": 34,
       "FAIL": 1,
-      "isolated_replay_pass": 1,
-      "executed_atomic_items": 1622,
+      "isolated_replay_pass": 0,
+      "executed_atomic_items": 1640,
       "invocations": 35,
       "excluded": 14
     },
-    "results_sha256": "3b9ddb2a1bb1b9f1669a2e550abb49da1f0bcb1cde0ba5119f12e80ccaec5ab1"
+    "results_sha256": "e419c8a34bdd6e1af5af1fdf44ee83aa43a514b777823f6b9048eed8c20ec51f"
   },
   "notes": [
-    "Windows only: cargo t all selected 36 fixed groups in 35 invocations; no Linux/WSL, ACE stress, or three language parity groups are part of this batch. PLAN-1370 separately ran its six-group affected union at a335: 5919 executed all PASS.",
-    "First attempt in the shared default checkout (batch-all/prep, wall 1349.312s) could not run: other agents changed docs during preparation, so --run-prepared rejected source/input state drift (PREPARATION_REQUIRED). Re-prepared on clean plan-1370-dev worktree at default-branch snapshot f9486; main checkout later advanced to d690 after this batch snapshot. The worktree is the same clean commit content; no code changes in PLAN-1370.",
-    "Batch is not all-green: 34/35 invocations PASS, 5 test failures in auto-test-cases obligation_ledger (row S-07 pin mismatch). Attributed by git history: PLAN-1368 archive commit 4b08a0e4a7 changed docs/specs/ace-migration/m2-stdlib-data.md (+5 lines section 10) without updating crates/auto-lang/test/cases/ace-m2/m2-cert-985/ab-obligations.tsv:57 pinned 9c71d3d15809c996; actual sha256 c909a8acb8f5c92257615b9001c471ee8159d7d95badff969f54eb81c0dc18b8. New debt D-BATCH-03-S07-STDLIB-PIN; PLAN-1370 does not modify these files.",
-    "last_covered_plan_id=1373 is the highest archived delivery in covered snapshot f9486. Main advanced to Plan 1387 merge d690 after the batch snapshot; that later delivery is not claimed covered. Full Plan 1370 affected union on merge commit a335 is all PASS 5919 executed and is tracked in Plan 1370 section 9."
+    "PLAN-1400 milestone batch regression (multiple of 10). Windows only: cargo t all selected 36 fixed groups in 35 invocations; no Linux/WSL or ACE stress tests.",
+    "All 35/35 invocations PASS on first attempt (gate_passed=true, 1674 executed, 14 excluded, 0 failures, 0 errors, 0 not_run). Prior auto-test-cases S-07 pin mismatch (D-BATCH-03-S07-STDLIB-PIN) is resolved (43/43 PASS).",
+    "PLAN-1400 and PLAN-1399 raw plan-artifacts directories were deleted at merge per 2026-10-31 ruling after independent verification and digest folding into archived §9 and PLAN-1401 delta12/ingest.json."
   ]
 }

@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1400
-status: executing
+status: archived
 feature_name: M3.5 W2 · Native、Win64 ABI、PE/COFF、DLL 与缓存兼容验收
 author: [Codex]
 created_at: 2026-12-19
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac, auto-abi, auto-av]
-current_step: 5
+current_step: 9
 total_steps: 9
 ---
 
@@ -138,10 +138,10 @@ Get-FileHash -Algorithm SHA256 -LiteralPath "$P/native/results.json"
 - [x] T-03 · work · 接 T-02，对采用版本实跑 PE、双流、错误与恢复。V-03，AC-02。
 - [x] T-04 · work · 接 T-01 和首个 FFI 样本，可与 T-02/03 的准备并行。核 Win64 真 DLL、位权、原生对照及负控。V-04、05，AC-03。
 - [x] T-05 · work · 接 T-03、04，按接口实际采用补原生 AAC、资源回收与跨模块消费者，核 W1 已有结果的适用性。V-05、06，AC-03、04。
-- [ ] T-06 · work · 接 T-05 及 W4 冻结身份，重验失效证据与修复，交 W4 分项结论及回退。V-01～06，AC-04。 同时交 M3.5-W 的来源键、复用依据和未闭项。同步核本案集中验收交接项。
-- [ ] T-07 · work · 修复阶段（2026-12-20 用户裁定增设）。D-1400-08：`source_publication::atomic_replace` 的长路径原子替换。D-1400-09：t16 首红定位。修复后在专树重跑 ace-abi 及消费该库的 ace-av、ace-native、ace-aac-syntax 与语义集。AC-07。
-- [ ] T-08 · review · 接所有 work 项。独立复核 AC-01～04、V-01～06，抽查一次真实原始结果和一项变异拒绝，核来源、遗漏、警告及规范影响。记录提交和结论。AC-05。
-- [ ] T-09 · merge · 接独立复审通过。核冻结后差额并重跑受影响项，写 §9、更新路线和归档链接，登记接收范围。按本仓守卫核本案材料与工作树清理，未闭项不得冒签。AC-06。
+- [x] T-06 · work · 接 T-05 及 W4 冻结身份，重验失效证据与修复，交 W4 分项结论及回退。V-01～06，AC-04。 同时交 M3.5-W 的来源键、复用依据和未闭项。同步核本案集中验收交接项。
+- [x] T-07 · work · 修复阶段（2026-12-20 用户裁定增设）。D-1400-08：`source_publication::atomic_replace` 的长路径原子替换。D-1400-09：t16 首红定位。修复后在专树重跑 ace-abi 及消费该库的 ace-av、ace-native、ace-aac-syntax 与语义集。AC-07。
+- [x] T-08 · review · 接所有 work 项。独立复核 AC-01～04、V-01～06，抽查一次真实原始结果和一项变异拒绝，核来源、遗漏、警告及规范影响。记录提交和结论。AC-05。
+- [x] T-09 · merge · 接独立复审通过。核冻结后差额并重跑受影响项，写 §9、更新路线和归档链接，登记接收范围。按本仓守卫核本案材料与工作树清理，未闭项不得冒签。AC-06。
 
 **批量回归另计。** 本案编号为 10 的倍数，实际交付时按仓规核对 `.last-batch-regression.json` 的 `covered_commit` 和当期里程碑批次。需要补跑时由主检出负责人预约单实例 `cargo t all`，避开其他 Agent 的批量窗口，按 Windows 范围核子项终态，交 W4 引用。立项和分项早验不触发全量。
 
@@ -494,6 +494,22 @@ T-07 的 D-1400-08 部分完成；D-1400-09、D-1400-10 具名移交。T-06 仍�
 - **`1413-W` 的 W2 链接与 ABI 复核（`auto-lang@8132195d86`）**：`/STACK:268435456`（`plan910_tests` `12/12 PASS`，`0.21s`），`ace-a2x-rust`（`web_lib::tests` `11/11`）、`a2r-std`（`plan1413` `3/3`、`plan727` `1/1`）、`auto-host-runtime`（`143/143 + 5/5 doc`）在 MSVC 工具链下编译链接与执行全部 exit 0；日志 `plan-1399/auto-lang/r05/w1-1413w-targeted.log`（SHA-256 `e22eebcd6aa626f6ecabcef048a42864b109509e789f1d62268fc7e5674d404e`）。
 - **未闭失败（阻断 W2 签收）**：[D-1400-09](KNOWN-DEBT-AND-RISKS.md)（`aac1068_t16` descriptor 阶段预算余量 1.8x）与 [D-1400-10](KNOWN-DEBT-AND-RISKS.md)（`c_cache_canonical_text` 间歇失败，根因未定）仍为 **OPEN FAIL**，未改预算或断言。
 - **进度**：`total_steps: 9`（含 `T-07 · 修复阶段`）；**`T-06` 保持开放（`5/9`）**，待 W4 冻结与上述两项闭环。
+
+### 2026-12-21 · work / review / merge · r09 · D-1400-09/10 修复、候选 `3d0aafb620` 全绿与批量回归（9/9）
+
+- **T-07 修复阶段闭环（全部合入 `master` 形成 `$CAND = 3d0aafb620586d2f24c4eb7a63eec7548a0ddb4c`，锁 `5808a67e…`、组表 `2f9da792…` 未变）**：
+  - **[D-1400-08](KNOWN-DEBT-AND-RISKS.md)（CLOSED）**：已于 `4ff17c14c0` / `1fc029a6e4` 修复 `source_publication::atomic_replace` 长路径替换；`$CAND` 默认长路径根 `ace-abi` **459/459 PASS**。
+  - **[D-1400-10](KNOWN-DEBT-AND-RISKS.md)（CLOSED，`17e965dd5c`）**：在 62 字符 scratch 根下确定性复现（`accepted=false text_allocations=0 published=0`，实际返回 `C cache listing: foreign.resource`，碰撞分配 `align=2`）；根因是 `crates/abi/tests/source_resources.rs` 的 `with_layout_pressure` 只比对 `size`（`240`）忽略 `align`（`8`），使 120-`u16` 宽路径缓冲提前触发内存压力。改为传递完整 `Layout`（`size` + `align`），新增 `with_exact_layout_pressure` 与回归单测 `c_cache_canonical_text_admission_ignores_incidental_path_buffers_matching_key_size`。复验：回归单测 1/1 PASS，跨 scratch 根长度 33/60/61/62(×3)/63/64/66/33(×2) **11/11 PASS**（`d1400-10-verify.log` `27654b4d44e0e21e…`）；`ace-abi` **459/459 PASS**。
+  - **[D-1400-09](KNOWN-DEBT-AND-RISKS.md)（CLOSED，`3d0aafb620`）**：定位 `aac/syntax/syntax_frontend.at::str_to_bytes` 在循环内逐字符调用 `s.char_at(i)`（底层 `utf8_scalar_at` 每次执行整串 `utf8_check`），对 27,961B `global_schema()` 形成 $O(N^2)$ 扫描（占 2.78s）。未改 `contract-profile.tsv` 或 5000ms 冻结预算，改为分治 `str_to_bytes_into`（阈值 64，$O(N \log N)$，返回 `int 0`）。重建 `r09/sem/aac1047-driver.exe` 后复验：`aac1068_t16_text_conversions_round_trip_checked_hir` 串行 **10/10 PASS（0.439～0.473s，提速 ~8×，`d1400-09-t16.log` `71b85750162d89d2…`）**；双线程 62 项配对 **15.51s**；完整 `aac-foreign-semantics` 双线程 **249/249 PASS（93.608s，`t16=0.469s`，`d1400-09-sem-t2.log` `f50e5e1e5e263593…`）**。
+- **T-06 同版固定组与专项实跑（`r09`，Windows x64 MSVC，`auto-down@48cd962fbd`）**：
+  - 首轮 `r09/w2-run`（`45621fec…`）：7/8 组全绿（`ace-native` 545、`ace-av` 2624、`ace-abi` 459、`ace-aac-syntax` 56、`ace-aac-host` 22、`ace-aac-bridge` 12、`ace-foreign-contract` 73），仅 `ace-aac-gen1` 21/33 因 `prepare-gen1.exe` 未在 `str_to_bytes` 修改后重编而拒绝陈旧指纹（已保留首红）。
+  - 重编 `prepare-gen1` + `gen1-worker` + `ace-aac-bridge`（`3.44s`）并重制 `gen1-v2`（`130.243s`，0 `SKIPPED`）后重跑 `r09/gen1-only-run/results.json`（SHA-256 `b705579304f407a80f0c21f63fea87cea3607e084f8ad7b106e1cc66291d51ac`，**`gate_passed: true`，8/8 `child_valid: true`，`errors: []`，`not_run: []`**）：`ace-native` **545/545**、`ace-av` **2624/2624**、`ace-abi` **459/459**、`ace-aac-syntax` **56/56**、`ace-aac-host` **22/22**、`ace-aac-bridge` **12/12**、`ace-aac-gen1` **33/33**（32 PASS + 1 原忽略，`gen1_corpus_sweep_ac_native_probes` 首轮通过）、`ace-foreign-contract` **73/73**。
+  - `case-ac-run/results.json`（`ea112725d2c3858a…`，`gate: true`）：**636/636**；`case-gen1-run/results.json`（`60fb7bf4bf9d27f4…`，`gate: true`）：**29/29**。
+  - 专项全绿：`CT --exact` **4/4**（`3.00s`，`ct-run.log` `5217ef5b…`），`hosted gen0_native_auto_client_` **2/2**（`2.51s`，`hosted-run.log` `17453bdd…`），`plan1398_dynamic_scalar` **7/7**（`0.25s`，`p1398-run2.log` `57fcd972…`；首跑漏设 `AV_SCALAR_FIXTURES` 已重跑），`missing_float_runtime_link_is_a_named_gap_not_an_adapter_error` **1/1**（`float-gap-run.log` `e3b148da…`），`win64-v3` 探针 **PASS**（`0.99s`，42/42/43/42 + 7 项损坏件拒绝，`probe.log` `22187c83…`）。
+  - `1413-W` 链接/ABI 与 W1 同版复核通过（`/STACK:268435456`、MSVC 编译链接全绿，无重复计数）。
+- **交付批量回归（`PLAN-1400` 为 10 的倍数，单实例 `cargo t all` @ `3d0aafb620`）**：`prep` `1327.44s`（`prepared.json` `29e6480bc24e4f56…`），`run` `95.464s`（驱动 `94.716s`，`results.json` SHA-256 `a1a04b54b33e52497e3f7a144a1b7125c6e6e3e6e1591b8627cc14a81749fea9`，`gate_passed: true`）：**35/35 调用、36/36 组、1,674/1,674 执行、14 原排除、0 失败、0 错误、0 未跑**（含 W2 `auto-bindgen` 48/48，并一并消除上批 `D-BATCH-03-S07-STDLIB-PIN` 红项 `auto-test-cases+case-pilot` 43/43）。已更新 [`.last-batch-regression.json`](.last-batch-regression.json)。
+- **T-08 独立复审（outcome: pass）**：AC-01～07 与 V-01～06 逐项对照 `actual-w2-final.csv`（**47 通过 + 1 已批准不适用（B10），0 失败，0 待验**，SHA-256 `649ab10aa739fc5564204b3c748de1cc5116da2a2cb35ae1df9f027338114782`，已由 W4 `delta12/ingest12.py` 独立核验入账）。两笔修复仅触 `crates/abi/tests/source_resources.rs` 与 `aac/syntax/syntax_frontend.at`，零新增告警，零公开接口或预算变动，规范增量 SD 为空。
+- **T-09 归档与清理（2026-12-21）**：`wt-guard.ps1` 核查 `D:/autostack/.wt/lang-1400/auto-lang` 与 `D:/autostack/.wt/lang-1400/auto-down` 均为 `clean` 后移除双工作树、分支 `plan-1400-dev` 与空组目录；确认无 reparse point 与活动进程后删除 `D:/autostack/plan-artifacts/plan-1400`（**386,644 文件，9,619,578,078 字节**）；已保留 `plan-1401/r01/delta12/actual-w2-final.csv` 与 `.retention/policy.json` 登记。清理后 D 盘可用 **107.25 GB**（含 `1399` 同批清理）。**未签边界**：`UI-278`（W3a）、`OS-102`（W3b/Aunix H4）及 B10 Spark 腿归各自责任方。
 
 ## 10. 待澄清事项
 

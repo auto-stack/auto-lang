@@ -17,8 +17,8 @@
 
 | 第一批接收方 | 先做哪步 | 本轮重点 |
 |---|---|---|
-| [1399 · W1](../../plans/1399-m35-windows-language-aac-acceptance.md) r3 | T-06 | 语言、标准库、AAC 与 1413-W 四组，保留 Node、超时、MSVC 首败和重放 |
-| [1400 · W2](../../plans/1400-m35-windows-native-abi-acceptance.md) r3 | T-06 | Win64 ABI、链接、缓存与 DLL，复核 1417 修复及 1413-W 的 ABI 差额 |
+| [1399 · W1](../../plans/archive/1399-m35-windows-language-aac-acceptance.md) r3 | 已归档 | 语言、标准库、AAC 与 1413-W 四组（`3d0aafb620` 全绿 47/47 + `1413-W` 通过） |
+| [1400 · W2](../../plans/archive/1400-m35-windows-native-abi-acceptance.md) r3 | 已归档 | Win64 ABI、链接、缓存与 DLL（`3d0aafb620` 全绿 47 PASS + 1 N/A；`D-1400-08/09/10` 闭环 + `cargo t all` 35/35） |
 | [UI-278 · W3a](../../../../auto-ui/docs/plans/278-m35-windows-ui-desktop-acceptance.md) r4 | T-02、T-05 | A/B/A、真实 DPI、双实例和恢复。另核 B07-W、B08-W 的 4 例、B09-W 的 6 例、D05-W 宿主与 S5b-W |
 | [OS-102 · W3b](../../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md) r3 | T-02、V-09，分批接 T-07 | Aunix/x86-64 非图形检查、Wayland、B07-A 最小包、B08-A、B09-A 与 S5b-A。T-05/06 接 OS-100 H3，完成现场 H4 |
 | [UI-261 · M3 B06](../../../../auto-ui/docs/plans/261-m3-desktop-input-and-file-services.md) r3 | T-05 | 真实 COSMIC 的输入法、剪贴板、拖放、文件对话框及缩放指针命中。回交 OS-107、OS-108 |
@@ -68,8 +68,8 @@
 | 顺序 | 计划 | 当前进度 | 下一步与并行条件 |
 |---|---|---|---|
 | 1→2 | [1401 · W4](../../plans/1401-m35-windows-milestone-signoff.md) | 执行中 2/8 | 先做 T-03 候选与差额分发，保持原 271 键，增量单列。四线同版和 H4 到齐后签 W4。 |
-| 1 | [1399 · W1](../../plans/1399-m35-windows-language-aac-acceptance.md) | 执行中 5/8 | 接冻结候选复核 W1 语言、标准库、AAC、1413-W 与 1410 原收据。 |
-| 1 | [1400 · W2](../../plans/1400-m35-windows-native-abi-acceptance.md) | 执行中 5/8 | 与 W1 并行。复核 Win64 ABI、缓存、DLL、MSVC 与链接影响，复用同版分项。 |
+| 1 | [1399 · W1](../../plans/archive/1399-m35-windows-language-aac-acceptance.md) | 已归档 8/8 | `@3d0aafb620` 47/47 PASS + `1413-W` PASS，已交 1401 `delta12`。 |
+| 1 | [1400 · W2](../../plans/archive/1400-m35-windows-native-abi-acceptance.md) | 已归档 9/9 | `@3d0aafb620` 47 PASS + 1 N/A，`D-1400-08/09/10` 全闭，`cargo t all` 35/35 PASS，已交 1401 `delta12`。 |
 | 1 | [UI-278 · W3a](../../../../auto-ui/docs/plans/278-m35-windows-ui-desktop-acceptance.md) | 执行中 1/9 | T-02/05 可并行准备。按独占场次核 Windows A/B/A、双 DPI、双实例、CLI、FFI、媒体和应用。 |
 | 5 | [1418 · J01](../../plans/1418-m3-language-candidate-acceptance.md) | 草案 0/8 | 接 OS-108、A09、B10。Windows 与 Aunix x86-64 核语言、标准库、三端和历史差异，和 J02 并行。 |
 | 6 | [1419 · J03](../../plans/1419-m3-joint-milestone-signoff.md) | 草案 0/7 | J01 与 J02 交齐同版结论后核批量回归与差额，签 M3。 |
@@ -102,7 +102,7 @@
 
 | 键 | 来源 | 接收计划 | 需保留的验收内容 |
 |---|---|---|---|
-| 1413-W | [PLAN-1413 · 后端](../../plans/1413-m35-spark-a2r-app-backend-stdlib.md) | [1399 · W1](../../plans/1399-m35-windows-language-aac-acceptance.md)、[1400 · W2](../../plans/1400-m35-windows-native-abi-acceptance.md) | 在 Windows/MSVC 按 1413 V-04 复跑四组及受影响增量，逐例核 66 个 MSVC、/STACK:268435456、32 个 Node 依赖、worker 空 stderr 与 HTTP 截止。W1 主测，W2 核工具、链接和 ABI 差异，保留首败与重放。 |
+| 1413-W | [PLAN-1413 · 后端](../../plans/1413-m35-spark-a2r-app-backend-stdlib.md) | [1399 · W1](../../plans/archive/1399-m35-windows-language-aac-acceptance.md)、[1400 · W2](../../plans/archive/1400-m35-windows-native-abi-acceptance.md) | 在 Windows/MSVC 按 1413 V-04 复跑四组及受影响增量，逐例核 66 个 MSVC、/STACK:268435456、32 个 Node 依赖、worker 空 stderr 与 HTTP 截止。W1 主测，W2 核工具、链接和 ABI 差异，保留首败与重放。（`@3d0aafb620` 已通过。） |
 | B07-W | [Man-009 · B07](../../../../auto-man/docs/plans/009-m3-public-av-a2r-rq.md) | [UI-278 · W3a](../../../../auto-ui/docs/plans/278-m35-windows-ui-desktop-acceptance.md) | P-03 的 Windows 公开参数、默认执行器、独立窗与 RQ、双实例和非法组合拒绝。记录实际进程与宿主退出。 |
 | B07-A | [Man-009 · B07](../../../../auto-man/docs/plans/009-m3-public-av-a2r-rq.md) | [OS-102 · W3b](../../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md)、[OS-106 · D04](../../../../auto-os/docs/plans/106-m3-first-integrated-image.md)、[OS-107 · C02](../../../../auto-os/docs/plans/107-m3-counter-installed-matrix.md) | P-02/P-03 的 x86-64 正路径。OS-102 先按 H3 最小包核 AV 工程与 A2R 安装包各两窗。OS-106 核包、菜单与发行记录，OS-107 在安装机复测 Counter 计数、双实例、断连和重开。 |
 | D05-W | [Man-007 · D05](../../../../auto-man/docs/plans/007-install-app-and-featurepack.md) | [Man-008 · WinGet](../../../../auto-man/docs/plans/008-install-windows-winget.md)、[UI-278 · W3a](../../../../auto-ui/docs/plans/278-m35-windows-ui-desktop-acceptance.md) | Man-008 用 WinGet 核独立与嵌入入口、身份拒绝、同一任务、关闭重开、失败与恢复。UI-278 核 Windows 宿主与焦点，另列 WinGet 外部结果。 |

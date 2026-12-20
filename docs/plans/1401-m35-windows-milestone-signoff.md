@@ -43,7 +43,7 @@ Git、PowerShell 7、仓内正式结果、按需 Python 标准库离线核对。
 
 依据 [v0.6 总路线](../roadmap-v0.6.md#v06-m35)、[Design 83](../design/83-spark-native-linux-and-arm64.md#windows-acceptance)、[本期分派](../design/strategy/v06-m35-delivery-roadmap.md#w4) 和[交接指南 §9](../guides/m35-spark-execution.md#w-handoff)。2026-12-19 用户批准 W 线，Spark 对已交付的 Linux 范围独立归档。以各仓已采用版本、交接记录和实际消费者确定本案范围。
 
-- [1399](1399-m35-windows-language-aac-acceptance.md) 管语言、AV/A2R 与 AAC 可移植范围。[1400](1400-m35-windows-native-abi-acceptance.md) 管 Native、Win64、FFI、PE 与二进制消费。[UI-278](../../../auto-ui/docs/plans/278-m35-windows-ui-desktop-acceptance.md) 只管 Windows 原生。[OS-102](../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md) 管 Aunix x64 非图形、Wayland 与 OS-100 的现场 H4。下文 W3 均包含 W3a 和 W3b，各按独立目标出结果。
+- [1399](archive/1399-m35-windows-language-aac-acceptance.md) 管语言、AV/A2R 与 AAC 可移植范围。[1400](archive/1400-m35-windows-native-abi-acceptance.md) 管 Native、Win64、FFI、PE 与二进制消费。[UI-278](../../../auto-ui/docs/plans/278-m35-windows-ui-desktop-acceptance.md) 只管 Windows 原生。[OS-102](../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md) 管 Aunix x64 非图形、Wayland 与 OS-100 的现场 H4。下文 W3 均包含 W3a 和 W3b，各按独立目标出结果。
 - 已归档 1394 的 `1394-r02` 仍有 Windows 待验。D0 的历史 175 例、D1 静态审计、1396 工具试跑都不自动覆盖新候选。X4 的两份计划算一个能力，UI-276 与 AGE 同号，查完整文件名和修订。
 - [本期设计](../design/83-spark-native-linux-and-arm64.md#delivery) 保留 Linux 实机、默认切换和恢复边界。S5c 和 D7 可先取 W1～W3 的分项数据，最终交付不能用成本表代替通过。
 
@@ -469,6 +469,21 @@ W2 在 `4ff17c14c0` 的产品内容上重跑并更正了 s4 摘要的笔误（14
   3. `UI-261`（B06）@ Aunix live Wayland：`plan261_desktop_input_and_file_services` **`4/4` PASS**、`linux_rq_clients` **`4/4` PASS**；物理交互检查待解锁 COSMIC 控制台。
   4. `OS-102`（W3b）@ Aunix H3：`A.out`/`B.out` 30 路径闭包、`ELF64 x86_64` 与 SHA-256 逐字节吻合，4 项 `ui-desktop` 负控均 `rc=1` 拒绝。
 - **缺件台账（`delta12/missing-deliverables.json` SHA-256 `3a13c4ee28560a448adfbf4c619e15b513b602589467100a82dd1dd8609b7395`，14 项）**：`auto-os` F04 锁、`auto-web` 锁、`auto-os-distro` 本机检出、`origin/codex/os-105` 未合入、`Explorer-009` 未合入、`Launcher-005`（`auto-ui@a66a245c` 未落主）、`Term-031`/`Config-018` 草案 0/6、`Man-007` 0/9、`Man-009` 3/6、Aunix VM 缺 `libmpv`/`mpv` 与 `libautoterm_core.so` 与 V-09 x86-64 产物、`D-1400-09/10`、`OS102-APP-LINKS`（另增本轮 `B08-W`/`B09-W` 两项失败）。**T-03 仍未冻结，不签收 W4。**
+
+#### 增量 12 终态 · W1（1399）与 W2（1400）@ `3d0aafb620` 全部闭环并归档（2026-12-21）
+
+- **候选推进**：`auto-lang` 从 `8132195d86` 推进至 **`3d0aafb620586d2f24c4eb7a63eec7548a0ddb4c`**（含 `D-1400-08` `4ff17c14c0`、`D-1400-10` `17e965dd5c`、`D-1400-09` `3d0aafb620`；`Cargo.lock` `5808a67e…`、组表 `2f9da792…` 未变）。[1399](archive/1399-m35-windows-language-aac-acceptance.md) 与 [1400](archive/1400-m35-windows-native-abi-acceptance.md) 已完成独立复审、归档及守卫清理（双组工作树均 `wt-guard: clean`，D 盘可用恢复至 **107.25 GB**）。
+- **独立核验入账（`delta12/ingest12.py --controls`，exit 0）**：逐一重算 `r06/{w1-run,case-av-run,case-a2r-run}` 与 `r09/{gen1-only-run,case-ac-run,case-gen1-run,batch-all/run}` 全部 `results.json` SHA-256 及 `gate_passed: true` / `child_validation.valid: true` / `errors: []` / `not_run: []`；**7/7** 副本反控拒绝（重复键、缺键、换键、旧锁、空证据、非法状态、未闭首败标通过）。`delta12/actual.csv` SHA-256 `c18b3e547f2fabdfa3e518becae0f93c11569c19f238ed2cf0d90a5b8731a85e`，`delta12/ingest.json` `0ad5b137ea8137b1cf9fc6dbf8cc8a15d46687977fdaaf8d9ddfa4eb34b1fd8a`。
+
+| 分线 | 通过 | 已批准不适用 | 失败 | 待验 | 说明 |
+|---|---:|---:|---:|---:|---|
+| W1（[1399](archive/1399-m35-windows-language-aac-acceptance.md)） | **47** | 0 | 0 | 0 | `@3d0aafb620` 全部闭合；`1413-W` **通过** |
+| W2（[1400](archive/1400-m35-windows-native-abi-acceptance.md)） | **47** | **1** | 0 | 0 | `@3d0aafb620` 全部闭合；`D-1400-08/09/10` 均 CLOSED；B10 已批准不适用 |
+| W3a（`UI-278`） | 0 | 0 | 0 | **59** | 外仓未交（另见上段 `B08-W`/`B09-W` 失败） |
+| W3b（`OS-102`） | 0 | 0 | 0 | **120** | 外仓/Aunix VMware 来宾/H4 未交 |
+
+- **合计 274 键：94 通过、1 已批准不适用、0 失败、179 待验**（`1413-W` **通过**；批量回归 [`.last-batch-regression.json`](.last-batch-regression.json) **35/35 调用、1,674/1,674 PASS @ `3d0aafb620`**）。
+- **本案诚实保持 `executing`**：`delta12/missing-deliverables.json` 已移除已闭的 `FAIL-D-1400-09/10`，**仍剩 12 项外部阻断**：`LOCK-AUTO-OS`（F04）、`LOCK-AUTO-WEB`、`REPO-DISTRO`、`BRANCH-OS-105`、`UNMERGED-EXPLORER-009`、`UNLANDED-LAUNCHER-005-UI`、`DRAFT-TERM-031`、`DRAFT-CONFIG-018`、`WIP-MAN-007`、`WIP-MAN-009`、`VM-LIBMPV`、`OPEN-OS102-APP-LINKS`（另有上段 `UI-278` 报的 `B08-W` 崩溃与 `B09-W` 隔离失败）。按 §5.3/§5.4 未闭项不得冒签，待外仓与 Aunix 现场交齐后推进 T-04～T-08。
 
 ## 10. 待澄清事项
 
