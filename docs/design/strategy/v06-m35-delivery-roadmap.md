@@ -1,6 +1,6 @@
 # v0.6 M3.5 · Spark 与 ARM64 联合交付路线
 
-2026-12-20 · r19 · [本地 Linux 两案](#local-linux) · [当前分派](#dispatch) · [Windows 与 Aunix x64 集中验收](#w-route) · [Spark 交接模板](../../guides/m35-spark-execution.md#w-handoff) · [Windows 队列](#windows) · [Spark 队列](#spark) · [交接与并行](#parallel) · [S4d 双端交接](#s4d) · [本批四案](#batch3) · [计划索引](#plans) · [五份草案与依赖](#later) · [版本路线](../../roadmap-v0.6.md#v06-m35) · [Design 83](../83-spark-native-linux-and-arm64.md) · [执行指南](../../guides/m35-spark-execution.md) · [M3 联合排期](v06-m3-wave45.md)
+2026-12-20 · r20 · [本地 Linux 两案](#local-linux) · [当前分派](#dispatch) · [Windows 与 Aunix x64 集中验收](#w-route) · [Spark 交接模板](../../guides/m35-spark-execution.md#w-handoff) · [Windows 队列](#windows) · [Spark 队列](#spark) · [交接与并行](#parallel) · [S4d 双端交接](#s4d) · [本批四案](#batch3) · [计划索引](#plans) · [五份草案与依赖](#later) · [版本路线](../../roadmap-v0.6.md#v06-m35) · [Design 83](../83-spark-native-linux-and-arm64.md) · [执行指南](../../guides/m35-spark-execution.md) · [M3 联合排期](v06-m3-wave45.md)
 
 **目标**　按 [Spark First](../83-spark-native-linux-and-arm64.md#spark-first) 组织开发。S 线 25、[X 线](#cross) 5、[D 线](#d-route) 8、[W 线](#w-route) 5、[L 线](#local-linux) 2。共 **45 个交付单元，44 项已有计划，S5d 待立**。[S5b](#s5b) 已分产品立项，后续批次仍待细分。M3 与可选范围单列。
 
@@ -14,8 +14,8 @@
 
 | 仓库 | Windows 现有记录 | Spark 现有记录 | 接手前核对 |
 |---|---|---|---|
-| auto-lang | 1385、1389、1396 已归档，1397 已完成同版核验 | 1390、1391、1395、1397、1398、1403、1404、1405、1406、1407 已归档 | 1404 已由 D4 与 S3e 采用，1407 保留 80 项外部接口失败。1405 已交 AV 与 POSIX，直接 AC 见 D-1405-01。Windows 接 1399/1400 r2 与 1401 r3 |
-| auto-ui | UI-277 r4、UI-278 r3、UI-279 r1 | UI-275、UI-277、UI-279 已归档 | UI-277 已核 X11 四格、双实例和恢复。L1 的 Wayland 检查单列 |
+| auto-lang | 1385、1389、1396 已归档，1397 已完成同版核验 | 1390、1391、1395、1397、1398、1403、1404、1405、1406、1407、1408、1409、1411、1412 已归档 | 1404 已由 D4 与 S3e 采用；1411 解除 Explorer-008 AV `Tick` 阻断；1412 关闭 `D-1407-01/02`（FFI 零失败，仅余 6 项 CPython 3.12/3.14 `math.sqrt` 文案差异）。直接 AC 见 `D-1405-01`。Windows 接 1399/1400 r2 与 1401 r3 |
+| auto-ui | UI-277 r4、UI-278 r3、UI-279 r1 | UI-275、UI-277、UI-279、UI-282 已归档 | UI-277 已核 X11 四格、双实例和恢复。UI-282 修复 Spark A2R emit（Launcher 可离线构建；Explorer/Config emit `rc=0`，编译受 `PLAN-027` 门禁与缺失内建函数阻断）。L1 的 Wayland 检查单列 |
 | auto-os | OS-100 H3、OS-102 r2（已交来源表） | OS-100、OS-101、OS-103 已归档 | OS-103 限于补库后的 ARM64 Counter 验证。OS-100 已核 H3，OS-102 现场验 H4。S5b 从 OS-101 的首发清单分派 |
 
 **分派边界**　普通案只在 Spark 本机验收，按[交接模板](../../guides/m35-spark-execution.md#w-handoff)登记即可独立复审归档。无需 Windows 同步、Aunix 在线或 SSH。1397 首次制备等价、OS-100 发行包装仍由原案证明。其余 x64 执行和真实桌面集中交 OS-102。Windows 端 W1/W2/W3a 与之并行，1401 对账后交 S5d。
@@ -62,7 +62,7 @@ W 线进度按 2026-12-20 可见的 auto-lang 远端 `6de0a9ac6`、auto-ui 远�
 | Spark · 应用 | [Notes-009 · S2e](#s2e) 已归档 7/7 | [真实 Notes 四格](../../../../auto-notes/docs/reports/plan-009.md)已验中文编辑、拒写保旧保稿、重试和重开 | S5b、W3a/b 按采用版本复验，OS pin 尚未采用侧栏修复 |
 | Spark · 桌面交付 | [OS-100 · S4e](#s4e) 已归档 10/10 | H1～H3、安装预检和非图形恢复通过 | H4 归 OS-102，未签不得发行采用 |
 | Spark · 应用盘点 | [OS-101 · S5a](#s5a) 已归档 9/9 | 29 入口、28 产品、5 款首发。原盘点的检出状态按版本重核 | [S5b 产品计划](#s5b)逐个验业务，S5c 复核实际工作量 |
-| Spark · 应用验证 | [S5b](#s5b) 部分交付 | LAUNCHER-004、OS-017 已归档 7/7；Explorer-008 `blocked`（2/7，待 `auto-lang`/`auto-ui`）；TERM-029 在途 | Notes-009 为 S2e 来源，仍核产品版本差额。不得以单款代签全批 |
+| Spark · 应用验证 | [S5b](#s5b) 部分交付 | LAUNCHER-004、OS-017、Explorer-008 已归档 7/7；TERM-029 在途 | Notes-009 为 S2e 来源，仍核产品版本差额。不得以单款代签全批 |
 | Spark · 计量与决策 | [1408 · S5c](#s5c) 已归档 8/8、[1409 · D7](#d7) 已归档 7/7 | 1408 冻结工作量并测量，1409 按场景评估 | 仅在另行授权后执行。缺同版依据时保留原入口 |
 | Spark · 本地窗口 | [UI-279 · L1](#l1) 已归档 | Spark 已验证 AV 独立窗与 RQHost，确认错连被拒且原 X11 可恢复 | 按 [操作指南](../../../../auto-ui/docs/guides/spark-weston.md)复建环境。仅覆盖本机软件渲染，UI-277 已单验 X11，OS-102 仍须独立验收 |
 | Spark · 来宾可行性 | [OS-103 · L2](#l2) 已归档 | ARM64 KVM 两次新写层均进入 COSMIC，Counter 进程补库后三次交互通过 | [成本与复现](../../../../auto-os/docs/guides/aunix-arm64-kvm.md)交 S5c，S5d 仅采用单应用诊断，保留 x64 必验范围 |
@@ -276,7 +276,7 @@ UI-277、S2e 和 S5b 可在已验范围内复用 L1 结果。L2 交可复核的�
 | 优先级与草案 | 主办与开工输入 | 交付判据 |
 |---|---|---|
 | P0 · [LAUNCHER-004](../../../../auto-launcher/docs/plans/archive/004-m35-spark-launcher.md) ✅ 已归档 7/7 | [报告](../../../../auto-launcher/docs/reports/plan-004.md) · [SD-01](../../../../auto-launcher/docs/specs/launcher/spark-desktop-activation.md) · `ace_acceptance` 7/7、V-01～V-04、`av-independent`/`av-rq`（`host_channel_wired: false`）通过 | `a2r-independent`/`a2r-rq` 阻断（`PickCat`、`used[best]=1`、`HostSnapshot` 7 处生成错误及未接 `surface_client`）交 `auto-ui`/`UI-278`/`OS-102`；AV 缺启动结果反馈与默认 XDG 存储 |
-| P0 · [Explorer 008](../../../../auto-explorer/docs/plans/008-m35-spark-file-manager.md) ⛔ `blocked` 2/7 | 本仓 `89c66b0` 与 `manifest-selftest` 通过；`av-independent`/`av-rq` 开窗（`rq08` `adopted=true`）但 `Tick` 在基线 `885fdfc` 与 `HEAD` 均命中上游 `auto-lang` `live_session.rs:1632`（`d_ext: 10 vs 17`、`files_view: 10 vs 19`）；A2R 命中 `auto-ui` `rust.rs:11358:35` panic 与 `package::package` 语法错 | 仅保留紧凑 `logs/` 回执；待 `auto-lang`、`auto-ui` 修复后重跑 V-01～V-05 与归档 |
+| P0 · [Explorer 008](../../../../auto-explorer/docs/plans/archive/008-m35-spark-file-manager.md) ✅ 已归档 7/7 | [报告](../../../../auto-explorer/docs/reports/plan-008.md) · [SD-01](../../../../auto-explorer/docs/specs/spark-file-operations.md) · 经 `PLAN-1411`、`PLAN-282`、`PLAN-1412` 解除前置后，`ace_acceptance` 4/4、`manifest-selftest`、`av-independent`、`av-rq`（`rq08`、`adopted=true`、`listener_gone=true`、`av_tick_status="ok"`、`tick_mismatch=null`）及 `v01`–`v05` 全部通过（含符号链接删除守卫、205 项复制对账、缺 `AUTO_GET_DAEMON` 降级） | `a2r-independent`/`a2r-rq` 阻断（emit `rc=0`，编译受 17 项 `PLAN-027` 显式门禁与缺失 `fs`/`file` VM 内建函数阻断）交 `auto-ui`/`UI-278`/`OS-102`；VM 专属弹窗/分片取消/B06 打开与 `PLAN-007` 下载全链路另行跟进 |
 | P1 · [设置中心 OS-017](../../../../auto-os-config/docs/plans/archive/017-m35-spark-settings.md) ✅ 已归档 7/7 | [报告](../../../../auto-os-config/docs/reports/plan-017.md) · [SD-01](../../../../auto-os-config/docs/specs/spark-settings-persistence.md) · `ace_acceptance` 4/4、`backend-only`、`av-independent`、`av-rq`（`rq17`，记录 107 字符 `sun_path` 上限）通过 | `a2r-independent`/`a2r-rq` 阻断（`collection_browser.at`: `unsupported event argument 'if'`）交 `auto-ui`/`UI-278`/`OS-102`；B08 缺内置网络/音频/电源/IME 模块 |
 
 三案都按 AV、A2R 各自的独立窗与 RQ 验证。Launcher 可先使用真实已验的 Notes，再接 Explorer 和 AutoTerm，缺项保留。Spark 结果和安装态采用分开，W3a、W3b 按采用版本领取差额。
