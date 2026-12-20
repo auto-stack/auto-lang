@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1412
-status: executing
+status: archived
 feature_name: "M3.5 Spark ARM64 FFI 一致性补齐（D-1407-01 与 D-1407-02）"
 author: [Antigravity]
 created_at: 2026-12-20
 updated_at: 2026-12-20
 plan_revision: 1
-current_step: 0
+current_step: 6
 total_steps: 6
 supersedes_spec_components: []
 new_spec_components: []
@@ -41,12 +41,12 @@ affects: [auto-lang/foreign-contract, auto-lang/av, auto-lang/a2x-worker, auto-l
 
 ## 3. 执行步骤
 
-- [ ] T-01 · work · 分配 `PLAN-1412` 并建立 `.wt/lang-1412` worktree 组。
-- [ ] T-02 · work · 实施 `D-1407-01`（AV + A2R ARM64 借用文本/帧准入）。
-- [ ] T-03 · work · 实施 `D-1407-02`（ARM64 静态直接 AC 外部归档路线）。
-- [ ] T-04 · work · 添加单测并跑聚焦 `spark_parity.py language` 复验。
-- [ ] T-05 · work · 跑完整 `scripts/spark_parity.py language` 及固定验证组 `ace-syntax ace-spark-av`。
-- [ ] T-06 · review/merge · 提交、合入 `master`、关闭 `D-1407-01/02`、归档并清理。
+- [x] T-01 · work · 分配 `PLAN-1412` 并建立 `.wt/lang-1412` worktree 组。
+- [x] T-02 · work · 实施 `D-1407-01`（AV + A2R ARM64 借用文本/帧准入）。
+- [x] T-03 · work · 实施 `D-1407-02`（ARM64 静态直接 AC 外部归档路线）。
+- [x] T-04 · work · 添加单测并跑聚焦 `spark_parity.py language` 复验。
+- [x] T-05 · work · 跑完整 `scripts/spark_parity.py language` 及固定验证组 `ace-syntax ace-spark-av`。
+- [x] T-06 · review/merge · 提交、合入 `master`、关闭 `D-1407-01/02`、归档并清理。
 
 ## 4. 验收标准
 
@@ -58,3 +58,4 @@ affects: [auto-lang/foreign-contract, auto-lang/av, auto-lang/a2x-worker, auto-l
 ## 5. 复审记录
 
 - 2026-12-20 · stage: new · PLAN-1412 r1 · outcome: executing
+- 2026-12-20 · stage: review/merge · commit `c1752a96827a3b0516f83657cec3bc3961f1be27` · outcome: PASS · report: [plan-1412.md](../reports/plan-1412.md) · review: [plan-1412.md](../reviews/plan-1412.md)

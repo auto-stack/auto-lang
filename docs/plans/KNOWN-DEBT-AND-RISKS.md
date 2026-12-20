@@ -1,10 +1,14 @@
-## D-1407-01 · Spark 的文本视图与 Python 帧（OPEN，2026-12-20）
+## D-1407-01 · Spark 的文本视图与 Python 帧（CLOSED，2026-12-20，PLAN-1412）
 
 S3e 的 AV 实跑中，1093 Rust 文本视图三键、Python 帧 67 键在 foreign.manifest 被拒，C 两键在生成 manual 时被拒。当前 ARM64 合同只接已核资源签名，不能改标 SysV 绕过。A2R 的三条 1093 Rust 声明在 load_prepared_foreign 只识别 x86 GNU 和 Win64 F0，ARM 描述落入 Win64 目标不匹配。用 scripts/spark_parity.py language 追加 --case av.parity.1093.rust-length-not-strlen --case av.parity.1093.explicit-c-library --case py.float-args.1129.torch-lr-computed 复现。owner 为 ABI、AV 与 A2R。待审定借用视图和帧签名、验证目标准入、真实调用及寿命，再以完整 72 个 AV 与 3 个 A2R 原始业务或诊断预期复核。旧 x86 已验结果不受此 ARM 缺口影响。
 
-## D-1407-02 · ARM64 静态 AC 的 1093 外部接口（OPEN，2026-12-20）
+- **关闭记录（2026-12-20，PLAN-1412，提交 `c1752a96827a3b0516f83657cec3bc3961f1be27`）**：`crates/foreign-contract/src/resource.rs` 新增 `is_aapcs64_borrowed_text_or_frame()`，`manual.rs` 纳入 AAPCS64 校验（保留 `OutBytes`/`Handle`/`ViewBytes`/异步 `ViewText` 与 `(LINUX_ARM_TARGET, "sysv64")` 拒绝），`a2x-worker.rs` 与 `foreign_source.rs` 补 `LINUX_ARM_TARGET` 映射。Spark 全量 `scripts/spark_parity.py language`（`465.27s`，隔离 venv `numpy==2.2.6` + `torch==2.7.1+cpu`）实测：**A2R 670/670 PASS（0 FAIL，关闭 3/3）**；**AV 747 PASS / 6 FAIL（关闭 66/72）**，余下 6 项（`py.float-args.1129.{order-and-once,negated-operands,sqrt-runtime-negative,sqrt-uncaught,sqrt-nested-first,sqrt-nested-shifted}`）全部仅为宿主 CPython 3.12.3 与 CPython 3.14 的 `math.sqrt` `ValueError` 文案差异（`math domain error` vs `expected a nonnegative input, got -4.0`），全部 Rust/C/Python FFI 与 `torch`/`numpy` 调用均在 ARM64 实际执行无 ABI/运行时故障。
+
+## D-1407-02 · ARM64 静态 AC 的 1093 外部接口（CLOSED，2026-12-20，PLAN-1412）
 
 五个 av.parity.1093.* 的 ac-direct RUN 均在 build_source 触发 mn.foreign.target，尚未到真实调用或源诊断。复现同上，尤其保留 rust-missing-capability 及 c-header-spelling-rejected。owner 为 Native 与 ABI。待审定目标外部库和零 CRT 边界，验错机器、授权与错误码、同源值和旧件恢复后按原五键关闭。与 D-1405-01 的异步端口分列。
+
+- **关闭记录（2026-12-20，PLAN-1412，提交 `c1752a96827a3b0516f83657cec3bc3961f1be27`）**：`crates/text-runtime/src/freestanding_memory.rs` 新增 freestanding `strlen`；`emit.rs::emit_arm_language_unit` 透传 `Option<&AdmittedForeign>`；`link_driver.rs::ArmRuntime::Language` 支持 `extra_libs` 与 `allow_multiple_definition` 并执行成员架构校验、字节预算、暂存清理与旧件回滚；`linux_lang.rs` 移除 ARM64 一刀切拒绝，改为按 `ProviderAbi` 校验目标与归档机器；`scripts/spark_parity.py` 制备 `libparity1093_c.a` 与 `panic=abort` release `libf0_text_provider.a`。Spark 全量 `scripts/spark_parity.py language` 实测：**ac-direct 636/636 PASS（0 FAIL，115 SKIP，关闭全部 5/5 `av.parity.1093.*` 含 `rust-missing-capability` 与 `c-header-spelling-rejected`）**，单测 `arm64_extra_archive_rejects_wrong_machine_and_preserves_previous_elf` 覆盖错机器归档拒绝与旧 ELF 保真。与保持 `OPEN` 的 `D-1405-01` 分列。
 
 ## D-1405-01 · Linux 直接 AC 异步端口链接（OPEN，2026-12-20）
 
