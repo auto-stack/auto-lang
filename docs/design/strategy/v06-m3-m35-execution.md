@@ -27,7 +27,7 @@
 | 0 | 衔接 | [PLAN-1410 · Web 列表](../../plans/archive/1410-web-lib-list-terminal.md) | archived 5/5 | 已归档，Spark 清理见计划 §9。Windows 本机清理及十号批次核查由 Windows 主检出承接，不重复跑已验项。 |
 | 1 | M3.5 | [OS-105 · S5b](../../../../auto-os/docs/plans/105-m35-spark-apps-acceptance.md) | drafting 0/6 | 立即清点 29 入口与产品 pin，先收五款开发证据，再逐批核其余 23 款。向 W3a、W3b 滚动交件。 |
 | 1 | M3 | [Man-009 · B07](../../../../auto-man/docs/plans/009-m3-public-av-a2r-rq.md) | drafting 0/6 | 接 B02～05，核 AV 和安装包公开入口。先交最小四格给 D04，再核目标复验。 |
-| 1 | M3 | [Term-030 · B08](../../../../auto-term/docs/plans/030-m3-shared-linux-pty.md) | drafting 0/6 | 先核两种终端库与双消费者接口，接 B07 后核 PTY 真会话。给 C05、C07 交可用库和失败合同。 |
+| 1 | M3 | [Term-030 · B08](../../../../auto-term/docs/plans/archived/030-m3-shared-linux-pty.md) | archived 6/6 | Spark ARM64 已交（共用 `libautoterm_core.so` `de5be768...`，`auto-lang@0d6835774`、`auto-ui@2533efae`、`auto-term@d75a00ba`）；已向 C05、C07 交可用库与失败合同。Aunix x86-64（V-04）与 Windows 4 例原生回归待目标机回验。 |
 | 1 | M3 | [UI-286 · B09](../../../../auto-ui/docs/plans/286-m3-graphics-media-devices.md) | drafting 0/6 | 先验渲染设备、缩放和媒体生命周期。B06 现场输入齐备后交 Aunix 设备结果。 |
 | 1 | M3 | [Man-007 · D05](../../../../auto-man/docs/plans/007-install-app-and-featurepack.md) | executing 0/9 | 仅恢复 D05 的 T-01 依赖与真实后台接线核查。D03 已归档。B07、D04 齐备后在 Aunix 验用户级安装、更新、卸载。 |
 | 1 | M3 | [Notes-010 · C03](../../../../auto-notes/docs/plans/010-m3-notes-installed-recovery.md) | drafting 0/6 | 立即交 Notes 版本、服务和数据根供 D04，B06、B07、D04 到位后核中文、附件和恢复。 |
