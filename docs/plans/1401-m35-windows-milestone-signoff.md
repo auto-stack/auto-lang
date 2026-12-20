@@ -299,6 +299,27 @@ Windows 历史实跑点 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f` 并非复核�
 
 增量 06 的 236 个键及历史文件摘要维持原件。旧号 1403、1404 所在的 7 个键按上表对照，保留原始键，不重复计数。新增的 Spark 交付、共享锁与默认前端、DLL 校验和 COFF 修复均按实际采用提交复核。T-03 未冻结，W1、W2 早验和两份 W3 分派清单均不能代签新候选。
 
+#### T-03 · 合并候选的 Windows 复核
+
+保留两端提交历史，按 `52b6019a24` 重排，`5b9fd50dde` 合入 Spark。编号与工作树按上表对应。Windows 统一取号的入口为 `2951869e42`，Git Bash 临时主仓正常取号，模拟 Spark、非 master、关联树和锁占用均拒绝，5 项检查在 0.58 秒内完成。未在 Linux 或 WSL 上测试。独立复核按来源逐键重算增量 06，核对编号、链接、AV 加载路径、运行库挂接和文档摘要。以下仅为合并复核，保留 W4 分派表和进度。
+
+- **AV 与 Win64。** 两端都已在绑定前持有库。保留 Spark 的后台持有、目标和身份校验，合法路径缺件报 `foreign.prepared`，非法路径及错摘要报 `foreign.artifact`。1398 在 MSVC 首次制备因 `dep.lib` 与 `dep1398.lib` 不同报 LNK1181。用同源库临时核对后，`46a5516558` 让 cl 以 `/Fe:dep1398.dll` 命名。全新目录编译 112.66 秒，制备 1.18 秒，`cargo test --locked --offline -p ace-av --features test-toolchain --test plan1398_dynamic_scalar -- --test-threads=1 --skip process_abi_matches_native` 编译及执行 235.34 秒，6/6，执行 0.30 秒。混合平台一项归专机。
+- **运行库。** 首次准备在 `sched::is_initialized` 报 E0433。Spark 的 `11f9663ad9` 去掉了 Win32 模块声明。`3392fbaf0c` 恢复原条件，`cargo build --locked --offline -p ace-collections-runtime --profile runtime-dev --target x86_64-pc-windows-msvc` 4.64 秒通过，静态库与原生代码生成器的 15 个 `mn_coll_sched_*` 符号完全一致。首轮 AV 2521/2624，103 例均报运行库准备身份失配。以相同运行库和禁用编译器包装的测试环境复现，缺少 `RUSTUP_TOOLCHAIN` 时只读预检失败，指定 `stable-x86_64-pc-windows-msvc` 后三库均零构建复用。
+- **文档身份。** Spark D4 交付更新设计 59 及 AAC 路线各一行。1044 的两个摘要分别为 `1345DE82F8F2A4FF`、`788A30D4072F37B0`，11/11 符合。首轮 auto-test-cases 38/43。核 `6d46f080fc` 和 Spark 1406 SD-03，仅新增 Linux 环境、argv 的边界说明。`fda1fc01fd` 把同一文件的 11 处旧摘要 `0bdca48cb49320e3` 更新为 `70c31be06f23f9e1`。985 共 162 行，29 份文件的 159 个引用全部匹配，另 3 行待验。按原 43 键重放 43/43，含 985 和 1044 各 9 项，准备 168.75 秒，运行 7.57 秒。
+
+**同版重放**　`fda1fc01fd6d904cc6f25a10ecacc32d7236b744`，auto-down `48cd962fbd`。以相同工具链执行 `cargo t auto-test-cases ace-av ace-source ace-syntax ace-aac-frontend ace-aac-bridge --prepare-only --debug-tools` 后，按 1400 r04 的 Windows 方法验证 prepared.json，显式剔除同五项跨平台 AV 用例，调用固定组驱动执行。两轮名单逐条一致。准备 39.25 秒，命令 40.60 秒。执行命令 328.10 秒，两命令均 exit 0。各组发现与执行含子清理分别如下。
+
+| 固定组 | 执行通过 | 原忽略 | 发现（秒） | 执行（秒） |
+|---|---:|---:|---:|---:|
+| auto-test-cases | 43 | 0 | 0.33 | 4.17 |
+| ace-av | 2624 | 1 | 2.66 | 280.20 |
+| ace-source | 1449 | 1 | 0.87 | 22.75 |
+| ace-syntax | 180 | 0 | 0.87 | 3.91 |
+| ace-aac-frontend | 4 | 0 | 0.31 | 5.80 |
+| ace-aac-bridge | 12 | 0 | 0.36 | 0.70 |
+
+合计 4312/4312，含 1125 的 10 项。六组子校验均有效，无漏跑或错误。Linux/WSL 按裁定归专机，正式性能未运行。首轮与重放 results.json 的 SHA-256 分别为 `be1b2cc7405e462ff7c3ecf68a164804bd880e6ee7000821f8385e9b36d46dac` 与 `83bfbf92b704b8cc641b61ea54f41e208b32c5fbee3f3e61e56a98b17ecb89ce`。编译保留原有告警，涉及未用项、运行库符号声明等。此后仅修订归档相对链接和本记录。
+
 ## 10. 待澄清事项
 
 无上次基准或变基身份残缺时由该仓负责人提供实例、差异和重建链。范围变更须由对应负责人说明批准来源。无法确认时保持未签，不能让 Spark 重新打开所有历史计划。
