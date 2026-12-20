@@ -8314,8 +8314,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - 在完整 parity1093_c 描述符旁只缺 DLL。`load_provider` 与 `language_source_worker::serve` 均在 admit 阶段给出 `foreign.artifact`，未产生调用值。按 [既有规范](../specs/auto-av/language-parity.md) 应为 `foreign.prepared`。对照缺描述符、Rust 缺 DLL 均为 `foreign.prepared`，确有文件但摘要错误为 `foreign.artifact`，完整闭包重试 `c_strlen("hello")` 返回 5。
 - 交 AV 加载器及固定组准备入口维护者，关联 1398 和 [1400 V-05](1400-m35-windows-native-abi-acceptance.md)。`load_prepared_c` 在文件缺失时直接将摘要读取错误映射为 artifact。关闭需按既有合同区分缺件与坏摘要，核 worker 与直接入口、同名库不可替代、拒绝无调用和恢复后成功。
 
-## D-1400-03 — AAC 编译期驱动未同步分页输入，无法制备 1055（OPEN，2026-12-20 PLAN-1400）
+## D-1400-03 — AAC 编译期驱动未同步分页输入，无法制备 1055（CLOSED，2026-12-20 PLAN-1403）
 
 - Windows x64 MSVC，`42d9989bf5`。在已制备 Collections 与 Bridge、Gen1、1046 和 1047 均成功的环境中，以 `aac-ct-bootstrap,aac-foreign-semantics` 构建 ace-aac-syntax-conformance 的 prepare-native。传新绝对目录及 `ct`，1.1663467s exit 1。首个实测失败为 `app::client source.module-missing unknown module app.paged @231..263`，发生在编译阶段，未调用 DLL。该版本与修复前的这部分输入相同。
-- `tests/aac-syntax/src/native.rs::ct_modules` 只放入 digest、client、invoke。实际导入还需 `paged.at`、`paged_file.at`。静态追溯到 1054 的分页迁移 1298d46f9f。另查 `tests/aac-syntax/ct_driver.at` 的读写仍按扁平字节处理，`crates/aac-bridge/tests/hosted.rs::run_gen0_ct_client` 的模块和实参也需要复核。这两处为静态发现，尚未越过首败独立实测。
-- 交 AAC 语义及 Bridge 维护者。关闭需统一模块清单与签名指纹、分页输入输出及有效长度，重建 CT 产物，实跑 semantic_conformance 的 1055 两项、1048 两项 CT 例和 hosted 的两个 gen0_native_auto_client_ 消费者，复核资源失败、处置与恢复。不得把这四项 CT 计入 [1400](1400-m35-windows-native-abi-acceptance.md) 非 CT 通过数。
+- `tests/aac-syntax/src/native.rs::ct_modules` 只放入 digest、client、invoke。实际导入还需 `paged.at`、`paged_file.at`。静态追溯到 1054 的分页迁移 1298d46f9f。另查 `tests/aac-syntax/ct_driver.at` 的读写仍按扁平字节处理，`crates/aac-bridge/tests/hosted.rs::run_gen0_ct_client` 的模块和实参也需要复核。
+- **关闭记录（2026-12-20，[PLAN-1403](archive/1403-aac-ct-driver-paged-sync.md)，修复 `28a43d1622`，合入 `e3d1807ad1`）**：已同步全部三处至 `app.paged` / `app.paged_file`（`List<List<int>>`），`ct_fingerprint()` 涵盖两模块。实测 `prepare-native ct` 4.699s exit 0、`prepare-native semantic` 116.022s exit 0、`semantic_conformance` 4 项 CT 用例 4/4 通过（4.57s）、`ace-aac-bridge --test hosted` 2 项 `gen0_native_auto_client_` 消费者 2/2 通过（3.71s，含 `MN-COLL live=0`、临时文件删除与 SDK 60/2/9 断言）、固定组 `ace-aac-bridge` 12/12 PASS（`results.json` SHA-256 `2b9e4d3e538c2e499cdf5dae94edcfc231c67fec790d909095f08af7b5364403`）。独立复审 pass。
