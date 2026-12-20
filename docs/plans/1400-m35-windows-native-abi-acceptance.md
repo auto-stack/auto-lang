@@ -347,7 +347,27 @@ W4 增量 06 回交 33 个 W2 早验键，其中 29 个通过、1 个失败、3 
 
 #### T-06 · 两端同步后的待验项
 
-Spark `05360e4636` 已含 1391、1398 归档版。上文“待交”的三键现待 Win64 复核。另按 Spark 1403～1406、1412 的实际变更核对聚合、回调、运行库、原生 AAC 与 FFI。D-1385-01 交 [1417](1417-win64-coff-uninitialized-section-restore.md)。[W4 编号对照](1401-m35-windows-milestone-signoff.md)保留历史证据身份。
+Spark `05360e4636` 已含 1391、1398 归档版。上文“待交”的三键现待 Win64 复核。另按 Spark 1403～1406、1412 的实际变更核对聚合、回调、运行库、原生 AAC 与 FFI。D-1385-01 交 [1417](archive/1417-win64-coff-uninitialized-section-restore.md)。[W4 编号对照](1401-m35-windows-milestone-signoff.md)保留历史证据身份。
+
+#### T-06 增量 · 1398 旧证据与合并修复
+
+2026-12-20。r05 在 `05360e4636` 上 cargo t --list、--select-only 为 0.332 / 0.255s。构建 prepare_1398 用 178.520s，调用制备程序 0.817s，exit 101。MSVC 生成 dep.lib 但链接要 dep1398.lib，LNK1181。六项专项未在该次执行，另列旧两例 102.641 / 0.557s，2/2。合并版 `46a5516558` 已按 /Fe:dep1398.dll 修复。原专树执行 git pull --rebase origin master 后快进到 `0f7dfb336c`，同组 auto-down `48cd962fbd`。
+
+r06 在专树执行 `python -B audit206.py`，0.172s，exit 0。工具核对脚本前几次因误把 discovery_complete 当作执行态标志、脚本拼接或变量覆盖未产出有效收据。核对 fixed-tests.py 后按正常执行的 gate_passed、完整发现集、启动与终态、错误与未执行集合逐一检查。合并核验的 4312/4312 六组原件及 1398 原始 6/6 详见 [W4](1401-m35-windows-milestone-signoff.md)。两旧例 `dynamic_multiarg_dispatch_handles_zero_two_str_and_stack_spill`、`ffi_1b_wide_scalars_win64_fp_gp_neg_zero_void_and_invalid_char` 在合并后的 ace-av 均为 ok。复验来源到本版本无该专项、制备和分派实现差异。
+
+逐一核 34 份夹具的 SHA-256 及 5 个 DLL 的 8664、PE32+ 头。1398 V-04 七参、负零、返回和参数边界，V-05 摘要、缺符号、依赖缺失、Rust 戳、图像共持、末持有者释放和 1398→2398 重载均有实跑终态。混合平台 process_abi_matches_native 按原条件归专机。fixture.json SHA-256 `bbf69cede78576acccd64bb884df85cf671fbb0f57f8ca92d5ac723a0bdca5e4`，test-scalar-final.log `c3ed08f70e36a8de8f97c984d45056e63e5eac8b51121329fa55b6982c817c4c`，check04.json `6e26e688d11162fd102b5f56faf07cbda69d5a02da8482114bee320000e00e37`。以上按既有收据复核，不重复计数。
+
+#### T-06 增量 · 1391-W2-native 的 Windows 同源消费
+
+2026-12-20。沿用 [1417](archive/1417-win64-coff-uninitialized-section-restore.md) r02 的 `7924b8b4709bf0176402393241d6ac9ac2ac3077`、已核 rlib 和制备工具环境。按该案 §9 的 rustc 命令和原库选择器编译外置探针，入口均为 d_main。仅取 `cases/linux_hello.at` 的原始 Auto 源（SHA-256 `b29d31de6b066fec63858623e53343cf9eb66d0353188ad281a55f74cf192721`），从 `spark_elf_1391.rs` 取 STREAMS、helper 和 inc 模板（文件 SHA-256 `102e3c7232602db3ff016568c2c34b4a0b06fbc4310050f9a07c9cb35fc74c60`）。未执行 Linux、ELF 或 WSL。按 MZ、PE 签名、0x8664、PE32+ 和非零入口逐个核对真实 PE，并独立启动观察进程的完整退出码和双流字节。
+
+- 首次 w2pe.rs 对 void main 选了 `console_native_build`，构建 2.650s，执行 0.220s，exit 101。hello 在链接前被 `Unsupported("result", "result type is outside the mn data/owned ABI")` 拒绝。源码 SHA-256 `4888ab3b4860bcde0d1d950d2f7f6e07ee9a6f0b5122808ecb549fe7b04155bd`。复核 `native_console_unit_entry_is_a_named_capability_boundary`、`LowerMode::allows_unit_result` 与[正式语言入口](../specs/auto-ac/language-native-lane.md)，这是 Win64 console/1 的既定限制，原失败保留。未改源、改 ABI 或放宽断言。
+- w2pe2.rs 仅继续首次中断的另外 7 例，1.959 / 6.036s，exit 0。console 按原授权，STREAMS 的 stdout 为 UTF-8 `你好 wörld\n\na\0b\n\n`，stderr 为 `err!\n\n`，退出 42。helper 无双流、退出 42。MnDriver::request 执行 inc(0/256/-2/69/2147483647) 得 1/257/-1/70/70，均无输出。对后两例逐个跑 trap_probe 和 trap_label，依次为 None 与 `mn.trap.add-overflow`。源码与输出 SHA-256 为 `a32f2f654b5af60877f560d94c608caf19dcecafa1895a2d28849489ba9b863e`、`1fc46bf4b201f11ef952dbd037256bce5171a9d45c6b1eb33684fbedc32a832e`。
+- language1391.rs 走 MnDriver::ephemeral().request_language，授权 ac.source.language.av/v1、console.stdout、console.stderr，用同一 Hello、STREAMS 和 helper。构建 0.936s、执行 0.885s，exit 0。实测 Hello 的 3072 B PE 退出 0，stdout 精确为 `Hello, world!\n`，stderr 空。另两项复核一致。源码与输出 SHA-256 为 `6da82be19a6b1a6081c06ffe224da967afcd08abf6f4f8d88acdf9e2daec2398` 和 `adca8e3d5f7a04b2e5c89999fe36b5c2bccb59432a147ccab678b52d7403730a`。同源各入口不重复累计。
+
+#### T-06 增量 · 1417 交回
+
+[1417 §9](archive/1417-win64-coff-uninitialized-section-restore.md) 冻结于 `7924b8b470`。原 r04 的 569 B COFF 以相同 SHA、ID、指纹和读取入口重开成功。两入口及十类反控通过，D-1385-01 关闭。Win64-v3 的 42/42/43/42 及旧件恢复通过。Native 545/545 与 AV 2624/2624 各含一项同工具同归档空闲复验，原首败有记录，AC 636/636。audit1027_utf_02、Windows PE 孪生、Console Unit 拒绝和新增聚合对照均过。1391 和 1398 的三个早验缺口已有上述实测依据。T-06 尚待 W4 冻结和增量 08 的 ABI、聚合、回调、运行库与原生 AAC 逐键复核。
 
 ## 10. 待澄清事项
 

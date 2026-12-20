@@ -294,6 +294,14 @@ V-05 同一项目同一存储的独立复验。另等 132.925s，`cargo test --l
 
 [1416](archive/1416-aac-baseline-identity-reconciliation.md) 实施 `3167f093cf38e256a21b810cac1ef66b67b7927f`，原路径与合同保留。11 个身份逐一核准。cargo t auto-test-cases 以 --prepare-only --debug-tools 和 --run-prepared 复验，准备 207.8431606s，运行 7.2874485s，发现 0.38855s、执行含清理 6.14947s。与 6be234d5c0 和 bcaa0f2661 的原名单相等，**43/43**，其中 aac_baseline 9/9，obligation_ledger 9/9。未选 136，无组内跳过或超时，真实子项通过。results.json SHA-256 `4344f5e874f693e79a4394a14c8b9a71be8b1be1ffe8b7776e7e0135a4351b57`。D-1399-01 原六项失败已闭，按来源共 35 项有通过依据、1 项待专机确认，正式结论仍待 W4 冻结。
 
+#### T-06 前置增量 · 合并版 Windows 宿主
+
+2026-12-20。在专树 `lang-1399` 执行 `git pull --rebase --no-autostash --no-recurse-submodules --no-tags origin master`，从 `6be234d5c0` 快进至 `0f7dfb336cc4b21e955bcafbed334070a95d158a`，auto-down 为 `48cd962fbd`。相对 r02，宿主清单中 ace_linux_suite.py、Cargo.lock 有变。保存旧 r02/host-1386 输出 SHA-256 `0e48fd1d82968649f7843c816fbde2004644ca23007307036f3ef98710084662`。同脚本逐字节复制至登记的 r03/host-1386，`python -B host.py` exit 0，内部 1.912s、整命令 2.052s，21/21，顺序及键与原表相同。脚本和新 results.json 的 SHA-256 分别为 `c86687971f0f35e606e0afca35594e61107bafba2389ce108487f4d7b7409420`、`ecddfbd209539531f765a86ab5900fc6e5e2a42d76fdea4973629fd15ce517c1`。
+
+1386 的 Windows-native 只接工具定位及宿主隔离。逐个核 rustc、cargo 1.98.0、Zig 0.15.1 和 rust-lld（f436ddda）的显式解析与 PE 头，核缺件、Spark 描述符和六个污染变量被拒、子进程环境与原环境隔离。保留上次 test_aunix_cross.py 的 4/9/1 原始记录，Linux、WSL 不计本机执行。按 [W4 合并核验](1401-m35-windows-milestone-signoff.md) 的 `fda1fc01fd` 至本版非文档零差，复核 4312 个原始终态和六组子校验，复用其中语法 180、源 1449、AAC frontend 4、bridge 12、AV 2624 和 43 项原组，不重复累计。其余 AAC、增量、标准库和实际消费仍逐项核对，T-06 等 W4 冻结。
+
+另接 [1410 V-03](1410-web-lib-list-terminal.md) 的 Windows 原生 718/718 及 66 个交接键，测试范围较旧版多 4 项 web_lib。首轮 Python 环境的 12 项失败和同一份归档实跑全绿分别保留。
+
 ## 10. 待澄清事项
 
 原提交不可用、用例变化、预制缺失或工具版本改变由 W1 先查来源。证据不足先保留待验，核清替代检查范围后再跑。不得向 Spark 要求逐案重开。

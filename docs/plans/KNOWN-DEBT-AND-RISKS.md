@@ -8308,7 +8308,9 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 - **修复复验（2026-12-19，PLAN-1377 T-15 work signoff）**：1 个原 FAIL 全部在最终 HEAD `1d9f153a4a` 的 x86-64 Aunix 实跑转 PASS（0 FAIL，原 PASS 不退化、原 SKIP 不变，见 `phase-b/T15/round01/final-language-reconciliation.json` SHA-256 `5d32ac3786fa6882d39ab392cb5cf05ecd48e3df835dade0e2a512f13e3c6f25`）。source commit(s)；修复提交 97dc3becdc。责任人/修复实施者按 r5 于本案内复核确认，独立 T06 复审待核。
 
-## D-1385-01 — `check_coff_relocatable` 不豁免未初始化数据节，带 `.bss` 的 console 单元进不了 A09 COFF 单元缓存（OPEN，2026-12-19，PLAN-1385 T-04 发现，交 S3b / PLAN-1390）
+## D-1385-01 — Win64 未初始化数据节的 A09 COFF 单元缓存恢复（CLOSED，2026-12-20，PLAN-1417）
+
+[1417 修复和复验](archive/1417-win64-coff-uninitialized-section-restore.md) · `7924b8b470`。仅原始指针为 0 且内容类型位恰为未初始化数据时允许无文件载荷。原 569 B 对象按键和 ID 可重开，带非零指针的越界 `.bss`、混合标志、重定位及后续表仍严格检查，十种损坏件均拒绝。生产 console 路由未改变。以下保留发现时的记录。
 
 `crates/av/src/coff_admission.rs::check_coff_relocatable` 对每个节要求原始数据窗口落在对象内，但不豁免 `SizeOfRawData > 0` 而 `PointerToRawData = 0` 的未初始化数据节。console 车道的单元各带一个 64 KiB 的 `.bss` 暂存，经 `ace_native::cache::put_unit` 存入 A09 后在读取时被拒：`Admit("coff", "section raw-data window overruns the object")`。现网不受影响：console 车道不缓存单元；Windows 驱动实际缓存的语言与标量单元只有 `.text`。ELF 检查器跳过 `SHT_NOBITS`，所以 ELF console 单元可以缓存，两侧不对称。
 - **影响**：目前没有消费者。任何今后把 console 单元纳入 A09 的车道都会在读取侧失败：存入成功、恢复被拒，污染留在存储里直到被逐出。

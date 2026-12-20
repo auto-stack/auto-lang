@@ -217,6 +217,6 @@ A09 按[设计 §11](../78-v06-aace-and-product-architecture.md#m3-wave5)接收 
 | 发行 | 发行仓 `scripts/check-config.sh`、`scripts/test-installer.py`、`scripts/build-iso.sh`、`docs/verification/M1-CHECKLIST.md` | 测试盘与用户环境隔离。脚本检查、Live 运行和目标机验证分开记。品牌预览不得替代空盘与恢复 |
 | 并行专项 | [ROS2 SDK](ros2-sdk-delivery-roadmap.md) | 1339～1345 已归档。1018 → 1019 可与 M3 并行，1011 等 Linux UI 与真实对端，1012 等 Aunix 候选和 ARM64 实板。四份计划不计入上述 50 项，M8、M13 和最终联验按专项交接 |
 
-**从本页进入正式计划**　语言线 A01～A09 及 B10 共 25 案已归档。J01、J03 由语言仓取号，J02 由发行仓与 auto-os 承接。[1421 固定组准备与计时](../../plans/1421-windows-fixed-case-replay-and-timings.md)处理 D-1372-01 和 D-1385-02，不增加主线分母。后续每项在开工前写清被测提交、依赖、可重复命令、正反例、应用或平台边界和失败回流。Lang 仓各计划独立工作树，证据登记在专属 `D:/autostack/plan-artifacts/plan-<NNN>/`。实施、独立复审、合并按各仓流程进行。
+**从本页进入正式计划**　语言线 A01～A09 及 B10 共 25 案已归档。J01、J03 由语言仓取号，J02 由发行仓与 auto-os 承接。[1421 固定组准备与计时](../../plans/archive/1421-windows-fixed-case-replay-and-timings.md)处理 D-1372-01 和 D-1385-02，不增加主线分母。后续每项在开工前写清被测提交、依赖、可重复命令、正反例、应用或平台边界和失败回流。Lang 仓各计划独立工作树，证据登记在专属 `D:/autostack/plan-artifacts/plan-<NNN>/`。实施、独立复审、合并按各仓流程进行。
 
 **验证节奏**　开发按实际修改选择完整职责组与必要消费者，公共用例由原入口重放。语言仓里程碑在主检出按批量台账单实例运行 `cargo t all`，另外核对 ACE 常规组与全量未覆盖的必做项。正式性能、图形全量分别安排独占窗口，不附加到每个 Plan。首败、排除、未执行和复验分列，保留准备、发现、执行和清理用时。归档时把必要结论与可复验输入写回正式计划，清理本计划材料，最终发行物按发行仓流程保存。

@@ -295,7 +295,7 @@ Windows 历史实跑点 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f` 并非复核�
 | 1403 | [1414 · CT 分页与 Hosted](archive/1414-aac-ct-driver-paged-sync.md) | `e3d1807ad1` |
 | 1404 | [1415 · AAC 语法与准入](archive/1415-aac-windows-grammar-and-contract-parity.md) | `bcaa0f2661` |
 | 1405 | [1416 · 1044 基线身份](archive/1416-aac-baseline-identity-reconciliation.md) | `3167f093cf` |
-| 1406 | [1417 · Win64 COFF 恢复](1417-win64-coff-uninitialized-section-restore.md) | 立项 `25d0ae1ffa`，实施另核 |
+| 1406 | [1417 · Win64 COFF 恢复](archive/1417-win64-coff-uninitialized-section-restore.md) | 立项 `25d0ae1ffa`，实施 `7924b8b470` |
 
 增量 06 的 236 个键及历史文件摘要维持原件。旧号 1403、1404 所在的 7 个键按上表对照，保留原始键，不重复计数。新增的 Spark 交付、共享锁与默认前端、DLL 校验和 COFF 修复均按实际采用提交复核。T-03 未冻结，W1、W2 早验和两份 W3 分派清单均不能代签新候选。
 
@@ -319,6 +319,14 @@ Windows 历史实跑点 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f` 并非复核�
 | ace-aac-bridge | 12 | 0 | 0.36 | 0.70 |
 
 合计 4312/4312，含 1125 的 10 项。六组子校验均有效，无漏跑或错误。Linux/WSL 按裁定归专机，正式性能未运行。首轮与重放 results.json 的 SHA-256 分别为 `be1b2cc7405e462ff7c3ecf68a164804bd880e6ee7000821f8385e9b36d46dac` 与 `83bfbf92b704b8cc641b61ea54f41e208b32c5fbee3f3e61e56a98b17ecb89ce`。编译保留原有告警，涉及未用项、运行库符号声明等。此后仅修订归档相对链接和本记录。
+
+#### T-03 前置清点 · 合并版 delta08
+
+2026-12-20。原路径及未冻结状态不变，专树从 `9b8f5026f5` 经 git pull --rebase origin master 快进到 `0f7dfb336c`。在 r01/delta08 新建独立表。原 delta06 的 236 键、增量 07 的 238 键完整保留，新增 33 键至 271，W1/W2/W3a/W3b 为 47/45/59/120。用文件名、原 SHA、落地 SHA 与正式编号共同区分 9 个旧号引用。7 个交接源保留原提交及合并后对应版本，不能从标题或编号相同推断身份。41 行范围表含 X4 两行，共 40 个单元，38 已归档，S5b 产品仍需汇总，S5d 在草案。1410 仅补消费者来源。[1421](archive/1421-windows-fixed-case-replay-and-timings.md) 驱动已独立归档，相关重放证据见[交付记录](../reports/plan-1421.md)。整轮首跑两项超时与隔离重放分别计，不能记作整轮首绿。
+
+按 `python -I -B` 依次执行 build.py、audit.py、supplement.py，原件核对和 27/27 内存正反控通过，反控不计产品。原表 69 键保留 64 过、1 失败、4 待。将合并的六组和 1398 专项映射为 34 条引用，涉及 20 条来源。快照为 269 待验、2 项 COFF 受阻，冻结签收为 0。补记与修复复验单独回交，不改初版。expected.csv SHA-256 `d03b04f59d66147806ab1b16dab68225a0a490501d95f4cf4c11a8f2f9d5b72a`，manifest.json `b56cb344a4557b698e8c2a3bfde597811e95351947c6675a792dd1381ab23de8`，t04-controls.json `9a6b822beaaf0f0f2b7b8301e4ab2a60422e2d4d07ea81188c45ec01212bde16`，active-review.json `68c47f51a775b9ae767420995adc83370e79cb3a4c3896926aa2e47e1d6821cf`。另于 17:36 在 r01/push08 核对九仓远端跟踪引用和 25 个挂载版本。8 仓主线与跟踪引用一致，auto-lang 本地另有 1421 计划记录。25 个挂载均符合采用的 gitlink，15 个源仓 HEAD 与挂载一致。before-push.json SHA-256 `20ad38430c91b4e44b68881f89b0f4fdfb275113e9e3ad95ac059e3d660fc034`。W3a、W3b 候选与锁、OS-102 V-09、现场 H4 和回退仍待接收，不能以 Windows 结果签收外仓。
+
+**修复回交**　[1417](archive/1417-win64-coff-uninitialized-section-restore.md) 已核首红原件及按键和 ID 恢复，十项损坏件拒绝成立。关闭 D-1385-01 对应的 1385 V-03 和 1417 恢复两处阻断，保留 delta08 原快照。按 [W2](1400-m35-windows-native-abi-acceptance.md) 已核 1391 与 1398 的三个早验缺口，按 [W1](1399-m35-windows-language-aac-acceptance.md) 收 1386 的 21 项宿主检查及 [1410](1410-web-lib-list-terminal.md) 718/718。上述均为冻结前实测，不改变 T-03、外仓或里程碑签收状态。
 
 ## 10. 待澄清事项
 
