@@ -125,3 +125,16 @@
 受支持的数值等标量可用 str 转为文本。非核心 `auto.<module>` 的具名原生导入
 沿现有整模块规则解析到 `crate::<module>`，模块和 Cargo 依赖由消费工程提供。
 以上规则限此 Web 模块生成器，不扩展 HIR 语言通道或其他方法的支持范围。
+
+### Web 后端应用内建解析、适配器与遮蔽（PLAN-1413）
+
+- `.to_str()` 与 `.str()` 同义，用于受支持标量转文本。
+- `File` / `file` 接收者仅在未遮蔽（非局部、非全局、非具名导入项）时降落为
+  宿主 `fs` 适配器（`read_text`、`write_text`、`create_dir`、`is_dir`、`size`）；
+  同名局部或导入仍保留原语义。
+- 2 参 `http.post(url, body)` 降落为 `auto_host_runtime::a2r_std::http::post_response`
+  （返回 `Response`，保留既有 3 参 `async fn post` 与 `fn post_sync`）。
+- `json.has_key` 经 `AdapterRule::BoolToIntIf` 与 `JsonValue.has_key` 引用证明收口；
+  `json.{type_of,stringify,get,get_at,len,keys}` 的字符串输入走对应 `*_str` 助手。
+- `guess_expr_type` 为 `fs`、`File`、`Env`、`str.uuid`、`json`、`http`、`Response`
+  调用提供对应返回类型，保持错元数拒收与实参单次求值。

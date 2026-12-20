@@ -141,3 +141,21 @@ a2r（Auto→Rust）转译产物的运行时标准库：让转译出的 Rust 代
   a2r-std 不反向依赖 auto-lang、不自行监听网络；executor 未安装 → facade 返回确定性
   诊断失败（非 HTTP 形态滥用不假成功）。契约见
   [stdlib/design/http-server-uploads.md](../stdlib/design/http-server-uploads.md)。
+
+## fs / env / json / http 宿主单源化子集（PLAN-1413）
+
+- **单源导出**：`crates/auto-host-runtime/src/a2r_std.rs` 直接重导出
+  `a2r_std::{fs,env,json,http}` 实现（移除局部重复 `copy_recursive` 与 `remove_dir`）。
+- **`fs` 可用面**：`canonical`、`parent`、`join`、`read_dir`、`metadata`、`mtime`、
+  `rename`、`copy_recursive`、`remove_dir`、`remove_dir_all`。
+  - `read_dir(path)` 返回**含点文件**的排序 JSON 数组字符串（空目录 `"[]"`，缺失/错误 `""`），
+    与跳过点文件的 `Vec<String>` 助手 `dir_names` 语义区分。
+  - `metadata(path)` 返回 `i64` 字节数（失败 `0`）；`mtime(path)` 返回 `i64` epoch 秒。
+  - `copy_recursive(src, dst)` 与 `remove_dir_all(path)` 均通过 `symlink_metadata`
+    拒绝符号链接（`copy_recursive` 顶层与子项均拒，`remove_dir_all` 拒绝符号链接目标）。
+- **`env`**：`local_data_dir()`（Unix 优先 `XDG_DATA_HOME`，回落 `$HOME/.local/share`；
+  Windows 优先 `LOCALAPPDATA`，回落 `APPDATA`）。
+- **`json`**：`type_of_str`、`get_frag_str`、`get_at_frag_str`、`keys_str`、`stringify`
+  （保留 `len_str`、`has_key`、`has_key_str`、`keys`）。
+- **`http`**：`post_json_reply`、`post_json`、`Response::{status,body}` 与宿主层
+  `post_response(url, body) -> Response`（既有 3 参 `post`/`post_sync` 不变）。
