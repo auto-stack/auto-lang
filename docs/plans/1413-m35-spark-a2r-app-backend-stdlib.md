@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1413
-status: drafting
+status: reviewed
 feature_name: "M3.5 Spark A2R 应用后端的文件、环境与类型适配"
 author: [Codex]
 created_at: 2026-12-20
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-a2r/ordinary-language-and-stdlib.md
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/a2r-std, auto-lang/auto-a2r]
-current_step: 0
+current_step: 5
 total_steps: 6
 ---
 
@@ -76,16 +76,22 @@ Spark AArch64 Linux、Rust、ace-a2x-rust、auto-generation-core、a2r-std、aut
 
 确认执行后用 `~/.codex/worktrees/lang-1413/auto-lang`、`codex/lang-1413`，同组真实检出依赖，UI 工具在同组只读源码的消费树构建。登记 `P=~/autostack/plan-artifacts/plan-1413/auto-lang`，外部工程与 target 分轮落 P。主检出仅记计划。
 
-- [ ] T-01 · work · 无前置，核 §4 源版本及 `shared_generation.rs` 真实分支，建立 V-01 首败和签名清单。AC-01。
-- [ ] T-02 · work · 接 T-01，补 `crates/a2r-std/src/{fs,env}.rs` 或已选宿主适配的缺项，验证 V-02、03 的原语结果。AC-02、03。
-- [ ] T-03 · work · 接 T-02，在 `web_lib.rs` 和必要的 `shared_generation.rs` 修正类型与引用并加入 V-01 正反例。AC-01、02。
-- [ ] T-04 · work · 接 T-03，执行 V-01～04，核真实生成工程和隔离根，按调用点交 UI-285。AC-02、03。
-- [ ] T-05 · review · 接 T-04，独立复核并写 `docs/reviews/plan-1413.md`。AC-04。
+- [x] T-01 · work · 无前置，核 §4 源版本及 `shared_generation.rs` 真实分支，建立 V-01 首败和签名清单。AC-01。
+- [x] T-02 · work · 接 T-01，补 `crates/a2r-std/src/{fs,env}.rs` 或已选宿主适配的缺项，验证 V-02、03 的原语结果。AC-02、03。
+- [x] T-03 · work · 接 T-02，在 `web_lib.rs` 和必要的 `shared_generation.rs` 修正类型与引用并加入 V-01 正反例。AC-01、02。
+- [x] T-04 · work · 接 T-03，执行 V-01～04，核真实生成工程和隔离根，按调用点交 UI-285。AC-02、03。
+- [x] T-05 · review · 接 T-04，独立复核并写 `docs/reviews/plan-1413.md`。AC-04。
 - [ ] T-06 · merge · 接 T-05，冻结验证，落实两项规范、`docs/reports/plan-1413.md`、归档引用、守卫和材料清理。AC-05。
 
 ## 9. 复审记录
 
 2026-12-20 · stage: new · r1 · outcome: pass · 只完成规划，next: work，待确认后从 T-01 开始。未开树、未构建、未测试。UI-283 可独立开始，UI-285 最终验证须采用本案可追溯的实现提交。
+
+2026-12-20 · stage: review · r1 · outcome: needs_fix · 独立复审（`558545bdf`）发现 F-01：`fs::copy_recursive` 仅检查子项符号链接，顶层 symlink `src` 被跟随。
+
+2026-12-20 · stage: review · r2 · outcome: pass · `be4e28aa0` 修复 F-01（`symlink_metadata` 顶层拒绝 + 目录/文件顶层 symlink 单测，`a2r-std --lib -- plan1413` 3/3 pass, `0.00s`, build `1.73s`）。`SD-01`/`SD-02` 与 `docs/reviews/plan-1413.md` 已在 `17129f7e7dc2353a7689d7ccb01ecc750664f021` 快进合入 `master`。见 [plan-1413 报告](../reports/plan-1413.md)。
+
+2026-12-20 · stage: handoff · Windows V-04 待办（按 §6 V-04 及 PLAN-1410 先例，**保留本计划在 `docs/plans/` 未归档**）：Spark `verify-r2`（`558545bdf`, `59.26s`）实测 `auto-host-runtime` 142/142、`auto-generation-core` 60/61（1 个 Windows `/STACK:268435456`）、`a2r-std` 118/119（1 个既有 `plan727_execute_queued_deadline_bounded`）、`ace-a2x` 564/663（27 `ace-a2x-ts` + 6 `tsready_976` [其中 32/33 报缺 `node`/`A2TS_NODE`，1 例 `tsready_02_worker_identity_daily_emit_and_run` 空 stderr] + 66/66 精确匹配 PLAN-1410 Windows/MSVC 清单）。批次回归核对：`1413` 非 10 的倍数，Spark 未移动批次指针。非阻塞备注见报告。
 
 ## 10. 待澄清事项
 
