@@ -342,6 +342,34 @@ Windows 历史实跑点 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f` 并非复核�
 
 **2026-12-20 · 排期核对**　[顺序 1 · Windows](../design/strategy/v06-m3-m35-execution.md#windows)。W4 现在先做 T-03 冻结和差额分派，纳入最新 UI、语言和 OS。四份正式分项和 H4 收齐后才能签。 S5b 由 OS-105 交分批差额，增量 08 的 271 键保留历史分配。 本次仅更新分工，未新增实测或签收。
 
+#### T-03 增量 09 · W1 r04 与 W2 r07 汇入（2026-12-20）
+
+专树从 `0f7dfb336c` 快进至 `17dfb1871f0c8c01dc70bd04340778cf7fd51466`。该版与 W1 r04 实测点 `5c9ce2ab25` 的非文档差异为 0，与 W2 r07 实测点 `00145dec1b` 只差 `a2r-std/src/{fs,env}.rs` 的测试代码。候选内 `Cargo.lock` 为 `5808a67e99459d7142c40ace3ca1022b62340841a8e63e108ccb2b872d611c40`，组表为 `2f9da79214a3ce067cbb3fb9e83559b7d4288b28cecb0d87813bddc824190eba`，与 W1 r04、W2 r07 记录一致。auto-lang 可取该版作冻结候选。外仓自 T-01 以来有变，未取得冻结输入：auto-ui 至 `fc1a162248`，109 个提交、1021 个非文档文件，含 `Cargo.lock`、编译器、方言和运行库；auto-os 至 `050f4388f3`，56 个提交、17 个非文档文件，含 `ace_host.rs`、`linux_pkg.rs` 和发布制备脚本；auto-man 至 `90e75da943`，仅文档。UI-278、OS-102 仍在 T-01。auto-os-distro 本机不存在，沿用 T-01 记录。**T-03 仍未冻结。**
+
+在专树运行 `python -I -B "$P/delta09/ingest.py" --controls`，exit 0，0.183126s。脚本先核 delta08 的 W1、W2、expected 三份摘要，再核两份分项表的摘要：W1 `actual-w1-r04.csv` 为 `7c03535d14f08c9a350dded954353ff42a38ac2b922aa090ce8da88fb1133c1e`，W2 `actual-w2-r07.csv` 为 `308ae167e969ccbe0de883ec8b1cc0b9e25b11fc8083ebfd4462e42173b7b46b`。两表键集与 delta08 的 47、45 键逐一相同，无缺、无多、无重复。W1 每行锁摘要均等于候选锁。另按 §9 原记录的完整摘要核对 11 份 `results.json` 均相符，并逐组读终态、子校验、未执行表和错误表。
+
+| 分线 | 通过 | 待验 | 说明 |
+|---|---:|---:|---|
+| W1 | 41 | 6 | 待验为 1386 交叉工具的 Linux 部分、1406 同版控制、1407 V1·V2 与 V3、1408 V-06、1409 手动回退 |
+| W2 | 42 | 3 | 见下两条更正 |
+| W3a | 0 | 59 | UI-278 未交 |
+| W3b | 0 | 120 | OS-102 未交 V-09 与 H4 |
+
+合计 271 键，83 通过、188 待验、0 受阻、0 失败。通过项的证据多数取自各自原版本，冻结后须按输入适用性重核。以上均为冻结前分项，不是签收。
+
+**W2 报告的两处更正。**
+
+1. **`gen1_corpus_sweep_ac_native_probes` 的首红没有有效重放。** `next-run4` 中 ace-aac-gen1 为 32/33，该项内部 10.97s 超原 10s 门。[W2 r07](1400-m35-windows-native-abi-acceptance.md) 记为“单线程隔离重放通过”。W4 核原件：`iso.ps1` 的过滤条件写成 `gen1::gen1_corpus_sweep_ac_native_probes --exact`，而该函数是 `tests/aac-gen1/tests/gen1.rs` 的顶层函数，无模块前缀。`iso-sweep.log` 为 `running 0 tests … 15 filtered out`，SHA-256 `b8b2c52154ec2b47490f66385f2a638cb024d0b0979c94cfdf99f66620c91d9d`。重放退出 0 但零执行，按 V-04 不计通过。W4 将依赖该组的 1395 `ace-aac-gen1` 和 1406-W2-native `原生 AAC、Hosted 与 Gen1 实链` 两键从通过降为待验，保留原表。交 W2 用正确过滤 `gen1_corpus_sweep_ac_native_probes --exact` 在实测提交重放并留回执，不改时限。W4 未自行重放：1400 专树有未提交的 `source_publication.rs` 改动，制备件属于该树，当时另有 cargo 在运行。
+2. **三个状态不在 §5.3 的五态内。** W2 原报“排除”一项、“范围核对”两项。W4 在合并表中把 1407 V4 的 B10 记为待验，等 Windows 不适用的批准依据；把 1408 V-06、1409 V-04 两键记为通过，因键的预期本身是范围与回退核对，证据前缀 `[原报…]` 保留原标签。原表未改。
+
+**仍未闭的首败。** [D-1400-08](KNOWN-DEBT-AND-RISKS.md) 是产品缺陷，ace-abi 454/454 只在临时短盘符根下成立，不关闭。[D-1400-09](KNOWN-DEBT-AND-RISKS.md) 的 `aac1068_t16` 首红单跑通过但原因未定，W4 未找到单跑的回执文件。两项均交 W2。按 §5.3，必验项带已知未闭失败不得改记未来债务后放行。
+
+副本反控 6/6 拒收：重复键、缺键、换键、旧锁 `4e042e32…`、通过无证据、五态之外的状态。
+
+材料在 `D:/autostack/plan-artifacts/plan-1401/auto-lang/r01/delta09/`：`ingest.py` SHA-256 `ad5790bc7051becd28a80554611ca10d9a2687ecd36faefa73e6e223d94576c9`，`ingest.json` `886b24beba31e69042f93e52ca357d642b8f3c17341596c4cdd4fce471ce9524`，`actual.csv` `a15dc8eae6a3dcb271626274e6aa3f9eb15f3ad17d02e620a7e901a1de61fd73`，`actual-w1.csv` `698412a69ed31e71cad2e82137cb7bbb7e660afcf595e1f7ce8d68438146fdd4`，`actual-w2.csv` `7271837ce894874712bd39a2d82c1e42111aa9b52b2bf53bfdf24fbe3b3bd591`。本轮只读核对，无产品构建、无窗口实测、无 Linux/WSL。
+
+**受阻项。** T-05 等 W2 重放 gen1 首红并处理 D-1400-08、09。T-06 等 UI-278 的 59 键、OS-102 的 120 键、V-09 与现场 H4，以及 auto-ui、auto-os 的冻结输入。T-07、T-08 依次后移。
+
 ### 2026-12-21 · stage: new · PLAN-1401 · revision: 4 · outcome: pass（仅分工修订） · next: work（T-03）
 
 用户确认两台主机、四种系统与架构组合。原计划 r3 文本 SHA-256 为 `18310264fbc1e09377a676659db565934dfd6db570df6f4ae295a4f8a32b5860`。本次仅修订计划，未新增验证通过项。此前排期和等待条件保留作历史，当前按 §§4、6～8 及 [分平台交接表](../design/strategy/v06-m3-m35-execution.md#handoff) 执行。
