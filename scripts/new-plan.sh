@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # new-plan.sh <slug> — 中央取号并创建 plan 文件骨架（v2 frontmatter，Plan 467 对齐 auto-plan 范式）
 #
-# 重要：必须在 master 主检出上运行（不要在 plan-NNN worktree 里取号），
-# 否则并发 worktree 会撞号（历史教训：336/337/338/342/351/355/359 重复）。
+# 仅 Windows 的 master 主检出取号。Spark 同步已分配的计划，不能用本机锁跨主机排重。
 # 取号成功后应立即 commit .next-id 与新 plan 骨架，再开分组平铺 worktree（Plan 529：git worktree add D:/autostack/.wt/lang-<NNN>/auto-lang -b plan-<NNN>-dev）。
 # 范式：/auto-plan:new 起草（status: drafting）→ work 执行 → review 复审 → merge 沉淀归档。
 # 骨架章节 §0–10 对应 auto-plan:new 的位置表；§5 的规范增量（SD-*）是 merge 落 Spec 的唯一依据（PLAN-1004）。
@@ -17,6 +16,12 @@ if [ $# -lt 1 ]; then
   exit 1
 fi
 SLUG="$1"
+
+if [[ $OSTYPE != msys && $OSTYPE != cygwin ]] ||
+   [[ ! -d "$ROOT/.git" || $(git -C "$ROOT" symbolic-ref -q HEAD) != refs/heads/master ]]; then
+  echo "error: 仅 Windows 的 master 主检出可创建 auto-lang 计划。请从 Windows 同步已分配的计划文件和编号。" >&2
+  exit 1
+fi
 
 if [ ! -f "$ID_FILE" ]; then
   echo "error: $ID_FILE not found" >&2
