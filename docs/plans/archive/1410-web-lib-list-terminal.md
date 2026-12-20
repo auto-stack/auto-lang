@@ -178,6 +178,16 @@ stage: new · r1 · outcome: pass · 用户针对 C05 生成失败已明确授�
 
 **2026-12-20 · 排期核对**　[顺序 0 · Spark](../../design/strategy/v06-m3-m35-execution.md#spark)。Windows 回传 718/718，原 66 项全过。Spark 核 2ff88c0ac、原树与接收提交，完成 T-05 归档清理。十号批次由 Windows 主检出核收据，不重复跑已验项。 本次仅更新分工，未新增实测或签收。
 
+### Spark 端守卫清理回执
+
+2026-12-20 · `cleaned` · Spark 端 pass（归档提交 `ff6ccc1ee1acb59e90528a770f9aeaffc0d7a92d`）。清理前核对分支祖先（`codex/lang-1410` @ `61bc49475e4e48b9fb243e4c81d6263fef5acdbf` 为 `HEAD` 祖先）、两专树干净、无持有项。三目标均经 `scripts/check-junctions.sh`、全深度 symlink 扫描（0 命中）、`findmnt -R`（0 子挂载）、`ps` 与 `/proc/*/cwd|fd` 占用核查（0 命中）。
+
+- `/home/zpm/.codex/worktrees/lang-1410/auto-lang`：64,407 文件 / 26,702,791,559 B，经 `git worktree remove` 移除（`1.7711s`）。
+- `/home/zpm/.codex/worktrees/lang-1410/auto-down`：1,376 文件 / 27,489,546 B，经 `git worktree remove` 移除（`0.0313s`）。
+- 本地分支 `codex/lang-1410` 先 `--unset-upstream` 再 `git branch -d` 删除（保留远端 `origin/codex/lang-1410` @ `48c40fb2b01e85f370b056de704ac70d54f26303` 作复审历史）；空组目录 `/home/zpm/.codex/worktrees/lang-1410` 已 `rmdir`。
+- `/home/zpm/autostack/plan-artifacts/plan-1410`：2,429 文件 / 2,799,421,869 B，已整目录移除（`0.382s`），复核与空组目录均不存在；`auto-lang` 与 `auto-down` 的 `git worktree list` 均无 `lang-1410`。
+- `policy.json` 中 `PLAN-1410` 登记已标记 `deleted`、无持有。Windows 本机 `D:/autostack/.wt/lang-1410`、`D:/autostack/plan-artifacts/plan-1410/auto-lang/r01` 清理及 `1410` 十号批次回归核查仍留 Windows 主检出承接。
+
 ## 10. 待澄清事项
 
 Spark 端 T-05 归档收尾已完成（见 §9）。Windows 本机 `lang-1410` 专树与材料守卫清理，以及 `1410` 十号批次回归核查，由 Windows 主检出按仓规承接。非语言消费问题交还各自责任仓。
