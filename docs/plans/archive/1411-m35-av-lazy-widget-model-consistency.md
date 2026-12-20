@@ -18,7 +18,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-修复受检 AV 组件在 `WidgetLazyMode::LazyStartup` 与 `WidgetLazyMode::SingleHandler` 差分桩化下，模型记录字段类型推导不一致的问题（`d_ext`、`files_view`），解除 `auto-explorer` [PLAN-008](../../../auto-explorer/docs/plans/008-m35-spark-file-manager.md) 的 AV `Tick` 阻断。
+修复受检 AV 组件在 `WidgetLazyMode::LazyStartup` 与 `WidgetLazyMode::SingleHandler` 差分桩化下，模型记录字段类型推导不一致的问题（`d_ext`、`files_view`），解除 `auto-explorer` [PLAN-008](../../../../auto-explorer/docs/plans/archive/008-m35-spark-file-manager.md) 的 AV `Tick` 阻断。
 
 ## 1. 目标
 
@@ -39,7 +39,7 @@ Rust、ACE Core / CST Projection / AV `WidgetProgram` & `WidgetCacheStore`、`ca
 
 ## 4. 需求分析与背景调查
 
-- **触发来源**：[auto-explorer PLAN-008](../../../auto-explorer/docs/plans/008-m35-spark-file-manager.md) 解锁 X11 实跑时，`Tick` 在 `crates/av/src/age_package/live_session.rs:1632` 报：
+- **触发来源**：[auto-explorer PLAN-008](../../../../auto-explorer/docs/plans/archive/008-m35-spark-file-manager.md) 解锁 X11 实跑时，`Tick` 在 `crates/av/src/age_package/live_session.rs:1632` 报：
   `Infra("checked widget result does not match its cell in d_p3_appm3_app___age_p_hidden_runtime_handler_0_1")`
   差异字段：`d_ext`（`cell=10` vs `result=17`）、`files_view`（`cell=10` vs `result=19`）。
 - **已验证根因**：
@@ -110,8 +110,8 @@ SD-01：无对外语言/规范契约变更（恢复 AV 受检组件内部 `LazyS
   - `cargo test --locked --offline -p ace-av --lib age_package`：**38/38 PASS**（`0.31s`）。
   - `cargo test --locked --offline -p ace-core --lib`：**168 PASS / 1 既有 FAIL**（`plan1043_tests::asm03_runtime_object_or_plain_in_is_not_a_ct_namespace`，硬编码 `TargetOs::Windows`）。
   - V-02（`auto-lang` 层收口）：独立 `rustc` 探针验证 `scan_package_lazy_hints` 在真实 `auto-explorer/src/front/app.at` 上识别 `files_view`（`assigned` + `view_iter`）、`d_ext`、`d_name` 等字段；未预处理原始源停在 `source.age.component-package-unresolved`（`official` 包由 `auto-ui` `ace_source_prep.rs` 展开），完整实窗 `Tick` 复验交 `auto-ui` 同步本修复后执行。
-- 2026-12-20 · stage: review · PLAN-1411 r1 · outcome: pass · [独立复审](../reviews/plan-1411.md) · AC-01～03 通过，无阻断。
-- 2026-12-20 · stage: merge · PLAN-1411 r1 · outcome: pass · `cargo t ace-syntax ace-spark-av` `gate_passed=True`（`ace-syntax` 180/180、`ace-spark-av` 4/4，`child_validation.valid=true`，`errors=[]`，`not_run=[]`，准备 `70.650s`，驱动 `50.887s`；`prepared.json` SHA-256 `261542837236108b3a0113b2d9522d4a3ecec304db207686dd92f5e23ba329e0`，`results.json` SHA-256 `8fb0f3073788c3765718dd6309ec06d8215a1e2bfb7961b16c060e63555d4b33`）。见[交付报告](../reports/plan-1411.md)。
+- 2026-12-20 · stage: review · PLAN-1411 r1 · outcome: pass · [独立复审](../../reviews/plan-1411.md) · AC-01～03 通过，无阻断。
+- 2026-12-20 · stage: merge · PLAN-1411 r1 · outcome: pass · `cargo t ace-syntax ace-spark-av` `gate_passed=True`（`ace-syntax` 180/180、`ace-spark-av` 4/4，`child_validation.valid=true`，`errors=[]`，`not_run=[]`，准备 `70.650s`，驱动 `50.887s`；`prepared.json` SHA-256 `261542837236108b3a0113b2d9522d4a3ecec304db207686dd92f5e23ba329e0`，`results.json` SHA-256 `8fb0f3073788c3765718dd6309ec06d8215a1e2bfb7961b16c060e63555d4b33`）。见[交付报告](../../reports/plan-1411.md)。
 
 ## 10. 待澄清事项
 

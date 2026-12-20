@@ -58,4 +58,4 @@ affects: [auto-lang/foreign-contract, auto-lang/av, auto-lang/a2x-worker, auto-l
 ## 5. 复审记录
 
 - 2026-12-20 · stage: new · PLAN-1412 r1 · outcome: executing
-- 2026-12-20 · stage: review/merge · commit `c1752a96827a3b0516f83657cec3bc3961f1be27` · outcome: PASS · report: [plan-1412.md](../reports/plan-1412.md) · review: [plan-1412.md](../reviews/plan-1412.md)
+- 2026-12-20 · stage: review/merge · commit `c1752a96827a3b0516f83657cec3bc3961f1be27` · outcome: PASS · report: [plan-1412.md](../../reports/plan-1412.md) · review: [plan-1412.md](../../reviews/plan-1412.md)
