@@ -16,6 +16,8 @@ total_steps: 5
 
 ## 0. 变更摘要
 
+**当前进度 4/5**。实现和规范已合入 `master`。Windows agent 从 `origin/master` 更新后，按 §9 完成 V-03 并推回验证结果。T-05 保持开放。
+
 受 TERM-029、UI-280 原样工程编译失败触发。只修语言仓 Rust 生成，独立取号，不代产品或 S5b 签收。
 
 ## 1. 目标
@@ -60,6 +62,72 @@ AC-01 work · V-01 列表值读写、标量转换与参数正确，原非列表�
 
 ## 9. 复审记录
 
+### 2026-12-20 · Windows 验证与 Git 回传
+
+用户已授权分两步交付。Spark 先将实现和 SD-01 合入 `master` 并推送。Windows agent 从 `origin/master` 接手 T-05，完成原生 V-03 后通过 Git 回传。r1 的验收范围不变，AC-04 仍待签。以下安排取代早先等待授权和暂停推送的记录。
+
+1. 在 Windows 已切到 `master` 的干净主检出执行 `git fetch origin master`，确认 `git merge-base --is-ancestor 61bc49475e4e48b9fb243e4c81d6263fef5acdbf origin/master` 成功，再用 `git merge --ff-only origin/master` 更新 `master`。若主线已前进，核对新增差异并记录实测提交。旧远端 `codex/lang-1410` 仅保留复审历史，不从它取件。
+2. 查 `git worktree list`，按仓规在同版 1410 专树操作，核同组 `auto-down@48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9`。准备原生 Win64 MSVC、Windows SDK、Python、Node 和 tsc，检查构建占用。在本机登记独立材料目录，清除外置 `CARGO_TARGET_DIR`。在专树用 PowerShell 运行下列命令，每次重放使用新目录。
+
+```powershell
+$P = "D:/autostack/plan-artifacts/plan-1410/auto-lang/win-$(Get-Date -Format yyyyMMdd-HHmmss)"
+New-Item -ItemType Directory -Path $P -ErrorAction Stop | Out-Null
+$env:RUST_MIN_STACK = '67108864'
+$env:NEXTEST_TEST_THREADS = '4'
+cargo build --locked -p auto-lang --bin auto-case -p ace-a2x-worker --bin a2x-worker
+if ($LASTEXITCODE -ne 0) { throw '工具构建失败' }
+cargo t ace-a2x --prepare-only --debug-tools --out "$P/prep"
+if ($LASTEXITCODE -ne 0) { throw '固定组制备失败' }
+cargo t ace-a2x --run-prepared "$P/prep/prepared.json" --out "$P/verify"
+if ($LASTEXITCODE -ne 0) { throw '固定组未通过，请保留首次失败记录' }
+```
+
+3. 核对 `results.json`、子进程和逐项终态，确认下列 66 项实跑并通过完整断言，包括混合用例的后续步骤。保留平台原条件，Windows 不跑 Linux/WSL 用例。按实际发现数对账，条件排除单列。若有失败，保留首败，必要修复在专树复审后重跑，仍未通过则保持 T-05 开放。
+4. Windows agent 在主检出本节记录实测提交、依赖、工具版本、命令、耗时、退出码、分母和 66 项结果、排除与重放、两份 JSON 的 SHA256。按仓规合入必要修复，提交验证摘要，经 `git push origin master` 回传并核对远端。原始材料留在对应机器。最终签收时核对两端提交、归档和各自的守卫清理，按 1410 批次条件单独核 Windows 主检出的 `cargo t all`。Spark 在回传前冻结专树和材料，不并行改本案或移动批次指针。
+
+<details>
+<summary>Windows 逐项核对清单（66 项，固定组仍需完整运行）</summary>
+
+1 项为 `ace-a2x-rust::a2r_l1_stdlib_and_c_provider_1245$a2r_platform_rt_157_ops_compile_and_execute_via_rustc`。其余 65 项全名为 `ace-a2x-worker::conformance$模块::用例`。按全名升序、UTF-8、每行以 LF 结束的 SHA256 为 `2f4f6260920dfee0229d7fc7ecdad21ab1a6259875ac78374aa90ef3eaed7d22`。
+
+| 模块 | 数量 | 用例 |
+|---|---:|---|
+| `a2c_coll` | 15 | `a2c_coll_branch_exit_frees` `a2c_coll_budget_trap` `a2c_coll_decl_dependency_invalidation` `a2c_coll_exit_cleanup_matrix` `a2c_coll_fault_matrix_every_allocation` `a2c_coll_fault_resource_and_ledger_balance` `a2c_coll_helper_probe_same_runtime` `a2c_coll_list_index_trap` `a2c_coll_loop_poll_cancel` `a2c_coll_required_values` `a2c_coll_true_ranged_increment` `a2c_coll_variant_arm_negative_controls` `a2c_coll_view_surface_negative_controls` `audit1036_loop_03_c_continue_backedge_polls` `audit1036_loop_03_c_owned_cleanup` |
+| `a2c_coll_restore` | 1 | `coll_restore_pure_p0_then_next_edit_then_restore_again` |
+| `a2c_restore` | 1 | `c_restore_pure_p0_then_edit_then_restore_again` |
+| `a2c_rt` | 7 | `a2c_rt_cleanup_counterexample_events` `a2c_rt_fault_alloc_resource` `a2c_rt_modes_matrix` `a2c_rt_receiver_once_before_args` `a2c_rt_required_four` `a2c_rt_text_char_surface` `a2c_rt_warm_fragment_edit_and_identity` |
+| `a2c_rt_method_warm` | 4 | `a2c_rt_free_fn_in_type_source_warm_edit` `a2c_rt_method_decl_change_and_owner_rejections` `a2c_rt_static_method_body_warm_edit` `a2c_rt_view_method_body_warm_edit_phases` |
+| `a2c_rt_resource` | 2 | `a2c_rt_deep_clone_fault_matrix_in_process` `a2c_rt_exit_paths_ledger_balanced` |
+| `a2c_rt_restore` | 1 | `rt_restore_pure_p0_then_method_edit_then_restore_again` |
+| `a2c_scalar_semantics` | 2 | `c_full_corpus_true_chain` `c_smoke_b01` |
+| `a2x_decl_env_929` | 1 | `decl_env_first_edit_after_restore_zero_whole_parse` |
+| `aggregates_semantics` | 2 | `aggregates_965_control_effects_c` `aggregates_c_true_chain` |
+| `audit1033_axtx` | 3 | `audit1033_axtx_01_c_coll` `audit1033_axtx_01_c_rt` `audit1033_axtx_01_c_scalar` |
+| `cert_execution_941` | 1 | `c_real_actual_and_reference_raw_terminals` |
+| `choose_instances_935` | 3 | `a2x_choose_original_value_42` `a2x_choose_swapped_value_0` `a2x_multi_param_instances_value_42` |
+| `const_instances_963` | 3 | `a2x_const_value_three_value_63` `a2x_const_value_two_value_42` `a2x_two_values_value_105` |
+| `default_args_963` | 3 | `a2x_default_argument_explicit_override_value_70` `a2x_default_argument_named_hole_value_42` `a2x_default_argument_omitted_value_42` |
+| `dynamic_964` | 1 | `a2x_fstring_value_42` |
+| `generic_records_963` | 7 | `a2x_bounded_wrapper_value_5` `a2x_generic_record_body_change_value_301` `a2x_generic_record_two_instances_value_300` `a2x_generic_record_value_300` `a2x_spec_default_body_value_7` `a2x_spec_explicit_impl_value_37` `a2x_spec_override_value_9` |
+| `numeric_semantics` | 1 | `numeric_c_true_chain` |
+| `plan1116_t01_pilots` | 1 | `t03_probe_use_rs_foreign_real` |
+| `plan981_gfx_a2c_cl` | 6 | `p981_gfx_a2c_cl_f32_value_channel_locals_params_returns` `p981_gfx_a2c_cl_host_fault_folds_into_a_typed_trap` `p981_gfx_a2c_cl_image2d_owned_str_out_reaches_the_caller` `p981_gfx_a2c_cl_image2d_str_wrapper_trap_folds_zero_effect` `p981_gfx_a2c_cl_mutant_host_value_flips_the_result` `p981_gfx_a2c_cl_sweep_and_segment_run_through_the_real_host_abi` |
+
+</details>
+
+### Spark 主线合入复核
+
+2026-12-20 · stage: merge · r1 · 实现与规范已合入，V-03 仍待 Windows。专树变基前后干净，链接检查无命中。以原基线 `6be645532` 限定本案五项，变基到 `cd37f0a9a`，再快进 `master` 至 `61bc49475e4e48b9fb243e4c81d6263fef5acdbf`。`git range-diff` 五项等价，依次为 `a8c60aa60→280fe8a62`、`d57a491e1→8025724aa`、`832185d2c→862546472`、`945b78f5e→eb8851f2d`、`48c40fb2b→61bc49475`。合入后核对 `crates/a2x-rust` 与独立复审版 `feeaa232c` 相同，[SD-01](../specs/auto-a2r/ordinary-language-and-stdlib.md) 与 `48c40fb2b` 相同。`git diff --check` 通过。
+
+主线更新了前端、锁文件及 worker 的 ARM64 FFI 分支。在已登记的 `plan-1410/auto-lang/master1410-61bc49475e` 目录记录新一轮结果。Cargo.lock SHA256 为 `5808a67e99459d7142c40ace3ca1022b62340841a8e63e108ccb2b872d611c40`。沿用下方 Spark 环境、原生工具与测试命令，核过全机占用，未外置 Cargo target。
+
+- 选择 0.096s，工具构建 35.824s。V-01 全命令 44.527s，实跑 0.06s，11/11 过，过滤 7，均退出 0。编译仍有未改文件的既有告警，`web_lib.rs` 无告警。
+- V-03 完整 `ace-a2x` 制备 104.256s，退出 0。验证 79.823s，组内含发现与清理 78.515s，nextest 68.451s。发现退出 0，执行 100，驱动 1，`child_validation.valid=true`，`gate_passed=false`。发现 681，原忽略 15 及性能排除 3，实跑 663，597 过、66 失败，未跑 0。与上次逐名比对，选择与终态均一致，11 个 web_lib 全过。
+- 63 项直接报告 cl.exe 依赖，另以同树 `a2x-worker` 重放 identity，C 目标报 MSVC 需要 Windows（退出 2），Rust 对照通过（退出 0）。余下两项分别停在 DLL 导入库和命名管道断言。保留全部首败和后续未达断言。
+- 本轮 `prep/prepared.json` SHA256 为 `8b07afa62f6486c8786908d9bf2cc2901746181a3325643016d7e752fbcb41f0`，`verify/results.json` SHA256 为 `136ec56299059417179f1534141bb7be8376daa65dc8629977101a88ed018805`。
+
+### 此前的复审与执行记录
+
 2026-12-20 · stage: merge · blocked · [收尾复核](../reviews/plan-1410.md) 1dfb36478。独立复审人核对 681 = 663 实跑 + 15 原忽略 + 3 性能排除，12 个 native_unselected 包含在 15 内。剩余 66 个实际失败点均需 Windows 或 MSVC，混合用例未到达部分未经验证。prepared 与结果哈希再次一致。aefc389a1 相对本次复审后主线只有文档变更。专树 48c40fb2b 与审核版剔除 docs 后零差异，T-05 未完成。
 
 - 续验使用含 48c40fb2b 全部实现的同源 Windows 专树、MSVC、原生 DLL 和命名管道环境，按本平台重新制备 `cargo t ace-a2x --prepare-only --debug-tools --out <本案目录>/win-prep`，再用 `cargo t ace-a2x --run-prepared <本案目录>/win-prep/prepared.json --out <本案目录>/win-verify`，核总分母与 66 项的实际执行和完整断言。不得复用 Linux 二进制或删除原始失败。合入前复核新主线和锁、固定组及批量触发。
@@ -92,4 +160,4 @@ stage: new · r1 · outcome: pass · 用户针对 C05 生成失败已明确授�
 
 ## 10. 待澄清事项
 
-待核 AC-04 的 Windows 交接裁定或同版 Windows 固定组通过。非语言消费问题交还各自责任仓。
+分平台交付已获授权。Windows agent 负责回传同源固定组结果，两端核对后完成 AC-04 和 T-05。非语言消费问题交还各自责任仓。
