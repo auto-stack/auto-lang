@@ -2377,8 +2377,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             expr(field: "value")
         }
         // PLAN-960（T-02）：公共项统一前缀 `pub fn/type/const/use`——
-        // public-body 各备选首 token 互异（fn/type/const/use），recover
-        // 规则在自身关键字命中前干净失败，不产生前缀误恢复。
+        // public-body 的 spec 前缀在复合 aac 中由下方的有序分支消歧。
         public-item(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, auto-packages, auto]) {
             r-pub(field: "pub") {}
             public-body(field: "body")
@@ -2387,15 +2386,17 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { fn-item(field: "function") }
             alt { type-item(field: "type") }
             alt(profiles: [auto, auto-packages]) { enum-item(field: "type") }
-            alt(profiles: [auto, auto-packages]) { spec-item(field: "spec") }
+            // auto-packages 不含 fn-require-p，保留其既有字段与选择顺序。
+            alt(profiles: [auto-packages]) { spec-item(field: "spec") }
             alt(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, age-package, auto-packages]) { const-item(field: "const") }
             alt(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, age-package]) { use-tail-p(field: "use") }
             alt(profiles: [auto-packages]) { auto-use-tail-p(field: "use") }
             // PLAN-980 P3：pub style（age-package 公共面；首 token style 与 fn/type/const/use 互异）。
             alt(profiles: [age-package]) { style-item(field: "style") }
-            // PLAN-1043（T-02）：公共必需实现声明（无块；首 token `spec` 与
-            // fn/type/const/use 备选互异——public-body 首 token 纪律保持）。
-            alt(profiles: [packages-ct, packages-aggregates-ct, packages-aggregates-ct]) { fn-require-p(field: "require") }
+            // aac 同时继承 packages-ct 和 auto。先试无恢复的 `spec fn`，
+            // 再让命名 spec 处理标识符和错误恢复，否则会吞掉 fn。
+            alt(profiles: [packages-ct, packages-aggregates-ct]) { fn-require-p(field: "require") }
+            alt(profiles: [auto]) { spec-item(field: "spec") }
         }
         // PLAN-1043（T-02）：`pub spec fn name(params) Ret` —— 公共 bodyless
         // 需求标记：本模块公共 API 的一个操作声明，body 由所选 provider 实现

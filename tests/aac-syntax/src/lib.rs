@@ -35,11 +35,11 @@ mod native;
 #[cfg(windows)]
 pub use native::observe_hir_publication;
 pub use native::observe_project_inventory;
-#[cfg(all(windows, feature = "aac-foreign-semantics"))]
-pub use native::run_semantic_foreign_case;
 pub use native::{hir_schema_source, run_global_hir_admission};
 #[cfg(all(windows, feature = "aac-ct-bootstrap"))]
 pub use native::{prepare_ct_bootstrap, run_ct_bootstrap_case};
+#[cfg(all(windows, feature = "aac-foreign-semantics"))]
+pub use native::{run_foreign_type_case, run_semantic_foreign_case};
 
 #[cfg(all(windows, feature = "aac-ct-bootstrap"))]
 pub use native::run_instance_ct_case;

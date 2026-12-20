@@ -3,6 +3,7 @@ use std::io::{self, Write};
 use ace_aac_syntax_conformance::SYNTAX_PROFILES;
 
 const GRAMMAR: &str = include_str!("../../../../grammars/auto-source.at");
+const FILE_MODE: &str = include_str!("../../../../grammars/overlays/auto-file-mode.at");
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let stdout = io::stdout();
@@ -14,8 +15,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
          // The conformance suite compares these bytes with the shared grammar compiler."
     )?;
     for profile in SYNTAX_PROFILES {
-        let program = ace_syntax_grammar::compile_profile(GRAMMAR, profile)
-            .map_err(|err| format!("compile grammar profile {profile}: {err:?}"))?;
+        let program = match profile {
+            "auto" | "aac" => {
+                ace_syntax_grammar::compile_profile_overlay(GRAMMAR, Some(profile), &[FILE_MODE])
+            }
+            _ => ace_syntax_grammar::compile_profile(GRAMMAR, profile),
+        }
+        .map_err(|err| format!("compile grammar profile {profile}: {err:?}"))?;
         let name = profile.replace('-', "_");
         writeln!(
             out,

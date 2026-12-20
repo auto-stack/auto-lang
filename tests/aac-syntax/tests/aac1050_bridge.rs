@@ -92,8 +92,22 @@ fn auto_text_abc_runs_through_bridge_av() {
         .expect("Auto text ABC through the shared builder");
 
     let client = Client::new(&bridge_exe()).unwrap();
-    let request = bridge_request(Mode::CompileTime, "auto.mir.av-owned/1", 62);
-    let (response, _) = client.run(&request, &bytes).unwrap();
+    let mut request = bridge_request(Mode::CompileTime, "auto.mir.av-owned/1", 62);
+    let (denied, payload) = client.run(&request, &bytes).unwrap();
+    let Outcome::Failure { error } = denied.outcome else {
+        panic!(
+            "text ABC without a grant was admitted: {:?}",
+            denied.outcome
+        );
+    };
+    assert_eq!(error.kind, ace_aac_bridge::FailureKind::Admission);
+    assert_eq!(error.code, "bridge.capability");
+    assert!(payload.is_empty());
+
+    request
+        .capabilities
+        .push(ace_av_core::contract::TEXT_RUNTIME_CAPABILITY.into());
+    let (response, payload) = client.run(&request, &bytes).unwrap();
     let Outcome::Value {
         value: Value::I32(3),
         ..
@@ -101,4 +115,5 @@ fn auto_text_abc_runs_through_bridge_av() {
     else {
         panic!("bridge AV text leg wrong outcome: {:?}", response.outcome);
     };
+    assert!(payload.is_empty());
 }

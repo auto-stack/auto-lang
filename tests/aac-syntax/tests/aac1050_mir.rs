@@ -1741,9 +1741,18 @@ fn aac1068_t17_fresh_text_literals_fill_owned_list_elements_in_av() {
         ExecOutcome::Success { value: Value::I32(42), .. }
     ));
 
-    let borrowed = b"fn bad(borrowed str) int {\n    var pieces = List<Str>.new()\n    pieces.push(borrowed)\n    return pieces.len()\n}\nfn main() int { return bad(\"x\") }";
-    let refusal = run(borrowed).expect_err("a borrowed variable is not a fresh literal");
-    assert!(refusal.contains("ERROR type.unresolved "), "{refusal}");
+    let borrowed = "fn bad(borrowed str) int {\n    var pieces = List<Str>.new()\n    pieces.push(borrowed)\n    return pieces.len()\n}\nfn main() int { return bad(\"x\") }";
+    let call = "pieces.push(borrowed)";
+    let start = borrowed.find(call).unwrap();
+    let end = start + call.len();
+    let (report, abc) =
+        ace_aac_syntax_conformance::run_base_mir_control(borrowed.as_bytes(), "mir")
+            .expect("check the borrowed argument");
+    assert!(abc.is_none(), "a borrowed variable is not a fresh literal");
+    assert_eq!(
+        report,
+        format!("ERROR source.type-mismatch 0 {start}..{end} resolve expected list element to match the List element lane\n")
+    );
 }
 
 #[test]

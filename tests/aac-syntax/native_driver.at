@@ -5,6 +5,10 @@ use app.paged_file.paged_read_file
 use app.source_catalog.catalog_directory
 use app.source_position.position_report
 use app.syntax_frontend.str_to_bytes
+use app.syntax_program.decode_program
+use app.syntax_program.pg_err
+use app.syntax_program.pg_ok
+use app.syntax_program.revision_byte
 use app.syntax_smoke.bucket_count_case
 use app.syntax_smoke.byte_len_case
 use app.syntax_smoke.decode_case
@@ -25,6 +29,7 @@ use app.syntax_smoke.project_case
 use app.syntax_smoke.parse_byte_case
 use app.syntax_smoke.raw_case
 use app.syntax_smoke.scan_case
+use std.conv.from_int
 use std.conv.to_int
 use std.env.get
 use std.file.read_bytes
@@ -106,6 +111,17 @@ fn observe_byte_source(case_name Str, profile Str, path Str) Str {
     let bytes = read_bytes(path)
     is bytes {
         Some(src) -> {
+            if (case_name == "decode-revision") {
+                let pg = decode_program(src)
+                if (!pg_ok(pg)) { return "REFUSED " + from_int(pg_err(pg)) }
+                var report = "REV"
+                var i = 0
+                for (i < 8) {
+                    report = report + " " + from_int(revision_byte(pg, i))
+                    i = i + 1
+                }
+                return report
+            }
             let src_paged = paged_from_flat(src)
             if (case_name == "parse-source-depth") {
                 return parse_byte_case(profile, src_paged, 12, 67108864)
@@ -128,7 +144,7 @@ fn main() int {
         let report = catalog_directory(profile, get("AAC1046_PACKAGE"), get("AAC1046_PROJECT"), read_text(input))
         return write_text(get("AAC1046_OUTPUT"), report)
     }
-    if (case_name == "parse-source" || case_name == "parse-source-depth" || case_name == "parse-source-work") {
+    if (case_name == "decode-revision" || case_name == "parse-source" || case_name == "parse-source-depth" || case_name == "parse-source-work") {
         let report = observe_byte_source(case_name, profile, input)
         return write_text(get("AAC1046_OUTPUT"), report)
     }

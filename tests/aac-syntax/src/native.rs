@@ -593,6 +593,25 @@ pub fn run_semantic_foreign_case(
     metadata: &[u8],
     authority: &str,
 ) -> Result<String, String> {
+    run_foreign_source(source, metadata, authority, Some("verify"))
+}
+
+#[cfg(all(windows, feature = "aac-foreign-semantics"))]
+pub fn run_foreign_type_case(
+    source: &str,
+    metadata: &[u8],
+    authority: &str,
+) -> Result<String, String> {
+    run_foreign_source(source, metadata, authority, None)
+}
+
+#[cfg(all(windows, feature = "aac-foreign-semantics"))]
+fn run_foreign_source(
+    source: &str,
+    metadata: &[u8],
+    authority: &str,
+    hir_mode: Option<&str>,
+) -> Result<String, String> {
     let exe = prepared_semantic()?;
     with_fixture("semantic-foreign", |root| {
         let input = root.join("input.at");
@@ -600,7 +619,7 @@ pub fn run_semantic_foreign_case(
         let page = root.join("source-declarations.json");
         std::fs::write(&input, source).map_err(|err| format!("write foreign input: {err}"))?;
         std::fs::write(&page, metadata).map_err(|err| format!("write foreign page: {err}"))?;
-        let mut cmd = semantic_command(exe, root, &input, &output, None, true, Some("verify"));
+        let mut cmd = semantic_command(exe, root, &input, &output, None, true, hir_mode);
         cmd.env("AAC1047_FOREIGN_PATH", page)
             .env("AAC1047_FOREIGN_AUTHORITY", authority);
         execute_report(cmd, &output, "semantic-foreign")

@@ -29,7 +29,7 @@ use app.paged.paged_get
 use app.paged.paged_len
 use std.bytes.decode_utf8
 fn h_schema() int { return 0 }
-fn h_rev() int { return 1 }
+fn h_rev_off() int { return 1 }
 fn h_n_tokens() int { return 2 }
 fn h_n_rules() int { return 3 }
 fn h_n_pratt() int { return 4 }
@@ -167,16 +167,6 @@ fn rd_u8(b List<int>, pos int) int {
 
 fn rd_u32(b List<int>, pos int) int {
     return b.get(pos) + b.get(pos + 1) * 256 + b.get(pos + 2) * 65536 + b.get(pos + 3) * 16777216
-}
-
-fn rd_u64lo(b List<int>, pos int) int {
-    // Low 32 bits; revisions fit in i32 in practice (grammar revision is
-    // small). High word is checked tfo be zero for honesty.
-    return rd_u32(b, pos)
-}
-
-fn rd_u64hi_zero(b List<int>, pos int) bool {
-    return b.get(pos + 4) == 0 && b.get(pos + 5) == 0 && b.get(pos + 6) == 0 && b.get(pos + 7) == 0
 }
 
 /// Count admission (PLAN-1029 ADM-01): count×min_item must fit in the
@@ -575,11 +565,14 @@ fn dec_head(b List<int>, pos List<int>, pool List<int>, pg List<int>, err List<i
         err.set(0, e_truncated())
         return false
     }
-    if (!rd_u64hi_zero(b, pos.get(0))) {
-        err.set(0, e_version())
-        return false
+    // An overlay revision is an opaque u64 digest. Keep all eight wire
+    // bytes in the pool, without narrowing either half to a signed int.
+    pg.set(1, pool.len())
+    var i = 0
+    for (i < 8) {
+        pool.push(b.get(pos.get(0) + i))
+        i = i + 1
     }
-    pg.set(1, rd_u64lo(b, pos.get(0)))
     pos.set(0, pos.get(0) + 8)
     return true
 }
@@ -1194,7 +1187,7 @@ fn opt_tok(b List<int>, pos List<int>) int {
 
 /// Lay the decoded regions into the final flat arena with the fixed header.
 fn assemble(pg List<int>, pool List<int>, cstab List<int>, scan List<int>, toks List<int>, rules List<int>, alts List<int>, steps List<int>, ops List<int>, pratt List<int>, fields List<int>, ctxs List<int>, expects List<int>, stmt_end List<int>, sepL List<int>, sync List<int>, outline List<int>) int {
-    // pg currently: [schema, rev, name_off, name_len, n_tokens, n_rules,
+    // pg currently: [schema, rev_off, name_off, name_len, n_tokens, n_rules,
     // n_pratt, n_modes, n_scan, n_fields, n_ctx, n_expects, start, sig,
     // n_stmt_end, n_sep, n_sync, has_outline] (18 slots) — normalize into
     // the canonical header order with placeholders for region offsets.
@@ -1205,7 +1198,7 @@ fn assemble(pg List<int>, pool List<int>, cstab List<int>, scan List<int>, toks 
         i = i + 1
     }
     out.set(h_schema(), pg.get(0))
-    out.set(h_rev(), pg.get(1))
+    out.set(h_rev_off(), pg.get(1))
     out.set(h_name_off(), pg.get(2))
     out.set(h_name_len(), pg.get(3))
     out.set(h_n_tokens(), pg.get(4))
@@ -1325,6 +1318,12 @@ pub fn newline_significant(pg List<int>) bool {
 /// Pool byte at absolute offset.
 pub fn pool_byte(pg List<int>, off int) int {
     return pg.get(pg.get(32) + off)
+}
+
+/// Little-endian revision byte of a decoded grammar.
+pub fn revision_byte(pg List<int>, index int) int {
+    if (!pg_ok(pg) || index < 0 || index >= 8) { return -1 }
+    return pool_byte(pg, pg.get(h_rev_off()) + index)
 }
 
 /// Pool bytes [off, off+len) vs a literal ASCII string's bytes.

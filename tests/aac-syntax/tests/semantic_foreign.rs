@@ -1,6 +1,6 @@
 #![cfg(windows)]
 
-use ace_aac_syntax_conformance::run_semantic_foreign_case;
+use ace_aac_syntax_conformance::{run_foreign_type_case, run_semantic_foreign_case};
 use std::{fs, path::PathBuf};
 
 const RICH_BOOL: &str = "use.rs f0_rich\nfn main() bool { return rich_is_longer(\"hello\", 4) }";
@@ -18,17 +18,52 @@ fn prepared_page(fixture: &str) -> (Vec<u8>, String) {
     (page, authority.trim().to_owned())
 }
 
+fn check_admission(source: &str, page: &[u8], authority: &str, calls: &[&str]) {
+    // The source facts retain one deferred declaration per import. With the
+    // same authorized page the whole-module verifier can resolve those calls.
+    let facts = run_foreign_type_case(source, page, authority).expect("foreign type facts");
+    assert!(facts.starts_with("aac.type-report/1\n"), "{facts}");
+    assert!(!facts.contains("hir("), "{facts}");
+    let pending = facts.lines().filter(|line| line.starts_with("PENDING 4 "));
+    let imports = source.lines().filter(|line| line.starts_with("use."));
+    assert_eq!(pending.count(), imports.count(), "{facts}");
+
+    let hir = run_semantic_foreign_case(source, page, authority).expect("checked foreign HIR");
+    assert!(hir.starts_with("hir(schema: "), "{hir}");
+    assert!(hir.contains("name: \"main\"; body:"), "{hir}");
+    assert!(!hir.contains("PENDING "), "{hir}");
+
+    // These fixtures admit every provider in page order. An fd indexes its
+    // signature (result, arity, parameter lanes), not its declaration number.
+    let entries: Vec<serde_json::Value> = serde_json::from_slice(page).unwrap();
+    let mut offset = 0;
+    let mut expected = Vec::new();
+    for entry in entries {
+        if calls.contains(&entry["name"].as_str().unwrap()) {
+            expected.push(offset);
+        }
+        offset += 2 + entry["function"]["resource"]["params"]
+            .as_array()
+            .unwrap()
+            .len();
+    }
+    assert_eq!(expected.len(), calls.len(), "missing fixture for {calls:?}");
+    let mut actual: Vec<usize> = hir
+        .lines()
+        .filter_map(|line| line.split_once("callee: \"fd"))
+        .map(|(_, tail)| tail.split_once('"').unwrap().0.parse().unwrap())
+        .collect();
+    actual.sort_unstable();
+    assert_eq!(actual, expected, "{calls:?}: {hir}");
+}
+
 #[test]
 fn checks_source_calls_before_whole_hir_admission() {
     let (page, authority) = prepared_page("");
     let run =
         |source: &str| run_semantic_foreign_case(source, &page, &authority).expect("Auto frontend");
-    for source in [RICH_BOOL, RICH_FALLIBLE] {
-        let report = run(source);
-        assert!(report.starts_with("aac.type-report/1\n"), "{report}");
-        assert!(report.contains("PENDING 4 "), "{report}");
-        assert!(!report.contains("hir("), "{report}");
-    }
+    check_admission(RICH_BOOL, &page, &authority, &["rich_is_longer"]);
+    check_admission(RICH_FALLIBLE, &page, &authority, &["rich_find"]);
     let wrong_arg = RICH_BOOL.replace(", 4)", ", true)");
     let start = wrong_arg.find("true").unwrap();
     assert_eq!(
@@ -78,12 +113,17 @@ fn checks_c_provider_handle_credentials_and_callback_targets() {
         "fn adjust(ctx int, item int) int { return ctx + item }\n",
         "fn main() int { return f0c_apply(adjust, 1, 2, 3) }\n",
     );
-    for source in [handle_flow, callback] {
-        let report = run(source);
-        assert!(report.starts_with("aac.type-report/1\n"), "{report}");
-        assert!(report.contains("PENDING 4 "), "{report}");
-        assert!(!report.contains("hir("), "{report}");
-    }
+    check_admission(
+        handle_flow,
+        &page,
+        &authority,
+        &[
+            "f0c_counter_create",
+            "f0c_counter_get",
+            "f0c_counter_destroy",
+        ],
+    );
+    check_admission(callback, &page, &authority, &["f0c_apply"]);
 
     let unissued = handle_flow.replace("f0c_counter_create(7)", "7");
     let site = unissued.find("get(h)").unwrap() + "get(".len();
@@ -126,9 +166,7 @@ fn compares_c_record_name_field_order_and_lane_types() {
         "    let p f0c_point = f0c_point(3, 4)\n",
         "    return f0c_point_sum(p)\n}",
     );
-    let accepted = run(source);
-    assert!(accepted.starts_with("aac.type-report/1\n"), "{accepted}");
-    assert!(accepted.contains("PENDING 4 "), "{accepted}");
+    check_admission(source, &page, &authority, &["f0c_point_sum"]);
     for candidate in [
         source.replace("x int; y int", "y int; x int"),
         source.replace("x int; y int", "x bool; y int"),
@@ -158,8 +196,12 @@ fn keeps_credentials_distinct_between_admitted_c_providers() {
     );
     let run =
         |source: &str| run_semantic_foreign_case(source, &page, &authority).expect("Auto frontend");
-    let accepted = run(source);
-    assert!(accepted.starts_with("aac.type-report/1\n"), "{accepted}");
+    check_admission(
+        source,
+        &page,
+        &authority,
+        &["alternative_counter_create", "alternative_counter_get"],
+    );
     let foreign = source.replace("alternative_counter_create(", "f0c_counter_create(");
     let site = foreign.find("get(h)").unwrap() + "get(".len();
     assert_eq!(

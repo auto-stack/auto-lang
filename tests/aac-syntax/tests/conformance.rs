@@ -11,17 +11,34 @@ fn obs(case: &str, profile: &str, source: &str) -> String {
     run_native_case(case, profile, source, None).expect("prepared AAC native run")
 }
 
+// Use the production Auto front door independently of the data generator.
+// The composite AAC profile has no SourceProfile variant of its own.
+fn reference_grammar(name: &str) -> ace_syntax_runtime::program::GrammarProgram {
+    use ace_core::source::{cst::profile_grammar, SourceProfile};
+    let base = include_str!("../../../grammars/auto-source.at");
+    match name {
+        "auto" => profile_grammar(SourceProfile::Auto)
+            .expect("production Auto grammar")
+            .program()
+            .clone(),
+        "aac" => ace_syntax_grammar::compile_profile_overlay(
+            base,
+            Some(name),
+            &[include_str!("../../../grammars/overlays/auto-file-mode.at")],
+        )
+        .expect("composite AAC grammar"),
+        _ => ace_syntax_grammar::compile_profile(base, name).expect("compile profile"),
+    }
+}
+
 /// The embedded grammar hexes equal a fresh compile of the repository
 /// grammar (identity binding: grammar drift must fail the suite).
 #[test]
 fn aac1046_grammar_data_identity_binding() {
-    let src = include_str!("../../../grammars/auto-source.at");
     // Rebuild the full hex from the chunk literals in the data module and
     // compare byte-for-byte with a fresh compile of the repository grammar.
     for name in SYNTAX_PROFILES {
-        let fresh = ace_syntax_grammar::compile_profile(src, name)
-            .expect("compile")
-            .canonical_bytes();
+        let fresh = reference_grammar(name).canonical_bytes();
         let hex: String = fresh.iter().map(|b| format!("{b:02x}")).collect();
         let chunks = extract_profile_chunks(
             ace_aac_syntax_conformance::GRAMMAR_DATA_SOURCE,
@@ -38,11 +55,7 @@ fn aac1046_decode_all_profiles() {
     for name in SYNTAX_PROFILES {
         let out = obs("decode", name, "");
         // Independent expected values: recompile here and count the tables.
-        let p = ace_syntax_grammar::compile_profile(
-            include_str!("../../../grammars/auto-source.at"),
-            name,
-        )
-        .expect("compile");
+        let p = reference_grammar(name);
         let expect = format!(
             "OK tok={} rules={} scan={} pratt={}",
             p.tokens.len(),
@@ -52,6 +65,23 @@ fn aac1046_decode_all_profiles() {
         );
         assert_eq!(out, expect, "profile {name}");
     }
+}
+
+#[test]
+fn aac_revision_preserves_all_wire_bytes_and_rejects_invalid_headers() {
+    let mut grammar = reference_grammar("scalar");
+    grammar.revision = 0xfedc_ba98_8765_4321;
+    let mut wire = grammar.canonical_bytes();
+    let read = |bytes: &[u8]| run_native_case("decode-revision", "scalar", bytes, None).unwrap();
+    let revision = 2 + 4 + 4 + grammar.name.len();
+    assert_eq!(
+        &wire[revision..revision + 8],
+        &grammar.revision.to_le_bytes()
+    );
+    assert_eq!(read(&wire), "REV 33 67 101 135 152 186 220 254");
+    assert_eq!(read(&wire[..revision + 7]), "REFUSED 2");
+    wire[0] = 0xff;
+    assert_eq!(read(&wire), "REFUSED 1");
 }
 
 #[test]
@@ -223,8 +253,7 @@ fn rust_parse(
     ace_syntax_runtime::program::GrammarProgram,
     ace_syntax_runtime::parse::ParseOutput,
 ) {
-    let src = include_str!("../../../grammars/auto-source.at");
-    let p = ace_syntax_grammar::compile_profile(src, profile).unwrap();
+    let p = reference_grammar(profile);
     let cs = ace_syntax_runtime::lexer::CompiledScanner::compile(&p).unwrap();
     let pages = std::rc::Rc::new(ace_syntax_runtime::snapshot::PageStore::new());
     let snap = ace_syntax_runtime::snapshot::Snapshot::from_text(&pages, sample);
@@ -618,6 +647,32 @@ fn rust_ast_report(profile: &str, source: &str, source_id: i32, origin_id: i32) 
         writeln!(report, "{}..{} {}", d.start, d.end, d.message).unwrap();
     }
     report
+}
+
+#[test]
+fn aac_file_modes_use_the_overlay_before_attributes() {
+    for profile in ["auto", "aac"] {
+        for mode in ["script", "rust"] {
+            let source = format!("#[{mode}]\nfn main() int {{ return 1 }}");
+            let actual = run_native_projection(profile, &source, (31, 7), None).unwrap();
+            assert_eq!(actual, rust_ast_report(profile, &source, 31, 7));
+            assert!(actual.ends_with("DIAGS\n"), "{profile}: {actual}");
+            assert!(actual.contains(" file-mode-item "), "{profile}: {actual}");
+        }
+    }
+}
+
+#[test]
+fn aac_public_specs_distinguish_requirements_from_named_specs() {
+    for (source, expected) in [
+        ("pub spec fn x() int", "fn-require-p"),
+        ("pub spec Storage {}", "spec-item"),
+    ] {
+        let actual = run_native_projection("aac", source, (32, 0), None).unwrap();
+        assert_eq!(actual, rust_ast_report("aac", source, 32, 0));
+        assert!(actual.ends_with("DIAGS\n"), "{actual}");
+        assert!(actual.contains(&format!(" {expected} ")), "{actual}");
+    }
 }
 
 #[test]

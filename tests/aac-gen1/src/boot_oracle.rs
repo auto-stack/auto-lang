@@ -71,11 +71,9 @@ pub fn expected_boot_reduction() -> i32 {
     f.mix_str("aac.atom-data/v1");
     // syntax front end + grammar data
     f.mix_int(4); // str_to_bytes("gen1").len()
-    let grammar = ace_syntax_grammar::compile_profile(
-        include_str!("../../../grammars/auto-source.at"),
-        "auto",
-    )
-    .expect("independently compile the frozen auto grammar");
+    let grammar = ace_core::source::cst::profile_grammar(ace_core::source::SourceProfile::Auto)
+        .expect("compile the production Auto grammar with its file-mode overlay")
+        .program();
     // The Auto grammar generator encodes at most 64 bytes in a chunk.
     f.mix_int(grammar.canonical_bytes().len().div_ceil(64) as i64);
     f.mix_int(1); // flag_missing
