@@ -371,6 +371,8 @@ const CT_DRIVER_SOURCE: &str = include_str!("../ct_driver.at");
 #[cfg(all(windows, feature = "aac-ct-bootstrap"))]
 fn ct_modules() -> Vec<(String, String)> {
     vec![
+        ("paged.at".into(), crate::PAGED_SOURCE.into()),
+        ("paged_file.at".into(), crate::PAGED_FILE_SOURCE.into()),
         (
             "digest.at".into(),
             ace_aac_host_conformance::DIGEST_SOURCE.into(),
