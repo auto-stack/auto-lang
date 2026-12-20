@@ -440,7 +440,7 @@ W4 已把本节 45 键汇入总账（[W4 增量 09](1401-m35-windows-milestone-s
 
 **先更正两条我方作废记录。** (1) r07 记“gen1 sweep 单线程隔离重放通过”不成立：`iso.ps1` 的过滤名多了 `gen1::` 前缀，`iso-sweep.log` 为 `running 0 tests`，退出 0 但零执行，W4 指正属实。(2) D-1400-08 首版登记中的“路径长度梯子 25～60 均过、64 起失败”作废：那次梯子跑在 `conformance` 二进制上，而 `c_cache_canonical…` 在 `source_resources`，同样是零执行，我当时只看了退出码。以下回执均核对过 `running N tests` 与实际执行数。
 
-**1. gen1 sweep：环境归因，不改时限。** 采用提交 `17dfb1871f`（r07 候选加文档，`tests/aac-gen1` 无差异），r07/gen1 制备件与 providers。命令 `cargo test --locked --offline -p ace-aac-gen1-conformance --test gen1 -- --exact gen1_corpus_sweep_ac_native_probes --test-threads=1 --nocapture`。22:06:59 确认全机无 cargo/rustc/nextest 后连续五次：**rc 均为 0，每次 `running 1 test`、1 passed**，用例 8.96、7.94、9.23、8.99、8.11s（门 10s）。日志 `r07/sweep/s1–s5.log`，SHA-256 依次 `882d3fee80d1193cee0a3513d79727e83ccb0cefbd3468d52ecaa16df4e238f6`、`38ac7c7d3b86ef45e7fedc622a13f03b1eb3c512c581f622388429f8898e2bc2`、`a1ce0bc39489c06e485b1e5cad60573b356491780bd4d0e755478eaa5ff9794a`、`1f77cf542ea61912580104a1a6a63eb83a4888fa672f29b6fee6d3a827d64806`、`6cc5b862bee282e9d0d52cf180a6f731a9da5e7ad123ad07dee6d2bd6d569395`。首红（next-run4 内部 10.97s、W4 重放 10.18s，均在有其他编译负载时）保留。空闲余量只有 0.8～2s，不据此调整 10s 门；是否优化由 Gen1 负责人定。
+**1. gen1 sweep：环境归因，不改时限。** 采用提交 `17dfb1871f`（r07 候选加文档，`tests/aac-gen1` 无差异），r07/gen1 制备件与 providers。命令 `cargo test --locked --offline -p ace-aac-gen1-conformance --test gen1 -- --exact gen1_corpus_sweep_ac_native_probes --test-threads=1 --nocapture`。22:06:59 确认全机无 cargo/rustc/nextest 后连续五次：**rc 均为 0，每次 `running 1 test`、1 passed**，用例 8.96、7.94、9.23、8.99、8.11s（门 10s）。日志 `r07/sweep/s1–s5.log`，SHA-256 依次 `882d3fee80d1193cee0a3513d79727e83ccb0cefbd3468d52ecaa16df4e238f6`、`38ac7c7d3b86ef45e7fedc622a13f03b1eb3c512c581f622388429f8898e2bc2`、`a1ce0bc39489c06e485b1e5cad60573b356491780bd4d0e755478eaa5ff9794a`、`1f77cf542ea61912580104a1a6a63eb83a4888fa672f29b6fee8d3a827d64806`、`6cc5b862bee282e9d0d52cf180a6f731a9da5e7ad123ad07dee6d2bd6d569395`。首红（next-run4 内部 10.97s、W4 重放 10.18s，均在有其他编译负载时）保留。空闲余量只有 0.8～2s，不据此调整 10s 门；是否优化由 Gen1 负责人定。
 
 **2. D-1400-08：已修复并合入 master。** 提交 `4ff17c14c0`（专树 `43ec29f518`，仅换基，内容相同），只改 `crates/abi/src/source_publication.rs`。用户 2026-12-20 裁定在本案内增设修复阶段（T-07、AC-07）。首版只加 `\?\` 前缀，使带正斜杠根的调用方报 os error 123、ace-abi 7 项红（fix-run 450/457，已作废）；现版先用 `std::path::absolute` 解析再加前缀，标志、错误前缀与非 Windows 桩不变。独立复审无阻断项，两条意见（单测失败时留目录、解析失败无前缀）已改。新增单测 4/4。
 - 单测 `cargo test --locked --offline -p ace-abi --lib atomic_replace_tests`：rc 0，**4 passed**，日志 `eebcab719fe18f93f54a287d75ef737d747a9adaceaa59bde240cc0a7ce2640d`。
@@ -464,6 +464,21 @@ T-07 的 D-1400-08 部分完成；D-1400-09、D-1400-10 具名移交。T-06 仍�
 
 1. **修复版重跑。** `4ff17c14c0` 已是语言候选。`cargo tree -e normal,dev` 显示 ace-av（dev 依赖）与 ace-aac-host-conformance 链接 `crates/abi`。`fix-run` 的 ace-av 2624 跑在首版修复 `5d4d42b5a5` 上，ace-aac-host 22 只在修复前的 `next-run4` 跑过。请在 `4ff17c14c0` 以同锁同工具重跑 **ace-av 与 ace-aac-host**（按 2026-11-14 裁定排除的跨目标项照旧），回交 results.json 摘要、执行数与子校验。总账中引用这两组的 18 键（W1 10、W2 8）已降为待验，等此回填。
 2. **登记笔误。** §9 的 `sweep/s4.log` 摘要记为 `…6bfee6d3a827d64806`，文件实为 `1f77cf542ea61912580104a1a6a63eb83a4888fa672f29b6fee8d3a827d64806`，请更正。
+
+#### W2 回交 · 2026-12-20 · 对 W4 复核回交两项的处置
+
+**1. 修复版重跑（ace-av、ace-aac-host）。** 采用提交 `fd257cd449`（master，含修复 `4ff17c14c0`；两者之间仅文档提交，`git diff --stat fd257cd449 4ff17c14c0 -- . ':!docs'` 为空）。专树干净快进到该提交，auto-down `48cd962fbd`，同锁、同工具、同 r07 providers 与 AAC 制备件，CARGO_BUILD_JOBS=2、NEXTEST_TEST_THREADS=2。命令 `cargo t ace-av ace-aac-host --prepare-only --debug-tools` 后 `--run-prepared` 同一 prepared.json。
+
+| 组 | 通过 / 执行 | 原排除 | 子校验 | 运行（秒） |
+|---|---|---|---|---:|
+| ace-av | 2624 / 2624 | 1 原忽略 publish_1147::pub_1147_race_helper（另 34 性能、5 跨目标混合例按裁定排除） | valid，未执行与错误表为空 | 415.8 |
+| ace-aac-host | 22 / 22 | 0 | valid，未执行与错误表为空 | 10.4 |
+
+制备 101.43s，运行命令 430.97s、内部 430.19s，两命令 exit 0，gate_passed 为真。prepared.json `65b7fb423d8257d6e9c92019019f34c4a217e302eb30e5eb0021fc8f068099b1`，results.json `4c456faa37783cb3d5a9fd2b777af5db1a783069557ad5103d866e11d6e7d821`，source_state 与 prepared_source_state 一致。总账中引用这两组的 18 键（W1 10、W2 8）可据此回填。此前首版修复 `5d4d42b5a5` 上的 fix-run ace-av 与修复前的 next-run4 ace-aac-host 不再作为这两组的证据。
+
+**2. 摘要笔误已更正。** 上文 `sweep/s4.log` 的 SHA-256 原记 `…29b6fee6d3a827d64806`，系誊写错一位，实为 `1f77cf542ea61912580104a1a6a63eb83a4888fa672f29b6fee8d3a827d64806`，已在本文件改正；其余四份摘要经重新计算无误。
+
+本轮另有一次启动失败：命令漏了 `t` 子命令，cargo 把 `ace-av` 当包名，0.07s 退出，未执行任何产品，日志已删除并重跑。
 
 ### 2026-12-21 · stage: new · PLAN-1400 · revision: 3 · outcome: pass（仅分工修订） · next: work（T-06）
 
