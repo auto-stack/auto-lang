@@ -8316,7 +8316,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **影响**：目前没有消费者。任何今后把 console 单元纳入 A09 的车道都会在读取侧失败：存入成功、恢复被拒，污染留在存储里直到被逐出。
 - **关闭条件**：出现需要缓存 console 单元的车道时，按 `IMAGE_SCN_CNT_UNINITIALIZED_DATA` 豁免该类节，并补一条“`.bss` 节原始窗口越界仍然拒绝”的负控。owner 为 S3b / PLAN-1390 或首个受影响车道。
 - **来源**：PLAN-1385 用例 `plan1385_v01_windows_unit_lane_still_round_trips_its_product` 的首版误用了 console 单元（`1385-w04`），已改为语言单元；计划归档件 `docs/plans/archive/1385-m35-ac-native-target-identity.md` §9。
-- **2026-12-20 Windows 再验**。[1400 r04 bss4](1400-m35-windows-native-abi-acceptance.md) 在 bcaa0f2661 直接写入 569 B 的 AMD64 console 单元，.bss 大小 65536，原始指针 0，flags c0100080。重新打开存储读取仍拒绝原始数据窗口。真实控制台不经过这条单元缓存路径。生产语言单元冷建、重开、变更、恢复均通过。W4 将额外检查记失败，不替代原关闭条件。
+- **2026-12-20 Windows 再验**。[1400 r04 bss4](archive/1400-m35-windows-native-abi-acceptance.md) 在 bcaa0f2661 直接写入 569 B 的 AMD64 console 单元，.bss 大小 65536，原始指针 0，flags c0100080。重新打开存储读取仍拒绝原始数据窗口。真实控制台不经过这条单元缓存路径。生产语言单元冷建、重开、变更、恢复均通过。W4 将额外检查记失败，不替代原关闭条件。
 
 ## D-1385-02 — 固定组驱动对含 `case-*` 组的并集使用 `--timings` 时在结果写完后以退出码 2 结束（CLOSED，2026-12-20，PLAN-1421）
 
@@ -8334,13 +8334,13 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 ## D-1400-01 — Windows AV 成功加载 C provider 后，销毁调用表仍占用 DLL（CLOSED，2026-12-20 PLAN-1402）
 
 - Windows x64 MSVC，`404d612487`。用 `prepare-av-providers` 制备 parity1093_c，经 `foreign_source::load_provider` 装载，`dispatch_view(c_strlen, b"a\0b")` 返回 1。销毁声明与最后一张表后，GetModuleHandleW / GetModuleFileNameW 仍查到原路径，非截断写打开报 Windows 32。两次装卸的映射序列为 0/1/1/1/1。旧进程退出后才在同一副本路径装入新版本，返回 11，销毁后再次复现。Rust 对照 0/1/0/1/0，同进程 3→13。C 缺第二个导出的失败分支正确卸载。
-- `crates/av/src/foreign_source.rs` 的 `load_prepared_c` 成功返回表时没有像 Rust 路径那样绑定库的所有权。该路径源自 1093。与 `3943fb3a0b` 的相关源文件一致，未定位为本期新引入。交 AV 加载器维护者与 1398 T-05，阻断 1400 V-05。关闭需证明合法调用至最后一名持有者退出、部分绑定失败均准确释放，旧表存续期间合法，释放后可同进程原路径换版，并重跑 [1400 §9](1400-m35-windows-native-abi-acceptance.md) 的原输入与正常邻例。
+- `crates/av/src/foreign_source.rs` 的 `load_prepared_c` 成功返回表时没有像 Rust 路径那样绑定库的所有权。该路径源自 1093。与 `3943fb3a0b` 的相关源文件一致，未定位为本期新引入。交 AV 加载器维护者与 1398 T-05，阻断 1400 V-05。关闭需证明合法调用至最后一名持有者退出、部分绑定失败均准确释放，旧表存续期间合法，释放后可同进程原路径换版，并重跑 [1400 §9](archive/1400-m35-windows-native-abi-acceptance.md) 的原输入与正常邻例。
 - [1402 §9](archive/1402-av-prepared-c-dll-lifetime.md) 合入 bf6b2fee0b。已在最后一个持有者退出后卸载，双表、代际和部分绑定失败均已核实。C 映射 0/1/0/1/0，原路径重开 1→11，Rust 3→13。原 7 次失败重放通过，完整 Windows ace-av 2621/2621。
 
 ## D-1400-02 — C provider 仅缺 DLL 时失败分类与 AV 规范不一致（CLOSED，2026-12-20 PLAN-1402）
 
 - 在完整 parity1093_c 描述符旁只缺 DLL。`load_provider` 与 `language_source_worker::serve` 均在 admit 阶段给出 `foreign.artifact`，未产生调用值。按 [既有规范](../specs/auto-av/language-parity.md) 应为 `foreign.prepared`。对照缺描述符、Rust 缺 DLL 均为 `foreign.prepared`，确有文件但摘要错误为 `foreign.artifact`，完整闭包重试 `c_strlen("hello")` 返回 5。
-- 交 AV 加载器及固定组准备入口维护者，关联 1398 和 [1400 V-05](1400-m35-windows-native-abi-acceptance.md)。`load_prepared_c` 在文件缺失时直接将摘要读取错误映射为 artifact。关闭需按既有合同区分缺件与坏摘要，核 worker 与直接入口、同名库不可替代、拒绝无调用和恢复后成功。
+- 交 AV 加载器及固定组准备入口维护者，关联 1398 和 [1400 V-05](archive/1400-m35-windows-native-abi-acceptance.md)。`load_prepared_c` 在文件缺失时直接将摘要读取错误映射为 artifact。关闭需按既有合同区分缺件与坏摘要，核 worker 与直接入口、同名库不可替代、拒绝无调用和恢复后成功。
 - [1402 §9](archive/1402-av-prepared-c-dll-lifetime.md) 合入 bf6b2fee0b。AV 直接、worker、Native 两个实际消费者均区分 foreign.prepared 和 foreign.artifact，未回退同名文件，恢复成功得 5。原 7 次失败重放通过，完整 Windows ace-av 2621/2621。
 
 ## D-1400-03 — AAC 编译期驱动未同步分页输入，无法制备 1055（CLOSED，2026-12-20 PLAN-1414）
@@ -8351,7 +8351,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 ## D-1400-04 — AAC 嵌入语法资料与当前编译结果不一致，Gen1 启动对照失败（CLOSED 2026-12-20 PLAN-1415）
 
-- Windows x64 MSVC，`022a363820`。见 [1400 §9](1400-m35-windows-native-abi-acceptance.md) 的 r03。ace-aac-syntax 53 项中 16 项失败，其中 15 项含语法身份、解析表或 CST 对照差异，条件导入另列下项。aac1046_grammar_data_identity_binding 报 embedded auto grammar hex drifted。嵌入 auto 为 29,800 字节、466 个 64 字节块，按当前 base profile 编译为 29,577 字节、463 块。规则数 265 与 263。corpus_basics 首差节点 n2097176、字段 14 与 n2097174、字段 13。
+- Windows x64 MSVC，`022a363820`。见 [1400 §9](archive/1400-m35-windows-native-abi-acceptance.md) 的 r03。ace-aac-syntax 53 项中 16 项失败，其中 15 项含语法身份、解析表或 CST 对照差异，条件导入另列下项。aac1046_grammar_data_identity_binding 报 embedded auto grammar hex drifted。嵌入 auto 为 29,800 字节、466 个 64 字节块，按当前 base profile 编译为 29,577 字节、463 块。规则数 265 与 263。corpus_basics 首差节点 n2097176、字段 14 与 n2097174、字段 13。
 - Gen1 的 gen1_boot_native_matches_independent_reference 期望 116995691，实际 240623602。gen1_main.at 混合 auto_parts().len()，boot_oracle.rs 重新编译后按 64 字节向上取整。替换该项后尚有 34 次混合，按既有公式加 (FNV32("466")−FNV32("463"))×31^34 再模 2^31，恰得实值。该例无 DLL 请求。
 - 交 AAC 语法、Gen1 和 017/018 前端维护者。需先对齐生产 frontdoor.rs 的 file-mode 及配置 overlay 与生成器、独立对照的 profile 约定，核全部 profile 和既有资料生成入口，再更新 aac/syntax/syntax_grammar_data.at 并重建 1046、Gen1、实跑原对照与受影响消费。保留原断言和数量，不修改预期常数放行。
 - [1415 §9](archive/1415-aac-windows-grammar-and-contract-parity.md) 已合入 bcaa0f2661。对齐 auto/aac 文件模式与生产入口，保留完整 64 位修订。八套资料逐字节核同，复验 15 项 Syntax 与 Gen1 Boot，16/16。
@@ -8381,7 +8381,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - Windows master `00145dec1b`，1400 r07。`ace-abi::source_foreign::source_foreign_formal_cache_discovery_budget_keeps_pointer_and_repairs_without_production` 在 scratch 根为 `D:\autostack\plan-artifacts\plan-1400\auto-lang\r07\tmp` 时三轮复现：`foreign.publication.replace: 系统找不到指定的路径。 (os error 3)`。首败于 cache-index-baseline，`actual_exit` 未到 42。
 - 根因在 `crates/abi/src/source_publication.rs:634` 的 `atomic_replace`：直接以 `MoveFileExW` 替换指针，路径未加 `\\?\` 前缀。Rust 标准库写临时文件可处理长路径，裸调用在路径超过 MAX_PATH 时返回 ERROR_PATH_NOT_FOUND。独立探针 r07/moveprobe.rs（不链接仓库代码）在 284 字符路径下：`std::fs::write` 成功、裸 `MoveFileExW` 失败、加 verbatim 前缀后成功。
 - 影响与定位过程：工程或临时目录足够深时，受检 source 的当前指针无法发布，旧指针保留。属真实产品缺陷。首版登记中的“路径长度梯子”一条作废：那次梯子跑在错误的测试二进制上，是零执行记录，不构成证据。
-- [1400 §9](1400-m35-windows-native-abi-acceptance.md) 修复阶段，2026-12-20 用户裁定在案内修复。`4ff17c14c0`（专树 `43ec29f518`，仅换基）：`atomic_replace` 先以 `std::path::absolute` 解析，再传 `\\?\` verbatim 宽串（UNC 转 `\\?\UNC\`，已是 verbatim 或 `\\.\` 的保持不变）；标志、错误前缀和非 Windows 桩不变。首版只加前缀，使带正斜杠根的调用方报 os error 123、ace-abi 7 项红，已更正。新增 4 个单测（超 MAX_PATH 指针发布与覆盖、缺临时件拒绝、正斜杠根、前缀规则），`foreign.publication.replace: ` 前缀对解析失败同样成立。独立复审无阻断项。
+- [1400 §9](archive/1400-m35-windows-native-abi-acceptance.md) 修复阶段，2026-12-20 用户裁定在案内修复。`4ff17c14c0`（专树 `43ec29f518`，仅换基）：`atomic_replace` 先以 `std::path::absolute` 解析，再传 `\\?\` verbatim 宽串（UNC 转 `\\?\UNC\`，已是 verbatim 或 `\\.\` 的保持不变）；标志、错误前缀和非 Windows 桩不变。首版只加前缀，使带正斜杠根的调用方报 os error 123、ace-abi 7 项红，已更正。新增 4 个单测（超 MAX_PATH 指针发布与覆盖、缺临时件拒绝、正斜杠根、前缀规则），`foreign.publication.replace: ` 前缀对解析失败同样成立。独立复审无阻断项。
 - 回验：在原失败环境（scratch 根 `…\r07\tmp`）以同 prepared.json 重跑 ace-abi **458/458**，results.json `8d3b9617f91f8cb02e9fdb0811d6a05d593027855cd271309a31d789ad2a1b0c`，prepared.json `eb63aa07…`；连带 ace-native 545/545、ace-av 2624/2624、ace-aac-syntax 56/56、语义集 193/193。已在候选 `3d0aafb620`（`r09/gen1-only-run/results.json` `b705579304f407a80f0c21f63fea87cea3607e084f8ad7b106e1cc66291d51ac`）复验 `ace-abi` **459/459**、`ace-av` **2624/2624**、`ace-native` **545/545**、`ace-aac-host` **22/22** 全绿，随 W4 `delta12` 正式关闭。
 - 复审备注（未改）：宿主须 longPathAware，rustc ≥1.85 默认清单已含，自带清单且无该标志的宿主在超长路径上会得到解析失败而非 os error 3；verbatim 下末尾点/空格与 DOS 设备名不再被归一化，调用方名称均为生成名，属理论边界；`crates/collections-runtime/src/pio_1147.rs`、`crates/av-core/src/platform_io.rs` 另有裸 `MoveFileExW`，同样超过 MAX_PATH 时无保护，未在本案范围。
 
@@ -8402,7 +8402,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 ## D-1399-01 — AAC 1044 合同的五个文件身份已过期（CLOSED 2026-12-20 PLAN-1416）
 
-- W1 原 sha16 两键没有执行真实合同。Windows `bcaa0f2661` 在 1400 r04 补跑 cargo t auto-test-cases，37/43，失败均为 aac_baseline::tests::v01～v06。最小复现用同组 --test-name v01_complete_legal_contract_set_admits。首项在 design59 报摘要不符，未完成后续反控。obligation_ledger 9/9。见 [1399 §9](1399-m35-windows-language-aac-acceptance.md)。
+- W1 原 sha16 两键没有执行真实合同。Windows `bcaa0f2661` 在 1400 r04 补跑 cargo t auto-test-cases，37/43，失败均为 aac_baseline::tests::v01～v06。最小复现用同组 --test-name v01_complete_legal_contract_set_admits。首项在 design59 报摘要不符，未完成后续反控。obligation_ledger 9/9。见 [1399 §9](archive/1399-m35-windows-language-aac-acceptance.md)。
 - `crates/auto-lang/test/cases/ace-m2/aac-baseline-1044/contract-profile.tsv` 的 11 个身份中，63068839be 时全部吻合。6be234d5c0 和 350d496cc1 中设计 59、AAC 路线、source/mod.rs、hir.rs、auto-source.at 已失配。原值依次 9C1280042AD15C33、F239FEA5BC83192E、E330ABDF3C36E8BA、3BDDB1926F052063、90596E57B4DD2567。实际 A85FF540C46BF13E、702CDC68452CC9B1、A1CD2F97B0339B95、AC1EF518DA89A610、E4B9350B6E0EF9D3，1415 后最后一项为 F5D5B424D6FB9820。
 - 交 1044 与前端维护方按历史变更核原合同。保留 985 冻结收据、完整 16 位匹配、分母和全部反控，确认适用后才可重绑。关闭需同版核 11 项身份、原六项及完整 auto-test-cases，更新 W1 和 W4 分项。
 - [1416 §9](archive/1416-aac-baseline-identity-reconciliation.md) · 3167f093cf 已合入。复核全部 11 个身份及 985 冻结段，保留路径、严格长度和原反控。原 43 个键全部通过。W1、W4 已登记。

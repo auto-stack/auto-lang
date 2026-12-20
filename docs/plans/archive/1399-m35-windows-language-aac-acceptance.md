@@ -36,15 +36,15 @@ total_steps: 8
 
 ## 3. 技术栈
 
-Windows PowerShell 7、Rust MSVC、Cargo、nextest、Python 与既有固定组入口。按 [固定组规范](../specs/auto-test-case/fixed-regression-baseline-and-ownership.md) 先核实际 target 和分组选择，再按原流程准备并执行。同一冻结版本的相同组与 W2 协调一次运行。
+Windows PowerShell 7、Rust MSVC、Cargo、nextest、Python 与既有固定组入口。按 [固定组规范](../../specs/auto-test-case/fixed-regression-baseline-and-ownership.md) 先核实际 target 和分组选择，再按原流程准备并执行。同一冻结版本的相同组与 W2 协调一次运行。
 
 ## 4. 需求分析与背景调查
 
-依据 [v0.6 总路线](../roadmap-v0.6.md#v06-m35)、[Design 83](../design/83-spark-native-linux-and-arm64.md#windows-acceptance)、[本期分派](../design/strategy/v06-m35-delivery-roadmap.md#w1) 和[交接指南 §9](../guides/m35-spark-execution.md#w-handoff)。2026-12-19 用户批准 W 线，Spark 对已交付的 Linux 范围独立归档。以各仓已采用版本、交接记录和实际消费者确定本案范围。
+依据 [v0.6 总路线](../../roadmap-v0.6.md#v06-m35)、[Design 83](../../design/83-spark-native-linux-and-arm64.md#windows-acceptance)、[本期分派](../../design/strategy/v06-m35-delivery-roadmap.md#w1) 和[交接指南 §9](../../guides/m35-spark-execution.md#w-handoff)。2026-12-19 用户批准 W 线，Spark 对已交付的 Linux 范围独立归档。以各仓已采用版本、交接记录和实际消费者确定本案范围。
 
 - D2 已在 Spark 归档。取采用提交 `6f30838737f03971938edf7ac57512409934eb91` 及归档提交 `2a482ac02` 的 `docs/plans/archive/1394-m35-language-spark-development.md` §9。有效历史请求 `1394-r02` 替代 `1394-r01`。原请求输入摘要 `7ec1f4214f56a7463c6592fcce9d60e39eedffbf4f8d6109c15ab0960d06b7bb`，请求摘要 `95135ebf4c4569701b00c615864afe1595a57ce9a1a6d7b467e495b6cf6a3e3c`。历史预期为 ace-syntax 180、ace-semantics 308、ace-lowering 12，实跑前均待验。
-- [1395](../design/strategy/v06-m35-delivery-roadmap.md#d3) 在 Spark 已归档（`47dd36408`），交付提交 `fc36279d1891262357fb7e725cd5a4ab714c4192`。先从 `docs/plans/archive/1395-m35-aac-portable-development.md` §9 核原请求 `1395-r01` 是否被替代、三项 Windows 路径条件排除及全部未验项。该案记录新增的可移植用例、七组分类和增量恢复。`ace-aac-frontend` 在本期较早检出可能不存在，核实际采用版本和真实 target 后再引用。不要用另一端较新的产物补齐本地缺口。
-- [1393](archive/1393-m35-fixed-group-platform-audit.md) 为分组审计，[1396](archive/1396-m35-windows-targeted-regression.md) 为定向工具。[配置](../../scripts/test-groups.toml)与[执行器](../../scripts/fixed-tests.py)是实际入口。Windows 侧只对 D6 已核准的单组使用该工具，其他职责由 W1 本地直接执行。
+- [1395](../../design/strategy/v06-m35-delivery-roadmap.md#d3) 在 Spark 已归档（`47dd36408`），交付提交 `fc36279d1891262357fb7e725cd5a4ab714c4192`。先从 `docs/plans/archive/1395-m35-aac-portable-development.md` §9 核原请求 `1395-r01` 是否被替代、三项 Windows 路径条件排除及全部未验项。该案记录新增的可移植用例、七组分类和增量恢复。`ace-aac-frontend` 在本期较早检出可能不存在，核实际采用版本和真实 target 后再引用。不要用另一端较新的产物补齐本地缺口。
+- [1393](1393-m35-fixed-group-platform-audit.md) 为分组审计，[1396](1396-m35-windows-targeted-regression.md) 为定向工具。[配置](../../../scripts/test-groups.toml)与[执行器](../../../scripts/fixed-tests.py)是实际入口。Windows 侧只对 D6 已核准的单组使用该工具，其他职责由 W1 本地直接执行。
 
 ## 5. 详细设计
 
@@ -109,7 +109,7 @@ W4 给出冻结候选后，以 1413 的源码、锁和 Windows 工具清单执�
 
 | 移交键 | 来源 | 验证范围（按上文分工执行） |
 |---|---|---|
-| 1413-W | [PLAN-1413 · 后端](1413-m35-spark-a2r-app-backend-stdlib.md) | 在 Windows/MSVC 按 1413 V-04 复跑四组及受影响增量，逐例核 66 个 MSVC、/STACK:268435456、32 个 Node 依赖、worker 空 stderr 与 HTTP 截止。W1 主测，W2 核工具、链接和 ABI 差异，保留首败与重放。 |
+| 1413-W | [PLAN-1413 · 后端](../1413-m35-spark-a2r-app-backend-stdlib.md) | 在 Windows/MSVC 按 1413 V-04 复跑四组及受影响增量，逐例核 66 个 MSVC、/STACK:268435456、32 个 Node 依赖、worker 空 stderr 与 HTTP 截止。W1 主测，W2 核工具、链接和 ABI 差异，保留首败与重放。 |
 
 记录来源提交、工具和包、系统/架构、预期、实际、失败重放及负责人。移交时状态为待核，已有同版证据核实后可复用。原始分母、排除依据和未执行项单列。缺件、零执行、其他架构通过均不能抵扣。
 
@@ -122,7 +122,7 @@ W4 给出冻结候选后，以 1413 的源码、锁和 Windows 工具清单执�
 | AC-03 | work | V-04、05 可移植 AAC 与原 Windows 支撑链闭合，原生项已交 W2 具名接收。 |
 | AC-04 | work | V-06 候选下逐项有真实结果或获准的排除，W1 无未闭失败，已交 W4。核 §6 集中验收交接项及其适用范围。 |
 | AC-05 | review | 独立复审全部工作条件，核原件、覆盖、反控、失败与重放，排除同数换项、假通过及过期证据。 |
-| AC-06 | merge | 冻结采用版本的必要并集已验，结论和未覆盖边界已交 [W4 · 1401](1401-m35-windows-milestone-signoff.md)，复核变更及回退依据，完成归档和本案清理。 |
+| AC-06 | merge | 冻结采用版本的必要并集已验，结论和未覆盖边界已交 [W4 · 1401](../1401-m35-windows-milestone-signoff.md)，复核变更及回退依据，完成归档和本案清理。 |
 
 **集中验收通过条件**　上述本案适用项逐项有可复算的同版通过证据或明确范围裁定。首败需具名修复和重验。独立复审确认无漏项后方可归档或签收。
 
@@ -155,7 +155,7 @@ T-01 · 对两份原始请求与预查点分别执行 `git diff --stat <rev> 9b8
 
 #### T-02 · 两份历史请求的独立重建
 
-W4 stage02 的 W1 表共 27 键，另有 W2 的 18 键。核 [D0](archive/1392-m35-spark-first-development-handoff.md) 原 1392-r01 仅 175 项，未含 grammar overlay 五项。[D1](archive/1393-m35-fixed-group-platform-audit.md) 的组数按 `git show <rev>:scripts/test-groups.toml` 解 TOML 复算（0.096s）。D2 有 173 个原生组，nextest / case / python 为 80 / 82 / 11。D3、预查点、后到 a2edf5ab2e 均为 174，只增 ace-aac-frontend，原七项 AAC 仍在。D6 原 180 项仅 ace-syntax 单组及旧配置，多组和新组表均走原生固定入口。
+W4 stage02 的 W1 表共 27 键，另有 W2 的 18 键。核 [D0](1392-m35-spark-first-development-handoff.md) 原 1392-r01 仅 175 项，未含 grammar overlay 五项。[D1](1393-m35-fixed-group-platform-audit.md) 的组数按 `git show <rev>:scripts/test-groups.toml` 解 TOML 复算（0.096s）。D2 有 173 个原生组，nextest / case / python 为 80 / 82 / 11。D3、预查点、后到 a2edf5ab2e 均为 174，只增 ace-aac-frontend，原七项 AAC 仍在。D6 原 180 项仅 ace-syntax 单组及旧配置，多组和新组表均走原生固定入口。
 
 按交接指南 §8.3 取 `git ls-tree -rz <rev>`、`git cat-file --batch` 原字节，POSIX 路径升序，清单和请求均为 UTF-8、sort_keys、indent=2、末尾 LF。1394 取归档 §9 的 9 文件和 9 目录，先核 r01 原件 5a65f8af…3546b，再仅改 request_id、revision、inputs_sha256。1395 取归档原 JSON 与全部非 docs blob，按请求绑定实施版，未以合入 SHA 替换。以下四个摘要均与独立历史记录逐字节相符。
 
@@ -168,7 +168,7 @@ W4 stage02 的 W1 表共 27 键，另有 W2 的 18 键。核 [D0](archive/1392-m
 
 **D1 交叉核对。** 在 D2 与 9b8f5026f5 的 W2 专树分别执行 `python -B scripts/m35_group_audit.py --out <新文件>`，再用同工具 `--diff <D2> <W2> --out <新文件>`。耗时 9.837、9.802、0.105s，均 exit 0。两版分母、组表及 all、default、set:ace 展开均与原入口一致，173 组未变，新增 1 组，未删除，工具/平台/定义差异均 0。ace-semantics 混合组中 Windows 专有的 sema_boundary_split_route_hotspots_untouched 依赖 5666c123..b76eca8d，本地两提交可解析、祖先关系成立、差异 72 文件，实际运行另核。静态工具不执行产品测试。
 
-W4 增量 02 又交 `1397-W1-AV`，当前 28 键。原超时与 2624/2624 同预制重放见 [W4](1401-m35-windows-milestone-signoff.md) §9，仅作历史证据。D2 和 D3 原始提交与预期均不改。
+W4 增量 02 又交 `1397-W1-AV`，当前 28 键。原超时与 2624/2624 同预制重放见 [W4](../1401-m35-windows-milestone-signoff.md) §9，仅作历史证据。D2 和 D3 原始提交与预期均不改。
 
 #### T-03 · 1394-r02 的 Windows 回执
 
@@ -248,7 +248,7 @@ V-05 同一项目同一存储的独立复验。另等 132.925s，`cargo test --l
 
 #### 2026-12-20 · 接 W4 增量 04
 
-[1401 的预查表](1401-m35-windows-milestone-signoff.md) 保留本线 30 键，增加 018 的语法、诊断和语义缓存两键。当前 32 键。1395-r01 的 54 项仍属于原版，不能代签新语法。1390 要求的 ace-av 由 W2 和 W1 核实际同版身份，共用时只计一次。
+[1401 的预查表](../1401-m35-windows-milestone-signoff.md) 保留本线 30 键，增加 018 的语法、诊断和语义缓存两键。当前 32 键。1395-r01 的 54 项仍属于原版，不能代签新语法。1390 要求的 ace-av 由 W2 和 W1 核实际同版身份，共用时只计一次。
 
 #### T-05 · 2026-12-20 · r02 · 默认前端（`32913f2c1b`）+ `PLAN-1414`（`6be234d5c0`）全组实测
 
@@ -286,7 +286,7 @@ V-05 同一项目同一存储的独立复验。另等 132.925s，`cargo test --l
 - `test_m35_group_audit.py` 7/7 OK（57.969s）、`test_m35_windows_regression.py` 13/13 OK（0.491s）、`test_aunix_transfer.py` 46 tests OK / skipped=3（5.061s）。
 - `test_aunix_cross.py`：4 ok / 9 fail / 1 error（`Host C compiler (cc/gcc) required for native ELF test helper`）——属 Linux/Spark 专测，按 Windows 裁定不在此机执行，对应 W1 键 `1386` 在 `actual-w1.csv` 诚实保持 `待验`。
 - **V-06 反控**（`r02/v06_controls.py`）：5/5 通过（0.004958s，SHA-256 `3f680ff6cb97b7632a20687e3e9c418badf987f5be346991675eb87604a54b76`），验证旧 `Cargo.lock`、同数换名、零执行、`child_validation.valid=false`、`gate_passed=false` 均被拒。
-- 已生成 [1401](1401-m35-windows-milestone-signoff.md) `r01/delta05/actual-w1.csv`（34 键：**33 通过 / 1 待验**，SHA-256 `97b4b65579857648259391ff4bc4ea03ee81e925c2d917d5004951fbfca318a3`）。默认前端回退方式：`--no-default-features` 或 tag `pre-autoparser-default`（`d29d7d9e69`）/ `6de0a9ac6a`。
+- 已生成 [1401](../1401-m35-windows-milestone-signoff.md) `r01/delta05/actual-w1.csv`（34 键：**33 通过 / 1 待验**，SHA-256 `97b4b65579857648259391ff4bc4ea03ee81e925c2d917d5004951fbfca318a3`）。默认前端回退方式：`--no-default-features` 或 tag `pre-autoparser-default`（`d29d7d9e69`）/ `6de0a9ac6a`。
 
 **交接 · work · r2 · 5/8，下一步 T-06。** 待 W4 汇齐 W2/W3a/W3b 及 Spark 未交付项冻结最终候选后，按差额完成 T-06～T-08。
 
@@ -295,28 +295,28 @@ V-05 同一项目同一存储的独立复验。另等 132.925s，`cargo test --l
 原 33/34 是 r02 的首次提报。W4 对照发现 r02/audit_r02_complete.py 把 4d39dd56b5、63068839be 的 sha16 两键均指向 ace-aac 与 case-av-language-parity，实际检查在 auto-test-cases。保留原表和两个原始引用。对这两键改用 1400/r04 同一修复候选 `bcaa0f266170dcbf9db6c824adb86a6dcd8f9955`，见 [1400](1400-m35-windows-native-abi-acceptance.md)。
 
 - cargo t auto-test-cases --select-only、--prepare-only --debug-tools、--run-prepared，选择 0.2678217s，准备 103.7090912s，运行 6.0736302s（发现 0.33169s，执行 5.07816s，含清理），exit 0/0/1。逐一核对 libtest-json-plus 和子项，实跑 43 项，37 通过、6 失败，0 原忽略，无超时。prepared.json SHA-256 `ab6e4664de69517f8064bd37903324748439ee7e0446e191a378960eca4218be`，results.json 为 `ba293be6e8959fa34b42cbc9f325073d3f087dd7c1860d69cd72490f3b2f9fc3`。
-- 4d39dd56b5 的 obligation_ledger 9/9，985 台账 159 条引用对应 29 个文件，匹配。63068839be 的 aac_baseline 3/9。v01～v06 先后在 profile.identity.design59 报 9C1280042AD15C33 与 A85FF540C46BF13E 不同，后续断言未全部到达。追溯 63068839be 的合同 11/11 匹配，6be234d5c0 与 350d496cc1 已有 design59、roadmap、source-mod、source-hir、grammar 五处失配。1415 又改变 grammar 的文件摘要，失配数仍为五。均按原字节核验。详见 [D-1399-01](KNOWN-DEBT-AND-RISKS.md)。
+- 4d39dd56b5 的 obligation_ledger 9/9，985 台账 159 条引用对应 29 个文件，匹配。63068839be 的 aac_baseline 3/9。v01～v06 先后在 profile.identity.design59 报 9C1280042AD15C33 与 A85FF540C46BF13E 不同，后续断言未全部到达。追溯 63068839be 的合同 11/11 匹配，6be234d5c0 与 350d496cc1 已有 design59、roadmap、source-mod、source-hir、grammar 五处失配。1415 又改变 grammar 的文件摘要，失配数仍为五。均按原字节核验。详见 [D-1399-01](../KNOWN-DEBT-AND-RISKS.md)。
 - 更正后按早验原键追踪为 32 项有通过依据、1 项失败、1 项留 Linux/Spark 确认。此处跨提交记录各键历史，未形成同版正式签收。冻结时受影响项按实际输入重验。不以 1415 原生 AAC 修复冲销本组失败。
 
 反向复现。1399 原专树 `6be234d5c02e4063967354cc453dce6059fee7cc` 以同一固定组和原 FFI 依赖版本重放。r02/pin-audit 保存。--select-only 0.2573206s，准备 27.9922149s，运行 6.3265454s（发现 0.3535665s、执行 5.2981814s），exit 0/0/1。与 1400 r04 对比 43 个键及全部终态逐项相同，六个失败均先报 profile.identity.design59，0.0009614s。历史版 results.json SHA-256 `649cc4f6af88a0d00576ac157c7a48bf6d619751633b711d12686bd9d4e7cb00`。
 
 #### T-05 补核 · 1402 与 1415 的消费
 
-复用同版 `bcaa0f2661` 的 [1400 r04](1400-m35-windows-native-abi-acceptance.md) 实跑，ace-av Windows 2621/2621，含新增的 DLL 恢复与释放。共享语法 180/180、源 1449/1449、可移植 AAC 28 + 4 + 22 全过，详见 [1415 §9](archive/1415-aac-windows-grammar-and-contract-parity.md)。原忽略、跨目标和性能排除保留。W4 增量 06 的两个新增 W1 键均有本地通过证据。旧键和新键按历史来源合计 **34 有通过依据、1 失败、1 待验**。D-1399-01 继续阻止 W1 签收。
+复用同版 `bcaa0f2661` 的 [1400 r04](1400-m35-windows-native-abi-acceptance.md) 实跑，ace-av Windows 2621/2621，含新增的 DLL 恢复与释放。共享语法 180/180、源 1449/1449、可移植 AAC 28 + 4 + 22 全过，详见 [1415 §9](1415-aac-windows-grammar-and-contract-parity.md)。原忽略、跨目标和性能排除保留。W4 增量 06 的两个新增 W1 键均有本地通过证据。旧键和新键按历史来源合计 **34 有通过依据、1 失败、1 待验**。D-1399-01 继续阻止 W1 签收。
 
 #### T-05 修复复验 · 2026-12-20
 
-[1416](archive/1416-aac-baseline-identity-reconciliation.md) 实施 `3167f093cf38e256a21b810cac1ef66b67b7927f`，原路径与合同保留。11 个身份逐一核准。cargo t auto-test-cases 以 --prepare-only --debug-tools 和 --run-prepared 复验，准备 207.8431606s，运行 7.2874485s，发现 0.38855s、执行含清理 6.14947s。与 6be234d5c0 和 bcaa0f2661 的原名单相等，**43/43**，其中 aac_baseline 9/9，obligation_ledger 9/9。未选 136，无组内跳过或超时，真实子项通过。results.json SHA-256 `4344f5e874f693e79a4394a14c8b9a71be8b1be1ffe8b7776e7e0135a4351b57`。D-1399-01 原六项失败已闭，按来源共 35 项有通过依据、1 项待专机确认，正式结论仍待 W4 冻结。
+[1416](1416-aac-baseline-identity-reconciliation.md) 实施 `3167f093cf38e256a21b810cac1ef66b67b7927f`，原路径与合同保留。11 个身份逐一核准。cargo t auto-test-cases 以 --prepare-only --debug-tools 和 --run-prepared 复验，准备 207.8431606s，运行 7.2874485s，发现 0.38855s、执行含清理 6.14947s。与 6be234d5c0 和 bcaa0f2661 的原名单相等，**43/43**，其中 aac_baseline 9/9，obligation_ledger 9/9。未选 136，无组内跳过或超时，真实子项通过。results.json SHA-256 `4344f5e874f693e79a4394a14c8b9a71be8b1be1ffe8b7776e7e0135a4351b57`。D-1399-01 原六项失败已闭，按来源共 35 项有通过依据、1 项待专机确认，正式结论仍待 W4 冻结。
 
 #### T-06 前置增量 · 合并版 Windows 宿主
 
 2026-12-20。在专树 `lang-1399` 执行 `git pull --rebase --no-autostash --no-recurse-submodules --no-tags origin master`，从 `6be234d5c0` 快进至 `0f7dfb336cc4b21e955bcafbed334070a95d158a`，auto-down 为 `48cd962fbd`。相对 r02，宿主清单中 ace_linux_suite.py、Cargo.lock 有变。保存旧 r02/host-1386 输出 SHA-256 `0e48fd1d82968649f7843c816fbde2004644ca23007307036f3ef98710084662`。同脚本逐字节复制至登记的 r03/host-1386，`python -B host.py` exit 0，内部 1.912s、整命令 2.052s，21/21，顺序及键与原表相同。脚本和新 results.json 的 SHA-256 分别为 `c86687971f0f35e606e0afca35594e61107bafba2389ce108487f4d7b7409420`、`ecddfbd209539531f765a86ab5900fc6e5e2a42d76fdea4973629fd15ce517c1`。
 
-1386 的 Windows-native 只接工具定位及宿主隔离。逐个核 rustc、cargo 1.98.0、Zig 0.15.1 和 rust-lld（f436ddda）的显式解析与 PE 头，核缺件、Spark 描述符和六个污染变量被拒、子进程环境与原环境隔离。保留上次 test_aunix_cross.py 的 4/9/1 原始记录，Linux、WSL 不计本机执行。按 [W4 合并核验](1401-m35-windows-milestone-signoff.md) 的 `fda1fc01fd` 至本版非文档零差，复核 4312 个原始终态和六组子校验，复用其中语法 180、源 1449、AAC frontend 4、bridge 12、AV 2624 和 43 项原组，不重复累计。其余 AAC、增量、标准库和实际消费仍逐项核对，T-06 等 W4 冻结。
+1386 的 Windows-native 只接工具定位及宿主隔离。逐个核 rustc、cargo 1.98.0、Zig 0.15.1 和 rust-lld（f436ddda）的显式解析与 PE 头，核缺件、Spark 描述符和六个污染变量被拒、子进程环境与原环境隔离。保留上次 test_aunix_cross.py 的 4/9/1 原始记录，Linux、WSL 不计本机执行。按 [W4 合并核验](../1401-m35-windows-milestone-signoff.md) 的 `fda1fc01fd` 至本版非文档零差，复核 4312 个原始终态和六组子校验，复用其中语法 180、源 1449、AAC frontend 4、bridge 12、AV 2624 和 43 项原组，不重复累计。其余 AAC、增量、标准库和实际消费仍逐项核对，T-06 等 W4 冻结。
 
-另接 [1410 V-03](archive/1410-web-lib-list-terminal.md) 的 Windows 原生 718/718 及 66 个交接键，测试范围较旧版多 4 项 web_lib。首轮 Python 环境的 12 项失败和同一份归档实跑全绿分别保留。
+另接 [1410 V-03](1410-web-lib-list-terminal.md) 的 Windows 原生 718/718 及 66 个交接键，测试范围较旧版多 4 项 web_lib。首轮 Python 环境的 12 项失败和同一份归档实跑全绿分别保留。
 
-**2026-12-20 · 排期核对**　[顺序 1 · Windows](../design/strategy/v06-m3-m35-execution.md#windows)。W1 按 T-06 核 Windows 语言、标准库和可移植 AAC。接 W4 冻结，分列 1386 的 Linux 工具验证。 本次仅更新分工，未新增实测或签收。
+**2026-12-20 · 排期核对**　[顺序 1 · Windows](../../design/strategy/v06-m3-m35-execution.md#windows)。W1 按 T-06 核 Windows 语言、标准库和可移植 AAC。接 W4 冻结，分列 1386 的 Linux 工具验证。 本次仅更新分工，未新增实测或签收。
 
 #### T-05 补差 · r04 · 合并版 `00145dec1b` 与 1413 修复版 `5c9ce2ab25`
 
@@ -341,7 +341,7 @@ V-05 同一项目同一存储的独立复验。另等 132.925s，`cargo test --l
 
 **本轮脚本失误（均未执行产品，不计通过）。** `select-av` 的静态 `--select-only` 误带 `--out`，rc=2；`case-a2r-prep` 首次对 Case 组误传 `--debug-tools`，rc=2、零执行、未产预制，改以 `case-a2r-prep-v2` 重跑。`run_w1_r04.ps1` 首版一处多余括号被 PowerShell 解析拒绝，未启动任何步骤，经 `Parser::ParseFile` 零错误后重跑。`case-av-prep` 首次对 Case 组再次误传 `--debug-tools`，rc=2、零执行，去掉后重跑；重跑脚本只改了步骤名，输出目录仍为 `case-av-prep`、`case-av-run`。
 
-**W1 结果表。** 按 [W4 delta08](1401-m35-windows-milestone-signoff.md) 的 47 个 W1 键生成 `r04/actual-w1-r04.csv`（SHA-256 `7c03535d14f08c9a350dded954353ff42a38ac2b922aa090ce8da88fb1133c1e`）：**41 项有通过依据、6 项待验、0 项未闭失败**。待验为 1386 交叉工具的 Linux `cc/gcc` 部分（留专机）、1406 原生 AAC 的同版控制（原生五组归 W2）、1407 V1·V2 的 migration-inventory 语料、1407 V3 的 Windows 适用性、1408 V-06 的范围与回退、1409 的手动回退实切。41 项中多数的历史证据取自各自原版本，表中逐项注明证据版本，冻结时须按输入适用性重核。生成脚本 `build_w1_r04.py` 首版键与证据错位一项，逐键打印核对后更正。
+**W1 结果表。** 按 [W4 delta08](../1401-m35-windows-milestone-signoff.md) 的 47 个 W1 键生成 `r04/actual-w1-r04.csv`（SHA-256 `7c03535d14f08c9a350dded954353ff42a38ac2b922aa090ce8da88fb1133c1e`）：**41 项有通过依据、6 项待验、0 项未闭失败**。待验为 1386 交叉工具的 Linux `cc/gcc` 部分（留专机）、1406 原生 AAC 的同版控制（原生五组归 W2）、1407 V1·V2 的 migration-inventory 语料、1407 V3 的 Windows 适用性、1408 V-06 的范围与回退、1409 的手动回退实切。41 项中多数的历史证据取自各自原版本，表中逐项注明证据版本，冻结时须按输入适用性重核。生成脚本 `build_w1_r04.py` 首版键与证据错位一项，逐键打印核对后更正。
 
 **V-06 反控补强（`r04/v06_controls_r04.py`）。** 以当前锁 `5808a67e…` 对 r04 的 `ace-av` 和修复版 `a2r-std` 两份真实回执各做 7 个变异副本：旧锁、同数换名、零执行、`child_validation.valid=false`、`gate_passed=false`、只换组名、单项终态改 failed，**14/14 全部拒绝**，0.091s，结果 `v06-controls-r04.json` SHA-256 `c7a86460a3e96b06553ed1f3cfa5b04132dd5c23eee90a715f5affea55707c78`。其中“只换组名”一项是本轮新发现的核对器缺口：r02 的 `v06_controls.py` 及本轮首版核对器只比对用例集，不比组名，换组副本被放过；补上组名比对后拒绝。r02 的 5/5 记录原样保留，但不覆盖该项。此为 1409 V-03 在 Windows 回执上的变异控制证据，仍属冻结前实测。
 
@@ -349,7 +349,7 @@ V-05 同一项目同一存储的独立复验。另等 132.925s，`cargo test --l
 
 ### 2026-12-21 · stage: new · PLAN-1399 · revision: 3 · outcome: pass（仅分工修订） · next: work（T-06）
 
-用户确认两台主机、四种系统与架构组合。原计划 r2 文本 SHA-256 为 `d4c34d2097b12bac48c1e8841928154e8f264f34990c7fc0c58a6c38eb9b337a`。本次仅修订计划，未新增验证通过项。此前排期和等待条件保留作历史，当前按 §§4、6～8 及 [分平台交接表](../design/strategy/v06-m3-m35-execution.md#handoff) 执行。
+用户确认两台主机、四种系统与架构组合。原计划 r2 文本 SHA-256 为 `d4c34d2097b12bac48c1e8841928154e8f264f34990c7fc0c58a6c38eb9b337a`。本次仅修订计划，未新增验证通过项。此前排期和等待条件保留作历史，当前按 §§4、6～8 及 [分平台交接表](../../design/strategy/v06-m3-m35-execution.md#handoff) 执行。
 
 接收 1413-W。保留原有验证和未决项，按本版分工完成目标环境的实测或签收核对。
 

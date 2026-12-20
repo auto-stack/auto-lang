@@ -246,9 +246,9 @@ Windows 历史实跑点 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f` 并非复核�
 
 #### T-03 增量 03 · W1、W2 的早验回报
 
-2026-12-19。仍沿用 210 键，未改变冻结身份或选组。见 [1399 T-04](1399-m35-windows-language-aac-acceptance.md) 的 1395-r01，原实施版 `2284aa151f` 的 ace-aac / ace-aac-frontend / ace-aac-incremental 分别 28/28、4/4、22/22，收据摘要 `c606584818d5978caffad5539814a76c76bca6aad58c2c702a881923b84a394c`，另验恢复 3→4→3。冻结时按上段所述 AST、锁和实际消费者核重验范围。
+2026-12-19。仍沿用 210 键，未改变冻结身份或选组。见 [1399 T-04](archive/1399-m35-windows-language-aac-acceptance.md) 的 1395-r01，原实施版 `2284aa151f` 的 ace-aac / ace-aac-frontend / ace-aac-incremental 分别 28/28、4/4、22/22，收据摘要 `c606584818d5978caffad5539814a76c76bca6aad58c2c702a881923b84a394c`，另验恢复 3→4→3。冻结时按上段所述 AST、锁和实际消费者核重验范围。
 
-[1400 T-02～04](1400-m35-windows-native-abi-acceptance.md) 在 `404d612487` 具名 33/33，含 Win64 缓存及 PE。七参和 16 字结果正确。另有 7 次失败断言归并为 [D-1400-01、02](KNOWN-DEBT-AND-RISKS.md)，C DLL 成功路径未释放且缺 DLL 的错误分类不符。阻断 W2 的 DLL 验收与最终签收，待 AV 责任方和 1398 跟进，在实际采用版复测。未将该轮计作完整 Native、AV、ABI 组，未代签原生 AAC、1398 后续交付或新版候选。
+[1400 T-02～04](archive/1400-m35-windows-native-abi-acceptance.md) 在 `404d612487` 具名 33/33，含 Win64 缓存及 PE。七参和 16 字结果正确。另有 7 次失败断言归并为 [D-1400-01、02](KNOWN-DEBT-AND-RISKS.md)，C DLL 成功路径未释放且缺 DLL 的错误分类不符。阻断 W2 的 DLL 验收与最终签收，待 AV 责任方和 1398 跟进，在实际采用版复测。未将该轮计作完整 Native、AV、ABI 组，未代签原生 AAC、1398 后续交付或新版候选。
 
 #### T-03 增量 04 · 1390 与 018 T-01～04
 
@@ -275,7 +275,7 @@ Windows 历史实跑点 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f` 并非复核�
 #### T-04 · 反控与 W1 首批汇入
 
 - **副本反控**（`r01/delta05/verify_t04_controls.py`）：**11/11 通过**（0.006409s，`t04-controls.json` SHA-256 `3fb687e60c12c45bb974dcb462606632d6414ac04ba6eb2f949e06e4d0c4cdbe`），覆盖 V-02（改锁/旧提交拒收）、V-03（跨目标证据替换/重复键拒收）、V-04（零执行/未解释 SKIP/未批准 N/A/未闭首败拒收）、V-05（重放丢首败拒收/保留首败通过）、V-06（漏键拒收）。
-- **W1 首批汇入**（`r01/delta05/actual-w1.csv`，SHA-256 `97b4b65579857648259391ff4bc4ea03ee81e925c2d917d5004951fbfca318a3`，候选 `6be234d5c0`）：**34 键中 33 通过、1 待验**（`1386` 交叉工具单测 `test_aunix_cross.py` 需 Linux `cc/gcc`，按 Windows 裁定留 Linux/Spark 确认）。详见 [1399 §9 T-05](1399-m35-windows-language-aac-acceptance.md)。W2（25 键）、W3a（55 键）、W3b（112 键）与未冻结 Spark 交付项仍保持 `待验`。
+- **W1 首批汇入**（`r01/delta05/actual-w1.csv`，SHA-256 `97b4b65579857648259391ff4bc4ea03ee81e925c2d917d5004951fbfca318a3`，候选 `6be234d5c0`）：**34 键中 33 通过、1 待验**（`1386` 交叉工具单测 `test_aunix_cross.py` 需 Linux `cc/gcc`，按 Windows 裁定留 Linux/Spark 确认）。详见 [1399 §9 T-05](archive/1399-m35-windows-language-aac-acceptance.md)。W2（25 键）、W3a（55 键）、W3b（112 键）与未冻结 Spark 交付项仍保持 `待验`。
 
 #### T-03 增量 06 · Windows 修复候选与来源核对
 
@@ -290,8 +290,8 @@ Windows 历史实跑点 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f` 并非复核�
 
 2026-12-20。在 1401 专树运行 `python -I -B "$P/delta06-reconcile.py"`，0.2475135s，exit 0。核候选 `bcaa0f266170dcbf9db6c824adb86a6dcd8f9955`、实际锁、1415 归档版摘要、1400 r04 的来源终态及原始键。按既有控制核名单、负责人、候选、证据和实跑数。下列为 Windows 的早验表，共用实跑按引用回填，不汇总行内次数。
 
-- [W2](1400-m35-windows-native-abi-acceptance.md) 第一版 33 键中 29 通过、3 待验、1 受阻。actual-w2-early.csv SHA-256 `8eff852969d08e6582418ca0fa209b4585a44c636122786f1b5432f03768b9ae`。核独立的 1400 r04 bss4 实件后，再运行 `python -I -B "$P/delta06-bss.py"`，0.0146648s，exit 0，仅更新 1385 的 V-03 一键。**采用 actual-w2-early-v2.csv，29 通过、1 失败、3 待验**，SHA-256 `d56b9a5d270ab168161bc07eebd6d79c7350a0356bda295f8bcc9b7cbc9f9064`。语言缓存和双流通过，直接将 console 的未初始化节送入 A09 的额外检查仍失败。生产路径未采用该组合，D-1385-01 保留。1391 的启动、1398 的标量调用及库生命周期三个键仍待来源交付。
-- [W1](1399-m35-windows-language-aac-acceptance.md) 的 actual-w1-amendment.csv 仅覆盖两项 sha16 更正和两个新增键，3 通过、1 失败。SHA-256 `de45b0706637fc7fc4cf5188fc8d8b8dd33cc3501ccfe36504c751266a0fafea`。联同 05 的其余历史条目，34 项有早验证据，D-1399-01 失败，1386 交叉工具 1 项待专机确认。历史记录在冻结后按输入适用性复核。
+- [W2](archive/1400-m35-windows-native-abi-acceptance.md) 第一版 33 键中 29 通过、3 待验、1 受阻。actual-w2-early.csv SHA-256 `8eff852969d08e6582418ca0fa209b4585a44c636122786f1b5432f03768b9ae`。核独立的 1400 r04 bss4 实件后，再运行 `python -I -B "$P/delta06-bss.py"`，0.0146648s，exit 0，仅更新 1385 的 V-03 一键。**采用 actual-w2-early-v2.csv，29 通过、1 失败、3 待验**，SHA-256 `d56b9a5d270ab168161bc07eebd6d79c7350a0356bda295f8bcc9b7cbc9f9064`。语言缓存和双流通过，直接将 console 的未初始化节送入 A09 的额外检查仍失败。生产路径未采用该组合，D-1385-01 保留。1391 的启动、1398 的标量调用及库生命周期三个键仍待来源交付。
+- [W1](archive/1399-m35-windows-language-aac-acceptance.md) 的 actual-w1-amendment.csv 仅覆盖两项 sha16 更正和两个新增键，3 通过、1 失败。SHA-256 `de45b0706637fc7fc4cf5188fc8d8b8dd33cc3501ccfe36504c751266a0fafea`。联同 05 的其余历史条目，34 项有早验证据，D-1399-01 失败，1386 交叉工具 1 项待专机确认。历史记录在冻结后按输入适用性复核。
 - W3a 55、W3b 112 仍由 UI-278 与 OS-102 主验，不在上述实跑内。T-03 仍未冻结，未签 H4、S5d 或里程碑。
 
 #### 增量 06 · W1 身份复验
@@ -338,7 +338,7 @@ Windows 历史实跑点 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f` 并非复核�
 
 按 `python -I -B` 依次执行 build.py、audit.py、supplement.py，原件核对和 27/27 内存正反控通过，反控不计产品。原表 69 键保留 64 过、1 失败、4 待。将合并的六组和 1398 专项映射为 34 条引用，涉及 20 条来源。快照为 269 待验、2 项 COFF 受阻，冻结签收为 0。补记与修复复验单独回交，不改初版。expected.csv SHA-256 `d03b04f59d66147806ab1b16dab68225a0a490501d95f4cf4c11a8f2f9d5b72a`，manifest.json `b56cb344a4557b698e8c2a3bfde597811e95351947c6675a792dd1381ab23de8`，t04-controls.json `9a6b822beaaf0f0f2b7b8301e4ab2a60422e2d4d07ea81188c45ec01212bde16`，active-review.json `68c47f51a775b9ae767420995adc83370e79cb3a4c3896926aa2e47e1d6821cf`。另于 17:36 在 r01/push08 核对九仓远端跟踪引用和 25 个挂载版本。8 仓主线与跟踪引用一致，auto-lang 本地另有 1421 计划记录。25 个挂载均符合采用的 gitlink，15 个源仓 HEAD 与挂载一致。before-push.json SHA-256 `20ad38430c91b4e44b68881f89b0f4fdfb275113e9e3ad95ac059e3d660fc034`。W3a、W3b 候选与锁、OS-102 V-09、现场 H4 和回退仍待接收，不能以 Windows 结果签收外仓。
 
-**修复回交**　[1417](archive/1417-win64-coff-uninitialized-section-restore.md) 已核首红原件及按键和 ID 恢复，十项损坏件拒绝成立。关闭 D-1385-01 对应的 1385 V-03 和 1417 恢复两处阻断，保留 delta08 原快照。按 [W2](1400-m35-windows-native-abi-acceptance.md) 已核 1391 与 1398 的三个早验缺口，按 [W1](1399-m35-windows-language-aac-acceptance.md) 收 1386 的 21 项宿主检查及 [1410](archive/1410-web-lib-list-terminal.md) 718/718。上述均为冻结前实测，不改变 T-03、外仓或里程碑签收状态。
+**修复回交**　[1417](archive/1417-win64-coff-uninitialized-section-restore.md) 已核首红原件及按键和 ID 恢复，十项损坏件拒绝成立。关闭 D-1385-01 对应的 1385 V-03 和 1417 恢复两处阻断，保留 delta08 原快照。按 [W2](archive/1400-m35-windows-native-abi-acceptance.md) 已核 1391 与 1398 的三个早验缺口，按 [W1](archive/1399-m35-windows-language-aac-acceptance.md) 收 1386 的 21 项宿主检查及 [1410](archive/1410-web-lib-list-terminal.md) 718/718。上述均为冻结前实测，不改变 T-03、外仓或里程碑签收状态。
 
 **2026-12-20 · 排期核对**　[顺序 1 · Windows](../design/strategy/v06-m3-m35-execution.md#windows)。W4 现在先做 T-03 冻结和差额分派，纳入最新 UI、语言和 OS。四份正式分项和 H4 收齐后才能签。 S5b 由 OS-105 交分批差额，增量 08 的 271 键保留历史分配。 本次仅更新分工，未新增实测或签收。
 
@@ -363,7 +363,7 @@ Windows 历史实跑点 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f` 并非复核�
 
 **W2 报告的两处更正（重放前快照）。**
 
-1. **`gen1_corpus_sweep_ac_native_probes` 的首红没有有效重放。** `next-run4` 中 ace-aac-gen1 为 32/33，该项内部 10.97s 超原 10s 门。[W2 r07](1400-m35-windows-native-abi-acceptance.md) 记为“单线程隔离重放通过”。W4 核原件：`iso.ps1` 的过滤条件写成 `gen1::gen1_corpus_sweep_ac_native_probes --exact`，而该函数是 `tests/aac-gen1/tests/gen1.rs` 的顶层函数，无模块前缀。`iso-sweep.log` 为 `running 0 tests … 15 filtered out`，SHA-256 `b8b2c52154ec2b47490f66385f2a638cb024d0b0979c94cfdf99f66620c91d9d`。重放退出 0 但零执行，按 V-04 不计通过。W4 将依赖该组的 1395 `ace-aac-gen1` 和 1406-W2-native `原生 AAC、Hosted 与 Gen1 实链` 两键从通过降为待验，保留原表。交 W2 用正确过滤 `gen1_corpus_sweep_ac_native_probes --exact` 在实测提交重放并留回执，不改时限。W4 未自行重放：1400 专树有未提交的 `source_publication.rs` 改动，制备件属于该树，当时另有 cargo 在运行。
+1. **`gen1_corpus_sweep_ac_native_probes` 的首红没有有效重放。** `next-run4` 中 ace-aac-gen1 为 32/33，该项内部 10.97s 超原 10s 门。[W2 r07](archive/1400-m35-windows-native-abi-acceptance.md) 记为“单线程隔离重放通过”。W4 核原件：`iso.ps1` 的过滤条件写成 `gen1::gen1_corpus_sweep_ac_native_probes --exact`，而该函数是 `tests/aac-gen1/tests/gen1.rs` 的顶层函数，无模块前缀。`iso-sweep.log` 为 `running 0 tests … 15 filtered out`，SHA-256 `b8b2c52154ec2b47490f66385f2a638cb024d0b0979c94cfdf99f66620c91d9d`。重放退出 0 但零执行，按 V-04 不计通过。W4 将依赖该组的 1395 `ace-aac-gen1` 和 1406-W2-native `原生 AAC、Hosted 与 Gen1 实链` 两键从通过降为待验，保留原表。交 W2 用正确过滤 `gen1_corpus_sweep_ac_native_probes --exact` 在实测提交重放并留回执，不改时限。W4 未自行重放：1400 专树有未提交的 `source_publication.rs` 改动，制备件属于该树，当时另有 cargo 在运行。
 2. **三个状态不在 §5.3 的五态内。** W2 原报“排除”一项、“范围核对”两项。W4 在合并表中把 1407 V4 的 B10 记为待验，等 Windows 不适用的批准依据；把 1408 V-06、1409 V-04 两键记为通过，因键的预期本身是范围与回退核对，证据前缀 `[原报…]` 保留原标签。原表未改。
 
 **仍未闭的首败。** [D-1400-08](KNOWN-DEBT-AND-RISKS.md) 是产品缺陷，ace-abi 454/454 只在临时短盘符根下成立，不关闭。[D-1400-09](KNOWN-DEBT-AND-RISKS.md) 的 `aac1068_t16` 首红单跑通过但原因未定，W4 未找到单跑的回执文件。两项均交 W2。按 §5.3，必验项带已知未闭失败不得改记未来债务后放行。
@@ -372,7 +372,7 @@ Windows 历史实跑点 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f` 并非复核�
 
 材料在 `D:/autostack/plan-artifacts/plan-1401/auto-lang/r01/delta09/`：`ingest.py` SHA-256 `ad5790bc7051becd28a80554611ca10d9a2687ecd36faefa73e6e223d94576c9`，`ingest.json` `886b24beba31e69042f93e52ca357d642b8f3c17341596c4cdd4fce471ce9524`，`actual.csv` `a15dc8eae6a3dcb271626274e6aa3f9eb15f3ad17d02e620a7e901a1de61fd73`，`actual-w1.csv` `698412a69ed31e71cad2e82137cb7bbb7e660afcf595e1f7ce8d68438146fdd4`，`actual-w2.csv` `7271837ce894874712bd39a2d82c1e42111aa9b52b2bf53bfdf24fbe3b3bd591`。本轮只读核对，无产品构建、无窗口实测、无 Linux/WSL。
 
-**已交办（2026-12-20）。** 三项已写入 [W2 §9](1400-m35-windows-native-abi-acceptance.md)（`1ff2031d30`）。UI-278（`597beb688`）与 OS-102（`bfd7054`）的 §10 前各留一份 W4 待交清单：逐键五态结果与摘要、冻结提交与锁、首败与重放、V-09、H4、回退入口。写入时 1400 专树有未提交的 `source_publication.rs` 改动且 cargo 在运行，W4 未触碰。
+**已交办（2026-12-20）。** 三项已写入 [W2 §9](archive/1400-m35-windows-native-abi-acceptance.md)（`1ff2031d30`）。UI-278（`597beb688`）与 OS-102（`bfd7054`）的 §10 前各留一份 W4 待交清单：逐键五态结果与摘要、冻结提交与锁、首败与重放、V-09、H4、回退入口。写入时 1400 专树有未提交的 `source_publication.rs` 改动且 cargo 在运行，W4 未触碰。
 
 **受阻项。** T-05 等 W2 处理 gen1 时限首红（安静机器复测或修正时限的依据）及 D-1400-08、09。T-06 等 UI-278 的 59 键、OS-102 的 120 键、V-09 与现场 H4，以及 auto-ui、auto-os 的冻结输入。T-07、T-08 依次后移。
 
@@ -421,7 +421,7 @@ auto-down、auto-musk 根目录无 `Cargo.toml`，不在本检查内。三个失
 
 #### T-05 · W2 回交汇入（增量 10）· 2026-12-20 22:40
 
-W2 在 [1400 §9 “W2 回交”](1400-m35-windows-native-abi-acceptance.md)（`7845629566`）处置了交办三项，并撤回自己两条零执行记录（r07 的 gen1“隔离重放通过”、D-1400-08 首版登记里的错误梯子）。W4 在专树运行 `python -I -B "$P/delta10/ingest10.py"`，exit 0，0.077611s。
+W2 在 [1400 §9 “W2 回交”](archive/1400-m35-windows-native-abi-acceptance.md)（`7845629566`）处置了交办三项，并撤回自己两条零执行记录（r07 的 gen1“隔离重放通过”、D-1400-08 首版登记里的错误梯子）。W4 在专树运行 `python -I -B "$P/delta10/ingest10.py"`，exit 0，0.077611s。
 
 **回执核对。** `r07/sweep/s1`～`s5.log` 每份均为 `running 1 test`、`1 passed`，用时 8.96、7.94、9.23、8.99、8.11s（门 10s）。`fx3-abi-long/results.json` 为 ace-abi 458/458、子校验有效、gate 为真；`fx2-abi-short` 457/458，唯一红项是 D-1400-10；`fix-run` 中 ace-native 545、ace-av 2624、ace-aac-syntax 56 全过，ace-abi 7 红作废。`t16.txt`、`t16-stage.txt` 摘要相符。**一处登记笔误**：1400 §9 把 `sweep/s4.log` 记为 `…6bfee6d3a827d64806`，文件实为 `1f77cf542ea61912580104a1a6a63eb83a4888fa672f29b6fee8d3a827d64806`（差第 51 位；文件修改时间 22:08 即运行时刻）。W4 以文件为准，已请 W2 更正。
 
