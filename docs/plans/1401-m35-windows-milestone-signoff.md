@@ -392,6 +392,21 @@ Windows 历史实跑点 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f` 并非复核�
 
 **UI-278 关闭 T-02 · 2026-12-20 22:10（auto-ui `36219d8ee`）。** 在 UI `05bfe449c`、Lang `17dfb1871f` 上 `--locked` 重跑无头 5+1 通过，auto-ui-tool 构建成功（SHA-256 `5d5fdced929b39eb6a249eaea3673a43156fb25c20d200d4916382f928de2ceb`，与 W4 早验的 `744d31d1…` 基面不同，不混用）。两项变异被拒：改错内联路径时用例报 `B accepted the stale A expectation`（rc 101），同一动作分发两次时 A 得 2 期望 1（rc 101）；还原后对照 1 通过。UI-278 报 UI 候选 `0662677bd`，并申请原生 168 与 96 DPI 两个独占且解锁的桌面时段执行 T-03、04、06。W3a 的真窗与 T-06 现同时卡在桌面锁屏。
 
+#### T-03 · 消费仓锁与语言候选的配对核查（2026-12-20 22:15）
+
+UI-278 的 F03 提示 auto-man 锁也未跟随语言默认前端。W4 据此对各消费仓主检出做一次只读配对检查：`cargo tree --locked --offline`（仅解析元数据，不编译，不改锁），语言侧为 auto-lang 主线 `ca8ff447ca`（非文档与候选 `17dfb1871f` 零差异）。原件在 `r01/delta09/lockpairs/`。
+
+| 仓 | 主线提交 | 锁 SHA-256 前 12 位 | `--locked` 结果 | 锁内是否有 `ace-frontend-autoparser` / `ace-source-ast` |
+|---|---|---|---|---|
+| auto-ui | `6120d9167` | `e708e6a6…` 已由 `0662677bd` 更新 | rc 0 | 有 / 有 |
+| auto-man | `90e75da943` | `4bc373caa1cb` | rc 101，拒绝更新锁 | 无 / 无 |
+| auto-os（`host/desktop`） | `bfd7054` | `ddd550a63681` | rc 101，拒绝更新锁 | 无 / 无 |
+| auto-web | `10db13179a` | `3d7dcd882a74` | rc 101，拒绝更新锁 | 无 / 无 |
+
+auto-down、auto-musk 根目录无 `Cargo.toml`，不在本检查内。三个失败仓的锁都没有语言 `6a85db0f00`（新增 ace-source-ast、ace-frontend-autoparser 并默认启用 autoparser 前端）带入的包，与 auto-ui 修复前的症状相同。W4 未让 cargo 改写这三份锁，故“仅差这两个包”尚未逐仓证实，只知 auto-man 的差异 UI-278 已探得为 16 行。
+
+**对冻结的影响。** 这三仓在各自提交锁更新之前，都没有能与语言候选 `17dfb1871f` 配对的版本：凡以 `--locked` 运行的构建与用例都会零执行。auto-web `10db13179a` 同时是 auto-ui 与 auto-os 的依赖 pin，auto-os 的 25 个挂载里也有它；更新 auto-web 锁会牵动这些 pin，须由各责任仓按自己的流程提交并回交新的采用提交。auto-man 影响 W3a 的 install 三键与 T-06 的安装回退演练；auto-os 影响 OS-102 的 x64 CLI 与 Wayland 键，以及 W3a 的桌面宿主键。T-03 在这三仓回交前不能冻结。
+
 ### 2026-12-21 · stage: new · PLAN-1401 · revision: 4 · outcome: pass（仅分工修订） · next: work（T-03）
 
 用户确认两台主机、四种系统与架构组合。原计划 r3 文本 SHA-256 为 `18310264fbc1e09377a676659db565934dfd6db570df6f4ae295a4f8a32b5860`。本次仅修订计划，未新增验证通过项。此前排期和等待条件保留作历史，当前按 §§4、6～8 及 [分平台交接表](../design/strategy/v06-m3-m35-execution.md#handoff) 执行。
