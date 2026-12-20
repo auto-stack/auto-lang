@@ -388,6 +388,8 @@ Windows 历史实跑点 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f` 并非复核�
 
 材料在 `r01/delta09/w3a/`，SHA-256：`h2-plan275.log` `02582cd92ae1ff06cecea50337b374b6745690c889677d3993b25813f8ba1813`，`h2-p022.log` `23e8a3b4cf38ac624b7b32e15dac957a4c70ee34f87bbafc61902207b423b444`，`ui-lock.delta.patch` `7a84dab0d16fa6781e8ec37b7dd48cf96ee54231ff04cdd7b71e1fd21ce6514d`，`w3a_window.py` `2a4e70d5a96ff2a0844878ab7aec6a0d8bffe5236d7bb16c2abc2dd4189732be`，另有 `t05-*`。探针组 `D:/autostack/.wt/w4probe/` 经守卫核为 clean 后已删除。`w3a/dev`（约 6.4GB）是本案的构建中间产物，登记为可删除缓存，合入时随材料区删除。`ui-278` 组内的 auto-lang 依赖已切到 `17dfb1871f`，其 UI 锁未动，故该组的 UI 命令在 auto-ui 提交锁更新前仍会以 `--locked` 拒绝。
 
+**UI-278 回交进展 · 2026-12-20 22:03。** auto-ui 主线已提交锁更新 `0662677bd`（仅 `Cargo.lock` 增 10 行，新增 `ace-frontend-autoparser` 包及其依赖边；与 W4 探针在 `e5df977921` 上得到的 14 行补丁相比少 `ace-source-ast` 两处，因主线锁已含该包），随后 `209afb3ae` 记 r02：T-02 的无头 5+1 已重跑、F02 锁修复，原生工具构建与变异反控未做，T-05 已复核。W4 核对：auto-ui `6120d9167` 的锁 SHA-256 `99394a0abf368f35e743269ea7380f73455662b97499cb963c5b6ce484eeb1de`，配 auto-lang 主线 `ca8ff447ca`（非文档与 `17dfb1871f` 零差异）时 `cargo tree --locked --offline -p auto-ui-runtime --features ace-bridge -e features` rc=0，5439 行。W3a 由 UI-278 主验，W4 此前用 `e5df977921` 加探针锁差异做的无头结果只作对照，不计入 UI-278 的正式证据。桌面仍为锁屏，真窗 T-03、T-04 两侧都未执行。
+
 ### 2026-12-21 · stage: new · PLAN-1401 · revision: 4 · outcome: pass（仅分工修订） · next: work（T-03）
 
 用户确认两台主机、四种系统与架构组合。原计划 r3 文本 SHA-256 为 `18310264fbc1e09377a676659db565934dfd6db570df6f4ae295a4f8a32b5860`。本次仅修订计划，未新增验证通过项。此前排期和等待条件保留作历史，当前按 §§4、6～8 及 [分平台交接表](../design/strategy/v06-m3-m35-execution.md#handoff) 执行。
