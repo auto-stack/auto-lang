@@ -357,7 +357,11 @@ Windows 历史实跑点 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f` 并非复核�
 
 合计 271 键，83 通过、188 待验、0 受阻、0 失败。通过项的证据多数取自各自原版本，冻结后须按输入适用性重核。以上均为冻结前分项，不是签收。
 
-**W2 报告的两处更正。**
+**W4 重放 gen1 首红 · 2026-12-20 21:33（更新下文第 1 条）。** W2 未回交，W4 改用 W2 现成件自行重放：1400 专树 `target/debug/deps/gen1-f91ce85930bfeeaf.exe`（SHA-256 `83f4a44f571f44e3ea0de855bba8b580b3f91715542a1e792307c74c95cfbc81`，r07 那次构建）、材料区 `r07/gen1` 的制备件和 `r07/providers`，环境变量照 r07 的 `env.ps1`，命令为 `<exe> gen1_corpus_sweep_ac_native_probes --exact --test-threads=1 --nocapture`，输出落在本案材料区。只读使用，未构建、未改 1400 专树。**结果：`running 1 test`，FAILED，退出 101。** `gen1 corpus sweep: files=47 probes ran=28 skipped=126 failures=0 in 10.1766595s`，`tests/aac-gen1/tests/gen1.rs:632` 报 `exceeded the 10-second gate: 10.1768633s`。与 `next-run4` 的首红（10.9648s、同为 28 探针 0 失败）逐探针计数一致。单线程隔离下仍超门，不是并发造成；当时机器上另有两个 cargo/rustc 进程，10.18s 对 10s 门的余量很小，安静机器上的数字仍需 W2 补测。内容结果全对，失败只在时限。原件 `r01/delta09/gen1-replay/replay.log` SHA-256 `8435632671f45e511a521fcd4ac3857bc54ba8c0c723980771893b2cd7c14a50`，`replay.err` `2347f979ec6864f8fed8665b231044d01a73ff368c8011f4bc1d980fc232986b`。
+
+总账据此更新：1395 `ace-aac-gen1`、1406-W2-native `原生 AAC、Hosted 与 Gen1 实链` 两键记为**失败**。现 W1 41 通过/6 待验，W2 42 通过/2 失败/1 待验，合计 83 通过、185 待验、2 失败、0 受阻。重跑 `ingest.py --controls`，exit 0，0.178852s，反控 6/6。`ingest.py` `8f808e3bfb42201eeadfed047fb080cc8f9012ff12b83fd4fcc5e533d3568618`，`ingest.json` `b577235fccd43ed890072999c2e28179db35176c9e388e8b2ae222ee104d4cf5`，`actual.csv` `3a0feeb3bc12cb0880790cbfe1478ace18fbfae884659b1b97f082fee0240153`（取代前一版）。下面汇入段的数字是重放前的快照，保留原文。
+
+**W2 报告的两处更正（重放前快照）。**
 
 1. **`gen1_corpus_sweep_ac_native_probes` 的首红没有有效重放。** `next-run4` 中 ace-aac-gen1 为 32/33，该项内部 10.97s 超原 10s 门。[W2 r07](1400-m35-windows-native-abi-acceptance.md) 记为“单线程隔离重放通过”。W4 核原件：`iso.ps1` 的过滤条件写成 `gen1::gen1_corpus_sweep_ac_native_probes --exact`，而该函数是 `tests/aac-gen1/tests/gen1.rs` 的顶层函数，无模块前缀。`iso-sweep.log` 为 `running 0 tests … 15 filtered out`，SHA-256 `b8b2c52154ec2b47490f66385f2a638cb024d0b0979c94cfdf99f66620c91d9d`。重放退出 0 但零执行，按 V-04 不计通过。W4 将依赖该组的 1395 `ace-aac-gen1` 和 1406-W2-native `原生 AAC、Hosted 与 Gen1 实链` 两键从通过降为待验，保留原表。交 W2 用正确过滤 `gen1_corpus_sweep_ac_native_probes --exact` 在实测提交重放并留回执，不改时限。W4 未自行重放：1400 专树有未提交的 `source_publication.rs` 改动，制备件属于该树，当时另有 cargo 在运行。
 2. **三个状态不在 §5.3 的五态内。** W2 原报“排除”一项、“范围核对”两项。W4 在合并表中把 1407 V4 的 B10 记为待验，等 Windows 不适用的批准依据；把 1408 V-06、1409 V-04 两键记为通过，因键的预期本身是范围与回退核对，证据前缀 `[原报…]` 保留原标签。原表未改。
@@ -370,7 +374,7 @@ Windows 历史实跑点 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f` 并非复核�
 
 **已交办（2026-12-20）。** 三项已写入 [W2 §9](1400-m35-windows-native-abi-acceptance.md)（`1ff2031d30`）。UI-278（`597beb688`）与 OS-102（`bfd7054`）的 §10 前各留一份 W4 待交清单：逐键五态结果与摘要、冻结提交与锁、首败与重放、V-09、H4、回退入口。写入时 1400 专树有未提交的 `source_publication.rs` 改动且 cargo 在运行，W4 未触碰。
 
-**受阻项。** T-05 等 W2 重放 gen1 首红并处理 D-1400-08、09。T-06 等 UI-278 的 59 键、OS-102 的 120 键、V-09 与现场 H4，以及 auto-ui、auto-os 的冻结输入。T-07、T-08 依次后移。
+**受阻项。** T-05 等 W2 处理 gen1 时限首红（安静机器复测或修正时限的依据）及 D-1400-08、09。T-06 等 UI-278 的 59 键、OS-102 的 120 键、V-09 与现场 H4，以及 auto-ui、auto-os 的冻结输入。T-07、T-08 依次后移。
 
 ### 2026-12-21 · stage: new · PLAN-1401 · revision: 4 · outcome: pass（仅分工修订） · next: work（T-03）
 

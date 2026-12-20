@@ -11,7 +11,7 @@ new_spec_components: []
 touched_goals: []
 affects: [auto-ac, auto-abi, auto-av]
 current_step: 5
-total_steps: 8
+total_steps: 9
 ---
 
 # [PLAN-1400] M3.5 W2 · Native、Win64 ABI、PE/COFF、DLL 与缓存兼容验收
@@ -66,7 +66,7 @@ Windows x64 MSVC 主办。先在主检出核本案修订与在用树，在 `D:/a
 
 ### 规范增量
 
-本案验证现有承诺，计划不改产品、公开接口或既有规范。本期检查和判定写入 §9，复审核实无合同变化时 SD 为空。若发现产品问题，保留失败并交责任仓处理，修复按采用版本回验。归档只更新 W 路线的结论、证据位置和未签边界。
+本案验证现有承诺，原不改产品、公开接口或既有规范。2026-12-20 用户裁定在案内增设修复阶段（T-07），只修本案实测首红且属本仓 Windows 路径的缺陷；不改公开接口、ABI 或冻结预算。本期检查和判定写入 §9，复审核实无合同变化时 SD 为空。若发现产品问题，保留失败并交责任仓处理，修复按采用版本回验。归档只更新 W 路线的结论、证据位置和未签边界。
 
 ## 6. 测试设计
 
@@ -126,6 +126,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath "$P/native/results.json"
 | AC-03 | work | V-04、05 Win64 调用、加载、生命周期和已交扩展有独立参考，不能由 Linux 成绩代签。 |
 | AC-04 | work | V-06 责任组与真实消费者完整，首败闭合并交 W4。核 §6 集中验收交接项及其适用范围。 |
 | AC-05 | review | 独立复审全部工作条件，核原件、覆盖、反控、失败与重放，排除同数换项、假通过及过期证据。 |
+| AC-07 | work | 修复阶段：本案首红中的 Windows 缺陷在本案专树修复，原反例在原失败环境重放通过，有新增回归，受影响固定组在修复后版本通过；不属于产品缺陷或需改合同的首红给出定位依据并具名移交，不得放宽断言或加大预算。
 | AC-06 | merge | 冻结采用版本的必要并集已验，结论和未覆盖边界已交 [W4 · 1401](1401-m35-windows-milestone-signoff.md)，复核变更及回退依据，完成归档和本案清理。 |
 
 **集中验收通过条件**　上述本案适用项逐项有可复算的同版通过证据或明确范围裁定。首败需具名修复和重验。独立复审确认无漏项后方可归档或签收。
@@ -138,8 +139,9 @@ Get-FileHash -Algorithm SHA256 -LiteralPath "$P/native/results.json"
 - [x] T-04 · work · 接 T-01 和首个 FFI 样本，可与 T-02/03 的准备并行。核 Win64 真 DLL、位权、原生对照及负控。V-04、05，AC-03。
 - [x] T-05 · work · 接 T-03、04，按接口实际采用补原生 AAC、资源回收与跨模块消费者，核 W1 已有结果的适用性。V-05、06，AC-03、04。
 - [ ] T-06 · work · 接 T-05 及 W4 冻结身份，重验失效证据与修复，交 W4 分项结论及回退。V-01～06，AC-04。 同时交 M3.5-W 的来源键、复用依据和未闭项。同步核本案集中验收交接项。
-- [ ] T-07 · review · 接所有 work 项。独立复核 AC-01～04、V-01～06，抽查一次真实原始结果和一项变异拒绝，核来源、遗漏、警告及规范影响。记录提交和结论。AC-05。
-- [ ] T-08 · merge · 接独立复审通过。核冻结后差额并重跑受影响项，写 §9、更新路线和归档链接，登记接收范围。按本仓守卫核本案材料与工作树清理，未闭项不得冒签。AC-06。
+- [ ] T-07 · work · 修复阶段（2026-12-20 用户裁定增设）。D-1400-08：`source_publication::atomic_replace` 的长路径原子替换。D-1400-09：t16 首红定位。修复后在专树重跑 ace-abi 及消费该库的 ace-av、ace-native、ace-aac-syntax 与语义集。AC-07。
+- [ ] T-08 · review · 接所有 work 项。独立复核 AC-01～04、V-01～06，抽查一次真实原始结果和一项变异拒绝，核来源、遗漏、警告及规范影响。记录提交和结论。AC-05。
+- [ ] T-09 · merge · 接独立复审通过。核冻结后差额并重跑受影响项，写 §9、更新路线和归档链接，登记接收范围。按本仓守卫核本案材料与工作树清理，未闭项不得冒签。AC-06。
 
 **批量回归另计。** 本案编号为 10 的倍数，实际交付时按仓规核对 `.last-batch-regression.json` 的 `covered_commit` 和当期里程碑批次。需要补跑时由主检出负责人预约单实例 `cargo t all`，避开其他 Agent 的批量窗口，按 Windows 范围核子项终态，交 W4 引用。立项和分项早验不触发全量。
 
@@ -428,7 +430,7 @@ r06 在专树执行 `python -B audit206.py`，0.172s，exit 0。工具核对脚�
 
 W4 已把本节 45 键汇入总账（[W4 增量 09](1401-m35-windows-milestone-signoff.md)），42 通过、3 待验。以下三项交 W2，闭合前不计签收。
 
-1. **`gen1_corpus_sweep_ac_native_probes` 首红无有效重放。** `next-run4` 的 ace-aac-gen1 为 32/33，该项内部 10.97s 超原 10s 门。r07 记为“单线程隔离重放通过”，但 `iso.ps1` 的过滤条件是 `gen1::gen1_corpus_sweep_ac_native_probes --exact`，该函数在 `tests/aac-gen1/tests/gen1.rs` 顶层、无模块前缀。`iso-sweep.log` 为 `running 0 tests … 15 filtered out`，SHA-256 `b8b2c52154ec2b47490f66385f2a638cb024d0b0979c94cfdf99f66620c91d9d`，退出 0 但零执行。请在实测提交用 `gen1_corpus_sweep_ac_native_probes --exact --test-threads=1` 重放，留 results.json 或带 test result 行的日志及摘要，不改时限。1395 `ace-aac-gen1`、1406-W2-native `原生 AAC、Hosted 与 Gen1 实链` 两键在总账中已降为待验。
+1. **`gen1_corpus_sweep_ac_native_probes` 首红无有效重放。** `next-run4` 的 ace-aac-gen1 为 32/33，该项内部 10.97s 超原 10s 门。r07 记为“单线程隔离重放通过”，但 `iso.ps1` 的过滤条件是 `gen1::gen1_corpus_sweep_ac_native_probes --exact`，该函数在 `tests/aac-gen1/tests/gen1.rs` 顶层、无模块前缀。`iso-sweep.log` 为 `running 0 tests … 15 filtered out`，SHA-256 `b8b2c52154ec2b47490f66385f2a638cb024d0b0979c94cfdf99f66620c91d9d`，退出 0 但零执行。**W4 已于 21:33 用本案 r07 的测试 exe、`r07/gen1` 制备件和 providers 自行重放：`running 1 test`，FAILED，`probes ran=28 failures=0 in 10.1766595s`，`gen1.rs:632` 报超 10s 门（当时机器另有两个 cargo/rustc 进程）。单线程隔离下仍超门，原先“隔离重放通过”的记录不成立。** 日志 SHA-256 `8435632671f45e511a521fcd4ac3857bc54ba8c0c723980771893b2cd7c14a50`，原件在 `D:/autostack/plan-artifacts/plan-1401/auto-lang/r01/delta09/gen1-replay/`。请在安静机器复测并给出结论：是环境归因（附安静机器上的通过回执）还是时限需要按依据调整（经独立流程合入后同版重放）。不得只凭零执行或带负载的记录关闭。1395 `ace-aac-gen1`、1406-W2-native `原生 AAC、Hosted 与 Gen1 实链` 两键在总账中已降为待验。
 2. **[D-1400-08](KNOWN-DEBT-AND-RISKS.md)** 是产品缺陷。ace-abi 454/454 只在临时短盘符根下成立，不关闭。修复合入后请在原 33 字符根下用同 prepared.json 重跑 ace-abi 并回交。
 3. **[D-1400-09](KNOWN-DEBT-AND-RISKS.md)** 的 `aac1068_t16_text_conversions_round_trip_checked_hir` 首红后单跑通过，原因未定，W4 在 r07 材料中未找到单跑回执。请补单跑回执与摘要；仍无法归因时按 §5.3 保留为未闭。
 
