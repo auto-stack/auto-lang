@@ -207,6 +207,11 @@ fn mir_native_cache_console_bss_restore_keeps_file_windows_checked() {
     );
     assert_eq!(get_unit_coff_by_id(&original, &meta, &id).unwrap(), bytes);
 
+    // The content flags decide whether the section occupies file bytes.
+    let mut renamed = bytes.clone();
+    renamed[sh..sh + 8].copy_from_slice(b".zero\0\0\0");
+    ace_av::coff_admission::check_coff_relocatable(&renamed).unwrap();
+
     // Each copy gets its own store and a freshly computed outer checksum.
     let reject = |tag: &str, body: &[u8], reason: &str| {
         let (store, key) = persist(tag, body);
@@ -250,6 +255,12 @@ fn mir_native_cache_console_bss_restore_keeps_file_windows_checked() {
         &bad,
         "section relocation table overruns the object",
     );
+    let mut bad = bytes.clone();
+    bad[8..12].copy_from_slice(&end.to_le_bytes());
+    reject("symbols", &bad, "symbol table overruns the object");
+    let mut bad = bytes.clone();
+    bad.push(0);
+    reject("trailing", &bad, "does not close the object");
     assert_eq!(get_unit_coff_by_id(&original, &meta, &id).unwrap(), bytes);
     drop(original);
     std::fs::remove_dir_all(root).unwrap();
