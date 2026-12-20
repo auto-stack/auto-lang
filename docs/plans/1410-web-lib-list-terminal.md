@@ -60,6 +60,11 @@ AC-01 work · V-01 列表值读写、标量转换与参数正确，原非列表�
 
 ## 9. 复审记录
 
+2026-12-20 · stage: merge · blocked · [收尾复核](../reviews/plan-1410.md) 1dfb36478。独立复审人核对 681 = 663 实跑 + 15 原忽略 + 3 性能排除，12 个 native_unselected 包含在 15 内。剩余 66 个实际失败点均需 Windows 或 MSVC，混合用例未到达部分未经验证。prepared 与结果哈希再次一致。aefc389a1 相对本次复审后主线只有文档变更。专树 48c40fb2b 与审核版剔除 docs 后零差异，T-05 未完成。
+
+- 续验使用含 48c40fb2b 全部实现的同源 Windows 专树、MSVC、原生 DLL 和命名管道环境，按本平台重新制备 `cargo t ace-a2x --prepare-only --debug-tools --out <本案目录>/win-prep`，再用 `cargo t ace-a2x --run-prepared <本案目录>/win-prep/prepared.json --out <本案目录>/win-verify`，核总分母与 66 项的实际执行和完整断言。不得复用 Linux 二进制或删除原始失败。合入前复核新主线和锁、固定组及批量触发。
+- 未授权跨平台拆分时保留 codex/lang-1410 和兄弟树、专树目标及 plan-artifacts/plan-1410/auto-lang。TERM-029 独立验收与清理不影响本案。受检 E4 的源、工具和使用范围见产品计划。
+
 stage: merge · frozen gate blocked · 复审后主检出 6be645532，专树守卫清，range-diff 3c9ad6f85→a8c60aa60、fb23f4563→d57a491e1、21802573a→832185d2c、feeaa232c→945b78f5e 四项等价，规范待交付 48c40fb2b01e85f370b056de704ac70d54f26303。crates、锁与审查版一致。AC-04 仍未签，未把 Windows 失败改成跳过。
 
 - V-03 全机核空档，5 jobs，NEXTEST_TEST_THREADS=4。cargo t ace-a2x --select-only 首次因外置 CARGO_TARGET_DIR 被驱动拒绝 0.254s，清除覆盖后选择 0.291s。--prepare-only --debug-tools 全命令 107.496s，驱动 107.351s，prepared.json SHA256 7ea653884796d9af41cfb6e2716b9e8e0b2d6f8969a69075fac1fc812e14d326。--run-prepared 同组全量首次 56.027s，589 过、74 失败。
