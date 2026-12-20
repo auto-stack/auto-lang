@@ -86,6 +86,8 @@ T-03 · 在 `3167f093cf38e256a21b810cac1ef66b67b7927f` 用 cargo t auto-test-cas
 
 **T-05 · stage: merge · landed / canonical_verified**。本地 master 从 ff90426199 快进到 3167f093cf，树 ab307c05d8dc10e1fbdebb1bdd5b727f5f99f9c0。TSV 摘要与实施版完全一致。冻结提交未变化，复用 V-03。无规范增量。D-1399-01 关闭，W1 及 W4 的增量 06 修订交接已记入各案，四条修订行均通过，材料摘要 9922723a5bd5f42bef82b0a964621aa78471db56a828d289ad47c9655088c187。见[交付报告](../../reports/plan-1405.md)。外置材料只在本案 r01。构建只在本树 target 和 scripts/full-regression-driver/target，无其他外置消费路径。旧版首败仍在各自计划。
 
+**2026-12-20 · cleaned · outcome: pass · archived**。归档 b867621bdd。核路径、归属、活动进程及所有输出根。双树与材料均经 wt-guard.ps1 clean，移除两树、合入分支及空组，随树清理两处 target 6,644 文件、2,369,269,999 逻辑字节。删除唯一材料区 30 文件、9,854,670 逻辑字节，复核路径均已不存在，关闭登记，无保留。
+
 ## 10. 待澄清事项
 
 无。范围外的失败按责任单列。
