@@ -28,7 +28,7 @@
 | 1 | M3.5 | [OS-105 · S5b](../../../../auto-os/docs/plans/105-m35-spark-apps-acceptance.md) | drafting 0/6 | 立即清点 29 入口与产品 pin，先收五款开发证据，再逐批核其余 23 款。向 W3a、W3b 滚动交件。 |
 | 1 | M3 | [Man-009 · B07](../../../../auto-man/docs/plans/009-m3-public-av-a2r-rq.md) | drafting 0/6 | 接 B02～05，核 AV 和安装包公开入口。先交最小四格给 D04，再核目标复验。 |
 | 1 | M3 | [Term-030 · B08](../../../../auto-term/docs/plans/archived/030-m3-shared-linux-pty.md) | archived 6/6 | Spark ARM64 已交（共用 `libautoterm_core.so` `de5be768...`，`auto-lang@0d6835774`、`auto-ui@2533efae`、`auto-term@d75a00ba`）；已向 C05、C07 交可用库与失败合同。Aunix x86-64（V-04）与 Windows 4 例原生回归待目标机回验。 |
-| 1 | M3 | [UI-286 · B09](../../../../auto-ui/docs/plans/286-m3-graphics-media-devices.md) | drafting 0/6 | 先验渲染设备、缩放和媒体生命周期。B06 现场输入齐备后交 Aunix 设备结果。 |
+| 1 | M3 | [UI-286 · B09](../../../../auto-ui/docs/plans/archive/286-m3-graphics-media-devices.md) | archived 6/6 | Spark 已交（`auto-ui@66e1844b`）：X11 真窗两档缩放 × tiny-skia、wgpu+NVIDIA、wgpu+lavapipe 实测，进程内缩放与媒体生命周期 4 例。真实指针命中、libmpv 解码、Spark Wayland 与 Aunix V-04 保持开放，Aunix 结果待 Windows 侧回验后并入 [D06](../../../../auto-os/docs/plans/108-m3-release-candidate-freeze.md) 能力表。 |
 | 1 | M3 | [Man-007 · D05](../../../../auto-man/docs/plans/007-install-app-and-featurepack.md) | executing 0/9 | 仅恢复 D05 的 T-01 依赖与真实后台接线核查。D03 已归档。B07、D04 齐备后在 Aunix 验用户级安装、更新、卸载。 |
 | 1 | M3 | [Notes-010 · C03](../../../../auto-notes/docs/plans/010-m3-notes-installed-recovery.md) | drafting 0/6 | 立即交 Notes 版本、服务和数据根供 D04，B06、B07、D04 到位后核中文、附件和恢复。 |
 | 1 | M3 | [Explorer-009 · C04](../../../../auto-explorer/docs/plans/009-m3-explorer-a2r-file-flows.md) | drafting 0/6 | 使用 UI-285 补 Explorer 两个 A2R 真窗，核文件与权限。W3 四格、B06 就绪后核安装及打开。 |
