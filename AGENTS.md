@@ -24,6 +24,12 @@ All AI coding assistants working in this repository must strictly adhere to the 
 
 ### 1. Task Sizing & Triage
 
+> **auto-lang 计划单端取号（2026-12-20 用户裁定）**　只有 Windows 的 `master` 主检出创建计划。
+> Windows 用 Git Bash 运行 `scripts/new-plan.sh <slug>`，将计划文件和 `docs/plans/.next-id` 一起提交。
+> Spark 如需新计划，将主题与范围交给 Windows 取号，收到对应提交后沿用该编号、文件名和计划。
+> Spark 可继续实施、验证和更新已分配的计划，不自行新建计划或修改取号簿。
+> 本次同步前已在 Spark 创建的 1413 保留原号，接入时只带回该计划及其工作，保留 Windows 的计数器。
+
 - **L0: Trivial Fixes (轻微修改)**
   - *Criteria*: Minor typos, comment updates, or 1-2 line simple bugfixes without side-effects.
   - *Action* (**2026-09-15 用户裁定：小型改动同样必须走 worktree，master 零 WIP 代码**):
@@ -38,7 +44,7 @@ All AI coding assistants working in this repository must strictly adhere to the 
 - **L1: Feature / Module Tasks (模块/特性任务)**
   - *Criteria*: Any new feature, multi-file change, complex bugfix, or cross-backend parity implementation.
   - *Action*:
-    1. Run `scripts/new-plan.sh <slug>` on the default checkout (master) to atomically take the next `<NNN>` plan ID from `docs/plans/.next-id` and create the plan skeleton (v2 frontmatter).
+    1. On the Windows primary checkout (`master`), run `scripts/new-plan.sh <slug>` to allocate the next `<NNN>` and create the plan skeleton (v2 frontmatter). On Spark, sync the Windows allocation commit before starting work.
     2. Fill `docs/plans/<NNN>-<plan-name>.md` (needs-analysis seeded from [docs/specs/overview.md](docs/specs/overview.md)) detailing goals, design, task checklist, and verification plan; present for confirmation before executing.
     3. Create a dedicated worktree in the sibling-group layout (Plan 529): `git worktree add D:/autostack/.wt/lang-<NNN>/auto-lang -b plan-<NNN>-dev`，或一键 `bash scripts/new-wt-group.sh lang-<NNN> --branch plan-<NNN>-dev`（自动补 auto-down 兄弟 detached；基面恒钉 master，PLAN-726 T-04）. Cross-repo plans add sibling worktrees into the same group dir (e.g. `.wt/down-047/{auto-down, auto-lang}`) so `../auto-lang` resolves uniformly.
     4. Perform all code implementation and testing inside that worktree; plan-file bookkeeping (`[✅]` markers, frontmatter flips) stays on the default checkout.
