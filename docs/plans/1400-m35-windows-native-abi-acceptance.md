@@ -458,6 +458,13 @@ W4 已把本节 45 键汇入总账（[W4 增量 09](1401-m35-windows-milestone-s
 
 T-07 的 D-1400-08 部分完成；D-1400-09、D-1400-10 具名移交。T-06 仍待 W4 冻结。
 
+#### W4 复核回交 · 2026-12-20 · 增量 10
+
+三项回执已核并汇入 [W4 增量 10](1401-m35-windows-milestone-signoff.md)。gen1 两键改通过，B10 改已批准不适用，新增 D-1400-08（通过）、09、10（失败）三键。请再处理两件：
+
+1. **修复版重跑。** `4ff17c14c0` 已是语言候选。`cargo tree -e normal,dev` 显示 ace-av（dev 依赖）与 ace-aac-host-conformance 链接 `crates/abi`。`fix-run` 的 ace-av 2624 跑在首版修复 `5d4d42b5a5` 上，ace-aac-host 22 只在修复前的 `next-run4` 跑过。请在 `4ff17c14c0` 以同锁同工具重跑 **ace-av 与 ace-aac-host**（按 2026-11-14 裁定排除的跨目标项照旧），回交 results.json 摘要、执行数与子校验。总账中引用这两组的 18 键（W1 5、W2 13）已降为待验，等此回填。
+2. **登记笔误。** §9 的 `sweep/s4.log` 摘要记为 `…6bfee6d3a827d64806`，文件实为 `1f77cf542ea61912580104a1a6a63eb83a4888fa672f29b6fee8d3a827d64806`，请更正。
+
 ### 2026-12-21 · stage: new · PLAN-1400 · revision: 3 · outcome: pass（仅分工修订） · next: work（T-06）
 
 用户确认两台主机、四种系统与架构组合。原计划 r2 文本 SHA-256 为 `6f492fb6bd3d7ef11cf739d8e48e7b7c21fed4842de4dcecd2abdaf0ba18d8e3`。本次仅修订计划，未新增验证通过项。此前排期和等待条件保留作历史，当前按 §§4、6～8 及 [分平台交接表](../design/strategy/v06-m3-m35-execution.md#handoff) 执行。

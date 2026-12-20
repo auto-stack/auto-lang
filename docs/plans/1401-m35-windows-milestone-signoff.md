@@ -407,6 +407,25 @@ auto-down、auto-musk 根目录无 `Cargo.toml`，不在本检查内。三个失
 
 **对冻结的影响。** 这三仓在各自提交锁更新之前，都没有能与语言候选 `17dfb1871f` 配对的版本：凡以 `--locked` 运行的构建与用例都会零执行。auto-web `10db13179a` 同时是 auto-ui 与 auto-os 的依赖 pin，auto-os 的 25 个挂载里也有它；更新 auto-web 锁会牵动这些 pin，须由各责任仓按自己的流程提交并回交新的采用提交。auto-man 影响 W3a 的 install 三键与 T-06 的安装回退演练；auto-os 影响 OS-102 的 x64 CLI 与 Wayland 键，以及 W3a 的桌面宿主键。T-03 在这三仓回交前不能冻结。
 
+#### T-05 · W2 回交汇入（增量 10）· 2026-12-20 22:40
+
+W2 在 [1400 §9 “W2 回交”](1400-m35-windows-native-abi-acceptance.md)（`7845629566`）处置了交办三项，并撤回自己两条零执行记录（r07 的 gen1“隔离重放通过”、D-1400-08 首版登记里的错误梯子）。W4 在专树运行 `python -I -B "$P/delta10/ingest10.py"`，exit 0，0.077611s。
+
+**回执核对。** `r07/sweep/s1`～`s5.log` 每份均为 `running 1 test`、`1 passed`，用时 8.96、7.94、9.23、8.99、8.11s（门 10s）。`fx3-abi-long/results.json` 为 ace-abi 458/458、子校验有效、gate 为真；`fx2-abi-short` 457/458，唯一红项是 D-1400-10；`fix-run` 中 ace-native 545、ace-av 2624、ace-aac-syntax 56 全过，ace-abi 7 红作废。`t16.txt`、`t16-stage.txt` 摘要相符。**一处登记笔误**：1400 §9 把 `sweep/s4.log` 记为 `…6bfee6d3a827d64806`，文件实为 `1f77cf542ea61912580104a1a6a63eb83a4888fa672f29b6fee8d3a827d64806`（差第 51 位；文件修改时间 22:08 即运行时刻）。W4 以文件为准，已请 W2 更正。
+
+**候选变更。** D-1400-08 的修复 `4ff17c14c0` 已在 master，只改 `crates/abi/src/source_publication.rs`，锁与组表未变。auto-lang 候选由 `17dfb1871f` 推进到 **`4ff17c14c0`**。按 §5.3 先作废受影响记录：`cargo tree -e normal,dev` 显示 ace-abi、ace-av（测试的 dev 依赖）、ace-aac-host-conformance 链接该 crate，ace-a2x、auto-generation-core、ace-native 和三个 case-parity 目标不链接。ace-abi 已在修复版重验 458/458；**ace-av 与 ace-aac-host 的证据取自修复前**（W2 的 `fix-run` 跑在首版修复 `5d4d42b5a5` 上，与最终版只差该文件的后一步解析），须在 `4ff17c14c0` 重跑后回填。证据引用这两组的 18 键（W1 5、W2 13）在总账中降为待验。
+
+**状态变化。** gen1 两键由失败改通过（环境归因，首红保留，不改时限）。1407 V4 的 B10 由待验改已批准不适用（W2 正式请示，依据 1407 §9 V4：B10 仅扩 Spark 树，Windows 入口拒绝、产出 0）。新增三键：D-1400-08 通过；D-1400-09、D-1400-10 失败，均未闭。
+
+| 分线 | 通过 | 已批准不适用 | 失败 | 待验 |
+|---|---:|---:|---:|---:|
+| W1 | 31 | 0 | 0 | 16 |
+| W2 | 37 | 1 | 2 | 8 |
+| W3a | 0 | 0 | 0 | 59 |
+| W3b | 0 | 0 | 0 | 120 |
+
+合计 **274 键**：68 通过、1 已批准不适用、2 失败、203 待验。未闭：D-1400-09（descriptor 阶段预算余量 1.8 倍，交 AAC 语义负责人）、D-1400-10（根因未定）。按 §5.3 这两项关闭前 W2 不能签。材料 `r01/delta10/`：`ingest10.py` SHA-256 `07cf205c9ceda4a0d6564ce60de073a662b7a0b3a2912d69a7930bd7af7d5be3`，`ingest.json` `2dde8bc3356ec31989c19cf55c8496742ec660dfe90840d3b33ee2ca3e0ba04f`，`actual.csv` `07f70cddfcbfd594d55c2bfecfb6a887da759a5d6febd04a1ae68af5a9d668d8`。
+
 ### 2026-12-21 · stage: new · PLAN-1401 · revision: 4 · outcome: pass（仅分工修订） · next: work（T-03）
 
 用户确认两台主机、四种系统与架构组合。原计划 r3 文本 SHA-256 为 `18310264fbc1e09377a676659db565934dfd6db570df6f4ae295a4f8a32b5860`。本次仅修订计划，未新增验证通过项。此前排期和等待条件保留作历史，当前按 §§4、6～8 及 [分平台交接表](../design/strategy/v06-m3-m35-execution.md#handoff) 执行。
