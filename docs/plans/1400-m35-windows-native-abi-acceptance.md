@@ -424,6 +424,16 @@ r06 在专树执行 `python -B audit206.py`，0.172s，exit 0。工具核对脚�
 
 回退：上一已验候选 `0f7dfb336c`，同锁、同工具，重建预制与空缓存后复查本节具名用例。未交：W4 冻结身份、冻结后差额、交付批量回归、T-07、T-08。T-06 仍开放，5/8。
 
+#### W4 交办 · 2026-12-20 · 增量 09 汇入时的三项
+
+W4 已把本节 45 键汇入总账（[W4 增量 09](1401-m35-windows-milestone-signoff.md)），42 通过、3 待验。以下三项交 W2，闭合前不计签收。
+
+1. **`gen1_corpus_sweep_ac_native_probes` 首红无有效重放。** `next-run4` 的 ace-aac-gen1 为 32/33，该项内部 10.97s 超原 10s 门。r07 记为“单线程隔离重放通过”，但 `iso.ps1` 的过滤条件是 `gen1::gen1_corpus_sweep_ac_native_probes --exact`，该函数在 `tests/aac-gen1/tests/gen1.rs` 顶层、无模块前缀。`iso-sweep.log` 为 `running 0 tests … 15 filtered out`，SHA-256 `b8b2c52154ec2b47490f66385f2a638cb024d0b0979c94cfdf99f66620c91d9d`，退出 0 但零执行。请在实测提交用 `gen1_corpus_sweep_ac_native_probes --exact --test-threads=1` 重放，留 results.json 或带 test result 行的日志及摘要，不改时限。1395 `ace-aac-gen1`、1406-W2-native `原生 AAC、Hosted 与 Gen1 实链` 两键在总账中已降为待验。
+2. **[D-1400-08](KNOWN-DEBT-AND-RISKS.md)** 是产品缺陷。ace-abi 454/454 只在临时短盘符根下成立，不关闭。修复合入后请在原 33 字符根下用同 prepared.json 重跑 ace-abi 并回交。
+3. **[D-1400-09](KNOWN-DEBT-AND-RISKS.md)** 的 `aac1068_t16_text_conversions_round_trip_checked_hir` 首红后单跑通过，原因未定，W4 在 r07 材料中未找到单跑回执。请补单跑回执与摘要；仍无法归因时按 §5.3 保留为未闭。
+
+另：总账只收五态。原报“排除”（1407 V4 B10）需给出 Windows 不适用的批准依据才可记为已批准不适用；“范围核对”两项 W4 已按键的预期记为通过，原标签保留在证据前缀。
+
 ### 2026-12-21 · stage: new · PLAN-1400 · revision: 3 · outcome: pass（仅分工修订） · next: work（T-06）
 
 用户确认两台主机、四种系统与架构组合。原计划 r2 文本 SHA-256 为 `6f492fb6bd3d7ef11cf739d8e48e7b7c21fed4842de4dcecd2abdaf0ba18d8e3`。本次仅修订计划，未新增验证通过项。此前排期和等待条件保留作历史，当前按 §§4、6～8 及 [分平台交接表](../design/strategy/v06-m3-m35-execution.md#handoff) 执行。
