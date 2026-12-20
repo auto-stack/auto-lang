@@ -328,6 +328,23 @@ win64-v3 以 T-02 的 rustc 入口重建 1.0007748s、运行 1.3088511s。旧与
 
 **T-05 早验完成，5/8。** 1391、1398 仍为 drafting，首轮 Windows 早验不能代其交件。D-1385-01 的非生产缓存边界仍单列。T-06 接 W4 冻结身份，复核最终采用的共享输入、加载及实际 ABI 消费差额，异常时撤回该版消费者并以原件核对。
 
+#### r04 · AV 与资源回收
+
+冻结实施 `bcaa0f2661`。按 `cargo t ace-av --select-only`、`--prepare-only --debug-tools` 和 `python -B "$P/win-av.py"`，0.2151949/237.8383943/480.9948841s，均 exit 0。同上原生组的 fixed-tests.py 入口，调用 17 项工具，按 [1402 §9](archive/1402-av-prepared-c-dll-lifetime.md) 的精确五项排除。2661 个声明，34 个正式性能过滤，5 个 Linux 等跨目标混合例归专机，另 1 个原忽略 publish_1147::pub_1147_race_helper。平台预查 2.733822s、发现 2.69067s、运行含清理 474.57961s，内部 471.777s，最高并行 2。原始 started 比实跑多 1，逐名确认该项终态为 ignored。其余与 selected、终态、results 完全一致，child_validation.valid 和总门均真。**2621/2621**。同法核上方 Native 全集 578，性能过滤 20、目标排除 13、原忽略 2、实跑 543。
+
+- 1402 的最后释放和缺库/摘要/恢复各 0.060534s、0.060497s。async_wait_cancel_flag_survives_cancel_until_late_completion 0.007934s、async_wait_submit_rejection_releases_registry_and_port_once 0.008271s。四项均在组内。
+- 排序后的实跑键逐行 LF SHA-256 `8c4b7126e40c439405e8271207a5b7020dfa22c18f995671c4461b497b01eea5`，prepared.json 为 `00e44cd02c8c22089380c291c631d85ca27eac0346f611745dc05ef1dd424780`，results.json 为 `d95a08c5af4fd29c9dd162a163d650bf0a9a2e6c6c6773a3bd22db55f70a517d`。交 W1、W4 共用，不与 1399 的旧版或 1402 的历史实跑重复计数。
+
+#### r04 · 目标、缓存与已知边界复验
+
+复核基于 `bcaa0f2661`。用 cargo test --locked --offline -p ace-native --lib --tests --no-run --message-format=json-render-diagnostics 取同次唯一 rlib 和 native 路径，407.5041309s，exit 0。按 r03 相同库选择用 rustc --edition=2021 -C linker=rust-lld.exe -C link-arg=/STACK:33554432 重建逐字相同的 win64-v3.rs（SHA-256 `fea1528f718af731386e80f9e62a5282dd9b1c8c8257e895a80b599e4234ba64`）。构建 0.8775278s，执行 1.1217859s，均 exit 0。每轮新开驱动并实际执行。默认和显式 Win64 均 WindowsFastcall、win64，冷建/重开/改变/恢复为 42/42/43/42，两次命中不再发射，第一、二、四轮 A 的 ID 一致。目标、ABI、运行库及 machine 错件被拒。把 PE 放入 COFF 槽或令重定位表越界，分别 0.0293683/0.0238888s，明确拒绝且原件可读。强制链接失败保留 PE 和收据，重启为 42。probe.log SHA-256 `719133a2e1780d795b4de681fdbdbd0f5c57af46be4db18c9ca8c4da1ac4a88e`。
+
+**D-1385-01 本版复现**。V-03 生产 A09 的语言单元、控制台输出和退出检查均通过。按来源键再单验非生产的 console 单元直接入 A09。沿用 1385 SRC、console_compile、console.stdout 授权、split_units、emit_console_unit_coff，未生成 Linux 目标。第一次探针把 console 配置送到语言发射入口，构建 0.814853s / 执行 0.1823912s，exit 101。第二次试用私有编译入口，编译 exit 1，0.1941185s。第三次 console 走普通指纹被明确拒绝，0.7919059s / 0.1849153s，exit 101。这三次均未到达 A09 还原，不作产品判定。
+
+最后以实际 console 对象的 content_hash 作为隔离缓存样本指纹，CoffMeta::for_unit、put_unit_coff 后关闭 ManagedStore，再 open_existing 和 get_unit_coff_by_id。bss4.rs SHA-256 `8ac45d476adb0550100824440f156c4f55ea2e25a678593bafc5b5b51bee25cc`，同上另传同次 ace_av，0.8702122s / 0.2087814s，exit 0/1。569 字节 AMD64 COFF，.bss 大小 65536、原始指针 0、flags c0100080，写成功，读取报 `Admit("coff", "coff admission: malformed object (section raw-data window overruns the object)")`。对象 SHA-256 `32bfcb9c17245e6a298818df67303773b1f31c5eaed9bcc0469869aff3cff249`。这条额外检查按失败交 W4。当前 console 没有单元缓存消费者，维持原边界；未来采用前按 [D-1385-01](KNOWN-DEBT-AND-RISKS.md) 补合法节与越界负控。未动生产准入。
+
+W4 增量 06 回交 33 个 W2 早验键，其中 29 个通过、1 个失败、3 个待交，详见 [1401 §9](1401-m35-windows-milestone-signoff.md)。T-06 仍待冻结。
+
 ## 10. 待澄清事项
 
 缺少受影响的编译工具、驱动或可复用依赖时由 W2 负责人排期。若观察到共享 ABI 变化，先核受影响真实调用方并冻结旧版作为回退。不能以未交付 ARM64 能力为由跳过既有 Win64 义务。

@@ -8291,6 +8291,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **影响**：目前没有消费者。任何今后把 console 单元纳入 A09 的车道都会在读取侧失败：存入成功、恢复被拒，污染留在存储里直到被逐出。
 - **关闭条件**：出现需要缓存 console 单元的车道时，按 `IMAGE_SCN_CNT_UNINITIALIZED_DATA` 豁免该类节，并补一条“`.bss` 节原始窗口越界仍然拒绝”的负控。owner 为 S3b / PLAN-1390 或首个受影响车道。
 - **来源**：PLAN-1385 用例 `plan1385_v01_windows_unit_lane_still_round_trips_its_product` 的首版误用了 console 单元（`1385-w04`），已改为语言单元；计划归档件 `docs/plans/archive/1385-m35-ac-native-target-identity.md` §9。
+- **2026-12-20 Windows 再验**。[1400 r04 bss4](1400-m35-windows-native-abi-acceptance.md) 在 bcaa0f2661 直接写入 569 B 的 AMD64 console 单元，.bss 大小 65536，原始指针 0，flags c0100080。重新打开存储读取仍拒绝原始数据窗口。真实控制台不经过这条单元缓存路径。生产语言单元冷建、重开、变更、恢复均通过。W4 将额外检查记失败，不替代原关闭条件。
 
 ## D-1385-02 — 固定组驱动对含 `case-*` 组的并集使用 `--timings` 时在结果写完后以退出码 2 结束（OPEN，2026-12-19，PLAN-1385 T-05 发现，交固定组驱动 owner）
 

@@ -274,6 +274,14 @@ Windows 历史实跑点 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f` 并非复核�
 - 同树执行 `python -I -B "$P/delta06/verify_t04_controls.py"`，沿用 05 的控制，仅替换目录和候选。11/11，0.003940s，exit 0，t04-controls.json SHA-256 `46b323965ffaf200febd654ab589f75708f02ffef2feea170d9f4c2ed7011544`。仅副本反控。
 - W1 历史 33 项通过的提报中，4d39dd56b5 和 63068839be 的 sha16 检查引用了 ace-aac 与 case-av-language-parity，未覆盖实际的 obligation_ledger 和 aac_baseline。两键撤回待验，按同候选 auto-test-cases 的具体用例再核。不得通过替换历史摘要消除原始差异。
 
+#### 增量 06 · Windows 逐键早验与更正
+
+2026-12-20。在 1401 专树运行 `python -I -B "$P/delta06-reconcile.py"`，0.2475135s，exit 0。核候选 `bcaa0f266170dcbf9db6c824adb86a6dcd8f9955`、实际锁、1404 归档版摘要、1400 r04 的来源终态及原始键。按既有控制核名单、负责人、候选、证据和实跑数。下列为 Windows 的早验表，共用实跑按引用回填，不汇总行内次数。
+
+- [W2](1400-m35-windows-native-abi-acceptance.md) 第一版 33 键中 29 通过、3 待验、1 受阻。actual-w2-early.csv SHA-256 `8eff852969d08e6582418ca0fa209b4585a44c636122786f1b5432f03768b9ae`。核独立的 1400 r04 bss4 实件后，再运行 `python -I -B "$P/delta06-bss.py"`，0.0146648s，exit 0，仅更新 1385 的 V-03 一键。**采用 actual-w2-early-v2.csv，29 通过、1 失败、3 待验**，SHA-256 `d56b9a5d270ab168161bc07eebd6d79c7350a0356bda295f8bcc9b7cbc9f9064`。语言缓存和双流通过，直接将 console 的未初始化节送入 A09 的额外检查仍失败。生产路径未采用该组合，D-1385-01 保留。1391 的启动、1398 的标量调用及库生命周期三个键仍待来源交付。
+- [W1](1399-m35-windows-language-aac-acceptance.md) 的 actual-w1-amendment.csv 仅覆盖两项 sha16 更正和两个新增键，3 通过、1 失败。SHA-256 `de45b0706637fc7fc4cf5188fc8d8b8dd33cc3501ccfe36504c751266a0fafea`。联同 05 的其余历史条目，34 项有早验证据，D-1399-01 失败，1386 交叉工具 1 项待专机确认。历史记录在冻结后按输入适用性复核。
+- W3a 55、W3b 112 仍由 UI-278 与 OS-102 主验，不在上述实跑内。T-03 仍未冻结，未签 H4、S5d 或里程碑。
+
 ## 10. 待澄清事项
 
 无上次基准或变基身份残缺时由该仓负责人提供实例、差异和重建链。范围变更须由对应负责人说明批准来源。无法确认时保持未签，不能让 Spark 重新打开所有历史计划。
