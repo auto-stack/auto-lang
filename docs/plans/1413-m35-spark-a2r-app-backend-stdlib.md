@@ -43,7 +43,7 @@ Spark AArch64 Linux、Rust、ace-a2x-rust、auto-generation-core、a2r-std、aut
 
 本案在 §9 或正式报告中给出提交、工具与依赖锁、可复建输入、命令、逐项预期和实测、首败与剩余项。核 [分平台交接表](../design/strategy/v06-m3-m35-execution.md#handoff) 中的接收计划和键后，可独立复审、合入及归档，无需下游运行或回签。缺少本机必验证据、真实失败未处置或未通过复审仍阻断本案。下游失败阻断对应验收和签收，具名回交修复并按同版重测。
 
-- **1413-W** → [1399 · W1](1399-m35-windows-language-aac-acceptance.md)、[1400 · W2](1400-m35-windows-native-abi-acceptance.md)。在 Windows/MSVC 按 1413 V-04 复跑四组及受影响增量，逐例核 66 个 MSVC、/STACK:268435456、32 个 Node 依赖、worker 空 stderr 与 HTTP 截止。W1 主测，W2 核工具、链接和 ABI 差异，保留首败与重放。
+- **1413-W** → [1399 · W1](archive/1399-m35-windows-language-aac-acceptance.md)、[1400 · W2](archive/1400-m35-windows-native-abi-acceptance.md)。在 Windows/MSVC 按 1413 V-04 复跑四组及受影响增量，逐例核 66 个 MSVC、/STACK:268435456、32 个 Node 依赖、worker 空 stderr 与 HTTP 截止。W1 主测，W2 核工具、链接和 ABI 差异，保留首败与重放。
 
 ## 5. 详细设计
 
