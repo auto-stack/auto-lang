@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac, auto-abi, auto-av]
-current_step: 4
+current_step: 5
 total_steps: 8
 ---
 
@@ -124,7 +124,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath "$P/native/results.json"
 - [x] T-02 · work · 接 T-01，核 Win64 旧入口、目标身份及缓存 A/B/A，先做高风险早验。V-01、02，AC-01。
 - [x] T-03 · work · 接 T-02，对采用版本实跑 PE、双流、错误与恢复。V-03，AC-02。
 - [x] T-04 · work · 接 T-01 和首个 FFI 样本，可与 T-02/03 的准备并行。核 Win64 真 DLL、位权、原生对照及负控。V-04、05，AC-03。
-- [ ] T-05 · work · 接 T-03、04，按接口实际采用补原生 AAC、资源回收与跨模块消费者，核 W1 已有结果的适用性。V-05、06，AC-03、04。
+- [x] T-05 · work · 接 T-03、04，按接口实际采用补原生 AAC、资源回收与跨模块消费者，核 W1 已有结果的适用性。V-05、06，AC-03、04。
 - [ ] T-06 · work · 接 T-05 及 W4 冻结身份，重验失效证据与修复，交 W4 分项结论及回退。V-01～06，AC-04。 同时交 M3.5-W 的来源键、复用依据和未闭项。
 - [ ] T-07 · review · 接所有 work 项。独立复核 AC-01～04、V-01～06，抽查一次真实原始结果和一项变异拒绝，核来源、遗漏、警告及规范影响。记录提交和结论。AC-05。
 - [ ] T-08 · merge · 接独立复审通过。核冻结后差额并重跑受影响项，写 §9、更新路线和归档链接，登记接收范围。按本仓守卫核本案材料与工作树清理，未闭项不得冒签。AC-06。
@@ -307,6 +307,26 @@ win64-v3 以 T-02 的 rustc 入口重建 1.0007748s、运行 1.3088511s。旧与
 | 1046 语法身份与条件列表 | 0.4877058 / 0.7587787 | 0.0462943 / 0.2237748 | 仍为嵌入表不符和 MODULE_ERR SYNTAX alpha.at |
 
 这次复验共 20.7892537s，子项收据均有效，5 项中 2 通过、3 复现。四个 result.json 按相对路径排序拼原字节 SHA-256 为 `9c4033b4ad212e38968a82912c0476afa3ad8788b2310f09de4dc4954e697804`。首轮四组总门仍为失败，按原键去重复核后 103 项有通过证据，17 项未过（Syntax 16、Gen1 boot 1）。另有语义专项 6 项未过。合计 **23 项未通过，已知超时项全部完成空闲复验**。无 1402 相关失败，未签 W2 整体。后续按 D-1400-04～07 交 AAC、前端与 Bridge 负责人，修复后从同版重新制备，回归原失败及受影响范围。W4 领取 1402 释放/缺件和 1403 CT/Hosted 的修复差额，不改其他任务维护的 delta05。
+
+#### 2026-12-20 · r04 · T-05 接收修复候选
+
+已核 022a363820 至 350d496cc1 非文档差异为空，干净的专树由前者同步到 `bcaa0f266170dcbf9db6c824adb86a6dcd8f9955`，依赖 48cd962fbd 未变。D-1400-04～07 的首败键集 SHA-256 `1a5c167c12be4b7f410a87a08312d3dfe208d46a0dc90a4e37914d2ee5ece649`。按原二进制、名称和断言复验，**23/23 通过**，另有 3 项新增通过。原始终态分别见 PLAN-1404 §9 的逐名记录。完整组及实际消费另核。
+
+1400 已登记 r04，Windows x64、MSVC、同树 target。1404 负责原生 AAC 和语义实跑，1400 单独使用低优先级、编译 1、测试 1 复核 Native 和 AC。依 W4 增量 06 的 33 个 W2 键审查，W1 摘要两键由同版 auto-test-cases 提供交叉核实。1400 的 cargo t ace-native case-ac-language-parity ace-adapters --select-only 0.5596647s，exit 0。
+
+#### r04 · Win64 原生与 AC 语言消费者
+
+- `cargo t ace-native --prepare-only --debug-tools --out "$P/native-prep"` 970.5922691s，exit 0，归档 453.958768s。旧版命名检查见 r03。以 r04 的 win-native.py 在 execution_lease 下调用 fixed-tests.py 的 verify_prepared、plan_from_manifest、enumerate_rust、execute_plan。保留原配置和 `::performance::` 排除，额外列出原归档名单 4.647613s，556 个可运行、2 个原忽略。从 crates/native/src/mn_target_plan1385_tests.rs 提取该提交第 165、270、323、450、483、547、634、696、805、851、920、1066、1218 行的 13 个完整名称，排除 Linux 目标生成、准入与 ISA 选择。保留 88、225、339 行的 Windows 常量、目标往返与错误请求。Linux 腿/WSL 归专用环境，不计通过。将剩余完整名称交 required_tests，核对实际发现及逐例终态。
+- Windows 适用集 **543/543**，原忽略 2 项是 legacy_store_artifact 与 real_linked_elf 专项。nextest 汇总 35 skipped 含平台、性能和原忽略。发现 4.56902s，运行命令 284.29683s，内部 279.664s，整个脚本 294.4448013s，exit 0。SDK audit1027_utf_02、A09 Windows 与 elf03_windows_twin_real_pe 分别 2.08708、0.07590、0.27410s。子校验有效，最高并行 1，未运行和错误表均空。完整名按序逐行 LF SHA-256 `1e4462d3c04a5fb3cc02e556d2b182207b52ec5a7b0f962d022c6681275ebd44`，prepared.json 为 `99d589754ed78838f5b28f977b7fbbf06ec4bbce7227381d0ef8fd5a43296df6`，results.json 为 `9456a592f1e09512cc0c1bc2e7951a858e1c59997aa8baf43461aedc624e9622`。
+- `cargo t case-ac-language-parity` 以 --prepare-only、--run-prepared 同一 case-pre/prepared.json 执行，命令 63.2403998s / 98.4536533s，均 exit 0。发现 3.585565s、执行 86.392509s。3104 个检查中原 SKIP 348（AC 117），其他视图 NOT_RUN 2120。实际 **636/636**，language 627、scalar 9，每个 execution_key 对照 suite、case_file、source、oracle 摘要，0.041328s。排序逐行 LF SHA-256 `bce8c23c5035372ee3a9cfca3b62c20b10584d103d91da01ac03979b778af76a`，prepared.json 为 `063ef5dc6da75fb42f3b142db1c1689c40947713477e0f271dbb592c8b9a809c`，results.json 为 `8bddb80ebdf68cab0cf20b6fea6e37105dded3b9ed00bd067013b09059d8ed97`。均含进程清理，无单独计时。
+
+#### r04 · T-05 交接
+
+1404 实施 `bcaa0f266170dcbf9db6c824adb86a6dcd8f9955` 已由独立复审并快进至 master，完整运行见 [1404 §9](archive/1404-aac-windows-grammar-and-contract-parity.md)。固定九组 1806 个唯一通过，另 2 个原忽略。原生四组原 120 键加三项新增，56/56、22/22、12/12、33/33。Gen1 corpus 9.576084s，保留原限制。语言 Gen1 29/29，CT 4/4、Hosted 2/2，语义原 193/193。Gen1 与 MN 的受控 DLL 仍为 6/6，缺件与错件均不得回退至 PATH，恢复均实跑得 5。D-1400-04～07 已闭。上方 AC 636 项中有 470 个成功结果和 166 个预期诊断。
+
+`cargo test --locked --offline -p auto-test-cases --lib ac_gen1::tests::missing_float_runtime_link_is_a_named_gap_not_an_adapter_error -- --exact --test-threads=1` 单验 1/1，176 过滤，首次编译及发现 39.1724717s、运行 0.5908722s，exit 0。先前 win-ac.ps1 整体 exit 1 源于 W1 补核 auto-test-cases 的六个旧身份失败，[D-1399-01](KNOWN-DEBT-AND-RISKS.md) 保留，不能将 1399 的 33 项全移植到本版。旧版 W1 的 2619 个 AV 结果也未覆盖 1402 的两个新正例。同版 AV 另核。
+
+**T-05 早验完成，5/8。** 1391、1398 仍为 drafting，首轮 Windows 早验不能代其交件。D-1385-01 的非生产缓存边界仍单列。T-06 接 W4 冻结身份，复核最终采用的共享输入、加载及实际 ABI 消费差额，异常时撤回该版消费者并以原件核对。
 
 ## 10. 待澄清事项
 

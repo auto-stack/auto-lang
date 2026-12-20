@@ -276,6 +276,16 @@ V-05 同一项目同一存储的独立复验。另等 132.925s，`cargo test --l
 
 **交接 · work · r2 · 5/8，下一步 T-06。** 待 W4 汇齐 W2/W3a/W3b 及 Spark 未交付项冻结最终候选后，按差额完成 T-06～T-08。
 
+#### 2026-12-20 · T-05 补核 · SHA-256 身份
+
+原 33/34 是 r02 的首次提报。W4 对照发现 r02/audit_r02_complete.py 把 4d39dd56b5、63068839be 的 sha16 两键均指向 ace-aac 与 case-av-language-parity，实际检查在 auto-test-cases。保留原表和两个原始引用。对这两键改用 1400/r04 同一修复候选 `bcaa0f266170dcbf9db6c824adb86a6dcd8f9955`，见 [1400](1400-m35-windows-native-abi-acceptance.md)。
+
+- cargo t auto-test-cases --select-only、--prepare-only --debug-tools、--run-prepared，选择 0.2678217s，准备 103.7090912s，运行 6.0736302s（发现 0.33169s，执行 5.07816s，含清理），exit 0/0/1。逐一核对 libtest-json-plus 和子项，实跑 43 项，37 通过、6 失败，0 原忽略，无超时。prepared.json SHA-256 `ab6e4664de69517f8064bd37903324748439ee7e0446e191a378960eca4218be`，results.json 为 `ba293be6e8959fa34b42cbc9f325073d3f087dd7c1860d69cd72490f3b2f9fc3`。
+- 4d39dd56b5 的 obligation_ledger 9/9，985 台账 159 条引用对应 29 个文件，匹配。63068839be 的 aac_baseline 3/9。v01～v06 先后在 profile.identity.design59 报 9C1280042AD15C33 与 A85FF540C46BF13E 不同，后续断言未全部到达。追溯 63068839be 的合同 11/11 匹配，6be234d5c0 与 350d496cc1 已有 design59、roadmap、source-mod、source-hir、grammar 五处失配。1404 又改变 grammar 的文件摘要，失配数仍为五。均按原字节核验。详见 [D-1399-01](KNOWN-DEBT-AND-RISKS.md)。
+- 更正后按早验原键追踪为 32 项有通过依据、1 项失败、1 项留 Linux/Spark 确认。此处跨提交记录各键历史，未形成同版正式签收。冻结时受影响项按实际输入重验。不以 1404 原生 AAC 修复冲销本组失败。
+
+反向复现。1399 原专树 `6be234d5c02e4063967354cc453dce6059fee7cc` 以同一固定组和原 FFI 依赖版本重放。r02/pin-audit 保存。--select-only 0.2573206s，准备 27.9922149s，运行 6.3265454s（发现 0.3535665s、执行 5.2981814s），exit 0/0/1。与 1400 r04 对比 43 个键及全部终态逐项相同，六个失败均先报 profile.identity.design59，0.0009614s。历史版 results.json SHA-256 `649cc4f6af88a0d00576ac157c7a48bf6d619751633b711d12686bd9d4e7cb00`。
+
 ## 10. 待澄清事项
 
 原提交不可用、用例变化、预制缺失或工具版本改变由 W1 先查来源。证据不足先保留待验，核清替代检查范围后再跑。不得向 Spark 要求逐案重开。

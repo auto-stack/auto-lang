@@ -265,6 +265,15 @@ Windows 历史实跑点 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f` 并非复核�
 - **副本反控**（`r01/delta05/verify_t04_controls.py`）：**11/11 通过**（0.006409s，`t04-controls.json` SHA-256 `3fb687e60c12c45bb974dcb462606632d6414ac04ba6eb2f949e06e4d0c4cdbe`），覆盖 V-02（改锁/旧提交拒收）、V-03（跨目标证据替换/重复键拒收）、V-04（零执行/未解释 SKIP/未批准 N/A/未闭首败拒收）、V-05（重放丢首败拒收/保留首败通过）、V-06（漏键拒收）。
 - **W1 首批汇入**（`r01/delta05/actual-w1.csv`，SHA-256 `97b4b65579857648259391ff4bc4ea03ee81e925c2d917d5004951fbfca318a3`，候选 `6be234d5c0`）：**34 键中 33 通过、1 待验**（`1386` 交叉工具单测 `test_aunix_cross.py` 需 Linux `cc/gcc`，按 Windows 裁定留 Linux/Spark 确认）。详见 [1399 §9 T-05](1399-m35-windows-language-aac-acceptance.md)。W2（25 键）、W3a（55 键）、W3b（112 键）与未冻结 Spark 交付项仍保持 `待验`。
 
+#### T-03 增量 06 · Windows 修复候选与来源核对
+
+2026-12-20。以 `bcaa0f266170dcbf9db6c824adb86a6dcd8f9955` 作早验候选。按 Git 读候选 Cargo.lock 和组表，SHA-256 分别为 `4e042e32a77ecfbf4f73d5f2dab9324fc5bd35fb6fac0c73c8e47f6dbbd929d1` 和 `2f9da79214a3ce067cbb3fb9e83559b7d4288b28cecb0d87813bddc824190eba`。W4 的清点树仍在 9b8f5026f5，未拿旧树的锁作凭证。T-03 尚未冻结。
+
+- 在 1401 专树执行 `python -I -B "$P/delta06-build.py"`，0.245834s，exit 0。先验 delta05 的 expected、W2、actual-w1 摘要，再核 40 单元 41 行（X4 两行）及原 226 键和四份分线的全部字段、顺序。保留旧清单及原始提报。新增 10 个检查，合计 **236 唯一键，W1/W2/W3a/W3b 为 36/33/55/112**。r01/delta06/expected.csv SHA-256 `d9422fc4733951be9683972819b7459a2754b28d24da66c6325c3801a8bc0cd1`，W2.csv 为 `79bc4d391ee7c241e83412f78817c53c393b1f68fcde70604d411cb4d13abfe2`。
+- 1402 的 AV 语义归 W1，DLL 最后释放和错件恢复各归 W2。1403 的 CT 与 Hosted 拆两键，原 018 行只交叉引用。1404 的语法及可移植消费归 W1，D-1400-04～07 四键归 W2。已登记的是来源，实跑去重。W3a Counter、W3b V-09 和 H4 依现有键核包与源的换版影响。
+- 同树执行 `python -I -B "$P/delta06/verify_t04_controls.py"`，沿用 05 的控制，仅替换目录和候选。11/11，0.003940s，exit 0，t04-controls.json SHA-256 `46b323965ffaf200febd654ab589f75708f02ffef2feea170d9f4c2ed7011544`。仅副本反控。
+- W1 历史 33 项通过的提报中，4d39dd56b5 和 63068839be 的 sha16 检查引用了 ace-aac 与 case-av-language-parity，未覆盖实际的 obligation_ledger 和 aac_baseline。两键撤回待验，按同候选 auto-test-cases 的具体用例再核。不得通过替换历史摘要消除原始差异。
+
 ## 10. 待澄清事项
 
 无上次基准或变基身份残缺时由该仓负责人提供实例、差异和重建链。范围变更须由对应负责人说明批准来源。无法确认时保持未签，不能让 Spark 重新打开所有历史计划。
