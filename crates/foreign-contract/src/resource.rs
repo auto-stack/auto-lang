@@ -993,6 +993,24 @@ impl ResourceSig {
             && self.scalar_frame(true)
     }
 
+    /// Synchronous borrowed UTF-8 text-view and `p967.frame/*` signatures
+    /// dispatched via native AAPCS64 C ABI on `aarch64-unknown-linux-gnu`:
+    /// single `ViewText` `(ptr: *const u8, len: u64)` parameter (`x0, x1`),
+    /// with pure `i32`/`bool` return (`w0`) or fallible `(ptr, len, out: *mut i32) -> i32`.
+    pub fn is_aapcs64_borrowed_text_or_frame(&self) -> bool {
+        !self.async_completion
+            && self.params.as_slice() == [ResKind::ViewText]
+            && matches!(
+                &self.form,
+                ResourceForm::Pure {
+                    ret: ResOut::I32 | ResOut::Bool
+                } | ResourceForm::Fallible {
+                    ctx: None,
+                    out: Some(ResOut::I32)
+                }
+            )
+    }
+
     fn scalar_frame(&self, callbacks: bool) -> bool {
         if !self.params.iter().all(|p| {
             (callbacks && matches!(p, ResKind::GeneralCallback(_)))

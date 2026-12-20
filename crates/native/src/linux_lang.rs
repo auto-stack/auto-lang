@@ -182,12 +182,6 @@ fn build_source(
     extra_libs: &[std::path::PathBuf],
     lang_nonce: u64,
 ) -> LinuxAcBuildOutcome {
-    if target == TargetDesc::LINUX_AARCH64 && (foreign.is_some() || !extra_libs.is_empty()) {
-        return LinuxAcBuildOutcome::Error {
-            code: "mn.foreign.target".into(),
-            message: "AArch64 static AC has no admitted foreign archive route".into(),
-        };
-    }
     if src.len() > config::MAX_INPUT_BYTES {
         return oversized(src.len());
     }
@@ -233,15 +227,27 @@ fn build_source(
                         }
                     };
                     let manifest = artifacts.admitted.manifest();
-                    if manifest.target != MnOsTarget::LinuxGnu.triple()
-                        || manifest.callconv != ace_foreign_contract::plan::LINUX_CALLCONV
-                        || artifacts.import_lib.extension().and_then(|v| v.to_str()) != Some("a")
+                    let expected_abi =
+                        ace_foreign_contract::plan::ProviderAbi::for_target(target.triple());
+                    if expected_abi.is_none_or(|abi| {
+                        manifest.target != abi.target() || manifest.callconv != abi.callconv()
+                    }) || artifacts.import_lib.extension().and_then(|v| v.to_str()) != Some("a")
                     {
                         return LinuxAcBuildOutcome::Error {
                             code: "mn.foreign.target".into(),
-                            message: "expected Linux x86-64 SysV provider and static archive"
-                                .into(),
+                            message: format!(
+                                "expected {} provider and static archive",
+                                target.triple()
+                            ),
                         };
+                    }
+                    if target == TargetDesc::LINUX_AARCH64 {
+                        if let Err(err) = target.require_runtime_library(&artifacts.import_lib) {
+                            return LinuxAcBuildOutcome::Error {
+                                code: err.code(),
+                                message: err.message(),
+                            };
+                        }
                     }
                     foreign_libs.push(artifacts.import_lib);
                     foreign_admitted = Some(artifacts.admitted);
@@ -899,6 +905,8 @@ fn build_closures_elf(
             link_driver::ArmRuntime::Language {
                 archive: collections_lib_linux,
                 output: out_elf,
+                extra_libs: &[],
+                allow_multiple_definition: false,
             },
         )?;
         return Ok((lang_err, Some(link)));
@@ -962,7 +970,13 @@ fn build_generic_elf(
     let mut objects = Vec::with_capacity(units.len() + 4);
     for (i, unit) in units.iter().enumerate() {
         let obj = if target == TargetDesc::LINUX_AARCH64 {
-            emit::emit_arm_language_unit(unit, sched_ctx.as_ref(), lang_err, scalar_trap_probe)?
+            emit::emit_arm_language_unit(
+                unit,
+                foreign_env,
+                sched_ctx.as_ref(),
+                lang_err,
+                scalar_trap_probe,
+            )?
         } else if scalar_trap_probe {
             emit::emit_language_foreign_unit_elf_trap_probe_with(unit, foreign_env, lang_err)?
         } else {
@@ -1089,6 +1103,8 @@ fn build_generic_elf(
             link_driver::ArmRuntime::Language {
                 archive: &support_lib,
                 output: out_elf,
+                extra_libs,
+                allow_multiple_definition: foreign_env.is_some(),
             },
         )?;
         return Ok((lane, lang_err, Some(link)));
@@ -1227,6 +1243,8 @@ fn build_collections_elf(
             link_driver::ArmRuntime::Language {
                 archive: collections_lib_linux,
                 output: out_elf,
+                extra_libs: &[],
+                allow_multiple_definition: false,
             },
         )?;
         return Ok((lang_err, Some(link)));
@@ -1487,6 +1505,8 @@ fn build_stdlib_ac_linux_inner(
             link_driver::ArmRuntime::Language {
                 archive: collections_lib_linux,
                 output: out_elf,
+                extra_libs: &[],
+                allow_multiple_definition: false,
             },
         )?;
         return Ok((lang_err, Some(link)));
@@ -1718,5 +1738,40 @@ mod tests {
             matches!(outcome, LinuxAcBuildOutcome::Error { .. }),
             "expected link Error after scheduler ELF emission succeeded, got {outcome:?}"
         );
+    }
+
+    #[test]
+    fn arm64_extra_archive_rejects_wrong_machine_and_preserves_previous_elf() {
+        let dir = test_workdir("arm64-wrong-extra-lib");
+        let fake_lib = dir.join("libwrong.a");
+        std::fs::write(&fake_lib, b"not-an-archive").unwrap();
+        let out_elf = dir.join("out.elf");
+        std::fs::write(&out_elf, b"OLD_ELF_BYTES").unwrap();
+        let res = build_direct_ac_linux_for_target(
+            TargetDesc::LINUX_AARCH64,
+            "ac/mir-native-language-v1",
+            "fn main() int { return 7 }",
+            "main.at",
+            "d_main",
+            &[],
+            &dir,
+            &out_elf,
+            &fake_lib,
+            &fake_lib,
+            None,
+            None,
+            std::slice::from_ref(&fake_lib),
+            0x8000_0000_0000_0001,
+        );
+        assert!(
+            matches!(res, LinuxAcBuildOutcome::Error { .. }),
+            "expected Error for wrong-machine archive, got {res:?}"
+        );
+        assert_eq!(
+            std::fs::read(&out_elf).unwrap(),
+            b"OLD_ELF_BYTES",
+            "previous output ELF must remain untouched on rejection"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

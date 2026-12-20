@@ -45,9 +45,9 @@ def check_elf(path, *, static=False):
     return sha256(path)
 
 
-def command(argv, cwd, payload=None, *, allow_error=False, timeout=90):
+def command(argv, cwd, payload=None, *, allow_error=False, timeout=90, env=None):
     data = None if payload is None else json.dumps(payload).encode()
-    code, out, err, seconds = invoke(argv, cwd, os.environ, timeout, input_bytes=data)
+    code, out, err, seconds = invoke(argv, cwd, os.environ if env is None else env, timeout, input_bytes=data)
     with (cwd / 'commands.jsonl').open('a') as log:
         print(json.dumps(dict(argv=list(map(str, argv)), exit=code, seconds=seconds,
                               stderr=err.decode(errors='replace')[-3000:])), file=log)
@@ -69,10 +69,19 @@ def prepare_provider(name, root):
     info = json.loads(command(argv, root)[1])
     if name == 'parity1093_c':
         so = dest / 'libparity1093_c.so'
+        a = dest / 'libparity1093_c.a'
         src = ROOT / 'crates/foreign-contract/c/parity1093_c'
         command(['cc', '-shared', '-fPIC', '-I', src, src / 'parity1093_c.c',
                  src / 'parity1093_c_impl.c', '-o', so], root)
-        fields = dict(kind='c', provider_digest=info['provider_digest'], manifest_b64=info['manifest_b64'])
+        obj1 = root / 'parity1093_c.o'
+        obj2 = root / 'parity1093_c_impl.o'
+        command(['cc', '-O2', '-ffunction-sections', '-fdata-sections', '-I', src,
+                 '-c', src / 'parity1093_c.c', '-o', obj1], root)
+        command(['cc', '-O2', '-ffunction-sections', '-fdata-sections', '-I', src,
+                 '-c', src / 'parity1093_c_impl.c', '-o', obj2], root)
+        command(['ar', 'rcs', a, obj1, obj2], root)
+        fields = dict(kind='c', provider_digest=info['provider_digest'],
+                      manifest_b64=info['manifest_b64'], lib=a.name)
     else:
         target = crate / 'target'
         command(['cargo', 'build', '--offline', '--manifest-path', crate / 'Cargo.toml',
@@ -83,8 +92,11 @@ def prepare_provider(name, root):
         fields = dict(kind='rust', rustc_identity=info['rustc_identity'],
                       stamp='py-build-stamp.txt' if name == 'py' else 'f0-build-stamp.txt')
         if name == 'f0_text':
+            env_rel = dict(os.environ, CARGO_PROFILE_RELEASE_PANIC='abort')
+            command(['cargo', 'build', '--offline', '--release', '--manifest-path', crate / 'Cargo.toml',
+                     '--target-dir', target, '--target', TARGET], root, env=env_rel)
             fields['lib'] = f'lib{stem}.a'
-            shutil.copyfile(target / TARGET / 'debug' / fields['lib'], so.parent / fields['lib'])
+            shutil.copyfile(target / TARGET / 'release' / fields['lib'], so.parent / fields['lib'])
     write(dest / f'{name}.descriptor.json',
           dict(schema='plan1093.provider-descriptor/1', provider=name, source_b64=info['source_b64'],
                artifact_sha256=check_elf(so), dll=so.name, **fields))

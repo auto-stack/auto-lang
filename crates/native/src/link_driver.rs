@@ -1057,7 +1057,12 @@ pub fn link_aarch64_elf(
 pub(crate) enum ArmRuntime<'a> {
     None,
     Console,
-    Language { archive: &'a Path, output: &'a Path },
+    Language {
+        archive: &'a Path,
+        output: &'a Path,
+        extra_libs: &'a [PathBuf],
+        allow_multiple_definition: bool,
+    },
 }
 
 pub(crate) fn link_arm(
@@ -1106,11 +1111,18 @@ pub(crate) fn link_arm(
             format!("{}: no admitted definition of {name}", target.triple()),
         )
     };
-    let (path, output) = match runtime {
+    let (path, output, extra_paths, allow_multiple_definition) = match runtime {
         ArmRuntime::Language {
             archive,
             output: dest,
-        } => (Some(archive.to_owned()), Some(dest)),
+            extra_libs,
+            allow_multiple_definition,
+        } => (
+            Some(archive.to_owned()),
+            Some(dest),
+            extra_libs,
+            allow_multiple_definition,
+        ),
         ArmRuntime::Console if !imports.is_empty() => {
             if let Some(name) = imports.iter().find(|name| !name.starts_with("ac_rt_")) {
                 return Err(missing(name));
@@ -1124,16 +1136,16 @@ pub(crate) fn link_arm(
                         target.triple()
                     ))
                 })?;
-            (Some(path), None)
+            (Some(path), None, &[][..], false)
         }
-        _ => (None, None),
+        _ => (None, None, &[][..], false),
     };
+    let mut total = objects.iter().map(|o| o.bytes.len()).sum::<usize>() + wrapper.len();
     let archive = if let Some(path) = path {
         target.require(crate::mn_target::TargetStage::Runtime)?;
         let bytes = std::fs::read(&path)
             .map_err(|e| MnError::Infra(format!("runtime {}: {e}", path.display())))?;
-        let total =
-            objects.iter().map(|o| o.bytes.len()).sum::<usize>() + wrapper.len() + bytes.len();
+        total = total.saturating_add(bytes.len());
         if total > MAX_LINK_INPUT_BYTES {
             return Err(MnError::Resource(
                 "link-input",
@@ -1172,6 +1184,36 @@ pub(crate) fn link_arm(
     } else {
         None
     };
+    let mut extra_archives = Vec::with_capacity(extra_paths.len());
+    for extra_path in extra_paths {
+        target.require(crate::mn_target::TargetStage::Runtime)?;
+        let bytes = std::fs::read(extra_path)
+            .map_err(|e| MnError::Infra(format!("extra archive {}: {e}", extra_path.display())))?;
+        total = total.saturating_add(bytes.len());
+        if total > MAX_LINK_INPUT_BYTES {
+            return Err(MnError::Resource(
+                "link-input",
+                format!("ARM link including extra archive: {total} bytes above cap"),
+            ));
+        }
+        target.check_runtime_members(extra_path, &bytes, |body| {
+            let aligned = body.to_vec();
+            let member = File::parse(aligned.as_slice())
+                .map_err(|e| MnError::Admit("elf", format!("extra archive member: {e}")))?;
+            if member.kind() != cranelift_object::object::ObjectKind::Relocatable
+                || !member.is_64()
+                || !member.is_little_endian()
+            {
+                return Err(MnError::Admit(
+                    "elf",
+                    "expected ELF64 LE extra archive object".into(),
+                ));
+            }
+            Ok(())
+        })?;
+        details.push_str(&format!("extra blake3={}\n", blake3::hash(&bytes)));
+        extra_archives.push(bytes);
+    }
     if let Some(name) = imports.first() {
         return Err(missing(name));
     }
@@ -1185,9 +1227,16 @@ pub(crate) fn link_arm(
     let mut libs = Vec::new();
     let result = (|| {
         if let Some(bytes) = archive {
-            libs.push(stage.join("runtime.a"));
-            std::fs::write(&libs[0], bytes)
+            let p = stage.join("runtime.a");
+            std::fs::write(&p, bytes)
                 .map_err(|e| MnError::Infra(format!("stage runtime: {e}")))?;
+            libs.push(p);
+        }
+        for (idx, bytes) in extra_archives.into_iter().enumerate() {
+            let p = stage.join(format!("extra-{idx}.a"));
+            std::fs::write(&p, bytes)
+                .map_err(|e| MnError::Infra(format!("stage extra archive: {e}")))?;
+            libs.push(p);
         }
         link_elf_inner(
             objects,
@@ -1200,7 +1249,7 @@ pub(crate) fn link_arm(
             } else {
                 "plan1391-linux-console"
             },
-            false,
+            allow_multiple_definition,
             Some((target, workdir, &details, output)),
         )
     })();

@@ -1286,13 +1286,14 @@ pub fn emit_language_foreign_unit_elf_with(
 
 pub(crate) fn emit_arm_language_unit(
     unit: &MirModule,
+    environment: Option<&ace_foreign_contract::manual::AdmittedForeign>,
     sched: Option<&lower::SchedCtx>,
     lang_err: bool,
     trap: bool,
 ) -> Result<UnitObject, MnError> {
     emit_unit_coff_mode(
         unit,
-        None,
+        environment,
         None,
         if trap {
             lower::LowerMode::TrapProbe
