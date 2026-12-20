@@ -1,16 +1,16 @@
 ---
 plan_id: PLAN-1421
-status: execution_done
+status: reviewed
 feature_name: Windows 固定组 TestCase 清单重放与计时修复
 author: [Codex]
 created_at: 2026-12-20
 updated_at: 2026-12-20
 plan_revision: 1
 supersedes_spec_components: []
-new_spec_components: []
+new_spec_components: [SD-01@docs/specs/auto-test-case/module-selection.md]
 touched_goals: []
 affects: [auto-test-case]
-current_step: 4
+current_step: 5
 total_steps: 4
 ---
 
@@ -85,7 +85,7 @@ Windows 不执行 Linux、WSL 或正式性能。制备前逐名核混合用例�
 - [x] T-02 work · 接 T-01，修复 fixed-tests.py 准备和重放，补绑定、平台及拒绝回归。V-02，AC-01。[✅ 2026-12-20：`77d5fa9883`。三种视图准备时绑定同一父工具，校验与重放按条目拒绝；Windows 具名排除 18 例 Linux 混合例。回归 `PreparedCaseViews` 6 例、`WindowsTargetExcludes` 2 例，基线红/修复绿。真实清单副本负控 6/6，见 §9 V-02。]
 - [x] T-03 work · 接 T-01，修复 fixed_cost.py 计时和归属，补混合报告回归。V-03，AC-02。[✅ 2026-12-20：`77d5fa9883`。`summarize` 改从 `execution_key` 取 suite，旧行可读，畸形与重复键具名报错。回归 `CheckTimingIdentity` 4 例。真实 11 组混合计时逐项复算，见 §9 V-03。]
 - [x] T-04 work · 接 T-02、03，核两组实跑和完整治理组，冻结差异。V-03、04，AC-01、02。[✅ 2026-12-20：冻结 `77d5fa9883`；`infra-fixed` 148/148、`infra-ace-cost-report` 67/67，exit 0。`ace-native` + `case-ac-language-parity` 两端在 V-05 同一轮内。见 §9 V-04。]
-- [ ] T-05 review · 接 T-04，独立复核实际提交及验证边界。AC-03。
+- [x] T-05 review · 接 T-04，独立复核实际提交及验证边界。AC-03。[✅ 2026-12-20：独立子代理复审 **final pass**，无阻断发现；AC-01～03 满足，AC-04 部分满足（用户裁定）。正式复审 [plan-1421.md](../reviews/plan-1421.md)，复审提交 `0cacf0fb08`（仅文档）。]
 - [ ] T-06 merge · 接 T-05，核冻结并集与真实终态，复用同版证据，核批次是否到期。分别闭债、折叠证据、归档，按仓规守卫清理与登记。V-04、05，AC-04。
 
 ## 9. 复审记录
@@ -109,6 +109,8 @@ Windows 不执行 Linux、WSL 或正式性能。制备前逐名核混合用例�
 **哈希**。`prepared.json` `b30f7de2256f02baefb011a62628cd60f3270f46c6956ce75ddc8b145429e65a`；`results.json` `d79393b591d0bb886d5381a3f1df21eddda9f17466a51e6e959627408de66aaf`；`timings.json` `eaa90b4ffb2163e682190062448b63dbe6d69738474a1167703711e72b79d504`；负控 `controls.json` `887ce74a4d820c7053c0a9f1c3a0b662b82b18a73c86e68c9cd6d159ef5eb8ba`。资源：后代 CPU 5032.094 s，驱动 CPU 49.344 s，Job 峰值 11.23 GB。
 
 **SD**：`docs/specs/auto-test-case/module-selection.md` 新增“TestCase 三种视图的 prepared 绑定与计时归属（PLAN-1421 SD-01）”，`frontmatter` 的 `new_spec_components` 留空待复审填写。**遗留**：AC-04 一次全绿未取得（见上）；`ace-native` 组内 13 例 Linux 腿与 AV 5 例改由驱动排除后，不再出现在结果的 `excluded` 计数中，仅可从选择表达式与发现清单核对。
+
+**2026-12-20 · stage: review（final） · PLAN-1421 r1 · reviewer_identity: 独立复审子代理（独立上下文；对实现、测试、规范、计划与冻结证据只读，未重跑并集，仅跑两份 Python 单测与只读复算） · reviewed_commit: `3b2b886a1c`（实现与证据冻结面 `77d5fa9883`） · review_record_commit: `0cacf0fb08`（仅文档，[plan-1421.md](../reviews/plan-1421.md)） · outcome: final pass**。AC-01、02、03 PASS；**AC-04 部分满足**：实质面（官方 11 条目一次重放、965 15/15、8219 执行、0 漏跑、0 包装错误、同版绑定、计时逐项可复算、四份哈希相符）由复审方独立复算成立，字面“父退出 0、`gate_passed=true`”未取得（F-01，按 2026-12-20 用户裁定以 r1 加隔离重放收口，不得写作一次全绿）。F-02（低）：r2 曾启动并在 `ace-av` 发现阶段被中止，0 执行、无终态，不构成第二轮证据，残余 `v05/run-r2/` 随材料目录删除。F-03（低）：D-1372-01 关闭记录链接指向归档路径，merge 须实际归档。F-04（信息）：`check_identity` 按 `:` 切分依赖段数，现有 id 无冒号不可达，属 `auto-test-cases` 契约层候选债。规范增量 SD-01 与实测相符；`new_spec_components` 已填。next: merge（T-06）。
 
 ## 10. 待澄清事项
 
