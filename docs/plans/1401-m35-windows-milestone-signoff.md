@@ -249,11 +249,11 @@ Windows 历史实跑点 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f` 并非复核�
 
 #### W2 接收增量 05 · 2026-12-20
 
-07:50 后按 32913f2c1b 复核默认前端。并行工作更新了同名 delta05，拟追加变更前核验摘要不符，停止写入，先前 228 键草稿废弃。以 W4 在 08:11 生成的 226 键清单为准。原 220 键全保留，W1/W2/W3a/W3b 的分线键集合分别 34/25/55/112，expected.csv SHA-256 为 `df97a80c3bee6cc59b6c082e6f70de3064fad83c6d454e9e979f10574bb914b7`。读取三份计划、分线表和逐键复核 0.020021s。W2 接默认前端 Native、PE、AAC 原生与 CT，另将 1402 与 1403 的修复按来源交给 W4，不将分派数计入实跑。
+07:50 后按 32913f2c1b 复核默认前端。并行工作更新了同名 delta05，拟追加变更前核验摘要不符，停止写入，先前 228 键草稿废弃。以 W4 在 08:11 生成的 226 键清单为准。原 220 键全保留，W1/W2/W3a/W3b 的分线键集合分别 34/25/55/112，expected.csv SHA-256 为 `df97a80c3bee6cc59b6c082e6f70de3064fad83c6d454e9e979f10574bb914b7`。读取三份计划、分线表和逐键复核 0.020021s。W2 接默认前端 Native、PE、AAC 原生与 CT，另将 1402 与 1414 的修复按来源交给 W4，不将分派数计入实跑。
 
-#### T-03 增量 05 · 018 T-06 默认切换与 PLAN-1403（D-1400-03 关闭）
+#### T-03 增量 05 · 018 T-06 默认切换与 PLAN-1414（D-1400-03 关闭）
 
-2026-12-20。基面推进至 `6be234d5c02e4063967354cc453dce6059fee7cc`（含 `32913f2c1b` PLAN-018 T-06 `default = ["autoparser-frontend"]` 及 `e3d1807ad1` / [PLAN-1403](archive/1403-aac-ct-driver-paged-sync.md) 关闭 [D-1400-03](KNOWN-DEBT-AND-RISKS.md)）。`Cargo.lock`（`4e042e32…`）与组表（`2f9da792…`）未变。`PLAN-1402` 尚未合入主线，仍独立追踪。回退默认前端：`--no-default-features` 或 tag `pre-autoparser-default`（`d29d7d9e69`）/ `6de0a9ac6a`。
+2026-12-20。基面推进至 `6be234d5c02e4063967354cc453dce6059fee7cc`（含 `32913f2c1b` PLAN-018 T-06 `default = ["autoparser-frontend"]` 及 `e3d1807ad1` / [PLAN-1414](archive/1414-aac-ct-driver-paged-sync.md) 关闭 [D-1400-03](KNOWN-DEBT-AND-RISKS.md)）。`Cargo.lock`（`4e042e32…`）与组表（`2f9da792…`）未变。`PLAN-1402` 尚未合入主线，仍独立追踪。回退默认前端：`--no-default-features` 或 tag `pre-autoparser-default`（`d29d7d9e69`）/ `6de0a9ac6a`。
 
 `r01/delta05/` 在保留 `delta04` 全部 220 键原样的基础上新增 6 键（W1 2、W2 1、W3a 1、W3b 2），合计 **226 唯一键**（W1/W2/W3a/W3b = **34/25/55/112**），40 单元范围不变。
 - `scope.csv`（10,736 B）：`b53efe1864710a0f30bd54aba098e7deccbf309f5abb98a8647137cbb67d17d3`
@@ -270,13 +270,13 @@ Windows 历史实跑点 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f` 并非复核�
 2026-12-20。以 `bcaa0f266170dcbf9db6c824adb86a6dcd8f9955` 作早验候选。按 Git 读候选 Cargo.lock 和组表，SHA-256 分别为 `4e042e32a77ecfbf4f73d5f2dab9324fc5bd35fb6fac0c73c8e47f6dbbd929d1` 和 `2f9da79214a3ce067cbb3fb9e83559b7d4288b28cecb0d87813bddc824190eba`。W4 的清点树仍在 9b8f5026f5，未拿旧树的锁作凭证。T-03 尚未冻结。
 
 - 在 1401 专树执行 `python -I -B "$P/delta06-build.py"`，0.245834s，exit 0。先验 delta05 的 expected、W2、actual-w1 摘要，再核 40 单元 41 行（X4 两行）及原 226 键和四份分线的全部字段、顺序。保留旧清单及原始提报。新增 10 个检查，合计 **236 唯一键，W1/W2/W3a/W3b 为 36/33/55/112**。r01/delta06/expected.csv SHA-256 `d9422fc4733951be9683972819b7459a2754b28d24da66c6325c3801a8bc0cd1`，W2.csv 为 `79bc4d391ee7c241e83412f78817c53c393b1f68fcde70604d411cb4d13abfe2`。
-- 1402 的 AV 语义归 W1，DLL 最后释放和错件恢复各归 W2。1403 的 CT 与 Hosted 拆两键，原 018 行只交叉引用。1404 的语法及可移植消费归 W1，D-1400-04～07 四键归 W2。已登记的是来源，实跑去重。W3a Counter、W3b V-09 和 H4 依现有键核包与源的换版影响。
+- 1402 的 AV 语义归 W1，DLL 最后释放和错件恢复各归 W2。1414 的 CT 与 Hosted 拆两键，原 018 行只交叉引用。1415 的语法及可移植消费归 W1，D-1400-04～07 四键归 W2。已登记的是来源，实跑去重。W3a Counter、W3b V-09 和 H4 依现有键核包与源的换版影响。
 - 同树执行 `python -I -B "$P/delta06/verify_t04_controls.py"`，沿用 05 的控制，仅替换目录和候选。11/11，0.003940s，exit 0，t04-controls.json SHA-256 `46b323965ffaf200febd654ab589f75708f02ffef2feea170d9f4c2ed7011544`。仅副本反控。
 - W1 历史 33 项通过的提报中，4d39dd56b5 和 63068839be 的 sha16 检查引用了 ace-aac 与 case-av-language-parity，未覆盖实际的 obligation_ledger 和 aac_baseline。两键撤回待验，按同候选 auto-test-cases 的具体用例再核。不得通过替换历史摘要消除原始差异。
 
 #### 增量 06 · Windows 逐键早验与更正
 
-2026-12-20。在 1401 专树运行 `python -I -B "$P/delta06-reconcile.py"`，0.2475135s，exit 0。核候选 `bcaa0f266170dcbf9db6c824adb86a6dcd8f9955`、实际锁、1404 归档版摘要、1400 r04 的来源终态及原始键。按既有控制核名单、负责人、候选、证据和实跑数。下列为 Windows 的早验表，共用实跑按引用回填，不汇总行内次数。
+2026-12-20。在 1401 专树运行 `python -I -B "$P/delta06-reconcile.py"`，0.2475135s，exit 0。核候选 `bcaa0f266170dcbf9db6c824adb86a6dcd8f9955`、实际锁、1415 归档版摘要、1400 r04 的来源终态及原始键。按既有控制核名单、负责人、候选、证据和实跑数。下列为 Windows 的早验表，共用实跑按引用回填，不汇总行内次数。
 
 - [W2](1400-m35-windows-native-abi-acceptance.md) 第一版 33 键中 29 通过、3 待验、1 受阻。actual-w2-early.csv SHA-256 `8eff852969d08e6582418ca0fa209b4585a44c636122786f1b5432f03768b9ae`。核独立的 1400 r04 bss4 实件后，再运行 `python -I -B "$P/delta06-bss.py"`，0.0146648s，exit 0，仅更新 1385 的 V-03 一键。**采用 actual-w2-early-v2.csv，29 通过、1 失败、3 待验**，SHA-256 `d56b9a5d270ab168161bc07eebd6d79c7350a0356bda295f8bcc9b7cbc9f9064`。语言缓存和双流通过，直接将 console 的未初始化节送入 A09 的额外检查仍失败。生产路径未采用该组合，D-1385-01 保留。1391 的启动、1398 的标量调用及库生命周期三个键仍待来源交付。
 - [W1](1399-m35-windows-language-aac-acceptance.md) 的 actual-w1-amendment.csv 仅覆盖两项 sha16 更正和两个新增键，3 通过、1 失败。SHA-256 `de45b0706637fc7fc4cf5188fc8d8b8dd33cc3501ccfe36504c751266a0fafea`。联同 05 的其余历史条目，34 项有早验证据，D-1399-01 失败，1386 交叉工具 1 项待专机确认。历史记录在冻结后按输入适用性复核。
@@ -284,7 +284,7 @@ Windows 历史实跑点 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f` 并非复核�
 
 #### 增量 06 · W1 身份复验
 
-[1405](archive/1405-aac-baseline-identity-reconciliation.md) 核准 1044 的五处输入，仅修改一份 TSV 的摘要和说明。按 `3167f093cf` 原始 results.json、原 43 键和两个身份模块的各九个终态，于 1401 专树在保留原表的前提下更正两条 sha16。r01/delta06/actual-w1-amendment-v2.csv SHA-256 `9922723a5bd5f42bef82b0a964621aa78471db56a828d289ad47c9655088c187`，生成核对 0.0229363s，四条均通过。其余两条仍显式保留原实测版本。W1 按历史来源 35 通过、1 待验，不冒签冻结结论。
+[1416](archive/1416-aac-baseline-identity-reconciliation.md) 核准 1044 的五处输入，仅修改一份 TSV 的摘要和说明。按 `3167f093cf` 原始 results.json、原 43 键和两个身份模块的各九个终态，于 1401 专树在保留原表的前提下更正两条 sha16。r01/delta06/actual-w1-amendment-v2.csv SHA-256 `9922723a5bd5f42bef82b0a964621aa78471db56a828d289ad47c9655088c187`，生成核对 0.0229363s，四条均通过。其余两条仍显式保留原实测版本。W1 按历史来源 35 通过、1 待验，不冒签冻结结论。
 
 ## 10. 待澄清事项
 

@@ -229,7 +229,7 @@ W4 增量 03 已接收第 20 键。6a85db0f00 的 ace-source-ast 与锁发生变
 
 收到 W4 增量 05 的 25 键。018 T-06 的默认前端已切换。1402 在 `955a68163aece34bddb9bebea03b6171d542bc0d` 复验通过，原 7 红均已闭合。定向 10/10，探针 25/25，ace-av 2621/2621，AV、AC 两端 1093 共 10/10，详情见 1402 §9，同轮不重复计量。上轮材料留存。
 
-08:20 接收 [1403](archive/1403-aac-ct-driver-paged-sync.md) 关闭 D-1400-03 的交付。1402 等价换基至 `022a363820c6b4bf659f6e595091fe7a1ab4e5cc`，无其他实现差异。1400 干净同步至该提交，auto-down 未变。使用 r03 重制原生 AAC、CT 和 hosted，再核 Windows 目标、缓存与 SDK。用户允许两路低并发，超时需空闲复验。
+08:20 接收 [1414](archive/1414-aac-ct-driver-paged-sync.md) 关闭 D-1400-03 的交付。1402 等价换基至 `022a363820c6b4bf659f6e595091fe7a1ab4e5cc`，无其他实现差异。1400 干净同步至该提交，auto-down 未变。使用 r03 重制原生 AAC、CT 和 hosted，再核 Windows 目标、缓存与 SDK。用户允许两路低并发，超时需空闲复验。
 
 #### 022a363820 · r03 原生 AAC 制备
 
@@ -247,7 +247,7 @@ W4 增量 03 已接收第 20 键。6a85db0f00 的 ace-source-ast 与锁发生变
 | prepare-native 的 1046、1047、1055 ct | 18.898553 / 76.9311391 / 3.465934 |
 | ace-aac-bridge --example prepare_foreign 构建、制备 F0 及独立的 prepare-semantic-foreign | 2.7691718 / 0.5447709 / 0.8453313 |
 
-核 C、Rust DLL 摘要 42108f5d952fb4e5、bd30385d2df620e4。collections、sched、typed 运行库已制备。Gen1 的编译器、执行程序、Bridge、worker 以及 1046、1047、1055 驱动与 collections 副本全部为 PE32+ AMD64。Gen1 Bridge 与 worker 对应同树工具摘要相同。Gen1 driver.manifest SHA-256 为 `c8708660315e0379d9312c927887e124846374367fe2fda23ddc5d8fd4867441`。1055 driver.manifest 为 `ae27f240d7831761668b749fddb64b0e48316255d8a8f34942e41afe65bfdbbd`，首行指纹 `095e68bfea319515523a6f65cceb37e321e5a2631ad8206a81c797d79bd7a321` 与 1403 一致，覆盖此前缺 app.paged 的原制备失败。PE 与清单核验 0.260345s。
+核 C、Rust DLL 摘要 42108f5d952fb4e5、bd30385d2df620e4。collections、sched、typed 运行库已制备。Gen1 的编译器、执行程序、Bridge、worker 以及 1046、1047、1055 驱动与 collections 副本全部为 PE32+ AMD64。Gen1 Bridge 与 worker 对应同树工具摘要相同。Gen1 driver.manifest SHA-256 为 `c8708660315e0379d9312c927887e124846374367fe2fda23ddc5d8fd4867441`。1055 driver.manifest 为 `ae27f240d7831761668b749fddb64b0e48316255d8a8f34942e41afe65bfdbbd`，首行指纹 `095e68bfea319515523a6f65cceb37e321e5a2631ad8206a81c797d79bd7a321` 与 1414 一致，覆盖此前缺 app.paged 的原制备失败。PE 与清单核验 0.260345s。
 
 #### r03 · 固定组与真实 Gen1 消费
 
@@ -306,13 +306,13 @@ win64-v3 以 T-02 的 rustc 入口重建 1.0007748s、运行 1.3088511s。旧与
 | gen1_boot_native_matches_independent_reference | 1.0795595 / 1.3248055 | 0.243844 | 仍为 240623602 与 116995691 不符 |
 | 1046 语法身份与条件列表 | 0.4877058 / 0.7587787 | 0.0462943 / 0.2237748 | 仍为嵌入表不符和 MODULE_ERR SYNTAX alpha.at |
 
-这次复验共 20.7892537s，子项收据均有效，5 项中 2 通过、3 复现。四个 result.json 按相对路径排序拼原字节 SHA-256 为 `9c4033b4ad212e38968a82912c0476afa3ad8788b2310f09de4dc4954e697804`。首轮四组总门仍为失败，按原键去重复核后 103 项有通过证据，17 项未过（Syntax 16、Gen1 boot 1）。另有语义专项 6 项未过。合计 **23 项未通过，已知超时项全部完成空闲复验**。无 1402 相关失败，未签 W2 整体。后续按 D-1400-04～07 交 AAC、前端与 Bridge 负责人，修复后从同版重新制备，回归原失败及受影响范围。W4 领取 1402 释放/缺件和 1403 CT/Hosted 的修复差额，不改其他任务维护的 delta05。
+这次复验共 20.7892537s，子项收据均有效，5 项中 2 通过、3 复现。四个 result.json 按相对路径排序拼原字节 SHA-256 为 `9c4033b4ad212e38968a82912c0476afa3ad8788b2310f09de4dc4954e697804`。首轮四组总门仍为失败，按原键去重复核后 103 项有通过证据，17 项未过（Syntax 16、Gen1 boot 1）。另有语义专项 6 项未过。合计 **23 项未通过，已知超时项全部完成空闲复验**。无 1402 相关失败，未签 W2 整体。后续按 D-1400-04～07 交 AAC、前端与 Bridge 负责人，修复后从同版重新制备，回归原失败及受影响范围。W4 领取 1402 释放/缺件和 1414 CT/Hosted 的修复差额，不改其他任务维护的 delta05。
 
 #### 2026-12-20 · r04 · T-05 接收修复候选
 
-已核 022a363820 至 350d496cc1 非文档差异为空，干净的专树由前者同步到 `bcaa0f266170dcbf9db6c824adb86a6dcd8f9955`，依赖 48cd962fbd 未变。D-1400-04～07 的首败键集 SHA-256 `1a5c167c12be4b7f410a87a08312d3dfe208d46a0dc90a4e37914d2ee5ece649`。按原二进制、名称和断言复验，**23/23 通过**，另有 3 项新增通过。原始终态分别见 PLAN-1404 §9 的逐名记录。完整组及实际消费另核。
+已核 022a363820 至 350d496cc1 非文档差异为空，干净的专树由前者同步到 `bcaa0f266170dcbf9db6c824adb86a6dcd8f9955`，依赖 48cd962fbd 未变。D-1400-04～07 的首败键集 SHA-256 `1a5c167c12be4b7f410a87a08312d3dfe208d46a0dc90a4e37914d2ee5ece649`。按原二进制、名称和断言复验，**23/23 通过**，另有 3 项新增通过。原始终态分别见 PLAN-1415 §9 的逐名记录。完整组及实际消费另核。
 
-1400 已登记 r04，Windows x64、MSVC、同树 target。1404 负责原生 AAC 和语义实跑，1400 单独使用低优先级、编译 1、测试 1 复核 Native 和 AC。依 W4 增量 06 的 33 个 W2 键审查，W1 摘要两键由同版 auto-test-cases 提供交叉核实。1400 的 cargo t ace-native case-ac-language-parity ace-adapters --select-only 0.5596647s，exit 0。
+1400 已登记 r04，Windows x64、MSVC、同树 target。1415 负责原生 AAC 和语义实跑，1400 单独使用低优先级、编译 1、测试 1 复核 Native 和 AC。依 W4 增量 06 的 33 个 W2 键审查，W1 摘要两键由同版 auto-test-cases 提供交叉核实。1400 的 cargo t ace-native case-ac-language-parity ace-adapters --select-only 0.5596647s，exit 0。
 
 #### r04 · Win64 原生与 AC 语言消费者
 
@@ -322,7 +322,7 @@ win64-v3 以 T-02 的 rustc 入口重建 1.0007748s、运行 1.3088511s。旧与
 
 #### r04 · T-05 交接
 
-1404 实施 `bcaa0f266170dcbf9db6c824adb86a6dcd8f9955` 已由独立复审并快进至 master，完整运行见 [1404 §9](archive/1404-aac-windows-grammar-and-contract-parity.md)。固定九组 1806 个唯一通过，另 2 个原忽略。原生四组原 120 键加三项新增，56/56、22/22、12/12、33/33。Gen1 corpus 9.576084s，保留原限制。语言 Gen1 29/29，CT 4/4、Hosted 2/2，语义原 193/193。Gen1 与 MN 的受控 DLL 仍为 6/6，缺件与错件均不得回退至 PATH，恢复均实跑得 5。D-1400-04～07 已闭。上方 AC 636 项中有 470 个成功结果和 166 个预期诊断。
+1415 实施 `bcaa0f266170dcbf9db6c824adb86a6dcd8f9955` 已由独立复审并快进至 master，完整运行见 [1415 §9](archive/1415-aac-windows-grammar-and-contract-parity.md)。固定九组 1806 个唯一通过，另 2 个原忽略。原生四组原 120 键加三项新增，56/56、22/22、12/12、33/33。Gen1 corpus 9.576084s，保留原限制。语言 Gen1 29/29，CT 4/4、Hosted 2/2，语义原 193/193。Gen1 与 MN 的受控 DLL 仍为 6/6，缺件与错件均不得回退至 PATH，恢复均实跑得 5。D-1400-04～07 已闭。上方 AC 636 项中有 470 个成功结果和 166 个预期诊断。
 
 `cargo test --locked --offline -p auto-test-cases --lib ac_gen1::tests::missing_float_runtime_link_is_a_named_gap_not_an_adapter_error -- --exact --test-threads=1` 单验 1/1，176 过滤，首次编译及发现 39.1724717s、运行 0.5908722s，exit 0。先前 win-ac.ps1 整体 exit 1 源于 W1 补核 auto-test-cases 的六个旧身份失败，[D-1399-01](KNOWN-DEBT-AND-RISKS.md) 保留，不能将 1399 的 33 项全移植到本版。旧版 W1 的 2619 个 AV 结果也未覆盖 1402 的两个新正例。同版 AV 另核。
 

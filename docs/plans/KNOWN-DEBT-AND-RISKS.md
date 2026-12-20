@@ -8317,42 +8317,42 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - 交 AV 加载器及固定组准备入口维护者，关联 1398 和 [1400 V-05](1400-m35-windows-native-abi-acceptance.md)。`load_prepared_c` 在文件缺失时直接将摘要读取错误映射为 artifact。关闭需按既有合同区分缺件与坏摘要，核 worker 与直接入口、同名库不可替代、拒绝无调用和恢复后成功。
 - [1402 §9](archive/1402-av-prepared-c-dll-lifetime.md) 合入 bf6b2fee0b。AV 直接、worker、Native 两个实际消费者均区分 foreign.prepared 和 foreign.artifact，未回退同名文件，恢复成功得 5。原 7 次失败重放通过，完整 Windows ace-av 2621/2621。
 
-## D-1400-03 — AAC 编译期驱动未同步分页输入，无法制备 1055（CLOSED，2026-12-20 PLAN-1403）
+## D-1400-03 — AAC 编译期驱动未同步分页输入，无法制备 1055（CLOSED，2026-12-20 PLAN-1414）
 
 - Windows x64 MSVC，`42d9989bf5`。在已制备 Collections 与 Bridge、Gen1、1046 和 1047 均成功的环境中，以 `aac-ct-bootstrap,aac-foreign-semantics` 构建 ace-aac-syntax-conformance 的 prepare-native。传新绝对目录及 `ct`，1.1663467s exit 1。首个实测失败为 `app::client source.module-missing unknown module app.paged @231..263`，发生在编译阶段，未调用 DLL。该版本与修复前的这部分输入相同。
 - `tests/aac-syntax/src/native.rs::ct_modules` 只放入 digest、client、invoke。实际导入还需 `paged.at`、`paged_file.at`。静态追溯到 1054 的分页迁移 1298d46f9f。另查 `tests/aac-syntax/ct_driver.at` 的读写仍按扁平字节处理，`crates/aac-bridge/tests/hosted.rs::run_gen0_ct_client` 的模块和实参也需要复核。
-- **关闭记录（2026-12-20，[PLAN-1403](archive/1403-aac-ct-driver-paged-sync.md)，修复 `28a43d1622`，合入 `e3d1807ad1`）**：已同步全部三处至 `app.paged` / `app.paged_file`（`List<List<int>>`），`ct_fingerprint()` 涵盖两模块。实测 `prepare-native ct` 4.699s exit 0、`prepare-native semantic` 116.022s exit 0、`semantic_conformance` 4 项 CT 用例 4/4 通过（4.57s）、`ace-aac-bridge --test hosted` 2 项 `gen0_native_auto_client_` 消费者 2/2 通过（3.71s，含 `MN-COLL live=0`、临时文件删除与 SDK 60/2/9 断言）、固定组 `ace-aac-bridge` 12/12 PASS（`results.json` SHA-256 `2b9e4d3e538c2e499cdf5dae94edcfc231c67fec790d909095f08af7b5364403`）。独立复审 pass。
+- **关闭记录（2026-12-20，[PLAN-1414](archive/1414-aac-ct-driver-paged-sync.md)，修复 `28a43d1622`，合入 `e3d1807ad1`）**：已同步全部三处至 `app.paged` / `app.paged_file`（`List<List<int>>`），`ct_fingerprint()` 涵盖两模块。实测 `prepare-native ct` 4.699s exit 0、`prepare-native semantic` 116.022s exit 0、`semantic_conformance` 4 项 CT 用例 4/4 通过（4.57s）、`ace-aac-bridge --test hosted` 2 项 `gen0_native_auto_client_` 消费者 2/2 通过（3.71s，含 `MN-COLL live=0`、临时文件删除与 SDK 60/2/9 断言）、固定组 `ace-aac-bridge` 12/12 PASS（`results.json` SHA-256 `2b9e4d3e538c2e499cdf5dae94edcfc231c67fec790d909095f08af7b5364403`）。独立复审 pass。
 
-## D-1400-04 — AAC 嵌入语法资料与当前编译结果不一致，Gen1 启动对照失败（CLOSED 2026-12-20 PLAN-1404）
+## D-1400-04 — AAC 嵌入语法资料与当前编译结果不一致，Gen1 启动对照失败（CLOSED 2026-12-20 PLAN-1415）
 
 - Windows x64 MSVC，`022a363820`。见 [1400 §9](1400-m35-windows-native-abi-acceptance.md) 的 r03。ace-aac-syntax 53 项中 16 项失败，其中 15 项含语法身份、解析表或 CST 对照差异，条件导入另列下项。aac1046_grammar_data_identity_binding 报 embedded auto grammar hex drifted。嵌入 auto 为 29,800 字节、466 个 64 字节块，按当前 base profile 编译为 29,577 字节、463 块。规则数 265 与 263。corpus_basics 首差节点 n2097176、字段 14 与 n2097174、字段 13。
 - Gen1 的 gen1_boot_native_matches_independent_reference 期望 116995691，实际 240623602。gen1_main.at 混合 auto_parts().len()，boot_oracle.rs 重新编译后按 64 字节向上取整。替换该项后尚有 34 次混合，按既有公式加 (FNV32("466")−FNV32("463"))×31^34 再模 2^31，恰得实值。该例无 DLL 请求。
 - 交 AAC 语法、Gen1 和 017/018 前端维护者。需先对齐生产 frontdoor.rs 的 file-mode 及配置 overlay 与生成器、独立对照的 profile 约定，核全部 profile 和既有资料生成入口，再更新 aac/syntax/syntax_grammar_data.at 并重建 1046、Gen1、实跑原对照与受影响消费。保留原断言和数量，不修改预期常数放行。
-- [1404 §9](archive/1404-aac-windows-grammar-and-contract-parity.md) 已合入 bcaa0f2661。对齐 auto/aac 文件模式与生产入口，保留完整 64 位修订。八套资料逐字节核同，复验 15 项 Syntax 与 Gen1 Boot，16/16。
+- [1415 §9](archive/1415-aac-windows-grammar-and-contract-parity.md) 已合入 bcaa0f2661。对齐 auto/aac 文件模式与生产入口，保留完整 64 位修订。八套资料逐字节核同，复验 15 项 Syntax 与 Gen1 Boot，16/16。
 
-## D-1400-05 — AAC 条件符号列表与提供方候选未产出目录（CLOSED 2026-12-20 PLAN-1404）
+## D-1400-05 — AAC 条件符号列表与提供方候选未产出目录（CLOSED 2026-12-20 PLAN-1415）
 
 - 同版 `aac1046_symbol_list_imports_keep_provider_and_conditional_candidates` 在 `tests/aac-syntax/tests/conformance.rs` 由 run_native_catalog 输入 alpha.at 的 #in sys is current、两组条件 use 与 pub spec fn x() int 以及提供方 alpha.at.at，实际 MODULE_ERR SYNTAX alpha.at。预期 CATALOG，含同一 guard 下的四条候选和提供方两条候选。该例只解析源码，不执行跨平台程序。
 - 与 D-1400-04 分列，当前未证明同因。交 AAC 目录与解析维护者。关闭需核规范、分别隔离条件导入和 spec 声明，复验原样本、无条件列表、缺模块与环路拒绝，并保留候选顺序。
 
 - r03 用同版 1046 驱动追加隔离。`aac` 下单独条件导入无诊断，单独 `pub spec fn x() int` 得 3..19 recovered at malformed spec-item，组合后 84..100 同诊断。packages-ct 两者都接受。先排查声明分派和恢复优先级，不能据此删去条件导入或直接改 profile。
-- [1404 §9](archive/1404-aac-windows-grammar-and-contract-parity.md) 已合入 bcaa0f2661。复合 aac 先试无恢复的 spec fn，使命名 spec 恢复不再吞掉要求声明。原条件目录、guard 和顺序通过，无条件、缺模块、环路及两种声明均复验。
+- [1415 §9](archive/1415-aac-windows-grammar-and-contract-parity.md) 已合入 bcaa0f2661。复合 aac 先试无恢复的 spec fn，使命名 spec 恢复不再吞掉要求声明。原条件目录、guard 和顺序通过，无条件、缺模块、环路及两种声明均复验。
 
-## D-1400-06 — AAC 外部声明测试要求旧的 pending 阶段输出（CLOSED 2026-12-20 PLAN-1404）
+## D-1400-06 — AAC 外部声明测试要求旧的 pending 阶段输出（CLOSED 2026-12-20 PLAN-1415）
 
 - Windows 022a363820，r03 的 semantic_foreign 5 例仅 rejects_substituted_physical_layout_and_unknown_provider 通过。checks_c_provider_handle_credentials_and_callback_targets、checks_source_calls_before_whole_hir_admission、compares_c_record_name_field_order_and_lane_types、keeps_credentials_distinct_between_admitted_c_providers 均在首个合法样本收到 hir(...)，断言仍要求 aac.type-report/1，后续负控未执行。
 - 1252 已支持准入后产出受检 HIR。核 tests/aac-syntax/src/native.rs 的 verify 请求、semantic_driver.at 的 has_non_foreign_pending 与[现行语义](../specs/auto-ac/aac-complete-semantics.md)。交 AAC 语义负责人区分类型报告与 HIR 阶段，保留授权、回调、布局及错件拒绝，再验完整五项。尚未进入 DLL 运行时装载。
-- [1404 §9](archive/1404-aac-windows-grammar-and-contract-parity.md) 已合入 bcaa0f2661。分别核授权页的类型事实和受检 HIR 外部调用偏移，恢复全部负控。原 4/4、完整 5/5。
+- [1415 §9](archive/1415-aac-windows-grammar-and-contract-parity.md) 已合入 bcaa0f2661。分别核授权页的类型事实和受检 HIR 外部调用偏移，恢复全部负控。原 4/4、完整 5/5。
 
-## D-1400-07 — AAC 两个文本测试的能力及诊断约定不一致（CLOSED 2026-12-20 PLAN-1404）
+## D-1400-07 — AAC 两个文本测试的能力及诊断约定不一致（CLOSED 2026-12-20 PLAN-1415）
 
 - 022a363820，aac1050_bridge 的 auto_text_abc_runs_through_bridge_av 以空 capabilities 请求带 ac.runtime.text.v1 的 ABC，bridge.capability 拒绝。见历史 D-1142-14 附注。直接 AV 文本结果 3 和 Bridge 无文本记录例通过。应由 Bridge 测试负责人复核显式授权与缺授权负控，不能放宽准入。
 - aac1050_mir 的 aac1068_t17_fresh_text_literals_fill_owned_list_elements_in_av 先得到正确的 42，借用文本写入 List<Str> 也被拒，预期 ERROR type.unresolved，实际 ERROR source.type-mismatch 0 64..85。交 AAC 语义与 MIR 负责人核对 mismatch_list_element 分支和规范，保留借用拒绝与正例，分别重验两例及对照。
-- [1404 §9](archive/1404-aac-windows-grammar-and-contract-parity.md) 已合入 bcaa0f2661。保留缺授权拒绝，授文本能力后实得 3。新字面量列表得 42，借用精确拒绝且无 ABC。原 2/2，Bridge 2/2、MIR 103/103。
+- [1415 §9](archive/1415-aac-windows-grammar-and-contract-parity.md) 已合入 bcaa0f2661。保留缺授权拒绝，授文本能力后实得 3。新字面量列表得 42，借用精确拒绝且无 ABC。原 2/2，Bridge 2/2、MIR 103/103。
 
-## D-1399-01 — AAC 1044 合同的五个文件身份已过期（CLOSED 2026-12-20 PLAN-1405）
+## D-1399-01 — AAC 1044 合同的五个文件身份已过期（CLOSED 2026-12-20 PLAN-1416）
 
 - W1 原 sha16 两键没有执行真实合同。Windows `bcaa0f2661` 在 1400 r04 补跑 cargo t auto-test-cases，37/43，失败均为 aac_baseline::tests::v01～v06。最小复现用同组 --test-name v01_complete_legal_contract_set_admits。首项在 design59 报摘要不符，未完成后续反控。obligation_ledger 9/9。见 [1399 §9](1399-m35-windows-language-aac-acceptance.md)。
-- `crates/auto-lang/test/cases/ace-m2/aac-baseline-1044/contract-profile.tsv` 的 11 个身份中，63068839be 时全部吻合。6be234d5c0 和 350d496cc1 中设计 59、AAC 路线、source/mod.rs、hir.rs、auto-source.at 已失配。原值依次 9C1280042AD15C33、F239FEA5BC83192E、E330ABDF3C36E8BA、3BDDB1926F052063、90596E57B4DD2567。实际 A85FF540C46BF13E、702CDC68452CC9B1、A1CD2F97B0339B95、AC1EF518DA89A610、E4B9350B6E0EF9D3，1404 后最后一项为 F5D5B424D6FB9820。
+- `crates/auto-lang/test/cases/ace-m2/aac-baseline-1044/contract-profile.tsv` 的 11 个身份中，63068839be 时全部吻合。6be234d5c0 和 350d496cc1 中设计 59、AAC 路线、source/mod.rs、hir.rs、auto-source.at 已失配。原值依次 9C1280042AD15C33、F239FEA5BC83192E、E330ABDF3C36E8BA、3BDDB1926F052063、90596E57B4DD2567。实际 A85FF540C46BF13E、702CDC68452CC9B1、A1CD2F97B0339B95、AC1EF518DA89A610、E4B9350B6E0EF9D3，1415 后最后一项为 F5D5B424D6FB9820。
 - 交 1044 与前端维护方按历史变更核原合同。保留 985 冻结收据、完整 16 位匹配、分母和全部反控，确认适用后才可重绑。关闭需同版核 11 项身份、原六项及完整 auto-test-cases，更新 W1 和 W4 分项。
-- [1405 §9](archive/1405-aac-baseline-identity-reconciliation.md) · 3167f093cf 已合入。复核全部 11 个身份及 985 冻结段，保留路径、严格长度和原反控。原 43 个键全部通过。W1、W4 已登记。
+- [1416 §9](archive/1416-aac-baseline-identity-reconciliation.md) · 3167f093cf 已合入。复核全部 11 个身份及 985 冻结段，保留路径、严格长度和原反控。原 43 个键全部通过。W1、W4 已登记。

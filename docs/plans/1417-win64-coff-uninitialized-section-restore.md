@@ -1,5 +1,5 @@
 ---
-plan_id: PLAN-1406
+plan_id: PLAN-1417
 status: executing
 feature_name: Win64 COFF 未初始化节的 A09 恢复
 author: [Codex]
@@ -14,11 +14,11 @@ current_step: 0
 total_steps: 6
 ---
 
-# PLAN-1406 · Win64 COFF 未初始化节的 A09 恢复
+# PLAN-1417 · Win64 COFF 未初始化节的 A09 恢复
 
 ## 0. 变更摘要
 
-用户要求先修 D-1399-01 并复验原 43 项，通过后修复 [D-1385-01](KNOWN-DEBT-AND-RISKS.md) 并继续 M3 Windows 验收。前置已由 [1405](archive/1405-aac-baseline-identity-reconciliation.md) 完成。
+用户要求先修 D-1399-01 并复验原 43 项，通过后修复 [D-1385-01](KNOWN-DEBT-AND-RISKS.md) 并继续 M3 Windows 验收。前置已由 [1416](archive/1416-aac-baseline-identity-reconciliation.md) 完成。
 
 ## 1. 目标
 
@@ -65,7 +65,7 @@ AC-01 work · V-01、02。真实对象重开可读。AC-02 work · V-02、03。�
 
 ## 9. 复审记录
 
-2026-12-20 · stage: new · r1 · outcome: pass · next: work。已获用户明确授权。前置 1405 commit 3167f093cf 已核原组 43/43。
+2026-12-20 · stage: new · r1 · outcome: pass · next: work。已获用户明确授权。前置 1416 commit 3167f093cf 已核原组 43/43。
 
 ## 10. 待澄清事项
 

@@ -1,5 +1,5 @@
 ---
-plan_id: PLAN-1403
+plan_id: PLAN-1414
 status: archived
 feature_name: AAC 编译期引导驱动与托管 Gen0 客户端分页存储同步（关闭 D-1400-03）
 author: [Antigravity]
@@ -16,7 +16,7 @@ current_step: 5
 total_steps: 5
 ---
 
-# [PLAN-1403] AAC 编译期引导驱动与托管 Gen0 客户端分页存储同步
+# [PLAN-1414] AAC 编译期引导驱动与托管 Gen0 客户端分页存储同步
 
 ## 0. 变更摘要
 
@@ -83,7 +83,7 @@ SD 为空。本次修复仅恢复 PLAN-1054 分页迁移后 CT 引导驱动及�
 
 ## 9. 复审记录
 
-2026-12-20 · stage: new · PLAN-1403 · outcome: pass · next: work（T-01）。基面 `32913f2c1b`。范围严格限定于 D-1400-03 的三处分页存储同步。
+2026-12-20 · stage: new · PLAN-1414 · outcome: pass · next: work（T-01）。基面 `32913f2c1b`。范围严格限定于 D-1400-03 的三处分页存储同步。
 
 ### 2026-12-20 · work · 实测记录（`plan-1403-dev` @ `28a43d1622`，合入 `e3d1807ad1`）
 
@@ -105,7 +105,7 @@ outcome: **pass**（只读 `research` 子代理独立核验）：确认 3 个修
 ### 2026-12-20 · merge · 归档与清理
 
 - 实施提交 `28a43d162208b252f6176730ce9664996325e9f5`，合并提交 `e3d1807ad1f44b856ebe56fe4c8a14644ff3a5f8`（`master`）。
-- 已将 [D-1400-03](../KNOWN-DEBT-AND-RISKS.md) 状态更新为 `CLOSED (2026-12-20 PLAN-1403)`。
+- 已将 [D-1400-03](../KNOWN-DEBT-AND-RISKS.md) 状态更新为 `CLOSED (2026-12-20 PLAN-1414)`。
 - 守卫清理：`D:/autostack/.wt/lang-1403/{auto-lang,auto-down}` 均通过 `wt-guard.ps1`（`clean`）后移除，分支 `plan-1403-dev` 删除，`D:/autostack/plan-artifacts/plan-1403/` 整目录删除。
 
 ## 10. 待澄清事项

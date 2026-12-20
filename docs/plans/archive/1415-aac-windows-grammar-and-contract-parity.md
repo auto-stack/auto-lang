@@ -1,5 +1,5 @@
 ---
-plan_id: PLAN-1404
+plan_id: PLAN-1415
 status: archived
 feature_name: Windows AAC 语法资料、声明分派与准入回归
 author: [Codex]
@@ -14,7 +14,7 @@ current_step: 6
 total_steps: 6
 ---
 
-# PLAN-1404 · Windows AAC 语法资料、声明分派与准入回归
+# PLAN-1415 · Windows AAC 语法资料、声明分派与准入回归
 
 ## 0. 变更摘要
 
@@ -34,7 +34,7 @@ Windows x64 MSVC、原生 PowerShell、Rust、AAC、固定组与 nextest。材�
 
 ## 4. 需求分析与背景调查
 
-依据[仓库总览](../../specs/overview.md)、[AAC 语义](../../specs/auto-ac/aac-complete-semantics.md)、[服务合同](../../specs/auto-ac/aac-service-boundary.md)、[路线](../../design/strategy/v06-m35-delivery-roadmap.md#w2) 和 1400 r03。基面 a7798215a1。首红包括 16 项 Syntax、1 项 Boot、4 项外部声明和 2 项文本。曾经的 Host 与 Gen1 计时重放已有记录，仍须覆盖。1402 及 1403 已落地。
+依据[仓库总览](../../specs/overview.md)、[AAC 语义](../../specs/auto-ac/aac-complete-semantics.md)、[服务合同](../../specs/auto-ac/aac-service-boundary.md)、[路线](../../design/strategy/v06-m35-delivery-roadmap.md#w2) 和 1400 r03。基面 a7798215a1。首红包括 16 项 Syntax、1 项 Boot、4 项外部声明和 2 项文本。曾经的 Host 与 Gen1 计时重放已有记录，仍须覆盖。1402 及 1414 已落地。
 
 ## 5. 详细设计
 
@@ -64,13 +64,13 @@ AC-01 work · V-01、02 生产与生成语法一致，原目录及启动对照�
 
 ## 9. 复审记录
 
-2026-12-20 · stage: new · PLAN-1404 r1 · outcome: pass · next: work。用户直接授权上述四项修复及验收，依据 a7798215a1 的 1400 §9 和 D-1400-04～07。未授权扩展合同。
+2026-12-20 · stage: new · PLAN-1415 r1 · outcome: pass · next: work。用户直接授权上述四项修复及验收，依据 a7798215a1 的 1400 §9 和 D-1400-04～07。未授权扩展合同。
 
 T-01 · 授权基面 `a7798215a1d4a028062120380225a42408f91d5b`，专树基面 `350d496cc1d42444095592e72ffe6c969686f44c`，依赖 auto-down 48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9。1400/r03 的四组 results.json 和 sem-run.err 与原计划 SHA-256 一致。读取 19 个首败去除已有独立通过的 Host 与 Gen1 扫描，补 6 项语义原始失败，按完整 nextest 二进制名、$、用例名排序加 LF，23 个唯一键 SHA-256 `1a5c167c12be4b7f410a87a08312d3dfe208d46a0dc90a4e37914d2ee5ece649`，0.0045128s。明细为 16 项 conformance、1 项 gen1、4 项 semantic_foreign、1 项 aac1050_bridge 和 1 项 aac1050_mir。原输入及断言见 1400 §9。
 
 12:45 核全机无并发测试或构建，等待 0s。Windows x64 MSVC。按用户裁定 CARGO_BUILD_JOBS、NEXTEST_TEST_THREADS 各 2，显式长原子和精确复验串行。关闭本进程 sccache，CARGO_INCREMENTAL=1，dev/test，运行库 runtime-dev。TEMP、TMP、AUTO_PLAN_ARTIFACTS 使用同一材料区反斜杠绝对路径。cargo t --list、八组 --select-only 3.1796052s / 0.22732s。运行库构建 4.6831237s。全部使用 --locked --offline。
 
-2026-12-20 · stage: new · PLAN-1404 r2 · outcome: pass · next: work。初次恢复实际 overlay 资料后，以 1046 的 parse 入口核对。auto 的两项文件模式、aac 的模式、声明及组合共 9 次都报 DECODE_ERR 1。原 dec_head 拒绝修订号的非零高字，而 Rust 生产方使用完整 u64 复合摘要。r2 在原 D-1400-04 修复范围补充解码与防截断控制，不修改协议或原验收标准。首轮 1046 与同输入的 1047、Gen1 预制保留，不用于 r2 的通过证据。
+2026-12-20 · stage: new · PLAN-1415 r2 · outcome: pass · next: work。初次恢复实际 overlay 资料后，以 1046 的 parse 入口核对。auto 的两项文件模式、aac 的模式、声明及组合共 9 次都报 DECODE_ERR 1。原 dec_head 拒绝修订号的非零高字，而 Rust 生产方使用完整 u64 复合摘要。r2 在原 D-1400-04 修复范围补充解码与防截断控制，不修改协议或原验收标准。首轮 1046 与同输入的 1047、Gen1 预制保留，不用于 r2 的通过证据。
 
 T-02 · `cargo build --locked --offline -p ace-aac-syntax-conformance --bin generate-grammar` 70.5928684s。两次 stdout 分别 0.3407364s、0.2926973s，SHA-256 相同 `f691d23c378f732684870594d44c086120d5f64d08b9c6b1930157ff79d0aa6b`，纯 LF。生成资料只改变 auto（29800→29852 字节）和 aac（57184→57236 字节），按生产 overlay 单独编译八种程序逐字节匹配，0.0048922s。另在同版语法库上用 declared_profiles 枚举前后各 28 种 profile，按生产选择 auto/auto-packages/aac 的 auto-file-mode 和 config-document 的 auto-config。显式 rustc 生成对照入口 0.178456s，执行 2.1782223s，唯一字节变化为 aac，其他 27 种程序不变。外置对照使用基面 Git 原字节，早期 auto 的差异属于嵌入资料未跟随生产变动。
 
@@ -106,11 +106,11 @@ cargo test --locked --offline 原生补充，--no-run / --list / --test-threads=
 
 V-03、04 · 同一提交使用 cargo nextest list/run --locked --offline -p ace-aac-syntax-conformance --features aac-foreign-semantics --config-file .config/nextest-full.toml，指定下列四个 --test，运行 --test-threads=1 --no-fail-fast --success-output immediate。发现含编译 2.9856726s、运行 176.7325225s，内部 175.624s，均 exit 0。semantic_conformance 83/83、semantic_foreign 5/5、aac1050_mir 103/103、aac1050_bridge 2/2，原 **193/193**，0 skipped。对账 0.00457s，与 r03 逐键一致，无内层跳过。sem-run.err SHA-256 `f7b5b338ecf2d598183a82bfbb6b767ed08d9e922884a28c7275535b48d1d6e1`。23 个定向复验与完整组有交集，禁止相加报总数。
 
-**stage: work · r2 · outcome: pass · next: review**。AC-01～03 完成。交独立复核 `bcaa0f266170dcbf9db6c824adb86a6dcd8f9955`、专树及本轮原件。补注跨线异常。W2 的 Win64 原生适用集 543/543、语言消费者 636/636 通过。顺查 W1 摘要真实职责组 auto-test-cases 为 37/43，aac_baseline 的旧身份在 1404 前已有五项失配，当前 grammar 摘要又有变动。原始失败保留在 1400 r04 下，归 1399 与 1044 维护方另核。本案未变动该合同及其断言，不以 1404 代签 W1 或里程碑。
+**stage: work · r2 · outcome: pass · next: review**。AC-01～03 完成。交独立复核 `bcaa0f266170dcbf9db6c824adb86a6dcd8f9955`、专树及本轮原件。补注跨线异常。W2 的 Win64 原生适用集 543/543、语言消费者 636/636 通过。顺查 W1 摘要真实职责组 auto-test-cases 为 37/43，aac_baseline 的旧身份在 1415 前已有五项失配，当前 grammar 摘要又有变动。原始失败保留在 1400 r04 下，归 1399 与 1044 维护方另核。本案未变动该合同及其断言，不以 1415 代签 W1 或里程碑。
 
-**2026-12-20 · T-05 · stage: review · review_scope: final · outcome: pass · next: merge**。独立只读复审由 dll_audit 完成，核对 r2 实施 `bcaa0f266170dcbf9db6c824adb86a6dcd8f9955`、全部 12 文件、历史首败与原始发现、子项及逐名终态。AC-01～04 通过，详见[复审报告](../../reviews/plan-1404.md)。冻结组新增三项最慢 0.696s。check 的 65 条警告与 1400 r03 同源位置逐项一致。1046/1047 A2R 生成 Rust 的警告为 7830/19338，原 7826/19337。各新增两块资料，每块生成一处 unused_mut 和一处 unused_parens，1047 另少三处生成名告警。PeekNamedPipe 声明告警为存量。手写代码未新增告警，未放宽断言或跳过。SD 三字段均为空。auto-test-cases 失败另见 D-1399-01，已在 6be234d5c0 的 43 项逐键复现。
+**2026-12-20 · T-05 · stage: review · review_scope: final · outcome: pass · next: merge**。独立只读复审由 dll_audit 完成，核对 r2 实施 `bcaa0f266170dcbf9db6c824adb86a6dcd8f9955`、全部 12 文件、历史首败与原始发现、子项及逐名终态。AC-01～04 通过，详见[复审报告](../../reviews/plan-1415.md)。冻结组新增三项最慢 0.696s。check 的 65 条警告与 1400 r03 同源位置逐项一致。1046/1047 A2R 生成 Rust 的警告为 7830/19338，原 7826/19337。各新增两块资料，每块生成一处 unused_mut 和一处 unused_parens，1047 另少三处生成名告警。PeekNamedPipe 声明告警为存量。手写代码未新增告警，未放宽断言或跳过。SD 三字段均为空。auto-test-cases 失败另见 D-1399-01，已在 6be234d5c0 的 43 项逐键复现。
 
-**T-06 · stage: merge · landed / canonical_verified**。2026-12-20 13:41:59，本地 master 由 `350d496cc1` 以 git merge --ff-only 快进到 reviewed_commit `bcaa0f266170dcbf9db6c824adb86a6dcd8f9955`，Git tree `696b498a98f6243047745bc182e89807f46ef148`。提交、树和构建输入未再变化，复用上述冻结并集。AAC 语义及服务合同 Git blob 仍为 8071485f6d1ccdd75e156f39b9393b63431c2b42 和 daedb10764d896b5852ae986f251fa841a2ca0b5。无新增公开规范或索引写入。D-1400-04～07 在[台账](../KNOWN-DEBT-AND-RISKS.md)关闭，V-05 已交 1400 和 1401 的 delta06。范围、回退与跨线保留见[交付报告](../../reports/plan-1404.md)。本案不替代里程碑批次。
+**T-06 · stage: merge · landed / canonical_verified**。2026-12-20 13:41:59，本地 master 由 `350d496cc1` 以 git merge --ff-only 快进到 reviewed_commit `bcaa0f266170dcbf9db6c824adb86a6dcd8f9955`，Git tree `696b498a98f6243047745bc182e89807f46ef148`。提交、树和构建输入未再变化，复用上述冻结并集。AAC 语义及服务合同 Git blob 仍为 8071485f6d1ccdd75e156f39b9393b63431c2b42 和 daedb10764d896b5852ae986f251fa841a2ca0b5。无新增公开规范或索引写入。D-1400-04～07 在[台账](../KNOWN-DEBT-AND-RISKS.md)关闭，V-05 已交 1400 和 1401 的 delta06。范围、回退与跨线保留见[交付报告](../../reports/plan-1415.md)。本案不替代里程碑批次。
 
 材料核对。普通构建只在 lang-1404 的 target 和 scripts/full-regression-driver/target。外置范围仅 plan-1404/auto-lang/r01，含临时根、生成资料及独立对照、三版 1046、两版 1047 和 Gen1、CT、providers、DLL 变异、测试归档、语言消费和运行记录。没有外置安装或其他盘符副本。只读引用 1400/r03 的原件，1400/r04、1399/r02、1401/r01 为各自独立在途证据。两棵树干净，无相关活动进程。wt-guard.ps1 对两树和材料均 clean，无保留项。
 

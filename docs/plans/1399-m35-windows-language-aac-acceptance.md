@@ -236,7 +236,7 @@ V-05 同一项目同一存储的独立复验。另等 132.925s，`cargo test --l
 
 [1401 的预查表](1401-m35-windows-milestone-signoff.md) 保留本线 30 键，增加 018 的语法、诊断和语义缓存两键。当前 32 键。1395-r01 的 54 项仍属于原版，不能代签新语法。1390 要求的 ace-av 由 W2 和 W1 核实际同版身份，共用时只计一次。
 
-#### T-05 · 2026-12-20 · r02 · 默认前端（`32913f2c1b`）+ `PLAN-1403`（`6be234d5c0`）全组实测
+#### T-05 · 2026-12-20 · r02 · 默认前端（`32913f2c1b`）+ `PLAN-1414`（`6be234d5c0`）全组实测
 
 专树 `D:/autostack/.wt/lang-1399/auto-lang`（`plan-1399-dev`）从 `2284aa151f` 快进至 `6be234d5c02e4063967354cc453dce6059fee7cc`（与 `master` `a084ed0288` 代码树逐字相同，后者仅文档更新；`PLAN-1402` 尚未合入，不混计）。同组 `auto-down` 仍为 `48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9`。`Cargo.lock` SHA-256 `4e042e32a77ecfbf4f73d5f2dab9324fc5bd35fb6fac0c73c8e47f6dbbd929d1`，`scripts/test-groups.toml` `2f9da79214a3ce067cbb3fb9e83559b7d4288b28cecb0d87813bddc824190eba`，rustc `1.98.0 (88d9e12ae)` `x86_64-pc-windows-msvc`。材料根 `D:/autostack/plan-artifacts/plan-1399/auto-lang/r02/`（`CARGO_BUILD_JOBS=2`、`NEXTEST_TEST_THREADS=2`、`CARGO_INCREMENTAL=0`、禁用 `RUSTC_WRAPPER` 与 `plan-1400` 低并发并行）。
 
@@ -281,18 +281,18 @@ V-05 同一项目同一存储的独立复验。另等 132.925s，`cargo test --l
 原 33/34 是 r02 的首次提报。W4 对照发现 r02/audit_r02_complete.py 把 4d39dd56b5、63068839be 的 sha16 两键均指向 ace-aac 与 case-av-language-parity，实际检查在 auto-test-cases。保留原表和两个原始引用。对这两键改用 1400/r04 同一修复候选 `bcaa0f266170dcbf9db6c824adb86a6dcd8f9955`，见 [1400](1400-m35-windows-native-abi-acceptance.md)。
 
 - cargo t auto-test-cases --select-only、--prepare-only --debug-tools、--run-prepared，选择 0.2678217s，准备 103.7090912s，运行 6.0736302s（发现 0.33169s，执行 5.07816s，含清理），exit 0/0/1。逐一核对 libtest-json-plus 和子项，实跑 43 项，37 通过、6 失败，0 原忽略，无超时。prepared.json SHA-256 `ab6e4664de69517f8064bd37903324748439ee7e0446e191a378960eca4218be`，results.json 为 `ba293be6e8959fa34b42cbc9f325073d3f087dd7c1860d69cd72490f3b2f9fc3`。
-- 4d39dd56b5 的 obligation_ledger 9/9，985 台账 159 条引用对应 29 个文件，匹配。63068839be 的 aac_baseline 3/9。v01～v06 先后在 profile.identity.design59 报 9C1280042AD15C33 与 A85FF540C46BF13E 不同，后续断言未全部到达。追溯 63068839be 的合同 11/11 匹配，6be234d5c0 与 350d496cc1 已有 design59、roadmap、source-mod、source-hir、grammar 五处失配。1404 又改变 grammar 的文件摘要，失配数仍为五。均按原字节核验。详见 [D-1399-01](KNOWN-DEBT-AND-RISKS.md)。
-- 更正后按早验原键追踪为 32 项有通过依据、1 项失败、1 项留 Linux/Spark 确认。此处跨提交记录各键历史，未形成同版正式签收。冻结时受影响项按实际输入重验。不以 1404 原生 AAC 修复冲销本组失败。
+- 4d39dd56b5 的 obligation_ledger 9/9，985 台账 159 条引用对应 29 个文件，匹配。63068839be 的 aac_baseline 3/9。v01～v06 先后在 profile.identity.design59 报 9C1280042AD15C33 与 A85FF540C46BF13E 不同，后续断言未全部到达。追溯 63068839be 的合同 11/11 匹配，6be234d5c0 与 350d496cc1 已有 design59、roadmap、source-mod、source-hir、grammar 五处失配。1415 又改变 grammar 的文件摘要，失配数仍为五。均按原字节核验。详见 [D-1399-01](KNOWN-DEBT-AND-RISKS.md)。
+- 更正后按早验原键追踪为 32 项有通过依据、1 项失败、1 项留 Linux/Spark 确认。此处跨提交记录各键历史，未形成同版正式签收。冻结时受影响项按实际输入重验。不以 1415 原生 AAC 修复冲销本组失败。
 
 反向复现。1399 原专树 `6be234d5c02e4063967354cc453dce6059fee7cc` 以同一固定组和原 FFI 依赖版本重放。r02/pin-audit 保存。--select-only 0.2573206s，准备 27.9922149s，运行 6.3265454s（发现 0.3535665s、执行 5.2981814s），exit 0/0/1。与 1400 r04 对比 43 个键及全部终态逐项相同，六个失败均先报 profile.identity.design59，0.0009614s。历史版 results.json SHA-256 `649cc4f6af88a0d00576ac157c7a48bf6d619751633b711d12686bd9d4e7cb00`。
 
-#### T-05 补核 · 1402 与 1404 的消费
+#### T-05 补核 · 1402 与 1415 的消费
 
-复用同版 `bcaa0f2661` 的 [1400 r04](1400-m35-windows-native-abi-acceptance.md) 实跑，ace-av Windows 2621/2621，含新增的 DLL 恢复与释放。共享语法 180/180、源 1449/1449、可移植 AAC 28 + 4 + 22 全过，详见 [1404 §9](archive/1404-aac-windows-grammar-and-contract-parity.md)。原忽略、跨目标和性能排除保留。W4 增量 06 的两个新增 W1 键均有本地通过证据。旧键和新键按历史来源合计 **34 有通过依据、1 失败、1 待验**。D-1399-01 继续阻止 W1 签收。
+复用同版 `bcaa0f2661` 的 [1400 r04](1400-m35-windows-native-abi-acceptance.md) 实跑，ace-av Windows 2621/2621，含新增的 DLL 恢复与释放。共享语法 180/180、源 1449/1449、可移植 AAC 28 + 4 + 22 全过，详见 [1415 §9](archive/1415-aac-windows-grammar-and-contract-parity.md)。原忽略、跨目标和性能排除保留。W4 增量 06 的两个新增 W1 键均有本地通过证据。旧键和新键按历史来源合计 **34 有通过依据、1 失败、1 待验**。D-1399-01 继续阻止 W1 签收。
 
 #### T-05 修复复验 · 2026-12-20
 
-[1405](archive/1405-aac-baseline-identity-reconciliation.md) 实施 `3167f093cf38e256a21b810cac1ef66b67b7927f`，原路径与合同保留。11 个身份逐一核准。cargo t auto-test-cases 以 --prepare-only --debug-tools 和 --run-prepared 复验，准备 207.8431606s，运行 7.2874485s，发现 0.38855s、执行含清理 6.14947s。与 6be234d5c0 和 bcaa0f2661 的原名单相等，**43/43**，其中 aac_baseline 9/9，obligation_ledger 9/9。未选 136，无组内跳过或超时，真实子项通过。results.json SHA-256 `4344f5e874f693e79a4394a14c8b9a71be8b1be1ffe8b7776e7e0135a4351b57`。D-1399-01 原六项失败已闭，按来源共 35 项有通过依据、1 项待专机确认，正式结论仍待 W4 冻结。
+[1416](archive/1416-aac-baseline-identity-reconciliation.md) 实施 `3167f093cf38e256a21b810cac1ef66b67b7927f`，原路径与合同保留。11 个身份逐一核准。cargo t auto-test-cases 以 --prepare-only --debug-tools 和 --run-prepared 复验，准备 207.8431606s，运行 7.2874485s，发现 0.38855s、执行含清理 6.14947s。与 6be234d5c0 和 bcaa0f2661 的原名单相等，**43/43**，其中 aac_baseline 9/9，obligation_ledger 9/9。未选 136，无组内跳过或超时，真实子项通过。results.json SHA-256 `4344f5e874f693e79a4394a14c8b9a71be8b1be1ffe8b7776e7e0135a4351b57`。D-1399-01 原六项失败已闭，按来源共 35 项有通过依据、1 项待专机确认，正式结论仍待 W4 冻结。
 
 ## 10. 待澄清事项
 

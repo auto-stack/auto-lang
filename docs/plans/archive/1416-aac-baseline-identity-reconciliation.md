@@ -1,5 +1,5 @@
 ---
-plan_id: PLAN-1405
+plan_id: PLAN-1416
 status: archived
 feature_name: AAC 1044 基线身份核准与 Windows 复验
 author: [Codex]
@@ -14,7 +14,7 @@ current_step: 5
 total_steps: 5
 ---
 
-# PLAN-1405 · AAC 1044 基线身份核准与 Windows 复验
+# PLAN-1416 · AAC 1044 基线身份核准与 Windows 复验
 
 ## 0. 变更摘要
 
@@ -34,7 +34,7 @@ Windows x64 MSVC，PowerShell、Rust、cargo t、nextest。D:/autostack/.wt/lang
 
 ## 4. 需求分析与背景调查
 
-参见[总览](../../specs/overview.md)、[1044 合同](../../specs/auto-ac/aac-baseline-and-subject.md)、[身份规则](../../specs/auto-test-case/ace-m2-stage-verification.md)、[设计 59](../../design/59-aac-native-bootstrap-and-compiler-subject.md)、[AAC 路线](../../design/strategy/aac-delivery-roadmap.md)、[W1](../../design/strategy/v06-m35-delivery-roadmap.md#w1) 和 [1404 验证](../archive/1404-aac-windows-grammar-and-contract-parity.md)。基面 7e5412052c。6be234d5c0 和 bcaa0f2661 都有 37/43，v01～06 均先报 design59 失配，实际模块已迁至 auto-test-cases。对 63068839be 的历史基准复核全部 11 个输入。
+参见[总览](../../specs/overview.md)、[1044 合同](../../specs/auto-ac/aac-baseline-and-subject.md)、[身份规则](../../specs/auto-test-case/ace-m2-stage-verification.md)、[设计 59](../../design/59-aac-native-bootstrap-and-compiler-subject.md)、[AAC 路线](../../design/strategy/aac-delivery-roadmap.md)、[W1](../../design/strategy/v06-m35-delivery-roadmap.md#w1) 和 [1415 验证](../archive/1415-aac-windows-grammar-and-contract-parity.md)。基面 7e5412052c。6be234d5c0 和 bcaa0f2661 都有 37/43，v01～06 均先报 design59 失配，实际模块已迁至 auto-test-cases。对 63068839be 的历史基准复核全部 11 个输入。
 
 ## 5. 详细设计
 
@@ -46,7 +46,7 @@ Windows x64 MSVC，PowerShell、Rust、cargo t、nextest。D:/autostack/.wt/lang
 
 ## 6. 测试设计
 
-V-01 核 63068839be、工作基面、修复版身份及历史 43 键。V-02 核 985 收据、其他行和每项原路径，错摘要仍拒绝。V-03 在修复提交 cargo t --list，cargo t auto-test-cases --select-only、--prepare-only --debug-tools、--run-prepared。核发现与终态、子校验、原六项和两个模块各九项。共享 AAC 实际生产源码与 1404 未变时复用其 8 个 profile、Boot、目录、语言组与增量证据。排除 Linux/WSL 与正式性能。V-04 合入后核身份、回交与清理。拟执行，实测记 §9。
+V-01 核 63068839be、工作基面、修复版身份及历史 43 键。V-02 核 985 收据、其他行和每项原路径，错摘要仍拒绝。V-03 在修复提交 cargo t --list，cargo t auto-test-cases --select-only、--prepare-only --debug-tools、--run-prepared。核发现与终态、子校验、原六项和两个模块各九项。共享 AAC 实际生产源码与 1415 未变时复用其 8 个 profile、Boot、目录、语言组与增量证据。排除 Linux/WSL 与正式性能。V-04 合入后核身份、回交与清理。拟执行，实测记 §9。
 
 ## 7. 验收标准
 
@@ -64,7 +64,7 @@ AC-01 work · V-01、02。原合同完整，仅核准五行。AC-02 work · V-03
 
 2026-12-20 · stage: new · r1 · outcome: pass · next: work。用户已确认另立修复、43 项复验和后续顺序。
 
-T-01 · 基面 `7e5412052c43b0b93074545a2c2dd85d4bcde834`，专树 `ff90426199a063bfc0dadc96959afb9d4e48e53a`，同组 auto-down 48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9。旧 1399/r02/pin-audit 与 1400/r04/pins-run 的 43 键相同，六个 v01～v06 都先报 profile.identity.design59。独立核准由 aac_windows 只读对照 63068839be 至 bcaa0f2661。47dd36408f、79c2b3f70d 调整归档链接和 Spark 覆盖，Windows 原生责任不动。7f417b06d8 的导出转至 ace-source-ast，18 个常量、SourceProfile、HirDomain 的行为保留，ObjectKey 两方法仅可见性扩展。profile.rs / ast.rs 原字节摘要前缀 B02FF62538A3F167 / 3B019E26E4C23365。a9f2dd391a 拆基础语法与 overlay，bcaa0f2661 纠正分派。auto-file-mode.at / auto-config.at 的摘要为 256F3241B0EE15F8 / 29D5DFB6897E39E9。1404 的独立生产对照已验八种嵌入资料、28 种生产配置、启动、目录、193 项语义和实际消费者。对照 bcaa0f2661，至本案仅文档与五行 TSV 变化，编译器、输入和这些用例未变。该复用不代替 V-03。
+T-01 · 基面 `7e5412052c43b0b93074545a2c2dd85d4bcde834`，专树 `ff90426199a063bfc0dadc96959afb9d4e48e53a`，同组 auto-down 48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9。旧 1399/r02/pin-audit 与 1400/r04/pins-run 的 43 键相同，六个 v01～v06 都先报 profile.identity.design59。独立核准由 aac_windows 只读对照 63068839be 至 bcaa0f2661。47dd36408f、79c2b3f70d 调整归档链接和 Spark 覆盖，Windows 原生责任不动。7f417b06d8 的导出转至 ace-source-ast，18 个常量、SourceProfile、HirDomain 的行为保留，ObjectKey 两方法仅可见性扩展。profile.rs / ast.rs 原字节摘要前缀 B02FF62538A3F167 / 3B019E26E4C23365。a9f2dd391a 拆基础语法与 overlay，bcaa0f2661 纠正分派。auto-file-mode.at / auto-config.at 的摘要为 256F3241B0EE15F8 / 29D5DFB6897E39E9。1415 的独立生产对照已验八种嵌入资料、28 种生产配置、启动、目录、193 项语义和实际消费者。对照 bcaa0f2661，至本案仅文档与五行 TSV 变化，编译器、输入和这些用例未变。该复用不代替 V-03。
 
 T-02 · `python -I -B "$P/audit.py"` 0.793058s，exit 0。对每个 path:sha16 读真实原字节，核 63068839be 全部 11 条及 6be234d5c0、专树各五个差异。985 前 6217 字节 SHA-256 为 `045340642830E6B0941B7B743B7410F3E61680CC6901661F10BBD7593E767665`。只替换下表五个摘要与说明，逐行核对，修复后 11/11。TSV SHA-256 由 `82524556215625d5c745788c8a9b13e2f86b72eb3b11a18d17fb79785ae5f3f5` 变为 `adcf6bb81c8294ffb77f00ebe3db9b1478b5a82ecd078c57c65d41b8739ec27b`。未替换基础规则路径或新增 overlay 身份。
 
@@ -82,9 +82,9 @@ T-03 · 在 `3167f093cf38e256a21b810cac1ef66b67b7927f` 用 cargo t auto-test-cas
 
 **stage: work · r1 · outcome: pass · next: review**。AC-01、02 完成。git diff --check 通过。仅 TSV 文件有变化，存量编译告警交独立复审。
 
-**T-04 · stage: review · review_scope: final · outcome: pass · next: merge**。独立只读复审 dll_audit 绑定 r1 和 3167f093cf，AC-01～03 已验。五版收据前缀一致，旧版两组失败完全相同。三轮发现、选择与结果逐项核对；24 条原编译警告逐项相同，没有新增。详见[正式复审](../../reviews/plan-1405.md)。
+**T-04 · stage: review · review_scope: final · outcome: pass · next: merge**。独立只读复审 dll_audit 绑定 r1 和 3167f093cf，AC-01～03 已验。五版收据前缀一致，旧版两组失败完全相同。三轮发现、选择与结果逐项核对；24 条原编译警告逐项相同，没有新增。详见[正式复审](../../reviews/plan-1416.md)。
 
-**T-05 · stage: merge · landed / canonical_verified**。本地 master 从 ff90426199 快进到 3167f093cf，树 ab307c05d8dc10e1fbdebb1bdd5b727f5f99f9c0。TSV 摘要与实施版完全一致。冻结提交未变化，复用 V-03。无规范增量。D-1399-01 关闭，W1 及 W4 的增量 06 修订交接已记入各案，四条修订行均通过，材料摘要 9922723a5bd5f42bef82b0a964621aa78471db56a828d289ad47c9655088c187。见[交付报告](../../reports/plan-1405.md)。外置材料只在本案 r01。构建只在本树 target 和 scripts/full-regression-driver/target，无其他外置消费路径。旧版首败仍在各自计划。
+**T-05 · stage: merge · landed / canonical_verified**。本地 master 从 ff90426199 快进到 3167f093cf，树 ab307c05d8dc10e1fbdebb1bdd5b727f5f99f9c0。TSV 摘要与实施版完全一致。冻结提交未变化，复用 V-03。无规范增量。D-1399-01 关闭，W1 及 W4 的增量 06 修订交接已记入各案，四条修订行均通过，材料摘要 9922723a5bd5f42bef82b0a964621aa78471db56a828d289ad47c9655088c187。见[交付报告](../../reports/plan-1416.md)。外置材料只在本案 r01。构建只在本树 target 和 scripts/full-regression-driver/target，无其他外置消费路径。旧版首败仍在各自计划。
 
 **2026-12-20 · cleaned · outcome: pass · archived**。归档 b867621bdd。核路径、归属、活动进程及所有输出根。双树与材料均经 wt-guard.ps1 clean，移除两树、合入分支及空组，随树清理两处 target 6,644 文件、2,369,269,999 逻辑字节。删除唯一材料区 30 文件、9,854,670 逻辑字节，复核路径均已不存在，关闭登记，无保留。
 
