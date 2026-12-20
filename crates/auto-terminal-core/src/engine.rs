@@ -882,9 +882,44 @@ unsafe fn pending_bytes_raw(lib: &Library, h: *mut c_void) -> i32 {
     pending(h).max(0)
 }
 
-/// Production resolution order (frozen legacy order): env
-/// `AUTOTERM_ENGINE_DLL` → executable directory → exe ancestor
-/// `target/{debug,release}` (group layout, at-gen-compatible).
+/// Production resolution order:
+/// - On Linux: an explicit `AUTOTERM_ENGINE_DLL` must be absolute and is the
+///   only candidate (fail closed on relative/missing overrides, no fallback).
+///   When unset, check `<exe_dir>/../lib/libautoterm_core.so` then
+///   `<exe_dir>/libautoterm_core.so` (never search CWD).
+/// - On non-Linux (Windows): frozen legacy order `AUTOTERM_ENGINE_DLL` →
+///   executable directory → exe ancestor `target/{debug,release}`.
+#[cfg(target_os = "linux")]
+fn search_candidates() -> Vec<PathBuf> {
+    let env_override = std::env::var_os("AUTOTERM_ENGINE_DLL");
+    let exe = std::env::current_exe().ok();
+    search_candidates_for_linux(env_override.as_deref(), exe.as_deref())
+}
+
+#[cfg(target_os = "linux")]
+fn search_candidates_for_linux(
+    env_override: Option<&std::ffi::OsStr>,
+    exe: Option<&std::path::Path>,
+) -> Vec<PathBuf> {
+    if let Some(raw) = env_override {
+        let path = PathBuf::from(raw);
+        if !path.is_absolute() {
+            eprintln!("[term-engine] rejecting non-absolute AUTOTERM_ENGINE_DLL: {path:?}");
+            return Vec::new();
+        }
+        return vec![path];
+    }
+    let mut candidates = Vec::new();
+    if let Some(dir) = exe.and_then(|p| p.parent()) {
+        if let Some(parent) = dir.parent() {
+            candidates.push(parent.join("lib/libautoterm_core.so"));
+        }
+        candidates.push(dir.join("libautoterm_core.so"));
+    }
+    candidates
+}
+
+#[cfg(not(target_os = "linux"))]
 fn search_candidates() -> Vec<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Ok(p) = std::env::var("AUTOTERM_ENGINE_DLL") {
@@ -902,20 +937,63 @@ fn search_candidates() -> Vec<PathBuf> {
     candidates
 }
 
+/// Required C ABI symbols invoked unconditionally by `EngineService`.
+/// Validating upfront prevents panics on incompatible/wrong shared libraries.
+const REQUIRED_SYMBOLS: &[&[u8]] = &[
+    b"autoterm_engine_spawn\0",
+    b"autoterm_engine_write_input\0",
+    b"autoterm_engine_resize\0",
+    b"autoterm_engine_interrupt\0",
+    b"autoterm_engine_is_exited\0",
+    b"autoterm_engine_free\0",
+    b"autoterm_engine_feed_ready\0",
+    b"autoterm_engine_take_dirty_rows\0",
+    b"autoterm_engine_row_text\0",
+    b"autoterm_engine_row_style\0",
+    b"autoterm_engine_cursor\0",
+    b"autoterm_engine_scroll\0",
+    b"autoterm_engine_scroll_offset\0",
+    b"autoterm_engine_history\0",
+    b"autoterm_engine_pending_bytes\0",
+];
+
+fn validate_required_symbols(lib: &Library, path: &std::path::Path) -> bool {
+    for &sym in REQUIRED_SYMBOLS {
+        // Presence check only; call sites bind the exact C signatures.
+        if unsafe { lib.get::<*const ()>(sym) }.is_err() {
+            let name = std::ffi::CStr::from_bytes_with_nul(sym)
+                .ok()
+                .and_then(|s| s.to_str().ok())
+                .unwrap_or("<unknown>");
+            eprintln!("[term-engine] incompatible library (missing {name}): {path:?}");
+            return false;
+        }
+    }
+    true
+}
+
 fn load_first_existing(candidates: &[PathBuf]) -> Option<Library> {
     let found = candidates.iter().find(|p| p.is_file());
     match found {
         Some(path) => match unsafe { Library::new(path) } {
-            Ok(l) => Some(l),
+            Ok(l) => {
+                if validate_required_symbols(&l, path) {
+                    Some(l)
+                } else {
+                    None
+                }
+            }
             Err(e) => {
-                eprintln!("[term-engine] autoterm_core.dll 加载失败({path:?}): {e}");
+                eprintln!("[term-engine] engine library 加载失败({path:?}): {e}");
                 None
             }
         },
         None => {
-            eprintln!(
-                "[term-engine] autoterm_core.dll 未找到(部署至宿主同目录,或设 AUTOTERM_ENGINE_DLL;auto-term 侧先 cargo build -p autoterm-core)"
-            );
+            #[cfg(target_os = "linux")]
+            let hint = "[term-engine] libautoterm_core.so 未找到(部署至 ../lib/libautoterm_core.so 或宿主同目录,或设绝对路径 AUTOTERM_ENGINE_DLL;auto-term 侧先 cargo build -p autoterm-core)";
+            #[cfg(not(target_os = "linux"))]
+            let hint = "[term-engine] autoterm_core.dll 未找到(部署至宿主同目录,或设 AUTOTERM_ENGINE_DLL;auto-term 侧先 cargo build -p autoterm-core)";
+            eprintln!("{hint}");
             None
         }
     }
@@ -1105,5 +1183,51 @@ mod tests {
         );
         release_tx.send(()).unwrap();
         holder.join().unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_rejects_incompatible_shared_library_without_panic() {
+        // Locate a real loaded system shared object (e.g. libc.so.6) from /proc/self/maps.
+        let maps = std::fs::read_to_string("/proc/self/maps").expect("read /proc/self/maps");
+        let libc_path = maps
+            .lines()
+            .filter_map(|l| l.split_whitespace().last())
+            .find(|p| p.starts_with('/') && p.contains("libc.so"))
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/lib/aarch64-linux-gnu/libc.so.6"));
+        assert!(libc_path.is_file(), "expected system libc at {libc_path:?}");
+        let svc = EngineService::with_candidates(vec![libc_path]);
+        assert!(
+            !svc.has_library(),
+            "incompatible shared library missing autoterm_engine_* symbols must be rejected"
+        );
+        assert_eq!(svc.spawn(80, 24), 0);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_search_rejects_relative_env_without_fallback() {
+        let exe = std::path::Path::new("/opt/app/bin/config-app");
+        assert!(search_candidates_for_linux(
+            Some(std::ffi::OsStr::new("relative/libautoterm_core.so")),
+            Some(exe)
+        )
+        .is_empty());
+        assert!(search_candidates_for_linux(Some(std::ffi::OsStr::new("")), Some(exe)).is_empty());
+        assert_eq!(
+            search_candidates_for_linux(
+                Some(std::ffi::OsStr::new("/abs/override/libautoterm_core.so")),
+                Some(exe)
+            ),
+            vec![PathBuf::from("/abs/override/libautoterm_core.so")]
+        );
+        assert_eq!(
+            search_candidates_for_linux(None, Some(exe)),
+            vec![
+                PathBuf::from("/opt/app/lib/libautoterm_core.so"),
+                PathBuf::from("/opt/app/bin/libautoterm_core.so"),
+            ]
+        );
     }
 }
