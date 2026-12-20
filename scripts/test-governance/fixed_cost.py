@@ -27,8 +27,32 @@ def _command_seconds(command):
     return ms / 1000 if valid_seconds(ms) else None
 
 
+def check_identity(item):
+    """(suite, case, check) of a report row.
+
+    The runner writes `execution_key` = suite id : suite digest : case : check and
+    no `suite` field; the key is the authority. Older rows that carry a plain
+    `suite` stay readable. Anything else is a malformed identity, never a guess.
+    """
+    key = item.get('execution_key')
+    parts = key.split(':') if isinstance(key, str) else []
+    if len(parts) == 4 and all(parts):
+        suite, _digest, case, check = parts
+        for field, value in (('suite_id', suite), ('case_id', case), ('check_id', check)):
+            if item.get(field) not in (None, value):
+                raise ValueError(f"TestCase check row {field} disagrees with its execution_key: {key}")
+        return suite, case, check
+    plain = (item.get('suite'), item.get('case'), item.get('check'))
+    if parts or not all(isinstance(value, str) and value for value in plain):
+        shown = {k: item.get(k) for k in ('execution_key', 'suite', 'case', 'check') if k in item}
+        raise ValueError('TestCase check row without a usable identity (execution_key or suite/case/check): '
+                         + json.dumps(shown, ensure_ascii=False))
+    return plain
+
+
 def summarize(summary):
     groups, cases = [], {}
+    checks_seen = set()
     modules = Counter()
     tools = []
     for result in summary['results']:
@@ -59,9 +83,15 @@ def summarize(summary):
             if item['status'] in ('NOT_RUN', 'SKIP') or not valid_seconds(item.get('duration_ms')):
                 continue
             seconds = item['duration_ms'] / 1000
-            name = '/'.join((names, item['suite'], item['case'], item['check']))
+            suite, case, check = check_identity(item)
+            name = '/'.join((names, suite, case, check))
+            # One execution key is one observation: a second row under the same
+            # name would silently overwrite a time (or hide a failed rerun).
+            if name in checks_seen:
+                raise ValueError('duplicate TestCase check row in the timing summary: ' + name)
+            checks_seen.add(name)
             cases[name] = seconds
-            modules[item['suite']] += seconds
+            modules[suite] += seconds
         groups.append(dict(group=names, outcome=result['outcome'],
                            executed=result.get('executed'), excluded=len(result.get('excluded') or []),
                            seconds=result.get('invocation_seconds'), **stages))

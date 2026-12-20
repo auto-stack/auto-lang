@@ -44,6 +44,33 @@ def write(path, value):
 
 QUICK = {'smoke', 'daily-core'}
 
+# 2026-11-14 ruling: Linux-target legs and WSL cases are not run on Windows.
+# These mixed cases stay in their groups; the Windows selection skips exactly
+# these test paths (nextest `test(=path)`; 0.9.138 matches the path alone) and
+# keeps the Windows twins.
+WINDOWS_TARGET_EXCLUDES = (
+    # AV: five Linux/macOS cross-target console/assembly cases (PLAN-1402 §9)
+    'console_load_1041::vload_1041_in_axis_with_io_runs_on_a2py_both_targets',
+    'console_load_1041::vload_1041_in_axis_selection_negatives',
+    'stdlib_assembly_1043::stdlib_assembly_1043_linux_target_ignores_missing_windows_sdk',
+    'stdlib_assembly_1043::stdlib_assembly_1043_store_roundtrip_keeps_assembly_identity',
+    'mac_sysplat_1257::mac_1257_target_os_macos_assembles_and_compiles_sysplat_mac',
+    # Native: thirteen Linux-target generation, admission and ISA-selection cases (PLAN-1400 r04)
+    'mn_target::plan1385_tests::plan1385_v01_legacy_isa_doors_and_real_objects_are_unchanged',
+    'mn_target::plan1385_tests::plan1385_v02_aarch64_is_identified_and_distinct',
+    'mn_target::plan1385_tests::plan1385_v02_arm_runtime_stage_is_now_delivered',
+    'mn_target::plan1385_tests::plan1385_v02_arm_stubs_are_distinct_from_legacy_support',
+    'mn_target::plan1385_tests::plan1385_v02_linux_build_doors_refuse_aarch64_without_outputs',
+    'mn_target::plan1385_tests::plan1385_v02_linux_doors_refuse_the_delivered_windows_target',
+    'mn_target::plan1385_tests::plan1385_v02_x86_linux_request_passes_the_gate_into_the_legacy_pipeline',
+    'mn_target::plan1385_tests::plan1385_v04_runtime_library_admission_refuses_foreign_machines',
+    'mn_target::plan1385_tests::plan1385_v05_target_selection_is_independent_of_the_build_host',
+    'mn_target::plan1385_tests::plan1385_v05_backend_availability_is_a_build_fact_not_a_permission',
+    'mn_target::plan1385_tests::plan1385_v03_same_source_x86_a_arm_b_x86_a_keeps_a_and_never_shares_b',
+    'mn_target::plan1385_tests::plan1385_v04_swapped_copies_are_refused_before_consumption_and_the_original_survives',
+    'mn_target::plan1385_tests::plan1385_v04_declared_target_never_overrides_the_actual_file',
+)
+
 
 def configuration(path=None):
     raw = (path or ROOT / 'scripts/test-groups.toml').read_bytes()
@@ -120,6 +147,8 @@ def invocations(groups, test_name=None):
             expression = '(' + expression + f') and not test(/{LINUX_NAMESPACE}/)'
         if os.environ.get('T3_MILESTONE') != '1':
             expression = '(' + expression + ') and not test(=tests::aavm2_t3::test_aavm2_t3_tower_milestone)'
+        if os.name == 'nt' and g['runner'] == 'nextest':
+            expression += ''.join(' and not test(=' + name + ')' for name in WINDOWS_TARGET_EXCLUDES)
         g['expression'] = expression
     return narrow_tests(list(merged.values()), test_name)
 
@@ -655,6 +684,10 @@ def run_case(group, output, env, prepared, discover_only=False, source_state=Non
     if prepared_entry is None:
         extra, _ = prepare(ROOT, ['case-parent'], output / 'tools', prepared, source_state)
         env.update(extra)
+    if prepared_entry is not None:
+        # Replay: the bound parent and every selected tool come from the entry.
+        if not env.get('AUTO_FIXED_CASE_PARENT'):
+            raise ValueError('PREPARATION_REQUIRED: unbound case-parent in the prepared entry')
     binary, suite, checks = case_inventory(group, output, env)
     check_filter, target_filter = group.get('check'), group.get('target')
     if discover_only:
@@ -670,6 +703,13 @@ def run_case(group, output, env, prepared, discover_only=False, source_state=Non
         env.update(extra)
     elif not set(tools).issubset(prepared_entry['tools']):
         raise ValueError('PREPARATION_REQUIRED: selected TestCase tool set was not prepared')
+    elif prepared_entry is not None:
+        from prepare_tools import configured_tools
+        bindings = configured_tools(ROOT)
+        for name in tools:
+            binding = bindings[name].get('env')
+            if binding and not env.get(binding):
+                raise ValueError('PREPARATION_REQUIRED: unbound prepared tool environment: ' + name)
     runtime = create_runtime()
     run_argv = [binary, 'run', '--suite', suite, '--out', str(runtime.path)]
     if check_filter:
@@ -902,7 +942,7 @@ def build_archive(group, output, env, index):
 
 def prepare_plan(plan, output, summary, args):
     """Explicit preparation: build every selected configuration once, run nothing."""
-    from prepare_tools import configured_tools, prepare, tool_identity, toolchain_marker
+    from prepare_tools import case_tools, configured_tools, prepare, tool_identity, toolchain_marker
     before = checkout_state()
     summary['source_state'] = before
     output.mkdir(parents=True, exist_ok=True)
@@ -946,16 +986,23 @@ def prepare_plan(plan, output, summary, args):
         destination = output / str(entry['index'])
         extra, receipts = {}, []
         remaining = entry['tools']
-        if entry['runner'] == 'case' and entry.get('target'):
-            from prepare_tools import case_tools
+        if entry['runner'] == 'case':
+            # Every TestCase view (whole suite, --check, --target) binds the same
+            # verified parent first, then the tools its RUN rows actually select.
+            # A view that only names tools=[] used to replay with no parent.
             parent_env, parent_receipts = prepare(ROOT, ['case-parent'], destination / 'tools', prepared, before, tools=tools)
             extra.update(parent_env)
             receipts.extend(parent_receipts)
             env = {**os.environ, **extra, 'AUTO_TEST_DOMAIN': entry['domain']}
             _, _, checks = case_inventory(entry, destination, env)
-            entry['tools'] = case_tools([{'adapter': r['adapter'], 'case_recipe': r['recipe']}
-                                         for r in checks if r['state'] == 'RUN'])
-            remaining = [name for name in entry['tools'] if name != 'case-parent']
+            selected = case_tools([{'adapter': r['adapter'], 'case_recipe': r['recipe']}
+                                   for r in checks if r['state'] == 'RUN'])
+            if entry['domain'] != 'ace' and set(selected) - {'case-parent'}:
+                raise ValueError('legacy suite requested ACE tools; correct its explicit group: '
+                                 + ', '.join(entry['groups']))
+            # Declared dependencies stay; the selected set only ever adds.
+            entry['tools'] = ['case-parent'] + sorted((set(entry['tools']) | set(selected)) - {'case-parent'})
+            remaining = entry['tools'][1:]
         tool_env, tool_receipts = prepare(ROOT, remaining, destination / 'tools', prepared, before, tools=tools)
         extra.update(tool_env)
         if args.debug_tools:
@@ -1036,8 +1083,17 @@ def verify_prepared(manifest):
                 raise ValueError('PREPARATION_REQUIRED: tool artifact missing or tampered: ' + str(path))
             verify_native_artifact_arch(path)
             artifacts.setdefault(row.get('tool'), row['path'])
-        if entry.get('suite') and 'case-parent' in entry.get('tools', []):
-            parent = entry['tool_env'].get('AUTO_FIXED_CASE_PARENT')
+        if entry.get('runner') == 'case' and not entry.get('suite'):
+            raise ValueError('PREPARATION_REQUIRED: TestCase entry without a suite: '
+                             + ','.join(entry.get('groups', ())))
+        if entry.get('runner') == 'case' or (entry.get('suite') and 'case-parent' in entry.get('tools', [])):
+            # A TestCase entry replays only through its own bound parent: an
+            # unbound view may neither borrow a neighbour's receipt nor fall
+            # back to target/debug.
+            if 'case-parent' not in entry.get('tools', []):
+                raise ValueError('PREPARATION_REQUIRED: TestCase entry without a bound case-parent: '
+                                 + ','.join(entry.get('groups', ())))
+            parent = entry.get('tool_env', {}).get('AUTO_FIXED_CASE_PARENT')
             if not parent or parent != artifacts.get('case-parent'):
                 raise ValueError('PREPARATION_REQUIRED: unbound case-parent')
         if debug_tools:
@@ -1316,8 +1372,8 @@ def execute_plan(plan, output, summary, args, prepared_by_index=None):
             elif group['runner'] == 'python':
                 result = run_python(group, destination, env, args.discover_only)
             else:
-                case_entry = entry if group.get('target') else None
-                result = run_case(group, destination, env, prepared, args.discover_only, before, case_entry)
+                # Whole-suite, --check and --target views all replay their verified entry.
+                result = run_case(group, destination, env, prepared, args.discover_only, before, entry)
             result['tools'] = receipts + result.get('tools', [])
             if entry is not None:
                 result['prepared'] = True

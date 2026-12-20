@@ -223,6 +223,32 @@ CTE常规小修订使用8fn/3修订验证相同值、居民generation与未修�
 - **feature 门控**：认证用例由 `test-toolchain` feature 逐测试门控；`ace-batch` 由
   `test-case-batch` 门控；未开 feature 的组既编译不到也选不到这些身份。
 
+## TestCase 三种视图的 prepared 绑定与计时归属（PLAN-1421 SD-01）
+
+此前只有带 `--target` 的 TestCase 视图在准备时绑定 `case-parent`；整套（`tools=[]`）与 `--check`
+视图带着空的工具集进入清单，统一 `--run-prepared` 在输出审计处以
+`PREPARATION_REQUIRED: missing or ambiguous case-parent` 退出 2。
+
+- **准备阶段**：`runner = "case"` 的每个条目（整套、`check`、`target` 三种入口）先绑定同一受验
+  `case-parent`，再以该条目清单的 RUN 行经 `case_tools` 求工具；组表声明的显式依赖保留，选择只增不减。
+  legacy 域视图选中 ACE 工具即在准备阶段具名拒绝。无 RUN 行的视图只绑定父工具，执行时为 `NOT_APPLICABLE`。
+- **校验与重放**：`verify_prepared` 对每个 TestCase 条目要求带 suite、`case-parent` 在工具集内、
+  `tool_env.AUTO_FIXED_CASE_PARENT` 等于本条目已验收据的产物路径；缺一即
+  `PREPARATION_REQUIRED`（`TestCase entry without a bound case-parent` / `unbound case-parent`）。
+  重放时三种视图都把自己清单里的已验条目交给执行，照原规则核选中工具是已备子集、每个工具的环境绑定
+  非空，父工具绑定缺失亦拒绝。不借邻组收据、不回退 `target/debug` 默认程序、运行段不构建不下载。
+  未制备入口行为不变。
+- **计时归属**：`fixed_cost.summarize` 以实际执行报告行的 `execution_key`
+  （`suite:摘要:case:check`）取 suite 身份，名称为 `<组>/<suite>/<case>/<check>`，模块累计按 suite；
+  同名跨套件互不覆盖，同一键重复出现具名报错。跳过 `SKIP`、`NOT_RUN` 与无有效 `duration_ms` 的行，
+  秒数 = `duration_ms / 1000`。缺 `suite` 字段的旧行仍按 `suite/case/check` 读取；两者皆无或
+  `suite_id/case_id/check_id` 与键不符属畸形身份，具名报错，不伪造耗时。`complete` 仍取自原总门，
+  子项失败不因计时而转绿。
+- **Windows 具名平台排除**（2026-11-14 裁定）：Windows 上 nextest 固定组的表达式在驱动选择阶段追加
+  `and not test(=<测试路径>)`（nextest 0.9.138 的精确匹配只认测试路径，不带 package/binary 前缀），排除 AV 五项与 Native 十三项 Linux 目标混合例（清单见
+  `fixed-tests.WINDOWS_TARGET_EXCLUDES`）；Windows 孪生例保留，组表、生成清单与其余组不变，
+  Linux/WSL 腿归专用 Linux 环境。
+
 ## 组专属资源配置的作用域与 prepared 等价（PLAN-1108 SD-01）
 
 nextest 的 `[test-groups]` 限流只在加载了声明它的配置文件时生效，且配置里的每个 `package()`

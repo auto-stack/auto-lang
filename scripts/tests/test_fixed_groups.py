@@ -2516,6 +2516,236 @@ class PreparedRunGate(unittest.TestCase):
                 fixed.execute_plan([], None, {'prepared_source_state': 'original'}, None, {})
 
 
+class PreparedCaseViews(unittest.TestCase):
+    """PLAN-1421: every TestCase view replays through its own bound parent."""
+
+    VIEWS = ['case-ace-m2-control-effects-965', 'case-av-language-parity', 'case-ac-language-parity',
+             'case-a2py-language-parity', 'case-ace-m1-a2r-semantics-916']
+    RUN = {'state': 'RUN', 'adapter': 'probe', 'action': 'run', 'recipe': 'ac-av/typed-av-v1',
+           'suite': 'language', 'case': 'c', 'check': 'run', 'source_sha256': 's', 'oracle_sha256': 'o'}
+    INVENTORY = {
+        'case-ace-m2-control-effects-965': [RUN],
+        'case-av-language-parity': [RUN],
+        'case-ac-language-parity': [dict(RUN, recipe='ac/mir-native-language-v1')],
+        'case-a2py-language-parity': [dict(RUN, recipe='ac-a2py/hir-language-run-v1')],
+        'case-ace-m1-a2r-semantics-916': [dict(RUN, recipe='legacy-avm', adapter='avm')],
+    }
+    OPTIONS = SimpleNamespace(discover_only=False, ignored=False, test_name=None, pure_batch=False, timings=False)
+
+    def setUp(self):
+        import prepare_tools
+        self.tools = prepare_tools.configured_tools(fixed.ROOT)
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.home = Path(self.temp.name)
+        self.prepare = self.enterContext(mock.patch.object(
+            prepare_tools, 'prepare', side_effect=self.fake_prepare))
+        self.enterContext(mock.patch.object(fixed, 'checkout_state', return_value='frozen'))
+        self.inventory = copy.deepcopy(self.INVENTORY)
+
+        def inventory(group, output, env):
+            return env['AUTO_FIXED_CASE_PARENT'], 'suite.ad', copy.deepcopy(self.inventory[group['groups'][0]])
+        self.enterContext(mock.patch.object(fixed, 'case_inventory', side_effect=inventory))
+
+    def fake_prepare(self, root, names, output, prepared, source_state=None, *, tools=None):
+        env, receipts = {}, []
+        for name in names:
+            # The real preparation pins one artifact per identity under the tree.
+            path = self.home / 'pinned' / name / (name + '.exe')
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(('artifact of ' + name).encode())
+            receipts.append({'tool': name, 'path': str(path),
+                             'sha256': hashlib.sha256(path.read_bytes()).hexdigest()})
+            if tools[name].get('env'):
+                env[tools[name]['env']] = str(path)
+        return env, receipts
+
+    def prepare_views(self, names):
+        _, groups = fixed.configuration()
+        plan = fixed.invocations([groups[name] for name in names])
+        summary = {'config_sha256': fixed.configuration()[0]['_sha256'], 'selected_groups': names}
+        output = self.home / ('prep-%d' % len(list(self.home.iterdir())))
+        fixed.prepare_plan(plan, output, summary, SimpleNamespace(debug_tools=False, timings=False))
+        self.prepare.reset_mock()
+        return json.loads((output / 'prepared.json').read_text(encoding='utf-8'))
+
+    def test_every_view_binds_the_same_parent_and_its_selected_tools(self):
+        self.bound_manifest()
+
+    def bound_manifest(self):
+        manifest = self.prepare_views(self.VIEWS)
+        entries = {e['groups'][0]: e for e in manifest['invocations']}
+        parents = {e['tool_env']['AUTO_FIXED_CASE_PARENT'] for e in entries.values()}
+        self.assertEqual(len(parents), 1, 'one verified parent serves every view')
+        for entry in entries.values():
+            self.assertEqual(entry['tools'][0], 'case-parent')
+            self.assertEqual({row['tool'] for row in entry['receipts'] if row.get('path')}, set(entry['tools']))
+            self.assertEqual(set(entry['tool_identity']), set(entry['tools']))
+            self.assertEqual(entry['tool_env']['AUTO_FIXED_CASE_PARENT'],
+                             next(row['path'] for row in entry['receipts'] if row['tool'] == 'case-parent'))
+        self.assertEqual(entries['case-ace-m2-control-effects-965']['tools'], ['case-parent', 'av', 'av-providers'])
+        self.assertEqual(entries['case-av-language-parity']['tools'], ['case-parent', 'av', 'av-providers'])
+        self.assertEqual(entries['case-ac-language-parity']['tools'], ['case-parent', 'av-providers', 'mn'])
+        # A declared dependency survives; the inventory selection only adds.
+        self.assertEqual(entries['case-a2py-language-parity']['tools'],
+                         ['case-parent', 'a2x-python-debug', 'av-providers'])
+        self.assertEqual(entries['case-ace-m1-a2r-semantics-916']['tools'], ['case-parent'])
+        fixed.verify_prepared(manifest)
+        return manifest
+
+    def test_replay_hands_the_verified_entry_to_every_case_view(self):
+        import case_artifacts
+        manifest = self.bound_manifest()
+        plan = fixed.plan_from_manifest(manifest)
+        by_index = {entry['index']: entry for entry in manifest['invocations']}
+        summary = {'config_sha256': manifest['config_sha256'], 'prepared_source_state': 'frozen',
+                   'selected_groups': [], 'results': [], 'invocations': plan}
+        report = {'results': [{'case': 'c', 'check': 'run', 'status': 'PASS',
+                               'identity': {'source': 's', 'oracle': 'o'}}],
+                  'load_errors': [], 'coverage_gaps': []}
+
+        def invoke(argv, cwd, env, output, label, *args, **kwargs):
+            if '--target' in argv:
+                report['selected_target'] = argv[argv.index('--target') + 1]
+            (Path(argv[argv.index('--out') + 1]) / 'report.json').write_text(json.dumps(report), encoding='utf-8')
+            return SimpleNamespace(returncode=0, stdout=b'', stderr=b'', measurement=None), {}
+
+        with mock.patch.object(case_artifacts, 'create_runtime', return_value=SimpleNamespace(path=self.home / 'rt')), \
+                mock.patch.object(case_artifacts, 'archive_runtime', return_value={'root': str(self.home / 'rt')}), \
+                mock.patch.object(fixed, 'audit_suite_outputs', return_value=None), \
+                mock.patch.object(fixed, 'invoke', side_effect=invoke) as run:
+            (self.home / 'rt').mkdir()
+            code = fixed.execute_plan(plan, self.home / 'run', summary, self.OPTIONS, by_index)
+        self.assertEqual(code, 0, summary['results'])
+        self.assertEqual([r['outcome'] for r in summary['results']], ['PASS'] * len(plan))
+        self.assertEqual([r['executed'] for r in summary['results']], [1] * len(plan))
+        self.assertTrue(summary['gate_passed'])
+        self.assertTrue(all(r.get('prepared') for r in summary['results']))
+        self.assertEqual(run.call_count, len(plan))
+        for call in run.call_args_list:
+            self.assertEqual(Path(call.args[0][0]), Path(by_index[0]['tool_env']['AUTO_FIXED_CASE_PARENT']))
+        self.prepare.assert_not_called()
+
+    def test_unbound_or_tampered_entries_are_refused_by_name(self):
+        manifest = self.bound_manifest()
+        parent_row = manifest['invocations'][0]['receipts'][0]
+        other = self.home / 'neighbour' / 'auto-case.exe'
+        other.parent.mkdir()
+        other.write_bytes(b'neighbour parent')
+
+        def without_parent(entry):
+            entry['tools'] = [name for name in entry['tools'] if name != 'case-parent']
+
+        def borrowed_parent(entry):
+            entry['tool_env']['AUTO_FIXED_CASE_PARENT'] = str(other)
+
+        def no_parent_env(entry):
+            entry['tool_env'].pop('AUTO_FIXED_CASE_PARENT')
+
+        def tampered_tool(entry):
+            Path(parent_row['path']).write_bytes(b'tampered')
+
+        for change, reason in ((without_parent, 'TestCase entry without a bound case-parent'),
+                               (borrowed_parent, 'unbound case-parent'),
+                               (no_parent_env, 'unbound case-parent'),
+                               (tampered_tool, 'tool artifact missing or tampered')):
+            bad = copy.deepcopy(manifest)
+            change(bad['invocations'][0])
+            with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, 'PREPARATION_REQUIRED: ' + reason):
+                fixed.verify_prepared(bad)
+            Path(parent_row['path']).write_bytes(b'artifact of case-parent')
+        stale = copy.deepcopy(manifest)
+        stale['config_sha256'] = '0' * 64
+        with self.assertRaisesRegex(ValueError, 'PREPARATION_REQUIRED: fixed configuration changed since preparation'):
+            fixed.verify_prepared(stale)
+        # The untouched original is accepted again after every refusal.
+        fixed.verify_prepared(manifest)
+
+    def test_legacy_view_refuses_ace_tools_at_preparation(self):
+        self.inventory['case-ace-m1-a2r-semantics-916'] = [self.RUN]
+        with self.assertRaisesRegex(ValueError, 'legacy suite requested ACE tools'):
+            self.prepare_views(['case-ace-m1-a2r-semantics-916'])
+
+    def test_replay_refuses_unselected_or_unbound_tools_without_building(self):
+        import case_artifacts
+        manifest = self.prepare_views(['case-av-language-parity'])
+        group = fixed.plan_from_manifest(manifest)[0]
+        for drop, reason in ((('av',), 'selected TestCase tool set was not prepared'),
+                             (('AUTO_FIXED_CASE_PARENT',), 'unbound case-parent in the prepared entry'),
+                             (('AC_AV_CASE_WORKER',), 'unbound prepared tool environment')):
+            entry = copy.deepcopy(manifest['invocations'][0])
+            if drop[0] in entry['tools']:
+                entry['tools'].remove(drop[0])
+            else:
+                entry['tool_env'].pop(drop[0])
+            with mock.patch.object(case_artifacts, 'create_runtime') as runtime, \
+                    mock.patch.object(fixed, 'invoke') as invoke, self.subTest(reason=reason):
+                with self.assertRaisesRegex(ValueError, 'PREPARATION_REQUIRED: ' + reason):
+                    fixed.run_case(group, self.home, {**os.environ, **entry['tool_env']}, set(), False,
+                                   'frozen', entry)
+                runtime.assert_not_called()
+                invoke.assert_not_called()
+            self.prepare.assert_not_called()
+
+    def test_ambiguous_parents_stop_before_any_output(self):
+        manifest = self.prepare_views(self.VIEWS[:2])
+        plan = fixed.plan_from_manifest(manifest)
+        by_index = {entry['index']: entry for entry in manifest['invocations']}
+        by_index[1]['tool_env']['AUTO_FIXED_CASE_PARENT'] = str(self.home / 'other' / 'auto-case.exe')
+        summary = {'config_sha256': manifest['config_sha256'], 'prepared_source_state': 'frozen',
+                   'results': [], 'invocations': plan}
+        with mock.patch.object(fixed, 'run_case') as run_case, \
+                self.assertRaisesRegex(ValueError, 'PREPARATION_REQUIRED: missing or ambiguous case-parent'):
+            fixed.execute_plan(plan, self.home / 'ambiguity', summary, self.OPTIONS, by_index)
+        run_case.assert_not_called()
+        self.assertFalse((self.home / 'ambiguity').exists())
+
+
+class WindowsTargetExcludes(unittest.TestCase):
+    """PLAN-1421: the ruled Linux/WSL legs leave the Windows selection by full name."""
+
+    TWINS = ('plan1385_v01_legacy_targets_keep_their_frozen_fields_and_map_exactly',
+             'plan1385_v01_windows_unit_lane_still_round_trips_its_product',
+             'plan1385_v02_unknown_or_malformed_requests_are_refused_by_name',
+             'elf03_windows_twin_real_pe')
+    SOURCES = {'ace-av': ROOT / 'crates/av/tests', 'ace-native': ROOT / 'crates/native'}
+
+    def plan(self, host):
+        _, groups = fixed.configuration()
+        with mock.patch.object(fixed.os, 'name', host):
+            return fixed.invocations([groups[name] for name in ('ace-av', 'ace-native', 'ace-lowering')])
+
+    def test_windows_nextest_groups_skip_exactly_the_named_cases(self):
+        clause = ''.join(' and not test(=' + name + ')' for name in fixed.WINDOWS_TARGET_EXCLUDES)
+        for group in self.plan('nt'):
+            self.assertTrue(group['expression'].endswith(clause), group['groups'])
+        for group in self.plan('posix'):
+            self.assertNotIn('vload_1041_in_axis', group['expression'])
+        # Exactly the ruled AV five and Native thirteen, all distinct.
+        self.assertEqual(len(set(fixed.WINDOWS_TARGET_EXCLUDES)), 18)
+        self.assertEqual(sum(name.startswith(('console_load_1041::', 'stdlib_assembly_1043::', 'mac_sysplat_1257::'))
+                             for name in fixed.WINDOWS_TARGET_EXCLUDES), 5)
+        self.assertEqual(sum(name.startswith('mn_target::plan1385_tests::') for name in fixed.WINDOWS_TARGET_EXCLUDES), 13)
+        # nextest matches the bare test path: no package or binary prefix.
+        for name in fixed.WINDOWS_TARGET_EXCLUDES:
+            self.assertIn(len(name.split('::')), (2, 3), name)
+
+    def test_excluded_names_and_kept_twins_exist_in_source(self):
+        leaves = set()
+        for name in fixed.WINDOWS_TARGET_EXCLUDES:
+            module, path = name.split('::', 1)
+            package = 'ace-av' if not module.startswith('mn_target') else 'ace-native'
+            leaf = path.rsplit('::', 1)[-1]
+            files = [p for p in self.SOURCES[package].rglob('*.rs')
+                     if ('fn ' + leaf + '(') in p.read_text(encoding='utf-8')]
+            self.assertTrue(files, name)
+            leaves.add(leaf)
+        for twin in self.TWINS:
+            self.assertTrue(any(('fn ' + twin + '(') in p.read_text(encoding='utf-8')
+                                for source in self.SOURCES.values() for p in source.rglob('*.rs')), twin)
+            self.assertNotIn(twin, leaves, 'the Windows twin must stay selected')
+
+
 class Plan1381NativeHostControls(unittest.TestCase):
     """PLAN-1381: native ARM64 Linux host binding, ELF arch guard, and platform isolation."""
 

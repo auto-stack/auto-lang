@@ -140,6 +140,74 @@ POLICY = {
 }
 
 
+class CheckTimingIdentity(unittest.TestCase):
+    """PLAN-1421: check timings come from the executed report rows, keyed by suite."""
+
+    DIGEST = '939069704eed636a827215f41f16c573c8f8ffbad6deca5a2764b5f7eccc66cc'
+
+    def row(self, suite, case, check, status='PASS', duration_ms=1500, digest=None, **extra):
+        # The runner's real row: execution_key and case/check, no `suite` field.
+        return {'execution_key': f'{suite}:{digest or self.DIGEST}:{case}:{check}', 'case': case,
+                'check': check, 'status': status, 'duration_ms': duration_ms, **extra}
+
+    def summary(self, checks, outcome='PASS', gate=True):
+        return {'selected_groups': ['case-ac-language-parity'], 'config_sha256': 'abc',
+                'invocations': [{}], 'gate_passed': gate, 'wall_seconds': 5,
+                'results': [{'groups': ['case-ac-language-parity'], 'outcome': outcome,
+                             'executed': 2, 'checks': checks}]}
+
+    def test_real_rows_take_their_suite_from_the_execution_key(self):
+        rows = [self.row('language', 'legacy.05_loops.003_range_literal', 'ac-direct', duration_ms=2626),
+                self.row('language', 'legacy.04_control_flow.001_if_true', 'ac-direct', duration_ms=4587)]
+        record = fixed_cost.summarize(self.summary(rows))
+        prefix = 'case-ac-language-parity/language/'
+        self.assertEqual(record['cases'], {prefix + 'legacy.05_loops.003_range_literal/ac-direct': 2.626,
+                                           prefix + 'legacy.04_control_flow.001_if_true/ac-direct': 4.587})
+        self.assertEqual(record['module_seconds'], {'language': 2.626 + 4.587})
+        self.assertAlmostEqual(sum(record['cases'].values()), record['module_seconds']['language'])
+        self.assertTrue(record['complete'])
+
+    def test_same_named_checks_of_different_suites_never_overwrite(self):
+        rows = [self.row('language', 'c', 'run', duration_ms=1000),
+                self.row('pilot', 'c', 'run', duration_ms=3000, digest='f' * 64)]
+        record = fixed_cost.summarize(self.summary(rows))
+        self.assertEqual(record['cases'], {'case-ac-language-parity/language/c/run': 1.0,
+                                           'case-ac-language-parity/pilot/c/run': 3.0})
+        self.assertEqual(record['module_seconds'], {'language': 1.0, 'pilot': 3.0})
+
+    def test_skipped_unrun_unobserved_and_legacy_rows(self):
+        rows = [self.row('language', 'a', 'run', status='SKIP', duration_ms=0),
+                self.row('language', 'b', 'run', status='NOT_RUN', duration_ms=7),
+                self.row('language', 'c', 'run', status='ERROR', duration_ms=500),
+                {'execution_key': None, 'case': 'd', 'check': 'run', 'status': 'PASS'},
+                self.row('language', 'e', 'run', duration_ms=0),
+                {'suite': 'old', 'case': 'f', 'check': 'run', 'status': 'PASS', 'duration_ms': 2000}]
+        record = fixed_cost.summarize(self.summary(rows, outcome='FAIL', gate=False))
+        self.assertEqual(record['cases'], {'case-ac-language-parity/language/c/run': .5,
+                                           'case-ac-language-parity/language/e/run': 0.0,
+                                           'case-ac-language-parity/old/f/run': 2.0})
+        self.assertFalse(record['complete'], 'a failed child keeps the total gate red')
+
+    def test_malformed_identities_are_named_not_guessed(self):
+        base = self.summary([self.row('language', 'c', 'run')])
+        fixed_cost.summarize(base)
+        for bad, reason in (
+                ({'case': 'c', 'check': 'run', 'status': 'PASS', 'duration_ms': 1}, 'without a usable identity'),
+                ({'execution_key': '', 'case': 'c', 'check': 'run', 'status': 'PASS', 'duration_ms': 1},
+                 'without a usable identity'),
+                ({'execution_key': 'language:c:run', 'case': 'c', 'check': 'run', 'status': 'PASS',
+                  'duration_ms': 1}, 'without a usable identity'),
+                ({'execution_key': 'language::c:run', 'case': 'c', 'check': 'run', 'status': 'PASS',
+                  'duration_ms': 1}, 'without a usable identity'),
+                (self.row('language', 'c', 'run', suite_id='other'), 'disagrees with its execution_key'),
+                (self.row('language', 'c', 'run', case_id='other'), 'disagrees with its execution_key')):
+            with self.subTest(row=bad):
+                with self.assertRaisesRegex(ValueError, reason):
+                    fixed_cost.summarize(self.summary([bad]))
+        with self.assertRaisesRegex(ValueError, 'duplicate TestCase check row'):
+            fixed_cost.summarize(self.summary([self.row('language', 'c', 'run')] * 2))
+
+
 def command_record(name, *, exit_code=0, wall_ms=1000.0, cpu_ms=500.0, peak=1024, error=None):
     return {'argv': ['fake', name], 'cwd': 'X:\\fake', 'exit': exit_code,
             'meter': {'wall_ms': wall_ms, 'workload_cpu_ms': cpu_ms, 'meter_cpu_ms': 1.0,
