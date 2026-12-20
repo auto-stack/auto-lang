@@ -2079,6 +2079,30 @@ fn build_export_map(module_id: &str, tree: &ModuleItemTree) -> BTreeMap<String, 
     map
 }
 
+/// Per-component unstubbed model-field usage hints so `admit_typed_model_data`
+/// promotes the exact same `view_data` fields in `LazyStartup` and `SingleHandler`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ModelDataLazyHint {
+    /// Fields directly assigned via `.field = ...` (not `==`, not `.push(...)`) across all unstubbed handlers.
+    pub assigned_fields: BTreeSet<String>,
+    /// Fields iterated via `for ... in .field` across all unstubbed handlers.
+    pub handler_iterated_fields: BTreeSet<String>,
+    /// Fields iterated via `for ... in .field` across unstubbed `view` / `named_views`.
+    pub view_iterated_fields: BTreeSet<String>,
+}
+
+/// Frozen `legacy_record_lists::infer_built_lists` element type captured at `LazyStartup`
+/// and replayed verbatim in `SingleHandler` so deferred handlers never diverge from startup cells.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FrozenListElementHint {
+    /// Bare list inferred as `List<scalar>` (e.g. `"int"`, `"str"`, `"bool"`, `"float"`, `"f64"`).
+    Scalar(String),
+    /// Bare list inferred as `List<inferred_record>` with ordered `(field_name, scalar_word)` fields.
+    Record(Vec<(String, String)>),
+    /// Bare list kept dynamic (`List<Dyn>`).
+    Dynamic,
+}
+
 /// Phase 2 (`SP2-C`): Package-wide lexical hints computed once from full unstubbed sources
 /// so `LazyStartup` and on-demand `SingleHandler` agree bit-for-bit on `SourceProfile`,
 /// text/int helper grafting, HTTP worker requirement, and component `Model` queue fields.
@@ -2094,6 +2118,10 @@ pub struct PackageLazyHints {
     pub component_queues: BTreeMap<(String, String), (bool, bool, bool)>,
     /// `(module_key, component_name) -> (mutated_fields, used_fields)` from unstubbed handlers + imported stores.
     pub view_data_overrides: BTreeMap<(String, String), (BTreeSet<String>, BTreeSet<String>)>,
+    /// `(module_key, component_name) -> ModelDataLazyHint` from unstubbed handlers + imported stores + views.
+    pub model_data_hints: BTreeMap<(String, String), ModelDataLazyHint>,
+    /// `(module_key, component_name) -> (field_name -> FrozenListElementHint)` captured from `LazyStartup`.
+    pub frozen_built_lists: BTreeMap<(String, String), BTreeMap<String, FrozenListElementHint>>,
 }
 
 /// Scan bare `.Message(...)` calls inside a store handler body while ignoring comments and strings.
@@ -2598,6 +2626,141 @@ fn scan_view_data_usage_in_body(
     }
 }
 
+fn scan_model_data_in_body(
+    body: &str,
+    store_prefix: &str,
+    assigned: &mut BTreeSet<String>,
+    iterated: &mut BTreeSet<String>,
+    scan_assigns: bool,
+) {
+    let bytes = body.as_bytes();
+    let len = bytes.len();
+    let mut i = 0usize;
+    let is_ident_byte = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let skip_ws = |mut pos: usize| -> usize {
+        while pos < len && bytes[pos].is_ascii_whitespace() {
+            pos += 1;
+        }
+        pos
+    };
+    let read_ident = |start: usize| -> Option<(&str, usize)> {
+        if start >= len || !(bytes[start].is_ascii_alphabetic() || bytes[start] == b'_') {
+            return None;
+        }
+        let mut end = start + 1;
+        while end < len && is_ident_byte(bytes[end]) {
+            end += 1;
+        }
+        Some((&body[start..end], end))
+    };
+    let read_model_field = |dot_pos: usize| -> Option<(String, usize)> {
+        let id_start = skip_ws(dot_pos + 1);
+        let (ident, id_end) = read_ident(id_start)?;
+        if store_prefix.is_empty() && ident == "store" {
+            let after_store = skip_ws(id_end);
+            if after_store < len && bytes[after_store] == b'.' {
+                let sub_start = skip_ws(after_store + 1);
+                let (sub, sub_end) = read_ident(sub_start)?;
+                return Some((format!("st_{sub}"), sub_end));
+            }
+            return None;
+        }
+        Some((format!("{store_prefix}{ident}"), id_end))
+    };
+    while i < len {
+        match bytes[i] {
+            b'/' if i + 1 < len && bytes[i + 1] == b'/' => {
+                i += 2;
+                while i < len && bytes[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'/' if i + 1 < len && bytes[i + 1] == b'*' => {
+                i += 2;
+                while i + 1 < len && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                    i += 1;
+                }
+                i = (i + 2).min(len);
+            }
+            b'"' | b'\'' => {
+                let q = bytes[i];
+                i += 1;
+                let mut esc = false;
+                while i < len {
+                    let c = bytes[i];
+                    i += 1;
+                    if esc {
+                        esc = false;
+                    } else if c == b'\\' {
+                        esc = true;
+                    } else if c == q {
+                        break;
+                    }
+                }
+            }
+            b'f' if i + 3 <= len
+                && &bytes[i..i + 3] == b"for"
+                && (i == 0 || !is_ident_byte(bytes[i - 1]))
+                && (i + 3 == len || !is_ident_byte(bytes[i + 3])) =>
+            {
+                let mut p = skip_ws(i + 3);
+                let mut found_in = false;
+                while p < len {
+                    match bytes[p] {
+                        b'{' | b';' | b'\n' => break,
+                        b',' => {
+                            p = skip_ws(p + 1);
+                        }
+                        _ => {
+                            if let Some((word, end)) = read_ident(p) {
+                                if word == "in" {
+                                    p = skip_ws(end);
+                                    found_in = true;
+                                    break;
+                                }
+                                p = skip_ws(end);
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                }
+                if found_in && p < len && bytes[p] == b'.' {
+                    if let Some((field_name, end)) = read_model_field(p) {
+                        let after = skip_ws(end);
+                        if !(after < len && matches!(bytes[after], b'(' | b'[' | b'.')) {
+                            iterated.insert(field_name);
+                        }
+                        i = end;
+                        continue;
+                    }
+                }
+                i += 3;
+            }
+            b'.' if scan_assigns => {
+                let has_recv = i > 0
+                    && (is_ident_byte(bytes[i - 1])
+                        || bytes[i - 1] == b')'
+                        || bytes[i - 1] == b']');
+                if has_recv {
+                    i += 1;
+                    continue;
+                }
+                let Some((field_name, cursor)) = read_model_field(i) else {
+                    i += 1;
+                    continue;
+                };
+                let p = skip_ws(cursor);
+                if p < len && bytes[p] == b'=' && bytes.get(p + 1) != Some(&b'=') {
+                    assigned.insert(field_name);
+                }
+                i = cursor;
+            }
+            _ => i += 1,
+        }
+    }
+}
+
 /// Resolve an imported store's `module_key` from a component module's `use` statements.
 fn resolve_imported_store_module<'a>(
     comp_module: &str,
@@ -2708,6 +2871,7 @@ pub fn scan_package_lazy_hints(inputs: &[super::packages::PackageModuleInput]) -
             let mut navigation = false;
             let mut vd_mutated = BTreeSet::new();
             let mut vd_used = BTreeSet::new();
+            let mut md_hint = ModelDataLazyHint::default();
             for h in &comp.handlers {
                 let body = h.body.span.slice(mod_src);
                 let (o, f, n) = scan_queue_flags_in_body(body, &chan_params);
@@ -2726,6 +2890,13 @@ pub fn scan_package_lazy_hints(inputs: &[super::packages::PackageModuleInput]) -
                 focus |= f;
                 navigation |= n;
                 scan_view_data_usage_in_body(body, "", &mut vd_mutated, &mut vd_used);
+                scan_model_data_in_body(
+                    body,
+                    "",
+                    &mut md_hint.assigned_fields,
+                    &mut md_hint.handler_iterated_fields,
+                    true,
+                );
             }
             for (store_mod, store) in &imported_stores {
                 let s_src = sources.get(*store_mod).copied().unwrap_or("");
@@ -2736,7 +2907,28 @@ pub fn scan_package_lazy_hints(inputs: &[super::packages::PackageModuleInput]) -
                     focus |= f;
                     navigation |= n;
                     scan_view_data_usage_in_body(body, "st_", &mut vd_mutated, &mut vd_used);
+                    scan_model_data_in_body(
+                        body,
+                        "st_",
+                        &mut md_hint.assigned_fields,
+                        &mut md_hint.handler_iterated_fields,
+                        true,
+                    );
                 }
+            }
+            for view_block in comp
+                .view
+                .iter()
+                .chain(comp.named_views.iter().map(|(_, b)| b))
+            {
+                let mut unused = BTreeSet::new();
+                scan_model_data_in_body(
+                    view_block.span.slice(mod_src),
+                    "",
+                    &mut unused,
+                    &mut md_hint.view_iterated_fields,
+                    false,
+                );
             }
             hints
                 .component_queues
@@ -2745,6 +2937,14 @@ pub fn scan_package_lazy_hints(inputs: &[super::packages::PackageModuleInput]) -
                 hints
                     .view_data_overrides
                     .insert((mod_key.clone(), comp.name.clone()), (vd_mutated, vd_used));
+            }
+            if !md_hint.assigned_fields.is_empty()
+                || !md_hint.handler_iterated_fields.is_empty()
+                || !md_hint.view_iterated_fields.is_empty()
+            {
+                hints
+                    .model_data_hints
+                    .insert((mod_key.clone(), comp.name.clone()), md_hint);
             }
         }
     }

@@ -67,7 +67,7 @@ pub use widget_runtime::{
     AgeWidgetRuntimeLazyHandler, AgeWidgetRuntimeTimer, AgeWidgetRuntimeWatch,
     AgeWidgetWatchSource,
 };
-pub use super::item_tree::PackageLazyHints;
+pub use super::item_tree::{FrozenListElementHint, ModelDataLazyHint, PackageLazyHints};
 
 /// Phase 2 (`SP2-C`): Execution strategy for [`compile_age_package_widget_runtime_lazy`].
 #[derive(Clone, Debug)]
@@ -2469,6 +2469,7 @@ pub fn compile_age_package_widget_runtime_lazy(
                 eager_handlers,
                 queue_overrides: hints.component_queues.clone(),
                 view_data_overrides: hints.view_data_overrides.clone(),
+                model_data_hints: hints.model_data_hints.clone(),
             };
             let mut compiled = compile_age_package_mode_with(
                 &stubbed_inputs,
@@ -2481,6 +2482,9 @@ pub fn compile_age_package_widget_runtime_lazy(
                 &filter,
             )?;
             let mut final_hints = hints;
+            if let Some(snapshot) = compiled.lazy_hints.take() {
+                final_hints.frozen_built_lists = snapshot.frozen_built_lists;
+            }
             final_hints.force_auto_profile |= compiled.checked.domain()
                 == crate::hir::HirDomain::Closures
                 && compiled
@@ -2593,6 +2597,8 @@ pub fn compile_age_package_widget_runtime_lazy(
                 keep_handlers,
                 queue_overrides: hints.component_queues.clone(),
                 view_data_overrides: hints.view_data_overrides.clone(),
+                model_data_hints: hints.model_data_hints.clone(),
+                frozen_built_lists: hints.frozen_built_lists.clone(),
             };
             let mut compiled = compile_age_package_mode_with(
                 &stubbed_inputs,
@@ -2772,6 +2778,11 @@ fn compile_age_package_mode_with(
     })?;
     let bind_ms = t0.elapsed().as_millis();
     let t_post = std::time::Instant::now();
+    let frozen_built_lists = if matches!(runtime_filter, WidgetRuntimeFilter::LazyStartup { .. }) {
+        snapshot_frozen_built_lists(&product.age_components)
+    } else {
+        std::collections::BTreeMap::new()
+    };
 
     // 2) 兼容闸：旧 `widget` 声明头只在显式开启时准入（同 979 口径）。
     if !alias.is_accept() {
@@ -3129,12 +3140,106 @@ fn compile_age_package_mode_with(
         // PLAN-981（A2C 宿主面真 cl 腿）：绑定图随产物交出（A2X packages 车道
         // 消费同一受检包，不重跑绑定）。
         bound: product.bound,
-        lazy_hints: None,
+        lazy_hints: if !frozen_built_lists.is_empty() {
+            Some(PackageLazyHints {
+                frozen_built_lists,
+                ..PackageLazyHints::default()
+            })
+        } else {
+            None
+        },
         eager_emitted_handlers: 0,
         lazy_omitted_handlers: 0,
         web_calls: crate::source::web_imports::scope_call_facts(),
         web_imports_digest: web_digest,
     })
+}
+
+fn type_word_to_hint(word: TypeWord) -> &'static str {
+    match word {
+        TypeWord::Int => "int",
+        TypeWord::I32 => "i32",
+        TypeWord::Bool => "bool",
+        TypeWord::Str => "str",
+        TypeWord::StrOwned => "Str",
+        TypeWord::Char => "char",
+        TypeWord::Void => "void",
+        TypeWord::I8 => "i8",
+        TypeWord::U8 => "u8",
+        TypeWord::Byte => "byte",
+        TypeWord::Uint => "uint",
+        TypeWord::U32 => "u32",
+        TypeWord::I64 => "i64",
+        TypeWord::U64 => "u64",
+        TypeWord::Float => "float",
+        TypeWord::Double => "double",
+        TypeWord::F64 => "f64",
+    }
+}
+
+fn snapshot_frozen_built_lists(
+    components: &[PackagedAgeComponent],
+) -> std::collections::BTreeMap<
+    (String, String),
+    std::collections::BTreeMap<String, FrozenListElementHint>,
+> {
+    use std::collections::BTreeMap;
+    let mut out: BTreeMap<(String, String), BTreeMap<String, FrozenListElementHint>> =
+        BTreeMap::new();
+    for comp in components {
+        if !comp.node.legacy_widget {
+            continue;
+        }
+        let mut fields = BTreeMap::new();
+        for f in &comp.node.fields {
+            if !matches!(&f.init.kind, ExprKind::ArrayLit(items) if items.is_empty()) {
+                continue;
+            }
+            let hint = match f.collection_type.as_ref().map(|a| &a.kind) {
+                Some(TypeRef::Generic { name, args })
+                    if name.name == "List" && args.len() == 1 =>
+                {
+                    match &args[0].kind {
+                        TypeRef::Builtin(word) => {
+                            Some(FrozenListElementHint::Scalar(type_word_to_hint(*word).into()))
+                        }
+                        TypeRef::Record(rec_id) => comp
+                            .node
+                            .inferred_records
+                            .iter()
+                            .find(|r| r.name.name == rec_id.name)
+                            .and_then(|rec| {
+                                rec.fields
+                                    .iter()
+                                    .map(|rf| match rf.ty.kind {
+                                        TypeRef::Builtin(w) => {
+                                            Some((rf.name.name.clone(), type_word_to_hint(w).into()))
+                                        }
+                                        _ => None,
+                                    })
+                                    .collect::<Option<Vec<_>>>()
+                                    .map(FrozenListElementHint::Record)
+                            }),
+                        _ => None,
+                    }
+                }
+                None | Some(TypeRef::Record(_)) if f.ty == "List" => {
+                    let is_bare_list = f.collection_type.as_ref().is_none_or(|a| {
+                        matches!(&a.kind, TypeRef::Record(id) if id.name == "List")
+                    });
+                    is_bare_list.then_some(FrozenListElementHint::Dynamic)
+                }
+                _ => None,
+            };
+            if let Some(hint) = hint {
+                fields.insert(f.name.clone(), hint);
+            }
+        }
+        if !fields.is_empty() {
+            out.insert((comp.module.clone(), comp.node.name.name.clone()), fields);
+        }
+    }
+    out
 }
 
 /// 把扁平坐标的诊断归位到**原文件**（保模块内偏移，标出所属模块）。

@@ -5090,6 +5090,7 @@ pub(crate) fn project_component_nodes(
     snap: &Snapshot,
     profile: SourceProfile,
     widget_lists: Option<&WidgetListProjection>,
+    store_imports: Option<&crate::source::packages::AgeStoreImports<'_>>,
 ) -> Result<Vec<crate::source::age_component::ComponentNode>, Vec<Diagnostic>> {
     let item_kind = match p
         .rules
@@ -5131,7 +5132,7 @@ pub(crate) fn project_component_nodes(
                     eng.collect_design_entries(node, &mut top_design);
                 }
                 ace_frontend_autoparser::wave4::ComponentTopItem::Node { node, public } => {
-                    out.push(eng.run_component_node_item(node, public, widget_lists));
+                    out.push(eng.run_component_node_item(node, public, widget_lists, store_imports));
                 }
                 ace_frontend_autoparser::wave4::ComponentTopItem::Other => {}
             }
@@ -5212,7 +5213,7 @@ pub(crate) fn project_component_nodes(
             if tree.kind(node) != item_kind && !public {
                 continue;
             }
-            out.push(eng.run_component_node_item(node, public, widget_lists));
+            out.push(eng.run_component_node_item(node, public, widget_lists, store_imports));
         }
     }
     if let Some(first) = eng.cx.first_diag() {
@@ -6564,6 +6565,7 @@ impl<'a> Engine<'a> {
         node: u32,
         public: bool,
         widget_lists: Option<&WidgetListProjection>,
+        store_imports: Option<&crate::source::packages::AgeStoreImports<'_>>,
     ) -> crate::source::age_component::ComponentNode {
         use crate::source::age_component::{
             ComponentHandler, ComponentMemberRow, ComponentNode,
@@ -7421,8 +7423,14 @@ impl<'a> Engine<'a> {
                 Self::admit_legacy_interval_tick(&fields, &handlers, &mut messages, &mut member_rows);
             }
             self.admit_typed_model_data(
-                &name, &handlers, &view, &mut view_data, view_data_nodes, &mut fields,
+                &name,
+                &handlers,
+                &view,
+                &mut view_data,
+                view_data_nodes,
+                &mut fields,
                 widget_lists,
+                store_imports,
             )
         } else {
             Vec::new()
@@ -7470,10 +7478,13 @@ impl<'a> Engine<'a> {
                 }
             }
             if component.legacy_widget {
+                let frozen_fields = store_imports
+                    .and_then(|s| s.frozen_built_lists_for(&component.name.name));
                 super::legacy_record_lists::infer_built_lists(
                     &component.name, &mut component.fields, &component.params,
                     &mut component.handlers, &mut component.inferred_records,
                     widget_lists.map(|projection| &projection.record_fields),
+                    frozen_fields,
                 );
             }
         }
@@ -7685,7 +7696,10 @@ impl<'a> Engine<'a> {
         initializers: Vec<(u32, bool)>,
         fields: &mut Vec<ComponentField>,
         widget_lists: Option<&crate::source::age_package::widget_lists::WidgetListProjection>,
+        store_imports: Option<&crate::source::packages::AgeStoreImports<'_>>,
     ) -> Vec<TypeItem> {
+        let model_hint = store_imports.and_then(|s| s.model_data_hint(&node.name));
+        let extra_vd = store_imports.and_then(|s| s.view_data_override(&node.name));
         let mut names = BTreeSet::new();
         let mut pending: Vec<_> = handlers.iter().map(|handler| handler.stmts.as_slice()).collect();
         while let Some(block) = pending.pop() {
@@ -7694,7 +7708,7 @@ impl<'a> Engine<'a> {
                     ComponentStmt::For { iter, body, .. } => {
                         if let ExprKind::Field { base, name } = &iter.kind {
                             if matches!(&base.kind, ExprKind::Var(id) if id.name == "self") {
-                                names.insert(name.name.as_str());
+                                names.insert(name.name.clone());
                             }
                         }
                         pending.push(body);
@@ -7708,9 +7722,18 @@ impl<'a> Engine<'a> {
                 }
             }
         }
+        if let Some(hint) = model_hint {
+            names.extend(hint.handler_iterated_fields.iter().cloned());
+        }
 
-        let replaced: BTreeSet<_> = handlers.iter().flat_map(|handler| &handler.assigns)
-            .map(|assignment| assignment.field.as_str()).collect();
+        let mut replaced: BTreeSet<String> = handlers
+            .iter()
+            .flat_map(|handler| &handler.assigns)
+            .map(|assignment| assignment.field.clone())
+            .collect();
+        if let Some(hint) = model_hint {
+            replaced.extend(hint.assigned_fields.iter().cloned());
+        }
         let mut view_lists = BTreeSet::new();
         if !replaced.is_empty() {
             let mut trees: Vec<_> = view.named_trees.iter().map(|(_, items)| items.as_slice()).collect();
@@ -7723,7 +7746,7 @@ impl<'a> Engine<'a> {
                                 if matches!(&base.kind, ExprKind::Var(id) if id.name == "self")
                                     && replaced.contains(name.name.as_str())
                                 {
-                                    view_lists.insert(name.name.as_str());
+                                    view_lists.insert(name.name.clone());
                                 }
                             }
                             trees.push(&iteration.items);
@@ -7737,6 +7760,13 @@ impl<'a> Engine<'a> {
                     }
                 }
             }
+            if let Some(hint) = model_hint {
+                for field_name in &hint.view_iterated_fields {
+                    if replaced.contains(field_name.as_str()) {
+                        view_lists.insert(field_name.clone());
+                    }
+                }
+            }
         }
 
         let mut handler_reads = vec![false; view_data.len()];
@@ -7745,6 +7775,13 @@ impl<'a> Engine<'a> {
                 let reads = crate::source::age_component::handler_reads_view_data(&handler.stmts, view_data);
                 for (read, used) in handler_reads.iter_mut().zip(reads) {
                     *read |= used;
+                }
+            }
+            if let Some((_, extra_used)) = extra_vd {
+                for (read, data) in handler_reads.iter_mut().zip(view_data.iter()) {
+                    if extra_used.contains(&data.name) {
+                        *read = true;
+                    }
                 }
             }
         }

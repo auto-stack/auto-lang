@@ -508,6 +508,8 @@ pub(crate) struct AgeStoreImports<'a> {
     pub stores: &'a BTreeMap<String, Vec<super::age_component::ComponentStore>>,
     pub projection_errors: Option<&'a BTreeMap<String, String>>,
     pub view_data_overrides: Option<&'a BTreeMap<(String, String), (BTreeSet<String>, BTreeSet<String>)>>,
+    pub model_data_hints: Option<&'a BTreeMap<(String, String), super::item_tree::ModelDataLazyHint>>,
+    pub frozen_built_lists: Option<&'a BTreeMap<(String, String), BTreeMap<String, super::item_tree::FrozenListElementHint>>>,
 }
 
 impl AgeStoreImports<'_> {
@@ -515,6 +517,19 @@ impl AgeStoreImports<'_> {
         self.view_data_overrides?
             .get(&(self.module_key.to_owned(), component.to_owned()))
             .map(|(mutated, used)| (mutated, used))
+    }
+
+    pub fn model_data_hint(&self, component: &str) -> Option<&super::item_tree::ModelDataLazyHint> {
+        self.model_data_hints?
+            .get(&(self.module_key.to_owned(), component.to_owned()))
+    }
+
+    pub fn frozen_built_lists_for(
+        &self,
+        component: &str,
+    ) -> Option<&BTreeMap<String, super::item_tree::FrozenListElementHint>> {
+        self.frozen_built_lists?
+            .get(&(self.module_key.to_owned(), component.to_owned()))
     }
     pub fn resolve(
         &self,
@@ -676,6 +691,8 @@ fn project_age_package_unit_mode(
             stores: &stores,
             projection_errors: Some(&projection_errors),
             view_data_overrides: None,
+            model_data_hints: None,
+            frozen_built_lists: None,
         }),
         skip_static_scenario_fns,
     )
