@@ -163,6 +163,109 @@ fn two_units() -> Vec<ace_av_core::mir::MirModule> {
     ace_av::cache::split_units(checked.module()).expect("split")
 }
 
+/// The production console route does not cache units. Exercise the A09
+/// reader directly with a real console object and a test-only content key.
+#[test]
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn mir_native_cache_console_bss_restore_keeps_file_windows_checked() {
+    use ace_native::cache::{content_hash, get_unit_coff_by_id};
+    use ace_native::console::{console_authorize, console_compile};
+
+    let source = "fn main() int {\n    print(\"plan1385\\n\")\n    return 42\n}\n";
+    let mir = console_compile(source, "d_main").unwrap();
+    console_authorize(&mir, &["console.stdout".into()]).unwrap();
+    let units = ace_av::cache::split_units(&mir).unwrap();
+    assert_eq!(units.len(), 1);
+    let unit = &units[0];
+    let bytes = emit::emit_console_unit_coff(unit).unwrap().bytes;
+    let count = u16::from_le_bytes(bytes[2..4].try_into().unwrap()) as usize;
+    let sections_end = 20 + 40 * count;
+    let sh = (20..sections_end)
+        .step_by(40)
+        .find(|&i| &bytes[i..i + 8] == b".bss\0\0\0\0")
+        .expect("console scratch section");
+    let word = |offset| u32::from_le_bytes(bytes[sh + offset..sh + offset + 4].try_into().unwrap());
+    assert!(word(16) > 0);
+    assert_eq!(word(20), 0);
+    let flags = word(36);
+    assert_eq!(flags & 0xe0, 0x80);
+
+    let root = temp_root("console-bss");
+    let meta = CoffMeta::for_unit(unit, content_hash(&bytes)).unwrap();
+    let persist = |tag: &str, body: &[u8]| {
+        let dir = root.join(tag);
+        let store = ManagedStore::open(&dir).unwrap();
+        assert!(get_unit_coff(&store, &meta).unwrap().is_none());
+        let (id, _) = put_unit_coff(&store, Some("console-bss"), &meta, body).unwrap();
+        drop(store);
+        (ManagedStore::open_existing(&dir).unwrap(), id)
+    };
+    let (original, id) = persist("original", &bytes);
+    assert_eq!(
+        get_unit_coff(&original, &meta).unwrap().as_deref(),
+        Some(bytes.as_slice())
+    );
+    assert_eq!(get_unit_coff_by_id(&original, &meta, &id).unwrap(), bytes);
+
+    // The content flags decide whether the section occupies file bytes.
+    let mut renamed = bytes.clone();
+    renamed[sh..sh + 8].copy_from_slice(b".zero\0\0\0");
+    ace_av::coff_admission::check_coff_relocatable(&renamed).unwrap();
+
+    // Each copy gets its own store and a freshly computed outer checksum.
+    let reject = |tag: &str, body: &[u8], reason: &str| {
+        let (store, key) = persist(tag, body);
+        for error in [
+            get_unit_coff(&store, &meta).unwrap_err(),
+            get_unit_coff_by_id(&store, &meta, &key).unwrap_err(),
+        ] {
+            assert!(
+                matches!(&error, MnError::Admit("coff", message) if message.contains(reason)),
+                "{tag}: {error:?}"
+            );
+        }
+    };
+    let raw = "section raw-data window overruns the object";
+    let end = u32::try_from(bytes.len()).unwrap();
+    for (tag, offset, value) in [
+        ("past-end", 20, end),
+        ("in-table", 20, sections_end as u32 - 1),
+        ("overflow", 20, u32::MAX),
+        ("no-flag", 36, flags & !0x80),
+        ("with-code", 36, flags | 0x20),
+        ("with-data", 36, flags | 0x40),
+    ] {
+        let mut bad = bytes.clone();
+        bad[sh + offset..sh + offset + 4].copy_from_slice(&value.to_le_bytes());
+        if tag == "in-table" {
+            bad[sh + 16..sh + 20].copy_from_slice(&1u32.to_le_bytes());
+        }
+        reject(tag, &bad, raw);
+    }
+    let mut bad = bytes.clone();
+    bad[sh + 20..sh + 24].copy_from_slice(&(end - 1).to_le_bytes());
+    bad[sh + 16..sh + 20].copy_from_slice(&2u32.to_le_bytes());
+    reject("over-by-one", &bad, raw);
+
+    let mut bad = bytes.clone();
+    bad[sh + 24..sh + 28].copy_from_slice(&end.to_le_bytes());
+    bad[sh + 32..sh + 34].copy_from_slice(&1u16.to_le_bytes());
+    reject(
+        "reloc",
+        &bad,
+        "section relocation table overruns the object",
+    );
+    let mut bad = bytes.clone();
+    bad[8..12].copy_from_slice(&end.to_le_bytes());
+    reject("symbols", &bad, "symbol table overruns the object");
+    let mut bad = bytes.clone();
+    bad.push(0);
+    reject("trailing", &bad, "does not close the object");
+    assert_eq!(get_unit_coff_by_id(&original, &meta, &id).unwrap(), bytes);
+    drop(original);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// V-06: admission rejections at the consumption gate — self-consistent
 /// WRONG-ADDRESS artifacts, same-key conflicts preserving the existing
 /// payload (failure keeps the old commit), missing manifest targets, sha

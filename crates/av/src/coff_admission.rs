@@ -31,6 +31,10 @@ impl std::error::Error for CoffAdmissionError {}
 pub fn check_coff_relocatable(bytes: &[u8]) -> Result<(), CoffAdmissionError> {
     const SYM_SIZE: u64 = 18;
     const SECTION_HEADER_SIZE: u64 = 40;
+    const CNT_CODE: u64 = 0x20;
+    const CNT_INITIALIZED_DATA: u64 = 0x40;
+    const CNT_UNINITIALIZED_DATA: u64 = 0x80;
+    const CONTENT_FLAGS: u64 = CNT_CODE | CNT_INITIALIZED_DATA | CNT_UNINITIALIZED_DATA;
     if (bytes.len() as u64) < 20 {
         return Err(CoffAdmissionError::MalformedObject(
             "shorter than a COFF header",
@@ -100,7 +104,11 @@ pub fn check_coff_relocatable(bytes: &[u8]) -> Result<(), CoffAdmissionError> {
         };
         let size_of_raw = u32_at(16);
         let ptr_raw = u32_at(20);
-        if size_of_raw > 0 {
+        // The COFF emitter records the allocation size for zero-fill sections.
+        // Only a purely uninitialized section with no file pointer has no
+        // raw window. Its relocation table still needs the checks below.
+        let zero_fill = ptr_raw == 0 && u32_at(36) & CONTENT_FLAGS == CNT_UNINITIALIZED_DATA;
+        if size_of_raw > 0 && !zero_fill {
             // saturating: a u32::MAX pointer plus a size must reject, not
             // overflow the checked add.
             let end = ptr_raw.saturating_add(size_of_raw);

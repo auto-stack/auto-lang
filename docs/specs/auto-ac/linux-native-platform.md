@@ -158,7 +158,7 @@
 - **后端可用性**。Linux aarch64 上的 `ace-native` 对 Cranelift 0.126.2 显式启用 arm64、x86。其余环境维持原依赖选择。按目标描述查找 ISA，缺后端时报告目标和特性，禁止回退到宿主。
 - **运行库准入**：静态库按 `ar` 成员检查对象码——ELF 成员读 `e_machine`（偏移 18），COFF 成员读机器字（导入成员在偏移 6），非对象成员（符号索引、长名表、Rust 元数据）跳过。出现另一种机器的成员、另一种文件格式的成员，或整库没有对象码，都在使用前拒绝。
 - **旧合同不变**：两个旧目标的 triple、私有 ABI、运行时标签、调用约定、入口与退出符号、ISA 门（`opt_level=none`、`is_pic=false`）与真实对象均不变；`CoffMeta::for_unit_elf` 就是 `LINUX_X86_64` 的 ELF 单元 meta。基线修订（PLAN-1385 之前）写入 A09E 的单元，在新代码下恢复键逐分量相等、内容摘要相等。
-- **旧 COFF 边界（S3b 保留）**：[coff_admission](../../../crates/av/src/coff_admission.rs) 的 `check_coff_relocatable` 不豁免未初始化数据节（`SizeOfRawData > 0` 而 `PointerToRawData = 0`）。console 单元各带一个 64 KiB 的 `.bss` 暂存，因此进不了 A09 COFF 单元缓存；console 车道本就不缓存单元。ELF 检查器对 `SHT_NOBITS` 跳过窗口检查，所以 ELF console 单元可以缓存。
+- **COFF 恢复边界（PLAN-1417）**。[coff_admission](../../../crates/av/src/coff_admission.rs) 的 `check_coff_relocatable` 读取 AMD64 可重定位对象时，若 `PointerToRawData = 0` 且内容标志只有 `IMAGE_SCN_CNT_UNINITIALIZED_DATA`，允许发射器在 `SizeOfRawData` 记录分配大小。节名不参与判定。有文件数据指针或混合内容标志时，非空原始数据窗口仍须落在节表之后、对象末尾以内。同节重定位和符号、字符串表仍按原规则检查。真实 console 单元的 64 KiB `.bss` 经 A09 直接写入、重开可恢复。生产 console 仍不缓存单元。ELF 的 `SHT_NOBITS` 规则不变。
 
 ## 6. ARM64 控制台单元对象（PLAN-1390）
 
