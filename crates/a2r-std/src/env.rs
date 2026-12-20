@@ -89,4 +89,44 @@ mod plan1413_env_tests {
             None => remove("HOME"),
         }
     }
+
+    #[cfg(windows)]
+    struct EnvRestore {
+        key: &'static str,
+        prev: Option<String>,
+    }
+
+    #[cfg(windows)]
+    impl Drop for EnvRestore {
+        fn drop(&mut self) {
+            match &self.prev {
+                Some(v) => set(self.key, v),
+                None => remove(self.key),
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn v03_local_data_dir_prefers_localappdata_then_appdata_fallback() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        let _restore_local = EnvRestore {
+            key: "LOCALAPPDATA",
+            prev: std::env::var("LOCALAPPDATA").ok(),
+        };
+        let _restore_roaming = EnvRestore {
+            key: "APPDATA",
+            prev: std::env::var("APPDATA").ok(),
+        };
+
+        set("LOCALAPPDATA", r"C:\plan1413-local");
+        set("APPDATA", r"C:\plan1413-roaming");
+        assert_eq!(local_data_dir(), r"C:\plan1413-local");
+
+        remove("LOCALAPPDATA");
+        assert_eq!(local_data_dir(), r"C:\plan1413-roaming");
+
+        remove("APPDATA");
+        assert_eq!(local_data_dir(), "");
+    }
 }

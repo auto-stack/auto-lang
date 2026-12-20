@@ -539,14 +539,20 @@ mod plan1413_fs_tests {
         std::fs::write(entries_dir.join(".hidden"), "h").unwrap();
         std::fs::write(entries_dir.join("中文 文件.txt"), "hello world").unwrap();
         std::fs::write(entries_dir.join("Case.txt"), "upper").unwrap();
+        #[cfg(not(windows))]
         std::fs::write(entries_dir.join("case.txt"), "lower").unwrap();
+        #[cfg(windows)]
+        std::fs::write(entries_dir.join("lower.txt"), "lower").unwrap();
 
         let raw = read_dir(entries_dir.to_str().unwrap());
         let parsed: Vec<String> = serde_json::from_str(&raw).unwrap();
         assert!(parsed.contains(&".hidden".to_string()), "{parsed:?}");
         assert!(parsed.contains(&"中文 文件.txt".to_string()), "{parsed:?}");
         assert!(parsed.contains(&"Case.txt".to_string()), "{parsed:?}");
+        #[cfg(not(windows))]
         assert!(parsed.contains(&"case.txt".to_string()), "{parsed:?}");
+        #[cfg(windows)]
+        assert!(parsed.contains(&"lower.txt".to_string()), "{parsed:?}");
 
         let joined = join(entries_dir.to_str().unwrap(), "中文 文件.txt");
         assert_eq!(metadata(&joined), 11);
