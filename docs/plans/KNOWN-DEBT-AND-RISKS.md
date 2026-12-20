@@ -8304,18 +8304,43 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - 在 Linux ARM64 的 D3 基面运行 `cargo t ace-aac-gen1 --discover-only`，nextest 构建子进程 exit 101。非 Windows 分支在构造提供方前返回，`tests/aac-gen1/src/bin/gen1-worker.rs:617` 的 `foreign_art` 只剩 `None`，到 647 行访问 `art.admitted` 时触发 E0282。单独列出 lib 的两例无法代表该组可运行。
 - D4 的 Gen1/FFI 负责人接手。恢复平台分支编译并在原生 Linux ARM64 重跑发现，保留无提供方和不支持提供方的明确结果，Windows x64 MSVC 重验原有提供方。构建通过与 ELF 自举分别核验。D3 覆盖和复现见 [PLAN-1395](archive/1395-m35-aac-portable-development.md) §9。
 
-## D-1400-01 — Windows AV 成功加载 C provider 后，销毁调用表仍占用 DLL（OPEN，2026-12-19 PLAN-1400）
+## D-1400-01 — Windows AV 成功加载 C provider 后，销毁调用表仍占用 DLL（CLOSED，2026-12-20 PLAN-1402）
 
 - Windows x64 MSVC，`404d612487`。用 `prepare-av-providers` 制备 parity1093_c，经 `foreign_source::load_provider` 装载，`dispatch_view(c_strlen, b"a\0b")` 返回 1。销毁声明与最后一张表后，GetModuleHandleW / GetModuleFileNameW 仍查到原路径，非截断写打开报 Windows 32。两次装卸的映射序列为 0/1/1/1/1。旧进程退出后才在同一副本路径装入新版本，返回 11，销毁后再次复现。Rust 对照 0/1/0/1/0，同进程 3→13。C 缺第二个导出的失败分支正确卸载。
 - `crates/av/src/foreign_source.rs` 的 `load_prepared_c` 成功返回表时没有像 Rust 路径那样绑定库的所有权。该路径源自 1093。与 `3943fb3a0b` 的相关源文件一致，未定位为本期新引入。交 AV 加载器维护者与 1398 T-05，阻断 1400 V-05。关闭需证明合法调用至最后一名持有者退出、部分绑定失败均准确释放，旧表存续期间合法，释放后可同进程原路径换版，并重跑 [1400 §9](1400-m35-windows-native-abi-acceptance.md) 的原输入与正常邻例。
+- [1402 §9](archive/1402-av-prepared-c-dll-lifetime.md) 合入 bf6b2fee0b。已在最后一个持有者退出后卸载，双表、代际和部分绑定失败均已核实。C 映射 0/1/0/1/0，原路径重开 1→11，Rust 3→13。原 7 次失败重放通过，完整 Windows ace-av 2621/2621。
 
-## D-1400-02 — C provider 仅缺 DLL 时失败分类与 AV 规范不一致（OPEN，2026-12-19 PLAN-1400）
+## D-1400-02 — C provider 仅缺 DLL 时失败分类与 AV 规范不一致（CLOSED，2026-12-20 PLAN-1402）
 
 - 在完整 parity1093_c 描述符旁只缺 DLL。`load_provider` 与 `language_source_worker::serve` 均在 admit 阶段给出 `foreign.artifact`，未产生调用值。按 [既有规范](../specs/auto-av/language-parity.md) 应为 `foreign.prepared`。对照缺描述符、Rust 缺 DLL 均为 `foreign.prepared`，确有文件但摘要错误为 `foreign.artifact`，完整闭包重试 `c_strlen("hello")` 返回 5。
 - 交 AV 加载器及固定组准备入口维护者，关联 1398 和 [1400 V-05](1400-m35-windows-native-abi-acceptance.md)。`load_prepared_c` 在文件缺失时直接将摘要读取错误映射为 artifact。关闭需按既有合同区分缺件与坏摘要，核 worker 与直接入口、同名库不可替代、拒绝无调用和恢复后成功。
+- [1402 §9](archive/1402-av-prepared-c-dll-lifetime.md) 合入 bf6b2fee0b。AV 直接、worker、Native 两个实际消费者均区分 foreign.prepared 和 foreign.artifact，未回退同名文件，恢复成功得 5。原 7 次失败重放通过，完整 Windows ace-av 2621/2621。
 
 ## D-1400-03 — AAC 编译期驱动未同步分页输入，无法制备 1055（CLOSED，2026-12-20 PLAN-1403）
 
 - Windows x64 MSVC，`42d9989bf5`。在已制备 Collections 与 Bridge、Gen1、1046 和 1047 均成功的环境中，以 `aac-ct-bootstrap,aac-foreign-semantics` 构建 ace-aac-syntax-conformance 的 prepare-native。传新绝对目录及 `ct`，1.1663467s exit 1。首个实测失败为 `app::client source.module-missing unknown module app.paged @231..263`，发生在编译阶段，未调用 DLL。该版本与修复前的这部分输入相同。
 - `tests/aac-syntax/src/native.rs::ct_modules` 只放入 digest、client、invoke。实际导入还需 `paged.at`、`paged_file.at`。静态追溯到 1054 的分页迁移 1298d46f9f。另查 `tests/aac-syntax/ct_driver.at` 的读写仍按扁平字节处理，`crates/aac-bridge/tests/hosted.rs::run_gen0_ct_client` 的模块和实参也需要复核。
 - **关闭记录（2026-12-20，[PLAN-1403](archive/1403-aac-ct-driver-paged-sync.md)，修复 `28a43d1622`，合入 `e3d1807ad1`）**：已同步全部三处至 `app.paged` / `app.paged_file`（`List<List<int>>`），`ct_fingerprint()` 涵盖两模块。实测 `prepare-native ct` 4.699s exit 0、`prepare-native semantic` 116.022s exit 0、`semantic_conformance` 4 项 CT 用例 4/4 通过（4.57s）、`ace-aac-bridge --test hosted` 2 项 `gen0_native_auto_client_` 消费者 2/2 通过（3.71s，含 `MN-COLL live=0`、临时文件删除与 SDK 60/2/9 断言）、固定组 `ace-aac-bridge` 12/12 PASS（`results.json` SHA-256 `2b9e4d3e538c2e499cdf5dae94edcfc231c67fec790d909095f08af7b5364403`）。独立复审 pass。
+
+## D-1400-04 — AAC 嵌入语法资料与当前编译结果不一致，Gen1 启动对照失败（OPEN，2026-12-20 PLAN-1400）
+
+- Windows x64 MSVC，`022a363820`。见 [1400 §9](1400-m35-windows-native-abi-acceptance.md) 的 r03。ace-aac-syntax 53 项中 16 项失败，其中 15 项含语法身份、解析表或 CST 对照差异，条件导入另列下项。aac1046_grammar_data_identity_binding 报 embedded auto grammar hex drifted。嵌入 auto 为 29,800 字节、466 个 64 字节块，按当前 base profile 编译为 29,577 字节、463 块。规则数 265 与 263。corpus_basics 首差节点 n2097176、字段 14 与 n2097174、字段 13。
+- Gen1 的 gen1_boot_native_matches_independent_reference 期望 116995691，实际 240623602。gen1_main.at 混合 auto_parts().len()，boot_oracle.rs 重新编译后按 64 字节向上取整。替换该项后尚有 34 次混合，按既有公式加 (FNV32("466")−FNV32("463"))×31^34 再模 2^31，恰得实值。该例无 DLL 请求。
+- 交 AAC 语法、Gen1 和 017/018 前端维护者。需先对齐生产 frontdoor.rs 的 file-mode 及配置 overlay 与生成器、独立对照的 profile 约定，核全部 profile 和既有资料生成入口，再更新 aac/syntax/syntax_grammar_data.at 并重建 1046、Gen1、实跑原对照与受影响消费。保留原断言和数量，不修改预期常数放行。
+
+## D-1400-05 — AAC 条件符号列表与提供方候选未产出目录（OPEN，2026-12-20 PLAN-1400）
+
+- 同版 `aac1046_symbol_list_imports_keep_provider_and_conditional_candidates` 在 `tests/aac-syntax/tests/conformance.rs` 由 run_native_catalog 输入 alpha.at 的 #in sys is current、两组条件 use 与 pub spec fn x() int 以及提供方 alpha.at.at，实际 MODULE_ERR SYNTAX alpha.at。预期 CATALOG，含同一 guard 下的四条候选和提供方两条候选。该例只解析源码，不执行跨平台程序。
+- 与 D-1400-04 分列，当前未证明同因。交 AAC 目录与解析维护者。关闭需核规范、分别隔离条件导入和 spec 声明，复验原样本、无条件列表、缺模块与环路拒绝，并保留候选顺序。
+
+- r03 用同版 1046 驱动追加隔离。`aac` 下单独条件导入无诊断，单独 `pub spec fn x() int` 得 3..19 recovered at malformed spec-item，组合后 84..100 同诊断。packages-ct 两者都接受。先排查声明分派和恢复优先级，不能据此删去条件导入或直接改 profile。
+
+## D-1400-06 — AAC 外部声明测试要求旧的 pending 阶段输出（OPEN，2026-12-20 PLAN-1400）
+
+- Windows 022a363820，r03 的 semantic_foreign 5 例仅 rejects_substituted_physical_layout_and_unknown_provider 通过。checks_c_provider_handle_credentials_and_callback_targets、checks_source_calls_before_whole_hir_admission、compares_c_record_name_field_order_and_lane_types、keeps_credentials_distinct_between_admitted_c_providers 均在首个合法样本收到 hir(...)，断言仍要求 aac.type-report/1，后续负控未执行。
+- 1252 已支持准入后产出受检 HIR。核 tests/aac-syntax/src/native.rs 的 verify 请求、semantic_driver.at 的 has_non_foreign_pending 与[现行语义](../specs/auto-ac/aac-complete-semantics.md)。交 AAC 语义负责人区分类型报告与 HIR 阶段，保留授权、回调、布局及错件拒绝，再验完整五项。尚未进入 DLL 运行时装载。
+
+## D-1400-07 — AAC 两个文本测试的能力及诊断约定不一致（OPEN，2026-12-20 PLAN-1400）
+
+- 022a363820，aac1050_bridge 的 auto_text_abc_runs_through_bridge_av 以空 capabilities 请求带 ac.runtime.text.v1 的 ABC，bridge.capability 拒绝。见历史 D-1142-14 附注。直接 AV 文本结果 3 和 Bridge 无文本记录例通过。应由 Bridge 测试负责人复核显式授权与缺授权负控，不能放宽准入。
+- aac1050_mir 的 aac1068_t17_fresh_text_literals_fill_owned_list_elements_in_av 先得到正确的 42，借用文本写入 List<Str> 也被拒，预期 ERROR type.unresolved，实际 ERROR source.type-mismatch 0 64..85。交 AAC 语义与 MIR 负责人核对 mismatch_list_element 分支和规范，保留借用拒绝与正例，分别重验两例及对照。

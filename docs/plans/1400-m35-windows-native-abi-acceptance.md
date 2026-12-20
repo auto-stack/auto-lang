@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac, auto-abi, auto-av]
-current_step: 3
+current_step: 4
 total_steps: 8
 ---
 
@@ -123,7 +123,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath "$P/native/results.json"
 - [x] T-01 · work · 独立读取 1385、1390/91、1398 及后续计划，分配 W1/W2 的 AAC 责任，核首批可复用证据。V-01、06，AC-01、04。
 - [x] T-02 · work · 接 T-01，核 Win64 旧入口、目标身份及缓存 A/B/A，先做高风险早验。V-01、02，AC-01。
 - [x] T-03 · work · 接 T-02，对采用版本实跑 PE、双流、错误与恢复。V-03，AC-02。
-- [ ] T-04 · work · 接 T-01 和首个 FFI 样本，可与 T-02/03 的准备并行。核 Win64 真 DLL、位权、原生对照及负控。V-04、05，AC-03。
+- [x] T-04 · work · 接 T-01 和首个 FFI 样本，可与 T-02/03 的准备并行。核 Win64 真 DLL、位权、原生对照及负控。V-04、05，AC-03。
 - [ ] T-05 · work · 接 T-03、04，按接口实际采用补原生 AAC、资源回收与跨模块消费者，核 W1 已有结果的适用性。V-05、06，AC-03、04。
 - [ ] T-06 · work · 接 T-05 及 W4 冻结身份，重验失效证据与修复，交 W4 分项结论及回退。V-01～06，AC-04。 同时交 M3.5-W 的来源键、复用依据和未闭项。
 - [ ] T-07 · review · 接所有 work 项。独立复核 AC-01～04、V-01～06，抽查一次真实原始结果和一项变异拒绝，核来源、遗漏、警告及规范影响。记录提交和结论。AC-05。
@@ -230,6 +230,70 @@ W4 增量 03 已接收第 20 键。6a85db0f00 的 ace-source-ast 与锁发生变
 收到 W4 增量 05 的 25 键。018 T-06 的默认前端已切换。1402 在 `955a68163aece34bddb9bebea03b6171d542bc0d` 复验通过，原 7 红均已闭合。定向 10/10，探针 25/25，ace-av 2621/2621，AV、AC 两端 1093 共 10/10，详情见 1402 §9，同轮不重复计量。上轮材料留存。
 
 08:20 接收 [1403](archive/1403-aac-ct-driver-paged-sync.md) 关闭 D-1400-03 的交付。1402 等价换基至 `022a363820c6b4bf659f6e595091fe7a1ab4e5cc`，无其他实现差异。1400 干净同步至该提交，auto-down 未变。使用 r03 重制原生 AAC、CT 和 hosted，再核 Windows 目标、缓存与 SDK。用户允许两路低并发，超时需空闲复验。
+
+#### 022a363820 · r03 原生 AAC 制备
+
+08:20:14 起，W1 正在另树制备 ace-source，按用户授权低并发并行。使用同树 target，CARGO_BUILD_JOBS=2、NEXTEST_TEST_THREADS=2、CARGO_INCREMENTAL=0，清空当前子进程编译包装。所有制备均 exit 0，清理含在调用内。关闭 1402 的前置等待门后才执行。
+
+| 与 r02 相同的入口或补充步骤 | 外层耗时（秒） |
+|---|---:|
+| 五组 --select-only | 0.8322909 |
+| runtime-dev x86_64-pc-windows-msvc 两库 | 2.5833463 |
+| Gen1、Bridge、AV 工具 | 147.7156692 |
+| syntax 含 aac-ct-bootstrap,aac-foreign-semantics | 48.1389416 |
+| prepare-av-providers | 32.8993313 |
+| cargo build -p ace-native --bin runtime-warm 及实跑 | 62.0334331 / 2.7176122 |
+| prepare-gen1 | 181.3020279 |
+| prepare-native 的 1046、1047、1055 ct | 18.898553 / 76.9311391 / 3.465934 |
+| ace-aac-bridge --example prepare_foreign 构建、制备 F0 及独立的 prepare-semantic-foreign | 2.7691718 / 0.5447709 / 0.8453313 |
+
+核 C、Rust DLL 摘要 42108f5d952fb4e5、bd30385d2df620e4。collections、sched、typed 运行库已制备。Gen1 的编译器、执行程序、Bridge、worker 以及 1046、1047、1055 驱动与 collections 副本全部为 PE32+ AMD64。Gen1 Bridge 与 worker 对应同树工具摘要相同。Gen1 driver.manifest SHA-256 为 `c8708660315e0379d9312c927887e124846374367fe2fda23ddc5d8fd4867441`。1055 driver.manifest 为 `ae27f240d7831761668b749fddb64b0e48316255d8a8f34942e41afe65bfdbbd`，首行指纹 `095e68bfea319515523a6f65cceb37e321e5a2631ad8206a81c797d79bd7a321` 与 1403 一致，覆盖此前缺 app.paged 的原制备失败。PE 与清单核验 0.260345s。
+
+#### r03 · 固定组与真实 Gen1 消费
+
+`cargo t ace-aac-syntax ace-aac-host ace-aac-bridge ace-aac-gen1 --prepare-only --debug-tools --out <aacpre>` 550.2871086s exit 0。相同组 --run-prepared 指向本轮 prepared.json，50.8413905s exit 1。驱动 50.037s，按固定组工具拆为下列四次调用。未改测试和并发预算。各组发现键、实际终态与子项校验相符，0 漏执行。清理含在调用内。
+
+| 组 | 实际通过 / 执行 | 原排除 | 发现 / 运行（秒） | 首轮退出 |
+|---|---|---|---|---|
+| ace-aac-syntax | 37 / 53 | 0 | 0.4987932 / 17.7809344 | 100 |
+| ace-aac-host | 21 / 22 | 0 | 1.1582512 / 14.8311458 | 100 |
+| ace-aac-bridge | 12 / 12 | 0 | 0.4712786 / 1.3363787 | 0 |
+| ace-aac-gen1 | 31 / 33 | 1 | 1.2647918 / 12.6027826 | 100 |
+
+首轮 101/120，gate_passed=false。未计 gen-next 的原忽略 compiler_image_must_emit_and_run_the_independent_probe。prepared 和 results SHA-256 分别为 `0517928ab536d35e72c7b08d31e2fd91a286f844208c714073a5c84e6943c9b4`、`994070895f9f5e721f55a13614ab72ace32e69eea26666a6f5272bb0976c8bc0`。
+
+- 语法 16 红。adjacent_numeric_slice_bounds、corpus_basics / collections / calls / functions / numbers / patterns / types、decode_all_profiles、grammar_data_identity_binding、typed_age_and_scheduler_profile_parity、aac1055_conditional_for、两项 pipe_role 及 explicit_type_arguments 共 15 例涉及语法表、解析输出或 CST。另有条件符号列表返回 MODULE_ERR SYNTAX alpha.at。参见 [D-1400-04、05](KNOWN-DEBT-AND-RISKS.md)。
+- Host v05_host_diag_scenario 3.5307787s 首次两路返回均为 0，预期目录含 D:/… 前缀，实际 Windows 路径用反斜杠，首个工作目录的逐字比较失败。保留第一次失败，用相同临时目录的 Windows 原生拼法隔离重验。
+- Gen1 boot 实测 240623602 与期望 116995691 不符。按内嵌语法 466 块与独立编译 463 块即可精确复现，见 D-1400-04。gen1_corpus_sweep_ac_native_probes 首轮 47 份输入、28 个实跑探针、126 个原条件跳过、内容失败 0，内部 11.0637891s 超过原 10s 限制，nextest 11.0722061s，等空闲重验。Gen1 直接外部库消费 plan1252_t06_foreign_providers_and_controls 1.9852939s 通过，含 Rust 9/0、C 5、能力/错误头名/缺根/坏摘要 7 次请求。此项不抹去同组失败。
+
+独立 `cargo t case-aac-gen1-language-parity` 制备和按原件执行 213.9882307s / 27.0504061s，均 exit 0。发现 3.9344477s、执行 18.6370067s。29/29 唯一 PASS，28 个 gen1、1 个 ac-native。报告中 2727 未选和 348 SKIP 不计通过。Case 驱动内部另有并发子进程，未把外层两路视为子进程上限。results SHA-256 `9ac0594df4baba3bc678db8e15e440a16f6775c37b0cbeb52c18c7c0cd0e6bb4`。离线初核展示误取摘要不含的 detail 字段，改读 case 和 check，复核两个清单、四组逐项终态、Gen1 实际行与身份，0.0171444s。
+
+#### r03 · CT、Bridge 与语义补充
+
+- 测试构建显式使用 --locked --offline，运行单线程。1055 与 1048 两对 CT 例通过。同版 `cargo test -p ace-aac-syntax-conformance --features aac-ct-bootstrap --test semantic_conformance --no-run` 341.6259121s。首次按 aac1048_ct_ 和 aac1055_ct_ 列表 0.5668501s，额外匹配 read_set_projection_is_static_and_names_constants，筛选守卫暂停执行。该静态检查已在下列语义组通过。以同一 libtest 二进制 semantic_conformance-dc85989107a53652 单列 r02 的四个全名，--exact 发现 0.0108253s，执行 2.9217298s，4/4，另 83 未选。
+- `cargo test -p ace-aac-bridge --test hosted` 的 gen0_native_auto_client_ 两例，准备 1.9131752s、发现 0.5806732s、执行 3.4560291s，2/2，16 未选。标量请求 943 字节、F0 2134 字节，1.4258123s / 1.4700417s。原处置与授权断言通过。D-1400-03 同版回验完成。
+- `cargo nextest` 选择 ace-aac-syntax-conformance 开启 aac-foreign-semantics，.config/nextest-full.toml，--test-threads=1 --no-fail-fast --success-output immediate。list 含构建 4.362106s，run 179.0575549s（内层 177.823s，exit 100）。逐键 187/193，0 skipped。semantic_conformance 83/83，aac1050_bridge 1/2，aac1050_mir 102/103，semantic_foreign 1/5。失败分别为文本请求缺能力、借用文本被拒的诊断码不符和四个合法声明进入 HIR 后仍要求旧类型报告。均未走 DLL 装载，详见 [D-1400-06、07](KNOWN-DEBT-AND-RISKS.md)。sem-run.err SHA-256 `57ea0636196e565bf8a9dad8b59569a898cd1fae1c875aa541104cf045d82c1a`。
+- 另用 AAC1046_CASE=parse、A2X_RT_BUDGET=536870912、原 1046 驱动核 D-1400-05。输入依次为组合、仅条件导入、仅 pub spec fn x() int、pub spec X {}、普通函数。aac 模式 0.2621582 / 0.1838945 / 0.1325222 / 0.1304237 / 0.1406234s，组合与单独 spec fn 分别在 84..100 和 3..19 报 malformed spec-item。packages-ct 为 0.1076387 / 0.092216 / 0.0322555 / 0.0297885 / 0.0396381s，仅命名 spec 报 trailing unparsed tokens。只作定位，不取代原例。
+
+#### r03 · Win64 与 DLL 交接
+
+按 T-02 联合构建，153.0589089s，先列后跑，以下均 exit 0。内部无跳过。探针临时源码只保留于本案材料。
+
+| 同 r01 入口 | 通过 / 实跑 / 未选 | 发现 / 执行（秒） |
+|---|---|---|
+| coff 加 audit1027_utf_02 SDK | 2 / 2 / 50 | 0.1459667 / 2.3696117 |
+| pe | 17 / 17 / 273 | 0.1359883 / 6.1311745 |
+| ffi | 3 / 3 / 141 | 0.0834449 / 0.0159993 |
+| abi | 4 / 4 / 335 | 0.1521726 / 1.8754395 |
+| av1125 含 1402 两例 | 10 / 10 / 2332 | 0.1749961 / 0.116122 |
+
+合计 36/36，发现 0.6925686s，运行 10.508347s，按 r01 方法键集摘要 `2a23f15b05bcac5dc81c5c67807a14811958619cc7541a7c34528d4f2d28962f`。这 10 项属于本版单验，不与 1402 的 AV 组叠加。r03 的 times.txt 计时合计 2124.9089946s，含首红和重新选取 CT，未含额外诊断及空闲重放。整批脚本末尾因 AAC 固定组、CT 选择和补充语义失败 exit 1，CT 后续精确重验已单列。
+
+win64-v3 以 T-02 的 rustc 入口重建 1.0007748s、运行 1.3088511s。旧与显式 x86_64-pc-windows-msvc 均为 WindowsFastcall、win64。SDK、PE 导入审计、保旧恢复与双流同 r01。冷建、重开、改动、恢复依次 42/42/43/42，两轮命中，A 原件 ID 恢复。另将实测 PE 放入 COFF 槽，或保留 8664、把首节重定位表指针设到对象末尾且记录数为 1。重算外层后独立存储重开，分别以 MZ/PE 格式错误和重定位表越界拒绝，原件仍可读，0.0209101s / 0.0225162s。probe.log SHA-256 `8ad938075dd296117def1fce53bcf644d5d236339a30db5758889a8cfbbdfa87`。
+
+用 r03 的 gen1-worker 与 mn-worker case-run 发送相同 C 程序 `c_strlen("hello")`，显式声明合法能力。每条路径保持正确的 .lib 和描述符及 PATH 同名件，分别只缺库、注入错误字节、恢复原件。Gen1 以 gen1.foreign 下的 foreign.prepared、foreign.artifact 拒绝，恢复真 PE 返回 5，各耗时 0.038959 / 0.0277876 / 0.3864053s。MN 前两次 exit 1，直接报上述对应码，恢复 exit 0、链接和运行各一次，程序返回 5，0.1285368 / 0.0070869 / 1.4931172s。6/6，合计 2.1411044s。按相对路径排序拼接六个 response.json 原字节摘要 `3221096706a97460b5f5b62bfc8fe5a27c6e8c4196faa8e74b2f76c80a116979`。独立复核恢复映像与原件同源。
+
+**T-04 本地样本通过，4/8。** D-1400-01、02 由 [1402](archive/1402-av-prepared-c-dll-lifetime.md) 合入 bf6b2fee0b，非文档内容与 022a363820 一致。未给 1398 后续实际交付、S4b/c 或完整里程碑签收。T-05 保留 AAC 失败。合入后的 1390 具名检查通过，完整组在冻结后补差。
 
 ## 10. 待澄清事项
 
