@@ -382,10 +382,17 @@ pub fn rename(src: &str, dst: &str) -> bool {
     std::fs::rename(src, dst).is_ok()
 }
 
-/// Recursively copy a file or directory; returns `true` on success.
+/// Recursively copy a file or directory (refusing symlinks at any level); returns `true` on success.
 pub fn copy_recursive(src: &str, dst: &str) -> bool {
     fn rec(src: &Path, dst: &Path) -> std::io::Result<()> {
-        if src.is_dir() {
+        let meta = std::fs::symlink_metadata(src)?;
+        if meta.file_type().is_symlink() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "refusing to copy symlink recursively",
+            ));
+        }
+        if meta.is_dir() {
             std::fs::create_dir_all(dst)?;
             for e in std::fs::read_dir(src)? {
                 let e = e?;
@@ -585,7 +592,17 @@ mod plan1413_fs_tests {
             let link_path = root.join("ext_link");
             std::os::unix::fs::symlink(&external_dir, &link_path).unwrap();
             assert!(!remove_dir_all(link_path.to_str().unwrap()));
+            let top_dir_dst = root.join("top_dir_sym_dst");
+            assert!(!copy_recursive(link_path.to_str().unwrap(), top_dir_dst.to_str().unwrap()));
+            assert!(!exists(top_dir_dst.to_str().unwrap()));
             assert_eq!(std::fs::read_to_string(&ext_file).unwrap(), "do-not-delete");
+
+            let file_link = root.join("ext_file_link");
+            std::os::unix::fs::symlink(&ext_file, &file_link).unwrap();
+            let top_file_dst = root.join("top_file_sym_dst");
+            assert!(!copy_recursive(file_link.to_str().unwrap(), top_file_dst.to_str().unwrap()));
+            assert!(!exists(top_file_dst.to_str().unwrap()));
+            std::fs::remove_file(&file_link).ok();
 
             let bad_src = root.join("with_link");
             std::fs::create_dir_all(&bad_src).unwrap();
