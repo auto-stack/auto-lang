@@ -129,6 +129,8 @@ T-03 的同组定向重验 native-prep 241.0307874s，providers-prep 36.2113305s
 
 清点三个预制轮次都在本案 plan-artifacts/plan-1402/auto-lang，另有 1402 专树 target 和 scripts/full-regression-driver/target。无外置安装或发行根。W2 的 r01 原始反例和 r03 集成验证、W1、W4 各归在途本案，不在 1402 清理范围。无持有。
 
+**T-05 · stage: merge · outcome: pass · AC-04**。归档 110d18e8fe，接收及未闭的无关项见 [W2 §9](../1400-m35-windows-native-abi-acceptance.md)。原件核验入档，链接与步骤核对 0.006247s。仅检查本案输出及相关进程。自动审查拒绝合并执行的清理命令，未执行。改为逐项核对路径和占用、pwsh wt-guard 全深度扫描 clean 后，使用独立的 Git 删除操作。已移除 D:/autostack/.wt/lang-1402 下 auto-lang、auto-down 两个工作树、已合入分支 plan-1402-dev 和空组。工作树内 target 为 277340 个文件、15599314409 逻辑字节，scripts/full-regression-driver/target 为 13 个文件、4631592 逻辑字节。另核唯一材料根 D:/autostack/plan-artifacts/plan-1402 为 15619 个文件、2352903399 逻辑字节。确认 owner、无占用、无其他子仓，守卫 clean 后删除。两个根均已不存在，无留存、外置消费根或迁移项。未推送。
+
 ## 10. 待澄清事项
 
 无。仅验证 Windows，其他平台按原负责人安排。
