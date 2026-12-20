@@ -503,6 +503,7 @@ pub mod json {
         serde_json::to_string(val).unwrap_or_default()
     }
 
+    pub use ::a2r_std::json::{get_at_frag_str, get_frag_str, keys_str, stringify, type_of_str};
     pub fn keys(val: &Value) -> Vec<String> {
         match val {
             Value::Object(map) => map.keys().cloned().collect(),
@@ -662,6 +663,8 @@ pub mod env {
     pub fn args() -> String {
         std::env::args().skip(1).collect::<Vec<_>>().join(" ")
     }
+
+    pub use ::a2r_std::env::local_data_dir;
 }
 
 // =============================================================================
@@ -735,7 +738,10 @@ pub mod fs {
         ::a2r_std::fs::copy(src.as_ref(), dst.as_ref()) as i64
     }
 
-    pub use ::a2r_std::fs::{copy_int, read_int_bytes, size, write_int_bytes};
+    pub use ::a2r_std::fs::{
+        canonical, copy_int, copy_recursive, join, metadata, mtime, parent, read_dir,
+        read_int_bytes, remove_dir, remove_dir_all, rename, size, write_int_bytes,
+    };
 
     pub fn read_bytes(path: impl AsRef<str>) -> Vec<u8> {
         std::fs::read(path.as_ref()).unwrap_or_default()
@@ -769,28 +775,6 @@ pub mod fs {
         }
     }
 
-    /// PLAN-714 r3 R3-T1: fs.copy_recursive（VM 内建 2862 同语义——静默
-    /// bool：目录递归复制、文件单发 std::fs::copy；任一步失败即 false）。
-    pub fn copy_recursive(src: impl AsRef<str>, dst: impl AsRef<str>) -> bool {
-        fn rec(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
-            if src.is_dir() {
-                std::fs::create_dir_all(dst)?;
-                for e in std::fs::read_dir(src)? {
-                    let e = e?;
-                    rec(&e.path(), &dst.join(e.file_name()))?;
-                }
-                Ok(())
-            } else {
-                std::fs::copy(src, dst).map(|_| ())
-            }
-        }
-        rec(
-            std::path::Path::new(src.as_ref()),
-            std::path::Path::new(dst.as_ref()),
-        )
-        .is_ok()
-    }
-
     /// PLAN-714 r3 R3-T1: File.read_bytes 的 list 形（VM read_bytes→int
     /// list 同源——a2r 轨裸 `list` 动态型=Vec<Value>，元素=Int 值）。
     pub fn read_bytes_list(path: impl AsRef<str>) -> Vec<serde_json::Value> {
@@ -799,12 +783,6 @@ pub mod fs {
             .into_iter()
             .map(|b| serde_json::Value::from(b as i64))
             .collect()
-    }
-
-    /// PLAN-714 r3 R3-T1: fs.remove_dir（VM File.remove_dir 同语义——
-    /// 单层 remove_dir，非 _all）。
-    pub fn remove_dir(path: impl AsRef<str>) -> bool {
-        std::fs::remove_dir(path.as_ref()).is_ok()
     }
 
     /// Keep the concrete list signature: it also constrains untyped empty
@@ -948,6 +926,14 @@ pub mod http {
             ClientError::Transport(m) => m.clone(),
             other => format!("{other}"),
         }
+    }
+
+    pub use ::a2r_std::http::{delete, get, post_json_reply, put, Response};
+
+    /// Two-argument synchronous POST returning a full `Response`.
+    /// Kept separate from 3-arg `async fn post` and 3-arg `fn post_sync`.
+    pub fn post_response(url: &str, body: &str) -> Response {
+        ::a2r_std::http::post(url, body)
     }
 
     /// Send a JSON POST from a synchronous source-level API handler.

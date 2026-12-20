@@ -154,6 +154,53 @@ pub fn get_str(val: &Value, key: &str) -> String {
         .to_string()
 }
 
+/// JSON type name for a raw JSON text fragment (`"null"|"bool"|"number"|"string"|"array"|"object"`,
+/// or `""` on invalid JSON).
+pub fn type_of_str(s: &str) -> String {
+    match serde_json::from_str::<Value>(s) {
+        Ok(val) => value_type(&val),
+        Err(_) => String::new(),
+    }
+}
+
+/// Serialized JSON fragment for `obj[key]` from raw JSON text, or `""` if missing/invalid.
+pub fn get_frag_str(s: &str, key: &str) -> String {
+    let Ok(val) = serde_json::from_str::<Value>(s) else {
+        return String::new();
+    };
+    match val.get(key) {
+        Some(child) => serde_json::to_string(child).unwrap_or_default(),
+        None => String::new(),
+    }
+}
+
+/// Serialized JSON fragment for `arr[idx]` from raw JSON text, or `""` if missing/invalid.
+pub fn get_at_frag_str(s: &str, idx: i64) -> String {
+    if idx < 0 {
+        return String::new();
+    }
+    let Ok(val) = serde_json::from_str::<Value>(s) else {
+        return String::new();
+    };
+    match val.get(idx as usize) {
+        Some(child) => serde_json::to_string(child).unwrap_or_default(),
+        None => String::new(),
+    }
+}
+
+/// Object keys from raw JSON text, or empty Vec if invalid/non-object.
+pub fn keys_str(s: &str) -> Vec<String> {
+    let Ok(val) = serde_json::from_str::<Value>(s) else {
+        return Vec::new();
+    };
+    keys(&val)
+}
+
+/// Alias of `encode` for `json.stringify(...)`.
+pub fn stringify<T: serde::Serialize>(value: &T) -> String {
+    encode(value)
+}
+
 // ═══════════════════════════════════════════════════════════
 // Utility
 // ═══════════════════════════════════════════════════════════

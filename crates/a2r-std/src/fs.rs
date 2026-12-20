@@ -312,6 +312,115 @@ pub fn is_dir(path: &str) -> bool {
     Path::new(path).is_dir()
 }
 
+/// Resolve canonical absolute path, returning empty string on error.
+/// Mirrors `av_backend::host::canonical_file_path`.
+pub fn canonical(path: &str) -> String {
+    let Ok(resolved) = Path::new(path).canonicalize() else {
+        return String::new();
+    };
+    let text = resolved.to_string_lossy();
+    #[cfg(windows)]
+    {
+        if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
+            return format!(r"\\{unc}");
+        }
+        if let Some(dos) = text.strip_prefix(r"\\?\") {
+            if dos.as_bytes().get(1) == Some(&b':') {
+                return dos.to_owned();
+            }
+        }
+    }
+    text.into_owned()
+}
+
+/// Parent directory path, or empty string if none.
+pub fn parent(path: &str) -> String {
+    Path::new(path)
+        .parent()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// Join two path segments using OS path rules.
+pub fn join(base: &str, child: &str) -> String {
+    Path::new(base).join(child).to_string_lossy().into_owned()
+}
+
+/// Direct child entry names (including dotfiles, sorted) as a JSON array string.
+/// Returns `"[]"` for an empty directory and `""` on error.
+pub fn read_dir(path: &str) -> String {
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return String::new();
+    };
+    let mut names: Vec<String> = entries
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    serde_json::to_string(&names).unwrap_or_default()
+}
+
+/// File size in bytes as `i64` (0 on error), matching `av_backend::host` `fs.metadata` contract.
+pub fn metadata(path: &str) -> i64 {
+    std::fs::metadata(path)
+        .map(|m| m.len() as i64)
+        .unwrap_or(0)
+}
+
+/// Modification timestamp in Unix epoch seconds (`0` on error or pre-epoch).
+pub fn mtime(path: &str) -> i64 {
+    std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs().min(i64::MAX as u64) as i64)
+        .unwrap_or(0)
+}
+
+/// Rename/move a file or directory; returns `true` on success.
+pub fn rename(src: &str, dst: &str) -> bool {
+    std::fs::rename(src, dst).is_ok()
+}
+
+/// Recursively copy a file or directory; returns `true` on success.
+pub fn copy_recursive(src: &str, dst: &str) -> bool {
+    fn rec(src: &Path, dst: &Path) -> std::io::Result<()> {
+        if src.is_dir() {
+            std::fs::create_dir_all(dst)?;
+            for e in std::fs::read_dir(src)? {
+                let e = e?;
+                let file_type = e.file_type()?;
+                if file_type.is_symlink() {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        "refusing to copy symlink recursively",
+                    ));
+                }
+                rec(&e.path(), &dst.join(e.file_name()))?;
+            }
+            Ok(())
+        } else {
+            std::fs::copy(src, dst).map(|_| ())
+        }
+    }
+    rec(Path::new(src), Path::new(dst)).is_ok()
+}
+
+/// Remove an empty directory; returns `true` on success.
+pub fn remove_dir(path: &str) -> bool {
+    std::fs::remove_dir(path).is_ok()
+}
+
+/// Recursively remove a directory (refusing if the target itself is a symlink).
+pub fn remove_dir_all(path: &str) -> bool {
+    let target = Path::new(path);
+    match std::fs::symlink_metadata(target) {
+        Ok(meta) if meta.file_type().is_symlink() => false,
+        Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(target).is_ok(),
+        _ => false,
+    }
+}
+
 pub fn append_text(path: &str, content: &str) -> i32 {
     match std::fs::OpenOptions::new()
         .create(true)
@@ -393,5 +502,107 @@ mod read_text_range_687_tests {
         let v: serde_json::Value = serde_json::from_str(&second).unwrap();
         assert_eq!(v["total"], serde_json::json!(-1));
         std::fs::remove_file(&p).ok();
+    }
+}
+
+#[cfg(test)]
+mod plan1413_fs_tests {
+    use super::*;
+
+    fn unique_temp_dir(label: &str) -> std::path::PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("plan1413_{label}_{}_{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn v02_read_dir_dotfiles_unicode_case_and_missing_distinction() {
+        let root = unique_temp_dir("readdir");
+        let empty = root.join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        assert_eq!(read_dir(empty.to_str().unwrap()), "[]");
+        assert_eq!(read_dir(root.join("missing").to_str().unwrap()), "");
+
+        let entries_dir = root.join("items");
+        std::fs::create_dir_all(&entries_dir).unwrap();
+        std::fs::write(entries_dir.join(".hidden"), "h").unwrap();
+        std::fs::write(entries_dir.join("中文 文件.txt"), "hello world").unwrap();
+        std::fs::write(entries_dir.join("Case.txt"), "upper").unwrap();
+        std::fs::write(entries_dir.join("case.txt"), "lower").unwrap();
+
+        let raw = read_dir(entries_dir.to_str().unwrap());
+        let parsed: Vec<String> = serde_json::from_str(&raw).unwrap();
+        assert!(parsed.contains(&".hidden".to_string()), "{parsed:?}");
+        assert!(parsed.contains(&"中文 文件.txt".to_string()), "{parsed:?}");
+        assert!(parsed.contains(&"Case.txt".to_string()), "{parsed:?}");
+        assert!(parsed.contains(&"case.txt".to_string()), "{parsed:?}");
+
+        let joined = join(entries_dir.to_str().unwrap(), "中文 文件.txt");
+        assert_eq!(metadata(&joined), 11);
+        assert!(mtime(&joined) > 0);
+        assert_eq!(parent(&joined), entries_dir.to_str().unwrap());
+        assert!(!canonical(&joined).is_empty());
+        assert!(canonical(root.join("missing").to_str().unwrap()).is_empty());
+
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn v02_lifecycle_rename_copy_remove_and_symlink_guards() {
+        let root = unique_temp_dir("lifecycle");
+        let src_dir = root.join("src");
+        let dst_dir = root.join("dst");
+        let external_dir = root.join("external_target");
+        std::fs::create_dir_all(&src_dir).unwrap();
+        std::fs::create_dir_all(&external_dir).unwrap();
+        let ext_file = external_dir.join("keep.txt");
+        std::fs::write(&ext_file, "do-not-delete").unwrap();
+
+        let f1 = src_dir.join("a.txt");
+        assert!(write(f1.to_str().unwrap(), &"x".repeat(9000)));
+        let head = read_text_range(f1.to_str().unwrap(), 0, 8192);
+        let v: serde_json::Value = serde_json::from_str(&head).unwrap();
+        assert_eq!(v["text"].as_str().unwrap().len(), 8192);
+        assert_eq!(v["total"].as_i64().unwrap(), 9000);
+
+        let f2 = src_dir.join("b.txt");
+        assert!(rename(f1.to_str().unwrap(), f2.to_str().unwrap()));
+        assert!(!exists(f1.to_str().unwrap()));
+        assert!(exists(f2.to_str().unwrap()));
+
+        assert!(copy_recursive(src_dir.to_str().unwrap(), dst_dir.to_str().unwrap()));
+        assert!(exists(dst_dir.join("b.txt").to_str().unwrap()));
+        // Non-empty directory must not be removed by single-layer remove_dir.
+        assert!(!remove_dir(dst_dir.to_str().unwrap()));
+        assert!(exists(dst_dir.to_str().unwrap()));
+
+        #[cfg(unix)]
+        {
+            let link_path = root.join("ext_link");
+            std::os::unix::fs::symlink(&external_dir, &link_path).unwrap();
+            assert!(!remove_dir_all(link_path.to_str().unwrap()));
+            assert_eq!(std::fs::read_to_string(&ext_file).unwrap(), "do-not-delete");
+
+            let bad_src = root.join("with_link");
+            std::fs::create_dir_all(&bad_src).unwrap();
+            std::os::unix::fs::symlink(&ext_file, bad_src.join("sym.txt")).unwrap();
+            assert!(!copy_recursive(
+                bad_src.to_str().unwrap(),
+                root.join("bad_dst").to_str().unwrap()
+            ));
+            std::fs::remove_file(&link_path).ok();
+        }
+
+        assert!(remove_dir_all(dst_dir.to_str().unwrap()));
+        assert!(!exists(dst_dir.to_str().unwrap()));
+        assert_eq!(delete(f2.to_str().unwrap()), 0);
+        assert!(remove_dir(src_dir.to_str().unwrap()));
+        assert_eq!(std::fs::read_to_string(&ext_file).unwrap(), "do-not-delete");
+
+        std::fs::remove_dir_all(&root).ok();
     }
 }

@@ -2543,7 +2543,7 @@ impl WebEmitter {
             ExprKind::Var(id) => self.visible_global(&id.name, ctx).cloned(),
             _ => None,
         };
-        if method == "str" && args.is_empty() && r_ty.is_copy() && r_ty != RType::Unit {
+        if matches!(method, "str" | "to_str") && args.is_empty() && r_ty.is_copy() && r_ty != RType::Unit {
             let value = self.emit_expr(recv, ctx, None)?;
             return Ok(format!("({value}).to_string()"));
         }
@@ -2614,9 +2614,14 @@ impl WebEmitter {
                 && !self.imported_items.contains(mod_raw)
             {
                 let adapted = match (method, args) {
-                    ("delete" | "exists", [path]) => Some(format!(
+                    ("delete" | "exists" | "is_dir" | "create_dir" | "read_text" | "size", [path]) => Some(format!(
                         "a2r_std::fs::{method}({})",
                         self.emit_expr_as_arg(arg_expr(path), ctx, Some(&RType::StrView))?,
+                    )),
+                    ("write_text", [path, content]) => Some(format!(
+                        "a2r_std::fs::write_text({}, {})",
+                        self.emit_expr_as_arg(arg_expr(path), ctx, Some(&RType::StrView))?,
+                        self.emit_expr_as_arg(arg_expr(content), ctx, Some(&RType::StrView))?,
                     )),
                     ("read_text_range", [path, offset, limit]) => Some(format!(
                         "a2r_std::fs::read_text_range({}, ({}).try_into().unwrap_or(usize::MAX), ({}).try_into().unwrap_or(usize::MAX))",
@@ -2666,11 +2671,35 @@ impl WebEmitter {
                         _ => {}
                     }
                 }
+                if std_mod == "http" && method == "post" && args.len() == 2 {
+                    let url = self.emit_expr_as_arg(arg_expr(&args[0]), ctx, Some(&RType::StrView))?;
+                    let body = self.emit_expr_as_arg(arg_expr(&args[1]), ctx, Some(&RType::StrView))?;
+                    let call = format!("a2r_std::http::post_response({url}, {body})");
+                    self.record_stdlib_call("http", "post", call.clone());
+                    return Ok(call);
+                }
                 if std_mod == "json" && method == "as_bool" {
                     let [value] = args else {
                         return Err("json.as_bool expects one argument".to_string());
                     };
                     return self.emit_json_as_bool(arg_expr(value), ctx, expected);
+                }
+                if std_mod == "json" && method == "has_key" {
+                    let [value, key] = args else {
+                        return Err("json.has_key expects two arguments".to_string());
+                    };
+                    let val_s = self.emit_expr(arg_expr(value), ctx, None)?;
+                    let key_s = self.emit_expr_as_arg(arg_expr(key), ctx, Some(&RType::StrView))?;
+                    let projected = format!(
+                        "if a2r_std::json::has_key(&({val_s}), {key_s}) {{ 1_i64 }} else {{ 0_i64 }}"
+                    );
+                    self.record_stdlib_call("json", "JsonValue.has_key", projected.clone());
+                    let expr = if expected == Some(&RType::Bool) {
+                        format!("(({projected}) != 0)")
+                    } else {
+                        format!("({projected})")
+                    };
+                    return Ok(expr);
                 }
                 if std_mod == "json" && method == "parse" && args.len() == 1 {
                     let input = self.emit_expr_as_arg(arg_expr(&args[0]), ctx, Some(&RType::StrView))?;
@@ -2678,10 +2707,52 @@ impl WebEmitter {
                     self.record_stdlib_call("json", "parse", call.clone());
                     return Ok(call);
                 }
+                if std_mod == "json" && method == "type_of" && args.len() == 1 {
+                    let input = self.emit_expr_as_arg(arg_expr(&args[0]), ctx, Some(&RType::StrView))?;
+                    return Ok(format!("a2r_std::json::type_of_str({input})"));
+                }
+                if std_mod == "json" && method == "stringify" && args.len() == 1 {
+                    let input = self.emit_expr(arg_expr(&args[0]), ctx, None)?;
+                    return Ok(format!("a2r_std::json::stringify(&({input}))"));
+                }
                 if std_mod == "json"
-                    && matches!(method, "encode" | "get" | "get_at" | "as_string" | "as_int" | "len")
+                    && matches!(method, "encode" | "get" | "get_at" | "as_string" | "as_int" | "len" | "keys")
                 {
-                    return self.emit_json_value_call(method, args, ctx);
+                    let first_is_str = args
+                        .first()
+                        .map(|a| {
+                            matches!(
+                                self.guess_expr_type(arg_expr(a), &ctx.locals),
+                                RType::StringOwned | RType::StrView
+                            )
+                        })
+                        .unwrap_or(false);
+                    if first_is_str {
+                        match (method, args) {
+                            ("get", [s, k]) => {
+                                let s = self.emit_expr_as_arg(arg_expr(s), ctx, Some(&RType::StrView))?;
+                                let k = self.emit_expr_as_arg(arg_expr(k), ctx, Some(&RType::StrView))?;
+                                return Ok(format!("a2r_std::json::get_frag_str({s}, {k})"));
+                            }
+                            ("get_at", [s, idx]) => {
+                                let s = self.emit_expr_as_arg(arg_expr(s), ctx, Some(&RType::StrView))?;
+                                let idx = self.emit_expr(arg_expr(idx), ctx, None)?;
+                                return Ok(format!("a2r_std::json::get_at_frag_str({s}, ({idx}) as i64)"));
+                            }
+                            ("len", [s]) => {
+                                let s = self.emit_expr_as_arg(arg_expr(s), ctx, Some(&RType::StrView))?;
+                                return Ok(format!("(a2r_std::json::len_str({s}) as i64)"));
+                            }
+                            ("keys", [s]) => {
+                                let s = self.emit_expr_as_arg(arg_expr(s), ctx, Some(&RType::StrView))?;
+                                return Ok(format!("a2r_std::json::keys_str({s})"));
+                            }
+                            _ => {}
+                        }
+                    }
+                    if method != "keys" {
+                        return self.emit_json_value_call(method, args, ctx);
+                    }
                 }
                 let mut arg_strs = Vec::with_capacity(args.len());
                 if std_mod == "json" && matches!(method, "len" | "as_int" | "encode") && args.len() == 1 {
@@ -3029,19 +3100,54 @@ impl WebEmitter {
                             if !locals.contains_key("json") && !self.globals.contains_key("json") =>
                         {
                             match method {
-                                "get" | "get_at" => return RType::JsonValue,
-                                "as_bool" | "as_int" | "len" => return RType::I64,
-                                "as_string" | "encode" => return RType::StringOwned,
+                                "get" | "get_at" => {
+                                    let first_is_str = args
+                                        .first()
+                                        .map(|a| {
+                                            matches!(
+                                                self.guess_expr_type(arg_expr(a), locals),
+                                                RType::StringOwned | RType::StrView
+                                            )
+                                        })
+                                        .unwrap_or(false);
+                                    return if first_is_str {
+                                        RType::StringOwned
+                                    } else {
+                                        RType::JsonValue
+                                    };
+                                }
+                                "keys" => return RType::List(Box::new(RType::StringOwned)),
+                                "has_key" | "as_bool" | "as_int" | "len" => return RType::I64,
+                                "as_string" | "encode" | "stringify" | "type_of" => {
+                                    return RType::StringOwned
+                                }
                                 _ => {}
                             }
                         }
                         ("sqlite", "open") => return RType::SqliteDb,
-                        ("fs", "delete") => return RType::I64,
-                        ("time", "now_sec" | "now_ms") => return RType::I64,
-                        ("Env" | "env", "get" | "get_or") | ("rand", "secure_hex") => {
+                        ("fs", "delete" | "create_dir" | "metadata" | "mtime" | "size" | "write_text")
+                        | ("File" | "file", "delete" | "create_dir" | "size" | "write_text") => {
+                            return RType::I64
+                        }
+                        ("fs", "is_dir" | "exists" | "write" | "rename" | "copy_recursive" | "remove_dir" | "remove_dir_all")
+                        | ("File" | "file", "is_dir" | "exists") => return RType::Bool,
+                        ("fs", "read_dir" | "canonical" | "parent" | "join" | "read_text" | "read_text_range")
+                        | ("File" | "file", "read_text" | "read_text_range") => {
                             return RType::StringOwned
                         }
-                        ("http", "upload_metadata" | "post_bearer") => return RType::StringOwned,
+                        ("time", "now_sec" | "now_ms") => return RType::I64,
+                        ("Env" | "env", "get" | "get_or" | "local_data_dir")
+                        | ("rand", "secure_hex")
+                        | ("str", "uuid") => return RType::StringOwned,
+                        ("http", "upload_metadata" | "post_bearer" | "post_json") => {
+                            return RType::StringOwned
+                        }
+                        ("http", "get" | "put" | "delete" | "post_json_reply") => {
+                            return RType::User("Response".to_string())
+                        }
+                        ("http", "post") if args.len() == 2 => {
+                            return RType::User("Response".to_string())
+                        }
                         _ => {}
                     }
                 }
@@ -3062,7 +3168,11 @@ impl WebEmitter {
                         RType::List(elem) => *elem,
                         _ => RType::Unknown,
                     },
-                    "str" if self.guess_expr_type(recv, locals).is_copy() => RType::StringOwned,
+                    "str" | "to_str" if self.guess_expr_type(recv, locals).is_copy() => {
+                        RType::StringOwned
+                    }
+                    "status" if self.guess_expr_type(recv, locals) == RType::User("Response".to_string()) => RType::I64,
+                    "body" if self.guess_expr_type(recv, locals) == RType::User("Response".to_string()) => RType::StringOwned,
                     "split" => RType::List(Box::new(RType::StringOwned)),
                     "contains" | "starts_with" | "ends_with" => RType::Bool,
                     "clone" => self.guess_expr_type(recv, locals),

@@ -191,6 +191,20 @@ pub fn delete(url: &str) -> Response {
     verb_response(client::execute_blocking(verb_request("DELETE", url, None)))
 }
 
+/// Perform a synchronous JSON POST returning a full `Response` (status=0 on transport error).
+pub fn post_json_reply(url: &str, body: &str) -> Response {
+    let mut req = verb_request("POST", url, Some(body));
+    req.headers
+        .push(("Content-Type".into(), "application/json".into()));
+    req.timeout_ms = Some(5_000);
+    verb_response(client::execute_blocking(req))
+}
+
+/// Perform a synchronous JSON POST returning the response body string (empty on transport error).
+pub fn post_json(url: &str, body: &str) -> String {
+    post_json_reply(url, body).body()
+}
+
 /// Async GET（内核 async 面；async 上下文的正确入口）。
 pub async fn get_async(url: &str) -> Response {
     verb_response(client::execute(verb_request("GET", url, None)).await)
@@ -619,6 +633,16 @@ impl Response {
     /// The response body as bytes. Mirrors `Response.body_bytes(self) -> []byte`.
     pub fn body_bytes(&self) -> Vec<u8> {
         self.body.clone()
+    }
+
+    /// The HTTP status code as `i64` (Auto `int` alias).
+    pub fn status(&self) -> i64 {
+        self.status as i64
+    }
+
+    /// The response body decoded lossily as UTF-8 text.
+    pub fn body(&self) -> String {
+        String::from_utf8_lossy(&self.body).into_owned()
     }
 
     /// Look up a response header. Mirrors `Response.header_get(self, key)`.

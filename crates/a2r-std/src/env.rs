@@ -25,3 +25,68 @@ pub fn set(key: &str, value: &str) {
 pub fn remove(key: &str) {
     unsafe { std::env::remove_var(key) }
 }
+
+/// Platform local user data directory (`XDG_DATA_HOME` or `$HOME/.local/share` on Unix;
+/// `LOCALAPPDATA` or `APPDATA` on Windows). Returns empty string if unavailable.
+pub fn local_data_dir() -> String {
+    #[cfg(windows)]
+    {
+        if let Ok(v) = std::env::var("LOCALAPPDATA") {
+            if !v.is_empty() {
+                return v;
+            }
+        }
+        if let Ok(v) = std::env::var("APPDATA") {
+            if !v.is_empty() {
+                return v;
+            }
+        }
+        String::new()
+    }
+    #[cfg(not(windows))]
+    {
+        if let Ok(v) = std::env::var("XDG_DATA_HOME") {
+            if !v.is_empty() {
+                return v;
+            }
+        }
+        if let Ok(home) = std::env::var("HOME") {
+            if !home.is_empty() {
+                return format!("{home}/.local/share");
+            }
+        }
+        String::new()
+    }
+}
+
+#[cfg(test)]
+mod plan1413_env_tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    #[cfg(not(windows))]
+    #[test]
+    fn v03_local_data_dir_prefers_xdg_then_home_fallback() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        let prev_xdg = std::env::var("XDG_DATA_HOME").ok();
+        let prev_home = std::env::var("HOME").ok();
+
+        set("XDG_DATA_HOME", "/tmp/plan1413-xdg");
+        set("HOME", "/tmp/plan1413-home");
+        assert_eq!(local_data_dir(), "/tmp/plan1413-xdg");
+
+        remove("XDG_DATA_HOME");
+        assert_eq!(local_data_dir(), "/tmp/plan1413-home/.local/share");
+
+        match prev_xdg {
+            Some(v) => set("XDG_DATA_HOME", &v),
+            None => remove("XDG_DATA_HOME"),
+        }
+        match prev_home {
+            Some(v) => set("HOME", &v),
+            None => remove("HOME"),
+        }
+    }
+}
