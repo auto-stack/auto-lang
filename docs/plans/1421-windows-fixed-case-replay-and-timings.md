@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1421
-status: drafting
+status: execution_done
 feature_name: Windows 固定组 TestCase 清单重放与计时修复
 author: [Codex]
 created_at: 2026-12-20
@@ -10,15 +10,15 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case]
-current_step: 0
-total_steps: 6
+current_step: 4
+total_steps: 4
 ---
 
 # [PLAN-1421] Windows 固定组 TestCase 清单重放与计时修复
 
 ## 0. 变更摘要
 
-Windows 主办的测试工具支持案。合并处理 [D-1372-01 与 D-1385-02](KNOWN-DEBT-AND-RISKS.md)。本轮仅获准统一取号和起草，未授权实施。
+Windows 主办的测试工具支持案。合并处理 [D-1372-01 与 D-1385-02](KNOWN-DEBT-AND-RISKS.md)。起草时仅获准取号；2026-12-20 用户以“完成计划 1421”授权实施。
 
 ## 1. 目标
 
@@ -81,16 +81,34 @@ Windows 不执行 Linux、WSL 或正式性能。制备前逐名核混合用例�
 
 ## 8. 执行步骤
 
-- [ ] T-01 work · 授权后建专树，核 §4 基面、组表和平台名单，复现两处失败。V-01，AC-01、02。
-- [ ] T-02 work · 接 T-01，修复 fixed-tests.py 准备和重放，补绑定、平台及拒绝回归。V-02，AC-01。
-- [ ] T-03 work · 接 T-01，修复 fixed_cost.py 计时和归属，补混合报告回归。V-03，AC-02。
-- [ ] T-04 work · 接 T-02、03，核两组实跑和完整治理组，冻结差异。V-03、04，AC-01、02。
+- [x] T-01 work · 授权后建专树，核 §4 基面、组表和平台名单，复现两处失败。V-01，AC-01、02。[✅ 2026-12-20：专树 `D:/autostack/.wt/lang-1421/auto-lang`（`plan-1421-dev`，基面 `0f7dfb336c`，auto-down 兄弟 `48cd962`），材料根 `D:/autostack/plan-artifacts/plan-1421/auto-lang/` 已登记。两处失败在干净基面复现，见 §9 V-01。]
+- [x] T-02 work · 接 T-01，修复 fixed-tests.py 准备和重放，补绑定、平台及拒绝回归。V-02，AC-01。[✅ 2026-12-20：`77d5fa9883`。三种视图准备时绑定同一父工具，校验与重放按条目拒绝；Windows 具名排除 18 例 Linux 混合例。回归 `PreparedCaseViews` 6 例、`WindowsTargetExcludes` 2 例，基线红/修复绿。真实清单副本负控 6/6，见 §9 V-02。]
+- [x] T-03 work · 接 T-01，修复 fixed_cost.py 计时和归属，补混合报告回归。V-03，AC-02。[✅ 2026-12-20：`77d5fa9883`。`summarize` 改从 `execution_key` 取 suite，旧行可读，畸形与重复键具名报错。回归 `CheckTimingIdentity` 4 例。真实 11 组混合计时逐项复算，见 §9 V-03。]
+- [x] T-04 work · 接 T-02、03，核两组实跑和完整治理组，冻结差异。V-03、04，AC-01、02。[✅ 2026-12-20：冻结 `77d5fa9883`；`infra-fixed` 148/148、`infra-ace-cost-report` 67/67，exit 0。`ace-native` + `case-ac-language-parity` 两端在 V-05 同一轮内。见 §9 V-04。]
 - [ ] T-05 review · 接 T-04，独立复核实际提交及验证边界。AC-03。
 - [ ] T-06 merge · 接 T-05，核冻结并集与真实终态，复用同版证据，核批次是否到期。分别闭债、折叠证据、归档，按仓规守卫清理与登记。V-04、05，AC-04。
 
 ## 9. 复审记录
 
 2026-12-20 · stage: new · PLAN-1421 r1 · outcome: pass · next: 待用户批准后进入 work T-01。仅核对历史记录、源码和命令，尚未实施、验证、复审或合并。
+
+**2026-12-20 · stage: work · PLAN-1421 r1 · outcome: work 完成，交独立复审**。实施树 `D:/autostack/.wt/lang-1421/auto-lang`，分支 `plan-1421-dev`，基面 `0f7dfb336c`；实现提交 `77d5fa9883`（冻结面），债务关闭 `3b2b886a1c`（仅文档）。依赖：auto-down 兄弟 `48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9`。环境：Windows x64 MSVC、rustc 1.98.0（`88d9e12ae`）、cargo 1.98.0、cargo-nextest 0.9.138、Python 3.14.2、机器 VISUS、20 逻辑核。全部材料在 `D:/autostack/plan-artifacts/plan-1421/auto-lang/`（merge 收尾删除）。Linux、WSL 与正式性能未执行。
+
+**V-01 · 基线复现（干净 `0f7dfb336c`，`v01/`）**。`cargo t --list` 与 11 组 `--select-only` 均 exit 0（11 个条目：6 nextest、4 个 target/check 视图、965 整套 `tools=[]`）。965：`--prepare-only` exit 0、0.370 s，条目工具为空；`--run-prepared … --timings` **exit 2**、0.462 s，`PREPARATION_REQUIRED: missing or ambiguous case-parent`。`case-ac-language-parity`：准备 exit 0、229.679 s（冷构建 case-parent 70.87 s、av-providers 65.31 s、mn 87.82 s）；重放组 PASS（636 执行）后 `fixed tests: 'suite'`，**exit 2**、106.511 s。真实报告行键为 `action/adapter/case/check/detail/duration_ms/execution_key/identity/status/tier`，无 `suite`。
+
+**V-02 · 绑定与拒绝（`v02/`，冻结面真实清单 `v05/prep/prepared.json` 的副本）**。六个副本经官方 `--run-prepared` 入口：去父工具 exit 2 `TestCase entry without a bound case-parent`；换成另一父路径、删父环境各 exit 2 `unbound case-parent`；改 AV 工具摘要 exit 2 `tool artifact missing or tampered`；改配置摘要 exit 2 `fixed configuration changed since preparation`；删必需 AV 工具（单 965 条目副本）exit 1，`result.json` 记 `selected TestCase tool set was not prepared`。六项均零运行命令、零构建日志，合计 4.755 s；原清单 SHA-256 `b30f7de2256f02baefb011a62628cd60f3270f46c6956ce75ddc8b145429e65a` 前后不变，原件随后在 V-05 可重放。A2PY check、target、legacy（准备期拒绝 ACE 工具）、无 RUN 行与歧义父工具由单元回归覆盖（`PreparedCaseViews`）。首轮控制脚本只在 stdout 找原因而误判一项（`v02/copies/`，行为本身正确），修正读 `results.json` 后为 `copies-02/`。
+
+**V-03 · 计时（V-05 同一轮，`v05/run/`）**。`timings.json` 正常产出：8219 条用例观测与原始 `results.json` 逐项复算相等（缺 0、错 0），1273 个模块累计精确；`language` 套件四视图累计 2838.546 s（含重叠，非墙钟）。工具构建/预热收据均标“单独准备”，不重复计入执行。`timings.complete` 随总门为 false，未因计时转绿。`ace-native`（544）与 `case-ac-language-parity`（636）在同一对输入上带 `--timings` 通过，替代 1385 `1385-g04/verify`。
+
+**V-04 · 治理组（冻结面，`v04/`）**。`cargo t infra-fixed infra-ace-cost-report --out v04/infra` exit 0、30.161 s（驱动 29.697 s）：`infra-fixed` 148/148、`infra-ace-cost-report` 67/67，无跳过、无失败，最慢单例 1.726 s。
+
+**V-05 · 原 11 组一次重放（冻结面，`v05/`）**。`--select-only` exit 0、0.167 s。`--prepare-only --out v05/prep` exit 0、820.163 s（准备 819.769 s）：11 个条目，五个 TestCase 视图绑定同一 `case-parent`，965 条目工具 `case-parent`/`av`/`av-providers`，A2PY 保留声明的 `a2x-python-debug`。`--run-prepared … --timings --out v05/run` **exit 1**、1038.251 s（驱动 1035.360 s），`gate_passed=false`，`source_state` 与 prepared 同为 `57ac634b56d62932…`。分组：`ace-av` 2624 PASS（原忽略 1）、`ace-native` 544（原忽略 2）、`ace-a2x` 718（原忽略 15）、`ace-lowering` 12、`ace-source` 1449（原忽略 1）、`ace-adapters` 130（原忽略 6）、`case-av-language-parity` 753 执行中 **751 PASS / 2 ERROR**、`case-ac` 636、`case-a2r` 670、`case-a2py` 668（原 SKIP 2）、**965 为 15/15 PASS**；合计 8219 执行、nextest 侧 0 not_run、子校验全有效。四个语言视图报告各 3104 行，未选行为 NOT_RUN，原 SKIP 未动。**首败**：`py.slicing.1127.numpy-torch:av` 与 `py.float-args.1129.torch-lr-computed:av` 报 `infra failure`（`av.resource.execution-wall`：foreign call / console preparation exceeded wall budget，各约 8.8 s）。**隔离重放**：同份已备工具 `auto-case run --target av --case <名>` 两例均 PASS（exit 0，2040 ms / 3365 ms，11.053 s / 13.053 s），归环境时序，与本计划改动无关。按 1372 先例保留首败原轮；**2026-12-20 用户裁定不再跑 r2，以 r1 加隔离重放进入独立复审**，故 AC-04 的“父退出 0、`gate_passed=true`”一次全绿**未取得**，不以拆单、改清单或去计时替签。
+
+**平台排除（2026-11-14 裁定）**。发现清单（`list-01/`，六组 591.591 s）核得 18 例仍在 Windows 默认选择：AV 五项（`console_load_1041` 两例、`stdlib_assembly_1043` 两例、`mac_sysplat_1257` 一例）与 Native 十三项（`mn_target::plan1385_tests` 的 Linux 目标生成/准入/ISA 选择）。按当前源码无增量。nextest 0.9.138 的 `test(=…)` 只认测试路径（`package::binary::test` 形式选到 0 项，`namecheck/`），故 `WINDOWS_TARGET_EXCLUDES` 存测试路径。排除后 `ace-av` 2629→2624、`ace-native` 557→544，Windows 孪生例（`plan1385_v01_legacy_targets…`、`…windows_unit_lane…`、`…unknown_or_malformed…`、`elf03_windows_twin_real_pe`）保留；其余组未缩小，组表与生成清单未改。原忽略 25、平台排除 18、正式性能过滤与未选（NOT_RUN）分别列明，未执行为 0。
+
+**哈希**。`prepared.json` `b30f7de2256f02baefb011a62628cd60f3270f46c6956ce75ddc8b145429e65a`；`results.json` `d79393b591d0bb886d5381a3f1df21eddda9f17466a51e6e959627408de66aaf`；`timings.json` `eaa90b4ffb2163e682190062448b63dbe6d69738474a1167703711e72b79d504`；负控 `controls.json` `887ce74a4d820c7053c0a9f1c3a0b662b82b18a73c86e68c9cd6d159ef5eb8ba`。资源：后代 CPU 5032.094 s，驱动 CPU 49.344 s，Job 峰值 11.23 GB。
+
+**SD**：`docs/specs/auto-test-case/module-selection.md` 新增“TestCase 三种视图的 prepared 绑定与计时归属（PLAN-1421 SD-01）”，`frontmatter` 的 `new_spec_components` 留空待复审填写。**遗留**：AC-04 一次全绿未取得（见上）；`ace-native` 组内 13 例 Linux 腿与 AV 5 例改由驱动排除后，不再出现在结果的 `excluded` 计数中，仅可从选择表达式与发现清单核对。
 
 ## 10. 待澄清事项
 
