@@ -117,6 +117,8 @@ python -B scripts/m35_group_audit.py --out "$P/groups.json"
 
 2026-12-20 · stage: new · PLAN-1420 r1 · outcome: pass · next: 待用户确认 §1～8 并授权 work。仅完成取号和草案静态核对。未建立实施树，未构建、运行测试、签收或打标签。
 
+**2026-12-20 · 排期核对**　[顺序 独立终签 · Windows](../design/strategy/v06-m3-m35-execution.md#windows)。S5d 接 W4、S5b、S5c、D7、L1/L2 及同版证据，核三机、拒绝和回退。与 M3 的 J03 分开。 S5b 汇总计划为 OS-105。 本次仅更新分工，未新增实测或签收。
+
 ## 10. 待澄清事项
 
 执行授权由用户决定。各仓负责人在 T-01 提供候选及上次有效基点。W4、S5b 和 Linux 负责人分别交正式签收、完整产品差额及同版证据。无法证明适用性或恢复能力时，由源仓补证或提交范围裁定，相关项保持未签。

@@ -93,6 +93,8 @@ Spark AArch64 Linux、Rust、ace-a2x-rust、auto-generation-core、a2r-std、aut
 
 2026-12-20 · stage: handoff · Windows V-04 待办（按 §6 V-04 及 PLAN-1410 先例，**保留本计划在 `docs/plans/` 未归档**）：Spark `verify-r2`（`558545bdf`, `59.26s`）实测 `auto-host-runtime` 142/142、`auto-generation-core` 60/61（1 个 Windows `/STACK:268435456`）、`a2r-std` 118/119（1 个既有 `plan727_execute_queued_deadline_bounded`）、`ace-a2x` 564/663（27 `ace-a2x-ts` + 6 `tsready_976` [其中 32/33 报缺 `node`/`A2TS_NODE`，1 例 `tsready_02_worker_identity_daily_emit_and_run` 空 stderr] + 66/66 精确匹配 PLAN-1410 Windows/MSVC 清单）。批次回归核对：`1413` 非 10 的倍数，Spark 未移动批次指针。非阻塞备注见报告。
 
+**2026-12-20 · 排期核对**　[顺序 0 · Windows](../design/strategy/v06-m3-m35-execution.md#windows)。Spark 已合入，Windows 在当前组合重跑 V-04 四组，核 Node、空 stderr、超时和 MSVC 首败。结果回传后核 T-06。 重排后当前语言仓实现 37bf31b75、修复 a11764938、规范 cd0a5c614、交接 6e8e90f6f。历史证据保留原提交。UI-285 已通过编译与离窗探针，不能抵扣本案冻结组。 本次仅更新分工，未新增实测或签收。
+
 ## 10. 待澄清事项
 
 T-01 由语言仓负责人核分支、符号归属和被前置错误遮蔽的实际签名。涉及新文件权限协议、服务提供者或终端 ABI 的需求超出本案时保留具名阻断，交归属仓确认，不凭空定义语义。

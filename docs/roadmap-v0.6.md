@@ -71,13 +71,15 @@
 
 ### v0.6-M3 · Linux、Aunix 与 ACE 语言稳定化
 
+**[M3 与 M3.5 未完成计划和执行顺序](design/strategy/v06-m3-m35-execution.md)**　2026-12-20 核对。M3 还有 16 个主项，M3.5 还有 7 个主项。另列 1410、1413 两份未归档支撑案，按下一责任端列 Spark 11 份、Windows 14 份（含 Aunix 现场）。
+
 **2026-12-17 排期。** 依 [Design 78 §7](design/78-v06-aace-and-product-architecture.md#m3-aunix)，M3 在 Aunix 上采用 AV 开发、A2R 预编译发布，直接 AC 做同源对照。系统与应用无须等待 M7 自举。M8 用自举后的工具链重建，逐应用评估切换。计划数、主责仓、前置和验收条件统一维护在 [M3 六个 Wave](design/strategy/v06-m3-delivery-roadmap.md)。
 
 W1 的 [1352 语言矩阵](plans/archive/1352-m3-language-feature-matrix.md)、[1353 AAC 对账](plans/archive/1353-m3-aac-corpus-reconciliation.md)、[1338 内存安全](plans/archive/1338-ace-memory-safety-acceptance.md)及三项外仓基线和 [W2 十一项](design/strategy/v06-m3-wave2.md)均已归档。[W3 语言八案](design/strategy/v06-m3-wave3-language.md)已交付。平台与应用按 [W3 联合排期](design/strategy/v06-m3-wave3.md#acceptance)完成 Counter、Notes 各四条路径后扩面。
 
 [Wave 4、5](design/strategy/v06-m3-wave45.md) 的 1370～1378 已归档。异步、关闭、错误、回调、三端同源语料与 Windows、Aunix 实测记录交[同版联验](design/strategy/v06-m3-delivery-roadmap.md#wave-6)。B10 保留桌面直接 AC 未实测的边界。
 
-**M3 第六波**　D06 冻结后，[1418 语言候选签收](plans/1418-m3-language-candidate-acceptance.md)与发行仓、auto-os 的 J02 安装态签收可并行。两份同版结果交 [1419 跨仓联签](plans/1419-m3-joint-milestone-signoff.md)。两份语言仓计划已起草，未启动签收。参见[各仓责任与 12 项交接缺口](design/strategy/v06-m3-delivery-roadmap.md#windows-allocation)。
+**M3 第六波**　D06 冻结后，[1418 语言候选签收](plans/1418-m3-language-candidate-acceptance.md)与发行仓、auto-os 的 J02 安装态签收可并行。两份同版结果交 [1419 跨仓联签](plans/1419-m3-joint-milestone-signoff.md)。两份语言仓计划已起草，未启动签收。参见[各仓责任与 12 份新增草案](design/strategy/v06-m3-delivery-roadmap.md#windows-allocation)。
 
 <a id="array-types"></a>
 
@@ -136,7 +138,7 @@ W1 的 [1352 语言矩阵](plans/archive/1352-m3-language-feature-matrix.md)、[
 | [M3.5 过渡验收](design/strategy/v06-m35-delivery-roadmap.md#w-route) | Windows 包含 W1、W2、W3a。Aunix x64 由 W3b 汇总非图形与现场。可并行准备，按冻结版集中实跑 | 本期保留 W4 对账交 S5d，后续并入里程碑签收 |
 | S5 | 核所有 Linux 应用的实际支持、例外、工具、成本和回退结果 | S5d 接 W4 和 Linux 证据联合签收 M3.5，向 M4～M13 交付适用范围 |
 
-M3 的 50 项及选配范围独立。M3.5 的 S 25、X 5、D 8、W 5、L 2，共 **45 个交付单元**。Windows 主办 8 项，Spark 主办 36 项，语言仓牵头联签 1 项。其中 38 项归档，W1～W4（含 W3a、W3b）和 S5b 共 6 项在途，[1420 · S5d](plans/1420-m35-joint-milestone-signoff.md)已起草。[首发产品分案及 S5c、D7](design/strategy/v06-m35-delivery-roadmap.md#later)已归档，S5b 仍待汇总和后续分批验收。1397 双端制备和 OS-100 的发行输入保留。ROS2 板卡及自举认证仍按各自范围。
+M3 的 50 项及选配范围独立。M3.5 的 S 25、X 5、D 8、W 5、L 2，共 **45 个交付单元**。Windows 主办 8 项，Spark 主办 36 项，语言仓牵头联签 1 项。其中 38 项归档，W1～W4（含 W3a、W3b）和 S5b 共 6 项在途，[1420 · S5d](plans/1420-m35-joint-milestone-signoff.md)已起草。[首发产品分案及 S5c、D7](design/strategy/v06-m35-delivery-roadmap.md#later)已归档，S5b 由 [OS-105](../../auto-os/docs/plans/105-m35-spark-apps-acceptance.md) 汇总和分批验收。1397 双端制备和 OS-100 的发行输入保留。ROS2 板卡及自举认证仍按各自范围。
 
 **M4～M13 的开发与验收**　[按里程碑分派](design/strategy/v06-m4-m13-platforms.md#stage) · [跨仓草案核查](v06-plan-impact-2026-12-19.md)。Spark 原生为 ARM64。AMD64 即 x86-64，保留 Windows 和 Aunix 两组目标。通用开发优先放在 Spark，可交叉制备 Linux AMD64 候选。Windows 负责本机专属实现与回归，Aunix 实跑 Linux AMD64 候选并验收发行环境。M3 以原联合验收接收两端结论。
 

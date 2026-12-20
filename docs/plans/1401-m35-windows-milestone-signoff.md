@@ -328,6 +328,8 @@ Windows 历史实跑点 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f` 并非复核�
 
 **修复回交**　[1417](archive/1417-win64-coff-uninitialized-section-restore.md) 已核首红原件及按键和 ID 恢复，十项损坏件拒绝成立。关闭 D-1385-01 对应的 1385 V-03 和 1417 恢复两处阻断，保留 delta08 原快照。按 [W2](1400-m35-windows-native-abi-acceptance.md) 已核 1391 与 1398 的三个早验缺口，按 [W1](1399-m35-windows-language-aac-acceptance.md) 收 1386 的 21 项宿主检查及 [1410](1410-web-lib-list-terminal.md) 718/718。上述均为冻结前实测，不改变 T-03、外仓或里程碑签收状态。
 
+**2026-12-20 · 排期核对**　[顺序 1 · Windows](../design/strategy/v06-m3-m35-execution.md#windows)。W4 现在先做 T-03 冻结和差额分派，纳入最新 UI、语言和 OS。四份正式分项和 H4 收齐后才能签。 S5b 由 OS-105 交分批差额，增量 08 的 271 键保留历史分配。 本次仅更新分工，未新增实测或签收。
+
 ## 10. 待澄清事项
 
 无上次基准或变基身份残缺时由该仓负责人提供实例、差异和重建链。范围变更须由对应负责人说明批准来源。无法确认时保持未签，不能让 Spark 重新打开所有历史计划。
