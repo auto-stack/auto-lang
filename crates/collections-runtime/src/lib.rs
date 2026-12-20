@@ -40,6 +40,8 @@ mod pio_net;
 mod pio_sqlite;
 #[cfg(windows)]
 mod pio_sysx;
+#[cfg(windows)]
+mod sched;
 
 use core::ptr::{null_mut, read, write};
 #[cfg(windows)]
