@@ -386,7 +386,7 @@ Windows 历史实跑点 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f` 并非复核�
 - **真窗受阻：桌面锁屏。** 试启动 A 时窗口真实出现（PID、HWND 归属核对通过，窗口 DPI 168、系统 168、客户区 840×1190，与 UI-275 一致），但前台窗口是 `LockApp.exe`，后台启动器经输入队列附加也无法取得前台。锁屏下无法观察真实焦点，按键路径也不成立，V-03 不计。T-03 的 8 动作 A/B/A、T-04 双实例与恢复、96 DPI 轮次均**受阻**，等桌面解锁后重跑。
 - **T-05 静态核对**（auto-os `5b82222d`）：`apps.manifest` SHA-256 `9c4e0f8eb7805bc6c5863edca6b7ca0c786a873a06db06ef4b1c597ee07b8be8`，`.gitmodules` `5e8e1cb6ee754fb3dd56af07d3d8be5b3167d688dfcef19d85f7f7482e9a9a1a`。29 个入口、无重复 ID、28 个 repo 加 1 个本仓 syslog，全部 active，与 T-01 一致。`verify-app-links.py --metadata-only` 在 `5b82222d` 与主线 `bfd7054` 均以 rc=1 拒绝 auto-get 的 SSH 子模块 URL，OS102-APP-LINKS 仍未闭。
 
-材料在 `r01/delta09/w3a/`：`h2-plan275.log`、`h2-p022.log`、`ui-lock.delta.patch`、`t05-*`、`w3a_window.py`。探针组 `D:/autostack/.wt/w4probe/` 经守卫核为 clean 后已删除。`w3a/dev`（约 6.4GB）是本案的构建中间产物，登记为可删除缓存，合入时随材料区删除。`ui-278` 组内的 auto-lang 依赖已切到 `17dfb1871f`，其 UI 锁未动，故该组的 UI 命令在 auto-ui 提交锁更新前仍会以 `--locked` 拒绝。
+材料在 `r01/delta09/w3a/`，SHA-256：`h2-plan275.log` `02582cd92ae1ff06cecea50337b374b6745690c889677d3993b25813f8ba1813`，`h2-p022.log` `23e8a3b4cf38ac624b7b32e15dac957a4c70ee34f87bbafc61902207b423b444`，`ui-lock.delta.patch` `7a84dab0d16fa6781e8ec37b7dd48cf96ee54231ff04cdd7b71e1fd21ce6514d`，`w3a_window.py` `2a4e70d5a96ff2a0844878ab7aec6a0d8bffe5236d7bb16c2abc2dd4189732be`，另有 `t05-*`。探针组 `D:/autostack/.wt/w4probe/` 经守卫核为 clean 后已删除。`w3a/dev`（约 6.4GB）是本案的构建中间产物，登记为可删除缓存，合入时随材料区删除。`ui-278` 组内的 auto-lang 依赖已切到 `17dfb1871f`，其 UI 锁未动，故该组的 UI 命令在 auto-ui 提交锁更新前仍会以 `--locked` 拒绝。
 
 ### 2026-12-21 · stage: new · PLAN-1401 · revision: 4 · outcome: pass（仅分工修订） · next: work（T-03）
 
