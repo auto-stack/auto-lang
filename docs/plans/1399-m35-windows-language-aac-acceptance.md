@@ -290,6 +290,10 @@ V-05 同一项目同一存储的独立复验。另等 132.925s，`cargo test --l
 
 复用同版 `bcaa0f2661` 的 [1400 r04](1400-m35-windows-native-abi-acceptance.md) 实跑，ace-av Windows 2621/2621，含新增的 DLL 恢复与释放。共享语法 180/180、源 1449/1449、可移植 AAC 28 + 4 + 22 全过，详见 [1404 §9](archive/1404-aac-windows-grammar-and-contract-parity.md)。原忽略、跨目标和性能排除保留。W4 增量 06 的两个新增 W1 键均有本地通过证据。旧键和新键按历史来源合计 **34 有通过依据、1 失败、1 待验**。D-1399-01 继续阻止 W1 签收。
 
+#### T-05 修复复验 · 2026-12-20
+
+[1405](archive/1405-aac-baseline-identity-reconciliation.md) 实施 `3167f093cf38e256a21b810cac1ef66b67b7927f`，原路径与合同保留。11 个身份逐一核准。cargo t auto-test-cases 以 --prepare-only --debug-tools 和 --run-prepared 复验，准备 207.8431606s，运行 7.2874485s，发现 0.38855s、执行含清理 6.14947s。与 6be234d5c0 和 bcaa0f2661 的原名单相等，**43/43**，其中 aac_baseline 9/9，obligation_ledger 9/9。未选 136，无组内跳过或超时，真实子项通过。results.json SHA-256 `4344f5e874f693e79a4394a14c8b9a71be8b1be1ffe8b7776e7e0135a4351b57`。D-1399-01 原六项失败已闭，按来源共 35 项有通过依据、1 项待专机确认，正式结论仍待 W4 冻结。
+
 ## 10. 待澄清事项
 
 原提交不可用、用例变化、预制缺失或工具版本改变由 W1 先查来源。证据不足先保留待验，核清替代检查范围后再跑。不得向 Spark 要求逐案重开。

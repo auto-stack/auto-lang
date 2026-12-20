@@ -8350,8 +8350,9 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - aac1050_mir 的 aac1068_t17_fresh_text_literals_fill_owned_list_elements_in_av 先得到正确的 42，借用文本写入 List<Str> 也被拒，预期 ERROR type.unresolved，实际 ERROR source.type-mismatch 0 64..85。交 AAC 语义与 MIR 负责人核对 mismatch_list_element 分支和规范，保留借用拒绝与正例，分别重验两例及对照。
 - [1404 §9](archive/1404-aac-windows-grammar-and-contract-parity.md) 已合入 bcaa0f2661。保留缺授权拒绝，授文本能力后实得 3。新字面量列表得 42，借用精确拒绝且无 ABC。原 2/2，Bridge 2/2、MIR 103/103。
 
-## D-1399-01 — AAC 1044 合同的五个文件身份已过期（OPEN，2026-12-20 PLAN-1399）
+## D-1399-01 — AAC 1044 合同的五个文件身份已过期（CLOSED 2026-12-20 PLAN-1405）
 
 - W1 原 sha16 两键没有执行真实合同。Windows `bcaa0f2661` 在 1400 r04 补跑 cargo t auto-test-cases，37/43，失败均为 aac_baseline::tests::v01～v06。最小复现用同组 --test-name v01_complete_legal_contract_set_admits。首项在 design59 报摘要不符，未完成后续反控。obligation_ledger 9/9。见 [1399 §9](1399-m35-windows-language-aac-acceptance.md)。
 - `crates/auto-lang/test/cases/ace-m2/aac-baseline-1044/contract-profile.tsv` 的 11 个身份中，63068839be 时全部吻合。6be234d5c0 和 350d496cc1 中设计 59、AAC 路线、source/mod.rs、hir.rs、auto-source.at 已失配。原值依次 9C1280042AD15C33、F239FEA5BC83192E、E330ABDF3C36E8BA、3BDDB1926F052063、90596E57B4DD2567。实际 A85FF540C46BF13E、702CDC68452CC9B1、A1CD2F97B0339B95、AC1EF518DA89A610、E4B9350B6E0EF9D3，1404 后最后一项为 F5D5B424D6FB9820。
 - 交 1044 与前端维护方按历史变更核原合同。保留 985 冻结收据、完整 16 位匹配、分母和全部反控，确认适用后才可重绑。关闭需同版核 11 项身份、原六项及完整 auto-test-cases，更新 W1 和 W4 分项。
+- [1405 §9](archive/1405-aac-baseline-identity-reconciliation.md) · 3167f093cf 已合入。复核全部 11 个身份及 985 冻结段，保留路径、严格长度和原反控。原 43 个键全部通过。W1、W4 已登记。
