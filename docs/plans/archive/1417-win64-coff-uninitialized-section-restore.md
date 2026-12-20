@@ -126,6 +126,12 @@ T-05 · 2026-12-20 · stage: review · review_scope: final · r1 · outcome: pas
 
 T-06 · 2026-12-20 · stage: merge · r1。以远端 master 为基面的干净发布树先 git pull --rebase，再快进至 `plan-1406-dev`。用户随后确认纳入已归档的 [1421](../archive/1421-windows-fixed-case-replay-and-timings.md)。该案从同一基面单独交付脚本及文档，未改产品源码。主线从 `e28b3c9247` 以非快进合并 `620c5563dd461e31d5193913b9b3e35eeba54b6a` 合入 `7924b8b470`。按首父比较恰为本案三个文件，逐个与冻结版本一致。核实两个提交、三个文件及 [SD-01](../../specs/auto-ac/linux-native-platform.md) 与独立复审版一致。合并基面、工作树名与原始材料按 §9 核对，未移动原材料。将 D-1385-01 关闭并把两个空闲重放的终态交回 W2 / W4。若回退，应同时回退检查器、测试、规范和闭环声明，恢复原拒绝边界与未通过标记。归档后按守卫实测补记清理。
 
+#### AC-04 守卫与清理回执
+
+2026-12-20 18:03（Windows 本地）。归档提交 `106606f32c93a4bfeb0e708cdbd96e8427c2a432`。核对命令、实际目录、归属、在用进程与链接。材料仅位于登记的 `D:/autostack/plan-artifacts/plan-1406/auto-lang/r01`、`r02`，未另设 SDK、发行包或外盘验证根。两专树和材料根均经 `pwsh -NoProfile -File D:/autostack/wt-guard.ps1` 分别返回 clean。两个工作树状态干净，复核分支和主线祖先关系后移除 `lang-1406/auto-lang`、同组 detached auto-down、已合入分支与空组。
+
+随树移除根 target 341970 件 / 40538700877 B，full-regression-driver/target 63 件 / 7670175 B。原生集合用例自动写入的忽略路径 docs/plans/attachments/889 共 5802 件 / 372291588 B（含原 V07 失败目录），均在本案专树下，未暂存，随树清理。登记的材料根删除前复核 16199 件 / 1932331094 B，两个轮次全删，无持有。复查各目录均不存在。脚本、样本、命令、摘要与未闭外部范围见本案及各接收计划，未删 1399、1400、1401、1410 或合并核验的独立材料。AC-04 完成。
+
 ## 10. 待澄清事项
 
 无。范围外的失败按责任单列。
