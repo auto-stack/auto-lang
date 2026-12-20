@@ -114,6 +114,8 @@ V-03、04 · 同一提交使用 cargo nextest list/run --locked --offline -p ace
 
 材料核对。普通构建只在 lang-1404 的 target 和 scripts/full-regression-driver/target。外置范围仅 plan-1404/auto-lang/r01，含临时根、生成资料及独立对照、三版 1046、两版 1047 和 Gen1、CT、providers、DLL 变异、测试归档、语言消费和运行记录。没有外置安装或其他盘符副本。只读引用 1400/r03 的原件，1400/r04、1399/r02、1401/r01 为各自独立在途证据。两棵树干净，无相关活动进程。wt-guard.ps1 对两树和材料均 clean，无保留项。
 
+**2026-12-20 13:45:02 · stage: merge · outcome: pass · archived**。归档提交 `94c0bd0693ba5aec0419497e547e5285a4ed5671`。两树移除前分别复跑 D:/autostack/wt-guard.ps1 均 clean，git worktree remove 各 exit 0，git branch -d plan-1404-dev 成功，复核组目录为空后移除。随树清理两个 target 共 62,598 文件、34,852,440,648 逻辑字节。核对登记和真实路径，无活动进程、外部根或遗留依赖。再验 plan-artifacts/plan-1404 全部文件位于 auto-lang/r01，守卫 clean，移除 133,037 文件、1,030,839,905 逻辑字节。组和材料均已不存在。关闭本案登记，无具名保留。1400、1399、1401 均继续在途。
+
 ## 10. 待澄清事项
 
 无。超出上述范围的问题按 W2 归属登记。
