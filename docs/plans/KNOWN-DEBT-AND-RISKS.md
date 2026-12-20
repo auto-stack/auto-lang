@@ -8376,6 +8376,20 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - aac1050_mir 的 aac1068_t17_fresh_text_literals_fill_owned_list_elements_in_av 先得到正确的 42，借用文本写入 List<Str> 也被拒，预期 ERROR type.unresolved，实际 ERROR source.type-mismatch 0 64..85。交 AAC 语义与 MIR 负责人核对 mismatch_list_element 分支和规范，保留借用拒绝与正例，分别重验两例及对照。
 - [1415 §9](archive/1415-aac-windows-grammar-and-contract-parity.md) 已合入 bcaa0f2661。保留缺授权拒绝，授文本能力后实得 3。新字面量列表得 42，借用精确拒绝且无 ABC。原 2/2，Bridge 2/2、MIR 103/103。
 
+## D-1400-08 — source publication 的指针原子替换在长路径下失败（OPEN 2026-12-20 PLAN-1400）
+
+- Windows master `00145dec1b`，1400 r07。`ace-abi::source_foreign::source_foreign_formal_cache_discovery_budget_keeps_pointer_and_repairs_without_production` 在 scratch 根为 `D:\autostack\plan-artifacts\plan-1400\auto-lang\r07\tmp` 时三轮复现：`foreign.publication.replace: 系统找不到指定的路径。 (os error 3)`。首败于 cache-index-baseline，`actual_exit` 未到 42。
+- 根因在 `crates/abi/src/source_publication.rs:634` 的 `atomic_replace`：直接以 `MoveFileExW` 替换指针，路径未加 `\\?\` 前缀。Rust 标准库写临时文件可处理长路径，裸调用在路径超过 MAX_PATH 时返回 ERROR_PATH_NOT_FOUND。独立探针 r07/moveprobe.rs（不链接仓库代码）在 284 字符路径下：`std::fs::write` 成功、裸 `MoveFileExW` 失败、加 verbatim 前缀后成功。
+- 路径长度梯子：scratch 根 25、35、45、55、60 字符时该测试与 `c_cache_canonical_text_admission_precedes_store_publication_and_repairs` 单跑均过；64、66、68、70 起前者失败。默认 `%TEMP%\ace-test-scratch` 根长 57，故此前未暴露。后者在 33 字符根的组内首红一次（预算假设同样随路径长度变化），55 字符根下 ace-abi 组 454/454。
+- 影响：工程或临时目录足够深时，受检 source 的当前指针无法发布，旧指针保留。属真实产品缺陷，不是测试问题。1400 只验不改产品，交 abi 发布负责人修复（改用标准库重命名或 verbatim 路径），并补一条超过 MAX_PATH 的回归。关闭需原反例在 70 字符根通过、完整 ace-abi 通过、W2 分项回填。
+- 1400 r07 的 ace-abi 454/454 以 55 字符 scratch 根取得，是绕开本缺陷的环境归因，不据此关闭。
+
+## D-1400-09 — AAC 文本转换往返测试偶发首红（OPEN 2026-12-20 PLAN-1400）
+
+- Windows master `00145dec1b`，1400 r07 语义集单线程运行 193 项中 `ace-aac-syntax-conformance::aac1050_mir aac1068_t16_text_conversions_round_trip_checked_hir` 首红（5.46s，HIR 文本记录断言不符），其余 192 项通过。1415 在 `bcaa0f2661` 为 193/193。
+- 同提交单跑 `--exact --test-threads=1` 通过（3.88s，命令 3.88s），原因未定，可能与时序或共享夹具有关，未做诊断。首红保留，不改断言。
+- 交 AAC 语义与 MIR 负责人在合并后版本复跑并定位。关闭需连续多轮单线程与并发均通过并给出原因，W2 分项回填。
+
 ## D-1399-01 — AAC 1044 合同的五个文件身份已过期（CLOSED 2026-12-20 PLAN-1416）
 
 - W1 原 sha16 两键没有执行真实合同。Windows `bcaa0f2661` 在 1400 r04 补跑 cargo t auto-test-cases，37/43，失败均为 aac_baseline::tests::v01～v06。最小复现用同组 --test-name v01_complete_legal_contract_set_admits。首项在 design59 报摘要不符，未完成后续反控。obligation_ledger 9/9。见 [1399 §9](1399-m35-windows-language-aac-acceptance.md)。

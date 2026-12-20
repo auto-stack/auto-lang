@@ -385,6 +385,45 @@ r06 在专树执行 `python -B audit206.py`，0.172s，exit 0。工具核对脚�
 
 **2026-12-20 · 排期核对**　[顺序 1 · Windows](../design/strategy/v06-m3-m35-execution.md#windows)。W2 按 T-06 核 Win64 ABI、缓存和 DLL。1417 已关闭 D-1385-01，按冻结差额补验。 本次仅更新分工，未新增实测或签收。
 
+#### T-06 增量 · r07 · master 00145dec1b 同版重验与 W2 分项结论
+
+2026-12-20。专树自 `0f7dfb336c` 干净快进至 `00145dec1bd931a6967ed85acac051074b3f1ae3`，auto-down 仍 `48cd962fbd`。自上次 AAC 实跑基面 `bcaa0f2661` 起 Spark 合并改动 native、av、core、foreign-contract 与三个运行库共 106 个文件，故在合并后版本整体重验。`Cargo.lock` 5808a67e99…、组表 2f9da79214a3… 未变，`fixed-tests.py` e5b3d76c64… 已内置 18 项 Windows 目标排除（1421），不再使用自写排除脚本。材料 `D:/autostack/plan-artifacts/plan-1400/auto-lang/r07/`，Windows x64、MSVC 14.44.35207、rustc 1.98.0、同树 target，CARGO_BUILD_JOBS=2、NEXTEST_TEST_THREADS=2。其后 master 新增三笔提交仅改 a2r-std 与文档，不触及 W2 路径。**W4 尚未冻结，以下是冻结前同版分项，不代签 T-06。**
+
+**最终采用的一轮（next-prep4 / next-run4，同一 prepared.json）。** 制备 21.5s，运行命令 884.19s、内部 882.9s。
+
+| 组 | 通过 / 执行 | 原排除 | 运行（秒） |
+|---|---|---|---:|
+| ace-native | 545 / 545 | 2 原忽略（另 13 个 Linux 目标项由排除表裁定排除） | 167.7 |
+| ace-av | 2624 / 2624 | 1 原忽略（另 34 性能、5 跨目标混合例） | 460.8 |
+| ace-abi | 453 / 454 | 0 | 196.7 |
+| ace-aac-syntax | 56 / 56 | 0 | 19.2 |
+| ace-aac-host | 22 / 22 | 0 | 9.8 |
+| ace-aac-bridge | 12 / 12 | 0 | 1.0 |
+| ace-aac-gen1 | 32 / 33 | 1 原忽略 | 12.5 |
+| ace-foreign-contract | 73 / 73 | 0 | 0.5 |
+| auto-bindgen | 48 / 48 | 0 | 0.4 |
+
+逐组子校验有效，未执行与错误表除上述两项外为空。case-ac-language-parity 制备 8.11s、执行 110.98s，**636/636**（原 SKIP 348）。case-aac-gen1-language-parity **29/29**（28 gen1、1 ac-native）。prepared.json 为 `b72399d1355ba1824462a869b7a34febbd1af6f103f9e61c7280ffd6e0e02cf4`，results.json 为 `edb02340b8b015cbb317062c8b68294b4d7eb3982bcd76dda9618ec8580d2fbf`，case 与 gen1 的 results.json 分别为 `2bf5007c67f78cf4b0e9f0db4440a9100df9e1be2a941ee80218203800e6ce17`、`e32b4aaaf3cd6afe8c0a1282923eac2aac4cf76a485ac169a444f0756cfd79fc`。
+
+两项首红及处置：
+
+1. `gen1_corpus_sweep_ac_native_probes` 47 份输入、28 个实跑探针，内容失败 0，内部 10.97s 超原 10s 门（r03 同项）。单线程隔离重放通过，命令 45.75s。首红保留，不改限制。
+2. `ace-abi::source_foreign::source_foreign_formal_cache_discovery_budget_keeps_pointer_and_repairs_without_production` 在 `foreign.publication.replace` 报路径不存在，三轮复现，**产品缺陷**，见 [D-1400-08](KNOWN-DEBT-AND-RISKS.md)。将 `AUTO_TEST_SCRATCH_ROOT` 换成 55 字符的 `P:\auto-lang\r07\scratch-a\…`（`subst` 临时盘符，指向本案材料区，已解除）后以同 prepared.json 重跑 ace-abi：**454/454**，201.96s，results.json `84cef89a0beebdfd5ae00800f6e74c68c84a012d701c4331f277fd13574f31c1`。这是绕开缺陷的环境归因，不关闭 D-1400-08。该组在 33 字符根下另有一项 `c_cache_canonical_text_admission_precedes_store_publication_and_repairs` 首红一次（"canonical output was not rejected at its admission boundary"），scratch 根 25、35、45、55、60 字符五档单跑均过，64、66、68、70 四档起前者失败，55 字符根下组内通过；其预算假设同样依赖 scratch 路径长度，并入 D-1400-08 备注。
+
+专项补充（同提交、同工具）：
+
+- plan1398_dynamic_scalar：`prepare_1398` 新目录制备 0.91s exit 0，生成 `dep1398.lib`，无 LNK1181；`--test-threads=1` **7/7**，39.10s，含 `process_abi_matches_native` 在 Windows 实跑。fixture.json `9df65e87861323e3a74f6a1efdc18d301771b121c8109dac173a5c0c5a9d49ec`，日志 `84e4466587f581b0ef4526d215d5d0ed9ac5b14e4194c3f3a82967ca7c3d14a8`。
+- 语义集（aac-foreign-semantics，四个测试目标，单线程）192/193，200.15s，仅 `aac1068_t16_text_conversions_round_trip_checked_hir` 首红；单跑通过 3.88s，原因未定，记 [D-1400-09](KNOWN-DEBT-AND-RISKS.md)。semantic_foreign 5/5、aac1050_bridge 2/2、aac1050_mir 102/103、semantic_conformance 83/83。sem-run.err `07d0881d141c2955fd289f2d344d95d724c3627c6a78bafe8d0d0bacd770a91e`。
+- CT `--exact` 4/4（1048 两例、1055 两例），hosted `gen0_native_auto_client_` 2/2（夹具 `ACE_AAC_FOREIGN_FIXTURE=r07/ff0`，由 `prepare_foreign` 制备）。auto-test-cases `missing_float_runtime_link_is_a_named_gap_not_an_adapter_error` 1/1。
+- win64-v3 探针（源 SHA-256 `fea1528f…`，按同次 rlib 与 rust-lld 重建）：构建 1.04s、运行 1.13s。默认与显式 x86_64-pc-windows-msvc 均 WindowsFastcall/win64，冷建/重开/改动/恢复 42/42/43/42，命中不再发射，A 原件 ID 恢复，PE32+ AMD64 2048B、仅 `KERNEL32.dll!ExitProcess`。probe.log `b21fdb79ba54c90731eb63a3d95fa0992eec70adca6d85b86a6daa906699ee94`。
+- Gen1、compile、worker、Bridge、1046/1047/1055 驱动与 parity1093_c、f0_text 两 DLL 均 PE 签名、0x8664、PE32+。driver.manifest `611dfa3e…`。`ac_sched_runtime.lib` 导出 22 个 `mn_sched_*`（Win32 模块前缀为 `mn_sched_`，W4 键面写的 `mn_coll_sched_` 是名称不符；源内 15 个 no_mangle 入口）。`scripts/spark_b10.py` 在 Windows 以 requires Spark ARM64 checkout root 拒绝，产出 0。
+
+本轮作废的过程记录（不计产品判定）：首跑未设 `AAC1046_NATIVE_DIR`/`AAC1053_GEN1_DIR`，AAC 语法 55 项、Gen1 15 项、Gen1 语言 29 项红。补制备时为 AAC 手工重建 runtime-dev 三库，覆盖了制备器盖戳的 `.lib`，Native/AV/ABI 各 103 项与 AC 297 项被 `mn.admit.runtime-content` 以 "changed without a matching build receipt" 拒绝，该拒绝本身证明运行库漂移准入有效。将三个 identity 戳记移入 r07/stamps-backup 后重新制备，得到上表。另有四次驱动脚本启动失败（漏跑 provider 制备、日志重名、解析期多余大括号、后台命令无标准输入致编辑未生效），均未执行产品。
+
+**W2 分项结论（交 W4，45 键）。** 以 delta08 的 W2.csv 为键源，`actual-w2-r07.csv` SHA-256 `308ae167e969ccbe0de883ec8b1cc0b9e25b11fc8083ebfd4462e42173b7b46b`：**42 通过、1 排除、2 范围核对**。排除为 1407 V4 的 B10（Spark/ARM 入口，Windows 拒绝执行）；1408 V-06、1409 V-04 按交接口径只核范围与回退。来源键：1382、1384 各一；1385 V-01～03；1390 object 与 1390-W2 三组；1391 启动；1398 V-04、05；1395 AAC 五组；58a62521（异步回收）、95744956（fmod）、8afa3946（闭包诊断）、57502d38（陷阱出口）四个提交键；1397 ace-native；6a85db0f；018 wave1-4 与 t06；D-1400-01～07；D-1385-01；1403 聚合（1306 与 native aggregate 对照）、1404 运行库、1405 回调与异步（callback_bridge 6 项、1309/1310/1311）、1406 原生 AAC 链、1407 V2·V3（AC 1078 三项、1085 九项、1093 五项）、1412、46a55165、3392fbaf。两处覆盖偏弱已如实标注：1390 object 与 1412 未单列具名隔离用例，以完整 ace-native 545/545 覆盖。
+
+回退：上一已验候选 `0f7dfb336c`，同锁、同工具，重建预制与空缓存后复查本节具名用例。未交：W4 冻结身份、冻结后差额、交付批量回归、T-07、T-08。T-06 仍开放，5/8。
+
 ### 2026-12-21 · stage: new · PLAN-1400 · revision: 3 · outcome: pass（仅分工修订） · next: work（T-06）
 
 用户确认两台主机、四种系统与架构组合。原计划 r2 文本 SHA-256 为 `6f492fb6bd3d7ef11cf739d8e48e7b7c21fed4842de4dcecd2abdaf0ba18d8e3`。本次仅修订计划，未新增验证通过项。此前排期和等待条件保留作历史，当前按 §§4、6～8 及 [分平台交接表](../design/strategy/v06-m3-m35-execution.md#handoff) 执行。
