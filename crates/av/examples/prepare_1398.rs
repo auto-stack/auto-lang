@@ -135,7 +135,7 @@ fn main() {
                     "__declspec(dllexport) int missing_dependency_1398(void){return 0;}",
                 )
                 .unwrap();
-                run(cc().args(["/nologo", "/LD", "dep.c", "/link", "/OUT:dep1398.dll"]));
+                run(cc().args(["/nologo", "/LD", "dep.c", "/Fe:dep1398.dll"]));
                 cmd.args(["dep1398.lib", "/EXPORT:dependency"]);
             }
             run(&mut cmd);
