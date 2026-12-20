@@ -15,7 +15,7 @@
 | 仓库 | Windows 现有记录 | Spark 现有记录 | 接手前核对 |
 |---|---|---|---|
 | auto-lang | 1385、1389、1396 已归档，1397 已完成同版核验。修复案 1402、1414～1417 已归档 | 1390、1391、1395、1397、1398、1403、1404、1405、1406、1407、1408、1409、1411、1412 已归档 | 1404 已由 D4 与 S3e 采用；1411 解除 Explorer-008 AV `Tick` 阻断；1412 关闭 `D-1407-01/02`（FFI 零失败，仅余 6 项 CPython 3.12/3.14 `math.sqrt` 文案差异）。直接 AC 见 `D-1405-01`。Windows 接 1399/1400 r2 与 1401 r3 |
-| auto-ui | UI-278 r3 已完成 T-01 | UI-275、UI-277、UI-279、UI-280～282 已归档 | UI-277 已核 X11 四格、双实例和恢复。UI-282 修复 Spark A2R emit（Launcher 可离线构建；Explorer/Config emit `rc=0`，编译受 `PLAN-027` 门禁与缺失内建函数阻断）。L1 的 Wayland 检查单列 |
+| auto-ui | UI-278 r3 已完成 T-01 | UI-275、UI-277、UI-279、UI-280～285 已归档 | UI-277 已核 X11 四格、双实例和恢复。UI-283/284/285 与 PLAN-1413 汇合后，原样 Explorer 与 Config 均已通过离线发射、check 与 ARM64 ELF64 链接（`auto == rust-ui`），Launcher 保持 0 错误；独立窗/RQ 与运行服务仍交产品仓。L1 的 Wayland 检查单列 |
 | auto-os | OS-100 H3、OS-102 r2（已交来源表） | OS-100、OS-101、OS-103 已归档 | OS-103 限于补库后的 ARM64 Counter 验证。OS-100 已核 H3，OS-102 现场验 H4。S5b 从 OS-101 的首发清单分派 |
 
 **分派边界**　普通案只在 Spark 本机验收，按[交接模板](../../guides/m35-spark-execution.md#w-handoff)登记即可独立复审归档。无需 Windows 同步、Aunix 在线或 SSH。1397 首次制备等价、OS-100 发行包装仍由原案证明。其余 x64 执行和真实桌面集中交 OS-102。Windows 端 W1/W2/W3a 与之并行，1401 对账后交 S5d。
@@ -290,7 +290,7 @@ UI-277、S2e 和 S5b 可在已验范围内复用 L1 结果。L2 交可复核的�
 
 三案都按 AV、A2R 各自的独立窗与 RQ 验证。Launcher 可先使用真实已验的 Notes，再接 Explorer 和 AutoTerm，缺项保留。Spark 结果和安装态采用分开，W3a、W3b 按采用版本领取差额。
 
-**Spark 编译优先项 · 2026-12-20 仅规划。** [UI-282](../../../../auto-ui/docs/reports/plan-282.md) 记录 Explorer 和 Config 已发射 Rust 工程，均未通过离线检查。优先并行安排 [UI-283 控件与键盘](../../../../auto-ui/docs/plans/283-m35-spark-a2r-controls-and-keyboard.md) 和 [PLAN-1413 后端标准库](../../plans/1413-m35-spark-a2r-app-backend-stdlib.md)。[UI-284 实例与值绑定](../../../../auto-ui/docs/plans/284-m35-spark-a2r-store-and-value-binding.md) 接 UI-283，随后由 [UI-285 API 与整包编译](../../../../auto-ui/docs/plans/285-m35-spark-a2r-api-and-app-builds.md) 汇合三案。两款原样工程分别验收 ARM64 链接，Launcher 做回归对照。已有产品归档状态不变，独立窗和 RQ 仍须另验。
+**Spark 编译优先项 · 2026-12-20 编译验收通过。** [UI-283](../../../../auto-ui/docs/plans/archive/283-m35-spark-a2r-controls-and-keyboard.md)（`96173124`）、[UI-284](../../../../auto-ui/docs/plans/archive/284-m35-spark-a2r-store-and-value-binding.md)（`3b4d23cf`）与 [UI-285](../../../../auto-ui/docs/plans/archive/285-m35-spark-a2r-api-and-app-builds.md)（`77e4c17f`）已归档，[PLAN-1413](../../plans/1413-m35-spark-a2r-app-backend-stdlib.md)（`73ed430ba`）Spark 侧已完成（待 Windows V-04 归档）。汇合后原样 Explorer（`9324b65`）与 Config（`ffb8f9b` `auto/`）均已通过离线发射、`cargo check --offline`、`cargo build --locked --offline` 并链接出 ELF64 DYN AArch64 PIE（`auto == rust-ui`，无 Route A 回退标记），Launcher（`326fd8b`）无回归；离窗 V-02 运行探针与 V-03 回归全过（见 [UI-285 报告](../../../../auto-ui/docs/reports/plan-285.md)）。已有产品归档状态不变，Explorer（需真实 `AUTO_GET_DAEMON`）与 Config（需 `libautoterm_engine.so`）的 A2R 独立窗和 RQ 真窗仍交各产品仓单独验收。
 
 <a id="s5c"></a>
 
