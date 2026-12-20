@@ -35,7 +35,7 @@ Spark AArch64 Linux、Rust、ace-a2x-rust、auto-generation-core、a2r-std、aut
 ## 4. 需求分析与背景调查
 
 - 依据[模块总览](../specs/overview.md)、[S5b](../design/strategy/v06-m35-delivery-roadmap.md#s5b)、[Web 模块语义](../specs/auto-a2r/ordinary-language-and-stdlib.md)、[运行时标准库](../specs/a2r-std/project.md)与 [UI-282 报告](../../../auto-ui/docs/reports/plan-282.md)。UI-282 两款 emit 均通过，Explorer 与 Config 的 check 各有 196、334 个错误。E0425、E0423 不能直接等同于缺少运行时函数。
-- 取号前 auto-lang `05360e463`（含 [1410](1410-web-lib-list-terminal.md) 的列表与标量实现，Windows V-03 尚未签收），auto-down `48cd962f`、auto-ui `a257c045`、Explorer `9324b65a`、auto-get `0b49579e`、Config `ffb8f9ba`。开工更新实测版本，核对 1410 回传是否触及同一文件，串行合入重叠差异。1410 的分平台授权只适用原案。
+- 取号前 auto-lang `05360e463`（含 [1410](archive/1410-web-lib-list-terminal.md) 的列表与标量实现，Windows V-03 尚未签收），auto-down `48cd962f`、auto-ui `a257c045`、Explorer `9324b65a`、auto-get `0b49579e`、Config `ffb8f9ba`。开工更新实测版本，核对 1410 回传是否触及同一文件，串行合入重叠差异。1410 的分平台授权只适用原案。
 - [Explorer api.at](../../../auto-explorer/src/back/api.at) 的 impl_list 对 `fs.read_dir` 要求 JSON 名单字符串，空串表示失败，随后按项读取大小和时间。另查 [downloads.at](../../../auto-explorer/src/back/downloads.at)。[Config api.at](../../../auto-os-config/auto/src/back/api.at) 使用 `Env.get`、`Env.local_data_dir`、`File.exists/read_text/write_text` 和类型化列表。已存在的 `dir_names` 返回 Vec，不能直接代替 read_dir。
 - `crates/a2x-rust/src/web_lib.rs::emit_method_call` 已适配部分 File/file 调用。`crates/a2r-std/src/fs.rs` 有 read_text_range、exists、is_dir 等，`crates/auto-host-runtime/src/a2r_std.rs` 还包含 copy_recursive、remove_dir。须核最终工程实际指向的模块和整数宽度，优先复用现有实现。
 

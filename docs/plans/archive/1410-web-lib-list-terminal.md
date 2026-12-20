@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1410
-status: reviewed
+status: archived
 feature_name: Web 后端有类型的列表与标量生成
 author: [Codex]
 created_at: 2026-12-20
@@ -9,14 +9,14 @@ plan_revision: 1
 supersedes_spec_components: [docs/specs/auto-a2r/ordinary-language-and-stdlib.md]
 new_spec_components: []
 touched_goals: []
-current_step: 4
+current_step: 5
 total_steps: 5
 ---
 # PLAN-1410 · Web 后端有类型的列表与标量生成
 
 ## 0. 变更摘要
 
-**当前进度 4/5**。实现和规范已合入 `master`。Windows V-03 同归档重跑 718/718，原 66 项逐项通过。§9 已记录 Windows 回执，T-05 待两端核对及归档清理。
+**当前进度 5/5**。已归档。实现与 `SD-01` 已合入 `master`，Windows V-03 同归档重跑 718/718（原 66 项全过）并经两端核对。见[交付报告](../../reports/plan-1410.md)。Spark 端清理见 §9；Windows 本机清理与 1410 批次回归到期核查留 Windows 主检出承接。
 
 受 TERM-029、UI-280 原样工程编译失败触发。只修语言仓 Rust 生成，独立取号，不代产品或 S5b 签收。
 
@@ -58,9 +58,15 @@ AC-01 work · V-01 列表值读写、标量转换与参数正确，原非列表�
 - [✅] T-02 work · 接 T-01 补生成和正反例，V-01，AC-01。
 - [✅] T-03 work · 接 T-02 原样消费 V-02，AC-02。
 - [✅] T-04 review · 接 T-03 核冻结差异与 SD-01，AC-03。
-- [ ] T-05 merge · 接复审 V-03 固定组与本地收尾，AC-04。
+- [✅] T-05 merge · 接复审 V-03 固定组与本地收尾，AC-04。
 
 ## 9. 复审记录
+
+### 两端核对与归档（T-05）
+
+2026-12-20 · stage: merge · r1 · `canonical_verified` / `archived`。Spark 主检出 `master` 核至 `048d13e436fa87b80a7e50baf962b2594585ebb0`（与 `origin/master` 一致，含 `00145dec1` 及排期核对文档提交 `048d13e43`）。确认 `61bc49475e4e48b9fb243e4c81d6263fef5acdbf` 为 Windows 实测提交 `0f7dfb336cc4b21e955bcafbed334070a95d158a` 及当前 `HEAD` 祖先，且 `61bc49475..0f7dfb336` 对六个 A2X 包、`SD-01`、`scripts/test-groups.toml`、`Cargo.lock` 零差异；三处 `Cargo.lock` SHA-256 均为 `5808a67e99459d7142c40ace3ca1022b62340841a8e63e108ccb2b872d611c40`，同组 `auto-down` 均为 `48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9`。Windows V-03 回传提交 `2ff88c0ac` 已在主线；本机 `master1410-61bc49475e` 的 `prepared.json` 与 `results.json` SHA-256 实算复核与下文记载一致。
+
+[SD-01](../../specs/auto-a2r/ordinary-language-and-stdlib.md#web-后端模块中的列表与标量plan-1410) 在 `HEAD` 保持不变（后续 `PLAN-1413` 仅追加独立小节，无覆盖）。[交付报告](../../reports/plan-1410.md)已发布，内部与外部链接均已更新至归档路径。批量回归台账 `docs/plans/.last-batch-regression.json` 仍停在 `last_covered_plan_id: 1373` / `covered_commit: f9486f370d8944e70cfc6c3b94907d8dddef64d9`；`1410` 为 10 的倍数，按仓规 Spark 不运行全批也不推移指针，留 Windows 主检出单实例 `cargo t all` 队列核查。Windows 本机 `D:/autostack/.wt/lang-1410` 与 `D:/autostack/plan-artifacts/plan-1410/auto-lang/r01` 清理留 Windows 端执行。Spark 端守卫清理见本节末尾回执。
 
 ### 2026-12-20 · Windows 验证与 Git 回传
 
@@ -129,7 +135,7 @@ if ($LASTEXITCODE -ne 0) { throw '固定组未通过，请保留首次失败记�
 
 ### Spark 主线合入复核
 
-2026-12-20 · stage: merge · r1 · 实现与规范已合入，V-03 仍待 Windows。专树变基前后干净，链接检查无命中。以原基线 `6be645532` 限定本案五项，变基到 `cd37f0a9a`，再快进 `master` 至 `61bc49475e4e48b9fb243e4c81d6263fef5acdbf`。`git range-diff` 五项等价，依次为 `a8c60aa60→280fe8a62`、`d57a491e1→8025724aa`、`832185d2c→862546472`、`945b78f5e→eb8851f2d`、`48c40fb2b→61bc49475`。合入后核对 `crates/a2x-rust` 与独立复审版 `feeaa232c` 相同，[SD-01](../specs/auto-a2r/ordinary-language-and-stdlib.md) 与 `48c40fb2b` 相同。`git diff --check` 通过。
+2026-12-20 · stage: merge · r1 · 实现与规范已合入，V-03 仍待 Windows。专树变基前后干净，链接检查无命中。以原基线 `6be645532` 限定本案五项，变基到 `cd37f0a9a`，再快进 `master` 至 `61bc49475e4e48b9fb243e4c81d6263fef5acdbf`。`git range-diff` 五项等价，依次为 `a8c60aa60→280fe8a62`、`d57a491e1→8025724aa`、`832185d2c→862546472`、`945b78f5e→eb8851f2d`、`48c40fb2b→61bc49475`。合入后核对 `crates/a2x-rust` 与独立复审版 `feeaa232c` 相同，[SD-01](../../specs/auto-a2r/ordinary-language-and-stdlib.md) 与 `48c40fb2b` 相同。`git diff --check` 通过。
 
 主线更新了前端、锁文件及 worker 的 ARM64 FFI 分支。在已登记的 `plan-1410/auto-lang/master1410-61bc49475e` 目录记录新一轮结果。Cargo.lock SHA256 为 `5808a67e99459d7142c40ace3ca1022b62340841a8e63e108ccb2b872d611c40`。沿用下方 Spark 环境、原生工具与测试命令，核过全机占用，未外置 Cargo target。
 
@@ -140,7 +146,7 @@ if ($LASTEXITCODE -ne 0) { throw '固定组未通过，请保留首次失败记�
 
 ### 此前的复审与执行记录
 
-2026-12-20 · stage: merge · blocked · [收尾复核](../reviews/plan-1410.md) 1dfb36478。独立复审人核对 681 = 663 实跑 + 15 原忽略 + 3 性能排除，12 个 native_unselected 包含在 15 内。剩余 66 个实际失败点均需 Windows 或 MSVC，混合用例未到达部分未经验证。prepared 与结果哈希再次一致。aefc389a1 相对本次复审后主线只有文档变更。专树 48c40fb2b 与审核版剔除 docs 后零差异，T-05 未完成。
+2026-12-20 · stage: merge · blocked · [收尾复核](../../reviews/plan-1410.md) 1dfb36478。独立复审人核对 681 = 663 实跑 + 15 原忽略 + 3 性能排除，12 个 native_unselected 包含在 15 内。剩余 66 个实际失败点均需 Windows 或 MSVC，混合用例未到达部分未经验证。prepared 与结果哈希再次一致。aefc389a1 相对本次复审后主线只有文档变更。专树 48c40fb2b 与审核版剔除 docs 后零差异，T-05 未完成。
 
 - 续验使用含 48c40fb2b 全部实现的同源 Windows 专树、MSVC、原生 DLL 和命名管道环境，按本平台重新制备 `cargo t ace-a2x --prepare-only --debug-tools --out <本案目录>/win-prep`，再用 `cargo t ace-a2x --run-prepared <本案目录>/win-prep/prepared.json --out <本案目录>/win-verify`，核总分母与 66 项的实际执行和完整断言。不得复用 Linux 二进制或删除原始失败。合入前复核新主线和锁、固定组及批量触发。
 - 未授权跨平台拆分时保留 codex/lang-1410 和兄弟树、专树目标及 plan-artifacts/plan-1410/auto-lang。TERM-029 独立验收与清理不影响本案。受检 E4 的源、工具和使用范围见产品计划。
@@ -152,12 +158,12 @@ stage: merge · frozen gate blocked · 复审后主检出 6be645532，专树守�
 - 平台核验。63 个失败明示 MSVC cl.exe requires Windows。cert_execution_941 的 c_real_actual_and_reference_raw_terminals 另以同树 a2x-worker identity 复现 C 目标同诊断退出 2，Rust 对照 0。plan1116 的 t03_probe_use_rs_foreign_real 要求 MSVC 的 f0_text_provider.dll.lib。a2r_platform_rt_157_ops_compile_and_execute_via_rustc 断言命名管道 srv > 0，rt_sys_ext.rs 在非 Windows 明定返回 -10。66 个失败全名按 run.stdout test failed 的 name 升序逐行含末换行 SHA256 2f4f6260920dfee0229d7fc7ecdad21ab1a6259875ac78374aa90ef3eaed7d22。等待按平台交接裁定或同版 Windows 完整绿。既有批次 covered_commit f9486f370d8944e70cfc6c3b94907d8dddef64d9 后 1380、1390 在 Windows 队列，1400 未归档，按 1390 §9 与 Spark 指南第 69 行，本机不改批次指针。
 
 
-stage: review · final pass · feeaa232c · AC-01～03 和 SD-01 通过，见[独立复审](../reviews/plan-1410.md)。AC-04 交 merge。
+stage: review · final pass · feeaa232c · AC-01～03 和 SD-01 通过，见[独立复审](../../reviews/plan-1410.md)。AC-04 交 merge。
 
 stage: work · 第二轮修复 pass · feeaa232c414e13840519d31f13cd430a5618a78。把 receiver 与下标写入的读取独立计数，按词法绑定在发射点区分局部和全局。对 xs 传值再 set、形参 ys 遮蔽同名全局再 set/get 两个旧版 E0382 都重放，值分别为 5 与 6，保留并通过首轮所有反例。V-01 11/11，过滤 7，运行 0.06s、全命令 1.335s，探针制备/发射/编译/执行 0.913/0.062/0.187/0.012s，均退出 0。V-02 c8 以 UI-280@1a7dbaed 和 TERM-029@ec8812a 原样发射 1.435s，生成 main.rs SHA256 3a053c9e7f0d8d077b056521fe26d92440f0b1954d662afa4f518cd6ddf02f92，Cargo.lock cb4bc3e537ae02c18a507d168b01a683b69c1f117858c2dd412bf262dd8251e3，编译 23.489s 零错误。产物、运行及下游窗口由对应两案继续核验。
 stage: review · final needs_fix · r1 · 21802573a。独立复审确认首轮四项已修，AC-01、03 另发现传值后 set 的 E0382。首轮仅以 set 或 get 开始，未在前面加一次取所有权的调用，读计数错误被遮住。补入 first(xs) 后写入、同名全局 ys 遮蔽后读回的执行断言，旧版两处编译均重现 E0382。修正方向为读取与突变分别统计，保守计入同名接收者，由作用域判断全局。重新打开 T-02、03。
 
-stage: work · repair pass · 21802573abb400fd7f14fe448b0d866ab61ec976。前轮反例均已在旧生成物编译或运行复现，见[复审](../reviews/plan-1410.md)。set 纳入突变登记，块退出恢复外层符号，全局 clone 与 set 两实参分语句，推断数组将文本存储归一为 String。V-01 10/10 过滤 7，运行 0.07s，全命令 1.417s。V-01 外部重放新增只 set 的 xs、局部遮蔽后读全局、推断列表和嵌套 clone，结果 42、5、甲、id42、乙!。制备、发射、编译、执行分别 0.873/0.073/0.166/0.002s，均退出 0。V-02 UI-280@1a7dbaed 同源 c7（c6 错传语言工作组作 UI 根，发射 1.428s 拒绝），原样编译 30.245s、finalize 15.934s，main.rs SHA256 6b631be64afad0dba769202637c5c7e6aa3b8dd6af6b2106bb58a0632a2f4c48，ELF b24d07b78eea7edd755ab4c642d3ee09437323a3f6b9680d941121e9f1cf751b。申请重新复审。
+stage: work · repair pass · 21802573abb400fd7f14fe448b0d866ab61ec976。前轮反例均已在旧生成物编译或运行复现，见[复审](../../reviews/plan-1410.md)。set 纳入突变登记，块退出恢复外层符号，全局 clone 与 set 两实参分语句，推断数组将文本存储归一为 String。V-01 10/10 过滤 7，运行 0.07s，全命令 1.417s。V-01 外部重放新增只 set 的 xs、局部遮蔽后读全局、推断列表和嵌套 clone，结果 42、5、甲、id42、乙!。制备、发射、编译、执行分别 0.873/0.073/0.166/0.002s，均退出 0。V-02 UI-280@1a7dbaed 同源 c7（c6 错传语言工作组作 UI 根，发射 1.428s 拒绝），原样编译 30.245s、finalize 15.934s，main.rs SHA256 6b631be64afad0dba769202637c5c7e6aa3b8dd6af6b2106bb58a0632a2f4c48，ELF b24d07b78eea7edd755ab4c642d3ee09437323a3f6b9680d941121e9f1cf751b。申请重新复审。
 
 stage: review · final needs_fix · r1 · fb23f4563 · 独立上下文 lang_review 发现 AC-01、03 未通过。仅 set 的形参未标可变，ids.set(0, ids.clone().get(0)) 持锁至 match 结束，块内遮蔽泄漏，推断文本数组值类型有误。已重现 E0596、去掉首例后 timeout 3 退出 124，重开 T-02、03，保留原 V-02 消费记录。
 
@@ -170,8 +176,8 @@ stage: work · r1 · pass · AC-01、02。用户明确确认按语言仓规独�
 
 stage: new · r1 · outcome: pass · 用户针对 C05 生成失败已明确授权按语言仓规独立处理、定向验证及本地合入，已呈示具体范围，无推送或发布。
 
-**2026-12-20 · 排期核对**　[顺序 0 · Spark](../design/strategy/v06-m3-m35-execution.md#spark)。Windows 回传 718/718，原 66 项全过。Spark 核 2ff88c0ac、原树与接收提交，完成 T-05 归档清理。十号批次由 Windows 主检出核收据，不重复跑已验项。 本次仅更新分工，未新增实测或签收。
+**2026-12-20 · 排期核对**　[顺序 0 · Spark](../../design/strategy/v06-m3-m35-execution.md#spark)。Windows 回传 718/718，原 66 项全过。Spark 核 2ff88c0ac、原树与接收提交，完成 T-05 归档清理。十号批次由 Windows 主检出核收据，不重复跑已验项。 本次仅更新分工，未新增实测或签收。
 
 ## 10. 待澄清事项
 
-分平台交付已获授权。Windows 已回传 V-03，余下两端核对、批次核查和 T-05 归档清理。非语言消费问题交还各自责任仓。
+Spark 端 T-05 归档收尾已完成（见 §9）。Windows 本机 `lang-1410` 专树与材料守卫清理，以及 `1410` 十号批次回归核查，由 Windows 主检出按仓规承接。非语言消费问题交还各自责任仓。

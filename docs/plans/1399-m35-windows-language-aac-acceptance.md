@@ -300,7 +300,7 @@ V-05 同一项目同一存储的独立复验。另等 132.925s，`cargo test --l
 
 1386 的 Windows-native 只接工具定位及宿主隔离。逐个核 rustc、cargo 1.98.0、Zig 0.15.1 和 rust-lld（f436ddda）的显式解析与 PE 头，核缺件、Spark 描述符和六个污染变量被拒、子进程环境与原环境隔离。保留上次 test_aunix_cross.py 的 4/9/1 原始记录，Linux、WSL 不计本机执行。按 [W4 合并核验](1401-m35-windows-milestone-signoff.md) 的 `fda1fc01fd` 至本版非文档零差，复核 4312 个原始终态和六组子校验，复用其中语法 180、源 1449、AAC frontend 4、bridge 12、AV 2624 和 43 项原组，不重复累计。其余 AAC、增量、标准库和实际消费仍逐项核对，T-06 等 W4 冻结。
 
-另接 [1410 V-03](1410-web-lib-list-terminal.md) 的 Windows 原生 718/718 及 66 个交接键，测试范围较旧版多 4 项 web_lib。首轮 Python 环境的 12 项失败和同一份归档实跑全绿分别保留。
+另接 [1410 V-03](archive/1410-web-lib-list-terminal.md) 的 Windows 原生 718/718 及 66 个交接键，测试范围较旧版多 4 项 web_lib。首轮 Python 环境的 12 项失败和同一份归档实跑全绿分别保留。
 
 **2026-12-20 · 排期核对**　[顺序 1 · Windows](../design/strategy/v06-m3-m35-execution.md#windows)。W1 按 T-06 核 Windows 语言、标准库和可移植 AAC。接 W4 冻结，分列 1386 的 Linux 工具验证。 本次仅更新分工，未新增实测或签收。
 

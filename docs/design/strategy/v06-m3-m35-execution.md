@@ -24,7 +24,7 @@
 
 | 顺序 | 范围 | 计划 | 状态 | 下一步与依赖 |
 |---|---|---|---|---|
-| 0 | 衔接 | [PLAN-1410 · Web 列表](../../plans/1410-web-lib-list-terminal.md) | reviewed 4/5 | Windows 回传 718/718，原 66 项全过。Spark 核 2ff88c0ac、原树与接收提交，完成 T-05 归档清理。十号批次由 Windows 主检出核收据，不重复跑已验项。 |
+| 0 | 衔接 | [PLAN-1410 · Web 列表](../../plans/archive/1410-web-lib-list-terminal.md) | archived 5/5 | 已归档，Spark 清理见计划 §9。Windows 本机清理及十号批次核查由 Windows 主检出承接，不重复跑已验项。 |
 | 1 | M3.5 | [OS-105 · S5b](../../../../auto-os/docs/plans/105-m35-spark-apps-acceptance.md) | drafting 0/6 | 立即清点 29 入口与产品 pin，先收五款开发证据，再逐批核其余 23 款。向 W3a、W3b 滚动交件。 |
 | 1 | M3 | [Man-009 · B07](../../../../auto-man/docs/plans/009-m3-public-av-a2r-rq.md) | drafting 0/6 | 接 B02～05，核 AV 和安装包公开入口。先交最小四格给 D04，再核目标复验。 |
 | 1 | M3 | [Term-030 · B08](../../../../auto-term/docs/plans/030-m3-shared-linux-pty.md) | drafting 0/6 | 先核两种终端库与双消费者接口，接 B07 后核 PTY 真会话。给 C05、C07 交可用库和失败合同。 |
