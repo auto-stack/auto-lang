@@ -392,6 +392,18 @@ Windows 历史实跑点 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f` 并非复核�
 
 **UI-278 关闭 T-02 · 2026-12-20 22:10（auto-ui `36219d8ee`）。** 在 UI `05bfe449c`、Lang `17dfb1871f` 上 `--locked` 重跑无头 5+1 通过，auto-ui-tool 构建成功（SHA-256 `5d5fdced929b39eb6a249eaea3673a43156fb25c20d200d4916382f928de2ceb`，与 W4 早验的 `744d31d1…` 基面不同，不混用）。两项变异被拒：改错内联路径时用例报 `B accepted the stale A expectation`（rc 101），同一动作分发两次时 A 得 2 期望 1（rc 101）；还原后对照 1 通过。UI-278 报 UI 候选 `0662677bd`，并申请原生 168 与 96 DPI 两个独占且解锁的桌面时段执行 T-03、04、06。W3a 的真窗与 T-06 现同时卡在桌面锁屏。
 
+#### W3a 真窗对照 · 2026-12-21 · 用户授权“可以真窗”后由 W4 代跑
+
+桌面已解锁（前台 `Antigravity.exe`），会话 DPI 216（225%）、客户区 1080×1530，不是 UI-278 申请的 168 与 96 两档。**本节只作对照，不代签 UI-278，也不改 W3a 台账**：所用 `auto-ui-tool.exe` 仍是上面探针树的 `744d31d1…`，与 UI-278 正式构建 `5d5fdced…` 基面不同；T-06 的 OS-100 Windows 项与版本回退不在本节范围。
+
+- **输入方式（实测结论）。** 按键用投递到该 HWND 的 `WM_KEYDOWN/UP`，全程有效。鼠标方面：投递的 `WM_MOUSEMOVE/WM_LBUTTON*` 未被接收（`seq-A`，分发仅 `Inc`、`Dec`）；`SetCursorPos` 加 `mouse_event` 的真实指针注入也未被接收（`seq-A2`、`seq-A3`，光标落在窗口内、窗口为前台，6 次点击分发为 0）；同步 `SendMessageTimeout` 到该 HWND 有效，最终采用。关闭用投递 `WM_CLOSE`，后续各轮 0.2～0.5 秒内退出、rc 0；首轮 `probe-A` 的 `WM_CLOSE` 未生效、窗口存活至 120 秒持有期以 rc 1 结束（`verification deadline reached`），原因未查明，保留。
+- **T-03 八动作序列。** 动作 `+、↑、Solarized、切换明暗、↓、Reset、Auto、切换明暗`。A（`seq-A4`、`seq-A5`）、B（`seq-B`）、恢复 A（`seq-R3`）分发均为 8 条、顺序一致：`+、Inc、UseSolarized、ToggleMode、Dec、Reset、UseAuto、ToggleMode`；状态 A 与恢复 A 为 `0,1,2,2,2,1,0,0,0`，B 为 `0,2,3,3,3,2,0,0,0`；九帧左上角色 A、B、恢复 A 均为 `ffffff ×3、fdf6e3、002b36 ×3、09090b、ffffff`。与 UI-275 原生 168 DPI 的 A 序列逐帧一致。各轮重开（`reop-A`、`reop-B`、`reop-R`）分发为空、计数 0、rc 0。全部帧取自前台窗口（`focus: true`）。
+- **首次红，如实保留。** 恢复 A 的前两轮（`seq-R`、`seq-R2`）6 次点击全未被接收，分发仅 `Inc`、`Dec`，九帧全 `ffffff`，失败帧上无悬停态；输入与 `seq-R3` 相同、驱动相同。同一驱动下 A 5 轮中 3 轮点击为 0，B 1 轮通过，恢复 A 3 轮中 2 轮为 0。失败是整轮全无、不是个别动作丢失，且无悬停态，倾向于同步鼠标消息未被取作光标移动；未定位到接收端，**不判环境归因**，交 UI-278 在正式工具与 168、96 DPI 时段判定。
+- **T-04 双实例。** `dual-A2`：甲 `↑` 得 1，乙 `↓` 得 −1，甲点 Reset 得 0（甲、乙分别为 0、−1）；关甲 rc 0，分发 `Inc、Reset`；乙继续 `↑` 得 0，关乙 rc 0，分发 `Dec、Inc`；重开甲为 0，`↑`、`↓` 后关闭 rc 0，分发 `Inc、Dec`、终态 0。两实例各自前台切换均成立。首跑 `dual-A` 到关乙为止结果相同，重开甲一步因驱动脚本缺陷未执行，不计。
+三轮的九帧 PNG 全部留存，可供 UI-278 逐帧比对。
+
+材料 `r01/delta09/w3a/`：`w3a_window.py` `badefeb696126e867132be68047274564e40d8e620c92bc2bc3e729237360df0`（`seq-A` 为投递版、`seq-A2/A3` 为真实指针版，早于该版），`w3a_dual.py` `06bec49f5f8ccf7cf9ddab90262bd9433f66d246c7bb88d02bf575a6ee62cc8f`，`layout.json` `6ef7f7034cc780333cf14f56ebdd3cb58a8e781bfe103034a9729412b419782c`。`watch.jsonl`：`seq-A4` `83fa0a9d…1337cf`、`seq-A5` `032e4cb9…9346ad`、`seq-B` `25f15ca3…6dc305`、`seq-R` `9e252e8a…93223`、`seq-R2` `c6dfe97a…23855`、`seq-R3` `f5e80121…89f9d8`、`reop-A` `5b4a40e7…9373b4`、`reop-B` `47363802…28983`、`reop-R` `527a2f5e…23bb8e`、`dual-A2` `8f8ca5e7…ce89d`。遗留进程已按 exe 路径核查为 0。
+
 #### T-03 · 消费仓锁与语言候选的配对核查（2026-12-20 22:15）
 
 UI-278 的 F03 提示 auto-man 锁也未跟随语言默认前端。W4 据此对各消费仓主检出做一次只读配对检查：`cargo tree --locked --offline`（仅解析元数据，不编译，不改锁），语言侧为 auto-lang 主线 `ca8ff447ca`（非文档与候选 `17dfb1871f` 零差异）。原件在 `r01/delta09/lockpairs/`。
