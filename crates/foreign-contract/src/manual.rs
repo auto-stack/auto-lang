@@ -723,15 +723,30 @@ impl ManualManifest {
                     .into(),
             );
         }
-        let valid_target_callconv = (self.target == crate::plan::TARGET
-            && self.callconv == "windows-x64")
-            || (self.target == crate::plan::LINUX_TARGET
-                && self.callconv == crate::plan::LINUX_CALLCONV);
-        if !valid_target_callconv
+        let abi = crate::plan::ProviderAbi::for_target(&self.target)
+            .ok_or("foreign.abi: unsupported target/profile/callconv/direction")?;
+        if self.callconv != abi.callconv()
             || self.profile != crate::plan::PROFILE
             || self.direction != "source-import"
         {
             return Err("foreign.abi: unsupported target/profile/callconv/direction".into());
+        }
+        for f in &self.facts.functions {
+            let sig = f.resource.as_ref();
+            let aggregate = sig
+                .map(|s| crate::aggregate::LinuxCall::plan(abi, s))
+                .transpose()?
+                .flatten();
+            if abi == crate::plan::ProviderAbi::Aapcs64
+                && aggregate.is_none()
+                && !sig.is_some_and(|s| {
+                    s.is_sync_scalar()
+                        || s.is_linux_callback_or_async()
+                        || s.is_aapcs64_borrowed_text_or_frame()
+                })
+            {
+                return Err("foreign.abi: AAPCS64 requires supported scalar, callback, async, borrowed-text/frame or by-value resource signatures".into());
+            }
         }
         if self.review_id.is_empty()
             || self.provider.is_empty()
@@ -1886,6 +1901,89 @@ mod tests {
                 bad.validate().unwrap_err(),
                 "foreign.abi: unsupported target/profile/callconv/direction",
                 "pair ({target}, {callconv}) must be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn aapcs64_admits_borrowed_text_and_frame_but_rejects_other_non_scalar_shapes() {
+        use crate::resource::{
+            ResKind, ResOut, ResourceForm, ResourceSig,
+        };
+        let make_arm = |sig: ResourceSig| {
+            let (mut m, mut h) = fixture();
+            m.schema = MANUAL_SCHEMA_V2.into();
+            m.target = crate::plan::LINUX_ARM_TARGET.into();
+            m.callconv = crate::plan::ProviderAbi::Aapcs64.callconv().into();
+            m.facts.capabilities = vec![
+                SOURCE_CAP.into(),
+                crate::resource::RESOURCE_CAP.into(),
+            ];
+            if matches!(sig.form, ResourceForm::Fallible { .. }) {
+                m.facts.effects = vec!["checked".into()];
+                m.facts.functions[0].error_model = Some(crate::facts::ErrorModel {
+                    kind: "status-i32".into(),
+                    codes: vec![(-1, "empty-input".into())],
+                });
+            }
+            m.facts.functions[0].resource = Some(sig);
+            h.target = m.target.clone();
+            h.capabilities = m.facts.capabilities.iter().cloned().collect();
+            h.contract_digest = m.contract_digest().unwrap_or_default();
+            (m, h)
+        };
+        let make_sig = |params, form, async_completion| ResourceSig {
+            format: crate::resource::RESOURCE_SIG_FORMAT.into(),
+            params,
+            form,
+            atomic: false,
+            noescape: false,
+            typed_peer: false,
+            wide_scalars: false,
+            owned_bytes: false,
+            repr_c: false,
+            typed_handles: false,
+            structured_error: None,
+            general_callbacks: false,
+            typed_slices: false,
+            async_completion,
+        };
+        // Admitted: [ViewText] -> Pure{I32|Bool}, Fallible{ctx:None, out:Some(I32)}
+        for form in [
+            ResourceForm::Pure { ret: ResOut::I32 },
+            ResourceForm::Pure { ret: ResOut::Bool },
+            ResourceForm::Fallible {
+                ctx: None,
+                out: Some(ResOut::I32),
+            },
+        ] {
+            let sig = make_sig(vec![ResKind::ViewText], form, false);
+            let (m, h) = make_arm(sig);
+            if let Err(e) = m.validate() {
+                panic!(
+                    "expected AAPCS64 admit for {:?}, got: {e}",
+                    m.facts.functions[0].resource
+                );
+            }
+            assert!(m.admit(&h).is_ok());
+        }
+        // Still rejected: OutBytes, Handle, ViewBytes, async ViewText
+        for (params, async_completion) in [
+            (vec![ResKind::OutBytes], false),
+            (vec![ResKind::ViewBytes], false),
+            (vec![ResKind::Handle { provider: "p".into() }], false),
+            (vec![ResKind::ViewText], true),
+        ] {
+            let sig = make_sig(
+                params,
+                ResourceForm::Pure { ret: ResOut::I32 },
+                async_completion,
+            );
+            let (m, _) = make_arm(sig);
+            assert!(
+                m.validate().is_err(),
+                "expected AAPCS64 reject for {:?}",
+                m.facts.functions[0].resource
             );
         }
     }

@@ -1,19 +1,18 @@
-//! PLAN-1040: the Linux x86-64 ELF platform shim (`mn-platform-shim-elf`)
+//! PLAN-1040: the Linux ELF platform shim (`mn-platform-shim-elf`)
 //! and the linked-ELF dependency audit.
 //!
 //! Mirrors the PLAN-1039 Win64 shim's ledger semantics slot for slot
 //! (same `mn_pio_state` layout, same checked negative `ERR_*` codes,
 //! same generation-encoded handles) but performs the OS boundary through
-//! the raw `mn_syscall*` stubs of the linux support object — `write`
-//! (1), `close` (3), `mmap` (9), `munmap` (11), `openat` (257) — with
+//! the raw `mn_syscall*` stubs of the Linux support object, using the
+//! syscall numbers of the requested machine, with
 //! ZERO libc/CRT: no imports but the stubs, page size from the
 //! `_start`-filled `mn_pagesz` auxv slot. The probe seam
 //! (`mn_pio_probe_*`) returns RAW syscall results (positive fd/count,
 //! negative errno) — classification is the guest's oracle.
 
 use crate::config::{LINUX_PAGESZ_SYMBOL, MAX_COFF_BYTES};
-use crate::emit::make_isa_for;
-use crate::mn_target::MnOsTarget;
+use crate::mn_target::TargetDesc;
 use crate::platform_io::{
     cranelift_shim_sig_for, declare_fn, define_fn, ret_err, shim_symbol_for, H_LAST_OS_ERROR,
     H_LIVE_MAPPED, H_NUM_SLOTS, H_WRITTEN_TOTAL, KIND_MEM, KIND_STREAM, MAX_NATIVE_SLOTS,
@@ -21,9 +20,9 @@ use crate::platform_io::{
 };
 use crate::MnError;
 use ace_av_core::platform_io::{
-    linux_sysno, PlatformOpKind, ERR_BORROWED, ERR_BUDGET, ERR_INVALID_BOUNDS, ERR_INVALID_VALUE,
-    ERR_OS_FAILED, MAX_OS_REGION_BYTES, MAX_PLATFORM_CALL_BYTES, MAX_PLATFORM_RUN_BYTES,
-    MAX_PROBE_PATH_BYTES, PROBE_AT_FDCWD,
+    PlatformOpKind, ERR_BORROWED, ERR_BUDGET, ERR_INVALID_BOUNDS, ERR_INVALID_VALUE, ERR_OS_FAILED,
+    MAX_OS_REGION_BYTES, MAX_PLATFORM_CALL_BYTES, MAX_PLATFORM_RUN_BYTES, MAX_PROBE_PATH_BYTES,
+    PROBE_AT_FDCWD,
 };
 use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::{types, AbiParam, InstBuilder, MemFlags, Signature};
@@ -33,7 +32,7 @@ use cranelift_object::{ObjectBuilder, ObjectModule};
 
 const CONV: cranelift_codegen::isa::CallConv = cranelift_codegen::isa::CallConv::SystemV;
 
-// Linux x86-64 UAPI constants of this shim.
+// Shared Linux UAPI constants of this shim.
 const PROT_READ_WRITE: i64 = 0x3;
 const MAP_PRIVATE_ANONYMOUS: i64 = 0x22;
 const MAP_FD_NONE: i64 = -1;
@@ -129,7 +128,7 @@ fn load_pagesz(
     fb.ins().load(types::I32, flags, addr, 0)
 }
 
-/// `ret` in `-4095..=-1` → the raw errno range of x86-64 syscalls.
+/// `ret` in `-4095..=-1` → the raw errno range of Linux syscalls.
 fn in_errno_range(
     fb: &mut FunctionBuilder<'_>,
     ret: cranelift_codegen::ir::Value,
@@ -144,7 +143,7 @@ fn in_errno_range(
 /// Emit the standalone Linux ELF platform shim. Zero libc/CRT, zero
 /// imports besides the raw syscall stubs and the `mn_pagesz` slot.
 pub fn emit_platform_shim_elf() -> Result<Vec<u8>, MnError> {
-    emit_platform_shim_elf_inner(true, false)
+    emit_platform_shim_elf_for(TargetDesc::LINUX_X86_64, false)
 }
 
 /// Emit the Linux ELF platform shim for ordinary ACE stdlib packages:
@@ -153,14 +152,18 @@ pub fn emit_platform_shim_elf() -> Result<Vec<u8>, MnError> {
 /// `mn_pio_xfer_state_address`, `mn_pio_local_find_slot`,
 /// `mn_pio_local_alloc_slot`).
 pub fn emit_platform_shim_elf_for_packages() -> Result<Vec<u8>, MnError> {
-    emit_platform_shim_elf_inner(false, true)
+    emit_platform_shim_elf_for(TargetDesc::LINUX_X86_64, true)
 }
 
-fn emit_platform_shim_elf_inner(
-    include_sys973_stubs: bool,
+pub fn emit_platform_shim_elf_for(
+    target: TargetDesc,
     export_ledger_hooks: bool,
 ) -> Result<Vec<u8>, MnError> {
-    let isa = make_isa_for(MnOsTarget::LinuxGnu)?;
+    let include_sys973_stubs = !export_ledger_hooks;
+    let numbers = target
+        .linux_syscalls()
+        .ok_or_else(|| MnError::Unsupported("target", target.triple().into()))?;
+    let isa = crate::emit::make_isa_for_target(target)?;
     let builder = ObjectBuilder::new(isa, "mn-platform-shim-elf", default_libcall_names())
         .map_err(|e| MnError::Backend(format!("elf platform shim builder: {e}")))?;
     let mut om = ObjectModule::new(builder);
@@ -339,7 +342,7 @@ fn emit_platform_shim_elf_inner(
             fb.switch_to_block(do_os);
             let os_fd = fb.ins().load(types::I64, flags, slot, S_OS_PTR);
             let buf_ptr = fb.ins().iadd(ptr, off64);
-            let nr = fb.ins().iconst(types::I64, linux_sysno::WRITE as i64);
+            let nr = fb.ins().iconst(types::I64, numbers.write as i64);
             let wc = om.declare_func_in_func(sys.s3, fb.func);
             let call = fb.ins().call(wc, &[nr, os_fd, buf_ptr, chunk64]);
             let ret = fb.inst_results(call)[0];
@@ -559,7 +562,7 @@ fn emit_platform_shim_elf_inner(
 
             fb.switch_to_block(do_map);
             let z64 = fb.ins().iconst(types::I64, 0);
-            let nr = fb.ins().iconst(types::I64, linux_sysno::MMAP as i64);
+            let nr = fb.ins().iconst(types::I64, numbers.mmap as i64);
             let prot = fb.ins().iconst(types::I64, PROT_READ_WRITE);
             let mflags = fb.ins().iconst(types::I64, MAP_PRIVATE_ANONYMOUS);
             let fdm1 = fb.ins().iconst(types::I64, MAP_FD_NONE);
@@ -635,7 +638,7 @@ fn emit_platform_shim_elf_inner(
             fb.switch_to_block(do_unmap);
             let base_ptr = fb.ins().load(types::I64, flags, slot, S_OS_PTR);
             let mapped = fb.ins().load(types::I64, flags, slot, S_MAPPED_LEN);
-            let nr = fb.ins().iconst(types::I64, linux_sysno::MUNMAP as i64);
+            let nr = fb.ins().iconst(types::I64, numbers.munmap as i64);
             let uc = om.declare_func_in_func(sys.s2, fb.func);
             let call = fb.ins().call(uc, &[nr, base_ptr, mapped]);
             let ret = fb.inst_results(call)[0];
@@ -989,7 +992,7 @@ fn emit_platform_shim_elf_inner(
             let nul8 = fb.ins().iconst(types::I8, 0);
             fb.ins().store(flags, nul8, dst_end, 0);
 
-            let nr = fb.ins().iconst(types::I64, linux_sysno::OPENAT as i64);
+            let nr = fb.ins().iconst(types::I64, numbers.openat as i64);
             let dir64 = fb.ins().sextend(types::I64, dirfd);
             let bufaddr = fb.ins().symbol_value(types::I64, gv2);
             let clo = fb.ins().iconst(types::I64, O_CLOEXEC);
@@ -1055,7 +1058,7 @@ fn emit_platform_shim_elf_inner(
             fb.ins().return_(&[z32]);
 
             fb.switch_to_block(do_wr);
-            let nr = fb.ins().iconst(types::I64, linux_sysno::WRITE as i64);
+            let nr = fb.ins().iconst(types::I64, numbers.write as i64);
             let fd64 = fb.ins().sextend(types::I64, fd);
             let len64 = fb.ins().sextend(types::I64, len);
             let sc = om.declare_func_in_func(sys.s3, fb.func);
@@ -1089,7 +1092,7 @@ fn emit_platform_shim_elf_inner(
             ret_err(fb, ERR_INVALID_VALUE);
 
             fb.switch_to_block(do_close);
-            let nr = fb.ins().iconst(types::I64, linux_sysno::CLOSE as i64);
+            let nr = fb.ins().iconst(types::I64, numbers.close as i64);
             let fd64 = fb.ins().sextend(types::I64, fd);
             let sc = om.declare_func_in_func(sys.s1, fb.func);
             let call = fb.ins().call(sc, &[nr, fd64]);
@@ -1291,6 +1294,12 @@ pub fn audit_elf_dependencies(elf_bytes: &[u8]) -> Result<ElfDependencyReport, M
             } else {
                 &[][..]
             };
+            if sym_off
+                .checked_add(sym_size)
+                .is_none_or(|end| end > elf_bytes.len())
+            {
+                return Err(err("symbol table overruns the file"));
+            }
             for off in (0..sym_size).step_by(entsize) {
                 let sym = sym_off + off;
                 if sym + 24 > elf_bytes.len() {
@@ -1346,4 +1355,94 @@ pub fn audit_elf_dependencies(elf_bytes: &[u8]) -> Result<ElfDependencyReport, M
         has_dynamic,
         undefined_symbols,
     })
+}
+
+/// Admission for a freshly linked, unstripped console image. Unlike the
+/// legacy dependency report, this also checks what the kernel will map.
+pub fn audit_elf_for_target(
+    target: crate::mn_target::TargetDesc,
+    bytes: &[u8],
+    page: u64,
+) -> Result<u64, MnError> {
+    use cranelift_object::object::{
+        elf, read::elf::ElfFile64, LittleEndian as Le, Object, ObjectSymbol, SymbolKind,
+    };
+    target.require_linux_door()?;
+    let bad = |why: &str| MnError::Admit("elf", format!("{}: {why}", target.triple()));
+    let image = ElfFile64::<Le>::parse(bytes).map_err(|e| bad(&e.to_string()))?;
+    let header = image.elf_header();
+    if header.e_type.get(Le) != elf::ET_EXEC
+        || header.e_machine.get(Le) != target.elf_machine()
+        || header.e_version.get(Le) != 1
+        || header.e_ehsize.get(Le) != 64
+        || header.e_phentsize.get(Le) != 56
+        || header.e_shentsize.get(Le) != 64
+    {
+        return Err(bad("wrong ELF64 executable header or machine"));
+    }
+    let arm = target == crate::mn_target::TargetDesc::LINUX_AARCH64;
+    let entry = image.entry();
+    if !matches!(page, 4096 | 16384 | 65536) || entry == 0 || (arm && entry % 4 != 0) {
+        return Err(bad("invalid page size or entry alignment"));
+    }
+    let mut executable = false;
+    let mut end = 0;
+    for ph in image.elf_program_headers() {
+        match ph.p_type.get(Le) {
+            elf::PT_INTERP => return Err(bad("PT_INTERP")),
+            elf::PT_DYNAMIC => return Err(bad("PT_DYNAMIC")),
+            elf::PT_LOAD => (),
+            _ => continue,
+        }
+        let (off, va, align) = (ph.p_offset.get(Le), ph.p_vaddr.get(Le), ph.p_align.get(Le));
+        let (file, mem) = (ph.p_filesz.get(Le), ph.p_memsz.get(Le));
+        if !align.is_power_of_two()
+            || align < page
+            || va % align != off % align
+            || va < end
+            || file > mem
+            || off.checked_add(file).is_none_or(|n| n > bytes.len() as u64)
+        {
+            return Err(bad("invalid PT_LOAD range or alignment"));
+        }
+        end = va
+            .checked_add(mem)
+            .and_then(|v| v.checked_next_multiple_of(page))
+            .ok_or_else(|| bad("PT_LOAD address overflow"))?;
+        if ph.p_flags.get(Le) & elf::PF_X != 0
+            && entry >= va
+            && entry
+                .checked_add(if arm { 4 } else { 1 })
+                .is_some_and(|v| v <= va + file)
+        {
+            executable = true;
+        }
+    }
+    if !executable {
+        return Err(bad("entry outside executable file-backed PT_LOAD"));
+    }
+    let mut start = false;
+    for symbol in image.symbols().chain(image.dynamic_symbols()) {
+        if symbol.is_undefined() && !symbol.is_local() && (arm || !symbol.is_weak()) {
+            return Err(bad("undefined import"));
+        }
+        if symbol
+            .name_bytes()
+            .map_err(|_| bad("invalid symbol name"))?
+            == b"_start"
+        {
+            if start
+                || !symbol.is_definition()
+                || symbol.kind() != SymbolKind::Text
+                || symbol.address() != entry
+            {
+                return Err(bad("invalid _start"));
+            }
+            start = true;
+        }
+    }
+    if !start {
+        return Err(bad("missing _start"));
+    }
+    Ok(entry)
 }

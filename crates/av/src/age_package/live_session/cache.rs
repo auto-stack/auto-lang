@@ -37,8 +37,8 @@ use ace_av_core::span_map::SpanSegments;
 use ace_core::source::age_component::ImportedStore;
 use ace_core::source::age_h0::LegacyWidgetAlias;
 use ace_core::source::age_package::{
-    AgeWidgetWatchSource, ForwardLiteral, PackageLazyHints, AGE_PACKAGE_DOMAIN,
-    FILE_LIST_BINDING, TODO_SERVICE_BINDING,
+    AgeWidgetWatchSource, ForwardLiteral, FrozenListElementHint, ModelDataLazyHint,
+    PackageLazyHints, AGE_PACKAGE_DOMAIN, FILE_LIST_BINDING, TODO_SERVICE_BINDING,
 };
 use ace_core::source::packages::{PackageImplLayer, PackageModuleInput, ProviderKind};
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
@@ -55,7 +55,7 @@ pub(super) use crate::cache::{
 };
 use crate::wire::WireCodec;
 
-pub const WIDGET_PROGRAM_CACHE_VERSION: &str = "ace.widget-program-cache/v7";
+pub const WIDGET_PROGRAM_CACHE_VERSION: &str = "ace.widget-program-cache/v8";
 const MANIFEST_ENVELOPE_OWNER: &str = "age.package/widget-program";
 /// Keep each staging batch well below half of `ManagedStore::STAGING_BUDGET` (8 MiB),
 /// since `put_batch_inner` reserves `2 * total_framed`.
@@ -211,6 +211,22 @@ struct WidgetLazyManifestDto {
 }
 
 #[derive(Serialize, Deserialize)]
+struct ModelDataLazyHintDto {
+    module_key: String,
+    component: String,
+    assigned_fields: Vec<String>,
+    handler_iterated_fields: Vec<String>,
+    view_iterated_fields: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+enum FrozenListElementHintDto {
+    Scalar(String),
+    Record(Vec<(String, String)>),
+    Dynamic,
+}
+
+#[derive(Serialize, Deserialize)]
 struct PackageLazyHintsDto {
     uses_text_split: bool,
     uses_checked_text_methods: bool,
@@ -221,6 +237,10 @@ struct PackageLazyHintsDto {
     component_queues: Vec<(String, String, bool, bool, bool)>,
     #[serde(default)]
     view_data_overrides: Vec<(String, String, Vec<String>, Vec<String>)>,
+    #[serde(default)]
+    model_data_hints: Vec<ModelDataLazyHintDto>,
+    #[serde(default)]
+    frozen_built_lists: Vec<(String, String, Vec<(String, FrozenListElementHintDto)>)>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -1060,6 +1080,47 @@ impl WidgetProgram {
                             )
                         })
                         .collect(),
+                    model_data_hints: backend
+                        .hints
+                        .model_data_hints
+                        .iter()
+                        .map(|((m, n), h)| ModelDataLazyHintDto {
+                            module_key: m.clone(),
+                            component: n.clone(),
+                            assigned_fields: h.assigned_fields.iter().cloned().collect(),
+                            handler_iterated_fields: h
+                                .handler_iterated_fields
+                                .iter()
+                                .cloned()
+                                .collect(),
+                            view_iterated_fields: h.view_iterated_fields.iter().cloned().collect(),
+                        })
+                        .collect(),
+                    frozen_built_lists: backend
+                        .hints
+                        .frozen_built_lists
+                        .iter()
+                        .map(|((m, n), fields)| {
+                            let encoded = fields
+                                .iter()
+                                .map(|(f, h)| {
+                                    let dto = match h {
+                                        FrozenListElementHint::Scalar(w) => {
+                                            FrozenListElementHintDto::Scalar(w.clone())
+                                        }
+                                        FrozenListElementHint::Record(r) => {
+                                            FrozenListElementHintDto::Record(r.clone())
+                                        }
+                                        FrozenListElementHint::Dynamic => {
+                                            FrozenListElementHintDto::Dynamic
+                                        }
+                                    };
+                                    (f.clone(), dto)
+                                })
+                                .collect();
+                            (m.clone(), n.clone(), encoded)
+                        })
+                        .collect(),
                 },
                 eager_handlers: backend.metrics.eager_handlers,
             })
@@ -1331,6 +1392,30 @@ impl WidgetProgram {
                     (mutated.into_iter().collect(), used.into_iter().collect()),
                 );
             }
+            let mut model_data_hints = BTreeMap::new();
+            for dto in lm.hints.model_data_hints {
+                model_data_hints.insert(
+                    (dto.module_key, dto.component),
+                    ModelDataLazyHint {
+                        assigned_fields: dto.assigned_fields.into_iter().collect(),
+                        handler_iterated_fields: dto.handler_iterated_fields.into_iter().collect(),
+                        view_iterated_fields: dto.view_iterated_fields.into_iter().collect(),
+                    },
+                );
+            }
+            let mut frozen_built_lists = BTreeMap::new();
+            for (m, n, fields) in lm.hints.frozen_built_lists {
+                let mut map = BTreeMap::new();
+                for (f, h) in fields {
+                    let hint = match h {
+                        FrozenListElementHintDto::Scalar(w) => FrozenListElementHint::Scalar(w),
+                        FrozenListElementHintDto::Record(r) => FrozenListElementHint::Record(r),
+                        FrozenListElementHintDto::Dynamic => FrozenListElementHint::Dynamic,
+                    };
+                    map.insert(f, hint);
+                }
+                frozen_built_lists.insert((m, n), map);
+            }
             let hints = PackageLazyHints {
                 uses_text_split: lm.hints.uses_text_split,
                 uses_checked_text_methods: lm.hints.uses_checked_text_methods,
@@ -1340,6 +1425,8 @@ impl WidgetProgram {
                 force_auto_profile: lm.hints.force_auto_profile,
                 component_queues,
                 view_data_overrides,
+                model_data_hints,
+                frozen_built_lists,
             };
             let mut specs = BTreeMap::new();
             let mut entries = Vec::with_capacity(lm.specs.len());

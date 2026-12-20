@@ -1,4 +1,4 @@
-//! PLAN-1181: target-aware Linux x86-64 ELF builder for direct AC ordinary-language
+//! PLAN-1181: target-aware Linux ELF builder for direct AC ordinary-language
 //! and scalar diagnostic cases. Consumes the exact same front door, lowering,
 //! admission, and `mn.source-diagnostic/1` snapshot as `MnDriver::request_language`,
 //! emits System V ELF objects, links freestanding static ELF64 executables with
@@ -21,6 +21,10 @@ use std::path::Path;
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum LinuxAcBuildOutcome {
     Ready {
+        /// In-process launch identity for the admitted ARM image. The
+        /// existing x86 worker JSON contract stays byte-for-byte unchanged.
+        #[serde(skip)]
+        link: Option<link_driver::ElfLink>,
         arm: String,
         elf_path: String,
         lang_error: bool,
@@ -143,6 +147,41 @@ pub fn build_direct_ac_linux_with_foreign(
     extra_libs: &[std::path::PathBuf],
     lang_nonce: u64,
 ) -> LinuxAcBuildOutcome {
+    build_source(
+        TargetDesc::LINUX_X86_64,
+        recipe,
+        src,
+        module_path,
+        entry,
+        caps,
+        workdir,
+        out_elf,
+        text_lib_linux,
+        collections_lib_linux,
+        sched_lib_linux,
+        foreign,
+        extra_libs,
+        lang_nonce,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_source(
+    target: TargetDesc,
+    recipe: &str,
+    src: &str,
+    module_path: &str,
+    entry: &str,
+    caps: &[String],
+    workdir: &Path,
+    out_elf: &Path,
+    text_lib_linux: &Path,
+    collections_lib_linux: &Path,
+    sched_lib_linux: Option<&Path>,
+    foreign: Option<&ace_av::foreign_source::ForeignSpec>,
+    extra_libs: &[std::path::PathBuf],
+    lang_nonce: u64,
+) -> LinuxAcBuildOutcome {
     if src.len() > config::MAX_INPUT_BYTES {
         return oversized(src.len());
     }
@@ -155,6 +194,7 @@ pub fn build_direct_ac_linux_with_foreign(
             let snapshot = fnv1a64(src.as_bytes());
             let arm = compiled.arm();
             build_module_elf(
+                target,
                 compiled.checked(),
                 src,
                 module_path,
@@ -187,15 +227,27 @@ pub fn build_direct_ac_linux_with_foreign(
                         }
                     };
                     let manifest = artifacts.admitted.manifest();
-                    if manifest.target != MnOsTarget::LinuxGnu.triple()
-                        || manifest.callconv != ace_foreign_contract::plan::LINUX_CALLCONV
-                        || artifacts.import_lib.extension().and_then(|v| v.to_str()) != Some("a")
+                    let expected_abi =
+                        ace_foreign_contract::plan::ProviderAbi::for_target(target.triple());
+                    if expected_abi.is_none_or(|abi| {
+                        manifest.target != abi.target() || manifest.callconv != abi.callconv()
+                    }) || artifacts.import_lib.extension().and_then(|v| v.to_str()) != Some("a")
                     {
                         return LinuxAcBuildOutcome::Error {
                             code: "mn.foreign.target".into(),
-                            message: "expected Linux x86-64 SysV provider and static archive"
-                                .into(),
+                            message: format!(
+                                "expected {} provider and static archive",
+                                target.triple()
+                            ),
                         };
+                    }
+                    if target == TargetDesc::LINUX_AARCH64 {
+                        if let Err(err) = target.require_runtime_library(&artifacts.import_lib) {
+                            return LinuxAcBuildOutcome::Error {
+                                code: err.code(),
+                                message: err.message(),
+                            };
+                        }
                     }
                     foreign_libs.push(artifacts.import_lib);
                     foreign_admitted = Some(artifacts.admitted);
@@ -229,6 +281,7 @@ pub fn build_direct_ac_linux_with_foreign(
             let snapshot = fnv1a64(src.as_bytes());
             let arm = compiled.arm();
             build_module_elf(
+                target,
                 compiled.checked(),
                 src,
                 module_path,
@@ -297,6 +350,35 @@ pub fn build_direct_ac_linux_project_with_sched(
     sched_lib_linux: Option<&Path>,
     lang_nonce: u64,
 ) -> LinuxAcBuildOutcome {
+    build_project(
+        TargetDesc::LINUX_X86_64,
+        entry_path,
+        files,
+        entry,
+        caps,
+        workdir,
+        out_elf,
+        text_lib_linux,
+        collections_lib_linux,
+        sched_lib_linux,
+        lang_nonce,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_project(
+    target: TargetDesc,
+    entry_path: &str,
+    files: std::collections::BTreeMap<String, String>,
+    entry: &str,
+    caps: &[String],
+    workdir: &Path,
+    out_elf: &Path,
+    text_lib_linux: &Path,
+    collections_lib_linux: &Path,
+    sched_lib_linux: Option<&Path>,
+    lang_nonce: u64,
+) -> LinuxAcBuildOutcome {
     let total_bytes: usize = files.values().map(|s| s.len()).sum();
     if total_bytes > config::MAX_INPUT_BYTES {
         return oversized(total_bytes);
@@ -316,6 +398,7 @@ pub fn build_direct_ac_linux_project_with_sched(
     };
     let arm = compiled.arm();
     build_module_elf(
+        target,
         compiled.checked(),
         &entry_src,
         entry_path,
@@ -369,7 +452,8 @@ pub fn build_direct_ac_linux_for_target(
             message: err.message(),
         };
     }
-    build_direct_ac_linux_with_foreign(
+    build_source(
+        target,
         recipe,
         src,
         module_path,
@@ -416,7 +500,8 @@ pub fn build_direct_ac_linux_project_for_target(
             message: err.message(),
         };
     }
-    build_direct_ac_linux_project_with_sched(
+    build_project(
+        target,
         entry_path,
         files,
         entry,
@@ -443,6 +528,94 @@ fn require_target_libraries<'a>(
         target.require_runtime_library(lib)?;
     }
     Ok(())
+}
+
+/// Observation-only freestanding ARM64 entry. No user stderr, runtime
+/// library or foreign environment shares the authenticated report channel.
+/// Callers choose a fresh nonzero nonce independent of guest input.
+pub fn build_aarch64_scalar_probe(
+    module: &MirModule,
+    workdir: &Path,
+    nonce: u64,
+) -> Result<link_driver::ElfLink, MnError> {
+    if !module.is_host_console_profile() {
+        return Err(MnError::Unsupported(
+            "scalar",
+            "expected host console MIR".into(),
+        ));
+    }
+    let mut objects = Vec::new();
+    let wrapper = emit_aarch64_scalar_objects(module, nonce, |unit| {
+        objects.push(ObjectInput {
+            name: unit.symbol,
+            bytes: unit.bytes,
+        });
+        Ok(())
+    })?;
+    link_driver::link_aarch64_elf(&objects, &wrapper.bytes, workdir)
+}
+
+/// Stream reverified freestanding scalar objects to a bounded consumer.
+/// No domain conversion: each split unit keeps its original MIR profile.
+pub fn emit_aarch64_scalar_objects(
+    module: &MirModule,
+    nonce: u64,
+    mut push: impl FnMut(emit::UnitObject) -> Result<(), MnError>,
+) -> Result<emit::UnitObject, MnError> {
+    let target = TargetDesc::LINUX_AARCH64;
+    target.require_linux_door()?;
+    verify_mir(module).map_err(|e| MnError::Admit("mir", format!("{e:?}")))?;
+    let entry = module
+        .funcs
+        .get(module.entry as usize)
+        .ok_or_else(|| MnError::Unsupported("scalar", "missing entry".into()))?;
+    if nonce == 0
+        || module.is_unit
+        || !module.init.is_empty()
+        || !module.globals.is_empty()
+        || !module.host_imports.is_empty()
+        || !module.sig_of(entry.sig).is_some_and(|s| {
+            s.params.is_empty() && matches!(module.types.get(s.result as usize), Some(MirType::I32))
+        })
+        || module.funcs.iter().flat_map(|f| &f.slots).any(|s| {
+            !matches!(
+                module.types.get(s.ty as usize),
+                Some(MirType::I32 | MirType::Bool)
+            )
+        })
+    {
+        return Err(MnError::Unsupported(
+            "scalar",
+            "ARM64 probe requires pure i32/bool code, () -> i32 and a nonzero nonce".into(),
+        ));
+    }
+    let units = ace_av::cache::split_units(module)
+        .map_err(|e| MnError::Backend(format!("scalar split: {e}")))?;
+    for unit in &units {
+        push(emit::emit_scalar_probe_elf(target, unit)?)?;
+    }
+    let shim = |name: &str, bytes| emit::UnitObject {
+        symbol: name.into(),
+        imports: Vec::new(),
+        bytes,
+    };
+    push(shim(
+        config::LINUX_START_TRAMPOLINE,
+        linux_support::emit_linux_support_object_for(target)?,
+    ))?;
+    push(shim(
+        "mn_typed_trap",
+        console::emit_lang_trap_shim_elf_for(target, nonce)?,
+    ))?;
+    push(shim(
+        console::LANG_EXIT_REPORT_SYMBOL,
+        console::emit_lang_exit_shim_elf_for(target, nonce)?,
+    ))?;
+    let symbol = symbols::function_symbol(&module.owner, &entry.name);
+    Ok(shim(
+        config::START_SYMBOL,
+        emit::emit_language_wrapper_for(target, &symbol, false, false, true)?,
+    ))
 }
 
 fn oversized(bytes: usize) -> LinuxAcBuildOutcome {
@@ -472,6 +645,7 @@ fn diagnosed(src: &str, path: &str, failure: sd::CompileFailure) -> LinuxAcBuild
 
 #[allow(clippy::too_many_arguments)]
 fn build_module_elf(
+    target: TargetDesc,
     checked: &ace_core::verify::CheckedModule,
     src: &str,
     path: &str,
@@ -535,6 +709,7 @@ fn build_module_elf(
         && collections_lower::module_has_error_edges(&module);
     let res = if driver::closures::module_has_closure_instructions(&module) {
         build_closures_elf(
+            target,
             checked,
             snapshot,
             entry,
@@ -543,12 +718,13 @@ fn build_module_elf(
             collections_lib_linux,
             nonce,
         )
-        .map(|lang_err| ("closures", lang_err))
+        .map(|(lang_err, link)| ("closures", lang_err, link))
     } else if !sched_lane_module
         && (collections::module_has_collections_instructions(&module)
             || collections::module_has_dynamic_value_face(&module))
     {
         build_collections_elf(
+            target,
             &module,
             entry,
             workdir,
@@ -556,9 +732,10 @@ fn build_module_elf(
             collections_lib_linux,
             nonce,
         )
-        .map(|lang_err| ("collections", lang_err))
+        .map(|(lang_err, link)| ("collections", lang_err, link))
     } else {
         build_generic_elf(
+            target,
             &module,
             entry,
             workdir,
@@ -572,13 +749,14 @@ fn build_module_elf(
         )
     };
     match res {
-        Ok((arm, lang_error)) => LinuxAcBuildOutcome::Ready {
+        Ok((arm, lang_error, link)) => LinuxAcBuildOutcome::Ready {
+            link,
             arm: arm.to_string(),
             elf_path: out_elf.display().to_string(),
             lang_error,
             lang_nonce_hex: format!("{lang_nonce:016x}"),
-            target: MnOsTarget::LinuxGnu.triple().to_string(),
-            abi: MnOsTarget::LinuxGnu.abi_tag().to_string(),
+            target: target.triple().to_string(),
+            abi: target.abi_tag().to_string(),
         },
         Err(MnError::MirVerify {
             code,
@@ -645,6 +823,7 @@ fn build_module_elf(
 /// with `is_language`, linked through the collections runtime). The same ELF
 /// unit/wrapper emitters the PLAN-1063 stdlib builder already uses on Linux.
 fn build_closures_elf(
+    target: TargetDesc,
     checked: &ace_core::verify::CheckedModule,
     snapshot: u64,
     entry: &str,
@@ -652,7 +831,7 @@ fn build_closures_elf(
     out_elf: &Path,
     collections_lib_linux: &Path,
     lang_nonce: u64,
-) -> Result<bool, MnError> {
+) -> Result<(bool, Option<link_driver::ElfLink>), MnError> {
     let caps = ace_lowering::hir_adapter::base_capabilities(checked);
     let units = driver::closures::units_from_checked_with_platform(
         checked, snapshot, &caps, true, false, entry,
@@ -680,7 +859,7 @@ fn build_closures_elf(
     };
     let mut objects = Vec::with_capacity(units.len() + 3);
     for (i, unit) in units.iter().enumerate() {
-        let obj = crate::closures_lower::emit_unit_elf_language_with(unit, lang_err)?;
+        let obj = crate::closures_lower::emit_unit_elf_for(target, unit, lang_err, false)?;
         objects.push(ObjectInput {
             name: format!("mn-closures-unit-{i}"),
             bytes: obj.bytes,
@@ -688,19 +867,19 @@ fn build_closures_elf(
     }
     objects.push(ObjectInput {
         name: "mn-linux-support".into(),
-        bytes: linux_support::emit_linux_support_object()?,
+        bytes: linux_support::emit_linux_support_object_for(target)?,
     });
     if lang_err {
         objects.push(ObjectInput {
             name: "mn-lang-error-shim-elf".into(),
-            bytes: console::emit_lang_error_shim_elf(false, lang_nonce)?,
+            bytes: console::emit_lang_error_shim_elf_for(target, false, lang_nonce)?,
         });
     }
     let report_wide_exit = lang_nonce != 0;
     if report_wide_exit {
         objects.push(ObjectInput {
             name: "mn-lang-exit-shim-elf".into(),
-            bytes: console::emit_lang_exit_shim_elf(lang_nonce)?,
+            bytes: console::emit_lang_exit_shim_elf_for(target, lang_nonce)?,
         });
     }
     let knobs = WrapperKnobs {
@@ -708,11 +887,30 @@ fn build_closures_elf(
         lang_nonce,
         ..WrapperKnobs::default()
     };
-    let wrapper = collections_lower::emit_wrapper_elf_with_wide_exit(
+    let wrapper = collections_lower::emit_wrapper_impl(
         &entry_meta.symbol,
         &knobs,
+        None,
+        &[],
+        0,
+        ExitMode::Cell,
+        target,
         report_wide_exit,
     )?;
+    if target == TargetDesc::LINUX_AARCH64 {
+        let link = link_driver::link_arm(
+            &objects,
+            &wrapper,
+            workdir,
+            link_driver::ArmRuntime::Language {
+                archive: collections_lib_linux,
+                output: out_elf,
+                extra_libs: &[],
+                allow_multiple_definition: false,
+            },
+        )?;
+        return Ok((lang_err, Some(link)));
+    }
     let linked = link_driver::link_elf_with_libs(
         &objects,
         &wrapper,
@@ -722,11 +920,12 @@ fn build_closures_elf(
         "plan1251-linux-language-closures",
     )?;
     publish_and_audit(&linked.exe_path, out_elf)?;
-    Ok(lang_err)
+    Ok((lang_err, None))
 }
 
 #[allow(clippy::too_many_arguments)]
 fn build_generic_elf(
+    target: TargetDesc,
     module: &MirModule,
     entry: &str,
     workdir: &Path,
@@ -737,7 +936,7 @@ fn build_generic_elf(
     foreign_env: Option<&ace_foreign_contract::manual::AdmittedForeign>,
     lang_nonce: u64,
     scalar_trap_probe: bool,
-) -> Result<(&'static str, bool), MnError> {
+) -> Result<(&'static str, bool, Option<link_driver::ElfLink>), MnError> {
     let checked_mir = verify_mir(module).map_err(|e| {
         let code = match &e {
             MirVerifyError::Unsupported { code, .. } => format!("mir.{code}"),
@@ -749,14 +948,9 @@ fn build_generic_elf(
     let sched_lane = crate::sched::module_has_sched_instructions(checked_mir.module());
     let sched_ctx = if sched_lane {
         Some(
-            crate::sched::sched_callees_for_target(
-                checked_mir.module(),
-                true,
-                MnOsTarget::LinuxGnu,
-            )
-            .map_err(|d| {
-                MnError::Unsupported("sched.value", format!("{}: {}", d.code, d.message))
-            })?,
+            crate::sched::sched_callees_for_desc(checked_mir.module(), true, target).map_err(
+                |d| MnError::Unsupported("sched.value", format!("{}: {}", d.code, d.message)),
+            )?,
         )
     } else {
         None
@@ -775,12 +969,20 @@ fn build_generic_elf(
     }
     let mut objects = Vec::with_capacity(units.len() + 4);
     for (i, unit) in units.iter().enumerate() {
-        let obj = if scalar_trap_probe {
+        let obj = if target == TargetDesc::LINUX_AARCH64 {
+            emit::emit_arm_language_unit(
+                unit,
+                foreign_env,
+                sched_ctx.as_ref(),
+                lang_err,
+                scalar_trap_probe,
+            )?
+        } else if scalar_trap_probe {
             emit::emit_language_foreign_unit_elf_trap_probe_with(unit, foreign_env, lang_err)?
         } else {
             match &sched_ctx {
-            Some(ctx) => emit::emit_language_sched_unit_elf_with(unit, ctx, lang_err)?,
-            None => emit::emit_language_foreign_unit_elf_with(unit, foreign_env, lang_err)?,
+                Some(ctx) => emit::emit_language_sched_unit_elf_with(unit, ctx, lang_err)?,
+                None => emit::emit_language_foreign_unit_elf_with(unit, foreign_env, lang_err)?,
             }
         };
         objects.push(ObjectInput {
@@ -790,23 +992,25 @@ fn build_generic_elf(
     }
     objects.push(ObjectInput {
         name: "mn-linux-support".into(),
-        bytes: linux_support::emit_linux_support_object()?,
+        bytes: linux_support::emit_linux_support_object_for(target)?,
     });
     if scalar_trap_probe {
         objects.push(ObjectInput {
             name: "mn-lang-trap-shim-elf".into(),
-            bytes: console::emit_lang_trap_shim_elf(lang_nonce)?,
+            bytes: console::emit_lang_trap_shim_elf_for(target, lang_nonce)?,
         });
     }
     let uses_host = checked_mir.module().funcs.iter().any(|f| {
-        f.blocks
-            .iter()
-            .any(|b| b.instrs.iter().any(|i| matches!(i, MirInstr::HostCall { .. })))
+        f.blocks.iter().any(|b| {
+            b.instrs
+                .iter()
+                .any(|i| matches!(i, MirInstr::HostCall { .. }))
+        })
     });
     if uses_host {
         objects.push(ObjectInput {
             name: "mn-console-shim-elf".into(),
-            bytes: console::emit_console_shim_elf()?,
+            bytes: console::emit_console_shim_elf_for(target)?,
         });
     }
     let uses_platform = checked_mir.module().funcs.iter().any(|f| {
@@ -819,24 +1023,27 @@ fn build_generic_elf(
     if uses_platform {
         objects.push(ObjectInput {
             name: "mn-platform-shim-elf".into(),
-            bytes: platform_io_linux::emit_platform_shim_elf()?,
+            bytes: platform_io_linux::emit_platform_shim_elf_for(target, false)?,
         });
     }
     if lang_err {
         objects.push(ObjectInput {
             name: "mn-lang-error-shim-elf".into(),
-            bytes: console::emit_lang_error_shim_elf(sched_lane, lang_nonce)?,
+            bytes: console::emit_lang_error_shim_elf_for(target, sched_lane, lang_nonce)?,
         });
     }
     let entry_unit = units
         .iter()
         .find(|u| u.funcs[0].name == entry)
         .ok_or_else(|| {
-            MnError::Unsupported("entry", format!("entry unit `{entry}` not among split units"))
+            MnError::Unsupported(
+                "entry",
+                format!("entry unit `{entry}` not among split units"),
+            )
         })?;
-    let sig = entry_unit
-        .sig_of(entry_unit.funcs[0].sig)
-        .ok_or_else(|| MnError::Unsupported("entry", format!("entry `{entry}` has no signature")))?;
+    let sig = entry_unit.sig_of(entry_unit.funcs[0].sig).ok_or_else(|| {
+        MnError::Unsupported("entry", format!("entry `{entry}` has no signature"))
+    })?;
     let mut unit_entry = false;
     let result_ok = match entry_unit.types.get(sig.result as usize) {
         Some(MirType::I32) | Some(MirType::Bool) | Some(MirType::Char) => true,
@@ -856,21 +1063,29 @@ fn build_generic_elf(
     if report_wide_exit {
         objects.push(ObjectInput {
             name: "mn-lang-exit-shim-elf".into(),
-            bytes: console::emit_lang_exit_shim_elf(lang_nonce)?,
+            bytes: console::emit_lang_exit_shim_elf_for(target, lang_nonce)?,
         });
     }
     let entry_symbol = symbols::function_symbol(&checked_mir.module().owner, entry);
     let wrapper = if sched_lane {
-        crate::sched::emit_sched_language_wrapper_elf(
+        crate::sched::emit_wrapper(
             &entry_symbol,
+            target,
             uses_platform,
+            true,
             unit_entry,
             lang_err,
             lang_nonce,
             report_wide_exit,
         )?
     } else {
-        emit::emit_language_wrapper_elf_with(&entry_symbol, unit_entry, lang_err, report_wide_exit)?
+        emit::emit_language_wrapper_for(
+            target,
+            &entry_symbol,
+            unit_entry,
+            lang_err,
+            report_wide_exit,
+        )?
     };
     let support_lib = if sched_lane {
         sched_lib_linux
@@ -879,6 +1094,21 @@ fn build_generic_elf(
     } else {
         text_lib_linux.to_path_buf()
     };
+    let lane = if sched_lane { "sched" } else { "generic" };
+    if target == TargetDesc::LINUX_AARCH64 {
+        let link = link_driver::link_arm(
+            &objects,
+            &wrapper,
+            workdir,
+            link_driver::ArmRuntime::Language {
+                archive: &support_lib,
+                output: out_elf,
+                extra_libs,
+                allow_multiple_definition: foreign_env.is_some(),
+            },
+        )?;
+        return Ok((lane, lang_err, Some(link)));
+    }
     let mut libs = vec![support_lib];
     libs.extend(extra_libs.iter().cloned());
     let linked = link_driver::link_elf_with_libs_opts(
@@ -895,28 +1125,32 @@ fn build_generic_elf(
         foreign_env.is_some(),
     )?;
     publish_and_audit(&linked.exe_path, out_elf)?;
-    Ok((if sched_lane { "sched" } else { "generic" }, lang_err))
+    Ok((lane, lang_err, None))
 }
 
 fn build_collections_elf(
+    target: TargetDesc,
     module: &MirModule,
     entry: &str,
     workdir: &Path,
     out_elf: &Path,
     collections_lib_linux: &Path,
     lang_nonce: u64,
-) -> Result<bool, MnError> {
+) -> Result<(bool, Option<link_driver::ElfLink>), MnError> {
     let units = ace_av::cache::split_units(module)
         .map_err(|e| MnError::Backend(format!("unit split: {e}")))?;
     let entry_unit = units
         .iter()
         .find(|u| u.funcs[0].name == entry)
         .ok_or_else(|| {
-            MnError::Unsupported("entry", format!("entry unit `{entry}` not among split units"))
+            MnError::Unsupported(
+                "entry",
+                format!("entry unit `{entry}` not among split units"),
+            )
         })?;
-    let sig = entry_unit
-        .sig_of(entry_unit.funcs[0].sig)
-        .ok_or_else(|| MnError::Unsupported("entry", format!("entry `{entry}` has no signature")))?;
+    let sig = entry_unit.sig_of(entry_unit.funcs[0].sig).ok_or_else(|| {
+        MnError::Unsupported("entry", format!("entry `{entry}` has no signature"))
+    })?;
     // PLAN-1251: mirror the Windows language lane (`collections_driver.rs`
     // `use_lang_nonce`). A language-lane nonce lets the collections runtime
     // report an authenticated runtime trap (`MN-LANG-TRAP <nonce> …`) and
@@ -938,7 +1172,9 @@ fn build_collections_elf(
                 .types
                 .iter()
                 .position(|t| matches!(t, MirType::I32))
-                .ok_or_else(|| MnError::Unsupported("entry", "Dyn entry has no i32 descriptor".into()))?;
+                .ok_or_else(|| {
+                    MnError::Unsupported("entry", "Dyn entry has no i32 descriptor".into())
+                })?;
             ExitMode::DynI32(layouts[idx].words())
         }
         Some(MirType::I32 | MirType::Bool | MirType::Char | MirType::Unit) => ExitMode::Cell,
@@ -959,7 +1195,7 @@ fn build_collections_elf(
     }
     let mut objects = Vec::with_capacity(units.len() + 3);
     for (i, unit) in units.iter().enumerate() {
-        let obj = collections_lower::emit_unit_elf_language(unit, lang_err)?;
+        let obj = collections_lower::emit_unit_elf_for(target, unit, lang_err)?;
         objects.push(ObjectInput {
             name: format!("mn-coll-unit-{i}"),
             bytes: obj.bytes,
@@ -967,19 +1203,20 @@ fn build_collections_elf(
     }
     objects.push(ObjectInput {
         name: "mn-linux-support".into(),
-        bytes: linux_support::emit_linux_support_object()?,
+        bytes: linux_support::emit_linux_support_object_for(target)?,
     });
     if lang_err {
         objects.push(ObjectInput {
             name: "mn-lang-error-shim-elf".into(),
-            bytes: console::emit_lang_error_shim_elf(false, lang_nonce)?,
+            bytes: console::emit_lang_error_shim_elf_for(target, false, lang_nonce)?,
         });
     }
-    let report_wide_exit = lang_nonce != 0 && matches!(exit_mode, ExitMode::Cell | ExitMode::DynI32(_));
+    let report_wide_exit =
+        lang_nonce != 0 && matches!(exit_mode, ExitMode::Cell | ExitMode::DynI32(_));
     if report_wide_exit {
         objects.push(ObjectInput {
             name: "mn-lang-exit-shim-elf".into(),
-            bytes: console::emit_lang_exit_shim_elf(lang_nonce)?,
+            bytes: console::emit_lang_exit_shim_elf_for(target, lang_nonce)?,
         });
     }
     let entry_symbol = symbols::function_symbol(&entry_unit.owner, entry);
@@ -988,18 +1225,30 @@ fn build_collections_elf(
         lang_nonce,
         ..WrapperKnobs::default()
     };
-    let wrapper = match exit_mode {
-        ExitMode::Cell => {
-            collections_lower::emit_wrapper_elf_with_wide_exit(&entry_symbol, &knobs, report_wide_exit)?
-        }
-        ExitMode::DynI32(words) => collections_lower::emit_wrapper_elf_dyn_entry_with_wide_exit(
-            &entry_symbol,
-            &knobs,
-            words,
-            report_wide_exit,
-        )?,
-        ExitMode::DynAuto => collections_lower::emit_wrapper_elf_dyn_auto(&entry_symbol, &knobs)?,
-    };
+    let wrapper = collections_lower::emit_wrapper_impl(
+        &entry_symbol,
+        &knobs,
+        None,
+        &[],
+        0,
+        exit_mode,
+        target,
+        report_wide_exit,
+    )?;
+    if target == TargetDesc::LINUX_AARCH64 {
+        let link = link_driver::link_arm(
+            &objects,
+            &wrapper,
+            workdir,
+            link_driver::ArmRuntime::Language {
+                archive: collections_lib_linux,
+                output: out_elf,
+                extra_libs: &[],
+                allow_multiple_definition: false,
+            },
+        )?;
+        return Ok((lang_err, Some(link)));
+    }
     let linked = link_driver::link_elf_with_libs(
         &objects,
         &wrapper,
@@ -1009,7 +1258,7 @@ fn build_collections_elf(
         "plan1181-linux-language-collections",
     )?;
     publish_and_audit(&linked.exe_path, out_elf)?;
-    Ok(lang_err)
+    Ok((lang_err, None))
 }
 
 /// The post-link gate: the actual file is audited (ELF64 x86-64 ET_EXEC, no
@@ -1057,7 +1306,66 @@ pub fn build_stdlib_ac_linux(
     snapshot: u64,
     lang_nonce: u64,
 ) -> LinuxAcBuildOutcome {
+    build_stdlib_product(
+        TargetDesc::LINUX_X86_64,
+        checked,
+        entry,
+        caps,
+        workdir,
+        out_elf,
+        collections_lib_linux,
+        snapshot,
+        lang_nonce,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn build_stdlib_ac_linux_for_target(
+    target: TargetDesc,
+    checked: &ace_core::verify::CheckedModule,
+    entry: &str,
+    caps: &[String],
+    workdir: &Path,
+    out_elf: &Path,
+    collections_lib_linux: &Path,
+    snapshot: u64,
+    lang_nonce: u64,
+) -> LinuxAcBuildOutcome {
+    if let Err(e) = require_target_libraries(target, [collections_lib_linux]) {
+        return LinuxAcBuildOutcome::Error {
+            code: e.code(),
+            message: e.message(),
+        };
+    }
+    build_stdlib_product(
+        target,
+        checked,
+        entry,
+        caps,
+        workdir,
+        out_elf,
+        collections_lib_linux,
+        snapshot,
+        lang_nonce,
+    )
+}
+
+// Preserve the implicit x86 entry's original source/authorization diagnostic
+// order. Explicit targets always validate the archive before lowering.
+#[allow(clippy::too_many_arguments)]
+fn build_stdlib_product(
+    target: TargetDesc,
+    checked: &ace_core::verify::CheckedModule,
+    entry: &str,
+    caps: &[String],
+    workdir: &Path,
+    out_elf: &Path,
+    collections_lib_linux: &Path,
+    snapshot: u64,
+    lang_nonce: u64,
+) -> LinuxAcBuildOutcome {
     match build_stdlib_ac_linux_inner(
+        target,
         checked,
         entry,
         caps,
@@ -1067,13 +1375,14 @@ pub fn build_stdlib_ac_linux(
         snapshot,
         lang_nonce,
     ) {
-        Ok(lang_error) => LinuxAcBuildOutcome::Ready {
+        Ok((lang_error, link)) => LinuxAcBuildOutcome::Ready {
+            link,
             arm: "closures-platform-linux".into(),
             elf_path: out_elf.display().to_string(),
             lang_error,
             lang_nonce_hex: format!("{lang_nonce:016x}"),
-            target: MnOsTarget::LinuxGnu.triple().to_string(),
-            abi: MnOsTarget::LinuxGnu.abi_tag().to_string(),
+            target: target.triple().to_string(),
+            abi: target.abi_tag().to_string(),
         },
         Err(err) => LinuxAcBuildOutcome::Error {
             code: err.code().to_string(),
@@ -1084,6 +1393,7 @@ pub fn build_stdlib_ac_linux(
 
 #[allow(clippy::too_many_arguments)]
 fn build_stdlib_ac_linux_inner(
+    target: TargetDesc,
     checked: &ace_core::verify::CheckedModule,
     entry: &str,
     caps: &[String],
@@ -1092,7 +1402,7 @@ fn build_stdlib_ac_linux_inner(
     collections_lib_linux: &Path,
     snapshot: u64,
     lang_nonce: u64,
-) -> Result<bool, MnError> {
+) -> Result<(bool, Option<link_driver::ElfLink>), MnError> {
     let is_language = false;
     let mut module = ace_lowering::lower_checked_closures(checked, entry, snapshot)
         .map_err(|e| MnError::Unsupported("adapter", format!("{e:?}")))?;
@@ -1141,9 +1451,9 @@ fn build_stdlib_ac_linux_inner(
     let mut objects = Vec::with_capacity(units.len() + 3);
     for (i, unit) in units.iter().enumerate() {
         let obj = if platform_route {
-            crate::closures_lower::emit_unit_elf_platform(unit, lang_err)?
+            crate::closures_lower::emit_unit_elf_for(target, unit, lang_err, true)?
         } else {
-            crate::closures_lower::emit_unit_elf_language_with(unit, lang_err)?
+            crate::closures_lower::emit_unit_elf_for(target, unit, lang_err, false)?
         };
         objects.push(ObjectInput {
             name: format!("mn-closures-unit-{i}"),
@@ -1152,7 +1462,7 @@ fn build_stdlib_ac_linux_inner(
     }
     objects.push(ObjectInput {
         name: "mn-linux-support".into(),
-        bytes: linux_support::emit_linux_support_object()?,
+        bytes: linux_support::emit_linux_support_object_for(target)?,
     });
     let uses_net = units.iter().any(|u| {
         u.host_imports
@@ -1162,13 +1472,13 @@ fn build_stdlib_ac_linux_inner(
     if platform_route {
         objects.push(ObjectInput {
             name: "mn-platform-shim-elf".into(),
-            bytes: platform_io_linux::emit_platform_shim_elf_for_packages()?,
+            bytes: platform_io_linux::emit_platform_shim_elf_for(target, true)?,
         });
     }
     if lang_err {
         objects.push(ObjectInput {
             name: "mn-lang-error-shim-elf".into(),
-            bytes: console::emit_lang_error_shim_elf(false, lang_nonce)?,
+            bytes: console::emit_lang_error_shim_elf_for(target, false, lang_nonce)?,
         });
     }
     let knobs = WrapperKnobs {
@@ -1177,7 +1487,30 @@ fn build_stdlib_ac_linux_inner(
         net_drain: uses_net,
         ..WrapperKnobs::default()
     };
-    let wrapper = collections_lower::emit_wrapper_elf(&entry_meta.symbol, &knobs)?;
+    let wrapper = collections_lower::emit_wrapper_impl(
+        &entry_meta.symbol,
+        &knobs,
+        None,
+        &[],
+        0,
+        ExitMode::Cell,
+        target,
+        false,
+    )?;
+    if target == TargetDesc::LINUX_AARCH64 {
+        let link = link_driver::link_arm(
+            &objects,
+            &wrapper,
+            workdir,
+            link_driver::ArmRuntime::Language {
+                archive: collections_lib_linux,
+                output: out_elf,
+                extra_libs: &[],
+                allow_multiple_definition: false,
+            },
+        )?;
+        return Ok((lang_err, Some(link)));
+    }
     let linked = link_driver::link_elf_with_libs(
         &objects,
         &wrapper,
@@ -1187,7 +1520,7 @@ fn build_stdlib_ac_linux_inner(
         "plan1063-linux-stdlib",
     )?;
     publish_and_audit(&linked.exe_path, out_elf)?;
-    Ok(lang_err)
+    Ok((lang_err, None))
 }
 
 #[cfg(all(test, target_os = "linux"))]
@@ -1196,7 +1529,8 @@ mod tests {
     use std::path::PathBuf;
 
     fn test_workdir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("plan1258-linux-lang-{tag}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("plan1258-linux-lang-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -1222,9 +1556,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         match outcome {
             LinuxAcBuildOutcome::Diagnosed {
-                code,
-                source_error,
-                ..
+                code, source_error, ..
             } => {
                 assert_eq!(code, "mn.unsupported.adapter");
                 let se = source_error.expect("must carry mn.source-diagnostic/1");
@@ -1346,9 +1678,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         match outcome {
             LinuxAcBuildOutcome::Diagnosed {
-                code,
-                source_error,
-                ..
+                code, source_error, ..
             } => {
                 assert_eq!(code, "mir.use-after-move");
                 let se = source_error.expect("must carry mn.source-diagnostic/1");
@@ -1408,5 +1738,40 @@ mod tests {
             matches!(outcome, LinuxAcBuildOutcome::Error { .. }),
             "expected link Error after scheduler ELF emission succeeded, got {outcome:?}"
         );
+    }
+
+    #[test]
+    fn arm64_extra_archive_rejects_wrong_machine_and_preserves_previous_elf() {
+        let dir = test_workdir("arm64-wrong-extra-lib");
+        let fake_lib = dir.join("libwrong.a");
+        std::fs::write(&fake_lib, b"not-an-archive").unwrap();
+        let out_elf = dir.join("out.elf");
+        std::fs::write(&out_elf, b"OLD_ELF_BYTES").unwrap();
+        let res = build_direct_ac_linux_for_target(
+            TargetDesc::LINUX_AARCH64,
+            "ac/mir-native-language-v1",
+            "fn main() int { return 7 }",
+            "main.at",
+            "d_main",
+            &[],
+            &dir,
+            &out_elf,
+            &fake_lib,
+            &fake_lib,
+            None,
+            None,
+            std::slice::from_ref(&fake_lib),
+            0x8000_0000_0000_0001,
+        );
+        assert!(
+            matches!(res, LinuxAcBuildOutcome::Error { .. }),
+            "expected Error for wrong-machine archive, got {res:?}"
+        );
+        assert_eq!(
+            std::fs::read(&out_elf).unwrap(),
+            b"OLD_ELF_BYTES",
+            "previous output ELF must remain untouched on rejection"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

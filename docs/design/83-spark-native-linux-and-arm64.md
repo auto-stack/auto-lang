@@ -106,7 +106,7 @@ A2R 先核本机生成的 Rust、rustc 及最终 ELF。与 AV 共用普通源和
 ## 4. 直接 AC Native 与外部接口
 
 1. **目标描述。** 从 [MnOsTarget](../../crates/native/src/mn_target.rs) 和 [现有常量](../../crates/native/src/config.rs) 逐层传递目标。先证明两个旧目标不变、第三目标可独立描述及防误用。Cranelift 选明确 ISA，核 Cargo 特性实际开启目标后端。单独验证本机和交叉组合，避免依赖 host-arch 恰好命中。
-2. **机器码和链接。** 现有 [Linux 支持对象](../../crates/native/src/linux_support.rs) 手工生成 x86-64 入口。ARM64 另交 AArch64 入口、进程参数和栈约定、辅助向量、原始 I/O、退出、ELF 对象与重定位。以 [Arm ELF 规范](https://github.com/ARM-software/abi-aa/blob/main/aaelf64/aaelf64.rst)核机器码、符号、链接、静态依赖及真实执行。先证 Hello、非零和宽退出、陷阱，再扩大语言范围。
+2. **机器码和链接。** [Linux 支持对象](../../crates/native/src/linux_support.rs) 保留 x86-64 入口。1391 已交 AArch64 入口、进程参数和栈约定、辅助向量、原始 I/O、退出、ELF 对象与重定位。以 [Arm ELF 规范](https://github.com/ARM-software/abi-aa/blob/main/aaelf64/aaelf64.rst)核机器码、符号、链接、静态依赖及真实执行。先证 Hello、非零和宽退出、陷阱，再扩大语言范围。
 3. **运行时。** 分开验 Text、Collections、Scheduler、内存和平台对象。原生 AC 直接产生机器码，证据须追踪生产者和入口，禁止替换为 AV、Gen1 或 A2R。纳入 A09 的同源清单后复查错误、所有权和回收。
 4. **FFI。** [Phase 4A](strategy/ace-ffi-completion-roadmap.md#m35-ffi)恢复 Linux 范围。按 [AAPCS64](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst)和 x86-64 各自规则验证标量、浮点、聚合、按值返回、跨线程回调、租约、迟到与回收。以真实 C/Rust 双向调用为对照。保留不匹配声明的拒绝。M3 的 1373/1374 提供生命周期样本，新架构适配在 M3.5，M6 仍负责迁移前的 Rust 双向验收。
 
@@ -119,8 +119,8 @@ A2R 先核本机生成的 Rust、rustc 及最终 ELF。与 AV 共用普通源和
 | 层次 | 实际路径 | 交付要求 |
 |---|---|---|
 | S3b · [1390 已交对象](../reports/plan-1390.md) | 受检 MIR → 单元 → [Cranelift 发射](../../crates/native/src/emit.rs) → [对象与缓存](../../crates/native/src/cache.rs) | 同一目标贯穿签名、符号、ELF64 ET_REL、重定位及恢复。[旧 ELF 准入](../../crates/av/src/elf_admission.rs) 保持 x86 默认，显式目标按机器号核验 ARM 单元 |
-| S3c · 1391 | 函数对象 → 目标专属启动和系统调用 → [console](../../crates/native/src/console.rs) → [链接](../../crates/native/src/link_driver.rs) → 本机直接执行 | 核实际入口、辅助向量与页大小、静态 ELF、双流、完整返回、陷阱及失败保旧。对象和镜像分别校验，旧 x86 接口不变 |
-| 交 S3d/e | 已验最小能力和具名拒绝清单 | 进一步移植运行库、集合、调度和扩展语料，再补 1378 的 ARM 成本对照。首个 Hello 只代表最小控制台路径 |
+| [S3c · 1391](../reports/plan-1391.md) 已交最小控制台 | 函数对象 → 目标专属启动和系统调用 → [console](../../crates/native/src/console.rs) → [链接](../../crates/native/src/link_driver.rs) → 本机直接执行 | 核实际入口、辅助向量与页大小、静态 ELF、双流、完整返回、陷阱及失败保旧。对象和镜像分别校验，旧 x86 接口不变 |
+| [S3d · 1404](../reports/plan-1404.md) 已交运行库 | 目标专属 Text、Collections、Scheduler、页分配和平台 shim | Spark 实跑集合错误清理、线程、文件与授权失败。静态入口不接外部 provider。[S3e · 1407](../reports/plan-1407.md) 已验同源语料与 B10 ARM 控制台，外部接口保留 80 项失败 |
 
 AArch64 对象按 [Arm ELF 规范](https://github.com/ARM-software/abi-aa/blob/main/aaelf64/aaelf64.rst) 核机器类型 183，公共接口按 [AAPCS64](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst) 核栈与调用边界。工具链、目标类型和执行 CPU 单列。Windows 验 Win64，Aunix 验原 x86-64 ELF，Spark 不运行 x86 文件代替验收。
 
@@ -221,4 +221,4 @@ S0 建每台机器独立基线。S1 通过后允许按已验职责迁移开发�
 
 S5 复算每个平台和后端的承诺、启用、运行、批准差异、失败及未验。报告冷构建、无改动重建、局部改动、发现、热测、峰值内存、磁盘和图形负载。Q1 的 756.815 秒是旧 Windows 样本。保持 60 秒日常与 300 秒 ACE 热测优化目标，按相同工作量比较，不能扣掉不支持的样本宣称达标。最终交付需要实际采用提交、可重制入口、分平台独立复审和 M3.5 联合记录。签收不自动创建发布标签。
 
-**D 线交付**　[分派及退出条件](strategy/v06-m35-delivery-roadmap.md#d-route)按模块签收。D4 交付 ARM64 原生执行验证及明确的未迁边界，D7 汇总实际可采用项。后续代际自编译、完整固定点与独立认证仍属 [M7](strategy/aac-delivery-roadmap.md#v06-m7)，不以 M7 完成作为 M3.5 退出条件。 M3.5 Windows 分项只有经本期 W4 签收后才能计入该里程碑的 Windows 通过范围。
+**D 线交付**　[分派及退出条件](strategy/v06-m35-delivery-roadmap.md#d-route)按模块签收。[D4](../reports/plan-1406.md) 已在 ARM64 验证 Auto Host、CT 和 Gen1 的单文件标量编译与执行，D7 汇总实际可采用项。后续代际自编译、完整固定点与独立认证仍属 [M7](strategy/aac-delivery-roadmap.md#v06-m7)，不以 M7 完成作为 M3.5 退出条件。 M3.5 Windows 分项只有经本期 W4 签收后才能计入该里程碑的 Windows 通过范围。

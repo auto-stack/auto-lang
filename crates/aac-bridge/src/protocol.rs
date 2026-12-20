@@ -76,6 +76,23 @@ pub struct Domains {
 }
 
 impl Domains {
+    /// Native Spark services are local. No cross-target execution or PE runtime.
+    pub fn spark(mode: Mode) -> Option<Self> {
+        let target = ace_native::mn_target::TargetDesc::LINUX_AARCH64;
+        let (abi, execution) = match mode {
+            Mode::CompileTime => ("av-value/1", "hosted-av"),
+            Mode::NativeObjects => (target.abi_tag(), "native-object"),
+            _ => return None,
+        };
+        Some(Self {
+            build: target.triple().into(),
+            host: target.triple().into(),
+            target: target.triple().into(),
+            abi: abi.into(),
+            execution: execution.into(),
+        })
+    }
+
     pub fn windows(mode: Mode) -> Self {
         let (abi, execution) = match mode {
             Mode::NativeObjects => (ace_native::config::MN_ABI, "native-object"),

@@ -11,15 +11,28 @@ extern crate ac_text_runtime;
 mod arena;
 mod json;
 mod physical;
-#[cfg(windows)]
-mod sched;
-#[cfg(any(windows, all(target_os = "linux", target_arch = "x86_64")))]
+#[cfg(any(
+    windows,
+    all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    )
+))]
 mod pio_1147;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 mod pio_linux;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 mod pio_linux_net;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 mod pio_linux_sysx;
 #[cfg(windows)]
 mod pio_net;
@@ -29,6 +42,7 @@ mod pio_sqlite;
 mod pio_sysx;
 
 use core::ptr::{null_mut, read, write};
+#[cfg(windows)]
 use core::sync::atomic::{AtomicU32, Ordering};
 
 #[cfg(windows)]
@@ -52,19 +66,22 @@ extern "system" {
     fn GetTickCount64() -> u64;
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+mod linux_uapi;
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 pub(crate) mod linux_os {
+    use crate::linux_uapi::*;
+    #[cfg(target_arch = "aarch64")]
+    pub(crate) use ac_text_runtime::linux_os::{sc0, sc1, sc2, sc3, sc4, sc6};
+    #[cfg(target_arch = "x86_64")]
     use core::arch::asm;
 
-    const SYS_READ: isize = 0;
-    const SYS_WRITE: isize = 1;
-    const SYS_CLOSE: isize = 3;
-    const SYS_MMAP: isize = 9;
-    const SYS_MPROTECT: isize = 10;
-    const SYS_MUNMAP: isize = 11;
-    const SYS_MADVISE: isize = 28;
-    const SYS_EXIT_GROUP: isize = 231;
-    const SYS_OPENAT: isize = 257;
     const AT_FDCWD: usize = (-100isize) as usize;
 
     #[inline(always)]
@@ -72,6 +89,7 @@ pub(crate) mod linux_os {
         (-4095..=-1).contains(&ret)
     }
 
+    #[cfg(target_arch = "x86_64")]
     #[inline(always)]
     pub(crate) unsafe fn sc0(nr: isize) -> isize {
         let ret: isize;
@@ -85,6 +103,7 @@ pub(crate) mod linux_os {
         ret
     }
 
+    #[cfg(target_arch = "x86_64")]
     #[inline(always)]
     pub(crate) unsafe fn sc1(nr: isize, a1: usize) -> isize {
         let ret: isize;
@@ -99,6 +118,7 @@ pub(crate) mod linux_os {
         ret
     }
 
+    #[cfg(target_arch = "x86_64")]
     #[inline(always)]
     pub(crate) unsafe fn sc2(nr: isize, a1: usize, a2: usize) -> isize {
         let ret: isize;
@@ -114,6 +134,7 @@ pub(crate) mod linux_os {
         ret
     }
 
+    #[cfg(target_arch = "x86_64")]
     #[inline(always)]
     pub(crate) unsafe fn sc3(nr: isize, a1: usize, a2: usize, a3: usize) -> isize {
         let ret: isize;
@@ -130,6 +151,7 @@ pub(crate) mod linux_os {
         ret
     }
 
+    #[cfg(target_arch = "x86_64")]
     #[inline(always)]
     pub(crate) unsafe fn sc4(nr: isize, a1: usize, a2: usize, a3: usize, a4: usize) -> isize {
         let ret: isize;
@@ -147,6 +169,7 @@ pub(crate) mod linux_os {
         ret
     }
 
+    #[cfg(target_arch = "x86_64")]
     #[inline(always)]
     pub(crate) unsafe fn sc6(
         nr: isize,
@@ -190,6 +213,11 @@ pub(crate) mod linux_os {
 
     #[cfg(not(feature = "in-process"))]
     pub unsafe fn exit_group(code: u32) -> ! {
+        #[cfg(target_arch = "aarch64")]
+        loop {
+            sc1(SYS_EXIT_GROUP, code as usize);
+        }
+        #[cfg(target_arch = "x86_64")]
         asm!(
             "syscall",
             in("rax") SYS_EXIT_GROUP,
@@ -679,7 +707,10 @@ fn write_out(buf: &[u8]) {
             );
         }
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
     unsafe {
         linux_os::write_fd(2, buf);
     }
@@ -713,7 +744,10 @@ fn console_write(stream: i32, buf: &[u8]) {
             );
         }
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
     unsafe {
         let fd = if stream == 0 { 1 } else { 2 };
         linux_os::write_fd(fd, buf);
@@ -975,7 +1009,10 @@ unsafe fn bitmap_reserve(bytes: usize) -> *mut u8 {
     VirtualAlloc(null_mut(), bytes, 0x2000, 4)
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 unsafe fn bitmap_reserve(bytes: usize) -> *mut u8 {
     let r = linux_os::mmap(0, bytes, 0, 0x22);
     if linux_os::is_errno(r) {
@@ -990,7 +1027,10 @@ unsafe fn bitmap_commit(addr: *mut u8, bytes: usize) -> *mut u8 {
     VirtualAlloc(addr, bytes, 0x1000, 4)
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 unsafe fn bitmap_commit(addr: *mut u8, bytes: usize) -> *mut u8 {
     if linux_os::mprotect(addr as usize, bytes, 3) == 0 {
         addr
@@ -1002,7 +1042,8 @@ unsafe fn bitmap_commit(addr: *mut u8, bytes: usize) -> *mut u8 {
 unsafe fn node_table_insert(p: *mut Node) {
     let s = state();
     if s.node_bitmap.is_null() {
-        let max_bytes = ((arena::reserve_limit() >> 7) + 4095) & !4095;
+        let max_bytes =
+            ((arena::reserve_limit() >> 7) + arena::page_size() - 1) & !(arena::page_size() - 1);
         let raw = bitmap_reserve(max_bytes);
         if raw.is_null() {
             mn_coll_abort(RESOURCE);
@@ -1012,7 +1053,7 @@ unsafe fn node_table_insert(p: *mut Node) {
     }
     let off = (p as usize) - arena::base_addr();
     let word = off >> 10;
-    let need_bytes = (((word + 1) << 3) + 4095) & !4095;
+    let need_bytes = (((word + 1) << 3) + arena::page_size() - 1) & !(arena::page_size() - 1);
     if need_bytes > s.node_bitmap_committed {
         if need_bytes > s.node_bitmap_reserved {
             mn_coll_abort(RESOURCE);
@@ -4305,7 +4346,11 @@ unsafe fn abort_execution() -> ! {
     {
         ExitProcess(70)
     }
-    #[cfg(all(not(feature = "in-process"), target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(
+        not(feature = "in-process"),
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
     {
         linux_os::exit_group(70)
     }
@@ -4313,6 +4358,9 @@ unsafe fn abort_execution() -> ! {
     // maps it to a negative status; the host process keeps running.
     #[cfg(feature = "in-process")]
     {
+        #[cfg(target_arch = "aarch64")]
+        core::arch::asm!("brk #0", options(noreturn));
+        #[cfg(target_arch = "x86_64")]
         core::arch::asm!("ud2", options(noreturn));
     }
 }
@@ -4843,8 +4891,11 @@ static mut CURRENT_ENV: u64 = 0;
 // PLAN-1309: reentrant per-thread lock guarding shared runtime state (`STATE`,
 // closure envs, lists, and callback leases) across foreign worker threads
 // without holding any lock across user closure calls.
+#[cfg(windows)]
 static RT_LOCK_OWNER: AtomicU32 = AtomicU32::new(0);
+#[cfg(windows)]
 static mut RT_LOCK_DEPTH: u32 = 0;
+#[cfg(windows)]
 static mut RT_LOCK_SRW: usize = 0;
 
 #[cfg(windows)]
@@ -5653,262 +5704,5 @@ pub unsafe extern "system" fn ace_foreign_cstr_len(cptr: u64) -> i32 {
     len as i32
 }
 
-const ACE_ASYNC_PORT_CAP: usize = 256;
-const ASYNC_STATE_FREE: u8 = 0;
-const ASYNC_STATE_PENDING: u8 = 1;
-const ASYNC_STATE_COMPLETED: u8 = 2;
-const ASYNC_STATE_CANCELLED: u8 = 3;
-
-#[derive(Clone, Copy)]
-struct AsyncPortSlot {
-    generation: u32,
-    state: u8,
-    status: i32,
-    value: i64,
-    cancel_flag: u8,
-}
-
-impl AsyncPortSlot {
-    const fn empty() -> Self {
-        Self {
-            generation: 0,
-            state: ASYNC_STATE_FREE,
-            status: 0,
-            value: 0,
-            cancel_flag: 0,
-        }
-    }
-}
-
-static mut ACE_ASYNC_PORTS: [AsyncPortSlot; ACE_ASYNC_PORT_CAP] =
-    [AsyncPortSlot::empty(); ACE_ASYNC_PORT_CAP];
-static mut ACE_ASYNC_SRW: usize = 0;
-static mut ACE_ASYNC_CV: usize = 0;
-static ACE_ASYNC_CV_INIT: AtomicU32 = AtomicU32::new(0);
-static ACE_ASYNC_LATE_DROPPED: core::sync::atomic::AtomicU64 =
-    core::sync::atomic::AtomicU64::new(0);
-
-#[cfg(windows)]
-#[inline]
-unsafe fn async_ports_lock() {
-    AcquireSRWLockExclusive(core::ptr::addr_of_mut!(ACE_ASYNC_SRW));
-    if ACE_ASYNC_CV_INIT.load(Ordering::Acquire) == 0 {
-        InitializeConditionVariable(core::ptr::addr_of_mut!(ACE_ASYNC_CV));
-        ACE_ASYNC_CV_INIT.store(1, Ordering::Release);
-    }
-}
-
-#[cfg(windows)]
-#[inline]
-unsafe fn async_ports_unlock() {
-    ReleaseSRWLockExclusive(core::ptr::addr_of_mut!(ACE_ASYNC_SRW));
-}
-
-#[cfg(not(windows))]
-#[inline]
-unsafe fn async_ports_lock() {}
-
-#[cfg(not(windows))]
-#[inline]
-unsafe fn async_ports_unlock() {}
-
-#[inline]
-fn encode_async_slot_id(idx: usize, gen: u32) -> u64 {
-    ((idx as u64) & 0xFF) | ((gen as u64) << 8)
-}
-
-#[inline]
-fn decode_async_slot_id(slot_id: u64) -> (usize, u32) {
-    ((slot_id & 0xFF) as usize, (slot_id >> 8) as u32)
-}
-
-#[no_mangle]
-pub unsafe extern "system" fn ace_async_port_open() -> u64 {
-    async_ports_lock();
-    let slots = &mut *core::ptr::addr_of_mut!(ACE_ASYNC_PORTS);
-    let idx = slots
-        .iter()
-        .position(|s| s.state == ASYNC_STATE_FREE);
-    let Some(i) = idx else {
-        async_ports_unlock();
-        return 0;
-    };
-    let next_gen = slots[i].generation.wrapping_add(1).max(1);
-    slots[i] = AsyncPortSlot {
-        generation: next_gen,
-        state: ASYNC_STATE_PENDING,
-        status: 0,
-        value: 0,
-        cancel_flag: 0,
-    };
-    let sid = encode_async_slot_id(i, next_gen);
-    async_ports_unlock();
-    sid
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn ace_async_port_complete(ctx: u64, status: i32, value: i64) {
-    let (idx, gen) = decode_async_slot_id(ctx);
-    if idx >= ACE_ASYNC_PORT_CAP || gen == 0 {
-        return;
-    }
-    async_ports_lock();
-    let slots = &mut *core::ptr::addr_of_mut!(ACE_ASYNC_PORTS);
-    let slot = &mut slots[idx];
-    if slot.generation != gen {
-        ACE_ASYNC_LATE_DROPPED.fetch_add(1, Ordering::SeqCst);
-        async_ports_unlock();
-        return;
-    }
-    if slot.state == ASYNC_STATE_PENDING {
-        slot.state = ASYNC_STATE_COMPLETED;
-        slot.status = status;
-        slot.value = value;
-        #[cfg(windows)]
-        WakeAllConditionVariable(core::ptr::addr_of_mut!(ACE_ASYNC_CV));
-    } else if slot.state == ASYNC_STATE_CANCELLED {
-        slot.state = ASYNC_STATE_FREE;
-        ACE_ASYNC_LATE_DROPPED.fetch_add(1, Ordering::SeqCst);
-    } else {
-        ACE_ASYNC_LATE_DROPPED.fetch_add(1, Ordering::SeqCst);
-    }
-    async_ports_unlock();
-}
-
-#[no_mangle]
-pub unsafe extern "system" fn ace_async_port_done_fn() -> usize {
-    ace_async_port_complete as *const () as usize
-}
-
-#[no_mangle]
-pub unsafe extern "system" fn ace_async_port_cancel_flag_ptr(slot_id: u64) -> *const u8 {
-    let (idx, _) = decode_async_slot_id(slot_id);
-    if idx >= ACE_ASYNC_PORT_CAP {
-        return core::ptr::null();
-    }
-    let slots = &*core::ptr::addr_of!(ACE_ASYNC_PORTS);
-    core::ptr::addr_of!(slots[idx].cancel_flag)
-}
-
-#[no_mangle]
-pub unsafe extern "system" fn ace_async_port_cancel(slot_id: u64) {
-    let (idx, gen) = decode_async_slot_id(slot_id);
-    if idx >= ACE_ASYNC_PORT_CAP || gen == 0 {
-        return;
-    }
-    async_ports_lock();
-    let slots = &mut *core::ptr::addr_of_mut!(ACE_ASYNC_PORTS);
-    let slot = &mut slots[idx];
-    if slot.generation == gen && slot.state == ASYNC_STATE_PENDING {
-        slot.state = ASYNC_STATE_CANCELLED;
-        core::ptr::write_volatile(core::ptr::addr_of_mut!(slot.cancel_flag), 1);
-        #[cfg(windows)]
-        WakeAllConditionVariable(core::ptr::addr_of_mut!(ACE_ASYNC_CV));
-    }
-    async_ports_unlock();
-}
-
-#[no_mangle]
-pub unsafe extern "system" fn ace_async_port_wait(
-    slot_id: u64,
-    timeout_ms: i32,
-    out_status: *mut i32,
-    out_value: *mut i64,
-) -> i32 {
-    let (idx, gen) = decode_async_slot_id(slot_id);
-    if idx >= ACE_ASYNC_PORT_CAP || gen == 0 || out_status.is_null() || out_value.is_null() {
-        return INVALID;
-    }
-    async_ports_lock();
-    let slots = &mut *core::ptr::addr_of_mut!(ACE_ASYNC_PORTS);
-    #[cfg(windows)]
-    {
-        let deadline = if timeout_ms < 0 {
-            None
-        } else {
-            Some(GetTickCount64().wrapping_add(timeout_ms as u64))
-        };
-        while slots[idx].generation == gen && slots[idx].state == ASYNC_STATE_PENDING {
-            let wait_ms = match deadline {
-                None => 0xFFFF_FFFFu32,
-                Some(dl) => {
-                    let now = GetTickCount64();
-                    if now >= dl {
-                        slots[idx].state = ASYNC_STATE_CANCELLED;
-                        core::ptr::write_volatile(core::ptr::addr_of_mut!(slots[idx].cancel_flag), 1);
-                        async_ports_unlock();
-                        return -2147483641;
-                    }
-                    let rem = dl.wrapping_sub(now);
-                    if rem > u32::MAX as u64 {
-                        u32::MAX
-                    } else {
-                        rem as u32
-                    }
-                }
-            };
-            let ok = SleepConditionVariableSRW(
-                core::ptr::addr_of_mut!(ACE_ASYNC_CV),
-                core::ptr::addr_of_mut!(ACE_ASYNC_SRW),
-                wait_ms,
-                0,
-            );
-            if ok == 0 && slots[idx].generation == gen && slots[idx].state == ASYNC_STATE_PENDING {
-                slots[idx].state = ASYNC_STATE_CANCELLED;
-                core::ptr::write_volatile(core::ptr::addr_of_mut!(slots[idx].cancel_flag), 1);
-                async_ports_unlock();
-                return -2147483641;
-            }
-        }
-        let slot = &mut slots[idx];
-        if slot.generation != gen || slot.state == ASYNC_STATE_CANCELLED {
-            async_ports_unlock();
-            return -2147483641;
-        }
-        if slot.state == ASYNC_STATE_COMPLETED {
-            write(out_status, slot.status);
-            write(out_value, slot.value);
-            slot.state = ASYNC_STATE_FREE;
-            async_ports_unlock();
-            return 0;
-        }
-        async_ports_unlock();
-        INVALID
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (idx, gen, timeout_ms, slots);
-        async_ports_unlock();
-        -2147483646
-    }
-}
-
-#[no_mangle]
-pub unsafe extern "system" fn ace_async_port_abort_submit(slot_id: u64) {
-    let (idx, gen) = decode_async_slot_id(slot_id);
-    if idx >= ACE_ASYNC_PORT_CAP || gen == 0 {
-        return;
-    }
-    async_ports_lock();
-    let slots = &mut *core::ptr::addr_of_mut!(ACE_ASYNC_PORTS);
-    let slot = &mut slots[idx];
-    if slot.generation == gen && slot.state == ASYNC_STATE_PENDING {
-        core::ptr::write_volatile(core::ptr::addr_of_mut!(slot.cancel_flag), 1);
-        slot.state = ASYNC_STATE_FREE;
-    }
-    async_ports_unlock();
-}
-
-#[no_mangle]
-pub unsafe extern "system" fn ace_async_port_free_count() -> u64 {
-    async_ports_lock();
-    let slots = &*core::ptr::addr_of!(ACE_ASYNC_PORTS);
-    let free = slots.iter().filter(|s| s.state == ASYNC_STATE_FREE).count() as u64;
-    async_ports_unlock();
-    free
-}
-
-#[no_mangle]
-pub unsafe extern "system" fn ace_async_port_late_dropped_count() -> u64 {
-    ACE_ASYNC_LATE_DROPPED.load(Ordering::SeqCst)
-}
+mod async_port;
+pub use async_port::*;

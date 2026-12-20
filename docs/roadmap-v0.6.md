@@ -129,13 +129,12 @@ W1 的 [1352 语言矩阵](plans/archive/1352-m3-language-feature-matrix.md)、[
 | [X0](plans/archive/1389-m35-spark-aunix-transfer.md)，与 X1、X2 并行 · 已归档 | [C 开发通道](guides/m35-spark-execution.md#dev-tunnel)、统一工具与正式 B/A 均已实测（2026-12-19，独立复审 pass）；B 需环境侧另行登记受限只读入口，临时验证授权已撤 | 保留 VMware NAT。正式双路同版收件、坏副本拒收、恢复与回收已验；SDK 反向仅显式 relay 有界，真实传输级断线未注入，产品验收分别举证 |
 | X1～X4，与 S0～S2 并行 | Spark 工具链和版本化 SDK 通过核查，Counter 和整批应用在 x86-64 Aunix 实跑 | 提前用 Spark 生产候选，保留 Windows 对照与故障回退 |
 | S3、S4 | 直接 AC ARM64 发射、链接、运行时、FFI 及两架构对照 | S4d 签 x86 语言制备，S4e 交桌面候选，OS-102 交 H4 后方可发行采用。分别通过再切换 |
-
 | [D0～D7 开发环境迁移](design/83-spark-native-linux-and-arm64.md#spark-first) | D0/D1 先交分工与测试底账，D2/D3/D5 实证语言、AAC 和普通 UI，D6 由 Windows 接定向回归 | D4 接 S3c/d 做 ARM64 执行适配，D7 逐项核成本、覆盖与回退。完整 AAC 自举留在 M7 |
 | [L1、L2 本地 Linux](design/strategy/v06-m35-delivery-roadmap.md#local-linux) | Spark 部署 Weston 并排除 X11 回退。另行试验 ARM64 KVM 来宾、COSMIC 及应用 | 按实测决定可用范围。ARM64 发行不在本期承诺内，试验受限可保留原路径 |
 | [M3.5 过渡验收](design/strategy/v06-m35-delivery-roadmap.md#w-route) | Windows 包含 W1、W2、W3a。Aunix x64 由 W3b 汇总非图形与现场。可并行准备，按冻结版集中实跑 | 本期保留 W4 对账交 S5d，后续并入里程碑签收 |
 | S5 | 核所有 Linux 应用的实际支持、例外、工具、成本和回退结果 | S5d 接 W4 和 Linux 证据联合签收 M3.5，向 M4～M13 交付适用范围 |
 
-M3 的 50 项及选配范围独立。M3.5 的 S 25、X 5、D 8、W 5、L 2，共 **45 个交付单元**。已立项 35 项，含 X4 补充案共 36 份计划，余 10 项待立。Windows 主办 8 项，Spark 主办 27 项。1397 双端制备和 OS-100 的发行输入保留。ROS2 板卡及自举认证仍按各自范围。
+M3 的 50 项及选配范围独立。M3.5 的 S 25、X 5、D 8、W 5、L 2，共 **45 个交付单元**。已立项 44 项，Windows 主办 8 项，Spark 主办 36 项。其中 38 项归档，W1～W4（含 W3a、W3b）和 S5b 共 6 项在途，S5d 待立。[首发产品分案及 S5c、D7](design/strategy/v06-m35-delivery-roadmap.md#later)已归档，S5b 仍待汇总和后续分批验收。1397 双端制备和 OS-100 的发行输入保留。ROS2 板卡及自举认证仍按各自范围。
 
 **M4～M13 的开发与验收**　[按里程碑分派](design/strategy/v06-m4-m13-platforms.md#stage) · [跨仓草案核查](v06-plan-impact-2026-12-19.md)。Spark 原生为 ARM64。AMD64 即 x86-64，保留 Windows 和 Aunix 两组目标。通用开发优先放在 Spark，可交叉制备 Linux AMD64 候选。Windows 负责本机专属实现与回归，Aunix 实跑 Linux AMD64 候选并验收发行环境。M3 以原联合验收接收两端结论。
 

@@ -1769,4 +1769,191 @@ widget FileDialogStub (filters: List = []) {
         session.dispatch_child(&[0, 1], "Tick", &[], &limits).unwrap();
         assert!(session.is_child_handler_compiled(1, "Tick"));
     }
+
+    fn explorer_like_fixture() -> Vec<PackageModuleInput> {
+        vec![unit(
+            "app",
+            r#"
+fn is_image_ext(e str) bool {
+    return e == "png" || e == "jpg"
+}
+widget App {
+    msg { Init, Tick }
+    model {
+        var ready int = 0
+        var d_ext = []
+        var files_view = [
+            {
+                id: 0,
+                name: "",
+                sel: false
+            }
+        ]
+    }
+    on {
+        .Init -> {
+            .ready = 1
+        }
+        .Tick -> {
+            var exts_l = []
+            exts_l.push("md")
+            exts_l.push("png")
+            .d_ext = exts_l
+            var fv = []
+            var i int = 0
+            while i < .d_ext.len() {
+                let mark bool = is_image_ext(.d_ext[i])
+                fv.push({
+                    id: i,
+                    name: .d_ext[i],
+                    sel: mark
+                })
+                i = i + 1
+            }
+            .files_view = fv
+        }
+    }
+    view {
+        col {
+            text f"ready=${.ready}" {}
+            for item in .files_view {
+                text f"${item.id}:${item.name}:${item.sel}" {}
+            }
+        }
+    }
+}
+"#
+            .to_owned(),
+        )]
+    }
+
+    #[test]
+    fn lazy_deferred_handler_matches_startup_for_built_scalar_list_and_object_view_data() {
+        let inputs = explorer_like_fixture();
+        let caps = vec![PACKAGES_CAPABILITY.into()];
+        let compiled = compile_age_package_widget_runtime_lazy(
+            &inputs,
+            "app::app",
+            LegacyWidgetAlias::Accept,
+            &caps,
+            &WidgetLazyMode::LazyStartup,
+        )
+        .unwrap();
+        let cfg = WidgetLazyConfig::new(inputs, "app::app", LegacyWidgetAlias::Accept, caps, None);
+        let program = WidgetProgram::prepare_lazy(&compiled, "app::app", cfg).unwrap();
+
+        let limits = ExecLimits::default();
+        let session = program.open(1, &limits).unwrap();
+        assert!(!session.is_handler_compiled("Tick"));
+
+        session.dispatch("Tick", &[], &limits).unwrap();
+        assert!(session.is_handler_compiled("Tick"));
+        let view = session
+            .package_view(&compiled.description, &compiled.widget_refs, &limits)
+            .unwrap();
+        let rendered = format!("{view:?}");
+        assert!(rendered.contains("1:png:true"), "unexpected view: {rendered}");
+    }
+
+    #[test]
+    fn lazy_deferred_handler_preserves_startup_inferred_record_list_when_init_stubbed() {
+        let inputs = vec![unit(
+            "app",
+            r#"
+widget App {
+    msg { Init, Touch }
+    model {
+        var rows = []
+        var hits int = 0
+    }
+    on {
+        .Init -> {
+            var r = []
+            r.push({ title: "hello" })
+            .rows = r
+        }
+        .Touch -> {
+            .hits = .hits + 1
+        }
+    }
+    view {
+        col {
+            text f"hits=${.hits}" {}
+            for row in .rows {
+                text row.title {}
+            }
+        }
+    }
+}
+"#
+            .to_owned(),
+        )];
+        let caps = vec![PACKAGES_CAPABILITY.into()];
+        let compiled = compile_age_package_widget_runtime_lazy(
+            &inputs,
+            "app::app",
+            LegacyWidgetAlias::Accept,
+            &caps,
+            &WidgetLazyMode::LazyStartup,
+        )
+        .unwrap();
+        let cfg = WidgetLazyConfig::new(inputs, "app::app", LegacyWidgetAlias::Accept, caps, None);
+        let program = WidgetProgram::prepare_lazy(&compiled, "app::app", cfg).unwrap();
+
+        let limits = ExecLimits::default();
+        let session = program.open(1, &limits).unwrap();
+        assert!(!session.is_handler_compiled("Touch"));
+
+        session.dispatch("Touch", &[], &limits).unwrap();
+        assert!(session.is_handler_compiled("Touch"));
+        let view = session
+            .package_view(&compiled.description, &compiled.widget_refs, &limits)
+            .unwrap();
+        let rendered = format!("{view:?}");
+        assert!(rendered.contains("hits=1"), "unexpected view: {rendered}");
+        assert!(rendered.contains("hello"), "unexpected view: {rendered}");
+    }
+
+    #[test]
+    fn lazy_cache_store_preserves_model_data_and_frozen_list_hints() {
+        let dir = TempDirGuard::new("lazy-model-hints-cache");
+        let store = WidgetCacheStore::open(&dir.0).unwrap();
+        let inputs = explorer_like_fixture();
+        let caps = vec![PACKAGES_CAPABILITY.into()];
+        let compiled = compile_age_package_widget_runtime_lazy(
+            &inputs,
+            "app::app",
+            LegacyWidgetAlias::Accept,
+            &caps,
+            &WidgetLazyMode::LazyStartup,
+        )
+        .unwrap();
+        let cfg = WidgetLazyConfig::new(
+            inputs,
+            "app::app",
+            LegacyWidgetAlias::Accept,
+            caps,
+            Some(dir.0.clone()),
+        );
+        let pkg_key = cfg.package_key.clone();
+        let program = WidgetProgram::prepare_lazy(&compiled, "app::app", cfg).unwrap();
+        program.save_to_cache(&store, &pkg_key, None).unwrap();
+
+        let (restored, _, restore_stats) = WidgetProgram::restore_from_cache(&store, &pkg_key)
+            .unwrap()
+            .expect("expected warm lazy cache hit");
+        assert!(restore_stats.manifest_hit);
+
+        let limits = ExecLimits::default();
+        let session = restored.open(1, &limits).unwrap();
+        assert!(!session.is_handler_compiled("Tick"));
+
+        session.dispatch("Tick", &[], &limits).unwrap();
+        assert!(session.is_handler_compiled("Tick"));
+        let view = session
+            .package_view(&compiled.description, &compiled.widget_refs, &limits)
+            .unwrap();
+        let rendered = format!("{view:?}");
+        assert!(rendered.contains("1:png:true"), "unexpected view: {rendered}");
+    }
 }

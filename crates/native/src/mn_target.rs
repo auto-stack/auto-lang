@@ -151,7 +151,7 @@ pub enum ObjectFormat {
 /// A capability stage of a target, in the order the S3 route delivers them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TargetStage {
-    /// Cranelift object emission. AArch64 admits console units only (no startup shims).
+    /// Cranelift object emission. AArch64 admits the self-contained console and scalar subset.
     Objects,
     /// The startup support object, the static link and the pre-run audit of an executable.
     Executable,
@@ -168,7 +168,7 @@ impl TargetStage {
                 "startup object, link and executable audit",
                 "S3c (PLAN-1391)",
             ),
-            TargetStage::Runtime => ("static runtime libraries", "S3d"),
+            TargetStage::Runtime => ("static runtime libraries", "S3d (PLAN-1404)"),
         }
     }
 }
@@ -277,7 +277,7 @@ impl TargetDesc {
     pub const WINDOWS_X86_64: Self = Self(TargetId::WindowsX86_64);
     /// `x86_64-unknown-linux-gnu` — exactly `MnOsTarget::LinuxGnu`.
     pub const LINUX_X86_64: Self = Self(TargetId::LinuxX86_64);
-    /// `aarch64-unknown-linux-gnu` — console unit objects only (PLAN-1390).
+    /// `aarch64-unknown-linux-gnu` — freestanding static ELF and runtimes.
     pub const LINUX_AARCH64: Self = Self(TargetId::LinuxAarch64);
     /// Every admitted target, in a fixed order.
     pub const ALL: [Self; 3] = [
@@ -447,16 +447,20 @@ impl TargetDesc {
 
     pub fn support(self) -> TargetSupport {
         match self.0 {
-            TargetId::WindowsX86_64 | TargetId::LinuxX86_64 => TargetSupport {
-                objects: TargetLevel::Delivered,
-                executable: TargetLevel::Delivered,
-                runtime: TargetLevel::Delivered,
-            },
-            TargetId::LinuxAarch64 => TargetSupport {
-                objects: TargetLevel::Delivered,
-                executable: TargetLevel::IdentifiedOnly,
-                runtime: TargetLevel::IdentifiedOnly,
-            },
+            TargetId::WindowsX86_64 | TargetId::LinuxX86_64 | TargetId::LinuxAarch64 => {
+                TargetSupport {
+                    objects: TargetLevel::Delivered,
+                    executable: TargetLevel::Delivered,
+                    runtime: TargetLevel::Delivered,
+                }
+            }
+        }
+    }
+
+    pub(crate) fn call_conv(self) -> CallConv {
+        match self.os() {
+            TargetOs::Windows => CallConv::WindowsFastcall,
+            TargetOs::Linux => CallConv::SystemV,
         }
     }
 
@@ -575,6 +579,15 @@ impl TargetDesc {
                 path.display()
             ))
         })?;
+        self.check_runtime_members(path, &bytes, |_| Ok(()))
+    }
+
+    pub(crate) fn check_runtime_members(
+        self,
+        path: &Path,
+        bytes: &[u8],
+        mut inspect: impl FnMut(&[u8]) -> Result<(), MnError>,
+    ) -> Result<(), MnError> {
         let refuse = |member: &str, found: &str| {
             Err::<(), MnError>(MnError::Unsupported(
                 "target-runtime",
@@ -617,7 +630,7 @@ impl TargetDesc {
             at = at.strip_prefix(b"\n").unwrap_or(at);
             match member_object(body) {
                 MemberObject::Other => continue,
-                found if found.is_native_to(self) => {}
+                found if found.is_native_to(self) => inspect(body)?,
                 found => return refuse(&name, &found.describe()),
             }
             objects += 1;

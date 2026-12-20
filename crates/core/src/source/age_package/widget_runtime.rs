@@ -18,6 +18,7 @@ use crate::source::ast::{
     Arg, AssignTarget, Block, Expr, ExprKind, FieldDecl, FnItem, Ident, Item, NamedCtorField,
     Param, ParamMode, Receiver, Stmt, TypeAnn, TypeItem, TypeRef, TypeWord,
 };
+use crate::source::item_tree::{FrozenListElementHint, ModelDataLazyHint};
 use crate::source::packages::{PackageDiagnostic, PackageSyntax};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,12 +38,16 @@ pub enum WidgetRuntimeFilter {
         queue_overrides: BTreeMap<(String, String), (bool, bool, bool)>,
         /// Per `(module_key, component_name)`: `(mutated_fields, used_fields)` from unstubbed handlers + stores.
         view_data_overrides: BTreeMap<(String, String), (BTreeSet<String>, BTreeSet<String>)>,
+        /// Per `(module_key, component_name)`: unstubbed `admit_typed_model_data` hints.
+        model_data_hints: BTreeMap<(String, String), ModelDataLazyHint>,
     },
     SingleHandler {
         target_component: (String, String),
         keep_handlers: BTreeSet<String>,
         queue_overrides: BTreeMap<(String, String), (bool, bool, bool)>,
         view_data_overrides: BTreeMap<(String, String), (BTreeSet<String>, BTreeSet<String>)>,
+        model_data_hints: BTreeMap<(String, String), ModelDataLazyHint>,
+        frozen_built_lists: BTreeMap<(String, String), BTreeMap<String, FrozenListElementHint>>,
     },
 }
 
@@ -54,6 +59,25 @@ impl WidgetRuntimeFilter {
             Self::EagerAll => None,
             Self::LazyStartup { view_data_overrides, .. }
             | Self::SingleHandler { view_data_overrides, .. } => Some(view_data_overrides),
+        }
+    }
+
+    pub(crate) fn model_data_hints(
+        &self,
+    ) -> Option<&BTreeMap<(String, String), ModelDataLazyHint>> {
+        match self {
+            Self::EagerAll => None,
+            Self::LazyStartup { model_data_hints, .. }
+            | Self::SingleHandler { model_data_hints, .. } => Some(model_data_hints),
+        }
+    }
+
+    pub(crate) fn frozen_built_lists(
+        &self,
+    ) -> Option<&BTreeMap<(String, String), BTreeMap<String, FrozenListElementHint>>> {
+        match self {
+            Self::SingleHandler { frozen_built_lists, .. } => Some(frozen_built_lists),
+            Self::EagerAll | Self::LazyStartup { .. } => None,
         }
     }
 }

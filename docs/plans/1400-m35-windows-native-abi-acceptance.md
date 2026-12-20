@@ -30,8 +30,8 @@ total_steps: 8
 
 | 输入 | Windows 责任 | 分界 |
 |---|---|---|
-| [1385](archive/1385-m35-ac-native-target-identity.md)、[1390](archive/1390-m35-ac-aarch64-object-emission.md)、[1391](1391-m35-ac-aarch64-startup-and-elf.md) | 目标选择、原 Win64 ISA、PE/COFF、缓存、链接、双流与退出 | ARM64 对象和 Linux ELF 由原案在 Linux 验，W2 不运行对应测试 |
-| [1398](1398-m35-linux-ffi-scalar-provider.md) 和后续 S4b/c | Win64 标量、浮点、DLL 准入、运行与回收，按触面加聚合、回调和异步 | S4a 不承担 S4b/c 尚未交付的承诺。后续有交付须追加检查 |
+| [1385](archive/1385-m35-ac-native-target-identity.md)、[1390](archive/1390-m35-ac-aarch64-object-emission.md)、[1391](archive/1391-m35-ac-aarch64-startup-and-elf.md) | 目标选择、原 Win64 ISA、PE/COFF、缓存、链接、双流与退出 | ARM64 对象和 Linux ELF 由原案在 Linux 验，W2 不运行对应测试 |
+| [1398](archive/1398-m35-linux-ffi-scalar-provider.md) 和后续 S4b/c | Win64 标量、浮点、DLL 准入、运行与回收，按触面加聚合、回调和异步 | S4a 不承担 S4b/c 尚未交付的承诺。后续有交付须追加检查 |
 | [1395](../design/strategy/v06-m35-delivery-roadmap.md#d3)、D4 和共享运行时 | 原生驱动、Host/Bridge、外部工具、PE 和 ABI 消费点 | W1 验可移植语义，W2 只核受影响的原生和集成路径。M7 认证单独保留 |
 
 ## 3. 技术栈
@@ -344,6 +344,10 @@ win64-v3 以 T-02 的 rustc 入口重建 1.0007748s、运行 1.3088511s。旧与
 最后以实际 console 对象的 content_hash 作为隔离缓存样本指纹，CoffMeta::for_unit、put_unit_coff 后关闭 ManagedStore，再 open_existing 和 get_unit_coff_by_id。bss4.rs SHA-256 `8ac45d476adb0550100824440f156c4f55ea2e25a678593bafc5b5b51bee25cc`，同上另传同次 ace_av，0.8702122s / 0.2087814s，exit 0/1。569 字节 AMD64 COFF，.bss 大小 65536、原始指针 0、flags c0100080，写成功，读取报 `Admit("coff", "coff admission: malformed object (section raw-data window overruns the object)")`。对象 SHA-256 `32bfcb9c17245e6a298818df67303773b1f31c5eaed9bcc0469869aff3cff249`。这条额外检查按失败交 W4。当前 console 没有单元缓存消费者，维持原边界；未来采用前按 [D-1385-01](KNOWN-DEBT-AND-RISKS.md) 补合法节与越界负控。未动生产准入。
 
 W4 增量 06 回交 33 个 W2 早验键，其中 29 个通过、1 个失败、3 个待交，详见 [1401 §9](1401-m35-windows-milestone-signoff.md)。T-06 仍待冻结。
+
+#### T-06 · 两端同步后的待验项
+
+Spark `05360e4636` 已含 1391、1398 归档版。上文“待交”的三键现待 Win64 复核。另按 Spark 1403～1406、1412 的实际变更核对聚合、回调、运行库、原生 AAC 与 FFI。D-1385-01 交 [1417](1417-win64-coff-uninitialized-section-restore.md)。[W4 编号对照](1401-m35-windows-milestone-signoff.md)保留历史证据身份。
 
 ## 10. 待澄清事项
 

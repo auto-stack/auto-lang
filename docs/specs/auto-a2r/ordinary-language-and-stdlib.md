@@ -111,3 +111,17 @@
 - **真实编译链与产物核验**：在 `aarch64-unknown-linux-gnu` 上，`a2x-worker` 通过 `run-language` 发射 `auto.a2x.rust.language.fileset/1`（`main.rs`、`a2x_runtime.rs`、`generated.rs`）并调用本机 `rustc` 产生可执行的 ELF64 `AArch64`（`e_machine=183`，即使磁盘测试文件名沿用 `.exe` 后缀，亦须经 ELF 头核验，不得仅凭文件名或 `generated.rs` 签收）。
 - **Linux 构建隔离**：`crates/a2x-worker/src/crun.rs` 的 MSVC `cl.exe` 查找与 `crates/a2x-worker/tests/conformance.rs` 的 `plan1248_c_provider`（Windows C-DLL）以 `#[cfg(windows)]` 隔离，保留 Windows 原 C 通道合同不变，非 Windows 返回显式 `CToolError`。
 - **原生固定入口与子集边界**：`cargo test --locked -p ace-a2x-worker --test conformance lang_a2r_1115::`（15/15）与 [spark_parity_1383.rs](../../../crates/a2x-worker/tests/spark_parity_1383.rs) 注册于显式固定组 `cargo t ace-spark-a2r`（`all = false`，`tools = ["case-parent", "a2x"]`）；仅声明已覆盖样本（`1078`、`1085`、`1365`、`1090`、`1370` 与 `1115`），总语料分母 `a2r=669 RUN` 中的其余行待后续按需扩面。缺失或错架构 `a2x-worker` 必须显式报错，禁止回退到 AV。
+
+### Web 后端模块中的列表与标量（PLAN-1410）
+
+`crates/a2x-rust/src/web_lib.rs` 生成 Web 后端模块及伴随库。已知类型的
+`List<T>.get(i)` 返回元素值，非复制类型保留独立所有权。对列表变量的
+`set(i, v)` 写入原列表，按槽位下标访问，越界沿用 Rust Index 的失败语义。
+文本列表存储为 `Vec<String>`。按值传参后还会读写该列表时保留调用者的值。
+块内重名变量只在其词法作用域内遮蔽全局。
+
+普通全局变量读取及全局列表的 get、len、clone 先取得自有值再释放锁。
+本通道的全局列表 push、set 在写锁前求实参，允许用同一列表的元素更新另一槽位。
+受支持的数值等标量可用 str 转为文本。非核心 `auto.<module>` 的具名原生导入
+沿现有整模块规则解析到 `crate::<module>`，模块和 Cargo 依赖由消费工程提供。
+以上规则限此 Web 模块生成器，不扩展 HIR 语言通道或其他方法的支持范围。

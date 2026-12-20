@@ -289,7 +289,7 @@ python3 -B scripts/aunix_transfer.py collect --profile "<spark profile>" --targe
    1382 以 [Spark 归档](../plans/archive/1382-m35-arm64-av-platform-io.md)和[交付报告](../reports/plan-1382.md)为准。Windows 的 r2 草案早于归档，后续复验可对照其关注的非零业务返回、释放后访问、超时后邻进程存活、回环双向收发和 x86 目标号表隔离。逐项查实测范围，未覆盖的项目不计为通过，无需重开 1382。
 
 3. **UI 开发配置。** UI-263 已归档，复用已验证的 `linux-x11` 与纯 Wayland 隔离配置。UI-272 已交付独立窗和 RQHost，UI-271 复用已采用的入口。窗口类测试按可用的真实桌面安排。
-4. **按入口调度。** 沿用 UI-272 的独立宿主启动和清理方法，UI-271 先交包目标、只读验包与独立窗，RQ 试验按窗口串行。1385 已交目标定义，1390 已验 ARM64 对象。1391 核采用版本、链接器和启动约定后接线。每个共享文件由路线表中的主写者先交冻结提交。
+4. **按入口调度。** 沿用 UI-272 的独立宿主启动和清理方法，UI-271 先交包目标、只读验包与独立窗，RQ 试验按窗口串行。1385 已交目标定义，1390 已验 ARM64 对象。1391 已验最小链接与启动。每个共享文件由路线表中的主写者先交冻结提交。
 5. **分别交证据。** UI 记录实际源码、事件处理者、后端、协议、进程和窗口状态。AC 记录源码、受检入口、目标、对象、镜像、执行环境与原始输出。每次增加固定组或改变图形并发，按 1380 的测量边界交 S5c 复核，避免在性能测量时并发重载。
 
 <a id="d-work"></a>
@@ -540,7 +540,7 @@ print(hashlib.sha256(payload).hexdigest())
 
 **不需要从 Spark SSH 到 Windows。** 入口是各仓原计划 §9 随正常 Git 交付的文字记录。旧版计划没有 §9 时写在原有复审记录中，例如 Parser-015 的 §6。兼容旧“Windows 集中验收交接”和新“里程碑双端交接”标题，注明所在章节。Windows 侧读取本期已采用版本，独立选择和执行测试。Spark 不在 Windows 创建文件，不必等待在线接收人，也不依赖 C 通道、D6 自动化或临时目录。C 只用于指定 Aunix。
 
-**本轮接手**　先核 [当前分派](../design/strategy/v06-m35-delivery-roadmap.md#dispatch) 与各仓采用版本。1390 已交付 [ARM64 对象](../reports/plan-1390.md)，1391 按归档 §9 在本案目录复建。UI-275 已归档，见 [D5 实测报告](../../../auto-ui/docs/reports/plan-275.md)。按证据范围交 W3a/b，UI-277 直接开展四格、双实例和失联恢复。按需使用 [UI-279 的嵌套 Weston 操作指南](../../../auto-ui/docs/guides/spark-weston.md)，单独登记 Wayland 验证。不要依赖旧临时探针。
+**本轮接手**　先核 [当前分派](../design/strategy/v06-m35-delivery-roadmap.md#dispatch) 与各仓采用版本。1390 已交付 [ARM64 对象](../reports/plan-1390.md)，1391 已交付 [ARM64 启动与 ELF](../reports/plan-1391.md)，后续在各自材料目录按归档 §6 复建。UI-275 已归档，见 [D5 实测报告](../../../auto-ui/docs/reports/plan-275.md)。按证据范围交 W3a/b，UI-277 直接开展四格、双实例和失联恢复。按需使用 [UI-279 的嵌套 Weston 操作指南](../../../auto-ui/docs/guides/spark-weston.md)，单独登记 Wayland 验证。不要依赖旧临时探针。
 
 | 实际执行位置 | 来源案在 Spark 做什么 | 平台接收方 |
 |---|---|---|

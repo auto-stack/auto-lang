@@ -35,18 +35,19 @@
 //!                  "detail": "<text>" } }
 //!
 //! The chain: aac1053-compile (the Gen1 Auto compiler, mir) -> ABC ->
-//! ace-aac-bridge (the 1051 machine-backend service) -> COFF objects ->
-//! parent-side link -> real PE run. Every tool identity is admitted from
+//! ace-aac-bridge (the 1051 machine-backend service) -> COFF or ARM ELF objects ->
+//! parent-side link -> real PE or sealed ELF run. Every tool identity is admitted from
 //! the preparation manifests before use.
 //!
 //! PLAN-1141 observation contract: every observation face is a REAL product
 //! of this chain or is explicitly declared unobservable with a reason. The
 //! entry channel comes from the decoded ABC entry signature (`unit` vs an
-//! i32 `value`); the i32 payload is the real PE exit code. A text/object
+//! i32 `value`); the i32 payload is the native exit result. A text/object
 //! program result has no PE-carried form, so `result` reports
 //! `observable: false` rather than inventing text; the corpus artifact,
 //! mark-trace and node faces likewise declare their producer boundary.
 
+use ace_aac_gen1_conformance::SPARK;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -133,23 +134,29 @@ fn run_request(line: &str) -> String {
             .join("\n")
     });
     let foreign = match req.get("foreign") {
-        Some(fv) => match serde_json::from_value::<ace_av::foreign_source::ForeignSpec>(fv.clone()) {
+        Some(fv) => match serde_json::from_value::<ace_av::foreign_source::ForeignSpec>(fv.clone())
+        {
             Ok(spec) => Some(spec),
             Err(detail) => {
-                return respond(json!({"kind": "failure", "code": "gen1.request", "detail": format!("invalid foreign spec: {detail}")}));
+                return respond(
+                    json!({"kind": "failure", "code": "gen1.request", "detail": format!("invalid foreign spec: {detail}")}),
+                );
             }
         },
         None => None,
     };
-    match run_chain(
-        Path::new(prep_dir),
-        Path::new(source_path),
-        project.as_ref(),
-        budget_ms,
-        &observe,
-        caps.as_deref(),
-        foreign.as_ref(),
-    ) {
+    match with_workspace(|work| {
+        run_chain(
+            work,
+            Path::new(prep_dir),
+            Path::new(source_path),
+            project.as_ref(),
+            budget_ms,
+            &observe,
+            caps.as_deref(),
+            foreign.as_ref(),
+        )
+    }) {
         Ok(Chain::Ran {
             code,
             stdout,
@@ -254,6 +261,7 @@ impl ChannelKind {
     fn detail(self) -> &'static str {
         match self {
             ChannelKind::Unit => "the entry returns Unit (no i32 payload)",
+            ChannelKind::Value if SPARK => "the ARM64 ELF returned an i32 through the checked Linux exit channel",
             ChannelKind::Value => "the entry returns an integer/bool result carried as the PE exit code",
             ChannelKind::Text => {
                 "the entry result is a text value; the native program lane carries only the int exit code, so no text channel is observable"
@@ -536,7 +544,56 @@ fn bundled_input(build: blake3::Hash, role: &str) -> [u8; 32] {
     *digest.finalize().as_bytes()
 }
 
+// A freestanding pure scalar has no console grant. Only the authenticated
+// wide exit or typed arithmetic trap may write to stderr.
+fn spark_exit(
+    status: i32,
+    stderr: Vec<u8>,
+    nonce: u64,
+) -> Result<(i32, Vec<u8>), (&'static str, String)> {
+    if stderr.is_empty() {
+        return Ok((status, stderr));
+    }
+    let line = std::str::from_utf8(&stderr).unwrap_or_default();
+    if let Some(hex) = line
+        .strip_prefix(&format!("MN-LANG-EXIT {nonce:016x} "))
+        .and_then(|s| s.strip_suffix('\n'))
+    {
+        if let Ok(bits) = u32::from_str_radix(hex, 16) {
+            if hex == format!("{bits:08x}") && bits > 255 && bits as u8 as i32 == status {
+                return Ok((bits as i32, Vec::new()));
+            }
+        }
+    }
+    if status == 70 {
+        for reason in 1..=6 {
+            if let Some(label) = ace_native::typed_entry::trap_label(reason) {
+                if line == format!("MN-LANG-TRAP {nonce:016x} {label}\n") {
+                    return Err(("gen1.trap", label.to_owned()));
+                }
+            }
+        }
+    }
+    Err(("gen1.run", "invalid Spark scalar transport".into()))
+}
+
+type ChainResult = Result<Chain, (&'static str, String)>;
+
+fn with_workspace(run: impl FnOnce(&Path) -> ChainResult) -> ChainResult {
+    use std::hash::{BuildHasher, RandomState};
+    let work = std::env::temp_dir().join(format!(
+        "aac1053-gen1worker-{}-{:016x}",
+        std::process::id(),
+        RandomState::new().hash_one(())
+    ));
+    std::fs::create_dir(&work).map_err(|e| ("gen1.io", e.to_string()))?;
+    let result = run(&work);
+    std::fs::remove_dir_all(&work).map_err(|e| ("gen1.cleanup", format!("{work:?}: {e}")))?;
+    result
+}
+
 fn run_chain(
+    work: &Path,
     prep: &Path,
     source: &Path,
     project: Option<&ProjectInput>,
@@ -567,8 +624,10 @@ fn run_chain(
         let identity = lines.next().unwrap_or("");
         let declared = lines.next().unwrap_or("");
         let exe = prep.join(exe_name);
-        let digest =
-            file_digest(&exe).map_err(|e| ("gen1.preparation", format!("read {exe:?}: {e}")))?;
+        let bytes =
+            std::fs::read(&exe).map_err(|e| ("gen1.preparation", format!("read {exe:?}: {e}")))?;
+        let digest = ace_aac_gen1_conformance::host_tool_digest(&bytes)
+            .map_err(|e| ("gen1.preparation", format!("{exe:?}: {e}")))?;
         if declared != digest.to_hex().as_str() {
             return Err((
                 "gen1.preparation",
@@ -587,6 +646,15 @@ fn run_chain(
             format!("compiler source fingerprint: {error}"),
         )
     })?;
+    if SPARK && compiler_source != ace_aac_gen1_conformance::compile_fingerprint() {
+        return Err((
+            "gen1.preparation",
+            "stale Spark compiler source fingerprint".into(),
+        ));
+    }
+    if SPARK && project.is_some() {
+        return Err(("gen1.scope.project", "Spark accepts one source file".into()));
+    }
     let (tool, bridge_digest) = admit(
         ace_aac_gen1_conformance::BRIDGE_EXE,
         ace_aac_gen1_conformance::TOOLS_MANIFEST,
@@ -603,27 +671,23 @@ fn run_chain(
     };
     let source_digest = read_source_identity()?;
 
-    let work = std::env::temp_dir().join(format!(
-        "aac1053-gen1worker-{}-{}",
-        std::process::id(),
-        started.elapsed().as_nanos()
-    ));
-    std::fs::create_dir_all(&work).map_err(|e| ("gen1.io", e.to_string()))?;
-    let output = work.join("report.txt");
-    let abc_path = work.join("closure.abc");
-    // PLAN-1142 T-05: the compile transcript carries the module cells and the
-    // initializer order (the ABC wire itself carries no cell table).
-    let globals_path = work.join("globals.txt");
-    let foreign_art = if let Some(spec) = foreign {
+    if let Some(spec) = foreign {
         if spec.kind == "python" || spec.provider == "py" {
             return Err((
                 "gen1.scope.foreign-python",
                 "Python foreign provider (use.py) is outside direct native AC PE scope; owned by AV and A2PY lanes".into(),
             ));
         }
-        #[cfg(windows)]
-        {
-            Some(ace_av::foreign_source::load_provider_for_native(spec).map_err(|diag| {
+        #[cfg(not(windows))]
+        return Err((
+            "gen1.foreign",
+            "prepared foreign providers require Windows".into(),
+        ));
+    }
+    #[cfg(windows)]
+    let foreign_art = foreign
+        .map(|spec| {
+            ace_av::foreign_source::load_provider_for_native(spec).map_err(|diag| {
                 let code = diag
                     .get("code")
                     .and_then(|v| v.as_str())
@@ -633,15 +697,18 @@ fn run_chain(
                     .and_then(|v| v.as_str())
                     .unwrap_or("prepared foreign provider error");
                 ("gen1.foreign", format!("{code}: {msg}"))
-            })?)
-        }
-        #[cfg(not(windows))]
-        {
-            return Err(("gen1.foreign", "prepared foreign providers require Windows".into()));
-        }
-    } else {
-        None
-    };
+            })
+        })
+        .transpose()?;
+
+    let output = work.join("report.txt");
+    let abc_path = work.join("closure.abc");
+    // PLAN-1142 T-05: the compile transcript carries the module cells and the
+    // initializer order (the ABC wire itself carries no cell table).
+    let globals_path = work.join("globals.txt");
+    #[cfg(not(windows))]
+    let foreign_decls_info: Option<(PathBuf, String)> = None;
+    #[cfg(windows)]
     let foreign_decls_info = if let Some(ref art) = foreign_art {
         let decls_path = work.join("foreign-decls.json");
         let decls_bytes = serde_json::to_vec(art.admitted.source_declarations_ref())
@@ -762,7 +829,6 @@ fn run_chain(
         Err(e) => return Err(("gen1.io", e.to_string())),
     };
     let Some(abc) = abc else {
-        let _ = std::fs::remove_dir_all(&work);
         return Ok(Chain::Refused(report.trim_end().to_string()));
     };
 
@@ -792,7 +858,10 @@ fn run_chain(
             format!("unsupported ABC family: {}", module.profile),
         )
     })?;
-    let lang_nonce = if matches!(
+    let lang_nonce = if SPARK {
+        use std::hash::{BuildHasher, RandomState};
+        RandomState::new().hash_one(source_digest.as_bytes()) | 1
+    } else if matches!(
         mode,
         ace_aac_bridge::Mode::NativeCollections | ace_aac_bridge::Mode::NativeHostedCollections
     ) {
@@ -804,13 +873,16 @@ fn run_chain(
     } else {
         0
     };
+    #[cfg(not(windows))]
+    let (foreign_cfg_info, foreign_hash_opt) = (None::<(PathBuf, [u8; 32])>, None);
+    #[cfg(windows)]
     let (foreign_cfg_info, foreign_hash_opt) = if let Some(ref art) = foreign_art {
         let canonical_dll = art
             .runtime_dll
             .canonicalize()
             .map_err(|e| ("gen1.foreign", format!("canonicalize provider dll: {e}")))?;
-        let dll_bytes =
-            std::fs::read(&canonical_dll).map_err(|e| ("gen1.foreign", format!("read provider dll: {e}")))?;
+        let dll_bytes = std::fs::read(&canonical_dll)
+            .map_err(|e| ("gen1.foreign", format!("read provider dll: {e}")))?;
         let library_hash: [u8; 32] = *blake3::hash(&dll_bytes).as_bytes();
         let manifest = art.admitted.manifest().clone();
         let contract_digest = manifest
@@ -830,8 +902,8 @@ fn run_chain(
             manifest,
         };
         let cfg_path = work.join("foreign-config.json");
-        let cfg_bytes =
-            serde_json::to_vec(&cfg).map_err(|e| ("gen1.foreign", format!("serialize foreign config: {e}")))?;
+        let cfg_bytes = serde_json::to_vec(&cfg)
+            .map_err(|e| ("gen1.foreign", format!("serialize foreign config: {e}")))?;
         let cfg_hash: [u8; 32] = *blake3::hash(&cfg_bytes).as_bytes();
         std::fs::write(&cfg_path, &cfg_bytes).map_err(|e| ("gen1.io", e.to_string()))?;
         (Some((cfg_path, cfg_hash)), Some(cfg_hash))
@@ -843,7 +915,12 @@ fn run_chain(
             .try_into()
             .expect("16-byte request id"),
         mode,
-        domains: ace_aac_bridge::Domains::windows(mode),
+        domains: if SPARK {
+            ace_aac_bridge::Domains::spark(mode)
+                .ok_or_else(|| ("gen1.bridge", format!("unsupported Spark service {mode:?}")))?
+        } else {
+            ace_aac_bridge::Domains::windows(mode)
+        },
         inputs: ace_aac_bridge::InputIdentity {
             source: *source_digest.as_bytes(),
             grammar: bundled_input(compiler_source, "aac Gen1 bundled grammar v1"),
@@ -891,6 +968,9 @@ fn run_chain(
             format!("not an object bundle: {:?}", response.outcome),
         ));
     };
+    if SPARK && (runtime != ace_aac_bridge::NativeRuntime::None || wrapper.symbol != "ac_start") {
+        return Err(("gen1.bridge", "expected a freestanding scalar entry".into()));
+    }
     let mut remaining = bytes.as_slice();
     let mut objects = Vec::new();
     for object in units {
@@ -904,17 +984,23 @@ fn run_chain(
         remaining = rest;
     }
 
-    // 3. Link + 4. run the real PE.
-    let mut libraries = ace_aac_gen1_conformance::native_runtime_libraries(runtime)
+    // 3. Link the bridge response. 4. Execute the linked image.
+    let libraries = ace_aac_gen1_conformance::native_runtime_libraries(runtime)
         .map_err(|detail| ("gen1.link", detail))?;
-    if let Some(ref art) = foreign_art {
-        libraries.push(art.import_lib.clone());
-    }
+    #[cfg(windows)]
+    let libraries = libraries
+        .into_iter()
+        .chain(foreign_art.as_ref().map(|art| art.import_lib.clone()))
+        .collect::<Vec<_>>();
     let library_digests = libraries
         .iter()
         .map(|path| file_digest(path))
         .collect::<std::io::Result<Vec<_>>>()
         .map_err(|error| ("gen1.link", format!("read runtime library: {error}")))?;
+    #[cfg(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"))]
+    let image = ace_native::link_driver::link_aarch64_elf(&objects, remaining, &work.join("link"))
+        .map_err(|e| ("gen1.link", format!("{e:?}")))?;
+    #[cfg(not(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu")))]
     let image = ace_native::link_driver::link_only(
         &objects,
         remaining,
@@ -935,6 +1021,7 @@ fn run_chain(
     let image_digest = file_digest(&image.exe_path).map_err(|e| ("gen1.link", e.to_string()))?;
     let link_receipt =
         file_digest(&image.receipt_path).map_err(|e| ("gen1.link", e.to_string()))?;
+    #[cfg(windows)]
     if let Some(ref art) = foreign_art {
         if let Some(pe_dir) = image.exe_path.parent() {
             let staged_dll = pe_dir.join(&art.runtime_dll_name);
@@ -942,7 +1029,17 @@ fn run_chain(
                 .map_err(|e| ("gen1.link", format!("stage provider dll: {e}")))?;
         }
     }
-    let mut spec = auto_tool_execution::ExecutionSpec::new([std::ffi::OsStr::new(&image.exe_path)]);
+    #[cfg(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"))]
+    let sealed = ace_native::linux_exec::open_aarch64_elf(&image)
+        .map_err(|e| ("gen1.identity", format!("{e:?}")))?;
+    #[cfg(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"))]
+    let executable = {
+        use std::os::fd::AsRawFd;
+        PathBuf::from(format!("/proc/self/fd/{}", sealed.as_raw_fd()))
+    };
+    #[cfg(not(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu")))]
+    let executable = image.exe_path.clone();
+    let mut spec = auto_tool_execution::ExecutionSpec::new([executable.into_os_string()]);
     spec.tree_scope = TreeScope::ProcessTree;
     // Only the collections runtime's entry wrapper carries the PLAN-919
     // observation switch; a program on the scalar lane has nothing to observe.
@@ -979,11 +1076,11 @@ fn run_chain(
         ExitKind::Success => 0,
         ExitKind::Failure(code) => code,
         other => {
-            let _ = std::fs::remove_dir_all(&work);
             return Err(("gen1.run", format!("unexpected exit kind {other:?}")));
         }
     };
-    let scalar_trap = if code == 70
+    let scalar_trap = if !SPARK
+        && code == 70
         && runtime == ace_aac_bridge::NativeRuntime::None
         && result.stdout.as_ref().is_some_and(Vec::is_empty)
         && result.stderr.as_ref().is_some_and(Vec::is_empty)
@@ -1004,14 +1101,18 @@ fn run_chain(
     } else {
         Ok(None)
     };
-    let _ = std::fs::remove_dir_all(&work);
     let scalar_trap = scalar_trap.map_err(|detail| ("gen1.scalar-trap", detail))?;
     let stdout = result
         .stdout
-        .ok_or(("gen1.run", "PE stdout was not captured".into()))?;
+        .ok_or(("gen1.run", "native stdout was not captured".into()))?;
     let raw_stderr = result
         .stderr
-        .ok_or(("gen1.run", "PE stderr was not captured".into()))?;
+        .ok_or(("gen1.run", "native stderr was not captured".into()))?;
+    let (code, raw_stderr) = if SPARK {
+        spark_exit(code, raw_stderr, lang_nonce)?
+    } else {
+        (code, raw_stderr)
+    };
     let (lang_diag, lang_result, stderr) = if lang_nonce != 0 {
         let diag = if let Some(msg) =
             ace_native::config::language_run_error(Some(code), &raw_stderr, lang_nonce)
@@ -1075,6 +1176,10 @@ fn run_chain(
         "runtime": runtime,
         "runtime_libraries_blake3": libraries,
     });
+    if SPARK {
+        evidence["target"] = json!(request.domains.target);
+        evidence["abi"] = json!(request.domains.abi);
+    }
     if let Some((ref d_code, ref d_msg)) = lang_diag {
         evidence["lang_diagnostic"] = json!({ "code": d_code, "message": d_msg });
     }
@@ -1100,7 +1205,9 @@ fn run_chain(
         code,
         entry_is_bool,
         lang_diag.is_some(),
-        lang_result.as_ref().map(|(ch, txt)| (ch.as_str(), txt.as_str())),
+        lang_result
+            .as_ref()
+            .map(|(ch, txt)| (ch.as_str(), txt.as_str())),
     );
     Ok(Chain::Ran {
         code,
@@ -1119,7 +1226,10 @@ fn lifecycle_json(observation: &ace_native::collections_observe::Observation) ->
         Outcome::Trap(code) => json!({ "trap": code }),
     };
     let counts = |rows: &std::collections::BTreeMap<String, u64>| {
-        json!(rows.iter().map(|(k, v)| (k.clone(), *v)).collect::<std::collections::BTreeMap<_, _>>())
+        json!(rows
+            .iter()
+            .map(|(k, v)| (k.clone(), *v))
+            .collect::<std::collections::BTreeMap<_, _>>())
     };
     json!({
         "observable": true,
@@ -1226,7 +1336,7 @@ fn collect_observations(
             json!({
                 "observable": false,
                 "entries": [],
-                "reason": "the Gen1 program lane produces the linked PE and link receipt (reported in evidence), not corpus-declared logical artifact paths",
+                "reason": "the linked executable and link receipt are identified in evidence",
             }),
         )
     });

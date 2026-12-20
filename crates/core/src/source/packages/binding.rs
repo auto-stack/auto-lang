@@ -828,6 +828,12 @@ fn bind_packages_face_with(
                         view_data_overrides: age_out
                             .as_ref()
                             .and_then(|out| out.runtime_filter.view_data_overrides()),
+                        model_data_hints: age_out
+                            .as_ref()
+                            .and_then(|out| out.runtime_filter.model_data_hints()),
+                        frozen_built_lists: age_out
+                            .as_ref()
+                            .and_then(|out| out.runtime_filter.frozen_built_lists()),
                     }),
                     skip_static_scenario_fns,
                 )
@@ -1272,6 +1278,8 @@ fn bind_packages_face_with(
         );
         let available_packages = inputs.iter().map(|unit| unit.package.as_str()).collect();
         let view_data_overrides = out.runtime_filter.view_data_overrides();
+        let model_data_hints = out.runtime_filter.model_data_hints();
+        let frozen_built_lists = out.runtime_filter.frozen_built_lists();
         let sites = crate::source::age_package::widget_lists::bind(
             out.components,
             &mut units,
@@ -1281,6 +1289,8 @@ fn bind_packages_face_with(
             &age_modules,
             &age_stores,
             view_data_overrides,
+            model_data_hints,
+            frozen_built_lists,
         )?;
         if !single_handler_mode {
             if out.runtime_components.is_some() {

@@ -30,7 +30,7 @@ total_steps: 6
 
 ## 3. 技术栈
 
-Windows x64 MSVC，PowerShell、Rust、cargo t。D:/autostack/.wt/lang-1406/auto-lang，plan-1406-dev，同组 auto-down，材料 D:/autostack/plan-artifacts/plan-1406/auto-lang/r01。低并发并行，超时空闲复验。
+Windows x64 MSVC，PowerShell、Rust、cargo t。Windows 原号 1406 改为 1417。以下在途工作树、分支和材料沿用原物理名称，按本案及基面 `25d0ae1ffa` 核对。D:/autostack/.wt/lang-1406/auto-lang，plan-1406-dev，同组 auto-down，材料 D:/autostack/plan-artifacts/plan-1406/auto-lang/r01。低并发并行，超时空闲复验。
 
 ## 4. 需求分析与背景调查
 

@@ -1717,6 +1717,7 @@ pub(crate) fn project_packages_front_with_widget_lists_mode(
                 &snap,
                 SourceProfile::AgePackage,
                 widget_lists,
+                store_imports.as_ref(),
             )?;
             // PLAN-105 T-02（U03 真语料 013/015，S1）：**同源 store 声明 → 组件内联**
             // ——字段加前缀、`.store.<f>` 改写为前缀字段、`store.<Msg>()` → 前缀消息
@@ -5139,6 +5140,7 @@ fn parse_whole_module(src: &str, profile: SourceProfile, budget: FrontBudget) ->
             &tree,
             &snap,
             profile,
+            None,
             None,
         ) {
             Ok(mut nodes) => {

@@ -975,6 +975,84 @@ pub struct ResourceSig {
 }
 
 impl ResourceSig {
+    /// Physical subset shared by AAPCS64 provider admission and the Linux
+    /// scalar marshaller. Callers still validate capabilities and slot limits.
+    pub fn is_sync_scalar(&self) -> bool {
+        !self.async_completion && self.scalar_frame(false)
+    }
+
+    /// The Linux callback and submission extension admits only scalar
+    /// neighbours and scalar results. validate() still enforces capabilities,
+    /// slot limits and the ban on borrowed parameters in async calls.
+    pub fn is_linux_callback_or_async(&self) -> bool {
+        (self.async_completion
+            || self
+                .params
+                .iter()
+                .any(|p| matches!(p, ResKind::GeneralCallback(_))))
+            && self.scalar_frame(true)
+    }
+
+    /// Synchronous borrowed UTF-8 text-view and `p967.frame/*` signatures
+    /// dispatched via native AAPCS64 C ABI on `aarch64-unknown-linux-gnu`:
+    /// single `ViewText` `(ptr: *const u8, len: u64)` parameter (`x0, x1`),
+    /// with pure `i32`/`bool` return (`w0`) or fallible `(ptr, len, out: *mut i32) -> i32`.
+    pub fn is_aapcs64_borrowed_text_or_frame(&self) -> bool {
+        !self.async_completion
+            && self.params.as_slice() == [ResKind::ViewText]
+            && matches!(
+                &self.form,
+                ResourceForm::Pure {
+                    ret: ResOut::I32 | ResOut::Bool
+                } | ResourceForm::Fallible {
+                    ctx: None,
+                    out: Some(ResOut::I32)
+                }
+            )
+    }
+
+    fn scalar_frame(&self, callbacks: bool) -> bool {
+        if !self.params.iter().all(|p| {
+            (callbacks && matches!(p, ResKind::GeneralCallback(_)))
+                || matches!(
+                    p,
+                    ResKind::I32
+                        | ResKind::U32
+                        | ResKind::I64
+                        | ResKind::U64
+                        | ResKind::Bool
+                        | ResKind::Char
+                        | ResKind::F32
+                        | ResKind::F64
+                )
+        }) {
+            return false;
+        }
+        match &self.form {
+            ResourceForm::Pure { ret }
+            | ResourceForm::Fallible {
+                ctx: None,
+                out: Some(ret),
+            } => matches!(
+                ret,
+                ResOut::I32
+                    | ResOut::U32
+                    | ResOut::I64
+                    | ResOut::U64
+                    | ResOut::Bool
+                    | ResOut::Char
+                    | ResOut::F32
+                    | ResOut::F64
+                    | ResOut::Void
+            ),
+            ResourceForm::Fallible {
+                ctx: None,
+                out: None,
+            } => true,
+            _ => false,
+        }
+    }
+
     fn any_struct(&self, pred: impl Fn(&CStructDef) -> bool) -> bool {
         let in_params = self.params.iter().any(|p| match p {
             ResKind::RecVal(def) | ResKind::RecPtr { def, .. } => pred(def),

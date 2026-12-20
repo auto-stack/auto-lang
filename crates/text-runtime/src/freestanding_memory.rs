@@ -114,6 +114,15 @@ pub unsafe extern "C" fn bcmp(a: *const c_void, b: *const c_void, n: usize) -> i
     memcmp(a, b, n)
 }
 
+#[no_mangle]
+pub unsafe extern "C" fn strlen(s: *const u8) -> usize {
+    let mut n = 0usize;
+    while *s.add(n) != 0 {
+        n += 1;
+    }
+    n
+}
+
 // Prebuilt `core` rlib references `rust_eh_personality` from `.eh_frame`
 // metadata on Linux targets; under `panic=abort` it is never invoked.
 #[cfg(target_os = "linux")]

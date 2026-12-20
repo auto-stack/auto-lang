@@ -601,6 +601,13 @@ pub fn shim_digest(shim_source: &str) -> String {
     ace_foreign_contract::blake3_hex(shim_source.as_bytes())
 }
 
+fn linux_target(target: &str) -> bool {
+    matches!(
+        target,
+        F0_LINUX_TARGET | ace_foreign_contract::plan::LINUX_ARM_TARGET
+    )
+}
+
 /// Import an annotated Rust provider source. The header line
 /// `//! auto-ffi provider <id>/<version> target=<t> profile=<p>` must
 /// appear exactly once; every `// auto-ffi fn ...` line must match a
@@ -1139,6 +1146,34 @@ pub fn import(source: &str) -> Result<RustProviderManifest, ImportError> {
                     ),
                 ));
             }
+        }
+        // A Linux async export has three trailing arguments and no out
+        // pointer. Never project an ordinary synchronous shim as that ABI.
+        if a.async_completion
+            && linux_target(&target)
+            && (completion.is_some()
+                || structured_error.is_some()
+                || owned.is_some()
+                || a.frame.is_some()
+                || !matches!(form, RustFnForm::PureI32 | RustFnForm::FallibleI32 { .. })
+                || !params.iter().all(|p| {
+                    matches!(
+                        p,
+                        RustParam::I32
+                            | RustParam::I64
+                            | RustParam::U32
+                            | RustParam::U64
+                            | RustParam::F32
+                            | RustParam::F64
+                            | RustParam::Bool
+                            | RustParam::Char
+                    )
+                }))
+        {
+            return Err(err(
+                "rust-import.async",
+                "Linux async requires scalar inputs and an i32 result",
+            ));
         }
         let export = sanitize_symbol(&a.symbol)?;
         if functions
@@ -2735,6 +2770,32 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                 format!("std::panic::catch_unwind(|| {{ {body} }})")
             }
         };
+        if f.async_completion && linux_target(&manifest.target) {
+            // Rust source functions are synchronous. Complete inline, which
+            // is a legal submission outcome, without retaining any pointers.
+            let arms = match f.form {
+                RustFnForm::PureI32 => "Ok(v) => done(ctx, 0, v as i64),".into(),
+                RustFnForm::FallibleI32 { is_result: true, .. } =>
+                    "Ok(Ok(v)) => done(ctx, 0, v as i64), Ok(Err(e)) => done(ctx, if e == 0 { -1 } else { e }, 0),".into(),
+                RustFnForm::FallibleI32 { .. } => format!(
+                    "Ok(Some(v)) => done(ctx, 0, v as i64), Ok(None) => done(ctx, {none_code}, 0),"
+                ),
+                _ => unreachable!("validated Linux async result"),
+            };
+            let sep = if params_c.is_empty() { "" } else { ", " };
+            let call = catch_wrap(&format!("{callee}({args_rust})"));
+            out.push_str(&format!(r#"#[no_mangle]
+pub extern "C" fn {export}({params_c}{sep}done: extern "C" fn(u64, i32, i64), ctx: u64, _cancel: *const u8) -> i32 {{
+    match {call} {{
+        {arms}
+        Err(_) => {{ __F0_PANIC_FLAG.store(1, std::sync::atomic::Ordering::SeqCst); return -1; }}
+    }}
+    0
+}}
+
+"#, export = f.export));
+            continue;
+        }
         match &f.form {
             RustFnForm::PureI32 => {
                 let call = catch_wrap(&format!("{callee}({args_rust})"));
@@ -3185,16 +3246,9 @@ pub fn to_manual_manifest_for_target(
             manifest.target
         ));
     }
-    let (contract_target, contract_callconv) = match expected_target {
-        F0_TARGET => (ace_foreign_contract::plan::TARGET, "windows-x64"),
-        F0_LINUX_TARGET => (
-            ace_foreign_contract::plan::LINUX_TARGET,
-            ace_foreign_contract::plan::LINUX_CALLCONV,
-        ),
-        other => {
-            return Err(format!("rust-import.target: unsupported target `{other}`"));
-        }
-    };
+    let abi = ace_foreign_contract::plan::ProviderAbi::for_target(expected_target)
+        .ok_or_else(|| format!("rust-import.target: unsupported target `{expected_target}`"))?;
+    let (contract_target, contract_callconv) = (abi.target(), abi.callconv());
     let mut functions = Vec::with_capacity(manifest.functions.len());
     let mut effects = Vec::new();
     let mut declarations = Vec::new();

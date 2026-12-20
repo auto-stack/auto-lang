@@ -1,12 +1,13 @@
-//! PLAN-1063: Ordinary AC Linux (`x86_64-unknown-linux-musl`, `#![no_std]`)
+//! PLAN-1063: Ordinary AC Linux (`#![no_std]`)
 //! implementations of the ACE platform file, directory, env, clock, entropy,
-//! and process operations using raw x86_64 Linux syscalls + `mn-platform-shim`
+//! and process operations using raw Linux syscalls + `mn-platform-shim`
 //! ledger hooks (`mn_pio_state_address`, `mn_pio_local_find_slot`,
 //! `mn_pio_local_alloc_slot`). Zero libc/CRT.
 
 use core::ptr::{addr_of_mut, copy_nonoverlapping, read_unaligned, write, write_bytes};
 
 use crate::linux_os::{is_errno, sc0, sc1, sc2, sc3, sc4, sc6};
+use crate::linux_uapi::*;
 use crate::pio_1147::{
     charge_file_budget, find_mem_slot, mn_pio_local_alloc_slot, mn_pio_local_find_slot,
     mn_pio_state_address, read_w16_path, same_parent_dir, PioRecord, ERR_BUDGET,
@@ -16,39 +17,6 @@ use crate::pio_1147::{
 };
 
 const ERR_WRONG_ORIGIN: i32 = -3;
-
-const SYS_READ: isize = 0;
-const SYS_WRITE: isize = 1;
-const SYS_CLOSE: isize = 3;
-const SYS_FSTAT: isize = 5;
-const SYS_POLL: isize = 7;
-const SYS_LSEEK: isize = 8;
-const SYS_MMAP: isize = 9;
-const SYS_MUNMAP: isize = 11;
-const SYS_RT_SIGACTION: isize = 13;
-const SYS_IOCTL: isize = 16;
-const SYS_NANOSLEEP: isize = 35;
-const SYS_GETPID: isize = 39;
-const SYS_FORK: isize = 57;
-const SYS_EXECVE: isize = 59;
-const SYS_WAIT4: isize = 61;
-const SYS_KILL: isize = 62;
-const SYS_GETCWD: isize = 79;
-const SYS_CHDIR: isize = 80;
-const SYS_FSYNC: isize = 74;
-const SYS_SETPGID: isize = 109;
-const SYS_GETDENTS64: isize = 217;
-const SYS_CLOCK_GETTIME: isize = 228;
-const SYS_EXIT_GROUP: isize = 231;
-const SYS_OPENAT: isize = 257;
-const SYS_MKDIRAT: isize = 258;
-const SYS_UNLINKAT: isize = 263;
-const SYS_RENAMEAT: isize = 264;
-const SYS_LINKAT: isize = 265;
-const SYS_READLINKAT: isize = 267;
-const SYS_DUP2: isize = 33;
-const SYS_PIPE2: isize = 293;
-const SYS_GETRANDOM: isize = 318;
 
 const AT_FDCWD: usize = (-100isize) as usize;
 const AT_REMOVEDIR: usize = 0x200;
@@ -60,7 +28,7 @@ const O_CREAT: i32 = 0o100;
 const O_EXCL: i32 = 0o200;
 const O_TRUNC: i32 = 0o1000;
 const O_APPEND: i32 = 0o2000;
-const O_DIRECTORY: i32 = 0o200000;
+
 const O_CLOEXEC: i32 = 0o2000000;
 const O_PATH: i32 = 0o10000000;
 
@@ -465,7 +433,7 @@ pub unsafe extern "system" fn mn_pio_file_read_some_deadline(
             events: POLLIN,
             revents: 0,
         };
-        let pret = sc3(SYS_POLL, &mut pfd as *mut PollFd as usize, 1, slice_ms as usize);
+        let pret = poll(&mut pfd as *mut PollFd as usize, 1, slice_ms as usize);
         if is_errno(pret) {
             let e = (-pret) as u32;
             if e == 4 {
@@ -540,7 +508,7 @@ pub unsafe extern "system" fn mn_pio_file_write_some_deadline(
             events: POLLOUT,
             revents: 0,
         };
-        let pret = sc3(SYS_POLL, &mut pfd as *mut PollFd as usize, 1, slice_ms as usize);
+        let pret = poll(&mut pfd as *mut PollFd as usize, 1, slice_ms as usize);
         if is_errno(pret) {
             let e = (-pret) as u32;
             if e == 4 {
@@ -653,8 +621,8 @@ pub unsafe extern "system" fn mn_pio_file_mtime_ms(handle: i32) -> i32 {
     if let Err(e) = fstat_raw((*rec).address, &mut st) {
         return set_last_err(e);
     }
-    let sec = read_unaligned(st.as_ptr().add(96) as *const i64);
-    let nsec = read_unaligned(st.as_ptr().add(104) as *const i64);
+    let sec = read_unaligned(st.as_ptr().add(STAT_MTIME) as *const i64);
+    let nsec = read_unaligned(st.as_ptr().add(STAT_MTIME + 8) as *const i64);
     let ms = (sec.saturating_mul(1000) + nsec / 1_000_000) as u64;
     *rec_last_hi_ptr(rec) = (ms >> 32) as i32;
     clear_last_err();
@@ -716,7 +684,7 @@ pub unsafe extern "system" fn mn_pio_path_attrs_bytes(path: *const u8, len: i32)
     if let Err(e) = res {
         return set_last_err(e);
     }
-    let mode = read_unaligned(st.as_ptr().add(24) as *const u32);
+    let mode = read_unaligned(st.as_ptr().add(STAT_MODE) as *const u32);
     let mut bits = 0i32;
     if mode & 0o170000 == 0o040000 {
         bits |= 1;
@@ -1459,7 +1427,7 @@ unsafe fn is_exec_file_z(cand_z: *const u8) -> bool {
     if !ok {
         return false;
     }
-    let mode = read_unaligned(st.as_ptr().add(24) as *const u32);
+    let mode = read_unaligned(st.as_ptr().add(STAT_MODE) as *const u32);
     (mode & 0o170000) == 0o100000 && (mode & 0o111) != 0
 }
 
@@ -1613,7 +1581,7 @@ unsafe fn proc_spawn_inner(
             return set_last_err((-r3) as u32);
         }
     }
-    let pid = sc0(SYS_FORK);
+    let pid = fork_process();
     if is_errno(pid) {
         if capture {
             let _ = sc1(SYS_CLOSE, out_pipe[0] as usize);
@@ -1631,7 +1599,7 @@ unsafe fn proc_spawn_inner(
         let _ = sc2(SYS_SETPGID, 0, 0);
         if piped_in {
             let _ = sc1(SYS_CLOSE, in_pipe[1] as usize);
-            let _ = sc2(SYS_DUP2, in_pipe[0] as usize, 0);
+            let _ = dup_to(in_pipe[0] as usize, 0);
             if in_pipe[0] > 2 {
                 let _ = sc1(SYS_CLOSE, in_pipe[0] as usize);
             }
@@ -1639,8 +1607,8 @@ unsafe fn proc_spawn_inner(
         if capture {
             let _ = sc1(SYS_CLOSE, out_pipe[0] as usize);
             let _ = sc1(SYS_CLOSE, err_pipe[0] as usize);
-            let _ = sc2(SYS_DUP2, out_pipe[1] as usize, 1);
-            let _ = sc2(SYS_DUP2, err_pipe[1] as usize, 2);
+            let _ = dup_to(out_pipe[1] as usize, 1);
+            let _ = dup_to(err_pipe[1] as usize, 2);
             if out_pipe[1] > 2 {
                 let _ = sc1(SYS_CLOSE, out_pipe[1] as usize);
             }
@@ -1656,8 +1624,8 @@ unsafe fn proc_spawn_inner(
                 0,
             );
             if dn >= 0 {
-                let _ = sc2(SYS_DUP2, dn as usize, 1);
-                let _ = sc2(SYS_DUP2, dn as usize, 2);
+                let _ = dup_to(dn as usize, 1);
+                let _ = dup_to(dn as usize, 2);
                 if dn > 2 {
                     let _ = sc1(SYS_CLOSE, dn as usize);
                 }
@@ -1782,7 +1750,7 @@ pub unsafe extern "system" fn mn_pio_proc_pipe_read(
             events: POLLIN,
             revents: 0,
         };
-        let pret = sc3(SYS_POLL, &mut pfd as *mut PollFd as usize, 1, 0);
+        let pret = poll(&mut pfd as *mut PollFd as usize, 1, 0);
         if pret > 0 && (pfd.revents & 0x10 != 0) {
             clear_last_err();
             return 0;
@@ -2206,11 +2174,16 @@ pub unsafe extern "system" fn mn_pio_signal_install(mask: i32) -> i32 {
         return ERR_INVALID_VALUE;
     }
     LNX_SIG_MASK = mask;
-    #[cfg(target_arch = "x86_64")]
     {
         let sa = LnxSigAction {
             sa_handler: lnx_sig_handler as *const () as usize,
+            #[cfg(target_arch = "aarch64")]
+            sa_flags: 0x1000_0000, // SA_RESTART, kernel supplies the vDSO restorer
+            #[cfg(target_arch = "aarch64")]
+            sa_restorer: 0,
+            #[cfg(target_arch = "x86_64")]
             sa_flags: 0x1400_0000, // SA_RESTART | SA_RESTORER
+            #[cfg(target_arch = "x86_64")]
             sa_restorer: mn_lnx_sig_restorer as *const () as usize,
             sa_mask: 0,
         };
@@ -2327,20 +2300,14 @@ pub unsafe extern "system" fn mn_pio_proc_chdir_w16(_r: i32, _o: i32, _n: i32) -
 }
 
 // ---------------------------------------------------------------------------
-// PLAN-1241: OS threads, hardware atomics & futex (Linux x86_64 raw syscalls)
+// PLAN-1241: OS threads, hardware atomics & futex (Linux raw syscalls)
 // ---------------------------------------------------------------------------
 
 mod lnx_thread_atomic {
     use super::*;
+    #[cfg(target_arch = "x86_64")]
     use core::arch::asm;
     use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
-
-    const SYS_SCHED_YIELD: isize = 24;
-    const SYS_CLONE: isize = 56;
-    const SYS_EXIT: isize = 60;
-    const SYS_GETTID: isize = 186;
-    const SYS_FUTEX: isize = 202;
-    const SYS_SCHED_GETAFFINITY: isize = 204;
 
     const FUTEX_WAIT: usize = 0;
     const FUTEX_WAIT_PRIVATE: usize = 128;
@@ -2879,11 +2846,22 @@ mod lnx_thread_atomic {
         let stack_top = (stack as usize + CHILD_STACK_SIZE) & !15usize;
         let child_sp = stack_top - 16;
         let sp_words = child_sp as *mut usize;
-        *sp_words = worker_entry as *const () as usize;
-        *sp_words.add(1) = slot as usize;
+        #[cfg(target_arch = "x86_64")]
+        {
+            *sp_words = worker_entry as *const () as usize;
+            *sp_words.add(1) = slot as usize;
+        }
 
         let tid_ptr = &(*slot).child_tid as *const AtomicI32 as usize;
+        #[cfg(target_arch = "aarch64")]
+        let ret = {
+            *sp_words = slot as usize;
+            *sp_words.add(1) = worker_entry as *const () as usize;
+            ac_text_runtime::linux_os::clone_thread(CLONE_FLAGS, child_sp, tid_ptr)
+        };
+        #[cfg(target_arch = "x86_64")]
         let ret: isize;
+        #[cfg(target_arch = "x86_64")]
         asm!(
             "syscall",
             "test rax, rax",

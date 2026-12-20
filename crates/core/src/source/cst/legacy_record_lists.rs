@@ -73,6 +73,7 @@ pub(super) fn infer_built_lists(
     handlers: &mut [ComponentHandler],
     records: &mut Vec<TypeItem>,
     argument_records: Option<&BTreeMap<String, Vec<FieldDecl>>>,
+    frozen_fields: Option<&BTreeMap<String, crate::source::item_tree::FrozenListElementHint>>,
 ) {
     let mut state = params
         .iter()
@@ -120,34 +121,134 @@ pub(super) fn infer_built_lists(
         let span = Span { start: *offset, end: *offset };
         Some((*offset, list_type(TypeRef::Builtin(*word), span)))
     }).collect();
-    for field in fields {
-        if field.ty != "List" || field.collection_type.is_some() || !is_empty_list(&field.init) {
-            continue;
-        }
-        let Some(ids) = facts.targets.get(&field.name) else {
-            continue;
-        };
-        let mut elements = ids.iter().map(|id| facts.builders[id].element());
-        let element = elements.next().flatten()
-            .filter(|element| elements.all(|other| other.is_some_and(|other| element.same_as(other))));
-        let ann = match element {
-            Some(BuilderElement::Scalar(word)) => list_type(TypeRef::Builtin(*word), field.ty_span),
-            Some(BuilderElement::Record(row)) => {
-                let record = intern_record(node, field.span, row.values().cloned().collect(), records, false);
-                field.ty = format!("List<{}>", record.name);
-                list_of(record, field.ty_span)
+    if let Some(frozen) = frozen_fields {
+        use crate::source::item_tree::FrozenListElementHint;
+        let parse_word = |s: &str| -> Option<TypeWord> {
+            match s {
+                "int" => Some(TypeWord::Int),
+                "i32" => Some(TypeWord::I32),
+                "bool" => Some(TypeWord::Bool),
+                "str" => Some(TypeWord::Str),
+                "Str" => Some(TypeWord::StrOwned),
+                "char" => Some(TypeWord::Char),
+                "void" => Some(TypeWord::Void),
+                "i8" => Some(TypeWord::I8),
+                "u8" => Some(TypeWord::U8),
+                "byte" => Some(TypeWord::Byte),
+                "uint" => Some(TypeWord::Uint),
+                "u32" => Some(TypeWord::U32),
+                "i64" => Some(TypeWord::I64),
+                "u64" => Some(TypeWord::U64),
+                "float" => Some(TypeWord::Float),
+                "double" => Some(TypeWord::Double),
+                "f64" => Some(TypeWord::F64),
+                _ => None,
             }
-            None if ids.iter().all(|id| facts.builders[id].explicit_list && facts.builders[id].object_elements) => {
-                // Object fields may contain collections that scalar record inference cannot resolve.
-                TypeAnn {
-                    kind: TypeRef::Record(Ident { name: "List".into(), span: field.ty_span }),
-                    span: field.ty_span,
+        };
+        for field in fields {
+            if field.ty != "List" || !is_empty_list(&field.init) {
+                continue;
+            }
+            let is_bare_list = field.collection_type.as_ref().is_none_or(|ann| {
+                matches!(&ann.kind, TypeRef::Record(id) if id.name == "List")
+            });
+            if !is_bare_list {
+                continue;
+            }
+            let Some(hint) = frozen.get(&field.name) else {
+                continue;
+            };
+            match hint {
+                FrozenListElementHint::Scalar(word_str) => {
+                    if field.collection_type.is_none() {
+                        if let Some(word) = parse_word(word_str) {
+                            let ann = list_type(TypeRef::Builtin(word), field.ty_span);
+                            field.collection_type = Some(ann.clone());
+                            if let Some(ids) = facts.targets.get(&field.name) {
+                                annotations.extend(ids.iter().map(|id| (*id, ann.clone())));
+                            }
+                        }
+                    }
+                }
+                FrozenListElementHint::Record(schema_pairs) => {
+                    if field.collection_type.is_none() {
+                        let schema: Option<Vec<FieldDecl>> = schema_pairs
+                            .iter()
+                            .map(|(name, word_str)| {
+                                Some(FieldDecl {
+                                    name: Ident {
+                                        name: name.clone(),
+                                        span: field.span,
+                                    },
+                                    ty: TypeAnn {
+                                        kind: TypeRef::Builtin(parse_word(word_str)?),
+                                        span: field.ty_span,
+                                    },
+                                    readonly: false,
+                                    span: field.span,
+                                })
+                            })
+                            .collect();
+                        if let Some(schema) = schema {
+                            let record = intern_record(node, field.span, schema, records, false);
+                            field.ty = format!("List<{}>", record.name);
+                            let ann = list_of(record, field.ty_span);
+                            field.collection_type = Some(ann.clone());
+                            if let Some(ids) = facts.targets.get(&field.name) {
+                                annotations.extend(ids.iter().map(|id| (*id, ann.clone())));
+                            }
+                        }
+                    }
+                }
+                FrozenListElementHint::Dynamic => {
+                    if let Some(ids) = facts.targets.get(&field.name) {
+                        for id in ids {
+                            let span = Span { start: *id, end: *id };
+                            annotations.insert(
+                                *id,
+                                TypeAnn {
+                                    kind: TypeRef::Record(Ident {
+                                        name: "List".into(),
+                                        span,
+                                    }),
+                                    span,
+                                },
+                            );
+                        }
+                    }
                 }
             }
-            None => continue,
-        };
-        field.collection_type = Some(ann.clone());
-        annotations.extend(ids.iter().map(|id| (*id, ann.clone())));
+        }
+    } else {
+        for field in fields {
+            if field.ty != "List" || field.collection_type.is_some() || !is_empty_list(&field.init) {
+                continue;
+            }
+            let Some(ids) = facts.targets.get(&field.name) else {
+                continue;
+            };
+            let mut elements = ids.iter().map(|id| facts.builders[id].element());
+            let element = elements.next().flatten()
+                .filter(|element| elements.all(|other| other.is_some_and(|other| element.same_as(other))));
+            let ann = match element {
+                Some(BuilderElement::Scalar(word)) => list_type(TypeRef::Builtin(*word), field.ty_span),
+                Some(BuilderElement::Record(row)) => {
+                    let record = intern_record(node, field.span, row.values().cloned().collect(), records, false);
+                    field.ty = format!("List<{}>", record.name);
+                    list_of(record, field.ty_span)
+                }
+                None if ids.iter().all(|id| facts.builders[id].explicit_list && facts.builders[id].object_elements) => {
+                    // Object fields may contain collections that scalar record inference cannot resolve.
+                    TypeAnn {
+                        kind: TypeRef::Record(Ident { name: "List".into(), span: field.ty_span }),
+                        span: field.ty_span,
+                    }
+                }
+                None => continue,
+            };
+            field.collection_type = Some(ann.clone());
+            annotations.extend(ids.iter().map(|id| (*id, ann.clone())));
+        }
     }
     for handler in handlers {
         annotate_builders(&mut handler.stmts, &annotations);

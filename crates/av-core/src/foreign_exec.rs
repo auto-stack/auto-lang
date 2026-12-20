@@ -207,7 +207,7 @@ pub enum DynamicArg<'a> {
 }
 
 /// FFI-2A: Dynamic C-ABI representation of a `#[repr(C)]` value for
-/// marshalling between ACE's logical values and MSVC x64 C memory.
+/// marshalling between ACE's logical values and natural-alignment C memory.
 #[derive(Debug, Clone, PartialEq)]
 pub enum CVal {
     I8(i8),
@@ -462,7 +462,7 @@ fn unpack_c_field(
     }
 }
 
-/// FFI-2A: Marshal a recursive `CVal::Struct` into MSVC x64 C memory.
+/// FFI-2A: Marshal a recursive `CVal::Struct` into natural-alignment C memory.
 pub fn pack_c_struct(
     def: &ace_foreign_contract::resource::CStructDef,
     val: &CVal,
@@ -472,7 +472,7 @@ pub fn pack_c_struct(
     pack_c_struct_with_cstrs(def, val, buf, &mut local_cstrs)
 }
 
-/// FFI-2A / PLAN-1312: Marshal a recursive `CVal::Struct` into MSVC x64 C memory,
+/// FFI-2A / PLAN-1312: Marshal a recursive `CVal::Struct` into natural-alignment C memory,
 /// storing any synthesized `CString` buffers into caller-owned `cstrs` keepalive.
 pub fn pack_c_struct_with_cstrs(
     def: &ace_foreign_contract::resource::CStructDef,
@@ -520,7 +520,7 @@ pub fn pack_c_struct_with_cstrs(
     Ok(())
 }
 
-/// FFI-2A: Unmarshal a MSVC x64 C struct buffer back into a `CVal::Struct`,
+/// FFI-2A: Unmarshal a natural-alignment C struct buffer back into a `CVal::Struct`,
 /// validating `bool` and `char` field invariants at the boundary.
 pub fn unpack_c_struct(
     def: &ace_foreign_contract::resource::CStructDef,
@@ -655,6 +655,12 @@ pub fn resource_sig_hash(sig: &ace_foreign_contract::resource::ResourceSig) -> u
             h = h.wrapping_mul(0x100000001b3);
         }
     };
+    // Nominal spelling omits field layout. On Linux two same-name records
+    // can even use different register banks or a different sret convention.
+    if sig.has_by_value_record() && linux_abi().is_some() {
+        mix(&serde_json::to_vec(sig).expect("validated ResourceSig serializes"));
+        return h;
+    }
     mix(&(sig.params.len() as u32).to_le_bytes());
     if sig.wide_scalars {
         mix(&[0x57, 0x01]);
@@ -721,6 +727,11 @@ pub fn resource_sig_hash(sig: &ace_foreign_contract::resource::ResourceSig) -> u
     h
 }
 
+fn linux_abi() -> Option<ace_foreign_contract::plan::ProviderAbi> {
+    use ace_foreign_contract::plan::ProviderAbi;
+    ProviderAbi::current().filter(|abi| *abi != ProviderAbi::Win64)
+}
+
 /// Returns true iff `sig` is within the `FFI-1A`/`FFI-1B` universal dynamic dispatch domain.
 pub fn is_dynamic_admissible(sig: &ace_foreign_contract::resource::ResourceSig) -> bool {
     use ace_foreign_contract::resource::{
@@ -728,6 +739,11 @@ pub fn is_dynamic_admissible(sig: &ace_foreign_contract::resource::ResourceSig) 
     };
     if sig.validate().is_err() || sig.params.len() > 16 {
         return false;
+    }
+    if let Some(abi) = linux_abi() {
+        if ace_foreign_contract::aggregate::LinuxCall::plan(abi, sig).is_err() {
+            return false;
+        }
     }
     let mut words: usize = 0;
     let mut out_bytes = 0usize;
@@ -890,6 +906,13 @@ enum DynRetBits {
     F64(u64),
     Void,
 }
+
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+mod linux_scalar;
 
 macro_rules! invoke_fp_gp_ret {
     ($addr:expr, $w:expr, $wlen:expr, $fp:expr, $ret:ty) => {{
@@ -3234,6 +3257,13 @@ impl ForeignStubTable {
             DynPinGuard(None)
         };
 
+        let linux_call = linux_abi()
+            .map(|abi| ace_foreign_contract::aggregate::LinuxCall::plan(abi, sig))
+            .transpose()
+            .map_err(|m| reject("foreign.abi", m))?
+            .flatten();
+        // Linux also uses the aligned output buffer for multi-register
+        // returns. Only an indirect result passes its address to the callee.
         let sret_def = if sig.async_completion {
             None
         } else {
@@ -3245,7 +3275,7 @@ impl ForeignStubTable {
                         self.rejected_count += 1;
                         reject("foreign.layout", m)
                     })?;
-                    if !win64_is_register_sized(layout.size) {
+                    if linux_call.is_some() || !win64_is_register_sized(layout.size) {
                         Some((def.clone(), layout))
                     } else {
                         None
@@ -3254,7 +3284,7 @@ impl ForeignStubTable {
                 _ => None,
             }
         };
-        let sret_buf: Option<AlignedBuf> = if let Some((_, ref layout)) = sret_def {
+        let mut sret_buf: Option<AlignedBuf> = if let Some((_, ref layout)) = sret_def {
             let buf =
                 AlignedBuf::new(layout.size as usize, layout.align as usize).map_err(|m| {
                     self.rejected_count += 1;
@@ -3283,8 +3313,8 @@ impl ForeignStubTable {
         let mut words: [u64; 16] = [0; 16];
         let mut wlen: usize = 0;
         let mut fp_mask_0_3: u8 = 0;
-        if let Some(ref sb) = sret_buf {
-            words[0] = sb.as_ptr() as usize as u64;
+        if let Some(sb) = sret_buf.as_mut().filter(|_| linux_call.is_none()) {
+            words[0] = sb.as_mut_ptr() as usize as u64;
             wlen = 1;
         }
         for (param_idx, (param_kind, arg_val)) in sig.params.iter().zip(args.iter()).enumerate() {
@@ -3359,7 +3389,12 @@ impl ForeignStubTable {
                             self.rejected_count += 1;
                             ForeignExecError::Reject(r)
                         })?;
-                    if win64_is_register_sized(layout.size) {
+                    if linux_call.is_some() {
+                        // Private index, resolved to bytes or a copy pointer
+                        // only by the checked Linux frame builder.
+                        words[wlen] = rec_bufs.len() as u64;
+                        rec_bufs.push(buf);
+                    } else if win64_is_register_sized(layout.size) {
                         let mut tmp = [0u8; 8];
                         tmp[..sz].copy_from_slice(&buf.as_slice()[..sz]);
                         words[wlen] = u64::from_le_bytes(tmp);
@@ -3507,6 +3542,14 @@ impl ForeignStubTable {
 
             let addr = dyn_callable.addr;
             let submit_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || unsafe {
+                #[cfg(all(
+                    target_os = "linux",
+                    target_env = "gnu",
+                    any(target_arch = "x86_64", target_arch = "aarch64")
+                ))]
+                if let Some(bits) = linux_scalar::invoke(addr, sig, &words[..wlen], DynRetBank::Gp) {
+                    return bits;
+                }
                 invoke_c_dynamic(addr, &words, wlen, fp_mask_0_3, DynRetBank::Gp)
             }))
             .map_err(|payload| {
@@ -3629,7 +3672,24 @@ impl ForeignStubTable {
             _ => DynRetBank::Gp,
         };
         let addr = dyn_callable.addr;
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || unsafe {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+            // lookup validated the signature, generation and resource hash.
+            // Use the same signature that drove argument checking and packing.
+            #[cfg(all(
+                target_os = "linux",
+                target_env = "gnu",
+                any(target_arch = "x86_64", target_arch = "aarch64")
+            ))]
+            {
+                if let Some(plan) = &linux_call {
+                    return linux_scalar::invoke_aggregate(
+                        addr, sig, plan, &words[..wlen], &mut rec_bufs, sret_buf.as_mut(), ret_bank,
+                    );
+                }
+                if let Some(bits) = linux_scalar::invoke(addr, sig, &words[..wlen], ret_bank) {
+                    return bits;
+                }
+            }
             invoke_c_dynamic(addr, &words, wlen, fp_mask_0_3, ret_bank)
         }))
         .map_err(|payload| {

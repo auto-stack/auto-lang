@@ -13,9 +13,12 @@ use ace_core::source::packages::{
     AssemblyBackend, PackageAssemblyContext, PackageModuleInput, ProviderChoice, TargetOs,
     PACKAGES_CAPABILITY,
 };
-use ace_native::linux_lang::{build_stdlib_ac_linux, LinuxAcBuildOutcome};
+use ace_native::linux_lang::{
+    build_stdlib_ac_linux, build_stdlib_ac_linux_for_target, LinuxAcBuildOutcome,
+};
+use ace_native::mn_target::TargetDesc;
 use ace_source_query::modules::packages::{
-    assemble_stdlib_aggregates_inputs, assemble_stdlib_sys_inputs, assembled_aggregates_caps,
+    assemble_stdlib_aggregates_inputs, assemble_stdlib_sys_inputs,
     compile_assembled_aggregates_inputs, compile_package_product,
     compile_package_product_auto_prepared_with_context, PackageProduct,
 };
@@ -153,18 +156,21 @@ fn compile_linux_product(
         )
     };
     compiled.map_err(|diags| {
-            diags
-                .iter()
-                .map(|d| format!("{}: {} {}", d.module, d.diagnostic.code, d.diagnostic.message))
-                .collect::<Vec<_>>()
-                .join("; ")
-        })
+        diags
+            .iter()
+            .map(|d| {
+                format!(
+                    "{}: {} {}",
+                    d.module, d.diagnostic.code, d.diagnostic.message
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("; ")
+    })
 }
 
 fn flag(args: &[String], name: &str) -> Option<String> {
-    args.windows(2)
-        .find(|w| w[0] == name)
-        .map(|w| w[1].clone())
+    args.windows(2).find(|w| w[0] == name).map(|w| w[1].clone())
 }
 
 fn main() {
@@ -218,16 +224,31 @@ fn main() {
                     std::fs::create_dir_all(&wdir).expect("create ac workdir");
                     match compile_linux_product(AssemblyBackend::Ac, &case.mode, &case.source) {
                         Ok(prod) => {
-                            match build_stdlib_ac_linux(
-                                &prod.compiled.checked,
-                                &case.entry,
-                                &case.caps,
-                                &wdir,
-                                &abs_elf,
-                                &coll_lib,
-                                1063 + idx as u64,
-                                1063 + idx as u64,
-                            ) {
+                            let outcome = if args.iter().any(|arg| arg == "--aarch64") {
+                                build_stdlib_ac_linux_for_target(
+                                    TargetDesc::LINUX_AARCH64,
+                                    &prod.compiled.checked,
+                                    &case.entry,
+                                    &case.caps,
+                                    &wdir,
+                                    &abs_elf,
+                                    &coll_lib,
+                                    1063 + idx as u64,
+                                    1063 + idx as u64,
+                                )
+                            } else {
+                                build_stdlib_ac_linux(
+                                    &prod.compiled.checked,
+                                    &case.entry,
+                                    &case.caps,
+                                    &wdir,
+                                    &abs_elf,
+                                    &coll_lib,
+                                    1063 + idx as u64,
+                                    1063 + idx as u64,
+                                )
+                            };
+                            match outcome {
                                 LinuxAcBuildOutcome::Ready { .. } => rows.push(PrepRow {
                                     id: case.id.clone(),
                                     bucket: case.bucket.clone(),
@@ -384,7 +405,10 @@ fn main() {
                                             std::fs::create_dir_all(p).expect("mkdir");
                                         }
                                         std::fs::write(&dest, body).expect("write py");
-                                        if rel == "a2x_main.py" || rel == "main.py" || rel == "app.py" {
+                                        if rel == "a2x_main.py"
+                                            || rel == "main.py"
+                                            || rel == "app.py"
+                                        {
                                             entry_py = Some(format!("{rel_dir}/{rel}"));
                                         } else if entry_py.is_none() && rel.ends_with(".py") {
                                             entry_py = Some(format!("{rel_dir}/{rel}"));

@@ -240,6 +240,8 @@ pub(crate) fn bind(
     age_modules: &BTreeSet<String>,
     age_stores: &BTreeMap<String, Vec<ComponentStore>>,
     view_data_overrides: Option<&BTreeMap<(String, String), (BTreeSet<String>, BTreeSet<String>)>>,
+    model_data_hints: Option<&BTreeMap<(String, String), super::super::item_tree::ModelDataLazyHint>>,
+    frozen_built_lists: Option<&BTreeMap<(String, String), BTreeMap<String, super::super::item_tree::FrozenListElementHint>>>,
 ) -> Result<WidgetSiteTargets, PackageDiagnostic> {
     let mut sites = WidgetSiteTargets::new();
     if !components
@@ -282,6 +284,8 @@ pub(crate) fn bind(
             age_modules,
             age_stores,
             view_data_overrides,
+            model_data_hints,
+            frozen_built_lists,
         )?;
     }
     let mut variants = BTreeMap::<String, Vec<Option<ListSite>>>::new();
@@ -400,6 +404,8 @@ pub(crate) fn bind(
             age_modules,
             age_stores,
             view_data_overrides,
+            model_data_hints,
+            frozen_built_lists,
         )?;
     }
     for (module, group) in variants {
@@ -432,6 +438,8 @@ pub(crate) fn bind(
                     age_modules,
                     age_stores,
                     view_data_overrides,
+                    model_data_hints,
+                    frozen_built_lists,
                 )?;
             } else {
                 let fresh = project_variant(
@@ -444,6 +452,8 @@ pub(crate) fn bind(
                     age_modules,
                     age_stores,
                     view_data_overrides,
+                    model_data_hints,
+                    frozen_built_lists,
                 )?;
                 append_variant(&module, fresh, components, units);
                 sites.insert((site.caller, site.span), variant);
@@ -469,6 +479,8 @@ fn reproject(
     age_modules: &BTreeSet<String>,
     age_stores: &BTreeMap<String, Vec<ComponentStore>>,
     view_data_overrides: Option<&BTreeMap<(String, String), (BTreeSet<String>, BTreeSet<String>)>>,
+    model_data_hints: Option<&BTreeMap<(String, String), super::super::item_tree::ModelDataLazyHint>>,
+    frozen_built_lists: Option<&BTreeMap<(String, String), BTreeMap<String, super::super::item_tree::FrozenListElementHint>>>,
 ) -> Result<(), PackageDiagnostic> {
     let unit = units.get_mut(module).expect("widget module was parsed");
     let node_base = components
@@ -491,6 +503,8 @@ fn reproject(
         age_modules,
         age_stores,
         view_data_overrides,
+        model_data_hints,
+        frozen_built_lists,
     )?;
     if had_imported_stores {
         unit.imports = prev_imports;
@@ -518,6 +532,8 @@ fn project_variant(
     age_modules: &BTreeSet<String>,
     age_stores: &BTreeMap<String, Vec<ComponentStore>>,
     view_data_overrides: Option<&BTreeMap<(String, String), (BTreeSet<String>, BTreeSet<String>)>>,
+    model_data_hints: Option<&BTreeMap<(String, String), super::super::item_tree::ModelDataLazyHint>>,
+    frozen_built_lists: Option<&BTreeMap<(String, String), BTreeMap<String, super::super::item_tree::FrozenListElementHint>>>,
 ) -> Result<PackageSyntax, PackageDiagnostic> {
     // Specializations use the retained source and never create a new module.
     let piece = unit.pieces.first().expect("widget has an original syntax piece");
@@ -540,6 +556,8 @@ fn project_variant(
             stores: age_stores,
             projection_errors: None,
             view_data_overrides,
+            model_data_hints,
+            frozen_built_lists,
         }),
     )
     .map_err(|mut diagnostics| PackageDiagnostic {

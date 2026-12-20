@@ -3,7 +3,7 @@
 //!
 //! Cranelift has no generic inline-asm surface, so the few pieces the
 //! Linux lane needs below the Cranelift boundary are emitted here as
-//! short hand-assembled x86-64 stubs inside one ELF64 relocatable object
+//! short hand-assembled x86-64 or AArch64 stubs inside one ELF64 relocatable object
 //! (design §3: compiler-generated short machine-code stubs — the calling
 //! semantics still come from the shared verify/MIR pipeline, there is no
 //! second semantics path):
@@ -13,7 +13,7 @@
 //!   `mn_pagesz`, aligns the stack and `call`s the Cranelift `ac_start`
 //!   wrapper (which owns the explicit `exit_group`). If `ac_start` ever
 //!   returns it still exits 70 (the frozen trap code) — never falls off.
-//! - `mn_syscall1..6` — System-V functions marshalling into the x86-64
+//! - `mn_syscall1..6` — AAPCS64 to svc (x8, x0..x5) or System V to x86-64
 //!   kernel ABI (`rax`=nr, args `rdi/rsi/rdx/r10/r8/r9`; `rcx`/`r11`
 //!   clobbered), returning the raw kernel value bit-exact.
 //! - `mn_exit` — `exit_group(code)` via `mn_syscall1`'s encoding; never
@@ -196,36 +196,132 @@ pub fn emit_linux_support_object() -> Result<Vec<u8>, MnError> {
     emit_linux_support_object_for(crate::mn_target::TargetDesc::LINUX_X86_64)
 }
 
-/// PLAN-1385: the startup support object of an explicit target. The stubs
-/// below are hand-assembled x86-64 machine code and belong to the Linux
-/// x86-64 target ONLY: an identified-only target is refused by name here,
-/// and so is the Windows target (it never takes a Linux door), so the
-/// x86-64 bytes can never be handed out under another triple (the AArch64
-/// support object is S3c / PLAN-1391's).
+const SVC: u32 = 0xd4000001;
+const RET: u32 = 0xd65f03c0;
+const BRK: u32 = 0xd4200000;
+
+fn arm_words(words: &[u32]) -> Vec<u8> {
+    words.iter().flat_map(|word| word.to_le_bytes()).collect()
+}
+
+// Linux arm64 supplies a 16-byte aligned SP. Keep it intact across the BL.
+// The only valid arm64 translation granules are 4, 16 and 64 KiB. Reject
+// AT_NULL before AT_PAGESZ, a bad value, or an unexpected wrapper return.
+fn arm_start(exit_group: u32) -> (Vec<u8>, usize, usize) {
+    let code = arm_words(&[
+        0x910003e9,                                               // mov x9, sp
+        0xaa1f03fd,                                               // mov x29, xzr
+        0xf2400d3f,                                               // tst x9, #15
+        0x540002a1,                                               // b.ne fail
+        0xf840852a,                                               // ldr x10, [x9], #8   (argc)
+        0x8b0a0d29,                                               // add x9, x9, x10, lsl #3
+        0xf840852a, // ldr x10, [x9], #8   (argv terminator)
+        0xb500022a, // cbnz x10, fail
+        0xf840852a, // env: ldr x10, [x9], #8
+        0xb5ffffea, // cbnz x10, env
+        0xaa0903ed, // mov x13, x9 (auxv base)
+        0xa8c12d2a, // aux: ldp x10, x11, [x9], #16
+        0xb400018a, // cbz x10, fail
+        0xf100195f, // cmp x10, #6
+        0x54ffffa1, // b.ne aux
+        0xf140057f, // cmp x11, #1, lsl #12
+        0x540000a0, // b.eq store
+        0xf140117f, // cmp x11, #4, lsl #12
+        0x54000060, // b.eq store
+        0xf140417f, // cmp x11, #16, lsl #12
+        0x54000081, // b.ne fail
+        0x580000ec, // store: ldr x12, slot
+        0xa900358b, // stp x11, x13, [x12] (page size, auxv)
+        0x94000000, // 0x5c: bl ac_start
+        0x52800000 | (crate::config::TRAP_EXIT_CODE as u32) << 5, // fail: mov w0, #70
+        exit_group,
+        SVC,
+        BRK,
+        0,
+        0, // 0x70: slot: .xword mn_pagesz
+    ]);
+    (code, 0x70, 0x5c)
+}
+
+fn arm_syscall(n: usize) -> Vec<u8> {
+    // Save nr first, then move x1..xn down one register in ascending order.
+    // Only caller-saved registers, x30 holds the original return address.
+    let mut words = vec![0xaa0003e8]; // mov x8, x0
+    for dst in 0..n as u32 {
+        words.push(0xaa0003e0 | ((dst + 1) << 16) | dst);
+    }
+    words.extend([SVC, RET]);
+    arm_words(&words)
+}
+
+/// Emit the selected freestanding entry and syscall stubs. The default
+/// entry above remains x86-64 even on an ARM build host.
 pub fn emit_linux_support_object_for(
     target: crate::mn_target::TargetDesc,
 ) -> Result<Vec<u8>, MnError> {
+    use cranelift_object::object::elf::{R_AARCH64_ABS64, R_AARCH64_CALL26};
     target.require_linux_door()?;
-    emit_x86_64_support_object()
-}
-
-fn emit_x86_64_support_object() -> Result<Vec<u8>, MnError> {
-    let mut obj = Object::new(BinaryFormat::Elf, Architecture::X86_64, Endianness::Little);
+    let arm = target == crate::mn_target::TargetDesc::LINUX_AARCH64;
+    let (arch, align, call_kind, slot_kind, addend, start, exit_code) = if arm {
+        let nr = target.linux_syscalls().unwrap().exit_group as u32;
+        let exit_group = 0xd2800008 | nr << 5; // mov x8, #__NR_exit_group
+        (
+            Architecture::Aarch64,
+            8,
+            R_AARCH64_CALL26,
+            R_AARCH64_ABS64,
+            0,
+            arm_start(exit_group),
+            arm_words(&[exit_group, SVC, BRK]),
+        )
+    } else {
+        (
+            Architecture::X86_64,
+            1,
+            R_X86_64_PLT32,
+            R_X86_64_PC32,
+            -4,
+            assemble_start(),
+            assemble_exit(),
+        )
+    };
+    let mut obj = Object::new(BinaryFormat::Elf, arch, Endianness::Little);
     let text = obj.add_section(Vec::new(), b".text".to_vec(), SectionKind::Text);
     let bss = obj.add_section(Vec::new(), b".bss".to_vec(), SectionKind::UninitializedData);
 
-    let (start_code, lea_hole, call_hole) = assemble_start();
+    let (start_code, slot_hole, call_hole) = start;
     let start_len = start_code.len();
     let mut text_all = start_code;
     let mut stub_offs: Vec<(&str, usize, usize)> = Vec::new(); // (name, off, len)
+    if arm {
+        // Compiler-builtins for outlined atomics reference getauxval.
+        // Read the actual kernel vector, including AT_HWCAP. The literal
+        // immediately preceding this function is the relocated page slot.
+        let getauxval = arm_words(&[
+            0x58ffffc1, // ldr x1, .-8
+            0xf9400421, // ldr x1, [x1, #8]
+            0xa8c10c22, // next: ldp x2, x3, [x1], #16
+            0xb40000a2, // cbz x2, missing
+            0xeb00005f, // cmp x2, x0
+            0x54ffffa1, // b.ne next
+            0xaa0303e0, // mov x0, x3
+            RET, 0xaa1f03e0, // missing: mov x0, xzr
+            RET,
+        ]);
+        stub_offs.push(("getauxval", text_all.len(), getauxval.len()));
+        text_all.extend_from_slice(&getauxval);
+    }
     for (i, name) in LINUX_SYSCALL_SYMBOLS.iter().enumerate() {
-        let code = assemble_syscall_n(i + 1);
+        let code = if arm {
+            arm_syscall(i + 1)
+        } else {
+            assemble_syscall_n(i + 1)
+        };
         let off = text_all.len();
         let len = code.len();
         text_all.extend_from_slice(&code);
         stub_offs.push((name, off, len));
     }
-    let exit_code = assemble_exit();
     let exit_off = text_all.len();
     let exit_len = exit_code.len();
     text_all.extend_from_slice(&exit_code);
@@ -240,7 +336,7 @@ fn emit_x86_64_support_object() -> Result<Vec<u8>, MnError> {
         section: SymbolSection::Section(text),
         flags: SymbolFlags::None,
     });
-    obj.add_symbol_data(start_sym, text, &text_all[..start_len], 1);
+    obj.add_symbol_data(start_sym, text, &text_all[..start_len], align);
     for (name, off, len) in &stub_offs {
         let sym = obj.add_symbol(WriteSymbol {
             name: name.as_bytes().to_vec(),
@@ -277,6 +373,9 @@ fn emit_x86_64_support_object() -> Result<Vec<u8>, MnError> {
         flags: SymbolFlags::None,
     });
     obj.add_symbol_bss(pagesz_sym, bss, 8, 8);
+    if arm {
+        obj.append_section_bss(bss, 8, 8); // private auxv pointer at mn_pagesz + 8
+    }
 
     // The `ac_start` import the `_start` trampoline calls.
     let ac_start_sym = obj.add_symbol(WriteSymbol {
@@ -290,30 +389,23 @@ fn emit_x86_64_support_object() -> Result<Vec<u8>, MnError> {
         flags: SymbolFlags::None,
     });
 
-    // Two link-time references only: call ac_start (PLT32) and the local
-    // mn_pagesz lea (PC32); both rel32 placeholders live in _start's body
-    // at the recorded text offsets.
     obj.add_relocation(
         text,
         Relocation {
             offset: call_hole as u64,
             symbol: ac_start_sym,
-            addend: -4,
-            flags: RelocationFlags::Elf {
-                r_type: R_X86_64_PLT32,
-            },
+            addend,
+            flags: RelocationFlags::Elf { r_type: call_kind },
         },
     )
     .map_err(|e| MnError::Backend(format!("linux support call reloc: {e}")))?;
     obj.add_relocation(
         text,
         Relocation {
-            offset: lea_hole as u64,
+            offset: slot_hole as u64,
             symbol: pagesz_sym,
-            addend: -4,
-            flags: RelocationFlags::Elf {
-                r_type: R_X86_64_PC32,
-            },
+            addend,
+            flags: RelocationFlags::Elf { r_type: slot_kind },
         },
     )
     .map_err(|e| MnError::Backend(format!("linux support pagesz reloc: {e}")))?;

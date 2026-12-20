@@ -28,10 +28,12 @@ use core::sync::atomic::{AtomicBool, AtomicU8, Ordering as AtomicOrdering};
 static TRACE_ON: AtomicBool = AtomicBool::new(true);
 static RESOURCE_DIAGNOSTICS: AtomicU8 = AtomicU8::new(0);
 // PLAN-1170 T-03: the per-operation trace switch (`ac_rt_trace_ops`).
-static TRACE_OPS: AtomicBool = AtomicBool::new(true);
+// ARM64 direct AC uses clean console streams. Explicit probes may opt in.
+static TRACE_OPS: AtomicBool =
+    AtomicBool::new(!cfg!(all(target_os = "linux", target_arch = "aarch64")));
 
 // ---------------------------------------------------------------------------
-// OS surface: kernel32 on Windows; raw x86-64 Linux syscalls on Linux (zero libc)
+// OS surface: kernel32 on Windows; raw Linux syscalls on Linux (zero libc)
 // ---------------------------------------------------------------------------
 
 #[cfg(windows)]
@@ -55,8 +57,11 @@ extern "system" {
     fn GetSystemTimeAsFileTime(out: *mut u64);
 }
 
-#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
-mod linux_os {
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+pub mod linux_os {
     use core::arch::asm;
 
     #[cfg(target_arch = "x86_64")]
@@ -79,11 +84,25 @@ mod linux_os {
 
     const PROT_READ_WRITE: usize = 3;
     const MAP_PRIVATE_ANON: usize = 0x22;
-    const PAGE: usize = 4096;
+    /// Kernel entry initializes this slot before the first Rust call.
+    #[inline]
+    pub fn page_size() -> usize {
+        #[cfg(target_arch = "aarch64")]
+        unsafe {
+            extern "C" {
+                static mn_pagesz: usize;
+            }
+            mn_pagesz
+        }
+        #[cfg(target_arch = "x86_64")]
+        {
+            4096
+        }
+    }
 
     #[cfg(target_arch = "x86_64")]
     #[inline(always)]
-    unsafe fn sc2(nr: isize, a1: usize, a2: usize) -> isize {
+    pub unsafe fn sc2(nr: isize, a1: usize, a2: usize) -> isize {
         let ret: isize;
         asm!(
             "syscall",
@@ -99,7 +118,7 @@ mod linux_os {
 
     #[cfg(target_arch = "aarch64")]
     #[inline(always)]
-    unsafe fn sc2(nr: isize, a1: usize, a2: usize) -> isize {
+    pub unsafe fn sc2(nr: isize, a1: usize, a2: usize) -> isize {
         let ret: isize;
         asm!(
             "svc #0",
@@ -113,7 +132,7 @@ mod linux_os {
 
     #[cfg(target_arch = "x86_64")]
     #[inline(always)]
-    unsafe fn sc3(nr: isize, a1: usize, a2: usize, a3: usize) -> isize {
+    pub unsafe fn sc3(nr: isize, a1: usize, a2: usize, a3: usize) -> isize {
         let ret: isize;
         asm!(
             "syscall",
@@ -130,7 +149,7 @@ mod linux_os {
 
     #[cfg(target_arch = "aarch64")]
     #[inline(always)]
-    unsafe fn sc3(nr: isize, a1: usize, a2: usize, a3: usize) -> isize {
+    pub unsafe fn sc3(nr: isize, a1: usize, a2: usize, a3: usize) -> isize {
         let ret: isize;
         asm!(
             "svc #0",
@@ -145,7 +164,7 @@ mod linux_os {
 
     #[cfg(target_arch = "x86_64")]
     #[inline(always)]
-    unsafe fn sc6(
+    pub unsafe fn sc6(
         nr: isize,
         a1: usize,
         a2: usize,
@@ -173,7 +192,7 @@ mod linux_os {
 
     #[cfg(target_arch = "aarch64")]
     #[inline(always)]
-    unsafe fn sc6(
+    pub unsafe fn sc6(
         nr: isize,
         a1: usize,
         a2: usize,
@@ -197,6 +216,46 @@ mod linux_os {
         ret
     }
 
+    #[cfg(target_arch = "aarch64")]
+    #[inline(always)]
+    pub unsafe fn sc0(nr: isize) -> isize {
+        sc2(nr, 0, 0)
+    }
+
+    #[cfg(target_arch = "aarch64")]
+    #[inline(always)]
+    pub unsafe fn sc1(nr: isize, arg: usize) -> isize {
+        sc2(nr, arg, 0)
+    }
+
+    #[cfg(target_arch = "aarch64")]
+    #[inline(always)]
+    pub unsafe fn sc4(nr: isize, a: usize, b: usize, c: usize, d: usize) -> isize {
+        sc6(nr, a, b, c, d, 0, 0)
+    }
+
+    /// Linux arm64 clone(flags, sp, ptid, tls, ctid). The child must never
+    /// return through the Rust frame on the parent's stack. The aligned
+    /// child stack holds [argument, diverging C trampoline].
+    #[cfg(target_arch = "aarch64")]
+    #[inline(always)]
+    pub unsafe fn clone_thread(flags: usize, child_sp: usize, tid: usize) -> isize {
+        let ret: isize;
+        asm!(
+            "svc #0",
+            "cbnz x0, 2f",
+            "ldp x0, x9, [sp], #16",
+            "mov x29, xzr",
+            "blr x9",
+            "brk #0",
+            "2:",
+            in("x8") 220usize,
+            inlateout("x0") flags => ret,
+            in("x1") child_sp, in("x2") tid, in("x3") 0usize, in("x4") tid,
+        );
+        ret
+    }
+
     pub unsafe fn write_stderr(ptr: *const u8, len: usize) {
         let mut off = 0usize;
         while off < len {
@@ -212,10 +271,11 @@ mod linux_os {
     }
 
     pub unsafe fn alloc(bytes: usize) -> *mut core::ffi::c_void {
+        let page = page_size();
         let Some(total) = bytes
             .checked_add(16)
-            .and_then(|n| n.checked_add(PAGE - 1))
-            .map(|n| n & !(PAGE - 1))
+            .and_then(|n| n.checked_add(page - 1))
+            .map(|n| n & !(page - 1))
         else {
             return core::ptr::null_mut();
         };

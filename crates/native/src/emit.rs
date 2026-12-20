@@ -965,6 +965,24 @@ pub fn emit_console_unit_elf(unit: &MirModule) -> Result<UnitObject, MnError> {
     emit_console_unit_elf_for_target(TargetDesc::LINUX_X86_64, unit)
 }
 
+pub(crate) fn prepare_elf_data(target: TargetDesc, ctx: &mut cranelift_codegen::Context) {
+    if target == TargetDesc::LINUX_AARCH64 {
+        // cranelift-object 0.126 cannot encode ADR_PREL_PG_HI21 for
+        // colocated data. Use the non-PIC far form (ABS64 literal pool)
+        // for this target only, including console literals and scratch.
+        // Taking a local code address (task trampoline or closure) has
+        // the same ADRP restriction as data.
+        for function in ctx.func.dfg.ext_funcs.values_mut() {
+            function.colocated = false;
+        }
+        for value in ctx.func.global_values.values_mut() {
+            if let ir::GlobalValueData::Symbol { colocated, .. } = value {
+                *colocated = false;
+            }
+        }
+    }
+}
+
 /// Emit a checked console unit for a specific Linux object target. This
 /// does not grant permission to link, load a runtime, or execute the unit.
 pub fn emit_console_unit_elf_for_target(
@@ -1068,8 +1086,23 @@ pub fn emit_language_wrapper_elf_with(
     lang_error: bool,
     report_wide_exit: bool,
 ) -> Result<Vec<u8>, MnError> {
-    use cranelift_codegen::ir::InstBuilder as _;
-    let isa = make_isa_for(crate::mn_target::MnOsTarget::LinuxGnu)?;
+    emit_language_wrapper_for(
+        TargetDesc::LINUX_X86_64,
+        entry_symbol,
+        unit_entry,
+        lang_error,
+        report_wide_exit,
+    )
+}
+
+pub(crate) fn emit_language_wrapper_for(
+    target: TargetDesc,
+    entry_symbol: &str,
+    unit_entry: bool,
+    lang_error: bool,
+    report_wide_exit: bool,
+) -> Result<Vec<u8>, MnError> {
+    let isa = make_isa_for_target(target)?;
     let builder = ObjectBuilder::new(isa, "mn-lang-start-elf", default_libcall_names())
         .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
     let mut om = ObjectModule::new(builder);
@@ -1251,6 +1284,48 @@ pub fn emit_language_foreign_unit_elf_with(
     .map(|(object, _)| object)
 }
 
+pub(crate) fn emit_arm_language_unit(
+    unit: &MirModule,
+    environment: Option<&ace_foreign_contract::manual::AdmittedForeign>,
+    sched: Option<&lower::SchedCtx>,
+    lang_err: bool,
+    trap: bool,
+) -> Result<UnitObject, MnError> {
+    emit_unit_coff_mode(
+        unit,
+        environment,
+        None,
+        if trap {
+            lower::LowerMode::TrapProbe
+        } else {
+            lower::LowerMode::Language
+        },
+        false,
+        TargetDesc::LINUX_AARCH64,
+        sched,
+        lang_err,
+    )
+    .map(|(obj, _)| obj)
+}
+
+/// Self-contained checked scalar units use the same reason-carrying
+/// arithmetic lowering as the ordinary language TrapProbe.
+pub(crate) fn emit_scalar_probe_elf(
+    target: TargetDesc,
+    unit: &MirModule,
+) -> Result<UnitObject, MnError> {
+    emit_unit_coff_impl(
+        unit,
+        None,
+        None,
+        lower::LowerMode::TrapProbe,
+        unit.is_host_console_profile(),
+        target,
+        None,
+    )
+    .map(|(object, _)| object)
+}
+
 /// Linux System V scalar TrapProbe emission: ordinary-language units with
 /// reason-carrying trap branches (`mn_typed_trap`) for the authenticated
 /// trap observation ELF.  Never used for production language-edges wrappers.
@@ -1388,6 +1463,18 @@ fn emit_unit_coff_mode(
     } else if console {
         admit_console_unit(unit)?;
     } else if let Some(environment) = environment {
+        if environment.manifest().target != target.triple()
+            && environment.source_declarations_ref().iter().any(|decl| {
+                decl.resource().is_some_and(|sig| {
+                    sig.has_by_value_record() || sig.general_callbacks || sig.async_completion
+                })
+            })
+        {
+            return Err(MnError::Unsupported(
+                "foreign.target",
+                "foreign provider and native object targets differ".into(),
+            ));
+        }
         admit_unit_shape(unit, mode)?;
         if let Some(resources) = resources {
             crate::foreign_lower::admit_reserved(unit, environment, resources)?;
@@ -1654,16 +1741,7 @@ fn emit_unit_coff_mode(
         lang_err,
     )
     .map_err(|e| MnError::Backend(e))?;
-    if target == TargetDesc::LINUX_AARCH64 {
-        // cranelift-object 0.126 cannot encode ADR_PREL_PG_HI21 for
-        // colocated data. Use the non-PIC far form (ABS64 literal pool)
-        // for this target only, including console literals and scratch.
-        for value in ctx.func.global_values.values_mut() {
-            if let ir::GlobalValueData::Symbol { colocated, .. } = value {
-                *colocated = false;
-            }
-        }
-    }
+    prepare_elf_data(target, &mut ctx);
     // D-1167-03 diagnostic: the CLIF body size before define_function — the
     // lane's CodeTooLarge is regalloc2's virtual-register ceiling, so value
     // count (not MIR instruction count) is the number that matters.

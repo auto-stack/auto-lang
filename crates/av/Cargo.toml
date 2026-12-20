@@ -103,3 +103,26 @@ path = "tests/spark_stdlib_1384.rs"
 [[test]]
 name = "spark_platform_io_1382"
 path = "tests/spark_platform_io_1382.rs"
+
+# Explicit provider preparation, outside the normal --tests sweep.
+[[test]]
+name = "plan1398_dynamic_scalar"
+path = "tests/plan1398_dynamic_scalar.rs"
+required-features = ["test-toolchain"]
+
+[[test]]
+name = "plan1403_aggregate"
+path = "tests/plan1403_aggregate.rs"
+required-features = ["test-toolchain"]
+
+[target.'cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "aarch64", target_arch = "x86_64")))'.dev-dependencies]
+libc = { version = "0.2", default-features = false }
+
+[[test]]
+name = "linux_async"
+path = "tests/linux_async.rs"
+
+[[test]]
+name = "plan1405_callbacks"
+path = "tests/plan1405_callbacks.rs"
+required-features = ["test-toolchain"]

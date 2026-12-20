@@ -1,3 +1,25 @@
+## D-1407-01 · Spark 的文本视图与 Python 帧（CLOSED，2026-12-20，PLAN-1412）
+
+S3e 的 AV 实跑中，1093 Rust 文本视图三键、Python 帧 67 键在 foreign.manifest 被拒，C 两键在生成 manual 时被拒。当前 ARM64 合同只接已核资源签名，不能改标 SysV 绕过。A2R 的三条 1093 Rust 声明在 load_prepared_foreign 只识别 x86 GNU 和 Win64 F0，ARM 描述落入 Win64 目标不匹配。用 scripts/spark_parity.py language 追加 --case av.parity.1093.rust-length-not-strlen --case av.parity.1093.explicit-c-library --case py.float-args.1129.torch-lr-computed 复现。owner 为 ABI、AV 与 A2R。待审定借用视图和帧签名、验证目标准入、真实调用及寿命，再以完整 72 个 AV 与 3 个 A2R 原始业务或诊断预期复核。旧 x86 已验结果不受此 ARM 缺口影响。
+
+- **关闭记录（2026-12-20，PLAN-1412，提交 `c1752a96827a3b0516f83657cec3bc3961f1be27`）**：`crates/foreign-contract/src/resource.rs` 新增 `is_aapcs64_borrowed_text_or_frame()`，`manual.rs` 纳入 AAPCS64 校验（保留 `OutBytes`/`Handle`/`ViewBytes`/异步 `ViewText` 与 `(LINUX_ARM_TARGET, "sysv64")` 拒绝），`a2x-worker.rs` 与 `foreign_source.rs` 补 `LINUX_ARM_TARGET` 映射。Spark 全量 `scripts/spark_parity.py language`（`465.27s`，隔离 venv `numpy==2.2.6` + `torch==2.7.1+cpu`）实测：**A2R 670/670 PASS（0 FAIL，关闭 3/3）**；**AV 747 PASS / 6 FAIL（关闭 66/72）**，余下 6 项（`py.float-args.1129.{order-and-once,negated-operands,sqrt-runtime-negative,sqrt-uncaught,sqrt-nested-first,sqrt-nested-shifted}`）全部仅为宿主 CPython 3.12.3 与 CPython 3.14 的 `math.sqrt` `ValueError` 文案差异（`math domain error` vs `expected a nonnegative input, got -4.0`），全部 Rust/C/Python FFI 与 `torch`/`numpy` 调用均在 ARM64 实际执行无 ABI/运行时故障。
+
+## D-1407-02 · ARM64 静态 AC 的 1093 外部接口（CLOSED，2026-12-20，PLAN-1412）
+
+五个 av.parity.1093.* 的 ac-direct RUN 均在 build_source 触发 mn.foreign.target，尚未到真实调用或源诊断。复现同上，尤其保留 rust-missing-capability 及 c-header-spelling-rejected。owner 为 Native 与 ABI。待审定目标外部库和零 CRT 边界，验错机器、授权与错误码、同源值和旧件恢复后按原五键关闭。与 D-1405-01 的异步端口分列。
+
+- **关闭记录（2026-12-20，PLAN-1412，提交 `c1752a96827a3b0516f83657cec3bc3961f1be27`）**：`crates/text-runtime/src/freestanding_memory.rs` 新增 freestanding `strlen`；`emit.rs::emit_arm_language_unit` 透传 `Option<&AdmittedForeign>`；`link_driver.rs::ArmRuntime::Language` 支持 `extra_libs` 与 `allow_multiple_definition` 并执行成员架构校验、字节预算、暂存清理与旧件回滚；`linux_lang.rs` 移除 ARM64 一刀切拒绝，改为按 `ProviderAbi` 校验目标与归档机器；`scripts/spark_parity.py` 制备 `libparity1093_c.a` 与 `panic=abort` release `libf0_text_provider.a`。Spark 全量 `scripts/spark_parity.py language` 实测：**ac-direct 636/636 PASS（0 FAIL，115 SKIP，关闭全部 5/5 `av.parity.1093.*` 含 `rust-missing-capability` 与 `c-header-spelling-rejected`）**，单测 `arm64_extra_archive_rejects_wrong_machine_and_preserves_previous_elf` 覆盖错机器归档拒绝与旧 ELF 保真。与保持 `OPEN` 的 `D-1405-01` 分列。
+
+## D-1405-01 · Linux 直接 AC 异步端口链接（OPEN，2026-12-20）
+
+[1405](archive/1405-m35-linux-ffi-callback-async.md) 的受检 SysV 对象导入 ace_async_port_wait 等符号。S3d 的 ARM64 直接 AC 静态入口拒绝外部归档，零 CRT 链接没有 pthread 宿主。不能用 AV 或单独端口对照替签。owner 为 Native 与 ABI 负责人。关闭条件为目标核准外部归档及同步原语链接路线后，以受检 AC 程序实链同版运行库和真实 provider，核机器、依赖、等待、拒绝和回收。语言级取消和有限等待沿 L-06 单列。
+
+## D-1398-01 · Spark 的 Small3 按值返回（CLOSED，2026-12-20，S4b / FFI-4A.2）
+
+[1398 归档](archive/1398-m35-linux-ffi-scalar-provider.md) 的基面 6fa63e219 与落地候选同红。Linux AArch64 上运行 `cargo test --locked -p ace-av-core --lib ffi_2a_repr_c_struct_and_enum_dynamic_dispatch_and_boundaries`，三字节结构体期望 [11,22,33]，实际 [0,0,0]。旧路径按 Win64 使用间接传参和隐藏结果指针。新 AAPCS64 provider 在准入时只接同步标量。S4b 按目标核对聚合参数及返回，以原例和同原型 C/Rust 实际调用通过为关闭条件。
+
+[1403 回归](../reports/plan-1403.md) 在 0bedbfe0d 原样复现。156a1e35e 依目标分类，Spark 原例、受检 Auto 源及表调用两库、C↔Rust 独立消费者均返回 [11,22,33]。本条按 ARM64 实测关闭。OS-102 和 W2 的实机验收仍各自独立。
+
 ## D-1368-01 — `avrs_l1_full.case.ad` 与 `avrs_stdlib_1114.rs` 对 `clock_ms_lo` 低 32 位时间戳假设有符号正值（CLOSED，2026-12-17，PLAN-1373）
 
 `stdlib/ace/avrs/time.rs.at::clock_ms_lo` 返回 `(ms_since_epoch(clock.born) as u32 as i32)`（Unix 纪元毫秒的低 32 位有符号切片，每 49.7 天周期中有 24.85 天最高位为 1、呈负 `i32` 值；实测 `ms=1797485367640` 时 `lo=-2105929384`）。`crates/auto-lang/test/cases/stdlib/ffi/avrs_l1_full.case.ad:42`（`lo <= 0 || hi <= 0` 返回 `-8`，导致 `ace-stdlib-full` 中 `ace-abi::conformance stdlib_autodown_ffi_1293::stdlib_autodown_ffi_1293_exec` 在该半周期稳定 `I32(-8)` 失败）与 `crates/abi/tests/cases/avrs_stdlib_1114.rs:390`（`if lo > 0`）均假设低 32 位有符号为正。owner：`A08` / `PLAN-1293` AV/Rust FFI 用例维护方。关闭条件：按无符号或 64 位组合非零语义（如仅判 `hi <= 0 || (lo == 0 && hi == 0)` 或单独单调差值）修正上述两处时间窗口断言，并在双半周期复验 `ace-stdlib-full` `23/23 PASS`。来源：PLAN-1368 T-05/§9。
@@ -8300,10 +8322,10 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **关闭条件**：`summarize` 改用检查行既有字段（例如 `execution_key` 的 suite 段），并补一条含 `case` 组的 `--timings` 回归。owner 为 `scripts/fixed-tests.py` 与 `fixed_cost.py` 的维护者（PLAN-1393 固定组平台审计线）。
 - **来源**：PLAN-1385 `1385-g04` 的 `union.err`；本案未改动 `scripts/`。
 
-## D-1395-01 — Gen1 worker 的非 Windows 构建阻塞（OPEN，2026-12-19 PLAN-1395）
+## D-1395-01 — Gen1 worker 的非 Windows 构建阻塞（CLOSED，2026-12-20 PLAN-1406）
 
 - 在 Linux ARM64 的 D3 基面运行 `cargo t ace-aac-gen1 --discover-only`，nextest 构建子进程 exit 101。非 Windows 分支在构造提供方前返回，`tests/aac-gen1/src/bin/gen1-worker.rs:617` 的 `foreign_art` 只剩 `None`，到 647 行访问 `art.admitted` 时触发 E0282。单独列出 lib 的两例无法代表该组可运行。
-- D4 的 Gen1/FFI 负责人接手。恢复平台分支编译并在原生 Linux ARM64 重跑发现，保留无提供方和不支持提供方的明确结果，Windows x64 MSVC 重验原有提供方。构建通过与 ELF 自举分别核验。D3 覆盖和复现见 [PLAN-1395](archive/1395-m35-aac-portable-development.md) §9。
+- [D4](archive/1406-m35-spark-aac-native.md) 在 Spark 修复提供方的条件编译，重跑发现和真实编译、链接、执行。C/Python 明确拒绝，无提供方的下一次请求有效。W2 仍须在 Windows x64 MSVC 重验 PE 和原有提供方，完整自举归 M7。D3 覆盖和复现见 [PLAN-1395](archive/1395-m35-aac-portable-development.md) §9。
 
 ## D-1400-01 — Windows AV 成功加载 C provider 后，销毁调用表仍占用 DLL（CLOSED，2026-12-20 PLAN-1402）
 

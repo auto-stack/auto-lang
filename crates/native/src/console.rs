@@ -16,6 +16,7 @@ use crate::config::{
     RUN_BUDGET, START_SYMBOL, STREAM_CAP,
 };
 use crate::link_driver::{self, ObjectInput};
+use crate::mn_target::TargetDesc;
 use crate::{emit, symbols, MnError};
 use ace_av_core::mir::{MirModule, MirType};
 use ace_core::link::CaptureCaps;
@@ -507,7 +508,11 @@ pub fn console_reject_exit() -> i32 {
 /// budget; 3 OS write failure. Zero libc — the syscall goes through the
 /// `mn_syscall3` stub of the linux support object.
 pub fn emit_console_shim_elf() -> Result<Vec<u8>, MnError> {
-    let isa = emit::make_isa_for(crate::mn_target::MnOsTarget::LinuxGnu)?;
+    emit_console_shim_elf_for(TargetDesc::LINUX_X86_64)
+}
+
+pub(crate) fn emit_console_shim_elf_for(target: TargetDesc) -> Result<Vec<u8>, MnError> {
+    let isa = emit::make_isa_for_target(target)?;
     let builder = ObjectBuilder::new(isa, "mn-console-shim-elf", default_libcall_names())
         .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
     let mut om = ObjectModule::new(builder);
@@ -595,7 +600,7 @@ pub fn emit_console_shim_elf() -> Result<Vec<u8>, MnError> {
         let fd = fb.ins().select(is_out, fd_out, fd_err);
         let nr = fb
             .ins()
-            .iconst(T_I64, ace_av_core::platform_io::linux_sysno::WRITE as i64);
+            .iconst(T_I64, target.linux_syscalls().unwrap().write as i64);
         let sc_ref = om.declare_func_in_func(sc, fb.func);
         let call = fb.ins().call(sc_ref, &[nr, fd, ptr, len]);
         let raw = fb.inst_results(call)[0];
@@ -617,6 +622,7 @@ pub fn emit_console_shim_elf() -> Result<Vec<u8>, MnError> {
         ret(&mut fb, 0);
         fb.finalize();
     }
+    emit::prepare_elf_data(target, &mut ctx);
     om.define_function(write_id, &mut ctx)
         .map_err(|e| MnError::Backend(format!("define {CONSOLE_WRITE_SYMBOL}: {e}")))?;
     let mut counter_init = cranelift_module::DataDescription::new();
@@ -644,7 +650,15 @@ pub fn emit_console_shim_elf() -> Result<Vec<u8>, MnError> {
 /// — bit-exact, zero CRT. The process entry itself is the `_start`
 /// trampoline of the linux support object (which then `call`s `ac_start`).
 pub fn emit_console_wrapper_elf(entry_symbol: &str, unit_result: bool) -> Result<Vec<u8>, MnError> {
-    let isa = emit::make_isa_for(crate::mn_target::MnOsTarget::LinuxGnu)?;
+    emit_console_wrapper_elf_for(TargetDesc::LINUX_X86_64, entry_symbol, unit_result)
+}
+
+fn emit_console_wrapper_elf_for(
+    target: TargetDesc,
+    entry_symbol: &str,
+    unit_result: bool,
+) -> Result<Vec<u8>, MnError> {
+    let isa = emit::make_isa_for_target(target)?;
     let builder = ObjectBuilder::new(isa, "mn-console-start-elf", default_libcall_names())
         .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
     let mut om = ObjectModule::new(builder);
@@ -707,6 +721,20 @@ pub fn emit_console_wrapper_elf(entry_symbol: &str, unit_result: bool) -> Result
         .map_err(|e| MnError::Backend(format!("emit elf console wrapper: {e}")))
 }
 
+/// PLAN-1040: compile + link a verified `av.host-console/1` module to a
+/// static ELF for the Linux x86-64 target WITHOUT executing — the caller
+/// audits dependencies or runs it on native Linux.
+/// Object set: per-function SystemV units + the raw linux support object
+/// (`_start`/syscall stubs) + the ELF console shim + (when any
+/// `PlatformCall` exists) the ELF platform shim + the ELF wrapper.
+pub fn console_native_build_elf(
+    mir: &MirModule,
+    entry: &str,
+    workdir: &Path,
+) -> Result<link_driver::ElfLink, MnError> {
+    console_native_build_elf_for_target(TargetDesc::LINUX_X86_64, mir, entry, workdir)
+}
+
 /// PLAN-1385: `console_native_build_elf` for an explicit checked target. A
 /// Linux door: a target whose executable is not delivered is refused by
 /// name, and so is the Windows target — before the module is touched, so no
@@ -719,20 +747,9 @@ pub fn console_native_build_elf_for_target(
     workdir: &Path,
 ) -> Result<link_driver::ElfLink, MnError> {
     target.require_linux_door()?;
-    console_native_build_elf(mir, entry, workdir)
-}
-
-/// PLAN-1040: compile + link a verified `av.host-console/1` module to a
-/// static ELF for the Linux x86-64 target WITHOUT executing — the caller
-/// audits dependencies or runs it on native Linux.
-/// Object set: per-function SystemV units + the raw linux support object
-/// (`_start`/syscall stubs) + the ELF console shim + (when any
-/// `PlatformCall` exists) the ELF platform shim + the ELF wrapper.
-pub fn console_native_build_elf(
-    mir: &MirModule,
-    entry: &str,
-    workdir: &Path,
-) -> Result<link_driver::ElfLink, MnError> {
+    if target == TargetDesc::LINUX_AARCH64 {
+        ace_av_core::verify_mir(mir).map_err(|e| MnError::Admit("mir", format!("{e:?}")))?;
+    }
     let entry_unit = mir
         .funcs
         .get(mir.entry as usize)
@@ -774,11 +791,23 @@ pub fn console_native_build_elf(
             })
         })
     });
+    if target == TargetDesc::LINUX_AARCH64 {
+        if !mir.sig_of(entry_unit.sig).is_some_and(|sig| {
+            sig.params.is_empty()
+                && (unit_result
+                    || matches!(mir.types.get(sig.result as usize), Some(MirType::Unit)))
+        }) {
+            return Err(MnError::Unsupported(
+                "console.entry",
+                "expected () -> unit or i32 carrier".into(),
+            ));
+        }
+    }
     let units = ace_av::cache::split_units(mir)
         .map_err(|e| MnError::Backend(format!("console split: {e}")))?;
     let mut objects = Vec::with_capacity(units.len() + 3);
     for (i, unit) in units.iter().enumerate() {
-        let object = emit::emit_console_unit_elf(unit)?;
+        let object = emit::emit_console_unit_elf_for_target(target, unit)?;
         objects.push(ObjectInput {
             name: format!("mn-console-unit-{i}"),
             bytes: object.bytes,
@@ -786,19 +815,27 @@ pub fn console_native_build_elf(
     }
     objects.push(ObjectInput {
         name: "mn-linux-support".into(),
-        bytes: crate::linux_support::emit_linux_support_object()?,
+        bytes: crate::linux_support::emit_linux_support_object_for(target)?,
     });
     objects.push(ObjectInput {
         name: "mn-console-shim-elf".into(),
-        bytes: emit_console_shim_elf()?,
+        bytes: emit_console_shim_elf_for(target)?,
     });
     if has_platform {
         objects.push(ObjectInput {
             name: "mn-platform-shim-elf".into(),
-            bytes: crate::platform_io_linux::emit_platform_shim_elf()?,
+            bytes: crate::platform_io_linux::emit_platform_shim_elf_for(target, false)?,
         });
     }
-    let wrapper = emit_console_wrapper_elf(&entry_symbol, unit_result)?;
+    let wrapper = emit_console_wrapper_elf_for(target, &entry_symbol, unit_result)?;
+    if target == TargetDesc::LINUX_AARCH64 {
+        return link_driver::link_arm(
+            &objects,
+            &wrapper,
+            workdir,
+            link_driver::ArmRuntime::Console,
+        );
+    }
     let support_libs = if has_text_ops {
         vec![text_runtime_lib_musl()?]
     } else {
@@ -824,7 +861,6 @@ fn text_runtime_lib_musl() -> Result<std::path::PathBuf, MnError> {
     })
 }
 
-
 /// Build and run the console ELF on the current Linux environment.
 #[cfg(target_os = "linux")]
 pub fn console_native_run_elf(
@@ -835,7 +871,9 @@ pub fn console_native_run_elf(
     let linked = console_native_build_elf(mir, entry, workdir)?;
     let run = crate::linux_exec::run_elf_console_lane(&linked.exe_path)?;
     if let Some(signal) = run.signal {
-        return Err(MnError::Infra(format!("console ELF terminated by signal {signal}")));
+        return Err(MnError::Infra(format!(
+            "console ELF terminated by signal {signal}"
+        )));
     }
     Ok(ConsoleNativeRun {
         exit_code: run.exit_code,
@@ -1318,7 +1356,18 @@ pub fn emit_lang_error_shim_coff(tls_cell: bool, nonce: u64) -> Result<Vec<u8>, 
 /// Writes stderr through `mn_syscall3(SYS_WRITE, 2, ptr, len)` and exits via
 /// `mn_exit(73)` with zero libc imports.
 pub fn emit_lang_error_shim_elf(tls_cell: bool, nonce: u64) -> Result<Vec<u8>, MnError> {
-    let isa = emit::make_isa_for(crate::mn_target::MnOsTarget::LinuxGnu)?;
+    emit_lang_error_shim_elf_for(TargetDesc::LINUX_X86_64, tls_cell, nonce)
+}
+
+pub(crate) fn emit_lang_error_shim_elf_for(
+    target: TargetDesc,
+    tls_cell: bool,
+    nonce: u64,
+) -> Result<Vec<u8>, MnError> {
+    let isa = emit::make_isa_for_target(target)?;
+    let sys = target
+        .linux_syscalls()
+        .ok_or_else(|| MnError::Unsupported("target", target.triple().into()))?;
     let builder = ObjectBuilder::new(isa, "mn-lang-error-shim-elf", default_libcall_names())
         .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
     let mut om = ObjectModule::new(builder);
@@ -1398,9 +1447,7 @@ pub fn emit_lang_error_shim_elf(tls_cell: bool, nonce: u64) -> Result<Vec<u8>, M
                             fb: &mut FunctionBuilder,
                             ptr: cranelift_codegen::ir::Value,
                             len_i32: cranelift_codegen::ir::Value| {
-        let nr = fb
-            .ins()
-            .iconst(T_I64, ace_av_core::platform_io::linux_sysno::WRITE as i64);
+        let nr = fb.ins().iconst(T_I64, sys.write as i64);
         let fd = fb.ins().iconst(T_I64, 2);
         let len64 = fb.ins().uextend(T_I64, len_i32);
         let r = om.declare_func_in_func(sc3, fb.func);
@@ -1431,6 +1478,7 @@ pub fn emit_lang_error_shim_elf(tls_cell: bool, nonce: u64) -> Result<Vec<u8>, M
             fb.seal_all_blocks();
             fb.finalize();
         }
+        emit::prepare_elf_data(target, &mut ctx);
         om.define_function(cell, &mut ctx).map_err(backend)?;
         if let Some(record) = record {
             let mut init = cranelift_module::DataDescription::new();
@@ -1458,6 +1506,7 @@ pub fn emit_lang_error_shim_elf(tls_cell: bool, nonce: u64) -> Result<Vec<u8>, M
             fb.seal_all_blocks();
             fb.finalize();
         }
+        emit::prepare_elf_data(target, &mut ctx);
         om.define_function(pending, &mut ctx).map_err(backend)?;
     }
     {
@@ -1514,6 +1563,7 @@ pub fn emit_lang_error_shim_elf(tls_cell: bool, nonce: u64) -> Result<Vec<u8>, M
             fb.seal_all_blocks();
             fb.finalize();
         }
+        emit::prepare_elf_data(target, &mut ctx);
         om.define_function(print, &mut ctx).map_err(backend)?;
     }
     {
@@ -1532,6 +1582,7 @@ pub fn emit_lang_error_shim_elf(tls_cell: bool, nonce: u64) -> Result<Vec<u8>, M
             fb.seal_all_blocks();
             fb.finalize();
         }
+        emit::prepare_elf_data(target, &mut ctx);
         om.define_function(trailer_func, &mut ctx)
             .map_err(backend)?;
     }
@@ -1567,6 +1618,7 @@ pub fn emit_lang_error_shim_elf(tls_cell: bool, nonce: u64) -> Result<Vec<u8>, M
             fb.seal_all_blocks();
             fb.finalize();
         }
+        emit::prepare_elf_data(target, &mut ctx);
         om.define_function(report, &mut ctx).map_err(backend)?;
     }
     let product = om.finish();
@@ -1589,7 +1641,14 @@ pub fn emit_lang_error_shim_elf(tls_cell: bool, nonce: u64) -> Result<Vec<u8>, M
 /// `mn_syscall3(SYS_WRITE, 2, ptr, 39)` so the Linux runner can verify the
 /// full 32-bit signed exit code without OS 8-bit truncation loss.
 pub fn emit_lang_exit_shim_elf(nonce: u64) -> Result<Vec<u8>, MnError> {
-    let isa = emit::make_isa_for(crate::mn_target::MnOsTarget::LinuxGnu)?;
+    emit_lang_exit_shim_elf_for(TargetDesc::LINUX_X86_64, nonce)
+}
+
+pub(crate) fn emit_lang_exit_shim_elf_for(
+    target: TargetDesc,
+    nonce: u64,
+) -> Result<Vec<u8>, MnError> {
+    let isa = emit::make_isa_for_target(target)?;
     let builder = ObjectBuilder::new(isa, "mn-lang-exit-shim-elf", default_libcall_names())
         .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
     let mut om = ObjectModule::new(builder);
@@ -1623,13 +1682,13 @@ pub fn emit_lang_exit_shim_elf(nonce: u64) -> Result<Vec<u8>, MnError> {
     {
         let mut ctx = om.make_context();
         ctx.func.signature = sig;
-        let slot = ctx.func.create_sized_stack_slot(
-            cranelift_codegen::ir::StackSlotData::new(
+        let slot = ctx
+            .func
+            .create_sized_stack_slot(cranelift_codegen::ir::StackSlotData::new(
                 cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
                 40,
                 0,
-            ),
-        );
+            ));
         {
             let mut fbc = FunctionBuilderContext::new();
             let mut fb = FunctionBuilder::new(&mut ctx.func, &mut fbc);
@@ -1650,13 +1709,28 @@ pub fn emit_lang_exit_shim_elf(nonce: u64) -> Result<Vec<u8>, MnError> {
             let p_gv = om.declare_data_in_func(prefix, fb.func);
             let p_ptr = fb.ins().global_value(T_I64, p_gv);
             for offset in [0_i32, 8, 16] {
-                let v = fb.ins().load(T_I64, cranelift_codegen::ir::MemFlags::trusted(), p_ptr, offset);
-                fb.ins().store(cranelift_codegen::ir::MemFlags::trusted(), v, buf, offset);
+                let v = fb.ins().load(
+                    T_I64,
+                    cranelift_codegen::ir::MemFlags::trusted(),
+                    p_ptr,
+                    offset,
+                );
+                fb.ins()
+                    .store(cranelift_codegen::ir::MemFlags::trusted(), v, buf, offset);
             }
-            let tail4 = fb.ins().load(T_I32, cranelift_codegen::ir::MemFlags::trusted(), p_ptr, 24);
-            fb.ins().store(cranelift_codegen::ir::MemFlags::trusted(), tail4, buf, 24);
-            let tail2 = fb.ins().load(cranelift_codegen::ir::types::I16, cranelift_codegen::ir::MemFlags::trusted(), p_ptr, 28);
-            fb.ins().store(cranelift_codegen::ir::MemFlags::trusted(), tail2, buf, 28);
+            let tail4 = fb
+                .ins()
+                .load(T_I32, cranelift_codegen::ir::MemFlags::trusted(), p_ptr, 24);
+            fb.ins()
+                .store(cranelift_codegen::ir::MemFlags::trusted(), tail4, buf, 24);
+            let tail2 = fb.ins().load(
+                cranelift_codegen::ir::types::I16,
+                cranelift_codegen::ir::MemFlags::trusted(),
+                p_ptr,
+                28,
+            );
+            fb.ins()
+                .store(cranelift_codegen::ir::MemFlags::trusted(), tail2, buf, 28);
 
             let h_gv = om.declare_data_in_func(hex_digits, fb.func);
             let h_ptr = fb.ins().global_value(T_I64, h_gv);
@@ -1670,15 +1744,24 @@ pub fn emit_lang_exit_shim_elf(nonce: u64) -> Result<Vec<u8>, MnError> {
                 let nibble = fb.ins().band_imm(shifted, 0xf);
                 let nibble64 = fb.ins().uextend(T_I64, nibble);
                 let ch_ptr = fb.ins().iadd(h_ptr, nibble64);
-                let ch = fb.ins().load(cranelift_codegen::ir::types::I8, cranelift_codegen::ir::MemFlags::trusted(), ch_ptr, 0);
-                fb.ins().store(cranelift_codegen::ir::MemFlags::trusted(), ch, buf, 30 + i);
+                let ch = fb.ins().load(
+                    cranelift_codegen::ir::types::I8,
+                    cranelift_codegen::ir::MemFlags::trusted(),
+                    ch_ptr,
+                    0,
+                );
+                fb.ins()
+                    .store(cranelift_codegen::ir::MemFlags::trusted(), ch, buf, 30 + i);
             }
-            let nl = fb.ins().iconst(cranelift_codegen::ir::types::I8, b'\n' as i64);
-            fb.ins().store(cranelift_codegen::ir::MemFlags::trusted(), nl, buf, 38);
+            let nl = fb
+                .ins()
+                .iconst(cranelift_codegen::ir::types::I8, b'\n' as i64);
+            fb.ins()
+                .store(cranelift_codegen::ir::MemFlags::trusted(), nl, buf, 38);
 
             let nr = fb
                 .ins()
-                .iconst(T_I64, ace_av_core::platform_io::linux_sysno::WRITE as i64);
+                .iconst(T_I64, target.linux_syscalls().unwrap().write as i64);
             let fd = fb.ins().iconst(T_I64, 2);
             let len = fb.ins().iconst(T_I64, 39);
             let r = om.declare_func_in_func(sc3, fb.func);
@@ -1687,6 +1770,7 @@ pub fn emit_lang_exit_shim_elf(nonce: u64) -> Result<Vec<u8>, MnError> {
             fb.seal_all_blocks();
             fb.finalize();
         }
+        emit::prepare_elf_data(target, &mut ctx);
         om.define_function(report, &mut ctx).map_err(backend)?;
     }
     let product = om.finish();
@@ -1710,8 +1794,15 @@ pub fn emit_lang_exit_shim_elf(nonce: u64) -> Result<Vec<u8>, MnError> {
 /// nonce.  This object is linked only into the scalar TrapProbe ELF, not into
 /// ordinary language-error shims.
 pub fn emit_lang_trap_shim_elf(nonce: u64) -> Result<Vec<u8>, MnError> {
+    emit_lang_trap_shim_elf_for(TargetDesc::LINUX_X86_64, nonce)
+}
+
+pub(crate) fn emit_lang_trap_shim_elf_for(
+    target: TargetDesc,
+    nonce: u64,
+) -> Result<Vec<u8>, MnError> {
     use cranelift_codegen::ir::TrapCode;
-    let isa = emit::make_isa_for(crate::mn_target::MnOsTarget::LinuxGnu)?;
+    let isa = emit::make_isa_for_target(target)?;
     let builder = ObjectBuilder::new(isa, "mn-lang-trap-shim-elf", default_libcall_names())
         .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
     let mut om = ObjectModule::new(builder);
@@ -1778,24 +1869,26 @@ pub fn emit_lang_trap_shim_elf(nonce: u64) -> Result<Vec<u8>, MnError> {
                 fb.switch_to_block(hit);
                 let gv = om.declare_data_in_func(data_id, fb.func);
                 let ptr = fb.ins().symbol_value(T_I64, gv);
-                let nr = fb.ins().iconst(
-                    T_I64,
-                    ace_av_core::platform_io::linux_sysno::WRITE as i64,
-                );
+                let nr = fb
+                    .ins()
+                    .iconst(T_I64, target.linux_syscalls().unwrap().write as i64);
                 let fd = fb.ins().iconst(T_I64, 2);
                 let lenv = fb.ins().iconst(T_I64, len);
                 fb.ins().call(sc3_ref, &[nr, fd, ptr, lenv]);
                 let code70 = fb.ins().iconst(T_I32, crate::config::TRAP_EXIT_CODE as i64);
                 fb.ins().call(exit_ref, &[code70]);
-                fb.ins().trap(TrapCode::user(1).expect("valid user trap code"));
+                fb.ins()
+                    .trap(TrapCode::user(1).expect("valid user trap code"));
                 fb.switch_to_block(after);
             }
             let code70 = fb.ins().iconst(T_I32, crate::config::TRAP_EXIT_CODE as i64);
             fb.ins().call(exit_ref, &[code70]);
-            fb.ins().trap(TrapCode::user(1).expect("valid user trap code"));
+            fb.ins()
+                .trap(TrapCode::user(1).expect("valid user trap code"));
             fb.seal_all_blocks();
             fb.finalize();
         }
+        emit::prepare_elf_data(target, &mut ctx);
         om.define_function(trap, &mut ctx).map_err(backend)?;
     }
     let product = om.finish();

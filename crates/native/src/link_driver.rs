@@ -1023,6 +1023,250 @@ pub fn run_pe(exe_path: &Path, budget: Duration, caps: CaptureCaps) -> Result<Pe
 pub struct ElfLink {
     pub exe_path: PathBuf,
     pub receipt_path: PathBuf,
+    /// Captured before publishing. Never trust a mutable adjacent receipt at launch.
+    arm_digest: Option<blake3::Hash>,
+}
+
+impl ElfLink {
+    /// Link-time identity for an admitted AArch64 executable.
+    pub fn arm_digest(&self) -> Option<blake3::Hash> {
+        self.arm_digest
+    }
+}
+
+fn check_elf_input_budget(objects: &[ObjectInput], entry_wrapper: &[u8]) -> Result<(), MnError> {
+    let total: usize = objects.iter().map(|o| o.bytes.len()).sum::<usize>() + entry_wrapper.len();
+    if total > MAX_LINK_INPUT_BYTES {
+        return Err(MnError::Resource(
+            "link-input",
+            format!("link inputs total {total} bytes, above the frozen cap"),
+        ));
+    }
+    Ok(())
+}
+
+/// Freestanding door. Keep the no-runtime invariant for scalar probes.
+pub fn link_aarch64_elf(
+    objects: &[ObjectInput],
+    wrapper: &[u8],
+    workdir: &Path,
+) -> Result<ElfLink, MnError> {
+    link_arm(objects, wrapper, workdir, ArmRuntime::None)
+}
+
+pub(crate) enum ArmRuntime<'a> {
+    None,
+    Console,
+    Language {
+        archive: &'a Path,
+        output: &'a Path,
+        extra_libs: &'a [PathBuf],
+        allow_multiple_definition: bool,
+    },
+}
+
+pub(crate) fn link_arm(
+    objects: &[ObjectInput],
+    wrapper: &[u8],
+    workdir: &Path,
+    runtime: ArmRuntime<'_>,
+) -> Result<ElfLink, MnError> {
+    use cranelift_object::object::{File, Object, ObjectSymbol};
+    let mut imports = std::collections::BTreeSet::new();
+    let target = crate::mn_target::TargetDesc::LINUX_AARCH64;
+    target.require_linux_door()?;
+    check_elf_input_budget(objects, wrapper)?;
+    let mut details = String::new();
+
+    for (name, bytes) in std::iter::once(("ac_start", wrapper)).chain(
+        objects
+            .iter()
+            .map(|o| (o.name.as_str(), o.bytes.as_slice())),
+    ) {
+        ace_av::elf_admission::check_elf_unit(bytes, target.elf_machine(), None)
+            .map_err(|e| MnError::Admit("elf", format!("input {name}: {e}")))?;
+        // MIR instructions can acquire runtime imports in lowering
+        // (e.g. text equality and implicit ownership cleanup). The
+        // actual undefined symbols are authoritative for this gate.
+        let file = File::parse(bytes).map_err(|e| MnError::Admit("elf", e.to_string()))?;
+        for sym in file.symbols().filter(|s| s.is_undefined()) {
+            let import = sym
+                .name()
+                .map_err(|e| MnError::Admit("elf", e.to_string()))?;
+            if import.starts_with("ac_rt_")
+                || import.starts_with("mn_coll_")
+                || import.starts_with("mn_sched_")
+            {
+                imports.insert(import);
+            }
+        }
+        details.push_str(&format!("input {name:?} blake3={}\n", blake3::hash(bytes)));
+    }
+
+    // Resolve implicit text operations too. Check and stage the same bytes so
+    // replacing a prepared archive cannot change what the linker consumes.
+    let missing = |name: &str| {
+        MnError::Unsupported(
+            "target-runtime",
+            format!("{}: no admitted definition of {name}", target.triple()),
+        )
+    };
+    let (path, output, extra_paths, allow_multiple_definition) = match runtime {
+        ArmRuntime::Language {
+            archive,
+            output: dest,
+            extra_libs,
+            allow_multiple_definition,
+        } => (
+            Some(archive.to_owned()),
+            Some(dest),
+            extra_libs,
+            allow_multiple_definition,
+        ),
+        ArmRuntime::Console if !imports.is_empty() => {
+            if let Some(name) = imports.iter().find(|name| !name.starts_with("ac_rt_")) {
+                return Err(missing(name));
+            }
+            let path = std::env::var_os("ACE_LINUX_TEXT_OBJECT")
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute() && p.is_file())
+                .ok_or_else(|| {
+                    MnError::Infra(format!(
+                        "PREPARATION_REQUIRED: ACE_LINUX_TEXT_OBJECT for {} imports {imports:?}",
+                        target.triple()
+                    ))
+                })?;
+            (Some(path), None, &[][..], false)
+        }
+        _ => (None, None, &[][..], false),
+    };
+    let mut total = objects.iter().map(|o| o.bytes.len()).sum::<usize>() + wrapper.len();
+    let archive = if let Some(path) = path {
+        target.require(crate::mn_target::TargetStage::Runtime)?;
+        let bytes = std::fs::read(&path)
+            .map_err(|e| MnError::Infra(format!("runtime {}: {e}", path.display())))?;
+        total = total.saturating_add(bytes.len());
+        if total > MAX_LINK_INPUT_BYTES {
+            return Err(MnError::Resource(
+                "link-input",
+                format!("ARM link including runtime: {total} bytes above cap"),
+            ));
+        }
+        target.check_runtime_members(&path, &bytes, |body| {
+            // ar members are only two-byte aligned. object reads native ELF64 words.
+            let aligned = body.to_vec();
+            let member = File::parse(aligned.as_slice())
+                .map_err(|e| MnError::Admit("elf", format!("runtime member: {e}")))?;
+            if member.kind() != cranelift_object::object::ObjectKind::Relocatable
+                || !member.is_64()
+                || !member.is_little_endian()
+            {
+                return Err(MnError::Admit(
+                    "elf",
+                    "expected ELF64 LE runtime object".into(),
+                ));
+            }
+            if !imports.is_empty() {
+                for sym in member.symbols().filter(|s| {
+                    s.is_definition()
+                        && s.is_global()
+                        && s.kind() == cranelift_object::object::SymbolKind::Text
+                }) {
+                    if let Ok(name) = sym.name() {
+                        imports.remove(name);
+                    }
+                }
+            }
+            Ok(())
+        })?;
+        details.push_str(&format!("runtime blake3={}\n", blake3::hash(&bytes)));
+        Some(bytes)
+    } else {
+        None
+    };
+    let mut extra_archives = Vec::with_capacity(extra_paths.len());
+    for extra_path in extra_paths {
+        target.require(crate::mn_target::TargetStage::Runtime)?;
+        let bytes = std::fs::read(extra_path)
+            .map_err(|e| MnError::Infra(format!("extra archive {}: {e}", extra_path.display())))?;
+        total = total.saturating_add(bytes.len());
+        if total > MAX_LINK_INPUT_BYTES {
+            return Err(MnError::Resource(
+                "link-input",
+                format!("ARM link including extra archive: {total} bytes above cap"),
+            ));
+        }
+        target.check_runtime_members(extra_path, &bytes, |body| {
+            let aligned = body.to_vec();
+            let member = File::parse(aligned.as_slice())
+                .map_err(|e| MnError::Admit("elf", format!("extra archive member: {e}")))?;
+            if member.kind() != cranelift_object::object::ObjectKind::Relocatable
+                || !member.is_64()
+                || !member.is_little_endian()
+            {
+                return Err(MnError::Admit(
+                    "elf",
+                    "expected ELF64 LE extra archive object".into(),
+                ));
+            }
+            Ok(())
+        })?;
+        details.push_str(&format!("extra blake3={}\n", blake3::hash(&bytes)));
+        extra_archives.push(bytes);
+    }
+    if let Some(name) = imports.first() {
+        return Err(missing(name));
+    }
+
+    // A new private staging area prevents a failed or concurrent attempt
+    // from reusing another round's files. Do not delete a surviving backup.
+    std::fs::create_dir_all(workdir).map_err(|e| MnError::Infra(format!("ELF directory: {e}")))?;
+    let stage = workdir.join(format!(".arm-link-{}", std::process::id()));
+    std::fs::create_dir(&stage)
+        .map_err(|e| MnError::Infra(format!("ELF stage {}: {e}", stage.display())))?;
+    let mut libs = Vec::new();
+    let result = (|| {
+        if let Some(bytes) = archive {
+            let p = stage.join("runtime.a");
+            std::fs::write(&p, bytes)
+                .map_err(|e| MnError::Infra(format!("stage runtime: {e}")))?;
+            libs.push(p);
+        }
+        for (idx, bytes) in extra_archives.into_iter().enumerate() {
+            let p = stage.join(format!("extra-{idx}.a"));
+            std::fs::write(&p, bytes)
+                .map_err(|e| MnError::Infra(format!("stage extra archive: {e}")))?;
+            libs.push(p);
+        }
+        link_elf_inner(
+            objects,
+            wrapper,
+            LINUX_START_TRAMPOLINE,
+            &stage,
+            &libs,
+            if output.is_some() {
+                "plan1404-linux-language"
+            } else {
+                "plan1391-linux-console"
+            },
+            allow_multiple_definition,
+            Some((target, workdir, &details, output)),
+        )
+    })();
+    // A remaining archive also fails the non-recursive stage cleanup below.
+    for path in libs {
+        let _ = std::fs::remove_file(path);
+    }
+    if let Err(e) = std::fs::remove_dir(&stage) {
+        let status = result
+            .err()
+            .map_or_else(|| "published".into(), |err| err.message());
+        return Err(MnError::Infra(format!(
+            "{status}; ELF cleanup {}: {e}",
+            stage.display()
+        )));
+    }
+    result
 }
 
 /// Link ELF64 objects into a static, interpreter-free Linux executable
@@ -1082,34 +1326,39 @@ pub fn link_elf_with_libs_opts(
     link_receipt_extra: &str,
     allow_multiple_definition: bool,
 ) -> Result<ElfLink, MnError> {
-    let total: usize = objects.iter().map(|o| o.bytes.len()).sum::<usize>() + entry_wrapper.len();
-    if total > MAX_LINK_INPUT_BYTES {
-        return Err(MnError::Resource(
-            "link-input",
-            format!("link inputs total {total} bytes, above the frozen cap"),
-        ));
+    link_elf_inner(
+        objects,
+        entry_wrapper,
+        entry_symbol,
+        workdir,
+        support_libs,
+        link_receipt_extra,
+        allow_multiple_definition,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn link_elf_inner(
+    objects: &[ObjectInput],
+    entry_wrapper: &[u8],
+    entry_symbol: &str,
+    workdir: &Path,
+    support_libs: &[PathBuf],
+    link_receipt_extra: &str,
+    allow_multiple_definition: bool,
+    checked: Option<(crate::mn_target::TargetDesc, &Path, &str, Option<&Path>)>,
+) -> Result<ElfLink, MnError> {
+    let mut details = String::new();
+    if let Some((_, _, inputs, _)) = checked {
+        details = inputs.to_owned();
+    } else {
+        check_elf_input_budget(objects, entry_wrapper)?;
     }
     std::fs::create_dir_all(workdir)
         .map_err(|e| MnError::Infra(format!("create {}: {e}", workdir.display())))?;
     let tag = std::process::id();
     let mut owned: Vec<PathBuf> = Vec::new();
-    let stage: Vec<PathBuf> = std::iter::once(("mn-linux-support".to_string(), entry_wrapper))
-        .chain(objects.iter().map(|o| (o.name.clone(), o.bytes.as_slice())))
-        .enumerate()
-        .map(|(i, (name, bytes))| {
-            let p = workdir.join(format!("{:02}-{}.o", i, safe_name(&name)));
-            let unchanged = std::fs::metadata(&p)
-                .map(|m| m.len() == bytes.len() as u64)
-                .unwrap_or(false)
-                && std::fs::read(&p).map(|prev| prev == bytes).unwrap_or(false);
-            if !unchanged {
-                std::fs::write(&p, bytes)
-                    .map_err(|e| MnError::Infra(format!("stage {}: {e}", p.display())))?;
-            }
-            owned.push(p.clone());
-            Ok(p)
-        })
-        .collect::<Result<Vec<_>, MnError>>()?;
     let fail = |mut err: MnError, mut owned: Vec<PathBuf>| -> MnError {
         let mut blocked = Vec::new();
         for p in owned.drain(..) {
@@ -1131,6 +1380,32 @@ pub fn link_elf_with_libs_opts(
         err
     };
 
+    let first = if checked.is_some() {
+        "ac_start"
+    } else {
+        "mn-linux-support"
+    };
+    let stage = std::iter::once((first.to_string(), entry_wrapper))
+        .chain(objects.iter().map(|o| (o.name.clone(), o.bytes.as_slice())))
+        .enumerate()
+        .map(|(i, (name, bytes))| {
+            let p = workdir.join(format!("{:02}-{}.o", i, safe_name(&name)));
+            owned.push(p.clone());
+            let unchanged = std::fs::metadata(&p)
+                .map(|m| m.len() == bytes.len() as u64)
+                .unwrap_or(false)
+                && std::fs::read(&p).map(|prev| prev == bytes).unwrap_or(false);
+            if !unchanged {
+                std::fs::write(&p, bytes)
+                    .map_err(|e| MnError::Infra(format!("stage {}: {e}", p.display())))?;
+            }
+            Ok(p)
+        })
+        .collect::<Result<Vec<_>, MnError>>();
+    let stage = match stage {
+        Ok(stage) => stage,
+        Err(err) => return Err(fail(err, owned)),
+    };
     // Native Linux uses the admitted GNU-style linker directly. A Windows
     // cross-link uses the rust-lld driver without probing the Windows SDK.
     let (lld, generic_driver) = match std::env::var_os("ACE_LINUX_ELF_LINKER") {
@@ -1148,7 +1423,10 @@ pub fn link_elf_with_libs_opts(
     };
     if !lld.is_absolute() || !lld.is_file() {
         return Err(fail(
-            MnError::Infra(format!("missing or nonabsolute ELF linker: {}", lld.display())),
+            MnError::Infra(format!(
+                "missing or nonabsolute ELF linker: {}",
+                lld.display()
+            )),
             owned,
         ));
     }
@@ -1156,8 +1434,24 @@ pub fn link_elf_with_libs_opts(
     owned.push(tmp_exe.clone());
     let tmp_receipt = workdir.join(format!(".tmp-mn8-elf-link-{tag}.txt"));
     owned.push(tmp_receipt.clone());
-    let exe_path = workdir.join(format!("mn8-elf-out-{tag}.elf"));
-    let receipt_path = workdir.join(".mn-link.txt");
+    let output = checked.map_or(workdir, |(_, path, ..)| path);
+    let exe_path = if let Some((_, _, _, Some(dest))) = checked {
+        if let Some(parent) = dest.parent() {
+            if let Err(e) = std::fs::create_dir_all(parent) {
+                return Err(fail(MnError::Infra(format!("ELF destination: {e}")), owned));
+            }
+        }
+        if dest.file_name() == Some(std::ffi::OsStr::new(".mn-link.txt")) {
+            return Err(fail(
+                MnError::Infra("ELF destination conflicts with receipt".into()),
+                owned,
+            ));
+        }
+        dest.to_owned()
+    } else {
+        output.join(format!("mn8-elf-out-{tag}.elf"))
+    };
+    let receipt_path = output.join(".mn-link.txt");
     let backup = workdir.join(format!(".tmp-mn8-old-elf-{tag}.elf"));
 
     let mut cmd = Command::new(&lld);
@@ -1165,6 +1459,12 @@ pub fn link_elf_with_libs_opts(
         cmd.args(["-flavor", "ld"]);
     }
     cmd.arg(format!("--entry={entry_symbol}"));
+    if checked.is_some() {
+        cmd.arg("-static");
+        if !support_libs.is_empty() {
+            cmd.arg("--gc-sections");
+        }
+    }
     if allow_multiple_definition {
         cmd.arg("--allow-multiple-definition");
     }
@@ -1173,6 +1473,41 @@ pub fn link_elf_with_libs_opts(
         stdout_max: STREAM_CAP,
         stderr_max: STREAM_CAP,
     };
+    if let Some((target, ..)) = checked {
+        details.push_str(&format!(
+            "target={} argv={:?}\n",
+            target.triple(),
+            cmd.get_args().collect::<Vec<_>>()
+        ));
+        #[cfg(target_os = "linux")]
+        {
+            let version = match crate::linux_exec::run_linux_argv(
+                &lld,
+                &["--version"],
+                link_wall(),
+                CaptureCaps {
+                    stdout_max: STREAM_CAP,
+                    stderr_max: STREAM_CAP,
+                },
+            ) {
+                Ok(run) if run.exit_code == Some(0) => run.stdout,
+                Ok(run) => {
+                    return Err(fail(
+                        MnError::Infra(format!(
+                            "ELF linker --version failed: {:?}, signal {:?}",
+                            run.exit_code, run.signal
+                        )),
+                        owned,
+                    ))
+                }
+                Err(err) => return Err(fail(err, owned)),
+            };
+            details.push_str(&format!(
+                "version={}\n",
+                String::from_utf8_lossy(&version).trim()
+            ));
+        }
+    }
     #[cfg(target_os = "linux")]
     let launched = crate::linux_exec::run_linux_argv(
         &lld,
@@ -1180,7 +1515,10 @@ pub fn link_elf_with_libs_opts(
         link_wall(),
         caps,
     )
-    .map(|run| (run.exit_code, run.stderr));
+    .and_then(|run| match run.signal {
+        Some(signal) => Err(MnError::Infra(format!("ELF linker signal {signal}"))),
+        None => Ok((run.exit_code, run.stderr)),
+    });
     #[cfg(not(target_os = "linux"))]
     let launched = run_deadlined_captured(&mut cmd, link_wall(), caps)
         .map(|run| (run.exit_code, run.stderr))
@@ -1199,9 +1537,31 @@ pub fn link_elf_with_libs_opts(
         ));
     }
 
+    let arm_digest = if let Some((target, ..)) = checked {
+        let bytes = match read_console_image(&tmp_exe) {
+            Ok(bytes) => bytes,
+            Err(err) => return Err(fail(err, owned)),
+        };
+        #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+        let page = rustix::param::page_size() as u64;
+        #[cfg(not(all(target_os = "linux", target_arch = "aarch64")))]
+        let page = 4096; // Cross-link minimum only. Execution rechecks the actual host.
+        let entry = match crate::platform_io_linux::audit_elf_for_target(target, &bytes, page) {
+            Ok(entry) => entry,
+            Err(err) => return Err(fail(err, owned)),
+        };
+        let hash = blake3::hash(&bytes);
+        details.push_str(&format!(
+            "entry={entry:#x} page={page} image blake3={hash}\n"
+        ));
+        Some(hash)
+    } else {
+        None
+    };
+
     // ---- publish: stage receipt -> backup old -> place -> drop backup -----
     let receipt = format!(
-        "PLAN-1040 elf link receipt\nlinker: {}\nentry: {}\nobjs: {}\n{}\n",
+        "PLAN-1040 elf link receipt\nlinker: {}\nentry: {}\nobjs: {}\n{}\n{details}",
         lld.display(),
         entry_symbol,
         stage.len(),
@@ -1209,6 +1569,28 @@ pub fn link_elf_with_libs_opts(
     );
     if let Err(e) = std::fs::write(&tmp_receipt, receipt) {
         return Err(fail(MnError::Infra(format!("stage receipt: {e}")), owned));
+    }
+    if checked.is_some() {
+        let candidate = PeLink {
+            exe_path: tmp_exe,
+            receipt_path: tmp_receipt,
+        };
+        for p in &stage {
+            if let Some(msg) = reclaim(p) {
+                return Err(fail(
+                    MnError::Infra(format!("ELF input cleanup: {msg}")),
+                    owned,
+                ));
+            }
+        }
+        if let Err(err) = publish_products(&candidate, &exe_path, &receipt_path) {
+            return Err(fail(err, owned));
+        }
+        return Ok(ElfLink {
+            exe_path,
+            receipt_path,
+            arm_digest,
+        });
     }
     let had_old = exe_path.is_file();
     if had_old {
@@ -1268,7 +1650,35 @@ pub fn link_elf_with_libs_opts(
     owned.clear();
 
     Ok(ElfLink {
+        arm_digest,
         exe_path,
         receipt_path,
     })
+}
+
+/// Reject special files and bound reads of the staged and published product.
+pub(crate) fn read_console_image(path: &Path) -> Result<Vec<u8>, MnError> {
+    use std::io::Read;
+    let io = |e| MnError::Infra(format!("ELF image {}: {e}", path.display()));
+    let meta = std::fs::symlink_metadata(path).map_err(io)?;
+    if !meta.is_file() {
+        return Err(MnError::Admit("elf", "expected a regular file".into()));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if meta.permissions().mode() & 0o100 == 0 {
+            return Err(MnError::Admit("elf", "not executable".into()));
+        }
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .map_err(io)?
+        .take(MAX_LINK_INPUT_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(io)?;
+    if bytes.len() > MAX_LINK_INPUT_BYTES {
+        return Err(MnError::Resource("elf", "oversized ELF image".into()));
+    }
+    Ok(bytes)
 }

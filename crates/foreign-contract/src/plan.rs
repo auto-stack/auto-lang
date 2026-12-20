@@ -29,7 +29,75 @@ pub const DOMAIN: &str = "autoabi";
 pub const DOMAIN_VERSION: &str = "0.1";
 pub const TARGET: &str = "x86_64-pc-windows-msvc";
 pub const LINUX_TARGET: &str = "x86_64-unknown-linux-gnu";
+pub const LINUX_ARM_TARGET: &str = "aarch64-unknown-linux-gnu";
 pub const LINUX_CALLCONV: &str = "sysv64";
+
+/// Dynamic provider identity only. No Native generation capabilities or
+/// target overrides. The historical manual callconv spelling for SysV is
+/// "sysv64", whereas TargetDesc::external_c_abi calls it "sysv".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProviderAbi {
+    Win64,
+    SysV,
+    Aapcs64,
+}
+
+impl ProviderAbi {
+    pub fn for_target(target: &str) -> Option<Self> {
+        match target {
+            TARGET => Some(Self::Win64),
+            LINUX_TARGET => Some(Self::SysV),
+            LINUX_ARM_TARGET => Some(Self::Aapcs64),
+            _ => None,
+        }
+    }
+
+    pub const fn current() -> Option<Self> {
+        if cfg!(all(windows, target_arch = "x86_64", target_env = "msvc")) {
+            Some(Self::Win64)
+        } else if cfg!(all(
+            target_os = "linux",
+            target_env = "gnu",
+            target_pointer_width = "64",
+            target_endian = "little"
+        )) {
+            if cfg!(target_arch = "x86_64") {
+                Some(Self::SysV)
+            } else if cfg!(target_arch = "aarch64") {
+                Some(Self::Aapcs64)
+            } else {
+                None
+            }
+        } else {
+            None
+        }
+    }
+
+    pub const fn target(self) -> &'static str {
+        match self {
+            Self::Win64 => TARGET,
+            Self::SysV => LINUX_TARGET,
+            Self::Aapcs64 => LINUX_ARM_TARGET,
+        }
+    }
+
+    pub const fn callconv(self) -> &'static str {
+        match self {
+            Self::Win64 => "windows-x64",
+            Self::SysV => LINUX_CALLCONV,
+            Self::Aapcs64 => "aapcs64",
+        }
+    }
+
+    pub const fn elf_machine(self) -> Option<u16> {
+        match self {
+            Self::Win64 => None,
+            Self::SysV => Some(62),
+            Self::Aapcs64 => Some(183),
+        }
+    }
+}
+
 pub const PROFILE: &str = "autoabi.win-x64.v0.1-candidate";
 pub const PACKING: &str = "natural-align";
 

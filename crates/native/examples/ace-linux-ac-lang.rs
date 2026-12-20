@@ -1,9 +1,11 @@
-//! PLAN-1181: Windows-side cross-builder for direct AC ordinary-language Linux ELF cases.
+//! PLAN-1181: Linux target builder for direct AC ordinary-language Linux ELF cases.
 //! Reads one JSON request on stdin and emits one JSON outcome on stdout.
 
 use ace_native::linux_lang::{
+    build_direct_ac_linux_for_target, build_direct_ac_linux_project_for_target,
     build_direct_ac_linux_project_with_sched, build_direct_ac_linux_with_foreign,
 };
+use ace_native::mn_target::TargetDesc;
 use serde::Deserialize;
 use std::io::Read as _;
 use std::path::PathBuf;
@@ -54,6 +56,9 @@ fn default_nonce() -> u64 {
 }
 
 fn main() {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let arm = args == ["--aarch64"];
+    assert!(arm || args.is_empty(), "expected optional --aarch64");
     let mut input = String::new();
     std::io::stdin()
         .read_to_string(&mut input)
@@ -63,23 +68,45 @@ fn main() {
     let nonce = req.lang_nonce;
     let outcome = match &req.project {
         Some(project) => {
+            if arm {
+                assert!(
+                    req.foreign.is_none() && req.extra_libs.is_empty(),
+                    "foreign project unsupported"
+                );
+            }
             let mut files = std::collections::BTreeMap::new();
             files.insert(project.entry_path.clone(), src);
             for file in &project.files {
                 files.insert(file.path.clone(), file.text.clone());
             }
-            build_direct_ac_linux_project_with_sched(
-                &project.entry_path,
-                files,
-                &req.entry,
-                &req.caps,
-                &req.workdir,
-                &req.out_elf,
-                &req.text_lib_linux,
-                &req.collections_lib_linux,
-                req.sched_lib_linux.as_deref(),
-                nonce,
-            )
+            if arm {
+                build_direct_ac_linux_project_for_target(
+                    TargetDesc::LINUX_AARCH64,
+                    &project.entry_path,
+                    files,
+                    &req.entry,
+                    &req.caps,
+                    &req.workdir,
+                    &req.out_elf,
+                    &req.text_lib_linux,
+                    &req.collections_lib_linux,
+                    req.sched_lib_linux.as_deref(),
+                    nonce,
+                )
+            } else {
+                build_direct_ac_linux_project_with_sched(
+                    &project.entry_path,
+                    files,
+                    &req.entry,
+                    &req.caps,
+                    &req.workdir,
+                    &req.out_elf,
+                    &req.text_lib_linux,
+                    &req.collections_lib_linux,
+                    req.sched_lib_linux.as_deref(),
+                    nonce,
+                )
+            }
         }
         None => {
             let module_path = req
@@ -87,21 +114,40 @@ fn main() {
                 .as_deref()
                 .or_else(|| req.source_path.file_name().and_then(|s| s.to_str()))
                 .unwrap_or("mn.at");
-            build_direct_ac_linux_with_foreign(
-                &req.recipe,
-                &src,
-                module_path,
-                &req.entry,
-                &req.caps,
-                &req.workdir,
-                &req.out_elf,
-                &req.text_lib_linux,
-                &req.collections_lib_linux,
-                req.sched_lib_linux.as_deref(),
-                req.foreign.as_ref(),
-                &req.extra_libs,
-                nonce,
-            )
+            if arm {
+                build_direct_ac_linux_for_target(
+                    TargetDesc::LINUX_AARCH64,
+                    &req.recipe,
+                    &src,
+                    module_path,
+                    &req.entry,
+                    &req.caps,
+                    &req.workdir,
+                    &req.out_elf,
+                    &req.text_lib_linux,
+                    &req.collections_lib_linux,
+                    req.sched_lib_linux.as_deref(),
+                    req.foreign.as_ref(),
+                    &req.extra_libs,
+                    nonce,
+                )
+            } else {
+                build_direct_ac_linux_with_foreign(
+                    &req.recipe,
+                    &src,
+                    module_path,
+                    &req.entry,
+                    &req.caps,
+                    &req.workdir,
+                    &req.out_elf,
+                    &req.text_lib_linux,
+                    &req.collections_lib_linux,
+                    req.sched_lib_linux.as_deref(),
+                    req.foreign.as_ref(),
+                    &req.extra_libs,
+                    nonce,
+                )
+            }
         }
     };
     println!(

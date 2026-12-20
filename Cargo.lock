@@ -293,6 +293,7 @@ dependencies = [
  "auto-tool-execution",
  "base64 0.22.1",
  "blake3",
+ "libc",
  "rusqlite",
  "rustls",
  "serde",
@@ -331,6 +332,7 @@ name = "ace-collections-runtime"
 version = "0.1.0"
 dependencies = [
  "ace-text-runtime",
+ "libc",
 ]
 
 [[package]]
@@ -491,6 +493,7 @@ dependencies = [
  "cranelift-frontend",
  "cranelift-module",
  "cranelift-object",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",

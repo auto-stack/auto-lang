@@ -1,4 +1,7 @@
-#![cfg(all(windows, target_arch = "x86_64", target_env = "msvc"))]
+#![cfg(any(
+    all(windows, target_arch = "x86_64", target_env = "msvc"),
+    all(target_os = "linux", target_arch = "aarch64", target_env = "gnu")
+))]
 
 mod support;
 
@@ -66,6 +69,7 @@ fn ct_reverifies_owned_slots_and_recovers() {
     );
 }
 
+#[cfg(windows)]
 #[test]
 fn emits_real_objects_and_rejects_bad_owner_references() {
     let started = Instant::now();
@@ -314,6 +318,7 @@ fn file_exchange_preserves_existing_bytes_and_admits_the_next_request() {
     );
 }
 
+#[cfg(windows)]
 #[test]
 fn native_hosted_collections_admits_declared_platform_imports_and_refuses_host_fs() {
     let started = Instant::now();
@@ -407,6 +412,7 @@ fn native_hosted_collections_admits_declared_platform_imports_and_refuses_host_f
     );
 }
 
+#[cfg(windows)]
 #[test]
 fn native_objects_respects_short_outer_deadline_and_cancellation() {
     let started = Instant::now();
@@ -448,6 +454,7 @@ fn native_objects_respects_short_outer_deadline_and_cancellation() {
     );
 }
 
+#[cfg(windows)]
 #[test]
 fn native_collections_admits_text_case_and_lang_nonce_str_entry() {
     let client = client();
@@ -467,7 +474,8 @@ fn native_collections_admits_text_case_and_lang_nonce_str_entry() {
         result: t_str,
     }));
     let c_hi = mir.consts.len() as u32;
-    mir.consts.push(MirConst::Str(b"hi".to_vec().into_boxed_slice()));
+    mir.consts
+        .push(MirConst::Str(b"hi".to_vec().into_boxed_slice()));
     mir.funcs.push(MirFunction {
         owner: mir.owner.clone(),
         name: "d_main".into(),
@@ -486,7 +494,10 @@ fn native_collections_admits_text_case_and_lang_nonce_str_entry() {
         ],
         blocks: vec![MirBlock {
             instrs: vec![
-                MirInstr::Const { dst: 0, value: c_hi },
+                MirInstr::Const {
+                    dst: 0,
+                    value: c_hi,
+                },
                 MirInstr::StrUpper { dst: 1, view: 0 },
             ],
             term: Terminator::Return { value: 1 },
@@ -525,3 +536,146 @@ fn native_collections_admits_text_case_and_lang_nonce_str_entry() {
     assert!(!payload.is_empty());
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn spark_scalar_objects_and_refusals() {
+    use ace_aac_bridge::{Domains, NativeRuntime};
+    use ace_native::mn_target::TargetDesc;
+
+    let client = client();
+    let mir = fixture(false);
+    let mut input = request(Mode::NativeObjects, &mir, 50);
+    input.options.lang_nonce = 0xd4;
+    let (outcome, bytes) = execute(&client, &input, &mir);
+    let Outcome::Objects {
+        units,
+        wrapper,
+        runtime: NativeRuntime::None,
+        entry,
+    } = outcome
+    else {
+        panic!("no ARM bundle: {outcome:?}");
+    };
+    assert!(units.iter().any(|u| u.symbol == entry));
+    assert_eq!(wrapper.symbol, "ac_start");
+    let mut rest = bytes.as_slice();
+    for object in units.iter().chain([&wrapper]) {
+        let (unit, tail) = rest.split_at(object.len as usize);
+        assert_eq!(blake3::hash(unit).as_bytes(), &object.hash);
+        // The support object exports _start, the page slot and the syscall family.
+        let export = if object.symbol == "_start" {
+            let support =
+                ace_native::linux_support::emit_linux_support_object_for(TargetDesc::LINUX_AARCH64)
+                    .unwrap();
+            assert_eq!(unit, support);
+            None
+        } else {
+            Some(object.symbol.as_str())
+        };
+        ace_av::elf_admission::check_elf_unit(unit, 183, export)
+            .unwrap_or_else(|error| panic!("{}: {error:?}", object.symbol));
+        assert!(ace_av::elf_admission::check_elf_unit(unit, 62, None).is_err());
+        rest = tail;
+    }
+    assert!(rest.is_empty());
+    assert_eq!(input.domains.target, TargetDesc::LINUX_AARCH64.triple());
+    let refuse = |bad: &Request, code: &str| {
+        let (outcome, payload) = execute(&client, bad, &mir);
+        assert!(
+            matches!(&outcome, Outcome::Failure { error } if error.code == code),
+            "{outcome:?}"
+        );
+        assert!(payload.is_empty());
+    };
+    let mut bad = input.clone();
+    bad.domains = Domains::windows(input.mode);
+    refuse(&bad, "bridge.domains");
+    bad = input.clone();
+    bad.mode = Mode::NativeCollections;
+    refuse(&bad, "bridge.domains");
+    bad = input.clone();
+    bad.external_provider = Some([1; 32]);
+    refuse(&bad, "bridge.foreign-domain");
+    let (response, payload) = client.run(&input, b"not an ABC").unwrap();
+    assert!(
+        matches!(response.outcome, Outcome::Failure { error } if error.kind == ace_aac_bridge::FailureKind::Admission)
+    );
+    assert!(payload.is_empty());
+    assert_eq!(execute(&client, &input, &mir).1, bytes);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn spark_ct_exhausts_fuel_then_recovers() {
+    use ace_aac_bridge::FailureKind;
+    let client = client();
+    let mir = fixture(false);
+    let mut looping = mir.clone();
+    looping.funcs[0].blocks[0].term = Terminator::Jump { target: 0 };
+    let mut input = request(Mode::CompileTime, &looping, 60);
+    let (outcome, bytes) = execute(&client, &input, &looping);
+    assert!(
+        matches!(&outcome, Outcome::Failure { error } if error.kind == FailureKind::Resource
+        && error.code == "av.resource.instr-steps"),
+        "{outcome:?}"
+    );
+    assert!(bytes.is_empty());
+    input.options.remaining_ms = 0;
+    let abc = ace_av_core::encode_abc(&mir).unwrap().to_flat();
+    let err = client.run(&input, &abc).unwrap_err();
+    assert_eq!(
+        (err.kind, err.code.as_str()),
+        (FailureKind::Resource, "bridge.deadline")
+    );
+    let next = request(Mode::CompileTime, &mir, 61);
+    let (outcome, bytes) = execute(&client, &next, &mir);
+    assert!(
+        matches!(outcome, Outcome::Value { value: Value::I32(7), facts } if facts.live_text == 0)
+    );
+    assert!(bytes.is_empty());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn spark_ct_cancels_a_running_worker_and_reaps_it() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let client = client();
+    let mut looping = fixture(false);
+    looping.funcs[0].blocks[0].term = Terminator::Jump { target: 0 };
+    let input = request(Mode::CompileTime, &looping, 62);
+    let abc = ace_av_core::encode_abc(&looping).unwrap().to_flat();
+    let cancel = AtomicBool::new(false);
+    // Observe only this calling thread's children, even under the Rust harness.
+    let children = std::fs::canonicalize("/proc/thread-self/children").unwrap();
+    let tool = std::fs::canonicalize(env!("CARGO_BIN_EXE_ace-aac-bridge")).unwrap();
+    std::thread::scope(|scope| {
+        let watcher = scope.spawn(|| {
+            let start = Instant::now();
+            while start.elapsed() < std::time::Duration::from_secs(1) {
+                let ids = std::fs::read_to_string(&children).unwrap();
+                for pid in ids.split_whitespace() {
+                    let child = std::path::PathBuf::from("/proc").join(pid);
+                    if std::fs::read_link(child.join("exe")).as_ref().ok() == Some(&tool) {
+                        cancel.store(true, Ordering::Release);
+                        return child;
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            panic!("did not observe the CT worker");
+        });
+        let error = client.run_cancellable(&input, &abc, &cancel).unwrap_err();
+        assert_eq!(error.kind, ace_aac_bridge::FailureKind::Cancelled);
+        assert_eq!(error.code, "bridge.cancelled");
+        assert!(!watcher.join().unwrap().exists());
+    });
+    let scalar = fixture(false);
+    let (outcome, _) = execute(&client, &request(Mode::CompileTime, &scalar, 63), &scalar);
+    assert!(matches!(
+        outcome,
+        Outcome::Value {
+            value: Value::I32(7),
+            ..
+        }
+    ));
+}

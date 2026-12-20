@@ -321,6 +321,20 @@ mod prepared_dll {
         assert_eq!(load_provider_for_native(&spec).unwrap().runtime_dll, dll);
         assert!(!mapped(&dll));
         fs::remove_file(&dll).unwrap();
+        // A missing file only counts as a preparation failure inside the closure.
+        let descriptor = root.join("parity1093_c.descriptor.json");
+        let original = fs::read(&descriptor).unwrap();
+        let mut outside: Json = serde_json::from_slice(&original).unwrap();
+        outside["dll"] = json!("../other.dll");
+        fs::write(&descriptor, serde_json::to_vec(&outside).unwrap()).unwrap();
+        for error in [
+            load_provider(&spec).unwrap_err(),
+            load_provider_for_native(&spec).unwrap_err(),
+        ] {
+            assert_eq!(error["code"], "foreign.artifact", "{error}");
+            assert!(error["message"].as_str().unwrap().contains("other.dll"));
+        }
+        fs::write(&descriptor, original).unwrap();
         for code in ["foreign.prepared", "foreign.artifact"] {
             if code == "foreign.artifact" {
                 fs::write(&dll, b"invalid DLL content").unwrap();

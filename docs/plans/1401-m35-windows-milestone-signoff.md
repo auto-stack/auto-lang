@@ -286,6 +286,19 @@ Windows 历史实跑点 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f` 并非复核�
 
 [1416](archive/1416-aac-baseline-identity-reconciliation.md) 核准 1044 的五处输入，仅修改一份 TSV 的摘要和说明。按 `3167f093cf` 原始 results.json、原 43 键和两个身份模块的各九个终态，于 1401 专树在保留原表的前提下更正两条 sha16。r01/delta06/actual-w1-amendment-v2.csv SHA-256 `9922723a5bd5f42bef82b0a964621aa78471db56a828d289ad47c9655088c187`，生成核对 0.0229363s，四条均通过。其余两条仍显式保留原实测版本。W1 按历史来源 35 通过、1 待验，不冒签冻结结论。
 
+#### T-03 · 2026-12-20 两端合并与原始键对照
+
+共同基面 `6de0a9ac6a`。Windows 至 `25d0ae1ffa`，Spark 至 `05360e4636`。两个分支原先独立取号，按来源、文件名与提交识别。Spark 1403～1406 依次为 S4b、S3d、S4c、D4，1413 已留给 Spark 的 A2R 应用后端与标准库案。Windows 共用 1402 维持原号。
+
+| Windows 旧号 | 合并后计划 | 核对提交 |
+|---|---|---|
+| 1403 | [1414 · CT 分页与 Hosted](archive/1414-aac-ct-driver-paged-sync.md) | `e3d1807ad1` |
+| 1404 | [1415 · AAC 语法与准入](archive/1415-aac-windows-grammar-and-contract-parity.md) | `bcaa0f2661` |
+| 1405 | [1416 · 1044 基线身份](archive/1416-aac-baseline-identity-reconciliation.md) | `3167f093cf` |
+| 1406 | [1417 · Win64 COFF 恢复](1417-win64-coff-uninitialized-section-restore.md) | 立项 `25d0ae1ffa`，实施另核 |
+
+增量 06 的 236 个键及历史文件摘要维持原件。旧号 1403、1404 所在的 7 个键按上表对照，保留原始键，不重复计数。新增的 Spark 交付、共享锁与默认前端、DLL 校验和 COFF 修复均按实际采用提交复核。T-03 未冻结，W1、W2 早验和两份 W3 分派清单均不能代签新候选。
+
 ## 10. 待澄清事项
 
 无上次基准或变基身份残缺时由该仓负责人提供实例、差异和重建链。范围变更须由对应负责人说明批准来源。无法确认时保持未签，不能让 Spark 重新打开所有历史计划。

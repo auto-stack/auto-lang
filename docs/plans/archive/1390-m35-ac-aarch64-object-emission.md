@@ -64,7 +64,7 @@ Rust、Cranelift 0.126.2（以采用锁为准）、target-lexicon、ELF64、read
 
 拟新增 `crates/native/tests/spark_object_1390.rs` 与显式 `[[test]]`。按实际目标注册，保留原 `tests/linux.rs` 的 x86 限定。测试读取本轮 `M35_OBJECT_OUT` 时输出可核对副本，不设时使用受控临时目录。列源摘要、目标、ABI、单元、预期导入、产物与缓存键。1391 按正式提交重制，不长期引用本案目录。
 
-**下游交接**　交 [1391](../1391-m35-ac-aarch64-startup-and-elf.md) 已采用目标选择 API、最小样本、导入清单、重定位与重建命令。交 S3d 明确未开放的运行时功能。 采用后同步[本案排期](../../design/strategy/v06-m35-delivery-roadmap.md#s3b)的实际版本、状态与归档入口。
+**下游交接**　交 [1391](1391-m35-ac-aarch64-startup-and-elf.md) 已采用目标选择 API、最小样本、导入清单、重定位与重建命令。交 S3d 明确未开放的运行时功能。 采用后同步[本案排期](../../design/strategy/v06-m35-delivery-roadmap.md#s3b)的实际版本、状态与归档入口。
 
 ### 规范增量
 

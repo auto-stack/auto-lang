@@ -401,36 +401,30 @@ pub fn pf_rand_fill(region int, off int, len int) int {
 fn cps_to_str(cps List<int>) ?Str {
     var bytes = List<int>.new()
     let n = cps.len()
-    let t16 = ticks16()
-    let t64 = ticks64()
     var i = 0
-    for a in t16 {
-        if (i >= n) { break }
-        for b in t64 {
-            if (i >= n) { break }
-            let cp = cps.get(i)
-            if (cp <= 0) { return None }
-            if (cp < 128) {
-                bytes.push(cp)
+    for (i < n) {
+        let cp = cps.get(i)
+        if (cp <= 0) { return None }
+        if (cp < 128) {
+            bytes.push(cp)
+        } else {
+            if (cp < 2048) {
+                bytes.push(192 + cp / 64)
+                bytes.push(128 + cp % 64)
             } else {
-                if (cp < 2048) {
-                    bytes.push(192 + cp / 64)
+                if (cp < 65536) {
+                    bytes.push(224 + cp / 4096)
+                    bytes.push(128 + (cp / 64) % 64)
                     bytes.push(128 + cp % 64)
                 } else {
-                    if (cp < 65536) {
-                        bytes.push(224 + cp / 4096)
-                        bytes.push(128 + (cp / 64) % 64)
-                        bytes.push(128 + cp % 64)
-                    } else {
-                        bytes.push(240 + cp / 262144)
-                        bytes.push(128 + (cp / 4096) % 64)
-                        bytes.push(128 + (cp / 64) % 64)
-                        bytes.push(128 + cp % 64)
-                    }
+                    bytes.push(240 + cp / 262144)
+                    bytes.push(128 + (cp / 4096) % 64)
+                    bytes.push(128 + (cp / 64) % 64)
+                    bytes.push(128 + cp % 64)
                 }
             }
-            i = i + 1
         }
+        i = i + 1
     }
     return decode_utf8(bytes)
 }
@@ -445,7 +439,6 @@ pub fn cps_to_argv_blob(cps List<int>) ?Str {
     var parts = parse_win32_cmdline(cmd)
     if (parts.len() == 0) { return None }
     var blob_bytes = List<int>.new()
-    let t64 = ticks64()
     for (parts.len() > 0) {
         let arg = parts.remove(0)
         let cap = arg.len() * 4 + 8
@@ -458,8 +451,7 @@ pub fn cps_to_argv_blob(cps List<int>) ?Str {
         }
         let nb = str_bytes_len(arg)
         var j = 0
-        for _k in t64 {
-            if (j >= nb) { break }
+        for (j < nb) {
             blob_bytes.push(mem_read_u8(reg, j))
             j = j + 1
         }
@@ -582,61 +574,48 @@ pub fn pf_env_get_opt(key Str) ?Str {
         let df1 = buf_free(reg)
         return None
     }
-    var kb = List<int>.new()
-    let kreg = buf_alloc(key.len() * 4 + 8)
+    let kn = str_bytes_len(key.clone())
+    if (kn + 1 >= n) {
+        buf_free(reg)
+        return None
+    }
+    let kreg = buf_alloc(kn + 8)
     if (kreg < 0) {
-        let df2 = buf_free(reg)
+        buf_free(reg)
         return None
     }
-    let er = encode_into(key.clone(), kreg, 0)
-    if (er != 0) {
-        let df2b = buf_free(reg)
-        let df3b = buf_free(kreg)
+    if (encode_into(key, kreg, 0) != 0) {
+        buf_free(reg)
+        buf_free(kreg)
         return None
     }
-    let kn = str_bytes_len(key)
-    var ki = 0
-    let t64 = ticks64()
-    for a in t64 {
-        if (ki >= kn) { break }
-        kb.push(mem_read_u8(kreg, ki))
-        ki = ki + 1
-    }
-    let df3 = buf_free(kreg)
+    // The snapshot is bounded by n, not by the length of a tick list.
+    // A partial final record cannot establish a value or a new key.
     var pos = 0
     var match_start = -1
     var match_end = -1
-    let t16 = ticks16()
-    for a in t16 {
-        if (pos >= n || match_start >= 0) { break }
-        for b in t64 {
-            if (pos >= n || match_start >= 0) { break }
-            var end = pos
-            for c in t64 {
-                if (end >= n) { break }
-                if (mem_read_u8(reg, end) == 0) { break }
-                end = end + 1
-            }
-            if (end - pos > kn && mem_read_u8(reg, pos + kn) == 61) {
-                var same = true
-                var j = 0
-                for kj in t64 {
-                    if (j >= kn) { break }
-                    if (mem_read_u8(reg, pos + j) != kb.get(j)) {
-                        same = false
-                        break
-                    }
-                    j = j + 1
-                }
-                if (same) {
-                    match_start = pos + kn + 1
-                    match_end = end
-                    break
-                }
-            }
-            pos = end + 1
+    for (pos < n) {
+        var end = pos
+        for (end < n) {
+            if (mem_read_u8(reg, end) == 0) { break }
+            end = end + 1
         }
+        if (end == n) { break }
+        if (end - pos > kn && mem_read_u8(reg, pos + kn) == 61) {
+            var j = 0
+            for (j < kn) {
+                if (mem_read_u8(reg, pos + j) != mem_read_u8(kreg, j)) { break }
+                j = j + 1
+            }
+            if (j == kn) {
+                match_start = pos + kn + 1
+                match_end = end
+                break
+            }
+        }
+        pos = end + 1
     }
+    buf_free(kreg)
     if (match_start < 0) {
         let df4 = buf_free(reg)
         return None
