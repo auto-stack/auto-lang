@@ -390,6 +390,8 @@ Windows 历史实跑点 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f` 并非复核�
 
 **UI-278 回交进展 · 2026-12-20 22:03。** auto-ui 主线已提交锁更新 `0662677bd`（仅 `Cargo.lock` 增 10 行，新增 `ace-frontend-autoparser` 包及其依赖边；与 W4 探针在 `e5df977921` 上得到的 14 行补丁相比少 `ace-source-ast` 两处，因主线锁已含该包），随后 `209afb3ae` 记 r02：T-02 的无头 5+1 已重跑、F02 锁修复，原生工具构建与变异反控未做，T-05 已复核。W4 核对：auto-ui `6120d9167` 的锁 SHA-256 `99394a0abf368f35e743269ea7380f73455662b97499cb963c5b6ce484eeb1de`，配 auto-lang 主线 `ca8ff447ca`（非文档与 `17dfb1871f` 零差异）时 `cargo tree --locked --offline -p auto-ui-runtime --features ace-bridge -e features` rc=0，5439 行。W3a 由 UI-278 主验，W4 此前用 `e5df977921` 加探针锁差异做的无头结果只作对照，不计入 UI-278 的正式证据。桌面仍为锁屏，真窗 T-03、T-04 两侧都未执行。
 
+**UI-278 关闭 T-02 · 2026-12-20 22:10（auto-ui `36219d8ee`）。** 在 UI `05bfe449c`、Lang `17dfb1871f` 上 `--locked` 重跑无头 5+1 通过，auto-ui-tool 构建成功（SHA-256 `5d5fdced929b39eb6a249eaea3673a43156fb25c20d200d4916382f928de2ceb`，与 W4 早验的 `744d31d1…` 基面不同，不混用）。两项变异被拒：改错内联路径时用例报 `B accepted the stale A expectation`（rc 101），同一动作分发两次时 A 得 2 期望 1（rc 101）；还原后对照 1 通过。UI-278 报 UI 候选 `0662677bd`，并申请原生 168 与 96 DPI 两个独占且解锁的桌面时段执行 T-03、04、06。W3a 的真窗与 T-06 现同时卡在桌面锁屏。
+
 ### 2026-12-21 · stage: new · PLAN-1401 · revision: 4 · outcome: pass（仅分工修订） · next: work（T-03）
 
 用户确认两台主机、四种系统与架构组合。原计划 r3 文本 SHA-256 为 `18310264fbc1e09377a676659db565934dfd6db570df6f4ae295a4f8a32b5860`。本次仅修订计划，未新增验证通过项。此前排期和等待条件保留作历史，当前按 §§4、6～8 及 [分平台交接表](../design/strategy/v06-m3-m35-execution.md#handoff) 执行。
