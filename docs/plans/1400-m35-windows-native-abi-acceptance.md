@@ -436,6 +436,28 @@ W4 已把本节 45 键汇入总账（[W4 增量 09](1401-m35-windows-milestone-s
 
 另：总账只收五态。原报“排除”（1407 V4 B10）需给出 Windows 不适用的批准依据才可记为已批准不适用；“范围核对”两项 W4 已按键的预期记为通过，原标签保留在证据前缀。
 
+#### W2 回交 · 2026-12-20 · 对 W4 交办三项的处置与更正
+
+**先更正两条我方作废记录。** (1) r07 记“gen1 sweep 单线程隔离重放通过”不成立：`iso.ps1` 的过滤名多了 `gen1::` 前缀，`iso-sweep.log` 为 `running 0 tests`，退出 0 但零执行，W4 指正属实。(2) D-1400-08 首版登记中的“路径长度梯子 25～60 均过、64 起失败”作废：那次梯子跑在 `conformance` 二进制上，而 `c_cache_canonical…` 在 `source_resources`，同样是零执行，我当时只看了退出码。以下回执均核对过 `running N tests` 与实际执行数。
+
+**1. gen1 sweep：环境归因，不改时限。** 采用提交 `17dfb1871f`（r07 候选加文档，`tests/aac-gen1` 无差异），r07/gen1 制备件与 providers。命令 `cargo test --locked --offline -p ace-aac-gen1-conformance --test gen1 -- --exact gen1_corpus_sweep_ac_native_probes --test-threads=1 --nocapture`。22:06:59 确认全机无 cargo/rustc/nextest 后连续五次：**rc 均为 0，每次 `running 1 test`、1 passed**，用例 8.96、7.94、9.23、8.99、8.11s（门 10s）。日志 `r07/sweep/s1–s5.log`，SHA-256 依次 `882d3fee80d1193cee0a3513d79727e83ccb0cefbd3468d52ecaa16df4e238f6`、`38ac7c7d3b86ef45e7fedc622a13f03b1eb3c512c581f622388429f8898e2bc2`、`a1ce0bc39489c06e485b1e5cad60573b356491780bd4d0e755478eaa5ff9794a`、`1f77cf542ea61912580104a1a6a63eb83a4888fa672f29b6fee6d3a827d64806`、`6cc5b862bee282e9d0d52cf180a6f731a9da5e7ad123ad07dee6d2bd6d569395`。首红（next-run4 内部 10.97s、W4 重放 10.18s，均在有其他编译负载时）保留。空闲余量只有 0.8～2s，不据此调整 10s 门；是否优化由 Gen1 负责人定。
+
+**2. D-1400-08：已修复并合入 master。** 提交 `4ff17c14c0`（专树 `43ec29f518`，仅换基，内容相同），只改 `crates/abi/src/source_publication.rs`。用户 2026-12-20 裁定在本案内增设修复阶段（T-07、AC-07）。首版只加 `\?\` 前缀，使带正斜杠根的调用方报 os error 123、ace-abi 7 项红（fix-run 450/457，已作废）；现版先用 `std::path::absolute` 解析再加前缀，标志、错误前缀与非 Windows 桩不变。独立复审无阻断项，两条意见（单测失败时留目录、解析失败无前缀）已改。新增单测 4/4。
+- 单测 `cargo test --locked --offline -p ace-abi --lib atomic_replace_tests`：rc 0，**4 passed**，日志 `eebcab719fe18f93f54a287d75ef737d747a9adaceaa59bde240cc0a7ce2640d`。
+- 原反例在原失败环境重放（scratch 根 `…\r07\tmp`，即首红时的根；W4 交办写的 33 字符根是当时的绕行根）：`source_foreign_formal_cache_discovery_budget_keeps_pointer_and_repairs_without_production --exact` rc 0，1 passed。
+- 同 prepared.json 重跑 ace-abi，`cargo t ace-abi --prepare-only --debug-tools` 后 `--run-prepared`，默认长路径根：rc 0，**458/458**（含 4 个新单测），驱动 181.3s，子校验有效。prepared.json `eb63aa07bdbc62b08d3e4d6d83a6fa5bdb6c9d4aea2536366d77496862eda567`，results.json `8d3b9617f91f8cb02e9fdb0811d6a05d593027855cd271309a31d789ad2a1b0c`。
+- 消费该库的连带重跑（首版修复提交上，产品差异仅解析一步）：ace-native 545/545、ace-av 2624/2624、ace-aac-syntax 56/56、语义集 193/193。fix-run results.json `f4f9bfc0df110d830e2f37db8ce6c3563326b1d10f3ef421fb159a981b9d3591`（含上述作废的 ace-abi 7 红），语义集 `aca4edbad8bf46e2353f5ff414bb97a65c612ecb1826ef3eb54e6d497c4e7e9b`。
+- W4 要求的 33 字符根重跑也做了：fx2-abi-short 为 457/458，唯一红是下面的 D-1400-10，与本修复无关；results.json `b93862b7fd895a01d9729d054e3062ea9d949ebb3c191d0ee12a5281a1ac7b90`。长路径缺陷以默认根的 458/458 为关闭依据。
+- 复审备注未改，记在债务条目：宿主须 longPathAware；`pio_1147.rs` 与 `av-core/src/platform_io.rs` 另有裸 `MoveFileExW`，不在本案范围。
+
+**3. D-1400-09：已定位，保留未闭。** 首红输出是 descriptor 阶段返回 `ERROR resource.semantic`。直接计时 `aac1047-driver.exe`：verify 184ms、descriptor 2786ms，驱动墙钟期限 5000ms，余量约 1.8 倍；两路并发加外部编译负载时用例 5.46s 越线。单跑回执：串行 12 次（s1–s12）rc 均为 0、每次 1 passed、用例 3.12～3.27s；双线程 62 项×4 轮（p1–p4）rc 均为 0。汇总 `r07/t16.txt` `9d955cd943b777ce905c0b0181334fcfbed22091d2d4c67fe6c830d90304f567`，阶段计时 `r07/t16-stage.txt` `718395969fae96051e6f4f3e4835b18533687809ef035d8c3ce2bd0e6f31e538`（该文件前四次迭代后半段输入被覆盖，仅首行 verify/descriptor 两个数有效）。属合同内预算拒绝，改预算不在本案授权内，交 AAC 语义负责人。
+
+**新增 D-1400-10。** `source_resources` 的 `c_cache_canonical_text_admission_precedes_store_publication_and_repairs` 间歇失败：同根连续四次为过、过、过、失败，另一时段同根隔离 6/6 失败，12 档全新根 12/12 通过（`r07/ladder/ladder.txt`，每行 `ran=1`）。与路径长度无关，根因未定，见[债务台账](KNOWN-DEBT-AND-RISKS.md)。
+
+**B10 不适用依据。** 来源计划 [1407 §9](archive/1407-m35-spark-s3e-arm64-parity.md) 的 V4 行写明“只在本机核原 Hello、原始双流、guest 与 1078/1085。新 B10 只扩 Spark 栏，旧 1378 x86 独立保留”，Windows 侧由 V2·V3 键覆盖；`scripts/spark_b10.py` 在 Windows 以 requires Spark ARM64 checkout root 拒绝，产出 0（r07/b10-prepare.err）。请 W4 据此记为已批准不适用。
+
+T-07 的 D-1400-08 部分完成；D-1400-09、D-1400-10 具名移交。T-06 仍待 W4 冻结。
+
 ### 2026-12-21 · stage: new · PLAN-1400 · revision: 3 · outcome: pass（仅分工修订） · next: work（T-06）
 
 用户确认两台主机、四种系统与架构组合。原计划 r2 文本 SHA-256 为 `6f492fb6bd3d7ef11cf739d8e48e7b7c21fed4842de4dcecd2abdaf0ba18d8e3`。本次仅修订计划，未新增验证通过项。此前排期和等待条件保留作历史，当前按 §§4、6～8 及 [分平台交接表](../design/strategy/v06-m3-m35-execution.md#handoff) 执行。

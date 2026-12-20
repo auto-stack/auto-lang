@@ -8380,15 +8380,23 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 - Windows master `00145dec1b`，1400 r07。`ace-abi::source_foreign::source_foreign_formal_cache_discovery_budget_keeps_pointer_and_repairs_without_production` 在 scratch 根为 `D:\autostack\plan-artifacts\plan-1400\auto-lang\r07\tmp` 时三轮复现：`foreign.publication.replace: 系统找不到指定的路径。 (os error 3)`。首败于 cache-index-baseline，`actual_exit` 未到 42。
 - 根因在 `crates/abi/src/source_publication.rs:634` 的 `atomic_replace`：直接以 `MoveFileExW` 替换指针，路径未加 `\\?\` 前缀。Rust 标准库写临时文件可处理长路径，裸调用在路径超过 MAX_PATH 时返回 ERROR_PATH_NOT_FOUND。独立探针 r07/moveprobe.rs（不链接仓库代码）在 284 字符路径下：`std::fs::write` 成功、裸 `MoveFileExW` 失败、加 verbatim 前缀后成功。
-- 路径长度梯子：scratch 根 25、35、45、55、60 字符时该测试与 `c_cache_canonical_text_admission_precedes_store_publication_and_repairs` 单跑均过；64、66、68、70 起前者失败。默认 `%TEMP%\ace-test-scratch` 根长 57，故此前未暴露。后者在 33 字符根的组内首红一次（预算假设同样随路径长度变化），55 字符根下 ace-abi 组 454/454。
-- 影响：工程或临时目录足够深时，受检 source 的当前指针无法发布，旧指针保留。属真实产品缺陷，不是测试问题。1400 只验不改产品，交 abi 发布负责人修复（改用标准库重命名或 verbatim 路径），并补一条超过 MAX_PATH 的回归。关闭需原反例在 70 字符根通过、完整 ace-abi 通过、W2 分项回填。
-- 1400 r07 的 ace-abi 454/454 以 55 字符 scratch 根取得，是绕开本缺陷的环境归因，不据此关闭。
+- 影响与定位过程：工程或临时目录足够深时，受检 source 的当前指针无法发布，旧指针保留。属真实产品缺陷。首版登记中的“路径长度梯子”一条作废：那次梯子跑在错误的测试二进制上，是零执行记录，不构成证据。
+- [1400 §9](1400-m35-windows-native-abi-acceptance.md) 修复阶段，2026-12-20 用户裁定在案内修复。`4ff17c14c0`（专树 `43ec29f518`，仅换基）：`atomic_replace` 先以 `std::path::absolute` 解析，再传 `\\?\` verbatim 宽串（UNC 转 `\\?\UNC\`，已是 verbatim 或 `\\.\` 的保持不变）；标志、错误前缀和非 Windows 桩不变。首版只加前缀，使带正斜杠根的调用方报 os error 123、ace-abi 7 项红，已更正。新增 4 个单测（超 MAX_PATH 指针发布与覆盖、缺临时件拒绝、正斜杠根、前缀规则），`foreign.publication.replace: ` 前缀对解析失败同样成立。独立复审无阻断项。
+- 回验：在原失败环境（scratch 根 `…\r07\tmp`）以同 prepared.json 重跑 ace-abi **458/458**，results.json `8d3b9617f91f8cb02e9fdb0811d6a05d593027855cd271309a31d789ad2a1b0c`，prepared.json `eb63aa07…`；连带 ace-native 545/545、ace-av 2624/2624、ace-aac-syntax 56/56、语义集 193/193。待 W4 在 1401 专树核回执后改 CLOSED。
+- 复审备注（未改）：宿主须 longPathAware，rustc ≥1.85 默认清单已含，自带清单且无该标志的宿主在超长路径上会得到解析失败而非 os error 3；verbatim 下末尾点/空格与 DOS 设备名不再被归一化，调用方名称均为生成名，属理论边界；`crates/collections-runtime/src/pio_1147.rs`、`crates/av-core/src/platform_io.rs` 另有裸 `MoveFileExW`，同样超过 MAX_PATH 时无保护，未在本案范围。
 
 ## D-1400-09 — AAC 文本转换往返测试偶发首红（OPEN 2026-12-20 PLAN-1400）
 
 - Windows master `00145dec1b`，1400 r07 语义集单线程运行 193 项中 `ace-aac-syntax-conformance::aac1050_mir aac1068_t16_text_conversions_round_trip_checked_hir` 首红（5.46s，HIR 文本记录断言不符），其余 192 项通过。1415 在 `bcaa0f2661` 为 193/193。
-- 同提交单跑 `--exact --test-threads=1` 通过（3.88s，命令 3.88s），原因未定，可能与时序或共享夹具有关，未做诊断。首红保留，不改断言。
-- 交 AAC 语义与 MIR 负责人在合并后版本复跑并定位。关闭需连续多轮单线程与并发均通过并给出原因，W2 分项回填。
+- 定位（1400 r07，同提交）：首红输出是 descriptor 阶段返回 `ERROR resource.semantic`，而非断言值不同。直接计时 `aac1047-driver.exe`：verify 阶段 184ms，descriptor 阶段 2786ms；驱动的墙钟期限为 `tests/aac-syntax/semantic_driver.at` 的 `started + 5000`（`crates/semantics/src/budget.rs` 的 DEFAULT_WALL，1044 合同 `resource.semantic-wall-ms` 冻结为 5000ms）。语义集两路并发且机器另有编译负载时该用例 5.46s，越过预算，被合同内的 `resource.semantic` 拒绝。
+- 单跑回执：串行 12 次全过（用例体 3.12～3.27s），双线程 62 项×4 轮全过（r07/t16/s1–s12.log、p1–p4.log）。修复后的语义集 193/193。
+- 结论：不是断言或夹具缺陷，是 descriptor 阶段耗时对 5s 墙钟预算余量仅约 1.8 倍，负载下可越线。改预算属合同变更，不在 1400 授权内，故未在案内处理。交 AAC 语义负责人评估 descriptor 阶段耗时或预算口径。关闭需给出方案并在负载下多轮通过，W2 分项回填。
+
+## D-1400-10 — ace-abi 的 canonical 文本预算用例间歇失败（OPEN 2026-12-20 PLAN-1400）
+
+- `ace-abi::source_resources::source_foreign::c_cache_canonical_text_admission_precedes_store_publication_and_repairs` 在组内两次首红（r07 的 abi-run-short 与修复后的 fx2-abi-short，均在 33 字符 scratch 根下），断言 "canonical output was not rejected at its admission boundary"，输出 `accepted=true text_allocations=1 published=1 expected_text_bytes=524`；通过时为 `accepted=false … published=0`。
+- 间歇性已直接复现：同一 scratch 根连续四次为过、过、过、失败；另一时段同一根下隔离单跑 6/6 失败；在 12 档不同长度的全新根下 12/12 通过；默认根下组内四次均通过。与 scratch 路径长度无关（首版把它并入 D-1400-08 的说法撤回），根因未定。
+- 交 abi 缓存与资源准入负责人定位。关闭需给出原因并连续多轮通过。
 
 ## D-1399-01 — AAC 1044 合同的五个文件身份已过期（CLOSED 2026-12-20 PLAN-1416）
 
