@@ -253,7 +253,7 @@ M3.5-W 复用 W1、W2、W3a，M3.5-A 由 W3b 负责。各端验收均从同一�
 
 **[Windows 修复案编号对照](../../plans/1401-m35-windows-milestone-signoff.md)**　Spark 的 1403～1406 仍对应 S4b、S3d、S4c、D4。Windows 原 1403～1406 依次改为 [1414 CT 分页同步](../../plans/archive/1414-aac-ct-driver-paged-sync.md)、[1415 AAC 语法和准入](../../plans/archive/1415-aac-windows-grammar-and-contract-parity.md)、[1416 基线身份](../../plans/archive/1416-aac-baseline-identity-reconciliation.md)、[1417 Win64 COFF 恢复](../../plans/archive/1417-win64-coff-uninitialized-section-restore.md)。历史提交、工作树路径和原始检查键按原号、完整文件名与提交核对。
 
-**两端交接**　[PLAN-1410 · Web 列表](../../plans/archive/1410-web-lib-list-terminal.md) 已收 Windows 同版 718/718 和 66/66 并完成归档（报告见 [plan-1410.md](../../reports/plan-1410.md)），Windows 本机清理与十号批次由 Windows 承接。[PLAN-1413 · 后端](../../plans/1413-m35-spark-a2r-app-backend-stdlib.md) 已合入，r2 回到 Spark 执行中 3/6，补本机 V-04 与独立复审后可归档。Windows 交 1399 主验、1400 核 ABI。UI-283、284、285 已归档。由 W4 按实际采用版本核差额。
+**两端交接**　[PLAN-1410 · Web 列表](../../plans/archive/1410-web-lib-list-terminal.md) 已收 Windows 同版 718/718 和 66/66 并完成归档（报告见 [plan-1410.md](../../reports/plan-1410.md)），Windows 本机清理与十号批次由 Windows 承接。[PLAN-1413 · 后端](../../plans/archive/1413-m35-spark-a2r-app-backend-stdlib.md) 已合入，r2 回到 Spark 执行中 3/6，补本机 V-04 与独立复审后可归档。Windows 交 1399 主验、1400 核 ABI。UI-283、284、285 已归档。由 W4 按实际采用版本核差额。
 
 **W4 增量**　原 210 键经增量 04、05、06、07、08 依次扩至 220、226、236、238、271。增量 06 中 7 个键仍按 Windows 旧号引用 1414、1415 的计划文件。W1 取增量 05 原表及 06 的第二版更正表，W2 取 06 的第二版早验表。T-03 冻结前须按新旧编号和实际提交核对两端增量，包括 Spark 新交付、1417 修复与共享输入，不能把旧候选的结果直接计入同版签收。
 

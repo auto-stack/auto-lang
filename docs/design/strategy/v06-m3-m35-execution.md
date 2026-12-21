@@ -51,7 +51,7 @@
 
 | 顺序 | 计划 | 当前进度 | 下一步与并行条件 |
 |---|---|---|---|
-| 1 | [PLAN-1413 · 后端](../../plans/1413-m35-spark-a2r-app-backend-stdlib.md) | 执行中 3/6 | 复核真实生成工程和两款调用。处理 Node 依赖、空 stderr 和 HTTP 截止首败，再独立复审。Windows/MSVC 交 W1/W2。 |
+| 1 | [PLAN-1413 · 后端](../../plans/archive/1413-m35-spark-a2r-app-backend-stdlib.md) | 执行中 3/6 | 复核真实生成工程和两款调用。处理 Node 依赖、空 stderr 和 HTTP 截止首败，再独立复审。Windows/MSVC 交 W1/W2。 |
 | 1 | [Man-009 · B07](../../../../auto-man/docs/plans/009-m3-public-av-a2r-rq.md) | 执行中 3/6 | 先交最小入口样本。核本机键鼠缺口、18/19 首败、R-06 和阶段合入差额，交 P-02/03 后独立复审。 |
 | 1 | [Notes-010 · C03](../../../../auto-notes/docs/plans/010-m3-notes-installed-recovery.md) | 执行中 3/6 | 真窗 4/4 已记。T-04 核中文、附件和恢复证据及端点回收。镜像输入交 D04。 |
 | 1 | [Explorer-009 · C04](../../../../auto-explorer/docs/plans/archive/009-m3-explorer-a2r-file-flows.md) | 已归档 6/6 | 已合入 auto-explorer 主线 `5b3b51d`（Linux/ARM64 开发包）。五种失败如实拒绝，真实服务下载与 RQ 新建文件夹经真实输入验过；见其 `docs/reports/plan-009.md`。 |
@@ -102,7 +102,7 @@
 
 | 键 | 来源 | 接收计划 | 需保留的验收内容 |
 |---|---|---|---|
-| 1413-W | [PLAN-1413 · 后端](../../plans/1413-m35-spark-a2r-app-backend-stdlib.md) | [1399 · W1](../../plans/archive/1399-m35-windows-language-aac-acceptance.md)、[1400 · W2](../../plans/archive/1400-m35-windows-native-abi-acceptance.md) | 在 Windows/MSVC 按 1413 V-04 复跑四组及受影响增量，逐例核 66 个 MSVC、/STACK:268435456、32 个 Node 依赖、worker 空 stderr 与 HTTP 截止。W1 主测，W2 核工具、链接和 ABI 差异，保留首败与重放。（`@3d0aafb620` 已通过。） |
+| 1413-W | [PLAN-1413 · 后端](../../plans/archive/1413-m35-spark-a2r-app-backend-stdlib.md) | [1399 · W1](../../plans/archive/1399-m35-windows-language-aac-acceptance.md)、[1400 · W2](../../plans/archive/1400-m35-windows-native-abi-acceptance.md) | 在 Windows/MSVC 按 1413 V-04 复跑四组及受影响增量，逐例核 66 个 MSVC、/STACK:268435456、32 个 Node 依赖、worker 空 stderr 与 HTTP 截止。W1 主测，W2 核工具、链接和 ABI 差异，保留首败与重放。（`@3d0aafb620` 已通过。） |
 | B07-W | [Man-009 · B07](../../../../auto-man/docs/plans/009-m3-public-av-a2r-rq.md) | [UI-278 · W3a](../../../../auto-ui/docs/plans/278-m35-windows-ui-desktop-acceptance.md) | P-03 的 Windows 公开参数、默认执行器、独立窗与 RQ、双实例和非法组合拒绝。记录实际进程与宿主退出。 |
 | B07-A | [Man-009 · B07](../../../../auto-man/docs/plans/009-m3-public-av-a2r-rq.md) | [OS-102 · W3b](../../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md)、[OS-106 · D04](../../../../auto-os/docs/plans/106-m3-first-integrated-image.md)、[OS-107 · C02](../../../../auto-os/docs/plans/107-m3-counter-installed-matrix.md) | P-02/P-03 的 x86-64 正路径。OS-102 先按 H3 最小包核 AV 工程与 A2R 安装包各两窗。OS-106 核包、菜单与发行记录，OS-107 在安装机复测 Counter 计数、双实例、断连和重开。 |
 | D05-W | [Man-007 · D05](../../../../auto-man/docs/plans/007-install-app-and-featurepack.md) | [Man-008 · WinGet](../../../../auto-man/docs/plans/008-install-windows-winget.md)、[UI-278 · W3a](../../../../auto-ui/docs/plans/278-m35-windows-ui-desktop-acceptance.md) | Man-008 用 WinGet 核独立与嵌入入口、身份拒绝、同一任务、关闭重开、失败与恢复。UI-278 核 Windows 宿主与焦点，另列 WinGet 外部结果。 |

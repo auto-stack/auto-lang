@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1413
-status: execution_done
+status: archived
 feature_name: "M3.5 Spark A2R 应用后端的文件、环境与类型适配"
 author: [Codex]
 created_at: 2026-12-20
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-a2r/ordinary-language-and-stdlib.md
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/a2r-std, auto-lang/auto-a2r]
-current_step: 4
+current_step: 6
 total_steps: 6
 ---
 
@@ -18,7 +18,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-为 M3.5 Spark 上 Explorer 和 Config 生成的 Rust 后端补齐文件、环境访问和实际调用所需的类型适配。与已归档的 [UI-283](../../../auto-ui/docs/plans/archive/283-m35-spark-a2r-controls-and-keyboard.md) 的成果对照。语言仓交付可编译、可运行的后端模块和明确签名，双应用整包引用 [UI-285](../../../auto-ui/docs/plans/archive/285-m35-spark-a2r-api-and-app-builds.md) 的既有验证。
+为 M3.5 Spark 上 Explorer 和 Config 生成的 Rust 后端补齐文件、环境访问和实际调用所需的类型适配。与已归档的 [UI-283](../../../../auto-ui/docs/plans/archive/283-m35-spark-a2r-controls-and-keyboard.md) 的成果对照。语言仓交付可编译、可运行的后端模块和明确签名，双应用整包引用 [UI-285](../../../../auto-ui/docs/plans/archive/285-m35-spark-a2r-api-and-app-builds.md) 的既有验证。
 
 ## 1. 目标
 
@@ -34,16 +34,16 @@ Spark AArch64 Linux、Rust、ace-a2x-rust、auto-generation-core、a2r-std、aut
 
 ## 4. 需求分析与背景调查
 
-- 依据[模块总览](../specs/overview.md)、[S5b](../design/strategy/v06-m35-delivery-roadmap.md#s5b)、[Web 模块语义](../specs/auto-a2r/ordinary-language-and-stdlib.md)、[运行时标准库](../specs/a2r-std/project.md)与 [UI-282 报告](../../../auto-ui/docs/reports/plan-282.md)。UI-282 两款 emit 均通过，Explorer 与 Config 的 check 各有 196、334 个错误。E0425、E0423 不能直接等同于缺少运行时函数。
-- 取号前 auto-lang `05360e463`（含 [1410](archive/1410-web-lib-list-terminal.md) 的列表与标量实现，取号时 Windows V-03 尚未签收，现已 718/718 并归档），auto-down `48cd962f`、auto-ui `a257c045`、Explorer `9324b65a`、auto-get `0b49579e`、Config `ffb8f9ba`。开工更新实测版本，核对 1410 回传是否触及同一文件，串行合入重叠差异。1410 的分平台授权只适用原案。
-- [Explorer api.at](../../../auto-explorer/src/back/api.at) 的 impl_list 对 `fs.read_dir` 要求 JSON 名单字符串，空串表示失败，随后按项读取大小和时间。另查 [downloads.at](../../../auto-explorer/src/back/downloads.at)。[Config api.at](../../../auto-os-config/auto/src/back/api.at) 使用 `Env.get`、`Env.local_data_dir`、`File.exists/read_text/write_text` 和类型化列表。已存在的 `dir_names` 返回 Vec，不能直接代替 read_dir。
+- 依据[模块总览](../../specs/overview.md)、[S5b](../../design/strategy/v06-m35-delivery-roadmap.md#s5b)、[Web 模块语义](../../specs/auto-a2r/ordinary-language-and-stdlib.md)、[运行时标准库](../../specs/a2r-std/project.md)与 [UI-282 报告](../../../../auto-ui/docs/reports/plan-282.md)。UI-282 两款 emit 均通过，Explorer 与 Config 的 check 各有 196、334 个错误。E0425、E0423 不能直接等同于缺少运行时函数。
+- 取号前 auto-lang `05360e463`（含 [1410](1410-web-lib-list-terminal.md) 的列表与标量实现，取号时 Windows V-03 尚未签收，现已 718/718 并归档），auto-down `48cd962f`、auto-ui `a257c045`、Explorer `9324b65a`、auto-get `0b49579e`、Config `ffb8f9ba`。开工更新实测版本，核对 1410 回传是否触及同一文件，串行合入重叠差异。1410 的分平台授权只适用原案。
+- [Explorer api.at](../../../../auto-explorer/src/back/api.at) 的 impl_list 对 `fs.read_dir` 要求 JSON 名单字符串，空串表示失败，随后按项读取大小和时间。另查 [downloads.at](../../../../auto-explorer/src/back/downloads.at)。[Config api.at](../../../../auto-os-config/auto/src/back/api.at) 使用 `Env.get`、`Env.local_data_dir`、`File.exists/read_text/write_text` 和类型化列表。已存在的 `dir_names` 返回 Vec，不能直接代替 read_dir。
 - `crates/a2x-rust/src/web_lib.rs::emit_method_call` 已适配部分 File/file 调用。`crates/a2r-std/src/fs.rs` 有 read_text_range、exists、is_dir 等，`crates/auto-host-runtime/src/a2r_std.rs` 还包含 copy_recursive、remove_dir。须核最终工程实际指向的模块和整数宽度，优先复用现有实现。
 
 **本案归档边界**　按用户 2026-12-21 的分工，Spark 在 Linux/ARM64 完成本案实现与实际验证。涉及 Aunix/ARM64 的应用验收由 Spark 的 OS-105 集中执行（KVM/QEMU），按清单和适用范围收件。Windows/x86-64 和 Aunix/x86-64 分别由 Win 端验收。四种结果按系统与架构分列。
 
-本案在 §9 或正式报告中给出提交、工具与依赖锁、可复建输入、命令、逐项预期和实测、首败与剩余项。核 [分平台交接表](../design/strategy/v06-m3-m35-execution.md#handoff) 中的接收计划和键后，可独立复审、合入及归档，无需下游运行或回签。缺少本机必验证据、真实失败未处置或未通过复审仍阻断本案。下游失败阻断对应验收和签收，具名回交修复并按同版重测。
+本案在 §9 或正式报告中给出提交、工具与依赖锁、可复建输入、命令、逐项预期和实测、首败与剩余项。核 [分平台交接表](../../design/strategy/v06-m3-m35-execution.md#handoff) 中的接收计划和键后，可独立复审、合入及归档，无需下游运行或回签。缺少本机必验证据、真实失败未处置或未通过复审仍阻断本案。下游失败阻断对应验收和签收，具名回交修复并按同版重测。
 
-- **1413-W** → [1399 · W1](archive/1399-m35-windows-language-aac-acceptance.md)、[1400 · W2](archive/1400-m35-windows-native-abi-acceptance.md)。在 Windows/MSVC 按 1413 V-04 复跑四组及受影响增量，逐例核 66 个 MSVC、/STACK:268435456、32 个 Node 依赖、worker 空 stderr 与 HTTP 截止。W1 主测，W2 核工具、链接和 ABI 差异，保留首败与重放。
+- **1413-W** → [1399 · W1](1399-m35-windows-language-aac-acceptance.md)、[1400 · W2](1400-m35-windows-native-abi-acceptance.md)。在 Windows/MSVC 按 1413 V-04 复跑四组及受影响增量，逐例核 66 个 MSVC、/STACK:268435456、32 个 Node 依赖、worker 空 stderr 与 HTTP 截止。W1 主测，W2 核工具、链接和 ABI 差异，保留首败与重放。
 
 ## 5. 详细设计
 
@@ -88,8 +88,8 @@ Spark AArch64 Linux、Rust、ace-a2x-rust、auto-generation-core、a2r-std、aut
 - [x] T-02 · work · 接 T-01，补 `crates/a2r-std/src/{fs,env}.rs` 或已选宿主适配的缺项，验证 V-02、03 的原语结果。AC-02、03。
 - [x] T-03 · work · 接 T-02，在 `web_lib.rs` 和必要的 `shared_generation.rs` 修正类型与引用并加入 V-01 正反例。AC-01、02。
 - [x] T-04 · work · 按 r2 复核 V-01～04 的本机证据，补运行与首败处置，交 1413-W。AC-02、03。
-- [ ] T-05 · review · 接 T-04，按 r2 独立复审并更新 docs/reviews/plan-1413.md。AC-04。
-- [ ] T-06 · merge · 接 T-05，冻结验证，落实两项规范、`docs/reports/plan-1413.md`、归档引用、守卫和材料清理。AC-05。
+- [x] T-05 · review · 接 T-04，按 r2 独立复审并更新 docs/reviews/plan-1413.md。AC-04。
+- [x] T-06 · merge · 接 T-05，冻结验证，落实两项规范、`docs/reports/plan-1413.md`、归档引用、守卫和材料清理。AC-05。
 
 ## 9. 复审记录
 
@@ -99,11 +99,11 @@ Spark AArch64 Linux、Rust、ace-a2x-rust、auto-generation-core、a2r-std、aut
 
 2026-12-20 · stage: review · r1 · outcome: needs_fix · 独立复审（`558545bdf`）发现 F-01：`fs::copy_recursive` 仅检查子项符号链接，顶层 symlink `src` 被跟随。
 
-2026-12-20 · stage: review · r2 · outcome: pass · `be4e28aa0` 修复 F-01（`symlink_metadata` 顶层拒绝 + 目录/文件顶层 symlink 单测，`a2r-std --lib -- plan1413` 3/3 pass, `0.00s`, build `1.73s`）。`SD-01`/`SD-02` 与 `docs/reviews/plan-1413.md` 已在 `17129f7e7dc2353a7689d7ccb01ecc750664f021` 快进合入 `master`。见 [plan-1413 报告](../reports/plan-1413.md)。
+2026-12-20 · stage: review · r2 · outcome: pass · `be4e28aa0` 修复 F-01（`symlink_metadata` 顶层拒绝 + 目录/文件顶层 symlink 单测，`a2r-std --lib -- plan1413` 3/3 pass, `0.00s`, build `1.73s`）。`SD-01`/`SD-02` 与 `docs/reviews/plan-1413.md` 已在 `17129f7e7dc2353a7689d7ccb01ecc750664f021` 快进合入 `master`。见 [plan-1413 报告](../../reports/plan-1413.md)。
 
 2026-12-20 · stage: handoff · Windows V-04 待办（按 §6 V-04 及 PLAN-1410 先例，**保留本计划在 `docs/plans/` 未归档**）：Spark `verify-r2`（`558545bdf`, `59.26s`）实测 `auto-host-runtime` 142/142、`auto-generation-core` 60/61（1 个 Windows `/STACK:268435456`）、`a2r-std` 118/119（1 个既有 `plan727_execute_queued_deadline_bounded`）、`ace-a2x` 564/663（27 `ace-a2x-ts` + 6 `tsready_976` [其中 32/33 报缺 `node`/`A2TS_NODE`，1 例 `tsready_02_worker_identity_daily_emit_and_run` 空 stderr] + 66/66 精确匹配 PLAN-1410 Windows/MSVC 清单）。批次回归核对：`1413` 非 10 的倍数，Spark 未移动批次指针。非阻塞备注见报告。
 
-**2026-12-20 · 排期核对**　[顺序 0 · Windows](../design/strategy/v06-m3-m35-execution.md#windows)。Spark 已合入，Windows 在当前组合重跑 V-04 四组，核 Node、空 stderr、超时和 MSVC 首败。结果回传后核 T-06。 重排后当前语言仓实现 37bf31b75、修复 a11764938、规范 cd0a5c614、交接 6e8e90f6f。历史证据保留原提交。UI-285 已通过编译与离窗探针，不能抵扣本案冻结组。 本次仅更新分工，未新增实测或签收。
+**2026-12-20 · 排期核对**　[顺序 0 · Windows](../../design/strategy/v06-m3-m35-execution.md#windows)。Spark 已合入，Windows 在当前组合重跑 V-04 四组，核 Node、空 stderr、超时和 MSVC 首败。结果回传后核 T-06。 重排后当前语言仓实现 37bf31b75、修复 a11764938、规范 cd0a5c614、交接 6e8e90f6f。历史证据保留原提交。UI-285 已通过编译与离窗探针，不能抵扣本案冻结组。 本次仅更新分工，未新增实测或签收。
 
 ### Windows V-04 回执（2026-12-20，保留供 W1/W2 与 r2 对照）
 
@@ -122,7 +122,7 @@ Spark AArch64 Linux、Rust、ace-a2x-rust、auto-generation-core、a2r-std、aut
 
 ### 2026-12-21 · stage: new · PLAN-1413 · revision: 2 · outcome: pass（仅分工修订） · next: work（T-04）
 
-用户确认两台主机、四种系统与架构组合。原计划 r1 文本 SHA-256 为 `3de1804684f5a4c43dbf543b39cda061f25aa80a2beea315b3b6a58b1b781744`。本次仅修订计划，未新增验证通过项。此前排期和等待条件保留作历史，当前按 §§4、6～8 及 [分平台交接表](../design/strategy/v06-m3-m35-execution.md#handoff) 执行。
+用户确认两台主机、四种系统与架构组合。原计划 r1 文本 SHA-256 为 `3de1804684f5a4c43dbf543b39cda061f25aa80a2beea315b3b6a58b1b781744`。本次仅修订计划，未新增验证通过项。此前排期和等待条件保留作历史，当前按 §§4、6～8 及 [分平台交接表](../../design/strategy/v06-m3-m35-execution.md#handoff) 执行。
 
 r1 已合入，原 T-04、05 已勾选，reviewed 5/6。验收边界变化，T-04、05 重新开放，executing 3/6。保留 r1 工作和证据，按实际差额补验并重新独立复审。T-06 取消等待 Windows 回传。
 
@@ -136,16 +136,22 @@ r1 已合入，原 T-04、05 已勾选，reviewed 5/6。验收边界变化，T-0
   - `ace-a2x-rust --lib web_lib::tests`：**11/11 PASS**（`0.11s`，build `31.88s`）
   - `a2r-std --lib -- plan1413`：**3/3 PASS**（`0.00s`，build `6.63s`）
 - **V-04 四组并集（启用 `A2TS_NODE=/usr/lib/chatgpt/resources/node` v24.24.0）**：
-  - **TS / `tsready` 通道：33/33 PASS（0 失败）**，含 `ace-a2x-worker::conformance$tsready_976::tsready_02_worker_identity_daily_emit_and_run` **PASS（`13.487s`）**，清除 r1 空 stderr 注记。
+  - **TS / `tsready` 通道：88/88 PASS（0 失败）**（`82` `ace-a2x-ts` + `6` `tsready_976`；r1 的 33 项失败全部清除），含 `ace-a2x-worker::conformance$tsready_976::tsready_02_worker_identity_daily_emit_and_run` **PASS（`13.487s`）**。
   - `auto-host-runtime`：**142/142 PASS**（`0.618s`）。
   - `auto-generation-core`：**60/61 PASS**（`1.308s`）；唯一失败 `plan910_tests::context_uses_managed_stack_flag_and_respects_user_override`（Windows `/STACK:268435456` 断言，已于 Windows `1413-W` 通过）。
   - `a2r-std`：**118/119 PASS**（`6.473s`）；唯一失败 `http::client::tests::plan727_execute_queued_deadline_bounded`（未改动 `client.rs` 既有项，单跑 `0.75s` 复现 `Err(Transport(...))` vs `Err(Timeout)`，已于 Windows `1413-W` 通过 `0.738s`）。
   - `ace-a2x`：**593/663 PASS**（`51.722s`，15 忽略），70 失败分属：
-    - `ace-a2x-worker`：**66 项**，精确匹配 PLAN-1410 Windows/MSVC 专属清单（已于 `1413-W` 66/66 通过）。
+    - `ace-a2x-worker`：**66 项** = **65 项** PLAN-1410 Windows/MSVC 专属清单 + **1 项** `conformance$scalar_semantics::depth_budget_named_rejection`（`1.248s`，未设 `RUST_MIN_STACK=67108864` 栈溢出）。
     - `ace-a2x-python`：**2 项**（`plan1348_arrays_a2py`）因未设 `A2PY_PYTHON` 默认查找 `python` 缺失；补 `A2PY_PYTHON=/usr/bin/python3` 单跑 **3/3 PASS（`0.10s`）**。
-    - `ace-a2x-rust`：**2 项**（均非本案引入，已在 Windows `ace-a2x-rust` 192/192 通过）：① `a2r_l1_stdlib_and_c_provider_1245$a2r_platform_rt_157_ops_compile_and_execute_via_rustc`（`0.735s`，硬编码 Windows 命名管道 `\\.\pipe\...` 与 `kernel32.dll`）；② `plan1115_t01_pilots$p11_depth_budget_named_rejection`（`1.263s`，500 层嵌套表达式在 Linux debug 栈下溢出；`RUST_MIN_STACK=16777216` 复跑仍于 `lower` 溢出，属既有未改动深度测试，Windows `/STACK:268435456` 环境通过）。
-- **真实生成工程消费证据（V-02/V-03）**：[Explorer-009 交付报告](../../../auto-explorer/docs/reports/plan-009.md)（`auto-explorer@b88dcdd`，ELF `d0bbd61b…`，14 项文件操作 + 真实下载服务 + RQ 窗通过）与 [Config-018 交付报告](../../../auto-os-config/docs/reports/plan-018.md)（`auto-os-config@d5523a6`，ELF `9ce3b1a0…`，5 模式 + V-04 PTY 通过）。
+    - `ace-a2x-rust`：**2 项**（均非本案引入，已在 Windows `ace-a2x-rust` 192/192 通过）：① `a2r_l1_stdlib_and_c_provider_1245$a2r_platform_rt_157_ops_compile_and_execute_via_rustc`（`0.735s`，PLAN-1410 #66，硬编码 Windows 命名管道 `\\.\pipe\...` 与 `kernel32.dll`）；② `plan1115_t01_pilots$p11_depth_budget_named_rejection`（`1.263s`，500 层嵌套表达式在 Linux debug 默认栈/`16 MiB` 下溢出；PLAN-1410 基线与 Windows 使用 `RUST_MIN_STACK=67108864`）。
+    - 核对 PLAN-1410 66 项 Windows/MSVC 清单（`2f4f6260920dfee0229d7fc7ecdad21ab1a6259875ac78374aa90ef3eaed7d22`）：**缺项 0**（65 `worker` + 1 `rust` = 66/66），多出 4 项均为环境参数（2 `A2PY_PYTHON` + 2 `depth_budget_named_rejection` 未设 `64 MiB` 栈）。
+- **真实生成工程消费证据（V-02/V-03）**：[Explorer-009 交付报告](../../../../auto-explorer/docs/reports/plan-009.md)（`auto-explorer@b88dcdd`，ELF `d0bbd61b…`，14 项文件操作 + 真实下载服务 + RQ 窗通过）与 [Config-018 交付报告](../../../../auto-os-config/docs/reports/plan-018.md)（`auto-os-config@d5523a6`，ELF `9ce3b1a0…`，5 模式 + V-04 PTY 通过）。
 - **`1413-W` 交接核对**：Windows V-04（1043/1043 PASS，`7b9b206316` / `25b79285a9`）及 W1（`1399`）/ W2（`1400`）已闭环归档，按 r2 分工本案独立推进 T-05/T-06。
+
+### 2026-12-21 · stage: review/merge · PLAN-1413 r2 · T-05/T-06 · outcome: **archived（6/6）**
+
+- 独立只读复审子代理（`28cdfa52-650b-498a-a405-1118aecb292e`）复核 `reviewed_commit: 35630ccebbb3f2fecf74ad94d0728c7610804ee6`，**`verdict: pass`**（零代码缺陷；F-02/F-03/F-04 低级文档记账更正已于本提交完成），详见 [docs/reviews/plan-1413.md](../../../reviews/plan-1413.md)。
+- `SD-01`（`ordinary-language-and-stdlib.md` L129–140）与 `SD-02`（`a2r-std/project.md` L145–161）已核实准确在位；交付报告已刷新至 [docs/reports/plan-1413.md](../../../reports/plan-1413.md)；本计划已归档至 `docs/plans/archive/1413-m35-spark-a2r-app-backend-stdlib.md` 并修正相对链接；`1413` 非 10 的倍数，批次指针未动。
 
 ## 10. 待澄清事项
 
