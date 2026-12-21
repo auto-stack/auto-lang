@@ -29,8 +29,23 @@ const SYNTAX_CST: &str = include_str!("../../../../aac/syntax/syntax_cst.at");
 const SYNTAX_FRONTEND: &str = include_str!("../../../../aac/syntax/syntax_frontend.at");
 const SYNTAX_PROGRAM: &str = include_str!("../../../../aac/syntax/syntax_program.at");
 const AACE_GENERATED_FRONTEND: &str = include_str!("../../aace_generated_frontend.at");
+const SEMANTIC_TREE: &str = include_str!("../../../../aac/semantics/semantic_tree.at");
+const GENERATED_FILES: [&str; 5] = [
+    "aace_frontend_rt.at",
+    "aace_gen_kinds.at",
+    "aace_gen_lexer.at",
+    "aace_gen_parser.at",
+    "aace_gen_ast.at",
+];
 const AACE_FRONTEND_RT_PIN: &str =
     include_str!("../../fixtures/aace-frontend/scalar/aace_frontend_rt.at");
+const AACE_GEN_KINDS_PIN: &str =
+    include_str!("../../fixtures/aace-frontend/scalar/aace_gen_kinds.at");
+const AACE_GEN_LEXER_PIN: &str =
+    include_str!("../../fixtures/aace-frontend/scalar/aace_gen_lexer.at");
+const AACE_GEN_PARSER_PIN: &str =
+    include_str!("../../fixtures/aace-frontend/scalar/aace_gen_parser.at");
+const AACE_GEN_AST_PIN: &str = include_str!("../../fixtures/aace-frontend/scalar/aace_gen_ast.at");
 
 fn run_on_big_stack<F: FnOnce() + Send + 'static>(f: F) {
     let handle = std::thread::Builder::new()
@@ -185,7 +200,9 @@ fn fstr_closure(main_src: &str) -> Vec<(String, String)> {
 
 #[test]
 fn v01_catalog_and_semantic_admission_contract() {
-    // Structural contract ensuring source_catalog.at has no legacy 60000 B
+    // Structural drift guard (paired with persisted Spark ARM64 native receipts
+    // in `plan-artifacts/plan-1424/native-checks/` for behavioral 59999..524289 B
+    // and bad-UTF-8 runs): ensures source_catalog.at has no legacy 60000 B
     // threshold or whole-file flat copy, and aligns with semantic_frontend.at.
     assert!(!SOURCE_CATALOG.contains("60000"));
     assert!(!SOURCE_CATALOG.contains("paged_read_range"));
@@ -474,8 +491,10 @@ fn main() Str {{
             assert_eq!(out, format!("RC={}", -(expected_pos as isize + 1)));
         }
 
-        // Negative control: swapping flag_generated (8) and format_text_flag (16)
-        // must be caught on both handwritten and generated contracts.
+        // Negative control 1: swapping flag_generated (8) and format_text_flag (16)
+        // in the real 5-module generated frontend must cause the real
+        // `aace_generated_frontend.at` (`app.semantic_tree::parse_semantic_source`)
+        // guard to refuse with `RC=-10 ROWS=0` before parsing.
         assert!(SYNTAX_CST.contains("pub fn flag_generated() int { return 8 }"));
         assert!(SYNTAX_FSTR.contains("pub fn format_text_flag() int { return 16 }"));
         let swapped_rt = AACE_FRONTEND_RT_PIN
@@ -488,21 +507,89 @@ fn main() Str {{
                 "pub fn format_text_flag() int { return 8 }",
             );
         assert_ne!(swapped_rt, AACE_FRONTEND_RT_PIN);
-        let swapped_driver = r#"use app.aace_frontend_rt.flag_generated
-use app.aace_frontend_rt.format_text_flag
-use app.aace_frontend_rt.rt_int_to_str
-fn main() Str {
-    if (flag_generated() == 8 && format_text_flag() == 16) { return "OK" }
-    return "SWAP_DETECTED " + rt_int_to_str(flag_generated()) + "," + rt_int_to_str(format_text_flag())
-}"#;
-        let swapped_files = vec![
-            ("paged.at".to_string(), PAGED_SOURCE.to_string()),
-            ("aace_frontend_rt.at".to_string(), swapped_rt),
-            ("main.at".to_string(), swapped_driver.to_string()),
+        let gen_sources = [
+            swapped_rt.as_str(),
+            AACE_GEN_KINDS_PIN,
+            AACE_GEN_LEXER_PIN,
+            AACE_GEN_PARSER_PIN,
+            AACE_GEN_AST_PIN,
         ];
-        let swap_out = run_av_auto("v03-swap-flags", &swapped_files).expect("swapped flag check");
-        assert_eq!(swap_out, "SWAP_DETECTED 16,8");
-        assert!(AACE_GENERATED_FRONTEND.contains("if (flag_generated() != 8) { return -10 }"));
-        assert!(AACE_GENERATED_FRONTEND.contains("if (format_text_flag() != 16) { return -10 }"));
+        let mut swapped_files = vec![("paged.at".to_string(), PAGED_SOURCE.to_string())];
+        for (name, src) in GENERATED_FILES.iter().zip(gen_sources.iter()) {
+            swapped_files.push(((*name).to_string(), (*src).to_string()));
+        }
+        swapped_files.push((
+            "semantic_frontend.at".to_string(),
+            AACE_GENERATED_FRONTEND.to_string(),
+        ));
+        swapped_files.push(("semantic_tree.at".to_string(), SEMANTIC_TREE.to_string()));
+        let contract_driver = r#"use app.aace_frontend_rt.rt_int_to_str
+use app.aace_frontend_rt.rt_str_to_paged_bytes
+use app.aace_frontend_rt.paged_to_host_checked
+use app.paged.paged_len
+use app.paged.paged_new
+use app.semantic_tree.parse_semantic_source
+
+fn main() Str {
+    var pg = List<int>.new()
+    var firsts = paged_new()
+    var nullable = paged_new()
+    var src256 = rt_str_to_paged_bytes("fn main() int { return 14 }")
+    var src_host = paged_new()
+    let _c = paged_to_host_checked(src256, src_host)
+    var rows = paged_new()
+    var diag = paged_new()
+    let rc = parse_semantic_source(pg, 0, src_host, 0, 0, rows, diag, firsts, nullable)
+    return "RC=" + rt_int_to_str(rc) + " ROWS=" + rt_int_to_str(paged_len(rows))
+}"#;
+        swapped_files.push(("main.at".to_string(), contract_driver.to_string()));
+        let swap_out = run_av_auto("v03-swap-flags-real-gen", &swapped_files)
+            .expect("swapped flags must be refused by real generated frontend adapter");
+        assert_eq!(swap_out, "RC=-10 ROWS=0");
+
+        // Negative control 2: swapping flag_generated (8) and format_text_flag (16)
+        // inside a copy of handwritten `syntax_cst.at`/`syntax_fstr.at` fed into
+        // real `project_format_text` must change the projected flag bits and fail
+        // comparison against the canonical oracle (`8 | 16` with `gen=8, fmt=16`).
+        let swapped_cst = SYNTAX_CST.replace(
+            "pub fn flag_generated() int { return 8 }",
+            "pub fn flag_generated() int { return 16 }",
+        );
+        let swapped_fstr = SYNTAX_FSTR.replace(
+            "pub fn format_text_flag() int { return 16 }",
+            "pub fn format_text_flag() int { return 8 }",
+        );
+        assert_ne!(swapped_cst, SYNTAX_CST);
+        assert_ne!(swapped_fstr, SYNTAX_FSTR);
+        let proj_driver = r#"use app.paged.paged_get
+use app.paged.paged_new
+use app.paged.paged_push
+use app.syntax_cst.flag_generated
+use app.syntax_fstr.format_text_flag
+use app.syntax_fstr.project_format_text
+use std.conv.from_int
+
+fn main() Str {
+    var decls = paged_new()
+    paged_push(decls, 0); paged_push(decls, 0); paged_push(decls, 0)
+    var nodes = paged_new()
+    paged_push(nodes, 0); paged_push(nodes, 0); paged_push(nodes, 1); paged_push(nodes, 0)
+    paged_push(nodes, 0); paged_push(nodes, 0); paged_push(nodes, 0); paged_push(nodes, 1)
+    var caps = paged_new()
+    paged_push(caps, 0); paged_push(caps, 2); paged_push(caps, 6)
+    project_format_text(nodes, decls, caps)
+    return "GEN=" + from_int(flag_generated()) + " FMT=" + from_int(format_text_flag()) + " NODE_FLAG=" + from_int(paged_get(nodes, 6))
+}"#;
+        let proj_files = vec![
+            ("paged.at".to_string(), PAGED_SOURCE.to_string()),
+            ("syntax_program.at".to_string(), SYNTAX_PROGRAM.to_string()),
+            ("syntax_cst.at".to_string(), swapped_cst),
+            ("syntax_fstr.at".to_string(), swapped_fstr),
+            ("main.at".to_string(), proj_driver.to_string()),
+        ];
+        let proj_out =
+            run_av_auto("v03-swap-flags-proj", &proj_files).expect("swapped project_format_text");
+        assert_eq!(proj_out, "GEN=16 FMT=8 NODE_FLAG=8");
+        assert_ne!(proj_out, "GEN=8 FMT=16 NODE_FLAG=16");
     });
 }
