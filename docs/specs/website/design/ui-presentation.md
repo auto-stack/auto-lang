@@ -46,4 +46,4 @@ PLAN-718 补充（交付契约，规则见 [learning-reading](design/learning-re
 - 已知预存项（非回归，测试内注记豁免）：`/playground` 的 hydration mismatch 告警（AutoPlayground 运行时态）；`/ui/a2ui/` 目录 URL 优先命中 VitePress 专题页（sirv extensions 行为，SPA 规范入口为 `/ui/a2ui/index.html`）。
 - mock 只证明网站反馈；示例内容真实性凭仓内源码/金样/a2r 产物另行验证（证据 hash 记录于计划/报告）。
 
-PLAN-758：产品现名 AutoJade，工程/专题标识 auto-jade；双语规范路径 /apps/auto-jade/ 与 /zh/apps/auto-jade/，旧 jadeedit 路由保留同语言兼容跳转。源码仓库实际地址尚未改名，GitHub jade-edit 地址继续可用。用户提供的六张深色第一方手册示例图按实际场景展示，SHOT-07 为主图，SHOT-08 为反链/双链/快速打开/建页确认/文件树画廊，SHOT-09 草稿恢复仍待拍；P4 标签文件名与实际画面不符不入库。图片保留原始字节、原图与键盘放大，来源/宽高/hash/准备态及未独立确认的深色工具链身份在 docs/reports/p758-autojade-capture-catalog.json。快开不替代全文搜索，准备图不代表最终 RC 已通过。
+PLAN-758：产品现名 AutoJade，工程/专题标识 auto-jade；双语规范路径 /apps/auto-jade/ 与 /zh/apps/auto-jade/，旧 jadeedit 路由保留同语言兼容跳转。源码仓库地址为 GitHub auto-jade（https://github.com/auto-stack/auto-jade）；原 jade-edit 地址由 GitHub 重定向。用户提供的六张深色第一方手册示例图按实际场景展示，SHOT-07 为主图，SHOT-08 为反链/双链/快速打开/建页确认/文件树画廊，SHOT-09 草稿恢复仍待拍；P4 标签文件名与实际画面不符不入库。图片保留原始字节、原图与键盘放大，来源/宽高/hash/准备态及未独立确认的深色工具链身份在 docs/reports/p758-autojade-capture-catalog.json。快开不替代全文搜索，准备图不代表最终 RC 已通过。
