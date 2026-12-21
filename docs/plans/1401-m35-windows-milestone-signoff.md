@@ -587,6 +587,50 @@ W2 在 `4ff17c14c0` 的产品内容上重跑并更正了 s4 摘要的笔误（14
 - **合计 274 键：206 通过、53 已批准不适用、0 失败、15 待验、0 受阻**。
 - **诚实保留 `status: executing`**：W1/W2/W3b 三线均已归档清零，**仅余 W3a（`UI-278`）15 项 `待验` 键待用户裁定**后即可进入 T-06～T-08 完成 W4 签收。
 
+#### T-04 增量 19 · 2026-12-21～22 W3a 15 项 `待验` 补跑 Windows 实测（14 通过、1 仍待验）
+
+用户裁定补跑 Windows 实测。材料区 `D:/autostack/plan-artifacts/plan-1401/auto-lang/r01/delta19/`，采用版本 auto-ui `9263a5d1fb`（锁 `44f468ee…`）、auto-os `d7ce72e4dc`（锁 `e2d0d897…`）、auto-notes `380ee2567b`、auto-explorer `851199c69`，真窗工具为独立 target 构建的 `auto-ui-tool.exe`（SHA-256 `38aa176243907fa9…`）。桌面解锁，会话 168 DPI。
+
+- **脚本与反控（`delta19/ingest19.py`，exit 0）**：基于 `delta18/actual.csv`（`8b57c2f5…`）逐键替换 15 项，其余 259 行原样保留。**8/8** 副本反控拒绝（重复键、缺键、换键、非法状态、通过无证据、未闭首败标通过、未跑全腿的键标通过、无 Windows 实测证据标通过）。`delta19/actual.csv` SHA-256 `7428124bfb87962a5d21e01ce4b21187dff55aa8328c46fc365ffee88271a241`，`ingest.json` 与 `evidence-sha256.json` 同目录。
+
+| 分线 | 通过 | 已批准不适用 | 失败 | 待验 | 受阻 | 说明 |
+|---|---:|---:|---:|---:|---:|---|
+| W1（[1399](archive/1399-m35-windows-language-aac-acceptance.md)） | **47** | 0 | 0 | 0 | 0 | `@3d0aafb620` 全部闭合；`1413-W` **通过** |
+| W2（[1400](archive/1400-m35-windows-native-abi-acceptance.md)） | **47** | **1** | 0 | 0 | 0 | `@3d0aafb620` 全部闭合；B10 已批准不适用 |
+| W3a（`UI-278`） | **56** | **2** | 0 | **1** | 0 | 本轮 14 项由 `待验` 转 `通过`；`Notes-009` 仍 `待验` |
+| W3b（[OS-102](../../../auto-os/docs/plans/archive/102-m35-aunix-wayland-acceptance.md)） | **70** | **50** | 0 | 0 | 0 | 已归档，本轮未动 |
+
+- **合计 274 键：220 通过、53 已批准不适用、0 失败、1 待验、0 受阻**。
+
+**逐项 Windows 实测摘要**（完整证据串见 `actual.csv`）：
+
+- **Aunix/旧包脚本与启动隔离（5 项，全通过）**。`plan276` 2/2、`plan251` 3/3、`linux_package` 1/1；auto-os `ace_host` 9/9；用真实 `ui-desktop.exe` 跑 `--launch-installed` 正反矩阵 **19/19**（发行状态三态、重复 `signature_status` 原始字节、桌面项 Engine/Exec 改动或重复、ELF 篡改/缺失/AARCH64/MZ、未知旗标均 rc 1 且未 spawn，正包 rc 0，Windows 上 spawn Aunix ELF 被 os error 193 拒）。OS-100 回退演练在隔离副本上做两遍且结果一致：上一版候选 `.auto/ace-candidate`（2026-12-10）→ 当前构建 → 回退，六次真桌面启动均出现 “AutoOS Desktop”、采样存活不挂、`WM_CLOSE` rc 0，末态哈希逐件等于旧候选，源目录与真实 `desktop-storage.json` 未动。
+- **旧包/预制入口（4 项，全通过）**。旧 plan-153 sysroot 经 `aunix_sdk.py verify` 得 rc 2 `[legacy_metadata]`，旧元数据未被升格；三脚本 `--help` rc 0 且旧参数保留；`test_aunix_sdk` 13/14、`test_build_aunix_a2r_package` 9/11、`test_aunix_batch` 6/7（红项见下）；`plan271` 3/4。
+- **rqhost 真窗（3 项，全通过）**。真 rqhost 守护 + 命名管道 + 真 Counter 窗：缺宿主 rc 1、5.3s、本地窗 0；`ArrowUp` 绑定分发 `Inc`；“切换明暗” CJK 字形正常、首帧 0.659s（Spark 修复前为 10.3s 卡顿）；双实例甲改主题与计数时乙不变，关甲后宿主存活、乙继续接收输入；强制杀宿主后乙 0.093s 内 `host lost → exit` rc 0 且无“末窗关闭”日志；同名第二代重开为新 PID、仅自身事件、无旧事件重放；A/B/A “加号再上键” 得 012/023/012。
+- **Explorer 与 Notes 真窗（2 项通过）**。真实 auto-explorer 两模式 `engine=package`（official 包由 UI 展开），`Tick` 分发成立，零 `checked widget result does not match its cell`；真实 Notes 的 AV 独立窗与 rq 窗均 rc 0，`inbox.db` 建于隔离目录且 `quick_check=ok`，真实 `%APPDATA%` 未变。
+
+**首红与归因（均保留）**
+
+- `plan271 v04_v06` 在 Windows 断言红：四次 `launch-dev` 均非零退出且零 spawn，但错架构一例的 stderr 是宿主门 `host must be linux/aarch64` 而非测试期望的 `EM_AARCH64`。按平台归因记通过，**交 auto-ui 把该断言按宿主条件化**。
+- 三组 Python 套件共 4 处建符号链接报 `WinError 1314`（本机无符号链接特权），环境归因，不充 PASS。`test_build_aunix_a2r_package::test_03` 在 Windows 走旧入口时抛 `FileNotFoundError` 而非 `ValueError`，仍是 fail-closed，记为发现。
+- `ace_host` 的 `p099_linux_pkg_matches_real_b03_counter_and_all_10_mutations` 因 `plan-artifacts/plan-251` 已不存在而**静默跳过**（显示 ok），真包十变异矩阵本轮未核。
+
+**过程失误与自纠（如实记录）**
+
+- 首批 `cargo test -p auto-ui-tools` 在主检出因 2 个他人启动的 `auto-ui-tool` 进程占用 exe 而 `failed to remove file`，零执行，不计；未终止他人进程，改在独立 target 重建。
+- rq 首轮经 AutoMan 启动器启动：工具在 Windows 上设计性拒绝 `--av-window`（“supported only on Linux AV sessions”）并移除 `AUTO_UI_AV_WINDOW=rq`，“缺宿主”一格实际开了本地独立窗，作废；改走桌面宿主派发用的 `auto-ui-tool --internal-vm-exec-ace`。合成鼠标消息只有在 rqhost 窗口为前台时才到达（按键不受影响），驱动据此修正。
+- Notes 合并后端首红两处，均为环境：auto-notes 主检出有 2026-11-06 的陈旧 `rust-workspace/` 成员（继承 `auto-lang-core` 而新工作区清单不再声明），已移走并重新生成；隔离 profile 使 `sccache` 无配置目录，且 cargo 把失败探测缓存在 `auto-lang/target/generated-consumers/f3f98a9e/.rustc_info.json` 反复重放，已删除该缓存并让驱动保留真实 `USERPROFILE`（Notes 自身不读它）。
+- 并行会话于 23:42:58 起在 auto-lang 主检出未提交修改 `crates/auto-text-core/src/rope.rs`（+600 行，stable 下 `windows_by_handle` 编不过），打断最后一步工具重链；此前已编出的测试与 23:39 的 `auto-ui-tool.exe` 不受影响，本案未触碰该改动。
+
+**仍待验（1 项）与交办**
+
+- `Notes-009 / Windows Notes 实窗与服务` 保持 `待验`：预期含“HTTP”与“输入边界”，本轮**未跑**独立 HTTP 服务进程腿（`notes-service` + `AUTO_HTTP_PORT`）、中文组合输入、写失败终态经 UI。已跑部分（双模式真窗、目录边界、拒写不回退与恢复）入证据串。
+- 交 auto-os：坏 B（篡改 `auto-ui-tool.exe`、清单未重打）经 `--ace-launch 002-counter --ace-evidence` 的实件拒绝**不可分辨**——有效 B 与旧候选 A 的对照同样 rc 1（`002-counter` 未入坞，`state: null`），该入口在隔离候选目录下的前提待责任仓说明。
+- 交 auto-notes / auto-ui：拒写时窗口为普通空状态、无可见失败提示（读路径）；两帧中侧栏 “No matching notes” 在左缘被裁切；旧生成成员与新工作区清单的依赖漂移。
+- 边界：旧 Windows 交叉全量出包（264 `probe`、265 zig 链接）本轮未重跑；全量批次需 Spark X1+X2 输入。
+
+- **诚实保留 `status: executing`**：274 键中仅 `Notes-009` 一项 `待验`；另请用户确认 `plan271` 一项按平台归因记通过的口径。之后进入 T-05～T-08。
+
 ## 10. 待澄清事项
 
 无上次基准或变基身份残缺时由该仓负责人提供实例、差异和重建链。范围变更须由对应负责人说明批准来源。无法确认时保持未签，不能让 Spark 重新打开所有历史计划。
