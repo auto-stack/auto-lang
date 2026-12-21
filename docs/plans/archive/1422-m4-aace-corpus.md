@@ -18,7 +18,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-[首批路线 L1](../../design/strategy/v06-m4-delivery-roadmap.md#spark-first) · [Parser-021](../../../../auto-parser/docs/plans/021-aace-frontend-integration-and-m4-m5-parity.md) · 同批 [1423](1423-m4-aace-frontend.md) · [1424](../1424-m4-aace-source-map.md) · [1425](../1425-m4-aace-domain-semantics.md) · [1426](../1426-m4-aace-incremental-parity.md)
+[首批路线 L1](../../design/strategy/v06-m4-delivery-roadmap.md#spark-first) · [Parser-021](../../../../auto-parser/docs/plans/021-aace-frontend-integration-and-m4-m5-parity.md) · 同批 [1423](1423-m4-aace-frontend.md) · [1424](1424-m4-aace-source-map.md) · [1425](../1425-m4-aace-domain-semantics.md) · [1426](../1426-m4-aace-incremental-parity.md)
 
 先交一份可重放的语料清单和一个能发现错误的比较入口。后续各案复用相同输入、身份和判据。
 

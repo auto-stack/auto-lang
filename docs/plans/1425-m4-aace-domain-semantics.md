@@ -18,7 +18,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-[首批路线 L4](../design/strategy/v06-m4-delivery-roadmap.md#spark-first) · [Parser-021](../../../auto-parser/docs/plans/021-aace-frontend-integration-and-m4-m5-parity.md) · 同批 [1422](archive/1422-m4-aace-corpus.md) · [1423](archive/1423-m4-aace-frontend.md) · [1424](1424-m4-aace-source-map.md) · [1426](1426-m4-aace-incremental-parity.md)
+[首批路线 L4](../design/strategy/v06-m4-delivery-roadmap.md#spark-first) · [Parser-021](../../../auto-parser/docs/plans/021-aace-frontend-integration-and-m4-m5-parity.md) · 同批 [1422](archive/1422-m4-aace-corpus.md) · [1423](archive/1423-m4-aace-frontend.md) · [1424](archive/1424-m4-aace-source-map.md) · [1426](1426-m4-aace-incremental-parity.md)
 
 相同普通表达式在模块和组件事件中使用同一套绑定、类型和借用规则。领域约束与普通错误各自可定位。
 

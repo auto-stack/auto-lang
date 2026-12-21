@@ -18,7 +18,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-[首批路线 L5](../design/strategy/v06-m4-delivery-roadmap.md#spark-first) · [Parser-021](../../../auto-parser/docs/plans/021-aace-frontend-integration-and-m4-m5-parity.md) · 同批 [1422](archive/1422-m4-aace-corpus.md) · [1423](archive/1423-m4-aace-frontend.md) · [1424](1424-m4-aace-source-map.md) · [1425](1425-m4-aace-domain-semantics.md)
+[首批路线 L5](../design/strategy/v06-m4-delivery-roadmap.md#spark-first) · [Parser-021](../../../auto-parser/docs/plans/021-aace-frontend-integration-and-m4-m5-parity.md) · 同批 [1422](archive/1422-m4-aace-corpus.md) · [1423](archive/1423-m4-aace-frontend.md) · [1424](archive/1424-m4-aace-source-map.md) · [1425](1425-m4-aace-domain-semantics.md)
 
 证明改动语法配置、源码或生成器后，热编辑和持久重开与干净构建一致，交出可复验的两仓组合。
 

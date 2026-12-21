@@ -18,7 +18,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-[首批路线 L2](../../design/strategy/v06-m4-delivery-roadmap.md#spark-first) · [Parser-021](../../../../auto-parser/docs/plans/021-aace-frontend-integration-and-m4-m5-parity.md) · 同批 [1422](1422-m4-aace-corpus.md) · [1424](../1424-m4-aace-source-map.md) · [1425](../1425-m4-aace-domain-semantics.md) · [1426](../1426-m4-aace-incremental-parity.md) · [报告](../../reports/plan-1423.md) · [复审](../../reviews/plan-1423.md)
+[首批路线 L2](../../design/strategy/v06-m4-delivery-roadmap.md#spark-first) · [Parser-021](../../../../auto-parser/docs/plans/021-aace-frontend-integration-and-m4-m5-parity.md) · 同批 [1422](1422-m4-aace-corpus.md) · [1424](1424-m4-aace-source-map.md) · [1425](../1425-m4-aace-domain-semantics.md) · [1426](../1426-m4-aace-incremental-parity.md) · [报告](../../reports/plan-1423.md) · [复审](../../reviews/plan-1423.md)
 
 让由 AutoParser 生成的五个模块在 AACE 的真实调用路径产生可验证的 Checked HIR。手写路径继续作对照。
 
