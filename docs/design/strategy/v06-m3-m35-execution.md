@@ -11,13 +11,13 @@
 **先读本文 §3、§4 和 §5 的[分平台交接表](#handoff)，再从 [1401 · W4](../../plans/1401-m35-windows-milestone-signoff.md) r4 收口剩余验收回执。** 具体输入、测试命令、反例和验收标准见各接收计划的 §5～8，已验范围与首败见 §9。UI-261 使用 §4～6。旧记录与修订冲突时使用最新修订。
 
 1. **同步和选版**　在 Win 主机按 §6 核九个独立仓的默认分支、上游与本地改动。对干净主检出逐仓执行 `git pull --rebase`，保留在途工作树。记录本机实际采用的完整 SHA、锁、工具与产物摘要。对照 AutoOS 的 `git ls-tree -r HEAD -- apps`，将独立产品版本和组合版本分列。
-2. **核清验证范围**　1401 §9 增量 14 已记录 12/12 外部阻断清零（`missing-deliverables.json` 为 `[]`），当前总账 94 通过 / 1 已批准不适用 / 0 失败 / 179 待验。W1（[1399](../../plans/archive/1399-m35-windows-language-aac-acceptance.md)）、W2（[1400](../../plans/archive/1400-m35-windows-native-abi-acceptance.md)）、W3a（[UI-278](../../../../auto-ui/docs/plans/archive/278-m35-windows-ui-desktop-acceptance.md)）已归档，待正式入账 W3a 59 键、W3b 120 键及 Aunix H4 回执。
-3. **分派与去重**　按来源、提交、目标、场景和检查名映射 §5。17 个移交键中，6 个 W 和 10 个 A 由 Win 端按阶段接收，S5b-K 留在 Spark。M3 安装项走 §4，独立 WinGet 业务见 [Man-008](../../../../auto-man/docs/plans/008-install-windows-winget.md)。
+2. **核清验证范围**　1401 §9 增量 14 已记录 12/12 外部阻断清零（`missing-deliverables.json` 为 `[]`），增量 15 已入账 W3a（`UI-278` 归档 59 键：42 通过 / 2 已批准不适用 / 15 待验），当前总账 **136 通过 / 3 已批准不适用 / 0 失败 / 135 待验**。独立外部项 `Man-008` 已归档（`7/7`，`auto-man@7178718`）。待 `OS-102` 交齐 W3b 120 键及 Aunix H4 回执，并裁定 15 项 W3a 待验。
+3. **分派与去重**　按来源、提交、目标、场景和检查名映射 §5。17 个移交键中，6 个 W 和 10 个 A 由 Win 端按阶段接收，S5b-K 留在 Spark。M3 安装项走 §4，独立 WinGet 业务 [Man-008](../../../../auto-man/docs/plans/archived/008-install-windows-winget.md) 已归档（7/7）。
 4. **当前可执行项**　Win 端继续 [OS-102 · W3b](../../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md)（已达 30/120 键通过、B08-A r2 通过）与 [UI-261 · M3 B06](../../../../auto-ui/docs/plans/261-m3-desktop-input-and-file-services.md)（live Wayland 自动化 4/4+4/4 通过，待解锁 COSMIC 物理交互），随后推进 M3 安装态 OS-106 → OS-107 → OS-108 →（1418 ∥ OS-109）→ 1419，以及 M3.5 终签 1420。
 
 | 当前接收方 | 先做哪步 | 本轮重点 |
 |---|---|---|
-| [1401 · W4](../../plans/1401-m35-windows-milestone-signoff.md) r4 | T-04～06 | 12/12 外部阻断已清零；入账 W3a（UI-278 已归档）、W3b（OS-102）与 H4 回执后签 W4，交 1420 |
+| [1401 · W4](../../plans/1401-m35-windows-milestone-signoff.md) r4 | T-04～06 | 12/12 外部阻断已清零；增量 15 已入账 W3a（136 通过 / 3 不适用 / 0 失败 / 135 待验）；待 W3b（OS-102）与 H4 回执后签 W4，交 1420 |
 | [OS-102 · W3b](../../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md) r3 | T-02、T-05/06/07 | B08-A r2 已通、V-09 1040/1041/1398/1403/1405 已通；收尾 B09-A（`libmpv` 已装）、H4 终签与 90 项待验键 |
 | [UI-261 · M3 B06](../../../../auto-ui/docs/plans/261-m3-desktop-input-and-file-services.md) r3 | T-05 | live Wayland 自动化 4/4+4/4 已通；待解锁 COSMIC 控制台实测 IME、剪贴板、拖放、文件对话框与双档缩放指针命中 |
 
@@ -32,7 +32,7 @@
 | 支撑案 1413 | — | （1 已归档） | 0 | 0 | 0 | 0 | 0 |
 | **合计** | **95** | **84** | **11** | **1** | **10** | **4** | **7** |
 
-已归档：Spark 端 `PLAN-1413`、`Man-009`、`Man-007`、`Notes-010`、`Explorer-009`、`Launcher-005`、`Term-031`、`Config-018`（加此前 `1410`、`Term-030`、`UI-286`）；Win 端 `1399`（W1）、`1400`（W2）、`UI-278`（W3a，含 T-11）。独立 WinGet 计划 Man-008（执行中 2/7）单列在主线外；若纳入，共 12 份，Win 11 份。
+已归档：Spark 端 `PLAN-1413`、`Man-009`、`Man-007`、`Notes-010`、`Explorer-009`、`Launcher-005`、`Term-031`、`Config-018`（加此前 `1410`、`Term-030`、`UI-286`）；Win 端 `1399`（W1）、`1400`（W2）、`UI-278`（W3a，含 T-11），及独立外部项 [Man-008](../../../../auto-man/docs/plans/archived/008-install-windows-winget.md)（7/7，`auto-man@7178718`）。
 
 | 执行者 | 环境 | 责任 |
 |---|---|---|
@@ -68,7 +68,7 @@
 | — | [1399 · W1](../../plans/archive/1399-m35-windows-language-aac-acceptance.md) | **已归档 8/8** | `@3d0aafb620` 47/47 通过（含 `1413-W` 通过）。 |
 | — | [1400 · W2](../../plans/archive/1400-m35-windows-native-abi-acceptance.md) | **已归档 9/9** | `@3d0aafb620` 47 通过 / 1 已批准不适用 / 0 失败（`D-1400-08/09/10` 闭环）。 |
 | — | [UI-278 · W3a](../../../../auto-ui/docs/plans/archive/278-m35-windows-ui-desktop-acceptance.md) | **已归档 10/10 + T-11** | `@d613af87` 完成 T-08 豁免、`DEBT-022/023` 关闭及 T-11 桌面外壳修复（新登 `DEBT-024/025`）。 |
-| 1 | [1401 · W4](../../plans/1401-m35-windows-milestone-signoff.md) | 执行中 2/8 | 增量 14 **12/12 外部阻断清零**（94 通过 / 1 不适用 / 0 失败 / 179 待验）；收齐 W3a/W3b/H4 入账后签 W4。 |
+| 1 | [1401 · W4](../../plans/1401-m35-windows-milestone-signoff.md) | 执行中 2/8 | 增量 15 **12/12 外部阻断清零 + W3a 已入账**（136 通过 / 3 不适用 / 0 失败 / 135 待验）；待 W3b/H4 入账并裁定 15 项 W3a 待验后签 W4。 |
 | 5 | [1418 · J01](../../plans/1418-m3-language-candidate-acceptance.md) | 草案 0/8 | 接 OS-108、A09、B10。Windows 与 Aunix x86-64 核语言、标准库、三端和历史差异，和 J02 并行。 |
 | 6 | [1419 · J03](../../plans/1419-m3-joint-milestone-signoff.md) | 草案 0/7 | J01 与 J02 交齐同版结论后核批量回归与差额，签 M3。 |
 | 独立终签 | [1420 · S5d](../../plans/1420-m35-joint-milestone-signoff.md) | 草案 0/8 | 接 W4 与 S5b、S5c、D7、L1/L2。核四种环境的版本、拒绝、恢复与范围后签 M3.5。无需等待 J03。 |
@@ -102,7 +102,7 @@
 | 1413-W | [PLAN-1413 · 后端](../../plans/archive/1413-m35-spark-a2r-app-backend-stdlib.md) | [1399 · W1](../../plans/archive/1399-m35-windows-language-aac-acceptance.md)、[1400 · W2](../../plans/archive/1400-m35-windows-native-abi-acceptance.md) | **Windows 已闭环归档**（`1043/1043 PASS`，66/66 MSVC、82+6 TS/`tsready`、`plan727`）。 |
 | B07-W | [Man-009 · B07](../../../../auto-man/docs/plans/archived/009-m3-public-av-a2r-rq.md) | [UI-278 · W3a](../../../../auto-ui/docs/plans/archive/278-m35-windows-ui-desktop-acceptance.md) | P-03 的 Windows 公开参数、默认执行器、独立窗与 RQ、双实例和非法组合拒绝。 |
 | B07-A | [Man-009 · B07](../../../../auto-man/docs/plans/archived/009-m3-public-av-a2r-rq.md) | [OS-102 · W3b](../../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md)、[OS-106 · D04](../../../../auto-os/docs/plans/106-m3-first-integrated-image.md)、[OS-107 · C02](../../../../auto-os/docs/plans/107-m3-counter-installed-matrix.md) | P-02/P-03 的 x86-64 正路径、包、菜单与安装机双实例/断连重开。 |
-| D05-W | [Man-007 · D05](../../../../auto-man/docs/plans/archived/007-install-app-and-featurepack.md) | [Man-008 · WinGet](../../../../auto-man/docs/plans/008-install-windows-winget.md)、[UI-278 · W3a](../../../../auto-ui/docs/plans/archive/278-m35-windows-ui-desktop-acceptance.md) | `UI-278` 已验 `19/19 + 8/8`；WinGet 业务由 `Man-008` 续验。 |
+| D05-W | [Man-007 · D05](../../../../auto-man/docs/plans/archived/007-install-app-and-featurepack.md) | [Man-008 · WinGet](../../../../auto-man/docs/plans/archived/008-install-windows-winget.md)、[UI-278 · W3a](../../../../auto-ui/docs/plans/archive/278-m35-windows-ui-desktop-acceptance.md) | **已全部闭合**：`UI-278` 已验 `19/19 + 8/8`；`Man-008` 已归档（`7/7`，`auto-man@7178718`，47/47 + 真机 `jqlang.jq` 生命周期）。 |
 | D05-A | [Man-007 · D05](../../../../auto-man/docs/plans/archived/007-install-app-and-featurepack.md) | [OS-108 · D06](../../../../auto-os/docs/plans/108-m3-release-candidate-freeze.md)、[OS-109 · J02](../../../../auto-os/docs/plans/109-m3-installed-system-acceptance.md) | V-04/05/07/08 无源码/SDK COSMIC 普通账户安装、更新、卸载与旧代数据保护。 |
 | C03-A | [Notes-010 · C03](../../../../auto-notes/docs/plans/archived/010-m3-notes-installed-recovery.md) | [UI-261 · B06](../../../../auto-ui/docs/plans/261-m3-desktop-input-and-file-services.md)、[OS-106 · D04](../../../../auto-os/docs/plans/106-m3-first-integrated-image.md)、[OS-107 · C02](../../../../auto-os/docs/plans/107-m3-counter-installed-matrix.md)、[OS-109 · J02](../../../../auto-os/docs/plans/109-m3-installed-system-acceptance.md) | Notes 四格安装态与物理输入/文件服务验证；Spark 候选 `auto-notes@380ee25`（`src` `afcf38d5`）。 |
 | C04-A | [Explorer-009 · C04](../../../../auto-explorer/docs/plans/archive/009-m3-explorer-a2r-file-flows.md) | [OS-108 · D06](../../../../auto-os/docs/plans/108-m3-release-candidate-freeze.md)、[OS-109 · J02](../../../../auto-os/docs/plans/109-m3-installed-system-acceptance.md) | Explorer 菜单、文件关联、中文目录、205 项、冲突取消、权限/链接保护、下载与目录移交。 |
