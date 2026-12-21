@@ -492,6 +492,28 @@ W2 在 `4ff17c14c0` 的产品内容上重跑并更正了 s4 摘要的笔误（14
 - **`auto-os@2fc0c89`（`F04`）与 `auto-web@41f490c`（`F05`）锁闭环**：`auto-os` 主检出 `cargo tree --locked --offline --depth 0` rc 0（锁 SHA-256 `e2d0d8979d85d99002f5579f2d4ed2ddc0b80c0583298ca1a0313e9e1297c64c`）；`auto-web` 主检出 `cargo tree --locked --offline --depth 0` 与 `cargo check --locked --offline --workspace`（`46.84s`）均 rc 0（锁 SHA-256 `60ecc7e0852c1e8f0fd8ae4c85bee73bca800a6b72d52c441a53e968cd55bd75`）。
 - **台账与清理**：`delta12/missing-deliverables.json` 已移除 `LOCK-AUTO-OS`、`LOCK-AUTO-WEB`（新 SHA-256 `c790e9c8fe9702d0d30bbbf087ab7c715d0f4e4525767230dfcda5e4c3fd0032`），**仍剩 10 项外部阻断**：`REPO-DISTRO`、`BRANCH-OS-105`、`UNMERGED-EXPLORER-009`、`UNLANDED-LAUNCHER-005-UI`、`DRAFT-TERM-031`、`DRAFT-CONFIG-018`、`WIP-MAN-007`、`WIP-MAN-009`、`VM-LIBMPV`、`OPEN-OS102-APP-LINKS`。临时工作树组 `D:/autostack/.wt/fix-m35-blockers` 经 `wt-guard.ps1` 6/6 `clean` 后完整移除（4 条临时分支删除），`D:/autostack/plan-artifacts/fix-m35-blockers` 已按 2026-10-31 规则删除（日志摘要留存：`auto-term-verify.log` `c440499c…`、`auto-ui-verify.log` `c7f70b55…`、`auto-web-verify.log` `05cc9445…`、`auto-os-verify.log` `44451359…`）。本案仍诚实保持 `executing`，待外仓与独占桌面 / Aunix 现场交齐后推进 T-04～T-08。
 
+#### T-03 增量 13 · 2026-12-21 12 项外部阻断集中交付（11 项闭环、1 项推进至 3/6 并精确定位）
+
+按用户指示在本会话集中交付原 `delta12/missing-deliverables.json` 的 12 项外部阻断。**11/12 已全部闭环并合入/同步至 Windows 各仓主分支**，剩余 1 项（`DRAFT-CONFIG-018`）推进至 `3/6` 并定位到 `auto-ui` `rust-ui` 代码生成的真实阻断。收据位于 `D:/autostack/plan-artifacts/plan-1401/auto-lang/r01/delta13/`（`repos-snapshot.json` `02571738b19adfb6ab8c742d848f43359a6de1deb518fc4b025d6ed8483ac9f`、`closed-blockers.json` `c8803c0818cd7ce612e9e3c52a48510cd6f78fdaec5531f04549c76885034e0f`、`missing-deliverables.json` `91f5e8924ee84cdc9201a8ce650a530a2065009903716ef93b8ffa21d4f49d37`）。
+
+| # | 阻断项 | 状态 | 仓 / 目标与提交 | 核心验证摘要 |
+|---:|---|---|---|---|
+| 1 | `UNMERGED-EXPLORER-009` | **CLOSED** | `auto-explorer@b88dcdd1e4` | 自 Spark 快进同步归档 `PLAN-009`、`docs/reports/plan-009.md`、`docs/reviews/plan-009.md` |
+| 2 | `REPO-DISTRO` | **CLOSED** | `D:/autostack/auto-os-distro@1097f41c9e` | 自 `E:/AutoOS/src/auto-os-distro` 干净克隆，`flake.lock` `aef717f9cd42bf03…`，`origin` 指向官方仓库 |
+| 3 | `LOCK-AUTO-WEB` | **CLOSED** | `auto-web@41f490cdd0` | `Cargo.lock` `60ecc7e0…`（与我方验证 `78a6ef6` 逐字节一致）；`--locked --offline` lib 单测 **170/170 PASS**（1 忽略，0 失败） |
+| 4 | `UNLANDED-LAUNCHER-005-UI` | **CLOSED** | `auto-ui@3d8df5e4eb` | 将 Spark `a66a245c` 干净变基至含 `B09-W`（`46ff3192e`）的 `master` 并合入；锁 `99394a0a…`；`ace_app_storage` 2/2、`surface_io` 1/1、`widget_host` 5/5 PASS |
+| 5 | `LOCK-AUTO-OS` | **CLOSED** | `auto-os@2fc0c89`（现 `41d04da`） | 配 `auto-ui@3d8df5e4eb`、`auto-lang@3d0aafb620`、`auto-web@41f490cdd0`：`cargo tree --locked --offline` exit 0；`os-desktop` 41/42（唯一红项为裸工作树缺 `apps/auto-todo/pac.at`） |
+| 6 | `BRANCH-OS-105` | **CLOSED** | `auto-os@03818e3` | 合并 `origin/codex/os-105` 进 `main`；`test_m35_spark_ledger.py` **7/7 OK** |
+| 7 | `OPEN-OS102-APP-LINKS` | **CLOSED** | `auto-os@256884da81` | `apps/auto-get` 改 HTTPS；新增 `apps.pins.json`（25 现役 + 退役 `auto-kanban`），保留历史 `v0.6-app-import.json`；`verify-app-links.py --metadata-only` exit 0（`result: pass`），`test_app_links.py` **12/12 OK**，`DEBTS.md` 已闭 |
+| 8 | `VM-LIBMPV` | **CLOSED** | Aunix VM `visus@192.168.29.131` | 安装 `nixpkgs#mpv-unwrapped`（`mpv v0.41.0`、`libmpv.so.2.5.0` SHA-256 `6566e17e…`）；`ctypes` `mpv_client_api_version: 0x20005`（`delta13/vm-libmpv.log`） |
+| 9 | `WIP-MAN-009` | **CLOSED** | `auto-man@cfacb38d10` | Spark 归档 `6/6` 并同步 Windows；`p009` **4/4（9.63s）**、`Xvfb :19` 双实例 `av-rq`（A `0→1→2`、B `0→1`、`HostLost rc=0`、零 socket 残留）、R-06（`a222328`）复核通过，F-04（20.039s）定性既有基线 |
+| 10 | `DRAFT-TERM-031` | **CLOSED** | `auto-term@f35d43b108` | 合并 Spark 归档 `6d964c2` 与 Windows `B08-W` 修复 `053feba`；`--cwd > AUTOTERM_CWD > profile`（`cwd_precedence` 1/1）、`linux_pty` 7/7、`pty_lifecycle` 1/1、`linux_engine.py` 6/6、`verify_term_031.py` V-01～04 全过（中文空格目录、`stty 35 120`、`proof.txt` `2689367b…`、`INT_RC=130`、`exit 37`、零孤儿、`av-rq` 重开 2/2） |
+| 11 | `WIP-MAN-007` | **CLOSED** | `auto-man@b55f782d8e` | Spark 归档 `9/9` 并同步 Windows；新增可选 `crates/auto-man-install-ui`（含 `auto-install-ui-host`）、`apps/install-ui/`、`installfp` 0.1.0、Nix/`.desktop`、`SD-01`（`SD-02` 无需变更）；`Cargo.lock` 仅增本地包、`auto-man-install` 零 UI 依赖；**42/42 PASS**（`V-01..08` 8/8 在 0.34s 内完成）；`Xvfb :22` AV 冒烟 **`frames_rendered: 19, errors: []`** |
+| 12 | `DRAFT-CONFIG-018` | **OPEN（3/6）** | `auto-os-config@58340ce59d` | `backend-only`（9 模块/HTTP 400×4/只读拒绝/并发合并/损坏恢复/备份失败分离）、`av-independent`（`frames: 22, errors: []`）、`av-rq`（`adopted: true, rev 694`）、`V-04` PTY/缺库/断服均通过；原始 `collection_browser.at` 现已可发射 A2R（`source_sha256 0e820ec4…`，14 端点），**真实阻断转为生成的 `autonix-os-config/src/main.rs` 含 333 项 `rustc` 错误**（`PLAN-027` 拒收 `disabled`/`text`/`value`/`checked`、`E0425 List`、`E0061` 参数数量不匹配），交 `auto-ui` `rust-ui` 发射器线处理 |
+
+- **守卫与清理**：所有本轮临时工作树（Windows `fix-web-lock`、`land-launcher-005-ui`、`os-w4-blockers`；Spark `man-009-close`、`term-031`、`config-018`、`man-007`）均经 `wt-guard.ps1` 或 `find -type l` 核验零链接后完整移除，对应临时分支与 Spark 计划材料目录已清理。
+- **诚实保留 `status: executing`**：`delta13/missing-deliverables.json` 仅余 1 项 **`CONFIG-018-A2R-CODEGEN`**；同时 W3a（`UI-278` 59 键）与 W3b（`OS-102` 120 键 + Aunix H4）终态回执尚未收齐，按 §5.3/§5.4 未闭项不得冒签。
+
 ## 10. 待澄清事项
 
 无上次基准或变基身份残缺时由该仓负责人提供实例、差异和重建链。范围变更须由对应负责人说明批准来源。无法确认时保持未签，不能让 Spark 重新打开所有历史计划。
