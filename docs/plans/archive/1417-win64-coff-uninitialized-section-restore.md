@@ -22,7 +22,7 @@ total_steps: 6
 
 ## 1. 目标
 
-让实际 Windows AMD64 可重定位 COFF 的纯未初始化节能从 A09 恢复，保留所有真实文件窗口及重定位、符号、字符串表的结构检查。交回 [W2](../1400-m35-windows-native-abi-acceptance.md) 和 [W4](../1401-m35-windows-milestone-signoff.md)。
+让实际 Windows AMD64 可重定位 COFF 的纯未初始化节能从 A09 恢复，保留所有真实文件窗口及重定位、符号、字符串表的结构检查。交回 [W2](../1400-m35-windows-native-abi-acceptance.md) 和 [W4](archive/1401-m35-windows-milestone-signoff.md)。
 
 ## 2. 架构方案
 

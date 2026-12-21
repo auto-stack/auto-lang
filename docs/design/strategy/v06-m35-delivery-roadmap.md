@@ -242,13 +242,13 @@ M3.5-W 复用 W1、W2、W3a，M3.5-A 由 W3b 负责。各端验收均从同一�
 | <a id="w2"></a>[W2 · Lang-1400](../../plans/archive/1400-m35-windows-native-abi-acceptance.md) | 1385、1390/91、1398、Spark 1403～1406 和 Windows 1402、1414～1417。按实际采用版本复查 ABI、原生 AAC 和 COFF 恢复 | Win64 ABI、PE/COFF、DLL、缓存、恢复及错目标拒绝。Windows 只验本机，Aunix 结果另列 |
 | <a id="w3"></a><a id="w3a"></a>[W3a · UI-278](../../../../auto-ui/docs/plans/archive/278-m35-windows-ui-desktop-acceptance.md) | UI-275、UI-277、OS-100/101 及已归档的共享 UI/工具触面，后续补 S2e、S5b | Windows 组件、输入、窗口、桌面、应用清单、安装与回退。Linux 专项说明不适用依据，缺 Windows 覆盖要具名 |
 | <a id="w3b"></a>[W3b · OS-102](../../../../auto-os/docs/plans/archive/102-m35-aunix-wayland-acceptance.md) | 集中接 1390/91 旧 ELF 与 1404 静态运行库、1398、1403、1405 SysV、1397 语言实测、UI-275/277、OS-100 H3、OS-101 及后续交付 | x64 收件、命令与 ABI 分列。真实 COSMIC 核事件、菜单、服务、升级与恢复。H4 交 D04 和 W4 |
-| <a id="w4"></a>[W4 · Lang-1401](../../plans/1401-m35-windows-milestone-signoff.md) | 对主线变更、在途、归档、未登记旧案和跨仓输入独立清点，给 W1～W3 分配唯一责任 | 核每个检查的冻结身份、实际终态、复用依据、变更影响和回退。分别签 Windows 与来宾 x64 命令、ABI、GUI，交 S5d 联合签收 |
+| <a id="w4"></a>[W4 · Lang-1401](../../plans/archive/1401-m35-windows-milestone-signoff.md) | 对主线变更、在途、归档、未登记旧案和跨仓输入独立清点，给 W1～W3 分配唯一责任 | 核每个检查的冻结身份、实际终态、复用依据、变更影响和回退。分别签 Windows 与来宾 x64 命令、ABI、GUI，交 S5d 联合签收 |
 
 **四类处理。** 普通待验随 Git 交接。共享格式、ABI、安装与数据风险优先早验。Windows 生产任务和双端交付照原计划。已证实影响来源案承诺的回归先修复。普通待验不会阻塞 Spark 归档，缺项、未解决失败和未获证据的必验项会阻塞 W4。已归档案在 W 计划补证或关联修复，不重开。
 
 **当前交接**　1394 的合入提交 `6f30838737` 对应 `1394-r02`，旧 r01 仅供调查。1395 以 Spark 归档为准。1396 只证明指定语法组实跑，W1 仍核原请求身份及用例差额。1397 双端制备已核验。OS-100 已交 H1～H3，OS-102 已交 H4。
 
-**[Windows 修复案编号对照](../../plans/1401-m35-windows-milestone-signoff.md)**　Spark 的 1403～1406 仍对应 S4b、S3d、S4c、D4。Windows 原 1403～1406 依次改为 [1414 CT 分页同步](../../plans/archive/1414-aac-ct-driver-paged-sync.md)、[1415 AAC 语法和准入](../../plans/archive/1415-aac-windows-grammar-and-contract-parity.md)、[1416 基线身份](../../plans/archive/1416-aac-baseline-identity-reconciliation.md)、[1417 Win64 COFF 恢复](../../plans/archive/1417-win64-coff-uninitialized-section-restore.md)。历史提交、工作树路径和原始检查键按原号、完整文件名与提交核对。
+**[Windows 修复案编号对照](../../plans/archive/1401-m35-windows-milestone-signoff.md)**　Spark 的 1403～1406 仍对应 S4b、S3d、S4c、D4。Windows 原 1403～1406 依次改为 [1414 CT 分页同步](../../plans/archive/1414-aac-ct-driver-paged-sync.md)、[1415 AAC 语法和准入](../../plans/archive/1415-aac-windows-grammar-and-contract-parity.md)、[1416 基线身份](../../plans/archive/1416-aac-baseline-identity-reconciliation.md)、[1417 Win64 COFF 恢复](../../plans/archive/1417-win64-coff-uninitialized-section-restore.md)。历史提交、工作树路径和原始检查键按原号、完整文件名与提交核对。
 
 **两端交接**　[PLAN-1410 · Web 列表](../../plans/archive/1410-web-lib-list-terminal.md) 已收 Windows 同版 718/718 和 66/66 并完成归档（报告见 [plan-1410.md](../../reports/plan-1410.md)），Windows 本机清理与十号批次由 Windows 承接。[PLAN-1413 · 后端](../../plans/archive/1413-m35-spark-a2r-app-backend-stdlib.md) 已归档 6/6，1413-W 由 1399、1400 接收。UI-283～285 已归档。
 

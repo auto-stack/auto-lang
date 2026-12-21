@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1401
-status: executing
+status: archived
 feature_name: M3.5 W4 · Windows 与 Aunix x64候选对账、差额复验和里程碑签收
 author: [Codex]
 created_at: 2026-12-19
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case, auto-abi, auto-av, auto-ac]
-current_step: 2
+current_step: 8
 total_steps: 8
 ---
 
@@ -141,7 +141,7 @@ T-03 先分发候选和各线责任，保留原 271 键分派快照和后续 274
 - [x]] T-05 · work · 接 T-04，逐个交办首败和未闭项，复核修复、旧正例及下游差额。无真实失败时仅用标明的反控证明程序有效。V-05，AC-03。
 - [x]] T-06 · work · 接 T-05 和 W1、W2、W3a、W3b 正式结果及 OS-102 的 V-09、现场 H4。核最终候选、排除、回退、计数和 S5d 交接，形成待审结论。V-06，AC-04。
 - [x]] T-07 · review · 接所有 work 项。独立复核 AC-01～04、V-01～06，抽查一次真实原始结果和一项变异拒绝，核来源、遗漏、警告及规范影响。记录提交和结论。AC-05。
-- [ ] T-08 · merge · 接独立复审通过。核冻结后差额并重跑受影响项，写 §9、更新路线和归档链接，登记接收范围。按本仓守卫核本案材料与工作树清理，未闭项不得冒签。AC-06。
+- [x] T-08 · merge · 接独立复审通过。核冻结后差额并重跑受影响项，写 §9、更新路线和归档链接，登记接收范围。按本仓守卫核本案材料与工作树清理，未闭项不得冒签。AC-06。
 
 ## 9. 复审记录
 
@@ -676,6 +676,27 @@ W2 在 `4ff17c14c0` 的产品内容上重跑并更正了 s4 摘要的笔误（14
 - `validate()` 对「通过→失败」变异本身不设防，由同脚本的总量断言拒绝且不落盘；下次修订清单脚本时把状态不变量下沉进 `validate()`。
 - 另一条信息项：120 行 W3b 与 35 行 W3a 的 `lock_sha256` 为空，系沿用 delta18 之前的旧状态，非本轮引入。
 - 复审时 auto-lang 主检出的 `rope.rs` 未提交改动已不在工作区，`crates` 干净。
+
+#### T-08 · 2026-12-22 裁定入账、冻结后差额与收尾（W4 签收）
+
+**裁定（用户，2026-12-22）**
+
+- `plan271` Windows-native 键：`launch-dev` 只是 `spark-arm64-dev` A2R 包的启动命令（plan271 原文强校验 `linux/aarch64` 宿主、只在 Spark 原生实施），Windows 上无需支持，拒宿主是预期行为——**平台归因记通过，直接收口**。
+- `Notes-009` 输入法组合腿：用户本人在真实 Notes 窗口用本机输入法完成拼音组合并确认通过——**记通过**（用户口头确认，无脚本截图；窗口由本计划分组自建工具 `8e4bfd0625aa…` 拉起，语言源与 web 源同取 `lang-1401` 分组，私有数据目录隔离）。
+
+**入账（`r01/delta21/ingest21.py`，exit 0）**：基于 `delta20/actual.csv`（`3a202b75…`）只改两行，其余 272 行原样保留；**5/5** 副本反控拒绝（重复键、缺键、非法状态、空证据通过、带未闭首败通过）。**终账 274 键：221 通过、53 已批准不适用、0 失败、0 待验、0 受阻**；分线 W1 47/0、W2 47/1、W3a 57/2、W3b 70/50。终账 `actual.csv` SHA-256 `80a0bddd1d5db8927fa31524d7ec7a31238daa2ab21c5cc3b6c337b9e47ee084`。
+
+**冻结后差额（T-03 登记之后）**
+
+- 责任仓产品代码：无影响本案记录的增量。auto-os 主线与 auto-lang 簿记推进均为文档；`auto-ui` 仍为 `9263a5d1fb`。
+- 真窗工具身份核对：冻结哈希 `38aa1762…` 指向 `r01/delta19/ui-target/debug/auto-ui-tool.exe`（12-21 23:39 自主检出源码的独立 target 构建，二进制内不含其他分组路径），文件仍在且哈希一致，delta19/20 的实测脚本用的正是它——**已入账证据不受影响**。
+- 本轮操作失误（如实记录）：为用户手工验证拉起 Notes 时，误用了主检出共享的 `D:/autostack/auto-ui/target/debug/auto-ui-tool.exe`（今日 00:33 由其他会话自 `.wt/edit-034` 源码重编，现哈希 `6da0588b…`）。该工具的 `auto-web` 来源跟随**工具二进制所在的分组**而非语言源，与向上查找落在主检出的 `auto-lang` 各带一份 `auto-web-contract`，合并后端 `links` 冲突，共 6 次启动失败。改在本计划分组自建（`lang-1401/auto-ui` @ `9263a5d1fb`，补 `auto-web` @ `41f490c`、`auto-down` @ `48cd962` 兄弟仓；`lang-1401/auto-lang` 的 `crates` 与 master 一致）并把语言源与 web 源同指该分组后启动成功。这 6 次失败不计产品失败，也不改已入账证据。
+
+**接收范围与登记**
+
+- W4（Windows 原生 + Aunix x64 候选对账）**签收**：候选 auto-lang `3d0aafb620`、auto-ui `9263a5d1fb`、auto-os `d7ce72e4dc`、auto-notes `380ee2567b`、auto-explorer `851199c69`；274 键无一 `待验/受阻/失败`。
+- 债务候选（已登记 `KNOWN-DEBT-AND-RISKS.md`）：Windows 无「打包 → 验包 → 从包启动」链路（仅开发态入口 `auto run` / `run-vm`）；Notes 标题框与搜索框逐字输入只留末字；auto-ui 工具的 web 源随二进制分组解析，跨分组共用 target 目录会静默串组；plan271 `v04_v06` 断言按宿主条件化。
+- 材料清理：`D:/autostack/plan-artifacts/plan-1401/`（仅 `auto-lang/` 子目录，约 26 GB，含 `ui-target` 可删除缓存）按「merge 即全删」整目录删除，无具名持有；工作树 `D:/autostack/.wt/lang-1401/{auto-lang,auto-ui,auto-web,auto-down}` 经 `wt-guard.ps1` 核 clean 后移除，分支 `plan-1401-dev` 相对 master 无独有提交。
 
 
 ## 10. 待澄清事项

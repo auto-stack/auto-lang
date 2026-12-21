@@ -22,7 +22,7 @@ total_steps: 5
 
 ## 1. 目标
 
-按 1044 既有合同恢复真实输入身份，复核六个首败和整组负控，回交 [1399](../1399-m35-windows-language-aac-acceptance.md) 与 [1401](../1401-m35-windows-milestone-signoff.md)。
+按 1044 既有合同恢复真实输入身份，复核六个首败和整组负控，回交 [1399](../1399-m35-windows-language-aac-acceptance.md) 与 [1401](archive/1401-m35-windows-milestone-signoff.md)。
 
 ## 2. 架构方案
 

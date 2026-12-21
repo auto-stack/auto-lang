@@ -1,3 +1,33 @@
+## D-1401-01 · Windows 没有「打包 → 验包 → 从包启动」链路（OPEN，2026-12-22，PLAN-1401 收尾登记）
+
+
+
+`emit-aunix-a2r-app` 只有 `aunix-x86_64` 与 `spark-arm64-dev` 两个包目标，`launch-dev` 仅启动后者（plan271 原文：强校验 `linux/aarch64` 宿主，Spark 原生实施）。Windows x64 目前只有开发态入口（`auto run -r av`、`auto-ui-tool run-vm`）。用户 2026-12-22 裁定：`launch-dev` 在 Windows 上无需支持，拒宿主为预期行为，[1401](archive/1401-m35-windows-milestone-signoff.md) 的 `plan271` Windows-native 键据此记通过；本条仅登记缺口，是否立计划由用户决定。owner 为 auto-ui 打包与启动器。
+
+
+
+## D-1401-02 · Notes 标题框与搜索框逐字输入只保留末字（OPEN，2026-12-22，PLAN-1401 收尾登记）
+
+
+
+合成逐字符输入（`WM_KEYDOWN VK_PACKET` + `WM_CHAR`）下，标题框与搜索框只保留最后一个字符（「中文笔记」→「记」），正文编辑器正常。用户以真实输入法手工验证组合输入通过（`Notes-009` 据此记通过），真实键盘下是否复现待责任仓判断。owner 为 auto-notes / auto-ui。
+
+
+
+## D-1401-03 · auto-ui 工具的 web 源随二进制所在分组解析，共用 target 目录会静默串组（OPEN，2026-12-22，PLAN-1401 收尾登记）
+
+
+
+`auto-ui-tool.exe` 把 `auto-web` 解析到**工具二进制编译时所在分组**的兄弟仓，而语言源按项目目录向上查找；两者不同组时各带一份 `auto-web-contract`，合并后端 cargo 报 `links` 冲突。显式 `AUTO_LANG_ROOT` / `AUTO_WEB_SOURCE_ROOT` 在真实启动路径上不改变这一结果。复现：以其他分组源码编出的工具（如 `.wt/edit-034`）启动主检出的 Notes，`rust-workspace/Cargo.toml` 的 `auto-web` 指向 `../../.wt/edit-034/auto-web`。关闭条件：web 源与语言源强制同组并在不一致时具名拒绝，或显式环境变量生效。owner 为 auto-ui-tools / auto-generation-core。
+
+
+
+## D-1401-04 · plan271 `v04_v06` 断言未按宿主条件化（OPEN，2026-12-22，PLAN-1401 T-05 交办）
+
+
+
+`plan271_spark_a2r_package` 的 `v04_v06` 在 Windows 上四例 `launch-dev` 均非零退出且零 spawn，但错架构一例先命中 `host must be linux/aarch64` 宿主门而非 `EM_AARCH64`，使断言红。按宿主条件化断言后关闭。owner 为 auto-ui。
+
 ## D-1407-01 · Spark 的文本视图与 Python 帧（CLOSED，2026-12-20，PLAN-1412）
 
 S3e 的 AV 实跑中，1093 Rust 文本视图三键、Python 帧 67 键在 foreign.manifest 被拒，C 两键在生成 manual 时被拒。当前 ARM64 合同只接已核资源签名，不能改标 SysV 绕过。A2R 的三条 1093 Rust 声明在 load_prepared_foreign 只识别 x86 GNU 和 Win64 F0，ARM 描述落入 Win64 目标不匹配。用 scripts/spark_parity.py language 追加 --case av.parity.1093.rust-length-not-strlen --case av.parity.1093.explicit-c-library --case py.float-args.1129.torch-lr-computed 复现。owner 为 ABI、AV 与 A2R。待审定借用视图和帧签名、验证目标准入、真实调用及寿命，再以完整 72 个 AV 与 3 个 A2R 原始业务或诊断预期复核。旧 x86 已验结果不受此 ARM 缺口影响。

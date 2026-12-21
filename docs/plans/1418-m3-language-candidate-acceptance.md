@@ -43,7 +43,7 @@ Git、PowerShell 7、Python 3、Cargo 固定组、`auto-case`、Windows x64 MSVC
 | [1378 B10](../reports/plan-1378.md) | `12b0d32d61` 的 x86-64 控制台有同源对照，桌面直接 AC 只定位到阻断点。旧版豁免仅按原记录适用。 |
 | [1338 安全验收](archive/1338-ace-memory-safety-acceptance.md)与[五仓修复复验](../reviews/m3-quality-2026-12-19.md) | 1338 的 P0/P1 范围另接 1360、1361 的 A2R 交付。五仓复验只覆盖 F1～F8。M3.5 及后续变更按 D06 是否采用逐项判断。 |
 
-上述 1375/1376、1378 旧候选可在本机解析，但均非勘查基面的祖先。[1401 的历史核对](1401-m35-windows-milestone-signoff.md)已记录同题提交的非文档差异。任务标题、相同退出值或计划已归档均不足以复用结果。
+上述 1375/1376、1378 旧候选可在本机解析，但均非勘查基面的祖先。[1401 的历史核对](archive/1401-m35-windows-milestone-signoff.md)已记录同题提交的非文档差异。任务标题、相同退出值或计划已归档均不足以复用结果。
 
 ## 5. 详细设计
 
