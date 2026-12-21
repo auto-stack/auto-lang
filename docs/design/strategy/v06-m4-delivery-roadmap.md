@@ -25,7 +25,7 @@
 | 计划与主题 | 前置与写入范围 | 独立验收与交接 |
 |---|---|---|
 | **P · 生成器和方言配置** | Parser-020 → Parser-021 T-01～03。只写 auto-parser 的生成器、Schema 和测试。语言仓作为固定输入 | 在 Spark 重生成五文件，核确定性、篡改拒绝、模块导入和真实 AV。改角色映射验证可观察变化，覆盖 `cfg-` 与无特定前缀的角色。交契约、版本、样本和生成摘要 |
-| [1422](../../plans/1422-m4-aace-corpus.md) **L1 · 语料和对照入口** `m4-aace-corpus` | 与 P 并行。只写语言仓测试夹具、适配与固定组登记，复用原 Case ID，不改公共预期 | 冻结普通调用、泛型、借用、插值、领域与增量正反例。分别标识手写、生成和参考入口。错一处范围、删一条记录或调换前端身份须检测出差异。输出可重放清单 |
+| [1422](../../plans/archive/1422-m4-aace-corpus.md) **L1 · 语料和对照入口** `m4-aace-corpus`（**`aace-dev` 已合入 `d82213dfd`**） | 与 P 并行。只写语言仓测试夹具、适配与固定组登记，复用原 Case ID，不改公共预期 | 已交可重放清单（47/821/3104/69，`manifest_sha256: 236d132b…0f0f`）、7 类配对、fail-closed 比较器与 SD-01（[报告](../../reports/plan-1422.md) · [复审](../../reviews/plan-1422.md)）；生成版仍标 `unverified` 交 1423/Parser-021，仅研发线生效 |
 | [1423](../../plans/1423-m4-aace-frontend.md) **L2 · 语法模块与存储适配** `m4-aace-frontend` | P 的接口冻结及 L1 首批样本。写语言仓模块装配、前端适配与 `semantic_tree.at`。生成代码只按版本导入 | 五文件按真实模块编译。显式选路，同一普通函数从源码到 Checked HIR。逐项核参数、Token、字段、标志、分页和错误码。断开生成入口须失败，禁止静默回退 |
 | [1424](../../plans/1424-m4-aace-source-map.md) **L3 · 源码位置与大文件** `m4-aace-source-map` | L1 后可先写专用反例。接 L2 后改 `aac/source/` 的目录与位置处理。格式串生成逻辑交 P | 逐列对照 AST 的 source、origin、expected、decl 和字节范围。测 255/256、32767/32768 跨页，60,000 B 两侧、200～500 KiB、512 KiB 及超限，区分资源拒绝与非法 UTF-8。核插值、中文、表情、CRLF 和错误恢复 |
 | [1425](../../plans/1425-m4-aace-domain-semantics.md) **L4 · 普通语义与领域边界** `m4-aace-domain-semantics` | L2 后与 L3 并行，写绑定、类型与领域消费测试，来源修复交 L3 | 用普通调用与 [Add(int) 事件](../../../crates/core/tests/cases/plan981_event_b.rs) 验证。整数 7 可派发，布尔参数在共享检查报 `source.type-mismatch` 并定位原实参，参数数量错误在领域层拒绝，均无副作用。补借用逃逸、别名、约束、Config 和 UI 同源对照 |
