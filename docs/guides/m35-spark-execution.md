@@ -538,7 +538,7 @@ print(hashlib.sha256(payload).hexdigest())
 
 ## 9. Spark 来源计划与里程碑双端交接
 
-**2026-12-21 分工**　见[分平台交接表](../design/strategy/v06-m3-m35-execution.md#handoff)。Spark 负责 Linux/ARM64 与 KVM/QEMU 的 Aunix/ARM64，Win 负责 Windows/x86-64 与 Aunix/x86-64。普通产品在 Spark 本机测完业务、负控和回收，向 OS-105 交同版输入。OS-105 在 Spark 集中核 ARM64 来宾适用项。x86-64 由 Win 侧集中验收。记录主机、实际系统、架构、加速与渲染方式。主机编译、嵌套桌面和来宾实跑分别取证。
+**2026-12-21 分工**　见[分平台交接表](../design/strategy/v06-m3-m35-execution.md#handoff)。Spark 负责 Linux/ARM64 与 KVM/QEMU 的 Aunix/ARM64，Win 负责 Windows/x86-64 与 Aunix/x86-64。普通产品在 Spark 本机测完业务、负控和回收，向 OS-105 交同版输入。OS-105 已归档（6/6；已验 48 / 失败 6 / 阻塞 1 / 未验 91），6 失败 + 1 阻塞与 10 款子集/`skipped` 具名回交责任仓；x86-64 由 Win 侧集中验收。记录主机、实际系统、架构、加速与渲染方式。主机编译、嵌套桌面和来宾实跑分别取证。
 
 **不需要从 Spark SSH 到 Windows。** 入口是各仓原计划 §9 随正常 Git 交付的文字记录。旧版计划没有 §9 时写在原有复审记录中，例如 Parser-015 的 §6。兼容旧“Windows 集中验收交接”和新“里程碑双端交接”标题，注明所在章节。Windows 侧读取本期已采用版本，独立选择和执行测试。Spark 不在 Windows 创建文件，不必等待在线接收人，也不依赖 C 通道、D6 自动化或临时目录。C 只用于指定 Aunix。
 

@@ -2,7 +2,7 @@
 
 2026-12-21 · 第 4 版 · [Win 接手入口](#win-start) · [M3](v06-m3-delivery-roadmap.md#windows-allocation) · [M3.5](v06-m35-delivery-roadmap.md#dispatch) · [Spark](#spark) · [Windows](#windows) · [Aunix x86-64](#aunix) · [交接表](#handoff)
 
-**11 份未完成，Spark 1 份（仅 `OS-105`），Win/Aunix 10 份。** Spark 端 **M3 全部 7 份计划及支撑案 `PLAN-1413` 均已独立复审并归档**（`Man-009`、`Man-007`、`Notes-010`、`Explorer-009`、`Launcher-005`、`Term-031`、`Config-018`、`1413`）；Win 端 **`1399`（W1）、`1400`（W2）、`UI-278`（W3a）已归档**，**`1401`（W4）12/12 外部阻断已清零**。下表列执行顺序，不启动新会话或授权发布。
+**10 份未完成，全部在 Win/Aunix；Spark 0 份（`OS-105` 已归档 6/6）。** Spark 端 **M3 全部 7 份计划、支撑案 `PLAN-1413` 及 `OS-105` 均已独立复审并归档**（`Man-009`、`Man-007`、`Notes-010`、`Explorer-009`、`Launcher-005`、`Term-031`、`Config-018`、`1413`、`OS-105`）；Win 端 **`1399`（W1）、`1400`（W2）、`UI-278`（W3a）已归档**，**`1401`（W4）12/12 外部阻断已清零**。下表列执行顺序，不启动新会话或授权发布。
 
 <a id="win-start"></a>
 
@@ -28,16 +28,16 @@
 | 范围 | 主项 | 来源已归档 | 未完成 | Spark | Win | 执行中 | 草案 |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | M3 | 50 | 43 | 7 | 0 | 7 | 1 | 6 |
-| M3.5 | 45 | 41 | 4 | 1 | 3 | 3 | 1 |
+| M3.5 | 45 | 42 | 3 | 0 | 3 | 2 | 1 |
 | 支撑案 1413 | — | （1 已归档） | 0 | 0 | 0 | 0 | 0 |
-| **合计** | **95** | **84** | **11** | **1** | **10** | **4** | **7** |
+| **合计** | **95** | **85** | **10** | **0** | **10** | **3** | **7** |
 
-已归档：Spark 端 `PLAN-1413`、`Man-009`、`Man-007`、`Notes-010`、`Explorer-009`、`Launcher-005`、`Term-031`、`Config-018`（加此前 `1410`、`Term-030`、`UI-286`）；Win 端 `1399`（W1）、`1400`（W2）、`UI-278`（W3a，含 T-11）。独立 WinGet 计划 Man-008（执行中 2/7）单列在主线外；若纳入，共 12 份，Win 11 份。
+已归档：Spark 端 `PLAN-1413`、`Man-009`、`Man-007`、`Notes-010`、`Explorer-009`、`Launcher-005`、`Term-031`、`Config-018`、`OS-105`（加此前 `1410`、`Term-030`、`UI-286`）；Win 端 `1399`（W1）、`1400`（W2）、`UI-278`（W3a，含 T-11）。独立 WinGet 计划 Man-008（执行中 2/7）单列在主线外；若纳入，共 12 份，Win 11 份。
 
 | 执行者 | 环境 | 责任 |
 |---|---|---|
-| Spark | Linux/ARM64 | **M3 全部及 1413 已归档**；余 `OS-105` 收口 |
-| Spark | Aunix/ARM64，KVM/QEMU | `OS-105` 集中核适用应用（`S5b-K`），`OS-103` 提供已验证基准（llvmpipe / `OS103-ARM64-LOADER`） |
+| Spark | Linux/ARM64 | **M3 全部、1413 及 OS-105 已归档** |
+| Spark | Aunix/ARM64，KVM/QEMU | `OS-105` 已归档（§4.1 登记 `OS-103` 基准与 `S5b-K` 适用项；多应用 ARM64 来宾按 A1 裁定保留 deferred/blocked） |
 | Win | Windows/x86-64 | W1/W2/W3a 已归档；W4 收口，J01/J03、S5d 签收 |
 | Win | Aunix/x86-64，VMware | `UI-261` 和 `OS-102` 现场，`OS-106～109` 打包、安装与恢复，J01 语言目标检查 |
 
@@ -45,7 +45,7 @@
 
 <a id="spark"></a>
 
-## 2. Spark · 1 份执行中（8 份已归档）
+## 2. Spark · 0 份执行中（9 份已归档）
 
 | 顺序 | 计划 | 当前进度 | 下一步与说明 |
 |---|---|---|---|
@@ -88,7 +88,7 @@
 
 ## 5. 并行实施与交接
 
-- **Spark**　M3 全部及 1413 已收口归档；仅 `OS-105` 保留 3 项显式待办/授权边界。
+- **Spark**　M3 全部、1413 及 OS-105 已收口归档；OS-105 的 6 失败 / 1 阻塞与 10 款子集/`skipped` 应用已具名回交责任仓，缺仓 `auto-musk`/`jade-edit`、原生 `auto-scape` 与 `S5b-K` 多应用来宾按 A1 裁定保留范围外/延期。
 - **Win**　`1401` 外部阻断已清零；`OS-102`、`UI-261` 收口现场验证后按 OS-106 → OS-107 → OS-108 →（1418 ∥ OS-109）→ 1419 与 1420 推进。
 
 <a id="handoff"></a>
@@ -124,7 +124,7 @@
 | auto-lang | master | 本文所在提交（`5823459ee` 之后） | 本地领先 origin（未推送） | — |
 | auto-ui | master | `d613af87`（含 `3d8df5e4`） | 已同步 origin | — |
 | auto-man | master | `e9602e0`（含 `cfacb38`/`b55f782`） | 已同步 origin | — |
-| auto-os | main | `b139171`（含 `09a90ca` 与 OS-105 r5） | 本地领先 origin 1（未推送） | — |
+| auto-os | main | `49e460b`（含 `09a90ca`、OS-105 r5～r7 与归档） | 本地领先 origin 4（未推送） | — |
 | auto-notes | main | `380ee25`（含 NOTES-010 归档） | 本地领先 origin 4（未推送） | `78d2b4a77a` |
 | auto-explorer | main | `b88dcdd`（含 EXPLORER-009 归档） | 已同步 origin | `47d26b49eb` |
 | auto-launcher | main | `a75bb87`（含 LAUNCHER-005 归档） | 本地领先 origin 3（未推送） | `7d20c1e886` |

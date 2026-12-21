@@ -28,7 +28,7 @@
 
 M3 的 50 项主线已有对应计划。W1、W2 归档 17 项，W3～W5 的语言、标准库和 B10 归档 8 + 5 + 4 项。B08 和 B09 的 Spark 来源也已归档。共 **36 项归档、6 项执行中、8 项草案**。未完成 14 项，Spark 和 Win 各 7 项。x86-64 验收仍待集中执行。[J01 · 1418](../../plans/1418-m3-language-candidate-acceptance.md)、[J03 · 1419](../../plans/1419-m3-joint-milestone-signoff.md) 沿用原草案。
 
-[UI-261 · B06](../../../../auto-ui/docs/plans/261-m3-desktop-input-and-file-services.md) 正在 T-05，已完成 4 步，等待 Aunix 真实输入。[Man-007 · D05](../../../../auto-man/docs/plans/archived/007-install-app-and-featurepack.md) 保留 0/9，先复核 Linux 前置。见[当前 14 项与接收分工](v06-m3-m35-execution.md#handoff)。Spark 本机完成业务、负控、交接和独立复审即可归档。OS-105 在 Spark 的 KVM/QEMU 来宾集中核 Aunix/ARM64，Win 负责 Windows/x86-64 与 Aunix/x86-64。D04、D06、J02 联合计划由 AutoOS 持有，Windows 发行负责人维护发行仓并在 Aunix 验收。首发开发窗口先交 [S5b](v06-m35-delivery-roadmap.md#s5b)，安装结果另验。
+[UI-261 · B06](../../../../auto-ui/docs/plans/261-m3-desktop-input-and-file-services.md) 正在 T-05，已完成 4 步，等待 Aunix 真实输入。[Man-007 · D05](../../../../auto-man/docs/plans/archived/007-install-app-and-featurepack.md) 保留 0/9，先复核 Linux 前置。见[当前 10 项与接收分工](v06-m3-m35-execution.md#handoff)。Spark 本机完成业务、负控、交接和独立复审即可归档。OS-105 已归档（Spark 的 KVM/QEMU 来宾按 §4.1 登记 `S5b-K` 适用项与延期边界），Win 负责 Windows/x86-64 与 Aunix/x86-64。D04、D06、J02 联合计划由 AutoOS 持有，Windows 发行负责人维护发行仓并在 Aunix 验收。首发开发窗口先交 [S5b](v06-m35-delivery-roadmap.md#s5b)，安装结果另验。
 
 | 波次 | 主项 | 责任仓 | 仍需交给 M3 的结果 |
 |---|---|---|---|
