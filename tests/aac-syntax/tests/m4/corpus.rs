@@ -44,6 +44,9 @@ const V02_VALID_CASE_ID: &str = "av.parity.1078.baseline-value";
 const V02_INVALID_CASE_ID: &str = "lang.02_basics_120_unclosed_brace";
 
 /// Closed-set status for every corpus check row in the M4 baseline manifest.
+/// Some variants (`NotSelected`, `PriorFailure`, `ApprovedDiff`) are reserved
+/// for downstream PLAN-1423..1426 consumers and kept explicit per SD-01.
+#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CheckStatus {
     Unpaired,
@@ -454,6 +457,8 @@ pub fn load_m4_pair_fixtures() -> Vec<PairFixture> {
 }
 
 /// Load the canonical language corpus suite and build a deterministic manifest.
+/// Shared entrypoint for downstream PLAN-1423..1426 sibling modules.
+#[allow(dead_code)]
 pub fn load_language_corpus_manifest() -> Result<CorpusManifest, String> {
     let root = repo_root();
     let suite_path = root.join("crates/auto-lang/test/cases/language.suite.ad");
@@ -1060,6 +1065,16 @@ fn v01_corpus_manifest_is_complete_unique_and_reconciles_1375() {
     // Deterministic replay produces identical digest.
     assert_eq!(m1.manifest_sha256, m2.manifest_sha256);
     assert_eq!(m1.schema, MANIFEST_SCHEMA);
+    assert_eq!(
+        m1.suite_path,
+        "crates/auto-lang/test/cases/language.suite.ad"
+    );
+    assert_eq!(
+        m1.suite_sha256, "939069704eed636a827215f41f16c573c8f8ffbad6deca5a2764b5f7eccc66cc",
+        "language.suite.ad SHA-256 matches PLAN-1375 baseline"
+    );
+    assert_eq!(m1.delta_vs_1375["delta_checks"], 0);
+    assert_eq!(m1.recipe_counts.values().sum::<usize>(), m1.total_checks);
     assert_eq!(m1.total_files, PLAN_1375_FILES, "file count vs PLAN-1375");
     assert_eq!(m1.total_cases, PLAN_1375_CASES, "case count vs PLAN-1375");
     assert_eq!(
@@ -1156,6 +1171,9 @@ fn v02_valid_ordinary_function_parity_and_stable_identity() {
     let auto_obs = run_handwritten_auto_av("m4_v02_valid", &src, &key);
     let gen_obs = generated_auto_av_status(&key);
     assert_eq!(gen_obs.stage, ParseStage::Unverified);
+    assert_eq!(rust1.identity.to_json()["status"], "executed");
+    assert_eq!(gen_obs.identity.to_json()["status"], "unverified");
+    assert_eq!(gen_obs.identity.status.as_str(), "unverified");
 
     let report = compare_frontends(
         FrontendExecutor::RustReference,
