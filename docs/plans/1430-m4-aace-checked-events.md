@@ -1,0 +1,97 @@
+---
+plan_id: PLAN-1430
+status: drafting
+feature_name: "M4 · 组件事件载荷、共享检查与实际执行"
+author: [Codex]
+created_at: 2026-12-22
+updated_at: 2026-12-22
+plan_revision: 1
+supersedes_spec_components: [docs/specs/auto-ac/aac-semantic-authority.md]
+new_spec_components: []
+touched_goals: []
+affects: [auto-lang/auto-ac]
+current_step: 0
+total_steps: 6
+---
+
+# [PLAN-1430] M4 · 组件事件载荷、共享检查与实际执行
+
+## 0. 变更摘要
+
+[第二批路线](../design/strategy/v06-m4-delivery-roadmap.md#spark-second) · [Design 78 §2.1](../design/78-v06-aace-and-product-architecture.md#m4-generated-consumers) · [Parser-021](../../../auto-parser/docs/plans/021-aace-frontend-integration-and-m4-m5-parity.md)
+
+用同一个普通调用分别验证函数体和事件处理器。让 `Add(int)` 的载荷从真实声明进入类型检查，并让通过检查的结果实际驱动 Counter 的状态变化。
+
+## 1. 目标
+
+覆盖 `Add(int)`、多槽顺序、同名遮蔽、错误事件与一组借用边界。保留 AGE 领域约束。只验内存中的受检执行，窗口、完整渲染和外部宿主切换不在本案。
+
+## 2. 架构方案
+
+主写 `aac/semantics/{binding,typecheck}.at`、`aac/semantics/domains/domains.at` 及所需 `aac/hir/core_hir.at` 受检衔接。通过 1429 声明、`domain_event_report`、`domain_check_dispatch` 到共享 `bind_source` 和 `infer_source`，再由受检执行入口观察状态。参考 `crates/core/src/source/age_package.rs::compile_age_package_with_scenario`。
+
+## 3. 技术栈
+
+Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev` 提交分出 `plan-1430-dev`，实施树 `~/.codex/worktrees/lang-1430/auto-lang`。同组依赖用只读真实检出，不建链接。按[执行指南](../guides/m35-spark-execution.md)登记 `P=~/autostack/plan-artifacts/plan-1430`。计划簿记留 Spark `master`。
+
+## 4. 需求分析与背景调查
+
+[仓库总览](../specs/overview.md) · [目标规范](../specs/auto-ac/aac-semantic-authority.md) · [分支与交接](../design/78-v06-aace-and-product-architecture.md#aace-dev)
+
+调查基面为 `aace-dev@5fd9e92e2`、`auto-parser@2f7175c`，文档基面为 `master@7d40ea303`。以下源码位置按研发线读取。仅授权起草，实施时核实际提交、依赖和上游差额，不改生产默认或 M3/M3.5 候选。
+
+[1425](../reports/plan-1425.md) 已隔离 handler 帧并登记 `parameter_decl()`，但 `age-handler-param-name` 仍可能为 `type_unknown()`。`domain_check_dispatch` 的 0 仅说明结构准入。尤其是 `Add(true)` 不能仅凭实参数量合法就执行。原测试包括 Rust 参考及 shim，需单独证明 Auto 的实际判定。参照 [Design 79](../design/79-amp-unified-meta-programming.md#amp-m4-m6)。
+
+**依赖与写入边界**　依赖 1429 的已验声明与来源、1427 的生成装配。先做单组件。与 1428 共享的驱动由 1428 维护，本案另增事件驱动。多模块用例等 1428 的稳定接口。与 1431 只交换已提交的诊断样本。
+
+## 5. 详细设计
+
+1. 按节点、消息变体、形参声明及槽位关联载荷类型。显式注解必须一致。无派发的处理器同样检查。共享绑定和类型检查负责普通调用、同名遮蔽、选择与借用，保留 `enclosing_function` 对处理器的限制。未知类型及未决义务阻断受检发布。
+2. 对一条最小事件路径，从原始组件 AST 及受检表达式生成可执行操作，记录事件、源行、实际执行者与状态。优先复用既有受检 HIR、降层与 AV 验证。字段更新只在所有必需检查成功后生效。禁止运行时拼文本重解析、Rust 重编源码代替 AACE 或在测试宿主中手算字段。
+3. 审查对应表达式沿途有无二次类型规则和文本改写，去掉本案路径内的重复解释。逐处区分结构化 AST 改名、源码字符串再解析和后端发射。外仓具体调用点与同源反例交宿主接入批。
+
+合入后在[第二批路线](../design/strategy/v06-m4-delivery-roadmap.md#spark-second)回填研发线提交、交件与未验范围。生产采用另记。
+
+### 规范增量
+
+| delta_id | add/modify/retire | target | before/after | rationale | acceptance IDs |
+|---|---|---|---|---|---|
+| SD-01 | modify | `docs/specs/auto-ac/aac-semantic-authority.md` | 仅 handler 作用域和结构检查 → 载荷槽进入共享类型及受检执行，错误在效果前拒绝 | 防止结构通过绕过普通检查 | AC-01、AC-02 |
+
+## 6. 测试设计
+
+以下均待执行。新增 `tests/aac-syntax/tests/m4/checked_events.rs`，在同目录 `mod.rs` 串行登记。work 先跑具名反例与受影响完整组，review 独立复查，merge 在冻结提交复核并集。起始组为 `cargo t ace-aac ace-aac-frontend ace-aac-incremental ace-semantics ace-lowering ace-spark-av ace-spark-a2r`。按实际触面补组，核新用例确实执行，记录首次失败、发现、执行、排除、未运行、耗时与版本。
+
+运行 `cargo test --offline -p ace-core --test conformance plan981_event_b` 作为独立参考，并用 T-02 新增的事件入口实跑。原生回归按 [1406](../reports/plan-1406.md) 预制，补 `cargo t ace-aac-host ace-aac-bridge ace-aac-gen1`。1430 属 10 的倍数，交付时按 AGENTS 核上次收据并在主检出单实例执行 `cargo t all`，分清其覆盖的 master 提交与本案研发提交。
+
+| 检查 | 输入与动作 | 可独立核验的结果 |
+|---|---|---|
+| V-01 | 普通 `add(7)` 与 `.Add(delta)` 内的同一调用。另以 [现有 AGE 会话的 Counter 原文](../../../auto-ui/crates/age-ace-session/tests/legacy_ui_events_and_lifecycle_1297.rs) 为输入，Counter 从零依次接收 7、5 | 核形参为 int 且绑定到本 handler。受检执行读回 count 7→12、last 7→5。改变 handler 算术后状态按对应预期变化，排除硬编码 |
+| V-02 | `Add(true)`、缺参、多参、重复变体、声明与注解不合、从未派发的坏 handler | 值类型错在共享检查处拒绝，数量及重复由领域拒绝。按 1425 参考分辨 `source.type-mismatch`、`source.age.component-event` 与 `source.age.msg-duplicate`，核原文及阶段。坏输入不发布可执行结果，已有效的状态和事件计数不变 |
+| V-03 | 同名模型与参数、多载荷异型槽、相邻 handler 漏用参数，重放 1425 合法借用和非法逃逸 | 裸名与 `.count` 分别指向参数与模型。换槽或越域拒绝，不以无关错误充数。可借用与逃逸的判断在普通和事件路径一致 |
+
+## 7. 验收标准
+
+- AC-01 · work · 实际生成 AST 的载荷类型进入共享检查，受检执行能产生预期状态且对处理器修改敏感。见 V-01、V-02。
+- AC-02 · work · 类型、领域、越域及借用反例在正确阶段拒绝，原状态保持，拒绝路径无副作用。见 V-02、V-03。
+- AC-03 · review · 核真实调用链、变异确实生效、独立预期、无隐藏回退、无遗漏、格式与新增告警，复核 SD-01。
+- AC-04 · merge · 冻结并集与交接可追溯，登记 [M4-W、M4-A](../design/strategy/v06-m4-m13-platforms.md#m4) 受影响项，归档并按守卫规则清理。
+
+## 8. 执行步骤
+
+按 §2 写入范围与 §6 入口执行，每步记录命令、提交与可区分的结果。
+
+- [ ] T-01 · work · 用 1425 与 1429 定位未知类型和效果边界，固定普通与组件两套原文及预期。V-01，AC-01。
+- [ ] T-02 · work · 接 T-01，实现按声明注入载荷和最小受检运行路径，验证实际状态变化。V-01、V-02，AC-01。
+- [ ] T-03 · work · 接 T-02，补拒绝、作用域与借用检查，逐处移除本路径的重复解释，交 1431 诊断输入。V-02、V-03，AC-02。
+- [ ] T-04 · work · 接 T-03，完成 §6 实跑、原生回归与批量到期登记，提交给 1432 的事件状态和来源记录。V-01～03，AC-01、AC-02。
+- [ ] T-05 · review · 接 T-04，独立在同树复核 §6 的真实路径与失败出口，记录结论。AC-03。
+- [ ] T-06 · merge · 接 T-05 通过，复验并合回 `aace-dev`，沉淀 SD-01、报告、路线和归档，核清理结果。AC-04。
+
+## 9. 复审记录
+
+2026-12-22 · stage: new · PLAN-1430 r1 · outcome: pass · next: work（确认并具备 §4 对应输入后）。草案 0/6，未实施、未运行验收。
+
+## 10. 待澄清事项
+
+若载荷关联或受检发射仍缺基础表示，T-01 由语义负责人锁定最小未覆盖节点及可验证路径。需要新增公共 HIR 格式或改变语言规则时先单列决策，不以未受检解释器补位。

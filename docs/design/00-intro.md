@@ -2,7 +2,7 @@
 
 ## v0.6 联合设计（2026-12-13）
 
-**2026-12-21 · M4 提前开展**　[Design 78 的独立研发线](78-v06-aace-and-product-architecture.md#aace-dev)与[生成式前端](78-v06-aace-and-product-architecture.md#generated-frontend)规定 AutoParser、AACE 和领域实现的职责。[M4 首批路线](strategy/v06-m4-delivery-roadmap.md)列出 Spark 可独立交付的工作。
+**2026-12-21 · M4 提前开展**　[Design 78 的独立研发线](78-v06-aace-and-product-architecture.md#aace-dev)与[生成式前端](78-v06-aace-and-product-architecture.md#generated-frontend)规定 AutoParser、AACE 和领域实现的职责。[首批基础](strategy/v06-m4-delivery-roadmap.md#spark-first)之后，[第二批工程与事件验证](strategy/v06-m4-delivery-roadmap.md#spark-second)按[生成模块的消费边界](78-v06-aace-and-product-architecture.md#m4-generated-consumers)在 Spark 独立开展。
 
 [M3 Wave 2 交接设计](78-v06-aace-and-product-architecture.md#m3-wave2)定义语言修复、AV/RQ、A2R 整包发布和两类安装的边界。各仓计划及可并行条件见 [Wave 2 实施路线](strategy/v06-m3-wave2.md)。
 

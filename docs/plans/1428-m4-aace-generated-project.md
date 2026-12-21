@@ -1,0 +1,97 @@
+---
+plan_id: PLAN-1428
+status: drafting
+feature_name: "M4 · 生成版的源码目录、格式串与跨模块编译"
+author: [Codex]
+created_at: 2026-12-22
+updated_at: 2026-12-22
+plan_revision: 1
+supersedes_spec_components: [docs/specs/auto-ac/aac-source-frontend.md]
+new_spec_components: []
+touched_goals: []
+affects: [auto-lang/auto-ac]
+current_step: 0
+total_steps: 6
+---
+
+# [PLAN-1428] M4 · 生成版的源码目录、格式串与跨模块编译
+
+## 0. 变更摘要
+
+[第二批路线](../design/strategy/v06-m4-delivery-roadmap.md#spark-second) · [Design 78 §2.1](../design/78-v06-aace-and-product-architecture.md#m4-generated-consumers) · [Parser-021](../../../auto-parser/docs/plans/021-aace-frontend-integration-and-m4-m5-parity.md)
+
+从工程原文件读入两个模块，经生成式前端、统一目录、绑定与类型检查产出可执行 ABC。用真实插值和大文件证明源码位置没有走回旧路径。
+
+## 1. 目标
+
+交付研发线的一条真实工程路径。最小算术工程要运行，插值须到原文投影和受检结果，大文件须走完整解析。只验约定样本，不扩展语言语法或改变生产入口。
+
+## 2. 架构方案
+
+主写 `aac/source/source_catalog.at::{catalog_directory,catalog_file}`、1427 交出的生成适配入口与 `tests/aac-syntax/m4_generated_driver.at`。经 `aac/semantics/semantic_tree.at::append_source`、`bind_source`、`infer_source`、`checked_core_atom`、`verify_abc` 到 AV。Rust 宿主只负责装配、执行和独立对照。
+
+## 3. 技术栈
+
+Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev` 提交分出 `plan-1428-dev`，实施树 `~/.codex/worktrees/lang-1428/auto-lang`。同组依赖用只读真实检出，不建链接。按[执行指南](../guides/m35-spark-execution.md)登记 `P=~/autostack/plan-artifacts/plan-1428`。计划簿记留 Spark `master`。
+
+## 4. 需求分析与背景调查
+
+[仓库总览](../specs/overview.md) · [目标规范](../specs/auto-ac/aac-source-frontend.md) · [分支与交接](../design/78-v06-aace-and-product-architecture.md#aace-dev)
+
+调查基面为 `aace-dev@5fd9e92e2`、`auto-parser@2f7175c`，文档基面为 `master@7d40ea303`。以下源码位置按研发线读取。仅授权起草，实施时核实际提交、依赖和上游差额，不改生产默认或 M3/M3.5 候选。
+
+[1424](../reports/plan-1424.md) 的目录仍直接依赖 `syntax_program`、`syntax_frontend` 和 `source_ast`。[1423](../reports/plan-1423.md) 的生成驱动只追加 `app.main`。`auto-parser@2f7175c` 的 `parse_cst_for_semantics` 只读 `captures` 长度。手填捕获及 `paged_len` 通过都没有证明生成版能处理原文件。
+
+**依赖与写入边界**　1427 的装配接口冻结后与 1429 并行。先做双文件路径，插值使用 Parser-021 T-04 对 V-03 交付的可复验生成版本。向 T-04 回传真实结果，无需等待其结案。适配器由 1427 移交本案，1429 另写侧表消费模块。
+
+## 5. 详细设计
+
+1. 目录和语义检查按同一 profile、同一份未改源码及同版生成包读取。保留模块名、文件 ID、导入边、声明、字节基址与 AST 行基址。查找规则与字段走生成包，禁止目录先用手写语法确定结构再把行传给生成版。跨文件同名、缺项和环按原目录规则处理。
+2. 格式串由生成路径从原文产生捕获。按原语法模式重映射诊断和文本，合成节点位 8、文本位 16、手写 `__fstr` 原身份分开。禁止手填捕获、替换作者文本后伪造位置或借用手写解析器。若需改生成模块，由 Parser-021 交新版及摘要后重装。
+3. 沿用 512 KiB 单文件上限、UTF-8 与资源分类。区分 AV 与 ARM64 原生的执行者，记录耗时和峰值。原生跑大文件也须证明装入生成模块。对改动后失败的工程保留最后有效结果，修复后重新读取。
+
+合入后在[第二批路线](../design/strategy/v06-m4-delivery-roadmap.md#spark-second)回填研发线提交、交件与未验范围。生产采用另记。
+
+### 规范增量
+
+| delta_id | add/modify/retire | target | before/after | rationale | acceptance IDs |
+|---|---|---|---|---|---|
+| SD-01 | modify | `docs/specs/auto-ac/aac-source-frontend.md` | 手写目录及单文件生成示例 → 同一生成配置驱动工程目录、插值位置和跨模块检查 | 保证目录和下游实际消费同一语法 | AC-01、AC-02 |
+
+## 6. 测试设计
+
+以下均待执行。新增 `tests/aac-syntax/tests/m4/generated_project.rs`，在同目录 `mod.rs` 串行登记。work 先跑具名反例与受影响完整组，review 独立复查，merge 在冻结提交复核并集。起始组为 `cargo t ace-aac ace-aac-frontend ace-aac-incremental ace-semantics ace-lowering ace-spark-av ace-spark-a2r`。按实际触面补组，核新用例确实执行，记录首次失败、发现、执行、排除、未运行、耗时与版本。
+
+触及原生装配时按 [1406](../reports/plan-1406.md) 预制并补 `cargo t ace-aac-host ace-aac-bridge ace-aac-gen1`。用 [1424 的原生验证](../reports/plan-1424.md) 与 [1423 的生成驱动](../reports/plan-1423.md) 作基准。T-02 提供用 `prepare-m4-generated` 或其明确后继选择工程目录、固定包与输出目录的完整命令。重复运行时用全新输出目录，读取实际 ABC 并执行。
+
+| 检查 | 输入与动作 | 可独立核验的结果 |
+|---|---|---|
+| V-01 | 参照 `use ws.util.hello` 建两文件，函数返回 1，改为 9，再改成 `nosuch`，修回 1 | 生成版和手写对照分别得到 1、9、拒绝、1。核调用绑定到 util 声明、错误只归 util 原文，失败无新可执行体。增补丢导入与循环依赖 |
+| V-02 | 第二文件含 `f"中文😀${name}尾"` 与手写 `__fstr`，加入 CRLF、错配分隔符和修复 | 从非空真实捕获核文本两段、合成与手写标志、原字节与 UTF-16 坐标。检查成功的 HIR 保留手写调用，错误保留精确切片并拒绝发布 |
+| V-03 | 有效源覆盖 59999/60000/60001、204800、524288 B 和跨 32768 的多字节文本。另测 524289 B 与页边坏 UTF-8 | 有效文件实际完成目录解析并核末尾声明和位置。超限报 RESOURCE，坏编码报 UTF8。只查长度、预算耗尽或超时均不算通过 |
+
+## 7. 验收标准
+
+- AC-01 · work · 两文件工程的结果受被调模块实际控制，失败无新产物，修复和重开与干净构建一致。见 V-01、V-02。
+- AC-02 · work · 真实插值、精确来源和大小边界均可从未经加工的输入重放，能证明实际执行的前端。见 V-02、V-03。
+- AC-03 · review · 核真实调用链、变异确实生效、独立预期、无隐藏回退、无遗漏、格式与新增告警，复核 SD-01。
+- AC-04 · merge · 冻结并集与交接可追溯，登记 [M4-W、M4-A](../design/strategy/v06-m4-m13-platforms.md#m4) 受影响项，归档并按守卫规则清理。
+
+## 8. 执行步骤
+
+按 §2 写入范围与 §6 入口执行，每步记录命令、提交与可区分的结果。
+
+- [ ] T-01 · work · 冻结两文件、插值、大小边界和独立位置表，先复现现有生成路径的限制。V-01，AC-01。
+- [ ] T-02 · work · 接 T-01，接通目录与两文件检查、ABC 执行及失败恢复，交 1431 文件身份与位置接口。V-01、V-02，AC-01。
+- [ ] T-03 · work · 接 T-02，接 Parser-021 实际捕获与位置回映，验证错误修复和大文件全解析。V-02、V-03，AC-02。
+- [ ] T-04 · work · 接 T-03，在 1426 基面复验编辑与重开，执行 §6 完整组和原生验证，回交两仓实测差异。V-01～03，AC-01、AC-02。
+- [ ] T-05 · review · 接 T-04，独立在同树复核 §6 的真实路径与失败出口，记录结论。AC-03。
+- [ ] T-06 · merge · 接 T-05 通过，复验并合回 `aace-dev`，沉淀 SD-01、报告、路线和归档，核清理结果。AC-04。
+
+## 9. 复审记录
+
+2026-12-22 · stage: new · PLAN-1428 r1 · outcome: pass · next: work（确认并具备 §4 对应输入后）。草案 0/6，未实施、未运行验收。
+
+## 10. 待澄清事项
+
+若生成器只提供空捕获，Parser-021 负责人按既有 V-03 提供修复和回归。本案继续双文件工作，待新版实际从原文产生捕获再验插值。

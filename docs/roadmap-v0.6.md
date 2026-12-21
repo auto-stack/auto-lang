@@ -149,7 +149,7 @@ M3 的 50 项及选配范围独立。M3.5 的 S 25、X 5、D 8、W 5、L 2，共
 
 ### M4～M13 · v0.6 后续交付
 
-[Spark 首批工作](design/strategy/v06-m4-delivery-roadmap.md#spark-first)从 Parser-021 与语言仓的语料对照开始。独立工作按依赖启动，里程碑编号表示交付顺序。下表是联合里程碑目标。原草案 M4、M5 保号，新增 M6、M7、M8，原 M6～M10 顺延为 M9～M13。局部计划中的 M、W、R、Phase 和既有标签不随之改号。条目不自动分配计划号或改变执行状态。
+[Spark 首批工作](design/strategy/v06-m4-delivery-roadmap.md#spark-first)从 Parser-021 与语言仓的语料对照开始。[第二批](design/strategy/v06-m4-delivery-roadmap.md#spark-second)验证生成版的多文件编译、方言角色、事件执行与编辑诊断，再向真实宿主交接。独立工作按依赖启动，里程碑编号表示交付顺序。下表是联合里程碑目标。原草案 M4、M5 保号，新增 M6、M7、M8，原 M6～M10 顺延为 M9～M13。局部计划中的 M、W、R、Phase 和既有标签不随之改号。条目不自动分配计划号或改变执行状态。
 
 [Design 78](design/78-v06-aace-and-product-architecture.md#platform-scope)区分开发宿主与发行目标。M4～M13 每期先定负责人和冻结点，临近收尾只立 [Mx-W、Mx-A 两案](design/strategy/v06-m4-m13-platforms.md#windows-acceptance)。表中目标工作归对应迁移案。默认每期一次 Aunix x64 集中窗口，含真实装载、核心命令、图形与恢复，按风险增测。首种 ABI 或不可逆切换可由平台负责人提前抽验。普通开发不等待。两案完成后联合签收，再决定切换和 Tag。
 

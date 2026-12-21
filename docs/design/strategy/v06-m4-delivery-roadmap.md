@@ -1,8 +1,8 @@
 # 联合 M4 · 可配置生成式前端与共享语言语义统一
 
-2026-12-21 · r1 · [版本路线](../../roadmap-v0.6.md#joint-m4-m13) · [研发分支](../78-v06-aace-and-product-architecture.md#aace-dev) · [前端职责](../78-v06-aace-and-product-architecture.md#generated-frontend) · [AutoParser Phase 8](../../../../auto-parser/docs/design/roadmap.md#phase8)
+2026-12-22 · r2 · [版本路线](../../roadmap-v0.6.md#joint-m4-m13) · [研发分支](../78-v06-aace-and-product-architecture.md#aace-dev) · [前端职责](../78-v06-aace-and-product-architecture.md#generated-frontend) · [AutoParser Phase 8](../../../../auto-parser/docs/design/roadmap.md#phase8)
 
-**决定提前开展 M4 的 AACE 部分。** 本页维护首批拆分、依赖与交接。M3 产品和 M3.5 平台继续原排期。首批只用 Spark Linux ARM64 和同组源码，可在无窗口、无应用构建、无 Windows 或 Aunix 在线配合时开发与复审。M4 完整签收还需后续真实消费者和两端验证。
+**决定提前开展 M4 的 AACE 部分。** 本页维护[首批基础](#spark-first)、[第二批工程验证](#spark-second)和[正式签收](#exit)。M3 产品和 M3.5 平台继续原排期。首批只用 Spark Linux ARM64 和同组源码，可在无窗口、无应用构建、无 Windows 或 Aunix 在线配合时开发与复审。M4 完整签收还需后续真实消费者和两端验证。
 
 <a id="entry"></a>
 
@@ -14,13 +14,13 @@
 | [1375](../../reports/plan-1375.md)、[语言矩阵](../../specs/auto-test-case/language-feature-matrix.md) | 历史 821 Case、3104 检查。Gen1 的 752 项为 553 通过、50 失败、149 具名缺口，另有 69 项无配对 AV | 以本轮提交复算增删和适用性。核对实际报错阶段、原因和独立预期 |
 | [Parser-020](../../../../auto-parser/docs/plans/archived/020-aace-aot-auto-frontend-codegen.md) | 生成器、五文件输出、四个 Overlay、增量样本及 Windows 归档记录 | Spark 复建，独立模块装配、跨页、插值、真实 Config 侧表及 Checked HIR |
 
-**开工顺序**　先锁定两仓提交、依赖与输入。已有 [Parser-021](../../../../auto-parser/docs/plans/021-aace-frontend-integration-and-m4-m5-parity.md) r2 可按本仓流程启动生成器工作，先只读语言仓。可同时核对 M3 样本、接口和 M5 依赖。各仓新计划统一在 Spark 主检出分配。语言仓在 `master` 用 `bash scripts/new-plan.sh <slug>` 取号，计划与计数器同交。Windows 同步原号和提交。下表代号仅用于排期。本次为设计与起草，尚未创建研发分支或执行首批任务。
+**2026-12-22 规划基线**　研发分支已建立。1422～1425 已合入，1426 正在执行。[Parser-021](../../../../auto-parser/docs/plans/021-aace-frontend-integration-and-m4-m5-parity.md) r2 的 T-01～03 已通过阶段复审，T-04 等待首批合流。新计划统一在 Spark 的仓库主检出分配。语言仓在 `master` 用 `bash scripts/new-plan.sh <slug>` 取号，计划与计数器同交。其他机器沿用同一编号与提交。
 
 <a id="spark-first"></a>
 
 ## 2. Spark 首批工作
 
-每行按主责仓独立交付。P 由 Parser-021 承担，L1～L5 已由 Spark 分配为 1422～1426，均为草案。涉及同一文件的写入串行，测试用同一份已提交的输入。语言仓不修改生成文件来修正生成器缺陷。
+每行按主责仓独立交付。P 由 Parser-021 承担，L1～L5 已由 Spark 分配为 1422～1426。涉及同一文件的写入串行，测试用同一份已提交的输入。语言仓不修改生成文件来修正生成器缺陷。
 
 | 计划与主题 | 前置与写入范围 | 独立验收与交接 |
 |---|---|---|
@@ -33,9 +33,37 @@
 
 L2 使用 P 冻结的生成物即可起步。P 后续的端到端验收消费 L2～L5 已提交成果，不要求 Parser-021 先归档。L3 与 L4 共享的定位接口由 L2 维护，接口变更时先发新版本，再重放两侧用例。M5 依赖盘点和 M6 调用样本可只读并行。
 
+<a id="spark-second"></a>
+
+## 3. Spark 第二批 · 从生成模块到工程、事件与编辑诊断
+
+**2026-12-22 · 规划提案，下表为本次立项范围，进度以各案为准。** 对照 [Design 78 §2.1](../78-v06-aace-and-product-architecture.md#m4-generated-consumers)，本批要回答三个问题。修改被调用模块后，实际执行值是否改变？事件传错参数时，谁在状态改变前拒绝？修复输入后，编辑器是否只看见新版本的结果？每项都从原文件开始，记录实际执行的前端、产物和消费者。
+
+| 计划 | 依赖与唯一写入方 | 可观察的交付 |
+|---|---|---|
+| [1427 · 多配置装配](../../plans/1427-m4-aace-generated-profiles.md) | 依 1423，可与 1426 并行。主写生成包选择、校验、装配与语法观察入口。合入前核 1426 的身份约定 | 除 scalar 外实跑普通 Auto、AAC、Config、AGE 与组件配置。错包、混装、缺件均拒绝。交带错语法与严格检查两种入口 |
+| [1428 · 目录、插值与跨模块编译](../../plans/1428-m4-aace-generated-project.md) | 接 1427。独占目录和生成适配器。插值接 Parser-021 的真实捕获版本 | 两文件改被调函数，AV 结果 1 → 9，改坏后定位到被调文件，修复后复建。用真实生成路径验大文件、插值及手写同名调用 |
+| [1429 · 方言角色](../../plans/1429-m4-aace-domain-rows.md) | 接 1427，与 1428 并行。写领域侧表消费模块。配置发射归 Parser-021 | 十列 AST 和五列领域角色行同源。Config 三种依赖写法、AGE 与 UI 节点实际读回。换映射只改变指定角色，旧代或错行拒绝 |
+| [1430 · 受检事件](../../plans/1430-m4-aace-checked-events.md) | 接 1429，写事件载荷、绑定、类型与受检执行。跨模块场景再接 1428 | 共享检查识别参数类型与作用域，Counter 接收 7、5 后计数为 12。错类型、错数量、越域均不产生效果。交同源对照与诊断 |
+| [1431 · 编辑诊断](../../plans/1431-m4-aace-editor-diagnostics.md) | 接 1426、1427 和 1428 的诊断接口。与 1430 并行写位置和快照消费，最后补事件样本 | 带错文档仍可读，严格检查阻止新产物。跨文件、中文、表情、迟到、撤销与重开均核原文切片、所属文档及版本 |
+| [1432 · 同源复验与宿主交接](../../plans/1432-m4-aace-consumer-replay.md) | 可先清点样本。合流接 1426～1431 及 Parser-021 T-04 对应 M4 结果。写语言仓对照用例，固定只读 UI 提交 | 沿用 1422 七类配对，补独立 Config，逐项标出检查深度。实跑 AGE 会话对照，交付诊断输入、剩余文本改写调用点及回退结果 |
+
+### 调度与跨仓交接
+
+1. **现在可并行**　1426 继续原树。1427 以 `aace-dev@5fd9e92e2` 为调查起点，开工重锁实际提交。Parser-021 沿用原树准备 T-04，先用已提交的 1422～1425 复现原文捕获与角色输入。只读兄弟树必须显式核对 HEAD，不能把早期 `3e839ef02` 当作当前 AACE。
+2. **分段交付**　Parser-021 T-04 先交实际捕获与配置样本的生成器提交，1428 回传原文到检查结果。1426 合入后即可核首批组合。原组合有差异时保留首败，按变更身份补跑相关项。T-04 不依赖 1432，也不要求 M5 或双端归档。语言仓不得手改生成物。1426 自身的验收义务仍按原案。
+3. **按文件分工**　1427 冻结装配后才向 1428 移交适配器。1429 独立写领域读取，向 1430 交声明接口。1431 使用 1428 的文件身份，避免另算模块基址。各案测试在 `tests/aac-syntax/tests/m4/` 分文件，同一 `mod.rs` 注册和同一规范的沉淀按合入顺序串行。先行分支合入后，后继在自己的树同步并复验交集。
+4. **保留验证边界**　1425 的 `ace-source` 在 Spark 受 [Windows 静态库名称](../../../scripts/test-governance/toolchains.json)阻断，相关参考按原目标具名实跑，完整组缺口交测试工具负责人及 M4-W，禁止把单目标报为整组。1430 另核十号批量回归。联合验收保留原固定组、四个 Overlay、八门示范语言和双端义务。
+
+### 第二批出口与下一批
+
+1432 交同一组源码与配置的可复建结果，区分**现有宿主参考、AACE 实际执行、宿主已采用**。每类有通过与拒绝的独立判据。未解释差异、缺少必验执行者或回退失败时保留上一组合。M3 最终矩阵稍后到达，只重算实际差额。
+
+下一批拟由 auto-ui 按[UI 联合路线 §9](../../../../auto-ui/docs/design/autoui/m3-linux-runtime-and-delivery.md)接入真实 `AgeSession`、AutoUI 事件和 `auto-lsp`。按 1432 指定调用点验证同源输入、坏热更保旧、旧事件拒绝和诊断发布，逐项清退重复检查和运行时文本改写。现有 `lsp_ace_diagnostics_971` 进程用例限 Windows，归 M4-W。Spark 开发验收与 Windows、Aunix 真机结果分开。宿主接入与两端迁移在输入冻结后由 Spark 按主办仓取号，本批不预占。M5 可并行盘点依赖，SDK、插件更新和手写工具退役条件沿用 Parser-021 T-05。
+
 <a id="workflow"></a>
 
-## 3. 研发线操作与验证
+## 4. 研发线操作与验证
 
 1. **记录基面。** 指定两端迁移负责人和目标冻结点，登记 `auto-lang/master`、`aace-dev`、`auto-parser/main` 与需要的 `auto-down` 提交、依赖锁、编译器/生成器、GrammarId、配置与生成摘要。首次建线按 [Design 78](../78-v06-aace-and-product-architecture.md#aace-dev) 办理，后续从已验集成点继续。分支名不能代替提交身份。
 2. **独立专树。** 语言仓按已分配编号建 `plan-<NNN>-dev`，显式指定 `aace-dev` 为起点。现有 [new-wt-group.sh](../../../scripts/new-wt-group.sh) 固定 `master`，不直接用于此分支。Parser-021 用 `plan-021-dev`，同组配只读语言仓提交。语言案反向消费指定 Parser 提交。各组用同级真实检出，禁止链接。沿用各仓材料登记、独立复审、移除前守卫和清理规则。
@@ -44,7 +72,7 @@ L2 使用 P 冻结的生成物即可起步。P 后续的端到端验收消费 L2
 
 <a id="exit"></a>
 
-## 4. 首批之后与正式签收
+## 5. 正式签收
 
 - **首批出口**　P 的 M4 部分与 L1～L5 交消费方可复建的同版组合。对共同能力逐字节核 CST、10 列 AST、诊断和原位置，再核绑定、类型与受检结果。新能力保留独立判据。`AC-SCOPE-PYTHON` 的 67 项按 [Gen1 外部服务归类](../../../crates/auto-test-cases/src/ac_gen1.rs) 单列，缩进语法通过不关闭 FFI 范围问题。
 - **补齐 M4**　接实际 AGE、AutoUI、LSP、组件和事件入口，逐项清退重复的普通语言规则和运行时文本改写。复核四个 Overlay、八门示范语言和原多端义务。[1418](../../plans/1418-m3-language-candidate-acceptance.md)、[1419](../../plans/1419-m3-joint-milestone-signoff.md) 与 [1420](../../plans/1420-m35-joint-milestone-signoff.md) 交最终矩阵、候选与平台范围后，复算相对起步基线的差异，补测受影响项。
