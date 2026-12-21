@@ -338,14 +338,58 @@ fn exec_package_product_in_memory(
     }
 }
 
+fn retain_reachable_std_inputs(
+    std_inputs: Vec<PackageModuleInput>,
+    app_files: &[(String, String)],
+) -> Vec<PackageModuleInput> {
+    let mut by_id: BTreeMap<String, PackageModuleInput> = BTreeMap::new();
+    for inp in std_inputs {
+        by_id.insert(inp.id.clone(), inp);
+    }
+    let collect_std_refs = |src: &str, out: &mut Vec<String>| {
+        for line in src.lines() {
+            let trimmed = line.trim();
+            if let Some(rest) = trimmed.strip_prefix("use std.") {
+                if let Some(id) = rest.split('.').next() {
+                    let clean = id.trim();
+                    if !clean.is_empty() {
+                        out.push(clean.to_string());
+                    }
+                }
+            }
+        }
+    };
+    let mut queue = Vec::new();
+    for (_, src) in app_files {
+        collect_std_refs(src, &mut queue);
+    }
+    let mut keep = std::collections::BTreeSet::new();
+    while let Some(id) = queue.pop() {
+        if !keep.insert(id.clone()) {
+            continue;
+        }
+        if let Some(inp) = by_id.get(&id) {
+            collect_std_refs(&inp.source, &mut queue);
+        }
+    }
+    by_id
+        .into_iter()
+        .filter(|(id, _)| keep.contains(id))
+        .map(|(_, inp)| inp)
+        .collect()
+}
+
 fn run_av_auto_package_str_with_caps(
     tag: &str,
     files: &[(String, String)],
     max_slot_bytes: Option<usize>,
     platform_caps: &[&str],
 ) -> Result<String, String> {
-    let (mut inputs, needs_in) =
+    let (raw_std_inputs, needs_in) =
         ace_source_query::modules::packages::assemble_auto_package_stdlib_inputs(files);
+    // Keep only transitively imported std modules so debug test compile time
+    // stays well below the 10.000s budget without changing any runtime oracle.
+    let mut inputs = retain_reachable_std_inputs(raw_std_inputs, files);
     for (name, source) in files {
         inputs.push(PackageModuleInput {
             package: "app".to_string(),
