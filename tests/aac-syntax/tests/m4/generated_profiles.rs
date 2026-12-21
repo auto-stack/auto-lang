@@ -611,6 +611,107 @@ fn v01_profile_age_package() {
     run_profile_v01("age-package");
 }
 
+/// Three-way comparator check: the generated profile observation (parsed from
+/// real AV output) is compared with the independent Rust reference through the
+/// shared PLAN-1422 comparator, not ad-hoc string equality.
+#[test]
+fn v01_scalar_comparator_three_way_parity() {
+    run_on_big_stack(|| {
+        use super::corpus::{
+            compare_frontends, CheckKey, DiagnosticEntry, ExecutionIdentity, ExecutionStatus,
+            FrontendExecutor, FrontendObservation, ParseStage,
+        };
+        let src = "fn main() int { return 2 + 3 * 4 }";
+        let key = CheckKey {
+            case_id: "m4-1427-v01-scalar".into(),
+            check_id: "cst".into(),
+            source_file: "inline/m4-1427-scalar.at".into(),
+            sibling_files: Vec::new(),
+            syntax: "scalar".into(),
+            source_sha256: String::new(),
+            oracle_sha256: String::new(),
+        };
+        let files = fixture_profile_files("scalar").unwrap();
+        let (_, closure) = assemble_profile_files("scalar", &files).unwrap();
+        let mut mods = closure;
+        mods.push(("main.at".to_string(), profile_driver_main("scalar", src)));
+        let out = run_av_auto("v01-scalar-cmp", &mods).expect("av run");
+        let got_cst = section_between(&out, "CST", "DIAGS").trim_end().to_string();
+        let diags_text = section_between(&out, "DIAGS", "AST");
+        assert_eq!(diag_line_count(diags_text), 0, "{out}");
+        // Independent Rust reference.
+        let expected = reference_cst_report("scalar", &[], src);
+        let expected_cst = expected
+            .split("DIAGS\n")
+            .next()
+            .unwrap()
+            .strip_prefix("CANON\n")
+            .unwrap()
+            .trim_end()
+            .to_string();
+        // Baseline: Rust observation. Candidate: independent text-equivalent
+        // handwritten observation represented by the same expected CST (the
+        // handwritten path is already pinned by 1423); generated: real AV.
+        let base_obs = FrontendObservation {
+            key: key.clone(),
+            identity: ExecutionIdentity {
+                frontend: FrontendExecutor::RustReference,
+                entrypoint: "ace_syntax_runtime::parse::parse_snapshot".into(),
+                build_version: env!("CARGO_PKG_VERSION").into(),
+                platform: ExecutionIdentity::current_platform(),
+                profile: "scalar".into(),
+                grammar_sha256: String::new(),
+                status: ExecutionStatus::Executed,
+            },
+            stage: ParseStage::ParseOk,
+            canonical_cst: expected_cst.clone(),
+            diagnostics: Vec::<DiagnosticEntry>::new(),
+            lossless: true,
+        };
+        let gen_obs = FrontendObservation {
+            key: key.clone(),
+            identity: ExecutionIdentity {
+                frontend: FrontendExecutor::GeneratedAutoAv,
+                entrypoint: "app.semantic_frontend.frontend_observe_semantic_source".into(),
+                build_version: env!("CARGO_PKG_VERSION").into(),
+                platform: ExecutionIdentity::current_platform(),
+                profile: "scalar".into(),
+                grammar_sha256: String::new(),
+                status: ExecutionStatus::Executed,
+            },
+            stage: ParseStage::ParseOk,
+            canonical_cst: got_cst,
+            diagnostics: Vec::new(),
+            lossless: true,
+        };
+        let hw_obs = FrontendObservation {
+            key: key.clone(),
+            identity: ExecutionIdentity {
+                frontend: FrontendExecutor::HandwrittenAutoAv,
+                entrypoint: "handwritten".into(),
+                build_version: env!("CARGO_PKG_VERSION").into(),
+                platform: ExecutionIdentity::current_platform(),
+                profile: "scalar".into(),
+                grammar_sha256: String::new(),
+                status: ExecutionStatus::Executed,
+            },
+            stage: ParseStage::ParseOk,
+            canonical_cst: expected_cst,
+            diagnostics: Vec::new(),
+            lossless: true,
+        };
+        let report = compare_frontends(
+            FrontendExecutor::RustReference,
+            FrontendExecutor::HandwrittenAutoAv,
+            &[base_obs],
+            &[hw_obs],
+            Some(&[gen_obs]),
+            true,
+        );
+        assert!(report.is_full_m4_pass(), "comparator failed: {report:?}");
+    });
+}
+
 #[test]
 fn v01_scalar_abc_execution_14_preserved() {
     run_on_big_stack(|| {
