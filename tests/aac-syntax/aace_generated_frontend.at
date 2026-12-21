@@ -90,9 +90,9 @@ pub fn frontend_str_to_bytes(s Str) List<int> { return str_to_bytes(s) }
 
 pub fn frontend_parse_semantic_source(pg List<int>, mode int, src List<List<int>>, id int, origin int, rows List<List<int>>, diagnostic List<List<int>>, firsts List<List<int>>, nullable List<List<int>>) int {
     let _p = pg.len()
-    let _m = mode
     let _f = firsts.len()
     let _n = nullable.len()
+    if (mode != 0) { return -10 }
     if (aace_frontend_contract_version() != 2) { return -10 }
     if (aace_max_source_bytes() != 524288) { return -10 }
     if (aace_layout_page_elems() != 256) { return -10 }

@@ -629,6 +629,7 @@ fn rust_scalar_obs(src: &str, key: &CheckKey) -> FrontendObservation {
 const CONTRACT_DRIVER: &str = r#"use app.aace_frontend_rt.rt_int_to_str
 use app.aace_frontend_rt.rt_str_to_paged_bytes
 use app.aace_frontend_rt.paged_to_host_checked
+use app.paged.paged_get
 use app.paged.paged_len
 use app.paged.paged_new
 use app.semantic_tree.parse_semantic_source
@@ -860,6 +861,7 @@ fn v02_semantic_tree_generated_ast_and_bad_source() {
         let gen_driver = r#"use app.aace_frontend_rt.rt_int_to_str
 use app.aace_frontend_rt.rt_str_to_paged_bytes
 use app.aace_frontend_rt.paged_to_host_checked
+use app.paged.paged_get
 use app.paged.paged_len
 use app.paged.paged_new
 use app.semantic_tree.active_frontend_contract
@@ -1032,6 +1034,7 @@ fn v02_generated_shared_binding() {
 use app.aace_frontend_rt.rt_str_to_paged_bytes
 use app.aace_frontend_rt.paged_to_host_checked
 use app.binding.bind_source
+use app.paged.paged_get
 use app.paged.paged_len
 use app.paged.paged_new
 use app.paged.paged_push
@@ -1040,6 +1043,19 @@ use app.semantic_tree.add_module_name
 use app.semantic_tree.append_source
 use app.semantic_tree.build_child_index
 use app.semantic_tree.parse_semantic_source
+
+fn digest_paged(p List<List<int>>) int {
+    var h = 7
+    let n = paged_len(p)
+    var i = 0
+    for (i < n) {
+        let v = (paged_get(p, i) + 1009) % 10000007
+        h = (h * 131 + v) % 10000007
+        if (h < 0) { h = h + 10000007 }
+        i = i + 1
+    }
+    return h
+}
 
 fn main() Str {
     var pg = List<int>.new()
@@ -1071,7 +1087,7 @@ fn main() Str {
     let b = bind_source(pg, proj_ast, links, proj_src, modules, roots, false, foreign_names, decls, uses, mappings, note, errors, fuel, 999999999999i64)
     var ok_flag = 0
     if (app_ok && link_ok) { ok_flag = 1 }
-    return "ID=" + active_frontend_id() + " P=" + rt_int_to_str(rc) + " OK=" + rt_int_to_str(ok_flag) + " B=" + rt_int_to_str(b) + " D=" + rt_int_to_str(paged_len(decls)) + " U=" + rt_int_to_str(paged_len(uses)) + " M=" + rt_int_to_str(paged_len(mappings)) + " E=" + rt_int_to_str(errors.len())
+    return "ID=" + active_frontend_id() + " P=" + rt_int_to_str(rc) + " OK=" + rt_int_to_str(ok_flag) + " B=" + rt_int_to_str(b) + " D=" + rt_int_to_str(paged_len(decls)) + ":" + rt_int_to_str(digest_paged(decls)) + " U=" + rt_int_to_str(paged_len(uses)) + ":" + rt_int_to_str(digest_paged(uses)) + " M=" + rt_int_to_str(paged_len(mappings)) + ":" + rt_int_to_str(digest_paged(mappings)) + " E=" + rt_int_to_str(errors.len())
 }
 "#;
         let mut gen_bind_mods = generated_semantic_modules(&gen_files, gen_bind_driver);
@@ -1093,7 +1109,7 @@ fn main() Str {
         );
         assert_eq!(
             gen_bind_out.replace("ID=generated-auto-av", "ID=<LANE>"),
-            "ID=<LANE> P=30 OK=1 B=0 D=90 U=30 M=0 E=0",
+            "ID=<LANE> P=30 OK=1 B=0 D=90:2097589 U=30:3091598 M=0:7 E=0",
             "{gen_bind_out}"
         );
     });
@@ -1134,6 +1150,7 @@ fn v02_handwritten_shared_binding_parity() {
     run_on_big_stack(|| {
         let hw_bind_driver = r#"use app.binding.bind_source
 use app.paged.paged_from_flat
+use app.paged.paged_get
 use app.paged.paged_len
 use app.paged.paged_new
 use app.semantic_tree.active_frontend_id
@@ -1146,6 +1163,19 @@ use app.syntax_frontend.str_to_bytes
 use app.syntax_parse.first_sets_into
 use app.syntax_program.decode_program_parts
 use std.conv.from_int
+
+fn digest_paged(p List<List<int>>) int {
+    var h = 7
+    let n = paged_len(p)
+    var i = 0
+    for (i < n) {
+        let v = (paged_get(p, i) + 1009) % 10000007
+        h = (h * 131 + v) % 10000007
+        if (h < 0) { h = h + 10000007 }
+        i = i + 1
+    }
+    return h
+}
 
 fn main() Str {
     var pg = decode_program_parts(fetch_parts("scalar"))
@@ -1176,7 +1206,7 @@ fn main() Str {
     let b = bind_source(pg, proj_ast, links, proj_src, modules, roots, false, foreign_names, decls, uses, mappings, note, errors, fuel, 999999999999i64)
     var ok_flag = 0
     if (app_ok && link_ok) { ok_flag = 1 }
-    return "ID=" + active_frontend_id() + " P=" + from_int(rc) + " OK=" + from_int(ok_flag) + " B=" + from_int(b) + " D=" + from_int(paged_len(decls)) + " U=" + from_int(paged_len(uses)) + " M=" + from_int(paged_len(mappings)) + " E=" + from_int(errors.len())
+    return "ID=" + active_frontend_id() + " P=" + from_int(rc) + " OK=" + from_int(ok_flag) + " B=" + from_int(b) + " D=" + from_int(paged_len(decls)) + ":" + from_int(digest_paged(decls)) + " U=" + from_int(paged_len(uses)) + ":" + from_int(digest_paged(uses)) + " M=" + from_int(paged_len(mappings)) + ":" + from_int(digest_paged(mappings)) + " E=" + from_int(errors.len())
 }
 "#;
         let mut hw_bind_mods = handwritten_semantic_modules(hw_bind_driver);
@@ -1207,7 +1237,7 @@ fn main() Str {
         );
         assert_eq!(
             hw_bind_out.replace("ID=handwritten-auto-av", "ID=<LANE>"),
-            "ID=<LANE> P=30 OK=1 B=0 D=90 U=30 M=0 E=0",
+            "ID=<LANE> P=30 OK=1 B=0 D=90:2097589 U=30:3091598 M=0:7 E=0",
             "{hw_bind_out}"
         );
     });
@@ -1334,14 +1364,31 @@ fn check_bad_utf8() Str {
     return " BAD_UTF8=" + rt_int_to_str(rc) + " UROWS=" + rt_int_to_str(paged_len(rows))
 }
 
+fn check_bad_mode_and_nonempty_out() Str {
+    var pg = List<int>.new()
+    var firsts = paged_new()
+    var nullable = paged_new()
+    var src = paged_new()
+    var p = List<int>.new()
+    p.push(102)
+    src.push(p.move)
+    var rows = paged_new()
+    var diag = paged_new()
+    let bad_mode = parse_semantic_source(pg, 1, src, 0, 0, rows, diag, firsts, nullable)
+    var nonempty_rows = paged_new()
+    paged_push(nonempty_rows, 7)
+    let bad_out = parse_semantic_source(pg, 0, src, 0, 0, nonempty_rows, diag, firsts, nullable)
+    return " BAD_MODE=" + rt_int_to_str(bad_mode) + " BAD_OUT=" + rt_int_to_str(bad_out)
+}
+
 fn main() Str {
-    return check_len(255) + check_len(256) + check_len(257) + check_len(513) + check_bad_layout() + check_bad_utf8()
+    return check_len(255) + check_len(256) + check_len(257) + check_len(513) + check_bad_layout() + check_bad_utf8() + check_bad_mode_and_nonempty_out()
 }
 "#;
         let mods = generated_semantic_modules(&gen_files, boundary_driver);
         let out = run_av_auto_package_str("v03-boundary", &mods, None).expect("v03 boundary run");
         assert_eq!(
-            out, "N=255:1 N=256:1 N=257:1 N=513:1 BAD_LAYOUT=-9 ROWS=0 BAD_UTF8=-4 UROWS=0",
+            out, "N=255:1 N=256:1 N=257:1 N=513:1 BAD_LAYOUT=-9 ROWS=0 BAD_UTF8=-4 UROWS=0 BAD_MODE=-10 BAD_OUT=-9",
             "unexpected boundary output: {out}"
         );
     });

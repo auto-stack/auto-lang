@@ -40,9 +40,15 @@ required-features = ["portable-frontend"]
 
 [features]
 portable-frontend = []
+m4-generated-driver = []
 aac-semantics = []
 aac-foreign-semantics = ["aac-semantics", "dep:ace-abi", "dep:serde_json"]
 aac-ct-bootstrap = ["aac-semantics", "dep:ace-aac-host-conformance", "dep:ace-native", "dep:serde_json"]
+
+[[bin]]
+name = "prepare-m4-generated"
+path = "src/bin/prepare-m4-generated.rs"
+required-features = ["m4-generated-driver"]
 
 [[bin]]
 name = "prepare-semantic-foreign"

@@ -95,5 +95,8 @@ PLAN-1055 在共享条件循环规则中从组合 profile 选取一个 `cond` �
   - `-7`：语法错误或错误节点（保留原始诊断，`rows` 保持空）
   - `-8`：无损校验失败（`rows` 保持空）
   - `-9`：存储布局不兼容（非 32768 宿主分页或输出非空）
-  - `-10`：生成前端契约版本/容量/标志不兼容（要求 `contract=2`、`max_source_bytes=524288`、`page=256`、`host_page=32768`、`flag_generated=8`、`format_text_flag=16`）
-- **实测范围与对照边界**：Spark debug `ace-aac-frontend` 验证 `255/256/257/513` 跨页往返、30 行 AST 与 `DIAG 2 0 32 2` 逐字节一致、`bind_source` 返回 `P=30 OK=1 B=0 D=90 U=30 M=0 E=0`、`Rust`/`Handwritten`/`Generated` 三路 CST 0-Diff、`fn main() int { return 2 + 3 * 4 }` 受检执行得 `14`。`32767/32768/32769` 单块 `ListPush` 在 AV debug 模式下触及 `deep_size_capped` 二次开销（`>60s`），其全量往返由 Parser-021 Spark `--release` 证据（`47.84s`）单独记录；Windows/Aunix 复验交 `M4-W`/`M4-A`。
+  - `-10`：生成前端契约版本/容量/标志/`mode` 不兼容（要求 `mode=0`、`contract=2`、`max_source_bytes=524288`、`page=256`、`host_page=32768`、`flag_generated=8`、`format_text_flag=16`）
+- **实测范围与对照边界**：
+  - **日常调试组 `ace-aac-frontend`**（内存 AV，18/18，`<= 8.2s`/例）：验证 `255/256/257/513` 跨页往返、非 32768 布局与非空输出缓冲拒绝（`-9`）、`mode != 0` 与契约/标志失配拒绝（`-10`）、非法 UTF-8 拒绝（`-4`）、30 行 AST 与 `DIAG 2 0 32 2` 逐字节一致、`bind_source` 原始表长度与摘要一致（`P=30 OK=1 B=0 D=90:2097589 U=30:3091598 M=0:7 E=0`）、`Rust`/`Handwritten`/`Generated` 三路 CST 0-Diff，以及独立 Rust 管线对 `fn main() int { return 2 + 3 * 4 }` 的受检执行 sanity check（`14`）。
+  - **显式生成前端全链验证入口 `prepare-m4-generated`**（`--features m4-generated-driver`，`tests/aac-syntax/src/bin/prepare-m4-generated.rs` + `tests/aac-syntax/m4_generated_driver.at`）：在 AV（`PackageAvTarget::cold`）上装配 35 模块纯生成闭包（5 个未改生成模块 + `aace_generated_frontend.at` + 26 个真实 `core_hir.at` 闭包模块 + 数据模块，零手写 `syntax_*.at` / `source_ast.at`），产出与手写 `aac1053-compile.exe` 逐字节一致的 Checked HIR（`auto.hir.core.draft`）、280 字节 `abc`（`abc_blake3=110ecfaf0ca54cd46e4360fd617650394b93d68624df3169e16ccae7e9666ebb`）并经 `ace_av_core` 受检执行得 `14`，破损源码输出逐字节一致的 `ERROR source.syntax 0 0..32` 且不发布 HIR/ABC。
+  - **已知限制**：`32767/32768/32769` 单块 `ListPush` 在 AV debug 模式下触及 `deep_size_capped` 二次开销（`>60s`），其全量往返由 Parser-021 Spark `--release` 证据（`47.84s`）单独记录；Windows/Aunix 复验交 `M4-W`/`M4-A`。
