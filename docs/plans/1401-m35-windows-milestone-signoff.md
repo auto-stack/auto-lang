@@ -557,6 +557,21 @@ W2 在 `4ff17c14c0` 的产品内容上重跑并更正了 s4 摘要的笔误（14
 
 **2026-12-22 · [排期同步](../design/strategy/v06-m3-m35-execution.md)**　责任仓进度仍为 2/8。W1、W2、W3a、W3b 已归档。[OS-102 的 T-11](../../../auto-os/docs/plans/archive/102-m35-aunix-wayland-acceptance.md#L472) 已交增量 18。接手时按 271 键原分派追到 274 键，复核 actual.csv 的 206 通过、53 已批准不适用、0 失败、15 待验、0 受阻和 H4。增量 16 的 81 个受阻键已有后续结果。Win 仍须核 W3a 的 15 个待验键和候选变更。非首发 89 行是 Spark 原台账移交 M8 完成后的范围，不抵扣这 15 键。S5b-K 由 OS-111 独立交 1420。本条只登记来源，未在 Spark 代签或改写原始收据。 本次未执行，既有验收要求与进度不变。
 
+#### T-04 增量 17 · 2026-12-21 OS-102 r09 入账（Win→Aunix x86-64 交叉编译与非首发 24 应用延后裁定）
+
+- **脚本与反控（`D:/autostack/plan-artifacts/plan-1401/auto-lang/r01/delta17/ingest17.py`，`0.0041s`）**：基于 `delta16/actual.csv`（`bd1b0b4b…`）并入 `OS-102` `r09/w3b-keys-r09.csv`（`fac4e4ec…`）与 `r09/reconcile.json`（`cd596c3c…`）。**7/7** 副本反控拒绝。`delta17/actual.csv` SHA-256 `c46b2c7d3a7418d365115911963501719f609612d5e5b78ea1aa5ae0057f9be0`，`delta17/ingest.json` `15649fbe709f6e22ceaded6b84620f33a0fac9f9dc012893a6890db189fa98ab`。
+- **裁定边界记录**：2026-12-21 用户裁定 #1 批准 Win→Aunix x86-64 交叉编译（**Spark→Aunix ARM64 交叉编译仍须在 `OS-105`/`S5b-K` 独立验证，不被豁免**）；裁定 #2 将非首发 24 款应用延后至 M8 完成后再发（48 条单应用 C01 键转 `已批准不适用`，保留 2 条 C01 汇总键）。
+
+| 分线 | 通过 | 已批准不适用 | 失败 | 待验 | 受阻 | 说明 |
+|---|---:|---:|---:|---:|---:|---|
+| W1（[1399](archive/1399-m35-windows-language-aac-acceptance.md)） | **47** | 0 | 0 | 0 | 0 | `@3d0aafb620` 全部闭合；`1413-W` **通过** |
+| W2（[1400](archive/1400-m35-windows-native-abi-acceptance.md)） | **47** | **1** | 0 | 0 | 0 | `@3d0aafb620` 全部闭合；B10 已批准不适用 |
+| W3a（[UI-278](../../../auto-ui/docs/plans/archive/278-m35-windows-ui-desktop-acceptance.md)） | **42** | **2** | 0 | **15** | 0 | 见增量 15（披露 `T-08` 豁免、`DEBT-024/025`） |
+| W3b（[OS-102](../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md) r09） | **47** | **50** | 0 | 0 | **23** | 正式 H4 `d3c11c2e…` 已签；`auto-man` `nix_adapter` `8/8`（`f990b4c`，`3ae143b8…`）与 `elf03_twin` `1/1`（`1e56d1d6…`）闭合；`+8` V-09 同源重建转 `通过`、`+48` 非首发应用转 `已批准不适用`；剩余 `23` 项诚实保留 `受阻`（`v09_language_bundle_delta: 17`、`c01_debut_residual: 4`、`c01_aggregate_debut_pending: 2`） |
+
+- **合计 274 键：183 通过、53 已批准不适用、0 失败、15 待验、23 受阻**。
+- **诚实保留 `status: executing`**：待补齐剩余 W3b 23 项（17 项语言包增量 + 4 项 Launcher/Explorer 现场 + 2 项 C01 汇总）、W3a 15 项 `待验` 裁定及 `OS-102` `T-10` 独立复审后再推进 T-06～T-08。
+
 ## 10. 待澄清事项
 
 无上次基准或变基身份残缺时由该仓负责人提供实例、差异和重建链。范围变更须由对应负责人说明批准来源。无法确认时保持未签，不能让 Spark 重新打开所有历史计划。
