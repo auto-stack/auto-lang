@@ -117,3 +117,27 @@ PLAN-1055 在共享条件循环规则中从组合 profile 选取一个 `cond` �
   - 手写 `__fstr` 调用保留作者身份（`flags == 0`），语义层继续按普通用户函数绑定与降级。
 - **诊断坐标与边界守卫**：`aac/source/source_position.at` 的 `diagnostic_positions` 增加 `length < 0 || length > paged_len(bytes) || paged_len(diagnostics) % 4 != 0` 失败即拒（返回 `POSITION_ERR`）；跨 `32768 B` 分页边界的中文、表情与 CRLF 坐标及 UTF-16 代理对中点向下取整规则与 Rust `LineIndex` 一致。
 - **跨平台验证边界**：日常组 `ace-aac-frontend` 中 `m4::source_map::*` 在 AV 上验证流式 UTF-8、坐标守卫、插值捕获与标志交换负控（5 例均 `<= 1.0s`）；`59999..524289 B` 实文件 `catalog_directory`、`semantic_driver`（含 Checked HIR 与文本值）、跨页坐标及错配分隔符增量修复在 Spark Linux ARM64 上由 `prepare-native`（已按 `cfg!(windows)` 兼容 Linux 目标与链接参数）制备的原生 ELF 实跑通过。Windows/Aunix 复验交 `M4-W`/`M4-A`。
+
+## PLAN-1427 增量（SD-01，仅 `aace-dev` 研发线生效）
+
+本节仅记录 `auto-lang/aace-dev` 研发线上 M4 多配置生成前端的装配、校验与语法观察约定；`master` 与 M3/M3.5 候选入口保持不变。
+
+- **冻结的多配置生成包**（`tests/aac-syntax/fixtures/aace-frontend/`，`auto-parser@2f7175cc5a991e90c59af199207451ae7d5a09db`，`grammars/auto-source.at` SHA-256 `f5d5b424…a988`）：除既有 `scalar` 外固定六组必需配置与一组普通 Auto 对照，各自五文件未改生成物、逐文件字节数与 SHA-256 记录在 `profiles.locked.json`：
+  - `auto`：`auto-source/auto+auto-file-mode`，`GrammarId f4c22ff5…`，`source_hash f8d2f63a…`，domain `bcaa8104…`
+  - `auto-plain`：`auto-source/auto`（无 Overlay 对照），`GrammarId edab9c30…`，`source_hash e4d16f72…`
+  - `aac`：`auto-source/aac`，`GrammarId 63e783c0…`，`source_hash b27454d0…`
+  - `config-document`：`auto-source/config-document+auto-config`，`GrammarId 130f7519…`，`source_hash 7153d50b…`
+  - `age-h0`：`auto-source/age-h0+auto-age`，`GrammarId 15b9c30e…`，`source_hash 4780a8d1…`
+  - `age-component`：`auto-source/age-component+auto-ui-component`，`GrammarId e7c37b71…`，`source_hash 73643a5e…`
+  - `age-package`：`auto-source/age-package+auto-ui-component`，`GrammarId 1a2e1a2b…`，`source_hash a42d2c5f…`
+- **装配端预校验**（`tests/aac-syntax/src/m4_profiles.rs`）：以调用方锁定的生成器 banner、语法源摘要、profile、有序 Overlay、角色映射（domain）摘要、`GrammarId`、contract（`aace-frontend/v2`）、codec（`v6`）、页宽（`256`/`32768`）、`max_source_bytes 524288` 及五文件清单为独立预期；对实际装入的模块字节与名称逐项校验。缺件、多余/重复、单字节漂移、错代、错 profile/Overlay/domain 摘要、错包整包替换、模块互换（`self-declared file` 检查）与自带清单替换在编译前具名拒绝。五模块始终走真实 `use app.aace_*` 包导入，不展平、不拼装 Rust AST、不手调生成文件、不加载手写语法表。
+- **可重放装配命令**：`cargo run --offline -p ace-aac-syntax-conformance --features m4-generated-driver --bin prepare-m4-profile -- <config> <new-absolute-out-dir>`（`config ∈ scalar|auto|auto-plain|aac|config-document|age-h0|age-component|age-package`）。输出五模块副本、装配写入的 `profile_identity.at`（实际校验后的身份：config/profile/generator/grammar 摘要/GrammarId/source_hash/domain_hash/overlays/modules_digest/版本/页宽/计数）、`semantic_frontend.at`、`semantic_tree.at`、`paged.at` 及 `manifest.json`（`schema=m4-aace-frontend-assembled/1`）。
+- **Auto 可读身份与查询接口**（`tests/aac-syntax/aace_generated_frontend.at` 与 `app.profile_identity`）：
+  - 身份：`frontend_grammar_name()`、`frontend_grammar_id()`、`frontend_source_hash()`、`frontend_domain_map_hash()`、`frontend_codec_version()`、`frontend_overlay_count()`、`frontend_n_domain_roles()`、`frontend_n_rules()/frontend_n_tokens()/frontend_n_fields()`，以及 `profile_identity` 的 `config_name/profile_name/generator_commit/grammar_source_sha256/grammar_id/source_hash/domain_map_hash/overlay_list/modules_digest/contract_version/codec_version/internal_page_elems/host_page_elems/max_source_bytes`。
+  - 规则与种类查询：`frontend_n_rules(pg)`、`frontend_rule_kind(r)`、`frontend_rule_kind_base()`、`frontend_rule_name(pg,r)`、`frontend_rule_name_len(pg,r)`、`frontend_rule_name_is(pg,r,s)`、`frontend_find_rule_kind(pg,name)`、`frontend_n_tokens(pg)`、`frontend_token_kind(t)`、`frontend_token_kind_base()`、`frontend_token_name(pg,t)`、`frontend_token_name_len(pg,t)`、`frontend_token_name_is(pg,t,s)`、`frontend_find_token_kind(pg,name)`、`frontend_n_fields(pg)`，覆盖 `aac/semantics/domains/domains.at` 对 `n_rules/rule_kind/rule_name` 的使用形态，避免下游另造语法表。
+- **严格检查与容错语法观察共用同一解析结果**：`frontend_parse_core` 统一执行 mode/契约/页布局/512 KiB/UTF-8 校验与 `parse_cst_for_semantics`，两条入口只分叉发布策略：
+  - 严格 `frontend_parse_semantic_source(pg, mode, src, id, origin, rows, diagnostic, firsts, nullable)`：保持 `-10`（无效 mode/契约）、`-9`（布局/非空输出）、`-3`/`-4`/`-8`，诊断非空或存在错误节点返回 `-7` 且 `rows` 保持空（无 Checked HIR 发布）。
+  - 容错观察 `frontend_observe_semantic_source(pg, mode, src, id, origin, root_out, trees, edges, decls, rows, diagnostic, captures)`：同源同解析，保留错误节点和原位置，返回 AST 行数并交付 CST/10 列 AST/原始诊断/捕获/来源。
+  - 读取与渲染接口：`frontend_cst_canonical/frontend_cst_*`（8 列 CST 访问器）、`frontend_ast_canonical`（10 列 AST）、`frontend_render_diagnostics`（4 列原始诊断）、`frontend_extract_domain_role_rows` + `frontend_domain_roles_canonical`（5 列领域角色行）。
+- **1426 身份对齐**：装配检验并随 `profile_identity` 输出的 `overlay_list/generator_commit/modules_digest/source_hash/domain_map_hash/profile` 对应 1426 `aac/store/store.at::frontend_identity_key` 与 `overlay_order_digest` 的六轴身份字段，供下游绑定查询与恢复准入；1426 的 store/query 代码与语义不改。
+- **实测范围与边界**：Spark Linux ARM64 上 `m4::generated_profiles::*` 12 例（`v01_profile_*` 8 例逐配置真实装配与独立 Rust 参考的 CST/10 列 AST/诊断/位置 0-Diff、`v01_scalar_abc_execution_14_preserved`、`v01_scalar_comparator_three_way_parity`、`v02_profile_switch_and_switchback_reproduces_identical_result`、`v02_wrong_selection_tamper_and_missing_import_rejected_before_compile`、`v03_strict_and_tolerant_separation_and_repair`、`v03_invalid_mode_keeps_minus_10_and_observation_rejects_nonempty_buffers`），单例均 `<= 10s`；原 `prepare-m4-generated` scalar 全链复放一致（`module_count=35`、`abc_bytes=280`、`abc_blake3=110ecfaf…6ebb`、`exec_result=14`、`bad=ERROR source.syntax 0 0..32`）。Windows/Aunix、真实 GUI 宿主及下游目录/角色/事件消费分别归 `M4-W`/`M4-A` 与 1428～1432。
