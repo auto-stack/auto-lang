@@ -11,14 +11,14 @@
 **先读本文 §3、§4 和 §5 的[分平台交接表](#handoff)，再从 [1401 · W4](../../plans/1401-m35-windows-milestone-signoff.md) r4 收口剩余验收回执。** 具体输入、测试命令、反例和验收标准见各接收计划的 §5～8，已验范围与首败见 §9。UI-261 使用 §4～6。旧记录与修订冲突时使用最新修订。
 
 1. **同步和选版**　在 Win 主机按 §6 核九个独立仓的默认分支、上游与本地改动。对干净主检出逐仓执行 `git pull --rebase`，保留在途工作树。记录本机实际采用的完整 SHA、锁、工具与产物摘要。对照 AutoOS 的 `git ls-tree -r HEAD -- apps`，将独立产品版本和组合版本分列。
-2. **核清验证范围**　1401 §9 增量 14 已记录 12/12 外部阻断清零（`missing-deliverables.json` 为 `[]`），增量 15 已入账 W3a（`UI-278` 归档 59 键：42 通过 / 2 已批准不适用 / 15 待验），当前总账 **136 通过 / 3 已批准不适用 / 0 失败 / 135 待验**。独立外部项 `Man-008` 已归档（`7/7`，`auto-man@7178718`）。待 `OS-102` 交齐 W3b 120 键及 Aunix H4 回执，并裁定 15 项 W3a 待验。
+2. **核清验证范围**　1401 §9 增量 14 已记录 12/12 外部阻断清零（`missing-deliverables.json` 为 `[]`），增量 16 已入账 W3a（`UI-278` 归档 59 键）与 `OS-102` r08（正式最小双代 H4 `d3c11c2e…` + W3b 120 键），当前总账 **173 通过 / 5 已批准不适用 / 0 失败 / 15 待验 / 81 受阻**。独立外部项 `Man-008` 已归档（`7/7`，`auto-man@7178718`）。**正式 H4 已就绪，可解锁 `OS-106`（D04）启动准备**；W4 终签待裁定 15 项 W3a 待验与 81 项 W3b 受阻（5 桶）。
 3. **分派与去重**　按来源、提交、目标、场景和检查名映射 §5。17 个移交键中，6 个 W 和 10 个 A 由 Win 端按阶段接收，S5b-K 留在 Spark。M3 安装项走 §4，独立 WinGet 业务 [Man-008](../../../../auto-man/docs/plans/archived/008-install-windows-winget.md) 已归档（7/7）。
-4. **当前可执行项**　Win 端继续 [OS-102 · W3b](../../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md)（已达 30/120 键通过、B08-A r2 通过）与 [UI-261 · M3 B06](../../../../auto-ui/docs/plans/261-m3-desktop-input-and-file-services.md)（live Wayland 自动化 4/4+4/4 通过，待解锁 COSMIC 物理交互），随后推进 M3 安装态 OS-106 → OS-107 → OS-108 →（1418 ∥ OS-109）→ 1419，以及 M3.5 终签 1420。
+4. **当前可执行项**　`OS-102` r08 已签正式最小双代 **H4**（`d3c11c2e…`，`T-05`/`T-06` 关闭，进度 `3/11`），可启动 **`OS-106`（D04）** 集成镜像准备；[UI-261 · M3 B06](../../../../auto-ui/docs/plans/261-m3-desktop-input-and-file-services.md) 待解锁 COSMIC 物理交互，随后推进 `OS-106 → OS-107 → OS-108 →（1418 ∥ OS-109）→ 1419`，以及 M3.5 终签 `1420`。
 
 | 当前接收方 | 先做哪步 | 本轮重点 |
 |---|---|---|
-| [1401 · W4](../../plans/1401-m35-windows-milestone-signoff.md) r4 | T-04～06 | 12/12 外部阻断已清零；增量 15 已入账 W3a（136 通过 / 3 不适用 / 0 失败 / 135 待验）；待 W3b（OS-102）与 H4 回执后签 W4，交 1420 |
-| [OS-102 · W3b](../../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md) r3 | T-02、T-05/06/07 | B08-A r2 已通、V-09 1040/1041/1398/1403/1405 已通；收尾 B09-A（`libmpv` 已装）、H4 终签与 90 项待验键 |
+| [1401 · W4](../../plans/1401-m35-windows-milestone-signoff.md) r4 | T-04～06 | 12/12 外部阻断已清零；增量 16 已入账 W3a+W3b+H4（173 通过 / 5 不适用 / 0 失败 / 15 待验 / 81 受阻）；待裁定差额后签 W4 |
+| [OS-102 · W3b](../../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md) r3 | T-02/03/04/07～11 | **正式 H4 已签（`T-05`/`T-06` 闭合，`3/11`）**；B08-A r2、B09-A 媒体+缩放+RQ 隔离、`auto-man-install` 来宾 `3/3+19/19` 已通；W3b `37 通过 / 2 不适用 / 81 受阻`（5 桶） |
 | [UI-261 · M3 B06](../../../../auto-ui/docs/plans/261-m3-desktop-input-and-file-services.md) r3 | T-05 | live Wayland 自动化 4/4+4/4 已通；待解锁 COSMIC 控制台实测 IME、剪贴板、拖放、文件对话框与双档缩放指针命中 |
 
 **结果回传**　每条检查保留 `key,owner,candidate,status,evidence`，另记系统与架构、执行命令、退出码、实际分母、首败、修复和复验。未执行、失败、批准排除与通过分列。来源计划已归档不抵扣目标验收。
@@ -68,7 +68,7 @@
 | — | [1399 · W1](../../plans/archive/1399-m35-windows-language-aac-acceptance.md) | **已归档 8/8** | `@3d0aafb620` 47/47 通过（含 `1413-W` 通过）。 |
 | — | [1400 · W2](../../plans/archive/1400-m35-windows-native-abi-acceptance.md) | **已归档 9/9** | `@3d0aafb620` 47 通过 / 1 已批准不适用 / 0 失败（`D-1400-08/09/10` 闭环）。 |
 | — | [UI-278 · W3a](../../../../auto-ui/docs/plans/archive/278-m35-windows-ui-desktop-acceptance.md) | **已归档 10/10 + T-11** | `@d613af87` 完成 T-08 豁免、`DEBT-022/023` 关闭及 T-11 桌面外壳修复（新登 `DEBT-024/025`）。 |
-| 1 | [1401 · W4](../../plans/1401-m35-windows-milestone-signoff.md) | 执行中 2/8 | 增量 15 **12/12 外部阻断清零 + W3a 已入账**（136 通过 / 3 不适用 / 0 失败 / 135 待验）；待 W3b/H4 入账并裁定 15 项 W3a 待验后签 W4。 |
+| 1 | [1401 · W4](../../plans/1401-m35-windows-milestone-signoff.md) | 执行中 2/8 | 增量 16 **W3a+W3b+H4 已入账**（173 通过 / 5 不适用 / 0 失败 / 15 待验 / 81 受阻）；待裁定 W3a 15 项与 W3b 81 项（5 桶）后签 W4。 |
 | 5 | [1418 · J01](../../plans/1418-m3-language-candidate-acceptance.md) | 草案 0/8 | 接 OS-108、A09、B10。Windows 与 Aunix x86-64 核语言、标准库、三端和历史差异，和 J02 并行。 |
 | 6 | [1419 · J03](../../plans/1419-m3-joint-milestone-signoff.md) | 草案 0/7 | J01 与 J02 交齐同版结论后核批量回归与差额，签 M3。 |
 | 独立终签 | [1420 · S5d](../../plans/1420-m35-joint-milestone-signoff.md) | 草案 0/8 | 接 W4 与 S5b、S5c、D7、L1/L2。核四种环境的版本、拒绝、恢复与范围后签 M3.5。无需等待 J03。 |
@@ -80,8 +80,8 @@
 | 顺序 | 计划 | 当前进度 | 下一步与并行条件 |
 |---|---|---|---|
 | 1 | [UI-261 · B06](../../../../auto-ui/docs/plans/261-m3-desktop-input-and-file-services.md) | 执行中 4/7 | live `wayland-1` 自动化 4/4+4/4 已通；待解锁 COSMIC 控制台验 IME、剪贴板、拖放、文件选择与双档缩放指针命中。 |
-| 1 | [OS-102 · W3b](../../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md) | 执行中 1/11 | `B08-A` r2 已通、V-09 1040/1041/1398/1403/1405 已通、`libmpv` 已装；W3b 键草案 30 通过 / 90 受阻，待收尾 B09-A 与 H4 终签。 |
-| 2 | [OS-106 · D04](../../../../auto-os/docs/plans/106-m3-first-integrated-image.md) | 草案 0/6 | 接已归档 B07、Notes-010 与 Counter 阶段件。采用桌面包核 H4，空盘安装后交 OS-107。 |
+| 1 | [OS-102 · W3b](../../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md) | 执行中 3/11 | r08 **正式 H4 已签（`d3c11c2e…`，`T-05`/`T-06` 闭合）**；B08-A r2、B09-A 媒体/缩放/RQ 隔离、`auto-man-install` 来宾 `3/3+19/19` 已通；W3b **`37 通过 / 2 不适用 / 81 受阻`**（5 桶），`D:` 已回收 `46.25 GB`。 |
+| 2 | [OS-106 · D04](../../../../auto-os/docs/plans/106-m3-first-integrated-image.md) | 草案 0/6 | **前置 H4 已就绪（`d3c11c2e…`）**，接已归档 B07、Notes-010 与 Counter 阶段件；空盘安装后交 OS-107。 |
 | 3 | [OS-107 · C02](../../../../auto-os/docs/plans/107-m3-counter-installed-matrix.md) | 草案 0/6 | 在 D04 安装机核 Counter 与 Notes 各四格，接 B06 的实际输入证据。 |
 | 4 | [OS-108 · D06](../../../../auto-os/docs/plans/108-m3-release-candidate-freeze.md) | 草案 0/6 | 接八格、D02～05、B06～09、A09 与入选产品（全部 Spark 来源已归档），在待冻版本验联动后冻结 ISO。 |
 | 5 | [OS-109 · J02](../../../../auto-os/docs/plans/109-m3-installed-system-acceptance.md) | 草案 0/6 | 接 D06 后空盘重装，核断介质启动、11 个安装恢复键与所有业务键。和 J01 并行。 |
