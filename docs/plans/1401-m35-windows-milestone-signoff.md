@@ -514,6 +514,18 @@ W2 在 `4ff17c14c0` 的产品内容上重跑并更正了 s4 摘要的笔误（14
 - **守卫与清理**：所有本轮临时工作树（Windows `fix-web-lock`、`land-launcher-005-ui`、`os-w4-blockers`；Spark `man-009-close`、`term-031`、`config-018`、`man-007`）均经 `wt-guard.ps1` 或 `find -type l` 核验零链接后完整移除，对应临时分支与 Spark 计划材料目录已清理。
 - **诚实保留 `status: executing`**：`delta13/missing-deliverables.json` 仅余 1 项 **`CONFIG-018-A2R-CODEGEN`**；同时 W3a（`UI-278` 59 键）与 W3b（`OS-102` 120 键 + Aunix H4）终态回执尚未收齐，按 §5.3/§5.4 未闭项不得冒签。
 
+#### T-03 增量 14 · 2026-12-21 第 12/12 项外部阻断 `DRAFT-CONFIG-018` 闭环归档（外部阻断清零）
+
+- **阻断清零（`12/12 CLOSED`，剩余 `0`）**：收据位于 `D:/autostack/plan-artifacts/plan-1401/auto-lang/r01/delta14/`（`missing-deliverables.json` `[]` SHA-256 `37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570`、`closed-blockers.json` `6746f147a0e122cfc293d3da897167782e33f21ccdabf33d74ae133518cae732`、`repos-snapshot.json` `6bbd1b2e73a8fcb20c098df70fffd86a2078706dd0d4fc3c8ef462aead73f548`）。
+- **`DRAFT-CONFIG-018` / `CONFIG-018-A2R-CODEGEN` · CLOSED（`auto-os-config@d5523a69ab926f423733a52006ffb1c83f14af68`，6/6 已归档并同步双端）**：
+  - **根因 1（333 项 `rustc` 编译错）**：Spark 本地 `auto-ui/target/debug/emit-aunix-a2r-app` 陈旧（构建于 `2026-12-20 09:14`，早于 `PLAN-283/284/285` 合入）；从 `auto-ui@b77bc55c` 重建后发射产物 `cargo check --offline` 立即 0 错误（`source_sha256: c1f39e59…`、`a2r_lib_rs_sha256: 47fe3c6b…`，与 `PLAN-285` 报告逐字节一致），**无需修改 `auto-ui`**。
+  - **根因 2（A2R 启动期 panic）**：实跑 `a2r-independent`/`a2r-rq` 捕获 `view.rs:2121:44: button requires onclick`（`client_rc=101`）；定位发射产物 22 处 `View::button(...)` 缺 `.on_click(...)`（`desktop_page.at` 21 个激活态按钮 + `theme_picker.at:30` `settings-trigger`），于 `2761e2c536` 显式补齐 `onclick: .Noop` / `onclick: .Toggle`（`MISSING_ON_CLICK_COUNT=0`），并加固 `tests/verify_spark_settings.py`（裸 `Xvfb` `xwininfo -root -tree` 回退 + `client_healthy` 反 panic 门禁 + `cargo check --offline` 先行解析锁）。
+  - **五模式全过（私有 `Xvfb :23`，`client_healthy: true`，0 panic）**：`backend-only` **PASS**（9 模块、4×HTTP 400、只读/并发/损坏/备份失败分离、`port_released: true`）；`av-independent` **PASS**（`0x200002`、`port_released: true`）；`av-rq` **PASS**（`rq17`、`adopted: true`、`0x200002`、`listener_gone: true`）；`a2r-independent` **PASS**（`0x200002`、`port_released: true`）；`a2r-rq` **PASS**（`rq18`、`adopted: true`、`0x200002`、`listener_gone: true`）；`V-04` 核 `libautoterm_core.so`（`de5be768…`，22 项 `autoterm_engine_*` 导出、缺库 `OSError`、断服 `URLError`）。
+  - **A2R `spark-arm64-dev` 产物摘要（`ELF64 DYN AArch64 PIE`）**：`source_sha256: b96e290165a1ef65da35563ad61e1f7d86fb92f0f4f34f43ae6e51f729544469`、`a2r_lib_rs_sha256: b831a25655c4986a0831636208b1addb088c548a22b4b8315bd1dcc414f5af50`、`Cargo.lock: 6b69a88b5822b9a292441fc0a81d648825d96143cda243626b1a22597cbedd67`、`elf_sha256: 9ce3b1a03350c7b88a8457c328b63160b1a1dbfcfd24781b5e498f8515b50654`、`manifest_sha256: 3ba1c08cf40bc005e6ab87ffe12efb117f07d8a10daff33545d5d7fedd2c6c41`、`release_sha256: 82dc70e0dea3490a68767a36995496ca4b87c55df3c7edb1d4138fb16613b649`。
+  - **归档文档**：[PLAN-018](../../../auto-os-config/docs/plans/archive/018-m3-settings-persistence-and-pty.md) · [review](../../../auto-os-config/docs/reviews/plan-018.md) · [report](../../../auto-os-config/docs/reports/plan-018.md) · [spec](../../../auto-os-config/docs/specs/spark-settings-persistence.md)。
+- **守卫与清理**：Spark 专树 `~/autostack/.wt/config-018`（零符号链接守卫通过）与 `~/autostack/plan-artifacts/plan-018` 已清理。
+- **诚实保留 `status: executing`**：12/12 外部阻断已全部交付并同步至 Windows（`missing-deliverables.json` 为 `[]`），但 W3a（`UI-278` 59 键）、W3b（`OS-102` 120 键）及 Aunix H4 终态回执尚未正式入账总账（当前仍为 94 通过 / 1 已批准不适用 / 0 失败 / 179 待验），按 §5.3/§5.4 未闭项不得冒签。
+
 ## 10. 待澄清事项
 
 无上次基准或变基身份残缺时由该仓负责人提供实例、差异和重建链。范围变更须由对应负责人说明批准来源。无法确认时保持未签，不能让 Spark 重新打开所有历史计划。
