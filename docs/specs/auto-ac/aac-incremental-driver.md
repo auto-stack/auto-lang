@@ -76,6 +76,24 @@
 
 AV 缓存失效后的冷构建由消费端显式处理。Auto 准入策略的拒绝结果单独验证。
 此处不改变页格式、六轴键、原生发布协议或 Gen1 认证条件。
+
+## 生成式前端依赖身份与恢复约定（PLAN-1426，研发线 `aace-dev`）
+
+本节仅记录 `aace-dev` 研发线已验证的生成式前端增量身份扩展，不改变 M3/M3.5 候选或生产入口行为。
+
+- **六轴生成前端身份**（`aac/store/store.at`）：
+  - `overlay_order_digest(overlays)` 使用域分离长度前缀 hash（`ac1426/overlay-step/v1` → `ac1426/overlay-order/v1`）绑定 Overlay **顺序**、数量与内容摘要。
+  - `frontend_identity_key(schema, profile, overlay_order, dialect_map, generator, artifact_digest)` 在独立域 `ac1426/frontend-id/v1` 下绑定 **Schema、profile、Overlay 顺序、方言/角色映射、生成器身份与产物摘要**；任一轴变化即换键，切回原值恢复原键。
+  - `bound_build_identity(build_key, frontend_key)` 将原六轴 BUILD 身份与生成前端身份绑定（`ac1426/build-frontend/v1`）。
+- **查询失效与词法门禁**（`aac/driver/query.at`、`aac/syntax/syntax_incremental.at`）：
+  - `frontend_fact_key(...)` 在 `ac1426/query-frontend/v1` 域把完整查询键绑定到生成前端身份；`frontend_reuse_decision(...)` 仅在身份等价且未取消时允许复用（`5 = frontend-changed`，`6 = cancelled-no-reuse`）。
+  - `incremental_lex_bound(...)` 在身份缺失、不匹配或已取消时 fail-closed 返回空 `toks_out`（`fb_frontend_mismatch = 5`，`fb_cancelled = 6`），不复用旧 token 流。
+- **恢复准入与受保护发布**（`aac/store/store.at`）：
+  - `restore_frontend_admit(...)` 扩展 `admit_code`，新增 `7 = cancelled`、`8 = frontend-mismatch`；损坏、取消或身份漂移均不得复用旧缓存。
+  - `publish_guarded_code(...)` 扩展 `publish_code`，新增 `4 = cancelled-kept-old`、`5 = stale-version-kept-old`、`6 = restore-failed-kept-old`，确保取消、旧版本及恢复失败不覆盖最后有效发布。
+- **持久 AV 会话绑定**（`tests/incremental/tests/session_restore.rs`）：
+  - `mir::verify` 拒绝未知自定义能力名（`mir.capability-unknown`），不能把任意 `aace-frontend:<id>` 字符串直接塞入 `caps`；且 `FunctionIncrementalSession` 的 `restore` 在仅更换 `project` 且遇 `manifest_absent` 时仍会按内容键查 unit。因此消费端必须在调用 `restore` **前**经独立 store 信封（`frontend-identity.env` + `restore_frontend_admit` 码 `0/1/2/7/8`）完成生成前端身份与完整性准入，不匹配/损坏/取消时 fail-closed 走冷构建，不误命中旧缓存。
+
 ## 包闭包与生成 FFI 装配
 
 - 锁闭包身份 =（lock 内容摘要, 包集摘要, provider, target, capability 集）；

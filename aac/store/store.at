@@ -152,3 +152,133 @@ pub fn checksum_report() Str {
     let h2 = page_checksum("fn main() int { return 42 }")
     return h1 + "," + h2
 }
+
+/// PLAN-1426: order-sensitive digest over the applied grammar overlays.
+/// Reordering `[a, b]` to `[b, a]`, adding, or removing any overlay changes
+/// the digest. Elements are consumed via `remove(0)` to avoid view escape.
+pub fn overlay_order_digest(overlays List<Str>) Str {
+    var acc = ""
+    let n = overlays.len()
+    var i = 0
+    for (i < n) {
+        let ov = overlays.remove(0)
+        acc = axis2("ac1426/overlay-step/v1", acc, ov)
+        i = i + 1
+    }
+    return axis2("ac1426/overlay-order/v1", acc, from_int(n))
+}
+
+/// PLAN-1426: generated-frontend identity key binding all six axes required
+/// for incremental reuse: schema, profile, overlay order digest, dialect/role
+/// mapping digest, generator identity, and emitted artifact digest.
+/// Changing any single axis changes the key; switching back restores it.
+pub fn frontend_identity_key(schema Str, profile Str, overlay_order Str, dialect_map Str, generator Str, artifact_digest Str) Str {
+    let sp = axis2("ac1426/frontend-axis/v1", schema, profile)
+    let od = axis2("ac1426/frontend-axis/v1", overlay_order, dialect_map)
+    let ga = axis2("ac1426/frontend-axis/v1", generator, artifact_digest)
+    return axis2("ac1426/frontend-id/v1", axis2("ac1426/frontend-pair/v1", sp, od), ga)
+}
+
+/// PLAN-1426: binds the existing six-axis BUILD identity to a generated
+/// frontend identity under a dedicated domain.
+pub fn bound_build_identity(build_key Str, frontend_key Str) Str {
+    return axis2("ac1426/build-frontend/v1", build_key, frontend_key)
+}
+
+/// PLAN-1426: restore admission extended with generated-frontend identity
+/// equality and explicit cancellation refusal. Never trusts a cached flag.
+///   0 admit
+///   1 unknown-envelope
+///   2 corrupt-page
+///   3 stale-page
+///   4 dangling-ref
+///   5 missing-coverage
+///   6 with-diagnostics
+///   7 cancelled
+///   8 frontend-mismatch
+pub fn restore_frontend_admit(envelope_ok int, checksum_ok int, key_fresh int, coverage_ok int, diag_ok int, ref_ok int, frontend_same int, cancelled int) int {
+    if (cancelled != 0) {
+        return 7
+    }
+    if (envelope_ok == 0) {
+        return 1
+    }
+    if (checksum_ok == 0) {
+        return 2
+    }
+    if (frontend_same == 0) {
+        return 8
+    }
+    return admit_code(envelope_ok, checksum_ok, key_fresh, coverage_ok, diag_ok, ref_ok)
+}
+
+/// PLAN-1426: guarded publication decision — cancellation, stale version, or
+/// failed restore MUST preserve the last valid publication.
+///   0 commit-ok
+///   1 prepare-failed
+///   2 commit-failed
+///   3 rollback-kept-old
+///   4 cancelled-kept-old
+///   5 stale-version-kept-old
+///   6 restore-failed-kept-old
+pub fn publish_guarded_code(prepare_ok int, commit_ok int, native_ok int, cancelled int, stale_version int, restore_ok int) int {
+    if (cancelled != 0) {
+        return 4
+    }
+    if (stale_version != 0) {
+        return 5
+    }
+    if (restore_ok == 0) {
+        return 6
+    }
+    return publish_code(prepare_ok, commit_ok, native_ok)
+}
+
+/// PLAN-1426: full generated-frontend admission + guarded publish taxonomy.
+pub fn frontend_store_codes() Str {
+    var cs = List<int>.new()
+    cs.push(restore_frontend_admit(1, 1, 1, 1, 1, 1, 1, 0))
+    cs.push(restore_frontend_admit(0, 1, 1, 1, 1, 1, 1, 0))
+    cs.push(restore_frontend_admit(1, 0, 1, 1, 1, 1, 1, 0))
+    cs.push(restore_frontend_admit(1, 1, 0, 1, 1, 1, 1, 0))
+    cs.push(restore_frontend_admit(1, 1, 1, 1, 1, 0, 1, 0))
+    cs.push(restore_frontend_admit(1, 1, 1, 0, 1, 1, 1, 0))
+    cs.push(restore_frontend_admit(1, 1, 1, 1, 0, 1, 1, 0))
+    cs.push(restore_frontend_admit(1, 1, 1, 1, 1, 1, 1, 1))
+    cs.push(restore_frontend_admit(1, 1, 1, 1, 1, 1, 0, 0))
+    cs.push(publish_guarded_code(1, 1, 1, 0, 0, 1))
+    cs.push(publish_guarded_code(0, 1, 1, 0, 0, 1))
+    cs.push(publish_guarded_code(1, 0, 1, 0, 0, 1))
+    cs.push(publish_guarded_code(1, 1, 0, 0, 0, 1))
+    cs.push(publish_guarded_code(1, 1, 1, 1, 0, 1))
+    cs.push(publish_guarded_code(1, 1, 1, 0, 1, 1))
+    cs.push(publish_guarded_code(1, 1, 1, 0, 0, 0))
+    return hex_bytes(cs)
+}
+
+/// PLAN-1426: axis-switch report covering baseline, overlay-order swap,
+/// schema, profile, dialect map, generator, artifact digest, and switch-back.
+pub fn frontend_identity_report() Str {
+    var o_ab = List<Str>.new()
+    o_ab.push("auto-age.at")
+    o_ab.push("auto-config.at")
+    let ov_ab = overlay_order_digest(o_ab)
+    var o_ba = List<Str>.new()
+    o_ba.push("auto-config.at")
+    o_ba.push("auto-age.at")
+    let ov_ba = overlay_order_digest(o_ba)
+    let base = frontend_identity_key("schema-v6", "scalar", ov_ab.clone(), "roles-v1", "gen-2f7175c", "art-v1")
+    var out = base.clone()
+    out = out + "," + frontend_identity_key("schema-v7", "scalar", ov_ab.clone(), "roles-v1", "gen-2f7175c", "art-v1")
+    out = out + "," + frontend_identity_key("schema-v6", "config-document", ov_ab.clone(), "roles-v1", "gen-2f7175c", "art-v1")
+    out = out + "," + frontend_identity_key("schema-v6", "scalar", ov_ba, "roles-v1", "gen-2f7175c", "art-v1")
+    out = out + "," + frontend_identity_key("schema-v6", "scalar", ov_ab.clone(), "roles-v2", "gen-2f7175c", "art-v1")
+    out = out + "," + frontend_identity_key("schema-v6", "scalar", ov_ab.clone(), "roles-v1", "gen-bd54c6a", "art-v1")
+    out = out + "," + frontend_identity_key("schema-v6", "scalar", ov_ab.clone(), "roles-v1", "gen-2f7175c", "art-v2")
+    var o_back = List<Str>.new()
+    o_back.push("auto-age.at")
+    o_back.push("auto-config.at")
+    let ov_back = overlay_order_digest(o_back)
+    out = out + "," + frontend_identity_key("schema-v6", "scalar", ov_back, "roles-v1", "gen-2f7175c", "art-v1")
+    return out
+}

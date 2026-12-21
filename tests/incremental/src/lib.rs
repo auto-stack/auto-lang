@@ -257,3 +257,49 @@ pub fn stage_key(stage: &str, pass: &str, src: &str, gram: &str) -> String {
         &axis2("ac1052/inputs/v1", src, gram),
     )
 }
+
+/// PLAN-1426 mirror of `store.overlay_order_digest`.
+pub fn overlay_order_digest(overlays: &[&str]) -> String {
+    let mut acc = String::new();
+    for ov in overlays {
+        acc = axis2("ac1426/overlay-step/v1", &acc, ov);
+    }
+    axis2("ac1426/overlay-order/v1", &acc, &overlays.len().to_string())
+}
+
+/// PLAN-1426 mirror of `store.frontend_identity_key`.
+pub fn frontend_identity_key(
+    schema: &str,
+    profile: &str,
+    overlay_order: &str,
+    dialect_map: &str,
+    generator: &str,
+    artifact_digest: &str,
+) -> String {
+    let sp = axis2("ac1426/frontend-axis/v1", schema, profile);
+    let od = axis2("ac1426/frontend-axis/v1", overlay_order, dialect_map);
+    let ga = axis2("ac1426/frontend-axis/v1", generator, artifact_digest);
+    axis2(
+        "ac1426/frontend-id/v1",
+        &axis2("ac1426/frontend-pair/v1", &sp, &od),
+        &ga,
+    )
+}
+
+/// PLAN-1426 mirror of `store.bound_build_identity`.
+pub fn bound_build_identity(build_key: &str, frontend_key: &str) -> String {
+    axis2("ac1426/build-frontend/v1", build_key, frontend_key)
+}
+
+/// PLAN-1426 mirror of `query.frontend_fact_key`.
+pub fn frontend_fact_key(
+    query_kind: &str,
+    logical: &str,
+    sig: &str,
+    body: &str,
+    caps: &str,
+    frontend_id: &str,
+) -> String {
+    let base = fact_key(query_kind, logical, sig, body, caps);
+    axis2("ac1426/query-frontend/v1", &base, frontend_id)
+}
