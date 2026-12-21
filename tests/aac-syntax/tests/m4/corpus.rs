@@ -301,6 +301,18 @@ pub enum MismatchKind {
         actual_baseline: String,
         actual_candidate: String,
     },
+    KeyBindingMismatch {
+        key: String,
+        field: &'static str,
+        expected: String,
+        actual: String,
+    },
+    IdentityMismatch {
+        key: String,
+        field: &'static str,
+        expected: String,
+        actual: String,
+    },
     StageMismatch {
         key: String,
         expected: String,
@@ -897,6 +909,125 @@ pub fn generated_auto_av_status(key: &CheckKey) -> FrontendObservation {
 /// - Stage, losslessness, canonical CST, diagnostic count, byte span, and message parity
 /// - Generated frontend absence (always surfaced in `unverified_frontends`, and turns
 ///   into a hard `GeneratedUnverified` mismatch when `require_generated == true`).
+fn compare_observation_pair(
+    k: &str,
+    expected_baseline_executor: FrontendExecutor,
+    expected_other_executor: FrontendExecutor,
+    base_obs: &FrontendObservation,
+    other_obs: &FrontendObservation,
+    mismatches: &mut Vec<MismatchKind>,
+) {
+    if base_obs.identity.frontend != expected_baseline_executor
+        || other_obs.identity.frontend != expected_other_executor
+    {
+        mismatches.push(MismatchKind::ExecutorSwap {
+            key: k.to_string(),
+            expected_baseline: expected_baseline_executor.as_str().to_string(),
+            expected_candidate: expected_other_executor.as_str().to_string(),
+            actual_baseline: base_obs.identity.frontend.as_str().to_string(),
+            actual_candidate: other_obs.identity.frontend.as_str().to_string(),
+        });
+        return;
+    }
+
+    // Bind every field of the 7-part CheckKey (F-01: compact() alone omits digests and sibling names).
+    if base_obs.key.source_sha256 != other_obs.key.source_sha256 {
+        mismatches.push(MismatchKind::KeyBindingMismatch {
+            key: k.to_string(),
+            field: "source_sha256",
+            expected: base_obs.key.source_sha256.clone(),
+            actual: other_obs.key.source_sha256.clone(),
+        });
+    }
+    if base_obs.key.oracle_sha256 != other_obs.key.oracle_sha256 {
+        mismatches.push(MismatchKind::KeyBindingMismatch {
+            key: k.to_string(),
+            field: "oracle_sha256",
+            expected: base_obs.key.oracle_sha256.clone(),
+            actual: other_obs.key.oracle_sha256.clone(),
+        });
+    }
+    if base_obs.key.sibling_files != other_obs.key.sibling_files {
+        mismatches.push(MismatchKind::KeyBindingMismatch {
+            key: k.to_string(),
+            field: "sibling_files",
+            expected: format!("{:?}", base_obs.key.sibling_files),
+            actual: format!("{:?}", other_obs.key.sibling_files),
+        });
+    }
+    if base_obs.identity.profile != other_obs.identity.profile {
+        mismatches.push(MismatchKind::IdentityMismatch {
+            key: k.to_string(),
+            field: "profile",
+            expected: base_obs.identity.profile.clone(),
+            actual: other_obs.identity.profile.clone(),
+        });
+    }
+    if base_obs.identity.grammar_sha256 != other_obs.identity.grammar_sha256 {
+        mismatches.push(MismatchKind::IdentityMismatch {
+            key: k.to_string(),
+            field: "grammar_sha256",
+            expected: base_obs.identity.grammar_sha256.clone(),
+            actual: other_obs.identity.grammar_sha256.clone(),
+        });
+    }
+
+    if base_obs.stage != other_obs.stage {
+        mismatches.push(MismatchKind::StageMismatch {
+            key: k.to_string(),
+            expected: base_obs.stage.as_str().to_string(),
+            actual: other_obs.stage.as_str().to_string(),
+        });
+    }
+    if base_obs.lossless != other_obs.lossless {
+        mismatches.push(MismatchKind::LosslessMismatch {
+            key: k.to_string(),
+            expected: base_obs.lossless,
+            actual: other_obs.lossless,
+        });
+    }
+    if base_obs.canonical_cst != other_obs.canonical_cst {
+        mismatches.push(MismatchKind::CstMismatch { key: k.to_string() });
+    }
+    if base_obs.diagnostics.len() != other_obs.diagnostics.len() {
+        mismatches.push(MismatchKind::DiagnosticCountMismatch {
+            key: k.to_string(),
+            expected: base_obs.diagnostics.len(),
+            actual: other_obs.diagnostics.len(),
+        });
+    } else {
+        for (i, (bd, cd)) in base_obs
+            .diagnostics
+            .iter()
+            .zip(other_obs.diagnostics.iter())
+            .enumerate()
+        {
+            if (bd.start, bd.end) != (cd.start, cd.end) {
+                mismatches.push(MismatchKind::SpanMismatch {
+                    key: k.to_string(),
+                    diag_index: i,
+                    expected: (bd.start, bd.end),
+                    actual: (cd.start, cd.end),
+                });
+            }
+            if bd.message != cd.message {
+                mismatches.push(MismatchKind::DiagnosticMessageMismatch {
+                    key: k.to_string(),
+                    diag_index: i,
+                    expected: bd.message.clone(),
+                    actual: cd.message.clone(),
+                });
+            }
+        }
+    }
+}
+
+fn mark_unverified_frontend(unverified_frontends: &mut Vec<String>, name: &str) {
+    if !unverified_frontends.iter().any(|s| s == name) {
+        unverified_frontends.push(name.to_string());
+    }
+}
+
 pub fn compare_frontends(
     expected_baseline_executor: FrontendExecutor,
     expected_candidate_executor: FrontendExecutor,
@@ -933,68 +1064,14 @@ pub fn compare_frontends(
             mismatches.push(MismatchKind::MissingKey { key: k.clone() });
             continue;
         };
-
-        if base_obs.identity.frontend != expected_baseline_executor
-            || cand_obs.identity.frontend != expected_candidate_executor
-        {
-            mismatches.push(MismatchKind::ExecutorSwap {
-                key: k.clone(),
-                expected_baseline: expected_baseline_executor.as_str().to_string(),
-                expected_candidate: expected_candidate_executor.as_str().to_string(),
-                actual_baseline: base_obs.identity.frontend.as_str().to_string(),
-                actual_candidate: cand_obs.identity.frontend.as_str().to_string(),
-            });
-            continue;
-        }
-
-        if base_obs.stage != cand_obs.stage {
-            mismatches.push(MismatchKind::StageMismatch {
-                key: k.clone(),
-                expected: base_obs.stage.as_str().to_string(),
-                actual: cand_obs.stage.as_str().to_string(),
-            });
-        }
-        if base_obs.lossless != cand_obs.lossless {
-            mismatches.push(MismatchKind::LosslessMismatch {
-                key: k.clone(),
-                expected: base_obs.lossless,
-                actual: cand_obs.lossless,
-            });
-        }
-        if base_obs.canonical_cst != cand_obs.canonical_cst {
-            mismatches.push(MismatchKind::CstMismatch { key: k.clone() });
-        }
-        if base_obs.diagnostics.len() != cand_obs.diagnostics.len() {
-            mismatches.push(MismatchKind::DiagnosticCountMismatch {
-                key: k.clone(),
-                expected: base_obs.diagnostics.len(),
-                actual: cand_obs.diagnostics.len(),
-            });
-        } else {
-            for (i, (bd, cd)) in base_obs
-                .diagnostics
-                .iter()
-                .zip(cand_obs.diagnostics.iter())
-                .enumerate()
-            {
-                if (bd.start, bd.end) != (cd.start, cd.end) {
-                    mismatches.push(MismatchKind::SpanMismatch {
-                        key: k.clone(),
-                        diag_index: i,
-                        expected: (bd.start, bd.end),
-                        actual: (cd.start, cd.end),
-                    });
-                }
-                if bd.message != cd.message {
-                    mismatches.push(MismatchKind::DiagnosticMessageMismatch {
-                        key: k.clone(),
-                        diag_index: i,
-                        expected: bd.message.clone(),
-                        actual: cd.message.clone(),
-                    });
-                }
-            }
-        }
+        compare_observation_pair(
+            k,
+            expected_baseline_executor,
+            expected_candidate_executor,
+            base_obs,
+            cand_obs,
+            &mut mismatches,
+        );
     }
 
     for k in cand_map.keys() {
@@ -1003,9 +1080,10 @@ pub fn compare_frontends(
         }
     }
 
+    let gen_name = FrontendExecutor::GeneratedAutoAv.as_str();
     match generated {
         None => {
-            unverified_frontends.push(FrontendExecutor::GeneratedAutoAv.as_str().to_string());
+            mark_unverified_frontend(&mut unverified_frontends, gen_name);
             if require_generated {
                 for k in base_map.keys() {
                     mismatches.push(MismatchKind::GeneratedUnverified {
@@ -1016,21 +1094,65 @@ pub fn compare_frontends(
             }
         }
         Some(gen_obs) => {
+            // F-02: validate coverage, uniqueness, executor identity, and full parity
+            // on generated rows; empty slice against non-empty baseline fails closed.
+            let mut gen_map: BTreeMap<String, &FrontendObservation> = BTreeMap::new();
             for obs in gen_obs {
-                if let ExecutionStatus::Unverified { reason } = &obs.identity.status {
-                    if !unverified_frontends
-                        .iter()
-                        .any(|s| s == FrontendExecutor::GeneratedAutoAv.as_str())
-                    {
-                        unverified_frontends
-                            .push(FrontendExecutor::GeneratedAutoAv.as_str().to_string());
-                    }
+                let k = obs.key.compact();
+                if gen_map.contains_key(&k) {
+                    mismatches.push(MismatchKind::DuplicateKey { key: k });
+                } else {
+                    gen_map.insert(k, obs);
+                }
+            }
+
+            for (k, base_obs) in &base_map {
+                let Some(g_obs) = gen_map.get(k) else {
+                    mark_unverified_frontend(&mut unverified_frontends, gen_name);
                     if require_generated {
                         mismatches.push(MismatchKind::GeneratedUnverified {
-                            key: obs.key.compact(),
-                            reason: reason.clone(),
+                            key: k.clone(),
+                            reason: "generated frontend observation missing for key".to_string(),
                         });
                     }
+                    continue;
+                };
+                if g_obs.identity.frontend != FrontendExecutor::GeneratedAutoAv {
+                    mismatches.push(MismatchKind::ExecutorSwap {
+                        key: k.clone(),
+                        expected_baseline: expected_baseline_executor.as_str().to_string(),
+                        expected_candidate: gen_name.to_string(),
+                        actual_baseline: base_obs.identity.frontend.as_str().to_string(),
+                        actual_candidate: g_obs.identity.frontend.as_str().to_string(),
+                    });
+                    continue;
+                }
+                match &g_obs.identity.status {
+                    ExecutionStatus::Unverified { reason } => {
+                        mark_unverified_frontend(&mut unverified_frontends, gen_name);
+                        if require_generated {
+                            mismatches.push(MismatchKind::GeneratedUnverified {
+                                key: k.clone(),
+                                reason: reason.clone(),
+                            });
+                        }
+                    }
+                    ExecutionStatus::Executed => {
+                        compare_observation_pair(
+                            k,
+                            expected_baseline_executor,
+                            FrontendExecutor::GeneratedAutoAv,
+                            base_obs,
+                            g_obs,
+                            &mut mismatches,
+                        );
+                    }
+                }
+            }
+
+            for k in gen_map.keys() {
+                if !base_map.contains_key(k) {
+                    mismatches.push(MismatchKind::UnexpectedKey { key: k.clone() });
                 }
             }
         }
@@ -1365,5 +1487,146 @@ fn v03_comparator_catches_delete_duplicate_span_and_executor_swap() {
         .iter()
         .all(|m| matches!(m, MismatchKind::GeneratedUnverified { .. })));
 
-    println!("M4_V03 all 4 negative controls + recovery + require_generated PASSED");
+    // F-01 controls: mutating source_sha256, oracle_sha256, sibling name (same len),
+    // or grammar_sha256 must fail closed even when compact() matches.
+    let mut bad_src_sha = cand_ok.clone();
+    bad_src_sha.key.source_sha256 = "0".repeat(64);
+    let r_src_sha = compare_frontends(
+        FrontendExecutor::RustReference,
+        FrontendExecutor::HandwrittenAutoAv,
+        &baseline,
+        &[bad_src_sha, cand_bad.clone()],
+        None,
+        false,
+    );
+    assert!(matches!(
+        r_src_sha.mismatches.as_slice(),
+        [MismatchKind::KeyBindingMismatch {
+            field: "source_sha256",
+            ..
+        }]
+    ));
+
+    let mut bad_oracle_sha = cand_ok.clone();
+    bad_oracle_sha.key.oracle_sha256 = "f".repeat(64);
+    let r_oracle_sha = compare_frontends(
+        FrontendExecutor::RustReference,
+        FrontendExecutor::HandwrittenAutoAv,
+        &baseline,
+        &[bad_oracle_sha, cand_bad.clone()],
+        None,
+        false,
+    );
+    assert!(matches!(
+        r_oracle_sha.mismatches.as_slice(),
+        [MismatchKind::KeyBindingMismatch {
+            field: "oracle_sha256",
+            ..
+        }]
+    ));
+
+    let mut base_with_sib = base_ok.clone();
+    base_with_sib.key.sibling_files = vec!["a.at".to_string()];
+    let mut cand_with_renamed_sib = cand_ok.clone();
+    cand_with_renamed_sib.key.sibling_files = vec!["b.at".to_string()];
+    let r_sib = compare_frontends(
+        FrontendExecutor::RustReference,
+        FrontendExecutor::HandwrittenAutoAv,
+        &[base_with_sib],
+        &[cand_with_renamed_sib],
+        None,
+        false,
+    );
+    assert!(matches!(
+        r_sib.mismatches.as_slice(),
+        [MismatchKind::KeyBindingMismatch {
+            field: "sibling_files",
+            ..
+        }]
+    ));
+
+    let mut bad_grammar = cand_ok.clone();
+    bad_grammar.identity.grammar_sha256 = "a".repeat(64);
+    let r_grammar = compare_frontends(
+        FrontendExecutor::RustReference,
+        FrontendExecutor::HandwrittenAutoAv,
+        &baseline,
+        &[bad_grammar, cand_bad.clone()],
+        None,
+        false,
+    );
+    assert!(matches!(
+        r_grammar.mismatches.as_slice(),
+        [MismatchKind::IdentityMismatch {
+            field: "grammar_sha256",
+            ..
+        }]
+    ));
+
+    // F-02 controls: Some(&[]) fails closed as unverified; wrong executor or shifted
+    // span on executed generated rows fails; complete matching executed rows pass.
+    let r_empty_gen = compare_frontends(
+        FrontendExecutor::RustReference,
+        FrontendExecutor::HandwrittenAutoAv,
+        &baseline,
+        &candidate,
+        Some(&[]),
+        true,
+    );
+    assert!(!r_empty_gen.is_pair_clean());
+    assert!(!r_empty_gen.is_full_m4_pass());
+    assert_eq!(r_empty_gen.unverified_frontends, vec!["generated-auto-av"]);
+    assert_eq!(r_empty_gen.mismatches.len(), 2);
+    assert!(r_empty_gen
+        .mismatches
+        .iter()
+        .all(|m| matches!(m, MismatchKind::GeneratedUnverified { .. })));
+
+    let mut gen_ok = base_ok.clone();
+    gen_ok.identity.frontend = FrontendExecutor::GeneratedAutoAv;
+    let mut gen_bad = base_bad.clone();
+    gen_bad.identity.frontend = FrontendExecutor::GeneratedAutoAv;
+
+    let mut gen_wrong_exec = gen_bad.clone();
+    gen_wrong_exec.identity.frontend = FrontendExecutor::HandwrittenAutoAv;
+    let r_gen_exec = compare_frontends(
+        FrontendExecutor::RustReference,
+        FrontendExecutor::HandwrittenAutoAv,
+        &baseline,
+        &candidate,
+        Some(&[gen_ok.clone(), gen_wrong_exec]),
+        true,
+    );
+    assert!(matches!(
+        r_gen_exec.mismatches.as_slice(),
+        [MismatchKind::ExecutorSwap { expected_candidate, .. }] if expected_candidate == "generated-auto-av"
+    ));
+
+    let mut gen_bad_span = gen_bad.clone();
+    gen_bad_span.diagnostics[0].end += 2;
+    let r_gen_span = compare_frontends(
+        FrontendExecutor::RustReference,
+        FrontendExecutor::HandwrittenAutoAv,
+        &baseline,
+        &candidate,
+        Some(&[gen_ok.clone(), gen_bad_span]),
+        true,
+    );
+    assert!(matches!(
+        r_gen_span.mismatches.as_slice(),
+        [MismatchKind::SpanMismatch { key, .. }] if key == &key_bad.compact()
+    ));
+
+    let r_gen_full = compare_frontends(
+        FrontendExecutor::RustReference,
+        FrontendExecutor::HandwrittenAutoAv,
+        &baseline,
+        &candidate,
+        Some(&[gen_ok, gen_bad]),
+        true,
+    );
+    assert!(r_gen_full.is_pair_clean());
+    assert!(r_gen_full.is_full_m4_pass());
+
+    println!("M4_V03 all 4 negative controls + F-01/F-02 controls + recovery PASSED");
 }
