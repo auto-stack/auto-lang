@@ -572,6 +572,21 @@ W2 在 `4ff17c14c0` 的产品内容上重跑并更正了 s4 摘要的笔误（14
 - **合计 274 键：183 通过、53 已批准不适用、0 失败、15 待验、23 受阻**。
 - **诚实保留 `status: executing`**：待补齐剩余 W3b 23 项（17 项语言包增量 + 4 项 Launcher/Explorer 现场 + 2 项 C01 汇总）、W3a 15 项 `待验` 裁定及 `OS-102` `T-10` 独立复审后再推进 T-06～T-08。
 
+#### T-04 增量 18 · 2026-12-21 OS-102 r14 终态入账并归档（W3b 120 键清零闭环）
+
+- **脚本与反控（`D:/autostack/plan-artifacts/plan-1401/auto-lang/r01/delta18/ingest18.py`，`0.0052s`）**：基于 `delta17/actual.csv`（`c46b2c7d…`）并入归档 [OS-102](../../../auto-os/docs/plans/archive/102-m35-aunix-wayland-acceptance.md)（`auto-os@d7ce72e`，独立复审 `520d19b8` `PASS WITH NOTES`）的 `w3b-keys-r14.csv`（`4353a155…`）、`reconcile.json`（`bc580ae9…`）、`corpus-audit.json`（`308a7d6b…`）及正式最小双代 H4 收据 `h4-receipt.json`（`d3c11c2e…`）。**7/7** 副本反控拒绝。`delta18/actual.csv` SHA-256 `8b57c2f5467ce88496e95322c997f2cbb2f4e9e86523d97846427c6842a9b936`，`delta18/ingest.json`（同目录）。
+- **W3b 闭环摘要**：`/4` 公共阶段与标准库 `hello 4/4`、`discover 11/11`、`tests 11/11`、`repl 2/2`、`stdlib 17/17`；`/3` `pilot 6/6`（错摘要/篡改副本 `NEG_A/B_RC=2` 拒收后回退正本 `POS_RC=0`）+ `lang-01..12` **2,174/2,174（2,059 PASS / 115 声明 SKIP / 0 FAIL，`lang-12` `r1` 冷 `torch` 墙钟超时已保留并经 `r2` 122/122 重放）**；首发五款全部核验（Explorer r13 用户确认正常、Launcher r12/r13 拉起应用且 `auto-ui@9263a5d1f` 修复图标前缀，视觉复检留待 `OS-106`/`OS-108` 集成镜像）。**Spark→Aunix ARM64 交叉编译（`OS-105`/`S5b-K`）不被豁免。**
+
+| 分线 | 通过 | 已批准不适用 | 失败 | 待验 | 受阻 | 说明 |
+|---|---:|---:|---:|---:|---:|---|
+| W1（[1399](archive/1399-m35-windows-language-aac-acceptance.md)） | **47** | 0 | 0 | 0 | 0 | `@3d0aafb620` 全部闭合；`1413-W` **通过** |
+| W2（[1400](archive/1400-m35-windows-native-abi-acceptance.md)） | **47** | **1** | 0 | 0 | 0 | `@3d0aafb620` 全部闭合；B10 已批准不适用 |
+| W3a（[UI-278](../../../auto-ui/docs/plans/archive/278-m35-windows-ui-desktop-acceptance.md)） | **42** | **2** | 0 | **15** | 0 | 见增量 15（披露 `T-08` 豁免、`DEBT-024/025`） |
+| W3b（[OS-102](../../../auto-os/docs/plans/archive/102-m35-aunix-wayland-acceptance.md) 已归档） | **70** | **50** | 0 | 0 | **0** | **`11/11` 已归档（`auto-os@d7ce72e`）**；正式 H4 + `/4` + `/3` 2174/2174 全部闭合；遗留 `OS102-B09A-MEDIA-RQ-RESIDUAL`、`B07A-S5BA-LAUNCHER-EXPLORER`（收窄至图标视觉复检）与 `OS-105`/`S5b-K` |
+
+- **合计 274 键：206 通过、53 已批准不适用、0 失败、15 待验、0 受阻**。
+- **诚实保留 `status: executing`**：W1/W2/W3b 三线均已归档清零，**仅余 W3a（`UI-278`）15 项 `待验` 键待用户裁定**后即可进入 T-06～T-08 完成 W4 签收。
+
 ## 10. 待澄清事项
 
 无上次基准或变基身份残缺时由该仓负责人提供实例、差异和重建链。范围变更须由对应负责人说明批准来源。无法确认时保持未签，不能让 Spark 重新打开所有历史计划。
