@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1427
-status: drafting
+status: executing
 feature_name: "M4 · 可复建的多配置生成前端"
 author: [Codex]
 created_at: 2026-12-22
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-source-frontend.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 0
+current_step: 4
 total_steps: 6
 ---
 
@@ -81,16 +81,22 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 
 按 §2 写入范围与 §6 入口执行，每步记录命令、提交与可区分的结果。
 
-- [ ] T-01 · work · 核对 1423 清单、1426 写入范围及 profile 区分样本，记录生成前后两端身份。V-01，AC-01。
-- [ ] T-02 · work · 接 T-01，改造 §2 装配端，提交多配置加载和独立错误包负控，公布可供并行消费的接口。V-01、V-02，AC-01。
-- [ ] T-03 · work · 接 T-02，接语法观察和严格入口，证明无手写模块及无回退，复放 scalar 原命令。V-02、V-03，AC-02。
-- [ ] T-04 · work · 接 T-03，对齐 1426 已提交身份，重放逐配置矩阵和 §6 固定组，交给 1428、1429、1431。V-01～03，AC-01、AC-02。
+- [x] T-01 · work · 核对 1423 清单、1426 写入范围及 profile 区分样本，记录生成前后两端身份。V-01，AC-01。
+- [x] T-02 · work · 接 T-01，改造 §2 装配端，提交多配置加载和独立错误包负控，公布可供并行消费的接口。V-01、V-02，AC-01。
+- [x] T-03 · work · 接 T-02，接语法观察和严格入口，证明无手写模块及无回退，复放 scalar 原命令。V-02、V-03，AC-02。
+- [x] T-04 · work · 接 T-03，对齐 1426 已提交身份，重放逐配置矩阵和 §6 固定组，交给 1428、1429、1431。V-01～03，AC-01、AC-02。
 - [ ] T-05 · review · 接 T-04，独立在同树复核 §6 的真实路径与失败出口，记录结论。AC-03。
 - [ ] T-06 · merge · 接 T-05 通过，复验并合回 `aace-dev`，沉淀 SD-01、报告、路线和归档，核清理结果。AC-04。
 
 ## 9. 复审记录
 
 2026-12-22 · stage: new · PLAN-1427 r1 · outcome: pass · next: work（确认并具备 §4 对应输入后）。草案 0/6，未实施、未运行验收。
+
+2026-12-22 · stage: work · PLAN-1427 r1 · outcome: execution_done · branch: `plan-1427-dev`（专树 `~/.codex/worktrees/lang-1427/auto-lang`，基面 `aace-dev@4f01269d7`，含 PLAN-1426 合流；只读依赖 `auto-parser@2f7175c`，同组 `~/.codex/worktrees/lang-1427/auto-parser` 真检出，无链接；`Cargo.lock` 零改动；材料 `~/autostack/plan-artifacts/plan-1427/`）· commits: `660149729`（冻结 7 配置+对照五模块生成包与 `profiles.locked.json`，`auto-parser@2f7175c` `grammars/auto-source.at` sha256 `f5d5b424…a988`）、`b3515cf3e`（`m4_profiles.rs` 装配预校验与可读身份、`prepare-m4-profile`、`aace_generated_frontend.at` 严格/容错共用解析核心与身份/规则查询/角色提取、`m4::generated_profiles` 12 例）、`4fb52fdea`（`v01_scalar_comparator_three_way_parity` 三路比较器）、`b7742503d`（SD-01 `docs/specs/auto-ac/aac-source-frontend.md` 增量，sha256 `254cc8e7…`）。
+- **T-01**：核 1423 `scalar` 五文件与 `auto-parser@2f7175c` 重生成逐字节一致（`aace_frontend_rt.at` 22191B `67747961…fe03`、`aace_gen_kinds.at` 42679B `f04f13c7…ac6e`、`aace_gen_lexer.at` 77712B `d0215bd7…93e3`、`aace_gen_parser.at` 86400B `a448eae4…855b`、`aace_gen_ast.at` 29384B `9f896cff…904d`）；六必需配置+普通 Auto 对照（`auto-plain`）生成两次逐字一致且 `--check` rc=0：`auto`（`auto+auto-file-mode`，GrammarId `f4c22ff5…`，domain `bcaa8104…`）、`aac`（`63e783c0…`，`e66c6a1e…`）、`config-document`（`130f7519…`，`a9e57b94…`）、`age-h0`（`15b9c30e…`，`819c511e…`）、`age-component`（`e7c37b71…`，`cbf77b6d…`）、`age-package`（`1a2e1a2b…`，`93fa8287…`）、`auto-plain`（`edab9c30…`，`bcaa8104…`）；生成器 `auto-parser 0.1.0`、contract 2、codec 6。`profiles.locked.json` sha256 `37e18952…`。
+- **T-02**：`tests/aac-syntax/src/m4_profiles.rs::validate_profile_files` 以独立锁定预期校验实际五模块（banner 的 generator/contract/codec/grammar/grammar_id/overlays/domain_hash/source_hash、逐文件 bytes+sha256、kinds 计数与 grammar_name/domain_map_hash、仓库 grammar 摘要），编译前拒绝缺件/多余/重复/单字节漂移/错 profile/错包整包替换/模块互换（self-declared file 检查）/自带清单替换；`assemble_profile_files` 仅用校验后字节+装配写入的 `profile_identity.at`，零展平、零手改生成物、零手写语法表；`prepare-m4-profile <config> <out>` 8 配置全 rc=0（manifest 落盘）。
+- **T-03**：`aace_generated_frontend.at` 新增 `frontend_parse_core` 共用解析；严格 `frontend_parse_semantic_source` 保持 `-10/-9/-3/-4/-7/-8`（模式/契约/布局/UTF-8/错误拒绝且 rows 空），容错 `frontend_observe_semantic_source` 同源保留错误节点与位置并输出 CST/10 列 AST/诊断/捕获/来源；CST/AST/诊断渲染与 5 列角色提取、`frontend_n_rules/rule_kind/rule_name/...` 查询；实际身份可读；`v03_strict_and_tolerant_separation_and_repair` 与 `v03_invalid_mode_keeps_minus_10_and_observation_rejects_nonempty_buffers` 通过。`prepare-m4-generated` scalar 原命令复放 rc=0：`module_count=35 abc_bytes=280 abc_blake3=110ecfaf…6ebb exec_result=14 bad=ERROR source.syntax 0 0..32`。
+- **T-04**：对齐 1426 已提交身份（`profile_identity` 暴露 profile/overlays/generator/modules_digest/source_hash/domain_map_hash，对应 `store.at::frontend_identity_key`/`overlay_order_digest` 字段）；`m4::generated_profiles::*` 12 例逐配置真实装配并与独立 Rust 参考 CST/10 列 AST/诊断/位置 0-Diff（各自 `<= 7.636s`）；固定组 `ace-aac ace-aac-frontend ace-aac-incremental ace-syntax ace-spark-av`（`1427-r07-groups`：prep `4.735s`，driver `72.748s`，`source_state == prepared_source_state == 1a9c9def…`）5/5 组 PASS：28+49+24+180+4=285/285 用例。首败与修复：`v03_cross_page_boundaries_and_bad_layout_utf8` 因适配器漏 `paged_utf8_valid` 使 `BAD_UTF8=-7` → 修复后 `-4`；`v02` 单测 9.571s 超慢拆为 6.976s+1.118s；`v01` 8 配置单测 21.58s 拆为 8 个 profile 单测（最长 `aac` 4.939s/union 7.636s 内）。未验：Windows/Aunix（`M4-W`/`M4-A`）、真实 GUI 宿主。
 
 ## 10. 待澄清事项
 
