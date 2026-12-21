@@ -107,6 +107,7 @@ pub fn position_report(bytes List<List<int>>, length int, offset int, reverse_co
 // Diagnostic rows contain [kind, raw_start, raw_end, parameter]. Both ends
 // are resolved against the raw snapshot that produced the candidate tree.
 pub fn diagnostic_positions(bytes List<List<int>>, length int, diagnostics List<List<int>>) Str {
+    if (length < 0 || length > paged_len(bytes) || paged_len(diagnostics) % 4 != 0) { return "POSITION_ERR" }
     var lines = paged_new()
     build_line_index(bytes, length, lines)
     var out = "DIAGPOS\n"

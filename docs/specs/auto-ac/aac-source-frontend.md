@@ -100,3 +100,20 @@ PLAN-1055 在共享条件循环规则中从组合 profile 选取一个 `cond` �
   - **日常调试组 `ace-aac-frontend`**（内存 AV，18/18，`m4::frontend::*` 最高 `4.598s` / 门槛 `<= 10.000s`）：验证 `255/256/257/513` 跨页往返、非 32768 布局与非空输出缓冲拒绝（`-9`）、`mode != 0` 与契约/标志失配拒绝（`-10`）、非法 UTF-8 拒绝（`-4`）、30 行 AST 与 `DIAG 2 0 32 2` 逐字节一致、`bind_source` 原始表长度与摘要一致（`P=30 OK=1 B=0 D=90:2097589 U=30:3091598 M=0:7 E=0`）、`Rust`/`Handwritten`/`Generated` 三路 CST 0-Diff，以及独立 Rust 管线对 `fn main() int { return 2 + 3 * 4 }` 的受检执行 sanity check（`14`）。
   - **显式生成前端全链验证入口 `prepare-m4-generated`**（`--features m4-generated-driver`，`tests/aac-syntax/src/bin/prepare-m4-generated.rs` + `tests/aac-syntax/m4_generated_driver.at`）：在 AV（`PackageAvTarget::cold`）上装配 35 模块纯生成闭包（5 个未改生成模块 + `aace_generated_frontend.at` + 26 个真实 `core_hir.at` 闭包模块 + 数据模块，零手写 `syntax_*.at` / `source_ast.at`），产出与手写 `aac1053-compile.exe` 逐字节一致的 Checked HIR（`auto.hir.core.draft`）、280 字节 `abc`（`abc_blake3=110ecfaf0ca54cd46e4360fd617650394b93d68624df3169e16ccae7e9666ebb`）并经 `ace_av_core` 受检执行得 `14`，破损源码输出逐字节一致的 `ERROR source.syntax 0 0..32` 且不发布 HIR/ABC。
   - **已知限制**：`32767/32768/32769` 单块 `ListPush` 在 AV debug 模式下触及 `deep_size_capped` 二次开销（`>60s`），其全量往返由 Parser-021 Spark `--release` 证据（`47.84s`）单独记录；Windows/Aunix 复验交 `M4-W`/`M4-A`。
+
+## PLAN-1424 增量（SD-01，仅 `aace-dev` 研发线生效）
+
+本节仅记录 `auto-lang/aace-dev` 研发线上 M4 L3 的目录准入、插值原文范围与诊断坐标约定；`master` 与 M3/M3.5 候选入口保持不变。
+
+- **统一单模块 512 KiB 准入与流式 UTF-8 校验**：`aac/source/source_catalog.at` 对齐 `aac/semantics/semantic_frontend.at`：
+  - `catalog_directory` 改用 `app.paged_file.paged_read_file` 分块读取文件（移除平面 `std.file.read_bytes` 与 `paged_from_flat` 全文件拷贝）。
+  - `catalog_file` 移除旧 `60000 B` 提前报 `MODULE_ERR UTF8` 限制，统一先检查 `paged_len(src) > 67108864 || paged_len(src) > 524288`（返回 `MODULE_ERR RESOURCE <name>`，对应语义入口 `-3`），再执行流式 `paged_utf8_valid(src)`（坏编码返回 `MODULE_ERR UTF8 <name>`，对应语义入口 `-4`）。
+  - `catalog_file` 解析预算与语义入口统一为 `1073741824`，并将解析器资源拒绝码 `-2/-3/-4/-5` 统一归为 `MODULE_ERR RESOURCE <name>`。
+  - `byte_text` 对超过 `32768 B` 的区间按 UTF-8 字符边界分块解码，避免平面列表溢出。
+  - 任一文件失败立即返回 `MODULE_ERR ...`，不输出部分 `CATALOG` 结果。
+- **格式插值投影与标志分离**：`catalog_file` 切换为 `parse_cst_for_semantics`，在 `assert_lossless` 通过后调用 `project_format_text` 再执行 `project_ast`，与语义入口共享同一原始片段范围和标志约定：
+  - 合成 `__fstr` 调用节点保持 `flag_generated()`（`8`）。
+  - 插值文本片段 `str-lit` 映射回原始正文半开字节范围并置位 `format_text_flag()`（`16`），不覆盖位 `8`。
+  - 手写 `__fstr` 调用保留作者身份（`flags == 0`），语义层继续按普通用户函数绑定与降级。
+- **诊断坐标与边界守卫**：`aac/source/source_position.at` 的 `diagnostic_positions` 增加 `length < 0 || length > paged_len(bytes) || paged_len(diagnostics) % 4 != 0` 失败即拒（返回 `POSITION_ERR`）；跨 `32768 B` 分页边界的中文、表情与 CRLF 坐标及 UTF-16 代理对中点向下取整规则与 Rust `LineIndex` 一致。
+- **跨平台验证边界**：日常组 `ace-aac-frontend` 中 `m4::source_map::*` 在 AV 上验证流式 UTF-8、坐标守卫、插值捕获与标志交换负控（5 例均 `<= 1.0s`）；`59999..524289 B` 实文件 `catalog_directory`、`semantic_driver`（含 Checked HIR 与文本值）、跨页坐标及错配分隔符增量修复在 Spark Linux ARM64 上由 `prepare-native`（已按 `cfg!(windows)` 兼容 Linux 目标与链接参数）制备的原生 ELF 实跑通过。Windows/Aunix 复验交 `M4-W`/`M4-A`。

@@ -4,3 +4,4 @@
 
 pub mod corpus;
 pub mod frontend;
+pub mod source_map;

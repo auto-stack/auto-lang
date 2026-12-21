@@ -52,11 +52,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir(&generated)?;
     files.push(("main.at".to_owned(), source.to_owned()));
     let entry = "app::main";
-    let mut context = PackageAssemblyContext::new(
-        AssemblyBackend::A2R,
-        ProviderChoice::Auto,
-        TargetOs::Windows,
-    );
+    let target_os = if cfg!(windows) {
+        TargetOs::Windows
+    } else {
+        TargetOs::Linux
+    };
+    let mut context =
+        PackageAssemblyContext::new(AssemblyBackend::A2R, ProviderChoice::Auto, target_os);
     let inputs = assemble_stdlib_sys_inputs(&files, entry, &mut context)?;
     if std::env::var_os("AAC_DUMP_PACKAGE_SOURCE").is_some() {
         let mut dump = String::new();
@@ -87,8 +89,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
     let exe = root.join(executable);
-    let output = Command::new(&rustc)
-        .args(["--edition", "2021", "-C", "link-arg=/STACK:16777216"])
+    let mut rustc_cmd = Command::new(&rustc);
+    rustc_cmd.args(["--edition", "2021"]);
+    if cfg!(windows) {
+        rustc_cmd.args(["-C", "link-arg=/STACK:16777216"]);
+    }
+    let output = rustc_cmd
         .arg("main.rs")
         .arg("-o")
         .arg(&exe)

@@ -1,10 +1,10 @@
-use app.paged.paged_from_flat
-use app.paged.paged_read_range
 use app.paged.paged_new
 use app.paged.paged_get
 use app.paged.paged_len
 use app.paged.paged_push
 use app.paged.paged_set
+use app.paged.paged_utf8_valid
+use app.paged_file.paged_read_file
 use app.source_ast.ast_canonical
 use app.source_ast.ast_end
 use app.source_ast.ast_field
@@ -20,13 +20,13 @@ use app.syntax_cst.assert_lossless
 use app.syntax_cst.has_error_nodes
 use app.syntax_frontend.fetch_parts
 use app.syntax_frontend.format_mode
-use app.syntax_frontend.parse_cst
+use app.syntax_frontend.parse_cst_for_semantics
+use app.syntax_fstr.project_format_text
 use app.syntax_program.decode_program_parts
 use app.syntax_program.field_name
 use app.syntax_program.pg_ok
 use std.bytes.decode_utf8
 use std.conv.from_int
-use std.file.read_bytes
 use std.path.join
 use std.text.ends_with
 use std.text.split
@@ -94,18 +94,53 @@ fn seen_file(seen List<List<int>>, id int) bool {
 }
 
 fn byte_text(src List<List<int>>, start int, end int) Str {
-    var bytes = List<int>.new()
-    var i = start
-    for (i < end) {
-        bytes.push(paged_get(src, i))
-        i = i + 1
+    if (end <= start) { return "" }
+    if (end - start <= 32768) {
+        var bytes = List<int>.new()
+        var i = start
+        for (i < end) {
+            bytes.push(paged_get(src, i))
+            i = i + 1
+        }
+        let decoded = decode_utf8(bytes)
+        is decoded {
+            Some(text) -> { return text }
+            None -> {}
+        }
+        return ""
     }
-    let decoded = decode_utf8(bytes)
-    is decoded {
-        Some(text) -> { return text }
-        None -> {}
+    var out = ""
+    var pos = start
+    for (pos < end) {
+        var chunk_end = pos + 32768
+        if (chunk_end > end) {
+            chunk_end = end
+        } else {
+            var back = 0
+            for (back < 3 && chunk_end > pos) {
+                let b = paged_get(src, chunk_end)
+                if (b >= 128 && b < 192) {
+                    chunk_end = chunk_end - 1
+                    back = back + 1
+                } else {
+                    break
+                }
+            }
+        }
+        var bytes = List<int>.new()
+        var i = pos
+        for (i < chunk_end) {
+            bytes.push(paged_get(src, i))
+            i = i + 1
+        }
+        let decoded = decode_utf8(bytes)
+        is decoded {
+            Some(text) -> { out = out + text }
+            None -> { return "" }
+        }
+        pos = chunk_end
     }
-    return ""
+    return out
 }
 
 fn import_guard(pg List<int>, ast List<List<int>>, index int) int {
@@ -271,23 +306,21 @@ fn declaration_report(pg List<int>, ast List<List<int>>, src List<List<int>>, so
 }
 
 fn catalog_file(pg List<int>, mode int, src List<List<int>>, name Str, source_id int, kind int, package Str, inventory Str, graph List<List<int>>) Str {
-    if (paged_len(src) > 60000) { return "MODULE_ERR UTF8 " + name }
-    var flat_src = List<int>.new()
-    paged_read_range(src, 0, paged_len(src), flat_src)
-    let valid = decode_utf8(flat_src)
-    is valid {
-        Some(_) -> {}
-        None -> { return "MODULE_ERR UTF8 " + name }
-    }
+    if (paged_len(src) > 67108864 || paged_len(src) > 524288) { return "MODULE_ERR RESOURCE " + name }
+    if (!paged_utf8_valid(src)) { return "MODULE_ERR UTF8 " + name }
     var t = paged_new()
     var edges = paged_new()
     var decls = paged_new()
     var diags = paged_new()
-    let root = parse_cst(pg, mode, src, t, edges, decls, diags, 1048576, 67108864)
-    if (root == -2 || root == -3) { return "MODULE_ERR RESOURCE " + name }
+    var captures = paged_new()
+    var firsts = paged_new()
+    var nullable = paged_new()
+    let root = parse_cst_for_semantics(pg, mode, src, t, edges, decls, diags, 1048576, 1073741824, captures, firsts, nullable)
+    if (root == -2 || root == -3 || root == -4 || root == -5) { return "MODULE_ERR RESOURCE " + name }
     if (root < 0) { return "MODULE_ERR PARSER " + name }
     if (paged_len(diags) > 0 || has_error_nodes(t, edges, root)) { return "MODULE_ERR SYNTAX " + name }
     if (assert_lossless(t, edges, decls, root, paged_len(src)) != 0) { return "MODULE_ERR LOSSLESS " + name }
+    project_format_text(t, decls, captures)
     var ast = paged_new()
     if (project_ast(t, edges, decls, root, paged_len(src), source_id, 0, ast) < 0) {
         return "MODULE_ERR PROJECTION " + name
@@ -357,16 +390,13 @@ pub fn catalog_directory(profile Str, package Str, directory Str, inventory Str)
             if (kind > 0 && inventory_id(inventory.clone(), module + ".at") < 0) {
                 return "MODULE_ERR PUBLIC " + name
             }
-            let file = read_bytes(join(directory.clone(), name.clone()))
-            is file {
-                Some(src) -> {
-            let src = paged_from_flat(src)
-                    let result = catalog_file(pg, mode, src, name.clone(), id, kind, package.clone(), inventory.clone(), graph)
-                    if (starts_with(result.clone(), "MODULE_ERR ")) { return result }
-                    out = out + result
-                }
-                None -> { return "MODULE_ERR READ " + name.clone() }
+            var src = paged_new()
+            if (paged_read_file(join(directory.clone(), name.clone()), src) != 0) {
+                return "MODULE_ERR READ " + name.clone()
             }
+            let result = catalog_file(pg, mode, src, name.clone(), id, kind, package.clone(), inventory.clone(), graph)
+            if (starts_with(result.clone(), "MODULE_ERR ")) { return result }
+            out = out + result
         }
     }
     if (graph_has_cycle(graph, count)) { return "MODULE_ERR IMPORT_CYCLE" }
