@@ -18,7 +18,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-[首批路线 L3](../../design/strategy/v06-m4-delivery-roadmap.md#spark-first) · [Parser-021](../../../../auto-parser/docs/plans/021-aace-frontend-integration-and-m4-m5-parity.md) · 同批 [1422](1422-m4-aace-corpus.md) · [1423](1423-m4-aace-frontend.md) · [1425](../1425-m4-aace-domain-semantics.md) · [1426](../1426-m4-aace-incremental-parity.md) · [报告](../../reports/plan-1424.md) · [复审](../../reviews/plan-1424.md)
+[首批路线 L3](../../design/strategy/v06-m4-delivery-roadmap.md#spark-first) · [Parser-021](../../../../auto-parser/docs/plans/021-aace-frontend-integration-and-m4-m5-parity.md) · 同批 [1422](1422-m4-aace-corpus.md) · [1423](1423-m4-aace-frontend.md) · [1425](1425-m4-aace-domain-semantics.md) · [1426](../1426-m4-aace-incremental-parity.md) · [报告](../../reports/plan-1424.md) · [复审](../../reviews/plan-1424.md)
 
 让语义入口与目录加载对同一文件给出一致的位置和资源分类，恢复插值的原文范围。
 
