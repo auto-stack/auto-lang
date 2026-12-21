@@ -165,6 +165,9 @@ fn category(node_kind Str) int {
     // scope is the lambda's own body (decl_scope below). The lambda itself
     // is typed by the checker, not declared here.
     if (node_kind == "lambda-param" || node_kind == "auto-lambda-param") { return parameter_decl() }
+    // PLAN-1425: event handler parameters share parameter_decl() inside the
+    // owning age-on-widget-handler scope.
+    if (node_kind == "age-handler-param-name") { return parameter_decl() }
     if (node_kind == "let-stmt") { return local_let_decl() }
     if (node_kind == "var-stmt") { return local_var_decl() }
     if (node_kind == "const-item" || node_kind == "age-let-item") { return constant_decl() }
@@ -215,6 +218,10 @@ fn decl_scope(pg List<int>, ast List<List<int>>, links List<List<int>>, scopes L
         let params_or_tail = parent(ast, row)
         var params = params_or_tail
         let parent_kind = kind(pg, ast, params)
+        if (parent_kind == "age-on-handler-params" || parent_kind == "age-on-handler-param-tail") {
+            if (parent_kind == "age-on-handler-param-tail") { params = parent(ast, params) }
+            return parent(ast, params)
+        }
         if (parent_kind == "param-tail" || parent_kind == "type-param-tail" || parent_kind == "lambda-param-tail" || parent_kind == "auto-lambda-param-tail") { params = parent(ast, params) }
         let params_kind = kind(pg, ast, params)
         if (parent_kind == "lambda-params" || parent_kind == "auto-lambda-params" || params_kind == "lambda-params" || params_kind == "auto-lambda-params") {
@@ -252,8 +259,10 @@ fn build_declarations(pg List<int>, ast List<List<int>>, links List<List<int>>, 
             var scope = paged_get(scopes, outer)
             let type_scope = outer_tag == "type-item" || outer_tag == "enum-item" || outer_tag == "enum-arm" || outer_tag == "ext-item"
             let match_scope = outer_tag == "match-arm" || outer_tag == "agg-match-arm"
+            // PLAN-1425: component nodes and event handlers open their own lexical scopes.
+            let domain_scope = outer_tag == "age-node-item" || outer_tag == "age-node-c-item" || outer_tag == "age-pub-node-item" || outer_tag == "age-on-widget-handler"
             // PLAN-1142 T-06: a lambda body scopes its parameters.
-            if (outer_tag == "program" || outer_tag == "block" || outer_tag == "lambda-body" || type_scope || match_scope) { scope = outer }
+            if (outer_tag == "program" || outer_tag == "block" || outer_tag == "lambda-body" || type_scope || match_scope || domain_scope) { scope = outer }
             paged_set(scopes, row, scope)
         }
         let tag_name = kind(pg, ast, row)
@@ -304,6 +313,7 @@ fn build_declarations(pg List<int>, ast List<List<int>>, links List<List<int>>, 
         if (node_kind != 0) {
             var name = child_with_role(pg, ast, links, row, "name")
             if (node_kind == pattern_binding_decl()) { name = child_with_kind(pg, ast, links, row, "ident") }
+            if (node_kind == parameter_decl() && tag_name == "age-handler-param-name") { name = row }
             if (name >= 0) {
                 if (node_kind == prototype_decl()) {
                     paged_set(declarations, row * decl_stride(), node_kind)

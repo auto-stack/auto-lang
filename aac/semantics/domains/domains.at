@@ -421,3 +421,582 @@ fn copy_with_cuts(src List<List<int>>, cuts List<List<int>>, projected List<List
     }
     return 0
 }
+
+// ---------------------------------------------------------------------------
+// PLAN-1425: domain event structure, pre-effect dispatch gate, and exact
+// declarative role classification. Ordinary types, borrows, and generics are
+// intentionally delegated to shared binding/typecheck; no rule-name prefix
+// heuristics or error-string matching are used.
+// ---------------------------------------------------------------------------
+
+fn is_domain_node_kind(node_kind Str) bool {
+    return node_kind == "age-node-item" || node_kind == "age-node-c-item" || node_kind == "age-pub-node-item"
+}
+
+fn is_supported_payload_spelling(ty Str) bool {
+    return ty == "int" || ty == "i32" || ty == "bool" || ty == "str" || ty == "Str" || ty == "float" || ty == "f32" || ty == "f64"
+}
+
+fn canonical_payload_type(ty Str) Str {
+    if (ty == "int") { return "i32" }
+    if (ty == "str") { return "Str" }
+    if (ty == "float") { return "f64" }
+    return ty
+}
+
+fn str_list_contains(items List<Str>, needle Str) bool {
+    var i = 0
+    for (i < items.len()) {
+        if (items.get(i) == needle) { return true }
+        i = i + 1
+    }
+    return false
+}
+
+fn str_list_find(items List<Str>, needle Str) int {
+    var i = 0
+    for (i < items.len()) {
+        if (items.get(i) == needle) { return i }
+        i = i + 1
+    }
+    return -1
+}
+
+fn node_body_row(pg List<int>, ast List<List<int>>, links List<List<int>>, node_row int) int {
+    return child_with_role(pg, ast, links, node_row, "body")
+}
+
+fn member_inner(pg List<int>, ast List<List<int>>, links List<List<int>>, member int) int {
+    if (kind(pg, ast, member) == "age-node-member") {
+        let inner = first_child(links, member)
+        if (inner >= 0) { return inner }
+    }
+    return member
+}
+
+fn collect_variant_payloads(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, variant int, types_out List<Str>) int {
+    var payload = -1
+    var child = first_child(links, variant)
+    for (child >= 0) {
+        if (kind(pg, ast, child) == "age-msg-payload") {
+            payload = child
+            break
+        }
+        child = next_sibling(links, child)
+    }
+    if (payload < 0) { return 0 }
+    var count = 0
+    var pchild = first_child(links, payload)
+    for (pchild >= 0) {
+        let pk = kind(pg, ast, pchild)
+        if (pk == "age-msg-ty") {
+            types_out.push(spelling(src, ast, pchild))
+            count = count + 1
+        } else {
+            if (pk == "age-payload-tail") {
+                let inner_ty = child_with_kind(pg, ast, links, pchild, "age-msg-ty")
+                if (inner_ty >= 0) {
+                    types_out.push(spelling(src, ast, inner_ty))
+                    count = count + 1
+                }
+            }
+        }
+        pchild = next_sibling(links, pchild)
+    }
+    return count
+}
+
+fn collect_node_messages(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, node_row int, names List<Str>, arities List<int>, rows List<int>, payload_flat List<Str>, payload_offsets List<int>, payload_counts List<int>, diag_out List<Str>, fuel List<int>, deadline i64) int {
+    let body = node_body_row(pg, ast, links, node_row)
+    if (body < 0) { return 0 }
+    var member = first_child(links, body)
+    for (member >= 0) {
+        if (!take_step(fuel, deadline)) { return -1 }
+        let actual = member_inner(pg, ast, links, member)
+        if (kind(pg, ast, actual) == "age-msg-member") {
+            let vlist = child_with_kind(pg, ast, links, actual, "age-msg-variants")
+            if (vlist >= 0) {
+                var vchild = first_child(links, vlist)
+                for (vchild >= 0) {
+                    var variant = -1
+                    let vk = kind(pg, ast, vchild)
+                    if (vk == "age-msg-variant") {
+                        variant = vchild
+                    } else {
+                        if (vk == "age-msg-variant-tail") {
+                            variant = child_with_kind(pg, ast, links, vchild, "age-msg-variant")
+                        }
+                    }
+                    if (variant >= 0) {
+                        let name_row = child_with_role(pg, ast, links, variant, "name")
+                        if (name_row >= 0) {
+                            let vname = spelling(src, ast, name_row)
+                            if (str_list_contains(names, vname.clone())) {
+                                diag_out.push("DOMAIN-DIAG source.age.msg-duplicate " + from_int(start_of(ast, variant)) + ".." + from_int(end_of(ast, variant)) + " " + vname + "\n")
+                            } else {
+                                let off = payload_flat.len()
+                                let arity = collect_variant_payloads(pg, ast, links, src, variant, payload_flat)
+                                names.push(vname.move)
+                                arities.push(arity)
+                                rows.push(variant)
+                                payload_offsets.push(off)
+                                payload_counts.push(arity)
+                            }
+                        }
+                    }
+                    vchild = next_sibling(links, vchild)
+                }
+            }
+        }
+        member = next_sibling(links, member)
+    }
+    return 0
+}
+
+fn collect_node_model_fields(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, node_row int, field_names List<Str>, field_types List<Str>, field_rows List<int>, fuel List<int>, deadline i64) int {
+    let body = node_body_row(pg, ast, links, node_row)
+    if (body < 0) { return 0 }
+    var member = first_child(links, body)
+    for (member >= 0) {
+        if (!take_step(fuel, deadline)) { return -1 }
+        let actual = member_inner(pg, ast, links, member)
+        if (kind(pg, ast, actual) == "age-model-member") {
+            var fchild = first_child(links, actual)
+            for (fchild >= 0) {
+                if (kind(pg, ast, fchild) == "age-model-field") {
+                    let frow = child_with_role(pg, ast, links, fchild, "field")
+                    if (frow >= 0) {
+                        field_names.push(spelling(src, ast, frow))
+                        let trow = child_with_role(pg, ast, links, fchild, "ty")
+                        if (trow >= 0) {
+                            field_types.push(spelling(src, ast, trow))
+                        } else {
+                            field_types.push("")
+                        }
+                        field_rows.push(fchild)
+                    }
+                }
+                fchild = next_sibling(links, fchild)
+            }
+        }
+        member = next_sibling(links, member)
+    }
+    return 0
+}
+
+fn collect_handler_params(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, handler int, param_names List<Str>, param_rows List<int>, param_anns List<Str>, param_ann_rows List<int>) int {
+    let plist = child_with_role(pg, ast, links, handler, "params")
+    if (plist < 0) { return 0 }
+    var count = 0
+    var cur_name = -1
+    var cur_ann = -1
+    var child = first_child(links, plist)
+    for (child >= 0) {
+        let ck = kind(pg, ast, child)
+        if (ck == "age-handler-param-name") {
+            if (cur_name >= 0) {
+                param_names.push(spelling(src, ast, cur_name))
+                param_rows.push(cur_name)
+                if (cur_ann >= 0) {
+                    param_anns.push(spelling(src, ast, cur_ann))
+                } else {
+                    param_anns.push("")
+                }
+                param_ann_rows.push(cur_ann)
+                count = count + 1
+            }
+            cur_name = child
+            cur_ann = -1
+        } else {
+            if (ck == "ann-ty" && cur_name >= 0) {
+                cur_ann = child
+            } else {
+                if (ck == "age-on-handler-param-tail") {
+                    if (cur_name >= 0) {
+                        param_names.push(spelling(src, ast, cur_name))
+                        param_rows.push(cur_name)
+                        if (cur_ann >= 0) {
+                            param_anns.push(spelling(src, ast, cur_ann))
+                        } else {
+                            param_anns.push("")
+                        }
+                        param_ann_rows.push(cur_ann)
+                        count = count + 1
+                        cur_name = -1
+                        cur_ann = -1
+                    }
+                    let tname = child_with_kind(pg, ast, links, child, "age-handler-param-name")
+                    if (tname >= 0) {
+                        let tann = child_with_kind(pg, ast, links, child, "ann-ty")
+                        param_names.push(spelling(src, ast, tname))
+                        param_rows.push(tname)
+                        if (tann >= 0) {
+                            param_anns.push(spelling(src, ast, tann))
+                        } else {
+                            param_anns.push("")
+                        }
+                        param_ann_rows.push(tann)
+                        count = count + 1
+                    }
+                }
+            }
+        }
+        child = next_sibling(links, child)
+    }
+    if (cur_name >= 0) {
+        param_names.push(spelling(src, ast, cur_name))
+        param_rows.push(cur_name)
+        if (cur_ann >= 0) {
+            param_anns.push(spelling(src, ast, cur_ann))
+        } else {
+            param_anns.push("")
+        }
+        param_ann_rows.push(cur_ann)
+        count = count + 1
+    }
+    return count
+}
+
+fn check_handler_field_assigns(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, handler int, field_names List<Str>, diag_out List<Str>, fuel List<int>, deadline i64) int {
+    var pending = paged_new()
+    paged_push(pending, handler)
+    var cursor = 0
+    for (cursor < paged_len(pending)) {
+        if (!take_step(fuel, deadline)) { return -1 }
+        let cur = paged_get(pending, cursor)
+        cursor = cursor + 1
+        if (kind(pg, ast, cur) == "age-view-assign-stmt" && child_with_role(pg, ast, links, cur, "dot") >= 0) {
+            let frow = child_with_role(pg, ast, links, cur, "field")
+            if (frow >= 0) {
+                let fname = spelling(src, ast, frow)
+                if (!str_list_contains(field_names, fname.clone())) {
+                    diag_out.push("DOMAIN-DIAG source.age.component-event " + from_int(start_of(ast, frow)) + ".." + from_int(end_of(ast, frow)) + " " + fname + "\n")
+                }
+            }
+        }
+        var child = first_child(links, cur)
+        for (child >= 0) {
+            paged_push(pending, child)
+            child = next_sibling(links, child)
+        }
+    }
+    return 0
+}
+
+// Structured structural audit for component nodes, msg variants, model fields,
+// and event handlers (PLAN-1425). Checks declaration/parameter identity,
+// arity, duplicate variants/binders, annotation mismatch, and model field
+// assignment targets without guessing from prefixes or error strings.
+pub fn domain_event_report(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, fuel List<int>, deadline i64) Str {
+    var report = ""
+    var row = 0
+    for (row < row_count(ast)) {
+        if (!take_step(fuel, deadline)) { return "" }
+        let node_kind = kind(pg, ast, row)
+        if (is_domain_node_kind(node_kind)) {
+            var name = child_with_role(pg, ast, links, row, "name")
+            if (name < 0) { name = child_with_role(pg, ast, links, row, "head") }
+            var node_name = ""
+            if (name >= 0) { node_name = spelling(src, ast, name) }
+            report = report + "DOMAIN-NODE " + module_name(modules, source_id(ast, row)) + " " + node_name + " " + from_int(row) + " " + from_int(start_of(ast, row)) + ".." + from_int(end_of(ast, row)) + "\n"
+
+            var msg_names = List<Str>.new()
+            var msg_arities = List<int>.new()
+            var msg_rows = List<int>.new()
+            var payload_flat = List<Str>.new()
+            var payload_offsets = List<int>.new()
+            var payload_counts = List<int>.new()
+            var diags = List<Str>.new()
+            if (collect_node_messages(pg, ast, links, src, row, msg_names, msg_arities, msg_rows, payload_flat, payload_offsets, payload_counts, diags, fuel, deadline) < 0) { return "" }
+
+            var mi = 0
+            for (mi < msg_names.len()) {
+                let vrow = msg_rows.get(mi)
+                let off = payload_offsets.get(mi)
+                let cnt = payload_counts.get(mi)
+                var plist_str = ""
+                var pi = 0
+                for (pi < cnt) {
+                    if (pi > 0) { plist_str = plist_str + "," }
+                    plist_str = plist_str + payload_flat.get(off + pi)
+                    pi = pi + 1
+                }
+                if (cnt == 0) { plist_str = "-" }
+                report = report + "DOMAIN-MSG " + from_int(row) + " " + from_int(vrow) + " " + msg_names.get(mi) + " " + from_int(cnt) + " " + plist_str + " " + from_int(start_of(ast, vrow)) + ".." + from_int(end_of(ast, vrow)) + "\n"
+                mi = mi + 1
+            }
+
+            var field_names = List<Str>.new()
+            var field_types = List<Str>.new()
+            var field_rows = List<int>.new()
+            if (collect_node_model_fields(pg, ast, links, src, row, field_names, field_types, field_rows, fuel, deadline) < 0) { return "" }
+            var fi = 0
+            for (fi < field_names.len()) {
+                let frow = field_rows.get(fi)
+                var fty = field_types.get(fi).clone()
+                if (fty.len() == 0) { fty = "-" }
+                report = report + "DOMAIN-FIELD " + from_int(row) + " " + from_int(frow) + " " + field_names.get(fi) + " " + fty + " " + from_int(start_of(ast, frow)) + ".." + from_int(end_of(ast, frow)) + "\n"
+                fi = fi + 1
+            }
+
+            let body = node_body_row(pg, ast, links, row)
+            if (body >= 0) {
+                var member = first_child(links, body)
+                for (member >= 0) {
+                    let actual = member_inner(pg, ast, links, member)
+                    if (kind(pg, ast, actual) == "age-on-widget-member") {
+                        var hchild = first_child(links, actual)
+                        for (hchild >= 0) {
+                            if (kind(pg, ast, hchild) == "age-on-widget-handler") {
+                                let msg_row = child_with_role(pg, ast, links, hchild, "msg")
+                                if (msg_row >= 0) {
+                                    let msg_name = spelling(src, ast, msg_row)
+                                    var param_names = List<Str>.new()
+                                    var param_rows = List<int>.new()
+                                    var param_anns = List<Str>.new()
+                                    var param_ann_rows = List<int>.new()
+                                    let pcount = collect_handler_params(pg, ast, links, src, hchild, param_names, param_rows, param_anns, param_ann_rows)
+                                    let explicit_empty = child_with_role(pg, ast, links, hchild, "empty_params") >= 0 && pcount == 0
+                                    let found = str_list_find(msg_names, msg_name.clone())
+                                    if (found < 0) {
+                                        diags.push("DOMAIN-DIAG source.age.msg-unknown " + from_int(start_of(ast, msg_row)) + ".." + from_int(end_of(ast, msg_row)) + " " + msg_name + "\n")
+                                    } else {
+                                        let declared = msg_arities.get(found)
+                                        if (pcount != declared && !explicit_empty) {
+                                            var err_row = hchild
+                                            if (pcount > declared && declared >= 0) {
+                                                err_row = param_rows.get(declared)
+                                            }
+                                            diags.push("DOMAIN-DIAG source.age.component-event " + from_int(start_of(ast, err_row)) + ".." + from_int(end_of(ast, err_row)) + " " + msg_name + "\n")
+                                        }
+                                        let off = payload_offsets.get(found)
+                                        var ai = 0
+                                        for (ai < pcount && ai < declared) {
+                                            let ann = param_anns.get(ai).clone()
+                                            if (ann.len() > 0) {
+                                                let expected = payload_flat.get(off + ai).clone()
+                                                if (canonical_payload_type(ann.clone()) != canonical_payload_type(expected.clone())) {
+                                                    let arow = param_ann_rows.get(ai)
+                                                    diags.push("DOMAIN-DIAG source.age.handler-parameter-type " + from_int(start_of(ast, arow)) + ".." + from_int(end_of(ast, arow)) + " " + param_names.get(ai) + "\n")
+                                                }
+                                            }
+                                            ai = ai + 1
+                                        }
+                                    }
+                                    var seen = List<Str>.new()
+                                    var pi = 0
+                                    for (pi < pcount) {
+                                        let pname = param_names.get(pi).clone()
+                                        if (str_list_contains(seen, pname.clone())) {
+                                            let dup_row = param_rows.get(pi)
+                                            diags.push("DOMAIN-DIAG source.age.component-event " + from_int(start_of(ast, dup_row)) + ".." + from_int(end_of(ast, dup_row)) + " " + pname + "\n")
+                                        } else {
+                                            seen.push(pname.move)
+                                        }
+                                        pi = pi + 1
+                                    }
+                                    if (check_handler_field_assigns(pg, ast, links, src, hchild, field_names, diags, fuel, deadline) < 0) { return "" }
+                                    var pjoin = ""
+                                    pi = 0
+                                    for (pi < pcount) {
+                                        if (pi > 0) { pjoin = pjoin + "," }
+                                        pjoin = pjoin + param_names.get(pi)
+                                        pi = pi + 1
+                                    }
+                                    if (pcount == 0) { pjoin = "-" }
+                                    report = report + "DOMAIN-HANDLER " + from_int(row) + " " + from_int(hchild) + " " + msg_name + " " + from_int(pcount) + " " + pjoin + " " + from_int(start_of(ast, hchild)) + ".." + from_int(end_of(ast, hchild)) + "\n"
+                                }
+                            }
+                            hchild = next_sibling(links, hchild)
+                        }
+                    }
+                    member = next_sibling(links, member)
+                }
+            }
+
+            var di = 0
+            for (di < diags.len()) {
+                report = report + diags.get(di)
+                di = di + 1
+            }
+        }
+        row = row + 1
+    }
+    return report
+}
+
+// Pre-effect structural and arity gate for a simulated event dispatch.
+// Returns 0 when structurally admissible (caller must then run shared
+// binding/typecheck for value types, borrows, and generics).
+// Returns negative on refusal with effects[0] set to 0 and diag_out populated
+// as [code, span, message].
+pub fn domain_check_dispatch(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, node_row int, msg_name Str, arg_count int, arg_start int, arg_end int, effects List<int>, diag_out List<Str>, fuel List<int>, deadline i64) int {
+    if (effects.len() > 0) { effects.set(0, 0) }
+    var msg_names = List<Str>.new()
+    var msg_arities = List<int>.new()
+    var msg_rows = List<int>.new()
+    var payload_flat = List<Str>.new()
+    var payload_offsets = List<int>.new()
+    var payload_counts = List<int>.new()
+    var diags = List<Str>.new()
+    if (collect_node_messages(pg, ast, links, src, node_row, msg_names, msg_arities, msg_rows, payload_flat, payload_offsets, payload_counts, diags, fuel, deadline) < 0) {
+        diag_out.push("domain.budget")
+        diag_out.push(from_int(arg_start) + ".." + from_int(arg_end))
+        diag_out.push("budget exhausted")
+        return -3
+    }
+    let found = str_list_find(msg_names, msg_name.clone())
+    if (found < 0) {
+        diag_out.push("source.age.component-event")
+        diag_out.push(from_int(start_of(ast, node_row)) + ".." + from_int(end_of(ast, node_row)))
+        diag_out.push("undeclared message " + msg_name)
+        return -1
+    }
+    let declared = msg_arities.get(found)
+    let vrow = msg_rows.get(found)
+    if (arg_count != declared) {
+        diag_out.push("source.age.component-event")
+        diag_out.push(from_int(start_of(ast, vrow)) + ".." + from_int(end_of(ast, vrow)))
+        diag_out.push("message " + msg_name + " declares " + from_int(declared) + " payload slot(s), got " + from_int(arg_count))
+        return -1
+    }
+    let off = payload_offsets.get(found)
+    var pi = 0
+    for (pi < declared) {
+        let pty = payload_flat.get(off + pi).clone()
+        if (!is_supported_payload_spelling(pty.clone())) {
+            diag_out.push("source.age.component-unsupported")
+            diag_out.push(from_int(start_of(ast, vrow)) + ".." + from_int(end_of(ast, vrow)))
+            diag_out.push("unsupported payload type " + pty)
+            return -2
+        }
+        pi = pi + 1
+    }
+    return 0
+}
+
+fn ascii_lower(s Str) Str {
+    var out = ""
+    var i = 0
+    for (i < s.len()) {
+        let ch = s.slice(i, i + 1).clone()
+        if (ch == "A") { out = out + "a" } else {
+        if (ch == "B") { out = out + "b" } else {
+        if (ch == "C") { out = out + "c" } else {
+        if (ch == "D") { out = out + "d" } else {
+        if (ch == "E") { out = out + "e" } else {
+        if (ch == "F") { out = out + "f" } else {
+        if (ch == "G") { out = out + "g" } else {
+        if (ch == "H") { out = out + "h" } else {
+        if (ch == "I") { out = out + "i" } else {
+        if (ch == "J") { out = out + "j" } else {
+        if (ch == "K") { out = out + "k" } else {
+        if (ch == "L") { out = out + "l" } else {
+        if (ch == "M") { out = out + "m" } else {
+        if (ch == "N") { out = out + "n" } else {
+        if (ch == "O") { out = out + "o" } else {
+        if (ch == "P") { out = out + "p" } else {
+        if (ch == "Q") { out = out + "q" } else {
+        if (ch == "R") { out = out + "r" } else {
+        if (ch == "S") { out = out + "s" } else {
+        if (ch == "T") { out = out + "t" } else {
+        if (ch == "U") { out = out + "u" } else {
+        if (ch == "V") { out = out + "v" } else {
+        if (ch == "W") { out = out + "w" } else {
+        if (ch == "X") { out = out + "x" } else {
+        if (ch == "Y") { out = out + "y" } else {
+        if (ch == "Z") { out = out + "z" } else {
+        out = out + ch }}}}}}}}}}}}}}}}}}}}}}}}}}
+        i = i + 1
+    }
+    return out
+}
+
+fn valid_role_id(s Str) bool {
+    if (s.len() == 0) { return false }
+    var i = 0
+    for (i < s.len()) {
+        let b = s.char_at(i).to_codepoint()
+        let ok = (b >= 97 && b <= 122) || (b >= 65 && b <= 90) || (b >= 48 && b <= 57) || b == 45 || b == 95
+        if (!ok) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+// Validate explicit declarative (rule, role) mappings against allowed_roles.
+// Fails closed on missing/empty entries, duplicate rules, case-insensitive
+// role conflicts, invalid identifiers, and unknown roles.
+pub fn domain_validate_roles(rules List<Str>, roles List<Str>, allowed List<Str>, err_out List<Str>) int {
+    if (rules.len() != roles.len()) {
+        err_out.push("domain.role.missing")
+        err_out.push("rules/roles length mismatch")
+        return -1
+    }
+    var seen_rules = List<Str>.new()
+    var seen_roles = List<Str>.new()
+    var seen_roles_lower = List<Str>.new()
+    var i = 0
+    for (i < rules.len()) {
+        let rule = rules.get(i).clone()
+        let role = roles.get(i).clone()
+        if (rule.len() == 0 || role.len() == 0) {
+            err_out.push("domain.role.missing")
+            err_out.push("empty rule or role at index " + from_int(i))
+            return -1
+        }
+        if (str_list_contains(seen_rules, rule.clone())) {
+            err_out.push("domain.role.duplicate-rule")
+            err_out.push(rule.move)
+            return -4
+        }
+        seen_rules.push(rule.clone())
+        if (!valid_role_id(role.clone())) {
+            err_out.push("domain.role.invalid-id")
+            err_out.push(role.move)
+            return -2
+        }
+        let lower = ascii_lower(role.clone())
+        let prev_idx = str_list_find(seen_roles_lower, lower.clone())
+        if (prev_idx >= 0 && seen_roles.get(prev_idx) != role) {
+            err_out.push("domain.role.case-conflict")
+            err_out.push(role.move)
+            return -5
+        }
+        if (prev_idx < 0) {
+            seen_roles.push(role.clone())
+            seen_roles_lower.push(lower.move)
+        }
+        if (!str_list_contains(allowed, role.clone())) {
+            err_out.push("domain.role.unknown-role")
+            err_out.push(role.move)
+            return -3
+        }
+        i = i + 1
+    }
+    return 0
+}
+
+// Classify AST rows strictly via exact rule-name equality in the validated
+// role table (zero prefix guessing). Ordinary statements are untouched.
+pub fn domain_classify_by_roles(pg List<int>, ast List<List<int>>, src List<List<int>>, rules List<Str>, roles List<Str>, allowed List<Str>, sources List<Str>) Str {
+    if (sources.len() != rules.len()) {
+        return "ERROR domain.role.missing sources length mismatch\n"
+    }
+    var errs = List<Str>.new()
+    let valid = domain_validate_roles(rules, roles, allowed, errs)
+    if (valid != 0) {
+        return "ERROR " + errs.get(0) + " " + errs.get(1) + "\n"
+    }
+    var report = ""
+    var row = 0
+    for (row < row_count(ast)) {
+        let node_kind = kind(pg, ast, row)
+        let idx = str_list_find(rules, node_kind.clone())
+        if (idx >= 0) {
+            report = report + "ROLE-ROW " + from_int(row) + " " + node_kind + " " + roles.get(idx) + " " + sources.get(idx) + " " + from_int(start_of(ast, row)) + ".." + from_int(end_of(ast, row)) + "\n"
+        }
+        row = row + 1
+    }
+    return report
+}

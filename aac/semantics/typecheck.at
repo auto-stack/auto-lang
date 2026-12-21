@@ -783,7 +783,7 @@ fn enclosing_block_or_script(pg List<int>, ast List<List<int>>, row int) int {
     var at = parent(ast, row)
     for (at >= 0) {
         let k = kind(pg, ast, at)
-        if (k == "block" || k == "script-item" || k == "program") { return at }
+        if (k == "block" || k == "script-item" || k == "program" || k == "age-on-widget-handler") { return at }
         at = parent(ast, at)
     }
     return -1
@@ -2348,6 +2348,9 @@ fn enclosing_function(pg List<int>, ast List<List<int>>, declarations List<List<
         // A lambda is a function of its own: its returns never belong to the
         // named function that encloses the literal.
         if (kind_is(pg, ast, at, "lambda-expr")) { return -1 }
+        // PLAN-1425: event handlers act as their own frame boundary for
+        // borrow-escape and propagation checks.
+        if (kind_is(pg, ast, at, "age-on-widget-handler")) { return at }
         if (function_category(decl_category(declarations, at))) { return at }
         at = parent(ast, at)
     }
@@ -2735,7 +2738,7 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
         let node_kind = kind(pg, ast, row)
         let category = decl_category(declarations, row)
         if ((function_category(category) || category == parameter_decl()) && paged_get(facts, row) == 0) {
-            if (category == parameter_decl() && child_with_role(pg, ast, links, row, "ty") < 0) {
+            if (category == parameter_decl() && !kind_is(pg, ast, row, "age-handler-param-name") && child_with_role(pg, ast, links, row, "ty") < 0) {
                 return failure(errors, row, inference_error())
             }
             if (function_category(category)) {

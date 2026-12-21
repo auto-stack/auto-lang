@@ -3,5 +3,6 @@
 //! `portable_frontend.rs`.
 
 pub mod corpus;
+pub mod domain;
 pub mod frontend;
 pub mod source_map;
