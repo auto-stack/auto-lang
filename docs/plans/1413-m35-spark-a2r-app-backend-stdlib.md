@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1413
-status: executing
+status: execution_done
 feature_name: "M3.5 Spark A2R 应用后端的文件、环境与类型适配"
 author: [Codex]
 created_at: 2026-12-20
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-a2r/ordinary-language-and-stdlib.md
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/a2r-std, auto-lang/auto-a2r]
-current_step: 3
+current_step: 4
 total_steps: 6
 ---
 
@@ -87,7 +87,7 @@ Spark AArch64 Linux、Rust、ace-a2x-rust、auto-generation-core、a2r-std、aut
 - [x] T-01 · work · 无前置，核 §4 源版本及 `shared_generation.rs` 真实分支，建立 V-01 首败和签名清单。AC-01。
 - [x] T-02 · work · 接 T-01，补 `crates/a2r-std/src/{fs,env}.rs` 或已选宿主适配的缺项，验证 V-02、03 的原语结果。AC-02、03。
 - [x] T-03 · work · 接 T-02，在 `web_lib.rs` 和必要的 `shared_generation.rs` 修正类型与引用并加入 V-01 正反例。AC-01、02。
-- [ ] T-04 · work · 按 r2 复核 V-01～04 的本机证据，补运行与首败处置，交 1413-W。AC-02、03。
+- [x] T-04 · work · 按 r2 复核 V-01～04 的本机证据，补运行与首败处置，交 1413-W。AC-02、03。
 - [ ] T-05 · review · 接 T-04，按 r2 独立复审并更新 docs/reviews/plan-1413.md。AC-04。
 - [ ] T-06 · merge · 接 T-05，冻结验证，落实两项规范、`docs/reports/plan-1413.md`、归档引用、守卫和材料清理。AC-05。
 
@@ -127,6 +127,25 @@ Spark AArch64 Linux、Rust、ace-a2x-rust、auto-generation-core、a2r-std、aut
 r1 已合入，原 T-04、05 已勾选，reviewed 5/6。验收边界变化，T-04、05 重新开放，executing 3/6。保留 r1 工作和证据，按实际差额补验并重新独立复审。T-06 取消等待 Windows 回传。
 
 采用版本、工具或场景变化时，原证据仅供对照，补验受影响项。本次修订不扩大执行、发布或环境操作授权。
+
+### 2026-12-21 · stage: work · PLAN-1413 r2 · T-04 · outcome: **pass（Spark 4/6，转 T-05 独立复审）**
+
+- **基线与状态**：`auto-lang` `master` `64d8cb67b075cb362bf303292ad1db075f9499bb`；V-04 四组经 `python3 -B scripts/fixed-tests.py` 运行（本机 `cargo t` 别名指向不存在的 `/home/zpm/github/auto-lang/scripts/fixed-tests.py`），`source_state == prepared_source_state == d73cb6cc91f0c6bd3c7d047242317eec77d372ba97ef86d929d2db2c8a79b25b`，prep `98.503s`，wall `61.168s`，四组 `child_validation.valid == true`。
+- **定向测试（19/19 PASS）**：
+  - `auto-generation-core --test plan1413_app_backend`：**5/5 PASS**（`0.20s`，build `37.07s`）
+  - `ace-a2x-rust --lib web_lib::tests`：**11/11 PASS**（`0.11s`，build `31.88s`）
+  - `a2r-std --lib -- plan1413`：**3/3 PASS**（`0.00s`，build `6.63s`）
+- **V-04 四组并集（启用 `A2TS_NODE=/usr/lib/chatgpt/resources/node` v24.24.0）**：
+  - **TS / `tsready` 通道：33/33 PASS（0 失败）**，含 `ace-a2x-worker::conformance$tsready_976::tsready_02_worker_identity_daily_emit_and_run` **PASS（`13.487s`）**，清除 r1 空 stderr 注记。
+  - `auto-host-runtime`：**142/142 PASS**（`0.618s`）。
+  - `auto-generation-core`：**60/61 PASS**（`1.308s`）；唯一失败 `plan910_tests::context_uses_managed_stack_flag_and_respects_user_override`（Windows `/STACK:268435456` 断言，已于 Windows `1413-W` 通过）。
+  - `a2r-std`：**118/119 PASS**（`6.473s`）；唯一失败 `http::client::tests::plan727_execute_queued_deadline_bounded`（未改动 `client.rs` 既有项，单跑 `0.75s` 复现 `Err(Transport(...))` vs `Err(Timeout)`，已于 Windows `1413-W` 通过 `0.738s`）。
+  - `ace-a2x`：**593/663 PASS**（`51.722s`，15 忽略），70 失败分属：
+    - `ace-a2x-worker`：**66 项**，精确匹配 PLAN-1410 Windows/MSVC 专属清单（已于 `1413-W` 66/66 通过）。
+    - `ace-a2x-python`：**2 项**（`plan1348_arrays_a2py`）因未设 `A2PY_PYTHON` 默认查找 `python` 缺失；补 `A2PY_PYTHON=/usr/bin/python3` 单跑 **3/3 PASS（`0.10s`）**。
+    - `ace-a2x-rust`：**2 项**（均非本案引入，已在 Windows `ace-a2x-rust` 192/192 通过）：① `a2r_l1_stdlib_and_c_provider_1245$a2r_platform_rt_157_ops_compile_and_execute_via_rustc`（`0.735s`，硬编码 Windows 命名管道 `\\.\pipe\...` 与 `kernel32.dll`）；② `plan1115_t01_pilots$p11_depth_budget_named_rejection`（`1.263s`，500 层嵌套表达式在 Linux debug 栈下溢出；`RUST_MIN_STACK=16777216` 复跑仍于 `lower` 溢出，属既有未改动深度测试，Windows `/STACK:268435456` 环境通过）。
+- **真实生成工程消费证据（V-02/V-03）**：[Explorer-009 交付报告](../../../auto-explorer/docs/reports/plan-009.md)（`auto-explorer@b88dcdd`，ELF `d0bbd61b…`，14 项文件操作 + 真实下载服务 + RQ 窗通过）与 [Config-018 交付报告](../../../auto-os-config/docs/reports/plan-018.md)（`auto-os-config@d5523a6`，ELF `9ce3b1a0…`，5 模式 + V-04 PTY 通过）。
+- **`1413-W` 交接核对**：Windows V-04（1043/1043 PASS，`7b9b206316` / `25b79285a9`）及 W1（`1399`）/ W2（`1400`）已闭环归档，按 r2 分工本案独立推进 T-05/T-06。
 
 ## 10. 待澄清事项
 
