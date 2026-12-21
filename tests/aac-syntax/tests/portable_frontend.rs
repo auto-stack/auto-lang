@@ -84,3 +84,7 @@ fn truncated_scalar_program_is_refused() {
     .unwrap();
     assert_eq!(report, b"REFUSED 2"); // syntax_program.e_truncated
 }
+
+// PLAN-1422: shared M4 AACE corpus/comparator entrypoint under `ace-aac-frontend`.
+// Downstream plans (1423-1426) append sibling submodules in `tests/m4/mod.rs`.
+mod m4;

@@ -88,3 +88,40 @@ PLAN-1141 已把适配器侧的接入缺口（`av_channel`、`result`、`artifac
   与 AGE node 域在 AAC profile 下尚无生产者；
 - FFI provider 与语言错误分类/跨度观测（PLAN-1142 T-09；provider 侧沿用
   1068 既有范围）。
+
+## 5. 多前端同源对照与未适用项判定（M4 / PLAN-1422 SD-01，仅 `aace-dev` 研发线）
+
+> 状态：PLAN-1422 在 `aace-dev` 研发线交付的 M4 语料基线与比较器合同，
+> 不改变 `master` 产品线、M3/M3.5 冻结候选或 §1–§4 的 Gen1 三代认证规则。
+
+- **唯一检查键**：`m4-aace-corpus-manifest/1` 按
+  `(case_id, check_id, source_file, sibling_files, syntax, source_sha256, oracle_sha256)`
+  建立唯一键，直接由 `auto_test_case::discovery::load_suite` 读取
+  `crates/auto-lang/test/cases/language.suite.ad`（公共预期只读）。
+  任何重复 `(case_id, check_id)` 在清单构建阶段 fail-closed 拒绝。
+- **状态分桶与外部范围隔离**：每条检查落入闭集状态
+  `unpaired` / `declared_skip` / `not_selected` / `unexecuted` /
+  `prior_failure` / `approved_diff` / `scope_excluded` / `verified`。
+  `AC-SCOPE-PYTHON` 的 67 项按 `crates/auto-test-cases/src/ac_gen1.rs`
+  单列为 `scope_excluded`（外部 Python FFI 服务范围，归 PLAN-1164），
+  不因缩进语法通过而计入通过，也不混入待修复缺陷。
+  与 PLAN-1375 的基线对账须同时记录 `47` 文件、`821` Case、`3104` 检查及
+  `69` 个无 `ac-av/language-source-run-v1` / `core-run-v1` 配对 AV 检查的 Case。
+- **多前端执行身份与未验声明**：比较入口
+  `tests/aac-syntax/tests/m4/corpus.rs`（固定组 `ace-aac-frontend`）
+  显式区分三种执行者：`rust-reference`、`handwritten-auto-av` 与
+  `generated-auto-av`，每条观测绑定 `entrypoint`、`build_version`、
+  `platform`、`profile`、`grammar_sha256` 与 `status`。
+  生成版未接入前恒报 `status: "unverified"`（不得构造通过结果），
+  `is_full_m4_pass()` 恒为 `false`。
+- **fail-closed 差分判据**：比较器 `compare_frontends` 对下列副本变异必须
+  使总判定失败并定位确切键：
+  1. 缺失条目（删除一条）→ `MissingKey`；
+  2. 重复条目（复制一条）→ `DuplicateKey`；
+  3. 诊断字节范围偏移（改动一个 span）→ `SpanMismatch`；
+  4. 执行者身份互换 → `ExecutorSwap`；
+  5. 要求生成版时其仍为未验 → `GeneratedUnverified`。
+- **代表性配对矩阵**：显式登记普通函数、别名、借用、插值、AGE、配置与增量
+  七类配对，缺乏语料或生成接线的类别（如 `config` 尚无
+  `language.suite.ad` 用例）按具名缺失和负责人单列，供 PLAN-1423～1426 与
+  Parser-021 消费。

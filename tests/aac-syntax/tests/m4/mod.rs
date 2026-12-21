@@ -1,0 +1,5 @@
+//! PLAN-1422: M4 AACE shared test submodules under `ace-aac-frontend`.
+//! Downstream plans (1423-1426) add sibling modules here without modifying
+//! `portable_frontend.rs`.
+
+pub mod corpus;
