@@ -57,7 +57,7 @@
 | — | [Man-007 · D05](../../../../auto-man/docs/plans/archived/007-install-app-and-featurepack.md) | **已归档 9/9** | 已合入 `auto-man@b55f782`；`auto-man-install-ui` + `V-01..08` 42/42 + AV 冒烟通过；`D05-W/A` 交 `Man-008`/`UI-278`/`OS-108/109`。 |
 | — | [Term-031 · C05](../../../../auto-term/docs/plans/archived/031-m3-terminal-installed-shell.md) | **已归档 6/6** | 已合入 `auto-term@6d964c2`（并合并 Win `B08-W` `053feba` 及默认 shell 修复 `485e7fa`）；V-01..04、`linux_pty` 7/7、exit 37 通过；`C05-A` 交 `OS-108/109`。 |
 | — | [Config-018 · C07](../../../../auto-os-config/docs/plans/archive/018-m3-settings-persistence-and-pty.md) | **已归档 6/6** | 已合入 `auto-os-config@d5523a6`；`Xvfb :23` 五模式 + V-04 PTY 通过（0 panic）；`C07-A` 交 `OS-108/109`。 |
-| 1 | [OS-105 · S5b](../../../../auto-os/docs/plans/105-m35-spark-apps-acceptance.md) | 执行中 1/6（r5） | `auto-os@b139171` 已收编全部五款已归档首发，台账 146 行/113 格：**已验 44 / 失败 1 / 未验 101**（`source_deltas: ['auto-term']`），§4.1 已登记 `S5b-K` 基线与适用性。**余 3 项显式待办**：① `016-calendar` 缺 `workitemsfp`；② 后续 23 款行为授权；③ `S5b-K` 多应用来宾打包与 VT8 登录授权。 |
+| — | [OS-105 · S5b](../../../../auto-os/docs/plans/archive/105-m35-spark-apps-acceptance.md) | **已归档 6/6** | 复审 Round 2 `pass`（`134224b`）；已收编五款首发并完成全部 21 个已检出后续入口四批次 `ace_acceptance.py` 实跑；台账 146 行/113 格：**已验 48 / 失败 6 / 阻塞 1 / 未验 91**（`source_deltas: ['auto-term']`，r6 已复验 `485e7fa` core/PTY/`$SHELL`/AV）；6 失败 + 1 阻塞及 10 款子集/`skipped` 具名回交责任仓，缺仓 `auto-musk`/`jade-edit`、原生 `auto-scape` 与 `S5b-K` 多应用来宾按 A1 裁定保留范围外/延期。 |
 
 <a id="windows"></a>
 
@@ -113,9 +113,9 @@
 | B08-A | [Term-030 · B08](../../../../auto-term/docs/plans/archived/030-m3-shared-linux-pty.md) | [OS-102 · W3b](../../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md)、[OS-108 · D06](../../../../auto-os/docs/plans/108-m3-release-candidate-freeze.md)、[OS-109 · J02](../../../../auto-os/docs/plans/109-m3-installed-system-acceptance.md) | **`OS-102` r2 已通过**（`auto-term@485e7fa` + `auto-ui@dacbe4d7d`，stock e2e、Rust + `exit 37`）。 |
 | B09-W | [UI-286 · B09](../../../../auto-ui/docs/plans/archive/286-m3-graphics-media-devices.md) | [UI-278 · W3a](../../../../auto-ui/docs/plans/archive/278-m35-windows-ui-desktop-acceptance.md) | **已修复通过**（`auto-ui@46ff3192`，`plan116_av_package_media` 6/6，关闭 `DEBT-022`）。 |
 | B09-A | [UI-286 · B09](../../../../auto-ui/docs/plans/archive/286-m3-graphics-media-devices.md) | [UI-261 · B06](../../../../auto-ui/docs/plans/261-m3-desktop-input-and-file-services.md)、[OS-102 · W3b](../../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md)、[OS-108 · D06](../../../../auto-os/docs/plans/108-m3-release-candidate-freeze.md)、[OS-109 · J02](../../../../auto-os/docs/plans/109-m3-installed-system-acceptance.md) | `libmpv` 已装入 Aunix VM；待完成 Wayland 播放、缩放命中与设备标识终签。 |
-| S5b-W | [OS-105 · S5b](../../../../auto-os/docs/plans/105-m35-spark-apps-acceptance.md) | [UI-278 · W3a](../../../../auto-ui/docs/plans/archive/278-m35-windows-ui-desktop-acceptance.md) | 按 OS-105 的 29 入口/28 产品复核 Windows 适用入口与恢复。 |
-| S5b-A | [OS-105 · S5b](../../../../auto-os/docs/plans/105-m35-spark-apps-acceptance.md) | [OS-102 · W3b](../../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md) | 按同一清单复核 Aunix x86-64 适用入口与恢复。 |
-| S5b-K | [OS-105 · S5b](../../../../auto-os/docs/plans/105-m35-spark-apps-acceptance.md) | [OS-105 · S5b](../../../../auto-os/docs/plans/105-m35-spark-apps-acceptance.md) | 已在 `OS-105` r5 §4.1 登记 `OS-103` 基准与 x86-64 专属项；多应用 ARM64 来宾执行待打包与 VT8 登录授权。 |
+| S5b-W | [OS-105 · S5b](../../../../auto-os/docs/plans/archive/105-m35-spark-apps-acceptance.md) | [UI-278 · W3a](../../../../auto-ui/docs/plans/archive/278-m35-windows-ui-desktop-acceptance.md) | 按 OS-105 的 29 入口/28 产品复核 Windows 适用入口与恢复。 |
+| S5b-A | [OS-105 · S5b](../../../../auto-os/docs/plans/archive/105-m35-spark-apps-acceptance.md) | [OS-102 · W3b](../../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md) | 按同一清单复核 Aunix x86-64 适用入口与恢复。 |
+| S5b-K | [OS-105 · S5b](../../../../auto-os/docs/plans/archive/105-m35-spark-apps-acceptance.md) | [OS-105 · S5b](../../../../auto-os/docs/plans/archive/105-m35-spark-apps-acceptance.md) | 已于 `OS-105` 归档 §4.1 登记 `OS-103` 基准与 x86-64 专属项；多应用 ARM64 来宾按 A1 裁定保留 deferred/blocked。 |
 
 ## 6. 本批 Git 基线（Spark 端 2026-12-21）
 

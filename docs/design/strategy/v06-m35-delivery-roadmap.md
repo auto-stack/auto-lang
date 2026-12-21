@@ -2,7 +2,7 @@
 
 2026-12-21 · r24 · [两端执行顺序](v06-m3-m35-execution.md) · [本地 Linux 两案](#local-linux) · [当前分派](#dispatch) · [Windows 与 Aunix x64 集中验收](#w-route) · [Spark 交接模板](../../guides/m35-spark-execution.md#w-handoff) · [Windows 队列](#windows) · [Spark 队列](#spark) · [交接与并行](#parallel) · [S4d 双端交接](#s4d) · [本批四案](#batch3) · [计划索引](#plans) · [首发应用与容量评估](#later) · [版本路线](../../roadmap-v0.6.md#v06-m35) · [Design 83](../83-spark-native-linux-and-arm64.md) · [执行指南](../../guides/m35-spark-execution.md) · [M3 联合排期](v06-m3-wave45.md)
 
-**目标**　按 [Spark First](../83-spark-native-linux-and-arm64.md#spark-first) 组织开发。S 线 25、[X 线](#cross) 5、[D 线](#d-route) 8、[W 线](#w-route) 5、[L 线](#local-linux) 2。共 **45 个交付单元，全部已有计划**。[S5b](#s5b) 由 [OS-105 · S5b](../../../../auto-os/docs/plans/105-m35-spark-apps-acceptance.md) 按首发、编辑阅读、媒体、工具和其他批次对账。M3 与可选范围单列。
+**目标**　按 [Spark First](../83-spark-native-linux-and-arm64.md#spark-first) 组织开发。S 线 25、[X 线](#cross) 5、[D 线](#d-route) 8、[W 线](#w-route) 5、[L 线](#local-linux) 2。共 **45 个交付单元，全部已有计划**。[S5b](#s5b) 由 [OS-105 · S5b](../../../../auto-os/docs/plans/archive/105-m35-spark-apps-acceptance.md) 按首发、编辑阅读、媒体、工具和其他批次对账。M3 与可选范围单列。
 
 <a id="dispatch"></a>
 
@@ -145,7 +145,7 @@
 | Spark | [X 交叉制备](#cross) | [1386](#x1)、[UI-264](#x2)、[UI-265](#x3)、[UI-266 及 Notes 补充 UI-276](#x4) | — |
 | Spark | [D 开发迁移](#d-route) | [1392](#d0)、[1393](#d1)、[1394](#d2)、[1395](#d3)、[1406](#d4)、[UI-275](#d5)、[1409](#d7) | — |
 | Spark | S4 语言和桌面交付 | [1397](#s4d)、[1398](#s4a)、[1403](#s4b)、[1405](#s4c)、[OS-100](#s4e) | — |
-| Spark | S5 应用覆盖与容量 | [OS-101](#s5a)、[1408](#s5c) | [OS-105 · S5b](../../../../auto-os/docs/plans/105-m35-spark-apps-acceptance.md) 首发汇总与后续批次 |
+| Spark | S5 应用覆盖与容量 | [OS-101](#s5a)、[1408](#s5c) | [OS-105 · S5b](../../../../auto-os/docs/plans/archive/105-m35-spark-apps-acceptance.md) 首发汇总与后续批次 |
 | Spark | [L 本地 Linux](#local-linux) | [UI-279](#l1)、[OS-103](#l2) | — |
 | 联合 | S5 里程碑签收 | — | [1420 · S5d](#s5d) 草案，接 W4 和 Linux 实证 |
 
@@ -290,7 +290,7 @@ UI-277、S2e 和 S5b 可在已验范围内复用 L1 结果。L2 交可复核的�
 | P0 · [Explorer 008](../../../../auto-explorer/docs/plans/archive/008-m35-spark-file-manager.md) ✅ 已归档 7/7 | [报告](../../../../auto-explorer/docs/reports/plan-008.md) · [SD-01](../../../../auto-explorer/docs/specs/spark-file-operations.md) · 经 `PLAN-1411`、`PLAN-282`、`PLAN-1412` 解除前置后，`ace_acceptance` 4/4、`manifest-selftest`、`av-independent`、`av-rq`（`rq08`、`adopted=true`、`listener_gone=true`、`av_tick_status="ok"`、`tick_mismatch=null`）及 `v01`–`v05` 全部通过（含符号链接删除守卫、205 项复制对账、缺 `AUTO_GET_DAEMON` 降级） | UI-285 已验编译。[Explorer-009 · C04](../../../../auto-explorer/docs/plans/archive/009-m3-explorer-a2r-file-flows.md) 核 A2R 两窗内业务、权限、冲突取消、快捷键与真实文件关联 |
 | P1 · [设置中心 OS-017](../../../../auto-os-config/docs/plans/archive/017-m35-spark-settings.md) ✅ 已归档 7/7 | [报告](../../../../auto-os-config/docs/reports/plan-017.md) · [SD-01](../../../../auto-os-config/docs/specs/spark-settings-persistence.md) · `ace_acceptance` 4/4、`backend-only`、`av-independent`、`av-rq`（`rq17`，记录 107 字符 `sun_path` 上限）通过 | UI-285 已验编译。[Config-018 · C07](../../../../auto-os-config/docs/plans/archive/018-m3-settings-persistence-and-pty.md) 核 A2R 两窗内业务和多 Store 恢复，接真实配置服务与 [Term-030 · B08](../../../../auto-term/docs/plans/archived/030-m3-shared-linux-pty.md) 的 PTY |
 
-[OS-105 · S5b](../../../../auto-os/docs/plans/105-m35-spark-apps-acceptance.md) 接收上述三款补测以及 [Notes-010 · C03](../../../../auto-notes/docs/plans/archived/010-m3-notes-installed-recovery.md)、[Term-031 · C05](../../../../auto-term/docs/plans/archived/031-m3-terminal-installed-shell.md) 的 Spark 版本差额。每款分别核 AV、A2R 的独立窗和 RQ。先交开发实测，再按原样清单逐批核其余 23 款。20 格已有真窗记录，窗口内业务逐项核验。其余 23 款行为受原授权限制。OS-105 集中核 Aunix/ARM64 适用项，Win 侧 W3a、W3b 与 M3 安装验收另行收件。
+[OS-105 · S5b](../../../../auto-os/docs/plans/archive/105-m35-spark-apps-acceptance.md) 接收上述三款补测以及 [Notes-010 · C03](../../../../auto-notes/docs/plans/archived/010-m3-notes-installed-recovery.md)、[Term-031 · C05](../../../../auto-term/docs/plans/archived/031-m3-terminal-installed-shell.md) 的 Spark 版本差额。每款分别核 AV、A2R 的独立窗和 RQ。先交开发实测，再按原样清单逐批核其余 23 款。20 格已有真窗记录，窗口内业务逐项核验。其余 23 款行为受原授权限制。OS-105 集中核 Aunix/ARM64 适用项，Win 侧 W3a、W3b 与 M3 安装验收另行收件。
 
 **编译与窗口分开验收。** [UI-283](../../../../auto-ui/docs/reports/plan-283.md)、[UI-284](../../../../auto-ui/docs/reports/plan-284.md)、[UI-285](../../../../auto-ui/docs/reports/plan-285.md) 在当前 UI 主线对应归档提交 3fdf7323、4b057efb、8d42e2d4。语言仓 1413 的 Spark 合入记录为 6e8e90f6f。原样 Explorer、Config 的 auto 和 rust-ui 均已离线检查和链接 ARM64 ELF，Launcher 保持通过。离窗 API 探针不代替独立窗和 RQ 交互，原始验证提交保留在来源计划中。
 
