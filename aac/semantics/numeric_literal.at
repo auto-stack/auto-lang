@@ -8,7 +8,7 @@ use app.binding.take_step
 use app.semantic_tree.span_text
 use app.semantic_tree.parent
 use app.semantic_tree.start_of
-use app.syntax_frontend.str_to_bytes
+use app.semantic_frontend.frontend_str_to_bytes as str_to_bytes
 use app.types.f32_type
 use app.types.f64_type
 use app.types.i8_type

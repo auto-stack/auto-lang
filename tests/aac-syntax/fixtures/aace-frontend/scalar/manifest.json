@@ -1,0 +1,42 @@
+{
+  "schema": "m4-aace-frontend-pin/1",
+  "auto_parser_commit": "2f7175cc5a991e90c59af199207451ae7d5a09db",
+  "grammar_name": "auto-source/scalar",
+  "grammar_path": "grammars/auto-source.at",
+  "grammar_source_sha256": "f5d5b424d6fb98207410b9eab2d0864fd2b5ab8d7f977f0bfdef66fa1a55a988",
+  "profile": "scalar",
+  "grammar_id": "c6105d6196fe36b4b8e7113bfedfb5a24858ddb9376787f3bc62d935dfaa00c4",
+  "codec_version": 6,
+  "contract_version": 2,
+  "source_hash": "3fddc1cd5cdc9893421116549c4b2a510a5da62a398aaeb6b5c9273021cd9008",
+  "internal_page_elems": 256,
+  "host_page_elems": 32768,
+  "max_source_bytes": 524288,
+  "files": [
+    {
+      "name": "aace_frontend_rt.at",
+      "bytes": 22191,
+      "sha256": "6774796128eb49be70c7fe69d080bd84c631b7681e30e4a63060d1f0b0eefe03"
+    },
+    {
+      "name": "aace_gen_kinds.at",
+      "bytes": 42679,
+      "sha256": "f04f13c7e0bd24846f4c6929c8d0ad1b9ec9dcf2409284de4b9a3e3dd916ac6e"
+    },
+    {
+      "name": "aace_gen_lexer.at",
+      "bytes": 77712,
+      "sha256": "d0215bd781a364ff1d04924fa69398989f9ced549b9dc58431bbdbffd5e893e3"
+    },
+    {
+      "name": "aace_gen_parser.at",
+      "bytes": 86400,
+      "sha256": "a448eae4ee47a3639de4e96db0355e2e20e5a1d1d84dae01422e0d22de08855b"
+    },
+    {
+      "name": "aace_gen_ast.at",
+      "bytes": 29384,
+      "sha256": "9f896cff3daee70927aa8eea3a864588c72d8fcc527fa76ef974ac56552a904d"
+    }
+  ]
+}

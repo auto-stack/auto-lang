@@ -377,6 +377,10 @@ pub fn gen1_modules() -> Vec<(String, String)> {
             include_str!("../../../aac/semantics/patterns.at").into(),
         ),
         (
+            "semantic_frontend.at".into(),
+            include_str!("../../../aac/semantics/semantic_frontend.at").into(),
+        ),
+        (
             "semantic_tree.at".into(),
             include_str!("../../../aac/semantics/semantic_tree.at").into(),
         ),

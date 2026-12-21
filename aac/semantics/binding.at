@@ -26,7 +26,7 @@ use app.semantic_tree.span_text
 use app.semantic_tree.start_of
 use app.semantic_tree.spelling
 use std.conv.from_int
-use app.syntax_cst.flag_generated
+use app.semantic_frontend.frontend_flag_generated as flag_generated
 use std.time.mono_ms
 
 pub fn function_decl() int { return 1 }

@@ -1,33 +1,31 @@
-use app.paged.paged_read_range
-use app.paged.paged_utf8_valid
 use app.paged.paged_get
 use app.paged.paged_len
-use app.paged.paged_new
 use app.paged.paged_push
 use app.paged.paged_set
-use app.source_ast.ast_end
-use app.source_ast.ast_field
-use app.source_ast.ast_flags
-use app.source_ast.ast_kind
-use app.source_ast.ast_kind_is
-use app.source_ast.ast_kind_name
-use app.source_ast.ast_kind_name_len
-use app.source_ast.ast_origin
-use app.source_ast.ast_parent
-use app.source_ast.ast_source
-use app.source_ast.ast_start
-use app.source_ast.ast_stride
-use app.source_ast.project_ast
-use app.syntax_cst.assert_lossless
-use app.syntax_cst.has_error_nodes
-use app.syntax_frontend.parse_cst_for_semantics
-use app.syntax_frontend.str_to_bytes
-use app.syntax_fstr.project_format_text
-use app.syntax_program.field_name
-use app.syntax_program.field_name_is
-use app.syntax_program.field_name_len
+use app.semantic_frontend.frontend_ast_end as ast_end
+use app.semantic_frontend.frontend_ast_field as ast_field
+use app.semantic_frontend.frontend_ast_flags as ast_flags
+use app.semantic_frontend.frontend_ast_kind as ast_kind
+use app.semantic_frontend.frontend_ast_kind_is as ast_kind_is
+use app.semantic_frontend.frontend_ast_kind_name as ast_kind_name
+use app.semantic_frontend.frontend_ast_kind_name_len as ast_kind_name_len
+use app.semantic_frontend.frontend_ast_origin as ast_origin
+use app.semantic_frontend.frontend_ast_parent as ast_parent
+use app.semantic_frontend.frontend_ast_source as ast_source
+use app.semantic_frontend.frontend_ast_start as ast_start
+use app.semantic_frontend.frontend_ast_stride as ast_stride
+use app.semantic_frontend.frontend_contract_version
+use app.semantic_frontend.frontend_field_name as field_name
+use app.semantic_frontend.frontend_field_name_is as field_name_is
+use app.semantic_frontend.frontend_field_name_len as field_name_len
+use app.semantic_frontend.frontend_id
+use app.semantic_frontend.frontend_parse_semantic_source
+use app.semantic_frontend.frontend_str_to_bytes as str_to_bytes
 use std.bytes.decode_utf8
 use std.text.split
+
+pub fn active_frontend_id() Str { return frontend_id() }
+pub fn active_frontend_contract() int { return frontend_contract_version() }
 
 pub fn row_count(ast List<List<int>>) int { return paged_len(ast) / ast_stride() }
 pub fn parent(ast List<List<int>>, row int) int { return paged_get(ast, row * ast_stride() + ast_parent()) }
@@ -240,27 +238,7 @@ pub fn prefix_call(pg List<int>, ast List<List<int>>, row int) int {
 // existing Auto grammar executor and AST projection, leaving recovery queries
 // to the syntax surface. Negative statuses belong to the source stage.
 pub fn parse_semantic_source(pg List<int>, mode int, src List<List<int>>, id int, origin int, rows List<List<int>>, diagnostic List<List<int>>, firsts List<List<int>>, nullable List<List<int>>) int {
-    // Both size limits are resource refusals (-3): the 64 MiB front door and
-    // the 512 KiB per-module admission (raised from 256 KiB on the user ruling
-    // of 2026-11-24 so the largest subject module, syntax_grammar_data.at at
-    // ~334 KiB, is admitted). Only malformed UTF-8 is -4.
-    if (paged_len(src) > 67108864 || paged_len(src) > 524288) { return -3 }
-    if (!paged_utf8_valid(src)) { return -4 }
-    var tree = paged_new()
-    var edges = paged_new()
-    var decls = paged_new()
-    var captures = paged_new()
-    // Work budget scales with the paged admission (512KiB/module): dense
-    // sources legitimately exceed the old flat-era 64MiB estimate.
-    let root = parse_cst_for_semantics(pg, mode, src, tree, edges, decls, diagnostic, 1048576, 1073741824, captures, firsts, nullable)
-    // Parser step/list-cap refusals (-4, -5) are resource refusals (-3), never
-    // malformed UTF-8 (-4 is reserved for `!paged_utf8_valid(src)` above).
-    if (root == -4 || root == -5) { return -3 }
-    if (root < 0) { return root }
-    if (paged_len(diagnostic) != 0 || has_error_nodes(tree, edges, root)) { return -7 }
-    if (assert_lossless(tree, edges, decls, root, paged_len(src)) != 0) { return -8 }
-    project_format_text(tree, decls, captures)
-    return project_ast(tree, edges, decls, root, paged_len(src), id, origin, rows)
+    return frontend_parse_semantic_source(pg, mode, src, id, origin, rows, diagnostic, firsts, nullable)
 }
 
 // A project uses one node index and one byte arena. Per-source offsets

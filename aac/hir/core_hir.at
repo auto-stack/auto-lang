@@ -226,9 +226,9 @@ use app.semantic_tree.row_count
 use app.semantic_tree.spelling
 use app.semantic_tree.span_text
 use app.semantic_tree.start_of
-use app.syntax_fstr.format_text_flag
-use app.syntax_cst.join_rows
-use app.syntax_frontend.str_to_bytes
+use app.semantic_frontend.frontend_format_text_flag as format_text_flag
+use app.semantic_frontend.frontend_join_rows as join_rows
+use app.semantic_frontend.frontend_str_to_bytes as str_to_bytes
 use app.typecheck.list_new_receiver
 use app.typecheck.record_constructor
 use app.typecheck.text_length_receiver

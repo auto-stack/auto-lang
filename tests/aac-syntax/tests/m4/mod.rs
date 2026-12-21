@@ -3,3 +3,4 @@
 //! `portable_frontend.rs`.
 
 pub mod corpus;
+pub mod frontend;

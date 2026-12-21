@@ -21,7 +21,7 @@ use app.semantic_tree.row_count
 use app.semantic_tree.source_id
 use app.semantic_tree.spelling
 use app.semantic_tree.start_of
-use app.syntax_cst.join_rows
+use app.semantic_frontend.frontend_join_rows as join_rows
 use app.types.type_first
 use app.types.type_kind
 use app.types.type_second

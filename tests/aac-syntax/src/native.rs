@@ -28,6 +28,10 @@ pub fn semantic_modules() -> Vec<(String, String)> {
             include_str!("../../../aac/support/atom_data.at").into(),
         ),
         (
+            "semantic_frontend.at".into(),
+            include_str!("../../../aac/semantics/semantic_frontend.at").into(),
+        ),
+        (
             "semantic_tree.at".into(),
             include_str!("../../../aac/semantics/semantic_tree.at").into(),
         ),

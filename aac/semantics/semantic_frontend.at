@@ -1,0 +1,87 @@
+// Handwritten frontend adapter behind `app.semantic_tree` (PLAN-1423).
+//
+// Keeps the existing M3/M3.5 handwritten syntax machine as the default lane
+// in `semantic_modules()` and `gen1_modules()`. When explicitly assembling the
+// generated AACE frontend, `tests/aac-syntax/aace_generated_frontend.at`
+// replaces this module under the same `app.semantic_frontend` stem with zero
+// handwritten syntax modules in the build closure.
+
+use app.paged.paged_len
+use app.paged.paged_new
+use app.paged.paged_utf8_valid
+use app.source_ast.ast_end
+use app.source_ast.ast_field
+use app.source_ast.ast_flags
+use app.source_ast.ast_kind
+use app.source_ast.ast_kind_is
+use app.source_ast.ast_kind_name
+use app.source_ast.ast_kind_name_len
+use app.source_ast.ast_origin
+use app.source_ast.ast_parent
+use app.source_ast.ast_source
+use app.source_ast.ast_start
+use app.source_ast.ast_stride
+use app.source_ast.project_ast
+use app.syntax_cst.assert_lossless
+use app.syntax_cst.flag_generated
+use app.syntax_cst.has_error_nodes
+use app.syntax_cst.join_rows
+use app.syntax_frontend.parse_cst_for_semantics
+use app.syntax_frontend.str_to_bytes
+use app.syntax_fstr.format_text_flag
+use app.syntax_fstr.project_format_text
+use app.syntax_program.field_name
+use app.syntax_program.field_name_is
+use app.syntax_program.field_name_len
+
+pub fn frontend_id() Str { return "handwritten-auto-av" }
+pub fn frontend_contract_version() int { return 2 }
+pub fn frontend_page_elems() int { return 32768 }
+pub fn frontend_host_page_elems() int { return 32768 }
+pub fn frontend_max_source_bytes() int { return 524288 }
+
+pub fn frontend_ast_stride() int { return ast_stride() }
+pub fn frontend_ast_parent() int { return ast_parent() }
+pub fn frontend_ast_field() int { return ast_field() }
+pub fn frontend_ast_kind() int { return ast_kind() }
+pub fn frontend_ast_flags() int { return ast_flags() }
+pub fn frontend_ast_start() int { return ast_start() }
+pub fn frontend_ast_end() int { return ast_end() }
+pub fn frontend_ast_source() int { return ast_source() }
+pub fn frontend_ast_origin() int { return ast_origin() }
+
+pub fn frontend_ast_kind_name(pg List<int>, k int) Str { return ast_kind_name(pg, k) }
+pub fn frontend_ast_kind_name_len(pg List<int>, k int) int { return ast_kind_name_len(pg, k) }
+pub fn frontend_ast_kind_is(pg List<int>, k int, expected Str) bool { return ast_kind_is(pg, k, expected) }
+pub fn frontend_field_name(pg List<int>, f int) Str { return field_name(pg, f) }
+pub fn frontend_field_name_len(pg List<int>, f int) int { return field_name_len(pg, f) }
+pub fn frontend_field_name_is(pg List<int>, f int, expected Str) bool { return field_name_is(pg, f, expected) }
+
+pub fn frontend_flag_generated() int { return flag_generated() }
+pub fn frontend_format_text_flag() int { return format_text_flag() }
+pub fn frontend_join_rows(rows List<Str>, count int) Str { return join_rows(rows, count) }
+pub fn frontend_str_to_bytes(s Str) List<int> { return str_to_bytes(s) }
+
+pub fn frontend_parse_semantic_source(pg List<int>, mode int, src List<List<int>>, id int, origin int, rows List<List<int>>, diagnostic List<List<int>>, firsts List<List<int>>, nullable List<List<int>>) int {
+    // Both size limits are resource refusals (-3): the 64 MiB front door and
+    // the 512 KiB per-module admission (raised from 256 KiB on the user ruling
+    // of 2026-11-24 so the largest subject module, syntax_grammar_data.at at
+    // ~334 KiB, is admitted). Only malformed UTF-8 is -4.
+    if (paged_len(src) > 67108864 || paged_len(src) > 524288) { return -3 }
+    if (!paged_utf8_valid(src)) { return -4 }
+    var tree = paged_new()
+    var edges = paged_new()
+    var decls = paged_new()
+    var captures = paged_new()
+    // Work budget scales with the paged admission (512KiB/module): dense
+    // sources legitimately exceed the old flat-era 64MiB estimate.
+    let root = parse_cst_for_semantics(pg, mode, src, tree, edges, decls, diagnostic, 1048576, 1073741824, captures, firsts, nullable)
+    // Parser step/list-cap refusals (-4, -5) are resource refusals (-3), never
+    // malformed UTF-8 (-4 is reserved for `!paged_utf8_valid(src)` above).
+    if (root == -4 || root == -5) { return -3 }
+    if (root < 0) { return root }
+    if (paged_len(diagnostic) != 0 || has_error_nodes(tree, edges, root)) { return -7 }
+    if (assert_lossless(tree, edges, decls, root, paged_len(src)) != 0) { return -8 }
+    project_format_text(tree, decls, captures)
+    return project_ast(tree, edges, decls, root, paged_len(src), id, origin, rows)
+}

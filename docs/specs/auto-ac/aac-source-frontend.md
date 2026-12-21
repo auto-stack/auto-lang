@@ -77,3 +77,23 @@ PLAN-1055 在共享条件循环规则中从组合 profile 选取一个 `cond` �
 - **上下文相关 AGE 裸标签**：`spacer` / `divider` / `sep` / `outlet` 改为 `age-bare-*` 上下文名称（`role=bare-tag`），避免在 `aac` profile 下污染普通函数参数名（如 `std/text` `sep Str`）。
 - **节点 arena 逻辑前沿回收**：`t` 节点池支持 `m_thi` + `node_slot` 复用与 `save/restore` 前沿回退，消除密集模块解析时的 `t.len() > 60000` 伪 `source.projection`。
 - **文法数据确定性生成**：`aac/syntax/syntax_grammar_data.at` 必须由 `generate-grammar` 从当前 `auto-source.at` 确定性生成纯 LF 输出，禁止手改数据文件。
+
+## PLAN-1423 增量（SD-01，仅 `aace-dev` 研发线生效）
+
+本节仅记录 `auto-lang/aace-dev` 研发线上 M4 L2 的双路前端装配与适配契约；`master` 与 M3/M3.5 候选入口保持不变。
+
+- **双路模块身份与显式选路**：`aac/semantics/semantic_tree.at` 通过 `app.semantic_frontend` 适配层暴露 `active_frontend_id()`、`active_frontend_contract()` 与原签名不变的 `parse_semantic_source(...)`。
+  - 默认手写路径（`aac/semantics/semantic_frontend.at`，`handwritten-auto-av`）：随 `semantic_modules()` 与 `gen1_modules()` 装配，保留 `SourceProfile::Aggregates` 与 `SourceProfile::Auto` 双车道兼容，无行为变更。
+  - 显式生成路径（`tests/aac-syntax/aace_generated_frontend.at`，`generated-auto-av`）：按模块独立导入锁定版本（`auto-parser@2f7175c`，`tests/aac-syntax/fixtures/aace-frontend/scalar/manifest.json`）的五个未改生成文件（`aace_frontend_rt.at`、`aace_gen_kinds.at`、`aace_gen_lexer.at`、`aace_gen_parser.at`、`aace_gen_ast.at`），不展平、不装配任何手写 `syntax_*.at` / `source_ast.at`。
+  - 禁止根据输入失败在两条前端之间切换或回退。
+- **编译车道边界**：`auto-parser@2f7175c` 生成的五个模块使用 `for (cond)`、`else if` 与非入口函数借用 `str` 形参，目标车道为 `SourceProfile::Auto`（`bind_packages_auto` / `compile_package_product_auto`）。受限 `SourceProfile::Aggregates` 车道（`compile_assembled_aggregates_inputs`）会显式拒绝并报 `source.syntax`，不得静默绕过。
+- **共享语义与下游入口**：`binding.at`、`numeric_literal.at`、`foreign_contract.at`、`facts_report.at`、`core_globals.at`、`core_hir.at` 经 `app.semantic_frontend` 引用 `flag_generated`、`format_text_flag`、`join_rows`、`str_to_bytes`，使两条前端共享同一套 `semantic_tree.at` 与 `binding.at::bind_source`。
+- **32 函数门面与签名差异**：相对手写版，`project_format_text` 在 `aace-frontend/v2` 下已对齐为 3 参数；其余 11 项（`parse_cst` 9→7、`parse_cst_for_semantics` 12→8、`ast_kind_name` / `ast_kind_name_len` / `find_ast_kind` / `field_name` / `field_name_len` / `rule_name` 2→1、`ast_kind_is` / `field_name_is` 3→2、`n_rules` 1→0）因 AOT 省略运行期表参数而存在固定差异，并额外暴露 6 参 `parse_semantic_source` 与 `parse_semantic_source_host`。
+- **跨页与拒绝码**：生成版内部采用 256 项分页，`aac/support/paged.at` 宿主采用 32768 项分页；`aace_generated_frontend.at` 在 `parse_semantic_source` 边界使用 `paged_check_layout`、`paged_from_host_checked` 与 `paged_to_host_checked` 校验并转换：
+  - `-3`：资源拒绝（>524288 B 或解析步数/列表上限）
+  - `-4`：非法 UTF-8（流式校验，无产物发布）
+  - `-7`：语法错误或错误节点（保留原始诊断，`rows` 保持空）
+  - `-8`：无损校验失败（`rows` 保持空）
+  - `-9`：存储布局不兼容（非 32768 宿主分页或输出非空）
+  - `-10`：生成前端契约版本/容量/标志不兼容（要求 `contract=2`、`max_source_bytes=524288`、`page=256`、`host_page=32768`、`flag_generated=8`、`format_text_flag=16`）
+- **实测范围与对照边界**：Spark debug `ace-aac-frontend` 验证 `255/256/257/513` 跨页往返、30 行 AST 与 `DIAG 2 0 32 2` 逐字节一致、`bind_source` 返回 `P=30 OK=1 B=0 D=90 U=30 M=0 E=0`、`Rust`/`Handwritten`/`Generated` 三路 CST 0-Diff、`fn main() int { return 2 + 3 * 4 }` 受检执行得 `14`。`32767/32768/32769` 单块 `ListPush` 在 AV debug 模式下触及 `deep_size_capped` 二次开销（`>60s`），其全量往返由 Parser-021 Spark `--release` 证据（`47.84s`）单独记录；Windows/Aunix 复验交 `M4-W`/`M4-A`。
