@@ -1,5 +1,7 @@
 # RoadMap to v0.6
 
+**2026-12-21 · [M4 可配置生成式前端与共享语言语义统一](design/strategy/v06-m4-delivery-roadmap.md)**　Spark 在 [AACE 研发线](design/78-v06-aace-and-product-architecture.md#aace-dev) 提前接入 AutoParser。M3、M3.5 保持独立候选和签收，M7 自举，M8 生产接管。
+
 **2026-12-13 · [v0.6 联合路线](roadmap-v0.6.md#joint-milestones)** 由 M1～M13 及 ROS2 SDK 专项组成。M2 仅在 Windows 签收 ACE/AGE 替换，M3 稳定语言并验收 Linux 桌面、应用和发行版，M4～M6 统一语义、拆分工程并强化 Rust FFI。M7 完成 AAC、AAV、AA2R 自举，M8 接管产品并冻结 RACE，M9～M13 发展语言和并发能力。[整体设计](design/78-v06-aace-and-product-architecture.md) · [在途计划核查](v06-plan-impact-2026-12-13.md) · [后续候选](roadmap-future.md)
 
 **2026-12-19 · [M3.5 Spark First](roadmap-v0.6.md#v06-m35)**　[联合 M4～M13 的三机分工](design/strategy/v06-m4-m13-platforms.md)和[跨仓计划核查](v06-plan-impact-2026-12-19.md)区分 ARM64 原生开发、Windows AMD64 与 Aunix AMD64 验收。

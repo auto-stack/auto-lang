@@ -2,13 +2,23 @@
 
 [AMP 自举交接](../59-aac-native-bootstrap-and-compiler-subject.md#amp-bootstrap)补充 M7、M8 既有验收。M7 在三代和 Rust 快照的记录中标出真实执行路径，M8 在隔离接管与恢复时重放。后续语言能力的排期见 [AMP 长期路线](amp-roadmap.md)。
 
+<a id="frontend"></a>
+
+## M4 提前接入生成式 Auto 前端
+
+2026-12-21 · [M4 首批任务](v06-m4-delivery-roadmap.md)维护 Spark 实施顺序。[Design 78](../78-v06-aace-and-product-architecture.md#generated-frontend)定义共享层边界。`auto-lang/aace-dev` 消费 [AutoParser Phase 8](../../../../auto-parser/docs/design/roadmap.md#phase8) 的指定版本。
+
+- **M4**　以真实模块接入 `semantic_tree.at`，保留手写对照。先证配置、结构和诊断，再核绑定、借用、Checked HIR 与真实调用。变更语法或生成器后重建相关预制输入。
+- **M5**　固定生成清单、版本、离线依赖、失效规则和动态插件边界。让 `auto-parser-auto` 开始直接读取语法源，保留 Rust 工具作独立对照，替代构建可重放后才退役旧表生成工具。
+- **M6**　只有实际使用的 Rust 服务通过相应 ABI、错误与资源验证，才由 M7 迁入主体验证。解析与语义可以独立迭代。
+
 <a id="hosts"></a>
 
 ## M3.5 到 M7 · AAC 主开发机迁移
 
 按 [Design 59](../59-aac-native-bootstrap-and-compiler-subject.md#spark-first-aac)分三步，主开发机优先 Spark，按模块取得资格。普通增量在 Spark 闭环。Windows 对照和 Aunix AMD64 消费由[本期迁移案](v06-m4-m13-platforms.md#windows-acceptance)集中签收。
 
-1. [D3 · 1395](../../plans/archive/1395-m35-aac-portable-development.md) 已在 Spark 归档。`ace-aac`、`ace-aac-frontend`、`ace-aac-incremental` 共 54 例，含 Auto 标量 CST、错误恢复和持久会话校验。见[命令与限制](../../reports/plan-1395.md)。Windows 同版实跑待签，原生驱动、PE 和完整 Gen1 仍由 Windows 负责。
+1. [D3 · 1395](../../plans/archive/1395-m35-aac-portable-development.md) 已在 Spark 归档。`ace-aac`、`ace-aac-frontend`、`ace-aac-incremental` 共 54 例，含 Auto 标量 CST、错误恢复和持久会话校验。见[命令与限制](../../reports/plan-1395.md)。后续 Windows 结果按 [1399](../../plans/archive/1399-m35-windows-language-aac-acceptance.md) 与 [1400](../../plans/archive/1400-m35-windows-native-abi-acceptance.md) 的实测版本取用。
 2. [D4 · 1406](../../plans/archive/1406-m35-spark-aac-native.md) 已在 Spark 验证原生 Auto Host、CT 与桥、Gen1 单文件标量编译和静态 ELF 执行。参见[复建与边界](../../reports/plan-1406.md)。外部库、整树与跨代认证未迁移，Windows 原 PE 入口保留。
 3. M7 在 M6 等原依赖就绪后进行跨代重建、完整语料复核、服务约束、原生固定点与 Rust 恢复。宿主迁移不更改既有 M7/M8 的入口与签收范围。
 
@@ -22,11 +32,13 @@
 
 | 交付 | 可并行的条件 | 退出判据 |
 |---|---|---|
-| 共享层 | 按[内存安全与 AMP 交接](../78-v06-aace-and-product-architecture.md#safety-amp)重放适用的所有权、确定性回收与编译期用例。先核 M3 矩阵、M4 语义和 M5 接口，锁定 HIR、MIR、ABC、标准库、CTE 与原生服务版本。 | 旧 116 项、新增必验项与未配对项逐行有依据。正例比值、效果与清理，负例比阶段、码与诊断。不能靠三代错误相同通过。 |
+| 共享层 | 按 Parser-022 在 AACE 内默认启用生成版，隔离手写语法机。按[内存安全与 AMP 交接](../78-v06-aace-and-product-architecture.md#safety-amp)重放适用的所有权、确定性回收与编译期用例。先核 M3 矩阵、M4 语义和 M5 接口，锁定 HIR、MIR、ABC、标准库、CTE 与原生服务版本。 | Auto 直接读取语法和 Overlay，逐代生成模块字节一致，语法、结构、诊断及真实语义对照通过。旧 116 项、新增必验项与未配对项逐行有依据。正例比值、效果与清理，负例比阶段、码与诊断。不能靠三代错误相同通过。 |
 | AAC | 在共享 MIR 与服务边界稳定后，推进多模块、增量、资源、效果和 FFI。 | 原生三代真实重建，逐模块与完整语言认证通过，产物固定点及篡改反控有效。 |
 | AAV | ABC 与宿主接口冻结后与 AAC 并行。复用旧 AAVM 的差分方法，重新实现新版执行语义。 | 装载验证、调用和闭包、集合、异常、任务、资源、驻留更新与 CTE 均用真实 Auto 执行器复验。保留的 Rust 原语不得承接整段解释。 |
 | AA2R | 受检 HIR 冻结后即可并行。使用结构化语义事实，覆盖资源、错误、provider、工程生成与分发。 | 转译含自身的三组件和共享层，独立构建可运行的 Rust 快照。从快照重建 ACE 并重新转译，核行为、依赖和产物。禁止回调手写 Rust 发射器。 |
-| 合流 | 三者同为必交。改变共享接口时统一修订并复验所有消费方。 | 同版复验 Native 自举、Rust 恢复、性能和真实工程。提交版本、步骤、负例及差异给 [M8 独立构建](../78-v06-aace-and-product-architecture.md#cutover)，保留可用的旧种子。 |
+| 合流 | 三者同为必交。改变共享接口时统一修订并复验所有消费方。 | 将生成器和前端纳入 Native 自举及 AA2R Rust 快照恢复。隔离旧实现通过后删除手写语法机和旧表，干净重建并同版复验性能和真实工程。提交版本、步骤、负例及差异给 [M8 独立构建](../78-v06-aace-and-product-architecture.md#cutover)，保留可用的旧种子。 |
+
+M8 以 [独立构建](../78-v06-aace-and-product-architecture.md#cutover) 验证生产链脱离 Rust `project.rs` 与 `ace-frontend-autoparser`，完成产品切换和恢复演练。
 
 ## AAC 原计划与历次审计（历史）
 
