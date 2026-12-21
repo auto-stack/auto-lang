@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # new-plan.sh <slug> — 中央取号并创建 plan 文件骨架（v2 frontmatter，Plan 467 对齐 auto-plan 范式）
 #
-# 仅 Windows 的 master 主检出取号。Spark 同步已分配的计划，不能用本机锁跨主机排重。
-# 取号成功后应立即 commit .next-id 与新 plan 骨架，再开分组平铺 worktree（Plan 529：git worktree add D:/autostack/.wt/lang-<NNN>/auto-lang -b plan-<NNN>-dev）。
+# 仅 Spark 的 master 主检出取号。其他机器沿用已提交的编号，本机锁不跨主机排重。
+# 取号成功后应立即 commit .next-id 与新 plan 骨架，再从计划指定的集成分支开独立 worktree。
 # 范式：/auto-plan:new 起草（status: drafting）→ work 执行 → review 复审 → merge 沉淀归档。
 # 骨架章节 §0–10 对应 auto-plan:new 的位置表；§5 的规范增量（SD-*）是 merge 落 Spec 的唯一依据（PLAN-1004）。
 set -euo pipefail
@@ -17,9 +17,10 @@ if [ $# -lt 1 ]; then
 fi
 SLUG="$1"
 
-if [[ $OSTYPE != msys && $OSTYPE != cygwin ]] ||
+product=/sys/class/dmi/id/product_name
+if [[ $OSTYPE != linux* || ! -r $product || $(<"$product") != NVIDIA_DGX_Spark ]] ||
    [[ ! -d "$ROOT/.git" || $(git -C "$ROOT" symbolic-ref -q HEAD) != refs/heads/master ]]; then
-  echo "error: 仅 Windows 的 master 主检出可创建 auto-lang 计划。请从 Windows 同步已分配的计划文件和编号。" >&2
+  echo "error: 仅 Spark 的 master 主检出可创建 auto-lang 计划。请从 Spark 同步已分配的计划和编号。" >&2
   exit 1
 fi
 
@@ -134,4 +135,4 @@ if (( ID == HIGH )); then
 fi
 echo "created: $PLAN_FILE"
 echo "next id: $(next_available)"
-echo "提醒：请先在 master 上 commit .next-id 与 plan 骨架，再创建分组平铺 worktree：git worktree add D:/autostack/.wt/lang-${ID}/auto-lang -b plan-${ID}-dev（Plan 529 布局）。"
+echo "请在 Spark master 提交计划和 .next-id，再按计划从 master 或 aace-dev 建立独立实施树。"

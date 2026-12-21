@@ -24,11 +24,11 @@ All AI coding assistants working in this repository must strictly adhere to the 
 
 ### 1. Task Sizing & Triage
 
-> **auto-lang 计划单端取号（2026-12-20 用户裁定）**　只有 Windows 的 `master` 主检出创建计划。
-> Windows 用 Git Bash 运行 `scripts/new-plan.sh <slug>`，将计划文件和 `docs/plans/.next-id` 一起提交。
-> Spark 如需新计划，将主题与范围交给 Windows 取号，收到对应提交后沿用该编号、文件名和计划。
-> Spark 可继续实施、验证和更新已分配的计划，不自行新建计划或修改取号簿。
-> 本次同步前已在 Spark 创建的 1413 保留原号，接入时只带回该计划及其工作，保留 Windows 的计数器。
+> **计划统一由 Spark 取号（2026-12-21 用户裁定，取代 12-20 的 Windows 规则）**
+> 只在 Spark 的各仓主检出按本仓取号簿分配新计划。auto-lang 在 Spark 的 `master` 运行
+> `bash scripts/new-plan.sh <slug>`，脚本核对 DGX Spark 的 Linux DMI 产品名和主检出，
+> 将计划与 `docs/plans/.next-id` 一起提交。Windows 或其他机器提交需求并沿用 Spark
+> 分配的编号、文件名与提交，不另取号或修改计数器。既有计划保留已分配的编号和历史。
 
 - **L0: Trivial Fixes (轻微修改)**
   - *Criteria*: Minor typos, comment updates, or 1-2 line simple bugfixes without side-effects.
@@ -44,7 +44,7 @@ All AI coding assistants working in this repository must strictly adhere to the 
 - **L1: Feature / Module Tasks (模块/特性任务)**
   - *Criteria*: Any new feature, multi-file change, complex bugfix, or cross-backend parity implementation.
   - *Action*:
-    1. On the Windows primary checkout (`master`), run `scripts/new-plan.sh <slug>` to allocate the next `<NNN>` and create the plan skeleton (v2 frontmatter). On Spark, sync the Windows allocation commit before starting work.
+    1. On the Spark primary checkout (`master`), run `bash scripts/new-plan.sh <slug>` to allocate the next `<NNN>` and create the plan skeleton (v2 frontmatter). Other hosts sync the Spark allocation commit before starting work.
     2. Fill `docs/plans/<NNN>-<plan-name>.md` (needs-analysis seeded from [docs/specs/overview.md](docs/specs/overview.md)) detailing goals, design, task checklist, and verification plan; present for confirmation before executing.
     3. Create a dedicated worktree in the sibling-group layout (Plan 529): `git worktree add D:/autostack/.wt/lang-<NNN>/auto-lang -b plan-<NNN>-dev`，或一键 `bash scripts/new-wt-group.sh lang-<NNN> --branch plan-<NNN>-dev`（自动补 auto-down 兄弟 detached；基面恒钉 master，PLAN-726 T-04）. Cross-repo plans add sibling worktrees into the same group dir (e.g. `.wt/down-047/{auto-down, auto-lang}`) so `../auto-lang` resolves uniformly.
     4. Perform all code implementation and testing inside that worktree; plan-file bookkeeping (`[✅]` markers, frontmatter flips) stays on the default checkout.
@@ -58,6 +58,11 @@ All AI coding assistants working in this repository must strictly adhere to the 
 ---
 
 ### 2. Execution Discipline in Worktree
+
+- **AACE 专项（2026-12-21）**　按 [Design 78](docs/design/78-v06-aace-and-product-architecture.md#aace-dev) 执行。
+  仅 AACE 研发案以 `aace-dev` 为实施基面和复审后合入目标，显式指定起点，勿用固定从
+  `master` 起步的 `new-wt-group.sh`。下文默认合入和清理步骤相应以 `aace-dev` 为准。
+  计划取号和簿记仍在 Spark 的 `master`。产品线修复另案合入 `master`。
 
 - Always perform code modifications, builds, and test runs within the plan's worktree (`D:/autostack/.wt/lang-<NNN>/auto-lang`; legacy in-flight plans keep their `.worktrees/` path until folded) to keep `master` clean (one worktree per plan per repo; multi-phase plans fold per phase and re-sync).
 - **Never place junctions/symlinks inside a worktree** (see red line above); resolve cross-repo deps via the documented order (env → group sibling → main checkout), never via links.
