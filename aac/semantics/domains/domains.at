@@ -447,7 +447,7 @@ fn canonical_payload_type(ty Str) Str {
 fn str_list_contains(items List<Str>, needle Str) bool {
     var i = 0
     for (i < items.len()) {
-        if (items.get(i) == needle) { return true }
+        if (items.get(i).clone() == needle) { return true }
         i = i + 1
     }
     return false
@@ -456,7 +456,7 @@ fn str_list_contains(items List<Str>, needle Str) bool {
 fn str_list_find(items List<Str>, needle Str) int {
     var i = 0
     for (i < items.len()) {
-        if (items.get(i) == needle) { return i }
+        if (items.get(i).clone() == needle) { return i }
         i = i + 1
     }
     return -1
@@ -718,11 +718,11 @@ pub fn domain_event_report(pg List<int>, ast List<List<int>>, links List<List<in
                 var pi = 0
                 for (pi < cnt) {
                     if (pi > 0) { plist_str = plist_str + "," }
-                    plist_str = plist_str + payload_flat.get(off + pi)
+                    plist_str = plist_str + payload_flat.get(off + pi).clone()
                     pi = pi + 1
                 }
                 if (cnt == 0) { plist_str = "-" }
-                report = report + "DOMAIN-MSG " + from_int(row) + " " + from_int(vrow) + " " + msg_names.get(mi) + " " + from_int(cnt) + " " + plist_str + " " + from_int(start_of(ast, vrow)) + ".." + from_int(end_of(ast, vrow)) + "\n"
+                report = report + "DOMAIN-MSG " + from_int(row) + " " + from_int(vrow) + " " + msg_names.get(mi).clone() + " " + from_int(cnt) + " " + plist_str + " " + from_int(start_of(ast, vrow)) + ".." + from_int(end_of(ast, vrow)) + "\n"
                 mi = mi + 1
             }
 
@@ -735,7 +735,7 @@ pub fn domain_event_report(pg List<int>, ast List<List<int>>, links List<List<in
                 let frow = field_rows.get(fi)
                 var fty = field_types.get(fi).clone()
                 if (fty.len() == 0) { fty = "-" }
-                report = report + "DOMAIN-FIELD " + from_int(row) + " " + from_int(frow) + " " + field_names.get(fi) + " " + fty + " " + from_int(start_of(ast, frow)) + ".." + from_int(end_of(ast, frow)) + "\n"
+                report = report + "DOMAIN-FIELD " + from_int(row) + " " + from_int(frow) + " " + field_names.get(fi).clone() + " " + fty + " " + from_int(start_of(ast, frow)) + ".." + from_int(end_of(ast, frow)) + "\n"
                 fi = fi + 1
             }
 
@@ -777,7 +777,7 @@ pub fn domain_event_report(pg List<int>, ast List<List<int>>, links List<List<in
                                                 let expected = payload_flat.get(off + ai).clone()
                                                 if (canonical_payload_type(ann.clone()) != canonical_payload_type(expected.clone())) {
                                                     let arow = param_ann_rows.get(ai)
-                                                    diags.push("DOMAIN-DIAG source.age.handler-parameter-type " + from_int(start_of(ast, arow)) + ".." + from_int(end_of(ast, arow)) + " " + param_names.get(ai) + "\n")
+                                                    diags.push("DOMAIN-DIAG source.age.handler-parameter-type " + from_int(start_of(ast, arow)) + ".." + from_int(end_of(ast, arow)) + " " + param_names.get(ai).clone() + "\n")
                                                 }
                                             }
                                             ai = ai + 1
@@ -800,7 +800,7 @@ pub fn domain_event_report(pg List<int>, ast List<List<int>>, links List<List<in
                                     pi = 0
                                     for (pi < pcount) {
                                         if (pi > 0) { pjoin = pjoin + "," }
-                                        pjoin = pjoin + param_names.get(pi)
+                                        pjoin = pjoin + param_names.get(pi).clone()
                                         pi = pi + 1
                                     }
                                     if (pcount == 0) { pjoin = "-" }
@@ -816,7 +816,7 @@ pub fn domain_event_report(pg List<int>, ast List<List<int>>, links List<List<in
 
             var di = 0
             for (di < diags.len()) {
-                report = report + diags.get(di)
+                report = report + diags.get(di).clone()
                 di = di + 1
             }
         }
@@ -958,7 +958,7 @@ pub fn domain_validate_roles(rules List<Str>, roles List<Str>, allowed List<Str>
         }
         let lower = ascii_lower(role.clone())
         let prev_idx = str_list_find(seen_roles_lower, lower.clone())
-        if (prev_idx >= 0 && seen_roles.get(prev_idx) != role) {
+        if (prev_idx >= 0 && seen_roles.get(prev_idx).clone() != role) {
             err_out.push("domain.role.case-conflict")
             err_out.push(role.move)
             return -5
@@ -986,7 +986,7 @@ pub fn domain_classify_by_roles(pg List<int>, ast List<List<int>>, src List<List
     var errs = List<Str>.new()
     let valid = domain_validate_roles(rules, roles, allowed, errs)
     if (valid != 0) {
-        return "ERROR " + errs.get(0) + " " + errs.get(1) + "\n"
+        return "ERROR " + errs.get(0).clone() + " " + errs.get(1).clone() + "\n"
     }
     var report = ""
     var row = 0
@@ -994,7 +994,7 @@ pub fn domain_classify_by_roles(pg List<int>, ast List<List<int>>, src List<List
         let node_kind = kind(pg, ast, row)
         let idx = str_list_find(rules, node_kind.clone())
         if (idx >= 0) {
-            report = report + "ROLE-ROW " + from_int(row) + " " + node_kind + " " + roles.get(idx) + " " + sources.get(idx) + " " + from_int(start_of(ast, row)) + ".." + from_int(end_of(ast, row)) + "\n"
+            report = report + "ROLE-ROW " + from_int(row) + " " + node_kind + " " + roles.get(idx).clone() + " " + sources.get(idx).clone() + " " + from_int(start_of(ast, row)) + ".." + from_int(end_of(ast, row)) + "\n"
         }
         row = row + 1
     }
