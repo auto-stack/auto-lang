@@ -54,11 +54,11 @@ PLAN-1055 的基础受检闭包保留结构化循环、`break`/`continue` 移向
 普通表达式在模块与组件事件上下文中沿同一条绑定、类型和借用校验链求值，领域约束与普通错误分别归属：
 
 - **职责切分**：
-  - `aac/semantics/domains/domains.at` 仅校验领域结构与声明身份（节点、消息变体、模型字段、`on` 处理器形参、重复变体/重复形参、显式形参注解拼写、`.` 字段赋值目标）以及派发前 arity/载体准入（`domain_check_dispatch` 在拒绝时清零业务效果计数 `effects[0] = 0`，不重实现值类型表）。
+  - `aac/semantics/domains/domains.at` 仅校验领域结构与声明身份（节点、消息变体、模型字段、`on` 处理器形参、重复变体/重复形参、显式形参注解拼写、`.` 字段赋值目标）以及派发前重复变体/arity/载体准入（`domain_check_dispatch` 在重复变体报 `source.age.msg-duplicate`/`-4`、arity 错报 `source.age.component-event`/`-1`、不支持载体报 `source.age.component-unsupported`/`-2` 并清零 `effects[0] = 0`，不重实现值类型表）。
   - 普通值类型、借用冲突、局部借用逃逸和泛型/spec 约束由共享 `binding.at`、`typecheck.at` 与下游 `verify_mir` 统一判定。
 - **作用域与形参身份**：
   - `binding.at` 为 `age-node-item`、`age-node-c-item`、`age-pub-node-item` 与 `age-on-widget-handler` 打开独立词法作用域，将 `age-handler-param-name` 作为共享 `parameter_decl()` 绑定至所属处理器作用域（不泄露至外层）。
-  - `typecheck.at` 将 `age-on-widget-handler` 视为独立块/帧边界以复用借用与传播检查，且不因处理器形参缺少内联 `ty` 角色误报 `inference_error`（形参类型来自对应 `msg` 变体载荷槽）。
+  - `typecheck.at` 仅在局部借用逃逸检查处通过 `enclosing_frame_or_handler()` 将 `age-on-widget-handler` 视为独立帧边界；`enclosing_function()` 对事件处理器保持返回 `-1`（处理器无返回通道，不削弱 `.?` 传播或 `return` 检查）。`age-handler-param-name` 跳过 `inference_error()`（其类型应来自对应 `msg` 变体载荷槽）；在载荷槽类型注入接通前，该项按 fail-closed 落入 `type_unknown()`。
 - **诊断来源**：
   - 领域结构与 arity 拒绝报 `source.age.component-event`、`source.age.msg-duplicate`、`source.age.msg-unknown`、`source.age.handler-parameter-type` 或 `source.age.component-unsupported`（保留原始作者字节跨度，拒绝前零业务效果）。
   - 载荷值类型错（如向 `Add(int)` 传 `true`）报共享 `source.type-mismatch`；同步双可变借用冲突与局部视图逃逸沿共享 `verify` 阶段拒发（`mir.borrow-escape` 等）。

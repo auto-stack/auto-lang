@@ -37,6 +37,15 @@ const AUTO_SOURCE_GRAMMAR: &str = include_str!("../../../../grammars/auto-source
 const AUTO_CONFIG_OVERLAY: &str = include_str!("../../../../grammars/overlays/auto-config.at");
 const SEMANTIC_TREE: &str = include_str!("../../../../aac/semantics/semantic_tree.at");
 const BINDING_AT: &str = include_str!("../../../../aac/semantics/binding.at");
+const TYPECHECK_AT: &str = include_str!("../../../../aac/semantics/typecheck.at");
+const TYPES_AT: &str = include_str!("../../../../aac/semantics/types.at");
+const CHOICES_AT: &str = include_str!("../../../../aac/semantics/choices.at");
+const FOREIGN_CONTRACT_AT: &str = include_str!("../../../../aac/semantics/foreign_contract.at");
+const FOREIGN_JSON_AT: &str = include_str!("../../../../aac/semantics/foreign_json.at");
+const NOMINAL_LAYOUT_AT: &str = include_str!("../../../../aac/semantics/nominal_layout.at");
+const NUMERIC_LITERAL_AT: &str = include_str!("../../../../aac/semantics/numeric_literal.at");
+const PATTERNS_AT: &str = include_str!("../../../../aac/semantics/patterns.at");
+const SPECS_AT: &str = include_str!("../../../../aac/semantics/specs.at");
 const DOMAINS_AT: &str = include_str!("../../../../aac/semantics/domains/domains.at");
 const PLATFORM_DATA_PLACEHOLDER: &str =
     "pub fn platform_name_index(name Str) int { return -1 }\npub fn platform_args_word(idx int) int { return -1 }\n";
@@ -260,6 +269,24 @@ fn domain_av_modules(main_src: &str) -> Vec<(String, String)> {
         ("domains.at".into(), DOMAINS_AT.into()),
         ("main.at".into(), main_src.into()),
     ]
+}
+
+fn typecheck_av_modules(main_src: &str) -> Vec<(String, String)> {
+    let mut files = domain_av_modules(main_src);
+    files.pop(); // main.at goes last
+    files.extend([
+        ("types.at".into(), TYPES_AT.into()),
+        ("choices.at".into(), CHOICES_AT.into()),
+        ("foreign_json.at".into(), FOREIGN_JSON_AT.into()),
+        ("foreign_contract.at".into(), FOREIGN_CONTRACT_AT.into()),
+        ("nominal_layout.at".into(), NOMINAL_LAYOUT_AT.into()),
+        ("numeric_literal.at".into(), NUMERIC_LITERAL_AT.into()),
+        ("patterns.at".into(), PATTERNS_AT.into()),
+        ("specs.at".into(), SPECS_AT.into()),
+        ("typecheck.at".into(), TYPECHECK_AT.into()),
+        ("main.at".into(), main_src.into()),
+    ]);
+    files
 }
 
 fn auto_str_lit(s: &str) -> String {
@@ -590,8 +617,10 @@ fn v01_ordinary_fn_and_add_event_oracle_parity() {
         let event_src = "node M {\n    msg Msg {\n        Add(int)\n    }\n    on {\n        .Add(delta) -> {\n            .count += delta\n        }\n    }\n    model {\n        count int = 0\n    }\n    view {\n        text \"t\" {}\n    }\n}\n";
         let anchor = anchor_of(event_src, "Add(int)");
 
-        // Valid integer payload 7 -> 1 effect executed.
-        let ok_effects = compile_age_node(
+        // Valid integer payload 7 -> admitted cleanly (compilation succeeds;
+        // AgePackageCompilation does not expose a runtime effect counter —
+        // see plan981_event_b for full pre-effect refusal assertions).
+        let ok_admitted = compile_age_node(
             event_src,
             vec![ScenarioOp::send_args_from_values(
                 0,
@@ -600,9 +629,8 @@ fn v01_ordinary_fn_and_add_event_oracle_parity() {
                 anchor,
             )],
             1,
-        )
-        .expect("Add(7) dispatches");
-        assert_eq!(ok_effects, 1);
+        );
+        assert!(ok_admitted.is_ok(), "Add(7) dispatches: {ok_admitted:?}");
 
         // Bool payload -> shared source.type-mismatch at original author span,
         // refused before any scenario compilation/effect execution.
@@ -653,6 +681,7 @@ fn v01_ordinary_fn_and_add_event_oracle_parity() {
         )
         .expect_err("2-arg dispatch to Add(int) must fail");
         assert_eq!(two_err[0].code, "source.age.component-event", "{two_err:?}");
+        assert_eq!(two_err[0].span.start, anchor.start, "{two_err:?}");
     });
 }
 
@@ -668,6 +697,24 @@ fn v01_auto_domains_event_audit_and_dispatch_gate() {
             .find(|(k, ..)| k == "age-node-c-item")
             .map(|(_, r, ..)| *r)
             .expect("find age-node-c-item row");
+        // Separate non-duplicate node for testing valid arity & unsupported lane.
+        let clean_src = "node Clean {\n    msg Msg {\n        Add(int),\n        Receive(Opaque)\n    }\n    on {\n        .Add(delta) -> {\n            .count += delta\n        }\n    }\n    model {\n        count int = 0\n    }\n    view {\n        text \"c\" {}\n    }\n}\n";
+        let first_add_start = src.find("Add(int)").expect("first Add(int)");
+        let first_add_span = format!("{first_add_start}..{}", first_add_start + "Add(int)".len());
+        let dup_add_start = src[first_add_start + 1..]
+            .find("Add(int)")
+            .expect("second Add(int)")
+            + first_add_start
+            + 1;
+        let dup_add_span = format!("{dup_add_start}..{}", dup_add_start + "Add(int)".len());
+        let opaque_start = src.find("Receive(Opaque)").expect("Receive(Opaque)");
+        let opaque_span = format!("{opaque_start}..{}", opaque_start + "Receive(Opaque)".len());
+        let rogue_start = src.find("Rogue").expect("Rogue");
+        let rogue_span = format!("{rogue_start}..{}", rogue_start + "Rogue".len());
+        let missing_start = src.find("missing").expect("missing");
+        let missing_span = format!("{missing_start}..{}", missing_start + "missing".len());
+        let bad_ann_start = src.find("v str").expect("v str") + 2;
+        let bad_ann_span = format!("{bad_ann_start}..{}", bad_ann_start + 3);
         let main_src = format!(
             "use app.paged.paged_new\n\
 use app.paged.paged_push\n\
@@ -694,21 +741,13 @@ fn main() Str {{\n\
     var out = domain_event_report(pg, ast, links, src, mods, fuel, dl)\n\
     var eff = List<int>.new()\n\
     eff.push(99)\n\
-    var d0 = List<Str>.new()\n\
-    let r0 = domain_check_dispatch(pg, ast, links, src, {node_row}, \"Add\", 0, 10, 15, eff, d0, fuel, dl)\n\
-    out = out + \"DISP0 rc=\" + from_int(r0) + \" eff=\" + from_int(eff.get(0)) + \" code=\" + d0.get(0) + \"\\n\"\n\
-    eff.set(0, 99)\n\
-    var d2 = List<Str>.new()\n\
-    let r2 = domain_check_dispatch(pg, ast, links, src, {node_row}, \"Add\", 2, 10, 15, eff, d2, fuel, dl)\n\
-    out = out + \"DISP2 rc=\" + from_int(r2) + \" eff=\" + from_int(eff.get(0)) + \" code=\" + d2.get(0) + \"\\n\"\n\
+    var d_dup = List<Str>.new()\n\
+    let r_dup = domain_check_dispatch(pg, ast, links, src, {node_row}, \"Add\", 1, 10, 15, eff, d_dup, fuel, dl)\n\
+    out = out + \"DISP_DUP rc=\" + from_int(r_dup) + \" eff=\" + from_int(eff.get(0)) + \" code=\" + d_dup.get(0) + \" span=\" + d_dup.get(1) + \"\\n\"\n\
     eff.set(0, 99)\n\
     var d_op = List<Str>.new()\n\
     let r_op = domain_check_dispatch(pg, ast, links, src, {node_row}, \"Receive\", 1, 10, 15, eff, d_op, fuel, dl)\n\
-    out = out + \"DISP_OP rc=\" + from_int(r_op) + \" eff=\" + from_int(eff.get(0)) + \" code=\" + d_op.get(0) + \"\\n\"\n\
-    eff.set(0, 0)\n\
-    var d1 = List<Str>.new()\n\
-    let r1 = domain_check_dispatch(pg, ast, links, src, {node_row}, \"Add\", 1, 10, 15, eff, d1, fuel, dl)\n\
-    out = out + \"DISP1 rc=\" + from_int(r1) + \" eff=\" + from_int(eff.get(0)) + \"\\n\"\n\
+    out = out + \"DISP_OP rc=\" + from_int(r_op) + \" eff=\" + from_int(eff.get(0)) + \" code=\" + d_op.get(0) + \" span=\" + d_op.get(1) + \"\\n\"\n\
     return out\n\
 }}\n"
         );
@@ -727,35 +766,105 @@ fn main() Str {{\n\
         assert!(out.contains("DOMAIN-FIELD "), "{out}");
         assert!(out.contains("DOMAIN-HANDLER "), "{out}");
         assert!(
-            out.contains("DOMAIN-DIAG source.age.msg-duplicate "),
-            "{out}"
-        );
-        assert!(out.contains("DOMAIN-DIAG source.age.msg-unknown "), "{out}");
-        assert!(
-            out.contains("DOMAIN-DIAG source.age.component-event "),
-            "{out}"
+            out.contains(&format!(
+                "DOMAIN-DIAG source.age.msg-duplicate {dup_add_span} Add\n"
+            )),
+            "expected exact dup Add span:\n{out}"
         );
         assert!(
-            out.contains("DOMAIN-DIAG source.age.handler-parameter-type "),
-            "{out}"
+            out.contains(&format!(
+                "DOMAIN-DIAG source.age.msg-unknown {rogue_span} Rogue\n"
+            )),
+            "expected exact Rogue span:\n{out}"
         );
         assert!(
-            out.contains(" missing\n"),
-            "expected missing model field diag:\n{out}"
+            out.contains(&format!(
+                "DOMAIN-DIAG source.age.component-event {missing_span} missing\n"
+            )),
+            "expected exact missing field span:\n{out}"
         );
         assert!(
-            out.contains("DISP0 rc=-1 eff=0 code=source.age.component-event\n"),
-            "{out}"
+            out.contains(&format!(
+                "DOMAIN-DIAG source.age.handler-parameter-type {bad_ann_span} v\n"
+            )),
+            "expected exact bad param annotation span:\n{out}"
         );
         assert!(
-            out.contains("DISP2 rc=-1 eff=0 code=source.age.component-event\n"),
-            "{out}"
+            out.contains(&format!(
+                "DISP_DUP rc=-4 eff=0 code=source.age.msg-duplicate span={dup_add_span}\n"
+            )),
+            "expected F-02 duplicate-msg dispatch refusal:\n{out}"
         );
         assert!(
-            out.contains("DISP_OP rc=-2 eff=0 code=source.age.component-unsupported\n"),
-            "{out}"
+            out.contains(&format!(
+                "DISP_OP rc=-2 eff=0 code=source.age.component-unsupported span={opaque_span}\n"
+            )),
+            "expected exact unsupported payload span:\n{out}"
         );
-        assert!(out.contains("DISP1 rc=0 eff=0\n"), "{out}");
+        let _ = first_add_span;
+
+        // Clean (non-duplicate) node: verify arity refusal spans (0 and 2 args) and valid 1-arg admit.
+        let (cshim, cloader, csummary) = build_exact_pg_shim(&grammar, clean_src);
+        let cnode_row = csummary
+            .iter()
+            .find(|(k, ..)| k == "age-node-c-item")
+            .map(|(_, r, ..)| *r)
+            .expect("find clean age-node-c-item row");
+        let c_add_start = clean_src.find("Add(int)").expect("clean Add(int)");
+        let c_add_span = format!("{c_add_start}..{}", c_add_start + "Add(int)".len());
+        let c_main = format!(
+            "use app.paged.paged_new\n\
+use app.paged.paged_push\n\
+use app.semantic_tree.build_child_index\n\
+use app.domains.domain_check_dispatch\n\
+use std.conv.from_int\n\
+use std.time.mono_ms\n\
+{cloader}\n\
+fn main() Str {{\n\
+    let pg = List<int>.new()\n\
+    let ast = paged_new()\n\
+    let src = paged_new()\n\
+    load_rows(ast)\n\
+    load_src(src)\n\
+    let links = paged_new()\n\
+    if (!build_child_index(ast, links)) {{ return \"ERR links\" }}\n\
+    var fuel = List<int>.new()\n\
+    fuel.push(500000)\n\
+    let dl = mono_ms() + 10000i64\n\
+    var eff = List<int>.new()\n\
+    eff.push(99)\n\
+    var d0 = List<Str>.new()\n\
+    let r0 = domain_check_dispatch(pg, ast, links, src, {cnode_row}, \"Add\", 0, 10, 15, eff, d0, fuel, dl)\n\
+    var out = \"DISP0 rc=\" + from_int(r0) + \" eff=\" + from_int(eff.get(0)) + \" code=\" + d0.get(0) + \" span=\" + d0.get(1) + \"\\n\"\n\
+    eff.set(0, 99)\n\
+    var d2 = List<Str>.new()\n\
+    let r2 = domain_check_dispatch(pg, ast, links, src, {cnode_row}, \"Add\", 2, 10, 15, eff, d2, fuel, dl)\n\
+    out = out + \"DISP2 rc=\" + from_int(r2) + \" eff=\" + from_int(eff.get(0)) + \" code=\" + d2.get(0) + \" span=\" + d2.get(1) + \"\\n\"\n\
+    eff.set(0, 0)\n\
+    var d1 = List<Str>.new()\n\
+    let r1 = domain_check_dispatch(pg, ast, links, src, {cnode_row}, \"Add\", 1, 10, 15, eff, d1, fuel, dl)\n\
+    out = out + \"DISP1 rc=\" + from_int(r1) + \" eff=\" + from_int(eff.get(0)) + \"\\n\"\n\
+    return out\n\
+}}\n"
+        );
+        let mut cfiles = domain_av_modules(&c_main);
+        cfiles.push(("syntax_program.at".into(), cshim));
+        cfiles.push(("source_ast.at".into(), SOURCE_AST_SHIM.into()));
+        let cout =
+            exec_auto_av("v01_clean_dispatch_gate", &cfiles).expect("AV clean dispatch gate");
+        assert!(
+            cout.contains(&format!(
+                "DISP0 rc=-1 eff=0 code=source.age.component-event span={c_add_span}\n"
+            )),
+            "{cout}"
+        );
+        assert!(
+            cout.contains(&format!(
+                "DISP2 rc=-1 eff=0 code=source.age.component-event span={c_add_span}\n"
+            )),
+            "{cout}"
+        );
+        assert!(cout.contains("DISP1 rc=0 eff=0\n"), "{cout}");
     });
 }
 
@@ -835,13 +944,25 @@ fn v02_same_name_diff_pkg_generic_and_borrow_escape_parity() {
             "expected pkg_a(11) + pkg_b(31) == 42, got {out:?}"
         );
 
-        // 2. Generic constraint: satisfied vs violated (illegal instantiation refused).
-        let gen_ok = "spec Tag {\n    fn tag() int\n}\ntype Good as Tag {\n    n int\n    fn tag() int { return n }\n}\nfn read_tag(x Tag) int { return x.tag() }\nfn main() int { let g = Good(7); return read_tag(g) }\n";
-        check_ordinary_fn(gen_ok).expect("spec witness satisfies constraint");
+        // 2. Spec constraint: satisfied vs violated (illegal instantiation refused).
+        let gen_ok = "spec Tag {\n    fn tag() int\n}\ntype Good as Tag {\n    n int\n    fn tag() int { return n }\n}\nfn read_tag(x Tag) int { return x.tag() }\nfn main() int { let g = Good(n: 7); return read_tag(g) }\n";
+        check_language_fn(gen_ok).expect("spec witness satisfies constraint");
 
-        let gen_bad = "spec Tag {\n    fn tag() int\n}\ntype Bad {\n    n int\n}\nfn read_tag(x Tag) int { return x.tag() }\nfn main() int { let b = Bad(7); return read_tag(b) }\n";
-        let gen_err = check_ordinary_fn(gen_bad).expect_err("missing spec witness must fail");
-        assert!(!gen_err.is_empty(), "expected named constraint error");
+        let gen_bad = "spec Tag {\n    fn tag() int\n}\ntype Bad as Tag {\n    n int\n}\nfn main() int {\n    let b = Bad(n: 7)\n    return b.n\n}\n";
+        let gen_err = check_language_fn(gen_bad).expect_err("missing spec witness must fail");
+        assert!(
+            gen_err.iter().any(|d| d.code == "source.unsupported"
+                && d.message.contains("Bad")
+                && d.message.contains("does not implement")
+                && d.message.contains("tag")
+                && d.message.contains("Tag")),
+            "expected named spec-conformance error for Bad/Tag/tag, got {gen_err:?}"
+        );
+        let tag_method_span = gen_bad.find("tag").expect("missing method tag");
+        assert_eq!(
+            gen_err[0].span.start, tag_method_span,
+            "expected span on missing spec method `tag`, got {gen_err:?}"
+        );
 
         // 3. Synchronous mutable borrow: valid reborrow passes; double mut borrow fails.
         let borrow_ok = "type P { n int }\nfn bump(mut p P) { p.n = p.n + 2 }\nfn main() int { var p = P(40); bump(p.mut); return p.n }\n";
@@ -975,9 +1096,158 @@ fn main() Str {{\n\
             dup_out.starts_with("RC=-10 "),
             "expected duplicate handler param rejected with bind_duplicate (-10), got: {dup_out}"
         );
+
+        // F-05: handler param `leaked_p` declared in `.Set(leaked_p)` must NOT
+        // leak into sibling handler `.Other()`.
+        let leak_src = "node S {\n    msg Msg {\n        Set(int),\n        Other\n    }\n    on {\n        .Set(leaked_p) -> {\n            .count = leaked_p\n        }\n        .Other -> {\n            .count = leaked_p\n        }\n    }\n    model {\n        count int = 0\n    }\n    view {\n        text \"s\" {}\n    }\n}\n";
+        let leak_out = run_bind("v02_bind_handler_no_leak", leak_src);
+        assert!(
+            leak_out.starts_with("RC=-11 "),
+            "expected leaked param in sibling handler rejected with bind_unresolved (-11), got: {leak_out}"
+        );
     });
 }
 
+#[test]
+fn v02_typecheck_handler_frame_and_propagation_contract() {
+    run_on_big_stack(|| {
+        let grammar = compile_profile(AUTO_SOURCE_GRAMMAR, "age-component")
+            .expect("compile age-component profile");
+
+        // 1. Real `age-handler-param-name` through `bind_source` + `infer_source`:
+        // must NOT falsely trigger `inference_error()` (-114); until msg payload
+        // typing seeds facts[row], it fails closed with `type_unknown()` (-20).
+        let ok_src = "node S {\n    msg Msg {\n        Set(int)\n    }\n    on {\n        .Set(count) -> {\n            .count = count\n        }\n    }\n    model {\n        count int = 0\n    }\n    view {\n        text \"s\" {}\n    }\n}\n";
+        let (shim, loader, _) = build_exact_pg_shim(&grammar, ok_src);
+        let main_param = format!(
+            "use app.paged.paged_new\n\
+use app.paged.paged_push\n\
+use app.semantic_tree.build_child_index\n\
+use app.binding.bind_source\n\
+use app.typecheck.infer_source\n\
+use std.conv.from_int\n\
+use std.time.mono_ms\n\
+{loader}\n\
+fn main() Str {{\n\
+    let pg = List<int>.new()\n\
+    let ast = paged_new()\n\
+    let src = paged_new()\n\
+    let mods = paged_new()\n\
+    load_rows(ast)\n\
+    load_src(src)\n\
+    paged_push(mods, 8)\n\
+    push_str_bytes(mods, \"app.main\")\n\
+    let links = paged_new()\n\
+    if (!build_child_index(ast, links)) {{ return \"ERR links\" }}\n\
+    var roots = paged_new()\n\
+    paged_push(roots, 0)\n\
+    var external = paged_new()\n\
+    var foreign_layouts = paged_new()\n\
+    var decls = paged_new()\n\
+    var uses = paged_new()\n\
+    var mappings = paged_new()\n\
+    var facts = paged_new()\n\
+    var types = paged_new()\n\
+    var note = List<Str>.new()\n\
+    var errors = List<int>.new()\n\
+    var fuel = List<int>.new()\n\
+    fuel.push(500000)\n\
+    let dl = mono_ms() + 10000i64\n\
+    let brc = bind_source(pg, ast, links, src, mods, roots, false, external, decls, uses, mappings, note, errors, fuel, dl)\n\
+    var tc_errors = List<int>.new()\n\
+    let trc = infer_source(pg, ast, links, src, decls, uses, mappings, external, foreign_layouts, facts, types, tc_errors, fuel, dl)\n\
+    return \"BRC=\" + from_int(brc) + \" TRC=\" + from_int(trc)\n\
+}}\n"
+        );
+        let mut pfiles = typecheck_av_modules(&main_param);
+        pfiles.push(("syntax_program.at".into(), shim));
+        pfiles.push(("source_ast.at".into(), SOURCE_AST_SHIM.into()));
+        let pout =
+            exec_auto_av("v02_tc_handler_param", &pfiles).expect("AV typecheck handler param");
+        assert_eq!(
+            pout, "BRC=0 TRC=-20",
+            "expected bind ok and fail-closed type_unknown (-20, not inference_error -114): {pout}"
+        );
+
+        // 2. Bare `.?` inside an `age-on-widget-handler` MUST still be rejected
+        // with `propagate_incompatible()` (-115) (F-01: handler is NOT an
+        // enclosing function for propagation or return typing).
+        let prop_shim = "\
+pub fn n_rules(pg List<int>) int { return 4 }
+pub fn rule_kind(i int) int { return i }
+pub fn rule_name(pg List<int>, i int) Str {
+    if (i == 0) { return \"program\" }
+    if (i == 1) { return \"age-on-widget-handler\" }
+    if (i == 2) { return \"postfix-step\" }
+    if (i == 3) { return \"dotquestion\" }
+    return \"\"
+}
+pub fn ast_kind_name(pg List<int>, k int) Str { return rule_name(pg, k) }
+pub fn ast_kind_name_len(pg List<int>, k int) int { return rule_name(pg, k).len() }
+pub fn ast_kind_is(pg List<int>, k int, name Str) bool { return rule_name(pg, k) == name }
+pub fn field_name(pg List<int>, f int) Str { return \"\" }
+pub fn field_name_len(pg List<int>, f int) int { return 0 }
+pub fn field_name_is(pg List<int>, f int, name Str) bool { return false }
+";
+        let main_prop = "\
+use app.paged.paged_new
+use app.paged.paged_push
+use app.semantic_tree.build_child_index
+use app.typecheck.infer_source
+use std.conv.from_int
+use std.time.mono_ms
+fn push_row(ast List<List<int>>, p int, k int) int {
+    paged_push(ast, p); paged_push(ast, -1); paged_push(ast, k); paged_push(ast, 0)
+    paged_push(ast, 0); paged_push(ast, 1); paged_push(ast, 0); paged_push(ast, 0)
+    paged_push(ast, -1); paged_push(ast, -1)
+    return 0
+}
+fn main() Str {
+    let pg = List<int>.new()
+    let ast = paged_new()
+    let src = paged_new()
+    push_row(ast, -1, 0)
+    push_row(ast, 0, 1)
+    push_row(ast, 1, 2)
+    push_row(ast, 2, 3)
+    paged_push(src, 46); paged_push(src, 63)
+    let links = paged_new()
+    if (!build_child_index(ast, links)) { return \"ERR links\" }
+    var decls = paged_new()
+    var uses = paged_new()
+    var i = 0
+    for (i < 4) {
+        paged_push(decls, 0); paged_push(decls, -1); paged_push(decls, -1)
+        paged_push(uses, -1)
+        i = i + 1
+    }
+    var mappings = paged_new()
+    var external = paged_new()
+    var foreign_layouts = paged_new()
+    var facts = paged_new()
+    var types = paged_new()
+    var errors = List<int>.new()
+    var fuel = List<int>.new()
+    fuel.push(100000)
+    let trc = infer_source(pg, ast, links, src, decls, uses, mappings, external, foreign_layouts, facts, types, errors, fuel, mono_ms() + 10000i64)
+    return \"TRC=\" + from_int(trc)
+}
+";
+        let mut prop_files = typecheck_av_modules(main_prop);
+        prop_files.push(("syntax_program.at".into(), prop_shim.into()));
+        prop_files.push(("source_ast.at".into(), SOURCE_AST_SHIM.into()));
+        let prop_out =
+            exec_auto_av("v02_tc_handler_bare_prop", &prop_files).expect("AV handler bare .?");
+        assert_eq!(
+            prop_out, "TRC=-115",
+            "expected bare .? inside age-on-widget-handler rejected with propagate_incompatible (-115): {prop_out}"
+        );
+    });
+}
+
+/// Unit test of `corpus.rs::compare_frontends` using synthetic observations
+/// (verifies altered spans and swapped diagnostic codes fail closed, and
+/// unverified generated/host legs remain disclosed).
 #[test]
 fn v03_error_copy_detection_via_corpus_comparator() {
     use super::corpus::{

@@ -527,7 +527,7 @@ fn collect_variant_payloads(pg List<int>, ast List<List<int>>, links List<List<i
     return count
 }
 
-fn collect_node_messages(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, node_row int, names List<Str>, arities List<int>, rows List<int>, payload_flat List<Str>, payload_offsets List<int>, payload_counts List<int>, diag_out List<Str>, fuel List<int>, deadline i64) int {
+fn collect_node_messages(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, node_row int, names List<Str>, arities List<int>, rows List<int>, dup_names List<Str>, dup_rows List<int>, payload_flat List<Str>, payload_offsets List<int>, payload_counts List<int>, diag_out List<Str>, fuel List<int>, deadline i64) int {
     let body = node_body_row(pg, ast, links, node_row)
     if (body < 0) { return 0 }
     var member = first_child(links, body)
@@ -553,6 +553,8 @@ fn collect_node_messages(pg List<int>, ast List<List<int>>, links List<List<int>
                         if (name_row >= 0) {
                             let vname = spelling(src, ast, name_row)
                             if (str_list_contains(names, vname.clone())) {
+                                dup_names.push(vname.clone())
+                                dup_rows.push(variant)
                                 diag_out.push("DOMAIN-DIAG source.age.msg-duplicate " + from_int(start_of(ast, variant)) + ".." + from_int(end_of(ast, variant)) + " " + vname + "\n")
                             } else {
                                 let off = payload_flat.len()
@@ -724,11 +726,13 @@ pub fn domain_event_report(pg List<int>, ast List<List<int>>, links List<List<in
             var msg_names = List<Str>.new()
             var msg_arities = List<int>.new()
             var msg_rows = List<int>.new()
+            var dup_names = List<Str>.new()
+            var dup_rows = List<int>.new()
             var payload_flat = List<Str>.new()
             var payload_offsets = List<int>.new()
             var payload_counts = List<int>.new()
             var diags = List<Str>.new()
-            if (collect_node_messages(pg, ast, links, src, row, msg_names, msg_arities, msg_rows, payload_flat, payload_offsets, payload_counts, diags, fuel, deadline) < 0) { return "" }
+            if (collect_node_messages(pg, ast, links, src, row, msg_names, msg_arities, msg_rows, dup_names, dup_rows, payload_flat, payload_offsets, payload_counts, diags, fuel, deadline) < 0) { return "" }
 
             var mi = 0
             for (mi < msg_names.len()) {
@@ -856,15 +860,25 @@ pub fn domain_check_dispatch(pg List<int>, ast List<List<int>>, links List<List<
     var msg_names = List<Str>.new()
     var msg_arities = List<int>.new()
     var msg_rows = List<int>.new()
+    var dup_names = List<Str>.new()
+    var dup_rows = List<int>.new()
     var payload_flat = List<Str>.new()
     var payload_offsets = List<int>.new()
     var payload_counts = List<int>.new()
     var diags = List<Str>.new()
-    if (collect_node_messages(pg, ast, links, src, node_row, msg_names, msg_arities, msg_rows, payload_flat, payload_offsets, payload_counts, diags, fuel, deadline) < 0) {
+    if (collect_node_messages(pg, ast, links, src, node_row, msg_names, msg_arities, msg_rows, dup_names, dup_rows, payload_flat, payload_offsets, payload_counts, diags, fuel, deadline) < 0) {
         diag_out.push("domain.budget")
         diag_out.push(from_int(arg_start) + ".." + from_int(arg_end))
         diag_out.push("budget exhausted")
         return -3
+    }
+    let dup_idx = str_list_find(dup_names, msg_name.clone())
+    if (dup_idx >= 0) {
+        let drow = dup_rows.get(dup_idx)
+        diag_out.push("source.age.msg-duplicate")
+        diag_out.push(from_int(start_of(ast, drow)) + ".." + from_int(end_of(ast, drow)))
+        diag_out.push("duplicate message declaration " + msg_name)
+        return -4
     }
     let found = str_list_find(msg_names, msg_name.clone())
     if (found < 0) {
@@ -1003,6 +1017,13 @@ pub fn domain_validate_roles(rules List<Str>, roles List<Str>, allowed List<Str>
 pub fn domain_classify_by_roles(pg List<int>, ast List<List<int>>, src List<List<int>>, rules List<Str>, roles List<Str>, allowed List<Str>, sources List<Str>) Str {
     if (sources.len() != rules.len()) {
         return "ERROR domain.role.missing sources length mismatch\n"
+    }
+    var si = 0
+    for (si < sources.len()) {
+        if (str_list_get(sources, si).len() == 0) {
+            return "ERROR domain.role.missing empty source at index " + from_int(si) + "\n"
+        }
+        si = si + 1
     }
     var errs = List<Str>.new()
     let valid = domain_validate_roles(rules, roles, allowed, errs)

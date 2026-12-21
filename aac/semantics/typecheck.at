@@ -2348,8 +2348,22 @@ fn enclosing_function(pg List<int>, ast List<List<int>>, declarations List<List<
         // A lambda is a function of its own: its returns never belong to the
         // named function that encloses the literal.
         if (kind_is(pg, ast, at, "lambda-expr")) { return -1 }
-        // PLAN-1425: event handlers act as their own frame boundary for
-        // borrow-escape and propagation checks.
+        // PLAN-1425: event handlers have no return channel/type, so they are
+        // not enclosing functions for propagation (`.?`) or `return` typing.
+        if (kind_is(pg, ast, at, "age-on-widget-handler")) { return -1 }
+        if (function_category(decl_category(declarations, at))) { return at }
+        at = parent(ast, at)
+    }
+    return -1
+}
+
+// PLAN-1425: frame boundary for local borrow-escape checks. Event handlers
+// share the same local-frame escape invariant as ordinary functions without
+// becoming a return/propagation target.
+fn enclosing_frame_or_handler(pg List<int>, ast List<List<int>>, declarations List<List<int>>, row int) int {
+    var at = parent(ast, row)
+    for (at >= 0) {
+        if (kind_is(pg, ast, at, "lambda-expr")) { return -1 }
         if (kind_is(pg, ast, at, "age-on-widget-handler")) { return at }
         if (function_category(decl_category(declarations, at))) { return at }
         at = parent(ast, at)
@@ -2664,7 +2678,7 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
             }
         }
         if (qkind == "return-stmt") {
-            let enclosing_fn = enclosing_function(pg, ast, declarations, qrow)
+            let enclosing_fn = enclosing_frame_or_handler(pg, ast, declarations, qrow)
             let rval = child_with_role(pg, ast, links, qrow, "value")
             if (enclosing_fn >= 0 && rval >= 0) {
                 var borrowed = postfix_borrow_target(pg, ast, links, src, uses, rval, "view")
@@ -2678,7 +2692,7 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
                 if (borrowed >= 0) {
                     let bcat = decl_category(declarations, borrowed)
                     let blane = paged_get(facts, borrowed)
-                    let is_local = (bcat == local_let_decl() || bcat == local_var_decl()) && enclosing_function(pg, ast, declarations, borrowed) == enclosing_fn
+                    let is_local = (bcat == local_let_decl() || bcat == local_var_decl()) && enclosing_frame_or_handler(pg, ast, declarations, borrowed) == enclosing_fn
                     if (is_local && (blane == owned_text_type() || (blane > 0 && type_kind(types, blane) == list_kind()))) {
                         return failure(errors, rval, borrow_escape_mir())
                     }
