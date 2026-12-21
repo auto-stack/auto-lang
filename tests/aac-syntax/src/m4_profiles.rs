@@ -909,7 +909,6 @@ fn ace_aac_syntax_conformance_paged() -> String {
     include_str!("../../../aac/support/paged.at").to_string()
 }
 
-
 /// JSON manifest of the validated actual identity (for replay receipts).
 pub fn manifest_json(bundle: &ValidatedBundle) -> String {
     let mut files = String::new();
