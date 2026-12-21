@@ -31,6 +31,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 mod native;
+pub mod m4_profiles;
 
 #[cfg(windows)]
 pub use native::observe_hir_publication;

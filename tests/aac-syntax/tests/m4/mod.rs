@@ -7,3 +7,4 @@ pub mod domain;
 pub mod frontend;
 pub mod incremental;
 pub mod source_map;
+pub mod generated_profiles;
