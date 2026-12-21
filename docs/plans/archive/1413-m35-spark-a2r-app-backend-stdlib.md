@@ -150,8 +150,8 @@ r1 已合入，原 T-04、05 已勾选，reviewed 5/6。验收边界变化，T-0
 
 ### 2026-12-21 · stage: review/merge · PLAN-1413 r2 · T-05/T-06 · outcome: **archived（6/6）**
 
-- 独立只读复审子代理（`28cdfa52-650b-498a-a405-1118aecb292e`）复核 `reviewed_commit: 35630ccebbb3f2fecf74ad94d0728c7610804ee6`，**`verdict: pass`**（零代码缺陷；F-02/F-03/F-04 低级文档记账更正已于本提交完成），详见 [docs/reviews/plan-1413.md](../../../reviews/plan-1413.md)。
-- `SD-01`（`ordinary-language-and-stdlib.md` L129–140）与 `SD-02`（`a2r-std/project.md` L145–161）已核实准确在位；交付报告已刷新至 [docs/reports/plan-1413.md](../../../reports/plan-1413.md)；本计划已归档至 `docs/plans/archive/1413-m35-spark-a2r-app-backend-stdlib.md` 并修正相对链接；`1413` 非 10 的倍数，批次指针未动。
+- 独立只读复审子代理（`28cdfa52-650b-498a-a405-1118aecb292e`）复核 `reviewed_commit: 35630ccebbb3f2fecf74ad94d0728c7610804ee6`，**`verdict: pass`**（零代码缺陷；F-02/F-03/F-04 低级文档记账更正已于本提交完成），详见 [docs/reviews/plan-1413.md](../../reviews/plan-1413.md)。
+- `SD-01`（`ordinary-language-and-stdlib.md` L129–140）与 `SD-02`（`a2r-std/project.md` L145–161）已核实准确在位；交付报告已刷新至 [docs/reports/plan-1413.md](../../reports/plan-1413.md)；本计划已归档至 `docs/plans/archive/1413-m35-spark-a2r-app-backend-stdlib.md` 并修正相对链接；`1413` 非 10 的倍数，批次指针未动。
 
 ## 10. 待澄清事项
 
