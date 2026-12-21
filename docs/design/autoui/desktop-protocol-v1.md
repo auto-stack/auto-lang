@@ -535,7 +535,12 @@ chrome 会吞带外点击）。
 **④壳客户端与双轨**：`--autodesk-shell` 入口（`shell_client.rs`：双
 表面协商 + 投影消费[RqProjector View 全展开——AppProjector 队列臂
 对 ForLoop/Conditional no-op] + `__desktop_cmd` 读走 child 化 + 内联帧
-免 shm）；spawn = re-exec auto 本体 + `AUTO_SHELL_GEOM`/`AUTO_SHELL_
+免 shm）；spawn = `auto-ui-tool --internal-desktop-shell
+--autodesk-broker=<pipe>`（宿主按 `AUTO_UI_TOOL_BIN` 或同目录
+`auto-ui-tool` 定位，找不到或子进程早退时在启动日志给出具名诊断；原
+re-exec auto 本体的 `auto run --autodesk-shell` 入口随 AutoMan 80527ac
+移除，UI-278/DEBT-023 于 2026-12-21 改由 auto-ui-tool 承接）+
+`AUTO_SHELL_GEOM`/`AUTO_SHELL_
 PACK` env。`shell.apps.shell_model: inproc|outproc`（缺省 inproc——
 I1 双轨零回归；读序 env AUTO_SHELL_MODEL > storage）。装在失败回退
 in-proc。**v1 边界（D6）**：仅常驻双面（shell taskbar + desktop
@@ -854,7 +859,8 @@ app 门 ≤10MB 沿用复核过（release 003 -q 6460KB；P033-D3 口径：027
    child 装配：`ShellFaces` faces-map 化（`ShellSurface` 装配 trait +
    `FaceProjector<C>` 泛型适配体——解释臂[`ShellFaces::load` 懒装]/
    编译臂[`from_faces` 预装]同接口）；outproc child 缺省编译轨
-   （cmd_autodesk 装配），显式 `AUTO_SHELL_PACK`（目录）= 开发态解释
+   （`auto-ui-tool --internal-desktop-shell` 装配；原 cmd_autodesk 入口
+   已随 AutoMan 80527ac 移除），显式 `AUTO_SHELL_PACK`（目录）= 开发态解释
    双轨（027 D5 语义；宿主 spawn 仅显式命中时注入）。
 2. **overlay 四面 outproc（P030-D3 核销）**：
    - 拓扑（D3-C 混合）：switcher/通知/dashboard **并壳 exe 多表面**
