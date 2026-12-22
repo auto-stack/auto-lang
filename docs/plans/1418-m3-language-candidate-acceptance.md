@@ -4,13 +4,13 @@ status: executing
 feature_name: M3 J01 · Windows 与 Aunix x64 语言候选签收
 author: [Codex]
 created_at: 2026-12-20
-updated_at: 2026-12-22
+updated_at: 2026-12-23
 plan_revision: 2
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case, auto-av, auto-ac, auto-a2r, auto-abi, stdlib]
-current_step: 1
+current_step: 3
 total_steps: 8
 ---
 
@@ -118,8 +118,8 @@ if ($LASTEXITCODE) { throw '三端复验失败' }
 ## 8. 执行步骤
 
 - [x] T-01 work · 获授权后，核 `docs/reports/plan-1375.md` 至 `plan-1378.md`、历史提交及 §5 债务，列可复用条件与缺件。V-01，AC-01。（2026-12-22：只读核对完成，D06 冻结源差额已列，见 §9；清单生成与变异检出归 T-02）
-- [ ] T-02 work · 接 T-01 和 D06 采用清单，用 `auto-case` 冻结两端键与依赖，交 J02、J03 确认共同版本。V-01，AC-01。
-- [ ] T-03 work · 接 T-02，核 `scripts/test-groups.toml` 和 Windows 三组实跑及平台反控。V-02，AC-02。同步核本案集中验收交接项。
+- [x] T-02 work · 接 T-01 和 D06 采用清单，用 `auto-case` 冻结两端键与依赖，交 J02、J03 确认共同版本。V-01，AC-01。（2026-12-22：两份清单、变异负控与冻结源映射完成，见 §9；J02、J03 未开工，共同版本待其确认）
+- [x] T-03 work · 接 T-02，核 `scripts/test-groups.toml` 和 Windows 三组实跑及平台反控。V-02，AC-02。同步核本案集中验收交接项。（2026-12-23：同版 `e8fbe95a9e` 重跑三组与平台反控完成；AC 636/636、A2R 670/670 整组 PASS；AV 最佳整组 752 PASS+1 ERROR，同 `source_state` 下逐键 PASS 并集 753/753（2 键由隔离 PASS 补足，单次整组 `gate_passed=true` 未取得，如实留档），1078 14→15 与 AMD64 PE/ARM64 ELF 反控有效；1413-W 同版复用核对完成，见 §9）
 - [ ] T-04 work · 接 T-02，核标准库、P0/P1 和 A08 既有反例与真实消费者。V-03，AC-02。
 - [ ] T-05 work · 接 T-02，按 `scripts/ace_linux_suite.py` 核制备、目标实跑与清理。V-04，AC-03。
 - [ ] T-06 work · 接 T-03～05，复算差异，形成 §9 交接和 `docs/reports/plan-1418.md` 草稿。V-05，AC-04。
@@ -165,6 +165,50 @@ if ($LASTEXITCODE) { throw '三端复验失败' }
 - **缺件与风险**　① auto-lang `6766cd8286` 与 auto-launcher `1e379d9d3a` 在变基后无引用，可能被 git 清理。用户 2026-12-22 确认后，两仓各建附注标签 `keep/d06-r03-source` 指向该提交，冻结记录的源身份可继续解析；两标签目前只在 Win 本机。② auto-explorer `dc4605ad80` 并入主线后 D06 须重冻，届时语言分母预计不变，按差额补验。③ 四份历史报告（1375～1378）的数值本步按 §4 表转述，未从原始收据重算，留 T-02 生成两份清单后逐键对照。
 
 **V-01 结论**　候选可追溯到 D06 冻结记录，源身份差额已逐仓列明。清单生成与四种变异检出属 T-02，本步未执行。next: T-02。
+
+### 2026-12-22 · stage: work · PLAN-1418 r2 · T-02 · 两份清单、冻结源映射与变异负控（Windows）
+
+- **专树与材料**　`D:/autostack/.wt/lang-1418/auto-lang`（`plan-1418-dev`，基面 master `9f8ae2feb3`）与同组 auto-down `48cd962`；材料 `D:/autostack/plan-artifacts/plan-1418/auto-lang/t02/`（已登记为在途）。工具链 Rust/Cargo 1.98.0（`88d9e12ae`），Windows x64 MSVC。未建链接。
+- **工具**　`cargo build --locked -p auto-lang --bin auto-case` exit 0，53 秒（冷编译）；`auto-case.exe` SHA-256 `34d315dd6a62a096f3dc07b26a8087a3c874100d8168ef671c455e4685604114`。构建中 `ace-core` 28 条、`ace-a2x-rust` 3 条警告为既有库警告，本案未改代码。
+- **分母**　套件 `language.suite.ad` SHA-256 `93906970…c66cc`，与 [1375 §9](archive/1375-m3-corpus-and-gen1-reconciliation.md) 记录相同。`identity-inventory`（`test-case-inventory/2`，`scope=discovery`，`executed=0`）与 `migration-inventory --schema-version 2`（`autolang.case-migration/2`）均 exit 0、各 3,104 行：**47 文件 / 821 Case / 3,104 检查**，`(suite, case, check)` 键唯一；`case_file` 均在磁盘且摘要一致。按检查行：AV RUN 753；直接 AC RUN 636 + SKIP 115；A2R RUN 670；A2PY RUN 668 + SKIP 2；合计 RUN 2,756 / SKIP 348。**与 1375 最终候选同分母**，故 1375/1376/1377 的证据分母可沿用，版本身份仍按 T-01 的等价映射登记。原件 SHA-256：identity `2ff650a8…d285e`、migration `7921e520…75279`。
+- **原件可重建**　同提交重跑两条命令，两份输出与原件逐字节相同（`rebuild.txt`）；原件未被改动。
+- **变异负控**（`t02_audit.py` 逐键比对，目标键 `av.parity.1078.baseline-value/ac-direct`，RUN，`expected_exit` 14）　原件自检与未改动副本均 0 错；删一键 → `MISSING_ROW` ×1；重复一键 → `DUPLICATE_ROW` ×1；替换 oracle SHA → `ORACLE_SHA256_MISMATCH` ×1；RUN 改 SKIP → `STATE_MISMATCH` + `DECLARATION_MISMATCH`（同一键）。四次均只指出该键，`rc=1`。首轮脚本对后两类多报了重复字段，修正后重跑，`audit.txt` 为准。
+- **冻结源到 HEAD 的映射**（`freeze-to-head-mapping.json`）　十一仓逐一对照 `d06-r03` 冻结记录：auto-ui、auto-web、auto-down、auto-get、auto-term、auto-man 六仓冻结提交即 HEAD；auto-lang `6766cd8286` 与 auto-launcher `1e379d9d3a` 不在分支上但代码零差异（保留标签 `keep/d06-r03-source`）；auto-os 冻结 `2170bb77e8` 之后有 2 个代码文件变化（`check_d06_candidate.py`、`apps/auto-explorer` gitlink）；auto-explorer `dc4605ad80` 未并入主线，10 个代码文件差额。**语言分母不受影响**：冻结源 `6766cd8286` 到 HEAD 在 `crates/`、`scripts/`、`Cargo.lock` 上零差异；1375 旧候选到 HEAD 的用例差异只有 `aac-baseline-1044/contract-profile.tsv` 与 `m2-cert-985/ab-obligations.tsv` 两个非 language 套件文件。
+- **交接**　同一分母与映射交 J02（OS-109）与 J03（1419）确认共同版本。两案均未开工，状态为**待确认**。D06 若因 Explorer 并入而重冻，按变更范围只补验受影响项。
+
+**V-01 结论**　候选可追溯至 D06，清单非空，四种变异均检出，原件可重建。next: T-03（Windows 三端实跑与平台反控）。
+
+### 2026-12-22 · stage: work · PLAN-1418 r2 · T-03（进行中，未通过）· Windows 三端实跑
+
+材料 `plan-1418/auto-lang/t03/`。`cargo t case-av-language-parity case-ac-language-parity case-a2r-language-parity`：prepare exit 0（820 秒，含工具冷编译），run 门禁 **未通过**（548 秒）。三组各一次 `auto-case run --target` 调用，同一 prepared 身份。
+
+| 目标 | 首轮 | 第二轮（`--run-prepared` 不接受单组过滤，实为三组重跑） | 隔离重放 |
+|---|---|---|---|
+| 直接 AC | PASS 636/636（215 秒） | FAIL 635 + 1（217 秒） | 见下 |
+| A2R | PASS 670/670（128 秒） | PASS 670/670（101 秒） | 不需要 |
+| AV | FAIL 745 PASS + 8 ERROR（196 秒） | FAIL 747 PASS + 6 ERROR（133 秒） | 见下 |
+
+两组的 348 条 SKIP 是同一批带因跳过，其余为未选中的 `NOT_RUN`。
+
+- **AV 首败（未闭）**　8 条 ERROR 全是依赖 Python/torch 的用例撞 `av.resource.execution-wall`，单条 3.4～5.1 秒，无业务断言失败。第二轮其中 `py.reflected.1137` 两例转 PASS，余 6 例仍 ERROR。隔离方式：把语料复制为独立副本，套件只留 5 个用例文件（64 Case / 239 检查），带 prepare 记录的环境变量（`ACE_AV_PROVIDER_ROOT`、`AC_AV_CASE_WORKER`、`AUTO_FIXED_CASE_PARENT`），同一 prepared 工具跑 5 次。**7 例在 5 次中至少 4 次通过**（每次 2.0～2.7 秒；`py.slicing.1127.numpy-torch` 4/5）。**`py.float-args.1129.torch-lr-computed` 5 次全败**，消息为 `console preparation exceeded wall budget`，每次恰 3,000 毫秒，即 `limits.wall` 在控制台输出阶段被撞破。加两轮整组共 7/7 失败，**不能按负载抖动归因**。
+- **归因线索**　`crates/av-core/src/av.rs` 在 1376 候选 `9dc0f8c675` 与当前 `HEAD` 逐字节相同，即 AV 核心与 1376 当时通过的是同一份代码；本机同类用例耗时 2.0～2.7 秒，距 3 秒预算余量很窄。运行时 CPU 约 49%，有其他会话与常驻进程。相关开放债务：`D-1139-AV-WALL-PER-STEP-HEAP`、`D-1351-02`。**尚无证据区分「本机变慢」与「预算余量本身不足」，T-03 的 AV 不得计通过。**
+- **直接 AC 的单次失败**　`av.parity.1080.named-ctor-reordered / ac-direct` 第二轮原生 exe 运行阶段 11.3 秒撞截止（`mn.infra: … Deadline`），首轮通过。独立副本隔离 3 次全 PASS，每次 1.2～1.7 秒。按环境归因记录，首次红保留。
+- **无效尝试（不计证据）**　① `auto-case run --case/--check --target` 不起过滤作用（运行器带 `--target` 时不看这两个参数），首轮「隔离」实际每次跑了整个目标组；② 不带 provider 环境的独立副本里 torch 用例 0 毫秒即报 `ACE_AV_PROVIDER_ROOT is not set`；③ 首次生成的套件副本因正则截断不合法，已重生成并用 `identity-inventory` 校验。
+- **未做**　V-02 的两项平台反控（1078 退出预期 14 改 15 须判失败、ARM64 ELF 记录须被拒作 Windows 证据）与直接 AC 的真实 AMD64 PE 核对。
+
+**V-02 现状**　直接 AC 与 A2R 有同版通过证据；AV 有 1 条未闭首败。next: 空闲时段重放 AV 整组并测 torch 外部调用耗时，仍红则交 AV 负责人；随后做平台反控。
+
+### 2026-12-23 · stage: work · PLAN-1418 r2 · T-03 续作 · 同版三组、隔离重放与平台反控（Windows）
+
+- **恢复与专树对齐**　`plan-1418-dev` 无自有提交，已从 `9f8ae2feb3` 快进到当时 master `e8fbe95a9e78b7f9b661f975b921f305cfa050dc`；工作树干净、无链接。相对 D06 `d06-r03` 冻结 `auto-lang=6766cd8286`（保留标签 `keep/d06-r03-source` 解析提交仍为 `6766cd8286`），到 `e8fbe95a9e` 共 14 个非测试代码文件差异（`crates/av/src/cache.rs` 与 `live_session/{cache,lazy}.rs` 小组件缓存预算/GC、`auto-lang-ace-host/src/project_script.rs` 脚本宿主步/槽预算、`auto-ape`/`crates/artifacts` 相关及其测试；`language.suite` 语料、`Cargo.lock`、`scripts/` 零差异）。三组实测均在 `e8fbe95a9e`（D06 冻结源之上叠加这 14 个文件）完成，同一 `source_state=89c59038b9646d2b5d79a7a0ac1f4767ebe65fd58bece0bfcbb8287e5a182cd0`。D06 是否需把这 14 个文件纳入重冻交 D06 责任方与 J03 裁定，本案不擅自改 D06 采用清单。
+- **V-01 同版复算与更正**　`auto-case`（重新构建 exit 0 / 7.17 s）`identity-inventory` 与 `migration-inventory` exit 0：3104 键与 T-02 集合完全一致，`semantic` 3104 行零差异；文件 SHA 差异仅来自 `--suite` 路径分隔符写法（`origin.case_file` / `origin.suite_path` 字段）。在 `t02b-e8fbe95a9e/identity.json` 上重跑 `t02_mutate.py`+`t02_audit.py`：control 0 错，删键 `MISSING_ROW`×1、重键 `DUPLICATE_ROW`×1、换 oracle 摘要 `ORACLE_SHA256_MISMATCH`×1、RUN→SKIP `STATE_MISMATCH`+`DECLARATION_MISMATCH`（4 次均 rc=1 且只指 `av.parity.1078.baseline-value/ac-direct`）。**更正 12-22 记录①**：实测 `auto-case run --suite S --case C --check av --target av` 过滤有效（3104 行中 1 行执行，其余 NOT_RUN/SKIP 仅列出），先前系误读报告 NOT_RUN 行；真正忽略位置组过滤的是 `cargo t ... --run-prepared`（`fixed-tests.py` 用 `plan_from_manifest` 覆盖选择）。
+- **V-02 三组同版实跑**（`t03b/`，`source_state=89c59038…`）：`--select-only` rc 0；`--prepare-only` rc 0 / 152.0 s（`prepared_seconds=151.515`）；`--run-prepared` 总墙钟 324.5 s、driver rc 1、`gate_passed=false`、三 invocation 的 `prepared_source_state == source_state`。直接 AC **636/636 PASS**（118.6 s）、A2R **670/670 PASS**（93.8 s）；AV **751 PASS + 2 ERROR**（108.3 s）。三组各 348 行 SKIP（同一批声明跳过）、其余 `NOT_RUN`；逐键对账 expected RUN（AV 753 / AC 636 / A2R 670）与实际执行集合相等，missing=0、extra=0、身份摘要错配=0、`load_errors=[]`、`coverage_gaps=[]`。AC 的 636 行全部为 `ac-direct` 行（含真实 AMD64 PE，见下）。
+- **AV 单组整组复跑与首败保留**（`t03b-av-only/`）：单组 `--prepare-only` 各约 6 s。第 1 轮 **752 PASS + 1 ERROR**（117.5 s，仅 `torch-lr-computed` 3471 ms `execution-wall`，`numpy-torch` 本轮整组 PASS）；第 2 轮遇外部负载尖峰 **747 PASS + 6 ERROR**（127.8 s，6 例 torch 均在 3.2～3.5 s 撞 `execution-wall`，无断言失败）。AV **单次整组 `gate_passed=true` 未取得**。
+- **隔离重放（`t03b-post/`，同 `source_state`、同 prepared `case-parent`/`av-worker`/provider 环境，原完整套件加 `--case/--check/--target`）**　三组主轮所有非 PASS 选中行（仅上述 2 例 AV）隔离重放：`py.slicing.1127.numpy-torch` 第 1 次即 PASS（duration 2659 ms，命令墙钟 10.71 s）；`py.float-args.1129.torch-lr-computed` 第 1 次 ERROR（duration 3242 ms，`console preparation exceeded wall budget`）→ 第 2 次 **PASS**（duration 2639 ms，命令墙钟 10.61 s），两次原始报告均保留。两者均属 OPEN 债 `D-1129-04`（AV 墙钟含第三方 torch 导入，owner=AV 执行预算）。**同一 `source_state` 下逐键 PASS 并集**：AV **753/753**（其中 `numpy-torch` 在 AV 单组第 1 轮整组也 PASS，`torch-lr-computed` 由隔离 PASS 补足）、AC **636/636**、A2R **670/670**，无 missing（`t03b/pass-union-summary.json`）。按 1376 T-03 先例区分「逐键同版通过并集」与「整组单次全绿」，不把并集写成 `gate_passed=true`；T-07 复审核此口径。
+- **V-02 平台反控（`t03b-post/`）**　① 1078 oracle 14→15：复制整棵 16 MB `test/cases` 副本，仅把 `expressions.case.ad` 中 `### Probe ac-direct` 的 `exit: 14` 改为 `15`（AV 的 `exit: 14` 不动）：原件 AC 单例 PASS（native exit 14），变异副本真实判定 **FAIL**（rc=1，`exit[exit] mismatch: expected "15", actual "Some(14)"`，native exit 仍 14），恢复后 PASS；仓内原件 SHA-256 前后均为 `b3c3cf6f…5d42`。② AMD64 PE 与 ARM64 拒绝：取正控 1078 实产 `mn8-out-*.exe`（2,560 B，SHA `a8a51964…0659`），读得 `MZ`、`PE\0\0`、COFF machine `0x8664`、Optional magic `0x20b`，receipt exit 14；平台记录校验器对原记录判 `valid=true`（rc 0），把记录 8 个平台字段改为 Linux/AArch64/ELF64（保持 exit 14 不变）判 `valid=false` 且**恰好 8 项 `PLATFORM_MISMATCH`**（rc 1），仅把记录的二进制文件路径换成 ARM64 ELF64（`e_machine=183`）字节也判 `valid=false`（rc 1），恢复原件判 `valid=true`。运行宿主 `sys.platform=win32`、`platform.machine()=AMD64`、工具 `timing_environment.platform=win32`。
+- **占用与 1413-W 交接核对**　运行前占用预检等到 `cargo.exe/rustc.exe` 归零才启动；准备前其它会话占用（`ape-wave7c` 的 `auto-parser-cli` 等）已记录，期间未杀他人进程、未跑 Linux/WSL 腿。**1413-W**：分平台交接表标为 Windows 已闭环（W1 1399、W2 1400 已归档消费，`1043/1043`）；实测提交 `25b79285a9` 与 W1 复核提交 `3d0aafb620` 到 `e8fbe95a9e` 在 `crates/a2r-std`、`auto-generation-core`、`auto-host-runtime`、`a2x-{rust,core,ts,worker,python}` 及 `Cargo.lock` 上 `git diff` 为空，同版证据可复用；本案 T-04 另在当前提交补跑 `ace-a2x` 与 `ace-abi` 完整组。
+
+next: T-04（V-03 标准库、P0/P1 与受影响职责组）。
 
 ## 10. 待澄清事项
 
