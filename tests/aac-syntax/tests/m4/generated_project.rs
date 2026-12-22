@@ -1086,7 +1086,9 @@ fn v03_generated_project_native_prepared_driver() {
         "fstr190: {small}"
     );
     let capped = include_str!("../../fixtures/aace-frontend/aac/aace_frontend_rt.at")
-        .contains("bytes <= 65536 - paged_len(out)");
+        .contains("bytes <= 65536 - paged_len(out)")
+        || include_str!("../../fixtures/aace-frontend/aac/aace_frontend_rt.at")
+            .contains("paged_len(marks) > 65532");
     let big = run("fstr", &native_dir.join("samples/fstr66000"), &["FSTR rc="]);
     if capped {
         assert!(

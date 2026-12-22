@@ -795,7 +795,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .join("fixtures/aace-frontend/aac/aace_frontend_rt.at"),
         )
         .map_err(|e| e.to_string())?;
-        let capped = fixture.contains("bytes <= 65536 - paged_len(out)");
+        let capped = fixture.contains("bytes <= 65536 - paged_len(out)")
+            || fixture.contains("paged_len(marks) > 65532");
         rows.push(format!(
             "{{\"kind\":\"fstr_over_64k\",\"bytes\":{},\"capped\":{capped},\"s\":{t:.4},\"out\":{out:?}}}",
             s.len()
