@@ -585,9 +585,10 @@ fn run_full(root: &Path) -> Result<(), String> {
     // delimiter case, which must be rejected at catalog/parse with no HIR/ABC;
     // `fstr-repaired` is the repaired source. `AAC1428_HIR=1` returns the HIR
     // text so the handwritten `__fstr` call is observable in the checked HIR.
-    let fstr_util_ok = "fn __fstr(a Str) Str { return a }\npub fn hello() int {\n    let name = \"hi\"\n    let explicit = __fstr(\"手写\")\n    let s = f\"中文😀${name}尾\"\n    return 1\n}\n";
-    let fstr_util_bad = "fn __fstr(a Str) Str { return a }\npub fn hello() int {\n    let name = \"hi\"\n    let s = f\"abc ${name\"\n    return 1\n}\n";
-    let fstr_util_rep = "fn __fstr(a Str) Str { return a }\npub fn hello() int {\n    let name = \"hi\"\n    let s = f\"abc ${name}\"\n    return 1\n}\n";
+    // Second file uses CRLF line endings as required by V-02.
+    let fstr_util_ok = "fn __fstr(a Str) Str { return a }\r\npub fn hello() int {\r\n    let name = \"hi\"\r\n    let explicit = __fstr(\"手写\")\r\n    let s = f\"中文😀${name}尾\"\r\n    return 1\r\n}\r\n";
+    let fstr_util_bad = "fn __fstr(a Str) Str { return a }\r\npub fn hello() int {\r\n    let name = \"hi\"\r\n    let s = f\"abc ${name\"\r\n    return 1\r\n}\r\n";
+    let fstr_util_rep = "fn __fstr(a Str) Str { return a }\r\npub fn hello() int {\r\n    let name = \"hi\"\r\n    let s = f\"abc ${name}\"\r\n    return 1\r\n}\r\n";
     let fstr_main = "use ws.util.hello\nfn main() int { return hello() }\n";
     for (tag, util, inv, env) in [
         (
