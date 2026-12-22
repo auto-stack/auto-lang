@@ -747,9 +747,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    // >64 KiB module containing a real f-string: the generated bundle at
-    // auto-parser@288c0bc still has the 65,536 flat cap, so record the
-    // actual outcome (T-03 re-runs this after Parser-021 T-04b).
+    // >64 KiB module containing a real f-string: the generated bundle pins
+    // a flat 65,536 cap until Parser-021 T-04b is re-locked, so record the
+    // actual outcome meanwhile; once the pinned runtime has no flat cap
+    // (re-lock), the generated path must accept it with real captures.
     {
         let sub = samples_dir.join("fstr66000");
         std::fs::create_dir_all(&sub)?;
@@ -760,10 +761,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         assert!(s.len() > 65536);
         std::fs::write(&file, &s)?;
         let (out, t) = run_driver(&exe, &root, "fstr", &file, "entry.at", "entry.at")?;
+        let fixture = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("fixtures/aace-frontend/aac/aace_frontend_rt.at"),
+        )
+        .map_err(|e| e.to_string())?;
+        let capped = fixture.contains("bytes <= 65536 - paged_len(out)");
         rows.push(format!(
-            "{{\"kind\":\"fstr_over_64k\",\"bytes\":{},\"s\":{t:.4},\"out\":{out:?}}}",
+            "{{\"kind\":\"fstr_over_64k\",\"bytes\":{},\"capped\":{capped},\"s\":{t:.4},\"out\":{out:?}}}",
             s.len()
         ));
+        if !capped {
+            let ok = out.contains("FSTR rc=")
+                && !out.contains("rc=-3")
+                && out.contains("caps=2")
+                && out.contains("diags=0");
+            if !ok {
+                return Err(format!(
+                    "fstr_over_64k must parse with real captures after re-lock: {out}"
+                ));
+            }
+        }
     }
     {
         let sub = samples_dir.join("fstr190");
