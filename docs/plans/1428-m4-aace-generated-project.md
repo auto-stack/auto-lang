@@ -110,6 +110,8 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 
 2026-12-22 · stage: work · PLAN-1428 r2 (update 4) · HEAD `fb46c80c1` · 增补：① 原生 V-03 矩阵 `r27-native`（build `22.71s`）新增 `fstr_cross_page`：33,091 B（>32768 B 跨 host 页、<65536 B）含真实 `f"中文😀${name}尾"` 源在生成原生驱动得 `FSTR rc=66 rows=66 caps=2 diags=0`，证明跨页真实捕获无诊断；`fstr_small` 87 B 同得 `caps=2`；`fstr_over_64k` 66040 B 仍 `rc=-3`（待 T-04b 重锁）；② `generated_project.rs` 原生重放新增 `fstr190`/`fstr33000` 捕获断言与 >64 KiB 重锁感知断言（当前锁定含 `bytes <= 65536 - paged_len(out)` 时要求 `rc=-3`，重锁后自动要求 `caps=2 diags=0`）；③ Parser-021 `T-04b` 会话正在 `plan-021-dev` 写入（`aace_codegen.rs` `rt_fstr_format_room` 去扁平上限并批处理分页、`parse_semantic_source_host` 双向转换、`ast_merge_lex_diags`、`dialect_cmd.rs` 重复 `--target`/静默标志拒绝；未提交，未重生成 8 配置包），T-03 仍等其交付后重锁重测。
 
+2026-12-22 · stage: work · PLAN-1428 r2 (update 5) · HEAD `812f51b1e` · `v01_generated_two_file_edit_reopen_matches_cold_rebuild` 合并冷读/编辑重开为两次驱动调用（原 9.199s 薄裕量）；`ace-aac-frontend` 组 `r29-frontend` 复跑：69 执行 / 2 原 ignore 排除，`gate_passed=true`，wall `17.37s`，7 个新用例单测 `3.201–9.066s` 均 `<=10s`（`v01_..._binding_failure_and_repair` 9.066s、`edit_reopen` 8.406s、`v02_..._captures_flags_crlf` 8.26s、`cold_and_nine` 8.074s、`missing_import_and_cycle` 6.481s、`error_repair` 4.352s、`v03_real_cross_page` 3.201s）。
+
 ## 10. 待澄清事项
 
 若生成器只提供空捕获，Parser-021 负责人按既有 V-03 提供修复和回归。本案继续双文件工作，待新版实际从原文产生捕获再验插值。
