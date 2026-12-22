@@ -108,6 +108,8 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 
 2026-12-22 · stage: work · PLAN-1428 r2 (update 3) · HEAD `3483e2eea` · 增补 V-02 坐标：`generated_project.rs` 自动配置捕获驱动通过 `source_position.position_report` 输出真实捕获片段的 `POS <idx> <line col8 col16 back8 back16>|...`，测试用独立 Rust 行/UTF-16 列 oracle（`len_utf16`、CRLF 行号）逐捕获断言起点/终点坐标一致（`v02_generated_fstring_captures_flags_crlf` PASS，`7.41s`）；`source_position.at` 接入 `generated_auto_modules` 闭包。捕获原文范围、片段 `format_text_flag=16`、合成 `__fstr` `flag_generated=8`、手写 `__fstr` `0`、错误诊断精确切片与修复样本 `CAPS=1` 同例复核。`generated_project` 全模块 6 例 + 2 ignored 原生重放全绿（单跑 `8.33s`/`1.02s`）。
 
+2026-12-22 · stage: work · PLAN-1428 r2 (update 4) · HEAD `fb46c80c1` · 增补：① 原生 V-03 矩阵 `r27-native`（build `22.71s`）新增 `fstr_cross_page`：33,091 B（>32768 B 跨 host 页、<65536 B）含真实 `f"中文😀${name}尾"` 源在生成原生驱动得 `FSTR rc=66 rows=66 caps=2 diags=0`，证明跨页真实捕获无诊断；`fstr_small` 87 B 同得 `caps=2`；`fstr_over_64k` 66040 B 仍 `rc=-3`（待 T-04b 重锁）；② `generated_project.rs` 原生重放新增 `fstr190`/`fstr33000` 捕获断言与 >64 KiB 重锁感知断言（当前锁定含 `bytes <= 65536 - paged_len(out)` 时要求 `rc=-3`，重锁后自动要求 `caps=2 diags=0`）；③ Parser-021 `T-04b` 会话正在 `plan-021-dev` 写入（`aace_codegen.rs` `rt_fstr_format_room` 去扁平上限并批处理分页、`parse_semantic_source_host` 双向转换、`ast_merge_lex_diags`、`dialect_cmd.rs` 重复 `--target`/静默标志拒绝；未提交，未重生成 8 配置包），T-03 仍等其交付后重锁重测。
+
 ## 10. 待澄清事项
 
 若生成器只提供空捕获，Parser-021 负责人按既有 V-03 提供修复和回归。本案继续双文件工作，待新版实际从原文产生捕获再验插值。
