@@ -44,7 +44,7 @@ and deeper AI-assisted knowledge work remain longer-term directions. See the [OS
 | **AutoEdit** | Browse projects, edit code and text, search files, and compare files, directories, or editing buffers | [Introduction](website/apps/autoedit/index.md) · [auto-edit](https://github.com/auto-stack/auto-edit) |
 | **AutoShell** | An interactive command session, structured file/JSON pipelines, and multiline AutoScript; CLI and GUI forms | [Introduction](website/apps/autoshell/index.md) · [Usage guide](website/apps/autoshell/guide/index.md) · [auto-shell](https://github.com/auto-stack/auto-shell) |
 | **AutoMusk** | A coding-agent workspace connecting project conversations, tools, Plans, Specs, execution, and review | [Introduction](website/apps/automusk/index.md) · [auto-musk](https://github.com/auto-stack/auto-musk) |
-| **AutoJade** | AutoDown documents and local knowledge bases: editing, page links, backlinks, search, and organization | [Introduction](website/apps/auto-jade/index.md) · [auto-jade](https://github.com/auto-stack/jade-edit) |
+| **AutoJade** | AutoDown documents and local knowledge bases: editing, page links, backlinks, search, and organization | [Introduction](website/apps/auto-jade/index.md) · [auto-jade](https://github.com/auto-stack/auto-jade) |
 
 **AutoDown** supplies the document format and editing foundations. [AutoDown and Jade Garden](website/apps/autodown/index.md)
 introduces the related document and knowledge workspace; [auto-down](https://github.com/auto-stack/auto-down)

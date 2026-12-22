@@ -526,6 +526,35 @@ W2 在 `4ff17c14c0` 的产品内容上重跑并更正了 s4 摘要的笔误（14
 - **守卫与清理**：Spark 专树 `~/autostack/.wt/config-018`（零符号链接守卫通过）与 `~/autostack/plan-artifacts/plan-018` 已清理。
 - **诚实保留 `status: executing`**：12/12 外部阻断已全部交付并同步至 Windows（`missing-deliverables.json` 为 `[]`），但 W3a（`UI-278` 59 键）、W3b（`OS-102` 120 键）及 Aunix H4 终态回执尚未正式入账总账（当前仍为 94 通过 / 1 已批准不适用 / 0 失败 / 179 待验），按 §5.3/§5.4 未闭项不得冒签。
 
+#### T-04 增量 15 · 2026-12-21 W3a（UI-278 归档）59 键入账与 Man-008 外部关闭
+
+- **脚本与反控（`D:/autostack/plan-artifacts/plan-1401/auto-lang/r01/delta15/ingest15.py`，`0.0049s`）**：基于 `delta12/actual.csv`（`c18b3e54…`）全量保留 274 键并逐键核对归档 [UI-278](../../../auto-ui/docs/plans/archive/278-m35-windows-ui-desktop-acceptance.md)（SHA-256 `8bec35e6…`）、[report](../../../auto-ui/docs/reports/plan-278.md)（`357ecdd7…`）与归档 [Man-008](../../../auto-man/docs/plans/archived/008-install-windows-winget.md)（`ae96c18d…`，`auto-man@7178718`）。**7/7** 副本反控拒绝（重复键、缺键、换键、通过无证据、非法状态、未闭首败标通过、不适用无依据）。`delta15/actual.csv` SHA-256 `d655ee4ce1922371c49916202de10c89d0494b75311d6acdbafdd64f81f57ea1`。
+
+| 分线 | 通过 | 已批准不适用 | 失败 | 待验 | 说明 |
+|---|---:|---:|---:|---:|---|
+| W1（[1399](archive/1399-m35-windows-language-aac-acceptance.md)） | **47** | 0 | 0 | 0 | `@3d0aafb620` 全部闭合；`1413-W` **通过** |
+| W2（[1400](archive/1400-m35-windows-native-abi-acceptance.md)） | **47** | **1** | 0 | 0 | `@3d0aafb620` 全部闭合；B10 已批准不适用 |
+| W3a（[UI-278](../../../auto-ui/docs/plans/archive/278-m35-windows-ui-desktop-acceptance.md)） | **42** | **2** | 0 | **15** | 42 项通过（含 C01 29 入口静态核对、`T-10`/`T-11` 修复与 `Man-008` 佐证；披露 `T-08` 用户豁免、`DEBT-024/025`）；2 项已批准不适用（`r5` 100% DPI、`UI-279` Spark 专属）；15 项未在 `UI-278` 实跑诚实保留 `待验` |
+| W3b（`OS-102`） | 0 | 0 | 0 | **120** | 等另一 agent 推进中的 `OS-102` 与 Aunix H4 回执 |
+
+- **合计 274 键：136 通过、3 已批准不适用、0 失败、135 待验**。
+- **独立外部项 `Man-008` 已归档（7/7，`auto-man@7178718`）**：闭合 `D05-W` 的 WinGet 真实安装/升级/卸载/恢复侧（`47/47 PASS`、`jqlang.jq` 1.8.1→1.8.2→卸载、用户数据 SHA-256 逐字节一致）；不并入 W4。
+- **诚实保留 `status: executing`**：待 `OS-102` 交齐 W3b 120 键与现场 H4，并由用户裁定上述 15 项 W3a `待验`（`UI-278 r6` 覆盖缺口、Windows Notes/Explorer/rqhost 等未实跑项）后再推进 T-06～T-08。
+
+#### T-04 增量 16 · 2026-12-21 OS-102 r08（正式 H4 + W3b 120 键入账）
+
+- **脚本与反控（`D:/autostack/plan-artifacts/plan-1401/auto-lang/r01/delta16/ingest16.py`，`0.0136s`）**：基于 `delta15/actual.csv`（`d655ee4c…`）并入 `OS-102` `r08/w3b-keys-r08.csv`（`ac28440c…`）与正式最小双代 H4 收据 `r08/h4-receipt.json`（`d3c11c2e…`）。**7/7** 副本反控拒绝。`delta16/actual.csv` SHA-256 `bd1b0b4ba468934273bec8fac3564ef8362b9b5b2e49699af59b2b5892ba69aa`。
+
+| 分线 | 通过 | 已批准不适用 | 失败 | 待验 | 受阻 | 说明 |
+|---|---:|---:|---:|---:|---:|---|
+| W1（[1399](archive/1399-m35-windows-language-aac-acceptance.md)） | **47** | 0 | 0 | 0 | 0 | `@3d0aafb620` 全部闭合；`1413-W` **通过** |
+| W2（[1400](archive/1400-m35-windows-native-abi-acceptance.md)） | **47** | **1** | 0 | 0 | 0 | `@3d0aafb620` 全部闭合；B10 已批准不适用 |
+| W3a（[UI-278](../../../auto-ui/docs/plans/archive/278-m35-windows-ui-desktop-acceptance.md)） | **42** | **2** | 0 | **15** | 0 | 见增量 15（披露 `T-08` 豁免、`DEBT-024/025`） |
+| W3b（[OS-102](../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md) r08） | **37** | **2** | 0 | 0 | **81** | 正式 H4 收据 `d3c11c2e…` 已签（`T-05`/`T-06` 闭合）；`auto-man-install` 来宾 `3/3 + 19/19`；`rqhost` 严格隔离；81 项按 5 桶诚实保留 `受阻`（`v09_host_rebuilt_awaiting_seal_ruling: 8`、`v09_language_bundle_delta: 17`、`auto_man_nix_adapter_pending: 2`、`c01_debut_residual: 4`、`c01_post_debut_24_apps: 50`） |
+
+- **合计 274 键：173 通过、5 已批准不适用、0 失败、15 待验、81 受阻**。
+- **诚实保留 `status: executing`**：待裁定上述 W3a 15 项 `待验` 与 W3b 81 项 `受阻`（及 `OS-102` `T-10` 独立复审）后推进 T-06～T-08；**正式最小双代 H4 已就绪，可解锁下游 `OS-106`（D04）启动准备**。
+
 ## 10. 待澄清事项
 
 无上次基准或变基身份残缺时由该仓负责人提供实例、差异和重建链。范围变更须由对应负责人说明批准来源。无法确认时保持未签，不能让 Spark 重新打开所有历史计划。
