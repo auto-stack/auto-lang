@@ -1064,6 +1064,16 @@ fn v03_generated_project_native_prepared_driver() {
     assert!(small.contains("caps=2 diags=0"), "fstr190: {small}");
     let cross = run("fstr", &native_dir.join("samples/fstr33000"), &["FSTR rc="]);
     assert!(cross.contains("caps=2 diags=0"), "fstr33000: {cross}");
+    // Both captures lie past the 32,768 B host page and match the authored
+    // CJK prefix/suffix bytes.
+    assert!(
+        cross.contains("cap0=33054..33064 cap1=33071..33074"),
+        "fstr33000 offsets: {cross}"
+    );
+    assert!(
+        small.contains("caps=2 diags=0 cap0=50..60 cap1=67..70"),
+        "fstr190: {small}"
+    );
     let capped = include_str!("../../fixtures/aace-frontend/aac/aace_frontend_rt.at")
         .contains("bytes <= 65536 - paged_len(out)");
     let big = run("fstr", &native_dir.join("samples/fstr66000"), &["FSTR rc="]);

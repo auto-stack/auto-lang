@@ -103,7 +103,13 @@ fn run_fstr(file Str, out Str) int {
     var diag = paged_new()
     var caps = paged_new()
     let rc = frontend_observe_semantic_source(List<int>.new(), 0, src, 0, 0, meta, trees, edges, decls, rows, diag, caps)
-    return say(out, "FSTR rc=" + from_int(rc) + " rows=" + from_int(paged_len(rows) / frontend_ast_stride()) + " caps=" + from_int(paged_len(caps) / 3) + " diags=" + from_int(paged_len(diag) / 4))
+    var cap_text = ""
+    var ci = 0
+    for (ci < paged_len(caps) / 3) {
+        cap_text = cap_text + " cap" + from_int(ci) + "=" + from_int(paged_get(caps, ci * 3 + 1)) + ".." + from_int(paged_get(caps, ci * 3 + 2))
+        ci = ci + 1
+    }
+    return say(out, "FSTR rc=" + from_int(rc) + " rows=" + from_int(paged_len(rows) / frontend_ast_stride()) + " caps=" + from_int(paged_len(caps) / 3) + " diags=" + from_int(paged_len(diag) / 4) + cap_text)
 }
 
 fn main() int {

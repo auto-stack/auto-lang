@@ -803,9 +803,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let sub = samples_dir.join("fstr33000");
         std::fs::create_dir_all(&sub)?;
         let file = sub.join("entry.at");
-        let mut s = String::from("fn main() int {\n    let name = \"hi\"\n    let s = f\"中文😀${name}尾\"\n    return 1\n}\n// ");
+        // Put the f-string itself past the 32,768 B boundary: the format
+        // normalization and capture must cross the host page.
+        let mut s = String::from("// ");
         s.push_str(&"z".repeat(33000));
-        s.push('\n');
+        s.push_str("\nfn main() int {\n    let name = \"hi\"\n    let s = f\"中文😀${name}尾\"\n    return 1\n}\n");
         assert!(s.len() > 32768 && s.len() < 65536);
         std::fs::write(&file, &s)?;
         let (out, t) = run_driver(&exe, &root, "fstr", &file, "entry.at", "entry.at")?;
