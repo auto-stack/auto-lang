@@ -1,6 +1,6 @@
 # Auto Plugin Engine（APE）交付路线
 
-2026-12-04 · r4。架构与职责见 [Design 70](../70-auto-plugin-engine.md)。本页维护阶段顺序、进入条件及立项状态。[PLAN-1183](../../plans/archive/1183-ape-autoedit-syntax.md)、Wave I 五份计划（PLAN-1197 ～ PLAN-1201）及 Wave II ～ Wave V（PLAN-1207 ～ PLAN-1214、PLAN-1227）均已通过验收并合入归档；r4 新增 Wave VI 候选路线（底座增量拼图与 AutoEdit / AutoScape 生态入口）。
+2026-12-22 · r5。架构与职责见 [Design 70](../70-auto-plugin-engine.md)。本页维护阶段顺序、进入条件及立项状态。[PLAN-1183](../../plans/archive/1183-ape-autoedit-syntax.md)、Wave I 五份计划（PLAN-1197 ～ PLAN-1201）、Wave II ～ Wave VI（PLAN-1207 ～ PLAN-1214、PLAN-1227、PLAN-1239、PLAN-1241、PLAN-1244、PLAN-1295、PLAN-1296）及 [PLAN-1333](../../plans/archive/1333-ape-harness-tool-point.md)（`harness.tool/v1`）均已通过验收并合入归档；r5 新增 **Wave VII（ParserGen 增量 CST、进程内 Tier A 轻量符号引擎与主流语言包矩阵）**，对应 `auto-parser` Phase 9。
 
 ## 首期：在一个真实扩展点完成闭环
 
@@ -47,7 +47,18 @@ Wave I–V 已完成 APE 核心引擎与双端闭环。下一阶段围绕 **Auto
 | **底座 B · 受控任务执行原语** | `process.task`（白名单、SHA-256、流式 stdio、强杀回收） | `auto-lang`, `auto-ui`, `auto-edit`, `auto-man` | **已交付**（[PLAN-1244](../../plans/archive/1244-ape-process-task.md)，`auto-lang@e46a6bde1c`、`auto-ui@5455dc4f`）：`process.task/v1`（`autoedit_default` + `automan_default`）、无 shell `Stdio::piped()` 双流增量分片与排空防死锁、超时/取消/撤权强杀回收、内置 `auto`/`rustc`/`gcc` `problem_matcher`、`9947..=9950` 原生桥接与 `DevTemplate::ProcessTask` 模板。 |
 | **底座 C · 视口增量高亮、折叠与装饰** | `editor.syntax/v2`、`editor.folding/v1`、`editor.decoration/v1` | `auto-lang`, `auto-ui`, `auto-edit` | **已交付**（[PLAN-1295](../../plans/archive/1295-ape-editor-viewport-fold-decor.md)，`auto-lang@fcab704088`、`auto-ui@76f86e25`）：`editor_view.rs` 视口增量高亮（跨切片 `carry_state`）、三策略代码折叠与四类只读装饰（`DecorationDraw`），`9951..=9953` 原生桥接与 `DevTemplate::{SyntaxV2, Folding, Decoration}`。 |
 | **底座 D · LSP 深度桥接与保存钩子** | `documentSymbol` / `definition` / `references` / `formatting` + `on_did_save` / `on_did_change` | `auto-lang`, `auto-ui`, `auto-edit` | **已交付**（[PLAN-1296](../../plans/archive/1296-ape-lsp-bridge-and-doc-hooks.md)，`auto-lang@cf03604250`、`auto-ui@d594edba5d`）：`LspSessionManager` + UTF-16/UTF-8 坐标、`documentSymbol`/`definition`/`references`/`formatting`、`DocumentEventDispatcher`（`on_did_{open,change,save,close}` 防重入与防抖）、双轨 Outline 回退与 `9954..=9957` 原生桥接。Wave VI 四项上游底座（A/B/C/D）已全部收口。 |
-| **标杆应用方向** | ① `auto-lang-dev.apepkg` 自举开发包（`pac.at` 激活、`auto check/run`、Problems 跳行）；② `parsergen`（Auto HIR + Schema）语言包体系；③ Beyond Compare 级结构化/规则 Diff 插件族；④ 轻量 Git/SCM、大文件日志数据、AutoDown 预览、AI Patch 审阅 | `auto-edit`, `auto-lang`, `auto-man` | 详设见 [AutoEdit 003](../../../../auto-edit/docs/designs/003-ape-lightweight-ide-extensions.md)；具体实施计划按选定切入点在对应仓立项。 |
+| **Wave VI 后增补 · 宿主工具点** | `harness.tool/v1`（`str → str` ABC 工具贡献，准入不透明、执行与预算归宿主） | `auto-lang`, `auto-musk` | **已交付**（[PLAN-1333](../../plans/archive/1333-ape-harness-tool-point.md)，`auto-lang@c1444c0af6`）：导出 `HARNESS_TOOL_POINT`，放行 `pkg.rs`/`store.rs` 声明与候选准入，完成 `auto-musk` PLAN-111 公开路径探针四阶段验证。 |
+| **标杆应用方向** | ① `auto-lang-dev.apepkg` 自举开发包（`pac.at` 激活、`auto check/run`、Problems 跳行）；② `parsergen`（Auto HIR + Schema）语言包体系；③ Beyond Compare 级结构化/规则 Diff 插件族；④ 轻量 Git/SCM、大文件日志数据、AutoDown 预览、AI Patch 审阅 | `auto-edit`, `auto-lang`, `auto-man` | 详设见 [AutoEdit 003](../../../../auto-edit/docs/designs/003-ape-lightweight-ide-extensions.md)；其中 `parsergen` 编辑器直连与主流语言包已收敛为下方 **Wave VII**。 |
+
+## 第四阶段（Wave VII）：ParserGen 增量 CST 底座、进程内 Tier A 轻量符号引擎与主流语言包矩阵
+
+为避免外部重型 LSP（`rust-analyzer`/`clangd`/`pyright`）破坏原生编辑器的轻量 CPU/内存特性，Wave VII 按 [Design 70 §13](../70-auto-plugin-engine.md#13-wave-vii-parsergen-增量-csttier-a-轻量符号引擎与三层语言智能架构ape--autoedit--可选-lsp) 与 [auto-parser Design 07](../../../../auto-parser/docs/design/07-ape-editor-cst-and-lightweight-language-intelligence.md)（[auto-parser 路线图](../../../../auto-parser/docs/design/roadmap.md)）严格按 **VII-A → VII-B → VII-C（先底座、后语言包）** 顺序推进：
+
+| 波次 | 方向与契约 | 状态与前置依赖 | 目标仓 | 首批交付与退出条件 |
+|---|---|---|---|---|
+| **Wave VII-A**（`auto-parser` Phase 9A） | 编辑器直连 `.apg` 增量 CST（`editor.parser/v1`） | 规划中（待 Spark `new-plan.sh` 立项）；依赖 Wave VI 底座 C 与 `auto-parser` `APG2` | `auto-parser`, `auto-lang` (`auto-ape`), `auto-ui`, `auto-edit` | 新增 `editor.parser/v1` 贡献点（`parser_manifest.json` + `grammar.apg`，零宿主权限，保留旧 JSON 兼容投影）；`auto-ui-runtime` CodeEditor 挂载每缓冲区增量 `ParserSession`，实现真 CST 视口高亮、混合注入、语法折叠、嵌套树状大纲与 `ERROR`/`MISSING` 诊断；大文件阈值、热更新与撤权回收全过。 |
+| **Wave VII-B**（`auto-parser` Phase 9B） | 进程内 Tier A 轻量符号与导航引擎（LSP 降为可选重轨） | 规划中；依赖 **Wave VII-A** | `auto-parser`, `auto-lang` (`auto-ape`), `auto-ui`, `auto-edit` | 在 Layer A 泛化纯 CST `symbols.at`（`SYM1`）与声明骨架抽取（零 `ace-core` HIR 依赖），构建有界进程内 `WorkspaceSymbolIndex`；接入 `code_editor_ape_lsp_symbols`（`source: "tier_a" \| "apg_cst"`）与 `navigate`（`definition`/`references`）作为默认第一轨，外部 `language.lsp/v1` 退居显式按需启用且支持无感降级。 |
+| **Wave VII-C**（`auto-parser` Phase 9C） | 主流编程语言 `.apepkg` 语言包矩阵 | 规划中；依赖 **Wave VII-B** | `auto-parser`, `auto-edit` | 基于 `grammar-schema/2` + `highlights/folds/outline/symbols.at` 交付 **P0**（Python 3、C99/C11、Shell/Bash）与 **P1**（JS/TS、Lua、Go、Rust 轻量符号版）生产级 `.apepkg`；`pack-all`/`verify-dist` 全绿，AutoEdit 实窗对比外部 LSP 验证 MB 级内存、冷启/增量延迟与卸载归零。 |
 
 ### 下游宿主生态指针
 
