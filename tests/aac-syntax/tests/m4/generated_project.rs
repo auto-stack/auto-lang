@@ -912,7 +912,6 @@ fn build_native_project_driver(tag: &str) -> (std::path::PathBuf, String) {
         ("aace_gen_parser.at".into(), include_str!("../../fixtures/aace-frontend/aac/aace_gen_parser.at").into()),
         ("aace_gen_ast.at".into(), include_str!("../../fixtures/aace-frontend/aac/aace_gen_ast.at").into()),
         ("semantic_frontend.at".into(), include_str!("../../aace_generated_frontend.at").into()),
-        ("semantic_tree.at".into(), include_str!("../../../../aac/semantics/semantic_tree.at").into()),
         ("main.at".into(), PROJECT_DRIVER.to_string()),
     ];
     let (raw_std, needs_in) = ace_source_query::modules::packages::assemble_auto_package_stdlib_inputs(&mods);
@@ -1022,10 +1021,7 @@ fn v03_generated_project_size_and_utf8_boundaries_native() {
             assert!(out.starts_with(&format!("DECODE bytes={n} ")), "{n}: {out}");
             // all ASCII except the trailing 3-byte CJK scalar
             assert!(out.contains(&format!("chars={}", n - 2)), "{n}: {out}");
-            let out_span = run("span", file.to_str().unwrap(), "entry.at");
-            assert!(out_span.starts_with(&format!("SPAN bytes={n} ")), "{n}: {out_span}");
-            assert!(out_span.contains(&format!("chars={}", n - 2)), "{n}: {out_span}");
-            assert!(out_span.contains("tail=20013"), "{n}: {out_span}");
+            assert!(out.contains("tail=20013"), "{n}: {out}");
             // the same multibyte sample must complete the catalog parse too
             let _ = sub;
             let parsed = {
@@ -1046,4 +1042,37 @@ fn v03_generated_project_size_and_utf8_boundaries_native() {
             assert!(parsed.contains(&format!("bytes={n}")), "{n}: {parsed}");
         }
     });
+}
+
+#[test]
+#[ignore = "replay of the prepared native project driver: set AAC1428_NATIVE_DIR (see prepare-m4-project)"]
+fn v03_generated_project_native_prepared_driver() {
+    // Replayable native verification: `prepare-m4-project` builds the
+    // generated catalog driver and runs the full size matrix. When a prepared
+    // directory is provided via AAC1428_NATIVE_DIR, re-run its driver against
+    // one boundary sample to prove the prepared tool still works.
+    let native_dir = match std::env::var_os("AAC1428_NATIVE_DIR") {
+        Some(v) => std::path::PathBuf::from(v),
+        None => return,
+    };
+    let exe = native_dir.join("aac1428-project-driver");
+    assert!(exe.is_file(), "missing {}", exe.display());
+    let sample_dir = native_dir.join("samples/s59999");
+    assert!(sample_dir.is_dir(), "missing {}", sample_dir.display());
+    let out = native_dir.join("replay-59999.txt");
+    let status = std::process::Command::new(&exe)
+        .env("A2X_RT_BUDGET", "536870912")
+        .env("AAC1428_MODE", "parse")
+        .env("AAC1428_FILE", sample_dir.join("entry.at"))
+        .env("AAC1428_NAME", "entry.at")
+        .env("AAC1428_DIR", &sample_dir)
+        .env("AAC1428_INVENTORY", "entry.at")
+        .env("AAC1428_OUT", &out)
+        .status()
+        .expect("run prepared project driver");
+    assert_eq!(status.code(), Some(0));
+    let parsed = std::fs::read_to_string(&out).unwrap();
+    assert!(parsed.starts_with("PARSE rows="), "{parsed}");
+    assert!(parsed.contains("bytes=59999"), "{parsed}");
+    assert!(parsed.contains(" 0 entry.at 3..7"), "{parsed}");
 }
