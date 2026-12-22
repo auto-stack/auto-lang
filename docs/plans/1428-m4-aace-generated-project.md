@@ -118,6 +118,8 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 
 2026-12-22 · stage: work · PLAN-1428 r2 (update 8) · HEAD `664519bc5` · 最新 10 组冻结并集 `r34-union10`（debug/test，Gen1 重制备 `r33-gen1` 绑定 `source_catalog.at` 最新守卫）：`gate_passed=true`、`source_state == prepared_source_state`、driver `125.127s`；10/10 组 PASS 511 执行：`ace-aac 28`、`ace-aac-frontend 69（2 原 ignore 排除）`、`ace-aac-incremental 24`、`ace-semantics 307`、`ace-lowering 12`、`ace-spark-av 4`、`ace-spark-a2r 19`、`ace-aac-host 15`、`ace-aac-bridge 11`、`ace-aac-gen1 22（13 原条件排除）`；新用例单测最高 `8.564s`（`v01_..._binding_failure_and_repair`，含 live valid→bad→repaired 复读），其余 `8.321/8.227/6.913/6.687/4.690/2.696s`，均 `<=10s`。`catalog_locate` 增加行界守卫（越界 `LOCATE_ERR`），绑定驱动测试覆盖。
 
+2026-12-22 · stage: work · PLAN-1428 r2 (update 9) · HEAD `0682c5b8e` · `r35-native`（V-03 实跑峰值，`/usr/bin/time -f %M`，native ARM64）：59999 B `3200 KB`（0.012s）、60000 B `3200 KB`（0.020s）、60001 B `3192 KB`（0.012s）、204800 B `4960 KB`（0.033s）、524288 B `8960 KB`（0.080s）；其余样本（524289 RESOURCE、页边坏 UTF-8、32768/65536 EOF decode+span+parse、小样本/跨页 `f"..."` 捕获）与 `r32-native` 一致。畸形/超限样本不发布产物。
+
 ## 10. 待澄清事项
 
 若生成器只提供空捕获，Parser-021 负责人按既有 V-03 提供修复和回归。本案继续双文件工作，待新版实际从原文产生捕获再验插值。
