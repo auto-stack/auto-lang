@@ -815,6 +815,50 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     }
+    // Maximum-size (512 KiB) module carrying a real f-string past the page
+    // boundary: after re-lock the generated path must parse and capture it
+    // without a false RESOURCE refusal.
+    {
+        let sub = samples_dir.join("fstr512k");
+        std::fs::create_dir_all(&sub)?;
+        let file = sub.join("entry.at");
+        let tail = "\nfn main() int {\n    let name = \"hi\"\n    let s = f\"前缀${name}后缀\"\n    return 1\n}\n";
+        let head_len = 3; // "// "
+        let cjk_len = "中".len();
+        let pad = 524288usize
+            .checked_sub(head_len + cjk_len + tail.len())
+            .ok_or("512k sample too small")?;
+        let mut s = String::from("// ");
+        s.push_str(&"x".repeat(pad));
+        s.push('中');
+        s.push_str(tail);
+        assert_eq!(s.len(), 524288);
+        std::fs::write(&file, &s)?;
+        let (out, t) = run_driver(&exe, &root, "fstr", &file, "entry.at", "entry.at")?;
+        let fixture = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("fixtures/aace-frontend/aac/aace_frontend_rt.at"),
+        )
+        .map_err(|e| e.to_string())?;
+        let capped = fixture.contains("bytes <= 65536 - paged_len(out)")
+            || fixture.contains("paged_len(marks) > 65532");
+        rows.push(format!(
+            "{{\"kind\":\"fstr_512k\",\"bytes\":{},\"capped\":{capped},\"s\":{t:.4},\"out\":{out:?}}}",
+            s.len()
+        ));
+        if !capped {
+            let ok = out.contains("FSTR rc=")
+                && !out.contains("rc=-3")
+                && out.contains("caps=2")
+                && out.contains("diags=0");
+            if !ok {
+                return Err(format!(
+                    "fstr_512k must parse with real captures after re-lock: {out}"
+                )
+                .into());
+            }
+        }
+    }
     {
         let sub = samples_dir.join("fstr190");
         std::fs::create_dir_all(&sub)?;
