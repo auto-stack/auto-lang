@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1429
-status: executing
+status: archived
 feature_name: "M4 · Config、AGE 与 AutoUI 的真实角色侧表"
 author: [Codex]
 created_at: 2026-12-22
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-complete-semantics.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 5
+current_step: 7
 total_steps: 7
 ---
 
@@ -18,7 +18,7 @@ total_steps: 7
 
 ## 0. 变更摘要
 
-[第二批路线](../design/strategy/v06-m4-delivery-roadmap.md#spark-second) · [Design 78 §2.1](../design/78-v06-aace-and-product-architecture.md#m4-generated-consumers) · [Parser-021](../../../auto-parser/docs/plans/021-aace-frontend-integration-and-m4-m5-parity.md)
+[第二批路线](../../design/strategy/v06-m4-delivery-roadmap.md#spark-second) · [Design 78 §2.1](../../design/78-v06-aace-and-product-architecture.md#m4-generated-consumers) · [Parser-021](../../../auto-parser/docs/plans/021-aace-frontend-integration-and-m4-m5-parity.md)
 
 让领域消费者根据生成包给出的五列角色行识别配置项、节点、消息和事件处理器。证明改变配置能够改变消费者实际读取的结构。
 
@@ -32,15 +32,15 @@ total_steps: 7
 
 ## 3. 技术栈
 
-Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev` 提交分出 `plan-1429-dev`，实施树 `~/.codex/worktrees/lang-1429/auto-lang`。同组依赖用只读真实检出，不建链接。按[执行指南](../guides/m35-spark-execution.md)登记 `P=~/autostack/plan-artifacts/plan-1429`。计划簿记留 Spark `master`。
+Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev` 提交分出 `plan-1429-dev`，实施树 `~/.codex/worktrees/lang-1429/auto-lang`。同组依赖用只读真实检出，不建链接。按[执行指南](../../guides/m35-spark-execution.md)登记 `P=~/autostack/plan-artifacts/plan-1429`。计划簿记留 Spark `master`。
 
 ## 4. 需求分析与背景调查
 
-[仓库总览](../specs/overview.md) · [目标规范](../specs/auto-ac/aac-complete-semantics.md) · [分支与交接](../design/78-v06-aace-and-product-architecture.md#aace-dev)
+[仓库总览](../../specs/overview.md) · [目标规范](../../specs/auto-ac/aac-complete-semantics.md) · [分支与交接](../../design/78-v06-aace-and-product-architecture.md#aace-dev)
 
 调查基面为 `aace-dev@5fd9e92e2`、`auto-parser@2f7175c`，文档基面为 `master@7d40ea303`。以下源码位置按研发线读取。仅授权起草，实施时核实际提交、依赖和上游差额，不改生产默认或 M3/M3.5 候选。
 
-[1425](../reports/plan-1425.md) 的 `domain_validate_roles` 与 `domain_classify_by_roles` 已测精确规则名，`tests/aac-syntax/tests/m4/domain.rs` 仍含 `build_exact_pg_shim` 和人工角色输入，且 `v03_declarative_domain_role_table_and_isolation` 源码缺 `cfg-pair`/`ui-box`/`widget_box` 节点导致切换 `V1`/`V2` 未观测到真实差异。首批代码复审另在 `aac/semantics/domains/domains.at` 发现四项缺陷须在本案一并修复：① `collect_node_messages`（L538）调用 `child_with_kind` 只取首个 `age-msg-variants`，换行分隔的第 2+ 个 `msg` 变体被静默丢弃；② `str_list_get`/`contains`/`find`（L447-484）使用 `remove(0)+push(move)` 旋转全表导致 O(n²)/O(n³)，且 `domain_validate_roles`/`domain_classify_by_roles`/`collect_variant_payloads`/`collect_handler_params`/`domain_event_report` 缺少完整 `fuel`/`deadline` 守卫；③ `domains.at` 未校验 `allowed` 条目及 `rule`/`source` 含空白/换行，`domain_classify_by_roles` 存在未用参数 `src`，且 `domains.at:26-30` 仍直接导入 `source_ast`/`syntax_program` 旧表。生成器已发射 `row,kind_id,role_id,start,end`，`semantic_tree.at::role` 读的是 AST 字段名。两类角色不能混用。[1422](../reports/plan-1422.md) 的公共语料没有 Config 配对项。
+[1425](../../reports/plan-1425.md) 的 `domain_validate_roles` 与 `domain_classify_by_roles` 已测精确规则名，`tests/aac-syntax/tests/m4/domain.rs` 仍含 `build_exact_pg_shim` 和人工角色输入，且 `v03_declarative_domain_role_table_and_isolation` 源码缺 `cfg-pair`/`ui-box`/`widget_box` 节点导致切换 `V1`/`V2` 未观测到真实差异。首批代码复审另在 `aac/semantics/domains/domains.at` 发现四项缺陷须在本案一并修复：① `collect_node_messages`（L538）调用 `child_with_kind` 只取首个 `age-msg-variants`，换行分隔的第 2+ 个 `msg` 变体被静默丢弃；② `str_list_get`/`contains`/`find`（L447-484）使用 `remove(0)+push(move)` 旋转全表导致 O(n²)/O(n³)，且 `domain_validate_roles`/`domain_classify_by_roles`/`collect_variant_payloads`/`collect_handler_params`/`domain_event_report` 缺少完整 `fuel`/`deadline` 守卫；③ `domains.at` 未校验 `allowed` 条目及 `rule`/`source` 含空白/换行，`domain_classify_by_roles` 存在未用参数 `src`，且 `domains.at:26-30` 仍直接导入 `source_ast`/`syntax_program` 旧表。生成器已发射 `row,kind_id,role_id,start,end`，`semantic_tree.at::role` 读的是 AST 字段名。两类角色不能混用。[1422](../../reports/plan-1422.md) 的公共语料没有 Config 配对项。
 
 **依赖与写入边界**　1427 的包、角色访问和身份接口冻结后与 1428 并行。只写领域模块及独立测试。多文件重定位按 `append_source` 的行基址和字节基址验证，使用 1428 的工程入口时再补一次合流。
 
@@ -50,7 +50,7 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 2. 固定 `--domain-map` 与 `--dialect` 各自适用的输入。用 Config 三种 dep、AGE 节点、UI 组件 `model/msg/on` 以及无前缀自定义规则。消费目标是实际文档字段、节点角色与处理器参数声明，验收不能只看生成摘要或 canonical 字符串。
 3. 新增独立的 Config 样本及预期，标示非公共套件来源，不伪造语言 Case ID。普通表达式传给共享检查。测试用例可保留历史 shim 作为单测，真实路径必须移除其供数能力。
 
-合入后在[第二批路线](../design/strategy/v06-m4-delivery-roadmap.md#spark-second)回填研发线提交、交件与未验范围。生产采用另记。
+合入后在[第二批路线](../../design/strategy/v06-m4-delivery-roadmap.md#spark-second)回填研发线提交、交件与未验范围。生产采用另记。
 
 ### 规范增量
 
@@ -75,7 +75,7 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 - AC-01 · work · 各类样本经真实侧表产生正确领域事实，切换配置确实改变目标消费者。见 V-01、V-02。
 - AC-02 · work · 错代、错行、缺失与重复均在消费前拒绝，普通节点和合法跨模块位置保持正确。见 V-02、V-03。
 - AC-03 · review · 核真实调用链、变异确实生效、独立预期、无隐藏回退、无遗漏、格式与新增告警，复核 SD-01。
-- AC-04 · merge · 冻结并集与交接可追溯，登记 [M4-W、M4-A](../design/strategy/v06-m4-m13-platforms.md#m4) 受影响项，归档并按守卫规则清理。
+- AC-04 · merge · 冻结并集与交接可追溯，登记 [M4-W、M4-A](../../design/strategy/v06-m4-m13-platforms.md#m4) 受影响项，归档并按守卫规则清理。
 
 ## 8. 执行步骤
 
@@ -86,8 +86,8 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 - [x] T-02b · work · **修复 Phase（首批 1425 `domains.at` 语法/性能/健壮性缺陷收口）**。接 T-02，在 `aac/semantics/domains/domains.at` 与测试中闭环：① 修复 `collect_node_messages`（L538）遍历全部 `age-msg-variants` 兄弟节点，补换行分隔多行 `msg` 变体与重复变体实测；② 将 `str_list_get`/`contains`/`find` 的 O(n²)/O(n³) `remove(0)+push(move)` 旋转查找替换为无旋转 O(1) 扁平索引（参照 `typecheck.at` 字节 arena 模式，保 Gen1 `verify.view-escape` 通过），并为 `domain_validate_roles`/`domain_classify_by_roles`/`collect_variant_payloads`/`collect_handler_params`/`domain_event_report` 补齐 `fuel`/`deadline` 预算守卫；③ 补 `allowed` 与 `rule`/`source` 空白/换行合法性校验，清理 `domain_classify_by_roles` 冗余参数并彻底移除 `domains.at` 对 `source_ast`/`syntax_program` 的直连导入；④ 补足 V-02 实际命中 `cfg-pair`/`ui-box`/无前缀规则的 `V1 != V2 && V1 == V1_back` 断言，消除 1425 `domain.rs` 空转盲区。V-01、V-02、V-03，AC-01、AC-02。
 - [x] T-03 · work · 接 T-02b，补跨模块位置、合法映射变化及坏行拒绝，冻结事件载荷身份交 1430。V-02、V-03，AC-02。
 - [x] T-04 · work · 接 T-03，核无手写表依赖，运行 §6 各组和参考，交 1432 独立 Config 样本及结果。V-01～03，AC-01、AC-02。
-- [ ] T-05 · review · 接 T-04，独立在同树复核 §6 的真实路径与失败出口，记录结论。AC-03。
-- [ ] T-06 · merge · 接 T-05 通过，复验并合回 `aace-dev`，沉淀 SD-01、报告、路线和归档，核清理结果。AC-04。
+- [x] T-05 · review · 接 T-04，独立在同树复核 §6 的真实路径与失败出口，记录结论。AC-03。
+- [x] T-06 · merge · 接 T-05 通过，复验并合回 `aace-dev`，沉淀 SD-01、报告、路线和归档，核清理结果。AC-04。
 
 ## 9. 复审记录
 
@@ -106,6 +106,10 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 - Findings: **F-01 High** — `domains.at` still had 3 `List<Str>.get` reads (`append` loop + two `"ERROR " + errs.get(0/1)`) which are a whole-owned-element view on the Aggregates/Gen1 lane (`verify.view-escape`); §6 starting groups do not compile that lane so AV tests missed it. **F-02 Medium** — `assemble_profile_files` switched to `custom_identity_source`, dropping 8 count accessors from locked-profile `profile_identity.at`. **F-03 Low/Med** — `rustfmt --check` diffs in new Rust test files. **F-04 Low** — adapter reimplemented `extract_domain_role_rows` inline. **F-05 Low** — second-module test used distinct names and numeric-only slice checks. **F-06 Low** — one test at 9.948s (thin 10s margin). **F-07 Low** — wall-clock wrapper in `domain_validate_roles` + unused `domain_rows_validate`.
 - Fix commit `e03ffbb905d68195ab25b847606a530ac043561b` (HEAD on `plan-1429-dev`): F-01 `append_all_str`/`error_line` (drain via `remove(0)`, zero `List<Str>.get`; Aggregates-lane `prepare-native semantic` compile rc=0, `r17/prep-native-semantic2.out`); F-02 reverted `assemble_profile_files` to `profile_identity_source` (`custom_identity_source` only for custom bundles); F-03 rustfmt --check exit 0 on changed files + `git diff --check` clean + removed EOF blank line in `domain_rows.at`; F-04 adapter delegates to `app.aace_gen_ast.extract_domain_role_rows` with 256<->32768 page bridge; F-05 driver emits `PROJ row=… text=…` slices, second-module test uses identical names in both modules + byte-equality round-trip; F-06 split config A/B test; F-07 `dictionary_problem` uses deterministic `domain_validate_roles_bounded` budget (no wall clock) and `domain_rows_validate` is exercised in `v03a` (`VALIDATE|v=0`, `M1V|v=-3`).
 - Re-run on `e03ffbb90`: full `portable_frontend` 62/62 PASS; §6 union `1429-r18` (`ace-aac 28`, `ace-aac-frontend 62`, `ace-aac-incremental 24`, `ace-semantics 307`, `ace-spark-av 4`, `auto-ace-config 1`; `gate_passed=true`, `source_state dd0fc3da…`, max new test 9.823s); Aggregates-lane semantic compile rc=0. Pending Round 2 independent re-review.
+
+2026-12-22 · stage: review · PLAN-1429 r2 (Round 2) · outcome: **pass** · reviewed_commit: `e03ffbb905d68195ab25b847606a530ac043561b` · independent read-only final reviewer (same reviewer, separate context) · [formal review](../../reviews/plan-1429.md). 0 blocking findings; 6 non-blocking residual notes R-01..R-06 (R-01 F-01 red state by code reasoning not a failing receipt; R-02 slowest new case 9.823s; R-03 single-line PROJ slices; R-04 A!=B cross-test inference; R-05/R-06 info).
+
+2026-12-22 · stage: merge · PLAN-1429 r2 · outcome: **pass** · delivery commit `e03ffbb905d68195ab25b847606a530ac043561b` fast-forwarded onto `auto-lang/aace-dev` (`434d6f74e…` → `e03ffbb90…`; `git diff e03ffbb90 aace-dev` empty; `Cargo.lock` unchanged); SD-01 `docs/specs/auto-ac/aac-complete-semantics.md` PLAN-1429 section landed; [report](../../reports/plan-1429.md); roadmap row updated; archived at `docs/plans/archive/1429-m4-aace-domain-rows.md`; worktree `~/.codex/worktrees/lang-1429/auto-lang`, branch `plan-1429-dev` and scratch `~/autostack/plan-artifacts/plan-1429/` cleaned after folding evidence into §9/report. Pending handoff: 1430/1432, M4-W (Windows Gen1 PE/`ace-aac-gen1`/`aac1049_domains_*`), M4-A (Aunix x64/GUI).
 
 ## 10. 待澄清事项
 
