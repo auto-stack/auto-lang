@@ -85,6 +85,19 @@ const UI_COMPONENT_DOMAIN: &str = "a4164a6750d6a31e4230468f76d73d90ceb1b9f29d195
 const UI_COMPONENT_SOURCE: &str =
     "2ca0d9c4536179e42e2cb65c76d7ffb7dbf219093f5805366bb827bfff294372";
 
+const MINI_AGE_LOCK: &[(&str, usize, &str)] = &[
+    ("aace_frontend_rt.at", 37659, "93ad389efb4218378c05e8c8499d95212d16ca31f3ef2be6c55d8412edd361fe"),
+    ("aace_gen_kinds.at", 21179, "dd82199c10bf10af76cee2e6e51e7f48626c219c2f2ddae7e4c3f9f1bf175d7f"),
+    ("aace_gen_lexer.at", 50134, "8ef50b3af637a0fdbd6eb72b6eaadc1d7f351d2ffa0cc89d8d52bd96d7f61ff5"),
+    ("aace_gen_parser.at", 80926, "403e5168a4b2ebc2a6ef501933292651accad9dc2905cf799f5eb0b0bcd6937f"),
+    ("aace_gen_ast.at", 33427, "67f2e43fcf1d5f608ecaac5dabf2b3dc8be46604d6e84b3f72bf40671e49a005"),
+];
+const MINI_AGE_GRAMMAR: &str = "mini-age";
+const MINI_AGE_GRAMMAR_ID: &str =
+    "b3833991fa80b5d29d5dacd8dd566d76a761de7c700f367ac592677f72448e97";
+const MINI_AGE_DOMAIN: &str = "d60e6b630aa7b4285aea16c158ff4495975665e81474f0e6141a33dd18f4a500";
+const MINI_AGE_SOURCE: &str = "5863ced6b3889e0431fef6927a60275167b03306072a7caa4f41e23659f6d9ed";
+
 const GENERATED_FILES: [&str; 5] = [
     "aace_frontend_rt.at",
     "aace_gen_kinds.at",
@@ -128,6 +141,13 @@ fn custom_bundle(label: &str) -> Vec<(String, String)> {
             UI_COMPONENT_DOMAIN,
             UI_COMPONENT_SOURCE,
             UI_COMPONENT_LOCK,
+        ),
+        "mini-age" => (
+            MINI_AGE_GRAMMAR,
+            MINI_AGE_GRAMMAR_ID,
+            MINI_AGE_DOMAIN,
+            MINI_AGE_SOURCE,
+            MINI_AGE_LOCK,
         ),
         other => panic!("unknown custom fixture {other}"),
     };
@@ -913,5 +933,35 @@ fn v03c_bad_alignment_rejected_and_valid_input_replays() {
         assert!(out.contains("M7|v=-1 decls=0 err=domain.rows.layout changed=1"), "{out}");
         assert!(out.contains("REPLAY|v=0 "), "original valid input must replay:\n{out}");
         assert!(out.contains("same=1"), "{out}");
+    });
+}
+
+// ---------------------------------------------------------------------------
+// V-02: `--dialect` generated bundle (mini-age dialect-schema/2) consumes
+// real node/model/field/on/view role rows through the same consumer
+// ---------------------------------------------------------------------------
+
+#[test]
+fn v02_dialect_generated_bundle_consumes_real_role_rows() {
+    run_on_big_stack(|| {
+        let closure = custom_bundle("mini-age");
+        let src = "node Counter {\n    model {\n        count: int = 10;\n    }\n    on inc(delta: int) -> int {\n        count = count + delta;\n        return count;\n    }\n    view total = count * 2;\n}\n";
+        let out = run_consumer(&closure, src, "", MINI_AGE_DOMAIN, "1429-v02-dialect");
+        println!("{out}");
+        assert!(out.contains("DR|rc=0 "), "dialect bundle consumer rejected valid source:\n{out}");
+        assert!(out.contains("DICT|field,model,node,on,view\n"), "{out}");
+        let decls = section(&out, "DR|", "DICT|");
+        assert!(decls.contains("DECL role=node kind=node-decl "), "{out}");
+        assert!(decls.contains("DECL role=model kind=model-block "), "{out}");
+        assert!(decls.contains("DECL role=field kind=model-field "), "{out}");
+        assert!(decls.contains("DECL role=on kind=handler-decl "), "{out}");
+        assert!(decls.contains("DECL role=view kind=view-decl "), "{out}");
+        // Names read back through the role side table.
+        assert!(decls.contains("ROLE-NAME role=node row="), "{out}");
+        // Ordinary function nodes never receive a dialect role.
+        assert!(!decls.contains("kind=fn-decl"), "ordinary fn-decl must not be classified:\n{out}");
+        // Ordinary role rows are still produced for real dialect rows.
+        let rrows = out.split("RROWS|").nth(1).unwrap_or("");
+        assert!(rrows.contains("R "), "{out}");
     });
 }
