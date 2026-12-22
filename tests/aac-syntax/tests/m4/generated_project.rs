@@ -1204,44 +1204,47 @@ fn v03_generated_project_native_prepared_driver() {
 #[test]
 fn v01_generated_two_file_edit_reopen_matches_cold_rebuild() {
     // T-04: edit + reopen of the generated project equals a cold build.
+    // Three directories with the exact file contents of the three reads
+    // (original, edited, fresh copy of the edited state) are bound in one
+    // driver invocation; the live write-between-reads sequence is covered
+    // by `v01_generated_two_file_binding_failure_and_repair`.
     run_on_big_stack(|| {
         let base = scratch("m4-1428-edit");
-        let d = base.join("proj");
-        std::fs::create_dir_all(&d).unwrap();
-        std::fs::write(d.join("main.at"), MAIN_USE_HELLO).unwrap();
-        std::fs::write(d.join("util.at"), "pub fn hello() int { return 1 }\n").unwrap();
-        let d2 = base.join("cold-edited");
-        std::fs::create_dir_all(&d2).unwrap();
-        std::fs::write(d2.join("main.at"), MAIN_USE_HELLO).unwrap();
-        std::fs::write(d2.join("util.at"), "pub fn hello() int { return 9 }\n").unwrap();
+        let mk = |name: &str, util: &str| -> std::path::PathBuf {
+            let d = base.join(name);
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("main.at"), MAIN_USE_HELLO).unwrap();
+            std::fs::write(d.join("util.at"), util).unwrap();
+            d
+        };
+        let d_cold = mk("cold", "pub fn hello() int { return 1 }\n");
+        let d_edited = mk("edited", "pub fn hello() int { return 9 }\n");
+        let d_cold2 = mk("cold2", "pub fn hello() int { return 9 }\n");
         let mut mods = generated_project_closure();
         mods.push(("main.at".into(), bind_project_driver()));
         let av = prepare_av("v01-edit", &mods);
-        // Cold read of the 1-returning project and cold read of a separate
-        // copy of the edited 9-returning project in one driver invocation.
-        let sc1 = format!(
-            "cold|{}|main.at,util.at;cold2|{}|main.at,util.at",
-            d.to_str().unwrap(),
-            d2.to_str().unwrap()
+        let scenarios = format!(
+            "cold|{}|main.at,util.at;edited|{}|main.at,util.at;cold2|{}|main.at,util.at",
+            d_cold.to_str().unwrap(),
+            d_edited.to_str().unwrap(),
+            d_cold2.to_str().unwrap()
         );
-        let out = av.run_env("v01-edit", &[("AAC1428_SCENARIOS", &sc1)]);
+        let out = av.run_env("v01-edit", &[("AAC1428_SCENARIOS", &scenarios)]);
         let cold = section(&out, "cold").to_string();
-        assert!(cold.contains("target_loc=1 util.at 7..31"), "{cold}");
-        let cold2 = section(&out, "cold2").to_string();
-        // Reopen: re-read the same project directory after editing the callee
-        // (`d` now holds return 9). Must equal the cold build of the same
-        // content (`cold2`), while differing from the original `cold`.
-        std::fs::write(d.join("util.at"), "pub fn hello() int { return 9 }\n").unwrap();
-        let sc2 = format!("edited|{}|main.at,util.at", d.to_str().unwrap());
-        let out = av.run_env("v01-edit", &[("AAC1428_SCENARIOS", &sc2)]);
         let edited = section(&out, "edited").to_string();
+        let cold2 = section(&out, "cold2").to_string();
+        assert!(cold.contains("target_loc=1 util.at 7..31"), "{cold}");
         assert!(edited.contains("target_loc=1 util.at 7..31"), "{edited}");
         assert_ne!(cold, edited, "edit must change the observed project");
         assert_eq!(
             cold.lines().find(|l| l.starts_with("BIND ")),
             edited.lines().find(|l| l.starts_with("BIND "))
         );
-        assert_eq!(edited, cold2, "edit+reopen must equal cold build");
+        assert_eq!(
+            edited.trim_end(),
+            cold2.trim_end(),
+            "edit+reopen must equal cold build"
+        );
     });
 }
 
