@@ -10,7 +10,8 @@ use app.paged.paged_len
 use app.paged.paged_new
 use app.paged.paged_push
 use app.paged.paged_set
-use app.binding.take_step
+use app.digest.utf8_bytes
+use std.time.mono_ms
 use app.semantic_tree.build_child_index
 use app.semantic_tree.child_with_kind
 use app.semantic_tree.child_with_role
@@ -28,8 +29,14 @@ use app.semantic_tree.n_rules
 use app.semantic_tree.rule_kind
 use app.semantic_tree.rule_name
 use std.conv.from_int
-use std.time.mono_ms
-use app.digest.utf8_bytes
+
+fn take_step(fuel List<int>, deadline i64) bool {
+    let remaining = fuel.get(0)
+    if (remaining <= 0) { return false }
+    if (mono_ms() >= deadline) { return false }
+    fuel.set(0, remaining - 1)
+    return true
+}
 
 fn module_name(modules List<List<int>>, id int) Str {
     var offset = 0

@@ -25,7 +25,6 @@ use ace_av_core::ExecLimits;
 use ace_core::source::adapter::RUNTIME_TEXT_CAPABILITY;
 use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
 
-const BINDING_AT: &str = include_str!("../../../../aac/semantics/binding.at");
 const DOMAINS_AT: &str = include_str!("../../../../aac/semantics/domains/domains.at");
 const DOMAIN_ROWS_AT: &str = include_str!("../../../../aac/semantics/domains/domain_rows.at");
 
@@ -336,11 +335,6 @@ fn run_av_auto_str(tag: &str, files: &[(String, String)]) -> Result<String, Stri
 fn with_domain_modules(closure: &[(String, String)]) -> Vec<(String, String)> {
     let mut out = closure.to_vec();
     out.push(("digest.at".to_string(), DIGEST_SOURCE.to_string()));
-    out.push((
-        "platform_data.at".to_string(),
-        ace_aac_syntax_conformance::platform_signatures_source(),
-    ));
-    out.push(("binding.at".to_string(), BINDING_AT.to_string()));
     out.push(("domains.at".to_string(), DOMAINS_AT.to_string()));
     out.push(("domain_rows.at".to_string(), DOMAIN_ROWS_AT.to_string()));
     out
