@@ -454,6 +454,8 @@ use app.paged.paged_len
 use app.paged.paged_get
 use app.source_catalog.catalog_project
 use app.source_catalog.catalog_locate
+use app.source_catalog.catalog_file_identity
+use app.source_catalog.byte_text_range
 use app.semantic_frontend.frontend_ast_stride as ast_stride
 use app.semantic_tree.build_child_index
 use app.binding.bind_source
@@ -503,7 +505,7 @@ fn run_one(dir Str, inv Str) Str {
     var import_text = paged_new()
     let cat = catalog_project("aac", "ws", dir, inv.clone(), src, ast, bases, roots, modules, files, imports, import_text)
     if (cat.len() > 0) { return "CATALOG_ERR " + cat }
-    var out = "PROJECT files=" + from_int(paged_len(files) / 6) + " rows=" + from_int(paged_len(ast) / ast_stride()) + " bytes=" + from_int(paged_len(src)) + "\n"
+    var out = "PROJECT files=" + from_int(paged_len(files) / 6) + " rows=" + from_int(paged_len(ast) / ast_stride()) + " bytes=" + from_int(paged_len(src)) + " imports=" + from_int(paged_len(imports) / 8) + " itext=" + from_int(paged_len(import_text)) + "\n"
     var pg = List<int>.new()
     var links = paged_new()
     if (!build_child_index(ast, links)) { return out + "ERR resource.ast" }
@@ -544,7 +546,19 @@ fn run_one(dir Str, inv Str) Str {
         sum = sum + paged_get(src, si) * (si % 7 + 1)
         si = si + 1
     }
-    out = out + "DECLS " + from_int(paged_len(decls)) + " USES " + from_int(paged_len(uses)) + " SRCSUM " + from_int(sum)
+    out = out + "DECLS " + from_int(paged_len(decls)) + " USES " + from_int(paged_len(uses)) + " SRCSUM " + from_int(sum) + "\n"
+    out = out + catalog_file_identity(files, inv.clone(), "ws")
+    // Import-edge text channel: owner/row/guard/target plus the path and
+    // target-module slices recovered from the shared text byte store.
+    if (paged_len(imports) >= 8) {
+        let p_off = paged_get(imports, 4)
+        let p_len = paged_get(imports, 5)
+        let t_off = paged_get(imports, 6)
+        let t_len = paged_get(imports, 7)
+        let path = byte_text_range(import_text, p_off, p_off + p_len)
+        let tgt = byte_text_range(import_text, t_off, t_off + t_len)
+        out = out + "IMPORT owner=" + from_int(paged_get(imports, 0)) + " guard=" + from_int(paged_get(imports, 2)) + " path=" + path + " target=" + tgt + " target_id=" + from_int(paged_get(imports, 3))
+    }
     return out
 }
 
@@ -701,6 +715,22 @@ fn v01_generated_two_file_catalog_binding_cold_and_nine() {
         let out = av.run_env("v01-cn", &[("AAC1428_SCENARIOS", &scenarios)]);
         let cold = section(&out, "cold");
         assert!(cold.starts_with("PROJECT files=2 "), "{cold}");
+        // Import edge preserved: one `use ws.util.hello` path row plus the
+        // raw path (13 B) and resolved target module (4 B) in the text store.
+        assert!(cold.contains(" imports=1 itext=17\n"), "{cold}");
+        assert!(
+            cold.contains("IMPORT owner=0 guard=-1 path=ws.util.hello target=util target_id=1"),
+            "{cold}"
+        );
+        // Module identity, project byte bases and AST row bases preserved.
+        assert!(
+            cold.contains("FILE 0 main.at public ws.main 0..51 0..36"),
+            "{cold}"
+        );
+        assert!(
+            cold.contains("FILE 1 util.at public ws.util 51..83 36..59"),
+            "{cold}"
+        );
         assert!(cold.contains("target_loc=1 util.at 7..31"), "{cold}");
         assert!(cold.contains("loc=0 main.at "), "{cold}");
         assert!(cold.contains("DECLS "), "{cold}");
