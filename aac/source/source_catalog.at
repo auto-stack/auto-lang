@@ -647,12 +647,25 @@ pub fn catalog_project(profile Str, package Str, directory Str, inventory Str, o
     return ""
 }
 
+// Inventory lookup by source id without whole-element `List<Str>` reads
+// (Gen1/Aggregates `verify.view-escape` safe): drain the split list in order.
+fn inventory_name(inventory Str, id int) Str {
+    var names = split(inventory, "\n")
+    var i = 0
+    var found = ""
+    for (names.len() > 0) {
+        let name = names.remove(0)
+        if (i == id) { found = name }
+        i = i + 1
+    }
+    return found
+}
+
 // File identity table for consumers (diagnostics, editors): one line per
 // module in source-id order naming the inventory file, provider and module,
 // plus the project-absolute byte and AST-row bounds held in `files`.
 pub fn catalog_file_identity(files List<List<int>>, inventory Str, package Str) Str {
     var out = ""
-    var names = split(inventory, "\n")
     var i = 0
     for (i * 6 + 5 < paged_len(files)) {
         let id = paged_get(files, i * 6)
@@ -662,7 +675,7 @@ pub fn catalog_file_identity(files List<List<int>>, inventory Str, package Str) 
         let row_base = paged_get(files, i * 6 + 4)
         let row_count = paged_get(files, i * 6 + 5)
         var name = ""
-        if (id >= 0 && id < names.len()) { name = names.get(id).clone() }
+        if (id >= 0) { name = inventory_name(inventory.clone(), id) }
         let module = module_name(name.clone(), kind)
         out = out + "FILE " + from_int(id) + " " + name + " " + provider_name(kind) + " " + package + "." + module + " "
         out = out + from_int(byte_base) + ".." + from_int(byte_base + byte_len) + " "
@@ -684,9 +697,7 @@ pub fn catalog_locate(files List<List<int>>, inventory Str, ast List<List<int>>,
         i = i + 1
     }
     if (byte_base < 0) { return "LOCATE_ERR" }
-    var names = split(inventory, "\n")
-    var name = ""
-    if (id < names.len()) { name = names.get(id).clone() }
+    let name = inventory_name(inventory, id)
     let start = paged_get(ast, row * ast_stride() + ast_start()) - byte_base
     let end = paged_get(ast, row * ast_stride() + ast_end()) - byte_base
     return from_int(id) + " " + name + " " + from_int(start) + ".." + from_int(end)
