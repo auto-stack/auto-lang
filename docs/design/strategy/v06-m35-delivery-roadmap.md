@@ -33,7 +33,7 @@ W1、W2、W3a、W3b 已归档，W4 按最新回执复算。实际候选与原始
 | W2 | [1400](../../plans/archive/1400-m35-windows-native-abi-acceptance.md) 已归档 | 47 通过、1 已批准不适用 | 交 1401 核 ABI 与回退 |
 | W3a | [UI-278](#w3a) 已归档 | 42 通过、2 已批准不适用、15 待验 | 保留 T-08 豁免和 DEBT-024/025。缺口交 1401 |
 | W3b | [OS-102](../../../../auto-os/docs/plans/archive/102-m35-aunix-wayland-acceptance.md) 已归档 | r14 共 70 通过、50 已批准不适用，已交 H4 | 核 V-09、现场与恢复证据 |
-| W4 | [1401](../../plans/1401-m35-windows-milestone-signoff.md) 执行中 2/8 | 以 OS-102 记载的增量 18 对账，274 键中 206 通过、53 已批准不适用、15 待验，无失败和受阻 | 处理 W3a 待验后交 [1420](../../plans/1420-m35-joint-milestone-signoff.md) |
+| W4 | [1401](../../plans/archive/1401-m35-windows-milestone-signoff.md) 已归档 8/8 | 274 键全部闭项，221 通过、53 已批准不适用、0 失败、0 待验、0 受阻；剩余项为债务 D-1401-01～04 | 结论已交 [1420](../../plans/1420-m35-joint-milestone-signoff.md) |
 
 **Windows 排序**　1401 与 M3 候选准备、Spark 补验并行。1420 接 W4 与 Spark 各案同版结果后独立签收，无须等待 1419。
 

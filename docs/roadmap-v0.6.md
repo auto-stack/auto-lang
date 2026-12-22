@@ -140,7 +140,7 @@ W1 的 [1352 语言矩阵](plans/archive/1352-m3-language-feature-matrix.md)、[
 | [M3.5 过渡验收](design/strategy/v06-m35-delivery-roadmap.md#w-route) | Windows 包含 W1、W2、W3a。Aunix x64 由 W3b 汇总非图形与现场。四案已归档，保留 W3a 的 15 个待验键 | 本期保留 W4 对账交 S5d，后续并入里程碑签收 |
 | S5 | 核 29 入口的范围、五款业务、工具、成本和回退。原表 89 行移交 M8 完成后 | S5d 接 W4、Linux/ARM64 与 Aunix/ARM64 证据联合签收 M3.5，向 M4～M13 交付适用范围 |
 
-M3.5 的 S 25、X 5、D 8、W 5、L 2 共 **45 个交付单元**。Win 继续 [1401](plans/1401-m35-windows-milestone-signoff.md) 和 [1420](plans/1420-m35-joint-milestone-signoff.md)。[S5b 的五份 Spark 补案](design/strategy/v06-m35-delivery-roadmap.md#s5b) 接已归档的 OS-105。OS-110 与 OS-111 准备并行，OS-110 交样例后 Explorer-018、Launcher-006、Config-019 并行，之后 OS-111 完成来宾实测，1420 联合签收。非首发 89 行保留到 [M8 完成后](design/strategy/v06-m3-m35-execution.md#after-m8)。原 1397 与 OS-100 双端证据、ROS2 板卡及自举认证边界不变。
+M3.5 的 S 25、X 5、D 8、W 5、L 2 共 **45 个交付单元**。Win 的 [1401](plans/archive/1401-m35-windows-milestone-signoff.md)（W4）已归档，余 [1420](plans/1420-m35-joint-milestone-signoff.md) 终签。[S5b 的五份 Spark 补案](design/strategy/v06-m35-delivery-roadmap.md#s5b) 接已归档的 OS-105。OS-110 与 OS-111 准备并行，OS-110 交样例后 Explorer-018、Launcher-006、Config-019 并行，之后 OS-111 完成来宾实测，1420 联合签收。非首发 89 行保留到 [M8 完成后](design/strategy/v06-m3-m35-execution.md#after-m8)。原 1397 与 OS-100 双端证据、ROS2 板卡及自举认证边界不变。
 
 **M4～M13 的开发与验收**　[按里程碑分派](design/strategy/v06-m4-m13-platforms.md#stage) · [跨仓草案核查](v06-plan-impact-2026-12-19.md)。Spark 原生为 ARM64。AMD64 即 x86-64，保留 Windows 和 Aunix 两组目标。通用开发优先放在 Spark，可交叉制备 Linux AMD64 候选。Windows 负责本机专属实现与回归，Aunix 实跑 Linux AMD64 候选并验收发行环境。M3 以原联合验收接收两端结论。
 

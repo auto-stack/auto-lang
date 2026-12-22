@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1418
-status: drafting
+status: executing
 feature_name: M3 J01 · Windows 与 Aunix x64 语言候选签收
 author: [Codex]
 created_at: 2026-12-20
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case, auto-av, auto-ac, auto-a2r, auto-abi, stdlib]
-current_step: 0
+current_step: 1
 total_steps: 8
 ---
 
@@ -117,7 +117,7 @@ if ($LASTEXITCODE) { throw '三端复验失败' }
 
 ## 8. 执行步骤
 
-- [ ] T-01 work · 获授权后，核 `docs/reports/plan-1375.md` 至 `plan-1378.md`、历史提交及 §5 债务，列可复用条件与缺件。V-01，AC-01。
+- [x] T-01 work · 获授权后，核 `docs/reports/plan-1375.md` 至 `plan-1378.md`、历史提交及 §5 债务，列可复用条件与缺件。V-01，AC-01。（2026-12-22：只读核对完成，D06 冻结源差额已列，见 §9；清单生成与变异检出归 T-02）
 - [ ] T-02 work · 接 T-01 和 D06 采用清单，用 `auto-case` 冻结两端键与依赖，交 J02、J03 确认共同版本。V-01，AC-01。
 - [ ] T-03 work · 接 T-02，核 `scripts/test-groups.toml` 和 Windows 三组实跑及平台反控。V-02，AC-02。同步核本案集中验收交接项。
 - [ ] T-04 work · 接 T-02，核标准库、P0/P1 和 A08 既有反例与真实消费者。V-03，AC-02。
@@ -144,8 +144,29 @@ if ($LASTEXITCODE) { throw '三端复验失败' }
 
 **2026-12-22 · [排期同步](../design/strategy/v06-m3-m35-execution.md)**　Windows 主办，接 OS-108 冻结版本后与 OS-109 并行，交 1419。OS-106、107 已归档，UI-261 的 Win 归档回执待责任仓同步。S5b 的五份补案不增加本案语言分母。 本次未执行，既有验收要求与进度不变。
 
+### 2026-12-22 · stage: work · PLAN-1418 r2 · T-01 · 历史输入、提交与债务核对（Windows 主检出，只读）
+
+**授权依据**　用户 2026-12-22 裁定「Spark 继续做新规划的五案，Win 这边继续推进，再同步后看收尾」，据此进入 T-01。T-01 只读核对，未建专树、未构建、未运行固定组；原始输出在 `D:/autostack/plan-artifacts/plan-1418/auto-lang/t01/`。
+
+- **历史提交**　`e0b7ef36d1`（1377）、`aec4456a87`（勘查基面）是当前 `HEAD` 的祖先。`9dc0f8c675`（1375/1376 语料候选）与 `12b0d32d61`（1378 B10）不是祖先，各带 8～9 个不在 `HEAD` 的非文档提交；`git cherry` 显示其中 6 个非合并提交在 `HEAD` 均有等价补丁（Plan 1372 的 AV 写回两项、1374 Windows `export_of`、1375 Gen1 `fmod` 归类、1377 提升工作区根、1372 格式）。它们触及的 21 个文件中 15 个与 `HEAD` 逐字节相同，其余 10 个（`ac_av.rs`、`ac_cte.rs`、`ac_gen1.rs`、`ac_mn.rs`、`foreign_exec.rs`、`foreign_source.rs`、`text-runtime/src/lib.rs`、`prepare_ace_linux.py` 等）是主线其后改动。**结论：旧候选的代码内容已包含在 `HEAD`，但旧证据的版本身份不能直接沿用。**
+- **D06 冻结输入**　`auto-os/docs/reports/plan-108-freeze.json`（`candidate: d06-r03`，auto-os `4bc8ea2`）钉十个源仓。逐仓对照当前 `HEAD`：
+
+| 源仓 | 冻结提交 | 当前状态 | 代码文件差异 |
+|---|---|---|---|
+| auto-lang | `6766cd8286` | **不在 master 上**：该提交在 2026-12-22 变基时变空被丢弃，对象仍在但无引用 | 0（46 个仅文档） |
+| auto-launcher | `1e379d9d3a` | **不在 main 上**：同日变基改写为 `447cab06df` | 0（2 个仅文档） |
+| auto-explorer | `dc4605ad80` | **不在 main 上**：Explorer「在终端打开」提交停在分支（`OS108-EXPLORER-HANDOFF-MERGE`） | 10 |
+| auto-os | `2170bb77e8` | 在分支上 | 2（`check_d06_candidate.py`、`apps/auto-explorer` gitlink） |
+| auto-ui、auto-web、auto-down、auto-get、auto-term、auto-man | `9263a5d1fb`、`41f490cdd0`、`48cd962fbd`、`0b49579e97`、`e9f63d0e7e`、`fab61ef855` | 在分支上，与 `HEAD` 完全一致 | 0 |
+| auto-os-config | `d5523a69ab` | 在分支上 | 0（2 个仅文档） |
+
+- **债务**　§5 所列 `D-1346-01`、`D-1361-01`、`D-1371-01`、`D-1375-01`、`D-1375-02` 在 `KNOWN-DEBT-AND-RISKS.md` 中均为 OPEN，T-04 逐条核是否影响本期承诺。
+- **可复用条件**　auto-ui、auto-web、auto-down、auto-get、auto-term、auto-man 六仓冻结提交与 `HEAD` 同一，同版结果可复用；auto-lang 与 auto-launcher 冻结提交的代码树与 `HEAD` 相同，可按「代码零差异 + 文档差额清单」登记等价后复用，但须在 T-02 把映射写进两端键表。
+- **缺件与风险**　① auto-lang `6766cd8286` 与 auto-launcher `1e379d9d3a` 在变基后无引用，可能被 git 清理。用户 2026-12-22 确认后，两仓各建附注标签 `keep/d06-r03-source` 指向该提交，冻结记录的源身份可继续解析；两标签目前只在 Win 本机。② auto-explorer `dc4605ad80` 并入主线后 D06 须重冻，届时语言分母预计不变，按差额补验。③ 四份历史报告（1375～1378）的数值本步按 §4 表转述，未从原始收据重算，留 T-02 生成两份清单后逐键对照。
+
+**V-01 结论**　候选可追溯到 D06 冻结记录，源身份差额已逐仓列明。清单生成与四种变异检出属 T-02，本步未执行。next: T-02。
+
 ## 10. 待澄清事项
 
-- 执行授权由用户确认。未确认前保持草案。
 - 发行仓和 auto-os 提供 D06 的采用提交、依赖锁、工具链、运行库、包摘要与目标系统代际后，才能冻结 T-02。候选有变化时由相应生产者补交变更范围。
 - 历史未声明、金样漂移或未解失败若涉及本期承诺，由语言及对应后端负责人明确修复或提交范围裁定。未获依据前保留缺口。
