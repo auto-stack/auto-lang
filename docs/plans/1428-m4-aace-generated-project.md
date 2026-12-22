@@ -114,6 +114,8 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 
 2026-12-22 · stage: work · PLAN-1428 r2 (update 6) · HEAD `812f51b1e` · `prepare-m4-generated` scalar 全链复放（`r30-m4gen`，`--features m4-generated-driver`）一致：`module_count=35`、`abc_bytes=280`、`abc_blake3=110ecfaf0ca54cd46e4360fd617650394b93d68624df3169e16ccae7e9666ebb`、`exec_result=14`、`bad=ERROR source.syntax 0 0..32`、`GENERATED_PIPELINE_EXEC_14_OK`。
 
+2026-12-22 · stage: work · PLAN-1428 r2 (update 7) · HEAD `f1ce9722f` · `r32-native`：原生驱动 `fstr` 模式输出捕获 `cap0=.. cap1=..`；33,091 B 样本把 `f"中文😀${name}尾"` 放在 33,000 B 填充之后（捕获 `33054..33064`、`33071..33074` 均在 32,768 B 页界之后）得 `FSTR rc=66 rows=66 caps=2 diags=0`，87 B 样本 `caps=2 diags=0 cap0=50..60 cap1=67..70`；`fstr_over_64k` 66040 B 仍 `rc=-3`（锁定包 65,536 上限，待 T-04b 重锁后按重锁感知断言自动要求 `caps=2`）。`generated_project` 忽略重放 `r32-native` 2/2 PASS（`1.0s`）。
+
 ## 10. 待澄清事项
 
 若生成器只提供空捕获，Parser-021 负责人按既有 V-03 提供修复和回归。本案继续双文件工作，待新版实际从原文产生捕获再验插值。
