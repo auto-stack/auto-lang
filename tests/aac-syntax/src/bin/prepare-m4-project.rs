@@ -413,7 +413,7 @@ fn run_full(root: &Path) -> Result<(), String> {
     }
     let snap = ace_av_core::program_snapshot::ProgramSnapshot::link(codes, "d_main", 1)
         .map_err(|e| format!("full link: {e}"))?;
-    let exec = |dir: &str, inv: &str| -> Result<String, String> {
+    let exec_env = |dir: &str, inv: &str, extra: &[(&str, &str)]| -> Result<String, String> {
         let limits = ace_av_core::ExecLimits {
             max_steps: 4_000_000_000,
             wall: std::time::Duration::from_secs(120),
@@ -444,6 +444,11 @@ fn run_full(root: &Path) -> Result<(), String> {
         backend
             .env_overrides
             .insert(b"AAC1428_INVENTORY".to_vec(), Some(inv.as_bytes().to_vec()));
+        for (key, value) in extra {
+            backend
+                .env_overrides
+                .insert(key.as_bytes().to_vec(), Some(value.as_bytes().to_vec()));
+        }
         let (out, _trace, _) = ace_av_core::av::execute_program_platform(
             &snap,
             &limits,
@@ -482,6 +487,7 @@ fn run_full(root: &Path) -> Result<(), String> {
             other => panic!("unexpected abc outcome: {other:?}"),
         }
     };
+    let exec = |dir: &str, inv: &str| -> Result<String, String> { exec_env(dir, inv, &[]) };
     let mut rows = Vec::new();
     let samples = root.join("samples");
     std::fs::create_dir_all(&samples).map_err(|e| e.to_string())?;
@@ -498,7 +504,8 @@ fn run_full(root: &Path) -> Result<(), String> {
             "use ws.util.hello\nfn main() int { return hello() }\n",
         )
         .map_err(|e| e.to_string())?;
-        std::fs::write(sub.join("util.at"), util).map_err(|e| e.to_string())?;
+        let util_src = util.to_string();
+        std::fs::write(sub.join("util.at"), &util_src).map_err(|e| e.to_string())?;
         let started = Instant::now();
         let report = exec(sub.to_str().unwrap(), "main.at\nutil.at")?;
         let elapsed = started.elapsed().as_secs_f64();
@@ -544,6 +551,82 @@ fn run_full(root: &Path) -> Result<(), String> {
         }
         if tag == "repaired" && exec_val != Some(1) {
             return Err(format!("v01 repair exec failed: {report}"));
+        }
+    }
+    // V-02: real interpolation through the full generated two-file project
+    // pipeline. `fstr-proj` has a second module with the V-02 format sample
+    // (CJK + emoji + handwritten `__fstr`); `fstr-bad` is the malformed
+    // delimiter case, which must be rejected at catalog/parse with no HIR/ABC;
+    // `fstr-repaired` is the repaired source. `AAC1428_HIR=1` returns the HIR
+    // text so the handwritten `__fstr` call is observable in the checked HIR.
+    let fstr_util_ok = "fn __fstr(a Str) Str { return a }\npub fn hello() int {\n    let name = \"hi\"\n    let explicit = __fstr(\"手写\")\n    let s = f\"中文😀${name}尾\"\n    return 1\n}\n";
+    let fstr_util_bad = "fn __fstr(a Str) Str { return a }\npub fn hello() int {\n    let name = \"hi\"\n    let s = f\"abc ${name\"\n    return 1\n}\n";
+    let fstr_util_rep = "fn __fstr(a Str) Str { return a }\npub fn hello() int {\n    let name = \"hi\"\n    let s = f\"abc ${name}\"\n    return 1\n}\n";
+    let fstr_main = "use ws.util.hello\nfn main() int { return hello() }\n";
+    for (tag, util, inv, env) in [
+        (
+            "fstr_hir",
+            fstr_util_ok,
+            "main.at\nutil.at",
+            Some(("AAC1428_HIR", "1")),
+        ),
+        ("fstr_bad", fstr_util_bad, "main.at\nutil.at", None),
+        ("fstr_rep", fstr_util_rep, "main.at\nutil.at", None),
+    ] {
+        let sub = samples.join(format!("v02-{tag}"));
+        std::fs::create_dir_all(&sub).map_err(|e| e.to_string())?;
+        let main_src = fstr_main.to_string();
+        std::fs::write(sub.join("main.at"), &main_src).map_err(|e| e.to_string())?;
+        std::fs::write(sub.join("util.at"), util).map_err(|e| e.to_string())?;
+        let started = Instant::now();
+        let extra: Vec<(&str, &str)> = match env {
+            Some((k, v)) => vec![(k, v)],
+            None => Vec::new(),
+        };
+        let report = exec_env(sub.to_str().unwrap(), inv, &extra)?;
+        let elapsed = started.elapsed().as_secs_f64();
+        rows.push(format!(
+            r#"{{"kind":"v02_full_{tag}","s":{elapsed:.4},"report":{report:?}}}"#,
+            elapsed = elapsed,
+            report = report,
+        ));
+        match tag {
+            "fstr_hir" => {
+                // Handwritten `__fstr("手写")` survives as a real call to its
+                // declared function; the f-string lowers to text concatenation
+                // over the authored CJK/emoji fragments.
+                let hw_call = report
+                    .lines()
+                    .any(|l| l.contains("call {") && l.contains("callee:"));
+                let hw_lit = report.contains("\"手写\"");
+                let has_add = report.contains("op: add_str");
+                let has_prefix = report.contains("\"中文😀\"");
+                let has_suffix = report.contains("\"尾\"");
+                if !report.contains("hir(")
+                    || !hw_call
+                    || !hw_lit
+                    || !has_add
+                    || !has_prefix
+                    || !has_suffix
+                {
+                    return Err(format!("fstr HIR missing expected content: {report}"));
+                }
+            }
+            "fstr_bad" => {
+                // Malformed interpolation is rejected at the catalog stage
+                // naming the original file, and publishes no HIR/ABC bytes.
+                if !report.starts_with("CATALOG_ERR MODULE_ERR SYNTAX util.at")
+                    || report.contains("ABC ")
+                {
+                    return Err(format!("fstr_bad should be refused: {report}"));
+                }
+            }
+            "fstr_rep" => {
+                if !report.starts_with("MIR aac.base-mir/1 ") || !report.contains("ABC 5") {
+                    return Err(format!("fstr_rep should compile: {report}"));
+                }
+            }
+            _ => {}
         }
     }
     let summary = format!(

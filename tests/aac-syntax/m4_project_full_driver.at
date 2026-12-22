@@ -2,7 +2,8 @@
 // Same generated catalog/project read feeds the shared binder, type
 // checker, checked HIR and base MIR/ABC encoder. Reads the project directory
 // and inventory from the environment and returns the report text:
-//   HIR <text>ABC <len> <hex>
+//   HIR <text>ABC <len> <hex>   (control=4)
+//   with AAC1428_HIR=1 the HIR text document is returned instead (control=0)
 // On rejection the report names the stage and the original file/byte
 // location, and emits no ABC.
 use app.paged.paged_new
@@ -100,7 +101,11 @@ fn main() Str {
     var layouts = paged_new()
     var abc = paged_new()
     var globals_out = List<Str>.new()
-    let doc = checked_core_atom(pg, ast, links, src, roots, modules, decls, uses, mappings, facts, types, layouts, fuel, deadline, errors, 4, abc, "main", globals_out)
+    let hir_mode = get("AAC1428_HIR")
+    var control = 4
+    if (hir_mode == "1") { control = 0 }
+    let doc = checked_core_atom(pg, ast, links, src, roots, modules, decls, uses, mappings, facts, types, layouts, fuel, deadline, errors, control, abc, "main", globals_out)
     if (doc.len() == 0) { return "HIR_ERR " + from_int(errors.get(1)) }
+    if (control == 0) { return doc }
     return doc + "ABC " + from_int(paged_len(abc)) + " " + hex_of(abc) + "\n"
 }
