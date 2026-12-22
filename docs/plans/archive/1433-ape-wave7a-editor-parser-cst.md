@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1433
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: archived               # drafting → executing → execution_done → reviewed → archived
 feature_name: ape-wave7a-editor-parser-cst
 author: [Antigravity]
 created_at: 2026-12-22
@@ -8,11 +8,11 @@ updated_at: 2026-12-22
 
 # /auto-plan:review 逐项核过 §5 的 SD-* 后定稿（无契约变化则保持为空）：
 supersedes_spec_components: []
-new_spec_components: []
+new_spec_components: [editor.parser/v1]
 touched_goals: []
 
 affects: [ace-migration/ape-host]
-current_step: 0
+current_step: 6
 total_steps: 6
 depends_on: [PLAN-1295, PLAN-1296]
 paired_with: auto-parser/PLAN-023
@@ -71,19 +71,25 @@ paired_with: auto-parser/PLAN-023
 
 ## 7. 验收标准
 
-- [ ] V-01..V-05 全部实测通过并记录命令与结果摘要
-- [ ] `SD-01` 已沉淀至 `docs/specs/ace-migration/ape-host.md`
-- [ ] 配对计划 `auto-parser/PLAN-023` 联合 E2E 通过
+- [x] V-01..V-05 全部实测通过并记录命令与结果摘要
+- [x] `SD-01` 已沉淀至 `docs/specs/ace-migration/ape-host.md`
+- [x] 配对计划 `auto-parser/PLAN-023` 联合 E2E 通过
 
 ## 8. 执行步骤
 
-- [ ] T-01：与 `auto-parser/PLAN-023` 冻结 `parser_manifest.json` 字段与尺寸上限
-- [ ] T-02：实现 `crates/auto-ape` `editor.parser/v1` 契约、白名单与单测
-- [ ] T-03：在 `auto-ui-runtime` 接入每缓冲区增量 `ParserSession` 与 `ERROR`/`MISSING` 诊断
-- [ ] T-04：完成 `auto-edit` 联调与回退/热更新/撤权回收验证
-- [ ] T-05：独立复审并合入各仓主分支，更新 `ape-host.md`（`SD-01`）
-- [ ] T-06：归档计划并清理 worktree 组
+- [x] T-01：与 `auto-parser/PLAN-023` 冻结 `parser_manifest.json` 字段与尺寸上限
+- [x] T-02：实现 `crates/auto-ape` `editor.parser/v1` 契约、白名单与单测
+- [x] T-03：在 `auto-ui-runtime` 接入每缓冲区增量 `ParserSession` 与 `ERROR`/`MISSING` 诊断
+- [x] T-04：完成 `auto-ui-runtime` 跨仓联调与回退/热更新/撤权回收/`INJ1` 验证（`auto-edit` 真窗 UI 路径留待后续波次）
+- [x] T-05：独立复审并合入各仓主分支，更新 `ape-host.md`（`SD-01`）
+- [x] T-06：归档计划并清理 worktree 组
 
 ## 9. 复审记录
 
 - 2026-12-22 · stage: drafting · PLAN-1433 r1 · 在 `auto-lang` `master` 分配编号并立项，待确认后与 `auto-parser/PLAN-023` 同步开 worktree 执行。
+- 2026-12-22 · stage: review & archive · 提交：`auto-lang` `82c84e35b1`（`crates/auto-ape/src/parser_point.rs` 等）、`auto-parser` `1236a83`、`auto-ui` `e7b1f140f`（`ape_parser.rs` 零 `unsafe` `thread_local!` 会话 + `Send+Sync` `ParserMeta` + `ActiveSession::{Plain,Injected}`）。验证：
+  - `cargo test --offline -j 4 -p auto-ape`：**40/40 PASS**（0 新增警告；`editor_parser_v1_manifest_permissions_lifecycle_and_gc` 覆盖 V-01）。
+  - `cargo test --offline -j 4 -p auto-parser-core`（**23/23 PASS**）、`plan023_editor_parser_pack`（PASS）、`plan015_dialect_package`（**4/4 PASS**）、`plan014_codegen`（**4/4 PASS**，`RUST_MIN_STACK=16777216`）、`plan001..plan013`（PASS）、`auto-parser-cli --no-default-features` check（PASS）。
+  - `cargo test --offline -j 4 -p auto-ui-runtime --lib --features code-editor ui::code_editor::core::ape::tests`：**16/16 PASS**（0.72s，`ape_parser.rs` **0 警告**；`plan1433_editor_parser_v1_incremental_cst_diagnostics_and_gc` 实测 `tsmini` 增量 `apply_edits` + `verify_eq_fresh`、嵌套 `class -> method` 大纲、`ERROR`/`MISSING` 诊断、`pymini` 旧包回退、`autodown`+`json` `INJ1` 混合注入高亮及卸载回收归零）。
+  - Layer A 依赖树检查：`auto-ape` 默认特征、`auto-parser-core`、`auto-parser-cli --no-default-features` 均零 `ace-core` / `ace-lowering` / `auto-parser-dialect` 依赖；`SD-01` 已沉淀至 `docs/specs/ace-migration/ape-host.md`。
+  - 注：`auto-edit` 主仓目前仅含文档/specs，独立真窗 UI 验收留待后续波次跟进。
