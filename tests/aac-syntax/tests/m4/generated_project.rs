@@ -552,6 +552,7 @@ fn run_one(dir Str, inv Str) Str {
     }
     out = out + "DECLS " + from_int(paged_len(decls)) + " USES " + from_int(paged_len(uses)) + " SRCSUM " + from_int(sum) + "\n"
     out = out + catalog_file_identity(files, inv.clone(), "ws")
+    out = out + "LOCATE_BAD=" + catalog_locate(files, inv.clone(), ast, 999999) + "\n"
     // Import-edge text channel: owner/row/guard/target plus the path and
     // target-module slices recovered from the shared text byte store.
     if (paged_len(imports) >= 8) {
@@ -743,6 +744,7 @@ fn v01_generated_two_file_catalog_binding_cold_and_nine() {
             cold.contains("FILE 1 util.at public ws.util 51..83 36..59"),
             "{cold}"
         );
+        assert!(cold.contains("LOCATE_BAD=LOCATE_ERR"), "{cold}");
         assert!(cold.contains("target_loc=1 util.at 7..31"), "{cold}");
         assert!(cold.contains("loc=0 main.at "), "{cold}");
         assert!(cold.contains("DECLS "), "{cold}");

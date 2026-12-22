@@ -688,6 +688,7 @@ pub fn catalog_file_identity(files List<List<int>>, inventory Str, package Str) 
 // One AST row's original location: source id, inventory file name and
 // file-relative byte range recovered from the `files` base table.
 pub fn catalog_locate(files List<List<int>>, inventory Str, ast List<List<int>>, row int) Str {
+    if (row < 0 || row >= paged_len(ast) / ast_stride()) { return "LOCATE_ERR" }
     let id = paged_get(ast, row * ast_stride() + ast_source())
     if (id < 0) { return "LOCATE_ERR" }
     var byte_base = -1
