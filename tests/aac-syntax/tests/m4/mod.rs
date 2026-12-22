@@ -4,6 +4,7 @@
 
 pub mod corpus;
 pub mod domain;
+pub mod domain_rows;
 pub mod frontend;
 pub mod incremental;
 pub mod source_map;

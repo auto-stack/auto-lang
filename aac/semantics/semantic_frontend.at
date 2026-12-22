@@ -33,6 +33,9 @@ use app.syntax_fstr.project_format_text
 use app.syntax_program.field_name
 use app.syntax_program.field_name_is
 use app.syntax_program.field_name_len
+use app.syntax_program.n_rules as program_n_rules
+use app.syntax_program.rule_kind as program_rule_kind
+use app.syntax_program.rule_name as program_rule_name
 
 pub fn frontend_id() Str { return "handwritten-auto-av" }
 pub fn frontend_contract_version() int { return 2 }
@@ -56,6 +59,17 @@ pub fn frontend_ast_kind_is(pg List<int>, k int, expected Str) bool { return ast
 pub fn frontend_field_name(pg List<int>, f int) Str { return field_name(pg, f) }
 pub fn frontend_field_name_len(pg List<int>, f int) int { return field_name_len(pg, f) }
 pub fn frontend_field_name_is(pg List<int>, f int, expected Str) bool { return field_name_is(pg, f, expected) }
+
+pub fn frontend_rule_kind_base() int { return 2097152 }
+pub fn frontend_n_rules(pg List<int>) int { return program_n_rules(pg) }
+pub fn frontend_rule_kind(r int) int { return program_rule_kind(r) }
+pub fn frontend_rule_name(pg List<int>, r int) Str { return program_rule_name(pg, r) }
+pub fn frontend_n_domain_roles() int { return 0 }
+pub fn frontend_domain_role_name(role_id int) Str { return "" }
+pub fn frontend_domain_role_id(rule_index int) int { return -1 }
+pub fn frontend_domain_role_of_rule(rule_index int) Str { return "" }
+pub fn frontend_domain_map_hash() Str { return "" }
+pub fn frontend_extract_domain_role_rows(ast List<List<int>>, out List<List<int>>) int { return 0 }
 
 pub fn frontend_flag_generated() int { return flag_generated() }
 pub fn frontend_format_text_flag() int { return format_text_flag() }

@@ -59,6 +59,7 @@ use app.aace_gen_kinds.ctx_role
 use app.aace_gen_kinds.ctx_spelling
 use app.aace_gen_kinds.domain_map_hash as gen_domain_map_hash
 use app.aace_gen_kinds.domain_role_id
+use app.aace_gen_kinds.domain_role_of_rule
 use app.aace_gen_kinds.domain_role_name
 use app.aace_gen_kinds.field_name
 use app.aace_gen_kinds.field_name_is
@@ -98,6 +99,9 @@ pub fn frontend_domain_map_hash() Str { return gen_domain_map_hash() }
 pub fn frontend_codec_version() int { return grammar_codec_version() }
 pub fn frontend_overlay_count() int { return overlay_count() }
 pub fn frontend_n_domain_roles() int { return n_domain_roles() }
+pub fn frontend_domain_role_name(role_id int) Str { return domain_role_name(role_id) }
+pub fn frontend_domain_role_id(rule_index int) int { return domain_role_id(rule_index) }
+pub fn frontend_domain_role_of_rule(rule_index int) Str { return domain_role_of_rule(rule_index) }
 
 
 pub fn frontend_ast_stride() int { return ast_stride() }

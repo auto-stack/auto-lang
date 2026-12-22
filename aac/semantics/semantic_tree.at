@@ -14,6 +14,16 @@ use app.semantic_frontend.frontend_ast_parent as ast_parent
 use app.semantic_frontend.frontend_ast_source as ast_source
 use app.semantic_frontend.frontend_ast_start as ast_start
 use app.semantic_frontend.frontend_ast_stride as ast_stride
+use app.semantic_frontend.frontend_extract_domain_role_rows
+use app.semantic_frontend.frontend_domain_map_hash
+use app.semantic_frontend.frontend_domain_role_id
+use app.semantic_frontend.frontend_domain_role_name
+use app.semantic_frontend.frontend_domain_role_of_rule
+use app.semantic_frontend.frontend_n_domain_roles
+use app.semantic_frontend.frontend_n_rules
+use app.semantic_frontend.frontend_rule_kind
+use app.semantic_frontend.frontend_rule_kind_base
+use app.semantic_frontend.frontend_rule_name
 use app.semantic_frontend.frontend_contract_version
 use app.semantic_frontend.frontend_field_name as field_name
 use app.semantic_frontend.frontend_field_name_is as field_name_is
@@ -26,6 +36,21 @@ use std.text.split
 
 pub fn active_frontend_id() Str { return frontend_id() }
 pub fn active_frontend_contract() int { return frontend_contract_version() }
+
+// Grammar rule and domain-role dictionary queries shared by both frontends.
+// The generated frontend backs these with the locked generated kinds/ast
+// modules; the handwritten frontend backs rule queries with syntax_program and
+// exposes an empty role dictionary.
+pub fn rule_kind_base() int { return frontend_rule_kind_base() }
+pub fn n_rules(pg List<int>) int { return frontend_n_rules(pg) }
+pub fn rule_kind(r int) int { return frontend_rule_kind(r) }
+pub fn rule_name(pg List<int>, r int) Str { return frontend_rule_name(pg, r) }
+pub fn domain_role_count() int { return frontend_n_domain_roles() }
+pub fn domain_role_name(role_id int) Str { return frontend_domain_role_name(role_id) }
+pub fn domain_role_id(rule_index int) int { return frontend_domain_role_id(rule_index) }
+pub fn domain_role_of_rule(rule_index int) Str { return frontend_domain_role_of_rule(rule_index) }
+pub fn domain_map_hash() Str { return frontend_domain_map_hash() }
+pub fn extract_domain_role_rows(ast List<List<int>>, out List<List<int>>) int { return frontend_extract_domain_role_rows(ast, out) }
 
 pub fn row_count(ast List<List<int>>) int { return paged_len(ast) / ast_stride() }
 pub fn parent(ast List<List<int>>, row int) int { return paged_get(ast, row * ast_stride() + ast_parent()) }
