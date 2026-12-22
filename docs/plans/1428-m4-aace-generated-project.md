@@ -116,6 +116,8 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 
 2026-12-22 · stage: work · PLAN-1428 r2 (update 7) · HEAD `f1ce9722f` · `r32-native`：原生驱动 `fstr` 模式输出捕获 `cap0=.. cap1=..`；33,091 B 样本把 `f"中文😀${name}尾"` 放在 33,000 B 填充之后（捕获 `33054..33064`、`33071..33074` 均在 32,768 B 页界之后）得 `FSTR rc=66 rows=66 caps=2 diags=0`，87 B 样本 `caps=2 diags=0 cap0=50..60 cap1=67..70`；`fstr_over_64k` 66040 B 仍 `rc=-3`（锁定包 65,536 上限，待 T-04b 重锁后按重锁感知断言自动要求 `caps=2`）。`generated_project` 忽略重放 `r32-native` 2/2 PASS（`1.0s`）。
 
+2026-12-22 · stage: work · PLAN-1428 r2 (update 8) · HEAD `664519bc5` · 最新 10 组冻结并集 `r34-union10`（debug/test，Gen1 重制备 `r33-gen1` 绑定 `source_catalog.at` 最新守卫）：`gate_passed=true`、`source_state == prepared_source_state`、driver `125.127s`；10/10 组 PASS 511 执行：`ace-aac 28`、`ace-aac-frontend 69（2 原 ignore 排除）`、`ace-aac-incremental 24`、`ace-semantics 307`、`ace-lowering 12`、`ace-spark-av 4`、`ace-spark-a2r 19`、`ace-aac-host 15`、`ace-aac-bridge 11`、`ace-aac-gen1 22（13 原条件排除）`；新用例单测最高 `8.564s`（`v01_..._binding_failure_and_repair`，含 live valid→bad→repaired 复读），其余 `8.321/8.227/6.913/6.687/4.690/2.696s`，均 `<=10s`。`catalog_locate` 增加行界守卫（越界 `LOCATE_ERR`），绑定驱动测试覆盖。
+
 ## 10. 待澄清事项
 
 若生成器只提供空捕获，Parser-021 负责人按既有 V-03 提供修复和回归。本案继续双文件工作，待新版实际从原文产生捕获再验插值。
