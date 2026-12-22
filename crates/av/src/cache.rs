@@ -1942,7 +1942,6 @@ pub fn manifest_key(owner: &str, entry: &str, manifest_fp: &str) -> QueryKey {
 // Store operations
 // ---------------------------------------------------------------------------
 
-/// Put one enveloped payload as a LayoutData-carried artifact.
 fn is_namespace_budget_full(error: &StoreError) -> bool {
     matches!(
         error,
@@ -1950,25 +1949,68 @@ fn is_namespace_budget_full(error: &StoreError) -> bool {
     )
 }
 
-fn run_budget_reclaim(store: &ManagedStore) {
-    let current_total = store.space().total.max(1);
-    let _ = run_gc(
-        store,
-        GcConfig {
-            high: 1,
-            low: current_total / 2,
-        },
-    );
+static BUDGET_GC_RUNNING: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+static BUDGET_GC_LAST_FINISHED: std::sync::OnceLock<
+    std::sync::Mutex<Option<std::time::Instant>>,
+> = std::sync::OnceLock::new();
+
+fn budget_gc_cooldown_active() -> bool {
+    BUDGET_GC_LAST_FINISHED
+        .get()
+        .and_then(|m| m.lock().ok().and_then(|g| *g))
+        .is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(60))
+}
+
+fn trigger_async_budget_gc(store: &ManagedStore) {
+    use std::sync::atomic::Ordering;
+    if budget_gc_cooldown_active() {
+        return;
+    }
+    if BUDGET_GC_RUNNING
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return;
+    }
+    let root = store.canonical_root().to_path_buf();
+    let spawned = std::thread::Builder::new()
+        .name("av-cache-budget-gc".into())
+        .spawn(move || {
+            struct RunningFlagGuard;
+            impl Drop for RunningFlagGuard {
+                fn drop(&mut self) {
+                    BUDGET_GC_RUNNING.store(false, Ordering::Release);
+                }
+            }
+            let _guard = RunningFlagGuard;
+            if let Ok(gc_store) = ManagedStore::open(&root) {
+                let low = (gc_store.space().total / 2).max(1);
+                let _ = run_gc(&gc_store, GcConfig { high: 1, low });
+            }
+            if let Some(m) = BUDGET_GC_LAST_FINISHED.get() {
+                if let Ok(mut g) = m.lock() {
+                    *g = Some(std::time::Instant::now());
+                }
+            }
+        });
+    if spawned.is_err() {
+        BUDGET_GC_RUNNING.store(false, Ordering::Release);
+    }
 }
 
 pub(crate) fn put_with_budget_gc(
     store: &ManagedStore,
     make_req: impl Fn() -> PutRequest,
 ) -> Result<String, StoreError> {
+    use std::sync::atomic::Ordering;
+    if BUDGET_GC_RUNNING.load(Ordering::Acquire) {
+        return Err(StoreError::Busy("widget cache budget GC in progress".into()));
+    }
     match store.put_artifact(make_req()) {
         Err(error) if is_namespace_budget_full(&error) => {
-            run_budget_reclaim(store);
-            store.put_artifact(make_req())
+            trigger_async_budget_gc(store);
+            Err(error)
         }
         other => other,
     }
@@ -1978,15 +2020,20 @@ pub(crate) fn put_batch_with_budget_gc(
     store: &ManagedStore,
     make_reqs: impl Fn() -> Vec<PutRequest>,
 ) -> Result<Vec<String>, StoreError> {
+    use std::sync::atomic::Ordering;
+    if BUDGET_GC_RUNNING.load(Ordering::Acquire) {
+        return Err(StoreError::Busy("widget cache budget GC in progress".into()));
+    }
     match store.put_artifact_batch(make_reqs()) {
         Err(error) if is_namespace_budget_full(&error) => {
-            run_budget_reclaim(store);
-            store.put_artifact_batch(make_reqs())
+            trigger_async_budget_gc(store);
+            Err(error)
         }
         other => other,
     }
 }
 
+/// Put one enveloped payload as a LayoutData-carried artifact.
 pub fn put_enveloped(
     store: &ManagedStore,
     key: &QueryKey,
@@ -2300,6 +2347,28 @@ mod budget_gc_tests {
 
         let mut saved = vec![7u8; 128 * 1024];
         saved[0] = 99;
+        let t0 = std::time::Instant::now();
+        let trigger_err = put_with_budget_gc(&store, || PutRequest {
+            layer: ABC_LAYER.id,
+            key: QueryKey::new(
+                &ABC_LAYER,
+                vec![("kind".into(), "budget-gc-test-recovered-trigger".into())],
+            ),
+            kind: ChunkKind::LayoutData,
+            payload: extra_block.clone(),
+            edges: Vec::new(),
+            project: None,
+        })
+        .expect_err("budget-full put triggers async GC without blocking");
+        assert!(is_namespace_budget_full(&trigger_err));
+        assert!(t0.elapsed() < std::time::Duration::from_secs(5), "wrapper must not block on GC: {:?}", t0.elapsed());
+
+        let wait_start = std::time::Instant::now();
+        while BUDGET_GC_RUNNING.load(std::sync::atomic::Ordering::Acquire) {
+            assert!(wait_start.elapsed() < std::time::Duration::from_secs(30), "background budget GC timed out");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+
         let id = put_with_budget_gc(&store, || PutRequest {
             layer: ABC_LAYER.id,
             key: QueryKey::new(
@@ -2311,7 +2380,7 @@ mod budget_gc_tests {
             edges: Vec::new(),
             project: None,
         })
-        .expect("single put recovers after budget GC");
+        .expect("single put succeeds after async budget GC");
         assert!(!id.is_empty());
 
         let ids = put_batch_with_budget_gc(&store, || {
@@ -2332,7 +2401,7 @@ mod budget_gc_tests {
                 })
                 .collect()
         })
-        .expect("batch put recovers after budget GC");
+        .expect("batch put succeeds after async budget GC");
         assert_eq!(ids.len(), 2);
 
         drop(store);
