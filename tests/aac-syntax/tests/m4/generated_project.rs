@@ -264,6 +264,10 @@ fn prepare_av(tag: &str, files: &[(String, String)]) -> PreparedAv {
 
 impl PreparedAv {
     fn run(&self, tag: &str) -> String {
+        self.run_env(tag, &[])
+    }
+
+    fn run_env(&self, tag: &str, env: &[(&str, &str)]) -> String {
         let grants: Vec<String> = if self.needs_platform {
             PLATFORM_CAPS.iter().map(|s| (*s).to_string()).collect()
         } else {
@@ -276,6 +280,9 @@ impl PreparedAv {
             ..ace_av_core::ExecLimits::default()
         };
         let mut backend = LinuxPlatformIo::default();
+        for (k, v) in env {
+            backend.env_overrides.insert(k.as_bytes().to_vec(), Some(v.as_bytes().to_vec()));
+        }
         let (out, _trace, _) = ace_av_core::av::execute_program_platform(
             &self.snap,
             &limits,
@@ -333,9 +340,8 @@ const MAIN_USE_HELLO: &str = "use ws.util.hello\nfn main() int { return hello() 
 /// and inventory literal per scenario) through the real generated catalog and
 /// `bind_source`, reporting the first call occurrence -> declaration binding
 /// with each side's original file and byte range.
-fn bind_project_driver(scenarios: &str) -> String {
-    format!(
-        r#"use app.paged.paged_new
+fn bind_project_driver() -> String {
+    r#"use app.paged.paged_new
 use app.paged.paged_len
 use app.paged.paged_get
 use app.source_catalog.catalog_project
@@ -352,21 +358,33 @@ use app.binding.source_unresolved
 use app.binding.bind_budget
 use app.binding.bind_arguments
 use std.time.mono_ms
+use std.env.get
+use std.text.split
 use std.conv.from_int
 
-fn err_name(code int) Str {{
-    if (code == bind_unresolved()) {{ return "bind.unresolved" }}
-    if (code == source_unresolved()) {{ return "source.unresolved" }}
-    if (code == bind_module()) {{ return "source.module-missing" }}
-    if (code == bind_import_cycle()) {{ return "source.module-cycle" }}
-    if (code == bind_private()) {{ return "source.module-private" }}
-    if (code == bind_duplicate()) {{ return "bind.duplicate" }}
-    if (code == bind_arguments()) {{ return "bind.arguments" }}
-    if (code == bind_budget()) {{ return "resource.semantic" }}
+fn err_name(code int) Str {
+    if (code == bind_unresolved()) { return "bind.unresolved" }
+    if (code == source_unresolved()) { return "source.unresolved" }
+    if (code == bind_module()) { return "source.module-missing" }
+    if (code == bind_import_cycle()) { return "source.module-cycle" }
+    if (code == bind_private()) { return "source.module-private" }
+    if (code == bind_duplicate()) { return "bind.duplicate" }
+    if (code == bind_arguments()) { return "bind.arguments" }
+    if (code == bind_budget()) { return "resource.semantic" }
     return "stage." + from_int(code)
-}}
+}
 
-fn run_one(dir Str, inv Str) Str {{
+fn join_inv(raw Str) Str {
+    var inv = ""
+    let parts = split(raw.clone(), ",")
+    for (parts.len() > 0) {
+        if (inv.len() > 0) { inv = inv + "\n" }
+        inv = inv + parts.remove(0)
+    }
+    return inv
+}
+
+fn run_one(dir Str, inv Str) Str {
     var src = paged_new()
     var ast = paged_new()
     var bases = paged_new()
@@ -376,11 +394,11 @@ fn run_one(dir Str, inv Str) Str {{
     var imports = paged_new()
     var import_text = paged_new()
     let cat = catalog_project("aac", "ws", dir, inv.clone(), src, ast, bases, roots, modules, files, imports, import_text)
-    if (cat.len() > 0) {{ return "CATALOG_ERR " + cat }}
+    if (cat.len() > 0) { return "CATALOG_ERR " + cat }
     var out = "PROJECT files=" + from_int(paged_len(files) / 6) + " rows=" + from_int(paged_len(ast) / ast_stride()) + " bytes=" + from_int(paged_len(src)) + "\n"
     var pg = List<int>.new()
     var links = paged_new()
-    if (!build_child_index(ast, links)) {{ return out + "ERR resource.ast" }}
+    if (!build_child_index(ast, links)) { return out + "ERR resource.ast" }
     var decls = paged_new()
     var uses = paged_new()
     var mappings = paged_new()
@@ -389,59 +407,96 @@ fn run_one(dir Str, inv Str) Str {{
     var fuel = List<int>.new()
     fuel.push(8000000)
     let started = mono_ms()
-    if (started < 0i64) {{ return out + "ERR os.clock" }}
+    if (started < 0i64) { return out + "ERR os.clock" }
     let deadline = started + 5000i64 + paged_len(src).to(i64) * 64i64
     var foreign_names = paged_new()
     let b = bind_source(pg, ast, links, src, modules, roots, false, foreign_names, decls, uses, mappings, note, errors, fuel, deadline)
-    if (b != 0) {{
-        if (errors.len() > 0) {{ return out + "ERROR " + err_name(b) + " " + catalog_locate(files, inv.clone(), ast, errors.get(0)) }}
+    if (b != 0) {
+        if (errors.len() > 0) { return out + "ERROR " + err_name(b) + " " + catalog_locate(files, inv.clone(), ast, errors.get(0)) }
         return out + "ERROR " + err_name(b)
-    }}
+    }
     var call_row = -1
     var target_row = -1
     var r = 0
-    for (r < paged_len(ast) / ast_stride()) {{
-        if (paged_get(uses, r) >= 0 && paged_get(ast, r * ast_stride()) >= 0) {{
-            if (call_row < 0) {{
+    for (r < paged_len(ast) / ast_stride()) {
+        if (paged_get(uses, r) >= 0 && paged_get(ast, r * ast_stride()) >= 0) {
+            if (call_row < 0) {
                 call_row = r
                 target_row = paged_get(uses, r)
-            }}
-        }}
+            }
+        }
         r = r + 1
-    }}
-    if (call_row >= 0) {{
+    }
+    if (call_row >= 0) {
         out = out + "BIND call=" + from_int(call_row) + " target=" + from_int(target_row) + " loc=" + catalog_locate(files, inv.clone(), ast, call_row) + " target_loc=" + catalog_locate(files, inv.clone(), ast, target_row) + "\n"
-    }}
-    out = out + "DECLS " + from_int(paged_len(decls)) + " USES " + from_int(paged_len(uses))
+    }
+    var sum = 0
+    var si = 0
+    for (si < paged_len(src)) {
+        sum = sum + paged_get(src, si) * (si % 7 + 1)
+        si = si + 1
+    }
+    out = out + "DECLS " + from_int(paged_len(decls)) + " USES " + from_int(paged_len(uses)) + " SRCSUM " + from_int(sum)
     return out
-}}
+}
 
-fn main() Str {{
+fn main() Str {
+    let raw = get("AAC1428_SCENARIOS")
+    let rows = split(raw, ";")
     var out = ""
-{scenarios}
+    for (rows.len() > 0) {
+        let row = rows.remove(0)
+        let f = split(row.clone(), "|")
+        if (f.len() >= 3) {
+            out = out + "===" + f.get(0).clone() + "===\n" + run_one(f.get(1).clone(), join_inv(f.get(2).clone())) + "\n"
+        }
+    }
     return out
-}}
-"#,
-        scenarios = scenarios
-    )
+}
+"#.to_string()
 }
 
 /// Catalog-only driver for edge cases (missing import / cycle): runs
-/// `catalog_project` over embedded directories and reports the error line,
-/// keeping the AV closure lean (no binder modules).
-fn catalog_driver(scenarios: &str) -> String {
-    format!(
-        r#"use app.paged.paged_new
+/// `catalog_project` over directories named in AAC1428_SCENARIOS
+/// (`label|dir|inv1,inv2;...`) and reports the error line.
+fn catalog_driver() -> String {
+    r#"use app.paged.paged_new
 use app.source_catalog.catalog_project
+use std.env.get
+use std.text.split
 
-fn main() Str {{
+fn join_inv(raw Str) Str {
+    var inv = ""
+    let parts = split(raw.clone(), ",")
+    for (parts.len() > 0) {
+        if (inv.len() > 0) { inv = inv + "\n" }
+        inv = inv + parts.remove(0)
+    }
+    return inv
+}
+
+fn main() Str {
+    let raw = get("AAC1428_SCENARIOS")
+    let rows = split(raw, ";")
     var out = ""
-{scenarios}
+    for (rows.len() > 0) {
+        let row = rows.remove(0)
+        let f = split(row.clone(), "|")
+        if (f.len() >= 3) {
+            var s = paged_new()
+            var a = paged_new()
+            var b = paged_new()
+            var r = paged_new()
+            var m = paged_new()
+            var fl = paged_new()
+            var im = paged_new()
+            var it = paged_new()
+            out = out + "===" + f.get(0).clone() + "===\n" + catalog_project("aac", "ws", f.get(1).clone(), join_inv(f.get(2).clone()), s, a, b, r, m, fl, im, it) + "\n"
+        }
+    }
     return out
-}}
-"#,
-        scenarios = scenarios
-    )
+}
+"#.to_string()
 }
 
 /// Format-capture driver for the generated auto-profile adapter: runs the
@@ -528,18 +583,15 @@ fn v01_generated_two_file_catalog_binding_cold_and_nine() {
         write_two(&d_cold, "pub fn hello() int { return 1 }\n");
         let d_nine = base.join("nine");
         write_two(&d_nine, "pub fn hello() int { return 9 }\n");
-        let mut scenarios = String::new();
-        for (label, dir) in [("cold", &d_cold), ("nine", &d_nine)] {
-            scenarios.push_str(&format!(
-                "    out = out + \"==={label}===\\n\" + run_one({}, {}) + \"\\n\"\n",
-                auto_lit(dir.to_str().unwrap()),
-                auto_lit("main.at\nutil.at")
-            ));
-        }
+        let scenarios = format!(
+            "cold|{}|main.at,util.at;nine|{}|main.at,util.at",
+            d_cold.to_str().unwrap(),
+            d_nine.to_str().unwrap()
+        );
         let mut mods = generated_project_closure();
-        mods.push(("main.at".into(), bind_project_driver(&scenarios)));
+        mods.push(("main.at".into(), bind_project_driver()));
         let av = prepare_av("v01-cn", &mods);
-        let out = av.run("v01-cn");
+        let out = av.run_env("v01-cn", &[("AAC1428_SCENARIOS", &scenarios)]);
         let cold = section(&out, "cold");
         assert!(cold.starts_with("PROJECT files=2 "), "{cold}");
         assert!(cold.contains("target_loc=1 util.at 7..31"), "{cold}");
@@ -563,18 +615,15 @@ fn v01_generated_two_file_binding_failure_and_repair() {
         std::fs::create_dir_all(&d_rep).unwrap();
         std::fs::write(d_rep.join("main.at"), MAIN_USE_HELLO).unwrap();
         std::fs::write(d_rep.join("util.at"), "pub fn hello() int { return 1 }\n").unwrap();
-        let mut scenarios = String::new();
-        for (label, dir) in [("bad", &d_bad), ("repaired", &d_rep)] {
-            scenarios.push_str(&format!(
-                "    out = out + \"==={label}===\\n\" + run_one({}, {}) + \"\\n\"\n",
-                auto_lit(dir.to_str().unwrap()),
-                auto_lit("main.at\nutil.at")
-            ));
-        }
+        let scenarios = format!(
+            "bad|{}|main.at,util.at;repaired|{}|main.at,util.at",
+            d_bad.to_str().unwrap(),
+            d_rep.to_str().unwrap()
+        );
         let mut mods = generated_project_closure();
-        mods.push(("main.at".into(), bind_project_driver(&scenarios)));
+        mods.push(("main.at".into(), bind_project_driver()));
         let av = prepare_av("v01-br", &mods);
-        let out = av.run("v01-br");
+        let out = av.run_env("v01-br", &[("AAC1428_SCENARIOS", &scenarios)]);
         let bad = section(&out, "bad");
         assert!(
             bad.contains("ERROR bind.unresolved 1 util.at 28..34"),
@@ -601,21 +650,15 @@ fn v01_generated_two_file_missing_import_and_cycle() {
         std::fs::create_dir_all(&d_cyc).unwrap();
         std::fs::write(d_cyc.join("a.at"), "use ws.b.y\npub fn x() int { return y() }\n").unwrap();
         std::fs::write(d_cyc.join("b.at"), "use ws.a.x\npub fn y() int { return x() }\n").unwrap();
-        let mut scenarios = String::new();
-        for (label, dir, inv) in [
-            ("missing", &d_miss, "main.at"),
-            ("cycle", &d_cyc, "a.at\nb.at"),
-        ] {
-            scenarios.push_str(&format!(
-                "    var s = paged_new()\n    var a = paged_new()\n    var b = paged_new()\n    var r = paged_new()\n    var m = paged_new()\n    var f = paged_new()\n    var im = paged_new()\n    var it = paged_new()\n    out = out + \"==={label}===\\n\" + catalog_project(\"aac\", \"ws\", {}, {}, s, a, b, r, m, f, im, it) + \"\\n\"\n",
-                auto_lit(dir.to_str().unwrap()),
-                auto_lit(inv)
-            ));
-        }
+        let scenarios = format!(
+            "missing|{}|main.at;cycle|{}|a.at,b.at",
+            d_miss.to_str().unwrap(),
+            d_cyc.to_str().unwrap()
+        );
         let mut mods = generated_profile_modules();
-        mods.push(("main.at".into(), catalog_driver(&scenarios)));
+        mods.push(("main.at".into(), catalog_driver()));
         let av = prepare_av("v01-edges", &mods);
-        let out = av.run("v01-edges");
+        let out = av.run_env("v01-edges", &[("AAC1428_SCENARIOS", &scenarios)]);
         let missing = section(&out, "missing");
         assert_eq!(missing.trim(), "MODULE_ERR MISSING util", "{missing}");
         let cycle = section(&out, "cycle");
@@ -794,4 +837,44 @@ fn v03_generated_project_native_prepared_driver() {
         let text = run("decode", &d, &["DECODE bytes=", "tail=20013"]);
         assert!(text.contains("chars="), "{size}: {text}");
     }
+}
+
+#[test]
+fn v01_generated_two_file_edit_reopen_matches_cold_rebuild() {
+    // T-04: edit + reopen of the generated project equals a cold build.
+    run_on_big_stack(|| {
+        let base = scratch("m4-1428-edit");
+        let d = base.join("proj");
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("main.at"), MAIN_USE_HELLO).unwrap();
+        std::fs::write(d.join("util.at"), "pub fn hello() int { return 1 }\n").unwrap();
+        let d2 = base.join("cold-edited");
+        std::fs::create_dir_all(&d2).unwrap();
+        std::fs::write(d2.join("main.at"), MAIN_USE_HELLO).unwrap();
+        std::fs::write(d2.join("util.at"), "pub fn hello() int { return 9 }\n").unwrap();
+        let mut mods = generated_project_closure();
+        mods.push(("main.at".into(), bind_project_driver()));
+        let av = prepare_av("v01-edit", &mods);
+        let sc1 = format!("cold|{}|main.at,util.at", d.to_str().unwrap());
+        let out = av.run_env("v01-edit", &[("AAC1428_SCENARIOS", &sc1)]);
+        let cold = section(&out, "cold").to_string();
+        assert!(cold.contains("target_loc=1 util.at 7..31"), "{cold}");
+        // Edit the callee and re-read the same project directory.
+        std::fs::write(d.join("util.at"), "pub fn hello() int { return 9 }\n").unwrap();
+        let sc2 = format!("edited|{}|main.at,util.at", d.to_str().unwrap());
+        let out = av.run_env("v01-edit", &[("AAC1428_SCENARIOS", &sc2)]);
+        let edited = section(&out, "edited").to_string();
+        assert!(edited.contains("target_loc=1 util.at 7..31"), "{edited}");
+        assert_ne!(cold, edited, "edit must change the observed project");
+        assert_eq!(
+            cold.lines().find(|l| l.starts_with("BIND ")),
+            edited.lines().find(|l| l.starts_with("BIND "))
+        );
+        // Reopen: a fresh read of a separate copy of the edited project is
+        // the cold build and must equal the edited re-read.
+        let sc3 = format!("cold2|{}|main.at,util.at", d2.to_str().unwrap());
+        let out = av.run_env("v01-edit", &[("AAC1428_SCENARIOS", &sc3)]);
+        let cold2 = section(&out, "cold2").to_string();
+        assert_eq!(edited, cold2, "edit+reopen must equal cold build");
+    });
 }
