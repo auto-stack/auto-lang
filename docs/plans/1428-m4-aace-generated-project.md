@@ -106,6 +106,8 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 
 2026-12-22 · stage: work · PLAN-1428 r2 (update 2) · HEAD `96d8eea0e` · 增补：① `generated_project.rs` 绑定驱动新增 `catalog_file_identity`（`FILE 0 main.at public ws.main 0..51 0..36`、`FILE 1 util.at public ws.util 51..83 36..59`）与 `out_imports`/`out_import_text` 通道（`imports=1 itext=17`、`IMPORT owner=0 guard=-1 path=ws.util.hello target=util target_id=1`）断言（`7de719342`）；② 全链 `prepare-m4-project full` 增加 V-02 跨模块插值场景（`r26-full`）：`v02_full_fstr_hir` 在生成闭包全链 HIR 中保留手写 `__fstr` 调用（`call` 到 `ws.util.__fstr`、实参 `"手写"`）并把 `f"中文😀${name}尾"` 降为 `add_str`（`"中文😀"`/`name`/`"尾"`）；`v02_full_fstr_bad` 报 `CATALOG_ERR MODULE_ERR SYNTAX util.at` 且无 ABC；`v02_full_fstr_rep` 恢复编译 `MIR aac.base-mir/1 563` + ABC 563；V-01 四态仍 224 B ABC 执行 1/9/null/1（耗时 `4.3–19.1s`，显式准备道）。③ `ace-aac-frontend` 组在 `7de719342` 复跑 `r23-frontend`：69 执行 / 2 原 ignore 排除，`gate_passed=true`，wall `16.75s`，新增 7 例单测 `3.375s–8.350s` 均 `<=10s`。
 
+2026-12-22 · stage: work · PLAN-1428 r2 (update 3) · HEAD `3483e2eea` · 增补 V-02 坐标：`generated_project.rs` 自动配置捕获驱动通过 `source_position.position_report` 输出真实捕获片段的 `POS <idx> <line col8 col16 back8 back16>|...`，测试用独立 Rust 行/UTF-16 列 oracle（`len_utf16`、CRLF 行号）逐捕获断言起点/终点坐标一致（`v02_generated_fstring_captures_flags_crlf` PASS，`7.41s`）；`source_position.at` 接入 `generated_auto_modules` 闭包。捕获原文范围、片段 `format_text_flag=16`、合成 `__fstr` `flag_generated=8`、手写 `__fstr` `0`、错误诊断精确切片与修复样本 `CAPS=1` 同例复核。`generated_project` 全模块 6 例 + 2 ignored 原生重放全绿（单跑 `8.33s`/`1.02s`）。
+
 ## 10. 待澄清事项
 
 若生成器只提供空捕获，Parser-021 负责人按既有 V-03 提供修复和回归。本案继续双文件工作，待新版实际从原文产生捕获再验插值。
