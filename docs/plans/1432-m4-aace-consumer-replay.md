@@ -5,13 +5,13 @@ feature_name: "M4 · 七类同源用例、真实宿主对照与第二批交接"
 author: [Codex]
 created_at: 2026-12-22
 updated_at: 2026-12-22
-plan_revision: 1
+plan_revision: 2
 supersedes_spec_components: [docs/specs/auto-test-case/aac-language-parity.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-test-case]
 current_step: 0
-total_steps: 6
+total_steps: 7
 ---
 
 # [PLAN-1432] M4 · 七类同源用例、真实宿主对照与第二批交接
@@ -40,7 +40,7 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 
 调查基面为 `aace-dev@5fd9e92e2`、`auto-parser@2f7175c`，文档基面为 `master@7d40ea303`。以下源码位置按研发线读取。仅授权起草，实施时核实际提交、依赖和上游差额，不改生产默认或 M3/M3.5 候选。
 
-[1422](../reports/plan-1422.md) 给出 47 文件、821 Case、3104 检查、69 项无配对 AV 的历史分母。七类中 Config 缺公共 Case，`generated_auto_av_status` 建立时仍是 `unverified`。`auto-ui@d613af87` 的 `AgeSession` 调用既有 Rust 包入口，LSP 调用 `check_ace_project`。成功的宿主对照只能证明该条参考路径。
+[1422](../reports/plan-1422.md) 给出 47 文件、821 Case、3104 检查、69 项无配对 AV 的历史分母。七类中 Config 缺公共 Case，`generated_auto_av_status` 建立时仍是 `unverified`。首批代码复审同时发现两处测试基建遗留须在合流前加固：① `tests/aac-syntax/tests/m4/corpus.rs` 中 `build_manifest_from_suite` 静态预设 2 例为 `CheckStatus::Verified`、`run_rust_scalar_with` 按 `ParseOk` 推导 `lossless` 未实测无损重构、`compare_observation_pair` 漏核 `ExecutionIdentity` 的 `entrypoint`/`build_version`/`platform`/`status`；② `tests/aac-syntax/tests/m4/incremental.rs:272` 的 100 步循环每步执行 `old_out = cold;`（L459 亦传 `&fcold_bad`）重置增量状态，掩盖跨步累积漂移与错误污染，且仅跑 Rust 运行时、仓库内缺 JSON 100 步串联重放、以预规整 `__fstr(...)` 替代真实 `f"..."`、未在 1424/1425 样本断言 `reused_decls > 0`、`v03` 负控仅靠首行 `SRC_SHA256` 与不等长替换。`auto-ui@d613af87` 的 `AgeSession` 调用既有 Rust 包入口，LSP 调用 `check_ace_project`。成功的宿主对照只能证明该条参考路径。
 
 **依赖与写入边界**　可先只读核样本与现有宿主。合流使用 1426～1431 已审提交及 Parser-021 T-04 的对应 M4 结果，逐项核对输入等价性。T-04 不等待本案，M5 的 T-05 与 Parser-022 均非前置。只读指定 UI 提交，不借用其在途工作区。
 
@@ -68,7 +68,7 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 |---|---|---|
 | V-01 | 冻结七类正反例，含 `av.parity.1088.local-generic-alias-explicit`、`av.parity.1086.mut-reborrow` 及 1429 Config | 逐类有真实生成结果和独立判据，合法与拒绝均能区分。普通函数与事件必须有执行值，Config 至少到结构回读。原清单每项有去向，禁止把清单数量列成通过数 |
 | V-02 | 同版 `legacy_ui_events_and_lifecycle_1297.rs` 的 Counter、`s3.rs` 的坏编辑与修复，以及 1431 的编辑器序列 | 事件 7、5 后两字段从 (7,7) 到 (12,5)，生成执行与现有会话分别取证。`s3` 观察失败保旧及修复。核诊断原文、版本和清空，明确实际运行的宿主 |
-| V-03 | 删结果、换执行者、错用旧包、移诊断位置，重放上一组合再恢复当前组合 | 每个变异实际发生且整项失败。两次恢复均按所选身份产生结果，不出现隐式切路。列可复验命令、首次差异和各端责任 |
+| V-03 | 删结果、换执行者、错用旧包、移诊断位置，重放上一组合再恢复当前组合；另在仓库内实跑**状态串联（`old_out = inc`，含错误步传 `&finc_bad`）**的 scalar 与 JSON 100 步增量编辑（含真实 `f"..."` 源与 `reused_decls > 0`） | 每个变异实际发生且整项失败，`compare_observation_pair` 全字段核对 `ExecutionIdentity` 且 Rust 参考实测无损重构（无静态预设 `Verified`）。100 步增量串联无累积漂移与错误污染（禁止 `old_out = cold` 每步重置），Parser-021 `T-04b` 与 1428–1431 修复 Phase 全项核销。两次恢复均按所选身份产生结果，不出现隐式切路。列可复验命令、首次差异和各端责任 |
 
 ## 7. 验收标准
 
@@ -83,7 +83,8 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 
 - [ ] T-01 · work · 冻结公共清单、独立补充样本、宿主提交，以及各例应达到的最深检查阶段。V-01，AC-01。
 - [ ] T-02 · work · 接 T-01，接各案真实入口逐例观测，验证删项、错代和执行者调换会被拒绝。V-01、V-02，AC-01。
-- [ ] T-03 · work · 接 T-02，运行只读宿主对照及回退复建，核对文本改写和实际调用路径。V-02、V-03，AC-02。
+- [ ] T-02b · work · **修复 Phase（首批 1422/1426 比较器与 100 步串联增量加固，并核销上游修复 Phase）**。接 T-02，逐项闭环：① 加固 `tests/aac-syntax/tests/m4/corpus.rs`：移除 `build_manifest_from_suite` 静态预设 `Verified`、`run_rust_scalar_with` 改用真实无损重构判定 `lossless`、`compare_observation_pair` 补全 `entrypoint`/`build_version`/`platform`/`status` 核对；② 修复 `tests/aac-syntax/tests/m4/incremental.rs` 100 步循环（改为 `old_out = inc` 真实串联，错误步传 `&finc_bad`，补仓库内可重放的生成式前端与 JSON 100 步串联、真实 `f"..."` 源、`reused_decls > 0` 及真正等长词法负控）；③ 逐项核销 Parser-021 `T-04b`、1428 `T-02b`、1429 `T-02b`、1430 `T-01b`、1431 `T-02b` 的落地提交与真实调用链证据，未核销项不得宣布第二批出口通过。V-01、V-03，AC-01、AC-02。
+- [ ] T-03 · work · 接 T-02b，运行只读宿主对照及回退复建，核对文本改写和实际调用路径。V-02、V-03，AC-02。
 - [ ] T-04 · work · 接 T-03，执行 §6 并集，输出逐项差异和宿主交接，列 1418～1420 最终交件后须重算部分。V-01～03，AC-01、AC-02。
 - [ ] T-05 · review · 接 T-04，独立在同树复核 §6 的真实路径与失败出口，记录结论。AC-03。
 - [ ] T-06 · merge · 接 T-05 通过，复验并合回 `aace-dev`，沉淀 SD-01、报告、路线和归档，核清理结果。AC-04。
@@ -91,6 +92,8 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 ## 9. 复审记录
 
 2026-12-22 · stage: new · PLAN-1432 r1 · outcome: pass · next: work（确认并具备 §4 对应输入后）。草案 0/6，未实施、未运行验收。
+
+2026-12-22 · stage: new · PLAN-1432 r2 · outcome: pass · next: work（保留 `drafting` 0/7）。基于首批 1422/1426 深度代码复审，新增修复 Phase `T-02b`（总步骤 6→7）与 V-03 防复发判据，收口 `corpus.rs` 静态 `Verified`/无损/身份全字段核对、`incremental.rs` 100 步 `old_out = inc` 真实串联与 JSON/真实 `f"..."` 重放，以及上游各修复 Phase 的合流总核销。
 
 ## 10. 待澄清事项
 

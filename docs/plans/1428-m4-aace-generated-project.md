@@ -5,13 +5,13 @@ feature_name: "M4 · 生成版的源码目录、格式串与跨模块编译"
 author: [Codex]
 created_at: 2026-12-22
 updated_at: 2026-12-22
-plan_revision: 1
+plan_revision: 2
 supersedes_spec_components: [docs/specs/auto-ac/aac-source-frontend.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
 current_step: 0
-total_steps: 6
+total_steps: 7
 ---
 
 # [PLAN-1428] M4 · 生成版的源码目录、格式串与跨模块编译
@@ -40,7 +40,7 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 
 调查基面为 `aace-dev@5fd9e92e2`、`auto-parser@2f7175c`，文档基面为 `master@7d40ea303`。以下源码位置按研发线读取。仅授权起草，实施时核实际提交、依赖和上游差额，不改生产默认或 M3/M3.5 候选。
 
-[1424](../reports/plan-1424.md) 的目录仍直接依赖 `syntax_program`、`syntax_frontend` 和 `source_ast`。[1423](../reports/plan-1423.md) 的生成驱动只追加 `app.main`。`auto-parser@2f7175c` 的 `parse_cst_for_semantics` 只读 `captures` 长度。手填捕获及 `paged_len` 通过都没有证明生成版能处理原文件。
+[1424](../reports/plan-1424.md) 的目录仍直接依赖 `syntax_program`、`syntax_frontend` 和 `source_ast`。[1423](../reports/plan-1423.md) 的生成驱动只追加 `app.main`。`auto-parser@2f7175c` 的 `parse_cst_for_semantics` 只读 `captures` 长度（已在 `plan-021-dev@288c0bc` 补齐真实捕获，但 `rt_fstr_format_room` 仍遗留 `65536` 上限，待 Parser-021 `T-04b` 解除）。首批复审另发现四项高优历史遗留须在本案收口：① `aac/semantics/semantic_tree.at:82` 与 `aac/source/source_catalog.at:116` 分块解码用 `chunk_end > end` 导致贴 EOF 32,768/65,536 B 越界；② `aac/syntax/syntax_fstr.at:88` 遗留 `65536` 硬上限，导致 >64 KiB 含 `f"..."` 模块被误拒；③ 1427 适配器 `frontend_parse_core` 先 `project_format_text` 后 `assert_lossless` 导致真实非空捕获报 `STRICT=-8`；④ 除 `domains.at`（归 1429）外，`source_catalog.at`、`desugar_{gen,source,sched}.at`、`factory.at` 仍直连旧手写语法模块，且 `tests/aac-syntax/tests/m4/frontend.rs:1291-1340` 存在伪装入口与硬编码断言、`tests/aac-syntax/src/native.rs:264` 指纹仍硬编码 `windows-x64`。手填捕获及 `paged_len` 通过都没有证明生成版能处理原文件。
 
 **依赖与写入边界**　1427 的装配接口冻结后与 1429 并行。先做双文件路径，插值使用 Parser-021 T-04 对 V-03 交付的可复验生成版本。向 T-04 回传真实结果，无需等待其结案。适配器由 1427 移交本案，1429 另写侧表消费模块。
 
@@ -67,8 +67,8 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 | 检查 | 输入与动作 | 可独立核验的结果 |
 |---|---|---|
 | V-01 | 参照 `use ws.util.hello` 建两文件，函数返回 1，改为 9，再改成 `nosuch`，修回 1 | 生成版和手写对照分别得到 1、9、拒绝、1。核调用绑定到 util 声明、错误只归 util 原文，失败无新可执行体。增补丢导入与循环依赖 |
-| V-02 | 第二文件含 `f"中文😀${name}尾"` 与手写 `__fstr`，加入 CRLF、错配分隔符和修复 | 从非空真实捕获核文本两段、合成与手写标志、原字节与 UTF-16 坐标。检查成功的 HIR 保留手写调用，错误保留精确切片并拒绝发布 |
-| V-03 | 有效源覆盖 59999/60000/60001、204800、524288 B 和跨 32768 的多字节文本。另测 524289 B 与页边坏 UTF-8 | 有效文件实际完成目录解析并核末尾声明和位置。超限报 RESOURCE，坏编码报 UTF8。只查长度、预算耗尽或超时均不算通过 |
+| V-02 | 第二文件含 `f"中文😀${name}尾"` 与手写 `__fstr`，加入 CRLF、错配分隔符和修复，并构造跨 32,768 B 页边界（含 >65,536 B 含 `f"..."`）的样本 | 从非空真实捕获核文本两段、合成与手写标志、原字节与 UTF-16 坐标。检查成功的 HIR 保留手写调用，错误保留精确切片并拒绝发布。解除 `syntax_fstr.at` 与生成包 `rt_fstr_format_room` 的 65,536 B 硬上限后，>64 KiB 含 `f"..."` 模块不得误报 RESOURCE；禁止以 180 B 短样本或纯注释大文件替代跨页格式串验证 |
+| V-03 | 有效源覆盖 59999/60000/60001、204800、524288 B、恰好 32,768/65,536 B 贴 EOF 分块解码和跨 32768 的多字节文本。另测 524289 B 与页边坏 UTF-8 | 有效文件实际完成目录解析并核末尾声明和位置，贴 EOF 分块解码零越界。超限报 RESOURCE，坏编码报 UTF8。只查长度、预算耗尽、超时或在测试中硬编码 `ParseOk`/`lossless: true` 均不算通过 |
 
 ## 7. 验收标准
 
@@ -83,7 +83,8 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 
 - [ ] T-01 · work · 冻结两文件、插值、大小边界和独立位置表，先复现现有生成路径的限制。V-01，AC-01。
 - [ ] T-02 · work · 接 T-01，接通目录与两文件检查、ABC 执行及失败恢复，交 1431 文件身份与位置接口。V-01、V-02，AC-01。
-- [ ] T-03 · work · 接 T-02，接 Parser-021 实际捕获与位置回映，验证错误修复和大文件全解析。V-02、V-03，AC-02。
+- [ ] T-02b · work · **修复 Phase（首批 1423/1424 复审 P0/P1 缺陷收口，前置 T-03）**。接 T-02，逐项修复：① `aac/semantics/semantic_tree.at:82` 与 `aac/source/source_catalog.at:116` 分块 UTF-8 解码 `chunk_end > end` 改为 `>=` 并补 32,768/65,536 B 贴 EOF 切片回归；② 解除 `aac/syntax/syntax_fstr.at:88,291,307` 扁平 `65536` 硬上限并核实 `aac/support/paged.at:253` `b0 < 0`、`source_position.at` 入口守卫、`source_catalog.at` 流式读取上限及 `syntax_smoke.at:370` 残留 `60000` 检查；③ 修正 `tests/aac-syntax/aace_generated_frontend.at::frontend_parse_core` 先 `assert_lossless` 后 `project_format_text` 的调用顺序（闭环 Parser-021 T-04 发现的 `STRICT=-8`）并对齐 `semantic_frontend.at` 的 `mode`/非空缓冲 `-9`/错误码契约；④ 迁移 `aac/source/source_catalog.at`、`aac/semantics/desugar_{gen,source,sched}.at`、`aac/host/cte-entry/factory.at` 去除对旧手写 `syntax_*`/`source_ast` 的直连导入；⑤ 修复 `tests/aac-syntax/tests/m4/frontend.rs:1291-1340` 伪装 `entrypoint` 与丢弃 `DIAGS\n` 后硬编码 `ParseOk`/`lossless: true` 的测试捷径，补真实跨 256/32,768 B 源码解析测试，并修正 `tests/aac-syntax/src/native.rs:264` 硬编码 `windows-x64` 指纹。V-01、V-02、V-03，AC-01、AC-02。
+- [ ] T-03 · work · 接 T-02b 与 Parser-021 T-04b，接实际捕获与位置回映，验证错误修复和含 `f"..."` 的跨页/大文件全解析。V-02、V-03，AC-02。
 - [ ] T-04 · work · 接 T-03，在 1426 基面复验编辑与重开，执行 §6 完整组和原生验证，回交两仓实测差异。V-01～03，AC-01、AC-02。
 - [ ] T-05 · review · 接 T-04，独立在同树复核 §6 的真实路径与失败出口，记录结论。AC-03。
 - [ ] T-06 · merge · 接 T-05 通过，复验并合回 `aace-dev`，沉淀 SD-01、报告、路线和归档，核清理结果。AC-04。
@@ -91,6 +92,8 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 ## 9. 复审记录
 
 2026-12-22 · stage: new · PLAN-1428 r1 · outcome: pass · next: work（确认并具备 §4 对应输入后）。草案 0/6，未实施、未运行验收。
+
+2026-12-22 · stage: new · PLAN-1428 r2 · outcome: pass · next: work（保留 `drafting` 0/7，由在途 `plan-1428-dev` 按 r2 吸收）。基于首批 M4（1423/1424/Parser-021）代码复审与 Parser-021 T-04 交接，新增修复 Phase `T-02b`（总步骤 6→7）与 V-02/V-03 防复发判据，收口分块解码越界、`syntax_fstr.at` 65,536 上限、1427 适配器 `assert_lossless` 时序、非领域 `aac/` 模块旧手写直连、`frontend.rs` 伪装断言及 `native.rs` 过期指纹。
 
 ## 10. 待澄清事项
 

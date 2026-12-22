@@ -5,13 +5,13 @@ feature_name: "M4 · 组件事件载荷、共享检查与实际执行"
 author: [Codex]
 created_at: 2026-12-22
 updated_at: 2026-12-22
-plan_revision: 1
+plan_revision: 2
 supersedes_spec_components: [docs/specs/auto-ac/aac-semantic-authority.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
 current_step: 0
-total_steps: 6
+total_steps: 7
 ---
 
 # [PLAN-1430] M4 · 组件事件载荷、共享检查与实际执行
@@ -40,7 +40,7 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 
 调查基面为 `aace-dev@5fd9e92e2`、`auto-parser@2f7175c`，文档基面为 `master@7d40ea303`。以下源码位置按研发线读取。仅授权起草，实施时核实际提交、依赖和上游差额，不改生产默认或 M3/M3.5 候选。
 
-[1425](../reports/plan-1425.md) 已隔离 handler 帧并登记 `parameter_decl()`，但 `age-handler-param-name` 仍可能为 `type_unknown()`。`domain_check_dispatch` 的 0 仅说明结构准入。尤其是 `Add(true)` 不能仅凭实参数量合法就执行。原测试包括 Rust 参考及 shim，需单独证明 Auto 的实际判定。参照 [Design 79](../design/79-amp-unified-meta-programming.md#amp-m4-m6)。
+[1425](../reports/plan-1425.md) 已隔离 handler 帧并登记 `parameter_decl()`，但 `age-handler-param-name` 仍可能为 `type_unknown()`（实测 `infer_source` 报 `TRC=-20`）。`domain_check_dispatch` 的 0 仅说明结构准入，且首批代码复审确认四项生产级缺口须在本案一并闭环：① `domains.at` 新增的 `domain_event_report`/`domain_check_dispatch` 在 `aac/` 生产管线零调用者，仅由测试 shim 调用；② `typecheck.at:786,2363-2372,2681,2695` 挂钩针对 `let-stmt`/`var-stmt`/`return-stmt`，与真实 `grammars/auto-source.at` 产出的 `age-on-let`/`age-on-var`/`age-on-return`/`age-on-assign`/`age-view-assign-stmt`/`age-view-assign-viewdata-stmt`/`age-on-member-assign`/`age-on-member` 脱节，导致真实事件处理器内借用/移动/不可变参数赋值检查无法触发，原测试还依赖手造 4 行假 AST；③ `domain_check_dispatch`（L858-911）忽略调用点实参位置 `arg_start`/`arg_end`（错误诊断仅发声明节点跨度），且缺 `node_row` 越界与领域节点种类校验；④ 1425 V-02 仅在 Rust 普通函数测借用/同名异包并使用弱子串断言，未在真实事件处理器上下文验普通-事件对等与真实泛型约束。尤其是 `Add(true)` 不能仅凭实参数量合法就执行。原测试包括 Rust 参考及 shim，需单独证明 Auto 的实际判定。参照 [Design 79](../design/79-amp-unified-meta-programming.md#amp-m4-m6)。
 
 **依赖与写入边界**　依赖 1429 的已验声明与来源、1427 的生成装配。先做单组件。与 1428 共享的驱动由 1428 维护，本案另增事件驱动。多模块用例等 1428 的稳定接口。与 1431 只交换已提交的诊断样本。
 
@@ -67,8 +67,8 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 | 检查 | 输入与动作 | 可独立核验的结果 |
 |---|---|---|
 | V-01 | 普通 `add(7)` 与 `.Add(delta)` 内的同一调用。另以 [现有 AGE 会话的 Counter 原文](../../../auto-ui/crates/age-ace-session/tests/legacy_ui_events_and_lifecycle_1297.rs) 为输入，Counter 从零依次接收 7、5 | 核形参为 int 且绑定到本 handler。受检执行读回 count 7→12、last 7→5。改变 handler 算术后状态按对应预期变化，排除硬编码 |
-| V-02 | `Add(true)`、缺参、多参、重复变体、声明与注解不合、从未派发的坏 handler | 值类型错在共享检查处拒绝，数量及重复由领域拒绝。按 1425 参考分辨 `source.type-mismatch`、`source.age.component-event` 与 `source.age.msg-duplicate`，核原文及阶段。坏输入不发布可执行结果，已有效的状态和事件计数不变 |
-| V-03 | 同名模型与参数、多载荷异型槽、相邻 handler 漏用参数，重放 1425 合法借用和非法逃逸 | 裸名与 `.count` 分别指向参数与模型。换槽或越域拒绝，不以无关错误充数。可借用与逃逸的判断在普通和事件路径一致 |
+| V-02 | `Add(true)`、缺参、多参、重复变体、声明与注解不合、从未派发的坏 handler | 值类型错在共享检查处拒绝，数量及重复由领域拒绝。按 1425 参考精确断言诊断码 `source.type-mismatch`、`source.age.component-event` 与 `source.age.msg-duplicate`（禁止弱子串匹配），核**调用点作者实参跨度**（非仅声明跨度）及阶段。坏输入不发布可执行结果，已有效的状态和事件计数不变 |
+| V-03 | 同名模型与参数、多载荷异型槽、相邻 handler 漏用参数，在**真实解析的普通函数与 `age-on-*` 事件处理器双上下文**重放同名异包、真实泛型约束、不可变 handler 参数赋值、合法借用和非法逃逸 | 裸名与 `.count` 分别指向参数与模型。换槽或越域拒绝，不以无关错误充数。`age-on-let`/`age-on-var`/`age-on-return`/`age-on-assign` 等真实节点触发共享绑定、类型、`enclosing_frame_or_handler` 与借用逃逸判断（禁止手造假 AST），普通和事件路径结果一致 |
 
 ## 7. 验收标准
 
@@ -82,7 +82,8 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 按 §2 写入范围与 §6 入口执行，每步记录命令、提交与可区分的结果。
 
 - [ ] T-01 · work · 用 1425 与 1429 定位未知类型和效果边界，固定普通与组件两套原文及预期。V-01，AC-01。
-- [ ] T-02 · work · 接 T-01，实现按声明注入载荷和最小受检运行路径，验证实际状态变化。V-01、V-02，AC-01。
+- [ ] T-01b · work · **修复 Phase（首批 1425 语义管线真实接线与事件语法/诊断修复，前置 T-02）**。接 T-01，逐项闭环：① 将 `domains.at::{domain_event_report,domain_check_dispatch}` 接入真实 AACE 语义/受检事件驱动管线（消除零生产调用者状态）；② 修复 `binding.at` 与 `typecheck.at` 对真实 `age-on-let`/`age-on-var`/`age-on-return`/`age-on-assign`/`age-view-assign-stmt`/`age-view-assign-viewdata-stmt`/`age-on-member-assign`/`age-on-member` 节点的支持，确保 `enclosing_frame_or_handler`、不可变参数赋值拒绝与局部借用逃逸在真实解析 AST 上生效（替代手造 4 行假 AST）；③ 修复 `domains.at::domain_check_dispatch` 在业务拒绝路径使用作者实参跨度 `arg_start..arg_end`（保留声明关联），并补 `node_row` 边界与领域节点种类检查；④ 补齐事件处理器上下文的同名异包、真实泛型约束（非仅 `type Bad as Tag`）及精确诊断码断言。V-02、V-03，AC-01、AC-02。
+- [ ] T-02 · work · 接 T-01b，实现按声明注入载荷（消除 `age-handler-param-name` `TRC=-20`）和最小受检运行路径，验证实际状态变化。V-01、V-02，AC-01。
 - [ ] T-03 · work · 接 T-02，补拒绝、作用域与借用检查，逐处移除本路径的重复解释，交 1431 诊断输入。V-02、V-03，AC-02。
 - [ ] T-04 · work · 接 T-03，完成 §6 实跑、原生回归与批量到期登记，提交给 1432 的事件状态和来源记录。V-01～03，AC-01、AC-02。
 - [ ] T-05 · review · 接 T-04，独立在同树复核 §6 的真实路径与失败出口，记录结论。AC-03。
@@ -91,6 +92,8 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 ## 9. 复审记录
 
 2026-12-22 · stage: new · PLAN-1430 r1 · outcome: pass · next: work（确认并具备 §4 对应输入后）。草案 0/6，未实施、未运行验收。
+
+2026-12-22 · stage: new · PLAN-1430 r2 · outcome: pass · next: work（保留 `drafting` 0/7）。基于首批 1425 深度代码复审，新增修复 Phase `T-01b`（总步骤 6→7）与 V-02/V-03 防复发判据，收口 `domains.at` 零生产调用者、`typecheck.at`/`binding.at` 与真实 `age-on-*` 语法节点脱节、`domain_check_dispatch` 忽略实参跨度及事件上下文对等/泛型/精确码断言缺失。
 
 ## 10. 待澄清事项
 
