@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case, auto-av, auto-ac, auto-a2r, auto-abi, stdlib]
-current_step: 3
+current_step: 4
 total_steps: 8
 ---
 
@@ -120,7 +120,7 @@ if ($LASTEXITCODE) { throw '三端复验失败' }
 - [x] T-01 work · 获授权后，核 `docs/reports/plan-1375.md` 至 `plan-1378.md`、历史提交及 §5 债务，列可复用条件与缺件。V-01，AC-01。（2026-12-22：只读核对完成，D06 冻结源差额已列，见 §9；清单生成与变异检出归 T-02）
 - [x] T-02 work · 接 T-01 和 D06 采用清单，用 `auto-case` 冻结两端键与依赖，交 J02、J03 确认共同版本。V-01，AC-01。（2026-12-22：两份清单、变异负控与冻结源映射完成，见 §9；J02、J03 未开工，共同版本待其确认）
 - [x] T-03 work · 接 T-02，核 `scripts/test-groups.toml` 和 Windows 三组实跑及平台反控。V-02，AC-02。同步核本案集中验收交接项。（2026-12-23：同版 `e8fbe95a9e` 重跑三组与平台反控完成；AC 636/636、A2R 670/670 整组 PASS；AV 最佳整组 752 PASS+1 ERROR，同 `source_state` 下逐键 PASS 并集 753/753（2 键由隔离 PASS 补足，单次整组 `gate_passed=true` 未取得，如实留档），1078 14→15 与 AMD64 PE/ARM64 ELF 反控有效；1413-W 同版复用核对完成，见 §9）
-- [ ] T-04 work · 接 T-02，核标准库、P0/P1 和 A08 既有反例与真实消费者。V-03，AC-02。
+- [x] T-04 work · 接 T-02，核标准库、P0/P1 和 A08 既有反例与真实消费者。V-03，AC-02。（2026-12-23：全部 13 个组次/并集一次通过、0 首红，同一 `source_state=89c59038…`；`ace-av` 2625 PASS、`plan1369_` 4/4、标准库 2+23 PASS、`ace-abi` 459 PASS、A08/职责组并集全 PASS；SQLite/TLS DLL 预制件已核，具名 P0/P1 用例均实证 PASS，D-1361-01 `rt.rs` 与 931 金样相对 1375 未变，见 §9）
 - [ ] T-05 work · 接 T-02，按 `scripts/ace_linux_suite.py` 核制备、目标实跑与清理。V-04，AC-03。
 - [ ] T-06 work · 接 T-03～05，复算差异，形成 §9 交接和 `docs/reports/plan-1418.md` 草稿。V-05，AC-04。
 - [ ] T-07 review · 接 T-06，独立核实 V-01～05、遗漏、规避、告警、格式与三项规范字段，记录到 §9 和拟新增的 `docs/reviews/plan-1418.md`。AC-05。
@@ -209,6 +209,31 @@ if ($LASTEXITCODE) { throw '三端复验失败' }
 - **占用与 1413-W 交接核对**　运行前占用预检等到 `cargo.exe/rustc.exe` 归零才启动；准备前其它会话占用（`ape-wave7c` 的 `auto-parser-cli` 等）已记录，期间未杀他人进程、未跑 Linux/WSL 腿。**1413-W**：分平台交接表标为 Windows 已闭环（W1 1399、W2 1400 已归档消费，`1043/1043`）；实测提交 `25b79285a9` 与 W1 复核提交 `3d0aafb620` 到 `e8fbe95a9e` 在 `crates/a2r-std`、`auto-generation-core`、`auto-host-runtime`、`a2x-{rust,core,ts,worker,python}` 及 `Cargo.lock` 上 `git diff` 为空，同版证据可复用；本案 T-04 另在当前提交补跑 `ace-a2x` 与 `ace-abi` 完整组。
 
 next: T-04（V-03 标准库、P0/P1 与受影响职责组）。
+
+### 2026-12-23 · stage: work · PLAN-1418 r2 · T-04 · V-03 标准库、P0/P1 与职责组并集（Windows）
+
+- **范围与身份**　提交 `e8fbe95a9e`、工作树全程干净（前后 `git status --porcelain` 均空），全部阶段同一 `source_state=89c59038b9646d2b5d79a7a0ac1f4767ebe65fd58bece0bfcbb8287e5a182cd0`（与 T-03 三组完全相同），每次运行 `source_state == prepared_source_state` 且 `gate_passed=true`、parent rc=0、child errors=0。材料 `plan-1418/auto-lang/t04/`（汇总 `t04-final-summary.json`）。Windows 本机实跑，未跑 Linux/WSL 腿，保留原 ignored/排除条件。
+- **SQLite/TLS 预制件与标准库**　先 `ace-av --prepare-only`（481.14 s，rc 0）预建 provider，核得 `target/debug/ace_std_sqlite.dll` 与 `ace_tls_stream_provider.dll` 均已生成并记录摘要；随后 `ace-stdlib ace-stdlib-full` 独立 `--prepare-only`（226.85 s）与 `--run-prepared`（35.47 s）：`ace-stdlib` **2/2 PASS**、`ace-stdlib-full` **23/23 PASS**（含 SQLite/TLS 真实 provider 加载用例，未发生 1376 当时的 `missing built provider dll` 首红）。
+- **完整职责组结果**（executed = PASS，`excluded` 为原条件排除/ignored）：
+
+| 阶段 | 准备 s | 运行墙钟 s（invocation s） | 结果 |
+|---|---|---|---|
+| `ace-av` 全组 | 481.14 | 317.90（317.85） | 2625 PASS，excluded 1，errors 0，`gate_passed=true` |
+| `ace-av --test-name plan1369_`（复用 `av` prepared） | —（复用） | 22.84（22.83） | 4/4 PASS，`gate_passed=true` |
+| `ace-stdlib` + `ace-stdlib-full` | 226.85 | 35.47（3.22 + 32.24） | 2 PASS + 23 PASS，errors 0 |
+| `ace-abi` | 101.06 | 105.08（105.07） | 459 PASS，excluded 0，errors 0 |
+| 并集：`ace-native`/`ace-a2x`/`ace-lowering`/`ace-source`/`ace-adapters`/`ace-foreign-contract`/`auto-bindgen` | 386.60 | 202.42（78.11 / 93.09 / 1.33 / 17.16 / 10.43 / 1.13 / 1.04） | 545(ex 2) / 718(ex 15) / 12 / 1449(ex 1) / 130(ex 6) / 73 / 48 全 PASS，errors 0 |
+
+  discovery 与 cleanup 未从 invocation 墙钟中单独拆分（同阶段内逐 invocation 顺序执行，不并发）。本计划未新增任何测试用例（**no new cases**；libtest `exec_time` 为原有用例原始样本耗时，其原预算/忽略条件未改）。
+- **V-03 点名行为逐项核对**（在以上 `results.json` 的 libtest `event="ok"` 行中实证命中，全名清单在 `t04-final-summary.json`）：
+  - 1369 文件替换/回环 HTTP：`plan1369_` 专测 4/4 PASS（`plan1369_v01_v02_file_path_nul_replace_and_reopen_cross_end`、HTTP framing/errors/recovery、文件与 HTTP 两个 unauthorized 拒绝与恢复测试）；另在 Aunix `/4` 标准库中亦独立跑替换失败保旧与回环 HTTP（见 T-05）。
+  - 1338 安全：`plan1338_memory_safety` 模块 AV 13 个测试全部 `ok`（另 `ace-native` 全组 545 PASS 含 native 1338 模块）。
+  - 1360～1361 移后再读拒绝、捕获与释放：`plan1360_*` 3 项、`move_then_read` 拒绝 2 项、`use_after_move` 6 项、`plan1361_owned_async_capture` 5 项（含 v04 use-after-move/负控与 v05 多轮生命周期/ledger 负控）均 `ok`；最后持有者释放 `last_owner` 相关 5 项 `ok`（含 `shared_handle_releases_once_at_last_owner`、`releases_last_owner`）。931 Rust 用例 `p931_*` **13/13 `ok`**（在 `ace-a2x` 组内）。
+  - 1370～1374 挂起、异常写回、异步端口迟到不串代：`plan1370_*` 4 项（取消恢复、泛型异步值变化、限额、借用先消费再 wait）`ok`；生成器挂起/关闭与终持断言 `m2_v03_generator_lazy_suspend_finally_and_idempotent_close`、`m3_generator_*`（交错实例保留调用方载荷至终释放等）`ok`；1372 异常写回 `owned_mut_writeback_commits_before_the_remaining_frame_sweep`、`owned_mut_writeback_commit_fault_finishes_unwound_frame_cleanup` `ok`；1373 时钟/provider 替换 `avrs_stdlib_1114` 模块 12 项与 `stdlib_autodown_ffi_1293_exec` `ok`；1374 异步 FFI 终态 `ffi_3b_slice_async_parity_1310` 模块 6 项全 `ok`（含 `v06_p0_async_safety_hardening_1311` 所在模块）。1374 迟到 A/B 999 vs 44 次序与 generation 语义由该模块原断言保证。
+- **点名债务 §5.3 复核（`debt-facts.json`）**　五项均仍 OPEN 于债务表，均非本期三端/标准库/P0P1 必验阻断（沿用 1376 收口口径）：① `D-1346-01` 类型嵌套深度（12k 层栈溢出类探针）超公共语料规模，语料无此输入，留语言 owner；② `D-1361-01` 931 `record-text` 金样 `a2x_runtime.rs` 快照漂移：`crates/a2x-rust/src/rt.rs` git blob 在 1375 候选 `9dc0f8c675` 与当前 HEAD 同为 `8baf51de…`、`a2r-owned-temporaries-931/` 金样目录零 diff，而 931 逻辑 Rust 套件 13 项与语言 A2R 670 行全 PASS，证明非本期承诺回归；③ `D-1371-01` `av.parity.1089.close-finally-once/ac-direct` 在 T-03 `identity.json` 仍为原具名 SKIP（`source.nested-fn-no-capture` / `skip_owner=PLAN-1068`），未改声明、未充 PASS；④ `D-1375-01` `legacy-map.tsv` SHA 仍为 `3a0c303b…`（未变），30 个非公共目标 Case 前缀在 `language.suite` 中出现数为 **0**，不计公共 PASS；⑤ `D-1375-02` Gen1 `fmod` 的 `gen1.link.fmod` `named_gap` 分类仍在 `ac_gen1.rs`（行 732），`gen1` RUN 28 行属 Gen1 车道，按 §5.2 不计入 J01 三端分母（三端只取 `av`/`ac-direct`/`a2r`）。
+- **新增差异/反控补充**　D06 `6766cd8286` 到实测 `e8fbe95a9e` 的 14 个非测试代码文件差额已在 T-03 §9 条目列出；其中 `crates/av` 缓存与 `project_script.rs` 消费者组 `ace-av` 在本轮 2625 PASS，D06 正式采用源是否更新由 D06/J03 决定（列入 J03 交接待确认项）。
+
+next: T-05（V-04 Aunix 制备、目标实跑、负控与回收）。
 
 ## 10. 待澄清事项
 
