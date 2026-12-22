@@ -1338,7 +1338,10 @@ fn main() Str {{
         let gen_cst_raw = run_av_auto_package_str("v02-gen-cst", &gen_cst_driver_mods, None)
             .expect("generated cst compare run");
         let (head, rest) = gen_cst_raw.split_once("\n").unwrap();
-        assert!(head.contains("STRICT=30 STROWS=30 OBS=30 OROWS=30 OD=0"), "{gen_cst_raw}");
+        assert!(
+            head.contains("STRICT=30 STROWS=30 OBS=30 OROWS=30 OD=0"),
+            "{gen_cst_raw}"
+        );
         let (cst_part, diag_part) = rest.split_once("DIAGS\n").unwrap();
         let cst_body = cst_part.strip_prefix("CST\n").unwrap().to_string();
         let gen_diags: Vec<DiagnosticEntry> = diag_part
@@ -1505,7 +1508,11 @@ fn v03_real_cross_page_source_parse_generated_and_handwritten() {
         let src = format!(
             "// {pad1}\nfn first() int {{ return 1 }}\n// {pad2}\nfn main() int {{ return 2 }}\n"
         );
-        assert!(src.len() > 256, "sample must cross internal page: {}", src.len());
+        assert!(
+            src.len() > 256,
+            "sample must cross internal page: {}",
+            src.len()
+        );
         let main_start = src.find("fn main").unwrap();
         let driver = format!(
             r#"use app.aace_frontend_rt.rt_int_to_str
@@ -1539,7 +1546,8 @@ fn main() Str {{
 "#
         );
         let mods = generated_semantic_modules(&gen_files, &driver);
-        let out = run_av_auto_package_str("v03-real-page", &mods, None).expect("real cross-page parse");
+        let out =
+            run_av_auto_package_str("v03-real-page", &mods, None).expect("real cross-page parse");
         assert_eq!(
             out,
             format!("LEN={} STRICT=39 OBS=39 DIAGS=0", src.len()),

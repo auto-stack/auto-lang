@@ -9,6 +9,8 @@
 //            row's original location and the module identity row
 //   decode - `byte_text_range` over the whole file; reports byte text size
 //            and the decoded scalar count (32,768 / 65,536 B EOF chunks)
+//   span   - `semantic_tree.span_text` over the whole file (same EOF chunk
+//            boundary; reports decoded scalar count and EOF tail scalar)
 //   catalog - `catalog_directory` over the directory; first line only
 use app.paged.paged_new
 use app.paged.paged_len
@@ -19,6 +21,7 @@ use app.source_catalog.catalog_locate
 use app.source_catalog.catalog_file_identity
 use app.source_catalog.byte_text_range
 use app.source_catalog.from_int
+use app.semantic_tree.span_text
 use app.source_position.position_report
 use app.semantic_frontend.frontend_observe_semantic_source
 use app.semantic_frontend.frontend_ast_stride
@@ -69,6 +72,16 @@ fn run_decode(file Str, out Str) int {
     return say(out, report)
 }
 
+fn run_span(file Str, out Str) int {
+    var src = paged_new()
+    let loaded = paged_read_file_capped(file, 524288, src)
+    if (loaded != 0) { return say(out, "READ_ERR " + from_int(loaded)) }
+    let n = paged_len(src)
+    let text = span_text(src, 0, n)
+    let tail = text.char_at(text.len() - 1).to_codepoint()
+    return say(out, "SPAN bytes=" + from_int(n) + " chars=" + from_int(text.len()) + " tail=" + from_int(tail))
+}
+
 fn run_position(file Str, out Str) int {
     var src = paged_new()
     let loaded = paged_read_file_capped(file, 524288, src)
@@ -100,6 +113,7 @@ fn main() int {
     if (out.len() == 0) { return 2 }
     if (mode == "parse") { return run_parse(file, out) }
     if (mode == "decode") { return run_decode(file, out) }
+    if (mode == "span") { return run_span(file, out) }
     if (mode == "position") { return run_position(file, out) }
     if (mode == "fstr") { return run_fstr(file, out) }
     if (mode == "catalog") { return say(out, catalog_directory("aac", "demo", get("AAC1428_DIR"), get("AAC1428_INVENTORY"))) }

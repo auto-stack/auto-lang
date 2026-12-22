@@ -22,30 +22,99 @@ const SOURCE_POSITION: &str = include_str!("../../../../aac/source/source_positi
 const SEMANTIC_TREE: &str = include_str!("../../../../aac/semantics/semantic_tree.at");
 
 const CORE_HIR_DEPS: &[(&str, &str)] = &[
-    ("atom_data.at", include_str!("../../../../aac/support/atom_data.at")),
-    ("core_index.at", include_str!("../../../../aac/support/core_index.at")),
-    ("digest.at", include_str!("../../../../aac/support/digest.at")),
-    ("binding.at", include_str!("../../../../aac/semantics/binding.at")),
-    ("choices.at", include_str!("../../../../aac/semantics/choices.at")),
-    ("float_literal.at", include_str!("../../../../aac/semantics/float_literal.at")),
-    ("foreign_contract.at", include_str!("../../../../aac/semantics/foreign_contract.at")),
-    ("foreign_json.at", include_str!("../../../../aac/semantics/foreign_json.at")),
-    ("initializers.at", include_str!("../../../../aac/semantics/initializers.at")),
-    ("nominal_layout.at", include_str!("../../../../aac/semantics/nominal_layout.at")),
-    ("numeric_literal.at", include_str!("../../../../aac/semantics/numeric_literal.at")),
-    ("patterns.at", include_str!("../../../../aac/semantics/patterns.at")),
-    ("specs.at", include_str!("../../../../aac/semantics/specs.at")),
-    ("typecheck.at", include_str!("../../../../aac/semantics/typecheck.at")),
-    ("types.at", include_str!("../../../../aac/semantics/types.at")),
-    ("core_atom_bound.at", include_str!("../../../../aac/hir/core_atom_bound.at")),
-    ("core_globals.at", include_str!("../../../../aac/hir/core_globals.at")),
-    ("core_hir.at", include_str!("../../../../aac/hir/core_hir.at")),
-    ("core_ops.at", include_str!("../../../../aac/hir/core_ops.at")),
-    ("core_records.at", include_str!("../../../../aac/hir/core_records.at")),
-    ("base_abc.at", include_str!("../../../../aac/mir/base_abc.at")),
+    (
+        "atom_data.at",
+        include_str!("../../../../aac/support/atom_data.at"),
+    ),
+    (
+        "core_index.at",
+        include_str!("../../../../aac/support/core_index.at"),
+    ),
+    (
+        "digest.at",
+        include_str!("../../../../aac/support/digest.at"),
+    ),
+    (
+        "binding.at",
+        include_str!("../../../../aac/semantics/binding.at"),
+    ),
+    (
+        "choices.at",
+        include_str!("../../../../aac/semantics/choices.at"),
+    ),
+    (
+        "float_literal.at",
+        include_str!("../../../../aac/semantics/float_literal.at"),
+    ),
+    (
+        "foreign_contract.at",
+        include_str!("../../../../aac/semantics/foreign_contract.at"),
+    ),
+    (
+        "foreign_json.at",
+        include_str!("../../../../aac/semantics/foreign_json.at"),
+    ),
+    (
+        "initializers.at",
+        include_str!("../../../../aac/semantics/initializers.at"),
+    ),
+    (
+        "nominal_layout.at",
+        include_str!("../../../../aac/semantics/nominal_layout.at"),
+    ),
+    (
+        "numeric_literal.at",
+        include_str!("../../../../aac/semantics/numeric_literal.at"),
+    ),
+    (
+        "patterns.at",
+        include_str!("../../../../aac/semantics/patterns.at"),
+    ),
+    (
+        "specs.at",
+        include_str!("../../../../aac/semantics/specs.at"),
+    ),
+    (
+        "typecheck.at",
+        include_str!("../../../../aac/semantics/typecheck.at"),
+    ),
+    (
+        "types.at",
+        include_str!("../../../../aac/semantics/types.at"),
+    ),
+    (
+        "core_atom_bound.at",
+        include_str!("../../../../aac/hir/core_atom_bound.at"),
+    ),
+    (
+        "core_globals.at",
+        include_str!("../../../../aac/hir/core_globals.at"),
+    ),
+    (
+        "core_hir.at",
+        include_str!("../../../../aac/hir/core_hir.at"),
+    ),
+    (
+        "core_ops.at",
+        include_str!("../../../../aac/hir/core_ops.at"),
+    ),
+    (
+        "core_records.at",
+        include_str!("../../../../aac/hir/core_records.at"),
+    ),
+    (
+        "base_abc.at",
+        include_str!("../../../../aac/mir/base_abc.at"),
+    ),
     ("base_ir.at", include_str!("../../../../aac/mir/base_ir.at")),
-    ("lower_base.at", include_str!("../../../../aac/mir/lower_base.at")),
-    ("verify_base.at", include_str!("../../../../aac/mir/verify_base.at")),
+    (
+        "lower_base.at",
+        include_str!("../../../../aac/mir/lower_base.at"),
+    ),
+    (
+        "verify_base.at",
+        include_str!("../../../../aac/mir/verify_base.at"),
+    ),
 ];
 
 fn run_on_big_stack<F: FnOnce() + Send + 'static>(f: F) {
@@ -104,7 +173,12 @@ fn retain_reachable_std_inputs(
 fn retain_reachable_app_files(files: Vec<(String, String)>) -> Vec<(String, String)> {
     let by_id: BTreeMap<String, (String, String)> = files
         .into_iter()
-        .map(|(name, src)| (name.strip_suffix(".at").unwrap_or(&name).to_string(), (name, src)))
+        .map(|(name, src)| {
+            (
+                name.strip_suffix(".at").unwrap_or(&name).to_string(),
+                (name, src),
+            )
+        })
         .collect();
     let refs = |src: &str| -> Vec<String> {
         let mut out = Vec::new();
@@ -151,7 +225,10 @@ fn generated_profile_modules() -> Vec<(String, String)> {
         ace_aac_syntax_conformance::PAGED_FILE_SOURCE.to_string(),
     ));
     closure.push(("source_catalog.at".to_string(), SOURCE_CATALOG.to_string()));
-    closure.push(("source_position.at".to_string(), SOURCE_POSITION.to_string()));
+    closure.push((
+        "source_position.at".to_string(),
+        SOURCE_POSITION.to_string(),
+    ));
     closure.push(("semantic_tree.at".to_string(), SEMANTIC_TREE.to_string()));
     closure
 }
@@ -203,24 +280,25 @@ fn prepare_av(tag: &str, files: &[(String, String)]) -> PreparedAv {
         ace_core::source::packages::ProviderChoice::Auto,
         ace_core::source::packages::TargetOs::Linux,
     );
-    let product = ace_source_query::modules::packages::compile_package_product_auto_prepared_with_context(
-        &inputs,
-        "app::main",
-        &caps,
-        BUDGET,
-        Some(&ctx),
-        |_| Ok(()),
-    )
-    .unwrap_or_else(|ds| {
-        panic!(
-            "{tag} compile: {} {} {} @{}..{}",
-            ds[0].module,
-            ds[0].diagnostic.code,
-            ds[0].diagnostic.message,
-            ds[0].diagnostic.span.start,
-            ds[0].diagnostic.span.end
+    let product =
+        ace_source_query::modules::packages::compile_package_product_auto_prepared_with_context(
+            &inputs,
+            "app::main",
+            &caps,
+            BUDGET,
+            Some(&ctx),
+            |_| Ok(()),
         )
-    });
+        .unwrap_or_else(|ds| {
+            panic!(
+                "{tag} compile: {} {} {} @{}..{}",
+                ds[0].module,
+                ds[0].diagnostic.code,
+                ds[0].diagnostic.message,
+                ds[0].diagnostic.span.start,
+                ds[0].diagnostic.span.end
+            )
+        });
     let init_names: Vec<String> = product
         .bound
         .module_init_order
@@ -235,7 +313,11 @@ fn prepare_av(tag: &str, files: &[(String, String)]) -> PreparedAv {
         &init_names,
     )
     .unwrap_or_else(|e| panic!("{tag} lower: {e:?}"));
-    if !mir.capabilities.iter().any(|c| c == RUNTIME_TEXT_CAPABILITY) {
+    if !mir
+        .capabilities
+        .iter()
+        .any(|c| c == RUNTIME_TEXT_CAPABILITY)
+    {
         mir.capabilities.push(RUNTIME_TEXT_CAPABILITY.to_string());
     }
     let units = ace_av::cache::split_units(&mir).unwrap_or_else(|e| panic!("{tag} split: {e}"));
@@ -281,7 +363,9 @@ impl PreparedAv {
         };
         let mut backend = LinuxPlatformIo::default();
         for (k, v) in env {
-            backend.env_overrides.insert(k.as_bytes().to_vec(), Some(v.as_bytes().to_vec()));
+            backend
+                .env_overrides
+                .insert(k.as_bytes().to_vec(), Some(v.as_bytes().to_vec()));
         }
         let (out, _trace, _) = ace_av_core::av::execute_program_platform(
             &self.snap,
@@ -558,7 +642,6 @@ fn main() Str {{
     )
 }
 
-
 fn section<'a>(out: &'a str, name: &str) -> &'a str {
     let marker = format!("==={name}===\n");
     let start = out
@@ -610,7 +693,11 @@ fn v01_generated_two_file_binding_failure_and_repair() {
         let d_bad = base.join("bad");
         std::fs::create_dir_all(&d_bad).unwrap();
         std::fs::write(d_bad.join("main.at"), MAIN_USE_HELLO).unwrap();
-        std::fs::write(d_bad.join("util.at"), "pub fn hello() int { return nosuch }\n").unwrap();
+        std::fs::write(
+            d_bad.join("util.at"),
+            "pub fn hello() int { return nosuch }\n",
+        )
+        .unwrap();
         let d_rep = base.join("repaired");
         std::fs::create_dir_all(&d_rep).unwrap();
         std::fs::write(d_rep.join("main.at"), MAIN_USE_HELLO).unwrap();
@@ -629,10 +716,16 @@ fn v01_generated_two_file_binding_failure_and_repair() {
             bad.contains("ERROR bind.unresolved 1 util.at 28..34"),
             "{bad}"
         );
-        assert!(!bad.contains("DECLS "), "failed project must publish no decls: {bad}");
+        assert!(
+            !bad.contains("DECLS "),
+            "failed project must publish no decls: {bad}"
+        );
         let repaired = section(&out, "repaired");
         assert!(repaired.starts_with("PROJECT files=2 "), "{repaired}");
-        assert!(repaired.contains("target_loc=1 util.at 7..31"), "{repaired}");
+        assert!(
+            repaired.contains("target_loc=1 util.at 7..31"),
+            "{repaired}"
+        );
         assert!(repaired.contains("loc=0 main.at "), "{repaired}");
         assert!(repaired.contains("DECLS "), "{repaired}");
     });
@@ -648,8 +741,16 @@ fn v01_generated_two_file_missing_import_and_cycle() {
         std::fs::write(d_miss.join("util.at"), "pub fn hello() int { return 1 }\n").unwrap();
         let d_cyc = base.join("cycle");
         std::fs::create_dir_all(&d_cyc).unwrap();
-        std::fs::write(d_cyc.join("a.at"), "use ws.b.y\npub fn x() int { return y() }\n").unwrap();
-        std::fs::write(d_cyc.join("b.at"), "use ws.a.x\npub fn y() int { return x() }\n").unwrap();
+        std::fs::write(
+            d_cyc.join("a.at"),
+            "use ws.b.y\npub fn x() int { return y() }\n",
+        )
+        .unwrap();
+        std::fs::write(
+            d_cyc.join("b.at"),
+            "use ws.a.x\npub fn y() int { return x() }\n",
+        )
+        .unwrap();
         let scenarios = format!(
             "missing|{}|main.at;cycle|{}|a.at,b.at",
             d_miss.to_str().unwrap(),
@@ -670,10 +771,7 @@ fn v01_generated_two_file_missing_import_and_cycle() {
 fn v02_generated_fstring_captures_flags_crlf() {
     run_on_big_stack(|| {
         let ok_src = "// 中文 😀\r\nfn __fstr(a Str) Str { return a }\r\nfn main() int {\r\n    let name = \"hi\"\r\n    let explicit = __fstr(\"手写\")\r\n    let s = f\"中文😀${name}尾\"\r\n    return 1\r\n}\r\n";
-        let samples = format!(
-            "    out = out + dump(\"OK\", {})\n",
-            auto_lit(ok_src)
-        );
+        let samples = format!("    out = out + dump(\"OK\", {})\n", auto_lit(ok_src));
         let mut mods = generated_auto_modules();
         mods.push(("main.at".into(), capture_driver(&samples)));
         let av = prepare_av("v02-ok", &mods);
@@ -700,11 +798,20 @@ fn v02_generated_fstring_captures_flags_crlf() {
             .collect();
         assert_eq!(
             ranges,
-            vec![(prefix_lo as i32, prefix_hi as i32), (suffix_lo as i32, suffix_hi as i32)],
+            vec![
+                (prefix_lo as i32, prefix_hi as i32),
+                (suffix_lo as i32, suffix_hi as i32)
+            ],
             "{out}"
         );
 
-        let ast = out.split("AST_BEGIN\n").nth(1).unwrap().split("AST_END").next().unwrap();
+        let ast = out
+            .split("AST_BEGIN\n")
+            .nth(1)
+            .unwrap()
+            .split("AST_END")
+            .next()
+            .unwrap();
         let prefix_row = ast
             .lines()
             .find(|l| l.contains(&format!(" {prefix_lo}..{prefix_hi} ")))
@@ -719,7 +826,8 @@ fn v02_generated_fstring_captures_flags_crlf() {
         let hw_pos = ok_src.find("__fstr(\"手写\")").unwrap();
         let hw_span = format!(" {}..{} 0 0 0", hw_pos, hw_pos + "__fstr".len());
         assert!(
-            ast.lines().any(|l| l.contains(" _ ident ") && l.ends_with(&hw_span)),
+            ast.lines()
+                .any(|l| l.contains(" _ ident ") && l.ends_with(&hw_span)),
             "handwritten __fstr ident must stay flags 0:\n{ast}"
         );
         // synthetic `__fstr` inserted by normalization carries flag 8
@@ -805,7 +913,10 @@ fn v03_generated_project_native_prepared_driver() {
     let exe = native_dir.join("aac1428-project-driver");
     assert!(exe.is_file(), "missing {}", exe.display());
     let run = |mode: &str, dir: &std::path::Path, look: &[&str]| -> String {
-        let out = native_dir.join(format!("replay-{mode}-{}.txt", dir.file_name().unwrap().to_string_lossy()));
+        let out = native_dir.join(format!(
+            "replay-{mode}-{}.txt",
+            dir.file_name().unwrap().to_string_lossy()
+        ));
         let status = std::process::Command::new(&exe)
             .env("A2X_RT_BUDGET", "536870912")
             .env("AAC1428_MODE", mode)
@@ -828,13 +939,23 @@ fn v03_generated_project_native_prepared_driver() {
         let text = run("parse", &d, &["PARSE rows="]);
         assert!(text.contains(" 0 entry.at 3..7"), "{size}: {text}");
     }
-    let over = run("catalog", &native_dir.join("samples/s524289"), &["MODULE_ERR RESOURCE entry.at"]);
+    let over = run(
+        "catalog",
+        &native_dir.join("samples/s524289"),
+        &["MODULE_ERR RESOURCE entry.at"],
+    );
     assert_eq!(over.trim(), "MODULE_ERR RESOURCE entry.at");
-    let utf = run("catalog", &native_dir.join("samples/badutf8"), &["MODULE_ERR UTF8 entry.at"]);
+    let utf = run(
+        "catalog",
+        &native_dir.join("samples/badutf8"),
+        &["MODULE_ERR UTF8 entry.at"],
+    );
     assert_eq!(utf.trim(), "MODULE_ERR UTF8 entry.at");
     for size in ["d32768", "d65536"] {
         let d = native_dir.join("samples").join(size);
         let text = run("decode", &d, &["DECODE bytes=", "tail=20013"]);
+        assert!(text.contains("chars="), "{size}: {text}");
+        let text = run("span", &d, &["SPAN bytes=", "tail=20013"]);
         assert!(text.contains("chars="), "{size}: {text}");
     }
 }
