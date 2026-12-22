@@ -84,6 +84,16 @@ pub fn frontend_field_name(pg List<int>, f int) Str { return field_name(pg, f) }
 pub fn frontend_field_name_len(pg List<int>, f int) int { return field_name_len(pg, f) }
 pub fn frontend_field_name_is(pg List<int>, f int, name Str) bool { return field_name_is(pg, f, name) }
 pub fn frontend_str_to_bytes(s Str) List<int> { return List<int>.new() }
+pub fn frontend_rule_kind_base() int { return 2097152 }
+pub fn frontend_n_rules(pg List<int>) int { return app.syntax_program.n_rules(pg) }
+pub fn frontend_rule_kind(r int) int { return app.syntax_program.rule_kind(r) }
+pub fn frontend_rule_name(pg List<int>, r int) Str { return app.syntax_program.rule_name(pg, r) }
+pub fn frontend_n_domain_roles() int { return 0 }
+pub fn frontend_domain_role_name(role_id int) Str { return \"\" }
+pub fn frontend_domain_role_id(rule_index int) int { return -1 }
+pub fn frontend_domain_role_of_rule(rule_index int) Str { return \"\" }
+pub fn frontend_domain_map_hash() Str { return \"\" }
+pub fn frontend_extract_domain_role_rows(ast List<List<int>>, out List<List<int>>) int { return 0 }
 pub fn frontend_parse_semantic_source(pg List<int>, mode int, src List<List<int>>, id int, origin int, rows List<List<int>>, diagnostic List<List<int>>, firsts List<List<int>>, nullable List<List<int>>) int { return 0 }
 ";
 
@@ -682,6 +692,62 @@ fn v01_ordinary_fn_and_add_event_oracle_parity() {
         .expect_err("2-arg dispatch to Add(int) must fail");
         assert_eq!(two_err[0].code, "source.age.component-event", "{two_err:?}");
         assert_eq!(two_err[0].span.start, anchor.start, "{two_err:?}");
+    });
+}
+
+#[test]
+fn v01_multiline_msg_variants_all_read_and_duplicate_detected() {
+    run_on_big_stack(|| {
+        // Newline-separated msg variants live in separate `age-msg-variants`
+        // sibling blocks; the repair must read all of them (no dropped rows)
+        // and still report a duplicate when two blocks declare the same name.
+        let grammar = compile_profile(AUTO_SOURCE_GRAMMAR, "age-component")
+            .expect("compile age-component profile");
+        let src = "node Counter {\n    msg Msg {\n        Add(int)\n        Sub(int)\n        Add(int)\n    }\n    model {\n        count int = 0\n    }\n    view {\n        text \"c\" {}\n    }\n}\n";
+        let (shim, loader, summary) = build_exact_pg_shim(&grammar, src);
+        let _ = summary;
+        let main_src = format!(
+            "use app.paged.paged_new\n\
+use app.paged.paged_push\n\
+use app.semantic_tree.build_child_index\n\
+use app.domains.domain_event_report\n\
+use std.time.mono_ms\n\
+{loader}\n\
+fn main() Str {{\n\
+    let pg = List<int>.new()\n\
+    let ast = paged_new()\n\
+    let src = paged_new()\n\
+    let mods = paged_new()\n\
+    load_rows(ast)\n\
+    load_src(src)\n\
+    paged_push(mods, 5)\n\
+    push_str_bytes(mods, \"app.m\")\n\
+    let links = paged_new()\n\
+    if (!build_child_index(ast, links)) {{ return \"ERR links\" }}\n\
+    var fuel = List<int>.new()\n\
+    fuel.push(500000)\n\
+    let dl = mono_ms() + 10000i64\n\
+    return domain_event_report(pg, ast, links, src, mods, fuel, dl)\n\
+}}\n"
+        );
+        let mut files = domain_av_modules(&main_src);
+        files.retain(|(n, _)| n != "syntax_program.at" && n != "source_ast.at");
+        files.push((
+            "syntax_program.at".into(),
+            format!("{shim}\npub fn rule_count(pg List<int>) int {{ return n_rules(pg) }}\n"),
+        ));
+        files.push(("source_ast.at".into(), SOURCE_AST_SHIM.into()));
+        let out =
+            exec_auto_av("v01_multiline_msg_variants", &files).expect("AV multiline msg variants");
+        assert!(out.contains("DOMAIN-MSG 2 19 Add 1 int "), "{out}");
+        assert!(
+            out.contains("DOMAIN-MSG 2 28 Sub 1 int "),
+            "second newline-separated msg variant must be read:\n{out}"
+        );
+        assert!(
+            out.contains("DOMAIN-DIAG source.age.msg-duplicate "),
+            "duplicate across newline-separated variant blocks must be reported:\n{out}"
+        );
     });
 }
 
@@ -1378,6 +1444,7 @@ fn v03_declarative_domain_role_table_and_isolation() {
             "use app.paged.paged_new\n\
 use app.paged.paged_push\n\
 use app.domains.domain_classify_by_roles\n\
+use std.time.mono_ms\n\
 {cfg_loader}\n\
 fn main() Str {{\n\
     let pg = List<int>.new()\n\
@@ -1385,6 +1452,8 @@ fn main() Str {{\n\
     let src = paged_new()\n\
     load_rows(ast)\n\
     load_src(src)\n\
+    var fuel = List<int>.new(); fuel.push(100000)\n\
+    let dl = mono_ms() + 10000i64\n\
     var allowed = List<Str>.new()\n\
     allowed.push(\"cfg-entry\"); allowed.push(\"cfg-setting\"); allowed.push(\"age-node\")\n\
     var rules = List<Str>.new()\n\
@@ -1396,7 +1465,7 @@ fn main() Str {{\n\
     var sources = List<Str>.new()\n\
     sources.push(\"config-map\"); sources.push(\"age-map\")\n\
     var empty_r = List<Str>.new(); var empty_ro = List<Str>.new(); var empty_s = List<Str>.new()\n\
-    return \"C1\\n\" + domain_classify_by_roles(pg, ast, src, rules, roles_v1, allowed, sources) + \"C2\\n\" + domain_classify_by_roles(pg, ast, src, rules, roles_v2, allowed, sources) + \"CE=[\" + domain_classify_by_roles(pg, ast, src, empty_r, empty_ro, allowed, empty_s) + \"]\\n\"\n\
+    return \"C1\\n\" + domain_classify_by_roles(pg, ast, rules, roles_v1, allowed, sources, fuel, dl) + \"C2\\n\" + domain_classify_by_roles(pg, ast, rules, roles_v2, allowed, sources, fuel, dl) + \"CE=[\" + domain_classify_by_roles(pg, ast, empty_r, empty_ro, allowed, empty_s, fuel, dl) + \"]\\n\"\n\
 }}\n"
         );
         let mut cfg_files = domain_av_modules(&cfg_main);
@@ -1417,9 +1486,47 @@ fn main() Str {{\n\
         );
 
         // Parse a real node + ordinary function so both domain and ordinary rows live
-        // in the same AST.
-        let src = "fn keep_me() int { return 7 }\nnode Card { view { text \"hi\" {} } }\n";
-        let (shim, loader, _summary) = build_exact_pg_shim(&grammar, src);
+        // in the same AST. A custom grammar supplies the prefixless `widget_box` and
+        // `ui-box` rule names so the mapping toggle actually hits parsed rows (T-02b ④).
+        let custom_grammar = r#"grammar(name: "custom-ui", revision: 1, newline: false) {
+    tokens {
+        ws(trivia: true) { charset: " \t\r\n" }
+        kw-box { literal: "box" }
+        kw-lbl { literal: "lbl" }
+        kw-fn { literal: "fn" }
+        lbrace { literal: "{" }
+        rbrace { literal: "}" }
+        ident { charset: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_", cont: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_" }
+    }
+    rules {
+        program { many { item() {} } }
+        item {
+            alt { ui-box() {} }
+            alt { widget_box() {} }
+            alt { fn-item() {} }
+        }
+        ui-box { kw-box() {} ident(field: "name") lbrace() {} rbrace() {} }
+        widget_box { kw-lbl() {} ident(field: "name") lbrace() {} rbrace() {} }
+        fn-item { kw-fn() {} ident(field: "name") lbrace() {} rbrace() {} }
+    }
+}"#;
+        let custom_prog =
+            ace_syntax_grammar::compile(custom_grammar).expect("compile custom-ui grammar");
+        let src = "box Card {}\nlbl Panel {}\nfn keep_me {}\n";
+        let (shim, loader, summary) = build_exact_pg_shim(&custom_prog, src);
+        assert!(
+            summary.iter().any(|(k, ..)| k == "ui-box"),
+            "real ui-box row expected in AST"
+        );
+        assert!(
+            summary.iter().any(|(k, ..)| k == "widget_box"),
+            "real widget_box row expected in AST"
+        );
+        assert!(
+            summary.iter().any(|(k, ..)| k == "fn-item"),
+            "real fn-item row expected in AST"
+        );
+        let _ = grammar;
 
         let main_src = format!(
             "use app.paged.paged_new\n\
@@ -1427,6 +1534,7 @@ use app.paged.paged_push\n\
 use app.domains.domain_validate_roles\n\
 use app.domains.domain_classify_by_roles\n\
 use std.conv.from_int\n\
+use std.time.mono_ms\n\
 {loader}\n\
 fn main() Str {{\n\
     let pg = List<int>.new()\n\
@@ -1434,6 +1542,8 @@ fn main() Str {{\n\
     let src = paged_new()\n\
     load_rows(ast)\n\
     load_src(src)\n\
+    var fuel = List<int>.new(); fuel.push(100000)\n\
+    let dl = mono_ms() + 10000i64\n\
     var allowed = List<Str>.new()\n\
     allowed.push(\"cfg-entry\"); allowed.push(\"cfg-setting\"); allowed.push(\"age-node\"); allowed.push(\"ui-panel\"); allowed.push(\"panel-v1\"); allowed.push(\"panel-v2\")\n\
     // 1. Valid multi-source table (cfg-, AGE, UI, prefixless custom).\n\
@@ -1443,14 +1553,16 @@ fn main() Str {{\n\
     ro1.push(\"cfg-entry\"); ro1.push(\"age-node\"); ro1.push(\"ui-panel\"); ro1.push(\"panel-v1\")\n\
     var s1 = List<Str>.new()\n\
     s1.push(\"config-map\"); s1.push(\"age-map\"); s1.push(\"ui-map\"); s1.push(\"custom-map\")\n\
-    var out = \"V1\\n\" + domain_classify_by_roles(pg, ast, src, r1, ro1, allowed, s1)\n\
+    var out = \"V1\\n\" + domain_classify_by_roles(pg, ast, r1, ro1, allowed, s1, fuel, dl)\n\
     // 2. Toggle role of custom/cfg rule -> age-node stays identical, ordinary fn-item untouched.\n\
     var ro2 = List<Str>.new()\n\
     ro2.push(\"cfg-setting\"); ro2.push(\"age-node\"); ro2.push(\"ui-panel\"); ro2.push(\"panel-v2\")\n\
-    out = out + \"V2\\n\" + domain_classify_by_roles(pg, ast, src, r1, ro2, allowed, s1)\n\
+    out = out + \"V2\\n\" + domain_classify_by_roles(pg, ast, r1, ro2, allowed, s1, fuel, dl)\n\
+    // 2b. Toggle back -> identical to V1.\n\
+    out = out + \"V1B\\n\" + domain_classify_by_roles(pg, ast, r1, ro1, allowed, s1, fuel, dl)\n\
     // 3. Empty role map must produce ZERO rows (proves no prefix guessing!).\n\
     var re = List<Str>.new(); var roe = List<Str>.new(); var se = List<Str>.new()\n\
-    out = out + \"EMPTY=[\" + domain_classify_by_roles(pg, ast, src, re, roe, allowed, se) + \"]\\n\"\n\
+    out = out + \"EMPTY=[\" + domain_classify_by_roles(pg, ast, re, roe, allowed, se, fuel, dl) + \"]\\n\"\n\
     // 4. Invalid configs fail closed with exact error codes.\n\
     var rm = List<Str>.new(); rm.push(\"cfg-pair\")\n\
     var rom = List<Str>.new(); rom.push(\"\")\n\
@@ -1477,9 +1589,15 @@ fn main() Str {{\n\
     var ei = List<Str>.new()\n\
     let rc_id = domain_validate_roles(ri, roi, allowed, ei)\n\
     out = out + \"ID=\" + from_int(rc_id) + \":\" + ei.get(0) + \"\\n\"\n\
+    // 4b. Whitespace/newline in rule/source labels fails closed.\n\
+    var rw = List<Str>.new(); rw.push(\"widget box\")\n\
+    var row2 = List<Str>.new(); row2.push(\"panel-v1\")\n\
+    var ew = List<Str>.new()\n\
+    let rc_ws = domain_validate_roles(rw, row2, allowed, ew)\n\
+    out = out + \"WS=\" + from_int(rc_ws) + \":\" + ew.get(0) + \"\\n\"\n\
     // 5. Invalid table passed to classify fails closed with zero partial ROLE-ROW.\n\
     var s_dup = List<Str>.new(); s_dup.push(\"custom-map\"); s_dup.push(\"custom-map\")\n\
-    out = out + \"FAIL_CLOSED=\" + domain_classify_by_roles(pg, ast, src, rd, rod, allowed, s_dup)\n\
+    out = out + \"FAIL_CLOSED=\" + domain_classify_by_roles(pg, ast, rd, rod, allowed, s_dup, fuel, dl)\n\
     return out\n\
 }}\n"
         );
@@ -1489,7 +1607,37 @@ fn main() Str {{\n\
         files.push(("source_ast.at".into(), SOURCE_AST_SHIM.into()));
         let out = exec_auto_av("v03_declarative_domain_roles", &files)
             .expect("AV domain role validation");
-        assert!(out.contains("age-node-c-item age-node age-map "), "{out}");
+        // V-02 (T-02b ④): actual toggling differs and toggling back restores.
+        let after_v1 = out.strip_prefix("V1\n").expect("V1 marker");
+        let (v1, rest) = after_v1.split_once("V2\n").expect("V2 marker");
+        let (v2, rest2) = rest.split_once("V1B\n").expect("V1B marker");
+        let (v1b, tail) = rest2.split_once("EMPTY=[").expect("EMPTY marker");
+        assert!(
+            v1.contains("ui-box ui-panel ui-map"),
+            "V1 must classify real ui-box row:\n{out}"
+        );
+        assert!(
+            v1.contains("widget_box panel-v1 custom-map"),
+            "V1 must classify real widget_box row:\n{out}"
+        );
+        assert!(
+            !v1.contains("fn-item"),
+            "ordinary fn-item must not be classified:\n{out}"
+        );
+        assert_ne!(
+            v1, v2,
+            "A != B required (real widget_box row role must differ):\n{out}"
+        );
+        assert!(
+            v2.contains("widget_box panel-v2 custom-map"),
+            "V2 must read the toggled widget_box role:\n{out}"
+        );
+        assert!(
+            v2.contains("ui-box ui-panel ui-map"),
+            "unchanged ui-box role must stay:\n{out}"
+        );
+        assert_eq!(v1, v1b, "A == A_back required:\n{out}");
+        assert!(tail.contains("WS=-2:domain.role.invalid-id"), "{out}");
         assert!(
             !out.contains("fn-item"),
             "ordinary fn-item must never be classified as domain row:\n{out}"

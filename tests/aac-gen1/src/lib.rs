@@ -405,6 +405,10 @@ pub fn gen1_modules() -> Vec<(String, String)> {
             include_str!("../../../aac/semantics/domains/domains.at").into(),
         ),
         (
+            "domain_rows.at".into(),
+            include_str!("../../../aac/semantics/domains/domain_rows.at").into(),
+        ),
+        (
             "desugar_gen.at".into(),
             include_str!("../../../aac/semantics/desugar_gen.at").into(),
         ),

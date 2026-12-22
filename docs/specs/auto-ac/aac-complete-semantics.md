@@ -90,3 +90,12 @@ Spec 归 PLAN-1049 (SD-01) 交付。描述已落地的 Auto 侧控制效果分�
   **506 PASS / 8 FAIL / 110 named_gap / 0 adapter_error**（required 分母 624，较基线
   208 PASS 净增 **+298 PASS**；`no_paired_av_check` 41 文件为 21、44 文件为 91）。
 
+
+## PLAN-1429 增量（SD-01，仅 `aace-dev` 研发线生效）
+
+本节记录 M4 生成式前端领域角色侧表（5 列角色行 + 同代 10 列 AST）的真实消费与 `domains.at` 修复；`master` 与 M3/M3.5 候选入口保持不变。
+
+- **角色侧表消费模块（`aac/semantics/domains/domain_rows.at`）**：对生成包 `aace_gen_ast.at::extract_domain_role_rows` 产出的 5 列角色行（`row, kind_id, role_id, start, end`）与同代 10 列 AST 按模块联合验证：五列对齐、行界、种类与角色字典一致（复用 `domains.at::domain_validate_roles_bounded`）、字节/行基址、范围与模块来源配置、角色映射摘要代次，以及每个映射规则必有一行的完整性。任一失败以具名码拒绝（`-1` 对齐、`-2` 行界、`-3` 种类、`-4` 角色、`-5` 范围、`-6` 来源配置、`-7` 代次、`-8` 重复、`-9` 缺失、`-10` 顺序），零部分声明发布；未映射的合法普通节点不拒绝、不产生伪角色。通过后按 `append_source` 的字节/行基址计算工程行号与范围并保留原文件位置，投影出 Config（`cfg-document`/`cfg-pair`/`cfg-node` 三种 dep 名/范围、`CFG-PAIR`/`CFG-NODE`）与组件（`age-node`/`age-msg`/`age-msg-variant`/`age-payload`/`age-field`/`age-handler`/`age-param` 等）声明。
+- **前端角色查询门面**：`semantic_tree.at` 统一暴露 `rule_kind_base`/`n_rules`/`rule_kind`/`rule_name`/`domain_role_count`/`domain_role_name`/`domain_role_id`/`domain_role_of_rule`/`domain_map_hash`/`extract_domain_role_rows`；生成适配器 `aace_generated_frontend.at` 以锁定生成包实现，手写 `semantic_frontend.at` 以 `syntax_program` 实现规则查询并返回空角色字典。`domains.at` 移除对 `source_ast`/`syntax_program` 旧表的直接导入，改经 `semantic_tree` 访问。
+- **`domains.at` 修复**：`collect_node_messages` 遍历全部 `age-msg-variants` 兄弟块（换行分隔的多行 `msg` 变体零丢行、重复变体仍报 `source.age.msg-duplicate`）；`str_list_get`/`contains`/`find` 的 O(n²)/O(n³) 全表旋转改为扁平字节 arena + stride-2 目录的 O(1) 行读取（符合 Gen1 `verify.view-escape`）；`domain_validate_roles`/`domain_classify_by_roles`/`collect_variant_payloads`/`collect_handler_params`/`domain_event_report` 补齐 `fuel`/`deadline` 守卫（`domain_validate_roles_bounded` 返回 `-6` `domain.role.budget`）；`allowed` 与 `rule`/`source` 空白/换行、非法标识均具名拒绝，并清理 `domain_classify_by_roles` 冗余参数 `src`。
+- **测试与独立样本（`tests/aac-syntax/tests/m4/domain_rows.rs`，`mod.rs` 登记）**：新增独立生成的 Config/UI/dialect 样本包（`tests/aac-syntax/fixtures/aace-domain-rows/`，非公共语言套件，不伪造 Case ID），覆盖 V-01（Config 三种 dep + 换行多行 msg 变体/载荷/模型字段/handler 读回，普通节点零伪角色）、V-02（`--domain-map` 与 `--dialect` 的 A→B→A 合法映射实差与恢复、同一文件第二模块工程位置与原切片往返、缺失字节基址拒绝）、V-03（行号/角色/范围/重复/缺失/错代/错对齐具名拒绝且零部分发布、原合法输入重放）；配有 `cargo test --offline -p ace-core --test conformance plan982_config_document` 独立参考。

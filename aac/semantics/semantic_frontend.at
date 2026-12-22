@@ -36,13 +36,15 @@ use app.syntax_fstr.format_text_flag
 use app.syntax_fstr.project_format_text
 use app.syntax_program.decode_program_parts
 use app.syntax_program.field_name
+use app.syntax_program.field_name_is
+use app.syntax_program.field_name_len
 use app.syntax_program.find_rule_kind
 use app.syntax_program.find_token_kind
 use app.syntax_program.n_tokens
-use app.syntax_program.n_rules
-use app.syntax_program.field_name_is
-use app.syntax_program.field_name_len
+use app.syntax_program.n_rules as program_n_rules
 use app.syntax_program.pg_ok
+use app.syntax_program.rule_kind as program_rule_kind
+use app.syntax_program.rule_name as program_rule_name
 
 pub fn frontend_id() Str { return "handwritten-auto-av" }
 pub fn frontend_contract_version() int { return 2 }
@@ -67,6 +69,17 @@ pub fn frontend_field_name(pg List<int>, f int) Str { return field_name(pg, f) }
 pub fn frontend_field_name_len(pg List<int>, f int) int { return field_name_len(pg, f) }
 pub fn frontend_field_name_is(pg List<int>, f int, expected Str) bool { return field_name_is(pg, f, expected) }
 
+pub fn frontend_rule_kind_base() int { return 2097152 }
+pub fn frontend_n_rules(pg List<int>) int { return program_n_rules(pg) }
+pub fn frontend_rule_kind(r int) int { return program_rule_kind(r) }
+pub fn frontend_rule_name(pg List<int>, r int) Str { return program_rule_name(pg, r) }
+pub fn frontend_n_domain_roles() int { return 0 }
+pub fn frontend_domain_role_name(role_id int) Str { return "" }
+pub fn frontend_domain_role_id(rule_index int) int { return -1 }
+pub fn frontend_domain_role_of_rule(rule_index int) Str { return "" }
+pub fn frontend_domain_map_hash() Str { return "" }
+pub fn frontend_extract_domain_role_rows(ast List<List<int>>, out List<List<int>>) int { return 0 }
+
 pub fn frontend_flag_generated() int { return flag_generated() }
 pub fn frontend_format_text_flag() int { return format_text_flag() }
 pub fn frontend_join_rows(rows List<Str>, count int) Str { return join_rows(rows, count) }
@@ -87,7 +100,6 @@ pub fn frontend_parse_profile_source(pg List<int>, profile Str, src List<List<in
     return frontend_parse_semantic_source(pg, frontend_format_mode(profile.clone()), src, id, origin, ast, diagnostic, firsts, nullable)
 }
 
-pub fn frontend_n_rules(pg List<int>) int { return n_rules(pg) }
 pub fn frontend_n_tokens(pg List<int>) int { return n_tokens(pg) }
 pub fn frontend_find_ast_kind(pg List<int>, expected Str) int {
     let rk = find_rule_kind(pg, expected.clone())
@@ -109,6 +121,10 @@ pub fn frontend_parse_semantic_source(pg List<int>, mode int, src List<List<int>
     if (mode < 0 || mode > 3) { return -10 }
     if (paged_check_layout(src, 32768) != 0) { return -9 }
     if (rows.len() != 0 || diagnostic.len() != 0) { return -9 }
+    // Both size limits are resource refusals (-3): the 64 MiB front door and
+    // the 512 KiB per-module admission (raised from 256 KiB on the user ruling
+    // of 2026-11-24 so the largest subject module, syntax_grammar_data.at at
+    // ~334 KiB, is admitted). Only malformed UTF-8 is -4.
     if (paged_len(src) > 67108864 || paged_len(src) > 524288) { return -3 }
     if (!paged_utf8_valid(src)) { return -4 }
     var tree = paged_new()

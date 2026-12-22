@@ -869,6 +869,48 @@ pub fn overlay_count() int {{ return {} }}\n",
     )
 }
 
+/// PLAN-1429: identity module for an independently generated custom bundle.
+pub fn custom_identity_source(bundle: &ValidatedBundle) -> String {
+    let overlays = bundle.overlays.join(",");
+    format!(
+        "// PLAN-1429 custom generated bundle identity (stamped by assembly).
+pub fn config_name() Str {{ return {} }}
+pub fn profile_name() Str {{ return {} }}
+pub fn generator_commit() Str {{ return {} }}
+pub fn generator_banner() Str {{ return {} }}
+pub fn grammar_source_sha256() Str {{ return {} }}
+pub fn grammar_name() Str {{ return {} }}
+pub fn grammar_id() Str {{ return {} }}
+pub fn source_hash() Str {{ return {} }}
+pub fn domain_map_hash() Str {{ return {} }}
+pub fn overlay_list() Str {{ return {} }}
+pub fn modules_digest() Str {{ return {} }}
+pub fn module_count() int {{ return 5 }}
+pub fn contract_version() int {{ return {} }}
+pub fn codec_version() int {{ return {} }}
+pub fn internal_page_elems() int {{ return {} }}
+pub fn host_page_elems() int {{ return {} }}
+pub fn max_source_bytes() int {{ return {} }}
+",
+        auto_lit(&bundle.config),
+        auto_lit(&bundle.profile),
+        auto_lit(AUTO_PARSER_COMMIT),
+        auto_lit(&bundle.generator),
+        auto_lit(GRAMMAR_SOURCE_SHA256),
+        auto_lit(&bundle.grammar_name),
+        auto_lit(&bundle.grammar_id),
+        auto_lit(&bundle.source_hash),
+        auto_lit(&bundle.domain_map_hash),
+        auto_lit(&overlays),
+        auto_lit(&bundle.modules_digest),
+        bundle.contract_version,
+        bundle.codec_version,
+        INTERNAL_PAGE_ELEMS,
+        HOST_PAGE_ELEMS,
+        MAX_SOURCE_BYTES,
+    )
+}
+
 /// Assemble the profile closure (without `main.at`): paged storage, the five
 /// validated generated modules, the assembly-stamped `profile_identity`
 /// module, the generated adapter under `semantic_frontend`, and
@@ -961,4 +1003,210 @@ pub fn profile_sample(config: &str) -> &'static str {
         "age-package" => "pub fn helper() int { return 7 }\nnode Box {\n    model {\n        count int = 0\n    }\n    view {\n        text \"x\" {}\n    }\n}\n",
         _ => panic!("unknown profile config {config}"),
     }
+}
+
+/// PLAN-1429: assemble an independently-generated five-module bundle (custom
+/// `--domain-map` or `--dialect` output) after verifying its five-module
+/// manifest against a caller-supplied lock and coherent banners.
+///
+/// The caller passes the locked five `(name, bytes, sha256)` rows, the
+/// expected grammar name, domain digest and source hash. Banner coherence
+/// across all five files is required before any compile.
+pub fn validate_custom_bundle(
+    label: &str,
+    files: &[(String, String)],
+    files_lock: &[(&str, usize, &str)],
+    expected_grammar_name: &str,
+    expected_domain_map_hash: &str,
+    expected_source_hash: &str,
+    expected_grammar_id: &str,
+) -> Result<ValidatedBundle, String> {
+    if files.len() != AACE_FRONTEND_FILES.len() {
+        return Err(format!(
+            "bundle `{label}` requires exactly 5 generated modules, got {}",
+            files.len()
+        ));
+    }
+    for name in AACE_FRONTEND_FILES {
+        let count = files.iter().filter(|(n, _)| n == name).count();
+        if count != 1 {
+            return Err(format!(
+                "bundle `{label}` module `{name}` must appear exactly once, found {count}"
+            ));
+        }
+    }
+    for (name, _) in files {
+        if !AACE_FRONTEND_FILES.contains(&name.as_str()) {
+            return Err(format!("bundle `{label}` unexpected module `{name}`"));
+        }
+    }
+    for (name, bytes, sha) in files_lock {
+        let (_, src) = files
+            .iter()
+            .find(|(n, _)| n == name)
+            .ok_or_else(|| format!("bundle `{label}` missing locked module `{name}`"))?;
+        if src.len() != *bytes {
+            return Err(format!(
+                "bundle `{label}` module `{name}` byte drift: expected {bytes}, got {}",
+                src.len()
+            ));
+        }
+        let actual = sha256_hex(src.as_bytes());
+        if actual != *sha {
+            return Err(format!(
+                "bundle `{label}` module `{name}` SHA-256 drift: expected {sha}, got {actual}"
+            ));
+        }
+    }
+    // Every banner must agree with the lock and with each other.
+    let mut validated = Vec::with_capacity(5);
+    let mut overlays: Option<String> = None;
+    for name in AACE_FRONTEND_FILES {
+        let (_, src) = files
+            .iter()
+            .find(|(n, _)| n == name)
+            .expect("checked above");
+        let b = parse_banner(src).map_err(|e| format!("bundle `{label}` module `{name}`: {e}"))?;
+        if b.file_name != name {
+            return Err(format!(
+                "bundle `{label}` module `{name}` self-declares file `{}`",
+                b.file_name
+            ));
+        }
+        if b.contract_version != CONTRACT_VERSION || b.codec_version != CODEC_VERSION {
+            return Err(format!(
+                "bundle `{label}` module `{name}` contract/codec drift"
+            ));
+        }
+        if b.grammar_name != expected_grammar_name {
+            return Err(format!(
+                "bundle `{label}` module `{name}` grammar `{}` != expected `{expected_grammar_name}`",
+                b.grammar_name
+            ));
+        }
+        if b.grammar_id != expected_grammar_id {
+            return Err(format!(
+                "bundle `{label}` module `{name}` GrammarId {} != expected {expected_grammar_id}",
+                b.grammar_id
+            ));
+        }
+        if b.domain_map_hash != expected_domain_map_hash {
+            return Err(format!(
+                "bundle `{label}` module `{name}` domain digest {} != expected {expected_domain_map_hash}",
+                b.domain_map_hash
+            ));
+        }
+        if b.source_hash != expected_source_hash {
+            return Err(format!(
+                "bundle `{label}` module `{name}` source hash {} != expected {expected_source_hash}",
+                b.source_hash
+            ));
+        }
+        match &overlays {
+            None => overlays = Some(b.overlays.clone()),
+            Some(first) if *first != b.overlays => {
+                return Err(format!(
+                    "bundle `{label}` module `{name}` overlay list `{}` disagrees with `{first}`",
+                    b.overlays
+                ));
+            }
+            _ => {}
+        }
+        validated.push((name.to_string(), src.clone()));
+    }
+    let overlay_list: Vec<String> = match overlays.as_deref() {
+        None | Some("none") | Some("") => Vec::new(),
+        Some(s) => s.split(',').map(|x| x.to_string()).collect(),
+    };
+    // Grammar/count queries must come from the same generated module.
+    let kinds = files
+        .iter()
+        .find(|(n, _)| n == "aace_gen_kinds.at")
+        .map(|(_, s)| s.as_str())
+        .unwrap();
+    let gname = extract_kinds_str(kinds, "grammar_name")?;
+    if gname != expected_grammar_name {
+        return Err(format!(
+            "bundle `{label}` kinds grammar_name `{gname}` != expected `{expected_grammar_name}`"
+        ));
+    }
+    let dm = extract_kinds_str(kinds, "domain_map_hash")?;
+    if dm != expected_domain_map_hash {
+        return Err(format!(
+            "bundle `{label}` kinds domain_map_hash `{dm}` != expected `{expected_domain_map_hash}`"
+        ));
+    }
+    let n_roles = extract_kinds_int(kinds, "n_domain_roles")?;
+    if n_roles == 0 {
+        return Err(format!("bundle `{label}` kinds declares no domain roles"));
+    }
+    let _ = extract_kinds_int(kinds, "n_rules")?;
+    let _ = extract_kinds_int(kinds, "n_tokens")?;
+    let _ = extract_kinds_int(kinds, "n_fields")?;
+    let _ = extract_kinds_int(kinds, "n_scan")?;
+    let _ = extract_kinds_int(kinds, "n_pratt")?;
+    let _ = extract_kinds_int(kinds, "start_rule")?;
+    let _ = extract_kinds_int(kinds, "overlay_count")?;
+    Ok(ValidatedBundle {
+        config: label.to_string(),
+        profile: label.to_string(),
+        overlays: overlay_list,
+        generator: "auto-parser 0.1.0".to_string(),
+        grammar_name: expected_grammar_name.to_string(),
+        grammar_id: expected_grammar_id.to_string(),
+        source_hash: expected_source_hash.to_string(),
+        domain_map_hash: expected_domain_map_hash.to_string(),
+        contract_version: CONTRACT_VERSION,
+        codec_version: CODEC_VERSION,
+        modules_digest: modules_digest(&validated),
+        files: validated,
+    })
+}
+
+/// Assemble a validated custom five-module bundle (PLAN-1429): paged storage,
+/// five verified generated modules, identity module, generated adapter and
+/// `semantic_tree`. No handwritten syntax tables enter the closure.
+pub fn assemble_custom_bundle(
+    label: &str,
+    files: &[(String, String)],
+    files_lock: &[(&str, usize, &str)],
+    expected_grammar_name: &str,
+    expected_domain_map_hash: &str,
+    expected_source_hash: &str,
+    expected_grammar_id: &str,
+) -> Result<(ValidatedBundle, Vec<(String, String)>), String> {
+    let bundle = validate_custom_bundle(
+        label,
+        files,
+        files_lock,
+        expected_grammar_name,
+        expected_domain_map_hash,
+        expected_source_hash,
+        expected_grammar_id,
+    )?;
+    let mut out = Vec::new();
+    out.push(("paged.at".to_string(), ace_aac_syntax_conformance_paged()));
+    for name in AACE_FRONTEND_FILES {
+        let src = bundle
+            .files
+            .iter()
+            .find(|(n, _)| n == name)
+            .expect("validated bundle has all files")
+            .1
+            .clone();
+        out.push((name.to_string(), src));
+    }
+    out.push((
+        "profile_identity.at".to_string(),
+        custom_identity_source(&bundle),
+    ));
+    out.push((
+        "semantic_frontend.at".to_string(),
+        include_str!("../aace_generated_frontend.at").to_string(),
+    ));
+    out.push((
+        "semantic_tree.at".to_string(),
+        include_str!("../../../aac/semantics/semantic_tree.at").to_string(),
+    ));
+    Ok((bundle, out))
 }

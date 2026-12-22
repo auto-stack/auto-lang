@@ -10,7 +10,8 @@ use app.paged.paged_len
 use app.paged.paged_new
 use app.paged.paged_push
 use app.paged.paged_set
-use app.binding.take_step
+use app.digest.utf8_bytes
+use std.time.mono_ms
 use app.semantic_tree.build_child_index
 use app.semantic_tree.child_with_kind
 use app.semantic_tree.child_with_role
@@ -23,12 +24,19 @@ use app.semantic_tree.source_id
 use app.semantic_tree.spelling
 use app.semantic_tree.start_of
 use app.semantic_tree.span_text
-use app.source_ast.ast_kind
-use app.source_ast.ast_stride
-use app.syntax_program.n_rules
-use app.syntax_program.rule_kind
-use app.syntax_program.rule_name
+use app.semantic_tree.kind_code
+use app.semantic_tree.n_rules
+use app.semantic_tree.rule_kind
+use app.semantic_tree.rule_name
 use std.conv.from_int
+
+fn take_step(fuel List<int>, deadline i64) bool {
+    let remaining = fuel.get(0)
+    if (remaining <= 0) { return false }
+    if (mono_ms() >= deadline) { return false }
+    fuel.set(0, remaining - 1)
+    return true
+}
 
 fn module_name(modules List<List<int>>, id int) Str {
     var offset = 0
@@ -111,7 +119,7 @@ pub fn project_sys_imports(pg List<int>, src List<List<int>>, ast List<List<int>
     var cuts = paged_new()
     var row = 0
     for (row < row_count(ast)) {
-        if (paged_get(ast, row * ast_stride() + ast_kind()) == in_kind) {
+        if (kind_code(ast, row) == in_kind) {
             if (paged_len(links) == 0 && !build_child_index(ast, links)) { return -1 }
             let arms = current_sys_match(pg, ast, links, src, row)
             if (arms >= 0) {
@@ -423,10 +431,15 @@ fn copy_with_cuts(src List<List<int>>, cuts List<List<int>>, projected List<List
 }
 
 // ---------------------------------------------------------------------------
-// PLAN-1425: domain event structure, pre-effect dispatch gate, and exact
-// declarative role classification. Ordinary types, borrows, and generics are
-// intentionally delegated to shared binding/typecheck; no rule-name prefix
-// heuristics or error-string matching are used.
+// PLAN-1425 / PLAN-1429: domain event structure, pre-effect dispatch gate,
+// and exact declarative role classification. Ordinary types, borrows, and
+// generics are intentionally delegated to shared binding/typecheck; no
+// rule-name prefix heuristics or error-string matching are used.
+//
+// Text collections use one flat byte arena plus a stride-2 (offset, length)
+// directory. Lookups are O(1) per row with no whole-list rotation and no
+// whole-element List<Str> view, so both AV and Gen1 (verify.view-escape)
+// accept the module.
 // ---------------------------------------------------------------------------
 
 fn is_domain_node_kind(node_kind Str) bool {
@@ -444,43 +457,44 @@ fn canonical_payload_type(ty Str) Str {
     return ty
 }
 
-fn str_list_get(items List<Str>, idx int) Str {
-    let n = items.len()
-    var hit = ""
+// Arena string list: `dir` holds (offset, len) pairs into `arena`.
+fn strlist_push(arena List<List<int>>, dir List<List<int>>, s Str) int {
+    let bytes = utf8_bytes(s)
+    paged_push(dir, paged_len(arena))
+    paged_push(dir, bytes.len())
     var i = 0
-    for (i < n) {
-        let cur = items.remove(0)
-        if (i == idx) { hit = cur.clone() }
-        items.push(cur.move)
+    for (i < bytes.len()) {
+        paged_push(arena, bytes.get(i))
         i = i + 1
     }
-    return hit
+    return 0
 }
 
-fn str_list_contains(items List<Str>, needle Str) bool {
-    let n = items.len()
-    var found = false
-    var i = 0
-    for (i < n) {
-        let cur = items.remove(0)
-        if (cur == needle) { found = true }
-        items.push(cur.move)
-        i = i + 1
-    }
-    return found
+fn strlist_count(dir List<List<int>>) int {
+    return paged_len(dir) / 2
 }
 
-fn str_list_find(items List<Str>, needle Str) int {
-    let n = items.len()
-    var found = -1
+fn strlist_get(arena List<List<int>>, dir List<List<int>>, idx int) Str {
+    if (idx < 0 || idx >= paged_len(dir) / 2) { return "" }
+    let off = paged_get(dir, idx * 2)
+    let n = paged_get(dir, idx * 2 + 1)
+    return span_text(arena, off, off + n)
+}
+
+fn strlist_contains(arena List<List<int>>, dir List<List<int>>, needle Str) bool {
+    return strlist_find(arena, dir, needle) >= 0
+}
+
+fn strlist_find(arena List<List<int>>, dir List<List<int>>, needle Str) int {
     var i = 0
+    let n = paged_len(dir) / 2
     for (i < n) {
-        let cur = items.remove(0)
-        if (found < 0 && cur == needle) { found = i }
-        items.push(cur.move)
+        let off = paged_get(dir, i * 2)
+        let len = paged_get(dir, i * 2 + 1)
+        if (span_text(arena, off, off + len) == needle) { return i }
         i = i + 1
     }
-    return found
+    return -1
 }
 
 fn node_body_row(pg List<int>, ast List<List<int>>, links List<List<int>>, node_row int) int {
@@ -495,10 +509,11 @@ fn member_inner(pg List<int>, ast List<List<int>>, links List<List<int>>, member
     return member
 }
 
-fn collect_variant_payloads(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, variant int, types_out List<Str>) int {
+fn collect_variant_payloads(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, variant int, payload_arena List<List<int>>, payload_dir List<List<int>>, fuel List<int>, deadline i64) int {
     var payload = -1
     var child = first_child(links, variant)
     for (child >= 0) {
+        if (!take_step(fuel, deadline)) { return -1 }
         if (kind(pg, ast, child) == "age-msg-payload") {
             payload = child
             break
@@ -509,15 +524,16 @@ fn collect_variant_payloads(pg List<int>, ast List<List<int>>, links List<List<i
     var count = 0
     var pchild = first_child(links, payload)
     for (pchild >= 0) {
+        if (!take_step(fuel, deadline)) { return -1 }
         let pk = kind(pg, ast, pchild)
         if (pk == "age-msg-ty") {
-            types_out.push(spelling(src, ast, pchild))
+            strlist_push(payload_arena, payload_dir, spelling(src, ast, pchild))
             count = count + 1
         } else {
             if (pk == "age-payload-tail") {
                 let inner_ty = child_with_kind(pg, ast, links, pchild, "age-msg-ty")
                 if (inner_ty >= 0) {
-                    types_out.push(spelling(src, ast, inner_ty))
+                    strlist_push(payload_arena, payload_dir, spelling(src, ast, inner_ty))
                     count = count + 1
                 }
             }
@@ -527,7 +543,10 @@ fn collect_variant_payloads(pg List<int>, ast List<List<int>>, links List<List<i
     return count
 }
 
-fn collect_node_messages(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, node_row int, names List<Str>, arities List<int>, rows List<int>, dup_names List<Str>, dup_rows List<int>, payload_flat List<Str>, payload_offsets List<int>, payload_counts List<int>, diag_out List<Str>, fuel List<int>, deadline i64) int {
+// Walks EVERY `age-msg-variants` sibling block (newline-separated message
+// variants live in separate blocks; the earlier first-only walk dropped all
+// variants after the first block).
+fn collect_node_messages(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, node_row int, name_arena List<List<int>>, name_dir List<List<int>>, arities List<int>, rows List<int>, dup_arena List<List<int>>, dup_dir List<List<int>>, dup_rows List<int>, payload_arena List<List<int>>, payload_dir List<List<int>>, payload_offsets List<int>, payload_counts List<int>, diag_out List<Str>, fuel List<int>, deadline i64) int {
     let body = node_body_row(pg, ast, links, node_row)
     if (body < 0) { return 0 }
     var member = first_child(links, body)
@@ -535,40 +554,46 @@ fn collect_node_messages(pg List<int>, ast List<List<int>>, links List<List<int>
         if (!take_step(fuel, deadline)) { return -1 }
         let actual = member_inner(pg, ast, links, member)
         if (kind(pg, ast, actual) == "age-msg-member") {
-            let vlist = child_with_kind(pg, ast, links, actual, "age-msg-variants")
-            if (vlist >= 0) {
-                var vchild = first_child(links, vlist)
-                for (vchild >= 0) {
-                    var variant = -1
-                    let vk = kind(pg, ast, vchild)
-                    if (vk == "age-msg-variant") {
-                        variant = vchild
-                    } else {
-                        if (vk == "age-msg-variant-tail") {
-                            variant = child_with_kind(pg, ast, links, vchild, "age-msg-variant")
-                        }
-                    }
-                    if (variant >= 0) {
-                        let name_row = child_with_role(pg, ast, links, variant, "name")
-                        if (name_row >= 0) {
-                            let vname = spelling(src, ast, name_row)
-                            if (str_list_contains(names, vname.clone())) {
-                                dup_names.push(vname.clone())
-                                dup_rows.push(variant)
-                                diag_out.push("DOMAIN-DIAG source.age.msg-duplicate " + from_int(start_of(ast, variant)) + ".." + from_int(end_of(ast, variant)) + " " + vname + "\n")
-                            } else {
-                                let off = payload_flat.len()
-                                let arity = collect_variant_payloads(pg, ast, links, src, variant, payload_flat)
-                                names.push(vname.move)
-                                arities.push(arity)
-                                rows.push(variant)
-                                payload_offsets.push(off)
-                                payload_counts.push(arity)
+            var block = first_child(links, actual)
+            for (block >= 0) {
+                if (!take_step(fuel, deadline)) { return -1 }
+                if (kind(pg, ast, block) == "age-msg-variants") {
+                    var vchild = first_child(links, block)
+                    for (vchild >= 0) {
+                        if (!take_step(fuel, deadline)) { return -1 }
+                        var variant = -1
+                        let vk = kind(pg, ast, vchild)
+                        if (vk == "age-msg-variant") {
+                            variant = vchild
+                        } else {
+                            if (vk == "age-msg-variant-tail") {
+                                variant = child_with_kind(pg, ast, links, vchild, "age-msg-variant")
                             }
                         }
+                        if (variant >= 0) {
+                            let name_row = child_with_role(pg, ast, links, variant, "name")
+                            if (name_row >= 0) {
+                                let vname = spelling(src, ast, name_row)
+                                if (strlist_contains(name_arena, name_dir, vname.clone())) {
+                                    strlist_push(dup_arena, dup_dir, vname.clone())
+                                    dup_rows.push(variant)
+                                    diag_out.push("DOMAIN-DIAG source.age.msg-duplicate " + from_int(start_of(ast, variant)) + ".." + from_int(end_of(ast, variant)) + " " + vname + "\n")
+                                } else {
+                                    let off = strlist_count(payload_dir)
+                                    let arity = collect_variant_payloads(pg, ast, links, src, variant, payload_arena, payload_dir, fuel, deadline)
+                                    if (arity < 0) { return -1 }
+                                    strlist_push(name_arena, name_dir, vname)
+                                    arities.push(arity)
+                                    rows.push(variant)
+                                    payload_offsets.push(off)
+                                    payload_counts.push(arity)
+                                }
+                            }
+                        }
+                        vchild = next_sibling(links, vchild)
                     }
-                    vchild = next_sibling(links, vchild)
                 }
+                block = next_sibling(links, block)
             }
         }
         member = next_sibling(links, member)
@@ -576,7 +601,7 @@ fn collect_node_messages(pg List<int>, ast List<List<int>>, links List<List<int>
     return 0
 }
 
-fn collect_node_model_fields(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, node_row int, field_names List<Str>, field_types List<Str>, field_rows List<int>, fuel List<int>, deadline i64) int {
+fn collect_node_model_fields(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, node_row int, field_arena List<List<int>>, field_dir List<List<int>>, type_arena List<List<int>>, type_dir List<List<int>>, field_rows List<int>, fuel List<int>, deadline i64) int {
     let body = node_body_row(pg, ast, links, node_row)
     if (body < 0) { return 0 }
     var member = first_child(links, body)
@@ -586,15 +611,16 @@ fn collect_node_model_fields(pg List<int>, ast List<List<int>>, links List<List<
         if (kind(pg, ast, actual) == "age-model-member") {
             var fchild = first_child(links, actual)
             for (fchild >= 0) {
+                if (!take_step(fuel, deadline)) { return -1 }
                 if (kind(pg, ast, fchild) == "age-model-field") {
                     let frow = child_with_role(pg, ast, links, fchild, "field")
                     if (frow >= 0) {
-                        field_names.push(spelling(src, ast, frow))
+                        strlist_push(field_arena, field_dir, spelling(src, ast, frow))
                         let trow = child_with_role(pg, ast, links, fchild, "ty")
                         if (trow >= 0) {
-                            field_types.push(spelling(src, ast, trow))
+                            strlist_push(type_arena, type_dir, spelling(src, ast, trow))
                         } else {
-                            field_types.push("")
+                            strlist_push(type_arena, type_dir, "")
                         }
                         field_rows.push(fchild)
                     }
@@ -607,7 +633,7 @@ fn collect_node_model_fields(pg List<int>, ast List<List<int>>, links List<List<
     return 0
 }
 
-fn collect_handler_params(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, handler int, param_names List<Str>, param_rows List<int>, param_anns List<Str>, param_ann_rows List<int>) int {
+fn collect_handler_params(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, handler int, name_arena List<List<int>>, name_dir List<List<int>>, param_rows List<int>, ann_arena List<List<int>>, ann_dir List<List<int>>, param_ann_rows List<int>, fuel List<int>, deadline i64) int {
     let plist = child_with_role(pg, ast, links, handler, "params")
     if (plist < 0) { return 0 }
     var count = 0
@@ -615,15 +641,16 @@ fn collect_handler_params(pg List<int>, ast List<List<int>>, links List<List<int
     var cur_ann = -1
     var child = first_child(links, plist)
     for (child >= 0) {
+        if (!take_step(fuel, deadline)) { return -1 }
         let ck = kind(pg, ast, child)
         if (ck == "age-handler-param-name") {
             if (cur_name >= 0) {
-                param_names.push(spelling(src, ast, cur_name))
+                strlist_push(name_arena, name_dir, spelling(src, ast, cur_name))
                 param_rows.push(cur_name)
                 if (cur_ann >= 0) {
-                    param_anns.push(spelling(src, ast, cur_ann))
+                    strlist_push(ann_arena, ann_dir, spelling(src, ast, cur_ann))
                 } else {
-                    param_anns.push("")
+                    strlist_push(ann_arena, ann_dir, "")
                 }
                 param_ann_rows.push(cur_ann)
                 count = count + 1
@@ -636,12 +663,12 @@ fn collect_handler_params(pg List<int>, ast List<List<int>>, links List<List<int
             } else {
                 if (ck == "age-on-handler-param-tail") {
                     if (cur_name >= 0) {
-                        param_names.push(spelling(src, ast, cur_name))
+                        strlist_push(name_arena, name_dir, spelling(src, ast, cur_name))
                         param_rows.push(cur_name)
                         if (cur_ann >= 0) {
-                            param_anns.push(spelling(src, ast, cur_ann))
+                            strlist_push(ann_arena, ann_dir, spelling(src, ast, cur_ann))
                         } else {
-                            param_anns.push("")
+                            strlist_push(ann_arena, ann_dir, "")
                         }
                         param_ann_rows.push(cur_ann)
                         count = count + 1
@@ -651,12 +678,12 @@ fn collect_handler_params(pg List<int>, ast List<List<int>>, links List<List<int
                     let tname = child_with_kind(pg, ast, links, child, "age-handler-param-name")
                     if (tname >= 0) {
                         let tann = child_with_kind(pg, ast, links, child, "ann-ty")
-                        param_names.push(spelling(src, ast, tname))
+                        strlist_push(name_arena, name_dir, spelling(src, ast, tname))
                         param_rows.push(tname)
                         if (tann >= 0) {
-                            param_anns.push(spelling(src, ast, tann))
+                            strlist_push(ann_arena, ann_dir, spelling(src, ast, tann))
                         } else {
-                            param_anns.push("")
+                            strlist_push(ann_arena, ann_dir, "")
                         }
                         param_ann_rows.push(tann)
                         count = count + 1
@@ -667,12 +694,12 @@ fn collect_handler_params(pg List<int>, ast List<List<int>>, links List<List<int
         child = next_sibling(links, child)
     }
     if (cur_name >= 0) {
-        param_names.push(spelling(src, ast, cur_name))
+        strlist_push(name_arena, name_dir, spelling(src, ast, cur_name))
         param_rows.push(cur_name)
         if (cur_ann >= 0) {
-            param_anns.push(spelling(src, ast, cur_ann))
+            strlist_push(ann_arena, ann_dir, spelling(src, ast, cur_ann))
         } else {
-            param_anns.push("")
+            strlist_push(ann_arena, ann_dir, "")
         }
         param_ann_rows.push(cur_ann)
         count = count + 1
@@ -680,7 +707,7 @@ fn collect_handler_params(pg List<int>, ast List<List<int>>, links List<List<int
     return count
 }
 
-fn check_handler_field_assigns(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, handler int, field_names List<Str>, diag_out List<Str>, fuel List<int>, deadline i64) int {
+fn check_handler_field_assigns(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, handler int, field_arena List<List<int>>, field_dir List<List<int>>, diag_out List<Str>, fuel List<int>, deadline i64) int {
     var pending = paged_new()
     paged_push(pending, handler)
     var cursor = 0
@@ -692,7 +719,7 @@ fn check_handler_field_assigns(pg List<int>, ast List<List<int>>, links List<Lis
             let frow = child_with_role(pg, ast, links, cur, "field")
             if (frow >= 0) {
                 let fname = spelling(src, ast, frow)
-                if (!str_list_contains(field_names, fname.clone())) {
+                if (!strlist_contains(field_arena, field_dir, fname.clone())) {
                     diag_out.push("DOMAIN-DIAG source.age.component-event " + from_int(start_of(ast, frow)) + ".." + from_int(end_of(ast, frow)) + " " + fname + "\n")
                 }
             }
@@ -706,10 +733,28 @@ fn check_handler_field_assigns(pg List<int>, ast List<List<int>>, links List<Lis
     return 0
 }
 
+fn strlist_join(arena List<List<int>>, dir List<List<int>>, sep Str) Str {
+    var out = ""
+    var i = 0
+    let n = strlist_count(dir)
+    for (i < n) {
+        if (i > 0) { out = out + sep }
+        out = out + strlist_get(arena, dir, i)
+        i = i + 1
+    }
+    return out
+}
+
+fn append_diag_text(out List<Str>, code Str, start int, end int, tail Str) int {
+    out.push(code + " " + from_int(start) + ".." + from_int(end) + " " + tail + "\n")
+    return 0
+}
+
 // Structured structural audit for component nodes, msg variants, model fields,
-// and event handlers (PLAN-1425). Checks declaration/parameter identity,
-// arity, duplicate variants/binders, annotation mismatch, and model field
-// assignment targets without guessing from prefixes or error strings.
+// and event handlers (PLAN-1425, repaired by PLAN-1429). Checks
+// declaration/parameter identity, arity, duplicate variants/binders,
+// annotation mismatch, and model field assignment targets without guessing
+// from prefixes or error strings.
 pub fn domain_event_report(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, fuel List<int>, deadline i64) Str {
     var report = ""
     var row = 0
@@ -723,19 +768,23 @@ pub fn domain_event_report(pg List<int>, ast List<List<int>>, links List<List<in
             if (name >= 0) { node_name = spelling(src, ast, name) }
             report = report + "DOMAIN-NODE " + module_name(modules, source_id(ast, row)) + " " + node_name + " " + from_int(row) + " " + from_int(start_of(ast, row)) + ".." + from_int(end_of(ast, row)) + "\n"
 
-            var msg_names = List<Str>.new()
+            var msg_arena = paged_new()
+            var msg_dir = paged_new()
             var msg_arities = List<int>.new()
             var msg_rows = List<int>.new()
-            var dup_names = List<Str>.new()
+            var dup_arena = paged_new()
+            var dup_dir = paged_new()
             var dup_rows = List<int>.new()
-            var payload_flat = List<Str>.new()
+            var payload_arena = paged_new()
+            var payload_dir = paged_new()
             var payload_offsets = List<int>.new()
             var payload_counts = List<int>.new()
             var diags = List<Str>.new()
-            if (collect_node_messages(pg, ast, links, src, row, msg_names, msg_arities, msg_rows, dup_names, dup_rows, payload_flat, payload_offsets, payload_counts, diags, fuel, deadline) < 0) { return "" }
+            if (collect_node_messages(pg, ast, links, src, row, msg_arena, msg_dir, msg_arities, msg_rows, dup_arena, dup_dir, dup_rows, payload_arena, payload_dir, payload_offsets, payload_counts, diags, fuel, deadline) < 0) { return "" }
 
             var mi = 0
-            for (mi < msg_names.len()) {
+            let msg_total = strlist_count(msg_dir)
+            for (mi < msg_total) {
                 let vrow = msg_rows.get(mi)
                 let off = payload_offsets.get(mi)
                 let cnt = payload_counts.get(mi)
@@ -743,24 +792,27 @@ pub fn domain_event_report(pg List<int>, ast List<List<int>>, links List<List<in
                 var pi = 0
                 for (pi < cnt) {
                     if (pi > 0) { plist_str = plist_str + "," }
-                    plist_str = plist_str + str_list_get(payload_flat, off + pi)
+                    plist_str = plist_str + strlist_get(payload_arena, payload_dir, off + pi)
                     pi = pi + 1
                 }
                 if (cnt == 0) { plist_str = "-" }
-                report = report + "DOMAIN-MSG " + from_int(row) + " " + from_int(vrow) + " " + str_list_get(msg_names, mi) + " " + from_int(cnt) + " " + plist_str + " " + from_int(start_of(ast, vrow)) + ".." + from_int(end_of(ast, vrow)) + "\n"
+                report = report + "DOMAIN-MSG " + from_int(row) + " " + from_int(vrow) + " " + strlist_get(msg_arena, msg_dir, mi) + " " + from_int(cnt) + " " + plist_str + " " + from_int(start_of(ast, vrow)) + ".." + from_int(end_of(ast, vrow)) + "\n"
                 mi = mi + 1
             }
 
-            var field_names = List<Str>.new()
-            var field_types = List<Str>.new()
+            var field_arena = paged_new()
+            var field_dir = paged_new()
+            var type_arena = paged_new()
+            var type_dir = paged_new()
             var field_rows = List<int>.new()
-            if (collect_node_model_fields(pg, ast, links, src, row, field_names, field_types, field_rows, fuel, deadline) < 0) { return "" }
+            if (collect_node_model_fields(pg, ast, links, src, row, field_arena, field_dir, type_arena, type_dir, field_rows, fuel, deadline) < 0) { return "" }
             var fi = 0
-            for (fi < field_names.len()) {
+            let field_total = strlist_count(field_dir)
+            for (fi < field_total) {
                 let frow = field_rows.get(fi)
-                var fty = str_list_get(field_types, fi)
+                var fty = strlist_get(type_arena, type_dir, fi)
                 if (fty.len() == 0) { fty = "-" }
-                report = report + "DOMAIN-FIELD " + from_int(row) + " " + from_int(frow) + " " + str_list_get(field_names, fi) + " " + fty + " " + from_int(start_of(ast, frow)) + ".." + from_int(end_of(ast, frow)) + "\n"
+                report = report + "DOMAIN-FIELD " + from_int(row) + " " + from_int(frow) + " " + strlist_get(field_arena, field_dir, fi) + " " + fty + " " + from_int(start_of(ast, frow)) + ".." + from_int(end_of(ast, frow)) + "\n"
                 fi = fi + 1
             }
 
@@ -772,19 +824,23 @@ pub fn domain_event_report(pg List<int>, ast List<List<int>>, links List<List<in
                     if (kind(pg, ast, actual) == "age-on-widget-member") {
                         var hchild = first_child(links, actual)
                         for (hchild >= 0) {
+                            if (!take_step(fuel, deadline)) { return "" }
                             if (kind(pg, ast, hchild) == "age-on-widget-handler") {
                                 let msg_row = child_with_role(pg, ast, links, hchild, "msg")
                                 if (msg_row >= 0) {
                                     let msg_name = spelling(src, ast, msg_row)
-                                    var param_names = List<Str>.new()
+                                    var param_arena = paged_new()
+                                    var param_dir = paged_new()
                                     var param_rows = List<int>.new()
-                                    var param_anns = List<Str>.new()
+                                    var ann_arena = paged_new()
+                                    var ann_dir = paged_new()
                                     var param_ann_rows = List<int>.new()
-                                    let pcount = collect_handler_params(pg, ast, links, src, hchild, param_names, param_rows, param_anns, param_ann_rows)
+                                    let pcount = collect_handler_params(pg, ast, links, src, hchild, param_arena, param_dir, param_rows, ann_arena, ann_dir, param_ann_rows, fuel, deadline)
+                                    if (pcount < 0) { return "" }
                                     let explicit_empty = child_with_role(pg, ast, links, hchild, "empty_params") >= 0 && pcount == 0
-                                    let found = str_list_find(msg_names, msg_name.clone())
+                                    let found = strlist_find(msg_arena, msg_dir, msg_name.clone())
                                     if (found < 0) {
-                                        diags.push("DOMAIN-DIAG source.age.msg-unknown " + from_int(start_of(ast, msg_row)) + ".." + from_int(end_of(ast, msg_row)) + " " + msg_name + "\n")
+                                        append_diag_text(diags, "DOMAIN-DIAG source.age.msg-unknown", start_of(ast, msg_row), end_of(ast, msg_row), msg_name.clone())
                                     } else {
                                         let declared = msg_arities.get(found)
                                         if (pcount != declared && !explicit_empty) {
@@ -792,42 +848,39 @@ pub fn domain_event_report(pg List<int>, ast List<List<int>>, links List<List<in
                                             if (pcount > declared && declared >= 0) {
                                                 err_row = param_rows.get(declared)
                                             }
-                                            diags.push("DOMAIN-DIAG source.age.component-event " + from_int(start_of(ast, err_row)) + ".." + from_int(end_of(ast, err_row)) + " " + msg_name + "\n")
+                                            append_diag_text(diags, "DOMAIN-DIAG source.age.component-event", start_of(ast, err_row), end_of(ast, err_row), msg_name.clone())
                                         }
                                         let off = payload_offsets.get(found)
                                         var ai = 0
                                         for (ai < pcount && ai < declared) {
-                                            let ann = str_list_get(param_anns, ai)
+                                            let ann = strlist_get(ann_arena, ann_dir, ai)
                                             if (ann.len() > 0) {
-                                                let expected = str_list_get(payload_flat, off + ai)
+                                                let expected = strlist_get(payload_arena, payload_dir, off + ai)
                                                 if (canonical_payload_type(ann.clone()) != canonical_payload_type(expected.clone())) {
                                                     let arow = param_ann_rows.get(ai)
-                                                    diags.push("DOMAIN-DIAG source.age.handler-parameter-type " + from_int(start_of(ast, arow)) + ".." + from_int(end_of(ast, arow)) + " " + str_list_get(param_names, ai) + "\n")
+                                                    append_diag_text(diags, "DOMAIN-DIAG source.age.handler-parameter-type", start_of(ast, arow), end_of(ast, arow), strlist_get(param_arena, param_dir, ai))
                                                 }
                                             }
                                             ai = ai + 1
                                         }
                                     }
-                                    var seen = List<Str>.new()
                                     var pi = 0
                                     for (pi < pcount) {
-                                        let pname = str_list_get(param_names, pi)
-                                        if (str_list_contains(seen, pname.clone())) {
+                                        let pname = strlist_get(param_arena, param_dir, pi)
+                                        var repeats = 0
+                                        var qi = 0
+                                        for (qi < pi) {
+                                            if (strlist_get(param_arena, param_dir, qi) == pname) { repeats = 1 }
+                                            qi = qi + 1
+                                        }
+                                        if (repeats == 1) {
                                             let dup_row = param_rows.get(pi)
-                                            diags.push("DOMAIN-DIAG source.age.component-event " + from_int(start_of(ast, dup_row)) + ".." + from_int(end_of(ast, dup_row)) + " " + pname + "\n")
-                                        } else {
-                                            seen.push(pname.move)
+                                            append_diag_text(diags, "DOMAIN-DIAG source.age.component-event", start_of(ast, dup_row), end_of(ast, dup_row), pname.clone())
                                         }
                                         pi = pi + 1
                                     }
-                                    if (check_handler_field_assigns(pg, ast, links, src, hchild, field_names, diags, fuel, deadline) < 0) { return "" }
-                                    var pjoin = ""
-                                    pi = 0
-                                    for (pi < pcount) {
-                                        if (pi > 0) { pjoin = pjoin + "," }
-                                        pjoin = pjoin + str_list_get(param_names, pi)
-                                        pi = pi + 1
-                                    }
+                                    if (check_handler_field_assigns(pg, ast, links, src, hchild, field_arena, field_dir, diags, fuel, deadline) < 0) { return "" }
+                                    var pjoin = strlist_join(param_arena, param_dir, ",")
                                     if (pcount == 0) { pjoin = "-" }
                                     report = report + "DOMAIN-HANDLER " + from_int(row) + " " + from_int(hchild) + " " + msg_name + " " + from_int(pcount) + " " + pjoin + " " + from_int(start_of(ast, hchild)) + ".." + from_int(end_of(ast, hchild)) + "\n"
                                 }
@@ -841,7 +894,9 @@ pub fn domain_event_report(pg List<int>, ast List<List<int>>, links List<List<in
 
             var di = 0
             for (di < diags.len()) {
-                report = report + str_list_get(diags, di)
+                let cur = diags.remove(0)
+                report = report + cur
+                diags.push(cur.move)
                 di = di + 1
             }
         }
@@ -857,22 +912,25 @@ pub fn domain_event_report(pg List<int>, ast List<List<int>>, links List<List<in
 // as [code, span, message].
 pub fn domain_check_dispatch(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, node_row int, msg_name Str, arg_count int, arg_start int, arg_end int, effects List<int>, diag_out List<Str>, fuel List<int>, deadline i64) int {
     if (effects.len() > 0) { effects.set(0, 0) }
-    var msg_names = List<Str>.new()
+    var msg_arena = paged_new()
+    var msg_dir = paged_new()
     var msg_arities = List<int>.new()
     var msg_rows = List<int>.new()
-    var dup_names = List<Str>.new()
+    var dup_arena = paged_new()
+    var dup_dir = paged_new()
     var dup_rows = List<int>.new()
-    var payload_flat = List<Str>.new()
+    var payload_arena = paged_new()
+    var payload_dir = paged_new()
     var payload_offsets = List<int>.new()
     var payload_counts = List<int>.new()
     var diags = List<Str>.new()
-    if (collect_node_messages(pg, ast, links, src, node_row, msg_names, msg_arities, msg_rows, dup_names, dup_rows, payload_flat, payload_offsets, payload_counts, diags, fuel, deadline) < 0) {
+    if (collect_node_messages(pg, ast, links, src, node_row, msg_arena, msg_dir, msg_arities, msg_rows, dup_arena, dup_dir, dup_rows, payload_arena, payload_dir, payload_offsets, payload_counts, diags, fuel, deadline) < 0) {
         diag_out.push("domain.budget")
         diag_out.push(from_int(arg_start) + ".." + from_int(arg_end))
         diag_out.push("budget exhausted")
         return -3
     }
-    let dup_idx = str_list_find(dup_names, msg_name.clone())
+    let dup_idx = strlist_find(dup_arena, dup_dir, msg_name.clone())
     if (dup_idx >= 0) {
         let drow = dup_rows.get(dup_idx)
         diag_out.push("source.age.msg-duplicate")
@@ -880,7 +938,7 @@ pub fn domain_check_dispatch(pg List<int>, ast List<List<int>>, links List<List<
         diag_out.push("duplicate message declaration " + msg_name)
         return -4
     }
-    let found = str_list_find(msg_names, msg_name.clone())
+    let found = strlist_find(msg_arena, msg_dir, msg_name.clone())
     if (found < 0) {
         diag_out.push("source.age.component-event")
         diag_out.push(from_int(start_of(ast, node_row)) + ".." + from_int(end_of(ast, node_row)))
@@ -898,7 +956,7 @@ pub fn domain_check_dispatch(pg List<int>, ast List<List<int>>, links List<List<
     let off = payload_offsets.get(found)
     var pi = 0
     for (pi < declared) {
-        let pty = str_list_get(payload_flat, off + pi)
+        let pty = strlist_get(payload_arena, payload_dir, off + pi)
         if (!is_supported_payload_spelling(pty.clone())) {
             diag_out.push("source.age.component-unsupported")
             diag_out.push(from_int(start_of(ast, vrow)) + ".." + from_int(end_of(ast, vrow)))
@@ -959,50 +1017,204 @@ fn valid_role_id(s Str) bool {
     return true
 }
 
-// Validate explicit declarative (rule, role) mappings against allowed_roles.
-// Fails closed on missing/empty entries, duplicate rules, case-insensitive
-// role conflicts, invalid identifiers, and unknown roles.
-pub fn domain_validate_roles(rules List<Str>, roles List<Str>, allowed List<Str>, err_out List<Str>) int {
+// No whitespace, control character, or newline may appear in a rule name,
+// role name, or source label. Valid identifiers already reject those; source
+// labels are free-form and checked here.
+fn valid_role_label(s Str) bool {
+    if (s.len() == 0) { return false }
+    var i = 0
+    for (i < s.len()) {
+        let b = s.char_at(i).to_codepoint()
+        if (b <= 32 || b == 127) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+// Copy a caller-owned `List<Str>` into a read-only arena without rotating
+// or mutating it. Elements are removed from the head and appended back once,
+// so the caller's list keeps its order and the arena holds flat bytes.
+fn strlist_copy(arena List<List<int>>, dir List<List<int>>, items List<Str>) int {
+    var i = 0
+    let n = items.len()
+    for (i < n) {
+        let cur = items.remove(0)
+        strlist_push(arena, dir, cur.clone())
+        items.push(cur.move)
+        i = i + 1
+    }
+    return 0
+}
+
+// Move every element of `src` into `dst` without whole-element `List<Str>.get`
+// reads (an owned element read is a view-escape on the Aggregates/Gen1 lane).
+fn append_all_str(dst List<Str>, src List<Str>) int {
+    let n = src.len()
+    var i = 0
+    for (i < n) {
+        let cur = src.remove(0)
+        dst.push(cur.move)
+        i = i + 1
+    }
+    return 0
+}
+
+// Consume `errs` and render "ERROR <code> <detail>\n"; elements are drained
+// with `remove(0)` (a move), never read through `.get` as a view.
+fn error_line(errs List<Str>) Str {
+    var code = "-"
+    var detail = "-"
+    let n = errs.len()
+    var i = 0
+    for (i < n) {
+        let cur = errs.remove(0)
+        if (i == 0) { code = cur.clone() }
+        if (i == 1) { detail = cur.clone() }
+        i = i + 1
+    }
+    return "ERROR " + code + " " + detail + "\n"
+}
+
+// Fail-closed input validation for role tables: identifiers only, no
+// whitespace/newline in rule, role, or source labels, matching lengths.
+pub fn domain_role_inputs_valid(rules List<Str>, roles List<Str>, allowed List<Str>, sources List<Str>, require_sources bool, err_out List<Str>) int {
     if (rules.len() != roles.len()) {
         err_out.push("domain.role.missing")
         err_out.push("rules/roles length mismatch")
         return -1
     }
-    var seen_rules = List<Str>.new()
-    var seen_roles = List<Str>.new()
-    var seen_roles_lower = List<Str>.new()
+    if (require_sources && sources.len() != rules.len()) {
+        err_out.push("domain.role.missing")
+        err_out.push("sources length mismatch")
+        return -1
+    }
+    var r_arena = paged_new()
+    var r_dir = paged_new()
+    strlist_copy(r_arena, r_dir, rules)
     var i = 0
-    for (i < rules.len()) {
-        let rule = str_list_get(rules, i)
-        let role = str_list_get(roles, i)
-        if (rule.len() == 0 || role.len() == 0) {
+    for (i < strlist_count(r_dir)) {
+        let rule = strlist_get(r_arena, r_dir, i)
+        if (rule.len() == 0) {
             err_out.push("domain.role.missing")
-            err_out.push("empty rule or role at index " + from_int(i))
+            err_out.push("empty rule name at index " + from_int(i))
             return -1
         }
-        if (str_list_contains(seen_rules, rule.clone())) {
-            err_out.push("domain.role.duplicate-rule")
+        if (!valid_role_id(rule.clone())) {
+            err_out.push("domain.role.invalid-id")
             err_out.push(rule.move)
-            return -4
+            return -2
         }
-        seen_rules.push(rule.clone())
+        i = i + 1
+    }
+    var ro_arena = paged_new()
+    var ro_dir = paged_new()
+    strlist_copy(ro_arena, ro_dir, roles)
+    i = 0
+    for (i < strlist_count(ro_dir)) {
+        let role = strlist_get(ro_arena, ro_dir, i)
+        if (role.len() == 0) {
+            err_out.push("domain.role.missing")
+            err_out.push("empty role name at index " + from_int(i))
+            return -1
+        }
         if (!valid_role_id(role.clone())) {
             err_out.push("domain.role.invalid-id")
             err_out.push(role.move)
             return -2
         }
+        i = i + 1
+    }
+    var al_arena = paged_new()
+    var al_dir = paged_new()
+    strlist_copy(al_arena, al_dir, allowed)
+    i = 0
+    for (i < strlist_count(al_dir)) {
+        let a = strlist_get(al_arena, al_dir, i)
+        if (!valid_role_id(a.clone())) {
+            err_out.push("domain.role.invalid-id")
+            err_out.push(a.move)
+            return -2
+        }
+        i = i + 1
+    }
+    if (sources.len() > 0) {
+        var src_arena = paged_new()
+        var src_dir = paged_new()
+        strlist_copy(src_arena, src_dir, sources)
+        i = 0
+        for (i < strlist_count(src_dir)) {
+            let one = strlist_get(src_arena, src_dir, i)
+            if (!valid_role_label(one.clone())) {
+                err_out.push("domain.role.invalid-id")
+                err_out.push(one.move)
+                return -2
+            }
+            i = i + 1
+        }
+    }
+    return 0
+}
+
+// Validate explicit declarative (rule, role) mappings against allowed_roles.
+// Fails closed on missing/empty entries, duplicate rules, case-insensitive
+// role conflicts, invalid identifiers, whitespace/newline labels, and
+// unknown roles. Reads the caller arrays into arenas without rotating the
+// caller state; lookups are O(1) per entry.
+pub fn domain_validate_roles_bounded(rules List<Str>, roles List<Str>, allowed List<Str>, err_out List<Str>, fuel List<int>, deadline i64) int {
+    let input_errs = List<Str>.new()
+    let in_rc = domain_role_inputs_valid(rules, roles, allowed, List<Str>.new(), false, input_errs)
+    if (in_rc != 0) {
+        append_all_str(err_out, input_errs)
+        return in_rc
+    }
+    let arena = paged_new()
+    let dir = paged_new()
+    let allowed_arena = paged_new()
+    let allowed_dir = paged_new()
+    strlist_copy(arena, dir, rules)
+    let role_arena = paged_new()
+    let role_dir = paged_new()
+    strlist_copy(role_arena, role_dir, roles)
+    strlist_copy(allowed_arena, allowed_dir, allowed)
+    let seen_rules_arena = paged_new()
+    let seen_rules_dir = paged_new()
+    let seen_roles_arena = paged_new()
+    let seen_roles_dir = paged_new()
+    let seen_lower_arena = paged_new()
+    let seen_lower_dir = paged_new()
+    let n = strlist_count(dir)
+    var i = 0
+    for (i < n) {
+        if (!take_step(fuel, deadline)) {
+            err_out.push("domain.role.budget")
+            err_out.push("budget exhausted")
+            return -6
+        }
+        let rule = strlist_get(arena, dir, i)
+        let role = strlist_get(role_arena, role_dir, i)
+        if (rule.len() == 0 || role.len() == 0) {
+            err_out.push("domain.role.missing")
+            err_out.push("empty rule or role at index " + from_int(i))
+            return -1
+        }
+        if (strlist_contains(seen_rules_arena, seen_rules_dir, rule.clone())) {
+            err_out.push("domain.role.duplicate-rule")
+            err_out.push(rule.move)
+            return -4
+        }
+        strlist_push(seen_rules_arena, seen_rules_dir, rule.clone())
         let lower = ascii_lower(role.clone())
-        let prev_idx = str_list_find(seen_roles_lower, lower.clone())
-        if (prev_idx >= 0 && str_list_get(seen_roles, prev_idx) != role) {
+        let prev_idx = strlist_find(seen_lower_arena, seen_lower_dir, lower.clone())
+        if (prev_idx >= 0 && strlist_get(seen_roles_arena, seen_roles_dir, prev_idx) != role) {
             err_out.push("domain.role.case-conflict")
             err_out.push(role.move)
             return -5
         }
         if (prev_idx < 0) {
-            seen_roles.push(role.clone())
-            seen_roles_lower.push(lower.move)
+            strlist_push(seen_roles_arena, seen_roles_dir, role.clone())
+            strlist_push(seen_lower_arena, seen_lower_dir, lower.clone())
         }
-        if (!str_list_contains(allowed, role.clone())) {
+        if (!strlist_contains(allowed_arena, allowed_dir, role.clone())) {
             err_out.push("domain.role.unknown-role")
             err_out.push(role.move)
             return -3
@@ -1012,31 +1224,59 @@ pub fn domain_validate_roles(rules List<Str>, roles List<Str>, allowed List<Str>
     return 0
 }
 
+// Compatibility wrapper: the validation is linear in the table size, so
+// derive a generous deterministic step budget and a bounded deadline.
+pub fn domain_validate_roles(rules List<Str>, roles List<Str>, allowed List<Str>, err_out List<Str>) int {
+    var budget = 256 + (rules.len() + roles.len() + allowed.len()) * 64
+    var fuel = List<int>.new()
+    fuel.push(budget)
+    let deadline = mono_ms() + 10000i64
+    return domain_validate_roles_bounded(rules, roles, allowed, err_out, fuel, deadline)
+}
+
 // Classify AST rows strictly via exact rule-name equality in the validated
 // role table (zero prefix guessing). Ordinary statements are untouched.
-pub fn domain_classify_by_roles(pg List<int>, ast List<List<int>>, src List<List<int>>, rules List<Str>, roles List<Str>, allowed List<Str>, sources List<Str>) Str {
+// `src` is intentionally not a parameter (it was always unused).
+pub fn domain_classify_by_roles(pg List<int>, ast List<List<int>>, rules List<Str>, roles List<Str>, allowed List<Str>, sources List<Str>, fuel List<int>, deadline i64) Str {
     if (sources.len() != rules.len()) {
         return "ERROR domain.role.missing sources length mismatch\n"
     }
-    var si = 0
-    for (si < sources.len()) {
-        if (str_list_get(sources, si).len() == 0) {
-            return "ERROR domain.role.missing empty source at index " + from_int(si) + "\n"
-        }
-        si = si + 1
+    let input_errs = List<Str>.new()
+    let in_rc = domain_role_inputs_valid(rules, roles, allowed, sources, true, input_errs)
+    if (in_rc != 0) {
+        return error_line(input_errs)
     }
-    var errs = List<Str>.new()
-    let valid = domain_validate_roles(rules, roles, allowed, errs)
+    let errs = List<Str>.new()
+    let valid = domain_validate_roles_bounded(rules, roles, allowed, errs, fuel, deadline)
     if (valid != 0) {
-        return "ERROR " + str_list_get(errs, 0) + " " + str_list_get(errs, 1) + "\n"
+        return error_line(errs)
     }
+    let rule_arena = paged_new()
+    let rule_dir = paged_new()
+    let role_arena = paged_new()
+    let role_dir = paged_new()
+    let src_arena = paged_new()
+    let src_dir = paged_new()
+    strlist_copy(rule_arena, rule_dir, rules)
+    strlist_copy(role_arena, role_dir, roles)
+    strlist_copy(src_arena, src_dir, sources)
+    // Precompute (rule, role, source) triples in one flat table so each AST
+    // row does a direct scan over the small mapping table, never a rotation.
+    let n = strlist_count(rule_dir)
     var report = ""
     var row = 0
-    for (row < row_count(ast)) {
+    let total = row_count(ast)
+    for (row < total) {
+        if (!take_step(fuel, deadline)) { return "ERROR domain.budget exhausted\n" }
         let node_kind = kind(pg, ast, row)
-        let idx = str_list_find(rules, node_kind.clone())
+        var idx = -1
+        var k = 0
+        for (k < n) {
+            if (idx < 0 && strlist_get(rule_arena, rule_dir, k) == node_kind) { idx = k }
+            k = k + 1
+        }
         if (idx >= 0) {
-            report = report + "ROLE-ROW " + from_int(row) + " " + node_kind + " " + str_list_get(roles, idx) + " " + str_list_get(sources, idx) + " " + from_int(start_of(ast, row)) + ".." + from_int(end_of(ast, row)) + "\n"
+            report = report + "ROLE-ROW " + from_int(row) + " " + node_kind + " " + strlist_get(role_arena, role_dir, idx) + " " + strlist_get(src_arena, src_dir, idx) + " " + from_int(start_of(ast, row)) + ".." + from_int(end_of(ast, row)) + "\n"
         }
         row = row + 1
     }
