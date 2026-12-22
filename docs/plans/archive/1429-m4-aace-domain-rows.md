@@ -111,6 +111,8 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 
 2026-12-22 · stage: merge · PLAN-1429 r2 · outcome: **pass** · delivery commit `e03ffbb905d68195ab25b847606a530ac043561b` fast-forwarded onto `auto-lang/aace-dev` (`434d6f74e…` → `e03ffbb90…`; `git diff e03ffbb90 aace-dev` empty; `Cargo.lock` unchanged); SD-01 `docs/specs/auto-ac/aac-complete-semantics.md` PLAN-1429 section landed; [report](../../reports/plan-1429.md); roadmap row updated; archived at `docs/plans/archive/1429-m4-aace-domain-rows.md`; worktree `~/.codex/worktrees/lang-1429/auto-lang`, branch `plan-1429-dev` and scratch `~/autostack/plan-artifacts/plan-1429/` cleaned after folding evidence into §9/report. Pending handoff: 1430/1432, M4-W (Windows Gen1 PE/`ace-aac-gen1`/`aac1049_domains_*`), M4-A (Aunix x64/GUI).
 
+2026-12-22 · stage: merge · cleanup verified · worktree `~/.codex/worktrees/lang-1429/auto-lang` (clean, 0 symlinks) removed; merged branch `plan-1429-dev` (`e03ffbb90`, contained in `aace-dev`) deleted; empty group dir removed; plan scratch `~/autostack/plan-artifacts/plan-1429/` (33,320 files / 2,357,813,917 B) deleted and recorded in `.retention/policy.json` (`deleted` entry with plan/review/report SHA-256 + `landed_commit e03ffbb90`). No named holds. Artifact freshness/batch: 1429 not a 10-multiple or milestone closing, no `cargo t all` due.
+
 ## 10. 待澄清事项
 
 发现规则字典或角色导出错误，交 Parser-021 负责人用原 Schema 重生成。领域负责人用相同输入重验前不得加本地硬编码表。
