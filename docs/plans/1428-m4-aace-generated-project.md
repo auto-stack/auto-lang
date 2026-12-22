@@ -112,6 +112,8 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 
 2026-12-22 · stage: work · PLAN-1428 r2 (update 5) · HEAD `812f51b1e` · `v01_generated_two_file_edit_reopen_matches_cold_rebuild` 合并冷读/编辑重开为两次驱动调用（原 9.199s 薄裕量）；`ace-aac-frontend` 组 `r29-frontend` 复跑：69 执行 / 2 原 ignore 排除，`gate_passed=true`，wall `17.37s`，7 个新用例单测 `3.201–9.066s` 均 `<=10s`（`v01_..._binding_failure_and_repair` 9.066s、`edit_reopen` 8.406s、`v02_..._captures_flags_crlf` 8.26s、`cold_and_nine` 8.074s、`missing_import_and_cycle` 6.481s、`error_repair` 4.352s、`v03_real_cross_page` 3.201s）。
 
+2026-12-22 · stage: work · PLAN-1428 r2 (update 6) · HEAD `812f51b1e` · `prepare-m4-generated` scalar 全链复放（`r30-m4gen`，`--features m4-generated-driver`）一致：`module_count=35`、`abc_bytes=280`、`abc_blake3=110ecfaf0ca54cd46e4360fd617650394b93d68624df3169e16ccae7e9666ebb`、`exec_result=14`、`bad=ERROR source.syntax 0 0..32`、`GENERATED_PIPELINE_EXEC_14_OK`。
+
 ## 10. 待澄清事项
 
 若生成器只提供空捕获，Parser-021 负责人按既有 V-03 提供修复和回归。本案继续双文件工作，待新版实际从原文产生捕获再验插值。
