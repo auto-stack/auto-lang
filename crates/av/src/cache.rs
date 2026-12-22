@@ -1949,62 +1949,81 @@ fn is_namespace_budget_full(error: &StoreError) -> bool {
     )
 }
 
-static BUDGET_GC_RUNNING: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-static BUDGET_GC_LAST_FINISHED: std::sync::OnceLock<
-    std::sync::Mutex<Option<std::time::Instant>>,
-> = std::sync::OnceLock::new();
+#[derive(Default)]
+struct BudgetGcRootState {
+    running: bool,
+    last_finished: Option<std::time::Instant>,
+}
 
-fn budget_gc_cooldown_active() -> bool {
-    BUDGET_GC_LAST_FINISHED
-        .get()
-        .and_then(|m| m.lock().ok().and_then(|g| *g))
-        .is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(60))
+fn budget_gc_states(
+) -> &'static std::sync::Mutex<
+    std::collections::HashMap<std::path::PathBuf, BudgetGcRootState>,
+> {
+    static STATES: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, BudgetGcRootState>>,
+    > = std::sync::OnceLock::new();
+    STATES.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn budget_gc_running_for(root: &std::path::Path) -> bool {
+    budget_gc_states()
+        .lock()
+        .ok()
+        .and_then(|g| g.get(root).map(|s| s.running))
+        .unwrap_or(false)
+}
+
+struct BudgetGcRunningGuard {
+    root: std::path::PathBuf,
+}
+
+impl Drop for BudgetGcRunningGuard {
+    fn drop(&mut self) {
+        if let Ok(mut g) = budget_gc_states().lock() {
+            if let Some(entry) = g.get_mut(&self.root) {
+                entry.running = false;
+                entry.last_finished = Some(std::time::Instant::now());
+            }
+        }
+    }
 }
 
 fn trigger_async_budget_gc(store: &ManagedStore) {
-    use std::sync::atomic::Ordering;
-    if budget_gc_cooldown_active() {
-        return;
-    }
-    if BUDGET_GC_RUNNING
-        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-        .is_err()
-    {
-        return;
-    }
     let root = store.canonical_root().to_path_buf();
+    {
+        let Ok(mut states) = budget_gc_states().lock() else {
+            return;
+        };
+        let entry = states.entry(root.clone()).or_default();
+        if entry.running {
+            return;
+        }
+        if entry
+            .last_finished
+            .is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(60))
+        {
+            return;
+        }
+        entry.running = true;
+    }
+    let guard = BudgetGcRunningGuard { root: root.clone() };
     let spawned = std::thread::Builder::new()
         .name("av-cache-budget-gc".into())
         .spawn(move || {
-            struct RunningFlagGuard;
-            impl Drop for RunningFlagGuard {
-                fn drop(&mut self) {
-                    BUDGET_GC_RUNNING.store(false, Ordering::Release);
-                }
-            }
-            let _guard = RunningFlagGuard;
+            let _guard = guard;
             if let Ok(gc_store) = ManagedStore::open(&root) {
                 let low = (gc_store.space().total / 2).max(1);
                 let _ = run_gc(&gc_store, GcConfig { high: 1, low });
             }
-            if let Some(m) = BUDGET_GC_LAST_FINISHED.get() {
-                if let Ok(mut g) = m.lock() {
-                    *g = Some(std::time::Instant::now());
-                }
-            }
         });
-    if spawned.is_err() {
-        BUDGET_GC_RUNNING.store(false, Ordering::Release);
-    }
+    drop(spawned);
 }
 
 pub(crate) fn put_with_budget_gc(
     store: &ManagedStore,
     make_req: impl Fn() -> PutRequest,
 ) -> Result<String, StoreError> {
-    use std::sync::atomic::Ordering;
-    if BUDGET_GC_RUNNING.load(Ordering::Acquire) {
+    if budget_gc_running_for(store.canonical_root()) {
         return Err(StoreError::Busy("widget cache budget GC in progress".into()));
     }
     match store.put_artifact(make_req()) {
@@ -2020,8 +2039,7 @@ pub(crate) fn put_batch_with_budget_gc(
     store: &ManagedStore,
     make_reqs: impl Fn() -> Vec<PutRequest>,
 ) -> Result<Vec<String>, StoreError> {
-    use std::sync::atomic::Ordering;
-    if BUDGET_GC_RUNNING.load(Ordering::Acquire) {
+    if budget_gc_running_for(store.canonical_root()) {
         return Err(StoreError::Busy("widget cache budget GC in progress".into()));
     }
     match store.put_artifact_batch(make_reqs()) {
@@ -2364,7 +2382,7 @@ mod budget_gc_tests {
         assert!(t0.elapsed() < std::time::Duration::from_secs(5), "wrapper must not block on GC: {:?}", t0.elapsed());
 
         let wait_start = std::time::Instant::now();
-        while BUDGET_GC_RUNNING.load(std::sync::atomic::Ordering::Acquire) {
+        while budget_gc_running_for(store.canonical_root()) {
             assert!(wait_start.elapsed() < std::time::Duration::from_secs(30), "background budget GC timed out");
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
