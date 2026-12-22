@@ -4,7 +4,7 @@ status: drafting
 feature_name: M3 J03 · Aunix 首代发行与语言候选跨仓联签
 author: [Codex]
 created_at: 2026-12-20
-updated_at: 2026-12-21
+updated_at: 2026-12-22
 plan_revision: 2
 supersedes_spec_components: []
 new_spec_components: []
@@ -105,6 +105,8 @@ Windows 主检出负责计划和规定的批量窗口。拟用 `D:/autostack/.wt
 接收 1413-W、B07-A、C03-A、C04-A、C05-A、C06-A、C07-A、B08-A、B09-A、D05-A。保留原有验证和未决项，按本版分工完成目标环境的实测或签收核对。
 
 采用版本、工具或场景变化时，原证据仅供对照，补验受影响项。本次修订不扩大执行、发布或环境操作授权。
+
+**2026-12-22 · [排期同步](../design/strategy/v06-m3-m35-execution.md)**　Win 收 1418 与 OS-109 的同一 OS-108 候选后签 M3。五款首发范围不变，非首发 89 行交 M8 完成后。M3.5 的 OS-111 与 1420 独立，不要求 1419 和 1420 相互等待。 本次未执行，既有验收要求与进度不变。
 
 ## 10. 待澄清事项
 

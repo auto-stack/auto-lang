@@ -4,7 +4,7 @@ status: executing
 feature_name: M3.5 W4 · Windows 与 Aunix x64候选对账、差额复验和里程碑签收
 author: [Codex]
 created_at: 2026-12-19
-updated_at: 2026-12-21
+updated_at: 2026-12-22
 plan_revision: 4
 supersedes_spec_components: []
 new_spec_components: []
@@ -43,7 +43,7 @@ Git、PowerShell 7、仓内正式结果、按需 Python 标准库离线核对。
 
 依据 [v0.6 总路线](../roadmap-v0.6.md#v06-m35)、[Design 83](../design/83-spark-native-linux-and-arm64.md#windows-acceptance)、[本期分派](../design/strategy/v06-m35-delivery-roadmap.md#w4) 和[交接指南 §9](../guides/m35-spark-execution.md#w-handoff)。2026-12-19 用户批准 W 线，Spark 对已交付的 Linux 范围独立归档。以各仓已采用版本、交接记录和实际消费者确定本案范围。
 
-- [1399](archive/1399-m35-windows-language-aac-acceptance.md) 管语言、AV/A2R 与 AAC 可移植范围。[1400](archive/1400-m35-windows-native-abi-acceptance.md) 管 Native、Win64、FFI、PE 与二进制消费。[UI-278](../../../auto-ui/docs/plans/278-m35-windows-ui-desktop-acceptance.md) 只管 Windows 原生。[OS-102](../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md) 管 Aunix x64 非图形、Wayland 与 OS-100 的现场 H4。下文 W3 均包含 W3a 和 W3b，各按独立目标出结果。
+- [1399](archive/1399-m35-windows-language-aac-acceptance.md) 管语言、AV/A2R 与 AAC 可移植范围。[1400](archive/1400-m35-windows-native-abi-acceptance.md) 管 Native、Win64、FFI、PE 与二进制消费。[UI-278](../../../auto-ui/docs/plans/archive/278-m35-windows-ui-desktop-acceptance.md) 只管 Windows 原生。[OS-102](../../../auto-os/docs/plans/archive/102-m35-aunix-wayland-acceptance.md) 管 Aunix x64 非图形、Wayland 与 OS-100 的现场 H4。下文 W3 均包含 W3a 和 W3b，各按独立目标出结果。
 - 已归档 1394 的 `1394-r02` 仍有 Windows 待验。D0 的历史 175 例、D1 静态审计、1396 工具试跑都不自动覆盖新候选。X4 的两份计划算一个能力，UI-276 与 AGE 同号，查完整文件名和修订。
 - [本期设计](../design/83-spark-native-linux-and-arm64.md#delivery) 保留 Linux 实机、默认切换和恢复边界。S5c 和 D7 可先取 W1～W3 的分项数据，最终交付不能用成本表代替通过。
 
@@ -113,7 +113,7 @@ Compare-Object @($expected.key) @($actual.key) -CaseSensitive
 
 ### 集中验收交接
 
-T-03 先分发候选和各线责任，沿用现有 271 键快照，按原键和输入对应，新增差额单列。T-06 仅在 W1、W2、W3a、W3b 与 H4 对齐后签 x86-64 范围。B07-A 只收 H3 最小包复验，M3 安装机、J03、S5d 均非前置。
+T-03 先分发候选和各线责任，保留原 271 键分派快照和后续 274 键增量，按原键和输入对应，新增差额单列。T-06 仅在 W1、W2、W3a、W3b 与 H4 对齐后签 x86-64 范围。B07-A 只收 H3 最小包复验，M3 安装机、J03、S5d 均非前置。
 
 按 [分平台交接表](../design/strategy/v06-m3-m35-execution.md#handoff) 复算适用键 **1413-W、B07-W、B07-A、B08-W、B08-A、B09-W、B09-A、S5b-W、S5b-A**，只引用对应阶段的原始结果，归入既有分母。
 
@@ -380,7 +380,7 @@ Windows 历史实跑点 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f` 并非复核�
 
 用户授权 W4 现在占用桌面跑 UI-278 的 Windows 原生用例，并授权向 1400 会话发催办（已送达）。以下是冻结前早验，不代签 UI-278。
 
-- **UI 锁与语言候选不配。** auto-lang 候选 `17dfb1871f` 经 `6a85db0f` 默认启用 autoparser 前端，新增依赖 `ace-frontend-autoparser`。UI `e5df977921`（锁 `af65e4d8…`）与主线 `597beb688`（锁 `e708e6a6…`）配 auto-down `48cd962f`、auto-web `10db1317` 时，`--locked --offline` 的 tree、test、build 五条命令全部 rc=101、零执行。在一次性探针树对 `e5df977921` 执行 `cargo metadata --offline`，差异仅新增 `ace-frontend-autoparser`、`ace-source-ast` 两包与一条依赖边（补丁 14 行），结果锁 SHA-256 `2a91291a610fe776d1cc606305a0a75d5837a2bc9e7809438dc5ce479acfb67d`。auto-ui 须在采用提交上提交这条锁更新后才有可冻结的 UI 候选，已写入 [UI-278](../../../auto-ui/docs/plans/278-m35-windows-ui-desktop-acceptance.md)（`a1d5f33bf`）。
+- **UI 锁与语言候选不配。** auto-lang 候选 `17dfb1871f` 经 `6a85db0f` 默认启用 autoparser 前端，新增依赖 `ace-frontend-autoparser`。UI `e5df977921`（锁 `af65e4d8…`）与主线 `597beb688`（锁 `e708e6a6…`）配 auto-down `48cd962f`、auto-web `10db1317` 时，`--locked --offline` 的 tree、test、build 五条命令全部 rc=101、零执行。在一次性探针树对 `e5df977921` 执行 `cargo metadata --offline`，差异仅新增 `ace-frontend-autoparser`、`ace-source-ast` 两包与一条依赖边（补丁 14 行），结果锁 SHA-256 `2a91291a610fe776d1cc606305a0a75d5837a2bc9e7809438dc5ce479acfb67d`。auto-ui 须在采用提交上提交这条锁更新后才有可冻结的 UI 候选，已写入 [UI-278](../../../auto-ui/docs/plans/archive/278-m35-windows-ui-desktop-acceptance.md)（`a1d5f33bf`）。
 - **无头用例（探针树：UI `e5df977921` 加上述锁差异、auto-lang `17dfb1871f`、auto-down `48cd962f`、auto-web `10db1317`）。** p022 栈点击 5/5（过滤 1552）；plan275 发现 1、执行 1、通过 1，A 与恢复 A 为 `0→1→2→1→0`，B 为 `0→2→3→2→0`，重开均为 0；auto-ui-tool 构建成功，SHA-256 `744d31d17ddeb4e4f533d28c6c5815dd5b81b47848c6070fbf2b27df9fd63a80`。编译告警沿用原状（runtime 297 条、tools 25 条）。首轮按 UI 原锁执行因上述锁差异零执行，不计。
 - **过程失误，如实记录。** 等待脚本把“连续 3 次未见 cargo”当作空闲，实际在第 60 秒已另有 12 个 cargo/rustc 进程，W4 的构建与之重叠约 6 分钟，可能影响 1400 会话当时的计时复测；若其 gen1 安静机器结论取自该时段，须重测。另一次是 W4 的窗口脚本把 `find_hwnd` 的秒级超时误传为 0.15，脚本提前断言，留下 3 个本案启动的 Counter 进程，已按 exe 路径只终止这 3 个并清理。
 - **真窗受阻：桌面锁屏。** 试启动 A 时窗口真实出现（PID、HWND 归属核对通过，窗口 DPI 168、系统 168、客户区 840×1190，与 UI-275 一致），但前台窗口是 `LockApp.exe`，后台启动器经输入队列附加也无法取得前台。锁屏下无法观察真实焦点，按键路径也不成立，V-03 不计。T-03 的 8 动作 A/B/A、T-04 双实例与恢复、96 DPI 轮次均**受阻**，等桌面解锁后重跑。
@@ -528,7 +528,7 @@ W2 在 `4ff17c14c0` 的产品内容上重跑并更正了 s4 摘要的笔误（14
 
 #### T-04 增量 15 · 2026-12-21 W3a（UI-278 归档）59 键入账与 Man-008 外部关闭
 
-- **脚本与反控（`D:/autostack/plan-artifacts/plan-1401/auto-lang/r01/delta15/ingest15.py`，`0.0049s`）**：基于 `delta12/actual.csv`（`c18b3e54…`）全量保留 274 键并逐键核对归档 [UI-278](../../../auto-ui/docs/plans/archive/278-m35-windows-ui-desktop-acceptance.md)（SHA-256 `8bec35e6…`）、[report](../../../auto-ui/docs/reports/plan-278.md)（`357ecdd7…`）与归档 [Man-008](../../../auto-man/docs/plans/archived/008-install-windows-winget.md)（`ae96c18d…`，`auto-man@7178718`）。**7/7** 副本反控拒绝（重复键、缺键、换键、通过无证据、非法状态、未闭首败标通过、不适用无依据）。`delta15/actual.csv` SHA-256 `d655ee4ce1922371c49916202de10c89d0494b75311d6acdbafdd64f81f57ea1`。
+- **脚本与反控（`D:/autostack/plan-artifacts/plan-1401/auto-lang/r01/delta15/ingest15.py`，`0.0049s`）**：基于 `delta12/actual.csv`（`c18b3e54…`）全量保留 274 键并逐键核对归档 [UI-278](../../../auto-ui/docs/plans/archive/278-m35-windows-ui-desktop-acceptance.md)（SHA-256 `8bec35e6…`）、[report](../../../auto-ui/docs/reports/plan-278.md)（`357ecdd7…`）与归档 [Man-008](../../../auto-man/docs/plans/008-install-windows-winget.md)（`ae96c18d…`，`auto-man@7178718`）。**7/7** 副本反控拒绝（重复键、缺键、换键、通过无证据、非法状态、未闭首败标通过、不适用无依据）。`delta15/actual.csv` SHA-256 `d655ee4ce1922371c49916202de10c89d0494b75311d6acdbafdd64f81f57ea1`。
 
 | 分线 | 通过 | 已批准不适用 | 失败 | 待验 | 说明 |
 |---|---:|---:|---:|---:|---|
@@ -550,10 +550,12 @@ W2 在 `4ff17c14c0` 的产品内容上重跑并更正了 s4 摘要的笔误（14
 | W1（[1399](archive/1399-m35-windows-language-aac-acceptance.md)） | **47** | 0 | 0 | 0 | 0 | `@3d0aafb620` 全部闭合；`1413-W` **通过** |
 | W2（[1400](archive/1400-m35-windows-native-abi-acceptance.md)） | **47** | **1** | 0 | 0 | 0 | `@3d0aafb620` 全部闭合；B10 已批准不适用 |
 | W3a（[UI-278](../../../auto-ui/docs/plans/archive/278-m35-windows-ui-desktop-acceptance.md)） | **42** | **2** | 0 | **15** | 0 | 见增量 15（披露 `T-08` 豁免、`DEBT-024/025`） |
-| W3b（[OS-102](../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md) r08） | **37** | **2** | 0 | 0 | **81** | 正式 H4 收据 `d3c11c2e…` 已签（`T-05`/`T-06` 闭合）；`auto-man-install` 来宾 `3/3 + 19/19`；`rqhost` 严格隔离；81 项按 5 桶诚实保留 `受阻`（`v09_host_rebuilt_awaiting_seal_ruling: 8`、`v09_language_bundle_delta: 17`、`auto_man_nix_adapter_pending: 2`、`c01_debut_residual: 4`、`c01_post_debut_24_apps: 50`） |
+| W3b（[OS-102](../../../auto-os/docs/plans/archive/102-m35-aunix-wayland-acceptance.md) r08） | **37** | **2** | 0 | 0 | **81** | 正式 H4 收据 `d3c11c2e…` 已签（`T-05`/`T-06` 闭合）；`auto-man-install` 来宾 `3/3 + 19/19`；`rqhost` 严格隔离；81 项按 5 桶诚实保留 `受阻`（`v09_host_rebuilt_awaiting_seal_ruling: 8`、`v09_language_bundle_delta: 17`、`auto_man_nix_adapter_pending: 2`、`c01_debut_residual: 4`、`c01_post_debut_24_apps: 50`） |
 
 - **合计 274 键：173 通过、5 已批准不适用、0 失败、15 待验、81 受阻**。
 - **诚实保留 `status: executing`**：待裁定上述 W3a 15 项 `待验` 与 W3b 81 项 `受阻`（及 `OS-102` `T-10` 独立复审）后推进 T-06～T-08；**正式最小双代 H4 已就绪，可解锁下游 `OS-106`（D04）启动准备**。
+
+**2026-12-22 · [排期同步](../design/strategy/v06-m3-m35-execution.md)**　责任仓进度仍为 2/8。W1、W2、W3a、W3b 已归档。[OS-102 的 T-11](../../../auto-os/docs/plans/archive/102-m35-aunix-wayland-acceptance.md#L472) 已交增量 18。接手时按 271 键原分派追到 274 键，复核 actual.csv 的 206 通过、53 已批准不适用、0 失败、15 待验、0 受阻和 H4。增量 16 的 81 个受阻键已有后续结果。Win 仍须核 W3a 的 15 个待验键和候选变更。非首发 89 行是 Spark 原台账移交 M8 完成后的范围，不抵扣这 15 键。S5b-K 由 OS-111 独立交 1420。本条只登记来源，未在 Spark 代签或改写原始收据。 本次未执行，既有验收要求与进度不变。
 
 ## 10. 待澄清事项
 

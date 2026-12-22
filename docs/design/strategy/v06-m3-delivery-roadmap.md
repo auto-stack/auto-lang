@@ -1,12 +1,12 @@
 # v0.6 联合 M3 · ACE 语言稳定化与 Aunix 第一代发行
 
-2026-12-21 · r11 · [两端执行顺序](v06-m3-m35-execution.md) · W1、[W2](v06-m3-wave2.md) 全部归档，[W3 语言八项](v06-m3-wave3-language.md)已交付，外仓五项按验收推进。[W4/W5 联合排期](v06-m3-wave45.md)的 1370～1378 已归档。[W6](#wave-6) 的 J01、J03 已立草案。承接[版本路线](../../roadmap-v0.6.md#v06-m3)与 [Design 78 §7](../78-v06-aace-and-product-architecture.md#m3-aunix)。本页维护联合 M3 分工与依赖，具体执行状态以各仓正式 Plan 为准。
+2026-12-22 · r12 · [两端执行顺序](v06-m3-m35-execution.md) · W1、[W2](v06-m3-wave2.md) 全部归档，[W3 语言八项](v06-m3-wave3-language.md)已交付，现场归档同步与候选冻结见下表。[W4/W5 联合排期](v06-m3-wave45.md)的 1370～1378 已归档。[W6](#wave-6) 的 J01、J03 已立草案。承接[版本路线](../../roadmap-v0.6.md#v06-m3)与 [Design 78 §7](../78-v06-aace-and-product-architecture.md#m3-aunix)。本页维护联合 M3 分工与依赖，具体执行状态以各仓正式 Plan 为准。
 
 **交付目标**　用户从空白测试盘安装 Aunix，拔掉安装介质后能登录、输入中文、打开应用、保存数据、更新并回退。开发者用 AV 调试同一份 Auto 源，用户安装用 ACE A2R 预编译的应用。AC Native 先做同源对照。语言团队交出 AV、直接 AC、A2R 的实测能力矩阵，以及 M4～M7 可沿用的用例与差距表。
 
 ## 1. 排期与计数
 
-**6 个 Wave，主线 50 项，选配最多再排 3 项。** W2 把 A04、A05 细分为五份计划，W3 把 A06、A07 细分为八份计划。W4 的 A08 拆为五项，W5 的 A09 拆为三项，B10 仍为一项。首发范围按 [OS-098](../../../../auto-os/docs/specs/release/m3-release-app-scope.md) 冻结为 Notes、Explorer、AutoTerm、Launcher、Settings，Counter 独立作为平台样本。代号仅标识本路线内的分工，跨仓计划归主责仓，协作仓核本仓改动与验收。
+**6 个 Wave，主线 50 项，本期不增选配。** W2 把 A04、A05 细分为五份计划，W3 把 A06、A07 细分为八份计划。W4 的 A08 拆为五项，W5 的 A09 拆为三项，B10 仍为一项。首发范围按 [OS-098](../../../../auto-os/docs/specs/release/m3-release-app-scope.md) 冻结为 Notes、Explorer、AutoTerm、Launcher、Settings，Counter 独立作为平台样本。代号仅标识本路线内的分工，跨仓计划归主责仓，协作仓核本仓改动与验收。
 
 | Wave | 建议计划数 | 核心交付 | 决定下一步的实测结果 |
 |---|---:|---|---|
@@ -14,7 +14,7 @@
 | [W2](#wave-2) | 11 | [三端首批修复](v06-m3-wave2.md)，Linux 编译、宿主、安装与恢复 | 在目标机能区别 AV 与真实 A2R，RQ 可以独立联通 |
 | [W3](#wave-3) | 13 | [语言组合与标准库、首批应用与首份集成镜像](v06-m3-wave3.md) | A06/A07 按适用后端交付，Counter 和 Notes 各两种窗口模式，开发、发行分别有证据 |
 | [W4](#wave-4) | 12 | 异步、错误、FFI、四款系统应用与软件管理 | 取消、错误、迟到与回收有实证。可从启动器打开文件、进入终端、改设置和管理软件 |
-| [W5](#wave-5) | 5 + 选配 0～3 | 语义差异收口、Native 对照、发行候选 | 必做项有明确结果，包、服务和系统可以一起冻结 |
+| [W5](#wave-5) | 5 | 语义差异收口、Native 对照、发行候选 | 必做项有明确结果，包、服务和系统可以一起冻结 |
 | [W6](#wave-6) | 3 | 语言、安装、跨仓同版联验 | 候选已落主，独立复审通过，M4 可接件 |
 
 - 纵向核算为 A 语言 24、B 平台 10、C 应用 7、D 发行 6、J 联验 3。W1、W2 共 17 项，W3～W6 共 33 项。B10 在 auto-lang 立项，计入 B 一次。选配 C08～C10 与尚待裁定的修复候选另计。
@@ -24,28 +24,28 @@
 
 <a id="windows-allocation"></a>
 
-### 主线计划与责任仓 · 2026-12-21
+### 主线计划与责任仓 · 2026-12-22
 
-M3 的 50 项主线已有对应计划。W1、W2 归档 17 项，W3～W5 的语言、标准库和 B10 归档 8 + 5 + 4 项。B08 和 B09 的 Spark 来源也已归档。共 **36 项归档、6 项执行中、8 项草案**。未完成 14 项，Spark 和 Win 各 7 项。x86-64 验收仍待集中执行。[J01 · 1418](../../plans/1418-m3-language-candidate-acceptance.md)、[J03 · 1419](../../plans/1419-m3-joint-milestone-signoff.md) 沿用原草案。
+M3 主线 50 项，责任仓 45 项已归档。Win 有 4 份草案和 1 份待归档同步，Spark 无未完成的原 M3 来源案。[OS-106](../../../../auto-os/docs/plans/archive/106-m3-first-integrated-image.md)、[OS-107](../../../../auto-os/docs/plans/archive/107-m3-counter-installed-matrix.md) 已归档。由 Win 复核 UI-261 和 D04 的版本后，依次推进 [OS-108](../../../../auto-os/docs/plans/108-m3-release-candidate-freeze.md) →（[1418](../../plans/1418-m3-language-candidate-acceptance.md) ∥ [OS-109](../../../../auto-os/docs/plans/109-m3-installed-system-acceptance.md)）→ [1419](../../plans/1419-m3-joint-milestone-signoff.md)。
 
-[UI-261 · B06](../../../../auto-ui/docs/plans/261-m3-desktop-input-and-file-services.md) 正在 T-05，已完成 4 步，等待 Aunix 真实输入。[Man-007 · D05](../../../../auto-man/docs/plans/archived/007-install-app-and-featurepack.md) 保留 0/9，先复核 Linux 前置。见[当前 10 项与接收分工](v06-m3-m35-execution.md#handoff)。Spark 本机完成业务、负控、交接和独立复审即可归档。OS-105 已归档（Spark 的 KVM/QEMU 来宾按 §4.1 登记 `S5b-K` 适用项与延期边界），Win 负责 Windows/x86-64 与 Aunix/x86-64。D04、D06、J02 联合计划由 AutoOS 持有，Windows 发行负责人维护发行仓并在 Aunix 验收。首发开发窗口先交 [S5b](v06-m35-delivery-roadmap.md#s5b)，安装结果另验。
+[UI-261 · B06](../../../../auto-ui/docs/plans/261-m3-desktop-input-and-file-services.md) 的责任仓仍为 4/7，[OS-102 §9](../../../../auto-os/docs/plans/archive/102-m35-aunix-wayland-acceptance.md#L421) 已记 7/7。先核 Win 归档及现场证据，缺项才补验。[Man-007 · D05](../../../../auto-man/docs/plans/archived/007-install-app-and-featurepack.md) 已归档。独立 WinGet 的同步差异见[联合排期](v06-m3-m35-execution.md#win-start)。
 
-| 波次 | 主项 | 责任仓 | 仍需交给 M3 的结果 |
+| 波次 | 主项 | 责任仓 | 已交来源或后续接收范围 |
 |---|---|---|---|
-| [W3](#wave-3) | B07 · [Man-009](../../../../auto-man/docs/plans/archived/009-m3-public-av-a2r-rq.md) | auto-man、auto-ui、auto-os | 从公开命令进入 AV 与 A2R 的独立窗和 RQHost，确认事件执行者、失联恢复，Windows 回归交 UI-278 |
-| W3 | D04 · [OS-106](../../../../auto-os/docs/plans/106-m3-first-integrated-image.md) | auto-os-distro | 首份集成镜像、空盘安装和菜单入口。采用 Spark 桌面候选时核 OS-102 的 H4 |
-| W3 | C02 · [OS-107](../../../../auto-os/docs/plans/107-m3-counter-installed-matrix.md) | auto-os | 安装机八格，含 Counter 计数与 Notes 业务、实例隔离和重开回收 |
-| W3 | C03 · [Notes-010](../../../../auto-notes/docs/plans/archived/010-m3-notes-installed-recovery.md) | auto-notes、auto-os | Notes 本机四格实测，含中文、搜索、保存失败与恢复、资源服务退出 |
+| [W3](#wave-3) | B07 · [Man-009](../../../../auto-man/docs/plans/archived/009-m3-public-av-a2r-rq.md) · 已归档 | auto-man、auto-ui、auto-os | 从公开命令进入 AV 与 A2R 的独立窗和 RQHost，确认事件执行者、失联恢复，Windows 回归交 UI-278 |
+| W3 | D04 · [OS-106](../../../../auto-os/docs/plans/archive/106-m3-first-integrated-image.md) · 已归档 | auto-os-distro | 首份集成镜像、空盘安装和菜单入口。采用 Spark 桌面候选时核 OS-102 的 H4 |
+| W3 | C02 · [OS-107](../../../../auto-os/docs/plans/archive/107-m3-counter-installed-matrix.md) · 已归档 | auto-os | 安装机八格，含 Counter 计数与 Notes 业务、实例隔离和重开回收 |
+| W3 | C03 · [Notes-010](../../../../auto-notes/docs/plans/archived/010-m3-notes-installed-recovery.md) · 已归档 | auto-notes、auto-os | Notes 本机四格实测，含中文、搜索、保存失败与恢复、资源服务退出 |
 | [W4](#wave-4) | B08 · ✅ 已归档（Spark ARM64） · [Term-030](../../../../auto-term/docs/plans/archived/030-m3-shared-linux-pty.md) | auto-term、auto-os-config、auto-ui | 共用 `libautoterm_core.so`（无 `libautoterm_engine.so`）、Linux 加载与符号校验、前台进程组回收与双消费者实测已交；Aunix x86-64（V-04）与 Windows 4 例原生回归待目标机回验 |
 | W4 | B09 · 已归档（Spark） · [UI-286](../../../../auto-ui/docs/plans/archive/286-m3-graphics-media-devices.md) | auto-ui | 目标机渲染、媒体、缩放、设备缺失及关闭回收，分列软件渲染 |
-| W4 | C04 · [Explorer-009](../../../../auto-explorer/docs/plans/archive/009-m3-explorer-a2r-file-flows.md) | auto-explorer | 本机中文路径与文件操作，核权限拒绝、冲突取消和重开 |
-| W4 | C05 · [Term-031](../../../../auto-term/docs/plans/archived/031-m3-terminal-installed-shell.md) | auto-term | 从指定目录打开真实 shell，核输入、中断、退出与重开 |
-| W4 | C06 · [Launcher-005](../../../../auto-launcher/docs/plans/archive/005-m3-launcher-activation-and-refresh.md) | auto-launcher | 以隔离根真实清单搜索、启动、聚焦并在卸载后刷新 |
-| W4 | C07 · [Config-018](../../../../auto-os-config/docs/plans/archive/018-m3-settings-persistence-and-pty.md) | auto-os-config | 用户配置写入、应用、持久化和非法值或中断后的恢复 |
+| W4 | C04 · [Explorer-009](../../../../auto-explorer/docs/plans/archive/009-m3-explorer-a2r-file-flows.md) · 已归档 | auto-explorer | 本机中文路径与文件操作，核权限拒绝、冲突取消和重开 |
+| W4 | C05 · [Term-031](../../../../auto-term/docs/plans/archived/031-m3-terminal-installed-shell.md) · 已归档 | auto-term | 从指定目录打开真实 shell，核输入、中断、退出与重开 |
+| W4 | C06 · [Launcher-005](../../../../auto-launcher/docs/plans/archive/005-m3-launcher-activation-and-refresh.md) · 已归档 | auto-launcher | 以隔离根真实清单搜索、启动、聚焦并在卸载后刷新 |
+| W4 | C07 · [Config-018](../../../../auto-os-config/docs/plans/archive/018-m3-settings-persistence-and-pty.md) · 已归档 | auto-os-config | 用户配置写入、应用、持久化和非法值或中断后的恢复 |
 | [W5](#wave-5) | D06 · [OS-108](../../../../auto-os/docs/plans/108-m3-release-candidate-freeze.md) | auto-os-distro、auto-os | 冻结 ISO、软件包、锁和两代恢复清单，交 J01 和 J02 并行验收 |
 | [W6](#wave-6) | J02 · [OS-109](../../../../auto-os/docs/plans/109-m3-installed-system-acceptance.md) | auto-os-distro、auto-os | 安装、脱离介质启动、更新、回滚及用户数据复核，向 J03 交正式同版结论 |
 
-C08～C10 保留选配，须经 C01 选版才计入。M3.5 的 W3a、W3b 由 UI-278、OS-102 继续执行，S5b 后续产品批次归各产品仓。Spark 的 Lang-1413 和 UI-283～285 仍用原号。
+首发维持五款。2026-12-22 用户将非首发 89 行交 [M8 完成后](v06-m3-m35-execution.md#after-m8) 处理，C08～C10 本轮不入选。M3.5 的 [五份 Spark 补验计划](v06-m3-m35-execution.md#spark) 归 S5b，独立于 M3 的 50 项。冻结前若采用新版本，按实际受影响范围复验安装态。
 
 ### 历史启动顺序与阶段交接
 
@@ -145,10 +145,10 @@ M3 的发行目标仍为 x86-64、NixOS、COSMIC/Wayland。[M3.5](v06-m35-delive
 | A07b | auto-lang · ✅ 已归档 · [1367 全局初始化与所有权](../../plans/archive/1367-m3-global-initialization-and-ownership.md) | **已完成**（交付 `7e85c42a02` / 合入 `30fced07f9`；规范 [language-parity](../../specs/auto-av/language-parity.md) PLAN-1085、[矩阵](../../specs/auto-test-case/language-feature-matrix.md) LFM-03/16）：完成 `11_modules/imports-globals.case.ad` 23 例 × AV/AC/A2R = **69 格守恒（47 RUN + 13 AC SKIP + 9 A2R UNDECLARED）** 及双负控验证，`av.parity.1122.legacy-global` 单列（AV/A2R/A2PY PASS、AC `D-1144-C1` SKIP）；`crates/av/tests/cases/module_packages_960.rs::packages_1367_*`（3/3）实证前向/钻石单次初始化（`"aba"`/逆序同 `input_hash`/复跑空 trace）、有状态双包 `one::values`/`two::values` 独立槽、`source.module-cycle`/`source.module-init-cycle`、失败候选 B 标量与 owned `Str` 零泄漏回滚（`arena.live()==0`）、旧代 A 与事务回滚不破坏、`PackageStore::restore` 与 C（2.0.0）冷恢复及移动陷阱/回填/替换释放；冻结组 `ace-source`（1430/1430）、`ace-av`（2592/2592）与 4 车道（AC 622/622、A2R 654/654、A2PY 665/665、AV 735/737 + 2 PyTorch 隔离 PASS）全绿 | 初始化顺序和失败回收已验，13 条 AC 跳过（`D-1144-01`/`1262`）与 9 条 A2R 未声明（1262 非标量全局边界）已分别登记并交 A08/A09 |
 | A07c | auto-lang · ✅ 已归档 · [1368 公开标准库与 JSON、CSV](../../plans/archive/1368-m3-stdlib-surface-and-json-csv.md) | **已完成**（交付 `48efc88777` / 合入 `7fdf01cae9`；规范 [矩阵](../../specs/auto-test-case/language-feature-matrix.md) LFM-16、[数据规范](../../specs/ace-migration/m2-stdlib-data.md)）：完成 `packages/stdlib.rs` `139` 项（含 `131` 装配+opt-in 零双向缺口与 `8` 非装配切片）+ `adapter.rs` `2` 迁移嫁接容器双向对账、3 项清单负控与 `legacy-native-library` `54/54` ID 守恒；新增 `json-csv.case.ad::100/110`（四端全 PASS）及 `plan1124_json_csv::plan1368_v02..v05`（重复键改型、尾随错误再读、CRLF→LF、非 ASCII 单标量分隔符、UTF-8 字节 vs 标量数门禁恢复与 1366 边界对齐）；冻结组 `ace-stdlib`（2/2）、`ace-av`（2596/2596）与 4 车道（AV 739/739、AC 624/624、A2R 656/656、A2PY 667/667）全绿 | 已向 A07d 交三行模块清单，独立登记 `ace-stdlib-full` `22/23` 既有时间窗低 32 位符号窗口问题 `D-1368-01`（交 A08）与未验 Linux/WSL 腿（交 A09） |
 | A07d | auto-lang · ✅ 已归档 · [1369 文件和网络的平台行为](../../plans/archive/1369-m3-stdlib-file-and-network-parity.md) | **已完成**（交付 `b7ee185bbf` / 合入 `607ec937fa`；规范 [m2-stdlib-io](../../specs/ace-migration/m2-stdlib-io.md) §6.1、[m2-stdlib-network](../../specs/ace-migration/m2-stdlib-network.md)）：完成 `std.file`/`std.path`（`sys_d01_d06_1064::plan1369_*`：四端同源含 NUL 6B 磁盘回读、`exists`/`size`/`read_bytes` 空缺区分、`canonicalize` 空串与坏父写 `-1`、`replace_atomic` 失败保旧 `"OLD"`→`"NEW"`、重开清理零句柄残留及权限恢复）与 `std.httpclient`（`httpclient_1184::plan1369_*`：四端同源对独占 `127.0.0.1:0` 服务 9 请求分段/分块/HEAD/204/冲突 `-8`/截断 `-9`/超时 `-6`/早关 `4/4`/恢复与无权零建连）；冻结组 `ace-av`（2600/2600）、`ace-native`（540/540）与 `ace-stdlib`（2/2）全绿 | 已向 A09 交四端实证与 Linux/WSL Windows 排除项（归专用 Linux 环境复验） |
-| B06 | auto-ui · [UI-261 桌面输入与文件服务](../../../../auto-ui/docs/plans/261-m3-desktop-input-and-file-services.md)（执行中） | B02、B04。两种窗口上验证字体、中文输入法、焦点、剪贴板、拖放、文件对话框 | 实测组合、取消、提交、切窗、复制粘贴、选取与取消。文件对话框必须返回真实路径，截图不足以确认成功 |
+| B06 | auto-ui · [UI-261 桌面输入与文件服务](../../../../auto-ui/docs/plans/261-m3-desktop-input-and-file-services.md)（已有归档回执，待同步） | B02、B04。两种窗口上验证字体、中文输入法、焦点、剪贴板、拖放、文件对话框 | 实测组合、取消、提交、切窗、复制粘贴、选取与取消。文件对话框必须返回真实路径，截图不足以确认成功 |
 | B07 · [Man-009](../../../../auto-man/docs/plans/archived/009-m3-public-av-a2r-rq.md) | auto-man、auto-ui 与 auto-os · 公开入口联调 | B02～B05。通过选定入口将 AV、A2R 分别接到独立窗及 RQHost。核对前后端实际装配 | 最小组件四种路径都能追到事件执行者。无效参数、未提供模块、重复实例、失联均有预期，Windows 入口交 UI-278，x86-64 安装入口交 OS-102/106/107 |
-| D04 · [OS-106](../../../../auto-os/docs/plans/106-m3-first-integrated-image.md) | 发行仓 · 首份应用集成镜像 | D01、B05、B07 与两款应用的可打包候选。装入运行库、宿主、启动器入口和 Counter、Notes 的预编译包及其实际服务。开发工具按开发配置另装 | 空盘安装后从菜单启动，可核对清单和产物。把安装态交 C02、C03，应用变更按采用提交重打包 |
-| C02 · [OS-107](../../../../auto-os/docs/plans/107-m3-counter-installed-matrix.md) | auto-os · Counter 与 Notes 安装机八格 | C01、B07、D04。先用 Counter 排除宿主与部署错误，接 B06 实测 Notes 中文、附件、拒写与恢复 | 按 §2.2 分窗、分后端记录实际计数序列、键盘激活、焦点、实例隔离、重开和进程回收 |
+| D04 · [OS-106](../../../../auto-os/docs/plans/archive/106-m3-first-integrated-image.md) | 发行仓 · 首份应用集成镜像 | D01、B05、B07 与两款应用的可打包候选。装入运行库、宿主、启动器入口和 Counter、Notes 的预编译包及其实际服务。开发工具按开发配置另装 | 空盘安装后从菜单启动，可核对清单和产物。把安装态交 C02、C03，应用变更按采用提交重打包 |
+| C02 · [OS-107](../../../../auto-os/docs/plans/archive/107-m3-counter-installed-matrix.md) | auto-os · Counter 与 Notes 安装机八格 | C01、B07、D04。先用 Counter 排除宿主与部署错误，接 B06 实测 Notes 中文、附件、拒写与恢复 | 按 §2.2 分窗、分后端记录实际计数序列、键盘激活、焦点、实例隔离、重开和进程回收 |
 | C03 · [Notes-010](../../../../auto-notes/docs/plans/archived/010-m3-notes-installed-recovery.md) | auto-notes 与 auto-os · Notes 全路径 | 接 C01 后先准备应用候选交 D04。Spark 先独立完成四格开发验证，安装态归 OS-107。[应用声明](../../../../auto-os/apps/auto-notes/pac.at) 默认 Vue 和 Rust API。显式核对预编译的多单元受检入口、资源服务与实际调用，避免误验默认路径 | 按 §2.2 验中文、搜索、保存失败、再试、重开与恢复。同步核上传或资源入口、关闭后文件和端点释放 |
 
 **退出判断**　语言线按八案分别核验成功、拒绝、实际消费者和剩余差异，向 A08、A09 交接。应用线在同一候选上逐格留存真实业务、执行后端和清理证据。记录同源构建时间、包大小、首帧、首次交互与峰值内存，分别列出 AV 开发和 A2R 安装态的可比项，供 M8 重验。若 Notes 失败，先在 Counter 或最小用例定位共享问题，再由原应用重验。任何需要改公共启动、装载或存储路径的修复，都重放受影响的已通过格。首批未通前，下一批只做独立能力准备。
@@ -178,7 +178,7 @@ A08 承接 A03 与 A05～A07，按[设计 §10](../78-v06-aace-and-product-archi
 
 <a id="wave-5"></a>
 
-### W5 · 五项收口，另有三个应用选配项
+### W5 · 五项收口，三个应用选配项本期不入选
 
 A09 按[设计 §11](../78-v06-aace-and-product-architecture.md#m3-wave5)接收 A01～A08。三个子项均须验收，按[同版顺序](v06-m3-wave45.md#freeze)办理。逐行核值、副作用、诊断、清理和适用性。冲突回原实现修复，禁止扩大跳过。B10 比较构建、启动、峰值内存和包体积，GUI 可比时再量首帧与事件时延。
 
@@ -188,9 +188,9 @@ A09 按[设计 §11](../78-v06-aace-and-product-architecture.md#m3-wave5)接收 
 | A09b | auto-lang · ✅ 已归档 · [1376 Windows 三端同版复验](../../plans/archive/1376-m3-windows-three-backend-acceptance.md) | **已交付**（代码候选 `9dc0f8c675` / 复审 `30e09822fa` / 合入 `9b0293f67a`）：与1375同版 821 Case/3104 检查。 | Windows x64 三组：AV 752 PASS+1 已知墙钟 ERROR（隔离 PASS）、AC 636 PASS、A2R 670 PASS；stdlib 首红后23/23 PASS、1369四测4/4、ace-av2624/ace-abi454/A08七组全 PASS；PE x64实测、V06错平台拒绝；D-1375-02等 OPEN。 |
 | A09c | auto-lang · ✅ 已归档 · [1377 Aunix 三端语言与标准库复验（已归档）](../../plans/archive/1377-m3-aunix-language-and-stdlib.md) | **已交付**（独立复审 FINAL PASS；最终提交 `e0b7ef36d1`）：r5在1377内修复原67 FAIL（Python3.14 env / AC capture诊断 / scalar trap与entry / AV stage），1378新delta缺口经用户waive。 | Aunix x86-64 language 2174行 **2059 PASS / 0 FAIL / 115 SKIP**（原1992 PASS与115 SKIP保留）；stdlib17/17、hello/repl/discover/tests全绿；Windows infra-fixed139、ace-native540 PASS；7组责任回签。见 [报告](../../reports/plan-1377.md)。 |
 | B10 | auto-lang 与 auto-ui · [1378 直接 AC 同源对照与 Counter 桌面调查（已归档）](../../plans/archive/1378-m3-native-comparison-and-counter.md) | 已归档：x86-64 控制台同源对照完成；桌面 AC 首阻断静态定位，GUI 未验。 | ✅ **已交付**（复审 `reviewer-1378` final pass；测试候选 `12b0d32d61`；合入 `44f2a0a9c5`）：hello 4/4、1078/1085 三端 6/6 与成本/体积边界；ARM64 未验交 S3e。见 [报告](../../reports/plan-1378.md)。 |
-| C08 | **选配** · AutoJade（jade-edit） | C01 入选、W3 四格、B06。大工程与复杂编辑 | 打开工程、编辑中文、保存、重新加载和错误恢复，记录冷启动与编辑响应 |
-| C09 | **选配** · auto-reader | C01 入选、W3 四格、B06。文档与阅读状态 | 打开指定格式、搜索、翻页、恢复阅读位置。损坏文件可恢复，退出释放句柄 |
-| C10 | **选配** · 入选的媒体或系统工具仓 | C01 入选、W3 四格、B09。先选一个能代表主要平台风险的产品 | 媒体验打开、播放、暂停、切换、停止与设备丢失，系统工具验真实数据、刷新与关闭。若选多个独立产品则重新估算 |
+| C08 | **M8 后再评估** · AutoJade（jade-edit） | C01 入选、W3 四格、B06。大工程与复杂编辑 | 打开工程、编辑中文、保存、重新加载和错误恢复，记录冷启动与编辑响应 |
+| C09 | **M8 后再评估** · auto-reader | C01 入选、W3 四格、B06。文档与阅读状态 | 打开指定格式、搜索、翻页、恢复阅读位置。损坏文件可恢复，退出释放句柄 |
+| C10 | **M8 后再评估** · 入选的媒体或系统工具仓 | C01 入选、W3 四格、B09。先选一个能代表主要平台风险的产品 | 媒体验打开、播放、暂停、切换、停止与设备丢失，系统工具验真实数据、刷新与关闭。若选多个独立产品则重新估算 |
 | D06 · [OS-108](../../../../auto-os/docs/plans/108-m3-release-candidate-freeze.md) | 发行仓与 auto-os · 冻结发行候选 | D02～D05、C01 确认的全部应用、B09 和 A09 的采用版本。核对源码、依赖、入口、运行库、菜单、文件关联与恢复包 | 交付同版候选 ISO、应用包、工具链、清单和校验值。留用的 COSMIC 软件逐项说明。安装、更新和回滚的起止版本都能取得 |
 
 **退出判断**　C08～C10 在 C01 选版时裁定，可随各自依赖提前准备。未选的应用不计为已交付。入选后与其他应用一样阻塞 D06。B10 允许明确报告桌面 AC 尚未可用，已承诺的直接 AC 语言行为、AV 开发及 A2R 产品结果仍须通过。

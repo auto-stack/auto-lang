@@ -4,7 +4,7 @@ status: drafting
 feature_name: M3 J01 · Windows 与 Aunix x64 语言候选签收
 author: [Codex]
 created_at: 2026-12-20
-updated_at: 2026-12-21
+updated_at: 2026-12-22
 plan_revision: 2
 supersedes_spec_components: []
 new_spec_components: []
@@ -141,6 +141,8 @@ if ($LASTEXITCODE) { throw '三端复验失败' }
 接收 1413-W。保留原有验证和未决项，按本版分工完成目标环境的实测或签收核对。
 
 采用版本、工具或场景变化时，原证据仅供对照，补验受影响项。本次修订不扩大执行、发布或环境操作授权。
+
+**2026-12-22 · [排期同步](../design/strategy/v06-m3-m35-execution.md)**　Windows 主办，接 OS-108 冻结版本后与 OS-109 并行，交 1419。OS-106、107 已归档，UI-261 的 Win 归档回执待责任仓同步。S5b 的五份补案不增加本案语言分母。 本次未执行，既有验收要求与进度不变。
 
 ## 10. 待澄清事项
 
