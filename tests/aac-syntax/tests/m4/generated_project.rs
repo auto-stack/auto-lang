@@ -757,45 +757,54 @@ fn v01_generated_two_file_catalog_binding_cold_and_nine() {
 #[test]
 fn v01_generated_two_file_binding_failure_and_repair() {
     run_on_big_stack(|| {
+        // Contract §5.3 live sequence on ONE project directory:
+        // valid(1) -> modified-bad (rejected in util's original slice, no
+        // publication) -> repaired(1) re-read equals the valid read.
         let base = scratch("m4-1428-v01-br");
-        let d_bad = base.join("bad");
-        std::fs::create_dir_all(&d_bad).unwrap();
-        std::fs::write(d_bad.join("main.at"), MAIN_USE_HELLO).unwrap();
-        std::fs::write(
-            d_bad.join("util.at"),
-            "pub fn hello() int { return nosuch }\n",
-        )
-        .unwrap();
-        let d_rep = base.join("repaired");
-        std::fs::create_dir_all(&d_rep).unwrap();
-        std::fs::write(d_rep.join("main.at"), MAIN_USE_HELLO).unwrap();
-        std::fs::write(d_rep.join("util.at"), "pub fn hello() int { return 1 }\n").unwrap();
-        let scenarios = format!(
-            "bad|{}|main.at,util.at;repaired|{}|main.at,util.at",
-            d_bad.to_str().unwrap(),
-            d_rep.to_str().unwrap()
-        );
+        let d_live = base.join("live");
+        std::fs::create_dir_all(&d_live).unwrap();
+        std::fs::write(d_live.join("main.at"), MAIN_USE_HELLO).unwrap();
+        std::fs::write(d_live.join("util.at"), "pub fn hello() int { return 1 }\n").unwrap();
         let mut mods = generated_project_closure();
         mods.push(("main.at".into(), bind_project_driver()));
         let av = prepare_av("v01-br", &mods);
-        let out = av.run_env("v01-br", &[("AAC1428_SCENARIOS", &scenarios)]);
-        let bad = section(&out, "bad");
+        let sc_valid = format!("valid|{}|main.at,util.at", d_live.to_str().unwrap());
+        let out1 = av.run_env("v01-br", &[("AAC1428_SCENARIOS", &sc_valid)]);
+        let valid = section(&out1, "valid").to_string();
+        assert!(valid.starts_with("PROJECT files=2 "), "{valid}");
         assert!(
-            bad.contains("ERROR bind.unresolved 1 util.at 28..34"),
-            "{bad}"
+            valid.contains("target_loc=1 util.at 7..31"),
+            "valid live read: {valid}"
+        );
+        assert!(valid.contains("loc=0 main.at "), "{valid}");
+        assert!(valid.contains("DECLS "), "{valid}");
+
+        std::fs::write(
+            d_live.join("util.at"),
+            "pub fn hello() int { return nosuch }\n",
+        )
+        .unwrap();
+        let sc_bad = format!("livebad|{}|main.at,util.at", d_live.to_str().unwrap());
+        let out2 = av.run_env("v01-br", &[("AAC1428_SCENARIOS", &sc_bad)]);
+        let livebad = section(&out2, "livebad");
+        assert!(
+            livebad.contains("ERROR bind.unresolved 1 util.at 28..34"),
+            "live bad must fail in util: {livebad}"
         );
         assert!(
-            !bad.contains("DECLS "),
-            "failed project must publish no decls: {bad}"
+            !livebad.contains("DECLS "),
+            "failed live read must not publish decls: {livebad}"
         );
-        let repaired = section(&out, "repaired");
-        assert!(repaired.starts_with("PROJECT files=2 "), "{repaired}");
+
+        std::fs::write(d_live.join("util.at"), "pub fn hello() int { return 1 }\n").unwrap();
+        let sc_rep = format!("liverep|{}|main.at,util.at", d_live.to_str().unwrap());
+        let out3 = av.run_env("v01-br", &[("AAC1428_SCENARIOS", &sc_rep)]);
+        let liverep = section(&out3, "liverep");
         assert!(
-            repaired.contains("target_loc=1 util.at 7..31"),
-            "{repaired}"
+            liverep.contains("target_loc=1 util.at 7..31"),
+            "repaired re-read: {liverep}"
         );
-        assert!(repaired.contains("loc=0 main.at "), "{repaired}");
-        assert!(repaired.contains("DECLS "), "{repaired}");
+        assert_eq!(liverep, valid, "repaired re-read must equal valid read");
     });
 }
 
