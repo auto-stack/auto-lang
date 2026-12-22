@@ -41,7 +41,7 @@ L2 使用 P 冻结的生成物即可起步。P 后续的端到端验收消费 L2
 
 | 计划 | 依赖与唯一写入方 | 可观察的交付 |
 |---|---|---|
-| [1427 · 多配置装配](../../plans/1427-m4-aace-generated-profiles.md) | 依 1423，可与 1426 并行。主写生成包选择、校验、装配与语法观察入口。合入前核 1426 的身份约定 | 除 scalar 外实跑普通 Auto、AAC、Config、AGE 与组件配置。错包、混装、缺件均拒绝。交带错语法与严格检查两种入口 |
+| [1427 · 多配置装配](../../plans/archive/1427-m4-aace-generated-profiles.md) **多配置装配** `m4-aace-generated-profiles`（**`aace-dev` 已合入 `434d6f74e`**） | 依 1423，可与 1426 并行。主写生成包选择、校验、装配与语法观察入口。合入前核 1426 的身份约定 | 已交 `tests/aac-syntax/fixtures/aace-frontend/` 七配置+普通 Auto 对照五模块锁定包（`profiles.locked.json`，`auto-parser@2f7175c` 生成两次一致）、`m4_profiles.rs::validate_profile_files`/`assemble_profile_files` 独立预期预校验（缺件/重复/漂移/错 profile/错包/互换/自带清单拒绝）、`prepare-m4-profile` 8 配置可重放装配命令、`aace_generated_frontend.at` 共用解析核心的严格 `frontend_parse_semantic_source`（`-10/-9/-3/-4/-7/-8`）+ 容错 `frontend_observe_semantic_source`（保留错误节点与位置、CST/10 列 AST/诊断/捕获/角色提取/规则查询）、`m4::generated_profiles::*` 14 例（`0.162s`–`8.066s`，逐配置独立 Rust 参考 0-Diff + 三路比较器 + 切换/负控/修复）、`prepare-m4-generated` scalar 复放 `14` 一致、5 组 285/285（`1427-r09-groups`）与 SD-01（[报告](../../reports/plan-1427.md) · [复审](../../reviews/plan-1427.md)）；仅研发线生效，交 `1428`/`1429`/`1431` 与 `M4-W`/`M4-A` |
 | [1428 · 目录、插值与跨模块编译](../../plans/1428-m4-aace-generated-project.md) | 接 1427。独占目录和生成适配器。插值接 Parser-021 的真实捕获版本 | 两文件改被调函数，AV 结果 1 → 9，改坏后定位到被调文件，修复后复建。用真实生成路径验大文件、插值及手写同名调用 |
 | [1429 · 方言角色](../../plans/1429-m4-aace-domain-rows.md) | 接 1427，与 1428 并行。写领域侧表消费模块。配置发射归 Parser-021 | 十列 AST 和五列领域角色行同源。Config 三种依赖写法、AGE 与 UI 节点实际读回。换映射只改变指定角色，旧代或错行拒绝 |
 | [1430 · 受检事件](../../plans/1430-m4-aace-checked-events.md) | 接 1429，写事件载荷、绑定、类型与受检执行。跨模块场景再接 1428 | 共享检查识别参数类型与作用域，Counter 接收 7、5 后计数为 12。错类型、错数量、越域均不产生效果。交同源对照与诊断 |
