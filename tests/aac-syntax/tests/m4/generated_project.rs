@@ -1142,13 +1142,28 @@ fn v03_generated_project_native_prepared_driver() {
         }
         text
     };
-    for size in ["s59999", "s60000", "s60001", "s204800", "s524288"] {
-        let d = native_dir.join("samples").join(size);
+    for (size_tag, bytes) in [
+        ("s59999", 59999usize),
+        ("s60000", 60000),
+        ("s60001", 60001),
+        ("s204800", 204800),
+        ("s524288", 524288),
+    ] {
+        let d = native_dir.join("samples").join(size_tag);
         let text = run("parse", &d, &["PARSE rows="]);
-        assert!(text.contains(" 0 entry.at 3..7"), "{size}: {text}");
-        // Trailing declaration and its file-relative range prove the whole
-        // valid file was catalogued (last fn-item at 0..26).
-        assert!(text.contains("decl=2 0 entry.at 0..26"), "{size}: {text}");
+        // The trailing declaration sits at EOF: item range = N-27..N-1 and
+        // its name ident `main` = N-24..N-20 (file-relative). Proves the
+        // whole valid file was catalogued and positioned to its end.
+        let decl_lo = bytes - 27;
+        let decl_hi = bytes - 1;
+        assert!(
+            text.contains(&format!(" 0 entry.at {}..{}", decl_lo + 3, decl_lo + 7)),
+            "{size_tag}: {text}"
+        );
+        assert!(
+            text.contains(&format!("decl=2 0 entry.at {}..{}", decl_lo, decl_hi)),
+            "{size_tag}: {text}"
+        );
     }
     let over = run(
         "catalog",

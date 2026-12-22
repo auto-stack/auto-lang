@@ -141,13 +141,30 @@ fn build_driver(root: &Path) -> Result<PathBuf, String> {
 }
 
 fn big_program(bytes: usize, tail_non_ascii: bool) -> String {
-    let head = "fn main() int { return 1 }\n";
-    let tail_bytes = if tail_non_ascii { 3 } else { 0 };
-    let filler = bytes - head.len() - 2 - tail_bytes;
-    let cjk = if tail_non_ascii { "中" } else { "" };
-    let s = format!("{head}//{}{cjk}", "a".repeat(filler));
-    assert_eq!(s.len(), bytes);
-    s
+    // Comment filler FIRST, declaration LAST: the `fn main` item is the
+    // trailing declaration at EOF, so `catalog_locate` proving its file
+    // range proves the whole file was catalogued (V-03 "last declaration and
+    // position"). With `tail_non_ascii` the single CJK scalar sits at EOF
+    // (after a trailing comment) for the 32,768/65,536 B chunk-decode sample.
+    let decl = "fn main() int { return 1 }\n";
+    if !tail_non_ascii {
+        let filler = bytes - 2 - 1 - decl.len();
+        let s = format!("//{}\n{}", "a".repeat(filler), decl);
+        assert_eq!(s.len(), bytes);
+        s
+    } else {
+        let cjk = "中";
+        let filler = bytes - 2 - 1 - decl.len() - 2 - cjk.len();
+        let s = format!("//{}\n{}//{}", "a".repeat(filler), decl, cjk);
+        assert_eq!(s.len(), bytes);
+        s
+    }
+}
+
+/// Byte offset of the trailing `fn main` declaration in `big_program`.
+fn big_program_decl_start(src: &str) -> usize {
+    src.find("fn main()")
+        .expect("trailing fn main in big_program")
 }
 
 fn run_driver(
@@ -622,9 +639,13 @@ fn run_full(root: &Path) -> Result<(), String> {
                 // Handwritten `__fstr("手写")` survives as a real call to its
                 // declared function; the f-string lowers to text concatenation
                 // over the authored CJK/emoji fragments.
+                // The handwritten `__fstr` is declared as a real function
+                // (`name: "ws.util.__fstr"`) and the call binds to its
+                // function id (`callee: "d40"`).
+                let hw_decl = report.contains("name: \"ws.util.__fstr\"");
                 let hw_call = report
                     .lines()
-                    .any(|l| l.contains("call {") && l.contains("callee:"));
+                    .any(|l| l.contains("call {") && l.contains("callee: \"d40\""));
                 let hw_lit = report.contains("\"手写\"");
                 let has_add = report.contains("op: add_str");
                 let has_prefix = report.contains("\"中文😀\"");
@@ -701,14 +722,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::fs::create_dir_all(&sub)?;
         let file = sub.join("entry.at");
         let src = big_program(size, false);
+        let decl_start = big_program_decl_start(&src);
+        let decl_end = decl_start + "fn main() int { return 1 }".len();
+        assert!(
+            decl_start > size - 40,
+            "trailing declaration must sit at EOF for {size}"
+        );
         std::fs::write(&file, &src)?;
         let (parsed, t_parse, peak_kb) =
             run_driver_measured(&exe, &root, "parse", &file, "entry.at", "entry.at")?;
         let (pos, t_pos) = run_driver(&exe, &root, "position", &file, "entry.at", "entry.at")?;
+        // The trailing declaration is the only `fn-item` and sits at EOF;
+        // its `name` ident is at decl_start+3..decl_start+7 and the item
+        // range is decl_start..decl_end. Proves full-file cataloguing.
         let ok = parsed.starts_with("PARSE rows=")
             && parsed.contains(&format!("bytes={size}"))
-            && parsed.contains(" 0 entry.at 3..7")
-            && parsed.contains("decl=2 0 entry.at 0..26");
+            && parsed.contains(&format!(
+                " 0 entry.at {}..{}",
+                decl_start + 3,
+                decl_start + 7
+            ))
+            && parsed.contains(&format!("decl=2 0 entry.at {}..{}", decl_start, decl_end));
         rows.push(format!(
             "{{\"kind\":\"{kind}\",\"bytes\":{size},\"parse_ok\":{ok},\"parse_s\":{t_parse:.4},\"peer_rss_kb\":{},\"position_s\":{t_pos:.4},\"parse\":{parsed:?},\"position\":{pos:?}}}",
             peak_kb.map(|v| v.to_string()).unwrap_or_else(|| "null".into()),

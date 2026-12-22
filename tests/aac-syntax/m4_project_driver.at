@@ -54,11 +54,24 @@ fn run_parse(file Str, out Str) int {
     var row = 0
     for (row < n) {
         if (paged_get(ast, row * ast_stride() + 2) >= 2097152) { last_rule = row }
-        if (paged_get(ast, row * ast_stride() + 4) == 3 && paged_get(ast, row * ast_stride() + 5) == 7) { name_row = row }
         // A top-level `fn-item` declaration row; retain the last one (the
         // trailing declaration that proves the whole file was catalogued).
         if (frontend_ast_kind_name(List<int>.new(), paged_get(ast, row * ast_stride() + 2)) == "fn-item") { last_decl = row }
         row = row + 1
+    }
+    // Name ident of the trailing declaration: the first `ident` row whose
+    // start is `decl_start + 3` (`fn ` prefix), found from the AST itself
+    // (no hardcoded file offset).
+    if (last_decl >= 0) {
+        let decl_start = paged_get(ast, last_decl * ast_stride() + 4)
+        row = 0
+        for (row < n) {
+            if (frontend_ast_kind_name(List<int>.new(), paged_get(ast, row * ast_stride() + 2)) == "ident"
+                && paged_get(ast, row * ast_stride() + 4) == decl_start + 3) {
+                name_row = row
+            }
+            row = row + 1
+        }
     }
     let report = "PARSE rows=" + from_int(n) + " bytes=" + from_int(paged_len(src)) + " last_rule=" + from_int(last_rule) + " " + catalog_locate(files, name, ast, last_rule) + " name=" + from_int(name_row) + " " + catalog_locate(files, name, ast, name_row) + " decl=" + from_int(last_decl) + " " + catalog_locate(files, name, ast, last_decl)
     return say(out, report)

@@ -1493,16 +1493,17 @@ fn main() Str {
 #[test]
 fn v03_real_cross_page_source_parse_generated_and_handwritten() {
     // PLAN-1428 T-02b: full parse of a real source whose bytes cross the
-    // internal 256-element page boundary and host 32,768 boundary, proving
-    // the generated adapter accepts real multi-page input (not only tiny
-    // samples) and that strict admission still reports the real trailing
-    // declaration position.
+    // internal 256-element page boundary (and several 256-element pages),
+    // proving the generated adapter accepts real multi-page input (not only
+    // tiny samples) and that strict admission still reports the real trailing
+    // declaration count. Host 32,768 B boundary parse runs natively in
+    // `m4::generated_project::v03_generated_project_native_prepared_driver`.
     run_on_big_stack(|| {
         let (_manifest, gen_files) = load_pinned_generated();
         // 300+ byte comment prefix padded so `fn main` starts across the
-        // 256-byte internal page boundary; the host 32,768 cross-page parse
-        // runs natively in `m4::generated_project::v03` (AV debug cannot
-        // afford 32 KiB of paged access; see PLAN-1424 report).
+        // 256-byte internal page boundary (multi-page source); the host
+        // 32,768 B cross-page parse runs natively in `m4::generated_project::v03`
+        // (AV debug cannot afford 32 KiB of paged access; see PLAN-1424 report).
         let pad1 = "a".repeat(300);
         let pad2 = "b".repeat(1800);
         let src = format!(

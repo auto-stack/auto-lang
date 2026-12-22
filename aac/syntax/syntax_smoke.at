@@ -28,7 +28,6 @@ use app.source_ast.project_ast
 use app.source_ast.ast_canonical
 use app.source_position.diagnostic_positions
 use app.syntax_program.decode_program_parts
-use std.bytes.decode_utf8
 use std.text.equal
 use app.syntax_snapshot.apply_edit
 use app.syntax_snapshot.snapshot_id

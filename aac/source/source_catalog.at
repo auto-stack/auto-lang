@@ -5,7 +5,6 @@ use app.paged.paged_len
 use app.paged.paged_push
 use app.paged.paged_set
 use app.paged.paged_utf8_valid
-use app.paged_file.paged_read_file
 use app.paged_file.paged_read_file_capped
 use app.semantic_frontend.frontend_ast_end as ast_end
 use app.semantic_frontend.frontend_ast_field as ast_field
