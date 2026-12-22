@@ -993,6 +993,61 @@ fn v02_generated_fstring_captures_flags_crlf() {
 }
 
 #[test]
+fn v02_generated_fstring_aac_profile_capture() {
+    run_on_big_stack(|| {
+        // The project profile is `aac` (generated `format_mode()` = 3, vs
+        // `auto` = 1). A real f-string in an `aac` module must capture the
+        // same authored fragment ranges and flags, and strict admission must
+        // accept after the adapter ordering fix.
+        let ok_src = "fn main() int {\n    let name = \"hi\"\n    let s = f\"中文😀${name}尾\"\n    return 1\n}\n";
+        let samples = format!("    out = out + dump(\"AAC\", {})\n", auto_lit(ok_src));
+        let mut mods = generated_profile_modules();
+        mods.push(("main.at".into(), capture_driver(&samples)));
+        let av = prepare_av("v02-aac", &mods);
+        let out = av.run("v02-aac");
+        assert!(out.contains("CAPS=2 "), "{out}");
+        assert!(out.contains("DIAGS=0\n"), "{out}");
+        let prefix_lo = ok_src.find("中文😀").unwrap();
+        let prefix_hi = prefix_lo + "中文😀".len();
+        let suffix_lo = ok_src.find("尾\"").unwrap();
+        let suffix_hi = suffix_lo + "尾".len();
+        let cap_lines: Vec<&str> = out.lines().filter(|l| l.starts_with("CAP ")).collect();
+        let ranges: Vec<(i32, i32)> = cap_lines
+            .iter()
+            .map(|l| {
+                let p: Vec<&str> = l.split_whitespace().collect();
+                (p[2].parse().unwrap(), p[3].parse().unwrap())
+            })
+            .collect();
+        assert_eq!(
+            ranges,
+            vec![
+                (prefix_lo as i32, prefix_hi as i32),
+                (suffix_lo as i32, suffix_hi as i32)
+            ],
+            "{out}"
+        );
+        let ast = out
+            .split("AST_BEGIN\n")
+            .nth(1)
+            .unwrap()
+            .split("AST_END")
+            .next()
+            .unwrap();
+        let suffix_row = ast
+            .lines()
+            .find(|l| l.contains(&format!(" {suffix_lo}..{suffix_hi} ")))
+            .unwrap_or_else(|| panic!("no suffix row:\n{ast}"));
+        assert!(suffix_row.ends_with(" 16"), "{suffix_row}");
+        let gen_row = ast
+            .lines()
+            .find(|l| l.contains(" ident ") && l.ends_with(" 8"))
+            .unwrap_or_else(|| panic!("no synthetic __fstr row (flag 8):\n{ast}"));
+        assert!(gen_row.contains(" 0 8"), "{gen_row}");
+    });
+}
+
+#[test]
 fn v02_generated_fstring_error_repair() {
     run_on_big_stack(|| {
         let bad_src = "fn main() int { let s = f\"abc ${1 + 2\" }";
