@@ -1,3 +1,11 @@
+## D-1435-01 · `ace-syntax-grammar` 多子步 `opt`/`many` 静默截断与 `FirstSets` 忽略可空前缀（OPEN，2026-12-23，PLAN-1435 / auto-parser PLAN-025 联调登记）
+
+`crates/syntax-grammar/src/lib.rs:1062-1071` 在解析多子步 `opt { a b c }` / `many { a b c }` 时仅保留最后一个子节点 `c`；`crates/syntax-runtime/src/parse/mod.rs:274-348` `FirstSets::compute` 未穿透 `opt`/`many` 可空前缀，且零子可空规则在 pending trivia 之后分配 epsilon 节点会触发 `leaf gap/overlap`。Wave VII-C 全部 7 套语法已通过单子步规则抽离、非空辅助规则与显式前缀分支干净规避。owner：`ace-syntax-grammar` / `ace-syntax-runtime`。
+
+## D-1435-02 · `ace-syntax-runtime` 非终结符声明在 EOF 嫁接时偶发与 fresh 树分叉（OPEN，2026-12-23，PLAN-1435 / auto-parser PLAN-025 联调登记）
+
+当 `\n` 归入 `ws` trivia 且文件末尾顶层声明以无闭合终结符的开放 `many { ... }` 结尾（如 `return M\n` 或 `var f = 7\n`）时，增量声明嫁接后与 fresh 全量解析 canonical 树不一致。Wave VII-C 中 `lua/grammar.at` 已通过显式 `nl` token（配合 `table-ctor`/`paren-group`）干净规避并通过 `plan025` 全量一致性门禁。owner：`ace-syntax-runtime`。
+
 ## D-1401-01 · Windows 没有「打包 → 验包 → 从包启动」链路（OPEN，2026-12-22，PLAN-1401 收尾登记）
 
 
