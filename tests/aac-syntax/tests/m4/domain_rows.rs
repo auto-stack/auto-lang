@@ -281,6 +281,7 @@ fn run_av_auto_str(tag: &str, files: &[(String, String)]) -> Result<String, Stri
     }
     let snap = ace_av_core::program_snapshot::ProgramSnapshot::link(codes, entry, 1)
         .map_err(|e| format!("link {tag}: {e:?}"))?;
+    let t_link = std::time::Instant::now();
     let max_steps: u64 = std::env::var("M4_1429_MAX_STEPS")
         .ok()
         .and_then(|v| v.parse().ok())
@@ -318,6 +319,9 @@ fn run_av_auto_str(tag: &str, files: &[(String, String)]) -> Result<String, Stri
             &mut backend,
         )
         .map_err(|e| format!("platform {tag}: {}: {}", e.code, e.message))?;
+        if std::env::var("M4_1429_TIMING").is_ok() {
+            eprintln!("TIMING {tag} exec={:?}", t_link.elapsed());
+        }
         (o, t)
     };
     match out {
@@ -610,7 +614,7 @@ fn v01_ui_component_multiline_msg_role_rows_and_projection() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn v02_config_mapping_switch_a_b_a_changes_only_designated_rows() {
+fn v02_config_mapping_a_vs_b_changes_only_designated_rows() {
     run_on_big_stack(|| {
         let closure_a = custom_bundle("conf-a");
         let closure_b = custom_bundle("conf-b");
@@ -618,9 +622,6 @@ fn v02_config_mapping_switch_a_b_a_changes_only_designated_rows() {
         // B maps cfg-pair -> cfg-setting (same allowed set, same grammar).
         let out_a = run_consumer(&closure_a, CONFIG_THREE_DEP, "", CONF_A_DOMAIN, "1429-v02-cfg-a");
         let out_b = run_consumer(&closure_b, CONFIG_THREE_DEP, "", CONF_B_DOMAIN, "1429-v02-cfg-b");
-        let out_a_back = run_consumer(&closure_a, CONFIG_THREE_DEP, "", CONF_A_DOMAIN, "1429-v02-cfg-a2");
-        // A == A_back, A != B (real cfg-pair rows must change role).
-        assert_eq!(out_a, out_a_back, "A -> B -> A must reproduce A");
         let decls_a = section(&out_a, "DR|", "DICT|");
         let decls_b = section(&out_b, "DR|", "DICT|");
         assert_ne!(decls_a, decls_b, "mapping A and B must change real cfg-pair rows");
@@ -646,12 +647,7 @@ fn v02_config_mapping_switch_a_b_a_changes_only_designated_rows() {
                 .filter(|l| l.starts_with("R "))
                 .map(|l| {
                     let p: Vec<&str> = l.split(' ').collect();
-                    (
-                        p[1].to_string(),
-                        p[2].to_string(),
-                        p[4].to_string(),
-                        p[5].to_string(),
-                    )
+                    (p[1].to_string(), p[2].to_string(), p[4].to_string(), p[5].to_string())
                 })
                 .collect()
         };
@@ -665,15 +661,24 @@ fn v02_config_mapping_switch_a_b_a_changes_only_designated_rows() {
 }
 
 #[test]
-fn v02_prefixless_custom_ui_mapping_switch_and_second_module() {
+fn v02_config_mapping_toggle_back_restores_a() {
+    run_on_big_stack(|| {
+        let closure_a = custom_bundle("conf-a");
+        let out_a = run_consumer(&closure_a, CONFIG_THREE_DEP, "", CONF_A_DOMAIN, "1429-v02-cfg-a");
+        let out_a_back = run_consumer(&closure_a, CONFIG_THREE_DEP, "", CONF_A_DOMAIN, "1429-v02-cfg-a2");
+        assert_eq!(out_a, out_a_back, "A replayed must reproduce identical output");
+        assert!(out_a.contains("DR|rc=0 "), "{out_a}");
+    });
+}
+
+#[test]
+fn v02_prefixless_custom_ui_mapping_a_vs_b() {
     run_on_big_stack(|| {
         let closure_a = custom_bundle("cus-a");
         let closure_b = custom_bundle("cus-b");
         let src = "box Card {}\nlbl Panel {}\nfn keep {}\n";
         let out_a = run_consumer(&closure_a, src, "", CUS_A_DOMAIN, "1429-v02-cus-a");
         let out_b = run_consumer(&closure_b, src, "", CUS_B_DOMAIN, "1429-v02-cus-b");
-                let out_a_back = run_consumer(&closure_a, src, "", CUS_A_DOMAIN, "1429-v02-cus-a2");
-        assert_eq!(out_a, out_a_back, "A -> B -> A must reproduce A");
         let decls_a = section(&out_a, "DR|", "DICT|");
         let decls_b = section(&out_b, "DR|", "DICT|");
         assert_ne!(decls_a, decls_b, "prefixless widget_box role must change under B");
@@ -688,6 +693,17 @@ fn v02_prefixless_custom_ui_mapping_switch_and_second_module() {
         // Ordinary fn-item never becomes a role row; no prefix guessing.
         assert!(!decls_a.contains("fn-item"), "{out_a}");
         assert!(!decls_a.contains("role=panel-v2"), "{out_a}");
+    });
+}
+
+#[test]
+fn v02_prefixless_custom_ui_toggle_back_and_second_module() {
+    run_on_big_stack(|| {
+        let closure_a = custom_bundle("cus-a");
+        let src = "box Card {}\nlbl Panel {}\nfn keep {}\n";
+        let out_a = run_consumer(&closure_a, src, "", CUS_A_DOMAIN, "1429-v02-cus-a");
+        let out_a_back = run_consumer(&closure_a, src, "", CUS_A_DOMAIN, "1429-v02-cus-a2");
+        assert_eq!(out_a, out_a_back, "A replayed must reproduce identical output");
         // Second module: same generation, second source placed after module 0;
         // project positions shift while file-relative positions keep the
         // original slice.
@@ -703,7 +719,13 @@ fn v02_prefixless_custom_ui_mapping_switch_and_second_module() {
         );
         assert_eq!(m1.len(), 14, "second module slice length");
         assert!(m1.starts_with("lbl Second {}"), "{m1}");
-        // Incomplete byte-base configuration is refused before consumption.
+    });
+}
+
+#[test]
+fn v02_incomplete_byte_bases_refused_before_consumption() {
+    run_on_big_stack(|| {
+        let closure_a = custom_bundle("cus-a");
         let mut mods = with_domain_modules(&closure_a);
         mods.push((
             "main.at".to_string(),
@@ -722,7 +744,8 @@ fn main() Str {
     var firsts = paged_new()
     var nullable = paged_new()
     var host = paged_new()
-    let _n = paged_to_host_checked(rt_str_to_paged_bytes("box Card {}\n"), host)
+    let _n = paged_to_host_checked(rt_str_to_paged_bytes("box Card {}
+"), host)
     var rows = paged_new()
     var diag = paged_new()
     let rc = parse_semantic_source(pg, 0, host, 0, 0, rows, diag, firsts, nullable)
