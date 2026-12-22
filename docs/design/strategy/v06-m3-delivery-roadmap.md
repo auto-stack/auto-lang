@@ -26,7 +26,7 @@
 
 ### 主线计划与责任仓 · 2026-12-22
 
-M3 主线 50 项，责任仓 45 项已归档。Win 有 4 份草案和 1 份待归档同步，Spark 无未完成的原 M3 来源案。[OS-106](../../../../auto-os/docs/plans/archive/106-m3-first-integrated-image.md)、[OS-107](../../../../auto-os/docs/plans/archive/107-m3-counter-installed-matrix.md) 已归档。由 Win 复核 UI-261 和 D04 的版本后，依次推进 [OS-108](../../../../auto-os/docs/plans/108-m3-release-candidate-freeze.md) →（[1418](../../plans/1418-m3-language-candidate-acceptance.md) ∥ [OS-109](../../../../auto-os/docs/plans/109-m3-installed-system-acceptance.md)）→ [1419](../../plans/1419-m3-joint-milestone-signoff.md)。
+M3 主线 50 项，责任仓 45 项已归档。Win 有 4 份草案和 1 份待归档同步，Spark 无未完成的原 M3 来源案。[OS-106](../../../../auto-os/docs/plans/archive/106-m3-first-integrated-image.md)、[OS-107](../../../../auto-os/docs/plans/archive/107-m3-counter-installed-matrix.md) 已归档。由 Win 复核 UI-261 和 D04 的版本后，依次推进 [OS-108](../../../../auto-os/docs/plans/archive/108-m3-release-candidate-freeze.md) →（[1418](../../plans/1418-m3-language-candidate-acceptance.md) ∥ [OS-109](../../../../auto-os/docs/plans/109-m3-installed-system-acceptance.md)）→ [1419](../../plans/1419-m3-joint-milestone-signoff.md)。
 
 [UI-261 · B06](../../../../auto-ui/docs/plans/261-m3-desktop-input-and-file-services.md) 的责任仓仍为 4/7，[OS-102 §9](../../../../auto-os/docs/plans/archive/102-m35-aunix-wayland-acceptance.md#L421) 已记 7/7。先核 Win 归档及现场证据，缺项才补验。[Man-007 · D05](../../../../auto-man/docs/plans/archived/007-install-app-and-featurepack.md) 已归档。独立 WinGet 的同步差异见[联合排期](v06-m3-m35-execution.md#win-start)。
 
@@ -42,7 +42,7 @@ M3 主线 50 项，责任仓 45 项已归档。Win 有 4 份草案和 1 份待�
 | W4 | C05 · [Term-031](../../../../auto-term/docs/plans/archived/031-m3-terminal-installed-shell.md) · 已归档 | auto-term | 从指定目录打开真实 shell，核输入、中断、退出与重开 |
 | W4 | C06 · [Launcher-005](../../../../auto-launcher/docs/plans/archive/005-m3-launcher-activation-and-refresh.md) · 已归档 | auto-launcher | 以隔离根真实清单搜索、启动、聚焦并在卸载后刷新 |
 | W4 | C07 · [Config-018](../../../../auto-os-config/docs/plans/archive/018-m3-settings-persistence-and-pty.md) · 已归档 | auto-os-config | 用户配置写入、应用、持久化和非法值或中断后的恢复 |
-| [W5](#wave-5) | D06 · [OS-108](../../../../auto-os/docs/plans/108-m3-release-candidate-freeze.md) | auto-os-distro、auto-os | 冻结 ISO、软件包、锁和两代恢复清单，交 J01 和 J02 并行验收 |
+| [W5](#wave-5) | D06 · [OS-108](../../../../auto-os/docs/plans/archive/108-m3-release-candidate-freeze.md) | auto-os-distro、auto-os | 冻结 ISO、软件包、锁和两代恢复清单，交 J01 和 J02 并行验收 |
 | [W6](#wave-6) | J02 · [OS-109](../../../../auto-os/docs/plans/109-m3-installed-system-acceptance.md) | auto-os-distro、auto-os | 安装、脱离介质启动、更新、回滚及用户数据复核，向 J03 交正式同版结论 |
 
 首发维持五款。2026-12-22 用户将非首发 89 行交 [M8 完成后](v06-m3-m35-execution.md#after-m8) 处理，C08～C10 本轮不入选。M3.5 的 [五份 Spark 补验计划](v06-m3-m35-execution.md#spark) 归 S5b，独立于 M3 的 50 项。冻结前若采用新版本，按实际受影响范围复验安装态。
@@ -191,7 +191,7 @@ A09 按[设计 §11](../78-v06-aace-and-product-architecture.md#m3-wave5)接收 
 | C08 | **M8 后再评估** · AutoJade（jade-edit） | C01 入选、W3 四格、B06。大工程与复杂编辑 | 打开工程、编辑中文、保存、重新加载和错误恢复，记录冷启动与编辑响应 |
 | C09 | **M8 后再评估** · auto-reader | C01 入选、W3 四格、B06。文档与阅读状态 | 打开指定格式、搜索、翻页、恢复阅读位置。损坏文件可恢复，退出释放句柄 |
 | C10 | **M8 后再评估** · 入选的媒体或系统工具仓 | C01 入选、W3 四格、B09。先选一个能代表主要平台风险的产品 | 媒体验打开、播放、暂停、切换、停止与设备丢失，系统工具验真实数据、刷新与关闭。若选多个独立产品则重新估算 |
-| D06 · [OS-108](../../../../auto-os/docs/plans/108-m3-release-candidate-freeze.md) | 发行仓与 auto-os · 冻结发行候选 | D02～D05、C01 确认的全部应用、B09 和 A09 的采用版本。核对源码、依赖、入口、运行库、菜单、文件关联与恢复包 | 交付同版候选 ISO、应用包、工具链、清单和校验值。留用的 COSMIC 软件逐项说明。安装、更新和回滚的起止版本都能取得 |
+| D06 · [OS-108](../../../../auto-os/docs/plans/archive/108-m3-release-candidate-freeze.md) | 发行仓与 auto-os · 冻结发行候选 | D02～D05、C01 确认的全部应用、B09 和 A09 的采用版本。核对源码、依赖、入口、运行库、菜单、文件关联与恢复包 | 交付同版候选 ISO、应用包、工具链、清单和校验值。留用的 COSMIC 软件逐项说明。安装、更新和回滚的起止版本都能取得 |
 
 **退出判断**　C08～C10 在 C01 选版时裁定，可随各自依赖提前准备。未选的应用不计为已交付。入选后与其他应用一样阻塞 D06。B10 允许明确报告桌面 AC 尚未可用，已承诺的直接 AC 语言行为、AV 开发及 A2R 产品结果仍须通过。
 
