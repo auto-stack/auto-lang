@@ -1488,6 +1488,67 @@ fn main() Str {
 }
 
 #[test]
+fn v03_real_cross_page_source_parse_generated_and_handwritten() {
+    // PLAN-1428 T-02b: full parse of a real source whose bytes cross the
+    // internal 256-element page boundary and host 32,768 boundary, proving
+    // the generated adapter accepts real multi-page input (not only tiny
+    // samples) and that strict admission still reports the real trailing
+    // declaration position.
+    run_on_big_stack(|| {
+        let (_manifest, gen_files) = load_pinned_generated();
+        // 300+ byte comment prefix padded so `fn main` starts across the
+        // 256-byte internal page boundary; the host 32,768 cross-page parse
+        // runs natively in `m4::generated_project::v03` (AV debug cannot
+        // afford 32 KiB of paged access; see PLAN-1424 report).
+        let pad1 = "a".repeat(300);
+        let pad2 = "b".repeat(1800);
+        let src = format!(
+            "// {pad1}\nfn first() int {{ return 1 }}\n// {pad2}\nfn main() int {{ return 2 }}\n"
+        );
+        assert!(src.len() > 256, "sample must cross internal page: {}", src.len());
+        let main_start = src.find("fn main").unwrap();
+        let driver = format!(
+            r#"use app.aace_frontend_rt.rt_int_to_str
+use app.aace_frontend_rt.rt_str_to_paged_bytes
+use app.aace_frontend_rt.paged_to_host_checked
+use app.aace_frontend_rt.paged_len
+use app.aace_frontend_rt.paged_new
+use app.semantic_frontend.frontend_parse_semantic_source
+use app.semantic_frontend.frontend_observe_semantic_source
+use app.semantic_frontend.frontend_ast_stride
+
+fn main() Str {{
+    let src = {src:?}
+    var trip = rt_str_to_paged_bytes(src)
+    var host = paged_new()
+    let _n = paged_to_host_checked(trip, host)
+    var rows = paged_new()
+    var diag = paged_new()
+    let strict = frontend_parse_semantic_source(List<int>.new(), 0, host, 0, 0, rows, diag, paged_new(), paged_new())
+    var meta = List<int>.new()
+    meta.push(0)
+    var trees = paged_new()
+    var edges = paged_new()
+    var decls = paged_new()
+    var orows = paged_new()
+    var odiag = paged_new()
+    var caps = paged_new()
+    let obs = frontend_observe_semantic_source(List<int>.new(), 0, host, 0, 0, meta, trees, edges, decls, orows, odiag, caps)
+    return "LEN=" + rt_int_to_str(paged_len(host)) + " STRICT=" + rt_int_to_str(strict) + " OBS=" + rt_int_to_str(obs) + " DIAGS=" + rt_int_to_str(paged_len(odiag) / 4)
+}}
+"#
+        );
+        let mods = generated_semantic_modules(&gen_files, &driver);
+        let out = run_av_auto_package_str("v03-real-page", &mods, None).expect("real cross-page parse");
+        assert_eq!(
+            out,
+            format!("LEN={} STRICT=39 OBS=39 DIAGS=0", src.len()),
+            "unexpected cross-page output (main starts at {main_start})"
+        );
+    });
+}
+
+#[test]
 fn v03_contract_version_mismatch_refused_without_fallback() {
     run_on_big_stack(|| {
         let (_manifest, mut bad_contract_files) = load_pinned_generated();

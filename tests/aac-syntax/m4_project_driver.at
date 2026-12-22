@@ -18,6 +18,7 @@ use app.source_catalog.catalog_directory
 use app.source_catalog.catalog_locate
 use app.source_catalog.catalog_file_identity
 use app.source_catalog.byte_text_range
+use app.semantic_tree.span_text
 use app.source_catalog.from_int
 use app.source_position.position_report
 use app.paged_file.paged_read_file_capped
@@ -75,6 +76,16 @@ fn run_position(file Str, out Str) int {
     return say(out, "POS " + position_report(src, n, n, 1) + " " + position_report(src, n, n - 1, 1))
 }
 
+fn run_span(file Str, out Str) int {
+    var src = paged_new()
+    let loaded = paged_read_file_capped(file, 524288, src)
+    if (loaded != 0) { return say(out, "READ_ERR " + from_int(loaded)) }
+    let n = paged_len(src)
+    let text = span_text(src, 0, n)
+    let tail = text.char_at(text.len() - 1).to_codepoint()
+    return say(out, "SPAN bytes=" + from_int(n) + " chars=" + from_int(text.len()) + " tail=" + from_int(tail))
+}
+
 fn main() int {
     let file = get("AAC1428_FILE")
     let out = get("AAC1428_OUT")
@@ -82,6 +93,7 @@ fn main() int {
     if (out.len() == 0) { return 2 }
     if (mode == "parse") { return run_parse(file, out) }
     if (mode == "decode") { return run_decode(file, out) }
+    if (mode == "span") { return run_span(file, out) }
     if (mode == "position") { return run_position(file, out) }
     if (mode == "catalog") { return say(out, catalog_directory("aac", "demo", get("AAC1428_DIR"), get("AAC1428_INVENTORY"))) }
     return say(out, "UNKNOWN_MODE")

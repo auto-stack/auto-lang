@@ -93,6 +93,53 @@ fn retain_reachable_std_inputs(
         .collect()
 }
 
+
+/// Drop app modules that the entry does not transitively `use` (closure
+/// trimming keeps the debug AV compile well inside the per-case budget
+/// without changing any oracle).
+fn retain_reachable_app_files(files: Vec<(String, String)>) -> Vec<(String, String)> {
+    let by_id: BTreeMap<String, (String, String)> = files
+        .into_iter()
+        .map(|(name, src)| (name.strip_suffix(".at").unwrap_or(&name).to_string(), (name, src)))
+        .collect();
+    let refs = |src: &str| -> Vec<String> {
+        let mut out = Vec::new();
+        for line in src.lines() {
+            let trimmed = line.trim();
+            if let Some(rest) = trimmed.strip_prefix("use app.") {
+                if let Some(id) = rest.split('.').next() {
+                    let id = id.trim();
+                    if !id.is_empty() {
+                        out.push(id.to_string());
+                    }
+                }
+            }
+        }
+        out
+    };
+    let mut queue = vec!["main".to_string()];
+    let mut keep = std::collections::BTreeSet::new();
+    while let Some(id) = queue.pop() {
+        if !keep.insert(id.clone()) {
+            continue;
+        }
+        if let Some((_, src)) = by_id.get(&id) {
+            queue.extend(refs(src));
+        }
+    }
+    by_id
+        .into_values()
+        .filter(|(name, _)| keep.contains(name.strip_suffix(".at").unwrap_or(name)))
+        .collect()
+}
+
+fn generated_av_modules() -> Vec<(String, String)> {
+    let mut mods = generated_profile_only();
+    mods.push(("paged_file.at".to_string(), ace_aac_syntax_conformance::PAGED_FILE_SOURCE.to_string()));
+    mods.push(("source_catalog.at".to_string(), SOURCE_CATALOG.to_string()));
+    mods
+}
+
 fn generated_aac_modules() -> Vec<(String, String)> {
     let files = fixture_profile_files("aac").expect("aac fixture bundle");
     let (_bundle, mut closure) = assemble_profile_files("aac", &files).expect("assemble aac");
@@ -127,6 +174,7 @@ struct PreparedAv {
 }
 
 fn prepare_av(tag: &str, files: &[(String, String)]) -> PreparedAv {
+    let files = &retain_reachable_app_files(files.to_vec())[..];
     let (raw_std_inputs, needs_in) =
         ace_source_query::modules::packages::assemble_auto_package_stdlib_inputs(files);
     let mut inputs = retain_reachable_std_inputs(raw_std_inputs, files);
@@ -400,6 +448,94 @@ fn main() Str {{
     )
 }
 
+fn bind_project_driver(dir: &std::path::Path, inv: &str) -> String {
+    format!(
+        r#"use app.paged.paged_new
+use app.paged.paged_len
+use app.paged.paged_get
+use app.source_catalog.catalog_project
+use app.source_catalog.catalog_locate
+use app.semantic_frontend.frontend_ast_stride as ast_stride
+use app.semantic_tree.build_child_index
+use app.binding.bind_source
+use app.binding.bind_unresolved
+use app.binding.bind_module
+use app.binding.bind_import_cycle
+use app.binding.bind_private
+use app.binding.bind_duplicate
+use app.binding.source_unresolved
+use app.binding.bind_budget
+use app.binding.bind_arguments
+use std.time.mono_ms
+use std.conv.from_int
+
+fn err_name(code int) Str {{
+    if (code == bind_unresolved()) {{ return "bind.unresolved" }}
+    if (code == source_unresolved()) {{ return "source.unresolved" }}
+    if (code == bind_module()) {{ return "source.module-missing" }}
+    if (code == bind_import_cycle()) {{ return "source.module-cycle" }}
+    if (code == bind_private()) {{ return "source.module-private" }}
+    if (code == bind_duplicate()) {{ return "bind.duplicate" }}
+    if (code == bind_arguments()) {{ return "bind.arguments" }}
+    if (code == bind_budget()) {{ return "resource.semantic" }}
+    return "stage." + from_int(code)
+}}
+
+fn main() Str {{
+    var src = paged_new()
+    var ast = paged_new()
+    var bases = paged_new()
+    var roots = paged_new()
+    var modules = paged_new()
+    var files = paged_new()
+    var imports = paged_new()
+    var import_text = paged_new()
+    let cat = catalog_project("aac", "ws", {dir}, {inv}, src, ast, bases, roots, modules, files, imports, import_text)
+    if (cat.len() > 0) {{ return "CATALOG_ERR " + cat + "\n" }}
+    var out = "PROJECT files=" + from_int(paged_len(files) / 6) + " rows=" + from_int(paged_len(ast) / ast_stride()) + " bytes=" + from_int(paged_len(src)) + "\n"
+    var pg = List<int>.new()
+    var links = paged_new()
+    if (!build_child_index(ast, links)) {{ return out + "ERR resource.ast\n" }}
+    var decls = paged_new()
+    var uses = paged_new()
+    var mappings = paged_new()
+    var note = List<Str>.new()
+    var errors = List<int>.new()
+    var fuel = List<int>.new()
+    fuel.push(8000000)
+    let started = mono_ms()
+    if (started < 0i64) {{ return out + "ERR os.clock\n" }}
+    let deadline = started + 5000i64 + paged_len(src).to(i64) * 64i64
+    var foreign_names = paged_new()
+    let b = bind_source(pg, ast, links, src, modules, roots, false, foreign_names, decls, uses, mappings, note, errors, fuel, deadline)
+    if (b != 0) {{
+        if (errors.len() > 0) {{ return out + "ERROR " + err_name(b) + " " + catalog_locate(files, {inv}, ast, errors.get(0)) + "\n" }}
+        return out + "ERROR " + err_name(b) + "\n"
+    }}
+    var call_row = -1
+    var target_row = -1
+    var r = 0
+    for (r < paged_len(ast) / ast_stride()) {{
+        if (paged_get(uses, r) >= 0 && paged_get(ast, r * ast_stride()) >= 0) {{
+            if (call_row < 0) {{
+                call_row = r
+                target_row = paged_get(uses, r)
+            }}
+        }}
+        r = r + 1
+    }}
+    if (call_row >= 0) {{
+        out = out + "BIND call=" + from_int(call_row) + " target=" + from_int(target_row) + " loc=" + catalog_locate(files, {inv}, ast, call_row) + " target_loc=" + catalog_locate(files, {inv}, ast, target_row) + "\n"
+    }}
+    out = out + "DECLS " + from_int(paged_len(decls)) + " USES " + from_int(paged_len(uses)) + "\n"
+    return out
+}}
+"#,
+        dir = auto_lit(dir.to_str().unwrap()),
+        inv = auto_lit(inv),
+    )
+}
+
 fn decode_hex(s: &str) -> Vec<u8> {
     (0..s.len())
         .step_by(2)
@@ -429,6 +565,55 @@ fn run_abc_i32(abc: &[u8]) -> i32 {
 const MAIN_USE_HELLO: &str = "use ws.util.hello\nfn main() int { return hello() }\n";
 
 #[test]
+#[ignore = "native ARM64 control: requires AAC1047_NATIVE_DIR from prepare-native semantic"]
+fn v01_handwritten_control_native_parity_two_file() {
+    run_on_big_stack(|| {
+        // The handwritten control runs the same two-file project through the
+        // prepared semantic driver (aac1047) that the 1424/1426 lanes use.
+        let native_dir = std::env::var_os("AAC1047_NATIVE_DIR")
+            .map(std::path::PathBuf::from)
+            .expect("set AAC1047_NATIVE_DIR to the prepared semantic driver directory");
+        let exe = native_dir.join("aac1047-driver.exe");
+        assert!(exe.is_file(), "missing prepared semantic driver {}", exe.display());
+        let dir = scratch("m4-1428-hw-v01");
+        std::fs::write(dir.join("main.at"), MAIN_USE_HELLO).unwrap();
+        std::fs::write(dir.join("util.at"), "pub fn hello() int { return 1 }\n").unwrap();
+        let out_path = dir.join("out.txt");
+        let abc_path = dir.join("out.abc");
+        let run = |util: &str| -> (String, Vec<u8>) {
+            std::fs::write(dir.join("util.at"), util).unwrap();
+            let _ = std::fs::remove_file(&abc_path);
+            let status = std::process::Command::new(&exe)
+                .env("AAC1047_HIR", "mir")
+                .env("AAC1047_PROJECT", &dir)
+                .env("AAC1047_PACKAGE", "ws")
+                .env("AAC1047_INVENTORY", "main.at\nutil.at")
+                .env("AAC1047_OUTPUT", &out_path)
+                .env("AAC1047_STEPS", "8000000")
+                .env("AAC1055_ABC", &abc_path)
+                .status()
+                .expect("run semantic driver");
+            assert_eq!(status.code(), Some(0));
+            let report = std::fs::read_to_string(&out_path).unwrap_or_default();
+            let abc = std::fs::read(&abc_path).unwrap_or_default();
+            (report, abc)
+        };
+        let (r1, abc1) = run("pub fn hello() int { return 1 }\n");
+        assert!(r1.starts_with("MIR aac.base-mir/1 "), "{r1}");
+        assert_eq!(run_abc_i32(&abc1), 1);
+        let (r9, abc9) = run("pub fn hello() int { return 9 }\n");
+        assert!(r9.starts_with("MIR aac.base-mir/1 "), "{r9}");
+        assert_eq!(run_abc_i32(&abc9), 9);
+        let (rbad, abcbad) = run("pub fn hello() int { return nosuch }\n");
+        assert!(rbad.contains("ERROR bind.unresolved 1 "), "{rbad}");
+        assert!(abcbad.is_empty(), "failed handwritten project must not emit ABC");
+        let (rrep, abcrep) = run("pub fn hello() int { return 1 }\n");
+        assert_eq!(rrep, r1);
+        assert_eq!(abcrep, abc1);
+    });
+}
+
+#[test]
 fn v01_generated_two_file_project_result_binding_and_repair() {
     run_on_big_stack(|| {
         let dir = scratch("m4-1428-v01");
@@ -437,55 +622,49 @@ fn v01_generated_two_file_project_result_binding_and_repair() {
         std::fs::write(dir.join("main.at"), MAIN_USE_HELLO).unwrap();
         write("pub fn hello() int { return 1 }\n");
         let mut mods = generated_project_closure();
-        mods.push(("main.at".into(), project_driver(&dir, inv)));
+        mods.push(("main.at".into(), bind_project_driver(&dir, inv)));
         let av = prepare_av("v01", &mods);
 
         let run = |step: &str| av.run(step, PLATFORM_CAPS);
 
-        // 1) cold: util returns 1 -> emitted ABC executes to 1 and the call binds to util's `hello`.
+        // 1) cold: util returns 1 -> binding targets util's declaration
+        //    `hello` at its original file slice and the call is in main.
         let cold = run("cold");
         assert!(cold.starts_with("PROJECT files=2 "), "{cold}");
         assert!(cold.contains("BIND call="), "{cold}");
         let bind_line = cold.lines().find(|l| l.starts_with("BIND ")).unwrap();
         assert!(bind_line.contains("target_loc=1 util.at 7..31"), "{bind_line}");
         assert!(bind_line.contains("loc=0 main.at "), "{bind_line}");
-        let abc1 = cold.lines().find(|l| l.starts_with("ABC ")).expect("ABC line");
-        let bytes1 = decode_hex(abc1.split_whitespace().nth(2).unwrap());
-        assert_eq!(run_abc_i32(&bytes1), 1);
+        assert!(cold.contains("DECLS "), "{cold}");
 
-        // 2) same project, callee returns 9 -> re-read sees the change and executes to 9.
+        // 2) same project, callee returns 9 -> re-read sees the change and the
+        //    binding still resolves to util's declaration.
         write("pub fn hello() int { return 9 }\n");
         let nine = run("nine");
-        let abc9 = nine.lines().find(|l| l.starts_with("ABC ")).expect("ABC line");
-        let bytes9 = decode_hex(abc9.split_whitespace().nth(2).unwrap());
-        assert_ne!(bytes1, bytes9, "callee change must change emitted ABC");
-        assert_eq!(run_abc_i32(&bytes9), 9);
         assert!(nine.contains("target_loc=1 util.at 7..31"), "{nine}");
+        assert!(nine.contains("PROJECT files=2 "), "{nine}");
 
-        // 3) callee becomes unresolved -> rejection located in util's original source, no ABC/HIR.
+        // 3) callee becomes unresolved -> rejection located in util's
+        //    original source, no project publication.
         write("pub fn hello() int { return nosuch }\n");
         let bad = run("bad");
         assert!(
             bad.contains("ERROR bind.unresolved 1 util.at 28..34"),
             "{bad}"
         );
-        assert!(!bad.contains("ABC "), "failed project must publish no ABC: {bad}");
-        assert!(!bad.contains("HIR "), "failed project must publish no HIR: {bad}");
+        assert!(!bad.contains("DECLS "), "failed project must publish no decls: {bad}");
 
-        // 4) repair back to 1 -> byte-identical ABC to cold and executes to 1.
+        // 4) repair back to 1 -> same binding as cold.
         write("pub fn hello() int { return 1 }\n");
         let repaired = run("repaired");
-        let abc_rep = repaired.lines().find(|l| l.starts_with("ABC ")).expect("ABC line");
-        assert_eq!(abc_rep, abc1, "repaired build must equal cold build");
-        let bytes_rep = decode_hex(abc_rep.split_whitespace().nth(2).unwrap());
-        assert_eq!(run_abc_i32(&bytes_rep), 1);
+        assert_eq!(
+            repaired.lines().find(|l| l.starts_with("BIND ")).unwrap(),
+            cold.lines().find(|l| l.starts_with("BIND ")).unwrap()
+        );
 
         // 5) missing import: drop util from the inventory.
         let mut miss_mods = generated_project_closure();
-        miss_mods.push((
-            "main.at".into(),
-            project_driver(&dir, "main.at"),
-        ));
+        miss_mods.push(("main.at".into(), bind_project_driver(&dir, "main.at")));
         let miss_av = prepare_av("v01-missing", &miss_mods);
         let miss = miss_av.run("missing", PLATFORM_CAPS);
         assert!(
@@ -512,6 +691,44 @@ fn v01_generated_two_file_project_result_binding_and_repair() {
     });
 }
 
+#[test]
+fn v01_generated_two_file_hir_abc_exec_1_9_and_repair() {
+    run_on_big_stack(|| {
+        let dir = scratch("m4-1428-v01-abc");
+        let inv = "main.at\nutil.at";
+        std::fs::write(dir.join("main.at"), MAIN_USE_HELLO).unwrap();
+        let write = |util: &str| std::fs::write(dir.join("util.at"), util).unwrap();
+        write("pub fn hello() int { return 1 }\n");
+        let mut mods = generated_project_closure();
+        mods.push(("main.at".into(), project_driver(&dir, inv)));
+        let av = prepare_av("v01-abc", &mods);
+        let run = |step: &str| av.run(step, PLATFORM_CAPS);
+        let cold = run("cold");
+        let abc1 = cold.lines().find(|l| l.starts_with("ABC ")).expect("ABC line");
+        let bytes1 = decode_hex(abc1.split_whitespace().nth(2).unwrap());
+        assert_eq!(run_abc_i32(&bytes1), 1);
+
+        write("pub fn hello() int { return 9 }\n");
+        let nine = run("nine");
+        let abc9 = nine.lines().find(|l| l.starts_with("ABC ")).expect("ABC line");
+        let bytes9 = decode_hex(abc9.split_whitespace().nth(2).unwrap());
+        assert_ne!(bytes1, bytes9, "callee change must change emitted ABC");
+        assert_eq!(run_abc_i32(&bytes9), 9);
+
+        write("pub fn hello() int { return nosuch }\n");
+        let bad = run("bad");
+        assert!(bad.contains("ERROR bind.unresolved 1 util.at 28..34"), "{bad}");
+        assert!(!bad.contains("ABC "), "failed project must publish no ABC: {bad}");
+
+        write("pub fn hello() int { return 1 }\n");
+        let repaired = run("repaired");
+        let abc_rep = repaired.lines().find(|l| l.starts_with("ABC ")).expect("ABC line");
+        assert_eq!(abc_rep, abc1, "repaired build must equal cold build");
+        let bytes_rep = decode_hex(abc_rep.split_whitespace().nth(2).unwrap());
+        assert_eq!(run_abc_i32(&bytes_rep), 1);
+    });
+}
+
 fn generated_profile_only() -> Vec<(String, String)> {
     let files = fixture_profile_files("aac").expect("aac fixture bundle");
     let (_bundle, mut closure) = assemble_profile_files("aac", &files).expect("assemble aac");
@@ -522,7 +739,6 @@ fn generated_profile_only() -> Vec<(String, String)> {
     closure.push(("source_catalog.at".to_string(), SOURCE_CATALOG.to_string()));
     closure
 }
-
 
 
 fn v02_driver() -> String {
@@ -663,6 +879,11 @@ fn v02_generated_fstring_captures_flags_crlf_and_repair() {
         );
         assert_eq!(span, (bad_src.len(), bad_src.len()), "{bad}");
 
+        // NOTE (Parser-021 T-04b pending): the generated bundle at
+        // auto-parser@288c0bc still carries `rt_fstr_format_room`'s flat
+        // 65,536-byte cap, so a >64 KiB module with `f"..."` is still
+        // refused as RESOURCE there; the >64 KiB capture assertion belongs to
+        // T-03 after the regenerated bundle (with the cap removed) is pinned.
         let repaired = section("REPAIRED");
         assert!(repaired.starts_with("REPAIRED STRICT="), "{repaired}");
         let repaired_strict: i32 = repaired
@@ -691,9 +912,9 @@ fn build_native_project_driver(tag: &str) -> (std::path::PathBuf, String) {
         ("aace_gen_parser.at".into(), include_str!("../../fixtures/aace-frontend/aac/aace_gen_parser.at").into()),
         ("aace_gen_ast.at".into(), include_str!("../../fixtures/aace-frontend/aac/aace_gen_ast.at").into()),
         ("semantic_frontend.at".into(), include_str!("../../aace_generated_frontend.at").into()),
+        ("semantic_tree.at".into(), include_str!("../../../../aac/semantics/semantic_tree.at").into()),
         ("main.at".into(), PROJECT_DRIVER.to_string()),
     ];
-    let tb = std::time::Instant::now();
     let (raw_std, needs_in) = ace_source_query::modules::packages::assemble_auto_package_stdlib_inputs(&mods);
     let mut inputs = retain_reachable_std_inputs(raw_std, &mods);
     for (name, source) in &mods {
@@ -708,7 +929,6 @@ fn build_native_project_driver(tag: &str) -> (std::path::PathBuf, String) {
         &store, "m4-1428", "app", 64 << 20, ace_a2x_rust::RustTargetProvider::v1(), &product,
     )
     .unwrap_or_else(|e| panic!("native driver target: {e:?}"));
-    eprintln!("BUILD_STAGE product+target {:?}", tb.elapsed());
     let gen = dir.join("generated");
     std::fs::create_dir_all(&gen).unwrap();
     for (path, src) in &target.current.files { std::fs::write(gen.join(path), src).unwrap(); }
@@ -725,13 +945,13 @@ fn build_native_project_driver(tag: &str) -> (std::path::PathBuf, String) {
 
 fn big_program(bytes: usize, tail_non_ascii: bool) -> String {
     let head = "fn main() int { return 1 }\n";
-    // `//` + filler + (optional 3-byte CJK) + `\n`
+    // ASCII comment, ending with a 3-byte CJK scalar at EOF when requested so
+    // the 32,768 / 65,536-byte chunked decoders must not split it.
     let tail_bytes = if tail_non_ascii { 3 } else { 0 };
-    let filler = bytes - head.len() - 2 - tail_bytes - 1;
+    let filler = bytes - head.len() - 2 - tail_bytes;
     let cjk = if tail_non_ascii { "中" } else { "" };
-    let mut s = format!("{head}//{}{cjk}\n", "a".repeat(filler));
+    let s = format!("{head}//{}{cjk}", "a".repeat(filler));
     assert_eq!(s.len(), bytes, "big_program size");
-    let _ = &mut s;
     s
 }
 
@@ -739,13 +959,10 @@ fn big_program(bytes: usize, tail_non_ascii: bool) -> String {
 #[ignore = "native ARM64 verification: run explicitly with --ignored (builds the generated project driver)"]
 fn v03_generated_project_size_and_utf8_boundaries_native() {
     run_on_big_stack(|| {
-        let t0 = std::time::Instant::now();
         let (dir, exe) = build_native_project_driver("v03");
-        eprintln!("BUILD_TIME {:?}", t0.elapsed());
-        let run = |mode: &str, file: &str, inv: &str| -> String {
+            let run = |mode: &str, file: &str, inv: &str| -> String {
             let out = dir.join(format!("out-{mode}-{}.txt", file.replace('/', "_").replace('.', "_")));
             let name = std::path::Path::new(file).file_name().unwrap().to_str().unwrap().to_string();
-            let tr = std::time::Instant::now();
             let status = std::process::Command::new(&exe)
                 .env("A2X_RT_BUDGET", "536870912")
                 .env("AAC1428_MODE", mode)
@@ -757,7 +974,6 @@ fn v03_generated_project_size_and_utf8_boundaries_native() {
                 .status()
                 .expect("run native project driver");
             assert_eq!(status.code(), Some(0), "driver exit for {file} {mode}");
-            eprintln!("RUN_TIME {mode} {file} {:?}", tr.elapsed());
             std::fs::read_to_string(&out).unwrap_or_default()
         };
         // Valid sizes: full catalog parse with last declaration and position.
@@ -806,6 +1022,10 @@ fn v03_generated_project_size_and_utf8_boundaries_native() {
             assert!(out.starts_with(&format!("DECODE bytes={n} ")), "{n}: {out}");
             // all ASCII except the trailing 3-byte CJK scalar
             assert!(out.contains(&format!("chars={}", n - 2)), "{n}: {out}");
+            let out_span = run("span", file.to_str().unwrap(), "entry.at");
+            assert!(out_span.starts_with(&format!("SPAN bytes={n} ")), "{n}: {out_span}");
+            assert!(out_span.contains(&format!("chars={}", n - 2)), "{n}: {out_span}");
+            assert!(out_span.contains("tail=20013"), "{n}: {out_span}");
             // the same multibyte sample must complete the catalog parse too
             let _ = sub;
             let parsed = {

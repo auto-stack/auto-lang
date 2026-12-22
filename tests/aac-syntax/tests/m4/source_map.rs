@@ -208,7 +208,7 @@ fn v01_catalog_and_semantic_admission_contract() {
     assert!(!SOURCE_CATALOG.contains("paged_read_range"));
     assert!(!SOURCE_CATALOG.contains("read_bytes("));
     assert!(SOURCE_CATALOG.contains("paged_utf8_valid(src)"));
-    assert!(SOURCE_CATALOG.contains("paged_read_file("));
+    assert!(SOURCE_CATALOG.contains("paged_read_file_capped("));
     assert!(SOURCE_CATALOG.contains("524288"));
     assert!(SOURCE_CATALOG.contains("67108864"));
     assert!(SOURCE_CATALOG.contains("MODULE_ERR RESOURCE "));
