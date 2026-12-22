@@ -5503,5 +5503,107 @@ fn editor_parser_v1_manifest_permissions_lifecycle_and_gc() {
     assert_eq!(remaining_blobs, 0, "all editor.parser/v1 asset blobs must be GC'd on uninstall");
 }
 
+#[test]
+fn editor_parser_v1_symbols_asset_tamper_and_gc() {
+    use crate::parser_point::{EditorParserManifest, EDITOR_PARSER_POINT, EDITOR_PARSER_SCHEMA};
+    use crate::pkg::{read_apepkg, write_apepkg};
+    use crate::store::{pack_apepkg, sign_apepkg, Command, PackageStore};
+    use crate::trust::KeyPairFile;
+    use crate::{sha256_hex, Error, ExtensionRegistry};
+
+    let tmp = tempfile::TempDir::new().unwrap();
+    let store_root = tmp.path().join("store");
+    let store = PackageStore::for_host(&store_root, "autoedit").unwrap();
+    let kp = KeyPairFile::generate("k1").unwrap();
+
+    let dir = tmp.path().join("pkg");
+    std::fs::create_dir_all(&dir).unwrap();
+    let apg = b"APG-V2-DUMMY";
+    let sym = b"SYM1-DUMMY-PAYLOAD";
+    std::fs::write(dir.join("grammar.apg"), apg).unwrap();
+    std::fs::write(dir.join("symbols.sym1"), sym).unwrap();
+
+    let manifest = EditorParserManifest {
+        schema: EDITOR_PARSER_SCHEMA.to_string(),
+        grammar_id: "tsmini@1".to_string(),
+        grammar_entry: "grammar.apg".to_string(),
+        grammar_sha256: sha256_hex(apg),
+        grammar_blake3: sha256_hex(apg),
+        container_version: 2,
+        scanner_abi: 3,
+        parser_abi: 4,
+        symbols_entry: Some("symbols.sym1".to_string()),
+        symbols_sha256: Some(sha256_hex(sym)),
+        symbols_blake3: Some(sha256_hex(sym)),
+    };
+    std::fs::write(
+        dir.join("parser_manifest.json"),
+        serde_json::to_vec_pretty(&manifest).unwrap(),
+    )
+    .unwrap();
+    let pac = "{\n\
+        schema: \"ape.plugin/v2\"\n\
+        id: \"acme.tsmini-sym\"\n\
+        version: \"0.1.0\"\n\
+        host: \"autoedit\"\n\
+        host_api: \"1.0.0\"\n\
+        permissions: []\n\
+        contributes: [\n\
+          {\n\
+            id: \"parser\"\n\
+            point: \"editor.parser/v1\"\n\
+            language: \"tsmini\"\n\
+            suffixes: [\".ts\"]\n\
+            payload: \"resource\"\n\
+            file: \"parser_manifest.json\"\n\
+          }\n\
+        ]\n\
+        }\n";
+    let pac_path = dir.join("plugin.atom");
+    std::fs::write(&pac_path, pac).unwrap();
+    let apkg = tmp.path().join("tsmini-sym.apepkg");
+    pack_apepkg(&pac_path, &dir, &apkg).unwrap();
+    sign_apepkg(&kp, "acme", &apkg).unwrap();
+
+    let (_, cat0) = store
+        .update_trust(|t| {
+            t.add_publisher_key("acme", "k1", kp.public_key_hex.clone())?;
+            Ok(())
+        })
+        .unwrap();
+
+    // Tampering 1 byte of symbols.sym1 must fail install with Error::Integrity.
+    let tampered = tmp.path().join("tsmini-sym-bad.apepkg");
+    let mut raw = read_apepkg(&apkg).unwrap();
+    raw.get_mut("symbols.sym1").unwrap()[0] ^= 0xff;
+    write_apepkg(&raw, &tampered).unwrap();
+    assert!(matches!(
+        store.apply(cat0.revision(), Command::Install(&tampered)),
+        Err(Error::Integrity)
+    ));
+
+    // Valid install passes autoedit registry verification and exposes both assets.
+    let cat1 = store.apply(cat0.revision(), Command::Install(&apkg)).unwrap();
+    let (pkg, contrib, _) = cat1
+        .select_contribution(EDITOR_PARSER_POINT, ".ts")
+        .unwrap()
+        .unwrap();
+    ExtensionRegistry::autoedit_default()
+        .verify_package("autoedit", &pkg)
+        .unwrap();
+    let bundle = store.read_editor_parser_bundle(&pkg, &contrib).unwrap();
+    assert_eq!(bundle.grammar_apg, apg);
+    assert_eq!(bundle.symbols.as_deref(), Some(&sym[..]));
+
+    // Uninstall GC reclaims both grammar.apg and symbols.sym1 blobs.
+    let _ = store.apply(cat1.revision(), Command::Uninstall("acme.tsmini-sym")).unwrap();
+    let remaining_blobs = std::fs::read_dir(&store_root)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".blob"))
+        .count();
+    assert_eq!(remaining_blobs, 0, "both grammar.apg and symbols.sym1 blobs must be GC'd");
+}
+
 
 
