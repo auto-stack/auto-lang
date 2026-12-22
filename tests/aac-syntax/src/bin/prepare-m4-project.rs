@@ -21,6 +21,7 @@ const SOURCE_CATALOG: &str = include_str!("../../../../aac/source/source_catalog
 const SOURCE_POSITION: &str = include_str!("../../../../aac/source/source_position.at");
 const PROJECT_DRIVER: &str = include_str!("../../m4_project_driver.at");
 
+
 fn generated_modules() -> Result<Vec<(String, String)>, String> {
     let files = fixture_profile_files("aac").map_err(|e| format!("aac fixture: {e}"))?;
     let (_bundle, closure) = assemble_profile_files("aac", &files).map_err(|e| format!("aac assemble: {e}"))?;
@@ -166,11 +167,247 @@ fn run_driver(exe: &Path, dir: &Path, mode: &str, file: &Path, name: &str, inv: 
     Ok((text, elapsed))
 }
 
+const FULL_DRIVER: &str = include_str!("../../m4_project_full_driver.at");
+const CORE_DEPS: &[(&str, &str)] = &[
+    ("atom_data.at", include_str!("../../../../aac/support/atom_data.at")),
+    ("core_index.at", include_str!("../../../../aac/support/core_index.at")),
+    ("digest.at", include_str!("../../../../aac/support/digest.at")),
+    ("binding.at", include_str!("../../../../aac/semantics/binding.at")),
+    ("choices.at", include_str!("../../../../aac/semantics/choices.at")),
+    ("float_literal.at", include_str!("../../../../aac/semantics/float_literal.at")),
+    ("foreign_contract.at", include_str!("../../../../aac/semantics/foreign_contract.at")),
+    ("foreign_json.at", include_str!("../../../../aac/semantics/foreign_json.at")),
+    ("initializers.at", include_str!("../../../../aac/semantics/initializers.at")),
+    ("nominal_layout.at", include_str!("../../../../aac/semantics/nominal_layout.at")),
+    ("numeric_literal.at", include_str!("../../../../aac/semantics/numeric_literal.at")),
+    ("patterns.at", include_str!("../../../../aac/semantics/patterns.at")),
+    ("specs.at", include_str!("../../../../aac/semantics/specs.at")),
+    ("typecheck.at", include_str!("../../../../aac/semantics/typecheck.at")),
+    ("types.at", include_str!("../../../../aac/semantics/types.at")),
+    ("core_atom_bound.at", include_str!("../../../../aac/hir/core_atom_bound.at")),
+    ("core_globals.at", include_str!("../../../../aac/hir/core_globals.at")),
+    ("core_hir.at", include_str!("../../../../aac/hir/core_hir.at")),
+    ("core_ops.at", include_str!("../../../../aac/hir/core_ops.at")),
+    ("core_records.at", include_str!("../../../../aac/hir/core_records.at")),
+    ("base_abc.at", include_str!("../../../../aac/mir/base_abc.at")),
+    ("base_ir.at", include_str!("../../../../aac/mir/base_ir.at")),
+    ("lower_base.at", include_str!("../../../../aac/mir/lower_base.at")),
+    ("verify_base.at", include_str!("../../../../aac/mir/verify_base.at")),
+];
+
+fn full_modules() -> Result<Vec<(String, String)>, String> {
+    let files = fixture_profile_files("aac").map_err(|e| format!("aac fixture: {e}"))?;
+    let (_bundle, mut mods) = assemble_profile_files("aac", &files).map_err(|e| format!("aac assemble: {e}"))?;
+    mods.push(("paged_file.at".into(), PAGED_FILE_SOURCE.to_string()));
+    mods.push(("source_catalog.at".into(), SOURCE_CATALOG.to_string()));
+    mods.push(("source_position.at".into(), SOURCE_POSITION.to_string()));
+    for (name, src) in CORE_DEPS {
+        mods.push(((*name).to_string(), (*src).to_string()));
+    }
+    mods.push(("platform_data.at".into(), ace_aac_syntax_conformance::platform_signatures_source()));
+    mods.push(("hir_schema_data.at".into(), ace_aac_syntax_conformance::hir_schema_source()));
+    mods.push(("main.at".into(), FULL_DRIVER.to_string()));
+    Ok(mods)
+}
+
+fn run_full(root: &Path) -> Result<(), String> {
+    let mods = full_modules()?;
+    let (raw_std, needs_in) = ace_source_query::modules::packages::assemble_auto_package_stdlib_inputs(&mods);
+    let mut by_id: std::collections::BTreeMap<String, ace_core::source::packages::PackageModuleInput> = std::collections::BTreeMap::new();
+    for inp in raw_std {
+        by_id.insert(inp.id.clone(), inp);
+    }
+    let collect = |src: &str, out: &mut Vec<String>| {
+        for line in src.lines() {
+            let trimmed = line.trim();
+            if let Some(rest) = trimmed.strip_prefix("use std.") {
+                if let Some(id) = rest.split('.').next() {
+                    let id = id.trim();
+                    if !id.is_empty() {
+                        out.push(id.to_string());
+                    }
+                }
+            }
+        }
+    };
+    let mut queue = Vec::new();
+    for (_, src) in &mods {
+        collect(src, &mut queue);
+    }
+    let mut keep = std::collections::BTreeSet::new();
+    while let Some(id) = queue.pop() {
+        if !keep.insert(id.clone()) {
+            continue;
+        }
+        if let Some(inp) = by_id.get(&id) {
+            collect(&inp.source, &mut queue);
+        }
+    }
+    let mut inputs: Vec<ace_core::source::packages::PackageModuleInput> = by_id
+        .into_values()
+        .filter(|inp| keep.contains(&inp.id))
+        .collect();
+    for (name, source) in &mods {
+        inputs.push(ace_core::source::packages::PackageModuleInput {
+            package: "app".into(),
+            version: "0.1.0".into(),
+            id: name.strip_suffix(".at").unwrap_or(name).to_string(),
+            source: source.clone(),
+            provider: None,
+        });
+    }
+    let mut caps = vec![
+        PACKAGES_CAPABILITY.to_string(),
+        RUNTIME_TEXT_CAPABILITY.to_string(),
+    ];
+    if needs_in {
+        caps.push(ace_core::source::packages::IN_CAPABILITY.to_string());
+    }
+    let ctx = ace_core::source::packages::PackageAssemblyContext::new(
+        ace_core::source::packages::AssemblyBackend::Av,
+        ace_core::source::packages::ProviderChoice::Auto,
+        ace_core::source::packages::TargetOs::Linux,
+    );
+    let product = ace_source_query::modules::packages::compile_package_product_auto_prepared_with_context(
+        &inputs, "app::main", &caps, BUDGET, Some(&ctx), |_| Ok(()),
+    )
+    .map_err(|ds| format!("full compile: {} {} {}", ds[0].module, ds[0].diagnostic.code, ds[0].diagnostic.message))?;
+    let init_names: Vec<String> = product
+        .bound
+        .module_init_order
+        .iter()
+        .filter_map(|k| product.bound.module_init_fns.get(k).cloned())
+        .collect();
+    let mut mir = ace_lowering::lower_checked_ac_auto_package_with_init(&product.compiled.checked, "d_main", 1, &init_names)
+        .map_err(|e| format!("full lower: {e:?}"))?;
+    if !mir.capabilities.iter().any(|c| c == RUNTIME_TEXT_CAPABILITY) {
+        mir.capabilities.push(RUNTIME_TEXT_CAPABILITY.to_string());
+    }
+    let units = ace_av::cache::split_units(&mir).map_err(|e| format!("full split: {e}"))?;
+    let mut codes = Vec::new();
+    for unit in units {
+        let verified = ace_av_core::verify_mir(&unit).map_err(|e| format!("full verify_mir: {e:?}"))?;
+        let abc = ace_av_core::encode_abc(verified.module()).map_err(|e| format!("full encode: {e:?}"))?;
+        let decoded = ace_av_core::decode_abc(&abc.to_flat()).map_err(|e| format!("full decode: {e:?}"))?;
+        let loaded = ace_av_core::verify_abc(decoded, &verified.module().owner).map_err(|e| format!("full verify_abc: {e:?}"))?;
+        codes.push(std::sync::Arc::new(
+            ace_av_core::function_code::FunctionCode::admit_unit(loaded, 1).map_err(|e| format!("full admit: {e:?}"))?,
+        ));
+    }
+    let snap = ace_av_core::program_snapshot::ProgramSnapshot::link(codes, "d_main", 1).map_err(|e| format!("full link: {e}"))?;
+    let exec = |dir: &str, inv: &str| -> Result<String, String> {
+        let limits = ace_av_core::ExecLimits {
+            max_steps: 4_000_000_000,
+            wall: std::time::Duration::from_secs(120),
+            max_slot_bytes: 512 * 1024 * 1024,
+            ..ace_av_core::ExecLimits::default()
+        };
+        let grants: Vec<String> = [
+            "platform.clock", "platform.mem", "platform.io.write", "platform.io.stdout",
+            "platform.io.stderr", "platform.io.stdin", "platform.file", "platform.file.path",
+            "platform.env", "platform.entropy", "platform.process", "platform.process.argv",
+        ].iter().map(|s| (*s).to_string()).collect();
+        let mut backend = ace_av_core::platform_io::LinuxPlatformIo::default();
+        backend.env_overrides.insert(b"AAC1428_DIR".to_vec(), Some(dir.as_bytes().to_vec()));
+        backend.env_overrides.insert(b"AAC1428_INVENTORY".to_vec(), Some(inv.as_bytes().to_vec()));
+        let (out, _trace, _) = ace_av_core::av::execute_program_platform(
+            &snap, &limits, &ace_av_core::CancelFlag::default(), &grants, None, &mut backend,
+        ).map_err(|e| format!("full platform: {}: {}", e.code, e.message))?;
+        match out {
+            ace_av_core::contract::ExecOutcome::Success { value: ace_av_core::contract::Value::Str(h), .. } => {
+                String::from_utf8(h.bytes().to_vec()).map_err(|e| e.to_string())
+            }
+            other => Err(format!("full outcome: {other:?}")),
+        }
+    };
+    let exec_i32 = |bytes: &[u8]| -> i32 {
+        let decoded = ace_av_core::decode_abc(bytes).expect("decode abc");
+        let owner = ace_av_core::mir::OwnerScope { schema: "auto.mir.av-data/1".into(), module: decoded.module.owner.module.clone() };
+        let loaded = ace_av_core::verify_abc(decoded, &owner).expect("verify abc");
+        let (out, _) = ace_av_core::av::execute_entry(&loaded, &ace_av_core::ExecLimits::default(), &ace_av_core::CancelFlag::default(), &[]);
+        match out {
+            ace_av_core::contract::ExecOutcome::Success { value: ace_av_core::contract::Value::I32(v), .. } => v,
+            other => panic!("unexpected abc outcome: {other:?}"),
+        }
+    };
+    let mut rows = Vec::new();
+    let samples = root.join("samples");
+    std::fs::create_dir_all(&samples).map_err(|e| e.to_string())?;
+    for (tag, util) in [
+        ("cold", "pub fn hello() int { return 1 }\n"),
+        ("nine", "pub fn hello() int { return 9 }\n"),
+        ("bad", "pub fn hello() int { return nosuch }\n"),
+        ("repaired", "pub fn hello() int { return 1 }\n"),
+    ] {
+        let sub = samples.join(format!("v01-{tag}"));
+        std::fs::create_dir_all(&sub).map_err(|e| e.to_string())?;
+        std::fs::write(sub.join("main.at"), "use ws.util.hello\nfn main() int { return hello() }\n").map_err(|e| e.to_string())?;
+        std::fs::write(sub.join("util.at"), util).map_err(|e| e.to_string())?;
+        let started = Instant::now();
+        let report = exec(sub.to_str().unwrap(), "main.at\nutil.at")?;
+        let elapsed = started.elapsed().as_secs_f64();
+        let abc = report
+            .lines()
+            .find_map(|l| l.strip_prefix("ABC "))
+            .and_then(|rest| rest.split_whitespace().nth(1))
+            .map(|hex| {
+                (0..hex.len())
+                    .step_by(2)
+                    .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).expect("hex"))
+                    .collect::<Vec<u8>>()
+            })
+            .unwrap_or_default();
+        let exec_val = if abc.is_empty() { None } else { Some(exec_i32(&abc)) };
+        rows.push(format!(
+            r#"{{"kind":"v01_full_{tag}","s":{elapsed:.4},"abc_bytes":{abc_len},"exec":{exec_v},"report":{report:?}}}"#,
+            tag = tag,
+            elapsed = elapsed,
+            abc_len = abc.len(),
+            exec_v = exec_val.map(|v| v.to_string()).unwrap_or_else(|| "null".into()),
+            report = report,
+        ));
+        let cold_ok = if tag == "cold" {
+            exec_val == Some(1)
+        } else {
+            true
+        };
+        if !cold_ok {
+            return Err(format!("v01 cold exec failed: {report}"));
+        }
+        if tag == "nine" && exec_val != Some(9) {
+            return Err(format!("v01 nine exec failed: {report}"));
+        }
+        if tag == "bad" && !(report.contains("ERROR bind.unresolved 1 util.at 28..34") && abc.is_empty()) {
+            return Err(format!("v01 bad not rejected correctly: {report}"));
+        }
+        if tag == "repaired" && exec_val != Some(1) {
+            return Err(format!("v01 repair exec failed: {report}"));
+        }
+    }
+    let summary = format!(
+        "{{\"schema\":\"plan-1428-full/1\",\"rows\":[{}]}}",
+        rows.join(",")
+    );
+    std::fs::write(root.join("summary.json"), &summary).map_err(|e| e.to_string())?;
+    println!("{summary}");
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
     let root = PathBuf::from(args.next().ok_or("pass a new absolute output dir")?);
-    if !root.is_absolute() || args.next().is_some() {
+    let mode = args.next().and_then(|s| s.into_string().ok());
+    if !root.is_absolute() {
         return Err("expected one absolute output directory".into());
+    }
+    if mode.as_deref() == Some("full") {
+        std::fs::create_dir_all(&root)?;
+        run_full(&root).map_err(|e| e.to_string())?;
+        println!("FULL_OK");
+        return Ok(());
+    }
+    if mode.is_some() {
+        return Err("expected one absolute output directory and optional `full`".into());
     }
     std::fs::create_dir_all(&root)?;
     let t_build = Instant::now();
@@ -180,6 +417,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut rows = Vec::new();
     let samples_dir = root.join("samples");
     std::fs::create_dir_all(&samples_dir)?;
+
     for (size, kind) in [(59999usize, "valid"), (60000, "valid"), (60001, "valid"), (204800, "valid"), (524288, "valid")] {
         let sub = samples_dir.join(format!("s{size}"));
         std::fs::create_dir_all(&sub)?;
