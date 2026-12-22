@@ -1,16 +1,16 @@
 ---
 plan_id: PLAN-1428
-status: executing
+status: reviewed
 feature_name: "M4 · 生成版的源码目录、格式串与跨模块编译"
 author: [Codex]
 created_at: 2026-12-22
-updated_at: 2026-12-22
+updated_at: 2026-12-23
 plan_revision: 2
 supersedes_spec_components: [docs/specs/auto-ac/aac-source-frontend.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 5
+current_step: 6
 total_steps: 7
 ---
 
@@ -86,7 +86,7 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 - [x] T-02b · work · **修复 Phase（首批 1423/1424 复审 P0/P1 缺陷收口，前置 T-03）**。接 T-02，逐项修复：① `aac/semantics/semantic_tree.at:82` 与 `aac/source/source_catalog.at:116` 分块 UTF-8 解码 `chunk_end > end` 改为 `>=` 并补 32,768/65,536 B 贴 EOF 切片回归；② 解除 `aac/syntax/syntax_fstr.at:88,291,307` 扁平 `65536` 硬上限并核实 `aac/support/paged.at:253` `b0 < 0`、`source_position.at` 入口守卫、`source_catalog.at` 流式读取上限及 `syntax_smoke.at:370` 残留 `60000` 检查；③ 修正 `tests/aac-syntax/aace_generated_frontend.at::frontend_parse_core` 先 `assert_lossless` 后 `project_format_text` 的调用顺序（闭环 Parser-021 T-04 发现的 `STRICT=-8`）并对齐 `semantic_frontend.at` 的 `mode`/非空缓冲 `-9`/错误码契约；④ 迁移 `aac/source/source_catalog.at`、`aac/semantics/desugar_{gen,source,sched}.at`、`aac/host/cte-entry/factory.at` 去除对旧手写 `syntax_*`/`source_ast` 的直连导入；⑤ 修复 `tests/aac-syntax/tests/m4/frontend.rs:1291-1340` 伪装 `entrypoint` 与丢弃 `DIAGS\n` 后硬编码 `ParseOk`/`lossless: true` 的测试捷径，补真实跨 256/32,768 B 源码解析测试，并修正 `tests/aac-syntax/src/native.rs:264` 硬编码 `windows-x64` 指纹。V-01、V-02、V-03，AC-01、AC-02。
 - [x] T-03 · work · 接 T-02b 与 Parser-021 T-04b，接实际捕获与位置回映，验证错误修复和含 `f"..."` 的跨页/大文件全解析。V-02、V-03，AC-02。
 - [x] T-04 · work · 接 T-03，在 1426 基面复验编辑与重开，执行 §6 完整组和原生验证，回交两仓实测差异。V-01～03，AC-01、AC-02。
-- [ ] T-05 · review · 接 T-04，独立在同树复核 §6 的真实路径与失败出口，记录结论。AC-03。
+- [x] T-05 · review · 接 T-04，独立在同树复核 §6 的真实路径与失败出口，记录结论。AC-03。
 - [ ] T-06 · merge · 接 T-05 通过，复验并合回 `aace-dev`，沉淀 SD-01、报告、路线和归档，核清理结果。AC-04。
 
 ## 9. 复审记录
@@ -137,6 +137,8 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 - Non-blocking notes: `frontend.rs::v03_real_cross_page_source_parse_generated_and_handwritten` name/comment overstates host 32,768 B coverage (only 256 internal page; host boundary covered natively in `prepare-m4-project`); generated adapter profile stubs/`mode` contract divergence documented in SD-01; unused imports in `source_catalog.at`/`syntax_smoke.at`; V-02 HIR check could pin `ws.util.__fstr`; `position_report` new guard lacks explicit bad-length regression.
 - Re-verified in review run: `m4::generated_profiles` 14/14 PASS (37.7s), `m4::generated_project` 8+2 ignored PASS (56.3s), re-lock byte/SHA match 0 mismatches, T-02b items present in code, `rustfmt --check` clean except pre-existing `native.rs` lines.
 2026-12-23 · stage: work · PLAN-1428 r2 (review repair) · fix commit `94a3e0c2c`: F-01 `big_program` now filler-first + `fn main` at EOF with byte-exact declaration/name ranges asserted (`59999..524288 B` e.g. 524288 → `decl=2 0 entry.at 524261..524287`); driver derives the trailing name row from the AST (no hardcoded `3..7`); tightened V-02 HIR check to pin declaration `ws.util.__fstr` and `callee: "d40"`; corrected `frontend.rs` cross-page test name/comments to note native host-boundary coverage; removed unused imports in `source_catalog.at` and `syntax_smoke.at`. Rebuilt native driver `r52-native` (build `22.98s`, blake3 `f64c3eff…`) all 13 samples PASS; replay `r52-native` + `r21-semantic` 2/2 PASS; full lane `r53-full` all 7 rows PASS (cold/nine/bad/repair ABC 224 exec 1/9/null/1; `v02_full_fstr_hir` 20.06s; bad 5.60s; rep 16.13s); `generated_project` 10 例（8+2 ignored）PASS. Pending Round 2 independent re-review.
+
+2026-12-23 · stage: review · PLAN-1428 r2 (Round 2) · outcome: **pass** · reviewed_commit: `94a3e0c2c69ad28ca750211277cf0395540fbe40` · independent read-only reviewer (same reviewer, separate context) · [formal review](../../reviews/plan-1428.md). F-01 closed: `big_program` now places filler first and the sole `fn main` declaration at EOF; assertions require `decl=2 0 entry.at <N-27>..<N-1>` and name ident `<N-24>..<N-20>` (independently checked `r52-native/samples` bytes: decl_start 59972/59973/59974/204773/524261 to EOF); driver derives trailing name row from AST. Non-blocking follow-ups confirmed (V-02 HIR pins `name: "ws.util.__fstr"` + `callee: "d40"`; `frontend.rs` comments corrected; unused imports removed). Reviewed scope: AC-01 pass with limits, AC-02 pass, AC-03 pass; residual limits: native/full lanes not re-run by reviewer beyond `r52-native` replay, 10-group union inspected from recorded receipts (merge re-ran at `94a3e0c2c`: `r55-union10` 10/10 groups 513 executed, gate true, state `5b55dc85…`, driver `126.406s`; `r54-gen1` re-prep rc=0), pre-existing stale `auto-parser@2f7175c` comments in `domain_rows.rs`/`incremental.rs` out of fix scope.
 
 ## 10. 待澄清事项
 
