@@ -1062,6 +1062,8 @@ fn v03_generated_project_native_prepared_driver() {
     // (flat 65,536 cap until Parser-021 T-04b is re-locked).
     let small = run("fstr", &native_dir.join("samples/fstr190"), &["FSTR rc="]);
     assert!(small.contains("caps=2 diags=0"), "fstr190: {small}");
+    let cross = run("fstr", &native_dir.join("samples/fstr33000"), &["FSTR rc="]);
+    assert!(cross.contains("caps=2 diags=0"), "fstr33000: {cross}");
     let capped = include_str!("../../fixtures/aace-frontend/aac/aace_frontend_rt.at")
         .contains("bytes <= 65536 - paged_len(out)");
     let big = run("fstr", &native_dir.join("samples/fstr66000"), &["FSTR rc="]);

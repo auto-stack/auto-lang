@@ -779,7 +779,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if !ok {
                 return Err(format!(
                     "fstr_over_64k must parse with real captures after re-lock: {out}"
-                ));
+                )
+                .into());
             }
         }
     }
@@ -794,6 +795,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "{{\"kind\":\"fstr_small\",\"bytes\":{},\"s\":{t:.4},\"out\":{out:?}}}",
             s.len()
         ));
+    }
+    // Cross-32,768 B page interpolation: >32768 B source (below the pinned
+    // 65,536 flat cap) with a real f-string; the generated path must still
+    // produce two real captures with no diagnostics.
+    {
+        let sub = samples_dir.join("fstr33000");
+        std::fs::create_dir_all(&sub)?;
+        let file = sub.join("entry.at");
+        let mut s = String::from("fn main() int {\n    let name = \"hi\"\n    let s = f\"中文😀${name}尾\"\n    return 1\n}\n// ");
+        s.push_str(&"z".repeat(33000));
+        s.push('\n');
+        assert!(s.len() > 32768 && s.len() < 65536);
+        std::fs::write(&file, &s)?;
+        let (out, t) = run_driver(&exe, &root, "fstr", &file, "entry.at", "entry.at")?;
+        let ok = out.contains("FSTR rc=") && out.contains("caps=2 diags=0");
+        rows.push(format!(
+            "{{\"kind\":\"fstr_cross_page\",\"bytes\":{},\"ok\":{ok},\"s\":{t:.4},\"out\":{out:?}}}",
+            s.len()
+        ));
+        if !ok {
+            return Err(format!("fstr_cross_page failed: {out}").into());
+        }
     }
 
     let exe_bytes = std::fs::read(&exe)?;
