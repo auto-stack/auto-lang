@@ -418,6 +418,30 @@ fn auto_lit(s: &str) -> String {
     out
 }
 
+/// Execute the emitted base-MIR/ABC closure (`AAC1055_ABC`) on the AV engine
+/// and read its I32 result.
+fn run_abc_i32(abc: &[u8]) -> i32 {
+    let decoded = ace_av_core::decode_abc(abc).expect("decode emitted abc");
+    let owner = ace_av_core::mir::OwnerScope {
+        schema: "auto.mir.av-data/1".into(),
+        module: decoded.module.owner.module.clone(),
+    };
+    let loaded = ace_av_core::verify_abc(decoded, &owner).expect("verify emitted abc");
+    let (out, _) = ace_av_core::av::execute_entry(
+        &loaded,
+        &ace_av_core::ExecLimits::default(),
+        &ace_av_core::CancelFlag::default(),
+        &[],
+    );
+    match out {
+        ExecOutcome::Success {
+            value: Value::I32(v),
+            ..
+        } => v,
+        other => panic!("unexpected emitted ABC outcome: {other:?}"),
+    }
+}
+
 const MAIN_USE_HELLO: &str = "use ws.util.hello\nfn main() int { return hello() }\n";
 
 /// Bind-only project driver: runs embedded two-file scenarios (directory path
@@ -997,5 +1021,64 @@ fn v01_generated_two_file_edit_reopen_matches_cold_rebuild() {
         let out = av.run_env("v01-edit", &[("AAC1428_SCENARIOS", &sc3)]);
         let cold2 = section(&out, "cold2").to_string();
         assert_eq!(edited, cold2, "edit+reopen must equal cold build");
+    });
+}
+
+#[test]
+#[ignore = "native ARM64 control: requires AAC1047_NATIVE_DIR from prepare-native semantic"]
+fn v01_handwritten_control_native_parity_two_file() {
+    run_on_big_stack(|| {
+        // The handwritten control runs the same two-file project through the
+        // prepared semantic driver (aac1047, handwritten semantic_modules +
+        // catalog/semantic_tree/binding/core_hir) that 1424/1426 use.
+        // Generated-lane parity on the same scenarios is checked by
+        // `prepare-m4-project full` (r18-full/r20-full).
+        let native_dir = std::env::var_os("AAC1047_NATIVE_DIR")
+            .map(std::path::PathBuf::from)
+            .expect("set AAC1047_NATIVE_DIR to the prepared semantic driver directory");
+        let exe = native_dir.join("aac1047-driver.exe");
+        assert!(
+            exe.is_file(),
+            "missing prepared semantic driver {}",
+            exe.display()
+        );
+        let dir = scratch("m4-1428-hw-v01");
+        std::fs::write(dir.join("main.at"), MAIN_USE_HELLO).unwrap();
+        std::fs::write(dir.join("util.at"), "pub fn hello() int { return 1 }\n").unwrap();
+        let out_path = dir.join("out.txt");
+        let abc_path = dir.join("out.abc");
+        let run = |util: &str| -> (String, Vec<u8>) {
+            std::fs::write(dir.join("util.at"), util).unwrap();
+            let _ = std::fs::remove_file(&abc_path);
+            let status = std::process::Command::new(&exe)
+                .env("AAC1047_HIR", "mir")
+                .env("AAC1047_PROJECT", &dir)
+                .env("AAC1047_PACKAGE", "ws")
+                .env("AAC1047_INVENTORY", "main\nutil")
+                .env("AAC1047_OUTPUT", &out_path)
+                .env("AAC1047_STEPS", "8000000")
+                .env("AAC1055_ABC", &abc_path)
+                .status()
+                .expect("run semantic driver");
+            assert_eq!(status.code(), Some(0));
+            let report = std::fs::read_to_string(&out_path).unwrap_or_default();
+            let abc = std::fs::read(&abc_path).unwrap_or_default();
+            (report, abc)
+        };
+        let (r1, abc1) = run("pub fn hello() int { return 1 }\n");
+        assert!(r1.starts_with("MIR aac.base-mir/1 "), "{r1}");
+        assert_eq!(run_abc_i32(&abc1), 1);
+        let (r9, abc9) = run("pub fn hello() int { return 9 }\n");
+        assert!(r9.starts_with("MIR aac.base-mir/1 "), "{r9}");
+        assert_eq!(run_abc_i32(&abc9), 9);
+        let (rbad, abcbad) = run("pub fn hello() int { return nosuch }\n");
+        assert!(rbad.contains("ERROR bind.unresolved 1 "), "{rbad}");
+        assert!(
+            abcbad.is_empty(),
+            "failed handwritten project must not emit ABC"
+        );
+        let (rrep, abcrep) = run("pub fn hello() int { return 1 }\n");
+        assert_eq!(rrep, r1);
+        assert_eq!(abcrep, abc1);
     });
 }
