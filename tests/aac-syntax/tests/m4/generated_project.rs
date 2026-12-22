@@ -845,6 +845,49 @@ fn v01_generated_two_file_missing_import_and_cycle() {
 }
 
 #[test]
+fn v01_generated_two_file_same_name_resolves_by_module() {
+    run_on_big_stack(|| {
+        // Cross-file same name (`f`) disambiguated by the module path in the
+        // import: binding points at the imported module's declaration only.
+        let base = scratch("m4-1428-v01-same");
+        let write = |name: &str, main_use: &str| -> std::path::PathBuf {
+            let d = base.join(name);
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(
+                d.join("main.at"),
+                format!("use ws.{main_use}.f\nfn main() int {{ return f() }}\n"),
+            )
+            .unwrap();
+            std::fs::write(d.join("a.at"), "pub fn f() int { return 1 }\n").unwrap();
+            std::fs::write(d.join("b.at"), "pub fn f() int { return 2 }\n").unwrap();
+            d
+        };
+        let d_a = write("to-a", "a");
+        let d_b = write("to-b", "b");
+        let scenarios = format!(
+            "a|{}|main.at,a.at,b.at;b|{}|main.at,a.at,b.at",
+            d_a.to_str().unwrap(),
+            d_b.to_str().unwrap()
+        );
+        let mut mods = generated_project_closure();
+        mods.push(("main.at".into(), bind_project_driver()));
+        let av = prepare_av("v01-same", &mods);
+        let out = av.run_env("v01-same", &[("AAC1428_SCENARIOS", &scenarios)]);
+        let a = section(&out, "a");
+        assert!(a.starts_with("PROJECT files=3 "), "{a}");
+        // Module `a` is source id 1 (main=0, a=1, b=2).
+        assert!(a.contains("target_loc=1 a.at 7.."), "{a}");
+        let b = section(&out, "b");
+        assert!(b.starts_with("PROJECT files=3 "), "{b}");
+        assert!(b.contains("target_loc=2 b.at 7.."), "{b}");
+        // Only the imported module's declaration binds; the other module's
+        // same-name declaration is still catalogued but never the target.
+        assert!(!a.contains("target_loc=2 "), "{a}");
+        assert!(!b.contains("target_loc=1 "), "{b}");
+    });
+}
+
+#[test]
 fn v02_generated_fstring_captures_flags_crlf() {
     run_on_big_stack(|| {
         let ok_src = "// 中文 😀\r\nfn __fstr(a Str) Str { return a }\r\nfn main() int {\r\n    let name = \"hi\"\r\n    let explicit = __fstr(\"手写\")\r\n    let s = f\"中文😀${name}尾\"\r\n    return 1\r\n}\r\n";
