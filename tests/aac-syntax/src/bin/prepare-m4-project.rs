@@ -158,10 +158,33 @@ fn run_driver(
     name: &str,
     inv: &str,
 ) -> Result<(String, f64), String> {
+    let (out, elapsed, _peak_kb) = run_driver_measured(exe, dir, mode, file, name, inv)?;
+    Ok((out, elapsed))
+}
+
+/// Run the prepared native driver, capturing wall seconds and (when
+/// `/usr/bin/time` is available) the child's peak RSS in KiB.
+fn run_driver_measured(
+    exe: &Path,
+    dir: &Path,
+    mode: &str,
+    file: &Path,
+    name: &str,
+    inv: &str,
+) -> Result<(String, f64, Option<u64>), String> {
     let out = dir.join(format!("out-{mode}-{name}.txt"));
+    let rss_path = dir.join(format!("rss-{mode}-{name}.txt"));
     let proj_dir = file.parent().unwrap_or(dir);
     let started = Instant::now();
-    let status = Command::new(exe)
+    let time_bin = Path::new("/usr/bin/time");
+    let mut cmd = if time_bin.is_file() {
+        let mut c = Command::new(time_bin);
+        c.args(["-f", "%M", "-o"]).arg(&rss_path).arg(exe);
+        c
+    } else {
+        Command::new(exe)
+    };
+    let status = cmd
         .env("A2X_RT_BUDGET", "536870912")
         .env("AAC1428_MODE", mode)
         .env("AAC1428_FILE", file)
@@ -172,11 +195,14 @@ fn run_driver(
         .status()
         .map_err(|e| e.to_string())?;
     let elapsed = started.elapsed().as_secs_f64();
+    let peak_kb = std::fs::read_to_string(&rss_path)
+        .ok()
+        .and_then(|t| t.trim().parse::<u64>().ok());
     if status.code() != Some(0) {
         return Err(format!("driver exit {status:?} for {mode} {name}"));
     }
     let text = std::fs::read_to_string(&out).map_err(|e| e.to_string())?;
-    Ok((text, elapsed))
+    Ok((text, elapsed, peak_kb))
 }
 
 const FULL_DRIVER: &str = include_str!("../../m4_project_full_driver.at");
@@ -675,13 +701,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let file = sub.join("entry.at");
         let src = big_program(size, false);
         std::fs::write(&file, &src)?;
-        let (parsed, t_parse) = run_driver(&exe, &root, "parse", &file, "entry.at", "entry.at")?;
+        let (parsed, t_parse, peak_kb) =
+            run_driver_measured(&exe, &root, "parse", &file, "entry.at", "entry.at")?;
         let (pos, t_pos) = run_driver(&exe, &root, "position", &file, "entry.at", "entry.at")?;
         let ok = parsed.starts_with("PARSE rows=")
             && parsed.contains(&format!("bytes={size}"))
             && parsed.contains(" 0 entry.at 3..7");
         rows.push(format!(
-            "{{\"kind\":\"{kind}\",\"bytes\":{size},\"parse_ok\":{ok},\"parse_s\":{t_parse:.4},\"position_s\":{t_pos:.4},\"parse\":{parsed:?},\"position\":{pos:?}}}"
+            "{{\"kind\":\"{kind}\",\"bytes\":{size},\"parse_ok\":{ok},\"parse_s\":{t_parse:.4},\"peer_rss_kb\":{},\"position_s\":{t_pos:.4},\"parse\":{parsed:?},\"position\":{pos:?}}}",
+            peak_kb.map(|v| v.to_string()).unwrap_or_else(|| "null".into()),
         ));
         if !ok {
             return Err(format!("parse failed for {size}: {parsed}").into());
