@@ -737,10 +737,13 @@ fn main() Str {{\n\
             format!("{shim}\npub fn rule_count(pg List<int>) int {{ return n_rules(pg) }}\n"),
         ));
         files.push(("source_ast.at".into(), SOURCE_AST_SHIM.into()));
-        let out = exec_auto_av("v01_multiline_msg_variants", &files)
-            .expect("AV multiline msg variants");
+        let out =
+            exec_auto_av("v01_multiline_msg_variants", &files).expect("AV multiline msg variants");
         assert!(out.contains("DOMAIN-MSG 2 19 Add 1 int "), "{out}");
-        assert!(out.contains("DOMAIN-MSG 2 28 Sub 1 int "), "second newline-separated msg variant must be read:\n{out}");
+        assert!(
+            out.contains("DOMAIN-MSG 2 28 Sub 1 int "),
+            "second newline-separated msg variant must be read:\n{out}"
+        );
         assert!(
             out.contains("DOMAIN-DIAG source.age.msg-duplicate "),
             "duplicate across newline-separated variant blocks must be reported:\n{out}"
@@ -1507,12 +1510,22 @@ fn main() Str {{\n\
         fn-item { kw-fn() {} ident(field: "name") lbrace() {} rbrace() {} }
     }
 }"#;
-        let custom_prog = ace_syntax_grammar::compile(custom_grammar).expect("compile custom-ui grammar");
+        let custom_prog =
+            ace_syntax_grammar::compile(custom_grammar).expect("compile custom-ui grammar");
         let src = "box Card {}\nlbl Panel {}\nfn keep_me {}\n";
         let (shim, loader, summary) = build_exact_pg_shim(&custom_prog, src);
-        assert!(summary.iter().any(|(k, ..)| k == "ui-box"), "real ui-box row expected in AST");
-        assert!(summary.iter().any(|(k, ..)| k == "widget_box"), "real widget_box row expected in AST");
-        assert!(summary.iter().any(|(k, ..)| k == "fn-item"), "real fn-item row expected in AST");
+        assert!(
+            summary.iter().any(|(k, ..)| k == "ui-box"),
+            "real ui-box row expected in AST"
+        );
+        assert!(
+            summary.iter().any(|(k, ..)| k == "widget_box"),
+            "real widget_box row expected in AST"
+        );
+        assert!(
+            summary.iter().any(|(k, ..)| k == "fn-item"),
+            "real fn-item row expected in AST"
+        );
         let _ = grammar;
 
         let main_src = format!(
@@ -1599,12 +1612,30 @@ fn main() Str {{\n\
         let (v1, rest) = after_v1.split_once("V2\n").expect("V2 marker");
         let (v2, rest2) = rest.split_once("V1B\n").expect("V1B marker");
         let (v1b, tail) = rest2.split_once("EMPTY=[").expect("EMPTY marker");
-        assert!(v1.contains("ui-box ui-panel ui-map"), "V1 must classify real ui-box row:\n{out}");
-        assert!(v1.contains("widget_box panel-v1 custom-map"), "V1 must classify real widget_box row:\n{out}");
-        assert!(!v1.contains("fn-item"), "ordinary fn-item must not be classified:\n{out}");
-        assert_ne!(v1, v2, "A != B required (real widget_box row role must differ):\n{out}");
-        assert!(v2.contains("widget_box panel-v2 custom-map"), "V2 must read the toggled widget_box role:\n{out}");
-        assert!(v2.contains("ui-box ui-panel ui-map"), "unchanged ui-box role must stay:\n{out}");
+        assert!(
+            v1.contains("ui-box ui-panel ui-map"),
+            "V1 must classify real ui-box row:\n{out}"
+        );
+        assert!(
+            v1.contains("widget_box panel-v1 custom-map"),
+            "V1 must classify real widget_box row:\n{out}"
+        );
+        assert!(
+            !v1.contains("fn-item"),
+            "ordinary fn-item must not be classified:\n{out}"
+        );
+        assert_ne!(
+            v1, v2,
+            "A != B required (real widget_box row role must differ):\n{out}"
+        );
+        assert!(
+            v2.contains("widget_box panel-v2 custom-map"),
+            "V2 must read the toggled widget_box role:\n{out}"
+        );
+        assert!(
+            v2.contains("ui-box ui-panel ui-map"),
+            "unchanged ui-box role must stay:\n{out}"
+        );
         assert_eq!(v1, v1b, "A == A_back required:\n{out}");
         assert!(tail.contains("WS=-2:domain.role.invalid-id"), "{out}");
         assert!(

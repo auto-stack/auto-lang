@@ -934,7 +934,7 @@ pub fn assemble_profile_files(
     }
     out.push((
         "profile_identity.at".to_string(),
-        custom_identity_source(&bundle),
+        profile_identity_source(&bundle),
     ));
     out.push((
         "semantic_frontend.at".to_string(),
@@ -1062,7 +1062,10 @@ pub fn validate_custom_bundle(
     let mut validated = Vec::with_capacity(5);
     let mut overlays: Option<String> = None;
     for name in AACE_FRONTEND_FILES {
-        let (_, src) = files.iter().find(|(n, _)| n == name).expect("checked above");
+        let (_, src) = files
+            .iter()
+            .find(|(n, _)| n == name)
+            .expect("checked above");
         let b = parse_banner(src).map_err(|e| format!("bundle `{label}` module `{name}`: {e}"))?;
         if b.file_name != name {
             return Err(format!(
@@ -1135,9 +1138,7 @@ pub fn validate_custom_bundle(
     }
     let n_roles = extract_kinds_int(kinds, "n_domain_roles")?;
     if n_roles == 0 {
-        return Err(format!(
-            "bundle `{label}` kinds declares no domain roles"
-        ));
+        return Err(format!("bundle `{label}` kinds declares no domain roles"));
     }
     let _ = extract_kinds_int(kinds, "n_rules")?;
     let _ = extract_kinds_int(kinds, "n_tokens")?;

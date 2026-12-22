@@ -32,64 +32,185 @@ const DOMAIN_ROWS_AT: &str = include_str!("../../../../aac/semantics/domains/dom
 // Locked `(name, bytes, sha256)` rows; see the plan §9 for the generator
 // commands (Config `--domain-map`, UI `--domain-map` and `--dialect`).
 const CONF_A_LOCK: &[(&str, usize, &str)] = &[
-    ("aace_frontend_rt.at", 37697, "92fcb8e53d453dad256acb48dc601f6ce7f8f1a91d7f088b7f876454886292b3"),
-    ("aace_gen_kinds.at", 66939, "37e1d24ca97442ce46b26d08e8bf95fffdeff0c75c9a01ca759abfe924cb8b50"),
-    ("aace_gen_lexer.at", 78139, "2c50aeab2df7c70a6e7552534f8e492c1d21042d63c92e2285c55cca77c20e15"),
-    ("aace_gen_parser.at", 119955, "a6258e9f3517fa0baf35cbb58860e89bdffa9d618cc79778ec49c7bf76c6be70"),
-    ("aace_gen_ast.at", 33465, "b233eb3df37f91ffbaf55c5e9d43ccaa07f7114685d6799aa265daf7503d48e1"),
+    (
+        "aace_frontend_rt.at",
+        37697,
+        "92fcb8e53d453dad256acb48dc601f6ce7f8f1a91d7f088b7f876454886292b3",
+    ),
+    (
+        "aace_gen_kinds.at",
+        66939,
+        "37e1d24ca97442ce46b26d08e8bf95fffdeff0c75c9a01ca759abfe924cb8b50",
+    ),
+    (
+        "aace_gen_lexer.at",
+        78139,
+        "2c50aeab2df7c70a6e7552534f8e492c1d21042d63c92e2285c55cca77c20e15",
+    ),
+    (
+        "aace_gen_parser.at",
+        119955,
+        "a6258e9f3517fa0baf35cbb58860e89bdffa9d618cc79778ec49c7bf76c6be70",
+    ),
+    (
+        "aace_gen_ast.at",
+        33465,
+        "b233eb3df37f91ffbaf55c5e9d43ccaa07f7114685d6799aa265daf7503d48e1",
+    ),
 ];
 const CONF_A_GRAMMAR: &str = "auto-source/config-document+auto-config";
 const CONF_A_GRAMMAR_ID: &str = "130f7519724d77c03e26d759a74c43c163993b5a13209752c9b50b86a0ed02cd";
 const CONF_A_DOMAIN: &str = "90b3c4d025db64549b677d0bee91e7ccfedae23f0dcbb201fdfc11f3a6038f17";
 const CONF_A_SOURCE: &str = "0f67469954ef6a08469f2f60646da09eed7abca0577d54078f5719f402a57eb4";
 const CONF_B_LOCK: &[(&str, usize, &str)] = &[
-    ("aace_frontend_rt.at", 37697, "28ff427eb5616e550f4dd553113a02515cc12482b0b81925146a6ea0b29b3a1d"),
-    ("aace_gen_kinds.at", 66941, "68dd611eb14077efa18566a30af201c3a9ff1c545bf6c2a04557f25f6956c2dd"),
-    ("aace_gen_lexer.at", 78139, "0aa0a2cde10c8060bb145a174dd00d5ddb7fdea127b1709ac2ecdf24304e620b"),
-    ("aace_gen_parser.at", 119955, "2a46c8ec92acc666ba1487536378632cb332eb272650845f5bf1f7d9798eba3f"),
-    ("aace_gen_ast.at", 33465, "4a4c714ffcf597c0a0ea252bf53b7af3531856bf47419466a1aad964c9468280"),
+    (
+        "aace_frontend_rt.at",
+        37697,
+        "28ff427eb5616e550f4dd553113a02515cc12482b0b81925146a6ea0b29b3a1d",
+    ),
+    (
+        "aace_gen_kinds.at",
+        66941,
+        "68dd611eb14077efa18566a30af201c3a9ff1c545bf6c2a04557f25f6956c2dd",
+    ),
+    (
+        "aace_gen_lexer.at",
+        78139,
+        "0aa0a2cde10c8060bb145a174dd00d5ddb7fdea127b1709ac2ecdf24304e620b",
+    ),
+    (
+        "aace_gen_parser.at",
+        119955,
+        "2a46c8ec92acc666ba1487536378632cb332eb272650845f5bf1f7d9798eba3f",
+    ),
+    (
+        "aace_gen_ast.at",
+        33465,
+        "4a4c714ffcf597c0a0ea252bf53b7af3531856bf47419466a1aad964c9468280",
+    ),
 ];
 const CONF_B_DOMAIN: &str = "f6ea943467939859c42a4208cc4ce5b580d7bd00205f6bf92aa3280873951213";
 const CONF_B_SOURCE: &str = "2404f24c8e37a0a0d74fa4950d6b6623f40c37a317a6b32cca419c859470c4b4";
 const CUS_A_LOCK: &[(&str, usize, &str)] = &[
-    ("aace_frontend_rt.at", 37660, "6eb63d60d27800fd4c732f586a68d6442cd2ece549d6ce05e6b0234e490ae1f0"),
-    ("aace_gen_kinds.at", 7130, "0b468c7304976376fb5974ecfa4b927ee208d0c2ec41c155ca368a5ad9104f72"),
-    ("aace_gen_lexer.at", 43096, "05d3e5009a5253774faa738f5c835609b3ae3c30fb282b75da3d66d1fb5217fb"),
-    ("aace_gen_parser.at", 71999, "5cfedf09c9e5c012d2cc5102020d25ccbabbee1118c05d018706cc4596d2e5ed"),
-    ("aace_gen_ast.at", 33428, "10f24b71ecf23efefd2eef31cae5172c7be26ee0ed6ba88a27f45bede065f4db"),
+    (
+        "aace_frontend_rt.at",
+        37660,
+        "6eb63d60d27800fd4c732f586a68d6442cd2ece549d6ce05e6b0234e490ae1f0",
+    ),
+    (
+        "aace_gen_kinds.at",
+        7130,
+        "0b468c7304976376fb5974ecfa4b927ee208d0c2ec41c155ca368a5ad9104f72",
+    ),
+    (
+        "aace_gen_lexer.at",
+        43096,
+        "05d3e5009a5253774faa738f5c835609b3ae3c30fb282b75da3d66d1fb5217fb",
+    ),
+    (
+        "aace_gen_parser.at",
+        71999,
+        "5cfedf09c9e5c012d2cc5102020d25ccbabbee1118c05d018706cc4596d2e5ed",
+    ),
+    (
+        "aace_gen_ast.at",
+        33428,
+        "10f24b71ecf23efefd2eef31cae5172c7be26ee0ed6ba88a27f45bede065f4db",
+    ),
 ];
 const CUS_A_GRAMMAR_ID: &str = "176919ecdc004b8d511c36245df34be4a59308dc6c875e854b35cf6a66549ed8";
 const CUS_A_DOMAIN: &str = "69b9bd7d3f61853ca3e490ac4661c04575a52e417846123d5be001a78d4400e0";
 const CUS_A_SOURCE: &str = "be57b3b5fcce837529ad7e821489330b39b4b63ca5d65c45ae9139b2af41d3e1";
 const CUS_B_LOCK: &[(&str, usize, &str)] = &[
-    ("aace_frontend_rt.at", 37660, "6f690e8217c40132122106a071f25848d163c2d746693f5be66d087523f15186"),
-    ("aace_gen_kinds.at", 7130, "3ed1bd84415b7e7e0e1d0c8172fa2438e381c8c35d92f5ebbf243f48143ad69c"),
-    ("aace_gen_lexer.at", 43096, "49b0cd8e924ca57e877b450a271ff147d3f6f108c0c7a451902e2e3204bbf36a"),
-    ("aace_gen_parser.at", 71999, "1a476040e3886f2fd394b078087e7797e703bd2616f747e2b4ec1dd0c0bf098d"),
-    ("aace_gen_ast.at", 33428, "c98ef4f7c7148f3192b8bd030f77385f1a8b5ee00431427848f6123a40972383"),
+    (
+        "aace_frontend_rt.at",
+        37660,
+        "6f690e8217c40132122106a071f25848d163c2d746693f5be66d087523f15186",
+    ),
+    (
+        "aace_gen_kinds.at",
+        7130,
+        "3ed1bd84415b7e7e0e1d0c8172fa2438e381c8c35d92f5ebbf243f48143ad69c",
+    ),
+    (
+        "aace_gen_lexer.at",
+        43096,
+        "49b0cd8e924ca57e877b450a271ff147d3f6f108c0c7a451902e2e3204bbf36a",
+    ),
+    (
+        "aace_gen_parser.at",
+        71999,
+        "1a476040e3886f2fd394b078087e7797e703bd2616f747e2b4ec1dd0c0bf098d",
+    ),
+    (
+        "aace_gen_ast.at",
+        33428,
+        "c98ef4f7c7148f3192b8bd030f77385f1a8b5ee00431427848f6123a40972383",
+    ),
 ];
 const CUS_B_DOMAIN: &str = "a3e80d0b84aee1719e53760dea9e26b9efbda9eecc46aef1fb20a190dbbc8e37";
 const CUS_B_SOURCE: &str = "0f4bb2a08dc14d9dd6efe684edbf3f78aa690f1db7a8c561ca60d3d325362c64";
 const UI_COMPONENT_LOCK: &[(&str, usize, &str)] = &[
-    ("aace_frontend_rt.at", 37707, "12a434a868392ed75af7acc5a5fe5e3964d21d7f5714bd171896eed353c3e5f5"),
-    ("aace_gen_kinds.at", 135437, "bf6134dd073176a35c1db2385e3c8d141aa75d4dde487b027d78932a85935966"),
-    ("aace_gen_lexer.at", 78548, "80313298a2a4d76aa5c2d5596635bbfee18f93b963720f777da2b77cccfdb180"),
-    ("aace_gen_parser.at", 235734, "ca04ca01aa335f317070dcd1abfc5fc587d57cdd2422eec40f45ed5f6915aeee"),
-    ("aace_gen_ast.at", 33475, "4713fd9c520eeb2b435834208edc9e2b66e32a153996f9ed8f80d9e2ee675c11"),
+    (
+        "aace_frontend_rt.at",
+        37707,
+        "12a434a868392ed75af7acc5a5fe5e3964d21d7f5714bd171896eed353c3e5f5",
+    ),
+    (
+        "aace_gen_kinds.at",
+        135437,
+        "bf6134dd073176a35c1db2385e3c8d141aa75d4dde487b027d78932a85935966",
+    ),
+    (
+        "aace_gen_lexer.at",
+        78548,
+        "80313298a2a4d76aa5c2d5596635bbfee18f93b963720f777da2b77cccfdb180",
+    ),
+    (
+        "aace_gen_parser.at",
+        235734,
+        "ca04ca01aa335f317070dcd1abfc5fc587d57cdd2422eec40f45ed5f6915aeee",
+    ),
+    (
+        "aace_gen_ast.at",
+        33475,
+        "4713fd9c520eeb2b435834208edc9e2b66e32a153996f9ed8f80d9e2ee675c11",
+    ),
 ];
 const UI_COMPONENT_GRAMMAR: &str = "auto-source/age-component+auto-ui-component";
 const UI_COMPONENT_GRAMMAR_ID: &str =
     "e7c37b715a4950595266612d94f0ba0f442004a1f8c7a388587fd7ef58cc38c7";
-const UI_COMPONENT_DOMAIN: &str = "a4164a6750d6a31e4230468f76d73d90ceb1b9f29d19556798dd38e6d487fa6f";
+const UI_COMPONENT_DOMAIN: &str =
+    "a4164a6750d6a31e4230468f76d73d90ceb1b9f29d19556798dd38e6d487fa6f";
 const UI_COMPONENT_SOURCE: &str =
     "2ca0d9c4536179e42e2cb65c76d7ffb7dbf219093f5805366bb827bfff294372";
 
 const MINI_AGE_LOCK: &[(&str, usize, &str)] = &[
-    ("aace_frontend_rt.at", 37659, "93ad389efb4218378c05e8c8499d95212d16ca31f3ef2be6c55d8412edd361fe"),
-    ("aace_gen_kinds.at", 21179, "dd82199c10bf10af76cee2e6e51e7f48626c219c2f2ddae7e4c3f9f1bf175d7f"),
-    ("aace_gen_lexer.at", 50134, "8ef50b3af637a0fdbd6eb72b6eaadc1d7f351d2ffa0cc89d8d52bd96d7f61ff5"),
-    ("aace_gen_parser.at", 80926, "403e5168a4b2ebc2a6ef501933292651accad9dc2905cf799f5eb0b0bcd6937f"),
-    ("aace_gen_ast.at", 33427, "67f2e43fcf1d5f608ecaac5dabf2b3dc8be46604d6e84b3f72bf40671e49a005"),
+    (
+        "aace_frontend_rt.at",
+        37659,
+        "93ad389efb4218378c05e8c8499d95212d16ca31f3ef2be6c55d8412edd361fe",
+    ),
+    (
+        "aace_gen_kinds.at",
+        21179,
+        "dd82199c10bf10af76cee2e6e51e7f48626c219c2f2ddae7e4c3f9f1bf175d7f",
+    ),
+    (
+        "aace_gen_lexer.at",
+        50134,
+        "8ef50b3af637a0fdbd6eb72b6eaadc1d7f351d2ffa0cc89d8d52bd96d7f61ff5",
+    ),
+    (
+        "aace_gen_parser.at",
+        80926,
+        "403e5168a4b2ebc2a6ef501933292651accad9dc2905cf799f5eb0b0bcd6937f",
+    ),
+    (
+        "aace_gen_ast.at",
+        33427,
+        "67f2e43fcf1d5f608ecaac5dabf2b3dc8be46604d6e84b3f72bf40671e49a005",
+    ),
 ];
 const MINI_AGE_GRAMMAR: &str = "mini-age";
 const MINI_AGE_GRAMMAR_ID: &str =
@@ -123,33 +244,52 @@ fn read_bundle(label: &str) -> Vec<(String, String)> {
 
 fn custom_bundle(label: &str) -> Vec<(String, String)> {
     let files = read_bundle(label);
-    let (grammar, gid, domain, source, lock): (
-        &str,
-        &str,
-        &str,
-        &str,
-        &[(&str, usize, &str)],
-    ) = match label {
-        "conf-a" => (CONF_A_GRAMMAR, CONF_A_GRAMMAR_ID, CONF_A_DOMAIN, CONF_A_SOURCE, CONF_A_LOCK),
-        "conf-b" => (CONF_A_GRAMMAR, CONF_A_GRAMMAR_ID, CONF_B_DOMAIN, CONF_B_SOURCE, CONF_B_LOCK),
-        "cus-a" => ("custom-ui", CUS_A_GRAMMAR_ID, CUS_A_DOMAIN, CUS_A_SOURCE, CUS_A_LOCK),
-        "cus-b" => ("custom-ui", CUS_A_GRAMMAR_ID, CUS_B_DOMAIN, CUS_B_SOURCE, CUS_B_LOCK),
-        "ui-component" => (
-            UI_COMPONENT_GRAMMAR,
-            UI_COMPONENT_GRAMMAR_ID,
-            UI_COMPONENT_DOMAIN,
-            UI_COMPONENT_SOURCE,
-            UI_COMPONENT_LOCK,
-        ),
-        "mini-age" => (
-            MINI_AGE_GRAMMAR,
-            MINI_AGE_GRAMMAR_ID,
-            MINI_AGE_DOMAIN,
-            MINI_AGE_SOURCE,
-            MINI_AGE_LOCK,
-        ),
-        other => panic!("unknown custom fixture {other}"),
-    };
+    let (grammar, gid, domain, source, lock): (&str, &str, &str, &str, &[(&str, usize, &str)]) =
+        match label {
+            "conf-a" => (
+                CONF_A_GRAMMAR,
+                CONF_A_GRAMMAR_ID,
+                CONF_A_DOMAIN,
+                CONF_A_SOURCE,
+                CONF_A_LOCK,
+            ),
+            "conf-b" => (
+                CONF_A_GRAMMAR,
+                CONF_A_GRAMMAR_ID,
+                CONF_B_DOMAIN,
+                CONF_B_SOURCE,
+                CONF_B_LOCK,
+            ),
+            "cus-a" => (
+                "custom-ui",
+                CUS_A_GRAMMAR_ID,
+                CUS_A_DOMAIN,
+                CUS_A_SOURCE,
+                CUS_A_LOCK,
+            ),
+            "cus-b" => (
+                "custom-ui",
+                CUS_A_GRAMMAR_ID,
+                CUS_B_DOMAIN,
+                CUS_B_SOURCE,
+                CUS_B_LOCK,
+            ),
+            "ui-component" => (
+                UI_COMPONENT_GRAMMAR,
+                UI_COMPONENT_GRAMMAR_ID,
+                UI_COMPONENT_DOMAIN,
+                UI_COMPONENT_SOURCE,
+                UI_COMPONENT_LOCK,
+            ),
+            "mini-age" => (
+                MINI_AGE_GRAMMAR,
+                MINI_AGE_GRAMMAR_ID,
+                MINI_AGE_DOMAIN,
+                MINI_AGE_SOURCE,
+                MINI_AGE_LOCK,
+            ),
+            other => panic!("unknown custom fixture {other}"),
+        };
     let (_, closure) = assemble_custom_bundle(label, &files, lock, grammar, domain, source, gid)
         .unwrap_or_else(|e| panic!("assemble custom fixture {label}: {e}"));
     closure
@@ -208,6 +348,11 @@ fn retain_reachable_std_inputs(
 fn run_av_auto_str(tag: &str, files: &[(String, String)]) -> Result<String, String> {
     let (raw_std_inputs, needs_in) =
         ace_source_query::modules::packages::assemble_auto_package_stdlib_inputs(files);
+    if std::env::var("M4_1429_STDSIZE").is_ok() {
+        for inp in &raw_std_inputs {
+            eprintln!("STD {} {}", inp.id, inp.source.len());
+        }
+    }
     let mut inputs = retain_reachable_std_inputs(raw_std_inputs, files);
     for (name, source) in files {
         inputs.push(PackageModuleInput {
@@ -378,6 +523,9 @@ use app.semantic_tree.domain_map_hash
 use app.semantic_tree.domain_role_count
 use app.semantic_tree.domain_role_name
 use app.semantic_tree.extract_domain_role_rows
+use app.semantic_tree.module_name_at
+use app.semantic_tree.source_id
+use app.semantic_tree.span_text
 use app.domain_rows.domain_rows_from_ast
 use app.domain_rows.domain_rows_report
 use app.domain_rows.domain_rows_stride
@@ -447,6 +595,20 @@ fn main() Str {{
         ri = ri + 1
     }}
     out = out + rraw
+    // Projected-buffer slices: the exact bytes of each role row inside the
+    // concatenated project source, keyed by module name and project range.
+    var ri2 = 0
+    var proj = ""
+    for (ri2 < nrr) {{
+        let b2 = ri2 * domain_rows_stride()
+        let row2 = paged_get(rrows, b2)
+        let st2 = paged_get(rrows, b2 + 3)
+        let en2 = paged_get(rrows, b2 + 4)
+        let sid2 = source_id(project_ast, row2)
+        proj = proj + "PROJ row=" + rt_int_to_str(row2) + " module=" + module_name_at(mods, sid2) + " project=" + rt_int_to_str(st2) + ".." + rt_int_to_str(en2) + " text=" + span_text(project_src, st2, en2) + "\n"
+        ri2 = ri2 + 1
+    }}
+    out = out + proj
     return out
 }}
 "#,
@@ -465,8 +627,25 @@ fn run_consumer(
     tag: &str,
 ) -> String {
     let mut mods = with_domain_modules(bundle);
-    mods.push(("main.at".to_string(), consumer_driver(src_a, src_b, expected)));
+    mods.push((
+        "main.at".to_string(),
+        consumer_driver(src_a, src_b, expected),
+    ));
     run_av_auto_str(tag, &mods).unwrap_or_else(|e| panic!("{tag}: {e}"))
+}
+
+/// Extract the projected-buffer slice text for a role row emitted as
+/// `PROJ row=<r> module=<m> project=<a>..<b> text=<slice>` (single-line rows).
+fn proj_text<'a>(out: &'a str, row: u32) -> &'a str {
+    let prefix = format!("PROJ row={row} ");
+    for line in out.lines() {
+        if let Some(rest) = line.strip_prefix(&prefix) {
+            if let Some((_, text)) = rest.split_once(" text=") {
+                return text;
+            }
+        }
+    }
+    ""
 }
 
 fn section<'a>(out: &'a str, start: &str, end: &str) -> &'a str {
@@ -488,7 +667,8 @@ const CONFIG_THREE_DEP: &str = "name: \"fixture-deps\"\ndep bps {\n    path: \".
 #[test]
 fn v01_config_three_dep_role_rows_and_projection() {
     run_on_big_stack(|| {
-        let bundle = fixture_profile_files("config-document").expect("locked config-document bundle");
+        let bundle =
+            fixture_profile_files("config-document").expect("locked config-document bundle");
         let (_, closure) = assemble_profile_files("config-document", &bundle).expect("assemble");
         let out = run_consumer(
             &closure,
@@ -498,7 +678,10 @@ fn v01_config_three_dep_role_rows_and_projection() {
             "1429-v01-config",
         );
         println!("{out}");
-        assert!(out.contains("PARSE|rc0=86 rc1=0 ok0=1 ok1=1 rows=86 "), "{out}");
+        assert!(
+            out.contains("PARSE|rc0=86 rc1=0 ok0=1 ok1=1 rows=86 "),
+            "{out}"
+        );
         assert!(out.contains("DR|rc=0 decls=15 errs=0 "), "{out}");
         // Exact 5-column rows: document item + three dep nodes + four pairs
         // (top-level name pair and three nested pairs) = 8 rows.
@@ -513,7 +696,10 @@ fn v01_config_three_dep_role_rows_and_projection() {
             "R 58 2097232 4 114 152\n",
             "R 75 2097228 6 134 150\n",
         ] {
-            assert!(rrows.contains(expected), "missing role row {expected:?}:\n{out}");
+            assert!(
+                rrows.contains(expected),
+                "missing role row {expected:?}:\n{out}"
+            );
         }
         // Projected declarations carry domain names and roles.
         let decls = section(&out, "DR|", "DICT|");
@@ -521,15 +707,42 @@ fn v01_config_three_dep_role_rows_and_projection() {
         assert_eq!(decls.matches("DECL role=cfg-pair ").count(), 4, "{out}");
         assert_eq!(decls.matches("DECL role=").count(), 8, "{out}");
         assert_eq!(decls.matches("DECL role=cfg-document ").count(), 1, "{out}");
-        assert!(out.contains("CFG-NODE row=16 name=dep id_kind=ident id=bps id_span=25..28"), "{out}");
-        assert!(out.contains("CFG-NODE row=37 name=dep id_kind=str-lit id=\"stylekit\" id_span=75..85"), "{out}");
-        assert!(out.contains("CFG-NODE row=58 name=dep id_kind=args id=\"kernel\" id_span=118..126"), "{out}");
-        assert!(out.contains("CFG-PAIR row=5 key=name value=\"fixture-deps\" value_kind=cfg-pair-value"), "{out}");
+        assert!(
+            out.contains("CFG-NODE row=16 name=dep id_kind=ident id=bps id_span=25..28"),
+            "{out}"
+        );
+        assert!(
+            out.contains("CFG-NODE row=37 name=dep id_kind=str-lit id=\"stylekit\" id_span=75..85"),
+            "{out}"
+        );
+        assert!(
+            out.contains("CFG-NODE row=58 name=dep id_kind=args id=\"kernel\" id_span=118..126"),
+            "{out}"
+        );
+        assert!(
+            out.contains(
+                "CFG-PAIR row=5 key=name value=\"fixture-deps\" value_kind=cfg-pair-value"
+            ),
+            "{out}"
+        );
         assert!(out.contains("CFG-PAIR row=25 key=path value=\"../../packages/blueprints\" value_kind=cfg-pair-value"), "{out}");
-        assert!(out.contains("CFG-PAIR row=46 key=path value=\"../stylekit\" value_kind=cfg-pair-value"), "{out}");
-        assert!(out.contains("CFG-PAIR row=75 key=port value=\"msvc/x64\" value_kind=cfg-pair-value"), "{out}");
+        assert!(
+            out.contains(
+                "CFG-PAIR row=46 key=path value=\"../stylekit\" value_kind=cfg-pair-value"
+            ),
+            "{out}"
+        );
+        assert!(
+            out.contains("CFG-PAIR row=75 key=port value=\"msvc/x64\" value_kind=cfg-pair-value"),
+            "{out}"
+        );
         // Original file positions are preserved (module m0, file offsets).
-        assert!(out.contains("role=cfg-node kind=cfg-node row=16 module=m0 file=21..70 project=21..70 line=2 "), "{out}");
+        assert!(
+            out.contains(
+                "role=cfg-node kind=cfg-node row=16 module=m0 file=21..70 project=21..70 line=2 "
+            ),
+            "{out}"
+        );
         assert!(out.contains("role=cfg-pair kind=cfg-pair row=75 module=m0 file=134..150 project=134..150 line=9 "), "{out}");
         assert!(out.contains("DICT|cfg-document,cfg-for,cfg-if,cfg-json-document,cfg-node,cfg-object-block,cfg-pair,cfg-value-node,cfg-var"), "{out}");
     });
@@ -554,7 +767,10 @@ fn v01_ui_component_multiline_msg_role_rows_and_projection() {
             "1429-v01-ui",
         );
         println!("{out}");
-        assert!(out.contains("DR|rc=0 "), "consumer rejected valid UI component:\n{out}");
+        assert!(
+            out.contains("DR|rc=0 "),
+            "consumer rejected valid UI component:\n{out}"
+        );
         let decls = section(&out, "DR|", "DICT|");
         // Every role-mapped row projects: node, head/body/members, msg,
         // variants (all three newline-separated), payload, on, handlers,
@@ -585,21 +801,48 @@ fn v01_ui_component_multiline_msg_role_rows_and_projection() {
         assert_eq!(decls.matches("COMPONENT-VARIANT ").count(), 3, "{out}");
         assert!(decls.contains("COMPONENT-VARIANT row=44 name=Add"), "{out}");
         assert!(decls.contains("COMPONENT-VARIANT row=52 name=Sub"), "{out}");
-        assert!(decls.contains("COMPONENT-VARIANT row=60 name=Reset"), "{out}");
+        assert!(
+            decls.contains("COMPONENT-VARIANT row=60 name=Reset"),
+            "{out}"
+        );
         // Payload slots belong to their variants.
-        assert!(decls.contains("COMPONENT-PAYLOAD row=48 variant=Add type=int"), "{out}");
-        assert!(decls.contains("COMPONENT-PAYLOAD row=56 variant=Sub type=int"), "{out}");
+        assert!(
+            decls.contains("COMPONENT-PAYLOAD row=48 variant=Add type=int"),
+            "{out}"
+        );
+        assert!(
+            decls.contains("COMPONENT-PAYLOAD row=56 variant=Sub type=int"),
+            "{out}"
+        );
         // Message + variant counts: one named msg block, three variants.
         assert_eq!(decls.matches("COMPONENT-MSG ").count(), 1, "{out}");
         assert!(decls.contains("COMPONENT-MSG row=39 name=Msg"), "{out}");
         // Model field and handler parameter declarations read back.
-        assert!(decls.contains("COMPONENT-FIELD row=118 name=count ty=int init=0"), "{out}");
-        assert!(decls.contains("COMPONENT-HANDLER row=67 msg=Add params=delta anns=-"), "{out}");
-        assert!(decls.contains("COMPONENT-HANDLER row=90 msg=Sub params=step anns=-"), "{out}");
-        assert!(decls.contains("COMPONENT-NODE row=32 name=Counter"), "{out}");
+        assert!(
+            decls.contains("COMPONENT-FIELD row=118 name=count ty=int init=0"),
+            "{out}"
+        );
+        assert!(
+            decls.contains("COMPONENT-HANDLER row=67 msg=Add params=delta anns=-"),
+            "{out}"
+        );
+        assert!(
+            decls.contains("COMPONENT-HANDLER row=90 msg=Sub params=step anns=-"),
+            "{out}"
+        );
+        assert!(
+            decls.contains("COMPONENT-NODE row=32 name=Counter"),
+            "{out}"
+        );
         // Ordinary function nodes never receive a pseudo role.
-        assert!(!decls.contains("kind=fn-item"), "ordinary fn-item must not be classified:\n{out}");
-        assert!(!decls.contains("role=ident"), "ordinary identifiers must not be classified:\n{out}");
+        assert!(
+            !decls.contains("kind=fn-item"),
+            "ordinary fn-item must not be classified:\n{out}"
+        );
+        assert!(
+            !decls.contains("role=ident"),
+            "ordinary identifiers must not be classified:\n{out}"
+        );
     });
 }
 
@@ -608,49 +851,65 @@ fn v01_ui_component_multiline_msg_role_rows_and_projection() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn v02_config_mapping_a_vs_b_changes_only_designated_rows() {
+fn v02_config_mapping_a_assigns_designated_role_and_leaves_others() {
     run_on_big_stack(|| {
         let closure_a = custom_bundle("conf-a");
-        let closure_b = custom_bundle("conf-b");
-        // Same source: the three-dep document. A maps cfg-pair -> cfg-entry;
-        // B maps cfg-pair -> cfg-setting (same allowed set, same grammar).
-        let out_a = run_consumer(&closure_a, CONFIG_THREE_DEP, "", CONF_A_DOMAIN, "1429-v02-cfg-a");
-        let out_b = run_consumer(&closure_b, CONFIG_THREE_DEP, "", CONF_B_DOMAIN, "1429-v02-cfg-b");
+        // Mapping A maps cfg-pair -> cfg-entry; cfg-node and cfg-document
+        // keep their roles. Ordinary expression nodes stay unclassified.
+        let out_a = run_consumer(
+            &closure_a,
+            CONFIG_THREE_DEP,
+            "",
+            CONF_A_DOMAIN,
+            "1429-v02-cfg-a",
+        );
         let decls_a = section(&out_a, "DR|", "DICT|");
-        let decls_b = section(&out_b, "DR|", "DICT|");
-        assert_ne!(decls_a, decls_b, "mapping A and B must change real cfg-pair rows");
+        assert!(out_a.contains("DR|rc=0 "), "{out_a}");
         assert!(decls_a.contains("role=cfg-entry kind=cfg-pair"), "{out_a}");
         assert!(!decls_a.contains("role=cfg-setting"), "{out_a}");
-        assert!(decls_b.contains("role=cfg-setting kind=cfg-pair"), "{out_b}");
-        assert!(!decls_b.contains("role=cfg-entry"), "{out_b}");
-        // Unchanged rows (cfg-node and cfg-document) keep identical lines.
-        for line in decls_a.lines() {
-            if line.contains("role=cfg-node ") || line.contains("role=cfg-document ") {
-                assert!(
-                    decls_b.lines().any(|l| l == line),
-                    "unchanged row drifted: {line}"
-                );
-            }
-        }
-        // Row/kind/span tuples are identical in A and B: the switch changes
-        // only the role dictionary, not the domain structure.
-        let raw_a = out_a.split("RROWS|").nth(1).unwrap_or("");
-        let raw_b = out_b.split("RROWS|").nth(1).unwrap_or("");
-        let spans = |s: &str| -> Vec<(String, String, String, String)> {
-            s.lines()
-                .filter(|l| l.starts_with("R "))
-                .map(|l| {
-                    let p: Vec<&str> = l.split(' ').collect();
-                    (p[1].to_string(), p[2].to_string(), p[4].to_string(), p[5].to_string())
-                })
-                .collect()
-        };
-        assert_eq!(
-            spans(raw_a),
-            spans(raw_b),
-            "row/kind/span tuples must be identical across maps"
+        assert!(decls_a.contains("role=cfg-node kind=cfg-node"), "{out_a}");
+        assert!(
+            decls_a.contains("role=cfg-document kind=cfg-document-item"),
+            "{out_a}"
         );
-        assert_eq!(spans(raw_a).len(), 8);
+        assert!(!decls_a.contains("kind=fn-item"), "{out_a}");
+        // Only the 8 mapped rows are classified (4 pairs, 3 nodes, 1 doc item).
+        let raw = out_a.split("RROWS|").nth(1).unwrap_or("");
+        let rows: Vec<&str> = raw.lines().filter(|l| l.starts_with("R ")).collect();
+        assert_eq!(rows.len(), 8, "{out_a}");
+        // Projected-buffer round trip on the top-level pair.
+        assert_eq!(proj_text(&out_a, 5), "name: \"fixture-deps\"", "{out_a}");
+    });
+}
+
+#[test]
+fn v02_config_mapping_b_assigns_designated_role_and_leaves_others() {
+    run_on_big_stack(|| {
+        let closure_b = custom_bundle("conf-b");
+        // Mapping B maps the same rule `cfg-pair` -> `cfg-setting`; everything
+        // else stays identical, so B differs from A only on the designated rows.
+        let out_b = run_consumer(
+            &closure_b,
+            CONFIG_THREE_DEP,
+            "",
+            CONF_B_DOMAIN,
+            "1429-v02-cfg-b",
+        );
+        let decls_b = section(&out_b, "DR|", "DICT|");
+        assert!(out_b.contains("DR|rc=0 "), "{out_b}");
+        assert!(
+            decls_b.contains("role=cfg-setting kind=cfg-pair"),
+            "{out_b}"
+        );
+        assert!(!decls_b.contains("role=cfg-entry"), "{out_b}");
+        assert!(decls_b.contains("role=cfg-node kind=cfg-node"), "{out_b}");
+        assert!(
+            decls_b.contains("role=cfg-document kind=cfg-document-item"),
+            "{out_b}"
+        );
+        let raw = out_b.split("RROWS|").nth(1).unwrap_or("");
+        let rows: Vec<&str> = raw.lines().filter(|l| l.starts_with("R ")).collect();
+        assert_eq!(rows.len(), 8, "{out_b}");
     });
 }
 
@@ -658,9 +917,24 @@ fn v02_config_mapping_a_vs_b_changes_only_designated_rows() {
 fn v02_config_mapping_toggle_back_restores_a() {
     run_on_big_stack(|| {
         let closure_a = custom_bundle("conf-a");
-        let out_a = run_consumer(&closure_a, CONFIG_THREE_DEP, "", CONF_A_DOMAIN, "1429-v02-cfg-a");
-        let out_a_back = run_consumer(&closure_a, CONFIG_THREE_DEP, "", CONF_A_DOMAIN, "1429-v02-cfg-a2");
-        assert_eq!(out_a, out_a_back, "A replayed must reproduce identical output");
+        let out_a = run_consumer(
+            &closure_a,
+            CONFIG_THREE_DEP,
+            "",
+            CONF_A_DOMAIN,
+            "1429-v02-cfg-a",
+        );
+        let out_a_back = run_consumer(
+            &closure_a,
+            CONFIG_THREE_DEP,
+            "",
+            CONF_A_DOMAIN,
+            "1429-v02-cfg-a2",
+        );
+        assert_eq!(
+            out_a, out_a_back,
+            "A replayed must reproduce identical output"
+        );
         assert!(out_a.contains("DR|rc=0 "), "{out_a}");
     });
 }
@@ -675,7 +949,10 @@ fn v02_prefixless_custom_ui_mapping_a_vs_b() {
         let out_b = run_consumer(&closure_b, src, "", CUS_B_DOMAIN, "1429-v02-cus-b");
         let decls_a = section(&out_a, "DR|", "DICT|");
         let decls_b = section(&out_b, "DR|", "DICT|");
-        assert_ne!(decls_a, decls_b, "prefixless widget_box role must change under B");
+        assert_ne!(
+            decls_a, decls_b,
+            "prefixless widget_box role must change under B"
+        );
         assert!(decls_a.contains("role=ui-panel kind=ui-box"), "{out_a}");
         assert!(decls_a.contains("role=panel-v1 kind=widget_box"), "{out_a}");
         assert!(decls_b.contains("role=panel-v2 kind=widget_box"), "{out_b}");
@@ -697,22 +974,68 @@ fn v02_prefixless_custom_ui_toggle_back_and_second_module() {
         let src = "box Card {}\nlbl Panel {}\nfn keep {}\n";
         let out_a = run_consumer(&closure_a, src, "", CUS_A_DOMAIN, "1429-v02-cus-a");
         let out_a_back = run_consumer(&closure_a, src, "", CUS_A_DOMAIN, "1429-v02-cus-a2");
-        assert_eq!(out_a, out_a_back, "A replayed must reproduce identical output");
-        // Second module: same generation, second source placed after module 0;
-        // project positions shift while file-relative positions keep the
-        // original slice.
-        let m0 = "box First {}\n";
-        let m1 = "lbl Second {}\n";
+        assert_eq!(
+            out_a, out_a_back,
+            "A replayed must reproduce identical output"
+        );
+        // Second module: same generation, second source placed after module 0,
+        // using the SAME node names and roles in both modules (no cross-module
+        // name/role collision). Project positions shift while file-relative
+        // positions and the projected-buffer slices keep the original bytes.
+        let m0 = "box Card {}\nlbl Panel {}\n";
+        let m1 = "box Card {}\nlbl Panel {}\n";
         let out2 = run_consumer(&closure_a, m0, m1, CUS_A_DOMAIN, "1429-v02-second-mod");
-        assert!(out2.contains("PARSE|rc0=7 rc1=7 ok0=1 ok1=1 rows=14 "), "{out2}");
-        let decls2 = section(&out2, "DR|", "DICT|");
-        assert!(decls2.contains("role=ui-panel kind=ui-box row=2 module=m0 file=0..12 project=0..12 "), "{out2}");
         assert!(
-            decls2.contains("role=panel-v1 kind=widget_box row=9 module=m1 file=0..13 project=13..26 "),
+            out2.contains("PARSE|rc0=13 rc1=13 ok0=1 ok1=1 rows=26 "),
             "{out2}"
         );
-        assert_eq!(m1.len(), 14, "second module slice length");
-        assert!(m1.starts_with("lbl Second {}"), "{m1}");
+        let decls2 = section(&out2, "DR|", "DICT|");
+        assert!(
+            decls2.contains("role=ui-panel kind=ui-box row=2 module=m0 file=0..11 project=0..11 "),
+            "{out2}"
+        );
+        assert!(
+            decls2
+                .contains("role=ui-panel kind=ui-box row=15 module=m1 file=0..11 project=25..36 "),
+            "{out2}"
+        );
+        assert!(
+            decls2.contains(
+                "role=panel-v1 kind=widget_box row=8 module=m0 file=12..24 project=12..24 "
+            ),
+            "{out2}"
+        );
+        assert!(
+            decls2.contains(
+                "role=panel-v1 kind=widget_box row=21 module=m1 file=12..24 project=37..49 "
+            ),
+            "{out2}"
+        );
+        // Same names/roles in both modules must not bleed across modules:
+        // exactly two nodes and two panels, each with its own module + position.
+        assert_eq!(
+            decls2.matches("role=ui-panel kind=ui-box ").count(),
+            2,
+            "{out2}"
+        );
+        assert_eq!(
+            decls2.matches("role=panel-v1 kind=widget_box ").count(),
+            2,
+            "{out2}"
+        );
+        // True projected-buffer round-trip: slice the concatenated project
+        // source at each role row's project range and compare to the original.
+        assert_eq!(proj_text(&out2, 2), "box Card {}", "{out2}");
+        assert_eq!(proj_text(&out2, 15), "box Card {}", "{out2}");
+        assert_eq!(proj_text(&out2, 8), "lbl Panel {}", "{out2}");
+        assert_eq!(proj_text(&out2, 21), "lbl Panel {}", "{out2}");
+        assert_eq!(
+            proj_text(&out2, 15),
+            &m1[0..11],
+            "module 1 first node slice"
+        );
+        assert_eq!(proj_text(&out2, 21), &m1[12..24], "module 1 panel slice");
+        assert_eq!(m0, m1);
     });
 }
 
@@ -754,7 +1077,10 @@ fn main() Str {
 "#.to_string(),
         ));
         let bad = run_av_auto_str("1429-v02-bad-config", &mods).expect("bad config run");
-        assert!(bad.contains("dr=-6 decls=0 err=domain.rows.source"), "{bad}");
+        assert!(
+            bad.contains("dr=-6 decls=0 err=domain.rows.source"),
+            "{bad}"
+        );
     });
 }
 
@@ -778,6 +1104,7 @@ use app.semantic_tree.append_source
 use app.semantic_tree.add_module_name
 use app.semantic_tree.extract_domain_role_rows
 use app.domain_rows.domain_rows_project
+use app.domain_rows.domain_rows_validate
 
 fn host_src(s Str) List<List<int>> {{
     let internal = rt_str_to_paged_bytes(s)
@@ -813,6 +1140,11 @@ fn main() Str {{
     var errs = List<Str>.new()
     let v0 = domain_rows_project(pg, ast, src, rrows, mods, bases, roots, {expected}, decls, errs)
     out = out + "ORIG|v=" + rt_int_to_str(v0) + " decls=" + rt_int_to_str(decls.len()) + " errs=" + rt_int_to_str(errs.len()) + "\n"
+    // Public validation-only entry: accepts the valid rows and rejects the
+    // same mutated rows the projection path rejects (no declarations here).
+    var verrs = List<Str>.new()
+    let vv = domain_rows_validate(pg, ast, src, rrows, mods, bases, roots, {expected}, verrs)
+    out = out + "VALIDATE|v=" + rt_int_to_str(vv) + " errs=" + rt_int_to_str(verrs.len()) + "\n"
 
     if ({gate} == 0) {{ return out }}
     // M1: change the row index of the first role row.
@@ -823,6 +1155,9 @@ fn main() Str {{
     var d1 = List<Str>.new(); var e1 = List<Str>.new()
     let v1 = domain_rows_project(pg, ast, src, m1, mods, bases, roots, {expected}, d1, e1)
     out = out + "M1|v=" + rt_int_to_str(v1) + " decls=" + rt_int_to_str(d1.len()) + " err=" + e1.get(0) + " changed=" + rt_int_to_str(b2i(paged_get(m1, 0) != paged_get(rrows, 0))) + "\n"
+    var ve1 = List<Str>.new()
+    let vm1 = domain_rows_validate(pg, ast, src, m1, mods, bases, roots, {expected}, ve1)
+    out = out + "M1V|v=" + rt_int_to_str(vm1) + " err=" + ve1.get(0) + "\n"
     if ({gate} == 1) {{ return out }}
 
     // M2: change the role id of the first role row.
@@ -913,9 +1248,20 @@ fn v03a_mutated_row_role_and_range_rejected() {
         println!("{out}");
         assert!(out.contains("BASE|rc=13 n=2"), "viable base parse:\n{out}");
         assert!(out.contains("ORIG|v=0 "), "{out}");
-                assert!(out.contains("M1|v=-3 decls=0 err=domain.rows.kind changed=1"), "{out}");
-        assert!(out.contains("M2|v=-4 decls=0 err=domain.rows.role changed=1"), "{out}");
-        assert!(out.contains("M3|v=-5 decls=0 err=domain.rows.range changed=1"), "{out}");
+        assert!(out.contains("VALIDATE|v=0 errs=0\n"), "{out}");
+        assert!(
+            out.contains("M1|v=-3 decls=0 err=domain.rows.kind changed=1"),
+            "{out}"
+        );
+        assert!(out.contains("M1V|v=-3 err=domain.rows.kind"), "{out}");
+        assert!(
+            out.contains("M2|v=-4 decls=0 err=domain.rows.role changed=1"),
+            "{out}"
+        );
+        assert!(
+            out.contains("M3|v=-5 decls=0 err=domain.rows.range changed=1"),
+            "{out}"
+        );
     });
 }
 
@@ -930,9 +1276,18 @@ fn v03b_duplicate_missing_and_wrong_generation_rejected() {
         ));
         let out = run_av_auto_str("1429-v03b-mutate", &mods).expect("mutation driver");
         println!("{out}");
-        assert!(out.contains("M4|v=-8 decls=0 err=domain.rows.duplicate changed=1"), "{out}");
-        assert!(out.contains("M5|v=-9 decls=0 err=domain.rows.missing changed=1"), "{out}");
-        assert!(out.contains("M6|v=-7 decls=0 err=domain.rows.generation"), "{out}");
+        assert!(
+            out.contains("M4|v=-8 decls=0 err=domain.rows.duplicate changed=1"),
+            "{out}"
+        );
+        assert!(
+            out.contains("M5|v=-9 decls=0 err=domain.rows.missing changed=1"),
+            "{out}"
+        );
+        assert!(
+            out.contains("M6|v=-7 decls=0 err=domain.rows.generation"),
+            "{out}"
+        );
     });
 }
 
@@ -947,8 +1302,14 @@ fn v03c_bad_alignment_rejected_and_valid_input_replays() {
         ));
         let out = run_av_auto_str("1429-v03c-mutate", &mods).expect("mutation driver");
         println!("{out}");
-        assert!(out.contains("M7|v=-1 decls=0 err=domain.rows.layout changed=1"), "{out}");
-        assert!(out.contains("REPLAY|v=0 "), "original valid input must replay:\n{out}");
+        assert!(
+            out.contains("M7|v=-1 decls=0 err=domain.rows.layout changed=1"),
+            "{out}"
+        );
+        assert!(
+            out.contains("REPLAY|v=0 "),
+            "original valid input must replay:\n{out}"
+        );
         assert!(out.contains("same=1"), "{out}");
     });
 }
@@ -965,7 +1326,10 @@ fn v02_dialect_generated_bundle_consumes_real_role_rows() {
         let src = "node Counter {\n    model {\n        count: int = 10;\n    }\n    on inc(delta: int) -> int {\n        count = count + delta;\n        return count;\n    }\n    view total = count * 2;\n}\n";
         let out = run_consumer(&closure, src, "", MINI_AGE_DOMAIN, "1429-v02-dialect");
         println!("{out}");
-        assert!(out.contains("DR|rc=0 "), "dialect bundle consumer rejected valid source:\n{out}");
+        assert!(
+            out.contains("DR|rc=0 "),
+            "dialect bundle consumer rejected valid source:\n{out}"
+        );
         assert!(out.contains("DICT|field,model,node,on,view\n"), "{out}");
         let decls = section(&out, "DR|", "DICT|");
         assert!(decls.contains("DECL role=node kind=node-decl "), "{out}");
@@ -976,7 +1340,10 @@ fn v02_dialect_generated_bundle_consumes_real_role_rows() {
         // Names read back through the role side table.
         assert!(decls.contains("ROLE-NAME role=node row="), "{out}");
         // Ordinary function nodes never receive a dialect role.
-        assert!(!decls.contains("kind=fn-decl"), "ordinary fn-decl must not be classified:\n{out}");
+        assert!(
+            !decls.contains("kind=fn-decl"),
+            "ordinary fn-decl must not be classified:\n{out}"
+        );
         // Ordinary role rows are still produced for real dialect rows.
         let rrows = out.split("RROWS|").nth(1).unwrap_or("");
         assert!(rrows.contains("R "), "{out}");

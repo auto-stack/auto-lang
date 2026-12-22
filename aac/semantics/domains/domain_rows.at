@@ -6,7 +6,7 @@
 // ten-column AST from the same generation.
 //
 // Per module this verifies five-column alignment, row bounds, kind identity,
-// the role dictionary (reusing `domains.at::domain_validate_roles`), byte
+// the role dictionary (reusing `domains.at::domain_validate_roles_bounded`), byte
 // ranges, source configuration and generation metadata. Only after every
 // check succeeds does it associate the rows with the AST and project
 // declarations carrying project line/range plus the original module position.
@@ -42,7 +42,7 @@ use app.semantic_tree.source_id
 use app.semantic_tree.spelling
 use app.semantic_tree.start_of
 use app.semantic_tree.span_text
-use app.domains.domain_validate_roles
+use app.domains.domain_validate_roles_bounded
 use std.conv.from_int
 
 pub fn domain_rows_stride() int { return 5 }
@@ -183,7 +183,8 @@ fn row_end(roots List<List<int>>, root_len int, total_rows int, m int) int {
 }
 
 // Validate the frontend role dictionary itself (valid identifiers, unique
-// names, rule-table consistency) and reuse `domains.at::domain_validate_roles`.
+// names, rule-table consistency) and reuse `domains.at::domain_validate_roles_bounded`
+// with a deterministic table-size budget.
 fn dictionary_problem(pg List<int>, errs List<Str>) int {
     let rc = domain_role_count()
     if (rc < 0) {
@@ -239,7 +240,11 @@ fn dictionary_problem(pg List<int>, errs List<Str>) int {
         r = r + 1
     }
     var verrs = List<Str>.new()
-    let valid = domain_validate_roles(rules, roles, names, verrs)
+    // Bound the dictionary check with a deterministic budget derived from the
+    // table size rather than a wall-clock deadline (validation is linear).
+    var dfuel = List<int>.new()
+    dfuel.push(256 + (rules.len() + roles.len() + names.len()) * 64)
+    let valid = domain_validate_roles_bounded(rules, roles, names, verrs, dfuel, 9223372036854775807i64)
     if (valid != 0) {
         var detail = "role dictionary rejected"
         if (verrs.len() > 0) { detail = str_at(verrs, 0) + " " + str_at(verrs, 1) }
@@ -800,4 +805,3 @@ pub fn domain_rows_from_ast(pg List<int>, ast List<List<int>>, src List<List<int
     }
     return domain_rows_project(pg, ast, src, rrows, modules, bases, roots, expected_domain_hash, decl_out, err_out)
 }
-

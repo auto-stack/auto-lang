@@ -1046,6 +1046,35 @@ fn strlist_copy(arena List<List<int>>, dir List<List<int>>, items List<Str>) int
     return 0
 }
 
+// Move every element of `src` into `dst` without whole-element `List<Str>.get`
+// reads (an owned element read is a view-escape on the Aggregates/Gen1 lane).
+fn append_all_str(dst List<Str>, src List<Str>) int {
+    let n = src.len()
+    var i = 0
+    for (i < n) {
+        let cur = src.remove(0)
+        dst.push(cur.move)
+        i = i + 1
+    }
+    return 0
+}
+
+// Consume `errs` and render "ERROR <code> <detail>\n"; elements are drained
+// with `remove(0)` (a move), never read through `.get` as a view.
+fn error_line(errs List<Str>) Str {
+    var code = "-"
+    var detail = "-"
+    let n = errs.len()
+    var i = 0
+    for (i < n) {
+        let cur = errs.remove(0)
+        if (i == 0) { code = cur.clone() }
+        if (i == 1) { detail = cur.clone() }
+        i = i + 1
+    }
+    return "ERROR " + code + " " + detail + "\n"
+}
+
 // Fail-closed input validation for role tables: identifiers only, no
 // whitespace/newline in rule, role, or source labels, matching lengths.
 pub fn domain_role_inputs_valid(rules List<Str>, roles List<Str>, allowed List<Str>, sources List<Str>, require_sources bool, err_out List<Str>) int {
@@ -1135,8 +1164,7 @@ pub fn domain_validate_roles_bounded(rules List<Str>, roles List<Str>, allowed L
     let input_errs = List<Str>.new()
     let in_rc = domain_role_inputs_valid(rules, roles, allowed, List<Str>.new(), false, input_errs)
     if (in_rc != 0) {
-        var k = 0
-        for (k < input_errs.len()) { err_out.push(input_errs.get(k).clone()); k = k + 1 }
+        append_all_str(err_out, input_errs)
         return in_rc
     }
     let arena = paged_new()
@@ -1216,12 +1244,12 @@ pub fn domain_classify_by_roles(pg List<int>, ast List<List<int>>, rules List<St
     let input_errs = List<Str>.new()
     let in_rc = domain_role_inputs_valid(rules, roles, allowed, sources, true, input_errs)
     if (in_rc != 0) {
-        return "ERROR " + input_errs.get(0) + " " + input_errs.get(1) + "\n"
+        return error_line(input_errs)
     }
     let errs = List<Str>.new()
     let valid = domain_validate_roles_bounded(rules, roles, allowed, errs, fuel, deadline)
     if (valid != 0) {
-        return "ERROR " + errs.get(0) + " " + errs.get(1) + "\n"
+        return error_line(errs)
     }
     let rule_arena = paged_new()
     let rule_dir = paged_new()

@@ -52,6 +52,7 @@ use app.aace_gen_ast.ast_stride
 use app.aace_gen_ast.parse_cst_for_semantics
 use app.aace_gen_ast.project_ast
 use app.aace_gen_ast.project_format_text
+use app.aace_gen_ast.extract_domain_role_rows as gen_extract_domain_role_rows
 use app.aace_gen_kinds.ast_kind_is
 use app.aace_gen_kinds.ast_kind_name
 use app.aace_gen_kinds.ast_kind_name_len
@@ -433,29 +434,19 @@ pub fn frontend_render_diagnostics(dmsg List<List<int>>) Str {
 }
 
 // Role extraction from host 10-col AST rows into 5-col role rows
-// [row_idx, kind_id, role_id, start, end]. Returns row count.
+// [row_idx, kind_id, role_id, start, end]. Delegates to the generated
+// `aace_gen_ast.at::extract_domain_role_rows` (single source; no inline copy).
 pub fn frontend_extract_domain_role_rows(ast List<List<int>>, out List<List<int>>) int {
     if (out.len() != 0) { return -1 }
-    let n = paged_len(ast) / 10
-    var row = 0
-    var count = 0
-    for (row < n) {
-        let base = row * 10
-        let k = paged_get(ast, base + 2)
-        if (k >= rule_kind_base()) {
-            let role_id = domain_role_id(k - rule_kind_base())
-            if (role_id >= 0) {
-                paged_push(out, row)
-                paged_push(out, k)
-                paged_push(out, role_id)
-                paged_push(out, paged_get(ast, base + 4))
-                paged_push(out, paged_get(ast, base + 5))
-                count = count + 1
-            }
-        }
-        row = row + 1
-    }
-    return count
+    // The generated module stores its AST and output on the internal 256-elem
+    // page layout while this adapter runs on the host 32768-elem layout.
+    var internal_in = paged_new()
+    if (paged_from_host_checked(ast, internal_in) < 0) { return -1 }
+    var internal_out = paged_new()
+    let n = gen_extract_domain_role_rows(internal_in, internal_out)
+    if (n < 0) { return n }
+    if (paged_to_host_checked(internal_out, out) < 0) { return -1 }
+    return n
 }
 
 pub fn frontend_domain_roles_canonical(drows List<List<int>>) Str {
