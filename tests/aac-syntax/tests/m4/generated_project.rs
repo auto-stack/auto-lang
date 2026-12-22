@@ -213,7 +213,11 @@ fn retain_reachable_app_files(files: Vec<(String, String)>) -> Vec<(String, Stri
 
 fn generated_auto_modules() -> Vec<(String, String)> {
     let files = fixture_profile_files("auto").expect("auto fixture bundle");
-    let (_bundle, closure) = assemble_profile_files("auto", &files).expect("assemble auto");
+    let (_bundle, mut closure) = assemble_profile_files("auto", &files).expect("assemble auto");
+    closure.push((
+        "source_position.at".to_string(),
+        SOURCE_POSITION.to_string(),
+    ));
     closure
 }
 
@@ -637,6 +641,7 @@ use app.semantic_frontend.frontend_observe_semantic_source
 use app.semantic_frontend.frontend_ast_canonical
 use app.semantic_frontend.frontend_render_diagnostics
 use app.semantic_frontend.frontend_ast_stride
+use app.source_position.position_report
 
 fn host_src(s Str) List<List<int>> {{
     let internal = rt_str_to_paged_bytes(s)
@@ -664,6 +669,13 @@ fn dump(label Str, src Str) Str {{
     for (ci < paged_len(caps) / 3) {{
         out = out + "CAP " + rt_int_to_str(paged_get(caps, ci * 3)) + " " + rt_int_to_str(paged_get(caps, ci * 3 + 1)) + " " + rt_int_to_str(paged_get(caps, ci * 3 + 2)) + "\n"
         ci = ci + 1
+    }}
+    var pi = 0
+    for (pi < paged_len(caps) / 3) {{
+        let lo = paged_get(caps, pi * 3 + 1)
+        let hi = paged_get(caps, pi * 3 + 2)
+        out = out + "POS " + rt_int_to_str(pi) + " " + position_report(host, paged_len(host), lo, 1) + "|" + position_report(host, paged_len(host), hi, 1) + "\n"
+        pi = pi + 1
     }}
     out = out + "DIAGS_BEGIN\n" + frontend_render_diagnostics(odiag) + "DIAGS_END\n"
     out = out + "AST_BEGIN\n" + frontend_ast_canonical(orows) + "AST_END\n"
@@ -859,6 +871,39 @@ fn v02_generated_fstring_captures_flags_crlf() {
             "{out}"
         );
 
+        // Independent UTF-16/UTF-8 position oracle for the captured raw slices.
+        // `position_report` prints `line col8 col16 back8 back16`; UTF-16
+        // column = UTF-8 byte offset within the line + 1, minus one extra
+        // unit for each non-BMP scalar (astral chars are 4 UTF-8 bytes but
+        // 2 UTF-16 units and count as 2 units total: offset bytes -> units).
+        let line_col16 = |off: usize| -> (usize, usize) {
+            let before = &ok_src[..off];
+            let line_start = before.rfind('\n').map(|i| i + 1).unwrap_or(0);
+            let line = before.matches('\n').count() + 1;
+            let mut units = 0usize;
+            for ch in ok_src[line_start..off].chars() {
+                units += ch.len_utf16();
+            }
+            (line, units + 1)
+        };
+        let pos_lines: Vec<&str> = out.lines().filter(|l| l.starts_with("POS ")).collect();
+        assert_eq!(pos_lines.len(), 2, "{out}");
+        for (i, (lo, hi)) in [(prefix_lo, prefix_hi), (suffix_lo, suffix_hi)]
+            .iter()
+            .enumerate()
+        {
+            let (line_lo, col16_lo) = line_col16(*lo);
+            let (line_hi, col16_hi) = line_col16(*hi);
+            let rest = pos_lines[i].strip_prefix("POS ").unwrap();
+            let (_, reports) = rest.split_once(' ').unwrap();
+            let (lo_part, hi_part) = reports.split_once('|').unwrap();
+            let lo_f: Vec<&str> = lo_part.split_whitespace().collect();
+            let hi_f: Vec<&str> = hi_part.split_whitespace().collect();
+            assert_eq!(lo_f[0].parse::<usize>().unwrap(), line_lo, "{pos_lines:?}");
+            assert_eq!(lo_f[2].parse::<usize>().unwrap(), col16_lo, "{pos_lines:?}");
+            assert_eq!(hi_f[0].parse::<usize>().unwrap(), line_hi, "{pos_lines:?}");
+            assert_eq!(hi_f[2].parse::<usize>().unwrap(), col16_hi, "{pos_lines:?}");
+        }
         let ast = out
             .split("AST_BEGIN\n")
             .nth(1)
