@@ -18,7 +18,7 @@ total_steps: 7
 
 ## 0. 变更摘要
 
-[第二批路线](../design/strategy/v06-m4-delivery-roadmap.md#spark-second) · [Design 78 §2.1](../design/78-v06-aace-and-product-architecture.md#m4-generated-consumers) · [Parser-021](../../../auto-parser/docs/plans/021-aace-frontend-integration-and-m4-m5-parity.md)
+[第二批路线](../../design/strategy/v06-m4-delivery-roadmap.md#spark-second) · [Design 78 §2.1](../../design/78-v06-aace-and-product-architecture.md#m4-generated-consumers) · [Parser-021](../../../auto-parser/docs/plans/021-aace-frontend-integration-and-m4-m5-parity.md)
 
 从工程原文件读入两个模块，经生成式前端、统一目录、绑定与类型检查产出可执行 ABC。用真实插值和大文件证明源码位置没有走回旧路径。
 
@@ -32,15 +32,15 @@ total_steps: 7
 
 ## 3. 技术栈
 
-Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev` 提交分出 `plan-1428-dev`，实施树 `~/.codex/worktrees/lang-1428/auto-lang`。同组依赖用只读真实检出，不建链接。按[执行指南](../guides/m35-spark-execution.md)登记 `P=~/autostack/plan-artifacts/plan-1428`。计划簿记留 Spark `master`。
+Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev` 提交分出 `plan-1428-dev`，实施树 `~/.codex/worktrees/lang-1428/auto-lang`。同组依赖用只读真实检出，不建链接。按[执行指南](../../guides/m35-spark-execution.md)登记 `P=~/autostack/plan-artifacts/plan-1428`。计划簿记留 Spark `master`。
 
 ## 4. 需求分析与背景调查
 
-[仓库总览](../specs/overview.md) · [目标规范](../specs/auto-ac/aac-source-frontend.md) · [分支与交接](../design/78-v06-aace-and-product-architecture.md#aace-dev)
+[仓库总览](../../specs/overview.md) · [目标规范](../../specs/auto-ac/aac-source-frontend.md) · [分支与交接](../../design/78-v06-aace-and-product-architecture.md#aace-dev)
 
 调查基面为 `aace-dev@5fd9e92e2`、`auto-parser@2f7175c`，文档基面为 `master@7d40ea303`。以下源码位置按研发线读取。仅授权起草，实施时核实际提交、依赖和上游差额，不改生产默认或 M3/M3.5 候选。
 
-[1424](../reports/plan-1424.md) 的目录仍直接依赖 `syntax_program`、`syntax_frontend` 和 `source_ast`。[1423](../reports/plan-1423.md) 的生成驱动只追加 `app.main`。`auto-parser@2f7175c` 的 `parse_cst_for_semantics` 只读 `captures` 长度（已在 `plan-021-dev@288c0bc` 补齐真实捕获，但 `rt_fstr_format_room` 仍遗留 `65536` 上限，待 Parser-021 `T-04b` 解除）。首批复审另发现四项高优历史遗留须在本案收口：① `aac/semantics/semantic_tree.at:82` 与 `aac/source/source_catalog.at:116` 分块解码用 `chunk_end > end` 导致贴 EOF 32,768/65,536 B 越界；② `aac/syntax/syntax_fstr.at:88` 遗留 `65536` 硬上限，导致 >64 KiB 含 `f"..."` 模块被误拒；③ 1427 适配器 `frontend_parse_core` 先 `project_format_text` 后 `assert_lossless` 导致真实非空捕获报 `STRICT=-8`；④ 除 `domains.at`（归 1429）外，`source_catalog.at`、`desugar_{gen,source,sched}.at`、`factory.at` 仍直连旧手写语法模块，且 `tests/aac-syntax/tests/m4/frontend.rs:1291-1340` 存在伪装入口与硬编码断言、`tests/aac-syntax/src/native.rs:264` 指纹仍硬编码 `windows-x64`。手填捕获及 `paged_len` 通过都没有证明生成版能处理原文件。
+[1424](../../reports/plan-1424.md) 的目录仍直接依赖 `syntax_program`、`syntax_frontend` 和 `source_ast`。[1423](../../reports/plan-1423.md) 的生成驱动只追加 `app.main`。`auto-parser@2f7175c` 的 `parse_cst_for_semantics` 只读 `captures` 长度（已在 `plan-021-dev@288c0bc` 补齐真实捕获，但 `rt_fstr_format_room` 仍遗留 `65536` 上限，待 Parser-021 `T-04b` 解除）。首批复审另发现四项高优历史遗留须在本案收口：① `aac/semantics/semantic_tree.at:82` 与 `aac/source/source_catalog.at:116` 分块解码用 `chunk_end > end` 导致贴 EOF 32,768/65,536 B 越界；② `aac/syntax/syntax_fstr.at:88` 遗留 `65536` 硬上限，导致 >64 KiB 含 `f"..."` 模块被误拒；③ 1427 适配器 `frontend_parse_core` 先 `project_format_text` 后 `assert_lossless` 导致真实非空捕获报 `STRICT=-8`；④ 除 `domains.at`（归 1429）外，`source_catalog.at`、`desugar_{gen,source,sched}.at`、`factory.at` 仍直连旧手写语法模块，且 `tests/aac-syntax/tests/m4/frontend.rs:1291-1340` 存在伪装入口与硬编码断言、`tests/aac-syntax/src/native.rs:264` 指纹仍硬编码 `windows-x64`。手填捕获及 `paged_len` 通过都没有证明生成版能处理原文件。
 
 **依赖与写入边界**　1427 的装配接口冻结后与 1429 并行。先做双文件路径，插值使用 Parser-021 T-04 对 V-03 交付的可复验生成版本。向 T-04 回传真实结果，无需等待其结案。适配器由 1427 移交本案，1429 另写侧表消费模块。
 
@@ -50,7 +50,7 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 2. 格式串由生成路径从原文产生捕获。按原语法模式重映射诊断和文本，合成节点位 8、文本位 16、手写 `__fstr` 原身份分开。禁止手填捕获、替换作者文本后伪造位置或借用手写解析器。若需改生成模块，由 Parser-021 交新版及摘要后重装。
 3. 沿用 512 KiB 单文件上限、UTF-8 与资源分类。区分 AV 与 ARM64 原生的执行者，记录耗时和峰值。原生跑大文件也须证明装入生成模块。对改动后失败的工程保留最后有效结果，修复后重新读取。
 
-合入后在[第二批路线](../design/strategy/v06-m4-delivery-roadmap.md#spark-second)回填研发线提交、交件与未验范围。生产采用另记。
+合入后在[第二批路线](../../design/strategy/v06-m4-delivery-roadmap.md#spark-second)回填研发线提交、交件与未验范围。生产采用另记。
 
 ### 规范增量
 
@@ -62,7 +62,7 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 
 以下均待执行。新增 `tests/aac-syntax/tests/m4/generated_project.rs`，在同目录 `mod.rs` 串行登记。work 先跑具名反例与受影响完整组，review 独立复查，merge 在冻结提交复核并集。起始组为 `cargo t ace-aac ace-aac-frontend ace-aac-incremental ace-semantics ace-lowering ace-spark-av ace-spark-a2r`。按实际触面补组，核新用例确实执行，记录首次失败、发现、执行、排除、未运行、耗时与版本。
 
-触及原生装配时按 [1406](../reports/plan-1406.md) 预制并补 `cargo t ace-aac-host ace-aac-bridge ace-aac-gen1`。用 [1424 的原生验证](../reports/plan-1424.md) 与 [1423 的生成驱动](../reports/plan-1423.md) 作基准。T-02 提供用 `prepare-m4-generated` 或其明确后继选择工程目录、固定包与输出目录的完整命令。重复运行时用全新输出目录，读取实际 ABC 并执行。
+触及原生装配时按 [1406](../../reports/plan-1406.md) 预制并补 `cargo t ace-aac-host ace-aac-bridge ace-aac-gen1`。用 [1424 的原生验证](../../reports/plan-1424.md) 与 [1423 的生成驱动](../../reports/plan-1423.md) 作基准。T-02 提供用 `prepare-m4-generated` 或其明确后继选择工程目录、固定包与输出目录的完整命令。重复运行时用全新输出目录，读取实际 ABC 并执行。
 
 | 检查 | 输入与动作 | 可独立核验的结果 |
 |---|---|---|
@@ -75,7 +75,7 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 - AC-01 · work · 两文件工程的结果受被调模块实际控制，失败无新产物，修复和重开与干净构建一致。见 V-01、V-02。
 - AC-02 · work · 真实插值、精确来源和大小边界均可从未经加工的输入重放，能证明实际执行的前端。见 V-02、V-03。
 - AC-03 · review · 核真实调用链、变异确实生效、独立预期、无隐藏回退、无遗漏、格式与新增告警，复核 SD-01。
-- AC-04 · merge · 冻结并集与交接可追溯，登记 [M4-W、M4-A](../design/strategy/v06-m4-m13-platforms.md#m4) 受影响项，归档并按守卫规则清理。
+- AC-04 · merge · 冻结并集与交接可追溯，登记 [M4-W、M4-A](../../design/strategy/v06-m4-m13-platforms.md#m4) 受影响项，归档并按守卫规则清理。
 
 ## 8. 执行步骤
 
