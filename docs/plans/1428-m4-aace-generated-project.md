@@ -120,6 +120,8 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 
 2026-12-22 · stage: work · PLAN-1428 r2 (update 9) · HEAD `0682c5b8e` · `r35-native`（V-03 实跑峰值，`/usr/bin/time -f %M`，native ARM64）：59999 B `3200 KB`（0.012s）、60000 B `3200 KB`（0.020s）、60001 B `3192 KB`（0.012s）、204800 B `4960 KB`（0.033s）、524288 B `8960 KB`（0.080s）；其余样本（524289 RESOURCE、页边坏 UTF-8、32768/65536 EOF decode+span+parse、小样本/跨页 `f"..."` 捕获）与 `r32-native` 一致。畸形/超限样本不发布产物。
 
+2026-12-22 · stage: work · PLAN-1428 r2 (update 10) · HEAD `ddea83f25` · **两仓实测差异（当前 `auto-parser@288c0bc` 生成包 vs `auto-lang` 消费）**：Parser-021 T-04 记录 `t04_real_format_capture_flags_and_negative_controls` `RC=111 ROWS=111 CAPS=2 DIAGS=0`、捕获 `140..150`/`157..160`、合成 `__fstr` 位 8、片段位 16、手写 `__fstr` 位 0、坏插值严格 `-7`、kind 10 诊断 `36..37`；`t04_real_auto_lang_adapter_dual_path` 记录 1427 适配器严格 `-8`（`project_format_text` 先于 `assert_lossless`），由本案 `e0d8cf72d` 修正后生成适配器同源同输入为 `OK STRICT=111 SROWS=111 OBS=111 OROWS=111 CAPS=2 DIAGS=0`、捕获 `140..150`/`157..160`、标志 16/8/0，与 Parser-021 实测一致；手写对照（`prepare-native semantic`）两文件 1/9/拒绝/1 与生成全链 `r36-full` 一致（ABC 224，bad `ERROR bind.unresolved 1 util.at 28..34`，无 ABC）。仍存差异：生成包 `rt_fstr_format_room` 扁平 `65536` 上限（`fstr_over_64k` 66040 B `rc=-3`，待 Parser-021 T-04b 交付）；生成包五模块 `use` 闭包与手写 `source_ast`/`syntax_*` 不同（设计内），`frontend_parse_semantic_source` 生成适配器 `mode` 只接受 0（设计内契约）。`r36-full` 以 CRLF 第二文件样本复跑 V-02 全链（`v02_full_fstr_hir` 19.30s、`bad` `CATALOG_ERR MODULE_ERR SYNTAX util.at` 5.37s、`rep` `MIR aac.base-mir/1 563` 15.67s）全部符合预期。
+
 ## 10. 待澄清事项
 
 若生成器只提供空捕获，Parser-021 负责人按既有 V-03 提供修复和回归。本案继续双文件工作，待新版实际从原文产生捕获再验插值。
