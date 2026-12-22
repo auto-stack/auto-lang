@@ -31,3 +31,9 @@ pub fn sleep_ms(ms: u64) {
 pub fn time_now() -> String {
     now_sec().to_string()
 }
+
+/// Local civil timestamp (`%Y-%m-%dT%H:%M:%S`), matching the AV host
+/// `time.local_timestamp` op (`av_backend::host`).
+pub fn local_timestamp() -> String {
+    chrono::Local::now().format("%Y-%m-%dT%H:%M:%S").to_string()
+}

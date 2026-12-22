@@ -320,8 +320,8 @@ const BUILTIN_CALLABLES: &[&str] = &[
 ];
 
 const STDLIB_MODULES: &[&str] = &[
-    "Env", "env", "fs", "sqlite", "time", "rand", "json", "http", "hash", "zip", "io", "math",
-    "process", "sys", "path", "str",
+    "Env", "env", "Hash", "Time", "fs", "sqlite", "time", "rand", "json", "http", "hash", "zip",
+    "io", "math", "process", "sys", "path", "str",
 ];
 
 /// Read Rust provider declarations through the same parser used for emission.
@@ -1657,9 +1657,7 @@ impl WebEmitter {
                 ..
             } => {
                 let mut lines = Vec::new();
-                if let Some(catch) = catch.as_ref().filter(|catch| {
-                    !ctx.async_ctx && catch.bind.is_none() && finally.is_none()
-                }) {
+                if let Some(catch) = catch.as_ref().filter(|_| !ctx.async_ctx && finally.is_none()) {
                     let inner = ctx.ret_ty.to_rust_storage();
                     lines.push(format!(
                         "match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Option<{inner}> {{"
@@ -1677,6 +1675,9 @@ impl WebEmitter {
                         lines.push("    Ok(None) => {}".to_string());
                     }
                     lines.push("    Err(_) => {".to_string());
+                    if let Some(bind) = &catch.bind {
+                        lines.push(format!("        let {} = String::new();", escape_rust_ident(&bind.name)));
+                    }
                     self.emit_scoped_stmts(&catch.body, ctx, "        ", &mut lines)?;
                     lines.push("    }".to_string());
                     lines.push("}".to_string());
@@ -2653,12 +2654,22 @@ impl WebEmitter {
                 && !ctx.locals.contains_key(mod_raw)
                 && !self.globals.contains_key(mod_raw)
             {
-                let std_mod = if mod_raw == "Env" { "env" } else { mod_raw };
+                let std_mod = match mod_raw {
+                    "Env" => "env",
+                    "Hash" => "hash",
+                    "Time" => "time",
+                    _ => mod_raw,
+                };
                 if std_mod == "str" && method == "uuid" && args.is_empty() {
                     return Ok("a2r_std::uuid()".to_string());
                 }
                 if std_mod == "fs" {
                     match (method, args) {
+                        ("tree", [root, depth]) => return Ok(format!(
+                            "a2r_std::fs::tree({}, ({}) as i32)",
+                            self.emit_expr_as_arg(arg_expr(root), ctx, Some(&RType::StrView))?,
+                            self.emit_expr(arg_expr(depth), ctx, None)?,
+                        )),
                         ("read_bytes", [path]) => return Ok(format!(
                             "a2r_std::fs::read_int_bytes({})",
                             self.emit_expr_as_arg(arg_expr(path), ctx, Some(&RType::StrView))?,
@@ -2912,7 +2923,9 @@ impl WebEmitter {
             "substr" if args.len() == 2 && r_ty.is_string_like() => {
                 let from = self.emit_expr(arg_expr(&args[0]), ctx, None)?;
                 let len = self.emit_expr(arg_expr(&args[1]), ctx, None)?;
-                Ok(format!("a2r_std::str::str_substr(&({r_str}), {from}, {len})"))
+                Ok(format!(
+                    "({r_str}).chars().skip(({from}).max(0) as usize).take(({len}).max(0) as usize).collect::<String>()"
+                ))
             }
             "find" if args.len() == 1 && r_ty.is_string_like() => {
                 let needle = self.emit_expr_as_arg(arg_expr(&args[0]), ctx, Some(&RType::StrView))?;
@@ -2928,14 +2941,14 @@ impl WebEmitter {
             "to_int" if args.is_empty() && r_ty.is_string_like() => Ok(format!("({r_str}).trim().parse::<i64>().unwrap_or_default()")),
             "len" if args.is_empty() => {
                 let base = if r_str.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-                    r_str
+                    r_str.clone()
                 } else {
                     format!("({r_str})")
                 };
                 if r_ty == RType::JsonValue {
                     Ok(format!("(a2r_std::json::len(&{base}) as i64)"))
                 } else if r_ty.is_string_like() {
-                    Ok(format!("a2r_std::str::str_byte_len(&{base})"))
+                    Ok(format!("(({}).chars().count() as i64)", base))
                 } else {
                     Ok(format!("({base}.len() as i64)"))
                 }
@@ -2943,10 +2956,11 @@ impl WebEmitter {
             "char_at" if args.len() == 1 => {
                 let idx = self.emit_expr(arg_expr(&args[0]), ctx, None)?;
                 Ok(format!(
-                    "(({}).as_bytes().get(({}) as usize).copied().unwrap_or(0) as i64)",
+                    "(({}).chars().nth(({}) as usize).map(|c| c as i64).unwrap_or(0))",
                     r_str, idx
                 ))
             }
+            "to_codepoint" if args.is_empty() => Ok(format!("(({r_str}) as i64)")),
             "slice" if args.len() == 2 => {
                 let a = self.emit_expr(arg_expr(&args[0]), ctx, None)?;
                 let b = self.emit_expr(arg_expr(&args[1]), ctx, None)?;
@@ -3131,11 +3145,13 @@ impl WebEmitter {
                         }
                         ("fs", "is_dir" | "exists" | "write" | "rename" | "copy_recursive" | "remove_dir" | "remove_dir_all")
                         | ("File" | "file", "is_dir" | "exists") => return RType::Bool,
-                        ("fs", "read_dir" | "canonical" | "parent" | "join" | "read_text" | "read_text_range")
+                        ("fs", "read_dir" | "canonical" | "parent" | "join" | "read_text" | "read_text_range" | "tree")
                         | ("File" | "file", "read_text" | "read_text_range") => {
                             return RType::StringOwned
                         }
                         ("time", "now_sec" | "now_ms") => return RType::I64,
+                        ("time", "local_timestamp") => return RType::StringOwned,
+                        ("Hash" | "hash", "file_sha256") => return RType::StringOwned,
                         ("Env" | "env", "get" | "get_or" | "local_data_dir")
                         | ("rand", "secure_hex")
                         | ("str", "uuid") => return RType::StringOwned,
@@ -3160,7 +3176,7 @@ impl WebEmitter {
                     }
                     "as_bool" if self.guess_expr_type(recv, locals) == RType::JsonValue => RType::I64,
                     "exec" if self.guess_expr_type(recv, locals) == RType::SqliteDb => RType::I64,
-                    "len" | "byte_len" | "char_at" | "parse" | "find" | "to_int" => RType::I64,
+                    "len" | "byte_len" | "char_at" | "to_codepoint" | "parse" | "find" | "to_int" => RType::I64,
                     "slice" | "sub" | "substr" | "to_string" | "trim" | "lower" | "to_lowercase" | "to_uppercase" | "replace" => {
                         RType::StringOwned
                     }
