@@ -426,6 +426,24 @@ fn main() Str {{
     )
 }
 
+/// Catalog-only driver for edge cases (missing import / cycle): runs
+/// `catalog_project` over embedded directories and reports the error line,
+/// keeping the AV closure lean (no binder modules).
+fn catalog_driver(scenarios: &str) -> String {
+    format!(
+        r#"use app.paged.paged_new
+use app.source_catalog.catalog_project
+
+fn main() Str {{
+    var out = ""
+{scenarios}
+    return out
+}}
+"#,
+        scenarios = scenarios
+    )
+}
+
 /// Format-capture driver for the generated auto-profile adapter: runs the
 /// real strict admission and tolerant observation on each embedded sample and
 /// renders the AST + raw diagnostics + captures.
@@ -485,31 +503,6 @@ fn main() Str {{
     )
 }
 
-fn decode_hex(s: &str) -> Vec<u8> {
-    (0..s.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).expect("hex byte"))
-        .collect()
-}
-
-fn run_abc_i32(abc: &[u8]) -> i32 {
-    let decoded = ace_av_core::decode_abc(abc).expect("decode emitted abc");
-    let owner = ace_av_core::mir::OwnerScope {
-        schema: "auto.mir.av-data/1".into(),
-        module: decoded.module.owner.module.clone(),
-    };
-    let loaded = ace_av_core::verify_abc(decoded, &owner).expect("verify emitted abc");
-    let (out, _) = ace_av_core::av::execute_entry(
-        &loaded,
-        &ace_av_core::ExecLimits::default(),
-        &ace_av_core::CancelFlag::default(),
-        &[],
-    );
-    match out {
-        ExecOutcome::Success { value: Value::I32(v), .. } => v,
-        other => panic!("unexpected emitted ABC outcome: {other:?}"),
-    }
-}
 
 fn section<'a>(out: &'a str, name: &str) -> &'a str {
     let marker = format!("==={name}===\n");
@@ -614,22 +607,19 @@ fn v01_generated_two_file_missing_import_and_cycle() {
             ("cycle", &d_cyc, "a.at\nb.at"),
         ] {
             scenarios.push_str(&format!(
-                "    out = out + \"==={label}===\\n\" + run_one({}, {}) + \"\\n\"\n",
+                "    var s = paged_new()\n    var a = paged_new()\n    var b = paged_new()\n    var r = paged_new()\n    var m = paged_new()\n    var f = paged_new()\n    var im = paged_new()\n    var it = paged_new()\n    out = out + \"==={label}===\\n\" + catalog_project(\"aac\", \"ws\", {}, {}, s, a, b, r, m, f, im, it) + \"\\n\"\n",
                 auto_lit(dir.to_str().unwrap()),
                 auto_lit(inv)
             ));
         }
-        let mut mods = generated_project_closure();
-        mods.push(("main.at".into(), bind_project_driver(&scenarios)));
+        let mut mods = generated_profile_modules();
+        mods.push(("main.at".into(), catalog_driver(&scenarios)));
         let av = prepare_av("v01-edges", &mods);
         let out = av.run("v01-edges");
         let missing = section(&out, "missing");
-        assert!(
-            missing.starts_with("CATALOG_ERR MODULE_ERR MISSING util"),
-            "{missing}"
-        );
+        assert_eq!(missing.trim(), "MODULE_ERR MISSING util", "{missing}");
         let cycle = section(&out, "cycle");
-        assert_eq!(cycle.trim(), "CATALOG_ERR MODULE_ERR IMPORT_CYCLE");
+        assert_eq!(cycle.trim(), "MODULE_ERR IMPORT_CYCLE");
     });
 }
 
