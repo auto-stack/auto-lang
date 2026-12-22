@@ -1096,11 +1096,20 @@ fn v01_generated_two_file_edit_reopen_matches_cold_rebuild() {
         let mut mods = generated_project_closure();
         mods.push(("main.at".into(), bind_project_driver()));
         let av = prepare_av("v01-edit", &mods);
-        let sc1 = format!("cold|{}|main.at,util.at", d.to_str().unwrap());
+        // Cold read of the 1-returning project and cold read of a separate
+        // copy of the edited 9-returning project in one driver invocation.
+        let sc1 = format!(
+            "cold|{}|main.at,util.at;cold2|{}|main.at,util.at",
+            d.to_str().unwrap(),
+            d2.to_str().unwrap()
+        );
         let out = av.run_env("v01-edit", &[("AAC1428_SCENARIOS", &sc1)]);
         let cold = section(&out, "cold").to_string();
         assert!(cold.contains("target_loc=1 util.at 7..31"), "{cold}");
-        // Edit the callee and re-read the same project directory.
+        let cold2 = section(&out, "cold2").to_string();
+        // Reopen: re-read the same project directory after editing the callee
+        // (`d` now holds return 9). Must equal the cold build of the same
+        // content (`cold2`), while differing from the original `cold`.
         std::fs::write(d.join("util.at"), "pub fn hello() int { return 9 }\n").unwrap();
         let sc2 = format!("edited|{}|main.at,util.at", d.to_str().unwrap());
         let out = av.run_env("v01-edit", &[("AAC1428_SCENARIOS", &sc2)]);
@@ -1111,11 +1120,6 @@ fn v01_generated_two_file_edit_reopen_matches_cold_rebuild() {
             cold.lines().find(|l| l.starts_with("BIND ")),
             edited.lines().find(|l| l.starts_with("BIND "))
         );
-        // Reopen: a fresh read of a separate copy of the edited project is
-        // the cold build and must equal the edited re-read.
-        let sc3 = format!("cold2|{}|main.at,util.at", d2.to_str().unwrap());
-        let out = av.run_env("v01-edit", &[("AAC1428_SCENARIOS", &sc3)]);
-        let cold2 = section(&out, "cold2").to_string();
         assert_eq!(edited, cold2, "edit+reopen must equal cold build");
     });
 }
