@@ -1146,6 +1146,9 @@ fn v03_generated_project_native_prepared_driver() {
         let d = native_dir.join("samples").join(size);
         let text = run("parse", &d, &["PARSE rows="]);
         assert!(text.contains(" 0 entry.at 3..7"), "{size}: {text}");
+        // Trailing declaration and its file-relative range prove the whole
+        // valid file was catalogued (last fn-item at 0..26).
+        assert!(text.contains("decl=2 0 entry.at 0..26"), "{size}: {text}");
     }
     let over = run(
         "catalog",

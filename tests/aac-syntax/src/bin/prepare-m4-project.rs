@@ -707,7 +707,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let (pos, t_pos) = run_driver(&exe, &root, "position", &file, "entry.at", "entry.at")?;
         let ok = parsed.starts_with("PARSE rows=")
             && parsed.contains(&format!("bytes={size}"))
-            && parsed.contains(" 0 entry.at 3..7");
+            && parsed.contains(" 0 entry.at 3..7")
+            && parsed.contains("decl=2 0 entry.at 0..26");
         rows.push(format!(
             "{{\"kind\":\"{kind}\",\"bytes\":{size},\"parse_ok\":{ok},\"parse_s\":{t_parse:.4},\"peer_rss_kb\":{},\"position_s\":{t_pos:.4},\"parse\":{parsed:?},\"position\":{pos:?}}}",
             peak_kb.map(|v| v.to_string()).unwrap_or_else(|| "null".into()),

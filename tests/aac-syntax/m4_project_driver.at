@@ -25,6 +25,7 @@ use app.semantic_tree.span_text
 use app.source_position.position_report
 use app.semantic_frontend.frontend_observe_semantic_source
 use app.semantic_frontend.frontend_ast_stride
+use app.semantic_frontend.frontend_ast_kind_name
 use app.paged_file.paged_read_file_capped
 use app.semantic_frontend.frontend_ast_stride as ast_stride
 use std.env.get
@@ -49,13 +50,17 @@ fn run_parse(file Str, out Str) int {
     let n = paged_len(ast) / ast_stride()
     var last_rule = -1
     var name_row = -1
+    var last_decl = -1
     var row = 0
     for (row < n) {
         if (paged_get(ast, row * ast_stride() + 2) >= 2097152) { last_rule = row }
         if (paged_get(ast, row * ast_stride() + 4) == 3 && paged_get(ast, row * ast_stride() + 5) == 7) { name_row = row }
+        // A top-level `fn-item` declaration row; retain the last one (the
+        // trailing declaration that proves the whole file was catalogued).
+        if (frontend_ast_kind_name(List<int>.new(), paged_get(ast, row * ast_stride() + 2)) == "fn-item") { last_decl = row }
         row = row + 1
     }
-    let report = "PARSE rows=" + from_int(n) + " bytes=" + from_int(paged_len(src)) + " last_rule=" + from_int(last_rule) + " " + catalog_locate(files, name, ast, last_rule) + " name=" + from_int(name_row) + " " + catalog_locate(files, name, ast, name_row)
+    let report = "PARSE rows=" + from_int(n) + " bytes=" + from_int(paged_len(src)) + " last_rule=" + from_int(last_rule) + " " + catalog_locate(files, name, ast, last_rule) + " name=" + from_int(name_row) + " " + catalog_locate(files, name, ast, name_row) + " decl=" + from_int(last_decl) + " " + catalog_locate(files, name, ast, last_decl)
     return say(out, report)
 }
 
