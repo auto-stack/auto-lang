@@ -28,6 +28,7 @@ use app.semantic_tree.n_rules
 use app.semantic_tree.rule_kind
 use app.semantic_tree.rule_name
 use std.conv.from_int
+use std.time.mono_ms
 use app.digest.utf8_bytes
 
 fn module_name(modules List<List<int>>, id int) Str {
@@ -1123,7 +1124,7 @@ pub fn domain_role_inputs_valid(rules List<Str>, roles List<Str>, allowed List<S
 // role conflicts, invalid identifiers, whitespace/newline labels, and
 // unknown roles. Reads the caller arrays into arenas without rotating the
 // caller state; lookups are O(1) per entry.
-pub fn domain_validate_roles(rules List<Str>, roles List<Str>, allowed List<Str>, err_out List<Str>) int {
+pub fn domain_validate_roles_bounded(rules List<Str>, roles List<Str>, allowed List<Str>, err_out List<Str>, fuel List<int>, deadline i64) int {
     let input_errs = List<Str>.new()
     let in_rc = domain_role_inputs_valid(rules, roles, allowed, List<Str>.new(), false, input_errs)
     if (in_rc != 0) {
@@ -1136,7 +1137,6 @@ pub fn domain_validate_roles(rules List<Str>, roles List<Str>, allowed List<Str>
     let allowed_arena = paged_new()
     let allowed_dir = paged_new()
     strlist_copy(arena, dir, rules)
-    // Reuse one arena for both rules and roles: rules at 0..n, roles at n..2n.
     let role_arena = paged_new()
     let role_dir = paged_new()
     strlist_copy(role_arena, role_dir, roles)
@@ -1150,6 +1150,11 @@ pub fn domain_validate_roles(rules List<Str>, roles List<Str>, allowed List<Str>
     let n = strlist_count(dir)
     var i = 0
     for (i < n) {
+        if (!take_step(fuel, deadline)) {
+            err_out.push("domain.role.budget")
+            err_out.push("budget exhausted")
+            return -6
+        }
         let rule = strlist_get(arena, dir, i)
         let role = strlist_get(role_arena, role_dir, i)
         if (rule.len() == 0 || role.len() == 0) {
@@ -1184,6 +1189,16 @@ pub fn domain_validate_roles(rules List<Str>, roles List<Str>, allowed List<Str>
     return 0
 }
 
+// Compatibility wrapper: the validation is linear in the table size, so
+// derive a generous deterministic step budget and a bounded deadline.
+pub fn domain_validate_roles(rules List<Str>, roles List<Str>, allowed List<Str>, err_out List<Str>) int {
+    var budget = 256 + (rules.len() + roles.len() + allowed.len()) * 64
+    var fuel = List<int>.new()
+    fuel.push(budget)
+    let deadline = mono_ms() + 10000i64
+    return domain_validate_roles_bounded(rules, roles, allowed, err_out, fuel, deadline)
+}
+
 // Classify AST rows strictly via exact rule-name equality in the validated
 // role table (zero prefix guessing). Ordinary statements are untouched.
 // `src` is intentionally not a parameter (it was always unused).
@@ -1197,7 +1212,7 @@ pub fn domain_classify_by_roles(pg List<int>, ast List<List<int>>, rules List<St
         return "ERROR " + input_errs.get(0) + " " + input_errs.get(1) + "\n"
     }
     let errs = List<Str>.new()
-    let valid = domain_validate_roles(rules, roles, allowed, errs)
+    let valid = domain_validate_roles_bounded(rules, roles, allowed, errs, fuel, deadline)
     if (valid != 0) {
         return "ERROR " + errs.get(0) + " " + errs.get(1) + "\n"
     }

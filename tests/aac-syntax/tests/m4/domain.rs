@@ -696,6 +696,59 @@ fn v01_ordinary_fn_and_add_event_oracle_parity() {
 }
 
 #[test]
+fn v01_multiline_msg_variants_all_read_and_duplicate_detected() {
+    run_on_big_stack(|| {
+        // Newline-separated msg variants live in separate `age-msg-variants`
+        // sibling blocks; the repair must read all of them (no dropped rows)
+        // and still report a duplicate when two blocks declare the same name.
+        let grammar = compile_profile(AUTO_SOURCE_GRAMMAR, "age-component")
+            .expect("compile age-component profile");
+        let src = "node Counter {\n    msg Msg {\n        Add(int)\n        Sub(int)\n        Add(int)\n    }\n    model {\n        count int = 0\n    }\n    view {\n        text \"c\" {}\n    }\n}\n";
+        let (shim, loader, summary) = build_exact_pg_shim(&grammar, src);
+        let _ = summary;
+        let main_src = format!(
+            "use app.paged.paged_new\n\
+use app.paged.paged_push\n\
+use app.semantic_tree.build_child_index\n\
+use app.domains.domain_event_report\n\
+use std.time.mono_ms\n\
+{loader}\n\
+fn main() Str {{\n\
+    let pg = List<int>.new()\n\
+    let ast = paged_new()\n\
+    let src = paged_new()\n\
+    let mods = paged_new()\n\
+    load_rows(ast)\n\
+    load_src(src)\n\
+    paged_push(mods, 5)\n\
+    push_str_bytes(mods, \"app.m\")\n\
+    let links = paged_new()\n\
+    if (!build_child_index(ast, links)) {{ return \"ERR links\" }}\n\
+    var fuel = List<int>.new()\n\
+    fuel.push(500000)\n\
+    let dl = mono_ms() + 10000i64\n\
+    return domain_event_report(pg, ast, links, src, mods, fuel, dl)\n\
+}}\n"
+        );
+        let mut files = domain_av_modules(&main_src);
+        files.retain(|(n, _)| n != "syntax_program.at" && n != "source_ast.at");
+        files.push((
+            "syntax_program.at".into(),
+            format!("{shim}\npub fn rule_count(pg List<int>) int {{ return n_rules(pg) }}\n"),
+        ));
+        files.push(("source_ast.at".into(), SOURCE_AST_SHIM.into()));
+        let out = exec_auto_av("v01_multiline_msg_variants", &files)
+            .expect("AV multiline msg variants");
+        assert!(out.contains("DOMAIN-MSG 2 19 Add 1 int "), "{out}");
+        assert!(out.contains("DOMAIN-MSG 2 28 Sub 1 int "), "second newline-separated msg variant must be read:\n{out}");
+        assert!(
+            out.contains("DOMAIN-DIAG source.age.msg-duplicate "),
+            "duplicate across newline-separated variant blocks must be reported:\n{out}"
+        );
+    });
+}
+
+#[test]
 fn v01_auto_domains_event_audit_and_dispatch_gate() {
     run_on_big_stack(|| {
         let grammar = compile_profile(AUTO_SOURCE_GRAMMAR, "age-component")
