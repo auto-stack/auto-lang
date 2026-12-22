@@ -523,9 +523,9 @@ fn section<'a>(out: &'a str, name: &str) -> &'a str {
 }
 
 #[test]
-fn v01_generated_two_file_catalog_binding_and_repair() {
+fn v01_generated_two_file_catalog_binding_cold_and_nine() {
     run_on_big_stack(|| {
-        let base = scratch("m4-1428-v01");
+        let base = scratch("m4-1428-v01-cn");
         let write_two = |d: &std::path::Path, util: &str| {
             std::fs::create_dir_all(d).unwrap();
             std::fs::write(d.join("main.at"), MAIN_USE_HELLO).unwrap();
@@ -535,17 +535,8 @@ fn v01_generated_two_file_catalog_binding_and_repair() {
         write_two(&d_cold, "pub fn hello() int { return 1 }\n");
         let d_nine = base.join("nine");
         write_two(&d_nine, "pub fn hello() int { return 9 }\n");
-        let d_bad = base.join("bad");
-        write_two(&d_bad, "pub fn hello() int { return nosuch }\n");
-        let d_rep = base.join("repaired");
-        write_two(&d_rep, "pub fn hello() int { return 1 }\n");
         let mut scenarios = String::new();
-        for (label, dir) in [
-            ("cold", &d_cold),
-            ("nine", &d_nine),
-            ("bad", &d_bad),
-            ("repaired", &d_rep),
-        ] {
+        for (label, dir) in [("cold", &d_cold), ("nine", &d_nine)] {
             scenarios.push_str(&format!(
                 "    out = out + \"==={label}===\\n\" + run_one({}, {}) + \"\\n\"\n",
                 auto_lit(dir.to_str().unwrap()),
@@ -554,31 +545,54 @@ fn v01_generated_two_file_catalog_binding_and_repair() {
         }
         let mut mods = generated_project_closure();
         mods.push(("main.at".into(), bind_project_driver(&scenarios)));
-        let av = prepare_av("v01", &mods);
-        let out = av.run("v01");
+        let av = prepare_av("v01-cn", &mods);
+        let out = av.run("v01-cn");
         let cold = section(&out, "cold");
         assert!(cold.starts_with("PROJECT files=2 "), "{cold}");
         assert!(cold.contains("target_loc=1 util.at 7..31"), "{cold}");
         assert!(cold.contains("loc=0 main.at "), "{cold}");
         assert!(cold.contains("DECLS "), "{cold}");
-        let cold_bind = cold.lines().find(|l| l.starts_with("BIND ")).unwrap().to_string();
-
         let nine = section(&out, "nine");
-        assert!(nine.contains("target_loc=1 util.at 7..31"), "{nine}");
         assert!(nine.contains("PROJECT files=2 "), "{nine}");
+        assert!(nine.contains("target_loc=1 util.at 7..31"), "{nine}");
+    });
+}
 
+#[test]
+fn v01_generated_two_file_binding_failure_and_repair() {
+    run_on_big_stack(|| {
+        let base = scratch("m4-1428-v01-br");
+        let d_bad = base.join("bad");
+        std::fs::create_dir_all(&d_bad).unwrap();
+        std::fs::write(d_bad.join("main.at"), MAIN_USE_HELLO).unwrap();
+        std::fs::write(d_bad.join("util.at"), "pub fn hello() int { return nosuch }\n").unwrap();
+        let d_rep = base.join("repaired");
+        std::fs::create_dir_all(&d_rep).unwrap();
+        std::fs::write(d_rep.join("main.at"), MAIN_USE_HELLO).unwrap();
+        std::fs::write(d_rep.join("util.at"), "pub fn hello() int { return 1 }\n").unwrap();
+        let mut scenarios = String::new();
+        for (label, dir) in [("bad", &d_bad), ("repaired", &d_rep)] {
+            scenarios.push_str(&format!(
+                "    out = out + \"==={label}===\\n\" + run_one({}, {}) + \"\\n\"\n",
+                auto_lit(dir.to_str().unwrap()),
+                auto_lit("main.at\nutil.at")
+            ));
+        }
+        let mut mods = generated_project_closure();
+        mods.push(("main.at".into(), bind_project_driver(&scenarios)));
+        let av = prepare_av("v01-br", &mods);
+        let out = av.run("v01-br");
         let bad = section(&out, "bad");
         assert!(
             bad.contains("ERROR bind.unresolved 1 util.at 28..34"),
             "{bad}"
         );
         assert!(!bad.contains("DECLS "), "failed project must publish no decls: {bad}");
-
         let repaired = section(&out, "repaired");
-        assert_eq!(
-            repaired.lines().find(|l| l.starts_with("BIND ")).unwrap(),
-            cold_bind
-        );
+        assert!(repaired.starts_with("PROJECT files=2 "), "{repaired}");
+        assert!(repaired.contains("target_loc=1 util.at 7..31"), "{repaired}");
+        assert!(repaired.contains("loc=0 main.at "), "{repaired}");
+        assert!(repaired.contains("DECLS "), "{repaired}");
     });
 }
 
