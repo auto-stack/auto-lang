@@ -1190,17 +1190,23 @@ fn v03_generated_project_native_prepared_driver() {
         .contains("bytes <= 65536 - paged_len(out)")
         || include_str!("../../fixtures/aace-frontend/aac/aace_frontend_rt.at")
             .contains("paged_len(marks) > 65532");
-    let big = run("fstr", &native_dir.join("samples/fstr66000"), &["FSTR rc="]);
-    if capped {
-        assert!(
-            big.contains("rc=-3"),
-            "capped bundle must refuse >64K: {big}"
+    for sample in ["fstr66000", "fstr512k"] {
+        let big = run(
+            "fstr",
+            &native_dir.join("samples").join(sample),
+            &["FSTR rc="],
         );
-    } else {
-        assert!(
-            !big.contains("rc=-3") && big.contains("caps=2 diags=0"),
-            "re-locked bundle must capture >64K: {big}"
-        );
+        if capped {
+            assert!(
+                big.contains("rc=-3"),
+                "capped bundle must refuse >64K ({sample}): {big}"
+            );
+        } else {
+            assert!(
+                !big.contains("rc=-3") && big.contains("caps=2 diags=0"),
+                "re-locked bundle must capture >64K ({sample}): {big}"
+            );
+        }
     }
 }
 
