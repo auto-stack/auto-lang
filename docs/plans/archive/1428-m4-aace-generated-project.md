@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1428
-status: reviewed
+status: archived
 feature_name: "M4 · 生成版的源码目录、格式串与跨模块编译"
 author: [Codex]
 created_at: 2026-12-22
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-source-frontend.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 6
+current_step: 7
 total_steps: 7
 ---
 
@@ -87,7 +87,7 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 - [x] T-03 · work · 接 T-02b 与 Parser-021 T-04b，接实际捕获与位置回映，验证错误修复和含 `f"..."` 的跨页/大文件全解析。V-02、V-03，AC-02。
 - [x] T-04 · work · 接 T-03，在 1426 基面复验编辑与重开，执行 §6 完整组和原生验证，回交两仓实测差异。V-01～03，AC-01、AC-02。
 - [x] T-05 · review · 接 T-04，独立在同树复核 §6 的真实路径与失败出口，记录结论。AC-03。
-- [ ] T-06 · merge · 接 T-05 通过，复验并合回 `aace-dev`，沉淀 SD-01、报告、路线和归档，核清理结果。AC-04。
+- [x] T-06 · merge · 接 T-05 通过，复验并合回 `aace-dev`，沉淀 SD-01、报告、路线和归档，核清理结果。AC-04。
 
 ## 9. 复审记录
 
@@ -139,6 +139,9 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 2026-12-23 · stage: work · PLAN-1428 r2 (review repair) · fix commit `94a3e0c2c`: F-01 `big_program` now filler-first + `fn main` at EOF with byte-exact declaration/name ranges asserted (`59999..524288 B` e.g. 524288 → `decl=2 0 entry.at 524261..524287`); driver derives the trailing name row from the AST (no hardcoded `3..7`); tightened V-02 HIR check to pin declaration `ws.util.__fstr` and `callee: "d40"`; corrected `frontend.rs` cross-page test name/comments to note native host-boundary coverage; removed unused imports in `source_catalog.at` and `syntax_smoke.at`. Rebuilt native driver `r52-native` (build `22.98s`, blake3 `f64c3eff…`) all 13 samples PASS; replay `r52-native` + `r21-semantic` 2/2 PASS; full lane `r53-full` all 7 rows PASS (cold/nine/bad/repair ABC 224 exec 1/9/null/1; `v02_full_fstr_hir` 20.06s; bad 5.60s; rep 16.13s); `generated_project` 10 例（8+2 ignored）PASS. Pending Round 2 independent re-review.
 
 2026-12-23 · stage: review · PLAN-1428 r2 (Round 2) · outcome: **pass** · reviewed_commit: `94a3e0c2c69ad28ca750211277cf0395540fbe40` · independent read-only reviewer (same reviewer, separate context) · [formal review](../../reviews/plan-1428.md). F-01 closed: `big_program` now places filler first and the sole `fn main` declaration at EOF; assertions require `decl=2 0 entry.at <N-27>..<N-1>` and name ident `<N-24>..<N-20>` (independently checked `r52-native/samples` bytes: decl_start 59972/59973/59974/204773/524261 to EOF); driver derives trailing name row from AST. Non-blocking follow-ups confirmed (V-02 HIR pins `name: "ws.util.__fstr"` + `callee: "d40"`; `frontend.rs` comments corrected; unused imports removed). Reviewed scope: AC-01 pass with limits, AC-02 pass, AC-03 pass; residual limits: native/full lanes not re-run by reviewer beyond `r52-native` replay, 10-group union inspected from recorded receipts (merge re-ran at `94a3e0c2c`: `r55-union10` 10/10 groups 513 executed, gate true, state `5b55dc85…`, driver `126.406s`; `r54-gen1` re-prep rc=0), pre-existing stale `auto-parser@2f7175c` comments in `domain_rows.rs`/`incremental.rs` out of fix scope.
+
+2026-12-23 · stage: merge · PLAN-1428 r2 · outcome: **pass** · delivery commit `94a3e0c2c69ad28ca750211277cf0395540fbe40` fast-forwarded onto `auto-lang/aace-dev` (`e03ffbb90…` → `94a3e0c2c…`; `git diff 94a3e0c2c aace-dev` empty; `Cargo.lock` unchanged); SD-01 `docs/specs/auto-ac/aac-source-frontend.md` PLAN-1428 section landed; [report](../../reports/plan-1428.md); [review](../../reviews/plan-1428.md); roadmap row updated; archived at `docs/plans/archive/1428-m4-aace-generated-project.md`. Frozen union re-run at fix commit `r55-union10` (10/10 groups 513 executed, gate true, state `5b55dc85…`, prep `18.716s`, driver `126.406s`, Gen1 re-prep `r54-gen1` rc=0). Pending handoff: 1430/1431/1432, M4-W (Windows), M4-A (Aunix x64), Parser-021 `T-04b` merge to `auto-parser/main`.
+2026-12-23 · stage: merge · cleanup verified · worktree `~/.codex/worktrees/lang-1428/auto-lang` (clean, 0 symlinks) removed; merged branch `plan-1428-dev` (`94a3e0c2c`, contained in `aace-dev`) deleted; empty group dir removed; plan scratch `~/autostack/plan-artifacts/plan-1428/` (392,053 files / 8.8 GB) deleted and recorded in `.retention/policy.json` (`deleted` entry with plan/review/report SHA-256 + `landed_commit 94a3e0c2c`). No named holds. Artifact freshness/batch: 1428 not a 10-multiple or milestone closing, no `cargo t all` due.
 
 ## 10. 待澄清事项
 
