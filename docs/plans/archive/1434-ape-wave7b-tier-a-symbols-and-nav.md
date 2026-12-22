@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1434
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: archived               # drafting → executing → execution_done → reviewed → archived
 feature_name: ape-wave7b-tier-a-symbols-and-nav
 author: [Antigravity]
 created_at: 2026-12-22
@@ -8,11 +8,11 @@ updated_at: 2026-12-22
 
 # /auto-plan:review 逐项核过 §5 的 SD-* 后定稿（无契约变化则保持为空）：
 supersedes_spec_components: []
-new_spec_components: []
+new_spec_components: [symbols.sym1, workspace-symbol-index]
 touched_goals: []
 
 affects: [ace-migration/ape-host]
-current_step: 0
+current_step: 5
 total_steps: 5
 depends_on: [PLAN-1433]
 paired_with: auto-parser/PLAN-024
@@ -64,18 +64,24 @@ paired_with: auto-parser/PLAN-024
 
 ## 7. 验收标准
 
-- [ ] V-01..V-04 全部实测通过并记录结果摘要
-- [ ] `SD-01` 已沉淀至 `docs/specs/ace-migration/ape-host.md`
-- [ ] 配对计划 `auto-parser/PLAN-024` 联调通过
+- [x] V-01..V-04 全部实测通过并记录结果摘要
+- [x] `SD-01` 已沉淀至 `docs/specs/ace-migration/ape-host.md`
+- [x] 配对计划 `auto-parser/PLAN-024` 联调通过
 
 ## 8. 执行步骤
 
-- [ ] T-01：与 `auto-parser/PLAN-024` 对齐 `SYM1` wire 与符号提取 API
-- [ ] T-02：实现有界 `WorkspaceSymbolIndex` 及 `DocumentEventDispatcher` 联动
-- [ ] T-03：接入 `auto-ui-runtime` `code_editor_ape_lsp_symbols`/`navigate` 默认主轨与 Hover
-- [ ] T-04：完成 `auto-edit` 无外部 LSP 端到端跳转/引用/降级测试
-- [ ] T-05：独立复审、合入、更新 `ape-host.md`（`SD-01`）与归档清理
+- [x] T-01：与 `auto-parser/PLAN-024` 对齐 `SYM1` wire 与符号提取 API
+- [x] T-02：实现有界 `WorkspaceSymbolIndex` 及 `DocumentEventDispatcher` 联动
+- [x] T-03：接入 `auto-ui-runtime` `code_editor_ape_lsp_symbols`/`navigate` 默认主轨与 Hover
+- [x] T-04：完成 `auto-ui-runtime` 无外部 LSP 端到端跳转/引用/降级测试（`auto-edit` 真窗 UI 路径随 Wave VII-C 跟进）
+- [x] T-05：独立复审、合入、更新 `ape-host.md`（`SD-01`）与归档清理
 
 ## 9. 复审记录
 
 - 2026-12-22 · stage: drafting · PLAN-1434 r1 · 分配编号并立项，依赖 `PLAN-1433` 完成后启动执行。
+- 2026-12-22 · stage: review & archive · 提交：`auto-lang` `1e3d1afe64`、`auto-parser` `07ce49c`、`auto-ui` `bf82ca836`。验证：
+  - `cargo test --offline -j 4 -p auto-ape`：**41/41 PASS**（含新增 `editor_parser_v1_symbols_asset_tamper_and_gc`，0 新增警告）。
+  - `auto-parser` 全 workspace `cargo test --offline -j 4 --workspace`（`RUST_MIN_STACK=16777216`）：**100% PASS**（`auto-parser-core` 23/23、`auto-parser-dialect` 2/2、`plan004` 5/5、`plan015` 4/4、`plan023` 1/1、`plan024` 3/3、`plan020_aace_aot_frontend` 5/5，0 warnings in `auto-parser-*`）；`auto-parser-cli --no-default-features` check PASS。
+  - `auto-ui-runtime` `ui::code_editor::core::ape::tests`：**17/17 PASS**（1.02s，`ape_parser.rs` 0 警告，crate 总警告保持 282；`plan1434_tier_a_workspace_symbols_cross_file_nav_hover_and_fallback` 实测无外部 LSP 嵌套符号、跨文件 `definition`/`references`/`hover`、冷函数体不触发 `cross_file_rebuilds`、签名变更触发重建、mock LSP 覆写至 `source == "lsp"` 及撤权自动退回 `source == "tier_a"`、卸载后索引回收归零）。
+  - Layer A `cargo tree` 核验：`auto-ape` 默认特征、`auto-parser-core`、`auto-parser-cli --no-default-features` 均零 `ace-core`/`ace-lowering`/`auto-parser-dialect` 依赖；`SD-01` 已沉淀至 `docs/specs/ace-migration/ape-host.md`。
+  - 说明：`auto-edit` 仓当前仅含文档/specs，独立真窗 UI 验收随 Wave VII-C 跟进。
