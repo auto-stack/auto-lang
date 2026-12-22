@@ -1293,38 +1293,87 @@ fn v02_compare_frontends_rust_hw_and_generated_cst() {
         let (_manifest, gen_files) = load_pinned_generated();
         let key_ok = check_key_for("v02-ok", "cst", V02_VALID_SRC);
         let rust_ok = rust_scalar_obs(V02_VALID_SRC, &key_ok);
-        let mut gen_cst_driver_mods = gen_files;
-        gen_cst_driver_mods.push((
-            "main.at".to_string(),
-            format!(
-                r#"use app.aace_gen_ast.aace_parse_report
-fn main() Str {{ return aace_parse_report({V02_VALID_SRC:?}) }}"#
-            ),
-        ));
-        let gen_cst_raw = match run_av_package_only("v02-gen-cst", &gen_cst_driver_mods).unwrap() {
-            ExecOutcome::Success {
-                value: Value::Str(h),
-                ..
-            } => String::from_utf8(h.bytes().to_vec()).unwrap(),
-            other => panic!("unexpected gen cst outcome: {other:?}"),
+        // Exercise the REAL generated adapter strict + tolerant entries and
+        // derive stage/diagnostics/losslessness from the observed report
+        // instead of hard-coding ParseOk / lossless:true after dropping DIAGS.
+        let gen_driver = format!(
+            r#"use app.aace_frontend_rt.rt_int_to_str
+use app.aace_frontend_rt.rt_str_to_paged_bytes
+use app.aace_frontend_rt.paged_to_host_checked
+use app.paged.paged_len
+use app.paged.paged_new
+use app.semantic_frontend.frontend_parse_semantic_source
+use app.semantic_frontend.frontend_observe_semantic_source
+use app.semantic_frontend.frontend_cst_canonical
+use app.semantic_frontend.frontend_ast_stride
+use app.semantic_frontend.frontend_render_diagnostics
+
+fn main() Str {{
+    var pg = List<int>.new()
+    var firsts = paged_new()
+    var nullable = paged_new()
+    var src256 = rt_str_to_paged_bytes({V02_VALID_SRC:?})
+    var host = paged_new()
+    let _n = paged_to_host_checked(src256, host)
+    var rows = paged_new()
+    var diag = paged_new()
+    let strict_rc = frontend_parse_semantic_source(pg, 0, host, 0, 0, rows, diag, firsts, nullable)
+    var meta = List<int>.new()
+    meta.push(0)
+    var trees = paged_new()
+    var edges = paged_new()
+    var decls = paged_new()
+    var orows = paged_new()
+    var odiag = paged_new()
+    var caps = paged_new()
+    let obs_rc = frontend_observe_semantic_source(pg, 0, host, 0, 0, meta, trees, edges, decls, orows, odiag, caps)
+    var out = "STRICT=" + rt_int_to_str(strict_rc) + " STROWS=" + rt_int_to_str(paged_len(rows) / frontend_ast_stride()) + " OBS=" + rt_int_to_str(obs_rc) + " OROWS=" + rt_int_to_str(paged_len(orows) / frontend_ast_stride()) + " OD=" + rt_int_to_str(paged_len(odiag) / 4) + "\n"
+    out = out + "CST\n" + frontend_cst_canonical(trees, edges, decls, meta.get(0))
+    out = out + "DIAGS\n" + frontend_render_diagnostics(odiag)
+    return out
+}}
+"#
+        );
+        let gen_cst_driver_mods = generated_semantic_modules(&gen_files, &gen_driver);
+        let gen_cst_raw = run_av_auto_package_str("v02-gen-cst", &gen_cst_driver_mods, None)
+            .expect("generated cst compare run");
+        let (head, rest) = gen_cst_raw.split_once("\n").unwrap();
+        assert!(head.contains("STRICT=30 STROWS=30 OBS=30 OROWS=30 OD=0"), "{gen_cst_raw}");
+        let (cst_part, diag_part) = rest.split_once("DIAGS\n").unwrap();
+        let cst_body = cst_part.strip_prefix("CST\n").unwrap().to_string();
+        let gen_diags: Vec<DiagnosticEntry> = diag_part
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .map(|line| {
+                let (span, message) = line.split_once(' ').expect("diag span/message");
+                let (s, e) = span.split_once("..").expect("diag range");
+                DiagnosticEntry {
+                    start: s.parse().unwrap(),
+                    end: e.parse().unwrap(),
+                    message: message.to_string(),
+                }
+            })
+            .collect();
+        let gen_stage = if gen_diags.is_empty() {
+            ParseStage::ParseOk
+        } else {
+            ParseStage::ParseError
         };
-        let (cst_part, _) = gen_cst_raw.split_once("DIAGS\n").unwrap();
-        let cst_body = cst_part.strip_prefix("CANON\n").unwrap().to_string();
         let gen_ok = FrontendObservation {
             key: key_ok.clone(),
             identity: ExecutionIdentity {
                 frontend: FrontendExecutor::GeneratedAutoAv,
-                entrypoint: "aace_gen_ast::parse_semantic_source".to_string(),
+                entrypoint: "app.semantic_frontend.frontend_observe_semantic_source".to_string(),
                 build_version: env!("CARGO_PKG_VERSION").to_string(),
                 platform: ExecutionIdentity::current_platform(),
                 profile: "scalar".to_string(),
                 grammar_sha256: sha256_hex(&sha256(AUTO_SOURCE_GRAMMAR.as_bytes())),
                 status: ExecutionStatus::Executed,
             },
-            stage: ParseStage::ParseOk,
+            stage: gen_stage,
             canonical_cst: cst_body,
-            diagnostics: Vec::new(),
-            lossless: true,
+            diagnostics: gen_diags,
+            lossless: head.contains("STRICT=30 STROWS=30"),
         };
         let hw_ok = super::corpus::run_handwritten_auto_av("v02-hw-cst", V02_VALID_SRC, &key_ok);
         let report = compare_frontends(

@@ -28,7 +28,7 @@ use app.semantic_tree.row_count
 use app.semantic_tree.span_text
 use app.semantic_tree.spelling
 use app.semantic_tree.start_of
-use app.source_ast.find_ast_kind
+use app.semantic_frontend.frontend_find_ast_kind as find_ast_kind
 use std.conv.from_int
 
 pub fn sched_singleton_error() int { return -194 }

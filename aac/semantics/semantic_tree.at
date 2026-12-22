@@ -79,7 +79,7 @@ pub fn span_text(src List<List<int>>, start int, end int) Str {
     var pos = start
     for (pos < end) {
         var chunk_end = pos + 32768
-        if (chunk_end > end) {
+        if (chunk_end >= end) {
             chunk_end = end
         } else {
             var back = 0

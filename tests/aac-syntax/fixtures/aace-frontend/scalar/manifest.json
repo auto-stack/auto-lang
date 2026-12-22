@@ -1,6 +1,6 @@
 {
   "schema": "m4-aace-frontend-pin/1",
-  "auto_parser_commit": "2f7175cc5a991e90c59af199207451ae7d5a09db",
+  "auto_parser_commit": "288c0bc47c159399c80f51381b3cd1f3eb1642dd",
   "grammar_name": "auto-source/scalar",
   "grammar_path": "grammars/auto-source.at",
   "grammar_source_sha256": "f5d5b424d6fb98207410b9eab2d0864fd2b5ab8d7f977f0bfdef66fa1a55a988",
@@ -8,35 +8,35 @@
   "grammar_id": "c6105d6196fe36b4b8e7113bfedfb5a24858ddb9376787f3bc62d935dfaa00c4",
   "codec_version": 6,
   "contract_version": 2,
-  "source_hash": "3fddc1cd5cdc9893421116549c4b2a510a5da62a398aaeb6b5c9273021cd9008",
+  "source_hash": "e44f0323e286392c6026a512b37ec4eb9a31bf7907642455b0b2e9b96981ede3",
   "internal_page_elems": 256,
   "host_page_elems": 32768,
   "max_source_bytes": 524288,
   "files": [
     {
       "name": "aace_frontend_rt.at",
-      "bytes": 22191,
-      "sha256": "6774796128eb49be70c7fe69d080bd84c631b7681e30e4a63060d1f0b0eefe03"
+      "bytes": 37669,
+      "sha256": "94bf714dd03151e3651a03f21bfd6cb4a4646c380eacfde9fc1eb1acedef31d6"
     },
     {
       "name": "aace_gen_kinds.at",
-      "bytes": 42679,
-      "sha256": "f04f13c7e0bd24846f4c6929c8d0ad1b9ec9dcf2409284de4b9a3e3dd916ac6e"
+      "bytes": 42717,
+      "sha256": "982523b6e4236c6637defa310341ff6b66c07bbb47e40bc62559d351432b4d0f"
     },
     {
       "name": "aace_gen_lexer.at",
       "bytes": 77712,
-      "sha256": "d0215bd781a364ff1d04924fa69398989f9ced549b9dc58431bbdbffd5e893e3"
+      "sha256": "8c32d1eb694e660919e717ddaea72a05d65c20b250bb751639d18025e564e1d6"
     },
     {
       "name": "aace_gen_parser.at",
       "bytes": 86400,
-      "sha256": "a448eae4ee47a3639de4e96db0355e2e20e5a1d1d84dae01422e0d22de08855b"
+      "sha256": "3b1065bc0564e9bfa8f2dea6704c7ef241e54d72107650216e1d26a4ce9760b3"
     },
     {
       "name": "aace_gen_ast.at",
-      "bytes": 29384,
-      "sha256": "9f896cff3daee70927aa8eea3a864588c72d8fcc527fa76ef974ac56552a904d"
+      "bytes": 33437,
+      "sha256": "2ef6484909c52b38b387a8c7260c20a319d025801653ddd654eb3c1e89b0c607"
     }
   ]
 }

@@ -8,8 +8,10 @@
 
 use app.paged.paged_len
 use app.paged.paged_new
+use app.paged.paged_check_layout
 use app.paged.paged_utf8_valid
 use app.source_ast.ast_end
+use app.source_ast.ast_canonical
 use app.source_ast.ast_field
 use app.source_ast.ast_flags
 use app.source_ast.ast_kind
@@ -26,13 +28,21 @@ use app.syntax_cst.assert_lossless
 use app.syntax_cst.flag_generated
 use app.syntax_cst.has_error_nodes
 use app.syntax_cst.join_rows
+use app.syntax_frontend.fetch_parts
+use app.syntax_frontend.format_mode
 use app.syntax_frontend.parse_cst_for_semantics
 use app.syntax_frontend.str_to_bytes
 use app.syntax_fstr.format_text_flag
 use app.syntax_fstr.project_format_text
+use app.syntax_program.decode_program_parts
 use app.syntax_program.field_name
+use app.syntax_program.find_rule_kind
+use app.syntax_program.find_token_kind
+use app.syntax_program.n_tokens
+use app.syntax_program.n_rules
 use app.syntax_program.field_name_is
 use app.syntax_program.field_name_len
+use app.syntax_program.pg_ok
 
 pub fn frontend_id() Str { return "handwritten-auto-av" }
 pub fn frontend_contract_version() int { return 2 }
@@ -62,11 +72,43 @@ pub fn frontend_format_text_flag() int { return format_text_flag() }
 pub fn frontend_join_rows(rows List<Str>, count int) Str { return join_rows(rows, count) }
 pub fn frontend_str_to_bytes(s Str) List<int> { return str_to_bytes(s) }
 
+// Profile-driven directory/project entry shared with the generated adapter.
+// Handwritten keeps its compiled grammar program and format mode; the
+// generated adapter ignores the profile because its bundle is pre-bound.
+pub fn frontend_format_mode(profile Str) int { return format_mode(profile) }
+pub fn frontend_catalog_program(profile Str) List<int> {
+    return decode_program_parts(fetch_parts(profile))
+}
+pub fn frontend_program_ok(pg List<int>) bool { return pg_ok(pg) }
+pub fn frontend_ast_report(pg List<int>, ast List<List<int>>) Str {
+    return ast_canonical(pg, ast)
+}
+pub fn frontend_parse_profile_source(pg List<int>, profile Str, src List<List<int>>, id int, origin int, ast List<List<int>>, diagnostic List<List<int>>, firsts List<List<int>>, nullable List<List<int>>) int {
+    return frontend_parse_semantic_source(pg, frontend_format_mode(profile.clone()), src, id, origin, ast, diagnostic, firsts, nullable)
+}
+
+pub fn frontend_n_rules(pg List<int>) int { return n_rules(pg) }
+pub fn frontend_n_tokens(pg List<int>) int { return n_tokens(pg) }
+pub fn frontend_find_ast_kind(pg List<int>, expected Str) int {
+    let rk = find_rule_kind(pg, expected.clone())
+    if (rk >= 0) { return rk }
+    let tk = find_token_kind(pg, expected.clone())
+    if (tk >= 0) { return tk }
+    if (expected == "error") { return -1 }
+    if (expected == "missing") { return -2 }
+    if (expected == "call") { return -3 }
+    if (expected == "postfix") { return -4 }
+    if (expected == "unknown") { return -5 }
+    return -99
+}
+
 pub fn frontend_parse_semantic_source(pg List<int>, mode int, src List<List<int>>, id int, origin int, rows List<List<int>>, diagnostic List<List<int>>, firsts List<List<int>>, nullable List<List<int>>) int {
-    // Both size limits are resource refusals (-3): the 64 MiB front door and
-    // the 512 KiB per-module admission (raised from 256 KiB on the user ruling
-    // of 2026-11-24 so the largest subject module, syntax_grammar_data.at at
-    // ~334 KiB, is admitted). Only malformed UTF-8 is -4.
+    // Same admission/error-code contract as the generated adapter: invalid
+    // format mode (not 0..3) -> -10; incompatible page layout or pre-populated
+    // output buffers -> -9; size -> -3; malformed UTF-8 -> -4.
+    if (mode < 0 || mode > 3) { return -10 }
+    if (paged_check_layout(src, 32768) != 0) { return -9 }
+    if (rows.len() != 0 || diagnostic.len() != 0) { return -9 }
     if (paged_len(src) > 67108864 || paged_len(src) > 524288) { return -3 }
     if (!paged_utf8_valid(src)) { return -4 }
     var tree = paged_new()
@@ -82,6 +124,6 @@ pub fn frontend_parse_semantic_source(pg List<int>, mode int, src List<List<int>
     if (root < 0) { return root }
     if (paged_len(diagnostic) != 0 || has_error_nodes(tree, edges, root)) { return -7 }
     if (assert_lossless(tree, edges, decls, root, paged_len(src)) != 0) { return -8 }
-    project_format_text(tree, decls, captures)
+    if (project_format_text(tree, decls, captures) != 0) { return -1 }
     return project_ast(tree, edges, decls, root, paged_len(src), id, origin, rows)
 }

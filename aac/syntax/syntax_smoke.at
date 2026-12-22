@@ -10,6 +10,7 @@ use app.paged.paged_push
 use app.paged.paged_read_range
 use app.paged.paged_truncate
 use app.paged.paged_set
+use app.paged.paged_utf8_valid
 use app.syntax_frontend.fetch_parts
 use app.syntax_frontend.str_to_bytes
 use app.syntax_frontend.parse_cst
@@ -367,15 +368,10 @@ pub fn parse_byte_case(profile Str, srcb List<List<int>>, depth int, work int) S
     if (paged_len(srcb) > work) {
         return "PARSE_ERR 3"
     }
-    if (paged_len(srcb) > 60000) { return "SOURCE_ERR UTF8_SIZE" }
-    var flat = List<int>.new()
-    paged_read_range(srcb, 0, paged_len(srcb), flat)
-    let valid = decode_utf8(flat)
-    is valid {
-        Some(_) -> { return parse_source(profile, srcb, depth, work, false) }
-        None -> {}
-    }
-    return "SOURCE_ERR UTF8"
+    // Streaming validation over the paged bytes: no flat copy and no stale
+    // 60,000 B ceiling (512 KiB module admission is checked by the caller).
+    if (!paged_utf8_valid(srcb)) { return "SOURCE_ERR UTF8" }
+    return parse_source(profile, srcb, depth, work, false)
 }
 
 fn parse_source(profile Str, srcb List<List<int>>, depth int, work int, positions bool) Str {

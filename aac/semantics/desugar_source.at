@@ -24,7 +24,7 @@ use app.semantic_tree.first_child
 use app.semantic_tree.kind
 use app.semantic_tree.kind_code
 use app.semantic_tree.kind_is
-use app.source_ast.find_ast_kind
+use app.semantic_frontend.frontend_find_ast_kind as find_ast_kind
 use app.semantic_tree.next_sibling
 use app.semantic_tree.parent
 use app.semantic_tree.prefix_call

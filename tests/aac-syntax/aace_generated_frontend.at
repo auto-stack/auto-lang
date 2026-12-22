@@ -140,6 +140,30 @@ pub fn frontend_format_text_flag() int { return format_text_flag() }
 pub fn frontend_join_rows(rows List<Str>, count int) Str { return join_rows(rows, count) }
 pub fn frontend_str_to_bytes(s Str) List<int> { return str_to_bytes(s) }
 
+// Profile-driven directory/project entry shared with the handwritten
+// adapter. The generated bundle is pre-bound to its profile, so the
+// adapter contract `mode` stays 0 (format normalization is compiled in).
+pub fn frontend_format_mode(profile Str) int {
+    let _p = profile.len()
+    return 0
+}
+pub fn frontend_catalog_program(profile Str) List<int> {
+    let _p = profile.len()
+    return List<int>.new()
+}
+pub fn frontend_program_ok(pg List<int>) bool {
+    let _p = pg.len()
+    return true
+}
+pub fn frontend_ast_report(pg List<int>, ast List<List<int>>) Str {
+    let _p = pg.len()
+    return frontend_ast_canonical(ast)
+}
+pub fn frontend_parse_profile_source(pg List<int>, profile Str, src List<List<int>>, id int, origin int, ast List<List<int>>, diagnostic List<List<int>>, firsts List<List<int>>, nullable List<List<int>>) int {
+    let _p = profile.len()
+    return frontend_parse_semantic_source(pg, 0, src, id, origin, ast, diagnostic, firsts, nullable)
+}
+
 // Rule and kind queries for downstream consumers (e.g. `domains.at` uses
 // `n_rules`/`rule_kind`/`rule_name`). `pg` keeps the handwritten facade shape.
 pub fn frontend_n_rules(pg List<int>) int {
@@ -186,6 +210,19 @@ pub fn frontend_find_token_kind(pg List<int>, name Str) int {
     let _p = pg.len()
     return find_token_kind(name)
 }
+pub fn frontend_find_ast_kind(pg List<int>, expected Str) int {
+    let _p = pg.len()
+    let rk = find_rule_kind(expected.clone())
+    if (rk >= 0) { return rk }
+    let tk = find_token_kind(expected.clone())
+    if (tk >= 0) { return tk }
+    if (expected == "error") { return -1 }
+    if (expected == "missing") { return -2 }
+    if (expected == "call") { return -3 }
+    if (expected == "postfix") { return -4 }
+    if (expected == "unknown") { return -5 }
+    return -99
+}
 pub fn frontend_n_fields(pg List<int>) int {
     let _p = pg.len()
     return n_fields()
@@ -216,9 +253,6 @@ fn frontend_parse_core(mode int, host_src List<List<int>>, t_int List<List<int>>
     let root = parse_cst_for_semantics(internal_src, t_int, ef_int, decls_int, diag_int, 1048576, 1073741824, captures)
     if (root == -4 || root == -5) { return -3 }
     if (root < 0) { return root }
-    if (paged_len(captures) > 0) {
-        if (project_format_text(t_int, decls_int, captures) != 0) { return -1 }
-    }
     meta.set(0, root)
     return 0
 }
@@ -247,6 +281,9 @@ pub fn frontend_parse_semantic_source(pg List<int>, mode int, src List<List<int>
     if (paged_len(diag_int) != 0 || rt_has_error_nodes(t_int, ef_int, root)) { return -7 }
     let src_len = paged_len_with(src, 32768)
     if (rt_assert_lossless(t_int, ef_int, decls_int, root, src_len) != 0) { return -8 }
+    if (paged_len(captures) > 0) {
+        if (project_format_text(t_int, decls_int, captures) != 0) { return -1 }
+    }
     var internal_rows = paged_new()
     let nrows = project_ast(t_int, ef_int, decls_int, root, src_len, id, origin, internal_rows)
     if (nrows < 0) { return -1 }
@@ -275,6 +312,9 @@ pub fn frontend_observe_semantic_source(pg List<int>, mode int, src List<List<in
     if (rc < 0) { return rc }
     let root = meta.get(0)
     let src_len = paged_len_with(src, 32768)
+    if (paged_len(captures) > 0) {
+        if (project_format_text(t_int, decls_int, captures) != 0) { return -1 }
+    }
     var internal_rows = paged_new()
     let nrows = project_ast(t_int, ef_int, decls_int, root, src_len, id, origin, internal_rows)
     if (nrows < 0) { return -1 }

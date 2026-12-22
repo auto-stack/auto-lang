@@ -94,6 +94,7 @@ pub fn byte_offset_utf16(bytes List<List<int>>, length int, index List<List<int>
 }
 
 pub fn position_report(bytes List<List<int>>, length int, offset int, reverse_col int) Str {
+    if (length < 0 || length > paged_len(bytes)) { return "POSITION_ERR" }
     var index = paged_new()
     build_line_index(bytes, length, index)
     var coord = paged_new()

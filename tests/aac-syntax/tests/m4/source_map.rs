@@ -213,15 +213,25 @@ fn v01_catalog_and_semantic_admission_contract() {
     assert!(SOURCE_CATALOG.contains("67108864"));
     assert!(SOURCE_CATALOG.contains("MODULE_ERR RESOURCE "));
     assert!(SOURCE_CATALOG.contains("MODULE_ERR UTF8 "));
-    assert!(SOURCE_CATALOG.contains("parse_cst_for_semantics("));
-    assert!(SOURCE_CATALOG.contains("project_format_text("));
-    assert!(SOURCE_CATALOG.contains("root == -4 || root == -5"));
-    assert!(SOURCE_CATALOG.contains("1073741824"));
+    // PLAN-1428: the catalog must be lane-neutral — it routes directory
+    // parsing/projection/rendering through the `app.semantic_frontend`
+    // adapter and never imports the handwritten syntax/source_ast modules
+    // directly (so the generated five-module closure can consume it).
+    assert!(!SOURCE_CATALOG.contains("app.syntax_"));
+    assert!(!SOURCE_CATALOG.contains("app.source_ast"));
+    assert!(SOURCE_CATALOG.contains("app.semantic_frontend."));
+    assert!(SOURCE_CATALOG.contains("frontend_parse_profile_source("));
+    assert!(SOURCE_CATALOG.contains("frontend_ast_report as ast_report"));
+    assert!(SOURCE_CATALOG.contains("frontend_catalog_program("));
+    assert!(!SOURCE_CATALOG.contains("60000"));
 
     assert!(SEMANTIC_FRONTEND_HW.contains("paged_len(src) > 67108864 || paged_len(src) > 524288"));
     assert!(SEMANTIC_FRONTEND_HW.contains("!paged_utf8_valid(src)"));
     assert!(SEMANTIC_FRONTEND_HW.contains("root == -4 || root == -5"));
     assert!(SEMANTIC_FRONTEND_HW.contains("project_format_text("));
+    assert!(SEMANTIC_FRONTEND_HW.contains("paged_check_layout(src, 32768)"));
+    assert!(SEMANTIC_FRONTEND_HW.contains("rows.len() != 0 || diagnostic.len() != 0"));
+    assert!(SEMANTIC_FRONTEND_HW.contains("frontend_parse_profile_source("));
     assert!(SYNTAX_FRONTEND.contains("normalize_semantic_formats("));
     assert!(SYNTAX_FRONTEND.contains("remap_format_nodes("));
 }

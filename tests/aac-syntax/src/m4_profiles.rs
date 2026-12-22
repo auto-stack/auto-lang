@@ -26,7 +26,7 @@ pub const AACE_FRONTEND_FILES: [&str; 5] = [
     "aace_gen_ast.at",
 ];
 
-pub const AUTO_PARSER_COMMIT: &str = "2f7175cc5a991e90c59af199207451ae7d5a09db";
+pub const AUTO_PARSER_COMMIT: &str = "288c0bc47c159399c80f51381b3cd1f3eb1642dd";
 pub const GRAMMAR_PATH: &str = "grammars/auto-source.at";
 pub const GRAMMAR_SOURCE_SHA256: &str =
     "f5d5b424d6fb98207410b9eab2d0864fd2b5ab8d7f977f0bfdef66fa1a55a988";
@@ -65,217 +65,217 @@ pub struct LockedProfile {
 const SCALAR_FILES: &[LockedModule] = &[
     LockedModule {
         name: "aace_frontend_rt.at",
-        bytes: 22191,
-        sha256: "6774796128eb49be70c7fe69d080bd84c631b7681e30e4a63060d1f0b0eefe03",
+        bytes: 37669,
+        sha256: "94bf714dd03151e3651a03f21bfd6cb4a4646c380eacfde9fc1eb1acedef31d6",
     },
     LockedModule {
         name: "aace_gen_ast.at",
-        bytes: 29384,
-        sha256: "9f896cff3daee70927aa8eea3a864588c72d8fcc527fa76ef974ac56552a904d",
+        bytes: 33437,
+        sha256: "2ef6484909c52b38b387a8c7260c20a319d025801653ddd654eb3c1e89b0c607",
     },
     LockedModule {
         name: "aace_gen_kinds.at",
-        bytes: 42679,
-        sha256: "f04f13c7e0bd24846f4c6929c8d0ad1b9ec9dcf2409284de4b9a3e3dd916ac6e",
+        bytes: 42717,
+        sha256: "982523b6e4236c6637defa310341ff6b66c07bbb47e40bc62559d351432b4d0f",
     },
     LockedModule {
         name: "aace_gen_lexer.at",
         bytes: 77712,
-        sha256: "d0215bd781a364ff1d04924fa69398989f9ced549b9dc58431bbdbffd5e893e3",
+        sha256: "8c32d1eb694e660919e717ddaea72a05d65c20b250bb751639d18025e564e1d6",
     },
     LockedModule {
         name: "aace_gen_parser.at",
         bytes: 86400,
-        sha256: "a448eae4ee47a3639de4e96db0355e2e20e5a1d1d84dae01422e0d22de08855b",
+        sha256: "3b1065bc0564e9bfa8f2dea6704c7ef241e54d72107650216e1d26a4ce9760b3",
     },
 ];
 const AUTO_FILES: &[LockedModule] = &[
     LockedModule {
         name: "aace_frontend_rt.at",
-        bytes: 22214,
-        sha256: "4a5720bc356a002abda7af6031d0637377b1820e591e2349931985e2569a4cda",
+        bytes: 37692,
+        sha256: "ec26d0139c102c754b95a1b248ba7c7ddbc7d27e292212c0f51f439f51ef2dbf",
     },
     LockedModule {
         name: "aace_gen_ast.at",
-        bytes: 29407,
-        sha256: "5909be81d265b98c8a9f524db200d00e68fd48589eb487f0d7ecdd262d939cb7",
+        bytes: 33460,
+        sha256: "b8dfe7e960687f7b7d57986ae3f15f9263ff5d46e3c0821bd7111971ed5f0f4b",
     },
     LockedModule {
         name: "aace_gen_kinds.at",
-        bytes: 160324,
-        sha256: "35ce876418f9b82537475f7f67cb048505956a4f937765f5deb5ed6e8e10b762",
+        bytes: 160362,
+        sha256: "165dc42074254374a279d9413717ee57504c10d02b919362d5088b35a607e277",
     },
     LockedModule {
         name: "aace_gen_lexer.at",
         bytes: 83524,
-        sha256: "d8ea558a6402878be4678127d6bdb7ea279c793da2a8fbcb3b83d37285b59f5d",
+        sha256: "a5fe4952facfed4b80e4425e0455149bb5d8f7033617371882868f62fc1f061e",
     },
     LockedModule {
         name: "aace_gen_parser.at",
         bytes: 258997,
-        sha256: "c1bac44f0311d0891ed565d92c03819533e1f38e6e76b2aec047ffdb84a7b851",
+        sha256: "2a6c854615fe8cb62e82244f3aa3c0665264f4179c96214aeb3da792025afb0b",
     },
 ];
 const AUTO_PLAIN_FILES: &[LockedModule] = &[
     LockedModule {
         name: "aace_frontend_rt.at",
-        bytes: 22189,
-        sha256: "0e8151405999b1b70aba5b1d92110598c7dec42cccfcd61f96a90c53ce6c6629",
+        bytes: 37667,
+        sha256: "76dc544056d06097719c6878c1d57c27b03bc561824a7d65e3d95730c38c5aef",
     },
     LockedModule {
         name: "aace_gen_ast.at",
-        bytes: 29382,
-        sha256: "d06a7fc6101b0ebdf7b378c729fca77d0b367de0c4dd5005e0ee6fc21f91c097",
+        bytes: 33435,
+        sha256: "0c1515a6346bf7ce06fd207336f81c5c0b846ed4ebb9e0bd834f988fc5a67c5e",
     },
     LockedModule {
         name: "aace_gen_kinds.at",
-        bytes: 155658,
-        sha256: "81b6183541806fa6e31bfab676fcb7b9d344209e9d8fc605cce69e633ac609dc",
+        bytes: 155696,
+        sha256: "beb3e4502b166699282d03e5c40cf8b4179ddac78449d6ed5472bba922b2e90f",
     },
     LockedModule {
         name: "aace_gen_lexer.at",
         bytes: 83499,
-        sha256: "c5323cf901330b17777d9c44fcc29b88e6ad33a25397d59d71ee224d5f720d65",
+        sha256: "bf5e8d6655345f7768d0286c5148245991687609279045d6213685ed4b68f195",
     },
     LockedModule {
         name: "aace_gen_parser.at",
         bytes: 256756,
-        sha256: "ee171e6d3bd4169156bc18a40567fce160dd735717f74a9dd1a4370815dd89ce",
+        sha256: "41035f1236eb5abf77609bc598355ed103d7390227ab482b109f025c0d73d6e4",
     },
 ];
 const AAC_FILES: &[LockedModule] = &[
     LockedModule {
         name: "aace_frontend_rt.at",
-        bytes: 22188,
-        sha256: "c66f5d075f3aedf274d0f9bf321516b1318ec422653c156bdba00571339c186e",
+        bytes: 37666,
+        sha256: "81a55520904a77bcc110bdf4677792b7b016437da858f45b4eb967e42b58e42e",
     },
     LockedModule {
         name: "aace_gen_ast.at",
-        bytes: 29381,
-        sha256: "c7059b86a3f98b3bd6f3ea80a1e40d8a39dc5c7950d9ca4270ba2c07fcd4765b",
+        bytes: 33434,
+        sha256: "901ac00b0898b6fbecef2c8ae20164a976c058443587d50ddc4a3c632622eff8",
     },
     LockedModule {
         name: "aace_gen_kinds.at",
-        bytes: 251698,
-        sha256: "ea611f5f70171dce2cf1208ea78e5f0dd7251d631b4dbca9cc5ec707c444602d",
+        bytes: 251736,
+        sha256: "581549f7edd9399ed594667f7451e2404cc0c52f084ab20e11c557368d34e3fa",
     },
     LockedModule {
         name: "aace_gen_lexer.at",
         bytes: 85416,
-        sha256: "7a1e333b25a6b285e5c0a85ab28bcb5fb92274337d393819bd944d13437e7c41",
+        sha256: "88b21f44625e12cc0dc26d6d80974338c1cb701371c7580e2626053f05fc8e28",
     },
     LockedModule {
         name: "aace_gen_parser.at",
         bytes: 472390,
-        sha256: "4d1c31c1921de774363d826a0a87905f594a3b0b2709e8713c6b6a18133d395b",
+        sha256: "fc43a5beabcd2e54a1cbffb724f3dfffa00179d1884005bdef163dc53ec3213d",
     },
 ];
 const CONFIG_FILES: &[LockedModule] = &[
     LockedModule {
         name: "aace_frontend_rt.at",
-        bytes: 22219,
-        sha256: "29cd099d16e0dbf18d83f467c27420010c808415f7f654e1c63946235c4bfbcf",
+        bytes: 37697,
+        sha256: "16d6f6cf718694b07b1dcbe7d806469738d60b85cc63c7fb1b54e7e0e15401ef",
     },
     LockedModule {
         name: "aace_gen_ast.at",
-        bytes: 29412,
-        sha256: "d8a7c5f8ca1c28898f3112440015fd20c5cd87017fefac8511314ed7fecab0bd",
+        bytes: 33465,
+        sha256: "3f41a37ddc3a183610042aed666ce59853cf5fe4beeaa6247ce6b2b0590d1ba2",
     },
     LockedModule {
         name: "aace_gen_kinds.at",
-        bytes: 66900,
-        sha256: "b60fb29b6759761cc79006f47fbf4dad1e56acde31000f2f1f523f93dfc41fc3",
+        bytes: 66938,
+        sha256: "f774adc5c766b096d64f1d5f8db9584b9bc4370bee5e1a3d7768ad0bda9c809e",
     },
     LockedModule {
         name: "aace_gen_lexer.at",
         bytes: 78139,
-        sha256: "57fd7a332f754bd3770e30990761faaa17af4bfadb4886f29a911b3c7dba9991",
+        sha256: "ed452348f0f9b91c4565ef9513880e26b7549c0c5fa374347a2961daded72787",
     },
     LockedModule {
         name: "aace_gen_parser.at",
         bytes: 119955,
-        sha256: "b97e861d9d9f3387df42f4338fcf29ff12fa5ae1429700e366398ce871f22459",
+        sha256: "ccb41457181dc1cd763e42792cee1c4654b3b27013168edb657936fd43f68c57",
     },
 ];
 const AGE_H0_FILES: &[LockedModule] = &[
     LockedModule {
         name: "aace_frontend_rt.at",
-        bytes: 22204,
-        sha256: "b8b6c6912d7cf6cf76699212e439d9e132c9470cfa746be31aa7742bf7420814",
+        bytes: 37682,
+        sha256: "dca407146ec198b39bf81f02aef4f7b402ecbaf05dcf7e96dbd5dca0da53bce6",
     },
     LockedModule {
         name: "aace_gen_ast.at",
-        bytes: 29397,
-        sha256: "f717cc54a306ee8f8369715d7a4e71c6ab5cd47dce733c8c01a80d48331d44d9",
+        bytes: 33450,
+        sha256: "dcb5d73041b3cadcddab72c7beefd48850ba1a2a688075a890832beed6fadaa6",
     },
     LockedModule {
         name: "aace_gen_kinds.at",
-        bytes: 51649,
-        sha256: "0bf7347d2d317c00603862c6144ceb929d4f602a15a85fcded65786602e52fd1",
+        bytes: 51687,
+        sha256: "d9893c808fdea9f23cc1ac32c90d52b7b825206b893a78abe814beb3cff59720",
     },
     LockedModule {
         name: "aace_gen_lexer.at",
         bytes: 77725,
-        sha256: "02a0222458297e1cfff85e9b76ba839c0d891edb8a640750fd9f552bdb63e18f",
+        sha256: "b033fd5271e77c332cbe407ea44330e7f3eef89aa0d5950a525123ffe252cbe4",
     },
     LockedModule {
         name: "aace_gen_parser.at",
         bytes: 101107,
-        sha256: "c7513ce6aec724a1ac473ffeb9ba1f57c556433b7b73881ffb78cb76a0982b05",
+        sha256: "745ce633c10ff269fcfa827d6ac91ca134051082a0faaaaeaf9620cb7fe5a06b",
     },
 ];
 const AGE_COMPONENT_FILES: &[LockedModule] = &[
     LockedModule {
         name: "aace_frontend_rt.at",
-        bytes: 22229,
-        sha256: "d23b5dfadd3281eef967b6fae769c4c5c61ae39bdc053f92ae95e21b53cbe6f4",
+        bytes: 37707,
+        sha256: "43411b39211e380c76250c55a88b6f282dc6211d5648527c673f0fc3b8c0643d",
     },
     LockedModule {
         name: "aace_gen_ast.at",
-        bytes: 29422,
-        sha256: "910d649f865c5cd9dfc53738967d05aa2d161f17ca18089988d5dcafc30b5214",
+        bytes: 33475,
+        sha256: "a77e349f96f19a066bae23823db29659b66b2c09218266bed2010e4619ea325b",
     },
     LockedModule {
         name: "aace_gen_kinds.at",
-        bytes: 134827,
-        sha256: "a6dc9e3a8be57a2253e3b6743759185552a170fdda7d02014e1c501f694211bb",
+        bytes: 134865,
+        sha256: "f8d6b5011879c1691a8398fa9247f7923640587631dbf63cc820386175a10a16",
     },
     LockedModule {
         name: "aace_gen_lexer.at",
         bytes: 78548,
-        sha256: "8b4872e10584e132a7056e9a0401051fe60c33399442be3576366ed59e7a8a30",
+        sha256: "d2f7d583da7edf6d0f77f142e5cfe6c4d779570396bbf8b155c6c58a7ecf7bac",
     },
     LockedModule {
         name: "aace_gen_parser.at",
         bytes: 235734,
-        sha256: "d2a75015cb8ce4d628d103fb4b8e6ed84fd1843fea7cfa95b98549880a5897eb",
+        sha256: "6af185115add98b543bedc2797de2fc4715aa614f5a0c18f86595bd5175e640f",
     },
 ];
 const AGE_PACKAGE_FILES: &[LockedModule] = &[
     LockedModule {
         name: "aace_frontend_rt.at",
-        bytes: 22227,
-        sha256: "cea9ec81453e1f1bfb810065350e63610fe28b6ea8776927eed747710fd7e8a0",
+        bytes: 37705,
+        sha256: "fcac723f9be51f69b0fe0a78cee26c42fd1192974a10dcbbea697f1d4c381228",
     },
     LockedModule {
         name: "aace_gen_ast.at",
-        bytes: 29420,
-        sha256: "4ab9b669d417d5e1b9b9bf50648af72e94898ec6f73e19b5dcdda23a38109d6c",
+        bytes: 33473,
+        sha256: "00674bb5cfc6a87f4c32ed5532ef1e0c471d169e284c87c3e225210da0a3f480",
     },
     LockedModule {
         name: "aace_gen_kinds.at",
-        bytes: 187300,
-        sha256: "395e16ab2565898c6820a6da92f08bdef9b16b208c046b8da59a47c0c44ad32d",
+        bytes: 187338,
+        sha256: "cd844994282466de74666d6129b82307642b773b0092c28a6d6ea42dd6d6e826",
     },
     LockedModule {
         name: "aace_gen_lexer.at",
         bytes: 80905,
-        sha256: "39c4ab5a10da05ab5b1c0d3c82fa27566eeacbe31e437a418dfd0af87419fa6b",
+        sha256: "c6d5a92001014f129553e9317c517adf40c177a0e4ef57bdd01e579f4bd3ea5b",
     },
     LockedModule {
         name: "aace_gen_parser.at",
         bytes: 289149,
-        sha256: "de5817c4d9a3c566d8c67d14307c90fd9140ec1d32bc0cd0fd664b9ecc46d0cd",
+        sha256: "9399b8f981d3603ff31923832edcf5202046f3858ee156f0e514dbd6e0b7b046",
     },
 ];
 
@@ -287,7 +287,7 @@ pub const M4_LOCKED_PROFILES: [LockedProfile; 8] = [
         generator: "auto-parser 0.1.0",
         grammar_name: "auto-source/scalar",
         grammar_id: "c6105d6196fe36b4b8e7113bfedfb5a24858ddb9376787f3bc62d935dfaa00c4",
-        source_hash: "3fddc1cd5cdc9893421116549c4b2a510a5da62a398aaeb6b5c9273021cd9008",
+        source_hash: "e44f0323e286392c6026a512b37ec4eb9a31bf7907642455b0b2e9b96981ede3",
         domain_map_hash: "74fddb96231c3a883efb69e030dfac6efbbf313aa8d5e24a5eb02fc0014f73fb",
         n_tokens: 95,
         n_rules: 40,
@@ -306,7 +306,7 @@ pub const M4_LOCKED_PROFILES: [LockedProfile; 8] = [
         generator: "auto-parser 0.1.0",
         grammar_name: "auto-source/auto+auto-file-mode",
         grammar_id: "f4c22ff542915db2c71e2da1ac938f602d318a338abead45ab8a05b86b97b5e6",
-        source_hash: "f8d2f63a6da7a7e0a0c030be2fd15ffc2b759b97cee3a2842151e6f678c46707",
+        source_hash: "e3bb217e5581e3c1f30c81975fcc04aec219b66ed12b4be9295b8e807a5cfea1",
         domain_map_hash: "bcaa81046d5553438e94b0733b56d4c2f220d8ec7d12034e7766ccae74f7f1c3",
         n_tokens: 119,
         n_rules: 266,
@@ -325,7 +325,7 @@ pub const M4_LOCKED_PROFILES: [LockedProfile; 8] = [
         generator: "auto-parser 0.1.0",
         grammar_name: "auto-source/auto",
         grammar_id: "edab9c303a9c6c78e46345bcaef6dd5e16516749b3017ce931360070988e3bab",
-        source_hash: "e4d16f72b75879f84e72b6e8e61b5212d026fffd93bae8aef61ccf23b712a31b",
+        source_hash: "8dd7f3795800297c5552f650d5a328f2957c2239c595291be98d63e51f70dded",
         domain_map_hash: "bcaa81046d5553438e94b0733b56d4c2f220d8ec7d12034e7766ccae74f7f1c3",
         n_tokens: 119,
         n_rules: 263,
@@ -344,7 +344,7 @@ pub const M4_LOCKED_PROFILES: [LockedProfile; 8] = [
         generator: "auto-parser 0.1.0",
         grammar_name: "auto-source/aac",
         grammar_id: "63e783c054cfc519564587354801cc297f32a3656bbeb301c45070849769ca8f",
-        source_hash: "b27454d0549af2095f662735c9e3c03cbb7591a328dd49ef898a33dbd3f7b523",
+        source_hash: "50478061d51401f467dfcb8d39da6f365fe81504748bd9a692a1dd717dfa23aa",
         domain_map_hash: "e66c6a1ea648ccd272eed7c04dce20b1b1197cba9a3556d7d2c0972b64007766",
         n_tokens: 125,
         n_rules: 485,
@@ -363,7 +363,7 @@ pub const M4_LOCKED_PROFILES: [LockedProfile; 8] = [
         generator: "auto-parser 0.1.0",
         grammar_name: "auto-source/config-document+auto-config",
         grammar_id: "130f7519724d77c03e26d759a74c43c163993b5a13209752c9b50b86a0ed02cd",
-        source_hash: "7153d50bf5b7ff2fd69fa054d7f2d7c69705893985a13d0c62fd178fd31a579e",
+        source_hash: "4f7b33ed04dd75346cb0397563585025c3cab428ed737bb2cce6e44341ff44bf",
         domain_map_hash: "a9e57b94e18b54b84b1860c06aaf8f683465d4883050efe04e6ccb4ea9d7c3f9",
         n_tokens: 97,
         n_rules: 94,
@@ -382,7 +382,7 @@ pub const M4_LOCKED_PROFILES: [LockedProfile; 8] = [
         generator: "auto-parser 0.1.0",
         grammar_name: "auto-source/age-h0+auto-age",
         grammar_id: "15b9c30ebc84dbdd495912b9388cac6d4376d358ed83360e5886b1ccb9f604c8",
-        source_hash: "4780a8d11b075379a609e200fba1226350f48856f3d9654e05c944c923fec04f",
+        source_hash: "082a5d54166d3d97bc6f4aadb53165a35c2a0b8b1aa9305281393a6c589f6e4b",
         domain_map_hash: "819c511e8add1b9982cf8d1e460711adb3f68b0595d96ab04fbf8e79c4735304",
         n_tokens: 95,
         n_rules: 62,
@@ -401,7 +401,7 @@ pub const M4_LOCKED_PROFILES: [LockedProfile; 8] = [
         generator: "auto-parser 0.1.0",
         grammar_name: "auto-source/age-component+auto-ui-component",
         grammar_id: "e7c37b715a4950595266612d94f0ba0f442004a1f8c7a388587fd7ef58cc38c7",
-        source_hash: "73643a5e5cda482571f1c29475f0ebe7a50fb362f45f7c12eb4d39dba938973f",
+        source_hash: "2b211c30feb17ee3f8d9e14c292de4b8f7610fbdc28f81dc77ac8d20ceaa0eac",
         domain_map_hash: "cbf77b6dd8bd66156c4530c4e2f45d742f5c7ee31b10110faf03d0e9dfbf7e0c",
         n_tokens: 99,
         n_rules: 235,
@@ -420,7 +420,7 @@ pub const M4_LOCKED_PROFILES: [LockedProfile; 8] = [
         generator: "auto-parser 0.1.0",
         grammar_name: "auto-source/age-package+auto-ui-component",
         grammar_id: "1a2e1a2b4fff6232cd67b340a7589366fdd715b562c8cddaa233c5ed3ffcb8b0",
-        source_hash: "a42d2c5f7b4e1d3bfff9f34f77096df144689546f79b1df7e55191b1e0719e63",
+        source_hash: "770b902518546a0d1dcf3dd44b52d6d7514cb702dec34aab6759c12e6ecb9f65",
         domain_map_hash: "93fa82874025464203ee5afd5ff4fe66f202cdf42aea48b3e8993f66645dc6ce",
         n_tokens: 106,
         n_rules: 321,
