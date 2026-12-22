@@ -1,10 +1,12 @@
 use app.paged.paged_new
+use app.paged.paged_copy_into
 use app.paged.paged_get
 use app.paged.paged_len
 use app.paged.paged_push
 use app.paged.paged_set
 use app.paged.paged_utf8_valid
 use app.paged_file.paged_read_file
+use app.paged_file.paged_read_file_capped
 use app.semantic_frontend.frontend_ast_end as ast_end
 use app.semantic_frontend.frontend_ast_field as ast_field
 use app.semantic_frontend.frontend_ast_flags as ast_flags
@@ -13,19 +15,17 @@ use app.semantic_frontend.frontend_ast_kind_name as ast_kind_name
 use app.semantic_frontend.frontend_ast_parent as ast_parent
 use app.semantic_frontend.frontend_ast_report as ast_report
 use app.semantic_frontend.frontend_ast_start as ast_start
+use app.semantic_frontend.frontend_ast_source as ast_source
 use app.semantic_frontend.frontend_ast_stride as ast_stride
 use app.semantic_frontend.frontend_catalog_program
 use app.semantic_frontend.frontend_field_name as field_name
 use app.semantic_frontend.frontend_flag_generated as flag_generated
 use app.semantic_frontend.frontend_parse_profile_source
 use app.semantic_frontend.frontend_program_ok as pg_ok
+use app.semantic_frontend.frontend_str_to_bytes as str_to_bytes
 use std.bytes.decode_utf8
-use std.conv.from_int
 use std.path.join
-use std.text.ends_with
 use std.text.split
-use std.text.starts_with
-use std.text.trim
 
 fn file_kind(name Str) int {
     if (ends_with(name.clone(), ".vm.at")) { return -1 }
@@ -43,6 +43,80 @@ fn provider_name(kind int) Str {
     if (kind == 3) { return "rs" }
     if (kind == 4) { return "py" }
     return "public"
+}
+
+// Local decimal formatter: the catalog closure must lower on every
+// generated lane (including the native A2R lane, whose std.conv module
+// carries u64 conversions outside the frozen op matrix). Same output as
+// `std.conv.from_int` for every i32 value.
+pub fn from_int(n int) Str {
+    if (n == 0) { return "0" }
+    var neg = false
+    var v = n
+    if (v < 0) {
+        neg = true
+        if (v == -2147483647 - 1) {
+            // avoid negating i32::MIN in signed arithmetic
+            return "-2147483648"
+        }
+        v = 0 - v
+    }
+    var digits = List<int>.new()
+    for (v > 0) {
+        digits.push(48 + (v % 10))
+        v = v / 10
+    }
+    var out = ""
+    var i = digits.len() - 1
+    for (i >= 0) {
+        let table = "0123456789"
+        let d = digits.get(i) - 48
+        out = out + table.slice(d, d + 1).clone()
+        i = i - 1
+    }
+    if (neg) { return "-" + out }
+    return out
+}
+
+pub fn starts_with(s Str, prefix Str) bool {
+    if (prefix.len() > s.len()) { return false }
+    return text_eq(s.slice(0, prefix.len()).clone(), prefix.clone())
+}
+
+pub fn ends_with(s Str, suffix Str) bool {
+    if (suffix.len() > s.len()) { return false }
+    return text_eq(s.slice(s.len() - suffix.len(), s.len()).clone(), suffix.clone())
+}
+
+// Scalar-by-scalar text equality (the assembled lanes do not bind `==` on
+// the owned Str value; the same discipline as `std.text.equal`).
+fn text_eq(a Str, b Str) bool {
+    if (a.len() != b.len()) { return false }
+    var i = 0
+    for (i < a.len()) {
+        if (a.char_at(i).to_codepoint() != b.char_at(i).to_codepoint()) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+// ASCII whitespace trim (space/HT/LF/CR), same as `std.text.trim` over the
+// face's text domain.
+fn text_trim(s Str) Str {
+    let n = s.len()
+    var lo = 0
+    for (lo < n) {
+        let c = s.char_at(lo).to_codepoint()
+        if (c != 32 && c != 9 && c != 10 && c != 13) { break }
+        lo = lo + 1
+    }
+    var hi = n
+    for (hi > lo) {
+        let c = s.char_at(hi - 1).to_codepoint()
+        if (c != 32 && c != 9 && c != 10 && c != 13) { break }
+        hi = hi - 1
+    }
+    return s.slice(lo, hi).clone()
 }
 
 fn module_name(name Str, kind int) Str {
@@ -87,7 +161,7 @@ fn seen_file(seen List<List<int>>, id int) bool {
     return false
 }
 
-fn byte_text(src List<List<int>>, start int, end int) Str {
+pub fn byte_text_range(src List<List<int>>, start int, end int) Str {
     if (end <= start) { return "" }
     if (end - start <= 32768) {
         var bytes = List<int>.new()
@@ -137,6 +211,10 @@ fn byte_text(src List<List<int>>, start int, end int) Str {
     return out
 }
 
+fn byte_text(src List<List<int>>, start int, end int) Str {
+    return byte_text_range(src, start, end)
+}
+
 fn import_guard(pg List<int>, ast List<List<int>>, index int) int {
     var parent = paged_get(ast, index * ast_stride() + ast_parent())
     for (parent >= 0) {
@@ -157,8 +235,8 @@ fn local_target(path Str, package Str) Str {
     var second = ""
     for (segments.len() > 0) {
         let segment = segments.remove(0)
-        if (count == 0) { first = trim(segment.clone()) }
-        if (count == 1) { second = trim(segment.clone()) }
+        if (count == 0) { first = text_trim(segment.clone()) }
+        if (count == 1) { second = text_trim(segment.clone()) }
         count = count + 1
     }
     if (count == 2) { return first }
@@ -377,9 +455,9 @@ pub fn catalog_directory(profile Str, package Str, directory Str, inventory Str)
                 return "MODULE_ERR PUBLIC " + name
             }
             var src = paged_new()
-            if (paged_read_file(join(directory.clone(), name.clone()), src) != 0) {
-                return "MODULE_ERR READ " + name.clone()
-            }
+            let loaded = paged_read_file_capped(join(directory.clone(), name.clone()), 524288, src)
+            if (loaded < 0) { return "MODULE_ERR READ " + name.clone() }
+            if (loaded == 1) { return "MODULE_ERR RESOURCE " + name.clone() }
             let result = catalog_file(pg, profile.clone(), src, name.clone(), id, kind, package.clone(), inventory.clone(), graph)
             if (starts_with(result.clone(), "MODULE_ERR ")) { return result }
             out = out + result
@@ -387,4 +465,229 @@ pub fn catalog_directory(profile Str, package Str, directory Str, inventory Str)
     }
     if (graph_has_cycle(graph, count)) { return "MODULE_ERR IMPORT_CYCLE" }
     return out
+}
+
+// Append one module's bytes and projected AST rows into the shared project
+// arenas, shifting child/relative spans by the module's byte base and row
+// base. Same base convention as `semantic_tree.append_source`: AST `parent`,
+// `start` and `end` are project-absolute; per-file ranges are recovered by
+// subtracting these bases.
+fn append_project_source(src List<List<int>>, rows List<List<int>>, project_bytes List<List<int>>, project_ast List<List<int>>, bases List<List<int>>, roots List<List<int>>) bool {
+    let byte_base = paged_len(project_bytes)
+    let row_base = paged_len(project_ast) / ast_stride()
+    if (paged_len(src) > 67108864 - byte_base || paged_len(rows) / ast_stride() > 16777216 - row_base) { return false }
+    paged_push(bases, byte_base)
+    paged_push(roots, row_base)
+    var i = 0
+    for (i < paged_len(src)) {
+        paged_push(project_bytes, paged_get(src, i))
+        i = i + 1
+    }
+    i = 0
+    for (i < paged_len(rows)) {
+        let field = i % ast_stride()
+        var value = paged_get(rows, i)
+        if (field == ast_parent() && value >= 0) { value = value + row_base }
+        if (field == ast_start() || field == ast_end()) { value = value + byte_base }
+        paged_push(project_ast, value)
+        i = i + 1
+    }
+    return true
+}
+
+fn append_module_name(names List<List<int>>, name Str) int {
+    let bytes = str_to_bytes(name)
+    paged_push(names, bytes.len())
+    var i = 0
+    for (i < bytes.len()) {
+        paged_push(names, bytes.get(i))
+        i = i + 1
+    }
+    return 0
+}
+
+fn append_str_bytes(out List<List<int>>, s Str) int {
+    let bytes = str_to_bytes(s)
+    var i = 0
+    for (i < bytes.len()) {
+        paged_push(out, bytes.get(i))
+        i = i + 1
+    }
+    return 0
+}
+
+// Resolve an import path (`mod.item`, or `package.mod.item`) to a relative
+// inventory filename without `.at` — the target module key used by the
+// public-source lookup table. Conditional/unselected candidates are kept in
+// the imported-path rows with guard = source row of the `#in` block.
+fn import_target_module(path Str, package Str) Str {
+    let parts = split(path, ".")
+    var count = 0
+    var first = ""
+    var second = ""
+    for (parts.len() > 0) {
+        let part = text_trim(parts.remove(0))
+        if (count == 0) { first = part }
+        if (count == 1) { second = part }
+        count = count + 1
+    }
+    if (count == 2) { return first }
+    if (count == 3 && first == package) { return second }
+    return ""
+}
+
+// Project-aware directory read: same profile, same unmodified source bytes and
+// same generated bundle as `catalog_directory`, producing the shared project
+// arenas for the semantic stages. On success returns "" and fills:
+//   out_src      concatenated original bytes of every module (source-id order)
+//   out_ast      10-column AST rows (parent/start/end project-absolute)
+//   out_bases    per-module AST byte base (indexed by source id)
+//   out_roots    per-module AST row base (indexed by source id)
+//   out_modules  length-prefixed `package.module` names (source-id order)
+//   out_files    stride 6 rows [source_id, kind, byte_base, byte_len,
+//                row_base, row_count] for file identity/position consumers
+// On any module error returns `MODULE_ERR ...` and leaves every output buffer
+// untouched (no partial project publication).
+pub fn catalog_project(profile Str, package Str, directory Str, inventory Str, out_src List<List<int>>, out_ast List<List<int>>, out_bases List<List<int>>, out_roots List<List<int>>, out_modules List<List<int>>, out_files List<List<int>>, out_imports List<List<int>>, out_import_text List<List<int>>) Str {
+    let pg = frontend_catalog_program(profile.clone())
+    if (!pg_ok(pg)) { return "MODULE_ERR GRAMMAR" }
+    var names = split(inventory.clone(), "\n")
+    let count = names.len()
+    var seen = paged_new()
+    var graph = paged_new()
+    var project_src = paged_new()
+    var project_ast = paged_new()
+    var bases = paged_new()
+    var roots = paged_new()
+    var modules = paged_new()
+    var files = paged_new()
+    var import_rows = paged_new()
+    var import_text = paged_new()
+    for (names.len() > 0) {
+        let name = names.remove(0)
+        let kind = file_kind(name.clone())
+        if (kind < 0) { continue }
+        let module = module_name(name.clone(), kind)
+        if (!identifier(module.clone())) { return "MODULE_ERR NAME " + name.clone() }
+        let id = inventory_id(inventory.clone(), name.clone())
+        if (seen_file(seen, id)) { return "MODULE_ERR DUPLICATE " + name.clone() }
+        paged_push(seen, id)
+        if (kind > 0 && inventory_id(inventory.clone(), module + ".at") < 0) {
+            return "MODULE_ERR PUBLIC " + name
+        }
+        var src = paged_new()
+        let loaded = paged_read_file_capped(join(directory.clone(), name.clone()), 524288, src)
+        if (loaded < 0) { return "MODULE_ERR READ " + name.clone() }
+        if (loaded == 1) { return "MODULE_ERR RESOURCE " + name.clone() }
+        if (!paged_utf8_valid(src)) { return "MODULE_ERR UTF8 " + name.clone() }
+        var ast = paged_new()
+        var diags = paged_new()
+        var firsts = paged_new()
+        var nullable = paged_new()
+        let status = frontend_parse_profile_source(pg, profile.clone(), src, id, 0, ast, diags, firsts, nullable)
+        if (status == -2 || status == -3 || status == -4 || status == -5) { return "MODULE_ERR RESOURCE " + name.clone() }
+        if (status == -7) { return "MODULE_ERR SYNTAX " + name.clone() }
+        if (status == -8) { return "MODULE_ERR LOSSLESS " + name.clone() }
+        if (status == -1) { return "MODULE_ERR PROJECTION " + name.clone() }
+        if (status < 0) { return "MODULE_ERR PARSER " + name.clone() }
+        let refs = import_report(pg, ast, src, id, kind, package.clone(), inventory.clone(), graph)
+        if (starts_with(refs.clone(), "MODULE_ERR ")) { return refs }
+        let byte_base = paged_len(project_src)
+        let row_base = paged_len(project_ast) / ast_stride()
+        if (!append_project_source(src, ast, project_src, project_ast, bases, roots)) { return "MODULE_ERR RESOURCE " + name.clone() }
+        paged_push(files, id)
+        paged_push(files, kind)
+        paged_push(files, byte_base)
+        paged_push(files, paged_len(src))
+        paged_push(files, row_base)
+        paged_push(files, paged_len(ast) / ast_stride())
+        let mod_name = package.clone() + "." + module
+        append_module_name(modules, mod_name)
+        // Per-module import rows for downstream consumers (stride 8):
+        //   [owner_source_id, use_row, guard_row, target_inventory_id,
+        //    path_text_offset, path_text_len, target_module_offset,
+        //    target_module_len]
+        // The two strings live in the shared `out_import_text` byte store.
+        // `guard_row < 0` marks an unconditional import; conditional arms
+        // keep their AST row so unselected candidates stay distinguishable.
+        var row = 0
+        for (row < paged_len(ast) / ast_stride()) {
+            let at = row * ast_stride()
+            let grammar_kind = ast_kind_name(pg, paged_get(ast, at + ast_kind()))
+            if (grammar_kind == "use-path" || grammar_kind == "in-use" || grammar_kind == "age-use-sym-item" || grammar_kind == "age-use-module-item") {
+                let guard = import_guard(pg, ast, row)
+                let list = import_paths(pg, ast, src, row, grammar_kind)
+                for (list.len() > 0) {
+                    let path = list.remove(0)
+                    let target_module = import_target_module(path.clone(), package.clone())
+                    paged_push(import_rows, id)
+                    paged_push(import_rows, row)
+                    paged_push(import_rows, guard)
+                    paged_push(import_rows, inventory_id(inventory.clone(), target_module.clone() + ".at"))
+                    paged_push(import_rows, paged_len(import_text))
+                    paged_push(import_rows, path.len())
+                    append_str_bytes(import_text, path.clone())
+                    paged_push(import_rows, paged_len(import_text))
+                    paged_push(import_rows, target_module.len())
+                    append_str_bytes(import_text, target_module)
+                }
+            }
+            row = row + 1
+        }
+    }
+    if (graph_has_cycle(graph, count)) { return "MODULE_ERR IMPORT_CYCLE" }
+    paged_copy_into(out_src, project_src)
+    paged_copy_into(out_ast, project_ast)
+    paged_copy_into(out_bases, bases)
+    paged_copy_into(out_roots, roots)
+    paged_copy_into(out_modules, modules)
+    paged_copy_into(out_files, files)
+    paged_copy_into(out_imports, import_rows)
+    paged_copy_into(out_import_text, import_text)
+    return ""
+}
+
+// File identity table for consumers (diagnostics, editors): one line per
+// module in source-id order naming the inventory file, provider and module,
+// plus the project-absolute byte and AST-row bounds held in `files`.
+pub fn catalog_file_identity(files List<List<int>>, inventory Str, package Str) Str {
+    var out = ""
+    var names = split(inventory, "\n")
+    var i = 0
+    for (i * 6 + 5 < paged_len(files)) {
+        let id = paged_get(files, i * 6)
+        let kind = paged_get(files, i * 6 + 1)
+        let byte_base = paged_get(files, i * 6 + 2)
+        let byte_len = paged_get(files, i * 6 + 3)
+        let row_base = paged_get(files, i * 6 + 4)
+        let row_count = paged_get(files, i * 6 + 5)
+        var name = ""
+        if (id >= 0 && id < names.len()) { name = names.get(id).clone() }
+        let module = module_name(name.clone(), kind)
+        out = out + "FILE " + from_int(id) + " " + name + " " + provider_name(kind) + " " + package + "." + module + " "
+        out = out + from_int(byte_base) + ".." + from_int(byte_base + byte_len) + " "
+        out = out + from_int(row_base) + ".." + from_int(row_base + row_count) + "\n"
+        i = i + 1
+    }
+    return out
+}
+
+// One AST row's original location: source id, inventory file name and
+// file-relative byte range recovered from the `files` base table.
+pub fn catalog_locate(files List<List<int>>, inventory Str, ast List<List<int>>, row int) Str {
+    let id = paged_get(ast, row * ast_stride() + ast_source())
+    if (id < 0) { return "LOCATE_ERR" }
+    var byte_base = -1
+    var i = 0
+    for (i * 6 + 5 < paged_len(files)) {
+        if (paged_get(files, i * 6) == id) { byte_base = paged_get(files, i * 6 + 2) }
+        i = i + 1
+    }
+    if (byte_base < 0) { return "LOCATE_ERR" }
+    var names = split(inventory, "\n")
+    var name = ""
+    if (id < names.len()) { name = names.get(id).clone() }
+    let start = paged_get(ast, row * ast_stride() + ast_start()) - byte_base
+    let end = paged_get(ast, row * ast_stride() + ast_end()) - byte_base
+    return from_int(id) + " " + name + " " + from_int(start) + ".." + from_int(end)
 }

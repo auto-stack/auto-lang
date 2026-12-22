@@ -1,0 +1,88 @@
+// PLAN-1428: native ARM64 driver for the generated project path.
+// Wired ONLY to the generated five-module AACE bundle via the 1427 adapter
+// (`app.semantic_frontend`), plus the lane-neutral catalog and source
+// position modules. Reads the project file named by AAC1428_FILE, runs the
+// requested case and writes the report named by AAC1428_OUT.
+//
+// Cases:
+//   parse  - `catalog_project` over the file; reports rows, the last rule
+//            row's original location and the module identity row
+//   decode - `byte_text_range` over the whole file; reports byte text size
+//            and the decoded scalar count (32,768 / 65,536 B EOF chunks)
+//   catalog - `catalog_directory` over the directory; first line only
+use app.paged.paged_new
+use app.paged.paged_len
+use app.paged.paged_get
+use app.source_catalog.catalog_project
+use app.source_catalog.catalog_directory
+use app.source_catalog.catalog_locate
+use app.source_catalog.catalog_file_identity
+use app.source_catalog.byte_text_range
+use app.source_catalog.from_int
+use app.source_position.position_report
+use app.paged_file.paged_read_file_capped
+use app.semantic_frontend.frontend_ast_stride as ast_stride
+use std.env.get
+use std.file.write_text
+
+fn say(path Str, text Str) int {
+    return write_text(path, text + "\n")
+}
+
+fn run_parse(file Str, out Str) int {
+    var src = paged_new()
+    var ast = paged_new()
+    var bases = paged_new()
+    var roots = paged_new()
+    var modules = paged_new()
+    var files = paged_new()
+    var imports = paged_new()
+    var itext = paged_new()
+    let name = get("AAC1428_NAME")
+    let err = catalog_project("aac", "demo", get("AAC1428_DIR"), name, src, ast, bases, roots, modules, files, imports, itext)
+    if (err.len() > 0) { return say(out, err) }
+    let n = paged_len(ast) / ast_stride()
+    var last_rule = -1
+    var name_row = -1
+    var row = 0
+    for (row < n) {
+        if (paged_get(ast, row * ast_stride() + 2) >= 2097152) { last_rule = row }
+        if (paged_get(ast, row * ast_stride() + 4) == 3 && paged_get(ast, row * ast_stride() + 5) == 7) { name_row = row }
+        row = row + 1
+    }
+    let report = "PARSE rows=" + from_int(n) + " bytes=" + from_int(paged_len(src)) + " last_rule=" + from_int(last_rule) + " " + catalog_locate(files, name, ast, last_rule) + " name=" + from_int(name_row) + " " + catalog_locate(files, name, ast, name_row)
+    return say(out, report)
+}
+
+fn run_decode(file Str, out Str) int {
+    var src = paged_new()
+    let loaded = paged_read_file_capped(file, 524288, src)
+    if (loaded != 0) { return say(out, "READ_ERR " + from_int(loaded)) }
+    let n = paged_len(src)
+    let text = byte_text_range(src, 0, n)
+    // full-string decode success and the exact tail character at EOF are the
+    // observable contract (whole-string char_at is quadratic on this lane).
+    let tail = text.char_at(text.len() - 1).to_codepoint()
+    let report = "DECODE bytes=" + from_int(n) + " chars=" + from_int(text.len()) + " tail=" + from_int(tail)
+    return say(out, report)
+}
+
+fn run_position(file Str, out Str) int {
+    var src = paged_new()
+    let loaded = paged_read_file_capped(file, 524288, src)
+    if (loaded != 0) { return say(out, "READ_ERR " + from_int(loaded)) }
+    let n = paged_len(src)
+    return say(out, "POS " + position_report(src, n, n, 1) + " " + position_report(src, n, n - 1, 1))
+}
+
+fn main() int {
+    let file = get("AAC1428_FILE")
+    let out = get("AAC1428_OUT")
+    let mode = get("AAC1428_MODE")
+    if (out.len() == 0) { return 2 }
+    if (mode == "parse") { return run_parse(file, out) }
+    if (mode == "decode") { return run_decode(file, out) }
+    if (mode == "position") { return run_position(file, out) }
+    if (mode == "catalog") { return say(out, catalog_directory("aac", "demo", get("AAC1428_DIR"), get("AAC1428_INVENTORY"))) }
+    return say(out, "UNKNOWN_MODE")
+}
