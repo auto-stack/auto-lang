@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1428
-status: drafting
+status: executing
 feature_name: "M4 · 生成版的源码目录、格式串与跨模块编译"
 author: [Codex]
 created_at: 2026-12-22
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-source-frontend.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 0
+current_step: 3
 total_steps: 7
 ---
 
@@ -81,11 +81,11 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 
 按 §2 写入范围与 §6 入口执行，每步记录命令、提交与可区分的结果。
 
-- [ ] T-01 · work · 冻结两文件、插值、大小边界和独立位置表，先复现现有生成路径的限制。V-01，AC-01。
-- [ ] T-02 · work · 接 T-01，接通目录与两文件检查、ABC 执行及失败恢复，交 1431 文件身份与位置接口。V-01、V-02，AC-01。
-- [ ] T-02b · work · **修复 Phase（首批 1423/1424 复审 P0/P1 缺陷收口，前置 T-03）**。接 T-02，逐项修复：① `aac/semantics/semantic_tree.at:82` 与 `aac/source/source_catalog.at:116` 分块 UTF-8 解码 `chunk_end > end` 改为 `>=` 并补 32,768/65,536 B 贴 EOF 切片回归；② 解除 `aac/syntax/syntax_fstr.at:88,291,307` 扁平 `65536` 硬上限并核实 `aac/support/paged.at:253` `b0 < 0`、`source_position.at` 入口守卫、`source_catalog.at` 流式读取上限及 `syntax_smoke.at:370` 残留 `60000` 检查；③ 修正 `tests/aac-syntax/aace_generated_frontend.at::frontend_parse_core` 先 `assert_lossless` 后 `project_format_text` 的调用顺序（闭环 Parser-021 T-04 发现的 `STRICT=-8`）并对齐 `semantic_frontend.at` 的 `mode`/非空缓冲 `-9`/错误码契约；④ 迁移 `aac/source/source_catalog.at`、`aac/semantics/desugar_{gen,source,sched}.at`、`aac/host/cte-entry/factory.at` 去除对旧手写 `syntax_*`/`source_ast` 的直连导入；⑤ 修复 `tests/aac-syntax/tests/m4/frontend.rs:1291-1340` 伪装 `entrypoint` 与丢弃 `DIAGS\n` 后硬编码 `ParseOk`/`lossless: true` 的测试捷径，补真实跨 256/32,768 B 源码解析测试，并修正 `tests/aac-syntax/src/native.rs:264` 硬编码 `windows-x64` 指纹。V-01、V-02、V-03，AC-01、AC-02。
-- [ ] T-03 · work · 接 T-02b 与 Parser-021 T-04b，接实际捕获与位置回映，验证错误修复和含 `f"..."` 的跨页/大文件全解析。V-02、V-03，AC-02。
-- [ ] T-04 · work · 接 T-03，在 1426 基面复验编辑与重开，执行 §6 完整组和原生验证，回交两仓实测差异。V-01～03，AC-01、AC-02。
+- [x] T-01 · work · 冻结两文件、插值、大小边界和独立位置表，先复现现有生成路径的限制。V-01，AC-01。
+- [x] T-02 · work · 接 T-01，接通目录与两文件检查、ABC 执行及失败恢复，交 1431 文件身份与位置接口。V-01、V-02，AC-01。
+- [x] T-02b · work · **修复 Phase（首批 1423/1424 复审 P0/P1 缺陷收口，前置 T-03）**。接 T-02，逐项修复：① `aac/semantics/semantic_tree.at:82` 与 `aac/source/source_catalog.at:116` 分块 UTF-8 解码 `chunk_end > end` 改为 `>=` 并补 32,768/65,536 B 贴 EOF 切片回归；② 解除 `aac/syntax/syntax_fstr.at:88,291,307` 扁平 `65536` 硬上限并核实 `aac/support/paged.at:253` `b0 < 0`、`source_position.at` 入口守卫、`source_catalog.at` 流式读取上限及 `syntax_smoke.at:370` 残留 `60000` 检查；③ 修正 `tests/aac-syntax/aace_generated_frontend.at::frontend_parse_core` 先 `assert_lossless` 后 `project_format_text` 的调用顺序（闭环 Parser-021 T-04 发现的 `STRICT=-8`）并对齐 `semantic_frontend.at` 的 `mode`/非空缓冲 `-9`/错误码契约；④ 迁移 `aac/source/source_catalog.at`、`aac/semantics/desugar_{gen,source,sched}.at`、`aac/host/cte-entry/factory.at` 去除对旧手写 `syntax_*`/`source_ast` 的直连导入；⑤ 修复 `tests/aac-syntax/tests/m4/frontend.rs:1291-1340` 伪装 `entrypoint` 与丢弃 `DIAGS\n` 后硬编码 `ParseOk`/`lossless: true` 的测试捷径，补真实跨 256/32,768 B 源码解析测试，并修正 `tests/aac-syntax/src/native.rs:264` 硬编码 `windows-x64` 指纹。V-01、V-02、V-03，AC-01、AC-02。
+- [ ] T-03 · work · 接 T-02b 与 Parser-021 T-04b（**阻塞**：生成包仍带 `rt_fstr_format_room` 65536 扁平上限，待 Parser-021 `T-04b` 交付后重锁 8 配置并复测 >64 KiB `f"..."`），接实际捕获与位置回映，验证错误修复和含 `f"..."` 的跨页/大文件全解析。V-02、V-03，AC-02。
+- [ ] T-04 · work（部分：编辑/重开测试与 10 组并集已跑，冻结并集与两仓实测差异待 T-03 解除阻塞后定稿） · 接 T-03，在 1426 基面复验编辑与重开，执行 §6 完整组和原生验证，回交两仓实测差异。V-01～03，AC-01、AC-02。
 - [ ] T-05 · review · 接 T-04，独立在同树复核 §6 的真实路径与失败出口，记录结论。AC-03。
 - [ ] T-06 · merge · 接 T-05 通过，复验并合回 `aace-dev`，沉淀 SD-01、报告、路线和归档，核清理结果。AC-04。
 
@@ -94,6 +94,13 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 2026-12-22 · stage: new · PLAN-1428 r1 · outcome: pass · next: work（确认并具备 §4 对应输入后）。草案 0/6，未实施、未运行验收。
 
 2026-12-22 · stage: new · PLAN-1428 r2 · outcome: pass · next: work（保留 `drafting` 0/7，由在途 `plan-1428-dev` 按 r2 吸收）。基于首批 M4（1423/1424/Parser-021）代码复审与 Parser-021 T-04 交接，新增修复 Phase `T-02b`（总步骤 6→7）与 V-02/V-03 防复发判据，收口分块解码越界、`syntax_fstr.at` 65,536 上限、1427 适配器 `assert_lossless` 时序、非领域 `aac/` 模块旧手写直连、`frontend.rs` 伪装断言及 `native.rs` 过期指纹。
+
+2026-12-22 · stage: work · PLAN-1428 r2 · outcome: work T-01/T-02/T-02b evidenced on committed code; T-03 blocked on Parser-021 T-04b · worktree: `~/.codex/worktrees/lang-1428/auto-lang` (`plan-1428-dev`, base `aace-dev@e03ffbb90`, HEAD `4789e1d6b`, 依赖 `auto-parser@288c0bc` 只读) · artifacts: `~/autostack/plan-artifacts/plan-1428/`:
+- **T-01**：冻结两文件（`main.at` `use ws.util.hello` + `util.at`）、插值（`f"中文😀${name}尾"` + 手写 `__fstr` + CRLF）、大小边界（59999/60000/60001/204800/524288/524289 B + 32768/65536 EOF 分块 + 页边坏 UTF-8）与独立位置表（Rust `LineIndex` 坐标）；复现生成路径原有限制：生成包 `rt_fstr_format_room` 仍带 `65536` 扁平上限（`fstr_over_64k` `rc=-3`）、1427 适配器 `project_format_text` 早于 `assert_lossless` 报 `STRICT=-8`、目录直连手写 `syntax_*`/`source_ast`（`e0d8cf72d`、`c1608fdde`）。
+- **T-02**：`aac/source/source_catalog.at` lane-neutral 经 `app.semantic_frontend`（`frontend_catalog_program`/`frontend_parse_profile_source`/`frontend_ast_report`/`frontend_ast_stride`），新增 `catalog_project`（一次读入全部模块并保留模块名/ID/导入边/声明/字节基址/AST 行基址，失败不改输出缓冲）、`catalog_file_identity`（6 列 files 行）与 `catalog_locate`（工程行→原文件相对位置）；手写 `semantic_frontend.at` 补齐同契约导出（`frontend_format_mode`/`frontend_catalog_program`/`frontend_program_ok`/`frontend_ast_report`/`frontend_parse_profile_source` 及规则/类型查询）。两文件 AV 全链（`prepare-m4-project full`，`r18-full`）：`catalog_project` → `build_child_index` → `bind_source` → `infer_source` → `checked_core_atom(control=4)` 产出 `MIR aac.base-mir/1 224` + `ABC 224`，冷执行 `1`、改被调返回 `9` 执行 `9`、`nosuch` 在 `util.at 28..34` 拒绝 `ERROR bind.unresolved 1 util.at 28..34` 且无 ABC（`abc_bytes=0`）、修复后恢复 `1`；缺失导入 `MODULE_ERR MISSING util`、环 `MODULE_ERR IMPORT_CYCLE`（`generated_project.rs` 6 例）。**交 1431**：`catalog_file_identity`/`catalog_locate` 及 `out_files` 6 列行契约已写入 SD-01。
+- **T-02b**：① `semantic_tree.at`/`source_catalog.at` 分块解码 `chunk_end >= end`；原生 V-03 矩阵新增 `semantic_tree.span_text` 与 `source_catalog.byte_text_range` 贴 EOF 分块回归（32768/65536 B 中文写 EOF `chars=n-2 tail=20013`，`r19-native`）。② `syntax_fstr.at` 移除 `65536` 扁平上限（`format_room` 仅按 `slots`），核对 `paged.at:272` `b0 < 0`、`source_position.at` `POSITION_ERR` 守卫、`source_catalog.at` `paged_read_file_capped` 流式上限、`syntax_smoke.at` 移除 60000 检查；③ 适配器 `frontend_parse_core` 只校验+解析，严格入口先 `assert_lossless` 后捕获非空才 `project_format_text`，对齐 `semantic_frontend.at` `-10/-9/-3/-4/-7/-8` 契约（`generated_profiles.rs` `v03_invalid_mode...` 与 `frontend.rs` 断言）；④ `source_catalog.at`/`desugar_{gen,source,sched}.at`/`factory.at` 去除旧 `syntax_*`/`source_ast` 直连导入；⑤ `frontend.rs::v02_compare_frontends_rust_hw_and_generated_cst` 改走真实 `frontend_observe_semantic_source` 并从 `DIAGS`/`STRICT` 推导阶段与无损，新增 `v03_real_cross_page_source_parse_generated_and_handwritten`（2163 B 跨 256 页，`STRICT=39 OBS=39 DIAGS=0`）；`native.rs` 指纹按平台取 `linux-aarch64/a2r/dev/stack-16777216/v1`。另修复 Gen1 车道 `verify.view-escape`：`catalog_file_identity`/`catalog_locate` 原 `List<Str>.get` 整元素读改为 `inventory_name` 顺序 `remove(0)`（`ed5b89aaf`，`prepare-gen1` compile-only 重跑 rc=0）。
+- **当前阻塞（T-03）**：`auto-parser@288c0bc` 生成包的真实捕获已接入并通过小样本（`v02_generated_fstring_captures_flags_crlf`：`CAPS=2`、片段标志 `16`、合成 `__fstr` `8`、手写 `0`、CRLF 原文范围；`v02_generated_fstring_error_repair`：坏样本 `STRICT=-7 SROWS=0 CAPS=0`、诊断 `malformed format string` 精确指向 `37..38` 引号、修复样本 `CAPS=1 DIAGS=0`）；但 `rt_fstr_format_room` 仍含 `bytes <= 65536 - paged_len(out)`，>64 KiB 含 `f"..."` 模块跑生成路径仍 `FSTR rc=-3`（`r19-native` `fstr_over_64k`）。已向 Parser-021 会话递交 `T-04b` 执行请求（`plan-021-dev@4ed8ec1` 起）；待其交付新提交/8 配置生成包后重锁 `tests/aac-syntax/fixtures/aace-frontend/`、`m4_profiles.rs`、`profiles.locked.json` 并复测。
+- **当前验证（`4789e1d6b` 前最后冻结 `ed5b89aaf` 的 10 组并集 `r17-union10`，debug/test）**：`gate_passed=true`，`source_state == prepared_source_state`，prep `117.024s`，driver `124.080s`；10/10 组 PASS 511 例：`ace-aac 28`、`ace-aac-frontend 69（1 excluded: ignored native replay）`、`ace-aac-incremental 24`、`ace-semantics 307`、`ace-lowering 12`、`ace-spark-av 4`、`ace-spark-a2r 19`、`ace-aac-host 15`、`ace-aac-bridge 11`、`ace-aac-gen1 22（13 原条件排除）`；新增 7 例单测最高 `8.607s`（`v01_generated_two_file_edit_reopen_matches_cold_rebuild`），其余 `8.333/8.086/6.963/6.106/4.606/2.777s`，均 `<= 10.000s`。原生矩阵 `r19-native`：build `22.82s`，59999/60000/60001/204800/524288 B parse+position 全绿（`0.010–0.077s`），524289 `RESOURCE`，页边坏 UTF-8 `UTF8`，32768/65536 `decode`+`span`+`parse` 全绿，`fstr_small` `rc=66 rows=66 caps=2`；全链 `r18-full` cold/nine/bad/repaired 全绿（`3.5–4.4s`）。Gen1 制备 `r13-gen1`：`prepare-gen1` compile-only rc=0（`aac1053-compile.exe` 15,959,344 B），`r14-nativegroups` 3 组 48 例 PASS。**首败**：Gen1 `verify.view-escape` `source_catalog.at` 整元素 `List<Str>.get`（已修 `ed5b89aaf`）；`v01_edit_reopen` 初始无差异/溢出已改 `SRCSUM`；`v02` 用错 profile 已改 auto 包。
 
 ## 10. 待澄清事项
 
