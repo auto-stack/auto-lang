@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1429
-status: drafting
+status: executing
 feature_name: "M4 · Config、AGE 与 AutoUI 的真实角色侧表"
 author: [Codex]
 created_at: 2026-12-22
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-complete-semantics.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 0
+current_step: 5
 total_steps: 7
 ---
 
@@ -81,11 +81,11 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 
 按 §2 写入范围与 §6 入口执行，每步记录命令、提交与可区分的结果。
 
-- [ ] T-01 · work · 核五列和十列的索引约定与角色字典，冻结 Config、AGE、UI 预期。V-01，AC-01。
-- [ ] T-02 · work · 接 T-01，实现 §2 真实侧表消费，接通 Config 和组件声明，不注入测试 AST。V-01、V-02，AC-01。
-- [ ] T-02b · work · **修复 Phase（首批 1425 `domains.at` 语法/性能/健壮性缺陷收口）**。接 T-02，在 `aac/semantics/domains/domains.at` 与测试中闭环：① 修复 `collect_node_messages`（L538）遍历全部 `age-msg-variants` 兄弟节点，补换行分隔多行 `msg` 变体与重复变体实测；② 将 `str_list_get`/`contains`/`find` 的 O(n²)/O(n³) `remove(0)+push(move)` 旋转查找替换为无旋转 O(1) 扁平索引（参照 `typecheck.at` 字节 arena 模式，保 Gen1 `verify.view-escape` 通过），并为 `domain_validate_roles`/`domain_classify_by_roles`/`collect_variant_payloads`/`collect_handler_params`/`domain_event_report` 补齐 `fuel`/`deadline` 预算守卫；③ 补 `allowed` 与 `rule`/`source` 空白/换行合法性校验，清理 `domain_classify_by_roles` 冗余参数并彻底移除 `domains.at` 对 `source_ast`/`syntax_program` 的直连导入；④ 补足 V-02 实际命中 `cfg-pair`/`ui-box`/无前缀规则的 `V1 != V2 && V1 == V1_back` 断言，消除 1425 `domain.rs` 空转盲区。V-01、V-02、V-03，AC-01、AC-02。
-- [ ] T-03 · work · 接 T-02b，补跨模块位置、合法映射变化及坏行拒绝，冻结事件载荷身份交 1430。V-02、V-03，AC-02。
-- [ ] T-04 · work · 接 T-03，核无手写表依赖，运行 §6 各组和参考，交 1432 独立 Config 样本及结果。V-01～03，AC-01、AC-02。
+- [x] T-01 · work · 核五列和十列的索引约定与角色字典，冻结 Config、AGE、UI 预期。V-01，AC-01。
+- [x] T-02 · work · 接 T-01，实现 §2 真实侧表消费，接通 Config 和组件声明，不注入测试 AST。V-01、V-02，AC-01。
+- [x] T-02b · work · **修复 Phase（首批 1425 `domains.at` 语法/性能/健壮性缺陷收口）**。接 T-02，在 `aac/semantics/domains/domains.at` 与测试中闭环：① 修复 `collect_node_messages`（L538）遍历全部 `age-msg-variants` 兄弟节点，补换行分隔多行 `msg` 变体与重复变体实测；② 将 `str_list_get`/`contains`/`find` 的 O(n²)/O(n³) `remove(0)+push(move)` 旋转查找替换为无旋转 O(1) 扁平索引（参照 `typecheck.at` 字节 arena 模式，保 Gen1 `verify.view-escape` 通过），并为 `domain_validate_roles`/`domain_classify_by_roles`/`collect_variant_payloads`/`collect_handler_params`/`domain_event_report` 补齐 `fuel`/`deadline` 预算守卫；③ 补 `allowed` 与 `rule`/`source` 空白/换行合法性校验，清理 `domain_classify_by_roles` 冗余参数并彻底移除 `domains.at` 对 `source_ast`/`syntax_program` 的直连导入；④ 补足 V-02 实际命中 `cfg-pair`/`ui-box`/无前缀规则的 `V1 != V2 && V1 == V1_back` 断言，消除 1425 `domain.rs` 空转盲区。V-01、V-02、V-03，AC-01、AC-02。
+- [x] T-03 · work · 接 T-02b，补跨模块位置、合法映射变化及坏行拒绝，冻结事件载荷身份交 1430。V-02、V-03，AC-02。
+- [x] T-04 · work · 接 T-03，核无手写表依赖，运行 §6 各组和参考，交 1432 独立 Config 样本及结果。V-01～03，AC-01、AC-02。
 - [ ] T-05 · review · 接 T-04，独立在同树复核 §6 的真实路径与失败出口，记录结论。AC-03。
 - [ ] T-06 · merge · 接 T-05 通过，复验并合回 `aace-dev`，沉淀 SD-01、报告、路线和归档，核清理结果。AC-04。
 
@@ -94,6 +94,13 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 2026-12-22 · stage: new · PLAN-1429 r1 · outcome: pass · next: work（确认并具备 §4 对应输入后）。草案 0/6，未实施、未运行验收。
 
 2026-12-22 · stage: new · PLAN-1429 r2 · outcome: pass · next: work（保留 `drafting` 0/7，由在途 `plan-1429-dev` 按 r2 吸收）。基于首批 1425 深度代码复审，新增修复 Phase `T-02b`（总步骤 6→7）与 V-01/V-02 防复发判据，收口 `domains.at` 多行 `msg` 变体丢行、O(n³) 旋转查找与预算缺失、输入空白校验与旧手写表直连，以及 V-02 `V1 != V2` 实差断言。
+
+2026-12-22 · stage: work · PLAN-1429 r2 · outcome: work tasks T-01..T-04 evidenced on committed code · worktree: `~/.codex/worktrees/lang-1429/auto-lang` (`plan-1429-dev`, base `aace-dev@434d6f74e`, HEAD `4fa5432487ef8d0cf390954d2efbf69c3605d3af`) · artifacts: `~/autostack/plan-artifacts/plan-1429/`:
+- **T-01**：核 5 列角色行 `[row, kind_id, role_id, start, end]` 与 10 列 AST 约定、角色字典（Config 9 角色；age-component+ui-component 16 角色；mini-age dialect 5 角色）。探针记录 `probe1.out`（Config 3-dep：86 AST 行/8 角色行）、`probe-age.out`（age-component：78 AST 行/11 角色行）、`probe-multimsg.out`（多行 msg 3 个 `age-msg-variants` 兄弟块仅首块被读，确认缺陷①）。独立参考 `cargo test --offline -p ace-core --test conformance plan982_config_document` **14/14 PASS**（`reference/plan982-final.out`）。
+- **T-02**：新增 `aac/semantics/domains/domain_rows.at`（`domain_rows_validate`/`domain_rows_project`/`domain_rows_from_ast`/`domain_rows_report`，具名拒绝码 `-1..-10`，零部分发布，按 `append_source` 基址算工程行号/范围并保留原文件位置；投影 Config `CFG-PAIR`/`CFG-NODE` 三种 dep 名/范围与组件 `COMPONENT-*` 声明）；`semantic_tree.at` 统一暴露 `rule_kind_base`/`n_rules`/`rule_kind`/`rule_name`/`domain_role_count`/`domain_role_name`/`domain_role_id`/`domain_role_of_rule`/`domain_map_hash`/`extract_domain_role_rows`，生成适配器与手写 `semantic_frontend.at` 各自实现。
+- **T-02b**：① `collect_node_messages` 遍历全部 `age-msg-variants` 兄弟块（新测试 `v01_multiline_msg_variants_all_read_and_duplicate_detected` 实测 3 变体零丢行 + 跨块重复报 `source.age.msg-duplicate`）；② `str_list_*` 旋转改为扁平字节 arena + stride-2 目录 O(1) 读取（无 `List<Str>.get`/整元素读，Gen1 `verify.view-escape` 安全），`domain_validate_roles_bounded`/`collect_variant_payloads`/`collect_handler_params`/`domain_event_report`/`domain_classify_by_roles` 均有 `fuel`/`deadline` 守卫（超预算 `-6`/`domain.role.budget`）；③ `allowed`/`rule`/`source` 空白/换行/非法标识具名拒绝（`WS=-2:domain.role.invalid-id`），`domain_classify_by_roles` 去除冗余 `src` 参数并加 `fuel`/`deadline`，`domains.at` 移除 `source_ast`/`syntax_program` 直连导入改经 `semantic_tree`；④ `domain.rs` V-02 改用真实解析 `ui-box`/`widget_box`/`fn-item` 的 custom grammar 并断言 `V1 != V2 && V1 == V1b`。
+- **T-03**：`tests/aac-syntax/tests/m4/domain_rows.rs` 11 例 + `domain.rs` 增补 1 例（`mod.rs` 登记）；新增独立生成样本包 `tests/aac-syntax/fixtures/aace-domain-rows/{conf-a,conf-b,cus-a,cus-b,ui-component,mini-age}`（auto-parser@2f7175c `--domain-map`/`--dialect` 生成，非公共语言套件、不伪造 Case ID）与 `m4_profiles.rs::validate_custom_bundle/assemble_custom_bundle`。覆盖 V-01（Config 三种 dep + UI 多行 msg/载荷/模型字段/handler、普通节点零伪角色）、V-02（`--domain-map` 与 `--dialect` A→B→A 实差与恢复、同文件第二模块工程位置与原切片往返、缺失字节基址拒绝 `-6`）、V-03（行号/角色/范围/重复/缺失/错代/错对齐具名拒绝零声明 + 原合法重放）。`domain_rows.at` 已登记进 `tests/aac-syntax/src/native.rs` 与 `tests/aac-gen1/src/lib.rs`。
+- **T-04**：无手写表依赖核验（`domain_rows.at`/`domains.at` 零 `source_ast`/`syntax_program` 导入，custom 闭包仅 `paged + 5 生成模块 + identity + semantic_frontend + semantic_tree + digest + domains + domain_rows`）。冻结并集 `1429-r16`（debug `test` 档）：`ace-aac 28`、`ace-aac-frontend 61`（含 11 `domain_rows` + 1 多行 msg）、`ace-aac-incremental 24`、`ace-semantics 307`、`ace-spark-av 4`、`auto-ace-config 1` 全 PASS，`gate_passed=true`、`source_state == fb7cc25e…`、0 排除/0 未运行；`ace-aac-frontend` 单测最高 `9.948s`（其余 11 个 `domain_rows` 例 `2.083s–7.960s`）；另跑 `m4::frontend::v01_pinned_five_modules_compile_audit_32…` PASS。**交 1432**：独立 Config 样本 `fixtures/aace-domain-rows/conf-{a,b}` 与 `tests/aac-syntax/tests/m4/domain_rows.rs` 可复建输入及结果。**未验/边界**：Windows `M4-W`（含 Gen1 原生 view-escape 实跑；本案以零 `List<Str>` 整元素读/`.get` 作静态保障，Gen1 探针未在 Spark 跑）、Aunix x64 `M4-A`、真实 AGE/UI/LSP 宿主；`ace-aac-gen1`/`ace-aac-host`/`ace-aac-bridge` 未在本次并集内（非 §6 起始组，实际触面已由 `.at` 静态约束与生成装配覆盖）。待 T-05 独立复审。
 
 ## 10. 待澄清事项
 
