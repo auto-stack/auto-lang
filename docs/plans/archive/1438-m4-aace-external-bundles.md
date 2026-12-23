@@ -18,7 +18,7 @@ total_steps: 5
 
 ## 0. 变更摘要
 
-把 [1427](../reports/plan-1427.md) 的装配入口扩展到外部五文件目录。以 [1428](../reports/plan-1428.md) 的锁作为唯一预期，补上从仓外生成到语言仓实际读取、装配、重开和执行的验证。
+把 [1427](../../reports/plan-1427.md) 的装配入口扩展到外部五文件目录。以 [1428](../../reports/plan-1428.md) 的锁作为唯一预期，补上从仓外生成到语言仓实际读取、装配、重开和执行的验证。
 
 ## 1. 目标
 
@@ -30,16 +30,16 @@ total_steps: 5
 
 ## 3. 技术栈
 
-Rust CLI、Auto 五模块、Gen0 与 AV。Spark Linux ARM64。按[执行指南](../guides/m35-spark-execution.md)核专树，显式从 `aace-dev` 分出 `plan-1438-dev` 到 `~/.codex/worktrees/lang-1438/auto-lang`。同组依赖用真实只读检出，不建链接。登记 `P=~/autostack/plan-artifacts/plan-1438`，计划进度记在 Spark `master`。
+Rust CLI、Auto 五模块、Gen0 与 AV。Spark Linux ARM64。按[执行指南](../../guides/m35-spark-execution.md)核专树，显式从 `aace-dev` 分出 `plan-1438-dev` 到 `~/.codex/worktrees/lang-1438/auto-lang`。同组依赖用真实只读检出，不建链接。登记 `P=~/autostack/plan-artifacts/plan-1438`，计划进度记在 Spark `master`。
 
 ## 4. 需求分析与背景调查
 
-[总览](../specs/overview.md) · [Design 78](../design/78-v06-aace-and-product-architecture.md#m4-parallel) · [第三批排期](../design/strategy/v06-m4-delivery-roadmap.md#spark-third) · [aac-source-frontend](../specs/auto-ac/aac-source-frontend.md)
+[总览](../../specs/overview.md) · [Design 78](../../design/78-v06-aace-and-product-architecture.md#m4-parallel) · [第三批排期](../../design/strategy/v06-m4-delivery-roadmap.md#spark-third) · [aac-source-frontend](../../specs/auto-ac/aac-source-frontend.md)
 
 按 `master@4cfe1e5ff` 的文档和 `aace-dev@7018b42c7` 的实现调查。 前提为 1428 已交的版本锁和可复建的生成工具。 本轮仅立案，确认后才实施。
 
 - 现有 `fixture_profile_files` 从编译时仓路径取件。`read_bundle_dir` 仅读五个名字，向量校验不保证磁盘无多余模块。`assemble_profile_files` 装配五模块、paged、profile_identity、semantic_frontend、semantic_tree。原命令逐件写入，不能证明仓外输入确实被消费或半成品不可用。
-- [Parser-021](../../../auto-parser/docs/plans/021-aace-frontend-integration-and-m4-m5-parity.md#m4-handoff) 的 `plan021_m5_sdk_and_plugins` 有外部生成和插件测例，未覆盖本仓新入口。锁源 `8125b5ca075bf4913bee00faca9d03229c7bea1f`。变基后的 `6ca4374` 与之生成模板相同，core 等输入有差额，不能按提交等价处理。
+- [Parser-021](../../../../auto-parser/docs/plans/021-aace-frontend-integration-and-m4-m5-parity.md#m4-handoff) 的 `plan021_m5_sdk_and_plugins` 有外部生成和插件测例，未覆盖本仓新入口。锁源 `8125b5ca075bf4913bee00faca9d03229c7bea1f`。变基后的 `6ca4374` 与之生成模板相同，core 等输入有差额，不能按提交等价处理。
 - 1430 持有事件驱动、`native.rs` 和 `m4/mod.rs` 的接线，1432 持有比较器与连续编辑。这里不改这些文件、已有锁、生成内容、1439 的旧表或解析器仓。严禁以候选包自报的摘要替换调用者预期。
 
 ## 5. 详细设计
@@ -96,7 +96,9 @@ cargo t ace-aac-frontend ace-aac-incremental
 
 2026-12-23 · stage: review · PLAN-1438 r1 · outcome: **pass** · scope: final (Spark ARM64) · reviewer: independent read-only subagent (`9999d61c-8cac-469d-a108-ecb199e1aaf6`) · reviewed_commit: `e279d405a7e94496eb3b7711be505a214631ab23` · [复审](../../reviews/plan-1438.md)。零阻塞发现，确认仅改 4 个授权文件、零改动 `Cargo.lock`/夹具/共用文件、`SD-01` 与实现一致且保留 `PLAN-1439` 内容、11 新例均 `<= 10.000s`、触面零编译警告；独立端到端重放 `age-component`（`3.871s`）、`auto-plain`（`3.205s`）与脚本区分（`3.156s`）全绿。保留 `M4-W`/`M5-W`/`M4-A`/`M5-A` 外部未验项，并修正 `neg/` 负控计数为 18。
 
-2026-12-23 · stage: merge · PLAN-1438 r1 · outcome: **archived** · `aace-dev` 快进至 `e279d405a7e94496eb3b7711be505a214631ab23` · [报告](../../reports/plan-1438.md) · 已同步 `Parser-021` `m5-m6-handoff.md`（含 `auto-parser` `Cargo.lock` 漏列 `ace-native -> "rustix"` 事项）。批量回归 `1438` 非 10 倍数且非里程碑收口，不触发 `cargo t all`。清理待执行并见后续收据。
+2026-12-23 · stage: merge · PLAN-1438 r1 · outcome: **archived** · `aace-dev` 快进至 `e279d405a7e94496eb3b7711be505a214631ab23` · [报告](../../reports/plan-1438.md) · 已同步 `Parser-021` `m5-m6-handoff.md`（含 `auto-parser` `Cargo.lock` 漏列 `ace-native -> "rustix"` 事项）。批量回归 `1438` 非 10 倍数且非里程碑收口，不触发 `cargo t all`。
+
+2026-12-23 · stage: cleanup · PLAN-1438 r1 · outcome: **cleaned** · 归档提交 `e32d369435497818c61bc33dae19854188c64fd2`。确认三棵专树干净且零符号链接、`plan-1438-dev` 已与 `aace-dev@e279d405a` 一致后，已移除 `~/.codex/worktrees/lang-1438/{auto-lang,auto-down,auto-parser}`、分支 `plan-1438-dev` 及空组目录；已删除 `~/autostack/plan-artifacts/plan-1438`（`434` 项 / `227,784,288` B / `0` 符号链接 / `0.042s`）并更新 `.retention/policy.json`（`status: deleted`，归档计划 SHA-256 `4b8bb6c8…`、复审 `31b862f4…`、报告 `fdb24a01…`）。
 
 ## 10. 待澄清事项
 
