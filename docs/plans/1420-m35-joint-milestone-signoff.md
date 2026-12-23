@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case, auto-abi, auto-av, auto-ac]
-current_step: 2
+current_step: 3
 total_steps: 8
 ---
 
@@ -125,7 +125,7 @@ python -B scripts/m35_group_audit.py --out "$P/groups.json"
 
 - [x] T-01 · work · 授权后核 §4 与各仓 Git，按 §6 建立分仓清单，可与 Spark 两案准备并行，记录初始版本与后续差额。V-01，AC-01。
 - [x] T-02 · work · 接 T-01，对照 1401 §9 和 Spark 各案，核唯一键、真实进程与变更影响。V-01、02，AC-01。
-- [ ] T-03 · work · 接 T-01，按 1397 §9 与指南 §10 复核双宿主、同代执行、错件拒收与回退。V-03，AC-02。
+- [x] T-03 · work · 接 T-01，按 1397 §9 与指南 §10 复核双宿主、同代执行、错件拒收与回退。V-03，AC-02。
 - [ ] T-04 · work · 接 T-02，先核 OS-101、首轮五案、延期清单、OS-102、L1/L2 和 W4。收 1445 最终交付和 OS-112 正式报告后核同版、集中验收键与未闭项，补 Win 两环境差额。V-02、04，AC-02。
 - [ ] T-05 · work · 接 T-03、04，复算 1408、1409，核修复重放与回退，交 §9 分平台结果及 M4～M13 采用表。V-05、06，AC-03。
 - [ ] T-06 · review · 接全部 work，独立复核 V-01～06，抽查真实结果和变异拒绝，记录遗漏、告警、规范影响与结论。AC-04。
@@ -222,6 +222,12 @@ python -B scripts/m35_group_audit.py --out "$P/groups.json"
 | V-05 `ace-syntax` 候选 + 篡改 `rc=2` + 回退 | PASS（185/185；篡改拒收 `rc=2`；185/185） | `116.644s` | 未分列 | `7.994s`/`0.371s`/`9.041s` | 含在内 | `136.279s` |
 
 - **远端复核（2026-12-24 01:52）与剩余阻断**：`auto-lang origin/master=e20293713e`、`auto-os origin/main=1af2491833` 均无新提交。`status` 维持 `executing`（`current_step: 2/8`，`T-01`、`T-02` 已闭合，`T-03`～`T-08` 未勾），等待：**① Spark `PLAN-1445`（`drafting 0/8` + `D-BATCH-1419-AAC-ROADMAP-PIN`）；② Spark `OS-112`（`drafting 0/8`）；③ 主线 `Cargo.lock` 同步（`4eac70aa57`）；④ T-03 活体 Aunix x86-64 / `VM_LD` 窗口（或复用裁定）**。
+
+### 2026-12-24 · stage: work · PLAN-1420 r4 · 用户裁定入账（T-03 闭项与暂停等待 Spark）
+
+- **裁定 A3（T-03 闭项，`[x]`）**：基于 `language.suite.ad` 与 `prepare_ace_linux.py` 较 1397 零差额，且本轮 `auto-case`/`ace_linux_inputs.py`（`keys_sha256=180bc786...`、`semantic_sha256=2f559ee1...`、`suite_sha256=93906970...`）及 `stdlib.json`（`e66358ac...`）与 1397/1419 逐字节一致、5 套 `ace_linux` 单测与 V-03 CLI 拒收全部通过，用户裁定 **T-03 复用 `1397`/`1418` 活体实跑收据**，T-03 闭合（`current_step: 3/8`）。
+- **裁定 A2（`Cargo.lock` 只读边界）**：保持 PLAN-1420 只读边界，不修改 `Cargo.lock`；`4eac70aa57` 漏同步 `a2r-std` `chrono` 依赖交责任方另案同步。
+- **裁定 A1（暂停等待 Spark）**：暂停本案等待 Spark 交付并推送 `PLAN-1445`（`drafting 0/8`）与 `OS-112`（`drafting 0/8`）；保持 `status: executing`，保留专树 `D:/autostack/.wt/lang-1420/`（基面 `e20293713e`）与已登记材料区 `D:/autostack/plan-artifacts/plan-1420/auto-lang/r01/` 待续跑 `T-04`～`T-08`（续跑时并核 `e20293713e` 之后主线新合入如 `ad2e9837b4` 的增量）。
 
 ## 10. 待澄清事项
 
