@@ -802,8 +802,7 @@ fn strlist_join(arena List<List<int>>, dir List<List<int>>, sep Str) Str {
 }
 
 fn append_diag_text(out List<Str>, code Str, start int, end int, tail Str) int {
-    var plain = code.replace("DOMAIN-DIAG ", "")
-    return push_event_diag(out, plain.move, start, end, tail)
+    return push_event_diag(out, code, start, end, tail)
 }
 
 // Structured structural audit for component nodes, msg variants, model fields,
@@ -921,7 +920,7 @@ fn domain_event_scan(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                                     let explicit_empty = child_with_role(pg, ast, links, hchild, "empty_params") >= 0 && pcount == 0
                                     let found = strlist_find(msg_arena, msg_dir, msg_name.clone())
                                     if (found < 0) {
-                                        append_diag_text(diags, "DOMAIN-DIAG source.age.msg-unknown", start_of(ast, msg_row), end_of(ast, msg_row), msg_name.clone())
+                                        append_diag_text(diags, "source.age.msg-unknown", start_of(ast, msg_row), end_of(ast, msg_row), msg_name.clone())
                                     } else {
                                         let declared = msg_arities.get(found)
                                         if (pcount != declared && !explicit_empty) {
@@ -929,7 +928,7 @@ fn domain_event_scan(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                                             if (pcount > declared && declared >= 0) {
                                                 err_row = param_rows.get(declared)
                                             }
-                                            append_diag_text(diags, "DOMAIN-DIAG source.age.component-event", start_of(ast, err_row), end_of(ast, err_row), msg_name.clone())
+                                            append_diag_text(diags, "source.age.component-event", start_of(ast, err_row), end_of(ast, err_row), msg_name.clone())
                                         }
                                         let off = payload_offsets.get(found)
                                         var ai = 0
@@ -939,7 +938,7 @@ fn domain_event_scan(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                                                 let expected = strlist_get(payload_arena, payload_dir, off + ai)
                                                 if (canonical_payload_type(ann.clone()) != canonical_payload_type(expected.clone())) {
                                                     let arow = param_ann_rows.get(ai)
-                                                    append_diag_text(diags, "DOMAIN-DIAG source.age.handler-parameter-type", start_of(ast, arow), end_of(ast, arow), strlist_get(param_arena, param_dir, ai))
+                                                    append_diag_text(diags, "source.age.handler-parameter-type", start_of(ast, arow), end_of(ast, arow), strlist_get(param_arena, param_dir, ai))
                                                 }
                                             }
                                             ai = ai + 1
@@ -956,7 +955,7 @@ fn domain_event_scan(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                                         }
                                         if (repeats == 1) {
                                             let dup_row = param_rows.get(pi)
-                                            append_diag_text(diags, "DOMAIN-DIAG source.age.component-event", start_of(ast, dup_row), end_of(ast, dup_row), pname.clone())
+                                            append_diag_text(diags, "source.age.component-event", start_of(ast, dup_row), end_of(ast, dup_row), pname.clone())
                                         }
                                         pi = pi + 1
                                     }
