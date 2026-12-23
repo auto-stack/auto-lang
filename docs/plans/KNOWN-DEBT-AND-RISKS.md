@@ -7528,7 +7528,9 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **影响**：prepared 运行在冷树或收据失效时会在执行段编译，墙钟与"零 lazy build"的合同不符；热树上是复用，不触发。
 - **owner**：`scripts/fixed-tests.py` 与 `input_inventory.py` 的维护者。
 - **关闭条件**：使用包装器的固定组在准备阶段显式准备 `case-parent`，发现路径只消费已备产物；缺件时给出具名准备错误而不是构建。
-## D-BATCH-1419-AAC-ROADMAP-PIN — M4 排期文档更新后 `aac-baseline-1044` 路线图摘要钉过期（OPEN，2026-12-23 PLAN-1419 batch 观测）
+## D-BATCH-1419-AAC-ROADMAP-PIN — M4 排期文档更新后 `aac-baseline-1044` 路线图摘要钉过期（CLOSED，2026-12-23 PLAN-1419 batch 观测，2026-12-24 PLAN-1445 修复）
+
+- **2026-12-24 PLAN-1445 修复关闭（保留 1419 首败记录）**：复核 `docs/design/strategy/aac-delivery-roadmap.md` 自 `321420831..e20293713` 仅增 M4/M5 文档说明与链接，未改变 AAC 1044 冻结承诺（主体权威、CS 16/CL 46 分母、M2-A 收据 `045340642830E6B0`、Windows x64 初始 profile）。`auto-lang` `dedbfdc69` 将 `contract-profile.tsv:4` 更新为现行 SHA-16 `AD89A6904D953C7A`（全摘要 `ad89a6904d953c7ada4fc6196a7bef98614bfe6571d6a1a6355c35a220f25ac9`），并新增反控 `roadmap_pin_rejects_stale_tampered_or_missing_row_and_restores`（保留旧钉 `788A30D4072F37B0` 作为负控字面量）。终验 `cargo t auto-test-cases case-pilot` → **44/44 PASS**（`run-9qgid7l4/results.json`，Driver `5.930s`）。1419 历史批次收据保持原样，后续整仓批次交 `PLAN-1420` 统一复验。
 
 - **现象**：2026-12-23 PLAN-1419 `cargo t all` 批次（`master@73cafd8f87`）34/35 调用通过，唯一失败组 `auto-test-cases, case-pilot` 37/43（6 项 `aac_baseline::tests::v01..v06` 失败）：
   - `aac_baseline::tests::v01_complete_legal_contract_set_admits`
