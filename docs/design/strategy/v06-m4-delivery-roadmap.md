@@ -2,7 +2,7 @@
 
 2026-12-23 · r6 · [版本路线](../../roadmap-v0.6.md#joint-m4-m13) · [研发分支](../78-v06-aace-and-product-architecture.md#aace-dev) · [前端职责](../78-v06-aace-and-product-architecture.md#generated-frontend) · [AutoParser Phase 8](../../../../auto-parser/docs/design/roadmap.md#phase8)
 
-**M4 语言仓已归档 11/14 案。** [首批](#spark-first) 5/5、[第二批](#spark-second) 4/6、[第三批](#spark-third) M4 两案 2/2、[第四批](#closure) 0/1。新增 1440，1430 实施中，1432 已完成准备并等待 1430。1439 计入 [M5](v06-m5-delivery-roadmap.md#spark)。分母只计已取号的语言仓 M4 研发案，宿主、解析器与两端分别验收，M4 尚未签收。
+**M4 语言仓已归档 12/14 案。** [首批](#spark-first) 5/5、[第二批](#spark-second) 4/6、[第三批](#spark-third) M4 两案 2/2、[第四批](#closure) 1/1。1440 已归档，1430 实施中，1432 已完成准备并等待 1430。1439 计入 [M5](v06-m5-delivery-roadmap.md#spark)。分母只计已取号的语言仓 M4 研发案，宿主、解析器与两端分别验收，M4 尚未签收。
 
 <a id="entry"></a>
 
@@ -13,7 +13,7 @@
 | 顺序 | 负责计划和当前动作 | 完成条件 |
 |---|---|---|
 | 1 · 当前 | [1430](../../plans/1430-m4-aace-checked-events.md) 沿用已同步 1438、1437 的原树，保全本地改动。先核 T-01、T-01b，再做 T-02～T-04 | 通过生成前端和受检执行路径运行 Counter，错误在生效前拒绝且实参位置正确。T-05 独立复审后 T-06 合入 `aace-dev`，交明确提交 |
-| 同期 · 语言仓 | [1440](../../plans/1440-m4-aace-project-check.md) 从 1431 引出独立检查命令，验证普通工程和未保存的跨文件编辑 | 新进程可区分有诊断、可清空、工具失败和旧结果。交 UI 仓 LSP，不等事件或 M5 会话 |
+| 同期 · 语言仓 | [1440](../../plans/archive/1440-m4-aace-project-check.md) 已归档，从 1431 引出独立检查命令，验证普通工程和未保存的跨文件编辑 | 新进程可区分有诊断、可清空、工具失败和旧结果。交 UI 仓 LSP，不等事件或 M5 会话 |
 | 同期 · 解析器仓 | [Parser-027](../../../../auto-parser/docs/plans/027-aace-incremental-diagnostics-and-host-output.md) 确认后在独立专树验证词法诊断、编辑头整数范围和宿主输出 | 用 [1438](../../reports/plan-1438.md) 已交外部消费路径做版本对照，交新旧八套差异与恢复方法。无须等 1430 或 021 归档，不改当前锁 |
 | 同期 · 准备 | [1432](../../plans/1432-m4-aace-consumer-replay.md) 保留原树和 T-00 提交。可先核对干净的同级 UI、语言仓提交和锁，准备 AGE 对照环境 | 记录 UI 构建首败和重试条件。正式 T-01～T-06 仍待 1430，环境准备不计作 T-03 通过 |
 | 2 · 1430 合入后 | 1432 在原树同步含 1430 的研发线。T-01 冻结七类输入，T-02 跑实际消费者，T-02b 在同一版本重验比较器、连续增量与上游修复 | T-03 核 AGE 事件、坏编辑与回退。T-04 交差异，T-05 独立复审、T-06 合入后完成第二批 |
@@ -82,13 +82,13 @@
 
 ## 4A. 第四批与 M4 收尾顺序
 
-**已取号。** [1440 · 生成版工程检查](../../plans/1440-m4-aace-project-check.md) 为 M4 第四批语言案，草案 0/5。1431 已有工程诊断，1440 补外部可调用的只检查入口。两条路径分别以 1440、1432 的交付为起点，最后在同一候选复验。独立研发和正式签收分开记录。
+**已取号。** [1440 · 生成版工程检查](../../plans/archive/1440-m4-aace-project-check.md) 为 M4 第四批语言案，已归档 5/5 · `68a8f25d8`（仅研发线 `aace-dev`，`master` 无代码变更）。1431 已有工程诊断，1440 交可独立启动的只检查命令 `m4-project-check`：一进程一请求，返回带文件与字节区间的诊断，传输错误、检查失败与空结果可区分。[报告](../../reports/plan-1440.md) · [复审](../../reviews/plan-1440.md)两条路径分别以 1440、1432 的交付为起点，最后在同一候选复验。独立研发和正式签收分开记录。
 
 **后续按入口取号。** 按 [auto-ui 联合路线 §9](../../../../auto-ui/docs/design/autoui/m3-linux-runtime-and-delivery.md) 预排以下三项。由 Spark 在 UI 仓主检出按该仓规则分配编号。调用点已对照 `auto-ui/master@4875b804`，立案再核实际采用提交及锁。1432 使用的 `5245b313` 是前期对照，不能代替 UI 正式采用。
 
 | 后续负责人及开工输入 | 实际入口 | 交付与拒绝条件 |
 |---|---|---|
-| UI 仓 LSP · 1440 已交独立命令和请求样本 | `crates/auto-lsp/src/diagnostics.rs` 当前调用 `check_ace_project(AceEngineChoice::AceAV, …)`。新增显式生成版诊断选择，保留声明和测试发现职责 | 以 `lsp_ace_diagnostics_971` 和真实进程逐项验未保存的依赖文件、URI、中文与 emoji 的 UTF-16 范围、CRLF、迟到拒收、修复清空及工具失败保旧。事件样本等 1432 后补 |
+| UI 仓 LSP · 1440 已交独立命令、请求样本和运行说明（研发线 `docs/guides/m4-project-check.md`） | `crates/auto-lsp/src/diagnostics.rs` 当前调用 `check_ace_project(AceEngineChoice::AceAV, …)`。新增显式生成版诊断选择，保留声明和测试发现职责 | 以 `lsp_ace_diagnostics_971` 和真实进程逐项验未保存的依赖文件、URI、中文与 emoji 的 UTF-16 范围、CRLF、迟到拒收、修复清空及工具失败保旧。事件样本等 1432 后补 |
 | UI 仓 AGE · 1430、1432 的受检产物与真实调用方法已交 | `compile_age_package_with_scenario`、`crates/age-ace-session/src/age_session_core.rs` 的 `AgeSession::send_args*` 与 `update_module_checked` | 用 `legacy_ui_events_and_lifecycle_1297` 的 `p1297_ev_send_args_updates_multiple_fields` 和 `s3` 验两字段效果、坏编辑保旧、修复后拒收旧代事件。须能追溯到本次受检输入 |
 | UI 仓组件编译 · 1432 同源样本、受检参数与位置可消费 | `crates/auto-ui-compiler/src/ui_gen/rust.rs` 的 `rewrite_if_event_arg` 及其上游，从真实组件跟到发射和事件效果 | 普通参数的绑定、类型和错误位置复用语言结果。核一次求值、错误无效果。逐处列明已移除的重复解释、保留的领域规则及目标代码生成 |
 

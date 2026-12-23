@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1440
-status: reviewed
+status: archived
 feature_name: "M4 · AACE 生成前端的只检查入口与跨文件诊断响应"
 author: [Codex]
 created_at: 2026-12-23
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-source-frontend.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 4
+current_step: 5
 total_steps: 5
 ---
 
@@ -18,7 +18,7 @@ total_steps: 5
 
 ## 0. 变更摘要
 
-把 [1431](../reports/plan-1431.md) 的工程诊断交给可独立启动的检查进程，让编辑器能够请求并读取未保存的工程快照。交给 LSP 的是可定位的结构化结果，接入编辑器由 UI 仓另案验收。
+把 [1431](../../reports/plan-1431.md) 的工程诊断交给可独立启动的检查进程，让编辑器能够请求并读取未保存的工程快照。交给 LSP 的是可定位的结构化结果，接入编辑器由 UI 仓另案验收。
 
 ## 1. 目标
 
@@ -34,7 +34,7 @@ Auto 源模块、已锁生成包、ARM64 AV、Rust 进程驱动和独立解码�
 
 ## 4. 需求分析与背景调查
 
-[仓库总览](../specs/overview.md) · [当前契约](../specs/auto-ac/aac-source-frontend.md) · [Design 78](../design/78-v06-aace-and-product-architecture.md#m4-exit-m5-start) · [执行顺序](../design/strategy/v06-m4-delivery-roadmap.md#closure)
+[仓库总览](../../specs/overview.md) · [当前契约](../../specs/auto-ac/aac-source-frontend.md) · [Design 78](../../design/78-v06-aace-and-product-architecture.md#m4-exit-m5-start) · [执行顺序](../../design/strategy/v06-m4-delivery-roadmap.md#closure)
 
 `aac/source/project_diagnostics.at` 已有 `out_files`、九列诊断行、`snapshot_key` 和 `admit_result`。`tests/aac-syntax/tests/m4/editor_diagnostics.rs` 以测试驱动运行，`prepare-m4-project` 准备目录读取驱动。`crates/auto-host-runtime/src/ace_entry.rs` 的 `check_ace_project` 仍经 `crates/auto-lang-ace-host/src/project.rs` 服务既有 ACE 调用者，另有声明和测试发现职责。UI 的 `crates/auto-lsp/src/diagnostics.rs` 需要原始文件位置与文档版本。
 
@@ -138,7 +138,9 @@ Auto 源模块、已锁生成包、ARM64 AV、Rust 进程驱动和独立解码�
 
 **未验与交接。** Windows、Aunix、真实编辑器宿主未验。交 UI 仓 LSP 的是运行说明中的请求、响应与接收规则；两端差额在 T-05 回填路线。
 
-2026-12-24 · stage: review · PLAN-1440 r1 · outcome: **pass** · next: merge（T-05）。[正式复审](../reviews/plan-1440.md)。`reviewed_commit` `372e95cb9`（专树 `plan-1440-dev`，其后 `c28e4bd95` 复审记录、`68a8f25d8` 文字修正，均为纯文档）。复审人为独立上下文的子代理，亲自准备生成包（身份 `265a2676…`，与实现者所备逐字节一致）、重跑 15 例（最慢 5.385 s）、固定组 `ace-aac-frontend` 98/98、`ace-aac-incremental` 29/29，并独立复现“去掉依赖版本核对”反控。发现 F-01..F-07 无阻塞：F-02、F-04、F-07 已改写，F-01 即本节上一条的数字更正，F-03（`StaleEntry` 无断言）、F-05、F-06 记为备注。残余：未在同一宿主内加载两个不同生成包；Windows、Aunix、真实宿主未验。
+2026-12-24 · stage: review · PLAN-1440 r1 · outcome: **pass** · next: merge（T-05）。[正式复审](../../reviews/plan-1440.md)。`reviewed_commit` `372e95cb9`（专树 `plan-1440-dev`，其后 `c28e4bd95` 复审记录、`68a8f25d8` 文字修正，均为纯文档）。复审人为独立上下文的子代理，亲自准备生成包（身份 `265a2676…`，与实现者所备逐字节一致）、重跑 15 例（最慢 5.385 s）、固定组 `ace-aac-frontend` 98/98、`ace-aac-incremental` 29/29，并独立复现“去掉依赖版本核对”反控。发现 F-01..F-07 无阻塞：F-02、F-04、F-07 已改写，F-01 即本节上一条的数字更正，F-03（`StaleEntry` 无断言）、F-05、F-06 记为备注。残余：未在同一宿主内加载两个不同生成包；Windows、Aunix、真实宿主未验。
+
+2026-12-24 · stage: merge · PLAN-1440 r1 · outcome: pass（落地、归档；清理与批量回归见下）。`aace-dev` 快进 `c0db8f28f` → `68a8f25d8`（`372e95cb9` 实现、`c28e4bd95` 复审、`68a8f25d8` 文字修正）。SD-01 随研发线落地，SHA-256 `c287fa4336e3df8608e9041c7c8909d883e9de89bb805d7ec2ed740b32da3a51`；指南 `3d1af3a69d791302b26047f157432d410bb2359e40f7349b59e23dab26438553`。冻结证据沿用复审人在 `372e95cb9` 上的并集（其后仅文档提交）。[交付报告](../../reports/plan-1440.md)。
 
 ## 10. 待澄清事项
 
