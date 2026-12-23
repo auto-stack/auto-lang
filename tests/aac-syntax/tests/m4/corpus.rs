@@ -578,18 +578,6 @@ fn build_manifest_from_suite(
                         "case declares no ac-av/language-source-run-v1 or core-run-v1 oracle check"
                             .to_string(),
                     )
-                } else if matches!(
-                    key.case_id.as_str(),
-                    V02_VALID_CASE_ID | V02_INVALID_CASE_ID
-                ) && check.id == "av"
-                {
-                    (
-                        CheckStatus::Verified,
-                        "verified_m4_v02_sample".to_string(),
-                        Some("PLAN-1422".to_string()),
-                        "covered by M4 V-02 Rust reference vs handwritten Auto AV parity check"
-                            .to_string(),
-                    )
                 } else {
                     (
                         CheckStatus::Unexecuted,
@@ -643,37 +631,7 @@ fn build_manifest_from_suite(
         "approved_diff_ref": "PLAN-1262 9 A2R non-scalar globals (tracked in language-feature-matrix.md)",
     });
 
-    let canonical_json = json!({
-        "schema": MANIFEST_SCHEMA,
-        "suite_path": "crates/auto-lang/test/cases/language.suite.ad",
-        "suite_sha256": suite.suite_sha256,
-        "total_files": total_files,
-        "total_cases": total_cases,
-        "total_checks": total_checks,
-        "no_paired_av_cases": no_paired_av_cases,
-        "status_counts": status_counts,
-        "bucket_counts": bucket_counts,
-        "recipe_counts": recipe_counts,
-        "delta_vs_1375": delta_vs_1375,
-        "pairings": pairings.iter().map(PairFixture::to_json).collect::<Vec<_>>(),
-        "rows": rows.iter().map(ManifestRow::to_json).collect::<Vec<_>>(),
-    });
-    let canonical_bytes = serde_json::to_vec_pretty(&canonical_json)
-        .map_err(|e| format!("serialize manifest: {e}"))?;
-    let manifest_sha256 = sha256_hex(&sha256(&canonical_bytes));
-
-    if std::env::var_os("M4_CORPUS_DUMP_MANIFEST").as_deref() == Some("1".as_ref()) {
-        if let Some(dir) = std::env::var_os("AUTO_PLAN_ARTIFACTS") {
-            let out = PathBuf::from(dir).join("m4-corpus-manifest.json");
-            let mut full = canonical_json;
-            full["manifest_sha256"] = json!(manifest_sha256);
-            let bytes = serde_json::to_vec_pretty(&full)
-                .map_err(|e| format!("serialize full manifest: {e}"))?;
-            std::fs::write(&out, bytes).map_err(|e| format!("write {}: {e}", out.display()))?;
-        }
-    }
-
-    Ok(CorpusManifest {
+    let mut manifest = CorpusManifest {
         schema: MANIFEST_SCHEMA,
         suite_path: "crates/auto-lang/test/cases/language.suite.ad".to_string(),
         suite_sha256: suite.suite_sha256.clone(),
@@ -687,8 +645,91 @@ fn build_manifest_from_suite(
         recipe_counts,
         pairings,
         delta_vs_1375,
-        manifest_sha256,
+        manifest_sha256: String::new(),
+    };
+    recompute_manifest_digest(&mut manifest)?;
+
+    if std::env::var_os("M4_CORPUS_DUMP_MANIFEST").as_deref() == Some("1".as_ref()) {
+        if let Some(dir) = std::env::var_os("AUTO_PLAN_ARTIFACTS") {
+            let out = PathBuf::from(dir).join("m4-corpus-manifest.json");
+            let mut full = manifest_canonical_json(&manifest);
+            full["manifest_sha256"] = json!(manifest.manifest_sha256);
+            let bytes = serde_json::to_vec_pretty(&full)
+                .map_err(|e| format!("serialize full manifest: {e}"))?;
+            std::fs::write(&out, bytes).map_err(|e| format!("write {}: {e}", out.display()))?;
+        }
+    }
+
+    Ok(manifest)
+}
+
+fn manifest_canonical_json(manifest: &CorpusManifest) -> Value {
+    json!({
+        "schema": manifest.schema,
+        "suite_path": manifest.suite_path,
+        "suite_sha256": manifest.suite_sha256,
+        "total_files": manifest.total_files,
+        "total_cases": manifest.total_cases,
+        "total_checks": manifest.total_checks,
+        "no_paired_av_cases": manifest.no_paired_av_cases,
+        "status_counts": manifest.status_counts,
+        "bucket_counts": manifest.bucket_counts,
+        "recipe_counts": manifest.recipe_counts,
+        "delta_vs_1375": manifest.delta_vs_1375,
+        "pairings": manifest.pairings.iter().map(PairFixture::to_json).collect::<Vec<_>>(),
+        "rows": manifest.rows.iter().map(ManifestRow::to_json).collect::<Vec<_>>(),
     })
+}
+
+fn recompute_manifest_digest(manifest: &mut CorpusManifest) -> Result<(), String> {
+    let mut status_counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut bucket_counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut recipe_counts: BTreeMap<String, usize> = BTreeMap::new();
+    for row in &manifest.rows {
+        *status_counts
+            .entry(row.status.as_str().to_string())
+            .or_insert(0) += 1;
+        *bucket_counts.entry(row.bucket.clone()).or_insert(0) += 1;
+        *recipe_counts.entry(row.recipe.clone()).or_insert(0) += 1;
+    }
+    manifest.status_counts = status_counts;
+    manifest.bucket_counts = bucket_counts;
+    manifest.recipe_counts = recipe_counts;
+    let canonical_bytes = serde_json::to_vec_pretty(&manifest_canonical_json(manifest))
+        .map_err(|e| format!("serialize manifest: {e}"))?;
+    manifest.manifest_sha256 = sha256_hex(&sha256(&canonical_bytes));
+    Ok(())
+}
+
+/// Promote manifest rows from `Unexecuted` to `Verified` ONLY after a clean
+/// paired observation report. Matches by full `CheckKey` (never `compact()`
+/// alone), recomputes counts and `manifest_sha256` deterministically, and
+/// fails closed on a non-clean report.
+pub fn promote_verified_rows(
+    manifest: &mut CorpusManifest,
+    report: &CompareReport,
+    verified_keys: &[CheckKey],
+) -> Result<usize, String> {
+    if !report.is_pair_clean() {
+        return Err(format!(
+            "cannot promote rows on non-clean compare report ({} mismatch(es))",
+            report.mismatches.len()
+        ));
+    }
+    if verified_keys.is_empty() {
+        return Ok(0);
+    }
+    let mut promoted = 0usize;
+    for row in &mut manifest.rows {
+        if row.status == CheckStatus::Unexecuted && verified_keys.iter().any(|k| k == &row.key) {
+            row.status = CheckStatus::Verified;
+            row.bucket = "verified_observed_pair".to_string();
+            row.reason = "promoted from clean frontend observation report".to_string();
+            promoted += 1;
+        }
+    }
+    recompute_manifest_digest(manifest)?;
+    Ok(promoted)
 }
 
 /// Load multiple cases' primary source texts and canonical `CheckKey`s in one suite pass.
@@ -822,6 +863,7 @@ fn run_rust_scalar_with(
     } else {
         ParseStage::ParseError
     };
+    let lossless = parsed.tree.assert_lossless(&snapshot).is_ok();
     FrontendObservation {
         key: key.clone(),
         identity: ExecutionIdentity {
@@ -836,7 +878,7 @@ fn run_rust_scalar_with(
         stage,
         canonical_cst: tree,
         diagnostics,
-        lossless: stage == ParseStage::ParseOk,
+        lossless,
     }
 }
 
@@ -857,6 +899,10 @@ pub fn run_handwritten_auto_av(tag: &str, src: &str, key: &CheckKey) -> Frontend
     } else {
         ParseStage::ParseError
     };
+    let lossless = raw.trim() != "LOSSLESS_ERR"
+        && !raw.starts_with("PARSE_ERR")
+        && !raw.starts_with("DECODE_ERR")
+        && !raw.starts_with("SOURCE_ERR");
     FrontendObservation {
         key: key.clone(),
         identity: ExecutionIdentity {
@@ -871,7 +917,7 @@ pub fn run_handwritten_auto_av(tag: &str, src: &str, key: &CheckKey) -> Frontend
         stage,
         canonical_cst: format!("{canonical_cst}\n"),
         diagnostics,
-        lossless: stage == ParseStage::ParseOk,
+        lossless,
     }
 }
 
@@ -909,26 +955,125 @@ pub fn generated_auto_av_status(key: &CheckKey) -> FrontendObservation {
 /// - Stage, losslessness, canonical CST, diagnostic count, byte span, and message parity
 /// - Generated frontend absence (always surfaced in `unverified_frontends`, and turns
 ///   into a hard `GeneratedUnverified` mismatch when `require_generated == true`).
+/// Expected execution identity for one side of a frontend comparison.
+/// `entrypoint`/`build_version` are optional so legacy callers that pass
+/// module tags can use [`ExpectedIdentity::any_wired`] (which still rejects
+/// empty, whitespace-only, or `"unwired:*"` entrypoints, empty build versions,
+/// wrong platforms, and non-`Executed` statuses), while strict callers pass
+/// [`ExpectedIdentity::exact`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExpectedIdentity {
+    pub frontend: FrontendExecutor,
+    pub entrypoint: Option<String>,
+    pub build_version: Option<String>,
+    pub platform: String,
+}
+
+impl ExpectedIdentity {
+    pub fn any_wired(frontend: FrontendExecutor) -> Self {
+        Self {
+            frontend,
+            entrypoint: None,
+            build_version: None,
+            platform: ExecutionIdentity::current_platform(),
+        }
+    }
+
+    pub fn exact(
+        frontend: FrontendExecutor,
+        entrypoint: impl Into<String>,
+        build_version: impl Into<String>,
+        platform: impl Into<String>,
+    ) -> Self {
+        Self {
+            frontend,
+            entrypoint: Some(entrypoint.into()),
+            build_version: Some(build_version.into()),
+            platform: platform.into(),
+        }
+    }
+}
+
+fn check_execution_identity(
+    k: &str,
+    expected: &ExpectedIdentity,
+    identity: &ExecutionIdentity,
+    mismatches: &mut Vec<MismatchKind>,
+) {
+    let wired = !identity.entrypoint.trim().is_empty()
+        && !identity.entrypoint.starts_with("unwired:");
+    let exact_entry_ok = expected
+        .entrypoint
+        .as_deref()
+        .map_or(true, |want| identity.entrypoint == want);
+    if !wired || !exact_entry_ok {
+        mismatches.push(MismatchKind::IdentityMismatch {
+            key: k.to_string(),
+            field: "entrypoint",
+            expected: expected
+                .entrypoint
+                .clone()
+                .unwrap_or_else(|| "non-empty wired entrypoint".to_string()),
+            actual: identity.entrypoint.clone(),
+        });
+    }
+    let version_ok = !identity.build_version.trim().is_empty()
+        && expected
+            .build_version
+            .as_deref()
+            .map_or(true, |want| identity.build_version == want);
+    if !version_ok {
+        mismatches.push(MismatchKind::IdentityMismatch {
+            key: k.to_string(),
+            field: "build_version",
+            expected: expected
+                .build_version
+                .clone()
+                .unwrap_or_else(|| "non-empty build version".to_string()),
+            actual: identity.build_version.clone(),
+        });
+    }
+    if identity.platform.trim().is_empty() || identity.platform != expected.platform {
+        mismatches.push(MismatchKind::IdentityMismatch {
+            key: k.to_string(),
+            field: "platform",
+            expected: expected.platform.clone(),
+            actual: identity.platform.clone(),
+        });
+    }
+    if identity.status != ExecutionStatus::Executed {
+        mismatches.push(MismatchKind::IdentityMismatch {
+            key: k.to_string(),
+            field: "status",
+            expected: ExecutionStatus::Executed.as_str().to_string(),
+            actual: identity.status.as_str().to_string(),
+        });
+    }
+}
+
 fn compare_observation_pair(
     k: &str,
-    expected_baseline_executor: FrontendExecutor,
-    expected_other_executor: FrontendExecutor,
+    expected_baseline: &ExpectedIdentity,
+    expected_other: &ExpectedIdentity,
     base_obs: &FrontendObservation,
     other_obs: &FrontendObservation,
     mismatches: &mut Vec<MismatchKind>,
 ) {
-    if base_obs.identity.frontend != expected_baseline_executor
-        || other_obs.identity.frontend != expected_other_executor
+    if base_obs.identity.frontend != expected_baseline.frontend
+        || other_obs.identity.frontend != expected_other.frontend
     {
         mismatches.push(MismatchKind::ExecutorSwap {
             key: k.to_string(),
-            expected_baseline: expected_baseline_executor.as_str().to_string(),
-            expected_candidate: expected_other_executor.as_str().to_string(),
+            expected_baseline: expected_baseline.frontend.as_str().to_string(),
+            expected_candidate: expected_other.frontend.as_str().to_string(),
             actual_baseline: base_obs.identity.frontend.as_str().to_string(),
             actual_candidate: other_obs.identity.frontend.as_str().to_string(),
         });
         return;
     }
+
+    check_execution_identity(k, expected_baseline, &base_obs.identity, mismatches);
+    check_execution_identity(k, expected_other, &other_obs.identity, mismatches);
 
     // Bind every field of the 7-part CheckKey (F-01: compact() alone omits digests and sibling names).
     if base_obs.key.source_sha256 != other_obs.key.source_sha256 {
@@ -1036,6 +1181,28 @@ pub fn compare_frontends(
     generated: Option<&[FrontendObservation]>,
     require_generated: bool,
 ) -> CompareReport {
+    let expected_baseline = ExpectedIdentity::any_wired(expected_baseline_executor);
+    let expected_candidate = ExpectedIdentity::any_wired(expected_candidate_executor);
+    compare_frontends_with_expected(
+        &expected_baseline,
+        &expected_candidate,
+        None,
+        baseline,
+        candidate,
+        generated,
+        require_generated,
+    )
+}
+
+pub fn compare_frontends_with_expected(
+    expected_baseline: &ExpectedIdentity,
+    expected_candidate: &ExpectedIdentity,
+    expected_generated: Option<&ExpectedIdentity>,
+    baseline: &[FrontendObservation],
+    candidate: &[FrontendObservation],
+    generated: Option<&[FrontendObservation]>,
+    require_generated: bool,
+) -> CompareReport {
     let mut mismatches = Vec::new();
     let mut unverified_frontends = Vec::new();
 
@@ -1066,8 +1233,8 @@ pub fn compare_frontends(
         };
         compare_observation_pair(
             k,
-            expected_baseline_executor,
-            expected_candidate_executor,
+            expected_baseline,
+            expected_candidate,
             base_obs,
             cand_obs,
             &mut mismatches,
@@ -1080,6 +1247,8 @@ pub fn compare_frontends(
         }
     }
 
+    let default_gen_expected = ExpectedIdentity::any_wired(FrontendExecutor::GeneratedAutoAv);
+    let gen_expected = expected_generated.unwrap_or(&default_gen_expected);
     let gen_name = FrontendExecutor::GeneratedAutoAv.as_str();
     match generated {
         None => {
@@ -1120,7 +1289,7 @@ pub fn compare_frontends(
                 if g_obs.identity.frontend != FrontendExecutor::GeneratedAutoAv {
                     mismatches.push(MismatchKind::ExecutorSwap {
                         key: k.clone(),
-                        expected_baseline: expected_baseline_executor.as_str().to_string(),
+                        expected_baseline: expected_baseline.frontend.as_str().to_string(),
                         expected_candidate: gen_name.to_string(),
                         actual_baseline: base_obs.identity.frontend.as_str().to_string(),
                         actual_candidate: g_obs.identity.frontend.as_str().to_string(),
@@ -1140,8 +1309,8 @@ pub fn compare_frontends(
                     ExecutionStatus::Executed => {
                         compare_observation_pair(
                             k,
-                            expected_baseline_executor,
-                            FrontendExecutor::GeneratedAutoAv,
+                            expected_baseline,
+                            gen_expected,
                             base_obs,
                             g_obs,
                             &mut mismatches,
@@ -1267,6 +1436,13 @@ fn v01_corpus_manifest_is_complete_unique_and_reconciles_1375() {
     let config_pair = m1.pairings.iter().find(|p| p.family == "config").unwrap();
     assert_eq!(config_pair.status, "missing_language_corpus_case");
 
+    // Static manifest must never preset checks as verified before observation.
+    assert_eq!(
+        m1.status_counts.get("verified").copied().unwrap_or(0),
+        0,
+        "fresh static manifest must not preset CheckStatus::Verified"
+    );
+
     println!(
         "M4_V01 files={} cases={} checks={} manifest_sha256={} status={:?} buckets={:?}",
         m1.total_files,
@@ -1328,12 +1504,19 @@ fn v02_missing_right_brace_preserves_stage_and_span() {
     let (src, key) = load_case_source_and_key(V02_INVALID_CASE_ID, "av");
     let rust_obs = run_rust_scalar_reference(&src, &key);
     assert_eq!(rust_obs.stage, ParseStage::ParseError);
-    assert!(!rust_obs.lossless);
+    assert!(
+        rust_obs.lossless,
+        "error-recovery CST must still be byte-lossless against original snapshot"
+    );
     assert_eq!(rust_obs.diagnostics.len(), 1);
     assert_eq!(rust_obs.diagnostics[0].start, 0);
     assert_eq!(rust_obs.diagnostics[0].end, src.len());
 
     let auto_obs = run_handwritten_auto_av("m4_v02_missing_rbrace", &src, &key);
+    assert!(
+        auto_obs.lossless,
+        "handwritten Auto AV recovery CST must report lossless reconstruction"
+    );
     let gen_obs = generated_auto_av_status(&key);
 
     let report = compare_frontends(
@@ -1373,8 +1556,10 @@ fn v03_comparator_catches_delete_duplicate_span_and_executor_swap() {
     let base_bad = run_rust_scalar_with(&grammar, &scanner, &src_bad, &key_bad);
     let mut cand_ok = base_ok.clone();
     cand_ok.identity.frontend = FrontendExecutor::HandwrittenAutoAv;
+    cand_ok.identity.entrypoint = "app.syntax_smoke.parse_case".to_string();
     let mut cand_bad = base_bad.clone();
     cand_bad.identity.frontend = FrontendExecutor::HandwrittenAutoAv;
+    cand_bad.identity.entrypoint = "app.syntax_smoke.parse_case".to_string();
 
     let baseline = vec![base_ok.clone(), base_bad.clone()];
     let candidate = vec![cand_ok.clone(), cand_bad.clone()];
@@ -1584,8 +1769,227 @@ fn v03_comparator_catches_delete_duplicate_span_and_executor_swap() {
 
     let mut gen_ok = base_ok.clone();
     gen_ok.identity.frontend = FrontendExecutor::GeneratedAutoAv;
+    gen_ok.identity.entrypoint = "aace_gen_parser::parse_semantic_source".to_string();
     let mut gen_bad = base_bad.clone();
     gen_bad.identity.frontend = FrontendExecutor::GeneratedAutoAv;
+    gen_bad.identity.entrypoint = "aace_gen_parser::parse_semantic_source".to_string();
+
+    // T-00 / T-02b ① controls: full ExecutionIdentity validation (exact via
+    // `compare_frontends_with_expected` and empty/unwired via `compare_frontends`)
+    // plus real lossless reconstruction check.
+    let exp_base = ExpectedIdentity::exact(
+        FrontendExecutor::RustReference,
+        "ace_syntax_runtime::parse::parse_snapshot",
+        env!("CARGO_PKG_VERSION"),
+        ExecutionIdentity::current_platform(),
+    );
+    let exp_cand = ExpectedIdentity::exact(
+        FrontendExecutor::HandwrittenAutoAv,
+        "app.syntax_smoke.parse_case",
+        env!("CARGO_PKG_VERSION"),
+        ExecutionIdentity::current_platform(),
+    );
+    let exp_gen = ExpectedIdentity::exact(
+        FrontendExecutor::GeneratedAutoAv,
+        "aace_gen_parser::parse_semantic_source",
+        env!("CARGO_PKG_VERSION"),
+        ExecutionIdentity::current_platform(),
+    );
+
+    let mut bad_entry = cand_ok.clone();
+    bad_entry.identity.entrypoint = "app.syntax_smoke.wrong_entry".to_string();
+    let r_entry = compare_frontends_with_expected(
+        &exp_base,
+        &exp_cand,
+        Some(&exp_gen),
+        &baseline,
+        &[bad_entry, cand_bad.clone()],
+        None,
+        false,
+    );
+    assert!(matches!(
+        r_entry.mismatches.as_slice(),
+        [MismatchKind::IdentityMismatch {
+            field: "entrypoint",
+            ..
+        }]
+    ));
+
+    let mut base_bad_entry = base_ok.clone();
+    base_bad_entry.identity.entrypoint.clear();
+    let r_base_entry = compare_frontends(
+        FrontendExecutor::RustReference,
+        FrontendExecutor::HandwrittenAutoAv,
+        &[base_bad_entry, base_bad.clone()],
+        &candidate,
+        None,
+        false,
+    );
+    assert!(matches!(
+        r_base_entry.mismatches.as_slice(),
+        [MismatchKind::IdentityMismatch {
+            field: "entrypoint",
+            ..
+        }]
+    ));
+
+    let mut gen_unwired_entry = gen_ok.clone();
+    gen_unwired_entry.identity.entrypoint = "unwired:aace_gen_parser::stub".to_string();
+    let r_gen_entry = compare_frontends(
+        FrontendExecutor::RustReference,
+        FrontendExecutor::HandwrittenAutoAv,
+        &baseline,
+        &candidate,
+        Some(&[gen_unwired_entry, gen_bad.clone()]),
+        true,
+    );
+    assert!(matches!(
+        r_gen_entry.mismatches.as_slice(),
+        [MismatchKind::IdentityMismatch {
+            field: "entrypoint",
+            ..
+        }]
+    ));
+
+    let mut bad_ver = cand_ok.clone();
+    bad_ver.identity.build_version = "0.0.0-stale".to_string();
+    let r_ver = compare_frontends_with_expected(
+        &exp_base,
+        &exp_cand,
+        Some(&exp_gen),
+        &baseline,
+        &[bad_ver, cand_bad.clone()],
+        None,
+        false,
+    );
+    assert!(matches!(
+        r_ver.mismatches.as_slice(),
+        [MismatchKind::IdentityMismatch {
+            field: "build_version",
+            ..
+        }]
+    ));
+
+    let mut empty_ver = cand_ok.clone();
+    empty_ver.identity.build_version.clear();
+    let r_empty_ver = compare_frontends(
+        FrontendExecutor::RustReference,
+        FrontendExecutor::HandwrittenAutoAv,
+        &baseline,
+        &[empty_ver, cand_bad.clone()],
+        None,
+        false,
+    );
+    assert!(matches!(
+        r_empty_ver.mismatches.as_slice(),
+        [MismatchKind::IdentityMismatch {
+            field: "build_version",
+            ..
+        }]
+    ));
+
+    let mut bad_plat = cand_ok.clone();
+    bad_plat.identity.platform = "wrong-os-arch".to_string();
+    let r_plat = compare_frontends(
+        FrontendExecutor::RustReference,
+        FrontendExecutor::HandwrittenAutoAv,
+        &baseline,
+        &[bad_plat, cand_bad.clone()],
+        None,
+        false,
+    );
+    assert!(matches!(
+        r_plat.mismatches.as_slice(),
+        [MismatchKind::IdentityMismatch {
+            field: "platform",
+            ..
+        }]
+    ));
+
+    let mut base_unverified_status = base_ok.clone();
+    base_unverified_status.identity.status = ExecutionStatus::Unverified {
+        reason: "not actually executed".to_string(),
+    };
+    let r_base_status = compare_frontends(
+        FrontendExecutor::RustReference,
+        FrontendExecutor::HandwrittenAutoAv,
+        &[base_unverified_status, base_bad.clone()],
+        &candidate,
+        None,
+        false,
+    );
+    assert!(matches!(
+        r_base_status.mismatches.as_slice(),
+        [MismatchKind::IdentityMismatch {
+            field: "status",
+            ..
+        }]
+    ));
+
+    let mut cand_unverified_status = cand_ok.clone();
+    cand_unverified_status.identity.status = ExecutionStatus::Unverified {
+        reason: "not actually executed".to_string(),
+    };
+    let r_cand_status = compare_frontends(
+        FrontendExecutor::RustReference,
+        FrontendExecutor::HandwrittenAutoAv,
+        &baseline,
+        &[cand_unverified_status, cand_bad.clone()],
+        None,
+        false,
+    );
+    assert!(matches!(
+        r_cand_status.mismatches.as_slice(),
+        [MismatchKind::IdentityMismatch {
+            field: "status",
+            ..
+        }]
+    ));
+
+    // Real lossless reconstruction failure control: tamper snapshot bytes.
+    let store = std::rc::Rc::new(PageStore::new());
+    let snap_ok = Snapshot::from_text(&store, &src_ok);
+    let parsed_ok = parse_snapshot(&grammar, &scanner, &snap_ok, &Budget::default()).unwrap();
+    assert!(parsed_ok.tree.assert_lossless(&snap_ok).is_ok());
+    let tampered_src = format!("{} ", src_ok);
+    let snap_tampered = Snapshot::from_text(&store, &tampered_src);
+    assert!(
+        parsed_ok.tree.assert_lossless(&snap_tampered).is_err(),
+        "damaged lossless reconstruction must fail assert_lossless"
+    );
+    let mut bad_lossless = cand_ok.clone();
+    bad_lossless.lossless = false;
+    let r_lossless = compare_frontends(
+        FrontendExecutor::RustReference,
+        FrontendExecutor::HandwrittenAutoAv,
+        &baseline,
+        &[bad_lossless, cand_bad.clone()],
+        None,
+        false,
+    );
+    assert!(matches!(
+        r_lossless.mismatches.as_slice(),
+        [MismatchKind::LosslessMismatch {
+            expected: true,
+            actual: false,
+            ..
+        }]
+    ));
+
+    // Promotion gate controls: dirty report refuses, clean report promotes exact keys only.
+    let mut manifest = load_language_corpus_manifest().expect("load manifest for promotion test");
+    assert_eq!(manifest.status_counts.get("verified").copied().unwrap_or(0), 0);
+    let before_sha = manifest.manifest_sha256.clone();
+    assert!(
+        promote_verified_rows(&mut manifest, &r_lossless, &[key_ok.clone()]).is_err(),
+        "dirty report must refuse promotion"
+    );
+    assert_eq!(manifest.manifest_sha256, before_sha);
+    let promoted = promote_verified_rows(&mut manifest, &ok_report, &[key_ok.clone(), key_bad.clone()])
+        .expect("clean report promotes exact observed keys");
+    assert_eq!(promoted, 2);
+    assert_eq!(manifest.status_counts.get("verified").copied().unwrap_or(0), 2);
+    assert_ne!(manifest.manifest_sha256, before_sha);
 
     let mut gen_wrong_exec = gen_bad.clone();
     gen_wrong_exec.identity.frontend = FrontendExecutor::HandwrittenAutoAv;
