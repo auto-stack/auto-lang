@@ -126,6 +126,21 @@ T-00 只验 V-01、V-03 的非事件部分。若 1430 尚未交付，在 §9 记
   - 兼容复核：`m4::domain::v03_error_copy_detection_via_corpus_comparator` `0.006s`、`m4::generated_profiles::v01_scalar_comparator_three_way_parity` `1.448s`。
 - 未验项 / 恢复条件：T-01～T-06、事件诊断（`1430`）、真实 AGE/LSP 宿主对照（`V-02`）、T-02b 第③项上游修复总核销与 SD-01 均待 `PLAN-1430` 复审并合入 `aace-dev` 后在同树续做。
 
+2026-12-23 · stage: work (T-00 准备审计) · PLAN-1432 r3 · outcome: executing（1/8，仍待 `PLAN-1430` 合入）。
+- **语料清单落盘**：`AUTO_PLAN_ARTIFACTS=~/autostack/plan-artifacts/plan-1432 M4_CORPUS_DUMP_MANIFEST=1 cargo test ... m4::corpus::v01_corpus_manifest_is_complete_unique_and_reconciles_1375` → PASS（`4.31s`），产出 `m4-corpus-manifest.json`（文件 SHA-256 `c231ed1ba7906d12648d7991f4569057b42e460cb9737d2beaa4e4d39640cc4c`，内部 `manifest_sha256=da66c81dc36792d1a8392bcd1f94afb655ed62e7e45229f5227200283ee05af7`）：47 文件 / 821 Case / 3104 检查 / 69 无配对 AV，`status={declared_skip: 281, scope_excluded: 67, unexecuted: 2752, unpaired: 4}`（`verified=0`）。
+- **只读 `auto-ui` AGE 参考构建首败（`§10` 保全）**：`auto-ui` 主检出位于 `5245b313`（与 `d613af87` 在 `crates/age-ace-session`、`crates/auto-lsp`、`crates/auto-ui-compiler/src/ui_gen/rust.rs` 零差异；主检出另有 60+ 处无关未提交 WIP）。按 §6 原命令 `cargo test --manifest-path /home/zpm/autostack/auto-ui/Cargo.toml --offline --locked -p age-ace-session --test legacy_ui_events_and_lifecycle_1297 p1297_ev_send_args_updates_multiple_fields --target-dir ~/autostack/plan-artifacts/plan-1432/ui-target` 退出 `101`：`cannot update the lock file /home/zpm/autostack/auto-ui/Cargo.lock because --locked was passed`（主检出 `auto-lang/Cargo.lock` 含未提交的 `a2r-std` +`chrono` 变动，且 `age-ace-session/Cargo.toml` 相对路径指向 `../../../auto-lang/crates/{core,av}`）。未擅自去掉 `--locked` 或改动两仓锁文件；T-03 须在干净只读 `auto-ui` + `auto-lang` 同级组合检出复验。
+- **§5.3 宿主调用链只读审计（基于 `auto-ui@5245b313` 提交态）**：
+  1. `auto-ui/crates/auto-ui-compiler/src/ui_gen/rust.rs:13208,13305` `rewrite_if_event_arg`：**后端发射期文本改写**（解析事件实参字符串 `if <cond> { <then> } else { <else> }` 为 Rust `Value::as_str`/`.get()`/`truthy`/`.to_string()`）。当前责任仓 `auto-ui`；替代条件：待 AACE 输出受检事件 HIR/IR 表达式后再退场。
+  2. `auto-ui/crates/age-ace-session/src/age_session_core.rs:551,560,596` `send_args` / `send_args_to` / `send_args_to_component`：**现有 Rust 参考宿主入口**，调 `ace_core::source::age_component::ScenarioOp::send_args_from_values`（`anchor` 为整源区间 `0..source.len()`，非实参跨度）。当前责任仓 `auto-ui` + `auto-lang`（`ace-core`）；替代条件：1430 交付受检事件执行与作者实参跨度后，由宿主接入批切换。
+  3. `auto-ui/crates/auto-lsp/src/diagnostics.rs:31,187`：`check_ace_project(AceEngineChoice::AceAV, &request)`：**现有 Rust/AV 工程诊断入口**，无旧解析器回退，按文档 URI 映射模块并转 UTF-16 列。当前责任仓 `auto-ui` + `auto-lang`（`auto-host-runtime`）；替代条件：待 AACE 工程诊断投影（1431）接通宿主并复验 1430 实参定位后切换。
+- **T-02b 第③项上游修复预核销（只读）**：
+  - `Parser-021 T-04b`：已交 Spark 阶段提交（`auto-parser/main` `6ca4374`、`d086940`、`08bda3b`；1428 重锁来源为 `plan-021-dev@8125b5c`）。
+  - `1428 T-02b`：已合入 `aace-dev@94a3e0c2c`（`docs/reports/plan-1428.md`），八配置包已重锁 `8125b5c`。
+  - `1429 T-02b`：已合入 `aace-dev@e03ffbb90`（`docs/reports/plan-1429.md`）；独立 Config 样本 `conf-a`/`conf-b` 来自 `auto-parser@2f7175c`，未随 `8125b5c` 重锁（合流时按 §4 复验后再计入同版）。
+  - `1431 T-02b`：已合入 `aace-dev@7018b42c7`（`docs/reports/plan-1431.md`）；另 `1437`（`c0db8f28f`）与 `1438`（`e279d405a`）亦已合入 `aace-dev`。
+  - `1418`（`6a814b4e0`）与 `1436`（`d51298ef6` / `8b607017a`）已在本地 git 历史可达，供 T-01/T-04 核对。
+  - **`1430 T-01b`：OPEN / 未合入**（`plan-1430-dev@ef7e6bf27`，11 个已修改 + 2 个未跟踪 WIP，最后修改 `2026-12-23 16:37`；严格阻塞 `PLAN-1432` `T-01～T-06`）。
+
 ## 10. 待澄清事项
 
 若现有宿主不可在 Spark 构建，保留首败、依赖版本和最小重现，交 UI 负责人。必需的 AGE 对照在补验前保持未完成。最终主线候选与双端签收按路线另核。
