@@ -121,6 +121,8 @@ T-02 在 `ace-aac-frontend` 增加真实项目检查用例，T-03 在 `tests/inc
 - **M4-W / M4-A 受影响项**：Windows 宿主 `cargo test --offline -p auto-lsp --test lsp_ace_diagnostics_971` 与真实 LSP stdio；Aunix x64 重放；真实 AGE/UI 宿主；`ace-aac-gen1`/`ace-aac-host` 未在并集内。
 - **残余（交后续 store 演进，1426/1432 线）**：F-08 无 `frontend-identity.env` 的旧 store 单元键不含语法/前端轴；生成式 `aac` 前端对错配分隔符只产 EOF 记录（1428 生产者行为，主位置仅在 `normalize_semantic_formats` 返回码）。
 
+2026-12-23 · stage: merge · PLAN-1431 r2 · checkpoint `cleaned`：`plan-1431-dev == aace-dev@7018b42c7`（`git merge-base --is-ancestor` 通过、树干净、无未落地提交、组内无符号链接）后移除实施树 `~/.codex/worktrees/lang-1431/auto-lang`、分支 `plan-1431-dev` 与空组目录；草稿范围 `~/autostack/plan-artifacts/plan-1431/`（86,556 文件、4,486,414,208 字节）删除并登记入 `.retention/policy.json`（`status: deleted`，含归档计划/复审/报告的 SHA-256）。持久证据已折入本计划 §9、[报告](../../reports/plan-1431.md) 与 [复审](../../reviews/plan-1431.md)；无具名保留项。批量到期核对：`.last-batch-regression.json` 的 `covered_commit` 之后本次未新增 10 倍数 ID 交付或里程碑出口（1431 不触发），既有到期窗口不在本案范围内触发。交付完成。
+
 ## 10. 待澄清事项
 
 若已有诊断仅保留字符串，按最早丢失来源的位置交对应生产方补齐。不得从格式化消息猜文件或偏移。平台进程验证不阻塞本案的 Spark 交付。
