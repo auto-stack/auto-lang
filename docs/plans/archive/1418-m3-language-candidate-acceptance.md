@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1418
-status: reviewed
+status: archived
 feature_name: M3 J01 · Windows 与 Aunix x64 语言候选签收
 author: [Codex]
 created_at: 2026-12-20
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case, auto-av, auto-ac, auto-a2r, auto-abi, stdlib]
-current_step: 7
+current_step: 8
 total_steps: 8
 ---
 
@@ -18,7 +18,7 @@ total_steps: 8
 
 ## 0. 变更摘要
 
-核对 D06 发行候选实际采用的语言版本，把 Windows 与 Aunix x86-64 的两份语言验收结论交给 [J03 联签](1419-m3-joint-milestone-signoff.md)。本轮只授权在 Windows 取号、起草。尚未授权实施或签收。
+核对 D06 发行候选实际采用的语言版本，把 Windows 与 Aunix x86-64 的两份语言验收结论交给 [J03 联签](../1419-m3-joint-milestone-signoff.md)。本轮只授权在 Windows 取号、起草。尚未授权实施或签收。
 
 ## 1. 目标
 
@@ -30,26 +30,26 @@ auto-lang 主责。先从 A09、B10 还原候选清单，再按 D06 的实际输
 
 ## 3. 技术栈
 
-Git、PowerShell 7、Python 3、Cargo 固定组、`auto-case`、Windows x64 MSVC、Aunix x86-64 原生环境。获准后按 [AGENTS.md](../../AGENTS.md) 建 `D:/autostack/.wt/lang-1418/auto-lang`、`plan-1418-dev` 与同组 auto-down。主检出只维护计划。登记 `D:/autostack/plan-artifacts/plan-1418/auto-lang/` 的负责人、用途、路径和在途状态，按轮次和平台隔离。不得用目录链接。
+Git、PowerShell 7、Python 3、Cargo 固定组、`auto-case`、Windows x64 MSVC、Aunix x86-64 原生环境。获准后按 [AGENTS.md](../../../AGENTS.md) 建 `D:/autostack/.wt/lang-1418/auto-lang`、`plan-1418-dev` 与同组 auto-down。主检出只维护计划。登记 `D:/autostack/plan-artifacts/plan-1418/auto-lang/` 的负责人、用途、路径和在途状态，按轮次和平台隔离。不得用目录链接。
 
 ## 4. 需求分析与背景调查
 
-依据[仓库总览](../specs/overview.md)、[M3 六波路线 §2.1 与 W6](../design/strategy/v06-m3-delivery-roadmap.md#wave-6)、[设计 78 §11](../design/78-v06-aace-and-product-architecture.md#m3-wave5)、[设计 83 过渡安排](../design/83-spark-native-linux-and-arm64.md#windows-acceptance)及[同版复验顺序](../design/strategy/v06-m3-wave45.md#freeze)。勘查基面 `aec4456a87`。A01～A09 和 B10 已归档，D06 的正式采用清单尚待交付。
+依据[仓库总览](../../specs/overview.md)、[M3 六波路线 §2.1 与 W6](../../design/strategy/v06-m3-delivery-roadmap.md#wave-6)、[设计 78 §11](../../design/78-v06-aace-and-product-architecture.md#m3-wave5)、[设计 83 过渡安排](../../design/83-spark-native-linux-and-arm64.md#windows-acceptance)及[同版复验顺序](../../design/strategy/v06-m3-wave45.md#freeze)。勘查基面 `aec4456a87`。A01～A09 和 B10 已归档，D06 的正式采用清单尚待交付。
 
 | 历史输入 | 已有证据与本次核对重点 |
 |---|---|
-| [1375 语料](../reports/plan-1375.md)与 [1376 Windows](../reports/plan-1376.md) | 原候选 `9dc0f8c675` 为 47 文件、821 Case、3104 检查。AV 752 通过及 1 次墙钟错误，隔离重放通过。直接 AC 636 通过，A2R 670 通过。各端跳过、缺声明和首次错误保留。 |
-| [1377 Aunix](../reports/plan-1377.md) | 最终交付 `e0b7ef36d1`，语言 2059 通过、0 失败、115 跳过，标准库 17/17。核原 67 个失败的修复、Python 环境和受检陷阱诊断。 |
-| [1378 B10](../reports/plan-1378.md) | `12b0d32d61` 的 x86-64 控制台有同源对照，桌面直接 AC 只定位到阻断点。旧版豁免仅按原记录适用。 |
-| [1338 安全验收](archive/1338-ace-memory-safety-acceptance.md)与[五仓修复复验](../reviews/m3-quality-2026-12-19.md) | 1338 的 P0/P1 范围另接 1360、1361 的 A2R 交付。五仓复验只覆盖 F1～F8。M3.5 及后续变更按 D06 是否采用逐项判断。 |
+| [1375 语料](../../reports/plan-1375.md)与 [1376 Windows](../../reports/plan-1376.md) | 原候选 `9dc0f8c675` 为 47 文件、821 Case、3104 检查。AV 752 通过及 1 次墙钟错误，隔离重放通过。直接 AC 636 通过，A2R 670 通过。各端跳过、缺声明和首次错误保留。 |
+| [1377 Aunix](../../reports/plan-1377.md) | 最终交付 `e0b7ef36d1`，语言 2059 通过、0 失败、115 跳过，标准库 17/17。核原 67 个失败的修复、Python 环境和受检陷阱诊断。 |
+| [1378 B10](../../reports/plan-1378.md) | `12b0d32d61` 的 x86-64 控制台有同源对照，桌面直接 AC 只定位到阻断点。旧版豁免仅按原记录适用。 |
+| [1338 安全验收](../archive/1338-ace-memory-safety-acceptance.md)与[五仓修复复验](../../reviews/m3-quality-2026-12-19.md) | 1338 的 P0/P1 范围另接 1360、1361 的 A2R 交付。五仓复验只覆盖 F1～F8。M3.5 及后续变更按 D06 是否采用逐项判断。 |
 
-上述 1375/1376、1378 旧候选可在本机解析，但均非勘查基面的祖先。[1401 的历史核对](archive/1401-m35-windows-milestone-signoff.md)已记录同题提交的非文档差异。任务标题、相同退出值或计划已归档均不足以复用结果。
+上述 1375/1376、1378 旧候选可在本机解析，但均非勘查基面的祖先。[1401 的历史核对](../archive/1401-m35-windows-milestone-signoff.md)已记录同题提交的非文档差异。任务标题、相同退出值或计划已归档均不足以复用结果。
 
 ## 5. 详细设计
 
-1. **冻结与追溯**　以[语言矩阵](../specs/auto-test-case/language-feature-matrix.md)定位承诺，从[公共套件](../../crates/auto-lang/test/cases/language.suite.ad)重新发现。按文件、Case、检查 ID、后端与配方比较源、兄弟文件、依赖和预期摘要。核对 Git 提交、锁、特性、工具、运行库、包、构建机、目标 ABI、执行机及系统代际。逐项列增删、改名、预期及适用性变化。旧提交不可得或输入等价性无法证实时重新制备、复验。
+1. **冻结与追溯**　以[语言矩阵](../../specs/auto-test-case/language-feature-matrix.md)定位承诺，从[公共套件](../../../crates/auto-lang/test/cases/language.suite.ad)重新发现。按文件、Case、检查 ID、后端与配方比较源、兄弟文件、依赖和预期摘要。核对 Git 提交、锁、特性、工具、运行库、包、构建机、目标 ABI、执行机及系统代际。逐项列增删、改名、预期及适用性变化。旧提交不可得或输入等价性无法证实时重新制备、复验。
 2. **分平台取证**　每项保留选择、实际执行、原始终态、复验、清理和责任人。跳过、未声明、未选、未执行、已批准差异分列。按相同输入和执行身份去重。Windows 只验本机，Linux 和 WSL 按裁定排除。Aunix 使用专用 x86-64 目标机，单列交叉制备与真实执行。ARM64、A2PY、AAC Gen1 不计入三端结果。
-3. **差异回流**　按[债务表](KNOWN-DEBT-AND-RISKS.md)复核 D-1346-01、D-1361-01、D-1371-01、D-1375-01/02 与新增差异，列明是否影响本期承诺、原始反例、负责人和重验条件。语义、金样和运行时修复交原生产者。候选变化时回到受影响的 A09 或 D06 步骤，通知 J02、J03 重核。未解决的必验失败不得签收。
+3. **差异回流**　按[债务表](../KNOWN-DEBT-AND-RISKS.md)复核 D-1346-01、D-1361-01、D-1371-01、D-1375-01/02 与新增差异，列明是否影响本期承诺、原始反例、负责人和重验条件。语义、金样和运行时修复交原生产者。候选变化时回到受影响的 A09 或 D06 步骤，通知 J02、J03 重核。未解决的必验失败不得签收。
 4. **交付**　在 §9 和拟新增的 `docs/reports/plan-1418.md` 保存可重建命令、两端分母、结论、边界及证据摘要。向 M4 交语义与 AGE 样本，M5 交编译入口，M6 交 Rust 服务、成本与反例，M7 交 Gen1 差异及未配对项。完整自举认证留 M7。归档时更新 M3 总表 J01 与版本路线的实际状态。
 
 ### 规范增量
@@ -60,7 +60,7 @@ Git、PowerShell 7、Python 3、Cargo 固定组、`auto-case`、Windows x64 MSVC
 
 **以下均待执行。** 在获准后的专树中令 `$P` 指向本案登记的新轮次绝对目录。每条命令检查退出码及真实子项，保存首次失败。准备、发现、执行、清理和总耗时分列。
 
-**V-01 · 候选与分母。** 用 `git merge-base --is-ancestor`、`git diff --name-status` 和逐文件摘要核对旧版、当前版及 D06 采用版。按[1375 §6](archive/1375-m3-corpus-and-gen1-reconciliation.md)生成两份清单。对清单副本分别删键、重复键、替换预期摘要、把 RUN 改作 SKIP，须报出对应差异，原件可重建。
+**V-01 · 候选与分母。** 用 `git merge-base --is-ancestor`、`git diff --name-status` 和逐文件摘要核对旧版、当前版及 D06 采用版。按[1375 §6](../archive/1375-m3-corpus-and-gen1-reconciliation.md)生成两份清单。对清单副本分别删键、重复键、替换预期摘要、把 RUN 改作 SKIP，须报出对应差异，原件可重建。
 
 ```powershell
 $suite = (Resolve-Path crates/auto-lang/test/cases/language.suite.ad).Path
@@ -72,7 +72,7 @@ if ($LASTEXITCODE) { throw '检查清单生成失败' }
 if ($LASTEXITCODE) { throw '迁移清单生成失败' }
 ```
 
-**V-02 · Windows 三端。** 按[固定组](../../scripts/test-groups.toml)核对下列三个入口与子报告，直接 AC 核真实 AMD64 PE。按[1376 §6](archive/1376-m3-windows-three-backend-acceptance.md)在独立副本将 `av.parity.1078.baseline-value` 的退出预期从 14 改成 15，真实判定须失败，恢复后为 14。把同值记录换成 ARM64 ELF 必须拒作 Windows 证据。
+**V-02 · Windows 三端。** 按[固定组](../../../scripts/test-groups.toml)核对下列三个入口与子报告，直接 AC 核真实 AMD64 PE。按[1376 §6](../archive/1376-m3-windows-three-backend-acceptance.md)在独立副本将 `av.parity.1078.baseline-value` 的退出预期从 14 改成 15，真实判定须失败，恢复后为 14。把同值记录换成 ARM64 ELF 必须拒作 Windows 证据。
 
 ```powershell
 $groups = @('case-av-language-parity','case-ac-language-parity','case-a2r-language-parity')
@@ -86,19 +86,19 @@ if ($LASTEXITCODE) { throw '三端复验失败' }
 
 **V-03 · 标准库和资源。** 按 V-02 的准备和执行步骤另建输出，先核 `ace-av` 的 SQLite、TLS 预制件，再核 `ace-stdlib ace-stdlib-full`。按真实变更补 `ace-source ace-lowering ace-av ace-native ace-a2x ace-abi ace-foreign-contract auto-bindgen` 中受影响的完整职责组。核 1369 文件替换失败保旧、回环 HTTP 拒绝与恢复，1338、1360～1361 的移后再读拒绝、捕获和最后持有者释放，1370～1374 的挂起、异常写回与异步端口迟到不串代。保留原平台及忽略条件。正式压力另约。
 
-**V-04 · Aunix。** 按[Linux 专组](../specs/auto-test-case/ace-linux-suite.md)和[标准库基线](../specs/stdlib/design/linux-validation.md)在指定制备机按[双宿主指南 §10](../guides/m35-spark-execution.md#s4d)执行 `python -B scripts/ace_linux_inputs.py --inventory "$P/migration.json" --out "$P/inputs.json"` 和 `python -B scripts/ace_linux_inputs.py --stdlib --out "$P/stdlib.json"`，核对独立预期和整文件摘要。
+**V-04 · Aunix。** 按[Linux 专组](../../specs/auto-test-case/ace-linux-suite.md)和[标准库基线](../../specs/stdlib/design/linux-validation.md)在指定制备机按[双宿主指南 §10](../../guides/m35-spark-execution.md#s4d)执行 `python -B scripts/ace_linux_inputs.py --inventory "$P/migration.json" --out "$P/inputs.json"` 和 `python -B scripts/ace_linux_inputs.py --stdlib --out "$P/stdlib.json"`，核对独立预期和整文件摘要。
 
 先用 `python -B scripts/prepare_ace_linux.py --out "$P/base" --zig $zig --elf-linker $elfLinker` 制备基础包。另建 pilot 包，以 1078、1085 两例在同代来宾实测 14、42 后再扩批。按 `inputs.json` 中各批的 `selector` 和完整 `args` 逐批选择 `--language-modules` 或 `--language-cases`，每批使用新目录。历史 12 批中泛型三批各 40 例，不可用整个模块替换，新增语料另核差额。标准库单独传 `--stdlib-spec "$P/stdlib.json"`。Spark 制备时另传 `--spark-toolchain "$P/x1/toolchain.json"`。交付后核对包和清单摘要。
 
 在 Aunix 按对应包执行 `python3 -B "$B/ace_linux_suite.py" --bundle "$B" --revision "$REV" --manifest-sha256 "$SHA" --out "$OUT" --stage "$STAGE"`。变量分别取包绝对路径、冻结提交、清单摘要、独立新目录与适用阶段。核 hello、repl、discover、tests、language、stdlib，核对实际 x86-64 ELF、1078 返回 14、1085 多文件返回 42，以及标准库文件和网络观察。登记目标机输出路径、回收和残留。错修订或错摘要须在消费前拒绝。
 
-**V-05 · 交接复算。** 按两平台原始记录核对 A09、B10 和 D06，复核实际声明、尝试次数及最终可用证据。删除一个必验实测或替换一份运行库摘要后须阻止签收。控制台成本注明环境、后端与依赖，桌面 GUI 没有同版实测时保留限制。按[批量收据](.last-batch-regression.json)向 J03 移交到期批次和未闭事项。
+**V-05 · 交接复算。** 按两平台原始记录核对 A09、B10 和 D06，复核实际声明、尝试次数及最终可用证据。删除一个必验实测或替换一份运行库摘要后须阻止签收。控制台成本注明环境、后端与依赖，桌面 GUI 没有同版实测时保留限制。按[批量收据](../.last-batch-regression.json)向 J03 移交到期批次和未闭事项。
 
 ### 集中验收交接
 
 按 D06 采用清单复核 1413-W 对语言生成、标准库与 ABI 的影响，核 W1/W2 的同版证据，变化或缺证时补验。T-05 保留 Aunix/x86-64 原生语言实跑，T-06 交 J03。与 J02 并行，独立于 W4 终签。
 
-按 [分平台交接表](../design/strategy/v06-m3-m35-execution.md#handoff) 复算适用键 **1413-W**，只引用对应阶段的原始结果，归入既有分母。
+按 [分平台交接表](../../design/strategy/v06-m3-m35-execution.md#handoff) 复算适用键 **1413-W**，只引用对应阶段的原始结果，归入既有分母。
 
 记录来源提交、工具和包、系统/架构、预期、实际、失败重放及负责人。移交时状态为待核，已有同版证据核实后可复用。原始分母、排除依据和未执行项单列。缺件、零执行、其他架构通过均不能抵扣。
 
@@ -123,8 +123,8 @@ if ($LASTEXITCODE) { throw '三端复验失败' }
 - [x] T-04 work · 接 T-02，核标准库、P0/P1 和 A08 既有反例与真实消费者。V-03，AC-02。（2026-12-23：全部 13 个组次/并集一次通过、0 首红，同一 `source_state=89c59038…`；`ace-av` 2625 PASS、`plan1369_` 4/4、标准库 2+23 PASS、`ace-abi` 459 PASS、A08/职责组并集全 PASS；SQLite/TLS DLL 预制件已核，具名 P0/P1 用例均实证 PASS，D-1361-01 `rt.rs` 与 931 金样相对 1375 未变，见 §9）
 - [x] T-05 work · 接 T-02，按 `scripts/ace_linux_suite.py` 核制备、目标实跑与清理。V-04，AC-03。（2026-12-23：Windows 干净专树 `e8fbe95a9e` 制备 base/pilot/stdlib/12 语言批，Aunix `rig5byqh…` 原生 x86-64 实跑；公共阶段、stdlib 17/17 PASS；12 语言批最终轮 2174 行 = 2059 PASS / 0 FAIL / 115 SKIP，`lang-12` round 1 一例冷 torch 墙钟首败保留并经 round 2 通过、官方 `compare` 重放核验；26 份离线 `compare` 全过；错修订/错摘要/运行库篡改 exit 2 与 oracle 15 exit 1 反控全中，远端逐批回收清空，见 §9）
 - [x] T-06 work · 接 T-03～05，复算差异，形成 §9 交接和 `docs/reports/plan-1418.md` 草稿。V-05，AC-04。（2026-12-23：V-05 拒签门三项实测 rc 0/1/1 符合预期，A09/B10/D06 与批量台账差额、J03 与 M4～M7 交接清单已形成；报告提交于专树 `efd7f85765`，见 §9）
-- [x] T-07 review · 接 T-06，独立核实 V-01～05、遗漏、规避、告警、格式与三项规范字段，记录到 §9 和拟新增的 `docs/reviews/plan-1418.md`。AC-05。[✅ 2026-12-23：独立 final 复审 **final pass**，AC-01～05 满足、无阻断发现（非阻断 F-01/F-02 与 AC-06 收尾门见复审）；正式复审 [plan-1418.md](../reviews/plan-1418.md)，复审提交 `14923c75b3`（仅文档）。]
-- [ ] T-08 merge · 接 T-07 通过，复核冻结提交与必要组并集，核采用落点和 J03 接收，更新路线并归档。按守卫、材料登记与路径对账要求清理。V-05，AC-06。
+- [x] T-07 review · 接 T-06，独立核实 V-01～05、遗漏、规避、告警、格式与三项规范字段，记录到 §9 和拟新增的 `docs/reviews/plan-1418.md`。AC-05。[✅ 2026-12-23：独立 final 复审 **final pass**，AC-01～05 满足、无阻断发现（非阻断 F-01/F-02 与 AC-06 收尾门见复审）；正式复审 [plan-1418.md](../../reviews/plan-1418.md)，复审提交 `14923c75b3`（仅文档）。]
+- [x] T-08 merge · 接 T-07 通过，复核冻结提交与必要组并集，核采用落点和 J03 接收，更新路线并归档。按守卫、材料登记与路径对账要求清理。V-05，AC-06。（2026-12-23：FF 落主 `97e2fb4d0c`，merge 并集与同 `source_state` 隔离并集及 `ace-facade` 已核；CG-01～03 收口、路线与交接已写，归档与守卫清理收据见 §9 末两条）
 
 ## 9. 复审记录
 
@@ -132,17 +132,17 @@ if ($LASTEXITCODE) { throw '三端复验失败' }
 
 2026-12-20 · stage: new · PLAN-1418 r1 · outcome: pass · next: work（待执行授权）。仅完成起草。基面 `aec4456a87`，范围见 §0～8。获准后进入 T-01。尚无本案测试、独立复审或签收结果。
 
-**2026-12-20 · 排期核对**　[顺序 5 · Windows](../design/strategy/v06-m3-m35-execution.md#windows)。J01 接 D06、A09 与 B10，核语言、三端、标准库、历史债和回归，和 J02 并行。 对应 D06 为 OS-108，J02 为 OS-109。 本次仅更新分工，未新增实测或签收。
+**2026-12-20 · 排期核对**　[顺序 5 · Windows](../../design/strategy/v06-m3-m35-execution.md#windows)。J01 接 D06、A09 与 B10，核语言、三端、标准库、历史债和回归，和 J02 并行。 对应 D06 为 OS-108，J02 为 OS-109。 本次仅更新分工，未新增实测或签收。
 
 ### 2026-12-21 · stage: new · PLAN-1418 · revision: 2 · outcome: pass（仅分工修订） · next: work（T-01）
 
-用户确认两台主机、四种系统与架构组合。原计划 r1 文本 SHA-256 为 `7eca2aa13ae89f812291dc9a012ac5c341daa7d26bd5e539f29d1bf9a185e745`。本次仅修订计划，未新增验证通过项。此前排期和等待条件保留作历史，当前按 §§4、6～8 及 [分平台交接表](../design/strategy/v06-m3-m35-execution.md#handoff) 执行。
+用户确认两台主机、四种系统与架构组合。原计划 r1 文本 SHA-256 为 `7eca2aa13ae89f812291dc9a012ac5c341daa7d26bd5e539f29d1bf9a185e745`。本次仅修订计划，未新增验证通过项。此前排期和等待条件保留作历史，当前按 §§4、6～8 及 [分平台交接表](../../design/strategy/v06-m3-m35-execution.md#handoff) 执行。
 
 接收 1413-W。保留原有验证和未决项，按本版分工完成目标环境的实测或签收核对。
 
 采用版本、工具或场景变化时，原证据仅供对照，补验受影响项。本次修订不扩大执行、发布或环境操作授权。
 
-**2026-12-22 · [排期同步](../design/strategy/v06-m3-m35-execution.md)**　Windows 主办，接 OS-108 冻结版本后与 OS-109 并行，交 1419。OS-106、107 已归档，UI-261 的 Win 归档回执待责任仓同步。S5b 的五份补案不增加本案语言分母。 本次未执行，既有验收要求与进度不变。
+**2026-12-22 · [排期同步](../../design/strategy/v06-m3-m35-execution.md)**　Windows 主办，接 OS-108 冻结版本后与 OS-109 并行，交 1419。OS-106、107 已归档，UI-261 的 Win 归档回执待责任仓同步。S5b 的五份补案不增加本案语言分母。 本次未执行，既有验收要求与进度不变。
 
 ### 2026-12-22 · stage: work · PLAN-1418 r2 · T-01 · 历史输入、提交与债务核对（Windows 主检出，只读）
 
@@ -170,7 +170,7 @@ if ($LASTEXITCODE) { throw '三端复验失败' }
 
 - **专树与材料**　`D:/autostack/.wt/lang-1418/auto-lang`（`plan-1418-dev`，基面 master `9f8ae2feb3`）与同组 auto-down `48cd962`；材料 `D:/autostack/plan-artifacts/plan-1418/auto-lang/t02/`（已登记为在途）。工具链 Rust/Cargo 1.98.0（`88d9e12ae`），Windows x64 MSVC。未建链接。
 - **工具**　`cargo build --locked -p auto-lang --bin auto-case` exit 0，53 秒（冷编译）；`auto-case.exe` SHA-256 `34d315dd6a62a096f3dc07b26a8087a3c874100d8168ef671c455e4685604114`。构建中 `ace-core` 28 条、`ace-a2x-rust` 3 条警告为既有库警告，本案未改代码。
-- **分母**　套件 `language.suite.ad` SHA-256 `93906970…c66cc`，与 [1375 §9](archive/1375-m3-corpus-and-gen1-reconciliation.md) 记录相同。`identity-inventory`（`test-case-inventory/2`，`scope=discovery`，`executed=0`）与 `migration-inventory --schema-version 2`（`autolang.case-migration/2`）均 exit 0、各 3,104 行：**47 文件 / 821 Case / 3,104 检查**，`(suite, case, check)` 键唯一；`case_file` 均在磁盘且摘要一致。按检查行：AV RUN 753；直接 AC RUN 636 + SKIP 115；A2R RUN 670；A2PY RUN 668 + SKIP 2；合计 RUN 2,756 / SKIP 348。**与 1375 最终候选同分母**，故 1375/1376/1377 的证据分母可沿用，版本身份仍按 T-01 的等价映射登记。原件 SHA-256：identity `2ff650a8…d285e`、migration `7921e520…75279`。
+- **分母**　套件 `language.suite.ad` SHA-256 `93906970…c66cc`，与 [1375 §9](../archive/1375-m3-corpus-and-gen1-reconciliation.md) 记录相同。`identity-inventory`（`test-case-inventory/2`，`scope=discovery`，`executed=0`）与 `migration-inventory --schema-version 2`（`autolang.case-migration/2`）均 exit 0、各 3,104 行：**47 文件 / 821 Case / 3,104 检查**，`(suite, case, check)` 键唯一；`case_file` 均在磁盘且摘要一致。按检查行：AV RUN 753；直接 AC RUN 636 + SKIP 115；A2R RUN 670；A2PY RUN 668 + SKIP 2；合计 RUN 2,756 / SKIP 348。**与 1375 最终候选同分母**，故 1375/1376/1377 的证据分母可沿用，版本身份仍按 T-01 的等价映射登记。原件 SHA-256：identity `2ff650a8…d285e`、migration `7921e520…75279`。
 - **原件可重建**　同提交重跑两条命令，两份输出与原件逐字节相同（`rebuild.txt`）；原件未被改动。
 - **变异负控**（`t02_audit.py` 逐键比对，目标键 `av.parity.1078.baseline-value/ac-direct`，RUN，`expected_exit` 14）　原件自检与未改动副本均 0 错；删一键 → `MISSING_ROW` ×1；重复一键 → `DUPLICATE_ROW` ×1；替换 oracle SHA → `ORACLE_SHA256_MISMATCH` ×1；RUN 改 SKIP → `STATE_MISMATCH` + `DECLARATION_MISMATCH`（同一键）。四次均只指出该键，`rc=1`。首轮脚本对后两类多报了重复字段，修正后重跑，`audit.txt` 为准。
 - **冻结源到 HEAD 的映射**（`freeze-to-head-mapping.json`）　十一仓逐一对照 `d06-r03` 冻结记录：auto-ui、auto-web、auto-down、auto-get、auto-term、auto-man 六仓冻结提交即 HEAD；auto-lang `6766cd8286` 与 auto-launcher `1e379d9d3a` 不在分支上但代码零差异（保留标签 `keep/d06-r03-source`）；auto-os 冻结 `2170bb77e8` 之后有 2 个代码文件变化（`check_d06_candidate.py`、`apps/auto-explorer` gitlink）；auto-explorer `dc4605ad80` 未并入主线，10 个代码文件差额。**语言分母不受影响**：冻结源 `6766cd8286` 到 HEAD 在 `crates/`、`scripts/`、`Cargo.lock` 上零差异；1375 旧候选到 HEAD 的用例差异只有 `aac-baseline-1044/contract-profile.tsv` 与 `m2-cert-985/ab-obligations.tsv` 两个非 language 套件文件。
@@ -274,12 +274,32 @@ next: T-05（V-04 Aunix 制备、目标实跑、负控与回收）。
 
 ### 2026-12-23 · stage: review · review_scope: final · PLAN-1418 r2 · reviewer_identity: 独立复审子代理（Kimi Code 独立上下文，非实现会话；对代码/证据只读，未改产品代码/预算/oracle） · reviewed_commit: `efd7f857650f0276f248dafe572b8552cd0126e7` · outcome: final pass
 
-- **正式 Review 与提交**：Review 文档 [plan-1418.md](../reviews/plan-1418.md)（注意：本文件归档移入 `docs/plans/archive/` 时须将该链接改为 `../../reviews/plan-1418.md`）；复审 documentation-only 提交 `review_record_commit` = **`14923c75b37375a391a3d68ac06720a0388b1070`**（仅新增 `docs/reviews/plan-1418.md`，相对 `e8fbe95a9e` 代码零改动），Review 文件内容 SHA-256 `46bed3f826554f5a21220e40c545ce3e4cb4c1fc1941d1138e5125b640897663`。`reviewed_commit` 固定为 `efd7f857…`；实施树 `D:/autostack/.wt/lang-1418/auto-lang` / 分支 `plan-1418-dev`（写复审前干净）。
+- **正式 Review 与提交**：Review 文档 [plan-1418.md](../../reviews/plan-1418.md)（注意：本文件归档移入 `docs/plans/archive/` 时须将该链接改为 `../../reviews/plan-1418.md`）；复审 documentation-only 提交 `review_record_commit` = **`14923c75b37375a391a3d68ac06720a0388b1070`**（仅新增 `docs/reviews/plan-1418.md`，相对 `e8fbe95a9e` 代码零改动），Review 文件内容 SHA-256 `46bed3f826554f5a21220e40c545ce3e4cb4c1fc1941d1138e5125b640897663`。`reviewed_commit` 固定为 `efd7f857…`；实施树 `D:/autostack/.wt/lang-1418/auto-lang` / 分支 `plan-1418-dev`（写复审前干净）。
 - **基线/依赖与合同哈希**：分支原基面 `9f8ae2feb3`；被测代码提交 `e8fbe95a9e78b7f9b661f975b921f305cfa050dc`、`source_state=89c59038b9646d2b5d79a7a0ac1f4767ebe65fd58bece0bfcbb8287e5a182cd0`；依赖 auto-down detached `48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9`；D06 标签 `keep/d06-r03-source^{commit}`=`6766cd828653ed920bc33fd2aae0014c4f8eb9d8`。§§0～8 切片（`## 0. 变更摘要` 起至 `## 9. 复审记录` 前，UTF-8）SHA-256：**复审冻结基线（T-07 勾选前）= `cd6266fcee7ffce294682abca87afafef981dffd2866ac2fe508bfe287f8493b`**（即 Review 文首 approved semantic baseline）；T-07 `[x]` 簿记后切片 SHA-256 = `7d9bc1362bd62c8905034615a9d95bacef378ff4383d13bdff6718f7b3347113`。经 `difflib` 逐行核验，两次切片差异**仅为 T-07 一行由 `[ ]` 改为 `[x]` 并追加完成注记**，§§0～7 与 §8 其它任务/合同文字零改动（Review 文首「不改动 §§0～8 文本」指语义合同条款未改，特在此精确说明原始切片哈希因 §8 内 T-07 勾选而变化）。三项规范字段保持 `[]`。
 - **独立自跑与证据复用**：复审方未重跑三组/V-03 并集/Aunix 12 批（全机有他会话 cargo/rustc，且原件充分），直接从原始 `report.json`/`result.json`/receipts 重算；自跑只读复算 `review/audit_all.py`（rc 0，2.47 s）、`v05_gate.py` 三包（rc **0/1/1**）、`platform_record.py` 三例（rc **0/1/1**，errors 0/8/3）、官方 `compare --single` 两份全新 `--out`（`W/lang-12/language` 含重放链与 `W/stdlib/stdlib`，均 rc=0/`passed=true`）、5 份 `t02_audit.py` 重跑（rc 0/1/1/1/1 且 `by_kind` 全中），以及 Aunix 只读 SSH（`Linux x86_64`、同代 `rig5byqh…`、`bundles/` 与 `runs/` 实测空目录）与 git 差额/`diff --check`（rc 0）。no new cases；无隐式 build（`--run-prepared` 走 archive/prepared entry），debug/test profile；无新增警告、无调试 print、无 `specs.json` 写入；无 SD（路线/总表更新留 T-08）。
 - **AC 结论与三个判断点**：**AC-01 PASS**（47/821/3104、RUN 2756/SKIP 348、semantic 与 1375 零差异、四变异均检出、D06 可追溯）。**AC-02 PASS**：Windows AC 636/636、A2R 670/670 整组 PASS，AV 单次整组 `gate_passed=true` 未取得（最佳 752P+1E），但同一 `source_state` 下 753/753 键均有真实 PASS（主轮 2 非 PASS 由隔离 PASS 补足，与 AV-only a1 合并同样 753）；**复审明确范围裁定**：AC-02 原文要求「有同版证据」而非字面 `gate_passed=true`（区别于 1421 AC-04 字面门槛及其所需用户裁定），按 1376 先例与 §6「逐项有可复算的同版通过证据」，逐键同版并集满足 AC-02，原组 FAIL 与 OPEN 债 `D-1129-04` 不冒称转绿；平台/oracle 反控有效，V-03 全 PASS、named P0/P1 全命中，1413-W 复用合规且未重复计分母。**AC-03 PASS**：Aunix 12 批最终轮 2174 唯一键 missing/extra=0（AV753/AC636+115S/A2R670）、stdlib 17/17、26 份 `compare` 全过；`lang-12` round 1 冷 torch 墙钟首败属 `D-1129-04` 预算债（具名归因/owner），round 2 同 `input_sha256`/manifest/代际重放由官方 `verify_replay` 与前驱哈希链核验通过，满足「首败需具名修复和重验」对预算环境型首败的适用方式；四负控全中。**AC-04 PASS（工作阶段）**：两端证据/B10 边界/成本口径可重建，V-05 拒签门 `required_keys` 4,135 独立于 `observed` 且与声明集合相等，J03 与 M4～M7 交接包完整并如实标为待接收方确认；**J03 实际接收回执与 D06 采用落点列为 T-08 具名 closeout gates**。**AC-05 PASS**；AC-06 留 T-08。`D-1346-01`/`D-1361-01`/`D-1371-01`/`D-1375-01`/`D-1375-02` 五项 OPEN 债独立复核均非本期阻断。
 - **Findings / 遗留边界与外部状态更新**：非阻断 F-01（low，表述精确度：`6766cd8286..e8fbe95a9e` 为 14 个 `.rs`=10 非测试源码+4 测试文件、另 50 个 docs 共 64 路径；重放链 `previous_result_sha256`/`reason` 在 index receipt 而非 `result.json` 正文）与 F-02（info，写稿后外部状态推进：**J02 OS-109 已按用户 2026-12-23 裁定归档**于 auto-os `15cf838` 并向 PLAN-1419 移交 `OS109-HANDOFF-OPEN-ITEMS` 等未验/开放项；D06 最新冻结为 **`d06-r05`**（`plan-109-freeze.json` SHA `9bc0fa2219…`），其 `sources` 与 r03 全同、**仍钉 `auto-lang=6766cd8286`**；复审时 master `2e373aa1dad` 距批量收据 `3d0aafb620` 已 63 提交、距实测 `e8fbe95a9e` 仍 58 提交；`.retention/policy.json` 的 1418 `plan_status` 文字过时）。保留边界：AV 整组单次全绿未取得与 `D-1129-04` 冷 torch 预算风险、无 Spark S 侧 W/S `full` 双制方对照、桌面 GUI AC 未测、A2PY/Gen1/ARM64/PERF/`cargo t all` 未跑、J03（1419）仍 `drafting` 未接收。
 - **next**: T-08 merge（AC-06），仅承接以下具名 pending closeout gates（详见 Review §9，含 owner 与完整关闭条件）：**CG-01 D06 采用落点**（owner T-08+D06 责任方：核对 merge 时最新 D06 freeze 的 `auto-lang` 钉版与 14 `.rs`/代码/锁差额，有变按受影响范围补验）；**CG-02 J03 接收回执**（owner T-08 送交 + PLAN-1419 责任方接收确认：归档前取得 J03 负责人可核验接收记录或用户具名裁定，逐条确认知悉 AV 整组非全绿/753 并集与 `D-1129-04`、D06 版本差、J03 V-04 单实例 `cargo t all` 到期批量及 J02 `OS109-HANDOFF-OPEN-ITEMS`；不得伪造已联签）；**CG-03 合入与 merge 并集/归档**（owner T-08：合入 master 不带他人 WIP、核代码零差与受影响冻结组并集/占用纪律、三项规范字段与路线/总表更新、`git mv` 归档并置 `status: archived`、归档时把本收据链接改为 `../../reviews/plan-1418.md`）；**CG-04 清理与登记**（owner T-08：折叠复审/merge 摘要进归档 Plan/报告，`wt-guard.ps1` clean 后删两个 worktree/`plan-1418-dev`/空组目录，对账删除本地 `D:/autostack/plan-artifacts/plan-1418/`，SSH 复核后删远端 `/home/visus/plan-artifacts/plan-1418` 空目录树，刷新 `.retention/policy.json`）。
+
+### 2026-12-23 · stage: merge · PLAN-1418 r2 · T-08 · merge 落主、冻结并集与 CG 收口（归档）
+
+- **落主与冻结身份（`landed`）**：主检出 `master` 由 `8b607017a93b8d0315d45791d906f23a231d03c7` `git merge --ff-only plan-1418-dev` 快进到 **`97e2fb4d0c5352cf2754506f7f468b0fc3a355e4`**（同步 merge 保留原提交身份，未 rebase 改写）。已验证 `reviewed_commit=efd7f857650f0276f248dafe572b8552cd0126e7` 与 Review 提交 `14923c75b37375a391a3d68ac06720a0388b1070` 均为 master 祖先，且两份文件字节与复审记录提交完全一致（`git diff --quiet 14923c75 97e2fb4d0c -- docs/reports/plan-1418.md docs/reviews/plan-1418.md` 为真）。本案分支相对原基面 `e8fbe95a9e` **自有代码改动为 0**（仅报告 189 行 + Review 287 行）。落主后 master 相对 `e8fbe95a9e` 的 3 个 `syntax-grammar`/`syntax-runtime` 代码文件差额来自另一计划 PLAN-1436（`e0ed4efab2`），已由下述 merge 并集覆盖验证。merge 并集跑完后 master 上其它会话后续又合入了额外 syntax 提交（如 `17617e9745`），非本案引入、不计入本案已测范围；本案落点 `97e2fb4d0c` 仍是 master 祖先。
+- **merge 阶段受影响固定组并集（`97e2fb4d0c` 专树冻结、工作树全程干净）**　命令：`cargo t case-av-language-parity case-ac-language-parity case-a2r-language-parity ace-syntax ace-source --select-only`（rc=0），`--prepare-only --out <merge-union/prep>`（rc=0，**853.095 s**），`--run-prepared ... --out <merge-union/run>`（driver 墙钟 **309.245 s** / 包装 310.399 s，总 rc=1 因 AV 组横幅未过，`gate_passed=false`；`source_state == prepared_source_state == 115de8cc57128cb54c1b12006d069e9abb0163dce427924f47b44b52c230012b`）。运行前后 `HEAD` 均为 `97e2fb4d0c`、porcelain 均空；占用预检等待 **0.4 s**，未跑 Windows 的 Linux/WSL 腿，profile 为 dev/test（未用 release 跑测试），无隐式构建。
+
+| merge 并集组 | executed / 结果 | 原条件排除 | invocation s | 结果说明 |
+|---|---|---|---|---|
+| `case-av-language-parity` | 753 选中：751 PASS + 0 FAIL + 2 ERROR（348 SKIP / 2003 NOT_RUN） | 同声明跳过 | (97.522, 2, 'FAIL') | 原组 FAIL 横幅保留；2 ERROR 均为 `D-1129-04`（`numpy-torch` 2968 ms、`torch-lr-computed` 3362 ms `execution-wall`） |
+| `case-ac-language-parity` | **636 PASS**（348 SKIP / 2120 NOT_RUN） | 同声明跳过 | (96.08, 0, 'PASS') | outcome PASS、exit 0 |
+| `case-a2r-language-parity` | **670 PASS**（348 SKIP / 2086 NOT_RUN） | 同声明跳过 | (94.563, 0, 'PASS') | outcome PASS、exit 0 |
+| `ace-syntax`（覆盖 Plan 1436 语法差额组） | **184 PASS** | 0 | (5.307, 0, 'PASS') | outcome PASS、exit 0、errors 0 |
+| `ace-source`（源前端消费方） | **1449 PASS** | 1（原条件） | (12.011, 0, 'PASS') | outcome PASS、exit 0、errors 0 |
+
+  - **同 merge `source_state` 的 AV 逐键闭合**：用 `merge-union/prep/prepared.json` 同一批工具在原完整套件上隔离重放上述 2 例，**均第 1 次即 PASS**（`numpy-torch` duration **1930 ms** rc=0；`torch-lr-computed` duration **2506 ms** rc=0）。因此在 merge `source_state=115de8cc…` 上 AV **753/753 逐键 PASS 并集**成立（missing=0），同时保留 AV 单次整组横幅 FAIL 与首败原记录，绝不写成 `gate_passed=true`（与复审判断 1 范围裁定一致）。`merge-union/run/results.json` SHA-256 `8f69a9028702c19610f8b11ed10c308c5fb2f8912300368f37af90636bc39895`、`prepared.json` SHA-256 `271649cc5bb3491d718a6476459f350c6731d17ed109d1082bbc2c6d3f98a1cc`（merge 清理前原始大文件身份，关键数值已折叠于此）。
+  - **宿主脚本差额补验（CG-01 第 2 条）**：另在同一 `97e2fb4d0c` / `source_state=115de8cc…` 跑 `cargo t ace-facade`（含 `auto-lang-ace-host` 与 `project_script.rs` 包）：`--prepare-only` rc=0 / **114.225 s**（占用等待 0.4 s），`--run-prepared` rc=0 / **38.948 s**（invocation 38.146 s），**253/253 PASS**（原 excluded 5、errors 0、`gate_passed=true`）。连同 `ace-av` 2625 PASS 覆盖 AV 缓存差额，14 个 `.rs` 差额均有同版覆盖依据。discovery 与 cleanup 未单独计时（与前面报告同口径，明确标为未单列）；本案 no new cases。
+- **CG-01（D06 采用落点）关闭记录**：merge 时刻重新核对 `auto-os/docs/reports/` 下全部 freeze 文件（仅 `plan-108-freeze.json` 与 `plan-109-freeze.json`），最新为 **`d06-r05`**（`plan-109-freeze.json` SHA-256 `9bc0fa22193648f87f1c5117815795b5092bd807114ddc352898bea338f55c16`）。其 `sources` 与 `d06-r03` 逐仓完全相同，`auto-lang` 仍钉 `6766cd828653ed920bc33fd2aae0014c4f8eb9d8`。已复核 `6766cd8286..e8fbe95a9e` 的 **14 个 `.rs`（10 个非测试源码 + 4 个测试源码）** 差额，`crates/auto-lang/test/cases`、`Cargo.lock`、`scripts/` 的 diff 均为 0 行（3104 语料键不变）。结论：D06 正式钉版未变（仍 `6766cd8286`），本案实测在其上叠加 14 个已逐类实证覆盖的 `.rs` 差额进行，差额依据如上；本案无权重写 D06 冻结文件，D06 是否把主线后续源纳入下次重冻随 J03 裁定项移交。F-01 精确措辞一并按此（14 个 `.rs` = 10 源码 + 4 测试；`previous_result_sha256`/`reason` 位于 index receipt）记录。
+- **CG-02（J03 接收与具名交接）处理记录**：J03（PLAN-1419）在归档时仍为 `drafting`、无激活接收方。本案已按仓内送交惯例在 `docs/plans/1419-m3-joint-milestone-signoff.md` §9 追加可核验的 **`stage: handoff · from PLAN-1418`** 交接条目（本提交与 1419 交接条目同一原子提交落盘，1419 文件 SHA 可由提交解析），完整具名移交：① Windows AV 非整组全绿、753 逐键并集与复审范围裁定及 OPEN `D-1129-04`；② D06 `6766cd8286` 钉版与 `e8fbe95a9e` 的 14 `.rs` 差额及上述 CG-01 结论；③ 到期批量 `covered_commit=3d0aafb620`（至本案落点 `97e2fb4d0c` 为 58 提交；至写本段时 master `0bcc4745b7` 为 **73** 提交，由 J03 V-04 在主检出单实例执行 `cargo t all`）；④ 用户 2026-12-23 裁定下 J02（OS-109）归档及 `OS109-HANDOFF-OPEN-ITEMS`（两 OPEN 债与各未验/受阻项）转交 1419（J02 归档不等于安装态全绿；J02 具名持有材料按原条款待 J03 阶段释放）。接收安排依据用户既有 2026-12-23 裁定（J01/J02 汇入 1419、OS109 项转交 1419 联签阶段裁定）与本案用户「完成计划1418」交付指令；**未写、也不冒称「J03 已确认/已联签」**，路线 J01 行与下条均明确「J03 联签待 PLAN-1419」。
+- **路线/总表与排期文件边界（CG-03 第 3 条）**：已更新干净的 `docs/design/strategy/v06-m3-delivery-roadmap.md` J01 行与链接（标明 J01 本案签收归档与保留口径，J03 行注明已收 J01 送交件、联签待 1419，M3 里程碑不标完成）、`docs/roadmap-v0.6.md` M3 第六波链接/状态、`v06-m4-delivery-roadmap.md` 与 `1420` 中的 J01 归档链接。**`v06-m3-m35-execution.md` 未改动**：用户 2026-12-23 在 OS-109 明确裁定「auto-lang 侧排期文件暂不改动，留待 PLAN-1419 统一更新」，且该文件工作区另有其它会话未提交修改，两者均须保留。`1419` 与 `1418` 中对旧非归档路径的链接已改为归档路径。
+- **规范与簿记终核**：三项规范字段 `supersedes_spec_components` / `new_spec_components` / `touched_goals` 保持 `[]`，无 `SD`、无 `specs.json` 写入、无遗留调试输出。`reviewed_commit` 与 Review 提交均在 master 上。下一原子步骤为归档提交后执行守卫清理与 `cleaned` 收据（见下节）。
 
 ## 10. 待澄清事项
 

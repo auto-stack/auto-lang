@@ -18,7 +18,7 @@ total_steps: 7
 
 ## 0. 变更摘要
 
-由 auto-lang 汇合 [J01 语言签收](1418-m3-language-candidate-acceptance.md)与 J02 安装态签收，回答同一组软件、应用和镜像能否共同通过 M3。本轮仅分配编号和起草。J01、J02 都依赖 D06，可并行取证，J03 最后给出联合结论。
+由 auto-lang 汇合 [J01 语言签收](archive/1418-m3-language-candidate-acceptance.md)与 J02 安装态签收，回答同一组软件、应用和镜像能否共同通过 M3。本轮仅分配编号和起草。J01、J02 都依赖 D06，可并行取证，J03 最后给出联合结论。
 
 ## 1. 目标
 
@@ -107,6 +107,18 @@ Windows 主检出负责计划和规定的批量窗口。拟用 `D:/autostack/.wt
 采用版本、工具或场景变化时，原证据仅供对照，补验受影响项。本次修订不扩大执行、发布或环境操作授权。
 
 **2026-12-22 · [排期同步](../design/strategy/v06-m3-m35-execution.md)**　Win 收 1418 与 OS-109 的同一 OS-108 候选后签 M3。五款首发范围不变，非首发 89 行交 M8 完成后。M3.5 的 OS-111 与 1420 独立，不要求 1419 和 1420 相互等待。 本次未执行，既有验收要求与进度不变。
+
+### 2026-12-23 · stage: handoff · from PLAN-1418（J01 送交记录；1419 仍 `drafting`，非 J03 接收确认）
+
+- **送交方与凭据**：PLAN-1418（J01 语言候选签收）已按其用户交付授权完成独立复审 final pass 并合入归档。可核验文件：`docs/reports/plan-1418.md`、`docs/reviews/plan-1418.md`（Review 文件 SHA-256 `46bed3f826554f5a21220e40c545ce3e4cb4c1fc1941d1138e5125b640897663`）、归档计划 `docs/plans/archive/1418-m3-language-candidate-acceptance.md`（frontmatter `status: archived`）。复审绑定 `reviewed_commit=efd7f857650f0276f248dafe572b8552cd0126e7`（Review 提交 `14923c75b37375a391a3d68ac06720a0388b1070`），经 `97e2fb4d0c5352cf2754506f7f468b0fc3a355e4` FF 落主为 master 祖先；被测代码提交 `e8fbe95a9e78b7f9b661f975b921f305cfa050dc`（Windows `source_state=89c59038b9646d2b5d79a7a0ac1f4767ebe65fd58bece0bfcbb8287e5a182cd0`）与 merge 并集提交 `97e2fb4d0c`（`source_state=115de8cc57128cb54c1b12006d069e9abb0163dce427924f47b44b52c230012b`）。依赖 auto-down `48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9`。
+- **供 1419 §5/§6 核收的 J01 结论与边界**：
+  1. **分母与 Aunix 原生终态**：`language.suite.ad` 3,104 检查（AV RUN 753、AC `ac-direct` RUN 636 + SKIP 115、A2R RUN 670；A2PY/Gen1 不混入）。Aunix 同代 x86-64（代际 `/nix/store/rig5byqhf47sgywip89qxqxb13adjyc5-nixos-system-nixos-26.05.19800101.dirty`）12 语言批最终轮 **2059 PASS / 0 FAIL / 115 SKIP**（2,174 唯一键无漏无重）、stdlib **17/17 PASS**；`lang-12` round 1 一例 `torch-lr-computed` 冷 torch 墙钟首败原报告保留并经 round 2 同输入重放通过（官方 `compare` `verify_replay` 核验）。四项负控（错修订、错 manifest 摘要、运行库篡改 exit 2 拒于输出前；oracle 14→15 exit 1 真 FAIL）与 V-05 缺实测/换运行库摘要拒签门均实证有效。仅 W（Windows）单制方，未做 Spark S 双制方对照。
+  2. **CG-02.1 · Windows AV 非整组全绿与范围裁定**：Windows AV 单次整组 `gate_passed=true` **未取得**（最佳整组 752 PASS + 1 ERROR；merge 并集轮 751 PASS + 2 ERROR），均撞 OPEN 债 `D-1129-04`（owner：AV 执行预算，墙钟预算含 torch 导入，预算/用例未改）。T-07 独立复审作出**范围裁定**：按同一 `source_state` 逐键 PASS 并集（AV **753/753**，隔离补足 1～2 键）认定 1418 AC-02 满足；原组 FAIL 与 `D-1129-04` 未转绿。请 1419 在其 AC-03 联签裁定时复核此边界。
+  3. **CG-02.2 · D06 钉版与实测差额（CG-01 结论）**：D06 最新冻结为 `d06-r05`（`auto-os/docs/reports/plan-109-freeze.json` SHA `9bc0fa22…`），其 `sources` 与 `d06-r03` 完全相同，`auto-lang` 仍钉 `6766cd8286`（附注标签 `keep/d06-r03-source` 可解析）。`6766cd8286` 到实测 `e8fbe95a9e` 有 **14 个 `.rs`（10 非测试源码 + 4 测试源码）**差额，语料/`Cargo.lock`/`scripts` 零 diff；`ace-av` 2625 PASS 覆盖 AV 缓存差额、`ace-facade` 253 PASS 覆盖宿主脚本 `project_script.rs` 包。J01 未改 D06 冻结文件；D06 若需重钉新源，请 1419 会同 D06 责任方裁定并只补验受影响范围。
+  4. **CG-02.3 · 到期批量回归**：`.last-batch-regression.json` `covered_commit=3d0aafb620`（PLAN-1400，`cargo t all` 35 invocation PASS / 1,674 executed / 14 excluded）距实测提交 **58** 提交、距 `97e2fb4d0c` 亦 **58** 提交（至本交接条目写定时 master 已更多，1419 执行前按实重算）。1418 非 10 倍数未跑 `cargo t all`，按 V-05 移交 1419 V-04 在主检出单实例核占用后执行。
+  5. **CG-02.4 · J02 裁定移交项与持有材料**：已读用户 2026-12-23 在 OS-109 的具名裁定（`auto-os` `docs/plans/archive/109-m3-installed-system-acceptance.md` §9）：`OS109-CONFIG-THEME-READBACK`、`OS109-CONFIG-SYSTEM-INFO-EMPTY` 两 OPEN 债，及本机不可测/契约阻断/未验受阻项（`OS109-HANDOFF-OPEN-ITEMS`）具名转交 PLAN-1419，**J02 归档不等于安装态全绿**（`OS109` `d06-r05` 已闭环原 `OS109-CONFIG-FRESH-USER-NO-DEFAULTS`）。J02 另有约 5.0 GiB 具名持有材料原条款注明待 PLAN-1418/PLAN-1419 签收后释放：J01 本案签收现已完成，释放核对留 1419/J03 按其持有条款执行（本案不删他仓持有物）。
+  6. **排期文件更新归属**：按用户 2026-12-23 裁定③，`docs/design/strategy/v06-m3-m35-execution.md` 本案未改动（该文件工作区另有他人未提交修改，其 1418 链接待 1419 统一更新）；M3 路线总表 J01 行与 `roadmap-v0.6.md` 的 J01 状态/归档链接已由本案更新，并明确保留「J03 联签待 PLAN-1419」。
+- **接收状态说明**：本条为 J01 送入 1419 §9 的可核验交接记录，接收安排引用用户 2026-12-23 关于 J01/J02 汇入 1419 与 OS109 项转交 1419 裁定的既有裁定，以及本案用户「完成计划1418」交付授权。**1419 当前仍为 `drafting`，J03 未做接收确认或联签**；1419 后续开工核收后可在本节下补其责任方回执。
 
 ## 10. 待澄清事项
 

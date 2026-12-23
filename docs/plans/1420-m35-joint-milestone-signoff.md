@@ -43,7 +43,7 @@ Git、PowerShell 7、Python 标准库、[固定组表](../../scripts/test-groups
 - 历史取号前基面 `aec4456a87ae815b76cb589984aef439cc48e91e`。当时 45 单元中 38 归档，W 线五案与 S5b 在途，S5d 待立。本案补齐最后一个单元。W4 增量 06 的 236 键是早验分派，T-03 未冻结。合并复核的 4312 项不能代签候选。
 - 当前 43/45 单元已有归档来源，W4 执行中、S5d 草案。OS-105 保持归档，S5b 补五份 Spark 草案。按 [Win 交接](../design/strategy/v06-m3-m35-execution.md#win-start)核 1401 增量 18 的实际输入与 W3a 待验。
 - [1397](../reports/plan-1397.md) 已交 Windows 与 Spark 双宿主制备对照。OS-100 交到 H3，现场 H4 归 OS-102。[1408](../reports/plan-1408.md) 的 174 组是当时盘点，[1409](../reports/plan-1409.md) 五类均维持原入口。执行时核实实际版本与新增触面。
-- [M3 J01](1418-m3-language-candidate-acceptance.md)、[M3 J03](1419-m3-joint-milestone-signoff.md) 独立。本案不签 M3 发行、ARM64 Aunix 正式镜像、M7 自举或 ROS2 实板。
+- [M3 J01](archive/1418-m3-language-candidate-acceptance.md)、[M3 J03](1419-m3-joint-milestone-signoff.md) 独立。本案不签 M3 发行、ARM64 Aunix 正式镜像、M7 自举或 ROS2 实板。
 
 ## 5. 详细设计
 

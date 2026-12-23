@@ -81,7 +81,7 @@ W1 的 [1352 语言矩阵](plans/archive/1352-m3-language-feature-matrix.md)、[
 
 [Wave 4、5](design/strategy/v06-m3-wave45.md) 的 1370～1378 已归档。异步、关闭、错误、回调、三端同源语料与 Windows、Aunix 实测记录交[同版联验](design/strategy/v06-m3-delivery-roadmap.md#wave-6)。B10 保留桌面直接 AC 未实测的边界。
 
-**M3 第六波**　D06 冻结后，[1418 语言候选签收](plans/1418-m3-language-candidate-acceptance.md)与发行仓、auto-os 的 J02 安装态签收可并行。两份同版结果交 [1419 跨仓联签](plans/1419-m3-joint-milestone-signoff.md)。两份语言仓计划已起草，未启动签收。参见[各仓责任与候选依赖](design/strategy/v06-m3-delivery-roadmap.md#windows-allocation)。
+**M3 第六波**　D06 冻结后，[1418 语言候选签收（已归档）](plans/archive/1418-m3-language-candidate-acceptance.md)与发行仓、auto-os 的 J02 安装态签收（OS-109 已按用户裁定归档）并行完成。J01 已签收归档（含 AV 逐键并集范围裁定与 `D-1129-04` 保留）；J01 送交件与 J02 裁定移交项均已进入 [1419 跨仓联签](plans/1419-m3-joint-milestone-signoff.md)，J03 联签本身待 PLAN-1419 执行。参见[各仓责任与候选依赖](design/strategy/v06-m3-delivery-roadmap.md#windows-allocation)。
 
 <a id="array-types"></a>
 
