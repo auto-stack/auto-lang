@@ -195,6 +195,34 @@ python -B scripts/m35_group_audit.py --out "$P/groups.json"
   3. T-03 活体 Aunix x86-64（`192.168.68.16` 拒连 `rc=255`）与缓存 `VM_LD` 不可用；本机 Cargo 并发占用持续 >12m，未跑 `cargo t --list`、`auto-case`、Win 增量固定组与 V-05 `ace-syntax` 实跑回退。
   4. 注记：支撑案 `Config-020` 在 `auto-os-config` 为 `execution_done 6/6`（未归档）；`auto-os-distro` 本地 HEAD `936e5b7b3d` 未推送至远端 `main`（`1097f41c9e`）。
 
+### 2026-12-24 · stage: work · PLAN-1420 r4 · Win Cargo 增量、auto-case 对账、Cargo.lock 漂移发现与 V-05 回退演练
+
+- **占用等待与专树修复**：本机并发 Cargo/rustc 于 `01:29:34` 清空（累计等待约 25m，其中本续轮约 14m）。同时将 WSL `new-wt-group.sh` 写入 `.wt/lang-1420/{auto-lang,auto-down}/.git` 与 `.git/worktrees/{auto-lang3,auto-down4}/gitdir` 的 4 处 `/mnt/d/` 指针修正为 `D:/autostack/`，原生 Windows `git` 正常。
+- **新发现阻塞项（`master@e20293713e` `Cargo.lock` 漂移）**：提交 `4eac70aa57107b8fff9f05ee63e15c78f2f7fbb0`（`fix(plan-041)`）向 `crates/a2r-std/Cargo.toml` 新增 `chrono = { workspace = true }` 但未同步 `Cargo.lock`，导致 `cargo build --locked -p auto-lang --bin auto-case` 与 `cargo metadata --locked` 均退 `101`。本案为只读签收案，未提交锁修改；下方实跑在专树内临时执行一次 `cargo metadata --offline`（唯一差异为 `a2r-std` 下新增 1 行 `+ "chrono",`，diff SHA `42a4ce913fdd4511a47d2b1096e9e38fe2fcf316f27403b4d7785407084c9d9a`），完成后已还原 `Cargo.lock` 至原值 `5808A67E99459D7142C40ACE3CA1022B62340841A8E63E108CCB2B872D611C40`（`git status --short` 为空）。最终冻结签收前需由责任方先同步主线 `Cargo.lock`。
+- **实测结果（无新增仓内用例，全部 debug/dev 增量）**：
+  - **`cargo t --list`**：`rc=0`，`175` 行，`0.793s`（`t01/cargo-t-list.txt`）。
+  - **T-03 `auto-case` + `inputs.json` 全量对账**：构建 `147.892s`（`rc=0`）、`migration-inventory` `7.847s`（`rc=0`）、`ace_linux_inputs.py` `0.520s`（`rc=0`）。**与 [1397](archive/1397-m35-spark-aunix-language-bundle.md) §9 及 [1419](../reports/plan-1419.md) §4.1 逐字节一致**：`47` 作者、`2174` 行（`2059 RUN` + `115 SKIP`）、12 批 + `pilot`、`keys_sha256=180bc7865bed175fe2f09c6d29d573612737110d7b6252061f1bbbbd3000bf30`、`semantic_sha256=2f559ee118efa3b0fa407606101f5768e8179d399598987e528564fe0c185335`、`suite_sha256=939069704eed636a827215f41f16c573c8f8ffbad6deca5a2764b5f7eccc66cc`、`inputs.json` 文件 SHA `6f4390a5d02554c8ee3adfd6eabbd504470c627d76cd6efc95ca9594d33257fd`（`input_sha256=26d41c7a...`）。
+  - **T-04 Part A Win 增量固定组与定向单测**（覆盖 1419 后 `73cafd8f87..e20293713e` 全部代码变更）：
+    - `a2r-std` + `auto-text-core`：`rc=0`，`gate_passed=true`，`119/119` + `72/72`（排除 3 项 ignored 基准），驱动 `55.026s`，墙钟 `56.278s`，`results.json` SHA `c46582d2f2a2ae9b3f3abfd95b2b8b95758306e635f3b62541eececd77d3c7d2`。
+    - `ace-a2x`：`rc=0`，`gate_passed=true`，`719` 执行 / `15` 排除；准备 `392.775s`（驱动 `391.427s`，`prepared.json` SHA `605c97b4...`），运行 `123.767s`（驱动 `122.627s`，`results.json` SHA `ad7b9c6a...`）。
+    - `plan120_widget_host`（`ace-core` + `ace-av`）：`rc=0`，**14/14 PASS**（跳过 3,884），执行 `0.215s`，运行墙钟 `2.247s`（编译与 list 阶段约 `4m38s`）。
+  - **T-05 Part A V-05 Windows `ace-syntax` 真实回退演练**：
+    - 准备：`rc=0`，`116.644s`（驱动 `115.942s`），`prepared.json` SHA `796159a0517d5d0d984ee617a4ff2a48551ce85e6fc9cc04c1f6fd9c207943b8`。
+    - 候选：`rc=0`，`gate_passed=true`，`185/185 PASS`（排除 0），驱动 `7.994s`，墙钟 `9.123s`，SHA `cb7b17a5...`。
+    - 篡改副本（`config_sha256="0"*64`）：**`rc=2`**，`0.371s`，输出 `PREPARATION_REQUIRED: fixed configuration changed since preparation`，原 `prepared.json` SHA 未变。
+    - 回退重放：`rc=0`，`gate_passed=true`，`185/185 PASS`（排除 0），驱动 `9.041s`，墙钟 `10.141s`，SHA `8f679610...`。
+
+| 检查范围 / 模块 | 结果与数量（执行/排除） | 准备/构建 | 发现 | 测试 | 清理 | 总墙钟 |
+|---|---|---:|---:|---:|---:|---:|
+| `cargo t --list` | PASS（175 行，`rc=0`） | 无 | 未分列 | 未分列 | 无 | `0.793s` |
+| `auto-case` + `ace_linux_inputs.py` | PASS（47 作者 / 2,174 行 / 115 跳过） | `147.892s` | `7.847s` | `0.520s` | 无 | `156.259s` |
+| `a2r-std` + `auto-text-core` | PASS（119 + 72 执行 / 3 排除） | 含在内 | 未分列 | `55.026s`（驱动） | 含在内 | `56.278s` |
+| `ace-a2x`（`--prepare-only` / `--run-prepared`） | PASS（719 执行 / 15 排除） | `392.775s` | 未分列 | `122.627s`（驱动） | 含在内 | `516.542s` |
+| `plan120_widget_host`（`ace-core` + `ace-av`） | PASS（14/14，3,884 跳过） | ~`278s`（含 list） | 含在内 | `0.215s` | 含在内 | ~`280s` |
+| V-05 `ace-syntax` 候选 + 篡改 `rc=2` + 回退 | PASS（185/185；篡改拒收 `rc=2`；185/185） | `116.644s` | 未分列 | `7.994s`/`0.371s`/`9.041s` | 含在内 | `136.279s` |
+
+- **远端复核（2026-12-24 01:52）与剩余阻断**：`auto-lang origin/master=e20293713e`、`auto-os origin/main=1af2491833` 均无新提交。`status` 维持 `executing`（`current_step: 2/8`，`T-01`、`T-02` 已闭合，`T-03`～`T-08` 未勾），等待：**① Spark `PLAN-1445`（`drafting 0/8` + `D-BATCH-1419-AAC-ROADMAP-PIN`）；② Spark `OS-112`（`drafting 0/8`）；③ 主线 `Cargo.lock` 同步（`4eac70aa57`）；④ T-03 活体 Aunix x86-64 / `VM_LD` 窗口（或复用裁定）**。
+
 ## 10. 待澄清事项
 
 执行授权由用户决定。各仓负责人在 T-01 提供候选及上次有效基点。W4、S5b 和 Linux 负责人分别交正式签收、完整产品差额及同版证据。无法证明适用性或恢复能力时，由源仓补证或提交范围裁定，相关项保持未签。
