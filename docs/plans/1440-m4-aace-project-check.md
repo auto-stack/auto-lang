@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1440
-status: execution_done
+status: reviewed
 feature_name: "M4 · AACE 生成前端的只检查入口与跨文件诊断响应"
 author: [Codex]
 created_at: 2026-12-23
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-source-frontend.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 3
+current_step: 4
 total_steps: 5
 ---
 
@@ -80,7 +80,7 @@ Auto 源模块、已锁生成包、ARM64 AV、Rust 进程驱动和独立解码�
 - [x] T-01 · work · 在新增 `tests/aac-syntax/examples/m4-project-check.rs` 定义最小调用、解码和独立切片预期，先记录当前驱动缺项。V-01，AC-01。
 - [x] T-02 · work · 接 T-01，新增 `aac/source/check_response.at`、`aac/driver/project_check.at` 并接通命令，验证真实进程。V-01、V-02，AC-01。
 - [x] T-03 · work · 接 T-02，在同一示例补反序、缺件与失败恢复，并在新增 `docs/guides/m4-project-check.md` 交付运行说明。V-01～V-03、§6 固定组，AC-01、AC-02。
-- [ ] T-04 · review · 接 T-03，独立沿 §6 重验并记录差异、规约与遗留项。AC-03。
+- [x] T-04 · review · 接 T-03，独立沿 §6 重验并记录差异、规约与遗留项。AC-03。
 - [ ] T-05 · merge · 接 T-04，核冻结并集后合入 `aace-dev`，按 10 的倍数核对上次批量收据与本次覆盖，在主检出单实例执行到期的 `cargo t all`，区分产品与研发覆盖，回填 SD-01 和路线，归档并按守卫规则清理。AC-04。
 
 ## 9. 复审记录
@@ -117,7 +117,7 @@ Auto 源模块、已锁生成包、ARM64 AV、Rust 进程驱动和独立解码�
 | `v01_unsaved_dependency_is_diagnosed_in_its_own_file` | 磁盘 util 返回 1，快照 util 为 `nosuch`：`util.at 28..34`、切片 `nosuch`、声明 `item 0..36`，main 无诊断，磁盘未变 | 4.42 | PASS |
 | `v01_cjk_emoji_crlf_range_follows_the_original_bytes` | `44..50`（独立切片） | 4.52 | PASS |
 | `v02_repair_clears_and_syntax_error_keeps_its_own_code` | 修复版 `publish` 清空；未闭合入口为 `source.syntax.*` | 5.31 | PASS |
-| `v02_empty_range_at_eof_is_located` | 文件末尾空区间 `68..68` 为有位置诊断 | 1.92 | PASS |
+| `v02_empty_range_at_eof_is_located` | 文件末尾空区间 `40..40` 为有位置诊断 | 1.92 | PASS |
 | `v02_forged_rows_are_named_and_never_published` | `shift` 为 `29..35 [osuch ]`；`owner` / `past` / `file` / `row` 逐项具名无位置 | 5.15 | PASS |
 | `v02_range_cutting_a_scalar_is_unlocated` | 字节 11 切开表情 → `BAD-BOUNDARY` | 5.66 | PASS |
 | `v02_bad_frames_and_failures_never_clear_and_valid_recovers` | 12 种坏帧与失败不发布不清空，随后有效结果恢复 | 4.37 | PASS |
@@ -137,6 +137,8 @@ Auto 源模块、已锁生成包、ARM64 AV、Rust 进程驱动和独立解码�
 - 顺带证据：用变异一源码构建的产物对接原生成包，被 `frontend-stale` 拒绝。
 
 **未验与交接。** Windows、Aunix、真实编辑器宿主未验。交 UI 仓 LSP 的是运行说明中的请求、响应与接收规则；两端差额在 T-05 回填路线。
+
+2026-12-24 · stage: review · PLAN-1440 r1 · outcome: **pass** · next: merge（T-05）。[正式复审](../reviews/plan-1440.md)。`reviewed_commit` `372e95cb9`（专树 `plan-1440-dev`，其后 `c28e4bd95` 复审记录、`68a8f25d8` 文字修正，均为纯文档）。复审人为独立上下文的子代理，亲自准备生成包（身份 `265a2676…`，与实现者所备逐字节一致）、重跑 15 例（最慢 5.385 s）、固定组 `ace-aac-frontend` 98/98、`ace-aac-incremental` 29/29，并独立复现“去掉依赖版本核对”反控。发现 F-01..F-07 无阻塞：F-02、F-04、F-07 已改写，F-01 即本节上一条的数字更正，F-03（`StaleEntry` 无断言）、F-05、F-06 记为备注。残余：未在同一宿主内加载两个不同生成包；Windows、Aunix、真实宿主未验。
 
 ## 10. 待澄清事项
 
