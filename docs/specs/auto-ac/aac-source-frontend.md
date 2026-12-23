@@ -172,10 +172,10 @@ PLAN-1055 在共享条件循环规则中从组合 profile 选取一个 `cond` �
 本节把 [1431](aac-incremental-driver.md) 的工程诊断由测试内投影改为生成版的独立检查请求、响应和失败边界；`master` 与 M3/M3.5 候选入口不变，编辑器接入由 UI 仓另案验收。运行说明见[工程只检查入口](../../guides/m4-project-check.md)。
 
 - **独立命令**（`tests/aac-syntax/examples/m4-project-check.rs`，一进程一请求，可独立于长寿命会话使用）：
-  - `prepare --out <新目录>` 把生成版闭包（1431 工程闭包 + `check_response.at` + 驱动入口）编译为 ABC 单元并落盘 `units.bin`、`MANIFEST`、`IDENTITY`。生成包身份为 blake3(`m4pc/frontend/1|` + 清单)，清单绑定闭包源码身份（逐模块名称、长度、内容的 blake3）与全部单元字节；逐单元记录 owner schema 与模块（closures 单元为 `auto.mir.av-closures/1`，与数据单元不同）。
+  - `prepare --out <新目录>` 把生成版闭包（1431 工程闭包 + `check_response.at` + 驱动入口）编译为 ABC 单元并落盘 `units.bin`、`MANIFEST`、`IDENTITY`。生成包身份为 blake3(`m4pc/frontend/1|` + 清单)，清单绑定闭包源码身份（逐模块名称、长度、内容的 blake3）与全部单元字节；逐单元记录 owner schema 与模块，不假定所有单元同 schema（当前生成包的 4505 个单元均为 `auto.mir.av-closures/1`）。
   - `check --frontend <目录> [--snap-root <目录>]` 先核对目录身份与清单（`frontend-missing`、`frontend-corrupt`），读入并按名称拒绝请求，再加载单元、核对工具内嵌源码与清单一致（`frontend-stale`），按请求物化私有快照目录、运行、无论成败都删除。被检查的用户程序不执行。
 - **请求**（标准输入）：`M4PC/1 request <n>` + 恰好 n 字节的转义记录（`\\`、`\t`、`\n`、`\r`）。固定请求版本、请求号、包、入口、配置标识、生成包身份、文档数与每个文档的名字、内容版本、打开代和原文字节。校验重复的文档与字段、越界版本与打开代、非纯文件名、未知字段、坏转义、缺件、入口不在清单、未知生成包与限额（文档 ≤ 64、单文件 ≤ 512 KiB、总量 ≤ 4 MiB、请求体 ≤ 8 MiB）。可选 `probe` 对真实诊断行做故障探针，供接收方验证拒绝分支。
-- **Auto 投影**（`aac/source/check_response.at`）：从 `project_check` 的实际文件表、源码、AST 与原始行提取稳定字段——阶段、代码名、来源类、文件内半开字节区间（合法 EOF 空区间）、原文切片、所在顶层声明的种类与区间。校验文件边界与字符边界；不能定位的行保留阶段与代码并给出原因（`UNKNOWN-FILE`、`UNKNOWN-ROW`、`OWNER-MISMATCH`、`BAD-BOUNDARY`）。不解析 `diagnostic_report`，不据错误字符串猜位置；只交字符串的生产者经 `unlocated_record` 显式交付无位置结果。`documents_key` 或 `snapshot_key` 任一为空时整份响应为具名失败。
+- **Auto 投影**（`aac/source/check_response.at`）：从 `project_check` 的实际文件表、源码、AST 与原始行提取稳定字段——阶段、代码名、来源类、文件内半开字节区间（合法 EOF 空区间）、原文切片、所在顶层声明的种类与区间。校验文件边界与字符边界；不能定位的行保留阶段与代码并给出原因（`UNKNOWN-FILE`、`UNKNOWN-ROW`、`OWNER-MISMATCH`、`BAD-BOUNDARY`）。不解析 `diagnostic_report`，不据错误字符串猜位置。`unlocated_record` 为只交字符串的生产者提供显式的无位置记录；本入口的驱动未调用它，留待后续生产者接入。`documents_key` 或 `snapshot_key` 任一为空时整份响应为具名失败。
 - **共享分类器**（`aac/source/project_diagnostics.at`）：新增公开的 `row_refusal`、`refusal_name`、`refuse_*` 与 `related_row`，`project_row` 与 `related_declaration` 改用同一实现；报告文本与 1431 一致。
 - **驱动**（`aac/driver/project_check.at`）：只接生成 `aac` 包，经环境接收快照目录与请求身份，调用 `project_check` 后把载荷写入独立文件，由宿主成帧；载荷不与日志混合。
 - **响应**（标准输出只有一帧）：`M4PC/1 <ok|failed|rejected> <代码> <n> <blake3>` + n 字节载荷 + `M4PC/1 end <摘要前 16 位>`。退出码 0 / 2 / 3。三类结果可区分：

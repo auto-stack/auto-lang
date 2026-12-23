@@ -115,7 +115,7 @@ M4PC_TOOL="$PWD/target/debug/examples/m4-project-check" M4PC_FRONTEND="$P/fronte
   cargo test --offline -p ace-aac-syntax-conformance --example m4-project-check -- --test-threads=4
 ```
 
-测试只运行已构建的真实产物，不在测试函数里编译。缺少或陈旧的输入会报具名的 `PREPARATION MISSING` / `PREPARATION STALE`。`--test-threads=4` 限制并发的检查进程数；不限制时多个用例同时起进程会互相挤占，单例接近 10 s。
+测试只运行已构建的真实产物，不在测试函数里编译。缺少或陈旧的输入会报具名的 `PREPARATION MISSING` / `PREPARATION STALE`。`--test-threads=4` 限制同时运行的用例数（一个用例可同时起多个检查进程）；不限制时多个用例同时起进程会互相挤占，单例接近 10 s。
 
 ## 实测范围
 
