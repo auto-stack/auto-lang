@@ -272,6 +272,13 @@ impl FirstSets {
                 for alt in &p.rules[ri].alts {
                     let mut all_nullable = true;
                     for s in &alt.steps {
+                        let step_nullable_by_repeat = matches!(
+                            s.repeat,
+                            Repeat::Optional
+                                | Repeat::ZeroOrMore
+                                | Repeat::ListPlain
+                                | Repeat::ListNewline
+                        );
                         match s.atom {
                             Atom::Tok(t) | Atom::TokAdjacent(t) => {
                                 if (t as usize) < nt {
@@ -285,7 +292,9 @@ impl FirstSets {
                                         p.rules[ri].name
                                     )));
                                 }
-                                all_nullable = false;
+                                if !step_nullable_by_repeat {
+                                    all_nullable = false;
+                                }
                             }
                             Atom::Rule(r) => {
                                 if (r as usize) >= n {
@@ -300,7 +309,7 @@ impl FirstSets {
                                         changed = true;
                                     }
                                 }
-                                if !nullable[r as usize] {
+                                if !nullable[r as usize] && !step_nullable_by_repeat {
                                     all_nullable = false;
                                 }
                             }
@@ -318,7 +327,7 @@ impl FirstSets {
                                         changed = true;
                                     }
                                 }
-                                if !nullable[prim] {
+                                if !nullable[prim] && !step_nullable_by_repeat {
                                     all_nullable = false;
                                 }
                             }
@@ -339,7 +348,9 @@ impl FirstSets {
                                     first[ri][spec.token as usize] = true;
                                     changed = true;
                                 }
-                                all_nullable = false;
+                                if !step_nullable_by_repeat {
+                                    all_nullable = false;
+                                }
                             }
                         }
                         if !all_nullable {
@@ -1297,12 +1308,16 @@ impl<'p, 'a, 't> Machine<'p, 'a, 't> {
             // 坐标真实（F787-R5-01）。用上一 token 终点而非下一 token 起点——
             // 后者可能落到下一声明，越出父语义 span。不用 peek()（会把 trivia
             // 推进 pending）。
-            let pos = self
-                .i
+            let cur = self
+                .pending
+                .first()
+                .map(|&p| p as usize)
+                .unwrap_or(self.i);
+            let pos = cur
                 .checked_sub(1)
                 .and_then(|j| self.toks.get(j))
                 .map(|t| t.end)
-                .or_else(|| self.toks.get(self.i).map(|t| t.start))
+                .or_else(|| self.toks.get(cur).map(|t| t.start))
                 .unwrap_or(0);
             (pos as u32, 0)
         } else {
@@ -1846,8 +1861,8 @@ impl<'p, 'a, 't> Machine<'p, 'a, 't> {
     }
 
     fn end_list_step(&mut self) {
-        if self.peek().is_none() {
-            // EOF：flush 尾部 trivia 到当前 frame。
+        if self.stack.len() == 1 && self.peek().is_none() {
+            // EOF：仅根帧 flush 尾部 trivia；嵌套声明/规则不吞噬 EOF 尾随 trivia。
             let trivia: Vec<u32> = self.pending.drain(..).collect();
             if !trivia.is_empty() {
                 let mut leaves = Vec::with_capacity(trivia.len());
@@ -3119,6 +3134,309 @@ mod tests {
             FirstSets::compute(&recursive).is_ok(),
             "legal recursive grammar must pass admission"
         );
+    }
+
+    #[test]
+    fn d1435_01_first_sets_penetrates_nullable_repeat_prefix() {
+        use crate::program::{
+            Alt, NewlinePolicy, RecoverySpec, Repeat, RuleSpec, ScanRule, Step,
+        };
+        let p = GrammarProgram {
+            name: "d1435_01_first".into(),
+            revision: 1,
+            schema_version: 1,
+            scanner: ScannerProgram {
+                mode_names: vec!["code".into()],
+                rules: vec![
+                    ScanRule {
+                        mode: 0,
+                        matcher: Matcher::Charset {
+                            first: {
+                                let mut cs = CharSet::empty();
+                                for &b in b" \t\r\n" {
+                                    cs.add(b);
+                                }
+                                cs
+                            },
+                            cont: {
+                                let mut cs = CharSet::empty();
+                                for &b in b" \t\r\n" {
+                                    cs.add(b);
+                                }
+                                cs
+                            },
+                            min_len: 1,
+                        },
+                        token: 0,
+                        trivia: true,
+                        next_mode: 0,
+                    },
+                    ScanRule {
+                        mode: 0,
+                        matcher: Matcher::Literal("pub".into()),
+                        token: 1,
+                        trivia: false,
+                        next_mode: 0,
+                    },
+                    ScanRule {
+                        mode: 0,
+                        matcher: Matcher::Literal("fn".into()),
+                        token: 2,
+                        trivia: false,
+                        next_mode: 0,
+                    },
+                    ScanRule {
+                        mode: 0,
+                        matcher: Matcher::Charset {
+                            first: {
+                                let mut cs = CharSet::empty();
+                                for b in b'a'..=b'z' {
+                                    cs.add(b);
+                                }
+                                cs
+                            },
+                            cont: {
+                                let mut cs = CharSet::empty();
+                                for b in b'a'..=b'z' {
+                                    cs.add(b);
+                                }
+                                cs
+                            },
+                            min_len: 1,
+                        },
+                        token: 3,
+                        trivia: false,
+                        next_mode: 0,
+                    },
+                ],
+            },
+            tokens: vec![
+                TokenSpec { name: "ws".into() },
+                TokenSpec { name: "kw-pub".into() },
+                TokenSpec { name: "kw-fn".into() },
+                TokenSpec { name: "ident".into() },
+            ],
+            rules: vec![
+                RuleSpec {
+                    name: "program".into(),
+                    alts: vec![Alt {
+                        steps: vec![Step {
+                            atom: Atom::Rule(1),
+                            field: None,
+                            repeat: Repeat::ListPlain,
+                            same_line: false,
+                            cut: false,
+                        }],
+                    }],
+                    recover: false,
+                    reuse: false,
+                },
+                RuleSpec {
+                    name: "decl".into(),
+                    alts: vec![Alt {
+                        steps: vec![
+                            Step {
+                                atom: Atom::Tok(1),
+                                field: None,
+                                repeat: Repeat::Optional,
+                                same_line: false,
+                                cut: false,
+                            },
+                            Step {
+                                atom: Atom::Tok(2),
+                                field: None,
+                                repeat: Repeat::Once,
+                                same_line: false,
+                                cut: false,
+                            },
+                            Step {
+                                atom: Atom::Tok(3),
+                                field: None,
+                                repeat: Repeat::Once,
+                                same_line: false,
+                                cut: false,
+                            },
+                        ],
+                    }],
+                    recover: false,
+                    reuse: false,
+                },
+                RuleSpec {
+                    name: "all_opt".into(),
+                    alts: vec![Alt {
+                        steps: vec![
+                            Step {
+                                atom: Atom::Tok(1),
+                                field: None,
+                                repeat: Repeat::Optional,
+                                same_line: false,
+                                cut: false,
+                            },
+                            Step {
+                                atom: Atom::Tok(2),
+                                field: None,
+                                repeat: Repeat::ZeroOrMore,
+                                same_line: false,
+                                cut: false,
+                            },
+                        ],
+                    }],
+                    recover: false,
+                    reuse: false,
+                },
+            ],
+            pratt: Vec::new(),
+            field_names: Vec::new(),
+            ctx_names: Vec::new(),
+            rule_expects: vec![None; 3],
+            start: 0,
+            newline: NewlinePolicy {
+                significant: false,
+                stmt_end: Vec::new(),
+                sep_consume: Vec::new(),
+            },
+            recovery: RecoverySpec { sync: Vec::new() },
+            outline: None,
+            indent: None,
+            identity: crate::identity::PackageIdentity {
+                name: "d1435_01_first".into(),
+                grammar_id: crate::identity::GrammarId("test".into()),
+            },
+        };
+        let first = FirstSets::compute(&p).unwrap();
+        assert!(first.starts(1, 1), "decl starts with optional kw-pub");
+        assert!(first.starts(1, 2), "decl must also start with kw-fn");
+        assert!(!first.nullable[1]);
+        assert!(first.nullable[2], "all_opt rule must be nullable");
+        assert!(first.starts(2, 1));
+        assert!(first.starts(2, 2));
+
+        let cs = CompiledScanner::compile(&p).unwrap();
+        let store = Rc::new(PageStore::new());
+        let snap = Snapshot::from_text(&store, "fn alpha pub fn beta");
+        let out = parse_snapshot(&p, &cs, &snap, &Budget::default()).unwrap();
+        assert!(out.tree.diags.is_empty(), "{:?}", out.tree.diags);
+        assert_eq!(out.tree.decls.len(), 2);
+        out.tree.assert_lossless(&snap).unwrap();
+    }
+
+    #[test]
+    fn d1435_01_empty_production_with_pending_trivia_is_lossless() {
+        use crate::program::{
+            Alt, NewlinePolicy, RecoverySpec, Repeat, RuleSpec, ScanRule, Step,
+        };
+        let mut ws = CharSet::empty();
+        for &b in b" \t\r\n" {
+            ws.add(b);
+        }
+        let mut id = CharSet::empty();
+        for b in b'a'..=b'z' {
+            id.add(b);
+        }
+        let p = GrammarProgram {
+            name: "d1435_01_eps".into(),
+            revision: 1,
+            schema_version: 1,
+            scanner: ScannerProgram {
+                mode_names: vec!["code".into()],
+                rules: vec![
+                    ScanRule {
+                        mode: 0,
+                        matcher: Matcher::Charset {
+                            first: ws.clone(),
+                            cont: ws,
+                            min_len: 1,
+                        },
+                        token: 0,
+                        trivia: true,
+                        next_mode: 0,
+                    },
+                    ScanRule {
+                        mode: 0,
+                        matcher: Matcher::Charset {
+                            first: id.clone(),
+                            cont: id,
+                            min_len: 1,
+                        },
+                        token: 1,
+                        trivia: false,
+                        next_mode: 0,
+                    },
+                ],
+            },
+            tokens: vec![
+                TokenSpec { name: "ws".into() },
+                TokenSpec { name: "ident".into() },
+            ],
+            rules: vec![
+                RuleSpec {
+                    name: "program".into(),
+                    alts: vec![Alt {
+                        steps: vec![
+                            Step {
+                                atom: Atom::Rule(1),
+                                field: None,
+                                repeat: Repeat::Once,
+                                same_line: false,
+                                cut: false,
+                            },
+                            Step {
+                                atom: Atom::Tok(1),
+                                field: None,
+                                repeat: Repeat::Once,
+                                same_line: false,
+                                cut: false,
+                            },
+                            Step {
+                                atom: Atom::Rule(1),
+                                field: None,
+                                repeat: Repeat::Once,
+                                same_line: false,
+                                cut: false,
+                            },
+                            Step {
+                                atom: Atom::Tok(1),
+                                field: None,
+                                repeat: Repeat::Once,
+                                same_line: false,
+                                cut: false,
+                            },
+                        ],
+                    }],
+                    recover: false,
+                    reuse: false,
+                },
+                RuleSpec {
+                    name: "eps".into(),
+                    alts: vec![Alt { steps: Vec::new() }],
+                    recover: false,
+                    reuse: false,
+                },
+            ],
+            pratt: Vec::new(),
+            field_names: Vec::new(),
+            ctx_names: Vec::new(),
+            rule_expects: vec![None; 2],
+            start: 0,
+            newline: NewlinePolicy {
+                significant: false,
+                stmt_end: Vec::new(),
+                sep_consume: Vec::new(),
+            },
+            recovery: RecoverySpec { sync: Vec::new() },
+            outline: None,
+            indent: None,
+            identity: crate::identity::PackageIdentity {
+                name: "d1435_01_eps".into(),
+                grammar_id: crate::identity::GrammarId("test".into()),
+            },
+        };
+        let cs = CompiledScanner::compile(&p).unwrap();
+        let store = Rc::new(PageStore::new());
+        let snap = Snapshot::from_text(&store, "  alpha   beta");
+        let out = parse_snapshot(&p, &cs, &snap, &Budget::default()).unwrap();
+        assert!(out.tree.diags.is_empty(), "{:?}", out.tree.diags);
+        out.tree.assert_lossless(&snap).unwrap();
     }
 }
 

@@ -1000,15 +1000,6 @@ impl Ctx {
         }
 
         let mut field_names: Vec<String> = Vec::new();
-        let mut field_of = |n: &str| -> u32 {
-            match field_names.iter().position(|f| f == n) {
-                Some(i) => i as u32,
-                None => {
-                    field_names.push(n.to_string());
-                    (field_names.len() - 1) as u32
-                }
-            }
-        };
 
         // pratt 表门控：被裁表不进入编译产物；存活表按启用序**压缩重映射**
         // （Atom::Pratt 索引 = 压缩后下标，与规则表同一纪律）。
@@ -1040,10 +1031,72 @@ impl Ctx {
                 .and_then(|i| pratt_compact[i])
         };
 
-        let mut parse_steps = |ctx: &mut Ctx,
-                               node: &auto_val::Node,
-                               rule_path: &str|
-         -> Vec<Step> {
+        // PLAN-1436 (D-1435-01a): recursive step parser with multi-child wrapper desugaring.
+        let base_rule_count = compact_of.iter().filter(|c| c.is_some()).count() as u32;
+        let mut used_rule_names: HashSet<String> = full_rule_names.iter().cloned().collect();
+        let mut synthetic_rules: Vec<RuleSpec> = Vec::new();
+        let mut synthetic_expects: Vec<Option<String>> = Vec::new();
+        let mut synthetic_origins: Vec<Option<String>> = Vec::new();
+
+        struct StepEnv<'a> {
+            tok_of_literal: &'a dyn Fn(&str) -> Option<u32>,
+            tok_of_name: &'a dyn Fn(&str) -> Option<u32>,
+            rule_of_full: &'a dyn Fn(&str) -> Option<u32>,
+            pratt_of_name: &'a dyn Fn(&str) -> Option<u32>,
+            ctx_of_name: &'a dyn Fn(&str) -> Option<u32>,
+            ctx_trimmed: &'a dyn Fn(&str) -> bool,
+            compact_of: &'a [Option<u32>],
+            full_rule_names: &'a [String],
+            unmounted_empty_slots: &'a HashSet<String>,
+            base_rule_count: u32,
+        }
+
+        #[allow(clippy::too_many_arguments)]
+        fn parse_steps_node(
+            ctx: &mut Ctx,
+            env: &StepEnv<'_>,
+            field_names: &mut Vec<String>,
+            used_rule_names: &mut HashSet<String>,
+            synthetic_rules: &mut Vec<RuleSpec>,
+            synthetic_expects: &mut Vec<Option<String>>,
+            synthetic_origins: &mut Vec<Option<String>>,
+            node: &auto_val::Node,
+            rule_path: &str,
+            parent_rule_name: &str,
+            parent_origin: &Option<String>,
+        ) -> Vec<Step> {
+            fn intern_field(field_names: &mut Vec<String>, n: &str) -> u32 {
+                match field_names.iter().position(|f| f == n) {
+                    Some(i) => i as u32,
+                    None => {
+                        field_names.push(n.to_string());
+                        (field_names.len() - 1) as u32
+                    }
+                }
+            }
+            let remap_rule = |ctx: &mut Ctx, full: u32, rule_path: &str| -> u32 {
+                match env.compact_of[full as usize] {
+                    Some(c) => c,
+                    None => {
+                        let target_name = &env.full_rule_names[full as usize];
+                        if env.unmounted_empty_slots.contains(target_name) {
+                            ctx.err(
+                                rule_path,
+                                format!("rule references empty unmounted slot `{target_name}`"),
+                            );
+                        } else {
+                            ctx.err(
+                                rule_path,
+                                format!(
+                                    "step references rule `{target_name}` which is trimmed for this profile"
+                                ),
+                            );
+                        }
+                        0
+                    }
+                }
+            };
+
             let mut steps = Vec::new();
             for (_k, kid) in node.kids_iter() {
                 let auto_val::Kid::Node(s) = kid else {
@@ -1056,18 +1109,89 @@ impl Ctx {
                     continue;
                 }
                 let sname = s.name.to_string();
-                // `list(...)`/`list-nl(...)`/`many(...)` 包装：把被包装步骤升级为列表步。
+                // `list(...)`/`list-nl(...)`/`many(...)`/`opt(...)` 包装：
+                // 单启用子步保留原快路径（零合成规则、canonical 字节不变）；
+                // 多启用子步脱糖为确定性匿名顺序规则（PLAN-1436 / D-1435-01a）。
                 let (wrapper, inner): (Option<&str>, Option<&auto_val::Node>) = match sname.as_str()
                 {
                     "list" | "list-nl" | "many" | "opt" => {
-                        // 形态：子节点 `list { x() {} }`（x 为被包装步骤）。
-                        let mut inner_node = None;
+                        let mut raw_kids = Vec::new();
+                        let mut enabled_kids = Vec::new();
                         for (_k2, kid2) in s.kids_iter() {
                             if let auto_val::Kid::Node(sub) = kid2 {
-                                inner_node = Some(sub.as_ref());
+                                let sub_ref = sub.as_ref();
+                                raw_kids.push(sub_ref);
+                                if ctx.gate_allows(sub_ref, rule_path) {
+                                    enabled_kids.push(sub_ref);
+                                }
                             }
                         }
-                        (Some(sname.as_str()), inner_node)
+                        if raw_kids.is_empty() {
+                            ctx.err(
+                                rule_path,
+                                format!("wrapper `{sname}` requires at least one child step"),
+                            );
+                            continue;
+                        }
+                        if enabled_kids.is_empty() {
+                            continue;
+                        }
+                        if enabled_kids.len() >= 2 {
+                            let inner_steps = parse_steps_node(
+                                ctx,
+                                env,
+                                field_names,
+                                used_rule_names,
+                                synthetic_rules,
+                                synthetic_expects,
+                                synthetic_origins,
+                                s,
+                                rule_path,
+                                parent_rule_name,
+                                parent_origin,
+                            );
+                            if pbool(s, "adjacent").unwrap_or(false) {
+                                ctx.err(
+                                    rule_path,
+                                    "adjacent requires a single token step".into(),
+                                );
+                            }
+                            let repeat = match sname.as_str() {
+                                "list" => Repeat::ListPlain,
+                                "list-nl" => Repeat::ListNewline,
+                                "many" => Repeat::ZeroOrMore,
+                                _ => Repeat::Optional,
+                            };
+                            let mut idx = synthetic_rules.len();
+                            let synth_name = loop {
+                                let cand = format!("__group_{parent_rule_name}_{idx}");
+                                if used_rule_names.insert(cand.clone()) {
+                                    break cand;
+                                }
+                                idx += 1;
+                            };
+                            let synth_id = env.base_rule_count + synthetic_rules.len() as u32;
+                            synthetic_rules.push(RuleSpec {
+                                name: synth_name,
+                                alts: vec![Alt { steps: inner_steps }],
+                                recover: false,
+                                reuse: false,
+                            });
+                            synthetic_expects.push(None);
+                            synthetic_origins.push(parent_origin.clone());
+                            let field = pstr(s, "field").map(|f| intern_field(field_names, &f));
+                            let same_line = pbool(s, "same-line").unwrap_or(false);
+                            let cut = pbool(s, "cut").unwrap_or(false);
+                            steps.push(Step {
+                                atom: Atom::Rule(synth_id),
+                                field,
+                                repeat,
+                                same_line,
+                                cut,
+                            });
+                            continue;
+                        }
+                        (Some(sname.as_str()), Some(enabled_kids[0]))
                     }
                     _ => (None, None),
                 };
@@ -1098,37 +1222,13 @@ impl Ctx {
                     }
                 };
                 let src_props = if inner.is_some() { target } else { s };
-                let field = pstr(src_props, "field").map(|f| field_of(&f));
+                let field = pstr(src_props, "field").map(|f| intern_field(field_names, &f));
                 let same_line = pbool(src_props, "same-line").unwrap_or(false);
                 let cut = pbool(src_props, "cut").unwrap_or(false);
-                let remap_rule = |ctx: &mut Ctx, full: u32, rule_path: &str| -> u32 {
-                    match compact_of[full as usize] {
-                        Some(c) => c,
-                        None => {
-                            let target_name = &full_rule_names[full as usize];
-                            if unmounted_empty_slots.contains(target_name) {
-                                ctx.err(
-                                    rule_path,
-                                    format!(
-                                        "rule references empty unmounted slot `{target_name}`"
-                                    ),
-                                );
-                            } else {
-                                ctx.err(
-                                    rule_path,
-                                    format!(
-                                        "step references rule `{target_name}` which is trimmed for this profile"
-                                    ),
-                                );
-                            }
-                            0
-                        }
-                    }
-                };
                 let atom = match sname2.as_str() {
                     "lit" => {
                         let litv = pstr(src_props, "of").unwrap_or_default();
-                        match tok_of_literal(&litv) {
+                        match (env.tok_of_literal)(&litv) {
                             Some(t) => Atom::Tok(t),
                             None => {
                                 ctx.err(
@@ -1141,7 +1241,7 @@ impl Ctx {
                     }
                     "tok" => {
                         let tn = pstr(src_props, "of").unwrap_or_default();
-                        match tok_of_name(&tn) {
+                        match (env.tok_of_name)(&tn) {
                             Some(t) => Atom::Tok(t),
                             None => {
                                 ctx.err(rule_path, format!("tok `{tn}` unknown"));
@@ -1151,7 +1251,7 @@ impl Ctx {
                     }
                     "ref" => {
                         let rn = pstr(src_props, "of").unwrap_or_default();
-                        match rule_of_full(&rn) {
+                        match (env.rule_of_full)(&rn) {
                             Some(r) => Atom::Rule(remap_rule(ctx, r, rule_path)),
                             None => {
                                 ctx.err(rule_path, format!("ref `{rn}` unknown"));
@@ -1161,7 +1261,7 @@ impl Ctx {
                     }
                     "pratt" => {
                         let pn = pstr(src_props, "of").unwrap_or_default();
-                        match pratt_of_name(&pn) {
+                        match (env.pratt_of_name)(&pn) {
                             Some(i) => Atom::Pratt(i),
                             None => {
                                 ctx.err(
@@ -1175,10 +1275,10 @@ impl Ctx {
                     // PLAN-979：槽位限定拼写步——`name(of: "<contextual id>")`。
                     "name" => {
                         let cn = pstr(src_props, "of").unwrap_or_default();
-                        match ctx_of_name(&cn) {
+                        match (env.ctx_of_name)(&cn) {
                             Some(i) => Atom::CtxName(i),
                             None => {
-                                if ctx_trimmed(&cn) {
+                                if (env.ctx_trimmed)(&cn) {
                                     ctx.err(
                                         rule_path,
                                         format!(
@@ -1193,9 +1293,9 @@ impl Ctx {
                         }
                     }
                     other => {
-                        if let Some(r) = rule_of_full(other) {
+                        if let Some(r) = (env.rule_of_full)(other) {
                             Atom::Rule(remap_rule(ctx, r, rule_path))
-                        } else if let Some(t) = tok_of_name(other) {
+                        } else if let Some(t) = (env.tok_of_name)(other) {
                             Atom::Tok(t)
                         } else {
                             ctx.err(
@@ -1226,6 +1326,19 @@ impl Ctx {
                 });
             }
             steps
+        }
+
+        let step_env = StepEnv {
+            tok_of_literal: &tok_of_literal,
+            tok_of_name: &tok_of_name,
+            rule_of_full: &rule_of_full,
+            pratt_of_name: &pratt_of_name,
+            ctx_of_name: &ctx_of_name,
+            ctx_trimmed: &ctx_trimmed,
+            compact_of: &compact_of,
+            full_rule_names: &full_rule_names,
+            unmounted_empty_slots: &unmounted_empty_slots,
+            base_rule_count,
         };
 
         let mut rules: Vec<RuleSpec> = Vec::new();
@@ -1280,7 +1393,19 @@ impl Ctx {
                         continue;
                     }
                     alts.push(Alt {
-                        steps: parse_steps(self, a, &path),
+                        steps: parse_steps_node(
+                            self,
+                            &step_env,
+                            &mut field_names,
+                            &mut used_rule_names,
+                            &mut synthetic_rules,
+                            &mut synthetic_expects,
+                            &mut synthetic_origins,
+                            a,
+                            &path,
+                            rname,
+                            &r.origin,
+                        ),
                     });
                 }
                 if alts.is_empty() && slot_mounts.get(rname).is_none_or(|m| m.is_empty()) {
@@ -1293,11 +1418,35 @@ impl Ctx {
                 }
             } else if has_children {
                 alts.push(Alt {
-                    steps: parse_steps(self, &r.node, &path),
+                    steps: parse_steps_node(
+                        self,
+                        &step_env,
+                        &mut field_names,
+                        &mut used_rule_names,
+                        &mut synthetic_rules,
+                        &mut synthetic_expects,
+                        &mut synthetic_origins,
+                        &r.node,
+                        &path,
+                        rname,
+                        &r.origin,
+                    ),
                 });
             } else if !r.slot {
                 alts.push(Alt {
-                    steps: parse_steps(self, &r.node, &path),
+                    steps: parse_steps_node(
+                        self,
+                        &step_env,
+                        &mut field_names,
+                        &mut used_rule_names,
+                        &mut synthetic_rules,
+                        &mut synthetic_expects,
+                        &mut synthetic_origins,
+                        &r.node,
+                        &path,
+                        rname,
+                        &r.origin,
+                    ),
                 });
             }
             // Append mounted overlay rules for base slot declarations in deterministic order.
@@ -1351,6 +1500,10 @@ impl Ctx {
                 reuse: r.reuse,
             });
         }
+        debug_assert_eq!(rules.len() as u32, base_rule_count);
+        rules.extend(synthetic_rules);
+        rule_expects.extend(synthetic_expects);
+        rule_origins.extend(synthetic_origins);
         let rule_of =
             |n: &str| -> Option<u32> { rules.iter().position(|r| r.name == n).map(|i| i as u32) };
 
@@ -2070,4 +2223,156 @@ pub fn parse_charset(spec: &str) -> CharSet {
         i += 1;
     }
     cs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ace_syntax_runtime::lexer::CompiledScanner;
+    use ace_syntax_runtime::parse::parse_snapshot;
+    use ace_syntax_runtime::program::Budget;
+    use ace_syntax_runtime::snapshot::{PageStore, Snapshot};
+    use std::rc::Rc;
+
+    #[test]
+    fn d1435_01_multi_child_opt_and_many_desugar_and_nest() {
+        let grammar_src = r#"grammar(name: "d1435_01", revision: 1, newline: false) {
+    tokens {
+        ws(trivia: true) { charset: " \t\r\n" }
+        kw-let { literal: "let" }
+        kw-as { literal: "as" }
+        eq { literal: "=" }
+        semi { literal: ";" }
+        comma { literal: "," }
+        lparen { literal: "(" }
+        rparen { literal: ")" }
+        ident { charset: "a-zA-Z_", cont: "a-zA-Z0-9_" }
+    }
+    rules {
+        program { list { ref(of: "stmt") } }
+        stmt {
+            alt {
+                tok(of: "kw-let")
+                tok(of: "ident", field: "name")
+                opt {
+                    tok(of: "kw-as")
+                    tok(of: "ident")
+                }
+                opt {
+                    tok(of: "lparen")
+                    many {
+                        tok(of: "ident")
+                        tok(of: "comma")
+                    }
+                    tok(of: "rparen")
+                }
+                tok(of: "eq")
+                tok(of: "ident")
+                many {
+                    tok(of: "comma")
+                    tok(of: "ident")
+                }
+                opt { tok(of: "semi") }
+            }
+        }
+    }
+}"#;
+        let prog = compile(grammar_src).expect("multi-child opt/many compiles");
+        let synth: Vec<&str> = prog
+            .rules
+            .iter()
+            .filter(|r| r.name.starts_with("__group_"))
+            .map(|r| r.name.as_str())
+            .collect();
+        assert_eq!(synth.len(), 4, "expected 4 synthetic group rules: {synth:?}");
+        let cs = CompiledScanner::compile(&prog).unwrap();
+        let store = Rc::new(PageStore::new());
+
+        for src in [
+            "let a as T (x, y,) = v, w, z;",
+            "let b = v;",
+            "let c as U = v, w",
+            "let d (k,) = v;",
+        ] {
+            let snap = Snapshot::from_text(&store, src);
+            let out = parse_snapshot(&prog, &cs, &snap, &Budget::default()).unwrap();
+            assert!(out.tree.diags.is_empty(), "src={src:?} diags={:?}", out.tree.diags);
+            assert_eq!(out.tree.decls.len(), 1, "src={src:?}");
+            out.tree.assert_lossless(&snap).unwrap();
+        }
+
+        // Partial prefix inside opt { kw-as ident } must backtrack cleanly.
+        let bad = Snapshot::from_text(&store, "let x as = y;");
+        let bad_out = parse_snapshot(&prog, &cs, &bad, &Budget::default()).unwrap();
+        assert!(!bad_out.tree.diags.is_empty());
+        bad_out.tree.assert_lossless(&bad).unwrap();
+
+        // Single-child opt { semi } must emit ZERO synthetic rules.
+        let single_src = r#"grammar(name: "single_opt", revision: 1, newline: false) {
+    tokens {
+        ws(trivia: true) { charset: " \t\r\n" }
+        semi { literal: ";" }
+        ident { charset: "a-zA-Z_", cont: "a-zA-Z0-9_" }
+    }
+    rules {
+        program { list { ref(of: "stmt") } }
+        stmt {
+            tok(of: "ident")
+            opt { tok(of: "semi") }
+        }
+    }
+}"#;
+        let single = compile(single_src).unwrap();
+        assert!(
+            single.rules.iter().all(|r| !r.name.starts_with("__group_")),
+            "single-child opt must not emit synthetic rules"
+        );
+
+        // Empty opt {} must produce a compile error.
+        let empty_src = r#"grammar(name: "empty_opt", revision: 1, newline: false) {
+    tokens {
+        ws(trivia: true) { charset: " \t\r\n" }
+        ident { charset: "a-zA-Z_", cont: "a-zA-Z0-9_" }
+    }
+    rules {
+        program { list { ref(of: "stmt") } }
+        stmt {
+            tok(of: "ident")
+            opt {}
+        }
+    }
+}"#;
+        let empty_err = compile(empty_src).unwrap_err();
+        assert!(
+            empty_err
+                .iter()
+                .any(|d| d.message.contains("at least one child step")),
+            "unexpected empty opt diags: {empty_err:?}"
+        );
+
+        // All-nullable multi-child many { opt { a } opt { b } } must be rejected.
+        let null_many_src = r#"grammar(name: "null_many", revision: 1, newline: false) {
+    tokens {
+        ws(trivia: true) { charset: " \t\r\n" }
+        kw-a { literal: "a" }
+        kw-b { literal: "b" }
+    }
+    rules {
+        program { list { ref(of: "stmt") } }
+        stmt {
+            many {
+                opt { tok(of: "kw-a") }
+                opt { tok(of: "kw-b") }
+            }
+        }
+    }
+}"#;
+        let null_err = compile(null_many_src).unwrap_err();
+        assert!(
+            null_err
+                .iter()
+                .any(|d| d.message.contains("zero-progress loop")),
+            "unexpected null many diags: {null_err:?}"
+        );
+    }
 }
