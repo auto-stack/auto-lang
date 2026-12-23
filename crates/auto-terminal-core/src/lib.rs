@@ -24,7 +24,12 @@ pub mod retired;
 pub mod types;
 
 pub use engine::{shared, EngineService};
-pub use provider::{default_provider, TerminalHostProvider};
+#[cfg(target_os = "linux")]
+pub use engine::{install_package_sidecar_verifier, PackageSidecarVerifier};
+pub use provider::{
+    default_provider, parse_profile_starting_directory, resolve_spawn_cwd, resolve_spawn_cwd_from,
+    TerminalHostProvider,
+};
 pub use retired::retired_cache;
 pub use types::{
     decode_style_color, TerminalCell, TerminalColor, TerminalGeometry, TerminalRetiredCache,
