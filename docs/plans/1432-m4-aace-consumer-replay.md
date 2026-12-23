@@ -4,7 +4,7 @@ status: drafting
 feature_name: "M4 · 七类同源用例、真实宿主对照与第二批交接"
 author: [Codex]
 created_at: 2026-12-22
-updated_at: 2026-12-22
+updated_at: 2026-12-23
 plan_revision: 2
 supersedes_spec_components: [docs/specs/auto-test-case/aac-language-parity.md]
 new_spec_components: []
@@ -42,7 +42,9 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 
 [1422](../reports/plan-1422.md) 给出 47 文件、821 Case、3104 检查、69 项无配对 AV 的历史分母。七类中 Config 缺公共 Case，`generated_auto_av_status` 建立时仍是 `unverified`。首批代码复审同时发现两处测试基建遗留须在合流前加固：① `tests/aac-syntax/tests/m4/corpus.rs` 中 `build_manifest_from_suite` 静态预设 2 例为 `CheckStatus::Verified`、`run_rust_scalar_with` 按 `ParseOk` 推导 `lossless` 未实测无损重构、`compare_observation_pair` 漏核 `ExecutionIdentity` 的 `entrypoint`/`build_version`/`platform`/`status`；② `tests/aac-syntax/tests/m4/incremental.rs:272` 的 100 步循环每步执行 `old_out = cold;`（L459 亦传 `&fcold_bad`）重置增量状态，掩盖跨步累积漂移与错误污染，且仅跑 Rust 运行时、仓库内缺 JSON 100 步串联重放、以预规整 `__fstr(...)` 替代真实 `f"..."`、未在 1424/1425 样本断言 `reused_decls > 0`、`v03` 负控仅靠首行 `SRC_SHA256` 与不等长替换。`auto-ui@d613af87` 的 `AgeSession` 调用既有 Rust 包入口，LSP 调用 `check_ace_project`。成功的宿主对照只能证明该条参考路径。
 
-**依赖与写入边界**　可先只读核样本与现有宿主。合流使用 1426～1431 已审提交及 Parser-021 T-04 的对应 M4 结果，逐项核对输入等价性。T-04 不等待本案，M5 的 T-05 与 Parser-022 均非前置。只读指定 UI 提交，不借用其在途工作区。
+**依赖与写入边界**　按[当前顺序](../design/strategy/v06-m4-delivery-roadmap.md#entry)可先只读核样本、宿主和上游交付，不借用在途工作区。1426～1429、1431 已归档，Parser-021 T-04/T-04b 的 Spark 结果已交。等 [1430](../design/strategy/v06-m4-delivery-roadmap.md#spark-second) 通过复审并合入 `aace-dev` 后再冻结同版组合。M5 的 T-05 与 Parser-022 均非前置。
+
+**准备与合流的分界**　准备阶段按 [1428](../reports/plan-1428.md) 的 `8125b5c` 八配置清单、[1429](../reports/plan-1429.md) 的 `conf-a`、`conf-b` 及 [1431](../reports/plan-1431.md) 的工程和会话序列核对来源。两个独立 Config 样本由 `2f7175c` 生成，未随八套配置重锁。保留原样本作对照，用同一配置和角色映射在候选生成器上复验后再计入同版结果。合流后以 1430 实际受检执行值与作者实参位置复验事件诊断，分列 `UNLOCATED`、原始 EOF 记录与可定位诊断。上游复审只作来源依据，T-02b 仍须在冻结组合重放。
 
 ## 5. 详细设计
 
@@ -94,6 +96,8 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 2026-12-22 · stage: new · PLAN-1432 r1 · outcome: pass · next: work（确认并具备 §4 对应输入后）。草案 0/6，未实施、未运行验收。
 
 2026-12-22 · stage: new · PLAN-1432 r2 · outcome: pass · next: work（保留 `drafting` 0/7）。基于首批 1422/1426 深度代码复审，新增修复 Phase `T-02b`（总步骤 6→7）与 V-03 防复发判据，收口 `corpus.rs` 静态 `Verified`/无损/身份全字段核对、`incremental.rs` 100 步 `old_out = inc` 真实串联与 JSON/真实 `f"..."` 重放，以及上游各修复 Phase 的合流总核销。
+
+2026-12-23 · PLAN-1432 r2 · 排期核对。保持 `drafting` 0/7。可先核对 `aace-dev@7018b42c7` 的已交输入与远端 1418 §7.2 交接。1430 仍在实施，正式合流按 §4 执行。T-02 → T-02b → T-03 顺序不变，尤其保留比较器加固与 scalar、JSON 各 100 步连续增量验收。
 
 ## 10. 待澄清事项
 
