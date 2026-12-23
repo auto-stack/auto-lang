@@ -391,13 +391,17 @@ pub fn incremental_reparse(
     let mut by_old_tok: HashMap<usize, GraftCandidate> = HashMap::new();
     for d in &old.tree.decls {
         let (s, e) = old.tree.abs_range(d.node);
-        if e > affected_lo && s < affected_hi {
+        let cover_start = d.origin.min(s);
+        let cover_end = last_token_leaf_end(p, &old.tree, d.node)
+            .unwrap_or(e)
+            .max(e);
+        if cover_end > affected_lo && cover_start < affected_hi {
             continue; // 相交 → 重解析
         }
         if has_err_subtree(d.node) {
             continue;
         }
-        let Some((lo, hi)) = token_span_for(d.origin, e, d.node) else {
+        let Some((lo, hi)) = token_span_for(d.origin, cover_end, d.node) else {
             continue;
         };
         if !(hi <= sp.prefix_len || lo >= sp.old_base) {
@@ -415,13 +419,17 @@ pub fn incremental_reparse(
     let mut reuse_candidates: HashMap<(RuleId, usize), ReuseCandidate> = HashMap::new();
     for u in &old.tree.reuse_units {
         let (s, e) = old.tree.abs_range(u.node);
-        if e > affected_lo && s < affected_hi {
+        let cover_start = u.origin.min(s);
+        let cover_end = last_token_leaf_end(p, &old.tree, u.node)
+            .unwrap_or(e)
+            .max(e);
+        if cover_end > affected_lo && cover_start < affected_hi {
             continue;
         }
         if has_err_subtree(u.node) {
             continue;
         }
-        let Some((lo, hi)) = token_span_for(u.origin, e, u.node) else {
+        let Some((lo, hi)) = token_span_for(u.origin, cover_end, u.node) else {
             continue;
         };
         if !(hi <= sp.prefix_len || lo >= sp.old_base) {
@@ -554,6 +562,28 @@ fn first_token_leaf_kind(p: &GrammarProgram, tree: &CstTree, root: u32) -> Optio
     None
 }
 
+fn last_token_leaf_end(p: &GrammarProgram, tree: &CstTree, root: u32) -> Option<u64> {
+    let tok_end = TOKEN_KIND_BASE + p.tokens.len() as u32;
+    let mut stack = vec![root];
+    while let Some(n) = stack.pop() {
+        if tree.child_count(n) == 0 {
+            let nd = tree.node(n);
+            if (nd.flags & crate::cst::FLAG_MISSING) == 0
+                && ((TOKEN_KIND_BASE..tok_end).contains(&nd.kind) || nd.kind == KIND_ERROR)
+            {
+                return Some(tree.abs_range(n).1);
+            }
+        } else {
+            let mut kids = Vec::new();
+            tree.for_each_child(n, |c, _| kids.push(c));
+            for c in kids {
+                stack.push(c);
+            }
+        }
+    }
+    None
+}
+
 fn count_token_leaves(p: &GrammarProgram, tree: &CstTree, root: u32) -> usize {
     let tok_end = TOKEN_KIND_BASE + p.tokens.len() as u32;
     let mut count = 0usize;
@@ -649,5 +679,279 @@ mod tests {
         vp.cancel(1, "x");
         assert!(vp.published().is_none());
         assert_eq!(vp.cancelled().len(), 1);
+    }
+
+    #[test]
+    fn d1435_02_eof_open_many_decl_graft_matches_fresh() {
+        use crate::lexer::CompiledScanner;
+        use crate::parse::parse_snapshot;
+        use crate::snapshot::PageStore;
+        use std::rc::Rc;
+
+        let mut ws = CharSet::empty();
+        for &b in b" \t\r\n" {
+            ws.add(b);
+        }
+        let mut id_first = CharSet::empty();
+        let mut id_cont = CharSet::empty();
+        for b in b'a'..=b'z' {
+            id_first.add(b);
+            id_cont.add(b);
+        }
+        for b in b'A'..=b'Z' {
+            id_first.add(b);
+            id_cont.add(b);
+        }
+        for b in b'0'..=b'9' {
+            id_cont.add(b);
+        }
+        let mut num = CharSet::empty();
+        for b in b'0'..=b'9' {
+            num.add(b);
+        }
+
+        let p = GrammarProgram {
+            name: "d1435_02".into(),
+            revision: 1,
+            schema_version: 1,
+            scanner: ScannerProgram {
+                mode_names: vec!["code".into()],
+                rules: vec![
+                    ScanRule {
+                        mode: 0,
+                        matcher: Matcher::Charset {
+                            first: ws.clone(),
+                            cont: ws,
+                            min_len: 1,
+                        },
+                        token: 0,
+                        trivia: true,
+                        next_mode: 0,
+                    },
+                    ScanRule {
+                        mode: 0,
+                        matcher: Matcher::Literal("var".into()),
+                        token: 1,
+                        trivia: false,
+                        next_mode: 0,
+                    },
+                    ScanRule {
+                        mode: 0,
+                        matcher: Matcher::Literal("return".into()),
+                        token: 2,
+                        trivia: false,
+                        next_mode: 0,
+                    },
+                    ScanRule {
+                        mode: 0,
+                        matcher: Matcher::Literal("=".into()),
+                        token: 3,
+                        trivia: false,
+                        next_mode: 0,
+                    },
+                    ScanRule {
+                        mode: 0,
+                        matcher: Matcher::Charset {
+                            first: id_first,
+                            cont: id_cont,
+                            min_len: 1,
+                        },
+                        token: 4,
+                        trivia: false,
+                        next_mode: 0,
+                    },
+                    ScanRule {
+                        mode: 0,
+                        matcher: Matcher::Charset {
+                            first: num.clone(),
+                            cont: num,
+                            min_len: 1,
+                        },
+                        token: 5,
+                        trivia: false,
+                        next_mode: 0,
+                    },
+                ],
+            },
+            tokens: vec![
+                TokenSpec { name: "ws".into() },
+                TokenSpec { name: "kw-var".into() },
+                TokenSpec { name: "kw-return".into() },
+                TokenSpec { name: "eq".into() },
+                TokenSpec { name: "ident".into() },
+                TokenSpec { name: "num".into() },
+            ],
+            rules: vec![
+                RuleSpec {
+                    name: "program".into(),
+                    alts: vec![Alt {
+                        steps: vec![Step {
+                            atom: Atom::Rule(1),
+                            field: None,
+                            repeat: Repeat::ListPlain,
+                            same_line: false,
+                            cut: false,
+                        }],
+                    }],
+                    recover: false,
+                    reuse: false,
+                },
+                RuleSpec {
+                    name: "decl".into(),
+                    alts: vec![
+                        Alt {
+                            steps: vec![
+                                Step {
+                                    atom: Atom::Tok(1),
+                                    field: None,
+                                    repeat: Repeat::Once,
+                                    same_line: false,
+                                    cut: false,
+                                },
+                                Step {
+                                    atom: Atom::Tok(4),
+                                    field: None,
+                                    repeat: Repeat::Once,
+                                    same_line: false,
+                                    cut: false,
+                                },
+                                Step {
+                                    atom: Atom::Tok(3),
+                                    field: None,
+                                    repeat: Repeat::Once,
+                                    same_line: false,
+                                    cut: false,
+                                },
+                                Step {
+                                    atom: Atom::Tok(5),
+                                    field: None,
+                                    repeat: Repeat::Once,
+                                    same_line: false,
+                                    cut: false,
+                                },
+                            ],
+                        },
+                        Alt {
+                            steps: vec![
+                                Step {
+                                    atom: Atom::Tok(2),
+                                    field: None,
+                                    repeat: Repeat::Once,
+                                    same_line: false,
+                                    cut: false,
+                                },
+                                Step {
+                                    atom: Atom::Rule(2),
+                                    field: None,
+                                    repeat: Repeat::ZeroOrMore,
+                                    same_line: false,
+                                    cut: false,
+                                },
+                            ],
+                        },
+                    ],
+                    recover: false,
+                    reuse: false,
+                },
+                RuleSpec {
+                    name: "expr_tok".into(),
+                    alts: vec![
+                        Alt {
+                            steps: vec![Step {
+                                atom: Atom::Tok(4),
+                                field: None,
+                                repeat: Repeat::Once,
+                                same_line: false,
+                                cut: false,
+                            }],
+                        },
+                        Alt {
+                            steps: vec![Step {
+                                atom: Atom::Tok(5),
+                                field: None,
+                                repeat: Repeat::Once,
+                                same_line: false,
+                                cut: false,
+                            }],
+                        },
+                    ],
+                    recover: false,
+                    reuse: false,
+                },
+            ],
+            pratt: Vec::new(),
+            field_names: Vec::new(),
+            ctx_names: Vec::new(),
+            rule_expects: vec![None; 3],
+            start: 0,
+            newline: NewlinePolicy {
+                significant: false,
+                stmt_end: Vec::new(),
+                sep_consume: Vec::new(),
+            },
+            recovery: RecoverySpec { sync: Vec::new() },
+            outline: None,
+            indent: None,
+            identity: crate::identity::PackageIdentity {
+                name: "d1435_02".into(),
+                grammar_id: crate::identity::GrammarId("test".into()),
+            },
+        };
+
+        let cs = CompiledScanner::compile(&p).unwrap();
+        let store = Rc::new(PageStore::new());
+        let src = "var z = 1\nvar a = 2\nvar b = 3\nvar c = 4\nvar d = 5\nvar e = 6\nreturn M\n";
+        let old_snap = Snapshot::from_text(&store, src);
+        let old = parse_snapshot(&p, &cs, &old_snap, &Budget::default()).unwrap();
+        assert!(old.tree.diags.is_empty(), "{:?}", old.tree.diags);
+        old.tree.assert_lossless(&old_snap).unwrap();
+
+        // (a) Edit near the top: trailing EOF decl ending with open `many { expr_tok }` must graft cleanly.
+        let edit_a = Edit {
+            start: 8,
+            end: 9,
+            insert: b"9".to_vec(),
+        };
+        let new_snap_a = old_snap
+            .edit(&crate::snapshot::EditRequest {
+                base_revision: old_snap.revision(),
+                edits: vec![edit_a.clone()],
+            })
+            .unwrap();
+        let inc_a =
+            incremental_reparse(&p, &cs, &old, &old_snap, &new_snap_a, &[edit_a], &Budget::default())
+                .unwrap();
+        let fresh_a = parse_snapshot(&p, &cs, &new_snap_a, &Budget::default()).unwrap();
+        inc_a.tree.assert_lossless(&new_snap_a).unwrap();
+        assert!(inc_a.fallback.is_none(), "expected incremental path");
+        assert!(inc_a.reused_decls > 0, "expected reused_decls > 0");
+        assert_eq!(
+            inc_a.tree.canonical(),
+            fresh_a.tree.canonical(),
+            "top edit incremental CST diverged from fresh"
+        );
+
+        // (b) Append a new decl at EOF after `return M\n`.
+        let edit_b = Edit {
+            start: src.len() as u64,
+            end: src.len() as u64,
+            insert: b"var g = 8\n".to_vec(),
+        };
+        let new_snap_b = old_snap
+            .edit(&crate::snapshot::EditRequest {
+                base_revision: old_snap.revision(),
+                edits: vec![edit_b.clone()],
+            })
+            .unwrap();
+        let inc_b =
+            incremental_reparse(&p, &cs, &old, &old_snap, &new_snap_b, &[edit_b], &Budget::default())
+                .unwrap();
+        let fresh_b = parse_snapshot(&p, &cs, &new_snap_b, &Budget::default()).unwrap();
+        inc_b.tree.assert_lossless(&new_snap_b).unwrap();
+        assert_eq!(
+            inc_b.tree.canonical(),
+            fresh_b.tree.canonical(),
+            "EOF append incremental CST diverged from fresh"
+        );
     }
 }
