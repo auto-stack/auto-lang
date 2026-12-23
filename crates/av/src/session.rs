@@ -826,11 +826,27 @@ pub fn warmup_persisted_with_codec(
     project: &str,
     wire: WireCodec,
 ) -> Result<FunctionIncrementalSession, String> {
+    warmup_persisted_with_codec_inner(src, entry_def_id, caps, store_root, project, wire, false)
+}
+
+/// Internal persisted cold-build entry. When `reject_conflicting_units` is
+/// true (used by [`FrontendRestorePolicy::Strict`] recovery), a store that
+/// already holds different bytes under the same `A09` unit key fails closed
+/// before writing the manifest or `frontend-identity.env`.
+fn warmup_persisted_with_codec_inner(
+    src: &str,
+    entry_def_id: &str,
+    caps: &[String],
+    store_root: &Path,
+    project: &str,
+    wire: WireCodec,
+    reject_conflicting_units: bool,
+) -> Result<FunctionIncrementalSession, String> {
     let mut session = warmup_with_codec(src, entry_def_id, caps, wire)?;
     let store = open_store(store_root).map_err(|e| format!("store open: {e:?}"))?;
     session.store = Some((store, project.to_string()));
     let edges = session
-        .persist_all_units()
+        .persist_all_units_inner(reject_conflicting_units)
         .map_err(|e| format!("persist units: {e:?}"))?;
     session
         .persist_manifest(&edges)
@@ -1115,6 +1131,21 @@ pub fn restore(
     )
 }
 
+/// PLAN-1437: policy controlling how [`restore_with_policy`] handles a store
+/// that has no `frontend-identity.env` record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrontendRestorePolicy {
+    /// Legacy/partial-store compatibility (PLAN-828 T-07 / PLAN-1431): count
+    /// `restore_frontend_record_absent` and proceed to the per-unit
+    /// fail-closed path.
+    Compat,
+    /// AACE strict policy: refuse an absent frontend record BEFORE consulting
+    /// the manifest or any cached unit, run a persisted cold rebuild that
+    /// fails closed on conflicting unit rows, and heal the store for future
+    /// strict warm reopens.
+    Strict,
+}
+
 /// PLAN-826 T-09: warm restart under an explicit wire policy — the
 /// compact rows restore through the codec-dimensioned namespace; the
 /// other generation's rows are a deterministic miss (cold fallback).
@@ -1126,20 +1157,106 @@ pub fn restore_with_codec(
     project: &str,
     wire: WireCodec,
 ) -> Result<FunctionIncrementalSession, String> {
+    restore_with_policy(
+        src,
+        entry_def_id,
+        caps,
+        store_root,
+        project,
+        wire,
+        FrontendRestorePolicy::Compat,
+    )
+}
+
+/// PLAN-1437: strict persisted-session restore using the legacy ABC wire
+/// codec. Identical to [`restore`] except that a missing
+/// `frontend-identity.env` forces a cold rebuild before any manifest or unit
+/// row is read.
+pub fn restore_strict(
+    src: &str,
+    entry_def_id: &str,
+    caps: &[String],
+    store_root: &Path,
+    project: &str,
+) -> Result<FunctionIncrementalSession, String> {
+    restore_strict_with_codec(
+        src,
+        entry_def_id,
+        caps,
+        store_root,
+        project,
+        WireCodec::LegacyAbc,
+    )
+}
+
+/// PLAN-1437: strict persisted-session restore under an explicit wire policy.
+pub fn restore_strict_with_codec(
+    src: &str,
+    entry_def_id: &str,
+    caps: &[String],
+    store_root: &Path,
+    project: &str,
+    wire: WireCodec,
+) -> Result<FunctionIncrementalSession, String> {
+    restore_with_policy(
+        src,
+        entry_def_id,
+        caps,
+        store_root,
+        project,
+        wire,
+        FrontendRestorePolicy::Strict,
+    )
+}
+
+/// PLAN-1437: shared persisted-session restore entry parameterized by
+/// [`FrontendRestorePolicy`]. Both policies share the same frontend record
+/// validation, manifest check, and per-unit verification; only
+/// [`FrontendRecord::Absent`] diverges.
+pub fn restore_with_policy(
+    src: &str,
+    entry_def_id: &str,
+    caps: &[String],
+    store_root: &Path,
+    project: &str,
+    wire: WireCodec,
+    policy: FrontendRestorePolicy,
+) -> Result<FunctionIncrementalSession, String> {
     // PLAN-1431: the frontend identity gate runs at the REAL restore entry,
     // before any manifest or unit row is consulted. A refused record never
     // admits a cached unit: the session is the cold persisted one (zero
     // `restore_units_admitted`) carrying the named rejection.
     let frontend = FrontendIdentity::current(caps, &wire)?;
+    let strict = policy == FrontendRestorePolicy::Strict;
     match admit_frontend_record_at(store_root, &frontend) {
         FrontendRecord::Rejected(reason) => {
-            let mut cold = warmup_persisted_with_codec(
-                src, entry_def_id, caps, store_root, project, wire,
+            let mut cold = warmup_persisted_with_codec_inner(
+                src,
+                entry_def_id,
+                caps,
+                store_root,
+                project,
+                wire,
+                strict,
             )?;
             cold.counters.set(
                 &format!("restore_frontend_rejected:{}", reason.name()),
                 1,
             );
+            return Ok(cold);
+        }
+        FrontendRecord::Absent if strict => {
+            let mut cold = warmup_persisted_with_codec_inner(
+                src,
+                entry_def_id,
+                caps,
+                store_root,
+                project,
+                wire,
+                true,
+            )?;
+            cold.counters.set("restore_frontend_record_absent", 1);
+            cold.counters.set("restore_frontend_rejected:absent", 1);
             return Ok(cold);
         }
         record => {
@@ -1956,6 +2073,13 @@ impl FunctionIncrementalSession {
     fn persist_all_units(
         &mut self,
     ) -> Result<Vec<(String, ace_artifacts::identity::RefKind)>, String> {
+        self.persist_all_units_inner(false)
+    }
+
+    fn persist_all_units_inner(
+        &mut self,
+        reject_conflicting_units: bool,
+    ) -> Result<Vec<(String, ace_artifacts::identity::RefKind)>, String> {
         let Some((store, project)) = self.store.as_ref() else {
             return Err("no store".to_string());
         };
@@ -2023,6 +2147,12 @@ impl FunctionIncrementalSession {
                 match put_enveloped(store, &key, "A09", &expect, &bytes, vec![], None) {
                     Ok(id) => (id, true),
                     Err(e) if format!("{e:?}").contains("Conflict") => {
+                        if reject_conflicting_units {
+                            return Err(format!(
+                                "strict cold rebuild refused: conflicting cached unit for {}",
+                                rec.def_id
+                            ));
+                        }
                         match get_enveloped_with_id(store, &key, "A09", &expect) {
                             Ok(Some((id, _))) => (id, false),
                             _ => {

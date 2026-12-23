@@ -122,7 +122,12 @@ AV 缓存失效后的冷构建由消费端显式处理。Auto 准入策略的拒
 - `FrontendIdentity::current(caps, wire)` 由真实会话输入派生：scalar profile 共享语法包身份（grammar id 与包名）、ABC wire schema、能力指纹。配置或生成包切换即换身份。
 - `warmup_persisted*` 在 store 根写入 `frontend-identity.env`（临时文件 + rename），内容恰为 `<identity>\n<blake3(identity) 十六进制>\n`。
 - `restore*` 在读取任何清单或单元行**之前**执行 `admit_frontend_record`：恰两行、各以一个 LF 结束、其后无任何字节；身份行为可打印 ASCII，校验行为 64 位小写十六进制且等于身份的 blake3。拒绝均具名：`empty-identity`（双空串或空身份）、`trailing-bytes`（第二条终止符之后的任何字节，含追加/换行注入的记录）、`malformed-record`、`checksum-mismatch`、`frontend-mismatch`、`unreadable`。被拒时返回冷持久会话：`restore_frontend_rejected:<name> == 1`、`restore_units_admitted == 0`，store 重新绑定到当前前端，下一次真实 `restore` 可再次热读。
-- **无记录**的 store 是旧/部分 store（PLAN-828 T-07 契约）：计 `restore_frontend_record_absent`，沿用逐单元 fail-closed 路径，绝不静默视作匹配。残余（既有契约，非本案引入）：单元键不含语法/前端轴，旧二进制写入的无记录 store 在语法变更而 owner、能力与内容版本均不变时仍可能热读旧前端单元；1431 之后 `warmup_persisted*` 一律写记录，新 store 不受影响。
+- **无记录**的 store 是旧/部分 store（PLAN-828 T-07 契约）：`restore` / `restore_with_codec`（`FrontendRestorePolicy::Compat`）计 `restore_frontend_record_absent`，沿用逐单元 fail-closed 路径，绝不静默视作匹配。残余（既有契约，非本案引入）：单元键不含语法/前端轴，旧二进制写入的无记录 store 在语法变更而 owner、能力与内容版本均不变时仍可能热读旧前端单元；1431 之后 `warmup_persisted*` 一律写记录，新 store 不受影响。
+- **严格恢复入口（PLAN-1437，研发线 `aace-dev`）**：`FrontendRestorePolicy::{Compat, Strict}` 与 `restore_strict` / `restore_strict_with_codec` / `restore_with_policy` 共享同一套记录校验、清单与逐单元检查，仅在 `FrontendRecord::Absent` 处分流：
+  - `Strict` 遇缺失记录时在读取任何清单或单元之前拒绝（`restore_frontend_record_absent == 1`、`restore_frontend_rejected:absent == 1`、`restore_frontend_admitted == 0`、`restore_units_admitted == 0`、`restore_manifest_* == 0`），调用持久冷建。
+  - 严格冷建顺序保持为：内存编译校验 → 打开 store → 写单元（若同 `abc_unit_key` 下已存在不同字节则报 `conflicting cached unit` 失败退出，不静默沿用旧单元也不写清单/身份）→ 写清单 → 原子写入 `frontend-identity.env`。冷建失败不发布有效身份记录，下一次严格恢复仍按缺失拒绝；冷建成功后下一次严格恢复可热命中（`restore_frontend_admitted == 1`、`restore_manifest_matched == 1`、`restore_units_admitted == N`）。
+  - 仅缺清单而前端记录匹配时保持逐单元路径；双缺时严格入口先拒缺身份。损坏或异身份记录在两种策略下都保留原有具名拒绝（`checksum-mismatch`、`frontend-mismatch` 等），不降级为缺失。
+  - **尚未切换到严格策略的调用方**：`crates/av/tests/cases/{av_wire_incremental,function_incremental,function_incremental_b1,function_incremental_mig,function_incremental_r1,function_reclamation}.rs`（含兼容 F-11）、`tests/incremental/tests/session_restore.rs` 既有兼容用例，以及外仓 AGE/LSP/UI 持久会话（留待宿主接入批统一切换）。
 
 ### 1426 助手收口
 

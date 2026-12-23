@@ -573,3 +573,343 @@ fn cancelled_publish_keeps_last_valid_publication() {
     assert_eq!(value(&reopen(SOURCE, &store_dir)), 3);
     fs::remove_dir_all(dir).unwrap();
 }
+
+/// PLAN-1437 V-01: when `frontend-identity.env` is absent, the legacy
+/// `restore` entry preserves PLAN-828/1431 compatibility (counts absent and
+/// still warms 3 units), whereas `restore_strict` refuses BEFORE reading the
+/// manifest or any cached unit, runs a persisted cold rebuild, heals the
+/// identity record, and warms cleanly on the next strict reopen.
+#[test]
+fn strict_restore_refuses_absent_frontend_record_and_heals_on_reopen() {
+    use ace_av::session::{
+        restore_strict, restore_with_policy, FrontendRestorePolicy, FRONTEND_IDENTITY_RECORD,
+    };
+    let dir = scratch("strict-v01");
+    let original = dir.join("original");
+    drop(warmup_persisted(SOURCE, "d_main", &[], &original, PROJECT).unwrap());
+
+    // Matched store warms identically under both compat and strict entries.
+    let compat_ok = restore(SOURCE, "d_main", &[], &original, PROJECT).unwrap();
+    assert_eq!(compat_ok.counters().get("restore_frontend_admitted"), 1);
+    assert_eq!(compat_ok.counters().get("restore_manifest_matched"), 1);
+    assert_eq!(compat_ok.counters().get("restore_units_admitted"), 3);
+    assert_eq!(value(&compat_ok), 3);
+    drop(compat_ok);
+
+    let strict_ok = restore_strict(SOURCE, "d_main", &[], &original, PROJECT).unwrap();
+    assert_eq!(strict_ok.counters().get("restore_frontend_admitted"), 1);
+    assert_eq!(strict_ok.counters().get("restore_manifest_matched"), 1);
+    assert_eq!(strict_ok.counters().get("restore_units_admitted"), 3);
+    assert_eq!(strict_ok.counters().get("restore_frontend_record_absent"), 0);
+    assert_eq!(strict_ok.counters().get("restore_frontend_rejected:absent"), 0);
+    assert_eq!(value(&strict_ok), 3);
+    drop(strict_ok);
+
+    // Prepare isolated copies with `frontend-identity.env` removed.
+    let compat_absent = dir.join("compat-absent");
+    copy_store(&original, &compat_absent);
+    fs::remove_file(compat_absent.join(FRONTEND_IDENTITY_RECORD)).unwrap();
+
+    let strict_absent = dir.join("strict-absent");
+    copy_store(&original, &strict_absent);
+    fs::remove_file(strict_absent.join(FRONTEND_IDENTITY_RECORD)).unwrap();
+
+    // Legacy compat path keeps per-unit warm admission when record is absent.
+    let on_compat = restore(SOURCE, "d_main", &[], &compat_absent, PROJECT).unwrap();
+    assert_eq!(on_compat.counters().get("restore_frontend_record_absent"), 1);
+    assert_eq!(on_compat.counters().get("restore_frontend_rejected:absent"), 0);
+    assert_eq!(on_compat.counters().get("restore_frontend_admitted"), 0);
+    assert_eq!(on_compat.counters().get("restore_manifest_matched"), 1);
+    assert_eq!(on_compat.counters().get("restore_units_admitted"), 3);
+    assert_eq!(value(&on_compat), 3);
+    drop(on_compat);
+
+    // Strict entry refuses absent frontend record before manifest or unit reads.
+    let on_strict = restore_with_policy(
+        SOURCE,
+        "d_main",
+        &[],
+        &strict_absent,
+        PROJECT,
+        WireCodec::LegacyAbc,
+        FrontendRestorePolicy::Strict,
+    )
+    .unwrap();
+    assert_eq!(on_strict.counters().get("restore_frontend_record_absent"), 1);
+    assert_eq!(on_strict.counters().get("restore_frontend_rejected:absent"), 1);
+    assert_eq!(on_strict.counters().get("restore_frontend_admitted"), 0);
+    assert_eq!(on_strict.counters().get("restore_units_admitted"), 0);
+    assert_eq!(on_strict.counters().get("restore_manifest_matched"), 0);
+    assert_eq!(on_strict.counters().get("restore_manifest_absent"), 0);
+    assert_eq!(on_strict.counters().get("restore_manifest_rejected"), 0);
+    assert_eq!(value(&on_strict), 3);
+    assert!(
+        strict_absent.join(FRONTEND_IDENTITY_RECORD).is_file(),
+        "strict cold rebuild must write a fresh frontend-identity.env"
+    );
+    drop(on_strict);
+
+    // Next process reopen on healed store warms cleanly under strict policy.
+    let reopened = restore_strict(SOURCE, "d_main", &[], &strict_absent, PROJECT).unwrap();
+    assert_eq!(reopened.counters().get("restore_frontend_admitted"), 1);
+    assert_eq!(reopened.counters().get("restore_manifest_matched"), 1);
+    assert_eq!(reopened.counters().get("restore_units_admitted"), 3);
+    assert_eq!(reopened.counters().get("restore_frontend_record_absent"), 0);
+    assert_eq!(reopened.counters().get("restore_frontend_rejected:absent"), 0);
+    assert_eq!(value(&reopened), 3);
+    drop(reopened);
+
+    // Original store remains untouched and warm.
+    let orig_check = restore_strict(SOURCE, "d_main", &[], &original, PROJECT).unwrap();
+    assert_eq!(orig_check.counters().get("restore_frontend_admitted"), 1);
+    assert_eq!(orig_check.counters().get("restore_units_admitted"), 3);
+    assert_eq!(value(&orig_check), 3);
+    drop(orig_check);
+
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// PLAN-1437 V-02: strict restore separates manifest-only absence (keeps
+/// per-unit path when frontend record matches), double absence (refuses
+/// missing frontend first), and corrupt / foreign / capability-switched /
+/// codec-switched records (keeps exact named rejection reasons).
+#[test]
+fn strict_restore_distinguishes_manifest_absent_both_absent_and_corrupt_or_switched_records() {
+    use ace_av::session::{
+        restore_strict, restore_strict_with_codec, FRONTEND_IDENTITY_RECORD,
+    };
+    let dir = scratch("strict-v02");
+    let original = dir.join("original");
+    let seed = warmup_persisted(SOURCE, "d_main", &[], &original, PROJECT).unwrap();
+    let id = seed.frontend_identity().unwrap().id().to_string();
+    drop(seed);
+
+    // 1. Manifest-only absent, frontend record intact -> per-unit warm path preserved.
+    let manifest_only = dir.join("manifest-only");
+    copy_store(&original, &manifest_only);
+    {
+        let st = open_store(&manifest_only).unwrap();
+        let removed = st.remove_roots(PROJECT, "session-manifest").unwrap();
+        assert!(removed >= 1);
+    }
+    let m_only = restore_strict(SOURCE, "d_main", &[], &manifest_only, PROJECT).unwrap();
+    assert_eq!(m_only.counters().get("restore_frontend_admitted"), 1);
+    assert_eq!(m_only.counters().get("restore_manifest_absent"), 1);
+    assert_eq!(m_only.counters().get("restore_units_admitted"), 3);
+    assert_eq!(m_only.counters().get("restore_frontend_record_absent"), 0);
+    assert_eq!(m_only.counters().get("restore_frontend_rejected:absent"), 0);
+    assert_eq!(value(&m_only), 3);
+    drop(m_only);
+
+    // 2. Both frontend record and manifest roots absent -> strict refuses absent frontend FIRST.
+    let both_absent = dir.join("both-absent");
+    copy_store(&original, &both_absent);
+    fs::remove_file(both_absent.join(FRONTEND_IDENTITY_RECORD)).unwrap();
+    {
+        let st = open_store(&both_absent).unwrap();
+        let removed = st.remove_roots(PROJECT, "session-manifest").unwrap();
+        assert!(removed >= 1);
+    }
+    let both = restore_strict(SOURCE, "d_main", &[], &both_absent, PROJECT).unwrap();
+    assert_eq!(both.counters().get("restore_frontend_record_absent"), 1);
+    assert_eq!(both.counters().get("restore_frontend_rejected:absent"), 1);
+    assert_eq!(both.counters().get("restore_frontend_admitted"), 0);
+    assert_eq!(both.counters().get("restore_units_admitted"), 0);
+    assert_eq!(both.counters().get("restore_manifest_absent"), 0);
+    assert_eq!(both.counters().get("restore_manifest_matched"), 0);
+    assert_eq!(value(&both), 3);
+    drop(both);
+
+    let both_reopen = restore_strict(SOURCE, "d_main", &[], &both_absent, PROJECT).unwrap();
+    assert_eq!(both_reopen.counters().get("restore_frontend_admitted"), 1);
+    assert_eq!(both_reopen.counters().get("restore_manifest_matched"), 1);
+    assert_eq!(both_reopen.counters().get("restore_units_admitted"), 3);
+    assert_eq!(value(&both_reopen), 3);
+    drop(both_reopen);
+
+    // 3. Corrupt checksum keeps `checksum-mismatch` (never downgraded to absent).
+    let bad_sum = dir.join("bad-checksum");
+    copy_store(&original, &bad_sum);
+    fs::write(
+        bad_sum.join(FRONTEND_IDENTITY_RECORD),
+        format!("{id}\n{}\n", "0".repeat(64)),
+    )
+    .unwrap();
+    let s_bad = restore_strict(SOURCE, "d_main", &[], &bad_sum, PROJECT).unwrap();
+    assert_eq!(
+        s_bad
+            .counters()
+            .get("restore_frontend_rejected:checksum-mismatch"),
+        1
+    );
+    assert_eq!(s_bad.counters().get("restore_frontend_record_absent"), 0);
+    assert_eq!(s_bad.counters().get("restore_frontend_rejected:absent"), 0);
+    assert_eq!(s_bad.counters().get("restore_frontend_admitted"), 0);
+    assert_eq!(s_bad.counters().get("restore_units_admitted"), 0);
+    assert_eq!(value(&s_bad), 3);
+    drop(s_bad);
+
+    // 4. Valid record naming another frontend keeps `frontend-mismatch`.
+    let other_dir = dir.join("other-frontend");
+    copy_store(&original, &other_dir);
+    let other = "b".repeat(64);
+    fs::write(other_dir.join(FRONTEND_IDENTITY_RECORD), record_of(&other)).unwrap();
+    let s_other = restore_strict(SOURCE, "d_main", &[], &other_dir, PROJECT).unwrap();
+    assert_eq!(
+        s_other
+            .counters()
+            .get("restore_frontend_rejected:frontend-mismatch"),
+        1
+    );
+    assert_eq!(s_other.counters().get("restore_frontend_record_absent"), 0);
+    assert_eq!(s_other.counters().get("restore_frontend_rejected:absent"), 0);
+    assert_eq!(s_other.counters().get("restore_frontend_admitted"), 0);
+    assert_eq!(s_other.counters().get("restore_units_admitted"), 0);
+    assert_eq!(value(&s_other), 3);
+    drop(s_other);
+
+    // 5. Capability switch and wire codec switch keep `frontend-mismatch`.
+    let caps = ["ac.runtime.text.v1".to_string()];
+    let cap_dir = dir.join("cap-switch");
+    copy_store(&original, &cap_dir);
+    let s_cap = restore_strict(SOURCE, "d_main", &caps, &cap_dir, PROJECT).unwrap();
+    assert_eq!(
+        s_cap
+            .counters()
+            .get("restore_frontend_rejected:frontend-mismatch"),
+        1
+    );
+    assert_eq!(s_cap.counters().get("restore_frontend_record_absent"), 0);
+    assert_eq!(s_cap.counters().get("restore_frontend_admitted"), 0);
+    assert_eq!(s_cap.counters().get("restore_units_admitted"), 0);
+    assert_eq!(value(&s_cap), 3);
+    drop(s_cap);
+
+    let codec_dir = dir.join("codec-switch");
+    copy_store(&original, &codec_dir);
+    let s_codec = restore_strict_with_codec(
+        SOURCE,
+        "d_main",
+        &[],
+        &codec_dir,
+        PROJECT,
+        WireCodec::CompactAbc,
+    )
+    .unwrap();
+    assert_eq!(
+        s_codec
+            .counters()
+            .get("restore_frontend_rejected:frontend-mismatch"),
+        1
+    );
+    assert_eq!(s_codec.counters().get("restore_frontend_record_absent"), 0);
+    assert_eq!(s_codec.counters().get("restore_frontend_admitted"), 0);
+    assert_eq!(s_codec.counters().get("restore_units_admitted"), 0);
+    assert_eq!(value(&s_codec), 3);
+    drop(s_codec);
+
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// PLAN-1437 V-03: a failing strict cold rebuild on an absent-identity store
+/// returns an error without publishing `frontend-identity.env` and keeps the
+/// original session untouched; restoring valid input still refuses stale
+/// absence, heals cleanly, edits `b` to `4`, and reopens at `4` matching an
+/// independent cold compile. Also verifies conflicting unit bytes under an
+/// existing `A09` key fail closed without stamping `frontend-identity.env`.
+#[test]
+fn strict_restore_cold_failure_preserves_session_and_rejects_residue_then_edits_to_4() {
+    use ace_av::cache::{abc_unit_key_with_codec, put_enveloped, EnvelopeIdentity};
+    use ace_av::session::{restore_strict, FRONTEND_IDENTITY_RECORD};
+
+    let dir = scratch("strict-v03");
+    let original = dir.join("original");
+    let live_orig = warmup_persisted(SOURCE, "d_main", &[], &original, PROJECT).unwrap();
+    let owner = live_orig.current().code()[0]
+        .unit()
+        .module()
+        .owner
+        .module
+        .clone();
+    let b_cv = live_orig.resident_content_version("b").unwrap();
+    assert_eq!(value(&live_orig), 3);
+
+    // 1. Invalid source cold-build failure never publishes a valid identity record.
+    let fail_copy = dir.join("fail-copy");
+    copy_store(&original, &fail_copy);
+    fs::remove_file(fail_copy.join(FRONTEND_IDENTITY_RECORD)).unwrap();
+    let invalid_src =
+        "fn b() int { return true }\nfn a() int { return b() }\nfn main() int { return a() }";
+    let err = restore_strict(invalid_src, "d_main", &[], &fail_copy, PROJECT);
+    assert!(err.is_err(), "invalid source must fail strict cold rebuild");
+    assert!(
+        !fail_copy.join(FRONTEND_IDENTITY_RECORD).exists(),
+        "failed strict cold rebuild must not publish frontend-identity.env"
+    );
+    assert_eq!(value(&live_orig), 3, "original live session stays intact");
+
+    // 2. Subsequent valid strict restore STILL refuses absent identity (no residue hit).
+    let mut healed = restore_strict(SOURCE, "d_main", &[], &fail_copy, PROJECT).unwrap();
+    assert_eq!(healed.counters().get("restore_frontend_record_absent"), 1);
+    assert_eq!(healed.counters().get("restore_frontend_rejected:absent"), 1);
+    assert_eq!(healed.counters().get("restore_frontend_admitted"), 0);
+    assert_eq!(healed.counters().get("restore_units_admitted"), 0);
+    assert_eq!(value(&healed), 3);
+
+    // 3. Edit b from 3 to 4, verify live execution, reopen, and match independent cold build.
+    let at = SOURCE.find('3').unwrap() as u64;
+    let edit = healed.edit(at, at + 1, b"4".to_vec()).unwrap();
+    assert!(edit.ok, "{edit:?}");
+    let edited = SOURCE.replace('3', "4");
+    assert_eq!(healed.src(), edited);
+    assert_eq!(value(&healed), 4);
+    drop(healed);
+
+    let cold = warmup(&edited, "d_main", &[]).unwrap();
+    assert_eq!(value(&cold), 4);
+    let reopened = restore_strict(&edited, "d_main", &[], &fail_copy, PROJECT).unwrap();
+    assert_eq!(reopened.counters().get("restore_frontend_admitted"), 1);
+    assert_eq!(reopened.counters().get("restore_manifest_matched"), 1);
+    assert_eq!(reopened.counters().get("restore_units_admitted"), 3);
+    assert_eq!(value(&reopened), value(&cold));
+    drop((reopened, cold));
+
+    // 4. Conflicting bytes under an existing A09 unit key fail closed on strict rebuild
+    //    without stamping `frontend-identity.env`.
+    let poisoned_copy = dir.join("poisoned-copy");
+    fs::create_dir(&poisoned_copy).unwrap();
+    {
+        let st = open_store(&poisoned_copy).unwrap();
+        let key = abc_unit_key_with_codec(
+            &owner,
+            "d_b",
+            &b_cv,
+            &caps_fingerprint(&[]),
+            WireCodec::LegacyAbc.schema(),
+        );
+        let expect = EnvelopeIdentity::abc_bound(&owner, "d_b", &b_cv);
+        put_enveloped(&st, &key, "A09", &expect, b"conflicting-old-unit", vec![], None).unwrap();
+    }
+    let conflict_err = restore_strict(SOURCE, "d_main", &[], &poisoned_copy, PROJECT)
+        .err()
+        .expect("expected conflicting unit refusal, got Ok");
+    assert!(
+        conflict_err.contains("conflicting cached unit"),
+        "expected conflicting unit refusal, got {conflict_err}"
+    );
+    assert!(
+        !poisoned_copy.join(FRONTEND_IDENTITY_RECORD).exists(),
+        "conflicting unit refusal must not publish frontend-identity.env"
+    );
+
+    // Original store remains isolated and still returns 3.
+    assert_eq!(value(&live_orig), 3);
+    drop(live_orig);
+    let orig_reopen = restore_strict(SOURCE, "d_main", &[], &original, PROJECT).unwrap();
+    assert_eq!(orig_reopen.counters().get("restore_frontend_admitted"), 1);
+    assert_eq!(orig_reopen.counters().get("restore_units_admitted"), 3);
+    assert_eq!(value(&orig_reopen), 3);
+    drop(orig_reopen);
+
+    fs::remove_dir_all(dir).unwrap();
+}
