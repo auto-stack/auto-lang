@@ -5611,9 +5611,9 @@ fn event_row_of(pg List<int>, ast List<List<int>>, links List<List<int>>, diag L
     // The structured `start..end` is the author position of the refusal;
     // blame the AST row with exactly that span.
     if (diag.len() < 2) { return 0 }
+    let at = diag.remove(1)
     var row = 0
     for (row < row_count(ast)) {
-        let at = diag.remove(1)
         if (at == from_int(start_of(ast, row)) + ".." + from_int(end_of(ast, row))) { return row }
         row = row + 1
     }
