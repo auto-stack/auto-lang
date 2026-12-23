@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1439
-status: executing
+status: archived
 feature_name: "M5 · 脱离旧工具重建手写前端对照并退役 generate-grammar.rs"
 author: [Codex, Antigravity]
 created_at: 2026-12-23
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-syntax/grammar-contract.md, docs/sp
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-syntax, auto-lang/auto-ac]
-current_step: 0
+current_step: 6
 total_steps: 6
 ---
 
@@ -106,18 +106,24 @@ cargo t ace-syntax ace-aac-frontend
 
 ## 8. 执行步骤
 
-- [ ] T-01 · work · 在原 `tests/aac-syntax` 包核 Cargo 自动发现的 bin target、八份输入、原工具输出与旧表逐字节一致。V-01，AC-01。
-- [ ] T-02 · work · 接 T-01，新增 `crates/syntax-grammar/examples/aac-grammar-table.rs`（`[[example]]`）及单测，核重建、原子落盘、严格只读校验与失败反例。V-01、V-02，AC-01。
-- [ ] T-03 · work · 接 T-02，完成退役前隔离源码（无旧表无旧工具空 target）重建与 AV 消费证明。V-03，AC-02。
-- [ ] T-04 · work · 接 T-03，在 `aace-dev` 删除 `tests/aac-syntax/src/bin/generate-grammar.rs`，更新表头注释与 `SD-01`/`SD-02` 规范，核 `metadata-after`/`diff`/固定组 `ace-syntax ace-aac-frontend` 及退役后隔离重建。V-04，AC-01、AC-02、AC-04。
-- [ ] T-05 · review · 接 T-04，独立只读复核 `aace-dev..plan-1439-dev` 差异、原子/校验逻辑、隔离日志、退役证据与 `SD-01`/`SD-02`。AC-03。
-- [ ] T-06 · merge · 接 T-05 通过，仅快进合回 `aace-dev`，在 `master` 落报告/复审/路线并归档，按守卫清理 worktree 与 `$P`，同步 Parser-021 M5 交接。AC-04。
+- [x] T-01 · work · 在原 `tests/aac-syntax` 包核 Cargo 自动发现的 bin target、八份输入、原工具输出与旧表逐字节一致。V-01，AC-01。
+- [x] T-02 · work · 接 T-01，新增 `crates/syntax-grammar/examples/aac-grammar-table.rs`（`[[example]]`）及单测，核重建、原子落盘、严格只读校验与失败反例。V-01、V-02，AC-01。
+- [x] T-03 · work · 接 T-02，完成退役前隔离源码（无旧表无旧工具空 target）重建与 AV 消费证明。V-03，AC-02。
+- [x] T-04 · work · 接 T-03，在 `aace-dev` 删除 `tests/aac-syntax/src/bin/generate-grammar.rs`，更新表头注释与 `SD-01`/`SD-02` 规范，核 `metadata-after`/`diff`/固定组 `ace-syntax ace-aac-frontend` 及退役后隔离重建。V-04，AC-01、AC-02、AC-04。
+- [x] T-05 · review · 接 T-04，独立只读复核 `aace-dev..plan-1439-dev` 差异、原子/校验逻辑、隔离日志、退役证据与 `SD-01`/`SD-02`。AC-03。
+- [x] T-06 · merge · 接 T-05 通过，仅快进合回 `aace-dev`，在 `master` 落报告/复审/路线并归档，按守卫清理 worktree 与 `$P`，同步 Parser-021 M5 交接。AC-04。
 
 ## 9. 复审记录
 
 2026-12-23 · stage: new · PLAN-1439 r1 · outcome: pass · next: work（确认后从 T-01 开始）。以 §4 提交和本案 r1 作为提案基线。尚未实施或运行验收。
 
 2026-12-23 · stage: new · PLAN-1439 r2 · outcome: pass · next: work / T-01（`executing` 0/6）。按用户授权合并 `generate-grammar.rs` 退役 Phase（`T-04`，仅 `aace-dev` 研发线，不动 `master` 候选）；新增 `V-04`、调整 `SD-01`/`SD-02` 为退役后命令切换；`M5-W`/`M5-A` 跨端回执保持为未验外部项。
+
+2026-12-23 · stage: work · PLAN-1439 r2 · outcome: done (`T-01`..`T-04`) · commits: `2f34b29a7`、`ef7e6bf27`（base `aace-dev@7018b42c7`）。`T-01` 基线 `old.at == syntax_grammar_data.at`（SHA-256 `f691d23c…`）；`T-02` 新增 `aac-grammar-table.rs`（`v01`/`v02` 2/2 PASS `2.23s`，首败 #6 因 `auto-file-mode` 拒绝 `auto-source-mut`，改为递增 `revision: 99`）；`T-03` 退役前隔离重建（无旧工具/旧表/链接、空 target、`cmp` 0、`scalar_cst` `2.67s`、`missing_close_reports_span_then_recovers` `4.38s`）；`T-04` `git rm generate-grammar.rs`，`diff -u` 仅首行注释变更（新 SHA-256 `50aba80e…`），`metadata-after.json` 已无 `generate-grammar`，`SD-01`/`SD-02` 已切换，单测 2/2 PASS（`2.25s`），固定组 `ace-syntax` 180/180 + `ace-aac-frontend` 87/87 PASS（`gate_passed: true`，制备 `84.516s`、驱动 `95.075s`），退役后隔离重建 PASS（`scalar_cst` `2.73s`、`missing_close` `4.41s`）。
+
+2026-12-23 · stage: review · PLAN-1439 r2 · outcome: **pass** · reviewer: independent read-only subagent（`bd68160c-9cf0-4ed5-87ad-add2b544702d`）· [复审](../../reviews/plan-1439.md)。确认零新依赖、零改动 `Cargo.lock`/共用文件、原子写入/严格 `--check`/8 配置顺序/Overlay 精确、首行单行 diff、固定组 267/267 PASS、触面零编译警告；保留 `M5-W`/`M5-A` 未验外部项。
+
+2026-12-23 · stage: merge · PLAN-1439 r2 · outcome: **archived** · `aace-dev` 快进至 `ef7e6bf27` · [报告](../../reports/plan-1439.md)。摘要已折叠，专树 `~/.codex/worktrees/lang-1439/auto-lang`、分支 `plan-1439-dev` 与材料目录 `~/autostack/plan-artifacts/plan-1439` 已清理；`Parser-021` `m5-m6-handoff.md` 已同步。
 
 ## 10. 待澄清事项
 
