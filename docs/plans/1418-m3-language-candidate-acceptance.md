@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1418
-status: executing
+status: execution_done
 feature_name: M3 J01 · Windows 与 Aunix x64 语言候选签收
 author: [Codex]
 created_at: 2026-12-20
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case, auto-av, auto-ac, auto-a2r, auto-abi, stdlib]
-current_step: 4
+current_step: 6
 total_steps: 8
 ---
 
@@ -121,8 +121,8 @@ if ($LASTEXITCODE) { throw '三端复验失败' }
 - [x] T-02 work · 接 T-01 和 D06 采用清单，用 `auto-case` 冻结两端键与依赖，交 J02、J03 确认共同版本。V-01，AC-01。（2026-12-22：两份清单、变异负控与冻结源映射完成，见 §9；J02、J03 未开工，共同版本待其确认）
 - [x] T-03 work · 接 T-02，核 `scripts/test-groups.toml` 和 Windows 三组实跑及平台反控。V-02，AC-02。同步核本案集中验收交接项。（2026-12-23：同版 `e8fbe95a9e` 重跑三组与平台反控完成；AC 636/636、A2R 670/670 整组 PASS；AV 最佳整组 752 PASS+1 ERROR，同 `source_state` 下逐键 PASS 并集 753/753（2 键由隔离 PASS 补足，单次整组 `gate_passed=true` 未取得，如实留档），1078 14→15 与 AMD64 PE/ARM64 ELF 反控有效；1413-W 同版复用核对完成，见 §9）
 - [x] T-04 work · 接 T-02，核标准库、P0/P1 和 A08 既有反例与真实消费者。V-03，AC-02。（2026-12-23：全部 13 个组次/并集一次通过、0 首红，同一 `source_state=89c59038…`；`ace-av` 2625 PASS、`plan1369_` 4/4、标准库 2+23 PASS、`ace-abi` 459 PASS、A08/职责组并集全 PASS；SQLite/TLS DLL 预制件已核，具名 P0/P1 用例均实证 PASS，D-1361-01 `rt.rs` 与 931 金样相对 1375 未变，见 §9）
-- [ ] T-05 work · 接 T-02，按 `scripts/ace_linux_suite.py` 核制备、目标实跑与清理。V-04，AC-03。
-- [ ] T-06 work · 接 T-03～05，复算差异，形成 §9 交接和 `docs/reports/plan-1418.md` 草稿。V-05，AC-04。
+- [x] T-05 work · 接 T-02，按 `scripts/ace_linux_suite.py` 核制备、目标实跑与清理。V-04，AC-03。（2026-12-23：Windows 干净专树 `e8fbe95a9e` 制备 base/pilot/stdlib/12 语言批，Aunix `rig5byqh…` 原生 x86-64 实跑；公共阶段、stdlib 17/17 PASS；12 语言批最终轮 2174 行 = 2059 PASS / 0 FAIL / 115 SKIP，`lang-12` round 1 一例冷 torch 墙钟首败保留并经 round 2 通过、官方 `compare` 重放核验；26 份离线 `compare` 全过；错修订/错摘要/运行库篡改 exit 2 与 oracle 15 exit 1 反控全中，远端逐批回收清空，见 §9）
+- [x] T-06 work · 接 T-03～05，复算差异，形成 §9 交接和 `docs/reports/plan-1418.md` 草稿。V-05，AC-04。（2026-12-23：V-05 拒签门三项实测 rc 0/1/1 符合预期，A09/B10/D06 与批量台账差额、J03 与 M4～M7 交接清单已形成；报告提交于专树 `efd7f85765`，见 §9）
 - [ ] T-07 review · 接 T-06，独立核实 V-01～05、遗漏、规避、告警、格式与三项规范字段，记录到 §9 和拟新增的 `docs/reviews/plan-1418.md`。AC-05。
 - [ ] T-08 merge · 接 T-07 通过，复核冻结提交与必要组并集，核采用落点和 J03 接收，更新路线并归档。按守卫、材料登记与路径对账要求清理。V-05，AC-06。
 
@@ -235,7 +235,44 @@ next: T-04（V-03 标准库、P0/P1 与受影响职责组）。
 
 next: T-05（V-04 Aunix 制备、目标实跑、负控与回收）。
 
+### 2026-12-23 · stage: work · PLAN-1418 r2 · T-05 · V-04 Aunix 原生实跑、负控、离线核对与回收
+
+- **制备源与工具**：专树 `plan-1418-dev` 干净冻结提交 `e8fbe95a9e78b7f9b661f975b921f305cfa050dc`（每包制备前 `git status --porcelain` 均为空，未用 `--allow-dirty`），`Cargo.lock` git blob `96c76e81644cb2f5…`。`inputs.json` 由该树 `migration.json` 经 `scripts/ace_linux_inputs.py` 生成（`file_sha256=264365b292d33ea0b05fe1c6add660fcc6d00f450501ba53f2efd1e91b47417c`，`input_sha256=add355ab74da173b454f2f30c7de6237086aa55ae2502e096bad8e0b181e5d4c`）：12 批 2,174 声明行、115 具名跳过；`stdlib.json` 文件 SHA `e66358ac70f935c669dcf12abb9b85f4df9662b24054dad55628cd49b28d6d85`（与 `linux-validation.md` 冻结摘要一致，5 Case / 17 格）。Windows 宿主 `prepare_ace_linux.py --zig D:/soft/zig/zig.exe`（0.15.1）`--elf-linker` 为 Aunix 核过的 GNU ld 2.46（SHA `aec89023ac8e374bdbc4127c6d531c72c0d2988d186aa40acd2eb95287c6fb60`）。未传 `--spark-toolchain`（Windows 制备方）。
+- **目标身份**：开发来宾 `AutoOS-COSMIC`（重启后 DHCP 恢复为 `192.168.29.131`，`visus` 默认密钥登录），`uname -sm` = `Linux x86_64`，代际 `GENERATION=/nix/store/rig5byqhf47sgywip89qxqxb13adjyc5-nixos-system-nixos-26.05.19800101.dirty`，`glibc 2.42`，`umask 0022`。解释器全程用绝对路径 `/nix/store/sz12db08vzcrgll5va9gh6v9kgzgp97w-python3-3.14.7-env/bin/python3`（非交互 PATH 无 `python3`；Python 3.14.7、numpy 2.4.4、torch 2.11.0、SOABI `cpython-314-x86_64-linux-gnu` 已实测 import；`ace_linux_suite.py` 自行设置 `LD_PRELOAD`/`PYTHONHOME`）。
+- **消费前与执行纪律**：每包 tar 流上传至远端 `/home/visus/plan-artifacts/plan-1418/auto-lang/bundles/<batch>`（保执行位），先用独立远端 Python 脚本核 `manifest.json` SHA、`ace_linux_suite.py` SHA 及 `manifest['files']` 全部文件 SHA 后才运行包内脚本；`--out` 按套件强制取包父目录下同级全新路径（中途发现放独立 `runs/` 目录会被套件 `PREPARATION_REQUIRED: output must be a fresh path in the bundle parent scope` 正确拒绝，属未产生目标收据的准备前失败，已记录并纠正，不计产品测试失败）。每阶段拉回结果并核远端/本地 `result.json` SHA 一致后清理远端输出目录。所有有效语言/stdlib 轮次 `work_leftovers` 均为 `[]`。
+- **公共阶段与标准库**：base `/2`（manifest `bd1d8accc22619e0469b348a14022da26e57390079be4004dea9c0db5e489c1b`，prep 303.795 s，17 条命令 exit 全 0）hello/repl/discover/tests 全 PASS；pilot `/3`（manifest `5bc129d7fcef68ce6671993377105fbfb95c83dbebbdb1cd3a6490c0c75b8724`，prep 149.582 s）公共四阶段与 `language` 全 PASS，1078 三端 14、1085 三端 42（6 行 PASS），通过后才扩批；`lang-01` 公共四阶段亦全 PASS。stdlib `/4`（manifest `3f58beb421d56d33dbed0417514143a387977d3289b1f71bd7299407428c8f57`，prep 586.627 s）`--stage stdlib` exit 0，**17/17 PASS / 0 FAIL**，leftovers `[]`（含文件替换失败保旧与恢复、回环 HTTP 对端观察）。
+- **12 语言批 Aunix 实跑**（每批独立 `--out` 本地目录、按 `inputs.json` 各批 `selector`+完整 `args`；泛型三批各 40 Case 按 `--language-cases` 拆分）：
+
+| 批次 | manifest SHA-256（前缀 12） | prep s | 最终轮 total / PASS / FAIL / SKIP | exit | `compare` |
+|---|---|---|---|---|---|
+| `lang-01` | `38e1ff435224` | 219.479 | 228 / 227 / 0 / 1 | 0 | PASS |
+| `lang-02` | `e55d4072424b` | 245.365 | 207 / 207 / 0 / 0 | 0 | PASS |
+| `lang-03` | `cc95c54abac4` | 234.598 | 189 / 189 / 0 / 0 | 0 | PASS |
+| `lang-04` | `829dfa372232` | 273.617 | 204 / 204 / 0 / 0 | 0 | PASS |
+| `lang-05` | `281cdd4e550b` | 203.656 | 171 / 167 / 0 / 4 | 0 | PASS |
+| `lang-06` | `cae17a8886e2` | 349.966 | 251 / 237 / 0 / 14 | 0 | PASS |
+| `lang-07` | `97a0d2966c8a` | 265.234 | 178 / 176 / 0 / 2 | 0 | PASS |
+| `lang-08` | `65acd658bdce` | 250.203 | 120 / 119 / 0 / 1 | 0 | PASS |
+| `lang-09` | `561719f43674` | 97.985 | 195 / 172 / 0 / 23 | 0 | PASS |
+| `lang-10` | `acc4910b5b57` | 123.673 | 120 / 120 / 0 / 0 | 0 | PASS |
+| `lang-11` | `6506a3d71db2` | 142.111 | 120 / 119 / 0 / 1 | 0 | PASS |
+| `lang-12` | `529067883f52` | 207.852 | **最终轮（round 2）** 191 / 122 / 0 / 69（round 1 为 191 / 121 / 1 / 69） | round 1=1 → round 2=0 | 两轮链 PASS |
+
+  - **`lang-12` 首败与重放（保留）**：round 1（rc=1，`passed=false`）191 行 = 121 PASS / **1 FAIL** / 69 SKIP，唯一失败 `py.float-args.1129.torch-lr-computed` / `av`：`outcome mismatch: expected success, actual 'resource'`（`av.resource.execution-wall: console preparation exceeded wall budget`），`result.json` SHA `76493bf129e2c2950f3c07b0375c1655808e64eb3c04f310c6b7b0057593aa7b`；round 2 同输入同包重跑 rc=0、122 PASS / 0 FAIL / 69 SKIP（`result.json` SHA `4d5ae970873e4ee4998b6523a1264e5b92df95fd322f5eba2161dff89238f6e8`，带 `previous_result_sha256` 与 `reason`），官方 `compare` `verify_replay` 核过重放链通过。其余 11 批全一轮通过。
+  - **总量守恒**：12 批最终轮共 2,174 行 / **2,174 唯一键**，与 `inputs.json` 键集合完全相等（missing=0、extra=0、无重复；顶层列表拼接顺序不同不影响逐键集合与逐批 `compare` 的 `result keys` 核对）。按后端：AV **753 PASS**（115 AC SKIP 之外 AV 0 SKIP），直接 AC **636 PASS + 115 SKIP**，A2R **670 PASS**；合计 **2059 PASS / 0 FAIL / 115 SKIP**。SKIP 键集与声明 SKIP 完全一致，skip 载荷与原声明不一致数 0。逐批行数与 1377 r5 T-15 完全一致（1377 的原失败在本版同输入或 Python 3.14 环境下未再出现业务 FAIL）。
+- **离线核对**：`compare_ace_linux_results.py --language <inputs.json> --stdlib <stdlib.json> --single W/<batch>/<stage>`（附独立重算的 `index/language/stdlib` 文件 SHA）共 **26 份**（base 4 + pilot 5 + stdlib 1 + lang-01 5 + 其余 11 批 language 各 1），**26/26 rc=0 且 `passed=true`**，`replays` 记录了 `lang-12` 那条合法重放。因本案只有 Windows 单一制备方（W），未跑 Spark S 制方对照，故未用要求 W+S 的 `full` 模式，也不宣称 W/S 双制方交叉等价签收（J03 知悉此边界）。
+- **四项目标负控（全部有效）**：① 真实字节拷贝（`st_nlink=1`，因套件第 385 行明确拒绝硬链接 `nlink!=1`）篡改 `mn-linux-av-runner` → **exit 2**（`PREPARATION_REQUIRED: missing or changed mn-linux-av-runner`，未创建 `--out`），原 `base` manifest 哈希不变；② 错 `--revision`（40×0）→ **exit 2**（`revision/ABI/profile mismatch`，未创建 `--out`）；③ 错 `--manifest-sha256`（64×0）→ **exit 2**（`missing or changed Linux bundle manifest`，未创建 `--out`）；④ 真实字节拷贝内仅将 `language-plan.json` 中 1078 `ac-direct` 的 `expect.exit` 14→15 并重写该 plan 摘要与 manifest 后跑 `--stage language --case av.parity.1078.baseline-value` → **exit 1**、真实判定 **2 PASS / 1 FAIL**（`exit mismatch: expected 15, actual 14`），`result.json` 远端/本地 SHA 一致，原 `pilot` manifest 哈希不变。
+- **回收与残留**：远端每批结果拉回核哈希后即删远端结果目录、每批核对通过后删远端 bundle，负控副本亦全部删除；终态检查远端 `bundles/` 与 `runs/` 均为空目录（无任何文件或子目录残留，无 `work` 目录），Aunix 根盘可用回到 8.0 GB。远端根 `/home/visus/plan-artifacts/plan-1418/auto-lang` 保留两个空目录待 merge 收尾整体删除。本地 D 盘曾因其它会话构建一度降至 5.4 GB 可用，本案仅删除本专树 `target/debug/incremental`（23.71 GB 纯增量缓存，不影响任何已生成二进制/结果）及已核验批次的本地冗余 ELF 包目录（manifest/plan/结果已在 `t05/index/W/` 硬链接保全），可用回升至约 25 GB。B10/语言工具/成本/债务复算与拒签门见 T-06。
+
+### 2026-12-23 · stage: work · PLAN-1418 r2 · T-06 与 work 交付交接（execution_done）
+
+- **V-05 复算与拒签门**　A09（1375/1376）与 B10（1378）对照、D06 `6766cd8286` → `e8fbe95a9e` 差额（14 个非测试代码文件，语料/锁/脚本零 diff）已在 `docs/reports/plan-1418.md` §2、§6 列明；B10 桌面 GUI AC 保持未测限制与 1378 阻断原因（`ace.desktop: ac guest requires Windows`、`.acmod.dll` PE/`LoadLibraryExW`），控制台成本附本版 `hello` `wall_seconds` 及环境/后端/依赖口径，不与 1378 历史热样混作同口径。**V-05 拒签门实测**（`v05_gate.py`，独立应有键清单 4,135 条：Windows 三端 RUN 2,059 + Aunix 语言 RUN 2,059 + stdlib 17；运行库摘要 3 项取自 `prepared.json` 回执/`elf-linker` 冻结摘要并与实文件重算一致）：完整包 rc=0 `valid=true`；仅从实测 `observed` 删除 1 条必验收据（应有清单不变）→ rc=1 `MISSING_REQUIRED_EVIDENCE`；仅替换 1 项运行库实测摘要 → rc=1 `RUNTIME_DIGEST_MISMATCH`（结果在 `t05/v05-gate-results.json`）。
+- **批量收据移交 J03**　`.last-batch-regression.json` 上次覆盖 `3d0aafb620`（PLAN-1400，`cargo t all` 35 invocation / 36 组，executed 1,674 PASS、excluded 14、`gate_passed=true`）；到实测提交 `e8fbe95a9e` 有 **58** 个提交、到写稿时 master `f9c9c0b339` 有 **61** 个提交。本案编号 1418 非 10 倍数、不自行触发/改台账，按 V-05 移交 J03 在其 V-04 核对并执行单实例批量（见报告 §6.3/§7.1）。
+- **交付物与身份**　work 实施树/分支：`D:/autostack/.wt/lang-1418/auto-lang` / `plan-1418-dev`；被测代码基面 `e8fbe95a9e78b7f9b661f975b921f305cfa050dc`，`source_state=89c59038b9646d2b5d79a7a0ac1f4767ebe65fd58bece0bfcbb8287e5a182cd0`；依赖 auto-down 兄弟 `48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9`；`work` 报告提交 **`efd7f857650f0276f248dafe572b8552cd0126e7`**（仅新增 `docs/reports/plan-1418.md`，零代码改动；报告 blob 在库内为 LF）。依赖冻结映射与 J03 待确认版本问题已在报告 §2/§7.1 写清。
+- **任务与验收映射**　T-01～T-06 已完成并勾选（`current_step=6`）：T-01/T-02 → V-01/AC-01；T-03 → V-02/AC-02（三端逐键同版 PASS 并集 753/636/670 + 平台/oracle 反控 + 1413-W 同版复用核对）；T-04 → V-03/AC-02（标准库/P0P1/职责组全绿与债务复核）；T-05 → V-04/AC-03（Aunix 真实原生终态与错误包拒绝、跨批无漏无重）；T-06 → V-05/AC-04 工作侧证据（两端差异可重建、J03 与 M4～M7 交接包已成文）。AC-05 归 T-07 review，AC-06 归 T-08 merge。
+- **交复审明确保留的判断点与未闭门（不掩盖）**：① Windows AV **单次整组 `gate_passed=true` 未取得**（主轮 751P+2E、AV 单组轮 1 752P+1E、轮 2 747P+6E），依据同一 `source_state` 下 AV 753/753 逐键 PASS 并集（2 键隔离 PASS 补足）与 1376 T-03 先例提请复审裁定 AC-02；② Aunix 12 批最终轮 2059/0/115，但 `lang-12` round 1 有 1 条冷 torch 首败（已保留并由官方 `compare` 重放链核验），两平台 AV 墙钟同属 OPEN 债 `D-1129-04`；③ D06 冻结 `6766cd8286` 与实测 `e8fbe95a9e` 有 14 个代码文件差额，D06 是否重冻及 J02/J03 对共同版本的确认**外部待回执**（J03 1419 仍 `drafting`、J02 OS-109 进行中）；④ 无规范增量，三项字段保持空；未跑 Linux/WSL（Windows 侧按裁定排除）、A2PY、Gen1、ARM64、正式压力套件与 `cargo t all`。next: T-07 独立复审（AC-05）。
+
 ## 10. 待澄清事项
 
-- 发行仓和 auto-os 提供 D06 的采用提交、依赖锁、工具链、运行库、包摘要与目标系统代际后，才能冻结 T-02。候选有变化时由相应生产者补交变更范围。
+- D06 正式采用源是否随 J02（OS-109）重冻（如 r04）纳入 `e8fbe95a9e` 及以上提交，以及 J02/J03 对共同版本的正式确认回执：T-02 起按 `plan-108-freeze.json`（`d06-r03`）与代码等价映射冻结分母（2,174 语言声明格 / 3,104 总检查），实测在 `e8fbe95a9e` 完成，与 D06 冻结源有 14 个非语料/非锁代码文件差额，已交 J03/D06 责任方裁定（见 §9 与报告 §7.1）。
 - 历史未声明、金样漂移或未解失败若涉及本期承诺，由语言及对应后端负责人明确修复或提交范围裁定。未获依据前保留缺口。
