@@ -5613,7 +5613,8 @@ fn event_row_of(pg List<int>, ast List<List<int>>, links List<List<int>>, diag L
     if (diag.len() < 2) { return 0 }
     var row = 0
     for (row < row_count(ast)) {
-        if (diag.get(1) == from_int(start_of(ast, row)) + ".." + from_int(end_of(ast, row))) { return row }
+        let at = diag.remove(1)
+        if (at == from_int(start_of(ast, row)) + ".." + from_int(end_of(ast, row))) { return row }
         row = row + 1
     }
     return 0

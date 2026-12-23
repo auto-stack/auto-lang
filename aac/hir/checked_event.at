@@ -230,5 +230,9 @@ pub fn checked_event_dispatch(pg List<int>, ast List<List<int>>, links List<List
 // diagnostic record handed to the source diagnostic entry (PLAN-1431).
 pub fn checked_event_diag_record(diag List<Str>) Str {
     if (diag.len() < 4) { return "" }
-    return "EVENT-DIAG " + diag.get(0) + " " + diag.get(1) + " " + diag.get(3) + " " + diag.get(2)
+    let code = diag.remove(0)
+    let span = diag.remove(0)
+    let tail = diag.remove(0)
+    let stage = diag.remove(0)
+    return "EVENT-DIAG " + code + " " + span + " " + stage + " " + tail
 }
