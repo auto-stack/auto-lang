@@ -1092,7 +1092,7 @@ fn v03_delimiter_mismatch_lists_every_raw_record() {
 /// source). Run explicitly and keep the output as evidence:
 /// `cargo nextest run -p ace-aac-syntax-conformance --features portable-frontend
 ///  --test portable_frontend --config-file .config/nextest-full.toml
-///  -E 'test(v03_handwritten_delimiter_records_native)' --run-ignored ignored --no-capture`
+///  -E 'test(v03_handwritten_delimiter_records_native)' --run-ignored only --no-capture`
 /// 1424's sample on the handwritten stack yields SEVERAL raw diagnostics and
 /// every one keeps its original position: two recovery records, THEN the
 /// format-string record (kind 10) at the closing quote — the primary position
