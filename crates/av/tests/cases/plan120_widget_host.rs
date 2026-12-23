@@ -52,6 +52,8 @@ struct EditorState {
 #[derive(Clone, Default)]
 struct FakeWidgetHost {
     state: Arc<Mutex<EditorState>>,
+    calls: Arc<Mutex<Vec<String>>>,
+    m5_unsupported: bool,
 }
 
 impl FakeWidgetHost {
@@ -124,6 +126,44 @@ impl WidgetHostProvider for FakeWidgetHost {
     }
     fn editor_fold_hidden_count(&mut self, _key: &str) -> Result<i32, HostError> {
         Ok(self.state.lock().unwrap().folds)
+    }
+    fn editor_document_open(&mut self, key: &str, meta: &str) -> Result<bool, HostError> {
+        if self.m5_unsupported {
+            return Err(HostError::Io("auto.widget.editor.document-open.v1: unsupported by this host provider".into()));
+        }
+        self.calls.lock().unwrap().push(format!("open:{key}:{meta}"));
+        Ok(key == "doc")
+    }
+    fn editor_document_close(&mut self, key: &str) -> Result<bool, HostError> {
+        if self.m5_unsupported {
+            return Err(HostError::Io("auto.widget.editor.document-close.v1: unsupported by this host provider".into()));
+        }
+        self.calls.lock().unwrap().push(format!("close:{key}"));
+        Ok(key == "doc")
+    }
+    fn editor_document_load(&mut self, key: &str, req: &str) -> Result<String, HostError> {
+        self.calls.lock().unwrap().push(format!("load:{key}:{req}"));
+        Ok(r#"{"status":"ok","bytes":3}"#.into())
+    }
+    fn editor_document_save(&mut self, key: &str, req: &str) -> Result<String, HostError> {
+        self.calls.lock().unwrap().push(format!("save:{key}:{req}"));
+        Ok(r#"{"status":"ok"}"#.into())
+    }
+    fn editor_document_state(&mut self, key: &str) -> Result<String, HostError> {
+        self.calls.lock().unwrap().push(format!("state:{key}"));
+        Ok(r#"{"state":"ready"}"#.into())
+    }
+    fn editor_disk_stamp(&mut self, path: &str) -> Result<String, HostError> {
+        self.calls.lock().unwrap().push(format!("stamp:{path}"));
+        Ok(r#"{"exists":false}"#.into())
+    }
+    fn editor_apply_edits(&mut self, key: &str, req: &str) -> Result<String, HostError> {
+        self.calls.lock().unwrap().push(format!("apply:{key}:{req}"));
+        Ok(r#"{"status":"ok"}"#.into())
+    }
+    fn editor_draft(&mut self, key: &str, req: &str) -> Result<String, HostError> {
+        self.calls.lock().unwrap().push(format!("draft:{key}:{req}"));
+        Ok(r#"{"status":"ok"}"#.into())
     }
     fn console_log(&mut self, _line: &str) -> Result<(), HostError> {
         Ok(())
@@ -279,4 +319,75 @@ fn p120_unknown_editor_key_is_a_named_host_failure() {
             "{message} must name the missing editor, got: {error}"
         );
     }
+}
+const M5_SRC: &str = r#"widget Docs {
+    model {
+        out str = ""
+        opened int = 0
+        closed int = 0
+    }
+    msg { Run }
+    view { text "Docs" {} }
+    on {
+        .Run -> {
+            var ok bool = code_editor_document_open("doc", "meta")
+            if ok { .opened = 1 }
+            .out = code_editor_document_load("doc", "loadreq")
+            .out = code_editor_document_save("doc", "savereq")
+            .out = code_editor_document_state("doc")
+            .out = code_editor_disk_stamp("doc.at")
+            .out = code_editor_apply_edits("doc", "editreq")
+            .out = code_editor_draft("doc", "draftreq")
+            var closed bool = code_editor_document_close("doc")
+            if closed { .closed = 1 }
+        }
+    }
+}
+"#;
+
+#[test]
+fn p034_checked_document_ops_dispatch_to_the_provider() {
+    let program = ComponentEventSessionProgram::compile(
+        M5_SRC,
+        "plan034.widget.host.docs",
+        LegacyWidgetAlias::Accept,
+    )
+    .expect("M5 fixture compiles");
+    let mut session = program.open_session(&[]).expect("open_session");
+    let host = FakeWidgetHost::default();
+    session.set_widget_host_provider(Arc::new(Mutex::new(host.clone())));
+    session.dispatch("Run", &[]).expect("Run dispatches");
+    assert_eq!(state(&session, "opened"), "1");
+    assert_eq!(state(&session, "closed"), "1");
+    assert_eq!(state(&session, "out"), r#"{"status":"ok"}"#);
+    let calls = host.calls.lock().unwrap().clone();
+    for expected in [
+        "open:doc:meta",
+        "load:doc:loadreq",
+        "save:doc:savereq",
+        "state:doc",
+        "stamp:doc.at",
+        "apply:doc:editreq",
+        "draft:doc:draftreq",
+        "close:doc",
+    ] {
+        assert!(calls.iter().any(|c| c == expected),
+            "missing provider call {expected}: {calls:?}");
+    }
+}
+
+#[test]
+fn p034_checked_document_unsupported_provider_is_named_failure() {
+    let program = ComponentEventSessionProgram::compile(
+        M5_SRC,
+        "plan034.widget.host.unimpl",
+        LegacyWidgetAlias::Accept,
+    )
+    .expect("M5 fixture compiles");
+    let mut session = program.open_session(&[]).expect("open_session");
+    let mut host = FakeWidgetHost::default();
+    host.m5_unsupported = true;
+    session.set_widget_host_provider(Arc::new(Mutex::new(host)));
+    let error = session.dispatch("Run", &[]).expect_err("unimplemented checked op must fail");
+    assert!(error.contains("unsupported by this host provider"), "got: {error}");
 }
