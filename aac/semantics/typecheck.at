@@ -893,7 +893,7 @@ fn literal_type(src List<List<int>>, ast List<List<int>>, row int, node_kind Str
 
 fn skip_trivia_child(pg List<int>, ast List<List<int>>, links List<List<int>>, row int) int {
     var child = first_child(links, row)
-    while (child >= 0 && (kind(pg, ast, child) == "ws" || kind(pg, ast, child) == "comment")) {
+    for (child >= 0 && (kind(pg, ast, child) == "ws" || kind(pg, ast, child) == "comment")) {
         child = next_sibling(links, child)
     }
     return child
@@ -1127,7 +1127,7 @@ fn wrapped_value(pg List<int>, ast List<List<int>>, links List<List<int>>, facts
     let start_kind = kind(pg, ast, first)
     if (start_kind == "lparen") {
         var inner = next_sibling(links, first)
-        while (inner >= 0 && (kind(pg, ast, inner) == "ws" || kind(pg, ast, inner) == "comment")) {
+        for (inner >= 0 && (kind(pg, ast, inner) == "ws" || kind(pg, ast, inner) == "comment")) {
             inner = next_sibling(links, inner)
         }
         if (inner >= 0) { return paged_get(facts, inner) }
