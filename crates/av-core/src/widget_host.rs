@@ -123,6 +123,15 @@ const SPECS: &[WidgetHostSpec] = &[
     WidgetHostSpec { symbol: "auto.widget.scroll.state.v1", category: CATEGORY_HOST, params: P_TEXT, result: ResultKind::Str },
     WidgetHostSpec { symbol: "auto.widget.frame.begin-ms.v1", category: CATEGORY_HOST, params: P_EMPTY, result: ResultKind::I64 },
     WidgetHostSpec { symbol: "auto.widget.frame.present-ms.v1", category: CATEGORY_HOST, params: P_EMPTY, result: ResultKind::I64 },
+    // PLAN-034 (M5) checked document operations
+    WidgetHostSpec { symbol: "auto.widget.editor.document-open.v1", category: CATEGORY_EDITOR, params: P_2TEXT, result: ResultKind::Bool },
+    WidgetHostSpec { symbol: "auto.widget.editor.document-close.v1", category: CATEGORY_EDITOR, params: P_TEXT, result: ResultKind::Bool },
+    WidgetHostSpec { symbol: "auto.widget.editor.document-load.v1", category: CATEGORY_EDITOR, params: P_2TEXT, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.editor.document-save.v1", category: CATEGORY_EDITOR, params: P_2TEXT, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.editor.document-state.v1", category: CATEGORY_EDITOR, params: P_TEXT, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.editor.disk-stamp.v1", category: CATEGORY_EDITOR, params: P_TEXT, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.editor.apply-edits.v1", category: CATEGORY_EDITOR, params: P_2TEXT, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.editor.draft.v1", category: CATEGORY_EDITOR, params: P_2TEXT, result: ResultKind::Str },
 ];
 
 fn lookup_spec(symbol: &str) -> Option<&'static WidgetHostSpec> {
@@ -225,6 +234,30 @@ pub trait WidgetHostProvider: Send {
     }
     fn editor_save(&mut self, _key: &str, _path: &str) -> Result<bool, HostError> {
         Err(HostError::Io("auto.widget.editor.save.v1: unsupported by this host provider".into()))
+    }
+    fn editor_document_open(&mut self, _key: &str, _meta_json: &str) -> Result<bool, HostError> {
+        Err(HostError::Io("auto.widget.editor.document-open.v1: unsupported by this host provider".into()))
+    }
+    fn editor_document_close(&mut self, _key: &str) -> Result<bool, HostError> {
+        Err(HostError::Io("auto.widget.editor.document-close.v1: unsupported by this host provider".into()))
+    }
+    fn editor_document_load(&mut self, _key: &str, _request_json: &str) -> Result<String, HostError> {
+        Err(HostError::Io("auto.widget.editor.document-load.v1: unsupported by this host provider".into()))
+    }
+    fn editor_document_save(&mut self, _key: &str, _request_json: &str) -> Result<String, HostError> {
+        Err(HostError::Io("auto.widget.editor.document-save.v1: unsupported by this host provider".into()))
+    }
+    fn editor_document_state(&mut self, _key: &str) -> Result<String, HostError> {
+        Err(HostError::Io("auto.widget.editor.document-state.v1: unsupported by this host provider".into()))
+    }
+    fn editor_disk_stamp(&mut self, _path: &str) -> Result<String, HostError> {
+        Err(HostError::Io("auto.widget.editor.disk-stamp.v1: unsupported by this host provider".into()))
+    }
+    fn editor_apply_edits(&mut self, _key: &str, _request_json: &str) -> Result<String, HostError> {
+        Err(HostError::Io("auto.widget.editor.apply-edits.v1: unsupported by this host provider".into()))
+    }
+    fn editor_draft(&mut self, _key: &str, _request_json: &str) -> Result<String, HostError> {
+        Err(HostError::Io("auto.widget.editor.draft.v1: unsupported by this host provider".into()))
     }
     fn editor_set_cursor(&mut self, _key: &str, _line: i32, _col: i32) -> Result<bool, HostError> {
         Err(HostError::Io("auto.widget.editor.set-cursor.v1: unsupported by this host provider".into()))
@@ -508,6 +541,48 @@ pub fn dispatch(
             let key = text_str(k, symbol)?;
             let path = text_str(p, symbol)?;
             guard.editor_save(&key, &path).map(Value::Bool)
+        }
+        "auto.widget.editor.document-open.v1" => {
+            let [k, m] = args else { return Err(HostError::Io("expected (key, meta_json)".into())); };
+            let key = text_str(k, symbol)?;
+            let meta = text_str(m, symbol)?;
+            guard.editor_document_open(&key, &meta).map(Value::Bool)
+        }
+        "auto.widget.editor.document-close.v1" => {
+            let key = text_str(args.first().ok_or_else(|| HostError::Io("missing key".into()))?, symbol)?;
+            guard.editor_document_close(&key).map(Value::Bool)
+        }
+        "auto.widget.editor.document-load.v1" => {
+            let [k, r] = args else { return Err(HostError::Io("expected (key, request_json)".into())); };
+            let key = text_str(k, symbol)?;
+            let req = text_str(r, symbol)?;
+            guard.editor_document_load(&key, &req).map(owned_str)
+        }
+        "auto.widget.editor.document-save.v1" => {
+            let [k, r] = args else { return Err(HostError::Io("expected (key, request_json)".into())); };
+            let key = text_str(k, symbol)?;
+            let req = text_str(r, symbol)?;
+            guard.editor_document_save(&key, &req).map(owned_str)
+        }
+        "auto.widget.editor.document-state.v1" => {
+            let key = text_str(args.first().ok_or_else(|| HostError::Io("missing key".into()))?, symbol)?;
+            guard.editor_document_state(&key).map(owned_str)
+        }
+        "auto.widget.editor.disk-stamp.v1" => {
+            let path = text_str(args.first().ok_or_else(|| HostError::Io("missing path".into()))?, symbol)?;
+            guard.editor_disk_stamp(&path).map(owned_str)
+        }
+        "auto.widget.editor.apply-edits.v1" => {
+            let [k, r] = args else { return Err(HostError::Io("expected (key, request_json)".into())); };
+            let key = text_str(k, symbol)?;
+            let req = text_str(r, symbol)?;
+            guard.editor_apply_edits(&key, &req).map(owned_str)
+        }
+        "auto.widget.editor.draft.v1" => {
+            let [k, r] = args else { return Err(HostError::Io("expected (key, request_json)".into())); };
+            let key = text_str(k, symbol)?;
+            let req = text_str(r, symbol)?;
+            guard.editor_draft(&key, &req).map(owned_str)
         }
         "auto.widget.editor.set-cursor.v1" => {
             let [k, l, c] = args else { return Err(HostError::Io("expected (key, line, col)".into())); };

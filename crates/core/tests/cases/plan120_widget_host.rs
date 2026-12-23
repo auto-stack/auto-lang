@@ -141,3 +141,56 @@ fn p120_a_shadowing_local_still_wins_over_the_host_catalog() {
         codes(&diagnostics)
     );
 }
+
+
+const M5_BODY: &str = r#"    model { var out str = ""
+        var opened int = 0
+        var closed int = 0
+    }
+    msg { Run }
+    view { text "M5" {} }
+    on {
+        .Run -> {
+            var ok bool = code_editor_document_open("doc", "{}")
+            if ok { .opened = 1 }
+            .out = code_editor_document_load("doc", "{}")
+            .out = code_editor_document_save("doc", "{}")
+            .out = code_editor_document_state("doc")
+            .out = code_editor_disk_stamp("doc.at")
+            .out = code_editor_apply_edits("doc", "{}")
+            .out = code_editor_draft("doc", "{}")
+            var closed bool = code_editor_document_close("doc")
+            if closed { .closed = 1 }
+        }
+    }
+}
+"#;
+
+#[test]
+fn p034_checked_document_builtins_are_admitted_in_both_entries() {
+    let src = app(M5_BODY);
+    compile(&src).unwrap_or_else(|ds| panic!("M5 document builtins must compile: {:?}", codes(&ds)));
+    scenario_compile(&src)
+        .unwrap_or_else(|ds| panic!("scenario entry admits M5 document builtins: {:?}", codes(&ds)));
+}
+
+#[test]
+fn p034_checked_document_builtin_arity_and_types_are_checked() {
+    let src = app(M5_BODY).replace(
+        "code_editor_document_load(\"doc\", \"{}\")",
+        "code_editor_document_load(\"doc\", 1)",
+    );
+    let diagnostics = compile(&src).expect_err("int request_json must be rejected");
+    assert!(
+        codes(&diagnostics).contains(&"source.widget-host-argument"),
+        "expected source.widget-host-argument, got {:?}",
+        codes(&diagnostics)
+    );
+    let src2 = app(M5_BODY).replace("code_editor_disk_stamp(\"doc.at\")", "code_editor_disk_stamp()");
+    let diagnostics2 = compile(&src2).expect_err("missing path must be rejected");
+    assert!(
+        codes(&diagnostics2).contains(&"source.widget-host-argument"),
+        "expected source.widget-host-argument, got {:?}",
+        codes(&diagnostics2)
+    );
+}

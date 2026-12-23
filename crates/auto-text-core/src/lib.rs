@@ -25,4 +25,7 @@ pub mod rope;
 
 pub mod diff;
 
-pub use rope::{PageConfig, PageState, PageStore, Rope, RopeSnapshot};
+pub use rope::{
+    DiskStamp, EolMode, PageConfig, PageState, PageStore, Rope, RopeSnapshot, WriteCondition,
+    WriteError, WriteErrorKind, WriteOptions, WriteOutcome,
+};

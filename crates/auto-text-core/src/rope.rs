@@ -1430,6 +1430,678 @@ impl Rope {
     }
 }
 
+// ---------------------------------------------------------------------------
+// PLAN-034 (M5): checked publication (conditional target, BOM/EOL metadata,
+// streaming write for memory and paged ropes, temp cleanup).
+// ---------------------------------------------------------------------------
+
+/// File identity/version stamp used to bind conditional writes and conflict
+/// detection. `mtime_ns` is nanoseconds since the Unix epoch (0 when unknown);
+/// `identity` is the platform file identity (volume serial + file index on
+/// Windows, dev + ino on Unix) so same-path replacement is distinguished.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiskStamp {
+    pub exists: bool,
+    pub is_file: bool,
+    pub len: u64,
+    pub mtime_ns: i128,
+    pub identity: String,
+    pub readonly: bool,
+}
+
+impl DiskStamp {
+    /// Read the current on-disk stamp. A missing path yields `exists=false`
+    /// (metadata errors such as permission denied also surface as absent —
+    /// callers re-check during publication).
+    pub fn read(path: &Path) -> Self {
+        match std::fs::metadata(path) {
+            Ok(meta) => {
+                let mtime_ns = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_nanos() as i128)
+                    .unwrap_or(0);
+                #[cfg(windows)]
+                let identity = {
+                    let created_ns = meta
+                        .created()
+                        .ok()
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map(|d| d.as_nanos())
+                        .unwrap_or(0);
+                    let canonical = std::fs::canonicalize(path)
+                        .map(|p| p.to_string_lossy().to_lowercase())
+                        .unwrap_or_else(|_| path.to_string_lossy().to_lowercase());
+                    format!("w:{}:{:x}", canonical, created_ns)
+                };
+                #[cfg(unix)]
+                let identity = {
+                    use std::os::unix::fs::MetadataExt;
+                    format!("{:x}:{:x}", meta.dev(), meta.ino())
+                };
+                #[cfg(not(any(windows, unix)))]
+                let identity = String::new();
+                DiskStamp {
+                    exists: true,
+                    is_file: meta.is_file(),
+                    len: meta.len(),
+                    mtime_ns,
+                    identity,
+                    readonly: meta.permissions().readonly(),
+                }
+            }
+            Err(_) => DiskStamp {
+                exists: false,
+                is_file: false,
+                len: 0,
+                mtime_ns: 0,
+                identity: String::new(),
+                readonly: false,
+            },
+        }
+    }
+
+    /// Expected-version equality: same regular file, length, modification
+    /// time and platform file identity.
+    pub fn matches(&self, expected: &DiskStamp) -> bool {
+        self.exists
+            && expected.exists
+            && self.is_file
+            && expected.is_file
+            && self.len == expected.len
+            && self.mtime_ns == expected.mtime_ns
+            && self.identity == expected.identity
+    }
+}
+
+/// Output line-ending policy. `Lf` and `Mixed` are byte-preserving; `Crlf`
+/// and `Cr` normalize only the line-ending sequences (unchanged CRLF/CR
+/// bytes roundtrip identically; newly inserted lone LF/CR are converted).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EolMode {
+    Lf,
+    Crlf,
+    Cr,
+    Mixed,
+}
+
+impl EolMode {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "lf" => Some(EolMode::Lf),
+            "crlf" => Some(EolMode::Crlf),
+            "cr" => Some(EolMode::Cr),
+            "mixed" => Some(EolMode::Mixed),
+            _ => None,
+        }
+    }
+}
+
+/// Pre-publish target condition.
+#[derive(Debug, Clone)]
+pub enum WriteCondition {
+    /// Target must not exist (first save / overwrite-aside).
+    CreateOnly,
+    /// Target must exist and match this previously captured stamp.
+    MustMatch(DiskStamp),
+}
+
+/// Options for a checked rope publication.
+#[derive(Debug, Clone)]
+pub struct WriteOptions {
+    /// Prepend one UTF-8 BOM (EF BB BF) before the rope body.
+    pub bom: bool,
+    /// Line-ending output policy.
+    pub eol: EolMode,
+    /// Target condition re-checked before replacement.
+    pub condition: WriteCondition,
+    /// Verify every paged base store still matches its prescan baseline.
+    pub check_source: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WriteErrorKind {
+    /// Target exists/missing/changed relative to the expected condition.
+    Conflict,
+    /// A paged rope's immutable base file changed on disk.
+    SourceChanged,
+    /// I/O or publication failure.
+    IoError,
+    /// Invalid request (directory target, missing parent, ...).
+    Rejected,
+}
+
+#[derive(Debug, Clone)]
+pub struct WriteError {
+    pub kind: WriteErrorKind,
+    pub code: &'static str,
+    pub message: String,
+    pub stage: &'static str,
+    pub current: Option<DiskStamp>,
+    pub temp_path: Option<PathBuf>,
+    pub cleanup_failed: bool,
+}
+
+impl WriteError {
+    fn new(kind: WriteErrorKind, code: &'static str, stage: &'static str, message: impl Into<String>) -> Self {
+        WriteError {
+            kind,
+            code,
+            message: message.into(),
+            stage,
+            current: None,
+            temp_path: None,
+            cleanup_failed: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct WriteOutcome {
+    pub bytes_written: u64,
+    pub stamp: DiskStamp,
+    /// Present when the file was published but this operation's temp file
+    /// could not be removed (location reported to the caller).
+    pub cleanup_warning: Option<String>,
+}
+
+struct EolTransform {
+    mode: EolMode,
+    pending_cr: bool,
+    skip_lf: bool,
+}
+
+impl EolTransform {
+    fn new(mode: EolMode) -> Self {
+        EolTransform {
+            mode,
+            pending_cr: false,
+            skip_lf: false,
+        }
+    }
+
+    fn is_identity(&self) -> bool {
+        matches!(self.mode, EolMode::Lf | EolMode::Mixed)
+    }
+
+    fn feed(&mut self, bytes: &[u8], out: &mut dyn FnMut(&[u8]) -> io::Result<()>) -> io::Result<()> {
+        if self.is_identity() {
+            return out(bytes);
+        }
+        let mut buf: Vec<u8> = Vec::with_capacity(bytes.len() + 8);
+        for &b in bytes {
+            match self.mode {
+                EolMode::Crlf => {
+                    if b == b'\r' {
+                        if self.pending_cr {
+                            buf.extend_from_slice(b"\r\n");
+                        }
+                        self.pending_cr = true;
+                    } else if b == b'\n' {
+                        buf.extend_from_slice(b"\r\n");
+                        self.pending_cr = false;
+                    } else {
+                        if self.pending_cr {
+                            buf.extend_from_slice(b"\r\n");
+                            self.pending_cr = false;
+                        }
+                        buf.push(b);
+                    }
+                }
+                EolMode::Cr => {
+                    if b == b'\r' {
+                        buf.push(b'\r');
+                        self.skip_lf = true;
+                    } else if b == b'\n' {
+                        if self.skip_lf {
+                            self.skip_lf = false;
+                        } else {
+                            buf.push(b'\r');
+                        }
+                    } else {
+                        self.skip_lf = false;
+                        buf.push(b);
+                    }
+                }
+                EolMode::Lf | EolMode::Mixed => unreachable!(),
+            }
+            if buf.len() >= 64 * 1024 {
+                out(&buf)?;
+                buf.clear();
+            }
+        }
+        if !buf.is_empty() {
+            out(&buf)?;
+        }
+        Ok(())
+    }
+
+    fn finish(&mut self, out: &mut dyn FnMut(&[u8]) -> io::Result<()>) -> io::Result<()> {
+        match self.mode {
+            EolMode::Crlf if self.pending_cr => {
+                self.pending_cr = false;
+                out(b"\r\n")
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+fn write_node_checked(
+    node: &Arc<Node>,
+    emit: &mut dyn FnMut(&[u8]) -> io::Result<()>,
+    copy_buf: &mut [u8],
+) -> io::Result<()> {
+    match &**node {
+        Node::Leaf { text, .. } => emit(text.as_bytes()),
+        Node::Chunk { store, page, off, len, .. } => {
+            let mut offset = store.range_offset(*page, *off);
+            let mut remaining = *len as usize;
+            while remaining > 0 {
+                let want = remaining.min(copy_buf.len());
+                store.read_base_range(offset, &mut copy_buf[..want])?;
+                emit(&copy_buf[..want])?;
+                offset += want as u64;
+                remaining -= want;
+            }
+            Ok(())
+        }
+        Node::Internal { left, right, .. } => {
+            write_node_checked(left, emit, copy_buf)?;
+            write_node_checked(right, emit, copy_buf)
+        }
+    }
+}
+
+static M5_TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn m5_temp_path(dest: &Path, attempt: u32) -> PathBuf {
+    let seq = M5_TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let name = dest
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "target".into());
+    dest.with_file_name(format!(
+        ".{}.{}.{}.m5-{}.tmp",
+        name,
+        std::process::id(),
+        seq,
+        attempt
+    ))
+}
+
+fn cleanup_temp(tmp: &Path) -> bool {
+    match std::fs::remove_file(tmp) {
+        Ok(()) => true,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => true,
+        Err(_) => false,
+    }
+}
+
+fn m5_fault(name: &str) -> bool {
+    std::env::var("AUTO_EDIT_M5_FAULT")
+        .map(|v| v == name)
+        .unwrap_or(false)
+}
+
+fn check_write_condition(dest: &Path, condition: &WriteCondition, stage: &'static str) -> Result<DiskStamp, WriteError> {
+    let current = DiskStamp::read(dest);
+    match condition {
+        WriteCondition::CreateOnly => {
+            if current.exists {
+                let mut e = WriteError::new(
+                    WriteErrorKind::Conflict,
+                    "target_exists",
+                    stage,
+                    format!("target {:?} already exists", dest),
+                );
+                e.current = Some(current);
+                return Err(e);
+            }
+        }
+        WriteCondition::MustMatch(expected) => {
+            if !current.exists {
+                let mut e = WriteError::new(
+                    WriteErrorKind::Conflict,
+                    "target_missing",
+                    stage,
+                    format!("target {:?} no longer exists", dest),
+                );
+                e.current = Some(current);
+                return Err(e);
+            }
+            if !current.matches(expected) {
+                let mut e = WriteError::new(
+                    WriteErrorKind::Conflict,
+                    "target_changed",
+                    stage,
+                    format!("target {:?} changed on disk since the baseline", dest),
+                );
+                e.current = Some(current);
+                return Err(e);
+            }
+        }
+    }
+    Ok(current)
+}
+
+impl Rope {
+    /// PLAN-034 checked publication. Streams the rope (never materializing a
+    /// paged document), optionally prepends one BOM and applies the requested
+    /// EOL policy, verifies the target condition and paged source baselines
+    /// before and again immediately before replacement, writes a unique
+    /// sibling temp file, fsyncs it, and publishes atomically (`CreateOnly`
+    /// via an exclusive hard link, `MustMatch` via same-volume rename).
+    pub fn write_file_checked(&self, dest: &Path, opts: &WriteOptions) -> Result<WriteOutcome, WriteError> {
+        use std::io::Write as _;
+        // 1. Pre-flight condition + paged source baselines.
+        let current = check_write_condition(dest, &opts.condition, "preflight")?;
+        if matches!(opts.condition, WriteCondition::MustMatch(_)) && !current.is_file {
+            return Err(WriteError::new(
+                WriteErrorKind::Rejected,
+                "target_not_file",
+                "preflight",
+                format!("target {:?} is not a regular file", dest),
+            ));
+        }
+        let stores = collect_stores(&self.root);
+        if opts.check_source {
+            for store in &stores {
+                if !store.baseline_matches() {
+                    return Err(WriteError::new(
+                        WriteErrorKind::SourceChanged,
+                        "source_changed",
+                        "preflight",
+                        format!(
+                            "paged source {:?} changed on disk since open — refusing to save",
+                            store.path()
+                        ),
+                    ));
+                }
+            }
+        }
+        let parent = dest.parent().ok_or_else(|| {
+            WriteError::new(
+                WriteErrorKind::Rejected,
+                "invalid_target",
+                "preflight",
+                "target has no parent directory",
+            )
+        })?;
+        if !parent.as_os_str().is_empty() && !parent.is_dir() {
+            return Err(WriteError::new(
+                WriteErrorKind::IoError,
+                "parent_missing",
+                "preflight",
+                format!("parent directory {:?} does not exist", parent),
+            ));
+        }
+
+        if m5_fault("temp_create_fail") {
+            return Err(WriteError::new(
+                WriteErrorKind::IoError,
+                "temp_create_failed",
+                "temp_create",
+                "injected temp-create failure",
+            ));
+        }
+        // 2. Exclusive temp file in the target directory.
+        let (tmp, mut file) = {
+            let mut last_err: Option<io::Error> = None;
+            let mut found = None;
+            for attempt in 0..16u32 {
+                let cand = m5_temp_path(dest, attempt);
+                match std::fs::OpenOptions::new().write(true).create_new(true).open(&cand) {
+                    Ok(f) => {
+                        found = Some((cand, f));
+                        break;
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                        last_err = Some(e);
+                    }
+                    Err(e) => {
+                        return Err(WriteError::new(
+                            WriteErrorKind::IoError,
+                            "temp_create_failed",
+                            "temp_create",
+                            format!("cannot create temp file next to {:?}: {e}", dest),
+                        ));
+                    }
+                }
+            }
+            match found {
+                Some(pair) => pair,
+                None => {
+                    return Err(WriteError::new(
+                        WriteErrorKind::IoError,
+                        "temp_create_failed",
+                        "temp_create",
+                        format!(
+                            "cannot allocate a unique temp file next to {:?}: {}",
+                            dest,
+                            last_err.map(|e| e.to_string()).unwrap_or_default()
+                        ),
+                    ));
+                }
+            }
+        };
+
+        if m5_fault("write_half_fail") {
+            let _ = file.write_all(b"partial-write");
+            drop(file);
+            let cleaned = cleanup_temp(&tmp);
+            let mut err = WriteError::new(
+                WriteErrorKind::IoError,
+                "write_failed",
+                "write",
+                "injected half-write failure",
+            );
+            if !cleaned {
+                err.temp_path = Some(tmp);
+                err.cleanup_failed = true;
+            }
+            return Err(err);
+        }
+        // 3. Stream body through EOL transform; count emitted bytes.
+        let write_body = (|| -> io::Result<u64> {
+            let mut emitted = 0u64;
+            {
+                let mut sink = |bytes: &[u8]| -> io::Result<()> {
+                    file.write_all(bytes)?;
+                    emitted += bytes.len() as u64;
+                    Ok(())
+                };
+                if opts.bom {
+                    sink(b"\xef\xbb\xbf")?;
+                }
+                let mut transform = EolTransform::new(opts.eol);
+                let mut copy_buf = vec![0u8; 256 * 1024];
+                let mut feed_sink = |bytes: &[u8]| -> io::Result<()> {
+                    transform.feed(bytes, &mut sink)
+                };
+                write_node_checked(&self.root, &mut feed_sink, &mut copy_buf)?;
+                transform.finish(&mut sink)?;
+            }
+            file.flush()?;
+            if m5_fault("sync_fail") {
+                return Err(io::Error::new(io::ErrorKind::Other, "injected sync failure"));
+            }
+            file.sync_all()?;
+            Ok(emitted)
+        })();
+
+        let bytes_written = match write_body {
+            Ok(n) => n,
+            Err(e) => {
+                drop(file);
+                let cleaned = cleanup_temp(&tmp);
+                let mut err = WriteError::new(
+                    WriteErrorKind::IoError,
+                    "write_failed",
+                    "write",
+                    format!("write {:?} failed: {e}", tmp),
+                );
+                if !cleaned {
+                    err.temp_path = Some(tmp);
+                    err.cleanup_failed = true;
+                }
+                return Err(err);
+            }
+        };
+        drop(file);
+        let temp_stamp = DiskStamp::read(&tmp);
+
+        // 4. Re-check condition + paged source before replacement.
+        let recheck = (|| -> Result<(), WriteError> {
+            check_write_condition(dest, &opts.condition, "publish")?;
+            if opts.check_source {
+                for store in &stores {
+                    if !store.baseline_matches() {
+                        return Err(WriteError::new(
+                            WriteErrorKind::SourceChanged,
+                            "source_changed",
+                            "publish",
+                            format!(
+                                "paged source {:?} changed before replacement — refusing to save",
+                                store.path()
+                            ),
+                        ));
+                    }
+                }
+            }
+            Ok(())
+        })();
+        if let Err(mut err) = recheck {
+            let cleaned = cleanup_temp(&tmp);
+            if !cleaned {
+                err.temp_path = Some(tmp);
+                err.cleanup_failed = true;
+            }
+            return Err(err);
+        }
+
+        if m5_fault("replace_fail") {
+            let cleaned = cleanup_temp(&tmp);
+            let mut err = WriteError::new(
+                WriteErrorKind::IoError,
+                "publish_failed",
+                "publish",
+                "injected replace failure",
+            );
+            if !cleaned {
+                err.temp_path = Some(tmp);
+                err.cleanup_failed = true;
+            }
+            return Err(err);
+        }
+        // 5. Publish atomically.
+        let publish = match &opts.condition {
+            WriteCondition::CreateOnly => match std::fs::hard_link(&tmp, dest) {
+                Ok(()) => {
+                    let cleanup = if m5_fault("cleanup_fail") {
+                        false
+                    } else {
+                        cleanup_temp(&tmp)
+                    };
+                    let stamp = DiskStamp::read(dest);
+                    return Ok(WriteOutcome {
+                        bytes_written,
+                        stamp,
+                        cleanup_warning: if cleanup {
+                            None
+                        } else {
+                            Some(tmp.to_string_lossy().into_owned())
+                        },
+                    });
+                }
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                    let mut err = WriteError::new(
+                        WriteErrorKind::Conflict,
+                        "target_exists",
+                        "publish",
+                        format!("target {:?} appeared before publication", dest),
+                    );
+                    err.current = Some(DiskStamp::read(dest));
+                    Err(err)
+                }
+                Err(e) => Err(WriteError::new(
+                    WriteErrorKind::IoError,
+                    "publish_failed",
+                    "publish",
+                    format!("publish create-only {:?} failed: {e}", dest),
+                )),
+            },
+            WriteCondition::MustMatch(_) => match std::fs::rename(&tmp, dest) {
+                Ok(()) => {
+                    for store in &stores {
+                        if store.path() == dest {
+                            store.refresh_baseline();
+                        }
+                    }
+                    Ok(WriteOutcome {
+                        bytes_written,
+                        stamp: DiskStamp::read(dest),
+                        cleanup_warning: None,
+                    })
+                }
+                Err(e) => {
+                    // A failed replace may still have succeeded on some
+                    // platforms/filesystems — verify before declaring error.
+                    let now = DiskStamp::read(dest);
+                    if now.exists && temp_stamp.exists && now.matches(&temp_stamp) {
+                        for store in &stores {
+                            if store.path() == dest {
+                                store.refresh_baseline();
+                            }
+                        }
+                        let _ = cleanup_temp(&tmp);
+                        Ok(WriteOutcome {
+                            bytes_written,
+                            stamp: now,
+                            cleanup_warning: None,
+                        })
+                    } else {
+                        let baseline_intact = match &opts.condition {
+                            WriteCondition::MustMatch(expected) => now.matches(expected),
+                            WriteCondition::CreateOnly => !now.exists,
+                        };
+                        if baseline_intact {
+                            Err(WriteError::new(
+                                WriteErrorKind::IoError,
+                                "publish_failed",
+                                "publish",
+                                format!("publish replace {:?} failed: {e}", dest),
+                            ))
+                        } else {
+                            let mut err = WriteError::new(
+                                WriteErrorKind::Conflict,
+                                "target_changed",
+                                "publish",
+                                format!("target {:?} changed during publication: {e}", dest),
+                            );
+                            err.current = Some(now);
+                            Err(err)
+                        }
+                    }
+                }
+            },
+        };
+
+        match publish {
+            Ok(outcome) => Ok(outcome),
+            Err(mut err) => {
+                let cleaned = cleanup_temp(&tmp);
+                if !cleaned {
+                    err.temp_path = Some(tmp);
+                    err.cleanup_failed = true;
+                }
+                Err(err)
+            }
+        }
+    }
+}
+
 /// Recursively count tree nodes (early-exit free — the whole tree counts;
 /// O(#nodes), used only by the residency estimate face).
 fn count_nodes(node: &Arc<Node>, out: &mut usize) {
@@ -2248,4 +2920,269 @@ mod prune_span_reference {
         }
         let _ = (nsh, ndi);
     }
+    // ── PLAN-034 (M5): checked publication tests -------------------------
+    // The fault seam is a process-wide env var; tests that write through
+    // the checked path must not overlap the fault-matrix test.
+    static M5_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+
+    fn m5_temp_dir(tag: &str) -> PathBuf {
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "auto-text-core-m5-{}-{}-{}",
+            tag,
+            std::process::id(),
+            n
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn m5_checked_write_bom_eol_and_conditions() {
+        let _env_guard = M5_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = m5_temp_dir("bom-eol");
+        let dest = dir.join("doc.txt");
+        std::fs::write(&dest, b"old").unwrap();
+        let stamp0 = DiskStamp::read(&dest);
+        let rope = Rope::from_str("alpha\nbeta\n");
+        let outcome = rope
+            .write_file_checked(
+                &dest,
+                &WriteOptions {
+                    bom: true,
+                    eol: EolMode::Crlf,
+                    condition: WriteCondition::MustMatch(stamp0.clone()),
+                    check_source: false,
+                },
+            )
+            .expect("checked write succeeds");
+        assert_eq!(
+            std::fs::read(&dest).unwrap(),
+            b"\xef\xbb\xbfalpha\r\nbeta\r\n"
+        );
+        assert_eq!(outcome.bytes_written, 16);
+        // Stale stamp is a conflict and leaves the target untouched.
+        let err = rope
+            .write_file_checked(
+                &dest,
+                &WriteOptions {
+                    bom: false,
+                    eol: EolMode::Lf,
+                    condition: WriteCondition::MustMatch(stamp0),
+                    check_source: false,
+                },
+            )
+            .unwrap_err();
+        assert_eq!(err.kind, WriteErrorKind::Conflict);
+        assert_eq!(err.code, "target_changed");
+        assert_eq!(
+            std::fs::read(&dest).unwrap(),
+            b"\xef\xbb\xbfalpha\r\nbeta\r\n"
+        );
+        // Create-only refuses an existing target.
+        let err = rope
+            .write_file_checked(
+                &dest,
+                &WriteOptions {
+                    bom: false,
+                    eol: EolMode::Lf,
+                    condition: WriteCondition::CreateOnly,
+                    check_source: false,
+                },
+            )
+            .unwrap_err();
+        assert_eq!(err.code, "target_exists");
+        // Create-only publishes a fresh target and fails when re-created.
+        let fresh = dir.join("fresh.txt");
+        rope.write_file_checked(
+            &fresh,
+            &WriteOptions {
+                bom: false,
+                eol: EolMode::Cr,
+                condition: WriteCondition::CreateOnly,
+                check_source: false,
+            },
+        )
+        .expect("create-only fresh");
+        assert_eq!(std::fs::read(&fresh).unwrap(), b"alpha\rbeta\r");
+        let err = rope
+            .write_file_checked(
+                &fresh,
+                &WriteOptions {
+                    bom: false,
+                    eol: EolMode::Lf,
+                    condition: WriteCondition::CreateOnly,
+                    check_source: false,
+                },
+            )
+            .unwrap_err();
+        assert_eq!(err.code, "target_exists");
+        // LF / Mixed stay byte-preserving.
+        let mixed = Rope::from_str("a\r\nb\nc\r");
+        let mix_dest = dir.join("mixed.txt");
+        mixed
+            .write_file_checked(
+                &mix_dest,
+                &WriteOptions {
+                    bom: false,
+                    eol: EolMode::Mixed,
+                    condition: WriteCondition::CreateOnly,
+                    check_source: false,
+                },
+            )
+            .unwrap();
+        assert_eq!(std::fs::read(&mix_dest).unwrap(), b"a\r\nb\nc\r");
+        // No temporary leftovers after preflight conflicts.
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains(".m5-"))
+            .collect();
+        assert!(leftovers.is_empty(), "temp leftovers: {leftovers:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn m5_paged_checked_write_preserves_unchanged_and_checks_source() {
+        let _env_guard = M5_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = m5_temp_dir("paged");
+        let src = dir.join("big.txt");
+        let mut original = String::new();
+        for i in 0..4000 {
+            original.push_str(&format!("line {i:05} payload for paged checked save\n"));
+        }
+        std::fs::write(&src, &original).unwrap();
+        let (mut rope, _store) = Rope::open_file_backed(
+            &src,
+            PageConfig {
+                page_bytes: 512,
+                cache_budget: 4096,
+                prefetch_radius: 1,
+            },
+        )
+        .unwrap();
+        rope.insert_bytes(0, "HEAD ");
+        let tail = original.len() + 5;
+        rope.insert_bytes(tail, " TAIL");
+        let stamp = DiskStamp::read(&src);
+        let outcome = rope
+            .write_file_checked(
+                &src,
+                &WriteOptions {
+                    bom: false,
+                    eol: EolMode::Lf,
+                    condition: WriteCondition::MustMatch(stamp),
+                    check_source: true,
+                },
+            )
+            .unwrap();
+        let written = std::fs::read_to_string(&src).unwrap();
+        assert!(written.starts_with("HEAD line 00000"));
+        assert!(written.ends_with("line 03999 payload for paged checked save
+ TAIL"));
+        assert!(written.contains("line 02000 payload for paged checked save"));
+        assert_eq!(outcome.bytes_written, written.len() as u64);
+        // External mutation of the paged base refuses publication and leaves
+        // the mutated file untouched.
+        std::fs::write(&src, "EXTERNAL CHANGE\n").unwrap();
+        rope.insert_bytes(0, "X");
+        let err = rope
+            .write_file_checked(
+                &src,
+                &WriteOptions {
+                    bom: false,
+                    eol: EolMode::Lf,
+                    condition: WriteCondition::MustMatch(DiskStamp::read(&src)),
+                    check_source: true,
+                },
+            )
+            .unwrap_err();
+        assert_eq!(err.kind, WriteErrorKind::SourceChanged);
+        assert_eq!(std::fs::read_to_string(&src).unwrap(), "EXTERNAL CHANGE\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+
+    #[test]
+    fn m5_checked_write_fault_matrix_and_retry() {
+        let _env_guard = M5_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = m5_temp_dir("faults");
+        let dest = dir.join("fault.txt");
+        std::fs::write(&dest, b"old").unwrap();
+        let stamp = DiskStamp::read(&dest);
+        let rope = Rope::from_str("new content
+");
+        let env_key = "AUTO_EDIT_M5_FAULT";
+        let old_env = std::env::var_os(env_key);
+        let run_fault = |fault: &str, condition: WriteCondition, target: &Path| {
+            std::env::set_var(env_key, fault);
+            let out = rope.write_file_checked(
+                target,
+                &WriteOptions {
+                    bom: false,
+                    eol: EolMode::Lf,
+                    condition,
+                    check_source: false,
+                },
+            );
+            std::env::remove_var(env_key);
+            out
+        };
+        for fault in ["temp_create_fail", "write_half_fail", "sync_fail", "replace_fail"] {
+            let err = run_fault(fault, WriteCondition::MustMatch(stamp.clone()), &dest)
+                .expect_err("fault must fail publication");
+            assert!(!err.cleanup_failed, "{fault}: cleanup should succeed");
+            assert_eq!(std::fs::read(&dest).unwrap(), b"old", "{fault}: target changed");
+            let leftovers: Vec<_> = std::fs::read_dir(&dir)
+                .unwrap()
+                .filter_map(|e| e.ok())
+                .filter(|e| e.file_name().to_string_lossy().contains(".m5-"))
+                .collect();
+            assert!(leftovers.is_empty(), "{fault}: temp leftovers {leftovers:?}");
+        }
+        let retry = rope
+            .write_file_checked(
+                &dest,
+                &WriteOptions {
+                    bom: false,
+                    eol: EolMode::Lf,
+                    condition: WriteCondition::MustMatch(stamp),
+                    check_source: false,
+                },
+            )
+            .expect("retry succeeds after faults");
+        assert_eq!(std::fs::read(&dest).unwrap(), b"new content
+");
+        assert_eq!(retry.bytes_written, 12);
+        // cleanup_fail on CreateOnly leaves a locatable warning and target.
+        let fresh = dir.join("fresh.txt");
+        std::env::set_var(env_key, "cleanup_fail");
+        let out = rope.write_file_checked(
+            &fresh,
+            &WriteOptions {
+                bom: false,
+                eol: EolMode::Lf,
+                condition: WriteCondition::CreateOnly,
+                check_source: false,
+            },
+        );
+        std::env::remove_var(env_key);
+        match old_env {
+            Some(v) => std::env::set_var(env_key, v),
+            None => std::env::remove_var(env_key),
+        }
+        let outcome = out.expect("create-only published despite cleanup fail");
+        assert_eq!(std::fs::read(&fresh).unwrap(), b"new content
+");
+        let warning = outcome.cleanup_warning.expect("cleanup warning");
+        let temp = std::path::Path::new(&warning);
+        assert!(warning.contains(".m5-"), "warning names temp: {warning}");
+        assert!(temp.exists(), "leftover temp remains locatable: {warning}");
+        let _ = std::fs::remove_file(temp);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
 }
