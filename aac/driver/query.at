@@ -174,10 +174,11 @@ pub fn pos_read_report() Str {
 /// PLAN-1426: binds a full query key to the generated-frontend identity key
 /// (schema, profile, overlay order, dialect/role map, generator, artifact
 /// digest). Identical source text under a different frontend identity gets a
-/// distinct query key and cannot falsely hit cache. PLAN-1431: an empty
-/// frontend identity fails closed to the empty key.
+/// distinct query key and cannot falsely hit cache. PLAN-1431: ANY empty
+/// axis (query kind, logical owner, either source axis, capabilities,
+/// frontend identity) fails closed to the empty key.
 pub fn frontend_fact_key(query_kind Str, logical Str, sig_axis Str, body_axis Str, caps Str, frontend_id Str) Str {
-    if (frontend_id == "") { return "" }
+    if (query_kind == "" || logical == "" || sig_axis == "" || body_axis == "" || caps == "" || frontend_id == "") { return "" }
     let base = fact_key(query_kind, logical, sig_axis, body_axis, caps)
     return axis2("ac1426/query-frontend/v1", base, frontend_id)
 }

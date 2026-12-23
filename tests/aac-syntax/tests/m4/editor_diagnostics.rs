@@ -102,10 +102,6 @@ fn t01_lsp_inputs_frozen_with_independent_positions() {
 // AV drivers (Auto) over the production `aac/source/project_diagnostics.at`
 // ---------------------------------------------------------------------------
 
-fn join_inv(raw: &str) -> String {
-    raw.split(',').collect::<Vec<_>>().join("\n")
-}
-
 const DIAGNOSTICS_MODULE: &str = include_str!("../../../../aac/source/project_diagnostics.at");
 
 fn project_driver() -> String {
@@ -226,6 +222,7 @@ use app.project_diagnostics.admit_result
 use app.project_diagnostics.receive_publication
 use app.project_diagnostics.rows_per_file
 use app.project_diagnostics.admit_codes
+use app.project_diagnostics.receive_codes
 use std.env.get
 use std.text.split
 
@@ -305,7 +302,7 @@ fn main() Str {
         out = out + "===step " + from_int(step) + "===\n" + outcome + "\n" + diagnostic_report(files, inv, src, ast, drows)
         step = step + 1
     }
-    out = out + "CODES " + admit_codes() + "\n"
+    out = out + "CODES " + admit_codes() + "\nRECEIVE " + receive_codes() + "\n"
     let base = List<int>.new()
     var b = 0
     for (b < widths.get(0)) { base.push(-1); b = b + 1 }
@@ -344,8 +341,6 @@ fn main() Str {
 }
 
 const PROJECT_DIAGNOSTICS: &str = DIAGNOSTICS_MODULE;
-const SOURCE_CATALOG_AT: &str = include_str!("../../../../aac/source/source_catalog.at");
-const SOURCE_POSITION_AT: &str = include_str!("../../../../aac/source/source_position.at");
 
 fn project_diagnostics_closure() -> Vec<(String, String)> {
     let mut mods = generated_project_closure();
@@ -821,6 +816,9 @@ fn v02_same_name_reopen_is_detected_by_epoch() {
         ];
         assert_eq!(lines, expected, "{out}");
         assert!(out.contains("CODES 012223456"), "{out}");
+        // V-02: a late result for a CLOSED document (epoch 0) is refused by
+        // the landing itself and leaves the last applied count untouched.
+        assert!(out.contains("RECEIVE 007277 0"), "{out}");
     });
 }
 
@@ -1023,13 +1021,20 @@ fn v03_format_string_diagnostic_is_synthetic_and_refuses_publish() {
     });
 }
 
-/// V-03 (1424 sample, generated `aac` frontend): the delimiter-mismatch
-/// f-string's raw diagnostics are handed over COMPLETE — the driver lists
-/// every record the producer emitted, each with its own raw byte range
-/// inside the file, and the projected rows number exactly as many. Nothing
-/// is published.
+/// V-03 (1424 sample, generated `aac` frontend): every raw diagnostic the
+/// producer emits is handed over COMPLETE and untranslated — each record with
+/// its own raw byte range inside its own file, the projected rows numbering
+/// exactly as many, the LAST record not cut. Nothing is published.
+///
+/// What this frontend really emits for the sample: the mismatch is a single
+/// end-of-source format record (no primary-position record is produced here;
+/// that position is only in `normalize_semantic_formats`'s return code, see
+/// `source_map::v03_delimiter_mismatch_raw_span_and_swapped_flags_on_av`).
+/// The handwritten stack's three records for the same sample, INCLUDING the
+/// primary position, are proven by the ignored native case below (it needs
+/// the full `auto` grammar: ~48 s on AV, outside the per-case budget).
 #[test]
-fn v03_delimiter_mismatch_keeps_every_primary_position() {
+fn v03_delimiter_mismatch_lists_every_raw_record() {
     run(|| {
         let sample = "// first line\r\nfn main() int { let s = f\"😀 ${1 + 2)\"\r\n return 1 }";
         let mut no_brace = sample.to_owned();
@@ -1068,13 +1073,7 @@ fn v03_delimiter_mismatch_keeps_every_primary_position() {
             // every raw record becomes a located diagnostic of this file
             assert_eq!(diagnostics_of(sec).len(), count, "{label}: {sec}");
         }
-        // What the generated `aac` frontend really produces for the 1424
-        // sample: the mismatch is one end-of-source format record (the
-        // primary position itself is only in `normalize_semantic_formats`'s
-        // return code, covered by
-        // `source_map::v03_delimiter_mismatch_raw_span_and_swapped_flags_on_av`);
-        // without the closing brace the recovery record comes FIRST and the
-        // format record last — both are listed, the last one is not cut.
+        // Pinned raw listing of this frontend for the two samples.
         let expected = [
             "===mismatch===\nCHECK syntax 1",
             "RAW 0 10 68..68 0",
@@ -1085,6 +1084,55 @@ fn v03_delimiter_mismatch_keeps_every_primary_position() {
         for e in expected {
             assert!(out.contains(e), "missing {e:?}:\n{out}");
         }
+    });
+}
+
+/// Native check (NOT part of the suite: the handwritten Auto syntax machine
+/// decodes the full `auto` grammar and takes ~48 s on AV even for a correct
+/// source). Run explicitly and keep the output as evidence:
+/// `cargo nextest run -p ace-aac-syntax-conformance --features portable-frontend
+///  --test portable_frontend --config-file .config/nextest-full.toml
+///  -E 'test(v03_handwritten_delimiter_records_native)' --run-ignored ignored --no-capture`
+/// 1424's sample on the handwritten stack yields SEVERAL raw diagnostics and
+/// every one keeps its original position: two recovery records, THEN the
+/// format-string record (kind 10) at the closing quote — the primary position
+/// a first-diagnostic cut would lose.
+#[test]
+#[ignore = "native check: ~48 s on AV (full auto grammar on the handwritten machine)"]
+fn v03_handwritten_delimiter_records_native() {
+    run(|| {
+        // 1424's sample: the f-string's `${` is closed by `)`, then the quote.
+        let sample = "// first line\r\nfn main() int { let s = f\"😀 ${1 + 2)\"\r\n return 1 }";
+        // The closing quote of the broken f-string.
+        let quote = sample.rfind('"').unwrap();
+        let main_src = format!(
+            r#"use app.syntax_smoke.diagnostic_positions_case
+fn main() Str {{
+    return diagnostic_positions_case("auto", {})
+}}
+"#,
+            auto_lit(sample)
+        );
+        let mut mods = syntax_av_modules();
+        mods.push(("main.at".into(), main_src));
+        let av = prepare_av("v03m-native", &mods);
+        let out = av.run("v03m-native");
+        eprintln!("{out}");
+        let rows: Vec<&str> = out
+            .lines()
+            .filter(|l| l.starts_with(|c: char| c.is_ascii_digit()))
+            .collect();
+        // Three raw diagnostics: two recovery records, THEN the format-string
+        // record. A first-diagnostic cut drops the primary position.
+        let kinds: Vec<&str> = rows.iter().map(|r| r.split(' ').next().unwrap()).collect();
+        assert_eq!(kinds, ["2", "3", "10"], "{out}");
+        for row in &rows {
+            let range = row.split(' ').nth(1).unwrap();
+            let (lo, hi) = range.split_once("..").unwrap();
+            let (lo, hi): (usize, usize) = (lo.parse().unwrap(), hi.parse().unwrap());
+            assert!(hi <= sample.len() && lo <= hi, "{row}");
+        }
+        assert!(out.contains(&format!("10 {quote}..{} ", quote + 1)), "{out}");
     });
 }
 

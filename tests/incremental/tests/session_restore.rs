@@ -136,10 +136,6 @@ fn codes_bytes(report: &str) -> Vec<u8> {
         .collect()
 }
 
-fn frontend_caps(frontend_id: &str) -> Vec<String> {
-    vec![format!("aace-frontend:{frontend_id}")]
-}
-
 /// PLAN-1426 V-02 (Auto policy): verify `store.at` and `query.at` bind all six
 /// generated-frontend axes (schema, profile, overlay order, dialect/role map,
 /// generator, artifact digest), roundtrip identically on switch-back, and fail
@@ -263,7 +259,7 @@ fn frontend_identity_axes_and_cancel_refusal_in_auto_store_query() {
             "bound_identity_report()"
         )
         .expect("Auto identity_report bound_identity_report"),
-        "00010208070801|0001050506|same|111111111|0,1,0,0"
+        "00010208070801|0001050506|same|11111111111111|0,1,0,0"
     );
     let _ = &bound;
     for (label, changed) in [

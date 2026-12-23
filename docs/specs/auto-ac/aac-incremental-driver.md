@@ -122,12 +122,12 @@ AV 缓存失效后的冷构建由消费端显式处理。Auto 准入策略的拒
 - `FrontendIdentity::current(caps, wire)` 由真实会话输入派生：scalar profile 共享语法包身份（grammar id 与包名）、ABC wire schema、能力指纹。配置或生成包切换即换身份。
 - `warmup_persisted*` 在 store 根写入 `frontend-identity.env`（临时文件 + rename），内容恰为 `<identity>\n<blake3(identity) 十六进制>\n`。
 - `restore*` 在读取任何清单或单元行**之前**执行 `admit_frontend_record`：恰两行、各以一个 LF 结束、其后无任何字节；身份行为可打印 ASCII，校验行为 64 位小写十六进制且等于身份的 blake3。拒绝均具名：`empty-identity`（双空串或空身份）、`trailing-bytes`（第二条终止符之后的任何字节，含追加/换行注入的记录）、`malformed-record`、`checksum-mismatch`、`frontend-mismatch`、`unreadable`。被拒时返回冷持久会话：`restore_frontend_rejected:<name> == 1`、`restore_units_admitted == 0`，store 重新绑定到当前前端，下一次真实 `restore` 可再次热读。
-- **无记录**的 store 是旧/部分 store（PLAN-828 T-07 契约）：计 `restore_frontend_record_absent`，沿用逐单元 fail-closed 路径，绝不静默视作匹配。
+- **无记录**的 store 是旧/部分 store（PLAN-828 T-07 契约）：计 `restore_frontend_record_absent`，沿用逐单元 fail-closed 路径，绝不静默视作匹配。残余（既有契约，非本案引入）：单元键不含语法/前端轴，旧二进制写入的无记录 store 在语法变更而 owner、能力与内容版本均不变时仍可能热读旧前端单元；1431 之后 `warmup_persisted*` 一律写记录，新 store 不受影响。
 
 ### 1426 助手收口
 
 - `overlay_order_digest(overlays Str)` 接收不可变的换行分隔文本并在函数内切分工作列表：调用者不再交出可被 `remove(0)` 清空的列表（该车道上拥有型列表元素只能经投影读取或 `remove` 移出）。
-- `frontend_identity_key`、`bound_build_identity`、`frontend_fact_key` 对任一空轴 fail-closed 返回空键；`bound_frontend_same(stored, build, frontend)` 仅三者非空且重新派生的绑定身份等于记录时为 `1`。真实消费入口：`restore_bound_admit`（store 恢复路径）、`frontend_reuse_bound`（查询复用路径），分类报告分别为 `00010208070801` 与 `0001050506`。固件身份报告移出生产模块，位于 `tests/incremental/support/frontend_identity_report.at`。
+- `frontend_identity_key`、`bound_build_identity`、`frontend_fact_key` 对任一空轴 fail-closed 返回空键（`frontend_fact_key` 的六个入参任一为空即空键）；`bound_frontend_same(stored, build, frontend)` 仅三者非空且重新派生的绑定身份等于记录时为 `1`。Auto 车道上的策略入口为 `restore_bound_admit`（store 恢复分类）与 `frontend_reuse_bound`（查询复用分类），分类报告分别为 `00010208070801` 与 `0001050506`；两者目前只被各自的分类码函数与测试支持模块调用，**不是**生产恢复/复用流的调用点。真实的持久恢复门禁是 `crates/av/src/session.rs` 的前端身份记录准入（见上节），真实的生产复用路径是 `reparse_edit → incremental_lex_bound`（见下条）。固件身份报告移出生产模块，位于 `tests/incremental/support/frontend_identity_report.at`。
 - `aac/syntax/syntax_incremental.at::incremental_lex_bound` 是手写语法机重析路径的生产词法入口（`syntax_smoke.at::reparse_edit`）：旧 token 流的生产者身份与当前前端身份由 `frontend_identity(pg)` 给出；身份匹配时真实复用（`rc=1` 且 `toks_out` 非空并等于冷词法），失配/空身份 `fb_frontend_mismatch = 5`、取消 `fb_cancelled = 6` 均不产出 token。
 
 ## 包闭包与生成 FFI 装配

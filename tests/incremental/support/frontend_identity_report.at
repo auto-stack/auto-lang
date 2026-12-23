@@ -40,7 +40,7 @@ fn closed_flag(empty bool) Str {
 }
 
 //   <restore_bound_codes>|<frontend_reuse_bound_codes>|<input intact>|
-//   <9 fail-closed flags>|<bound_frontend_same: empty stored, equal, empty
+//   <14 fail-closed flags>|<bound_frontend_same: empty stored, equal, empty
 //   current, all empty>
 pub fn bound_identity_report() Str {
     let build = six_axis_key("aac-build/1", "mn-windows-x64/1", "stdlib-a/1", "grammar-v2/1", "pass-lower/1", "bridge-ac/1")
@@ -60,6 +60,11 @@ pub fn bound_identity_report() Str {
     closed = closed + closed_flag(bound_build_identity("", fe.clone()) == "")
     closed = closed + closed_flag(bound_build_identity(build.clone(), "") == "")
     closed = closed + closed_flag(frontend_fact_key("infer-body", "logical-A", "sig-v5", "body-v7", "c", "") == "")
+    closed = closed + closed_flag(frontend_fact_key("", "logical-A", "sig-v5", "body-v7", "c", "fe") == "")
+    closed = closed + closed_flag(frontend_fact_key("infer-body", "", "sig-v5", "body-v7", "c", "fe") == "")
+    closed = closed + closed_flag(frontend_fact_key("infer-body", "logical-A", "", "body-v7", "c", "fe") == "")
+    closed = closed + closed_flag(frontend_fact_key("infer-body", "logical-A", "sig-v5", "", "c", "fe") == "")
+    closed = closed + closed_flag(frontend_fact_key("infer-body", "logical-A", "sig-v5", "body-v7", "", "fe") == "")
     var same = ""
     same = same + from_int(bound_frontend_same("", build.clone(), fe.clone()))
     same = same + "," + from_int(bound_frontend_same(bound.clone(), build.clone(), fe.clone()))

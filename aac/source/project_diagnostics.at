@@ -124,6 +124,24 @@ pub fn receive_publication(admit int, doc int, diag_count int, doc_epoch int, pu
     return 0
 }
 
+// Per-document landing taxonomy in ONE report (one digit per case): apply a
+// located result, apply a ZERO count (clears), late result for a CLOSED
+// document (epoch 0 — refused, count untouched), refused admission (state
+// untouched), document index past the set, negative document index.
+pub fn receive_codes() Str {
+    var published = List<int>.new()
+    published.push(5)
+    var out = ""
+    out = out + from_int(receive_publication(0, 0, 3, 1, published))
+    out = out + from_int(receive_publication(0, 0, 0, 1, published))
+    out = out + from_int(receive_publication(0, 0, 4, 0, published))
+    out = out + from_int(receive_publication(2, 0, 4, 1, published))
+    out = out + from_int(receive_publication(0, 1, 4, 1, published))
+    out = out + from_int(receive_publication(0, -1, 4, 1, published))
+    // the closed/over-set/refused calls left the last applied count at 0
+    return out + " " + from_int(published.get(0))
+}
+
 // Gate taxonomy in ONE report (one byte per case, hex): publish, stale entry
 // version, dependency edit, close, same-name reopen, config, frontend,
 // cancelled, empty identity.
@@ -187,7 +205,7 @@ fn hex_of(cs List<int>) Str {
 // row-based (-1 for a raw parser diagnostic). `out_syntax` carries the raw
 // parser diagnostics (stride 5) and `out_caps` the format captures (stride 4).
 // Returns the outcome line:
-//   PUBLISH <hir bytes>            — clean; the checked product was published
+//   PUBLISH <source bytes>         — clean (publishable); nothing is emitted here
 //   CHECK syntax <n>               — n raw diagnostics; readable, NOT publishable
 //   CHECK bind <code> <n> / CHECK typecheck <code> <n> — n rows, NOT publishable
 //   CHECK ast                     — the child index rejected the tree

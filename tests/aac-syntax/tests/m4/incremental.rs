@@ -710,7 +710,7 @@ fn main() Str {
         assert_eq!(parts.next(), Some("00010208070801"));
         assert_eq!(parts.next(), Some("0001050506"));
         assert_eq!(parts.next(), Some("same"));
-        assert_eq!(parts.next(), Some("111111111"));
+        assert_eq!(parts.next(), Some("11111111111111"));
         assert_eq!(parts.next(), Some("0,1,0,0"));
         assert_eq!(parts.next(), None);
     });
