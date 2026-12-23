@@ -4,7 +4,11 @@ use ace_aac_incremental_conformance::scratch;
 use ace_artifacts::store::StoreError;
 use ace_av::{
     cache::{abc_unit_key, caps_fingerprint, open_store},
-    session::{restore, warmup, warmup_persisted, FunctionIncrementalSession, RefusalKind},
+    session::{
+        restore, warmup, warmup_persisted, FrontendIdentity, FrontendRecord, FrontendReject,
+        FunctionIncrementalSession, RefusalKind,
+    },
+    wire::WireCodec,
 };
 use ace_av_core::{CancelFlag, ExecLimits, ExecOutcome, Value};
 use std::{fs, path::Path, sync::Arc};
@@ -144,13 +148,14 @@ fn frontend_caps(frontend_id: &str) -> Vec<String> {
 fn frontend_identity_axes_and_cancel_refusal_in_auto_store_query() {
     use ace_aac_incremental_conformance as lane;
 
-    let id_report = lane::run_str(
+    let id_report = lane::run_files_str(
         "fe-id",
-        "store",
+        &lane::identity_report_modules(),
+        "identity_report",
         "frontend_identity_report",
         "frontend_identity_report()",
     )
-    .expect("Auto store frontend_identity_report");
+    .expect("Auto identity_report frontend_identity_report");
     let ov_ab = lane::overlay_order_digest(&["auto-age.at", "auto-config.at"]);
     let ov_ba = lane::overlay_order_digest(&["auto-config.at", "auto-age.at"]);
     assert_ne!(ov_ab, ov_ba, "overlay order must change digest");
@@ -225,7 +230,42 @@ fn frontend_identity_axes_and_cancel_refusal_in_auto_store_query() {
     .map(|s| s.as_str())
     .collect::<Vec<_>>()
     .join(",");
-    assert_eq!(id_report, expected, "frontend identity switch report");
+    // The report's last field re-digests the SAME overlay list after all
+    // eight keys were derived: equal to the first digest only when
+    // `overlay_order_digest` leaves the caller's list intact (PLAN-1431).
+    assert_eq!(
+        id_report,
+        format!("{expected},{ov_ab}"),
+        "frontend identity switch report"
+    );
+    // PLAN-1431 (1426 gap ③): bound entries and fail-closed empty axes.
+    let build = lane::six_axis_key(
+        "aac-build/1",
+        "mn-windows-x64/1",
+        "stdlib-a/1",
+        "grammar-v2/1",
+        "pass-lower/1",
+        "bridge-ac/1",
+    );
+    let fe = lane::frontend_identity_key("schema-v6", "scalar", &ov_ab, "roles-v1", "gen-a", "art-v1");
+    let bound = lane::bound_build_identity(&build, &fe);
+    assert_ne!(bound, "");
+    // Independent expectations: restore 0 admit / 1 no record / 2 corrupt /
+    // 8 frontend switched / 7 cancelled / 8 empty current frontend / 1 both
+    // empty; bound reuse 0 / 1 / 5 / 5 / 6; nine fail-closed flags; the
+    // `"" == ""` pair never matches.
+    assert_eq!(
+        lane::run_files_str(
+            "fe-bound",
+            &lane::identity_report_modules(),
+            "identity_report",
+            "bound_identity_report",
+            "bound_identity_report()"
+        )
+        .expect("Auto identity_report bound_identity_report"),
+        "00010208070801|0001050506|same|111111111|0,1,0,0"
+    );
+    let _ = &bound;
     for (label, changed) in [
         ("schema", &schema_chg),
         ("profile", &profile_chg),
@@ -296,117 +336,233 @@ fn frontend_identity_axes_and_cancel_refusal_in_auto_store_query() {
     );
 }
 
-fn write_frontend_envelope(store_dir: &Path, frontend_id: &str) {
-    let checksum = blake3::hash(frontend_id.as_bytes()).to_hex().to_string();
-    let payload = format!("{frontend_id}\n{checksum}\n");
-    fs::write(store_dir.join("frontend-identity.env"), payload).unwrap();
+fn record_of(id: &str) -> Vec<u8> {
+    let mut bytes = id.as_bytes().to_vec();
+    bytes.push(b'\n');
+    bytes.extend_from_slice(blake3::hash(id.as_bytes()).to_hex().as_bytes());
+    bytes.push(b'\n');
+    bytes
 }
 
-/// Fail-closed frontend envelope admission matching `aac/store/store.at`'s
-/// `restore_frontend_admit` codes: `0` admit, `1` unknown/missing envelope,
-/// `2` corrupt checksum, `7` cancelled, `8` frontend-mismatch.
-fn admit_frontend_envelope(store_dir: &Path, expected_id: &str, cancelled: bool) -> u8 {
-    if cancelled {
-        return 7;
-    }
-    let Ok(raw) = fs::read_to_string(store_dir.join("frontend-identity.env")) else {
-        return 1;
-    };
-    let mut lines = raw.lines();
-    let (Some(stored_id), Some(stored_sum)) = (lines.next(), lines.next()) else {
-        return 2;
-    };
-    let actual_sum = blake3::hash(stored_id.as_bytes()).to_hex().to_string();
-    if actual_sum != stored_sum {
-        return 2;
-    }
-    if stored_id != expected_id {
-        return 8;
-    }
-    0
+fn checksum_of(id: &str) -> String {
+    blake3::hash(id.as_bytes()).to_hex().to_string()
 }
 
-/// PLAN-1426 V-02 (persistent AV consumer): bind config/overlay/role-map and
-/// generator identity via the store-side frontend envelope (noting `mir::verify`
-/// rejects arbitrary custom strings in `caps`), verify cancelled publish keeps
-/// the last valid publication intact on disk, verify corrupt/switched envelopes
-/// admit zero old units, and verify switching back restores cleanly matching a
-/// clean cold build.
+/// Every named refusal of the REAL `session::restore` frontend gate. Each
+/// case plants a record on a private copy of a genuinely persisted store and
+/// asserts: the real `restore` returns a session carrying the named
+/// rejection counter with ZERO cached units admitted, the session still runs
+/// the correct program (cold), the store is rebound to the current frontend
+/// and the NEXT real restore warms again (reopen == cold value).
+fn assert_named_rejections(cases: Vec<(&'static str, Vec<u8>, FrontendReject)>) {
+    use ace_av::session::FRONTEND_IDENTITY_RECORD;
+    let dir = scratch("fe-gate");
+    let origin = dir.join("store");
+    let seed = warmup_persisted(SOURCE, "d_main", &[], &origin, PROJECT).unwrap();
+    let id = seed.frontend_identity().unwrap().id().to_string();
+    drop(seed);
+    let cold = warmup(SOURCE, "d_main", &[]).unwrap();
+    let cold_value = value(&cold);
+    let current = FrontendIdentity::current(&[], &WireCodec::LegacyAbc).unwrap();
+    assert_eq!(current.id(), id.as_str(), "identity derivation is stable");
+    for (label, bytes, reason) in cases {
+        let copy = dir.join(format!("case-{label}"));
+        copy_store(&origin, &copy);
+        fs::write(copy.join(FRONTEND_IDENTITY_RECORD), &bytes).unwrap();
+        // Unit evidence over the exact bytes ...
+        assert_eq!(
+            ace_av::session::admit_frontend_record(&bytes, &current),
+            Err(reason),
+            "{label}"
+        );
+        // ... and the REAL restore entry (never a `warmup` stand-in).
+        let rejected = restore(SOURCE, "d_main", &[], &copy, PROJECT).unwrap();
+        assert_eq!(
+            rejected
+                .counters()
+                .get(&format!("restore_frontend_rejected:{}", reason.name())),
+            1,
+            "{label}: named rejection"
+        );
+        assert_eq!(rejected.counters().get("restore_units_admitted"), 0, "{label}");
+        assert_eq!(rejected.counters().get("restore_frontend_admitted"), 0, "{label}");
+        assert_eq!(value(&rejected), cold_value, "{label}: cold value");
+        assert_eq!(
+            rejected.frontend_identity().map(|f| f.id()),
+            Some(current.id()),
+            "{label}: rebound to the current frontend"
+        );
+        assert_eq!(
+            fs::read(copy.join(FRONTEND_IDENTITY_RECORD)).unwrap(),
+            record_of(current.id()),
+            "{label}: store rebound"
+        );
+        drop(rejected);
+        // The valid new generation publishes and a reopen equals the cold check.
+        let reopened = restore(SOURCE, "d_main", &[], &copy, PROJECT).unwrap();
+        assert_eq!(reopened.counters().get("restore_frontend_admitted"), 1, "{label}");
+        assert_eq!(reopened.counters().get("restore_units_admitted"), 3, "{label}");
+        assert_eq!(value(&reopened), cold_value, "{label}: reopen == cold");
+        drop(reopened);
+        fs::remove_dir_all(&copy).unwrap();
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// PLAN-1431 V-02 (1426 gap ②): the real restore gate refuses empty,
+/// trailing-byte, newline-injected and malformed records by name.
 #[test]
-fn cancelled_publish_and_config_switch_restore_parity() {
-    use ace_aac_incremental_conformance as lane;
+fn real_restore_gate_refuses_empty_trailing_and_injected_records() {
+    let id = "a".repeat(64);
+    let sum = checksum_of(&id);
+    assert_named_rejections(vec![
+        ("double-empty", b"\n\n".to_vec(), FrontendReject::EmptyIdentity),
+        (
+            "empty-id",
+            format!("\n{sum}\n").into_bytes(),
+            FrontendReject::EmptyIdentity,
+        ),
+        (
+            "trailing-garbage",
+            format!("{id}\n{sum}\njunk").into_bytes(),
+            FrontendReject::TrailingBytes,
+        ),
+        (
+            "trailing-newline",
+            format!("{id}\n{sum}\n\n").into_bytes(),
+            FrontendReject::TrailingBytes,
+        ),
+        (
+            "newline-injection",
+            format!("{id}\n{sum}\n{id}\n{sum}\n").into_bytes(),
+            FrontendReject::TrailingBytes,
+        ),
+        (
+            "no-terminator",
+            format!("{id}\n{sum}").into_bytes(),
+            FrontendReject::MalformedRecord,
+        ),
+        (
+            "crlf",
+            format!("{id}\r\n{sum}\r\n").into_bytes(),
+            FrontendReject::MalformedRecord,
+        ),
+    ]);
+}
 
-    let ov_ab = lane::overlay_order_digest(&["auto-age.at", "auto-config.at"]);
-    let ov_ba = lane::overlay_order_digest(&["auto-config.at", "auto-age.at"]);
-    let id_base = lane::frontend_identity_key(
-        "schema-v6",
-        "scalar",
-        &ov_ab,
-        "roles-v1",
-        "gen-2f7175c",
-        "art-v1",
-    );
-    let switches = [
-        (
-            "schema",
-            lane::frontend_identity_key(
-                "schema-v7",
-                "scalar",
-                &ov_ab,
-                "roles-v1",
-                "gen-2f7175c",
-                "art-v1",
-            ),
-        ),
-        (
-            "overlay-order",
-            lane::frontend_identity_key(
-                "schema-v6",
-                "scalar",
-                &ov_ba,
-                "roles-v1",
-                "gen-2f7175c",
-                "art-v1",
-            ),
-        ),
-        (
-            "role-map",
-            lane::frontend_identity_key(
-                "schema-v6",
-                "scalar",
-                &ov_ab,
-                "roles-v2",
-                "gen-2f7175c",
-                "art-v1",
-            ),
-        ),
-        (
-            "generator",
-            lane::frontend_identity_key(
-                "schema-v6",
-                "scalar",
-                &ov_ab,
-                "roles-v1",
-                "gen-bd54c6a",
-                "art-v1",
-            ),
-        ),
-    ];
-
-    let dir = scratch("fe-config-cancel");
+/// PLAN-1431 V-02 (1426 gap ②): checksum forgery, another frontend's valid
+/// record, a configuration (capability) switch and a generated-package (wire
+/// schema) switch are refused by the REAL restore entry; the record a
+/// persisted session writes is exactly the admitted shape.
+#[test]
+fn real_restore_gate_refuses_checksum_other_frontend_and_switches() {
+    use ace_av::session::{restore_with_codec, FRONTEND_IDENTITY_RECORD};
+    let dir = scratch("fe-switch");
     let store_dir = dir.join("store");
-    // Real runtime verification: arbitrary frontend-id strings in `caps` are
-    // refused by `mir::verify` (`mir.capability-unknown`), so the session uses
-    // its verified capability set while the store envelope enforces frontend
-    // identity admission fail-closed before calling `restore`.
+    let seed = warmup_persisted(SOURCE, "d_main", &[], &store_dir, PROJECT).unwrap();
+    let id = seed.frontend_identity().unwrap().id().to_string();
+    drop(seed);
+    // The persisted record is the exact two-line shape the gate admits.
+    let record = fs::read(store_dir.join(FRONTEND_IDENTITY_RECORD)).unwrap();
+    assert_eq!(record, record_of(&id));
+    let mut lines = std::str::from_utf8(&record).unwrap().split('\n');
+    assert_eq!(lines.next(), Some(id.as_str()));
+    assert_eq!(lines.next(), Some(checksum_of(&id).as_str()));
+    assert_eq!(lines.next(), Some(""));
+    assert_eq!(lines.next(), None);
+    let legacy = FrontendIdentity::current(&[], &WireCodec::LegacyAbc).unwrap();
+    assert_eq!(legacy.id(), id.as_str());
+    assert_eq!(
+        FrontendRecord::Admitted,
+        ace_av::session::admit_frontend_record(&record, &legacy)
+    );
+    // A store without any record is a legacy store: counted, never matched.
+    let legacy_copy = dir.join("legacy");
+    copy_store(&store_dir, &legacy_copy);
+    fs::remove_file(legacy_copy.join(FRONTEND_IDENTITY_RECORD)).unwrap();
+    let on_legacy = restore(SOURCE, "d_main", &[], &legacy_copy, PROJECT).unwrap();
+    assert_eq!(on_legacy.counters().get("restore_frontend_record_absent"), 1);
+    assert_eq!(on_legacy.counters().get("restore_frontend_admitted"), 0);
+    drop(on_legacy);
+
+    // Configuration and generated-package switches move the REAL identity.
+    let caps = ["ac.runtime.text.v1".to_string()];
+    let with_cap = FrontendIdentity::current(&caps, &WireCodec::LegacyAbc).unwrap();
+    let compact_cap = FrontendIdentity::current(&caps, &WireCodec::CompactAbc).unwrap();
+    assert_ne!(with_cap.id(), legacy.id());
+    assert_ne!(compact_cap.id(), legacy.id());
+
+    let other = "b".repeat(64);
+    assert_named_rejections(vec![
+        (
+            "bad-checksum",
+            format!("{id}\n{}\n", "0".repeat(64)).into_bytes(),
+            FrontendReject::ChecksumMismatch,
+        ),
+        (
+            "other-frontend",
+            record_of(&other),
+            FrontendReject::FrontendMismatch,
+        ),
+    ]);
+
+    // Real configuration switch (capability set) against the persisted store.
+    let cap_switch = restore(SOURCE, "d_main", &caps, &store_dir, PROJECT).unwrap();
+    assert_eq!(
+        cap_switch
+            .counters()
+            .get("restore_frontend_rejected:frontend-mismatch"),
+        1
+    );
+    assert_eq!(cap_switch.counters().get("restore_units_admitted"), 0);
+    assert_eq!(
+        cap_switch.frontend_identity().map(|f| f.id()),
+        Some(with_cap.id())
+    );
+    drop(cap_switch);
+    // Real generated-package switch (ABC wire schema) on the rebound store.
+    let wire_switch = restore_with_codec(SOURCE, "d_main", &caps, &store_dir, PROJECT, WireCodec::CompactAbc)
+        .unwrap();
+    assert_eq!(
+        wire_switch
+            .counters()
+            .get("restore_frontend_rejected:frontend-mismatch"),
+        1
+    );
+    assert_eq!(wire_switch.counters().get("restore_units_admitted"), 0);
+    assert_eq!(
+        wire_switch.frontend_identity().map(|f| f.id()),
+        Some(compact_cap.id())
+    );
+    drop(wire_switch);
+    // Switching back to the original configuration is refused once (the
+    // store names the switched frontend), rebinds, and then warms again.
+    let back = restore(SOURCE, "d_main", &[], &store_dir, PROJECT).unwrap();
+    assert_eq!(
+        back.counters()
+            .get("restore_frontend_rejected:frontend-mismatch"),
+        1
+    );
+    drop(back);
+    let warm = restore(SOURCE, "d_main", &[], &store_dir, PROJECT).unwrap();
+    assert_eq!(warm.counters().get("restore_frontend_admitted"), 1);
+    assert_eq!(warm.counters().get("restore_units_admitted"), 3);
+    let cold = warmup(SOURCE, "d_main", &[]).unwrap();
+    assert_eq!(value(&warm), value(&cold));
+    drop((warm, cold));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// PLAN-1426 V-02 (real session, kept from the retired fixture-envelope
+/// test): a cancelled publication preserves the last valid publication.
+#[test]
+fn cancelled_publish_keeps_last_valid_publication() {
+    let dir = scratch("fe-cancel");
+    let store_dir = dir.join("store");
     let mut session = warmup_persisted(SOURCE, "d_main", &[], &store_dir, PROJECT).unwrap();
-    write_frontend_envelope(&store_dir, &id_base);
     let rev_before = session.revision();
     let snap_before = session.current();
     assert_eq!(value(&session), 3);
-
-    // Prepare a valid edit (3 -> 4) then CANCEL publication; old snapshot & disk
-    // publication MUST remain 3.
     let at = SOURCE.find('3').unwrap() as u64;
     let prepared = session
         .prepare_edit(at, at + 1, b"4".to_vec())
@@ -420,58 +576,6 @@ fn cancelled_publish_and_config_switch_restore_parity() {
     assert_eq!(session.src(), SOURCE);
     assert_eq!(value(&session), 3);
     drop(session);
-
-    // Cancelled restore MUST refuse before admitting any cached unit.
-    assert_eq!(admit_frontend_envelope(&store_dir, &id_base, true), 7);
-
-    // Switch across schema, overlay order, role map, and generator on private copies:
-    // envelope admission MUST refuse with code 8 (frontend-mismatch) and consumer
-    // falls back to a clean cold build (0 old units admitted).
-    for (axis, alt_id) in &switches {
-        let copy = dir.join(format!("switch-{axis}"));
-        copy_store(&store_dir, &copy);
-        let code = admit_frontend_envelope(&copy, alt_id, false);
-        assert_eq!(
-            code, 8,
-            "{axis} switch must reject old frontend envelope (frontend-mismatch)"
-        );
-        let cold_fallback = warmup(SOURCE, "d_main", &[]).unwrap();
-        assert_eq!(cold_fallback.counters().get("restore_units_admitted"), 0);
-        assert_eq!(value(&cold_fallback), 3);
-    }
-
-    // Corrupt envelope bytes on a private copy -> code 2 (corrupt-page), 0 admitted.
-    let corrupt_copy = dir.join("corrupt-env");
-    copy_store(&store_dir, &corrupt_copy);
-    let env_path = corrupt_copy.join("frontend-identity.env");
-    let mut env_bytes = fs::read(&env_path).unwrap();
-    env_bytes[0] ^= 0x01;
-    fs::write(&env_path, env_bytes).unwrap();
-    assert_eq!(admit_frontend_envelope(&corrupt_copy, &id_base, false), 2);
-
-    // Negative control: ensure `caps` rejection still holds (unknown cap never
-    // silently bypasses `mir::verify`).
-    let bad_caps = frontend_caps(&id_base);
-    let mut cap_session = warmup(SOURCE, "d_main", &bad_caps).unwrap();
-    let cap_err = match cap_session.prepare_edit(at, at + 1, b"4".to_vec()) {
-        Err(e) => e,
-        Ok(_) => panic!("unknown frontend capability string must be refused by mir::verify"),
-    };
-    assert!(
-        cap_err.contains("mir.capability-unknown"),
-        "unexpected error: {cap_err}"
-    );
-
-    // Switch back to the original baseline identity on the untouched store:
-    // envelope admits (0), manifest matches (1), all 3 units admitted, and
-    // execution matches a clean cold build (3).
-    assert_eq!(admit_frontend_envelope(&store_dir, &id_base, false), 0);
-    let cold = warmup(SOURCE, "d_main", &[]).unwrap();
-    let restored = restore(SOURCE, "d_main", &[], &store_dir, PROJECT).unwrap();
-    assert_eq!(restored.counters().get("restore_manifest_matched"), 1);
-    assert_eq!(restored.counters().get("restore_units_admitted"), 3);
-    assert_eq!(value(&restored), value(&cold));
-    assert_eq!(value(&restored), 3);
-
+    assert_eq!(value(&reopen(SOURCE, &store_dir)), 3);
     fs::remove_dir_all(dir).unwrap();
 }

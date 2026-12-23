@@ -5,6 +5,7 @@
 pub mod corpus;
 pub mod domain;
 pub mod domain_rows;
+pub mod editor_diagnostics;
 pub mod frontend;
 pub mod generated_profiles;
 pub mod generated_project;

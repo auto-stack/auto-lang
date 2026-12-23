@@ -143,3 +143,22 @@ pub fn frontend_parse_semantic_source(pg List<int>, mode int, src List<List<int>
     if (project_format_text(tree, decls, captures) != 0) { return -1 }
     return project_ast(tree, edges, decls, root, paged_len(src), id, origin, rows)
 }
+
+// PLAN-1431: tolerant observation with the generated adapter's contract
+// (same signature and outputs). The lossless tree is published WITH its
+// error nodes and raw diagnostics; only layout/size/UTF-8/parser resource
+// refusals stay negative. Returns the projected AST row count (>= 0).
+pub fn frontend_observe_semantic_source(pg List<int>, mode int, src List<List<int>>, id int, origin int, root_out List<int>, trees List<List<int>>, edges List<List<int>>, decls List<List<int>>, rows List<List<int>>, diagnostic List<List<int>>, captures_out List<List<int>>) int {
+    if (mode != 0) { return -10 }
+    if (root_out.len() != 1 || trees.len() != 0 || edges.len() != 0 || decls.len() != 0 || rows.len() != 0 || diagnostic.len() != 0 || captures_out.len() != 0) { return -9 }
+    if (paged_check_layout(src, 32768) != 0) { return -9 }
+    if (paged_len(src) > 67108864 || paged_len(src) > 524288) { return -3 }
+    if (!paged_utf8_valid(src)) { return -4 }
+    let root = parse_cst_for_semantics(pg, 0, src, trees, edges, decls, diagnostic, 1048576, 1073741824, captures_out, paged_new(), paged_new())
+    if (root == -4 || root == -5) { return -3 }
+    if (root < 0) { return root }
+    let nrows = project_ast(tree, edges, decls, root, paged_len(src), id, origin, rows)
+    if (nrows < 0) { return nrows }
+    root_out.set(0, root)
+    return nrows
+}

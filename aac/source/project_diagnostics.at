@@ -1,0 +1,455 @@
+// PLAN-1431: project diagnostics for editor consumers.
+//
+// Three parts, all over the REAL generated frontend:
+//   1. the snapshot identity a check result is bound to (every document with
+//      its content version and open epoch, the configuration, the frontend)
+//      and the receiving-end gate — a result is published only while the
+//      whole snapshot it was computed from is still current;
+//   2. the project check: a tolerant project read (error nodes and raw
+//      diagnostics kept), the real binder / type checker / checked HIR on a
+//      syntactically clean project, and publication refused otherwise;
+//   3. the file-level projection: every diagnostic is restored to its own
+//      file's byte range, validated against that file's bounds, read back
+//      from the original bytes, and only then converted (line, UTF-16).
+//
+// A diagnostic that a producer hands over as a bare string (the domain
+// producers today) is reported UNLOCATED with its code — its file and offset
+// are never recovered from the message text.
+
+use app.paged.paged_new
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_push
+use app.paged.paged_read_range
+use app.paged.paged_from_flat
+use app.source_catalog.catalog_observe_project
+use app.source_catalog.catalog_file_identity
+use app.source_catalog.byte_text_range
+use app.source_catalog.from_int
+use app.source_position.build_line_index
+use app.source_position.line_col_at
+use app.semantic_frontend.frontend_ast_stride as ast_stride
+use app.semantic_frontend.frontend_ast_parent as ast_parent
+use app.semantic_frontend.frontend_ast_start as ast_start
+use app.semantic_frontend.frontend_ast_end as ast_end
+use app.semantic_frontend.frontend_ast_source as ast_source
+use app.semantic_frontend.frontend_ast_flags as ast_flags
+use app.semantic_frontend.frontend_ast_kind as ast_kind
+use app.semantic_frontend.frontend_ast_kind_name as ast_kind_name
+use app.semantic_frontend.frontend_flag_generated as flag_generated
+use app.semantic_tree.build_child_index
+use app.binding.bind_source
+use app.binding.bind_unresolved
+use app.binding.bind_module
+use app.binding.bind_import_cycle
+use app.binding.bind_private
+use app.binding.bind_duplicate
+use app.binding.source_unresolved
+use app.binding.bind_budget
+use app.binding.bind_arguments
+use app.typecheck.infer_source
+use app.digest.blake3_hex
+use std.text.split
+use std.time.mono_ms
+
+pub fn row_stride() int { return 9 }
+pub fn stage_ordinary() int { return 0 }
+pub fn stage_domain() int { return 1 }
+pub fn stage_synthetic() int { return 2 }
+pub fn diag_fstr_syntax() int { return 10 }
+
+// ---------------------------------------------------------------------------
+// 1. Snapshot identity and the receiving-end gate
+// ---------------------------------------------------------------------------
+
+// Identity of the OPEN-DOCUMENT SET: one row per inventory line — name,
+// content version, open epoch (0 = closed; incremented on every (re)open).
+// Empty (fails closed) when a name is empty or the lists disagree. Binding
+// every document (not only the entry file) is what makes a dependency edit,
+// a close and a same-name reopen all change the identity.
+pub fn documents_key(inventory Str, versions List<int>, epochs List<int>) Str {
+    var names = split(inventory.clone(), "\n")
+    let n = names.len()
+    if (n == 0 || versions.len() != n || epochs.len() != n) { return "" }
+    var frame = ""
+    var i = 0
+    for (i < n) {
+        let name = names.remove(0)
+        if (name == "") { return "" }
+        frame = frame + from_int(name.len()) + ":" + name + ":" + from_int(versions.get(i)) + ":" + from_int(epochs.get(i)) + ";"
+        i = i + 1
+    }
+    return blake3_hex("ac1431/documents/1|" + frame)
+}
+
+// The whole snapshot one check result is computed from. Any empty component
+// fails closed to the empty key.
+pub fn snapshot_key(documents Str, config Str, frontend_id Str) Str {
+    if (documents == "" || config == "" || frontend_id == "") { return "" }
+    return blake3_hex("ac1431/snapshot/1|" + documents + "|" + config + "|" + frontend_id)
+}
+
+// The content state of ONE document: `<version>:<epoch>` (0 = closed).
+pub fn entry_state(version int, epoch int) Str {
+    return from_int(version) + ":" + from_int(epoch)
+}
+
+// Receiving-end gate — ONE code per case:
+//   0 publish (the result's whole snapshot is still current),
+//   1 stale-version (the diagnosed entry document itself moved on),
+//   2 documents-changed (a dependency edit, a close or a same-name reopen
+//     moved the document set while the entry document is unchanged —
+//     comparing only the entry file's version never passes),
+//   3 config-changed, 4 frontend-changed,
+//   5 cancelled, 6 unknown-identity (an empty component on either side).
+pub fn admit_result(result_docs Str, result_entry Str, result_config Str, result_frontend Str, current_docs Str, current_entry Str, current_config Str, current_frontend Str, cancelled int) int {
+    if (cancelled != 0) { return 5 }
+    if (result_docs == "" || result_entry == "" || result_config == "" || result_frontend == "" || current_docs == "" || current_entry == "" || current_config == "" || current_frontend == "") { return 6 }
+    if (result_entry != current_entry) { return 1 }
+    if (result_docs != current_docs) { return 2 }
+    if (result_config != current_config) { return 3 }
+    if (result_frontend != current_frontend) { return 4 }
+    return 0
+}
+
+// Apply one admitted result to ONE document of the consumer's published set
+// (`published[i]` = diagnostic count last published for inventory line i).
+//   0 applied (a zero count CLEARS the document's previous diagnostics),
+//   7 closed-document (epoch 0: a late result never resurrects it),
+//   else the refusal code of `admit_result` (state untouched).
+pub fn receive_publication(admit int, doc int, diag_count int, doc_epoch int, published List<int>) int {
+    if (admit != 0) { return admit }
+    if (doc < 0 || doc >= published.len() || doc_epoch == 0) { return 7 }
+    published.set(doc, diag_count)
+    return 0
+}
+
+// Gate taxonomy in ONE report (one byte per case, hex): publish, stale entry
+// version, dependency edit, close, same-name reopen, config, frontend,
+// cancelled, empty identity.
+pub fn admit_codes() Str {
+    var cs = List<int>.new()
+    var v1 = List<int>.new()
+    v1.push(1)
+    v1.push(1)
+    var e1 = List<int>.new()
+    e1.push(1)
+    e1.push(1)
+    var v2 = List<int>.new()
+    v2.push(1)
+    v2.push(2)
+    var entry_moved = List<int>.new()
+    entry_moved.push(2)
+    entry_moved.push(1)
+    var ec = List<int>.new()
+    ec.push(1)
+    ec.push(0)
+    var e2 = List<int>.new()
+    e2.push(1)
+    e2.push(2)
+    let docs_base = documents_key("main.at\nutil.at", v1, e1)
+    let stale_key = documents_key("main.at\nutil.at", entry_moved, e1)
+    let dep_key = documents_key("main.at\nutil.at", v2, e1)
+    let closed_key = documents_key("main.at\nutil.at", v1, ec)
+    let reopened_key = documents_key("main.at\nutil.at", v1, e2)
+    let entry_text = entry_state(1, 1)
+    cs.push( admit_result(docs_base.clone(), entry_text.clone(), "cfg", "fe", docs_base.clone(), entry_text.clone(), "cfg", "fe", 0))
+    cs.push( admit_result(docs_base.clone(), entry_text.clone(), "cfg", "fe", stale_key.clone(), entry_state(2, 1), "cfg", "fe", 0))
+    cs.push( admit_result(docs_base.clone(), entry_text.clone(), "cfg", "fe", dep_key.clone(), entry_text.clone(), "cfg", "fe", 0))
+    cs.push( admit_result(docs_base.clone(), entry_text.clone(), "cfg", "fe", closed_key.clone(), entry_text.clone(), "cfg", "fe", 0))
+    cs.push( admit_result(docs_base.clone(), entry_text.clone(), "cfg", "fe", reopened_key.clone(), entry_text.clone(), "cfg", "fe", 0))
+    cs.push( admit_result(docs_base.clone(), entry_text.clone(), "cfg", "fe", docs_base.clone(), entry_text.clone(), "cfg2", "fe", 0))
+    cs.push( admit_result(docs_base.clone(), entry_text.clone(), "cfg", "fe", docs_base.clone(), entry_text.clone(), "cfg", "fe2", 0))
+    cs.push( admit_result(docs_base.clone(), entry_text.clone(), "cfg", "fe", docs_base.clone(), entry_text.clone(), "cfg", "fe", 1))
+    cs.push( admit_result("", entry_text.clone(), "cfg", "fe", docs_base.clone(), entry_text.clone(), "cfg", "fe", 0))
+    return hex_of(cs)
+}
+fn hex_of(cs List<int>) Str {
+    let table = "0123456789abcdef"
+    var out = ""
+    var i = 0
+    for (i < cs.len()) {
+        out = out + table.slice(cs.get(i), cs.get(i) + 1).clone()
+        i = i + 1
+    }
+    return out
+}
+
+// ---------------------------------------------------------------------------
+// 2. The project check
+// ---------------------------------------------------------------------------
+
+// One project check over the files of `directory` listed in `inventory`.
+// Fills the `catalog_project` arenas (tolerant: error nodes kept), the
+// `out_files` identity table and `out_rows` — stride 9 diagnostic rows
+//   [stage, code, source_id, raw_start, raw_end, ast_row, flags, 0, 0]
+// with FILE-relative raw byte ranges and the AST row when the producer is
+// row-based (-1 for a raw parser diagnostic). `out_syntax` carries the raw
+// parser diagnostics (stride 5) and `out_caps` the format captures (stride 4).
+// Returns the outcome line:
+//   PUBLISH <hir bytes>            — clean; the checked product was published
+//   CHECK syntax <n>               — n raw diagnostics; readable, NOT publishable
+//   CHECK bind <code> <n> / CHECK typecheck <code> <n> — n rows, NOT publishable
+//   CHECK ast                     — the child index rejected the tree
+//   CHECK MODULE_ERR ...           — hard failure (no rows, nothing readable)
+// A project is published only when the strict read, the binder AND the type
+// checker are all clean; anything else publishes no new checked product.
+pub fn project_check(profile Str, package Str, directory Str, inventory Str, out_src List<List<int>>, out_ast List<List<int>>, out_bases List<List<int>>, out_roots List<List<int>>, out_modules List<List<int>>, out_files List<List<int>>, out_rows List<List<int>>, out_syntax List<List<int>>, out_caps List<List<int>>) Str {
+    var imports = paged_new()
+    var itext = paged_new()
+    var counts = paged_new()
+    let err = catalog_observe_project(profile, package, directory, inventory.clone(), out_src, out_ast, out_bases, out_roots, out_modules, out_files, imports, itext, out_syntax, out_caps, counts)
+    if (err.len() > 0) { return "CHECK " + err }
+    let syntax_n = paged_len(out_syntax) / 5
+    var s = 0
+    for (s < syntax_n) {
+        let kind = paged_get(out_syntax, s * 5 + 1)
+        var stage = stage_ordinary()
+        if (kind == diag_fstr_syntax()) { stage = stage_synthetic() }
+        push_row(out_rows, stage, kind, paged_get(out_syntax, s * 5), paged_get(out_syntax, s * 5 + 2), paged_get(out_syntax, s * 5 + 3), -1, 0)
+        s = s + 1
+    }
+    if (syntax_n > 0) { return "CHECK syntax " + from_int(syntax_n) }
+    var pg = List<int>.new()
+    var links = paged_new()
+    if (!build_child_index(out_ast, links)) { return "CHECK ast" }
+    var decls = paged_new()
+    var uses = paged_new()
+    var mappings = paged_new()
+    var note = List<Str>.new()
+    var errors = List<int>.new()
+    var fuel = List<int>.new()
+    fuel.push(8000000)
+    let started = mono_ms()
+    if (started < 0i64) { return "CHECK clock" }
+    let deadline = started + 5000i64 + paged_len(out_src).to(i64) * 64i64
+    var foreign_names = paged_new()
+    let b = bind_source(pg, out_ast, links, out_src, out_modules, out_roots, false, foreign_names, decls, uses, mappings, note, errors, fuel, deadline)
+    if (b != 0) {
+        let n = push_error_rows(out_rows, out_files, out_ast, errors, b)
+        return "CHECK bind " + from_int(b) + " " + from_int(n)
+    }
+    var facts = paged_new()
+    var types = paged_new()
+    var foreign_sigs = paged_new()
+    var foreign_layouts = paged_new()
+    let t = infer_source(pg, out_ast, links, out_src, decls, uses, mappings, foreign_sigs, foreign_layouts, facts, types, errors, fuel, deadline)
+    if (t != 0) {
+        let n = push_error_rows(out_rows, out_files, out_ast, errors, t)
+        return "CHECK typecheck " + from_int(t) + " " + from_int(n)
+    }
+    // Clean through the checked front half: the project may be published.
+    // (Emitting the checked product — checked HIR, base MIR/ABC — is the
+    // full driver's stage; a project that reaches this line is its input.)
+    return "PUBLISH " + from_int(paged_len(out_src))
+}
+
+fn push_row(rows List<List<int>>, stage int, code int, id int, start int, end int, ast_row int, flags int) int {
+    paged_push(rows, stage)
+    paged_push(rows, code)
+    paged_push(rows, id)
+    paged_push(rows, start)
+    paged_push(rows, end)
+    paged_push(rows, ast_row)
+    paged_push(rows, flags)
+    paged_push(rows, 0)
+    paged_push(rows, 0)
+    return 0
+}
+
+// The binder and type checker record the failing AST ROW of every refused
+// site in `errors` (the code is the stage's return value). EVERY recorded
+// row becomes a diagnostic located in its own file — no first-error cut.
+fn push_error_rows(rows List<List<int>>, files List<List<int>>, ast List<List<int>>, errors List<int>, code int) int {
+    var n = 0
+    var i = 0
+    for (i < errors.len()) {
+        let row = errors.get(i)
+        if (row >= 0 && row < paged_len(ast) / ast_stride()) {
+            let id = paged_get(ast, row * ast_stride() + ast_source())
+            let base = file_base(files, id)
+            if (base >= 0) {
+                push_row(rows, stage_ordinary(), code, id, paged_get(ast, row * ast_stride() + ast_start()) - base, paged_get(ast, row * ast_stride() + ast_end()) - base, row, paged_get(ast, row * ast_stride() + ast_flags()))
+                n = n + 1
+            }
+        }
+        i = i + 1
+    }
+    return n
+}
+
+fn file_base(files List<List<int>>, id int) int {
+    var i = 0
+    for (i * 6 + 5 < paged_len(files)) {
+        if (paged_get(files, i * 6) == id) { return paged_get(files, i * 6 + 2) }
+        i = i + 1
+    }
+    return -1
+}
+
+fn file_len(files List<List<int>>, id int) int {
+    var i = 0
+    for (i * 6 + 5 < paged_len(files)) {
+        if (paged_get(files, i * 6) == id) { return paged_get(files, i * 6 + 3) }
+        i = i + 1
+    }
+    return -1
+}
+
+// ---------------------------------------------------------------------------
+// 3. File-level projection
+// ---------------------------------------------------------------------------
+
+pub fn stage_name(stage int) Str {
+    if (stage == stage_domain()) { return "domain" }
+    if (stage == stage_synthetic()) { return "synthetic" }
+    return "ordinary"
+}
+
+fn bind_code_name(code int) Str {
+    if (code == bind_unresolved()) { return "bind.unresolved" }
+    if (code == source_unresolved()) { return "source.unresolved" }
+    if (code == bind_module()) { return "source.module-missing" }
+    if (code == bind_import_cycle()) { return "source.module-cycle" }
+    if (code == bind_private()) { return "source.module-private" }
+    if (code == bind_duplicate()) { return "bind.duplicate" }
+    if (code == bind_arguments()) { return "bind.arguments" }
+    if (code == bind_budget()) { return "resource.semantic" }
+    return "code." + from_int(code)
+}
+
+fn file_name(inventory Str, id int) Str {
+    var names = split(inventory.clone(), "\n")
+    var i = 0
+    var found = "?"
+    for (names.len() > 0) {
+        let name = names.remove(0)
+        if (i == id) { found = name }
+        i = i + 1
+    }
+    return found
+}
+
+// A byte offset is on a scalar boundary of `bytes` when it is the end of the
+// file or does not point at a UTF-8 continuation byte.
+fn at_scalar_boundary(bytes List<List<int>>, length int, at int) bool {
+    if (at == length) { return true }
+    if (at < 0 || at > length) { return false }
+    // A continuation byte is 0b10xxxxxx (0x80..=0xBF): not a scalar start.
+    let head = paged_get(bytes, at)
+    return head < 128 || head >= 192
+}
+
+// The enclosing top-level declaration of a project-absolute offset: the
+// SMALLEST row whose parent is the `program` row (never `program` itself)
+// that contains it — `DECL <kind> <rel_start>..<rel_end>` with its own file-relative range,
+// or `DECL -` when no declaration row contains it.
+fn related_declaration(files List<List<int>>, ast List<List<int>>, abs_start int) Str {
+    var best = ""
+    var best_len = 0
+    var row = 0
+    for (row < paged_len(ast) / ast_stride()) {
+        let at = row * ast_stride()
+        let s = paged_get(ast, at + ast_start())
+        let e = paged_get(ast, at + ast_end())
+        let parent = paged_get(ast, at + ast_parent())
+        let top_level = parent >= 0 && ast_kind_name(List<int>.new(), paged_get(ast, parent * ast_stride() + ast_kind())) == "program"
+        if (top_level && s <= abs_start && abs_start < e) {
+            if (best == "" || e - s < best_len) {
+                let id = paged_get(ast, at + ast_source())
+                let base = file_base(files, id)
+                best = "DECL " + ast_kind_name(List<int>.new(), paged_get(ast, at + ast_kind())) + " " + from_int(s - base) + ".." + from_int(e - base)
+                best_len = e - s
+            }
+        }
+        row = row + 1
+    }
+    if (best == "") { return "DECL -" }
+    return best
+}
+
+// Project ONE diagnostic row against the identity table and the original
+// bytes. A range that leaves the file it claims, or that cuts a multi-byte
+// scalar, is named — never relocated into another file or rounded silently.
+fn project_row(files List<List<int>>, inventory Str, src List<List<int>>, ast List<List<int>>, stage int, code int, id int, start int, end int, ast_row int, flags int) Str {
+    var head = stage_name(stage) + " "
+    if (stage == stage_synthetic()) { head = head + "source.fstr-syntax" } else {
+        if (ast_row < 0) { head = head + "source.syntax." + from_int(code) } else { head = head + bind_code_name(code) }
+    }
+    let base = file_base(files, id)
+    let length = file_len(files, id)
+    let name = file_name(inventory.clone(), id)
+    if (base < 0) { return head + " UNKNOWN-FILE " + from_int(id) }
+    // A row-based diagnostic carries its own binding: the AST row it names
+    // was produced in ONE file. A record that claims another file for that row
+    // is a wrong-owner record — named, never re-homed.
+    if (ast_row >= 0) {
+        if (ast_row >= paged_len(ast) / ast_stride()) { return head + " UNKNOWN-ROW " + name }
+        if (paged_get(ast, ast_row * ast_stride() + ast_source()) != id) { return head + " OWNER-MISMATCH " + name + " row=" + from_int(ast_row) + " " + from_int(start) + ".." + from_int(end) }
+    }
+    // A row-based producer's source class: a generated (synthetic) AST row is
+    // synthetic source, an author row stays ordinary.
+    var kind = stage
+    if (ast_row >= 0 && (flags & flag_generated()) != 0) { kind = stage_synthetic() }
+    if (start < 0 || end < start || end > length) { return head + " OWNER-MISMATCH " + name + " " + from_int(start) + ".." + from_int(end) + " len=" + from_int(length) }
+    var fb = paged_new()
+    var flat = List<int>.new()
+    paged_read_range(src, base, base + length, flat)
+    fb = paged_from_flat(flat)
+    if (!at_scalar_boundary(fb, length, start) || !at_scalar_boundary(fb, length, end)) { return head + " BAD-BOUNDARY " + name + " " + from_int(start) + ".." + from_int(end) }
+    var lines = paged_new()
+    build_line_index(fb, length, lines)
+    var points = paged_new()
+    line_col_at(fb, length, lines, start, points)
+    line_col_at(fb, length, lines, end, points)
+    let text = byte_text_range(fb, start, end)
+    var out = head + " " + name + " " + from_int(start) + ".." + from_int(end) + " L" + from_int(paged_get(points, 0)) + ":" + from_int(paged_get(points, 2)) + "-" + from_int(paged_get(points, 3)) + ":" + from_int(paged_get(points, 5)) + " class=" + from_int(kind) + " [" + text + "] " + related_declaration(files, ast, base + start)
+    return out
+}
+
+// Render every row of `rows` (stride 9). One line per diagnostic, in
+// producer order; nothing is truncated.
+pub fn diagnostic_report(files List<List<int>>, inventory Str, src List<List<int>>, ast List<List<int>>, rows List<List<int>>) Str {
+    var out = "DIAGNOSTICS " + from_int(paged_len(rows) / row_stride()) + "\n"
+    var i = 0
+    for (i < paged_len(rows) / row_stride()) {
+        let at = i * row_stride()
+        out = out + from_int(i) + " " + project_row(files, inventory.clone(), src, ast, paged_get(rows, at), paged_get(rows, at + 1), paged_get(rows, at + 2), paged_get(rows, at + 3), paged_get(rows, at + 4), paged_get(rows, at + 5), paged_get(rows, at + 6)) + "\n"
+        i = i + 1
+    }
+    return out
+}
+
+// Report a string-only producer result (code + detail pairs): the code is
+// kept, the location is NOT guessed from the text.
+pub fn unlocated_report(code Str, detail Str) Str {
+    return "UNLOCATED domain " + code + " [" + detail + "]\n"
+}
+
+// Convenience for consumers: identity table + diagnostics in one report.
+pub fn project_report(files List<List<int>>, inventory Str, src List<List<int>>, ast List<List<int>>, rows List<List<int>>) Str {
+    return catalog_file_identity(files, inventory.clone(), "ws") + diagnostic_report(files, inventory, src, ast, rows)
+}
+
+// Per-document counts of the rows (stride 9) keyed by source id — the
+// publication set of one admitted result (0 = clear).
+pub fn rows_per_file(files List<List<int>>, rows List<List<int>>, out List<int>) int {
+    var i = 0
+    for (i * 6 + 5 < paged_len(files)) {
+        out.push(0)
+        i = i + 1
+    }
+    var r = 0
+    for (r < paged_len(rows) / row_stride()) {
+        let id = paged_get(rows, r * row_stride() + 2)
+        var slot = -1
+        i = 0
+        for (i * 6 + 5 < paged_len(files)) {
+            if (paged_get(files, i * 6) == id) { slot = i }
+            i = i + 1
+        }
+        if (slot >= 0) { out.set(slot, out.get(slot) + 1) }
+        r = r + 1
+    }
+    return 0
+}

@@ -21,7 +21,7 @@ const SOURCE_CATALOG: &str = include_str!("../../../../aac/source/source_catalog
 const SOURCE_POSITION: &str = include_str!("../../../../aac/source/source_position.at");
 const SEMANTIC_TREE: &str = include_str!("../../../../aac/semantics/semantic_tree.at");
 
-const CORE_HIR_DEPS: &[(&str, &str)] = &[
+pub(crate) const CORE_HIR_DEPS: &[(&str, &str)] = &[
     (
         "atom_data.at",
         include_str!("../../../../aac/support/atom_data.at"),
@@ -126,7 +126,7 @@ fn run_on_big_stack<F: FnOnce() + Send + 'static>(f: F) {
     handle.join().expect("big-stack test thread panicked");
 }
 
-fn retain_reachable_std_inputs(
+pub(crate) fn retain_reachable_std_inputs(
     std_inputs: Vec<PackageModuleInput>,
     app_files: &[(String, String)],
 ) -> Vec<PackageModuleInput> {
@@ -170,7 +170,7 @@ fn retain_reachable_std_inputs(
 /// Drop app modules the entry does not transitively `use` (closure trimming
 /// keeps the debug AV compile inside the per-case budget without changing
 /// any oracle).
-fn retain_reachable_app_files(files: Vec<(String, String)>) -> Vec<(String, String)> {
+pub(crate) fn retain_reachable_app_files(files: Vec<(String, String)>) -> Vec<(String, String)> {
     let by_id: BTreeMap<String, (String, String)> = files
         .into_iter()
         .map(|(name, src)| {
@@ -221,7 +221,7 @@ fn generated_auto_modules() -> Vec<(String, String)> {
     closure
 }
 
-fn generated_profile_modules() -> Vec<(String, String)> {
+pub(crate) fn generated_profile_modules() -> Vec<(String, String)> {
     let files = fixture_profile_files("aac").expect("aac fixture bundle");
     let (_bundle, mut closure) = assemble_profile_files("aac", &files).expect("assemble aac");
     closure.push((
@@ -237,7 +237,35 @@ fn generated_profile_modules() -> Vec<(String, String)> {
     closure
 }
 
-fn generated_project_closure() -> Vec<(String, String)> {
+/// PLAN-1431: the same project closure for an explicitly named profile
+/// (e.g. `age-component`); the binder/type-checker modules ride along because
+/// the diagnostics module imports them.
+pub(crate) fn project_closure_for(profile: &str) -> Vec<(String, String)> {
+    use ace_aac_syntax_conformance::m4_profiles::{assemble_profile_files, fixture_profile_files};
+    let files = fixture_profile_files(profile).expect("profile fixture bundle");
+    let (_bundle, mut mods) = assemble_profile_files(profile, &files).expect("assemble profile");
+    mods.push((
+        "paged_file.at".to_string(),
+        ace_aac_syntax_conformance::PAGED_FILE_SOURCE.to_string(),
+    ));
+    mods.push(("source_catalog.at".to_string(), SOURCE_CATALOG.to_string()));
+    mods.push(("source_position.at".to_string(), SOURCE_POSITION.to_string()));
+    mods.push(("semantic_tree.at".to_string(), SEMANTIC_TREE.to_string()));
+    for (name, src) in CORE_HIR_DEPS {
+        mods.push(((*name).to_string(), (*src).to_string()));
+    }
+    mods.push((
+        "platform_data.at".to_string(),
+        ace_aac_syntax_conformance::platform_signatures_source(),
+    ));
+    mods.push((
+        "hir_schema_data.at".to_string(),
+        ace_aac_syntax_conformance::hir_schema_source(),
+    ));
+    mods
+}
+
+pub(crate) fn generated_project_closure() -> Vec<(String, String)> {
     let mut mods = generated_profile_modules();
     for (name, src) in CORE_HIR_DEPS {
         mods.push(((*name).to_string(), (*src).to_string()));
@@ -253,12 +281,12 @@ fn generated_project_closure() -> Vec<(String, String)> {
     mods
 }
 
-struct PreparedAv {
-    snap: std::sync::Arc<ace_av_core::program_snapshot::ProgramSnapshot>,
-    needs_platform: bool,
+pub(crate) struct PreparedAv {
+    pub(crate) snap: std::sync::Arc<ace_av_core::program_snapshot::ProgramSnapshot>,
+    pub(crate) needs_platform: bool,
 }
 
-fn prepare_av(tag: &str, files: &[(String, String)]) -> PreparedAv {
+pub(crate) fn prepare_av(tag: &str, files: &[(String, String)]) -> PreparedAv {
     let files = retain_reachable_app_files(files.to_vec());
     let (raw_std_inputs, needs_in) =
         ace_source_query::modules::packages::assemble_auto_package_stdlib_inputs(&files);
@@ -349,11 +377,11 @@ fn prepare_av(tag: &str, files: &[(String, String)]) -> PreparedAv {
 }
 
 impl PreparedAv {
-    fn run(&self, tag: &str) -> String {
+    pub(crate) fn run(&self, tag: &str) -> String {
         self.run_env(tag, &[])
     }
 
-    fn run_env(&self, tag: &str, env: &[(&str, &str)]) -> String {
+    pub(crate) fn run_env(&self, tag: &str, env: &[(&str, &str)]) -> String {
         let grants: Vec<String> = if self.needs_platform {
             PLATFORM_CAPS.iter().map(|s| (*s).to_string()).collect()
         } else {
@@ -391,7 +419,7 @@ impl PreparedAv {
     }
 }
 
-const PLATFORM_CAPS: &[&str] = &[
+pub(crate) const PLATFORM_CAPS: &[&str] = &[
     "platform.clock",
     "platform.mem",
     "platform.io.write",
@@ -406,7 +434,7 @@ const PLATFORM_CAPS: &[&str] = &[
     "platform.process.argv",
 ];
 
-fn auto_lit(s: &str) -> String {
+pub(crate) fn auto_lit(s: &str) -> String {
     let mut out = String::from("\"");
     for ch in s.chars() {
         match ch {

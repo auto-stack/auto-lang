@@ -1,0 +1,66 @@
+// PLAN-1426 axis-switch fixture report (baseline, overlay-order swap, schema,
+// profile, dialect map, generator, artifact digest, switch-back). Test support
+// only: PLAN-1431 moved it out of the production `aac/store/store.at`, where
+// it hard-coded fixture identities.
+use app.store.overlay_order_digest
+use app.store.frontend_identity_key
+use app.store.bound_build_identity
+use app.store.bound_frontend_same
+use app.store.restore_bound_codes
+use app.store.six_axis_key
+use app.query.frontend_fact_key
+use app.query.frontend_reuse_bound_codes
+
+pub fn frontend_identity_report() Str {
+    var o_ab = List<Str>.new()
+    o_ab.push("auto-age.at")
+    o_ab.push("auto-config.at")
+    let ov_ab = overlay_order_digest(o_ab)
+    var o_ba = List<Str>.new()
+    o_ba.push("auto-config.at")
+    o_ba.push("auto-age.at")
+    let ov_ba = overlay_order_digest(o_ba)
+    let base = frontend_identity_key("schema-v6", "scalar", ov_ab.clone(), "roles-v1", "gen-2f7175c", "art-v1")
+    var out = base.clone()
+    out = out + "," + frontend_identity_key("schema-v7", "scalar", ov_ab.clone(), "roles-v1", "gen-2f7175c", "art-v1")
+    out = out + "," + frontend_identity_key("schema-v6", "config-document", ov_ab.clone(), "roles-v1", "gen-2f7175c", "art-v1")
+    out = out + "," + frontend_identity_key("schema-v6", "scalar", ov_ba.clone(), "roles-v1", "gen-2f7175c", "art-v1")
+    out = out + "," + frontend_identity_key("schema-v6", "scalar", ov_ab.clone(), "roles-v2", "gen-2f7175c", "art-v1")
+    out = out + "," + frontend_identity_key("schema-v6", "scalar", ov_ab.clone(), "roles-v1", "gen-bd54c6a", "art-v1")
+    out = out + "," + frontend_identity_key("schema-v6", "scalar", ov_ab.clone(), "roles-v1", "gen-2f7175c", "art-v2")
+    var o_back = List<Str>.new()
+    o_back.push("auto-age.at")
+    o_back.push("auto-config.at")
+    let ov_back = overlay_order_digest(o_back)
+    out = out + "," + frontend_identity_key("schema-v6", "scalar", ov_back.clone(), "roles-v1", "gen-2f7175c", "art-v1")
+    return out + "," + overlay_order_digest(o_ab)
+}
+
+// PLAN-1431 (1426 gap ③): bound-identity evidence over the production
+// `store.at` / `query.at` entries. Test support only.
+//   <restore_bound_codes>|<frontend_reuse_bound_codes>|<list intact>|<8 fail-closed flags>|
+//   <bound_frontend_same: empty stored, equal, empty current, all empty>
+pub fn bound_identity_report() Str {
+    let build = six_axis_key("aac-build/1", "mn-windows-x64/1", "stdlib-a/1", "grammar-v2/1", "pass-lower/1", "bridge-ac/1")
+    var o = List<Str>.new()
+    o.push("auto-age.at")
+    o.push("auto-config.at")
+    let ov = overlay_order_digest(o)
+    let ov_again = overlay_order_digest(o)
+    let fe = frontend_identity_key("schema-v6", "scalar", ov.clone(), "roles-v1", "gen-a", "art-v1")
+    let bound = bound_build_identity(build.clone(), fe.clone())
+    var intact = "drained"
+    if (ov == ov_again) { intact = "same" }
+    var closed = ""
+    if (frontend_identity_key("", "scalar", ov.clone(), "roles-v1", "gen-a", "art-v1") == "") { closed = closed + "1" } else { closed = closed + "0" }
+    if (frontend_identity_key("schema-v6", "", ov.clone(), "roles-v1", "gen-a", "art-v1") == "") { closed = closed + "1" } else { closed = closed + "0" }
+    if (frontend_identity_key("schema-v6", "scalar", "", "roles-v1", "gen-a", "art-v1") == "") { closed = closed + "1" } else { closed = closed + "0" }
+    if (frontend_identity_key("schema-v6", "scalar", ov.clone(), "", "gen-a", "art-v1") == "") { closed = closed + "1" } else { closed = closed + "0" }
+    if (frontend_identity_key("schema-v6", "scalar", ov.clone(), "roles-v1", "", "art-v1") == "") { closed = closed + "1" } else { closed = closed + "0" }
+    if (frontend_identity_key("schema-v6", "scalar", ov.clone(), "roles-v1", "gen-a", "") == "") { closed = closed + "1" } else { closed = closed + "0" }
+    if (bound_build_identity("", fe.clone()) == "") { closed = closed + "1" } else { closed = closed + "0" }
+    if (bound_build_identity(build.clone(), "") == "") { closed = closed + "1" } else { closed = closed + "0" }
+    if (frontend_fact_key("infer-body", "logical-A", "sig-v5", "body-v7", "c", "") == "") { closed = closed + "1" } else { closed = closed + "0" }
+    let same = bound_frontend_same("", build.clone(), fe.clone()) + "," + bound_frontend_same(bound.clone(), build.clone(), fe.clone()) + "," + bound_frontend_same(bound.clone(), build.clone(), "") + "," + bound_frontend_same("", "", "")
+    return restore_bound_codes() + "|" + frontend_reuse_bound_codes() + "|" + intact + "|" + closed + "|" + same
+}

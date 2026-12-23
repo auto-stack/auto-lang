@@ -881,7 +881,16 @@ fn source_rows(pg List<int>, bytes List<List<int>>, id int, rows List<List<int>>
                 }
             }
         }
-        return "ERROR source.syntax " + from_int(id) + " " + from_int(ds) + ".." + from_int(de) + "\n"
+        // PLAN-1431 (V-03): the first diagnostic keeps its line; EVERY raw
+        // diagnostic follows as ` | <kind> <start>..<end>` — a single-diagnostic
+        // cut lost the delimiter-mismatch primary position behind an EOF one.
+        var all = "ERROR source.syntax " + from_int(id) + " " + from_int(ds) + ".." + from_int(de)
+        var di = 0
+        for (di < paged_len(diagnostic) / 4) {
+            all = all + " | " + from_int(paged_get(diagnostic, di * 4)) + " " + from_int(paged_get(diagnostic, di * 4 + 1)) + ".." + from_int(paged_get(diagnostic, di * 4 + 2))
+            di = di + 1
+        }
+        return all + "\n"
     }
     if (parsed < 0) { return "ERROR source.projection\n" }
     return ""

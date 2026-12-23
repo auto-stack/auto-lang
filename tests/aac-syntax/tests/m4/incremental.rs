@@ -669,11 +669,16 @@ fn v02_store_and_query_frontend_identity_on_av() {
             ("paged.at".to_string(), PAGED_SOURCE.to_string()),
             ("digest.at".to_string(), DIGEST_SOURCE.to_string()),
             ("store.at".to_string(), STORE_AT.to_string()),
+            (
+                "identity_report.at".to_string(),
+                include_str!("../../../../tests/incremental/support/frontend_identity_report.at").to_string(),
+            ),
             ("query.at".to_string(), QUERY_AT.to_string()),
             (
                 "main.at".to_string(),
                 "\
-use app.store.frontend_identity_report
+use app.identity_report.frontend_identity_report
+use app.identity_report.bound_identity_report
 use app.store.frontend_store_codes
 use app.query.frontend_query_codes
 fn main() Str {
@@ -688,10 +693,23 @@ fn main() Str {
         assert_eq!(parts.next(), Some("00010203040506070800010203040506"));
         assert_eq!(parts.next(), Some("00010203040506"));
         let ids: Vec<&str> = parts.next().unwrap().split(',').collect();
-        assert_eq!(ids.len(), 8);
+        assert_eq!(ids.len(), 9);
         assert_eq!(ids[0], ids[7], "switch-back must restore baseline key");
         for i in 1..7 {
             assert_ne!(ids[0], ids[i], "axis switch #{i} must invalidate key");
         }
+        // PLAN-1431 (1426 gap ③): the report re-digests the SAME overlay list
+        // after the baseline derivation — equal only if `overlay_order_digest`
+        // left the caller's list intact (the old `remove(0)` loop drained it).
+        assert_eq!(ids[8].len(), 64, "the overlay digest itself: {ids:?}");
+        assert!(ids[8].bytes().all(|b| b.is_ascii_hexdigit()));
+        // PLAN-1431: bound-restore taxonomy 0 admit / 1 no record / 2 corrupt /
+        // 8 frontend switched / 7 cancelled / 8 empty current frontend /
+        // 1 both empty; bound-reuse 0 / 1 / 5 / 5 / 6; every empty axis fails
+        // closed; `"" == ""` never matches.
+        assert_eq!(
+            parts.next(),
+            Some("00010208070801|0001050506|same|111111111|0,1,0,0")
+        );
     });
 }

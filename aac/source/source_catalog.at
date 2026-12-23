@@ -20,6 +20,7 @@ use app.semantic_frontend.frontend_catalog_program
 use app.semantic_frontend.frontend_field_name as field_name
 use app.semantic_frontend.frontend_flag_generated as flag_generated
 use app.semantic_frontend.frontend_parse_profile_source
+use app.semantic_frontend.frontend_observe_semantic_source
 use app.semantic_frontend.frontend_program_ok as pg_ok
 use app.semantic_frontend.frontend_str_to_bytes as str_to_bytes
 use std.bytes.decode_utf8
@@ -643,6 +644,145 @@ pub fn catalog_project(profile Str, package Str, directory Str, inventory Str, o
     paged_copy_into(out_files, files)
     paged_copy_into(out_imports, import_rows)
     paged_copy_into(out_import_text, import_text)
+    return ""
+}
+
+// PLAN-1431: tolerant project read for the diagnostics consumer. Same
+// inventory/package rules and the same shared arenas as `catalog_project`,
+// but every module goes through the frontend's TOLERANT observation, so a
+// module with syntax errors still contributes its error nodes and raw
+// diagnostics and the other modules stay readable. Fills the `catalog_project`
+// outputs plus:
+//   out_diags  stride 5 rows [source_id, kind, raw_start, raw_end, param]
+//              (raw diagnostics, FILE-relative byte ranges, never truncated)
+//   out_caps   stride 4 rows [source_id, cap0, cap1, cap2] — the format
+//              normalization captures (synthetic-source ranges)
+// Returns "" when the project was read (with or without diagnostics), or
+// `MODULE_ERR ...` for a hard failure (unreadable/oversized/bad-UTF-8 module,
+// bad identity, missing public module, import cycle); on a hard failure every
+// output buffer stays untouched. `out_syntax` receives one count per module
+// (source-id order): its raw diagnostic count — a project with any non-zero
+// entry is readable but NOT publishable.
+pub fn catalog_observe_project(profile Str, package Str, directory Str, inventory Str, out_src List<List<int>>, out_ast List<List<int>>, out_bases List<List<int>>, out_roots List<List<int>>, out_modules List<List<int>>, out_files List<List<int>>, out_imports List<List<int>>, out_import_text List<List<int>>, out_diags List<List<int>>, out_caps List<List<int>>, out_syntax List<List<int>>) Str {
+    let pg = frontend_catalog_program(profile.clone())
+    if (!pg_ok(pg)) { return "MODULE_ERR GRAMMAR" }
+    var names = split(inventory.clone(), "\n")
+    let count = names.len()
+    var seen = paged_new()
+    var graph = paged_new()
+    var project_src = paged_new()
+    var project_ast = paged_new()
+    var bases = paged_new()
+    var roots = paged_new()
+    var modules = paged_new()
+    var files = paged_new()
+    var import_rows = paged_new()
+    var import_text = paged_new()
+    var all_diags = paged_new()
+    var all_caps = paged_new()
+    var syntax_counts = paged_new()
+    for (names.len() > 0) {
+        let name = names.remove(0)
+        let kind = file_kind(name.clone())
+        if (kind < 0) { continue }
+        let module = module_name(name.clone(), kind)
+        if (!identifier(module.clone())) { return "MODULE_ERR NAME " + name.clone() }
+        let id = inventory_id(inventory.clone(), name.clone())
+        if (seen_file(seen, id)) { return "MODULE_ERR DUPLICATE " + name.clone() }
+        paged_push(seen, id)
+        if (kind > 0 && inventory_id(inventory.clone(), module + ".at") < 0) {
+            return "MODULE_ERR PUBLIC " + name
+        }
+        var src = paged_new()
+        let loaded = paged_read_file_capped(join(directory.clone(), name.clone()), 524288, src)
+        if (loaded < 0) { return "MODULE_ERR READ " + name.clone() }
+        if (loaded == 1) { return "MODULE_ERR RESOURCE " + name.clone() }
+        if (!paged_utf8_valid(src)) { return "MODULE_ERR UTF8 " + name.clone() }
+        var ast = paged_new()
+        var diags = paged_new()
+        var trees = paged_new()
+        var edges = paged_new()
+        var decls = paged_new()
+        var caps = paged_new()
+        var meta = List<int>.new()
+        meta.push(0)
+        let status = frontend_observe_semantic_source(pg, 0, src, id, 0, meta, trees, edges, decls, ast, diags, caps)
+        if (status == -2 || status == -3 || status == -4 || status == -5) { return "MODULE_ERR RESOURCE " + name.clone() }
+        if (status < 0) { return "MODULE_ERR PARSER " + name.clone() }
+        let diag_count = paged_len(diags) / 4
+        paged_push(syntax_counts, diag_count)
+        var d = 0
+        for (d < diag_count) {
+            paged_push(all_diags, id)
+            paged_push(all_diags, paged_get(diags, d * 4))
+            paged_push(all_diags, paged_get(diags, d * 4 + 1))
+            paged_push(all_diags, paged_get(diags, d * 4 + 2))
+            paged_push(all_diags, paged_get(diags, d * 4 + 3))
+            d = d + 1
+        }
+        var c = 0
+        for (c < paged_len(caps) / 3) {
+            paged_push(all_caps, id)
+            paged_push(all_caps, paged_get(caps, c * 3))
+            paged_push(all_caps, paged_get(caps, c * 3 + 1))
+            paged_push(all_caps, paged_get(caps, c * 3 + 2))
+            c = c + 1
+        }
+        // A module with syntax errors contributes no import edges: its `use`
+        // rows may be incomplete error nodes. The unresolved uses surface as
+        // its own diagnostics; binding never runs on an erroneous project.
+        if (diag_count == 0) {
+            let refs = import_report(pg, ast, src, id, kind, package.clone(), inventory.clone(), graph)
+            if (starts_with(refs.clone(), "MODULE_ERR ")) { return refs }
+        }
+        let byte_base = paged_len(project_src)
+        let row_base = paged_len(project_ast) / ast_stride()
+        if (!append_project_source(src, ast, project_src, project_ast, bases, roots)) { return "MODULE_ERR RESOURCE " + name.clone() }
+        paged_push(files, id)
+        paged_push(files, kind)
+        paged_push(files, byte_base)
+        paged_push(files, paged_len(src))
+        paged_push(files, row_base)
+        paged_push(files, paged_len(ast) / ast_stride())
+        let mod_name = package.clone() + "." + module
+        append_module_name(modules, mod_name)
+        var row = 0
+        for (row < paged_len(ast) / ast_stride()) {
+            let at = row * ast_stride()
+            let grammar_kind = ast_kind_name(pg, paged_get(ast, at + ast_kind()))
+            if (grammar_kind == "use-path" || grammar_kind == "in-use" || grammar_kind == "age-use-sym-item" || grammar_kind == "age-use-module-item") {
+                let guard = import_guard(pg, ast, row)
+                let list = import_paths(pg, ast, src, row, grammar_kind)
+                for (list.len() > 0) {
+                    let path = list.remove(0)
+                    let target_module = import_target_module(path.clone(), package.clone())
+                    paged_push(import_rows, id)
+                    paged_push(import_rows, row)
+                    paged_push(import_rows, guard)
+                    paged_push(import_rows, inventory_id(inventory.clone(), target_module.clone() + ".at"))
+                    paged_push(import_rows, paged_len(import_text))
+                    paged_push(import_rows, path.len())
+                    append_str_bytes(import_text, path.clone())
+                    paged_push(import_rows, paged_len(import_text))
+                    paged_push(import_rows, target_module.len())
+                    append_str_bytes(import_text, target_module)
+                }
+            }
+            row = row + 1
+        }
+    }
+    if (graph_has_cycle(graph, count)) { return "MODULE_ERR IMPORT_CYCLE" }
+    paged_copy_into(out_src, project_src)
+    paged_copy_into(out_ast, project_ast)
+    paged_copy_into(out_bases, bases)
+    paged_copy_into(out_roots, roots)
+    paged_copy_into(out_modules, modules)
+    paged_copy_into(out_files, files)
+    paged_copy_into(out_imports, import_rows)
+    paged_copy_into(out_import_text, import_text)
+    paged_copy_into(out_diags, all_diags)
+    paged_copy_into(out_caps, all_caps)
+    paged_copy_into(out_syntax, syntax_counts)
     return ""
 }
 

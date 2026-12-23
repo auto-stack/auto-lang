@@ -58,7 +58,14 @@ fn run_pipeline(src_text Str, mode Str) Str {
     if (parsed == -7 && paged_len(diag) >= 3) {
         let ds = paged_get(diag, 1)
         let de = paged_get(diag, 2)
-        return "ERROR source.syntax 0 " + rt_int_to_str(ds) + ".." + rt_int_to_str(de) + "\n"
+        // PLAN-1431 (V-03): EVERY raw diagnostic follows the first one (no cut).
+        var all = "ERROR source.syntax 0 " + rt_int_to_str(ds) + ".." + rt_int_to_str(de)
+        var di = 0
+        for (di < paged_len(diag) / 4) {
+            all = all + " | " + rt_int_to_str(paged_get(diag, di * 4)) + " " + rt_int_to_str(paged_get(diag, di * 4 + 1)) + ".." + rt_int_to_str(paged_get(diag, di * 4 + 2))
+            di = di + 1
+        }
+        return all + "\n"
     }
     if (parsed < 0) { return "ERROR source.projection " + rt_int_to_str(parsed) + "\n" }
 
