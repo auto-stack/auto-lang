@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1431
-status: execution_done
+status: executing
 feature_name: "M4 · 编辑器的错误恢复、原文诊断与版本隔离"
 author: [Codex]
 created_at: 2026-12-22
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-incremental-driver.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 4
+current_step: 3
 total_steps: 6
 ---
 
@@ -83,9 +83,9 @@ T-02 在 `ace-aac-frontend` 增加真实项目检查用例，T-03 在 `tests/inc
 
 - [x] T-01 · work · 冻结 LSP 两文件输入、版本序列及无平台依赖的坐标预期。V-01，AC-01。
 - [x] T-02 · work · 接 T-01，接真实项目检查、容错语法与严格检查，落地文件级诊断投影（确保多诊断保留主位置不因单条截断丢失格式串分隔符跨度）。V-01、V-02，AC-01。
-- [x] T-02b · work · **修复 Phase（首批 1426 会话/增量身份生产接线与助手缺陷收口）**。接 T-02，逐项闭环：① 将 6 轴前端身份门禁真正接入 `crates/av/src/session.rs`（`restore`/`restore_with_codec` 与 `warmup` 一致性校验，消除仅靠测试私有函数 `admit_frontend_envelope` 与 `warmup` 冒充 `restore` 拒绝的缺口），修复信封解析忽略尾随字节、放行双空串 `"" == ""` 与换行注入；② 修复 `aac/store/store.at::overlay_order_digest`（L159-169）通过 `remove(0)` 破坏入参列表的副作用，使 `frontend_identity_key`/`bound_build_identity`/`frontend_fact_key` 对空串 fail-closed，移出生产 `store.at` 中的硬编码固件报告，并在真实查询/存储路径消费 `bound_build_identity` 等接口；③ 接通 `aac/syntax/syntax_incremental.at::incremental_lex_bound` 生产调用路径并补非空源码/token 身份匹配成功复用（`rc=1` 且 `toks_out` 非空）与失配/取消拒绝正反例。V-02、V-03，AC-01、AC-02。
+- [ ] T-02b · work · **修复 Phase（首批 1426 会话/增量身份生产接线与助手缺陷收口）**。接 T-02，逐项闭环：① 将 6 轴前端身份门禁真正接入 `crates/av/src/session.rs`（`restore`/`restore_with_codec` 与 `warmup` 一致性校验，消除仅靠测试私有函数 `admit_frontend_envelope` 与 `warmup` 冒充 `restore` 拒绝的缺口），修复信封解析忽略尾随字节、放行双空串 `"" == ""` 与换行注入；② 修复 `aac/store/store.at::overlay_order_digest`（L159-169）通过 `remove(0)` 破坏入参列表的副作用，使 `frontend_identity_key`/`bound_build_identity`/`frontend_fact_key` 对空串 fail-closed，移出生产 `store.at` 中的硬编码固件报告，并在真实查询/存储路径消费 `bound_build_identity` 等接口；③ 接通 `aac/syntax/syntax_incremental.at::incremental_lex_bound` 生产调用路径并补非空源码/token 身份匹配成功复用（`rc=1` 且 `toks_out` 非空）与失配/取消拒绝正反例。V-02、V-03，AC-01、AC-02。
 - [x] T-03 · work · 接 T-02b，在实际接收端验证乱序、重开、依赖修改及诊断清除，补格式与事件来源。V-02、V-03，AC-02。
-- [x] T-04 · work · 接 T-03，运行 §6 的 Spark 组，给 1432 和 M4-W 交原文、版本与预期，列明未验宿主路径。V-01～03，AC-01、AC-02。
+- [ ] T-04 · work · 接 T-03，运行 §6 的 Spark 组，给 1432 和 M4-W 交原文、版本与预期，列明未验宿主路径。V-01～03，AC-01、AC-02。
 - [ ] T-05 · review · 接 T-04，独立在同树复核 §6 的真实路径与失败出口，记录结论。AC-03。
 - [ ] T-06 · merge · 接 T-05 通过，复验并合回 `aace-dev`，沉淀 SD-01、报告、路线和归档，核清理结果。AC-04。
 
@@ -103,6 +103,12 @@ T-02 在 `ace-aac-frontend` 增加真实项目检查用例，T-03 在 `tests/inc
 - **T-04**：冻结并集 `1431-r42-union`（debug `test` 档，`gate_passed=true`，`source_state == prepared_source_state == 37266629…`）：`ace-aac 28`、`ace-aac-frontend 87`（2 例既有 `#[ignore]` 排除）、`ace-aac-incremental 26`、`ace-semantics 307`、`ace-spark-av 4` 全 PASS。首次失败记录：r40 `ace-aac-frontend` 红——手写端 `frontend_observe_semantic_source` 引用了未声明的 `tree`（应为 `trees`，2 例编译失败）、`incremental::v02` 主程序未输出绑定身份报告、20 路并发下 16 例新用例 12–17 s（1 例 53.9 s）。修复：变量名、主程序输出并按五段断言；`.config/nextest-full.toml` 新增组级 bound `ace-aac-frontend = 4`（沿 1056 N-4 先例，输入/断言/预算零变化）。r42 新用例逐例 0.01–9.86 s（`t01` 0.01、`v03_domain_string` 5.40、`v01_unclosed` 7.19、`v03_format_string` 7.65、`v03_delimiter` 7.68、`v01_entry_error` 7.78、`v02_config` 8.61、`v02_close` 8.84、`v03_shifted` 9.17、`v02_frontend` 9.20、`v01_project` 9.27、`v02_dependency` 9.27、`v02_same_name` 9.33、`v01_cjk` 9.34、`v02_late` 9.37、`v02_lex_bound` 9.86；`session_restore` 新 3 例 0.10–0.27 s）。
 - **决策与边界**：(a) `project_check` 只做绑定 + 类型检查，HIR 发射留给 1428 的完整驱动（含 HIR 时 prepare 10.5 s 超门）；(b) 只交字符串的领域生产者经 `unlocated_report` 报 `UNLOCATED domain <code> [<detail>]`，不从消息文本猜文件/偏移；(c) 无 `frontend-identity.env` 的 store 视为旧/部分 store（828 T-07 契约），计 `restore_frontend_record_absent` 走逐单元 fail-closed；(d) **1424 样例的两个前端实况**——手写栈交三条原始诊断 `2 0..66 / 3 67..68 / 10 54..55`（含错配分隔符主位置），但手写 Auto 语法机需完整 `auto` 语法、AV 上约 48 s（连正确样例亦然，解码仅数秒），超出单例 10 s 预算，故留作原生核查 `native-checks/v03_handwritten_bpos.txt`（47.72 s PASS）而不进套件；生成式 `aac` 前端对同一样例只交一条 EOF 格式记录 `RAW 0 10 68..68 0`（缺右花括号变体为 `2 0..66` + `10 67..67` 两条，末条未被截断），组内用例 `v03_delimiter_mismatch_keeps_every_primary_position`（7.68 s）钉住该完整列表。**生成式前端不产出主位置记录是既有生产者行为（1428），非本案截断；主位置目前仅见于 `normalize_semantic_formats` 返回码 `RC=-pos-1`（`source_map::v03_delimiter_mismatch_raw_span…` 已覆盖）。**
 - **交 1432 / M4-W**：输入 `editor_diagnostics.rs`（`project_driver` 场景 `label|dir|inv|mutate|read`、`session_driver` 步骤 `dir|inv|v|e|cfg|fe` 与投递 `r|c[|cancelled]`）与上述逐例预期；Windows 命令 `cargo test --offline -p auto-lsp --test lsp_ace_diagnostics_971` 于对应 UI 专树执行并另核实际生产者。**未验**：Windows `M4-W`、Aunix x64 `M4-A`、真实 LSP stdio 宿主；`ace-aac-gen1`/`ace-aac-host`/`auto-ace-config` 未在本次并集内（非 §6 起始组）。**风险**：`v02_lex_bound` 9.86 s 余量薄（并发 4、宿主负载 ≈5）；一次 `v01_cjk…` 2200 s 挂起发生在他人 `cargo check` 并发期间，之后 8 次未复现（r42 9.34 s）。待 T-05 独立复审。
+
+2026-12-23 · stage: review · PLAN-1431 r2 (Round 1) · outcome: `needs_fix` · reviewed_commit: `7467179c781cb014e08ea8ea66fd6a2167db2635` · independent read-only final reviewer (separate context) · next: work on F-01..F-04（F-05..F-08 非阻塞）· 正式复审：[plan-1431](../reviews/plan-1431.md)。
+- 行为面全部经独立运行证实（`editor_diagnostics` 16/16 PASS 36.2 s，最慢 9.924 s；`session_restore` 6/6 PASS；shift/owner 变异重放与钉值逐字一致），无行为缺陷。
+- 须修：**F-01** `frontend_fact_key` 只对 frontend 轴 fail-closed（其余五轴空串仍得非空键）；**F-02** SD-01 把仅被分类码调用的 `restore_bound_admit`/`frontend_reuse_bound` 称作“真实消费入口”；**F-03** 4 条新增 dead_code 告警；**F-04** `PUBLISH <hir bytes>` 注释失实（实为源码字节数，不发布产物）。
+- 非阻塞：F-05 `receive_publication` 码 7 无测试触达；F-06 手写栈原生核查出自未提交变体、冻结 HEAD 不可复现；F-07 用例名对 mismatch 样例承诺过度；F-08 无记录旧 store 的单元键不含语法/前端轴（828 T-07 既有残余）。
+- 裁定：1424 分隔符样例在生成式前端只产 EOF 记录属 1428 既有生产者局限，非本案缺口，不需升级验收。重开 T-02b（F-01）与 T-04（F-03/F-04 及复验）。
 
 ## 10. 待澄清事项
 
