@@ -24,6 +24,11 @@ use app.binding.fail_ref
 use app.binding.rethrow_ref
 use app.binding.constant_decl
 use app.binding.decl_category
+use app.binding.bind_unresolved
+use app.binding.enclosing_domain_node
+use app.binding.handler_param_rows
+use app.binding.message_payload_types
+use app.binding.message_variant_row
 use app.binding.decl_name
 use app.binding.direct_callee
 use app.binding.external_signature
@@ -783,7 +788,7 @@ fn enclosing_block_or_script(pg List<int>, ast List<List<int>>, row int) int {
     var at = parent(ast, row)
     for (at >= 0) {
         let k = kind(pg, ast, at)
-        if (k == "block" || k == "script-item" || k == "program" || k == "age-on-widget-handler") { return at }
+        if (k == "block" || k == "script-item" || k == "program" || k == "age-on-widget-handler" || k == "age-on-member") { return at }
         at = parent(ast, at)
     }
     return -1
@@ -824,6 +829,8 @@ fn annotation_of(pg List<int>, ast List<List<int>>, links List<List<int>>, row i
     if (kind_is(pg, ast, row, "enum-arm")) { return child_with_role(pg, ast, links, row, "payload") }
     let annotation = child_with_role(pg, ast, links, row, "ty")
     if (annotation >= 0) { return annotation }
+    let param_ann = child_with_role(pg, ast, links, row, "param_ann")
+    if (param_ann >= 0) { return param_ann }
     return child_with_role(pg, ast, links, row, "ann")
 }
 
@@ -882,6 +889,14 @@ fn literal_type(src List<List<int>>, ast List<List<int>>, row int, node_kind Str
     if (node_kind == "str-lit") { return text_view_type() }
     if (node_kind == "char-lit") { return char_type() }
     return 0
+}
+
+fn skip_trivia_child(pg List<int>, ast List<List<int>>, links List<List<int>>, row int) int {
+    var child = first_child(links, row)
+    while (child >= 0 && (kind(pg, ast, child) == "ws" || kind(pg, ast, child) == "comment")) {
+        child = next_sibling(links, child)
+    }
+    return child
 }
 
 fn value_wrapper(node_kind Str) bool {
@@ -1107,11 +1122,14 @@ fn wrapped_value(pg List<int>, ast List<List<int>>, links List<List<int>>, facts
         if (child_with_kind(pg, ast, links, row, "minus") >= 0 && !negatable_type(result)) { return type_operator() }
         return result
     }
-    let first = first_child(links, row)
+    let first = skip_trivia_child(pg, ast, links, row)
     if (first < 0) { return 0 }
     let start_kind = kind(pg, ast, first)
     if (start_kind == "lparen") {
-        let inner = next_sibling(links, first)
+        var inner = next_sibling(links, first)
+        while (inner >= 0 && (kind(pg, ast, inner) == "ws" || kind(pg, ast, inner) == "comment")) {
+            inner = next_sibling(links, inner)
+        }
         if (inner >= 0) { return paged_get(facts, inner) }
         return 0
     }
@@ -1281,11 +1299,11 @@ fn enum_lane(pg List<int>, ast List<List<int>>, types List<List<int>>, lane int)
 }
 
 fn postfix_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, types List<List<int>>, row int, fuel List<int>, deadline i64) int {
-    let atom = first_child(links, row)
+    let atom = skip_trivia_child(pg, ast, links, row)
     if (atom < 0) { return 0 }
     var current = paged_get(facts, atom)
     if (current == 0) { return 0 }
-    let identifier = first_child(links, atom)
+    let identifier = skip_trivia_child(pg, ast, links, atom)
     var static_receiver = false
     if (identifier >= 0 && paged_get(uses, identifier) >= 0) {
         let reference = paged_get(uses, identifier)
@@ -1989,7 +2007,8 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
     let node_kind = kind(pg, ast, row)
     let category = decl_category(declarations, row)
     if (initializer_category(category) && node_kind != "for-in-stmt" && node_kind != "for-range-stmt" && node_kind != "catch-clause") {
-        let value = child_with_role(pg, ast, links, row, "value")
+        var value = child_with_role(pg, ast, links, row, "value")
+        if (value < 0 && node_kind == "age-model-field") { value = child_with_role(pg, ast, links, row, "init") }
         if (value >= 0) {
             let lane = paged_get(facts, value)
             let local = category == local_let_decl() || category == local_var_decl()
@@ -2218,12 +2237,16 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
         return paged_get(facts, value)
     }
     if (node_kind == "leading-dot") {
+        let token = child_with_role(pg, ast, links, row, "member")
+        if (token >= 0 && paged_get(uses, token) >= 0) {
+            let field = paged_get(uses, token)
+            if (global_var_decl() == decl_category(declarations, field)) { return paged_get(facts, field) }
+        }
         let function = enclosing_function(pg, ast, declarations, row)
         if (function < 0 || decl_category(declarations, function) != method_decl()) { return type_member() }
         let form = parent(ast, function)
         if (kind_is(pg, ast, form, "static-method")) { return type_member() }
         let owner = method_owner_type(pg, ast, links, uses, function)
-        let token = child_with_role(pg, ast, links, row, "member")
         if (owner < 0 || token < 0) { return type_member() }
         return member_type(pg, ast, links, src, declarations, uses, facts, types, owner, token, false, fuel, deadline)
     }
@@ -2350,7 +2373,7 @@ fn enclosing_function(pg List<int>, ast List<List<int>>, declarations List<List<
         if (kind_is(pg, ast, at, "lambda-expr")) { return -1 }
         // PLAN-1425: event handlers have no return channel/type, so they are
         // not enclosing functions for propagation (`.?`) or `return` typing.
-        if (kind_is(pg, ast, at, "age-on-widget-handler")) { return -1 }
+        if (kind_is(pg, ast, at, "age-on-widget-handler") || kind_is(pg, ast, at, "age-on-member")) { return -1 }
         if (function_category(decl_category(declarations, at))) { return at }
         at = parent(ast, at)
     }
@@ -2364,7 +2387,7 @@ fn enclosing_frame_or_handler(pg List<int>, ast List<List<int>>, declarations Li
     var at = parent(ast, row)
     for (at >= 0) {
         if (kind_is(pg, ast, at, "lambda-expr")) { return -1 }
-        if (kind_is(pg, ast, at, "age-on-widget-handler")) { return at }
+        if (kind_is(pg, ast, at, "age-on-widget-handler") || kind_is(pg, ast, at, "age-on-member")) { return at }
         if (function_category(decl_category(declarations, at))) { return at }
         at = parent(ast, at)
     }
@@ -2639,7 +2662,7 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
                 }
             }
         }
-        if (qkind == "let-stmt" || qkind == "var-stmt" || qkind == "age-let-item" || qkind == "const-item" || qkind == "var-item" || qkind == "auto-var-item") {
+        if (qkind == "let-stmt" || qkind == "var-stmt" || qkind == "age-let-item" || qkind == "const-item" || qkind == "var-item" || qkind == "auto-var-item" || qkind == "age-on-let-tail" || qkind == "age-on-let-soft" || qkind == "age-on-var") {
             let val = child_with_role(pg, ast, links, qrow, "value")
             if (val >= 0) {
                 let rec_owner = list_record_index_owner(pg, ast, links, facts, types, val)
@@ -2677,7 +2700,7 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
                 }
             }
         }
-        if (qkind == "return-stmt") {
+        if (qkind == "return-stmt" || qkind == "age-on-return") {
             let enclosing_fn = enclosing_frame_or_handler(pg, ast, declarations, qrow)
             let rval = child_with_role(pg, ast, links, qrow, "value")
             if (enclosing_fn >= 0 && rval >= 0) {
@@ -2784,47 +2807,60 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
             }
             if (!tail_witnessed && !tail_promote && tail_fail == 0) { return failure(errors, tail, type_return()) }
         }
-        if ((initializer_category(category) && node_kind != "for-in-stmt" && node_kind != "for-range-stmt" && node_kind != "catch-clause") || node_kind == "return-stmt" || node_kind == "assign-stmt") {
-            let value = child_with_role(pg, ast, links, row, "value")
+        let event_assign = node_kind == "age-on-assign" || node_kind == "age-on-assign-soft" || node_kind == "age-view-assign-stmt" || node_kind == "age-on-member-assign" || node_kind == "age-view-assign-viewdata-stmt"
+        if ((initializer_category(category) && node_kind != "for-in-stmt" && node_kind != "for-range-stmt" && node_kind != "catch-clause") || node_kind == "return-stmt" || node_kind == "assign-stmt" || event_assign) {
+            var value = child_with_role(pg, ast, links, row, "value")
+            if (value < 0 && node_kind == "age-model-field") { value = child_with_role(pg, ast, links, row, "init") }
+            if (value < 0 && event_assign) { value = child_with_role(pg, ast, links, row, "rhs") }
+            if (value < 0 && event_assign && node_kind == "age-view-assign-viewdata-stmt") { value = child_with_role(pg, ast, links, row, "rhs") }
             let actual = paged_get(facts, value)
-            if (actual == 0) { return failure(errors, value, type_unknown()) }
-            var expected = paged_get(facts, row)
-            var code = type_value()
-            if (node_kind == "return-stmt") {
-                let function = enclosing_function(pg, ast, declarations, row)
-                // A return inside a lambda literal (or at script level) has no
-                // declared outer lane to answer to.
-                if (function >= 0) { expected = paged_get(facts, function) }
-                if (function < 0) { expected = actual }
-                code = type_return()
-            }
-            if (node_kind == "assign-stmt") {
-                let name = child_with_role(pg, ast, links, row, "name")
-                let target = paged_get(uses, name)
-                expected = paged_get(facts, target)
-            }
-            if (actual != expected) {
-                var witnessed = false
-                let spec_row = spec_owner(pg, ast, types, expected)
-                if (spec_row >= 0) {
-                    let owner_row = nominal_owner(types, actual)
-                    if (owner_row >= 0 && declaration_claims(pg, ast, links, src, owner_row, spec_row, fuel, deadline)) { witnessed = true }
-                    if (!witnessed) { return failure(errors, value, spec_witness_missing()) }
+            var skip_viewdata = event_assign && node_kind == "age-view-assign-viewdata-stmt" && actual == 0
+            if (!skip_viewdata) {
+                if (actual == 0) { return failure(errors, value, type_unknown()) }
+                var expected = paged_get(facts, row)
+                var code = type_value()
+                if (node_kind == "return-stmt" || node_kind == "age-on-return") {
+                    let function = enclosing_function(pg, ast, declarations, row)
+                    // A return inside a lambda literal (or at script level) has no
+                    // declared outer lane to answer to.
+                    if (function >= 0) { expected = paged_get(facts, function) }
+                    if (function < 0) { expected = actual }
+                    code = type_return()
                 }
-                if (!witnessed) {
-                    // A fresh text literal already owns its bytes; it may fill an
-                    // owned-text position (same promotion as call arguments).
-                    let promote = actual == text_view_type() && expected == owned_text_type() && is_text_literal(pg, ast, links, value)
-                    // PLAN-1142 T-05: an enum value is carried as its integer
-                    // discriminant, so it fills an integer position.
-                    let discriminant = expected == integer_type() && enum_lane(pg, ast, types, actual)
-                    if (!promote && !discriminant) {
-                        // An unhandled Option stored by an initializer or an
-                        // assignment is the oracle's option-needs-handling; a
-                        // return keeps its own return-lane code.
+                if (node_kind == "assign-stmt") {
+                    let name = child_with_role(pg, ast, links, row, "name")
+                    let target = paged_get(uses, name)
+                    expected = paged_get(facts, target)
+                }
+                if (event_assign) {
+                    let field = child_with_role(pg, ast, links, row, "field")
+                    let target = paged_get(uses, field)
+                    if (target < 0) { return failure(errors, field, bind_unresolved()) }
+                    expected = paged_get(facts, target)
+                }
+                if (actual != expected) {
+                    var witnessed = false
+                    let spec_row = spec_owner(pg, ast, types, expected)
+                    if (spec_row >= 0) {
+                        let owner_row = nominal_owner(types, actual)
+                        if (owner_row >= 0 && declaration_claims(pg, ast, links, src, owner_row, spec_row, fuel, deadline)) { witnessed = true }
+                        if (!witnessed) { return failure(errors, value, spec_witness_missing()) }
+                    }
+                    if (!witnessed) {
+                        // A fresh text literal already owns its bytes; it may fill an
+                        // owned-text position (same promotion as call arguments).
+                        let promote = actual == text_view_type() && expected == owned_text_type() && is_text_literal(pg, ast, links, value)
+                        // PLAN-1142 T-05: an enum value is carried as its integer
+                        // discriminant, so it fills an integer position.
+                        let discriminant = expected == integer_type() && enum_lane(pg, ast, types, actual)
+                        if (!promote && !discriminant) {
+                            // An unhandled Option stored by an initializer or an
+                            // assignment is the oracle's option-needs-handling; a
+                            // return keeps its own return-lane code.
                         if (code == type_value() && type_kind(types, actual) == option_kind() && type_kind(types, expected) != option_kind()) { return failure(errors, value, mismatch_option()) }
                         return failure(errors, value, code)
                     }
+                }
                 }
             }
         }
@@ -2943,6 +2979,43 @@ fn map_deferred_calls(pg List<int>, ast List<List<int>>, links List<List<int>>, 
     return 0
 }
 
+fn seed_handler_payload_typing(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, facts List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
+    var row = 0
+    let count = row_count(ast)
+    for (row < count) {
+        if (!take_step(fuel, deadline)) { return failure(errors, row, bind_budget()) }
+        if (kind_is(pg, ast, row, "age-on-widget-handler")) {
+            let msg = child_with_role(pg, ast, links, row, "msg")
+            let node = enclosing_domain_node(pg, ast, row)
+            if (msg >= 0 && node >= 0) {
+                let variant = message_variant_row(pg, ast, links, src, node, msg)
+                var payloads = paged_new()
+                let payload_count = message_payload_types(pg, ast, links, variant, payloads)
+                var params = paged_new()
+                let param_count = handler_param_rows(pg, ast, links, row, params)
+                var i = 0
+                for (i < param_count && i < payload_count) {
+                    let payload = paged_get(payloads, i)
+                    let param = paged_get(params, i)
+                    let lane = paged_get(facts, payload)
+                    if (lane > 0) {
+                        let current = paged_get(facts, param)
+                        if (current == 0) {
+                            paged_set(facts, param, lane)
+                        } else {
+                            let same_text = (current == text_view_type() || current == owned_text_type()) && (lane == text_view_type() || lane == owned_text_type())
+                            if (current != lane && !same_text) { return failure(errors, param, mismatch_explicit()) }
+                        }
+                    }
+                    i = i + 1
+                }
+            }
+        }
+        row = row + 1
+    }
+    return 0
+}
+
 pub fn infer_source(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, external List<List<int>>, foreign_layouts List<List<int>>, facts List<List<int>>, types List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
     let count = row_count(ast)
     var row = 0
@@ -2958,6 +3031,8 @@ pub fn infer_source(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
     }
     init_types(types)
     if (annotation_types(pg, ast, links, src, declarations, uses, facts, types, errors, fuel, deadline) != 0) { return bind_budget() }
+    let payload_typing = seed_handler_payload_typing(pg, ast, links, src, facts, errors, fuel, deadline)
+    if (payload_typing != 0) { return payload_typing }
     // PLAN-1142 T-06: a lambda parameter's lane comes from its annotation;
     // seeding it here breaks the cycle with the lambda's own typing (the
     // body's expressions read the parameter's declaration row).
@@ -3076,4 +3151,81 @@ pub fn infer_source(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
     let checked = validate(pg, ast, links, src, declarations, uses, mappings, implicit_results, facts, types, errors, fuel, deadline)
     if (checked != 0) { return checked }
     return validate_foreign_resources(pg, ast, links, declarations, uses, external, errors, fuel, deadline)
+}
+
+
+// PLAN-1430: shared lane compatibility for an event payload argument.
+// One owner for the actual/expected lane decision (the same promotion and
+// nominal witness rules the call-argument checker applies), so the domain
+// gate and the shared typecheck never diverge into two tables.
+pub fn event_argument_accepts(pg List<int>, ast List<List<int>>, links List<List<int>>, facts List<List<int>>, types List<List<int>>, declarations List<List<int>>, src List<List<int>>, actual_row int, expected_row int) bool {
+    let actual = paged_get(facts, actual_row)
+    let expected = paged_get(facts, expected_row)
+    if (actual <= 0 || expected <= 0) { return false }
+    if (actual == expected) { return true }
+    if (actual == text_view_type() && expected == owned_text_type() && is_text_literal(pg, ast, links, actual_row)) { return true }
+    if (actual == owned_text_type() && expected == text_view_type()) { return true }
+    if (expected == integer_type() && enum_lane(pg, ast, types, actual)) { return true }
+    if (actual == integer_type() && enum_lane(pg, ast, types, expected)) { return true }
+    return false
+}
+
+// PLAN-1430: the structured lane presented by a dispatched payload value.
+// The runtime entry argument carries a Value; the Auto side names that lane
+// with the same primitive type ids the typecheck uses (`int`, `bool`, `str`).
+pub fn event_argument_lane(word Str) int {
+    return primitive(word)
+}
+
+// The handler parameter row that binds payload slot `slot`, or -1.
+pub fn event_handler_param_for(pg List<int>, ast List<List<int>>, links List<List<int>>, handler int, slot int) int {
+    let params = child_with_role(pg, ast, links, handler, "params")
+    if (params < 0) { return -1 }
+    var index = 0
+    var child = first_child(links, params)
+    for (child >= 0) {
+        var param = -1
+        let k = kind(pg, ast, child)
+        if (k == "age-handler-param-name") { param = child }
+        if (k == "age-on-handler-param-tail") { param = child_with_kind(pg, ast, links, child, "age-handler-param-name") }
+        if (param >= 0) {
+            if (index == slot) { return param }
+            index = index + 1
+        }
+        child = next_sibling(links, child)
+    }
+    return -1
+}
+
+pub fn event_argument_lane_accepts(pg List<int>, ast List<List<int>>, links List<List<int>>, facts List<List<int>>, types List<List<int>>, declarations List<List<int>>, actual_lane int, expected_row int) bool {
+    let expected = paged_get(facts, expected_row)
+    if (actual_lane <= 0 || expected <= 0) { return false }
+    if (actual_lane == expected) { return true }
+    if (actual_lane == text_view_type() && expected == owned_text_type()) { return true }
+    if (actual_lane == owned_text_type() && expected == text_view_type()) { return true }
+    if (expected == integer_type() && enum_lane(pg, ast, types, actual_lane)) { return true }
+    if (actual_lane == integer_type() && enum_lane(pg, ast, types, expected)) { return true }
+    return false
+}
+
+// Resolve a dispatched message name to the handler declared for it in the
+// node: widget handlers (`on { .Msg(x) -> … }`) first, then the direct
+// `on Msg { … }` form. -1 when no handler binds the message.
+pub fn event_handler_for_message(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, node_row int, msg_name Str) int {
+    if (node_row < 0) { return -1 }
+    let end = end_of(ast, node_row)
+    var row = node_row + 1
+    for (row < row_count(ast) && start_of(ast, row) < end) {
+        let k = kind(pg, ast, row)
+        if (k == "age-on-widget-handler") {
+            let msg = child_with_role(pg, ast, links, row, "msg")
+            if (msg >= 0 && spelling(src, ast, msg) == msg_name) { return row }
+        }
+        if (k == "age-on-member") {
+            let msg = child_with_role(pg, ast, links, row, "msg")
+            if (msg >= 0 && spelling(src, ast, msg) == msg_name) { return row }
+        }
+        row = row + 1
+    }
+    return -1
 }

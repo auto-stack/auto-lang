@@ -577,7 +577,7 @@ fn collect_node_messages(pg List<int>, ast List<List<int>>, links List<List<int>
                                 if (strlist_contains(name_arena, name_dir, vname.clone())) {
                                     strlist_push(dup_arena, dup_dir, vname.clone())
                                     dup_rows.push(variant)
-                                    diag_out.push("DOMAIN-DIAG source.age.msg-duplicate " + from_int(start_of(ast, variant)) + ".." + from_int(end_of(ast, variant)) + " " + vname + "\n")
+                                    push_event_diag(diag_out, "source.age.msg-duplicate", start_of(ast, variant), end_of(ast, variant), vname.clone())
                                 } else {
                                     let off = strlist_count(payload_dir)
                                     let arity = collect_variant_payloads(pg, ast, links, src, variant, payload_arena, payload_dir, fuel, deadline)
@@ -707,6 +707,15 @@ fn collect_handler_params(pg List<int>, ast List<List<int>>, links List<List<int
     return count
 }
 
+// One structured event diagnostic: `code`, `start..end`, author tail. The text
+// report renders these triples; publication gates read them without reparsing.
+fn push_event_diag(out List<Str>, code Str, start int, end int, tail Str) int {
+    out.push(code.move)
+    out.push(from_int(start) + ".." + from_int(end))
+    out.push(tail.move)
+    return 0
+}
+
 fn check_handler_field_assigns(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, handler int, field_arena List<List<int>>, field_dir List<List<int>>, diag_out List<Str>, fuel List<int>, deadline i64) int {
     var pending = paged_new()
     paged_push(pending, handler)
@@ -715,12 +724,17 @@ fn check_handler_field_assigns(pg List<int>, ast List<List<int>>, links List<Lis
         if (!take_step(fuel, deadline)) { return -1 }
         let cur = paged_get(pending, cursor)
         cursor = cursor + 1
-        if (kind(pg, ast, cur) == "age-view-assign-stmt" && child_with_role(pg, ast, links, cur, "dot") >= 0) {
+        // Every author assignment form that names a model field: the dotted
+        // `.field op= rhs` statement, the direct `on <Msg> { field = rhs }`
+        // hook and the member-assign list.
+        var assigned = kind(pg, ast, cur) == "age-view-assign-stmt"
+        if (kind(pg, ast, cur) == "age-on-assign" || kind(pg, ast, cur) == "age-on-member-assign") { assigned = true }
+        if (assigned) {
             let frow = child_with_role(pg, ast, links, cur, "field")
             if (frow >= 0) {
                 let fname = spelling(src, ast, frow)
                 if (!strlist_contains(field_arena, field_dir, fname.clone())) {
-                    diag_out.push("DOMAIN-DIAG source.age.component-event " + from_int(start_of(ast, frow)) + ".." + from_int(end_of(ast, frow)) + " " + fname + "\n")
+                    push_event_diag(diag_out, "source.age.component-event", start_of(ast, frow), end_of(ast, frow), fname.clone())
                 }
             }
         }
@@ -746,8 +760,8 @@ fn strlist_join(arena List<List<int>>, dir List<List<int>>, sep Str) Str {
 }
 
 fn append_diag_text(out List<Str>, code Str, start int, end int, tail Str) int {
-    out.push(code + " " + from_int(start) + ".." + from_int(end) + " " + tail + "\n")
-    return 0
+    var plain = code.replace("DOMAIN-DIAG ", "")
+    return push_event_diag(out, plain.move, start, end, tail)
 }
 
 // Structured structural audit for component nodes, msg variants, model fields,
@@ -756,17 +770,38 @@ fn append_diag_text(out List<Str>, code Str, start int, end int, tail Str) int {
 // annotation mismatch, and model field assignment targets without guessing
 // from prefixes or error strings.
 pub fn domain_event_report(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, fuel List<int>, deadline i64) Str {
+    return domain_event_scan(pg, ast, links, src, modules, true, List<Str>.new(), fuel, deadline)
+}
+
+// Diagnostics-only view of the same audit: returns just the DOMAIN-DIAG lines
+// (concatenated) so a publication gate does not mistake a clean structural
+// report for a violation. The single scanner owns both views.
+pub fn domain_event_diagnostics(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, fuel List<int>, deadline i64) Str {
+    var ignored = List<Str>.new()
+    return domain_event_scan(pg, ast, links, src, modules, false, ignored, fuel, deadline)
+}
+
+// Structured refusal view for the publication gate: `structured` receives
+// `[code, start..end, tail]` triples (plus `domain.budget` on exhaustion); the
+// return value is the number of diagnostics.
+pub fn domain_event_refusals(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, fuel List<int>, deadline i64, structured List<Str>) int {
+    let ignored = domain_event_scan(pg, ast, links, src, modules, false, structured, fuel, deadline)
+    return structured.len() / 3
+}
+
+fn domain_event_scan(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, include_report bool, structured List<Str>, fuel List<int>, deadline i64) Str {
     var report = ""
     var row = 0
     for (row < row_count(ast)) {
-        if (!take_step(fuel, deadline)) { return "" }
+        if (!take_step(fuel, deadline)) { push_event_diag(structured, "domain.budget", 0, 0, "budget exhausted")
+            return "" }
         let node_kind = kind(pg, ast, row)
         if (is_domain_node_kind(node_kind)) {
             var name = child_with_role(pg, ast, links, row, "name")
             if (name < 0) { name = child_with_role(pg, ast, links, row, "head") }
             var node_name = ""
             if (name >= 0) { node_name = spelling(src, ast, name) }
-            report = report + "DOMAIN-NODE " + module_name(modules, source_id(ast, row)) + " " + node_name + " " + from_int(row) + " " + from_int(start_of(ast, row)) + ".." + from_int(end_of(ast, row)) + "\n"
+            if (include_report) { report = report + "DOMAIN-NODE " + module_name(modules, source_id(ast, row)) + " " + node_name + " " + from_int(row) + " " + from_int(start_of(ast, row)) + ".." + from_int(end_of(ast, row)) + "\n" }
 
             var msg_arena = paged_new()
             var msg_dir = paged_new()
@@ -780,7 +815,8 @@ pub fn domain_event_report(pg List<int>, ast List<List<int>>, links List<List<in
             var payload_offsets = List<int>.new()
             var payload_counts = List<int>.new()
             var diags = List<Str>.new()
-            if (collect_node_messages(pg, ast, links, src, row, msg_arena, msg_dir, msg_arities, msg_rows, dup_arena, dup_dir, dup_rows, payload_arena, payload_dir, payload_offsets, payload_counts, diags, fuel, deadline) < 0) { return "" }
+            if (collect_node_messages(pg, ast, links, src, row, msg_arena, msg_dir, msg_arities, msg_rows, dup_arena, dup_dir, dup_rows, payload_arena, payload_dir, payload_offsets, payload_counts, diags, fuel, deadline) < 0) { push_event_diag(structured, "domain.budget", 0, 0, "budget exhausted")
+                return "" }
 
             var mi = 0
             let msg_total = strlist_count(msg_dir)
@@ -796,7 +832,7 @@ pub fn domain_event_report(pg List<int>, ast List<List<int>>, links List<List<in
                     pi = pi + 1
                 }
                 if (cnt == 0) { plist_str = "-" }
-                report = report + "DOMAIN-MSG " + from_int(row) + " " + from_int(vrow) + " " + strlist_get(msg_arena, msg_dir, mi) + " " + from_int(cnt) + " " + plist_str + " " + from_int(start_of(ast, vrow)) + ".." + from_int(end_of(ast, vrow)) + "\n"
+                if (include_report) { report = report + "DOMAIN-MSG " + from_int(row) + " " + from_int(vrow) + " " + strlist_get(msg_arena, msg_dir, mi) + " " + from_int(cnt) + " " + plist_str + " " + from_int(start_of(ast, vrow)) + ".." + from_int(end_of(ast, vrow)) + "\n" }
                 mi = mi + 1
             }
 
@@ -805,14 +841,15 @@ pub fn domain_event_report(pg List<int>, ast List<List<int>>, links List<List<in
             var type_arena = paged_new()
             var type_dir = paged_new()
             var field_rows = List<int>.new()
-            if (collect_node_model_fields(pg, ast, links, src, row, field_arena, field_dir, type_arena, type_dir, field_rows, fuel, deadline) < 0) { return "" }
+            if (collect_node_model_fields(pg, ast, links, src, row, field_arena, field_dir, type_arena, type_dir, field_rows, fuel, deadline) < 0) { push_event_diag(structured, "domain.budget", 0, 0, "budget exhausted")
+                return "" }
             var fi = 0
             let field_total = strlist_count(field_dir)
             for (fi < field_total) {
                 let frow = field_rows.get(fi)
                 var fty = strlist_get(type_arena, type_dir, fi)
                 if (fty.len() == 0) { fty = "-" }
-                report = report + "DOMAIN-FIELD " + from_int(row) + " " + from_int(frow) + " " + strlist_get(field_arena, field_dir, fi) + " " + fty + " " + from_int(start_of(ast, frow)) + ".." + from_int(end_of(ast, frow)) + "\n"
+                if (include_report) { report = report + "DOMAIN-FIELD " + from_int(row) + " " + from_int(frow) + " " + strlist_get(field_arena, field_dir, fi) + " " + fty + " " + from_int(start_of(ast, frow)) + ".." + from_int(end_of(ast, frow)) + "\n" }
                 fi = fi + 1
             }
 
@@ -824,7 +861,8 @@ pub fn domain_event_report(pg List<int>, ast List<List<int>>, links List<List<in
                     if (kind(pg, ast, actual) == "age-on-widget-member") {
                         var hchild = first_child(links, actual)
                         for (hchild >= 0) {
-                            if (!take_step(fuel, deadline)) { return "" }
+                            if (!take_step(fuel, deadline)) { push_event_diag(structured, "domain.budget", 0, 0, "budget exhausted")
+            return "" }
                             if (kind(pg, ast, hchild) == "age-on-widget-handler") {
                                 let msg_row = child_with_role(pg, ast, links, hchild, "msg")
                                 if (msg_row >= 0) {
@@ -836,7 +874,8 @@ pub fn domain_event_report(pg List<int>, ast List<List<int>>, links List<List<in
                                     var ann_dir = paged_new()
                                     var param_ann_rows = List<int>.new()
                                     let pcount = collect_handler_params(pg, ast, links, src, hchild, param_arena, param_dir, param_rows, ann_arena, ann_dir, param_ann_rows, fuel, deadline)
-                                    if (pcount < 0) { return "" }
+                                    if (pcount < 0) { push_event_diag(structured, "domain.budget", 0, 0, "budget exhausted")
+                return "" }
                                     let explicit_empty = child_with_role(pg, ast, links, hchild, "empty_params") >= 0 && pcount == 0
                                     let found = strlist_find(msg_arena, msg_dir, msg_name.clone())
                                     if (found < 0) {
@@ -879,10 +918,11 @@ pub fn domain_event_report(pg List<int>, ast List<List<int>>, links List<List<in
                                         }
                                         pi = pi + 1
                                     }
-                                    if (check_handler_field_assigns(pg, ast, links, src, hchild, field_arena, field_dir, diags, fuel, deadline) < 0) { return "" }
+                                    if (check_handler_field_assigns(pg, ast, links, src, hchild, field_arena, field_dir, diags, fuel, deadline) < 0) { push_event_diag(structured, "domain.budget", 0, 0, "budget exhausted")
+                return "" }
                                     var pjoin = strlist_join(param_arena, param_dir, ",")
                                     if (pcount == 0) { pjoin = "-" }
-                                    report = report + "DOMAIN-HANDLER " + from_int(row) + " " + from_int(hchild) + " " + msg_name + " " + from_int(pcount) + " " + pjoin + " " + from_int(start_of(ast, hchild)) + ".." + from_int(end_of(ast, hchild)) + "\n"
+                                    if (include_report) { report = report + "DOMAIN-HANDLER " + from_int(row) + " " + from_int(hchild) + " " + msg_name + " " + from_int(pcount) + " " + pjoin + " " + from_int(start_of(ast, hchild)) + ".." + from_int(end_of(ast, hchild)) + "\n" }
                                 }
                             }
                             hchild = next_sibling(links, hchild)
@@ -892,12 +932,14 @@ pub fn domain_event_report(pg List<int>, ast List<List<int>>, links List<List<in
                 }
             }
 
-            var di = 0
-            for (di < diags.len()) {
-                let cur = diags.remove(0)
-                report = report + cur
-                diags.push(cur.move)
-                di = di + 1
+            for (diags.len() > 0) {
+                let dcode = diags.remove(0)
+                let dspan = diags.remove(0)
+                let dtail = diags.remove(0)
+                if (include_report) { report = report + "DOMAIN-DIAG " + dcode + " " + dspan + " " + dtail + "\n" }
+                structured.push(dcode.move)
+                structured.push(dspan.move)
+                structured.push(dtail.move)
             }
         }
         row = row + 1
@@ -912,6 +954,18 @@ pub fn domain_event_report(pg List<int>, ast List<List<int>>, links List<List<in
 // as [code, span, message].
 pub fn domain_check_dispatch(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, node_row int, msg_name Str, arg_count int, arg_start int, arg_end int, effects List<int>, diag_out List<Str>, fuel List<int>, deadline i64) int {
     if (effects.len() > 0) { effects.set(0, 0) }
+    if (node_row < 0 || node_row >= row_count(ast) || !is_domain_node_kind(kind(pg, ast, node_row))) {
+        diag_out.push("source.age.component-event")
+        diag_out.push(from_int(arg_start) + ".." + from_int(arg_end))
+        diag_out.push("dispatch target is not a declared domain node")
+        return -1
+    }
+    if (arg_start < 0 || arg_end < arg_start || arg_end > start_of(ast, row_count(ast) - 1) + 1048576) {
+        diag_out.push("source.age.component-event")
+        diag_out.push("0..0")
+        diag_out.push("invalid author argument span")
+        return -1
+    }
     var msg_arena = paged_new()
     var msg_dir = paged_new()
     var msg_arities = List<int>.new()
@@ -934,14 +988,14 @@ pub fn domain_check_dispatch(pg List<int>, ast List<List<int>>, links List<List<
     if (dup_idx >= 0) {
         let drow = dup_rows.get(dup_idx)
         diag_out.push("source.age.msg-duplicate")
-        diag_out.push(from_int(start_of(ast, drow)) + ".." + from_int(end_of(ast, drow)))
-        diag_out.push("duplicate message declaration " + msg_name)
+        diag_out.push(from_int(arg_start) + ".." + from_int(arg_end))
+        diag_out.push("duplicate message declaration " + msg_name + " at " + from_int(start_of(ast, drow)) + ".." + from_int(end_of(ast, drow)))
         return -4
     }
     let found = strlist_find(msg_arena, msg_dir, msg_name.clone())
     if (found < 0) {
         diag_out.push("source.age.component-event")
-        diag_out.push(from_int(start_of(ast, node_row)) + ".." + from_int(end_of(ast, node_row)))
+        diag_out.push(from_int(arg_start) + ".." + from_int(arg_end))
         diag_out.push("undeclared message " + msg_name)
         return -1
     }
@@ -949,8 +1003,8 @@ pub fn domain_check_dispatch(pg List<int>, ast List<List<int>>, links List<List<
     let vrow = msg_rows.get(found)
     if (arg_count != declared) {
         diag_out.push("source.age.component-event")
-        diag_out.push(from_int(start_of(ast, vrow)) + ".." + from_int(end_of(ast, vrow)))
-        diag_out.push("message " + msg_name + " declares " + from_int(declared) + " payload slot(s), got " + from_int(arg_count))
+        diag_out.push(from_int(arg_start) + ".." + from_int(arg_end))
+        diag_out.push("message " + msg_name + " declares " + from_int(declared) + " payload slot(s), got " + from_int(arg_count) + " at declaration " + from_int(start_of(ast, vrow)) + ".." + from_int(end_of(ast, vrow)))
         return -1
     }
     let off = payload_offsets.get(found)
@@ -959,8 +1013,8 @@ pub fn domain_check_dispatch(pg List<int>, ast List<List<int>>, links List<List<
         let pty = strlist_get(payload_arena, payload_dir, off + pi)
         if (!is_supported_payload_spelling(pty.clone())) {
             diag_out.push("source.age.component-unsupported")
-            diag_out.push(from_int(start_of(ast, vrow)) + ".." + from_int(end_of(ast, vrow)))
-            diag_out.push("unsupported payload type " + pty)
+            diag_out.push(from_int(arg_start) + ".." + from_int(arg_end))
+            diag_out.push("unsupported payload type " + pty + " at declaration " + from_int(start_of(ast, vrow)) + ".." + from_int(end_of(ast, vrow)))
             return -2
         }
         pi = pi + 1
@@ -1048,7 +1102,7 @@ fn strlist_copy(arena List<List<int>>, dir List<List<int>>, items List<Str>) int
 
 // Move every element of `src` into `dst` without whole-element `List<Str>.get`
 // reads (an owned element read is a view-escape on the Aggregates/Gen1 lane).
-fn append_all_str(dst List<Str>, src List<Str>) int {
+pub fn append_all_str(dst List<Str>, src List<Str>) int {
     let n = src.len()
     var i = 0
     for (i < n) {

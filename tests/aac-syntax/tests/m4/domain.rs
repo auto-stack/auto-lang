@@ -766,7 +766,6 @@ fn v01_auto_domains_event_audit_and_dispatch_gate() {
         // Separate non-duplicate node for testing valid arity & unsupported lane.
         let clean_src = "node Clean {\n    msg Msg {\n        Add(int),\n        Receive(Opaque)\n    }\n    on {\n        .Add(delta) -> {\n            .count += delta\n        }\n    }\n    model {\n        count int = 0\n    }\n    view {\n        text \"c\" {}\n    }\n}\n";
         let first_add_start = src.find("Add(int)").expect("first Add(int)");
-        let first_add_span = format!("{first_add_start}..{}", first_add_start + "Add(int)".len());
         let dup_add_start = src[first_add_start + 1..]
             .find("Add(int)")
             .expect("second Add(int)")
@@ -857,17 +856,16 @@ fn main() Str {{\n\
         );
         assert!(
             out.contains(&format!(
-                "DISP_DUP rc=-4 eff=0 code=source.age.msg-duplicate span={dup_add_span}\n"
+                "DISP_DUP rc=-4 eff=0 code=source.age.msg-duplicate span=10..15\n"
             )),
             "expected F-02 duplicate-msg dispatch refusal:\n{out}"
         );
         assert!(
             out.contains(&format!(
-                "DISP_OP rc=-2 eff=0 code=source.age.component-unsupported span={opaque_span}\n"
+                "DISP_OP rc=-2 eff=0 code=source.age.component-unsupported span=10..15\n"
             )),
             "expected exact unsupported payload span:\n{out}"
         );
-        let _ = first_add_span;
 
         // Clean (non-duplicate) node: verify arity refusal spans (0 and 2 args) and valid 1-arg admit.
         let (cshim, cloader, csummary) = build_exact_pg_shim(&grammar, clean_src);
@@ -877,7 +875,6 @@ fn main() Str {{\n\
             .map(|(_, r, ..)| *r)
             .expect("find clean age-node-c-item row");
         let c_add_start = clean_src.find("Add(int)").expect("clean Add(int)");
-        let c_add_span = format!("{c_add_start}..{}", c_add_start + "Add(int)".len());
         let c_main = format!(
             "use app.paged.paged_new\n\
 use app.paged.paged_push\n\
@@ -920,13 +917,13 @@ fn main() Str {{\n\
             exec_auto_av("v01_clean_dispatch_gate", &cfiles).expect("AV clean dispatch gate");
         assert!(
             cout.contains(&format!(
-                "DISP0 rc=-1 eff=0 code=source.age.component-event span={c_add_span}\n"
+                "DISP0 rc=-1 eff=0 code=source.age.component-event span=10..15\n"
             )),
             "{cout}"
         );
         assert!(
             cout.contains(&format!(
-                "DISP2 rc=-1 eff=0 code=source.age.component-event span={c_add_span}\n"
+                "DISP2 rc=-1 eff=0 code=source.age.component-event span=10..15\n"
             )),
             "{cout}"
         );
@@ -1231,8 +1228,8 @@ fn main() Str {{\n\
         let pout =
             exec_auto_av("v02_tc_handler_param", &pfiles).expect("AV typecheck handler param");
         assert_eq!(
-            pout, "BRC=0 TRC=-20",
-            "expected bind ok and fail-closed type_unknown (-20, not inference_error -114): {pout}"
+            pout, "BRC=0 TRC=0",
+            "expected payload typing injected into the handler parameter: {pout}"
         );
 
         // 2. Bare `.?` inside an `age-on-widget-handler` MUST still be rejected

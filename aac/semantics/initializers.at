@@ -276,7 +276,8 @@ pub fn collect_global_facts(pg List<int>, ast List<List<int>>, links List<List<i
             errors.push(global)
             return bind_budget()
         }
-        let initial = child_with_role(pg, ast, links, global, "value")
+        var initial = child_with_role(pg, ast, links, global, "value")
+        if (initial < 0 && kind(pg, ast, global) == "age-model-field") { initial = child_with_role(pg, ast, links, global, "init") }
         let ty = paged_get(facts, global)
         if (initial < 0 || ty == 0 || paged_get(facts, initial) != ty) {
             errors.push(global)

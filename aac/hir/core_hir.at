@@ -31,6 +31,9 @@ use app.binding.bind_budget
 use app.binding.call_mapping_stride
 use app.binding.call_argument
 use app.binding.call_parameter_slots
+use app.binding.handler_param_rows
+use app.checked_event.checked_event_diagnostics
+use app.checked_event.checked_event_program_gate
 use app.binding.constant_decl
 use app.binding.decl_category
 use app.binding.decl_name
@@ -2586,6 +2589,7 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
         if (outer >= 0) { owner = paged_get(owners, outer) }
         if (script >= 0 && (row == script_value || script_statement(ast, links, script, row))) { owner = script }
         if (decl_category(declarations, row) == function_decl() || decl_category(declarations, row) == method_decl()) { owner = row }
+        if (kind_is(pg, ast, row, "age-on-widget-handler") || kind_is(pg, ast, row, "age-on-member")) { owner = row }
         // PLAN-1142 T-06: a lambda body's expressions belong to the lambda's
         // own function (lower_core opens it at the lambda row).
         if (kind_is(pg, ast, row, "lambda-body")) {
@@ -2647,6 +2651,16 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 }
             }
             if (node_kind == "leading-dot") {
+                let age_member = child_with_role(pg, ast, links, row, "member")
+                if (age_member >= 0) {
+                    let age_target = paged_get(uses, age_member)
+                    if (age_target >= 0 && global_category(decl_category(declarations, age_target))) {
+                        let getter = global_definition(count, age_target, getter_mode())
+                        add_expression(exprs, expr_pos, expressions, row, owner, call_op(), t, getter)
+                        row = row - 1
+                        continue
+                    }
+                }
                 if (owner < 0 || decl_category(declarations, owner) != method_decl() || kind_is(pg, ast, parent(ast, owner), "static-method")) {
                     return failed(errors, row, hir_unsupported())
                 }
@@ -2838,6 +2852,12 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 let parent_row = parent(ast, row)
                 var parent_kind = ""
                 if (parent_row >= 0) { parent_kind = kind(pg, ast, parent_row) }
+                let age_field_target = role_is(pg, ast, row, "field") && (parent_kind == "age-view-assign-stmt" || parent_kind == "age-on-assign" || parent_kind == "age-on-assign-soft" || parent_kind == "age-on-member-assign" || parent_kind == "age-view-assign-viewdata-stmt")
+                let age_member_target = role_is(pg, ast, row, "member") && parent_kind == "leading-dot"
+                if (age_field_target || age_member_target) {
+                    row = row - 1
+                    continue
+                }
                 let binding_name = role_is(pg, ast, row, "var") && (parent_kind == "for-in-stmt" || parent_kind == "for-range-stmt") || (role_is(pg, ast, row, "name") && parent_kind == "catch-bind")
                 // A pattern's member or binding name is not a value read.
                 let pattern_name = role_is(pg, ast, row, "pattern") || role_is(pg, ast, row, "payload") || role_is(pg, ast, row, "binding")
@@ -2867,10 +2887,10 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                         add_expression(exprs, expr_pos, expressions, row, owner, option_none_op(), t, -1)
                     }
                 }
-                if (!write && !binding_name && !pattern_name && target >= 0 && local_definition(decl_category(declarations, target))) {
+                if (!write && !age_field_target && !binding_name && !pattern_name && target >= 0 && local_definition(decl_category(declarations, target))) {
                     add_expression(exprs, expr_pos, expressions, row, owner, read_op(), t, target)
                 }
-                if (!write && target >= 0 && global_category(decl_category(declarations, target))) {
+                if (!write && !age_field_target && target >= 0 && global_category(decl_category(declarations, target))) {
                     let getter = global_definition(count, target, getter_mode())
                     var is_global_move = false
                     let g_atom = parent(ast, row)
@@ -5441,12 +5461,19 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
     return 0
 }
 
+fn declaration_form_is_model(pg List<int>, ast List<List<int>>, row int) bool {
+    return kind(pg, ast, row) == "age-model-field"
+}
+
 fn lower_global_initializers(pg List<int>, ast List<List<int>>, links List<List<int>>, records List<List<int>>, facts List<List<int>>, locals List<List<int>>, statements List<List<int>>, count int, layouts List<List<int>>, expression_ids List<List<int>>, defs List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
     var at = 0
     for (at < paged_len(layouts)) {
         let source = paged_get(layouts, at)
         if (!take_step(fuel, deadline)) { return failed(errors, source, bind_budget()) }
-        let value = paged_get(expression_ids, paged_get(layouts, at + 3))
+        var initial_role = paged_get(layouts, at + 3)
+        if (initial_role < 0 && declaration_form_is_model(pg, ast, source)) { initial_role = child_with_role(pg, ast, links, source, "init") }
+        var value = paged_get(expression_ids, initial_role)
+        if (value < 0 && initial_role >= 0) { value = descendant_expression(links, expression_ids, initial_role) }
         let lane = paged_get(layouts, at + 1)
         let owner = global_definition(count, source, initializer_mode())
         var held = value
@@ -5580,6 +5607,289 @@ fn def_lane_of(records List<List<int>>, fn_lane int) int {
     return paged_get(records, shape + 4)
 }
 
+fn event_row_of(pg List<int>, ast List<List<int>>, links List<List<int>>, diag List<Str>) int {
+    // The structured `start..end` is the author position of the refusal;
+    // blame the AST row with exactly that span.
+    if (diag.len() < 2) { return 0 }
+    var row = 0
+    for (row < row_count(ast)) {
+        if (diag.get(1) == from_int(start_of(ast, row)) + ".." + from_int(end_of(ast, row))) { return row }
+        row = row + 1
+    }
+    return 0
+}
+
+fn age_event_program_entry() Str { return "__age_program" }
+
+fn has_age_event_constructs(pg List<int>, ast List<List<int>>) bool {
+    var row = 0
+    for (row < row_count(ast)) {
+        let k = kind(pg, ast, row)
+        if (k == "age-model-field" || k == "age-on-widget-handler" || k == "age-on-member") { return true }
+        row = row + 1
+    }
+    return false
+}
+
+fn has_source_main(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>) bool {
+    var row = 0
+    for (row < row_count(ast)) {
+        if (kind(pg, ast, row) == "fn-item") {
+            let tail = child_with_kind(pg, ast, links, row, "fn-tail")
+            if (tail >= 0) {
+                let name = child_with_role(pg, ast, links, tail, "name")
+                if (name >= 0 && spelling(src, ast, name) == "main") { return true }
+            }
+        }
+        row = row + 1
+    }
+    return false
+}
+
+fn append_age_program_entry(ast List<List<int>>, declarations List<List<int>>, src List<List<int>>, links List<List<int>>, pg List<int>, defs List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, blocks List<List<int>>, errors List<int>) int {
+    if (!has_age_event_constructs(pg, ast) || has_source_main(pg, ast, links, src)) { return 0 }
+    let base = row_count(ast) * 100000 + 777
+    let def_id = base + 1
+    let block = base + 2
+    let value = base + 3
+    append_expression(exprs, expr_pos, value, def_id, constant_op(), integer_type(), 0)
+    append_block(blocks, block, def_id, return_exit(), -1, value)
+    paged_push(defs, def_id)
+    paged_push(defs, integer_type())
+    paged_push(defs, def_id)
+    paged_push(defs, block)
+    return 0
+}
+
+fn age_enclosing_handler(pg List<int>, ast List<List<int>>, row int) int {
+    var at = parent(ast, row)
+    for (at >= 0) {
+        let k = kind(pg, ast, at)
+        if (k == "age-on-widget-handler" || k == "age-on-member") { return at }
+        at = parent(ast, at)
+    }
+    return -1
+}
+
+fn age_enclosing_node(pg List<int>, ast List<List<int>>, row int) int {
+    var at = parent(ast, row)
+    for (at >= 0) {
+        let k = kind(pg, ast, at)
+        if (k == "age-node-item" || k == "age-node-c-item" || k == "age-pub-node-item") { return at }
+        at = parent(ast, at)
+    }
+    return -1
+}
+
+fn age_model_field_row(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, node int, token int) int {
+    if (node < 0 || token < 0) { return -1 }
+    let wanted = spelling(src, ast, token)
+    let end = end_of(ast, node)
+    var row = node + 1
+    for (row < row_count(ast) && start_of(ast, row) < end) {
+        if (kind(pg, ast, row) == "age-model-field") {
+            let field = child_with_role(pg, ast, links, row, "field")
+            if (field >= 0 && spelling(src, ast, field) == wanted) { return row }
+        }
+        row = row + 1
+    }
+    return -1
+}
+
+fn age_op_assign_kind(pg List<int>, ast List<List<int>>, links List<List<int>>, op int) Str {
+    let wrapper = child_with_kind(pg, ast, links, op, "age-op-plus-assign")
+    if (wrapper >= 0) { return "plus" }
+    let minus_wrapper = child_with_kind(pg, ast, links, op, "age-op-minus-assign")
+    if (minus_wrapper >= 0) { return "minus" }
+    return ""
+}
+
+fn age_expr_id(links List<List<int>>, expressions List<List<int>>, node int) int {
+    if (node < 0) { return -1 }
+    let mapped = paged_get(expressions, node)
+    if (mapped >= 0) { return mapped }
+    return descendant_expression(links, expressions, node)
+}
+
+fn age_handler_read_target(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, target int, lane int, owner int, stmt int, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, fuel List<int>, deadline i64) int {
+    let read = row_count(ast) * 41 + stmt * 2
+    if (decl_category(declarations, target) == parameter_decl() || decl_category(declarations, target) == local_let_decl() || decl_category(declarations, target) == local_var_decl()) {
+        append_expression(exprs, expr_pos, read, owner, read_op(), lane, target)
+        return read
+    }
+    if (global_category(decl_category(declarations, target))) {
+        append_expression(exprs, expr_pos, read, owner, call_op(), lane, global_definition(row_count(ast), target, getter_mode()))
+        return read
+    }
+    return -1
+}
+
+fn age_handler_emit(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, records List<List<int>>, expressions List<List<int>>, locals List<List<int>>, statements List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, handler int, body_block int, stmt int, locals_seen List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
+    if (!take_step(fuel, deadline)) { return failed(errors, stmt, bind_budget()) }
+    let form = kind(pg, ast, stmt)
+    if (form == "age-view-assign-stmt" || form == "age-on-assign" || form == "age-on-assign-soft" || form == "age-on-member-assign" || form == "age-view-assign-viewdata-stmt") {
+        var field = child_with_role(pg, ast, links, stmt, "field")
+        if (form == "age-on-member-assign") {
+            var ch = first_child(links, stmt)
+            for (ch >= 0) {
+                if (kind_is(pg, ast, ch, "age-on-assigned-member")) {
+                    let nm = child_with_role(pg, ast, links, ch, "name")
+                    if (nm >= 0) { field = nm }
+                }
+                ch = next_sibling(links, ch)
+            }
+        }
+        var target = paged_get(uses, field)
+        if (target < 0) {
+            let node = age_enclosing_node(pg, ast, handler)
+            target = age_model_field_row(pg, ast, links, src, node, field)
+        }
+        if (target < 0) { return failed(errors, field, hir_reference_error()) }
+        let target_lane = paged_get(facts, target)
+        let rhs = child_with_role(pg, ast, links, stmt, "rhs")
+        let value = age_expr_id(links, expressions, rhs)
+        if (value < 0) { return failed(errors, stmt, hir_unsupported()) }
+        let op = child_with_role(pg, ast, links, stmt, "op")
+        let combine = age_op_assign_kind(pg, ast, links, op)
+        var written = value
+        if (combine.len() > 0) {
+            let read = age_handler_read_target(pg, ast, links, declarations, target, target_lane, handler, stmt, exprs, expr_pos, args, fuel, deadline)
+            if (read < 0) { return failed(errors, stmt, hir_unsupported()) }
+            let comb = row_count(ast) * 42 + stmt
+            append_expression(exprs, expr_pos, comb, handler, source_binary(combine), target_lane, target_lane)
+            binary_inputs(args, comb, read, value)
+            written = comb
+        }
+        written = owned_text_position(row_count(ast), facts, exprs, expr_pos, args, target_lane, written, handler, stmt, fuel, deadline)
+        let category = decl_category(declarations, target)
+        if (category == parameter_decl() || category == local_let_decl()) { return failed(errors, field, hir_mutability_error()) }
+        if (category == global_var_decl() || category == constant_decl()) {
+            let store = append_global_write(row_count(ast), stmt, target, handler, written, exprs, expr_pos, args)
+            let discarded = row_count(ast) * 44 + stmt
+            paged_push(locals, handler)
+            paged_push(locals, discarded)
+            paged_push(locals, integer_type())
+            paged_push(locals, immutable_slot())
+            append_statement(statements, body_block, initialize_op(), discarded, store, -1)
+            return 0
+        }
+        if (category == local_var_decl()) {
+            append_statement(statements, body_block, assign_op(), target, written, -1)
+            return 0
+        }
+        return failed(errors, field, hir_unsupported())
+    }
+    if (form == "age-on-let" || form == "age-on-let-soft" || form == "age-on-var" || form == "age-on-let-let" || form == "age-on-let-var" || form == "age-on-let-tail") {
+        var local = stmt
+        if (form == "age-on-let" || form == "age-on-let-let" || form == "age-on-let-var") {
+            let tail = child_with_kind(pg, ast, links, stmt, "age-on-let-tail")
+            if (tail >= 0) { local = tail }
+        }
+        let value = child_with_role(pg, ast, links, local, "value")
+        if (value < 0) { return failed(errors, stmt, hir_unsupported()) }
+        let value_id = age_expr_id(links, expressions, value)
+        if (value_id < 0) { return failed(errors, stmt, hir_unsupported()) }
+        let local_lane = paged_get(facts, local)
+        if (local_lane <= 0) { return failed(errors, local, hir_unsupported()) }
+        var slot_kind = immutable_slot()
+        if (form == "age-on-var" || form == "age-on-let-var") { slot_kind = mutable_slot() }
+        paged_push(locals, handler)
+        paged_push(locals, local)
+        paged_push(locals, local_lane)
+        paged_push(locals, slot_kind)
+        append_statement(statements, body_block, initialize_op(), local, value_id, -1)
+        return 0
+    }
+    if (form == "age-on-return") {
+        return 0
+    }
+    if (form == "age-on-if") {
+        let cond = child_with_role(pg, ast, links, stmt, "cond")
+        let cond_expr = age_expr_id(links, expressions, cond)
+        if (cond_expr < 0) { return failed(errors, stmt, hir_unsupported()) }
+        let then_block = row_count(ast) * 43 + stmt * 2
+        let else_block = then_block + 1
+        append_block(blocks, then_block, handler, fallthrough_exit(), -1, -1)
+        append_block(blocks, else_block, handler, fallthrough_exit(), -1, -1)
+        append_statement(statements, body_block, if_statement(), then_block, cond_expr, else_block)
+        var ch = first_child(links, stmt)
+        var in_else = false
+        for (ch >= 0) {
+            let ck = kind(pg, ast, ch)
+            if (ck == "age-on-else") { in_else = true }
+            if (ck == "age-view-if-else") { in_else = true }
+            if (ck == "age-on-branch-stmt" || ck == "age-on-stmt" || ck == "age-on-widget-stmt") {
+                process_age_stmt(pg, ast, links, src, declarations, uses, facts, records, expressions, locals, statements, exprs, expr_pos, args, blocks, handler, then_block, else_block, ch, locals_seen, fuel, deadline, errors)
+            }
+            if (in_else && (ck == "age-on-branch-stmt" || ck == "age-on-stmt" || ck == "age-on-widget-stmt") && kind(pg, ast, ch) == "age-on-branch-stmt") {
+                process_age_stmt(pg, ast, links, src, declarations, uses, facts, records, expressions, locals, statements, exprs, expr_pos, args, blocks, handler, then_block, else_block, ch, locals_seen, fuel, deadline, errors)
+            }
+            ch = next_sibling(links, ch)
+        }
+        return 0
+    }
+    return failed(errors, stmt, hir_unsupported())
+}
+
+fn process_age_stmt(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, records List<List<int>>, expressions List<List<int>>, locals List<List<int>>, statements List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, handler int, then_block int, else_block int, wrapper int, locals_seen List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
+    let wk = kind(pg, ast, wrapper)
+    var inner = wrapper
+    if (wk == "age-on-widget-stmt" || wk == "age-on-stmt" || wk == "age-on-branch-stmt") { inner = first_child(links, wrapper) }
+    if (inner < 0) { return 0 }
+    let target_block = then_block
+    return age_handler_emit(pg, ast, links, src, declarations, uses, facts, records, expressions, locals, statements, exprs, expr_pos, args, blocks, handler, target_block, inner, locals_seen, fuel, deadline, errors)
+}
+
+fn lower_age_handlers(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, records List<List<int>>, layouts List<List<int>>, expressions List<List<int>>, locals List<List<int>>, statements List<List<int>>, defs List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, exact List<List<int>>, texts List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
+    var row = 0
+    let count = row_count(ast)
+    for (row < count) {
+        if (!take_step(fuel, deadline)) { return failed(errors, row, bind_budget()) }
+        let form = kind(pg, ast, row)
+        if (form == "age-on-widget-handler" || form == "age-on-member") {
+            let handler = row
+            let body_block = row_count(ast) * 31 + handler
+            let zero_row = row_count(ast) * 32 + handler
+            append_expression(exprs, expr_pos, zero_row, handler, constant_op(), integer_type(), 0)
+            append_block(blocks, body_block, handler, return_exit(), -1, zero_row)
+            var params = paged_new()
+            if (form == "age-on-widget-handler") { handler_param_rows(pg, ast, links, handler, params) }
+            var slot = 0
+            for (slot < paged_len(params)) {
+                let param = paged_get(params, slot)
+                let lane = paged_get(facts, param)
+                if (lane <= 0) { return failed(errors, param, hir_unsupported()) }
+                paged_push(locals, handler)
+                paged_push(locals, param)
+                paged_push(locals, lane)
+                paged_push(locals, slot)
+                slot = slot + 1
+            }
+            var seen = paged_new()
+            var ch = first_child(links, handler)
+            for (ch >= 0) {
+                let ck = kind(pg, ast, ch)
+                if (ck == "age-on-widget-stmt" || ck == "age-on-stmt" || ck == "age-on-branch-stmt") {
+                    let status = process_age_stmt(pg, ast, links, src, declarations, uses, facts, records, expressions, locals, statements, exprs, expr_pos, args, blocks, handler, body_block, body_block, ch, seen, fuel, deadline, errors)
+                    if (status < 0) { return status }
+                } else {
+                    if (ck == "age-on-return" || ck == "age-on-if" || ck == "age-on-let" || ck == "age-on-let-soft" || ck == "age-on-var" || ck == "age-on-assign" || ck == "age-on-assign-soft" || ck == "age-on-member-assign" || ck == "age-view-assign-stmt" || ck == "age-on-let-let" || ck == "age-on-let-var" || ck == "age-on-let-tail") {
+                        let status = age_handler_emit(pg, ast, links, src, declarations, uses, facts, records, expressions, locals, statements, exprs, expr_pos, args, blocks, handler, body_block, ch, seen, fuel, deadline, errors)
+                        if (status < 0) { return status }
+                    }
+                }
+                ch = next_sibling(links, ch)
+            }
+            paged_push(defs, handler)
+            paged_push(defs, integer_type())
+            paged_push(defs, handler)
+            paged_push(defs, body_block)
+        }
+        row = row + 1
+    }
+    return 0
+}
+
 fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, records List<List<int>>, layouts List<List<int>>, defs List<List<int>>, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, exact List<List<int>>, texts List<List<int>>, foreign_signatures List<List<int>>, fuel List<int>, deadline i64, errors List<int>, script int, script_value int) int {
 
     var expressions = paged_new()
@@ -5706,6 +6016,10 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
         }
         if (!is_lambda) {
             let category = decl_category(declarations, row)
+            if (age_enclosing_handler(pg, ast, row) >= 0 && (category == local_let_decl() || category == local_var_decl())) {
+                row = row + 1
+                continue
+            }
             if (category == function_decl() || category == method_decl()) {
                 let is_entry_main = category == function_decl() && source_id(ast, row) == 0 && spelling(src, ast, decl_name(declarations, row)) == "main"
             if (script_active && is_entry_main) {
@@ -5970,6 +6284,9 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
         paged_push(defs, script)
         paged_push(defs, script)
     }
+    let age_handlers = lower_age_handlers(pg, ast, links, src, declarations, uses, facts, records, layouts, expressions, locals, statements, defs, exprs, expr_pos, args, blocks, exact, texts, fuel, deadline, errors)
+    if (age_handlers != 0) { return age_handlers }
+    append_age_program_entry(ast, declarations, src, links, pg, defs, exprs, expr_pos, blocks, errors)
     let initialized = lower_global_initializers(pg, ast, links, records, facts, locals, statements, row_count(ast), layouts, expressions, defs, exprs, expr_pos, args, blocks, fuel, deadline, errors)
     if (initialized != 0) { return initialized }
     let dispatched = emit_spec_dispatch_defs(pg, ast, links, src, declarations, uses, facts, types, records, spec_dispatches, defs, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
@@ -7920,6 +8237,7 @@ fn render_definition(def int, ast List<List<int>>, src List<List<int>>, declarat
         return " function " + key + " { name: \"__spec_dispatch_" + from_int(def) + "\"; body: " + ref_text("b", def) + " }\n"
     }
     var name = source_function_name(src, ast, declarations, def)
+    if (decl_name(declarations, def) < 0) { name = "__age_handler_" + from_int(def) }
     let module_id = source_id(ast, def)
     if (module_id != 0) { name = module_name_at(modules, module_id) + "." + name }
     return " function " + key + " { name: \"" + name + "\"; body: " + ref_text("b", def) + " }\n"
@@ -8414,6 +8732,14 @@ fn source_function_name(src List<List<int>>, ast List<List<int>>, declarations L
     return spelling(src, ast, decl_name(declarations, def))
 }
 
+fn definition_name(pg List<int>, src List<List<int>>, ast List<List<int>>, declarations List<List<int>>, def int) Str {
+    if (def < row_count(ast)) {
+        let dk = kind(pg, ast, def)
+        if (dk == "age-on-widget-handler" || dk == "age-on-member") { return "__age_handler_" + from_int(def) }
+    }
+    return source_function_name(src, ast, declarations, def)
+}
+
 fn source_origin(rows int, row int) int {
     if (row >= rows * 8 && row < rows * 9) { return row - rows * 8 }
     if (row >= rows * 7 && row < rows * 8) { return row - rows * 7 }
@@ -8425,7 +8751,7 @@ fn source_origin(rows int, row int) int {
 }
 
 fn mir_control(control int, functions List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, exact List<List<int>>, fuel List<int>, deadline i64) int {
-    if (control == 4) { return 0 }
+    if (control == 4 || control == 12) { return 0 }
     if (control == 8) {
         var at = 0
         for (at < paged_len(exact)) {
@@ -8599,7 +8925,7 @@ fn emit_base_mir(pg List<int>, out List<List<int>>, ast List<List<int>>, src Lis
     for (at < paged_len(defs)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         let def = paged_get(defs, at)
-        if (def < row_count(ast) && !kind_is(pg, ast, def, "lambda-expr") && source_id(ast, def) == 0 && source_function_name(src, ast, declarations, def) == entry_name) {
+        if ((def >= row_count(ast) && entry_name == age_event_program_entry()) || (def < row_count(ast) && !kind_is(pg, ast, def, "lambda-expr") && source_id(ast, def) == 0 && (definition_name(pg, src, ast, declarations, def) == entry_name || (decl_category(declarations, def) == 0 && entry_name == "main")))) {
             entry = at / 4
             break
         }
@@ -8789,6 +9115,21 @@ pub fn checked_core_atom_with_foreign(pg List<int>, ast List<List<int>>, links L
     }
     let retagged = retag_enum_lanes(pg, ast, links, types, facts, fuel, deadline)
     if (retagged == bind_budget()) { return "" }
+    // PLAN-1430: a checked event program crosses the shared domain gate
+    // before any executable result is published. The diagnostics-only view
+    // of the same audit refuses a malformed component declaration at source
+    // origin 0 without encoding ABC.
+    if (has_age_event_constructs(pg, ast)) {
+        var gate_diags = List<Str>.new()
+        let event_gate = checked_event_program_gate(pg, ast, links, src, modules, fuel, deadline, gate_diags)
+        if (event_gate != 0) {
+            // The exact `source.age.*` / `source.type-mismatch` code, author
+            // span and stage travel in `gate_diags`; the integer channel
+            // keeps the matching shared/domain refusal code.
+            failed(errors, source_origin(row_count(ast), event_row_of(pg, ast, links, gate_diags)), event_gate)
+            return ""
+        }
+    }
     let status = lower_core(pg, ast, links, src, declarations, uses, mappings, facts, types, records, layouts, defs, parameters, exprs, expr_pos, args, blocks, statements, exact, texts, foreign_signatures, fuel, deadline, errors, script, script_value)
     if (status != 0) { return "" }
     if (find_row(exprs, 5, option_fallback_op(), 2) >= 0) {
