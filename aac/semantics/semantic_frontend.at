@@ -157,7 +157,7 @@ pub fn frontend_observe_semantic_source(pg List<int>, mode int, src List<List<in
     let root = parse_cst_for_semantics(pg, 0, src, trees, edges, decls, diagnostic, 1048576, 1073741824, captures_out, paged_new(), paged_new())
     if (root == -4 || root == -5) { return -3 }
     if (root < 0) { return root }
-    let nrows = project_ast(tree, edges, decls, root, paged_len(src), id, origin, rows)
+    let nrows = project_ast(trees, edges, decls, root, paged_len(src), id, origin, rows)
     if (nrows < 0) { return nrows }
     root_out.set(0, root)
     return nrows

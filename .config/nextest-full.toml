@@ -62,6 +62,12 @@ ace-aac-incremental = { max-threads = 4 }
 # 参考执行，成本形态与 ace-aac 家族相同。组级 bound=4，输入/断言/预算
 # 零变化。
 ace-aac-gen1 = { max-threads = 4 }
+# PLAN-1431 N-4 同先例：`ace-aac-frontend` 的 `m4::*` 用例同样把 Auto 支撑
+# 包经 Gen0 前端编译并在 AV 上执行。并集运行实测 20 路并发下 16 例新
+# 用例 12-17 s（既有 generated_project/corpus 用例 10.7-11.2 s），单跑
+# 7.3-9.25 s——超时纯来自同族自争抢。组级 bound=4 消除自争抢，输入/断言/
+# 预算零变化；固定组 runner 拥有 `-j`。
+ace-aac-frontend = { max-threads = 4 }
 # PLAN-983 r27：UI rq/headless 媒体渲染族（rq_wire/rq_probe/rq_matrix/
 # rq_repair/rq_media/rq_cells/rqhost）在 full 池并发下互相竞争崩溃/假红
 # （0xc0000005 ABORT 与吞吐断言红，失败集合逐轮漂移；族内 68 例单独并发
@@ -251,6 +257,12 @@ test-group = "ace-aac-incremental"
 [[profile.default.overrides]]
 filter = "package(/^(ace-aac-gen1-conformance|auto-lang|ace-core|ase-m0)$/) and not package(/^(auto-lang|ace-core|ase-m0)$/)"
 test-group = "ace-aac-gen1"
+
+# PLAN-1431: bind the `ace-aac-frontend` fixed group's cases to its bounded
+# group (same discipline as ace-aac above; only under THIS config file).
+[[profile.default.overrides]]
+filter = "package(/^(ace-aac-syntax-conformance|auto-lang|ace-core|ase-m0)$/) and not package(/^(auto-lang|ace-core|ase-m0)$/)"
+test-group = "ace-aac-frontend"
 
 # PLAN-1016: explicitly selected formal pressure suite prioritizes stable
 # measurements over throughput. Concurrency inside a test's own protocol

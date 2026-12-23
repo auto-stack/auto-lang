@@ -93,6 +93,42 @@ AV 缓存失效后的冷构建由消费端显式处理。Auto 准入策略的拒
   - `publish_guarded_code(...)` 扩展 `publish_code`，新增 `4 = cancelled-kept-old`、`5 = stale-version-kept-old`、`6 = restore-failed-kept-old`，确保取消、旧版本及恢复失败不覆盖最后有效发布。
 - **持久 AV 会话绑定**（`tests/incremental/tests/session_restore.rs`）：
   - `mir::verify` 拒绝未知自定义能力名（`mir.capability-unknown`），不能把任意 `aace-frontend:<id>` 字符串直接塞入 `caps`；且 `FunctionIncrementalSession` 的 `restore` 在仅更换 `project` 且遇 `manifest_absent` 时仍会按内容键查 unit。因此消费端必须在调用 `restore` **前**经独立 store 信封（`frontend-identity.env` + `restore_frontend_admit` 码 `0/1/2/7/8`）完成生成前端身份与完整性准入，不匹配/损坏/取消时 fail-closed 走冷构建，不误命中旧缓存。
+  - PLAN-1431 起该准入不再依赖消费端自备的测试私有函数：记录的写入、解析与拒绝由 `crates/av/src/session.rs` 的真实入口承担（见下节）。
+
+## 编辑诊断、接收门禁与版本隔离（PLAN-1431，研发线 `aace-dev`）
+
+本节仅记录 `aace-dev` 研发线已验证的编辑诊断投影与 1426 身份接线收口，不新增公共 SDK，不改 `auto-ui` 的 LSP 服务，不改变 M3/M3.5 候选或生产入口行为。对照面为 `auto-ui/crates/auto-lsp/src/diagnostics.rs::{check_project, span_range, GenerationSnapshot}` 与其 Windows 夹具 `lsp_ace_diagnostics_971.rs` 的两文件输入。
+
+### 快照身份与接收门禁（`aac/source/project_diagnostics.at`）
+
+- **文档集合身份** `documents_key(inventory, versions, epochs)`：每个打开文档的名字、内容版本与打开纪元（`0 = 已关闭`，每次（重）打开递增）。名字为空或列表长度不一致时返回空键。绑定**全部**文档而非仅入口文件，依赖修改、关闭与同名重开都会改变身份。
+- **入口状态** `entry_state(version, epoch)`；**整体快照** `snapshot_key(documents, config, frontend_id)`，任一分量为空即空键。
+- **接收门禁** `admit_result(...)` 一码一例：`0 publish`、`1 stale-version`（被诊断的入口文档自身已前进）、`2 documents-changed`（入口未变而依赖、关闭或重开移动了文档集合——只比较入口版本不能通过）、`3 config-changed`、`4 frontend-changed`、`5 cancelled`、`6 unknown-identity`（任一侧分量为空；`"" == ""` 永不匹配）。分类报告 `admit_codes() == "012223456"`。
+- **按文档落地** `receive_publication(admit, doc, diag_count, doc_epoch, published)`：`0` 已应用（计数为 0 即**清空**该文档旧诊断）、`7 closed-document`（纪元为 0 的迟到结果不得复活已关闭文档）、其余为门禁拒绝码且状态不变。
+
+### 工程检查与文件级投影
+
+- **容错工程读取** `aac/source/source_catalog.at::catalog_observe_project(...)`：与 `catalog_project` 同一套 inventory/包规则与共享竞技场，但每个模块走前端**容错观察**，带语法错误的模块仍贡献错误节点与全部原始诊断（`out_diags` 5 列 `[source_id, kind, raw_start, raw_end, param]`，文件相对字节）与格式捕获（`out_caps` 4 列）；硬失败（不可读、超限、坏 UTF-8、身份、缺公开模块、导入环）返回 `MODULE_ERR ...` 且不写任何输出。带语法错误的模块不贡献导入边。
+- **工程检查** `project_check(...)`：`PUBLISH <n>`（严格读取、绑定与类型检查均干净，可发布）、`CHECK syntax <n>`（可读、不可执行）、`CHECK bind|typecheck <code> <n>`、`CHECK ast`、`CHECK MODULE_ERR ...`。绑定器与类型检查器把每个被拒站点的 AST **行**记入 `errors`，码为阶段返回值；每一行都成为其所属文件的一条诊断，不做首条截断。
+- **投影** `diagnostic_report(files, inventory, src, ast, rows)`（9 列行 `[stage, code, source_id, raw_start, raw_end, ast_row, flags, 0, 0]`）：
+  - 行型诊断（`ast_row >= 0`）用它指名的 AST 行的 `source` 核对所属文件；记录声称另一文件即 `OWNER-MISMATCH`，绝不迁移。无行的原始解析诊断要求范围落在所声称文件的字节界内，否则 `OWNER-MISMATCH`。
+  - 范围端点必须是 UTF-8 标量起点（非续字节）或文件末尾，否则 `BAD-BOUNDARY`；偏移一字节即不同的原文切片，绝不静默对齐。
+  - 先按模块基址还原该文件自己的字节区间并回读原文切片，最后一层才转 `(行, UTF-16 列)`。
+  - 来源类别：`ordinary`（语法/绑定/类型检查）、`synthetic`（格式串归一化，原始诊断 kind 10 或带 generated 标志的 AST 行）、`domain`。只交出字符串的领域生产者经 `unlocated_report(code, detail)` 报为 `UNLOCATED domain <code> [<detail>]`，不得从消息文本猜文件或偏移。
+- **测试驱动**（`tests/aac-syntax/semantic_driver.at`、`m4_generated_driver.at`）：语法错误行在首条诊断后以 ` | <kind> <start>..<end>` 列出**每一条**原始诊断（原前缀不变）；首条截断会丢掉位于后续记录里的格式串主位置。
+
+### 持久会话的前端身份记录（`crates/av/src/session.rs`）
+
+- `FrontendIdentity::current(caps, wire)` 由真实会话输入派生：scalar profile 共享语法包身份（grammar id 与包名）、ABC wire schema、能力指纹。配置或生成包切换即换身份。
+- `warmup_persisted*` 在 store 根写入 `frontend-identity.env`（临时文件 + rename），内容恰为 `<identity>\n<blake3(identity) 十六进制>\n`。
+- `restore*` 在读取任何清单或单元行**之前**执行 `admit_frontend_record`：恰两行、各以一个 LF 结束、其后无任何字节；身份行为可打印 ASCII，校验行为 64 位小写十六进制且等于身份的 blake3。拒绝均具名：`empty-identity`（双空串或空身份）、`trailing-bytes`（第二条终止符之后的任何字节，含追加/换行注入的记录）、`malformed-record`、`checksum-mismatch`、`frontend-mismatch`、`unreadable`。被拒时返回冷持久会话：`restore_frontend_rejected:<name> == 1`、`restore_units_admitted == 0`，store 重新绑定到当前前端，下一次真实 `restore` 可再次热读。
+- **无记录**的 store 是旧/部分 store（PLAN-828 T-07 契约）：计 `restore_frontend_record_absent`，沿用逐单元 fail-closed 路径，绝不静默视作匹配。
+
+### 1426 助手收口
+
+- `overlay_order_digest(overlays Str)` 接收不可变的换行分隔文本并在函数内切分工作列表：调用者不再交出可被 `remove(0)` 清空的列表（该车道上拥有型列表元素只能经投影读取或 `remove` 移出）。
+- `frontend_identity_key`、`bound_build_identity`、`frontend_fact_key` 对任一空轴 fail-closed 返回空键；`bound_frontend_same(stored, build, frontend)` 仅三者非空且重新派生的绑定身份等于记录时为 `1`。真实消费入口：`restore_bound_admit`（store 恢复路径）、`frontend_reuse_bound`（查询复用路径），分类报告分别为 `00010208070801` 与 `0001050506`。固件身份报告移出生产模块，位于 `tests/incremental/support/frontend_identity_report.at`。
+- `aac/syntax/syntax_incremental.at::incremental_lex_bound` 是手写语法机重析路径的生产词法入口（`syntax_smoke.at::reparse_edit`）：旧 token 流的生产者身份与当前前端身份由 `frontend_identity(pg)` 给出；身份匹配时真实复用（`rc=1` 且 `toks_out` 非空并等于冷词法），失配/空身份 `fb_frontend_mismatch = 5`、取消 `fb_cancelled = 6` 均不产出 token。
 
 ## 包闭包与生成 FFI 装配
 

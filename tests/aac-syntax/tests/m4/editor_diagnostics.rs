@@ -179,7 +179,20 @@ fn run_one(label Str, dir Str, inv Str, mutate Str, read Str) Str {
         paged_set(rows, 3, 11)
     }
     out = out + diagnostic_report(files, inv.clone(), src, ast, rows)
+    if (read == "raw") { out = out + "RAW " + from_int(paged_len(syntax) / 5) + "\n" + raw_rows(syntax) }
     if (read != "-") { out = out + read_rows(label, read, files, inv, ast, src) }
+    return out
+}
+
+// V-03: EVERY raw diagnostic of the tolerant observation, in producer order
+// and untranslated (source id, kind, raw start, raw end, param) — no cut.
+fn raw_rows(syntax List<List<int>>) Str {
+    var out = ""
+    var i = 0
+    for (i < paged_len(syntax) / 5) {
+        out = out + "RAW " + from_int(paged_get(syntax, i * 5)) + " " + from_int(paged_get(syntax, i * 5 + 1)) + " " + from_int(paged_get(syntax, i * 5 + 2)) + ".." + from_int(paged_get(syntax, i * 5 + 3)) + " " + from_int(paged_get(syntax, i * 5 + 4)) + "\n"
+        i = i + 1
+    }
     return out
 }
 
@@ -1010,45 +1023,68 @@ fn v03_format_string_diagnostic_is_synthetic_and_refuses_publish() {
     });
 }
 
-/// V-03 (1424 sample, handwritten stack): the delimiter-mismatch f-string
-/// yields SEVERAL raw diagnostics. Every one is reported with its original
-/// position — the format-string record (kind 10) is not lost
-/// behind the first record, and each position is the raw byte range.
+/// V-03 (1424 sample, generated `aac` frontend): the delimiter-mismatch
+/// f-string's raw diagnostics are handed over COMPLETE — the driver lists
+/// every record the producer emitted, each with its own raw byte range
+/// inside the file, and the projected rows number exactly as many. Nothing
+/// is published.
 #[test]
 fn v03_delimiter_mismatch_keeps_every_primary_position() {
     run(|| {
-        // 1424's sample: the f-string's `${` is closed by `)`, then the quote.
         let sample = "// first line\r\nfn main() int { let s = f\"😀 ${1 + 2)\"\r\n return 1 }";
-        // The closing quote of the broken f-string.
-        let quote = sample.rfind('"').unwrap();
-        let main_src = format!(
-            r#"use app.syntax_smoke.diagnostic_positions_case
-fn main() Str {{
-    return diagnostic_positions_case("auto", {})
-}}
-"#,
-            auto_lit(sample)
-        );
-        let mut mods = syntax_av_modules();
-        mods.push(("main.at".into(), main_src));
+        let mut no_brace = sample.to_owned();
+        no_brace.remove(sample.rfind('}').unwrap());
+        let base = scratch("m4-1431-v03m");
+        let scenarios = [
+            scenario("mismatch", &write_project(&base.join("mismatch"), &[("main.at", sample)]), "main.at", "", "raw"),
+            scenario("no-brace", &write_project(&base.join("nobrace"), &[("main.at", &no_brace)]), "main.at", "", "raw"),
+        ]
+        .join(";");
+        let mut mods = project_diagnostics_closure();
+        mods.push(("main.at".into(), project_driver()));
         let av = prepare_av("v03m", &mods);
-        let out = av.run("v03m");
+        let out = av.run_env("v03m", &[("AAC1431_SCENARIOS", &scenarios)]);
         eprintln!("{out}");
-        let rows: Vec<&str> = out
-            .lines()
-            .filter(|l| l.starts_with(|c: char| c.is_ascii_digit()))
-            .collect();
-        // Three raw diagnostics: two recovery records, THEN the format-string
-        // record. A first-diagnostic cut drops the primary position.
-        let kinds: Vec<&str> = rows.iter().map(|r| r.split(' ').next().unwrap()).collect();
-        assert_eq!(kinds, ["2", "3", "10"], "{out}");
-        for row in &rows {
-            let range = row.split(' ').nth(1).unwrap();
-            let (lo, hi) = range.split_once("..").unwrap();
-            let (lo, hi): (usize, usize) = (lo.parse().unwrap(), hi.parse().unwrap());
-            assert!(hi <= sample.len() && lo <= hi, "{row}");
+        for (label, src) in [("mismatch", sample), ("no-brace", no_brace.as_str())] {
+            let sec = section(&out, label);
+            assert!(sec.starts_with("CHECK syntax "), "{sec}");
+            assert!(!sec.contains("PUBLISH"), "{sec}");
+            let count: usize = sec
+                .split("CHECK syntax ")
+                .nth(1)
+                .and_then(|s| s.split_whitespace().next())
+                .and_then(|s| s.parse().ok())
+                .unwrap_or_else(|| panic!("{sec}"));
+            let raw: Vec<&str> = sec.lines().filter(|l| l.starts_with("RAW ")).collect();
+            // the header line plus exactly one line per produced record
+            assert_eq!(raw.len(), count + 1, "{label}: {sec}");
+            for line in &raw[1..] {
+                let f: Vec<&str> = line.split_whitespace().collect();
+                assert_eq!(f[1], "0", "every record names its own file: {line}");
+                let (lo, hi) = f[3].split_once("..").unwrap_or_else(|| panic!("{label}: {line}"));
+                let (lo, hi): (usize, usize) = (lo.parse().unwrap(), hi.parse().unwrap());
+                assert!(lo <= hi && hi <= src.len(), "{label}: {line}");
+            }
+            // every raw record becomes a located diagnostic of this file
+            assert_eq!(diagnostics_of(sec).len(), count, "{label}: {sec}");
         }
-        assert!(out.contains(&format!("10 {quote}..{} ", quote + 1)), "{out}");
+        // What the generated `aac` frontend really produces for the 1424
+        // sample: the mismatch is one end-of-source format record (the
+        // primary position itself is only in `normalize_semantic_formats`'s
+        // return code, covered by
+        // `source_map::v03_delimiter_mismatch_raw_span_and_swapped_flags_on_av`);
+        // without the closing brace the recovery record comes FIRST and the
+        // format record last — both are listed, the last one is not cut.
+        let expected = [
+            "===mismatch===\nCHECK syntax 1",
+            "RAW 0 10 68..68 0",
+            "===no-brace===\nCHECK syntax 2",
+            "RAW 0 2 0..66 219",
+            "RAW 0 10 67..67 0",
+        ];
+        for e in expected {
+            assert!(out.contains(e), "missing {e:?}:\n{out}");
+        }
     });
 }
 

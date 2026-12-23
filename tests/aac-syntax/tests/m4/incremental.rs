@@ -682,7 +682,7 @@ use app.identity_report.bound_identity_report
 use app.store.frontend_store_codes
 use app.query.frontend_query_codes
 fn main() Str {
-    return frontend_store_codes() + \"|\" + frontend_query_codes() + \"|\" + frontend_identity_report()
+    return frontend_store_codes() + \"|\" + frontend_query_codes() + \"|\" + frontend_identity_report() + \"|\" + bound_identity_report()
 }
 "
                 .to_string(),
@@ -707,9 +707,11 @@ fn main() Str {
         // 8 frontend switched / 7 cancelled / 8 empty current frontend /
         // 1 both empty; bound-reuse 0 / 1 / 5 / 5 / 6; every empty axis fails
         // closed; `"" == ""` never matches.
-        assert_eq!(
-            parts.next(),
-            Some("00010208070801|0001050506|same|111111111|0,1,0,0")
-        );
+        assert_eq!(parts.next(), Some("00010208070801"));
+        assert_eq!(parts.next(), Some("0001050506"));
+        assert_eq!(parts.next(), Some("same"));
+        assert_eq!(parts.next(), Some("111111111"));
+        assert_eq!(parts.next(), Some("0,1,0,0"));
+        assert_eq!(parts.next(), None);
     });
 }
