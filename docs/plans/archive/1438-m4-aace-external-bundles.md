@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1438
-status: drafting
+status: archived
 feature_name: "M4 → M5 · 语言仓从外部目录装配生成包并在 AV 重放"
 author: [Codex]
 created_at: 2026-12-23
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-source-frontend.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 0
+current_step: 5
 total_steps: 5
 ---
 
@@ -82,15 +82,21 @@ cargo t ace-aac-frontend ace-aac-incremental
 
 ## 8. 执行步骤
 
-- [ ] T-01 · work · 按 §5 复建锁版本，核 `profiles.locked.json` 的配置、40 个摘要与映射。V-01，AC-01。
-- [ ] T-02 · work · 接 T-01，在 `prepare-m4-profile.rs` 和 `m4_profiles.rs` 接显式目录、独立校验和安全发布，测真 CLI。V-01、V-02，AC-01、AC-02。
-- [ ] T-03 · work · 接 T-02，在 `generated_profiles.rs` 重读落盘闭包跑八配置，补失败、恢复与同名旧输出反例，执行 §6。V-01～03，AC-01、AC-02。
-- [ ] T-04 · review · 核实际读取路径、回退、独立参照和对旧模式的影响。AC-03。
-- [ ] T-05 · merge · 通过后仅合回 `aace-dev`，交 Parser-021 已验和未验项，沉淀 SD-01、报告并清理。AC-04。
+- [x] T-01 · work · 按 §5 复建锁版本，核 `profiles.locked.json` 的配置、40 个摘要与映射。V-01，AC-01。
+- [x] T-02 · work · 接 T-01，在 `prepare-m4-profile.rs` 和 `m4_profiles.rs` 接显式目录、独立校验和安全发布，测真 CLI。V-01、V-02，AC-01、AC-02。
+- [x] T-03 · work · 接 T-02，在 `generated_profiles.rs` 重读落盘闭包跑八配置，补失败、恢复与同名旧输出反例，执行 §6。V-01～03，AC-01、AC-02。
+- [x] T-04 · review · 核实际读取路径、回退、独立参照和对旧模式的影响。AC-03。
+- [x] T-05 · merge · 通过后仅合回 `aace-dev`，交 Parser-021 已验和未验项，沉淀 SD-01、报告并清理。AC-04。
 
 ## 9. 复审记录
 
 2026-12-23 · stage: new · PLAN-1438 r1 · outcome: pass · next: work（确认后从 T-01 开始）。以 §4 提交和本案 r1 作为提案基线。尚未实施或运行验收。
+
+2026-12-23 · stage: work · PLAN-1438 r1 · outcome: execution_done (`T-01`..`T-03`, 3/5) · worktree: `~/.codex/worktrees/lang-1438/auto-lang` (`plan-1438-dev`, base `aace-dev@ef7e6bf27`, commit `e279d405a7e94496eb3b7711be505a214631ab23`) · deps: `auto-parser@8125b5ca075bf4913bee00faca9d03229c7bea1f`, `auto-down@c4c9e89cad5e355e86bc1f167b612e75b0823872`。首败记录：Spark Linux ARM64 离线构建 `auto-parser@8125b5c` 加 `--locked` 退出 101（`Cargo.lock` 漏 `ace-native -> "rustix"` 单行边，`rustix 1.1.6` 已在锁内）；去 `--locked` 构建完成（`58.859s`，SHA-256 `a314ad6784bd…`），确认唯一差异 `+ "rustix",` 后已还原 `Cargo.lock`（`auto-parser` 保持干净）。`T-01` 8 配置双次生成与 `--check --json` 全 0，`40/40` 文件与 `profiles.locked.json` 及仓内夹具逐字节一致。`T-02` `prepare-m4-profile` 构建 `26.709s`（触面零告警），8 外部 + 2 旧模式 CLI 正例一致，18 项 CLI 负控（`neg/*.err`）全数具名拒收。`T-03` 外部回放 `m4::generated_profiles::*` 25/25 PASS（`72.185s`，11 新例 `1.439s..5.009s`），冻结固定组并集 `ace-aac-frontend ace-aac-incremental` `gate_passed: true`（`source_state == prepared_source_state == d0702f2d…`，制备 `13.062s`，驱动 `98.410s`：`ace-aac-frontend` 98/98 + 3 原 ignore、`ace-aac-incremental` 26/26，11 新例 `1.510s..5.117s`）。next: review（T-04）。
+
+2026-12-23 · stage: review · PLAN-1438 r1 · outcome: **pass** · scope: final (Spark ARM64) · reviewer: independent read-only subagent (`9999d61c-8cac-469d-a108-ecb199e1aaf6`) · reviewed_commit: `e279d405a7e94496eb3b7711be505a214631ab23` · [复审](../../reviews/plan-1438.md)。零阻塞发现，确认仅改 4 个授权文件、零改动 `Cargo.lock`/夹具/共用文件、`SD-01` 与实现一致且保留 `PLAN-1439` 内容、11 新例均 `<= 10.000s`、触面零编译警告；独立端到端重放 `age-component`（`3.871s`）、`auto-plain`（`3.205s`）与脚本区分（`3.156s`）全绿。保留 `M4-W`/`M5-W`/`M4-A`/`M5-A` 外部未验项，并修正 `neg/` 负控计数为 18。
+
+2026-12-23 · stage: merge · PLAN-1438 r1 · outcome: **archived** · `aace-dev` 快进至 `e279d405a7e94496eb3b7711be505a214631ab23` · [报告](../../reports/plan-1438.md) · 已同步 `Parser-021` `m5-m6-handoff.md`（含 `auto-parser` `Cargo.lock` 漏列 `ace-native -> "rustix"` 事项）。批量回归 `1438` 非 10 倍数且非里程碑收口，不触发 `cargo t all`。清理待执行并见后续收据。
 
 ## 10. 待澄清事项
 

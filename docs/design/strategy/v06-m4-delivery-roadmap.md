@@ -69,7 +69,7 @@
 |---|---|---|---|
 | 优先 · 第二批 | [1432 r3](../../plans/1432-m4-aace-consumer-replay.md) · 草案 0/8 | T-00 只写 m4 下 corpus、incremental 及其专属子模块。清除预设通过，核执行身份与无损，串联错误、修复和各 100 步 | 合流前同步 1430，按 T-01～T-02b 再验七类输入和上游修复。T-00 不代签 |
 | 优先 · 生成器 | [Parser-027](../../../../auto-parser/docs/plans/027-aace-incremental-diagnostics-and-host-output.md) · 草案 0/6 | 在解析器专树改 `aace_codegen.rs` 及本仓测试，核增量词法诊断、头部整数和宿主结果的完整性 | 交新旧八套差异和恢复命令。仅候选，不能自动升级已锁输入 |
-| M4 → M5 | [1438 · 外部生成包消费](../../plans/1438-m4-aace-external-bundles.md) · 草案 0/5 | 独占 `prepare-m4-profile.rs`、`m4_profiles.rs`、`generated_profiles.rs`。读 1428 原锁，从仓外装配再回读 AV | 向 021 V-04 和 M5 交语言侧消费证据。不依赖 027，不改 40 个夹具 |
+| M4 → M5 | [1438 · 外部生成包消费](../../plans/archive/1438-m4-aace-external-bundles.md) · 已归档 · `e279d405a` | 已交 `prepare-m4-profile --bundle`、严格五文件/CRLF 校验、原子发布与纯磁盘重开 `reopen_assembled_profile`（[报告](../../reports/plan-1438.md) · [复审](../../reviews/plan-1438.md)） | Spark 离线复建 `auto-parser@8125b5c` 8 配置 40/40 一致、18 项 CLI 负控及 11 新测例全绿（固定组 `ace-aac-frontend` 98/98 + `ace-aac-incremental` 26/26，`gate_passed: true`）；交 Parser-021 V-04 语言侧证据，`M4-W`/`M5-W`/`M4-A`/`M5-A` 仍待复验 |
 | M4 | [1437 · 严格恢复](../../plans/1437-m4-aace-strict-restore.md) · 草案 0/5 | AV session 与增量会话恢复测试。分开核缺前端记录和缺清单，冷建后重开 | 交编辑会话、M5 缓存治理。保留兼容入口，单列未采用方 |
 | M5 | [1439 · 旧表独立重建与旧工具退役](../../plans/archive/1439-m5-aace-grammar-rebuild.md) · 已归档 · `ef7e6bf27` | 已交 `aac-grammar-table` 离线替代工具并在 `aace-dev` 退役 `generate-grammar.rs`、切换 `SD-01`/`SD-02`（[报告](../../reports/plan-1439.md) · [复审](../../reviews/plan-1439.md)） | Spark 替代证明与退役闭环（固定组 267/267 + 退役前后隔离重建 PASS）；`M5-W`/`M5-A` 跨端回执仍待独立复验，不动 `master` 候选 |
 
