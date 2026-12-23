@@ -472,10 +472,8 @@ fn real_restore_gate_refuses_checksum_other_frontend_and_switches() {
     assert_eq!(lines.next(), None);
     let legacy = FrontendIdentity::current(&[], &WireCodec::LegacyAbc).unwrap();
     assert_eq!(legacy.id(), id.as_str());
-    assert_eq!(
-        FrontendRecord::Admitted,
-        ace_av::session::admit_frontend_record(&record, &legacy)
-    );
+    assert_eq!(ace_av::session::admit_frontend_record(&record, &legacy), Ok(()));
+    let _ = FrontendRecord::Admitted;
     // A store without any record is a legacy store: counted, never matched.
     let legacy_copy = dir.join("legacy");
     copy_store(&store_dir, &legacy_copy);

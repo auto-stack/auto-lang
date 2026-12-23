@@ -17,6 +17,7 @@ use app.digest.blake3_hex_bytes
 use app.digest.utf8_bytes
 use app.digest.hex_bytes
 use std.conv.from_int
+use std.text.split
 
 /// Domain-separated hash of ONE axis pair — the exact length-prefixed
 /// framing the Rust reference composes (`identity_hex2` = blake3 over
@@ -155,16 +156,18 @@ pub fn checksum_report() Str {
 
 /// PLAN-1426: order-sensitive digest over the applied grammar overlays.
 /// Reordering `[a, b]` to `[b, a]`, adding, or removing any overlay changes
-/// the digest. PLAN-1431 (1426 gap ③): reads by index + `clone()` — the
-/// caller's list stays intact (the old `remove(0)` loop drained it).
-pub fn overlay_order_digest(overlays List<Str>) Str {
+/// the digest. PLAN-1431 (1426 gap ③): the input is an immutable
+/// newline-separated text (`auto-age.at\nauto-config.at`); the work list is
+/// split inside, so the caller never hands over a list that a `remove(0)`
+/// loop could drain. An owned list element cannot be read without moving it
+/// out on this lane, which is why the list parameter was retired.
+pub fn overlay_order_digest(overlays Str) Str {
     var acc = ""
-    let n = overlays.len()
-    var i = 0
-    for (i < n) {
-        let ov = overlays.get(i).clone()
-        acc = axis2("ac1426/overlay-step/v1", acc, ov)
-        i = i + 1
+    var names = split(overlays.clone(), "\n")
+    var n = 0
+    if (overlays != "") { n = names.len() }
+    for (names.len() > 0) {
+        acc = axis2("ac1426/overlay-step/v1", acc, names.remove(0))
     }
     return axis2("ac1426/overlay-order/v1", acc, from_int(n))
 }
@@ -220,11 +223,13 @@ pub fn restore_bound_admit(stored_bound Str, build_key Str, frontend_key Str, ch
 /// switched / switched back / cancelled / empty current frontend.
 pub fn restore_bound_codes() Str {
     let build = six_axis_key("aac-build/1", "mn-windows-x64/1", "stdlib-a/1", "grammar-v2/1", "pass-lower/1", "bridge-ac/1")
-    var o_ab = List<Str>.new()
-    o_ab.push("auto-age.at")
-    o_ab.push("auto-config.at")
-    let fe_a = frontend_identity_key("schema-v6", "scalar", overlay_order_digest(o_ab), "roles-v1", "gen-a", "art-v1")
-    let fe_b = frontend_identity_key("schema-v6", "scalar", overlay_order_digest(o_ab), "roles-v2", "gen-a", "art-v1")
+    // The same overlay text digested twice: equal only when the entry leaves
+    // its input untouched.
+    let ov = overlay_order_digest("auto-age.at\nauto-config.at")
+    let ov_again = overlay_order_digest("auto-age.at\nauto-config.at")
+    let fe_a = frontend_identity_key("schema-v6", "scalar", ov.clone(), "roles-v1", "gen-a", "art-v1")
+    let fe_b = frontend_identity_key("schema-v6", "scalar", ov.clone(), "roles-v2", "gen-a", "art-v1")
+    if (ov != ov_again) { return "DIGEST-DRAINED" }
     let bound = bound_build_identity(build.clone(), fe_a.clone())
     var cs = List<int>.new()
     cs.push( restore_bound_admit(bound.clone(), build.clone(), fe_a.clone(), 1, 1, 1, 1, 1, 0))
