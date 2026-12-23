@@ -75,5 +75,5 @@ L2 使用 P 冻结的生成物即可起步。P 后续的端到端验收消费 L2
 ## 5. 正式签收
 
 - **首批出口**　P 的 M4 部分与 L1～L5 交消费方可复建的同版组合。对共同能力逐字节核 CST、10 列 AST、诊断和原位置，再核绑定、类型与受检结果。新能力保留独立判据。`AC-SCOPE-PYTHON` 的 67 项按 [Gen1 外部服务归类](../../../crates/auto-test-cases/src/ac_gen1.rs) 单列，缩进语法通过不关闭 FFI 范围问题。
-- **补齐 M4**　接实际 AGE、AutoUI、LSP、组件和事件入口，逐项清退重复的普通语言规则和运行时文本改写。复核四个 Overlay、八门示范语言和原多端义务。[1418](../../plans/archive/1418-m3-language-candidate-acceptance.md)、[1419](../../plans/1419-m3-joint-milestone-signoff.md) 与 [1420](../../plans/1420-m35-joint-milestone-signoff.md) 交最终矩阵、候选与平台范围后，复算相对起步基线的差异，补测受影响项。
+- **补齐 M4**　接实际 AGE、AutoUI、LSP、组件和事件入口，逐项清退重复的普通语言规则和运行时文本改写。复核四个 Overlay、八门示范语言和原多端义务。[1418](../../plans/archive/1418-m3-language-candidate-acceptance.md)、[1419](../../plans/archive/1419-m3-joint-milestone-signoff.md) 与 [1420](../../plans/1420-m35-joint-milestone-signoff.md) 交最终矩阵、候选与平台范围后，复算相对起步基线的差异，补测受影响项。
 - **集中签收**　按 [M4-W、M4-A](v06-m4-m13-platforms.md#m4) 对同一候选复验。必验缺项、未解释差异或回退未验证时保持未签。M4 交接给 M5 的是前端版本、消费者、差异和依赖清单。Parser-021 的 M5 工作另验，M4 无需等待该案全部归档。M7、M8 仍分别负责自举和生产接管。
