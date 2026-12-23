@@ -98,6 +98,8 @@ Rust AV 持久会话、Auto 增量策略对照。Spark Linux ARM64。按[执行�
 
 2026-12-23 · stage: merge · PLAN-1437 r1 · outcome: pass · landed: `aace-dev@c0db8f28f`（自 `e279d405a` 快进，`git range-diff` 与 `2a52349cf` 等价）· report: [`docs/reports/plan-1437.md`](../../reports/plan-1437.md) · 变基后复跑 `verify-rebased`（`source_state == aa68840cd3c9f6d0817704d4ba3c0c3979b8d500fc759a7ff64add5c2bdf7c6a`，prep `20.296s` / driver `60.154s` / wall `60.923s`）：`ace-aac` 28/28（`4.886s`）、`ace-aac-incremental` 29/29（`3.136s`、V-01 `0.136s` / V-03 `0.144s` / V-02 `0.215s`）、`ace-spark-av` 4/4（`46.708s`），`gate_passed: true`。批量回归：1437 非 10 倍数且未收口 M4，不触发 `cargo t all`。
 
+2026-12-23 · stage: cleanup · PLAN-1437 r1 · outcome: cleaned · archived_commit: `ded59cd2e` · 守卫检查零软链、工作树干净、`plan-1437-dev` 为 `aace-dev` 祖先；已移除 `/home/zpm/.codex/worktrees/lang-1437`、分支 `plan-1437-dev` 及暂存 `/home/zpm/autostack/plan-artifacts/plan-1437`（230 文件 / 1878937904 字节），并刷新 `.retention/policy.json`（无 hold）。
+
 ## 10. 待澄清事项
 
 若同键旧单元使冷建后仍读回旧值，AV 负责人先定位写入冲突并以真实下一次恢复证明已解决。磁盘格式迁移、修改既有默认策略须另行决策，本案保留失败记录。
