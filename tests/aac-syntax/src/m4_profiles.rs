@@ -17,6 +17,9 @@
 //! profile closure. Nothing is flattened, re-generated or hand-edited.
 
 use ace_core::runtime_contract::sha256_hex;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub const AACE_FRONTEND_FILES: [&str; 5] = [
     "aace_frontend_rt.at",
@@ -25,6 +28,23 @@ pub const AACE_FRONTEND_FILES: [&str; 5] = [
     "aace_gen_parser.at",
     "aace_gen_ast.at",
 ];
+
+/// PLAN-1438: exact nine-module closure emitted by assembly alongside `manifest.json`.
+pub const ASSEMBLED_CLOSURE_FILES: [&str; 9] = [
+    "paged.at",
+    "aace_frontend_rt.at",
+    "aace_gen_kinds.at",
+    "aace_gen_lexer.at",
+    "aace_gen_parser.at",
+    "aace_gen_ast.at",
+    "profile_identity.at",
+    "semantic_frontend.at",
+    "semantic_tree.at",
+];
+
+pub const ASSEMBLED_MANIFEST_FILE: &str = "manifest.json";
+
+static STAGING_SEQ: AtomicU64 = AtomicU64::new(0);
 
 pub const AUTO_PARSER_COMMIT: &str = "8125b5ca075bf4913bee00faca9d03229c7bea1f";
 pub const GRAMMAR_PATH: &str = "grammars/auto-source.at";
@@ -616,12 +636,20 @@ pub fn validate_profile_files(
             return Err(format!("profile `{config}` unexpected module `{name}`"));
         }
     }
-    // Per-file bytes and SHA-256 against the locked manifest.
+    // Per-file line endings, bytes and SHA-256 against the locked manifest.
     for expected in locked.files {
         let (_, src) = files
             .iter()
             .find(|(n, _)| n == expected.name)
             .ok_or_else(|| format!("missing locked module `{}`", expected.name))?;
+        if src.as_bytes().contains(&b'\r') {
+            return Err(format!(
+                "profile `{config}` module `{}` CRLF byte drift: expected LF-only ({} bytes, got {})",
+                expected.name,
+                expected.bytes,
+                src.len()
+            ));
+        }
         if src.len() != expected.bytes {
             return Err(format!(
                 "profile `{config}` module `{}` byte drift: expected {} bytes, got {}",
@@ -792,6 +820,419 @@ pub fn fixture_profile_files(config: &str) -> Result<Vec<(String, String)>, Stri
     let files = read_bundle_dir(&dir)?;
     validate_profile_files(config, &files)?;
     Ok(files)
+}
+
+/// PLAN-1438: read an external five-module directory strictly.
+/// Rejects relative paths, missing directories, symlinks, subdirectories,
+/// non-regular files, missing required modules, and any extra entry
+/// (including an embedded `manifest.json`). Never falls back to repo fixtures.
+pub fn read_external_bundle_dir(dir: &Path) -> Result<Vec<(String, String)>, String> {
+    if !dir.is_absolute() {
+        return Err(format!(
+            "external bundle dir must be absolute: {}",
+            dir.display()
+        ));
+    }
+    let meta = std::fs::symlink_metadata(dir).map_err(|e| {
+        format!(
+            "external bundle dir missing or inaccessible {}: {e}",
+            dir.display()
+        )
+    })?;
+    if meta.file_type().is_symlink() {
+        return Err(format!(
+            "external bundle dir must not be a symlink: {}",
+            dir.display()
+        ));
+    }
+    if !meta.file_type().is_dir() {
+        return Err(format!(
+            "external bundle path is not a directory: {}",
+            dir.display()
+        ));
+    }
+    let mut found: Vec<(String, String)> = Vec::with_capacity(AACE_FRONTEND_FILES.len());
+    let entries = std::fs::read_dir(dir)
+        .map_err(|e| format!("read external bundle dir {}: {e}", dir.display()))?;
+    for entry in entries {
+        let entry =
+            entry.map_err(|e| format!("enumerate external bundle dir {}: {e}", dir.display()))?;
+        let ft = entry
+            .file_type()
+            .map_err(|e| format!("stat external bundle entry {}: {e}", entry.path().display()))?;
+        let name = entry.file_name().into_string().map_err(|_| {
+            format!(
+                "external bundle entry name is not valid UTF-8 in {}",
+                dir.display()
+            )
+        })?;
+        if !ft.is_file() {
+            return Err(format!(
+                "external bundle entry `{name}` is not a regular file in {}",
+                dir.display()
+            ));
+        }
+        if !AACE_FRONTEND_FILES.contains(&name.as_str()) {
+            return Err(format!(
+                "external bundle unexpected entry `{name}` in {}",
+                dir.display()
+            ));
+        }
+        if found.iter().any(|(n, _)| n == &name) {
+            return Err(format!(
+                "external bundle duplicate module `{name}` in {}",
+                dir.display()
+            ));
+        }
+        let path = entry.path();
+        let raw = std::fs::read(&path)
+            .map_err(|e| format!("read external bundle module {}: {e}", path.display()))?;
+        let src = String::from_utf8(raw).map_err(|e| {
+            format!(
+                "external bundle module {} is not UTF-8: {e}",
+                path.display()
+            )
+        })?;
+        found.push((name, src));
+    }
+    let mut missing = Vec::new();
+    let mut ordered = Vec::with_capacity(AACE_FRONTEND_FILES.len());
+    for req in AACE_FRONTEND_FILES {
+        if let Some(idx) = found.iter().position(|(n, _)| n == req) {
+            ordered.push(found.swap_remove(idx));
+        } else {
+            missing.push(req);
+        }
+    }
+    if !missing.is_empty() {
+        return Err(format!(
+            "external bundle missing required module(s) [{}] in {}",
+            missing.join(", "),
+            dir.display()
+        ));
+    }
+    Ok(ordered)
+}
+
+/// PLAN-1438: load and independently validate an external five-module bundle.
+/// Never falls back to repository fixtures on error.
+pub fn external_profile_files(config: &str, dir: &Path) -> Result<Vec<(String, String)>, String> {
+    let files = read_external_bundle_dir(dir)?;
+    validate_profile_files(config, &files)?;
+    Ok(files)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BundleSource {
+    Fixture,
+    External,
+}
+
+impl BundleSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            BundleSource::Fixture => "fixture",
+            BundleSource::External => "external",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PublishedProfile {
+    pub source: BundleSource,
+    pub bundle: ValidatedBundle,
+    pub file_count: usize,
+}
+
+struct StagingGuard {
+    path: PathBuf,
+    armed: bool,
+}
+
+impl StagingGuard {
+    fn new(path: PathBuf) -> Self {
+        Self { path, armed: true }
+    }
+
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for StagingGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+}
+
+fn ensure_absent(path: &Path, label: &str) -> Result<(), String> {
+    match std::fs::symlink_metadata(path) {
+        Ok(_) => Err(format!("{label} already exists: {}", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("stat {label} {}: {e}", path.display())),
+    }
+}
+
+fn create_staging_dir(parent: &Path, file_name: &str) -> Result<PathBuf, String> {
+    let pid = std::process::id();
+    for _ in 0..1024 {
+        let seq = STAGING_SEQ.fetch_add(1, Ordering::Relaxed);
+        let candidate = parent.join(format!(
+            ".prepare-m4-profile-staging-{file_name}-{pid}-{seq}"
+        ));
+        match std::fs::create_dir(&candidate) {
+            Ok(()) => return Ok(candidate),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("create staging dir {}: {e}", candidate.display())),
+        }
+    }
+    Err(format!(
+        "exhausted staging dir attempts under {}",
+        parent.display()
+    ))
+}
+
+fn write_new_synced(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|e| format!("create {}: {e}", path.display()))?;
+    f.write_all(bytes)
+        .map_err(|e| format!("write {}: {e}", path.display()))?;
+    f.sync_all()
+        .map_err(|e| format!("sync {}: {e}", path.display()))?;
+    Ok(())
+}
+
+/// PLAN-1438: validate and atomically publish an assembled profile directory.
+/// When `bundle_dir` is `Some`, validates strictly from disk and never falls
+/// back to repo fixtures. Refuses to overwrite any existing `out_dir`.
+pub fn publish_assembled_profile(
+    config: &str,
+    bundle_dir: Option<&Path>,
+    out_dir: &Path,
+) -> Result<PublishedProfile, String> {
+    publish_assembled_profile_with_hook(config, bundle_dir, out_dir, |_| Ok(()))
+}
+
+/// PLAN-1438: same as [`publish_assembled_profile`], invoking `before_publish`
+/// on the populated hidden staging directory right before atomic rename.
+pub fn publish_assembled_profile_with_hook<F>(
+    config: &str,
+    bundle_dir: Option<&Path>,
+    out_dir: &Path,
+    before_publish: F,
+) -> Result<PublishedProfile, String>
+where
+    F: FnOnce(&Path) -> Result<(), String>,
+{
+    if !out_dir.is_absolute() {
+        return Err(format!(
+            "output dir must be absolute: {}",
+            out_dir.display()
+        ));
+    }
+    let parent = out_dir
+        .parent()
+        .ok_or_else(|| format!("output dir has no parent directory: {}", out_dir.display()))?;
+    let file_name = out_dir
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| format!("output dir has invalid final name: {}", out_dir.display()))?;
+
+    ensure_absent(out_dir, "output directory")?;
+
+    let (source, files) = match bundle_dir {
+        Some(dir) => (BundleSource::External, external_profile_files(config, dir)?),
+        None => (BundleSource::Fixture, fixture_profile_files(config)?),
+    };
+    let (bundle, closure) = assemble_profile_files(config, &files)
+        .map_err(|e| format!("profile `{config}` assembly failed: {e}"))?;
+    let manifest = manifest_json(&bundle);
+    let file_count = closure.len();
+
+    std::fs::create_dir_all(parent)
+        .map_err(|e| format!("create output parent {}: {e}", parent.display()))?;
+    ensure_absent(out_dir, "output directory")?;
+
+    let staging = create_staging_dir(parent, file_name)?;
+    let mut guard = StagingGuard::new(staging.clone());
+
+    for (name, src) in &closure {
+        write_new_synced(&staging.join(name), src.as_bytes())?;
+    }
+    write_new_synced(&staging.join(ASSEMBLED_MANIFEST_FILE), manifest.as_bytes())?;
+
+    before_publish(&staging)?;
+    ensure_absent(out_dir, "output directory")?;
+
+    std::fs::rename(&staging, out_dir).map_err(|e| {
+        format!(
+            "publish assembled output {} -> {}: {e}",
+            staging.display(),
+            out_dir.display()
+        )
+    })?;
+    guard.disarm();
+
+    Ok(PublishedProfile {
+        source,
+        bundle,
+        file_count,
+    })
+}
+
+/// PLAN-1438: reopen an assembled profile directory purely from disk.
+/// Requires the exact 10 regular files (9 closure modules + `manifest.json`),
+/// re-validates the 5 generated modules against the independent lock, and
+/// checks the remaining 4 modules plus `manifest.json` byte-for-byte/SHA-256.
+/// Returns the exact disk-read closure strings. Never calls fixture readers.
+pub fn reopen_assembled_profile(
+    expected_config: &str,
+    assembled_dir: &Path,
+) -> Result<(ValidatedBundle, Vec<(String, String)>), String> {
+    if !assembled_dir.is_absolute() {
+        return Err(format!(
+            "assembled dir must be absolute: {}",
+            assembled_dir.display()
+        ));
+    }
+    let meta = std::fs::symlink_metadata(assembled_dir).map_err(|e| {
+        format!(
+            "assembled dir missing or inaccessible {}: {e}",
+            assembled_dir.display()
+        )
+    })?;
+    if meta.file_type().is_symlink() {
+        return Err(format!(
+            "assembled dir must not be a symlink: {}",
+            assembled_dir.display()
+        ));
+    }
+    if !meta.file_type().is_dir() {
+        return Err(format!(
+            "assembled path is not a directory: {}",
+            assembled_dir.display()
+        ));
+    }
+
+    let mut disk_entries: Vec<(String, String)> =
+        Vec::with_capacity(ASSEMBLED_CLOSURE_FILES.len() + 1);
+    let entries = std::fs::read_dir(assembled_dir)
+        .map_err(|e| format!("read assembled dir {}: {e}", assembled_dir.display()))?;
+    for entry in entries {
+        let entry = entry
+            .map_err(|e| format!("enumerate assembled dir {}: {e}", assembled_dir.display()))?;
+        let ft = entry
+            .file_type()
+            .map_err(|e| format!("stat assembled entry {}: {e}", entry.path().display()))?;
+        let name = entry.file_name().into_string().map_err(|_| {
+            format!(
+                "assembled entry name is not valid UTF-8 in {}",
+                assembled_dir.display()
+            )
+        })?;
+        if !ft.is_file() {
+            return Err(format!(
+                "assembled entry `{name}` is not a regular file in {}",
+                assembled_dir.display()
+            ));
+        }
+        let is_expected =
+            name == ASSEMBLED_MANIFEST_FILE || ASSEMBLED_CLOSURE_FILES.contains(&name.as_str());
+        if !is_expected {
+            return Err(format!(
+                "assembled dir unexpected entry `{name}` in {}",
+                assembled_dir.display()
+            ));
+        }
+        if disk_entries.iter().any(|(n, _)| n == &name) {
+            return Err(format!(
+                "assembled dir duplicate entry `{name}` in {}",
+                assembled_dir.display()
+            ));
+        }
+        let path = entry.path();
+        let raw = std::fs::read(&path)
+            .map_err(|e| format!("read assembled file {}: {e}", path.display()))?;
+        let src = String::from_utf8(raw)
+            .map_err(|e| format!("assembled file {} is not UTF-8: {e}", path.display()))?;
+        disk_entries.push((name, src));
+    }
+
+    let mut missing = Vec::new();
+    for req in ASSEMBLED_CLOSURE_FILES {
+        if !disk_entries.iter().any(|(n, _)| n == req) {
+            missing.push(req);
+        }
+    }
+    if !disk_entries
+        .iter()
+        .any(|(n, _)| n == ASSEMBLED_MANIFEST_FILE)
+    {
+        missing.push(ASSEMBLED_MANIFEST_FILE);
+    }
+    if !missing.is_empty() {
+        return Err(format!(
+            "assembled dir incomplete; missing [{}] in {}",
+            missing.join(", "),
+            assembled_dir.display()
+        ));
+    }
+
+    let find_disk = |name: &str| -> &str {
+        disk_entries
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, s)| s.as_str())
+            .expect("checked present above")
+    };
+
+    let gen5_from_disk: Vec<(String, String)> = AACE_FRONTEND_FILES
+        .iter()
+        .map(|name| ((*name).to_string(), find_disk(name).to_string()))
+        .collect();
+    let (bundle, expected_closure) = assemble_profile_files(expected_config, &gen5_from_disk)
+        .map_err(|e| {
+            format!("assembled `{expected_config}` generated module validation failed: {e}")
+        })?;
+
+    for (name, expected_src) in &expected_closure {
+        if AACE_FRONTEND_FILES.contains(&name.as_str()) {
+            continue;
+        }
+        let actual_src = find_disk(name);
+        let expected_sha = sha256_file_bytes(expected_src.as_bytes());
+        let actual_sha = sha256_file_bytes(actual_src.as_bytes());
+        if actual_src.len() != expected_src.len() || actual_sha != expected_sha {
+            return Err(format!(
+                "assembled `{expected_config}` module `{name}` tamper/drift: expected {} bytes ({expected_sha}), got {} bytes ({actual_sha})",
+                expected_src.len(),
+                actual_src.len()
+            ));
+        }
+    }
+
+    let expected_manifest = manifest_json(&bundle);
+    let actual_manifest = find_disk(ASSEMBLED_MANIFEST_FILE);
+    let expected_m_sha = sha256_file_bytes(expected_manifest.as_bytes());
+    let actual_m_sha = sha256_file_bytes(actual_manifest.as_bytes());
+    if actual_manifest.len() != expected_manifest.len() || actual_m_sha != expected_m_sha {
+        return Err(format!(
+            "assembled `{expected_config}` manifest.json tamper/drift: expected {} bytes ({expected_m_sha}), got {} bytes ({actual_m_sha})",
+            expected_manifest.len(),
+            actual_manifest.len()
+        ));
+    }
+
+    let disk_closure = ASSEMBLED_CLOSURE_FILES
+        .iter()
+        .map(|name| ((*name).to_string(), find_disk(name).to_string()))
+        .collect();
+    Ok((bundle, disk_closure))
 }
 
 fn auto_lit(s: &str) -> String {

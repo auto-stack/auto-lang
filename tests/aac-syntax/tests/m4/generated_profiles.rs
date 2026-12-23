@@ -22,11 +22,14 @@ use std::rc::Rc;
 
 use ace_aac_syntax_conformance::m4_profiles::{
     assemble_profile_files, fixture_profile_files, locked_profile, profile_identity_source,
-    validate_profile_files,
+    publish_assembled_profile, publish_assembled_profile_with_hook, read_bundle_dir,
+    reopen_assembled_profile, validate_profile_files, AACE_FRONTEND_FILES, ASSEMBLED_CLOSURE_FILES,
+    ASSEMBLED_MANIFEST_FILE,
 };
 use ace_aac_syntax_conformance::{scratch, BUDGET};
 use ace_av_core::contract::{ExecOutcome, Value};
 use ace_av_core::ExecLimits;
+use ace_core::runtime_contract::sha256_hex;
 use ace_core::source::adapter::RUNTIME_TEXT_CAPABILITY;
 use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
 use ace_syntax_grammar::compile_profile_overlay;
@@ -38,6 +41,8 @@ use ace_syntax_runtime::program::{
     RULE_KIND_BASE, TOKEN_KIND_BASE,
 };
 use ace_syntax_runtime::snapshot::{PageStore, Snapshot};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 const AUTO_SOURCE_GRAMMAR: &str = include_str!("../../../../grammars/auto-source.at");
 const OVERLAY_AGE: &str = include_str!("../../../../grammars/overlays/auto-age.at");
@@ -1054,5 +1059,578 @@ fn main() Str {
             out,
             "BAD_MODE=-10 BAD_OBS_MODE=-10 NONEMPTY=-9 OBS_NONEMPTY=-9 BAD_ROOT=-9"
         );
+    });
+}
+
+// =========================================================================
+// PLAN-1438: external five-module bundle assembly, safe publish & disk reopen
+// =========================================================================
+
+static PLAN1438_TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+struct Plan1438TempDir {
+    path: PathBuf,
+}
+
+impl Plan1438TempDir {
+    fn new(tag: &str) -> Self {
+        let seq = PLAN1438_TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let path =
+            std::env::temp_dir().join(format!("plan1438-{tag}-{}-{seq}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).expect("create plan1438 temp dir");
+        Self { path }
+    }
+}
+
+impl Drop for Plan1438TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
+fn copy_five_module_bundle(config: &str, dest: &Path) {
+    std::fs::create_dir_all(dest).expect("create external bundle copy dir");
+    let src_root = match std::env::var_os("M4_EXTERNAL_BUNDLE_ROOT") {
+        Some(v) => {
+            let root = PathBuf::from(v);
+            assert!(
+                root.is_absolute(),
+                "M4_EXTERNAL_BUNDLE_ROOT must be absolute: {}",
+                root.display()
+            );
+            root.join(config)
+        }
+        None => Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("fixtures/aace-frontend")
+            .join(config),
+    };
+    let files = read_bundle_dir(&src_root).expect("read five-module bundle source");
+    for (name, src) in files {
+        std::fs::write(dest.join(name), src.as_bytes()).expect("write external module copy");
+    }
+}
+
+/// Resolve an assembled directory for replay. When `M4_EXTERNAL_ASSEMBLED_ROOT`
+/// is set, directly consumes the CLI-assembled output with zero fixture reads.
+fn resolve_assembled_dir_for_replay(config: &str) -> (PathBuf, Option<Plan1438TempDir>) {
+    if let Some(root_os) = std::env::var_os("M4_EXTERNAL_ASSEMBLED_ROOT") {
+        let root = PathBuf::from(root_os);
+        assert!(
+            root.is_absolute(),
+            "M4_EXTERNAL_ASSEMBLED_ROOT must be absolute: {}",
+            root.display()
+        );
+        return (root.join(config), None);
+    }
+    let tmp = Plan1438TempDir::new(&format!("reopen-{config}"));
+    let ext_dir = tmp.path.join("bundle");
+    let out_dir = tmp.path.join("assembled");
+    copy_five_module_bundle(config, &ext_dir);
+    let published = publish_assembled_profile(config, Some(&ext_dir), &out_dir)
+        .unwrap_or_else(|e| panic!("publish external {config} failed: {e}"));
+    assert_eq!(published.source.as_str(), "external");
+    let _ = std::fs::remove_dir_all(&ext_dir);
+    (out_dir, Some(tmp))
+}
+
+fn assert_reopened_profile_av_output(config: &str, out: &str, bundle_modules_digest: &str) {
+    let locked = locked_profile(config).expect("locked");
+    let src = ace_aac_syntax_conformance::m4_profiles::profile_sample(config);
+    assert!(
+        out.contains(&format!("config={} ", locked.config)),
+        "{config}: {out}"
+    );
+    assert!(
+        out.contains(&format!("profile={} ", locked.profile)),
+        "{config}: {out}"
+    );
+    assert!(
+        out.contains(&format!("grammar_id={} ", locked.grammar_id)),
+        "{config}: {out}"
+    );
+    assert!(
+        out.contains(&format!("source_hash={} ", locked.source_hash)),
+        "{config}: {out}"
+    );
+    assert!(
+        out.contains(&format!("domain_hash={} ", locked.domain_map_hash)),
+        "{config}: {out}"
+    );
+    assert!(
+        out.contains(&format!("modules={} ", bundle_modules_digest)),
+        "{config}: {out}"
+    );
+    let expected_overlays = if locked.overlays.is_empty() {
+        "overlays=".to_string()
+    } else {
+        format!("overlays={}", locked.overlays.join(","))
+    };
+    assert!(
+        out.contains(&expected_overlays),
+        "{config}: expected `{expected_overlays}` in:\n{out}"
+    );
+    assert!(out.contains("contract=2 codec=6"), "{config}: {out}");
+    assert!(
+        out.contains("internal_page=256 host_page=32768"),
+        "{config}: {out}"
+    );
+    let strict = out
+        .lines()
+        .find(|l| l.starts_with("STRICT|"))
+        .expect("strict line");
+    let strict_rc: i32 = strict
+        .split("rc=")
+        .nth(1)
+        .and_then(|r| r.split(' ').next())
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(
+        strict_rc > 0,
+        "{config}: strict parse of valid sample failed: {out}"
+    );
+    let obs = out
+        .lines()
+        .find(|l| l.starts_with("OBSERVE|"))
+        .expect("observe line");
+    let obs_rc: i32 = obs
+        .split("rc=")
+        .nth(1)
+        .and_then(|r| r.split(' ').next())
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(obs_rc, strict_rc, "{config}: strict/observe row mismatch");
+    assert!(
+        out.contains("diags=0"),
+        "{config}: expected zero diagnostics:\n{out}"
+    );
+    assert!(
+        out.contains("SAME_ROWS|1"),
+        "{config}: strict and tolerant paths must share the same parse result:\n{out}"
+    );
+    let ast = section_between(out, "AST", "ROLES|");
+    assert!(
+        ast.contains(" 0 0 "),
+        "{config}: source/origin not propagated:\n{ast}"
+    );
+    let overlays_vec: Vec<String> = locked.overlays.iter().map(|s| s.to_string()).collect();
+    let expected_cst = reference_cst_report(locked.profile, &overlays_vec, src);
+    let got_cst = section_between(out, "CST", "DIAGS");
+    let got_diags = section_between(out, "DIAGS", "AST");
+    assert_eq!(
+        got_cst.trim_end().replace('\r', ""),
+        expected_cst
+            .split("DIAGS\n")
+            .next()
+            .unwrap()
+            .strip_prefix("CANON\n")
+            .unwrap()
+            .trim_end(),
+        "{config}: disk-reopened CST differs from Rust reference\nGOT:\n{got_cst}\nEXPECTED:\n{expected_cst}"
+    );
+    assert_eq!(
+        diag_line_count(got_diags),
+        0,
+        "{config}: unexpected diagnostics: {got_diags}"
+    );
+    let (ref_grammar, ref_parse) = reference_parse(locked.profile, &overlays_vec, src);
+    let ref_rows = reference_ast_rows(&ref_parse.tree, &ref_grammar, src);
+    let actual_rows = parse_reference_ast_rows(ast);
+    assert_eq!(
+        actual_rows, ref_rows,
+        "{config}: disk-reopened 10-col AST differs from Rust reference"
+    );
+    if config == "auto" {
+        assert!(
+            got_cst.contains("file-mode-item") || ast.contains("file-mode-item"),
+            "auto must parse `#[script]` via file-mode-item:\n{out}"
+        );
+    }
+    if config == "auto-plain" {
+        assert!(
+            out.contains("overlays= "),
+            "auto-plain must report empty overlay list:\n{out}"
+        );
+    }
+    if config == "config-document" {
+        assert!(
+            out.contains("cfg-pair cfg-pair "),
+            "{config}: expected cfg-pair role rows: {out}"
+        );
+    }
+    if config == "age-component" || config == "age-package" {
+        assert!(
+            out.contains("age-node-c-item age-node") || out.contains("age-node-item age-node"),
+            "{config}: expected AGE node role row: {out}"
+        );
+    }
+    if config == "age-h0" {
+        assert!(
+            out.contains("age-node-item age-node"),
+            "{config}: expected age-h0 age-node role row: {out}"
+        );
+    }
+    assert!(
+        out.contains(&format!("QUERY|n_rules={}", locked.n_rules)),
+        "{config}: rule count query mismatch: {out}"
+    );
+    assert!(
+        out.contains(&format!("n_domain_roles={}", locked.n_domain_roles)),
+        "{config}: domain role count query mismatch: {out}"
+    );
+}
+
+fn run_external_reopen_v01(config: &'static str) {
+    run_on_big_stack(move || {
+        let (assembled_dir, _guard) = resolve_assembled_dir_for_replay(config);
+        let (bundle, disk_closure) = reopen_assembled_profile(config, &assembled_dir)
+            .unwrap_or_else(|e| panic!("reopen assembled {config} failed: {e}"));
+        let src = ace_aac_syntax_conformance::m4_profiles::profile_sample(config);
+        let mut mods = disk_closure;
+        mods.push(("main.at".to_string(), profile_driver_main(config, src)));
+        let out = run_av_auto(&format!("1438-v01-{config}"), &mods)
+            .unwrap_or_else(|e| panic!("external reopen {config} AV run failed: {e}"));
+        assert_reopened_profile_av_output(config, &out, &bundle.modules_digest);
+    });
+}
+
+#[test]
+fn v01_external_reopen_scalar() {
+    run_external_reopen_v01("scalar");
+}
+#[test]
+fn v01_external_reopen_auto() {
+    run_external_reopen_v01("auto");
+}
+#[test]
+fn v01_external_reopen_auto_plain() {
+    run_external_reopen_v01("auto-plain");
+}
+#[test]
+fn v01_external_reopen_aac() {
+    run_external_reopen_v01("aac");
+}
+#[test]
+fn v01_external_reopen_config_document() {
+    run_external_reopen_v01("config-document");
+}
+#[test]
+fn v01_external_reopen_age_h0() {
+    run_external_reopen_v01("age-h0");
+}
+#[test]
+fn v01_external_reopen_age_component() {
+    run_external_reopen_v01("age-component");
+}
+#[test]
+fn v01_external_reopen_age_package() {
+    run_external_reopen_v01("age-package");
+}
+
+#[test]
+fn v01_external_reopen_auto_plain_distinguishes_script_from_auto() {
+    run_on_big_stack(|| {
+        let sample = "#[script]\nfn main() int { return 42 }\n";
+        let (assembled_dir, _guard) = resolve_assembled_dir_for_replay("auto-plain");
+        let (_bundle, disk_closure) =
+            reopen_assembled_profile("auto-plain", &assembled_dir).expect("reopen auto-plain");
+        let mut mods = disk_closure;
+        mods.push((
+            "main.at".to_string(),
+            profile_driver_main("auto-plain", sample),
+        ));
+        let out = run_av_auto("1438-v01-auto-plain-script", &mods).expect("auto-plain AV run");
+        assert!(
+            out.contains("QUERY|n_rules=263"),
+            "auto-plain must have 263 rules:\n{out}"
+        );
+        assert!(
+            out.contains("overlays= "),
+            "auto-plain must have no overlays:\n{out}"
+        );
+        let got_cst = section_between(&out, "CST", "DIAGS")
+            .trim_end()
+            .replace('\r', "");
+        let plain_ref = reference_cst_report("auto", &[], sample);
+        let plain_ref_cst = plain_ref
+            .split("DIAGS\n")
+            .next()
+            .unwrap()
+            .strip_prefix("CANON\n")
+            .unwrap()
+            .trim_end();
+        assert_eq!(
+            got_cst, plain_ref_cst,
+            "auto-plain must match Rust auto (no overlay)"
+        );
+        assert!(
+            !got_cst.contains("file-mode-item"),
+            "auto-plain must not contain file-mode-item:\n{got_cst}"
+        );
+        let auto_ref = reference_cst_report("auto", &["auto-file-mode".to_string()], sample);
+        let auto_ref_cst = auto_ref
+            .split("DIAGS\n")
+            .next()
+            .unwrap()
+            .strip_prefix("CANON\n")
+            .unwrap()
+            .trim_end();
+        assert_ne!(
+            got_cst, auto_ref_cst,
+            "auto-plain CST must differ from auto+auto-file-mode CST on #[script]"
+        );
+    });
+}
+
+#[test]
+fn v02_external_bundle_rejections_and_single_byte_recovery() {
+    run_on_big_stack(|| {
+        let tmp = Plan1438TempDir::new("v02-neg");
+
+        // 1. Missing module -> refused, no output dir.
+        let miss_dir = tmp.path.join("missing-mod");
+        let miss_out = tmp.path.join("out-missing-mod");
+        copy_five_module_bundle("scalar", &miss_dir);
+        std::fs::remove_file(miss_dir.join("aace_gen_lexer.at")).unwrap();
+        let err = publish_assembled_profile("scalar", Some(&miss_dir), &miss_out).unwrap_err();
+        assert!(err.contains("missing required module"), "{err}");
+        assert!(
+            !miss_out.exists(),
+            "must not create output dir on missing module"
+        );
+
+        // 2. Extra module -> refused, no output dir.
+        let extra_dir = tmp.path.join("extra-mod");
+        let extra_out = tmp.path.join("out-extra-mod");
+        copy_five_module_bundle("scalar", &extra_dir);
+        std::fs::write(extra_dir.join("extra.at"), "fn x() int { return 0 }\n").unwrap();
+        let err = publish_assembled_profile("scalar", Some(&extra_dir), &extra_out).unwrap_err();
+        assert!(err.contains("unexpected entry `extra.at`"), "{err}");
+        assert!(!extra_out.exists());
+
+        // 3. CRLF mutation -> refused with CRLF error, no output dir.
+        let crlf_dir = tmp.path.join("crlf-mod");
+        let crlf_out = tmp.path.join("out-crlf-mod");
+        copy_five_module_bundle("scalar", &crlf_dir);
+        let ast_path = crlf_dir.join("aace_gen_ast.at");
+        let orig_ast = std::fs::read_to_string(&ast_path).unwrap();
+        std::fs::write(&ast_path, orig_ast.replace('\n', "\r\n")).unwrap();
+        let err = publish_assembled_profile("scalar", Some(&crlf_dir), &crlf_out).unwrap_err();
+        assert!(err.contains("CRLF") && err.contains("byte drift"), "{err}");
+        assert!(!crlf_out.exists());
+
+        // 4. Swap auto and auto-plain bundles -> refused, no output dir.
+        let auto_dir = tmp.path.join("auto-bundle");
+        let swap_out = tmp.path.join("out-swap");
+        copy_five_module_bundle("auto", &auto_dir);
+        let err = publish_assembled_profile("auto-plain", Some(&auto_dir), &swap_out).unwrap_err();
+        assert!(err.contains("drift") || err.contains("mismatch"), "{err}");
+        assert!(!swap_out.exists());
+
+        // 5. Swap single module between auto and auto-plain -> refused, no output dir.
+        let auto_plain_dir = tmp.path.join("auto-plain-swap");
+        let swap1_out = tmp.path.join("out-swap1");
+        copy_five_module_bundle("auto-plain", &auto_plain_dir);
+        let auto_kinds = std::fs::read(auto_dir.join("aace_gen_kinds.at")).unwrap();
+        std::fs::write(auto_plain_dir.join("aace_gen_kinds.at"), auto_kinds).unwrap();
+        let err =
+            publish_assembled_profile("auto-plain", Some(&auto_plain_dir), &swap1_out).unwrap_err();
+        assert!(err.contains("drift") || err.contains("mismatch"), "{err}");
+        assert!(!swap1_out.exists());
+
+        // 6. Forged manifest.json inside external bundle dir AND legacy fixture dir -> refused.
+        let mf_dir = tmp.path.join("forged-manifest");
+        let mf_out = tmp.path.join("out-forged-manifest");
+        copy_five_module_bundle("scalar", &mf_dir);
+        std::fs::write(mf_dir.join("manifest.json"), "{}").unwrap();
+        let err = publish_assembled_profile("scalar", Some(&mf_dir), &mf_out).unwrap_err();
+        assert!(err.contains("unexpected entry `manifest.json`"), "{err}");
+        assert!(!mf_out.exists());
+
+        let legacy_scalar_dir =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/aace-frontend/scalar");
+        let legacy_out = tmp.path.join("out-legacy-scalar");
+        let err =
+            publish_assembled_profile("scalar", Some(&legacy_scalar_dir), &legacy_out).unwrap_err();
+        assert!(err.contains("unexpected entry `manifest.json`"), "{err}");
+        assert!(!legacy_out.exists());
+
+        // 7. Missing external dir while repo fixture is intact -> refused (no fallback!).
+        let nonexistent_dir = tmp.path.join("does-not-exist");
+        let fallback_out = tmp.path.join("out-no-fallback");
+        let err =
+            publish_assembled_profile("scalar", Some(&nonexistent_dir), &fallback_out).unwrap_err();
+        assert!(err.contains("missing or inaccessible"), "{err}");
+        assert!(!fallback_out.exists());
+
+        // 8. Same external dir: valid -> 1-byte flip refused -> restore -> valid & AV matches.
+        let toggle_dir = tmp.path.join("toggle-scalar");
+        copy_five_module_bundle("scalar", &toggle_dir);
+        let out_ok1 = tmp.path.join("toggle-out-1");
+        let out_bad = tmp.path.join("toggle-out-bad");
+        let out_ok2 = tmp.path.join("toggle-out-2");
+
+        let pub1 = publish_assembled_profile("scalar", Some(&toggle_dir), &out_ok1)
+            .expect("initial external publish");
+        assert_eq!(pub1.source.as_str(), "external");
+        let (_, closure1) = reopen_assembled_profile("scalar", &out_ok1).expect("reopen 1");
+        let mut mods1 = closure1;
+        let sample = ace_aac_syntax_conformance::m4_profiles::profile_sample("scalar");
+        mods1.push(("main.at".to_string(), profile_driver_main("scalar", sample)));
+        let av1 = run_av_auto("1438-v02-ok1", &mods1).expect("av1");
+
+        let kinds_path = toggle_dir.join("aace_gen_kinds.at");
+        let orig_bytes = std::fs::read(&kinds_path).unwrap();
+        let mut flipped = orig_bytes.clone();
+        let mid = flipped.len() / 2;
+        flipped[mid] ^= 1;
+        std::fs::write(&kinds_path, &flipped).unwrap();
+        let err = publish_assembled_profile("scalar", Some(&toggle_dir), &out_bad).unwrap_err();
+        assert!(
+            err.contains("SHA-256 drift") || err.contains("not UTF-8"),
+            "{err}"
+        );
+        assert!(!out_bad.exists(), "tampered bundle must not publish output");
+
+        std::fs::write(&kinds_path, &orig_bytes).unwrap();
+        publish_assembled_profile("scalar", Some(&toggle_dir), &out_ok2)
+            .expect("restored external publish");
+        let (_, closure2) = reopen_assembled_profile("scalar", &out_ok2).expect("reopen 2");
+        let mut mods2 = closure2;
+        mods2.push(("main.at".to_string(), profile_driver_main("scalar", sample)));
+        let av2 = run_av_auto("1438-v02-ok2", &mods2).expect("av2");
+        assert_eq!(
+            av1, av2,
+            "restored external bundle must reproduce identical AV output"
+        );
+    });
+}
+
+fn snapshot_dir_hashes(dir: &Path) -> BTreeMap<String, String> {
+    let mut map = BTreeMap::new();
+    for entry in std::fs::read_dir(dir).expect("read dir for hash snapshot") {
+        let entry = entry.unwrap();
+        let name = entry.file_name().into_string().unwrap();
+        let raw = std::fs::read(entry.path()).unwrap();
+        map.insert(name, sha256_hex(&raw));
+    }
+    map
+}
+
+#[test]
+fn v03_external_publish_safety_tamper_detection_and_reopen_recovery() {
+    run_on_big_stack(|| {
+        let tmp = Plan1438TempDir::new("v03-publish");
+        let ext_dir = tmp.path.join("bundle");
+        let out_dir = tmp.path.join("assembled");
+        copy_five_module_bundle("scalar", &ext_dir);
+
+        // 1. Publish valid external scalar and record hashes + AV output.
+        publish_assembled_profile("scalar", Some(&ext_dir), &out_dir).expect("initial publish");
+        let orig_hashes = snapshot_dir_hashes(&out_dir);
+        assert_eq!(orig_hashes.len(), ASSEMBLED_CLOSURE_FILES.len() + 1);
+        let sample = ace_aac_syntax_conformance::m4_profiles::profile_sample("scalar");
+        let (_, closure1) = reopen_assembled_profile("scalar", &out_dir).expect("initial reopen");
+        let mut mods1 = closure1;
+        mods1.push(("main.at".to_string(), profile_driver_main("scalar", sample)));
+        let orig_av = run_av_auto("1438-v03-orig", &mods1).expect("orig AV");
+
+        // 2. Existing output directory overwrite attempt -> refused, all 10 hashes unchanged.
+        let err = publish_assembled_profile("scalar", Some(&ext_dir), &out_dir).unwrap_err();
+        assert!(err.contains("already exists"), "{err}");
+        assert_eq!(snapshot_dir_hashes(&out_dir), orig_hashes);
+
+        // 3. Injected write failure before publish -> refused, target absent, zero staging left.
+        let fail_parent = tmp.path.join("fail-parent");
+        let fail_out = fail_parent.join("target");
+        let err =
+            publish_assembled_profile_with_hook("scalar", Some(&ext_dir), &fail_out, |staging| {
+                assert!(staging.join(ASSEMBLED_MANIFEST_FILE).is_file());
+                Err("injected write failure before publish".to_string())
+            })
+            .unwrap_err();
+        assert!(
+            err.contains("injected write failure before publish"),
+            "{err}"
+        );
+        assert!(
+            !fail_out.exists(),
+            "failed publish must leave no target dir"
+        );
+        let leftovers: Vec<_> = std::fs::read_dir(&fail_parent)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "failed publish must clean staging dir, found: {leftovers:?}"
+        );
+
+        // 4. Truncated half-directory -> reopen refuses.
+        let partial_dir = tmp.path.join("partial");
+        std::fs::create_dir_all(&partial_dir).unwrap();
+        for name in AACE_FRONTEND_FILES {
+            std::fs::copy(out_dir.join(name), partial_dir.join(name)).unwrap();
+        }
+        let err = reopen_assembled_profile("scalar", &partial_dir).unwrap_err();
+        assert!(err.contains("incomplete"), "{err}");
+
+        // 5. Missing manifest.json or semantic_frontend.at in assembled dir -> refused; restore.
+        let saved_manifest = std::fs::read(out_dir.join(ASSEMBLED_MANIFEST_FILE)).unwrap();
+        std::fs::remove_file(out_dir.join(ASSEMBLED_MANIFEST_FILE)).unwrap();
+        let err = reopen_assembled_profile("scalar", &out_dir).unwrap_err();
+        assert!(
+            err.contains("incomplete") && err.contains("manifest.json"),
+            "{err}"
+        );
+        std::fs::write(out_dir.join(ASSEMBLED_MANIFEST_FILE), &saved_manifest).unwrap();
+
+        let saved_adapter = std::fs::read(out_dir.join("semantic_frontend.at")).unwrap();
+        std::fs::remove_file(out_dir.join("semantic_frontend.at")).unwrap();
+        let err = reopen_assembled_profile("scalar", &out_dir).unwrap_err();
+        assert!(
+            err.contains("incomplete") && err.contains("semantic_frontend.at"),
+            "{err}"
+        );
+        std::fs::write(out_dir.join("semantic_frontend.at"), &saved_adapter).unwrap();
+
+        // 6. Tamper generated module, adapter, and manifest.json in turn -> each refused.
+        let kinds_path = out_dir.join("aace_gen_kinds.at");
+        let saved_kinds = std::fs::read(&kinds_path).unwrap();
+        let mut bad_kinds = saved_kinds.clone();
+        let mid = bad_kinds.len() / 2;
+        bad_kinds[mid] ^= 1;
+        std::fs::write(&kinds_path, &bad_kinds).unwrap();
+        let err = reopen_assembled_profile("scalar", &out_dir).unwrap_err();
+        assert!(
+            err.contains("SHA-256 drift") || err.contains("not UTF-8"),
+            "{err}"
+        );
+        std::fs::write(&kinds_path, &saved_kinds).unwrap();
+
+        let mut bad_adapter = saved_adapter.clone();
+        bad_adapter.extend_from_slice(b"\n// tampered\n");
+        std::fs::write(out_dir.join("semantic_frontend.at"), &bad_adapter).unwrap();
+        let err = reopen_assembled_profile("scalar", &out_dir).unwrap_err();
+        assert!(err.contains("tamper/drift"), "{err}");
+        std::fs::write(out_dir.join("semantic_frontend.at"), &saved_adapter).unwrap();
+
+        let mut bad_manifest = saved_manifest.clone();
+        bad_manifest.push(b' ');
+        std::fs::write(out_dir.join(ASSEMBLED_MANIFEST_FILE), &bad_manifest).unwrap();
+        let err = reopen_assembled_profile("scalar", &out_dir).unwrap_err();
+        assert!(err.contains("manifest.json tamper/drift"), "{err}");
+        std::fs::write(out_dir.join(ASSEMBLED_MANIFEST_FILE), &saved_manifest).unwrap();
+
+        // 7. After restore, fresh disk reopen + AV run reproduces identical output.
+        assert_eq!(snapshot_dir_hashes(&out_dir), orig_hashes);
+        let (_, closure_after) =
+            reopen_assembled_profile("scalar", &out_dir).expect("reopen after restore");
+        let mut mods_after = closure_after;
+        mods_after.push(("main.at".to_string(), profile_driver_main("scalar", sample)));
+        let restored_av = run_av_auto("1438-v03-restored", &mods_after).expect("restored AV");
+        assert_eq!(restored_av, orig_av);
     });
 }

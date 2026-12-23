@@ -154,3 +154,15 @@ PLAN-1055 在共享条件循环规则中从组合 profile 选取一个 `cond` �
 - **512 KiB 上限与贴 EOF 分块解码**：`semantic_tree.at::span_text` 与 `source_catalog.at::byte_text_range` 的分块 UTF-8 解码在 `chunk_end >= end` 时钳制到 `end`（不再越界一字节）；`paged.at::paged_utf8_valid` 对 `b0 < 0` 直接拒绝；`source_position.at` 的 `position_report`/`diagnostic_positions` 对越界长度返回 `POSITION_ERR`。`syntax_fstr.at` 移除 `65536` 扁平上限，仅按调用方 `slots` 与分页预算准入。
 - **两文件跨模块编译（AV 实测）**：两文件工程（`main.at` `use ws.util.hello` + `util.at` `pub fn hello() int`）经生成 catalog/适配器、`build_child_index`、`bind_source`、`infer_source` 与 `checked_core_atom(control=4)` 产出 base MIR/ABC；改被调返回值 1→9 时执行值随之变为 9；坏被调（`nosuch`）在 `util.at` 原文精确位置拒绝（`ERROR bind.unresolved 1 util.at 28..34`）且不发布 ABC；修复后恢复绑定 1。手写前端对照同值。
 - **原生 ARM64 验证**：`tests/aac-syntax/src/bin/prepare-m4-project.rs`（feature `m4-generated-driver`）构建只含生成五模块 + 适配器 + 目录/位置的最小原生驱动，覆盖 59999/60000/60001/204800/524288 B 完整解析与位置、524289 B `RESOURCE`、页边坏 UTF-8 `UTF8`、32768/65536 B 贴 EOF 分块解码（EOF 处中文 `tail=20013`）跨页（33,091 B，捕获落于 32,768 B 页界之后）、>64 KiB（66,040 B，捕获 `66004..66010`/`66017..66023`）与 512 KiB（524,288 B）含 `f"..."` 的完整解析（生成原生驱动 `rc=66 caps=2 diags=0`，无扁平上限）。
+
+## PLAN-1438 增量（SD-01，仅 `aace-dev` 研发线生效）
+
+本节记录 `auto-lang/aace-dev` 研发线上 `prepare-m4-profile` 的外部受检五模块目录装配与落盘重开契约；保留原两参数夹具模式与 PLAN-1439 的 `aac-grammar-table` 手写表重建路径，`master` 与 M3/M3.5 候选不变。
+
+- **显式外部目录入口**：`prepare-m4-profile <config> <new-absolute-output-dir> [--bundle <absolute-bundle-dir>]`。
+  - 省略 `--bundle` 时保留旧两参数行为（读取仓内锁定夹具）。
+  - 指定 `--bundle <absolute-bundle-dir>` 时经 `read_external_bundle_dir` / `external_profile_files` 读取：要求绝对路径、真实目录（拒绝符号链接），目录成员必须且仅包含五个常规文件（`aace_frontend_rt.at`、`aace_gen_kinds.at`、`aace_gen_lexer.at`、`aace_gen_parser.at`、`aace_gen_ast.at`），拒绝子目录、符号链接、缺失模块及任何多余条目（含自带 `manifest.json`）。
+  - `validate_profile_files` 在字节长度与 SHA-256 核验前显式拒绝含 `\r`（CRLF）的模块（具名报错含 `CRLF` 与 `byte drift`），对照独立锁验证 40 个文件、横幅、`GrammarId`、领域映射摘要、有序 Overlay、页宽与合同版本。外部模式失败绝不静默回落至仓内夹具。
+- **原子发布与拒覆旧产物**：`publish_assembled_profile` / `publish_assembled_profile_with_hook` 在创建暂存目录前先核验输出目录不存在并完成全部输入校验；写入同级隐藏暂存目录（`create_new` + `sync_all`），通过发布前检查后再一次性 `rename` 至目标目录；任一阶段失败均清理暂存目录，不覆盖既有产物，也不留可被当作成功的新目录。
+- **纯磁盘重开校验**：`reopen_assembled_profile(expected_config, assembled_dir)` 要求精确 10 个常规文件（9 个闭包模块 + `manifest.json`），全部从磁盘重读（不调用夹具读取器），对照独立锁复验 5 个生成模块并逐字节/SHA-256 复验 `paged.at`、`profile_identity.at`、`semantic_frontend.at`、`semantic_tree.at` 与 `manifest.json`；任何缺件、篡改或多余成员均在 AV 执行前具名拒绝。
+- **实跑消费与区别**：`tests/aac-syntax/tests/m4/generated_profiles.rs` 的 8 个 `v01_external_reopen_*` 与 `v01_external_reopen_auto_plain_distinguishes_script_from_auto` 均通过 `reopen_assembled_profile`（支持 `M4_EXTERNAL_ASSEMBLED_ROOT` 直接消费 CLI 输出）实跑 AV 并对照独立 Rust 参考 0-Diff；确认 `auto`（`auto-file-mode`，266 规则）与 `auto-plain`（无 Overlay，263 规则）严格区分。
