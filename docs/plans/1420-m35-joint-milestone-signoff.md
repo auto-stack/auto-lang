@@ -4,8 +4,8 @@ status: drafting
 feature_name: M3.5 S5d · Windows、Spark 与 Aunix 联合签收
 author: [Codex]
 created_at: 2026-12-20
-updated_at: 2026-12-22
-plan_revision: 3
+updated_at: 2026-12-23
+plan_revision: 4
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
@@ -18,7 +18,7 @@ total_steps: 8
 
 ## 0. 变更摘要
 
-r3 按 2026-12-22 用户裁定更新首发范围与联合交接。保留原编号与 Win 统筹，未授权执行、签收、切换入口、打标签或发布。auto-lang 牵头，联合 UI、OS、发行与产品仓核对同版交付。
+r4 按 2026-12-23 用户分工接收 Spark 的 [1445](1445-m35-spark-explorer-aac-term-repairs.md) 合并修复与 [OS-112](../../../auto-os/docs/plans/112-m35-spark-arm64-joint-revalidation.md) 集中复验。由 Win 统筹四环境联签，仍为草案 0/8。仅授权修订计划，未授权执行、发布、打标签或切换入口。
 
 ## 1. 目标
 
@@ -29,7 +29,7 @@ r3 按 2026-12-22 用户裁定更新首发范围与联合交接。保留原编�
 | 输入 | 原责任 | S5d 复核 |
 |---|---|---|
 | [W4 · 1401](archive/1401-m35-windows-milestone-signoff.md) | W1、W2、UI-278 交 Windows，OS-102 交 Aunix x64 命令、ABI、现场和 H4 | 接两份正式结论，反查来源及换版差额。沿用 W4 分工，W4 无须等待本案 |
-| Spark ARM64 | S/X/D 各案交原生语言、工具、窗口、应用及交叉制备 | 对照同源输入、平台差异、实际执行者与回退，核双宿主制备后的同代 Aunix 实跑 |
+| Spark ARM64 | S/X/D 各案与 1445 提供来源及修复版，OS-112 分交 Linux 和 Aunix 来宾证据 | 核同一来源与各自目标的加载、业务及回退，变基后逐项确认实际消费版本 |
 | S5a/b、S5c、D7、L1/L2 | 清单和各产品交业务证据，计量、默认入口及实验各自给边界 | 重算覆盖和可比工作量，核采用条件，区分开发、安装、诊断与正式交付 |
 
 ## 3. 技术栈
@@ -41,7 +41,7 @@ Git、PowerShell 7、Python 标准库、[固定组表](../../scripts/test-groups
 依据[版本路线](../roadmap-v0.6.md#v06-m35)、[Design 83 §1、§2、§6](../design/83-spark-native-linux-and-arm64.md#delivery)、[联合分工](../design/strategy/v06-m35-delivery-roadmap.md#plans)和[交接指南 §9～10](../guides/m35-spark-execution.md#w-handoff)。沿[规范总览](../specs/overview.md)核[固定组与 D7](../specs/auto-test-case/fixed-regression-baseline-and-ownership.md)及[Linux 实测合同](../specs/auto-test-case/ace-linux-suite.md)。
 
 - 历史取号前基面 `aec4456a87ae815b76cb589984aef439cc48e91e`。当时 45 单元中 38 归档，W 线五案与 S5b 在途，S5d 待立。本案补齐最后一个单元。W4 增量 06 的 236 键是早验分派，T-03 未冻结。合并复核的 4312 项不能代签候选。
-- 当前 43/45 单元已有归档来源，W4 执行中、S5d 草案。OS-105 保持归档，S5b 补五份 Spark 草案。按 [Win 交接](../design/strategy/v06-m3-m35-execution.md#win-start)核 1401 增量 18 的实际输入与 W3a 待验。
+- 2026-12-23 核清 44/45 个单元已有归档来源，W4 已归档 8/8，增量 21 共 221 通过、53 批准不适用、0 待验、0 受阻、0 失败。原始 OS-105 和首轮五案已归档。57 份主线跟踪文件中 54 份已归档，另有 1445、OS-112、本案三份草案。见[联合排期](../design/strategy/v06-m3-m35-execution.md#sequence)。
 - [1397](../reports/plan-1397.md) 已交 Windows 与 Spark 双宿主制备对照。OS-100 交到 H3，现场 H4 归 OS-102。[1408](../reports/plan-1408.md) 的 174 组是当时盘点，[1409](../reports/plan-1409.md) 五类均维持原入口。执行时核实实际版本与新增触面。
 - [M3 J01](archive/1418-m3-language-candidate-acceptance.md)、[M3 J03](archive/1419-m3-joint-milestone-signoff.md) 独立。本案不签 M3 发行、ARM64 Aunix 正式镜像、M7 自举或 ROS2 实板。
 
@@ -59,9 +59,13 @@ Git、PowerShell 7、Python 标准库、[固定组表](../../scripts/test-groups
 - 双宿主分别制备，Aunix x86-64 在同代环境执行。语言 musl、动态 provider GNU 2.38、桌面 GNU 2.42 分列。比较同源预期、装载和行为，按各自摘要验包。S4d 语言结果与 S4e 桌面发行分开。核 OS-102 V-09、COSMIC/Wayland 真实交互、安装恢复和 H4。L1 嵌套 Weston、L2 ARM 来宾仅按[实验范围](../design/strategy/v06-m35-delivery-roadmap.md#local-linux)采用。
 - 从 [OS-101](../../../auto-os/docs/reports/m35-linux-product-inventory.md) 的 29 入口、28 产品出发，核增删与采用版本。[S5b](../design/strategy/v06-m35-delivery-roadmap.md#s5b) 本轮只签 Notes、Explorer、AutoTerm、Launcher、Settings 五款，Counter 单列。按适用格追 AV/A2R、独立窗/RQ 业务、退出重开、安装和恢复。只发射、构建失败或未装载均保留原状态。
 
-接 [OS-110](../../../auto-os/docs/plans/110-m35-spark-window-validation.md) 的首发工具、Notes 同版证据和 Term 重封。核 [Explorer-018](../../../auto-explorer/docs/plans/018-m35-spark-window-file-operations.md) 第 64、66、70 行及第 68 行边界，[Launcher-006](../../../auto-launcher/docs/plans/006-m35-spark-launch-receipts.md) 第 75、77、79 行，[Config-019](../../../auto-os-config/docs/plans/019-m35-spark-window-settings-pty.md) 第 141、143、145 行。[OS-111](../../../auto-os/docs/plans/111-m35-aunix-arm64-first-apps.md) 独立交 S5b-K 目标制备、适用格和回退。OS-103 Counter 只作基准。
+接 [OS-110](../../../auto-os/docs/plans/archive/110-m35-spark-window-validation.md) 的首发工具、Notes 同版证据和 Term 重封。核 [Explorer-018](../../../auto-explorer/docs/plans/archive/018-m35-spark-window-file-operations.md) 第 64、66、70 行及第 68 行边界，[Launcher-006](../../../auto-launcher/docs/plans/archive/006-m35-spark-launch-receipts.md) 第 75、77、79 行，[Config-019](../../../auto-os-config/docs/plans/archive/019-m35-spark-window-settings-pty.md) 第 141、143、145 行。[OS-111](../../../auto-os/docs/plans/archive/111-m35-aunix-arm64-first-apps.md) 交首轮 S5b-K 目标制备、适用格和回退。OS-103 Counter 只作基准。
 
-按 [M8 后清单](../../../auto-os/docs/plans/DEBTS.md#os105-after-m8)核原 98 行等于首发 9 行加非首发 89 行。后者原判 6 失败、1 阻塞、82 未验，M8 完成后处理，当前只核归属与延期依据。不得计为通过、从历史删除或冲抵 W3a 待验和其他平台必验。
+**本轮收件**　[1445](1445-m35-spark-explorer-aac-term-repairs.md) 交 Explorer AV 与 RQ、AutoTerm 目录与侧车及 AAC 1044 摘要的修复记录、冻结版本和两端影响。[OS-112](../../../auto-os/docs/plans/112-m35-spark-arm64-joint-revalidation.md) 交 Linux/ARM64 与 KVM/QEMU Aunix/ARM64 两张 20 格表，按目标分列实际业务与适用性。核 [UI-287](../../../auto-ui/docs/reports/plan-287.md) 后的 Linux 独立窗与 RQ，查 [OS-111 §6](../../../auto-os/docs/reports/plan-111.md) 所列 Notes 中文新增与读回、Explorer 打开与冲突、Config 页面内 PTY。原来宾 10 个 AV 开发轨排除保留适用依据。
+
+**并行条件**　T-01 可从原始来源开始，和 Spark 两案准备并行。T-02、03 并行，T-04 可先清点旧案与 Win 端；待 1445 最终版本与 OS-112 正式报告交齐，再核变基、锁、工具和包差异，补本端受影响项。Win 不签发 ARM64 计划的归档许可。M3 有条件联签、D06 冻结和原批次失败仍按 [1419](../reports/plan-1419.md) 记载。另核 Config-020 收尾及冻结源可取得性，缺源码时核可复建映射与制品。
+
+按 [M8 后清单](../../../auto-os/docs/plans/DEBTS.md#os105-after-m8)核原 98 行等于首发 9 行加非首发 89 行。后者原判 6 失败、1 阻塞、82 未验，M8 完成后处理，当前只核归属与延期依据。不得计为通过、从历史删除或冲抵其他平台必验。原 W3a 的 15 个待验键已在 W4 闭项。
 
 ### 5.3 计量与判定
 
@@ -89,7 +93,7 @@ python -B scripts/m35_group_audit.py --out "$P/groups.json"
 | V-01 | 从 Git 和路线分别核来源与实际键集合，核 45 单元和产品差额 | 副本删一项再复制同号异案补数，必须定位缺失与重复 |
 | V-02 | 抽查 W4 两端原始终态及 Spark 同源消费者，核 SHA、平台、执行数与清理 | 换锁、错目标、零执行、隐藏首败或用 L1/L2 代 x64 均拒收 |
 | V-03 | 按[指南 §10](../guides/m35-spark-execution.md#s4d)以独立输入、标准库和索引摘要运行完整比较。核 1397 原 12 批 2174 格中 2059 执行、115 具名跳过，另 17 个标准库格，新差额另列 | 缺一宿主、换代或坏包均拒绝。核旧 Windows 制备包未损、Hello 与多文件 pilot 恢复实跑 |
-| V-04 | 按 §5.2 核 9 + 89、Term 包差额、S5b-K 及目标装载，核 OS-102 V-09、现场与 H4 | 错将延期算通过、用 Counter 代五款、错架构、仅 SSH、仅 H3、用开发窗代安装或漏必验模式均不得签收 |
+| V-04 | 按 §5.2 核 9 + 89、1445 版本、OS-112 两张 20 格表、S5b-K、OS-102 V-09、现场与 H4 | 错将延期计通过、Counter 代五款、Linux 证据代来宾、错架构、仅 SSH、仅首帧、仅 H3、开发窗代安装或漏业务子项均不得签收 |
 | V-05 | 对照 1408、1409 核权重、移交和回退。失配准备清单副本应拒绝，原入口同输入重跑应通过 | 重试双计、缺对端权重仍报总体比例、原入口不可用仍建议切换均不接受 |
 | V-06 | 冻结后复核所有变更、分平台复审与下游交接，复算终态 | 注入一条未解释跳过或未闭必验失败，结论须保持未签 |
 
@@ -97,7 +101,7 @@ python -B scripts/m35_group_audit.py --out "$P/groups.json"
 
 ### 集中验收交接
 
-用 W4、S5b、S5c、D7、L1/L2 和原规定输入核同版。分列 Spark 的 Linux/ARM64、KVM/QEMU Aunix/ARM64 与 Win 的 Windows/x86-64、Aunix/x86-64。原有双宿主制备和 x86-64 实跑仍须逐项验证。T-05 核未覆盖、拒绝与回退。
+用 W4、S5b（含 1445、OS-112）、S5c、D7、L1/L2 和原规定输入核同版。分列 Spark 的 Linux/ARM64、KVM/QEMU Aunix/ARM64 与 Win 的 Windows/x86-64、Aunix/x86-64。原有双宿主制备和 x86-64 实跑仍须逐项验证。T-05 核未覆盖、拒绝与回退。
 
 按 [分平台交接表](../design/strategy/v06-m3-m35-execution.md#handoff) 复算适用键 **S5b-K、S5b-W、S5b-A、1413-W**，只引用对应阶段的原始结果，归入既有分母。
 
@@ -108,7 +112,7 @@ python -B scripts/m35_group_audit.py --out "$P/groups.json"
 | ID | 阶段 | 关闭条件 |
 |---|---|---|
 | AC-01 | work | V-01、02 覆盖清单与候选一致，每项有来源、目标、负责人和适用依据 |
-| AC-02 | work | V-02～04 两台主机、四种环境和产品的必验终态齐全，装载、拒绝、回退及 H4 可复核。核 §6 集中验收交接项及其适用范围。 |
+| AC-02 | work | V-02～04 两台主机、四种环境和产品的必验终态齐全，装载、拒绝、回退及 H4 可复核。核 §6 交接范围和两份新增来源的版本、例外与业务明细。 |
 | AC-03 | work | V-05、06 成本可复算，未决必验为零，例外和原入口有据，明确后续能力边界 |
 | AC-04 | review | 独立复核 AC-01～03 及全部反控，核各平台独立复审、遗漏、延后与规范影响 |
 | AC-05 | merge | 冻结后差额已闭，必要并集与里程碑批次有据，联合记录、交接、归档及清理完成 |
@@ -119,13 +123,13 @@ python -B scripts/m35_group_audit.py --out "$P/groups.json"
 
 获准后使用 `D:/autostack/.wt/lang-1420/auto-lang` 和 `plan-1420-dev`，登记 `D:/autostack/plan-artifacts/plan-1420/auto-lang/<round>/`。跨仓仅收同版结果。各步在主检出本案 §9 追加命令、退出码、摘要、限制及下一步。
 
-- [ ] T-01 · work · 授权后核 §4 与各仓 Git，按 §6 建立候选和来源清单。V-01，AC-01。
+- [ ] T-01 · work · 授权后核 §4 与各仓 Git，按 §6 建立分仓清单，可与 Spark 两案准备并行，记录初始版本与后续差额。V-01，AC-01。
 - [ ] T-02 · work · 接 T-01，对照 1401 §9 和 Spark 各案，核唯一键、真实进程与变更影响。V-01、02，AC-01。
 - [ ] T-03 · work · 接 T-01，按 1397 §9 与指南 §10 复核双宿主、同代执行、错件拒收与回退。V-03，AC-02。
-- [ ] T-04 · work · 接 T-02，核 OS-101、S5b 首发五案、延期清单、OS-102、L1/L2 与 W4 正式交接，列未闭项。V-02、04，AC-02。同步核本案集中验收交接项。
+- [ ] T-04 · work · 接 T-02，先核 OS-101、首轮五案、延期清单、OS-102、L1/L2 和 W4。收 1445 最终交付和 OS-112 正式报告后核同版、集中验收键与未闭项，补 Win 两环境差额。V-02、04，AC-02。
 - [ ] T-05 · work · 接 T-03、04，复算 1408、1409，核修复重放与回退，交 §9 分平台结果及 M4～M13 采用表。V-05、06，AC-03。
 - [ ] T-06 · review · 接全部 work，独立复核 V-01～06，抽查真实结果和变异拒绝，记录遗漏、告警、规范影响与结论。AC-04。
-- [ ] T-07 · merge · 复审通过后重核冻结差额与受影响完整组并集。按 `docs/plans/.last-batch-regression.json` 核覆盖，在主检出单实例落实十号和里程碑 `cargo t all`，同版去重，保留原排除。V-06，AC-05。
+- [ ] T-07 · merge · 复审通过后重核冻结差额与受影响完整组并集。按 `docs/plans/.last-batch-regression.json` 核覆盖，在主检出单实例落实十号和里程碑 `cargo t all`，同版去重，保留原排除。核 1445 的 AAC 身份差额和原 43 项，保留 1419 批次首败。V-06，AC-05。
 - [ ] T-08 · merge · 接 T-07，完成联合记录、路线交接与归档，摘要入 §9。核实材料归属、占用与实际路径，更新登记，按仓规经 wt-guard clean 后清理本案树。AC-05。
 
 ## 9. 复审记录
@@ -147,6 +151,10 @@ python -B scripts/m35_group_audit.py --out "$P/groups.json"
 ### 2026-12-22 · stage: new · PLAN-1420 r3 · outcome: pass · next: work（待执行授权）
 
 仅修订 §4～8 的产品范围、收件与反控。新增五案均归 S5b，单元总数不变。用户明确将其余 89 行推至 M8 完成后。保留 r2 记录，无已执行项需撤销，无新增实测结论。以本次提交的 r3 正文为基准。
+
+### 2026-12-23 · stage: new · PLAN-1420 r4 · outcome: pass · next: work（待实施授权）
+
+承接用户指定的两份合并计划，修订 §§0、2、4～8 和交接次序，更新五个已归档来源链接。保留 r1～r3 记录与 8 步分工，原 45 单元和四环境义务不变。以首次提交的 r4 §1～8 为规划基准。未执行或签收，新增实测数为零。
 
 ## 10. 待澄清事项
 
