@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1437
-status: drafting
+status: archived
 feature_name: "M4 · AACE 持久会话缺失前端身份时的严格恢复"
 author: [Codex]
 created_at: 2026-12-23
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-incremental-driver.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 0
+current_step: 5
 total_steps: 5
 ---
 
@@ -75,15 +75,28 @@ Rust AV 持久会话、Auto 增量策略对照。Spark Linux ARM64。按[执行�
 
 ## 8. 执行步骤
 
-- [ ] T-01 · work · 在 `tests/incremental/tests/session_restore.rs` 复制真实库，建立两类缺件的原入口证据和严格预期。V-01、V-02，AC-01。
-- [ ] T-02 · work · 接 T-01，在 `crates/av/src/session.rs` 增加严格选择与共用恢复分支，用实际消费测试接入，复核 F-11。V-01、V-02，AC-01。
-- [ ] T-03 · work · 接 T-02，补冷建失败、下一进程重开、编辑与原库隔离用例，运行 §6。V-01～03，AC-02。
-- [ ] T-04 · review · 独立复核所有恢复分支、旧调用者、计数与实值。AC-03。
-- [ ] T-05 · merge · 通过后仅合回 `aace-dev`，记录 SD-01 适用分支、报告及清理结果。AC-04。
+- [x] T-01 · work · 在 `tests/incremental/tests/session_restore.rs` 复制真实库，建立两类缺件的原入口证据和严格预期。V-01、V-02，AC-01。
+- [x] T-02 · work · 接 T-01，在 `crates/av/src/session.rs` 增加严格选择与共用恢复分支，用实际消费测试接入，复核 F-11。V-01、V-02，AC-01。
+- [x] T-03 · work · 接 T-02，补冷建失败、下一进程重开、编辑与原库隔离用例，运行 §6。V-01～03，AC-02。
+- [x] T-04 · review · 独立复核所有恢复分支、旧调用者、计数与实值。AC-03。
+- [x] T-05 · merge · 通过后仅合回 `aace-dev`，记录 SD-01 适用分支、报告及清理结果。AC-04。
 
 ## 9. 复审记录
 
 2026-12-23 · stage: new · PLAN-1437 r1 · outcome: pass · next: work（确认后从 T-01 开始）。以 §4 提交和本案 r1 作为提案基线。尚未实施或运行验收。
+
+2026-12-23 · stage: work · PLAN-1437 r1 · outcome: execution_done · worktree: `~/.codex/worktrees/lang-1437/auto-lang` · branch: `plan-1437-dev` · base: `aace-dev@ef7e6bf27` · commit: `2a52349cf` · next: review（T-04）。
+- 改动：`crates/av/src/session.rs`（新增 `FrontendRestorePolicy::{Compat, Strict}`、`restore_strict`、`restore_strict_with_codec`、`restore_with_policy`，严格冷建启用 `reject_conflicting_units` 防止同键旧单元冲突被静默采用并阻止写清单/身份）、`tests/incremental/tests/session_restore.rs`（新增 V-01/V-02/V-03 三例）、`docs/specs/auto-ac/aac-incremental-driver.md`（SD-01，列全未切换至严格策略的调用方）。
+- 验证（Spark Linux `aarch64`，debug/test 档）：
+  - 定向：`session_restore` 9/9 PASS（`3.066s`），`f11_manifest_matched_absent_and_rejected_paths` 1/1 PASS（`0.233s`）。所改文件零新增告警。
+  - 冻结并集 `verify-final`（`source_state == prepared_source_state == 0398046738850935e063e2e46c8c5edbdaf7e9c28c19c2545fd385570585ba1a`，`gate_passed: true`，prep `3.877s` / driver `59.905s` / wall `60.675s`，并发等待 `lang-1438` 约 4.5 min）：`ace-aac` 28/28（`4.865s`）、`ace-aac-incremental` 29/29（`3.144s`）、`ace-spark-av` 4/4（`46.720s`）。
+  - 新用例耗时（均 `<= 10.000s`）：`strict_restore_refuses_absent_frontend_record_and_heals_on_reopen` `0.127s`、`strict_restore_cold_failure_preserves_session_and_rejects_residue_then_edits_to_4` `0.194s`、`strict_restore_distinguishes_manifest_absent_both_absent_and_corrupt_or_switched_records` `0.229s`。
+  - `ace-av` 消费端直跑：`cargo nextest run --offline -p ace-av --test conformance --config-file .config/nextest-full.toml -E 'test(/^(av_wire_incremental|function_incremental|function_incremental_b1|function_incremental_mig|function_incremental_r1|function_reclamation)::/) and not test(/(^|::)performance::/)'` → 136/136 PASS（`1.685s` / 总 `10.947s`）。
+  - **Windows 工具阻断（交 `M4-W`）**：`cargo t ace-av --prepare-only` 在 Spark 失败于 `scripts/test-governance/toolchains.json` 硬编码 `ace_trace_runtime.lib`（Spark 产 `target/runtime-dev/libace_trace_runtime.a`，同 PLAN-1425 已知阻断）。未改工具治理脚本，按 §6 补跑可用入口并交 `M4-W`。
+
+2026-12-23 · stage: review · PLAN-1437 r1 · outcome: pass · reviewed_commit: `2a52349cf` · reviewer: independent research subagent (`b7be5110-d1f2-4e21-902d-f935fec54ca5`) · report: [`docs/reviews/plan-1437.md`](../../reviews/plan-1437.md) · next: merge（T-05）。
+
+2026-12-23 · stage: merge · PLAN-1437 r1 · outcome: pass · landed: `aace-dev@c0db8f28f`（自 `e279d405a` 快进，`git range-diff` 与 `2a52349cf` 等价）· report: [`docs/reports/plan-1437.md`](../../reports/plan-1437.md) · 变基后复跑 `verify-rebased`（`source_state == aa68840cd3c9f6d0817704d4ba3c0c3979b8d500fc759a7ff64add5c2bdf7c6a`，prep `20.296s` / driver `60.154s` / wall `60.923s`）：`ace-aac` 28/28（`4.886s`）、`ace-aac-incremental` 29/29（`3.136s`、V-01 `0.136s` / V-03 `0.144s` / V-02 `0.215s`）、`ace-spark-av` 4/4（`46.708s`），`gate_passed: true`。批量回归：1437 非 10 倍数且未收口 M4，不触发 `cargo t all`。
 
 ## 10. 待澄清事项
 
