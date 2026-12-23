@@ -7528,6 +7528,20 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **影响**：prepared 运行在冷树或收据失效时会在执行段编译，墙钟与"零 lazy build"的合同不符；热树上是复用，不触发。
 - **owner**：`scripts/fixed-tests.py` 与 `input_inventory.py` 的维护者。
 - **关闭条件**：使用包装器的固定组在准备阶段显式准备 `case-parent`，发现路径只消费已备产物；缺件时给出具名准备错误而不是构建。
+## D-BATCH-1419-AAC-ROADMAP-PIN — M4 排期文档更新后 `aac-baseline-1044` 路线图摘要钉过期（OPEN，2026-12-23 PLAN-1419 batch 观测）
+
+- **现象**：2026-12-23 PLAN-1419 `cargo t all` 批次（`master@73cafd8f87`）34/35 调用通过，唯一失败组 `auto-test-cases, case-pilot` 37/43（6 项 `aac_baseline::tests::v01..v06` 失败）：
+  - `aac_baseline::tests::v01_complete_legal_contract_set_admits`
+  - `aac_baseline::tests::v02_missing_identity_missing_cl_row_and_fake_na_are_red`
+  - `aac_baseline::tests::v03_subject_authority_flip_and_checked_flag_are_red`
+  - `aac_baseline::tests::v04_restore_required_with_real_evidence_admits`
+  - `aac_baseline::tests::v05_supply_and_platform_mutations_are_red`
+  - `aac_baseline::tests::v06_stage_test_producer_and_evidence_policy_are_red`
+  均报同一错误：`profile.identity.roadmap: identity 'docs/design/strategy/aac-delivery-roadmap.md' sha256 mismatch: pinned '788A30D4072F37B0' actual 'ec482bccd7d5ba0dd768d994c3f8260ec5e8c5fb0e6c7b8bcead6cb088fddab9' (stale or forged identity)`。
+- **归因**：提交 `7fc2f7dd76`（`docs(m4): schedule early AACE frontend development on aace-dev alongside M3 and M3.5`，2026-12-21）修改了 `docs/design/strategy/aac-delivery-roadmap.md`，未同步刷新 `crates/auto-lang/test/cases/ace-m2/aac-baseline-1044/contract-profile.tsv:4` 的 `sha16` 钉；与 `D-BATCH-03-S07-STDLIB-PIN` 同族，非语言/运行时/产品代码回归。PLAN-1419 保持零代码与零夹具修改，不改测试钉、不冒充全绿。
+- **owner**：AAC baseline 1044 / M4 路线图文档钉维护方。
+- **关闭条件**：复核 `docs/design/strategy/aac-delivery-roadmap.md` 变更后刷新 `contract-profile.tsv:4` 的 `sha16` 钉，并重跑 `cargo t auto-test-cases case-pilot` 取得 43/43 PASS（以及后续批量回归全绿）。
+
 ## D-BATCH-03-S07-STDLIB-PIN — PLAN-1368 规范增量后 S-07 收据钉过期（OPEN，2026-12-18 PLAN-1370 batch 观测）
 
 - **2026-12-19 M3 独立修复**　已核四份规范原义务并修复 18 个引用（`4d39dd56b5`）。组内另有两条 AAC 文档旧摘要，已在 `63068839be` 修复。最终 p985 9/9、auto-test-cases 43/43、ace-adapters 130/130。见[复验记录](../reviews/m3-quality-2026-12-19.md)。保留原首败，整仓同批复验仍由批量窗口确认。

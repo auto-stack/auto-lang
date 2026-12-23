@@ -2,14 +2,14 @@
 
 2026-12-23 · 第 6 版 · [Win 接手入口](#win-start) · [M3](v06-m3-delivery-roadmap.md#windows-allocation) · [M3.5](v06-m35-delivery-roadmap.md#dispatch) · [Spark](#spark) · [Windows](#windows) · [Aunix x86-64](#aunix) · [交接表](#handoff) · [M8 后](#after-m8)
 
-**共 7 份开放，Spark 5 份、Win 2 份，全部为草案、未开工。** Win 端 `1401`（W4）、`UI-261`（B06）、`OS-102`（W3b）、`OS-106`（D04）、`OS-107`（C02）、`OS-108`（D06）、`1418`（J01）、`OS-109`（J02）已归档。Win 侧下一个是 `1419`（J03 联签），其后是 `1420`（M3.5 终签）。本表不授权执行、发布、推送或操作桌面。
+**共 6 份开放，Spark 5 份、Win 1 份，全部为草案、未开工。** M3 主线 50/50 已全部归档（`1419` J03 有条件联签归档，阶段标签未建、正式 `v0.6` 未发）。Win 侧剩余 `1420`（M3.5 终签）。本表不授权执行、发布、推送或操作桌面。
 
 <a id="win-start"></a>
 
 ## Win 端接手入口
 
 1. **先核版本。** 对照 §6 核默认分支、本机未推送提交、锁与实际采用包。保留在途工作树和未提交文件。核清后在干净主检出按仓执行 `git pull --rebase`。独立产品与 `git ls-tree -r HEAD -- apps` 的组合版本分列。
-2. **当前主线。** M3 的两条签收线已交齐，下一个是 [1419](../../plans/1419-m3-joint-milestone-signoff.md)（J03 联签），待执行授权。[OS-108](../../../../auto-os/docs/plans/archive/108-m3-release-candidate-freeze.md)（D06）已归档 9/9；[OS-109](../../../../auto-os/docs/plans/archive/109-m3-installed-system-acceptance.md)（J02）在后续批次中把候选推进到 `d06-r05` 并归档 6/6，11 个安装/恢复键在 `d06-r03` 上有可复算证据，开放项归 `OS109-HANDOFF-OPEN-ITEMS`，其中设置主题回读与系统信息为空两条按用户裁定转交 1419 裁定。[1418](../../plans/archive/1418-m3-language-candidate-acceptance.md)（J01）已归档 8/8：三端逐键同版通过并集 AV 753/753、直接 AC 636/636、A2R 670/670，平台反控通过；AV 整组单次全绿未取得，torch 墙钟属开放债务 `D-1129-04`；实测提交 `e8fbe95a9e` 比 D06 冻结源多 14 个非测试代码文件，是否重冻由 D06 责任方与 J03 裁定。M3.5 的 W4 已签收，Win 侧只剩 `1420`。
+2. **当前主线。** M3 主线 50/50 已全部归档：[1419](../../plans/archive/1419-m3-joint-milestone-signoff.md)（J03 联签）已完成 **M3 有条件联合签收**并归档 7/7（[报告](../../reports/plan-1419.md)、[复审](../../reviews/plan-1419.md) final pass `f6b7b158`）；`d06-r05` 维持不重冻（双列 `6766cd8286` vs `e8fbe95a9e`/`97e2fb4d0c`/`73cafd8f87`），`D-1129-04`、`D-BATCH-1419-AAC-ROADMAP-PIN`（`cargo t all` 34/35）、`OS109-HANDOFF-OPEN-ITEMS` 等全部开放/未验/受阻项原态交 M4，未建 `v0.6-M3*` 阶段标签。M3.5 的 W4 已签收，Win 侧只剩 `1420`。
 3. **按目标收件。** 下方 17 个交接键中 6 个 W、10 个 A 归 Win。S5b-K 交 Spark 的 [OS-111](../../../../auto-os/docs/plans/111-m35-aunix-arm64-first-apps.md)，Win 在 [1420](../../plans/1420-m35-joint-milestone-signoff.md) 核回执。Windows 或 Aunix/x86-64 不替代 ARM64 来宾，亦不倒挂为 Spark 产品归档条件。
 4. **交接回传。** 从各计划 §5～8 取验收合同，在 §9 区分原始记录与复验。保留来源、完整提交、锁、包和加载件摘要、命令、真实用例数、退出码、首败、修复、恢复和未验项。对换版只复用可证明等价的结果。
 
@@ -17,11 +17,11 @@
 
 | 范围 | 原主项 | 原来源已归档 | 额外跟踪的计划文件 | 开放文件 | Spark | Win | 执行中 | 草案 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| M3 | 50 | 49 | 0 | 1 | 0 | 1 | 0 | 1 |
+| M3 | 50 | 50 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M3.5 | 45 | 44 | 5 | 6 | 5 | 1 | 0 | 6 |
-| 合计 | 95 | 93 | 5 | 7 | 5 | 2 | 0 | 7 |
+| 合计 | 95 | 94 | 5 | 6 | 5 | 1 | 0 | 6 |
 
-原交付单元仍为 50 + 45。新五案补同一 S5b，分别计执行文件，不新增里程碑单元。原来源归档不代表补验或联合签收通过。UI-261（`auto-ui@19329408b`）与 1401（W4）在 Win 本机已归档，加 `OS-108`、`1418`、`OS-109` 后 M3 为 49/50 来源归档；对应提交尚未推送，见 §6。1413 支撑案已归档，独立 Man-008、ROS2 和 M4 不计入本表。
+原交付单元仍为 50 + 45。新五案补同一 S5b，分别计执行文件，不新增里程碑单元。原来源归档不代表补验或联合签收通过。UI-261（`auto-ui@19329408b`）、1401（W4）、`OS-108`、`1418`、`OS-109` 与 **`1419`（J03 有条件联签）** 归档后，M3 为 **50/50 归档（0 开放）**；对应提交尚未推送，见 §6。1413 支撑案已归档，独立 Man-008、ROS2 和 M4 不计入本表。
 
 <a id="spark"></a>
 
@@ -47,7 +47,7 @@
 |---|---|---|
 | M3.5 W4 | [1401](../../plans/archive/1401-m35-windows-milestone-signoff.md) · **已归档 8/8** | W4 已签收：274 键全部闭项，221 通过 / 53 已批准不适用 / 0 失败 / 0 待验 / 0 受阻；W3a 15 项经 Windows 实测补跑与用户裁定。剩余项为债务 D-1401-01～04，结论已交 1420 |
 | M3 J01 | [1418](../../plans/archive/1418-m3-language-candidate-acceptance.md) · **已归档 8/8** | 语言分母 47 文件 / 821 Case / 3,104 检查，与 1375 最终候选同分母。Windows 三端在 `e8fbe95a9e` 逐键同版通过并集 AV 753/753、直接 AC 636/636、A2R 670/670（AV 整组单次全绿未取得，torch 墙钟为开放债务 `D-1129-04`）；1078 退出预期 14→15 判失败、ARM64 记录被拒作 Windows 证据两项平台反控通过。T-04 十三个职责组一次通过。Aunix x86-64 原生实跑与回收已交。结论与开放项已交 1419 |
-| M3 J03 | [1419](../../plans/1419-m3-joint-milestone-signoff.md) · 草案 0/7 | Win 侧下一个，待执行授权。1418 与 OS-109 已交件：核两案同版结论与 J03 接收清单，裁定 `OS109-HANDOFF-OPEN-ITEMS` 中转交的两条设置项、D06 是否因 1418 实测提交多出的 14 个非测试代码文件而重冻，核回归、恢复与差额后联合签收 M3 |
+| M3 J03 | [1419](../../plans/archive/1419-m3-joint-milestone-signoff.md) · **已归档 7/7** | M3 有条件联合签收完成（[报告](../../reports/plan-1419.md)、[复审](../../reviews/plan-1419.md) final pass `f6b7b158`）：50 主项 49/49 前置归档、13 仓锁定（`d06-r05` 不重冻双列）、V-01～V-05 负控全过、`cargo t all` 34/35（`D-BATCH-1419-AAC-ROADMAP-PIN`）、`ace-syntax` 185/185 + `ace-source` 1,449/1,449 PASS；全部 OS-109 转交项与 `D-1129-04` 保持开放交 M4。阶段标签未建、正式 `v0.6` 未发 |
 | M3.5 S5d | [1420](../../plans/1420-m35-joint-milestone-signoff.md) · 草案 0/8 | 仅授权起草。1401 已签收；接 Spark 五案、S5c、D7、L1/L2，核四环境及范围裁定。无需等待 1419 |
 
 W1 [1399](../../plans/archive/1399-m35-windows-language-aac-acceptance.md)、W2 [1400](../../plans/archive/1400-m35-windows-native-abi-acceptance.md)、W3a [UI-278](../../../../auto-ui/docs/plans/archive/278-m35-windows-ui-desktop-acceptance.md)、W3b [OS-102](../../../../auto-os/docs/plans/archive/102-m35-aunix-wayland-acceptance.md) 已归档。保留 UI-278 复审豁免、DEBT-024/025 和未覆盖范围。W4 [1401](../../plans/archive/1401-m35-windows-milestone-signoff.md) 已归档 8/8（2026-12-22，债务 D-1401-01～04），独立 WinGet [Man-008](../../../../auto-man/docs/plans/archived/008-install-windows-winget.md) 已归档 7/7（`auto-man@7178718`）。
@@ -65,7 +65,7 @@ W1 [1399](../../plans/archive/1399-m35-windows-language-aac-acceptance.md)、W2 
 ## 5. 并行实施与交接
 
 - **Spark**　OS-110 ∥ OS-111 准备。OS-110 样例交 Explorer-018 ∥ Launcher-006 ∥ Config-019。四份 Linux 结果齐备后完成 OS-111 的来宾阶段。
-- **Win**　OS-108、1418、OS-109 均已归档。下一个是 1419（J03 联签，待执行授权），其后 1420；1401 已签收，Spark 五案交付到位后按 §3 完成 1420。
+- **Win**　M3（含 1419）已 50/50 全部归档。Win 侧仅剩 `1420`（1401 已签收，Spark 五案交付到位后按 §3 完成 1420）。
 - **2026-12-22 用户裁定**　Spark 继续做新规划的五案，Win 按上列顺序继续推进，两端再同步后确定收尾方式。
 
 <a id="handoff"></a>

@@ -81,7 +81,7 @@ W1 的 [1352 语言矩阵](plans/archive/1352-m3-language-feature-matrix.md)、[
 
 [Wave 4、5](design/strategy/v06-m3-wave45.md) 的 1370～1378 已归档。异步、关闭、错误、回调、三端同源语料与 Windows、Aunix 实测记录交[同版联验](design/strategy/v06-m3-delivery-roadmap.md#wave-6)。B10 保留桌面直接 AC 未实测的边界。
 
-**M3 第六波**　D06 冻结后，[1418 语言候选签收（已归档）](plans/archive/1418-m3-language-candidate-acceptance.md)与发行仓、auto-os 的 J02 安装态签收（OS-109 已按用户裁定归档）并行完成。J01 已签收归档（含 AV 逐键并集范围裁定与 `D-1129-04` 保留）；J01 送交件与 J02 裁定移交项均已进入 [1419 跨仓联签](plans/1419-m3-joint-milestone-signoff.md)，J03 联签本身待 PLAN-1419 执行。参见[各仓责任与候选依赖](design/strategy/v06-m3-delivery-roadmap.md#windows-allocation)。
+**M3 第六波**　D06 `d06-r05` 冻结后，[1418 语言候选签收（已归档）](plans/archive/1418-m3-language-candidate-acceptance.md)与发行仓、auto-os 的 J02 安装态签收（OS-109 已归档）汇入 [1419 跨仓同版联签（已归档）](plans/archive/1419-m3-joint-milestone-signoff.md)。**M3 主线 50/50 全部归档，达成有条件联合签收**（[报告](reports/plan-1419.md)、[复审](reviews/plan-1419.md) final pass `f6b7b158`）：AV 按同 `source_state` 逐键并集 753/753 收口（保留原单组 FAIL 与 `D-1129-04` OPEN）；维持 `d06-r05` 不重冻并双列 14 个 `.rs` 差额；全部 OS-109 转交项维持 OPEN/UNVERIFIED/BLOCKED 交 M4；`cargo t all` 34/35（`D-BATCH-1419-AAC-ROADMAP-PIN`），`ace-syntax` 185/185 与 `ace-source` 1,449/1,449 PASS。**未建 `v0.6-M3*` 阶段标签，正式 `v0.6` 仍在 M13 后同版联验**。参见[各仓责任与候选依赖](design/strategy/v06-m3-delivery-roadmap.md#windows-allocation)。
 
 <a id="array-types"></a>
 
