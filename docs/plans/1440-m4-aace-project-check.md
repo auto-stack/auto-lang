@@ -1,16 +1,16 @@
 ---
 plan_id: PLAN-1440
-status: drafting
+status: execution_done
 feature_name: "M4 · AACE 生成前端的只检查入口与跨文件诊断响应"
 author: [Codex]
 created_at: 2026-12-23
-updated_at: 2026-12-23
+updated_at: 2026-12-24
 plan_revision: 1
 supersedes_spec_components: [docs/specs/auto-ac/aac-source-frontend.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 0
+current_step: 3
 total_steps: 5
 ---
 
@@ -77,15 +77,66 @@ Auto 源模块、已锁生成包、ARM64 AV、Rust 进程驱动和独立解码�
 
 确认后在 Spark 显式从含基线的 `aace-dev` 建 `plan-1440-dev` 专树 `~/.codex/worktrees/lang-1440/auto-lang`，记录实际起点和差额。跨仓用真实同级检出，禁用链接。登记 `P=~/autostack/plan-artifacts/plan-1440`，验证副本与输出仅放该目录。计划状态在 Spark `master` 维护。
 
-- [ ] T-01 · work · 在新增 `tests/aac-syntax/examples/m4-project-check.rs` 定义最小调用、解码和独立切片预期，先记录当前驱动缺项。V-01，AC-01。
-- [ ] T-02 · work · 接 T-01，新增 `aac/source/check_response.at`、`aac/driver/project_check.at` 并接通命令，验证真实进程。V-01、V-02，AC-01。
-- [ ] T-03 · work · 接 T-02，在同一示例补反序、缺件与失败恢复，并在新增 `docs/guides/m4-project-check.md` 交付运行说明。V-01～V-03、§6 固定组，AC-01、AC-02。
+- [x] T-01 · work · 在新增 `tests/aac-syntax/examples/m4-project-check.rs` 定义最小调用、解码和独立切片预期，先记录当前驱动缺项。V-01，AC-01。
+- [x] T-02 · work · 接 T-01，新增 `aac/source/check_response.at`、`aac/driver/project_check.at` 并接通命令，验证真实进程。V-01、V-02，AC-01。
+- [x] T-03 · work · 接 T-02，在同一示例补反序、缺件与失败恢复，并在新增 `docs/guides/m4-project-check.md` 交付运行说明。V-01～V-03、§6 固定组，AC-01、AC-02。
 - [ ] T-04 · review · 接 T-03，独立沿 §6 重验并记录差异、规约与遗留项。AC-03。
 - [ ] T-05 · merge · 接 T-04，核冻结并集后合入 `aace-dev`，按 10 的倍数核对上次批量收据与本次覆盖，在主检出单实例执行到期的 `cargo t all`，区分产品与研发覆盖，回填 SD-01 和路线，归档并按守卫规则清理。AC-04。
 
 ## 9. 复审记录
 
 2026-12-23 · stage: new · PLAN-1440 r1 · outcome: pass · next: work（确认后从 T-01 开始）。仅完成起草，未实施，§6 尚未执行。
+
+2026-12-24 · stage: work · PLAN-1440 r1 · outcome: execution_done · next: review（T-04）。提交 `plan-1440-dev@372e95cb9`，专树 `/home/zpm/.codex/worktrees/lang-1440/auto-lang`，起点 `aace-dev@c0db8f28f`，`Cargo.lock` 未变更。材料目录 `~/autostack/plan-artifacts/plan-1440`。
+
+**交付。** `aac/source/check_response.at`（从真实 `project_check` 结果投影稳定字段）、`aac/driver/project_check.at`（一进程一请求）、`tests/aac-syntax/examples/m4-project-check.rs`（`prepare` / `check` / 接收端 / 15 例）、`docs/guides/m4-project-check.md`、SD-01。
+
+**等价局部修正（未改意图与验收）。**
+- 命令分 `prepare` 与 `check` 两步：进程内重编译闭包需 7～9 s，单用例会越 10 s 门。`prepare` 把生成版编译为 ABC 单元落盘（约 19 s，4505 单元、5.7 MB），身份为 blake3(清单)，清单绑定闭包源码与单元字节；`check` 核对目录身份、单元字节与工具内嵌源码（`frontend-missing` / `frontend-corrupt` / `frontend-stale`）后加载，约 0.5 s。单元 owner schema 逐单元记录（closures 单元为 `auto.mir.av-closures/1`）。
+- §6 的示例测试改为显式准备后运行：`M4PC_TOOL=<产物> M4PC_FRONTEND=<生成包目录> cargo test --offline -p ace-aac-syntax-conformance --example m4-project-check -- --test-threads=4`。测试只跑已构建的真实产物，缺输入报具名 `PREPARATION MISSING` / `PREPARATION STALE`。不限制线程数时多个用例同时起进程互相挤占，单例曾到 9.9 s（外载 8.4）。
+- `aac/source/project_diagnostics.at` 新增公开的 `row_refusal`、`refusal_name`、`refuse_*`、`related_row`，并让 `bind_code_name` 公开；`project_row` 与 `related_declaration` 改用同一实现，避免新模块复制一份校验逻辑。报告文本不变（固定组见下）。
+- 驱动带可选 `probe`（`shift` / `owner` / `utf8` / `past` / `file` / `row`），对真实诊断行做故障探针，供接收方的无位置与错主分支取证；默认关闭。
+- 取消由接收方状态表达；工具进程被终止时没有完整帧，按传输错误处理。换生成包在接收方以当前身份比对，工具侧对未知身份直接拒绝。
+
+**§6 实跑（Spark Linux ARM64，debug `test` 档）。**
+
+| 范围 | 执行 / 通过 / 排除 | 准备 | 发现 | 运行 | 结果 |
+|---|---:|---:|---:|---:|---|
+| `--example m4-project-check`（4 线程） | 15 / 15 / 0 | 生成包 19.1 s（一次） | 未单列 | 13.0 s | PASS |
+| `ace-aac-frontend` | 98 / 98 / 3 | 18.8 s | 含于准备 | 94.2 s | PASS |
+| `ace-aac-incremental` | 29 / 29 / 0 | 同上 | 同上 | 5.4 s | PASS |
+
+`cargo t ace-aac-frontend ace-aac-incremental` 先 `python scripts/fixed-tests.py … --prepare-only` 再 `--run-prepared`；`gate_passed=true`，`source_state == prepared_source_state == a6a72906…`。3 例排除为既有 `#[ignore]`（`v03_handwritten_delimiter_records_native`、`v01_handwritten_control_native_parity_two_file`、`v03_generated_project_native_prepared_driver`）。并集首跑占用检查显示 4 个 cargo/rustc 进程，未等待即起跑，属违规；结果与基线一致（1431 用例 9.2～9.9 s），负载干净时的第二次重跑 `98/98`、`29/29` 同样 PASS，但期间另有同组在跑，1431 用例升至 16～18 s，以首跑为有效证据。
+
+从 `$P` 用标准输入输出实跑产物（按运行说明的最小示例原样）：`ok diagnostics`，`diag 0 ordinary bind.unresolved util.at 28..34 0 item 0..36 nosuch`，退出码 0，快照目录已删，单次 4.1～4.2 s（加载 0.5 s，其余为生成版在 AV 上的真实检查）。
+
+**新增用例（15 例，4 线程，外载 5～8）。**
+
+| 用例 | 行为与断言 | 实测秒 | 结果 |
+|---|---|---:|---|
+| `v01_unsaved_dependency_is_diagnosed_in_its_own_file` | 磁盘 util 返回 1，快照 util 为 `nosuch`：`util.at 28..34`、切片 `nosuch`、声明 `item 0..36`，main 无诊断，磁盘未变 | 4.42 | PASS |
+| `v01_cjk_emoji_crlf_range_follows_the_original_bytes` | `44..50`（独立切片） | 4.52 | PASS |
+| `v02_repair_clears_and_syntax_error_keeps_its_own_code` | 修复版 `publish` 清空；未闭合入口为 `source.syntax.*` | 5.31 | PASS |
+| `v02_empty_range_at_eof_is_located` | 文件末尾空区间 `68..68` 为有位置诊断 | 1.92 | PASS |
+| `v02_forged_rows_are_named_and_never_published` | `shift` 为 `29..35 [osuch ]`；`owner` / `past` / `file` / `row` 逐项具名无位置 | 5.15 | PASS |
+| `v02_range_cutting_a_scalar_is_unlocated` | 字节 11 切开表情 → `BAD-BOUNDARY` | 5.66 | PASS |
+| `v02_bad_frames_and_failures_never_clear_and_valid_recovers` | 12 种坏帧与失败不发布不清空，随后有效结果恢复 | 4.37 | PASS |
+| `v03_out_of_order_results_publish_the_current_generation_only` | 迟到旧结果 `DocumentsChanged` | 0.00（复用同请求输出） | PASS |
+| `v03_dependency_edit_is_detected_with_the_entry_unchanged` | 仅 util 改版即拒绝，旧诊断保留在 v2 | 4.39 | PASS |
+| `v03_close_and_reopen_refuse_old_results` | 关闭为工具失败；同版本重开（打开代变）仍拒绝；新请求恢复 | 5.39 | PASS |
+| `v03_config_and_package_switch_refuse_unchanged_documents` | `ConfigChanged` / `FrontendChanged`；未知生成包被拒且未物化 | 0.01 | PASS |
+| `v03_cancelled_delivery_changes_nothing` | `Cancelled`，发布集不变 | 0.00 | PASS |
+| `requests_are_validated_by_name` | 34 种请求按名称拒绝（退出码 2，未物化） | 0.36 | PASS |
+| `document_text_round_trips_through_the_records` | TAB / CR / LF / 反斜杠 / 中文 / 表情 / 空文档逐字节往返 | <0.01 | PASS |
+| `frontend_directory_is_verified_before_use` | 缺失、改一字节、改清单分别具名拒绝 | 0.23 | PASS |
+
+**变异反控（改坏实现后运行同一套用例，均已还原）。**
+- 文件号固定为入口（`check_response.at` 取 `file_name(inventory, 0)`）：8 例失败，V-01 报 `left: "main.at" / right: "util.at"`。
+- 去掉依赖文件版本与打开代核对（接收端只核入口）：恰好 3 例失败（`v03_out_of_order…`、`v03_dependency…`、`v03_close…`，均 `Applied` 对 `DocumentsChanged`）。
+- 接收端忽略帧摘要：`v02_bad_frames…` 失败。
+- 顺带证据：用变异一源码构建的产物对接原生成包，被 `frontend-stale` 拒绝。
+
+**未验与交接。** Windows、Aunix、真实编辑器宿主未验。交 UI 仓 LSP 的是运行说明中的请求、响应与接收规则；两端差额在 T-05 回填路线。
 
 ## 10. 待澄清事项
 
