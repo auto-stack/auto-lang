@@ -4,7 +4,7 @@
 
 **2026-12-21 · M4 提前开展**　[Design 78 的独立研发线](78-v06-aace-and-product-architecture.md#aace-dev)与[生成式前端](78-v06-aace-and-product-architecture.md#generated-frontend)规定 AutoParser、AACE 和领域实现的职责。[首批基础](strategy/v06-m4-delivery-roadmap.md#spark-first)之后，[第二批工程与事件验证](strategy/v06-m4-delivery-roadmap.md#spark-second)按[生成模块的消费边界](78-v06-aace-and-product-architecture.md#m4-generated-consumers)在 Spark 独立开展。
 
-**2026-12-23 · M4 并行实施提案**　[Design 78](78-v06-aace-and-product-architecture.md#m4-parallel)区分事件合流、缓存恢复、外部包消费和旧表重建。[第三批排期](strategy/v06-m4-delivery-roadmap.md#spark-third)列出各案的写入范围和交付对象。
+**2026-12-23 · M4 执行进度**　[Design 78](78-v06-aace-and-product-architecture.md#m4-parallel)记录严格恢复、外部生成包和旧表重建的交付边界。[当前排期](strategy/v06-m4-delivery-roadmap.md#entry)列出 1430、1432 及 Parser-027 的依赖与交接。
 
 [M3 Wave 2 交接设计](78-v06-aace-and-product-architecture.md#m3-wave2)定义语言修复、AV/RQ、A2R 整包发布和两类安装的边界。各仓计划及可并行条件见 [Wave 2 实施路线](strategy/v06-m3-wave2.md)。
 

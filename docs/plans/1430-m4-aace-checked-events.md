@@ -42,7 +42,7 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 
 [1425](../reports/plan-1425.md) 已隔离 handler 帧并登记 `parameter_decl()`，但 `age-handler-param-name` 仍可能为 `type_unknown()`（实测 `infer_source` 报 `TRC=-20`）。`domain_check_dispatch` 的 0 仅说明结构准入，且首批代码复审确认四项生产级缺口须在本案一并闭环：① `domains.at` 新增的 `domain_event_report`/`domain_check_dispatch` 在 `aac/` 生产管线零调用者，仅由测试 shim 调用；② `typecheck.at:786,2363-2372,2681,2695` 挂钩针对 `let-stmt`/`var-stmt`/`return-stmt`，与真实 `grammars/auto-source.at` 产出的 `age-on-let`/`age-on-var`/`age-on-return`/`age-on-assign`/`age-view-assign-stmt`/`age-view-assign-viewdata-stmt`/`age-on-member-assign`/`age-on-member` 脱节，导致真实事件处理器内借用/移动/不可变参数赋值检查无法触发，原测试还依赖手造 4 行假 AST；③ `domain_check_dispatch`（L858-911）忽略调用点实参位置 `arg_start`/`arg_end`（错误诊断仅发声明节点跨度），且缺 `node_row` 越界与领域节点种类校验；④ 1425 V-02 仅在 Rust 普通函数测借用/同名异包并使用弱子串断言，未在真实事件处理器上下文验普通-事件对等与真实泛型约束。尤其是 `Add(true)` 不能仅凭实参数量合法就执行。原测试包括 Rust 参考及 shim，需单独证明 Auto 的实际判定。参照 [Design 79](../design/79-amp-unified-meta-programming.md#amp-m4-m6)。
 
-**依赖与写入边界**　[1429](../reports/plan-1429.md) 的声明和载荷来源、[1428](../reports/plan-1428.md) 的工程导入与文件表、[1431](../reports/plan-1431.md) 的诊断接收入口均已合入研发线。沿用本案专树与独立事件驱动。按[当前顺序](../design/strategy/v06-m4-delivery-roadmap.md#entry)先同步，单组件和多模块都按重锁版本复验。T-03 的诊断样本用已交的 1431 入口核验，交 1432 在合流版本重放。
+**依赖与写入边界**　[1429](../reports/plan-1429.md) 的声明和载荷来源、[1428](../reports/plan-1428.md) 的工程导入与文件表、[1431](../reports/plan-1431.md) 的诊断接收入口均已合入研发线。沿用本案专树与独立事件驱动。按[当前顺序](../design/strategy/v06-m4-delivery-roadmap.md#entry)在原树保全事件改动，再同步 1438、1437。单组件和多模块都按 1428 锁定的版本复验。T-03 的诊断样本用已交的 1431 入口核验，交 1432 在合流版本重放。
 
 ## 5. 详细设计
 
@@ -96,6 +96,10 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 2026-12-22 · stage: new · PLAN-1430 r2 · outcome: pass · next: work（保留 `drafting` 0/7）。基于首批 1425 深度代码复审，新增修复 Phase `T-01b`（总步骤 6→7）与 V-02/V-03 防复发判据，收口 `domains.at` 零生产调用者、`typecheck.at`/`binding.at` 与真实 `age-on-*` 语法节点脱节、`domain_check_dispatch` 忽略实参跨度及事件上下文对等/泛型/精确码断言缺失。
 
 2026-12-23 · PLAN-1430 r2 · 进度核对。原树 `plan-1430-dev@e03ffbb90` 已有 `aac/hir/checked_event.at`、`tests/aac-syntax/tests/m4/checked_events.rs` 以及绑定、类型和驱动改动。状态按实际工作更新为 `executing`。尚无可逐项确认的完成记录，保留 0/7。上次装配探针 `probe-r13.out` 内部为 `ok=false`，`app.desugar_gen` 缺 `app.source_ast`，外层测试通过不能计入验收。原树保全改动后同步含 `94a3e0c2c` 和 `7018b42c7` 的基面，复验 `e0d8cf72d` 已改的依赖，再按 T-01、T-01b 核对现有实现。未改动实施树或替实施方勾选任务。
+
+2026-12-23 晚 · PLAN-1430 r2 · 排期核对，`executing` 0/7。原树已到 `ef7e6bf27`，含 1428、1431、1439。`desugar_gen.at` 已引用 `app.semantic_frontend`。到 `aace-dev@c0db8f28f` 差 1438、1437 两个提交，与现有 11 个暂存和 2 个未跟踪文件路径无重叠。原树 `probe_pipeline_counter` 仍走 `shim_modules_full`，成功和错误分支均打印结果，不能证明实际生成路径通过。未见新的验收提交，不据此勾选任务。
+
+下一步按 T-01、T-01b 核原文、真实节点和实参诊断，再按 T-02～T-04 核 Counter、拒绝与回归。提交前确认 `checked_event.at` 和 `checked_events.rs` 已纳入，保留工程和编辑诊断注册。T-05、T-06 完成后向 1432 交研发线提交与同源事件结果，无需等待 Parser-027。
 
 ## 10. 待澄清事项
 
