@@ -2557,6 +2557,85 @@ widget Browser {
         assert!(view.contains("资料"), "{view}");
     }
 
+    #[test]
+    fn plan1445_legacy_interval_tick_not_gated_by_running_when_booted_present() {
+        let with_booted = r#"
+widget ExplorerLike {
+    model {
+        var interval int = 250
+        var running bool = false
+        var booted bool = false
+        var tick_count int = 0
+    }
+    msg {
+        Tick
+    }
+    on {
+        .Tick -> {
+            .tick_count = .tick_count + 1
+            if !.booted && .tick_count > 3 {
+                .booted = true
+            }
+        }
+    }
+    view {
+        text f"${.tick_count}" {}
+    }
+}
+"#;
+        let without_booted = r#"
+widget PlainTick {
+    model {
+        var interval int = 250
+        var running bool = false
+        var tick_count int = 0
+    }
+    msg {
+        Tick
+    }
+    on {
+        .Tick -> {
+            .tick_count = .tick_count + 1
+        }
+    }
+    view {
+        text f"${.tick_count}" {}
+    }
+}
+"#;
+        let limits = ExecLimits::default();
+        let compile_open = |source: &str| {
+            let input = PackageModuleInput {
+                package: "app".into(),
+                version: "1.0.0".into(),
+                id: "app".into(),
+                source: source.into(),
+                provider: None,
+            };
+            let compiled = compile_age_package_widget_runtime(
+                &[input],
+                "app::app",
+                LegacyWidgetAlias::Accept,
+                &[PACKAGES_CAPABILITY.into()],
+            )
+            .expect("checked widget package");
+            let program = WidgetProgram::prepare(&compiled, "app::app")
+                .expect("admit verified widget entries");
+            program.open(1, &limits).expect("initialize mount")
+        };
+
+        let booted_session = compile_open(with_booted);
+        assert!(
+            booted_session.timer_enabled(0, &limits).unwrap(),
+            "legacy interval Tick must not be gated by `running` when `booted: bool` exists"
+        );
+        let plain_session = compile_open(without_booted);
+        assert!(
+            !plain_session.timer_enabled(0, &limits).unwrap(),
+            "legacy interval Tick without `booted` must remain gated by `running`"
+        );
+    }
+
     /// PLAN-110（017 真窗反例）：`input (value: .field)` 的键入先回写绑定字段，
     /// 子→父的根转发跨 compose 存活；无绑定时字段保持原值（反例对照）。
     #[test]
