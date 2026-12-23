@@ -1,10 +1,14 @@
-## D-1435-01 · `ace-syntax-grammar` 多子步 `opt`/`many` 静默截断与 `FirstSets` 忽略可空前缀（OPEN，2026-12-23，PLAN-1435 / auto-parser PLAN-025 联调登记）
+## D-1435-01 · `ace-syntax-grammar` 多子步 `opt`/`many` 静默截断与 `FirstSets` 忽略可空前缀（CLOSED，2026-12-23，PLAN-1436）
 
 `crates/syntax-grammar/src/lib.rs:1062-1071` 在解析多子步 `opt { a b c }` / `many { a b c }` 时仅保留最后一个子节点 `c`；`crates/syntax-runtime/src/parse/mod.rs:274-348` `FirstSets::compute` 未穿透 `opt`/`many` 可空前缀，且零子可空规则在 pending trivia 之后分配 epsilon 节点会触发 `leaf gap/overlap`。Wave VII-C 全部 7 套语法已通过单子步规则抽离、非空辅助规则与显式前缀分支干净规避。owner：`ace-syntax-grammar` / `ace-syntax-runtime`。
 
-## D-1435-02 · `ace-syntax-runtime` 非终结符声明在 EOF 嫁接时偶发与 fresh 树分叉（OPEN，2026-12-23，PLAN-1435 / auto-parser PLAN-025 联调登记）
+- **关闭记录（2026-12-23，PLAN-1436，提交 `d51298ef65` / `e0ed4efab2`）**：`crates/syntax-grammar/src/lib.rs` 改为递归 `parse_steps_node`（单子步保持零合成规则，多子步脱糖为 `__group_{parent}_{idx}` 并受 `check_grammar` 校验）；`crates/syntax-runtime/src/parse/mod.rs` `FirstSets::compute` 穿透 `Repeat::{Optional,ZeroOrMore,ListPlain,ListNewline}` 且 `alloc_node` 空产生式锚定在 `self.pending` 之前。新增 3 条回归单测全绿：`d1435_01_multi_child_opt_and_many_desugar_and_nest`、`d1435_01_first_sets_penetrates_nullable_repeat_prefix`、`d1435_01_empty_production_with_pending_trivia_is_lossless`；`ace-syntax` 187/187、`ace-core --test conformance` 1263/1263、`auto-parser-core` 23/23、`plan005`/`007`/`008`/`023`/`024`/`025` 全绿。
+
+## D-1435-02 · `ace-syntax-runtime` 非终结符声明在 EOF 嫁接时偶发与 fresh 树分叉（CLOSED，2026-12-23，PLAN-1436）
 
 当 `\n` 归入 `ws` trivia 且文件末尾顶层声明以无闭合终结符的开放 `many { ... }` 结尾（如 `return M\n` 或 `var f = 7\n`）时，增量声明嫁接后与 fresh 全量解析 canonical 树不一致。Wave VII-C 中 `lua/grammar.at` 已通过显式 `nl` token（配合 `table-ctor`/`paren-group`）干净规避并通过 `plan025` 全量一致性门禁。owner：`ace-syntax-runtime`。
+
+- **关闭记录（2026-12-23，PLAN-1436，提交 `d51298ef65` / `e0ed4efab2`）**：`crates/syntax-runtime/src/edit/mod.rs` 新增迭代辅助 `last_token_leaf_end`，嫁接相交判定与 `token_span_for` 均使用含前导/尾随 trivia 的 `[cover_start, cover_end)`；`crates/syntax-runtime/src/parse/mod.rs` `end_list_step` EOF 尾随 trivia flush 限定 `self.stack.len() == 1`。新增回归单测 `d1435_02_eof_open_many_decl_graft_matches_fresh`（顶部编辑 + EOF 追加双路径）全绿；`ace-syntax` 187/187、`ace-core --test conformance` 1263/1263、`auto-parser-core` 23/23、`plan005`/`007`/`008`/`023`/`024`/`025` 全绿。
 
 ## D-1401-01 · Windows 没有「打包 → 验包 → 从包启动」链路（OPEN，2026-12-22，PLAN-1401 收尾登记）
 

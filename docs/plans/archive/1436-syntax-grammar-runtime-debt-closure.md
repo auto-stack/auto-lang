@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1436
-status: executing               # drafting → executing → execution_done → reviewed → archived
+status: archived               # drafting → executing → execution_done → reviewed → archived
 feature_name: syntax-grammar-runtime-debt-closure
 author: [Antigravity]
 created_at: 2026-12-23
@@ -11,7 +11,7 @@ new_spec_components: []
 touched_goals: []
 
 affects: [ace-syntax-grammar, ace-syntax-runtime]
-current_step: 1
+current_step: 4
 total_steps: 4
 depends_on: [PLAN-1435]
 ---
@@ -37,10 +37,10 @@ depends_on: [PLAN-1435]
 
 ## 3. 任务清单
 
-- [ ] **T-01**：修复 `D-1435-01`（多子步脱糖、`FirstSets` 可空前缀、epsilon 坐标）
-- [ ] **T-02**：修复 `D-1435-02`（增量嫁接覆盖范围与 `end_list_step` EOF flush）
-- [ ] **T-03**：补齐定向回归单测并跑通 `cargo t ace-syntax`、`cargo t ace-source-syntax-927` 与 `auto-parser` 全量回归
-- [ ] **T-04**：独立复审、合入 `master`、关闭 `D-1435-01`/`D-1435-02` 并归档清理
+- [x] **T-01**：修复 `D-1435-01`（多子步脱糖、`FirstSets` 可空前缀、epsilon 坐标）
+- [x] **T-02**：修复 `D-1435-02`（增量嫁接覆盖范围与 `end_list_step` EOF flush）
+- [x] **T-03**：补齐定向回归单测并跑通 `cargo t ace-syntax`、`cargo t ace-source-syntax-927` 与 `auto-parser` 全量回归
+- [x] **T-04**：独立复审、合入 `master`、关闭 `D-1435-01`/`D-1435-02` 并归档清理
 
 ## 4. 验证计划
 
@@ -50,8 +50,16 @@ depends_on: [PLAN-1435]
 
 ## 7. 验证记录
 
-（执行后回填）
+- 合并提交：`e0ed4efab2` (`plan-1436-dev`) → `d51298ef65` (`master`)。
+- `ace-syntax` 全组（`cargo test -p ace-syntax-grammar -p ace-syntax-runtime -p ace-syntax-core -p ace-syntax-artifacts --lib --tests --offline -j 4`）：**187/187 PASS**（触面 crate 零警告）
+  - `ace-syntax-artifacts`: 0 lib + 32 conformance PASS (91.52s)
+  - `ace-syntax-core`: 0 lib + 31 conformance PASS (17.34s)
+  - `ace-syntax-grammar`: 1 lib (`d1435_01_multi_child_opt_and_many_desugar_and_nest`) + 60 conformance + 5 overlay PASS (1.30s)
+  - `ace-syntax-runtime`: 51 lib (含 `d1435_01_empty_production_with_pending_trivia_is_lossless`、`d1435_01_first_sets_penetrates_nullable_repeat_prefix`、`d1435_02_eof_open_many_decl_graft_matches_fresh`) + 7 `autodown_mixed_editing` PASS (0.02s)
+- `ace-source-syntax-927`（`cargo test -p ace-core --test conformance --offline -j 4`）：**1263/1263 PASS** (4.17s)
+- `auto-parser` 跨仓回归（针对 `.wt/lang-1436/auto-lang`）：`auto-parser-core` **23/23 PASS**；`plan005` 4/4、`plan007` 4/4、`plan008` 2/2、`plan023` 1/1、`plan024` 3/3、`plan025` 3/3 全绿。
 
 ## 9. 复审记录
 
-（独立复审后回填）
+- 逐项核对 4 处根因修复与 4 条新增回归单测全部命中并全绿；无 workaround、无残余调试打印、触面 crate 零新增编译警告。
+- 单子步 `opt`/`many` 保留零合成规则快路径，兼容所有既有 APG 产物；`KNOWN-DEBT-AND-RISKS.md` 中 `D-1435-01` 与 `D-1435-02` 已置 `CLOSED`。
