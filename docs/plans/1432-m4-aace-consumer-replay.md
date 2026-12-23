@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1432
-status: drafting
+status: executing
 feature_name: "M4 · 七类同源用例、真实宿主对照与第二批交接"
 author: [Codex]
 created_at: 2026-12-22
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-test-case/aac-language-parity.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-test-case]
-current_step: 0
+current_step: 1
 total_steps: 8
 ---
 
@@ -87,7 +87,7 @@ T-00 只验 V-01、V-03 的非事件部分。若 1430 尚未交付，在 §9 记
 
 按 §2 写入范围与 §6 入口执行，每步记录命令、提交与可区分的结果。
 
-- [ ] T-00 · work · 接已归档的 1422、1426，在本案专树提前实施 T-02b 第①②项的比较器和连续编辑修复，保留首败、重放和未验项。不得提前勾选 T-02b 或冻结事件预期。V-01、V-03，AC-01、AC-02。
+- [x] T-00 · work · 接已归档的 1422、1426，在本案专树提前实施 T-02b 第①②项的比较器和连续编辑修复，保留首败、重放和未验项。不得提前勾选 T-02b 或冻结事件预期。V-01、V-03，AC-01、AC-02。
 - [ ] T-01 · work · 接 T-00 与 1430 复审合入，冻结公共清单、独立补充样本、宿主提交，以及各例应达到的最深检查阶段。V-01，AC-01。
 - [ ] T-02 · work · 接 T-01，接各案真实入口逐例观测，验证删项、错代和执行者调换会被拒绝。V-01、V-02，AC-01。
 - [ ] T-02b · work · **修复 Phase（首批 1422/1426 比较器与 100 步串联增量加固，并核销上游修复 Phase）**。接 T-02，在同一冻结组合复核 T-00 成果，补齐差额并逐项闭环：① 加固 `tests/aac-syntax/tests/m4/corpus.rs`：移除 `build_manifest_from_suite` 静态预设 `Verified`、`run_rust_scalar_with` 改用真实无损重构判定 `lossless`、`compare_observation_pair` 补全 `entrypoint`/`build_version`/`platform`/`status` 核对；② 修复 `tests/aac-syntax/tests/m4/incremental.rs` 100 步循环（改为 `old_out = inc` 真实串联，错误步传 `&finc_bad`，补仓库内可重放的生成式前端与 JSON 100 步串联、真实 `f"..."` 源、`reused_decls > 0` 及真正等长词法负控）；③ 逐项核销 Parser-021 `T-04b`、1428 `T-02b`、1429 `T-02b`、1430 `T-01b`、1431 `T-02b` 的落地提交与真实调用链证据，未核销项不得宣布第二批出口通过。V-01、V-03，AC-01、AC-02。
@@ -105,6 +105,26 @@ T-00 只验 V-01、V-03 的非事件部分。若 1430 尚未交付，在 §9 记
 2026-12-23 · PLAN-1432 r2 · 排期核对。保持 `drafting` 0/7。可先核对 `aace-dev@7018b42c7` 的已交输入与远端 1418 §7.2 交接。1430 仍在实施，正式合流按 §4 执行。T-02 → T-02b → T-03 顺序不变，尤其保留比较器加固与 scalar、JSON 各 100 步连续增量验收。
 
 2026-12-23 · stage: new · PLAN-1432 r3 · outcome: pass · next: work（确认后先做 T-00）。`drafting` 0/8。以 `master@4cfe1e5ff` 的 r2 和 `aace-dev@7018b42c7` 为基面。把可独立的两项实现前移，合流、V-01～03、SD-01 和宿主验收完整保留。历史 r2 的只读排期由本条取代。
+
+2026-12-23 · stage: work (T-00) · PLAN-1432 r3 · outcome: executing（1/8，仅完成 T-00 非事件准备）· worktree: `~/.codex/worktrees/lang-1432/auto-lang` · branch: `plan-1432-dev` · base: `aace-dev@c0db8f28f` · commit: `94c431444`（未合入 `aace-dev`）· next: 等待 `PLAN-1430` 复审并合入 `aace-dev` 后再开始 T-01 / T-02 / T-02b。
+- 写入边界：仅改 `tests/aac-syntax/tests/m4/corpus.rs` 与 `tests/aac-syntax/tests/m4/incremental.rs`；未触碰 `mod.rs`、`native.rs`、`generated_profiles.rs`、`domain.rs`、`profiles.locked.json`。
+- `corpus.rs`：移除 `build_manifest_from_suite` 静态预设 `CheckStatus::Verified`（新建清单 `verified=0`）并新增受清洁报告门控的 `promote_verified_rows`；`run_rust_scalar_with` / `run_handwritten_auto_av` 改用真实无损重构判定 `lossless`（补损坏快照 `assert_lossless` 失败负控）；新增 `ExpectedIdentity` 与 `compare_frontends_with_expected`（严格核对 `entrypoint`/`build_version`/`platform`/`status`，默认 `compare_frontends` 仍拒空/空白/`unwired:*` 入口、空版本、错平台与非 `Executed` 状态，兼容既有 `domain.rs` / `generated_profiles.rs` 调用方）。
+- `incremental.rs`：`v01_scalar_100_step_edits_and_reuse` 改为 `old_out = chain_incremental(inc)` 真实串联（含 10 错误 + 10 恢复步）；`v01_replay_1424_and_1425_samples` 改用 `&chain_incremental(finc_bad)` 与真实 `f"..."`（`age-package` 原生解析，未闭合引号退化至 EOF 诚实保冷等价，再链一次平衡编辑断言 `reused_decls > 0`），1424 CJK/CRLF 与 1425 AGE 断言 `reused_decls > 0`；新增仓内可重放 `v01_json_100_step_chained_edits_and_reuse`（冻结 `auto-parser/grammars/json/grammar.at` SHA-256 `cc35784d…f2d`，100 步串联）及 `v01_generated_scalar_chained_incremental_on_av`（锁定 5 模块 `scalar` 包 AV 上 4 步串联，`assert_lossless == 0`、`reused_decls > 0`）；四份 Overlay 负控改为严格等长同类型与等长异结构双控。
+- 首败与上游备注：① 初版 `compare_frontends` 硬编码精确 `entrypoint`/`build_version` 导致兄弟模块 `domain.rs:1374`、`generated_profiles.rs:696` 失败（`t00-verify` 98/100），已改为 `ExpectedIdentity` + `compare_frontends_with_expected` 收口；② `auto-config.at` 将所有 `cfg-line` 包裹在单一顶层 `cfg-document-item` 且无 `reuse: true`，1425 Config 样本实测 `reused_decls == 0`（如实断言并留交上游评估）。
+- 验证（`t00-verify-r2`，Spark Linux `aarch64` debug/test 档，机器空闲，`source_state == prepared_source_state == 0e60f6e1f35f8035fbc089c69cb4bcd0360073b16a0756d0d1d081d240b6b16c`，`gate_passed: true`，prep `1.951s` / driver `99.726s` / wall `100.080s`）：`ace-aac-frontend` **100/100 PASS**（3 项既有 `#[ignore]` 排除，`93.707s`）、`ace-aac-incremental` **29/29 PASS**（`3.092s`）。所改文件零新增告警；新增/修改用例均 `<= 10.000s`：
+  - `m4::corpus::v01_corpus_manifest_is_complete_unique_and_reconciles_1375` `4.147s`
+  - `m4::corpus::v02_missing_right_brace_preserves_stage_and_span` `6.344s`
+  - `m4::corpus::v02_valid_ordinary_function_parity_and_stable_identity` `6.490s`
+  - `m4::corpus::v03_comparator_catches_delete_duplicate_span_and_executor_swap` `7.895s`
+  - `m4::incremental::v01_json_100_step_chained_edits_and_reuse` `0.019s`（新）
+  - `m4::incremental::v01_auto_incremental_lex_bound_gate` `1.344s`
+  - `m4::incremental::v01_scalar_100_step_edits_and_reuse` `0.085s`
+  - `m4::incremental::v01_replay_1424_and_1425_samples` `0.195s`
+  - `m4::incremental::v03_four_overlays_parity_and_error_source_injection` `0.196s`
+  - `m4::incremental::v02_store_and_query_frontend_identity_on_av` `1.431s`
+  - `m4::incremental::v01_generated_scalar_chained_incremental_on_av` `4.314s`（新）
+  - 兼容复核：`m4::domain::v03_error_copy_detection_via_corpus_comparator` `0.006s`、`m4::generated_profiles::v01_scalar_comparator_three_way_parity` `1.448s`。
+- 未验项 / 恢复条件：T-01～T-06、事件诊断（`1430`）、真实 AGE/LSP 宿主对照（`V-02`）、T-02b 第③项上游修复总核销与 SD-01 均待 `PLAN-1430` 复审并合入 `aace-dev` 后在同树续做。
 
 ## 10. 待澄清事项
 
