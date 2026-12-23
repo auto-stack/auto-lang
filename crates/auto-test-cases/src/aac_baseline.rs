@@ -1307,4 +1307,68 @@ mod tests {
         // 阶段与整机来源齐才接受。
         validate_all(&root()).expect("complete stage contract accepts");
     }
+
+    /// PLAN-1445 V-03: stale roadmap pin, 1-byte tampered roadmap, or missing
+    /// roadmap identity row must be rejected; restored snapshot admits.
+    #[test]
+    fn roadmap_pin_rejects_stale_tampered_or_missing_row_and_restores() {
+        let src_root = root();
+        let temp_root = std::env::temp_dir().join(format!(
+            "plan1445-aac-neg-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&temp_root);
+        let roadmap_rel = "docs/design/strategy/aac-delivery-roadmap.md";
+        let roadmap_dst = temp_root.join(roadmap_rel);
+        std::fs::create_dir_all(roadmap_dst.parent().unwrap()).unwrap();
+        let orig_bytes = std::fs::read(src_root.join(roadmap_rel)).unwrap();
+        std::fs::write(&roadmap_dst, &orig_bytes).unwrap();
+
+        // Copy the other identity-pinned files referenced by contract-profile.tsv.
+        let profile = real_text("contract-profile.tsv");
+        for line in profile.lines().skip(1) {
+            let fields: Vec<&str> = line.split('\t').collect();
+            if fields[1] == "identity" && fields[0] != "profile.identity.roadmap" {
+                let rel = fields[3].rsplit_once(':').unwrap().0;
+                let dst = temp_root.join(rel);
+                std::fs::create_dir_all(dst.parent().unwrap()).unwrap();
+                std::fs::copy(src_root.join(rel), dst).unwrap();
+            }
+        }
+
+        // Control: exact copy passes validate_profile.
+        validate_profile(&profile, &temp_root).expect("unmodified copy admits");
+
+        // 1) Old stale digest 788A30D4072F37B0 must be rejected.
+        let stale_profile = profile.replace("AD89A6904D953C7A", "788A30D4072F37B0");
+        assert_ne!(stale_profile, profile);
+        let err = validate_profile(&stale_profile, &temp_root)
+            .expect_err("stale roadmap digest must be rejected");
+        assert!(err.contains("profile.identity.roadmap"), "{err}");
+        assert!(err.contains("sha256 mismatch"), "{err}");
+
+        // 2) 1-byte tampered roadmap file must be rejected.
+        let mut tampered = orig_bytes.clone();
+        tampered[0] ^= 0x01;
+        std::fs::write(&roadmap_dst, &tampered).unwrap();
+        let err = validate_profile(&profile, &temp_root)
+            .expect_err("1-byte tampered roadmap must be rejected");
+        assert!(err.contains("profile.identity.roadmap"), "{err}");
+        assert!(err.contains("sha256 mismatch"), "{err}");
+
+        // 3) Missing profile.identity.roadmap row must be rejected.
+        std::fs::write(&roadmap_dst, &orig_bytes).unwrap();
+        let missing_row = profile
+            .lines()
+            .filter(|l| !l.starts_with("profile.identity.roadmap\t"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let err = validate_profile(&missing_row, &temp_root)
+            .expect_err("missing roadmap identity row must be rejected");
+        assert!(err.contains("profile.identity.roadmap"), "{err}");
+
+        // 4) Restored file + full profile passes again.
+        validate_profile(&profile, &temp_root).expect("restored roadmap admits");
+        let _ = std::fs::remove_dir_all(&temp_root);
+    }
 }
