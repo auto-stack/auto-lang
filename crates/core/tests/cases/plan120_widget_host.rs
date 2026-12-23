@@ -194,3 +194,37 @@ fn p034_checked_document_builtin_arity_and_types_are_checked() {
         codes(&diagnostics2)
     );
 }
+
+#[test]
+fn p035_checked_search_builtin_is_admitted_and_checked() {
+    let body = r#"    model { var out str = "" }
+    msg { Run }
+    view { text "M6" {} }
+    on {
+        .Run -> {
+            .out = code_editor_search("doc", "{}")
+            var legacy bool = code_editor_find("doc")
+        }
+    }
+}
+"#;
+    let src = app(body);
+    compile(&src).unwrap_or_else(|ds| panic!("code_editor_search must compile: {:?}", codes(&ds)));
+    scenario_compile(&src)
+        .unwrap_or_else(|ds| panic!("scenario entry admits code_editor_search: {:?}", codes(&ds)));
+
+    let bad_arity = app(body).replace("code_editor_search(\"doc\", \"{}\")", "code_editor_search(\"doc\")");
+    let ds = compile(&bad_arity).expect_err("1-arg code_editor_search must be rejected");
+    assert!(
+        codes(&ds).contains(&"source.widget-host-argument"),
+        "expected source.widget-host-argument, got {:?}",
+        codes(&ds)
+    );
+    let bad_type = app(body).replace("code_editor_search(\"doc\", \"{}\")", "code_editor_search(\"doc\", 1)");
+    let ds2 = compile(&bad_type).expect_err("int request_json must be rejected");
+    assert!(
+        codes(&ds2).contains(&"source.widget-host-argument"),
+        "expected source.widget-host-argument, got {:?}",
+        codes(&ds2)
+    );
+}

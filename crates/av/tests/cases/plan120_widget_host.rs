@@ -165,6 +165,13 @@ impl WidgetHostProvider for FakeWidgetHost {
         self.calls.lock().unwrap().push(format!("draft:{key}:{req}"));
         Ok(r#"{"status":"ok"}"#.into())
     }
+    fn editor_search(&mut self, key: &str, req: &str) -> Result<String, HostError> {
+        if self.m5_unsupported {
+            return Err(HostError::Io("auto.widget.editor.search.v1: unsupported by this host provider".into()));
+        }
+        self.calls.lock().unwrap().push(format!("search:{key}:{req}"));
+        Ok(r#"{"status":"ok","count":2,"index":1}"#.into())
+    }
     fn console_log(&mut self, _line: &str) -> Result<(), HostError> {
         Ok(())
     }
@@ -390,4 +397,47 @@ fn p034_checked_document_unsupported_provider_is_named_failure() {
     session.set_widget_host_provider(Arc::new(Mutex::new(host)));
     let error = session.dispatch("Run", &[]).expect_err("unimplemented checked op must fail");
     assert!(error.contains("unsupported by this host provider"), "got: {error}");
+}
+
+const M6_SEARCH_SRC: &str = r#"widget SearchDocs {
+    model {
+        out str = ""
+    }
+    msg { Run }
+    view { text "M6" {} }
+    on {
+        .Run -> {
+            .out = code_editor_search("doc", "{\"action\":\"query\"}")
+        }
+    }
+}
+"#;
+
+#[test]
+fn p035_checked_search_dispatches_and_fails_closed() {
+    let program = ComponentEventSessionProgram::compile(
+        M6_SEARCH_SRC,
+        "plan035.widget.host.search",
+        LegacyWidgetAlias::Accept,
+    )
+    .expect("M6 search fixture compiles");
+    let mut session = program.open_session(&[]).expect("open_session");
+
+    // Without provider: fail-closed
+    let err = session.dispatch("Run", &[]).expect_err("no provider must fail closed");
+    assert!(err.contains("no host provider attached"), "got: {err}");
+
+    // With provider: dispatches cleanly
+    let host = FakeWidgetHost::default();
+    session.set_widget_host_provider(Arc::new(Mutex::new(host.clone())));
+    session.dispatch("Run", &[]).expect("Run dispatches");
+    assert_eq!(state(&session, "out"), r#"{"status":"ok","count":2,"index":1}"#);
+    assert!(host.calls.lock().unwrap().iter().any(|c| c == r#"search:doc:{"action":"query"}"#));
+
+    // Unsupported provider: named failure
+    let mut unimpl = FakeWidgetHost::default();
+    unimpl.m5_unsupported = true;
+    session.set_widget_host_provider(Arc::new(Mutex::new(unimpl)));
+    let err2 = session.dispatch("Run", &[]).expect_err("unsupported search must fail");
+    assert!(err2.contains("unsupported by this host provider"), "got: {err2}");
 }

@@ -530,6 +530,14 @@ pub const WIDGET_HOST_OPS: &[WidgetHostOp] = &[
         result: VT::StrOwned,
         capability: WIDGET_EDITOR_CAPABILITY,
     },
+    // PLAN-035 (M6) checked single-file search / goto / replace
+    WidgetHostOp {
+        callee: "code_editor_search",
+        symbol: "auto.widget.editor.search.v1",
+        params: P_2STR,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
 ];
 
 pub fn dotted(receiver: &str, verb: &str) -> String {

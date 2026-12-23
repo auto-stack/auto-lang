@@ -84,6 +84,37 @@ fn editor_intrinsics_emit_typed_widget_host_imports() {
 }
 
 #[test]
+fn p035_search_intrinsic_emits_typed_widget_host_import() {
+    let source = r#"node SearchProbe {
+    msg { Search }
+    model { var result str = "" }
+    view { text "Search" {} }
+    on {
+        .Search -> {
+            .result = code_editor_search("probe", "{}")
+        }
+    }
+}"#;
+    let program = compile_component_event_program_allow_stateless(
+        source,
+        "search.at",
+        LegacyWidgetAlias::Accept,
+        &[
+            "ac.runtime.text.v1".to_owned(),
+            "widget.editor/1".to_owned(),
+        ],
+        None,
+        true,
+    )
+    .unwrap();
+    let module = assemble_event_program_module(&program, "probe", "probe").unwrap();
+    assert!(module.lib_rs.contains("a2r.widget.bind.v1"));
+    assert!(module.lib_rs.contains(
+        "a2r_widget_call(\"auto.widget.editor.search.v1\", &[widget_abi::Arg::text(arg0), widget_abi::Arg::text(arg1)])"
+    ));
+}
+
+#[test]
 fn text_fallback_keeps_the_original_owned_title_available() {
     let source = r#"node TitleProbe {
     model { var out str = "waiting" }
