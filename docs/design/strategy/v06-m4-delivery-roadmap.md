@@ -71,7 +71,7 @@
 | 优先 · 生成器 | [Parser-027](../../../../auto-parser/docs/plans/027-aace-incremental-diagnostics-and-host-output.md) · 草案 0/6 | 在解析器专树改 `aace_codegen.rs` 及本仓测试，核增量词法诊断、头部整数和宿主结果的完整性 | 交新旧八套差异和恢复命令。仅候选，不能自动升级已锁输入 |
 | M4 → M5 | [1438 · 外部生成包消费](../../plans/1438-m4-aace-external-bundles.md) · 草案 0/5 | 独占 `prepare-m4-profile.rs`、`m4_profiles.rs`、`generated_profiles.rs`。读 1428 原锁，从仓外装配再回读 AV | 向 021 V-04 和 M5 交语言侧消费证据。不依赖 027，不改 40 个夹具 |
 | M4 | [1437 · 严格恢复](../../plans/1437-m4-aace-strict-restore.md) · 草案 0/5 | AV session 与增量会话恢复测试。分开核缺前端记录和缺清单，冷建后重开 | 交编辑会话、M5 缓存治理。保留兼容入口，单列未采用方 |
-| M5 前置 | [1439 · 旧表独立重建](../../plans/1439-m5-aace-grammar-rebuild.md) · 草案 0/5 | 共享语法编译器 examples 及独立验证。没有旧表、旧工具和旧 target 时重建手写对照 | 交 021 V-04 与 M5-W/A，保留旧入口。实际删除待替代与目标复验后由语言仓另案决定 |
+| M5 | [1439 · 旧表独立重建与旧工具退役](../../plans/1439-m5-aace-grammar-rebuild.md) · 执行中 r2 0/6 | 共享语法编译器 examples 及独立验证。无旧表/旧工具/空 target 重建手写对照，随后于 `aace-dev` 退役 `generate-grammar.rs` 并切换 `SD-01`/`SD-02` | 交 021 V-04；`M5-W`/`M5-A` 跨端复验仍待独立回执，不动 `master` 候选 |
 
 **两组交接。** 1430 和 1432 沿用 1428 的锁。027 可与 1438 同时开工，双方以原锁为对照。两案都交付后才具备评估新包采用的输入。若影响已冻结结论，保留原始差异、按受影响范围重锁重放并演练旧版恢复，不能以候选通过消除原版失败。1439 与上述升级互不依赖。1438、1439 的 Spark 交件不等于 Parser-021 可归档。
 
