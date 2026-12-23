@@ -20,3 +20,7 @@ path = "tests/conformance.rs"
 [[test]]
 name = "overlay"
 path = "tests/overlay.rs"
+
+[[example]]
+name = "aac-grammar-table"
+path = "examples/aac-grammar-table.rs"
