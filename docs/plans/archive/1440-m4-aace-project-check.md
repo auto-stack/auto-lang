@@ -81,7 +81,7 @@ Auto 源模块、已锁生成包、ARM64 AV、Rust 进程驱动和独立解码�
 - [x] T-02 · work · 接 T-01，新增 `aac/source/check_response.at`、`aac/driver/project_check.at` 并接通命令，验证真实进程。V-01、V-02，AC-01。
 - [x] T-03 · work · 接 T-02，在同一示例补反序、缺件与失败恢复，并在新增 `docs/guides/m4-project-check.md` 交付运行说明。V-01～V-03、§6 固定组，AC-01、AC-02。
 - [x] T-04 · review · 接 T-03，独立沿 §6 重验并记录差异、规约与遗留项。AC-03。
-- [ ] T-05 · merge · 接 T-04，核冻结并集后合入 `aace-dev`，按 10 的倍数核对上次批量收据与本次覆盖，在主检出单实例执行到期的 `cargo t all`，区分产品与研发覆盖，回填 SD-01 和路线，归档并按守卫规则清理。AC-04。
+- [x] T-05 · merge · 接 T-04，核冻结并集后合入 `aace-dev`，按 10 的倍数核对上次批量收据与本次覆盖，在主检出单实例执行到期的 `cargo t all`，区分产品与研发覆盖，回填 SD-01 和路线，归档并按守卫规则清理。AC-04。
 
 ## 9. 复审记录
 
@@ -141,6 +141,12 @@ Auto 源模块、已锁生成包、ARM64 AV、Rust 进程驱动和独立解码�
 2026-12-24 · stage: review · PLAN-1440 r1 · outcome: **pass** · next: merge（T-05）。[正式复审](../../reviews/plan-1440.md)。`reviewed_commit` `372e95cb9`（专树 `plan-1440-dev`，其后 `c28e4bd95` 复审记录、`68a8f25d8` 文字修正，均为纯文档）。复审人为独立上下文的子代理，亲自准备生成包（身份 `265a2676…`，与实现者所备逐字节一致）、重跑 15 例（最慢 5.385 s）、固定组 `ace-aac-frontend` 98/98、`ace-aac-incremental` 29/29，并独立复现“去掉依赖版本核对”反控。发现 F-01..F-07 无阻塞：F-02、F-04、F-07 已改写，F-01 即本节上一条的数字更正，F-03（`StaleEntry` 无断言）、F-05、F-06 记为备注。残余：未在同一宿主内加载两个不同生成包；Windows、Aunix、真实宿主未验。
 
 2026-12-24 · stage: merge · PLAN-1440 r1 · outcome: pass（落地、归档；清理与批量回归见下）。`aace-dev` 快进 `c0db8f28f` → `68a8f25d8`（`372e95cb9` 实现、`c28e4bd95` 复审、`68a8f25d8` 文字修正）。SD-01 随研发线落地，SHA-256 `c287fa4336e3df8608e9041c7c8909d883e9de89bb805d7ec2ed740b32da3a51`；指南 `3d1af3a69d791302b26047f157432d410bb2359e40f7349b59e23dab26438553`。冻结证据沿用复审人在 `372e95cb9` 上的并集（其后仅文档提交）。[交付报告](../../reports/plan-1440.md)。
+
+2026-12-24 · stage: merge · checkpoint: `cleaned`。`archived` 见 `master@e5afd822c`（计划归档、报告、复审、路线）。专树 `/home/zpm/.codex/worktrees/lang-1440/auto-lang` 移除前核对：`git status --short` 为空，`plan-1440-dev@68a8f25d8` 已是 `aace-dev` 祖先，链接扫描 0 个（本机无 `pwsh` 与 `wt-guard.ps1`，以 `find -type l` 代替守卫）。分支 `plan-1440-dev` 与组目录已删除；材料目录 `~/autostack/plan-artifacts/plan-1440` 整目录删除，无具名保留。
+
+**批量回归（到期，未执行）。** 1440 为 10 的倍数；`docs/plans/.last-batch-regression.json` 上次覆盖 `last_covered_plan_id` 1419、`covered_commit` `73cafd8f8`（Windows x64 MSVC `master`）。Spark 主检出 `master@e5afd822c` 在空闲窗口（负载 3.94，0 个其他构建进程）执行 `python3 scripts/fixed-tests.py all --prepare-only`，3 m 16 s 后准备失败，退出码 2：`auto-api-gen` 的 `gio-sys` 找不到系统库 `gio-2.0`（`Package gio-2.0 was not found in the pkg-config search path`）。属平台环境阻断，未运行任何组，不计通过，收据文件未改动。两条附带事实：主检出 `cargo t` 的驱动取自共享构建缓存，编译期路径指向 `/home/zpm/github/auto-lang`，故直接调用 `scripts/fixed-tests.py`；主检出当时有非本计划的未提交改动（`Cargo.lock` 一行、1445 计划、`KNOWN-DEBT-AND-RISKS.md`）。产品线（`master`）在本案窗口内无代码交付；研发线（`aace-dev`）的 1437～1440 不在 `master` 批量的覆盖对象内。批量交 Windows 主检出的 owner 执行。
+
+两端差额：语言仓已交独立命令、请求与响应格式及接收规则；UI 仓 LSP 尚未接入（`crates/auto-lsp/src/diagnostics.rs` 仍走 `check_ace_project`），URI 与 UTF-16 发布、Windows 与 Aunix 复验均未做。
 
 ## 10. 待澄清事项
 
