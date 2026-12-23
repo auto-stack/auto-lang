@@ -53,6 +53,9 @@ pub use lower::{
     RustParam, RustProgram, RustRecord,
 };
 pub use lower_coll::{lower_collections_program, lower_language_program, rust_ty_str};
+/// The checked-module view every lowering entry takes; re-exported so a
+/// caller of this crate needs no direct dependency on `ace-a2x-core`.
+pub use ace_a2x_core::SemanticView;
 pub use module::{
     assemble_event_program_module, assemble_event_program_module_with_exports,
     assemble_event_program_module_with_hook, assemble_wave2_event_program_module,

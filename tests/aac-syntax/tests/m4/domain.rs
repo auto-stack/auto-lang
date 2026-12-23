@@ -765,6 +765,9 @@ fn v01_auto_domains_event_audit_and_dispatch_gate() {
             .expect("find age-node-c-item row");
         // Separate non-duplicate node for testing valid arity & unsupported lane.
         let clean_src = "node Clean {\n    msg Msg {\n        Add(int),\n        Receive(Opaque)\n    }\n    on {\n        .Add(delta) -> {\n            .count += delta\n        }\n    }\n    model {\n        count int = 0\n    }\n    view {\n        text \"c\" {}\n    }\n}\n";
+        // The authored dispatch site every probe below passes: a refusal
+        // answers with the caller's argument span, not the declaration's.
+        let (site_start, site_end) = (10, 15);
         let first_add_start = src.find("Add(int)").expect("first Add(int)");
         let dup_add_start = src[first_add_start + 1..]
             .find("Add(int)")
@@ -772,8 +775,6 @@ fn v01_auto_domains_event_audit_and_dispatch_gate() {
             + first_add_start
             + 1;
         let dup_add_span = format!("{dup_add_start}..{}", dup_add_start + "Add(int)".len());
-        let opaque_start = src.find("Receive(Opaque)").expect("Receive(Opaque)");
-        let opaque_span = format!("{opaque_start}..{}", opaque_start + "Receive(Opaque)".len());
         let rogue_start = src.find("Rogue").expect("Rogue");
         let rogue_span = format!("{rogue_start}..{}", rogue_start + "Rogue".len());
         let missing_start = src.find("missing").expect("missing");
@@ -807,11 +808,11 @@ fn main() Str {{\n\
     var eff = List<int>.new()\n\
     eff.push(99)\n\
     var d_dup = List<Str>.new()\n\
-    let r_dup = domain_check_dispatch(pg, ast, links, src, {node_row}, \"Add\", 1, 10, 15, eff, d_dup, fuel, dl)\n\
+    let r_dup = domain_check_dispatch(pg, ast, links, src, {node_row}, \"Add\", 1, {site_start}, {site_end}, eff, d_dup, fuel, dl)\n\
     out = out + \"DISP_DUP rc=\" + from_int(r_dup) + \" eff=\" + from_int(eff.get(0)) + \" code=\" + d_dup.get(0) + \" span=\" + d_dup.get(1) + \"\\n\"\n\
     eff.set(0, 99)\n\
     var d_op = List<Str>.new()\n\
-    let r_op = domain_check_dispatch(pg, ast, links, src, {node_row}, \"Receive\", 1, 10, 15, eff, d_op, fuel, dl)\n\
+    let r_op = domain_check_dispatch(pg, ast, links, src, {node_row}, \"Receive\", 1, {site_start}, {site_end}, eff, d_op, fuel, dl)\n\
     out = out + \"DISP_OP rc=\" + from_int(r_op) + \" eff=\" + from_int(eff.get(0)) + \" code=\" + d_op.get(0) + \" span=\" + d_op.get(1) + \"\\n\"\n\
     return out\n\
 }}\n"
@@ -856,13 +857,13 @@ fn main() Str {{\n\
         );
         assert!(
             out.contains(&format!(
-                "DISP_DUP rc=-4 eff=0 code=source.age.msg-duplicate span=10..15\n"
+                "DISP_DUP rc=-4 eff=0 code=source.age.msg-duplicate span={site_start}..{site_end}\n"
             )),
             "expected F-02 duplicate-msg dispatch refusal:\n{out}"
         );
         assert!(
             out.contains(&format!(
-                "DISP_OP rc=-2 eff=0 code=source.age.component-unsupported span=10..15\n"
+                "DISP_OP rc=-2 eff=0 code=source.age.component-unsupported span={site_start}..{site_end}\n"
             )),
             "expected exact unsupported payload span:\n{out}"
         );
@@ -874,7 +875,6 @@ fn main() Str {{\n\
             .find(|(k, ..)| k == "age-node-c-item")
             .map(|(_, r, ..)| *r)
             .expect("find clean age-node-c-item row");
-        let c_add_start = clean_src.find("Add(int)").expect("clean Add(int)");
         let c_main = format!(
             "use app.paged.paged_new\n\
 use app.paged.paged_push\n\
@@ -897,15 +897,15 @@ fn main() Str {{\n\
     var eff = List<int>.new()\n\
     eff.push(99)\n\
     var d0 = List<Str>.new()\n\
-    let r0 = domain_check_dispatch(pg, ast, links, src, {cnode_row}, \"Add\", 0, 10, 15, eff, d0, fuel, dl)\n\
+    let r0 = domain_check_dispatch(pg, ast, links, src, {cnode_row}, \"Add\", 0, {site_start}, {site_end}, eff, d0, fuel, dl)\n\
     var out = \"DISP0 rc=\" + from_int(r0) + \" eff=\" + from_int(eff.get(0)) + \" code=\" + d0.get(0) + \" span=\" + d0.get(1) + \"\\n\"\n\
     eff.set(0, 99)\n\
     var d2 = List<Str>.new()\n\
-    let r2 = domain_check_dispatch(pg, ast, links, src, {cnode_row}, \"Add\", 2, 10, 15, eff, d2, fuel, dl)\n\
+    let r2 = domain_check_dispatch(pg, ast, links, src, {cnode_row}, \"Add\", 2, {site_start}, {site_end}, eff, d2, fuel, dl)\n\
     out = out + \"DISP2 rc=\" + from_int(r2) + \" eff=\" + from_int(eff.get(0)) + \" code=\" + d2.get(0) + \" span=\" + d2.get(1) + \"\\n\"\n\
     eff.set(0, 0)\n\
     var d1 = List<Str>.new()\n\
-    let r1 = domain_check_dispatch(pg, ast, links, src, {cnode_row}, \"Add\", 1, 10, 15, eff, d1, fuel, dl)\n\
+    let r1 = domain_check_dispatch(pg, ast, links, src, {cnode_row}, \"Add\", 1, {site_start}, {site_end}, eff, d1, fuel, dl)\n\
     out = out + \"DISP1 rc=\" + from_int(r1) + \" eff=\" + from_int(eff.get(0)) + \"\\n\"\n\
     return out\n\
 }}\n"
@@ -917,13 +917,13 @@ fn main() Str {{\n\
             exec_auto_av("v01_clean_dispatch_gate", &cfiles).expect("AV clean dispatch gate");
         assert!(
             cout.contains(&format!(
-                "DISP0 rc=-1 eff=0 code=source.age.component-event span=10..15\n"
+                "DISP0 rc=-1 eff=0 code=source.age.component-event span={site_start}..{site_end}\n"
             )),
             "{cout}"
         );
         assert!(
             cout.contains(&format!(
-                "DISP2 rc=-1 eff=0 code=source.age.component-event span=10..15\n"
+                "DISP2 rc=-1 eff=0 code=source.age.component-event span={site_start}..{site_end}\n"
             )),
             "{cout}"
         );

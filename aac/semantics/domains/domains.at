@@ -710,13 +710,16 @@ fn collect_handler_params(pg List<int>, ast List<List<int>>, links List<List<int
 // One structured event diagnostic: `code`, `start..end`, author tail. The text
 // report renders these triples; publication gates read them without reparsing.
 fn push_event_diag(out List<Str>, code Str, start int, end int, tail Str) int {
-    out.push(code.move)
+    out.push("" + code)
     out.push(from_int(start) + ".." + from_int(end))
-    out.push(tail.move)
+    out.push("" + tail)
     return 0
 }
 
-fn check_handler_field_assigns(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, handler int, field_arena List<List<int>>, field_dir List<List<int>>, diag_out List<Str>, fuel List<int>, deadline i64) int {
+// Names bound inside one handler: its payload parameters and its hook
+// locals. An undotted assignment to such a name writes the parameter or the
+// local, not a model field.
+fn collect_handler_local_names(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, handler int, name_arena List<List<int>>, name_dir List<List<int>>, fuel List<int>, deadline i64) int {
     var pending = paged_new()
     paged_push(pending, handler)
     var cursor = 0
@@ -724,18 +727,57 @@ fn check_handler_field_assigns(pg List<int>, ast List<List<int>>, links List<Lis
         if (!take_step(fuel, deadline)) { return -1 }
         let cur = paged_get(pending, cursor)
         cursor = cursor + 1
+        let cur_kind = kind(pg, ast, cur)
+        if (cur_kind == "age-handler-param-name") { strlist_push(name_arena, name_dir, spelling(src, ast, cur)) }
+        if (cur_kind == "age-var-name") {
+            let ident = child_with_kind(pg, ast, links, cur, "ident")
+            if (ident >= 0) { strlist_push(name_arena, name_dir, spelling(src, ast, ident)) }
+        }
+        // `let v int = ...` / `var v = ...`: the declared name is the first
+        // `ident` child of the tail (before its annotation), or the ident
+        // inside an `age-var-name` wrapper.
+        if (cur_kind == "age-on-let-tail") {
+            var ident = child_with_kind(pg, ast, links, cur, "age-var-name")
+            if (ident >= 0) { ident = child_with_kind(pg, ast, links, ident, "ident") }
+            if (ident < 0) { ident = child_with_kind(pg, ast, links, cur, "ident") }
+            if (ident >= 0) { strlist_push(name_arena, name_dir, spelling(src, ast, ident)) }
+        }
+        var child = first_child(links, cur)
+        for (child >= 0) {
+            paged_push(pending, child)
+            child = next_sibling(links, child)
+        }
+    }
+    return 0
+}
+
+fn check_handler_field_assigns(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, handler int, field_arena List<List<int>>, field_dir List<List<int>>, diag_out List<Str>, fuel List<int>, deadline i64) int {
+    var local_arena = paged_new()
+    var local_dir = paged_new()
+    if (collect_handler_local_names(pg, ast, links, src, handler, local_arena, local_dir, fuel, deadline) < 0) { return -1 }
+    var pending = paged_new()
+    paged_push(pending, handler)
+    var cursor = 0
+    for (cursor < paged_len(pending)) {
+        if (!take_step(fuel, deadline)) { return -1 }
+        let cur = paged_get(pending, cursor)
+        cursor = cursor + 1
+        let cur_kind = kind(pg, ast, cur)
         // Every author assignment form that names a model field: the dotted
         // `.field op= rhs` statement, the direct `on <Msg> { field = rhs }`
-        // hook and the member-assign list.
-        var assigned = kind(pg, ast, cur) == "age-view-assign-stmt"
-        if (kind(pg, ast, cur) == "age-on-assign" || kind(pg, ast, cur) == "age-on-member-assign") { assigned = true }
-        if (assigned) {
-            let frow = child_with_role(pg, ast, links, cur, "field")
-            if (frow >= 0) {
-                let fname = spelling(src, ast, frow)
-                if (!strlist_contains(field_arena, field_dir, fname.clone())) {
-                    push_event_diag(diag_out, "source.age.component-event", start_of(ast, frow), end_of(ast, frow), fname.clone())
-                }
+        // hook and the member-assign list. An undotted statement inside a
+        // widget handler binds a parameter or a hook local first.
+        var assigned = cur_kind == "age-view-assign-stmt" || cur_kind == "age-on-assign" || cur_kind == "age-on-member-assign"
+        var dotted = child_with_role(pg, ast, links, cur, "dot") >= 0
+        let frow = child_with_role(pg, ast, links, cur, "field")
+        var writes_field = assigned && frow >= 0 && dotted
+        if (assigned && frow >= 0 && !dotted) {
+            if (!strlist_contains(local_arena, local_dir, spelling(src, ast, frow))) { writes_field = true }
+        }
+        if (writes_field) {
+            let fname = spelling(src, ast, frow)
+            if (!strlist_contains(field_arena, field_dir, fname.clone())) {
+                push_event_diag(diag_out, "source.age.component-event", start_of(ast, frow), end_of(ast, frow), fname.clone())
             }
         }
         var child = first_child(links, cur)

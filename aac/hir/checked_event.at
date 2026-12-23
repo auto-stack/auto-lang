@@ -190,13 +190,15 @@ pub fn checked_event_dispatch_type(pg List<int>, ast List<List<int>>, links List
 // with the declaration span kept in the message); the shared type rules own
 // every argument value (stage `typecheck`, one author span per argument).
 // A refusal leaves `effects[0] = 0`: nothing is published or executed.
-// `arg_lanes` carries the shared lane word of each argument and `arg_spans`
-// the flat `[start0, end0, start1, end1, ...]` author spans.
-pub fn checked_event_dispatch(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, facts List<List<int>>, types List<List<int>>, node_row int, msg_name Str, arg_lanes List<Str>, arg_spans List<int>, effects List<int>, diag_out List<Str>, fuel List<int>, deadline i64) int {
+// `arg_lanes` carries the shared lane word of each argument, `arg_spans` the
+// flat `[start0, end0, start1, end1, ...]` author spans and
+// `site_start..site_end` the authored dispatch site itself, which is the
+// author span of an argument-less call.
+pub fn checked_event_dispatch(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, facts List<List<int>>, types List<List<int>>, node_row int, msg_name Str, arg_lanes List<Str>, arg_spans List<int>, site_start int, site_end int, effects List<int>, diag_out List<Str>, fuel List<int>, deadline i64) int {
     if (effects.len() > 0) { effects.set(0, 0) }
     let arg_count = arg_lanes.len()
-    var arg_start = 0
-    var arg_end = 0
+    var arg_start = site_start
+    var arg_end = site_end
     if (arg_count > 0 && arg_spans.len() >= arg_count * 2) {
         arg_start = arg_spans.get(0)
         arg_end = arg_spans.get(arg_count * 2 - 1)
