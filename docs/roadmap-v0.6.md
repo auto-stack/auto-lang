@@ -149,7 +149,7 @@ M3.5 的 S 25、X 5、D 8、W 5、L 2 共 **45 个交付单元**。Win 的 [1401
 
 ### M4～M13 · v0.6 后续交付
 
-**2026-12-23 晚 · [M4 实施顺序](design/strategy/v06-m4-delivery-roadmap.md#entry)**　语言仓 M4 已归档 11/13 案。1437 严格恢复、1438 外部消费及另计的 M5 前置 1439 均已合入 `aace-dev`。先完成 1430 受检事件，[Parser-027](design/strategy/v06-m4-delivery-roadmap.md#spark-third) 可并行启动。1432 已完成 T-00，等 1430 复审合入后从 T-01 继续，再接真实宿主和两端签收。
+**2026-12-23 晚 · [M4 实施顺序](design/strategy/v06-m4-delivery-roadmap.md#entry)**　语言仓 M4 已归档 11/14 案。1437、1438 和 M5 前置 1439 均已合入 `aace-dev`。1430 实施中，1432 已完成 T-00，等 1430 复审合入后继续。新增 [1440](plans/1440-m4-aace-project-check.md) 可与 Parser-027 并行，先交工程检查。按[宿主分工](design/strategy/v06-m4-delivery-roadmap.md#closure)分别接 LSP、AGE 和组件，再做[两端验收](design/strategy/v06-m4-m13-platforms.md#m4-ready)。[M5 首批 1441～1444](design/strategy/v06-m5-delivery-roadmap.md#spark) 可提前独立实施。
 
 独立工作按依赖启动，里程碑编号表示交付顺序。下表是联合里程碑目标。原草案 M4、M5 保号，新增 M6、M7、M8，原 M6～M10 顺延为 M9～M13。局部计划中的 M、W、R、Phase 和既有标签不随之改号。条目不自动分配计划号或改变执行状态。
 
@@ -158,7 +158,7 @@ M3.5 的 S 25、X 5、D 8、W 5、L 2 共 **45 个交付单元**。Win 的 [1401
 | 里程碑 | 主要交付与依赖 | 实施与平台分工 | 进入下一阶段的依据 |
 |---|---|---|---|
 | [M4 可配置生成式前端与共享语言语义统一](design/strategy/v06-m4-delivery-roadmap.md) | 接 Parser-020 的 Auto 模块，按 Parser-021 双路核对。接 M3 矩阵，普通表达式、类型与借用归 ACE，保留领域声明，逐项撤掉运行时文本改写。 | **Spark** 主办。Windows 核共享层和 IDE，Aunix 核 Linux 宿主与 UI [分工](design/strategy/v06-m4-m13-platforms.md#m4) | 配置变更可观察，CST、AST、诊断、增量及实际受检结果可重放。普通代码与组件事件有同源正反例，AGE、UI、LSP 调用清楚。 |
-| M5 模块化与工程治理 | [模块路线](design/strategy/modularization-and-refactoring-strategy.md)按职责拆分核心模块、统一 crate 命名与接口说明，分离语言主体、后端和原生服务。固化生成器、SDK 和方言插件边界，启动 Auto 直读语法源验证。 | **Spark** 拆模块和 SDK。Windows 管 MSVC，Aunix 验目标装载 [分工](design/strategy/v06-m4-m13-platforms.md#m5) | 可追溯依赖图、SDK 清单和可独立构建的宿主接口。每处保留的 Rust 调用有所有者和替换方案。 |
+| [M5 模块化与工程治理](design/strategy/v06-m5-delivery-roadmap.md) | [模块路线](design/strategy/modularization-and-refactoring-strategy.md)按职责拆分核心模块、统一 crate 命名与接口说明，分离语言主体、后端和原生服务。固化生成器、SDK 和方言插件边界，复核 Auto 直读语法源原型与语言仓消费。 | **Spark** 拆模块和 SDK。Windows 管 MSVC，Aunix 验目标装载 [分工](design/strategy/v06-m4-m13-platforms.md#m5) | 可追溯依赖图、SDK 清单和可独立构建的宿主接口。每处保留的 Rust 调用有所有者和替换方案。 |
 | **M6 Rust FFI 全面强化** | [互操作专项](design/strategy/ace-ffi-completion-roadmap.md#v06-m6)核 Auto 与 Rust 双向调用、绑定、数据布局、资源、异步、平台和成本。 | **Spark** 主办共享层和 AAPCS64。M6-W 验 Win64，M6-A 验 SysV AMD64 [分工](design/strategy/v06-m4-m13-platforms.md#m6) | 真实服务、负例和批量性能对照通过，三端及反向宿主所需接口可用。含前端实际使用的宿主与插件服务，逐项验证迁移依赖后再启动 M7 主体迁移。 |
 | **M7 AACE 完整自举** | [三组件路线](design/strategy/aac-delivery-roadmap.md#v06-m7)以 Auto 实现共享前端、AAC、AAV、AA2R，三者同等优先。生成式前端在 AACE 内设为默认，Auto 生成器直接读取语法源。 | **Spark** 主办三组件，Windows 独立自举，Aunix 验 AMD64 输出 [分工](design/strategy/v06-m4-m13-platforms.md#m7) | 完整语言与工程行为、Native 三代固定点、AA2R 自译、无 Auto 种子的 Rust 源码恢复和性能对照通过。前端逐代重生成一致，隔离验证后删除手写语法机，RACE 仍可作参考。 |
 | **M8 AACE 主力替换** | [独立构建和恢复](design/78-v06-aace-and-product-architecture.md#cutover)覆盖 CLI、SDK、IDE、宿主、安装发行、AutoOS 和应用实测。 | **Spark** 重建共享产品。M8-W 与 M8-A 分别验安装和恢复 [分工](design/strategy/v06-m4-m13-platforms.md#m8) | 正常构建与执行脱离手写 RACE、Rust `project.rs`、过渡桥和旧生成器，三条恢复路径可演练，跨仓同版验证通过后冻结 RACE，恢复 ACE、AC、AV、A2R 产品命名。 |

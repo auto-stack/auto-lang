@@ -1,0 +1,31 @@
+# 联合 M5 · 模块化、宿主接口与离线交付
+
+2026-12-23 · r1 · [版本目标](../../roadmap-v0.6.md#joint-m4-m13) · [Design 78](../78-v06-aace-and-product-architecture.md#m4-exit-m5-start) · [模块路线](modularization-and-refactoring-strategy.md) · [AMP 会话](../79-amp-unified-meta-programming.md#amp-m4-m6) · [两端范围](v06-m4-m13-platforms.md#m5)
+
+**建议立即开放四个 Spark 工作项。** [1439](../../reports/plan-1439.md) 已在研发线以 `aac-grammar-table` 完成独立重建并退役 `generate-grammar.rs`。以下四案均为草案，依赖已归档的实现，可从各自的 T-01 开始。手写前端仍作对照。[M4 收尾](v06-m4-delivery-roadmap.md#closure)无需等待这四案，M5 正式签收时再复核 M4 最终交件。
+
+<a id="spark"></a>
+
+## 1. Spark 首批与分工
+
+**人员有限时的顺序。** 保留 1430 原负责人和 1432 原树。空闲语言仓执行者先接 [1440](../../plans/1440-m4-aace-project-check.md)，解析器仓同期可接 [Parser-027](../../../../auto-parser/docs/plans/027-aace-incremental-diagnostics-and-host-output.md)。M5 优先 1441 和 1442，尽早发现拆分范围与开发环境依赖，再排 1443 和 1444。四案之间没有开工先后要求。1430 复审合入后给 1432 优先安排复验资源。
+
+| 计划与状态 | 可直接使用的输入 | 专属改动与交付判据 | 后续消费者 |
+|---|---|---|---|
+| [1441 · 模块依赖](../../plans/1441-m5-aace-module-dependencies.md) · 草案 0/5 | 1438 装配、1439 重建、现有 Cargo 和宿主调用 | 新增 `scripts/aace-module-dependencies.py`、`m5-module-inputs.rs`、测试和说明。实际 Cargo 边、Auto 导入、服务调用分开列，反向边能定位 | M5 拆分和命名、M6 服务接口、M8 移除试验 |
+| [1442 · 离线 SDK](../../plans/1442-m5-aace-offline-frontend-sdk.md) · 草案 0/5 | 1438 校验、装配与重开 | `tests/aac-syntax/examples/m5-frontend-sdk.rs` 与专用模板。隔离开发目录，离线构建消费工程，真实解析、拒错和回退 | 方言包、独立宿主和两端重建 |
+| [1443 · 检查会话](../../plans/1443-m5-aace-check-session.md) · 草案 0/5 | 1431 工程检查与原始诊断行 | `aac/driver/check_session.at` 与 `editor_diagnostics.rs`。交错两份真实结果，核拒收、持有、释放与复用 | 1440 的后续服务化、AGE 与 LSP |
+| [1444 · 解析缓存](../../plans/1444-m5-aace-frontend-cache.md) · 草案 0/5 | 1437 恢复策略、1438 真实生成包、已有 Auto 身份及存储 | `aac/store/frontend_cache.at`、增量 `store.rs` 测试与专用示例。独立进程重开，换包错代拒绝且修复后真命中 | SDK、查询与目标切换 |
+
+**实施约束。** 以 `aace-dev@c0db8f28f` 为已审输入，显式从包含它的研发线起独立专树，记录实际提交与差额。继续用 1428 的 `profiles.locked.json` 对应 `auto-parser@8125b5c`。新候选与当前锁分开验证。1440、1441、1442、1444 分用不同示例，1443 只增补原有编辑诊断测试。保留 1430、1432 的语义实现、共享测试注册、语料清单和比较器。出现共同修改需求先明确单一负责人。每案独立验证和复审，逐案合回 `aace-dev`，后合入者按差额复跑。仅在 Spark 主检出维护计划与取号。
+
+<a id="join"></a>
+
+## 2. 后续取号条件与 M5 签收
+
+以下是后续工作范围，尚未取号。达到输入条件即可细化，避免提前绑定仍在变化的宿主接口。
+
+1. **服务拆分与命名。** 1441 交图后，从一个有实际调用的模块开始拆分，核 crate 命名、公开接口、构建与运行依赖和兼容迁移。逐个记录保留的 Rust 调用、责任方、替代条件和复建命令。以独立编译及真实调用证明无反向依赖。
+2. **宿主会话接入。** 1440、1443 合入后，先让同一普通工程在单次检查和持有会话下给出相同诊断、发布与清空结果。再接 1432 和 M4 的 AGE、组件与 LSP 实际输入，验证换代、拒绝、释放和保旧。把仍依赖 Rust 私有布局的接口、错误与资源约定交 M6。
+3. **生成器、插件和缓存。** 1442、1444 交付后，在独立 SDK 消费工程上验证同一包的更新、错目标拒用及离线回退。联合 [Parser-021](../../../../auto-parser/docs/plans/021-aace-frontend-integration-and-m4-m5-parity.md) 核版本清单、方言插件边界和外部重建。复用解析器仓已有的 `bootstrap/auto-parser-auto/direct_reader.at` 原型和 APG1 → APG2 插件实测，补与语言仓生成包、实际 Overlay 及 Rust 对照的联合差分。Parser-022 的手写前端退役仍归 M7。
+4. **跨端与验收。** 接 M4 实签版本，核提前开发各项与最终语义、宿主和生成包的差额。在 Spark 分开构建 ARM64 工具和 AMD64 候选，列明哪台机器运行工具、面向哪个目标以及实际装载点。M5-W 核 MSVC、DLL、插件、SDK 与缓存，M5-A 核无开发目录的离线消费、ELF、真实装载、缺库拒绝和回退。两份迁移结论与上述三项合并验收，保留 M6、M8 接力清单。

@@ -6,10 +6,10 @@
 
 ## M4 提前接入生成式 Auto 前端
 
-2026-12-21 · [M4 首批任务](v06-m4-delivery-roadmap.md)维护 Spark 实施顺序。[Design 78](../78-v06-aace-and-product-architecture.md#generated-frontend)定义共享层边界。`auto-lang/aace-dev` 消费 [AutoParser Phase 8](../../../../auto-parser/docs/design/roadmap.md#phase8) 的指定版本。
+2026-12-23 · [M4 实施与收尾](v06-m4-delivery-roadmap.md#closure)和 [M5 首批](v06-m5-delivery-roadmap.md#spark)维护 Spark 实施顺序。[Design 78](../78-v06-aace-and-product-architecture.md#generated-frontend)定义共享层边界。`auto-lang/aace-dev` 消费 [AutoParser Phase 8](../../../../auto-parser/docs/design/roadmap.md#phase8) 的指定版本。
 
 - **M4**　以真实模块接入 `semantic_tree.at`，保留手写对照。先证配置、结构和诊断，再核绑定、借用、Checked HIR 与真实调用。变更语法或生成器后重建相关预制输入。
-- **M5**　固定生成清单、版本、离线依赖、失效规则和动态插件边界。让 `auto-parser-auto` 开始直接读取语法源，保留 Rust 工具作独立对照，替代构建可重放后才退役旧表生成工具。
+- **M5**　固定生成清单、版本、离线依赖、失效规则和动态插件边界。复用 Parser-021 的 Auto 直读原型和 Rust 独立对照。[1439](../../reports/plan-1439.md) 已在 `aace-dev` 退役旧表生成工具，M5-W、M5-A 仍需独立复建。
 - **M6**　只有实际使用的 Rust 服务通过相应 ABI、错误与资源验证，才由 M7 迁入主体验证。解析与语义可以独立迭代。
 
 <a id="hosts"></a>
