@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1431
-status: executing
+status: reviewed
 feature_name: "M4 · 编辑器的错误恢复、原文诊断与版本隔离"
 author: [Codex]
 created_at: 2026-12-22
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-incremental-driver.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 3
+current_step: 5
 total_steps: 6
 ---
 
@@ -83,10 +83,10 @@ T-02 在 `ace-aac-frontend` 增加真实项目检查用例，T-03 在 `tests/inc
 
 - [x] T-01 · work · 冻结 LSP 两文件输入、版本序列及无平台依赖的坐标预期。V-01，AC-01。
 - [x] T-02 · work · 接 T-01，接真实项目检查、容错语法与严格检查，落地文件级诊断投影（确保多诊断保留主位置不因单条截断丢失格式串分隔符跨度）。V-01、V-02，AC-01。
-- [ ] T-02b · work · **修复 Phase（首批 1426 会话/增量身份生产接线与助手缺陷收口）**。接 T-02，逐项闭环：① 将 6 轴前端身份门禁真正接入 `crates/av/src/session.rs`（`restore`/`restore_with_codec` 与 `warmup` 一致性校验，消除仅靠测试私有函数 `admit_frontend_envelope` 与 `warmup` 冒充 `restore` 拒绝的缺口），修复信封解析忽略尾随字节、放行双空串 `"" == ""` 与换行注入；② 修复 `aac/store/store.at::overlay_order_digest`（L159-169）通过 `remove(0)` 破坏入参列表的副作用，使 `frontend_identity_key`/`bound_build_identity`/`frontend_fact_key` 对空串 fail-closed，移出生产 `store.at` 中的硬编码固件报告，并在真实查询/存储路径消费 `bound_build_identity` 等接口；③ 接通 `aac/syntax/syntax_incremental.at::incremental_lex_bound` 生产调用路径并补非空源码/token 身份匹配成功复用（`rc=1` 且 `toks_out` 非空）与失配/取消拒绝正反例。V-02、V-03，AC-01、AC-02。
+- [x] T-02b · work · **修复 Phase（首批 1426 会话/增量身份生产接线与助手缺陷收口）**。接 T-02，逐项闭环：① 将 6 轴前端身份门禁真正接入 `crates/av/src/session.rs`（`restore`/`restore_with_codec` 与 `warmup` 一致性校验，消除仅靠测试私有函数 `admit_frontend_envelope` 与 `warmup` 冒充 `restore` 拒绝的缺口），修复信封解析忽略尾随字节、放行双空串 `"" == ""` 与换行注入；② 修复 `aac/store/store.at::overlay_order_digest`（L159-169）通过 `remove(0)` 破坏入参列表的副作用，使 `frontend_identity_key`/`bound_build_identity`/`frontend_fact_key` 对空串 fail-closed，移出生产 `store.at` 中的硬编码固件报告，并在真实查询/存储路径消费 `bound_build_identity` 等接口；③ 接通 `aac/syntax/syntax_incremental.at::incremental_lex_bound` 生产调用路径并补非空源码/token 身份匹配成功复用（`rc=1` 且 `toks_out` 非空）与失配/取消拒绝正反例。V-02、V-03，AC-01、AC-02。
 - [x] T-03 · work · 接 T-02b，在实际接收端验证乱序、重开、依赖修改及诊断清除，补格式与事件来源。V-02、V-03，AC-02。
-- [ ] T-04 · work · 接 T-03，运行 §6 的 Spark 组，给 1432 和 M4-W 交原文、版本与预期，列明未验宿主路径。V-01～03，AC-01、AC-02。
-- [ ] T-05 · review · 接 T-04，独立在同树复核 §6 的真实路径与失败出口，记录结论。AC-03。
+- [x] T-04 · work · 接 T-03，运行 §6 的 Spark 组，给 1432 和 M4-W 交原文、版本与预期，列明未验宿主路径。V-01～03，AC-01、AC-02。
+- [x] T-05 · review · 接 T-04，独立在同树复核 §6 的真实路径与失败出口，记录结论。AC-03。
 - [ ] T-06 · merge · 接 T-05 通过，复验并合回 `aace-dev`，沉淀 SD-01、报告、路线和归档，核清理结果。AC-04。
 
 ## 9. 复审记录
@@ -109,6 +109,13 @@ T-02 在 `ace-aac-frontend` 增加真实项目检查用例，T-03 在 `tests/inc
 - 须修：**F-01** `frontend_fact_key` 只对 frontend 轴 fail-closed（其余五轴空串仍得非空键）；**F-02** SD-01 把仅被分类码调用的 `restore_bound_admit`/`frontend_reuse_bound` 称作“真实消费入口”；**F-03** 4 条新增 dead_code 告警；**F-04** `PUBLISH <hir bytes>` 注释失实（实为源码字节数，不发布产物）。
 - 非阻塞：F-05 `receive_publication` 码 7 无测试触达；F-06 手写栈原生核查出自未提交变体、冻结 HEAD 不可复现；F-07 用例名对 mismatch 样例承诺过度；F-08 无记录旧 store 的单元键不含语法/前端轴（828 T-07 既有残余）。
 - 裁定：1424 分隔符样例在生成式前端只产 EOF 记录属 1428 既有生产者局限，非本案缺口，不需升级验收。重开 T-02b（F-01）与 T-04（F-03/F-04 及复验）。
+
+2026-12-23 · stage: work · PLAN-1431 r2（复审修复）· outcome: work tasks re-evidenced on `3a05246fa`（修复 F-01..F-07：`frontend_fact_key` 六轴 fail-closed、绑定报告 14 个 fail-closed 标志、SD-01 表述与旧 store 残余、4 处死代码、`PUBLISH` 注释、`receive_codes()` 触达码 7、忽略态原生核查用例 `v03_handwritten_delimiter_records_native`、用例更名 `v03_delimiter_mismatch_lists_every_raw_record`）· 冻结并集 `1431-r43-union`：`ace-aac 28`、`ace-aac-frontend 87`（3 例排除列名：2 例既有忽略 + 原生核查）、`ace-aac-incremental 26`、`ace-semantics 307`、`ace-spark-av 4` 全 PASS，`gate_passed=true`、`source_state == prepared_source_state == f9ac6dd5…`，最慢新用例 `v02_lex_bound` 9.85 s。
+
+2026-12-23 · stage: review · PLAN-1431 r2 (Round 2/3) · outcome: Round 2 `needs_fix`（仅 N-01：原生核查命令写作 `--run-ignored ignored`，应为 `only`）→ Round 3 **`pass`** · reviewed_commit: `ed62fb601c2d07d89f9c8b3d0c12f6f2b6777108`（`7467179c7` → `1479575fd` 文档 → `3a05246fa` → `ed62fb601`）· independent read-only final reviewer (separate context) · next: merge（T-06）· 正式复审：[plan-1431](../reviews/plan-1431.md)。
+- F-01..F-08 全部关闭。复审自测：R2 定向 17/17 PASS（最慢 9.862 s）、`session_restore` 6/6 PASS、原生核查亲自重跑 48.116 s；R3 N-01 关闭，注释命令逐字执行 PASS 48.214 s。
+- **外载记录**：R3 定向组 17/17 PASS 但 6 例 10.134–15.601 s——同时有他人 parser-021 `cargo test --workspace -j 4`（35 个 cargo/rustc 进程、load 9.36）；改动仅注释一词，同代码低外载最慢 9.862 s。判为外载噪声。merge 须在低外载窗口于最终提交复验冻结并集。
+- **随合并带出的残余**：F-08 无 `frontend-identity.env` 的旧 store 单元键不含语法/前端轴（PLAN-828 T-07 既有契约），交后续 store 演进计划（1426/1432 线）。
 
 ## 10. 待澄清事项
 
