@@ -15,7 +15,7 @@ use std::process;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const HEADER_LINE_1: &str =
-    "// AAC canonical grammar data. Regenerate with the aac-syntax generate-grammar binary.";
+    "// AAC canonical grammar data. Regenerate with the ace-syntax-grammar aac-grammar-table example.";
 const HEADER_LINE_2: &str =
     "// Each 128-character chunk stays within a bounded text-access window on AV.";
 const HEADER_LINE_3: &str =
