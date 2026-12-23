@@ -146,8 +146,10 @@ Windows 主检出负责计划和规定的批量窗口。拟用 `D:/autostack/.wt
   - 独立复审子代理 `plan-1419-reviewer`（新上下文，未参与实现/报告）在冻结 `reviewed_commit = 95819227b73e1eaaede955b8c95283250ba358ba` 完成 `/auto-plan:review`（`review_scope: final`）：正式复审 [plan-1419.md](../../reviews/plan-1419.md)（SHA-256 `7f2fc16c043163b85810713cdb7265e1451bcb5ae00922f4ec1bd5937ad82677`），文档提交 `review_record_commit = f6b7b158521739a26116413ea8f11eea1a86b0ab`（零代码改动）。
   - Approved semantic baseline（§§0～8，纯 LF，9,077 B UTF-8）SHA-256：`6c983a2148a23d09f149f3f6432d2860e6d8780d19ce3f250eb240fe6ffa89d7`。三项规范字段均 `[]`（SD: none）。
   - 非阻断注记 F-01：`plan-109/auto-os-distro/{iso/936e5b7b…, r05}` 实际盘上体积为 **`5,105,283,195 B`（`4.755 GiB`）** 而非报告估计的 `~4.3 GiB`；F-02：`audit_t05_v05_controls.py` `replace_digest_auto_os_distro` 错误文本打印 commit 而非 digest（rc=1 与传播范围均正确）。
-- **T-07 · stage: merge / archived（2026-12-23）**：
-  - `master` 已 FF 合入 `plan-1419-dev`（`73cafd8f87..f6b7b15852`：`docs/reports/plan-1419.md` + `docs/reviews/plan-1419.md`）。三项规范字段 `[]`（SD 为空）。已更新 `v06-m3-delivery-roadmap.md`、`roadmap-v0.6.md`、`v06-m3-m35-execution.md`、`KNOWN-DEBT-AND-RISKS.md`（新增 `D-BATCH-1419-AAC-ROADMAP-PIN`）、`.last-batch-regression.json`（34/35）。未创建任何 `v0.6-M3*` 阶段标签、未发正式 `v0.6`、未 push。守卫清理与 `plan-109` 部分释放收据见下条。
+- **T-07 · stage: merge / archived / cleaned（2026-12-23）**：
+  - `master` 已 FF 合入 `plan-1419-dev`（`73cafd8f87..f6b7b15852`：`docs/reports/plan-1419.md` + `docs/reviews/plan-1419.md`），归档提交 `148bdb1c27`。三项规范字段 `[]`（SD 为空）。已更新 `v06-m3-delivery-roadmap.md`、`roadmap-v0.6.md`、`v06-m3-m35-execution.md`、`KNOWN-DEBT-AND-RISKS.md`（新增 `D-BATCH-1419-AAC-ROADMAP-PIN`）、`.last-batch-regression.json`（34/35）。未创建任何 `v0.6-M3*` 阶段标签、未发正式 `v0.6`、未 push。
+  - **守卫清理（6 个目标 `wt-guard.ps1` 全 `clean` / `rc=0`）**：已移除 `D:/autostack/.wt/lang-1419/{auto-lang,auto-down}`、空组目录 `lang-1419` 及分支 `plan-1419-dev`（`f6b7b15852`）；已全删 `D:/autostack/plan-artifacts/plan-1419/`（**475 文件 / 213,202,819 B**）。
+  - **裁定 #4 `plan-109` 部分释放**：已删 `auto-os`（112 文件 / 878,893 B）、`tools`（56 文件 / 86,913 B）、`vm/shots`（345 文件 / 229,280,279 B）及空 `vm/`，共释放 **513 文件 / 230,246,085 B**；仅保留 `d06-r05` 发行制品 `iso/936e5b7b…`（3 文件 / 4,426,298,294 B）与 `r05`（43 文件 / 678,984,901 B），合计 **46 文件 / 5,105,283,195 B（4.755 GiB）**。清理后复跑 `check_d06_candidate.py` → **`rc=0`**（`22 D04 inputs match SHA256SUMS`）。`.retention/policy.json` 已刷新。
 
 ## 10. 待澄清事项
 
