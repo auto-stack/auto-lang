@@ -6,7 +6,7 @@
 
 **2026-12-21 · M4 提前开展**　[Design 78 的独立研发线](78-v06-aace-and-product-architecture.md#aace-dev)与[生成式前端](78-v06-aace-and-product-architecture.md#generated-frontend)规定 AutoParser、AACE 和领域实现的职责。[首批基础](strategy/v06-m4-delivery-roadmap.md#spark-first)之后，[第二批工程与事件验证](strategy/v06-m4-delivery-roadmap.md#spark-second)按[生成模块的消费边界](78-v06-aace-and-product-architecture.md#m4-generated-consumers)在 Spark 独立开展。
 
-**2026-12-24 · M4 执行进度**　1432、1447、1448 已归档。1449 正在按 [Design 78 §2.2](78-v06-aace-and-product-architecture.md#m4-gen1)实施 Gen1 的 `debug` 和 `release` 模式。[M4 收尾建议](strategy/v06-m4-delivery-roadmap.md#remaining)列出事件导出、生成器同版重建、七类回放、增量恢复和联合签收的分工。
+**2026-12-24 · M4 执行进度**　[Design 78 §2.3](78-v06-aace-and-product-architecture.md#m4-integration) 与 [M4 第六批](strategy/v06-m4-delivery-roadmap.md#remaining) 已纳入 1450～1454。1449 在办，1450、1451 可按[三案分工](strategy/v06-m4-delivery-roadmap.md#parallel)并行开工。1450 交 UI-290、291，1451 交 1452、1453，最后由 1454 联合签收。
 
 **M4 收尾与 M5 首批**　[Design 78](78-v06-aace-and-product-architecture.md#m4-exit-m5-start)说明宿主接入条件与四个可先验证的工程问题。[M4 收尾顺序](strategy/v06-m4-delivery-roadmap.md#closure)与 [M5 首批排期](strategy/v06-m5-delivery-roadmap.md#spark)分别维护依赖和验收。
 

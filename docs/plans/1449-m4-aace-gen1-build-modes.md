@@ -42,6 +42,8 @@ Spark Linux ARM64，既有 Gen0、Auto 语义模块、A2R、rustc LLVM、直接 
 - `tests/aac-gen1/src/lib.rs` 的 `prepared_compile`、`admit_compile_from`、`prepared_worker`、`prepared_bridge` 和 `src/bin/gen1-worker.rs` 都有身份读取，部分读取按进程缓存。`gen-next.rs`、`aac-cert.rs` 也消费制备清单。1430 的 `tests/aac-syntax/src/m4_checked_events.rs` 读取摘要，按实际合入版本核对。不能只在制备器做模式校验。
 - 本案独占统一参数、两案实现的组合、清单版本、Worker 消费和跨模式测试。1446 已归档至 `aace-dev@c25b9f451`。[1430](../reports/plan-1430.md) 已合入 `aace-dev@5747df5bf` 并验证 1446 形参。V-05 的事件输入已就绪，开工后与 1406 标量闭环一并验证。1432 已完成同版重放与宿主参考对照。
 
+**并行交接（2026-12-24）。** [三案边界](../design/strategy/v06-m4-delivery-roadmap.md#parallel)沿用本案的制备、模式清单、消费准入及 V-05 责任。1450 负责外部事件投影与调用，1451 负责生成包锁和独立角色样本。本案不等待两者。本案若后合入，按实际源码差额重建 Gen1 并重放受影响的事件、形参与拒绝用例；若先合入，向后续计划交付模式入口和身份。1454 统一复验。
+
 ## 5. 详细设计
 
 1. 拟交 `prepare-gen1 [--mode debug|release] [--cache-dir <绝对目录>] [--cold] <新绝对目录>`。Spark 保持 `ACE_PREPARE_GEN1_COMPILE_ONLY=1`。省略模式与显式 `debug` 走同一入口，复用 1448 的直接 AC → Cranelift，不调用 rustc 生成 Gen1。`release` 暂用 A2R → rustc/LLVM，固定实测优化级并保留溢出、断言、ABI、资源与陷阱约束。未来直接 AC → LLVM 可在同一模式下替换后端，另行验证，本案不实现。未知模式、冲突或工具缺失直接报错。

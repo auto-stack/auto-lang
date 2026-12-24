@@ -156,7 +156,7 @@ M3.5 的 S 25、X 5、D 8、W 5、L 2 共 **45 个交付单元**（**45/45 已�
 
 ### M4～M13 · v0.6 后续交付
 
-**2026-12-24 · [M4 实施顺序](design/strategy/v06-m4-delivery-roadmap.md#entry)**　语言仓已归档 **17/18**。1432 已交七类回放与宿主对照，1447、1448 已交付，[1449](plans/1449-m4-aace-gen1-build-modes.md) 正在实施两种 Gen1 模式。建议先补[受检事件导出和生成器同版重建](design/strategy/v06-m4-delivery-roadmap.md#remaining)，再验证生成前端的同源结果和增量恢复。[UI-289](../../auto-ui/docs/reports/plan-289.md) 已接 LSP，仍须补验事件诊断。[UI-290、291](design/strategy/v06-m4-delivery-roadmap.md#closure) 待测试工程外的受检结果可用后并行。Parser-021、027 已归档，027 尚未替换 1428 原锁。[M5 首批](design/strategy/v06-m5-delivery-roadmap.md#spark) 1441～1444 已归档 4/4。M4、M5 均未签收。
+**2026-12-24 · [M4 实施顺序](design/strategy/v06-m4-delivery-roadmap.md#entry)**　语言仓 **17/23 已归档**。1432、1447、1448 已交付。[1449](plans/1449-m4-aace-gen1-build-modes.md) 正在实施两种 Gen1 模式，[1450 受检事件导出](plans/1450-m4-aace-checked-event-export.md) 和 [1451 生成器同版重建](plans/1451-m4-aace-generator-relock.md) 可按[并行分工](design/strategy/v06-m4-delivery-roadmap.md#parallel)立即开工。1450 交付后 [UI-290、291](design/strategy/v06-m4-delivery-roadmap.md#closure) 分别核入口并行，1451 交付后 [1452、1453](design/strategy/v06-m4-delivery-roadmap.md#remaining) 并行验同源结果和增量恢复。[1454](plans/1454-m4-aace-joint-signoff.md) 汇合各线、补验 UI-289 事件诊断并负责 Spark 签收。Parser-021、027 已归档，027 候选由 1451 核采用条件。[M5 首批](design/strategy/v06-m5-delivery-roadmap.md#spark) 已归档 4/4。M4、M5 均未签收。
 
 独立工作按依赖启动，里程碑编号表示交付顺序。下表是联合里程碑目标。原草案 M4、M5 保号，新增 M6、M7、M8，原 M6～M10 顺延为 M9～M13。局部计划中的 M、W、R、Phase 和既有标签不随之改号。条目不自动分配计划号或改变执行状态。
 
