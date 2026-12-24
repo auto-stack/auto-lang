@@ -2380,6 +2380,34 @@ impl WebEmitter {
     }
 
     fn emit_call(&mut self, name: &str, args: &[Arg], ctx: &mut FnCtx) -> Result<String, String> {
+        // PLAN-006/auto-pacs: AutoEdit's checked backend forwards these four
+        // code-editor native intrinsics through bare names in `back/fsys.at`.
+        // The VM invested these names in codegen; A2R's Web/Rust emitter must
+        // project them to the host runtime's checked Rust wrappers as well.
+        // Keep the bridge split-side-safe: the host runtime lives in auto-lang.
+        let native_arity = match name {
+            "diff_files" => Some(3usize),
+            "diff_files_window" => Some(5usize),
+            "diff_dirs" | "diff_snapshots" => Some(2usize),
+            _ => None,
+        };
+        if let Some(arity) = native_arity {
+            if args.len() != arity {
+                return Err(format!(
+                    "{}.at: {name} requires {arity} arguments (got {})",
+                    self.module_name,
+                    args.len()
+                ));
+            }
+            let mut values = Vec::with_capacity(args.len());
+            for arg in args {
+                values.push(self.emit_expr(arg_expr(arg), ctx, None)?);
+            }
+            return Ok(format!(
+                "auto_lang::a2r_std::diff::{name}({})",
+                values.join(", ")
+            ));
+        }
         if name == "assert_eq"
             && !self.fn_sigs.contains_key(name)
             && !self.imported_items.contains(name)
