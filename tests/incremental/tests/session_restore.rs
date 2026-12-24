@@ -1016,12 +1016,20 @@ fn v04_new_process_refuses_bad_identity_records_then_heals() {
         fs::remove_file(store.join(FRONTEND_IDENTITY_RECORD)).unwrap();
     }
     fn foreign_record(store: &Path, _record: &[u8]) {
-        fs::write(store.join(FRONTEND_IDENTITY_RECORD), record_of("plan1453-other-frontend")).unwrap();
+        fs::write(
+            store.join(FRONTEND_IDENTITY_RECORD),
+            record_of("plan1453-other-frontend"),
+        )
+        .unwrap();
     }
     fn corrupt_record(store: &Path, record: &[u8]) {
         let mut bytes = record.to_vec();
         let checksum_line = bytes.len() - 65;
-        bytes[checksum_line] = if bytes[checksum_line] == b'0' { b'1' } else { b'0' };
+        bytes[checksum_line] = if bytes[checksum_line] == b'0' {
+            b'1'
+        } else {
+            b'0'
+        };
         fs::write(store.join(FRONTEND_IDENTITY_RECORD), bytes).unwrap();
     }
     fn trailing_record(store: &Path, record: &[u8]) {
@@ -1046,15 +1054,35 @@ fn v04_new_process_refuses_bad_identity_records_then_heals() {
             1,
             "{name}: {refused:?}"
         );
-        assert_eq!(probe_count(&refused, "restore_frontend_admitted"), 0, "{name}");
+        assert_eq!(
+            probe_count(&refused, "restore_frontend_admitted"),
+            0,
+            "{name}"
+        );
         assert_eq!(probe_count(&refused, "restore_units_admitted"), 0, "{name}");
-        assert_eq!(refused.get("value").map(String::as_str), Some("3"), "{name}: cold result");
+        assert_eq!(
+            refused.get("value").map(String::as_str),
+            Some("3"),
+            "{name}: cold result"
+        );
         // The refused process rebinds the store to the current frontend and
         // persists its cold rebuild; the next process warms.
         let healed = child_probe(&format!("restore\t{}\t3\t3", store.display()));
-        assert_eq!(probe_count(&healed, "restore_frontend_admitted"), 1, "{name}: {healed:?}");
-        assert_eq!(probe_count(&healed, "restore_manifest_matched"), 1, "{name}");
-        assert_eq!(probe_count(&healed, "restore_units_admitted"), 3, "{name}: {healed:?}");
+        assert_eq!(
+            probe_count(&healed, "restore_frontend_admitted"),
+            1,
+            "{name}: {healed:?}"
+        );
+        assert_eq!(
+            probe_count(&healed, "restore_manifest_matched"),
+            1,
+            "{name}"
+        );
+        assert_eq!(
+            probe_count(&healed, "restore_units_admitted"),
+            3,
+            "{name}: {healed:?}"
+        );
         assert_eq!(healed.get("value").map(String::as_str), Some("3"));
     }
     let untouched = child_probe(&format!("restore\t{}\t3\t3", original.display()));
@@ -1106,12 +1134,20 @@ fn v05_new_process_observes_latest_good_and_restored_edit_matches_rebuild() {
     assert_eq!(observed.get("value").map(String::as_str), Some("6"));
     assert_eq!(probe_count(&observed, "restore_frontend_admitted"), 1);
     assert_eq!(probe_count(&observed, "restore_manifest_matched"), 1);
-    assert_eq!(probe_count(&observed, "restore_units_admitted"), 3, "{observed:?}");
+    assert_eq!(
+        probe_count(&observed, "restore_units_admitted"),
+        3,
+        "{observed:?}"
+    );
 
     // A session restored in another process edits again; the result equals
     // an independent cold rebuild and the edit is persisted for the next one.
     let edited = child_probe(&format!("restore_edit\t{}\t6\t9", store.display()));
-    assert_eq!(edited.get("edit").map(String::as_str), Some("true:d_b"), "{edited:?}");
+    assert_eq!(
+        edited.get("edit").map(String::as_str),
+        Some("true:d_b"),
+        "{edited:?}"
+    );
     assert_eq!(edited.get("value").map(String::as_str), Some("9"));
     let rebuilt = warmup(&probe_source("9"), "d_main", &[]).unwrap();
     assert_eq!(value(&rebuilt), 9);

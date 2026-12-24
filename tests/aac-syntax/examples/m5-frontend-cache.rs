@@ -326,7 +326,10 @@ fn closure_sources_with(
     config: &str,
     assembled_dir: &Path,
     policy: &str,
-) -> (ace_aac_syntax_conformance::m4_profiles::ValidatedBundle, Vec<(String, String)>) {
+) -> (
+    ace_aac_syntax_conformance::m4_profiles::ValidatedBundle,
+    Vec<(String, String)>,
+) {
     let (bundle, mut mods) = reopen_assembled_profile(config, assembled_dir)
         .unwrap_or_else(|e| panic!("reopen assembled {config} failed: {e}"));
     mods.push(("store.at".to_string(), STORE_SOURCE.to_string()));
@@ -367,6 +370,7 @@ fn is_hex64(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+#[cfg(test)]
 fn sources_identity_for(config: &str, assembled_dir: &Path) -> String {
     sources_identity_for_policy(config, assembled_dir, "")
 }
@@ -389,15 +393,22 @@ fn prepared_dir_for_policy(config: &str, assembled_dir: &Path, policy: &str) -> 
     (dir, sid)
 }
 
-fn closure_sources(config: &str, assembled_dir: &Path) -> (ace_aac_syntax_conformance::m4_profiles::ValidatedBundle, Vec<(String, String)>) {
-    closure_sources_with(config, assembled_dir, "")
-}
-
-fn compile_prepared(config: &str, assembled_dir: &Path, out: &Path, sid: &str) -> Result<String, String> {
+fn compile_prepared(
+    config: &str,
+    assembled_dir: &Path,
+    out: &Path,
+    sid: &str,
+) -> Result<String, String> {
     compile_prepared_with(config, assembled_dir, out, sid, "")
 }
 
-fn compile_prepared_with(config: &str, assembled_dir: &Path, out: &Path, sid: &str, policy: &str) -> Result<String, String> {
+fn compile_prepared_with(
+    config: &str,
+    assembled_dir: &Path,
+    out: &Path,
+    sid: &str,
+    policy: &str,
+) -> Result<String, String> {
     let (_bundle, mods) = closure_sources_with(config, assembled_dir, policy);
     let (raw_std, needs_in) =
         ace_source_query::modules::packages::assemble_auto_package_stdlib_inputs(&mods);
@@ -1072,10 +1083,8 @@ fn worker_cold(
                 // write. The record is in the store but neither the current
                 // root nor the visibility pointer has been switched.
                 if job(jmap, "interrupt") == "1" {
-                    let _ = std::fs::write(
-                        report_out.with_extension("interrupted"),
-                        format!("{id}\n"),
-                    );
+                    let _ =
+                        std::fs::write(report_out.with_extension("interrupted"), format!("{id}\n"));
                     std::process::exit(70);
                 }
                 if roots_before.len() > 1 {
@@ -2582,7 +2591,11 @@ mod tests {
     }
 
     /// Spawn one worker process without asserting its exit status.
-    fn spawn_worker_raw(jobmap: &BTreeMap<String, String>, case: &Path, tag: &str) -> std::process::Output {
+    fn spawn_worker_raw(
+        jobmap: &BTreeMap<String, String>,
+        case: &Path,
+        tag: &str,
+    ) -> std::process::Output {
         let job_path = case.join(format!("job-{tag}.txt"));
         write_map_file(&job_path, jobmap);
         Command::new(tool_binary())
@@ -2631,7 +2644,17 @@ mod tests {
             let mutated = mutate_field(&record, field, newv);
             let rec = case.join(format!("axis-{field}.txt"));
             std::fs::write(&rec, &mutated).unwrap();
-            let job = restore_job("auto", &info, &case, field, &src_path, &tpl.store, None, false, Some(&rec));
+            let job = restore_job(
+                "auto",
+                &info,
+                &case,
+                field,
+                &src_path,
+                &tpl.store,
+                None,
+                false,
+                Some(&rec),
+            );
             let report = report_of(&job, &spawn_worker_raw(&job, &case, field));
             assert_report_eq(&report, "worker_status", "refused");
             assert_refused_in_process(&report, code, axis);
@@ -2667,14 +2690,34 @@ mod tests {
         let no_identity = mutate_field(&record, "schema", "");
         let rec = case.join("no-identity.txt");
         std::fs::write(&rec, &no_identity).unwrap();
-        let job = restore_job("auto", &info, &case, "no-identity", &src_path, &tpl.store, None, false, Some(&rec));
+        let job = restore_job(
+            "auto",
+            &info,
+            &case,
+            "no-identity",
+            &src_path,
+            &tpl.store,
+            None,
+            false,
+            Some(&rec),
+        );
         let report = report_of(&job, &spawn_worker_raw(&job, &case, "no-identity"));
         assert_report_eq(&report, "worker_status", "refused");
         assert_refused_in_process(&report, "11", "17");
         let other = template_files("auto-plain");
         let rec = case.join("swapped-package.txt");
         std::fs::write(&rec, &other.record).unwrap();
-        let job = restore_job("auto", &info, &case, "swapped", &src_path, &tpl.store, None, false, Some(&rec));
+        let job = restore_job(
+            "auto",
+            &info,
+            &case,
+            "swapped",
+            &src_path,
+            &tpl.store,
+            None,
+            false,
+            Some(&rec),
+        );
         let report = report_of(&job, &spawn_worker_raw(&job, &case, "swapped"));
         assert_report_eq(&report, "worker_status", "refused");
         // `auto` and `auto-plain` share the profile name; the overlay order is
@@ -2682,13 +2725,26 @@ mod tests {
         assert_refused_in_process(&report, "8", "3");
         let rec = case.join("control.txt");
         std::fs::write(&rec, &tpl.record).unwrap();
-        let job = restore_job("auto", &info, &case, "control", &src_path, &tpl.store, None, false, Some(&rec));
+        let job = restore_job(
+            "auto",
+            &info,
+            &case,
+            "control",
+            &src_path,
+            &tpl.store,
+            None,
+            false,
+            Some(&rec),
+        );
         let hit = report_of(&job, &spawn_worker_raw(&job, &case, "control"));
         assert_report_eq(&hit, "worker_status", "admitted");
         assert_report_eq(&hit, "admit_code", "0");
         assert_report_eq(&hit, "producer_calls", "0");
         assert_eq!(hit.get("record_sha"), Some(tpl.record_sha.as_str()));
-        timing!("TIMING v04_new_process_missing_identity_and_swapped_package_refuse: {:?}", started.elapsed());
+        timing!(
+            "TIMING v04_new_process_missing_identity_and_swapped_package_refuse: {:?}",
+            started.elapsed()
+        );
         case_cleanup(&case);
     }
 
@@ -2710,7 +2766,17 @@ mod tests {
         tamper_store_blob(&gen0, &project);
         let visible = case.join("visible");
         write_visible_pointer(&visible, &gen0);
-        let job = restore_job("auto", &info, &case, "corrupt", &src_path, &gen0, Some(&visible), true, None);
+        let job = restore_job(
+            "auto",
+            &info,
+            &case,
+            "corrupt",
+            &src_path,
+            &gen0,
+            Some(&visible),
+            true,
+            None,
+        );
         let report = report_of(&job, &spawn_worker_raw(&job, &case, "corrupt"));
         assert_report_eq(&report, "worker_status", "store_corrupt");
         assert_report_eq(&report, "admit_code", "2");
@@ -2719,16 +2785,38 @@ mod tests {
         // Repair by cold build into an isolated generation; the pointer moves
         // only after that publish commits, and the next process hits it.
         let gen1 = case.join("gen1");
-        let job = cold_job("auto", &info, &case, "repair", &src_path, &gen1, &case.join("record-repair.txt"), Some(&visible));
+        let job = cold_job(
+            "auto",
+            &info,
+            &case,
+            "repair",
+            &src_path,
+            &gen1,
+            &case.join("record-repair.txt"),
+            Some(&visible),
+        );
         let repaired = report_of(&job, &spawn_worker_raw(&job, &case, "repair"));
         assert_report_eq(&repaired, "worker_status", "published");
         assert_report_eq(&repaired, "publish_code", "0");
         assert_report_eq(&repaired, "producer_calls", "1");
-        assert_eq!(std::fs::read_to_string(&visible).unwrap().trim(), gen1.display().to_string());
+        assert_eq!(
+            std::fs::read_to_string(&visible).unwrap().trim(),
+            gen1.display().to_string()
+        );
         // The repaired generation is the same content-addressed record in an
         // isolated store directory.
         assert_eq!(visible_snapshot(&gen1, &project), good);
-        let job = restore_job("auto", &info, &case, "reopen", &src_path, &gen1, Some(&visible), true, None);
+        let job = restore_job(
+            "auto",
+            &info,
+            &case,
+            "reopen",
+            &src_path,
+            &gen1,
+            Some(&visible),
+            true,
+            None,
+        );
         let hit = report_of(&job, &spawn_worker_raw(&job, &case, "reopen"));
         assert_report_eq(&hit, "worker_status", "admitted");
         assert_report_eq(&hit, "admit_code", "0");
@@ -2736,7 +2824,10 @@ mod tests {
         assert_report_eq(&hit, "store_used", &gen1.display().to_string());
         assert_eq!(hit.get("record_sha"), Some(tpl.record_sha.as_str()));
         assert_nodes_match_reference(&hit, "auto", SAMPLE_A);
-        timing!("TIMING v04_new_process_corrupt_record_then_repair_and_reopen_hits: {:?}", started.elapsed());
+        timing!(
+            "TIMING v04_new_process_corrupt_record_then_repair_and_reopen_hits: {:?}",
+            started.elapsed()
+        );
         case_cleanup(&case);
     }
 
@@ -2758,16 +2849,33 @@ mod tests {
         let run = |fe: &PreparedFrontend, tag: &str, bytes: &[u8]| {
             let rec = case.join(format!("{tag}.txt"));
             std::fs::write(&rec, bytes).unwrap();
-            run_restore_inprocess(fe, &info.identity, &src_path, &rec, &case.join(format!("out-{tag}.txt")), 100, 0, None)
+            run_restore_inprocess(
+                fe,
+                &info.identity,
+                &src_path,
+                &rec,
+                &case.join(format!("out-{tag}.txt")),
+                100,
+                0,
+                None,
+            )
         };
         for (field, newv, code, axis) in SIX_AXES {
             let mutated = mutate_field(&record, field, newv);
-            assert_refused_in_process(&run(&real, &format!("real-{field}"), mutated.as_bytes()), code, axis);
+            assert_refused_in_process(
+                &run(&real, &format!("real-{field}"), mutated.as_bytes()),
+                code,
+                axis,
+            );
             let admitted = run(&mutant, &format!("mutant-{field}"), mutated.as_bytes());
             assert_report_eq(&admitted, "admit_code", "0");
             assert_report_eq(&admitted, "producer_calls", "0");
             assert!(
-                admitted.get("node_count").and_then(|n| n.parse::<usize>().ok()).unwrap_or(0) > 0,
+                admitted
+                    .get("node_count")
+                    .and_then(|n| n.parse::<usize>().ok())
+                    .unwrap_or(0)
+                    > 0,
                 "the mutant warms the changed frontend: {:?}",
                 admitted.fields
             );
@@ -2777,7 +2885,10 @@ mod tests {
             assert_report_eq(&report, "admit_code", "0");
             assert_report_eq(&report, "producer_calls", "0");
         }
-        timing!("TIMING v04_identity_comparison_mutation_is_caught: {:?}", started.elapsed());
+        timing!(
+            "TIMING v04_identity_comparison_mutation_is_caught: {:?}",
+            started.elapsed()
+        );
         case_cleanup(&case);
     }
 
@@ -2798,22 +2909,46 @@ mod tests {
         let project = cache_project("auto", &input_digest(SAMPLE_A));
         let good = visible_snapshot(&gen0, &project);
         let gen1 = case.join("gen1");
-        let mut job = cold_job("auto", &info, &case, "interrupted", &src_path, &gen1, &case.join("record-int.txt"), Some(&visible));
+        let mut job = cold_job(
+            "auto",
+            &info,
+            &case,
+            "interrupted",
+            &src_path,
+            &gen1,
+            &case.join("record-int.txt"),
+            Some(&visible),
+        );
         job.insert("interrupt".into(), "1".into());
         job.insert("nodes".into(), "0".into());
         let output = spawn_worker_raw(&job, &case, "interrupted");
         assert_eq!(output.status.code(), Some(70), "interrupted worker exit");
         assert!(
-            case.join("report-interrupted.txt").with_extension("interrupted").is_file(),
+            case.join("report-interrupted.txt")
+                .with_extension("interrupted")
+                .is_file(),
             "interruption marker"
         );
         // Neither the pointer nor the old generation moved; the new store has
         // no current root.
-        assert_eq!(std::fs::read_to_string(&visible).unwrap().trim(), gen0.display().to_string());
+        assert_eq!(
+            std::fs::read_to_string(&visible).unwrap().trim(),
+            gen0.display().to_string()
+        );
         assert_eq!(visible_snapshot(&gen0, &project), good);
         assert_eq!(visible_snapshot(&gen1, &project), "empty");
         // A new process still observes the last good generation.
-        let job = restore_job("auto", &info, &case, "after-interrupt", &src_path, &gen1, Some(&visible), true, None);
+        let job = restore_job(
+            "auto",
+            &info,
+            &case,
+            "after-interrupt",
+            &src_path,
+            &gen1,
+            Some(&visible),
+            true,
+            None,
+        );
         let hit = report_of(&job, &spawn_worker_raw(&job, &case, "after-interrupt"));
         assert_report_eq(&hit, "worker_status", "admitted");
         assert_report_eq(&hit, "producer_calls", "0");
@@ -2822,7 +2957,10 @@ mod tests {
         // The resumed repair into this generation and the hit of the next
         // process are covered by
         // `v04_new_process_corrupt_record_then_repair_and_reopen_hits`.
-        timing!("TIMING v05_interrupted_generation_write_keeps_last_good_visible: {:?}", started.elapsed());
+        timing!(
+            "TIMING v05_interrupted_generation_write_keeps_last_good_visible: {:?}",
+            started.elapsed()
+        );
         case_cleanup(&case);
     }
 
@@ -2841,20 +2979,45 @@ mod tests {
         copy_dir(&tpl.store, &gen1);
         let visible = case.join("visible");
         write_visible_pointer(&visible, &gen1);
-        let mut late = cold_job("auto", &info, &case, "late-old", &src_path, &gen0, &case.join("record-late.txt"), Some(&visible));
+        let mut late = cold_job(
+            "auto",
+            &info,
+            &case,
+            "late-old",
+            &src_path,
+            &gen0,
+            &case.join("record-late.txt"),
+            Some(&visible),
+        );
         late.insert("switch_visible".into(), "0".into());
         let late = report_of(&late, &spawn_worker_raw(&late, &case, "late-old"));
         assert_report_eq(&late, "worker_status", "published_unswitched");
         assert_report_eq(&late, "publish_code", "0");
         assert_report_eq(&late, "visible_before", &gen1.display().to_string());
         assert_report_eq(&late, "visible_after", &gen1.display().to_string());
-        assert_eq!(std::fs::read_to_string(&visible).unwrap().trim(), gen1.display().to_string());
-        let hit_job = restore_job("auto", &info, &case, "next", &src_path, &gen0, Some(&visible), true, None);
+        assert_eq!(
+            std::fs::read_to_string(&visible).unwrap().trim(),
+            gen1.display().to_string()
+        );
+        let hit_job = restore_job(
+            "auto",
+            &info,
+            &case,
+            "next",
+            &src_path,
+            &gen0,
+            Some(&visible),
+            true,
+            None,
+        );
         let hit = report_of(&hit_job, &spawn_worker_raw(&hit_job, &case, "next"));
         assert_report_eq(&hit, "worker_status", "admitted");
         assert_report_eq(&hit, "store_used", &gen1.display().to_string());
         assert_eq!(hit.get("record_sha"), Some(tpl.record_sha.as_str()));
-        timing!("TIMING v05_write_into_old_generation_stays_invisible: {:?}", started.elapsed());
+        timing!(
+            "TIMING v05_write_into_old_generation_stays_invisible: {:?}",
+            started.elapsed()
+        );
         case_cleanup(&case);
     }
 
@@ -2879,14 +3042,24 @@ mod tests {
         let straggler_dir = case.join("straggler");
         let pause = case.join("resume-straggler");
         let paused = case.join("straggler-paused");
-        let mut job = cold_job("auto", &info, &case, "straggler", &src_path, &straggler_dir, &case.join("record-straggler.txt"), Some(&visible));
+        let mut job = cold_job(
+            "auto",
+            &info,
+            &case,
+            "straggler",
+            &src_path,
+            &straggler_dir,
+            &case.join("record-straggler.txt"),
+            Some(&visible),
+        );
         job.insert("nodes".into(), "0".into());
         job.insert("pause_file".into(), pause.display().to_string());
         job.insert("paused_marker".into(), paused.display().to_string());
         let case_for_thread = case.clone();
         let job_for_thread = job.clone();
-        let handle =
-            std::thread::spawn(move || spawn_worker_raw(&job_for_thread, &case_for_thread, "straggler"));
+        let handle = std::thread::spawn(move || {
+            spawn_worker_raw(&job_for_thread, &case_for_thread, "straggler")
+        });
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         while !paused.exists() && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(20));
@@ -2907,14 +3080,30 @@ mod tests {
         assert_report_eq(&straggler, "publish_code", "5");
         assert_report_eq(&straggler, "visible_before", &gen0.display().to_string());
         assert_report_eq(&straggler, "visible_after", &gen1.display().to_string());
-        assert_eq!(std::fs::read_to_string(&visible).unwrap().trim(), gen1.display().to_string());
+        assert_eq!(
+            std::fs::read_to_string(&visible).unwrap().trim(),
+            gen1.display().to_string()
+        );
         assert_eq!(visible_snapshot(&gen0, &project), good);
         // The next process reads the newer generation.
-        let hit_job = restore_job("auto", &info, &case, "next", &src_path, &gen0, Some(&visible), true, None);
+        let hit_job = restore_job(
+            "auto",
+            &info,
+            &case,
+            "next",
+            &src_path,
+            &gen0,
+            Some(&visible),
+            true,
+            None,
+        );
         let hit = report_of(&hit_job, &spawn_worker_raw(&hit_job, &case, "next"));
         assert_report_eq(&hit, "worker_status", "admitted");
         assert_report_eq(&hit, "store_used", &gen1.display().to_string());
-        timing!("TIMING v05_old_generation_publish_cannot_override_newer_visible: {:?}", started.elapsed());
+        timing!(
+            "TIMING v05_old_generation_publish_cannot_override_newer_visible: {:?}",
+            started.elapsed()
+        );
         case_cleanup(&case);
     }
 }
