@@ -452,6 +452,14 @@ pub mod json {
             .collect()
     }
 
+    /// PLAN-006/auto-pacs: old backend source from AutoEdit 2233dac still uses
+    /// the former `json.to_value(fs.list_dir(...))` spelling; its checked list
+    /// projection is exactly `parse_str_list`. Keep that legacy compat facade
+    /// for this fixed source without resurrecting the removed generic API.
+    pub fn to_value(text: impl AsRef<str>) -> Vec<String> {
+        parse_str_list(text.as_ref())
+    }
+
     pub fn get_u64(val: &Value, key: &str) -> u64 {
         val.get(key).and_then(|v| v.as_u64()).unwrap_or(0)
     }
@@ -889,6 +897,12 @@ pub mod fs {
         } else {
             format!("[{}]", entries.join(","))
         }
+    }
+
+    /// PLAN-006/auto-pacs: `fs.list_dir` was the old codegen name for the
+    /// recursive flat JSON listing now implemented by `walk`.
+    pub fn list_dir(dir: impl AsRef<str>) -> String {
+        walk(dir)
     }
 
     pub fn append_text(path: impl AsRef<str>, content: impl AsRef<str>) {
