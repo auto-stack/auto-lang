@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1432
-status: execution_done
+status: executing
 feature_name: "M4 · 七类同源用例、真实宿主对照与第二批交接"
 author: [Codex]
 created_at: 2026-12-22
@@ -259,6 +259,12 @@ T-00 只验 V-01、V-03 的非事件部分。Rust scalar 和 JSON 各 100 步与
 - **1418～1420 之后须重算的部分**：三案为 M3/M3.5 签收案，其报告未给 1432 留重算项，本案度量不取自它们的交付件。唯一绑定是 `language.suite.ad`（SHA-256 `939069704eed…`）；若其最终交付改动语料，须重算清单分母与七类样本。
 - **SD-01 已备**（`37bcb017e3`，待复审）：`docs/specs/auto-test-case/aac-language-parity.md` 新增 §5.1。
 - 未验项：T-05 独立复审、T-06 合并与清理；`37bcb017e3` 上的并集复核；路线 `#spark-second` 回填；峰值内存；真实 LSP 进程。两组检出（`lang-1432`、`lang-1432-prev`）待 T-06 清理。
+
+2026-12-24 · stage: review · PLAN-1432 r4 · outcome: **needs_fix** · reviewed_commit `37bcb017e3afb1505949ecc3065ec89fb8d510bf`（基 `aace-dev@eef2784946`）· 复审人：独立上下文的 final reviewer，非实施会话，未改动实施树 · 正式复审见 [plan-1432 复审](../../reviews/plan-1432.md) · next: work（有界修复）后受影响复审。
+- **有实测证据的部分**：11 个新用例热跑最高 8.309 s；八组冻结并集 539/539、`gate_passed: true`（`source_state == prepared_source_state == 8021a64a07f7…`，driver 138.477 s，等 1448 构建结束约 5 分钟）；宿主对照以 `ui_compare.sh rv1` 重跑，1297 与 `s3` 3/3 通过，五仓前后零改动；七个负控经推演与实跑确认真实发生且被点名；`signed_sentinels` 判定正确；SD-01 的实测基线数值逐项复现。
+- **阻断发现**：F-01 SD-01 一句失实——原文称身份不符即 `IdentityMismatch` 或 `ExecutorSwap`、不再比较树与诊断；实际只有 `ExecutorSwap` 早退，`IdentityMismatch` 记录后仍继续比较并并列报告。F-02 `corpus.rs` 中 T-00 新增的 3 处 rustfmt 偏差（基线干净，故为本案引入；实施者在 T-01 同步时误判为上游既有）。
+- **非阻断**：F-03 插值行未把“十列 AST”具名列入未执行项；F-04 1431 既有用例 10.86 s 超门，非本案；F-05 表级 helper 对 `none:` 前缀与 `replayed` 字段不做内容校验（观测级负控不受影响）；F-06 `aace-dev` 已前进，合并前须重新同步并重跑门禁。
+- **修复**（`00e63d10aa`，有界修复第 1 轮）：SD-01 该句改为分别陈述两种身份不符的处理；`corpus.rs` 三处格式化（纯格式，另按 rustfmt 惯例补尾逗号，无行为变化）；插值行补具名 `ten-column AST projection`。随后同步 `aace-dev@60a30cab18`（1447、1448 已合入，无重叠）→ `f373603cc2`，其上重跑八组并集待记。
 
 ## 10. 待澄清事项
 
