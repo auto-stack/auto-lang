@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1442
-status: drafting
+status: reviewed
 feature_name: "M5 · 生成前端最小离线 SDK 与独立消费工程"
 author: [Codex]
 created_at: 2026-12-23
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-source-frontend.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 0
+current_step: 4
 total_steps: 5
 ---
 
@@ -79,10 +79,10 @@ total_steps: 5
 
 确认后在 Spark 显式从含基线的 `aace-dev` 建 `plan-1442-dev` 专树 `~/.codex/worktrees/lang-1442/auto-lang`，记录实际起点和差额。跨仓用真实同级检出，禁用链接。登记 `P=~/autostack/plan-artifacts/plan-1442`，验证副本与输出仅放该目录。计划状态在 Spark `master` 维护。
 
-- [ ] T-01 · work · 新增 `tests/aac-syntax/examples/m5-frontend-sdk.rs`，接 1438 装配和运行驱动，确定最小交付清单。V-01，AC-01。
-- [ ] T-02 · work · 接 T-01，在 `tests/aac-syntax/fixtures/m5-sdk-consumer/` 增加独立工程及 `verify.sh`，实测隔离构建与错包。V-01、V-02，AC-01。
-- [ ] T-03 · work · 接 T-02，在上述脚本补更新、重开和恢复，在模板 `README.md` 写复建、部署及M8.5 交接。V-01～V-03、§6 固定组，AC-01、AC-02。
-- [ ] T-04 · review · 接 T-03，独立沿 §6 重验并记录差异、规约与遗留项。AC-03。
+- [x] T-01 · work · 新增 `tests/aac-syntax/examples/m5-frontend-sdk.rs`，接 1438 装配和运行驱动，确定最小交付清单。V-01，AC-01。
+- [x] T-02 · work · 接 T-01，在 `tests/aac-syntax/fixtures/m5-sdk-consumer/` 增加独立工程及 `verify.sh`，实测隔离构建与错包。V-01、V-02，AC-01。
+- [x] T-03 · work · 接 T-02，在上述脚本补更新、重开和恢复，在模板 `README.md` 写复建、部署及M8.5 交接。V-01～V-03、§6 固定组，AC-01、AC-02。
+- [x] T-04 · review · 接 T-03，独立沿 §6 重验并记录差异、规约与遗留项。AC-03。
 - [ ] T-05 · merge · 接 T-04，核冻结并集后合入 `aace-dev`，核对批量回归到期情况，回填 SD-01 和路线，归档并按守卫规则清理。AC-04。
 
 ## 9. 复审记录
@@ -90,6 +90,19 @@ total_steps: 5
 2026-12-23 · stage: new · PLAN-1442 r1 · outcome: pass · next: work（确认后从 T-01 开始）。仅完成起草，未实施，§6 尚未执行。
 
 2026-12-24 · stage: new · PLAN-1442 r2 · outcome: pass · next: work / T-01（确认后）。按用户裁定改为 Spark 单端签收，跨端移交 M8.5。保留原状态和证据，变更涉及的验收条件按本版重核。本次修订不计执行进度。
+
+2026-12-24 · stage: work · PLAN-1442 r2 · outcome: execution_done · next: review（T-04）。专树 `/home/zpm/.codex/worktrees/lang-1442/auto-lang`（`plan-1442-dev`），起点 `aace-dev@68a8f25d8d`；因研发线先后合入 1430/1446 与 1443，专树两次无冲突变基到 `aace-dev@5747df5bf2`、最终 `aace-dev@80f790677b`。工作提交 rebase 后为 `f8a8a3e495`、`49aecc9b80`、`59530ad224`（两次 `range-diff` 三条均等价），复核基线 `59530ad224d60f57e3b351967ed9d88a32088e2d`。`Cargo.lock` 零改动（SHA-256 `d39bed9b…9102f`）；生成器锁 `profiles.locked.json` SHA-256 `75f9376f…67730`，`auto-parser@8125b5ca…` 未变。
+
+**交付。** 新增 `tests/aac-syntax/examples/m5-frontend-sdk.rs`（`package`/`verify`/`parse`/`reference`/`deps`/`version`；外层受信清单独立于交付目录；打包时 strip 并绑定交付字节；工具运行前自核当前可执行文件摘要；记录工具/生成器锁与来源、构建/运行宿主、目标、系统库），`tests/aac-syntax/fixtures/m5-sdk-consumer/` 标准库消费模板（离线 `Cargo.lock`、`verify.sh` 20 个独立 case、固定 Rust 参考预期、`--version <candidate>` 旁路预检且不改 `active`）和 SD-01（`docs/specs/auto-ac/aac-source-frontend.md` 的 PLAN-1442 节）。交付目录含 `tool/`、原十文件 `closure/`、`template/`、`README.md`、`manifest.m5sdk`；说明记录最小配方、字节数、失败分类、Windows/Aunix 所缺本机工具与 M8.5 重建步骤，区分研发线/产品线。
+
+**验证（Spark Linux ARM64，`aarch64-unknown-linux-gnu`，rustc 1.100.1；最终提交 `59530ad224`）。**
+- `cargo build --offline --locked -p ace-aac-syntax-conformance --example m5-frontend-sdk`：PASS，3.0s（`r4-build.log`）。
+- `cargo test --offline --locked -p ace-aac-syntax-conformance --example m5-frontend-sdk`：10/10 PASS，套件 finished 8.50s，整命令 10.83s；逐例（测试二进制 `--exact --test-threads=1`）3.37 / 6.70 / 3.44 / 6.72 / 4.19 / 7.09 / 0.90 / 6.75 / 3.25 / 3.44s，均 ≤10s。
+- 验证交付工具以普通 `test` 档构建（`--profile test`；2.41s）并 strip 后为 18,955,064 B、SHA-256 `59ed1608…415af`；`tool_source_commit=59530ad224…`、`tool_lock_sha256=d39bed9b…`、`generator_lock_sha256=75f9376f…`、`build_host/runtime_host=linux/aarch64`、`target=aarch64-unknown-linux-gnu`、系统库 `ld-linux-aarch64.so.1, libc.so.6, libgcc_s.so.1, libm.so.6`。三份交付包字节 19,391,934 / 19,688,105 / 19,681,062 B；闭包 342,363 B/10 文件、模板 85,511 B、README 4,590 B。
+- 从已交模板副本到空白消费目录执行 V-00～V-03 全部 20 个 `verify.sh` case（空 `CARGO_HOME`、独立 `CARGO_TARGET_DIR`、隔离 `HOME`/`TMPDIR`；`strace -e trace=%file,execve` 检查受禁路径零回读）：全部 PASS，最大 5.954s（0.017～5.954s，均 ≤10s）。含 V-01 三配置合法、坏输入、固定独立参考、`file-mode-item` 差异与换源码生效；V-02 缺模块、替换/同名异实现工具（含外层摘要改写）、篡改生成模块并重写内层清单、外层摘要重签后内层 1438 锁仍拒绝、错宿主、缺运行依赖、移除安装工具而原路径仍在、错版本/配置、清单/模板/README 篡改；V-03 旁路坏 B 预检保持 `active=A`、A 合法与坏诊断稳定、好 B 预检/采用身份、回退 A 合法与坏输入输出等价、原十文件闭包未改写。证据在 `~/autostack/plan-artifacts/plan-1442`（`verify-final-r4/cases.log`、`package-deliveries-r4.log`、`r4-test-times.tsv` 等）。
+- `cargo t ace-aac-frontend`：为满足变基基线中 1430 既有用例的前置，在 `$P/gen1-final` 显式预制 Gen1（runtime 0.12s、工具 0.18s、`prepare-gen1` 80.39s）；固定组准备 3.91s、运行 44.99s：PASS，`118` 执行通过 / `3` 既有 ignored / `0` failed，`gate_passed=true`，`source_state == prepared_source_state == 0ce6a551…8cc09`。首次冻结组尝试 `r3-group.log` 因未设 `AAC1053_GEN1_DIR` 失败 12 个 `m4::checked_events`（rate 0.003–0.082s，具名提示 prepare Gen1），该前置属基面 1430 且已由明示例行预制关闭，不改 1442 代码。`1442` 非 10 的倍数且非 M5 阶段签收，不触发全量批回归（上次收据覆盖到 1446）。
+
+2026-12-24 · stage: review · PLAN-1442 r2 · outcome: pass · next: merge（T-05）。独立上下文复审子代理（未参与实现，只读检查代码/差异/证据账本；不代替实现者复跑）先对 `13ca9205f2` 给出 finding M-01（旁路预检需先改 `active`）与 m-01～m-09；实现者于 `8b9f905d6e` 修复并在两次变基后保持补丁等价，复审者对 `59530ad224` 确认 PASS，见 `docs/reviews/plan-1442.md`。残余非阻塞项：受信清单无签名依赖带外保管、运行库仅按 basename 检查、打包时来源字段为打包期观测（已加 `-dirty` 标记、编译期锁摘要嵌入并核验）、若干文档小瑕疵、Windows/Aunix 与真实宿主未验（交 M8.5）。AC-01、AC-02、AC-03 通过；AC-04 待 merge。
 
 ## 10. 待澄清事项
 
