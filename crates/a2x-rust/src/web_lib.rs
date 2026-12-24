@@ -1897,6 +1897,14 @@ impl WebEmitter {
     ) -> Result<String, String> {
         let s = self.emit_expr(expr, ctx, expected)?;
         let ty = self.guess_expr_type(expr, &ctx.locals);
+        if expected == Some(&RType::JsonValue)
+            && ty != RType::JsonValue
+            && ty != RType::Unknown
+        {
+            // Dynamic lists (`List` = Vec<serde_json::Value>) must accept
+            // ints, strings and nested arrays without forcing a typed Vec.
+            return Ok(format!("serde_json::json!({s})"));
+        }
         if ty == RType::Char && expected == Some(&RType::I64) {
             return Ok(format!("(({s}) as i64)"));
         }
