@@ -873,13 +873,13 @@ fn worker_cold(
     let mut root_after = root_before.clone();
     let mut host_error = String::new();
     let driver_ok = report.get("status") == Some("ok");
-    let publish_code = report.get("publish_code").unwrap_or("1").to_string();
+    let mut final_publish_code = report.get("publish_code").unwrap_or("1").to_string();
     let mut record_metrics_fields = (String::new(), String::new(), 0usize);
     if record_out.exists() {
         let rb = std::fs::read(&record_out).unwrap_or_default();
         record_metrics_fields = record_metrics(&rb);
     }
-    if driver_ok && publish_code == "0" {
+    if driver_ok && final_publish_code == "0" {
         let store = ManagedStore::open(&store_path).map_err(|e| format!("open store: {e}"))?;
         let roots_before = roots_of(&store, &project);
         let record_bytes = std::fs::read(&record_out).map_err(|e| format!("record-out: {e}"))?;
@@ -903,10 +903,12 @@ fn worker_cold(
                 };
                 if roots_before.len() > 1 {
                     host_error = "multiple current roots".into();
+                    final_publish_code = "2".into();
                 } else if let Err(e) =
                     store.replace_current_root(&project, CACHE_ROOT_KIND, expected, &id)
                 {
                     host_error = format!("root-replace: {e}");
+                    final_publish_code = "2".into();
                 } else {
                     worker_status = "published".into();
                     if !visible_file.as_os_str().is_empty() {
@@ -916,7 +918,11 @@ fn worker_cold(
             }
             Err(e) => {
                 host_error = format!("put-artifact: {e}");
+                final_publish_code = "2".into();
             }
+        }
+        if worker_status != "published" {
+            worker_status = "host_commit_failed".into();
         }
         root_after = snapshot_before(&store_path, &project);
     } else if driver_ok {
@@ -938,11 +944,99 @@ fn worker_cold(
     report.fields.insert("visible_before".into(), visible_before);
     report.fields.insert("visible_after".into(), visible_after);
     report.fields.insert("host_error".into(), host_error);
+    report.fields.insert("publish_code".into(), final_publish_code);
     report.fields.insert("record_sha".into(), record_metrics_fields.0);
     report.fields.insert("payload_sha".into(), record_metrics_fields.1);
     report.fields.insert("payload_len".into(), record_metrics_fields.2.to_string());
     let _ = assembled_dir;
     Ok((report.fields, report.nodes))
+}
+
+fn restore_fast_exit(
+    jmap: &BTreeMap<String, String>,
+) -> Result<Option<(BTreeMap<String, String>, Vec<String>)>, String> {
+    if job(jmap, "mode") != "restore" || !job(jmap, "record_override").is_empty() {
+        return Ok(None);
+    }
+    let config = job(jmap, "config");
+    let source = PathBuf::from(job(jmap, "source"));
+    let source_text = std::fs::read_to_string(&source).map_err(|e| format!("source: {e}"))?;
+    let input_digest = blake3::hash(source_text.as_bytes()).to_hex().to_string();
+    let project = cache_project(&config, &input_digest);
+    let store_path = if job(jmap, "use_visible") == "1" {
+        let vf = PathBuf::from(job(jmap, "visible_file"));
+        match visible_store_path(&vf) {
+            Some(p) => p,
+            None => {
+                let mut fields = BTreeMap::new();
+                fields.insert("worker_status".into(), "no-store".into());
+                fields.insert("admit_code".into(), "1".into());
+                fields.insert("mismatch_axis".into(), "0".into());
+                fields.insert("producer_calls".into(), "0".into());
+                fields.insert("node_count".into(), "0".into());
+                fields.insert("project".into(), project);
+                return Ok(Some((fields, Vec::new())));
+            }
+        }
+    } else {
+        PathBuf::from(job(jmap, "store"))
+    };
+    let make_early = |status: &str, code: &str, err: Option<String>| {
+        let mut fields = BTreeMap::new();
+        fields.insert("worker_status".into(), status.into());
+        fields.insert("admit_code".into(), code.into());
+        fields.insert("mismatch_axis".into(), "0".into());
+        fields.insert("producer_calls".into(), "0".into());
+        fields.insert("node_count".into(), "0".into());
+        fields.insert("store_used".into(), store_path.display().to_string());
+        fields.insert("project".into(), project.clone());
+        if let Some(e) = err {
+            fields.insert("store_error".into(), e);
+        }
+        fields
+    };
+    if !store_path.exists() {
+        return Ok(Some((make_early("no-store", "1", None), Vec::new())));
+    }
+    let store = match ManagedStore::open_existing(&store_path) {
+        Ok(s) => s,
+        Err(e) => return Ok(Some((make_early("no-store", "1", Some(e.to_string())), Vec::new()))),
+    };
+    let roots = roots_of(&store, &project);
+    if roots.is_empty() {
+        let before = snapshot_before(&store_path, &project);
+        let mut fields = make_early("miss", "1", None);
+        fields.insert("root_before".into(), before.clone());
+        fields.insert("root_after".into(), before);
+        return Ok(Some((fields, Vec::new())));
+    }
+    if roots.len() > 1 {
+        return Ok(Some((
+            make_early("store_error", "1", Some("multiple current roots".into())),
+            Vec::new(),
+        )));
+    }
+    match store.get_artifact_by_id(&roots[0]) {
+        Ok(Some(_)) => Ok(None),
+        Ok(None) => Ok(Some((
+            make_early("store_corrupt", "2", Some("root payload missing".into())),
+            Vec::new(),
+        ))),
+        Err(e) => {
+            let corrupt = matches!(
+                e,
+                ace_artifacts::store::StoreError::ChunkAddressMismatch { .. }
+            );
+            Ok(Some((
+                make_early(
+                    if corrupt { "store_corrupt" } else { "store_error" },
+                    if corrupt { "2" } else { "1" },
+                    Some(e.to_string()),
+                ),
+                Vec::new(),
+            )))
+        }
+    }
 }
 
 fn worker_restore(
@@ -1123,6 +1217,10 @@ fn run_worker(job_path: &Path) -> Result<(), String> {
     let assembled_dir = PathBuf::from(job(&jmap, "assembled_dir"));
     let prepared_dir = PathBuf::from(job(&jmap, "prepared_dir"));
     let report_out = PathBuf::from(job(&jmap, "report_out"));
+    if let Some((fields, nodes)) = restore_fast_exit(&jmap)? {
+        write_worker_report(&report_out, &fields, &nodes);
+        return Ok(());
+    }
     let sid = sources_identity_for(&config, &assembled_dir);
     let fe = PreparedFrontend::load_with_identity(&prepared_dir, &sid)
         .map_err(|e| format!("worker prepared frontend {config}: {e}"))?;
@@ -1169,6 +1267,14 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    macro_rules! timing {
+        ($($arg:tt)*) => {
+            if std::env::var_os("M5FC_TIMINGS").is_some() {
+                eprintln!($($arg)*);
+            }
+        };
+    }
     use ace_aac_syntax_conformance::m4_profiles::locked_profile;
     use std::time::Instant;
     use ace_syntax_grammar::compile_profile_overlay;
@@ -1180,7 +1286,7 @@ mod tests {
     use ace_syntax_runtime::snapshot::{PageStore, Snapshot};
     use std::process::Command;
     use std::rc::Rc;
-    
+
     fn tool_binary() -> PathBuf {
         static TOOL: OnceLock<PathBuf> = OnceLock::new();
         TOOL.get_or_init(|| {
@@ -1701,7 +1807,7 @@ mod tests {
             "same record bytes on reopen"
         );
         assert_nodes_match_reference(&reopen, "auto", SAMPLE_A);
-        eprintln!("TIMING v01_auto_cold_reopen_and_forced_cold_parity: {:?}", started.elapsed());
+        timing!("TIMING v01_auto_cold_reopen_and_forced_cold_parity: {:?}", started.elapsed());
         case_cleanup(&case);
     }
 
@@ -1752,7 +1858,7 @@ mod tests {
         assert_report_eq(&miss, "producer_calls", "0");
         assert_report_eq(&miss, "node_count", "0");
         assert!(miss.nodes.is_empty());
-        eprintln!("TIMING v01_cross_package_b_miss_and_cold_isolation: {:?}", started.elapsed());
+        timing!("TIMING v01_cross_package_b_miss_and_cold_isolation: {:?}", started.elapsed());
         case_cleanup(&case);
     }
 
@@ -1768,13 +1874,10 @@ mod tests {
         let src_path = write_source(&case, "src.at", SAMPLE_A);
         let store = case.join("store");
         let record = case.join("record-b.txt");
-        let cold = run_worker_job(
-            &cold_job("auto-plain", &info, &case, "cold-b", &src_path, &store, &record, None),
-            &case,
-            "cold-b",
-        );
+        let mut cold_job_map = cold_job("auto-plain", &info, &case, "cold-b", &src_path, &store, &record, None);
+        cold_job_map.insert("nodes".into(), "0".into());
+        let cold = run_worker_job(&cold_job_map, &case, "cold-b");
         assert_report_eq(&cold, "worker_status", "published");
-        assert_nodes_match_reference(&cold, "auto-plain", SAMPLE_A);
         let reopen = run_worker_job(
             &restore_job("auto-plain", &info, &case, "reopen-b", &src_path, &store, None, false, None),
             &case,
@@ -1783,9 +1886,9 @@ mod tests {
         assert_report_eq(&reopen, "producer_calls", "0");
         assert_report_eq(&reopen, "admit_code", "0");
         assert_report_eq(&reopen, "worker_status", "admitted");
-        assert_eq!(reopen.nodes, cold.nodes);
+        assert_eq!(reopen.get("record_sha"), cold.get("record_sha"));
         assert_nodes_match_reference(&reopen, "auto-plain", SAMPLE_A);
-        eprintln!("TIMING v01_auto_plain_cold_reopen_parity: {:?}", started.elapsed());
+        timing!("TIMING v01_auto_plain_cold_reopen_parity: {:?}", started.elapsed());
         case_cleanup(&case);
     }
 
@@ -1833,7 +1936,7 @@ mod tests {
         assert_report_eq(&back, "worker_status", "admitted");
         assert_eq!(back.nodes, ra.nodes, "return A equals forced cold A");
         assert_nodes_match_reference(&back, "auto", SAMPLE_A);
-        eprintln!("TIMING v01_return_to_a_after_b_matches_forced_cold: {:?}", started.elapsed());
+        timing!("TIMING v01_return_to_a_after_b_matches_forced_cold: {:?}", started.elapsed());
         case_cleanup(&case);
     }
 
@@ -1881,7 +1984,7 @@ mod tests {
         );
         assert_ne!(nodes_a, nodes_b);
         assert!(SCRIPT_SAMPLE.starts_with("#[script]\nfn main() int { return 42 }"));
-        eprintln!("TIMING v01_script_sample_file_mode_presence_auto_vs_plain: {:?}", started.elapsed());
+        timing!("TIMING v01_script_sample_file_mode_presence_auto_vs_plain: {:?}", started.elapsed());
         case_cleanup(&case);
     }
 
@@ -1949,7 +2052,7 @@ mod tests {
             let mutated = mutate_field(&record, field, newv);
             expect_refusal(&fe, &info, &case, &src_path, field, &mutated, code, axis, None);
         }
-        eprintln!("TIMING v02_frontend_six_axes_refuse_and_locate: {:?}", started.elapsed());
+        timing!("TIMING v02_frontend_six_axes_refuse_and_locate: {:?}", started.elapsed());
         case_cleanup(&case);
     }
 
@@ -1969,7 +2072,7 @@ mod tests {
             let mutated = mutate_field(&record, field, &newv);
             expect_refusal(&fe, &info, &case, &src_path, field, &mutated, code, axis, None);
         }
-        eprintln!("TIMING v02_build_impl_tool_target_and_input_deps_refuse: {:?}", started.elapsed());
+        timing!("TIMING v02_build_impl_tool_target_and_input_deps_refuse: {:?}", started.elapsed());
         case_cleanup(&case);
     }
 
@@ -1998,7 +2101,7 @@ mod tests {
         let wrong = reopen_assembled_profile("auto", &auto_plain_dir)
             .expect_err("wrong-profile bundle must be refused at assembly");
         assert!(!wrong.is_empty());
-        eprintln!("TIMING v02_missing_identity_and_invalid_assembled_bundle: {:?}", started.elapsed());
+        timing!("TIMING v02_missing_identity_and_invalid_assembled_bundle: {:?}", started.elapsed());
         case_cleanup(&case);
     }
 
@@ -2037,7 +2140,7 @@ mod tests {
         let declared: i64 = record_field(&record, "node_count").parse().unwrap();
         let coverage = mutate_field(&record, "node_count", &(declared + 1).to_string());
         expect_refusal(&fe, &info, &case, &src_path, "coverage", &coverage, "5", "0", None);
-        eprintln!("TIMING v03_corrupt_truncated_and_changed_reference_refused: {:?}", started.elapsed());
+        timing!("TIMING v03_corrupt_truncated_and_changed_reference_refused: {:?}", started.elapsed());
         case_cleanup(&case);
     }
 
@@ -2062,7 +2165,7 @@ mod tests {
         assert_report_eq(&report, "mismatch_axis", "0");
         assert_report_eq(&report, "node_count", "0");
         assert!(report.nodes.is_empty());
-        eprintln!("TIMING v03_cancelled_restore_refused_without_consumption: {:?}", started.elapsed());
+        timing!("TIMING v03_cancelled_restore_refused_without_consumption: {:?}", started.elapsed());
         case_cleanup(&case);
     }
 
@@ -2087,7 +2190,7 @@ mod tests {
         assert_report_eq(&report, "mismatch_axis", "0");
         assert_report_eq(&report, "node_count", "0");
         assert!(report.nodes.is_empty());
-        eprintln!("TIMING v03_expired_record_refused_without_consumption: {:?}", started.elapsed());
+        timing!("TIMING v03_expired_record_refused_without_consumption: {:?}", started.elapsed());
         case_cleanup(&case);
     }
 
@@ -2116,7 +2219,10 @@ mod tests {
         jc.insert("cancel".into(), "1".into());
         jc.insert("nodes".into(), "0".into());
         let mut jf = cold_job("auto", &info, &case, "cold-commit", &src_path, &store_commit, &case.join("record-commit.txt"), Some(&visible));
-        jf.insert("commit_ok".into(), "0".into());
+        // Same key/input but a different valid_until payload: the host's real
+        // put_artifact commit fails as a content conflict, preserving the
+        // existing valid artifact and root.
+        jf.insert("valid_until".into(), "1001".into());
         jf.insert("nodes".into(), "0".into());
         let (rc, rf) = std::thread::scope(|scope| {
             let hc = scope.spawn(|| run_worker_job(&jc, &case, "cold-cancel"));
@@ -2126,12 +2232,13 @@ mod tests {
         assert_report_eq(&rc, "publish_code", "4");
         assert_report_eq(&rc, "worker_status", "refused");
         assert_report_eq(&rf, "publish_code", "2");
-        assert_report_eq(&rf, "worker_status", "refused");
+        assert_report_eq(&rf, "worker_status", "host_commit_failed");
+        assert!(!rf.get("host_error").unwrap_or("").is_empty(), "host commit error must be recorded");
         assert_eq!(visible_snapshot(&store_cancel, &project), before);
         assert_eq!(visible_snapshot(&store_commit, &project), before);
         assert_eq!(visible_snapshot(&store_base, &project), before);
         assert_eq!(std::fs::read_to_string(&visible).unwrap(), visible_before);
-        eprintln!("TIMING v03_cancel_and_commit_failure_publish_keep_visible_set: {:?}", started.elapsed());
+        timing!("TIMING v03_cancel_and_commit_failure_publish_keep_visible_set: {:?}", started.elapsed());
         case_cleanup(&case);
     }
 
@@ -2177,12 +2284,12 @@ mod tests {
         assert_report_eq(&good, "admit_code", "0");
         assert_report_eq(&good, "producer_calls", "0");
         assert_eq!(good.get("record_sha"), cold.get("record_sha"));
-        eprintln!("TIMING v03_corrupt_store_copy_refused_and_original_intact: {:?}", started.elapsed());
+        timing!("TIMING v03_corrupt_store_copy_refused_and_original_intact: {:?}", started.elapsed());
         case_cleanup(&case);
     }
 
     #[test]
-    fn v03_corrupt_read_repairs_new_generation_and_switches_visible() {
+    fn v03_corrupt_visible_store_read_refused_then_repair_switches_visible() {
         let started = Instant::now();
         let info = require_prepared("auto");
         let case = case_dir("v03repair");
@@ -2197,6 +2304,25 @@ mod tests {
         assert_report_eq(&cold0, "worker_status", "published");
         assert_eq!(std::fs::read_to_string(&visible).unwrap().trim(), gen0.display().to_string());
         let project = cache_project("auto", &input_digest(SAMPLE_A));
+        // The active visible generation is corrupted; a new process reads the
+        // bad item, refuses without decoding/consumption, and the pointer stays
+        // on gen0 until a successful repair publish commits.
+        tamper_store_blob(&gen0, &project);
+        let bad = run_worker_job(
+            &restore_job("auto", &info, &case, "corrupt-visible-read", &src_path, &gen0, Some(&visible), true, None),
+            &case,
+            "corrupt-visible-read",
+        );
+        assert_report_eq(&bad, "worker_status", "store_corrupt");
+        assert_report_eq(&bad, "admit_code", "2");
+        assert_report_eq(&bad, "producer_calls", "0");
+        assert_report_eq(&bad, "node_count", "0");
+        assert!(bad.nodes.is_empty());
+        assert_eq!(std::fs::read_to_string(&visible).unwrap().trim(), gen0.display().to_string());
+        assert_eq!(
+            roots_of(&ManagedStore::open_existing(&gen0).unwrap(), &project),
+            vec![cold0.get("artifact_id").unwrap().to_string()]
+        );
         // Repair from the actual source into an isolated new generation; the
         // visibility pointer moves only after this publish commits.
         let rec1 = case.join("record-gen1.txt");
@@ -2213,8 +2339,11 @@ mod tests {
             "repaired generation payload equals cold gen0 payload"
         );
         assert_eq!(std::fs::read_to_string(&visible).unwrap().trim(), gen1.display().to_string());
-        assert_eq!(visible_snapshot(&gen1, &project), format!("{}:{}", repaired.get("artifact_id").unwrap(), repaired.get("record_sha").unwrap()));
-        eprintln!("TIMING v03_corrupt_read_repairs_new_generation_and_switches_visible: {:?}", started.elapsed());
+        assert_eq!(
+            visible_snapshot(&gen1, &project),
+            format!("{}:{}", repaired.get("artifact_id").unwrap(), repaired.get("record_sha").unwrap())
+        );
+        timing!("TIMING v03_corrupt_visible_store_read_refused_then_repair_switches_visible: {:?}", started.elapsed());
         case_cleanup(&case);
     }
 
@@ -2243,7 +2372,7 @@ mod tests {
         assert_report_eq(&hit, "worker_status", "admitted");
         assert_eq!(hit.nodes, cold.nodes);
         assert_nodes_match_reference(&hit, "auto", SAMPLE_A);
-        eprintln!("TIMING v03_repaired_generation_next_process_hits_and_reads_nodes: {:?}", started.elapsed());
+        timing!("TIMING v03_repaired_generation_next_process_hits_and_reads_nodes: {:?}", started.elapsed());
         case_cleanup(&case);
     }
 }

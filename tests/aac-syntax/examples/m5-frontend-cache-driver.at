@@ -237,7 +237,6 @@ fn run_cold(src Str, srcb List<int>, src_len int, rep Str) Str {
     var prepare_ok = 0
     if (decoded == 0) { prepare_ok = 1 }
     let pub_code = frontend_cache_publish_guarded(prepare_ok, env_num("M5FC_CANCEL"), env_num("M5FC_STALE_VERSION"), env_num("M5FC_RESTORE_OK"), env_num("M5FC_COMMIT_OK"), env_num("M5FC_NATIVE_OK"))
-    out = out + "status\tok\nproducer_calls\t1\n"
     out = out + keys_lines(keys)
     out = out + record_lines(record.clone(), src_len)
     out = out + "publish_code\t" + from_int(pub_code) + "\n"
