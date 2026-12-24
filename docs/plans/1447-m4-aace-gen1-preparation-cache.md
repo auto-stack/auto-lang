@@ -161,6 +161,10 @@ Spark Linux ARM64，现有 Cargo、Rust stable、BLAKE3、A2R 和 §4 的 Gen1 �
 - 固定组首轮 `ace-aac-gen1` 1 失败 35 通过 13 skipped（0.077s）：`spark_refuses_foreign_machine_even_with_matching_digest` 构造历史 2 行 `compile.manifest`，新解析过早要求 `rustc_args` 行；`f7a5aa6031` 在解析层保留 2 行历史读取、缓存条目仍须新字段，重跑 36/36 通过、11/11 bridge 通过。V-03 坏协议首轮因 worker 二进制有 3 处 `gen1worker/1` 只替换一处仍命中，改为替换全部后拒绝。
 
 **交接与待办**　T-01～T-04 及 AC-01/AC-02 的工作证据在 `plan-1447-dev@f7a5aa6031`；AC-01 的 A2R 控制路径编辑/完整预制目标差距与开发制备器命中差距已如实列出。待 T-05 独立 review（AC-03：从入口追到各阶段/磁盘/Worker、重做一次真实变更与损坏反控、核 SD-01/告警/格式/遗漏）与 T-06 merge（AC-04：冻结并集/批量回归到期、合入 `aace-dev`、发布 SD-01、更新 M4 第五批行与 Design 78 实测边界、归档与专树/材料清理）。
+
+2026-12-24 · stage: review · PLAN-1447 r2 · scope: final（独立复审子代理，独立上下文，未参与实现）· reviewed commit `f7a5aa6031` · outcome: **needs_fix** · next: work / 有界修复。主体验收 AC-01/02 通过：独立重放命中 0.17s（key `ed2dc29a`）、坏参数缓存反控 46.70s 有 `cache_refusals`/`quarantined_entries` 并隔离重建、运行库副本改身份 37.15s 新键冷建，Worker 14/257；库测试 14/14 0.26s；`git diff --check` 退出 0；首败与记录核对。发现 F-01（medium，指南 §6 将增量/冷建摘要写成 sha256 且 P 无匹配、§1 并存早期 0.224s/54.5s 与最终样本）、F-02（medium，缓存条目 `receipt.json`/命中 `produced_by.timings.total_ms=0`，`publish_ms` 未含条目发布耗时）、F-03（low，命中路径第二次写收据失败未清理暂存）、F-04（low，`--cold` 不校验既有坏条目时不记录拒用，仅需指南边界说明）；另有极短替换窗口/陈旧锁竞争/链接子工具绑定等非阻塞备注。评审原文待聚焦复看通过后写入 `docs/reviews/plan-1447.md`。
+
+2026-12-24 · stage: work · PLAN-1447 r2 · 有界修复 1 · 提交 `608b9b7b57` · F-01/F-02（及 F-03、F-04 说明）已修：指南 §1/§6 数值与收据/§9 统一并保留早期样本标注；`preparation_cache.rs` 在条目发布后计算最终 `total_ms` 并把条目发布耗时计入 `publish_ms`，在键锁内以同一最终字节更新条目 `receipt.json`，轮与条目收据一致；`restore_entry` 无旧备份时清除失败轮产生的新条目；命中第二次收据写失败清理暂存；补单测断言。验证：库过滤器 14/14（0.27s）；`spark_gen1` 3/3（11.52s，`final3-r2`）；固定组在 `prep-final3`/`run-final3` 重新准备 7.17s、运行 ace-aac-gen1 36 执行+13 排除/4.752s、ace-aac-bridge 11/0 排除/1.202s、`not_run=[]`（期间仅他案 cargo check/rustc，已记录）；真实冒烟 `final3-cache`：`final3-r1` 48.18s 未命中（key `cfa75ddb…`，entry receipt `total_ms=48010`、`publish_ms=54` 与轮收据逐项相同），`final3-r2` 0.25s 命中（`produced_by.timings` 同值），Worker 14；release 制备器 sha256 `14000745…`。T-01～T-04 保持完成，待独立复审聚焦复看。
 ## 10. 待澄清事项
 
 无待定开工条件。若稳定增量目录仍全量重编，由本案定位路径、嵌入输入与选项差异，记录命中边界。不能为追求数字省掉身份校验。
