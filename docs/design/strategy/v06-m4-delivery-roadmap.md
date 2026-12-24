@@ -1,8 +1,8 @@
 # 联合 M4 · 可配置生成式前端与共享语言语义统一
 
-2026-12-24 · r14 · [版本路线](../../roadmap-v0.6.md#joint-m4-m13) · [研发分支](../78-v06-aace-and-product-architecture.md#aace-dev) · [前端职责](../78-v06-aace-and-product-architecture.md#generated-frontend) · [AutoParser Phase 8](../../../../auto-parser/docs/design/roadmap.md#phase8)
+2026-12-24 · r15 · [版本路线](../../roadmap-v0.6.md#joint-m4-m13) · [研发分支](../78-v06-aace-and-product-architecture.md#aace-dev) · [前端职责](../78-v06-aace-and-product-architecture.md#generated-frontend) · [AutoParser Phase 8](../../../../auto-parser/docs/design/roadmap.md#phase8)
 
-**M4 语言仓共 23 案，已归档 17 案、执行中 1 案、已立案待执行 5 案。** [首批](#spark-first) 5/5、[第二批](#spark-second) 7/7、[第三批](#spark-third) M4 两案 2/2、[第四批](#closure) 1/1、[第五批](#gen1) 2/3、[第六批](#remaining) 0/5。按归档数统计，1440 带未闭项归档。1439 归 [M5](v06-m5-delivery-roadmap.md#spark)。UI 三案已归档 1/3，Parser-020、021、027 已归档。M4 尚未签收。
+**M4 语言仓共 24 案，已归档 17 案、执行中 1 案、已立案待执行 6 案。** [首批](#spark-first) 5/5、[第二批](#spark-second) 7/7、[第三批](#spark-third) M4 两案 2/2、[第四批](#closure) 1/1、[第五批](#gen1) 2/3、[第六批](#remaining) 0/5、[签收后主线合流](#mainline) 0/1。按归档数统计，1440 带未闭项归档。1439 归 [M5](v06-m5-delivery-roadmap.md#spark)。UI 三案已归档 1/3，Parser-020、021、027 已归档。M4 尚未签收。
 
 <a id="entry"></a>
 
@@ -15,7 +15,8 @@
 | 当前三案并行 | [1449](../../plans/1449-m4-aace-gen1-build-modes.md) 执行中，[1450](../../plans/1450-m4-aace-checked-event-export.md)、[1451](../../plans/1451-m4-aace-generator-relock.md) 均可开工 | 各自独立验收、复审、合入。1449 的模式统一不阻塞另外两案 |
 | 宿主接入 | 1450 → [UI-290、UI-291](#closure) | 1450 合入后，两案分别在测试工程外重放对应输入，可用即并行。UI-289 保持归档，用同版工具准备事件诊断补验 |
 | 生成版验证 | 1451 → [1452](../../plans/1452-m4-aace-generated-replay.md)、[1453](../../plans/1453-m4-aace-generated-incremental.md) | 1451 合入并在独立新树复建后，两案并行。1452 验七类当次结果，1453 验连续状态和重开，互不等对方合入，也不等 UI |
-| 联合冻结 | [1454](../../plans/1454-m4-aace-joint-signoff.md) → [M4 出口](#exit) | 1449～1453 已合入，UI 三案实际采用提交可得，M3/M3.5 版本清单齐备。1454 负责 UI-289 事件补验、同版复核与回归，签收后交 M5、M8.5 |
+| 联合冻结 | [1454](../../plans/1454-m4-aace-joint-signoff.md) → [M4 出口](#exit) | 1449～1453 已合入，UI 三案实际采用提交可得，M3/M3.5 版本清单齐备。1454 负责 UI-289 事件补验、同版复核与回归，交出签收组合、M5 输入和 M8.5 待验项 |
+| 签收后主线合流 | 1454 签收通过并归档 → [1455](#mainline) | 从冻结的 `master` 建专树，验证 `aace-dev` 合入结果与撤销路径。落地复核通过后，后续 M5～M8 研发转到 `master` |
 
 <a id="remaining"></a>
 
@@ -142,7 +143,7 @@
 
 <a id="workflow"></a>
 
-## 5. 研发线操作与验证
+## 5. 研发线操作与验证（至 1454）
 
 1. **记录基面。** 指定 Spark 负责人和本机冻结点，登记 `auto-lang/master`、`aace-dev`、`auto-parser/main`、实际采用的 `auto-ui` 及所需的 `auto-down` 提交、依赖锁、编译器/生成器、GrammarId、配置与生成摘要。首次建线按 [Design 78](../78-v06-aace-and-product-architecture.md#aace-dev) 办理，后续从已验集成点继续。分支名不能代替提交身份。
 2. **独立专树。** 语言仓按已分配编号建 `plan-<NNN>-dev`，显式指定 `aace-dev` 为起点。现有 [new-wt-group.sh](../../../scripts/new-wt-group.sh) 固定 `master`，不直接用于此分支。021、027 只消费已归档的对应版本，不再安排原树执行。语言案反向消费指定 Parser 提交。各组用同级真实检出，禁止链接。沿用各仓材料登记、独立复审、移除前守卫和清理规则。
@@ -159,4 +160,18 @@
 - **版本与差异。** [1418](../../plans/archive/1418-m3-language-candidate-acceptance.md) 的 J01 不覆盖 GUI。[1419](../../reports/plan-1419.md) 为 M3 有条件联签，保留 D06、OS-109 的原失败和未验项。M3.5 的 [1420](../../plans/archive/1420-m35-joint-milestone-signoff.md) 已有条件联签。按[四环境报告](../../reports/plan-1420.md)核对 M4 实际采用的版本、入口和回退，保留[开放项和复验范围](v06-m3-m35-execution.md#sequence)。不得把 Spark 适用的 AGE、LSP、组件和生成包失败后移。
 - **UI 三案交汇。** 在同版生成包上重放 [UI-289、290、291](#closure) 的真实入口，核 LSP 未保存编辑和适用事件诊断、AGE 会话换代及组件事件效果。按案记录采用提交、旧实现保留范围和未验项。1440 的命令或 1432 的参考重放单独通过均不能代替 UI 接入。
 - **Gen1 交汇。** 第五批三案均须交付。在最终组合以 1449 §6 分别用 `debug` 和 `release` 重放标量、陷阱、真实 1430 事件与 1446 形参，核相同输入下的诊断、受检结果、ABC 和执行，补清未配对项。由 1454 负责人复核 1449 的 V-05 和宿主差异，未通过不签收。M7、M8 和 M8.5 仍各有独立验证。
-- **M4 出口。** Spark 上实际接入三类宿主、核完整适用矩阵及恢复，独立复核后按仓规做里程碑批量回归，记录冻结提交、首败与复验、未决项和 M5 接口。Windows 原生库、真实 IDE 专属路径和来宾装载、Wayland 等交 [M8.5-B～D](v06-m4-m13-platforms.md#m85)，无需开双端迁移案。M4 不切默认、不合入产品线、不打 Tag。
+- **M4 出口。** Spark 上实际接入三类宿主、核完整适用矩阵及恢复，独立复核后按仓规做里程碑批量回归，记录冻结提交、首败与复验、未决项和 M5 接口。Windows 原生库、真实 IDE 专属路径和来宾装载、Wayland 等交 [M8.5-B～D](v06-m4-m13-platforms.md#m85)，无需开双端迁移案。1454 不合分支、不切默认、不打 Tag。主线合流在签收后单独验收。
+
+<a id="mainline"></a>
+
+## 7. M4 主线合流计划
+
+**[1455](../../plans/1455-m4-aace-mainline-integration.md) · P1 · r1 · drafting 0/7 · 待 1454。** Spark 取号提交 `13209632bd`。[Design 78](../78-v06-aace-and-product-architecture.md#m4-mainline) 定义合流与回退。**当前开发基面仍为 `aace-dev`。** 本节在 1455 落地复核后登记实际合流提交、两父、验收及恢复记录，发生回退时登记撤销提交和恢复基面。
+
+| 顺序 | Spark 交付 | 放行条件 |
+|---|---|---|
+| 1. 接签收组合 | 核 1454 通过结论、归档和冻结清单，列主线及研发线增量、提前交付的 M5、共享文件与在途案 | 新增差异均已复审并补验，冻结两端，`plan-1455-dev` 从主线提交建树 |
+| 2. 验合流候选 | 保留两父历史，逐项核依赖锁、共享编译器、计划簿和规范。默认 RACE 在无 AACE 预制环境可用，显式 AACE 同版重验 1454 交点，演练撤销和恢复 | 独立复审通过，冻结并集通过，确认两端未漂移后才快进 `master` |
+| 3. 交接基面 | 核主线与候选一致，复验关键入口，移交在途案。`aace-dev` 只读保留，确认无遗留依赖和独有工作后另行退役 | [M5 后续](v06-m5-delivery-roadmap.md#base)至 M8 只在 Spark 从 `master` 分案并合回。生产默认仍为 RACE，正式替换归 [M8.5-E](v06-m4-m13-platforms.md#m85) |
+
+**回退。** 落地前失败保留原两线。落地后失败暂停相关合入，在专树按第一父撤销实际合流，验证原 RACE 和已验研发组合后恢复分线。保留失败证据、修复责任、重验范围和重新合流条件，不覆盖 1454 的历史签收结论。

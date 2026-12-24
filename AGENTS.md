@@ -59,10 +59,19 @@ All AI coding assistants working in this repository must strictly adhere to the 
 
 ### 2. Execution Discipline in Worktree
 
-- **AACE 专项（2026-12-21）**　按 [Design 78](docs/design/78-v06-aace-and-product-architecture.md#aace-dev) 执行。
-  仅 AACE 研发案以 `aace-dev` 为实施基面和复审后合入目标，显式指定起点，勿用固定从
-  `master` 起步的 `new-wt-group.sh`。下文默认合入和清理步骤相应以 `aace-dev` 为准。
-  计划取号和簿记仍在 Spark 的 `master`。产品线修复另案合入 `master`。
+- **AACE 专项（2026-12-24）**　先查 [M4 合流状态](docs/design/strategy/v06-m4-delivery-roadmap.md#mainline)和
+  [Design 78](docs/design/78-v06-aace-and-product-architecture.md#m4-mainline)。本条覆盖 §1、§5 的默认分支规则。
+  取号与簿记始终在 Spark 主检出 `master`，产品修复另案回 `master`。M4～M8 只在 Spark Linux ARM64
+  开发、测试、复审和验收。RACE 保持产品默认，AACE 显式启用，Windows 与 Aunix 验收、正式替换归 M8.5。
+  - **合流生效前或已回退**　AACE 研发案显式从 `aace-dev` 建 `plan-<NNN>-dev` 专树，复审后合回
+    `aace-dev`。勿用固定从 `master` 起步的 `new-wt-group.sh`。1454 签收本身不改变分支。
+  - **仅 PLAN-1455 例外**　1454 联合签收通过且归档后，从冻结的 `master` 在专树合入已验 `aace-dev`，
+    保留两父历史。冻结窗口协调暂停相关合入。独立复审、默认 RACE 与显式 AACE 验证、回退演练均通过，
+    再复核两端提交并快进 `master`。落地前失败保留两线，落地后失败在专树按第一父撤销合流并复验，
+    禁止重写共享历史。合流结论未定时暂停切换基面。
+  - **合流生效后**　以主线实际合流提交及验收记录为准。M5～M8 后续 AACE 案从 `master` 建独立专树，
+    复审后合回 `master`。在途案逐案移交并复验，停止双写。`aace-dev` 只读保留，退役另行确认，
+    不得按 §5 的临时分支清理步骤删除。
 
 - Always perform code modifications, builds, and test runs within the plan's worktree (`D:/autostack/.wt/lang-<NNN>/auto-lang`; legacy in-flight plans keep their `.worktrees/` path until folded) to keep `master` clean (one worktree per plan per repo; multi-phase plans fold per phase and re-sync).
 - **Never place junctions/symlinks inside a worktree** (see red line above); resolve cross-repo deps via the documented order (env → group sibling → main checkout), never via links.
