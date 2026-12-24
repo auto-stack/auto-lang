@@ -273,6 +273,8 @@ T-00 只验 V-01、V-03 的非事件部分。Rust scalar 和 JSON 各 100 步与
 - `canonical_verified`：`60a30cab18..aace-dev` 共 9 个文件（`docs/reviews/plan-1432.md`、`docs/specs/auto-test-case/aac-language-parity.md`、`tests/aac-syntax/tests/m4/` 下 7 个），+2183 / −125。SD-01 即规范现有的 §5.1。
 - `archived`：报告 [plan-1432.md](../../reports/plan-1432.md)；路线 `#spark-second` 回填，第二批 7/7，语言仓 17/18 已归档。
 - 未闭项交后续：`aace-dev` 不含产品线 1436（`d51298ef6`、`8b607017a`），其语法与增量改动正是本案 Rust 参考路径所依赖的库，两线合流后须复验清单分母与七类冻结值；[报告 §3](../../reports/plan-1432.md) 的八项差异、[§5](../../reports/plan-1432.md) 的宿主交接。
+- `cleaned`：`plan-1432-dev` 顶端与 `aace-dev` 同为 `8472c2b47a`，十个检出（`lang-1432` 与 `lang-1432-prev` 两组，各含 `auto-lang`、`auto-ui`、`auto-parser`、`auto-web`、`auto-down`）逐一核对为干净、零链接后用 `git worktree remove` 移除，共约 22.7 GB；空组目录已删；分支 `plan-1432-dev` 在确认与 `aace-dev` 顶端相同后删除；`plan-artifacts/plan-1432`（5.7 GB：清单、Gen1 入口、各轮运行与复审材料）在证据折入本计划 §9、报告与复审后删除，登记表 `.retention/policy.json` 由在途改为已删除，无具名持有。本机为 Linux，无 `wt-guard.ps1`，以链接扫描（全部为 0）加 `git status --short` 代替。
+- 批量回归：上次收据覆盖 `PLAN-1430`（十号触发），1432 不是十的倍数，M4 尚未签收，不触发新一批。
 
 ## 10. 待澄清事项
 
