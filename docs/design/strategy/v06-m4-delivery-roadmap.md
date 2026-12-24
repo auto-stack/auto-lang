@@ -2,7 +2,7 @@
 
 2026-12-24 · r7 · [版本路线](../../roadmap-v0.6.md#joint-m4-m13) · [研发分支](../78-v06-aace-and-product-architecture.md#aace-dev) · [前端职责](../78-v06-aace-and-product-architecture.md#generated-frontend) · [AutoParser Phase 8](../../../../auto-parser/docs/design/roadmap.md#phase8)
 
-**M4 语言仓已归档 11/14 案。** [首批](#spark-first) 5/5、[第二批](#spark-second) 4/6、[第三批](#spark-third) M4 两案 2/2、[第四批](#closure) 0/1。1440 第一期已交、第二期在途，1430 实施中，1432 已完成准备并等待 1430。1439 计入 [M5](v06-m5-delivery-roadmap.md#spark)。分母只计已取号的语言仓 M4 研发案，宿主与解析器按实际交付单列，M4 仅在 Spark 验收，当前尚未签收。
+**M4 语言仓已归档 11/15 案。** [首批](#spark-first) 5/5、[第二批](#spark-second) 4/7、[第三批](#spark-third) M4 两案 2/2、[第四批](#closure) 0/1。1440 第一期已交、第二期在途，1430 实施中，1432 已完成准备并等待 1430，1446 为新立草案（待 1430 合入后承接受检 HIR 的 spec 类型形参，不阻塞 1430 → 1432）。1439 计入 [M5](v06-m5-delivery-roadmap.md#spark)。分母只计已取号的语言仓 M4 研发案，宿主与解析器按实际交付单列，M4 仅在 Spark 验收，当前尚未签收。
 
 <a id="entry"></a>
 
@@ -54,6 +54,7 @@
 | [1431 · 编辑诊断](../../plans/archive/1431-m4-aace-editor-diagnostics.md) | 已归档 · `7018b42c7` | 文件位置、版本接收、旧结果拒绝和前端身份恢复。交 1432 工程、会话及原始诊断序列。[报告](../../reports/plan-1431.md) · [复审](../../reviews/plan-1431.md) |
 | [1430 · 受检事件](../../plans/1430-m4-aace-checked-events.md) | 执行中 · r3 · 0/7 | 按真实 `age-on-*` 节点绑定载荷，核 Counter 依次接收 7、5 后的两字段 (7,7) → (12,5)。错类型、错数量和越域必须在效果前拒绝，保留作者实参位置 |
 | [1432 · 同源复验与宿主交接](../../plans/1432-m4-aace-consumer-replay.md) | 执行中 · r4 · 1/8 | T-00 已提交至 `plan-1432-dev@94c431444`，基于 `c0db8f28f`，尚未合入。等待 1430 后在原树执行 T-01。实际结果见该案 §9 |
+| [1446 · 受检 HIR spec 形参](../../plans/1446-m4-aace-spec-param-hir.md) | 草案 · r1 · 0/6 | 方案 A（HIR 层闭合 witness-enum 降层，零 MIR/ABC 变更、零文本重解析），待 1430 合入 `aace-dev` 后开工并翻转 `-30` 断言；不阻塞 1430 → 1432。`#[with(T as Tag)]`（`INFER|-20`）单列已知缺口 |
 
 ### 1432 的合流检查
 

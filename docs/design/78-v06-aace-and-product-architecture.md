@@ -135,6 +135,14 @@ M4 用显式选择并行运行生成版和手写版。共同能力按相同输�
 
 **交汇条件。** 先用同一普通工程验证诊断与会话，再用同一生成包验证 SDK 与缓存。1432 交付后补受检事件，按实际调用方决定稳定接口。上述接口先作为研发接口，不承诺长期 wire 格式，不暴露 Rust 私有布局，不改变产品默认入口。M4 签收不依赖 M5 整批完成，M5 正式签收仍要接收 M4 实际版本和消费者差额。
 
+<a id="m4-spec-param-hir"></a>
+
+#### 2026-12-24 · 受检 HIR 的 spec 类型形参决策（PLAN-1446）
+
+- **现状与边界**：在 `plan-1430-dev@dcbc3f20b` 上，`AAC1047_HIR=events` 绕开 `mode == "mir"` 的源码文本改写 `desugar_spec_dispatch`（符合 PLAN-1430 §5.3，保住了作者原始跨度与 `INFER|-97`），但受检 HIR（`aac/hir/core_records.at` + `aac/hir/core_hir.at`）目前没有 `spec-item` 值类型表示，导致 `fn read(x Tag) int` 在发布入口返回 `hir_unsupported()`（`-30`）。
+- **已采纳决策（方案 A）**：在受检 HIR 层做**闭合 witness-enum 降层**——在 `core_records.at` 为具 ≥1 个 witness 的 `spec-item` lane 登记既有 `enum_marker`（`-6`）行，在 `core_hir.at` 的参数/绑定/返回边界插 `enum_pack_op` 包装，并在 `lower_call_expression` 将 spec 接收者方法调用降为每 `(spec, method)` 合成的闭合派发函数（`enum_guard_op` + `enum_project_op` + 具体 `method_decl`）。**零 MIR/ABC/AV 格式变更、零源码文本重解析**，与 RACE PLAN-1088（`materialize_spec_values` / `adapt_spec_value`）语义齐平。
+- **已知缺口与排期**：`#[with(T as Tag)] fn read<T>(x T)` 的 `INFER|-20` 属受约束泛型推断/单态化，不纳入 PLAN-1446，单列为已知缺口。PLAN-1430 不受阻塞，按原范围先合入 `aace-dev`；[PLAN-1446](../plans/1446-m4-aace-spec-param-hir.md) 在 1430 合入后承接并翻转 `-30` 断言。
+
 <a id="ffi"></a>
 
 ## 3. M6 必须先证明 Rust 服务可替换
