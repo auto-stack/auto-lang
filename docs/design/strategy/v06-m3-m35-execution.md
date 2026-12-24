@@ -10,7 +10,7 @@
 
 1. **M3**　按 [1419 §1、§8](../../reports/plan-1419.md) 保留 `d06-r05` 和 D04 回退包。Windows AV 以同一 `source_state` 逐键通过并集 753/753 签收，原单轮失败与 OS-109 转交项继续保留。
 2. **M3.5**　[1420 §3、§4](../../reports/plan-1420.md) 记录四个环境及采用版本。下方 17 个交接键按 6 个 W、10 个 A、1 个 K 分列。`1413-W`、`S5b-W`、`S5b-A` 已核对，`S5b-K` 保留两项来宾交互限制。
-3. **后续合流**　Windows 的 `auto-os@f57d9ea` 对应 AutoScape 共享窗口。Spark 的 OS-113 修复尚未交件，不计入本次签收。等 Spark 完成后，先按计划名、提交和取号记录核对同号两案，再合流并复验受影响的应用、包和加载路径。保留原签收版本及首败，不预先关闭[遗留债务](#sequence)。
+3. **后续合流**　Windows 的 `auto-os@f57d9ea` 对应 AutoScape 共享窗口。Spark 的 [OS-113](../../../../auto-os/docs/plans/archive/113-m35-spark-final-repairs-and-revalidation.md) 已完成独立终审（`final pass`）并归档交付（[报告](../../../../auto-os/docs/reports/plan-113.md)），不改写 1420 历史有条件签收及原统计口径。跨端合流时仍按计划名、提交和取号记录核对同号两案，并由 Win 按实际采用的 x86-64/Windows 候选复验；原签收版本、首败及[遗留债务](#sequence)按实际回签状态更新。
 
 ## 1. 统计口径
 
@@ -32,7 +32,7 @@ M3 按 [1419 §2](../../reports/plan-1419.md) 的 50 主项逐项计一次。M3.
 |---|---|---|
 | auto-lang · [1445](../../plans/archive/1445-m35-spark-explorer-aac-term-repairs.md) | 已归档 8/8 | Linux/ARM64 定向修复。Explorer AV 文件打开、真实输入与 RQ 稳定性，AAC 1044 路线摘要与原 43 项回归，AutoTerm 目录和核心库版本绑定。[交付报告](../../reports/plan-1445.md)记录新增反控后的 44/44 结果 |
 | auto-os · [OS-112](../../../../auto-os/docs/plans/archive/112-m35-spark-arm64-joint-revalidation.md) | 已归档 8/8 | Linux/ARM64 真窗和 KVM/QEMU Aunix/ARM64 来宾共用来源清单，[Linux 窗口 20/20，来宾 A2R 10 格通过、AV 10 格排除](../../../../auto-os/docs/reports/plan-112.md)。两项产品回归已交 1420 |
-| auto-os · [OS-113](../../../../auto-os/docs/plans/113-m35-spark-final-repairs-and-revalidation.md) | drafting 0/8 | T-01 冻结选版，T-02 Launcher、T-03 Config、T-04 来宾补验并行，T-05 汇合复验，T-06 独立复审，T-07 交签收后复验，T-08 归档。在 Spark 单列跟进，不计入已归档的签收分母 |
+| auto-os · [OS-113](../../../../auto-os/docs/plans/archive/113-m35-spark-final-repairs-and-revalidation.md) | 已归档 8/8（`final pass`） | Spark 交付 Launcher AV（`49a4b79d`）、Config A2R 密封侧车（`30ca3d95`）及来宾 Notes/冻结 Explorer（`73807229`）四窗真实交互补验；[报告](../../../../auto-os/docs/reports/plan-113.md)记录 Linux `win-20` 20/20、ARM64 `s5bk` `10 pass + 10 excluded`（`reconcile_s5bk.py rc=0`、`audit-matrix rc=0`）。在 Spark 单列跟进并交 `1420 T-04`，不计入已归档的 1420 历史签收分母 |
 
 **Linux/ARM64 首发 9 行。** 对照 [OS-112 §3](../../../../auto-os/docs/reports/plan-112.md) 和原三案，6 行有通过记录，3 行仍失败。第 72 行原已验，本轮再次失败，单列。窗口出现或其他版本通过均不能消掉业务失败。
 
@@ -139,7 +139,7 @@ W1 [1399](../../plans/archive/1399-m35-windows-language-aac-acceptance.md)、W2 
 
 本期使用 `auto-explorer@73807229fa264ab7dd716a8212fb9543d1f07e24`，完整 Git tree 为 `7d3ba5c1a02163273057ecbefe93c50e91dc83dc`。保留 1445 的打开修复。Win 后续改进独立开发，合入主线也不自动改变 M3.5 候选。无需回退任何仓库或修改当前 Explorer 组合指针。历史 D06 仍按 1419 处理。
 
-原提交不可取时，按 [OS-113](../../../../auto-os/docs/plans/113-m35-spark-final-repairs-and-revalidation.md) §5.1、V-01 从 `02d8886` 加 `43ec914..0afd1d5` 的完整补丁在独立副本复建。两端先核树号，再记导出文件、工具、实际包和加载件。现有组合 `0afd1d5` 包含额外前端改动，只作对照。复建失败、装载错版或必须改变冻结源码时，保留该项未签并提交最小差额裁定，其他项照常推进。
+原提交不可取时，按 [OS-113](../../../../auto-os/docs/plans/archive/113-m35-spark-final-repairs-and-revalidation.md) §5.1、V-01 从 `02d8886` 加 `43ec914..0afd1d5` 的完整补丁在独立副本复建。两端先核树号，再记导出文件、工具、实际包和加载件。现有组合 `0afd1d5` 包含额外前端改动，只作对照。复建失败、装载错版或必须改变冻结源码时，保留该项未签并提交最小差额裁定，其他项照常推进。
 
 ### OS-112 交付快照
 
