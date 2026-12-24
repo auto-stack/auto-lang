@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1432
-status: executing
+status: execution_done
 feature_name: "M4 · 七类同源用例、真实宿主对照与第二批交接"
 author: [Codex]
 created_at: 2026-12-22
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-test-case/aac-language-parity.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-test-case]
-current_step: 5
+current_step: 6
 total_steps: 8
 ---
 
@@ -94,7 +94,7 @@ T-00 只验 V-01、V-03 的非事件部分。Rust scalar 和 JSON 各 100 步与
 - [x] T-02 · work · 接 T-01，接各案真实入口逐例观测，验证删项、错代和执行者调换会被拒绝。V-01、V-02，AC-01。
 - [x] T-02b · work · **修复 Phase（首批 1422/1426 比较器与 100 步串联增量加固，并核销上游修复 Phase）**。接 T-02，在同一冻结组合复核 T-00 成果，补齐差额并逐项闭环：① 加固 `tests/aac-syntax/tests/m4/corpus.rs`：移除 `build_manifest_from_suite` 静态预设 `Verified`、`run_rust_scalar_with` 改用真实无损重构判定 `lossless`、`compare_observation_pair` 补全 `entrypoint`/`build_version`/`platform`/`status` 核对；② 修复 `tests/aac-syntax/tests/m4/incremental.rs` 100 步循环（改为 `old_out = inc` 真实串联，错误步传 `&finc_bad`，补仓库内可重放的生成式前端与 JSON 100 步串联、真实 `f"..."` 源、`reused_decls > 0` 及真正等长词法负控）；③ 逐项核销 Parser-021 `T-04b`、1428 `T-02b`、1429 `T-02b`、1430 `T-01b`、1431 `T-02b` 的落地提交与真实调用链证据，未核销项不得宣布第二批出口通过。V-01、V-03，AC-01、AC-02。
 - [x] T-03 · work · 接 T-02b，运行只读宿主对照及回退复建，核对文本改写和实际调用路径。V-02、V-03，AC-02。
-- [ ] T-04 · work · 接 T-03，执行 §6 并集，输出逐项差异和宿主交接，列 1418～1420 最终交件后须重算部分。V-01～03，AC-01、AC-02。
+- [x] T-04 · work · 接 T-03，执行 §6 并集，输出逐项差异和宿主交接，列 1418～1420 最终交件后须重算部分。V-01～03，AC-01、AC-02。
 - [ ] T-05 · review · 接 T-04，独立在同树复核 §6 的真实路径与失败出口，记录结论。AC-03。
 - [ ] T-06 · merge · 接 T-05 通过，复验并合回 `aace-dev`，沉淀 SD-01、报告、路线和归档，核清理结果。AC-04。
 
@@ -213,6 +213,52 @@ T-00 只验 V-01、V-03 的非事件部分。Rust scalar 和 JSON 各 100 步与
 - **§5.3 调用链**（在 `66004bd5` 干净检出上核实，均有定义与调用点）：`auto-ui-compiler/src/ui_gen/rust.rs:13756` `rewrite_if_event_arg`，`:13659` 调用——后端发射期文本改写，责任仓 `auto-ui`；`age-ace-session/src/age_session_core.rs:551/560/596` `send_args`/`send_args_to`/`send_args_to_component`，内部调 `ace_core::source::age_component::ScenarioOp::send_args_from_values`——1297 用例第 41、43 行走此入口；`auto-lsp/src/diagnostics.rs:192` `check_ace_project(AceEngineChoice::AceAV, …)`，实现在 `auto-lang` 的 `auto_host_runtime`。
 - **1431 编辑器序列**：由 `m4::editor_diagnostics` 22 例在受影响组实跑覆盖，含 `t01_lsp_inputs_frozen_with_independent_positions`（`LSP_VERSION_SEQUENCE`）。诊断原文、版本与清空以 `v02_late_result_is_refused_and_fix_clears` 等用例为准。**真实 LSP 进程未运行**，按 §6 归 UI 的 LSP 接入案；`UNLOCATED` 与原始 EOF 记录的分列见 1431 报告 §3，本案未新增观测。
 - 未验项：T-04～T-06、§6 并集在冻结提交上的复验、SD-01、路线回填。两组检出在 T-06 按守卫规则清理。
+
+2026-12-24 · stage: work (T-04) · PLAN-1432 r4 · outcome: **execution_done**（6/8）· worktree: `~/.codex/worktrees/lang-1432/auto-lang` · branch: `plan-1432-dev` · 并集提交 `9c99a3e1db`；其上 `37bcb017e3` 仅含 SD-01 文档 · next: review / T-05，在 `37bcb017e3` 上复核并集。
+- **§6 并集**（`t04/union`，`t04/run_union.sh`，提交 `9c99a3e1db`，`source_state == prepared_source_state == dd72ba2990f0…`，`gate_passed: true`，等空闲后启动，driver 141.137 s；启动瞬间系统负载 23.85，无 cargo 进程，逐例耗时偏保守）：
+
+| 组 | 执行 / 排除 | 组内最高单测 | 结果 | 用时 |
+|---|---:|---:|---|---:|
+| `ace-aac` | 28 / 0 | 1.531 s | PASS | 6.4 s |
+| `ace-aac-frontend` | 131 / 3（既有 `#[ignore]`） | 10.958 s（见下） | PASS | 33.4 s |
+| `ace-aac-incremental` | 37 / 0 | 3.854 s | PASS | 9.8 s |
+| `ace-semantics` | 307 / 0 | 0.546 s | PASS | 5.9 s |
+| `ace-lowering` | 12 / 0 | 0.095 s | PASS | 0.5 s |
+| `ace-spark-av` | 4 / 0 | 48.421 s（1383 既有） | PASS | 50.4 s |
+| `ace-spark-a2r` | 19 / 0 | 30.065 s（1383 既有） | PASS | 33.1 s |
+| `auto-ace-config` | 1 / 0 | 0.005 s | PASS | 0.3 s |
+
+  合计 **539/539**。本案触面只在 `tests/aac-syntax/tests/m4/`，按 §6 起始组执行，未再扩组。1383 的既有用例 19–48 s 与 1431 的 `editor_diagnostics::v03_domain_string_producer_is_unlocated_and_classes_stay_apart` 10.958 s 均为既有用例，照实报告、未改动。
+- **清单重建**：`M4_CORPUS_DUMP_MANIFEST=1` 下重建，与 T-00 文件逐字节相同（SHA-256 `c231ed1ba7906d12648d7991f4569057b42e460cb9737d2beaa4e4d39640cc4c`）。重放表导出为 `m4-consumer-replay-sheet/1`（7 行，含 `lines_differing_after_signed_sentinels`）。
+- **一次不计证的重跑**（`t04/manifest-run`）：为补清单导出重跑八组，539 例全部通过，但运行期间提交了 `37bcb017e3`，门禁报 `code/config/inputs changed during execution`、`gate_passed: false`。这是门禁的应有行为；该次结果只取清单文件，不作通过证据。有效证据为 `t04/union`。
+- **冷/热与复用**：`consumer_replay` 不新增工程；其原生闭包首次构建计入首轮（合并在别名+借用用例里 15.0 s、普通函数 11.2 s），缓存命中后 0.005–8.130 s。峰值内存未测。
+- **逐项差异（交上游，本案不修）**：
+
+| # | 差异 | 归属 |
+|---|---|---|
+| 1 | 别名 `1088`、借用 `1086`、插值 `1079`、AGE `1095` 在 `scalar` 档两端均出错并恢复成不同的树（归一后 35 / 19 / 241 / 14 行） | PLAN-1423、1424、1425 |
+| 2 | Rust 受检车道：别名停在 `resolve`，借用与 AGE 停在 `bind` | PLAN-1425 |
+| 3 | 增量 `1096` 错误步与修复步的复用声明数为 0 | PLAN-1426 |
+| 4 | `auto-config.at` 无 `reuse` 属性，配置文档零复用 | Parser-021 |
+| 5 | `corpus.rs` 只把 `u32::MAX` 转有符号，其余节点哨兵仍按无符号打印 | PLAN-1422（本案未改比较器，以归一化对比旁证） |
+| 6 | 1431 用例超 10 s 门（三次 10.958–11.350 s，自记 5.633 s） | PLAN-1431 |
+| 7 | `8125b5c`、`2f7175c` 只在 `plan-021-dev`，未进 `auto-parser` 主线；示范语法为 9 个目录而非“八门” | Parser-021 |
+| 8 | `auto-ui@66004bd5` 的锁与 `auto-lang@master@953795de86` 差一条 `chrono` 依赖边 | auto-ui |
+
+- **宿主交接（哪些要接宿主、哪些留在后端发射）**：
+
+| 样本 | 现有来源 | AACE 结果 | 下一步 | 当前负责仓与替代条件 |
+|---|---|---|---|---|
+| AGE 事件 `send_args("Add", 7)`、`(5)` | `AgeSession::send_args` → Rust 参考 `ScenarioOp` | 1430 受检执行，`(7,7)`、`(12,5)` | **要接宿主** | `auto-ui`；1430 已交，由宿主接入批切换 `send_args` |
+| 事件实参 `if cond { … } else { … }` | `rewrite_if_event_arg` 文本改写 | 未产出受检表达式 | **留后端发射** | `auto-ui`；待 AACE 产出受检事件 HIR/IR 表达式后退场 |
+| 工程诊断 | `check_ace_project(AceEngineChoice::AceAV)` | 1431 工程诊断投影 | **要接宿主** | `auto-ui` + `auto-lang`；接通后复验 1430 的实参定位再切换 |
+| 编辑器序列 | 1431 的 22 例（进程内） | 同左 | 真实 LSP 进程归 UI 的 LSP 接入案；Windows 专属进程归 M8.5-C | `auto-ui` |
+| `s3` 坏编辑保旧后修复 | `AgeSession::update_body` | — | 已验证，无需接入 | — |
+| 普通函数、别名、借用、插值、配置、增量 | Rust 参考与生成前端 | 见上表 #1–#5 | 后端对齐，不接宿主 | 语言仓各案 |
+
+- **1418～1420 之后须重算的部分**：三案为 M3/M3.5 签收案，其报告未给 1432 留重算项，本案度量不取自它们的交付件。唯一绑定是 `language.suite.ad`（SHA-256 `939069704eed…`）；若其最终交付改动语料，须重算清单分母与七类样本。
+- **SD-01 已备**（`37bcb017e3`，待复审）：`docs/specs/auto-test-case/aac-language-parity.md` 新增 §5.1。
+- 未验项：T-05 独立复审、T-06 合并与清理；`37bcb017e3` 上的并集复核；路线 `#spark-second` 回填；峰值内存；真实 LSP 进程。两组检出（`lang-1432`、`lang-1432-prev`）待 T-06 清理。
 
 ## 10. 待澄清事项
 
