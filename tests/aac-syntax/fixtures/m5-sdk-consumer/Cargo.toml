@@ -1,0 +1,10 @@
+[package]
+name = "m5-sdk-consumer"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "PLAN-1442 minimal offline consumer for the M5 generated AACE frontend SDK (standard library only)"
+
+[workspace]
+
+[dependencies]

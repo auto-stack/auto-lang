@@ -185,3 +185,14 @@ PLAN-1055 在共享条件循环规则中从组合 profile 选取一个 `cond` �
 - **接收规则**：已取消则不发布也不清空；帧必须完整且退出码一致；响应的受影响文档集须等于当前打开的文档集并逐个核对版本与打开代（入口不符 `StaleEntry`，其余 `DocumentsChanged`）；配置与生成包须与当前一致（`ConfigChanged`、`FrontendChanged`）；每条诊断须落在受影响文档上。通过后受影响的每个文档写入新计数，0 即清空；任一步不通过，已发布内容原样保留。
 - **不提供**：声明索引、测试发现、事件检查、通用编译。既有 `check_ace_project` 等入口保持原职责。
 - **实测范围**（Spark Linux ARM64，2026-12-24）：独立进程消费真实未保存输入，坏依赖在 `util.at` 的 `28..34` 给出 `bind.unresolved`，中文、表情与 CRLF 之后为 `44..50`；修复版为 `ok publish`；反序、依赖单独变更、关闭重开、换配置、换生成包、取消、工具非零退出均不发布也不清空。单次 `check` 约 4.2 s（加载约 0.5 s，其余为生成版在 AV 上的真实检查）。未验 Windows、Aunix 与真实编辑器宿主。
+
+## PLAN-1442 增量（SD-01，仅 `aace-dev` 研发线生效）
+
+本节把 PLAN-1438 的仓内落盘重开约定扩展为最小离线 SDK 交付与独立消费/回退契约；仅 Spark Linux ARM64 研发范围生效，`master` 与产品线（Windows、Aunix）不变，跨端重建交 M8.5。
+
+- **打包与运行工具**（`tests/aac-syntax/examples/m5-frontend-sdk.rs`）：`package` 复用 1438 `publish_assembled_profile` 校验并落盘原始十文件闭包，再把工具、`template/` 消费模板、运行说明与 `manifest.m5sdk` 写入独立交付目录；`verify`、`parse`、`reference` 分别负责接收校验、运行时源码解析与 Rust 语法运行时独立对照，`deps`/`version` 报告工具运行库与版本。打包暂存后原子发布，绝不改写闭包、夹具或原始生成包；交付工具在打包阶段去除调试符号，清单绑定实际交付字节。
+- **外层清单与独立传递**：`manifest.m5sdk` 为固定行格式，声明 SDK/工具版本、配置/profile/Overlay、生成器与来源提交、独立锁摘要（`tool_lock_sha256`、`generator_lock_sha256`）、构建机/运行宿主/目标、所需系统库、工具摘要、闭包十文件清单与树摘要、模板树摘要及说明摘要。生产侧把同一清单另行写到交付目录之外的 `--trusted-out`；接收端必须使用外部受信清单，禁止仅凭包内自报身份通过，且外部清单位于 SDK 目录内时拒绝。
+- **接收预检（消费端与工具双侧）**：标准库 Rust 消费模板 `tests/aac-syntax/fixtures/m5-sdk-consumer/` 不依赖任何外部 crate，复制到空白目录后可在空 `CARGO_HOME`、独立 `CARGO_TARGET_DIR` 下离线锁定构建。消费端在启动已安装工具前核对宿主/目标、声明的系统运行库文件、包清单与外部可信清单逐字节一致、工具 SHA-256/字节数及闭包精确文件集与逐文件摘要；随后按 `installed/<active>` 相对路径调用工具。工具端再次核对宿主/目标、实际运行库与清单一致、工具版本/摘要、包清单、模板树、说明、闭包经 `reopen_assembled_profile` 对内部 PLAN-1438 锁复验并比对身份字段；配置、profile、Overlay、host、目标、工具版本、清单或模块不符均在使用前具名拒绝。
+- **运行时源码与结果**：`parse` 在预检后读取消费方运行时提供的绝对于文本文件（拒绝符号链接、非 UTF-8 与超过 512 KiB），以真实生成闭包装配 AV 驱动，输出 `IDENTITY|`/`LOCKED|`/`STRICT|`/`OBSERVE|`、规范化 `CST`/`DIAGS`/`AST` 及 `ROLES|`/`QUERY|`，并记录 `LOADED|` 工具、清单、受信清单、闭包及逐模块实际路径与摘要；`reference` 输出同版式 CST/DIAGS/AST 供独立对照。坏输入保留错误节点与实际诊断位置，严格路径返回拒绝码；`auto`（含 `auto-file-mode`）与 `auto-plain` 对同一 `#[script]` 源显示 `file-mode-item` 差异。
+- **更新、回退与保留**：接收端可在旁路版本目录预检候选 SDK，只有通过后由 `active` 切换；坏候选不得影响当前可用版本。切换成功后回退旧 `active` 必须复现初次结构与诊断；原始十文件闭包目录和已安装旧版本保持不改写。`verify.sh` 以独立命名 case 覆盖 V-01/V-02/V-03（含被禁止路径访问检查、同名异实现工具、篡改模块并重写内层清单、错宿主、缺运行依赖、移除安装工具但原路径存在），各 case 以独立消费进程运行。
+- **交付与范围**：交付布局分离 `tool/`、`closure/`、`template/`、`README.md` 与 `manifest.m5sdk`；说明记录最小配方、实际字节数、失败分类及 Windows/Aunix 缺少的本机工具与 M8.5 重建步骤。失败分类包括 `manifest-mismatch`、`host-mismatch`、`unsupported-tool-version`、`missing-runtime-dependency`、`tool-missing`、`tool-sha-mismatch`、`closure-missing`、`closure-entry-mismatch`、`closure-module-missing`、`closure-sha-mismatch`、`trusted-not-absolute`、`trusted-inside-sdk`、`tool-failed`、`tool-output-invalid`。仅 Spark Linux ARM64 实测；不声明 Windows、Aunix 或产品线装载结论。
