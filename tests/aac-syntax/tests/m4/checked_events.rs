@@ -945,6 +945,39 @@ fn v03_shadowing_multi_payload_and_unused_handler_parameter() {
         );
         assert_eq!(stages(block), CLEAN_STAGES, "{name}: {block:?}");
     }
+    // The handler local declarations (`let` and `var`) also publish.
+    for (name, block) in names.iter().zip(&reports) {
+        let hir = line(block, "HIR|");
+        assert!(
+            hir.starts_with("HIR|MIR aac.base-mir/1 ") && hir.ends_with("|-1|-1"),
+            "{name}: {block:?}"
+        );
+        assert_ne!(line(block, "ABC|"), "ABC|", "{name}: {block:?}");
+    }
+}
+
+#[test]
+fn v01_handler_local_declarations_feed_the_state() {
+    // `let` and `var` locals of the handler carry the payload into the
+    // model cell: `total = delta + delta + 1`.
+    let source = node_with_handler(
+        "            let doubled int = delta + delta\n            var total int = doubled\n            total = total + 1\n            .count = total\n",
+    );
+    let parsed = parse_ast_rows(&source, 0);
+    let set = handler_row(&parsed, &source, "Set");
+    let reports = analyze(&[owned_program(source.clone(), vec![])]);
+    let block = &reports[0];
+    assert_eq!(stages(block), CLEAN_STAGES, "{block:?}");
+    assert!(
+        line(block, "HIR|").starts_with("HIR|MIR aac.base-mir/1 "),
+        "{block:?}"
+    );
+    let events = LinkedEvents::link(block).unwrap_or_else(|e| panic!("link: {e}"));
+    assert_eq!(events.cells(), vec![0]);
+    // `.count = total` stores, it does not accumulate: each dispatch writes
+    // the payload's own value.
+    assert_eq!(events.send(set, &[7]), vec![15]);
+    assert_eq!(events.send(set, &[5]), vec![11]);
 }
 
 #[test]

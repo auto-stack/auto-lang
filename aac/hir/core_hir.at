@@ -5783,10 +5783,23 @@ fn age_handler_emit(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
     if (form == "age-on-let" || form == "age-on-let-soft" || form == "age-on-var" || form == "age-on-let-let" || form == "age-on-let-var" || form == "age-on-let-tail") {
         var local = stmt
         if (form == "age-on-let" || form == "age-on-let-let" || form == "age-on-let-var") {
-            let tail = child_with_kind(pg, ast, links, stmt, "age-on-let-tail")
-            if (tail >= 0) { local = tail }
+            // `let` keyword row -> `age-on-let-let` -> tail.
+            let inner = child_with_kind(pg, ast, links, stmt, "age-on-let-let")
+            if (inner >= 0) {
+                let tail = child_with_kind(pg, ast, links, inner, "age-on-let-tail")
+                if (tail >= 0) { local = tail }
+            }
         }
-        let value = child_with_role(pg, ast, links, local, "value")
+        var value = child_with_role(pg, ast, links, local, "value")
+        if (value < 0) {
+            // A `let` tail names its parts positionally: the value is
+            // the expression after the `=`.
+            var part = first_child(links, local)
+            for (part >= 0) {
+                if (kind_is(pg, ast, part, "unary-expr")) { value = part }
+                part = next_sibling(links, part)
+            }
+        }
         if (value < 0) { return failed(errors, stmt, hir_unsupported()) }
         let value_id = age_expr_id(links, expressions, value)
         if (value_id < 0) { return failed(errors, stmt, hir_unsupported()) }
