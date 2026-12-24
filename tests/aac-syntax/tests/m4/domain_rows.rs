@@ -1138,3 +1138,25 @@ fn v02_dialect_generated_bundle_consumes_real_role_rows() {
     let rrows = out.split("RROWS|").nth(1).unwrap_or("");
     assert!(rrows.contains("R "), "{out}");
 }
+
+/// PLAN-1432: the Config family's real entry for the consumer replay sheet.
+/// Runs the frozen independent sample `label` (`conf-a` / `conf-b`) through
+/// the same generated-frontend consumer as the mapping tests and returns
+/// the whole consumer output together with the projected text of the
+/// top-level `cfg-pair` (the structure read-back).
+pub(crate) fn config_readback(label: &str) -> (String, String) {
+    let (bundle, domain) = match label {
+        "conf-a" => (custom_bundle("conf-a"), CONF_A_DOMAIN),
+        "conf-b" => (custom_bundle("conf-b"), CONF_B_DOMAIN),
+        other => panic!("unknown Config sample {other}"),
+    };
+    let out = run_consumer(
+        &bundle,
+        CONFIG_THREE_DEP,
+        "",
+        domain,
+        &format!("1432-cfg-{label}"),
+    );
+    let projected = proj_text(&out, 5).to_string();
+    (out, projected)
+}

@@ -1176,3 +1176,26 @@ fn v03_with_clause_constraint_in_handler() {
         )
     );
 }
+
+/// PLAN-1432: the AGE family's real entry for the consumer replay sheet.
+/// Drives the same checked-event driver as the Counter tests and returns
+/// `(message, arguments, model cells)` after each dispatch, starting from
+/// the linked initial state.
+pub(crate) fn counter_dispatch_trace() -> Vec<(&'static str, Vec<i32>, Vec<i32>)> {
+    let parsed = parse_ast_rows(COUNTER_SRC, 0);
+    let add_row = handler_row(&parsed, COUNTER_SRC, "Add");
+    let reset_row = handler_row(&parsed, COUNTER_SRC, "Reset");
+    let delta = span_of(COUNTER_SRC, "Add(delta)");
+    let delta_span = [delta[0] + 4, delta[1] - 1];
+    let reports = analyze(&[Program {
+        modules: &[("main", COUNTER_SRC)],
+        probes: vec![probe("Add", &["int"], &delta_span)],
+    }]);
+    let events = LinkedEvents::link(&reports[0]).unwrap_or_else(|e| panic!("link: {e}"));
+    vec![
+        ("init", vec![], events.cells()),
+        ("Add", vec![7], events.send(add_row, &[7])),
+        ("Add", vec![5], events.send(add_row, &[5])),
+        ("Reset", vec![], events.send(reset_row, &[])),
+    ]
+}

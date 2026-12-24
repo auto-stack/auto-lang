@@ -602,7 +602,10 @@ fn check_key_for(case_id: &str, check_id: &str, src: &str) -> CheckKey {
     }
 }
 
-fn run_rust_scalar_exec_i32(src: &str) -> i32 {
+/// The Rust reference's execution-value lane (bind -> resolve -> typecheck ->
+/// emit -> verify -> lower -> execute). `pub(crate)` for the PLAN-1432
+/// consumer replay.
+pub(crate) fn run_rust_scalar_exec_i32(src: &str) -> i32 {
     let inputs = vec![PackageModuleInput {
         package: "app".to_string(),
         version: "0.1.0".to_string(),

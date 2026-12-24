@@ -3,6 +3,7 @@
 //! `portable_frontend.rs`.
 
 pub mod checked_events;
+pub mod consumer_replay;
 pub mod corpus;
 pub mod domain;
 pub mod domain_rows;

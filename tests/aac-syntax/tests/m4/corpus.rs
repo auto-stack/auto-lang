@@ -787,7 +787,10 @@ fn load_cases_sources_and_keys(pairs: &[(&str, &str)]) -> Vec<(String, CheckKey)
         .collect()
 }
 
-fn load_case_source_and_key(case_id: &str, check_id: &str) -> (String, CheckKey) {
+/// Load one corpus case's source and binding key. `pub(crate)` so the
+/// PLAN-1432 consumer replay observes the frozen samples through the same
+/// loader the corpus tests use.
+pub(crate) fn load_case_source_and_key(case_id: &str, check_id: &str) -> (String, CheckKey) {
     load_cases_sources_and_keys(&[(case_id, check_id)])
         .into_iter()
         .next()

@@ -107,7 +107,7 @@ grammar(name: "json", revision: 1, newline: false, sync: ["comma", "rbrace", "rb
 /// Carry the actual incremental output (tree + tokens + lex_diags) into the
 /// next edit step so multi-step sequences cannot hide drift by resetting to a
 /// clean cold parse.
-fn chain_incremental(inc: IncrementalResult) -> ParseOutput {
+pub(crate) fn chain_incremental(inc: IncrementalResult) -> ParseOutput {
     ParseOutput {
         tree: inc.tree,
         tokens: inc.tokens,
