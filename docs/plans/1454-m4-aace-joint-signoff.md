@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-1454
-status: drafting
+status: executing
 feature_name: "M4 · Spark 联合冻结、复验与签收"
 author: [Codex]
 created_at: 2026-12-24
-updated_at: 2026-12-24
+updated_at: 2026-12-25
 plan_revision: 1
 priority: P1
 depends_on: [PLAN-1449, PLAN-1450, PLAN-1451, PLAN-1452, PLAN-1453, auto-ui/PLAN-289, auto-ui/PLAN-290, auto-ui/PLAN-291]
@@ -98,6 +98,8 @@ Spark 主检出 `master` 仅维护计划与路线。满足 §4 后从已核对�
 **留给 V-01～04 复核。** [1452 报告](../reports/plan-1452.md) 中的 3104 键是语料清单，`verified=0`。区分生成前端和实际使用手写前端的 Gen1，逐项核别名、借用、插值及 `age-h0` 的覆盖差异。按 [1453 报告](../reports/plan-1453.md) 区分 1096 的冷建、Config 的适用性和可复用样本。最终版重建两种 Gen1，补验真实 LSP 事件诊断与修复清空，核 AGE 会话和组件发射运行。
 
 [1450 批次](.last-batch-regression.json) 覆盖 Spark `master@b49e2b148c`，32 项通过、2 项失败、1 项不适用。AAC 1044 摘要和 Web 历史对象仍须由各自负责人处理，复验依据见 V-05。此批次未覆盖研发线，也不能代替最终组合的里程碑回归。
+
+2026-12-25 · stage: work · PLAN-1454 r1 · outcome: executing · §4 前置齐备：语言仓 1449～1453 已归档，UI-290 `auto-ui/master@9e8b5db7`、UI-291 `e5e897d2`（修复 `5edaca1e`）已交付真实采用。开工核对机器无其他构建/测试进程。专树 `~/.codex/worktrees/lang-1454/auto-lang`（`plan-1454-dev`，基线 `aace-dev@80670887db`）；UI 消费侧同级只读组 `~/.codex/worktrees/lang-1454-ui/`（`auto-ui@5edaca1e` 脱离、`auto-lang@86254dedd7`、`auto-parser@c72274ca`、`auto-web@f5ea253`、`auto-down@c4c9e89`），与 UI-291 同法分开 UI 构建依赖和生产方；材料 `P=~/autostack/plan-artifacts/plan-1454`。当前 0/6，T-01 冻结中。
 
 ## 10. 待澄清事项
 
