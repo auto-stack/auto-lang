@@ -2,19 +2,19 @@
 
 2026-12-24 · r15 · [版本路线](../../roadmap-v0.6.md#joint-m4-m13) · [研发分支](../78-v06-aace-and-product-architecture.md#aace-dev) · [前端职责](../78-v06-aace-and-product-architecture.md#generated-frontend) · [AutoParser Phase 8](../../../../auto-parser/docs/design/roadmap.md#phase8)
 
-**M4 语言仓共 24 案，已归档 17 案、执行中 1 案、已立案待执行 6 案。** [首批](#spark-first) 5/5、[第二批](#spark-second) 7/7、[第三批](#spark-third) M4 两案 2/2、[第四批](#closure) 1/1、[第五批](#gen1) 2/3、[第六批](#remaining) 0/5、[签收后主线合流](#mainline) 0/1。按归档数统计，1440 带未闭项归档。1439 归 [M5](v06-m5-delivery-roadmap.md#spark)。UI 三案已归档 1/3，Parser-020、021、027 已归档。M4 尚未签收。
+**M4 语言仓共 24 案，已归档 18 案、执行中 1 案、已立案待执行 5 案。** [首批](#spark-first) 5/5、[第二批](#spark-second) 7/7、[第三批](#spark-third) M4 两案 2/2、[第四批](#closure) 1/1、[第五批](#gen1) 2/3、[第六批](#remaining) 1/5、[签收后主线合流](#mainline) 0/1。按归档数统计，1440 带未闭项归档。1439 归 [M5](v06-m5-delivery-roadmap.md#spark)。UI 三案已归档 1/3，Parser-020、021、027 已归档。M4 尚未签收。
 
 <a id="entry"></a>
 
 ## 1. 当前实施顺序
 
-**1449 继续实施，1450、1451 可以立即分给两个独立执行者。** 三案均以 `aace-dev@8472c2b47a` 为已核输入，包含 [1432](../../reports/plan-1432.md) 的七类回放与只读宿主对照、[1447](../../reports/plan-1447.md) 的 `1d49876c01`、[1448](../../reports/plan-1448.md) 的 `60a30cab18`。新树从实际研发线建立，记录与该点的差额。
+**1449、1450 继续实施；1451 已归档交付（`aace-dev@9ed84a22fc`，采用 `auto-parser@c72274ca65aeb6cad5f6ffbe3a600597f8321b4b`）。** 三案均以 `aace-dev@8472c2b47a` 为已核输入，包含 [1432](../../reports/plan-1432.md) 的七类回放与只读宿主对照、[1447](../../reports/plan-1447.md) 的 `1d49876c01`、[1448](../../reports/plan-1448.md) 的 `60a30cab18`。新树从实际研发线建立，记录与该点的差额。
 
 | 时序 | 工作 | 下一步放行条件 |
 |---|---|---|
-| 当前三案并行 | [1449](../../plans/1449-m4-aace-gen1-build-modes.md) 执行中，[1450](../../plans/1450-m4-aace-checked-event-export.md)、[1451](../../plans/1451-m4-aace-generator-relock.md) 均可开工 | 各自独立验收、复审、合入。1449 的模式统一不阻塞另外两案 |
+| 当前并行 | [1449](../../plans/1449-m4-aace-gen1-build-modes.md) 执行中，[1450](../../plans/1450-m4-aace-checked-event-export.md) 可开工；[1451](../../plans/archive/1451-m4-aace-generator-relock.md) 已归档 | 各自独立验收、复审、合入。1449 的模式统一不阻塞另外两案；1452/1453 可用 1451 已交付输入开工 |
 | 宿主接入 | 1450 → [UI-290、UI-291](#closure) | 1450 合入后，两案分别在测试工程外重放对应输入，可用即并行。UI-289 保持归档，用同版工具准备事件诊断补验 |
-| 生成版验证 | 1451 → [1452](../../plans/1452-m4-aace-generated-replay.md)、[1453](../../plans/1453-m4-aace-generated-incremental.md) | 1451 合入并在独立新树复建后，两案并行。1452 验七类当次结果，1453 验连续状态和重开，互不等对方合入，也不等 UI |
+| 生成版验证 | 1451（已归档）→ [1452](../../plans/1452-m4-aace-generated-replay.md)、[1453](../../plans/1453-m4-aace-generated-incremental.md) | 1451 已合入 `aace-dev@9ed84a22fc`（采用 `auto-parser@c72274ca…`），两案可并行开工；1452 验七类当次结果，1453 验连续状态和重开，互不等对方合入，也不等 UI |
 | 联合冻结 | [1454](../../plans/1454-m4-aace-joint-signoff.md) → [M4 出口](#exit) | 1449～1453 已合入，UI 三案实际采用提交可得，M3/M3.5 版本清单齐备。1454 负责 UI-289 事件补验、同版复核与回归，交出签收组合、M5 输入和 M8.5 待验项 |
 | 签收后主线合流 | 1454 签收通过并归档 → [1455](#mainline) | 从冻结的 `master` 建专树，验证 `aace-dev` 合入结果与撤销路径。落地复核通过后，后续 M5～M8 研发转到 `master` |
 
@@ -27,9 +27,9 @@
 | 计划 | 优先级与状态 | 交付和验收 |
 |---|---|---|
 | [1450 · 受检事件导出与外部调用](../../plans/1450-m4-aace-checked-event-export.md) | P0 · drafting 0/6 · 可开工 | 工程外真实调用可取得来源、代次、绑定、类型、表达式、实参次序与原文位置。分别交 AGE 和组件两份调用样本及拒绝恢复证据 |
-| [1451 · 生成器版本核对、同版重锁与回退](../../plans/1451-m4-aace-generator-relock.md) | P0 · drafting 0/6 · 可开工 | 复建八配置和独立角色样本，核原锁与 Parser-027 候选，按实测确定一个版本，错包拒绝、发布失败保旧、整包回退并重开 |
-| [1452 · 生成前端七类同源回放与语义对齐](../../plans/1452-m4-aace-generated-replay.md) | P1 · drafting 0/6 · 待 1451 | 接真实生成执行者，按配置核 Rust、手写 Auto、生成 Auto 的树、诊断、位置、绑定、受检产物和执行效果。对照删行、替换、错代和哨兵编码 |
-| [1453 · 生成前端增量诊断与持久恢复](../../plans/1453-m4-aace-generated-incremental.md) | P1 · drafting 0/6 · 待 1451 | 连续错误、修复及再编辑对照冷解析，核 1096、Config、适用样本非零复用、1437/1444 严格恢复、失效与损坏隔离 |
+| [1451 · 生成器版本核对、同版重锁与回退](../../plans/archive/1451-m4-aace-generator-relock.md) | P0 · 已归档 · 6/6 · `9ed84a22fc` · [报告](../../reports/plan-1451.md) · [复审](../../reviews/plan-1451.md) | 采用 `auto-parser@c72274ca65aeb6cad5f6ffbe3a600597f8321b4b`；八配置 40 文件与六角色样本 30 文件同版重锁；旧锁 8125b5c 复建 40/40；错包拒绝、发布失败保旧与整包回退均有实测 |
+| [1452 · 生成前端七类同源回放与语义对齐](../../plans/1452-m4-aace-generated-replay.md) | P1 · drafting 0/6 · 可开工（1451 已归档） | 接真实生成执行者，按配置核 Rust、手写 Auto、生成 Auto 的树、诊断、位置、绑定、受检产物和执行效果。对照删行、替换、错代和哨兵编码 |
+| [1453 · 生成前端增量诊断与持久恢复](../../plans/1453-m4-aace-generated-incremental.md) | P1 · drafting 0/6 · 可开工（1451 已归档） | 连续错误、修复及再编辑对照冷解析，核 1096、Config、适用样本非零复用、1437/1444 严格恢复、失效与损坏隔离 |
 | [1454 · Spark 联合冻结、复验与签收](../../plans/1454-m4-aace-joint-signoff.md) | P1 · drafting 0/6 · 待联合交件 | 冻结跨仓提交和工具、主线参考差额、三类 UI 真实调用、两模式消费、恢复和批量回归。复审后按实际结果签收 |
 
 <a id="parallel"></a>

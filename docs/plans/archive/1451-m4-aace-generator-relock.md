@@ -1,6 +1,7 @@
 ---
 plan_id: PLAN-1451
-status: execution_done
+status: archived
+completion_kind: delivered
 feature_name: "M4 · 生成器版本核对、同版重锁与回退"
 author: [Codex]
 created_at: 2026-12-24
@@ -12,7 +13,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-source-frontend.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 4
+current_step: 6
 total_steps: 6
 ---
 
@@ -85,8 +86,8 @@ Spark 主检出 `master` 仅维护计划与路线。满足 §4 后从已核对�
 - [x] T-02 · work · 接 T-01，复建两版八配置与角色包，核真实诊断、编辑范围与输出，确定候选。V-01、02、04，AC-01、03。
 - [x] T-03 · work · 接 T-02，在 `m4_profiles.rs`、锁和夹具接入选定版本，验证外部发布、负控和恢复。V-01～03，AC-01、02。
 - [x] T-04 · work · 接 T-03，按 §6 核完整消费者与回退，补复建指南和差异清单。V-04、05，AC-02、03。
-- [ ] T-05 · review · 接 T-04，独立重建与变异，核实际读取者和 SD-01。AC-04。
-- [ ] T-06 · merge · 接 T-05 通过，核冻结并集与批次，合回 `aace-dev`，沉淀 SD-01、报告、路线和采用提交，归档并守卫清理。AC-05。
+- [x] T-05 · review · 接 T-04，独立重建与变异，核实际读取者和 SD-01。AC-04。
+- [x] T-06 · merge · 接 T-05 通过，核冻结并集与批次，合回 `aace-dev`，沉淀 SD-01、报告、路线和采用提交，归档并守卫清理。AC-05。
 
 ## 9. 复审记录
 
@@ -98,7 +99,20 @@ Spark 主检出 `master` 仅维护计划与路线。满足 §4 后从已核对�
 - **T-01 版本与来源固定**　导出只读源码并向同级放真实 `auto-lang@e20293713` 检出，逐版离线构建 `auto-parser-cli --features dialect --bin auto-parser`。`--locked` 四版均首败（`Cargo.lock` 缺 `ace-native -> "rustix"` 一行）；记录 `logs/Cargo.lock.<short>.diff`（恰 `+ "rustix",`）后以 `--offline` 构建并还原源码锁。二进制 SHA-256：`8125b5c` `7c164b6d9d7d1aca…`、`2f7175c` `79841b308b1a81d2…`、`dfbe052` `b162f41e7472ac2e…`、`64219b2` `823c1b7beeb9a3ae…`、`c72274c` `ae8c1d645263e207…`。逐对 `git diff --name-status <旧> <新> -- 'crates/*/src/**' Cargo.toml Cargo.lock`：`8125b5c→6ca4374` core 5 文件变、生成器对象同 `4cc6b0b8…`；`8125b5c→c72274c` 生成器 `4cc6b0b8…→2888a2ab5207…`（`v2-fstr-capture-t04b→v3-inc-diags-host-output`）；`64219b2→c72274c` 范围 0 文件且生成器同对象。文法 `grammars/auto-source.at` SHA-256 `f5d5b424d6fb9820…a988`（五版一致）。
 - **T-02 重建与选型**　每版两新目录生成八配置并逐字节比较（全 deterministic）、`--check`、单字节与 CRLF 篡改/恢复。`8125b5c` 复建 40/40 与仓内锁及原夹具逐字节一致（scalar 290,027 B 等）；`64219b2` 与 `c72274c` 八配置输出逐字节相同，均相对原锁每配置 `rt`/`kinds`/`parser` 仅横幅 `source_hash` 一行、`lexer` +43/−1、`ast` +151/−14，总字节各 +8,002（scalar 298,029；age-package 648,664 等，详表见 `docs/guides/m4-generator-relock.md`）。六角色样本用 1429 §4 输入重建：`2f7175c` 复建无 `format_mode` 且 `--check` 不拒 CRLF，不能复现原夹具（报告所述生成器不成立）；`dfbe052`/`288c0bc`（同生成器对象 `f5957ac2…`，`v2-fstr-capture`）与仓内六样本 30/30 逐字节一致，确认原来源；`c72274c`（与 `64219b2` 相同）六样本独立重生成并 `--check` 通过。**V-01/02**：八配置与角色身份以文件级摘要/横幅证据固定；同 GrammarId 的 `conf-a`/`conf-b` 交换映射、换入他包模块与伪造身份均由新锁在编译前具名拒绝（`m4::generator_relock::v02_…`）。**V-04**：导出旧树 `old-probe-lang` 实跑旧锁：新增词法错误编辑 `aace_incremental_report` 返回 `MATCH 0`（不比较词法诊断），头字段 `2147483648` 触发 AV `trap:Overflow`；候选在保留前缀、删除、新增、后缀平移四类编辑上 `MATCH 1` 且 `aace_incremental_diag_report` FRESH/INC 逐行一致，三种越界头 `BAD_BOUNDS`，`aace_host_semantic_dump` `same=111/layout=0,0,0`，坏页/预填发布 `-1` 且无半包。1436 参考提交 `d51298ef6`/`8b607017a` 不在 `aace-dev`（`git merge-base --is-ancestor` 均否），其 3 文件 +994/−67 改动与候选生成差额独立记录，不混为实际生成差异。**选型**：原锁阻断必验增量诊断与越界拒绝，采用已修复且复验的 `auto-parser main@c72274ca65aeb6cad5f6ffbe3a600597f8321b4b`（含候选 `64219b2`）；历史夹具仅作对照。
 - **T-03 接入与发布/负控**　候选 40 文件替换 `tests/aac-syntax/fixtures/aace-frontend/`，同步重锁 `profiles.locked.json`、`scalar/manifest.json`、`m4_profiles.rs`（`AUTO_PARSER_COMMIT=c72274ca…`；GrammarId/domain_hash 不变、source_hash 与字节/SHA 更新）；六角色样本替换 `fixtures/aace-domain-rows/` 并更新 `domain_rows.rs` 锁与摘要（GrammarId/domain_hash 不变）。`prepare-m4-profile` 八配置外部 `--bundle` 装配落盘 9 文件/配置；`m4::generated_profiles` 外部重开 11/11 PASS（`M4_EXTERNAL_ASSEMBLED_ROOT`/`M4_EXTERNAL_BUNDLE_ROOT`，8 reopen + auto-plain 区分 + v02/v03）。负控：旧锁整包在新锁下 `SHA-256 drift` 拒绝（scalar rt expected 4d88ea95… got 376578dc…）；向既有目录发布 `output directory already exists` 且旧包 10 文件摘要不变；单字节篡改发布失败不建目录，恢复原字节后新目录发布成功（`source=external`）。旧树 `v01_external_reopen_scalar` 重开通过，确认旧包身份可回退，不冒充新锁。
-- **T-04 消费者与交付**　新增 `tests/aac-syntax/tests/m4/generator_relock.rs`（`mod.rs` 登记）V-02 与 V-04 永久断言；提交 `7f1e5428d1`。提交后固定组（`ace-aac ace-aac-frontend ace-aac-incremental`，`AAC1053_GEN1_DIR=$P/gen1/run1`，prep 5.397s，driver 47.505s，`gate_passed=true`，`source_state==prepared_source_state==6d879c94…`）：`ace-aac 28/28`、`ace-aac-frontend 133/3 排除/0 未运行`（最高单测 9.764s 既有 `editor_diagnostics::v03…`；新增两例 0.021s、0.030s）、`ace-aac-incremental 37/37`。显式消费者：`m4-project-check` 15/15（13.22s，`--test-threads=4`）且外部独立进程请求返回 `ok diagnostics`（`util.at 28..34 bind.unresolved`，总 4143 ms）；`m5-frontend-sdk` 10/10（8.31s），`--profile test` 打包工具 18,955,064 B，空白消费副本 `verify.sh` 20/20 PASS（每 case 0.018–5.783s，全部 ≤10s，含回退 A 与坏输入诊断保持）；`m5-frontend-cache` prepare auto/auto-plain（身份 `3ee3c586…`/`d433f370…`）后 15/15（5.72s）；`ace-aac-incremental` 已含 1444 store 11/11。规范增量 SD-01 已写 `docs/specs/auto-ac/aac-source-frontend.md` PLAN-1451 节，指南 `docs/guides/m4-generator-relock.md` 已交；`m5-sdk-consumer/README.md` 当前生成器更新为 `c72274c`。**未验/限制**：Windows/Aunix、真实 UI/LSP 宿主、1450 未合入事件外部调用、1453 连续编辑、1454 联合冻结；SDK fixture 与 `Cargo.lock` 未改；工作分支未合入前不得视为交付。
+- **T-04 消费者与交付**　新增 `tests/aac-syntax/tests/m4/generator_relock.rs`（`mod.rs` 登记）V-02 与 V-04 永久断言；提交 `7f1e5428d1`。提交后固定组（`ace-aac ace-aac-frontend ace-aac-incremental`，`AAC1053_GEN1_DIR=$P/gen1/run1`，prep 5.397s，driver 47.505s，`gate_passed=true`，`source_state==prepared_source_state==6d879c94…`）：`ace-aac 28/28`、`ace-aac-frontend 133/3 排除/0 未运行`（最高单测 9.764s 既有 `editor_diagnostics::v03…`；新增两例 0.021s、0.030s）、`ace-aac-incremental 37/37`。显式消费者：`m4-project-check` 15/15（13.22s，`--test-threads=4`）且外部独立进程请求返回 `ok diagnostics`（`util.at 28..34 bind.unresolved`，总 4143 ms）；`m5-frontend-sdk` 10/10（8.31s），`--profile test` 打包工具 18,955,064 B，空白消费副本 `verify.sh` 20/20 PASS（每 case 0.018–5.783s，全部 ≤10s，含回退 A 与坏输入诊断保持）；`m5-frontend-cache` prepare auto/auto-plain（身份 `3ee3c586…`/`d433f370…`）后 15/15（5.72s）；`ace-aac-incremental` 已含 1444 store 11/11。规范增量 SD-01 已写 `docs/specs/auto-ac/aac-source-frontend.md` PLAN-1451 节，指南 `docs/guides/m4-generator-relock.md` 已交；`m5-sdk-consumer/README.md` 当前生成器更新为 `c72274c`。**未验/限制**：Windows/Aunix、真实 UI/LSP 宿主、1450 未合入事件外部调用、1453 连续编辑、1454 联合冻结；消费模板源码与 `Cargo.lock` 未改（仅 `m5-sdk-consumer/README.md` 当前生成器说明更新）；工作分支未合入前不得视为交付。
+
+
+2026-12-24 · stage: review · PLAN-1451 r1 · scope: final · outcome: **pass** · reviewed_commit: `7f1e5428d1b5bf0754d6180009c906b70331504e`（文档修复 `4a23d4cfca`、复审文档 `9ed84a22fc` 为 docs-only 后继）· worktree `plan-1451-dev`，基面 `aace-dev@8472c2b47a` · reviewer: 独立只读复审子代理（独立上下文，未参与实现；材料 `review/`）· [formal review](../../reviews/plan-1451.md)。
+- **独立复现**　八配置和六角色样本独立重建两次，40/40 与 30/30 逐字节一致；历史 `8125b5c` 40/40、`dfbe052` 30/30、`2f7175c` 不能复现 conf-a 且 CRLF 不拒绝、`64219b2==c72274c` 均复核；独立发布八配置到新目录并外部重开 25 用例通过（5.03s）；变异模块 `SHA-256 drift` 拒绝且无目录/既有包不变；旧锁整包被新锁拒收；旧树物质探针重跑 `MATCH 0`/`trap:Overflow`；新 `generator_relock` 2/2（0.05s）；1436 两提交非 `aace-dev` 祖先。
+- **发现**　Round 1 `needs_fix`：F-01 SD-01 对 GrammarId/`validate_custom_bundle`/历史样本计数失实；F-02 指南两处摘要前缀与输入保留位置不准。有界 docs-only 修复 `4a23d4cfca` 后聚焦复审 **pass**，0 阻塞发现；残余 R-01～R-06 见正式复审（R-04 措辞已在本节修正）。实现与生成物未改。
+- **待 T-06**　冻结并集/基线差额、合入 `aace-dev`、Design 78 与 M4 路线采用版本、master 报告/归档、清理与 `.retention`、批量到期核查（1451 非 10 倍数）。
+
+
+2026-12-24 · stage: merge · PLAN-1451 r1 · outcome: **pass** · delivery `aace-dev@9ed84a22fc`（严格 fast-forward 自 `8472c2b47a`；实现 `7f1e5428d1`、docs 修复 `4a23d4cfca`、复审文档 `9ed84a22fc`）· `Cargo.lock`/`Cargo.toml`/`grammars/**` 零改动 · 82 文件（实现 81 文件 + 复审文档）。
+- **landed/canonical_verified**　`aace-dev` 实测 HEAD `9ed84a22fc355fb5a9fccc99c99e7677c283074b`；入库 `docs/specs/auto-ac/aac-source-frontend.md` PLAN-1451 节 SHA-256 `0551a12ba3acdef6…`、`docs/guides/m4-generator-relock.md` `f044f2bddcecb328…`、`docs/reviews/plan-1451.md` `b51bfb064323adeb…`；锁/夹具/测试常量与独立复审逐字节一致。沿用冻结提交 `7f1e5428d1` 的固定组并集 `group2`（`gate_passed=true`、`source_state==prepared_source_state==6d879c94…`、`28+133+37`、`0` 失败、`3` 既有 ignored 排除、driver `47.505s`）与显式消费者证据；docs-only 后继不改代码/依赖/输入，复用有效。
+- **归档与状态**　[报告](../../reports/plan-1451.md)、[独立复审](../../reviews/plan-1451.md) 发布；本计划移至 `docs/plans/archive/1451-m4-aace-generator-relock.md` 并设 `status: archived`/`completion_kind: delivered`；master [Design 78](../../design/78-v06-aace-and-product-architecture.md#m4-integration) 与 [M4 路线](../../design/strategy/v06-m4-delivery-roadmap.md#remaining) 已更新采用 `auto-parser@c72274ca65aeb6cad5f6ffbe3a600597f8321b4b`、1451 已归档状态与 1452/1453 可开工。
+- **批量到期**　1451 非 10 倍数且 M4 未签收，无 `cargo t all` 到期；1450 十倍号由 1450 处理。
+- **待清理**　worktree `~/.codex/worktrees/lang-1451/auto-lang`、分支 `plan-1451-dev`、空组目录与 `plan-artifacts/plan-1451` 在清理核验后登记最终收据。
 
 ## 10. 待澄清事项
 

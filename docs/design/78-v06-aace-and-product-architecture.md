@@ -190,7 +190,7 @@ M4 用显式选择并行运行生成版和手写版。共同能力按相同输�
 
 **[1450](../plans/1450-m4-aace-checked-event-export.md) 的受检事件。** 输入至少能唯一定位源码快照、目标组件、模块代次和配置。结果绑定实际生产工具与生成包，公开检查形成的绑定、实参次序、载荷类型、可用于发射的表达式信息和原文范围。AGE 在效果前核对同代检查结果，组件按检查给出的绑定和求值次序发射。错误与传输失败可区分，拒绝后保留旧良品。测试内的 `AAC1430_PROBES` 继续用于对照，调用方不能借它自行声明类型、范围或成功。UI-290 与 UI-291 分别按独立调用样本验收交接。
 
-**[1451](../plans/1451-m4-aace-generator-relock.md) 的版本选择。** 对生成器源码、依赖、配置、文法、角色映射、五文件、适配器和锁分别核实来源。[1432 的更正](../reports/plan-1432.md#generator-audit)表明旧锁 40 份文件未覆盖独立 Config 样本。以同版重建和显式回退证明可复现。Parser-027 的候选变更必须在语言仓重放，版本号或 GrammarId 相同不足以复用输出。
+**[1451](../plans/archive/1451-m4-aace-generator-relock.md) 的版本选择（已归档 `aace-dev@9ed84a22fc`）。** 对生成器源码、依赖、配置、文法、角色映射、五文件、适配器和锁分别核实来源。[1432 的更正](../reports/plan-1432.md#generator-audit)表明旧锁 40 份文件未覆盖独立 Config 样本。2026-12-24 采用 `auto-parser@c72274ca65aeb6cad5f6ffbe3a600597f8321b4b`（含 Parser-027 候选 `64219b2`，修订 `v3-inc-diags-host-output`）：八配置 40 文件和六角色样本 30 文件在 Spark 独立重建并同版重锁（GrammarId 与领域映射摘要不变，`source_hash` 与字节摘要更新）；原锁 `8125b5c` 复建 40/40，但 V-04 新增词法错误编辑 `MATCH 0` 且越界头 `trap:Overflow`，候选四类编辑 `MATCH 1`/`BAD_BOUNDS`/host `same=111`，支持错包拒绝、发布失败保旧与整包回退重开。1429 六样本实际由 `dfbe052`/`288c0bc`（`v2-fstr-capture`）生成而非 `2f7175c`；1436 参考提交不在 `aace-dev`。版本号或 GrammarId 相同仍不足以复用输出。[报告](../reports/plan-1451.md) · [复审](../reviews/plan-1451.md)
 
 **同版后的两个消费者。** [1452](../plans/1452-m4-aace-generated-replay.md) 逐类对照 Rust、手写和生成版在同一输入实际达到的阶段。[1453](../plans/1453-m4-aace-generated-incremental.md) 独立检验连续状态、诊断保留与冷建、持久恢复和失效。两案共享 1451 的已交付输入，不共享可写运行状态。1452 的增量行用自身实测，1453 负责跨步、跨进程的证据，两者在最终组合核对。
 
