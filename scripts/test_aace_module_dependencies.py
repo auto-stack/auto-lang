@@ -672,7 +672,7 @@ class IdentityUnit(unittest.TestCase):
                 self.assertEqual(set(found), {"identity.unit.reverse-edge"})
                 self.assertEqual(self.kinds("gaps"), [])
                 hits = [v for v in load_summary(ARTIFACTS / "t-identity.json")["violations"]
-                        if needle in v["path"][0]["text"]]
+                        if needle in v["path"][0]["conditions"][0]["target"]]
                 self.assertTrue(hits, done.stdout)
                 for hit in hits:
                     self.assertEqual((hit["start"], hit["end"]), (str(IDENTITY_UNIT), owner))
@@ -680,7 +680,7 @@ class IdentityUnit(unittest.TestCase):
                 self.assertIn(f"VIOLATION identity.unit.reverse-edge {IDENTITY_UNIT} -> {owner} "
                               f"({IDENTITY_UNIT}:", done.stdout)
                 self.assertIn(f"  reason: the identity unit may not reference {owner}", done.stdout)
-                self.assertIn(f"  path: {IDENTITY_UNIT} -> {owner} [", done.stdout)
+                self.assertIn(f"  path: {IDENTITY_UNIT} -> {owner} [source {needle}", done.stdout)
 
     def test_a_mention_inside_a_comment_or_string_is_not_a_reference(self):
         self.edit(IDENTITY_UNIT, lambda text: text.replace(
