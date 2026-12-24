@@ -127,7 +127,7 @@ fails the required verify output contract.
 Only Spark Linux ARM64 is accepted here; the product line (`master`, Windows,
 Aunix) is not changed. To rebuild the delivered SDK on another host, build
 `m5-frontend-sdk` with `--offline --locked` on that host, generate/verify the
-five generated modules from the locked generator (`auto-parser@8125b5c`,
+five generated modules from the locked generator (`auto-parser@c72274c`,
 `profiles.locked.json`), package on that host (`strip` is required at packaging
 to keep the delivered tool minimal) so build host/target/libraries and tool
 SHA-256 match, then run this same offline consumer acceptance. The verification

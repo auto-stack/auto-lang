@@ -224,7 +224,7 @@ pub const FROZEN_REPLAY: &[ReplaySpec] = &[
     ReplaySpec {
         family: "config",
         sample: NO_CASE,
-        replayed: "conf-a | conf-b (fixtures/aace-domain-rows, auto-parser@2f7175c)",
+        replayed: "conf-a | conf-b (fixtures/aace-domain-rows, auto-parser@c72274c)",
         negative: "domain_rows::v02_incomplete_byte_bases_refused_before_consumption",
         entrypoint: "domain_rows::config_readback",
         baseline_executor: FrontendExecutor::HandwrittenAutoAv,

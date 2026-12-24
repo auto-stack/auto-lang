@@ -22,153 +22,153 @@ use ace_aac_syntax_conformance::DIGEST_SOURCE;
 const DOMAINS_AT: &str = include_str!("../../../../aac/semantics/domains/domains.at");
 const DOMAIN_ROWS_AT: &str = include_str!("../../../../aac/semantics/domains/domain_rows.at");
 
-// PLAN-1429 independently generated custom bundles (auto-parser@2f7175c).
+// PLAN-1429 independently generated custom bundles (auto-parser@c72274c).
 // Locked `(name, bytes, sha256)` rows; see the plan §9 for the generator
 // commands (Config `--domain-map`, UI `--domain-map` and `--dialect`).
 const CONF_A_LOCK: &[(&str, usize, &str)] = &[
     (
         "aace_frontend_rt.at",
-        37697,
-        "92fcb8e53d453dad256acb48dc601f6ce7f8f1a91d7f088b7f876454886292b3",
+        38843,
+        "3556762b4cd333ebf1a37b91ef5579b5a2b15e0d3243b0501209386d760bace6",
     ),
     (
         "aace_gen_kinds.at",
         66939,
-        "37e1d24ca97442ce46b26d08e8bf95fffdeff0c75c9a01ca759abfe924cb8b50",
+        "0324998aabb665686f7c6eb7d38177d6dd9c25de1f85d5545bcbc2048cd90c8c",
     ),
     (
         "aace_gen_lexer.at",
-        78139,
-        "2c50aeab2df7c70a6e7552534f8e492c1d21042d63c92e2285c55cca77c20e15",
+        79976,
+        "68ee103a044303f3e18e70d3a80bc157c43a7a2a72b4d0f00443e2e7fc6c9375",
     ),
     (
         "aace_gen_parser.at",
         119955,
-        "a6258e9f3517fa0baf35cbb58860e89bdffa9d618cc79778ec49c7bf76c6be70",
+        "fbff751dded3e75a3aa27ce62a047d192f88979550ed25d0e86663f52a61b5fe",
     ),
     (
         "aace_gen_ast.at",
-        33465,
-        "b233eb3df37f91ffbaf55c5e9d43ccaa07f7114685d6799aa265daf7503d48e1",
+        50576,
+        "d3df2e2c9cd0ae2cff0912462c14de48b941ca07f140eab9efbd73108a8dba70",
     ),
 ];
 const CONF_A_GRAMMAR: &str = "auto-source/config-document+auto-config";
 const CONF_A_GRAMMAR_ID: &str = "130f7519724d77c03e26d759a74c43c163993b5a13209752c9b50b86a0ed02cd";
 const CONF_A_DOMAIN: &str = "90b3c4d025db64549b677d0bee91e7ccfedae23f0dcbb201fdfc11f3a6038f17";
-const CONF_A_SOURCE: &str = "0f67469954ef6a08469f2f60646da09eed7abca0577d54078f5719f402a57eb4";
+const CONF_A_SOURCE: &str = "ae05d28db19cc6f327d04798c2cacba6b61c47c4a9e77c045a5ce0cdc90c1441";
 const CONF_B_LOCK: &[(&str, usize, &str)] = &[
     (
         "aace_frontend_rt.at",
-        37697,
-        "28ff427eb5616e550f4dd553113a02515cc12482b0b81925146a6ea0b29b3a1d",
+        38843,
+        "c84bfd7c49fce64d4710e0618baa236a6636a75bd6189b4f2fe507440f090307",
     ),
     (
         "aace_gen_kinds.at",
         66941,
-        "68dd611eb14077efa18566a30af201c3a9ff1c545bf6c2a04557f25f6956c2dd",
+        "3bd648a94f0e82d0da02ee075ba95470d45adeed9a8c662de0128d955dba4d23",
     ),
     (
         "aace_gen_lexer.at",
-        78139,
-        "0aa0a2cde10c8060bb145a174dd00d5ddb7fdea127b1709ac2ecdf24304e620b",
+        79976,
+        "9febca2a951cc890d2be971e08f1a0449b01566972e30a6c5a3070336cac3874",
     ),
     (
         "aace_gen_parser.at",
         119955,
-        "2a46c8ec92acc666ba1487536378632cb332eb272650845f5bf1f7d9798eba3f",
+        "c56b7f2aa866b77186a8cf8581ba6ae4eb9d271ac60ddd7bc5c4ec86e7ebd4c3",
     ),
     (
         "aace_gen_ast.at",
-        33465,
-        "4a4c714ffcf597c0a0ea252bf53b7af3531856bf47419466a1aad964c9468280",
+        50576,
+        "f2a3f827ca0298274dfe6fd8e626ae8200ef81fa46e8619e06d3dd48ba7887e0",
     ),
 ];
 const CONF_B_DOMAIN: &str = "f6ea943467939859c42a4208cc4ce5b580d7bd00205f6bf92aa3280873951213";
-const CONF_B_SOURCE: &str = "2404f24c8e37a0a0d74fa4950d6b6623f40c37a317a6b32cca419c859470c4b4";
+const CONF_B_SOURCE: &str = "59da158ff4f0febd325230e9bb6fa749ff9b880e7ad3610bbb5ba92249fc8ed5";
 const CUS_A_LOCK: &[(&str, usize, &str)] = &[
     (
         "aace_frontend_rt.at",
-        37660,
-        "6eb63d60d27800fd4c732f586a68d6442cd2ece549d6ce05e6b0234e490ae1f0",
+        38806,
+        "557916ee8ca723e6a15df3e42b36f4092dd345e11874f2f0324a33fb82946c5e",
     ),
     (
         "aace_gen_kinds.at",
         7130,
-        "0b468c7304976376fb5974ecfa4b927ee208d0c2ec41c155ca368a5ad9104f72",
+        "a51d1e4213d2c689b101cc1c6f58ed0ecbbfb5a9cc759b9516f915a798987f02",
     ),
     (
         "aace_gen_lexer.at",
-        43096,
-        "05d3e5009a5253774faa738f5c835609b3ae3c30fb282b75da3d66d1fb5217fb",
+        44933,
+        "3dfe0348576c4eba79d80c6e99d6d53661d97c12c374dae7c55433f86faf9653",
     ),
     (
         "aace_gen_parser.at",
         71999,
-        "5cfedf09c9e5c012d2cc5102020d25ccbabbee1118c05d018706cc4596d2e5ed",
+        "79b9329dc8f382e384e01cce58eae1c5425325af1d90f4a764daaed57d805634",
     ),
     (
         "aace_gen_ast.at",
-        33428,
-        "10f24b71ecf23efefd2eef31cae5172c7be26ee0ed6ba88a27f45bede065f4db",
+        50539,
+        "5bbb72f654278cc0b6fa87121dbd79b5c79c9c60a397cf645774bd3a83b7ad2f",
     ),
 ];
 const CUS_A_GRAMMAR_ID: &str = "176919ecdc004b8d511c36245df34be4a59308dc6c875e854b35cf6a66549ed8";
 const CUS_A_DOMAIN: &str = "69b9bd7d3f61853ca3e490ac4661c04575a52e417846123d5be001a78d4400e0";
-const CUS_A_SOURCE: &str = "be57b3b5fcce837529ad7e821489330b39b4b63ca5d65c45ae9139b2af41d3e1";
+const CUS_A_SOURCE: &str = "ec284c645498757ff7e3f9e652597d7d075e9ba5bc90e3c0887e6db054ab4479";
 const CUS_B_LOCK: &[(&str, usize, &str)] = &[
     (
         "aace_frontend_rt.at",
-        37660,
-        "6f690e8217c40132122106a071f25848d163c2d746693f5be66d087523f15186",
+        38806,
+        "7607e8efe3cdb7fce64395607765e005a102909e2ebf8b0ddc0149afa6b107c7",
     ),
     (
         "aace_gen_kinds.at",
         7130,
-        "3ed1bd84415b7e7e0e1d0c8172fa2438e381c8c35d92f5ebbf243f48143ad69c",
+        "ececf861c2ed40142410d9b71948a7b590739ad727c200f27c3bc31fb7e8bb16",
     ),
     (
         "aace_gen_lexer.at",
-        43096,
-        "49b0cd8e924ca57e877b450a271ff147d3f6f108c0c7a451902e2e3204bbf36a",
+        44933,
+        "7eed232cc91d08cc7ac208bd012309bfe470a653ecb4910ae5cc13754541666a",
     ),
     (
         "aace_gen_parser.at",
         71999,
-        "1a476040e3886f2fd394b078087e7797e703bd2616f747e2b4ec1dd0c0bf098d",
+        "15d7d73ce31fe7cec6c7e9ef6f4d72a1d897a5a2efa154f5f1b01bde7ee81285",
     ),
     (
         "aace_gen_ast.at",
-        33428,
-        "c98ef4f7c7148f3192b8bd030f77385f1a8b5ee00431427848f6123a40972383",
+        50539,
+        "f6ad732f8c9cbc753d0169d52a49cf2ca66ba7acb29bf6326efce7cd1bae28a8",
     ),
 ];
 const CUS_B_DOMAIN: &str = "a3e80d0b84aee1719e53760dea9e26b9efbda9eecc46aef1fb20a190dbbc8e37";
-const CUS_B_SOURCE: &str = "0f4bb2a08dc14d9dd6efe684edbf3f78aa690f1db7a8c561ca60d3d325362c64";
+const CUS_B_SOURCE: &str = "2c71788e889d79a3ce2b93d15fdb9624a9bddf7d47fd64e933f38719d8c9602a";
 const UI_COMPONENT_LOCK: &[(&str, usize, &str)] = &[
     (
         "aace_frontend_rt.at",
-        37707,
-        "12a434a868392ed75af7acc5a5fe5e3964d21d7f5714bd171896eed353c3e5f5",
+        38853,
+        "a0fdb8026a660b5e0cd46af44b6258fbc7c2c19e8993afed0f3aa90331453fad",
     ),
     (
         "aace_gen_kinds.at",
         135437,
-        "bf6134dd073176a35c1db2385e3c8d141aa75d4dde487b027d78932a85935966",
+        "e956ad60d19a3396d145ddf4c50940ff8700331e80d907c177749b4ad4887c1a",
     ),
     (
         "aace_gen_lexer.at",
-        78548,
-        "80313298a2a4d76aa5c2d5596635bbfee18f93b963720f777da2b77cccfdb180",
+        80385,
+        "ca3b2be66b6fbf737a8c21b9dba6c1f40648d3d76a468d167c4a15d805581258",
     ),
     (
         "aace_gen_parser.at",
         235734,
-        "ca04ca01aa335f317070dcd1abfc5fc587d57cdd2422eec40f45ed5f6915aeee",
+        "39907d2fb74f4ad8a3fae8277b1713495b7b7a26175a893c1a7ee10cdfa4941f",
     ),
     (
         "aace_gen_ast.at",
-        33475,
-        "4713fd9c520eeb2b435834208edc9e2b66e32a153996f9ed8f80d9e2ee675c11",
+        50586,
+        "95601ed3eab734d594648fdfa95dcee57a792f9f734f56a3cfb844fea773a8d9",
     ),
 ];
 const UI_COMPONENT_GRAMMAR: &str = "auto-source/age-component+auto-ui-component";
@@ -177,40 +177,40 @@ const UI_COMPONENT_GRAMMAR_ID: &str =
 const UI_COMPONENT_DOMAIN: &str =
     "a4164a6750d6a31e4230468f76d73d90ceb1b9f29d19556798dd38e6d487fa6f";
 const UI_COMPONENT_SOURCE: &str =
-    "2ca0d9c4536179e42e2cb65c76d7ffb7dbf219093f5805366bb827bfff294372";
+    "5f4b9bdac6f14db4c4bebd4614e3bbcb348f9148831f2999354845759144f05d";
 
 const MINI_AGE_LOCK: &[(&str, usize, &str)] = &[
     (
         "aace_frontend_rt.at",
-        37659,
-        "93ad389efb4218378c05e8c8499d95212d16ca31f3ef2be6c55d8412edd361fe",
+        38805,
+        "45894eb52e3f674725a37ff56430f619ac3a2a2e3a0866414c8dabc7dd7a7288",
     ),
     (
         "aace_gen_kinds.at",
         21179,
-        "dd82199c10bf10af76cee2e6e51e7f48626c219c2f2ddae7e4c3f9f1bf175d7f",
+        "2f53585737dfacdb62f04029b0e5b4acf66f7a31a0428b0f9073f4fe42eb56d0",
     ),
     (
         "aace_gen_lexer.at",
-        50134,
-        "8ef50b3af637a0fdbd6eb72b6eaadc1d7f351d2ffa0cc89d8d52bd96d7f61ff5",
+        51971,
+        "ab5c1b9cbc23cd81aef972fc7dc551721d41caa9bdb1acdbd66d73a646cc503b",
     ),
     (
         "aace_gen_parser.at",
         80926,
-        "403e5168a4b2ebc2a6ef501933292651accad9dc2905cf799f5eb0b0bcd6937f",
+        "f5aadd75ae84e60b510b57ef32a387200c90f53e3fd6fdb938051f40d006b778",
     ),
     (
         "aace_gen_ast.at",
-        33427,
-        "67f2e43fcf1d5f608ecaac5dabf2b3dc8be46604d6e84b3f72bf40671e49a005",
+        50538,
+        "d4d46cb6a26933127d4a1938706c97b006a42d96f9761e346ca2cf9e9316da71",
     ),
 ];
 const MINI_AGE_GRAMMAR: &str = "mini-age";
 const MINI_AGE_GRAMMAR_ID: &str =
     "b3833991fa80b5d29d5dacd8dd566d76a761de7c700f367ac592677f72448e97";
 const MINI_AGE_DOMAIN: &str = "d60e6b630aa7b4285aea16c158ff4495975665e81474f0e6141a33dd18f4a500";
-const MINI_AGE_SOURCE: &str = "5863ced6b3889e0431fef6927a60275167b03306072a7caa4f41e23659f6d9ed";
+const MINI_AGE_SOURCE: &str = "3427d7920ff7f13b1e4f1c50739d17754f2b039d70d6115b63ba25758ccdd738";
 
 const GENERATED_FILES: [&str; 5] = [
     "aace_frontend_rt.at",

@@ -1,6 +1,6 @@
 {
   "schema": "m4-aace-frontend-pin/1",
-  "auto_parser_commit": "8125b5ca075bf4913bee00faca9d03229c7bea1f",
+  "auto_parser_commit": "c72274ca65aeb6cad5f6ffbe3a600597f8321b4b",
   "grammar_name": "auto-source/scalar",
   "grammar_path": "grammars/auto-source.at",
   "grammar_source_sha256": "f5d5b424d6fb98207410b9eab2d0864fd2b5ab8d7f977f0bfdef66fa1a55a988",
@@ -8,7 +8,7 @@
   "grammar_id": "c6105d6196fe36b4b8e7113bfedfb5a24858ddb9376787f3bc62d935dfaa00c4",
   "codec_version": 6,
   "contract_version": 2,
-  "source_hash": "f0bd9c04bd7bebda586968ed2957b08c139727a36199539c77a01e9d7cb44e05",
+  "source_hash": "b6e489cc603b196cc961dea18e52f4b5d66254330de72a5289e54e43d68fd069",
   "internal_page_elems": 256,
   "host_page_elems": 32768,
   "max_source_bytes": 524288,
@@ -16,27 +16,27 @@
     {
       "name": "aace_frontend_rt.at",
       "bytes": 38815,
-      "sha256": "376578dc507bbff150bfc578a4479d2153803837cfa31eeb2b9fd2f7dfde9083"
+      "sha256": "4d88ea95e16852bccf312ee92ff4da90ea2a9653fcbe20efe936f348024d7b1b"
     },
     {
       "name": "aace_gen_kinds.at",
       "bytes": 42717,
-      "sha256": "9b67a799220311045e346528aacbbfdcbf8d5bc6804602a9da2be2f857508722"
+      "sha256": "a503abecf670af1af9facc33eaa4791a7396dbf967cc7ddc90af8b76b4f089b7"
     },
     {
       "name": "aace_gen_lexer.at",
-      "bytes": 77712,
-      "sha256": "e396e97e98b516e8bf3c49c1da317a5c77e1454ccd14fb96c2cb9ceb39ecc84c"
+      "bytes": 79549,
+      "sha256": "c4eefe0a8a8a35ed1216b014a33e28258c6d82689828aad62ba199817db528bc"
     },
     {
       "name": "aace_gen_parser.at",
       "bytes": 86400,
-      "sha256": "43d56d7704786a741a56d908544c99e938eab8f0ade923bdc064ff1600d54c44"
+      "sha256": "962f7e4435b42489bbf2793b138c622fc584de69fe53b319f76cf926103ee029"
     },
     {
       "name": "aace_gen_ast.at",
-      "bytes": 44383,
-      "sha256": "14301ae0d55aac63f9c51f6d0c3a7cc882997dc3479e75004e76063e3f7eb85b"
+      "bytes": 50548,
+      "sha256": "8c055cd1f1fbecd9b12d021ad24885d88618113c9cf34d69673c2422aafdda59"
     }
   ]
 }

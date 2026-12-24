@@ -4,7 +4,7 @@
 //!
 //! Each test runs fast (`<= 10.000s` in debug/test profile) with zero implicit
 //! builds. The standalone full generated-bundle replay (100-step scalar +
-//! 100-step JSON on the `auto-parser@2f7175c` generated Auto frontend, all 4
+//! 100-step JSON on the `auto-parser@c72274c` generated Auto frontend, all 4
 //! overlays, and all 8 demo grammars with cold/incremental/RSS measurements) is
 //! executed explicitly in `~/autostack/plan-artifacts/plan-1426/`.
 
