@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1440
-status: executing
+status: reviewed
 feature_name: "M4 · AACE 生成前端的只检查入口与跨文件诊断响应"
 author: [Codex]
 created_at: 2026-12-23
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-source-frontend.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-lang/a2r-std, auto-lang/auto-ape, auto-lang/auto-api-gen, auto-lang/auto-playground, auto-lang/auto-project-model, auto-lang/auto-generation-core]
-current_step: 8
+current_step: 9
 total_steps: 11
 ---
 
@@ -110,7 +110,7 @@ Auto 源模块、已锁生成包、ARM64 AV、Rust 进程驱动和独立解码�
 - [x] T-06 · work · 接 T-05，在 `~/.codex/worktrees/lang-1440-p2/auto-lang`（`plan-1440-p2-dev`，基于 `master`）修 7 项平台无关失败（§5 第二阶段前 5 条），逐项做还原负控。V-04，AC-05。
 - [x] T-07 · work · 接 T-06，为 4 项 Windows 专属测试加门控，并让 1 项 MSVC 专属期望随平台取值，核 `scripts/test-groups.toml` 与治理账本无需随动。V-05，AC-06。
 - [x] T-08 · work · 接 T-07，在 Linux 重跑受影响的固定组 `a2r-std`、`auto-ape`、`auto-project-model`、`auto-playground`、`auto-api-gen`、`auto-generation-core`、`web-delivery-controls`，记录逐项结果。V-06，AC-06。
-- [ ] T-09 · review · 接 T-08，独立沿 §6 重验 V-04～V-06，核产品零改动、无断言放宽、门控范围最小。AC-07。
+- [x] T-09 · review · 接 T-08，独立沿 §6 重验 V-04～V-06，核产品零改动、无断言放宽、门控范围最小。AC-07。
 - [ ] T-10 · merge · 接 T-09，合入 `master`，关闭 `D-BATCH-1440-PLAN041-SUBSTR-ASSERT`、`-A2R727-LINUX-QUEUED-DEADLINE`、`-WINDOWS-ONLY-TESTS`、`-AUTO-APE-PYTHON-PATH`，重跑整仓 `cargo t all` 并推进收据，回填报告后归档清理。AC-08。
 - [ ] T-11 · work · （阻塞）`scripts/test-governance/web-test-migrations.json` 钉住的历史提交 `e45399a63` 不在 Spark 克隆中，需从 Windows 机带入该对象或由维护者重新绑定；解阻前 `D-BATCH-1440-WEB-MIGRATION-HISTORY-PIN` 保持 OPEN，`web-delivery-controls` 组保持红。
 
@@ -185,17 +185,18 @@ Auto 源模块、已锁生成包、ARM64 AV、Rust 进程驱动和独立解码�
 | --- | --- | --- | --- | --- | --- |
 | new | 1440 r2 | 2 | pass | 追加 T-06～T-11；无规范增量；Windows 门控效果在 Spark 不可验，T-11 阻塞 | work（T-06） |
 | work | 1440 r2 | 2 | pass | T-06～T-08 完成，提交 `8afebbfae`（专树 `~/.codex/worktrees/lang-1440-p2/auto-lang`，分支 `plan-1440-p2-dev`，基线 `master@85819d8b8`）。仅测试代码，`crates/**/src` 非测试改动为零。下一步 review（T-09） | review（T-09） |
+| review | 1440 r2 | 2 | pass | phase 复核，`reviewed_commit` `8afebbfae`，0 阻塞发现；复核人重跑六组 279/279，独立重做 3 个文件的还原负控。见[复核记录](../../reviews/plan-1440.md#independent-phase-review--plan-1440-r2第二阶段-t06t-08)。下一步 merge（T-10） | merge（T-10） |
 
 **第二阶段 work 证据（2026-12-24，Spark Linux aarch64）。**
 
 - 命令：`python3 scripts/fixed-tests.py <组…> --prepare-only` 后 `--run-prepared <prepared.json> --out <新目录>`；`AUTO_MAN_ROOT=/home/zpm/autostack/auto-man`（`auto-api-gen` 的基线测试经该环境变量找同级仓，专树路径下默认回退到 `D:/autostack/auto-man`）。产物在 `plan-artifacts/plan-1440/auto-lang/p2/`。
 - 受影响六组（`affected-run-2`，准备 24.4 s，运行 9.6 s）：`a2r-std` 119、`auto-ape` 40、`auto-project-model` 42、`auto-playground` 12、`auto-api-gen` 5、`auto-generation-core` 61，共 279 项全通过，`gate_passed=true`。`auto-playground` 由 16 降为 12，即 4 项门控测试在 Linux 不再被发现。
-- 还原负控（`revert/*.log`，`cargo nextest run -p <crate> --lib -E <test>`，逐个文件还原到 `HEAD` 版本后重跑）：`substr`、`/STACK`、`plan727`、`tauri`、绝对路径各 1 项失败；`auto-ape` 3 项失败。7 项全部重新变红，随后恢复修法。
+- 还原负控（`revert/*.log`，`cargo nextest run -p <crate> --lib -E <test>`，逐个文件还原到修复前的基线版本（`85819d8b8`）后重跑）：`substr`、`/STACK`、`plan727`、`tauri`、绝对路径各 1 项失败；`auto-ape` 3 项失败。7 项全部重新变红，随后恢复修法。
 - `plan727` 第一版桩读到首字节即断连，job1 立即 `Transport`；改为读到对端关闭后通过（单独重放 8/8，约 0.75 s）。原测试在同一构建上仍 3/3 返回 `Transport`。
 - `web-delivery-controls`（`web-run`）：19 项，仅 `test_combined_migration_requires_all_current_passes` 1 项错误（缺失历史提交 `e45399a63`，T-11 阻塞），其余通过。
 - 未执行：Windows 上的任何验证；整仓批次（归 T-10）。
 - 本地修正两条：`/STACK` 测试用平台化期望替代门控（见 §5）；门控数由 5 改为 4。
-- 待定：专树 `Cargo.lock` 有 cargo 补写的 `a2r-std` → `chrono` 一行（与主检出未提交改动相同），未提交，是否随本计划合入由用户裁定。
+- 专树 `Cargo.lock` 的 `a2r-std` → `chrono` 一行（与主检出未提交改动相同）：用户裁定“合入”，随本计划提交。
 
 两端差额：语言仓已交独立命令、请求与响应格式及接收规则；UI 仓 LSP 尚未接入（`crates/auto-lsp/src/diagnostics.rs` 仍走 `check_ace_project`），URI 与 UTF-16 发布、Windows 与 Aunix 复验均未做。
 
