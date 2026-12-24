@@ -368,8 +368,26 @@ pub fn render_compile_manifest(
 
 pub fn parse_compile_manifest(text: &str) -> Result<CompileManifest, String> {
     let lines: Vec<&str> = text.lines().collect();
+    if lines.len() < 2 {
+        return Err("compile manifest has fewer than two lines".into());
+    }
+    // Historical readers consumed only the fingerprint and executable digest
+    // lines; keep accepting that two-line prefix. Cache entries additionally
+    // require key/purpose/backend/format fields in read_cached_entry.
     if lines.len() < 4 {
-        return Err("compile manifest has fewer than four lines".into());
+        return Ok(CompileManifest {
+            fingerprint: lines[0].to_owned(),
+            digest: lines[1].to_owned(),
+            runtime_identity: lines.get(2).copied().unwrap_or("").to_owned(),
+            tool_identity: String::new(),
+            rustc_args: Vec::new(),
+            key: None,
+            purpose: None,
+            backend: None,
+            format: None,
+            linker_identity: None,
+            rustc_identity_digest: None,
+        });
     }
     let args_idx = lines[3..]
         .iter()
