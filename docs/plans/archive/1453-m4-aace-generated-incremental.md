@@ -1,6 +1,7 @@
 ---
 plan_id: PLAN-1453
-status: execution_done
+status: archived
+completion_kind: delivered
 feature_name: "M4 · 生成前端增量诊断与持久恢复"
 author: [Codex]
 created_at: 2026-12-24
@@ -12,7 +13,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-incremental-driver.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 4
+current_step: 6
 total_steps: 6
 ---
 
@@ -20,7 +21,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-**P1 · 执行中，与 1452 并行。** 从上一步实际返回的增量状态继续编辑，核错误与修复、复用证据及重启后的身份准入。与 [1452](1452-m4-aace-generated-replay.md) 并行。
+**P1 · 执行中，与 1452 并行。** 从上一步实际返回的增量状态继续编辑，核错误与修复、复用证据及重启后的身份准入。与 [1452](../1452-m4-aace-generated-replay.md) 并行。
 
 ## 1. 目标
 
@@ -36,9 +37,9 @@ Auto 生成前端、Rust 增量驱动、AV、独立原生缓存示例、ManagedS
 
 ## 4. 需求分析与背景调查
 
-[Design 78 §2.3](../design/78-v06-aace-and-product-architecture.md#m4-integration) · [M4 第六批](../design/strategy/v06-m4-delivery-roadmap.md#remaining) · [规范总览](../specs/overview.md) · [aac-incremental-driver](../specs/auto-ac/aac-incremental-driver.md)
+[Design 78 §2.3](../../design/78-v06-aace-and-product-architecture.md#m4-integration) · [M4 第六批](../../design/strategy/v06-m4-delivery-roadmap.md#remaining) · [规范总览](../../specs/overview.md) · [aac-incremental-driver](../../specs/auto-ac/aac-incremental-driver.md)
 
-[1451](archive/1451-m4-aace-generator-relock.md) 已复审合入。先在本树复建同版包和独立 Config，核对通过后执行 T-01。`8472c2b47a` 的 `tests/aac-syntax/tests/m4/incremental.rs` 已有 Rust scalar、JSON 各 100 步，`v01_generated_scalar_chained_incremental_on_av` 有生成版 4 步。[1432](../reports/plan-1432.md) 的 1096 错误与修复步复用数为零。`grammars/overlays/auto-config.at` 未声明复用，须核实际文法。原锁与 [Parser-027](../../../auto-parser/docs/plans/archived/027-aace-incremental-diagnostics-and-host-output.md) 的词法诊断不同。另接 [1437](../reports/plan-1437.md) 严格恢复和 [1444](../reports/plan-1444.md) 缓存。
+[1451](archive/1451-m4-aace-generator-relock.md) 已复审合入。先在本树复建同版包和独立 Config，核对通过后执行 T-01。`8472c2b47a` 的 `tests/aac-syntax/tests/m4/incremental.rs` 已有 Rust scalar、JSON 各 100 步，`v01_generated_scalar_chained_incremental_on_av` 有生成版 4 步。[1432](../../reports/plan-1432.md) 的 1096 错误与修复步复用数为零。`grammars/overlays/auto-config.at` 未声明复用，须核实际文法。原锁与 [Parser-027](../../../../auto-parser/docs/plans/archived/027-aace-incremental-diagnostics-and-host-output.md) 的词法诊断不同。另接 [1437](../../reports/plan-1437.md) 严格恢复和 [1444](../../reports/plan-1444.md) 缓存。
 
 本案独占 `incremental.rs`、`tests/incremental/tests/{session_restore,store}.rs` 和必要的 `aac/store/frontend_cache.at`、`tests/aac-syntax/examples/m5-frontend-cache.rs`。在原模块内加测试。只读 1451 的包、锁和装配器，1452 的七类表、比较器与注册。不使用其他专树产物。
 
@@ -46,7 +47,7 @@ Auto 生成前端、Rust 增量驱动、AV、独立原生缓存示例、ManagedS
 
 1. 明确每步的旧状态、编辑字节、实际受影响范围和期望。接 `chain_incremental`，当前步增量结果进入下一步，冷解析只作独立预期。记录真正复用、明确冷建、输入拒绝和恢复，不能用同一份新结果两次比较。对拒绝编辑保留上次有效快照。
 2. 保留现有长序列，补生成版长序列与词法诊断变化。核保留前缀、重扫区、后缀偏移及顺序。分别验证可复用的未改声明和不得复用的受影响声明。若 Config 确无复用声明，明列文法证据和退回原因，另用适用正例验证非零复用。
-3. 在独立进程验证严格恢复、同键重开、身份失配、损坏隔离、修复再命中。记录实际读写、拒绝原因、发布与代次。错误响应、超时、写入失败和重启后不得把无效结果作为最新良品。向 [1454](1454-m4-aace-joint-signoff.md) 交重放输入、实际身份、分步对照和拒绝分类，更新 M4 与 1444 接入边界。
+3. 在独立进程验证严格恢复、同键重开、身份失配、损坏隔离、修复再命中。记录实际读写、拒绝原因、发布与代次。错误响应、超时、写入失败和重启后不得把无效结果作为最新良品。向 [1454](../1454-m4-aace-joint-signoff.md) 交重放输入、实际身份、分步对照和拒绝分类，更新 M4 与 1444 接入边界。
 
 ### 规范增量
 
@@ -83,18 +84,18 @@ Spark 主检出 `master` 仅维护计划与路线。使用已从 `aace-dev@32828
 - [x] T-02 · work · 接 T-01，在 `incremental.rs` 接生成版跨步状态与独立冷预期，补诊断和反例。V-01～03，AC-01。
 - [x] T-03 · work · 接 T-02，在 `store.rs`、`session_restore.rs` 与缓存示例补跨进程恢复、错代和中断。V-04、05，AC-02。
 - [x] T-04 · work · 接 T-03，按 §6 跑全案对照与固定组，交复用与退回分类。AC-01、02。
-- [ ] T-05 · review · 接 T-04，独立核跨步状态、冷预期与代际。AC-03。
-- [ ] T-06 · merge · 接 T-05 通过，核冻结并集和批次，合回 `aace-dev`，沉淀 SD-01、报告与路线，归档并守卫清理。AC-04。
+- [x] T-05 · review · 接 T-04，独立核跨步状态、冷预期与代际。AC-03。
+- [x] T-06 · merge · 接 T-05 通过，核冻结并集和批次，合回 `aace-dev`，沉淀 SD-01、报告与路线，归档并守卫清理。AC-04。
 
 ## 9. 复审记录
 
 2026-12-24 · stage: new · PLAN-1453 r1 · outcome: pass · next: 1451 交付且在新树可复建后 work / T-01。用户已同意 `master@a4c1d323e5` 的 M4 路线 r13 §1.1 五案范围，Spark 取号提交 `f55652e7c8`。本次为立案核对，未实施、未运行 §6。
 
-2026-12-24 · 排期更新。`plan-1453-dev` 已从 `aace-dev@3282820921` 建树，含 1451 的 `9ed84a22fc` 和 1450 的事件入口。按 [1451 交接](../reports/plan-1451.md) 以 `auto-parser@c72274ca65aeb6cad5f6ffbe3a600597f8321b4b` 在本树复建。1449 未合入时沿用 1406，独立准备 Gen1、编辑状态与缓存，不等 1449、1452 或 UI。已见本案专树 `tests/aac-syntax/tests/m4/incremental.rs` 的跨步编辑与冷建对照改动，以及本案材料目录的 T-02 试跑记录。当前 `executing` 0/6，T-01 的锁、文法及复建证据与 T-02 的验收结果待负责人回填。
+2026-12-24 · 排期更新。`plan-1453-dev` 已从 `aace-dev@3282820921` 建树，含 1451 的 `9ed84a22fc` 和 1450 的事件入口。按 [1451 交接](../../reports/plan-1451.md) 以 `auto-parser@c72274ca65aeb6cad5f6ffbe3a600597f8321b4b` 在本树复建。1449 未合入时沿用 1406，独立准备 Gen1、编辑状态与缓存，不等 1449、1452 或 UI。已见本案专树 `tests/aac-syntax/tests/m4/incremental.rs` 的跨步编辑与冷建对照改动，以及本案材料目录的 T-02 试跑记录。当前 `executing` 0/6，T-01 的锁、文法及复建证据与 T-02 的验收结果待负责人回填。
 
 2026-12-24 · stage: work · PLAN-1453 r1 · outcome: execution_done · next: review / T-05（AC-03）。
 
-- **树与基线**：`~/.codex/worktrees/lang-1453/auto-lang`，`plan-1453-dev`，基线 `aace-dev@3282820921`。提交：`1530193f6d`（T-01/T-02 生成版跨步链）、`5855d9731c`（T-03 跨进程恢复、错代与中断）、`618d40d2c`（SD-01，docs-only）。重锁身份不变：`auto` 闭包 `3ee3c586…`、`auto-plain` `d433f370…`（与 [1451 报告](../reports/plan-1451.md) 一致）。
+- **树与基线**：`~/.codex/worktrees/lang-1453/auto-lang`，`plan-1453-dev`，基线 `aace-dev@3282820921`。提交：`1530193f6d`（T-01/T-02 生成版跨步链）、`5855d9731c`（T-03 跨进程恢复、错代与中断）、`618d40d2c`（SD-01，docs-only）。重锁身份不变：`auto` 闭包 `3ee3c586…`、`auto-plain` `d433f370…`（与 [1451 报告](../../reports/plan-1451.md) 一致）。
 - **范围**：`tests/aac-syntax/tests/m4/incremental.rs`（+10 用例）、`tests/incremental/tests/session_restore.rs`（+2 用例与子进程探针）、`tests/incremental/tests/store.rs`（+1）、`tests/incremental/support/frontend_cache_cases.at`（+`generation_sequence_report`）、`tests/aac-syntax/examples/m5-frontend-cache.rs`（宿主修复、钩子、变异体、+8 用例）、`docs/specs/auto-ac/aac-incremental-driver.md`（SD-01）。1451 的包、锁与装配器只读。
 - **V-01～03（AC-01）**：生成版 100 步连续有效/错误/修复混合编辑，每步 token、CST、诊断与投影 AST 同独立冷解析一致，10 个错误步有诊断；路径与诊断数同 Rust 运行时。1096 删/补 `}` 两步为明确冷建（`fb=2`，Rust `NoConvergence`）；Config 单顶层声明、八配置 `rule_is_reuse=false`，走增量词法路径、候选 0。词法诊断前缀保留、后缀平移、重扫区删除/新增；跨 256/512 页界；越界与标量中间的编辑被拒；两类状态篡改与强制冷建对照均被识别。
 - **V-04/05（AC-02）**：六轴、删身份、换包、损坏记录在独立工作进程拒绝并具名；损坏→隔离代冷建修复→下一进程命中成链；身份比较变异体在六轴记录上准入而真实闭包拒绝。新代写入中断（记录已入库、根与指针未切，退出码 70）后指针与旧代不变，新进程热读最近良品。持久 AV 会话以子进程严格恢复：四种坏身份记录具名拒绝后愈合；被拒编辑、过期候选、取消候选不替换最近良品，新进程观察到它并再编辑等于重建。
@@ -138,6 +139,12 @@ Spark 主检出 `master` 仅维护计划与路线。使用已从 `aace-dev@32828
 未验：Windows/Aunix 与真实宿主接入（M8.5）；F-01 修复前的完整复用率。合并前由 merge 复核冻结并集与未执行项（AC-04）。
 
 2026-12-24 · stage: review · PLAN-1453 r1 · outcome: needs_fix → 有界修复 1 · [独立复审](../reviews/plan-1453.md)（`reviewed_commit 618d40d2c`，复审提交 `d8d4db1678`）。F-01 新增区域 rustfmt 偏差、F-02 两个未用包装的 dead-code 告警、F-03 SD-01 方位词，三项均为机械项；验收实质无缺陷，复审者自行重放了指针守卫变异并实测新例冷缓存耗时。修复提交见专树 `plan-1453-dev` 最新提交；受影响复验 `session_restore`+`store` 12+12、缓存示例 23 通过，新例 6.6～8.2 s。next: 聚焦复审后 execution_done → reviewed。
+
+2026-12-24 · stage: review · PLAN-1453 r1 · outcome: pass · 聚焦复审确认 F-01～F-03 关闭，无新发现（复审提交 `d81cdb1f8d`，`reviewed_commit e59506f680` 为修复提交；原复审 `49cc88410c` 保留）。
+
+2026-12-24 · stage: merge · PLAN-1453 r1 · outcome: delivered · 变基到 `aace-dev@270b915e54`（含 1449），六个提交逐一等价（`git range-diff`）。落地提交 `50c8335565`、`4ad6191d87`、`86ae4d353e`、`49cc88410c`、`e59506f680`、`d81cdb1f8d`。严格 fast-forward `270b915e54` → `d81cdb1f8d4f70853cc8c8d5553ac8a8b8359316`。
+
+变基后重跑（`AAC1053_GEN1_DIR=$P/gen1/run2`，日志 `logs/t06-*.log`）：`m4::incremental` 17 通过 4.9 s；`session_restore`+`store` 12+12 通过 3.6 s + 17.5 s；缓存示例 `prepare` 后 23 通过 93.9 s，身份 `3ee3c586…`/`d433f370…` 不变；`prepare-gen1` 93.7 s、`--prepare-only` 3.8 s；固定组并集全 PASS（`ace-aac` 28/0、`ace-aac-incremental` 41/0、`ace-aac-frontend` 143/3 既有 ignore、`ace-syntax` 180/0），`gate_passed=true`，`source_state == prepared_source_state == 87570aaa2fe3…`。AC-04：验证了增量路径的配置为 `scalar` 与 `config-document` 生成包；明确冷建为文末编辑（1096 两步）与工作进程里的损坏读/无库；未执行项为 Windows/Aunix 与真实宿主。[报告](../../reports/plan-1453.md) · [复审](../../reviews/plan-1453.md)。
 
 ## 10. 待澄清事项
 
