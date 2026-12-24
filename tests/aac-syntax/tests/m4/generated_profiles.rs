@@ -1500,3 +1500,298 @@ fn v03_external_publish_safety_tamper_detection_and_reopen_recovery() {
     let restored_av = run_av_auto("1438-v03-restored", &mods_after).expect("restored AV");
     assert_eq!(restored_av, orig_av);
 }
+
+// ---------------------------------------------------------------------------
+// PLAN-1457: the profile identity is produced by the standalone unit
+// (`m4_profiles::profile_identity`) behind the assembly facade. These cases
+// bind the facade to that unit, refuse an unverified identity, and read the
+// published module through a reader that imports nothing else.
+// ---------------------------------------------------------------------------
+
+/// Minimal identity reader: imports only `app.profile_identity.*` and
+/// compares each function inside Auto with the given literal, reporting one
+/// `OK <name>` or `BAD <name>` line per function.
+pub(super) fn plan1457_identity_reader(expected: &[(&str, String)]) -> String {
+    let mut src = String::new();
+    for (name, _) in expected {
+        src.push_str("use app.profile_identity.");
+        src.push_str(name);
+        src.push('\n');
+    }
+    src.push_str("fn main() Str {\n    var out = \"\"\n");
+    for (name, literal) in expected {
+        src.push_str(&format!(
+            "    if ({name}() == {literal}) {{ out = out + \"OK {name}\\n\" }}\n"
+        ));
+        src.push_str(&format!(
+            "    if ({name}() != {literal}) {{ out = out + \"BAD {name}\\n\" }}\n"
+        ));
+    }
+    src.push_str("    return out\n}\n");
+    src
+}
+
+/// String and int facts of a locked profile as reader literals.
+fn plan1457_locked_expected(config: &str) -> Vec<(&'static str, String)> {
+    let locked = locked_profile(config).expect("locked config");
+    let files = fixture_profile_files(config).expect("fixture bundle");
+    let (bundle, _) = assemble_profile_files(config, &files).expect("assemble");
+    let mut expected = vec![
+        ("config_name", locked.config),
+        ("profile_name", locked.profile),
+        ("grammar_name", locked.grammar_name),
+        ("grammar_id", locked.grammar_id),
+        ("source_hash", locked.source_hash),
+        ("domain_map_hash", locked.domain_map_hash),
+    ]
+    .into_iter()
+    .map(|(name, value)| (name, format!("{value:?}")))
+    .collect::<Vec<_>>();
+    expected.extend(vec![
+        (
+            "generator_commit",
+            format!(
+                "{:?}",
+                ace_aac_syntax_conformance::m4_profiles::AUTO_PARSER_COMMIT
+            ),
+        ),
+        ("generator_banner", format!("{:?}", locked.generator)),
+        (
+            "grammar_source_sha256",
+            format!(
+                "{:?}",
+                ace_aac_syntax_conformance::m4_profiles::GRAMMAR_SOURCE_SHA256
+            ),
+        ),
+    ]);
+    let overlays = if locked.overlays.is_empty() {
+        String::new()
+    } else {
+        locked.overlays.join(",")
+    };
+    expected.push(("overlay_list", format!("{overlays:?}")));
+    expected.push(("modules_digest", format!("{:?}", bundle.modules_digest)));
+    let ints: [(&'static str, u32); 14] = [
+        ("module_count", 5),
+        (
+            "contract_version",
+            ace_aac_syntax_conformance::m4_profiles::CONTRACT_VERSION,
+        ),
+        (
+            "codec_version",
+            ace_aac_syntax_conformance::m4_profiles::CODEC_VERSION,
+        ),
+        (
+            "internal_page_elems",
+            ace_aac_syntax_conformance::m4_profiles::INTERNAL_PAGE_ELEMS,
+        ),
+        (
+            "host_page_elems",
+            ace_aac_syntax_conformance::m4_profiles::HOST_PAGE_ELEMS,
+        ),
+        (
+            "max_source_bytes",
+            ace_aac_syntax_conformance::m4_profiles::MAX_SOURCE_BYTES,
+        ),
+        ("n_tokens", locked.n_tokens),
+        ("n_rules", locked.n_rules),
+        ("n_fields", locked.n_fields),
+        ("n_scan", locked.n_scan),
+        ("n_pratt", locked.n_pratt),
+        ("start_rule", locked.start_rule),
+        ("n_domain_roles", locked.n_domain_roles),
+        ("overlay_count", locked.overlay_count),
+    ];
+    expected.extend(ints.iter().map(|(name, value)| (*name, value.to_string())));
+    expected.sort_by(|a, b| a.0.cmp(b.0));
+    expected
+}
+
+#[test]
+fn plan1457_p01_locked_identity_and_manifest_are_rendered_by_the_unit() {
+    use ace_aac_syntax_conformance::m4_profiles::profile_identity::{
+        manifest_json, GrammarCounts, IdentityFacts, IdentityShape, ManifestFile,
+    };
+    use ace_aac_syntax_conformance::m4_profiles::IDENTITY_MODULE_FILE;
+    for locked in ace_aac_syntax_conformance::m4_profiles::M4_LOCKED_PROFILES {
+        let config = locked.config;
+        let files = fixture_profile_files(config).expect("fixture bundle");
+        let (bundle, closure) = assemble_profile_files(config, &files).expect("assemble");
+        let facts = IdentityFacts::new(
+            &bundle.config,
+            &bundle.profile,
+            bundle.overlays.clone(),
+            &bundle.generator,
+            &bundle.grammar_name,
+            &bundle.grammar_id,
+            &bundle.source_hash,
+            &bundle.domain_map_hash,
+            bundle.contract_version,
+            bundle.codec_version,
+            &bundle.modules_digest,
+            IdentityShape::Locked(GrammarCounts {
+                n_tokens: locked.n_tokens,
+                n_rules: locked.n_rules,
+                n_fields: locked.n_fields,
+                n_scan: locked.n_scan,
+                n_pratt: locked.n_pratt,
+                start_rule: locked.start_rule,
+                n_domain_roles: locked.n_domain_roles,
+                overlay_count: locked.overlay_count,
+            }),
+        )
+        .expect("locked facts are stampable");
+        // the facade output is the unit's rendering of the same facts
+        let identity = closure
+            .iter()
+            .find(|(name, _)| name == IDENTITY_MODULE_FILE)
+            .map(|(_, src)| src.clone())
+            .expect("closure carries the identity module");
+        assert_eq!(identity, facts.source(), "{config}");
+        assert_eq!(identity, profile_identity_source(&bundle), "{config}");
+        let rows: Vec<ManifestFile> = bundle
+            .files
+            .iter()
+            .map(|(name, src)| ManifestFile {
+                name: name.clone(),
+                bytes: src.len(),
+                sha256: sha256_hex(src.as_bytes()),
+            })
+            .collect();
+        assert_eq!(
+            ace_aac_syntax_conformance::m4_profiles::manifest_json(&bundle),
+            manifest_json(&facts, &rows),
+            "{config}"
+        );
+        // closure order and the 5+4 module set are unchanged
+        let names: Vec<&str> = closure.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ASSEMBLED_CLOSURE_FILES, "{config}");
+    }
+}
+
+#[test]
+fn plan1457_p02_input_order_does_not_change_the_closure() {
+    for config in ["aac", "auto-plain"] {
+        let files = fixture_profile_files(config).expect("fixture bundle");
+        let (_, straight) = assemble_profile_files(config, &files).expect("assemble");
+        let mut reordered = files.clone();
+        reordered.rotate_left(2);
+        let (_, other) = assemble_profile_files(config, &reordered).expect("assemble reordered");
+        assert_eq!(straight, other, "{config}");
+        let mut reversed = files;
+        reversed.reverse();
+        let (_, other) = assemble_profile_files(config, &reversed).expect("assemble reversed");
+        assert_eq!(straight, other, "{config}");
+    }
+}
+
+#[test]
+fn plan1457_p03_locked_reader_reads_the_published_identity_on_av() {
+    for config in ["aac", "auto-plain", "age-package"] {
+        let files = fixture_profile_files(config).expect("fixture bundle");
+        let (_, closure) = assemble_profile_files(config, &files).expect("assemble");
+        let identity = closure
+            .iter()
+            .find(|(name, _)| name == "profile_identity.at")
+            .map(|(_, src)| src.clone())
+            .expect("identity module");
+        let expected = plan1457_locked_expected(config);
+        let reader = plan1457_identity_reader(&expected);
+        assert_eq!(expected.len(), 25);
+        // Only the identity module and the reader are in the program.
+        let mods = vec![
+            ("profile_identity.at".to_string(), identity),
+            ("main.at".to_string(), reader),
+        ];
+        let out =
+            run_av_auto(&format!("1457-reader-{config}"), &mods).expect("identity reader on AV");
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 25, "{config}: {out}");
+        assert!(
+            lines.iter().all(|line| line.starts_with("OK ")),
+            "{config}: {out}"
+        );
+    }
+}
+
+#[test]
+fn plan1457_p04_changed_identity_is_refused_on_reopen_and_recovers() {
+    let out = ace_aac_syntax_conformance::scratch("1457-reopen").join("profile");
+    publish_assembled_profile("aac", None, &out).expect("publish");
+    let identity_path = out.join("profile_identity.at");
+    let original = std::fs::read_to_string(&identity_path).expect("identity");
+    let changed = original.replacen("return \"aac\" }", "return \"auto-plain\" }", 1);
+    assert_ne!(changed, original);
+    std::fs::write(&identity_path, &changed).expect("tamper");
+    let err = reopen_assembled_profile("aac", &out).unwrap_err();
+    assert!(err.contains("profile_identity.at` tamper/drift"), "{err}");
+    // the same bytes under the wrong configuration name are refused too
+    std::fs::write(&identity_path, &original).expect("restore");
+    assert!(reopen_assembled_profile("auto-plain", &out).is_err());
+    // restored: the good assembly reopens again with its exact identity
+    let (bundle, closure) = reopen_assembled_profile("aac", &out).expect("reopen after restore");
+    assert_eq!(bundle.config, "aac");
+    assert_eq!(closure.len(), 9);
+    assert!(closure
+        .iter()
+        .find(|(name, _)| name == "profile_identity.at")
+        .unwrap()
+        .1
+        .contains("return \"aac\" }"));
+    let _ = std::fs::remove_dir_all(&out);
+}
+
+#[test]
+fn plan1457_p05_unstampable_facts_are_refused_before_any_output() {
+    use ace_aac_syntax_conformance::m4_profiles::profile_identity::{IdentityFacts, IdentityShape};
+    let hex64 = "a".repeat(64);
+    let make = |grammar_id: &str, codec: u32| {
+        IdentityFacts::new(
+            "aac",
+            "aac",
+            Vec::new(),
+            "auto-parser 0.1.0",
+            "auto-source/aac",
+            grammar_id,
+            &hex64,
+            &hex64,
+            ace_aac_syntax_conformance::m4_profiles::CONTRACT_VERSION,
+            codec,
+            &hex64,
+            IdentityShape::Custom,
+        )
+    };
+    assert!(make(
+        &hex64,
+        ace_aac_syntax_conformance::m4_profiles::CODEC_VERSION
+    )
+    .is_ok());
+    let err = make(
+        "abc",
+        ace_aac_syntax_conformance::m4_profiles::CODEC_VERSION,
+    )
+    .unwrap_err();
+    assert_eq!(err.field, "grammar_id");
+    let err = make(
+        &hex64,
+        ace_aac_syntax_conformance::m4_profiles::CODEC_VERSION + 1,
+    )
+    .unwrap_err();
+    assert_eq!(err.field, "codec_version");
+    assert!(
+        err.to_string()
+            .contains("profile identity field `codec_version`"),
+        "{err}"
+    );
+    // the locked shape needs a lock and agreeing overlay count
+    let bundle = {
+        let files = fixture_profile_files("auto").expect("fixture bundle");
+        let (bundle, _) = assemble_profile_files("auto", &files).expect("assemble");
+        bundle
+    };
+    let mut drifted = bundle.clone();
+    drifted.config = "not-a-locked-config".to_string();
+    let err =
+        ace_aac_syntax_conformance::m4_profiles::locked_identity_source(&drifted).unwrap_err();
+    assert!(err.contains("has no locked configuration"), "{err}");
+}

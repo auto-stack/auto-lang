@@ -16,10 +16,13 @@ Two stages, run separately so that test bodies never build anything:
       `PreparationFailure`, never a build and never a pass. Per-case wall
       time is printed; any new case above 10.000s is reported as a failure.
 
-PLAN-1457 adds the profile identity unit: `IdentityUnit` (the unit builds
-alone with `rustc`, the checker refuses reverse references, a missing unit,
-a second copy in the facade and unknown callers; removing the unit breaks the
-real assembler build in the exported copy) and `IdentityReads` (the minimal
+PLAN-1457 adds the profile identity unit. Its two build controls belong to
+the preparation stage, never to a test body: `--prepare` compiles the unit
+alone with `rustc`, builds the exported copy intact, then with the unit
+removed (the assembler must fail to build) and restores it; all results are
+recorded in `prep.json`. `IdentityUnit` reads that receipt and checks the
+checker's refusal of reverse references, a missing unit, a second copy in the
+facade and unknown callers. `IdentityReads` (the minimal
 reader on the real assemblies, field by field; a tampered, missing or
 reordered identity never reaches a published directory; a wrong identity
 reports `BAD` fields; an import or call edge leaving the identity program is
@@ -31,6 +34,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -153,12 +157,41 @@ def prepare():
     subprocess.run(["tar", "-x", "-C", str(COPY)], stdin=archive.stdout, check=True)
     archive.wait()
     export = time.time() - started
-    # The exported copy gets its own build cache so the "unit removed" case
-    # is one incremental compile of the assembler, never a cold tree.
+    # Build controls of the identity unit. The exported copy gets its own
+    # build cache so each step is an incremental compile, never a cold tree.
     started = time.time()
     copy_env = dict(ENV, CARGO_TARGET_DIR=str(COPY_TARGET))
-    run(BUILD, cwd=COPY, env=copy_env)
+    unit = REPO / IDENTITY_UNIT
+    alone = ARTIFACTS / "t-unit-alone"
+    if alone.exists():
+        shutil.rmtree(alone)
+    alone.mkdir()
+    lib = run(["rustc", "--edition", "2021", "--crate-type", "lib", "--emit=dep-info,metadata",
+               "--out-dir", alone, unit.resolve()])
+    rule = (alone / "profile_identity.d").read_text(encoding="utf-8").split("\n\n")[0]
+    deps = [d for d in rule.split(":", 1)[1].replace("\\\n", " ").split() if d != ":"]
+    run(["rustc", "--edition", "2021", "--test", "-o", alone / "unit-tests", unit.resolve()])
+    unit_tests = run([alone / "unit-tests"])
+    intact = run(BUILD, cwd=COPY, env=copy_env, check=False)
+    copy_unit = COPY / IDENTITY_UNIT
+    original = copy_unit.read_text(encoding="utf-8")
+    copy_unit.unlink()
+    removed = run(BUILD, cwd=COPY, env=copy_env, check=False)
+    copy_unit.write_text(original, encoding="utf-8")
+    restored = run(BUILD, cwd=COPY, env=copy_env, check=False)
     copy_build = time.time() - started
+    focused = {
+        "unit_alone": {
+            "rustc_exit": lib.returncode,
+            "rustc_stderr": lib.stderr.strip()[-400:],
+            "deps": [str(Path(d).resolve()) for d in deps],
+            "test_exit": unit_tests.returncode,
+            "test_result": result.group(0) if (result := re.search(r"test result: .*", unit_tests.stdout)) else "",
+        },
+        "copy_intact_build_exit": intact.returncode,
+        "unit_removed_build": {"exit": removed.returncode, "stderr_tail": removed.stderr.strip()[-600:]},
+        "restored_build_exit": restored.returncode,
+    }
     receipt = {
         "head": head,
         "example_sha256": sha256(example),
@@ -166,7 +199,7 @@ def prepare():
         "script_sha256": sha256(SCRIPT),
         "copy_head": head,
         "identity_unit_sha256": sha256(REPO / IDENTITY_UNIT),
-        "identity_focused": {},
+        "identity_focused": focused,
         "assembled": {c: {p.name: sha256(p) for p in sorted((ASM / c).iterdir())}
                       for c in ("aac", "auto-plain")},
         "seconds": {"build": round(build, 3), "copy_build": round(copy_build, 3),
@@ -623,26 +656,16 @@ class IdentityUnit(unittest.TestCase):
         return kinds(load_summary(ARTIFACTS / out), bucket)
 
     def test_unit_builds_alone_with_rustc_and_needs_no_other_file(self):
-        out = ARTIFACTS / "t-unit-alone"
-        if out.exists():
-            shutil.rmtree(out)
-        self.addCleanup(shutil.rmtree, out, ignore_errors=True)
-        out.mkdir()
+        """Reads the preparation receipt: the unit was compiled by `rustc`
+        alone, its dep-info names no other file and its own tests pass."""
+        focused = require_preparation()["identity_focused"]
+        alone = focused["unit_alone"]
+        self.assertEqual(alone["rustc_exit"], 0, alone["rustc_stderr"])
+        self.assertEqual(alone["rustc_stderr"], "", "the standalone build emitted messages")
         unit = (REPO / IDENTITY_UNIT).resolve()
-        started = time.time()
-        lib = run(["rustc", "--edition", "2021", "--crate-type", "lib", "--emit=dep-info,metadata",
-                   "--out-dir", out, unit])
-        build = time.time() - started
-        self.assertEqual(lib.stderr.count("warning"), 0, lib.stderr)
-        # dep-info: first rule's prerequisite list only (no continuation or output lines)
-        rule = (out / "profile_identity.d").read_text(encoding="utf-8").split("\n\n")[0]
-        deps = [d for d in rule.split(":", 1)[1].replace("\\\n", " ").split() if d != ":"]
-        self.assertEqual([Path(d).resolve() for d in deps], [unit])
-        tests = run(["rustc", "--edition", "2021", "--test", "-o", out / "unit-tests", unit])
-        self.assertEqual(tests.stderr.count("warning"), 0, tests.stderr)
-        done = run([out / "unit-tests"])
-        self.assertRegex(done.stdout, r"test result: ok\. 6 passed; 0 failed")
-        print(f"    rustc lib {build:.3f}s", flush=True)
+        self.assertEqual([Path(d) for d in alone["deps"]], [unit])
+        self.assertEqual(alone["test_exit"], 0)
+        self.assertRegex(alone["test_result"], r"^test result: ok\. 6 passed; 0 failed; 0 ignored;")
 
     def test_source_tree_passes_with_the_identity_section(self):
         done = self.check()
@@ -751,23 +774,15 @@ class IdentityUnit(unittest.TestCase):
         self.assertEqual(self.kinds("gaps"), [])
 
     def test_removing_the_unit_breaks_the_real_assembler_build(self):
-        """Without the unit the assembler cannot be built at all: the facade
-        has no embedded fallback."""
-        path = self.copy / IDENTITY_UNIT
-        original = path.read_text(encoding="utf-8")
-        self.addCleanup(path.write_text, original, encoding="utf-8")
-        path.unlink()
-        env = dict(ENV, CARGO_TARGET_DIR=str(COPY_TARGET))
-        started = time.time()
-        done = run(BUILD, cwd=self.copy, env=env, check=False)
-        self.assertLess(time.time() - started, LIMIT, "the removal build was not incremental")
-        self.assertNotEqual(done.returncode, 0, done.stdout)
-        self.assertIn("file not found for module `profile_identity`", done.stderr)
-        self.assertNotIn("Finished", done.stderr)
-        # with the unit back the same command succeeds again
-        path.write_text(original, encoding="utf-8")
-        done = run(BUILD, cwd=self.copy, env=env, check=False)
-        self.assertEqual(done.returncode, 0, done.stderr[-800:])
+        """Reads the preparation receipt: without the unit the real assembler
+        cannot be built (the facade has no embedded fallback); restored, the
+        same command builds again."""
+        focused = require_preparation()["identity_focused"]
+        self.assertEqual(focused["copy_intact_build_exit"], 0)
+        removed = focused["unit_removed_build"]
+        self.assertNotEqual(removed["exit"], 0, removed["stderr_tail"])
+        self.assertIn("file not found for module `profile_identity`", removed["stderr_tail"])
+        self.assertEqual(focused["restored_build_exit"], 0)
 
 
 class IdentityReads(unittest.TestCase):

@@ -1160,3 +1160,132 @@ pub(crate) fn config_readback(label: &str) -> (String, String) {
     let projected = proj_text(&out, 5).to_string();
     (out, projected)
 }
+
+// ---------------------------------------------------------------------------
+// PLAN-1457: the custom role reads its identity through the same standalone
+// unit. The identity bytes are pinned to the pre-split rendering; a reader
+// that imports only `app.profile_identity` reads it on the AV.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn plan1457_c01_custom_identity_bytes_are_pinned_to_the_pre_split_rendering() {
+    // SHA-256 of `profile_identity.at` as rendered by the assembler before
+    // the unit was split out (captured at aace-dev@80670887db).
+    let pinned: [(&str, &str); 6] = [
+        (
+            "conf-a",
+            "3f3751b4ed1fc1c088a7c1e6a7213d6f119f8d13939d6bed86d6b03d7ba15ff4",
+        ),
+        (
+            "conf-b",
+            "4febf1b6c273e02384282d5132b97110f35667e0f36e77083fec7ab39a7780ab",
+        ),
+        (
+            "cus-a",
+            "2e38a098dd577a4c3377053ee917a0812c666fbcae620873cf7ba98948931f7c",
+        ),
+        (
+            "cus-b",
+            "9cc44ae337205f55687d32e7dde4f2807700201788de9d7a6ac2807daa442c64",
+        ),
+        (
+            "ui-component",
+            "d9750dec35f1efea32beb5b914a3df1780e6bf267d0a5fb88718efc03a705b15",
+        ),
+        (
+            "mini-age",
+            "9b928b0b7f515082938ab25fc51b113a0fd955cdc8557795f9182a38ba1de97d",
+        ),
+    ];
+    for (label, expected) in pinned {
+        let closure = custom_bundle(label);
+        let identity = closure
+            .iter()
+            .find(|(name, _)| name == "profile_identity.at")
+            .map(|(_, src)| src.clone())
+            .unwrap_or_else(|| panic!("{label}: no identity module"));
+        let got = ace_core::runtime_contract::sha256_hex(identity.as_bytes());
+        assert_eq!(
+            got, expected,
+            "{label}: custom identity drifted from the pre-split rendering"
+        );
+        assert!(identity
+            .starts_with("// PLAN-1429 custom generated bundle identity (stamped by assembly).\n"));
+        assert!(
+            !identity.contains("n_rules"),
+            "{label}: custom shape has no counts"
+        );
+    }
+}
+
+#[test]
+fn plan1457_c02_custom_reader_reads_the_custom_identity_on_av() {
+    use ace_aac_syntax_conformance::m4_profiles::{
+        custom_identity_source, validate_custom_bundle, AUTO_PARSER_COMMIT, CODEC_VERSION,
+        CONTRACT_VERSION, GRAMMAR_SOURCE_SHA256, HOST_PAGE_ELEMS, INTERNAL_PAGE_ELEMS,
+        MAX_SOURCE_BYTES,
+    };
+    // (label, grammar name, grammar id, domain digest, source hash)
+    let cases: [(&str, &str, &str, &str, &str); 2] = [
+        (
+            "cus-a",
+            "custom-ui",
+            CUS_A_GRAMMAR_ID,
+            CUS_A_DOMAIN,
+            CUS_A_SOURCE,
+        ),
+        (
+            "conf-a",
+            CONF_A_GRAMMAR,
+            CONF_A_GRAMMAR_ID,
+            CONF_A_DOMAIN,
+            CONF_A_SOURCE,
+        ),
+    ];
+    for (label, grammar, gid, domain, source) in cases {
+        let files = read_bundle(label);
+        let lock: &[(&str, usize, &str)] = match label {
+            "cus-a" => CUS_A_LOCK,
+            _ => CONF_A_LOCK,
+        };
+        let bundle = validate_custom_bundle(label, &files, lock, grammar, domain, source, gid)
+            .unwrap_or_else(|e| panic!("{label}: {e}"));
+        let identity = custom_identity_source(&bundle);
+        let lit = |s: &str| format!("{s:?}");
+        let mut expected: Vec<(&'static str, String)> = vec![
+            ("config_name", lit(label)),
+            ("profile_name", lit(label)),
+            ("generator_commit", lit(AUTO_PARSER_COMMIT)),
+            ("generator_banner", lit(&bundle.generator)),
+            ("grammar_source_sha256", lit(GRAMMAR_SOURCE_SHA256)),
+            ("grammar_name", lit(grammar)),
+            ("grammar_id", lit(gid)),
+            ("source_hash", lit(source)),
+            ("domain_map_hash", lit(domain)),
+            ("modules_digest", lit(&bundle.modules_digest)),
+            ("module_count", "5".to_string()),
+            ("contract_version", CONTRACT_VERSION.to_string()),
+            ("codec_version", CODEC_VERSION.to_string()),
+            ("internal_page_elems", INTERNAL_PAGE_ELEMS.to_string()),
+            ("host_page_elems", HOST_PAGE_ELEMS.to_string()),
+            ("max_source_bytes", MAX_SOURCE_BYTES.to_string()),
+        ];
+        // overlay_list is read but compared against the banner list
+        let overlays = bundle.overlays.join(",");
+        expected.push(("overlay_list", lit(&overlays)));
+        expected.sort_by(|a, b| a.0.cmp(b.0));
+        let reader = super::generated_profiles::plan1457_identity_reader(&expected);
+        let mods = vec![
+            ("profile_identity.at".to_string(), identity),
+            ("main.at".to_string(), reader),
+        ];
+        let out = run_av_auto_str(&format!("1457-custom-reader-{label}"), &mods)
+            .unwrap_or_else(|e| panic!("{label}: {e}"));
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 17, "{label}: {out}");
+        assert!(
+            lines.iter().all(|line| line.starts_with("OK ")),
+            "{label}: {out}"
+        );
+    }
+}

@@ -52,7 +52,7 @@ pub const ASSEMBLED_MANIFEST_FILE: &str = MANIFEST_FILE;
 
 static STAGING_SEQ: AtomicU64 = AtomicU64::new(0);
 
-mod profile_identity;
+pub mod profile_identity;
 
 use profile_identity::{GrammarCounts, IdentityFacts, IdentityShape, ManifestFile};
 pub use profile_identity::{
