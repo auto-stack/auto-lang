@@ -14,12 +14,20 @@
 
 | 计划与状态 | 可直接使用的输入 | 专属改动与交付判据 | 后续消费者 |
 |---|---|---|---|
-| [1441 · 模块依赖](../../plans/1441-m5-aace-module-dependencies.md) · execution_done 3/5，见 §9 复审交接 | 1438 装配、1439 重建、现有 Cargo 和宿主调用 | 新增 `scripts/aace-module-dependencies.py`、`m5-module-inputs.rs`、测试和说明。实际 Cargo 边、Auto 导入、服务调用分开列，反向边能定位 | M5 拆分和命名、M6 服务接口、M8 移除试验 |
+| [1441 · 模块依赖](../../plans/archive/1441-m5-aace-module-dependencies.md) · 已交付 5/5（`aace-dev@eef2784946`，[复审](../../reviews/plan-1441.md)、[报告](../../reports/plan-1441.md)） | 1438 装配、1439 重建、现有 Cargo 和宿主调用 | 新增 `scripts/aace-module-dependencies.py`、`m5-module-inputs.rs`、测试和说明。实际 Cargo 边、Auto 导入、服务调用分开列，反向边能定位 | M5 拆分和命名、M6 服务接口、M8 移除试验 |
 | [1442 · 离线 SDK](../../plans/archive/1442-m5-aace-offline-frontend-sdk.md) · 已归档 · `59530ad224` | 1438 校验、装配与重开 | `tests/aac-syntax/examples/m5-frontend-sdk.rs` 与标准库模板：外层受信清单、离线构建与真实生成前端解析、拒绝错包/错宿主/错配置、`--version` 旁路预检与回退；20 个 `verify.sh` case。SD-01 写入 `aac-source-frontend.md`。[报告](../../reports/plan-1442.md) · [复审](../../reviews/plan-1442.md) | 方言包、独立宿主和 M8.5 复建（仅 Linux ARM64 研发范围） |
 | [1443 · 检查会话](../../plans/archive/1443-m5-aace-check-session.md) · 已归档 · `80f790677b` | 1431 工程检查与原始诊断行 | 新增 `aac/driver/check_session.at` 与 `editor_diagnostics.rs` 7 例；两会话交错真实结果，核请求代、入口名/快照准入、取消、工具失败、持有/关闭/末次释放、槽复用与容量边界；SD-01 写入 `aac-service-boundary.md`。[报告](../../reports/plan-1443.md) · [复审](../../reviews/plan-1443.md) | 1440 的后续服务化、AGE 与 LSP；M8.5 复核跨端 |
 | [1444 · 解析缓存](../../plans/archive/1444-m5-aace-frontend-cache.md) · 已归档交付至 `aace-dev@3833e43316` | 1437 恢复策略、1438 真实生成包、已有 Auto 身份及存储 | `aac/store/frontend_cache.at`、增量 `store.rs` 测试与专用示例。独立进程重开，换包错代拒绝且修复后真命中 | SDK、查询与目标切换 |
 
 **实施约束。** 以含 1437、1438、[1440](../../plans/archive/1440-m4-aace-project-check.md) 的 `aace-dev@68a8f25d8` 为首批起点，交接时核至 `aace-dev@3833e43316`，沿用已建专树，记录实际提交与差额。继续用 1428 的 `profiles.locked.json` 对应 `auto-parser@8125b5c`。新候选与当前锁分开验证。1440、1441、1442、1444 分用不同示例，1443 只增补原有编辑诊断测试。保留 1430、1432 的语义实现、共享测试注册、语料清单和比较器。出现共同修改需求先明确单一负责人。每案独立验证和复审，逐案合回 `aace-dev`，后合入者按差额复跑。仅在 Spark 主检出维护计划与取号。
+
+**1441 回填（2026-12-24）。** 交付提交 `aace-dev@eef2784946`（六提交：`ac6d089b64`、`b44fd6ad74`、`9ee9d11c4c`、`290ba150e7`、`e024721bd3`、`eef2784946`）。命令 `python3 scripts/aace-module-dependencies.py --assembled <dir> [--assembled <dir>] --check`，调用点清单与所有者在依赖指南 `docs/guides/aace-module-dependencies.md`（随交付在 `aace-dev`）。
+
+- **已验证的调用者**：`ace-source-cte` 被 `ace-av`、`ace-native`、`auto-lang-ace-host`、`a2x-worker`、`m2-build`、`a2x-store` 作为运行必需依赖；`ace-source-query` 的调用者另加 `aac-bridge`（仅 dev）。`auto-lang-ace-host` 是唯一把 `ace-session-host`、`ace-av`、`ace-source-query`、`ace-source-cte` 拉进产品的锚点（`auto-gen`、`auto-playground`）；`auto-lang` 闭包只到 `ace-av-core`、`ace-core`、`ace-lowering`。装配工具 `ace-aac-syntax-conformance` 只被 `tests/aac-gen1` 依赖。Auto 侧跨到 Rust 只有 `std.*` 注入与 `app.client.exchange` 两类，仓内没有 Auto 直接调用 `ace-source-query` 的入口；清单 37 条调用点逐条对源码核对，其中 10 条为待判。
+- **装配闭包**：`profile_identity` 在闭包内没有调用者；`paged`、`semantic_frontend`、`semantic_tree` 在 `aac` 与 `auto-plain` 间逐字节相同。拆分从 `profile_identity` 开始，其次 `semantic_tree → semantic_frontend`，生成五模块先定命名与来源标识（接 1442），`ace-source-query` 与 `ace-source-cte` 交 M6。
+- **实测约束**：cargo 1.100.1 下，这四组 crate 之间任何产品类反向边（normal、build、目标专属、经中间包）都被解析器当作环拒绝；只有 dev 类反向边能解析。四条规则因此对全部依赖类别判定，dev 类命中在路径上标出类别。
+- **剩余接入**：第 1 项“服务拆分与命名”与第 4 项“实现选择和隔离”现在可以取号；透传入口已定为宿主拼装的 `main`、`project_check` 与 `client`。10 条待判调用点（`aac-bridge` 两端、`exchange`、`invoke_ct`、`install_ace_session_host`、`inventory::collect!`、`load_backend_cdylib`）在补到实际调用证据前不得标为可移除。第 4 项所需的 [ACE 实现选项](../78-v06-aace-and-product-architecture.md#ace-impl)语义仍未由语言仓写明。
+- **M8.5 适用项**：本命令、清单与规则只在 Spark Linux ARM64 的研发线验收。Windows 上需核对 `cfg(windows)` 的目标专属边（本树六个根的仓内闭包里没有此类边，规则未在 Windows 上执行过）、`aac-bridge` 的 MSVC/DLL 装载路径与 COFF 准入，Aunix 与 x64 ELF 核对 ELF 准入，分别交 [M8.5-B、C、D](v06-m4-m13-platforms.md#m85)。固定组里的 `m4::checked_events::*` 在其他平台同样需要先预制 Gen1 编译入口。
 
 <a id="join"></a>
 

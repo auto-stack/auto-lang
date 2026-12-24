@@ -7970,7 +7970,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **A. 产品既有缺口（迁移如实保留，`32dca46` 原源即如此；前 3 项会让真实 API 的工具调用流程被拒收）**：
   1. `runtime/agent.at` Anthropic 轨把 `tool_result` 消息排在 assistant `tool_use` 之前（`append_tool_result` 先于循环末的 `append_assistant`）；forge 路径同序。
   2. OpenAI 轨 `arguments` 发的是 JSON 对象而非 JSON 字符串（`build_openai_request_body`）。
-  3. `json_helpers.json_escape` 不转义 ``：读 CRLF 文件后请求体含裸控制字符，成为非法 JSON，并连带使 OpenAI 轨消息翻译得到空历史。
+  3. `json_helpers.json_escape` 不转义 `
+`：读 CRLF 文件后请求体含裸控制字符，成为非法 JSON，并连带使 OpenAI 轨消息翻译得到空历史。
   4. `GET /api/forge/chats/sessions` 与历史消息的序列化是写死的空列表桩。
   5. `delete_forge_session`/`rename_forge_session`/`open_project`/`close_project` 有路由无处理分支（落到 200 兜底）。
 - **B. 适配遗留差异（`f0c740f`/`2d33b3c` 相对旧运行时，未修）**：
@@ -8535,3 +8536,12 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **归因**：提交 `eac3a827c`（`docs(aace): accept M4-M8 on Spark and gate dual-track product migration on M8.5`，2026-12-24）修改了该设计文档（3 行），未同步基线配置里钉住的 sha16。与 PLAN-1440 r2 的改动无关（r2 只动测试代码，不触及 `auto-test-cases` 与该文档）；上一批（`master@e5ae770c9`）该组为绿。
 - **owner**：`eac3a827c` 的作者 / AAC 基线（`profiles.locked.json`）维护方。
 - **关闭条件**：裁定该文档改动是否属于基线范围——属于则更新钉住的身份并重跑基线认证，不属于则回退文档；裁定后 `cargo t auto-test-cases` 全绿。
+
+## `ace-aac-frontend` 固定组在 `aace-dev` 上依赖未成文的 Gen1 预制（PLAN-1441 发现，2026-12-24）
+
+- **现象**：PLAN-1430 落地后，`aace-dev` 上不带 `AAC1053_GEN1_DIR` 运行固定组 `ace-aac-frontend`，12 例 `m4::checked_events::*` 在 `tests/aac-syntax/tests/m4/checked_events.rs` 以具名准备错误失败（"prepare the Gen1 compile entry … and set AAC1053_GEN1_DIR"）。1430 的报告只写"测试外的显式阶段"，可复跑的命令只留在已删减的材料目录日志里。
+- **影响**：后续每个合入 `aace-dev` 的计划在自己的变基复验里都会看到这 12 例红，需要自行找到配方。
+- **复跑配方**（PLAN-1441 在 `eef2784946` 上实测，`plan-artifacts/plan-1441/probe/gen1_chain.sh`，配方随材料目录删除）：`cargo build --locked --offline --profile runtime-dev --target aarch64-unknown-linux-gnu -p ace-collections-runtime -p ace-text-runtime -p ace-sched-runtime`；`cargo build --locked --offline -p ace-aac-bridge -p ace-aac-gen1-conformance --bin gen1-worker --bin prepare-gen1 --bin ace-aac-bridge`；`objcopy --strip-debug` 复制 `ace-aac-bridge`、`gen1-worker`；导出 `ACE_AAC1053_BRIDGE`、`ACE_AAC1053_WORKER`、`ACE_AAC_COLLECTIONS_LIB=<target/aarch64-unknown-linux-gnu/runtime-dev/libace_collections_runtime.a>`、`ACE_PREPARE_GEN1_COMPILE_ONLY=1`，`ulimit -s 32768`，`target/debug/prepare-gen1 <新绝对目录>`（约 85 秒）；运行组时导出 `AAC1053_GEN1_DIR=<该目录>`。源码 fingerprint 变化后需重建。
+- **建议**：把这段配方写进固定测试驱动的准备阶段或 1430 的规范小节；是否让这 12 例在缺入口时按"裁定排除"而非失败上报，由 1430 负责人裁定。
+- **owner**：PLAN-1430 负责人 / `fixed-tests.py` 维护方。
+- **关闭条件**：`aace-dev` 上按成文步骤一步准备即可让 `ace-aac-frontend` 全绿，且步骤记录在仓内文档而非材料目录。

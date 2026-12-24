@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1441
-status: execution_done
+status: archived
 feature_name: "M5 · AACE 模块依赖、装配来源与反向依赖检查"
 author: [Codex]
 created_at: 2026-12-23
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 3
+current_step: 5
 total_steps: 5
 ---
 
@@ -34,13 +34,13 @@ Python 3 标准库、Cargo metadata/tree、1438 真实装配目录、源码位�
 
 ## 4. 需求分析与背景调查
 
-[仓库总览](../specs/overview.md) · [当前契约](../specs/auto-ac/aac-service-boundary.md) · [Design 78](../design/78-v06-aace-and-product-architecture.md#m4-exit-m5-start) · [执行顺序](../design/strategy/v06-m5-delivery-roadmap.md#spark)
+[仓库总览](../../specs/overview.md) · [当前契约](../../specs/auto-ac/aac-service-boundary.md) · [Design 78](../../design/78-v06-aace-and-product-architecture.md#m4-exit-m5-start) · [执行顺序](../../design/strategy/v06-m5-delivery-roadmap.md#spark)
 
 `scripts/split-closure.py` 服务既有拆分核对。`crates/source-cte/Cargo.toml` 列出 `ace-source-query`、`ace-av-core` 等允许的依赖并禁止反向依赖 `ace-av` 和 `ace-native`。`crates/auto-host-runtime` 是中立门面，`crates/auto-lang-ace-host` 提供实际实现。Cargo 无法独自说明 `tests/aac-syntax/src/m4_profiles.rs` 装配后的 Auto 模块和运行时注册。
 
-**并行边界。** 独占新增脚本、装配读取示例、用例和说明。读取 [1438](../reports/plan-1438.md) 的闭包。1439 退役的工具不再作为活跃构建边。无需 1430、1432 或 1442 的新增输出。 计划簿基线 `master@004f112d4`，代码按 `aace-dev@c0db8f28f` 调查。沿用 1428 的 `profiles.locked.json` 及 `auto-parser@8125b5c`，不更换默认前端或修改其他仓。
+**并行边界。** 独占新增脚本、装配读取示例、用例和说明。读取 [1438](../../reports/plan-1438.md) 的闭包。1439 退役的工具不再作为活跃构建边。无需 1430、1432 或 1442 的新增输出。 计划簿基线 `master@004f112d4`，代码按 `aace-dev@c0db8f28f` 调查。沿用 1428 的 `profiles.locked.json` 及 `auto-parser@8125b5c`，不更换默认前端或修改其他仓。
 
-**2026-12-24 验收范围。** 仅在 Spark Linux ARM64 开发、执行、独立复审与签收。优先并行于 1442。按真实调用列 RACE 与 AACE、工具与运行依赖的归属，标出实现选择应透传到的入口。异机目标只核声明和依赖方向。 不要求每案同步 Windows、启动 Aunix 或交叉制备。仅平台专属项列输入、预期和后续归属，交 [M8.5](../design/strategy/v06-m4-m13-platforms.md#m85)。Spark 必验项、已知失败、负控和批量回归规则保持。
+**2026-12-24 验收范围。** 仅在 Spark Linux ARM64 开发、执行、独立复审与签收。优先并行于 1442。按真实调用列 RACE 与 AACE、工具与运行依赖的归属，标出实现选择应透传到的入口。异机目标只核声明和依赖方向。 不要求每案同步 Windows、启动 Aunix 或交叉制备。仅平台专属项列输入、预期和后续归属，交 [M8.5](../../design/strategy/v06-m4-m13-platforms.md#m85)。Spark 必验项、已知失败、负控和批量回归规则保持。
 
 ## 5. 详细设计
 
@@ -82,8 +82,8 @@ Python 3 标准库、Cargo metadata/tree、1438 真实装配目录、源码位�
 - [x] T-01 · work · 在新增 `scripts/aace-module-dependencies.py` 提取实际 Cargo 边，以 tree 和调用点比对。V-01，AC-01。
 - [x] T-02 · work · 接 T-01，在同一脚本加分层规则，新建 `scripts/test_aace_module_dependencies.py` 验真反例。V-01、V-02，AC-01。
 - [x] T-03 · work · 接 T-02，在 `tests/aac-syntax/examples/m5-module-inputs.rs` 接入两套装配和负控，补 `docs/guides/aace-module-dependencies.md` 中的所有者和替换条件。V-01～V-03、§6 固定组，AC-01、AC-02。
-- [ ] T-04 · review · 接 T-03，独立沿 §6 重验并记录差异、规约与遗留项。AC-03。
-- [ ] T-05 · merge · 接 T-04，核冻结并集后合入 `aace-dev`，核对批量回归到期情况，回填 SD-01 和路线，归档并按守卫规则清理。AC-04。
+- [x] T-04 · review · 接 T-03，独立沿 §6 重验并记录差异、规约与遗留项。AC-03。
+- [x] T-05 · merge · 接 T-04，核冻结并集后合入 `aace-dev`，核对批量回归到期情况，回填 SD-01 和路线，归档并按守卫规则清理。AC-04。
 
 ## 9. 复审记录
 
@@ -147,7 +147,13 @@ Python 3 标准库、Cargo metadata/tree、1438 真实装配目录、源码位�
 - **另一处偏差**（复审 F-03）：§6 的 `cargo run … -- aac "$P/aac"` 实际按测试纪律拆为显式 `cargo build` 后运行 `target/debug/prepare-m4-profile`，输出等价（`source=fixture`）。
 - **待复审**：AC-01、AC-02、AC-03。待 merge：AC-04、SD-01 发布、路线回填、M8.5 适用项。V-01 的“换根目录”由专树与导出副本对比覆盖。
 
-2026-12-24 · stage: review · PLAN-1441 r2 · outcome: pass（F-01 随后修复并做受影响复审）· next: merge / T-05。独立复审子代理在独立上下文重备输入并实测，`reviewed_commit` 起初为 `9adad639f`，见[复审](../reviews/plan-1441.md)。F-01（文字级）：L02 引用的白名单同时禁止 `ace-comptime*` 探针包，规则只匹配 `ace-native`。按出处补全规则而非缩短引用：`804eebe961` 给 L02 加 `ace-comptime` 前缀并新增用例，同步指南与 SD-01 的 L02 行；`bab6272f7` 写定该用例的四个终点（首跑 `4 != 1`，命令行为正确、期望写错）。`bab6272f7a` 上 23 例通过，最慢 `6.002s`；两次生成 stdout 与完整图逐字节相同，与修复前摘要一致。F-02、F-03 为备注，已在上面更正。
+2026-12-24 · stage: review · PLAN-1441 r2 · outcome: pass（F-01 随后修复并做受影响复审）· next: merge / T-05。独立复审子代理在独立上下文重备输入并实测，`reviewed_commit` 起初为 `9adad639f`，见[复审](../../reviews/plan-1441.md)。F-01（文字级）：L02 引用的白名单同时禁止 `ace-comptime*` 探针包，规则只匹配 `ace-native`。按出处补全规则而非缩短引用：`804eebe961` 给 L02 加 `ace-comptime` 前缀并新增用例，同步指南与 SD-01 的 L02 行；`bab6272f7` 写定该用例的四个终点（首跑 `4 != 1`，命令行为正确、期望写错）。`bab6272f7a` 上 23 例通过，最慢 `6.002s`；两次生成 stdout 与完整图逐字节相同，与修复前摘要一致。F-02、F-03 为备注，已在上面更正。
+
+2026-12-24 · stage: merge · PLAN-1441 r2 · outcome: pass · delivery commit `eef278494609441ee02ae82922d3e56af8805be9` fast-forward 到 `aace-dev`。`aace-dev` 在复审期间两次前进（1430 落地到 `5747df5bf2`，1442～1444 落地到 `3833e43316`），两次变基后 `git range-diff` 逐条等价；与 1443 在 `aac-service-boundary.md` 末尾的小节并存（1443 在前），本计划小节逐字节未变。同一评审者三次重绑，结论均为 pass，见[复审](../../reviews/plan-1441.md)。
+
+- **变基带来的两处**：1430 把重开测试迁到原生执行，命令自己报出 `callsite.stale`，调用点改为 `generated_profiles.rs` 的 `m4_native::run_native(tag, files)` 并补 `frontend.rs` 的 AV 车道行（清单 37 条）。新基线上 `ace-aac-frontend` 的 12 例 `m4::checked_events::*` 需要 1430 的 Gen1 编译入口（`AAC1053_GEN1_DIR`），缺它时在新基线首次重跑为 99 通过 / 12 失败；按 1430 留存日志的配方在本树重建入口后通过。
+- **冻结复验**（`eef2784946`，Spark Linux ARM64）：示例构建 `5.32s` 零告警；Gen1 入口重建 `85.20s`（runtime-dev 档）；`test_aace_module_dependencies.py` `23/23`，`41.334s`，最慢 `6.202s`；命令两次生成 stdout 与完整图逐字节相同；固定组 `ace-aac-frontend`（`--prepare-only` 后 `--run-prepared`）`118` 执行 / `3` 既有 ignored 排除 / `0` 失败，`gate_passed: true`，`source_state == prepared_source_state`，驱动墙钟 `168.086s`（等待其他代理的组两次，共约 1 分钟）。评审者自带 Gen1 目录重跑同组：`118` / `3` / `0`，并做了不带该目录时恰有 12 例具名失败敏感性负控。
+- **AC-04**：冻结复验通过；SD-01 随交付落在 `aace-dev`；路线回填见 [M5 路线](../../design/strategy/v06-m5-delivery-roadmap.md#spark)；M8.5 适用项与未验范围见[报告](../../reports/plan-1441.md)。
 
 ## 10. 待澄清事项
 
