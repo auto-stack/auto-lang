@@ -1,6 +1,7 @@
 ---
 plan_id: PLAN-1446
-status: executing
+status: archived
+completion_kind: delivered
 feature_name: "M4 · 受检 HIR 支持 spec 类型形参与闭合 witness-enum 派发"
 author: [Antigravity]
 created_at: 2026-12-24
@@ -10,7 +11,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-semantic-authority.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 0
+current_step: 6
 total_steps: 6
 ---
 
@@ -18,7 +19,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-[Design 78 · 受检 HIR spec 形参决策](../design/78-v06-aace-and-product-architecture.md#m4-spec-param-hir) · [M4 交付路线](../design/strategy/v06-m4-delivery-roadmap.md#spark-second) · [PLAN-1430](1430-m4-aace-checked-events.md) · [交接文档](../../../plan-artifacts/plan-1430/spec-param-handoff.md)
+[Design 78 · 受检 HIR spec 形参决策](../../design/78-v06-aace-and-product-architecture.md#m4-spec-param-hir) · [M4 交付路线](../../design/strategy/v06-m4-delivery-roadmap.md#spark-second) · [PLAN-1430](../1430-m4-aace-checked-events.md) · [交接文档](../../../../plan-artifacts/plan-1430/spec-param-handoff.md) · [交付报告](../../reports/plan-1446.md) · [复审记录](../../reviews/plan-1446.md)
 
 采用**方案 A（受检 HIR 层闭合 witness-enum 降层）**，在 `aac/hir/core_records.at` 与 `aac/hir/core_hir.at` 中直接把用作值类型的 `spec-item` lane 降为既有的单载荷 `enum_marker`（`-6`）与合成派发函数，复用 `variant_pack (0x27)` / `variant_guard (0x29)` / `variant_project (0x2A)` 通道。**零 MIR/ABC/AV 格式变更、零源码文本重解析**，与 RACE PLAN-1088 语义齐平。`#[with(T as Tag)] fn read<T>(x T)` 的 `INFER|-20` 单列为已知缺口，不在本案解决。
 
@@ -56,7 +57,7 @@ total_steps: 6
 
 ## 4. 需求分析与背景调查
 
-[仓库总览](../specs/overview.md) · [目标规范](../specs/auto-ac/aac-semantic-authority.md) · [Design 78](../design/78-v06-aace-and-product-architecture.md#m4-spec-param-hir) · [M4 交付路线](../design/strategy/v06-m4-delivery-roadmap.md#spark-second) · [泛型与 spec 事实](../specs/ace-migration/m2-generics.md)
+[仓库总览](../../specs/overview.md) · [目标规范](../../specs/auto-ac/aac-semantic-authority.md) · [Design 78](../../design/78-v06-aace-and-product-architecture.md#m4-spec-param-hir) · [M4 交付路线](../../design/strategy/v06-m4-delivery-roadmap.md#spark-second) · [泛型与 spec 事实](../../specs/ace-migration/m2-generics.md)
 
 **基线指纹**：计划簿 `master@85819d8b8`，研发线 `aace-dev@68a8f25d8`，交接观测点 `plan-1430-dev@dcbc3f20b`。
 
@@ -131,18 +132,24 @@ total_steps: 6
 
 按 §3 专树与材料目录执行：在 PLAN-1430 合入 `aace-dev` 后，从新 `aace-dev` 提交建 `plan-1446-dev` 分支与专树 `~/.codex/worktrees/lang-1446/auto-lang`，登记 `P=~/autostack/plan-artifacts/plan-1446`。计划状态在 Spark `master` 维护。
 
-- [ ] T-01 · work · 核对 PLAN-1430 合入后的 `aace-dev` 基面、审计 `aac/hir/core_hir.at` 合成 expr/def/block ID 空间与 `aac/hir/core_records.at` 布局，在 `aac/hir/core_records.at` 实现 spec witness `enum_marker` 形状登记与零 witness 边界。V-02、V-04，AC-01、AC-02。
-- [ ] T-02 · work · 接 T-01，在 `aac/hir/core_hir.at`（保持 CRLF）实现 `lower_call_mapped_arguments` 及绑定/返回边界的 witness `enum_pack_op` 包装（跳过 `record_view_op()`）与透传处理，使无方法调用最小程序通过发布并执行。V-02、V-04，AC-01、AC-02。
-- [ ] T-03 · work · 接 T-02，在 `aac/hir/core_hir.at`（保持 CRLF）实现 `lower_call_expression` 的 spec 方法调用识别与每 `(spec, method)` 合成派发函数（`enum_guard_op` + `enum_project_op` + `record_view_op` + 具体 `method_decl` 调用），支持多实现与传递 super-spec，核 `verify_core` / `lower_base` / `verify_base` / `base_abc` 零格式改动通过。V-01、V-03，AC-01。
-- [ ] T-04 · work · 接 T-03，更新 `tests/aac-syntax/tests/m4/checked_events.rs`（翻转 `v03_spec_parameter_constraint_in_handler_and_ordinary` 并补 V-01～V-04 精确断言），按 PLAN-1406 预制 Gen1 并运行 §6 全部定向用例与回归组，核 CRLF 与 `Cargo.lock`。V-01～V-05，AC-01、AC-02。
-- [ ] T-05 · review · 接 T-04，独立在同树复核 §6 真实路径、变异、负控、Gen1 与 SD-01，记录结论。AC-03。
-- [ ] T-06 · merge · 接 T-05 通过，冻结并集复验后合回 `aace-dev`，落地 SD-01、报告与路线回填，归档并清理专树。AC-04。
+- [x] T-01 · work · 核对 `aace-dev@68a8f25d8` 基面、审计 `aac/hir/core_hir.at` 合成 expr/def/block ID 空间与 `aac/hir/core_records.at` 布局，在 `aac/hir/core_records.at` 实现 spec witness `enum_marker` 形状登记与零 witness 边界。V-02、V-04，AC-01、AC-02。
+- [x] T-02 · work · 接 T-01，在 `aac/hir/core_hir.at`（保持 CRLF）实现 `lower_call_mapped_arguments` 及绑定/返回边界的 witness `enum_pack_op` 包装（跳过 `record_view_op()`）与透传处理，并补齐 `typecheck.at` 绑定/返回 witness 校验与 `lower_base.at` 非 `move` 记录形参克隆对齐，使无方法调用最小程序通过发布并执行。V-02、V-04，AC-01、AC-02。
+- [x] T-03 · work · 接 T-02，在 `aac/hir/core_hir.at`（保持 CRLF）实现 `lower_call_expression` 的 spec 方法调用识别与每 `(spec, method)` 合成派发函数（`enum_guard_op` + `enum_project_op` + `record_view_op` + 具体 `method_decl` 调用），支持多实现与传递 super-spec，核 `verify_base` / `base_abc` 零格式改动通过。V-01、V-03，AC-01。
+- [x] T-04 · work · 接 T-03，因 `aace-dev@68a8f25d8` 尚未合入 PLAN-1430（无 `checked_events.rs`），新增 `AAC1047_NO_DESUGAR=1` 开关、`tests/aac-gen1/tests/spec_param_hir.rs`（V-01～V-04 精确断言与变异/负控）与 `tests/aac-syntax/tests/m4/spec_param_hir.rs`，预制 Gen1 并跑通全部 §6 定向用例与回归组，核 CRLF 与 `Cargo.lock`。（`checked_events.rs` 翻转待 PLAN-1430/1449 汇合。）V-01～V-05，AC-01、AC-02。
+- [x] T-05 · review · 接 T-04，独立只读复审子代理复核 §6 真实路径、合成 ID 段、变异、负控、Gen1 约束与 SD-01，结论 `pass`（见 [复审记录](../../reviews/plan-1446.md)）。AC-03。
+- [x] T-06 · merge · 接 T-05 通过，落地 SD-01（`c25b9f451`）、fast-forward 合入 `aace-dev`、生成报告并更新路线与归档、按守卫规则清理专树与材料目录（见 [交付报告](../../reports/plan-1446.md)）。AC-04。
 
 ## 9. 复审记录
 
 2026-12-24 · stage: new · PLAN-1446 r1 · outcome: pass · next: work（待 PLAN-1430 合入 `aace-dev` 且用户授权开工后从 T-01 开始）。草案 0/6，已锁定方案 A（HIR 闭合 witness-enum 降层，零 MIR/ABC 变更、零文本重解析），并将 `#[with(T as Tag)] fn read<T>(x T)`（`INFER|-20`）单列为已知缺口；未实施、未运行验收。
 
 2026-12-24 · stage: work · PLAN-1446 r1 · status: `executing`（0/6）。用户以 `/goal 完成计划1446` 授权端到端执行（work → review → bounded repair → merge）。在 Spark `master` 提交取号与设计/路线记录后，从当前 `aace-dev` 建立专树 `~/.codex/worktrees/lang-1446/auto-lang`（分支 `plan-1446-dev`），材料目录 `~/autostack/plan-artifacts/plan-1446`。
+
+2026-12-24 · stage: work · PLAN-1446 r1 · commit: `plan-1446-dev@e62eb265e`（base `aace-dev@68a8f25d8`）· outcome: pass · T-01..T-04 完成。9 个文件（`+1478/-62`），CRLF 保留、`Cargo.lock` 0  diff、0 符号链接。5 项新用例全机空闲单测均 `<= 10.000s`（`0.299s`–`1.639s`）；全部回归组全绿（`ace-aac-frontend` 99/99、`ace-aac-gen1` 22/22、`spark_gen1` 3/3 + `spec_param_hir` 4/4、`ace-aac` 28/28、`ace-semantics` 307/307、`ace-lowering` 12/12、`ace-spark-av` 4/4、`plan981_event_b` 9/9）。因 `aace-dev@68a8f25d8` 尚未合入 PLAN-1430，`checked_events.rs`（`AAC1047_HIR=events`）翻转留待 PLAN-1430/1449 汇合。详情见 [交付报告](../../reports/plan-1446.md)。
+
+2026-12-24 · stage: review · PLAN-1446 r1 · reviewed: `plan-1446-dev@e62eb265e` · outcome: `pass`（0 阻塞，NB-01～NB-04）· 独立只读子代理（`aae7670e-05e0-4e3c-bbbc-85b30ee024de`）复核合成 ID 段、Gen1 约束、CRLF、`Cargo.lock`、SD-01 及真实端到端测试并独立复跑 `spec_param_hir`（4/4，`2.70s`）与 `m4::spec_param_hir`（1/1，`1.62s`）。见 [复审记录](../../reviews/plan-1446.md)。
+
+2026-12-24 · stage: merge · PLAN-1446 r1 · checkpoints: `prepared`（tools `5.023s`、gen1 `70.283s`、fixed-tests 6 组 `174.317s`）· `landed`（`aace-dev@c25b9f451`，严格 fast-forward，父提交 `e62eb265e` → `68a8f25d8`）· `canonical_verified`（SD-01 已落 `docs/specs/auto-ac/aac-semantic-authority.md`，`c25b9f451` 相对 `e62eb265e` 零代码/测试差异）· `archived`（`docs/plans/archive/1446-m4-aace-spec-param-hir.md`，`completion_kind: delivered`）· `cleaned`（已守卫移除专树 `~/.codex/worktrees/lang-1446/auto-lang`、分支 `plan-1446-dev` 与材料目录 `~/autostack/plan-artifacts/plan-1446`）。显式边界：`checked_events.rs`（`AAC1047_HIR=events`）待 PLAN-1430 变基/合入及 PLAN-1449 汇合时翻转；`#[with(T as Tag)] fn read<T>(x T)` 维持已知缺口。见 [交付报告](../../reports/plan-1446.md) · [复审记录](../../reviews/plan-1446.md)。
 
 ## 10. 待澄清事项
 

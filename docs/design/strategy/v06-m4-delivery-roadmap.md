@@ -2,13 +2,13 @@
 
 2026-12-24 · r8 · [版本路线](../../roadmap-v0.6.md#joint-m4-m13) · [研发分支](../78-v06-aace-and-product-architecture.md#aace-dev) · [前端职责](../78-v06-aace-and-product-architecture.md#generated-frontend) · [AutoParser Phase 8](../../../../auto-parser/docs/design/roadmap.md#phase8)
 
-**M4 语言仓已归档 12/18 案，尚未签收。** [首批](#spark-first) 5/5、[第二批](#spark-second) 4/7、[第三批](#spark-third) M4 两案 2/2、[第四批](#closure) 1/1、[第五批](#gen1) 0/3。1430、1432、1446 执行中，1447～1449 已在 Spark 取号，均为草案。按计划归档状态计数，1440 r2 已归档，未闭批量回归另列。1439 归 [M5](v06-m5-delivery-roadmap.md#spark)，其他仓交付单列。
+**M4 语言仓已归档 13/18 案，尚未签收。** [首批](#spark-first) 5/5、[第二批](#spark-second) 5/7、[第三批](#spark-third) M4 两案 2/2、[第四批](#closure) 1/1、[第五批](#gen1) 0/3。1446 已归档交付至 `aace-dev@c25b9f451`；1430、1432 执行中，1447～1449 已在 Spark 取号，均为草案。按计划归档状态计数，1440 r2 已归档，未闭批量回归另列。1439 归 [M5](v06-m5-delivery-roadmap.md#spark)，其他仓交付单列。
 
 <a id="entry"></a>
 
 ## 1. 当前实施顺序
 
-2026-12-24 · **事件主线继续 1430 → 1432。Gen1 预制同时启动 1447 和 1448，两案合入后接 1449。** 1440 已交，LSP 可先行。解析器仓 021 和 027 均已归档，不再安排 021 收尾。[M5 四案](v06-m5-delivery-roadmap.md#spark) 可独立实施。语言仓基面 `aace-dev@68a8f25d8`，解析器仓分别核 021 归档 `2ecf7a3` 和 027 候选 `64219b2`。
+2026-12-24 · **事件主线继续 1430 → 1432。Gen1 预制同时启动 1447 和 1448，两案合入后接 1449。** 1440 与 1446 已交，LSP 可先行。解析器仓 021 和 027 均已归档，不再安排 021 收尾。[M5 四案](v06-m5-delivery-roadmap.md#spark) 可独立实施。语言仓基面 `aace-dev@c25b9f451`，解析器仓分别核 021 归档 `2ecf7a3` 和 027 候选 `64219b2`。
 
 | 顺序 | 负责计划和当前动作 | 完成条件 |
 |---|---|---|
@@ -18,7 +18,7 @@
 | 同期 · 语言仓对账 | 按 [Parser-021 r3 归档](../../../../auto-parser/docs/plans/archived/021-aace-frontend-integration-and-m4-m5-parity.md#m4-handoff) 核对 1436 与 `aace-dev` 的 EOF trivia 差异、适配器来源及 `#![script]` 参考样本 | 保留 1428 原锁。采用 027 时另行复验并确认旧版恢复，不重开 021 |
 | 同期 · 准备 | [1432](../../plans/1432-m4-aace-consumer-replay.md) 保留原树和 T-00 提交。可先核对干净的同级 UI、语言仓提交和锁，准备 AGE 对照环境 | 记录 UI 构建首败和重试条件。正式 T-01～T-06 仍待 1430，环境准备不计作 T-03 通过 |
 | 2 · 1430 合入后 | 1432 在原树同步含 1430 的研发线。T-01 冻结七类输入，T-02 跑实际消费者，T-02b 在同一版本重验比较器、连续增量与上游修复 | T-03 核 AGE 事件、坏编辑与回退。T-04 交差异，T-05 独立复审、T-06 合入后交宿主。第二批另核 1446 |
-| 2 · 1430 合入后并行 | [1446](../../plans/1446-m4-aace-spec-param-hir.md) 已建树，按正式合入点同步后接 spec 形参，1432 无需等它 | 分开记录 1432 冻结版和 1446 翻转断言后的结果，最终同版重放 |
+| 2 · 已交待汇合 | [1446](../../plans/archive/1446-m4-aace-spec-param-hir.md) 已交付 `aace-dev@c25b9f451`（共享无去糖管道全绿），1432 无需等它 | 待 1430 变基/合入及 1449 汇合时翻转 `checked_events.rs` 的 `-30` 断言并同版重放 |
 | 2 · 两案合入后 P1 | [1449](../../plans/1449-m4-aace-gen1-build-modes.md) 只等 1447、1448 的已审提交可在新树复建。此条件与 1430 合入独立 | 三种必交模式通过真实消费、拒绝与回退，报告比较结果。事件复验最迟在 §6 补齐 |
 | 3 · 分路接入 | 按[宿主分工](#closure)，1440 交付后可先接 LSP。1432 交付后接 AGE 会话及 AutoUI 组件事件 | 能追溯生成包、受检事件及原文诊断。核坏编辑保旧、迟到事件拒绝、修复清空，逐项清退重复解释和运行时改写 |
 | 4 · Spark 签收 | 接 M3、M3.5 已有交件，汇合事件、真实宿主与第五批，按 [§6](#exit) 验同一组合 | 生成版、真实宿主与回退在本机通过。平台待验事项交 [M8.5](v06-m4-m13-platforms.md#m85) |
@@ -57,7 +57,7 @@
 | [1431 · 编辑诊断](../../plans/archive/1431-m4-aace-editor-diagnostics.md) | 已归档 · `7018b42c7` | 文件位置、版本接收、旧结果拒绝和前端身份恢复。交 1432 工程、会话及原始诊断序列。[报告](../../reports/plan-1431.md) · [复审](../../reviews/plan-1431.md) |
 | [1430 · 受检事件](../../plans/1430-m4-aace-checked-events.md) | 执行中 · r3 · 0/7 | 按真实 `age-on-*` 节点绑定载荷，核 Counter 依次接收 7、5 后的两字段 (7,7) → (12,5)。错类型、错数量和越域必须在效果前拒绝，保留作者实参位置 |
 | [1432 · 同源复验与宿主交接](../../plans/1432-m4-aace-consumer-replay.md) | 执行中 · r4 · 1/8 | T-00 已提交至 `plan-1432-dev@94c431444`，基于 `c0db8f28f`，尚未合入。等待 1430 后在原树执行 T-01。实际结果见该案 §9 |
-| [1446 · 受检 HIR spec 形参](../../plans/1446-m4-aace-spec-param-hir.md) | 执行中 · r1 · 0/6 | 已建专树。1430 合入后同步原树，在 HIR 层以闭合 witness-enum 降层并翻转 `-30` 断言。不改 MIR/ABC，不重解析文本，不阻塞 1432。`#[with(T as Tag)]` 的推断错误 `-20` 单列已知缺口 |
+| [1446 · 受检 HIR spec 形参](../../plans/archive/1446-m4-aace-spec-param-hir.md) | 已归档 · `c25b9f451` | 受检 HIR 闭合 witness-enum 降层（零 MIR/ABC 变更、零文本重解析），`AAC1047_NO_DESUGAR=1` 端到端全绿；`checked_events.rs` 待 1430/1449 汇合翻转；`#[with(T as Tag)]` 保持已知缺口。[报告](../../reports/plan-1446.md) · [复审](../../reviews/plan-1446.md) |
 
 ### 1432 的合流检查
 
