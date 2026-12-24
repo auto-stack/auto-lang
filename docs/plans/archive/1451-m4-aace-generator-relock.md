@@ -21,11 +21,11 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-**P0 · 可在 Spark 独立开工。** 复核 1428 八配置锁与 1429 独立样本的生成器差额，以真实重建决定采用版本。与 [1449](1449-m4-aace-gen1-build-modes.md)、[1450](1450-m4-aace-checked-event-export.md) 并行，不等两案给新工具。
+**P0 · 可在 Spark 独立开工。** 复核 1428 八配置锁与 1429 独立样本的生成器差额，以真实重建决定采用版本。与 [1449](../1449-m4-aace-gen1-build-modes.md)、[1450](../1450-m4-aace-checked-event-export.md) 并行，不等两案给新工具。
 
 ## 1. 目标
 
-提供可从固定源码和文法独立再生、可拒绝混包、可恢复上次良品的生成包。让 [1452](1452-m4-aace-generated-replay.md)、[1453](1453-m4-aace-generated-incremental.md) 在同一版本复验，避免凭相同 GrammarId 或原样本通过推定等价。
+提供可从固定源码和文法独立再生、可拒绝混包、可恢复上次良品的生成包。让 [1452](../1452-m4-aace-generated-replay.md)、[1453](../1453-m4-aace-generated-incremental.md) 在同一版本复验，避免凭相同 GrammarId 或原样本通过推定等价。
 
 ## 2. 架构方案
 
@@ -37,9 +37,9 @@ Spark 原生 auto-parser CLI、五模块 Auto 输出、Rust 装配与消费驱�
 
 ## 4. 需求分析与背景调查
 
-[Design 78 §2.3](../design/78-v06-aace-and-product-architecture.md#m4-integration) · [M4 第六批](../design/strategy/v06-m4-delivery-roadmap.md#remaining) · [规范总览](../specs/overview.md) · [aac-source-frontend](../specs/auto-ac/aac-source-frontend.md)
+[Design 78 §2.3](../../design/78-v06-aace-and-product-architecture.md#m4-integration) · [M4 第六批](../../design/strategy/v06-m4-delivery-roadmap.md#remaining) · [规范总览](../../specs/overview.md) · [aac-source-frontend](../../specs/auto-ac/aac-source-frontend.md)
 
-研发基面 `aace-dev@8472c2b47a`。见 [1432 报告 §6](../reports/plan-1432.md#generator-audit)、[1429](../reports/plan-1429.md)、[1438](../reports/plan-1438.md) 与 [Parser-027](../../../auto-parser/docs/plans/archived/027-aace-incremental-diagnostics-and-host-output.md)。`tests/aac-syntax/fixtures/aace-frontend/profiles.locked.json` 的 40 份文件与 `8125b5c` 所记摘要一致。`fixtures/aace-domain-rows/{conf-a,conf-b}` 来自 `2f7175c`，生成器源码有三处文件差异。`6ca4374` 与原锁模板相同但 core 有变。候选 `64219b2` 与 `main@c72274c` 仍须记录实际编译的提交和适配器。来源不可取得时报告缺件，不拿分支头顶替。
+研发基面 `aace-dev@8472c2b47a`。见 [1432 报告 §6](../../reports/plan-1432.md#generator-audit)、[1429](../../reports/plan-1429.md)、[1438](../../reports/plan-1438.md) 与 [Parser-027](../../../../auto-parser/docs/plans/archived/027-aace-incremental-diagnostics-and-host-output.md)。`tests/aac-syntax/fixtures/aace-frontend/profiles.locked.json` 的 40 份文件与 `8125b5c` 所记摘要一致。`fixtures/aace-domain-rows/{conf-a,conf-b}` 来自 `2f7175c`，生成器源码有三处文件差异。`6ca4374` 与原锁模板相同但 core 有变。候选 `64219b2` 与 `main@c72274c` 仍须记录实际编译的提交和适配器。来源不可取得时报告缺件，不拿分支头顶替。
 
 **并行边界。** 本案独占 `tests/aac-syntax/` 下上述两套夹具、`src/m4_profiles.rs`、`src/bin/prepare-m4-profile.rs`、生成包验证与必要的装配适配。只读 1449 的 Gen1 制备、清单与 Worker，1450 的事件段、外部命令和受检投影。不得更改公共编译入口、共享 Cargo 锁或外仓。与 1450 分开使用输出根和原始样本。候选生成器自身错误交 Parser 维护方在 Spark 独立立案。
 
@@ -68,7 +68,7 @@ Spark 原生 auto-parser CLI、五模块 Auto 输出、Rust 装配与消费驱�
 | V-04 | 原锁与候选同源核增量词法诊断的保留、删除、新增及偏移，越界编辑拒绝，宿主输出与冷解析对照。单独核 1436 参考差异与实际生成差异。完整连续编辑交 1453 | AC-03 |
 | V-05 | 最终版本重验 1428 跨文件 1 → 9 → 拒绝 → 1、真实格式串捕获、1431/1440 诊断、1438 外包、1442 SDK 和 1444 缓存。换回旧整包重开，确认旧结果身份，再采用新版。若 1450 已合入，复验独立调用与错包拒绝 | AC-02、AC-03 |
 
-本树执行 `cargo build --offline --locked -p ace-aac-syntax-conformance --features m4-generated-driver --bin prepare-m4-profile`。按 [1406](../reports/plan-1406.md) 或已交的 1449 单独制备 `AAC1053_GEN1_DIR`。work 和 review 跑上述反例及 `cargo t ace-aac ace-aac-frontend ace-aac-incremental`，按 1440、1442、1444 的报告显式执行相应示例测试和外部调用，固定组不能代替。候选专测参考 `cargo test --release --offline --locked -p auto-parser-dialect --test plan027_aace_incremental`，在隔离的只读源码组合显式指定外置 target 与适配器。merge 核冻结并集、实际消费者和回退。
+本树执行 `cargo build --offline --locked -p ace-aac-syntax-conformance --features m4-generated-driver --bin prepare-m4-profile`。按 [1406](../../reports/plan-1406.md) 或已交的 1449 单独制备 `AAC1053_GEN1_DIR`。work 和 review 跑上述反例及 `cargo t ace-aac ace-aac-frontend ace-aac-incremental`，按 1440、1442、1444 的报告显式执行相应示例测试和外部调用，固定组不能代替。候选专测参考 `cargo test --release --offline --locked -p auto-parser-dialect --test plan027_aace_incremental`，在隔离的只读源码组合显式指定外置 target 与适配器。merge 核冻结并集、实际消费者和回退。
 
 ## 7. 验收标准
 
