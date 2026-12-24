@@ -101,10 +101,15 @@ RULES = [
                   "legacy frontend dependencies; auto-lang-ace-host is the implementation",
     },
 ]
-# Edges of the normal and build kinds are the product build/run closure. A dev
-# edge (followed from the root only) is reported as test-only and never
-# counted as runtime-required.
-PRODUCT_KINDS = (None, "normal", "build")
+# Dependency classes of a root. Normal and build edges form the product
+# build/run closure. A dev edge (followed from the root only) is reported as
+# test-only and never counted as runtime-required.
+PRODUCT_KINDS = ("normal", "build")
+CLASSES = OrderedDict([
+    ("normal", ("normal",)),
+    ("build", ("normal", "build")),
+    ("dev", ("normal", "build", "dev")),
+])
 
 
 class Failure(Exception):
@@ -245,8 +250,9 @@ class CargoGraph:
         except ValueError:
             return False
 
-    def closure(self, root: str, dev: bool):
-        """Edges reached from `root`. Dev edges are followed from the root only."""
+    def closure(self, root: str, kinds: tuple):
+        """In-repo packages reached from `root` through edges of `kinds`.
+        A `dev` kind is followed from the root only."""
         start = self.by_name.get(root)
         if start is None:
             raise Failure(f"root package `{root}` is not an in-repo package")
@@ -257,8 +263,7 @@ class CargoGraph:
             nid = queue.pop(0)
             for dep in self.nodes[nid]["deps"]:
                 for cond in self.edges.get((nid, dep["pkg"]), []):
-                    follow = cond["kind"] in ("normal", "build") or (dev and nid == start
-                                                                     and cond["kind"] == "dev")
+                    follow = cond["kind"] in kinds and (cond["kind"] != "dev" or nid == start)
                     if not follow:
                         continue
                     key = (nid, dep["pkg"])
@@ -304,14 +309,14 @@ class CargoGraph:
             if root not in self.by_name:
                 raise Failure(f"root package `{root}` is not an in-repo package")
             entry = OrderedDict()
-            for label, dev in (("normal", False), ("build", False), ("dev", True)):
-                reached, _ = self.closure(root, dev)
+            for label, kinds in CLASSES.items():
+                reached, _ = self.closure(root, kinds)
                 edges = []
                 seen = set(reached)
                 for (a, b), conds in sorted(self.edges.items()):
                     if a in seen and b in seen:
                         for cond in conds:
-                            if cond["kind"] == "dev" and not (dev and a == self.by_name[root]):
+                            if cond["kind"] == "dev" and a != self.by_name[root]:
                                 continue
                             edges.append({
                                 "from": self.name_of[a], "to": self.name_of[b],
@@ -340,7 +345,6 @@ class CargoGraph:
 
     def tree_edges(self, root: str):
         """Edges printed by `cargo tree` for `root` (both ends in this repo)."""
-        by_dir = {Path(p).name: pid for pid, p in self.in_repo.items()}
         stack: list[str] = []
         edges = set()
         seen_lines = 0
@@ -364,7 +368,7 @@ class CargoGraph:
                 if target is None or not where:
                     target = None
             stack = stack[:depth]
-            if stack and target is not None:
+            if stack and stack[-1] is not None and target is not None:
                 edges.add((stack[-1], target))
             if target is not None:
                 stack.append(target)
@@ -376,8 +380,8 @@ class CargoGraph:
 
     def tree_report(self, root: str):
         tree, count = self.tree_edges(root)
-        reached, _ = self.closure(root, dev=False)
-        seen = set(reached)
+        reached, _ = self.closure(root, CLASSES["normal"])
+        seen = {pid for pid in self.edges and reached}
         mine = {(a, b) for (a, b) in self.edges if a in seen and b in seen
                 and any(c["kind"] == "normal" for c in self.edges[(a, b)])}
         name = self.name_of
