@@ -523,7 +523,7 @@ def auto_section(report: dict, assembled: dict[str, Path]):
         directory = assembled.get(config, Path(profile["dir"]))
         row = OrderedDict([
             ("config", config),
-            ("dir", str(directory)),
+            ("dir", directory.name),
             ("assembly", profile.get("assembly", {"status": "missing"})),
             ("binder", profile.get("binder", {"status": "missing"})),
         ])
@@ -780,8 +780,17 @@ def check_calls(rows: list[dict], repo: Path):
 # main
 # --------------------------------------------------------------------------
 
-def parse_pair(value: str, flag: str):
+def parse_pair(value: str, flag: str, infer: bool = False):
+    """`<config>=<path>`, or a bare directory whose `manifest.json` names the
+    configuration (`--assembled` only)."""
     name, sep, rest = value.partition("=")
+    if not sep and infer and name:
+        manifest = Path(name) / "manifest.json"
+        try:
+            return json.loads(manifest.read_text(encoding="utf-8"))["config"], Path(name)
+        except (OSError, ValueError, KeyError) as error:
+            raise Failure(f"{flag} got `{value}` which has no readable `manifest.json` "
+                          f"with a `config` field ({error}); pass <config>=<path>")
     if not sep or not name or not rest:
         raise Failure(f"{flag} expects <config>=<path>, got `{value}`")
     return name, Path(rest)
@@ -793,7 +802,9 @@ def main(argv=None):
     parser.add_argument("--cargo", default="cargo")
     parser.add_argument("--metadata", type=Path, help="captured `cargo metadata` JSON")
     parser.add_argument("--tree", type=Path, help="captured `cargo tree` text for the cte root")
-    parser.add_argument("--assembled", action="append", default=[], metavar="CONFIG=DIR")
+    parser.add_argument("--assembled", action="append", default=[], metavar="CONFIG=DIR",
+                        help="assembled profile directory; the config may be omitted when "
+                             "the directory's manifest.json names it")
     parser.add_argument("--entry", action="append", default=[], metavar="CONFIG=FILE")
     parser.add_argument("--example-bin", type=Path)
     parser.add_argument("--report", type=Path, help="captured example report (skips the example)")
@@ -860,7 +871,7 @@ def main(argv=None):
     report = None
     assembled = {}
     for value in args.assembled:
-        config, path = parse_pair(value, "--assembled")
+        config, path = parse_pair(value, "--assembled", infer=True)
         assembled[config] = path
     entries = [parse_pair(value, "--entry") for value in args.entry]
     if args.report:
