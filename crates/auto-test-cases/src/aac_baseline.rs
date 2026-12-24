@@ -1307,4 +1307,132 @@ mod tests {
         // 阶段与整机来源齐才接受。
         validate_all(&root()).expect("complete stage contract accepts");
     }
+
+    /// PLAN-1456 V-02 shared negative control: copy every identity-pinned
+    /// file into a temp root, then require that (1) the untouched copy
+    /// admits, (2) each stale digest in the named row alone is rejected by
+    /// that row rather than pre-empted by another identity row, (3) a
+    /// 1-byte tampered document is rejected, (4) a missing row is named,
+    /// and (5) the restored snapshot admits again. Only the temp copy is
+    /// mutated; the tracked files stay byte-identical.
+    fn assert_pin_negative_control(row_id: &str, rel: &str, stale_pins: &[&str]) {
+        let src_root = root();
+        let temp_root = std::env::temp_dir().join(format!(
+            "plan1456-aac-neg-{}-{}",
+            std::process::id(),
+            row_id.rsplit('.').next().unwrap_or(row_id)
+        ));
+        let _ = std::fs::remove_dir_all(&temp_root);
+        let doc_dst = temp_root.join(rel);
+        std::fs::create_dir_all(doc_dst.parent().unwrap()).unwrap();
+        let orig_bytes = std::fs::read(src_root.join(rel)).unwrap();
+        std::fs::write(&doc_dst, &orig_bytes).unwrap();
+
+        let profile = real_text("contract-profile.tsv");
+        for line in profile.lines().skip(1) {
+            let fields: Vec<&str> = line.split('\t').collect();
+            if fields[1] == "identity" && fields[0] != row_id {
+                let other = fields[3].rsplit_once(':').unwrap().0;
+                let dst = temp_root.join(other);
+                std::fs::create_dir_all(dst.parent().unwrap()).unwrap();
+                std::fs::copy(src_root.join(other), dst).unwrap();
+            }
+        }
+
+        validate_profile(&profile, &temp_root).expect("unmodified copy admits");
+
+        for stale in stale_pins {
+            let mut hit = 0;
+            let stale_profile = profile
+                .lines()
+                .map(|l| {
+                    if l.starts_with(&format!("{row_id}\t")) {
+                        // Rewrite only the value column (the unit `path:sha16`
+                        // also contains a colon, so never split the row on ':').
+                        let mut fields: Vec<String> =
+                            l.split('\t').map(str::to_string).collect();
+                        let (path, pinned) = fields[3].rsplit_once(':').unwrap();
+                        assert_eq!(pinned.len(), 16, "sha16 pin");
+                        assert_ne!(pinned, *stale, "stale sample equals the live pin");
+                        hit += 1;
+                        fields[3] = format!("{path}:{stale}");
+                        assert_eq!(fields.len(), 6);
+                        fields.join("\t")
+                    } else {
+                        l.to_string()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert_eq!(hit, 1, "exactly one {row_id} row");
+            let err = validate_profile(&stale_profile, &temp_root)
+                .expect_err("stale digest must be rejected");
+            assert!(err.starts_with(&format!("{row_id}: identity")), "{err}");
+            assert!(err.contains("sha256 mismatch"), "{err}");
+        }
+
+        let mut tampered = orig_bytes.clone();
+        tampered[0] ^= 0x01;
+        std::fs::write(&doc_dst, &tampered).unwrap();
+        let err = validate_profile(&profile, &temp_root)
+            .expect_err("1-byte tampered document must be rejected");
+        assert!(err.starts_with(&format!("{row_id}: identity")), "{err}");
+        assert!(err.contains("sha256 mismatch"), "{err}");
+
+        std::fs::write(&doc_dst, &orig_bytes).unwrap();
+        let missing_row = profile
+            .lines()
+            .filter(|l| !l.starts_with(&format!("{row_id}\t")))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let err = validate_profile(&missing_row, &temp_root)
+            .expect_err("missing identity row must be rejected");
+        assert!(
+            err.starts_with("contract-profile missing identity row(s)"),
+            "{err}"
+        );
+        assert!(err.contains(row_id), "{err}");
+
+        validate_profile(&profile, &temp_root).expect("restored snapshot admits");
+        let _ = std::fs::remove_dir_all(&temp_root);
+        assert_eq!(
+            std::fs::read(src_root.join(rel)).unwrap(),
+            orig_bytes,
+            "tracked file changed"
+        );
+    }
+
+    /// PLAN-1456 V-02 (aace-dev D1): on aace-dev the live Design 59 digest
+    /// is still 1345DE82F8F2A4FF, so the stale samples are truly expired
+    /// historical digests (79c2b3f70d / 52b76bdedb) and the mainline digest
+    /// E4FF16CA7A1D0DDE (4b723c63c4, not on aace-dev); a tampered or missing
+    /// design59 row is RED with that row named.
+    #[test]
+    fn design59_pin_rejects_stale_tampered_or_missing_row_and_restores() {
+        assert_pin_negative_control(
+            "profile.identity.design59",
+            "docs/design/59-aac-native-bootstrap-and-compiler-subject.md",
+            &["A85FF540C46BF13E", "9C1280042AD15C33", "E4FF16CA7A1D0DDE"],
+        );
+    }
+
+    /// PLAN-1445 V-03 equivalent on aace-dev (PLAN-1456 D1; aace-dev does
+    /// not carry 4ce6e9d041): a stale roadmap pin — the pre-1456
+    /// 788A30D4072F37B0 (content 3214208317, superseded by 7fc2f7dd76), the
+    /// older 702CDC68452CC9B1, or the mainline AD89A6904D953C7A /
+    /// 31CBADF9B3659172 — a 1-byte tampered roadmap, or a missing roadmap
+    /// identity row must be rejected; restored snapshot admits.
+    #[test]
+    fn roadmap_pin_rejects_stale_tampered_or_missing_row_and_restores() {
+        assert_pin_negative_control(
+            "profile.identity.roadmap",
+            "docs/design/strategy/aac-delivery-roadmap.md",
+            &[
+                "788A30D4072F37B0",
+                "702CDC68452CC9B1",
+                "AD89A6904D953C7A",
+                "31CBADF9B3659172",
+            ],
+        );
+    }
 }

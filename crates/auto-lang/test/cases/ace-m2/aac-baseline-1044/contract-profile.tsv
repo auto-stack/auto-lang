@@ -1,7 +1,7 @@
 row_id	kind	key	value	unit	note
 profile.identity.a-receipt	identity	a-receipt	docs/specs/ace-migration/m2-certification.md:045340642830E6B0	path:sha16	PLAN-985 T-A05 正式 M2A-08 收据（delivery 95c7fbad8）；G-AAC 开工门
 profile.identity.design59	identity	design59	docs/design/59-aac-native-bootstrap-and-compiler-subject.md:1345DE82F8F2A4FF	path:sha16	AAC 主体与职责分工（1416 核 1395，合入 Spark 1406 的 D4 交付记录）
-profile.identity.roadmap	identity	roadmap	docs/design/strategy/aac-delivery-roadmap.md:788A30D4072F37B0	path:sha16	AAC 路线与 Windows 原生验收（1416 核 1395，同步 Spark 1406 的 D4 进度）
+profile.identity.roadmap	identity	roadmap	docs/design/strategy/aac-delivery-roadmap.md:EC482BCCD7D5BA0D	path:sha16	AAC 路线与 Windows 原生验收（1416 核 1395，同步 Spark 1406 的 D4 进度；1456 复核 788A30D4072F37B0@3214208317→EC482BCCD7D5BA0D@7fc2f7dd76：仅新增 M4 提前接入生成式 Auto 前端的排期与 M7 共享层/合流说明，未改既有 AAC 1044 冻结承诺；研发线不含 1445 的路线反控，本案补等价反控）
 profile.identity.source-mod	identity	source-mod	crates/core/src/source/mod.rs:A1CD2F97B0339B95	path:sha16	前端导出入口（1416 核 017 的 ace-source-ast 迁移）
 profile.identity.source-hir	identity	source-hir	crates/core/src/hir.rs:AC1EF518DA89A610	path:sha16	受检 HIR 导出入口（1416 核 017 的 ace-source-ast 迁移）
 profile.identity.mir	identity	mir	crates/av-core/src/mir.rs:6F2E539EEB23074F	path:sha16	共享 Typed MIR 源码身份（1055，含 1090 与 PLAN-105）
