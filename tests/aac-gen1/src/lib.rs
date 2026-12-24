@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 //! PLAN-1053 T-02 (AC-01/02/03): the whole-subject Gen1 build.
 //!
 //! `gen1_modules()` is the complete AAC subject tree S — every
@@ -18,9 +19,11 @@
 //! which every prior lane synthesizes from the frozen schema files; the
 //! same synthesis is reproduced here.
 
+use std::collections::HashMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use ace_source_query::modules::packages::PackageProduct;
 use auto_tool_execution::{run_command_capture, ExitKind, TreeScope};
@@ -28,6 +31,8 @@ use auto_tool_execution::{run_command_capture, ExitKind, TreeScope};
 mod boot_oracle;
 pub use boot_oracle::expected_boot_reduction;
 pub mod certification;
+pub mod direct_ac;
+pub mod mode_diff;
 pub mod pe;
 pub mod preparation_cache;
 pub mod scalar_trap;
@@ -64,6 +69,155 @@ pub const COMPILE_DRIVER_SOURCE: &str = include_str!("../../aac-syntax/semantic_
 pub const BRIDGE_EXE: &str = "ace-aac-bridge.exe";
 pub const WORKER_EXE: &str = "gen1-worker.exe";
 pub const TOOLS_MANIFEST: &str = "tools.manifest";
+pub const RECEIPT_FILE: &str = preparation_cache::RECEIPT_FILE;
+pub const SPARK_TARGET_TRIPLE: &str = "aarch64-unknown-linux-gnu";
+pub const DEBUG_ABI: &str = "aapcs64/priv-i32-bool-v1";
+pub const RELEASE_ABI: &str = "aapcs64-linux-gnu";
+pub const EXPECTED_MODE_ENV: &str = "ACE_GEN1_MODE";
+/// Fixed optimization level for the `release` lane (selected by PLAN-1449
+/// T-04 measurement and recorded in `docs/guides/gen1-build-modes.md`).
+pub const RELEASE_OPT_LEVEL: &str = "3";
+
+/// The two public Gen1 build modes. `debug` uses direct AC + Cranelift;
+/// `release` currently borrows A2R + rustc/LLVM at a fixed opt level.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Gen1Mode {
+    Debug,
+    Release,
+}
+
+impl Gen1Mode {
+    pub fn parse(value: &str) -> Result<Self, String> {
+        match value {
+            preparation_cache::MODE_DEBUG => Ok(Gen1Mode::Debug),
+            preparation_cache::MODE_RELEASE => Ok(Gen1Mode::Release),
+            other => Err(format!(
+                "unknown Gen1 build mode `{other}` (only `debug` and `release` are public modes)"
+            )),
+        }
+    }
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Gen1Mode::Debug => preparation_cache::MODE_DEBUG,
+            Gen1Mode::Release => preparation_cache::MODE_RELEASE,
+        }
+    }
+    pub fn compile_path(self) -> &'static str {
+        match self {
+            Gen1Mode::Debug => preparation_cache::COMPILE_PATH_DIRECT_AC,
+            Gen1Mode::Release => preparation_cache::COMPILE_PATH_A2R,
+        }
+    }
+    pub fn codegen_backend(self) -> &'static str {
+        match self {
+            Gen1Mode::Debug => preparation_cache::CODEGEN_BACKEND_CRANELIFT,
+            Gen1Mode::Release => preparation_cache::CODEGEN_BACKEND_RUSTC_LLVM,
+        }
+    }
+    pub fn backend(self) -> &'static str {
+        match self {
+            Gen1Mode::Debug => preparation_cache::BACKEND_DIRECT_AC,
+            Gen1Mode::Release => preparation_cache::BACKEND_A2R,
+        }
+    }
+    pub fn abi(self) -> &'static str {
+        match self {
+            Gen1Mode::Debug => DEBUG_ABI,
+            Gen1Mode::Release => RELEASE_ABI,
+        }
+    }
+    pub fn purpose(self) -> &'static str {
+        preparation_cache::PURPOSE_GEN1_COMPILE_ENTRY
+    }
+}
+
+/// Optional expected mode supplied by a consumer through `ACE_GEN1_MODE`.
+pub fn expected_mode_from_env() -> Result<Option<Gen1Mode>, String> {
+    match std::env::var(EXPECTED_MODE_ENV) {
+        Ok(raw) => Gen1Mode::parse(raw.trim()).map(Some),
+        Err(std::env::VarError::NotPresent) => Ok(None),
+        Err(std::env::VarError::NotUnicode(_)) => Err(format!(
+            "{EXPECTED_MODE_ENV} must be valid UTF-8 (`debug` or `release`)"
+        )),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PrepareCli {
+    pub output_dir: PathBuf,
+    pub cache_dir: Option<PathBuf>,
+    pub cold: bool,
+    pub mode: Option<Gen1Mode>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PrepareCliAction {
+    Help,
+    Run(PrepareCli),
+}
+
+pub fn parse_prepare_cli<I>(args: I) -> Result<PrepareCliAction, String>
+where
+    I: IntoIterator<Item = OsString>,
+{
+    let mut args = args.into_iter().peekable();
+    let mut cache_dir: Option<PathBuf> = None;
+    let mut cold = false;
+    let mut mode: Option<Gen1Mode> = None;
+    let mut mode_seen = false;
+    let mut output: Option<PathBuf> = None;
+    while let Some(arg) = args.next() {
+        let text = arg.to_string_lossy().into_owned();
+        match text.as_str() {
+            "--cache-dir" => {
+                if cache_dir.is_some() {
+                    return Err("--cache-dir may only be given once".into());
+                }
+                let value = args.next().ok_or("--cache-dir requires an absolute path")?;
+                let path = PathBuf::from(value);
+                if !path.is_absolute() {
+                    return Err("--cache-dir requires an absolute path".into());
+                }
+                cache_dir = Some(path);
+            }
+            "--cold" => {
+                if cold {
+                    return Err("--cold may only be given once".into());
+                }
+                cold = true;
+            }
+            "--mode" => {
+                if mode_seen {
+                    return Err("conflicting --mode arguments: --mode may only be given once".into());
+                }
+                let value = args.next().ok_or("--mode requires `debug` or `release`")?;
+                let text = value.to_string_lossy();
+                mode = Some(Gen1Mode::parse(text.trim())?);
+                mode_seen = true;
+            }
+            "-h" | "--help" => return Ok(PrepareCliAction::Help),
+            other if other.starts_with('-') => {
+                return Err(format!("unknown prepare-gen1 option `{other}`").into());
+            }
+            _ => {
+                if output.is_some() {
+                    return Err("expected exactly one new absolute preparation directory".into());
+                }
+                output = Some(PathBuf::from(arg));
+            }
+        }
+    }
+    let root = output.ok_or("pass a new absolute preparation directory")?;
+    if !root.is_absolute() {
+        return Err("expected a new absolute preparation directory".into());
+    }
+    Ok(PrepareCliAction::Run(PrepareCli {
+        output_dir: root,
+        cache_dir,
+        cold,
+        mode,
+    }))
+}
 
 pub fn native_bridge_route(
     profile: &str,
@@ -733,6 +887,7 @@ pub struct PrepareOptions {
     pub cache_dir: Option<PathBuf>,
     pub cold: bool,
     pub incremental_env: Option<PathBuf>,
+    pub mode: Option<Gen1Mode>,
 }
 
 fn resolve_executable(name: &str) -> Result<PathBuf, String> {
@@ -775,6 +930,7 @@ fn blake3_file_hex(path: &Path) -> Result<String, String> {
     Ok(blake3::hash(&bytes).to_hex().to_string())
 }
 
+#[derive(Debug)]
 struct BuildToolProbe {
     rustc_path: PathBuf,
     rustc_tool_id: String,
@@ -981,49 +1137,325 @@ fn resolve_incremental_policy(
     }
 }
 
-/// PLAN-1447 cached entry for the Spark compile-only lane.
-pub fn prepare_gen1_with_options(
+#[derive(Debug)]
+struct DirectToolProbe {
+    host_triple: String,
+    linker_path: PathBuf,
+    linker_identity: String,
+    preparer_path: PathBuf,
+    preparer_digest: String,
+    children: Vec<serde_json::Value>,
+}
+
+/// Probe the actual host tools used by the `debug` direct AC lane: the
+/// explicit LLD path (the generation stage never runs rustc or A2R) and the
+/// preparer executable identity. Missing/non-absolute/unreadable linker is a
+/// named refusal before any build work begins.
+fn probe_direct_linker() -> Result<DirectToolProbe, String> {
+    let raw = std::env::var_os("ACE_LINUX_ELF_LINKER").ok_or_else(|| {
+        "PREPARATION_REQUIRED: ACE_LINUX_ELF_LINKER is unset (debug direct AC requires the absolute LLD path)"
+            .to_owned()
+    })?;
+    let linker_path = PathBuf::from(&raw);
+    if !linker_path.is_absolute() || !linker_path.is_file() {
+        return Err(format!(
+            "missing or nonabsolute ELF linker: {}",
+            linker_path.display()
+        ));
+    }
+    let started = std::time::Instant::now();
+    let version = Command::new(&linker_path)
+        .arg("--version")
+        .output()
+        .map_err(|err| format!("run ELF linker identity probe: {err}"))?;
+    if !version.status.success() {
+        return Err(format!("read ELF linker identity: {}", version.status));
+    }
+    let mut version_text = String::from_utf8_lossy(&version.stdout).trim().to_owned();
+    if version_text.is_empty() {
+        version_text = String::from_utf8_lossy(&version.stderr).trim().to_owned();
+    }
+    let linker_digest = blake3_file_hex(&linker_path)?;
+    let preparer_path =
+        std::env::current_exe().map_err(|err| format!("locate preparer executable: {err}"))?;
+    let preparer_digest = blake3_file_hex(&preparer_path)?;
+    let version_line = version_text.replace(['\r', '\n'], " ");
+    Ok(DirectToolProbe {
+        host_triple: SPARK_TARGET_TRIPLE.to_owned(),
+        linker_identity: format!("ld.lld|{}|{linker_digest}", version_line.trim()),
+        linker_path: linker_path.clone(),
+        preparer_path,
+        preparer_digest,
+        children: vec![serde_json::json!({
+            "stage": "identity-probe",
+            "program": linker_path.display().to_string(),
+            "args": ["--version"],
+            "status": "success",
+            "duration_ms": started.elapsed().as_millis() as u64,
+        })],
+    })
+}
+
+fn resolve_tool_source(
+    env_name: &str,
+    exe_name: &str,
+    missing_hint: &str,
+    preparer_dir: Option<&Path>,
+) -> Result<PathBuf, String> {
+    std::env::var_os(env_name)
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute() && p.is_file())
+        .or_else(|| {
+            preparer_dir
+                .map(|d| d.join(exe_name))
+                .filter(|p| p.is_file())
+        })
+        .ok_or_else(|| missing_hint.to_owned())
+}
+
+fn prepare_direct_debug(
     options: &PrepareOptions,
     runtime: &Path,
 ) -> Result<preparation_cache::PrepareReport, Box<dyn std::error::Error>> {
-    let compile_only = std::env::var("ACE_PREPARE_GEN1_COMPILE_ONLY")
-        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-        .unwrap_or(false);
-    if SPARK && !compile_only {
-        return Err("Spark requires ACE_PREPARE_GEN1_COMPILE_ONLY=1 (PE boot is MSVC only)".into());
+    if !runtime.is_absolute() || !runtime.is_file() {
+        return Err(
+            "ACE_AAC_COLLECTIONS_LIB must name an absolute existing collections runtime archive"
+                .into(),
+        );
     }
-    if !SPARK {
-        if options.cache_dir.is_some() || options.cold {
-            return Err(
-                "explicit preparation cache and forced cold build are implemented for the Spark compile-only lane"
-                    .into(),
-            );
-        }
-        let exe = legacy_prepare_gen1(&options.output_dir, runtime)?;
-        let receipt = serde_json::json!({
-            "schema": "aac-gen1-preparation/1",
-            "cache_hit": false,
-            "cache_scope": "legacy-non-spark",
-        });
-        return Ok(preparation_cache::PrepareReport {
-            exe,
-            key: String::new(),
-            cache_hit: false,
-            timings: preparation_cache::StageTimings::default(),
-            receipt,
-        });
-    }
-
     let identity_started = std::time::Instant::now();
     let (runtime_identity, probe) = std::thread::scope(|scope| {
-        let runtime_handle =
-            scope.spawn(|| ace_native::collections_runtime::file_hash(runtime));
+        let runtime_handle = scope.spawn(|| ace_native::collections_runtime::file_hash(runtime));
+        let probe_result = probe_direct_linker();
+        (runtime_handle.join(), probe_result)
+    });
+    let runtime_identity = runtime_identity
+        .map_err(|_| "runtime identity thread panicked".to_owned())??;
+    let probe = probe?;
+    let mut notes: Vec<String> = vec![format!(
+        "debug mode uses direct AC -> Cranelift (no A2R/rustc); probed linker {}; preparer {}; dedicated tree {}",
+        probe.linker_path.display(),
+        probe.preparer_path.display(),
+        std::fs::canonicalize(env!("CARGO_MANIFEST_DIR"))
+            .unwrap_or_else(|_| PathBuf::from(env!("CARGO_MANIFEST_DIR")))
+            .display()
+    )];
+    if let Some(env_dir) = &options.incremental_env {
+        notes.push(format!(
+            "ACE_PREPARE_GEN1_RUSTC_INCR={} ignored: debug direct AC mode does not use rustc incremental directories",
+            env_dir.display()
+        ));
+    }
+    if options.cold {
+        notes.push("forced cold debug build: cache hit ignored and direct AC generation re-run".into());
+    }
+    let codegen_args: Vec<String> = Vec::new();
+    let modules = ace_aac_syntax_conformance::semantic_modules();
+    let stdlib: Vec<(String, String)> =
+        ace_core::source::packages::stdlib_assembled_files()
+            .into_iter()
+            .chain(ace_core::source::packages::stdlib_sys_files())
+            .collect();
+    let lockfile = include_str!("../../../Cargo.lock").to_owned();
+    let fingerprint = fingerprint_of_ref(COMPILE_DRIVER_SOURCE, &modules).to_hex().to_string();
+    let target = format!(
+        "{}|os={}|arch={}|endian={}",
+        probe.host_triple,
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        if cfg!(target_endian = "little") {
+            "little"
+        } else {
+            "big"
+        }
+    );
+    let tree_root = std::fs::canonicalize(env!("CARGO_MANIFEST_DIR"))
+        .unwrap_or_else(|_| PathBuf::from(env!("CARGO_MANIFEST_DIR")));
+    let tree_identity = tree_root.display().to_string();
+    let _ = tree_identity;
+    let incremental = preparation_cache::IncrementalPolicy::Disabled;
+    let preparer_dir = probe.preparer_path.parent().map(Path::to_path_buf);
+    let bridge_source = resolve_tool_source(
+        "ACE_AAC1053_BRIDGE",
+        BRIDGE_EXE,
+        "set ACE_AAC1053_BRIDGE to the built bridge",
+        preparer_dir.as_deref(),
+    )?;
+    let worker_source = resolve_tool_source(
+        "ACE_AAC1053_WORKER",
+        WORKER_EXE,
+        "build gen1-worker and set ACE_AAC1053_WORKER (or keep it in this target dir)",
+        preparer_dir.as_deref(),
+    )?;
+    let key_inputs = preparation_cache::KeyInputs {
+        purpose: preparation_cache::PURPOSE_GEN1_COMPILE_ENTRY.to_owned(),
+        backend: preparation_cache::BACKEND_DIRECT_AC.to_owned(),
+        mode: preparation_cache::MODE_DEBUG.to_owned(),
+        compile_path: preparation_cache::COMPILE_PATH_DIRECT_AC.to_owned(),
+        codegen_backend: preparation_cache::CODEGEN_BACKEND_CRANELIFT.to_owned(),
+        target: target.clone(),
+        abi: DEBUG_ABI.to_owned(),
+        frontend: preparation_cache::FRONTEND_SEMANTIC_DRIVER.to_owned(),
+        implementation: preparation_cache::PRODUCT_IMPLEMENTATION_AXIS.to_owned(),
+        execution_target: probe.host_triple.clone(),
+        provider: "auto".to_owned(),
+        owner: "app::main".to_owned(),
+        budget: format!("{:?}", ace_aac_syntax_conformance::BUDGET),
+        quota: 64 << 20,
+        modules,
+        driver: COMPILE_DRIVER_SOURCE.to_owned(),
+        stdlib,
+        lockfile,
+        preparer_digest: probe.preparer_digest.clone(),
+        compiler_fingerprint: fingerprint.clone(),
+        a2r_schema: "not-used".to_owned(),
+        rust_provider: "not-used".to_owned(),
+        rust_print_version: "not-used".to_owned(),
+        rustc_identity: "not-used".to_owned(),
+        rustc_digest: "none".to_owned(),
+        rustc_args: codegen_args.clone(),
+        linker_identity: probe.linker_identity.clone(),
+        runtime_identity: runtime_identity.clone(),
+        format_version: preparation_cache::CACHE_FORMAT.to_owned(),
+    };
+    let identity_ms = identity_started.elapsed().as_millis();
+    let tool_identity = format!(
+        "direct-ac-cranelift|target={}|abi={}|linker={}",
+        probe.host_triple, DEBUG_ABI, probe.linker_identity
+    );
+    let request = preparation_cache::PrepareRequest {
+        output_dir: options.output_dir.clone(),
+        cache_root: options.cache_dir.clone(),
+        force_cold: options.cold,
+        key_inputs,
+        fingerprint,
+        runtime_identity,
+        tool_identity,
+        rustc_identity_digest: "none".to_owned(),
+        linker_identity: probe.linker_identity.clone(),
+        codegen_args,
+        incremental,
+        bridge_source,
+        worker_source,
+        compile_exe_name: COMPILE_EXE.to_owned(),
+        compile_manifest_name: COMPILE_MANIFEST.to_owned(),
+        tools_manifest_name: TOOLS_MANIFEST.to_owned(),
+        bridge_exe_name: BRIDGE_EXE.to_owned(),
+        worker_exe_name: WORKER_EXE.to_owned(),
+        identity_ms,
+        notes,
+        identity_children: probe.children.clone(),
+    };
+
+    let build = move |ctx: &mut preparation_cache::BuildContext<'_>| -> Result<(), String> {
+        let work_root = ctx.staging_dir.join(".direct-ac-work");
+        match direct_ac::build_direct_ac(&work_root, runtime) {
+            Ok(artifact) => {
+                let ms = |name: &str| artifact.stages_ms.get(name).copied().unwrap_or(0) as u128;
+                ctx.timings.gen0_check_ms +=
+                    ms("assemble") + ms("closure_compare") + ms("check");
+                ctx.timings.a2r_emit_ms +=
+                    ms("lowering") + ms("authorize") + ms("units_admit") + ms("emit");
+                ctx.timings.rustc_link_ms += ms("link");
+                for (name, duration) in &artifact.stages_ms {
+                    ctx.children.push(serde_json::json!({
+                        "stage": format!("direct-ac-{name}"),
+                        "duration_ms": duration,
+                        "status": "success",
+                    }));
+                }
+                ctx.children.push(serde_json::json!({
+                    "stage": "direct-ac-build",
+                    "program": "in-process",
+                    "compile_path": "direct-ac",
+                    "codegen_backend": "cranelift",
+                    "rustc_invoked": false,
+                    "a2r_invoked": false,
+                    "status": "success",
+                    "duration_ms": artifact.total_ms,
+                }));
+                ctx.details.insert(
+                    "direct_ac".into(),
+                    serde_json::json!({
+                        "compile_path": "direct-ac",
+                        "codegen_backend": "cranelift",
+                        "target": artifact.target,
+                        "abi": artifact.abi,
+                        "arm": artifact.arm,
+                        "lang_error": artifact.lang_error,
+                        "module_manifest": artifact.module_manifest,
+                        "closure_compare": artifact.closure_compare,
+                        "authorization": artifact.authorization,
+                        "stages_ms": artifact.stages_ms,
+                        "stage_trace": artifact.trace_json,
+                        "runtime": {
+                            "path": artifact.runtime_path,
+                            "blake3": artifact.runtime_blake3,
+                        },
+                        "elf_bytes": artifact.elf_bytes.len(),
+                        "elf_blake3": blake3::hash(&artifact.elf_bytes).to_hex().to_string(),
+                        "link_arm_digest": artifact.arm_digest,
+                        "link_receipt_blake3": artifact.link_receipt.as_ref().map(|b| blake3::hash(b).to_hex().to_string()),
+                        "units": artifact.units,
+                        "rustc_invoked": false,
+                        "a2r_invoked": false,
+                    }),
+                );
+                std::fs::write(&ctx.compiler_path, &artifact.elf_bytes)
+                    .map_err(|err| format!("write direct AC compiler {}: {err}", ctx.compiler_path.display()))?;
+                Ok(())
+            }
+            Err(failure) => Err(format!(
+                "direct AC Gen1 generation refused at [{}] {}: {}",
+                failure.stage, failure.code, failure.message
+            )),
+        }
+    };
+    let report = preparation_cache::prepare_with_cache(&request, build)
+        .map_err(|err| format!("compile-only prepare_gen1 (debug) failed: {err}"))?;
+    Ok(report)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum A2rLane {
+    Release,
+    Baseline,
+}
+
+fn prepare_a2r_lane(
+    options: &PrepareOptions,
+    runtime: &Path,
+    lane: A2rLane,
+) -> Result<preparation_cache::PrepareReport, Box<dyn std::error::Error>> {
+    let identity_started = std::time::Instant::now();
+    let (runtime_identity, probe) = std::thread::scope(|scope| {
+        let runtime_handle = scope.spawn(|| ace_native::collections_runtime::file_hash(runtime));
         let probe_result = probe_build_tools();
         (runtime_handle.join(), probe_result)
     });
     let runtime_identity = runtime_identity
         .map_err(|_| "runtime identity thread panicked".to_owned())??;
     let probe = probe?;
+    let codegen_args: Vec<String> = match lane {
+        A2rLane::Release => vec![
+            "--edition".to_owned(),
+            "2021".to_owned(),
+            "-C".to_owned(),
+            format!("opt-level={RELEASE_OPT_LEVEL}"),
+            "-C".to_owned(),
+            "debug-assertions=yes".to_owned(),
+            "-C".to_owned(),
+            "overflow-checks=yes".to_owned(),
+        ],
+        A2rLane::Baseline => vec![
+            "--edition".to_owned(),
+            "2021".to_owned(),
+            "-C".to_owned(),
+            "debug-assertions=yes".to_owned(),
+            "-C".to_owned(),
+            "overflow-checks=yes".to_owned(),
+        ],
+    };
     let mut notes: Vec<String> = vec![format!(
         "probed rustc {} and linker {}; preparer {}; dedicated tree {}",
         probe.rustc_path.display(),
@@ -1033,17 +1465,6 @@ pub fn prepare_gen1_with_options(
             .unwrap_or_else(|_| PathBuf::from(env!("CARGO_MANIFEST_DIR")))
             .display()
     )];
-    let mut codegen_args: Vec<String> = vec!["--edition".into(), "2021".into()];
-    codegen_args.extend(
-        [
-            "-C",
-            "debug-assertions=yes",
-            "-C",
-            "overflow-checks=yes",
-        ]
-        .iter()
-        .map(|s| (*s).to_owned()),
-    );
     let modules = ace_aac_syntax_conformance::semantic_modules();
     let stdlib: Vec<(String, String)> =
         ace_core::source::packages::stdlib_assembled_files()
@@ -1071,42 +1492,57 @@ pub fn prepare_gen1_with_options(
         probe.rustc_tool_id.trim_end(),
         probe.rustc_digest
     );
-
-    let incremental = resolve_incremental_policy(
-        options,
-        &rustc_key_identity,
-        &target,
-        &codegen_args,
-        &tree_identity,
-        &mut notes,
-    )?;
-
+    let incremental = match lane {
+        A2rLane::Release => {
+            let policy = resolve_incremental_policy(
+                options,
+                &rustc_key_identity,
+                &target,
+                &codegen_args,
+                &tree_identity,
+                &mut notes,
+            )?;
+            policy
+        }
+        A2rLane::Baseline => {
+            notes.push(
+                "comparison-only baseline: 1406 original A2R parameters, cold build without cache/incremental".into(),
+            );
+            preparation_cache::IncrementalPolicy::Disabled
+        }
+    };
     let preparer_dir = probe.preparer_path.parent().map(Path::to_path_buf);
-    let bridge_source = std::env::var_os("ACE_AAC1053_BRIDGE")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute() && p.is_file())
-        .or_else(|| {
-            preparer_dir
-                .as_ref()
-                .map(|d| d.join(BRIDGE_EXE))
-                .filter(|p| p.is_file())
-        })
-        .ok_or("set ACE_AAC1053_BRIDGE to the built bridge")?;
-    let worker_source = std::env::var_os("ACE_AAC1053_WORKER")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute() && p.is_file())
-        .or_else(|| {
-            preparer_dir
-                .as_ref()
-                .map(|d| d.join(WORKER_EXE))
-                .filter(|p| p.is_file())
-        })
-        .ok_or("build gen1-worker and set ACE_AAC1053_WORKER (or keep it in this target dir)")?;
-
+    let bridge_source = resolve_tool_source(
+        "ACE_AAC1053_BRIDGE",
+        BRIDGE_EXE,
+        "set ACE_AAC1053_BRIDGE to the built bridge",
+        preparer_dir.as_deref(),
+    )?;
+    let worker_source = resolve_tool_source(
+        "ACE_AAC1053_WORKER",
+        WORKER_EXE,
+        "build gen1-worker and set ACE_AAC1053_WORKER (or keep it in this target dir)",
+        preparer_dir.as_deref(),
+    )?;
+    let mode_str = match lane {
+        A2rLane::Release => preparation_cache::MODE_RELEASE,
+        A2rLane::Baseline => preparation_cache::MODE_BASELINE_A2R,
+    };
+    let purpose = match lane {
+        A2rLane::Release => preparation_cache::PURPOSE_GEN1_COMPILE_ENTRY,
+        A2rLane::Baseline => preparation_cache::PURPOSE_BASELINE_A2R,
+    };
     let key_inputs = preparation_cache::KeyInputs {
-        purpose: preparation_cache::PURPOSE_A2R_COMPILE_ENTRY.to_owned(),
+        purpose: purpose.to_owned(),
         backend: preparation_cache::BACKEND_A2R.to_owned(),
+        mode: mode_str.to_owned(),
+        compile_path: preparation_cache::COMPILE_PATH_A2R.to_owned(),
+        codegen_backend: preparation_cache::CODEGEN_BACKEND_RUSTC_LLVM.to_owned(),
         target: target.clone(),
+        abi: RELEASE_ABI.to_owned(),
+        frontend: preparation_cache::FRONTEND_SEMANTIC_DRIVER.to_owned(),
+        implementation: preparation_cache::PRODUCT_IMPLEMENTATION_AXIS.to_owned(),
+        execution_target: probe.host_triple.clone(),
         provider: "auto".to_owned(),
         owner: "app::main".to_owned(),
         budget: format!("{:?}", ace_aac_syntax_conformance::BUDGET),
@@ -1133,6 +1569,10 @@ pub fn prepare_gen1_with_options(
     };
     let identity_ms = identity_started.elapsed().as_millis();
     let rustc_path = probe.rustc_path.clone();
+    let opt_level = match lane {
+        A2rLane::Release => Some(RELEASE_OPT_LEVEL.to_owned()),
+        A2rLane::Baseline => None,
+    };
     let request = preparation_cache::PrepareRequest {
         output_dir: options.output_dir.clone(),
         cache_root: options.cache_dir.clone(),
@@ -1143,7 +1583,7 @@ pub fn prepare_gen1_with_options(
         tool_identity: probe.rustc_tool_id.clone(),
         rustc_identity_digest: probe.rustc_digest.clone(),
         linker_identity: probe.linker_identity.clone(),
-        codegen_args: codegen_args.clone(),
+        codegen_args,
         incremental,
         bridge_source,
         worker_source,
@@ -1220,12 +1660,88 @@ pub fn prepare_gen1_with_options(
             "status": "success",
             "duration_ms": rustc_started.elapsed().as_millis() as u64,
         }));
+        ctx.details.insert(
+            "a2r".into(),
+            serde_json::json!({
+                "compile_path": "a2r",
+                "codegen_backend": "rustc-llvm",
+                "opt_level": opt_level,
+                "a2r_schema": ace_a2x_store::modules::packages::PKG_A2X_SCHEMA,
+                "emitted_files": target.current.files.len(),
+                "rustc_program": rustc_path.display().to_string(),
+                "rustc_args": ctx.actual_rustc_args,
+                "rustc_invoked": true,
+                "a2r_invoked": true,
+            }),
+        );
         Ok(())
     };
 
+    let label = match lane {
+        A2rLane::Release => "release",
+        A2rLane::Baseline => "baseline-a2r",
+    };
     let report = preparation_cache::prepare_with_cache(&request, build)
-        .map_err(|err| format!("compile-only prepare_gen1 failed: {err}"))?;
+        .map_err(|err| format!("compile-only prepare_gen1 ({label}) failed: {err}"))?;
     Ok(report)
+}
+
+/// Comparison-only PLAN-1449 entry: same source/tools as current tree but the
+/// 1406 original A2R codegen parameters. Never a public mode and never used
+/// as an automatic fallback; consumers reject its `baseline-a2r` manifest.
+pub fn prepare_gen1_baseline_with_options(
+    options: &PrepareOptions,
+    runtime: &Path,
+) -> Result<preparation_cache::PrepareReport, Box<dyn std::error::Error>> {
+    if !SPARK {
+        return Err("comparison-only A2R baseline is implemented for Spark only".into());
+    }
+    if options.cache_dir.is_some() || !options.cold {
+        return Err("comparison-only A2R baseline requires a cold build without cache".into());
+    }
+    prepare_a2r_lane(options, runtime, A2rLane::Baseline)
+}
+
+/// PLAN-1447 cached entry for the Spark compile-only lane, extended by
+/// PLAN-1449 with the two public build modes. Omitting `--mode` on Spark
+/// selects `debug` (direct AC -> Cranelift); `release` uses A2R -> rustc/LLVM
+/// with the fixed measured optimization level.
+pub fn prepare_gen1_with_options(
+    options: &PrepareOptions,
+    runtime: &Path,
+) -> Result<preparation_cache::PrepareReport, Box<dyn std::error::Error>> {
+    let compile_only = std::env::var("ACE_PREPARE_GEN1_COMPILE_ONLY")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    if SPARK && !compile_only {
+        return Err("Spark requires ACE_PREPARE_GEN1_COMPILE_ONLY=1 (PE boot is MSVC only)".into());
+    }
+    if !SPARK {
+        if options.cache_dir.is_some() || options.cold || options.mode.is_some() {
+            return Err(
+                "explicit preparation cache, forced cold build and build modes are implemented for the Spark compile-only lane"
+                    .into(),
+            );
+        }
+        let exe = legacy_prepare_gen1(&options.output_dir, runtime)?;
+        let receipt = serde_json::json!({
+            "schema": "aac-gen1-preparation/1",
+            "cache_hit": false,
+            "cache_scope": "legacy-non-spark",
+        });
+        return Ok(preparation_cache::PrepareReport {
+            exe,
+            key: String::new(),
+            cache_hit: false,
+            timings: preparation_cache::StageTimings::default(),
+            receipt,
+        });
+    }
+    let mode = options.mode.unwrap_or(Gen1Mode::Debug);
+    match mode {
+        Gen1Mode::Debug => prepare_direct_debug(options, runtime),
+        Gen1Mode::Release => prepare_a2r_lane(options, runtime, A2rLane::Release),
+    }
 }
 
 /// Build the Gen1 native executables into `root` and write their identity
@@ -1241,6 +1757,7 @@ pub fn prepare_gen1(root: &Path, runtime: &Path) -> Result<PathBuf, Box<dyn std:
         cache_dir: None,
         cold: false,
         incremental_env,
+        mode: None,
     };
     let report = prepare_gen1_with_options(&options, runtime)?;
     Ok(report.exe)
@@ -1425,155 +1942,247 @@ fn legacy_prepare_gen1(root: &Path, runtime: &Path) -> Result<PathBuf, Box<dyn s
     Ok(exe)
 }
 
-fn admit(
-    cache: &'static OnceLock<Result<PathBuf, String>>,
-    env: &str,
-    manifest: &str,
-    executable: &str,
-    fingerprint: fn() -> blake3::Hash,
-) -> Result<&'static Path, String> {
-    cache
-        .get_or_init(|| {
-            let root = PathBuf::from(
-                std::env::var_os(env)
-                    .ok_or_else(|| format!("prepare the Gen1 exe (prepare-gen1) and set {env}"))?,
-            );
-            if !root.is_absolute() {
-                return Err(format!("{env} must be an absolute preparation directory"));
-            }
-            admit_manifest(&root, manifest, executable, fingerprint())
-        })
-        .as_deref()
-        .map_err(Clone::clone)
-}
-
-fn admit_manifest(
+fn admit_preparation(
     root: &Path,
-    manifest: &str,
-    executable: &str,
-    fingerprint: blake3::Hash,
-) -> Result<PathBuf, String> {
-    let text = std::fs::read_to_string(root.join(manifest))
+    expected_mode: Option<Gen1Mode>,
+) -> Result<(PathBuf, preparation_cache::CompileManifest), String> {
+    if !root.is_absolute() {
+        return Err("preparation directory must be absolute".into());
+    }
+    let text = std::fs::read_to_string(root.join(COMPILE_MANIFEST))
         .map_err(|err| format!("read Gen1 manifest: {err}"))?;
     let parsed = preparation_cache::parse_compile_manifest(&text)
         .map_err(|err| format!("Gen1 manifest: {err}"))?;
-    let expected = fingerprint.to_hex();
-    if parsed.fingerprint != expected.as_str() {
+    if parsed.format.as_deref() != Some(preparation_cache::COMPILE_MANIFEST_FORMAT) {
+        return Err(format!(
+            "unsupported Gen1 manifest format `{}`; old manifests cannot stand in for a public mode",
+            parsed.format.as_deref().unwrap_or("<missing>")
+        ));
+    }
+    let mode_text = parsed
+        .mode
+        .as_deref()
+        .ok_or("Gen1 manifest is missing mode")?;
+    let mode = Gen1Mode::parse(mode_text)
+        .map_err(|err| format!("Gen1 manifest declares a non-public mode: {err}"))?;
+    if let Some(expected) = expected_mode {
+        if mode != expected {
+            return Err(format!(
+                "Gen1 preparation mode `{}` does not match expected `{}`",
+                mode.as_str(),
+                expected.as_str()
+            ));
+        }
+    }
+    let expected = mode;
+    for (field, actual, wanted) in [
+        ("purpose", parsed.purpose.as_deref(), Some(expected.purpose())),
+        ("backend", parsed.backend.as_deref(), Some(expected.backend())),
+        (
+            "compile_path",
+            parsed.compile_path.as_deref(),
+            Some(expected.compile_path()),
+        ),
+        (
+            "codegen_backend",
+            parsed.codegen_backend.as_deref(),
+            Some(expected.codegen_backend()),
+        ),
+        ("abi", parsed.abi.as_deref(), Some(expected.abi())),
+        (
+            "frontend",
+            parsed.frontend.as_deref(),
+            Some(preparation_cache::FRONTEND_SEMANTIC_DRIVER),
+        ),
+        (
+            "implementation",
+            parsed.implementation.as_deref(),
+            Some(preparation_cache::PRODUCT_IMPLEMENTATION_AXIS),
+        ),
+    ] {
+        if actual != wanted {
+            return Err(format!(
+                "Gen1 manifest {field} `{}` does not match {} mode `{}`",
+                actual.unwrap_or("<missing>"),
+                expected.as_str(),
+                wanted.unwrap_or("<unknown>")
+            ));
+        }
+    }
+    let target = parsed
+        .target
+        .as_deref()
+        .ok_or("Gen1 manifest is missing target")?;
+    if target != SPARK_TARGET_TRIPLE {
+        return Err(format!(
+            "Gen1 manifest target `{target}` is not the Spark target `{SPARK_TARGET_TRIPLE}`"
+        ));
+    }
+    if parsed.execution_target.as_deref() != Some(target) {
+        return Err("Gen1 manifest execution_target does not match target".into());
+    }
+    if parsed.key.as_deref().map(str::is_empty).unwrap_or(true) {
+        return Err("Gen1 manifest is missing the preparation key".into());
+    }
+    let fingerprint = compile_fingerprint().to_hex().to_string();
+    if parsed.fingerprint != fingerprint {
         return Err("Gen1 preparation is stale (source fingerprint differs)".into());
     }
-    if let Some(format) = &parsed.format {
-        if format != preparation_cache::COMPILE_MANIFEST_FORMAT {
-            return Err(format!("unsupported Gen1 manifest format `{format}`"));
-        }
-    }
-    if let Some(purpose) = &parsed.purpose {
-        if purpose != preparation_cache::PURPOSE_A2R_COMPILE_ENTRY {
-            return Err(format!("unexpected Gen1 manifest purpose `{purpose}`"));
-        }
-    }
-    if let Some(backend) = &parsed.backend {
-        if backend != preparation_cache::BACKEND_A2R {
-            return Err(format!("unexpected Gen1 manifest backend `{backend}`"));
-        }
-    }
-    let exe = root.join(executable);
+    let exe = root.join(COMPILE_EXE);
     let bytes = std::fs::read(&exe).map_err(|err| format!("read Gen1 executable: {err}"))?;
-    if parsed.digest != host_tool_digest(&bytes)?.to_hex().to_string() {
+    let digest = host_tool_digest(&bytes)?.to_hex().to_string();
+    if parsed.digest != digest {
         return Err("Gen1 executable digest differs from preparation".into());
     }
-    Ok(exe)
+    // Cross-check the accompanying preparation receipt and tool manifest so a
+    // single-field edit cannot masquerade as another mode/combination.
+    let receipt_text = std::fs::read_to_string(root.join(preparation_cache::RECEIPT_FILE))
+        .map_err(|err| format!("read Gen1 preparation receipt: {err}"))?;
+    let receipt: serde_json::Value = serde_json::from_str(&receipt_text)
+        .map_err(|err| format!("parse Gen1 preparation receipt: {err}"))?;
+    for (field, wanted) in [
+        ("schema", "aac-gen1-preparation/1".to_owned()),
+        ("format", preparation_cache::CACHE_FORMAT.to_owned()),
+        ("key", parsed.key.clone().unwrap_or_default()),
+        ("mode", expected.as_str().to_owned()),
+        ("backend", expected.backend().to_owned()),
+        ("purpose", expected.purpose().to_owned()),
+        ("compile_path", expected.compile_path().to_owned()),
+        ("codegen_backend", expected.codegen_backend().to_owned()),
+        ("target", target.to_owned()),
+        ("abi", expected.abi().to_owned()),
+        ("fingerprint", parsed.fingerprint.clone()),
+        ("compiler_digest", parsed.digest.clone()),
+        ("runtime_identity", parsed.runtime_identity.clone()),
+        ("tool_identity", parsed.tool_identity.trim_end().to_owned()),
+        (
+            "linker_identity",
+            parsed.linker_identity.clone().unwrap_or_default(),
+        ),
+        (
+            "rustc_identity_digest",
+            parsed.rustc_identity_digest.clone().unwrap_or_default(),
+        ),
+    ] {
+        let receipt_value = receipt.get(field).and_then(|v| v.as_str());
+        let matches = if field == "tool_identity" {
+            receipt_value.map(str::trim_end) == Some(wanted.as_str())
+        } else {
+            receipt_value == Some(wanted.as_str())
+        };
+        if !matches {
+            return Err(format!(
+                "Gen1 preparation receipt {field} does not match compile.manifest"
+            ));
+        }
+    }
+    if let Some(effective) = receipt.get("effective_rustc_args").and_then(|v| v.as_array()) {
+        let effective: Vec<String> = effective
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect();
+        if preparation_cache::normalize_rustc_args(&effective)
+            != preparation_cache::normalize_rustc_args(&parsed.rustc_args)
+        {
+            return Err("Gen1 preparation receipt effective_rustc_args does not match compile.manifest".into());
+        }
+    } else {
+        return Err("Gen1 preparation receipt is missing effective_rustc_args".into());
+    }
+    let key = parsed.key.clone().unwrap_or_default();
+    preparation_cache::validate_tools_dir(root, Some(&key), Some(expected.as_str()))
+        .map_err(|err| format!("Gen1 tools admission: {err}"))?;
+    Ok((exe, parsed))
+}
+
+pub fn admit_compile_from_with_mode(
+    root: &Path,
+    expected_mode: Option<Gen1Mode>,
+) -> Result<PathBuf, String> {
+    admit_preparation(root, expected_mode).map(|(exe, _)| exe)
 }
 
 pub fn admit_compile_from(root: &Path) -> Result<PathBuf, String> {
-    if !root.is_absolute() {
-        return Err("parent preparation directory must be absolute".into());
-    }
-    admit_manifest(root, COMPILE_MANIFEST, COMPILE_EXE, compile_fingerprint())
+    admit_compile_from_with_mode(root, expected_mode_from_env()?)
 }
+
+type PreparedCache =
+    Mutex<HashMap<(PathBuf, Option<Gen1Mode>), Result<&'static Path, String>>>;
+
+fn prepared_cached_at(
+    cache: &OnceLock<PreparedCache>,
+    root: PathBuf,
+    expected: Option<Gen1Mode>,
+    executable: &str,
+) -> Result<&'static Path, String> {
+    if !root.is_absolute() {
+        return Err("preparation directory must be an absolute preparation directory".into());
+    }
+    let key = (root.clone(), expected);
+    let mut map = cache
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .map_err(|_| "preparation cache mutex poisoned".to_owned())?;
+    if let Some(entry) = map.get(&key) {
+        return match entry {
+            Ok(path) => Ok(*path),
+            Err(err) => Err(err.clone()),
+        };
+    }
+    let result = match admit_preparation(&root, expected) {
+        Ok((compile_exe, _manifest)) => {
+            if executable == COMPILE_EXE {
+                Ok(compile_exe)
+            } else {
+                let exe = root.join(executable);
+                if exe.is_file() {
+                    Ok(exe)
+                } else {
+                    Err(format!(
+                        "prepared tool {executable} is missing from {}",
+                        root.display()
+                    ))
+                }
+            }
+        }
+        Err(err) => Err(err),
+    };
+    let leaked: Result<&'static Path, String> =
+        result.map(|path| Box::leak(path.into_boxed_path()) as &'static Path);
+    map.insert(key, leaked.clone());
+    leaked
+}
+
+fn prepared_cached(
+    cache: &'static OnceLock<PreparedCache>,
+    executable: &str,
+) -> Result<&'static Path, String> {
+    let root = PathBuf::from(
+        std::env::var_os("AAC1053_GEN1_DIR")
+            .ok_or("prepare the Gen1 exe (prepare-gen1) and set AAC1053_GEN1_DIR")?,
+    );
+    prepared_cached_at(cache, root, expected_mode_from_env()?, executable)
+}
+
+static PREPARED_WORKER: OnceLock<PreparedCache> = OnceLock::new();
+static PREPARED_COMPILE: OnceLock<PreparedCache> = OnceLock::new();
+static PREPARED_BRIDGE: OnceLock<PreparedCache> = OnceLock::new();
 
 /// Admit the prepared bounded corpus worker (digest-pinned in
 /// `TOOLS_MANIFEST`) — the parent-side fake-worker control.
 pub fn prepared_worker() -> Result<&'static Path, String> {
-    PREPARED_WORKER
-        .get_or_init(|| {
-            let root = PathBuf::from(
-                std::env::var_os("AAC1053_GEN1_DIR")
-                    .ok_or("prepare the Gen1 exe (prepare-gen1) and set AAC1053_GEN1_DIR")?,
-            );
-            if !root.is_absolute() {
-                return Err("AAC1053_GEN1_DIR must be an absolute preparation directory".into());
-            }
-            let text = std::fs::read_to_string(root.join(TOOLS_MANIFEST))
-                .map_err(|err| format!("read tools manifest: {err}"))?;
-            preparation_cache::parse_tools_manifest(&text)
-                .map_err(|err| format!("tools manifest: {err}"))?;
-            let mut fields = text.lines();
-            if fields.next() != Some("ace-aac-bridge") {
-                return Err("tools manifest does not declare ace-aac-bridge".into());
-            }
-            let _bridge_digest = fields.next();
-            let _bridge_src = fields.next();
-            if fields.next() != Some("gen1-worker") {
-                return Err("tools manifest does not declare gen1-worker".into());
-            }
-            let exe = root.join(WORKER_EXE);
-            let bytes =
-                std::fs::read(&exe).map_err(|err| format!("read worker executable: {err}"))?;
-            if fields.next() != Some(host_tool_digest(&bytes)?.to_hex().as_str()) {
-                return Err("worker executable digest differs from preparation".into());
-            }
-            Ok(exe)
-        })
-        .as_deref()
-        .map_err(Clone::clone)
+    prepared_cached(&PREPARED_WORKER, WORKER_EXE)
 }
-
-static PREPARED_WORKER: OnceLock<Result<PathBuf, String>> = OnceLock::new();
-
-static PREPARED_COMPILE: OnceLock<Result<PathBuf, String>> = OnceLock::new();
-static PREPARED_BRIDGE: OnceLock<Result<PathBuf, String>> = OnceLock::new();
 
 /// Admit the prepared machine-backend service (see `TOOLS_MANIFEST`).
 pub fn prepared_bridge() -> Result<&'static Path, String> {
-    PREPARED_BRIDGE
-        .get_or_init(|| {
-            let root = PathBuf::from(
-                std::env::var_os("AAC1053_GEN1_DIR")
-                    .ok_or("prepare the Gen1 exe (prepare-gen1) and set AAC1053_GEN1_DIR")?,
-            );
-            if !root.is_absolute() {
-                return Err("AAC1053_GEN1_DIR must be an absolute preparation directory".into());
-            }
-            let text = std::fs::read_to_string(root.join(TOOLS_MANIFEST))
-                .map_err(|err| format!("read tools manifest: {err}"))?;
-            preparation_cache::parse_tools_manifest(&text)
-                .map_err(|err| format!("tools manifest: {err}"))?;
-            let mut fields = text.lines();
-            if fields.next() != Some("ace-aac-bridge") {
-                return Err("tools manifest does not declare ace-aac-bridge".into());
-            }
-            let exe = root.join(BRIDGE_EXE);
-            let bytes =
-                std::fs::read(&exe).map_err(|err| format!("read bridge executable: {err}"))?;
-            if fields.next() != Some(host_tool_digest(&bytes)?.to_hex().as_str()) {
-                return Err("bridge executable digest differs from preparation".into());
-            }
-            Ok(exe)
-        })
-        .as_deref()
-        .map_err(Clone::clone)
+    prepared_cached(&PREPARED_BRIDGE, BRIDGE_EXE)
 }
 
-/// Admit the prepared whole-subject COMPILE executable (same contract as
-/// the boot exe, separate manifest).
+/// Admit the prepared whole-subject COMPILE executable (mode-checked,
+/// source-bound and digest-pinned).
 pub fn prepared_compile() -> Result<&'static Path, String> {
-    admit(
-        &PREPARED_COMPILE,
-        "AAC1053_GEN1_DIR",
-        COMPILE_MANIFEST,
-        COMPILE_EXE,
-        compile_fingerprint,
-    )
+    prepared_cached(&PREPARED_COMPILE, COMPILE_EXE)
 }
 
 /// Run the Gen1 compile entry once over `input` in the given HIR mode
@@ -1714,6 +2323,7 @@ mod preparation_cache_policy_tests {
             cache_dir: cache,
             cold,
             incremental_env: env,
+            mode: None,
         }
     }
 
@@ -1841,5 +2451,458 @@ mod preparation_cache_policy_tests {
         .unwrap();
         assert!(matches!(cold_legacy, preparation_cache::IncrementalPolicy::Disabled));
         let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+#[cfg(test)]
+mod mode_cli_and_consumer_tests {
+    use super::*;
+
+    fn synthetic_elf(extra: &[u8]) -> Vec<u8> {
+        let total = 64 + 56 + extra.len();
+        let mut bytes = vec![0u8; total];
+        bytes[0..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
+        bytes[16..18].copy_from_slice(&3u16.to_le_bytes());
+        bytes[18..20].copy_from_slice(&183u16.to_le_bytes());
+        bytes[20..24].copy_from_slice(&1u32.to_le_bytes());
+        bytes[32..40].copy_from_slice(&64u64.to_le_bytes());
+        bytes[40..48].copy_from_slice(&0u64.to_le_bytes());
+        bytes[52..54].copy_from_slice(&64u16.to_le_bytes());
+        bytes[54..56].copy_from_slice(&56u16.to_le_bytes());
+        bytes[56..58].copy_from_slice(&1u16.to_le_bytes());
+        bytes[58..60].copy_from_slice(&64u16.to_le_bytes());
+        bytes[60..62].copy_from_slice(&0u16.to_le_bytes());
+        bytes[64..68].copy_from_slice(&1u32.to_le_bytes());
+        bytes[72..80].copy_from_slice(&0u64.to_le_bytes());
+        bytes[96..104].copy_from_slice(&(total as u64).to_le_bytes());
+        bytes[104..112].copy_from_slice(&(total as u64).to_le_bytes());
+        if !extra.is_empty() {
+            bytes[64 + 56..].copy_from_slice(extra);
+        }
+        bytes
+    }
+
+    fn args_for(mode: Gen1Mode) -> Vec<String> {
+        match mode {
+            Gen1Mode::Debug => Vec::new(),
+            Gen1Mode::Release => vec![
+                "--edition".to_owned(),
+                "2021".to_owned(),
+                "-C".to_owned(),
+                "opt-level=2".to_owned(),
+                "-C".to_owned(),
+                "debug-assertions=yes".to_owned(),
+                "-C".to_owned(),
+                "overflow-checks=yes".to_owned(),
+            ],
+        }
+    }
+
+    fn make_valid_prep(root: &Path, mode: Gen1Mode) -> PathBuf {
+        let _ = std::fs::remove_dir_all(root);
+        std::fs::create_dir_all(root).unwrap();
+        let compiler = synthetic_elf(match mode {
+            Gen1Mode::Debug => b"debug-compiler",
+            Gen1Mode::Release => b"release-compiler",
+        });
+        let bridge_bytes = synthetic_elf(b"AQ01AR01");
+        let worker_bytes = synthetic_elf(b"gen1worker/1");
+        std::fs::write(root.join(COMPILE_EXE), &compiler).unwrap();
+        std::fs::write(root.join(BRIDGE_EXE), &bridge_bytes).unwrap();
+        std::fs::write(root.join(WORKER_EXE), &worker_bytes).unwrap();
+        let key = "a".repeat(64);
+        let args = args_for(mode);
+        let digest = blake3::hash(&compiler).to_hex().to_string();
+        let fingerprint = compile_fingerprint().to_hex().to_string();
+        let runtime = "runtime-v1";
+        let tool = "tool-v1";
+        let linker = "linker-v1";
+        let rustc_id = match mode {
+            Gen1Mode::Debug => "none",
+            Gen1Mode::Release => "rustc-id-v1",
+        };
+        let manifest = preparation_cache::render_compile_manifest(
+            &preparation_cache::CompileManifestFields {
+                fingerprint: &fingerprint,
+                digest: &digest,
+                runtime_identity: runtime,
+                tool_identity: tool,
+                actual_rustc_args: &args,
+                key: &key,
+                purpose: mode.purpose(),
+                backend: mode.backend(),
+                mode: mode.as_str(),
+                compile_path: mode.compile_path(),
+                codegen_backend: mode.codegen_backend(),
+                target: SPARK_TARGET_TRIPLE,
+                abi: mode.abi(),
+                frontend: preparation_cache::FRONTEND_SEMANTIC_DRIVER,
+                implementation: preparation_cache::PRODUCT_IMPLEMENTATION_AXIS,
+                execution_target: SPARK_TARGET_TRIPLE,
+                format: preparation_cache::COMPILE_MANIFEST_FORMAT,
+                linker_identity: linker,
+                rustc_identity_digest: rustc_id,
+            },
+        );
+        std::fs::write(root.join(COMPILE_MANIFEST), manifest).unwrap();
+        let receipt = serde_json::json!({
+            "schema": "aac-gen1-preparation/1",
+            "format": preparation_cache::CACHE_FORMAT,
+            "key": key,
+            "mode": mode.as_str(),
+            "backend": mode.backend(),
+            "purpose": mode.purpose(),
+            "compile_path": mode.compile_path(),
+            "codegen_backend": mode.codegen_backend(),
+            "target": SPARK_TARGET_TRIPLE,
+            "abi": mode.abi(),
+            "frontend": preparation_cache::FRONTEND_SEMANTIC_DRIVER,
+            "implementation": preparation_cache::PRODUCT_IMPLEMENTATION_AXIS,
+            "execution_target": SPARK_TARGET_TRIPLE,
+            "fingerprint": fingerprint,
+            "compiler_digest": digest,
+            "runtime_identity": runtime,
+            "tool_identity": tool,
+            "linker_identity": linker,
+            "rustc_identity_digest": rustc_id,
+            "effective_rustc_args": args,
+        });
+        std::fs::write(
+            root.join(RECEIPT_FILE),
+            serde_json::to_vec_pretty(&receipt).unwrap(),
+        )
+        .unwrap();
+        let bridge_rec = preparation_cache::ToolRecord {
+            kind: preparation_cache::BRIDGE_KIND.to_owned(),
+            digest: blake3::hash(&bridge_bytes).to_hex().to_string(),
+            source: "fixture-bridge".to_owned(),
+            protocol: Some(preparation_cache::BRIDGE_PROTOCOL.to_owned()),
+            bytes_len: bridge_bytes.len() as u64,
+        };
+        let worker_rec = preparation_cache::ToolRecord {
+            kind: preparation_cache::WORKER_KIND.to_owned(),
+            digest: blake3::hash(&worker_bytes).to_hex().to_string(),
+            source: "fixture-worker".to_owned(),
+            protocol: Some(preparation_cache::WORKER_PROTOCOL.to_owned()),
+            bytes_len: worker_bytes.len() as u64,
+        };
+        let tools = preparation_cache::render_tools_manifest(
+            &bridge_rec,
+            &worker_rec,
+            &key,
+            mode.as_str(),
+            mode.compile_path(),
+            mode.codegen_backend(),
+        );
+        std::fs::write(root.join(TOOLS_MANIFEST), tools).unwrap();
+        root.join(COMPILE_EXE)
+    }
+
+    fn replace_index(text: &str, index: usize, value: &str) -> String {
+        let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+        lines[index] = value.to_owned();
+        lines.join("\n") + "\n"
+    }
+
+    fn replace_field(text: &str, field: &str, value: &str) -> String {
+        let mut out = Vec::new();
+        let mut changed = false;
+        for line in text.lines() {
+            if line.starts_with(field) && line.contains('=') {
+                out.push(format!("{field}={value}"));
+                changed = true;
+            } else {
+                out.push(line.to_owned());
+            }
+        }
+        assert!(changed, "field {field} not replaced");
+        out.join("\n") + "\n"
+    }
+
+    fn args(values: &[&str]) -> Vec<OsString> {
+        values.iter().map(|s| OsString::from(*s)).collect()
+    }
+
+    #[test]
+    fn mode_parse_accepts_only_debug_and_release() {
+        assert_eq!(Gen1Mode::parse("debug").unwrap(), Gen1Mode::Debug);
+        assert_eq!(Gen1Mode::parse("release").unwrap(), Gen1Mode::Release);
+        for bad in ["fast", "dev", "baseline", "baseline-a2r", "debug2", "", " "] {
+            let err = Gen1Mode::parse(bad).unwrap_err();
+            assert!(err.contains("unknown Gen1 build mode"), "{bad}: {err}");
+        }
+        assert_eq!(Gen1Mode::Debug.compile_path(), "direct-ac");
+        assert_eq!(Gen1Mode::Debug.codegen_backend(), "cranelift");
+        assert_eq!(Gen1Mode::Debug.backend(), "direct-ac");
+        assert_eq!(Gen1Mode::Release.compile_path(), "a2r");
+        assert_eq!(Gen1Mode::Release.codegen_backend(), "rustc-llvm");
+        assert_eq!(Gen1Mode::Release.backend(), "a2r");
+    }
+
+    #[test]
+    fn prepare_cli_defaults_and_rejects_conflicts_and_unknown_modes() {
+        let out = "/tmp/prep-out".to_owned();
+        let cache = "/tmp/prep-cache".to_owned();
+        match parse_prepare_cli(args(&[&out])).unwrap() {
+            PrepareCliAction::Run(cli) => {
+                assert_eq!(cli.mode, None, "omitted mode is resolved to debug by Spark");
+                assert!(!cli.cold);
+                assert_eq!(cli.cache_dir, None);
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        match parse_prepare_cli(args(&["--mode", "debug", "--cache-dir", &cache, "--cold", &out]))
+            .unwrap()
+        {
+            PrepareCliAction::Run(cli) => {
+                assert_eq!(cli.mode, Some(Gen1Mode::Debug));
+                assert!(cli.cold);
+                assert_eq!(cli.cache_dir, Some(PathBuf::from(&cache)));
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        match parse_prepare_cli(args(&["--mode", "release", &out])).unwrap() {
+            PrepareCliAction::Run(cli) => assert_eq!(cli.mode, Some(Gen1Mode::Release)),
+            other => panic!("unexpected {other:?}"),
+        }
+        for bad in ["fast", "dev", "baseline", "unknown"] {
+            let err = parse_prepare_cli(args(&["--mode", bad, &out])).unwrap_err();
+            assert!(err.contains("unknown Gen1 build mode"), "{bad}: {err}");
+        }
+        let err = parse_prepare_cli(args(&["--mode", "debug", "--mode", "release", &out]))
+            .unwrap_err();
+        assert!(err.contains("conflicting --mode"), "{err}");
+        let err = parse_prepare_cli(args(&["--mode", "debug", "--mode", "debug", &out]))
+            .unwrap_err();
+        assert!(err.contains("conflicting --mode"), "{err}");
+        let err = parse_prepare_cli(args(&["--mode", &out])).unwrap_err();
+        assert!(err.contains("unknown Gen1 build mode"), "{err}");
+        let err = parse_prepare_cli(args(&["--bogus", &out])).unwrap_err();
+        assert!(err.contains("unknown prepare-gen1 option"), "{err}");
+        let err = parse_prepare_cli(args(&["relative-out"])).unwrap_err();
+        assert!(err.contains("new absolute preparation directory"), "{err}");
+        let err = parse_prepare_cli(args(&["--cache-dir", "relative", &out])).unwrap_err();
+        assert!(err.contains("--cache-dir requires an absolute path"), "{err}");
+        assert!(matches!(
+            parse_prepare_cli(args(&["--help"])).unwrap(),
+            PrepareCliAction::Help
+        ));
+    }
+
+    #[test]
+    fn consumer_admission_accepts_both_modes_and_rejects_single_field_mixups() {
+        let root = tempfile_dir("admit-modes");
+        for (mode, other) in [
+            (Gen1Mode::Debug, Gen1Mode::Release),
+            (Gen1Mode::Release, Gen1Mode::Debug),
+        ] {
+            let dir = root.join(mode.as_str());
+            make_valid_prep(&dir, mode);
+            let accepted = admit_compile_from_with_mode(&dir, Some(mode)).unwrap();
+            assert_eq!(accepted, dir.join(COMPILE_EXE));
+            admit_compile_from_with_mode(&dir, None).unwrap();
+            let err = admit_compile_from_with_mode(&dir, Some(other)).unwrap_err();
+            assert!(err.contains("does not match expected"), "{err}");
+        }
+        let debug_dir = root.join("debug");
+        let release_dir = root.join("release");
+        let manifest = std::fs::read_to_string(debug_dir.join(COMPILE_MANIFEST)).unwrap();
+
+        let cases: Vec<(&str, String, &str)> = vec![
+            (
+                "single mode swap",
+                replace_field(&manifest, "mode", "release"),
+                "does not match",
+            ),
+            (
+                "compile path swap",
+                replace_field(&manifest, "compile_path", "a2r"),
+                "compile_path",
+            ),
+            (
+                "backend swap",
+                replace_field(&manifest, "backend", "a2r"),
+                "backend",
+            ),
+            (
+                "codegen backend swap",
+                replace_field(&manifest, "codegen_backend", "rustc-llvm"),
+                "codegen_backend",
+            ),
+            ("target swap", replace_field(&manifest, "target", "x86_64"), "target"),
+            ("abi swap", replace_field(&manifest, "abi", "other-abi"), "abi"),
+            (
+                "purpose swap",
+                replace_field(&manifest, "purpose", "a2r-compile-entry"),
+                "purpose",
+            ),
+            (
+                "runtime identity swap",
+                replace_index(&manifest, 2, "runtime-v2"),
+                "runtime_identity",
+            ),
+            (
+                "tool identity swap",
+                replace_index(&manifest, 3, "tool-v2"),
+                "tool_identity",
+            ),
+            (
+                "linker identity swap",
+                replace_field(&manifest, "linker_identity", "linker-v2"),
+                "linker_identity",
+            ),
+            (
+                "rustc identity swap",
+                replace_field(&manifest, "rustc_identity_digest", "rustc-v2"),
+                "rustc_identity_digest",
+            ),
+            (
+                "non-public baseline mode",
+                replace_field(&manifest, "mode", "baseline-a2r"),
+                "non-public mode",
+            ),
+        ];
+        for (label, tampered, needle) in cases {
+            std::fs::write(debug_dir.join(COMPILE_MANIFEST), tampered).unwrap();
+            let err = admit_compile_from_with_mode(&debug_dir, None).unwrap_err();
+            assert!(err.contains(needle), "{label}: expected `{needle}` in {err}");
+        }
+        // Stale fingerprint and forged executable digest.
+        let lines: Vec<String> = manifest.lines().map(str::to_owned).collect();
+        let mut stale = lines.clone();
+        stale[0] = "0".repeat(64);
+        std::fs::write(debug_dir.join(COMPILE_MANIFEST), stale.join("\n") + "\n").unwrap();
+        let err = admit_compile_from_with_mode(&debug_dir, None).unwrap_err();
+        assert!(err.contains("stale"), "{err}");
+        let mut bad_digest = lines.clone();
+        bad_digest[1] = "0".repeat(64);
+        std::fs::write(debug_dir.join(COMPILE_MANIFEST), bad_digest.join("\n") + "\n").unwrap();
+        let err = admit_compile_from_with_mode(&debug_dir, None).unwrap_err();
+        assert!(err.contains("digest differs"), "{err}");
+        std::fs::write(debug_dir.join(COMPILE_MANIFEST), &manifest).unwrap();
+
+        // Old two-line manifest must never stand in for a public mode.
+        std::fs::write(
+            debug_dir.join(COMPILE_MANIFEST),
+            format!("{}\n{}\n", lines[0], lines[1]),
+        )
+        .unwrap();
+        let err = admit_compile_from_with_mode(&debug_dir, None).unwrap_err();
+        assert!(err.contains("unsupported Gen1 manifest format"), "{err}");
+        std::fs::write(debug_dir.join(COMPILE_MANIFEST), &manifest).unwrap();
+
+        // Receipt missing or inconsistent.
+        let receipt_text = std::fs::read_to_string(debug_dir.join(RECEIPT_FILE)).unwrap();
+        let mut receipt_value: serde_json::Value = serde_json::from_str(&receipt_text).unwrap();
+        std::fs::remove_file(debug_dir.join(RECEIPT_FILE)).unwrap();
+        let err = admit_compile_from_with_mode(&debug_dir, None).unwrap_err();
+        assert!(err.contains("receipt"), "{err}");
+        receipt_value["mode"] = serde_json::json!("release");
+        std::fs::write(
+            debug_dir.join(RECEIPT_FILE),
+            serde_json::to_vec_pretty(&receipt_value).unwrap(),
+        )
+        .unwrap();
+        let err = admit_compile_from_with_mode(&debug_dir, None).unwrap_err();
+        assert!(err.contains("receipt mode"), "{err}");
+        std::fs::write(debug_dir.join(RECEIPT_FILE), &receipt_text).unwrap();
+
+        // Tool manifest / worker digest mixups.
+        let tools = std::fs::read_to_string(debug_dir.join(TOOLS_MANIFEST)).unwrap();
+        let mut tool_lines: Vec<String> = tools.lines().map(str::to_owned).collect();
+        tool_lines[4] = "f".repeat(64);
+        std::fs::write(debug_dir.join(TOOLS_MANIFEST), tool_lines.join("\n") + "\n").unwrap();
+        let err = admit_compile_from_with_mode(&debug_dir, None).unwrap_err();
+        assert!(err.contains("worker executable digest"), "{err}");
+        let mut wrong_mode_tools = tools.lines().map(str::to_owned).collect::<Vec<_>>();
+        let mode_line = wrong_mode_tools
+            .iter()
+            .position(|line| line.starts_with("mode "))
+            .unwrap();
+        wrong_mode_tools[mode_line] = "mode release".into();
+        std::fs::write(
+            debug_dir.join(TOOLS_MANIFEST),
+            wrong_mode_tools.join("\n") + "\n",
+        )
+        .unwrap();
+        let err = admit_compile_from_with_mode(&debug_dir, None).unwrap_err();
+        assert!(err.contains("compile_path does not match its mode"), "{err}");
+        std::fs::write(debug_dir.join(TOOLS_MANIFEST), tools).unwrap();
+        admit_compile_from_with_mode(&debug_dir, None).unwrap();
+        admit_compile_from_with_mode(&release_dir, Some(Gen1Mode::Release)).unwrap();
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn process_cache_is_keyed_by_directory_and_expected_mode() {
+        let root = tempfile_dir("prep-cached-key");
+        let debug_dir = root.join("debug");
+        let release_dir = root.join("release");
+        make_valid_prep(&debug_dir, Gen1Mode::Debug);
+        make_valid_prep(&release_dir, Gen1Mode::Release);
+        let cache: OnceLock<PreparedCache> = OnceLock::new();
+        let p1 = prepared_cached_at(&cache, debug_dir.clone(), None, COMPILE_EXE).unwrap();
+        let p2 = prepared_cached_at(&cache, release_dir.clone(), None, COMPILE_EXE).unwrap();
+        assert_eq!(p1, debug_dir.join(COMPILE_EXE));
+        assert_eq!(p2, release_dir.join(COMPILE_EXE));
+        assert_ne!(p1, p2, "a previous directory must never masquerade as the current one");
+        let err = prepared_cached_at(
+            &cache,
+            debug_dir.clone(),
+            Some(Gen1Mode::Release),
+            COMPILE_EXE,
+        )
+        .unwrap_err();
+        assert!(err.contains("does not match expected"), "{err}");
+        // Re-reading the same combination reuses the cached admission.
+        let p1_again = prepared_cached_at(&cache, debug_dir, None, COMPILE_EXE).unwrap();
+        assert_eq!(p1, p1_again);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn missing_tool_probes_report_original_failures_without_fallback() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let saved_linker = std::env::var_os("ACE_LINUX_ELF_LINKER");
+        let saved_rustc = std::env::var_os("RUSTC");
+        std::env::remove_var("ACE_LINUX_ELF_LINKER");
+        let err = probe_direct_linker().unwrap_err();
+        assert!(err.contains("PREPARATION_REQUIRED: ACE_LINUX_ELF_LINKER is unset"), "{err}");
+        std::env::set_var("ACE_LINUX_ELF_LINKER", "relative/ld.lld");
+        let err = probe_direct_linker().unwrap_err();
+        assert!(err.contains("missing or nonabsolute ELF linker"), "{err}");
+        std::env::set_var("ACE_LINUX_ELF_LINKER", "/bin/false");
+        let err = probe_direct_linker().unwrap_err();
+        assert!(err.contains("read ELF linker identity"), "{err}");
+        std::env::set_var("RUSTC", "/definitely/missing/rustc");
+        let err = probe_build_tools().unwrap_err();
+        assert!(err.contains("was not found"), "{err}");
+        std::env::set_var("RUSTC", "/bin/false");
+        let err = probe_build_tools().unwrap_err();
+        assert!(err.contains("read tool identity"), "{err}");
+        match saved_linker {
+            Some(v) => std::env::set_var("ACE_LINUX_ELF_LINKER", v),
+            None => std::env::remove_var("ACE_LINUX_ELF_LINKER"),
+        }
+        match saved_rustc {
+            Some(v) => std::env::set_var("RUSTC", v),
+            None => std::env::remove_var("RUSTC"),
+        }
+    }
+
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    fn tempfile_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "aac-gen1-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
     }
 }

@@ -19,8 +19,7 @@
 //! -> Linux ARM64 ELF path; it exits nonzero on every refusal and only
 //! publishes a complete ELF plus record.
 
-#[path = "probe-native-compile/spark.rs"]
-mod spark;
+pub use ace_aac_gen1_conformance::direct_ac as spark;
 
 #[cfg(test)]
 #[path = "probe-native-compile/tests.rs"]

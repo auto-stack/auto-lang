@@ -335,8 +335,7 @@ fn run_emit_cs(args: &[String]) -> Result<String, Failure> {
         &compile_fingerprint().to_hex().to_string(),
         &format!("{} compile manifest", generation.label()),
     )?;
-    let (_, compile_digest) =
-        admitted_image(&dir, COMPILE_EXE, line(&compile, &compile_path, 1)?)?;
+    let (_, compile_digest) = admitted_image(&dir, COMPILE_EXE, line(&compile, &compile_path, 1)?)?;
     let compile_manifest_bytes = read(&compile_path)?;
     let compile_manifest_blake3 = blake3::hash(&compile_manifest_bytes).to_hex().to_string();
 
@@ -350,7 +349,10 @@ fn run_emit_cs(args: &[String]) -> Result<String, Failure> {
     if generation != GenerationId::Gen1 && !s_project_dir.is_dir() {
         return Err(preparation(
             "input.missing",
-            format!("{s_project_dir:?} is required for {} CS verification", generation.label()),
+            format!(
+                "{s_project_dir:?} is required for {} CS verification",
+                generation.label()
+            ),
         ));
     }
 
@@ -502,7 +504,8 @@ fn part_digest(domain: &str) -> blake3::Hash {
 
 /// Gen1's parent is the Gen0 toolchain its preparation recorded: the rustc
 /// identity and the compile-entry rustc arguments (`compile.manifest`, from
-/// its fourth line on).
+/// its fourth line on). Extra mode/backend fields are part of the recorded
+/// tail by design.
 fn gen0_toolchain_digest(compile: &[String]) -> blake3::Hash {
     let mut hash = blake3::Hasher::new_derive_key("aac1143-gen0-toolchain/1");
     for part in compile.iter().skip(3) {
@@ -567,9 +570,62 @@ fn load_gen1(
     boot_exit: i32,
     subject: blake3::Hash,
 ) -> Result<GenerationReceipt, Failure> {
-    let driver_path = prep.join(DRIVER_MANIFEST);
     let compile_path = prep.join(COMPILE_MANIFEST);
+    let prompt_manifest_text = std::fs::read_to_string(&compile_path)
+        .map_err(|e| preparation("preparation.io", format!("{compile_path:?}: {e}")))?;
+    let parsed_compile =
+        ace_aac_gen1_conformance::preparation_cache::parse_compile_manifest(&prompt_manifest_text)
+            .map_err(|detail| preparation("preparation.manifest", detail))?;
+    if parsed_compile.format.as_deref()
+        != Some(ace_aac_gen1_conformance::preparation_cache::COMPILE_MANIFEST_FORMAT)
+    {
+        return Err(preparation(
+            "preparation.format",
+            format!(
+                "Gen1 compile.manifest format {:?} is not the current mode-bearing format",
+                parsed_compile.format
+            ),
+        ));
+    }
+    match parsed_compile.mode.as_deref() {
+        Some("release") => {}
+        Some("debug") => {
+            return Err(preparation(
+                "preparation.mode",
+                "debug direct-AC preparation is not eligible for the A2R self-hosting certification chain; use release mode"
+                    .to_owned(),
+            ))
+        }
+        Some(other) => {
+            return Err(preparation(
+                "preparation.mode",
+                format!("non-public Gen1 mode `{other}` is not accepted for certification"),
+            ))
+        }
+        None => {
+            return Err(preparation(
+                "preparation.mode",
+                "Gen1 compile.manifest is missing mode".to_owned(),
+            ))
+        }
+    }
     let tools_path = prep.join(TOOLS_MANIFEST);
+    let tools_text = read(&tools_path)?;
+    let tools_text = String::from_utf8(tools_text)
+        .map_err(|e| preparation("preparation.tools", format!("{tools_path:?}: {e}")))?;
+    let parsed_tools =
+        ace_aac_gen1_conformance::preparation_cache::parse_tools_manifest(&tools_text)
+            .map_err(|detail| preparation("preparation.tools", detail))?;
+    if parsed_tools.mode.as_deref() != Some("release") {
+        return Err(preparation(
+            "preparation.mode",
+            format!(
+                "Gen1 tools manifest mode {:?} does not match certification release mode",
+                parsed_tools.mode
+            ),
+        ));
+    }
+    let driver_path = prep.join(DRIVER_MANIFEST);
     let driver = lines(&driver_path)?;
     let compile = lines(&compile_path)?;
     let tools = lines(&tools_path)?;

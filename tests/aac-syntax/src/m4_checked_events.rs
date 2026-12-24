@@ -16,43 +16,225 @@
 //! the `ace-aac-gen1-conformance` suite, which shares this preparation
 //! directory; this crate does not depend on that suite.
 
-use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 pub const GEN1_DIR: &str = "AAC1053_GEN1_DIR";
 pub const COMPILE_EXE: &str = "aac1053-compile.exe";
 pub const COMPILE_MANIFEST: &str = "compile.manifest";
 
-static ADMITTED: OnceLock<Result<PathBuf, String>> = OnceLock::new();
+static ADMITTED: OnceLock<Mutex<HashMap<(PathBuf, Option<String>), Result<PathBuf, String>>>> =
+    OnceLock::new();
+
+fn mode_contract(mode: &str) -> Option<(&'static str, &'static str, &'static str, &'static str)> {
+    match mode {
+        "debug" => Some((
+            "direct-ac",
+            "cranelift",
+            "direct-ac",
+            "aapcs64/priv-i32-bool-v1",
+        )),
+        "release" => Some(("a2r", "rustc-llvm", "a2r", "aapcs64-linux-gnu")),
+        _ => None,
+    }
+}
 
 /// The prepared compile entry: `AAC1053_GEN1_DIR` must name the directory
-/// `prepare-gen1` wrote, whose `compile.manifest` second line is the digest
-/// of `aac1053-compile.exe`.
+/// `prepare-gen1` wrote, whose `compile.manifest` declares a public mode and
+/// whose second line is the digest of `aac1053-compile.exe`. An optional
+/// `ACE_GEN1_MODE` expected mode is enforced when present.
 pub fn compile_entry() -> Result<PathBuf, String> {
-    ADMITTED
-        .get_or_init(|| {
-            let root = std::env::var_os(GEN1_DIR).map(PathBuf::from).ok_or_else(|| {
-                format!("prepare the Gen1 compile entry (prepare-gen1, PLAN-1406) and set {GEN1_DIR}")
-            })?;
-            if !root.is_absolute() {
-                return Err(format!("{GEN1_DIR} must be absolute"));
+    let root = std::env::var_os(GEN1_DIR)
+        .map(PathBuf::from)
+        .ok_or_else(|| {
+            format!("prepare the Gen1 compile entry (prepare-gen1, PLAN-1406) and set {GEN1_DIR}")
+        })?;
+    if !root.is_absolute() {
+        return Err(format!("{GEN1_DIR} must be absolute"));
+    }
+    let expected = match std::env::var("ACE_GEN1_MODE") {
+        Ok(value) => {
+            let value = value.trim().to_owned();
+            if !matches!(value.as_str(), "debug" | "release") {
+                return Err(format!("ACE_GEN1_MODE `{value}` is not debug or release"));
             }
-            let text = std::fs::read_to_string(root.join(COMPILE_MANIFEST))
-                .map_err(|err| format!("read the Gen1 compile manifest: {err}"))?;
-            let digest = text
-                .lines()
-                .nth(1)
-                .ok_or_else(|| "the Gen1 compile manifest has no executable digest".to_string())?;
-            let exe = root.join(COMPILE_EXE);
-            let bytes =
-                std::fs::read(&exe).map_err(|err| format!("read the Gen1 compile entry: {err}"))?;
-            if blake3::hash(&bytes).to_hex().as_str() != digest {
-                return Err("the Gen1 compile entry digest differs from its preparation".into());
-            }
-            Ok(exe)
-        })
-        .clone()
+            Some(value)
+        }
+        Err(std::env::VarError::NotPresent) => None,
+        Err(_) => return Err("ACE_GEN1_MODE must be valid UTF-8".into()),
+    };
+    let key = (root.clone(), expected.clone());
+    let mut map = ADMITTED
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .map_err(|_| "Gen1 admission cache mutex poisoned".to_owned())?;
+    if let Some(entry) = map.get(&key) {
+        return entry.clone();
+    }
+    let result = admit_at(&root, &expected);
+    map.insert(key, result.clone());
+    result
+}
+
+fn admit_at(root: &Path, expected: &Option<String>) -> Result<PathBuf, String> {
+    let text = std::fs::read_to_string(root.join(COMPILE_MANIFEST))
+        .map_err(|err| format!("read the Gen1 compile manifest: {err}"))?;
+    let mut lines = text.lines();
+    let fingerprint = lines.next().ok_or("the Gen1 compile manifest is empty")?;
+    if fingerprint.len() != 64 || !fingerprint.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("the Gen1 compile manifest has no valid source fingerprint".into());
+    }
+    let digest = lines
+        .next()
+        .ok_or_else(|| "the Gen1 compile manifest has no executable digest".to_string())?;
+    let mut fields = HashMap::new();
+    for line in lines {
+        if let Some((field, value)) = line.split_once('=') {
+            fields.insert(field, value);
+        }
+    }
+    if fields.get("format").copied() != Some("gen1-compile-manifest/3") {
+        return Err("the Gen1 compile manifest is not the mode-bearing format".into());
+    }
+    let mode = fields
+        .get("mode")
+        .copied()
+        .ok_or("the Gen1 compile manifest is missing mode")?;
+    let (path, backend, purpose_backend, abi) = mode_contract(mode)
+        .ok_or_else(|| format!("the Gen1 compile manifest mode `{mode}` is not public"))?;
+    if let Some(expected) = expected {
+        if mode != expected {
+            return Err(format!(
+                "Gen1 preparation mode `{mode}` does not match expected `{expected}`"
+            ));
+        }
+    }
+    if fields.get("compile_path").copied() != Some(path)
+        || fields.get("codegen_backend").copied() != Some(backend)
+        || fields.get("backend").copied() != Some(purpose_backend)
+        || fields.get("purpose").copied() != Some("gen1-compile-entry")
+    {
+        return Err("the Gen1 compile manifest path/backend does not match its mode".into());
+    }
+    if fields.get("target").copied() != Some("aarch64-unknown-linux-gnu")
+        || fields.get("execution_target").copied() != Some("aarch64-unknown-linux-gnu")
+        || fields.get("abi").copied() != Some(abi)
+    {
+        return Err(
+            "the Gen1 compile manifest target/ABI does not match the Spark contract".into(),
+        );
+    }
+    let exe = root.join(COMPILE_EXE);
+    let bytes = std::fs::read(&exe).map_err(|err| format!("read the Gen1 compile entry: {err}"))?;
+    if blake3::hash(&bytes).to_hex().as_str() != digest {
+        return Err("the Gen1 compile entry digest differs from its preparation".into());
+    }
+    Ok(exe)
+}
+
+#[cfg(test)]
+mod admission_tests {
+    use super::*;
+
+    fn temp_root(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "m4-checked-events-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn manifest(mode: &str, digest: &str) -> String {
+        let (path, backend, abi) = match mode {
+            "debug" => ("direct-ac", "cranelift", "aapcs64/priv-i32-bool-v1"),
+            "release" => ("a2r", "rustc-llvm", "aapcs64-linux-gnu"),
+            _ => ("direct-ac", "cranelift", "aapcs64/priv-i32-bool-v1"),
+        };
+        format!(
+            "{fp}\n{digest}\nruntime\ntool\nrustc_args=\nkey=key123\npurpose=gen1-compile-entry\nbackend={path}\nmode={mode}\ncompile_path={path}\ncodegen_backend={backend}\ntarget=aarch64-unknown-linux-gnu\nabi={abi}\nfrontend=semantic-driver/1\nimplementation=independent-m5-ace-impl\nexecution_target=aarch64-unknown-linux-gnu\nformat=gen1-compile-manifest/3\n",
+            fp = "a".repeat(64)
+        )
+    }
+
+    #[test]
+    fn m4_reader_rejects_non_public_mixed_and_stale_manifests() {
+        let root = temp_root("admit");
+        let bytes = b"compiler-bytes";
+        let digest = blake3::hash(bytes).to_hex().to_string();
+        std::fs::write(root.join(COMPILE_EXE), bytes).unwrap();
+        let good = manifest("debug", &digest);
+        std::fs::write(root.join(COMPILE_MANIFEST), &good).unwrap();
+        assert_eq!(admit_at(&root, &None).unwrap(), root.join(COMPILE_EXE));
+        assert_eq!(
+            admit_at(&root, &Some("debug".to_owned())).unwrap(),
+            root.join(COMPILE_EXE)
+        );
+        assert!(admit_at(&root, &Some("release".to_owned()))
+            .unwrap_err()
+            .contains("does not match expected"));
+
+        let cases = [
+            (
+                "mode swap",
+                good.replace("mode=debug", "mode=release"),
+                "path/backend",
+            ),
+            (
+                "non-public baseline",
+                good.replace("mode=debug", "mode=baseline-a2r"),
+                "not public",
+            ),
+            (
+                "old format",
+                good.replace("gen1-compile-manifest/3", "gen1-compile-manifest/2"),
+                "mode-bearing format",
+            ),
+            (
+                "abi swap",
+                good.replace("aapcs64/priv-i32-bool-v1", "other-abi"),
+                "target/ABI",
+            ),
+            (
+                "path swap",
+                good.replace("compile_path=direct-ac", "compile_path=a2r"),
+                "path/backend",
+            ),
+        ];
+        for (label, text, needle) in cases {
+            std::fs::write(root.join(COMPILE_MANIFEST), text).unwrap();
+            let err = admit_at(&root, &None).unwrap_err();
+            assert!(
+                err.contains(needle),
+                "{label}: expected `{needle}` in {err}"
+            );
+        }
+        std::fs::write(
+            root.join(COMPILE_MANIFEST),
+            format!("{}\n{}\n", "a".repeat(64), digest),
+        )
+        .unwrap();
+        assert!(admit_at(&root, &None)
+            .unwrap_err()
+            .contains("mode-bearing format"));
+        std::fs::write(
+            root.join(COMPILE_MANIFEST),
+            manifest("debug", &"0".repeat(64)),
+        )
+        .unwrap();
+        assert!(admit_at(&root, &None)
+            .unwrap_err()
+            .contains("digest differs"));
+        std::fs::write(root.join(COMPILE_MANIFEST), &good).unwrap();
+        let _ = std::fs::remove_dir_all(root);
+    }
 }
 
 /// One project handed to the driver: modules as `(inventory entry,

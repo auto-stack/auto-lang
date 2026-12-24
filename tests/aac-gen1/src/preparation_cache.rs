@@ -19,10 +19,26 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub const CACHE_FORMAT: &str = "gen1-prep-cache/1";
-pub const COMPILE_MANIFEST_FORMAT: &str = "gen1-compile-manifest/2";
+pub const CACHE_FORMAT: &str = "gen1-prep-cache/2";
+pub const LEGACY_CACHE_FORMAT: &str = "gen1-prep-cache/1";
+pub const COMPILE_MANIFEST_FORMAT: &str = "gen1-compile-manifest/3";
+pub const LEGACY_COMPILE_MANIFEST_FORMAT: &str = "gen1-compile-manifest/2";
+pub const PURPOSE_GEN1_COMPILE_ENTRY: &str = "gen1-compile-entry";
+pub const PURPOSE_BASELINE_A2R: &str = "baseline-a2r-comparison";
+/// PLAN-1447 historical purpose retained for legacy manifest tests.
 pub const PURPOSE_A2R_COMPILE_ENTRY: &str = "a2r-compile-entry";
 pub const BACKEND_A2R: &str = "a2r";
+pub const BACKEND_DIRECT_AC: &str = "direct-ac";
+pub const MODE_DEBUG: &str = "debug";
+pub const MODE_RELEASE: &str = "release";
+pub const MODE_BASELINE_A2R: &str = "baseline-a2r";
+pub const COMPILE_PATH_A2R: &str = "a2r";
+pub const COMPILE_PATH_DIRECT_AC: &str = "direct-ac";
+pub const CODEGEN_BACKEND_RUSTC_LLVM: &str = "rustc-llvm";
+pub const CODEGEN_BACKEND_CRANELIFT: &str = "cranelift";
+pub const FRONTEND_SEMANTIC_DRIVER: &str = "semantic-driver/1";
+pub const IMPLEMENTATION_AACE: &str = "aace";
+pub const PRODUCT_IMPLEMENTATION_AXIS: &str = "independent-m5-ace-impl";
 pub const BRIDGE_KIND: &str = "ace-aac-bridge";
 pub const WORKER_KIND: &str = "gen1-worker";
 pub const BRIDGE_PROTOCOL: &str = "aq01/ar01";
@@ -74,7 +90,14 @@ fn key_field(hasher: &mut blake3::Hasher, label: &str, value: &[u8]) {
 pub struct KeyInputs {
     pub purpose: String,
     pub backend: String,
+    pub mode: String,
+    pub compile_path: String,
+    pub codegen_backend: String,
     pub target: String,
+    pub abi: String,
+    pub frontend: String,
+    pub implementation: String,
+    pub execution_target: String,
     pub provider: String,
     pub owner: String,
     pub budget: String,
@@ -99,11 +122,18 @@ pub struct KeyInputs {
 impl KeyInputs {
     pub fn key(&self) -> String {
         let mut h = blake3::Hasher::new();
-        key_field(&mut h, "domain", b"aac-gen1-compiler-key/1");
+        key_field(&mut h, "domain", b"aac-gen1-compiler-key/2");
         key_field(&mut h, "format_version", self.format_version.as_bytes());
         key_field(&mut h, "purpose", self.purpose.as_bytes());
         key_field(&mut h, "backend", self.backend.as_bytes());
+        key_field(&mut h, "mode", self.mode.as_bytes());
+        key_field(&mut h, "compile_path", self.compile_path.as_bytes());
+        key_field(&mut h, "codegen_backend", self.codegen_backend.as_bytes());
         key_field(&mut h, "target", self.target.as_bytes());
+        key_field(&mut h, "abi", self.abi.as_bytes());
+        key_field(&mut h, "frontend", self.frontend.as_bytes());
+        key_field(&mut h, "implementation", self.implementation.as_bytes());
+        key_field(&mut h, "execution_target", self.execution_target.as_bytes());
         key_field(&mut h, "provider", self.provider.as_bytes());
         key_field(&mut h, "owner", self.owner.as_bytes());
         key_field(&mut h, "budget", self.budget.as_bytes());
@@ -331,6 +361,32 @@ pub fn host_tool_digest(bytes: &[u8]) -> Result<blake3::Hash, String> {
 // Manifest parsing and rendering
 // ---------------------------------------------------------------------------
 
+/// Contract for a preparation mode: `(compile_path, codegen_backend, backend)`.
+pub fn mode_contract(mode: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    match mode {
+        MODE_DEBUG => Some((
+            COMPILE_PATH_DIRECT_AC,
+            CODEGEN_BACKEND_CRANELIFT,
+            BACKEND_DIRECT_AC,
+        )),
+        MODE_RELEASE => Some((
+            COMPILE_PATH_A2R,
+            CODEGEN_BACKEND_RUSTC_LLVM,
+            BACKEND_A2R,
+        )),
+        MODE_BASELINE_A2R => Some((
+            COMPILE_PATH_A2R,
+            CODEGEN_BACKEND_RUSTC_LLVM,
+            BACKEND_A2R,
+        )),
+        _ => None,
+    }
+}
+
+pub fn is_public_mode(mode: &str) -> bool {
+    matches!(mode, MODE_DEBUG | MODE_RELEASE)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompileManifest {
     pub fingerprint: String,
@@ -341,28 +397,66 @@ pub struct CompileManifest {
     pub key: Option<String>,
     pub purpose: Option<String>,
     pub backend: Option<String>,
+    pub mode: Option<String>,
+    pub compile_path: Option<String>,
+    pub codegen_backend: Option<String>,
+    pub target: Option<String>,
+    pub abi: Option<String>,
+    pub frontend: Option<String>,
+    pub implementation: Option<String>,
+    pub execution_target: Option<String>,
     pub format: Option<String>,
     pub linker_identity: Option<String>,
     pub rustc_identity_digest: Option<String>,
 }
 
-pub fn render_compile_manifest(
-    fingerprint: &str,
-    digest: &str,
-    runtime_identity: &str,
-    tool_identity: &str,
-    actual_rustc_args: &[String],
-    key: &str,
-    purpose: &str,
-    backend: &str,
-    linker_identity: &str,
-    rustc_identity_digest: &str,
-) -> String {
-    let args_json = serde_json::to_string(actual_rustc_args).unwrap_or_else(|_| "[]".into());
+#[derive(Clone, Debug)]
+pub struct CompileManifestFields<'a> {
+    pub fingerprint: &'a str,
+    pub digest: &'a str,
+    pub runtime_identity: &'a str,
+    pub tool_identity: &'a str,
+    pub actual_rustc_args: &'a [String],
+    pub key: &'a str,
+    pub purpose: &'a str,
+    pub backend: &'a str,
+    pub mode: &'a str,
+    pub compile_path: &'a str,
+    pub codegen_backend: &'a str,
+    pub target: &'a str,
+    pub abi: &'a str,
+    pub frontend: &'a str,
+    pub implementation: &'a str,
+    pub execution_target: &'a str,
+    pub format: &'a str,
+    pub linker_identity: &'a str,
+    pub rustc_identity_digest: &'a str,
+}
+
+pub fn render_compile_manifest(f: &CompileManifestFields<'_>) -> String {
+    let args_json = serde_json::to_string(f.actual_rustc_args).unwrap_or_else(|_| "[]".into());
     format!(
-        "{fingerprint}\n{digest}\n{runtime_identity}\n{}\nrustc_args={}\nkey={key}\npurpose={purpose}\nbackend={backend}\nformat={COMPILE_MANIFEST_FORMAT}\nlinker_identity={linker_identity}\nrustc_identity_digest={rustc_identity_digest}\nrustc_args_json={args_json}\n",
-        tool_identity.trim_end(),
-        actual_rustc_args.join(" ")
+        "{fingerprint}\n{digest}\n{runtime_identity}\n{tool_identity}\nrustc_args={args_joined}\nkey={key}\npurpose={purpose}\nbackend={backend}\nmode={mode}\ncompile_path={compile_path}\ncodegen_backend={codegen_backend}\ntarget={target}\nabi={abi}\nfrontend={frontend}\nimplementation={implementation}\nexecution_target={execution_target}\nformat={format}\nlinker_identity={linker_identity}\nrustc_identity_digest={rustc_identity_digest}\nrustc_args_json={args_json}\n",
+        fingerprint = f.fingerprint,
+        digest = f.digest,
+        runtime_identity = f.runtime_identity,
+        tool_identity = f.tool_identity.trim_end(),
+        args_joined = f.actual_rustc_args.join(" "),
+        key = f.key,
+        purpose = f.purpose,
+        backend = f.backend,
+        mode = f.mode,
+        compile_path = f.compile_path,
+        codegen_backend = f.codegen_backend,
+        target = f.target,
+        abi = f.abi,
+        frontend = f.frontend,
+        implementation = f.implementation,
+        execution_target = f.execution_target,
+        format = f.format,
+        linker_identity = f.linker_identity,
+        rustc_identity_digest = f.rustc_identity_digest,
+        args_json = args_json,
     )
 }
 
@@ -372,8 +466,8 @@ pub fn parse_compile_manifest(text: &str) -> Result<CompileManifest, String> {
         return Err("compile manifest has fewer than two lines".into());
     }
     // Historical readers consumed only the fingerprint and executable digest
-    // lines; keep accepting that two-line prefix. Cache entries additionally
-    // require key/purpose/backend/format fields in read_cached_entry.
+    // lines; keep accepting that two-line prefix. Cache entries and mode-aware
+    // consumers additionally require the v3 fields.
     if lines.len() < 4 {
         return Ok(CompileManifest {
             fingerprint: lines[0].to_owned(),
@@ -384,6 +478,14 @@ pub fn parse_compile_manifest(text: &str) -> Result<CompileManifest, String> {
             key: None,
             purpose: None,
             backend: None,
+            mode: None,
+            compile_path: None,
+            codegen_backend: None,
+            target: None,
+            abi: None,
+            frontend: None,
+            implementation: None,
+            execution_target: None,
             format: None,
             linker_identity: None,
             rustc_identity_digest: None,
@@ -409,6 +511,14 @@ pub fn parse_compile_manifest(text: &str) -> Result<CompileManifest, String> {
         key: None,
         purpose: None,
         backend: None,
+        mode: None,
+        compile_path: None,
+        codegen_backend: None,
+        target: None,
+        abi: None,
+        frontend: None,
+        implementation: None,
+        execution_target: None,
         format: None,
         linker_identity: None,
         rustc_identity_digest: None,
@@ -421,6 +531,14 @@ pub fn parse_compile_manifest(text: &str) -> Result<CompileManifest, String> {
             "key" => manifest.key = Some(value.to_owned()),
             "purpose" => manifest.purpose = Some(value.to_owned()),
             "backend" => manifest.backend = Some(value.to_owned()),
+            "mode" => manifest.mode = Some(value.to_owned()),
+            "compile_path" => manifest.compile_path = Some(value.to_owned()),
+            "codegen_backend" => manifest.codegen_backend = Some(value.to_owned()),
+            "target" => manifest.target = Some(value.to_owned()),
+            "abi" => manifest.abi = Some(value.to_owned()),
+            "frontend" => manifest.frontend = Some(value.to_owned()),
+            "implementation" => manifest.implementation = Some(value.to_owned()),
+            "execution_target" => manifest.execution_target = Some(value.to_owned()),
             "format" => manifest.format = Some(value.to_owned()),
             "linker_identity" => manifest.linker_identity = Some(value.to_owned()),
             "rustc_identity_digest" => manifest.rustc_identity_digest = Some(value.to_owned()),
@@ -494,19 +612,32 @@ pub fn inspect_tool(kind: &str, path: &Path) -> Result<(ToolRecord, Vec<u8>), St
 
 /// Render the historical six-line tools manifest first (existing readers read
 /// only these prefix lines), then append the independent per-component
-/// protocol and compiler-key bindings.
+/// protocol, mode contract and compiler-key bindings.
 pub fn render_tools_manifest(
     bridge: &ToolRecord,
     worker: &ToolRecord,
     compiler_key: &str,
+    mode: &str,
+    compile_path: &str,
+    codegen_backend: &str,
 ) -> String {
     format!(
-        "{BRIDGE_KIND}\n{}\n{}\n{WORKER_KIND}\n{}\n{}\nprotocol {BRIDGE_KIND} {BRIDGE_PROTOCOL}\nprotocol {WORKER_KIND} {WORKER_PROTOCOL}\ncompiler_key {compiler_key}\n",
+        "{BRIDGE_KIND}\n{}\n{}\n{WORKER_KIND}\n{}\n{}\nprotocol {BRIDGE_KIND} {BRIDGE_PROTOCOL}\nprotocol {WORKER_KIND} {WORKER_PROTOCOL}\nmode {mode}\ncompile_path {compile_path}\ncodegen_backend {codegen_backend}\ncompiler_key {compiler_key}\n",
         bridge.digest, bridge.source, worker.digest, worker.source
     )
 }
 
-pub fn parse_tools_manifest(text: &str) -> Result<(ToolRecord, ToolRecord, Option<String>), String> {
+#[derive(Clone, Debug)]
+pub struct ToolsManifest {
+    pub bridge: ToolRecord,
+    pub worker: ToolRecord,
+    pub compiler_key: Option<String>,
+    pub mode: Option<String>,
+    pub compile_path: Option<String>,
+    pub codegen_backend: Option<String>,
+}
+
+pub fn parse_tools_manifest(text: &str) -> Result<ToolsManifest, String> {
     let lines: Vec<&str> = text.lines().collect();
     if lines.len() < 6 {
         return Err("tools manifest has fewer than six lines".into());
@@ -532,6 +663,9 @@ pub fn parse_tools_manifest(text: &str) -> Result<(ToolRecord, ToolRecord, Optio
         bytes_len: 0,
     };
     let mut compiler_key = None;
+    let mut mode = None;
+    let mut compile_path = None;
+    let mut codegen_backend = None;
     for line in &lines[6..] {
         if let Some(rest) = line.strip_prefix("protocol ") {
             let mut parts = rest.split_whitespace();
@@ -558,23 +692,62 @@ pub fn parse_tools_manifest(text: &str) -> Result<(ToolRecord, ToolRecord, Optio
             }
         } else if let Some(rest) = line.strip_prefix("compiler_key ") {
             compiler_key = Some(rest.trim().to_owned());
+        } else if let Some(rest) = line.strip_prefix("mode ") {
+            mode = Some(rest.trim().to_owned());
+        } else if let Some(rest) = line.strip_prefix("compile_path ") {
+            compile_path = Some(rest.trim().to_owned());
+        } else if let Some(rest) = line.strip_prefix("codegen_backend ") {
+            codegen_backend = Some(rest.trim().to_owned());
         }
     }
-    Ok((bridge, worker, compiler_key))
+    Ok(ToolsManifest {
+        bridge,
+        worker,
+        compiler_key,
+        mode,
+        compile_path,
+        codegen_backend,
+    })
 }
 
 /// Validate a tools directory's manifest and component bytes/digests before
-/// any round consumes it. Legacy six-line manifests remain readable (the
-/// protocol markers are still verified from the actual tool bytes).
-pub fn validate_tools_dir(root: &Path, expected_key: Option<&str>) -> Result<(), String> {
+/// any round consumes it. The mode contract, protocol markers, compiler key
+/// and actual tool digests are all verified from the files on disk.
+pub fn validate_tools_dir(
+    root: &Path,
+    expected_key: Option<&str>,
+    expected_mode: Option<&str>,
+) -> Result<(), String> {
     let text = fs::read_to_string(root.join(crate::TOOLS_MANIFEST))
         .map_err(|err| format!("read tools manifest: {err}"))?;
-    let (mut bridge, mut worker, key) = parse_tools_manifest(&text)?;
+    let mut manifest = parse_tools_manifest(&text)?;
+    let mode = manifest
+        .mode
+        .as_deref()
+        .ok_or("tools manifest is missing mode")?;
+    let (expected_path, expected_backend, expected_tool_backend) =
+        mode_contract(mode).ok_or_else(|| format!("tools manifest declares unknown mode `{mode}`"))?;
+    if manifest.compile_path.as_deref() != Some(expected_path) {
+        return Err("tools manifest compile_path does not match its mode".into());
+    }
+    if manifest.codegen_backend.as_deref() != Some(expected_backend) {
+        return Err("tools manifest codegen_backend does not match its mode".into());
+    }
+    let _ = expected_tool_backend;
+    if let Some(expected) = expected_mode {
+        if mode != expected {
+            return Err(format!(
+                "tools manifest mode `{mode}` does not match expected `{expected}`"
+            ));
+        }
+    }
     if let Some(expected) = expected_key {
-        if key.as_deref() != Some(expected) {
+        if manifest.compiler_key.as_deref() != Some(expected) {
             return Err("tools manifest compiler_key does not match this round".into());
         }
     }
+    let bridge = &mut manifest.bridge;
+    let worker = &mut manifest.worker;
     if let Some(protocol) = &bridge.protocol {
         if protocol != BRIDGE_PROTOCOL {
             return Err("bridge protocol mismatch".into());
@@ -717,6 +890,7 @@ pub struct BuildContext<'a> {
     pub actual_rustc_args: Vec<String>,
     pub timings: &'a mut StageTimings,
     pub children: &'a mut Vec<serde_json::Value>,
+    pub details: &'a mut serde_json::Map<String, serde_json::Value>,
 }
 
 struct DirLock {
@@ -860,6 +1034,14 @@ struct ExpectedEntry {
     rustc_identity_digest: String,
     purpose: String,
     backend: String,
+    mode: String,
+    compile_path: String,
+    codegen_backend: String,
+    target: String,
+    abi: String,
+    frontend: String,
+    implementation: String,
+    execution_target: String,
 }
 
 impl ExpectedEntry {
@@ -874,6 +1056,14 @@ impl ExpectedEntry {
             rustc_identity_digest: req.rustc_identity_digest.clone(),
             purpose: req.key_inputs.purpose.clone(),
             backend: req.key_inputs.backend.clone(),
+            mode: req.key_inputs.mode.clone(),
+            compile_path: req.key_inputs.compile_path.clone(),
+            codegen_backend: req.key_inputs.codegen_backend.clone(),
+            target: req.key_inputs.execution_target.clone(),
+            abi: req.key_inputs.abi.clone(),
+            frontend: req.key_inputs.frontend.clone(),
+            implementation: req.key_inputs.implementation.clone(),
+            execution_target: req.key_inputs.execution_target.clone(),
         }
     }
 }
@@ -898,6 +1088,30 @@ fn read_cached_entry(entry: &Path, expected: &ExpectedEntry) -> Result<CachedEnt
     }
     if manifest.backend.as_deref() != Some(expected.backend.as_str()) {
         return Err("compile.manifest backend mismatch".into());
+    }
+    if manifest.mode.as_deref() != Some(expected.mode.as_str()) {
+        return Err("compile.manifest mode mismatch".into());
+    }
+    if manifest.compile_path.as_deref() != Some(expected.compile_path.as_str()) {
+        return Err("compile.manifest compile_path mismatch".into());
+    }
+    if manifest.codegen_backend.as_deref() != Some(expected.codegen_backend.as_str()) {
+        return Err("compile.manifest codegen_backend mismatch".into());
+    }
+    if manifest.target.as_deref() != Some(expected.target.as_str()) {
+        return Err("compile.manifest target mismatch".into());
+    }
+    if manifest.abi.as_deref() != Some(expected.abi.as_str()) {
+        return Err("compile.manifest abi mismatch".into());
+    }
+    if manifest.frontend.as_deref() != Some(expected.frontend.as_str()) {
+        return Err("compile.manifest frontend mismatch".into());
+    }
+    if manifest.implementation.as_deref() != Some(expected.implementation.as_str()) {
+        return Err("compile.manifest implementation mismatch".into());
+    }
+    if manifest.execution_target.as_deref() != Some(expected.execution_target.as_str()) {
+        return Err("compile.manifest execution_target mismatch".into());
     }
     if manifest.format.as_deref() != Some(COMPILE_MANIFEST_FORMAT) {
         return Err("compile.manifest format version mismatch".into());
@@ -936,6 +1150,25 @@ fn read_cached_entry(entry: &Path, expected: &ExpectedEntry) -> Result<CachedEnt
             .map_err(|err| format!("parse entry receipt: {err}"))?;
         if value.get("key").and_then(|v| v.as_str()) != Some(expected.key.as_str()) {
             return Err("entry receipt key mismatch".into());
+        }
+        for (field, expected_value) in [
+            ("mode", expected.mode.as_str()),
+            ("backend", expected.backend.as_str()),
+            ("purpose", expected.purpose.as_str()),
+            ("compile_path", expected.compile_path.as_str()),
+            ("codegen_backend", expected.codegen_backend.as_str()),
+            ("target", expected.target.as_str()),
+            ("abi", expected.abi.as_str()),
+            ("fingerprint", expected.fingerprint.as_str()),
+            ("compiler_digest", manifest.digest.as_str()),
+            ("runtime_identity", expected.runtime_identity.as_str()),
+            ("tool_identity", expected.tool_identity.as_str()),
+            ("linker_identity", expected.linker_identity.as_str()),
+            ("rustc_identity_digest", expected.rustc_identity_digest.as_str()),
+        ] {
+            if value.get(field).and_then(|v| v.as_str()) != Some(expected_value) {
+                return Err(format!("entry receipt {field} mismatch"));
+            }
         }
         Some(value)
     } else {
@@ -1062,22 +1295,43 @@ fn publish_round_from_entry(
         )?;
         write_file_atomic_mode(staging, &req.bridge_exe_name, bridge_bytes, true)?;
         write_file_atomic_mode(staging, &req.worker_exe_name, worker_bytes, true)?;
-        let tools_text = render_tools_manifest(bridge_rec, worker_rec, &expected.key);
+        let tools_text = render_tools_manifest(
+            bridge_rec,
+            worker_rec,
+            &expected.key,
+            &expected.mode,
+            &expected.compile_path,
+            &expected.codegen_backend,
+        );
         write_file_atomic(staging, &req.tools_manifest_name, tools_text.as_bytes())?;
+        let skipped: Vec<&str> = if expected.mode == MODE_DEBUG {
+            vec!["gen0-assemble-check", "direct-ac-lower-emit", "direct-ac-link"]
+        } else {
+            vec!["gen0-check", "a2r-emit", "rustc-link"]
+        };
         let mut receipt = serde_json::json!({
             "schema": "aac-gen1-preparation/1",
             "format": CACHE_FORMAT,
             "key": expected.key.clone(),
             "cache_hit": true,
             "forced_cold": req.force_cold,
+            "mode": expected.mode.clone(),
+            "compile_path": expected.compile_path.clone(),
+            "codegen_backend": expected.codegen_backend.clone(),
+            "target": expected.target.clone(),
+            "abi": expected.abi.clone(),
+            "frontend": expected.frontend.clone(),
+            "implementation": expected.implementation.clone(),
+            "execution_target": expected.execution_target.clone(),
+            "comparison_only": expected.mode == MODE_BASELINE_A2R,
             "backend": req.key_inputs.backend.clone(),
             "purpose": req.key_inputs.purpose.clone(),
-            "cache_scope": "a2r-compile-entry-only",
+            "cache_scope": "gen1-compile-entry",
             "fingerprint": req.fingerprint.clone(),
             "compiler_digest": entry.manifest.digest.clone(),
             "compiler_bytes": entry.compiler.len(),
             "runtime_identity": req.runtime_identity.clone(),
-            "tool_identity": req.tool_identity.clone(),
+            "tool_identity": req.tool_identity.trim_end().to_owned(),
             "rustc_identity_digest": req.rustc_identity_digest.clone(),
             "linker_identity": req.linker_identity.clone(),
             "rustc_args": entry.manifest.rustc_args.clone(),
@@ -1086,7 +1340,7 @@ fn publish_round_from_entry(
             "incremental_policy": req.incremental.policy_name(),
             "effective_incremental_dir": null,
             "configured_incremental_dir": req.incremental.effective_dir().map(|p| p.display().to_string()),
-            "skipped_stages": ["gen0-check", "a2r-emit", "rustc-link"],
+            "skipped_stages": skipped,
             "notes": req.notes,
             "identity_children": req.identity_children,
             "produced_by": entry.receipt,
@@ -1230,7 +1484,6 @@ where
                 Ok(cached) => {
                     timings.cache_lookup_ms = lookup_started.elapsed().as_millis();
                     let mut extra = serde_json::Map::new();
-                    extra.insert("cache_scope".into(), serde_json::json!("a2r-compile-entry-only"));
                     if !refusals.is_empty() {
                         extra.insert("cache_refusals".into(), serde_json::json!(refusals));
                     }
@@ -1308,6 +1561,7 @@ where
                 .map_err(|err| format!("create generated dir {}: {err}", generated_dir.display()))?;
         }
         let mut children: Vec<serde_json::Value> = Vec::new();
+        let mut details = serde_json::Map::new();
         {
             let mut ctx = BuildContext {
                 staging_dir: &round_staging,
@@ -1318,6 +1572,7 @@ where
                 actual_rustc_args: actual_rustc_args.clone(),
                 timings: &mut timings,
                 children: &mut children,
+                details: &mut details,
             };
             build(&mut ctx)?;
         }
@@ -1331,19 +1586,34 @@ where
         let compiler = fs::read(&compiler_path)
             .map_err(|err| format!("read built compiler: {err}"))?;
         validate_host_image(&compiler)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&compiler_path, fs::Permissions::from_mode(0o755))
+                .map_err(|err| format!("chmod compiler {}: {err}", compiler_path.display()))?;
+        }
         let digest = blake3::hash(&compiler).to_hex().to_string();
-        let manifest_text = render_compile_manifest(
-            &req.fingerprint,
-            &digest,
-            &req.runtime_identity,
-            &req.tool_identity,
-            &actual_rustc_args,
-            &expected.key,
-            &expected.purpose,
-            &expected.backend,
-            &req.linker_identity,
-            &req.rustc_identity_digest,
-        );
+        let manifest_text = render_compile_manifest(&CompileManifestFields {
+            fingerprint: &req.fingerprint,
+            digest: &digest,
+            runtime_identity: &req.runtime_identity,
+            tool_identity: &req.tool_identity,
+            actual_rustc_args: &actual_rustc_args,
+            key: &expected.key,
+            purpose: &expected.purpose,
+            backend: &expected.backend,
+            mode: &expected.mode,
+            compile_path: &expected.compile_path,
+            codegen_backend: &expected.codegen_backend,
+            target: &expected.target,
+            abi: &expected.abi,
+            frontend: &expected.frontend,
+            implementation: &expected.implementation,
+            execution_target: &expected.execution_target,
+            format: COMPILE_MANIFEST_FORMAT,
+            linker_identity: &req.linker_identity,
+            rustc_identity_digest: &req.rustc_identity_digest,
+        });
         write_file_atomic(
             &round_staging,
             &req.compile_manifest_name,
@@ -1351,7 +1621,14 @@ where
         )?;
         write_file_atomic_mode(&round_staging, &req.bridge_exe_name, &bridge_bytes, true)?;
         write_file_atomic_mode(&round_staging, &req.worker_exe_name, &worker_bytes, true)?;
-        let tools_text = render_tools_manifest(&bridge_rec, &worker_rec, &expected.key);
+        let tools_text = render_tools_manifest(
+            &bridge_rec,
+            &worker_rec,
+            &expected.key,
+            &expected.mode,
+            &expected.compile_path,
+            &expected.codegen_backend,
+        );
         write_file_atomic(&round_staging, &req.tools_manifest_name, tools_text.as_bytes())?;
         timings.publish_ms += validation_started.elapsed().as_millis();
 
@@ -1361,14 +1638,23 @@ where
             "key": expected.key.clone(),
             "cache_hit": false,
             "forced_cold": req.force_cold,
+            "mode": expected.mode.clone(),
+            "compile_path": expected.compile_path.clone(),
+            "codegen_backend": expected.codegen_backend.clone(),
+            "target": expected.target.clone(),
+            "abi": expected.abi.clone(),
+            "frontend": expected.frontend.clone(),
+            "implementation": expected.implementation.clone(),
+            "execution_target": expected.execution_target.clone(),
+            "comparison_only": expected.mode == MODE_BASELINE_A2R,
             "backend": req.key_inputs.backend.clone(),
             "purpose": req.key_inputs.purpose.clone(),
-            "cache_scope": "a2r-compile-entry-only",
+            "cache_scope": "gen1-compile-entry",
             "fingerprint": req.fingerprint.clone(),
             "compiler_digest": digest.clone(),
             "compiler_bytes": compiler.len(),
             "runtime_identity": req.runtime_identity.clone(),
-            "tool_identity": req.tool_identity.clone(),
+            "tool_identity": req.tool_identity.trim_end().to_owned(),
             "rustc_identity_digest": req.rustc_identity_digest.clone(),
             "linker_identity": req.linker_identity.clone(),
             "rustc_args": actual_rustc_args.clone(),
@@ -1384,6 +1670,7 @@ where
                 "worker": {"kind": worker_rec.kind.clone(), "digest": worker_rec.digest.clone(), "source": worker_rec.source.clone(), "protocol": worker_rec.protocol.clone(), "bytes": worker_rec.bytes_len},
             },
             "children": children,
+            "generation_details": serde_json::Value::Object(details),
         });
         if let Some(obj) = receipt.as_object_mut() {
             obj.insert("timings".into(), timings.to_json());
@@ -1545,9 +1832,16 @@ mod tests {
 
     fn base_key_inputs() -> KeyInputs {
         KeyInputs {
-            purpose: PURPOSE_A2R_COMPILE_ENTRY.into(),
+            purpose: PURPOSE_GEN1_COMPILE_ENTRY.into(),
             backend: BACKEND_A2R.into(),
+            mode: MODE_RELEASE.into(),
+            compile_path: COMPILE_PATH_A2R.into(),
+            codegen_backend: CODEGEN_BACKEND_RUSTC_LLVM.into(),
             target: "linux/aarch64/aarch64-unknown-linux-gnu".into(),
+            abi: "aapcs64-linux-gnu".into(),
+            frontend: FRONTEND_SEMANTIC_DRIVER.into(),
+            implementation: PRODUCT_IMPLEMENTATION_AXIS.into(),
+            execution_target: "aarch64-unknown-linux-gnu".into(),
             provider: "auto".into(),
             owner: "app::main".into(),
             budget: "WORK_OWNED_64MIB".into(),
@@ -1719,7 +2013,42 @@ mod tests {
             }),
             ("format", {
                 let mut x = base.clone();
-                x.format_version = "gen1-prep-cache/2".into();
+                x.format_version = "gen1-prep-cache/3".into();
+                x
+            }),
+            ("mode", {
+                let mut x = base.clone();
+                x.mode = MODE_DEBUG.into();
+                x
+            }),
+            ("compile path", {
+                let mut x = base.clone();
+                x.compile_path = COMPILE_PATH_DIRECT_AC.into();
+                x
+            }),
+            ("codegen backend", {
+                let mut x = base.clone();
+                x.codegen_backend = CODEGEN_BACKEND_CRANELIFT.into();
+                x
+            }),
+            ("abi", {
+                let mut x = base.clone();
+                x.abi = "aapcs64/priv-i32-bool-v1".into();
+                x
+            }),
+            ("frontend", {
+                let mut x = base.clone();
+                x.frontend = "other-frontend".into();
+                x
+            }),
+            ("implementation", {
+                let mut x = base.clone();
+                x.implementation = "race".into();
+                x
+            }),
+            ("execution target", {
+                let mut x = base.clone();
+                x.execution_target = "aarch64-unknown-linux-musl".into();
                 x
             }),
             ("target", {
@@ -1835,31 +2164,46 @@ mod tests {
             "-C".to_string(),
             "incremental=/x/y".to_string(),
         ];
-        let rendered = render_compile_manifest(
-            "fp",
-            "dig",
-            "runtime",
-            "tool line 1\ntool line 2\n",
-            &args,
-            "key123",
-            PURPOSE_A2R_COMPILE_ENTRY,
-            BACKEND_A2R,
-            "linker-id",
-            "rustc-id",
-        );
+        let rendered = render_compile_manifest(&CompileManifestFields {
+            fingerprint: "fp",
+            digest: "dig",
+            runtime_identity: "runtime",
+            tool_identity: "tool line 1\ntool line 2\n",
+            actual_rustc_args: &args,
+            key: "key123",
+            purpose: PURPOSE_GEN1_COMPILE_ENTRY,
+            backend: BACKEND_A2R,
+            mode: MODE_RELEASE,
+            compile_path: COMPILE_PATH_A2R,
+            codegen_backend: CODEGEN_BACKEND_RUSTC_LLVM,
+            target: "aarch64-unknown-linux-gnu",
+            abi: "aapcs64-linux-gnu",
+            frontend: FRONTEND_SEMANTIC_DRIVER,
+            implementation: PRODUCT_IMPLEMENTATION_AXIS,
+            execution_target: "aarch64-unknown-linux-gnu",
+            format: COMPILE_MANIFEST_FORMAT,
+            linker_identity: "linker-id",
+            rustc_identity_digest: "rustc-id",
+        });
         let parsed = parse_compile_manifest(&rendered).unwrap();
         assert_eq!(parsed.key.as_deref(), Some("key123"));
         assert_eq!(parsed.rustc_args, args);
         assert_eq!(parsed.format.as_deref(), Some(COMPILE_MANIFEST_FORMAT));
         assert_eq!(parsed.linker_identity.as_deref(), Some("linker-id"));
+        assert_eq!(parsed.mode.as_deref(), Some(MODE_RELEASE));
+        assert_eq!(parsed.compile_path.as_deref(), Some(COMPILE_PATH_A2R));
+        assert_eq!(parsed.codegen_backend.as_deref(), Some(CODEGEN_BACKEND_RUSTC_LLVM));
+        assert_eq!(parsed.target.as_deref(), Some("aarch64-unknown-linux-gnu"));
+        assert_eq!(parsed.abi.as_deref(), Some("aapcs64-linux-gnu"));
 
         let legacy_tools = format!(
             "ace-aac-bridge\nbdig\n/bsrc\ngen1-worker\nwdig\n/wsrc"
         );
-        let (b, w, key) = parse_tools_manifest(&legacy_tools).unwrap();
-        assert_eq!(b.digest, "bdig");
-        assert_eq!(w.digest, "wdig");
-        assert!(key.is_none());
+        let parsed_tools = parse_tools_manifest(&legacy_tools).unwrap();
+        assert_eq!(parsed_tools.bridge.digest, "bdig");
+        assert_eq!(parsed_tools.worker.digest, "wdig");
+        assert!(parsed_tools.compiler_key.is_none());
+        assert!(parsed_tools.mode.is_none());
         let bad = format!(
             "{legacy_tools}\nprotocol ace-aac-bridge wrong-proto\n"
         );
@@ -1893,7 +2237,7 @@ mod tests {
         assert_eq!(build_count.load(Ordering::SeqCst), 1);
         assert!(r1.timings.gen0_check_ms > 0);
         assert!(out1.join(crate::COMPILE_EXE).is_file());
-        validate_tools_dir(&out1, Some(&r1.key)).unwrap();
+        validate_tools_dir(&out1, Some(&r1.key), Some(MODE_RELEASE)).unwrap();
 
         // Replace the worker with a different but protocol-compatible image.
         let alt_worker = root.join("worker-alt.exe");
@@ -1950,10 +2294,14 @@ mod tests {
             r1.receipt["timings"]["publish_ms"]
         );
         let tools = fs::read_to_string(out2.join(crate::TOOLS_MANIFEST)).unwrap();
-        let (_, worker_rec, ck) = parse_tools_manifest(&tools).unwrap();
-        assert_eq!(worker_rec.digest, alt_digest);
-        assert_eq!(ck.as_deref(), Some(r2.key.as_str()));
-        validate_tools_dir(&out2, Some(&r2.key)).unwrap();
+        let parsed_tools = parse_tools_manifest(&tools).unwrap();
+        assert_eq!(parsed_tools.worker.digest, alt_digest);
+        assert_eq!(
+            parsed_tools.compiler_key.as_deref(),
+            Some(r2.key.as_str())
+        );
+        assert_eq!(parsed_tools.mode.as_deref(), Some(MODE_RELEASE));
+        validate_tools_dir(&out2, Some(&r2.key), Some(MODE_RELEASE)).unwrap();
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -2067,7 +2415,7 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("reason:"));
-        validate_tools_dir(&root.join("r2"), Some(&r2.key)).unwrap();
+        validate_tools_dir(&root.join("r2"), Some(&r2.key), Some(MODE_RELEASE)).unwrap();
         let r3 = prepare_with_cache(&req("r3"), fake_builder(3)).unwrap();
         assert!(r3.cache_hit, "rebuilt entry must be reusable");
         let valid = read_cached_entry(&entry, &ExpectedEntry::from_request(&req("r4"))).unwrap();
@@ -2166,7 +2514,7 @@ mod tests {
         assert_eq!(hits, 1, "the waiter must reuse the published entry");
         for (i, r) in results.iter().enumerate() {
             let out = root.join(format!("out-{i}"));
-            validate_tools_dir(&out, Some(&r.key)).unwrap();
+            validate_tools_dir(&out, Some(&r.key), Some(MODE_RELEASE)).unwrap();
             assert_eq!(r.key, results[0].key);
         }
         fs::remove_dir_all(root).unwrap();
@@ -2226,9 +2574,9 @@ mod tests {
         let mut wrong = lines.clone();
         wrong[1] = "f".repeat(64);
         fs::write(root.join("r-good").join(crate::TOOLS_MANIFEST), wrong.join("\n")).unwrap();
-        assert!(validate_tools_dir(&root.join("r-good"), Some(&r.key)).is_err());
+        assert!(validate_tools_dir(&root.join("r-good"), Some(&r.key), Some(MODE_RELEASE)).is_err());
         fs::write(root.join("r-good").join(crate::TOOLS_MANIFEST), manifest).unwrap();
-        validate_tools_dir(&root.join("r-good"), Some(&r.key)).unwrap();
+        validate_tools_dir(&root.join("r-good"), Some(&r.key), Some(MODE_RELEASE)).unwrap();
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -2255,7 +2603,11 @@ mod tests {
         assert!(r1.receipt["timings"]["a2r_emit_ms"].is_number());
         assert!(r1.receipt["timings"]["rustc_link_ms"].is_number());
         assert_eq!(r1.receipt["backend"], "a2r");
-        assert_eq!(r1.receipt["purpose"], PURPOSE_A2R_COMPILE_ENTRY);
+        assert_eq!(r1.receipt["purpose"], PURPOSE_GEN1_COMPILE_ENTRY);
+        assert_eq!(r1.receipt["mode"], MODE_RELEASE);
+        assert_eq!(r1.receipt["compile_path"], COMPILE_PATH_A2R);
+        assert_eq!(r1.receipt["codegen_backend"], CODEGEN_BACKEND_RUSTC_LLVM);
+        assert_eq!(r1.receipt["comparison_only"], false);
         let dir = r1.receipt["incremental_dir"].as_str().unwrap().to_owned();
         assert!(dir.ends_with("iso-test"));
         assert!(Path::new(&dir).is_dir());
@@ -2306,25 +2658,44 @@ mod tests {
         // effective LLVM arguments (for example a mislabelled release build).
         let entry = cache.join("entries").join(&r1.key);
         let manifest = fs::read_to_string(entry.join(CACHE_MANIFEST_FILE)).unwrap();
-        let mut parsed = parse_compile_manifest(&manifest).unwrap();
+        let parsed_fields = parse_compile_manifest(&manifest).unwrap();
+        let mut parsed = parsed_fields.clone();
         parsed.rustc_args.push("-C".into());
         parsed.rustc_args.push("opt-level=1".into());
-        fs::write(
-            entry.join(CACHE_MANIFEST_FILE),
-            render_compile_manifest(
-                &parsed.fingerprint,
-                &parsed.digest,
-                &parsed.runtime_identity,
-                &parsed.tool_identity,
-                &parsed.rustc_args,
-                &r1.key,
-                PURPOSE_A2R_COMPILE_ENTRY,
-                BACKEND_A2R,
-                &r1.receipt["linker_identity"].as_str().unwrap(),
-                &r1.receipt["rustc_identity_digest"].as_str().unwrap(),
-            ),
-        )
-        .unwrap();
+        let abi = parsed.abi.clone().unwrap_or_default();
+        let path = parsed.compile_path.clone().unwrap_or_default();
+        let backend_name = parsed.codegen_backend.clone().unwrap_or_default();
+        let mode = parsed.mode.clone().unwrap_or_default();
+        let target = parsed.target.clone().unwrap_or_default();
+        let frontend = parsed.frontend.clone().unwrap_or_default();
+        let implementation = parsed.implementation.clone().unwrap_or_default();
+        let execution_target = parsed.execution_target.clone().unwrap_or_default();
+        let purpose = parsed.purpose.clone().unwrap_or_default();
+        let manifest_backend = parsed.backend.clone().unwrap_or_default();
+        let linker_identity = parsed.linker_identity.clone().unwrap_or_default();
+        let rustc_identity_digest = parsed.rustc_identity_digest.clone().unwrap_or_default();
+        let rendered = render_compile_manifest(&CompileManifestFields {
+            fingerprint: &parsed.fingerprint,
+            digest: &parsed.digest,
+            runtime_identity: &parsed.runtime_identity,
+            tool_identity: &parsed.tool_identity,
+            actual_rustc_args: &parsed.rustc_args,
+            key: &r1.key,
+            purpose: &purpose,
+            backend: &manifest_backend,
+            mode: &mode,
+            compile_path: &path,
+            codegen_backend: &backend_name,
+            target: &target,
+            abi: &abi,
+            frontend: &frontend,
+            implementation: &implementation,
+            execution_target: &execution_target,
+            format: COMPILE_MANIFEST_FORMAT,
+            linker_identity: &linker_identity,
+            rustc_identity_digest: &rustc_identity_digest,
+        });
+        fs::write(entry.join(CACHE_MANIFEST_FILE), rendered).unwrap();
         let r2 = prepare_with_cache(&fine_req("r2"), fake_builder(2)).unwrap();
         assert!(!r2.cache_hit, "mismatched effective args must not be consumed");
         assert!(r2.receipt["cache_refusals"]
@@ -2335,4 +2706,125 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    fn debug_request(
+        cache: PathBuf,
+        out: PathBuf,
+        bridge: PathBuf,
+        worker: PathBuf,
+        linker_identity: &str,
+    ) -> PrepareRequest {
+        let mut req = test_req(
+            Some(cache),
+            out,
+            false,
+            bridge,
+            worker,
+            "runtime-v1",
+            base_key_inputs().modules,
+            IncrementalPolicy::Disabled,
+        );
+        req.key_inputs.purpose = PURPOSE_GEN1_COMPILE_ENTRY.into();
+        req.key_inputs.backend = BACKEND_DIRECT_AC.into();
+        req.key_inputs.mode = MODE_DEBUG.into();
+        req.key_inputs.compile_path = COMPILE_PATH_DIRECT_AC.into();
+        req.key_inputs.codegen_backend = CODEGEN_BACKEND_CRANELIFT.into();
+        req.key_inputs.abi = "aapcs64/priv-i32-bool-v1".into();
+        req.key_inputs.rustc_args = Vec::new();
+        req.key_inputs.rustc_identity = "not-used".into();
+        req.key_inputs.rustc_digest = "none".into();
+        req.key_inputs.a2r_schema = "not-used".into();
+        req.key_inputs.rust_provider = "not-used".into();
+        req.key_inputs.rust_print_version = "not-used".into();
+        req.key_inputs.linker_identity = linker_identity.into();
+        req.linker_identity = linker_identity.into();
+        req.tool_identity = format!("direct-ac-cranelift|linker={linker_identity}");
+        req.rustc_identity_digest = "none".into();
+        req.codegen_args = Vec::new();
+        req
+    }
+
+    #[test]
+    fn preparation_cache_modes_are_isolated_and_default_debug_reuses_explicit_debug() {
+        let (root, bridge, worker) = write_fixture_dir("prep-cache-modes");
+        let cache = root.join("cache");
+        let dbg1 = debug_request(
+            cache.clone(),
+            root.join("d1"),
+            bridge.clone(),
+            worker.clone(),
+            "ld.lld-v1",
+        );
+        let r1 = prepare_with_cache(&dbg1, fake_builder(1)).unwrap();
+        assert!(!r1.cache_hit);
+        // Omitted mode and explicit debug resolve to the same request/key.
+        let dbg2 = debug_request(
+            cache.clone(),
+            root.join("d2"),
+            bridge.clone(),
+            worker.clone(),
+            "ld.lld-v1",
+        );
+        assert_eq!(dbg1.key_inputs.key(), dbg2.key_inputs.key());
+        let r2 = prepare_with_cache(&dbg2, fake_builder(2)).unwrap();
+        assert!(r2.cache_hit, "explicit debug must reuse the default-debug entry");
+        assert_eq!(r2.key, r1.key);
+        let rel1 = test_req(
+            Some(cache.clone()),
+            root.join("rel1"),
+            false,
+            bridge.clone(),
+            worker.clone(),
+            "runtime-v1",
+            base_key_inputs().modules,
+            IncrementalPolicy::Disabled,
+        );
+        let r3 = prepare_with_cache(&rel1, fake_builder(3)).unwrap();
+        assert!(!r3.cache_hit, "release must not hit the debug entry");
+        assert_ne!(r3.key, r1.key);
+        let rel2 = test_req(
+            Some(cache.clone()),
+            root.join("rel2"),
+            false,
+            bridge.clone(),
+            worker.clone(),
+            "runtime-v1",
+            base_key_inputs().modules,
+            IncrementalPolicy::Disabled,
+        );
+        let r4 = prepare_with_cache(&rel2, fake_builder(4)).unwrap();
+        assert!(r4.cache_hit, "release reuses its own entry");
+        assert_eq!(r4.key, r3.key);
+        // Same debug mode but a changed backend/linker identity must miss.
+        let dbg_changed = debug_request(
+            cache.clone(),
+            root.join("d3"),
+            bridge.clone(),
+            worker.clone(),
+            "ld.lld-v2",
+        );
+        assert_ne!(dbg1.key_inputs.key(), dbg_changed.key_inputs.key());
+        let r5 = prepare_with_cache(&dbg_changed, fake_builder(5)).unwrap();
+        assert!(!r5.cache_hit);
+        assert_ne!(r5.key, r1.key);
+        // Same release mode but a changed optimization argument must miss.
+        let mut rel_opt = test_req(
+            Some(cache.clone()),
+            root.join("rel3"),
+            false,
+            bridge,
+            worker,
+            "runtime-v1",
+            base_key_inputs().modules,
+            IncrementalPolicy::Disabled,
+        );
+        rel_opt.codegen_args.push("-C".into());
+        rel_opt.codegen_args.push("opt-level=1".into());
+        rel_opt.key_inputs.rustc_args = rel_opt.codegen_args.clone();
+        assert_ne!(rel_opt.key_inputs.key(), rel1.key_inputs.key());
+        let r6 = prepare_with_cache(&rel_opt, fake_builder(6)).unwrap();
+        assert!(!r6.cache_hit);
+        assert!(cache.join("entries").join(&r1.key).is_dir());
+        assert!(cache.join("entries").join(&r3.key).is_dir());
+        fs::remove_dir_all(root).unwrap();
+    }
 }
