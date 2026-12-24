@@ -10,6 +10,7 @@ use app.binding.function_decl
 use app.binding.record_fields
 use app.binding.take_step
 use app.binding.type_decl
+use app.specs.declaration_claims
 use app.semantic_tree.child_with_kind
 use app.semantic_tree.child_with_role
 use app.semantic_tree.first_child
@@ -436,6 +437,65 @@ pub fn source_record_shapes(pg List<int>, ast List<List<int>>, links List<List<i
         at = at + type_stride()
     }
     return 0
+}
+
+// PLAN-1446: register each `spec-item` lane that has at least one concrete
+// claiming record (`type X as S`, including transitive super-specs) as a
+// closed-world `enum_marker` row in `records`. Specs with zero witnesses stay
+// unregistered so `core_value_type` rejects them cleanly with -30.
+pub fn register_spec_witness_shapes(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, facts List<List<int>>, types List<List<int>>, records List<List<int>>, fuel List<int>, deadline i64) int {
+    let count = row_count(ast)
+    var definition = 0
+    for (definition < count) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        if (kind(pg, ast, definition) == "spec-item") {
+            let lane = paged_get(facts, definition)
+            if (lane > 0 && type_kind(types, lane) == nominal_kind() && type_first(types, lane) == definition && record_at(records, lane) < 0) {
+                var witnesses = paged_new()
+                var cand = 0
+                for (cand < count) {
+                    if (!take_step(fuel, deadline)) { return bind_budget() }
+                    if (decl_category(declarations, cand) == type_decl() && kind(pg, ast, cand) == "type-item") {
+                        let cand_lane = paged_get(facts, cand)
+                        if (cand_lane > 0 && record_shape_at(records, cand_lane) >= 0 && declaration_claims(pg, ast, links, src, cand, definition, fuel, deadline)) {
+                            var seen = false
+                            var wi = 0
+                            for (wi < paged_len(witnesses)) {
+                                if (paged_get(witnesses, wi) == cand_lane) { seen = true; break }
+                                wi = wi + 1
+                            }
+                            if (!seen) { paged_push(witnesses, cand_lane) }
+                        }
+                    }
+                    cand = cand + 1
+                }
+                if (paged_len(witnesses) > 0) {
+                    paged_push(records, lane)
+                    paged_push(records, paged_len(witnesses))
+                    paged_push(records, enum_marker())
+                    var arm_idx = 0
+                    for (arm_idx < paged_len(witnesses)) {
+                        paged_push(records, arm_idx)
+                        paged_push(records, paged_get(witnesses, arm_idx))
+                        arm_idx = arm_idx + 1
+                    }
+                }
+            }
+        }
+        definition = definition + 1
+    }
+    return 0
+}
+
+pub fn spec_witness_arm_index(records List<List<int>>, spec_lane int, witness_lane int) int {
+    if (!is_enum(records, spec_lane)) { return -1 }
+    let arms = enum_arm_count(records, spec_lane)
+    var arm = 0
+    for (arm < arms) {
+        if (enum_arm_payload(records, spec_lane, arm) == witness_lane) { return arm }
+        arm = arm + 1
+    }
+    return -1
 }
 
 pub fn verify_record_shapes(records List<List<int>>, fuel List<int>, deadline i64, error_row List<List<int>>) int {

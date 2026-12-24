@@ -2769,9 +2769,20 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
         }
         let tail = paged_get(implicit_results, row)
         if (tail >= 0 && paged_get(facts, tail) != paged_get(facts, row)) {
-            let tail_promote = paged_get(facts, tail) == text_view_type() && paged_get(facts, row) == owned_text_type() && is_text_literal(pg, ast, links, tail)
+            let tail_actual = paged_get(facts, tail)
+            let tail_expected = paged_get(facts, row)
+            let tail_promote = tail_actual == text_view_type() && tail_expected == owned_text_type() && is_text_literal(pg, ast, links, tail)
             let tail_fail = is_fail_expr(pg, ast, links, uses, tail)
-            if (!tail_promote && tail_fail == 0) { return failure(errors, tail, type_return()) }
+            var tail_witnessed = false
+            if (!tail_promote && tail_fail == 0) {
+                let tail_spec = spec_owner(pg, ast, types, tail_expected)
+                if (tail_spec >= 0) {
+                    let tail_owner = nominal_owner(types, tail_actual)
+                    if (tail_owner >= 0 && declaration_claims(pg, ast, links, src, tail_owner, tail_spec, fuel, deadline)) { tail_witnessed = true }
+                    if (!tail_witnessed) { return failure(errors, tail, spec_witness_missing()) }
+                }
+            }
+            if (!tail_witnessed && !tail_promote && tail_fail == 0) { return failure(errors, tail, type_return()) }
         }
         if ((initializer_category(category) && node_kind != "for-in-stmt" && node_kind != "for-range-stmt" && node_kind != "catch-clause") || node_kind == "return-stmt" || node_kind == "assign-stmt") {
             let value = child_with_role(pg, ast, links, row, "value")
@@ -2793,18 +2804,27 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
                 expected = paged_get(facts, target)
             }
             if (actual != expected) {
-                // A fresh text literal already owns its bytes; it may fill an
-                // owned-text position (same promotion as call arguments).
-                let promote = actual == text_view_type() && expected == owned_text_type() && is_text_literal(pg, ast, links, value)
-                // PLAN-1142 T-05: an enum value is carried as its integer
-                // discriminant, so it fills an integer position.
-                let discriminant = expected == integer_type() && enum_lane(pg, ast, types, actual)
-                if (!promote && !discriminant) {
-                    // An unhandled Option stored by an initializer or an
-                    // assignment is the oracle's option-needs-handling; a
-                    // return keeps its own return-lane code.
-                    if (code == type_value() && type_kind(types, actual) == option_kind() && type_kind(types, expected) != option_kind()) { return failure(errors, value, mismatch_option()) }
-                    return failure(errors, value, code)
+                var witnessed = false
+                let spec_row = spec_owner(pg, ast, types, expected)
+                if (spec_row >= 0) {
+                    let owner_row = nominal_owner(types, actual)
+                    if (owner_row >= 0 && declaration_claims(pg, ast, links, src, owner_row, spec_row, fuel, deadline)) { witnessed = true }
+                    if (!witnessed) { return failure(errors, value, spec_witness_missing()) }
+                }
+                if (!witnessed) {
+                    // A fresh text literal already owns its bytes; it may fill an
+                    // owned-text position (same promotion as call arguments).
+                    let promote = actual == text_view_type() && expected == owned_text_type() && is_text_literal(pg, ast, links, value)
+                    // PLAN-1142 T-05: an enum value is carried as its integer
+                    // discriminant, so it fills an integer position.
+                    let discriminant = expected == integer_type() && enum_lane(pg, ast, types, actual)
+                    if (!promote && !discriminant) {
+                        // An unhandled Option stored by an initializer or an
+                        // assignment is the oracle's option-needs-handling; a
+                        // return keeps its own return-lane code.
+                        if (code == type_value() && type_kind(types, actual) == option_kind() && type_kind(types, expected) != option_kind()) { return failure(errors, value, mismatch_option()) }
+                        return failure(errors, value, code)
+                    }
                 }
             }
         }

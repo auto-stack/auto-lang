@@ -11,3 +11,4 @@ pub mod generated_profiles;
 pub mod generated_project;
 pub mod incremental;
 pub mod source_map;
+pub mod spec_param_hir;

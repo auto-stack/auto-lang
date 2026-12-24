@@ -1278,7 +1278,8 @@ fn project(steps int) Str {
     let pre_ast = paged_new()
     let pre_bases = paged_new()
     let pre_roots = paged_new()
-    if (paged_len(roots) > 0 && mode == "mir" && get("AAC1048_INSTANCES").len() == 0) {
+    let no_desugar = get("AAC1047_NO_DESUGAR") == "1"
+    if (paged_len(roots) > 0 && mode == "mir" && !no_desugar && get("AAC1048_INSTANCES").len() == 0) {
         let pre = pre_desugar_sources(pg, src, ast, bases, roots, pre_src, pre_ast, pre_bases, pre_roots, steps, firsts, nullable)
         if (pre.len() > 0 && pre != "none") { return pre }
         if (pre.len() == 0) {
@@ -1473,7 +1474,8 @@ fn desugar_mir_sources(pg List<int>, src List<List<int>>, ast List<List<int>>, b
 // passed by reference, so the caller keeps owning them.
 fn project_tail(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, names List<List<int>>, package Str, directory Str, mode Str, steps int, ct_deadline i64, firsts List<List<int>>, nullable List<List<int>>, round int) Str {
     let instances_on = get("AAC1048_INSTANCES")
-    if (paged_len(roots) > 0 && (instances_on.len() > 0 || (mode == "mir" && contains_instance_template(pg, ast)))) {
+    let no_desugar = get("AAC1047_NO_DESUGAR") == "1"
+    if (paged_len(roots) > 0 && (instances_on.len() > 0 || (mode == "mir" && !no_desugar && contains_instance_template(pg, ast)))) {
         var new_src = paged_new()
         var new_ast = paged_new()
         var new_bases = paged_new()
@@ -1530,7 +1532,7 @@ fn project_tail(pg List<int>, src List<List<int>>, ast List<List<int>>, bases Li
         }
         return observe(pg, new_src, new_ast, new_bases, new_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable)
     }
-    if (paged_len(roots) > 0 && mode == "mir" && instances_on.len() == 0) {
+    if (paged_len(roots) > 0 && mode == "mir" && !no_desugar && instances_on.len() == 0) {
         var d_src = paged_new()
         var d_ast = paged_new()
         var d_bases = paged_new()

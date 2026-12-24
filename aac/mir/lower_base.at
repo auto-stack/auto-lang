@@ -1043,7 +1043,9 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
                 add_instruction(instrs, block, str_to_owned_instruction(), dst, source_view, -1, -1, expr)
                 release_borrow(slots, instrs, block, source_view, source_slot, expr)
             } else {
-                if (list_element_uses_place(recs, lane)) {
+                let rec_pos = record_at(recs, lane)
+                let record_view_param = rec_pos >= 0 && paged_get(recs, rec_pos + 2) >= 0 && paged_get(slots, source_slot * slot_stride() + 2) == parameter_slot()
+                if (list_element_uses_place(recs, lane) || record_view_param) {
                     add_instruction(instrs, block, clone_instruction(), dst, source_slot, -1, -1, expr)
                 } else {
                     add_instruction(instrs, block, copy_instruction(), dst, source_slot, -1, -1, expr)
