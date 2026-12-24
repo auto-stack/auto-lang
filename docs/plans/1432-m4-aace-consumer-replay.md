@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-test-case/aac-language-parity.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-test-case]
-current_step: 1
+current_step: 2
 total_steps: 8
 ---
 
@@ -90,7 +90,7 @@ T-00 只验 V-01、V-03 的非事件部分。Rust scalar 和 JSON 各 100 步与
 按 §2 写入范围与 §6 入口执行，每步记录命令、提交与可区分的结果。
 
 - [x] T-00 · work · 接已归档的 1422、1426，在本案专树提前实施 T-02b 第①②项的比较器和连续编辑修复，保留首败、重放和未验项。不得提前勾选 T-02b 或冻结事件预期。V-01、V-03，AC-01、AC-02。
-- [ ] T-01 · work · 接 T-00 与 1430 复审合入，冻结公共清单、独立补充样本、宿主提交，以及各例应达到的最深检查阶段。V-01，AC-01。
+- [x] T-01 · work · 接 T-00 与 1430 复审合入，冻结公共清单、独立补充样本、宿主提交，以及各例应达到的最深检查阶段。V-01，AC-01。
 - [ ] T-02 · work · 接 T-01，接各案真实入口逐例观测，验证删项、错代和执行者调换会被拒绝。V-01、V-02，AC-01。
 - [ ] T-02b · work · **修复 Phase（首批 1422/1426 比较器与 100 步串联增量加固，并核销上游修复 Phase）**。接 T-02，在同一冻结组合复核 T-00 成果，补齐差额并逐项闭环：① 加固 `tests/aac-syntax/tests/m4/corpus.rs`：移除 `build_manifest_from_suite` 静态预设 `Verified`、`run_rust_scalar_with` 改用真实无损重构判定 `lossless`、`compare_observation_pair` 补全 `entrypoint`/`build_version`/`platform`/`status` 核对；② 修复 `tests/aac-syntax/tests/m4/incremental.rs` 100 步循环（改为 `old_out = inc` 真实串联，错误步传 `&finc_bad`，补仓库内可重放的生成式前端与 JSON 100 步串联、真实 `f"..."` 源、`reused_decls > 0` 及真正等长词法负控）；③ 逐项核销 Parser-021 `T-04b`、1428 `T-02b`、1429 `T-02b`、1430 `T-01b`、1431 `T-02b` 的落地提交与真实调用链证据，未核销项不得宣布第二批出口通过。V-01、V-03，AC-01、AC-02。
 - [ ] T-03 · work · 接 T-02b，运行只读宿主对照及回退复建，核对文本改写和实际调用路径。V-02、V-03，AC-02。
@@ -146,6 +146,31 @@ T-00 只验 V-01、V-03 的非事件部分。Rust scalar 和 JSON 各 100 步与
 2026-12-24 · stage: new · PLAN-1432 r4 · outcome: pass · next: work / 1430 复审合入后 T-01。按用户裁定改为 Spark 单端签收，跨端移交 M8.5。保留原状态和证据，变更涉及的验收条件按本版重核。本次修订不计执行进度。
 
 2026-12-24 · stage: work · PLAN-1432 r4 · 依赖核对。1430 T-01b 已随 [1430 整案](archive/1430-m4-aace-checked-events.md) 交付，先前等待记录至此解除。当前 T-00 仍在 `plan-1432-dev@94c431444`。next: work / T-01，未计入新步骤。按实际同步点冻结，核对 1430 分阶段报告、派发与状态，重放 1446 的具名 spec 正反例。宿主参考核至 `auto-ui/master@66004bd5`（[UI-289](../../../auto-ui/docs/reports/plan-289.md) 已交），在干净的只读组合上复核 §6，保留前次锁文件首败。原来待交的 [1420](../reports/plan-1420.md) 已有条件联签，T-04 按实交组合核差额。无需等待 1447～1449 或 UI-290、291。
+
+2026-12-24 · stage: work (T-01) · PLAN-1432 r4 · outcome: executing（2/8）· worktree: `~/.codex/worktrees/lang-1432/auto-lang` · branch: `plan-1432-dev` · sync base: `aace-dev@3833e43316`（含 1430/1431/1437/1438/1440/1442/1443/1444）· commit: `4ff482a230`（合并提交，工作区干净；相对 `aace-dev` 只差 T-00 的 `corpus.rs`、`incremental.rs`）· `Cargo.lock` SHA-256 `bf2ed355018087d951f5eabc695fd4b30937b114a0561d574e7297ff03223de4` · next: work / T-02。
+- **同步与冲突**：`git merge --no-ff aace-dev`，唯一内容冲突在 `incremental.rs`（5 块）。上游 `fb90a400c5`（1430）把 M4 AV 闭包改为原生程序 `m4_native::run_native`，T-00 重写了同一批测试。以 T-00 版为底只重放上游四类语义改动（改走 `run_native`、删进程内 AV 辅助函数与大栈包装、精简 import），核对为相对 T-00 仅新增 3 行、删除 123 行，内嵌 Auto 源码与 T-00 逐字节一致，rustfmt 通过。脚本与三方版本留 `plan-artifacts/plan-1432/t01-sync/`。`corpus.rs` 自动合并。
+- **首败**（`t01-sync/run`，214.806 s，期间有他人 `--release` 构建并发，不作计时依据）：`ace-aac-frontend` 108/120，12 败全为上游 `m4::checked_events::*`，同一 panic `prepare the Gen1 compile entry (prepare-gen1, PLAN-1406) and set AAC1053_GEN1_DIR`，属合并带入的环境前置；`ace-aac-incremental` 37/37 PASS。T-00 的 `v01_generated_scalar_chained_incremental_on_av` 改走原生运行器首轮 PASS 4.307 s（闭包冷构建）。
+- **Gen1 入口预制**（测试外，`t01-sync/gen1_chain.sh`、`gen1/`）：STEP2 构建 37.33 s，STEP3 `prepare-gen1` 84.41 s，`CHAIN_EXIT 0`。
+- **空闲窗口复验**（`t01-sync/run2`，等 1441 merge gate 结束 116 s 后启动，运行中无并发，`gate_passed: true`，`source_state == prepared_source_state == 253f3e1f08add787f009baad53fffc49fd71e360f0ec3e75fa1ec5bdddc7e45f`，driver 30.012 s）：`ace-aac-frontend` **120/120 PASS**（3 例既有 `#[ignore]` 排除，20.106 s）、`ace-aac-incremental` **37/37 PASS**（9.869 s）。
+  - `checked_events` 12 例 0.313–1.830 s；T-00 用例：`corpus::v03_…executor_swap` 8.093 s，`corpus::v01/v02_*` 3.932–4.247 s，`incremental::v01_scalar_100_step…` 0.075 s、`v01_json_100_step_chained…` 0.022 s、`v01_replay_1424_and_1425_samples` 0.210 s、`v03_four_overlays…` 0.225 s、`v01_generated_scalar_chained…` 0.036 s（闭包缓存命中）。
+  - `spec_param_hir`（1446）1 例 PASS 1.665 s。
+  - **既有用例超门**：上游 1431 的 `editor_diagnostics::v03_domain_string_producer_is_unlocated_and_classes_stay_apart` 本次 11.350 s（1431 报告为 5.633 s）。非本案新增，未改动，交 1431 负责人评估余量。
+- **公共清单冻结**：`AUTO_PLAN_ARTIFACTS=$P/t01-sync/manifest M4_CORPUS_DUMP_MANIFEST=1 cargo t ace-aac-frontend --run-prepared …`（`run3`，rc=0，33.394 s）→ 47 文件 / 821 Case / 3104 检查 / 69 无配对，`manifest_sha256=da66c81dc36792d1a8392bcd1f94afb655ed62e7e45229f5227200283ee05af7`，文件 SHA-256 `c231ed1ba7906d12648d7991f4569057b42e460cb9737d2beaa4e4d39640cc4c`，与 T-00 文件字节相同；3104 行逐 ID 对照 1422 零增删、零改类，`delta_vs_1375` 全 0。`status={declared_skip: 281, scope_excluded: 67, unexecuted: 2752, unpaired: 4}`，`verified=0`，67 项 `AC-SCOPE-PYTHON` 单列为 `declared_skip_ac_scope_python`。
+- **独立补充样本冻结**：Config 用 1429 的 `tests/aac-syntax/fixtures/aace-domain-rows/{conf-a,conf-b}`（由 `e024d2e845` 入库，生成器 `auto-parser@2f7175c`；自 1429 合入 `e03ffbb90` 起零改动；各 5 模块，`aace_frontend_rt.at` 37697 B、`aace_gen_parser.at` 119955 B）。未随 1428 的 `8125b5c` 八配置重锁，计入同版前须在候选生成器上复验。公共分母不变。
+- **宿主与依赖提交冻结**：`auto-ui/master@66004bd5`（UI-289 已交）。`auto-ui` 主检出在 `spark-desktop-parity@5245b313`，有 77 处 WIP 且含 `crates/auto-ui-compiler/src/ui_gen/rust.rs`，T-03 须用干净只读检出。`auto-parser` 主检出 `c72274c`（含 `2f7175c`）。`auto-lang` 主检出 `master@953795de86`。
+- **七类样本与冻结的最深检查阶段**（V-01；"执行值"指独立预期，不以汇总通过代替）：
+
+| 类 | 冻结样本 | 负例 | 必验最深阶段 |
+|---|---|---|---|
+| 普通函数 | `av.parity.1078.baseline-value` | `lang.02_basics_120_unclosed_brace` | 执行值 + CST/诊断/位置 |
+| 别名 | `av.parity.1088.local-generic-alias-explicit` | `ops.methods.1136.two-definitions-of-one-slot` | 绑定、类型、受检产物 |
+| 借用 | `av.parity.1086.mut-reborrow` | 同文件拒绝样本 | 绑定、类型、受检产物 |
+| 插值 | `av.parity.1079.text-nul-and-format` | 1424 错配分隔符 | CST、十列 AST、诊断位置；捕获接线未交则列缺口 |
+| AGE | `av.parity.1095.node-ordinary-coexist` + 1430 Counter | `s3` 坏编辑 | 绑定、领域角色、受检事件执行值 |
+| Config | `conf-a` / `conf-b`（独立样本，公共清单无 Case） | 坏行 | 结构回读 |
+| 增量 | `av.parity.1096.source-mutation-sensitive` + T-00 的 Rust/JSON 100 步 | 错误步后修复 | 编辑结果、跨步复用数 |
+
+- 未验项：T-02～T-06、`consumer_replay.rs`、真实 AGE/LSP 宿主对照（V-02）、上游修复总核销、SD-01。
 
 ## 10. 待澄清事项
 
