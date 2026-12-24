@@ -851,6 +851,23 @@ fn v03_comparator_names_delete_substitute_and_executor_swap() {
         "a wrong result under the right key: {kinds:?}"
     );
 
+    // Old package: the Auto side built from another grammar, by identity.
+    let mut stale = handwritten.clone();
+    stale.identity.grammar_sha256 = sha256_hex(&sha256(b"an older auto-source grammar"));
+    let kinds = mismatch_kinds(&compare_against_rust(&rust, &[stale]));
+    assert!(matches!(kinds.as_slice(), ["identity"]), "{kinds:?}");
+
+    // Moved diagnostic: the negative's first diagnostic reported one byte
+    // later, still as an error with the same count and text.
+    let mut moved = broken_rust.clone();
+    moved.identity.frontend = FrontendExecutor::HandwrittenAutoAv;
+    moved.identity.entrypoint = HANDWRITTEN_ENTRY.to_string();
+    let first = &mut moved.diagnostics[0];
+    first.start += 1;
+    first.end += 1;
+    let kinds = mismatch_kinds(&compare_against_rust(&broken_rust, &[moved]));
+    assert!(matches!(kinds.as_slice(), ["span"]), "{kinds:?}");
+
     // Swap the executors: the Rust observation offered as the Auto side.
     let swapped = compare_against_rust(&rust, &[rust.clone()]);
     assert!(matches!(
