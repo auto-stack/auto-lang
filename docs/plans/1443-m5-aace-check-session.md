@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1443
-status: execution_done
+status: executing
 feature_name: "M5 · AACE 工程检查会话与结果持有期"
 author: [Codex]
 created_at: 2026-12-23
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 3
+current_step: 1
 total_steps: 5
 ---
 
@@ -80,8 +80,8 @@ Auto 源码、AV 装配、Rust 真实工程驱动与独立状态转换用例。S
 确认后在 Spark 显式从含基线的 `aace-dev` 建 `plan-1443-dev` 专树 `~/.codex/worktrees/lang-1443/auto-lang`，记录实际起点和差额。跨仓用真实同级检出，禁用链接。登记 `P=~/autostack/plan-artifacts/plan-1443`，验证副本与输出仅放该目录。计划状态在 Spark `master` 维护。
 
 - [x] T-01 · work · 在 `tests/aac-syntax/tests/m4/editor_diagnostics.rs` 增加同工程两版真实检查和独立交错预期。V-01，AC-01。
-- [x] T-02 · work · 接 T-01，新增 `aac/driver/check_session.at`，接工程快照、请求、结果及取消，跑跨会话反例。V-01、V-02，AC-01。
-- [x] T-03 · work · 接 T-02，在以上两处补持有、关闭和最后释放路径，写明可读性表并反复复用槽。V-01～V-03、§6 固定组，AC-01、AC-02。
+- [ ] T-02 · work · 接 T-01，新增 `aac/driver/check_session.at`，接工程快照、请求、结果及取消，跑跨会话反例。V-01、V-02，AC-01。
+- [ ] T-03 · work · 接 T-02，在以上两处补持有、关闭和最后释放路径，写明可读性表并反复复用槽。V-01～V-03、§6 固定组，AC-01、AC-02。
 - [ ] T-04 · review · 接 T-03，独立沿 §6 重验并记录差异、规约与遗留项。AC-03。
 - [ ] T-05 · merge · 接 T-04，核冻结并集后合入 `aace-dev`，核对批量回归到期情况，回填 SD-01 和路线，归档并按守卫规则清理。AC-04。
 
@@ -90,6 +90,8 @@ Auto 源码、AV 装配、Rust 真实工程驱动与独立状态转换用例。S
 2026-12-23 · stage: new · PLAN-1443 r1 · outcome: pass · next: work（确认后从 T-01 开始）。仅完成起草，未实施，§6 尚未执行。
 
 2026-12-24 · stage: new · PLAN-1443 r2 · outcome: pass · next: work / T-01（确认后）。按用户裁定改为 Spark 单端签收，跨端移交 M8.5。保留原状态和证据，变更涉及的验收条件按本版重核。本次修订不计执行进度。
+
+2026-12-24 · stage: review · PLAN-1443 r2 · outcome: needs_fix · next: work repair F-01（请求入口名完成核对），并随 F-02/F-03 修订 SD-01 与补边界用例后重审。独立复审 `docs/reviews/plan-1443.md`（`c43fac9107`，`reviewed_commit` `cc97c8f34c`）：主路径 V-01/V-02/V-03、负控与固定组通过；F-01 复现两文档同 `1:1` 时入口切换未拒。已重开 T-02/T-03。
 
 2026-12-24 · stage: work · PLAN-1443 r2 · outcome: done · next: review / T-04。Spark Linux ARM64（`aarch64-unknown-linux-gnu`，rustc 1.100.1，cargo 1.100.1）。
 
