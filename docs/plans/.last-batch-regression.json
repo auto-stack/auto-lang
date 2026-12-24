@@ -15,7 +15,7 @@
     "isolated_replay_pass": 0,
     "executed_atomic_items": 1660,
     "invocations": 35,
-    "excluded": 15,
+    "excluded": 31,
     "native_unselected": 16
   },
   "preparation": {
@@ -60,7 +60,16 @@
       "auto-generation-core",
       "web-delivery-controls",
       "generated-delivery-controls"
-    ]
+    ],
+    "lock_sha256": "422e0f5160c7604a7c695db3fa8648177f5d2ff8bb298324b8680265391ed31e",
+    "invocations": 35,
+    "toolchain": "15cd9f17e017c5fb422cefa991db42a7cf159354d891efb725751e64b831db71",
+    "host": {
+      "system": "Linux",
+      "machine": "aarch64",
+      "rustc_host": "aarch64-unknown-linux-gnu"
+    },
+    "occupancy": "1 unrelated build process, load 7.01 at launch"
   },
   "execution": {
     "exit": 1,
