@@ -162,11 +162,19 @@ impl RType {
         match tr {
             TypeRef::Builtin(w) => Self::from_type_word(*w, for_param),
             TypeRef::Inferred => RType::Unknown,
-            TypeRef::TyVar(id) => RType::User(id.name.clone()),
+            TypeRef::TyVar(id) => match id.name.as_str() {
+                "List" | "list" => RType::List(Box::new(RType::JsonValue)),
+                _ => RType::User(id.name.clone()),
+            },
             TypeRef::Record(id) => match id.name.as_str() {
                 "JsonValue" => RType::JsonValue,
                 "SqliteDb" => RType::SqliteDb,
                 "any" => RType::JsonValue,
+                // Auto's bare `List` (no type arg) is the dynamic JSON list.
+                // It is a type name token, not a record; recognizing it as
+                // List<JsonValue> makes `nodes[i].field` emit bracket access
+                // and gives list locals their real element type.
+                "List" | "list" => RType::List(Box::new(RType::JsonValue)),
                 "str" => {
                     if for_param {
                         RType::StrView
