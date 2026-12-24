@@ -1897,6 +1897,13 @@ impl WebEmitter {
     ) -> Result<String, String> {
         let s = self.emit_expr(expr, ctx, expected)?;
         let ty = self.guess_expr_type(expr, &ctx.locals);
+        if let Some(RType::List(inner)) = expected {
+            if **inner == RType::JsonValue && ty == RType::JsonValue {
+                // `var kids List = nd.children`: dynamic Auto lists are
+                // Vec<Value>, so project an array-valued JSON field/list.
+                return Ok(format!("({s}).as_array().cloned().unwrap_or_default()"));
+            }
+        }
         if expected == Some(&RType::JsonValue)
             && ty != RType::JsonValue
             && ty != RType::Unknown
@@ -1994,6 +2001,11 @@ impl WebEmitter {
             }
             Some(RType::StrView) => {
                 let s = self.emit_expr(expr, ctx, Some(&RType::StrView))?;
+                if actual == RType::JsonValue {
+                    // `ext_icon(nd.label)` / `has_id(expanded, nd.id)`:
+                    // project a JSON scalar into the expected &str argument.
+                    return Ok(format!("({s}).as_str().unwrap_or_default()"));
+                }
                 match &expr.kind {
                     ExprKind::StrLit(_) => Ok(s),
                     ExprKind::Var(id) => {
@@ -2947,6 +2959,13 @@ impl WebEmitter {
                 return Err("JsonValue.as_bool expects no arguments".to_string());
             }
             return self.emit_json_as_bool(recv, ctx, expected);
+        }
+        if r_ty == RType::JsonValue && method == "contains" && args.len() == 1 {
+            let r_str = self.emit_expr(recv, ctx, None)?;
+            let needle = self.emit_expr_as_arg(arg_expr(&args[0]), ctx, Some(&RType::StrView))?;
+            return Ok(format!(
+                "({r_str}).as_str().map(|s| s.contains({needle})).unwrap_or(false)"
+            ));
         }
         let r_str = self.emit_expr(recv, ctx, None)?;
         match method {
