@@ -392,7 +392,10 @@ class CargoRules(unittest.TestCase):
         self.assert_resolvable(3)
 
     def test_resolvable_cte_to_comptime_probe_reports_start_end_and_path(self):
-        self.assert_resolvable(4)
+        summary = self.assert_resolvable(4, expected_hits=4)
+        self.assertEqual({v["end"] for v in summary["violations"] if v["rule"] == "L02"},
+                         {"ace-comptime", "ace-comptime-contract", "ace-comptime-core",
+                          "ace-native"})
 
     def test_removing_only_the_rule_lets_the_counterexample_pass(self):
         manifest, dep, rel, rule, start, end = self.RESOLVABLE[0]
