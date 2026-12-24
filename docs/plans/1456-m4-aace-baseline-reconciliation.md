@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1456
-status: drafting
+status: executing
 feature_name: "M4 · AAC 1044 基线核准与双分支修复"
 author: [Codex]
 created_at: 2026-12-25
@@ -91,6 +91,13 @@ Spark Linux ARM64，Rust、TSV、SHA-256、Cargo 固定组和隔离快照。M4�
 ## 9. 复审记录
 
 2026-12-25 · stage: new · PLAN-1456 r1 · outcome: pass · next: work / T-01。用户已同意以 `master@42e84986f5` 的 M4 §§6～7、M5 §2 及本轮七案分工立案。Spark 取号 `ee43ccb635`。仅立案，未实施或运行 §6。
+
+2026-12-25 · stage: work · PLAN-1456 r1 · executing 0/6 · 专树 `~/.codex/worktrees/lang-1456/auto-lang`，`plan-1456-dev@b9cef285f2`（P，当前 `master`；自 `42e84986f5` 起仅簿记提交，相关文件逐字节一致）。D = `aace-dev@80670887db`。材料 `~/autostack/plan-artifacts/plan-1456`（owner：本案，在途）。开工时 `lang-1454-ui` 专树占用 cargo，按规等待后再启动本案构建。
+
+T-01 首败（`sha256sum` 按文件原始字节逐项，不靠校验器首败）：
+- 主线 P：11 项中 8 项源码/规范身份一致；`design59` 钉 `1345DE82F8F2A4FF` 实 `E4FF16CA7A1D0DDE`；`roadmap` 钉 `AD89A6904D953C7A` 实 `31CBADF9B3659172`。M2-A 收据前 6217 字节 `045340642830E6B0…767665` 两线均一致（整文件 19946 字节，整文件摘要不参与判定）。
+- 研发线 D：`design59` 一致；`roadmap` 钉 `788A30D4072F37B0` 实 `EC482BCCD7D5BA0D`。研发线合同不含 1445 的 `4ce6e9d041` 路线反控。
+- 完整摘要：D59 `1345de82f8f2a4ffa3dde734e997e62e15c5775f415f0b9f8afe3700385a2af9`（至 `8286e2a28c`）→ `e4ff16ca7a1d0ddec9b74852d3bdb59f661f6bea11e8abc8c9dc83ff4ef8762e`（`4b723c63c4`）；路线 `788a30d4072f37b019f1de42d49f971210eba39d5e3d13f24c16bdffa008b1e7`（`3214208317`）→ `ec482bccd7d5ba0dd768d994c3f8260ec5e8c5fb0e6c7b8bcead6cb088fddab9`（`7fc2f7dd76``）→ `ad89a6904d953c7ada4fc6196a7bef98614bfe6571d6a1a6355c35a220f25ac9`（`8286e2a28c`）→ `31cbadf9b3659172610cb136274ed1fe550bd3b45a816b4b2f0fc4a11c440a4a`（`4b723c63c4`）。
 
 ## 10. 待澄清事项
 
