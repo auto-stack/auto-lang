@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1444
-status: drafting
+status: execution_done
 feature_name: "M5 · 生成前端六轴身份与持久解析缓存"
 author: [Codex]
 created_at: 2026-12-23
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-incremental-driver.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 0
+current_step: 3
 total_steps: 5
 ---
 
@@ -79,9 +79,9 @@ Auto 身份及查询模块、AV、受管存储、1438 真实装配和 Rust 跨�
 
 确认后在 Spark 显式从含基线的 `aace-dev` 建 `plan-1444-dev` 专树 `~/.codex/worktrees/lang-1444/auto-lang`，记录实际起点和差额。跨仓用真实同级检出，禁用链接。登记 `P=~/autostack/plan-artifacts/plan-1444`，验证副本与输出仅放该目录。计划状态在 Spark `master` 维护。
 
-- [ ] T-01 · work · 在新增 `tests/aac-syntax/examples/m5-frontend-cache.rs` 建两套实际解析、独立消费和强制冷建预期。V-01，AC-01。
-- [ ] T-02 · work · 接 T-01，新增 `aac/store/frontend_cache.at`，接实际读写，在 `tests/incremental/tests/store.rs` 通过 `run_files_str` 增加单轴反例。V-01、V-02，AC-01。
-- [ ] T-03 · work · 接 T-02，在示例补故障注入与独立进程恢复，核解析调用次数、节点、区间及旧格式回归。V-01～V-03、§6 固定组，AC-01、AC-02。
+- [x] T-01 · work · 在新增 `tests/aac-syntax/examples/m5-frontend-cache.rs` 建两套实际解析、独立消费和强制冷建预期。V-01，AC-01。
+- [x] T-02 · work · 接 T-01，新增 `aac/store/frontend_cache.at`，接实际读写，在 `tests/incremental/tests/store.rs` 通过 `run_files_str` 增加单轴反例。V-01、V-02，AC-01。
+- [x] T-03 · work · 接 T-02，在示例补故障注入与独立进程恢复，核解析调用次数、节点、区间及旧格式回归。V-01～V-03、§6 固定组，AC-01、AC-02。
 - [ ] T-04 · review · 接 T-03，独立沿 §6 重验并记录差异、规约与遗留项。AC-03。
 - [ ] T-05 · merge · 接 T-04，核冻结并集后合入 `aace-dev`，核对批量回归到期情况，回填 SD-01 和路线，归档并按守卫规则清理。AC-04。
 
@@ -91,6 +91,7 @@ Auto 身份及查询模块、AV、受管存储、1438 真实装配和 Rust 跨�
 
 2026-12-24 · stage: new · PLAN-1444 r2 · outcome: pass · next: work / T-01（确认后）。按用户裁定改为 Spark 单端签收，跨端移交 M8.5。保留原状态和证据，变更涉及的验收条件按本版重核。本次修订不计执行进度。
 
+2026-12-24 · stage: work · PLAN-1444 r2 · outcome: execution_done · next: review（AC-03）。专树 `~/.codex/worktrees/lang-1444/auto-lang`（`plan-1444-dev`），基线 `aace-dev@68a8f25d8`，实现提交 `fd99c24be3`（8 文件，+3537/-0；`Cargo.lock` 仅加 `ace-artifacts` 一行；`tests/aac-syntax/Cargo.toml` 加同依赖）。新增 `aac/store/frontend_cache.at`（固定顺序 26 字段记录、规范化 CST `parent kind start end flags field` 解码与覆盖校验、0..11 准入码与 1..18 单轴定位、prepare/guarded 发布）、`tests/incremental/support/frontend_cache_cases.at`、`tests/incremental/tests/store.rs` 新增 8 测试与 `tests/aac-syntax/examples/m5-frontend-cache.rs` + `m5-frontend-cache-driver.at`；SD-01 已写入研发线 `docs/specs/auto-ac/aac-incremental-driver.md`（PLAN-1444 节）。真实包为锁定 `fixtures/aace-frontend/{auto,auto-plain}` 经 `publish_assembled_profile` 原子装配、`reopen_assembled_profile` 纯磁盘重开；显式预准备命令（构建阶段，不在用例内编译）`cargo build --offline -p ace-aac-syntax-conformance --example m5-frontend-cache` 后 `target/debug/examples/m5-frontend-cache prepare --config auto`（10.1s）与 `--config auto-plain`（10.0s），准备产物在 `~/autostack/plan-artifacts/plan-1444/prepared/<config>/<sources-id>/`；缺失/过期时用例具名 `PREPARATION MISSING`。示例 15 新用例全部 PASS（≥`cargo test --offline -p ace-aac-syntax-conformance --example m5-frontend-cache`，套件并行总墙 8.94s；单用例实测：v01_auto_cold_reopen_and_forced_cold_parity 7.61s、v01_auto_plain_cold_reopen_parity 8.78s、v01_cross_package_b_miss_and_cold_isolation 6.32s、v01_return_to_a_after_b_matches_forced_cold 7.81s、v01_script_sample_file_mode_presence_auto_vs_plain 5.83s、v02_frontend_six_axes_refuse_and_locate 3.58s、v02_build_impl_tool_target_and_input_deps_refuse 3.28s、v02_missing_identity_and_invalid_assembled_bundle 2.31s、v03_corrupt_truncated_and_changed_reference_refused 3.69s、v03_cancelled_restore_refused_without_consumption 1.68s、v03_expired_record_refused_without_consumption 2.64s、v03_cancel_and_commit_failure_publish_keep_visible_set 8.18s、v03_corrupt_store_copy_refused_and_original_intact 7.11s、v03_corrupt_read_repairs_new_generation_and_switches_visible 8.93s、v03_repaired_generation_next_process_hits_and_reads_nodes 8.58s；均 ≤10s）。增量 store 命令 `cargo test --offline -p ace-aac-incremental-conformance --test store` 11/11 PASS（3.46s；新 8 用例单独实测：5.14、2.77、2.02、1.97、1.84、1.80、1.61、1.23s，均 ≤10s）。固定并集 `python3 scripts/fixed-tests.py ace-aac ace-aac-incremental ace-aac-frontend --prepare-only`（13.57s）后 `cargo t ace-aac ace-aac-incremental ace-aac-frontend`：三组均 PASS（ace-aac 28/28 6.18s；ace-aac-incremental 37/37 9.54s，含旧 AV/session_restore 兼容用例全部执行；ace-aac-frontend 98/98 + 3 个既有 ignored 排除 93.78s）；driver 109.54s，gate_passed=true，source_state=ee454ff0…。缺口/边界：宿主的损坏库修复走隔离新代 `gen1` + 成功提交后原子可见指针切换（未验证原键原地修复），损坏副本读取记 `2`、原库仍可热读；不改产品默认缓存/SDK/旧 AV 存储；Windows/Aunix/目标机装载交 M8.5。待复核/收尾：AC-03 独立复审（SD-01 与 V-01..V-03 证据/反控），AC-04 冻结并集合入 `aace-dev`、回填提交/路线/档案、批量回归到期核查与守卫清理。
 ## 10. 待澄清事项
 
 若现有受管库无法在原键修复损坏，存储负责人须先验证隔离新代及可见性切换。涉及旧格式迁移、降低校验或更改全局淘汰策略时保留阻断另议。
