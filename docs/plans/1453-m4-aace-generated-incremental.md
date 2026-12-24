@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1453
-status: drafting
+status: executing
 feature_name: "M4 · 生成前端增量诊断与持久恢复"
 author: [Codex]
 created_at: 2026-12-24
@@ -20,7 +20,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-**P1 · 待 1451 交付。** 从上一步实际返回的增量状态继续编辑，核错误与修复、复用证据及重启后的身份准入。与 [1452](1452-m4-aace-generated-replay.md) 并行。
+**P1 · 执行中，与 1452 并行。** 从上一步实际返回的增量状态继续编辑，核错误与修复、复用证据及重启后的身份准入。与 [1452](1452-m4-aace-generated-replay.md) 并行。
 
 ## 1. 目标
 
@@ -38,7 +38,7 @@ Auto 生成前端、Rust 增量驱动、AV、独立原生缓存示例、ManagedS
 
 [Design 78 §2.3](../design/78-v06-aace-and-product-architecture.md#m4-integration) · [M4 第六批](../design/strategy/v06-m4-delivery-roadmap.md#remaining) · [规范总览](../specs/overview.md) · [aac-incremental-driver](../specs/auto-ac/aac-incremental-driver.md)
 
-启动须 [1451](1451-m4-aace-generator-relock.md) 在 `aace-dev` 复审合入且本树可复建。`8472c2b47a` 的 `tests/aac-syntax/tests/m4/incremental.rs` 已有 Rust scalar、JSON 各 100 步，`v01_generated_scalar_chained_incremental_on_av` 有生成版 4 步。[1432](../reports/plan-1432.md) 的 1096 错误与修复步复用数为零。`grammars/overlays/auto-config.at` 未声明复用，须核实际文法。原锁与 [Parser-027](../../../auto-parser/docs/plans/archived/027-aace-incremental-diagnostics-and-host-output.md) 的词法诊断不同。另接 [1437](../reports/plan-1437.md) 严格恢复和 [1444](../reports/plan-1444.md) 缓存。
+[1451](archive/1451-m4-aace-generator-relock.md) 已复审合入。先在本树复建同版包和独立 Config，核对通过后执行 T-01。`8472c2b47a` 的 `tests/aac-syntax/tests/m4/incremental.rs` 已有 Rust scalar、JSON 各 100 步，`v01_generated_scalar_chained_incremental_on_av` 有生成版 4 步。[1432](../reports/plan-1432.md) 的 1096 错误与修复步复用数为零。`grammars/overlays/auto-config.at` 未声明复用，须核实际文法。原锁与 [Parser-027](../../../auto-parser/docs/plans/archived/027-aace-incremental-diagnostics-and-host-output.md) 的词法诊断不同。另接 [1437](../reports/plan-1437.md) 严格恢复和 [1444](../reports/plan-1444.md) 缓存。
 
 本案独占 `incremental.rs`、`tests/incremental/tests/{session_restore,store}.rs` 和必要的 `aac/store/frontend_cache.at`、`tests/aac-syntax/examples/m5-frontend-cache.rs`。在原模块内加测试。只读 1451 的包、锁和装配器，1452 的七类表、比较器与注册。不使用其他专树产物。
 
@@ -77,7 +77,7 @@ work、review 运行 `cargo test --offline --locked -p ace-aac-syntax-conformanc
 
 ## 8. 执行步骤
 
-Spark 主检出 `master` 仅维护计划与路线。满足 §4 后从已核对的 `aace-dev` 显式建立 `plan-1453-dev`，专树 `~/.codex/worktrees/lang-1453/auto-lang`。登记 `P=~/autostack/plan-artifacts/plan-1453`，本案材料和外置缓存只写该目录，仓间依赖用真实同级检出，不建链接。每步按任务号登记进度，§9 留实际提交、命令、首败、复验、执行与排除数、耗时和未验项。
+Spark 主检出 `master` 仅维护计划与路线。使用已从 `aace-dev@3282820921` 建立的 `plan-1453-dev` 专树 `~/.codex/worktrees/lang-1453/auto-lang`。登记 `P=~/autostack/plan-artifacts/plan-1453`，本案材料和外置缓存只写该目录，仓间依赖用真实同级检出，不建链接。每步按任务号登记进度，§9 留实际提交、命令、首败、复验、执行与排除数、耗时和未验项。
 
 - [ ] T-01 · work · 接 1451，冻结真实锁和文法，核 `incremental.rs`、`frontend_cache.at` 的复用条件与首次差异。V-01、03，AC-01。
 - [ ] T-02 · work · 接 T-01，在 `incremental.rs` 接生成版跨步状态与独立冷预期，补诊断和反例。V-01～03，AC-01。
@@ -89,6 +89,8 @@ Spark 主检出 `master` 仅维护计划与路线。满足 §4 后从已核对�
 ## 9. 复审记录
 
 2026-12-24 · stage: new · PLAN-1453 r1 · outcome: pass · next: 1451 交付且在新树可复建后 work / T-01。用户已同意 `master@a4c1d323e5` 的 M4 路线 r13 §1.1 五案范围，Spark 取号提交 `f55652e7c8`。本次为立案核对，未实施、未运行 §6。
+
+2026-12-24 · 排期更新。`plan-1453-dev` 已从 `aace-dev@3282820921` 建树，含 1451 的 `9ed84a22fc` 和 1450 的事件入口。按 [1451 交接](../reports/plan-1451.md) 以 `auto-parser@c72274ca65aeb6cad5f6ffbe3a600597f8321b4b` 在本树复建。1449 未合入时沿用 1406，独立准备 Gen1、编辑状态与缓存，不等 1449、1452 或 UI。已见本案专树 `tests/aac-syntax/tests/m4/incremental.rs` 的跨步编辑与冷建对照改动，以及本案材料目录的 T-02 试跑记录。当前 `executing` 0/6，T-01 的锁、文法及复建证据与 T-02 的验收结果待负责人回填。
 
 ## 10. 待澄清事项
 

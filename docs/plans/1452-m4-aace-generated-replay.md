@@ -20,7 +20,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-**P1 · 待 1451 交付。** 用真实生成前端补齐七类消费观测，逐阶段判定对等，列明适用范围。与 [1453](1453-m4-aace-generated-incremental.md) 并行。
+**P1 · 1451 已归档，可与 1453 并行。** 用真实生成前端补齐七类消费观测，逐阶段判定对等，列明适用范围。与 [1453](1453-m4-aace-generated-incremental.md) 并行。
 
 ## 1. 目标
 
@@ -40,7 +40,7 @@ total_steps: 6
 
 [1432 §3](../reports/plan-1432.md) 在 `aace-dev@8472c2b47a` 的 `tests/aac-syntax/tests/m4/consumer_replay.rs::observe_pair` 仅对照 Rust 和手写路径，`corpus.rs::generated_auto_av_status` 恒为未验。[1428](../reports/plan-1428.md) 有真实生成版工程，`frontend.rs` 已有执行 14 的正反例，但未构成七类同源证明。
 
-启动须 [1451](1451-m4-aace-generator-relock.md) 复审合入、同版包和 Config 在本树可复建。独占 `corpus.rs`、`consumer_replay.rs`、本案新增回放子模块与七类表。1453 独占 `incremental.rs` 和恢复路径，彼此不改对方文件。优先在原文件内引入私有子模块；确需 `tests/m4/mod.rs` 注册时由本案统一写入。1450 的受检事件只读，先用 1430 已交入口，UI 正式采用归 1454。
+[1451](archive/1451-m4-aace-generator-relock.md) 已复审合入。先在本树复建同版包和独立 Config，核对通过后执行 T-01。独占 `corpus.rs`、`consumer_replay.rs`、本案新增回放子模块与七类表。1453 独占 `incremental.rs` 和恢复路径，彼此不改对方文件。优先在原文件内引入私有子模块；确需 `tests/m4/mod.rs` 注册时由本案统一写入。1450 的受检事件只读，先用 1430 已交入口，UI 正式采用归 1454。
 
 ## 5. 详细设计
 
@@ -76,7 +76,7 @@ work、review 用 `cargo test --offline --locked -p ace-aac-syntax-conformance -
 
 ## 8. 执行步骤
 
-Spark 主检出 `master` 仅维护计划与路线。满足 §4 后从已核对的 `aace-dev` 显式建立 `plan-1452-dev`，专树 `~/.codex/worktrees/lang-1452/auto-lang`。登记 `P=~/autostack/plan-artifacts/plan-1452`，本案材料和外置缓存只写该目录，仓间依赖用真实同级检出，不建链接。每步按任务号登记进度，§9 留实际提交、命令、首败、复验、执行与排除数、耗时和未验项。
+Spark 主检出 `master` 仅维护计划与路线。使用已从 `aace-dev@3282820921` 建立的 `plan-1452-dev` 专树 `~/.codex/worktrees/lang-1452/auto-lang`。登记 `P=~/autostack/plan-artifacts/plan-1452`，本案材料和外置缓存只写该目录，仓间依赖用真实同级检出，不建链接。每步按任务号登记进度，§9 留实际提交、命令、首败、复验、执行与排除数、耗时和未验项。
 
 - [ ] T-01 · work · 接 1451，核 `FROZEN_REPLAY` 与清单基数，固定配置、最深阶段和 1436 参考差额。V-01～03，AC-01。
 - [ ] T-02 · work · 接 T-01，接 `corpus.rs` 生成执行者与真实模块，验证普通函数、别名、借用。V-01，AC-01。
@@ -88,6 +88,8 @@ Spark 主检出 `master` 仅维护计划与路线。满足 §4 后从已核对�
 ## 9. 复审记录
 
 2026-12-24 · stage: new · PLAN-1452 r1 · outcome: pass · next: 1451 交付且在新树可复建后 work / T-01。用户已同意 `master@a4c1d323e5` 的 M4 路线 r13 §1.1 五案范围，Spark 取号提交 `f55652e7c8`。本次为立案核对，未实施、未运行 §6。
+
+2026-12-24 · 排期更新。`plan-1452-dev` 已从 `aace-dev@3282820921` 建树，含 1451 的 `9ed84a22fc` 和 1450 的事件入口。按 [1451 交接](../reports/plan-1451.md) 以 `auto-parser@c72274ca65aeb6cad5f6ffbe3a600597f8321b4b` 在本树复建。1449 未合入时沿用 1406，独立准备 Gen1，不等 1449、1453 或 UI。当前 `drafting` 0/6，未计入实施或复建结果。
 
 ## 10. 待澄清事项
 

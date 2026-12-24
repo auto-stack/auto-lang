@@ -20,7 +20,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-**P1 · 待联合交件。** 汇合语言仓、auto-ui、auto-parser 与 M3/M3.5 已签收版本，按同一组提交在 Spark 正式判定 M4。可以提前整理输入，所有条件满足后才执行 T-01。
+**P1 · 待 1449、1452、1453 合入及 UI-290、291 实际采用。** 汇合语言仓、auto-ui、auto-parser 与 M3/M3.5 已签收版本，按同一组提交在 Spark 正式判定 M4。可以提前整理输入，所有条件满足后才执行 T-01。
 
 **后续交接。** 签收通过并归档后，[1455 · M4 主线合流计划](1455-m4-aace-mainline-integration.md) 取用本案已核的跨仓版本、差额、恢复清单和签收结论。合流另行复审验收，不改变本案前置条件、交付范围或签收标准。
 
@@ -40,7 +40,7 @@ Spark Linux ARM64、两种 Gen1 制备模式、手写与生成 Auto、RACE 对�
 
 [Design 78 §2.3](../design/78-v06-aace-and-product-architecture.md#m4-integration) · [M4 第六批](../design/strategy/v06-m4-delivery-roadmap.md#remaining) · [规范总览](../specs/overview.md)
 
-以 [M4 出口](../design/strategy/v06-m4-delivery-roadmap.md#exit)、[Design 78](../design/78-v06-aace-and-product-architecture.md#platform-scope)、[M3/M3.5 基线](../design/strategy/v06-m3-m35-execution.md#joint-tag)、[语言矩阵](../specs/auto-test-case/language-feature-matrix.md) 与 [1432](../reports/plan-1432.md) 为依据。实施前须 [1449](1449-m4-aace-gen1-build-modes.md)、[1450](1450-m4-aace-checked-event-export.md)、[1451](1451-m4-aace-generator-relock.md)、[1452](1452-m4-aace-generated-replay.md)、[1453](1453-m4-aace-generated-incremental.md) 复审合入，[UI-289 · LSP](../../../auto-ui/docs/plans/archive/289-m4-aace-lsp-project-diagnostics.md)、[UI-290](../../../auto-ui/docs/plans/290-m4-aace-age-checked-events.md)、[UI-291](../../../auto-ui/docs/plans/291-m4-aace-component-event-arguments.md) 的真实采用提交可得。UI-289 事件补验由本案执行。以 UI 主线中的完整文件名和实际提交核身份，避免误用同号桌面历史文件。Parser-021、027 按采用版本核对，不以 Parser-022、M5 全部完成、Windows 或 Aunix 实测为前置。
+以 [M4 出口](../design/strategy/v06-m4-delivery-roadmap.md#exit)、[Design 78](../design/78-v06-aace-and-product-architecture.md#platform-scope)、[M3/M3.5 基线](../design/strategy/v06-m3-m35-execution.md#joint-tag)、[语言矩阵](../specs/auto-test-case/language-feature-matrix.md) 与 [1432](../reports/plan-1432.md) 为依据。实施前须 [1449](1449-m4-aace-gen1-build-modes.md)、[1450](archive/1450-m4-aace-checked-event-export.md)、[1451](archive/1451-m4-aace-generator-relock.md)、[1452](1452-m4-aace-generated-replay.md)、[1453](1453-m4-aace-generated-incremental.md) 复审合入，[UI-289 · LSP](../../../auto-ui/docs/plans/archive/289-m4-aace-lsp-project-diagnostics.md)、[UI-290](../../../auto-ui/docs/plans/290-m4-aace-age-checked-events.md)、[UI-291](../../../auto-ui/docs/plans/291-m4-aace-component-event-arguments.md) 的真实采用提交可得。UI-289 事件补验由本案执行。以 UI 主线中的完整文件名和实际提交核身份，避免误用同号桌面历史文件。Parser-021、027 按采用版本核对，不以 Parser-022、M5 全部完成、Windows 或 Aunix 实测为前置。
 
 截至立案 `aace-dev@8472c2b47a`，七类对照、[UI-289](../../../auto-ui/docs/reports/plan-289.md) 及两条独立编译路径已有局部证据。早期 UI 与语言主线的 `chrono` 锁边不一致。1436 及 EOF 修复改变参考路径，不能把历史 539 项或抽样一致视为最终组合通过。只读其他仓，真实跨仓失败由对应仓修复交付。
 
@@ -92,6 +92,10 @@ Spark 主检出 `master` 仅维护计划与路线。满足 §4 后从已核对�
 ## 9. 复审记录
 
 2026-12-24 · stage: new · PLAN-1454 r1 · outcome: pass · next: 待 §4 的语言和 UI 交件齐备后 work / T-01。用户已同意 `master@a4c1d323e5` 的 M4 路线 r13 §1.1 五案范围，Spark 取号提交 `f55652e7c8`。本次为立案核对，未实施、未运行 §6。
+
+2026-12-24 · 排期更新。已交 [1451](../reports/plan-1451.md) 同版包、[1450](../reports/plan-1450.md) 受检事件及 UI-289 原有 LSP 接入。1449 在复审后返修，1453 已启动增量验证。1452 可在专树复建，UI-290、291 可并行核输入。待三项语言交付与两个 UI 采用提交齐备，再按 §4 核最终组合，补验 UI-289 的事件诊断。当前 `drafting` 0/6。
+
+[1450 批次](.last-batch-regression.json) 覆盖 Spark `master@b49e2b148c`，32 项通过、2 项失败、1 项不适用。AAC 1044 摘要和 Web 历史对象仍须由各自负责人处理，复验依据见 V-05。此批次未覆盖研发线，也不能代替最终组合的里程碑回归。
 
 ## 10. 待澄清事项
 
