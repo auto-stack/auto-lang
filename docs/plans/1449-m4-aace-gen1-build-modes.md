@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1449
-status: execution_done
+status: reviewed
 feature_name: "M4 · Gen1 debug 与 release 构建、真实消费与同源差分"
 author: [Codex]
 created_at: 2026-12-24
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 4
+current_step: 5
 total_steps: 6
 ---
 
@@ -99,7 +99,7 @@ work、review 运行定向负控、`cargo t ace-aac-gen1 ace-aac-host ace-aac-br
 - [x] T-02 · work · 接 T-01，统一 `prepare-gen1.rs`、`lib.rs` 的模式分发与发布，复用两案实现，补默认调用、无效模式和缺工具测试。V-01，AC-01。
 - [x] T-03 · work · 接 T-02，接 `gen1-worker.rs` 与适用消费入口，在 `tests/aac-gen1/tests/spark_gen1.rs` 或其子模块补错件、恢复、同源差分和变异控制。V-02～05，AC-01、02。
 - [x] T-04 · work · 接 T-03，执行 §6 各组、计时与选型，交指南和事件复验记录。V-05、06，AC-02、03。
-- [ ] T-05 · review · 接 T-04，独立按 §6 核实程序来源、对照与失败恢复。AC-04。
+- [x] T-05 · review · 接 T-04，独立按 §6 核实程序来源、对照与失败恢复。AC-04。
 - [ ] T-06 · merge · 接 T-05，核冻结并集和批量回归到期，合入 `aace-dev`，落实 SD-01、路线、归档及守卫清理。AC-05。
 
 ## 9. 复审记录
@@ -135,6 +135,8 @@ work、review 运行定向负控、`cargo t ace-aac-gen1 ace-aac-host ace-aac-br
 - **F-05 关闭。** 修正指南 §6.3 两处中位（debug link 330ms、release identity 58ms）；§6.2 改为 7 样本原始值并落盘 `v06/opt-bench.json`（opt1/2/3 单例中位 0.0290/0.0237/0.0236s、5 例 0.1189/0.1163/0.1143s，ABC 哈希一致），注明独立复审重测差异在噪声内，保留 opt3（冷建不劣、执行不劣、保留断言/溢出）。
 - **F-06 处置。** 工具摘要与冻结制备改为 T-06 明确复验项：合并前从最终提交重建 Bridge/Worker（objcopy strip）、记录新摘要，重建两模式制备目录与 `cargo t` 冻结并集；补齐取消/首败日志（`v02-cancel.log`）与 `aac-cert`/`gen-next` 定向复验。复审所需临时材料在 `$P/review/` 保留至 T-06 后随全案清理。
 - **F-07 关闭。** `lib.rs`/`preparation_cache.rs` 已 rustfmt（含改动文件；新文件与 `aac-cert`/`gen1-worker`/`spark_gen1`/`m4_checked_events` 均 `skip_children` 检查 0 漂移）；CLI 单测新增 `--mode` 末尾缺值与 `--mode --cold <dir>` 反例；`wrong_artifacts` 以 `eprintln!` 保留首拒摘要。复验：lib 27/27（0.47s）；`cargo test --bin aac-cert` 1/1；`spark_gen1` debug 5/5（32.75s）、release 5/5（24.38s）；`m4_checked_events` 单测 1/1；`git diff --check` clean、无新增告警、Cargo/lock 未改。旧 §9 `链接 331` 以本次 330 更正（脚本样本 2 中位值）。
+
+2026-12-24 · stage: review（final 受影响复审）· PLAN-1449 r2 · outcome: pass · next: T-06 merge。依据 `plan-1449-dev@bd5ca73fda47352518f28e1eb2ae3c4acace0de1` 的 `docs/reviews/plan-1449.md` 续节，修复提交 `8200ce6f74`（原实现 `3040d2f5cd`、原复审 `5286ee2672` 固定；工作树 clean）。F-01 阻断关闭、F-02～F-05/F-07 关闭；F-06 明确交 T-06 冻结复验（最终提交重建 Bridge/Worker 及摘要、两模式制备与 `cargo t` 冻结并集、取消/首败日志、`aac-cert`/`gen-next` 定向复验）。复审独立实测：lib 27/27（0.45s）、`aac-cert` 1/1（0.02s）、m4 admission 1/1（0.00s）、`spark_gen1` debug 5/5（26.84s）/release 5/5（18.39s），新例 2.68–4.32s；F-01 CLI debug/baseline/legacy 各 `rc=1`、release `rc=0 modules=144`；F-02 Worker 六项收据篡改全拒、缓存条目篡改 `cache_refusals`/quarantine/重建，无新增告警、Cargo/lock 未改。T-06 待办：含 1450/1451 的 `aace-dev` 变基、冻结工具/双模式/事件/认证复验、路线/Design/报告/归档/清理与批次检查。
 
 ## 10. 待澄清事项
 
