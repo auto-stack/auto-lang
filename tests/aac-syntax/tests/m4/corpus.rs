@@ -13,7 +13,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use ace_aac_syntax_conformance::run_case;
 use ace_syntax_runtime::{
     lexer::CompiledScanner,
     parse::parse_snapshot,
@@ -849,8 +848,14 @@ pub fn run_rust_scalar_reference(src: &str, key: &CheckKey) -> FrontendObservati
 /// Handwritten Auto syntax machine running on AV (`app.syntax_smoke.parse_case`).
 pub fn run_handwritten_auto_av(tag: &str, src: &str, key: &CheckKey) -> FrontendObservation {
     let call = format!(r#"parse_case("scalar", {src:?})"#);
-    let bytes = run_case(tag, "app.syntax_smoke.parse_case", &call).expect("handwritten Auto AV");
-    let raw = String::from_utf8(bytes).expect("UTF-8 report");
+    let mut files = ace_aac_syntax_conformance::syntax_av_modules();
+    files.retain(|(name, _)| name != "paged_file.at" && name != "source_catalog.at");
+    files.push((
+        "main.at".to_string(),
+        format!("use app.syntax_smoke.parse_case\nfn main() Str {{ return {call} }}"),
+    ));
+    let raw = ace_aac_syntax_conformance::m4_native::run_native(tag, &files)
+        .unwrap_or_else(|e| panic!("handwritten Auto native: {e}"));
     let (canonical_cst, diagnostics) = parse_canonical_report(&raw);
     let stage = if diagnostics.is_empty() {
         ParseStage::ParseOk

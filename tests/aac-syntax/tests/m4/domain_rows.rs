@@ -14,16 +14,10 @@
 //!   row, wrong generation and bad alignment are rejected before consumption
 //!   with named codes and zero partial declarations; valid input replays.
 
-use std::collections::BTreeMap;
-
 use ace_aac_syntax_conformance::m4_profiles::{
     assemble_custom_bundle, assemble_profile_files, fixture_profile_files,
 };
-use ace_aac_syntax_conformance::{BUDGET, DIGEST_SOURCE};
-use ace_av_core::contract::{ExecOutcome, Value};
-use ace_av_core::ExecLimits;
-use ace_core::source::adapter::RUNTIME_TEXT_CAPABILITY;
-use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
+use ace_aac_syntax_conformance::DIGEST_SOURCE;
 
 const DOMAINS_AT: &str = include_str!("../../../../aac/semantics/domains/domains.at");
 const DOMAIN_ROWS_AT: &str = include_str!("../../../../aac/semantics/domains/domain_rows.at");
@@ -295,186 +289,8 @@ fn custom_bundle(label: &str) -> Vec<(String, String)> {
     closure
 }
 
-fn run_on_big_stack<F: FnOnce() + Send + 'static>(f: F) {
-    let handle = std::thread::Builder::new()
-        .name("m4-1429-stack".into())
-        .stack_size(32 * 1024 * 1024)
-        .spawn(f)
-        .expect("spawn big-stack test thread");
-    handle.join().expect("big-stack test thread panicked");
-}
-
-fn retain_reachable_std_inputs(
-    std_inputs: Vec<PackageModuleInput>,
-    app_files: &[(String, String)],
-) -> Vec<PackageModuleInput> {
-    let mut by_id: BTreeMap<String, PackageModuleInput> = BTreeMap::new();
-    for inp in std_inputs {
-        by_id.insert(inp.id.clone(), inp);
-    }
-    let collect_std_refs = |src: &str, out: &mut Vec<String>| {
-        for line in src.lines() {
-            let trimmed = line.trim();
-            if let Some(rest) = trimmed.strip_prefix("use std.") {
-                if let Some(id) = rest.split('.').next() {
-                    let clean = id.trim();
-                    if !clean.is_empty() {
-                        out.push(clean.to_string());
-                    }
-                }
-            }
-        }
-    };
-    let mut queue = Vec::new();
-    for (_, src) in app_files {
-        collect_std_refs(src, &mut queue);
-    }
-    let mut keep = std::collections::BTreeSet::new();
-    while let Some(id) = queue.pop() {
-        if !keep.insert(id.clone()) {
-            continue;
-        }
-        if let Some(inp) = by_id.get(&id) {
-            collect_std_refs(&inp.source, &mut queue);
-        }
-    }
-    by_id
-        .into_iter()
-        .filter(|(id, _)| keep.contains(id))
-        .map(|(_, inp)| inp)
-        .collect()
-}
-
 fn run_av_auto_str(tag: &str, files: &[(String, String)]) -> Result<String, String> {
-    let (raw_std_inputs, needs_in) =
-        ace_source_query::modules::packages::assemble_auto_package_stdlib_inputs(files);
-    if std::env::var("M4_1429_STDSIZE").is_ok() {
-        for inp in &raw_std_inputs {
-            eprintln!("STD {} {}", inp.id, inp.source.len());
-        }
-    }
-    let mut inputs = retain_reachable_std_inputs(raw_std_inputs, files);
-    for (name, source) in files {
-        inputs.push(PackageModuleInput {
-            package: "app".to_string(),
-            version: "0.1.0".to_string(),
-            id: name.strip_suffix(".at").unwrap_or(name).to_string(),
-            source: source.clone(),
-            provider: None,
-        });
-    }
-    let mut caps = vec![
-        PACKAGES_CAPABILITY.to_string(),
-        RUNTIME_TEXT_CAPABILITY.to_string(),
-    ];
-    if needs_in {
-        caps.push(ace_core::source::packages::IN_CAPABILITY.to_string());
-    }
-    let product = ace_source_query::modules::packages::compile_package_product_auto(
-        &inputs,
-        "app::main",
-        &caps,
-        BUDGET,
-    )
-    .map_err(|ds| {
-        format!(
-            "{tag} compile: {} {} {} @{}..{}",
-            ds[0].module,
-            ds[0].diagnostic.code,
-            ds[0].diagnostic.message,
-            ds[0].diagnostic.span.start,
-            ds[0].diagnostic.span.end
-        )
-    })?;
-    let init_names: Vec<String> = product
-        .bound
-        .module_init_order
-        .iter()
-        .filter_map(|k| product.bound.module_init_fns.get(k).cloned())
-        .collect();
-    let entry = "d_main";
-    let mut mir = ace_lowering::lower_checked_ac_auto_package_with_init(
-        &product.compiled.checked,
-        entry,
-        1,
-        &init_names,
-    )
-    .map_err(|e| format!("lower {tag}: {e:?}"))?;
-    if !mir
-        .capabilities
-        .iter()
-        .any(|c| c == RUNTIME_TEXT_CAPABILITY)
-    {
-        mir.capabilities.push(RUNTIME_TEXT_CAPABILITY.to_string());
-    }
-    let units = ace_av::cache::split_units(&mir).map_err(|e| format!("split {tag}: {e}"))?;
-    let mut codes = Vec::with_capacity(units.len());
-    for unit in units {
-        let verified =
-            ace_av_core::verify_mir(&unit).map_err(|e| format!("verify_mir {tag}: {e:?}"))?;
-        let abc = ace_av_core::encode_abc(verified.module())
-            .map_err(|e| format!("encode_abc {tag}: {e:?}"))?;
-        let decoded = ace_av_core::decode_abc(&abc.to_flat())
-            .map_err(|e| format!("decode_abc {tag}: {e:?}"))?;
-        let loaded = ace_av_core::verify_abc(decoded, &verified.module().owner)
-            .map_err(|e| format!("verify_abc {tag}: {e:?}"))?;
-        codes.push(std::sync::Arc::new(
-            ace_av_core::function_code::FunctionCode::admit_unit(loaded, 1)
-                .map_err(|e| format!("admit_unit {tag}: {e:?}"))?,
-        ));
-    }
-    let snap = ace_av_core::program_snapshot::ProgramSnapshot::link(codes, entry, 1)
-        .map_err(|e| format!("link {tag}: {e:?}"))?;
-    let t_link = std::time::Instant::now();
-    let max_steps: u64 = std::env::var("M4_1429_MAX_STEPS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(2_000_000_000);
-    let limits = ExecLimits {
-        max_steps,
-        wall: std::time::Duration::from_secs(120),
-        ..ExecLimits::default()
-    };
-    let (out, _trace) = {
-        let mut backend = ace_av_core::platform_io::CapturePlatformIo::default();
-        let granted: Vec<String> = [
-            "platform.clock",
-            "platform.mem",
-            "platform.io.write",
-            "platform.io.stdout",
-            "platform.io.stderr",
-            "platform.io.stdin",
-            "platform.file",
-            "platform.file.path",
-            "platform.env",
-            "platform.entropy",
-            "platform.process",
-            "platform.process.argv",
-        ]
-        .into_iter()
-        .map(String::from)
-        .collect();
-        let (o, t, _) = ace_av_core::av::execute_program_platform(
-            &snap,
-            &limits,
-            &ace_av_core::CancelFlag::default(),
-            &granted,
-            None,
-            &mut backend,
-        )
-        .map_err(|e| format!("platform {tag}: {}: {}", e.code, e.message))?;
-        if std::env::var("M4_1429_TIMING").is_ok() {
-            eprintln!("TIMING {tag} exec={:?}", t_link.elapsed());
-        }
-        (o, t)
-    };
-    match out {
-        ExecOutcome::Success {
-            value: Value::Str(h),
-            ..
-        } => String::from_utf8(h.bytes().to_vec()).map_err(|e| format!("utf8 {tag}: {e}")),
-        other => Err(format!("av run {tag}: {other:?}")),
-    }
+    ace_aac_syntax_conformance::m4_native::run_native(tag, files)
 }
 
 fn with_domain_modules(closure: &[(String, String)]) -> Vec<(String, String)> {
@@ -666,86 +482,84 @@ const CONFIG_THREE_DEP: &str = "name: \"fixture-deps\"\ndep bps {\n    path: \".
 
 #[test]
 fn v01_config_three_dep_role_rows_and_projection() {
-    run_on_big_stack(|| {
-        let bundle =
-            fixture_profile_files("config-document").expect("locked config-document bundle");
-        let (_, closure) = assemble_profile_files("config-document", &bundle).expect("assemble");
-        let out = run_consumer(
-            &closure,
-            CONFIG_THREE_DEP,
-            "",
-            "a9e57b94e18b54b84b1860c06aaf8f683465d4883050efe04e6ccb4ea9d7c3f9",
-            "1429-v01-config",
-        );
-        println!("{out}");
+    let bundle = fixture_profile_files("config-document").expect("locked config-document bundle");
+    let (_, closure) = assemble_profile_files("config-document", &bundle).expect("assemble");
+    let out = run_consumer(
+        &closure,
+        CONFIG_THREE_DEP,
+        "",
+        "a9e57b94e18b54b84b1860c06aaf8f683465d4883050efe04e6ccb4ea9d7c3f9",
+        "1429-v01-config",
+    );
+    println!("{out}");
+    assert!(
+        out.contains("PARSE|rc0=86 rc1=0 ok0=1 ok1=1 rows=86 "),
+        "{out}"
+    );
+    assert!(out.contains("DR|rc=0 decls=15 errs=0 "), "{out}");
+    // Exact 5-column rows: document item + three dep nodes + four pairs
+    // (top-level name pair and three nested pairs) = 8 rows.
+    let rrows = out.split("RROWS|").nth(1).unwrap_or("");
+    for expected in [
+        "R 3 2097245 0 0 152\n",
+        "R 5 2097228 6 0 20\n",
+        "R 16 2097232 4 21 70\n",
+        "R 25 2097228 6 35 68\n",
+        "R 37 2097232 4 71 113\n",
+        "R 46 2097228 6 92 111\n",
+        "R 58 2097232 4 114 152\n",
+        "R 75 2097228 6 134 150\n",
+    ] {
         assert!(
-            out.contains("PARSE|rc0=86 rc1=0 ok0=1 ok1=1 rows=86 "),
-            "{out}"
+            rrows.contains(expected),
+            "missing role row {expected:?}:\n{out}"
         );
-        assert!(out.contains("DR|rc=0 decls=15 errs=0 "), "{out}");
-        // Exact 5-column rows: document item + three dep nodes + four pairs
-        // (top-level name pair and three nested pairs) = 8 rows.
-        let rrows = out.split("RROWS|").nth(1).unwrap_or("");
-        for expected in [
-            "R 3 2097245 0 0 152\n",
-            "R 5 2097228 6 0 20\n",
-            "R 16 2097232 4 21 70\n",
-            "R 25 2097228 6 35 68\n",
-            "R 37 2097232 4 71 113\n",
-            "R 46 2097228 6 92 111\n",
-            "R 58 2097232 4 114 152\n",
-            "R 75 2097228 6 134 150\n",
-        ] {
-            assert!(
-                rrows.contains(expected),
-                "missing role row {expected:?}:\n{out}"
-            );
-        }
-        // Projected declarations carry domain names and roles.
-        let decls = section(&out, "DR|", "DICT|");
-        assert_eq!(decls.matches("DECL role=cfg-node ").count(), 3, "{out}");
-        assert_eq!(decls.matches("DECL role=cfg-pair ").count(), 4, "{out}");
-        assert_eq!(decls.matches("DECL role=").count(), 8, "{out}");
-        assert_eq!(decls.matches("DECL role=cfg-document ").count(), 1, "{out}");
-        assert!(
-            out.contains("CFG-NODE row=16 name=dep id_kind=ident id=bps id_span=25..28"),
-            "{out}"
-        );
-        assert!(
-            out.contains("CFG-NODE row=37 name=dep id_kind=str-lit id=\"stylekit\" id_span=75..85"),
-            "{out}"
-        );
-        assert!(
-            out.contains("CFG-NODE row=58 name=dep id_kind=args id=\"kernel\" id_span=118..126"),
-            "{out}"
-        );
-        assert!(
-            out.contains(
-                "CFG-PAIR row=5 key=name value=\"fixture-deps\" value_kind=cfg-pair-value"
-            ),
-            "{out}"
-        );
-        assert!(out.contains("CFG-PAIR row=25 key=path value=\"../../packages/blueprints\" value_kind=cfg-pair-value"), "{out}");
-        assert!(
-            out.contains(
-                "CFG-PAIR row=46 key=path value=\"../stylekit\" value_kind=cfg-pair-value"
-            ),
-            "{out}"
-        );
-        assert!(
-            out.contains("CFG-PAIR row=75 key=port value=\"msvc/x64\" value_kind=cfg-pair-value"),
-            "{out}"
-        );
-        // Original file positions are preserved (module m0, file offsets).
-        assert!(
-            out.contains(
-                "role=cfg-node kind=cfg-node row=16 module=m0 file=21..70 project=21..70 line=2 "
-            ),
-            "{out}"
-        );
-        assert!(out.contains("role=cfg-pair kind=cfg-pair row=75 module=m0 file=134..150 project=134..150 line=9 "), "{out}");
-        assert!(out.contains("DICT|cfg-document,cfg-for,cfg-if,cfg-json-document,cfg-node,cfg-object-block,cfg-pair,cfg-value-node,cfg-var"), "{out}");
-    });
+    }
+    // Projected declarations carry domain names and roles.
+    let decls = section(&out, "DR|", "DICT|");
+    assert_eq!(decls.matches("DECL role=cfg-node ").count(), 3, "{out}");
+    assert_eq!(decls.matches("DECL role=cfg-pair ").count(), 4, "{out}");
+    assert_eq!(decls.matches("DECL role=").count(), 8, "{out}");
+    assert_eq!(decls.matches("DECL role=cfg-document ").count(), 1, "{out}");
+    assert!(
+        out.contains("CFG-NODE row=16 name=dep id_kind=ident id=bps id_span=25..28"),
+        "{out}"
+    );
+    assert!(
+        out.contains("CFG-NODE row=37 name=dep id_kind=str-lit id=\"stylekit\" id_span=75..85"),
+        "{out}"
+    );
+    assert!(
+        out.contains("CFG-NODE row=58 name=dep id_kind=args id=\"kernel\" id_span=118..126"),
+        "{out}"
+    );
+    assert!(
+        out.contains("CFG-PAIR row=5 key=name value=\"fixture-deps\" value_kind=cfg-pair-value"),
+        "{out}"
+    );
+    assert!(out.contains("CFG-PAIR row=25 key=path value=\"../../packages/blueprints\" value_kind=cfg-pair-value"), "{out}");
+    assert!(
+        out.contains("CFG-PAIR row=46 key=path value=\"../stylekit\" value_kind=cfg-pair-value"),
+        "{out}"
+    );
+    assert!(
+        out.contains("CFG-PAIR row=75 key=port value=\"msvc/x64\" value_kind=cfg-pair-value"),
+        "{out}"
+    );
+    // Original file positions are preserved (module m0, file offsets).
+    assert!(
+        out.contains(
+            "role=cfg-node kind=cfg-node row=16 module=m0 file=21..70 project=21..70 line=2 "
+        ),
+        "{out}"
+    );
+    assert!(
+        out.contains(
+            "role=cfg-pair kind=cfg-pair row=75 module=m0 file=134..150 project=134..150 line=9 "
+        ),
+        "{out}"
+    );
+    assert!(out.contains("DICT|cfg-document,cfg-for,cfg-if,cfg-json-document,cfg-node,cfg-object-block,cfg-pair,cfg-value-node,cfg-var"), "{out}");
 }
 
 // ---------------------------------------------------------------------------
@@ -757,93 +571,91 @@ const UI_COUNTER_SRC: &str = "fn helper(x int) int {\n    return x + 1\n}\nnode 
 
 #[test]
 fn v01_ui_component_multiline_msg_role_rows_and_projection() {
-    run_on_big_stack(|| {
-        let closure = custom_bundle("ui-component");
-        let out = run_consumer(
-            &closure,
-            UI_COUNTER_SRC,
-            "",
-            UI_COMPONENT_DOMAIN,
-            "1429-v01-ui",
-        );
-        println!("{out}");
+    let closure = custom_bundle("ui-component");
+    let out = run_consumer(
+        &closure,
+        UI_COUNTER_SRC,
+        "",
+        UI_COMPONENT_DOMAIN,
+        "1429-v01-ui",
+    );
+    println!("{out}");
+    assert!(
+        out.contains("DR|rc=0 "),
+        "consumer rejected valid UI component:\n{out}"
+    );
+    let decls = section(&out, "DR|", "DICT|");
+    // Every role-mapped row projects: node, head/body/members, msg,
+    // variants (all three newline-separated), payload, on, handlers,
+    // params, model, field, view, view-item, text.
+    for role in [
+        "age-node",
+        "age-node-head",
+        "age-node-body",
+        "age-node-member",
+        "age-msg",
+        "age-msg-variant",
+        "age-payload",
+        "age-on",
+        "age-handler",
+        "age-param",
+        "age-model",
+        "age-field",
+        "age-view",
+        "age-view-item",
+        "age-text",
+    ] {
         assert!(
-            out.contains("DR|rc=0 "),
-            "consumer rejected valid UI component:\n{out}"
+            decls.contains(&format!("DECL role={role} ")),
+            "missing projected role {role}:\n{out}"
         );
-        let decls = section(&out, "DR|", "DICT|");
-        // Every role-mapped row projects: node, head/body/members, msg,
-        // variants (all three newline-separated), payload, on, handlers,
-        // params, model, field, view, view-item, text.
-        for role in [
-            "age-node",
-            "age-node-head",
-            "age-node-body",
-            "age-node-member",
-            "age-msg",
-            "age-msg-variant",
-            "age-payload",
-            "age-on",
-            "age-handler",
-            "age-param",
-            "age-model",
-            "age-field",
-            "age-view",
-            "age-view-item",
-            "age-text",
-        ] {
-            assert!(
-                decls.contains(&format!("DECL role={role} ")),
-                "missing projected role {role}:\n{out}"
-            );
-        }
-        // All three newline-separated msg variants are read (zero dropped).
-        assert_eq!(decls.matches("COMPONENT-VARIANT ").count(), 3, "{out}");
-        assert!(decls.contains("COMPONENT-VARIANT row=44 name=Add"), "{out}");
-        assert!(decls.contains("COMPONENT-VARIANT row=52 name=Sub"), "{out}");
-        assert!(
-            decls.contains("COMPONENT-VARIANT row=60 name=Reset"),
-            "{out}"
-        );
-        // Payload slots belong to their variants.
-        assert!(
-            decls.contains("COMPONENT-PAYLOAD row=48 variant=Add type=int"),
-            "{out}"
-        );
-        assert!(
-            decls.contains("COMPONENT-PAYLOAD row=56 variant=Sub type=int"),
-            "{out}"
-        );
-        // Message + variant counts: one named msg block, three variants.
-        assert_eq!(decls.matches("COMPONENT-MSG ").count(), 1, "{out}");
-        assert!(decls.contains("COMPONENT-MSG row=39 name=Msg"), "{out}");
-        // Model field and handler parameter declarations read back.
-        assert!(
-            decls.contains("COMPONENT-FIELD row=118 name=count ty=int init=0"),
-            "{out}"
-        );
-        assert!(
-            decls.contains("COMPONENT-HANDLER row=67 msg=Add params=delta anns=-"),
-            "{out}"
-        );
-        assert!(
-            decls.contains("COMPONENT-HANDLER row=90 msg=Sub params=step anns=-"),
-            "{out}"
-        );
-        assert!(
-            decls.contains("COMPONENT-NODE row=32 name=Counter"),
-            "{out}"
-        );
-        // Ordinary function nodes never receive a pseudo role.
-        assert!(
-            !decls.contains("kind=fn-item"),
-            "ordinary fn-item must not be classified:\n{out}"
-        );
-        assert!(
-            !decls.contains("role=ident"),
-            "ordinary identifiers must not be classified:\n{out}"
-        );
-    });
+    }
+    // All three newline-separated msg variants are read (zero dropped).
+    assert_eq!(decls.matches("COMPONENT-VARIANT ").count(), 3, "{out}");
+    assert!(decls.contains("COMPONENT-VARIANT row=44 name=Add"), "{out}");
+    assert!(decls.contains("COMPONENT-VARIANT row=52 name=Sub"), "{out}");
+    assert!(
+        decls.contains("COMPONENT-VARIANT row=60 name=Reset"),
+        "{out}"
+    );
+    // Payload slots belong to their variants.
+    assert!(
+        decls.contains("COMPONENT-PAYLOAD row=48 variant=Add type=int"),
+        "{out}"
+    );
+    assert!(
+        decls.contains("COMPONENT-PAYLOAD row=56 variant=Sub type=int"),
+        "{out}"
+    );
+    // Message + variant counts: one named msg block, three variants.
+    assert_eq!(decls.matches("COMPONENT-MSG ").count(), 1, "{out}");
+    assert!(decls.contains("COMPONENT-MSG row=39 name=Msg"), "{out}");
+    // Model field and handler parameter declarations read back.
+    assert!(
+        decls.contains("COMPONENT-FIELD row=118 name=count ty=int init=0"),
+        "{out}"
+    );
+    assert!(
+        decls.contains("COMPONENT-HANDLER row=67 msg=Add params=delta anns=-"),
+        "{out}"
+    );
+    assert!(
+        decls.contains("COMPONENT-HANDLER row=90 msg=Sub params=step anns=-"),
+        "{out}"
+    );
+    assert!(
+        decls.contains("COMPONENT-NODE row=32 name=Counter"),
+        "{out}"
+    );
+    // Ordinary function nodes never receive a pseudo role.
+    assert!(
+        !decls.contains("kind=fn-item"),
+        "ordinary fn-item must not be classified:\n{out}"
+    );
+    assert!(
+        !decls.contains("role=ident"),
+        "ordinary identifiers must not be classified:\n{out}"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -852,201 +664,187 @@ fn v01_ui_component_multiline_msg_role_rows_and_projection() {
 
 #[test]
 fn v02_config_mapping_a_assigns_designated_role_and_leaves_others() {
-    run_on_big_stack(|| {
-        let closure_a = custom_bundle("conf-a");
-        // Mapping A maps cfg-pair -> cfg-entry; cfg-node and cfg-document
-        // keep their roles. Ordinary expression nodes stay unclassified.
-        let out_a = run_consumer(
-            &closure_a,
-            CONFIG_THREE_DEP,
-            "",
-            CONF_A_DOMAIN,
-            "1429-v02-cfg-a",
-        );
-        let decls_a = section(&out_a, "DR|", "DICT|");
-        assert!(out_a.contains("DR|rc=0 "), "{out_a}");
-        assert!(decls_a.contains("role=cfg-entry kind=cfg-pair"), "{out_a}");
-        assert!(!decls_a.contains("role=cfg-setting"), "{out_a}");
-        assert!(decls_a.contains("role=cfg-node kind=cfg-node"), "{out_a}");
-        assert!(
-            decls_a.contains("role=cfg-document kind=cfg-document-item"),
-            "{out_a}"
-        );
-        assert!(!decls_a.contains("kind=fn-item"), "{out_a}");
-        // Only the 8 mapped rows are classified (4 pairs, 3 nodes, 1 doc item).
-        let raw = out_a.split("RROWS|").nth(1).unwrap_or("");
-        let rows: Vec<&str> = raw.lines().filter(|l| l.starts_with("R ")).collect();
-        assert_eq!(rows.len(), 8, "{out_a}");
-        // Projected-buffer round trip on the top-level pair.
-        assert_eq!(proj_text(&out_a, 5), "name: \"fixture-deps\"", "{out_a}");
-    });
+    let closure_a = custom_bundle("conf-a");
+    // Mapping A maps cfg-pair -> cfg-entry; cfg-node and cfg-document
+    // keep their roles. Ordinary expression nodes stay unclassified.
+    let out_a = run_consumer(
+        &closure_a,
+        CONFIG_THREE_DEP,
+        "",
+        CONF_A_DOMAIN,
+        "1429-v02-cfg-a",
+    );
+    let decls_a = section(&out_a, "DR|", "DICT|");
+    assert!(out_a.contains("DR|rc=0 "), "{out_a}");
+    assert!(decls_a.contains("role=cfg-entry kind=cfg-pair"), "{out_a}");
+    assert!(!decls_a.contains("role=cfg-setting"), "{out_a}");
+    assert!(decls_a.contains("role=cfg-node kind=cfg-node"), "{out_a}");
+    assert!(
+        decls_a.contains("role=cfg-document kind=cfg-document-item"),
+        "{out_a}"
+    );
+    assert!(!decls_a.contains("kind=fn-item"), "{out_a}");
+    // Only the 8 mapped rows are classified (4 pairs, 3 nodes, 1 doc item).
+    let raw = out_a.split("RROWS|").nth(1).unwrap_or("");
+    let rows: Vec<&str> = raw.lines().filter(|l| l.starts_with("R ")).collect();
+    assert_eq!(rows.len(), 8, "{out_a}");
+    // Projected-buffer round trip on the top-level pair.
+    assert_eq!(proj_text(&out_a, 5), "name: \"fixture-deps\"", "{out_a}");
 }
 
 #[test]
 fn v02_config_mapping_b_assigns_designated_role_and_leaves_others() {
-    run_on_big_stack(|| {
-        let closure_b = custom_bundle("conf-b");
-        // Mapping B maps the same rule `cfg-pair` -> `cfg-setting`; everything
-        // else stays identical, so B differs from A only on the designated rows.
-        let out_b = run_consumer(
-            &closure_b,
-            CONFIG_THREE_DEP,
-            "",
-            CONF_B_DOMAIN,
-            "1429-v02-cfg-b",
-        );
-        let decls_b = section(&out_b, "DR|", "DICT|");
-        assert!(out_b.contains("DR|rc=0 "), "{out_b}");
-        assert!(
-            decls_b.contains("role=cfg-setting kind=cfg-pair"),
-            "{out_b}"
-        );
-        assert!(!decls_b.contains("role=cfg-entry"), "{out_b}");
-        assert!(decls_b.contains("role=cfg-node kind=cfg-node"), "{out_b}");
-        assert!(
-            decls_b.contains("role=cfg-document kind=cfg-document-item"),
-            "{out_b}"
-        );
-        let raw = out_b.split("RROWS|").nth(1).unwrap_or("");
-        let rows: Vec<&str> = raw.lines().filter(|l| l.starts_with("R ")).collect();
-        assert_eq!(rows.len(), 8, "{out_b}");
-    });
+    let closure_b = custom_bundle("conf-b");
+    // Mapping B maps the same rule `cfg-pair` -> `cfg-setting`; everything
+    // else stays identical, so B differs from A only on the designated rows.
+    let out_b = run_consumer(
+        &closure_b,
+        CONFIG_THREE_DEP,
+        "",
+        CONF_B_DOMAIN,
+        "1429-v02-cfg-b",
+    );
+    let decls_b = section(&out_b, "DR|", "DICT|");
+    assert!(out_b.contains("DR|rc=0 "), "{out_b}");
+    assert!(
+        decls_b.contains("role=cfg-setting kind=cfg-pair"),
+        "{out_b}"
+    );
+    assert!(!decls_b.contains("role=cfg-entry"), "{out_b}");
+    assert!(decls_b.contains("role=cfg-node kind=cfg-node"), "{out_b}");
+    assert!(
+        decls_b.contains("role=cfg-document kind=cfg-document-item"),
+        "{out_b}"
+    );
+    let raw = out_b.split("RROWS|").nth(1).unwrap_or("");
+    let rows: Vec<&str> = raw.lines().filter(|l| l.starts_with("R ")).collect();
+    assert_eq!(rows.len(), 8, "{out_b}");
 }
 
 #[test]
 fn v02_config_mapping_toggle_back_restores_a() {
-    run_on_big_stack(|| {
-        let closure_a = custom_bundle("conf-a");
-        let out_a = run_consumer(
-            &closure_a,
-            CONFIG_THREE_DEP,
-            "",
-            CONF_A_DOMAIN,
-            "1429-v02-cfg-a",
-        );
-        let out_a_back = run_consumer(
-            &closure_a,
-            CONFIG_THREE_DEP,
-            "",
-            CONF_A_DOMAIN,
-            "1429-v02-cfg-a2",
-        );
-        assert_eq!(
-            out_a, out_a_back,
-            "A replayed must reproduce identical output"
-        );
-        assert!(out_a.contains("DR|rc=0 "), "{out_a}");
-    });
+    let closure_a = custom_bundle("conf-a");
+    let out_a = run_consumer(
+        &closure_a,
+        CONFIG_THREE_DEP,
+        "",
+        CONF_A_DOMAIN,
+        "1429-v02-cfg-a",
+    );
+    let out_a_back = run_consumer(
+        &closure_a,
+        CONFIG_THREE_DEP,
+        "",
+        CONF_A_DOMAIN,
+        "1429-v02-cfg-a2",
+    );
+    assert_eq!(
+        out_a, out_a_back,
+        "A replayed must reproduce identical output"
+    );
+    assert!(out_a.contains("DR|rc=0 "), "{out_a}");
 }
 
 #[test]
 fn v02_prefixless_custom_ui_mapping_a_vs_b() {
-    run_on_big_stack(|| {
-        let closure_a = custom_bundle("cus-a");
-        let closure_b = custom_bundle("cus-b");
-        let src = "box Card {}\nlbl Panel {}\nfn keep {}\n";
-        let out_a = run_consumer(&closure_a, src, "", CUS_A_DOMAIN, "1429-v02-cus-a");
-        let out_b = run_consumer(&closure_b, src, "", CUS_B_DOMAIN, "1429-v02-cus-b");
-        let decls_a = section(&out_a, "DR|", "DICT|");
-        let decls_b = section(&out_b, "DR|", "DICT|");
-        assert_ne!(
-            decls_a, decls_b,
-            "prefixless widget_box role must change under B"
-        );
-        assert!(decls_a.contains("role=ui-panel kind=ui-box"), "{out_a}");
-        assert!(decls_a.contains("role=panel-v1 kind=widget_box"), "{out_a}");
-        assert!(decls_b.contains("role=panel-v2 kind=widget_box"), "{out_b}");
-        assert!(
-            decls_b.contains("role=ui-panel kind=ui-box"),
-            "unchanged ui-box role must stay:\n{out_b}"
-        );
-        assert!(!decls_b.contains("role=panel-v1"), "{out_b}");
-        // Ordinary fn-item never becomes a role row; no prefix guessing.
-        assert!(!decls_a.contains("fn-item"), "{out_a}");
-        assert!(!decls_a.contains("role=panel-v2"), "{out_a}");
-    });
+    let closure_a = custom_bundle("cus-a");
+    let closure_b = custom_bundle("cus-b");
+    let src = "box Card {}\nlbl Panel {}\nfn keep {}\n";
+    let out_a = run_consumer(&closure_a, src, "", CUS_A_DOMAIN, "1429-v02-cus-a");
+    let out_b = run_consumer(&closure_b, src, "", CUS_B_DOMAIN, "1429-v02-cus-b");
+    let decls_a = section(&out_a, "DR|", "DICT|");
+    let decls_b = section(&out_b, "DR|", "DICT|");
+    assert_ne!(
+        decls_a, decls_b,
+        "prefixless widget_box role must change under B"
+    );
+    assert!(decls_a.contains("role=ui-panel kind=ui-box"), "{out_a}");
+    assert!(decls_a.contains("role=panel-v1 kind=widget_box"), "{out_a}");
+    assert!(decls_b.contains("role=panel-v2 kind=widget_box"), "{out_b}");
+    assert!(
+        decls_b.contains("role=ui-panel kind=ui-box"),
+        "unchanged ui-box role must stay:\n{out_b}"
+    );
+    assert!(!decls_b.contains("role=panel-v1"), "{out_b}");
+    // Ordinary fn-item never becomes a role row; no prefix guessing.
+    assert!(!decls_a.contains("fn-item"), "{out_a}");
+    assert!(!decls_a.contains("role=panel-v2"), "{out_a}");
 }
 
 #[test]
 fn v02_prefixless_custom_ui_toggle_back_and_second_module() {
-    run_on_big_stack(|| {
-        let closure_a = custom_bundle("cus-a");
-        let src = "box Card {}\nlbl Panel {}\nfn keep {}\n";
-        let out_a = run_consumer(&closure_a, src, "", CUS_A_DOMAIN, "1429-v02-cus-a");
-        let out_a_back = run_consumer(&closure_a, src, "", CUS_A_DOMAIN, "1429-v02-cus-a2");
-        assert_eq!(
-            out_a, out_a_back,
-            "A replayed must reproduce identical output"
-        );
-        // Second module: same generation, second source placed after module 0,
-        // using the SAME node names and roles in both modules (no cross-module
-        // name/role collision). Project positions shift while file-relative
-        // positions and the projected-buffer slices keep the original bytes.
-        let m0 = "box Card {}\nlbl Panel {}\n";
-        let m1 = "box Card {}\nlbl Panel {}\n";
-        let out2 = run_consumer(&closure_a, m0, m1, CUS_A_DOMAIN, "1429-v02-second-mod");
-        assert!(
-            out2.contains("PARSE|rc0=13 rc1=13 ok0=1 ok1=1 rows=26 "),
-            "{out2}"
-        );
-        let decls2 = section(&out2, "DR|", "DICT|");
-        assert!(
-            decls2.contains("role=ui-panel kind=ui-box row=2 module=m0 file=0..11 project=0..11 "),
-            "{out2}"
-        );
-        assert!(
-            decls2
-                .contains("role=ui-panel kind=ui-box row=15 module=m1 file=0..11 project=25..36 "),
-            "{out2}"
-        );
-        assert!(
-            decls2.contains(
-                "role=panel-v1 kind=widget_box row=8 module=m0 file=12..24 project=12..24 "
-            ),
-            "{out2}"
-        );
-        assert!(
-            decls2.contains(
-                "role=panel-v1 kind=widget_box row=21 module=m1 file=12..24 project=37..49 "
-            ),
-            "{out2}"
-        );
-        // Same names/roles in both modules must not bleed across modules:
-        // exactly two nodes and two panels, each with its own module + position.
-        assert_eq!(
-            decls2.matches("role=ui-panel kind=ui-box ").count(),
-            2,
-            "{out2}"
-        );
-        assert_eq!(
-            decls2.matches("role=panel-v1 kind=widget_box ").count(),
-            2,
-            "{out2}"
-        );
-        // True projected-buffer round-trip: slice the concatenated project
-        // source at each role row's project range and compare to the original.
-        assert_eq!(proj_text(&out2, 2), "box Card {}", "{out2}");
-        assert_eq!(proj_text(&out2, 15), "box Card {}", "{out2}");
-        assert_eq!(proj_text(&out2, 8), "lbl Panel {}", "{out2}");
-        assert_eq!(proj_text(&out2, 21), "lbl Panel {}", "{out2}");
-        assert_eq!(
-            proj_text(&out2, 15),
-            &m1[0..11],
-            "module 1 first node slice"
-        );
-        assert_eq!(proj_text(&out2, 21), &m1[12..24], "module 1 panel slice");
-        assert_eq!(m0, m1);
-    });
+    let closure_a = custom_bundle("cus-a");
+    let src = "box Card {}\nlbl Panel {}\nfn keep {}\n";
+    let out_a = run_consumer(&closure_a, src, "", CUS_A_DOMAIN, "1429-v02-cus-a");
+    let out_a_back = run_consumer(&closure_a, src, "", CUS_A_DOMAIN, "1429-v02-cus-a2");
+    assert_eq!(
+        out_a, out_a_back,
+        "A replayed must reproduce identical output"
+    );
+    // Second module: same generation, second source placed after module 0,
+    // using the SAME node names and roles in both modules (no cross-module
+    // name/role collision). Project positions shift while file-relative
+    // positions and the projected-buffer slices keep the original bytes.
+    let m0 = "box Card {}\nlbl Panel {}\n";
+    let m1 = "box Card {}\nlbl Panel {}\n";
+    let out2 = run_consumer(&closure_a, m0, m1, CUS_A_DOMAIN, "1429-v02-second-mod");
+    assert!(
+        out2.contains("PARSE|rc0=13 rc1=13 ok0=1 ok1=1 rows=26 "),
+        "{out2}"
+    );
+    let decls2 = section(&out2, "DR|", "DICT|");
+    assert!(
+        decls2.contains("role=ui-panel kind=ui-box row=2 module=m0 file=0..11 project=0..11 "),
+        "{out2}"
+    );
+    assert!(
+        decls2.contains("role=ui-panel kind=ui-box row=15 module=m1 file=0..11 project=25..36 "),
+        "{out2}"
+    );
+    assert!(
+        decls2
+            .contains("role=panel-v1 kind=widget_box row=8 module=m0 file=12..24 project=12..24 "),
+        "{out2}"
+    );
+    assert!(
+        decls2
+            .contains("role=panel-v1 kind=widget_box row=21 module=m1 file=12..24 project=37..49 "),
+        "{out2}"
+    );
+    // Same names/roles in both modules must not bleed across modules:
+    // exactly two nodes and two panels, each with its own module + position.
+    assert_eq!(
+        decls2.matches("role=ui-panel kind=ui-box ").count(),
+        2,
+        "{out2}"
+    );
+    assert_eq!(
+        decls2.matches("role=panel-v1 kind=widget_box ").count(),
+        2,
+        "{out2}"
+    );
+    // True projected-buffer round-trip: slice the concatenated project
+    // source at each role row's project range and compare to the original.
+    assert_eq!(proj_text(&out2, 2), "box Card {}", "{out2}");
+    assert_eq!(proj_text(&out2, 15), "box Card {}", "{out2}");
+    assert_eq!(proj_text(&out2, 8), "lbl Panel {}", "{out2}");
+    assert_eq!(proj_text(&out2, 21), "lbl Panel {}", "{out2}");
+    assert_eq!(
+        proj_text(&out2, 15),
+        &m1[0..11],
+        "module 1 first node slice"
+    );
+    assert_eq!(proj_text(&out2, 21), &m1[12..24], "module 1 panel slice");
+    assert_eq!(m0, m1);
 }
 
 #[test]
 fn v02_incomplete_byte_bases_refused_before_consumption() {
-    run_on_big_stack(|| {
-        let closure_a = custom_bundle("cus-a");
-        let mut mods = with_domain_modules(&closure_a);
-        mods.push((
-            "main.at".to_string(),
-            r#"use app.aace_frontend_rt.rt_str_to_paged_bytes
+    let closure_a = custom_bundle("cus-a");
+    let mut mods = with_domain_modules(&closure_a);
+    mods.push((
+        "main.at".to_string(),
+        r#"use app.aace_frontend_rt.rt_str_to_paged_bytes
 use app.aace_frontend_rt.paged_to_host_checked
 use app.paged.paged_new
 use app.paged.paged_push
@@ -1057,31 +855,30 @@ use app.semantic_tree.domain_map_hash
 use app.domain_rows.domain_rows_from_ast
 use std.conv.from_int
 fn main() Str {
-    var pg = List<int>.new()
-    var firsts = paged_new()
-    var nullable = paged_new()
-    var host = paged_new()
-    let _n = paged_to_host_checked(rt_str_to_paged_bytes("box Card {}
+var pg = List<int>.new()
+var firsts = paged_new()
+var nullable = paged_new()
+var host = paged_new()
+let _n = paged_to_host_checked(rt_str_to_paged_bytes("box Card {}
 "), host)
-    var rows = paged_new()
-    var diag = paged_new()
-    let rc = parse_semantic_source(pg, 0, host, 0, 0, rows, diag, firsts, nullable)
-    var src = paged_new(); var ast = paged_new(); var bases = paged_new(); var roots = paged_new(); var mods = paged_new()
-    add_module_name(mods, "m0")
-    let ok = append_source(host, rows, src, ast, bases, roots)
-    var bad_bases = paged_new(); paged_push(bad_bases, 0); paged_push(bad_bases, 1)
-    var decls = List<Str>.new(); var errs = List<Str>.new()
-    let dr = domain_rows_from_ast(pg, ast, src, mods, bad_bases, roots, domain_map_hash(), decls, errs)
-    return "rc=" + from_int(rc) + " dr=" + from_int(dr) + " decls=" + from_int(decls.len()) + " err=" + errs.get(0)
+var rows = paged_new()
+var diag = paged_new()
+let rc = parse_semantic_source(pg, 0, host, 0, 0, rows, diag, firsts, nullable)
+var src = paged_new(); var ast = paged_new(); var bases = paged_new(); var roots = paged_new(); var mods = paged_new()
+add_module_name(mods, "m0")
+let ok = append_source(host, rows, src, ast, bases, roots)
+var bad_bases = paged_new(); paged_push(bad_bases, 0); paged_push(bad_bases, 1)
+var decls = List<Str>.new(); var errs = List<Str>.new()
+let dr = domain_rows_from_ast(pg, ast, src, mods, bad_bases, roots, domain_map_hash(), decls, errs)
+return "rc=" + from_int(rc) + " dr=" + from_int(dr) + " decls=" + from_int(decls.len()) + " err=" + errs.get(0)
 }
 "#.to_string(),
-        ));
-        let bad = run_av_auto_str("1429-v02-bad-config", &mods).expect("bad config run");
-        assert!(
-            bad.contains("dr=-6 decls=0 err=domain.rows.source"),
-            "{bad}"
-        );
-    });
+    ));
+    let bad = run_av_auto_str("1429-v02-bad-config", &mods).expect("bad config run");
+    assert!(
+        bad.contains("dr=-6 decls=0 err=domain.rows.source"),
+        "{bad}"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1237,81 +1034,75 @@ fn main() Str {{
 
 #[test]
 fn v03a_mutated_row_role_and_range_rejected() {
-    run_on_big_stack(|| {
-        let closure = custom_bundle("cus-a");
-        let mut mods = with_domain_modules(&closure);
-        mods.push((
-            "main.at".to_string(),
-            mutation_driver("box Card {}\nlbl Panel {}\n", CUS_A_DOMAIN, 3),
-        ));
-        let out = run_av_auto_str("1429-v03a-mutate", &mods).expect("mutation driver");
-        println!("{out}");
-        assert!(out.contains("BASE|rc=13 n=2"), "viable base parse:\n{out}");
-        assert!(out.contains("ORIG|v=0 "), "{out}");
-        assert!(out.contains("VALIDATE|v=0 errs=0\n"), "{out}");
-        assert!(
-            out.contains("M1|v=-3 decls=0 err=domain.rows.kind changed=1"),
-            "{out}"
-        );
-        assert!(out.contains("M1V|v=-3 err=domain.rows.kind"), "{out}");
-        assert!(
-            out.contains("M2|v=-4 decls=0 err=domain.rows.role changed=1"),
-            "{out}"
-        );
-        assert!(
-            out.contains("M3|v=-5 decls=0 err=domain.rows.range changed=1"),
-            "{out}"
-        );
-    });
+    let closure = custom_bundle("cus-a");
+    let mut mods = with_domain_modules(&closure);
+    mods.push((
+        "main.at".to_string(),
+        mutation_driver("box Card {}\nlbl Panel {}\n", CUS_A_DOMAIN, 3),
+    ));
+    let out = run_av_auto_str("1429-v03a-mutate", &mods).expect("mutation driver");
+    println!("{out}");
+    assert!(out.contains("BASE|rc=13 n=2"), "viable base parse:\n{out}");
+    assert!(out.contains("ORIG|v=0 "), "{out}");
+    assert!(out.contains("VALIDATE|v=0 errs=0\n"), "{out}");
+    assert!(
+        out.contains("M1|v=-3 decls=0 err=domain.rows.kind changed=1"),
+        "{out}"
+    );
+    assert!(out.contains("M1V|v=-3 err=domain.rows.kind"), "{out}");
+    assert!(
+        out.contains("M2|v=-4 decls=0 err=domain.rows.role changed=1"),
+        "{out}"
+    );
+    assert!(
+        out.contains("M3|v=-5 decls=0 err=domain.rows.range changed=1"),
+        "{out}"
+    );
 }
 
 #[test]
 fn v03b_duplicate_missing_and_wrong_generation_rejected() {
-    run_on_big_stack(|| {
-        let closure = custom_bundle("cus-a");
-        let mut mods = with_domain_modules(&closure);
-        mods.push((
-            "main.at".to_string(),
-            mutation_driver("box Card {}\nlbl Panel {}\n", CUS_A_DOMAIN, 6),
-        ));
-        let out = run_av_auto_str("1429-v03b-mutate", &mods).expect("mutation driver");
-        println!("{out}");
-        assert!(
-            out.contains("M4|v=-8 decls=0 err=domain.rows.duplicate changed=1"),
-            "{out}"
-        );
-        assert!(
-            out.contains("M5|v=-9 decls=0 err=domain.rows.missing changed=1"),
-            "{out}"
-        );
-        assert!(
-            out.contains("M6|v=-7 decls=0 err=domain.rows.generation"),
-            "{out}"
-        );
-    });
+    let closure = custom_bundle("cus-a");
+    let mut mods = with_domain_modules(&closure);
+    mods.push((
+        "main.at".to_string(),
+        mutation_driver("box Card {}\nlbl Panel {}\n", CUS_A_DOMAIN, 6),
+    ));
+    let out = run_av_auto_str("1429-v03b-mutate", &mods).expect("mutation driver");
+    println!("{out}");
+    assert!(
+        out.contains("M4|v=-8 decls=0 err=domain.rows.duplicate changed=1"),
+        "{out}"
+    );
+    assert!(
+        out.contains("M5|v=-9 decls=0 err=domain.rows.missing changed=1"),
+        "{out}"
+    );
+    assert!(
+        out.contains("M6|v=-7 decls=0 err=domain.rows.generation"),
+        "{out}"
+    );
 }
 
 #[test]
 fn v03c_bad_alignment_rejected_and_valid_input_replays() {
-    run_on_big_stack(|| {
-        let closure = custom_bundle("cus-a");
-        let mut mods = with_domain_modules(&closure);
-        mods.push((
-            "main.at".to_string(),
-            mutation_driver("box Card {}\nlbl Panel {}\n", CUS_A_DOMAIN, 8),
-        ));
-        let out = run_av_auto_str("1429-v03c-mutate", &mods).expect("mutation driver");
-        println!("{out}");
-        assert!(
-            out.contains("M7|v=-1 decls=0 err=domain.rows.layout changed=1"),
-            "{out}"
-        );
-        assert!(
-            out.contains("REPLAY|v=0 "),
-            "original valid input must replay:\n{out}"
-        );
-        assert!(out.contains("same=1"), "{out}");
-    });
+    let closure = custom_bundle("cus-a");
+    let mut mods = with_domain_modules(&closure);
+    mods.push((
+        "main.at".to_string(),
+        mutation_driver("box Card {}\nlbl Panel {}\n", CUS_A_DOMAIN, 8),
+    ));
+    let out = run_av_auto_str("1429-v03c-mutate", &mods).expect("mutation driver");
+    println!("{out}");
+    assert!(
+        out.contains("M7|v=-1 decls=0 err=domain.rows.layout changed=1"),
+        "{out}"
+    );
+    assert!(
+        out.contains("REPLAY|v=0 "),
+        "original valid input must replay:\n{out}"
+    );
+    assert!(out.contains("same=1"), "{out}");
 }
 
 // ---------------------------------------------------------------------------
@@ -1321,31 +1112,29 @@ fn v03c_bad_alignment_rejected_and_valid_input_replays() {
 
 #[test]
 fn v02_dialect_generated_bundle_consumes_real_role_rows() {
-    run_on_big_stack(|| {
-        let closure = custom_bundle("mini-age");
-        let src = "node Counter {\n    model {\n        count: int = 10;\n    }\n    on inc(delta: int) -> int {\n        count = count + delta;\n        return count;\n    }\n    view total = count * 2;\n}\n";
-        let out = run_consumer(&closure, src, "", MINI_AGE_DOMAIN, "1429-v02-dialect");
-        println!("{out}");
-        assert!(
-            out.contains("DR|rc=0 "),
-            "dialect bundle consumer rejected valid source:\n{out}"
-        );
-        assert!(out.contains("DICT|field,model,node,on,view\n"), "{out}");
-        let decls = section(&out, "DR|", "DICT|");
-        assert!(decls.contains("DECL role=node kind=node-decl "), "{out}");
-        assert!(decls.contains("DECL role=model kind=model-block "), "{out}");
-        assert!(decls.contains("DECL role=field kind=model-field "), "{out}");
-        assert!(decls.contains("DECL role=on kind=handler-decl "), "{out}");
-        assert!(decls.contains("DECL role=view kind=view-decl "), "{out}");
-        // Names read back through the role side table.
-        assert!(decls.contains("ROLE-NAME role=node row="), "{out}");
-        // Ordinary function nodes never receive a dialect role.
-        assert!(
-            !decls.contains("kind=fn-decl"),
-            "ordinary fn-decl must not be classified:\n{out}"
-        );
-        // Ordinary role rows are still produced for real dialect rows.
-        let rrows = out.split("RROWS|").nth(1).unwrap_or("");
-        assert!(rrows.contains("R "), "{out}");
-    });
+    let closure = custom_bundle("mini-age");
+    let src = "node Counter {\n    model {\n        count: int = 10;\n    }\n    on inc(delta: int) -> int {\n        count = count + delta;\n        return count;\n    }\n    view total = count * 2;\n}\n";
+    let out = run_consumer(&closure, src, "", MINI_AGE_DOMAIN, "1429-v02-dialect");
+    println!("{out}");
+    assert!(
+        out.contains("DR|rc=0 "),
+        "dialect bundle consumer rejected valid source:\n{out}"
+    );
+    assert!(out.contains("DICT|field,model,node,on,view\n"), "{out}");
+    let decls = section(&out, "DR|", "DICT|");
+    assert!(decls.contains("DECL role=node kind=node-decl "), "{out}");
+    assert!(decls.contains("DECL role=model kind=model-block "), "{out}");
+    assert!(decls.contains("DECL role=field kind=model-field "), "{out}");
+    assert!(decls.contains("DECL role=on kind=handler-decl "), "{out}");
+    assert!(decls.contains("DECL role=view kind=view-decl "), "{out}");
+    // Names read back through the role side table.
+    assert!(decls.contains("ROLE-NAME role=node row="), "{out}");
+    // Ordinary function nodes never receive a dialect role.
+    assert!(
+        !decls.contains("kind=fn-decl"),
+        "ordinary fn-decl must not be classified:\n{out}"
+    );
+    // Ordinary role rows are still produced for real dialect rows.
+    let rrows = out.split("RROWS|").nth(1).unwrap_or("");
+    assert!(rrows.contains("R "), "{out}");
 }

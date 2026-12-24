@@ -249,7 +249,10 @@ pub(crate) fn project_closure_for(profile: &str) -> Vec<(String, String)> {
         ace_aac_syntax_conformance::PAGED_FILE_SOURCE.to_string(),
     ));
     mods.push(("source_catalog.at".to_string(), SOURCE_CATALOG.to_string()));
-    mods.push(("source_position.at".to_string(), SOURCE_POSITION.to_string()));
+    mods.push((
+        "source_position.at".to_string(),
+        SOURCE_POSITION.to_string(),
+    ));
     mods.push(("semantic_tree.at".to_string(), SEMANTIC_TREE.to_string()));
     for (name, src) in CORE_HIR_DEPS {
         mods.push(((*name).to_string(), (*src).to_string()));
@@ -281,99 +284,16 @@ pub(crate) fn generated_project_closure() -> Vec<(String, String)> {
     mods
 }
 
+/// A built project program: compiled once, started once per scenario.
 pub(crate) struct PreparedAv {
-    pub(crate) snap: std::sync::Arc<ace_av_core::program_snapshot::ProgramSnapshot>,
-    pub(crate) needs_platform: bool,
+    program: ace_aac_syntax_conformance::m4_native::NativeProgram,
 }
 
 pub(crate) fn prepare_av(tag: &str, files: &[(String, String)]) -> PreparedAv {
     let files = retain_reachable_app_files(files.to_vec());
-    let (raw_std_inputs, needs_in) =
-        ace_source_query::modules::packages::assemble_auto_package_stdlib_inputs(&files);
-    let mut inputs = retain_reachable_std_inputs(raw_std_inputs, &files);
-    for (name, source) in &files {
-        inputs.push(PackageModuleInput {
-            package: "app".to_string(),
-            version: "0.1.0".to_string(),
-            id: name.strip_suffix(".at").unwrap_or(name).to_string(),
-            source: source.clone(),
-            provider: None,
-        });
-    }
-    let mut caps = vec![
-        PACKAGES_CAPABILITY.to_string(),
-        RUNTIME_TEXT_CAPABILITY.to_string(),
-    ];
-    if needs_in {
-        caps.push(ace_core::source::packages::IN_CAPABILITY.to_string());
-    }
-    let ctx = ace_core::source::packages::PackageAssemblyContext::new(
-        ace_core::source::packages::AssemblyBackend::Av,
-        ace_core::source::packages::ProviderChoice::Auto,
-        ace_core::source::packages::TargetOs::Linux,
-    );
-    let product =
-        ace_source_query::modules::packages::compile_package_product_auto_prepared_with_context(
-            &inputs,
-            "app::main",
-            &caps,
-            BUDGET,
-            Some(&ctx),
-            |_| Ok(()),
-        )
-        .unwrap_or_else(|ds| {
-            panic!(
-                "{tag} compile: {} {} {} @{}..{}",
-                ds[0].module,
-                ds[0].diagnostic.code,
-                ds[0].diagnostic.message,
-                ds[0].diagnostic.span.start,
-                ds[0].diagnostic.span.end
-            )
-        });
-    let init_names: Vec<String> = product
-        .bound
-        .module_init_order
-        .iter()
-        .filter_map(|k| product.bound.module_init_fns.get(k).cloned())
-        .collect();
-    let entry = "d_main";
-    let mut mir = ace_lowering::lower_checked_ac_auto_package_with_init(
-        &product.compiled.checked,
-        entry,
-        1,
-        &init_names,
-    )
-    .unwrap_or_else(|e| panic!("{tag} lower: {e:?}"));
-    if !mir
-        .capabilities
-        .iter()
-        .any(|c| c == RUNTIME_TEXT_CAPABILITY)
-    {
-        mir.capabilities.push(RUNTIME_TEXT_CAPABILITY.to_string());
-    }
-    let units = ace_av::cache::split_units(&mir).unwrap_or_else(|e| panic!("{tag} split: {e}"));
-    let mut codes = Vec::with_capacity(units.len());
-    for unit in units {
-        let verified =
-            ace_av_core::verify_mir(&unit).unwrap_or_else(|e| panic!("{tag} verify_mir: {e:?}"));
-        let abc = ace_av_core::encode_abc(verified.module())
-            .unwrap_or_else(|e| panic!("{tag} encode_abc: {e:?}"));
-        let decoded = ace_av_core::decode_abc(&abc.to_flat())
-            .unwrap_or_else(|e| panic!("{tag} decode_abc: {e:?}"));
-        let loaded = ace_av_core::verify_abc(decoded, &verified.module().owner)
-            .unwrap_or_else(|e| panic!("{tag} verify_abc: {e:?}"));
-        codes.push(std::sync::Arc::new(
-            ace_av_core::function_code::FunctionCode::admit_unit(loaded, 1)
-                .unwrap_or_else(|e| panic!("{tag} admit_unit: {e:?}")),
-        ));
-    }
-    let snap = ace_av_core::program_snapshot::ProgramSnapshot::link(codes, entry, 1)
-        .unwrap_or_else(|e| panic!("{tag} link: {e}"));
-    PreparedAv {
-        snap: std::sync::Arc::new(snap),
-        needs_platform: needs_in,
-    }
+    let program = ace_aac_syntax_conformance::m4_native::native_program(tag, &files)
+        .unwrap_or_else(|e| panic!("{tag}: {e}"));
+    PreparedAv { program }
 }
 
 impl PreparedAv {
@@ -382,40 +302,8 @@ impl PreparedAv {
     }
 
     pub(crate) fn run_env(&self, tag: &str, env: &[(&str, &str)]) -> String {
-        let grants: Vec<String> = if self.needs_platform {
-            PLATFORM_CAPS.iter().map(|s| (*s).to_string()).collect()
-        } else {
-            Vec::new()
-        };
-        let limits = ace_av_core::ExecLimits {
-            max_steps: 4_000_000_000,
-            wall: std::time::Duration::from_secs(60),
-            max_slot_bytes: 512 * 1024 * 1024,
-            ..ace_av_core::ExecLimits::default()
-        };
-        let mut backend = LinuxPlatformIo::default();
-        for (k, v) in env {
-            backend
-                .env_overrides
-                .insert(k.as_bytes().to_vec(), Some(v.as_bytes().to_vec()));
-        }
-        let (out, _trace, _) = ace_av_core::av::execute_program_platform(
-            &self.snap,
-            &limits,
-            &ace_av_core::CancelFlag::default(),
-            &grants,
-            None,
-            &mut backend,
-        )
-        .unwrap_or_else(|e| panic!("{tag} platform: {}: {}", e.code, e.message));
-        let bytes = match out {
-            ExecOutcome::Success {
-                value: Value::Str(h),
-                ..
-            } => h.bytes().to_vec(),
-            other => panic!("{tag}: unexpected AV outcome {other:?}"),
-        };
-        String::from_utf8(bytes).unwrap_or_else(|e| panic!("{tag} utf8: {e}"))
+        ace_aac_syntax_conformance::m4_native::run_native_env(&self.program, tag, env)
+            .unwrap_or_else(|e| panic!("{tag}: {e}"))
     }
 }
 

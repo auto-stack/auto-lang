@@ -16,7 +16,7 @@
 //! the `ace-aac-gen1-conformance` suite, which shares this preparation
 //! directory; this crate does not depend on that suite.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::Instant;
 
