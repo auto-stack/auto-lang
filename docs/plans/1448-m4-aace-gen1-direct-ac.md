@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1448
-status: executing
+status: execution_done
 feature_name: "M4 · Gen0 通过直接 AC 与 Cranelift 构建 Spark 原生 Gen1"
 author: [Codex]
 created_at: 2026-12-24
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-hosted-profile.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 0
+current_step: 4
 total_steps: 6
 ---
 
@@ -87,10 +87,10 @@ work、review 跑定向用例及 `cargo t ace-aac-gen1 ace-aac-host ace-aac-brid
 
 仅在 Spark 实施。开工时从含已核输入的 `aace-dev` 显式创建 `plan-1448-dev` 专树 `~/.codex/worktrees/lang-1448/auto-lang`，记录起点和差额。登记 `P=~/autostack/plan-artifacts/plan-1448`，缓存、临时输入、收据和日志限本案目录，不建链接。计划簿记留在 Spark `master`。按下列编号跟踪，完成时在 §9 记录命令、提交、首败、复验、数量、排除与耗时。
 
-- [ ] T-01 · work · 在 `probe-native-compile.rs` 增加 Spark 独立参数和闭包对照，核平台入口及原始阻塞。V-01，AC-01。
-- [ ] T-02 · work · 接 T-01，在新子目录接直接装配、MIR、Cranelift 与 ELF，定位并修复 §4 内必要缺口，记录真实链接身份与失败。V-01、04，AC-01。
-- [ ] T-03 · work · 接 T-02，新增探针进程与 ABC 断言、拒绝后恢复和禁回退反控。V-02～04，AC-02。
-- [ ] T-04 · work · 接 T-03，完成 §6 分组与对照计时，在 `docs/guides/gen1-direct-ac.md` 交复建入口和适用边界。V-05，AC-01、02。
+- [x] T-01 · work · 在 `probe-native-compile.rs` 增加 Spark 独立参数和闭包对照，核平台入口及原始阻塞。V-01，AC-01。
+- [x] T-02 · work · 接 T-01，在新子目录接直接装配、MIR、Cranelift 与 ELF，定位并修复 §4 内必要缺口，记录真实链接身份与失败。V-01、04，AC-01。
+- [x] T-03 · work · 接 T-02，新增探针进程与 ABC 断言、拒绝后恢复和禁回退反控。V-02～04，AC-02。
+- [x] T-04 · work · 接 T-03，完成 §6 分组与对照计时，在 `docs/guides/gen1-direct-ac.md` 交复建入口和适用边界。V-05，AC-01、02。
 - [ ] T-05 · review · 接 T-04，独立重放并核完整来源和限额，记录结果。AC-03。
 - [ ] T-06 · merge · 接 T-05，核冻结并集和批量回归到期，合入 `aace-dev`，落实 SD-01、路线、归档及守卫清理。AC-04。
 
@@ -103,6 +103,40 @@ work、review 跑定向用例及 `cargo t ace-aac-gen1 ace-aac-host ace-aac-brid
 2026-12-24 · stage: work · PLAN-1448 r2 · 进度核对。Spark 已从 `aace-dev@3833e43316` 建立 `plan-1448-dev` 专树，已开始准备 ARM64 运行库，待核对闭包与原生入口。T-01 执行中，0/6，尚未记入验收结果。
 
 2026-12-24 · 在途核对（14:50，Spark）。原探针首拒 `mir.mut-conflict`。专树的 `native/direct-ac-record.json` 已记录 `direct-ac`、`cranelift` 和 AArch64 ELF，输入 66 个模块，装配后 94 个。V-02/03 开发对照中，14 和 257 的 ABC 分别为 280 B 和 140 B，均与原路径逐字节相同，AV 执行值一致。错误输入报 `bind.unresolved`，合法重试得 14。V-05 三组直接生成耗时 102.76、100.41、103.54 s，原路径为 101.04、100.77、103.99 s。只有原路径启用 `strace`，当前样本未显示明显提速。待汇总隔离与拒绝验证、固定组和同条件计时。以上为未提交版本的局部记录，§8 暂记 0/6。
+
+
+
+### stage: work · PLAN-1448 r2 · 2026-12-24 · outcome: pass（工作部分）· next: review / T-05
+
+**树、基面与写入**
+
+- 从开工时 `aace-dev@3833e43316` 显式建专树 `/home/zpm/.codex/worktrees/lang-1448/auto-lang`（`plan-1448-dev`），无跨仓依赖；起点即 `3833e43316`。登记 `P=/home/zpm/autostack/plan-artifacts/plan-1448`，运行库、工具、输入、日志、脚本、暂存与收据都在同案目录，未建链接。工作提交 **`931f85fb7e`**（`feat(aac): direct AC to Cranelift Spark Gen1 compiler probe (Plan 1448)`）；T-01～T-04 完成，M4 第五批行/Design 78/归档/清理归 T-06。
+- 写入：`tests/aac-gen1/src/bin/probe-native-compile.rs` 与新增同级子目录 `probe-native-compile/{spark.rs,tests.rs}`；`crates/native/src/linux_lang.rs`、`crates/native/src/closures_lower.rs`、`crates/native/src/closures_driver.rs`（ARM64 平台发射与准入，均补回归测试/上下文）；必要共享修正 `crates/lowering/src/hir_adapter.rs`（文本临时视图在消费后释放，见首败）；新增 `docs/guides/gen1-direct-ac.md`；SD-01 落 `docs/specs/auto-ac/aac-hosted-profile.md` §10 `<a id="spark-gen1-direct-ac">`。未改 Cargo 清单/锁、语义模块、公共模式选择、1447 缓存或 1430/1446 在途文件。`probe-native-compile.rs` 旧单参数行为保留；新文件经 rustfmt，旧大文件保持原格式（基线已有 rustfmt 漂移）。
+
+**T-01 / T-02 实现与首败**
+
+- T-01：`--spark-compile <new-abs-dir>` 独立于旧 `probe-native-compile <scratch>`；闭包对照用 `assemble_stdlib_sys_inputs` 分别以 `AssemblyBackend::A2R` 与 `Ac` 装配同 66 个输入（`semantic_modules()` 65 + `semantic_driver.at`）并逐模块比较。两者均得 94 个装配模块、摘要相同 `afd04d7209a1efd476e53c356e22d4af7b120c880e0c9a71119607d8a477fac2`；`only_a2r`/`only_direct_ac`/`content_diff_modules`/`provider_diff_modules`/`provider_selection_diff_modules` 均为空（当前闭包没有后端专属库）。旧探针原阻塞为 `mn.admit.mir: mir.mut-conflict`（`Admit("mir", Invalid { code: "mir.mut-conflict", message: "move-in argument \`vnm\` conflicts an active borrow" })`），定位到 `d_p3_appm11_desugar_gen_dg_strip_iter_moves` 的调用形状 `dg_replace_ident(out, vnm + ".move", vnm)`；根因是 lowering 把文本操作数临时视图只保留到语句末尾，导致后续实参 move 时借用仍活跃。`hir_adapter` 在 `StrCmp`/`StrLen`/`StrLenBytes`/`StrCharAt`/`StrSlice`/`TextConcat` 消费后释放操作数临时视图（slice 结果视图保留），并补 `crates/native` 回归用例 `text_concat_temp_view_releases_before_later_move_argument`（0.06s 通过）。
+- T-02：新探针路径由 `build_stdlib_ac_linux_for_target_traced(TargetDesc::LINUX_AARCH64, ...)` 接直接 AC 装配/检查（`compile_assembled_aggregates_inputs`）→ 共享 MIR（`lower_checked_closures` / `units_from_checked_with_platform`）→ Cranelift ARM64 ELF 对象（`emit_unit_elf_for`）→ `link_arm` 静态链接（LLD + `libace_collections_runtime.a`）。继续暴露的缺口逐项修复：`fn signature component Some(U64) is outside the native closure source ABI`（`d_p3_stdm4_conv_from_int`）→ 平台授权路由的 `fn_signature_domain` 接纳该路由类型表已允许的宽标量（I64/U64/I8/U8/U32/F32/F64），补测试 `platform_route_emits_wide_scalar_signatures_and_i64_negation`（0.08s 通过）；`PLAN-961 typed numeric emission awaits the numeric backend unit`（同单元 I64 取负）→ closures 发射补 checked I64 取负（MIN trap -30）与 F32/F64 取负。为 `linux_lang` 加 `DirectAcTrace`/`*_traced` 入口记录真实 `granted_caps`、可达导入、unit 数与各阶段耗时/最后阶段；原公共 `build_stdlib_ac_linux_for_target`/`build_stdlib_ac_linux` 签名与行为不变。权限未放宽：前端 64 MiB、输入 4 MiB、MIR 验证 16 MiB、链接输入 128 MiB 原值；`AGE_ELEM_VIEW_CAPABILITY` 不声明；12 项请求中实际可达授权仅 5 项（`platform.file`、`platform.mem`、`platform.file.path`、`platform.env`、`platform.clock`）。
+- 成功记录（`$P/native/direct-ac-record.json`，`gen1.direct-ac/1`）：`compile_path=direct-ac`、`codegen_backend=cranelift`、`target=aarch64-unknown-linux-gnu`、`abi=aapcs64/priv-i32-bool-v1`、`arm=closures-platform-linux`、`runtime_generation={a2r:false,rustc:false}`、94 装配模块/2318 units、实际授权 5 项、链接收据摘要/节选、预算；ELF `aac-gen1-direct.elf` 13,075,192 B，blake3 `b62dd867a1bce3ed0f9f27a3056631b5c4fd0be06a19a11453b426f91314c6e0`，sha256 `0636b80c23dc667274a0c67c9168fbb36508f8847fdfaabea9f53580c6accd01`；`readelf -hW -lW` 为 ELF64 LS B EXEC/AArch64、静态且无 PT_INTERP。运行库 blake3 `1b0f8f00bcc282004d8dadb3276cfee8a606033ea710bedc6caf7b4c0e24fad1`；LLD 23.1.5（sha256 `d15019606d781d75…`）；探针二进制身份记入记录，无旧 `compile.manifest` 伪造件。成功只在 ELF/收据/暂存回收/记录全完成后发布；失败只写 `direct-ac-failure.json`（含阶段、代码、消息、阶段 trace、预算与 runtime 摘要），非零退出并清理 `.stage-1448`。
+
+**V-01～V-05 工作实测（Spark Linux ARM64）**
+
+- V-01：隔离环境 `PATH=/usr/bin:/bin`、`RUSTC=/bin/false`、`CARGO=/bin/false`、无旧编译器目录下 `--spark-compile "$P/native"` 仍成功；`strace -f -e trace=execve` 共 9 次 exec：probe、`git rev-parse HEAD`/`git status --porcelain`，其后均为 `ld.lld`/其 `rust-lld` 的 `--version` 与链接调用，**无 rustc/A2R/cargo**。记录 `tools.frontend=ace-core/source packages AC assembly`、`lowering=ace-lowering shared MIR`、`codegen=cranelift (ARM64 ELF objects)`、`runtime_generation` 声明与 `strace` 互证。负控：链接器退出 42 → `link/mn.infra`；链接器输出坏/错架构 ELF → `link/mn.admit.elf`（`not executable`）；均非零退出且目录只有失败记录；未发生 A2R/rustc 回退。
+- V-02：直接 AC 与基线对 `14`(280 B, ABC sha256 `862944cb…`)、`257`(140 B, `1f922985…`)、`43`(210 B, `a299d418…`)、`17`(280 B, `68ba8148…`) 的报告与 ABC 逐字节一致；`abc-av-run` 独立读出 `value=14/257/43/17`，报告 `MIR aac.base-mir/1 <n>` 的 `<n>` 等于实际 ABC 字节数。来源/摘要随输入改变。
+- V-03：`missing_name` 在 verify 与 mir 均报 `ERROR bind.unresolved 0 23..35`，与基线同字节；失败不写新 ABC；同目录保留上次有效 ABC（sha `862944cb…`/mtime 未变）时报告仍为 `ERROR`（消费者忽略旧件），随后合法重跑得 280 B/`14`；verify 合法报告的 `hir(schema: "auto.hir.core.draft", …)` 与基线逐字节相同；`2+3*5` 的报告/ABC 与基线一致，无非预期差异。
+- V-04：缺运行库 → `runtime/runtime.env`；未知能力 `platform.mem,av.aggregates/1` → `authorization/caps.request`；错架构 x86-64 归档 → `target_gate_rejected/mn.unsupported.target-runtime`（点 ELF machine 62 vs 183）；缺真实所需权限（仅请求 `platform.mem`）→ `authorize/mn.unsupported.host.unauthorized`（点名 `platform.file` 与 `auto.platform.file.close.v1`）；链接器失败 42 → `link/mn.infra`；坏 ELF → `link/mn.admit.elf`；`MN818_TEST_LINK_WALL_MS=800` + 慢链接器 → `link/mn.infra`（`exec deadline exceeded … cleanup completed=true`，进程树回收）。以上目录均无 `aac-gen1-direct.elf`/`direct-ac-record.json`/链接收据。恢复原条件重建 `$P/native` 成功并重跑 `14`/`257`/`18` 合法/错误例正常。旧探针最终调用 `probe-native-compile "$P/legacy-final"` 仍接受单绝对目录、退出 0：`PROBE assembled ok: modules=80` 后 `PROBE native link REFUSED … Infra("rust-lld.exe not found under sysroot …")`（旧通道已越过原 `mir.mut-conflict`，停在其 PE 链接工具缺口）；旧调用合同未改。预算常量保持原值且 `age_caps:false`。
+- V-05：同机串行、同输入、全新目录成对 3 次（A2R `prepare-gen1` compile-only 对直接 AC）：墙钟基线 101.04/100.77/103.99 s（中位 101.04，范围 100.77–103.99）；直接 AC 102.76/100.41/103.54 s（中位 102.76，范围 100.41–103.54），中位差 +1.72 s（差范围 −0.45–+1.72），**保留变慢样本**。基线按 `strace -tt` rustc 启动点分：装配+检查+A2R 发射 58.39–59.87 s，rustc+链接 40.90–44.23 s；直接 AC 3 次分段（ms）assemble 129–131、closure_compare 293–334、check 17411–17579、authorize 5–6、lowering 5583–5795、units_admit 26020–27964、emit 42467–43519、link 736–792、publish 1–2。产物作编译器：启动最小拒绝路径基线中位 0.0021 s（0.0016–0.0031）/直接 AC 0.0040 s（0.0026–0.0045）；单例 `14` 基线 0.231 s（0.229–0.251）/直接 AC 0.767 s（0.759–0.817）；连续 5 小批（14/257/43/17/42）基线 1.198 s（1.177–1.201）/直接 AC 3.728 s（3.721–3.749），逐例报告/ABC 相同。直接 AC 冷建中位略慢约 1.7 s、单例运行慢约 3 倍（仍远低于 8 s 预算）；不把直接 AC 外推为更快或外推到 M7/M8.5；交 1449 判断适用场景，指南 `docs/guides/gen1-direct-ac.md` 已交复建入口、记录格式、拒绝/恢复、适用边界。
+
+**实际测试组、数量、排除与耗时**
+
+- `cargo test --offline --locked -p ace-aac-bridge --test spark_hosted -- --test-threads=1`：2/2 通过（2.93s），环境验通。
+- `cargo test --offline --locked -p ace-aac-gen1-conformance --bin probe-native-compile`：5/5 通过（0.50s）：闭包对照、能力只窄化、ELF 门、空目录门、缺运行库拒绝且无成功记录。
+- `cargo t ace-aac-gen1 ace-aac-host ace-aac-bridge ace-lowering --prepare-only --out P/gates/work-prep4`（3.828s）后 `--run-prepared ... --out P/gates/work-run6`：driver 11.428s（墙钟 12.867s）；**ace-aac-gen1 27/27 通过、13 原 ignore 排除/未计通过**；**ace-aac-host 15/15**；**ace-aac-bridge 11/11**；**ace-lowering 12/12**；`not_run=[]`。`AAC1053_GEN1_DIR=$P/reference`（compile-only 参考件）供 gen1 编译入口测试。工具准备的 `--debug-tools` 组（含 ace-native）在 Linux 因 `toolchains.json` 的 Windows `.lib` 静态工件名失败（已准备 10 工具后 `prepared tool artifact missing`），故工作阶段用上述无工具组 + 等价直接测试；**merge 须在冻结并集复核此限制**。
+- `cargo test --offline --locked -p ace-native --lib --test spark_object_1390 --test spark_elf_1391 --test spark_runtime_1404 -- --skip audit1027_utf_02 --test-threads=1`（设 `M35_RUNTIME_DIR`、`M35_X86_RUNTIME_DIR`、`M35_ABI_DIR`、`ACE_LINUX_TEXT_OBJECT`，x86 三库 1.15s）：lib **57 通过/0 失败/2 原 ignore/1 过滤**（过滤 Windows `audit1027_utf_02`）；`spark_object_1390` **5 通过**；`spark_elf_1391` **4 通过**（0 失败/7 条件/原 ignore）；`spark_runtime_1404` **0 执行/12 原 ignore**（显式 Spark 集成）。全 `ace-native --lib --tests` 尝试发现 24 个既有 Windows 目标集成测试因本机未装 `x86_64-pc-windows-msvc` 而红（非本案改动；按 1406 §9 的子集与排除单列），未计为通过。
+- lowering/AV 消费者：`cargo test --offline --locked -p ace-av-core --lib` **143/143 通过**（0.08s）；`cargo test --offline --locked -p ace-av --test conformance --features ace-av/test-case-batch av_closures_source` **32/32 通过**（0.24s）；`p1297_conformance_c_002_str_concat_input_case` **1/1 通过**；`stdlib_asm_972_conv_from_int_av` 过滤未选中（0 执行，不宣称）。`ace-av` 固定组因工具准备（Windows 工件）未能整体运行，未宣称整组。
+- 首败/环境失败保留：旧探针 `mir.mut-conflict`（见上）；直连 `U64` 签名与 `NegT` 两处（已修）；`cargo t` 首轮未带 prepare 报 `PREPARATION_REQUIRED`；工具准备失败（上述）；一次 shell `export P=...` 同命令展开导致 `AAC1053_GEN1_DIR=/reference`（失败后改为分条 export，`work-run6` 修正）；直接 AV 尝试中 `stdlib_asm_972_conv_from_int_av` 过滤 0 选择已单列。
+
+**交接与待办**　T-01～T-04 与 AC-01/AC-02 工作证据在 `plan-1448-dev@931f85fb7e`；头号风险是共享 `hir_adapter` 临时视图释放与 native 宽标量/取负扩展，需 T-05 独立复核其他消费者与限额。待 T-05 review（AC-03：独立重建、复建 81−38→43、复现一个拒绝与恢复、核 SD-01/告警/格式/遗漏/限额）与 T-06 merge（AC-04：冻结复验、新树复建、独立提交、合入 `aace-dev`、更新 M4 第五批行/Design 78、归档与清理）。`
 
 ## 10. 待澄清事项
 
