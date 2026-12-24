@@ -103,6 +103,7 @@ fn t01_lsp_inputs_frozen_with_independent_positions() {
 // ---------------------------------------------------------------------------
 
 const DIAGNOSTICS_MODULE: &str = include_str!("../../../../aac/source/project_diagnostics.at");
+const CHECK_SESSION_MODULE: &str = include_str!("../../../../aac/driver/check_session.at");
 
 fn project_driver() -> String {
     r#"use app.paged.paged_new
@@ -347,6 +348,10 @@ fn project_diagnostics_closure() -> Vec<(String, String)> {
     mods.push((
         "project_diagnostics.at".to_string(),
         PROJECT_DIAGNOSTICS.to_string(),
+    ));
+    mods.push((
+        "check_session.at".to_string(),
+        CHECK_SESSION_MODULE.to_string(),
     ));
     mods
 }
@@ -617,6 +622,8 @@ struct Step {
 }
 
 const UTIL_NINE: &str = "pub fn hello() int { return 9 }\n";
+/// V-03 slot-reuse fixture: a DIFFERENT diagnostic slice from `UTIL_BAD`.
+const UTIL_BAD_2: &str = "pub fn hello() int { return also_bad }\n";
 
 fn step(
     dir: &str,
@@ -879,6 +886,745 @@ fn v02_frontend_switch_refuses_unchanged_documents() {
             "DELIVER 0->1 admit=4 4 4 published=,0,1",
         ];
         assert_eq!(lines, expected, "{out}");
+    });
+}
+
+// ---------------------------------------------------------------------------
+// PLAN-1443: check sessions, request generations and result hold lifetime.
+// ---------------------------------------------------------------------------
+
+fn check_session_driver_prefix() -> String {
+    r#"use app.paged.paged_new
+use app.source_catalog.from_int
+use app.project_diagnostics.project_check
+use app.project_diagnostics.diagnostic_report
+use app.check_session.session_world_init
+use app.check_session.session_world_reset
+use app.check_session.session_open
+use app.check_session.session_submit
+use app.check_session.session_cancel
+use app.check_session.session_complete
+use app.check_session.session_hold
+use app.check_session.session_release
+use app.check_session.session_read_current
+use app.check_session.session_read_hold
+use app.check_session.session_reset
+use app.check_session.session_close
+use app.check_session.session_stats
+use std.file.write_text
+use std.env.get
+
+fn run_check(dir Str, inv Str, src List<List<int>>, ast List<List<int>>, files List<List<int>>, rows List<List<int>>) Str {
+    var bases = paged_new()
+    var roots = paged_new()
+    var modules = paged_new()
+    var syntax = paged_new()
+    var caps = paged_new()
+    return project_check("aac", "ws", dir.clone(), inv.clone(), src, ast, bases, roots, modules, files, rows, syntax, caps)
+}
+
+fn ints1(a int) List<int> {
+    var l = List<int>.new()
+    l.push(a)
+    return l
+}
+
+fn ints2(a int, b int) List<int> {
+    var l = List<int>.new()
+    l.push(a)
+    l.push(b)
+    return l
+}
+
+fn mark(name Str, value Str) Str {
+    return "===" + name + "===\n" + value + "\n"
+}
+
+fn main() Str {
+"#
+    .to_string()
+}
+
+fn run_check_session(tag: &str, dir: &Path, body: &str) -> String {
+    let program = format!("{}{}\n}}\n", check_session_driver_prefix(), body);
+    let mut mods = project_diagnostics_closure();
+    mods.push(("main.at".into(), program));
+    let t0 = std::time::Instant::now();
+    let av = prepare_av(tag, &mods);
+    let t1 = std::time::Instant::now();
+    let out = av.run_env(tag, &[("AAC1443_DIR", dir.to_str().unwrap())]);
+    eprintln!(
+        "TIMING {tag}: modules={} prepare={:?} run={:?}",
+        mods.len(),
+        t1 - t0,
+        t1.elapsed()
+    );
+    eprintln!("{out}");
+    out
+}
+
+fn value_of<'a>(out: &'a str, name: &str) -> &'a str {
+    section(out, name).trim()
+}
+
+/// V-01 (PLAN-1443): the SAME `ws` project is checked at two real document
+/// versions (util returns `nosuch`, then returns 1). Session A publishes the
+/// old diagnostic and holds two credentials; session B completes the new
+/// clean check first; A's late old request is refused without clearing B.
+/// Both old holders still read the old raw slice `util.at [28,34) [nosuch]`.
+#[test]
+fn v01_same_project_two_versions_interleaved_sessions_keep_old_holder() {
+    run(|| {
+        let base = scratch("m4-1443-v01");
+        let dir = write_project(
+            &base.join("ws"),
+            &[("main.at", MAIN_GOOD), ("util.at", UTIL_BAD)],
+        );
+        let good_lit = auto_lit(UTIL_GOOD);
+        let body = format!(
+            r#"var state = List<int>.new()
+var labels = List<Str>.new()
+if (session_world_init(state, labels) != 0) {{ return "INIT_FAIL" }}
+let dir = get("AAC1443_DIR")
+let inv = "main.at\nutil.at"
+let vold = ints2(1, 2)
+let eold = ints2(1, 1)
+let vnew = ints2(1, 3)
+let enew = ints2(1, 1)
+var src0 = paged_new()
+var ast0 = paged_new()
+var files0 = paged_new()
+var rows0 = paged_new()
+let o0 = run_check(dir.clone(), inv.clone(), src0, ast0, files0, rows0)
+var out = mark("OLD_CHECK", o0.clone() + diagnostic_report(files0, inv.clone(), src0, ast0, rows0))
+let ta = session_open(state, labels, "sess-a", "aac-local")
+out = out + mark("TA", from_int(ta))
+let seq1 = session_submit(state, labels, ta, "aac-local", "main.at", inv.clone(), vold, eold, "cfg", "gen-a")
+out = out + mark("SEQ1", from_int(seq1))
+let rc1 = session_complete(state, labels, ta, "aac-local", seq1, o0.clone(), files0, src0, rows0, inv.clone(), vold, eold, "main.at", "cfg", "gen-a", 0)
+out = out + mark("RC1", from_int(rc1))
+out = out + mark("A1_CURRENT", session_read_current(state, labels, ta, "aac-local"))
+let h1 = session_hold(state, labels, ta, "aac-local")
+let h2 = session_hold(state, labels, ta, "aac-local")
+out = out + mark("H1", from_int(h1))
+out = out + mark("H2", from_int(h2))
+let seq2 = session_submit(state, labels, ta, "aac-local", "main.at", inv.clone(), vold, eold, "cfg", "gen-a")
+out = out + mark("SEQ2", from_int(seq2))
+out = out + mark("HOLD_CHECKING", from_int(session_hold(state, labels, ta, "aac-local")))
+let wr = write_text(dir.clone() + "/util.at", {good_lit})
+out = out + mark("WRITE", from_int(wr))
+var src1 = paged_new()
+var ast1 = paged_new()
+var files1 = paged_new()
+var rows1 = paged_new()
+let o1 = run_check(dir.clone(), inv.clone(), src1, ast1, files1, rows1)
+out = out + mark("NEW_CHECK", o1.clone() + diagnostic_report(files1, inv.clone(), src1, ast1, rows1))
+let tb = session_open(state, labels, "sess-b", "aac-local")
+out = out + mark("TB", from_int(tb))
+let seqb = session_submit(state, labels, tb, "aac-local", "main.at", inv.clone(), vnew, enew, "cfg", "gen-a")
+let rcb = session_complete(state, labels, tb, "aac-local", seqb, o1.clone(), files1, src1, rows1, inv.clone(), vnew, enew, "main.at", "cfg", "gen-a", 0)
+out = out + mark("RCB", from_int(rcb))
+out = out + mark("B_CURRENT", session_read_current(state, labels, tb, "aac-local"))
+let rc2 = session_complete(state, labels, ta, "aac-local", seq2, o0.clone(), files0, src0, rows0, inv.clone(), vnew, enew, "main.at", "cfg", "gen-a", 0)
+out = out + mark("RC2", from_int(rc2))
+out = out + mark("B_AFTER", session_read_current(state, labels, tb, "aac-local"))
+out = out + mark("HOLD1", session_read_hold(state, labels, h1, "aac-local"))
+out = out + mark("HOLD2", session_read_hold(state, labels, h2, "aac-local"))
+out = out + mark("STATS", session_stats(state, labels))
+return out
+"#,
+            good_lit = good_lit,
+        );
+        let out = run_check_session("v01s", &dir, &body);
+        // Independent real-check expectations for the two document versions.
+        let old = value_of(&out, "OLD_CHECK");
+        assert!(old.starts_with("CHECK bind "), "{old}");
+        let (s, e) = range_of(UTIL_BAD, "nosuch");
+        assert!(
+            old.contains(&format!(
+                " ordinary bind.unresolved util.at {s}..{e} "
+            )),
+            "{old}"
+        );
+        assert!(!old.contains(" main.at "), "{old}");
+        let new = value_of(&out, "NEW_CHECK");
+        assert!(new.starts_with("PUBLISH "), "{new}");
+        assert!(new.contains("DIAGNOSTICS 0"), "{new}");
+        // Session A published the old diagnostic and issued two holds.
+        assert_eq!(value_of(&out, "RC1"), "0", "{out}");
+        assert_eq!(value_of(&out, "HOLD_CHECKING"), "-7", "{out}");
+        let ta: i64 = value_of(&out, "TA").parse().unwrap();
+        assert!(ta > 0, "{out}");
+        let h1: i64 = value_of(&out, "H1").parse().unwrap();
+        let h2: i64 = value_of(&out, "H2").parse().unwrap();
+        assert!(h1 > 0 && h2 > 0 && h1 != h2, "{out}");
+        let a1 = value_of(&out, "A1_CURRENT");
+        assert!(a1.contains("rows=1"), "{a1}");
+        assert!(a1.contains(&format!("util.at {s}..{e} [nosuch]")), "{a1}");
+        // Session B completed the new clean check first: zero diagnostics.
+        assert_eq!(value_of(&out, "RCB"), "0", "{out}");
+        let b = value_of(&out, "B_CURRENT");
+        assert!(b.contains("rows=0"), "{b}");
+        assert!(!b.contains("util.at"), "{b}");
+        // A's late old request was refused by the snapshot admission (documents
+        // changed) and did not touch B's clean published result.
+        assert_eq!(value_of(&out, "RC2"), "2", "{out}");
+        assert_eq!(value_of(&out, "B_AFTER"), b.trim_end(), "{out}");
+        // Both old holders still read the old result's raw slice.
+        for name in ["HOLD1", "HOLD2"] {
+            let r = value_of(&out, name);
+            assert!(r.contains("rows=1"), "{r}");
+            assert!(r.contains("refs=3"), "{r}");
+            assert!(r.contains(&format!("util.at {s}..{e} [nosuch]")), "{r}");
+        }
+        let stats = value_of(&out, "STATS");
+        assert!(
+            stats.contains("sessions=2 results=2 holds=2 refs=4 rows=1"),
+            "{stats}"
+        );
+    });
+}
+
+/// V-02 (PLAN-1443) part 1: the same snapshot is submitted twice and
+/// completed in reverse order; the older request is stale and leaves the
+/// newer result untouched. An old request carrying a clean result cannot
+/// clear the newer diagnostic publication.
+#[test]
+fn v02_same_snapshot_reverse_and_old_clean_cannot_clear() {
+    run(|| {
+        let base = scratch("m4-1443-v02a");
+        let dir = write_project(
+            &base.join("ws"),
+            &[("main.at", MAIN_GOOD), ("util.at", UTIL_BAD)],
+        );
+        let good_lit = auto_lit(UTIL_GOOD);
+        let body = format!(
+            r#"var state = List<int>.new()
+var labels = List<Str>.new()
+if (session_world_init(state, labels) != 0) {{ return "INIT_FAIL" }}
+let dir = get("AAC1443_DIR")
+let inv = "main.at\nutil.at"
+let vbad = ints2(1, 2)
+let vgood = ints2(1, 3)
+let e1 = ints2(1, 1)
+var src_bad = paged_new()
+var ast_bad = paged_new()
+var files_bad = paged_new()
+var rows_bad = paged_new()
+let o_bad = run_check(dir.clone(), inv.clone(), src_bad, ast_bad, files_bad, rows_bad)
+var out = mark("CHECK_BAD", o_bad.clone())
+let wr = write_text(dir.clone() + "/util.at", {good_lit})
+out = out + mark("WRITE", from_int(wr))
+var src_good = paged_new()
+var ast_good = paged_new()
+var files_good = paged_new()
+var rows_good = paged_new()
+let o_good = run_check(dir.clone(), inv.clone(), src_good, ast_good, files_good, rows_good)
+out = out + mark("CHECK_GOOD", o_good.clone())
+let ta = session_open(state, labels, "rev", "aac-local")
+let sa1 = session_submit(state, labels, ta, "aac-local", "main.at", inv.clone(), vbad, e1, "cfg", "gen-a")
+let sa2 = session_submit(state, labels, ta, "aac-local", "main.at", inv.clone(), vbad, e1, "cfg", "gen-a")
+let ra2 = session_complete(state, labels, ta, "aac-local", sa2, o_bad.clone(), files_bad, src_bad, rows_bad, inv.clone(), vbad, e1, "main.at", "cfg", "gen-a", 0)
+let rev_after2 = session_read_current(state, labels, ta, "aac-local")
+let ra1 = session_complete(state, labels, ta, "aac-local", sa1, o_bad.clone(), files_bad, src_bad, rows_bad, inv.clone(), vbad, e1, "main.at", "cfg", "gen-a", 0)
+let rev_after1 = session_read_current(state, labels, ta, "aac-local")
+out = out + mark("REV", from_int(ra2) + "," + from_int(ra1) + "\n" + rev_after2 + "---\n" + rev_after1)
+session_world_reset(state, labels)
+let tb = session_open(state, labels, "clearold", "aac-local")
+let sb1 = session_submit(state, labels, tb, "aac-local", "main.at", inv.clone(), vbad, e1, "cfg", "gen-a")
+let sb2 = session_submit(state, labels, tb, "aac-local", "main.at", inv.clone(), vbad, e1, "cfg", "gen-a")
+let rb2 = session_complete(state, labels, tb, "aac-local", sb2, o_bad.clone(), files_bad, src_bad, rows_bad, inv.clone(), vbad, e1, "main.at", "cfg", "gen-a", 0)
+let clear_before = session_read_current(state, labels, tb, "aac-local")
+let rb1 = session_complete(state, labels, tb, "aac-local", sb1, o_good.clone(), files_good, src_good, rows_good, inv.clone(), vbad, e1, "main.at", "cfg", "gen-a", 0)
+let clear_after = session_read_current(state, labels, tb, "aac-local")
+out = out + mark("CLEAROLD", from_int(rb2) + "," + from_int(rb1) + "\n" + clear_before + "---\n" + clear_after)
+return out
+"#,
+            good_lit = good_lit,
+        );
+        let out = run_check_session("v02as", &dir, &body);
+        assert!(value_of(&out, "CHECK_BAD").starts_with("CHECK bind "), "{out}");
+        assert!(value_of(&out, "CHECK_GOOD").starts_with("PUBLISH "), "{out}");
+        let (s, e) = range_of(UTIL_BAD, "nosuch");
+        let rev = value_of(&out, "REV");
+        let (head, bodies) = rev.split_once('\n').unwrap();
+        assert_eq!(head, "0,13", "{rev}");
+        let (after2, after1) = bodies.split_once("\n---\n").unwrap();
+        assert_eq!(after2, after1, "{rev}");
+        assert!(after2.contains("rows=1"), "{rev}");
+        assert!(after2.contains(&format!("util.at {s}..{e} [nosuch]")), "{rev}");
+        let clear = value_of(&out, "CLEAROLD");
+        let (head, bodies) = clear.split_once('\n').unwrap();
+        assert_eq!(head, "0,13", "{clear}");
+        let (before, after) = bodies.split_once("\n---\n").unwrap();
+        assert_eq!(before, after, "{clear}");
+        assert!(after.contains("rows=1"), "{clear}");
+        assert!(after.contains(&format!("util.at {s}..{e} [nosuch]")), "{clear}");
+    });
+}
+
+/// V-02 (PLAN-1443) part 2: dependency-only version change, entry reopen,
+/// config switch, frontend switch and cancellation before completion each
+/// have their own refusal reason and publish nothing.
+#[test]
+fn v02_dependency_reopen_config_frontend_and_cancel_refusals() {
+    run(|| {
+        let base = scratch("m4-1443-v02b");
+        let dir = write_project(
+            &base.join("ws"),
+            &[("main.at", MAIN_GOOD), ("util.at", UTIL_BAD)],
+        );
+        let body = r#"var state = List<int>.new()
+var labels = List<Str>.new()
+if (session_world_init(state, labels) != 0) { return "INIT_FAIL" }
+let dir = get("AAC1443_DIR")
+let inv = "main.at\nutil.at"
+let vbad = ints2(1, 2)
+let vdep = ints2(1, 4)
+let er1 = ints2(1, 1)
+let er_open = ints2(2, 1)
+var src_bad = paged_new()
+var ast_bad = paged_new()
+var files_bad = paged_new()
+var rows_bad = paged_new()
+let o_bad = run_check(dir.clone(), inv.clone(), src_bad, ast_bad, files_bad, rows_bad)
+var out = mark("CHECK_BAD", o_bad.clone())
+let tc = session_open(state, labels, "dep", "aac-local")
+let sc = session_submit(state, labels, tc, "aac-local", "main.at", inv.clone(), vbad, er1, "cfg", "gen-a")
+let rc_dep = session_complete(state, labels, tc, "aac-local", sc, o_bad.clone(), files_bad, src_bad, rows_bad, inv.clone(), vdep, er1, "main.at", "cfg", "gen-a", 0)
+out = out + mark("DEP", from_int(rc_dep) + "\n" + session_read_current(state, labels, tc, "aac-local"))
+session_world_reset(state, labels)
+let td = session_open(state, labels, "reopen", "aac-local")
+let sd = session_submit(state, labels, td, "aac-local", "main.at", inv.clone(), vbad, er1, "cfg", "gen-a")
+let rc_reopen = session_complete(state, labels, td, "aac-local", sd, o_bad.clone(), files_bad, src_bad, rows_bad, inv.clone(), vbad, er_open, "main.at", "cfg", "gen-a", 0)
+out = out + mark("REOPEN", from_int(rc_reopen) + "\n" + session_read_current(state, labels, td, "aac-local"))
+session_world_reset(state, labels)
+let te = session_open(state, labels, "cfgfe", "aac-local")
+let se1 = session_submit(state, labels, te, "aac-local", "main.at", inv.clone(), vbad, er1, "cfg", "gen-a")
+let rc_cfg = session_complete(state, labels, te, "aac-local", se1, o_bad.clone(), files_bad, src_bad, rows_bad, inv.clone(), vbad, er1, "main.at", "cfg2", "gen-a", 0)
+let se2 = session_submit(state, labels, te, "aac-local", "main.at", inv.clone(), vbad, er1, "cfg", "gen-a")
+let rc_fe = session_complete(state, labels, te, "aac-local", se2, o_bad.clone(), files_bad, src_bad, rows_bad, inv.clone(), vbad, er1, "main.at", "cfg", "gen-b", 0)
+out = out + mark("CFGFE", from_int(rc_cfg) + "," + from_int(rc_fe) + "\n" + session_read_current(state, labels, te, "aac-local"))
+session_world_reset(state, labels)
+let tg = session_open(state, labels, "cancel", "aac-local")
+let sg1 = session_submit(state, labels, tg, "aac-local", "main.at", inv.clone(), vbad, er1, "cfg", "gen-a")
+let cancel_rc = session_cancel(state, labels, tg, "aac-local")
+let rc_cancel = session_complete(state, labels, tg, "aac-local", sg1, o_bad.clone(), files_bad, src_bad, rows_bad, inv.clone(), vbad, er1, "main.at", "cfg", "gen-a", 0)
+out = out + mark("CANCEL", from_int(cancel_rc) + "," + from_int(rc_cancel) + "\n" + session_read_current(state, labels, tg, "aac-local"))
+return out
+"#;
+        let out = run_check_session("v02bs", &dir, &body);
+        assert!(value_of(&out, "CHECK_BAD").starts_with("CHECK bind "), "{out}");
+        assert_eq!(value_of(&out, "DEP"), "2\nREFUSED 24", "{out}");
+        assert_eq!(value_of(&out, "REOPEN"), "1\nREFUSED 24", "{out}");
+        assert_eq!(value_of(&out, "CFGFE"), "3,4\nREFUSED 24", "{out}");
+        assert_eq!(value_of(&out, "CANCEL"), "0,5\nREFUSED 24", "{out}");
+    });
+}
+
+/// V-02 (PLAN-1443) part 3: a real tool failure (MODULE_ERR) preserves the
+/// previous publication; two same-path sessions are isolated, a cross-session
+/// release is refused and a wrong implementation cannot take over a session.
+#[test]
+fn v02_tool_failure_and_cross_session_impl_isolation() {
+    run(|| {
+        let base = scratch("m4-1443-v02c");
+        let dir = write_project(
+            &base.join("ws"),
+            &[("main.at", MAIN_GOOD), ("util.at", UTIL_BAD)],
+        );
+        let body = r#"var state = List<int>.new()
+var labels = List<Str>.new()
+if (session_world_init(state, labels) != 0) { return "INIT_FAIL" }
+let dir = get("AAC1443_DIR")
+let inv = "main.at\nutil.at"
+let inv_fail = "main.at\nmissing.at"
+let vbad = ints2(1, 2)
+let v_missing = ints2(1, 1)
+let e1 = ints2(1, 1)
+var src_bad = paged_new()
+var ast_bad = paged_new()
+var files_bad = paged_new()
+var rows_bad = paged_new()
+let o_bad = run_check(dir.clone(), inv.clone(), src_bad, ast_bad, files_bad, rows_bad)
+var out = mark("CHECK_BAD", o_bad.clone())
+var src_fail = paged_new()
+var ast_fail = paged_new()
+var files_fail = paged_new()
+var rows_fail = paged_new()
+let o_fail = run_check(dir.clone(), inv_fail.clone(), src_fail, ast_fail, files_fail, rows_fail)
+out = out + mark("CHECK_FAIL", o_fail.clone())
+let th = session_open(state, labels, "toolfail", "aac-local")
+let sh1 = session_submit(state, labels, th, "aac-local", "main.at", inv.clone(), vbad, e1, "cfg", "gen-a")
+let rh1 = session_complete(state, labels, th, "aac-local", sh1, o_bad.clone(), files_bad, src_bad, rows_bad, inv.clone(), vbad, e1, "main.at", "cfg", "gen-a", 0)
+let fail_before = session_read_current(state, labels, th, "aac-local")
+let sh2 = session_submit(state, labels, th, "aac-local", "main.at", inv_fail.clone(), v_missing, e1, "cfg", "gen-a")
+let rh2 = session_complete(state, labels, th, "aac-local", sh2, o_fail.clone(), files_fail, src_fail, rows_fail, inv_fail.clone(), v_missing, e1, "main.at", "cfg", "gen-a", 0)
+let fail_after = session_read_current(state, labels, th, "aac-local")
+out = out + mark("TOOLFAIL", from_int(rh1) + "," + from_int(rh2) + "\n" + fail_before + "---\n" + fail_after)
+session_world_reset(state, labels)
+let ti_a = session_open(state, labels, "shared", "impl-a")
+let si1 = session_submit(state, labels, ti_a, "impl-a", "main.at", inv.clone(), vbad, e1, "cfg", "gen-a")
+let ri1 = session_complete(state, labels, ti_a, "impl-a", si1, o_bad.clone(), files_bad, src_bad, rows_bad, inv.clone(), vbad, e1, "main.at", "cfg", "gen-a", 0)
+let hi1 = session_hold(state, labels, ti_a, "impl-a")
+let ti_b = session_open(state, labels, "other", "impl-a")
+let hijack = session_open(state, labels, "shared", "impl-b")
+let dupopen = session_open(state, labels, "shared", "impl-a")
+let wrong_read = session_read_current(state, labels, ti_a, "impl-b")
+let wrong_complete = session_complete(state, labels, ti_a, "impl-b", si1, o_bad.clone(), files_bad, src_bad, rows_bad, inv.clone(), vbad, e1, "main.at", "cfg", "gen-a", 0)
+let wrong_hold = session_hold(state, labels, ti_a, "impl-b")
+let cross_release = session_release(state, labels, ti_b, "impl-a", hi1)
+let hold_still = session_read_hold(state, labels, hi1, "impl-a")
+let hold_wrong_impl = session_read_hold(state, labels, hi1, "impl-b")
+let a_still = session_read_current(state, labels, ti_a, "impl-a")
+out = out + mark("ISO_CODES", from_int(ri1) + "," + from_int(hijack) + "," + from_int(dupopen) + "," + from_int(wrong_hold) + "," + from_int(wrong_complete) + "," + from_int(cross_release))
+out = out + mark("ISO_READ", wrong_read)
+out = out + mark("ISO_HOLD", hold_still + hold_wrong_impl)
+out = out + mark("ISO_A", a_still)
+return out
+"#;
+        let out = run_check_session("v02cs", &dir, &body);
+        assert!(value_of(&out, "CHECK_BAD").starts_with("CHECK bind "), "{out}");
+        assert!(
+            value_of(&out, "CHECK_FAIL").starts_with("CHECK MODULE_ERR "),
+            "{out}"
+        );
+        let tf = value_of(&out, "TOOLFAIL");
+        let (head, bodies) = tf.split_once('\n').unwrap();
+        assert_eq!(head, "0,15", "{tf}");
+        let (before, after) = bodies.split_once("\n---\n").unwrap();
+        assert_eq!(before, after, "{tf}");
+        assert!(after.contains("rows=1"), "{tf}");
+        assert_eq!(
+            value_of(&out, "ISO_CODES"),
+            "0,-1,-2,-1,12,21",
+            "{out}"
+        );
+        assert_eq!(value_of(&out, "ISO_READ"), "REFUSED 12", "{out}");
+        let iso_hold = value_of(&out, "ISO_HOLD");
+        assert!(iso_hold.contains("rows=1"), "{iso_hold}");
+        assert!(iso_hold.ends_with("REFUSED 12"), "{iso_hold}");
+        let iso_a = value_of(&out, "ISO_A");
+        assert!(iso_a.contains("rows=1"), "{iso_a}");
+    });
+}
+
+/// V-02 (PLAN-1443) part 4: a refused request keeps the displayed result;
+/// restoring a valid snapshot publishes only the newer result, and a clean
+/// success clears the previous diagnostics.
+#[test]
+fn v02_recovery_publishes_only_new_and_clean_clear() {
+    run(|| {
+        let base = scratch("m4-1443-v02d");
+        let dir = write_project(
+            &base.join("ws"),
+            &[("main.at", MAIN_GOOD), ("util.at", UTIL_BAD)],
+        );
+        let good_lit = auto_lit(UTIL_GOOD);
+        let body = format!(
+            r#"var state = List<int>.new()
+var labels = List<Str>.new()
+if (session_world_init(state, labels) != 0) {{ return "INIT_FAIL" }}
+let dir = get("AAC1443_DIR")
+let inv = "main.at\nutil.at"
+let vbad = ints2(1, 2)
+let vgood = ints2(1, 3)
+let e1 = ints2(1, 1)
+var src_bad = paged_new()
+var ast_bad = paged_new()
+var files_bad = paged_new()
+var rows_bad = paged_new()
+let o_bad = run_check(dir.clone(), inv.clone(), src_bad, ast_bad, files_bad, rows_bad)
+var out = mark("CHECK_BAD", o_bad.clone())
+let wr = write_text(dir.clone() + "/util.at", {good_lit})
+out = out + mark("WRITE", from_int(wr))
+var src_good = paged_new()
+var ast_good = paged_new()
+var files_good = paged_new()
+var rows_good = paged_new()
+let o_good = run_check(dir.clone(), inv.clone(), src_good, ast_good, files_good, rows_good)
+out = out + mark("CHECK_GOOD", o_good.clone())
+let tj = session_open(state, labels, "recover", "aac-local")
+let sj1 = session_submit(state, labels, tj, "aac-local", "main.at", inv.clone(), vbad, e1, "cfg", "gen-a")
+let rj1 = session_complete(state, labels, tj, "aac-local", sj1, o_bad.clone(), files_bad, src_bad, rows_bad, inv.clone(), vbad, e1, "main.at", "cfg", "gen-a", 0)
+let rec_before = session_read_current(state, labels, tj, "aac-local")
+let sj2 = session_submit(state, labels, tj, "aac-local", "main.at", inv.clone(), vbad, e1, "cfg", "gen-a")
+let rj2 = session_complete(state, labels, tj, "aac-local", sj2, o_bad.clone(), files_bad, src_bad, rows_bad, inv.clone(), vbad, e1, "main.at", "cfg2", "gen-a", 0)
+let rec_after_refuse = session_read_current(state, labels, tj, "aac-local")
+let sj3 = session_submit(state, labels, tj, "aac-local", "main.at", inv.clone(), vgood, e1, "cfg", "gen-a")
+let rj3 = session_complete(state, labels, tj, "aac-local", sj3, o_good.clone(), files_good, src_good, rows_good, inv.clone(), vgood, e1, "main.at", "cfg", "gen-a", 0)
+let rec_after_good = session_read_current(state, labels, tj, "aac-local")
+let stale_again = session_complete(state, labels, tj, "aac-local", sj1, o_good.clone(), files_good, src_good, rows_good, inv.clone(), vgood, e1, "main.at", "cfg", "gen-a", 0)
+let rec_final = session_read_current(state, labels, tj, "aac-local")
+out = out + mark("RECOVER", from_int(rj1) + "," + from_int(rj2) + "," + from_int(rj3) + "," + from_int(stale_again) + "\n" + rec_before + "---\n" + rec_after_refuse + "---\n" + rec_after_good + "---\n" + rec_final)
+return out
+"#,
+            good_lit = good_lit,
+        );
+        let out = run_check_session("v02ds", &dir, &body);
+        assert!(value_of(&out, "CHECK_BAD").starts_with("CHECK bind "), "{out}");
+        assert!(value_of(&out, "CHECK_GOOD").starts_with("PUBLISH "), "{out}");
+        let rec = value_of(&out, "RECOVER");
+        let (head, bodies) = rec.split_once('\n').unwrap();
+        assert_eq!(head, "0,3,0,13", "{rec}");
+        let parts: Vec<&str> = bodies.split("\n---\n").collect();
+        assert_eq!(parts.len(), 4, "{rec}");
+        assert_eq!(parts[0], parts[1], "{rec}");
+        assert!(parts[0].contains("rows=1"), "{rec}");
+        assert!(parts[2].contains("rows=0"), "{rec}");
+        assert_eq!(parts[2], parts[3], "{rec}");
+    });
+}
+
+/// V-03 (PLAN-1443) part 1: independent hold credentials, duplicate release,
+/// close and final release, then forced slot reuse with different raw bytes.
+#[test]
+fn v03_holds_close_final_release_and_slot_reuse() {
+    run(|| {
+        let base = scratch("m4-1443-v03a");
+        let dir = write_project(
+            &base.join("ws"),
+            &[("main.at", MAIN_GOOD), ("util.at", UTIL_BAD)],
+        );
+        let bad2_lit = auto_lit(UTIL_BAD_2);
+        let body = format!(
+            r#"var state = List<int>.new()
+var labels = List<Str>.new()
+if (session_world_init(state, labels) != 0) {{ return "INIT_FAIL" }}
+let dir = get("AAC1443_DIR")
+let inv = "main.at\nutil.at"
+let vold = ints2(1, 2)
+let vnew = ints2(1, 3)
+let e1 = ints2(1, 1)
+var src_old = paged_new()
+var ast_old = paged_new()
+var files_old = paged_new()
+var rows_old = paged_new()
+let o_old = run_check(dir.clone(), inv.clone(), src_old, ast_old, files_old, rows_old)
+var out = mark("CHECK_OLD", o_old.clone())
+let ta = session_open(state, labels, "holder", "aac-local")
+out = out + mark("TA", from_int(ta))
+let s1 = session_submit(state, labels, ta, "aac-local", "main.at", inv.clone(), vold, e1, "cfg", "gen-a")
+let r1 = session_complete(state, labels, ta, "aac-local", s1, o_old.clone(), files_old, src_old, rows_old, inv.clone(), vold, e1, "main.at", "cfg", "gen-a", 0)
+out = out + mark("RC1", from_int(r1))
+out = out + mark("OLD_CURRENT", session_read_current(state, labels, ta, "aac-local"))
+let h1 = session_hold(state, labels, ta, "aac-local")
+let h2 = session_hold(state, labels, ta, "aac-local")
+out = out + mark("H1H2", from_int(h1) + "," + from_int(h2))
+out = out + mark("R_H1", from_int(session_release(state, labels, ta, "aac-local", h1)))
+out = out + mark("R_H1_DUP", from_int(session_release(state, labels, ta, "aac-local", h1)))
+out = out + mark("H1_AFTER_RELEASE", session_read_hold(state, labels, h1, "aac-local"))
+out = out + mark("H2_AFTER_R1", session_read_hold(state, labels, h2, "aac-local"))
+out = out + mark("STATS_AFTER_R1", session_stats(state, labels))
+out = out + mark("CLOSE_A", from_int(session_close(state, labels, ta, "aac-local")))
+out = out + mark("READ_CLOSED", session_read_current(state, labels, ta, "aac-local"))
+out = out + mark("HOLD_AFTER_CLOSE", from_int(session_hold(state, labels, ta, "aac-local")))
+out = out + mark("H2_AFTER_CLOSE", session_read_hold(state, labels, h2, "aac-local"))
+out = out + mark("R_H2", from_int(session_release(state, labels, ta, "aac-local", h2)))
+out = out + mark("H2_AFTER_FINAL", session_read_hold(state, labels, h2, "aac-local"))
+out = out + mark("STATS_FINAL_HOLD", session_stats(state, labels))
+let wr = write_text(dir.clone() + "/util.at", {bad2_lit})
+out = out + mark("WRITE2", from_int(wr))
+var src_new = paged_new()
+var ast_new = paged_new()
+var files_new = paged_new()
+var rows_new = paged_new()
+let o_new = run_check(dir.clone(), inv.clone(), src_new, ast_new, files_new, rows_new)
+out = out + mark("CHECK_NEW", o_new.clone())
+let tc = session_open(state, labels, "reuse", "aac-local")
+out = out + mark("TC", from_int(tc))
+out = out + mark("OLD_SESSION_TOKEN", session_read_current(state, labels, ta, "aac-local"))
+let s2 = session_submit(state, labels, tc, "aac-local", "main.at", inv.clone(), vnew, e1, "cfg", "gen-a")
+let r2 = session_complete(state, labels, tc, "aac-local", s2, o_new.clone(), files_new, src_new, rows_new, inv.clone(), vnew, e1, "main.at", "cfg", "gen-a", 0)
+out = out + mark("RC2", from_int(r2))
+out = out + mark("NEW_CURRENT", session_read_current(state, labels, tc, "aac-local"))
+let h3 = session_hold(state, labels, tc, "aac-local")
+out = out + mark("H3", from_int(h3))
+out = out + mark("OLD_H1_READ", session_read_hold(state, labels, h1, "aac-local"))
+out = out + mark("OLD_H2_READ", session_read_hold(state, labels, h2, "aac-local"))
+out = out + mark("OLD_H1_RELEASE", from_int(session_release(state, labels, tc, "aac-local", h1)))
+out = out + mark("OLD_H2_RELEASE", from_int(session_release(state, labels, tc, "aac-local", h2)))
+out = out + mark("H3_READ", session_read_hold(state, labels, h3, "aac-local"))
+out = out + mark("STATS_AFTER_REUSE", session_stats(state, labels))
+return out
+"#,
+            bad2_lit = bad2_lit,
+        );
+        let out = run_check_session("v03as", &dir, &body);
+        let header_field = |header: &str, key: &str| -> usize {
+            header
+                .lines()
+                .next()
+                .unwrap_or(header)
+                .split_whitespace()
+                .find_map(|t| t.strip_prefix(key).and_then(|v| v.parse().ok()))
+                .unwrap_or_else(|| panic!("{key} missing in {header}"))
+        };
+        assert!(value_of(&out, "CHECK_OLD").starts_with("CHECK bind "), "{out}");
+        assert!(value_of(&out, "CHECK_NEW").starts_with("CHECK bind "), "{out}");
+        assert_eq!(value_of(&out, "RC1"), "0", "{out}");
+        let (os, oe) = range_of(UTIL_BAD, "nosuch");
+        let old_current = value_of(&out, "OLD_CURRENT");
+        assert!(old_current.contains("rows=1"), "{old_current}");
+        assert!(old_current.contains(&format!("util.at {os}..{oe} [nosuch]")), "{old_current}");
+        let old_slot = header_field(old_current, "slot=");
+        let old_gen = header_field(old_current, "gen=");
+        let ta: i64 = value_of(&out, "TA").parse().unwrap();
+        let tc: i64 = value_of(&out, "TC").parse().unwrap();
+        assert!(ta > 0 && tc > ta, "{out}");
+        let h1: i64 = value_of(&out, "H1H2").split(',').next().unwrap().parse().unwrap();
+        let h2: i64 = value_of(&out, "H1H2").split(',').nth(1).unwrap().parse().unwrap();
+        assert!(h1 > 0 && h2 > 0 && h1 != h2, "{out}");
+        assert_eq!(value_of(&out, "R_H1"), "0", "{out}");
+        assert_eq!(value_of(&out, "R_H1_DUP"), "22", "{out}");
+        assert_eq!(value_of(&out, "H1_AFTER_RELEASE"), "REFUSED 22", "{out}");
+        let h2_r1 = value_of(&out, "H2_AFTER_R1");
+        assert!(h2_r1.contains("rows=1") && h2_r1.contains("refs=2"), "{h2_r1}");
+        assert!(h2_r1.contains(&format!("util.at {os}..{oe} [nosuch]")), "{h2_r1}");
+        assert!(
+            value_of(&out, "STATS_AFTER_R1").contains("sessions=1 results=1 holds=1 refs=2 rows=1"),
+            "{out}"
+        );
+        assert_eq!(value_of(&out, "CLOSE_A"), "0", "{out}");
+        assert_eq!(value_of(&out, "READ_CLOSED"), "REFUSED 11", "{out}");
+        assert_eq!(value_of(&out, "HOLD_AFTER_CLOSE"), "-6", "{out}");
+        let h2_closed = value_of(&out, "H2_AFTER_CLOSE");
+        assert!(h2_closed.contains("refs=1"), "{h2_closed}");
+        assert!(h2_closed.contains(&format!("util.at {os}..{oe} [nosuch]")), "{h2_closed}");
+        assert_eq!(value_of(&out, "R_H2"), "0", "{out}");
+        assert_eq!(value_of(&out, "H2_AFTER_FINAL"), "REFUSED 22", "{out}");
+        assert!(
+            value_of(&out, "STATS_FINAL_HOLD")
+                .contains("sessions=0 results=0 holds=0 refs=0 rows=0 bytes=0"),
+            "{out}"
+        );
+        let (ns, ne) = range_of(UTIL_BAD_2, "also_bad");
+        assert_eq!(value_of(&out, "RC2"), "0", "{out}");
+        let new_current = value_of(&out, "NEW_CURRENT");
+        assert_eq!(header_field(new_current, "slot="), old_slot, "{new_current}");
+        assert!(header_field(new_current, "gen=") > old_gen, "{new_current}");
+        assert!(new_current.contains(&format!("util.at {ns}..{ne} [also_bad]")), "{new_current}");
+        assert!(!new_current.contains("nosuch"), "{new_current}");
+        assert_eq!(value_of(&out, "OLD_SESSION_TOKEN"), "REFUSED 10", "{out}");
+        assert_eq!(value_of(&out, "OLD_H1_READ"), "REFUSED 20", "{out}");
+        assert_eq!(value_of(&out, "OLD_H2_READ"), "REFUSED 22", "{out}");
+        assert_eq!(value_of(&out, "OLD_H1_RELEASE"), "20", "{out}");
+        assert_eq!(value_of(&out, "OLD_H2_RELEASE"), "22", "{out}");
+        let h3_read = value_of(&out, "H3_READ");
+        assert!(h3_read.contains(&format!("util.at {ns}..{ne} [also_bad]")), "{h3_read}");
+        assert!(!h3_read.contains("nosuch"), "{h3_read}");
+        assert!(
+            value_of(&out, "STATS_AFTER_REUSE")
+                .contains("sessions=1 results=1 holds=1 refs=2 rows=1"),
+            "{out}"
+        );
+    });
+}
+
+/// V-03 (PLAN-1443) part 2: session reset preserves explicit holds and blocks
+/// new holds; repeated open/close and world reset never recycle tokens.
+#[test]
+fn v03_reset_repeated_open_close_and_world_reset_tokens() {
+    run(|| {
+        let base = scratch("m4-1443-v03b");
+        let dir = write_project(
+            &base.join("ws"),
+            &[("main.at", MAIN_GOOD), ("util.at", UTIL_BAD)],
+        );
+        let body = r#"var state = List<int>.new()
+var labels = List<Str>.new()
+if (session_world_init(state, labels) != 0) { return "INIT_FAIL" }
+let dir = get("AAC1443_DIR")
+let inv = "main.at\nutil.at"
+let vold = ints2(1, 2)
+let e1 = ints2(1, 1)
+var src = paged_new()
+var ast = paged_new()
+var files = paged_new()
+var rows = paged_new()
+let o = run_check(dir.clone(), inv.clone(), src, ast, files, rows)
+var out = mark("CHECK_BAD", o.clone())
+let ta = session_open(state, labels, "reset", "aac-local")
+let s1 = session_submit(state, labels, ta, "aac-local", "main.at", inv.clone(), vold, e1, "cfg", "gen-a")
+let r1 = session_complete(state, labels, ta, "aac-local", s1, o.clone(), files, src, rows, inv.clone(), vold, e1, "main.at", "cfg", "gen-a", 0)
+out = out + mark("RC1", from_int(r1))
+let h1 = session_hold(state, labels, ta, "aac-local")
+out = out + mark("H1", from_int(h1))
+out = out + mark("RESET_A", from_int(session_reset(state, labels, ta, "aac-local")))
+out = out + mark("RESET_READ", session_read_current(state, labels, ta, "aac-local"))
+out = out + mark("H_AFTER_RESET", session_read_hold(state, labels, h1, "aac-local"))
+out = out + mark("HOLD_AFTER_RESET", from_int(session_hold(state, labels, ta, "aac-local")))
+out = out + mark("R_H1", from_int(session_release(state, labels, ta, "aac-local", h1)))
+out = out + mark("CLOSE_A", from_int(session_close(state, labels, ta, "aac-local")))
+var toks = ""
+var i = 0
+for (i < 3) {
+    let t1 = session_open(state, labels, "loop", "aac-local")
+    let c1 = session_close(state, labels, t1, "aac-local")
+    let t2 = session_open(state, labels, "loop", "aac-local")
+    let oldread = session_read_current(state, labels, t1, "aac-local")
+    let c2 = session_close(state, labels, t2, "aac-local")
+    toks = toks + from_int(t1) + "," + from_int(c1) + "," + from_int(t2) + "," + from_int(c2) + "," + oldread
+    i = i + 1
+}
+out = out + mark("LOOP", toks)
+let tw = session_open(state, labels, "world", "aac-local")
+out = out + mark("TW", from_int(tw))
+out = out + mark("STATS_BEFORE_WRESET", session_stats(state, labels))
+session_world_reset(state, labels)
+out = out + mark("STATS_AFTER_WRESET", session_stats(state, labels))
+out = out + mark("TW_OLD_READ", session_read_current(state, labels, tw, "aac-local"))
+let tw2 = session_open(state, labels, "world", "aac-local")
+out = out + mark("TW2", from_int(tw2))
+out = out + mark("TW2_READ", session_read_current(state, labels, tw2, "aac-local"))
+out = out + mark("STATS_FINAL", session_stats(state, labels))
+return out
+"#;
+        let out = run_check_session("v03bs", &dir, &body);
+        assert!(value_of(&out, "CHECK_BAD").starts_with("CHECK bind "), "{out}");
+        assert_eq!(value_of(&out, "RC1"), "0", "{out}");
+        let (os, oe) = range_of(UTIL_BAD, "nosuch");
+        assert_eq!(value_of(&out, "RESET_A"), "0", "{out}");
+        assert_eq!(value_of(&out, "RESET_READ"), "REFUSED 24", "{out}");
+        let h_reset = value_of(&out, "H_AFTER_RESET");
+        assert!(h_reset.contains("rows=1") && h_reset.contains("refs=1"), "{h_reset}");
+        assert!(h_reset.contains(&format!("util.at {os}..{oe} [nosuch]")), "{h_reset}");
+        assert_eq!(value_of(&out, "HOLD_AFTER_RESET"), "-7", "{out}");
+        assert_eq!(value_of(&out, "R_H1"), "0", "{out}");
+        assert_eq!(value_of(&out, "CLOSE_A"), "0", "{out}");
+        let loop_out = value_of(&out, "LOOP");
+        let mut tokens = Vec::new();
+        for line in loop_out.lines().filter(|l| !l.trim().is_empty()) {
+            let fields: Vec<&str> = line.split(',').collect();
+            assert_eq!(fields.len(), 5, "{loop_out}");
+            assert_eq!(fields[1], "0", "{loop_out}");
+            assert_eq!(fields[3], "0", "{loop_out}");
+            assert_eq!(fields[4], "REFUSED 10", "{loop_out}");
+            tokens.push(fields[0].parse::<i64>().unwrap());
+            tokens.push(fields[2].parse::<i64>().unwrap());
+        }
+        assert_eq!(tokens.len(), 6, "{loop_out}");
+        for w in tokens.windows(2) {
+            assert!(w[1] > w[0], "tokens must strictly increase: {loop_out}");
+        }
+        let tw: i64 = value_of(&out, "TW").parse().unwrap();
+        let tw2: i64 = value_of(&out, "TW2").parse().unwrap();
+        assert!(tw2 > tw, "{out}");
+        assert_eq!(value_of(&out, "TW_OLD_READ"), "REFUSED 10", "{out}");
+        assert_eq!(value_of(&out, "TW2_READ"), "REFUSED 24", "{out}");
+        assert!(
+            value_of(&out, "STATS_BEFORE_WRESET").contains("sessions=1"),
+            "{out}"
+        );
+        assert!(
+            value_of(&out, "STATS_AFTER_WRESET")
+                .contains("sessions=0 results=0 holds=0 refs=0 rows=0 bytes=0"),
+            "{out}"
+        );
+        assert!(
+            value_of(&out, "STATS_FINAL").contains("sessions=1 results=0 holds=0 refs=0 rows=0 bytes=0"),
+            "{out}"
+        );
     });
 }
 
