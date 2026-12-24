@@ -15,7 +15,7 @@
     "isolated_replay_pass": 0,
     "executed_atomic_items": 1660,
     "invocations": 35,
-    "excluded": 15,
+    "excluded": 31,
     "native_unselected": 16
   },
   "preparation": {
@@ -471,6 +471,6 @@
     "Known reds seen (8): 7 aac_baseline::tests cases in auto-test-cases+case-pilot (D-BATCH-1440-AACE-DESIGN59-PIN still open) and web-delivery-controls test_combined_migration_requires_all_current_passes (missing historical commit e45399a63, D-BATCH-1440-WEB-MIGRATION-HISTORY-PIN still open).",
     "Window commits on master are documentation and bookkeeping only (plans 1447-1449 allocation, 1441 progress, 1446 and 1430 archive). The aace-dev code of 1446 and 1430 is not on master and was not exercised by this batch; their evidence is in docs/reports/plan-1446.md and docs/reports/plan-1430.md.",
     "UI/Man owner legs were not run by this batch.",
-    "Exclusion lists are identical to the previous batch in every invocation (raw sum 31 across the invocations). The count 15 is carried over from the previous receipt for comparability; how that receipt derived 15 from the same lists was not re-derived."
+    "Excluded = 31, derived from the run results: 31 tests excluded under their original conditions, every one marked ignored before the run (auto-media-core 2, auto-text-core 3, auto-macros 9, infra-fixed 3, infra-meter 14; infra-meter is the NOT_APPLICABLE invocation). The two earlier receipts recorded 15 for the same lists; that number could not be reproduced from their results and is not carried forward. not_run = 0."
   ]
 }
