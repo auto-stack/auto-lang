@@ -58,11 +58,39 @@ PLAN-1055 的基础受检闭包保留结构化循环、`break`/`continue` 移向
   - 普通值类型、借用冲突、局部借用逃逸和泛型/spec 约束由共享 `binding.at`、`typecheck.at` 与下游 `verify_mir` 统一判定。
 - **作用域与形参身份**：
   - `binding.at` 为 `age-node-item`、`age-node-c-item`、`age-pub-node-item` 与 `age-on-widget-handler` 打开独立词法作用域，将 `age-handler-param-name` 作为共享 `parameter_decl()` 绑定至所属处理器作用域（不泄露至外层）。
-  - `typecheck.at` 仅在局部借用逃逸检查处通过 `enclosing_frame_or_handler()` 将 `age-on-widget-handler` 视为独立帧边界；`enclosing_function()` 对事件处理器保持返回 `-1`（处理器无返回通道，不削弱 `.?` 传播或 `return` 检查）。`age-handler-param-name` 跳过 `inference_error()`（其类型应来自对应 `msg` 变体载荷槽）；在载荷槽类型注入接通前，该项按 fail-closed 落入 `type_unknown()`。
+  - `typecheck.at` 仅在局部借用逃逸检查处通过 `enclosing_frame_or_handler()` 将 `age-on-widget-handler` 视为独立帧边界；`enclosing_function()` 对事件处理器保持返回 `-1`（处理器无返回通道，不削弱 `.?` 传播或 `return` 检查）。`age-handler-param-name` 不经 `inference_error()` 推断，其类型由下文的载荷槽注入给出；没有对应载荷槽的形参按 fail-closed 落入 `type_unknown()`。
+- **载荷槽注入与受检执行（PLAN-1430）**：
+  - `infer_source` 由 `seed_handler_payload_typing` 按 `msg` 变体载荷的声明顺序为每个 `age-on-widget-handler` 的 `age-handler-param-name` 槽注入共享类型 lane；形参上的显式注解与载荷不合报 `source.age.handler-parameter-type`（阶段 `typecheck`，作者注解跨度）。
+  - 处理器体内的 `age-on-let*` / `age-on-var` 与普通函数的 `let` / `var` 走同一套局部声明绑定；`age-model-field` 是节点作用域内的全局单元。对不可变形参或 `let` 局部赋值按共享不可变绑定规则在处理器与普通函数以同一诊断码拒绝（`BIND|-12`），局部视图逃逸按共享借用规则拒绝（`INFER|-118`）。`age-on-member` 与 widget 处理器共享作用域与帧边界。
+  - 派发时领域门管消息身份、重复、数量与载体，拒绝落在作者实参跨度（声明跨度保留在消息尾部），并清零 `effects[0]`；载荷值由共享类型规则按与调用实参相同的提升与名义见证规则逐实参判定，错值报 `source.type-mismatch` 并定位作者实参跨度。
+  - 发布入口 `checked_core_atom` 在产生任何可执行结果之前运行 `checked_event_program_gate`：声明审计（重复变体、未知消息、数量、重复形参、`.` 字段目标）加每个已声明处理器的共享派发视图。任何拒绝都不编码 ABC 字节、不产出全局单元；结构化诊断 `[码, 作者跨度, 消息, 阶段]` 经 `checked_event_diag_record` 交给 1431 的诊断入口。门的拒绝不跳过共享检查，绑定、类型检查与发布入口各自独立拒绝。
+  - 通过共享检查的处理器降为基础 MIR 函数，经受检 HIR 发布的 ABC 实际执行；执行读回的状态对处理器算术敏感。
 - **诊断来源**：
   - 领域结构与 arity 拒绝报 `source.age.component-event`、`source.age.msg-duplicate`、`source.age.msg-unknown`、`source.age.handler-parameter-type` 或 `source.age.component-unsupported`（保留原始作者字节跨度，拒绝前零业务效果）。
   - 载荷值类型错（如向 `Add(int)` 传 `true`）报共享 `source.type-mismatch`；同步双可变借用冲突与局部视图逃逸沿共享 `verify` 阶段拒发（`mir.borrow-escape` 等）。
 - **声明式领域角色表**：
   - `domain_validate_roles` / `domain_classify_by_roles` 仅按精确规则名查表（禁止 `cfg-`/`age-`/`ui-` 前缀猜测），支持 `cfg-pair`、AGE、UI 及无前缀自定义规则，缺角色/非法标识/未知角色/重复规则/大小写冲突一律 fail-closed（零部分行产出），且映射变化不影响无关普通语句。
 - **已验证范围与未验边界**：
+  - 载荷槽注入、处理器局部声明、事件程序门与受检执行的 Spark Linux ARM64 证据由 `tests/aac-syntax/tests/m4/checked_events.rs`（`ace-aac-frontend`）承担，驱动为预制的 Gen1 编译入口（`semantic_driver.at`，`AAC1047_HIR=events`）。
   - Spark Linux ARM64 证据由 `tests/aac-syntax/tests/m4/domain.rs`（`ace-aac-frontend`）承担，使用真实 `age-component` 与 `config-document` + `auto-config.at` overlay 解析行及模拟事件输入（无需窗口）；真实 AGE/UI/LSP 宿主、Windows 专属组与 Aunix x64 实跑仍标未验，分别交下游与 `M4-W`/`M4-A`。
+
+## Spec 类型形参与闭合 Witness-Enum 受检 HIR 降层（AACE 研发线 · PLAN-1446）
+
+> **Scope**: 仅在 `aace-dev` 研发线生效；零 `aac/mir/base_ir.at` / `verify_base.at` / `base_abc.at` / AV 线格式改动，零源码文本改写与重解析（保留作者原始字节跨度）。
+
+在受检 HIR 管道中，具至少一个具体实现声明（`type X as S`）的 `spec-item` lane 以闭合单载荷 `enum_marker`（`-6`）表示，与 RACE PLAN-1088（`materialize_spec_values` / `adapt_spec_value`）语义齐平：
+
+- **Witness 形状登记（`aac/hir/core_records.at`）**：
+  - `register_spec_witness_shapes` 在 `source_record_shapes` 之后按稳定 AST 声明顺序扫描 `spec-item` lane，经 `app.specs.declaration_claims` 收集所有声明实现该 spec（含传递 super-spec）的具体 `type-item` 记录 lane 并去重。
+  - witness 数量 ≥ 1 时登记单载荷 `enum_marker`（`-6`）行，arm `i` 存 `(i, witness_record_lane_i)`；零 witness 的 spec 保持未登记，在受检 HIR 处以 `hir.unsupported`（`-30`）受控拒绝；无 spec 程序完全不受影响。
+- **共享类型检查齐平（`aac/semantics/typecheck.at`）**：
+  - `validate` 对 `let`/`var` 初始化、赋值、`return` 与隐式尾表达式返回值统一执行与调用实参相同的 `spec_owner` / `nominal_owner` / `declaration_claims` 校验，未声明 `as Spec` 的类型一律以 `spec_witness_missing()`（`INFER|-97` / `source.type-mismatch`）、精确作者跨度和空 ABC 拒绝。
+- **HIR Witness 打包与派发（`aac/hir/core_hir.at`）**：
+  - `spec_witness_pack_value` 在调用实参、绑定与返回边界将具体 witness 记录打包为 `enum_pack_op() + arm_idx`（跳过 `record_view_op()`；相同 spec lane 直接透传；非 `move` 记录形参先插 `clone_op()`）。
+  - `lower_call_expression` 与 `emit_spec_dispatch_defs` 按 `(spec, method)` 去重合成闭合派发函数（单 witness 直接投影，多 witness 生成 `enum_guard_op` + `enum_project_op` + `record_view_op` + 具体 `method_decl` 调用）；`reachable_definitions` 按定义槽位索引，`render_definition` 支持合成 def ID。合成 ID 占用独立不冲突段：`580 * count`、`581 * count`、`582 * count`、`600 * count` 与自 `620 * count` 起的单调 `next_id`。
+- **MIR 视图到自有克隆对齐（`aac/mir/lower_base.at`）**：
+  - 对非 `move` 记录形参（`parameter_slot()`，对应 `RecordView`），`clone_op()` 发射既有 `clone_instruction()`，对齐 AV `MirInstr::Clone` 的 `RecordView -> Record` 合同（无新操作码或线格式变化）。
+- **已验证范围、已知缺口与边界**：
+  - Spark Linux ARM64 证据由 `tests/aac-gen1/tests/spec_param_hir.rs`（显式 `AAC1047_NO_DESUGAR=1`，跳过 `pre_desugar_sources`、`expand_instances` 与 `desugar_spec_dispatch` 并经 AV 解码校验执行）与 `tests/aac-syntax/tests/m4/spec_param_hir.rs`（`core_records` 形状登记）承担；AGE `node` 事件处理器（`AAC1047_HIR=events` / `checked_events.rs`）在处理器内调用 spec 形参函数并执行已由 PLAN-1430 变基复验：`tests/aac-syntax/tests/m4/checked_events.rs` 的 `v03_spec_parameter_constraint_in_handler_and_ordinary` 链接发布出的程序并读回状态。
+  - 已知缺口：受约束泛型 `#[with(T as Spec)] fn read<T>(x T)` 不在本案范围，不产出 ABC（`AAC1047_NO_DESUGAR=1` 下停在 `aac.pending-work/1`，`checked_event_report` 下为 `INFER|-20`）。
+  - 后续边界（T-05 NB-01～NB-03）：模块级全局 `var` 赋 spec 值、具体方法内直接传 `self` 给 spec 槽位、spec 方法重排命名实参与值位置 `if` 表达式尚未覆盖，留作有界跟进项。

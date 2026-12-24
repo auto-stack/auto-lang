@@ -105,6 +105,14 @@ fn generated_closure_files() -> Vec<(String, String)> {
             include_str!("../../../../aac/semantics/initializers.at").into(),
         ),
         (
+            "domains.at".into(),
+            include_str!("../../../../aac/semantics/domains/domains.at").into(),
+        ),
+        (
+            "checked_event.at".into(),
+            include_str!("../../../../aac/hir/checked_event.at").into(),
+        ),
+        (
             "nominal_layout.at".into(),
             include_str!("../../../../aac/semantics/nominal_layout.at").into(),
         ),

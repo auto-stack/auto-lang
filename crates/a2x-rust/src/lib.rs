@@ -37,6 +37,9 @@ pub mod target;
 pub mod web_lib;
 pub mod widget_abi;
 
+/// The checked-module view every lowering entry takes; re-exported so a
+/// caller of this crate needs no direct dependency on `ace-a2x-core`.
+pub use ace_a2x_core::SemanticView;
 pub use artifacts::{
     append_scheduler_runtime, assemble_file_set, runtime_source, scheduler_runtime_source, FileSet,
 };

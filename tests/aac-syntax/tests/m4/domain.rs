@@ -106,164 +106,11 @@ fn run_on_big_stack<F: FnOnce() + Send + 'static>(f: F) {
     handle.join().expect("big-stack test thread panicked");
 }
 
-fn retain_reachable_std_inputs(
-    std_inputs: Vec<PackageModuleInput>,
-    app_files: &[(String, String)],
-) -> Vec<PackageModuleInput> {
-    let mut by_id: BTreeMap<String, PackageModuleInput> = BTreeMap::new();
-    for inp in std_inputs {
-        by_id.insert(inp.id.clone(), inp);
-    }
-    let collect_std_refs = |src: &str, out: &mut Vec<String>| {
-        for line in src.lines() {
-            let trimmed = line.trim();
-            if let Some(rest) = trimmed.strip_prefix("use std.") {
-                if let Some(id) = rest.split('.').next() {
-                    let clean = id.trim();
-                    if !clean.is_empty() {
-                        out.push(clean.to_string());
-                    }
-                }
-            }
-        }
-    };
-    let mut queue = Vec::new();
-    for (_, src) in app_files {
-        collect_std_refs(src, &mut queue);
-    }
-    let mut keep = std::collections::BTreeSet::new();
-    while let Some(id) = queue.pop() {
-        if !keep.insert(id.clone()) {
-            continue;
-        }
-        if let Some(inp) = by_id.get(&id) {
-            collect_std_refs(&inp.source, &mut queue);
-        }
-    }
-    by_id
-        .into_iter()
-        .filter(|(id, _)| keep.contains(id))
-        .map(|(_, inp)| inp)
-        .collect()
-}
-
+/// Run one Auto closure natively and return its `fn main() Str` result. The
+/// closure is compiled by the Gen0 frontend, lowered by A2R and built by
+/// rustc once per content; the Auto ACE under test is never interpreted.
 fn exec_auto_av(tag: &str, files: &[(String, String)]) -> Result<String, String> {
-    let (raw_std_inputs, needs_in) =
-        ace_source_query::modules::packages::assemble_auto_package_stdlib_inputs(files);
-    let mut inputs = retain_reachable_std_inputs(raw_std_inputs, files);
-    for (name, source) in files {
-        inputs.push(PackageModuleInput {
-            package: "app".to_string(),
-            version: "0.1.0".to_string(),
-            id: name.strip_suffix(".at").unwrap_or(name).to_string(),
-            source: source.clone(),
-            provider: None,
-        });
-    }
-    let mut caps = vec![
-        PACKAGES_CAPABILITY.to_string(),
-        RUNTIME_TEXT_CAPABILITY.to_string(),
-    ];
-    if needs_in {
-        caps.push(ace_core::source::packages::IN_CAPABILITY.to_string());
-    }
-    let product = ace_source_query::modules::packages::compile_package_product_auto(
-        &inputs,
-        "app::main",
-        &caps,
-        BUDGET,
-    )
-    .map_err(|ds| {
-        format!(
-            "{tag} compile: {} {} {} @{}..{}",
-            ds[0].module,
-            ds[0].diagnostic.code,
-            ds[0].diagnostic.message,
-            ds[0].diagnostic.span.start,
-            ds[0].diagnostic.span.end
-        )
-    })?;
-    let init_names: Vec<String> = product
-        .bound
-        .module_init_order
-        .iter()
-        .filter_map(|k| product.bound.module_init_fns.get(k).cloned())
-        .collect();
-    let entry = "d_main";
-    let mut mir = ace_lowering::lower_checked_ac_auto_package_with_init(
-        &product.compiled.checked,
-        entry,
-        1,
-        &init_names,
-    )
-    .map_err(|e| format!("lower {tag}: {e:?}"))?;
-    if !mir
-        .capabilities
-        .iter()
-        .any(|c| c == RUNTIME_TEXT_CAPABILITY)
-    {
-        mir.capabilities.push(RUNTIME_TEXT_CAPABILITY.to_string());
-    }
-    let units = ace_av::cache::split_units(&mir).map_err(|e| format!("split {tag}: {e}"))?;
-    let mut codes = Vec::with_capacity(units.len());
-    for unit in units {
-        let verified =
-            ace_av_core::verify_mir(&unit).map_err(|e| format!("verify_mir {tag}: {e:?}"))?;
-        let abc = ace_av_core::encode_abc(verified.module())
-            .map_err(|e| format!("encode_abc {tag}: {e:?}"))?;
-        let decoded = ace_av_core::decode_abc(&abc.to_flat())
-            .map_err(|e| format!("decode_abc {tag}: {e:?}"))?;
-        let loaded = ace_av_core::verify_abc(decoded, &verified.module().owner)
-            .map_err(|e| format!("verify_abc {tag}: {e:?}"))?;
-        codes.push(std::sync::Arc::new(
-            ace_av_core::function_code::FunctionCode::admit_unit(loaded, 1)
-                .map_err(|e| format!("admit_unit {tag}: {e:?}"))?,
-        ));
-    }
-    let snap = ace_av_core::program_snapshot::ProgramSnapshot::link(codes, entry, 1)
-        .map_err(|e| format!("link {tag}: {e:?}"))?;
-    let limits = ExecLimits {
-        max_steps: 2_000_000_000,
-        wall: std::time::Duration::from_secs(60),
-        ..ExecLimits::default()
-    };
-    let (out, _trace) = {
-        let mut backend = ace_av_core::platform_io::CapturePlatformIo::default();
-        let granted: Vec<String> = [
-            "platform.clock",
-            "platform.mem",
-            "platform.io.write",
-            "platform.io.stdout",
-            "platform.io.stderr",
-            "platform.io.stdin",
-            "platform.file",
-            "platform.file.path",
-            "platform.env",
-            "platform.entropy",
-            "platform.process",
-            "platform.process.argv",
-        ]
-        .into_iter()
-        .map(String::from)
-        .collect();
-        let (o, t, _) = ace_av_core::av::execute_program_platform(
-            &snap,
-            &limits,
-            &ace_av_core::CancelFlag::default(),
-            &granted,
-            None,
-            &mut backend,
-        )
-        .map_err(|e| format!("platform {tag}: {}: {}", e.code, e.message))?;
-        (o, t)
-    };
-    match out {
-        ExecOutcome::Success {
-            value: Value::Str(h),
-            ..
-        } => String::from_utf8(h.bytes().to_vec()).map_err(|e| format!("utf8 {tag}: {e}")),
-        other => Err(format!("av run {tag}: {other:?}")),
-    }
+    ace_aac_syntax_conformance::m4_native::run_native(tag, files)
 }
 
 /// Minimal Auto module set that compiles `domains.at` + `binding.at` +
@@ -765,16 +612,16 @@ fn v01_auto_domains_event_audit_and_dispatch_gate() {
             .expect("find age-node-c-item row");
         // Separate non-duplicate node for testing valid arity & unsupported lane.
         let clean_src = "node Clean {\n    msg Msg {\n        Add(int),\n        Receive(Opaque)\n    }\n    on {\n        .Add(delta) -> {\n            .count += delta\n        }\n    }\n    model {\n        count int = 0\n    }\n    view {\n        text \"c\" {}\n    }\n}\n";
+        // The authored dispatch site every probe below passes: a refusal
+        // answers with the caller's argument span, not the declaration's.
+        let (site_start, site_end) = (10, 15);
         let first_add_start = src.find("Add(int)").expect("first Add(int)");
-        let first_add_span = format!("{first_add_start}..{}", first_add_start + "Add(int)".len());
         let dup_add_start = src[first_add_start + 1..]
             .find("Add(int)")
             .expect("second Add(int)")
             + first_add_start
             + 1;
         let dup_add_span = format!("{dup_add_start}..{}", dup_add_start + "Add(int)".len());
-        let opaque_start = src.find("Receive(Opaque)").expect("Receive(Opaque)");
-        let opaque_span = format!("{opaque_start}..{}", opaque_start + "Receive(Opaque)".len());
         let rogue_start = src.find("Rogue").expect("Rogue");
         let rogue_span = format!("{rogue_start}..{}", rogue_start + "Rogue".len());
         let missing_start = src.find("missing").expect("missing");
@@ -808,11 +655,11 @@ fn main() Str {{\n\
     var eff = List<int>.new()\n\
     eff.push(99)\n\
     var d_dup = List<Str>.new()\n\
-    let r_dup = domain_check_dispatch(pg, ast, links, src, {node_row}, \"Add\", 1, 10, 15, eff, d_dup, fuel, dl)\n\
+    let r_dup = domain_check_dispatch(pg, ast, links, src, {node_row}, \"Add\", 1, {site_start}, {site_end}, eff, d_dup, fuel, dl)\n\
     out = out + \"DISP_DUP rc=\" + from_int(r_dup) + \" eff=\" + from_int(eff.get(0)) + \" code=\" + d_dup.get(0) + \" span=\" + d_dup.get(1) + \"\\n\"\n\
     eff.set(0, 99)\n\
     var d_op = List<Str>.new()\n\
-    let r_op = domain_check_dispatch(pg, ast, links, src, {node_row}, \"Receive\", 1, 10, 15, eff, d_op, fuel, dl)\n\
+    let r_op = domain_check_dispatch(pg, ast, links, src, {node_row}, \"Receive\", 1, {site_start}, {site_end}, eff, d_op, fuel, dl)\n\
     out = out + \"DISP_OP rc=\" + from_int(r_op) + \" eff=\" + from_int(eff.get(0)) + \" code=\" + d_op.get(0) + \" span=\" + d_op.get(1) + \"\\n\"\n\
     return out\n\
 }}\n"
@@ -857,17 +704,16 @@ fn main() Str {{\n\
         );
         assert!(
             out.contains(&format!(
-                "DISP_DUP rc=-4 eff=0 code=source.age.msg-duplicate span={dup_add_span}\n"
+                "DISP_DUP rc=-4 eff=0 code=source.age.msg-duplicate span={site_start}..{site_end}\n"
             )),
             "expected F-02 duplicate-msg dispatch refusal:\n{out}"
         );
         assert!(
             out.contains(&format!(
-                "DISP_OP rc=-2 eff=0 code=source.age.component-unsupported span={opaque_span}\n"
+                "DISP_OP rc=-2 eff=0 code=source.age.component-unsupported span={site_start}..{site_end}\n"
             )),
             "expected exact unsupported payload span:\n{out}"
         );
-        let _ = first_add_span;
 
         // Clean (non-duplicate) node: verify arity refusal spans (0 and 2 args) and valid 1-arg admit.
         let (cshim, cloader, csummary) = build_exact_pg_shim(&grammar, clean_src);
@@ -876,8 +722,6 @@ fn main() Str {{\n\
             .find(|(k, ..)| k == "age-node-c-item")
             .map(|(_, r, ..)| *r)
             .expect("find clean age-node-c-item row");
-        let c_add_start = clean_src.find("Add(int)").expect("clean Add(int)");
-        let c_add_span = format!("{c_add_start}..{}", c_add_start + "Add(int)".len());
         let c_main = format!(
             "use app.paged.paged_new\n\
 use app.paged.paged_push\n\
@@ -900,15 +744,15 @@ fn main() Str {{\n\
     var eff = List<int>.new()\n\
     eff.push(99)\n\
     var d0 = List<Str>.new()\n\
-    let r0 = domain_check_dispatch(pg, ast, links, src, {cnode_row}, \"Add\", 0, 10, 15, eff, d0, fuel, dl)\n\
+    let r0 = domain_check_dispatch(pg, ast, links, src, {cnode_row}, \"Add\", 0, {site_start}, {site_end}, eff, d0, fuel, dl)\n\
     var out = \"DISP0 rc=\" + from_int(r0) + \" eff=\" + from_int(eff.get(0)) + \" code=\" + d0.get(0) + \" span=\" + d0.get(1) + \"\\n\"\n\
     eff.set(0, 99)\n\
     var d2 = List<Str>.new()\n\
-    let r2 = domain_check_dispatch(pg, ast, links, src, {cnode_row}, \"Add\", 2, 10, 15, eff, d2, fuel, dl)\n\
+    let r2 = domain_check_dispatch(pg, ast, links, src, {cnode_row}, \"Add\", 2, {site_start}, {site_end}, eff, d2, fuel, dl)\n\
     out = out + \"DISP2 rc=\" + from_int(r2) + \" eff=\" + from_int(eff.get(0)) + \" code=\" + d2.get(0) + \" span=\" + d2.get(1) + \"\\n\"\n\
     eff.set(0, 0)\n\
     var d1 = List<Str>.new()\n\
-    let r1 = domain_check_dispatch(pg, ast, links, src, {cnode_row}, \"Add\", 1, 10, 15, eff, d1, fuel, dl)\n\
+    let r1 = domain_check_dispatch(pg, ast, links, src, {cnode_row}, \"Add\", 1, {site_start}, {site_end}, eff, d1, fuel, dl)\n\
     out = out + \"DISP1 rc=\" + from_int(r1) + \" eff=\" + from_int(eff.get(0)) + \"\\n\"\n\
     return out\n\
 }}\n"
@@ -920,13 +764,13 @@ fn main() Str {{\n\
             exec_auto_av("v01_clean_dispatch_gate", &cfiles).expect("AV clean dispatch gate");
         assert!(
             cout.contains(&format!(
-                "DISP0 rc=-1 eff=0 code=source.age.component-event span={c_add_span}\n"
+                "DISP0 rc=-1 eff=0 code=source.age.component-event span={site_start}..{site_end}\n"
             )),
             "{cout}"
         );
         assert!(
             cout.contains(&format!(
-                "DISP2 rc=-1 eff=0 code=source.age.component-event span={c_add_span}\n"
+                "DISP2 rc=-1 eff=0 code=source.age.component-event span={site_start}..{site_end}\n"
             )),
             "{cout}"
         );
@@ -1231,8 +1075,8 @@ fn main() Str {{\n\
         let pout =
             exec_auto_av("v02_tc_handler_param", &pfiles).expect("AV typecheck handler param");
         assert_eq!(
-            pout, "BRC=0 TRC=-20",
-            "expected bind ok and fail-closed type_unknown (-20, not inference_error -114): {pout}"
+            pout, "BRC=0 TRC=0",
+            "expected payload typing injected into the handler parameter: {pout}"
         );
 
         // 2. Bare `.?` inside an `age-on-widget-handler` MUST still be rejected

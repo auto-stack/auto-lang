@@ -10,12 +10,9 @@ use std::collections::BTreeMap;
 
 use ace_aac_syntax_conformance::{
     m4_profiles::{assemble_profile_files, fixture_profile_files},
-    scratch, BUDGET,
+    scratch,
 };
 use ace_av_core::contract::{ExecOutcome, Value};
-use ace_av_core::platform_io::LinuxPlatformIo;
-use ace_core::source::adapter::RUNTIME_TEXT_CAPABILITY;
-use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
 
 const SOURCE_CATALOG: &str = include_str!("../../../../aac/source/source_catalog.at");
 const SOURCE_POSITION: &str = include_str!("../../../../aac/source/source_position.at");
@@ -126,47 +123,6 @@ fn run_on_big_stack<F: FnOnce() + Send + 'static>(f: F) {
     handle.join().expect("big-stack test thread panicked");
 }
 
-pub(crate) fn retain_reachable_std_inputs(
-    std_inputs: Vec<PackageModuleInput>,
-    app_files: &[(String, String)],
-) -> Vec<PackageModuleInput> {
-    let mut by_id: BTreeMap<String, PackageModuleInput> = BTreeMap::new();
-    for inp in std_inputs {
-        by_id.insert(inp.id.clone(), inp);
-    }
-    let collect_std_refs = |src: &str, out: &mut Vec<String>| {
-        for line in src.lines() {
-            let trimmed = line.trim();
-            if let Some(rest) = trimmed.strip_prefix("use std.") {
-                if let Some(id) = rest.split('.').next() {
-                    let clean = id.trim();
-                    if !clean.is_empty() {
-                        out.push(clean.to_string());
-                    }
-                }
-            }
-        }
-    };
-    let mut queue = Vec::new();
-    for (_, src) in app_files {
-        collect_std_refs(src, &mut queue);
-    }
-    let mut keep = std::collections::BTreeSet::new();
-    while let Some(id) = queue.pop() {
-        if !keep.insert(id.clone()) {
-            continue;
-        }
-        if let Some(inp) = by_id.get(&id) {
-            collect_std_refs(&inp.source, &mut queue);
-        }
-    }
-    by_id
-        .into_iter()
-        .filter(|(id, _)| keep.contains(id))
-        .map(|(_, inp)| inp)
-        .collect()
-}
-
 /// Drop app modules the entry does not transitively `use` (closure trimming
 /// keeps the debug AV compile inside the per-case budget without changing
 /// any oracle).
@@ -249,7 +205,10 @@ pub(crate) fn project_closure_for(profile: &str) -> Vec<(String, String)> {
         ace_aac_syntax_conformance::PAGED_FILE_SOURCE.to_string(),
     ));
     mods.push(("source_catalog.at".to_string(), SOURCE_CATALOG.to_string()));
-    mods.push(("source_position.at".to_string(), SOURCE_POSITION.to_string()));
+    mods.push((
+        "source_position.at".to_string(),
+        SOURCE_POSITION.to_string(),
+    ));
     mods.push(("semantic_tree.at".to_string(), SEMANTIC_TREE.to_string()));
     for (name, src) in CORE_HIR_DEPS {
         mods.push(((*name).to_string(), (*src).to_string()));
@@ -281,99 +240,16 @@ pub(crate) fn generated_project_closure() -> Vec<(String, String)> {
     mods
 }
 
+/// A built project program: compiled once, started once per scenario.
 pub(crate) struct PreparedAv {
-    pub(crate) snap: std::sync::Arc<ace_av_core::program_snapshot::ProgramSnapshot>,
-    pub(crate) needs_platform: bool,
+    program: ace_aac_syntax_conformance::m4_native::NativeProgram,
 }
 
 pub(crate) fn prepare_av(tag: &str, files: &[(String, String)]) -> PreparedAv {
     let files = retain_reachable_app_files(files.to_vec());
-    let (raw_std_inputs, needs_in) =
-        ace_source_query::modules::packages::assemble_auto_package_stdlib_inputs(&files);
-    let mut inputs = retain_reachable_std_inputs(raw_std_inputs, &files);
-    for (name, source) in &files {
-        inputs.push(PackageModuleInput {
-            package: "app".to_string(),
-            version: "0.1.0".to_string(),
-            id: name.strip_suffix(".at").unwrap_or(name).to_string(),
-            source: source.clone(),
-            provider: None,
-        });
-    }
-    let mut caps = vec![
-        PACKAGES_CAPABILITY.to_string(),
-        RUNTIME_TEXT_CAPABILITY.to_string(),
-    ];
-    if needs_in {
-        caps.push(ace_core::source::packages::IN_CAPABILITY.to_string());
-    }
-    let ctx = ace_core::source::packages::PackageAssemblyContext::new(
-        ace_core::source::packages::AssemblyBackend::Av,
-        ace_core::source::packages::ProviderChoice::Auto,
-        ace_core::source::packages::TargetOs::Linux,
-    );
-    let product =
-        ace_source_query::modules::packages::compile_package_product_auto_prepared_with_context(
-            &inputs,
-            "app::main",
-            &caps,
-            BUDGET,
-            Some(&ctx),
-            |_| Ok(()),
-        )
-        .unwrap_or_else(|ds| {
-            panic!(
-                "{tag} compile: {} {} {} @{}..{}",
-                ds[0].module,
-                ds[0].diagnostic.code,
-                ds[0].diagnostic.message,
-                ds[0].diagnostic.span.start,
-                ds[0].diagnostic.span.end
-            )
-        });
-    let init_names: Vec<String> = product
-        .bound
-        .module_init_order
-        .iter()
-        .filter_map(|k| product.bound.module_init_fns.get(k).cloned())
-        .collect();
-    let entry = "d_main";
-    let mut mir = ace_lowering::lower_checked_ac_auto_package_with_init(
-        &product.compiled.checked,
-        entry,
-        1,
-        &init_names,
-    )
-    .unwrap_or_else(|e| panic!("{tag} lower: {e:?}"));
-    if !mir
-        .capabilities
-        .iter()
-        .any(|c| c == RUNTIME_TEXT_CAPABILITY)
-    {
-        mir.capabilities.push(RUNTIME_TEXT_CAPABILITY.to_string());
-    }
-    let units = ace_av::cache::split_units(&mir).unwrap_or_else(|e| panic!("{tag} split: {e}"));
-    let mut codes = Vec::with_capacity(units.len());
-    for unit in units {
-        let verified =
-            ace_av_core::verify_mir(&unit).unwrap_or_else(|e| panic!("{tag} verify_mir: {e:?}"));
-        let abc = ace_av_core::encode_abc(verified.module())
-            .unwrap_or_else(|e| panic!("{tag} encode_abc: {e:?}"));
-        let decoded = ace_av_core::decode_abc(&abc.to_flat())
-            .unwrap_or_else(|e| panic!("{tag} decode_abc: {e:?}"));
-        let loaded = ace_av_core::verify_abc(decoded, &verified.module().owner)
-            .unwrap_or_else(|e| panic!("{tag} verify_abc: {e:?}"));
-        codes.push(std::sync::Arc::new(
-            ace_av_core::function_code::FunctionCode::admit_unit(loaded, 1)
-                .unwrap_or_else(|e| panic!("{tag} admit_unit: {e:?}")),
-        ));
-    }
-    let snap = ace_av_core::program_snapshot::ProgramSnapshot::link(codes, entry, 1)
-        .unwrap_or_else(|e| panic!("{tag} link: {e}"));
-    PreparedAv {
-        snap: std::sync::Arc::new(snap),
-        needs_platform: needs_in,
-    }
+    let program = ace_aac_syntax_conformance::m4_native::native_program(tag, &files)
+        .unwrap_or_else(|e| panic!("{tag}: {e}"));
+    PreparedAv { program }
 }
 
 impl PreparedAv {
@@ -382,57 +258,10 @@ impl PreparedAv {
     }
 
     pub(crate) fn run_env(&self, tag: &str, env: &[(&str, &str)]) -> String {
-        let grants: Vec<String> = if self.needs_platform {
-            PLATFORM_CAPS.iter().map(|s| (*s).to_string()).collect()
-        } else {
-            Vec::new()
-        };
-        let limits = ace_av_core::ExecLimits {
-            max_steps: 4_000_000_000,
-            wall: std::time::Duration::from_secs(60),
-            max_slot_bytes: 512 * 1024 * 1024,
-            ..ace_av_core::ExecLimits::default()
-        };
-        let mut backend = LinuxPlatformIo::default();
-        for (k, v) in env {
-            backend
-                .env_overrides
-                .insert(k.as_bytes().to_vec(), Some(v.as_bytes().to_vec()));
-        }
-        let (out, _trace, _) = ace_av_core::av::execute_program_platform(
-            &self.snap,
-            &limits,
-            &ace_av_core::CancelFlag::default(),
-            &grants,
-            None,
-            &mut backend,
-        )
-        .unwrap_or_else(|e| panic!("{tag} platform: {}: {}", e.code, e.message));
-        let bytes = match out {
-            ExecOutcome::Success {
-                value: Value::Str(h),
-                ..
-            } => h.bytes().to_vec(),
-            other => panic!("{tag}: unexpected AV outcome {other:?}"),
-        };
-        String::from_utf8(bytes).unwrap_or_else(|e| panic!("{tag} utf8: {e}"))
+        ace_aac_syntax_conformance::m4_native::run_native_env(&self.program, tag, env)
+            .unwrap_or_else(|e| panic!("{tag}: {e}"))
     }
 }
-
-pub(crate) const PLATFORM_CAPS: &[&str] = &[
-    "platform.clock",
-    "platform.mem",
-    "platform.io.write",
-    "platform.io.stdout",
-    "platform.io.stderr",
-    "platform.io.stdin",
-    "platform.file",
-    "platform.file.path",
-    "platform.env",
-    "platform.entropy",
-    "platform.process",
-    "platform.process.argv",
-];
 
 pub(crate) fn auto_lit(s: &str) -> String {
     let mut out = String::from("\"");

@@ -6496,6 +6496,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
             hir::ExprKind::ListPush { list, value } => {
                 let l = self.place_mut_chain(list, out)?;
                 let v = self.owned_or_plain_child(value, out)?;
+                let v = self.owned_text_into_list(list, value, v, out)?;
                 out.push(RStmt::EvalExpr {
                     expr: self.wrap_consume(
                         id,
@@ -6513,6 +6514,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 let l = self.place_mut_chain(list, out)?;
                 let i = self.list_index_i32(index, out)?;
                 let v = self.owned_or_plain_child(value, out)?;
+                let v = self.owned_text_into_list(list, value, v, out)?;
                 out.push(RStmt::EvalExpr {
                     expr: self.wrap_consume(
                         id,
@@ -6533,6 +6535,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 let l = self.place_mut_chain(list, out)?;
                 let i = self.list_index_i32(index, out)?;
                 let v = self.owned_or_plain_child(value, out)?;
+                let v = self.owned_text_into_list(list, value, v, out)?;
                 out.push(RStmt::EvalExpr {
                     expr: self.wrap_consume(
                         id,
@@ -6941,6 +6944,58 @@ impl<'a, 'v> CollLower<'a, 'v> {
             },
             _ => o,
         })
+    }
+
+    /// A value stored into a list of owned text must be owned text: an
+    /// operand that renders as a borrowed `&str` (a view param or local, a
+    /// literal view, directly or under a `.move`) is cloned into a temp. Any
+    /// other value is returned unchanged.
+    fn owned_text_into_list(
+        &mut self,
+        list: hir::ExprId,
+        value: hir::ExprId,
+        lowered: RExpr,
+        out: &mut Vec<RStmt>,
+    ) -> Result<RExpr, A2xReject> {
+        if !matches!(self.list_elem_of(list), Ok(Ty::StrOwned)) {
+            return Ok(lowered);
+        }
+        let cty = self
+            .view
+            .resolve_use_ty(self.f.body.exprs[value.0 as usize].ty)?;
+        if !matches!(cty, Ty::Str | Ty::StrOwned) {
+            return Ok(lowered);
+        }
+        let mut read = value;
+        while let Some(hir::ExprKind::Move { inner }) =
+            self.f.body.exprs.get(read.0 as usize).map(|e| &e.kind)
+        {
+            read = *inner;
+        }
+        let borrowed = self.text_operand_is_view(read)
+            || matches!(
+                &self.f.body.exprs[read.0 as usize].kind,
+                hir::ExprKind::ReadLocal { local }
+                    if self.f.body.locals.get(local.0 as usize).is_some_and(|d| {
+                        matches!(d.role, hir::LocalRole::Param | hir::LocalRole::Capture)
+                            && !matches!(d.param_mode, hir::ParamMode::MoveOwn)
+                    })
+            );
+        if !borrowed {
+            return Ok(lowered);
+        }
+        Ok(self.borrowed_text_clone(value, lowered, out))
+    }
+
+    /// Clone a lowered borrowed text into an owned temp.
+    fn borrowed_text_clone(
+        &mut self,
+        child: hir::ExprId,
+        lowered: RExpr,
+        out: &mut Vec<RStmt>,
+    ) -> RExpr {
+        self.checked_temp_ty("a2x_str_clone", vec![lowered], child, out, Ty::StrOwned)
+            .expect("a2x_str_clone of a text operand")
     }
 
     fn list_elem_of(&self, list_place: hir::ExprId) -> Result<Ty, A2xReject> {

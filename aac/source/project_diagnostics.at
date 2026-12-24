@@ -296,6 +296,23 @@ fn push_error_rows(rows List<List<int>>, files List<List<int>>, ast List<List<in
     return n
 }
 
+// PLAN-1440: the refusal classes of ONE projected row, as one code per
+// case (0 = located and valid). The report below and the structured check
+// response (`aac/source/check_response.at`) share this single classifier.
+pub fn refuse_none() int { return 0 }
+pub fn refuse_unknown_file() int { return 1 }
+pub fn refuse_unknown_row() int { return 2 }
+pub fn refuse_owner() int { return 3 }
+pub fn refuse_boundary() int { return 4 }
+
+pub fn refusal_name(code int) Str {
+    if (code == refuse_unknown_file()) { return "UNKNOWN-FILE" }
+    if (code == refuse_unknown_row()) { return "UNKNOWN-ROW" }
+    if (code == refuse_owner()) { return "OWNER-MISMATCH" }
+    if (code == refuse_boundary()) { return "BAD-BOUNDARY" }
+    return "LOCATED"
+}
+
 fn file_base(files List<List<int>>, id int) int {
     var i = 0
     for (i * 6 + 5 < paged_len(files)) {
@@ -324,7 +341,7 @@ pub fn stage_name(stage int) Str {
     return "ordinary"
 }
 
-fn bind_code_name(code int) Str {
+pub fn bind_code_name(code int) Str {
     if (code == bind_unresolved()) { return "bind.unresolved" }
     if (code == source_unresolved()) { return "source.unresolved" }
     if (code == bind_module()) { return "source.module-missing" }
@@ -360,10 +377,11 @@ fn at_scalar_boundary(bytes List<List<int>>, length int, at int) bool {
 
 // The enclosing top-level declaration of a project-absolute offset: the
 // SMALLEST row whose parent is the `program` row (never `program` itself)
-// that contains it — `DECL <kind> <rel_start>..<rel_end>` with its own file-relative range,
-// or `DECL -` when no declaration row contains it.
-fn related_declaration(files List<List<int>>, ast List<List<int>>, abs_start int) Str {
-    var best = ""
+// that contains it. `related_row` is that row (-1 when none contains the
+// offset); `related_declaration` renders it as `DECL <kind> <rel_start>..<rel_end>`
+// with its own file-relative range, or `DECL -`.
+pub fn related_row(ast List<List<int>>, abs_start int) int {
+    var best = -1
     var best_len = 0
     var row = 0
     for (row < paged_len(ast) / ast_stride()) {
@@ -373,17 +391,42 @@ fn related_declaration(files List<List<int>>, ast List<List<int>>, abs_start int
         let parent = paged_get(ast, at + ast_parent())
         let top_level = parent >= 0 && ast_kind_name(List<int>.new(), paged_get(ast, parent * ast_stride() + ast_kind())) == "program"
         if (top_level && s <= abs_start && abs_start < e) {
-            if (best == "" || e - s < best_len) {
-                let id = paged_get(ast, at + ast_source())
-                let base = file_base(files, id)
-                best = "DECL " + ast_kind_name(List<int>.new(), paged_get(ast, at + ast_kind())) + " " + from_int(s - base) + ".." + from_int(e - base)
+            if (best < 0 || e - s < best_len) {
+                best = row
                 best_len = e - s
             }
         }
         row = row + 1
     }
-    if (best == "") { return "DECL -" }
     return best
+}
+
+fn related_declaration(files List<List<int>>, ast List<List<int>>, abs_start int) Str {
+    let row = related_row(ast, abs_start)
+    if (row < 0) { return "DECL -" }
+    let at = row * ast_stride()
+    let base = file_base(files, paged_get(ast, at + ast_source()))
+    return "DECL " + ast_kind_name(List<int>.new(), paged_get(ast, at + ast_kind())) + " " + from_int(paged_get(ast, at + ast_start()) - base) + ".." + from_int(paged_get(ast, at + ast_end()) - base)
+}
+
+// Validate ONE row against the identity table, its own AST binding, the file
+// bounds and the scalar boundaries of the original bytes (see
+// `refusal_name`). An empty range at the end of the file is legal.
+pub fn row_refusal(files List<List<int>>, src List<List<int>>, ast List<List<int>>, id int, start int, end int, ast_row int) int {
+    let base = file_base(files, id)
+    if (base < 0) { return refuse_unknown_file() }
+    let length = file_len(files, id)
+    if (ast_row >= 0) {
+        if (ast_row >= paged_len(ast) / ast_stride()) { return refuse_unknown_row() }
+        if (paged_get(ast, ast_row * ast_stride() + ast_source()) != id) { return refuse_owner() }
+    }
+    if (start < 0 || end < start || end > length) { return refuse_owner() }
+    var fb = paged_new()
+    var flat = List<int>.new()
+    paged_read_range(src, base, base + length, flat)
+    fb = paged_from_flat(flat)
+    if (!at_scalar_boundary(fb, length, start) || !at_scalar_boundary(fb, length, end)) { return refuse_boundary() }
+    return refuse_none()
 }
 
 // Project ONE diagnostic row against the identity table and the original
@@ -397,24 +440,23 @@ fn project_row(files List<List<int>>, inventory Str, src List<List<int>>, ast Li
     let base = file_base(files, id)
     let length = file_len(files, id)
     let name = file_name(inventory.clone(), id)
-    if (base < 0) { return head + " UNKNOWN-FILE " + from_int(id) }
     // A row-based diagnostic carries its own binding: the AST row it names
     // was produced in ONE file. A record that claims another file for that row
     // is a wrong-owner record — named, never re-homed.
-    if (ast_row >= 0) {
-        if (ast_row >= paged_len(ast) / ast_stride()) { return head + " UNKNOWN-ROW " + name }
-        if (paged_get(ast, ast_row * ast_stride() + ast_source()) != id) { return head + " OWNER-MISMATCH " + name + " row=" + from_int(ast_row) + " " + from_int(start) + ".." + from_int(end) }
-    }
+    let why = row_refusal(files, src, ast, id, start, end, ast_row)
+    if (why == refuse_unknown_file()) { return head + " UNKNOWN-FILE " + from_int(id) }
+    if (why == refuse_unknown_row()) { return head + " UNKNOWN-ROW " + name }
+    if (why == refuse_owner() && ast_row >= 0 && paged_get(ast, ast_row * ast_stride() + ast_source()) != id) { return head + " OWNER-MISMATCH " + name + " row=" + from_int(ast_row) + " " + from_int(start) + ".." + from_int(end) }
     // A row-based producer's source class: a generated (synthetic) AST row is
     // synthetic source, an author row stays ordinary.
     var kind = stage
     if (ast_row >= 0 && (flags & flag_generated()) != 0) { kind = stage_synthetic() }
-    if (start < 0 || end < start || end > length) { return head + " OWNER-MISMATCH " + name + " " + from_int(start) + ".." + from_int(end) + " len=" + from_int(length) }
+    if (why == refuse_owner()) { return head + " OWNER-MISMATCH " + name + " " + from_int(start) + ".." + from_int(end) + " len=" + from_int(length) }
+    if (why != refuse_none()) { return head + " BAD-BOUNDARY " + name + " " + from_int(start) + ".." + from_int(end) }
     var fb = paged_new()
     var flat = List<int>.new()
     paged_read_range(src, base, base + length, flat)
     fb = paged_from_flat(flat)
-    if (!at_scalar_boundary(fb, length, start) || !at_scalar_boundary(fb, length, end)) { return head + " BAD-BOUNDARY " + name + " " + from_int(start) + ".." + from_int(end) }
     var lines = paged_new()
     build_line_index(fb, length, lines)
     var points = paged_new()

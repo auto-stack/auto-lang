@@ -10,6 +10,7 @@ use app.semantic_tree.child_with_kind
 use app.semantic_tree.child_with_role
 use app.semantic_tree.first_child
 use app.semantic_tree.kind
+use app.semantic_tree.kind_is
 use app.semantic_tree.next_sibling
 use app.semantic_tree.spelling
 
@@ -234,6 +235,16 @@ fn wrapped_annotation(pg List<int>, ast List<List<int>>, links List<List<int>>, 
 
 fn annotation(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, types List<List<int>>, row int, fuel List<int>, deadline i64) int {
     let node_kind = kind(pg, ast, row)
+    if (node_kind == "age-model-ty" || node_kind == "age-msg-ty" || node_kind == "age-param-ty") {
+        let direct = primitive(spelling(src, ast, row))
+        if (direct > 0) { return direct }
+        let inner = first_child(links, row)
+        if (inner >= 0 && kind_is(pg, ast, inner, "ident")) {
+            let nominal = paged_get(uses, inner)
+            if (nominal >= 0 && decl_category(declarations, nominal) == type_decl()) { return paged_get(facts, nominal) }
+        }
+        return 0
+    }
     if (annotation_wrapper(node_kind.clone())) {
         return wrapped_annotation(pg, ast, links, src, declarations, uses, facts, row)
     }

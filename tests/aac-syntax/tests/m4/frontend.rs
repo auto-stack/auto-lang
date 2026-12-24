@@ -385,6 +385,11 @@ fn run_av_auto_package_str_with_caps(
     max_slot_bytes: Option<usize>,
     platform_caps: &[&str],
 ) -> Result<String, String> {
+    // The native lane runs the same closure as a built program; only the
+    // executor-specific limits and platform grants stay on the AV.
+    if platform_caps.is_empty() && max_slot_bytes.is_none() {
+        return ace_aac_syntax_conformance::m4_native::run_native(tag, files);
+    }
     let (raw_std_inputs, needs_in) =
         ace_source_query::modules::packages::assemble_auto_package_stdlib_inputs(files);
     // Keep only transitively imported std modules so debug test compile time
@@ -438,6 +443,9 @@ fn run_av_sys_str_with_caps(
     files: &[(String, String)],
     platform_caps: &[&str],
 ) -> Result<String, String> {
+    if platform_caps.is_empty() {
+        return ace_aac_syntax_conformance::m4_native::run_native(tag, files);
+    }
     let mut ctx = ace_core::source::packages::PackageAssemblyContext::new(
         ace_core::source::packages::AssemblyBackend::Av,
         ace_core::source::packages::ProviderChoice::Auto,
@@ -518,6 +526,9 @@ fn run_av_str(
     files: &[(String, String)],
     max_slot_bytes: Option<usize>,
 ) -> Result<String, String> {
+    if max_slot_bytes.is_none() {
+        return ace_aac_syntax_conformance::m4_native::run_native(tag, files);
+    }
     run_av_str_with_caps(tag, files, max_slot_bytes, &[])
 }
 
