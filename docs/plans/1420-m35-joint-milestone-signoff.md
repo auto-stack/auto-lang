@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1420
-status: executing
+status: reviewed
 feature_name: M3.5 S5d · Windows、Spark 与 Aunix 联合签收
 author: [Codex]
 created_at: 2026-12-20
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case, auto-abi, auto-av, auto-ac]
-current_step: 5
+current_step: 6
 total_steps: 8
 ---
 
@@ -128,7 +128,7 @@ python -B scripts/m35_group_audit.py --out "$P/groups.json"
 - [x] T-03 · work · 接 T-01，按 1397 §9 与指南 §10 复核双宿主、同代执行、错件拒收与回退。V-03，AC-02。
 - [x] T-04 · work · 接 T-02，先核 OS-101、首轮五案、延期清单、OS-102、L1/L2 和 W4。收 1445 最终交付和 OS-112 正式报告后核同版、集中验收键与未闭项，补 Win 两环境差额。V-02、04，AC-02。
 - [x] T-05 · work · 接 T-03、04，复算 1408、1409，核修复重放与回退，交 §9 分平台结果及 M4～M13 采用表。V-05、06，AC-03。
-- [ ] T-06 · review · 接全部 work，独立复核 V-01～06，抽查真实结果和变异拒绝，记录遗漏、告警、规范影响与结论。AC-04。
+- [x] T-06 · review · 接全部 work，独立复核 V-01～06，抽查真实结果和变异拒绝，记录遗漏、告警、规范影响与结论。AC-04。
 - [ ] T-07 · merge · 复审通过后重核冻结差额与受影响完整组并集。按 `docs/plans/.last-batch-regression.json` 核覆盖，在主检出单实例落实十号和里程碑 `cargo t all`，同版去重，保留原排除。核 1445 的 AAC 身份差额和原 43 项，保留 1419 批次首败。V-06，AC-05。
 - [ ] T-08 · merge · 接 T-07，完成联合记录、路线交接与归档，摘要入 §9。核实材料归属、占用与实际路径，更新登记，按仓规经 wt-guard clean 后清理本案树。AC-05。
 
@@ -272,6 +272,11 @@ python -B scripts/m35_group_audit.py --out "$P/groups.json"
 
 - **本轮新增收据 SHA-256（`plan-artifacts/plan-1420/auto-lang/r01/`）**：`t04/posthandoff.json` `528ef0a9c270cf27de84e960daeb5be9d26e36638cff68de4d4d7a7712539ca1`、`t04/v04-posthandoff.json` `8fd6f8f765fc797a8c0941323899af3b9833894bf28e058eff3d89e85c2064be`、`t04/win-delta-1445/fixed/results.json` `483099b9c709b1448c496f5df413db0307887b95c36f67d64b404b3b670ec317`、`t05/groups-post1445.json` `cb657a425ef9c61ddb7be49d0855482fa972583bc5ad1f4d1c62d778663ec995`、`t05/audit-t05-posthandoff.json` `4580cd33d9ca2ff1282fd3170569483daae461c0d00bb77b3c0294061d4760e0`。
 - **进入 `T-06` 复审 / `T-07` `cargo t all` 前需裁定项**：`audit-t05-posthandoff.json` 实态判为 `needs_scope_ruling_or_conditional`——3 项挂起：① `028-launcher` AV（OS-105 行 72/75）；② `os-config` A2R（行 143/145，`SD-03` 集成）；③ `auto-lang` `Cargo.lock` 漂移（`4eac70aa57`）。另注 `Config-020`（`execution_done 6/6` 未归档）与 `auto-os-distro` 未推送 `936e5b7b3d`。
+
+### 2026-12-24 · stage: review · PLAN-1420 r4 · outcome: pass · next: T-07 cargo t all & T-08 merge
+
+- **用户两项裁定落地**：① 独立 L0 工作树 `fix-cargo-lock-a2r-std-chrono` 已补齐 `Cargo.lock` 缺失的 `a2r-std` `chrono` 条目并快进合入 `master@9fbe2dd587`（SHA-256 `422E0F5160C7604A7C695DB3FA8648177F5D2FF8BB298324B8680265391ED31E`，`wt-guard: clean`，已清理）；`lang-1420` 专树已同步至 `9fbe2dd587`（同时纳入 `a8639af194` `PLAN-035` 宿主 ops，交 `T-07` 覆盖）。② 批准按 M3 `PLAN-1419` 先例执行 **M3.5 S5d 有条件联合签收**，将 `OS-112` 两项跨仓回归具名记入 `KNOWN-DEBT-AND-RISKS.md` 与交付报告，立即推进 `T-06`～`T-08`。
+- **独立终审（`T-06` `[x]`）**：独立只读 `research` 子代理（`df031a4c-40b0-4476-9325-b9bceed8e893`）给出 **`pass`**（0 阻断 / 7 非阻断备注），全部 15 份 `r01` 收据 SHA-256 与 §9 逐字节核对一致，详见 [plan-1420.md](../reviews/plan-1420.md)。无 SD 项、无代码改动、无 `.autoos/specs.json` 写入。
 
 ## 10. 待澄清事项
 
