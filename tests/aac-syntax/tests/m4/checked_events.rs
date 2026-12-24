@@ -1112,9 +1112,10 @@ fn v03_spec_parameter_constraint_in_handler_and_ordinary() {
         .collect();
     let reports = analyze(&programs);
     // A satisfying type argument passes every shared check. The checked HIR
-    // publication does not lower a method call on a spec-typed parameter
-    // yet (`x.tag()` in `read`): it refuses at that call and publishes no
-    // ABC byte.
+    // has no representation for a parameter typed by a spec: it refuses the
+    // program at the first method call on it (`x.tag()` in `read`; the same
+    // function without any call is refused at the parameter) and publishes
+    // no ABC byte.
     assert_clean_stages(&reports[0], &[("main", sources[0].as_str())]);
     let parsed = parse_ast_rows(&sources[0], 0);
     let call = span_of(&sources[0], "x.tag()");
