@@ -355,6 +355,9 @@ class CargoRules(unittest.TestCase):
          "ace-source-query", "ace-source-cte"),
         ("crates/auto-host-runtime/Cargo.toml", "auto-lang-ace-host", "../auto-lang-ace-host",
          "L04", "auto-host-runtime", "auto-lang-ace-host"),
+        # the same cited whitelist also forbids the ace-comptime* probes
+        ("crates/source-cte/Cargo.toml", "ace-comptime", "../comptime", "L02",
+         "ace-source-cte", "ace-comptime"),
     ]
 
     def assert_resolvable(self, index, expected_hits=1):
@@ -387,6 +390,9 @@ class CargoRules(unittest.TestCase):
 
     def test_resolvable_facade_to_implementation_reports_start_end_and_path(self):
         self.assert_resolvable(3)
+
+    def test_resolvable_cte_to_comptime_probe_reports_start_end_and_path(self):
+        self.assert_resolvable(4)
 
     def test_removing_only_the_rule_lets_the_counterexample_pass(self):
         manifest, dep, rel, rule, start, end = self.RESOLVABLE[0]

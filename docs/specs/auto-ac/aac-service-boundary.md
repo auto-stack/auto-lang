@@ -96,7 +96,7 @@ PLAN-1051 在 Windows x64 MSVC 上交付 AAC 的机器后端和 AV 编译时执�
 | 规则 | 起点 | 不得到达 | 出处 |
 |---|---|---|---|
 | L01 | `ace-source-cte` | `ace-av` | `crates/source-cte/Cargo.toml` |
-| L02 | `ace-source-cte` | `ace-native` | 同上 |
+| L02 | `ace-source-cte` | `ace-native`、`ace-comptime*` 探针包 | 同上 |
 | L03 | `ace-source-query` | `ace-source-cte`、`ace-av`、`ace-native`、`ace-lowering`、`ace-abi`、`ace-a2x-*` | `crates/source-query/Cargo.toml` |
 | L04 | `auto-host-runtime` | `auto-lang-ace-host` | `crates/auto-host-runtime/Cargo.toml` |
 

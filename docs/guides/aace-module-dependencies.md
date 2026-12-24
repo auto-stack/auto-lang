@@ -115,7 +115,7 @@ Cargo 看不到这一层：`tests/aac-syntax` 只声明 `ace-source-query`、`ac
 | 规则 | 起点 | 禁止到达 | 出处 |
 |---|---|---|---|
 | L01 | `ace-source-cte` | `ace-av` | `crates/source-cte/Cargo.toml` 白名单注释 |
-| L02 | `ace-source-cte` | `ace-native` | 同上 |
+| L02 | `ace-source-cte` | `ace-native`、`ace-comptime*` 探针包 | 同上 |
 | L03 | `ace-source-query` | `ace-source-cte`、`ace-av`、`ace-native`、`ace-lowering`、`ace-abi`、`ace-a2x-*` | `crates/source-query/Cargo.toml` 方向注释 |
 | L04 | `auto-host-runtime` | `auto-lang-ace-host` | `crates/auto-host-runtime/Cargo.toml` 中立门面说明 |
 

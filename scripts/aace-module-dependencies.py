@@ -81,7 +81,7 @@ RULES = [
         "id": "L02",
         "start": "ace-source-cte",
         "forbidden": ["ace-native"],
-        "any_of": [],
+        "any_of": ["ace-comptime"],
         "source": "crates/source-cte/Cargo.toml: never ace-native or the ace-comptime* probes",
     },
     {
