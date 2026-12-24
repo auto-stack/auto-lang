@@ -8482,13 +8482,13 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **关闭条件**：更新 `verify_spark_settings.py` 与制包调用以使用随包密封 `--native-lib` 且不传 `AUTOTERM_ENGINE_DLL`，在 Spark 复验 `os-config` A2R 第 143/145 行。
 - **关闭记录**　[OS-113 §3、§4](../../../auto-os/docs/reports/plan-113.md) 使用 `auto-os@00ffb145` 和 `auto-os-config@30ca3d95`，第 143、145 行、5 项侧车负控及来宾 PTY 均通过。Config 变基后以 `0b9445f5` 交付，补丁等价。两项 Spark 关闭记录均不代签 Win 端的采用版本。
 
-## D-BATCH-1420-WEB-SUBSTR-TEST — `4eac70aa57` 变更 `substr` 发射后 `auto-generation-core` 断言过期（OPEN，2026-12-24 PLAN-1420 T-07 `cargo t all` 观测）
+## D-BATCH-1420-WEB-SUBSTR-TEST — `4eac70aa57` 变更 `substr` 发射后 `auto-generation-core` 断言过期（CLOSED，2026-12-24 PLAN-1420 首败与 Windows 回签）
 
 - **现象**：2026-12-24 `PLAN-1420` `T-07` Windows 主检出单实例 `cargo t all`（`master@e12e4d24b8`，`34/35 PASS, 1 FAIL`，`1,681` 执行，`gate_passed=false`）唯一失败组为 `auto-generation-core`（62/63）：`shared_generation::backend_diagnostic_tests::web_legacy_text_uses_end_or_length_and_preserves_log_calls`（`crates/auto-generation-core/src/shared_generation.rs:1068`）仍断言 `str_substr(&(text), start, other)`。
 - **归因**：提交 `4eac70aa57`（`fix(plan-041): align a2r web emitter with AV string/time/hash semantics`）有意将 `crates/a2x-rust/src/web_lib.rs:2923-2928` `"substr"` 发射改为 Unicode 标量语义 `({r_str}).chars().skip(({from}).max(0) as usize).take(({len}).max(0) as usize).collect::<String>()`，未同步更新该旧断言（同一提交还漏同步 `Cargo.lock` 中 `a2r-std` 的 `chrono`，已由独立 L0 提交 `9fbe2dd587` 修复）。`PLAN-1420` 保持零代码与零测试修改。
 - **owner**：`a2x-rust` web emitter / `plan-041` 维护方。
 - **关闭条件**：在独立 worktree 中对齐该测试断言（或发射语义），通过 `cargo t auto-generation-core` 63/63 及下轮批量回归。
-- **复验进度**　下项 1440 r2 的 `d8c5c19db` 已修复同一断言，Linux 61/61。Windows 63/63 及下轮批量结果待补。
+- **复验关闭**　1440 r2 修复了断言（当前主线 `6074fe1d29`），Linux 61/61。Windows `36222dac65` 的 [`cargo t all` 收据](.last-batch-regression.json)显示 `auto-generation-core` 63/63 通过，包含上述原失败用例。共 1,681 项，34/35 调用通过，退出 1。唯一失败组为 `auto-test-cases + case-pilot`，按 `D-BATCH-1440-AACE-DESIGN59-PIN` 独立跟踪。
 
 ## D-BATCH-1440-PLAN041-SUBSTR-ASSERT — plan-041 改了 `substr` 降级，跨 crate 断言未同步（CLOSED，2026-12-24，PLAN-1440 r2）
 
@@ -8533,12 +8533,13 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：测试治理维护方 / Spark 检出。
 - **关闭条件**：取回该提交（或由维护方重绑 `source_commit` 为现行历史可达的等价提交）后，`web-delivery-controls` 19/19 PASS。
 
-## D-BATCH-1440-AACE-DESIGN59-PIN — `eac3a827c` 改了被 `aac_baseline` 钉住的设计文档 59，七项测试报身份不匹配（OPEN，2026-12-24 PLAN-1440 r2 合入后批次观测）
+## D-BATCH-1440-AACE-DESIGN59-PIN — AAC 1044 的 Design 59 与路线图摘要失配（OPEN，2026-12-24 移交 AACE 研发线）
 
 - **现象**：PLAN-1440 r2 合入后的整仓批次（Spark Linux aarch64，`master@d8c5c19db`）`auto-test-cases+case-pilot` 37/44，失败 `aac_baseline::tests::{v01..v06, roadmap_pin_rejects_stale_tampered_or_missing_row_and_restores}` 共 7 项：`profile.identity.design59: identity docs/design/59-aac-native-bootstrap-and-compiler-subject.md sha256 mismatch: pinned 1345DE82F8F2A4FF actual e4ff16ca7a1d…`。
 - **归因**：提交 `eac3a827c`（`docs(aace): accept M4-M8 on Spark and gate dual-track product migration on M8.5`，2026-12-24）修改了该设计文档（3 行），未同步基线配置里钉住的 sha16。与 PLAN-1440 r2 的改动无关（r2 只动测试代码，不触及 `auto-test-cases` 与该文档）；上一批（`master@e5ae770c9`）该组为绿。
-- **owner**：`eac3a827c` 的作者 / AAC 基线（`profiles.locked.json`）维护方。
-- **关闭条件**：裁定该文档改动是否属于基线范围——属于则更新钉住的身份并重跑基线认证，不属于则回退文档；裁定后 `cargo t auto-test-cases` 全绿。
+- **2026-12-24 Windows 复核**　[1420](../reports/plan-1420.md) 冻结版 `e12e4d24b8` 的 11 项身份一致，含 M2-A 收据的 6,217 字节冻结段。签收后 `4b723c63c4`（原记录 `eac3a827c`）调整了两份文件。`master@36222dac65` 的 [1044 合同](../../crates/auto-lang/test/cases/ace-m2/aac-baseline-1044/contract-profile.tsv)第 3、4 行分别为 Design 59 `1345DE82F8F2A4FF` → `E4FF16CA7A1D0DDE`、AAC 路线图 `AD89A6904D953C7A` → `31CBADF9B3659172`。44 项中 37 项通过，7 项都先报 Design 59。第二处由逐文件核对发现。
+- **责任与范围**　按用户裁定转交 [AACE 研发线](../design/78-v06-aace-and-product-architecture.md#aace-dev)的 AAC 基线维护方。`aace-dev@3833e43316` 的 Design 59 一致，路线图为 `788A30D4072F37B0` → `EC482BCCD7D5BA0D`。两线分别核对，不直接互抄摘要。主线保留失败，M3/M3.5 按原候选收尾。
+- **关闭条件**　逐条核准合同义务及采用版本，保持 985 冻结段和拒绝篡改、缺行、过期值的反控有效。复核 [AAC 校验器](../../crates/auto-test-cases/src/aac_baseline.rs) 的路线图负控，按分支复验 `cargo t auto-test-cases case-pilot`（当前主线 44 项）及后续批次。产品线采纳时另核对应结果。
 
 ## `ace-aac-frontend` 固定组在 `aace-dev` 上依赖未成文的 Gen1 预制（PLAN-1441 发现，2026-12-24）
 

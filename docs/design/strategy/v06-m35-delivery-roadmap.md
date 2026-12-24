@@ -1,6 +1,6 @@
 # v0.6 M3.5 · Spark 与 ARM64 联合交付路线
 
-2026-12-24 · r27 · [联合签收与交接](v06-m3-m35-execution.md) · [本地 Linux 两案](#local-linux) · [交付总览](#dispatch) · [Windows 与 Aunix x64 集中验收](#w-route) · [Spark 交接模板](../../guides/m35-spark-execution.md#w-handoff) · [Windows 队列](#windows) · [Spark 队列](#spark) · [交接与并行](#parallel) · [S4d 双端交接](#s4d) · [本批四案](#batch3) · [计划索引](#plans) · [首发应用与容量评估](#later) · [版本路线](../../roadmap-v0.6.md#v06-m35) · [Design 83](../83-spark-native-linux-and-arm64.md) · [执行指南](../../guides/m35-spark-execution.md) · [M3 联合排期](v06-m3-wave45.md)
+2026-12-24 · r28 · [联合签收与交接](v06-m3-m35-execution.md) · [本地 Linux 两案](#local-linux) · [交付总览](#dispatch) · [Windows 与 Aunix x64 集中验收](#w-route) · [Spark 交接模板](../../guides/m35-spark-execution.md#w-handoff) · [Windows 队列](#windows) · [Spark 队列](#spark) · [交接与并行](#parallel) · [S4d 双端交接](#s4d) · [本批四案](#batch3) · [计划索引](#plans) · [首发应用与容量评估](#later) · [版本路线](../../roadmap-v0.6.md#v06-m35) · [Design 83](../83-spark-native-linux-and-arm64.md) · [执行指南](../../guides/m35-spark-execution.md) · [M3 联合排期](v06-m3-wave45.md)
 
 **目标**　按 [Spark First](../83-spark-native-linux-and-arm64.md#spark-first) 组织开发。S 线 25、[X 线](#cross) 5、[D 线](#d-route) 8、[W 线](#w-route) 5、[L 线](#local-linux) 2。共 **45 个交付单元，全部闭项**。[S5b](#s5b) 沿用 OS-105 原始台账，首发五款补验，非首发 89 行按用户裁定移交 M8 完成后。
 
@@ -8,7 +8,7 @@
 
 ## 0. 交付总览与两端签收记录
 
-**45/45 个单元全部归档/闭项（M3.5 S5d 有条件联合签收完成）。** 57 份主线跟踪文件中 57 份已归档：[1445](../../plans/archive/1445-m35-spark-explorer-aac-term-repairs.md)、[OS-112](../../../../auto-os/docs/plans/archive/112-m35-spark-arm64-joint-revalidation.md) 与 [1420](../../plans/archive/1420-m35-joint-milestone-signoff.md)（[联合报告](../../reports/plan-1420.md)）均已完成复审与归档。签收后 OS-113 已关闭 Spark 两项应用债务并补齐来宾交互。Win 按[收尾顺序](v06-m3-m35-execution.md#win-followup)核对采用版本和 `D-BATCH-1420-WEB-SUBSTR-TEST`。详见[遗留债务与后续复验](v06-m3-m35-execution.md#sequence)。
+**45/45 个单元全部归档/闭项（M3.5 S5d 有条件联合签收完成）。** 57 份主线跟踪文件中 57 份已归档：[1445](../../plans/archive/1445-m35-spark-explorer-aac-term-repairs.md)、[OS-112](../../../../auto-os/docs/plans/archive/112-m35-spark-arm64-joint-revalidation.md) 与 [1420](../../plans/archive/1420-m35-joint-milestone-signoff.md)（[联合报告](../../reports/plan-1420.md)）均已完成复审与归档。签收后 OS-113 已关闭 Spark 两项应用债务并补齐来宾交互。Windows 已核对采用版本，Web 断言已复验关闭。M3 和 M3.5 共用 [`v0.6-M3.5` 阶段标签](v06-m3-m35-execution.md#joint-tag)。详见[遗留债务与后续复验](v06-m3-m35-execution.md#sequence)。
 
 **采用版本**　区分原实测、变基后主线和实际装载版本。保留原始首次失败，首发 9 行、AutoTerm 包差额、S5b-K 业务子项各自核对。[Win 交接](v06-m3-m35-execution.md#win-start)列出候选、冻结制品与恢复来源。
 
@@ -35,7 +35,7 @@ W1、W2、W3a、W3b 和 W4 均已归档。下表保留各线交付时的范围�
 | W3b | [OS-102](../../../../auto-os/docs/plans/archive/102-m35-aunix-wayland-acceptance.md) 已归档 | r14 共 70 通过、50 已批准不适用，已交 H4 | 核 V-09、现场与恢复证据 |
 | W4 | [1401](../../plans/archive/1401-m35-windows-milestone-signoff.md) 已归档 8/8 | 274 键全部闭项，221 通过、53 已批准不适用、0 失败、0 待验、0 受阻；剩余项为债务 D-1401-01～04 | 已由 [1420](../../plans/archive/1420-m35-joint-milestone-signoff.md)（[报告](../../reports/plan-1420.md)）完成复核并归档 |
 
-**Win 顺序（已完成）**　[1420](../../plans/archive/1420-m35-joint-milestone-signoff.md) r4 已完成 **M3.5 S5d 有条件联合签收**并归档（`T-07` `cargo t all` 34/35 PASS / 1 FAIL，`D-BATCH-1419-AAC-ROADMAP-PIN` 已闭环，新债 `D-BATCH-1420-WEB-SUBSTR-TEST`），保留 1419 历史结论。
+**Win 顺序（已完成）**　[1420](../../plans/archive/1420-m35-joint-milestone-signoff.md) r4 已完成 **M3.5 S5d 有条件联合签收**并归档（`T-07` `cargo t all` 34/35 PASS / 1 FAIL，`D-BATCH-1419-AAC-ROADMAP-PIN` 已闭环，当轮 `D-BATCH-1420-WEB-SUBSTR-TEST` 于后续批次关闭），保留 1419 历史结论。
 
 <a id="spark"></a>
 
@@ -318,7 +318,7 @@ UI-277、S2e 和 S5b 可在已验范围内复用 L1 结果。L2 交可复核的�
 
 <a id="s5d"></a>
 
-**[S5d · Lang-1420 联合签收](../../plans/archive/1420-m35-joint-milestone-signoff.md) ✅ 已归档（2026-12-24，有条件联合签收）。** 见[交付报告](../../reports/plan-1420.md)与[独立终审](../../reviews/plan-1420.md)（`pass` 0/7）；四环境核验、`cargo t all` 34/35（`D-BATCH-1419-AAC-ROADMAP-PIN` 闭环）与 M4～M13 采用结论已落盘，签收时登记的 `D-M35-OS112-LAUNCHER-AV`、`D-M35-OS112-CONFIG-A2R-SD03` 已由 OS-113 关闭。`D-BATCH-1420-WEB-SUBSTR-TEST` 待 Windows 复验。
+**[S5d · Lang-1420 联合签收](../../plans/archive/1420-m35-joint-milestone-signoff.md) ✅ 已归档（2026-12-24，有条件联合签收）。** 见[交付报告](../../reports/plan-1420.md)与[独立终审](../../reviews/plan-1420.md)（`pass` 0/7）；四环境核验、`cargo t all` 34/35（`D-BATCH-1419-AAC-ROADMAP-PIN` 闭环）与 M4～M13 采用结论已落盘，签收时登记的 `D-M35-OS112-LAUNCHER-AV`、`D-M35-OS112-CONFIG-A2R-SD03` 已由 OS-113 关闭。`D-BATCH-1420-WEB-SUBSTR-TEST` 已由 [Windows 整批中的 63/63](v06-m3-m35-execution.md#win-followup) 复验关闭。AAC 后续摘要失配由 AACE 研发线处理。
 
 ### S 线交付条件索引
 
@@ -336,7 +336,7 @@ UI-277、S2e 和 S5b 可在已验范围内复用 L1 结果。L2 交可复核的�
 | S5 | [S5a · OS-101](#s5a) | C01 清单按仓、产品和可执行入口去重，接 S2 模板。覆盖首发和其余 Linux 应用，逐项建立责任计划与重验条件 |
 | S5 | [S5b · 分产品计划](#s5b) | 核五款首发和适用模式。非首发仅保留原始差额及 M8 后责任归属。 |
 | S5 | [S5c · 1408](#s5c) | 已归档。核 174 组与独占计量，缺同版对端权重时不发布总体迁移比例 |
-| S5 | [S5d · Lang-1420](#s5d) · Lang、UI、OS、发行仓 | ✅ 已归档（有条件联合签收，[报告](../../reports/plan-1420.md)）；45/45 单元闭项，3 项开放债务移交 M4～M13 |
+| S5 | [S5d · Lang-1420](#s5d) · Lang、UI、OS、发行仓 | ✅ 已归档（有条件联合签收，[报告](../../reports/plan-1420.md)）；45/45 单元闭项，签收时的三项回归均已复验关闭，原始结果保留 |
 
 **计数**　S0 两项、S1 四项、S2 五项、S3 五项、S4 五项、S5 四项，共 25 项。加 X 线 5 项、D 线 8 项、W 线 5 项、L 线 2 项共 45 项（**45/45 已归档/闭项**）。57 份主线跟踪文件全部归档，M3.5 S5d 有条件联合签收完成。
 

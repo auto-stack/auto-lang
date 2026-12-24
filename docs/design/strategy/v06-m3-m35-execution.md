@@ -1,8 +1,8 @@
 # M3 与 M3.5 联合签收及后续交接
 
-2026-12-24 · 第 9 版 · [签收依据](#win-start) · [M3](v06-m3-delivery-roadmap.md#windows-allocation) · [M3.5](v06-m35-delivery-roadmap.md#dispatch) · [Spark](#spark) · [Windows](#windows) · [Aunix x86-64](#aunix) · [遗留债务](#sequence) · [交接表](#handoff) · [M8 后](#after-m8)
+2026-12-24 · 第 10 版 · [统一标签](#joint-tag) · [签收依据](#win-start) · [M3](v06-m3-delivery-roadmap.md#windows-allocation) · [M3.5](v06-m35-delivery-roadmap.md#dispatch) · [Spark](#spark) · [Windows](#windows) · [Aunix x86-64](#aunix) · [遗留债务](#sequence) · [交接表](#handoff) · [M8 后](#after-m8)
 
-**95 个主线交付单元均已闭项，107 份跟踪文件均已归档。** 签收后补案 OS-113 已归档，Spark 侧无待执行的首发计划。Win 从[收尾顺序](#win-followup)开始核对。 M3 由 [1419](../../reports/plan-1419.md) 签收，M3.5 由 [1420](../../reports/plan-1420.md) 签收。两次均为有条件联合签收，保留原始失败、排除与未验记录。两案未创建阶段标签，正式 `v0.6` 仍按 M13 后的同版联验执行。
+**M3 与 M3.5 已于 2026-12-24 正式收尾。** 95/95 个交付单元闭项，107/107 份主线计划归档。保留 [1419](../../reports/plan-1419.md) 和 [1420](../../reports/plan-1420.md) 的有条件签收结论及失败、排除、未验记录。16 仓共用阶段标签 `v0.6-M3.5`。正式 `v0.6` 仍在 M13 后同版联验。
 
 <a id="win-start"></a>
 
@@ -14,11 +14,38 @@
 
 <a id="win-followup"></a>
 
-### Win 收尾顺序
+### Windows 收尾复核
 
-1. **先核同号计划。** [1420 §3](../../reports/plan-1420.md) 记录的 Win `auto-os@f57d9eaae5` 对应 AutoScape 共享窗口。同步前保留本地工作，按标题、提交和取号记录区分它与 Spark 的 OS-113「首发应用最终修复与 ARM64 复验」。如有冲突，分别保留两案记录，勿覆盖归档或取号簿。
-2. **核对实际采用版本。** 同步 `auto-lang/master` 及 `auto-os`、`auto-launcher`、`auto-os-config` 的 `main`。组合提交 `auto-os@a1b0c78` 锁定 Launcher `49a4b79d` 和 Config `0b9445f5`。Config 实测提交 `30ca3d95` 变基到 Config-020 归档 `d5af935`，补丁一致，仅文档有差异。按 [OS-113 §2.2、§7](../../../../auto-os/docs/reports/plan-113.md) 单独核对 [Explorer 冻结树](#explorer-freeze)，不能直接采用组合指针或 Win 新版。
-3. **两项可并行。** 采用新修复时，在 Windows/x86-64 与 Aunix/x86-64 各自适用范围复验 Launcher 启动、Config 随包库与 PTY、安装和回退。另在 Windows 复验下方 [Web 断言及批量回归](#sequence)。记录实际版本、适用范围、结果和未验项，补充回签，保留已归档的 1419、1420 结论。
+1. **两份 OS-113**　[Windows AutoScape 共享窗口](../../../../auto-os/docs/plans/archive/113-autoscape-desktop-shared-window-launch.md) 由 `f57d9eaae5` 变基为 `9bb379978e`，实现和归档文件逐字节不变。Spark 的[首发修复与 ARM64 复验](../../../../auto-os/docs/plans/archive/113-m35-spark-final-repairs-and-revalidation.md) 随 `a1b0c78` 交付。两案按完整文件名和提交区分，取号簿仍为 114。
+2. **应用与发行件**　按 [OS-113 交付报告](../../../../auto-os/docs/reports/plan-113.md) 核对 Launcher `49a4b79d` 和 Config `0b9445f5`（实测 `30ca3d95`，变基到 Config-020 归档后补丁等价）。组合检查 28 个应用入口齐全，元数据核对 25 个子模块。主检出因 auto-scape 的本地状态文件首检失败，保留原文件后在同版干净检出完整校验 25/25。来宾矩阵复核 10 项 A2R 通过、10 项 AV 排除。`check_d06_candidate.py` 复核原 `d06-r05` 的 6 个应用、35 个载荷文件、ISO、包、发行源及 D04 的 22 项回退材料，退出 0。
+3. **Windows 回归**　`master@36222dac65` 执行 `cargo t all`，35 次调用中 34 通过，执行 1,681 项，退出 1。Web `substr` 原失败用例及所在组 63/63 通过。唯一失败组为 AAC 与 case-pilot（37/44）。[批量收据](../../plans/.last-batch-regression.json)保留原始结果。7 项摘要失败移交 AACE 研发线，详见[债务与复验](#sequence)。
+
+<a id="joint-tag"></a>
+
+### 统一阶段标签 `v0.6-M3.5`
+
+本次用一个附注标签记录 M3 与 M3.5 的收尾版本。1419 第 9 节的 `v0.6-M3` 是当时的单独打标提案，本轮不另建。各仓可用 `git rev-parse "v0.6-M3.5^{commit}"` 回读目标。分支上后续开发提交与阶段标签分别保留。
+
+| 仓库 | 标签指向 | 采用依据 |
+|---|---|---|
+| auto-lang | 本页所在收尾提交 | 父提交 `36222dac65` 为 Windows 复验版本。1419 的 J01 实测 `e8fbe95a9e`、D06 钉源 `6766cd8286` 和 1420 实测 `e12e4d24b8` 分列保留 |
+| auto-os | `c748e1d06635e6b4f5a32c5c86277da59d2955c1` | 两份 OS-113 合流后的桌面宿主及应用指针 |
+| auto-ui | `e24eec1c91ddcc72e5a67e23c05eec11de3b8c01` | 1420 采用的 UI-289 和 Windows 宿主修复 |
+| auto-scape | `d2b32365c436c2dede9131bb71bacefb3d1dc0f0` | 1420 的共享窗口配套版本 |
+| auto-os-config | `0b9445f599cac54754c3c8ccd09300ccac1472b9` | OS-113 随包库验证与 Config-020 归档 |
+| auto-launcher | `49a4b79d847885bd7c4c06eb3012de47d827e548` | OS-113 启动与迟到输入修复 |
+| auto-explorer | `95b196f8d0e1a225bf8792d65e12718524ad83fd` | [复建的冻结树](#explorer-freeze)，单独标记，主线与组合指针不变 |
+| auto-os-distro | `936e5b7b3d06ae8a3b53a287fc6b273a8e1b9a77` | D06 `d06-r05` 发行源 |
+| auto-term | `65a115a994ef5a5a55e8d1c25320a3b2ad55e6d8` | OS-113 采用的侧车源 |
+| auto-notes | `4e3d47e302b674379be4f42e65fd67621f7ecc0d` | OS-113 来宾业务实测版本 |
+| auto-man | `ab21959abd065eac597d798bf482007734f76ced` | 1420 采用的 CLI |
+| auto-web | `f5ea2536d59ec9147fb449eab28cabcbab81c5ae` | 1420 工具链依赖 |
+| auto-down | `c4c9e89cad5e355e86bc1f167b612e75b0823872` | 1420 工具链依赖 |
+| auto-get | `0b49579e97f08d701b1271f3b40519bd17c5209c` | 1419、OS-113 的消费依赖 |
+| auto-todo | `6333ada05566ac695027a28d76051090da1025e6` | OS-113 的同版应用依赖 |
+| auto-parser | `cbd94fc77c783c40fb03b61c97592140294377fe` | OS-113 工具链依赖，沿用当期版本 |
+
+**适用范围**　应用标签记录签收及补案来源。原 x86-64 安装件继续采用 [1419 冻结清单](../../../../auto-os/docs/reports/plan-109-freeze.json)。本次未换包或重新安装，未将 Spark ARM64 结果计作新版在 Windows 或 Aunix x86-64 上的运行结果。今后采用新包时按实际差异复验 Launcher 启动、Config 随包库与 PTY、安装及回退。
 
 ## 1. 统计口径
 
@@ -62,7 +89,7 @@ M3 按 [1419 §2](../../reports/plan-1419.md) 的 50 主项逐项计一次。M3.
 |---|---|---|
 | M3.5 W4 | [1401](../../plans/archive/1401-m35-windows-milestone-signoff.md) · **已归档 8/8** | W4 已签收：274 键全部闭项，221 通过 / 53 已批准不适用 / 0 失败 / 0 待验 / 0 受阻；W3a 15 项经 Windows 实测补跑与用户裁定。剩余项为债务 D-1401-01～04，结论已交 1420 |
 | M3 J01 | [1418](../../plans/archive/1418-m3-language-candidate-acceptance.md) · **已归档 8/8** | 语言分母 47 文件 / 821 Case / 3,104 检查，与 1375 最终候选同分母。Windows 三端在 `e8fbe95a9e` 逐键同版通过并集 AV 753/753、直接 AC 636/636、A2R 670/670（AV 整组单次全绿未取得，torch 墙钟为开放债务 `D-1129-04`）；1078 退出预期 14→15 判失败、ARM64 记录被拒作 Windows 证据两项平台反控通过。T-04 十三个职责组一次通过。Aunix x86-64 原生实跑与回收已交。结论与开放项已交 1419 |
-| M3 J03 | [1419](../../plans/archive/1419-m3-joint-milestone-signoff.md) · **已归档 7/7** | M3 有条件联合签收完成（[报告](../../reports/plan-1419.md)、[复审](../../reviews/plan-1419.md) final pass `f6b7b158`）：50 主项 49/49 前置归档、13 仓锁定（`d06-r05` 不重冻双列）、V-01～V-05 负控全过、`cargo t all` 34/35（AAC 摘要失配，1445 修复后由 1420 复验关闭）、`ace-syntax` 185/185 + `ace-source` 1,449/1,449 PASS；全部 OS-109 转交项与 `D-1129-04` 保持开放交 M4。阶段标签未建、正式 `v0.6` 未发 |
+| M3 J03 | [1419](../../plans/archive/1419-m3-joint-milestone-signoff.md) · **已归档 7/7** | M3 有条件联合签收完成（[报告](../../reports/plan-1419.md)、[复审](../../reviews/plan-1419.md) final pass `f6b7b158`）：50 主项 49/49 前置归档、13 仓锁定（`d06-r05` 不重冻双列）、V-01～V-05 负控全过、`cargo t all` 34/35（AAC 摘要失配，1445 修复后由 1420 复验关闭）、`ace-syntax` 185/185 + `ace-source` 1,449/1,449 PASS；全部 OS-109 转交项与 `D-1129-04` 保持开放交 M4。1419 签收时未建阶段标签，本次采用[统一标签](#joint-tag)，正式 `v0.6` 未发 |
 | M3.5 S5d | [1420](../../plans/archive/1420-m35-joint-milestone-signoff.md) · **已归档 8/8** | [终审通过](../../reviews/plan-1420.md)。Windows `cargo t all` 34/35，`gate_passed=false`。AAC 与 case-pilot 44/44 通过，唯一失败为 Web `substr` 旧断言。两次批量首败各自保留 |
 
 W1 [1399](../../plans/archive/1399-m35-windows-language-aac-acceptance.md)、W2 [1400](../../plans/archive/1400-m35-windows-native-abi-acceptance.md)、W3a [UI-278](../../../../auto-ui/docs/plans/archive/278-m35-windows-ui-desktop-acceptance.md)、W3b [OS-102](../../../../auto-os/docs/plans/archive/102-m35-aunix-wayland-acceptance.md) 已归档。保留 UI-278 复审豁免、DEBT-024/025 和未覆盖范围。W4 [1401](../../plans/archive/1401-m35-windows-milestone-signoff.md) 已归档 8/8（2026-12-22，债务 D-1401-01～04），独立 WinGet [Man-008](../../../../auto-man/docs/plans/archived/008-install-windows-winget.md) 已归档 7/7（`auto-man@7178718`）。
@@ -81,19 +108,20 @@ W1 [1399](../../plans/archive/1399-m35-windows-language-aac-acceptance.md)、W2 
 
 ## 5. 遗留债务与后续复验
 
-[1420 §6、§7](../../reports/plan-1420.md) 签收时登记三项开放债务。OS-113 已关闭两项 Spark 债务，Windows 批次复验仍开放，状态以[债务台账](../../plans/KNOWN-DEBT-AND-RISKS.md)及后续同版复验为准。
+[1420 第 7 节](../../reports/plan-1420.md)登记的三项回归均已按各自范围复验关闭。下表另列签收之后引入的 AAC 摘要问题，其状态为开放，交 [AACE 研发线](../78-v06-aace-and-product-architecture.md#aace-dev)处理。详细条件见[债务台账](../../plans/KNOWN-DEBT-AND-RISKS.md)。
 
 | 编号 | 责任方 | 复验范围 |
 |---|---|---|
 | `D-M35-OS112-LAUNCHER-AV` | auto-launcher | **Spark 已关闭**。OS-113 第 72、75 行独立窗与 RQ 均通过 |
 | `D-M35-OS112-CONFIG-A2R-SD03` | auto-os-config 与制包链 | **Spark 已关闭**。OS-113 第 143、145 行密封侧车通过 |
-| `D-BATCH-1420-WEB-SUBSTR-TEST` | Windows · a2x-rust / PLAN-041 维护方 | **待 Win 复验**。1440 r2 `d8c5c19db` 已更新断言，Linux 61/61。Windows 核 `cargo t auto-generation-core` 63/63 和下轮 `cargo t all`，保留原 34/35 |
+| `D-BATCH-1420-WEB-SUBSTR-TEST` | Windows · a2x-rust / PLAN-041 | **已关闭**。1440 r2 修复后 Linux 61/61，Windows 整批中的 `auto-generation-core` 63/63，原 1420 批次仍为 34/35 |
+| `D-BATCH-1440-AACE-DESIGN59-PIN` | AACE · AAC 1044 | **开放，移交 `aace-dev`**。1420 冻结版 11 项身份一致。`master` 后续调整 Design 59 与 AAC 路线图，两处摘要失配。分别核对两条分支的输入、负控和采用版本，不重开 M3/M3.5 |
 
 - **历史债务**　[1401](../../plans/archive/1401-m35-windows-milestone-signoff.md) 的 `D-1401-01～04` 涉及 Windows 打包、Notes 逐字输入、共用 target 的 Web 源定位及 UI-271 平台断言。[1419 §8](../../reports/plan-1419.md) 的 AV 超时 `D-1129-04` 和 OS-108/109 的安装、应用、恢复及观察项按原状态转交各责任仓。
 - **已复验关闭**　S-07 规范摘要在 [1400](../../plans/archive/1400-m35-windows-native-abi-acceptance.md) 整批 35/35 中复验通过。1419 的 AAC 摘要由 1445 修复，1420 复验 44/44。两次修复均保留各自首次失败。
 - **来宾补验**　Notes 与 Explorer 的对应业务已在 [Spark 来宾](#spark) 补验。非首发 89 行按[原裁定](#after-m8)移交。
 
-**两端批次分开核对。** [1440 的 Spark 批次](../../reports/plan-1440.md) 与 [1420 的 Windows 批次](../../reports/plan-1420.md) 分别保留原始结论。检查 [回归记录](../../plans/.last-batch-regression.json) 时同时核对平台和覆盖提交。1440 T-11 所需历史对象 `e45399a633a1dcf74f70943cf2d2c663791589a6` 在 Spark 缺失，由维护者核对来源，详见[债务台账](../../plans/KNOWN-DEBT-AND-RISKS.md)。
+**两端批次分开核对。** [1440 的 Spark 批次](../../reports/plan-1440.md) 与 [1420 的 Windows 批次](../../reports/plan-1420.md)和本次 Windows 回签分别保留原始结论。检查 [回归记录](../../plans/.last-batch-regression.json) 时同时核对平台和覆盖提交。1440 T-11 所需历史对象 `e45399a633a1dcf74f70943cf2d2c663791589a6` 在 Spark 缺失，由维护者核对来源，详见[债务台账](../../plans/KNOWN-DEBT-AND-RISKS.md)。
 
 <a id="handoff"></a>
 
@@ -139,11 +167,11 @@ W1 [1399](../../plans/archive/1399-m35-windows-language-aac-acceptance.md)、W2 
 
 <a id="explorer-freeze"></a>
 
-### Explorer 只采用 OS-112 实测版
+### Explorer 冻结版与复建记录
 
 本期使用 `auto-explorer@73807229fa264ab7dd716a8212fb9543d1f07e24`，完整 Git tree 为 `7d3ba5c1a02163273057ecbefe93c50e91dc83dc`。保留 1445 的打开修复。Win 后续改进独立开发，合入主线也不自动改变 M3.5 候选。无需回退任何仓库或修改当前 Explorer 组合指针。历史 D06 仍按 1419 处理。
 
-原提交不可取时，按 [OS-113](../../../../auto-os/docs/plans/archive/113-m35-spark-final-repairs-and-revalidation.md) §5.1、V-01 从 `02d8886` 加 `43ec914..0afd1d5` 的完整补丁在独立副本复建。两端先核树号，再记导出文件、工具、实际包和加载件。现有组合 `0afd1d5` 包含额外前端改动，只作对照。复建失败、装载错版或必须改变冻结源码时，保留该项未签并提交最小差额裁定，其他项照常推进。
+原提交无法从远端取回。本次按 [OS-113](../../../../auto-os/docs/plans/archive/113-m35-spark-final-repairs-and-revalidation.md) §5.1、V-01 从 `02d8886` 加 `43ec914..0afd1d5` 的完整补丁在独立副本复建。补丁 36,435 字节，SHA-256 `fd8a5beec17207bca6eef2581f6bb29b14cb8944f0399d299911f471ccccfe0e`。重建提交 `95b196f8d0` 的完整 Git 树与实测树一致。现有组合 `0afd1d5` 包含额外前端改动，只作对照。复建失败、装载错版或必须改变冻结源码时，保留该项未签并提交最小差额裁定，其他项照常推进。
 
 ### OS-112 交付快照
 

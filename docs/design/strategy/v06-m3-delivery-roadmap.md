@@ -1,6 +1,6 @@
 # v0.6 联合 M3 · ACE 语言稳定化与 Aunix 第一代发行
 
-2026-12-24 · r15 · [联合签收与交接](v06-m3-m35-execution.md) · W1、[W2](v06-m3-wave2.md) 全部归档，[W3 语言八项](v06-m3-wave3-language.md)已交付，现场记录与候选冻结见下表。[W4/W5 联合排期](v06-m3-wave45.md)的 1370～1378 已归档。[W6](#wave-6) 的 J01、J02、J03 全部归档（M3 50/50 已归档；J03 [1419](../../plans/archive/1419-m3-joint-milestone-signoff.md) 有条件联签，阶段标签未建、正式 `v0.6` 未发）。承接[版本路线](../../roadmap-v0.6.md#v06-m3)与 [Design 78 §7](../78-v06-aace-and-product-architecture.md#m3-aunix)。本页维护联合 M3 分工与依赖，具体执行状态以各仓正式 Plan 为准。
+2026-12-24 · r16 · [联合签收与交接](v06-m3-m35-execution.md) · W1、[W2](v06-m3-wave2.md) 全部归档，[W3 语言八项](v06-m3-wave3-language.md)已交付，现场记录与候选冻结见下表。[W4/W5 联合排期](v06-m3-wave45.md)的 1370～1378 已归档。[W6](#wave-6) 的 J01、J02、J03 全部归档（M3 50/50 已归档；J03 [1419](../../plans/archive/1419-m3-joint-milestone-signoff.md) 有条件联签，与 M3.5 共用 `v0.6-M3.5` 标签，正式 `v0.6` 未发）。承接[版本路线](../../roadmap-v0.6.md#v06-m3)与 [Design 78 §7](../78-v06-aace-and-product-architecture.md#m3-aunix)。本页维护联合 M3 分工与依赖，具体执行状态以各仓正式 Plan 为准。
 
 **交付目标**　用户从空白测试盘安装 Aunix，拔掉安装介质后能登录、输入中文、打开应用、保存数据、更新并回退。开发者用 AV 调试同一份 Auto 源，用户安装用 ACE A2R 预编译的应用。AC Native 先做同源对照。语言团队交出 AV、直接 AC、A2R 的实测能力矩阵，以及 M4～M7 可沿用的用例与差距表。
 
@@ -26,7 +26,7 @@
 
 ### 主线计划与责任仓 · 2026-12-24
 
-**50/50 主项已归档，M3 有条件联合签收。** [1419 交付报告 §1、§2、§8](../../reports/plan-1419.md) 记录 13 仓身份、`d06-r05` 与语言实测版本差额，以及原首败、未验与受阻清单。保持本次签收范围和既有回退版本，不重冻 D06。
+**50/50 主项已归档，M3 有条件联合签收。** [1419 交付报告 §1、§2、§8](../../reports/plan-1419.md) 记录 13 仓身份、`d06-r05` 与语言实测版本差额，以及原首败、未验与受阻清单。保持本次签收范围和既有回退版本，不重冻 D06。联合标签及各仓提交见[收尾清单](v06-m3-m35-execution.md#joint-tag)。
 
 [UI-261 · B06](../../../../auto-ui/docs/plans/archive/261-m3-desktop-input-and-file-services.md) 已归档 7/7。[Man-007 · D05](../../../../auto-man/docs/plans/archived/007-install-app-and-featurepack.md) 与独立 WinGet 支撑案均已归档。Windows 已核对 [Config-020](../../../../auto-os-config/docs/plans/archive/020-fresh-user-config-defaults.md) 的复审及 OS-109 安装重验，支撑案已于 2026-12-24 归档。保留主题回读、系统信息和其余 OS-109 转交项的原判。
 
@@ -205,7 +205,7 @@ A09 按[设计 §11](../78-v06-aace-and-product-architecture.md#m3-wave5)接收 
 |---|---|---|---|
 | J01 | auto-lang · ✅ [1418 语言候选签收（已归档）](../../plans/archive/1418-m3-language-candidate-acceptance.md) | A09、B10、D06。已按 `d06-r05` 源钉版（`auto-lang=6766cd8286`）核对分母与映射，并在实测 `e8fbe95a9e` 及落主 `97e2fb4d0c` 实跑 | **J01 语言签收完成、独立复审 final pass（`14923c75`）并归档**：[报告](../../reports/plan-1418.md)、[复审](../../reviews/plan-1418.md)。Aunix 语言 12 批最终轮 2059 PASS/0 FAIL/115 SKIP、stdlib 17/17；Windows AC 636、A2R 670 全 PASS，AV 按同 `source_state` 753/753 逐键 PASS 并集收口（单次整组 `gate_passed=true` 未取得，保留 OPEN `D-1129-04`，复审范围裁定）。D06 钉版差额与 J03 联签均明确移交，**J03 联签待 PLAN-1419**（联签本身未完成）。M4～M7 交接见报告 §7 |
 | J02 · [OS-109](../../../../auto-os/docs/plans/archive/109-m3-installed-system-acceptance.md) | 发行仓与 auto-os · 安装态签收（已归档） | D06。基线 `d06-r03` 11 个安装/恢复键通过；C07-A 原首败由 PLAN-020 修复并重冻 `d06-r05` 重验关闭 | **已归档 6/6**（`auto-os@15cf838`）：新暴露主题回读与系统信息为空及 `OS109-HANDOFF-OPEN-ITEMS` 按用户 2026-12-23 裁定转交 1419，均保持开放/未验/受阻（归档不等于安装态全绿） |
-| J03 | auto-lang 牵头 · ✅ [1419 跨仓同版联签（已归档）](../../plans/archive/1419-m3-joint-milestone-signoff.md) | J01、J02、D06 `d06-r05`。已按 2026-12-23 四项用户裁定完成 50 主项清点、13 仓锁定、V-01～V-05 负控、`cargo t all` 与 ACE 增量复验 | **M3 有条件联合签收、独立复审 final pass（`f6b7b158`）并归档**：[报告](../../reports/plan-1419.md)、[复审](../../reviews/plan-1419.md)。`cargo t all` 34/35（`D-BATCH-1419-AAC-ROADMAP-PIN` 后由 1445 修复、1420 复验关闭）、`ace-syntax` 185/185、`ace-source` 1,449/1,449 PASS；全部开放/未验/受阻项原态交 M4。**未建 `v0.6-M3*` 阶段标签，未发正式 `v0.6`** |
+| J03 | auto-lang 牵头 · ✅ [1419 跨仓同版联签（已归档）](../../plans/archive/1419-m3-joint-milestone-signoff.md) | J01、J02、D06 `d06-r05`。已按 2026-12-23 四项用户裁定完成 50 主项清点、13 仓锁定、V-01～V-05 负控、`cargo t all` 与 ACE 增量复验 | **M3 有条件联合签收、独立复审 final pass（`f6b7b158`）并归档**：[报告](../../reports/plan-1419.md)、[复审](../../reviews/plan-1419.md)。`cargo t all` 34/35（`D-BATCH-1419-AAC-ROADMAP-PIN` 后由 1445 修复、1420 复验关闭）、`ace-syntax` 185/185、`ace-source` 1,449/1,449 PASS；全部开放/未验/受阻项原态交 M4。**本次联合收尾采用 `v0.6-M3.5`，未发正式 `v0.6`** |
 
 **候选变更规则**　J01 与 J02 可以在不同环境并行。若修复改了 ABI、工具、运行库、宿主、应用包或 ISO，先更新采用清单，按影响范围重做 A09、D06 和相关验收。未变输入可复用，旧候选的结果不得直接移给新产物。
 
