@@ -778,7 +778,6 @@ class IdentityUnit(unittest.TestCase):
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertEqual(self.kinds("violations"), ["identity.caller.stale"])
         self.assertEqual(self.kinds("gaps"), [])
-        restore()
 
     def test_removing_the_unit_breaks_the_real_assembler_build(self):
         """Reads the preparation receipt: without the unit the real assembler
