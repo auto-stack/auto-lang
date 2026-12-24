@@ -196,6 +196,7 @@ pub const FROZEN_REPLAY: &[ReplaySpec] = &[
         },
         unexecuted: &[
             ("Rust/handwritten tree parity: the two frontends recover the f-string sample as different trees", "PLAN-1424"),
+            ("ten-column AST projection (not observed: the sample is a parse error on both sides under the scalar profile)", "PLAN-1424"),
             ("f-string capture wiring", "Parser-021"),
             ("generated frontend", "PLAN-1423 / Parser-021"),
         ],

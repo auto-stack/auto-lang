@@ -138,8 +138,10 @@ PLAN-1141 已把适配器侧的接入缺口（`av_channel`、`result`、`artifac
   与实测结果。每行只调用样本拥有者模块的既有入口，不另建执行路径；某一步没走到
   就连同负责人列入 `unexecuted`，不得由其他步骤的结果代替。
 - **身份与内容分开判**：比较器先核执行者身份，再核内容。`ExpectedIdentity::exact`
-  逐字段核对 `entrypoint`、`build_version`、`platform`、`status`；任一不符即
-  `IdentityMismatch` 或 `ExecutorSwap`，不再进入树与诊断的比较。清单里的 `verified`
+  逐字段核对 `entrypoint`、`build_version`、`platform`、`status`。两种身份不符的
+  处理不同：执行者互换报 `ExecutorSwap` 并就此停止，不再比较树与诊断；其余身份
+  字段不符报 `IdentityMismatch`，先于内容核记，随后仍继续比较并与之并列报告。
+  清单里的 `verified`
   只能由干净比较报告经 `promote_verified_rows` 晋级，构建阶段不得预设。
 - **格式差异与树差异分开判**：两端转储先把无符号节点哨兵还原为有符号再比行数。
   哨兵写法不同（`n4294967294` 对 `n-2`）只是格式；归一后仍不同的行数才是

@@ -1008,8 +1008,8 @@ fn check_execution_identity(
     identity: &ExecutionIdentity,
     mismatches: &mut Vec<MismatchKind>,
 ) {
-    let wired = !identity.entrypoint.trim().is_empty()
-        && !identity.entrypoint.starts_with("unwired:");
+    let wired =
+        !identity.entrypoint.trim().is_empty() && !identity.entrypoint.starts_with("unwired:");
     let exact_entry_ok = expected
         .entrypoint
         .as_deref()
@@ -1986,17 +1986,27 @@ fn v03_comparator_catches_delete_duplicate_span_and_executor_swap() {
 
     // Promotion gate controls: dirty report refuses, clean report promotes exact keys only.
     let mut manifest = load_language_corpus_manifest().expect("load manifest for promotion test");
-    assert_eq!(manifest.status_counts.get("verified").copied().unwrap_or(0), 0);
+    assert_eq!(
+        manifest.status_counts.get("verified").copied().unwrap_or(0),
+        0
+    );
     let before_sha = manifest.manifest_sha256.clone();
     assert!(
         promote_verified_rows(&mut manifest, &r_lossless, &[key_ok.clone()]).is_err(),
         "dirty report must refuse promotion"
     );
     assert_eq!(manifest.manifest_sha256, before_sha);
-    let promoted = promote_verified_rows(&mut manifest, &ok_report, &[key_ok.clone(), key_bad.clone()])
-        .expect("clean report promotes exact observed keys");
+    let promoted = promote_verified_rows(
+        &mut manifest,
+        &ok_report,
+        &[key_ok.clone(), key_bad.clone()],
+    )
+    .expect("clean report promotes exact observed keys");
     assert_eq!(promoted, 2);
-    assert_eq!(manifest.status_counts.get("verified").copied().unwrap_or(0), 2);
+    assert_eq!(
+        manifest.status_counts.get("verified").copied().unwrap_or(0),
+        2
+    );
     assert_ne!(manifest.manifest_sha256, before_sha);
 
     let mut gen_wrong_exec = gen_bad.clone();
