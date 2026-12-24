@@ -378,6 +378,22 @@ pub mod json {
         cur.as_i64().unwrap_or(default)
     }
 
+    /// Computed-default form of the int projection (`v.cursor_col ?? .col`).
+    pub fn get_int_or_with<F: FnOnce() -> i64>(
+        val: &Value,
+        keys: &[&str],
+        default: F,
+    ) -> i64 {
+        let mut cur = val;
+        for k in keys {
+            match cur.get(k) {
+                Some(v) => cur = v,
+                None => return default(),
+            }
+        }
+        cur.as_i64().unwrap_or_else(default)
+    }
+
     /// 带缺省的成员路径 bool 投影。
     pub fn get_bool_or(val: &Value, keys: &[&str], default: bool) -> bool {
         let mut cur = val;
@@ -390,6 +406,22 @@ pub mod json {
         cur.as_bool().unwrap_or(default)
     }
 
+    /// Computed-default form of the bool projection.
+    pub fn get_bool_or_with<F: FnOnce() -> bool>(
+        val: &Value,
+        keys: &[&str],
+        default: F,
+    ) -> bool {
+        let mut cur = val;
+        for k in keys {
+            match cur.get(k) {
+                Some(v) => cur = v,
+                None => return default(),
+            }
+        }
+        cur.as_bool().unwrap_or_else(default)
+    }
+
     /// 成员路径 list 投影（`?? []` 缺省 = 空 Vec<Value>）。
     pub fn get_array_or(val: &Value, keys: &[&str]) -> Vec<Value> {
         let mut cur = val;
@@ -400,6 +432,22 @@ pub mod json {
             }
         }
         cur.as_array().cloned().unwrap_or_default()
+    }
+
+    /// Computed-default form of the list projection.
+    pub fn get_array_or_with<F: FnOnce() -> Vec<Value>>(
+        val: &Value,
+        keys: &[&str],
+        default: F,
+    ) -> Vec<Value> {
+        let mut cur = val;
+        for k in keys {
+            match cur.get(k) {
+                Some(v) => cur = v,
+                None => return default(),
+            }
+        }
+        cur.as_array().cloned().unwrap_or_else(default)
     }
 
     /// 数组位取值（`rows[i]` 混合链段——越界 → Null，与缺字段同收敛）。
