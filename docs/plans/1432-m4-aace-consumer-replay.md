@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-test-case/aac-language-parity.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-test-case]
-current_step: 4
+current_step: 5
 total_steps: 8
 ---
 
@@ -93,7 +93,7 @@ T-00 只验 V-01、V-03 的非事件部分。Rust scalar 和 JSON 各 100 步与
 - [x] T-01 · work · 接 T-00 与 1430 复审合入，冻结公共清单、独立补充样本、宿主提交，以及各例应达到的最深检查阶段。V-01，AC-01。
 - [x] T-02 · work · 接 T-01，接各案真实入口逐例观测，验证删项、错代和执行者调换会被拒绝。V-01、V-02，AC-01。
 - [x] T-02b · work · **修复 Phase（首批 1422/1426 比较器与 100 步串联增量加固，并核销上游修复 Phase）**。接 T-02，在同一冻结组合复核 T-00 成果，补齐差额并逐项闭环：① 加固 `tests/aac-syntax/tests/m4/corpus.rs`：移除 `build_manifest_from_suite` 静态预设 `Verified`、`run_rust_scalar_with` 改用真实无损重构判定 `lossless`、`compare_observation_pair` 补全 `entrypoint`/`build_version`/`platform`/`status` 核对；② 修复 `tests/aac-syntax/tests/m4/incremental.rs` 100 步循环（改为 `old_out = inc` 真实串联，错误步传 `&finc_bad`，补仓库内可重放的生成式前端与 JSON 100 步串联、真实 `f"..."` 源、`reused_decls > 0` 及真正等长词法负控）；③ 逐项核销 Parser-021 `T-04b`、1428 `T-02b`、1429 `T-02b`、1430 `T-01b`、1431 `T-02b` 的落地提交与真实调用链证据，未核销项不得宣布第二批出口通过。V-01、V-03，AC-01、AC-02。
-- [ ] T-03 · work · 接 T-02b，运行只读宿主对照及回退复建，核对文本改写和实际调用路径。V-02、V-03，AC-02。
+- [x] T-03 · work · 接 T-02b，运行只读宿主对照及回退复建，核对文本改写和实际调用路径。V-02、V-03，AC-02。
 - [ ] T-04 · work · 接 T-03，执行 §6 并集，输出逐项差异和宿主交接，列 1418～1420 最终交件后须重算部分。V-01～03，AC-01、AC-02。
 - [ ] T-05 · review · 接 T-04，独立在同树复核 §6 的真实路径与失败出口，记录结论。AC-03。
 - [ ] T-06 · merge · 接 T-05 通过，复验并合回 `aace-dev`，沉淀 SD-01、报告、路线和归档，核清理结果。AC-04。
@@ -202,6 +202,17 @@ T-00 只验 V-01、V-03 的非事件部分。Rust scalar 和 JSON 各 100 步与
   - **锁来源备注**：`auto-parser@8125b5c`（1428 八配置重锁）与 `2f7175c`（1429 样本生成器）只在 `plan-021-dev` 分支上，未进 `auto-parser` 主线；两者的 `crates/*/src`、`Cargo.toml`、`Cargo.lock` 与主线 `6ca4374` 两两零差异，生成器源码等同。`conf-a/conf-b` 未重新生成，按此源码等同计入同版。
   - **示范语法数目更正**：`auto-parser/grammars/` 实际 9 个目录（autodown、css、html、json、pymini、sql、toml、tsmini、yaml），非“八门”；`8125b5c` 与主线全部一致，JSON 哈希 `cc35784d84bb14dc…` 与 T-00 冻结值相符。
 - 未验项：T-03～T-06、真实 AGE/LSP 宿主对照（V-02 的 `AgeSession::send_args`、`s3`、1431 编辑器序列）、§6 并集、SD-01。同步 `eef2784946` 后未重跑受影响组（上游只新增文件），在 T-04 冻结提交上复验。
+
+2026-12-24 · stage: work (T-03) · PLAN-1432 r4 · outcome: executing（5/8）· 组合：`auto-ui@66004bd5` + `auto-lang@9c99a3e1db` + `auto-parser@c72274c` + `auto-web@f5ea253` + `auto-down@c4c9e89`，全部 detached、零改动、无链接，位于 `~/.codex/worktrees/lang-1432/` · next: work / T-04。
+- **首败与更正**：按 §6 原命令在只含 `auto-ui` 与 `auto-lang` 的组里运行，rc=101，`failed to load manifest … crates/auto-ui-runtime → dependency auto-parser-core`。`auto-ui` 工作区经相对路径依赖同组的 `auto-parser`（必需）、`auto-web`、`auto-down`，补齐后通过。**这更正了 T-00 的归因**：当时记的“锁文件首败”并非主检出 WIP 所致，而是取决于同级 `auto-lang` 是哪条线（见下）。首败留 `plan-artifacts/plan-1432/t03/firstfail-1297.*`。
+- **当前组合实跑**（`t03/ui_compare.sh r1`，`--offline --locked`，独立 target `t03/ui-target`，编译 104 个 crate 30.01 s，启动时无并发）：
+  - `cargo test --manifest-path ../auto-ui/Cargo.toml --offline --locked -p age-ace-session --test legacy_ui_events_and_lifecycle_1297 p1297_ev_send_args_updates_multiple_fields` → **PASS**，用例 0.08 s，命令 30.1 s。断言 `send_args("Add", 7)` 后两字段 `(7, 7)`，`send_args("Add", 5)` 后 `(12, 5)`。
+  - 同参数换 `--test s3 s3` → **3/3 PASS**，0.07 s，命令 2.6 s：`s3_effective_edit_updates_same_pid`、`s3_bad_edit_keeps_the_old_generation_then_recovers`（坏编辑被拒并报 `source.*` 诊断、代数不涨、旧值可观察，修复后生效）、`s3_update_needs_no_cargo_or_rustc_on_path`。
+- **V-02 逐值对照**：现有会话（`AgeSession::send_args`，Rust 参考宿主入口）与 AACE 受检执行（`consumer_replay` 的 Counter 轨迹 `(7,7)→(12,5)→(0,0)`）分别取证，7、5 两步的结果一致。AGE 这一条的宿主对照只证明该参考路径，不证明宿主已接入受检事件。
+- **回退对照（上一组合）**：另建 `~/.codex/worktrees/lang-1432-prev/`，只把 `auto-lang` 换成 `master@953795de86`（`t03/ui_compare.sh r2`）→ rc=101，`cannot update the lock file … --locked was passed`。用 `cargo metadata --offline` 试算锁差异**仅一行**：`master` 线需要多一条 `chrono` 依赖边；`aace-dev` 线不需要。检出已还原。结论：`auto-ui@66004bd5` 的锁与研发线 `auto-lang` 相配，与 `master@953795de86` 不相配；宿主证据绑定在当前组合上。恢复当前组合即 `r1`。
+- **§5.3 调用链**（在 `66004bd5` 干净检出上核实，均有定义与调用点）：`auto-ui-compiler/src/ui_gen/rust.rs:13756` `rewrite_if_event_arg`，`:13659` 调用——后端发射期文本改写，责任仓 `auto-ui`；`age-ace-session/src/age_session_core.rs:551/560/596` `send_args`/`send_args_to`/`send_args_to_component`，内部调 `ace_core::source::age_component::ScenarioOp::send_args_from_values`——1297 用例第 41、43 行走此入口；`auto-lsp/src/diagnostics.rs:192` `check_ace_project(AceEngineChoice::AceAV, …)`，实现在 `auto-lang` 的 `auto_host_runtime`。
+- **1431 编辑器序列**：由 `m4::editor_diagnostics` 22 例在受影响组实跑覆盖，含 `t01_lsp_inputs_frozen_with_independent_positions`（`LSP_VERSION_SEQUENCE`）。诊断原文、版本与清空以 `v02_late_result_is_refused_and_fix_clears` 等用例为准。**真实 LSP 进程未运行**，按 §6 归 UI 的 LSP 接入案；`UNLOCATED` 与原始 EOF 记录的分列见 1431 报告 §3，本案未新增观测。
+- 未验项：T-04～T-06、§6 并集在冻结提交上的复验、SD-01、路线回填。两组检出在 T-06 按守卫规则清理。
 
 ## 10. 待澄清事项
 
