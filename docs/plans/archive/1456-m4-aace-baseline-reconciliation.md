@@ -1,6 +1,7 @@
 ---
 plan_id: PLAN-1456
-status: execution_done
+status: archived
+completion_kind: delivered
 feature_name: "M4 · AAC 1044 基线核准与双分支修复"
 author: [Codex]
 created_at: 2026-12-25
@@ -12,7 +13,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: []
-current_step: 4
+current_step: 6
 total_steps: 6
 ---
 
@@ -20,7 +21,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-**P0 · 与 1454 同步开展。** 闭合 [D-BATCH-1440-AACE-DESIGN59-PIN](KNOWN-DEBT-AND-RISKS.md)。1454 可同时核其他交件，签收前必须取得本案已验结果并复核差额。
+**P0 · 与 1454 同步开展。** 闭合 [D-BATCH-1440-AACE-DESIGN59-PIN](../KNOWN-DEBT-AND-RISKS.md)。1454 可同时核其他交件，签收前必须取得本案已验结果并复核差额。
 
 ## 1. 目标
 
@@ -32,15 +33,15 @@ total_steps: 6
 
 ## 3. 技术栈
 
-Spark Linux ARM64，Rust、TSV、SHA-256、Cargo 固定组和隔离快照。M4～M8 不安排 Windows 或 Aunix 验收。产品默认保持 RACE，正式替换归 [M8.5](../design/strategy/v06-m4-m13-platforms.md#m85)。
+Spark Linux ARM64，Rust、TSV、SHA-256、Cargo 固定组和隔离快照。M4～M8 不安排 Windows 或 Aunix 验收。产品默认保持 RACE，正式替换归 [M8.5](../../design/strategy/v06-m4-m13-platforms.md#m85)。
 
 ## 4. 需求分析与背景调查
 
-[Design 78](../design/78-v06-aace-and-product-architecture.md#m4-baseline-repair) · [M4 修复与签收](../design/strategy/v06-m4-delivery-roadmap.md#baseline) · [规范总览](../specs/overview.md) · [当前契约](../specs/auto-ac/aac-baseline-and-subject.md)
+[Design 78](../../design/78-v06-aace-and-product-architecture.md#m4-baseline-repair) · [M4 修复与签收](../../design/strategy/v06-m4-delivery-roadmap.md#baseline) · [规范总览](../../specs/overview.md) · [当前契约](../../specs/auto-ac/aac-baseline-and-subject.md)
 
-[1416](../reports/plan-1416.md) 与 [1445](../reports/plan-1445.md) 规定核准过程。[1450 批次](.last-batch-regression.json) 在 `master@b49e2b148c` 上两组合计 37/44。当前 [1044 合同](../../crates/auto-lang/test/cases/ace-m2/aac-baseline-1044/contract-profile.tsv) 在 `42e84986f5` 的 Design 59、AAC 路线图分别为 `1345DE82F8F2A4FF → E4FF16CA7A1D0DDE`、`AD89A6904D953C7A → 31CBADF9B3659172`。`80670887db` 上 Design 59 一致，路线图 `788A30D4072F37B0 → EC482BCCD7D5BA0D`。箭头右侧是立案观察值，不代表已批准写入。
+[1416](../../reports/plan-1416.md) 与 [1445](../../reports/plan-1445.md) 规定核准过程。[1450 批次](../.last-batch-regression.json) 在 `master@b49e2b148c` 上两组合计 37/44。当前 [1044 合同](../../../crates/auto-lang/test/cases/ace-m2/aac-baseline-1044/contract-profile.tsv) 在 `42e84986f5` 的 Design 59、AAC 路线图分别为 `1345DE82F8F2A4FF → E4FF16CA7A1D0DDE`、`AD89A6904D953C7A → 31CBADF9B3659172`。`80670887db` 上 Design 59 一致，路线图 `788A30D4072F37B0 → EC482BCCD7D5BA0D`。箭头右侧是立案观察值，不代表已批准写入。
 
-启动时登记 [1454](1454-m4-aace-joint-signoff.md) 已用输入和签收窗口。`depends_on` 表示核对历史交付，研发线未带 1445 的路线反控，不能整案移入。核查 [校验器](../../crates/auto-test-cases/src/aac_baseline.rs) 的 `check_path_pin`、`check_a_receipt_pin` 及对应测试。
+启动时登记 [1454](../1454-m4-aace-joint-signoff.md) 已用输入和签收窗口。`depends_on` 表示核对历史交付，研发线未带 1445 的路线反控，不能整案移入。核查 [校验器](../../../crates/auto-test-cases/src/aac_baseline.rs) 的 `check_path_pin`、`check_a_receipt_pin` 及对应测试。
 
 ## 5. 详细设计
 
@@ -85,8 +86,8 @@ Spark Linux ARM64，Rust、TSV、SHA-256、Cargo 固定组和隔离快照。M4�
 - [x] T-02 · work · 接 T-01，按 §5 核准主线，补齐 Design 59 反控并提交 P1。 V-01、02，AC-01、02。
 - [x] T-03 · work · 接 T-02，保存 P1 后切换研发基面，独立核准路线并补反控，提交 D1。 V-03、04，AC-02、03。
 - [x] T-04 · work · 接 T-03，在同树顺次验证 P1、D1 的 V-01～04，分别冻结候选，交两线清单与冲突说明。 AC-01～03。
-- [ ] T-05 · review · 接 T-04，独立重放 §7 指定用例，复核 §5，写 `docs/reviews/plan-1456.md`（新增）。AC-04。
-- [ ] T-06 · merge · 接 T-05 通过，按 §5 在两线分别接收对应提交，交 1454 核对，写 `docs/reports/plan-1456.md`（新增），更新路线、归档、守卫清理本案专树和材料。AC-05。
+- [x] T-05 · review · 接 T-04，独立重放 §7 指定用例，复核 §5，写 `docs/reviews/plan-1456.md`（新增）。AC-04。
+- [x] T-06 · merge · 接 T-05 通过，按 §5 在两线分别接收对应提交，交 1454 核对，写 `docs/reports/plan-1456.md`（新增），更新路线、归档、守卫清理本案专树和材料。AC-05。
 
 ## 9. 复审记录
 
@@ -129,6 +130,16 @@ T-01 首败（`sha256sum` 按文件原始字节逐项，不靠校验器首败）
 基线 11 例逐例：两线均通过，0.005～0.087 s；新例主线 0.087 s / 0.070 s，研发线 0.087 s / 0.081 s。主线 45 = 原 44 + 新增 Design 59 例；研发线 45 = 原 43 + 新增两例。排除：134 项由固定组表达式过滤，非跳过。实现过程中本案自造的三处测试缺陷（`unwrap_err` 带参、按 `:` 切行、改写值时多留冒号）均在该次运行暴露并修正，未提交。
 
 **交 1454 / 1455。** 1454 请登记主线 `b9cef285f2`→`1c42220360`、研发线 `80670887db`→`a6e6c78749`，重冻后重跑 V-05 与 `cargo t auto-test-cases case-pilot`。1455 冲突处理：两线助手与测试名逐字相同，仅注释和过期值清单不同（已 diff 核对）；合流树路线为 `31CB…`、Design 59 为 `E4FF…`，两份清单里的值届时全部过期，冲突取并集即可。未覆盖：Web 组与 `cargo t all` 不在本案；1454 的其他交件由其自核。
+
+2026-12-25 · stage: review · PLAN-1456 r1 · outcome: pass · final。独立上下文复审（未参与实现）：两线 11 项身份 22/22 复算一致；自读三份文档差额，判定未触及 1044 冻结承诺；生产校验器与基面逐字节相同；在真实入口重放主线 Design 59 改回 `1345…`（8/11 红且均点名该行）、研发线路线改回 `788A…`（同），伪造摘要拒绝，恢复放行；两线两组各 45/45，11 例逐例 0.005～0.093 s。发现 F-01（low，主线旧摘要来源误记为 `3167f093cf`，实为合流 `5b9fd50dde`）、F-02（info，助手内一处 rustfmt 合并行）、F-03（info，一次只编译的 check 与他树构建短暂并行，由 cargo 锁串行）。F-01 以 `3009b47f18`（仅备注与注释）更正，定向复核 `pass`，主线受审提交改为 `3009b47f18`，研发线仍为 `a6e6c78749`。见 [复审](../../reviews/plan-1456.md)。
+
+2026-12-25 · stage: merge · PLAN-1456 r1 · outcome: pass · archived 6/6。
+- **prepared**　`plan-1456-dev` rebase 到 `master@04df5bfa08`（其间仅计划与台账簿记），`git range-diff` 四个提交逐个 `=`；新梢 `802916714b` 上两组 45/45，driver 6.945 s。研发线头仍为 D1 父提交，证据按身份沿用并落地后复跑。
+- **landed**　主线 `04df5bfa08` → **`802916714b`**（`--ff-only`，产品提交 `2a73289e1f`，另三个仅复审文档）。研发线 `80670887db` → **`a6e6c78749`**（快进，只含 D1）。落地后研发线两组 45/45，driver 7.612 s。两线不互含对方提交。
+- **canonical_verified**　主检出 `802916714b` 上 10 项文件身份逐项 `sha256sum` 一致，收据前 6217 字节未变；无 SD 增量，未改 Design/Spec 正文。
+- **archived**　[报告](../../reports/plan-1456.md)、[复审](../../reviews/plan-1456.md)；遗留台账 `D-BATCH-1440-AACE-DESIGN59-PIN` 关闭；M4 路线 §1.3、M3/M3.5 执行表、1454 与 1455 交接已更新。
+- **cleaned**　见下条回执。
+- **剩余（非本案）**　1454 重冻后 V-05 与受影响交点复验；1455 合流树重跑两组（冲突取值见报告 §3）；`cargo t all` 周期批次按到期规则另行触发；Web 组与 `e45399a63` 由主线治理方处理。
 
 ## 10. 待澄清事项
 

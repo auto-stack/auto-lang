@@ -156,7 +156,7 @@ M3.5 的 S 25、X 5、D 8、W 5、L 2 共 **45 个交付单元**（**45/45 已�
 
 ### M4～M13 · v0.6 后续交付
 
-**2026-12-25 · [M4 实施顺序](design/strategy/v06-m4-delivery-roadmap.md#entry)**　语言仓 **22/25 已归档**。1449～1453 已合入 `aace-dev@80670887db`，[UI 三案](design/strategy/v06-m4-delivery-roadmap.md#closure)均已交付。[1454 联合签收](plans/1454-m4-aace-joint-signoff.md)正在执行，[1456](plans/1456-m4-aace-baseline-reconciliation.md) 并行核准两线 AAC 1044，Web 归主线治理。签收前重冻和复验。1454 通过并归档后才启动 [1455 主线合流](design/strategy/v06-m4-delivery-roadmap.md#mainline)。
+**2026-12-25 · [M4 实施顺序](design/strategy/v06-m4-delivery-roadmap.md#entry)**　语言仓 **23/25 已归档**。1449～1453 已合入 `aace-dev@80670887db`，[UI 三案](design/strategy/v06-m4-delivery-roadmap.md#closure)均已交付。[1454 联合签收](plans/1454-m4-aace-joint-signoff.md)正在执行，[1456](plans/archive/1456-m4-aace-baseline-reconciliation.md) 已在两线落地（`master@802916714b`、`aace-dev@a6e6c78749`），两线 AAC 1044 各 45/45，Web 归主线治理。签收前重冻和复验。1454 通过并归档后才启动 [1455 主线合流](design/strategy/v06-m4-delivery-roadmap.md#mainline)。
 
 **[M5 实施顺序](design/strategy/v06-m5-delivery-roadmap.md#second)**　首批 1441～1444 已归档 4/4，第二批 1457～1462 已归档 0/6。1457 模块拆分、1458 工程会话、1459 离线 SDK 升级可立即分树并行，不进入 M4 签收与合流候选。1455 生效后[逐案迁移复验](design/strategy/v06-m5-delivery-roadmap.md#migrate)，并启动 1460 实现选择。1459 合回后接 1461 方言插件，1458 合回后接 1462 宿主会话。M4、M5 各自签收，当前均未签收。
 

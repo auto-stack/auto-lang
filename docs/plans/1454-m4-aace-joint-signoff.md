@@ -22,7 +22,7 @@ total_steps: 6
 
 **P1 · 执行中。** 语言仓 1449～1453 与 UI-289～291 真实采用提交均已交付。按 §9 开工记录汇合语言仓、auto-ui、auto-parser 与 M3/M3.5 已签收版本，在 Spark 按同一组提交判定 M4。
 
-**V-05 交接（2026-12-25）。** [1456](1456-m4-aace-baseline-reconciliation.md) 与本案并行，承担 AAC 1044 两线修复。原冻结点及首败留档，协调接收两线复审结果后，签收前重冻实际组合，重放 V-05 及受影响项，按 AC-06 核最终批次。Web 由主线治理方单列复验。[1457～1459](../design/strategy/v06-m5-delivery-roadmap.md#migrate) 只在各自专树执行，不计入本案签收或前置。
+**V-05 交接（2026-12-25）。** [1456](archive/1456-m4-aace-baseline-reconciliation.md) 与本案并行，承担 AAC 1044 两线修复。原冻结点及首败留档，协调接收两线复审结果后，签收前重冻实际组合，重放 V-05 及受影响项，按 AC-06 核最终批次。Web 由主线治理方单列复验。[1457～1459](../design/strategy/v06-m5-delivery-roadmap.md#migrate) 只在各自专树执行，不计入本案签收或前置。
 
 **后续交接。** 签收通过并归档后，[1455 · M4 主线合流计划](1455-m4-aace-mainline-integration.md) 取用本案已核的跨仓版本、差额、恢复清单和签收结论。合流另行复审验收，不改变本案前置条件、交付范围或签收标准。
 
@@ -117,9 +117,11 @@ Spark 主检出 `master` 仅维护计划与路线。满足 §4 后从已核对�
 
 **V-04（AC-03，T-04）三入口通过，事件定位未达，另见 F-02。** 本轮生成包身份 `4361eaf3…23e4`。真实 `auto-lsp` 进程 `m4_aace_diagnostics` 10/10（整组 9.00 s；逐例最大 `unsaved_dependency_and_repair` 8.68 s、`same_version_reopen` 8.43 s、`utf16_crlf_emoji` 4.32 s、`injected_failures` 4.29 s，均 ≤10 s）。UI-290 启用 10/10（逐例最大 6.39 s）；UI-291 启用 10/10（逐例最大 5.86 s，`v02` 真实 `rustc` 编译运行）。未启用时三套各自通过并报告跳过；`age-ace-session` 整包、`auto-ui-compiler --lib` 1228、`auto-ui-dialect --lib` 89 通过；`auto-lsp` 整包仅既有两处 Windows 路径断言（lib 23/25）与 Linux 上的 Windows 专用宿主例，与 UI-289 记录一致。负控：错身份、缺工具、禁用生产方均失败且不回退。**F-02（Medium，未决，影响 AC-03）。** 真实 LSP 的事件坏实参定位不成立：`m4-project-check` 的 `rules-v1` 对组件源不适用。节点级箭头处理器形式（1450 组件样本与 UI-291 样本所用）下，5 行文件返回 9 条错位语法诊断并耗时 24.2 s，再加 `view` 即 `M4PC/1 failed check-error`、`av-resource ExecutionWall`（30.6 s），无诊断；AGE Counter 样本（`on {}` 形式）13.1 s，已逼近 LSP 默认 15 s 预算。责任：1440/1431（`m4-project-check` 配置集）会同 1429 的配置适用性。解除条件：诊断后端提供适用于组件源的配置或对不适用的配置快速具名拒绝；之后在真实 LSP 进程重放未保存坏实参定位与修复清空。探针 `P/scripts/lsp_event_probe.py`、最小复现 `P/inputs/f02/`。
 
-**V-05（AC-04，T-01/T-04）首验完成，待 1456 落地后复验。** 主线 `master@76b1f7ab67`：`auto-test-cases case-pilot` 37/44（7 红，首因 `profile.identity.design59` 钉 `1345DE82F8F2A4FF`，实际 `e4ff16ca…`），`web-delivery-controls` 18/19（`git show e45399a63…` 退出 128；`e45399a633a1d…` 在 auto-lang、auto-web、auto-man、auto-down、auto-os、auto-os-config 六仓均无此对象）。研发线 `aace-dev@80670887db`：37/43（6 红，首因 `profile.identity.roadmap` 钉 `788A30D4072F37B0`，实际 `ec482bcc…`；Design 59 在该线一致）。逐文件核对：主线 Design 59 与 AAC 路线图两处失配，研发线路线图一处失配，与 [1456](1456-m4-aace-baseline-reconciliation.md) 的登记一致；该案已交 P1、D1 修复待复审合入，本案不代改摘要。篡改、删行、旧值拒绝与恢复由 `aac_baseline.rs` 既有反控承担，须在 1456 落地后于两线重放。Web 历史对象仍归治理维护方。不得由其他组通过覆盖这些失败。
+**V-05（AC-04，T-01/T-04）首验完成，待 1456 落地后复验。** 主线 `master@76b1f7ab67`：`auto-test-cases case-pilot` 37/44（7 红，首因 `profile.identity.design59` 钉 `1345DE82F8F2A4FF`，实际 `e4ff16ca…`），`web-delivery-controls` 18/19（`git show e45399a63…` 退出 128；`e45399a633a1d…` 在 auto-lang、auto-web、auto-man、auto-down、auto-os、auto-os-config 六仓均无此对象）。研发线 `aace-dev@80670887db`：37/43（6 红，首因 `profile.identity.roadmap` 钉 `788A30D4072F37B0`，实际 `ec482bcc…`；Design 59 在该线一致）。逐文件核对：主线 Design 59 与 AAC 路线图两处失配，研发线路线图一处失配，与 [1456](archive/1456-m4-aace-baseline-reconciliation.md) 的登记一致；该案已交 P1、D1 修复待复审合入，本案不代改摘要。篡改、删行、旧值拒绝与恢复由 `aac_baseline.rs` 既有反控承担，须在 1456 落地后于两线重放。Web 历史对象仍归治理维护方。不得由其他组通过覆盖这些失败。
 
 **固定组并集（T-04）。** 冻结研发线 `aace-dev@80670887db`，`AAC1053_GEN1_DIR=$P/gen1/release`：`ace-aac` 28/0、`ace-aac-frontend` 148/3（既有 ignore）、`ace-aac-incremental` 41/0、`ace-semantics` 307/0、`ace-lowering` 12/0、`ace-spark-av` 4/0、`ace-spark-a2r` 19/0、`auto-ace-config` 1/0、`ace-aac-gen1` 53/13（既有 Windows/手工 ignore）、`ace-aac-host` 15/0、`ace-aac-bridge` 11/0，`gate_passed=true`，`source_state == prepared_source_state == 55115e0874bf…34d`（与 1452 冻结一致），`not_run=[]`；准备 16.6 s，driver 230.1 s。`ace-native` 固定组准备仍因既有工具工件缺口失败，按 1448/1449 口径直跑等价 Spark 子集：lib 57 通过 / 2 ignored、object 5/5、elf 3 通过 / 7 ignored、runtime 12 ignored；`spark_hosted` 2/2。未执行：里程碑 `cargo t all`（归 T-06）、Windows/Aunix。
+
+**1456 落地交接（2026-12-25，由 1456 写入）。** 两线均已快进落地：主线 `master@802916714b`（修复提交 `2a73289e1f`，重绑 Design 59 → `E4FF16CA7A1D0DDE`、AAC 路线 → `31CBADF9B3659172`），研发线 `aace-dev@a6e6c78749`（只重绑 AAC 路线 → `EC482BCCD7D5BA0D`）。两线 `cargo t auto-test-cases case-pilot` 各 45/45，独立复审 `pass`，见[报告](../reports/plan-1456.md)。请按原冻结点重冻实际组合，重跑 V-05 与受影响交点；F-01、F-02 与 Web 对象不在 1456。
 
 **签收结论（本阶段）。** AC-01 达成；AC-02、AC-03 因 F-01、F-02 未达成；AC-04 待 1456 合入后两线复验。按 §5 第 4 条不宣告 M4 完成，保持 `executing`，不归档、不更新里程碑。
 

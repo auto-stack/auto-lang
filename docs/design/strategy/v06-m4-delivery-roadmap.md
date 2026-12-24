@@ -55,7 +55,7 @@
 
 ### 1.3 AAC 基线修复与签收交接
 
-**[1456 · AAC 1044 基线核准与双分支修复](../../plans/1456-m4-aace-baseline-reconciliation.md) · P0 · drafting 0/6。** Spark 取号 `ee43ccb635`。本案独立于第六批，按 [Design 78](../78-v06-aace-and-product-architecture.md#m4-baseline-repair) 为已有 V-05 提供修复证据。
+**[1456 · AAC 1044 基线核准与双分支修复](../../plans/archive/1456-m4-aace-baseline-reconciliation.md) · P0 · 已归档（delivered 6/6，2026-12-25）。** Spark 取号 `ee43ccb635`。主线 `master@802916714b`（`2a73289e1f`）重绑 Design 59 与 AAC 路线，研发线 `aace-dev@a6e6c78749` 只重绑 AAC 路线，两线各 45/45，见[报告](../../reports/plan-1456.md)与[复审](../../reviews/plan-1456.md)。1454 重冻与 V-05 复验、1455 合流树重核仍按原分工进行。
 
 | 顺序 | 负责人和动作 | 放行条件 |
 |---|---|---|

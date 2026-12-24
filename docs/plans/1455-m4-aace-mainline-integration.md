@@ -22,7 +22,7 @@ total_steps: 7
 
 **P1 · 等待 [1454](1454-m4-aace-joint-signoff.md) 联合签收通过并归档。** 只在 Spark Linux ARM64 验证 `auto-lang/aace-dev` 合回 `master`。本案成功后，M5～M8 后续 AACE 研发统一从 `master` 分专树并合回。生产默认保持 RACE，正式替换归 M8.5。
 
-**在途交接（2026-12-25）。** V-01 区分已交 1439、1441～1444 与[提前开发的 1457～1459](../design/strategy/v06-m5-delivery-roadmap.md#migrate)。后三案仅登记专树、起点、工作提交及风险，不等待交付，不纳入任一父或合流候选。V-05 对照 [1456](1456-m4-aace-baseline-reconciliation.md) 两线核准清单，按合流树的最终文档与合同复验。AC-07 记录实际 M 和生效状态，交各案在原树迁移复验。若合流失败或回退，暂停迁移、合入和 1460～1462 启动。
+**在途交接（2026-12-25）。** V-01 区分已交 1439、1441～1444 与[提前开发的 1457～1459](../design/strategy/v06-m5-delivery-roadmap.md#migrate)。后三案仅登记专树、起点、工作提交及风险，不等待交付，不纳入任一父或合流候选。V-05 对照 [1456](archive/1456-m4-aace-baseline-reconciliation.md) 两线核准清单，按合流树的最终文档与合同复验。AC-07 记录实际 M 和生效状态，交各案在原树迁移复验。若合流失败或回退，暂停迁移、合入和 1460～1462 启动。
 
 ## 1. 目标
 
@@ -120,6 +120,8 @@ Git 双父合并、第一父撤销、Spark 原生 Rust/Cargo 与 [固定测试�
 ## 9. 复审记录
 
 2026-12-24 · stage: new · PLAN-1455 r1 · outcome: pass · next: 待 1454 联合签收通过并归档后 work / T-01。用户同意在 `master@830db65d38` 的 [1454 §4～7](1454-m4-aace-joint-signoff.md) 之后单列 M4 主线合流计划，沿用 M5～M8 仅 Spark 和 M8.5 正式替换的安排。Spark 取号提交 `13209632bd`。本次仅立案和更新文档，未执行 §6、未合分支。
+
+**1456 合流冲突说明（2026-12-25，由 1456 写入）。** 两父现已各带 1456：`master@802916714b`（`2a73289e1f`）、`aace-dev@a6e6c78749`。合流时 `crates/auto-lang/test/cases/ace-m2/aac-baseline-1044/contract-profile.tsv` 的 `design59`、`roadmap` 两行与 `crates/auto-test-cases/src/aac_baseline.rs` 测试模块会冲突。合同表取主线（`E4FF…` / `31CB…`，合流后两份文档即主线字节）；测试模块两线的助手与测试名逐字相同，仅注释和过期值清单不同，取并集（届时两份清单里的值全部过期）。合流树必须重跑 `cargo t auto-test-cases case-pilot`，不能用任一父的结果。见[报告](../reports/plan-1456.md)。
 
 ## 10. 待澄清事项
 

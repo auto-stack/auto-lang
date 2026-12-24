@@ -8533,9 +8533,10 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：测试治理维护方 / Spark 检出。
 - **关闭条件**：取回该提交（或由维护方重绑 `source_commit` 为现行历史可达的等价提交）后，`web-delivery-controls` 19/19 PASS。
 
-## D-BATCH-1440-AACE-DESIGN59-PIN — AAC 1044 的 Design 59 与路线图摘要失配（OPEN，2026-12-24 移交 AACE 研发线）
+## D-BATCH-1440-AACE-DESIGN59-PIN — AAC 1044 的 Design 59 与路线图摘要失配（CLOSED，2026-12-25 PLAN-1456 两线落地）
 
-- **2026-12-25 排期**　[1456](1456-m4-aace-baseline-reconciliation.md) 负责两线核准与修复，交 [1454](1454-m4-aace-joint-signoff.md) V-05 签收复验和 [1455](1455-m4-aace-mainline-integration.md) V-05 合流树复核。立案时未关闭。
+- **2026-12-25 排期**　[1456](archive/1456-m4-aace-baseline-reconciliation.md) 负责两线核准与修复，交 [1454](1454-m4-aace-joint-signoff.md) V-05 签收复验和 [1455](1455-m4-aace-mainline-integration.md) V-05 合流树复核。立案时未关闭。
+- **2026-12-25 关闭（[1456 报告](../reports/plan-1456.md)，独立复审 `pass`）**　主线 `master@802916714b`（修复提交 `2a73289e1f`）重绑 Design 59 → `E4FF16CA7A1D0DDE`、AAC 路线 → `31CBADF9B3659172`；研发线 `aace-dev@a6e6c78749` 只重绑 AAC 路线 → `EC482BCCD7D5BA0D`，Design 59 保持 `1345DE82F8F2A4FF`。11 项身份在两线落点逐项复算一致，985 收据前 6217 字节未变，校验器未放宽；两线 `cargo t auto-test-cases case-pilot` 各 45/45。关闭条件中的合同义务、采用版本、冻结段与反控均已核；后续批次与 1454 重冻后的 V-05 复验、1455 合流树复核属各自收尾，不回写本条。
 
 - **现象**：PLAN-1440 r2 合入后的整仓批次（Spark Linux aarch64，`master@d8c5c19db`）`auto-test-cases+case-pilot` 37/44，失败 `aac_baseline::tests::{v01..v06, roadmap_pin_rejects_stale_tampered_or_missing_row_and_restores}` 共 7 项：`profile.identity.design59: identity docs/design/59-aac-native-bootstrap-and-compiler-subject.md sha256 mismatch: pinned 1345DE82F8F2A4FF actual e4ff16ca7a1d…`。
 - **归因**：提交 `eac3a827c`（`docs(aace): accept M4-M8 on Spark and gate dual-track product migration on M8.5`，2026-12-24）修改了该设计文档（3 行），未同步基线配置里钉住的 sha16。与 PLAN-1440 r2 的改动无关（r2 只动测试代码，不触及 `auto-test-cases` 与该文档）；上一批（`master@e5ae770c9`）该组为绿。

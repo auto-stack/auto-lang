@@ -115,7 +115,7 @@ W1 [1399](../../plans/archive/1399-m35-windows-language-aac-acceptance.md)、W2 
 | `D-M35-OS112-LAUNCHER-AV` | auto-launcher | **Spark 已关闭**。OS-113 第 72、75 行独立窗与 RQ 均通过 |
 | `D-M35-OS112-CONFIG-A2R-SD03` | auto-os-config 与制包链 | **Spark 已关闭**。OS-113 第 143、145 行密封侧车通过 |
 | `D-BATCH-1420-WEB-SUBSTR-TEST` | Windows · a2x-rust / PLAN-041 | **已关闭**。1440 r2 修复后 Linux 61/61，Windows 整批中的 `auto-generation-core` 63/63，原 1420 批次仍为 34/35 |
-| `D-BATCH-1440-AACE-DESIGN59-PIN` | AACE · AAC 1044 | **开放，移交 `aace-dev`**。1420 冻结版 11 项身份一致。`master` 后续调整 Design 59 与 AAC 路线图，两处摘要失配。分别核对两条分支的输入、负控和采用版本，不重开 M3/M3.5 |
+| `D-BATCH-1440-AACE-DESIGN59-PIN` | AACE · AAC 1044 | **已关闭**。[1456](../../plans/archive/1456-m4-aace-baseline-reconciliation.md) 在两线分别核准并重绑：`master@802916714b`、`aace-dev@a6e6c78749`，各 45/45，985 冻结段与反控保留。M3/M3.5 未重开 |
 
 - **历史债务**　[1401](../../plans/archive/1401-m35-windows-milestone-signoff.md) 的 `D-1401-01～04` 涉及 Windows 打包、Notes 逐字输入、共用 target 的 Web 源定位及 UI-271 平台断言。[1419 §8](../../reports/plan-1419.md) 的 AV 超时 `D-1129-04` 和 OS-108/109 的安装、应用、恢复及观察项按原状态转交各责任仓。
 - **已复验关闭**　S-07 规范摘要在 [1400](../../plans/archive/1400-m35-windows-native-abi-acceptance.md) 整批 35/35 中复验通过。1419 的 AAC 摘要由 1445 修复，1420 复验 44/44。两次修复均保留各自首次失败。

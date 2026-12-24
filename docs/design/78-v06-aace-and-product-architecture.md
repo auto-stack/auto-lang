@@ -39,7 +39,7 @@ v0.6 在 M1 统一引擎基础，M2 只签收 Windows 的 ACE/AGE 替换与产�
 
 ### 2026-12-25 决策 · M4 的 AAC 基线修复
 
-[1456](../plans/1456-m4-aace-baseline-reconciliation.md) 与 1454 并行，负责 [1044 身份合同](../../crates/auto-lang/test/cases/ace-m2/aac-baseline-1044/contract-profile.tsv) 的两线核准。立案时主线的 Design 59、AAC 路线摘要失配，研发线仅路线失配。两边文件内容不同。按[修复顺序](strategy/v06-m4-delivery-roadmap.md#baseline)在同一专树分别从两线建立私有分支，逐项审源文件历史与既有承诺，各自复验及接收。保留 985 原始收据及篡改、缺行、旧值和恢复验证。禁止跨线照搬或放松合同。
+[1456](../plans/archive/1456-m4-aace-baseline-reconciliation.md) 与 1454 并行，负责 [1044 身份合同](../../crates/auto-lang/test/cases/ace-m2/aac-baseline-1044/contract-profile.tsv) 的两线核准。立案时主线的 Design 59、AAC 路线摘要失配，研发线仅路线失配。两边文件内容不同。按[修复顺序](strategy/v06-m4-delivery-roadmap.md#baseline)在同一专树分别从两线建立私有分支，逐项审源文件历史与既有承诺，各自复验及接收。保留 985 原始收据及篡改、缺行、旧值和恢复验证。禁止跨线照搬或放松合同。2026-12-25 已落地：主线 `master@802916714b`（`2a73289e1f`），研发线 `aace-dev@a6e6c78749`，见[报告](../reports/plan-1456.md)。
 
 1454 可先按已登记组合复验其他项。两线接收修复后，重新冻结实际提交，复验 V-05、受影响输入和里程碑批次。1455 按合流树最终字节重新核对合同与拒绝路径。Web 历史对象缺失保留主线治理责任。M4 未决语义差异由 1454 提供必验失败与最小样本后再决定修复范围。
 
