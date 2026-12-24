@@ -108,7 +108,7 @@ M4 用显式选择并行运行生成版和手写版。共同能力按相同输�
 
 #### 2026-12-23 · M4 第三批与 M5 前置交付
 
-[第三批](strategy/v06-m4-delivery-roadmap.md#spark-third)语言仓三案已在 Spark 复审归档，交付范围为 `aace-dev@c0db8f28f`。生产线、宿主采用与跨端验收分别核对。1432 的比较器和连续编辑已在专树提交，正式合流仍依赖 1430 的受检事件结果。
+[第三批](strategy/v06-m4-delivery-roadmap.md#spark-third)语言仓三案已在 Spark 复审归档，交付范围为 `aace-dev@c0db8f28f`。生产线、宿主采用与跨端验收分别核对。1432 的比较器和连续编辑已在专树提交。[1430](../reports/plan-1430.md) 已交受检事件，1432 现可在同一组合复验。
 
 | 边界 | 已交付 | 仍需验证 |
 |---|---|---|
@@ -122,7 +122,7 @@ M4 用显式选择并行运行生成版和手写版。共同能力按相同输�
 
 #### 2026-12-23 · M4 宿主交付与 M5 提前实施提案
 
-**M4 的交付对象。** 1432 负责同版语义复验和宿主交接。现有 AGE 与 LSP 路径提供对照，接入后还要检查生成版的实际行为。验收时须追溯实际运行的生成包、作者输入与受检产物。为提前验证编辑入口，先把 1431 的工程检查从测试驱动中引出。在 `aace-dev` 暴露可独立调用的只检查路径，输出文件相对字节范围、阶段、诊断码及版本。没有位置的错误显式保留，不从展示文本猜测。旧的 `check_ace_project` 还承担声明与测试发现，局部诊断接入不得替换或伪造这两项。组件事件由 1430 提供，宿主调用与替代顺序见[收尾表](strategy/v06-m4-delivery-roadmap.md#closure)。
+**M4 的交付对象。** 1432 负责同版语义复验和宿主交接。[UI-289](../../../auto-ui/docs/reports/plan-289.md) 已在 Spark 接入 1440 的工程诊断，事件样本待 1432 交接后补验。AGE 和组件的正式接入按 [UI 分工](strategy/v06-m4-delivery-roadmap.md#closure)分别验收。验收时须追溯实际运行的生成包、作者输入与受检产物。为提前验证编辑入口，先把 1431 的工程检查从测试驱动中引出。在 `aace-dev` 暴露可独立调用的只检查路径，输出文件相对字节范围、阶段、诊断码及版本。没有位置的错误显式保留，不从展示文本猜测。旧的 `check_ace_project` 还承担声明与测试发现，局部诊断接入不得替换或伪造这两项。组件事件由 1430 提供，宿主调用与替代顺序见[收尾表](strategy/v06-m4-delivery-roadmap.md#closure)。
 
 **M5 可以先验证哪些接口。** 复用 1431 工程诊断、1437 严格恢复和 1438 的装配结果，在同一已审研发提交上分开验证四个问题。适用范围仍是研发线，验收后再组合。执行入口见 [M5 首批](strategy/v06-m5-delivery-roadmap.md#spark)。
 
@@ -139,9 +139,9 @@ M4 用显式选择并行运行生成版和手写版。共同能力按相同输�
 
 #### 2026-12-24 · 受检 HIR 的 spec 类型形参决策（PLAN-1446 · 已交付 `aace-dev@c25b9f451`）
 
-- **现状与边界**：在 `plan-1430-dev@dcbc3f20b` 上，`AAC1047_HIR=events` 绕开 `mode == "mir"` 的源码文本改写 `desugar_spec_dispatch`（符合 PLAN-1430 §5.3，保住了作者原始跨度与 `INFER|-97`），但受检 HIR（`aac/hir/core_records.at` + `aac/hir/core_hir.at`）原无 `spec-item` 值类型表示，导致 `fn read(x Tag) int` 在发布入口返回 `hir_unsupported()`（`-30`）。
+- **修复前的行为。** 在 `plan-1430-dev@dcbc3f20b` 上，`AAC1047_HIR=events` 绕开 `mode == "mir"` 的源码文本改写 `desugar_spec_dispatch`（符合 PLAN-1430 §5.3，保住了作者原始跨度与 `INFER|-97`），但受检 HIR（`aac/hir/core_records.at` + `aac/hir/core_hir.at`）原无 `spec-item` 值类型表示，导致 `fn read(x Tag) int` 在发布入口返回 `hir_unsupported()`（`-30`）。
 - **已交付实现（方案 A）**：已合入 `aace-dev@c25b9f451`（实施 `e62eb265e` + SD-01 `c25b9f451`）。在 `core_records.at` 为具 ≥1 个 witness 的 `spec-item` lane 登记既有 `enum_marker`（`-6`）行；在 `core_hir.at` 的参数/绑定/返回边界插 `enum_pack_op` 包装并将 spec 接收者方法调用降为每 `(spec, method)` 合成的闭合派发函数（`enum_guard_op` + `enum_project_op` + 具体 `method_decl`）；补齐 `typecheck.at` 的绑定/返回 witness 校验与 `lower_base.at` 非 `move` 记录形参 `clone_instruction()` 对齐。**零 MIR/ABC/AV 格式变更、零源码文本重解析**，与 RACE PLAN-1088 语义齐平。见[归档计划](../plans/archive/1446-m4-aace-spec-param-hir.md) · [交付报告](../reports/plan-1446.md) · [复审记录](../reviews/plan-1446.md)。
-- **已知缺口与汇合说明**：`#[with(T as Tag)] fn read<T>(x T)` 维持单列为已知缺口（零 ABC）。`aace-dev` 尚未合入 PLAN-1430，`checked_events.rs`（`AAC1047_HIR=events`）的 `-30` 断言翻转留待 1430 变基/合入及 1449 汇合时复验。
+- **事件入口已复验。** [1430](../reports/plan-1430.md) 在含 1446 的基面复审合入 `aace-dev@5747df5bf`。在 `AAC1047_HIR=events` 下，`checked_events.rs` 的具名 spec 正例已从拒绝改为发布 ABC，`Set(7)` 后状态为 7。处理器和普通函数的坏实参均按作者跨度报 `INFER|-97`。受约束泛型的拒绝有独立断言，泛型函数自身发布仍未验。1432 负责同版复验，1449 负责在两种 Gen1 模式下重放。
 
 <a id="m4-gen1"></a>
 

@@ -1,31 +1,29 @@
 # 联合 M4 · 可配置生成式前端与共享语言语义统一
 
-2026-12-24 · r10 · [版本路线](../../roadmap-v0.6.md#joint-m4-m13) · [研发分支](../78-v06-aace-and-product-architecture.md#aace-dev) · [前端职责](../78-v06-aace-and-product-architecture.md#generated-frontend) · [AutoParser Phase 8](../../../../auto-parser/docs/design/roadmap.md#phase8)
+2026-12-24 · r11 · [版本路线](../../roadmap-v0.6.md#joint-m4-m13) · [研发分支](../78-v06-aace-and-product-architecture.md#aace-dev) · [前端职责](../78-v06-aace-and-product-architecture.md#generated-frontend) · [AutoParser Phase 8](../../../../auto-parser/docs/design/roadmap.md#phase8)
 
-**M4 语言仓已归档 13/18 案，尚未签收。** [首批](#spark-first) 5/5、[第二批](#spark-second) 5/7、[第三批](#spark-third) M4 两案 2/2、[第四批](#closure) 1/1、[第五批](#gen1) 0/3。1446 已归档交付至 `aace-dev@c25b9f451`；1430、1432 执行中，1447～1449 已在 Spark 取号，均为草案。按计划归档状态计数，1440 r2 已归档，未闭批量回归另列。1439 归 [M5](v06-m5-delivery-roadmap.md#spark)，其他仓交付单列。
+**M4 语言仓已归档 14/18 案，3 案执行中，1 案待启动。** [首批](#spark-first) 5/5、[第二批](#spark-second) 6/7、[第三批](#spark-third) M4 两案 2/2、[第四批](#closure) 1/1、[第五批](#gen1) 0/3。按归档状态统计，1440 的未闭项另列。1439 归 [M5](v06-m5-delivery-roadmap.md#spark)，UI 与解析器计划分仓统计。M4 尚未签收。
 
 <a id="entry"></a>
 
 ## 1. 当前实施顺序
 
-2026-12-24 · **事件主线继续 1430 → 1432。Gen1 预制同时启动 1447 和 1448，两案合入后接 1449。** 1440 与 1446 已交。[UI-289 · LSP](../../../../auto-ui/docs/plans/archive/289-m4-aace-lsp-project-diagnostics.md) 已交付（`auto-ui/master@e3cf2777`，Spark Linux ARM64；见[报告](../../../../auto-ui/docs/reports/plan-289.md) · [复审](../../../../auto-ui/docs/reviews/plan-289.md)）。UI-290 与 UI-291 等事件交付后并行。解析器仓 021 和 027 均已归档，不再安排 021 收尾。[M5 四案](v06-m5-delivery-roadmap.md#spark) 可独立实施。语言仓基面 `aace-dev@c25b9f451`，解析器仓分别核 021 归档 `2ecf7a3` 和 027 候选 `64219b2`。
+**现在并行推进 1432、1447、1448。** 1430 已合入，1432 可以沿用原树从 T-01 继续。1447、1448 各自从已建专树推进，三案互不等待。当前核对点为 `aace-dev@3833e43316`。各案按实际采用提交记录差额，避免覆盖其他专树的在途改动。
 
-| 顺序 | 负责计划和当前动作 | 完成条件 |
+| 顺序 | 当前动作 | 下一步的放行条件 |
 |---|---|---|
-| 1 · 已交付 | [1430](../../plans/archive/1430-m4-aace-checked-events.md) 变基到含 1446 的 `c25b9f451` 后合入 `aace-dev@5747df5bf` | 载荷槽进入共享类型，处理器接入共享绑定与借用检查，事件程序门在产生可执行结果前拒绝，发布的 ABC 实际执行并读回状态。受检事件测试驱动预制的 Gen1 编译入口 |
-| 1 · 同期 P0 | [1447](../../plans/1447-m4-aace-gen1-preparation-cache.md) 与 [1448](../../plans/1448-m4-aace-gen1-direct-ac.md) 分树各从 T-01 开始，按[第五批](#gen1)分工 | 前者交可复核的预制缓存，后者交直接 AC 制备的真实编译器。各自独立复审合入，无先后要求 |
-| 1 · UI 已交付 | [UI-289 · LSP](../../../../auto-ui/docs/plans/archive/289-m4-aace-lsp-project-diagnostics.md) 采用 [1440 一期](../../plans/archive/1440-m4-aace-project-check.md) 的独立检查命令，合入 `auto-ui/master@e3cf2777`（实现 `b59daa2b`） | 真实 `auto-lsp` 进程已验未保存跨文件编辑、修复清空、失败保旧、迟到拒收、超时/取消/关服回收与快照清理；声明索引和默认 RACE 路径保留。事件样本在 1432 交付后补验；Windows/Aunix 与 IDE 归 M8.5-C，未验 |
-| 同期 · 语言仓对账 | 按 [Parser-021 r3 归档](../../../../auto-parser/docs/plans/archived/021-aace-frontend-integration-and-m4-m5-parity.md#m4-handoff) 核对 1436 与 `aace-dev` 的 EOF trivia 差异、适配器来源及 `#![script]` 参考样本 | 保留 1428 原锁。采用 027 时另行复验并确认旧版恢复，不重开 021 |
-| 同期 · 准备 | [1432](../../plans/1432-m4-aace-consumer-replay.md) 保留原树和 T-00 提交。可先核对干净的同级 UI、语言仓提交和锁，准备 AGE 对照环境 | 记录 UI 构建首败和重试条件。正式 T-01～T-06 仍待 1430，环境准备不计作 T-03 通过 |
-| 2 · 1430 合入后 | 1432 在原树同步含 1430 的研发线。T-01 冻结七类输入，T-02 跑实际消费者，T-02b 在同一版本重验比较器、连续增量与上游修复 | T-03 核 AGE 事件、坏编辑与回退。T-04 交差异，T-05 独立复审、T-06 合入后交宿主。第二批另核 1446 |
-| 2 · 已交待汇合 | [1446](../../plans/archive/1446-m4-aace-spec-param-hir.md) 已交付 `aace-dev@c25b9f451`（共享无去糖管道全绿），1432 无需等它 | 待 1430 变基/合入及 1449 汇合时翻转 `checked_events.rs` 的 `-30` 断言并同版重放 |
-| 2 · 两案合入后 P1 | [1449](../../plans/1449-m4-aace-gen1-build-modes.md) 只等 1447、1448 的已审提交可在新树复建。此条件与 1430 合入独立 | `debug`、`release` 两种模式通过真实消费、拒绝与显式回退。事件复验最迟在 §6 补齐 |
-| 3 · UI 事件并行 | 1432 复审合入并交可调用的受检输入后，[UI-290 · AGE](../../../../auto-ui/docs/plans/290-m4-aace-age-checked-events.md) 和 [UI-291 · 组件编译](../../../../auto-ui/docs/plans/291-m4-aace-component-event-arguments.md) 按[各自输入](#closure)开工 | 两案互不等待，均不以 UI-289 合入为前置。验实际状态变化、坏编辑保旧、旧事件拒收、参数求值与原文诊断 |
-| 4 · Spark 签收 | 接 M3、M3.5 已有交件，汇合事件、真实宿主与第五批，按 [§6](#exit) 验同一组合 | 生成版、真实宿主与回退在本机通过。平台待验事项交 [M8.5](v06-m4-m13-platforms.md#m85) |
+| 1 · 事件与宿主 | [1432](../../plans/1432-m4-aace-consumer-replay.md) · executing 1/8。保留 T-00 的 `94c431444`，从 `c0db8f28f` 同步到含 [1430](../../reports/plan-1430.md) 与 [1446](../../reports/plan-1446.md) 的研发线，T-01 冻结七类样本、检查阶段、工具和宿主版本 | T-02 跑实际消费者，T-02b 同版核销比较器、连续增量与上游修复。T-03 保留锁文件首败并重试 AGE 对照与恢复，T-04 交差异及可重放结果，T-05 复审、T-06 合入 |
+| 1 · 预制缓存 | [1447](../../plans/1447-m4-aace-gen1-preparation-cache.md) · executing 0/6。原树 `plan-1447-dev` 从 `59530ad224` 起，T-01 核原路径分段耗时 | 独立验证复用、实改失效、工具重组和中断保旧。合入前核 1444 的差额，区分编译器缓存与生成前端结果缓存 |
+| 1 · 原生编译 | [1448](../../plans/1448-m4-aace-gen1-direct-ac.md) · executing 0/6。原树 `plan-1448-dev` 从 `3833e43316` 起，T-01 核语义入口与 ARM64 运行库 | 独立构建并运行 Gen1，交可复建的直接 AC 路径。两案按[第五批](#gen1)分工，先通过者先合入 |
+| 2A · 1432 交付后 | [UI-290 · AGE](../../../../auto-ui/docs/plans/290-m4-aace-age-checked-events.md) 与 [UI-291 · 组件](../../../../auto-ui/docs/plans/291-m4-aace-component-event-arguments.md) 各自核[开工输入](#closure)。用 1432 样本补 [UI-289 · LSP](../../../../auto-ui/docs/reports/plan-289.md) 事件诊断 | 1432 复审合入且对应结果可调用后两案并行，分别验会话效果和组件参数。若仅有测试内入口，先补对应导出能力。无需等待 1449 |
+| 2B · 1447、1448 都交付后 | [1449](../../plans/1449-m4-aace-gen1-build-modes.md) · drafting 0/6。两案均复审合入且可在新树复建后再开始 T-01，不等待 1432 或 UI 交件 | `debug`、`release` 均验真实消费、错误拒绝、同源差分与回退。1430 与 1446 已具备 V-05 的事件输入，随本案重放 |
+| 3 · Spark 签收 | 汇合 2A、2B 交件与 M3、M3.5 实际签收组合，按 [第六节](#exit) 在同版复核 | 核真实宿主、生成包、受检结果、恢复和批量回归，交 [M5](v06-m5-delivery-roadmap.md#spark) 及 [M8.5](v06-m4-m13-platforms.md#m85) |
 
-**1430 的交付。** `aace-dev@5747df5bf`，7/7，独立复审四轮后 `pass`；SD-01 已写入 `aac-semantic-authority.md`。[报告](../../reports/plan-1430.md) · [复审](../../reviews/plan-1430.md)。交付时核对批量回归收据，分开记录主检出与研发线覆盖。
+**事件前置已满足。** [1430](../../plans/archive/1430-m4-aace-checked-events.md) r3 7/7，合入 `aace-dev@5747df5bf`，包含 1446 的 `c25b9f451`。[复审](../../reviews/plan-1430.md)与[报告](../../reports/plan-1430.md)已交。具名 spec 形参正例已发布 ABC 并读回 7，坏实参按作者跨度拒绝。泛型函数自身发布仍未验。1432 复用实际入口，不重复立案。
 
-**版本与并行条件。** 1430、1432 继续使用 1428 的 `tests/aac-syntax/fixtures/aace-frontend/profiles.locked.json`，源提交为 `auto-parser@8125b5c`。变基后的 `6ca4374` 模板相同，core 等依赖存在差额。分支名不能替代工具身份。021 已归档，第二批继续按实际消费版本验证。若原组合触发影响验收的差异，保留失败，修复后重放。采用新生成包时另行重锁、复验并演练旧版恢复。
+**交接与回归。** UI-289 已归档，UI 主线核至 第六节6004bd5`。Parser-021、027 已归档，1432 核对 1436 的 EOF trivia 差额、适配器来源及 `#![script]` 参考样本。1430 触发的 [Spark 主线批次](../../plans/.last-batch-regression.json) 有 32 项通过、2 项失败、1 项不适用。该批次覆盖变基前 `master@deb07c2a64`（归档记录现为 `7f13e88632`），保留原收据，不能据此判定当前研发线或合流后主线全绿。
+
+**版本与并行条件。** 1430 交付与 1432 的复验沿用 1428 的 `tests/aac-syntax/fixtures/aace-frontend/profiles.locked.json`，源提交为 `auto-parser@8125b5c`。变基后的 `6ca4374` 模板相同，core 等依赖存在差额。分支名不能替代工具身份。021 已归档，第二批继续按实际消费版本验证。若原组合触发影响验收的差异，保留失败，修复后重放。采用新生成包时另行重锁、复验并演练旧版恢复。
 
 <a id="spark-first"></a>
 
@@ -33,13 +31,13 @@
 
 生成器由 auto-parser 维护。语言仓只消费确定版本的生成物。以下提交是各案交付点，后续组合按 §1 取用。
 
-| 计划 | 研发线提交 | 已交结果及证据 |
+| 计划 | 状态与研发线提交 | 已交结果及证据 |
 |---|---|---|
-| [1422 · 语料对照](../../plans/archive/1422-m4-aace-corpus.md) | `d82213dfd` | 47 文件、821 Case、3104 检查、69 项无标准配对 AV。初始清单与七类配对由 1432 复算。[报告](../../reports/plan-1422.md) · [复审](../../reviews/plan-1422.md) |
-| [1423 · 前端装配](../../plans/archive/1423-m4-aace-frontend.md) | `2ff93402e` | 显式选择手写或生成版，五模块 scalar 经 Checked HIR、280 B ABC 执行为 14。[报告](../../reports/plan-1423.md) · [复审](../../reviews/plan-1423.md) |
-| [1424 · 原文位置](../../plans/archive/1424-m4-aace-source-map.md) | `2a7d4813b` | 原生目录 512 KiB 准入、UTF-8、跨页、插值与修复。生成版工程由 1428 复验。[报告](../../reports/plan-1424.md) · [复审](../../reviews/plan-1424.md) |
-| [1425 · 领域与普通语义](../../plans/archive/1425-m4-aace-domain-semantics.md) | `5fd9e92e2` | 处理器作用域、角色与结构检查。载荷类型和真实执行交 1430。[报告](../../reports/plan-1425.md) · [复审](../../reviews/plan-1425.md) |
-| [1426 · 增量与合流](../../plans/archive/1426-m4-aace-incremental-parity.md) | `4f01269d7` | 前端六轴身份、失效及恢复，旧组合下 scalar、JSON 各 100 步。身份实际接线见 1431，连续状态重放交 1432。[报告](../../reports/plan-1426.md) · [复审](../../reviews/plan-1426.md) |
+| [1422 · 语料对照](../../plans/archive/1422-m4-aace-corpus.md) | 已归档 · r1 · 6/6 · `d82213dfd` | 47 文件、821 Case、3104 检查、69 项无标准配对 AV。初始清单与七类配对由 1432 复算。[报告](../../reports/plan-1422.md) · [复审](../../reviews/plan-1422.md) |
+| [1423 · 前端装配](../../plans/archive/1423-m4-aace-frontend.md) | 已归档 · r1 · 6/6 · `2ff93402e` | 显式选择手写或生成版，五模块 scalar 经 Checked HIR、280 B ABC 执行为 14。[报告](../../reports/plan-1423.md) · [复审](../../reviews/plan-1423.md) |
+| [1424 · 原文位置](../../plans/archive/1424-m4-aace-source-map.md) | 已归档 · r1 · 6/6 · `2a7d4813b` | 原生目录 512 KiB 准入、UTF-8、跨页、插值与修复。生成版工程由 1428 复验。[报告](../../reports/plan-1424.md) · [复审](../../reviews/plan-1424.md) |
+| [1425 · 领域与普通语义](../../plans/archive/1425-m4-aace-domain-semantics.md) | 已归档 · r1 · 6/6 · `5fd9e92e2` | 处理器作用域、角色与结构检查。载荷类型和真实执行交 1430。[报告](../../reports/plan-1425.md) · [复审](../../reviews/plan-1425.md) |
+| [1426 · 增量与合流](../../plans/archive/1426-m4-aace-incremental-parity.md) | 已归档 · r1 · 6/6 · `4f01269d7` | 前端六轴身份、失效及恢复，旧组合下 scalar、JSON 各 100 步。身份实际接线见 1431，连续状态重放交 1432。[报告](../../reports/plan-1426.md) · [复审](../../reviews/plan-1426.md) |
 
 [Parser-020](../../../../auto-parser/docs/plans/archived/020-aace-aot-auto-frontend-codegen.md) 已归档 6/6。[Parser-021 r3](../../../../auto-parser/docs/plans/archived/021-aace-frontend-integration-and-m4-m5-parity.md#m4-handoff) 以 `a535518` 终审、`2ecf7a3` 归档 7/7，复用 1438、1439 的交件。T-04b 的阶段复审和测试加固为 `6093321`、`0ee413d`，变基后为 `08bda3b`、`d086940`。Windows 与 Aunix x64 的 45/45 份文件一致，Windows 增量组 23/24。句柄清理错误和未验桌面交互分别交 [M8.5-C、D](v06-m4-m13-platforms.md#m85)。这些结果限归档组合，不能证明 027 候选或整套 AACE 已完成平台验证。
 
@@ -47,17 +45,17 @@
 
 ## 3. Spark 第二批 · 工程、事件与编辑诊断
 
-按[生成模块的消费边界](../78-v06-aace-and-product-architecture.md#m4-generated-consumers)区分现有宿主参考、AACE 实际执行和宿主已采用。已交项按合入先后列出。1431 先行归档，1430 的新事件结果在 1432 复验，不重开 1431。
+按[生成模块的消费边界](../78-v06-aace-and-product-architecture.md#m4-generated-consumers)区分现有宿主参考、AACE 实际执行和宿主已采用。已交项按合入先后列出。1430、1431 与 1446 已归档，1432 在同一组合重放相应结果。
 
 | 计划 | 状态 | 交付范围或下一步 |
 |---|---|---|
-| [1427 · 多配置装配](../../plans/archive/1427-m4-aace-generated-profiles.md) | 已归档 · `434d6f74e` | 七配置加普通 Auto 对照，严格与容错入口。初版生成器 `2f7175c` 已由 1428 重锁。[报告](../../reports/plan-1427.md) · [复审](../../reviews/plan-1427.md) |
-| [1429 · 方言角色](../../plans/archive/1429-m4-aace-domain-rows.md) | 已归档 · `e03ffbb90` | 同代十列 AST 与五列角色行、真实 Config 结构与消息声明。交 1430 载荷来源，交 1432 独立 Config 样本。[报告](../../reports/plan-1429.md) · [复审](../../reviews/plan-1429.md) |
-| [1428 · 目录、插值与跨模块编译](../../plans/archive/1428-m4-aace-generated-project.md) | 已归档 · `94a3e0c2c` | 八配置重锁，512 KiB 格式串实跑。两文件执行 1 → 9 → 拒绝 → 1，交 `catalog_project` 的导入边、文件身份与原文位置。[报告](../../reports/plan-1428.md) · [复审](../../reviews/plan-1428.md) |
-| [1431 · 编辑诊断](../../plans/archive/1431-m4-aace-editor-diagnostics.md) | 已归档 · `7018b42c7` | 文件位置、版本接收、旧结果拒绝和前端身份恢复。交 1432 工程、会话及原始诊断序列。[报告](../../reports/plan-1431.md) · [复审](../../reviews/plan-1431.md) |
-| [1430 · 受检事件](../../plans/archive/1430-m4-aace-checked-events.md) | 已归档 · `5747df5bf` | 按真实 `age-on-*` 节点绑定载荷，Counter 依次接收 7、5 后两字段 (7,7) → (12,5)。错类型、错数量和越域在效果前拒绝并保留作者实参位置；具名 spec 形参的程序经 1446 发布并执行。交 1432 同一 Gen1 驱动的分阶段报告与执行结果。[报告](../../reports/plan-1430.md) · [复审](../../reviews/plan-1430.md) |
+| [1427 · 多配置装配](../../plans/archive/1427-m4-aace-generated-profiles.md) | 已归档 · r1 · 6/6 · `434d6f74e` | 七配置加普通 Auto 对照，严格与容错入口。初版生成器 `2f7175c` 已由 1428 重锁。[报告](../../reports/plan-1427.md) · [复审](../../reviews/plan-1427.md) |
+| [1429 · 方言角色](../../plans/archive/1429-m4-aace-domain-rows.md) | 已归档 · r2 · 7/7 · `e03ffbb90` | 同代十列 AST 与五列角色行、真实 Config 结构与消息声明。交 1430 载荷来源，交 1432 独立 Config 样本。[报告](../../reports/plan-1429.md) · [复审](../../reviews/plan-1429.md) |
+| [1428 · 目录、插值与跨模块编译](../../plans/archive/1428-m4-aace-generated-project.md) | 已归档 · r2 · 7/7 · `94a3e0c2c` | 八配置重锁，512 KiB 格式串实跑。两文件执行 1 → 9 → 拒绝 → 1，交 `catalog_project` 的导入边、文件身份与原文位置。[报告](../../reports/plan-1428.md) · [复审](../../reviews/plan-1428.md) |
+| [1431 · 编辑诊断](../../plans/archive/1431-m4-aace-editor-diagnostics.md) | 已归档 · r2 · 7/7 · `7018b42c7` | 文件位置、版本接收、旧结果拒绝和前端身份恢复。交 1432 工程、会话及原始诊断序列。[报告](../../reports/plan-1431.md) · [复审](../../reviews/plan-1431.md) |
+| [1430 · 受检事件](../../plans/archive/1430-m4-aace-checked-events.md) | 已归档 · r3 · 7/7 · `5747df5bf` | 按真实 `age-on-*` 节点绑定载荷，Counter 依次接收 7、5 后两字段 (7,7) → (12,5)。错类型、错数量和越域在效果前拒绝并保留作者实参位置；具名 spec 形参的程序经 1446 发布并执行。交 1432 同一 Gen1 驱动的分阶段报告与执行结果。[报告](../../reports/plan-1430.md) · [复审](../../reviews/plan-1430.md) |
 | [1432 · 同源复验与宿主交接](../../plans/1432-m4-aace-consumer-replay.md) | 执行中 · r4 · 1/8 | T-00 已提交至 `plan-1432-dev@94c431444`，基于 `c0db8f28f`，尚未合入。1430 已交付 `5747df5bf`，可在原树同步后执行 T-01。实际结果见该案 §9 |
-| [1446 · 受检 HIR spec 形参](../../plans/archive/1446-m4-aace-spec-param-hir.md) | 已归档 · `c25b9f451` | 受检 HIR 闭合 witness-enum 降层（零 MIR/ABC 变更、零文本重解析），`AAC1047_NO_DESUGAR=1` 端到端全绿；`checked_events.rs` 的 spec 形参用例已由 1430 变基后翻转并执行；`#[with(T as Tag)]` 保持已知缺口。[报告](../../reports/plan-1446.md) · [复审](../../reviews/plan-1446.md) |
+| [1446 · 受检 HIR spec 形参](../../plans/archive/1446-m4-aace-spec-param-hir.md) | 已归档 · r1 · 6/6 · `c25b9f451` | 受检 HIR 闭合 witness-enum 降层（零 MIR/ABC 变更、零文本重解析），`AAC1047_NO_DESUGAR=1` 端到端全绿；`checked_events.rs` 的 spec 形参用例已由 1430 变基后翻转并执行；`#[with(T as Tag)]` 保持已知缺口。[报告](../../reports/plan-1446.md) · [复审](../../reviews/plan-1446.md) |
 
 ### 1432 的合流检查
 
@@ -76,8 +74,8 @@
 | 范围 | 计划与提交 | 已交付 | 下游与限制 |
 |---|---|---|---|
 | 生成器 | [Parser-027](../../../../auto-parser/docs/plans/archived/027-aace-incremental-diagnostics-and-host-output.md) · 已归档 6/6 | `64219b2` 交增量诊断、整数范围与宿主输出候选，八配置各 +8,002 B | 1428 锁未变。核含 `auto-ape::parse_editor_parser_manifest` 的基础库与 1436 的参考差异。按 `a535518` 的测试入口可用 `AUTO_LANG_AACE_DEV_ROOT` 指定独立只读适配器检出，分别记录两份提交并实测。采用时重新锁定、核实生成字节、重放受影响项并演练回退 |
-| M4 | [1437 · 严格恢复](../../plans/archive/1437-m4-aace-strict-restore.md) · 已归档 5/5 · `c0db8f28f` | 缺前端记录先拒绝热读再冷建，单元冲突时拒绝发布。[报告](../../reports/plan-1437.md) · [复审](../../reviews/plan-1437.md) | Spark 固定组 61/61，另有 136 项 AV 消费端测试通过。完整 `cargo t ace-av` 受 `ace_trace_runtime.lib` 阻塞，交 M8.5-C |
-| M4 → M5 | [1438 · 外部生成包消费](../../plans/archive/1438-m4-aace-external-bundles.md) · 已归档 5/5 · `e279d405a` | `prepare-m4-profile --bundle` 校验五文件、原子发布、磁盘重开并在 AV 执行。[报告](../../reports/plan-1438.md) · [复审](../../reviews/plan-1438.md) | 8 配置 40/40 文件一致，18 项 CLI 负控均拒绝，固定组 98/98、26/26。交 Parser-021 V-04，M8.5-B～D 补平台实测 |
+| M4 | [1437 · 严格恢复](../../plans/archive/1437-m4-aace-strict-restore.md) · 已归档 · r1 · 5/5 · `c0db8f28f` | 缺前端记录先拒绝热读再冷建，单元冲突时拒绝发布。[报告](../../reports/plan-1437.md) · [复审](../../reviews/plan-1437.md) | Spark 固定组 61/61，另有 136 项 AV 消费端测试通过。完整 `cargo t ace-av` 受 `ace_trace_runtime.lib` 阻塞，交 M8.5-C |
+| M4 → M5 | [1438 · 外部生成包消费](../../plans/archive/1438-m4-aace-external-bundles.md) · 已归档 · r1 · 5/5 · `e279d405a` | `prepare-m4-profile --bundle` 校验五文件、原子发布、磁盘重开并在 AV 执行。[报告](../../reports/plan-1438.md) · [复审](../../reviews/plan-1438.md) | 8 配置 40/40 文件一致，18 项 CLI 负控均拒绝，固定组 98/98、26/26。交 Parser-021 V-04，M8.5-B～D 补平台实测 |
 | M5 前置 | [1439 · 旧表独立重建与旧工具退役](../../plans/archive/1439-m5-aace-grammar-rebuild.md) · 已归档 6/6 · `ef7e6bf27` | 以 `aac-grammar-table` 替代旧工具并更新两份规范。[报告](../../reports/plan-1439.md) · [复审](../../reviews/plan-1439.md) | 固定组 267/267，退役前后隔离重建通过。M8.5-B～D 待复验 |
 
 **交接边界。** 1437 的严格恢复为显式选项，旧调用者仍走兼容路径，生成前端六轴和外部 AGE 会话尚待实测。1438 的原工具构建曾因 `ace-native → rustix` 锁项缺失退出 101，获准离线重建并还原锁后才验证 40 个文件。该记录与 1432 的 UI 构建首败分开处理。1439 仅在 `aace-dev` 退役旧表生成工具，手写前端继续保留。[Parser-022](../../../../auto-parser/docs/plans/022-aace-handwritten-frontend-retirement-and-true-bootstrap.md) 仍属 M7 草案，0/6。
@@ -86,19 +84,19 @@
 
 ## 4A. 第四批与 M4 收尾顺序
 
-**第四批交付。** [1440 · 生成版工程检查](../../plans/archive/1440-m4-aace-project-check.md) 一期在研发线交付 `68a8f25d8`，已将 1431 的工程检查引出为可独立启动的 `m4-project-check`，一进程一请求，区分诊断、传输失败与成功清空。[报告](../../reports/plan-1440.md) · [复审](../../reviews/plan-1440.md)。r2 已归档 10/11。二期在 `master@d8c5c19db` 修复 12 项 Rust 红，整仓批次仍有 Web 历史提交缺失与 AAC Design 59 摘要失配，详见归档 §9～10。不能由此认定研发线或整仓已绿。LSP 先用一期，事件路径接 1432，冻结时按同版重放。
+**第四批交付。** [1440 · 生成版工程检查](../../plans/archive/1440-m4-aace-project-check.md) 一期在研发线交付 `68a8f25d8`，已将 1431 的工程检查引出为可独立启动的 `m4-project-check`，一进程一请求，区分诊断、传输失败与成功清空。[报告](../../reports/plan-1440.md) · [复审](../../reviews/plan-1440.md)。r2 已归档 10/11。二期在 `master@d8c5c19db` 修复 12 项 Rust 红，整仓批次仍有 Web 历史提交缺失与 AAC Design 59 摘要失配，详见归档 §9～10。不能由此认定研发线或整仓已绿。UI-289 已采用一期，事件路径接 1432，冻结时按同版重放。
 
-**UI 三案已立案。** Spark 已在 `auto-ui/master` 分配 UI-289～291，均为草案，单列于 [UI 计划簿](../../../../auto-ui/docs/plans/README.md#m4-ui) 和 [UI 联合路线 §9](../../../../auto-ui/docs/design/autoui/m3-linux-runtime-and-delivery.md#joint-m4-m13-ui)，不计入语言仓 18 案。调用点核至 `auto-ui/master@25742e0e`。各案从已登记计划的 UI 主线建立独立工作树，复审后合回 UI 主线。1432 的 `5245b313` 仅为前期参考，开工须记录实际版本组合和锁。
+**UI 三案已归档 1/3。** Spark 已在 `auto-ui/master` 分配 UI-289～291，289 已归档 6/6，290、291 均为 r1 草案 0/6，单列于 [UI 计划簿](../../../../auto-ui/docs/plans/README.md#m4-ui) 和 [UI 联合路线 §9](../../../../auto-ui/docs/design/autoui/m3-linux-runtime-and-delivery.md#joint-m4-m13-ui)，不计入语言仓 18 案。交接核至 `auto-ui/master@66004bd5`。各案从已登记计划的 UI 主线建立独立工作树，复审后合回 UI 主线。1432 的 `5245b313` 仅为前期参考，开工须记录实际版本组合和锁。
 
-**UI-289 已交付（2026-12-24）。** 采用提交 `auto-ui/master@e3cf2777`（实现 `b59daa2b`，复审 `e235efc3`；[报告](../../../../auto-ui/docs/reports/plan-289.md) · [复审](../../../../auto-ui/docs/reviews/plan-289.md) · [归档](../../../../auto-ui/docs/plans/archive/289-m4-aace-lsp-project-diagnostics.md)）。显式启动配置选生成版诊断并保留默认 RACE/声明/补全职责；真实 `m4-project-check` 取 1440 一期 `aace-dev@68a8f25d8` 预制生成包（身份 `265a267636d6e39b32530e4b8870ba56e8d0f60aa6ad5497ee6cd58572185107`），真实 LSP 进程在 Spark Linux ARM64 验未保存依赖编辑、UTF-16/CRLF/emoji/EOF、修复清空、失败保旧、迟到拒收与取消/回收；默认 15s 可配置检查预算，超时报告且不发布/不清空。未验：Windows/Aunix 原生接入、真实 IDE、1432 后的受检事件样本，交 M8.5-C 与 M4 联合冻结后续；不代签联合里程碑。
+**UI-289 已交付（2026-12-24）。** 采用提交 `auto-ui/master@e3cf2777`（实现 `b59daa2b`，复审 `e235efc3`；[报告](../../../../auto-ui/docs/reports/plan-289.md) · [复审](../../../../auto-ui/docs/reviews/plan-289.md) · [归档](../../../../auto-ui/docs/plans/archive/289-m4-aace-lsp-project-diagnostics.md)）。显式启动配置选生成版诊断并保留默认 RACE/声明/补全职责；真实 `m4-project-check` 取 1440 一期 `aace-dev@68a8f25d8` 预制生成包（身份 `265a267636d6e39b32530e4b8870ba56e8d0f60aa6ad5497ee6cd58572185107`），真实 LSP 进程在 Spark Linux ARM64 验未保存依赖编辑、UTF-16/CRLF/emoji/EOF、修复清空、失败保旧、迟到拒收与取消/回收；默认 15s 可配置检查预算，超时报告且不发布/不清空。受检事件样本等 1432 交付后在 M4 补验。真实 IDE、Windows 和 Aunix 原生接入按 M8.5 的平台分工复验。
 
 | UI 计划及开工输入 | 实际入口 | 交付与拒绝条件 |
 |---|---|---|
-| [UI-289 · LSP](../../../../auto-ui/docs/plans/archive/289-m4-aace-lsp-project-diagnostics.md) · 已交付（`auto-ui/master@e3cf2777`，实现 `b59daa2b`） | `crates/auto-lsp/src/m4_project.rs` 新增显式四环境项选择的生成版诊断后端，保留默认 RACE/声明/补全职责；真实工具与预制生成包（`aace-dev@68a8f25d8`） | 真实进程已验未保存依赖、URI、中文与 emoji 的 UTF-16、CRLF、EOF、迟到拒收、修复清空、失败保旧、超时/取消/关服回收与快照清理。事件样本等 1432 后补；Windows/Aunix 与 IDE 归 M8.5-C，未验 |
-| [UI-290 · AGE](../../../../auto-ui/docs/plans/290-m4-aace-age-checked-events.md) · 待 1430 → 1432 交出可调用的会话事件结果、来源与代际 | `compile_age_package_with_scenario`、`crates/age-ace-session/src/age_session_core.rs` 的 `AgeSession::send_args*` 与 `update_module_checked` | 用 `legacy_ui_events_and_lifecycle_1297` 的 `p1297_ev_send_args_updates_multiple_fields` 和 `s3` 验两字段效果、坏编辑保旧、修复后拒收旧代事件。须能追溯到本次受检输入 |
-| [UI-291 · 组件编译](../../../../auto-ui/docs/plans/291-m4-aace-component-event-arguments.md) · 待 1430 → 1432 交出同源样本、实参绑定、类型和原文位置 | `crates/auto-ui-compiler/src/ui_gen/rust.rs` 的 `rewrite_if_event_arg` 及其上游，从真实组件跟到发射和事件效果 | 普通参数的绑定、类型和错误位置复用语言结果。核一次求值、错误无效果。逐处列明已移除的重复解释、保留的领域规则及目标代码生成 |
+| [UI-289 · LSP](../../../../auto-ui/docs/plans/archive/289-m4-aace-lsp-project-diagnostics.md) · 已交付（`auto-ui/master@e3cf2777`，实现 `b59daa2b`） | `crates/auto-lsp/src/m4_project.rs` 新增显式四环境项选择的生成版诊断后端，保留默认 RACE/声明/补全职责；真实工具与预制生成包（`aace-dev@68a8f25d8`） | 真实进程已验未保存依赖、URI、中文与 emoji 的 UTF-16、CRLF、EOF、迟到拒收、修复清空、失败保旧、超时/取消/关服回收与快照清理。事件样本等 1432 后补；IDE 与 Windows 验证交 M8.5-C，Aunix 交 M8.5-B、D |
+| [UI-290 · AGE](../../../../auto-ui/docs/plans/290-m4-aace-age-checked-events.md) · 待 1432 交出可调用的会话事件结果、来源与代际 | `compile_age_package_with_scenario`、`crates/age-ace-session/src/age_session_core.rs` 的 `AgeSession::send_args*` 与 `update_module_checked` | 用 `legacy_ui_events_and_lifecycle_1297` 的 `p1297_ev_send_args_updates_multiple_fields` 和 `s3` 验两字段效果、坏编辑保旧、修复后拒收旧代事件。须能追溯到本次受检输入 |
+| [UI-291 · 组件编译](../../../../auto-ui/docs/plans/291-m4-aace-component-event-arguments.md) · 待 1432 交出同源样本、实参绑定、类型和原文位置 | `crates/auto-ui-compiler/src/ui_gen/rust.rs` 的 `rewrite_if_event_arg` 及其上游，从真实组件跟到发射和事件效果 | 普通参数的绑定、类型和错误位置复用语言结果。核一次求值、错误无效果。逐处列明已移除的重复解释、保留的领域规则及目标代码生成 |
 
-**先核事件接口。** 1432 T-01 → T-02 → T-02b → T-03 → T-04 → 复审合入，分别交同版清单、真实执行、增量差额、只读宿主对照和移交说明。若结果仍仅能从测试内部调用，先由 Spark 给语言仓补立受检事件导出与调用案，提供可重放输入、代际和错误返回，再接上述事件消费者。不得把 Rust 参考通过记成生成版已接入。1432 不扩为跨仓改造案。UI-290、291 可各自先核版本、准备样本。入口满足本案条件即可独立实施，单人排班建议 289 → 290 → 291。
+**先核事件接口。** 1432 T-01 → T-02 → T-02b → T-03 → T-04 → 复审合入，分别交同版清单、真实执行、增量差额、只读宿主对照和移交说明。若结果仍仅能从测试内部调用，先由 Spark 给语言仓补立受检事件导出与调用案，提供可重放输入、代际和错误返回，再接上述事件消费者。不得把 Rust 参考通过记成生成版已接入。1432 不扩为跨仓改造案。UI-290、291 可各自先核版本、准备样本。入口满足本案条件即可独立实施，单人排班先 290 再 291。
 
 **进入冻结。** 事件主线、1446、1440、[第五批](#gen1) 与 UI-289、290、291 的实际采用提交均可取得后，核对 §6 矩阵、生成包版本及实际产品差额。021 的 M4 交件按适用性复核，不等待整个 M5。若原锁影响必验项，须以修复组合重锁、复验及回退后才能签收。
 
@@ -110,11 +108,11 @@
 
 | 计划与状态 | 独占写入及开工输入 | 独立交件与验收 |
 |---|---|---|
-| [1447 · 快速预制与增量缓存](../../plans/1447-m4-aace-gen1-preparation-cache.md) · P0 · r2 · drafting 0/6 | 立即从 1406 原路径开始。独占 `prepare-gen1.rs`、`lib.rs` 内 A2R 制备段与新缓存模块。保留 1430 的模块装配 | 交付通用身份校验与发布机制、A2R 增量复用和 Gen0 计时。核冷建、真命中、实改失效、仅换工具、破损和中断保旧。原参数对照与优化件隔离 |
-| [1448 · 直接 AC 与 Cranelift](../../plans/1448-m4-aace-gen1-direct-ac.md) · P0 · r2 · drafting 0/6 | 立即从同版语义模块、1404/1406 与独立 `probe-native-compile.rs` 开始。独占探针子模块和必要 Linux 原生修复，公共预制入口只读 | 交付 `debug` 的直接 AC 构建入口。编译完整语义入口并运行新 ARM64 ELF，真产 ABC，核 14、257、错误位置和恢复。无 A2R 或 rustc 代跑，无扩限。单报阻塞不足以交付 |
+| [1447 · 快速预制与增量缓存](../../plans/1447-m4-aace-gen1-preparation-cache.md) · P0 · r2 · executing 0/6 | T-01 已启动，核 1406 基线。独占 `prepare-gen1.rs`、`lib.rs` 内 A2R 制备段与新缓存模块。保留 1430 的模块装配 | 交付通用身份校验与发布机制、A2R 增量复用和 Gen0 计时。核冷建、真命中、实改失效、仅换工具、破损和中断保旧。原参数对照与优化件隔离 |
+| [1448 · 直接 AC 与 Cranelift](../../plans/1448-m4-aace-gen1-direct-ac.md) · P0 · r2 · executing 0/6 | T-01 已启动，按 1404/1406 准备运行库与 `probe-native-compile.rs`。独占探针子模块和必要 Linux 原生修复，公共预制入口只读 | 交付 `debug` 的直接 AC 构建入口。编译完整语义入口并运行新 ARM64 ELF，真产 ABC，核 14、257、错误位置和恢复。无 A2R 或 rustc 代跑，无扩限。单报阻塞不足以交付 |
 | [1449 · 两种构建模式与差分](../../plans/1449-m4-aace-gen1-build-modes.md) · P1 · r2 · drafting 0/6 | 等两案均复审合入且可复建。独占统一命令、模式清单、跨模式缓存和消费者准入 | `debug` 用标准 AC → Cranelift，`release` 暂用 A2R → rustc/LLVM。两者均验同源结果、错件拒绝、显式回退和周转时间。旧 A2R 参数只作回归对照 |
 
-**并行纪律。** 1447 与 1448 均不等待 1430、1432、1446、Parser 或 M5。分别从已审研发线建专树，在各自材料目录复建运行库和对照，不共用可写缓存或引用对方未合入产物。保留事件线语义与测试文件、共享锁和生产默认。新增共享改动先按所有权拆出。哪案先通过即可先合入，后合入者核基面差异并补受影响验证。若 1448 遇到原生阻塞，1447 独立交付，1449 等待。并行开发，性能采样错峰。
+**并行纪律。** 1447 与 1448 都已包含 1430、1446，均不等待 1432、Parser 或 M5。沿用各自专树，在各自材料目录复建运行库和对照，不共用可写缓存或引用对方未合入产物。保留事件线语义与测试文件、共享锁和生产默认。新增共享改动先按所有权拆出。哪案先通过即可先合入，后合入者核基面差异并补受影响验证。若 1448 遇到原生阻塞，1447 独立交付，1449 等待。并行开发，性能采样错峰。
 
 **计量与交接。** 比较相同输入和预算，分开记录工具构建、预制、测试编译和执行。完整预制 ≤20 s、单模块编辑 5～10 s 或更快、无变重开 ≤1 s 为优化目标。由 1449 汇总实际收益、差距及适用范围，未测不写达标。1449 拟交付默认 `debug`，复杂用例可显式选 `release`。关键验收保留两模式独立冷建与原基线对照。性能数字不能抵扣语义或恢复失败。
 
@@ -134,5 +132,5 @@
 - **前端与语言矩阵。** 接 [1375](../../reports/plan-1375.md) 和[语言矩阵](../../specs/auto-test-case/language-feature-matrix.md)，按实际配置复核四个 Overlay、八门示范语言及真实工程。共同能力逐字节核 CST、十列 AST、诊断和原位置，再核绑定、类型与受检结果。新能力保留独立判据。`AC-SCOPE-PYTHON` 的 67 项按 [Gen1 外部服务归类](../../../crates/auto-test-cases/src/ac_gen1.rs)单列。
 - **版本与差异。** [1418](../../plans/archive/1418-m3-language-candidate-acceptance.md) 的 J01 不覆盖 GUI。[1419](../../reports/plan-1419.md) 为 M3 有条件联签，保留 D06、OS-109 的原失败和未验项。M3.5 的 [1420](../../plans/archive/1420-m35-joint-milestone-signoff.md) 已有条件联签。按[四环境报告](../../reports/plan-1420.md)核对 M4 实际采用的版本、入口和回退，保留[开放项和复验范围](v06-m3-m35-execution.md#sequence)。不得把 Spark 适用的 AGE、LSP、组件和生成包失败后移。
 - **UI 三案交汇。** 在同版生成包上重放 [UI-289、290、291](#closure) 的真实入口，核 LSP 未保存编辑和适用事件诊断、AGE 会话换代及组件事件效果。按案记录采用提交、旧实现保留范围和未验项。1440 的命令或 1432 的参考重放单独通过均不能代替 UI 接入。
-- **Gen1 交汇。** 第五批三案均须交付。在最终组合以 1449 §6 分别用 `debug` 和 `release` 重放标量、陷阱、真实 1430 事件与 1446 形参，核相同输入下的诊断、受检结果、ABC 和执行，补清未配对项。1449 先交时由 M4 冻结负责人补验，未通过不签收。M7、M8 和 M8.5 仍各有独立验证。
+- **Gen1 交汇。** 第五批三案均须交付。在最终组合以 1449 §6 分别用 `debug` 和 `release` 重放标量、陷阱、真实 1430 事件与 1446 形参，核相同输入下的诊断、受检结果、ABC 和执行，补清未配对项。由 M4 冻结负责人复核 1449 的 V-05 和宿主差异，未通过不签收。M7、M8 和 M8.5 仍各有独立验证。
 - **M4 出口。** Spark 上实际接入三类宿主、核完整适用矩阵及恢复，独立复核后按仓规做里程碑批量回归，记录冻结提交、首败与复验、未决项和 M5 接口。Windows 原生库、真实 IDE 专属路径和来宾装载、Wayland 等交 [M8.5-B～D](v06-m4-m13-platforms.md#m85)，无需开双端迁移案。M4 不切默认、不合入产品线、不打 Tag。

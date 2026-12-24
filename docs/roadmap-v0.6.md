@@ -156,7 +156,7 @@ M3.5 的 S 25、X 5、D 8、W 5、L 2 共 **45 个交付单元**（**45/45 已�
 
 ### M4～M13 · v0.6 后续交付
 
-**2026-12-24 · [M4 实施顺序](design/strategy/v06-m4-delivery-roadmap.md#entry)**　语言仓已归档 13/18 案。[第五批 Gen1 提速](design/strategy/v06-m4-delivery-roadmap.md#gen1)的 1447、1448 可立即并行，均复审合入后接 1449 的 `debug` 与 `release` 差分。事件线 1430 合入后，1432 从 T-01 继续。1446 已归档，汇合时复验 spec 形参。Spark 已立 [UI 三案](design/strategy/v06-m4-delivery-roadmap.md#closure)；[UI-289 · LSP](../../auto-ui/docs/plans/archive/289-m4-aace-lsp-project-diagnostics.md) 已用 1440 一期交付（`auto-ui/master@e3cf2777`，实现 `b59daa2b`，Spark Linux ARM64 适用；见[报告](../../auto-ui/docs/reports/plan-289.md) · [复审](../../auto-ui/docs/reviews/plan-289.md)；事件样本待 1432 后补、Windows/Aunix/IDE 归 M8.5-C，未验）。1432 合入并交可调用的受检结果后，[UI-290 · AGE](../../auto-ui/docs/plans/290-m4-aace-age-checked-events.md) 与 [UI-291 · 组件编译](../../auto-ui/docs/plans/291-m4-aace-component-event-arguments.md) 可并行。1440 的主线批次仍有两项阻塞。[Parser-021 r3](../../auto-parser/docs/plans/archived/021-aace-frontend-integration-and-m4-m5-parity.md#m4-handoff) 已归档 7/7，027 采用与重锁单独验证。[M5 首批](design/strategy/v06-m5-delivery-roadmap.md#spark)可并行。
+**2026-12-24 · [M4 实施顺序](design/strategy/v06-m4-delivery-roadmap.md#entry)**　语言仓已归档 **14/18**。1430 与 1446 已合入，1432 可在原树同步后从 T-01 继续。[第五批](design/strategy/v06-m4-delivery-roadmap.md#gen1) 1447、1448 正在并行实施，两案复审合入且可复建后接 1449 的 `debug` 与 `release` 差分。[UI-289](../../auto-ui/docs/reports/plan-289.md) 已交 LSP，1432 交付后补验事件诊断，[UI-290 与 UI-291](design/strategy/v06-m4-delivery-roadmap.md#closure) 分别取得可调用的受检结果后并行。两个方向在 Spark 冻结时汇合，M4 尚未签收。解析器仓 021、027 已归档，027 尚未替换 1428 原锁。[M5 首批](design/strategy/v06-m5-delivery-roadmap.md#spark) 独立推进。
 
 独立工作按依赖启动，里程碑编号表示交付顺序。下表是联合里程碑目标。原草案 M4、M5 保号，新增 M6、M7、M8，原 M6～M10 顺延为 M9～M13。局部计划中的 M、W、R、Phase 和既有标签不随之改号。条目不自动分配计划号或改变执行状态。
 
