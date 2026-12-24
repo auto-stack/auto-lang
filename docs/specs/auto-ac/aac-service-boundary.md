@@ -76,3 +76,30 @@ PLAN-1051 在 Windows x64 MSVC 上交付 AAC 的机器后端和 AV 编译时执�
 - **限制与具名拒绝**：4 个会话槽、4 个活动结果槽、8 个持有槽；每个结果最多 32 条诊断行、8 个文件、4096 源码字节。会话槽或持有槽耗尽返回 `err_capacity (-4)`；活动结果槽耗尽返回 `refused_capacity (17)`；结果内容越界（行数/文件数/字节数）、行定位不合法、诊断结果零行或干净结果带非零行返回 `refused_bad_result (16)`；空会话键/实现/入口/配置/前端/清单在打开或提交时返回 `err_invalid_identity (-3)`，完成时未知/空身份按 `admit_result` 的 `6` 拒绝。均不截断结果。会话/持有令牌与结果代次单调递增，关闭、重置、世界重置均不回绕复用。
 - **后续跨进程映射**：本节不承诺线程安全、跨进程指针或槽位布局。若未来移出同进程，会话/请求/结果/持有必须作为显式值重新识别，接收端重新核对会话绑定、请求代次、当前快照、实现标识、引用计数与最终释放；未知、过期、跨会话或错实现的值 fail-closed，不得沿用进程内槽位含义。
 - **已验证范围与调用者**：仅 Spark Linux ARM64，经生成 `aac` 包真实 `project_check` 结果在 AV 上验证（`tests/aac-syntax/tests/m4/editor_diagnostics.rs` 的 V-01～V-03 用例）。未实现跨进程服务、编辑器宿主、AGE 或 LSP 实际接入；这些消费方沿用本节状态表与拒绝分类。`master` 产品线不受本节影响。
+
+## 可验证的调用方向与依赖类别（PLAN-1441，2026-12-24）
+
+本节取代此前只以文字描述的局部服务约束。拆分或移除一个模块前，先在同一提交与选项下定位它的真实调用和隐式装配；无法解析或缺少来源的边记为缺口，不得解释为无依赖。
+
+**三类来源分别计算，再按包 ID、装配模块名和具名调用点连接。**
+
+| 来源 | 取自 | 保留的条件 |
+|---|---|---|
+| Cargo 依赖 | `cargo metadata --offline --locked` 的声明条件与解析边；`cargo tree --offline --locked -p ace-source-cte -e normal` 独立对照 | 依赖类别 normal、build、dev；可选；启用特性；目标 cfg。声明但未启用的项单列 |
+| Auto 装配 | 真实 `prepare-m4-profile` 输出，经既有严格重开后走真实 AV 绑定；另以独立文本扫描读 `use`，排除注释和字符串 | 九模块清单与摘要、逐模块导入、函数级实际直接调用；外部注入、缺项、重名、未支持的导入形式分别记录 |
+| 调用点 | [调用点清单](../../guides/aace-module-dependencies.md) 中逐条对源码核对的条目 | 类别（生成、项目检查、语义查询、编译期调度、执行、结果准入）、方向、线、归属、适用范围 |
+
+**依赖类别。** normal 与 build 类边构成产品的构建和运行闭包。只在 dev 类可达、且由根的 dev 边进入的包是测试依赖，不计产品运行必需。调用点的归属分为参考工具、验证依赖、运行必需和待判；标为待判的调用点在补到实际调用证据前不得标为可移除。
+
+**调用方向。** 下列方向取自各清单已写明的约束，对全部依赖类别生效。
+
+| 规则 | 起点 | 不得到达 | 出处 |
+|---|---|---|---|
+| L01 | `ace-source-cte` | `ace-av` | `crates/source-cte/Cargo.toml` |
+| L02 | `ace-source-cte` | `ace-native` | 同上 |
+| L03 | `ace-source-query` | `ace-source-cte`、`ace-av`、`ace-native`、`ace-lowering`、`ace-abi`、`ace-a2x-*` | `crates/source-query/Cargo.toml` |
+| L04 | `auto-host-runtime` | `auto-lang-ace-host` | `crates/auto-host-runtime/Cargo.toml` |
+
+**检查命令。** `python3 scripts/aace-module-dependencies.py --assembled <config>=<dir> --check`，用例在 `scripts/test_aace_module_dependencies.py`。违反方向时输出起点、终点、带依赖类别的具体路径和出处，退出码为 1。解析器拒绝的图（例如环）原样转述解析器的报错，同样按 1 计，不得记为无依赖。清单条目在源码中找不到时记为过期映射。
+
+Auto 侧跨到 Rust 只有 `use std.<模块>.<符号>` 的注入和经 `app.client.exchange` 启动 `aac-bridge` 两类。实现选择的透传入口是宿主拼装的 `main`、`project_check` 和 `client`。本节及命令在 Spark Linux ARM64 的研发线 `aace-dev` 上验收；其他平台只核声明和依赖方向，平台专属项交 M8.5。
