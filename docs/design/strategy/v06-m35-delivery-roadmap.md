@@ -44,6 +44,8 @@ W1、W2、W3a、W3b 和 W4 均已归档。下表保留各线交付时的范围�
 1. [1445](../../plans/archive/1445-m35-spark-explorer-aac-term-repairs.md)（✅ 已归档 8/8，`pass` 0/8，[报告](../../reports/plan-1445.md)）由 auto-lang 牵头，闭环 Explorer AV/RQ 受限打开、AAC 1044 `AD89A6904D953C7A`（关闭 `D-BATCH-1419-AAC-ROADMAP-PIN`）与 AutoTerm 目录/侧车绑定。
 2. [OS-112](../../../../auto-os/docs/plans/archive/112-m35-spark-arm64-joint-revalidation.md)（✅ 已归档，`pass` 0/5，[报告](../../../../auto-os/docs/reports/plan-112.md)）由 auto-os 牵头，交付 Linux/ARM64 20/20 窗口矩阵与 S5b-K Aunix/ARM64 20 格（10 A2R pass / 10 AV excluded），两项跨仓回归已交 [1420](../../plans/archive/1420-m35-joint-milestone-signoff.md) 登记为开放债务。
 
+3. **签收后复验**　[OS-113](../../../../auto-os/docs/plans/113-m35-spark-final-repairs-and-revalidation.md) 由 Spark 接续两项开放债务，核 Launcher AV、Config A2R，并补 Notes 与 Explorer 的来宾操作。按[执行表](v06-m3-m35-execution.md#spark)和[Explorer 冻结版](v06-m3-m35-execution.md#explorer-freeze)交接，保留 1420 有条件签收及原统计口径。
+
 以下保留已有来源及其交接范围。
 | 分工与顺序 | 计划 | 交付范围 | 验收记录与原交接条件 |
 |---|---|---|---|

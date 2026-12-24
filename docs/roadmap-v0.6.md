@@ -1,6 +1,6 @@
 # Auto v0.6 Roadmap · M1～M13 与并行里程碑 M3.5
 
-**2026-12-24 · [M4 交接](design/strategy/v06-m4-delivery-roadmap.md)**　M3、M3.5 均已完成有条件联合签收。Spark 在 [`aace-dev` 独立研发线](design/78-v06-aace-and-product-architecture.md#aace-dev) 接入 [AutoParser 生成式前端](../../auto-parser/docs/design/06-aace-generated-auto-frontend.md)。先交付可独立复验的语言能力，正式签收时核准最终采用差异。生产接管仍在 M8。
+**2026-12-24 · [M4 交接](design/strategy/v06-m4-delivery-roadmap.md)**　M3、M3.5 均已完成有条件联合签收。Spark 在 [`aace-dev` 独立研发线](design/78-v06-aace-and-product-architecture.md#aace-dev) 接入 [AutoParser 生成式前端](../../auto-parser/docs/design/06-aace-generated-auto-frontend.md)。先交付可独立复验的语言能力，正式签收时核准最终采用差异。生产接管按 M8.5 执行。
 
 **2026-12-24 · AACE 执行决议**　[M4～M8](#joint-m4-m13) 仅在 Spark Linux ARM64 开发和签收，语言仓在 [`aace-dev`](design/78-v06-aace-and-product-architecture.md#aace-dev) 迭代，Windows 产品线继续使用 Rust ACE。M8 交可独立重建的全能力候选，新增 [M8.5](design/strategy/v06-m4-m13-platforms.md#m85) 集中验证双轨、正式替换并冻结 RACE。
 
@@ -144,7 +144,7 @@ W1 的 [1352 语言矩阵](plans/archive/1352-m3-language-feature-matrix.md)、[
 
 M3.5 的 S 25、X 5、D 8、W 5、L 2 共 **45 个交付单元**（**45/45 已归档**）。[S5b 首轮五案](design/strategy/v06-m35-delivery-roadmap.md#s5b)、[1445](plans/archive/1445-m35-spark-explorer-aac-term-repairs.md)、[OS-112](../../auto-os/docs/plans/archive/112-m35-spark-arm64-joint-revalidation.md) 与 [1420](plans/archive/1420-m35-joint-milestone-signoff.md) 均已归档。
 
-- **Spark**　[1445](plans/archive/1445-m35-spark-explorer-aac-term-repairs.md) 已归档（`pass` 0/8，修复 Explorer AV/RQ 打开、AAC `AD89A6904D953C7A` 与 AutoTerm 侧车）；[OS-112](../../auto-os/docs/plans/archive/112-m35-spark-arm64-joint-revalidation.md) 已归档（`pass` 0/5，Linux 20/20 与 S5b-K 10 A2R pass / 10 AV excluded）。
+- **Spark**　[1445](plans/archive/1445-m35-spark-explorer-aac-term-repairs.md) 已归档（`pass` 0/8，修复 Explorer AV/RQ 打开、AAC `AD89A6904D953C7A` 与 AutoTerm 侧车）；[OS-112](../../auto-os/docs/plans/archive/112-m35-spark-arm64-joint-revalidation.md) 已归档（`pass` 0/5，Linux 20/20 与 S5b-K 10 A2R pass / 10 AV excluded）。签收后的 [OS-113](design/strategy/v06-m3-m35-execution.md#spark) 单列复验，Explorer 沿用 [OS-112 实测版](design/strategy/v06-m3-m35-execution.md#explorer-freeze)。
 - **Win**　[1420](plans/archive/1420-m35-joint-milestone-signoff.md) 已完成 **M3.5 S5d 有条件联合签收**并归档（[报告](reports/plan-1420.md)，`T-07` `cargo t all` 34/35 PASS / 1 FAIL，关闭 `D-BATCH-1419-AAC-ROADMAP-PIN`，登记 `D-M35-OS112-LAUNCHER-AV`、`D-M35-OS112-CONFIG-A2R-SD03` 与 `D-BATCH-1420-WEB-SUBSTR-TEST`）。
 
 非首发 89 行保留到 [M8 完成后](design/strategy/v06-m3-m35-execution.md#after-m8)。ROS2 板卡及自举认证边界不变。

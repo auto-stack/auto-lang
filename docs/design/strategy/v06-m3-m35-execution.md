@@ -32,6 +32,17 @@ M3 按 [1419 §2](../../reports/plan-1419.md) 的 50 主项逐项计一次。M3.
 |---|---|---|
 | auto-lang · [1445](../../plans/archive/1445-m35-spark-explorer-aac-term-repairs.md) | 已归档 8/8 | Linux/ARM64 定向修复。Explorer AV 文件打开、真实输入与 RQ 稳定性，AAC 1044 路线摘要与原 43 项回归，AutoTerm 目录和核心库版本绑定。[交付报告](../../reports/plan-1445.md)记录新增反控后的 44/44 结果 |
 | auto-os · [OS-112](../../../../auto-os/docs/plans/archive/112-m35-spark-arm64-joint-revalidation.md) | 已归档 8/8 | Linux/ARM64 真窗和 KVM/QEMU Aunix/ARM64 来宾共用来源清单，[Linux 窗口 20/20，来宾 A2R 10 格通过、AV 10 格排除](../../../../auto-os/docs/reports/plan-112.md)。两项产品回归已交 1420 |
+| auto-os · [OS-113](../../../../auto-os/docs/plans/113-m35-spark-final-repairs-and-revalidation.md) | drafting 0/8 | T-01 冻结选版，T-02 Launcher、T-03 Config、T-04 来宾补验并行，T-05 汇合复验，T-06 独立复审，T-07 交签收后复验，T-08 归档。在 Spark 单列跟进，不计入已归档的签收分母 |
+
+**Linux/ARM64 首发 9 行。** 对照 [OS-112 §3](../../../../auto-os/docs/reports/plan-112.md) 和原三案，6 行有通过记录，3 行仍失败。第 72 行原已验，本轮再次失败，单列。窗口出现或其他版本通过均不能消掉业务失败。
+
+| 来源与责任仓 | 本轮结果 | 收尾要求 |
+|---|---|---|
+| [Explorer-018](../../../../auto-explorer/docs/reports/plan-018.md) · auto-explorer | 64、66、70 有通过记录，保留两次 AV 首败与重放，68 对照通过 | 仅用 [OS-112 实测源码](#explorer-freeze)。复核工具和包差额，补来宾真实打开、关联接收和冲突处理。Win 主线改进另排 |
+| [Launcher-006](../../../../auto-launcher/docs/reports/plan-006.md) · auto-launcher | 77、79 通过。75 和对照 72 的 AV 启动均因缺少 `process.spawn` 绑定失败 | 修复受支持的启动路径，在独立窗和 RQ 上核真实启动、回执、拒绝与回收，复查 A2R |
+| [Config-019](../../../../auto-os-config/docs/reports/plan-019.md) · auto-os-config 与制包负责人 | 141 通过。143、145 的 A2R 验证脚本覆盖 `AUTOTERM_ENGINE_DLL`，被 SD-03 拒绝 | 按 `--native-lib` 随包绑定，去掉覆盖变量，重跑两窗保存与 PTY。保留篡改拒绝和恢复，诊断正例不抵原场景 |
+
+**KVM/QEMU Aunix/ARM64。** [OS-111 §6](../../../../auto-os/docs/reports/plan-111.md) 三项中 Config PTY 已在 [OS-112 §4、§6](../../../../auto-os/docs/reports/plan-112.md) 补齐。Notes 的新增按钮在 480×320 被裁切，Explorer 的 MCP 行操作未触发 `xdg-open`。按候选补中文新增、保存与重开，以及真实打开、接收和冲突处理证据。已有证据可按子项复用，Linux 结果不能代签来宾。若不适用，需记录具体范围裁定。
 
 **已归档的输入**　[OS-110](../../../../auto-os/docs/reports/plan-110.md) 窗口层 16/20、Term 真窗 11/13。[UI-287](../../../../auto-ui/docs/reports/plan-287.md) 已完成离线修复。复验时结合 [Explorer-018](../../../../auto-explorer/docs/reports/plan-018.md) 复核 64、66、70 行与 68 对照。核 [Launcher-006](../../../../auto-launcher/docs/reports/plan-006.md) 75、77、79 行及 [Config-019](../../../../auto-os-config/docs/reports/plan-019.md) 141、143、145 行的候选等价性。
 
@@ -78,6 +89,8 @@ W1 [1399](../../plans/archive/1399-m35-windows-language-aac-acceptance.md)、W2 
 - **已复验关闭**　S-07 规范摘要在 [1400](../../plans/archive/1400-m35-windows-native-abi-acceptance.md) 整批 35/35 中复验通过。1419 的 AAC 摘要由 1445 修复，1420 复验 44/44。两次修复均保留各自首次失败。
 - **来宾限制**　Notes 在 480×320 下裁切 `+`，Explorer 自动化行未发出 `xdg-open`。Linux 实证单列。非首发 89 行按[原裁定](#after-m8)移交。
 
+**两端批次分开核对。** [1440 的 Spark 批次](../../reports/plan-1440.md) 与 [1420 的 Windows 批次](../../reports/plan-1420.md) 分别保留原始结论。检查 [回归记录](../../plans/.last-batch-regression.json) 时同时核对平台和覆盖提交。1440 T-11 所需历史对象 `e45399a633a1dcf74f70943cf2d2c663791589a6` 在 Spark 缺失，由维护者核对来源，详见[债务台账](../../plans/KNOWN-DEBT-AND-RISKS.md)。
+
 <a id="handoff"></a>
 
 ### 分平台交接表
@@ -112,11 +125,36 @@ W1 [1399](../../plans/archive/1399-m35-windows-language-aac-acceptance.md)、W2 
 
 这些记录不作本轮或 M8 的完成门槛，不改原判，不提前开案。M8 完成后由 auto-os 清单负责人按当时版本交各产品仓。W3b 的 48 个不适用键、W3a 原 15 个待验键（已在 W4 闭项）与此清单各自对账，不能相互抵扣。首发或平台自身另有实证失败仍须处理。
 
+<a id="baseline"></a>
+
 ## 6. 交接基线
 
 **2026-12-24 复核**　以 [1419 §3](../../reports/plan-1419.md)、[1401 §9](../../plans/archive/1401-m35-windows-milestone-signoff.md) 和 [1420 §3](../../reports/plan-1420.md) 为准。D06 保留 `d06-r05` 的发行仓提交 `936e5b7b3d`、auto-lang 和 auto-launcher 的 `keep/d06-r03-source`、Explorer 的 `os-108-explorer-r03-source`。后续主线版本及修复分别核对，不回写历史冻结清单。
 
 **远端复核**　2026-12-24 已回读发行仓 `origin/main@936e5b7b3d`。下方历史快照涉及的 UI-261 `19329408b`、Man-008 `7178718` 和 D04 `655f416` 均已在对应远端主线的历史中。
+
+<a id="explorer-freeze"></a>
+
+### Explorer 只采用 OS-112 实测版
+
+本期使用 `auto-explorer@73807229fa264ab7dd716a8212fb9543d1f07e24`，完整 Git tree 为 `7d3ba5c1a02163273057ecbefe93c50e91dc83dc`。保留 1445 的打开修复。Win 后续改进独立开发，合入主线也不自动改变 M3.5 候选。无需回退任何仓库或修改当前 Explorer 组合指针。历史 D06 仍按 1419 处理。
+
+原提交不可取时，按 [OS-113](../../../../auto-os/docs/plans/113-m35-spark-final-repairs-and-revalidation.md) §5.1、V-01 从 `02d8886` 加 `43ec914..0afd1d5` 的完整补丁在独立副本复建。两端先核树号，再记导出文件、工具、实际包和加载件。现有组合 `0afd1d5` 包含额外前端改动，只作对照。复建失败、装载错版或必须改变冻结源码时，保留该项未签并提交最小差额裁定，其他项照常推进。
+
+### OS-112 交付快照
+
+**2026-12-24 已推送的交接版本。** T-01 从下表起查，执行时记录完整 SHA、锁文件和实际加载件。以下为本次交接快照，OS-113 按上面的 Explorer 冻结规则复验。1420 已归档，签收版本以其报告为准。变基映射和原树重建方法见 `git -C auto-os show -s bed56a4`。
+
+| 仓库 | OS-112 采用版本 | 推送版本与核对重点 |
+|---|---|---|
+| auto-lang / auto-ui | `78868e886` / `ec3e7987` | 主线交接 `e5ae770c9` / `ec3e7987`。语言仓至交接版仅文档差异，后续代码另核 |
+| auto-os | 基线 `9a1f76e`，复审 `a25948a` | 复审对应 `b83ade8`，归档清理 `3fd19df` → `e753f18`，15 个补丁等价。`bed56a4` 同步三个应用指针和 `apps.pins.json` |
+| auto-explorer | `7380722`，M3.5 固定源 | `0afd1d5` 已入组合，含 `b704293` 前端差异。仅取冻结树制备，核实际消费路径 |
+| auto-term / auto-notes | `65a115a` / `4e3d47e` | 同版已入组合。核包内核心库身份与 Notes 真实保存、重开 |
+| auto-launcher / auto-os-config | `ca9de3b` / `ebdc161` | 独立仓与实测版相同，`bed56a4` 组合指针仍为 `7d20c1e` / `1afc719`。逐项查实际消费版本 |
+| auto-parser 与其余依赖 | `cbd94fc` | 按 [OS-112 §2](../../../../auto-os/docs/reports/plan-112.md) 取依赖和工具版本。后续 M4 开发提交另核 |
+
+组合交接已核 25 个顶层子模块、Notes 内层依赖和 28 个登记路径。旧 Bash 浅层统计仍报 24/28，见 [OS101-SOURCES](../../../../auto-os/docs/plans/DEBTS.md)。版本核对不代替真窗或安装验收。
 
 ### 2026-12-22 交接基线
 

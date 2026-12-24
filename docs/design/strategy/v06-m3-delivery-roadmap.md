@@ -30,7 +30,7 @@
 
 [UI-261 · B06](../../../../auto-ui/docs/plans/archive/261-m3-desktop-input-and-file-services.md) 已归档 7/7。[Man-007 · D05](../../../../auto-man/docs/plans/archived/007-install-app-and-featurepack.md) 与独立 WinGet 支撑案均已归档。Windows 已核对 [Config-020](../../../../auto-os-config/docs/plans/archive/020-fresh-user-config-defaults.md) 的复审及 OS-109 安装重验，支撑案已于 2026-12-24 归档。保留主题回读、系统信息和其余 OS-109 转交项的原判。
 
-**M3.5 已接收。** Spark 由 [1445](../../plans/archive/1445-m35-spark-explorer-aac-term-repairs.md) 集中处理 1419 观察到的 AAC 身份差异及 Explorer、AutoTerm 产品问题，[OS-112](../../../../auto-os/docs/plans/archive/112-m35-spark-arm64-joint-revalidation.md) 接 ARM64 两种目标。Win 已在 [1420](../../plans/archive/1420-m35-joint-milestone-signoff.md) 核 x86-64 影响和里程碑批量回归。AAC 44/44 已通过，1419 的 34/35 批次和 AV 单轮失败保留原记录。三案仅计入 M3.5，见[签收与遗留债务](v06-m3-m35-execution.md#sequence)。
+**M3.5 已接收。** Spark 由 [1445](../../plans/archive/1445-m35-spark-explorer-aac-term-repairs.md) 集中处理 1419 观察到的 AAC 身份差异及 Explorer、AutoTerm 产品问题，[OS-112](../../../../auto-os/docs/plans/archive/112-m35-spark-arm64-joint-revalidation.md) 接 ARM64 两种目标。Win 已在 [1420](../../plans/archive/1420-m35-joint-milestone-signoff.md) 核 x86-64 影响和里程碑批量回归。AAC 44/44 已通过，1419 的 34/35 批次和 AV 单轮失败保留原记录。三案仅计入 M3.5，见[签收与遗留债务](v06-m3-m35-execution.md#sequence)。后续 [OS-113 实施与复验](v06-m3-m35-execution.md#spark)维持 OS-112 的 Explorer 冻结版。
 
 | 波次 | 主项 | 责任仓 | 已交来源或后续接收范围 |
 |---|---|---|---|

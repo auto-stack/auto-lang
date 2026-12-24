@@ -540,7 +540,7 @@ print(hashlib.sha256(payload).hexdigest())
 
 ## 9. Spark 来源计划与里程碑双端交接
 
-**2026-12-24 交接**　OS-105、首轮五案、[1445](../reports/plan-1445.md) 与 [OS-112](../../../auto-os/docs/reports/plan-112.md) 已归档。按[版本表](../design/strategy/v06-m3-m35-execution.md#baseline)核实测版与组合版本。Spark 交 Linux/ARM64 和 KVM/QEMU Aunix/ARM64 的[未决业务及复验依据](../design/strategy/v06-m3-m35-execution.md#spark)，Win 在 [1420 T-04](../plans/1420-m35-joint-milestone-signoff.md) 汇合 Windows/x86-64 与 Aunix/x86-64 差额。按[分平台交接表](../design/strategy/v06-m3-m35-execution.md#handoff)记录系统、架构、会话、加速及加载件。OS-105 的 146 行保留原判，非首发 89 行移交 M8 完成后。
+**2026-12-24 交接**　OS-105、首轮五案、[1445](../reports/plan-1445.md) 与 [OS-112](../../../auto-os/docs/reports/plan-112.md) 已归档。按[版本表](../design/strategy/v06-m3-m35-execution.md#baseline)核实测版与组合版本。Spark 在 [OS-113](../../../auto-os/docs/plans/113-m35-spark-final-repairs-and-revalidation.md) T-01 固定 [Explorer 实测树](../design/strategy/v06-m3-m35-execution.md#explorer-freeze)，T-02～04 可并行，T-07 交 Linux/ARM64 和 KVM/QEMU Aunix/ARM64 的[未决业务及复验依据](../design/strategy/v06-m3-m35-execution.md#spark)，Win 收件后对照已归档的 [1420 四环境签收报告](../reports/plan-1420.md) 复核 Windows/x86-64 与 Aunix/x86-64 差额。按[分平台交接表](../design/strategy/v06-m3-m35-execution.md#handoff)记录系统、架构、会话、加速及加载件。OS-105 的 146 行保留原判，非首发 89 行移交 M8 完成后。
 
 **不需要从 Spark SSH 到 Windows。** 入口是各仓原计划 §9 随正常 Git 交付的文字记录。旧版计划没有 §9 时写在原有复审记录中，例如 Parser-015 的 §6。兼容旧“Windows 集中验收交接”和新“里程碑双端交接”标题，注明所在章节。Windows 侧读取本期已采用版本，独立选择和执行测试。Spark 不在 Windows 创建文件，不必等待在线接收人，也不依赖 C 通道、D6 自动化或临时目录。C 只用于指定 Aunix。
 
