@@ -117,7 +117,9 @@ IDENTITY_FACADE = "tests/aac-syntax/src/m4_profiles.rs"
 IDENTITY_PACKAGE = "tests/aac-syntax/src"
 # Rust files allowed to name the unit or call the facade's identity entry
 # points. A file outside this list is an unknown caller (a gap).
-IDENTITY_CALLERS = [IDENTITY_FACADE, "tests/aac-syntax/tests/m4/generated_profiles.rs"]
+IDENTITY_CALLERS = [IDENTITY_FACADE,
+                   "tests/aac-syntax/tests/m4/generated_profiles.rs",
+                   "tests/aac-syntax/tests/m4/domain_rows.rs"]
 # Facade symbols through which the identity is produced.
 IDENTITY_FACADE_SYMBOLS = ["profile_identity_source(", "custom_identity_source(",
                            "locked_identity_source(", "custom_identity_source_checked("]

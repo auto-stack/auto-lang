@@ -670,12 +670,13 @@ class IdentityUnit(unittest.TestCase):
     def test_source_tree_passes_with_the_identity_section(self):
         done = self.check()
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertIn("forbidden references 0, facade delegates, rust callers 1", done.stdout)
+        self.assertIn("forbidden references 0, facade delegates, rust callers 2", done.stdout)
         done = checker("--repo", self.copy, "--no-cargo", "--no-calls",
                        "--graph-out", ARTIFACTS / "t-identity-graph.json")
         graph = json.loads((ARTIFACTS / "t-identity-graph.json").read_text(encoding="utf-8"))
         self.assertEqual(graph["identity"]["unit"]["callers"],
-                         ["tests/aac-syntax/tests/m4/generated_profiles.rs"])
+                         ["tests/aac-syntax/tests/m4/domain_rows.rs",
+                          "tests/aac-syntax/tests/m4/generated_profiles.rs"])
 
     def test_reverse_references_in_the_unit_are_reported_with_a_path(self):
         cases = [
@@ -772,6 +773,7 @@ class IdentityUnit(unittest.TestCase):
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertEqual(self.kinds("violations"), ["identity.caller.stale"])
         self.assertEqual(self.kinds("gaps"), [])
+        restore()
 
     def test_removing_the_unit_breaks_the_real_assembler_build(self):
         """Reads the preparation receipt: without the unit the real assembler
