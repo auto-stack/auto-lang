@@ -12,6 +12,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use ace_syntax_runtime::{
     lexer::CompiledScanner,
@@ -353,6 +354,10 @@ pub struct CompareReport {
     pub matched_keys: usize,
     pub unverified_frontends: Vec<String>,
     pub mismatches: Vec<MismatchKind>,
+    /// Keys that matched in every supplied lane (baseline, candidate and an
+    /// executed generated observation when one was supplied). Promotion only
+    /// accepts keys listed here, and only on `is_full_m4_pass()`.
+    pub verified_keys: Vec<String>,
 }
 
 impl CompareReport {
@@ -467,14 +472,35 @@ pub fn load_m4_pair_fixtures() -> Vec<PairFixture> {
     ]
 }
 
+thread_local! {
+    static LANGUAGE_SUITE_CACHE: std::cell::RefCell<Option<Rc<auto_test_case::discovery::LoadedSuite>>> =
+        std::cell::RefCell::new(None);
+}
+
+/// Load the language suite once per test thread; every replay row and
+/// manifest control reuses the same immutable snapshot.
+fn cached_language_suite() -> Result<Rc<auto_test_case::discovery::LoadedSuite>, String> {
+    if let Some(hit) = LANGUAGE_SUITE_CACHE.with(|c| c.borrow().clone()) {
+        return Ok(hit);
+    }
+    let root = repo_root();
+    let suite_path = root.join("crates/auto-lang/test/cases/language.suite.ad");
+    let limits = Limits::defaults();
+    let suite = load_suite(&suite_path, &limits).map_err(|e| format!("load suite: {e}"))?;
+    let rc = Rc::new(suite);
+    LANGUAGE_SUITE_CACHE.with(|c| {
+        *c.borrow_mut() = Some(rc.clone());
+    });
+    Ok(rc)
+}
+
 /// Load the canonical language corpus suite and build a deterministic manifest.
 /// Shared entrypoint for downstream PLAN-1423..1426 sibling modules.
 #[allow(dead_code)]
 pub fn load_language_corpus_manifest() -> Result<CorpusManifest, String> {
     let root = repo_root();
-    let suite_path = root.join("crates/auto-lang/test/cases/language.suite.ad");
     let limits = Limits::defaults();
-    let suite = load_suite(&suite_path, &limits).map_err(|e| format!("load suite: {e}"))?;
+    let suite = cached_language_suite()?;
     if !suite.errors.is_empty() {
         return Err(format!("suite load errors: {:?}", suite.errors));
     }
@@ -709,21 +735,30 @@ pub fn promote_verified_rows(
     report: &CompareReport,
     verified_keys: &[CheckKey],
 ) -> Result<usize, String> {
-    if !report.is_pair_clean() {
+    if !report.is_full_m4_pass() {
         return Err(format!(
-            "cannot promote rows on non-clean compare report ({} mismatch(es))",
-            report.mismatches.len()
+            "cannot promote rows on a non-full compare report ({} mismatch(es), unverified {:?})",
+            report.mismatches.len(),
+            report.unverified_frontends
         ));
     }
     if verified_keys.is_empty() {
         return Ok(0);
+    }
+    for key in verified_keys {
+        if !report.verified_keys.iter().any(|k| k == &key.compact()) {
+            return Err(format!(
+                "cannot promote key without a complete clean match: {}",
+                key.compact()
+            ));
+        }
     }
     let mut promoted = 0usize;
     for row in &mut manifest.rows {
         if row.status == CheckStatus::Unexecuted && verified_keys.iter().any(|k| k == &row.key) {
             row.status = CheckStatus::Verified;
             row.bucket = "verified_observed_pair".to_string();
-            row.reason = "promoted from clean frontend observation report".to_string();
+            row.reason = "promoted from clean full frontend observation report".to_string();
             promoted += 1;
         }
     }
@@ -734,9 +769,8 @@ pub fn promote_verified_rows(
 /// Load multiple cases' primary source texts and canonical `CheckKey`s in one suite pass.
 fn load_cases_sources_and_keys(pairs: &[(&str, &str)]) -> Vec<(String, CheckKey)> {
     let root = repo_root();
-    let suite_path = root.join("crates/auto-lang/test/cases/language.suite.ad");
     let limits = Limits::defaults();
-    let suite = load_suite(&suite_path, &limits).expect("load language suite");
+    let suite = cached_language_suite().expect("load language suite");
     let mut found: BTreeMap<(&str, &str), (String, CheckKey)> = BTreeMap::new();
     for file in &suite.cases {
         let rel_file = file
@@ -787,14 +821,28 @@ fn load_cases_sources_and_keys(pairs: &[(&str, &str)]) -> Vec<(String, CheckKey)
         .collect()
 }
 
+thread_local! {
+    static CASE_SOURCE_CACHE: std::cell::RefCell<BTreeMap<(String, String), (String, CheckKey)>> =
+        std::cell::RefCell::new(BTreeMap::new());
+}
+
 /// Load one corpus case's source and binding key. `pub(crate)` so the
-/// PLAN-1432 consumer replay observes the frozen samples through the same
-/// loader the corpus tests use.
+/// PLAN-1432/1452 consumer replay observes the frozen samples through the
+/// same loader the corpus tests use. Results are cached per thread so a test
+/// with several frozen samples pays the suite read once.
 pub(crate) fn load_case_source_and_key(case_id: &str, check_id: &str) -> (String, CheckKey) {
-    load_cases_sources_and_keys(&[(case_id, check_id)])
+    let cache_key = (case_id.to_string(), check_id.to_string());
+    if let Some(hit) = CASE_SOURCE_CACHE.with(|c| c.borrow().get(&cache_key).cloned()) {
+        return hit;
+    }
+    let loaded = load_cases_sources_and_keys(&[(case_id, check_id)])
         .into_iter()
         .next()
-        .unwrap()
+        .unwrap();
+    CASE_SOURCE_CACHE.with(|c| {
+        c.borrow_mut().insert(cache_key, loaded.clone());
+    });
+    loaded
 }
 
 fn parse_canonical_report(raw: &str) -> (String, Vec<DiagnosticEntry>) {
@@ -929,9 +977,11 @@ pub fn run_handwritten_auto_av(tag: &str, src: &str, key: &CheckKey) -> Frontend
     }
 }
 
-/// Placeholder for the generated AACE frontend (PLAN-1423 / Parser-021).
-/// Never fabricates a pass; always reports `ExecutionStatus::Unverified`.
-pub fn generated_auto_av_status(key: &CheckKey) -> FrontendObservation {
+/// Synthetic absent-generated observation used ONLY by explicit negative
+/// controls (missing/fake/unexecuted lane). Applicable seven-family replay
+/// rows consume the real prepared generated frontend in
+/// `m4::consumer_replay`; this helper is never used as their result.
+pub fn unverified_generated_control(key: &CheckKey) -> FrontendObservation {
     FrontendObservation {
         key: key.clone(),
         identity: ExecutionIdentity {
@@ -1057,6 +1107,63 @@ fn check_execution_identity(
             actual: identity.status.as_str().to_string(),
         });
     }
+}
+
+/// Normalize only the known unsigned node-sentinel encodings to their
+/// signed representation (`n4294967294` -> `n-2`, ..., `n4294967291` ->
+/// `n-5`; standalone `4294967295` -> `-1`). Any other 10-digit `n4...`
+/// sentinel is returned unchanged and reported in the second vector so a
+/// difference can never be hidden by a broad normalization rule.
+pub(crate) fn normalize_replay_sentinels(dump: &str) -> (String, Vec<String>) {
+    let bytes = dump.as_bytes();
+    let mut out = String::with_capacity(dump.len());
+    let mut unknown = Vec::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'n' && i + 1 < bytes.len() && bytes[i + 1].is_ascii_digit() {
+            let mut j = i + 1;
+            while j < bytes.len() && bytes[j].is_ascii_digit() {
+                j += 1;
+            }
+            let digits = &dump[i + 1..j];
+            let mapped = if digits.len() == 10 {
+                match digits.parse::<u32>() {
+                    Ok(v @ (4294967291..=4294967295)) => Some(format!("n{}", v as i32)),
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            if let Some(mapped) = mapped {
+                out.push_str(&mapped);
+            } else {
+                if digits.len() == 10 && digits.parse::<u32>().is_ok() {
+                    unknown.push(format!("n{digits}"));
+                }
+                out.push_str(&dump[i..j]);
+            }
+            i = j;
+            continue;
+        }
+        if b.is_ascii_digit() {
+            let mut j = i;
+            while j < bytes.len() && bytes[j].is_ascii_digit() {
+                j += 1;
+            }
+            let digits = &dump[i..j];
+            if digits == "4294967295" && (i == 0 || !bytes[i - 1].is_ascii_digit()) {
+                out.push_str("-1");
+            } else {
+                out.push_str(digits);
+            }
+            i = j;
+            continue;
+        }
+        out.push(b as char);
+        i += 1;
+    }
+    (out, unknown)
 }
 
 fn compare_observation_pair(
@@ -1213,6 +1320,8 @@ pub fn compare_frontends_with_expected(
 ) -> CompareReport {
     let mut mismatches = Vec::new();
     let mut unverified_frontends = Vec::new();
+    let mut verified_keys: Vec<String> = Vec::new();
+    let mut pair_clean = BTreeSet::new();
 
     let mut base_map: BTreeMap<String, &FrontendObservation> = BTreeMap::new();
     for obs in baseline {
@@ -1239,6 +1348,7 @@ pub fn compare_frontends_with_expected(
             mismatches.push(MismatchKind::MissingKey { key: k.clone() });
             continue;
         };
+        let before = mismatches.len();
         compare_observation_pair(
             k,
             expected_baseline,
@@ -1247,6 +1357,9 @@ pub fn compare_frontends_with_expected(
             cand_obs,
             &mut mismatches,
         );
+        if mismatches.len() == before {
+            pair_clean.insert(k.clone());
+        }
     }
 
     for k in cand_map.keys() {
@@ -1315,6 +1428,7 @@ pub fn compare_frontends_with_expected(
                         }
                     }
                     ExecutionStatus::Executed => {
+                        let before = mismatches.len();
                         compare_observation_pair(
                             k,
                             expected_baseline,
@@ -1323,6 +1437,9 @@ pub fn compare_frontends_with_expected(
                             g_obs,
                             &mut mismatches,
                         );
+                        if mismatches.len() == before && pair_clean.contains(k) {
+                            verified_keys.push(k.clone());
+                        }
                     }
                 }
             }
@@ -1339,10 +1456,12 @@ pub fn compare_frontends_with_expected(
         .keys()
         .filter(|k| cand_map.contains_key(*k))
         .count();
+    verified_keys.sort();
     CompareReport {
         matched_keys,
         unverified_frontends,
         mismatches,
+        verified_keys,
     }
 }
 
@@ -1475,18 +1594,15 @@ fn v02_valid_ordinary_function_parity_and_stable_identity() {
     assert!(rust1.diagnostics.is_empty());
 
     let auto_obs = run_handwritten_auto_av("m4_v02_valid", &src, &key);
-    let gen_obs = generated_auto_av_status(&key);
-    assert_eq!(gen_obs.stage, ParseStage::Unverified);
     assert_eq!(rust1.identity.to_json()["status"], "executed");
-    assert_eq!(gen_obs.identity.to_json()["status"], "unverified");
-    assert_eq!(gen_obs.identity.status.as_str(), "unverified");
-
+    // Applicable generated observation is owned by m4::consumer_replay;
+    // this legacy comparator test supplies no generated lane.
     let report = compare_frontends(
         FrontendExecutor::RustReference,
         FrontendExecutor::HandwrittenAutoAv,
         &[rust1.clone()],
         &[auto_obs],
-        Some(&[gen_obs]),
+        None,
         false,
     );
     assert!(
@@ -1525,14 +1641,12 @@ fn v02_missing_right_brace_preserves_stage_and_span() {
         auto_obs.lossless,
         "handwritten Auto AV recovery CST must report lossless reconstruction"
     );
-    let gen_obs = generated_auto_av_status(&key);
-
     let report = compare_frontends(
         FrontendExecutor::RustReference,
         FrontendExecutor::HandwrittenAutoAv,
         &[rust_obs.clone()],
         &[auto_obs],
-        Some(&[gen_obs]),
+        None,
         false,
     );
     assert!(
@@ -1572,8 +1686,8 @@ fn v03_comparator_catches_delete_duplicate_span_and_executor_swap() {
     let baseline = vec![base_ok.clone(), base_bad.clone()];
     let candidate = vec![cand_ok.clone(), cand_bad.clone()];
     let gen_unverified = vec![
-        generated_auto_av_status(&key_ok),
-        generated_auto_av_status(&key_bad),
+        unverified_generated_control(&key_ok),
+        unverified_generated_control(&key_bad),
     ];
 
     // Positive control: intact pair passes, while generated remains unverified.
@@ -1996,18 +2110,16 @@ fn v03_comparator_catches_delete_duplicate_span_and_executor_swap() {
         "dirty report must refuse promotion"
     );
     assert_eq!(manifest.manifest_sha256, before_sha);
-    let promoted = promote_verified_rows(
-        &mut manifest,
-        &ok_report,
-        &[key_ok.clone(), key_bad.clone()],
-    )
-    .expect("clean report promotes exact observed keys");
-    assert_eq!(promoted, 2);
-    assert_eq!(
-        manifest.status_counts.get("verified").copied().unwrap_or(0),
-        2
+    assert!(
+        promote_verified_rows(
+            &mut manifest,
+            &ok_report,
+            &[key_ok.clone(), key_bad.clone()]
+        )
+        .is_err(),
+        "pair-clean report with an unverified generated lane must refuse promotion"
     );
-    assert_ne!(manifest.manifest_sha256, before_sha);
+    assert_eq!(manifest.manifest_sha256, before_sha);
 
     let mut gen_wrong_exec = gen_bad.clone();
     gen_wrong_exec.identity.frontend = FrontendExecutor::HandwrittenAutoAv;
@@ -2049,6 +2161,28 @@ fn v03_comparator_catches_delete_duplicate_span_and_executor_swap() {
     );
     assert!(r_gen_full.is_pair_clean());
     assert!(r_gen_full.is_full_m4_pass());
+    assert_eq!(
+        r_gen_full.verified_keys,
+        vec![key_ok.compact(), key_bad.compact()]
+    );
+    let promoted = promote_verified_rows(
+        &mut manifest,
+        &r_gen_full,
+        &[key_ok.clone(), key_bad.clone()],
+    )
+    .expect("full clean report with executed generated keys promotes exact observed keys");
+    assert_eq!(promoted, 2);
+    assert_eq!(
+        manifest.status_counts.get("verified").copied().unwrap_or(0),
+        2
+    );
+    assert_ne!(manifest.manifest_sha256, before_sha);
+    let mut extra = key_ok.clone();
+    extra.check_id = "not-observed".to_string();
+    assert!(
+        promote_verified_rows(&mut manifest, &r_gen_full, &[extra]).is_err(),
+        "a key missing from the full report must refuse promotion"
+    );
 
     println!("M4_V03 all 4 negative controls + F-01/F-02 controls + recovery PASSED");
 }

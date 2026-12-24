@@ -159,3 +159,40 @@ PLAN-1141 已把适配器侧的接入缺口（`av_channel`、`result`、`artifac
   别名停在 `resolve`，对借用与 AGE 停在 `bind`；配置类结构回读通过；增量样本
   错误步与修复步串联后与干净解析一致，但两步的复用声明数均为 0。这些是待上游
   对齐的具名差异，不是通过项。
+
+#### 5.1.1 按实际配置与执行身份的生成前端晋级（M4 / PLAN-1452 SD-01）
+
+> 状态：PLAN-1452 在 `aace-dev` 研发线把生成版占位替换为真实调用证据。生成包
+> 采用 `auto-parser@c72274ca65aeb6cad5f6ffbe3a600597f8321b4b`；原 `scalar` 失败
+> 基线保留为独立列，各领域另在适用配置复算，不把占位结果当适用行结果。
+
+- **固定列**：`FROZEN_REPLAY` 每行固定 `sample`、`replayed`、`negative`、`config`
+  （适用配置）、`baseline_config`（原 `scalar` 基线）、`generator` 版本、
+  `actual_runner`、三类执行者（Rust 参考、手写 Auto、生成 Auto）、`deepest` 最深
+  阶段、`observed`（原基线）与 `applicable`（适用配置实测）。`none:` 必须携带
+  精确的具名原因，篡改 `replayed` 由 `replayed_mismatches` 具名。
+- **真实生成前端调用**：`tests/aac-syntax/tests/m4/consumer_replay_generated.rs`
+  经预制备原生驱动调用 `tests/aac-syntax/aace_generated_frontend.at::frontend_observe_semantic_source`
+  取得身份、严格/容错结果、原始捕获、CST、诊断顺序、字节跨度和十列 AST；预制备
+  包绑定闭合源码摘要、生成器版本、GrammarId/锁与二进制摘要，缺失或陈旧时具名
+  拒绝，不在测试内编译。适用配置：普通函数 `scalar`，别名/借用/插值 `auto`，
+  `1095` `age-h0`（Counter 补充 `age-component`），配置 `config-document`（独立
+  `conf-a/conf-b`），增量 `scalar`。原 `scalar` 差异（35/19/241/14 行）单独复算。
+- **语义与执行者如实记录**：别名/借用/AGE 的名称、类型、受检 HIR/MIR/ABC 由已
+  制备的 `AAC1053_GEN1_DIR` 编译入口执行（该入口在本树注册手写 `aac`
+  `semantic_frontend`，测试同时核对其源码身份）；普通函数另经生成前端闭合
+  驱动追到真实共享 binding/typecheck/core HIR/base MIR/ABC，`14` 与改常量后的
+  `17` 由 ABC 实际执行得到；插值与 AGE Counter 的真实事件即 1430 入口。记录
+  `actual_runner` 和 `applicable.pipeline_runner`，不由历史函数名推断后端。
+- **哨兵、原始差异与负控**：仅已知无符号节点哨兵可按数值等价还原为有符号；
+  未知 10 位 `n4...` 哨兵保留原文并由 `normalize_replay_sentinels` 报出，继续
+  计为内容差异，不改语法树内容。插值在 `auto` 档保留 Rust 原始语法树与生成/手写
+  归一化树的 903 行差异，以及手写对生成单行虚拟跨度差异；分隔符错例固定为
+  `source.fstr-syntax` `37..38` 无捕获、无 ABC。V-04 覆盖删行、替换样本、执行者
+  互换、旧包、错阶段、错误值、偏移一字节、未知哨兵、假成功、`none:` 与篡改
+  `replayed`；生成版未验或结果不完整时 `promote_verified_rows` 拒绝晋级，只有
+  `is_full_m4_pass()` 且键列入 `CompareReport::verified_keys` 的完整匹配才晋级。
+- **具名未运行/差异**：手写 Auto 没有 `age-h0` 配置表（其 `aac` 表为
+  `aac+auto-file-mode`）；别名/借用的生成版完整语义管线未在本树验证，Gen1 编译
+  入口仍为手写 `aac` 前端，交 PLAN-1454；增量连续复用与重开归 PLAN-1453，本案
+  只记单次错误步/修复步冷解析对等及复用 `0/0`；Windows/Aunix 归 M8.5。
