@@ -1,6 +1,6 @@
 # 联合 M5 · 模块化、宿主接口与离线交付
 
-2026-12-24 · r2 · [版本目标](../../roadmap-v0.6.md#joint-m4-m13) · [Design 78](../78-v06-aace-and-product-architecture.md#m4-exit-m5-start) · [模块路线](modularization-and-refactoring-strategy.md) · [AMP 会话](../79-amp-unified-meta-programming.md#amp-m4-m6) · [Spark 范围](v06-m4-m13-platforms.md#m5)
+2026-12-24 · r3 · [版本目标](../../roadmap-v0.6.md#joint-m4-m13) · [Design 78](../78-v06-aace-and-product-architecture.md#m4-exit-m5-start) · [模块路线](modularization-and-refactoring-strategy.md) · [AMP 会话](../79-amp-unified-meta-programming.md#amp-m4-m6) · [Spark 范围](v06-m4-m13-platforms.md#m5)
 
 **建议立即开放四个 Spark 工作项。** [1439](../../reports/plan-1439.md) 已在研发线以 `aac-grammar-table` 完成独立重建并退役 `generate-grammar.rs`。以下四案均为草案，依赖已归档的实现，可从各自的 T-01 开始。手写前端仍作对照。[M4 收尾](v06-m4-delivery-roadmap.md#closure)无需等待这四案，M5 正式签收时再复核 M4 最终交件。
 
@@ -9,6 +9,8 @@
 ## 1. Spark 首批与分工
 
 **执行顺序。** 1440 已交，UI 仓可接 LSP。1430 继续原树，复审合入后优先给 1432 复验资源。解析器仓 [021 r3](../../../../auto-parser/docs/plans/archived/021-aace-frontend-integration-and-m4-m5-parity.md#m4-handoff) 已归档 7/7，027 已交候选。M5 优先安排 1441、1442，再接 1443、1444。四案互不依赖，均只在 Spark 实施、复审、归档。
+
+**与 [M4 第五批](v06-m4-delivery-roadmap.md#gen1) 并行。** 1447 缓存 Gen1 编译器预制件，1444 校验前端生成与恢复的身份，分别管理缓存和失效。1449 选择生成编译器的路径，M5 仍单独标识 ACE 实现、宿主与用户目标。四案不依赖 1449，正式交接时核对实际采用的制备模式和工具身份。
 
 | 计划与状态 | 可直接使用的输入 | 专属改动与交付判据 | 后续消费者 |
 |---|---|---|---|

@@ -49,7 +49,7 @@ M5 固定独立的实现选择接口，M4～M8 在 Spark 持续用同源输入�
 
 - [旧 AAVM/AA2R 复盘](../specs/aavm/design/series-429-434-retrospective.md)和 [Plan 532 结论](../specs/aavm/project.md)已验证 VM 移植、转译器自译及代际对照。继承测试方法与反例。新版执行器消费 Typed MIR/ABC，转译器消费 Checked HIR，旧架构、旧用例数和历史产物都不能替新版签收。
 - [Plan 1143 认证](../specs/auto-ac/aac-certification.md)在 Windows x64 MSVC 上验证了 AAC 的 Gen2/Gen3 固定点，ABC 相同，可执行文件仅 COFF 时间戳两字节不同。三代 138 个模块有记录，但当轮语言矩阵 624 个必验项仅 508 通过、8 失败、108 项有明确缺口，另有 91 项无配对 AV 检查。认证返回 `cert.cl-incomplete`。M3 重新核对这 116 项及新增长期承诺，按原预期逐项归责，保留未配对项的适用性说明。历史数字不充当当前进度。
-- [Gen1 Compiler 入口](../../tests/aac-gen1/src/lib.rs)已用 A2R 和 rustc 的 `opt-level=1` 构建。[AAC 服务](../specs/auto-ac/aac-service-boundary.md)复用 Rust 的机器后端、AV 编译期执行和运行库。完整 AAV、AA2R、独立恢复包及生产接管均待证明。
+- [Gen1 编译入口](../../tests/aac-gen1/src/lib.rs)由 A2R 与宿主 rustc 制备。现有 Windows 路径指定 `opt-level=1`，Spark 的 compile-only 路径未显式指定优化级，两者保留调试断言和溢出检查。[AAC 服务](../specs/auto-ac/aac-service-boundary.md)复用 Rust 的机器后端、AV 编译期执行和运行库。完整 AAV、AA2R、独立恢复包及生产接管均待证明。
 
 <a id="ownership"></a>
 
@@ -142,6 +142,23 @@ M4 用显式选择并行运行生成版和手写版。共同能力按相同输�
 - **现状与边界**：在 `plan-1430-dev@dcbc3f20b` 上，`AAC1047_HIR=events` 绕开 `mode == "mir"` 的源码文本改写 `desugar_spec_dispatch`（符合 PLAN-1430 §5.3，保住了作者原始跨度与 `INFER|-97`），但受检 HIR（`aac/hir/core_records.at` + `aac/hir/core_hir.at`）目前没有 `spec-item` 值类型表示，导致 `fn read(x Tag) int` 在发布入口返回 `hir_unsupported()`（`-30`）。
 - **已采纳决策（方案 A）**：在受检 HIR 层做**闭合 witness-enum 降层**——在 `core_records.at` 为具 ≥1 个 witness 的 `spec-item` lane 登记既有 `enum_marker`（`-6`）行，在 `core_hir.at` 的参数/绑定/返回边界插 `enum_pack_op` 包装，并在 `lower_call_expression` 将 spec 接收者方法调用降为每 `(spec, method)` 合成的闭合派发函数（`enum_guard_op` + `enum_project_op` + 具体 `method_decl`）。**零 MIR/ABC/AV 格式变更、零源码文本重解析**，与 RACE PLAN-1088（`materialize_spec_values` / `adapt_spec_value`）语义齐平。
 - **已知缺口与排期**：`#[with(T as Tag)] fn read<T>(x T)` 的 `INFER|-20` 属受约束泛型推断/单态化，不纳入 PLAN-1446，单列为已知缺口。PLAN-1430 不受阻塞，按原范围先合入 `aace-dev`；[PLAN-1446](../plans/1446-m4-aace-spec-param-hir.md) 在 1430 合入后承接并翻转 `-30` 断言。
+
+<a id="m4-gen1"></a>
+
+### 2.2 M4 · Spark 上快速重建 Gen1（2026-12-24 决策）
+
+**目标。** 缩短修改 AACE 源码到看到真实 Auto 用例结果的时间。[M4 第五批](strategy/v06-m4-delivery-roadmap.md#gen1)先分别验证预制复用和直接 AC，再统一选择与差分。当前交付基线是 [1406](../reports/plan-1406.md) 的 `ACE_PREPARE_GEN1_COMPILE_ONLY=1`。Gen0 将 `semantic_modules()` 与 `semantic_driver.at` 组成编译入口，预制 `aac1053-compile.exe`（ARM64 ELF）。另由此编译器读取用户源码，生成报告和 ABC，Worker 与 Bridge 接续实际执行。小用例只减少第二段工作量，第一段仍需完整编译入口。
+
+| Gen1 制备选择（拟交） | 生成路径与用途 | 判据 |
+|---|---|---|
+| `baseline`，旧调用默认 | A2R → 宿主 rustc 原参数。Cargo 构建预制工具，生成的 Rust 由 rustc 直接编译 | 保留现有清单、独立冷建和同源回归基准。禁用缓存时也可复建 |
+| `fast`，显式开发选择 | 直接 AC → 受检 MIR → Cranelift → Linux ARM64 ELF。用于小型正反例及频繁改动 | 真实编译器可运行。跟踪到原生发射与链接，生成 Gen1 时无 A2R、rustc 或旧编译器代跑 |
+| `release`，显式优化选择 | A2R → rustc LLVM，固定并记录实测的优化级。用于复杂输入、长语料和自举前的对照 | 保留断言、溢出、陷阱和预算。依同源结果与总耗时选用，不能据此推断用户产物提速 |
+| `dev`，可选实验 | A2R → rustc 的 Cranelift 后端。仅在具备对应工具链且有实测收益时保留 | 与直接 AC 分开标识。不可用时显式报告，不引入全仓 nightly 依赖 |
+
+**隔离和恢复。** 以上只选择 Gen0 怎样生成 Gen1，与[产品实现选择](#ace-impl)、前端配置及用户目标互相独立。按真实编译输入、制备器、后端、参数、工具与运行库身份隔离缓存，Worker、Bridge 各自校验，再以完整清单发布到新目录。失败保留上次良品，拒绝错代、损坏和隐式切换。强制冷建与显式回退必须可用。复用限本案专树和在途材料目录，禁止跨计划借用活动产物。M5 的生成前端结果缓存另按 1444 验证。
+
+**验收。** 逐段记录预制工具构建、Gen0 检查、发射、链接、发布、用例编译与执行。比较同源正例、错误位置、受检结果、ABC、陷阱与恢复，先对独立预期，再对照现有路径。不同宿主编译器无须二进制相等。开发迭代可选快速路径，正式复审和冻结时仍用原基线重放关键用例，性能目标与正确性分别报告。M4 只验 Spark 的编译入口，保留 [M7](#bootstrap) 三代固定点、[M8 与 M8.5](#cutover) 隔离恢复和平台接管的独立条件。
 
 <a id="ffi"></a>
 
