@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1458
-status: drafting
+status: executing
 feature_name: "M5 · 工程检查与持有会话接入"
 author: [Codex]
 created_at: 2026-12-25
@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 0
+current_step: 3
 total_steps: 6
 ---
 
@@ -84,9 +84,9 @@ Spark Linux ARM64，Auto 工程诊断、会话与 Rust 研究入口，沿用已�
 
 在 1455 生效前显式从 `80670887db` 建树，已生效则从已验 `master` 建树。记录真实起点。专树 `~/.codex/worktrees/lang-1458/auto-lang`，分支 `plan-1458-dev`。Spark 主检出仅做计划簿记、接收已审提交和规定批次。登记 `P=~/autostack/plan-artifacts/plan-1458`，材料和外置缓存只写本案目录。真实同级依赖不建链接。任务跟踪器和 §9 按任务号记录命令、提交、首败、复验、执行和排除数、耗时及证据摘要。
 
-- [ ] T-01 · work · 接 §4，冻结单次驱动、包身份、双文件输入及预期，确定复用点。 V-01，AC-01。
-- [ ] T-02 · work · 接 T-01，接通 Auto 会话与新示例，记录真实提交、完成及发布。 V-01、02，AC-01、02。
-- [ ] T-03 · work · 接 T-02，补乱序、持有、释放和单次兼容试验，整理 1462 调用说明。 V-03、04，AC-02、03。
+- [x] T-01 · work · 接 §4，冻结单次驱动、包身份、双文件输入及预期，确定复用点。 V-01，AC-01。
+- [x] T-02 · work · 接 T-01，接通 Auto 会话与新示例，记录真实提交、完成及发布。 V-01、02，AC-01、02。
+- [x] T-03 · work · 接 T-02，补乱序、持有、释放和单次兼容试验，整理 1462 调用说明。 V-03、04，AC-02、03。
 - [ ] T-04 · work · 接 T-03 和 1455 生效记录，在原树保留工作提交 W，合入含真实合流点 M 的最新 `master`，登记迁移前后提交及差额。复核最终 1440 接口、生成包与会话源码，重建两入口。重新执行 V-01～04，提交复审。 AC-01～03。
 - [ ] T-05 · review · 接 T-04，独立重放 §7 指定用例，复核 §5，写 `docs/reviews/plan-1458.md`（新增）。AC-04。
 - [ ] T-06 · merge · 接 T-05 通过，核最终主线差额和冻结并集，按 §5 合回 `master`、沉淀规范，写 `docs/reports/plan-1458.md`（新增），更新路线、归档、守卫清理本案专树和材料。AC-05。
@@ -94,6 +94,18 @@ Spark Linux ARM64，Auto 工程诊断、会话与 Rust 研究入口，沿用已�
 ## 9. 复审记录
 
 2026-12-25 · stage: new · PLAN-1458 r1 · outcome: pass · next: work / T-01。用户已同意以 `master@42e84986f5` 的 M4 §§6～7、M5 §2 及本轮七案分工立案。Spark 取号 `ee43ccb635`。仅立案，未实施或运行 §6。
+
+2026-12-25 · stage: work · PLAN-1458 r1 · outcome: partial (T-01～T-03 完成，T-04～T-06 待前置) · next: 等待 1455 生效后 T-04。
+- **专树与提交**：`~/.codex/worktrees/lang-1458/auto-lang`，分支 `plan-1458-dev`，起点 `80670887db`（aace-dev 含 1440/1443/1451）。工作提交 W=`310310e7d5`：实现 `4cacc6a0a3`（新增 `aac/driver/project_session.at`、`tests/aac-syntax/examples/m5-project-session.rs`），说明 `310310e7d5`（新增 `docs/guides/m5-project-session.md`）。`Cargo.lock`、`M4PC/1`、`check_session.at`、SD-01 目标规范与既有示例均未改；专树无符号链接、`git diff --check` 干净、工作树 clean。未合入 `aace-dev`、1454 签收组合或 1455 候选。
+- **实现摘要**：`project_session.at` 复用 `app.project_diagnostics.project_check`、`check_response` 与 `check_session.at`，新增逐文件全量字节 blake3 复核（`18`=同版本异字节、`19`=结果/请求/当前字节不符）、状态文件跨请求保存与待处理摘要绑定；`m5-project-session` 以 `M5PS/1` 长驻读帧，原生制备驱动经显式 `prepare` 落盘（`IDENTITY` 绑定源码与可执行件摘要），`serve` 只做 I/O/快照/启动/见证（`executed`、`seq`、`stats`），不执行用户程序。
+- **首败与排除**：开发中首次 prepare 依次报 Auto 编译 `source.view-escape`（`get` 视图需 `.clone()`）、`a2x.unsupported-expr` list clone 不支持（改用逐元素新列表/独立解析）、`source.unsupported list clone`（同）与 use-after-move（`cur_versions/epochs` 改为重新 `ints()`）；修正后编译/制备通过，无遗留跳过。
+- **构建与制备**：`cargo build --offline --locked -p ace-aac-syntax-conformance --features m4-generated-driver --bin prepare-m4-project --example m4-project-check --example m5-project-session` PASS（增量 ~2.9s）；`m5-project-session prepare --out $P/m5ps-frontend` 通过（28.6s，identity `1a712a2cf4cead0f51061d7466404255b627d95268a02a2c3fc3878b341c2b39`）；`m4-project-check prepare --out $P/m4pc-frontend` 通过（19.6s，identity `4361eaf359a10949e4f859af77aedecbce5cfa6ce09ff5056ff79ec7297423e4`）。日志 `$P/prepare-m5ps.log`、`$P/prepare-m4pc.log`。
+- **本会话测试**（Cargo dev/test 档，未触发 release；每例均跑真实已制备二进制）：
+  - 新专测 `M5PS_TOOL/M5PS_FRONTEND/M4PC_TOOL/M4PC_FRONTEND` + `AUTO_PLAN_ARTIFACTS=$P cargo test --offline --locked -p ace-aac-syntax-conformance --features m4-generated-driver --example m5-project-session -- --test-threads=4`：**8 执行 / 8 通过 / 0 排除**，runner 7.33s；逐例 wall：V-01 `v01_single_and_session_entries_match_across_bad_fix_bad` 4.800s；V-02 interleaved 1.256s、bytes/tool failures 0.461s；V-03 holds/reset/close/release/reuse 0.938s、capacity/generations/world reset 2.089s；V-04 entry compat/side-effect 5.929s、independent repro 0.541s；拒绝帧存活 0.348s（全部 ≤10s；准备构建与 m4pc 基线子进程耗时计入各自用例）。`$P/test-run3.log`。
+  - 原有单次入口回归 `M4PC_TOOL/M4PC_FRONTEND ... --example m4-project-check -- --test-threads=4`：**15 执行 / 15 通过 / 0 排除**，13.11s（15.5s wall），`$P/m4pc-tests.log`。
+  - 原有七例重放 `cargo test --offline --locked -p ace-aac-syntax-conformance --features portable-frontend --test portable_frontend m4::editor_diagnostics`：**23 通过 / 0 失败 / 1 既有 ignored 排除**，28.81s（33.5s wall），`$P/editor-diagnostics.log`。两项既有测试在最终 `project_session.at` 修改前运行；其依赖（m4pc 示例、`check_session.at`、`Cargo.lock`、输入）零改动，按不变输入复用；新专测在最终源码与重新 `prepare` 后的前端的上重新全跑并全绿。
+  - 关键实测：V-01 两入口对坏→修复→再坏逐字段一致且发布集 `[main=0,util=1]→[0,0]→[1,0]`、会话代号 `1,2,3`；V-02 迟到 `13`/取消 `5`/错入口 `1`/配置 `3`/前端 `4`/同版本异字节 `18`/结果字节不符 `19`/工具失败 `15`/坏结果 `16` 均 `applied 0` 保旧；V-03 旧持有、末次释放、槽复用新代与容量 `-4`/`17`/令牌递增、资源归零；V-04 单次 exit 2/exit 3、两入口副作用样本标记文件不存在、两个独立进程复现相同发布集。
+- **待办（保留 executing）**：T-04 需 1455 实际生效记录；2026-12-25 在 Spark 主检出新提交 `f198833076` 记录 1454 stage review `needs_fix`，尚未开 1455。W 保留于 `plan-1458-dev` 专树，待迁移时合入含真实 M 的最新主线并复验 V-01～04。T-05 独立复审、T-06 合回 `master`/SD-01/报告与清理均未开始；AC-04、AC-05 交其 owner。`plan-artifacts/plan-1458` 仅本案材料。
 
 ## 10. 待澄清事项
 
