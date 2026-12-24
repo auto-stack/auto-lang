@@ -1,18 +1,18 @@
 # 联合 M4 · 可配置生成式前端与共享语言语义统一
 
-2026-12-24 · r16 · [版本路线](../../roadmap-v0.6.md#joint-m4-m13) · [研发分支](../78-v06-aace-and-product-architecture.md#aace-dev) · [前端职责](../78-v06-aace-and-product-architecture.md#generated-frontend) · [AutoParser Phase 8](../../../../auto-parser/docs/design/roadmap.md#phase8)
+2026-12-24 · r17 · [版本路线](../../roadmap-v0.6.md#joint-m4-m13) · [研发分支](../78-v06-aace-and-product-architecture.md#aace-dev) · [前端职责](../78-v06-aace-and-product-architecture.md#generated-frontend) · [AutoParser Phase 8](../../../../auto-parser/docs/design/roadmap.md#phase8)
 
-**M4 语言仓共 24 案，已归档 19 案、执行中 2 案（含返修 1 案）、待执行 3 案。** [首批](#spark-first) 5/5、[第二批](#spark-second) 7/7、[第三批](#spark-third) M4 两案 2/2、[第四批](#closure) 1/1、[第五批](#gen1) 2/3、[第六批](#remaining) 2/5、[签收后主线合流](#mainline) 0/1。按归档数统计，1440 带未闭项归档。1439 归 [M5](v06-m5-delivery-roadmap.md#spark)。UI 三案已归档 1/3，Parser-020、021、027 已归档。M4 尚未签收。
+**M4 语言仓共 24 案，已归档 20 案、执行中 1 案、待执行 3 案。** [首批](#spark-first) 5/5、[第二批](#spark-second) 7/7、[第三批](#spark-third) M4 两案 2/2、[第四批](#closure) 1/1、[第五批](#gen1) 3/3、[第六批](#remaining) 2/5、[签收后主线合流](#mainline) 0/1。按归档数统计，1440 带未闭项归档。1439 归 [M5](v06-m5-delivery-roadmap.md#spark)。UI 三案已归档 1/3，Parser-020、021、027 已归档。M4 尚未签收。
 
 <a id="entry"></a>
 
 ## 1. 当前实施顺序
 
-**1449 返修、1453 增量验证已在进行。1452 可复建开工，UI-290 与 UI-291 可并行核入口。** [1451](../../plans/archive/1451-m4-aace-generator-relock.md) 已在 `9ed84a22fc` 重锁生成包，[1450](../../plans/archive/1450-m4-aace-checked-event-export.md) 随后在 `3282820921` 交付受检事件。当前 `aace-dev` 已含两案。1452、1453 与 UI 两案均可使用已合入的 1406 制备入口，不依赖未合入的 1449。
+**1449 已交付，1453 增量验证在进行。1452 可复建开工，UI-290 与 UI-291 可并行核入口。** [1451](../../plans/archive/1451-m4-aace-generator-relock.md) 已在 `9ed84a22fc` 重锁生成包，[1450](../../plans/archive/1450-m4-aace-checked-event-export.md) 随后在 `3282820921` 交付受检事件，[1449](../../plans/archive/1449-m4-aace-gen1-build-modes.md) 已在含两案的研发线重建并合入 `270b915e54`。1452、1453 与 UI 两案均可使用已合入的统一制备入口（默认 `debug`，复杂/性能显式 `release`）。
 
 | 时序 | 工作 | 下一步放行条件 |
 |---|---|---|
-| Gen1 返修 | [1449](../../plans/1449-m4-aace-gen1-build-modes.md) · r2 · `executing` 1/6 | 独立复审 `5286ee2672` 判 `needs_fix`。处理 F-01～F-07，重送 T-05。通过后在含 1451、1450 的研发线上重建并复验，再合入 |
+| Gen1 已交付 | [1449](../../plans/archive/1449-m4-aace-gen1-build-modes.md) · r2 · 已归档 6/6（`aace-dev@270b915e54`） | 含 1450/1451 的研发线重建两模式与冻结并集通过（`gate_passed=true`）；两模式默认 `debug`、显式 `release`，错件/认证/事件/恢复已复验。1454 补联合签收 |
 | UI 宿主并行 | 1450 → [UI-290、UI-291](#closure) · 各 `drafting` 0/6 | 各自从 UI 主线建树，在测试工程外复现 AGE Counter 或组件 `SelectDay` 的输入身份、代次及受检结果。各自通过即可实施，互不等待。UI-289 保持归档，1454 补验事件诊断 |
 | 语言两案并行 | 1451 → [1452](../../plans/1452-m4-aace-generated-replay.md) · `drafting` 0/6、[1453](../../plans/1453-m4-aace-generated-incremental.md) · `executing` 0/6 | 两棵专树均以 `3282820921` 为起点，各自核 `auto-parser@c72274ca` 的包和独立 Config。1452 待本树复建并验七类同源结果，1453 正在试跑连续编辑与冷建对照，后续验持久恢复 |
 | 同期处理回归 | AAC 基线负责人、Web 主线治理负责人 | 按[1450 批次](../../plans/.last-batch-regression.json)分头复现、核对输入并复验，交 1454 核销。保留原失败，禁止直接改摘要或删除检查 |
@@ -135,13 +135,13 @@
 |---|---|---|---|
 | [1447 · 快速预制与增量缓存](../../plans/archive/1447-m4-aace-gen1-preparation-cache.md) · P0 · r2 · 已归档 6/6（`aace-dev@1d49876c01`） | 优化 release 制备器无改动命中 0.19～0.23s（≤1s 达标；开发 1.87s），冷建 46.7～48.8s，单模块编辑 37.56～39.94s + Cargo 4.5～4.8s；编辑 5～10s 与完整预制 ≤20s 未达（主因 rustc 27.9～38.8s + Gen0/A2R 9.8s），交 1449 综合评估。独占写入与 1430 模块装配保留；1444/1441 变基基面已复核 | 交付通用身份校验与发布机制、A2R 增量复用与 Gen0 计时；冷建/真命中/实改失效/单换工具/破损/并发/中断保旧实测，原参数对照与优化件隔离 | [报告](../../reports/plan-1447.md) · [复审](../../reviews/plan-1447.md) |
 | [1448 · 直接 AC 与 Cranelift](../../plans/archive/1448-m4-aace-gen1-direct-ac.md) · P0 · r2 · 已归档 6/6（`aace-dev@60a30cab18`） | 独立 `probe-native-compile --spark-compile` 直连 AC→共享 MIR→Cranelift→LLD ARM64 ELF：66 输入/94 装配模块、A2R/AC 闭包逐项同摘要；`14/257/43/17` 报告/ABC 与 A2R 基线逐字节同，AV 得值，`missing_name` 两模式 `bind.unresolved 0 23..35`；9 execve 无 rustc/A2R、限额 64/4/16/128 MiB 原值、生效授权 5 项；缺库/缺权限/错架构/坏 ELF/超时/链接失败各具名且保旧回收；冷建中位 102.76s vs 基线 101.04s（慢 1.72s），单例 0.767s vs 0.231s，保留变慢样本交 1449 | 交可复建入口、记录格式、指南与 SD-01；变基冻结并集 + 新树复建通过；不做公开模式/缓存/Worker 接线 | [报告](../../reports/plan-1448.md) · [复审](../../reviews/plan-1448.md) |
-| [1449 · 两种构建模式与差分](../../plans/1449-m4-aace-gen1-build-modes.md) · P1 · r2 · executing 1/6 | 实现 `3040d2f5cd`，独立复审 `5286ee2672` 判 `needs_fix`。保留 T-01，重开 T-02～04 | F-01 阻断认证入口。修复后重验 v3 release 及 debug、内部基线、旧清单拒绝，核工具和收据。重新复审通过再验冻结并集 | 本案 §6、§9，复审记录见 `plan-1449-dev` 的 `docs/reviews/plan-1449.md` |
+| [1449 · 两种构建模式与差分](../../plans/archive/1449-m4-aace-gen1-build-modes.md) · P1 · r2 · 已归档 6/6（`aace-dev@270b915e54`） | 唯一 `prepare-gen1` 入口支持 `debug`（直接 AC→MIR→Cranelift→LLD，无 rustc/A2R）与 `release`（A2R→rustc/LLVM，实测固定 `opt-level=3`）；Spark 省略模式=默认 `debug`。清单 v3/收据/工具清单绑定模式、路径、后端、目标/ABI、前端/实现/执行目标、工具与参数；缓存按模式隔离、默认/显式 debug 同键、Bridge/Worker 重验重写；Worker/next/cert/m4 各自消费准入与回退；`mode_diff` 比较器与变异控制；1406 原参数仅独立对照。集成交叉补 `checked_event.at` 10 行 owned `Str` clone，两模式与 1450 外部 84/84 复验通过。优化制备器冷建 debug 18.0s / release 70.2s、无变命中 0.15–0.18s；编译器中位 debug 0.755s/release 0.024s（5 例 3.76/0.12s，基线 0.23/1.24s）；完整预制 debug 部分 ≤20s 未稳定、release 与单编辑未达，差距归直接 AC 发射/直接 LLVM 增量与 rustc 大源编译 | 交两模式真实消费、错件/旧清单/基线/收据轴/固定参数拒绝、显式回退、取消/重试/恢复、V-05 两模式事件与 spec、认证 `evaluate`/`emit-cs` 共用 release 门禁、指南与 SD-01；冻结并集 `ace-aac-gen1 53 / ace-aac-host 15 / ace-aac-bridge 11 / ace-aac-frontend 133` `gate_passed=true`；认证首轮 F-01～F-07 已闭环复审 `pass` | [报告](../../reports/plan-1449.md) · [复审](../../reviews/plan-1449.md) |
 
-**实测范围。** 1447 已归档交付：优化 release 制备器冷建 46.7～48.8s、无改动重开 0.19～0.23s（≤1s 达标）、单模块编辑 37.56～39.94s（5～10s 未达）、完整预制 ≤20s 未达，差距交 1449；开发制备器冷建 87.36s/命中 1.87s。1448 已归档交付：直接 AC 冷建中位 102.76s（100.41～103.54）对 A2R 基线 101.04s（100.77～103.99），中位慢 1.72s（样本差 −0.45～+1.72）；分段 check 17.4～17.6s、lowering 5.6～5.8s、units_admit 26.0～28.0s、emit 42.5～43.5s、link 0.74～0.79s、`publish_ms` 6.6～6.9s；产物编译器单例 `14` 0.767s（0.759～0.817）对基线 0.231s（0.229～0.251），5 例小批 3.728s 对 1.198s，逐例报告/ABC 相同；保留变慢样本交 1449 判断适用场景，不宣称提速。无变更重开、实改重建、首次生成分别统计；两案均已合入，1449 的工作实测与复审发现见该案 §9。
+**实测范围。** 1447 已归档交付：优化 release 制备器冷建 46.7～48.8s、无改动重开 0.19～0.23s（≤1s 达标）、单模块编辑 37.56～39.94s（5～10s 未达）、完整预制 ≤20s 未达，差距交 1449；开发制备器冷建 87.36s/命中 1.87s。1448 已归档交付：直接 AC 冷建中位 102.76s（100.41～103.54）对 A2R 基线 101.04s（100.77～103.99），中位慢 1.72s（样本差 −0.45～+1.72）；分段 check 17.4～17.6s、lowering 5.6～5.8s、units_admit 26.0～28.0s、emit 42.5～43.5s、link 0.74～0.79s、`publish_ms` 6.6～6.9s；产物编译器单例 `14` 0.767s（0.759～0.817）对基线 0.231s（0.229～0.251），5 例小批 3.728s 对 1.198s，逐例报告/ABC 相同；保留变慢样本交 1449 判断适用场景，不宣称提速。**1449 已归档交付（`aace-dev@270b915e54`）**：统一两模式（默认 `debug`、`release` 固定 `opt-level=3`），清单 v3/缓存/消费/恢复/差分完成；优化制备器 debug 冷建 17.9–22.1s（部分 ≤20s 未稳定）、release 68.9s（未达，rustc 57–60s）、无变 0.16–0.17s（达标）；编辑端到端 debug 20.5–25.4s/release 62.6–71.5s（5–10s 未达）；编译器 5 例 release 0.119s 对 debug 3.757s、基线 1.236s（debug 慢约 3 倍、release 快约 10 倍），Worker 固定开销约 1.7–1.8s/请求；默认 `debug`，复杂/性能显式 `release`，不按用例大小自动切换。详见 [报告](../../reports/plan-1449.md) 与指南 §6。
 
-**并行纪律。** 1447 与 1448 都已包含 1430、1446，均不等待 1432、Parser 或 M5。两案按各自专树与材料目录独立交付：1447 先归档于 `1d49876c01`，1448 复核该基面新增差额后于 `60a30cab18` 归档，未引用对方工件。保留事件线语义与测试文件、共享锁和生产默认；本次共享 lowering 修正（`hir_adapter` 文本临时视图释放）经复审确认共同根因最小修复并随冻结 lowering/AV 消费者验证（见 1448 报告 R-05）。1448 未遇无法修复的原生阻塞，两案均已交付，1449 正在返修。性能样本错峰采集。
+**并行纪律。** 1447 与 1448 都已包含 1430、1446，均不等待 1432、Parser 或 M5。两案按各自专树与材料目录独立交付：1447 先归档于 `1d49876c01`，1448 复核该基面新增差额后于 `60a30cab18` 归档，未引用对方工件。保留事件线语义与测试文件、共享锁和生产默认；本次共享 lowering 修正（`hir_adapter` 文本临时视图释放）经复审确认共同根因最小修复并随冻结 lowering/AV 消费者验证（见 1448 报告 R-05）。1448 未遇无法修复的原生阻塞，三案均已交付。1449 变基到含 1450/1451 的研发线后，为 1450 的 `checked_event.at` 补 owned `Str` clone 以满足直接 AC 的 MIR 所有权，两模式/事件/认证复验通过并合入。性能样本错峰采集。
 
-**计量与交接。** 比较相同输入和预算，分开记录工具构建、预制、测试编译和执行。完整预制 ≤20 s、单模块编辑 5～10 s 或更快、无变重开 ≤1 s 为优化目标。由 1449 汇总实际收益、差距及适用范围，未测不写达标。1449 拟交付默认 `debug`，复杂用例可显式选 `release`。关键验收保留两模式独立冷建与原基线对照。性能数字不能抵扣语义或恢复失败。
+**计量与交接。** 比较相同输入和预算，分开记录工具构建、预制、测试编译和执行。完整预制 ≤20 s、单模块编辑 5～10 s 或更快、无变重开 ≤1 s 为优化目标。由 1449 汇总实际收益、差距及适用范围，未测不写达标。1449 已交付默认 `debug`，复杂用例可显式选 `release`；两模式默认行为与迁移见指南 `docs/guides/gen1-build-modes.md`。关键验收保留两模式独立冷建与原基线对照。性能数字不能抵扣语义或恢复失败。
 
 <a id="workflow"></a>
 
