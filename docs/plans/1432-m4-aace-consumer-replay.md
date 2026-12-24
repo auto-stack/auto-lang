@@ -42,13 +42,13 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 
 [1422](../reports/plan-1422.md) 给出 47 文件、821 Case、3104 检查、69 项无配对 AV 的历史分母。七类中 Config 缺公共 Case，`generated_auto_av_status` 建立时仍是 `unverified`。首批代码复审曾发现两处测试问题，T-00 的修复和待复验范围见 §9：① `tests/aac-syntax/tests/m4/corpus.rs` 中 `build_manifest_from_suite` 静态预设 2 例为 `CheckStatus::Verified`、`run_rust_scalar_with` 按 `ParseOk` 推导 `lossless` 未实测无损重构、`compare_observation_pair` 漏核 `ExecutionIdentity` 的 `entrypoint`/`build_version`/`platform`/`status`；② `tests/aac-syntax/tests/m4/incremental.rs:272` 的 100 步循环每步执行 `old_out = cold;`（L459 亦传 `&fcold_bad`）重置增量状态，掩盖跨步累积漂移与错误污染，且仅跑 Rust 运行时、仓库内缺 JSON 100 步串联重放、以预规整 `__fstr(...)` 替代真实 `f"..."`、未在 1424/1425 样本断言 `reused_decls > 0`、`v03` 负控仅靠首行 `SRC_SHA256` 与不等长替换。`auto-ui@d613af87` 的 `AgeSession` 调用既有 Rust 包入口，LSP 调用 `check_ace_project`。成功的宿主对照只能证明该条参考路径。
 
-**当前状态与下一步。** T-00 已提交至 `plan-1432-dev@94c431444`，基于 `aace-dev@c0db8f28f`，只改 `tests/aac-syntax/tests/m4/{corpus,incremental}.rs`，未合入。保持 `executing` 1/8，沿用原树。按[当前顺序](../design/strategy/v06-m4-delivery-roadmap.md#entry)，[1430](../reports/plan-1430.md) 已复审合入 `aace-dev@5747df5bf`，含 [1446](../reports/plan-1446.md)。前置已满足，现可在原树同步含该提交的研发线，保留 T-00 后执行 T-01。T-02b 在冻结版复验 T-00 并核销上游修复，不取事件树的未提交文件。Parser-021 r3 已归档，T-04/T-04b 的复验仍按本案同版要求。采用 Parser-027 候选及 Parser-022 均非启动条件。
+**当前状态与下一步。** `executing` 2/8。T-00 的 `94c431444` 已保留。T-01 在原树合入 `aace-dev@3833e43316`（含 [1430](../reports/plan-1430.md) 和 [1446](../reports/plan-1446.md)），同步提交为 `plan-1432-dev@4ff482a230`。七类样本、检查阶段和宿主版本已冻结，详见 §9。按[当前顺序](../design/strategy/v06-m4-delivery-roadmap.md#entry)推进 T-02 的真实消费与反例，T-02b 在冻结版复验 T-00 和上游修复。Parser-021 r3 已归档，T-04/T-04b 的复验仍按本案同版要求。采用 Parser-027 候选及 Parser-022 均非启动条件。
 
-**宿主准备。** §9 已记录 AGE 参考构建首败。可先核对干净、只读的同级 `auto-ui` 与 `auto-lang` 组合、相对依赖和两仓锁，正式 T-03 按 §6 保留 `--offline --locked` 重试 1297 及 `s3`。若仍失败，保留两个提交及首败并交 UI 负责人。此次构建尚未运行到测试，宿主对照仍未完成。
+**宿主准备。** §9 已记录 AGE 参考构建首败。T-01 冻结 `auto-ui/master@66004bd5`。T-03 使用干净、只读的同级检出，核相对依赖和两仓锁，按 §6 保留 `--offline --locked` 重试 1297 及 `s3`。若仍失败，保留两个提交及首败并交 UI 负责人。此次构建尚未运行到测试，宿主对照仍未完成。
 
 **准备与合流的分界**　准备阶段按 [1428](../reports/plan-1428.md) 的 `8125b5c` 八配置清单、[1429](../reports/plan-1429.md) 的 `conf-a`、`conf-b` 及 [1431](../reports/plan-1431.md) 的工程和会话序列核对来源。两个独立 Config 样本由 `2f7175c` 生成，未随八套配置重锁。保留原样本作对照，用同一配置和角色映射在候选生成器上复验后再计入同版结果。合流后以 1430 实际受检执行值与作者实参位置复验事件诊断，分列 `UNLOCATED`、原始 EOF 记录与可定位诊断。上游复审只作来源依据，T-02b 仍须在冻结组合重放。
 
-**2026-12-24 验收范围。** 仅在 Spark Linux ARM64 开发、执行、独立复审与签收。保留 T-00。1430 已复审合入，同步后执行 T-01 → T-02 → T-02b → T-03 → T-04。只读 AGE 对照须实跑，UI 构建首败不能按平台排除。027 已归档，1428 原锁继续作为正式对照，换包须先重锁并复验。不要求每案同步 Windows、启动 Aunix 或交叉制备。仅平台专属项列输入、预期和后续归属，交 [M8.5](../design/strategy/v06-m4-m13-platforms.md#m85)。Spark 必验项、已知失败、负控和批量回归规则保持。
+**2026-12-24 验收范围。** 仅在 Spark Linux ARM64 开发、执行、独立复审与签收。T-00、T-01 已完成，余下实施顺序为 T-02 → T-02b → T-03 → T-04。只读 AGE 对照须实跑，UI 构建首败不能按平台排除。027 已归档，1428 原锁继续作为正式对照，换包须先重锁并复验。不要求每案同步 Windows、启动 Aunix 或交叉制备。仅平台专属项列输入、预期和后续归属，交 [M8.5](../design/strategy/v06-m4-m13-platforms.md#m85)。Spark 必验项、已知失败、负控和批量回归规则保持。
 
 ## 5. 详细设计
 
@@ -171,6 +171,8 @@ T-00 只验 V-01、V-03 的非事件部分。Rust scalar 和 JSON 各 100 步与
 | 增量 | `av.parity.1096.source-mutation-sensitive` + T-00 的 Rust/JSON 100 步 | 错误步后修复 | 编辑结果、跨步复用数 |
 
 - 未验项：T-02～T-06、`consumer_replay.rs`、真实 AGE/LSP 宿主对照（V-02）、上游修复总核销、SD-01。
+
+2026-12-24 · T-02 在途核对（14:50，Spark）。`t02/dev1`、`dev2` 编译失败后，`dev3` 已进入消费回放。9 例运行 6 例，3 过、3 败，余 3 例遇错停止，退出码 100。别名与插值两例报 `CstMismatch`，错误编辑后的增量对照断言失败。后续 `dev4` 跑完 9 例，4 过、5 败，退出码 100。插值记录用例通过，增量对照、冻结样本覆盖、别名与借用、删项与替换反例、比较器反例仍待核查。两轮用例有改动，结果不累加。
 
 ## 10. 待澄清事项
 

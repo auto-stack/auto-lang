@@ -156,7 +156,7 @@ M3.5 的 S 25、X 5、D 8、W 5、L 2 共 **45 个交付单元**（**45/45 已�
 
 ### M4～M13 · v0.6 后续交付
 
-**2026-12-24 · [M4 实施顺序](design/strategy/v06-m4-delivery-roadmap.md#entry)**　语言仓已归档 **14/18**。1430 与 1446 已合入，1432 可在原树同步后从 T-01 继续。[第五批](design/strategy/v06-m4-delivery-roadmap.md#gen1) 1447、1448 正在并行实施，两案复审合入且可复建后接 1449 的 `debug` 与 `release` 差分。[UI-289](../../auto-ui/docs/reports/plan-289.md) 已交 LSP，1432 交付后补验事件诊断，[UI-290 与 UI-291](design/strategy/v06-m4-delivery-roadmap.md#closure) 分别取得可调用的受检结果后并行。两个方向在 Spark 冻结时汇合，M4 尚未签收。解析器仓 021、027 已归档，027 尚未替换 1428 原锁。[M5 首批](design/strategy/v06-m5-delivery-roadmap.md#spark) 独立推进。
+**2026-12-24 · [M4 实施顺序](design/strategy/v06-m4-delivery-roadmap.md#entry)**　语言仓已归档 **14/18**。1432 已同步 1430 与 1446，冻结七类样本，正做 T-02 真实消费复验。[第五批](design/strategy/v06-m4-delivery-roadmap.md#gen1) 1447、1448 正在并行实施，两案复审合入且可复建后接 1449 的 `debug` 与 `release` 差分。[UI-289](../../auto-ui/docs/reports/plan-289.md) 已交 LSP，1432 交付后补验事件诊断，[UI-290 与 UI-291](design/strategy/v06-m4-delivery-roadmap.md#closure) 分别取得可调用的受检结果后并行。两个方向在 Spark 冻结时汇合，M4 尚未签收。解析器仓 021、027 已归档，027 尚未替换 1428 原锁。[M5 首批](design/strategy/v06-m5-delivery-roadmap.md#spark) 1441～1444 已归档 4/4，M5 正式签收仍需 M4 交件。
 
 独立工作按依赖启动，里程碑编号表示交付顺序。下表是联合里程碑目标。原草案 M4、M5 保号，新增 M6、M7、M8，原 M6～M10 顺延为 M9～M13。局部计划中的 M、W、R、Phase 和既有标签不随之改号。条目不自动分配计划号或改变执行状态。
 

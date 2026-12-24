@@ -108,7 +108,7 @@ M4 用显式选择并行运行生成版和手写版。共同能力按相同输�
 
 #### 2026-12-23 · M4 第三批与 M5 前置交付
 
-[第三批](strategy/v06-m4-delivery-roadmap.md#spark-third)语言仓三案已在 Spark 复审归档，交付范围为 `aace-dev@c0db8f28f`。生产线、宿主采用与跨端验收分别核对。1432 的比较器和连续编辑已在专树提交。[1430](../reports/plan-1430.md) 已交受检事件，1432 现可在同一组合复验。
+[第三批](strategy/v06-m4-delivery-roadmap.md#spark-third)语言仓三案已在 Spark 复审归档，交付范围为 `aace-dev@c0db8f28f`。生产线、宿主采用与跨端验收分别核对。1432 的比较器和连续编辑已在专树提交。[1430](../reports/plan-1430.md) 已交受检事件，1432 已同步该交件并冻结七类样本，正在[同版复验](strategy/v06-m4-delivery-roadmap.md#spark-second)。
 
 | 边界 | 已交付 | 仍需验证 |
 |---|---|---|

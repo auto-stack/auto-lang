@@ -6,7 +6,7 @@
 
 **2026-12-21 · M4 提前开展**　[Design 78 的独立研发线](78-v06-aace-and-product-architecture.md#aace-dev)与[生成式前端](78-v06-aace-and-product-architecture.md#generated-frontend)规定 AutoParser、AACE 和领域实现的职责。[首批基础](strategy/v06-m4-delivery-roadmap.md#spark-first)之后，[第二批工程与事件验证](strategy/v06-m4-delivery-roadmap.md#spark-second)按[生成模块的消费边界](78-v06-aace-and-product-architecture.md#m4-generated-consumers)在 Spark 独立开展。
 
-**2026-12-24 · M4 执行进度**　[Design 78 §2.2](78-v06-aace-and-product-architecture.md#m4-gen1)规定如何重建和验证 Spark 上的 Gen1。1430、1446 已归档，1432 可继续同版复验。[第五批](strategy/v06-m4-delivery-roadmap.md#gen1)先并行验证预制缓存与直接 AC，再接 `debug` 和 `release` 同源差分。[当前排期](strategy/v06-m4-delivery-roadmap.md#entry)列出事件、宿主和自举工具的交汇条件。
+**2026-12-24 · M4 执行进度**　[Design 78 §2.2](78-v06-aace-and-product-architecture.md#m4-gen1)规定如何重建和验证 Spark 上的 Gen1。1430、1446 已归档，1432 已冻结七类样本，正在同版复验。[第五批](strategy/v06-m4-delivery-roadmap.md#gen1)先并行验证预制缓存与直接 AC，再接 `debug` 和 `release` 同源差分。[当前排期](strategy/v06-m4-delivery-roadmap.md#entry)列出事件、宿主和自举工具的交汇条件。
 
 **M4 收尾与 M5 首批**　[Design 78](78-v06-aace-and-product-architecture.md#m4-exit-m5-start)说明宿主接入条件与四个可先验证的工程问题。[M4 收尾顺序](strategy/v06-m4-delivery-roadmap.md#closure)与 [M5 首批排期](strategy/v06-m5-delivery-roadmap.md#spark)分别维护依赖和验收。
 

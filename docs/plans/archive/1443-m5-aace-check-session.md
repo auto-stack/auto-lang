@@ -11,7 +11,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 3
+current_step: 5
 total_steps: 5
 ---
 

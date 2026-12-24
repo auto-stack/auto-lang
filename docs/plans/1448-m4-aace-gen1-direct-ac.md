@@ -20,7 +20,7 @@ total_steps: 6
 
 2026-12-24 · r2。本案交付 Auto/Native 的标准 AC → Cranelift 路径，供 1449 的 `debug` 使用。独立探针不增加公开模式，也不接 rustc 的其他代码生成后端。
 
-2026-12-24 · r1。用户同意优先验证跳过 A2R 和 rustc 的 Gen1 制备路径。本案可立即与 [1447](1447-m4-aace-gen1-preparation-cache.md) 独立开工，交可执行的编译器与真实来源证据。尚未实施。
+2026-12-24 · r1。用户同意优先验证跳过 A2R 和 rustc 的 Gen1 制备路径。本案可立即与 [1447](1447-m4-aace-gen1-preparation-cache.md) 独立开工，交可执行的编译器与真实来源证据。
 
 ## 1. 目标
 
@@ -58,7 +58,7 @@ Rust Gen0、Auto 语义驱动、`ace-aac-host-conformance`、`ace-native`、现�
 
 ## 6. 测试设计
 
-以下均待执行。按 1406 §9 在本案独立准备工具和三库。先执行 `cargo test --offline --locked -p ace-aac-bridge --test spark_hosted -- --test-threads=1` 验环境，另以 `target/debug/prepare-gen1 "$P/reference"` 建原始对照。T-01 后运行下列拟交入口。
+进度与实测范围见 §9。按 1406 §9 在本案独立准备工具和三库。先执行 `cargo test --offline --locked -p ace-aac-bridge --test spark_hosted -- --test-threads=1` 验环境，另以 `target/debug/prepare-gen1 "$P/reference"` 建原始对照。T-01 后运行下列拟交入口。
 
 ```bash
 cargo build --offline --locked -p ace-aac-gen1-conformance --bin probe-native-compile --bin abc-av-run
@@ -101,6 +101,8 @@ work、review 跑定向用例及 `cargo t ace-aac-gen1 ace-aac-host ace-aac-brid
 2026-12-24 · stage: new · PLAN-1448 r2 · outcome: pass · next: work / T-01（可与 1447 并行）。按用户确认的两种构建模式修订 [Design 78 §2.2](../design/78-v06-aace-and-product-architecture.md#m4-gen1) 与本案交接及验收。仍为 drafting 0/6，未实施、未运行 §6。
 
 2026-12-24 · stage: work · PLAN-1448 r2 · 进度核对。Spark 已从 `aace-dev@3833e43316` 建立 `plan-1448-dev` 专树，已开始准备 ARM64 运行库，待核对闭包与原生入口。T-01 执行中，0/6，尚未记入验收结果。
+
+2026-12-24 · 在途核对（14:50，Spark）。原探针首拒 `mir.mut-conflict`。专树的 `native/direct-ac-record.json` 已记录 `direct-ac`、`cranelift` 和 AArch64 ELF，输入 66 个模块，装配后 94 个。V-02/03 开发对照中，14 和 257 的 ABC 分别为 280 B 和 140 B，均与原路径逐字节相同，AV 执行值一致。错误输入报 `bind.unresolved`，合法重试得 14。V-05 三组直接生成耗时 102.76、100.41、103.54 s，原路径为 101.04、100.77、103.99 s。只有原路径启用 `strace`，当前样本未显示明显提速。待汇总隔离与拒绝验证、固定组和同条件计时。以上为未提交版本的局部记录，§8 暂记 0/6。
 
 ## 10. 待澄清事项
 

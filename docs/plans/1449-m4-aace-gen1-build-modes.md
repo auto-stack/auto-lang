@@ -106,7 +106,7 @@ work、review 运行定向负控、`cargo t ace-aac-gen1 ace-aac-host ace-aac-br
 
 2026-12-24 · stage: new · PLAN-1449 r2 · outcome: pass · next: work / T-01（1447、1448 均复审合入且可复建后）。按用户确认的两种构建模式修订 [Design 78 §2.2](../design/78-v06-aace-and-product-architecture.md#m4-gen1) 与本案交接及验收。仍为 drafting 0/6，未实施、未运行 §6。
 
-2026-12-24 · 进度核对 · 1430 和 1446 已交，V-05 的适用条件已满足。1447、1448 已在各自专树并行实施，两案仍须复审合入且可复建。保留 drafting 0/6，不提前执行 T-01。
+2026-12-24 · 进度核对 · 1430 和 1446 已交，V-05 的适用条件已满足。1447 已有缓存命中记录，1448 已有原生 ELF 和 ABC 对照。两案都还在专树验证，须分别复审合入，再在本案独立复建。保留 drafting 0/6，不提前执行 T-01。
 
 ## 10. 待澄清事项
 
