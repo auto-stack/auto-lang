@@ -20,7 +20,9 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-**P1 · 语言仓 1449～1453 已交付，待 UI-290、291 的真实采用提交。** 汇合语言仓、auto-ui、auto-parser 与 M3/M3.5 已签收版本，按同一组提交在 Spark 正式判定 M4。可以提前整理输入，所有条件满足后才执行 T-01。
+**P1 · 执行中。** 语言仓 1449～1453 与 UI-289～291 真实采用提交均已交付。按 §9 开工记录汇合语言仓、auto-ui、auto-parser 与 M3/M3.5 已签收版本，在 Spark 按同一组提交判定 M4。
+
+**V-05 交接（2026-12-25）。** [1456](1456-m4-aace-baseline-reconciliation.md) 与本案并行，承担 AAC 1044 两线修复。原冻结点及首败留档，协调接收两线复审结果后，签收前重冻实际组合，重放 V-05 及受影响项，按 AC-06 核最终批次。Web 由主线治理方单列复验。[1457～1459](../design/strategy/v06-m5-delivery-roadmap.md#migrate) 只在各自专树执行，不计入本案签收或前置。
 
 **后续交接。** 签收通过并归档后，[1455 · M4 主线合流计划](1455-m4-aace-mainline-integration.md) 取用本案已核的跨仓版本、差额、恢复清单和签收结论。合流另行复审验收，不改变本案前置条件、交付范围或签收标准。
 
@@ -40,7 +42,7 @@ Spark Linux ARM64、两种 Gen1 制备模式、手写与生成 Auto、RACE 对�
 
 [Design 78 §2.3](../design/78-v06-aace-and-product-architecture.md#m4-integration) · [M4 第六批](../design/strategy/v06-m4-delivery-roadmap.md#remaining) · [规范总览](../specs/overview.md)
 
-以 [M4 出口](../design/strategy/v06-m4-delivery-roadmap.md#exit)、[Design 78](../design/78-v06-aace-and-product-architecture.md#platform-scope)、[M3/M3.5 基线](../design/strategy/v06-m3-m35-execution.md#joint-tag)、[语言矩阵](../specs/auto-test-case/language-feature-matrix.md) 与 [1432](../reports/plan-1432.md) 为依据。[1449](archive/1449-m4-aace-gen1-build-modes.md)、[1450](archive/1450-m4-aace-checked-event-export.md)、[1451](archive/1451-m4-aace-generator-relock.md)、[1452](archive/1452-m4-aace-generated-replay.md)、[1453](archive/1453-m4-aace-generated-incremental.md) 均已复审合入。实施前须确认 [UI-289 · LSP](../../../auto-ui/docs/plans/archive/289-m4-aace-lsp-project-diagnostics.md)、[UI-290](../../../auto-ui/docs/plans/290-m4-aace-age-checked-events.md)、[UI-291](../../../auto-ui/docs/plans/291-m4-aace-component-event-arguments.md) 的真实采用提交可得。UI-289 事件补验由本案执行。以 UI 主线中的完整文件名和实际提交核身份，避免误用同号桌面历史文件。Parser-021、027 按采用版本核对，不以 Parser-022、M5 全部完成、Windows 或 Aunix 实测为前置。
+以 [M4 出口](../design/strategy/v06-m4-delivery-roadmap.md#exit)、[Design 78](../design/78-v06-aace-and-product-architecture.md#platform-scope)、[M3/M3.5 基线](../design/strategy/v06-m3-m35-execution.md#joint-tag)、[语言矩阵](../specs/auto-test-case/language-feature-matrix.md) 与 [1432](../reports/plan-1432.md) 为依据。[1449](archive/1449-m4-aace-gen1-build-modes.md)、[1450](archive/1450-m4-aace-checked-event-export.md)、[1451](archive/1451-m4-aace-generator-relock.md)、[1452](archive/1452-m4-aace-generated-replay.md)、[1453](archive/1453-m4-aace-generated-incremental.md) 均已复审合入。实施前须确认 [UI-289 · LSP](../../../auto-ui/docs/plans/archive/289-m4-aace-lsp-project-diagnostics.md)、[UI-290](../../../auto-ui/docs/plans/archive/290-m4-aace-age-checked-events.md)、[UI-291](../../../auto-ui/docs/plans/archive/291-m4-aace-component-event-arguments.md) 的真实采用提交可得。UI-289 事件补验由本案执行。以 UI 主线中的完整文件名和实际提交核身份，避免误用同号桌面历史文件。Parser-021、027 按采用版本核对，不以 Parser-022、M5 全部完成、Windows 或 Aunix 实测为前置。
 
 截至立案 `aace-dev@8472c2b47a`，七类对照、[UI-289](../../../auto-ui/docs/reports/plan-289.md) 及两条独立编译路径已有局部证据。早期 UI 与语言主线的 `chrono` 锁边不一致。1436 及 EOF 修复改变参考路径，不能把历史 539 项或抽样一致视为最终组合通过。只读其他仓，真实跨仓失败由对应仓修复交付。
 

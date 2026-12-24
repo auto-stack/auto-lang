@@ -1,53 +1,97 @@
 ---
 plan_id: PLAN-1456
-status: drafting               # drafting → executing → execution_done → reviewed → archived
-feature_name: m4-aace-baseline-reconciliation
-author: []
+status: drafting
+feature_name: "M4 · AAC 1044 基线核准与双分支修复"
+author: [Codex]
 created_at: 2026-12-25
 updated_at: 2026-12-25
-
-# /auto-plan:review 逐项核过 §5 的 SD-* 后定稿（无契约变化则保持为空）：
+plan_revision: 1
+priority: P0
+depends_on: [PLAN-1416, PLAN-1445]
 supersedes_spec_components: []
 new_spec_components: []
-touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
-
-affects: []                   # 受影响的 specs 路径，如 [auto-lang/vm]
+touched_goals: []
+affects: []
 current_step: 0
-total_steps: 0
+total_steps: 6
 ---
 
-# [PLAN-1456] m4-aace-baseline-reconciliation
+# [PLAN-1456] M4 · AAC 1044 基线核准与双分支修复
 
 ## 0. 变更摘要
 
+**P0 · 与 1454 同步开展。** 闭合 [D-BATCH-1440-AACE-DESIGN59-PIN](KNOWN-DEBT-AND-RISKS.md)。1454 可同时核其他交件，签收前必须取得本案已验结果并复核差额。
+
 ## 1. 目标
+
+在各自真实版本上恢复 1044 的 11 项身份核验，保留 PLAN-985 原始收据与拒绝能力。给 1455 一份可复查的合并决议，防止合流时用错分支的摘要。
 
 ## 2. 架构方案
 
+一个计划、一棵专树、两个分支基面顺次处理。对主线和研发线各生成只属于本线的最小修复提交。按文档承诺逐项审核后才允许重新绑定。1454 负责签收，1456 负责修复，Web 历史对象由治理维护方单独处理。
+
 ## 3. 技术栈
 
+Spark Linux ARM64，Rust、TSV、SHA-256、Cargo 固定组和隔离快照。M4～M8 不安排 Windows 或 Aunix 验收。产品默认保持 RACE，正式替换归 [M8.5](../design/strategy/v06-m4-m13-platforms.md#m85)。
+
 ## 4. 需求分析与背景调查
-（承接哪条路线或已接受 Design；调用方今天能依赖什么：引用 docs/specs/overview.md 与相关 module Spec；
-缺 Spec 时记明并核源码、测试与调用者）
+
+[Design 78](../design/78-v06-aace-and-product-architecture.md#m4-baseline-repair) · [M4 修复与签收](../design/strategy/v06-m4-delivery-roadmap.md#baseline) · [规范总览](../specs/overview.md) · [当前契约](../specs/auto-ac/aac-baseline-and-subject.md)
+
+[1416](../reports/plan-1416.md) 与 [1445](../reports/plan-1445.md) 规定核准过程。[1450 批次](.last-batch-regression.json) 在 `master@b49e2b148c` 上两组合计 37/44。当前 [1044 合同](../../crates/auto-lang/test/cases/ace-m2/aac-baseline-1044/contract-profile.tsv) 在 `42e84986f5` 的 Design 59、AAC 路线图分别为 `1345DE82F8F2A4FF → E4FF16CA7A1D0DDE`、`AD89A6904D953C7A → 31CBADF9B3659172`。`80670887db` 上 Design 59 一致，路线图 `788A30D4072F37B0 → EC482BCCD7D5BA0D`。箭头右侧是立案观察值，不代表已批准写入。
+
+启动时登记 [1454](1454-m4-aace-joint-signoff.md) 已用输入和签收窗口。`depends_on` 表示核对历史交付，研发线未带 1445 的路线反控，不能整案移入。核查 [校验器](../../crates/auto-test-cases/src/aac_baseline.rs) 的 `check_path_pin`、`check_a_receipt_pin` 及对应测试。
 
 ## 5. 详细设计
 
-### 规范增量
-（每项已交付的契约变化一行，用稳定 SD-* ID；无契约变化时在此写明原因，表中不留占位行。
-Design/Roadmap 状态更新单列在上方正文，不要求合成 Spec 增量）
+1. 先从当前 `master` 的 P 建树，只处理 `contract-profile.tsv` 与 `crates/auto-test-cases/src/aac_baseline.rs` 的必要反控。保存本线提交 P1 和原始失败。树干净后在同树从研发线 D 显式创建 `plan-1456-aace-dev`，独立生成 D1。禁止把 P1 直接套在 D 上，两线不互相合并。
+2. 分别定位各旧值对应的文档版本，审 `docs/design/59-aac-native-bootstrap-and-compiler-subject.md` 与 `docs/design/strategy/aac-delivery-roadmap.md` 的历史差异。列主体、资格、阶段、资源、平台承诺的保留与变更依据。仅接受已获批准且不削弱 1044 的变化。禁止改文档凑值、运行时自更新、放宽校验、改写 M2/M3 收据。
+3. 采用值绑定文件原始字节，保留完整摘要和旧新版本依据，身份表按原格式存前 16 位。保留 985 的前 6217 字节及完整摘要，不能改成整篇新摘要。只在临时副本做负控，结束核原文件未变。
+4. 一份独立复审分别覆盖 P1 与 D1。各线最终门通过后由同一负责人协调对应落点，主线只接收产品基线维护提交，研发线只接收 D1。冻结期间不移动已验引用，向 1454 交两组新旧提交并在协调窗口重新冻结，重验 V-05、所有身份相关输入及受影响交点。已采用一线、另一线失败要分列，暂停签收，不回写旧收据。
+5. 1455 在实际合流树按最终文档字节和承诺重核，不能用任一父的 PASS 代替。若需要新增实质修复，交基线负责人另行处理。退回时只撤销对应修复，恢复旧表和原失败可见性。
 
-| delta_id | add/modify/retire | target | before/after | rationale | acceptance IDs |
-|---|---|---|---|---|---|
+**交付记录。** 在两线分别登记旧值、来源、语义结论、新值、复审和落地提交，更新遗留台账、M4 路线与 1454、1455 交接。不改派生索引。
+
+### 规范增量
+
+本案修复既有 1044 合同的内容指纹与拒绝验证，不改变认证资格、资源上限、冻结收据或公开语义，无新增 SD 项。发现承诺变化须暂停采用并交设计裁定。
 
 ## 6. 测试设计
 
+均待执行。按本案真实提交准备独立依赖、工具与输出根。以下给出入口和判据，原样本、预算和平台条件保留。空集、跳过及工具准备失败单列。
+
+| 用例 | 操作、输入与独立判据 | 验收 |
+|---|---|---|
+| V-01 | 两基面各运行 `cargo t auto-test-cases case-pilot`，逐项读 11 行、文件来源和拒绝顺序。`git log -p -- docs/design/59-aac-native-bootstrap-and-compiler-subject.md docs/design/strategy/aac-delivery-roadmap.md` 核批准记录，用 `sha256sum` 独立复算。首个失败不能掩盖其余失配。 | AC-01 |
+| V-02 | 两文件分别注入确实过期的历史值、改一字节、删对应行。研发线 Design 59 原值本就匹配，须另选已失效的历史值。逐项断言报告正确键、未被另一行先拒。恢复后放行。保留主线 `roadmap_pin_rejects_stale_tampered_or_missing_row_and_restores`，为研发线补等价反控。 | AC-02 |
+| V-03 | 对 985 冻结段篡改和截短应拒绝，按原契约仅在尾部追加不得改变冻结段判定。对照完整原摘要和字节数。跨线误用不同的路线摘要应拒绝。 | AC-02 |
+| V-04 | 从 P1、D1 分别重跑两组，按本线原清单与新增反控对账，列首败、修复后明细、遗漏和排除。与原 1450 主线 44 项比对，不以固定总数替代新增测试。 | AC-03 |
+
+两线均用 `cargo t auto-test-cases case-pilot`，只在各自专树阶段运行。Web 组不计入本案通过数。 work、review 定向验证，merge 在最终受审提交核受影响固定组并集与必要消费者。按 `covered_commit` 对账到期批次，`cargo t all` 仅按仓规在 Spark 主检出单实例运行。
+
 ## 7. 验收标准
-（每条用稳定 AC-* ID，并标明由 work、review 还是 merge 核验）
+
+- AC-01 · work · 各线 11 项均有独立来源与承诺审查，未批准差额为零。
+- AC-02 · work · 两线拒绝和恢复反例均有效，985 冻结段不变。
+- AC-03 · work · 两条线的目标组分别通过，交接列出拟采用提交、未覆盖范围及 1455 的冲突处理依据。
+- AC-04 · review · 独立核对 AC-01～03、源码差额、契约、告警和未验项。重放两线各一处失配、伪造路线图和 985 冻结段。记录受审提交，不能以自测摘要代替。
+- AC-05 · merge · 两线的冻结验证、独立采用与 1454 差额交接可追溯，未关闭的外部问题单列。无未解释的必验失败。
 
 ## 8. 执行步骤
-（原子任务：精确文件路径 + 确切操作 + 验证命令；每步完成后追加 [✅ 已完成] 一行证据）
+
+从已记录的 P 显式建主线修复分支。按 §5 在同树顺次切换两个私有分支。专树 `~/.codex/worktrees/lang-1456/auto-lang`，分支 `plan-1456-dev`。Spark 主检出仅做计划簿记、接收已审提交和规定批次。登记 `ART=~/autostack/plan-artifacts/plan-1456`，材料和外置缓存只写本案目录。真实同级依赖不建链接。任务跟踪器和 §9 按任务号记录命令、提交、首败、复验、执行和排除数、耗时及证据摘要。
+
+- [ ] T-01 · work · 接 §4，在干净专树顺次检出 P、D 重现两线问题，恢复主线私有分支，核 1044 表、源码和历史并登记差额。 V-01，AC-01。
+- [ ] T-02 · work · 接 T-01，按 §5 核准主线，补齐 Design 59 反控并提交 P1。 V-01、02，AC-01、02。
+- [ ] T-03 · work · 接 T-02，保存 P1 后切换研发基面，独立核准路线并补反控，提交 D1。 V-03、04，AC-02、03。
+- [ ] T-04 · work · 接 T-03，在同树顺次验证 P1、D1 的 V-01～04，分别冻结候选，交两线清单与冲突说明。 AC-01～03。
+- [ ] T-05 · review · 接 T-04，独立重放 §7 指定用例，复核 §5，写 `docs/reviews/plan-1456.md`（新增）。AC-04。
+- [ ] T-06 · merge · 接 T-05 通过，按 §5 在两线分别接收对应提交，交 1454 核对，写 `docs/reports/plan-1456.md`（新增），更新路线、归档、守卫清理本案专树和材料。AC-05。
 
 ## 9. 复审记录
-（本次计划的结果、数字、限制与来源写在这里，不写入 current-state Spec）
+
+2026-12-25 · stage: new · PLAN-1456 r1 · outcome: pass · next: work / T-01。用户已同意以 `master@42e84986f5` 的 M4 §§6～7、M5 §2 及本轮七案分工立案。Spark 取号 `ee43ccb635`。仅立案，未实施或运行 §6。
 
 ## 10. 待澄清事项
+
+基线负责人核准每项历史来源。旧值不可追溯、承诺冲突或分支漂移时停止对应采用，补齐依据、重审差额后再推进。1454 不得无依据豁免。

@@ -8535,6 +8535,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 ## D-BATCH-1440-AACE-DESIGN59-PIN — AAC 1044 的 Design 59 与路线图摘要失配（OPEN，2026-12-24 移交 AACE 研发线）
 
+- **2026-12-25 排期**　[1456](1456-m4-aace-baseline-reconciliation.md) 负责两线核准与修复，交 [1454](1454-m4-aace-joint-signoff.md) V-05 签收复验和 [1455](1455-m4-aace-mainline-integration.md) V-05 合流树复核。立案时未关闭。
+
 - **现象**：PLAN-1440 r2 合入后的整仓批次（Spark Linux aarch64，`master@d8c5c19db`）`auto-test-cases+case-pilot` 37/44，失败 `aac_baseline::tests::{v01..v06, roadmap_pin_rejects_stale_tampered_or_missing_row_and_restores}` 共 7 项：`profile.identity.design59: identity docs/design/59-aac-native-bootstrap-and-compiler-subject.md sha256 mismatch: pinned 1345DE82F8F2A4FF actual e4ff16ca7a1d…`。
 - **归因**：提交 `eac3a827c`（`docs(aace): accept M4-M8 on Spark and gate dual-track product migration on M8.5`，2026-12-24）修改了该设计文档（3 行），未同步基线配置里钉住的 sha16。与 PLAN-1440 r2 的改动无关（r2 只动测试代码，不触及 `auto-test-cases` 与该文档）；上一批（`master@e5ae770c9`）该组为绿。
 - **2026-12-24 Windows 复核**　[1420](../reports/plan-1420.md) 冻结版 `e12e4d24b8` 的 11 项身份一致，含 M2-A 收据的 6,217 字节冻结段。签收后 `4b723c63c4`（原记录 `eac3a827c`）调整了两份文件。`master@36222dac65` 的 [1044 合同](../../crates/auto-lang/test/cases/ace-m2/aac-baseline-1044/contract-profile.tsv)第 3、4 行分别为 Design 59 `1345DE82F8F2A4FF` → `E4FF16CA7A1D0DDE`、AAC 路线图 `AD89A6904D953C7A` → `31CBADF9B3659172`。44 项中 37 项通过，7 项都先报 Design 59。第二处由逐文件核对发现。

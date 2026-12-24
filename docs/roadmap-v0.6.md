@@ -1,6 +1,6 @@
 # Auto v0.6 Roadmap · M1～M13 与并行里程碑 M3.5
 
-**2026-12-24 · [M4 交接](design/strategy/v06-m4-delivery-roadmap.md)**　M3、M3.5 已按有条件签收结论正式收尾，16 仓同名标签见 [`v0.6-M3.5` 清单](design/strategy/v06-m3-m35-execution.md#joint-tag)。Spark 在 [`aace-dev` 独立研发线](design/78-v06-aace-and-product-architecture.md#aace-dev) 接入 [AutoParser 生成式前端](../../auto-parser/docs/design/06-aace-generated-auto-frontend.md)。1454 核准实际采用差异并签收研发组合，签收通过并归档后启动 [1455 · M4 主线合流计划](design/strategy/v06-m4-delivery-roadmap.md#mainline)。
+**2026-12-25 · [M4 交接](design/strategy/v06-m4-delivery-roadmap.md)**　M3、M3.5 已按有条件签收结论正式收尾，16 仓同名标签见 [`v0.6-M3.5` 清单](design/strategy/v06-m3-m35-execution.md#joint-tag)。Spark 在 [`aace-dev` 独立研发线](design/78-v06-aace-and-product-architecture.md#aace-dev) 接入 [AutoParser 生成式前端](../../auto-parser/docs/design/06-aace-generated-auto-frontend.md)。1454 并行接收 [1456 的 AAC 基线修复](design/strategy/v06-m4-delivery-roadmap.md#baseline)，核准实际采用差异并签收研发组合，签收通过并归档后启动 [1455 · M4 主线合流计划](design/strategy/v06-m4-delivery-roadmap.md#mainline)。
 
 **2026-12-24 · AACE 执行决议**　[M4～M8](#joint-m4-m13) 仅在 Spark Linux ARM64 开发和签收，语言仓在 [1455 落地复核](design/78-v06-aace-and-product-architecture.md#m4-mainline)通过后从 `aace-dev` 转到 `master` 分案开发。生产默认继续使用 Rust ACE，Windows 无需逐案回签。M8 交可独立重建的全能力候选，[M8.5](design/strategy/v06-m4-m13-platforms.md#m85) 集中验证双轨、正式替换并冻结 RACE。
 
@@ -156,7 +156,9 @@ M3.5 的 S 25、X 5、D 8、W 5、L 2 共 **45 个交付单元**（**45/45 已�
 
 ### M4～M13 · v0.6 后续交付
 
-**2026-12-24 · [M4 实施顺序](design/strategy/v06-m4-delivery-roadmap.md#entry)**　语言仓 **22/24 已归档**。[Gen1 两种模式](design/strategy/v06-m4-delivery-roadmap.md#gen1)与[同版生成包、受检事件、七类回放和增量恢复](design/strategy/v06-m4-delivery-roadmap.md#remaining)已全部合入 `aace-dev@80670887db`。当前 [UI-290、291](design/strategy/v06-m4-delivery-roadmap.md#closure) 已分树重放样本，待交真实 AGE 会话和组件采用提交。同期处理 1450 批次的 AAC 和 Web 两项已知失败。[1454](plans/1454-m4-aace-joint-signoff.md) 待两案真实采用提交和最终清单齐备后，复验三类宿主与同版组合并联合签收。通过且归档后执行 [1455 主线合流](design/strategy/v06-m4-delivery-roadmap.md#mainline)。[M5 首批](design/strategy/v06-m5-delivery-roadmap.md#spark) 已归档 4/4。M4、M5 均未签收。
+**2026-12-25 · [M4 实施顺序](design/strategy/v06-m4-delivery-roadmap.md#entry)**　语言仓 **22/25 已归档**。1449～1453 已合入 `aace-dev@80670887db`，[UI 三案](design/strategy/v06-m4-delivery-roadmap.md#closure)均已交付。[1454 联合签收](plans/1454-m4-aace-joint-signoff.md)正在执行，[1456](plans/1456-m4-aace-baseline-reconciliation.md) 并行核准两线 AAC 1044，Web 归主线治理。签收前重冻和复验。1454 通过并归档后才启动 [1455 主线合流](design/strategy/v06-m4-delivery-roadmap.md#mainline)。
+
+**[M5 实施顺序](design/strategy/v06-m5-delivery-roadmap.md#second)**　首批 1441～1444 已归档 4/4，第二批 1457～1462 已归档 0/6。1457 模块拆分、1458 工程会话、1459 离线 SDK 升级可立即分树并行，不进入 M4 签收与合流候选。1455 生效后[逐案迁移复验](design/strategy/v06-m5-delivery-roadmap.md#migrate)，并启动 1460 实现选择。1459 合回后接 1461 方言插件，1458 合回后接 1462 宿主会话。M4、M5 各自签收，当前均未签收。
 
 独立工作按依赖启动，里程碑编号表示交付顺序。下表是联合里程碑目标。原草案 M4、M5 保号，新增 M6、M7、M8，原 M6～M10 顺延为 M9～M13。局部计划中的 M、W、R、Phase 和既有标签不随之改号。条目不自动分配计划号或改变执行状态。
 
@@ -164,8 +166,8 @@ M3.5 的 S 25、X 5、D 8、W 5、L 2 共 **45 个交付单元**（**45/45 已�
 
 | 里程碑 | 主要交付与依赖 | 实施与平台分工 | 进入下一阶段的依据 |
 |---|---|---|---|
-| [M4 可配置生成式前端与共享语言语义统一](design/strategy/v06-m4-delivery-roadmap.md) | 接 Parser-020 的 Auto 模块，按 Parser-021 双路核对。接 M3 矩阵，普通表达式、类型与借用归 ACE，保留领域声明，逐项撤掉运行时文本改写。 | **Spark** 验[Gen1 快速预制与同源差分](design/78-v06-aace-and-product-architecture.md#m4-gen1)、共享层、IDE 和实际宿主 [分工](design/strategy/v06-m4-m13-platforms.md#m4) | 配置变更可观察，CST、AST、诊断、增量及实际受检结果可重放。普通代码与组件事件有同源正反例，AGE、UI、LSP 调用清楚。Gen1 两种模式及实际后端可追溯、可显式回退。1454 签收后由 [1455](design/strategy/v06-m4-delivery-roadmap.md#mainline) 单独验收主线合流，保留 RACE 默认。 |
-| [M5 模块化与工程治理](design/strategy/v06-m5-delivery-roadmap.md) | [模块路线](design/strategy/modularization-and-refactoring-strategy.md)按职责拆分核心模块、统一 crate 命名与接口说明，分离语言主体、后端和原生服务。固化生成器、SDK 和方言插件边界，复核 Auto 直读语法源原型与语言仓消费。 | **Spark** 拆模块、验 SDK，定义[实现选择与隔离](design/78-v06-aace-and-product-architecture.md#ace-impl) [分工](design/strategy/v06-m4-m13-platforms.md#m5) | 可追溯依赖图、SDK 清单和可独立构建的宿主接口。每处保留的 Rust 调用有所有者和替换方案。 |
+| [M4 可配置生成式前端与共享语言语义统一](design/strategy/v06-m4-delivery-roadmap.md) | 接 Parser-020 的 Auto 模块，按 Parser-021 双路核对。接 M3 矩阵，普通表达式、类型与借用归 ACE，保留领域声明，逐项撤掉运行时文本改写。 | **Spark** 验[Gen1 快速预制与同源差分](design/78-v06-aace-and-product-architecture.md#m4-gen1)、共享层、IDE 和实际宿主 [分工](design/strategy/v06-m4-m13-platforms.md#m4) | 配置变更可观察，CST、AST、诊断、增量及实际受检结果可重放。普通代码与组件事件有同源正反例，AGE、UI、LSP 调用清楚。Gen1 两种模式及实际后端可追溯、可显式回退。1456 修复经 1454 复验、签收归档后由 [1455](design/strategy/v06-m4-delivery-roadmap.md#mainline) 单独验收主线合流，保留 RACE 默认。 |
+| [M5 模块化与工程治理](design/strategy/v06-m5-delivery-roadmap.md) | [模块路线](design/strategy/modularization-and-refactoring-strategy.md)按职责拆分核心模块、统一 crate 命名与接口说明，分离语言主体、后端和原生服务。固化生成器、SDK 和方言插件边界，复核 Auto 直读语法源原型与语言仓消费。 | **Spark** 拆模块、验 SDK，定义[实现选择与隔离](design/78-v06-aace-and-product-architecture.md#ace-impl) [分工](design/strategy/v06-m4-m13-platforms.md#m5) | 按[第二批](design/strategy/v06-m5-delivery-roadmap.md#second)核依赖图、SDK 升级回退、插件重建、会话消费和实现隔离。每处保留的 Rust 调用有所有者和替换方案。 |
 | **M6 Rust FFI 全面强化** | [互操作专项](design/strategy/ace-ffi-completion-roadmap.md#v06-m6)核 Auto 与 Rust 双向调用、绑定、数据布局、资源、异步、平台和成本。 | **Spark** 验共享层与 AAPCS64 [分工](design/strategy/v06-m4-m13-platforms.md#m6) | 真实服务、负例和批量性能对照通过，Spark 正反向调用所需接口可用。含前端实际使用的宿主与插件服务，逐项验证迁移依赖后再启动 M7 主体迁移。 |
 | **M7 AACE 完整自举** | [三组件路线](design/strategy/aac-delivery-roadmap.md#v06-m7)以 Auto 实现共享前端、AAC、AAV、AA2R，三者同等优先。生成式前端在 AACE 内设为默认，Auto 生成器直接读取语法源。 | **Spark** 三组件原生自举 [分工](design/strategy/v06-m4-m13-platforms.md#m7) | 完整语言与工程行为、Native 三代固定点、AA2R 自译、无 Auto 种子的 Rust 源码恢复和性能对照通过。前端逐代重生成一致，从独立闭包移除手写语法机后复建，RACE 仍可作参考。 |
 | **M8 AACE 全能力候选** | [独立构建和恢复](design/78-v06-aace-and-product-architecture.md#cutover)覆盖 CLI、SDK、IDE、宿主、安装、AutoOS 与应用 | **Spark** 原生，隔离 RACE、Rust `project.rs`、旧生成器与过渡桥 | AAC、AAV、AA2R 及真实消费者通过。演练上一版 ACE、AA2R Rust 快照、冻结兼容 RACE 三路恢复，交可复建候选，保持产品默认 |

@@ -1,53 +1,100 @@
 ---
 plan_id: PLAN-1458
-status: drafting               # drafting → executing → execution_done → reviewed → archived
-feature_name: m5-aace-project-session
-author: []
+status: drafting
+feature_name: "M5 · 工程检查与持有会话接入"
+author: [Codex]
 created_at: 2026-12-25
 updated_at: 2026-12-25
-
-# /auto-plan:review 逐项核过 §5 的 SD-* 后定稿（无契约变化则保持为空）：
-supersedes_spec_components: []
+plan_revision: 1
+priority: P0
+depends_on: [PLAN-1440, PLAN-1443, PLAN-1451]
+supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
-touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
-
-affects: []                   # 受影响的 specs 路径，如 [auto-lang/vm]
+touched_goals: []
+affects: [auto-lang/auto-ac]
 current_step: 0
-total_steps: 0
+total_steps: 6
 ---
 
-# [PLAN-1458] m5-aace-project-session
+# [PLAN-1458] M5 · 工程检查与持有会话接入
 
 ## 0. 变更摘要
 
+**P0 · 可立即建树。** 可在 Spark 并行开发，合流前只做 T-01～03。把单次工程检查的真实输入、结果及发布动作接到可持有的会话。外仓接入归 1462。
+
 ## 1. 目标
+
+同一份未保存的多文件工程，经单次入口和长驻入口得到相同的逐文件诊断与清空集合。用第二次编辑、取消和关会话证明旧结果不会污染新请求。
 
 ## 2. 架构方案
 
+沿用 1440 的请求帧、隔离快照、生成前端及接收端。由 1443 的 Auto 会话管理请求、完成和结果生命期，Rust 驱动只负责 I/O、工具调度和见证。一次宿主进程处理多次请求，状态跨请求保留。
+
 ## 3. 技术栈
 
+Spark Linux ARM64，Auto 工程诊断、会话与 Rust 研究入口，沿用已锁定的生成包。M4～M8 不安排 Windows 或 Aunix 验收。产品默认保持 RACE，正式替换归 [M8.5](../design/strategy/v06-m4-m13-platforms.md#m85)。
+
 ## 4. 需求分析与背景调查
-（承接哪条路线或已接受 Design；调用方今天能依赖什么：引用 docs/specs/overview.md 与相关 module Spec；
-缺 Spec 时记明并核源码、测试与调用者）
+
+[Design 78](../design/78-v06-aace-and-product-architecture.md#m5-second) · [M5 第二批](../design/strategy/v06-m5-delivery-roadmap.md#second) · [规范总览](../specs/overview.md) · [当前契约](../specs/auto-ac/aac-service-boundary.md)
+
+`tests/aac-syntax/examples/m4-project-check.rs` 每进程仅处理一次 M4PC/1 请求。`aac/driver/check_session.at` 已有提交、完成、取消、持有、释放、重置与关闭。`tests/aac-syntax/tests/m4/editor_diagnostics.rs` 的七例证明了生命周期，仍需贯通编辑到实际接收端。
+
+采用 [1440](../reports/plan-1440.md)、[1443](../reports/plan-1443.md)、[1451](../reports/plan-1451.md)。专管新入口、会话连接和定向测试。只读装配、SDK 和缓存，不改 M4PC/1、UI 或工具选择。
 
 ## 5. 详细设计
 
+1. 新增 `tests/aac-syntax/examples/m5-project-session.rs` 和同名专测。用原单次入口生成基准，另以手列文件、字节位置、版本和错误码检查，禁止只比较两个实现的输出。
+2. 在 `aac/driver/` 新增连接模块，复用 `project_check.at` 和 `check_session.at`。对入口、配置、前端、工程全量字节、请求代及各文件版本逐项复核，通过后原子发布或清空。不得运行用户程序。
+3. 同进程交错两会话并显式持有旧结果。乱序、取消或工具失败保留最后成功发布。关闭后仅已获准的持有者可读，末次释放与复用后旧句柄拒绝。记录真实执行次数、请求代和资源计数。
+4. 交 1462 可复建的命令、帧与持有规则。若需拆共享文件，只提取等价实现，复验单次协议，另案负责产品和 UI 选项。
+
+**并行与迁移。** 与 [1454](1454-m4-aace-joint-signoff.md)、[1455](1455-m4-aace-mainline-integration.md)、[1457](1457-m5-aace-module-extraction.md)、[1459](1459-m5-aace-offline-sdk-upgrade.md) 互不借用未合入成果。冻结前后均不得将本案并入 `aace-dev`、1454 签收组合或 1455 候选。T-03 后保持 `executing`，已完成部分仅作本树证据。1455 快进、落地复核和基面交接全部完成后才进入 T-04。若失败或回退则暂停迁移，保留专树，按[交接规程](../design/strategy/v06-m5-delivery-roadmap.md#migrate)重核新基面。
+
+**交付记录。** 复审通过后按 SD-01 更新对应小节，保留其他案的规范。回填 Design 78、M5 第二批、复审及报告，注明实际调用、未验与恢复路径。不改派生索引。
+
 ### 规范增量
-（每项已交付的契约变化一行，用稳定 SD-* ID；无契约变化时在此写明原因，表中不留占位行。
-Design/Roadmap 状态更新单列在上方正文，不要求合成 Spec 增量）
 
 | delta_id | add/modify/retire | target | before/after | rationale | acceptance IDs |
 |---|---|---|---|---|---|
+| SD-01 | modify | `docs/specs/auto-ac/aac-service-boundary.md` · PLAN-1443 工程检查会话 | 独立状态机 → 真实多次工程检查的提交、发布和清空 | 编辑器需区分空诊断与不可用结果 | AC-01、AC-02、AC-03 |
 
 ## 6. 测试设计
 
+均待执行。按本案真实提交准备独立依赖、工具与输出根。运行前端固定组时按 [1449](../reports/plan-1449.md) 在本树制备 Gen1 并单独设置 `AAC1053_GEN1_DIR`，默认 RACE 对照清除该变量。以下给出入口和判据，原样本、预算和平台条件保留。空集、跳过及工具准备失败单列。
+
+| 用例 | 操作、输入与独立判据 | 验收 |
+|---|---|---|
+| V-01 | `cargo build --offline --locked -p ace-aac-syntax-conformance --features m4-generated-driver --bin prepare-m4-project --example m4-project-check --example m5-project-session`。同包送未保存双文件，坏→修复→再坏，逐帧核独立预期和两入口等价。 | AC-01 |
+| V-02 | `cargo test --offline --locked -p ace-aac-syntax-conformance --features m4-generated-driver --example m5-project-session`。交错两工程、迟到、取消、错入口、同版本异字节、工具失败，核不误发、不误清。 | AC-02 |
+| V-03 | 持有后重置、关闭、末次释放、槽复用、超容量及跨会话误用，核旧代拒绝和资源归零。重复请求必须观察到同一会话连续的代号。 | AC-02 |
+| V-04 | 重放原七例与单次成功、拒绝、工具失败，带副作用样本的标记文件始终不存在。独立进程按交接说明复现发布集。 | AC-03 |
+
+冻结组 `cargo t ace-aac-frontend ace-aac-incremental`，另跑新示例和真实双入口。 work、review 定向验证，merge 在最终受审提交核受影响固定组并集与必要消费者。按 `covered_commit` 对账到期批次，`cargo t all` 仅按仓规在 Spark 主检出单实例运行。
+
 ## 7. 验收标准
-（每条用稳定 AC-* ID，并标明由 work、review 还是 merge 核验）
+
+- AC-01 · work · 双入口逐字段一致，至少跨两次编辑验证实际发布和清空。
+- AC-02 · work · 失败路径保旧，已持有结果与当前视图分离，释放后不可重读。
+- AC-03 · work · 原单次协议、七例与不执行用户程序约束保持，1462 可独立复建。
+- AC-04 · review · 独立核对 AC-01～03、源码差额、契约、告警和未验项。重放一次跨文件清空和一次旧代迟到。记录受审提交，不能以自测摘要代替。
+- AC-05 · merge · 主线最终提交的受影响并集通过，SD-01 与实际行为一致，已交独立复建与回退说明。无未解释的必验失败。
 
 ## 8. 执行步骤
-（原子任务：精确文件路径 + 确切操作 + 验证命令；每步完成后追加 [✅ 已完成] 一行证据）
+
+在 1455 生效前显式从 `80670887db` 建树，已生效则从已验 `master` 建树。记录真实起点。专树 `~/.codex/worktrees/lang-1458/auto-lang`，分支 `plan-1458-dev`。Spark 主检出仅做计划簿记、接收已审提交和规定批次。登记 `P=~/autostack/plan-artifacts/plan-1458`，材料和外置缓存只写本案目录。真实同级依赖不建链接。任务跟踪器和 §9 按任务号记录命令、提交、首败、复验、执行和排除数、耗时及证据摘要。
+
+- [ ] T-01 · work · 接 §4，冻结单次驱动、包身份、双文件输入及预期，确定复用点。 V-01，AC-01。
+- [ ] T-02 · work · 接 T-01，接通 Auto 会话与新示例，记录真实提交、完成及发布。 V-01、02，AC-01、02。
+- [ ] T-03 · work · 接 T-02，补乱序、持有、释放和单次兼容试验，整理 1462 调用说明。 V-03、04，AC-02、03。
+- [ ] T-04 · work · 接 T-03 和 1455 生效记录，在原树保留工作提交 W，合入含真实合流点 M 的最新 `master`，登记迁移前后提交及差额。复核最终 1440 接口、生成包与会话源码，重建两入口。重新执行 V-01～04，提交复审。 AC-01～03。
+- [ ] T-05 · review · 接 T-04，独立重放 §7 指定用例，复核 §5，写 `docs/reviews/plan-1458.md`（新增）。AC-04。
+- [ ] T-06 · merge · 接 T-05 通过，核最终主线差额和冻结并集，按 §5 合回 `master`、沉淀规范，写 `docs/reports/plan-1458.md`（新增），更新路线、归档、守卫清理本案专树和材料。AC-05。
 
 ## 9. 复审记录
-（本次计划的结果、数字、限制与来源写在这里，不写入 current-state Spec）
+
+2026-12-25 · stage: new · PLAN-1458 r1 · outcome: pass · next: work / T-01。用户已同意以 `master@42e84986f5` 的 M4 §§6～7、M5 §2 及本轮七案分工立案。Spark 取号 `ee43ccb635`。仅立案，未实施或运行 §6。
 
 ## 10. 待澄清事项
+
+若工程请求需扩充公共协议，由会话负责人先交不兼容样本和版本方案，待接口裁定后接入。保持本案接口局限于研究入口。
