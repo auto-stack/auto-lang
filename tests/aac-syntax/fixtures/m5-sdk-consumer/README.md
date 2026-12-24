@@ -53,9 +53,9 @@ An install root looks like:
 1. Copy a delivered package to `<install-root>/<version>/`. Keep the separately
    delivered trusted manifest **outside** the package directory; remember the
    closure directory is never rewritten.
-2. Preflight before switching:
-   `m5-sdk-consumer --install-root <root> --trusted <external-trusted> --verify-only`
-3. Switch only after preflight passes: write `<version>` to `<install-root>/active`.
+2. Preflight the candidate while the current version stays selected:
+   `m5-sdk-consumer --install-root <root> --version <candidate> --trusted <external-trusted> --verify-only`
+3. Switch only after preflight passes: write `<candidate>` to `<install-root>/active`.
 4. Run from a fresh process with a runtime source file:
    `m5-sdk-consumer --install-root <root> --trusted <external-trusted> --source <source-file>`
 5. Roll back by writing the old version name back to `active`; repeat the same
@@ -70,17 +70,23 @@ exit non-zero with a named `CONSUMER|rejected|<code>|...` diagnostic.
 
 ## Acceptance script
 
-Each named case is one fresh-process verification (10-second budget per case);
-run them in sequence sharing the same `--work` directory:
+Each named case is one fresh-process verification and prints its elapsed
+milliseconds; acceptance requires each case under 10 seconds. Run them in the
+order below sharing the same `--work` directory:
 
 ```bash
-# <delivery> contains scalar/package + scalar/trusted.m5sdk,
-# auto/... and auto-plain/... (trusted files outside each package)
+# Produce the delivery layout from a locked checkout:
+#   m5-frontend-sdk package --config <cfg> --out <delivery>/<cfg>/package \
+#     --trusted-out <delivery>/<cfg>/trusted.m5sdk      (cfg = scalar|auto|auto-plain)
+# <delivery> must contain <cfg>/package + <cfg>/trusted.m5sdk for each profile.
+# `strace` is a verification-host prerequisite for the V-01 file-access trace.
 for c in build v01-scalar-legal v01-scalar-bad \
          v01-auto-legal v01-auto-script v01-auto-bad \
          v01-auto-plain-legal v01-auto-plain-script v01-auto-plain-bad \
          v01-script-distinction v02-rejections \
-         v03-a-initial v03-bad-b-preflight v03-a-after-bad v03-b-adopt v03-rollback-a; do
+         v03-a-initial v03-a-bad-initial v03-bad-b-preflight v03-a-after-bad \
+         v03-a-bad-after-bad v03-b-adopt v03-b-bad-adopt v03-rollback-a \
+         v03-a-bad-rollback; do
   bash verify.sh --delivery <delivery> --work <work-dir> --case "$c" \
     --forbid <repository-or-source-prefix>
 done
@@ -89,22 +95,32 @@ done
 Cases cover V-01 (scalar, auto with Overlay, auto-plain; legal/bad/script
 runtime inputs; fixed expected blocks; changed source; loaded paths and syscall
 trace with forbidden-path check), V-02 (named rejections: missing module,
-replaced/same-name tool, tampered module + rewritten inner manifest, wrong
-host, missing runtime dependency, removed installed tool while the original
-path remains, wrong version/config, manifest mismatch), and V-03 (bad B
-preflight while A is usable, A parity after rejected B, good B adoption
-identity, rollback to A and byte-unchanged ten-file closures). The script
-prints `CASE|<id>|PASS|ms=<elapsed>` for each case.
+replaced/same-name tool including outer-digest rewrite, tampered module +
+rewritten inner manifest and outer-digest rewrite rejected by the inner lock,
+wrong host, missing runtime dependency, removed installed tool while the
+original path remains, wrong version/config, manifest mismatch, template and
+delivery-README tamper), and V-03 (side-by-side bad B preflight while A remains
+active, A parity after rejected B, good B preflight/adoption identity, rollback
+to A with legal and bad-input diagnostics matching the initial run, and
+byte-unchanged ten-file closures). The script prints
+`CASE|<id>|PASS|ms=<elapsed>` for each case.
 
 ## Failure classes
 
-`manifest-mismatch`, `host-mismatch`, `unsupported-tool-version`,
-`missing-runtime-dependency`, `tool-missing`, `tool-sha-mismatch`,
-`closure-missing`, `closure-entry-mismatch`, `closure-module-missing`,
-`closure-sha-mismatch`, `trusted-not-absolute`, `trusted-inside-sdk`,
-`tool-failed`, `tool-output-invalid`. The installed tool additionally verifies
-the inner PLAN-1438 assembly lock; bypassing the outer trusted digest still
-exposes same-name different-content closure modules.
+Consumer rejections: `manifest-mismatch`, `host-mismatch`,
+`unsupported-tool-version`, `missing-runtime-dependency`, `tool-missing`,
+`tool-sha-mismatch`, `closure-missing`, `closure-entry-mismatch`,
+`closure-module-missing`, `closure-sha-mismatch`, `trusted-not-absolute`,
+`trusted-inside-sdk`, `trusted-missing`, `active-missing`, `active-invalid`,
+`sdk-root-missing`, `sdk-root-invalid`, `closure-invalid`,
+`closure-module-invalid`, `tool-failed`, `tool-output-invalid`, `usage`.
+The installed tool verifies its own running executable digest, the inner
+PLAN-1438 assembly lock, template tree and delivery README before parse;
+configuration/profile/Overlay/template/README drift rejected by the tool is
+surfaced by the consumer as `tool-failed` with the named tool-side detail.
+Bypassing the outer trusted digest still exposes same-name different-content
+closure modules through the inner lock, and a non-conforming same-name tool
+fails the required verify output contract.
 
 ## Rebuild steps and M8.5 handoff
 

@@ -21,7 +21,8 @@ cases:
   v01-auto-plain-legal | v01-auto-plain-script | v01-auto-plain-bad
   v01-script-distinction
   v02-rejections
-  v03-a-initial | v03-bad-b-preflight | v03-a-after-bad | v03-b-adopt | v03-rollback-a
+  v03-a-initial | v03-a-bad-initial | v03-bad-b-preflight | v03-a-after-bad
+  v03-a-bad-after-bad | v03-b-adopt | v03-b-bad-adopt | v03-rollback-a | v03-a-bad-rollback
 EOF
     exit 2
 }
@@ -147,11 +148,15 @@ install_version() {
 }
 
 run_consumer() {
-    local root_arg="$1" trusted="$2" mode="$3" source="${4:-}" out="$5"
+    local root_arg="$1" trusted="$2" mode="$3" source="${4:-}" out="$5" version="${6:-}"
     local tmpdir="$RUN/tmp-$CASE-$$"
     rm -rf "$tmpdir"
     mkdir -p "$tmpdir"
-    local -a args=(--install-root "$root_arg" --trusted "$trusted")
+    local -a args=(--install-root "$root_arg")
+    if [ -n "$version" ]; then
+        args+=(--version "$version")
+    fi
+    args+=(--trusted "$trusted")
     if [ "$mode" = "verify-only" ]; then
         args+=(--verify-only)
     else
@@ -207,35 +212,30 @@ case_v01_parse() {
     install_version "$DELIVERY/$cfg/package" "$root_abs" pkg
     local source="$CONSUMER/samples/$sample.at"
     out="$RUN/v01-$cfg-$sample.out"
-    if command -v strace >/dev/null 2>&1; then
-        # Trace every V-01 parse: only the installed SDK copy, system loader
-        # files, and the consumer-provided runtime source/samples are allowed.
-        local trace="$RUN/v01-$cfg-$sample.trace"
-        local tmpdir="$RUN/tmp-trace-$cfg-$sample-$$"
-        rm -rf "$tmpdir"; mkdir -p "$tmpdir"
-        set +e
-        ( cd "$CONSUMER" && env -i \
-          PATH="$PATH" HOME="$RUN/home" CARGO_HOME="$RUN/cargo-home" TMPDIR="$tmpdir" \
-          strace -f -e trace=openat,open,stat,newfstatat,access,execve -o "$trace" \
-            "$CONSUMER_BIN" --install-root "$root_rel" --trusted "$trusted" --source "$source" ) \
-            >"$out" 2>"$out.err"
-        local rc=$?
-        set -e
-        rm -rf "$tmpdir"
-        [ "$rc" -eq 0 ] || { cat "$out.err" >&2; fail "$label traced parse failed"; }
-        grep -Fq "$root_abs/pkg/closure/" "$trace" || fail "$label trace missing loaded installed closure"
-        for f in "${FORBID[@]}" "$DELIVERY"; do
-            if grep -Fq "$f" "$trace"; then
-                grep -F "$f" "$trace" >&2 || true
-                fail "$label hidden read of forbidden path: $f"
-            fi
-        done
-    else
-        run_consumer "$root_rel" "$trusted" parse "$source" "$out" || {
-            cat "$out.err" >&2
-            fail "$label failed"
-        }
-    fi
+    command -v strace >/dev/null 2>&1 || fail "$label requires strace for the forbidden-path trace"
+    # Trace every V-01 parse: only the installed SDK copy, system loader
+    # files, and the consumer-provided runtime source/samples are allowed.
+    local trace="$RUN/v01-$cfg-$sample.trace"
+    local tmpdir="$RUN/tmp-trace-$cfg-$sample-$$"
+    rm -rf "$tmpdir"; mkdir -p "$tmpdir"
+    set +e
+    ( cd "$CONSUMER" && env -i \
+      PATH="$PATH" HOME="$RUN/home" CARGO_HOME="$RUN/cargo-home" TMPDIR="$tmpdir" \
+      strace -f -e trace=%file,execve -o "$trace" \
+        "$CONSUMER_BIN" --install-root "$root_rel" --trusted "$trusted" --source "$source" ) \
+        >"$out" 2>"$out.err"
+    local rc=$?
+    set -e
+    rm -rf "$tmpdir"
+    [ "$rc" -eq 0 ] || { cat "$out.err" >&2; fail "$label traced parse failed"; }
+    grep -Fq "$root_abs/pkg/closure/" "$trace" || fail "$label trace missing loaded installed closure"
+    grep -Fq "$CONSUMER_BIN" "$trace" || fail "$label trace missing consumer executable"
+    for f in "${FORBID[@]}" "$DELIVERY"; do
+        if grep -Fq "$f" "$trace"; then
+            grep -F "$f" "$trace" >&2 || true
+            fail "$label hidden read of forbidden path: $f"
+        fi
+    done
     assert_parse_case "$out" "$cfg" "$CONSUMER/expected/${cfg}__${expected_suffix}.txt" "$label"
     if [ "$cfg" = "auto" ]; then
         grep -q "overlays=auto-file-mode modules=" "$out" || fail "$label overlay identity missing"
@@ -274,6 +274,50 @@ case_v01_script_distinction() {
 }
 
 # ---------------------------------------------------------------------------
+# V-02 helpers: tamper a generated module + rewrite inner manifest, and re-sign
+# the outer manifests (to prove the inner PLAN-1438 lock still refuses when the
+# outer trusted digest is deliberately bypassed).
+# ---------------------------------------------------------------------------
+tamper_generated_and_rewrite_inner() {
+    local closure="$1"
+    local ast="$closure/aace_gen_ast.at"
+    printf '\n// tampered generated module\n' >> "$ast"
+    local size sha
+    size="$(wc -c < "$ast" | tr -d ' ')"
+    sha="$(sha256sum "$ast" | awk '{print $1}')"
+    sed -i -E         "s|\{\"name\": \"aace_gen_ast.at\", \"bytes\": [0-9]+, \"sha256\": \"[0-9a-f]+\"\}|{\"name\": \"aace_gen_ast.at\", \"bytes\": ${size}, \"sha256\": \"${sha}\"}|"         "$closure/manifest.json"
+    grep -q "\"bytes\": ${size}, \"sha256\": \"${sha}\"" "$closure/manifest.json" || fail "inner manifest rewrite failed"
+}
+
+resign_outer_manifest() {
+    local pkg="$1" trusted="$2"
+    local closure="$pkg/closure"
+    local entries="$RUN/resign.entries" tree="$RUN/resign.tree"
+    : > "$entries"
+    : > "$tree"
+    while IFS= read -r -d '' f; do
+        local bn size mode sha
+        bn="$(basename "$f")"
+        size="$(stat -c %s "$f")"
+        mode="$(stat -c %a "$f")"
+        sha="$(sha256sum "$f" | awk '{print $1}')"
+        printf 'closure_file %s %s %s\n' "$bn" "$size" "$sha" >> "$entries"
+        printf '%s\t%s\t%s\t%s\n' "$bn" "$mode" "$size" "$sha" >> "$tree"
+    done < <(find "$closure" -mindepth 1 -maxdepth 1 -type f -print0 | sort -z)
+    sort -t $'\t' -k1,1 "$tree" -o "$tree"
+    local tree_sha
+    tree_sha="$(sha256sum "$tree" | awk '{print $1}')"
+    awk -v tree="$tree_sha" '
+        /^closure_tree_sha256 / { print "closure_tree_sha256 " tree; next }
+        /^closure_file / { next }
+        { print }
+    ' "$pkg/manifest.m5sdk" > "$RUN/resign.manifest"
+    cat "$entries" >> "$RUN/resign.manifest"
+    cp "$RUN/resign.manifest" "$pkg/manifest.m5sdk"
+    cp "$RUN/resign.manifest" "$trusted"
+}
+
+# ---------------------------------------------------------------------------
 # V-02: named receiver rejections before use
 # ---------------------------------------------------------------------------
 case_v02_rejections() {
@@ -305,10 +349,27 @@ case_v02_rejections() {
     assert_reject_case "$RUN/bad-replaced-tool.out" "tool-sha-mismatch" "V-02 replaced tool"
 
     make_bad tamper-module
-    printf '\n// tampered module\n' >> "$root_abs/pkg/closure/paged.at"
-    printf ' ' >> "$root_abs/pkg/closure/manifest.json"
+    tamper_generated_and_rewrite_inner "$root_abs/pkg/closure"
     run_consumer "$root_rel" "$trusted" verify-only "" "$RUN/bad-tamper.out" || true
-    assert_reject_case "$RUN/bad-tamper.out" "closure-sha-mismatch" "V-02 tampered module/inner manifest"
+    assert_reject_case "$RUN/bad-tamper.out" "closure-sha-mismatch" "V-02 tampered generated module/inner manifest"
+
+    # 3b. Same tampered module + rewritten inner manifest, then re-sign BOTH
+    # outer manifests to the tampered closure: the receiver preflight passes,
+    # but the genuine installed tool's inner PLAN-1438 lock still refuses it.
+    make_bad outer-bypass-inner-lock
+    bad_trusted="$RUN/trusted/bad-outer-bypass.m5sdk"
+    cp "$trusted" "$bad_trusted"
+    tamper_generated_and_rewrite_inner "$root_abs/pkg/closure"
+    resign_outer_manifest "$root_abs/pkg" "$bad_trusted"
+    run_consumer "$root_rel" "$bad_trusted" verify-only "" "$RUN/bad-outer-bypass.out" || true
+    grep -q "CONSUMER|rejected|tool-failed|" "$RUN/bad-outer-bypass.out.err" || {
+        cat "$RUN/bad-outer-bypass.out.err" >&2
+        fail "V-02 outer-bypass not rejected by inner lock"
+    }
+    grep -q "generated module validation failed" "$RUN/bad-outer-bypass.out.err" || {
+        cat "$RUN/bad-outer-bypass.out.err" >&2
+        fail "V-02 outer-bypass rejection missing named inner-lock detail"
+    }
 
     make_bad wrong-host
     bad_trusted="$RUN/trusted/bad-host.m5sdk"
@@ -392,6 +453,30 @@ case_v02_rejections() {
     printf '\n' >> "$root_abs/pkg/manifest.m5sdk"
     run_consumer "$root_rel" "$trusted" verify-only "" "$RUN/bad-manifest.out" || true
     assert_reject_case "$RUN/bad-manifest.out" "manifest-mismatch" "V-02 manifest mismatch"
+
+    make_bad template-tamper
+    printf '\n tampered template\n' >> "$root_abs/pkg/template/README.md"
+    run_consumer "$root_rel" "$trusted" verify-only "" "$RUN/bad-template.out" || true
+    grep -q "CONSUMER|rejected|tool-failed|" "$RUN/bad-template.out.err" || {
+        cat "$RUN/bad-template.out.err" >&2
+        fail "V-02 template tamper not rejected by tool"
+    }
+    grep -q "template tree mismatch" "$RUN/bad-template.out.err" || {
+        cat "$RUN/bad-template.out.err" >&2
+        fail "V-02 template tamper rejection missing named detail"
+    }
+
+    make_bad readme-tamper
+    printf '\n tampered delivery readme\n' >> "$root_abs/pkg/README.md"
+    run_consumer "$root_rel" "$trusted" verify-only "" "$RUN/bad-readme.out" || true
+    grep -q "CONSUMER|rejected|tool-failed|" "$RUN/bad-readme.out.err" || {
+        cat "$RUN/bad-readme.out.err" >&2
+        fail "V-02 delivery README tamper not rejected by tool"
+    }
+    grep -q "delivery README mismatch" "$RUN/bad-readme.out.err" || {
+        cat "$RUN/bad-readme.out.err" >&2
+        fail "V-02 delivery README tamper rejection missing named detail"
+    }
 }
 
 # ---------------------------------------------------------------------------
@@ -438,10 +523,10 @@ case_v03_bad_b_preflight() {
     rm -rf "$v03_root_abs/B-bad"
     cp -R "$DELIVERY/auto/package" "$v03_root_abs/B-bad"
     rm -f "$v03_root_abs/B-bad/closure/aace_gen_ast.at"
-    printf 'B-bad\n' > "$v03_root_abs/active"
-    run_consumer "$v03_root_rel" "$trusted" verify-only "" "$out" || true
-    assert_reject_case "$out" "closure-entry-mismatch" "V-03 bad B preflight"
     printf 'A\n' > "$v03_root_abs/active"
+    run_consumer "$v03_root_rel" "$trusted" verify-only "" "$out" "B-bad" || true
+    assert_reject_case "$out" "closure-entry-mismatch" "V-03 bad B preflight"
+    [ "$(cat "$v03_root_abs/active")" = "A" ] || fail "V-03 bad B preflight changed active"
 }
 
 case_v03_a_after_bad() {
@@ -467,10 +552,18 @@ case_v03_a_after_bad() {
 case_v03_b_adopt() {
     ensure_build
     ensure_v03_versions
-    local trusted legal out
+    local trusted legal out preflight
     trusted="$(copy_trusted auto)"
     legal="$CONSUMER/samples/legal.at"
     out="$RUN/v03-b-good.out"
+    preflight="$RUN/v03-b-preflight.out"
+    printf 'A\n' > "$v03_root_abs/active"
+    run_consumer "$v03_root_rel" "$trusted" verify-only "" "$preflight" "B" || {
+        cat "$preflight.err" >&2
+        fail "V-03 good B side-by-side preflight failed"
+    }
+    grep -q "CONSUMER|preflight-ok|" "$preflight" || fail "V-03 good B preflight marker missing"
+    [ "$(cat "$v03_root_abs/active")" = "A" ] || fail "V-03 good B preflight changed active"
     printf 'B\n' > "$v03_root_abs/active"
     run_consumer "$v03_root_rel" "$trusted" parse "$legal" "$out" || {
         cat "$out.err" >&2
@@ -514,6 +607,79 @@ case_v03_rollback_a() {
     cmp -s "$RUN/orig-scalar.closure" "$RUN/orig-scalar-after.closure" || fail "V-03 original scalar ten-file closure rewritten"
 }
 
+case_v03_a_bad_initial() {
+    ensure_build
+    ensure_v03_versions
+    local trusted bad out
+    trusted="$(copy_trusted scalar)"
+    bad="$CONSUMER/samples/bad.at"
+    out="$RUN/v03-a-bad-initial.out"
+    printf 'A\n' > "$v03_root_abs/active"
+    run_consumer "$v03_root_rel" "$trusted" parse "$bad" "$out" || {
+        cat "$out.err" >&2
+        fail "V-03 initial A bad-input parse failed"
+    }
+    assert_parse_case "$out" "scalar" "$CONSUMER/expected/scalar__bad.txt" "V-03 initial A bad input"
+    grep -q "STRICT|rc=-" "$out" || fail "V-03 initial A bad input not rejected by strict path"
+}
+
+case_v03_a_bad_after_bad() {
+    ensure_build
+    ensure_v03_versions
+    [ -f "$RUN/v03-a-bad-initial.out.sections" ] || fail "prepared prerequisite missing: run v03-a-bad-initial first"
+    local trusted bad out
+    trusted="$(copy_trusted scalar)"
+    bad="$CONSUMER/samples/bad.at"
+    out="$RUN/v03-a-bad-after-bad.out"
+    printf 'A\n' > "$v03_root_abs/active"
+    run_consumer "$v03_root_rel" "$trusted" parse "$bad" "$out" || {
+        cat "$out.err" >&2
+        fail "V-03 A bad-input unavailable after bad B preflight"
+    }
+    assert_parse_case "$out" "scalar" "$CONSUMER/expected/scalar__bad.txt" "V-03 A bad input after bad B"
+    diff -u "$RUN/v03-a-bad-initial.out.sections" "$out.sections" > "$RUN/v03-a-bad-stable.diff" || {
+        cat "$RUN/v03-a-bad-stable.diff" >&2
+        fail "V-03 A bad-input diagnostics changed after bad B preflight"
+    }
+}
+
+case_v03_b_bad_adopt() {
+    ensure_build
+    ensure_v03_versions
+    local trusted bad out
+    trusted="$(copy_trusted auto)"
+    bad="$CONSUMER/samples/bad.at"
+    out="$RUN/v03-b-bad.out"
+    printf 'B\n' > "$v03_root_abs/active"
+    run_consumer "$v03_root_rel" "$trusted" parse "$bad" "$out" || {
+        cat "$out.err" >&2
+        fail "V-03 good B bad-input adoption failed"
+    }
+    assert_parse_case "$out" "auto" "$CONSUMER/expected/auto__bad.txt" "V-03 good B bad input"
+    grep -q "STRICT|rc=-" "$out" || fail "V-03 good B bad input not rejected by strict path"
+    printf 'A\n' > "$v03_root_abs/active"
+}
+
+case_v03_a_bad_rollback() {
+    ensure_build
+    ensure_v03_versions
+    [ -f "$RUN/v03-a-bad-initial.out" ] || fail "prepared prerequisite missing: run v03-a-bad-initial first"
+    local trusted bad out
+    trusted="$(copy_trusted scalar)"
+    bad="$CONSUMER/samples/bad.at"
+    out="$RUN/v03-a-bad-rollback.out"
+    printf 'A\n' > "$v03_root_abs/active"
+    run_consumer "$v03_root_rel" "$trusted" parse "$bad" "$out" || {
+        cat "$out.err" >&2
+        fail "V-03 rollback A bad-input parse failed"
+    }
+    assert_parse_case "$out" "scalar" "$CONSUMER/expected/scalar__bad.txt" "V-03 rollback A bad input"
+    diff -u "$RUN/v03-a-bad-initial.out" "$out" > "$RUN/v03-bad-rollback.diff" || {
+        cat "$RUN/v03-bad-rollback.diff" >&2
+        fail "V-03 rollback A bad-input output differs from initial A"
+    }
+}
+
 case_start
 case "$CASE" in
     build)
@@ -530,10 +696,14 @@ case "$CASE" in
     v01-script-distinction) case_v01_script_distinction ;;
     v02-rejections) case_v02_rejections ;;
     v03-a-initial) case_v03_a_initial ;;
+    v03-a-bad-initial) case_v03_a_bad_initial ;;
     v03-bad-b-preflight) case_v03_bad_b_preflight ;;
     v03-a-after-bad) case_v03_a_after_bad ;;
+    v03-a-bad-after-bad) case_v03_a_bad_after_bad ;;
     v03-b-adopt) case_v03_b_adopt ;;
+    v03-b-bad-adopt) case_v03_b_bad_adopt ;;
     v03-rollback-a) case_v03_rollback_a ;;
+    v03-a-bad-rollback) case_v03_a_bad_rollback ;;
     *) echo "unknown case: $CASE" >&2; usage ;;
 esac
 case_end

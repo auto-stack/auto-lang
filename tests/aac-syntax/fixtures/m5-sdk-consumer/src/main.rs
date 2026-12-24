@@ -9,12 +9,14 @@
 //! structural/diagnostic result.
 //!
 //! Usage:
-//!   m5-sdk-consumer --install-root <dir> --trusted <file> --source <file>
-//!   m5-sdk-consumer --install-root <dir> --trusted <file> --verify-only
+//!   m5-sdk-consumer --install-root <dir> [--version <name>] --trusted <file> --source <file>
+//!   m5-sdk-consumer --install-root <dir> [--version <name>] --trusted <file> --verify-only
 //!
-//! `<install-root>/active` names the installed version directory (`A`, `B`...).
-//! No repository path, Cargo cache, user configuration, PATH lookup or old
-//! install is consulted as a fallback.
+//! Without `--version`, `<install-root>/active` names the installed version directory
+//! (`A`, `B`...). `--version <candidate>` selects a sibling version only for this process
+//! (used to preflight a candidate while the current `active` version stays usable).
+//! No repository path, Cargo cache, user configuration, PATH lookup or old install is
+//! consulted as a fallback.
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -451,13 +453,10 @@ fn library_present(name: &str) -> bool {
         return false;
     }
     let mut dirs: Vec<PathBuf> = Vec::new();
-    if let Some(ld) = std::env::var_os("LD_LIBRARY_PATH") {
-        for part in std::env::split_paths(&ld) {
-            if !part.as_os_str().is_empty() {
-                dirs.push(part);
-            }
-        }
-    }
+    // The installed tool is started with a cleared environment (`env_clear()`),
+    // so receiver preflight must not accept a library visible only via
+    // `LD_LIBRARY_PATH`; use the same standard loader directories the tool
+    // will actually resolve.
     let arch_lib = match std::env::consts::ARCH {
         "aarch64" => Some("/lib/aarch64-linux-gnu"),
         "x86_64" => Some("/lib/x86_64-linux-gnu"),
@@ -496,7 +495,11 @@ struct Preflight {
     active: String,
 }
 
-fn preflight(install_root: &Path, trusted_path: &Path) -> Result<Preflight, Reject> {
+fn preflight(
+    install_root: &Path,
+    trusted_path: &Path,
+    version_override: Option<&str>,
+) -> Result<Preflight, Reject> {
     if !trusted_path.is_absolute() {
         return reject(
             "trusted-not-absolute",
@@ -506,24 +509,32 @@ fn preflight(install_root: &Path, trusted_path: &Path) -> Result<Preflight, Reje
             ),
         );
     }
-    let active_raw = read_regular(
-        &install_root.join("active"),
-        "active selector",
-        "active-missing",
-    )?;
-    let active = String::from_utf8(active_raw)
-        .map_err(|_| Reject {
-            code: "active-invalid",
-            detail: "active selector is not UTF-8".into(),
-        })?
-        .trim()
-        .to_string();
-    if !safe_active_name(&active) {
-        return reject(
-            "active-invalid",
-            format!("unsafe active version name `{active}`"),
-        );
-    }
+    let active = if let Some(v) = version_override {
+        if !safe_active_name(v) {
+            return reject("active-invalid", format!("unsafe version name `{v}`"));
+        }
+        v.to_string()
+    } else {
+        let active_raw = read_regular(
+            &install_root.join("active"),
+            "active selector",
+            "active-missing",
+        )?;
+        let a = String::from_utf8(active_raw)
+            .map_err(|_| Reject {
+                code: "active-invalid",
+                detail: "active selector is not UTF-8".into(),
+            })?
+            .trim()
+            .to_string();
+        if !safe_active_name(&a) {
+            return reject(
+                "active-invalid",
+                format!("unsafe active version name `{a}`"),
+            );
+        }
+        a
+    };
     let sdk_display_root = install_root.join(&active);
     let sdk_meta = match std::fs::symlink_metadata(&sdk_display_root) {
         Ok(m) => m,
@@ -816,6 +827,7 @@ fn run() -> Result<(), Reject> {
     let mut install_root: Option<PathBuf> = None;
     let mut trusted: Option<PathBuf> = None;
     let mut source: Option<PathBuf> = None;
+    let mut version: Option<String> = None;
     let mut verify_only = false;
     let mut args = std::env::args_os().skip(1);
     while let Some(raw) = args.next() {
@@ -854,6 +866,23 @@ fn run() -> Result<(), Reject> {
                 }
                 source = Some(PathBuf::from(val));
             }
+            "--version" => {
+                let val = args.next().ok_or_else(|| Reject {
+                    code: "usage",
+                    detail: "--version requires a version name".into(),
+                })?;
+                let token = val.into_string().map_err(|_| Reject {
+                    code: "usage",
+                    detail: "--version is not UTF-8".into(),
+                })?;
+                if !safe_active_name(&token) {
+                    return reject("active-invalid", format!("unsafe version name `{token}`"));
+                }
+                if version.is_some() {
+                    return reject("usage", "duplicate --version");
+                }
+                version = Some(token);
+            }
             "--verify-only" => {
                 if verify_only {
                     return reject("usage", "duplicate --verify-only");
@@ -880,7 +909,7 @@ fn run() -> Result<(), Reject> {
         return reject("usage", "--source is required unless --verify-only is set");
     }
 
-    let p = preflight(&install_root, &trusted)?;
+    let p = preflight(&install_root, &trusted, version.as_deref())?;
     let sdk_arg = p.sdk_root.as_os_str();
     let trusted_arg = p.trusted_path.as_os_str();
     if verify_only {

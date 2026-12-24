@@ -760,14 +760,26 @@ fn build_rustc_version() -> String {
 fn source_commit() -> String {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let root_s = root.to_string_lossy().into_owned();
-    Command::new("git")
+    let head = Command::new("git")
         .args(["-C", root_s.as_str(), "rev-parse", "HEAD"])
         .output()
         .ok()
         .filter(|o| o.status.success())
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "unknown".to_string())
+        .unwrap_or_else(|| "unknown".to_string());
+    let dirty = Command::new("git")
+        .args(["-C", root_s.as_str(), "status", "--porcelain"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| !o.stdout.is_empty())
+        .unwrap_or(true);
+    if dirty && head != "unknown" {
+        format!("{head}-dirty")
+    } else {
+        head
+    }
 }
 
 fn overlays_field(overlays: &[String]) -> String {
@@ -838,9 +850,9 @@ Aunix) is not changed by this package. Cross-platform rebuild is handed to M8.5.
 - `closure/` — the original ten-file assembled closure ({closure_bytes} bytes), never edited.\n\
 - `template/` — std-only consumer Cargo project + `verify.sh` ({template_bytes} bytes).\n\
 - `manifest.m5sdk` — outer declaration of tool, closure, template and runtime deps.\n\n\
-Package bytes excluding this README: {excl} (tool {tool_bytes} + closure {closure_bytes} +\n\
-template {template_bytes}). The independently delivered trusted manifest must be kept outside\n\
-this directory and passed with `--trusted`.\n\n\
+Component bytes: {excl} (tool {tool_bytes} + closure {closure_bytes} + template\n\
+{template_bytes}); `manifest.m5sdk` and this README add about 4 KB each. The independently\n\
+delivered trusted manifest must be kept outside this directory and passed with `--trusted`.\n\
 ## Tool/generator provenance (separately recorded)\n\n\
 - Generator: `{generator}` from `auto-parser` commit `{generator_commit}`;\n\
   grammar `{grammar_path}` SHA-256 `{grammar_source_sha256}`;\n\
@@ -850,25 +862,31 @@ this directory and passed with `--trusted`.\n\n\
 - Build host: `{build_host}`; runtime host: `{runtime_host}`; target: `{target}`.\n\
 - Required system libraries: {libs}.\n\n\
 ## Minimal offline recipe\n\n\
-1. Deliver `package/` and `trusted.m5sdk` independently (trusted file outside package).\n\
+1. Producer: from the locked checkout run `m5-frontend-sdk package --config <config>\n\
+   --out <delivery>/<cfg>/package --trusted-out <delivery>/<cfg>/trusted.m5sdk`; then\n\
+   deliver `package/` and `trusted.m5sdk` independently (trusted outside package).\n\
 2. Copy `package/template/` to a blank consumer directory; build there with empty\n\
    `CARGO_HOME`, isolated `HOME`/`CARGO_TARGET_DIR`, and `cargo build --offline --locked`.\n\
 3. Install package under `<install-root>/<version>/`, write `<version>` to\n\
    `<install-root>/active`, and run the consumer with `--trusted <external-file>\n\
    --source <runtime-source-file>` from a fresh process.\n\
-4. For update/rollback, preflight a sibling `<version>/` with `--verify-only`,\n\
-   switch `active` only after it passes, and restore the old selector to roll back.\n\n\
+4. For update/rollback, preflight a sibling `<version>/` while the old `active` stays\n\
+   selected: `--version <candidate> --verify-only`. Switch `active` only after preflight\n\
+   passes; restore the old selector to roll back.\n\
 Packaging strips debug/symbol tables from the staged tool copy (`strip` is a\n\
 build-host prerequisite); `manifest.m5sdk` binds the delivered stripped bytes.\n\
 The repository lock, generator lock and generator source are recorded separately\n\
 above; the delivered tool and generator closure remain independent inputs.\n\n\
 ## Failure classes (rejected before use)\n\n\
-`manifest-mismatch`, `host-mismatch`, `unsupported-tool-version`,\n\
+Consumer rejections: `manifest-mismatch`, `host-mismatch`, `unsupported-tool-version`,\n\
 `missing-runtime-dependency`, `tool-missing`, `tool-sha-mismatch`, `closure-missing`,\n\
 `closure-entry-mismatch`, `closure-module-missing`, `closure-sha-mismatch`,\n\
-`trusted-not-absolute`, `trusted-inside-sdk`, `tool-failed`, `tool-output-invalid`.\n\
-The tool additionally rejects configuration/profile/overlay/generated-module drift via\n\
-PLAN-1438 `reopen_assembled_profile` and the internal generator lock.\n\n\
+`trusted-not-absolute`, `trusted-inside-sdk`, `trusted-missing`, `active-missing`,\n\
+`active-invalid`, `sdk-root-missing`, `sdk-root-invalid`, `closure-invalid`,\n\
+`closure-module-invalid`, `tool-failed`, `tool-output-invalid`, `usage`. The tool\n\
+rejects configuration/profile/overlay/template/README/generated-module drift before\n\
+parse via its inner PLAN-1438 lock and identity checks (reported by the consumer as\n\
+`tool-failed` with the named detail).\n\
 ## M8.5 handoff (Windows / Aunix)\n\n\
 Only Linux ARM64 was built and exercised here. Missing native pieces on Windows:\n\
 native x86-64/AMD64 build host toolchain and Rust target, Windows loader/runtime\n\
@@ -1834,14 +1852,34 @@ fn verify_summary(v: &VerifiedSdk) -> String {
     )
 }
 
+fn verify_running_tool(v: &VerifiedSdk) -> Result<(), String> {
+    let exe =
+        std::env::current_exe().map_err(|e| format!("resolve running tool executable: {e}"))?;
+    let bytes = read_regular(&exe, "running tool executable")?;
+    let actual = sha256_hex(&bytes);
+    if bytes.len() as u64 != v.manifest.tool_bytes || actual != v.manifest.tool_sha256 {
+        return Err(format!(
+            "running tool executable {} does not match trusted tool identity (expected {} bytes {}, got {} bytes {})",
+            exe.display(),
+            v.manifest.tool_bytes,
+            v.manifest.tool_sha256,
+            bytes.len(),
+            actual
+        ));
+    }
+    Ok(())
+}
+
 fn cmd_verify(sdk: &Path, trusted: &Path) -> Result<(), String> {
     let v = verify_sdk(sdk, trusted)?;
+    verify_running_tool(&v)?;
     println!("{}", verify_summary(&v));
     Ok(())
 }
 
 fn cmd_parse(sdk: &Path, trusted: &Path, source: &Path) -> Result<(), String> {
     let v = verify_sdk(sdk, trusted)?;
+    verify_running_tool(&v)?;
     if !source.is_absolute() {
         return Err(format!(
             "source path must be absolute: {}",
@@ -2340,26 +2378,48 @@ mod tests {
         let err = verify_sdk(&bad, &trusted).unwrap_err();
         assert!(err.contains("tool mismatch"), "{err}");
 
-        // 3. Tampered closure module + rewritten inner manifest: bypassing the
-        // outer trusted digest must still be exposed by the inner PLAN-1438 lock.
+        // 3. Tampered generated closure module + rewritten inner manifest:
+        // bypassing the outer trusted digest must still be exposed by the
+        // inner PLAN-1438 lock. This exercises the exact tool-side check.
         let bad = td.path.join("bad-inner");
         copy_dir_all(&out, &bad).unwrap();
-        let paged = bad.join("closure/paged.at");
-        let mut paged_src = std::fs::read_to_string(&paged).unwrap();
-        paged_src.push_str("\n// same-name different implementation bypass\n");
-        std::fs::write(&paged, paged_src).unwrap();
+        let ast_path = bad.join("closure/aace_gen_ast.at");
+        let mut tampered = std::fs::read(&ast_path).unwrap();
+        tampered.extend_from_slice(b"\n// tampered generated module\n");
+        std::fs::write(&ast_path, &tampered).unwrap();
+        let tampered_len = tampered.len();
+        let tampered_sha = sha256_hex(&tampered);
         let inner = bad.join("closure/manifest.json");
-        let mut inner_text = std::fs::read_to_string(&inner).unwrap();
-        inner_text.push('\n');
-        std::fs::write(&inner, inner_text).unwrap();
+        let inner_text = std::fs::read_to_string(&inner).unwrap();
+        let mut rewritten = String::new();
+        let mut replaced = false;
+        for line in inner_text.lines() {
+            if line.contains("\"name\": \"aace_gen_ast.at\"") {
+                rewritten.push_str(&format!(
+                    "    {{\"name\": \"aace_gen_ast.at\", \"bytes\": {tampered_len}, \"sha256\": \"{tampered_sha}\"}}\n"
+                ));
+                replaced = true;
+            } else {
+                rewritten.push_str(line);
+                rewritten.push('\n');
+            }
+        }
+        assert!(replaced, "inner manifest ast entry not found");
+        std::fs::write(&inner, rewritten).unwrap();
         let err = reopen_assembled_profile("scalar", &bad.join("closure")).unwrap_err();
         assert!(
-            err.contains("tamper/drift") || err.contains("manifest"),
+            err.contains("drift") || err.contains("generated") || err.contains("manifest"),
             "{err}"
         );
-        // Tool verify without bypassing outer digest also refuses.
-        let err = verify_sdk(&bad, &trusted).unwrap_err();
-        assert!(err.contains("closure") || err.contains("mismatch"), "{err}");
+        // Re-sign BOTH outer manifests to the tampered closure (bypassing the
+        // outer digest): the tool's inner lock must still refuse before parse.
+        let trusted_outer = td.path.join("trusted-outer-bypass.m5sdk");
+        resign_outer_manifest_for_test(&bad, &trusted_outer).unwrap();
+        let err = verify_sdk(&bad, &trusted_outer).unwrap_err();
+        assert!(
+            err.contains("closure validation failed") || err.contains("drift"),
+            "{err}"
+        );
 
         // 4. Wrong host declared identically in package + external trusted.
         let bad = td.path.join("bad-host");
@@ -2432,6 +2492,23 @@ mod tests {
         let err = verify_sdk(&bad, &trusted).unwrap_err();
         assert!(err.contains("tool") && err.contains("missing"), "{err}");
 
+        // 8. Template tree and delivery README tamper are refused by the tool.
+        let bad = td.path.join("bad-template");
+        copy_dir_all(&out, &bad).unwrap();
+        let mut readme = std::fs::read(bad.join("template/README.md")).unwrap();
+        readme.extend_from_slice(b"\n tampered template\n");
+        std::fs::write(bad.join("template/README.md"), readme).unwrap();
+        let err = verify_sdk(&bad, &trusted).unwrap_err();
+        assert!(err.contains("template tree mismatch"), "{err}");
+
+        let bad = td.path.join("bad-readme");
+        copy_dir_all(&out, &bad).unwrap();
+        let mut readme = std::fs::read(bad.join("README.md")).unwrap();
+        readme.extend_from_slice(b"\n tampered delivery readme\n");
+        std::fs::write(bad.join("README.md"), readme).unwrap();
+        let err = verify_sdk(&bad, &trusted).unwrap_err();
+        assert!(err.contains("delivery README mismatch"), "{err}");
+
         // The real installed-tool CLI path and the std-only consumer are
         // exercised by the delivered `verify.sh` cases (including loaded-path
         // output); this example test keeps only the in-process receiver checks
@@ -2473,6 +2550,101 @@ mod tests {
         assert_eq!(a1, a2, "rollback A must reproduce initial output exactly");
         assert_eq!(snap_a, tree_snapshot(&pkg_a.join("closure")).unwrap());
         assert_eq!(snap_b, tree_snapshot(&pkg_b.join("closure")).unwrap());
+    }
+
+    fn resign_outer_manifest_for_test(pkg: &Path, trusted: &Path) -> Result<(), String> {
+        let closure_dir = pkg.join("closure");
+        let tree = tree_snapshot(&closure_dir)?;
+        let entries = closure_entries_from_tree(&tree);
+        let digest = tree_digest(&tree);
+        let manifest = std::fs::read_to_string(pkg.join(MANIFEST_FILE))
+            .map_err(|e| format!("read manifest: {e}"))?;
+        let mut out = String::new();
+        for line in manifest.lines() {
+            if line.starts_with("closure_tree_sha256 ") {
+                out.push_str(&format!("closure_tree_sha256 {digest}\n"));
+            } else if line.starts_with("closure_file ") {
+                continue;
+            } else {
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+        for entry in &entries {
+            out.push_str(&format!(
+                "closure_file {} {} {}\n",
+                entry.name, entry.bytes, entry.sha256
+            ));
+        }
+        std::fs::write(pkg.join(MANIFEST_FILE), &out)
+            .map_err(|e| format!("write manifest: {e}"))?;
+        std::fs::write(trusted, &out).map_err(|e| format!("write trusted: {e}"))?;
+        Ok(())
+    }
+
+    #[test]
+    fn v03_bad_input_diagnostics_survive_rollback() {
+        let td = TestDir::new("v03-bad-rollback");
+        let pkg_a = td.path.join("A");
+        let trusted_a = td.path.join("trusted-a.m5sdk");
+        let tool = tool_binary_for_tests();
+        package_sdk("scalar", None, &pkg_a, &trusted_a, &tool).expect("package A");
+        let bad_src = std::fs::read_to_string(template_path("samples/bad.at")).unwrap();
+        let first = parse_internal(&pkg_a, &trusted_a, &bad_src);
+        let rollback = parse_internal(&pkg_a, &trusted_a, &bad_src);
+        assert_eq!(
+            first, rollback,
+            "A bad-input diagnostics must survive rollback"
+        );
+        assert!(first.contains("STRICT|rc=-"), "{first}");
+        assert!(
+            first.contains("0..25 recovered at malformed `fn-item`"),
+            "{first}"
+        );
+        let reference = reference_sections("scalar", &bad_src).unwrap();
+        let lines: Vec<&str> = first.lines().collect();
+        let cs = lines.iter().position(|l| *l == "CST").unwrap();
+        let ds = lines.iter().position(|l| *l == "DIAGS").unwrap();
+        let as_ = lines.iter().position(|l| *l == "AST").unwrap();
+        let rs = lines.iter().position(|l| l.starts_with("ROLES|")).unwrap();
+        let got = format_sections(
+            &lines[cs + 1..ds].join("\n"),
+            &lines[ds + 1..as_].join("\n"),
+            &lines[as_ + 1..rs].join("\n"),
+        );
+        assert_eq!(
+            got, reference,
+            "bad-input structure/diagnostics differ from Rust reference"
+        );
+    }
+
+    #[test]
+    fn v03_bad_input_after_good_b_adoption() {
+        let td = TestDir::new("v03-bad-b");
+        let pkg_b = td.path.join("B");
+        let trusted_b = td.path.join("trusted-b.m5sdk");
+        let tool = tool_binary_for_tests();
+        package_sdk("auto", None, &pkg_b, &trusted_b, &tool).expect("package B");
+        let bad_src = std::fs::read_to_string(template_path("samples/bad.at")).unwrap();
+        let out = parse_internal(&pkg_b, &trusted_b, &bad_src);
+        assert!(out.contains("LOCKED|config=auto profile=auto "), "{out}");
+        assert!(out.contains("STRICT|rc=-"), "{out}");
+        assert!(out.contains("recovered at malformed `fn-item`"), "{out}");
+        let reference = reference_sections("auto", &bad_src).unwrap();
+        let lines: Vec<&str> = out.lines().collect();
+        let cs = lines.iter().position(|l| *l == "CST").unwrap();
+        let ds = lines.iter().position(|l| *l == "DIAGS").unwrap();
+        let as_ = lines.iter().position(|l| *l == "AST").unwrap();
+        let rs = lines.iter().position(|l| l.starts_with("ROLES|")).unwrap();
+        let got = format_sections(
+            &lines[cs + 1..ds].join("\n"),
+            &lines[ds + 1..as_].join("\n"),
+            &lines[as_ + 1..rs].join("\n"),
+        );
+        assert_eq!(
+            got, reference,
+            "B bad-input structure/diagnostics differ from Rust reference"
+        );
     }
 
     fn copy_dir_all(src: &Path, dst: &Path) -> Result<(), String> {
