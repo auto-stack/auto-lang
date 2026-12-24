@@ -2,13 +2,13 @@
 
 2026-12-24 · r4 · [版本目标](../../roadmap-v0.6.md#joint-m4-m13) · [Design 78](../78-v06-aace-and-product-architecture.md#m4-exit-m5-start) · [模块路线](modularization-and-refactoring-strategy.md) · [AMP 会话](../79-amp-unified-meta-programming.md#amp-m4-m6) · [Spark 范围](v06-m4-m13-platforms.md#m5)
 
-**建议立即开放四个 Spark 工作项。** [1439](../../reports/plan-1439.md) 已在研发线以 `aac-grammar-table` 完成独立重建并退役 `generate-grammar.rs`。以下四案均为草案，依赖已归档的实现，可从各自的 T-01 开始。手写前端仍作对照。[M4 收尾](v06-m4-delivery-roadmap.md#closure)无需等待这四案，M5 正式签收时再复核 M4 最终交件。
+**建议立即开放四个 Spark 工作项，其中 1443 已归档交付。** [1439](../../reports/plan-1439.md) 已在研发线以 `aac-grammar-table` 完成独立重建并退役 `generate-grammar.rs`。四案依赖已归档的实现，其余案按各自状态继续；手写前端仍作对照。[M4 收尾](v06-m4-delivery-roadmap.md#closure)无需等待这四案，M5 正式签收时再复核 M4 最终交件。
 
 <a id="spark"></a>
 
 ## 1. Spark 首批与分工
 
-**执行顺序。** 1440 已交，UI 仓可接 LSP。1430 继续原树，复审合入后优先给 1432 复验资源。解析器仓 [021 r3](../../../../auto-parser/docs/plans/archived/021-aace-frontend-integration-and-m4-m5-parity.md#m4-handoff) 已归档 7/7，027 已交候选。M5 优先安排 1441、1442，再接 1443、1444。四案互不依赖，均只在 Spark 实施、复审、归档。
+**执行顺序。** 1440 已交，UI 仓可接 LSP。1430 继续原树，复审合入后优先给 1432 复验资源。解析器仓 [021 r3](../../../../auto-parser/docs/plans/archived/021-aace-frontend-integration-and-m4-m5-parity.md#m4-handoff) 已归档 7/7，027 已交候选。M5 优先安排 1441、1442，再接 1443、1444；1443 已归档交付至 `aace-dev@80f790677b`。四案互不依赖，均只在 Spark 实施、复审、归档。
 
 **与 [M4 第五批](v06-m4-delivery-roadmap.md#gen1) 并行。** 1447 缓存 Gen1 编译器预制件，1444 校验前端生成与恢复的身份，分别管理缓存和失效。1449 选择 Gen1 构建模式（`debug` 或 `release`）并记录实际后端，M5 仍单独标识 ACE 实现、宿主与用户目标。四案不依赖 1449，正式交接时核对实际采用的构建模式、后端和工具身份。
 
@@ -16,7 +16,7 @@
 |---|---|---|---|
 | [1441 · 模块依赖](../../plans/1441-m5-aace-module-dependencies.md) · 草案 0/5 | 1438 装配、1439 重建、现有 Cargo 和宿主调用 | 新增 `scripts/aace-module-dependencies.py`、`m5-module-inputs.rs`、测试和说明。实际 Cargo 边、Auto 导入、服务调用分开列，反向边能定位 | M5 拆分和命名、M6 服务接口、M8 移除试验 |
 | [1442 · 离线 SDK](../../plans/1442-m5-aace-offline-frontend-sdk.md) · 草案 0/5 | 1438 校验、装配与重开 | `tests/aac-syntax/examples/m5-frontend-sdk.rs` 与专用模板。隔离开发目录，离线构建消费工程，真实解析、拒错和回退 | 方言包、独立宿主和 M8.5 复建 |
-| [1443 · 检查会话](../../plans/1443-m5-aace-check-session.md) · 草案 0/5 | 1431 工程检查与原始诊断行 | `aac/driver/check_session.at` 与 `editor_diagnostics.rs`。交错两份真实结果，核拒收、持有、释放与复用 | 1440 的后续服务化、AGE 与 LSP |
+| [1443 · 检查会话](../../plans/archive/1443-m5-aace-check-session.md) · 已归档 · `80f790677b` | 1431 工程检查与原始诊断行 | 新增 `aac/driver/check_session.at` 与 `editor_diagnostics.rs` 7 例；两会话交错真实结果，核请求代、入口名/快照准入、取消、工具失败、持有/关闭/末次释放、槽复用与容量边界；SD-01 写入 `aac-service-boundary.md`。[报告](../../reports/plan-1443.md) · [复审](../../reviews/plan-1443.md) | 1440 的后续服务化、AGE 与 LSP；M8.5 复核跨端 |
 | [1444 · 解析缓存](../../plans/1444-m5-aace-frontend-cache.md) · 草案 0/5 | 1437 恢复策略、1438 真实生成包、已有 Auto 身份及存储 | `aac/store/frontend_cache.at`、增量 `store.rs` 测试与专用示例。独立进程重开，换包错代拒绝且修复后真命中 | SDK、查询与目标切换 |
 
 **实施约束。** 以含 1437、1438、[1440](../../plans/archive/1440-m4-aace-project-check.md) 的 `aace-dev@68a8f25d8` 为当前已审输入，显式从包含它的研发线起独立专树，记录实际提交与差额。继续用 1428 的 `profiles.locked.json` 对应 `auto-parser@8125b5c`。新候选与当前锁分开验证。1440、1441、1442、1444 分用不同示例，1443 只增补原有编辑诊断测试。保留 1430、1432 的语义实现、共享测试注册、语料清单和比较器。出现共同修改需求先明确单一负责人。每案独立验证和复审，逐案合回 `aace-dev`，后合入者按差额复跑。仅在 Spark 主检出维护计划与取号。

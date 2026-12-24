@@ -1,6 +1,7 @@
 ---
 plan_id: PLAN-1443
-status: reviewed
+status: archived
+completion_kind: delivered
 feature_name: "M5 · AACE 工程检查会话与结果持有期"
 author: [Codex]
 created_at: 2026-12-23
@@ -26,7 +27,7 @@ total_steps: 5
 
 ## 2. 架构方案
 
-以 [Design 79](../design/79-amp-unified-meta-programming.md#amp-m4-m6) 为依据。分开检查请求是否可发布和已交付结果是否还存活。复用 1431 的生成版与快照判断，在 Auto 内新增不暴露底层容器的会话和结果操作。
+以 [Design 79](../../design/79-amp-unified-meta-programming.md#amp-m4-m6) 为依据。分开检查请求是否可发布和已交付结果是否还存活。复用 1431 的生成版与快照判断，在 Auto 内新增不暴露底层容器的会话和结果操作。
 
 ## 3. 技术栈
 
@@ -34,13 +35,13 @@ Auto 源码、AV 装配、Rust 真实工程驱动与独立状态转换用例。S
 
 ## 4. 需求分析与背景调查
 
-[仓库总览](../specs/overview.md) · [当前契约](../specs/auto-ac/aac-service-boundary.md) · [Design 78](../design/78-v06-aace-and-product-architecture.md#m4-exit-m5-start) · [执行顺序](../design/strategy/v06-m5-delivery-roadmap.md#spark)
+[仓库总览](../../specs/overview.md) · [当前契约](../../specs/auto-ac/aac-service-boundary.md) · [Design 78](../../design/78-v06-aace-and-product-architecture.md#m4-exit-m5-start) · [执行顺序](../../design/strategy/v06-m5-delivery-roadmap.md#spark)
 
-[1431](../reports/plan-1431.md) 的 `aac/source/project_diagnostics.at` 已有 `documents_key`、`snapshot_key`、`admit_result`、`receive_publication` 及真实 `project_check` 行。它们没有规定检查结果由哪个会话持有多久。`crates/auto-ace-session/src/lib.rs` 的交互操作与 `crates/aac-bridge/src/protocol.rs` 的执行协议各有既定职责，均不扩展为本案的结果句柄。
+[1431](../../reports/plan-1431.md) 的 `aac/source/project_diagnostics.at` 已有 `documents_key`、`snapshot_key`、`admit_result`、`receive_publication` 及真实 `project_check` 行。它们没有规定检查结果由哪个会话持有多久。`crates/auto-ace-session/src/lib.rs` 的交互操作与 `crates/aac-bridge/src/protocol.rs` 的执行协议各有既定职责，均不扩展为本案的结果句柄。
 
 **并行边界。** 独占 `aac/driver/check_session.at` 和 `tests/aac-syntax/tests/m4/editor_diagnostics.rs` 的新增会话用例。只读 1431，独立于 1440 的进程协议、1430 的事件及 1432 的对照，不改 `mod.rs`、宿主库、UI 或 AV。 计划簿基线 `master@004f112d4`，代码按 `aace-dev@c0db8f28f` 调查。沿用 1428 的 `profiles.locked.json` 及 `auto-parser@8125b5c`，不更换默认前端或修改其他仓。
 
-**2026-12-24 验收范围。** 仅在 Spark Linux ARM64 开发、执行、独立复审与签收。可与其余三案并行。核本机检查会话的实现归属，接口设计防止跨实现沿用结果。1440 已交，组合与真实双轨仍在后续验收。 不要求每案同步 Windows、启动 Aunix 或交叉制备。仅平台专属项列输入、预期和后续归属，交 [M8.5](../design/strategy/v06-m4-m13-platforms.md#m85)。Spark 必验项、已知失败、负控和批量回归规则保持。
+**2026-12-24 验收范围。** 仅在 Spark Linux ARM64 开发、执行、独立复审与签收。可与其余三案并行。核本机检查会话的实现归属，接口设计防止跨实现沿用结果。1440 已交，组合与真实双轨仍在后续验收。 不要求每案同步 Windows、启动 Aunix 或交叉制备。仅平台专属项列输入、预期和后续归属，交 [M8.5](../../design/strategy/v06-m4-m13-platforms.md#m85)。Spark 必验项、已知失败、负控和批量回归规则保持。
 
 ## 5. 详细设计
 
@@ -82,8 +83,8 @@ Auto 源码、AV 装配、Rust 真实工程驱动与独立状态转换用例。S
 - [x] T-01 · work · 在 `tests/aac-syntax/tests/m4/editor_diagnostics.rs` 增加同工程两版真实检查和独立交错预期。V-01，AC-01。
 - [x] T-02 · work · 接 T-01，新增 `aac/driver/check_session.at`，接工程快照、请求、结果及取消，跑跨会话反例。V-01、V-02，AC-01。
 - [x] T-03 · work · 接 T-02，在以上两处补持有、关闭和最后释放路径，写明可读性表并反复复用槽。V-01～V-03、§6 固定组，AC-01、AC-02。
-- [ ] T-04 · review · 接 T-03，独立沿 §6 重验并记录差异、规约与遗留项。AC-03。
-- [ ] T-05 · merge · 接 T-04，核冻结并集后合入 `aace-dev`，核对批量回归到期情况，回填 SD-01 和路线，归档并按守卫规则清理。AC-04。
+- [x] T-04 · review · 接 T-03，独立沿 §6 重验并记录差异、规约与遗留项。AC-03。
+- [x] T-05 · merge · 接 T-04，核冻结并集后合入 `aace-dev`，核对批量回归到期情况，回填 SD-01 和路线，归档并按守卫规则清理。AC-04。
 
 ## 9. 复审记录
 
@@ -114,6 +115,14 @@ Auto 源码、AV 装配、Rust 真实工程驱动与独立状态转换用例。S
 - **§6 目标与固定组**：`cargo test --offline -p ace-aac-syntax-conformance --features portable-frontend --test portable_frontend m4::editor_diagnostics`：23 通过 / 0 失败 / 1 除外（既有 ignored `v03_handwritten_delimiter_records_native`），24.13s。`python3 scripts/fixed-tests.py ace-aac-frontend ace-aac-incremental --prepare-only`：prep 2.604s，manifest `ee011330f0bff96d`；`cargo t ace-aac-frontend ace-aac-incremental`：`ace-aac-frontend` 105/105 执行、3 原则外忽略排除（上述原生核查、`generated_project::v01_handwritten_control_native_parity_two_file`、`generated_project::v03_generated_project_native_prepared_driver`），组内最高 9.837s（既有 `v02_incremental_lex_bound_real_reuse_and_refusal`）；`ace-aac-incremental` 29/29、0 排除；`gate_passed=true`，`source_state == prepared_source_state == ee011330f0bff96d9cf6b736ed6c77a675ffa90c2c222f4da93cae1d8b8361a4`，driver 114.453s，max parallel 4，errors 0。`case-ace-source-query-934`、`case-ace-source-cte-936` 未运行：未触及查询/执行实现。
 - **负控**：临时删除 `session_complete` 的请求序号归属检查后，`v02_same_snapshot_reverse_and_old_clean_cannot_clear` 失败（`left: "0,0"`，`right: "0,13"`），随后还原（`mutant-reqgen-final.log`）。
 - **范围与遗留**：仅验证 Spark Linux ARM64 的同进程 Auto 会话层；未接跨进程服务/编辑器/AGE/LSP，未验 Windows/Aunix。AC-03（独立复审）与 AC-04（merge：冻结复验、发布 SD-01、回填路线与 M8.5 适用项、归档清理、批量回归到期核对）待后续。`master` 计划簿状态已更新为本条。
+
+2026-12-24 · stage: merge · PLAN-1443 r2 · outcome: pass · next: none（archived）。
+
+- **合入**：变基到当时 `aace-dev@5747df5bf2`（差额为 1446、1430 已合入提交）后 fast-forward `aace-dev` → `80f790677b`（`80f790677b7cdd4901fbd1880adafda3cdd47425`）。`git range-diff 68a8f25d8d..411ffc8be6 5747df5bf2..80f790677b` 全部 `=`；旧→新映射：实施 `2bfa019b8c→d391e9b8d6`、SD-01 `cc97c8f34c→a403b07703`、Round 1 复审 `c43fac9107→ee017c9a69`、修复 `6c9b671b01→efae5ba68f`、Round 2 复审 `411ffc8be6→80f790677b`。`Cargo.lock` 零改动；专树无符号链接。
+- **发布与回填**：SD-01 在研发线 `docs/specs/auto-ac/aac-service-boundary.md`（`80f790677b`，sha256 `44b378b26ac9…`）；[报告](../../reports/plan-1443.md)、[复审](../../reviews/plan-1443.md)与 [M5 路线](../../design/strategy/v06-m5-delivery-roadmap.md#spark)已更新；研发线/产品线适用范围、已验证调用者、剩余接入与 M8.5 适用项见报告 §3。
+- **合入冻结复验（变基基线）**：`AAC1053_GEN1_DIR` 指向本计划显式 `prepare-gen1` 产物（`ACE_PREPARE_GEN1_COMPILE_ONLY=1` 与明确桥/worker/runtime/增量路径）；`fixed-tests.py --prepare-only` 6.666s / manifest `cd85583b433482d2`；`AAC1053_GEN1_DIR=... cargo t ace-aac-frontend ace-aac-incremental` → 双组 PASS，`ace-aac-frontend` **118/118**、excluded 3（既有 ignored）、errors 0、max parallel 4；`ace-aac-incremental` **29/29**、excluded 0；`gate_passed=true`；`source_state == prepared_source_state == cd85583b433482d28339812cb576cc6081b590eabda276150d320fd12da47da1`；driver 22.904s。定向 `m4::editor_diagnostics`：23 passed / 0 failed / 1 ignored，9.76s。`case-ace-source-query-934`、`case-ace-source-cte-936` 未选（未触及查询/执行实现）。
+- **批量回归**：`1443 % 10 != 0` 且 M5 尚未签收，不触发 `cargo t all`；最近收据 `last_covered_plan_id=1446`，覆盖高于本案。
+- **清理**：`~/.codex/worktrees/lang-1443/auto-lang` 与空组目录已移除（移除前 clean、无链接、与 `aace-dev` 同提交），`plan-1443-dev` 已删除；`plan-artifacts/plan-1443` 已删（17020 文件 / 471,494,024 字节）；保留登记已刷新；无具名持有。
 
 ## 10. 待澄清事项
 
