@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-test-case/aac-language-parity.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-test-case]
-current_step: 2
+current_step: 4
 total_steps: 8
 ---
 
@@ -91,8 +91,8 @@ T-00 只验 V-01、V-03 的非事件部分。Rust scalar 和 JSON 各 100 步与
 
 - [x] T-00 · work · 接已归档的 1422、1426，在本案专树提前实施 T-02b 第①②项的比较器和连续编辑修复，保留首败、重放和未验项。不得提前勾选 T-02b 或冻结事件预期。V-01、V-03，AC-01、AC-02。
 - [x] T-01 · work · 接 T-00 与 1430 复审合入，冻结公共清单、独立补充样本、宿主提交，以及各例应达到的最深检查阶段。V-01，AC-01。
-- [ ] T-02 · work · 接 T-01，接各案真实入口逐例观测，验证删项、错代和执行者调换会被拒绝。V-01、V-02，AC-01。
-- [ ] T-02b · work · **修复 Phase（首批 1422/1426 比较器与 100 步串联增量加固，并核销上游修复 Phase）**。接 T-02，在同一冻结组合复核 T-00 成果，补齐差额并逐项闭环：① 加固 `tests/aac-syntax/tests/m4/corpus.rs`：移除 `build_manifest_from_suite` 静态预设 `Verified`、`run_rust_scalar_with` 改用真实无损重构判定 `lossless`、`compare_observation_pair` 补全 `entrypoint`/`build_version`/`platform`/`status` 核对；② 修复 `tests/aac-syntax/tests/m4/incremental.rs` 100 步循环（改为 `old_out = inc` 真实串联，错误步传 `&finc_bad`，补仓库内可重放的生成式前端与 JSON 100 步串联、真实 `f"..."` 源、`reused_decls > 0` 及真正等长词法负控）；③ 逐项核销 Parser-021 `T-04b`、1428 `T-02b`、1429 `T-02b`、1430 `T-01b`、1431 `T-02b` 的落地提交与真实调用链证据，未核销项不得宣布第二批出口通过。V-01、V-03，AC-01、AC-02。
+- [x] T-02 · work · 接 T-01，接各案真实入口逐例观测，验证删项、错代和执行者调换会被拒绝。V-01、V-02，AC-01。
+- [x] T-02b · work · **修复 Phase（首批 1422/1426 比较器与 100 步串联增量加固，并核销上游修复 Phase）**。接 T-02，在同一冻结组合复核 T-00 成果，补齐差额并逐项闭环：① 加固 `tests/aac-syntax/tests/m4/corpus.rs`：移除 `build_manifest_from_suite` 静态预设 `Verified`、`run_rust_scalar_with` 改用真实无损重构判定 `lossless`、`compare_observation_pair` 补全 `entrypoint`/`build_version`/`platform`/`status` 核对；② 修复 `tests/aac-syntax/tests/m4/incremental.rs` 100 步循环（改为 `old_out = inc` 真实串联，错误步传 `&finc_bad`，补仓库内可重放的生成式前端与 JSON 100 步串联、真实 `f"..."` 源、`reused_decls > 0` 及真正等长词法负控）；③ 逐项核销 Parser-021 `T-04b`、1428 `T-02b`、1429 `T-02b`、1430 `T-01b`、1431 `T-02b` 的落地提交与真实调用链证据，未核销项不得宣布第二批出口通过。V-01、V-03，AC-01、AC-02。
 - [ ] T-03 · work · 接 T-02b，运行只读宿主对照及回退复建，核对文本改写和实际调用路径。V-02、V-03，AC-02。
 - [ ] T-04 · work · 接 T-03，执行 §6 并集，输出逐项差异和宿主交接，列 1418～1420 最终交件后须重算部分。V-01～03，AC-01、AC-02。
 - [ ] T-05 · review · 接 T-04，独立在同树复核 §6 的真实路径与失败出口，记录结论。AC-03。
@@ -173,6 +173,35 @@ T-00 只验 V-01、V-03 的非事件部分。Rust scalar 和 JSON 各 100 步与
 - 未验项：T-02～T-06、`consumer_replay.rs`、真实 AGE/LSP 宿主对照（V-02）、上游修复总核销、SD-01。
 
 2026-12-24 · T-02 在途核对（14:50，Spark）。`t02/dev1`、`dev2` 编译失败后，`dev3` 已进入消费回放。9 例运行 6 例，3 过、3 败，余 3 例遇错停止，退出码 100。别名与插值两例报 `CstMismatch`，错误编辑后的增量对照断言失败。后续 `dev4` 跑完 9 例，4 过、5 败，退出码 100。插值记录用例通过，增量对照、冻结样本覆盖、别名与借用、删项与替换反例、比较器反例仍待核查。两轮用例有改动，结果不累加。
+2026-12-24 · stage: work (T-02 + T-02b) · PLAN-1432 r4 · outcome: executing（4/8）· worktree: `~/.codex/worktrees/lang-1432/auto-lang` · branch: `plan-1432-dev` · commits: `ab8e6cbed3`（T-02）、`7132733c7c`（T-02b V-03 补齐）、`9c99a3e1db`（再次同步 `aace-dev@eef2784946`，1441 已合入，无冲突，上游只新增文件）· next: work / T-03。上一条的 `dev3`、`dev4` 是迭代中间态；以本条的 `t02/union` 与 `dev13` 为准。
+- **新增 `tests/aac-syntax/tests/m4/consumer_replay.rs`**（`mod.rs` 按字母序登记），11 例，全部走拥有者模块的真实入口，无第二条执行路径。既有文件只做可见性与薄封装：`corpus::load_case_source_and_key`、`frontend::run_rust_scalar_exec_i32`、`incremental::chain_incremental` 改 `pub(crate)`；`checked_events::counter_dispatch_trace`、`domain_rows::config_readback` 为新增的 `pub(crate)` 入口，复用原驱动；既有用例的断言与路径未变。
+- **重放表** `FROZEN_REPLAY`（schema `m4-consumer-replay-sheet/1`，`AUTO_PLAN_ARTIFACTS` 下导出 `m4-consumer-replay-sheet.json`）：每类一行，含清单冻结样本、本案实际重放对象、负例、真实入口、两端执行者、必验最深阶段、实测结果与未执行项归属，与 `load_m4_pair_fixtures()` 逐行对账。
+- **七类实测**（`t02/union`，内容即 `ab8e6cbed3`，等空闲后启动，`gate_passed: true`，driver 44.340 s）：
+
+| 类 | 样本 | 两端结果（`scalar` 档） | 哨兵归一后仍不同行数 | Rust 受检车道 | 最深阶段 |
+|---|---|---|---|---|---|
+| 普通函数 | `av.parity.1078.baseline-value` | 一致，均 `parse-ok` | 0 | 类型检查通过 | 执行值 14（用例文件 `exit: 14`） |
+| 别名 | `av.parity.1088.local-generic-alias-explicit` | `CstMismatch`，均 `parse-error` | 35 | 停在 `resolve`（`source.instances-uninstantiated … type parameter T`） | 仅 Rust 车道 |
+| 借用 | `av.parity.1086.mut-reborrow` | `CstMismatch`，均 `parse-error` | 19 | 停在 `bind`（`.mut` 参数不在 packages 面，PLAN-962） | 仅 Rust 车道 |
+| 插值 | `av.parity.1079.text-nul-and-format` | `CstMismatch`，均 `parse-error` | 241 | 类型检查通过 | 仅 Rust 车道 |
+| AGE | `av.parity.1095.node-ordinary-coexist` + 1430 Counter | `CstMismatch`，均 `parse-error` | 14 | 停在 `bind`（`expected expression, found view`） | 受检事件状态 `(7,7)→(12,5)→(0,0)` |
+| Config | `conf-a` / `conf-b` | — | — | 不可用（公共清单无 Case） | 结构回读 |
+| 增量 | `av.parity.1096.source-mutation-sensitive` | 一步出错、一步修复，串联结果与干净解析一致且无损 | — | 单运行时 | 复用数 `(0, 0)` |
+
+- **发现（交上游，未在本案修改）**：
+  1. **两个前端在标量档下对同一份出错样本做了不同的错误恢复。** 别名、借用、插值、AGE `1095` 在 Rust 标量参考与手写 Auto 上都是 `parse-error`，把无符号节点哨兵（`n4294967294` 对 `n-2`；`corpus.rs` 只把 `u32::MAX` 转有符号）还原后仍有 35 / 19 / 241 / 14 行不同，首处差异即节点种类（`n-2` 对 `n-1`；插值 `n-4` 对 `n-3`）。这不是转储格式的假差异。归属 PLAN-1423（别名、借用）、1424（插值）、1425（AGE）。
+  2. **Rust 受检车道有三个停点**：别名在 `resolve` 拒绝未实例化的类型参数；借用与 AGE `1095` 在 `bind` 拒绝。标量档不适合泛型、AGE 与 f-string 样本，这些样本的“两端一致”在标量档下无从成立。
+  3. **增量修复步不报告复用。** `1096` 删掉闭合花括号再补回，错误步与修复步的 `reused_decls` 均为 0，尽管 `fn twice` 未被触碰且树与干净解析一致。归属 PLAN-1426。已冻结为确切值 `(0, 0)`。
+- **负控**（V-01、V-03）：重放表层——删任一行报出该家庭、把借用样本放到别名行报 `alias`、给 Config 伪造 Case 报 `config`；观测层——删结果 `missing`、错代 `stage`+`cst`、调换执行者 `executor-swap`、错用旧包（语法身份过期）`identity`、移诊断位置 `span`，恢复后干净。把改过的观测放错执行者位时比较器先报 `executor-swap`，身份核对先于内容核对。
+- **计时**（新用例，热跑，空闲窗口）：`v01_config_structure_readback…` 0.126 s、`v01_incremental_edit…` 3.758 s、`v01_alias…` 7.665 s、`v01_borrow…` 7.678 s、`v01_interpolation…` 7.814 s、`v01_age_checked_events…` 8.130 s、`v01_ordinary_function_pair_and_checked_stage` 7.921 s、`v01_ordinary_function_reaches_execution_value` 3.871 s、`v01_replay_sheet…` 0.006 s、`v03_sheet…` 0.005 s、`v03_comparator…` 7.644 s（补两项后 8.109 s，`dev13`）。首版把别名与借用、对照与执行值合在同一用例，热跑 15.0 s 与 11.2 s 超门，已拆分。迭代期首败保留在 `plan-artifacts/plan-1432/t02/dev1..dev12`（编译错误、占位预期、编辑位置写错各若干，均在本文件内）。
+- **完整受影响组**：`ace-aac-frontend` **131/131 PASS**（3 例既有 `#[ignore]` 排除，34.5 s）、`ace-aac-incremental` **37/37 PASS**（9.8 s）。既有用例超门：1431 的 `editor_diagnostics::v03_domain_string_producer_is_unlocated_and_classes_stay_apart` 11.284 s（另一次 11.350 s；1431 自记 5.633 s）。
+- **T-02b 复核与核销**：
+  - ①② T-00 成果在同一冻结组合上的证据（`t02/union`）：`corpus::v01_corpus_manifest…` 4.659 s、`v02_valid…` 3.944 s、`v02_missing_right_brace…` 4.147 s、`v03_comparator_catches_delete_duplicate_span_and_executor_swap` 8.045 s；`incremental::v01_scalar_100_step…` 0.087 s、`v01_json_100_step_chained…` 0.046 s、`v01_replay_1424_and_1425_samples` 0.234 s、`v01_generated_scalar_chained_incremental_on_av` 0.034 s（原生运行器，闭包缓存命中）、`v03_four_overlays…` 0.196 s。清单 `verified=0`，无静态预设。
+  - Config 零复用按语法核对：`grammars/overlays/auto-config.at` 的 `reuse` 属性数为 0，`cfg-line` 无 `reuse: true`，属实，交 Parser-021 评估。
+  - ③ 上游落地：`94a3e0c2c`（1428 T-02b）、`e03ffbb90`（1429 T-02b）、`5747df5bf`（1430 T-01b）、`7018b42c7`（1431 T-02b）均为 `aace-dev` 祖先；Parser-021 的 `6ca4374`、`d086940`、`08bda3b` 在 `auto-parser` 主线。调用链证据为上述用例在本组合上的实跑（`checked_events` 12 例 0.329–1.717 s；`editor_diagnostics` 除超门一例外均在 0.088 s 内；`generated_profiles` 全部通过）。
+  - **锁来源备注**：`auto-parser@8125b5c`（1428 八配置重锁）与 `2f7175c`（1429 样本生成器）只在 `plan-021-dev` 分支上，未进 `auto-parser` 主线；两者的 `crates/*/src`、`Cargo.toml`、`Cargo.lock` 与主线 `6ca4374` 两两零差异，生成器源码等同。`conf-a/conf-b` 未重新生成，按此源码等同计入同版。
+  - **示范语法数目更正**：`auto-parser/grammars/` 实际 9 个目录（autodown、css、html、json、pymini、sql、toml、tsmini、yaml），非“八门”；`8125b5c` 与主线全部一致，JSON 哈希 `cc35784d84bb14dc…` 与 T-00 冻结值相符。
+- 未验项：T-03～T-06、真实 AGE/LSP 宿主对照（V-02 的 `AgeSession::send_args`、`s3`、1431 编辑器序列）、§6 并集、SD-01。同步 `eef2784946` 后未重跑受影响组（上游只新增文件），在 T-04 冻结提交上复验。
 
 ## 10. 待澄清事项
 
