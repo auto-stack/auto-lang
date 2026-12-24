@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case, auto-abi, auto-av, auto-ac]
-current_step: 3
+current_step: 5
 total_steps: 8
 ---
 
@@ -126,8 +126,8 @@ python -B scripts/m35_group_audit.py --out "$P/groups.json"
 - [x] T-01 · work · 授权后核 §4 与各仓 Git，按 §6 建立分仓清单，可与 Spark 两案准备并行，记录初始版本与后续差额。V-01，AC-01。
 - [x] T-02 · work · 接 T-01，对照 1401 §9 和 Spark 各案，核唯一键、真实进程与变更影响。V-01、02，AC-01。
 - [x] T-03 · work · 接 T-01，按 1397 §9 与指南 §10 复核双宿主、同代执行、错件拒收与回退。V-03，AC-02。
-- [ ] T-04 · work · 接 T-02，先核 OS-101、首轮五案、延期清单、OS-102、L1/L2 和 W4。收 1445 最终交付和 OS-112 正式报告后核同版、集中验收键与未闭项，补 Win 两环境差额。V-02、04，AC-02。
-- [ ] T-05 · work · 接 T-03、04，复算 1408、1409，核修复重放与回退，交 §9 分平台结果及 M4～M13 采用表。V-05、06，AC-03。
+- [x] T-04 · work · 接 T-02，先核 OS-101、首轮五案、延期清单、OS-102、L1/L2 和 W4。收 1445 最终交付和 OS-112 正式报告后核同版、集中验收键与未闭项，补 Win 两环境差额。V-02、04，AC-02。
+- [x] T-05 · work · 接 T-03、04，复算 1408、1409，核修复重放与回退，交 §9 分平台结果及 M4～M13 采用表。V-05、06，AC-03。
 - [ ] T-06 · review · 接全部 work，独立复核 V-01～06，抽查真实结果和变异拒绝，记录遗漏、告警、规范影响与结论。AC-04。
 - [ ] T-07 · merge · 复审通过后重核冻结差额与受影响完整组并集。按 `docs/plans/.last-batch-regression.json` 核覆盖，在主检出单实例落实十号和里程碑 `cargo t all`，同版去重，保留原排除。核 1445 的 AAC 身份差额和原 43 项，保留 1419 批次首败。V-06，AC-05。
 - [ ] T-08 · merge · 接 T-07，完成联合记录、路线交接与归档，摘要入 §9。核实材料归属、占用与实际路径，更新登记，按仓规经 wt-guard clean 后清理本案树。AC-05。
@@ -228,6 +228,50 @@ python -B scripts/m35_group_audit.py --out "$P/groups.json"
 - **裁定 A3（T-03 闭项，`[x]`）**：基于 `language.suite.ad` 与 `prepare_ace_linux.py` 较 1397 零差额，且本轮 `auto-case`/`ace_linux_inputs.py`（`keys_sha256=180bc786...`、`semantic_sha256=2f559ee1...`、`suite_sha256=93906970...`）及 `stdlib.json`（`e66358ac...`）与 1397/1419 逐字节一致、5 套 `ace_linux` 单测与 V-03 CLI 拒收全部通过，用户裁定 **T-03 复用 `1397`/`1418` 活体实跑收据**，T-03 闭合（`current_step: 3/8`）。
 - **裁定 A2（`Cargo.lock` 只读边界）**：保持 PLAN-1420 只读边界，不修改 `Cargo.lock`；`4eac70aa57` 漏同步 `a2r-std` `chrono` 依赖交责任方另案同步。
 - **裁定 A1（暂停等待 Spark）**：暂停本案等待 Spark 交付并推送 `PLAN-1445`（`drafting 0/8`）与 `OS-112`（`drafting 0/8`）；保持 `status: executing`，保留专树 `D:/autostack/.wt/lang-1420/`（基面 `e20293713e`）与已登记材料区 `D:/autostack/plan-artifacts/plan-1420/auto-lang/r01/` 待续跑 `T-04`～`T-08`（续跑时并核 `e20293713e` 之后主线新合入如 `ad2e9837b4` 的增量）。
+
+### 2026-12-24 · stage: work · PLAN-1420 r4 · 收件完成（PLAN-1445 / OS-112）、跨仓 rebase 与 T-04/T-05 闭合
+
+- **跨仓同步与专树修复**：
+  - `auto-lang` 专树 `D:/autostack/.wt/lang-1420/auto-lang`（`plan-1420-dev`）快进至 `e5ae770c9c`（含 `PLAN-1445` 四条代码提交与归档、`PLAN-1440` 文档）；主检出 `17a1c2a43d`（仅簿记提交）。
+  - `auto-ui` 基于 `origin/master@ec3e7987d` 重放：原本地 `PLAN-288` 重编号为 `PLAN-289`（`8bf3b3128`，`.next-id` = `290`，Spark `PLAN-288` 保持原样），`PLAN-035` 重放为 `8155f168a`；另开兄弟 worktree 修复 Spark `a33d8c21b` 遗留的 `av_backend/host.rs` Windows `ShellExecuteW` 编译阻断（`windows_sys` → `windows = "0.58"`，提交 `e24eec1c9`，`--features ace-bridge` 编译零错、`host.rs` 零警告，`plan136_gap_tags_tests` 7/7、`open_default` 单测 1/1，5 专树均 `wt-guard: clean` 后移除）。
+  - `auto-os` rebase 到 `origin/main@bed56a4`（`PLAN-113` 更新为 `f57d9ea` 引用 `PLAN-289`/`8bf3b3128`，`os-desktop -- ace_host::tests` 11/11 PASS）；`auto-explorer` rebase 到 `origin/main@0afd1d5`（`24dbefd`，双侧保留 `PLAN-1445` 与 `PLAN-016`，WIP 完整恢复）；`auto-scape` 通过 worktree 更新两处 `PLAN-289` 文档引用（`d2b3236`，`wt-guard: clean`）。
+- **四环境联合核验摘要（T-04 `[x]`，V-02/V-04）**：
+
+| 环境 | 基线 / 来源 | 核验结果与覆盖 | 未闭项 / 限制 |
+|---|---|---|---|
+| **Windows x64 MSVC** | `auto-lang@e5ae770c9c`、`auto-ui@e24eec1c9`、`auto-os@f57d9ea`、`auto-explorer@24dbefd` | W4 归档 8/8（221 通过 / 53 批准不适用）；`1419` 后与 `PLAN-1445` Win 增量组实跑通过（`auto-test-cases`+`case-pilot` 44/44、`auto-terminal-core` 8/8、`auto-host-runtime` 143/143、`ace-av` 74/74、`plan1445_legacy_interval_tick` 1/1）；`auto-ui` `ace-bridge` 编译修复；`V-05` `ace-syntax` 回退演练通过 | `Cargo.lock` 漂移（`4eac70aa57` 漏 `a2r-std` `chrono`；本案保持只读，交责任方另案同步）；`fixed-tests.py` 因运行期 `cargo` 自动重写锁致 `gate_passed=false`（已还原锁至 `5808A67E...`） |
+| **Aunix x86-64** | `1397`/`1418` 活体收据 + `OS-102 r14` + `d06-r05` | T-03 依用户裁定 A3 复用（输入/标准库摘要逐字节一致，5 套 Python 45/46 + V-03 4/4）；`check_d06_candidate.py` `rc=0`（22 项 D04 回退完整，`apps: 6`） | 沿用 `1419` M3 既有条件项 |
+| **Spark Linux/ARM64** | `PLAN-1445`（`archived`，`pass` 0/8）+ `OS-112`（`archived`，`pass` 0/5） | 窗口矩阵 **20/20 PASS**；`auto-term` 3/3×13 `已验` + 侧车 5/5 PASS；`027-file-manager` `a2r-rq-open` 6/6 连续 PASS；`015-notes` 中文保存/拒写/重开 PASS；`D-BATCH-1419-AAC-ROADMAP-PIN` **CLOSED**（`AD89A6904D953C7A`） | 2 项跨仓回归：`028-launcher` AV（OS-105 行 72/75，`app.at:1861 process.spawn`）、`os-config` A2R（行 143/145，`SD-03` 拒收 `AUTOTERM_ENGINE_DLL`，密封去覆盖变量正例已通） |
+| **KVM/QEMU Aunix/ARM64（S5b-K）** | `OS-112` `plan-112-s5bk-matrix.json`（`reconcile_s5bk.py rc=0`） | **20 格 = 10 A2R `pass` + 10 AV `excluded`**（0 fail/blocked/unverified）；6/6 应用 RQ 采纳/重连；闭环 OS-111 缺口 #3（`os-config` 页面内 PTY）；V-05 坏件拒绝恢复全 PASS；5 轮基盘 SHA 不变 | 2 项来宾交互注记（`015-notes` 480×320 `+` 裁切、`027-file-manager` MCP 行未触发 `xdg-open`；业务已由 Linux 端实证） |
+
+- **OS-105 / 单元与交接键核对**：`146 = 48 已验 + 9 首发 [64, 66, 70, 75, 77, 79, 141, 143, 145] + 89 M8 后延期（82 未验 / 6 失败 / 1 阻塞，零重叠）`；45 单元中 `44/45` 已归档（仅本案在途），57 跟踪文件中 `56/57` 已归档；`V-04` 9/9 反控全过。四交接键：`1413-W` / `S5b-W` / `S5b-A` / `S5b-K` 均完成核验（`S5b-K` 附上述披露限制）。
+- **M4～M13 采用与成本表（T-05 `[x]`，V-05/V-06）**：`m35_group_audit.py` 在 `e5ae770c9c` 复核 174 组（`config_sha256=2f9da792...`、`toolchains_sha256=1ff16dd1...`，与 T-01 完全一致）。依 [1408](../reports/plan-1408.md) / [1409](../reports/plan-1409.md) 与 D7 原则：
+
+| 场景（`PLAN-1409` 5 类） | 采用结论 | 依据与回退 |
+|---|---|---|
+| 日常语法/语义/源层回归 | **沿用原入口**（Win `cargo t`） | 缺同版权重不报总体迁移比例；原入口完好 |
+| 双宿主制备与 Aunix x86-64 对照 | **沿用原入口**（保留双端核验） | 1397/1418 活体与本轮摘要对账一致 |
+| AV / A2R Windows 原生与桌面 UI | **沿用原入口**（Win x64 MSVC） | Spark 无 Win64 PE/COFF/WebView2；`auto-ui` `host.rs` 已修 |
+| Linux ARM64 真窗 / RQ / 侧车密封 | **Spark 主办，保留对端验证** | S5b 20/20 与 S5b-K 10/10 已实证，Win 排除 Linux/WSL |
+| 整仓里程碑批次（`cargo t all`） | **沿用原入口**（Win 主检出单实例） | Spark 缺完整 GTK 栈（`PLAN-1440`）；本案 `T-07` 待裁定执行 |
+
+- **本轮 Windows `PLAN-1445` 增量实测耗时表**（无新增仓内用例；`ace-core` 过滤器 `source::cst::project` 命中 0/187，单列未宣称覆盖）：
+
+| 检查范围 / 模块 | 结果与数量（执行/排除） | 准备/构建 | 测试 | 总墙钟 | 备注 |
+|---|---|---:|---:|---:|---|
+| `audit_t04_posthandoff.py`（含 V-04 9/9） | PASS（12 仓+`auto-scape`、1445/112、V-04） | 无 | `0.823s` | `0.823s` | — |
+| `m35_group_audit.py`（`groups-post1445.json`） | PASS（174 组，SHA 同 T-01） | 无 | — | ~`13s` | `rc=0` |
+| `audit_t05_posthandoff.py`（含 V-05/06） | PASS（`needs_scope_ruling_or_conditional`） | 无 | `0.018s` | `0.018s` | 3 项显式挂起 |
+| `auto-test-cases` + `case-pilot` | **PASS（44/44，6 排除）** | 含在 `fixed-tests` | `37.666s` | 含在 `51.857s` | 含 `aac_baseline` 全绿 + 新反控 |
+| `auto-terminal-core` | **PASS（8/8，0 排除）** | 含在 `fixed-tests` | `2.650s` | 含在 `51.857s` | — |
+| `auto-host-runtime` | **PASS（143/143，0 排除）** | 含在 `fixed-tests` | `11.049s` | 含在 `51.857s` | — |
+| `fixed-tests.py` 外层门控 | `rc=1`（`gate_passed=false`） | — | — | `51.857s` | `cargo` 重写漂移的 `Cargo.lock`（`5808A67E→422E0F51`）；已还原 |
+| `ace-av --lib -- plan1445_legacy_interval_tick` | **PASS（1/1，73 跳过）** | ~`77.5s` | `0.140s` | `77.691s` | `rc=0` |
+| `ace-av --lib` | **PASS（74/74，0 排除）** | `0.34s` | `1.680s` | `2.024s` | `rc=0` |
+| `ace-core --lib -- source::cst::project` | 命中 0 / 187（不充 PASS） | ~`114s` | `0.000s` | `114.042s` | 过滤器无匹配 |
+
+- **本轮新增收据 SHA-256（`plan-artifacts/plan-1420/auto-lang/r01/`）**：`t04/posthandoff.json` `528ef0a9c270cf27de84e960daeb5be9d26e36638cff68de4d4d7a7712539ca1`、`t04/v04-posthandoff.json` `8fd6f8f765fc797a8c0941323899af3b9833894bf28e058eff3d89e85c2064be`、`t04/win-delta-1445/fixed/results.json` `483099b9c709b1448c496f5df413db0307887b95c36f67d64b404b3b670ec317`、`t05/groups-post1445.json` `cb657a425ef9c61ddb7be49d0855482fa972583bc5ad1f4d1c62d778663ec995`、`t05/audit-t05-posthandoff.json` `4580cd33d9ca2ff1282fd3170569483daae461c0d00bb77b3c0294061d4760e0`。
+- **进入 `T-06` 复审 / `T-07` `cargo t all` 前需裁定项**：`audit-t05-posthandoff.json` 实态判为 `needs_scope_ruling_or_conditional`——3 项挂起：① `028-launcher` AV（OS-105 行 72/75）；② `os-config` A2R（行 143/145，`SD-03` 集成）；③ `auto-lang` `Cargo.lock` 漂移（`4eac70aa57`）。另注 `Config-020`（`execution_done 6/6` 未归档）与 `auto-os-distro` 未推送 `936e5b7b3d`。
 
 ## 10. 待澄清事项
 
