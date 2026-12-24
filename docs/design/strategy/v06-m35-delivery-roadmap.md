@@ -233,7 +233,7 @@ W1、W2、W3a、W3b 和 W4 均已归档。下表保留各线交付时的范围�
 
 [Design 83](../83-spark-native-linux-and-arm64.md#windows-acceptance) · [来源计划登记模板](../../guides/m35-spark-execution.md#w-handoff) · [后续里程碑](v06-m4-m13-platforms.md#windows-acceptance)
 
-M3.5-W 复用 W1、W2、W3a，M3.5-A 由 W3b 负责。各端验收均从同一组冻结提交起步。1397 与 OS-100 取得的同版结果优先复用。W4 本期保留，M4 起由每期两份计划直接交联合签收。
+M3.5-W 复用 W1、W2、W3a，M3.5-A 由 W3b 负责。各端验收均从同一组冻结提交起步。1397 与 OS-100 取得的同版结果优先复用。W4 本期保留，M4～M8 仅在 Spark 签收，M8.5 统一迁移，M9～M13 每期两份计划交联合签收。
 
 **本期结果**　1401 已完成 W4 签收。下表按原交付职责保留验收要求，1420 已复核候选换版及原始分线，按实际键去重。
 

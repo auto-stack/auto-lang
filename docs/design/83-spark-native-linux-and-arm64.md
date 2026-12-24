@@ -1,6 +1,6 @@
 # Design 83 · DGX Spark 原生 Linux 开发与 ARM64 支持
 
-2026-12-19 · r10 · M3～M13 日常只用 Spark，按里程碑集中迁移两端。X0 的 C 开发通道已实测。承接 [v0.6 M3.5](../roadmap-v0.6.md#v06-m35) 与 [Design 78](78-v06-aace-and-product-architecture.md#m35-hosts)。[交付路线](strategy/v06-m35-delivery-roadmap.md)维护依赖与进度，[执行指南](../guides/m35-spark-execution.md)说明首次接手方法。
+2026-12-24 · r11 · M4～M8 仅 Spark，M8.5 逐站迁移。X0 的 C 开发通道已实测。承接 [v0.6 M3.5](../roadmap-v0.6.md#v06-m35) 与 [Design 78](78-v06-aace-and-product-architecture.md#m35-hosts)。[交付路线](strategy/v06-m35-delivery-roadmap.md)维护依赖与进度，[执行指南](../guides/m35-spark-execution.md)说明首次接手方法。
 
 <a id="scope"></a>
 
@@ -45,9 +45,11 @@
 
 **普通计划** 在 Spark Linux ARM64 完成实现、受影响的本机测试、负控、消费者验证和独立复审。涉及 UI 用 X11，涉及 Wayland 按已验能力使用 L1。平台代码隔离、接口可移植性与错误目标拒绝仍在设计内。按[指南 §9](../guides/m35-spark-execution.md#w-handoff)交接即可合入归档，不要求逐案 Windows 同步、交叉编译、Aunix 开机或 SSH。来源五态与平台结果分开。明确承诺的实测缺失须具名，不能缩小分母。
 
-**M4～M13 每期两份计划。** 开始时定两端负责人和候选冻结点，临近收尾从全部来源立 Mx-W 与 Mx-A。W 在 Windows 本机验编译器、工具链、语言、Native、SDK、安装恢复及真实图形。A 由 Spark 集中制备完整适用的 Linux x64 交付集，Windows 操作 VMware 来宾，Aunix x64 实测。二者独立准备，同一台桌面的真窗错峰。结论交本期联合签收，不增加第三份计划。
+**M4～M8 的 AACE 专项。** 本机验证同时作为各期签收。无需再为 M4～M8 分期立 Windows 或 Aunix 迁移案，不要求逐案传输、预验、回签或交叉制备。Windows 产品继续用 RACE。共用接口先做 Spark 本机消费者验证和错误目标反例，登记移交项。[M8.5](strategy/v06-m4-m13-platforms.md#m85) 先 A 本机双轨，再 B 本机 KVM/QEMU 的 Aunix ARM64。B 通过后集中交给 Windows 做 C，随后 D 验 VMware Aunix x64，E 联签并替换。下文的并行预验、首样抽验和两案集中窗口仅在原有分期适用，不改变本顺序。
 
-**Aunix x64 默认每期一个集中窗口。** 对每个候选核外部清单、摘要、ELF 机器、静态约束或 GNU 解释器与依赖，实跑入口、代表命令与失败路径。图形产品在真实 COSMIC/Wayland 验输入、启动、服务和重开。安装集成有变或发行时验切换与回滚。按[分期矩阵](strategy/v06-m4-m13-platforms.md#stage)追加编译、布局、FFI、自举或线程等专项。一次窗口可以分批，失败、换版或高风险首样允许补验。
+**M9～M13 每期两份计划。** 开始时定两端负责人和候选冻结点，临近收尾从全部来源立 Mx-W 与 Mx-A。W 在 Windows 本机验编译器、工具链、语言、Native、SDK、安装恢复及真实图形。A 由 Spark 集中制备完整适用的 Linux x64 交付集，Windows 操作 VMware 来宾，Aunix x64 实测。二者独立准备，同一台桌面的真窗错峰。结论交本期联合签收，不增加第三份计划。
+
+**M9～M13 的 Aunix x64 默认每期一个集中窗口。** 对每个候选核外部清单、摘要、ELF 机器、静态约束或 GNU 解释器与依赖，实跑入口、代表命令与失败路径。图形产品在真实 COSMIC/Wayland 验输入、启动、服务和重开。安装集成有变或发行时验切换与回滚。按[分期矩阵](strategy/v06-m4-m13-platforms.md#stage)追加编译、布局、FFI、自举或线程等专项。一次窗口可以分批，失败、换版或高风险首样允许补验。
 
 **过渡。** M3 沿用 J01～J03。M3.5-W 由 1399、1400、UI-278 分工，M3.5-A 由 OS-102 汇总来宾非图形与现场结论，复用 1397、OS-100 的真实结果。1401 只负责本期对账。**发行交接**　OS-100 交 H1 发行约束、H2 输入与 H3 Nix 实包、非图形负控和恢复，独立复审归档。OS-102 按 H3 真实验证菜单、CLI、RQ、数据和回退后签 H4。H3 不代表采用。D04 不得先切换。OS-101 对 Windows、Spark、Aunix SSH 与 Aunix GUI 分列证据。W3a 与 W3b 不互等，不等来源案归档。
 
@@ -60,7 +62,7 @@
 
 **冻结与重验。** 两端负责人（M3.5 由 W4 汇总）在准备期先确定上次已验版本和候选仓清单。两端可并行预验。本期各仓采用提交、依赖锁、工具、配置与用例集合冻结后，复核已有证据并补测差额。跨提交复用必须有输入、目标、消费者和测试身份等价依据。变更传播到多个领域时统一换候选并重验受影响集合。待验、环境阻塞、空发现、跳过和未经批准的排除均不能签通过。失败修复保留首次失败和重放，不能通过缩小分母消除。
 
-**M3.5 闭环顺序。** W1、W2、W3a、W3b 分别交结果（含 OS-102 的 CLI 与 ABI），W4 核来源全集、早验、漏项、差额、回退和最终候选。S5c/D7 可以先取分项数据，无需 W4 先签。W4 不等待 S5d，S5d 最后收 W4 和 Linux 证据。M4～M13 由本期联合签收接对应 W4。M7 固定点、M8 接管、M13 联合发布等原有专门验收仍须独立通过。详见[执行模板](../guides/m35-spark-execution.md#w-handoff)与[首批计划](strategy/v06-m35-delivery-roadmap.md#w-route)。
+**M3.5 闭环顺序。** W1、W2、W3a、W3b 分别交结果（含 OS-102 的 CLI 与 ABI），W4 核来源全集、早验、漏项、差额、回退和最终候选。S5c/D7 可以先取分项数据，无需 W4 先签。W4 不等待 S5d，S5d 最后收 W4 和 Linux 证据。M9～M13 由本期联合签收汇总。M7 固定点、M8 Spark 候选、M8.5 接管、M13 联合发布等原有专门验收仍须独立通过。详见[执行模板](../guides/m35-spark-execution.md#w-handoff)与[首批计划](strategy/v06-m35-delivery-roadmap.md#w-route)。
 
 ### 1.2 后续里程碑怎样采用结果
 
@@ -132,7 +134,7 @@ AArch64 对象按 [Arm ELF 规范](https://github.com/ARM-software/abi-aa/blob/m
 
 - 先验证原生 Iced 窗口和事件，再接受检 AV 与 A2R、独立窗与独立 RQHost。Counter 核键鼠、双实例、重开。Notes 核真实服务、中文、写失败保旧、恢复、重启回读。清单和启动器均要识别架构，OS 不应无条件放开旧包校验。
 - 根据 [C01](../../../auto-os/docs/specs/release/m3-release-app-scope.md) 分两套清单。Spark 逐仓盘点所有 Linux 应用，按产品去重，标明依赖、移植状态、失败负责人和验收入口。优先五款首发，再覆盖编辑、阅读、媒体、系统工具及其他产品。未移植和批准的范围外应用需分列。Spark 的扩面不改变 M3 的首发分母。
-- Spark 负责开发与高频回归。公共 ABI、共享服务和窗口协议风险记入两端迁移范围，新平台首样可提前验证。D06、J02 仍核实际安装态、版本和回退。
+- Spark 负责开发与高频回归。公共 ABI、共享服务和窗口协议风险记入两端迁移范围，AACE 仅按 M8.5 顺序验新平台。D06、J02 仍核实际安装态、版本和回退。
 
 <a id="local-linux"></a>
 
@@ -177,7 +179,7 @@ X3 在具备最小 ARM64 宿主后即可开始实包，不等 S2c 的 ARM 原生
 
 [Lang-1389](../plans/archive/1389-m35-spark-aunix-transfer.md) · [排期](strategy/v06-m35-delivery-roadmap.md#x0) · [三机操作与验收](../guides/m35-spark-execution.md#transfer)
 
-**使用时机。** VMware Workstation 保留 VMnet8 NAT。默认按里程碑开机。专项联调需要在线来宾时才启用 C。正式交付由 Windows 选择目标，B 主用、A 备用。Spark 可先完成制备和 seal，待来宾就绪后传输。现有 B/A 传输阶段仍需两端在线，收件完成后可独立做现场验收。
+**使用时机。** VMware Workstation 保留 VMnet8 NAT。AACE 仅在 M8.5-D 开机，其他按对应里程碑开机。专项联调需要在线来宾时才启用 C。正式交付由 Windows 选择目标，B 主用、A 备用。Spark 可先完成制备和 seal，待来宾就绪后传输。现有 B/A 传输阶段仍需两端在线，收件完成后可独立做现场验收。
 
 <a id="dev-tunnel"></a>
 

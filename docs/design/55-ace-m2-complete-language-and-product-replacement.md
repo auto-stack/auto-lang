@@ -1,6 +1,6 @@
 # Design 55：ACE M2 完整语言、标准库与产品替换
 
-> **2026-12-13 · v0.6 联合路线。** M2 在 Windows 验收 ACE/AGE 替换 AutoVM 和旧 A2X，保留兼容性与退役要求。Linux 桌面、发行和安装态由 [M3](../roadmap-v0.6.md#v06-m3) 另验。后续 [联合 M7～M8](../roadmap-v0.6.md#joint-m4-m13)独立验收自举与 RACE 冻结，下文 AACE 后移的版本安排已被取代。
+> **2026-12-13 · v0.6 联合路线。** M2 在 Windows 验收 ACE/AGE 替换 AutoVM 和旧 A2X，保留兼容性与退役要求。Linux 桌面、发行和安装态由 [M3](../roadmap-v0.6.md#v06-m3) 另验。后续 [联合 M7～M8.5](../roadmap-v0.6.md#joint-m4-m13)独立验收自举与 RACE 冻结，下文 AACE 后移的版本安排已被取代。
 
 2026-11-19，W1 按 1071 原子面和 AutoUI 104–108 剩余 AV 分母验齐，正式 W2 由 [1097](../plans/1097-ace-ac-autoui-w2-and-age-host.md) 交付，1074 消费 W2。AGE 领域来源见[AGE 交付表](strategy/age-m2-three-route-strategy.md#后继交付与消费)。1068 接收正式证据并执行最终三端验收。 普通 AC 修复按 [AAC 与现 AC 实施归属](59-aac-native-bootstrap-and-compiler-subject.md#现有-ac-差额的实施归属) 进入实际任务。
 
@@ -30,7 +30,7 @@ A精确范围为[980 §5 MIN-A](../plans/archive/980-ace-m2-autoui.md)：MIN-A-U
 
 ## 1. 目标、范围与完成定义
 
-M2交付完整Auto语言的ACE实现：AV虚拟机、AC原生编译、A2R三端公共能力一致；A2C完整对齐为增强项、保已有能力与来源；新版标准库、AutoUI及AGE新语法通过统一编译链；AutoOS及所有现有应用真正使用ACE，旧AutoVM和AST A2X实现退出新版。v0.6原M1+M2发布门保持，AACE 自举与替换另归联合 M7～M8。
+M2交付完整Auto语言的ACE实现：AV虚拟机、AC原生编译、A2R三端公共能力一致；A2C完整对齐为增强项、保已有能力与来源；新版标准库、AutoUI及AGE新语法通过统一编译链；AutoOS及所有现有应用真正使用ACE，旧AutoVM和AST A2X实现退出新版。v0.6原M1+M2发布门保持，AACE 自举与替换另归联合 M7～M8.5。
 
 “完整”不能靠无限扩张或窄化解释：分母取**现行语言规范、已承诺但有缺口的语言义务、真实现用代码与公共入口，以及本次明确纳入的新AGE作者模型**的并集。规范/旧行为不一致列争议，不能把旧bug直接规范化；未来尚未批准的全新语言设想不自动纳入。每行必须有语法、类型、效果、资源、模块/库、平台、入口、consumer与oracle；仅存在AST枚举不证明旧支持，只存在设计也不证明已实现。
 
@@ -357,7 +357,7 @@ UI 的实际产品模式通过各自工程验收，AutoMan 的 UI Gen/Build/Run 
 |---|---|---|
 | M2-A | AV/A2R完整已冻结语言/库及原required验证，AC基础真实可用并交完整B差额账；FFI、host/session/构建SDK及RG-A按当前阶段闭合 | 不以parser、typed HIR、emit或同端自证代普通源码/实际执行；此时不要求全App迁完或全机默认切换 |
 | M2-B | 全部旧公开入口/CLI/工具/生成器、现用目标、UI/AGE内容/安装副本、AutoOS桌面及所有App、非manifest消费者迁到ACE；原数据/模式/资源保持，安装升级/默认切换/旧实现彻底退出 | 不借阶段拆分减少任何REP/V06、MIX、FFI/LIB或原产品义务；985–987仍核退役后最终包 |
-| 联合 M7～M8 | AAC、AAV、AA2R 自举和生产接管 | [Design 78](78-v06-aace-and-product-architecture.md)承接 Design 59 已交结果，不增加 M2 验收范围。独立 Rust 机器后端可保留。 |
+| 联合 M7～M8.5 | AAC、AAV、AA2R 自举和生产接管 | [Design 78](78-v06-aace-and-product-architecture.md)承接 Design 59 已交结果，不增加 M2 验收范围。独立 Rust 机器后端可保留。 |
 
 A期仅开展能力实现、测试资产/adapter及RG-A受控接线。B期可以先只读核对输入/原oracle/owner，但全面迁移实现须A出口实际通过并有本包实施授权。产品在A暴露的引擎缺口回真实能力owner修复；B发现的缺陷同样回源，已归档Plan不重开，按当地修复流程交付。影响公共语义/ABI/源或SDK身份的变更使相应A证据失效，须定向复验并更新A基线，不能为维持阶段标签改expected。
 

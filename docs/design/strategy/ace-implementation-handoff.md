@@ -1,6 +1,6 @@
 # ACE实现路线：决策与续接基线
 
-> **2026-12-13 · v0.6 联合路线。** 当前接续按[统一路线](ace-route-plan-map.md)和[联合里程碑](../../roadmap-v0.6.md#joint-milestones)。M2 在 Windows 交接旧链退役，M3 承接 Linux 平台、发行与语言覆盖，M6～M8 验证 FFI、自举、切换。以下旧 M1～M4 和 v0.7 排期仅作实施历史。
+> **2026-12-13 · v0.6 联合路线。** 当前接续按[统一路线](ace-route-plan-map.md)和[联合里程碑](../../roadmap-v0.6.md#joint-milestones)。M2 在 Windows 交接旧链退役，M3 承接 Linux 平台、发行与语言覆盖，M6～M8 验证 FFI、自举和独立候选，M8.5 切换。以下旧 M1～M4 和 v0.7 排期仅作实施历史。
 
 2026-11-19，W1 按 1071 原子面和 AutoUI 104–108 剩余 AV 分母验齐，正式 W2 由 [1097](../../plans/1097-ace-ac-autoui-w2-and-age-host.md) 交付，1074 消费 W2。AGE 领域来源见[AGE 交付表](age-m2-three-route-strategy.md#后继交付与消费)。1068 接收正式证据并执行最终三端验收。 普通 AC 修复按 [AAC 与现 AC 实施归属](../59-aac-native-bootstrap-and-compiler-subject.md#现有-ac-差额的实施归属) 进入实际任务。
 
@@ -88,7 +88,7 @@
 
 | 主题 | 已确认方向及边界 | 正式合同 |
 |---|---|---|
-| 名称与实现主体 | ACE是统一语言引擎；AC编译、AV解释、AJ按需编译/优化编译，A2X负责源码转译。当前Rust实现；联合 M7 同验 AAC、AAV、AA2R，M8 在 Rust 版全示例成熟度达标后接管 | [Design43](../43-ac-av-typed-mir-and-abc.md)、[版本合同](../../plans/reports/ace-milestones-version-boundary-2026-10-24.md) |
+| 名称与实现主体 | ACE是统一语言引擎；AC编译、AV解释、AJ按需编译/优化编译，A2X负责源码转译。当前Rust实现；联合 M7 同验 AAC、AAV、AA2R，M8.5 在 Rust 版全示例成熟度达标且完成平台验证后接管 | [Design43](../43-ac-av-typed-mir-and-abc.md)、[版本合同](../../plans/reports/ace-milestones-version-boundary-2026-10-24.md) |
 | 共享执行语义 | source/CST/AST→解析/推导/实例化与CTE查询→Checked HIR；共享Typed MIR分别供ABC→AV及Cranelift→native。最小Typed MIR属于v0.6，已不采用“整个MIR等v0.7”或“新VM长期直接HIR→ABC”的旧方向 | Design43 §2–5、[Design49](../49-native-single-mir-lowering.md) |
 | 转译与优化 | A2X主要消费结构化Typed/Checked HIR，不强迫从低层CFG恢复源语言结构。必要lowering/verifier/清理属于正确性；大规模优化、SSA/Machine IR、自主后端按收益后续实施。LLVM约80%/少量高收益pass是待基准冻结的研究目标，5%不是精确pass数量承诺；先实测现有Cranelift，不重复实现无收益优化 | [后端战略§5](auto-native-backend-evolution.md#5-v07按收益选择优化按需引入低层ir) |
 | 共享A2X与HIR→Rust（2026-10-30设计） | 共享语义view/结构化prepare/依赖与产物服务，目标表示/合法化/runtime/AST独立；首期拟共享骨架＋Rust标量→record/text资源→集合/变体三包，AX-A已立892草案、AX-B/C未编号，均未实施；第二目标与产品替换另验 | [Design51](../51-shared-a2x-and-hir-to-rust.md)、[A2X战略](shared-a2x-and-hir-to-rust-roadmap.md) |

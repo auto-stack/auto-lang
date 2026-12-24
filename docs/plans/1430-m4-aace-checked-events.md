@@ -4,8 +4,8 @@ status: executing
 feature_name: "M4 · 组件事件载荷、共享检查与实际执行"
 author: [Codex]
 created_at: 2026-12-22
-updated_at: 2026-12-23
-plan_revision: 2
+updated_at: 2026-12-24
+plan_revision: 3
 supersedes_spec_components: [docs/specs/auto-ac/aac-semantic-authority.md]
 new_spec_components: []
 touched_goals: []
@@ -44,6 +44,8 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 
 **依赖与写入边界**　[1429](../reports/plan-1429.md) 的声明和载荷来源、[1428](../reports/plan-1428.md) 的工程导入与文件表、[1431](../reports/plan-1431.md) 的诊断接收入口均已合入研发线。沿用本案专树与独立事件驱动。按[当前顺序](../design/strategy/v06-m4-delivery-roadmap.md#entry)在原树保全事件改动，再同步 1438、1437。单组件和多模块都按 1428 锁定的版本复验。T-03 的诊断样本用已交的 1431 入口核验，交 1432 在合流版本重放。
 
+**2026-12-24 验收范围。** 仅在 Spark Linux ARM64 开发、执行、独立复审与签收。沿用原树核 T-01、T-01b，受检事件必须在本机真实执行。合入后交 1432。Windows 专属事件和来宾输入归 M8.5。 不要求每案同步 Windows、启动 Aunix 或交叉制备。仅平台专属项列输入、预期和后续归属，交 [M8.5](../design/strategy/v06-m4-m13-platforms.md#m85)。Spark 必验项、已知失败、负控和批量回归规则保持。
+
 ## 5. 详细设计
 
 1. 按节点、消息变体、形参声明及槽位关联载荷类型。显式注解必须一致。无派发的处理器同样检查。共享绑定和类型检查负责普通调用、同名遮蔽、选择与借用，保留 `enclosing_function` 对处理器的限制。未知类型及未决义务阻断受检发布。
@@ -75,7 +77,7 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 - AC-01 · work · 实际生成 AST 的载荷类型进入共享检查，受检执行能产生预期状态且对处理器修改敏感。见 V-01、V-02。
 - AC-02 · work · 类型、领域、越域及借用反例在正确阶段拒绝，原状态保持，拒绝路径无副作用。见 V-02、V-03。
 - AC-03 · review · 核真实调用链、变异确实生效、独立预期、无隐藏回退、无遗漏、格式与新增告警，复核 SD-01。
-- AC-04 · merge · 冻结并集与交接可追溯，登记 [M4-W、M4-A](../design/strategy/v06-m4-m13-platforms.md#m4) 受影响项，归档并按守卫规则清理。
+- AC-04 · merge · 冻结并集与交接可追溯，核 Spark 同版实测和后续 M8.5 适用项，归档并按守卫规则清理。
 
 ## 8. 执行步骤
 
@@ -100,6 +102,8 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 2026-12-23 晚 · PLAN-1430 r2 · 排期核对，`executing` 0/7。原树已到 `ef7e6bf27`，含 1428、1431、1439。`desugar_gen.at` 已引用 `app.semantic_frontend`。到 `aace-dev@c0db8f28f` 差 1438、1437 两个提交，与现有 11 个暂存和 2 个未跟踪文件路径无重叠。原树 `probe_pipeline_counter` 仍走 `shim_modules_full`，成功和错误分支均打印结果，不能证明实际生成路径通过。未见新的验收提交，不据此勾选任务。
 
 下一步按 T-01、T-01b 核原文、真实节点和实参诊断，再按 T-02～T-04 核 Counter、拒绝与回归。提交前确认 `checked_event.at` 和 `checked_events.rs` 已纳入，保留工程和编辑诊断注册。T-05、T-06 完成后向 1432 交研发线提交与同源事件结果，无需等待 Parser-027。
+
+2026-12-24 · stage: new · PLAN-1430 r3 · outcome: pass · next: work / T-01（沿用在途工作）。按用户裁定改为 Spark 单端签收，跨端移交 M8.5。保留原状态和证据，变更涉及的验收条件按本版重核。本次修订不计执行进度。
 
 ## 10. 待澄清事项
 

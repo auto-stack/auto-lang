@@ -4,8 +4,8 @@ status: executing
 feature_name: "M4 · 七类同源用例、真实宿主对照与第二批交接"
 author: [Codex]
 created_at: 2026-12-22
-updated_at: 2026-12-23
-plan_revision: 3
+updated_at: 2026-12-24
+plan_revision: 4
 supersedes_spec_components: [docs/specs/auto-test-case/aac-language-parity.md]
 new_spec_components: []
 touched_goals: []
@@ -48,6 +48,8 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 
 **准备与合流的分界**　准备阶段按 [1428](../reports/plan-1428.md) 的 `8125b5c` 八配置清单、[1429](../reports/plan-1429.md) 的 `conf-a`、`conf-b` 及 [1431](../reports/plan-1431.md) 的工程和会话序列核对来源。两个独立 Config 样本由 `2f7175c` 生成，未随八套配置重锁。保留原样本作对照，用同一配置和角色映射在候选生成器上复验后再计入同版结果。合流后以 1430 实际受检执行值与作者实参位置复验事件诊断，分列 `UNLOCATED`、原始 EOF 记录与可定位诊断。上游复审只作来源依据，T-02b 仍须在冻结组合重放。
 
+**2026-12-24 验收范围。** 仅在 Spark Linux ARM64 开发、执行、独立复审与签收。保留 T-00。待 1430 复审合入后执行 T-01 → T-02 → T-02b → T-03 → T-04。只读 AGE 对照须实跑，UI 构建首败不能按平台排除。027 已归档，1428 原锁继续作为正式对照，换包须先重锁并复验。 不要求每案同步 Windows、启动 Aunix 或交叉制备。仅平台专属项列输入、预期和后续归属，交 [M8.5](../design/strategy/v06-m4-m13-platforms.md#m85)。Spark 必验项、已知失败、负控和批量回归规则保持。
+
 ## 5. 详细设计
 
 1. 按[语言矩阵](../specs/auto-test-case/language-feature-matrix.md)复算当前清单，逐 ID 解释与 1422 的增删和分类。封存七类样本的源码、邻接文件、独立预期和适用阶段后再执行。保留无配对、声明跳过、失败及未执行的区别，历史 67 项 `AC-SCOPE-PYTHON` 按外部服务单列。Config 使用 1429 独立样本，公共分母不变。
@@ -68,7 +70,7 @@ T-00 已完成部分验证，实测范围见 §9。合流验收仍待执行。T-
 
 T-00 只验 V-01、V-03 的非事件部分。Rust scalar 和 JSON 各 100 步与生成版 scalar AV 的 4 步分列。Config 的零复用留待 T-02b 按实际语法核对，不能作为正复用证据。T-01 起才进入正式合流。新增 `tests/aac-syntax/tests/m4/consumer_replay.rs`，在同目录 `mod.rs` 串行登记。work 先跑具名反例与受影响完整组，review 独立复查，merge 在冻结提交复核并集。起始组为 `cargo t ace-aac ace-aac-frontend ace-aac-incremental ace-semantics ace-lowering ace-spark-av ace-spark-a2r auto-ace-config`。按实际触面补组，核新用例确实执行，记录首次失败、发现、执行、排除、未运行、耗时与版本。
 
-以 `AUTO_PLAN_ARTIFACTS="$P" M4_CORPUS_DUMP_MANIFEST=1 cargo t ace-aac-frontend` 重建清单。对同组 UI 只读源码执行 `cargo test --manifest-path ../auto-ui/Cargo.toml --offline --locked -p age-ace-session --test legacy_ui_events_and_lifecycle_1297 p1297_ev_send_args_updates_multiple_fields --target-dir "$P/ui-target"`，第二次把测试目标和过滤名换为 `--test s3`，保留其他参数。单独核 1431 的 Spark 诊断序列，进程实测归 M4-W。按 Parser-021 T-04 复核四个 Overlay 和八门示范语法的对应版本。复用证据须证明输入、执行者和检查等价，缺证或变动时补跑。对新增工程用同机同源记录冷编译、增量、峰值内存与复用数，避免把 1426 的 scalar 数值外推到组件。
+以 `AUTO_PLAN_ARTIFACTS="$P" M4_CORPUS_DUMP_MANIFEST=1 cargo t ace-aac-frontend` 重建清单。对同组 UI 只读源码执行 `cargo test --manifest-path ../auto-ui/Cargo.toml --offline --locked -p age-ace-session --test legacy_ui_events_and_lifecycle_1297 p1297_ev_send_args_updates_multiple_fields --target-dir "$P/ui-target"`，第二次把测试目标和过滤名换为 `--test s3`，保留其他参数。单独核 1431 的 Spark 诊断序列，Spark 真实进程交 UI 的 LSP 接入案，Windows 专属进程复验归 M8.5-C。按 Parser-021 T-04 复核四个 Overlay 和八门示范语法的对应版本。复用证据须证明输入、执行者和检查等价，缺证或变动时补跑。对新增工程用同机同源记录冷编译、增量、峰值内存与复用数，避免把 1426 的 scalar 数值外推到组件。
 
 | 检查 | 输入与动作 | 可独立核验的结果 |
 |---|---|---|
@@ -79,9 +81,9 @@ T-00 只验 V-01、V-03 的非事件部分。Rust scalar 和 JSON 各 100 步与
 ## 7. 验收标准
 
 - AC-01 · work · 七类正反例达到冻结的必验阶段，计数可重建，无未解释差异、跳过冒充通过或替代执行。见 V-01、V-02。
-- AC-02 · work · 真实 AGE 对照与 AACE 结果分别可重放，回退和负控有效，宿主实际采用与 Windows、Aunix 缺项有明确接手方。见 V-02、V-03。
+- AC-02 · work · 真实 AGE 对照与 AACE 结果分别可重放，回退和负控有效，宿主实际采用与 M8.5 待验项有明确接手方。见 V-02、V-03。
 - AC-03 · review · 核真实调用链、变异确实生效、独立预期、无隐藏回退、无遗漏、格式与新增告警，复核 SD-01。
-- AC-04 · merge · 冻结并集与交接可追溯，登记 [M4-W、M4-A](../design/strategy/v06-m4-m13-platforms.md#m4) 受影响项，归档并按守卫规则清理。
+- AC-04 · merge · 冻结并集与交接可追溯，核 Spark 同版实测和后续 M8.5 适用项，归档并按守卫规则清理。
 
 ## 8. 执行步骤
 
@@ -141,6 +143,8 @@ T-00 只验 V-01、V-03 的非事件部分。Rust scalar 和 JSON 各 100 步与
   - `1418`（`6a814b4e0`）与 `1436`（`d51298ef6` / `8b607017a`）已在本地 git 历史可达，供 T-01/T-04 核对。
   - **`1430 T-01b`：OPEN / 未合入**（`plan-1430-dev@ef7e6bf27`，11 个已修改 + 2 个未跟踪 WIP，最后修改 `2026-12-23 16:37`；严格阻塞 `PLAN-1432` `T-01～T-06`）。
 
+2026-12-24 · stage: new · PLAN-1432 r4 · outcome: pass · next: work / 1430 复审合入后 T-01。按用户裁定改为 Spark 单端签收，跨端移交 M8.5。保留原状态和证据，变更涉及的验收条件按本版重核。本次修订不计执行进度。
+
 ## 10. 待澄清事项
 
-若现有宿主不可在 Spark 构建，保留首败、依赖版本和最小重现，交 UI 负责人。必需的 AGE 对照在补验前保持未完成。最终主线候选与双端签收按路线另核。
+若现有宿主不可在 Spark 构建，保留首败、依赖版本和最小重现，交 UI 负责人。必需的 AGE 对照在补验前保持未完成。生产候选的跨端接管归 M8.5。

@@ -1,6 +1,6 @@
 # ACE架构总路线：统一编译、解释、JIT、转译与增量热重载
 
-> **2026-12-13 · v0.6 联合路线。** [Design 78](../78-v06-aace-and-product-architecture.md#bootstrap)和[版本路线](../../roadmap-v0.6.md#joint-m4-m13)取代以下旧版次。M6 验 Rust 服务，M7 同验 AAC、AAV、AA2R，M8 独立接管。Cranelift 继续发射用户原生程序。先用 AA2R → rustc 验证高性能 Gen1，区分编译器构建、编译用户工程和目标程序运行三类成本。§5 的深入优化按实测排期，直接 LLVM 后端不阻塞本版。
+> **2026-12-13 · v0.6 联合路线。** [Design 78](../78-v06-aace-and-product-architecture.md#bootstrap)和[版本路线](../../roadmap-v0.6.md#joint-m4-m13)取代以下旧版次。M6 验 Rust 服务，M7 同验 AAC、AAV、AA2R，M8 在 Spark 独立复建，M8.5 接管。Cranelift 继续发射用户原生程序。先用 AA2R → rustc 验证高性能 Gen1，区分编译器构建、编译用户工程和目标程序运行三类成本。§5 的深入优化按实测排期，直接 LLVM 后端不阻塞本版。
 
 ## 历次路线决策与技术依据
 
@@ -82,7 +82,7 @@
 | 828之后如何排期、哪些可以并行？ | [执行顺序与交接合同（2026-10-21更新）](../../plans/reports/ace-execution-order-and-incremental-compatibility-2026-10-20.md) | 优先817/818、827及820功能线；825/826择机插入，公共核心单写，独立消费层可并行 |
 | 语法、全局cache、ABI和元编程的共同约束在哪里？ | [Design39语法/增量](../39-ac-incremental-syntax-and-language-platform.md)、[40产物/cache](../40-compiler-artifacts-and-cache-lifecycle.md)、[41 ABI](../41-interface-metadata-and-foreign-abi.md)、[42语义/CTE](../42-semantic-metadata-inference-and-comptime.md) | 按涉及的接缝读取，不另建重复类型系统、store或解释器 |
 | Auto/Atom如何成为通用parser generator及语言工具平台？ | [Design39长期定位与路线](../39-ac-incremental-syntax-and-language-platform.md#language-tool-infrastructure) | CST/AST/HIR、生成器与小运行库、ABC/A2X插件和auto-edit/语义LSP分层；787有限实验与完整目标区分，本次仅设计 |
-| RACE 如何交接 AACE？ | [整体设计](../78-v06-aace-and-product-architecture.md#cutover)、[代际验收](aac-delivery-roadmap.md#v06-m7) | v0.6 M6 验 Rust FFI，M7 自举，M8 接管。机器后端另选。 |
+| RACE 如何交接 AACE？ | [整体设计](../78-v06-aace-and-product-architecture.md#cutover)、[代际验收](aac-delivery-roadmap.md#v06-m7) | v0.6 M6 验 Rust FFI，M7 自举，M8.5 接管。机器后端另选。 |
 | 现在实际已交付什么？ | [Spec总览](../../specs/overview.md)、[Spec索引](../../specs/INDEX.md)，按任务进入auto-ac/auto-hir/auto-semantics/auto-lang/vm/stdlib等模块 | current Spec为现状知识；代码/测试核实观察，Plan与收据确认具体交付。auto-av等拟议Spec必须先确认存在，不把计划中的路径当已交付 |
 | M1还缺什么、哪些M2能力已推进、865/863之后怎样收口？ | [2026-10-29 M1/M2收口对账](../../plans/reports/ace-m1-m2-closure-roadmap-2026-10-29.md) | 按缺口族列能力/判定owner、已立项/待立项与关闭条件；当前登记116行，旧gap不等净能力缺口；不是新验收通过记录 |
 
@@ -180,7 +180,7 @@ AutoShader的近期边界见[最小设计草案](autoshader-minimal-language-and
 
 用户已提高v0.6成熟度要求：M1核心框架成立，M2现有语言能力完整，M3 Auto/C/Rust/Python混合生态可用，M4产品迁移与旧框架替换；四项均为Rust版ACE，不是Auto主体自举。M2/M3交叉推进，基础FFI/必要宿主随语言扩面提前；M4按入口持续验证后收口。全示例按源码/依赖/资源/后端/平台/feature建立分母和独立oracle，不以typed fixture、改写示例、skip或隐式旧引擎fallback冒认兼容。
 
-本节原排期已被[联合 M4～M13](../../roadmap-v0.6.md#joint-m4-m13)取代。Rust 版成熟度与旧链退役继续在 M2 核实，AACE 在同一版本的 M7 与 M8 分阶段实施和接管。
+本节原排期已被[联合 M4～M13](../../roadmap-v0.6.md#joint-m4-m13)取代。Rust 版成熟度与旧链退役继续在 M2 核实，AACE 在同一版本的 M7 自举、M8 本机候选与 M8.5 接管。
 
 完整AJ/优化JIT、OSR/deopt、自主后端等不因兼容成熟度提高自动成为前置；所有现有Plan保持任务/进度/预算，后续按M2–M4缺口另拆Plan，既定D门与核心单写规则保持。完整合同与未达目标的处理见[版本合同](../../plans/reports/ace-milestones-version-boundary-2026-10-24.md)。
 

@@ -2,6 +2,8 @@
 
 ## v0.6 联合设计（2026-12-13）
 
+**2026-12-24 · AACE 研发与切换。** [M4～M8 仅 Spark 签收](78-v06-aace-and-product-architecture.md#platform-scope)，[M5 实现选择](78-v06-aace-and-product-architecture.md#ace-impl)与执行后端分开。[M8.5](strategy/v06-m4-m13-platforms.md#m85)按 Spark、ARM64 来宾、Windows、x64 来宾、正式替换的顺序验收。
+
 **2026-12-21 · M4 提前开展**　[Design 78 的独立研发线](78-v06-aace-and-product-architecture.md#aace-dev)与[生成式前端](78-v06-aace-and-product-architecture.md#generated-frontend)规定 AutoParser、AACE 和领域实现的职责。[首批基础](strategy/v06-m4-delivery-roadmap.md#spark-first)之后，[第二批工程与事件验证](strategy/v06-m4-delivery-roadmap.md#spark-second)按[生成模块的消费边界](78-v06-aace-and-product-architecture.md#m4-generated-consumers)在 Spark 独立开展。
 
 **2026-12-23 · M4 执行进度**　[Design 78](78-v06-aace-and-product-architecture.md#m4-parallel)记录严格恢复、外部生成包和旧表重建的交付边界。[当前排期](strategy/v06-m4-delivery-roadmap.md#entry)列出 1430、1432、1440 及 Parser-027 的依赖与交接。
@@ -16,7 +18,7 @@
 
 [Design 83 · DGX Spark 与 ARM64 原生 Linux](83-spark-native-linux-and-arm64.md)定义构建宿主、输出目标和执行机，覆盖 AV、A2R、直接 AC、FFI、AutoUI 和应用交付。[M3.5 路线](strategy/v06-m35-delivery-roadmap.md)与 M3 并行。[X0 三机部署](83-spark-native-linux-and-arm64.md#transfer)与 [X1～X4](strategy/v06-m35-delivery-roadmap.md#cross)共同支持 Spark 到 x86-64 Aunix 的应用交付。[C 开发通道](../guides/m35-spark-execution.md#dev-tunnel)已完成命令行验证，正式交付保留 B 主 A 备。[第二批四案](strategy/v06-m35-delivery-roadmap.md#batch2)在 Spark 推进原生 AV 窗口、A2R 开发包与 AC 对象和启动。
 
-[M3～M13 开发与双平台交付](83-spark-native-linux-and-arm64.md#windows-acceptance)规定普通案只在 Spark 实施、两端集中迁移与签收。[M3.5 D 线](strategy/v06-m35-delivery-roadmap.md#d-route)迁移工具，[L 线](strategy/v06-m35-delivery-roadmap.md#local-linux)验证 Weston 与 ARM64 KVM，[M4～M13](strategy/v06-m4-m13-platforms.md#windows-acceptance)按里程碑验收。
+[M3～M13 开发与双平台交付](83-spark-native-linux-and-arm64.md#windows-acceptance)规定普通案只在 Spark 实施，AACE 延至 M8.5 集中迁移。[M3.5 D 线](strategy/v06-m35-delivery-roadmap.md#d-route)迁移工具，[L 线](strategy/v06-m35-delivery-roadmap.md#local-linux)验证 Weston 与 ARM64 KVM，[M4～M13](strategy/v06-m4-m13-platforms.md#windows-acceptance)按里程碑验收。
 
 [M4～M13 开发机与目标平台](strategy/v06-m4-m13-platforms.md)按[整体设计的平台范围](78-v06-aace-and-product-architecture.md#platform-scope)分列 ARM64 与两组 AMD64 责任。[现有计划核查](../v06-plan-impact-2026-12-19.md)标出可迁任务与保留条件。
 

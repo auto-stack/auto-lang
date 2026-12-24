@@ -4,8 +4,8 @@ status: drafting
 feature_name: "M5 · AACE 模块依赖、装配来源与反向依赖检查"
 author: [Codex]
 created_at: 2026-12-23
-updated_at: 2026-12-23
-plan_revision: 1
+updated_at: 2026-12-24
+plan_revision: 2
 supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
@@ -40,13 +40,15 @@ Python 3 标准库、Cargo metadata/tree、1438 真实装配目录、源码位�
 
 **并行边界。** 独占新增脚本、装配读取示例、用例和说明。读取 [1438](../reports/plan-1438.md) 的闭包。1439 退役的工具不再作为活跃构建边。无需 1430、1432 或 1442 的新增输出。 计划簿基线 `master@004f112d4`，代码按 `aace-dev@c0db8f28f` 调查。沿用 1428 的 `profiles.locked.json` 及 `auto-parser@8125b5c`，不更换默认前端或修改其他仓。
 
+**2026-12-24 验收范围。** 仅在 Spark Linux ARM64 开发、执行、独立复审与签收。优先并行于 1442。按真实调用列 RACE 与 AACE、工具与运行依赖的归属，标出实现选择应透传到的入口。异机目标只核声明和依赖方向。 不要求每案同步 Windows、启动 Aunix 或交叉制备。仅平台专属项列输入、预期和后续归属，交 [M8.5](../design/strategy/v06-m4-m13-platforms.md#m85)。Spark 必验项、已知失败、负控和批量回归规则保持。
+
 ## 5. 详细设计
 
 1. 新增 `scripts/aace-module-dependencies.py`。同时保留声明条件和解析出的边，按 normal、build、dev、特性及宿主和目标分类。以两宿主 crate、`ace-source-query`、`ace-source-cte`、`ace-av` 和前端装配工具为根，列出可达的仓内路径。固定参数、配置和锁，排序并规范化路径，分开记录实际解析与未启用项。
 2. 由真实 `prepare-m4-profile` 生成 `aac` 和 `auto-plain`，由新增的 `tests/aac-syntax/examples/m5-module-inputs.rs` 调用 `reopen_assembled_profile` 既有校验后读取九个模块与清单。按模块标识解析实际 `use app`，排除注释和字符串，区分外部注入、缺项、重名及未支持的导入形式。对照真实 AV 装配，绝不以源码目录同名文件补缺。
-3. 新增 `docs/guides/aace-module-dependencies.md` 维护小型调用点清单。逐条核实 Auto 与 Rust 间生成、项目检查、语义查询、编译期调度、执行、结果准入的入口、所有模块、运行位置和替代条件。区分参考工具、验证依赖、运行必需、待判。检查原有分层规则，输出可复现的违规链及 M5 拆分优先级，完整图仅放材料目录。
+3. 新增 `docs/guides/aace-module-dependencies.md` 维护小型调用点清单。逐条核实 Auto 与 Rust 间生成、项目检查、语义查询、编译期调度、执行、结果准入的入口、所有模块、运行位置和替代条件。注明实现选择的调用边界，区分参考工具、验证依赖、运行必需、待判。检查原有分层规则，输出可复现的违规链及 M5 拆分优先级，完整图仅放材料目录。
 
-交付时在上述路线回填提交、已验证的调用者、剩余接入和两端差额，单独标明研发线与产品线的适用范围。
+交付时在上述路线回填提交、已验证的调用者、剩余接入和 M8.5 适用项，单独标明研发线与产品线的适用范围。
 
 ### 规范增量
 
@@ -71,7 +73,7 @@ Python 3 标准库、Cargo metadata/tree、1438 真实装配目录、源码位�
 - AC-01 · work · V-01、V-02 证明真实依赖、条件、反向路径可区分，覆盖合法和违规链。
 - AC-02 · work · V-03 证明装配和调用点有独立来源，交出含所有者、去留理由及后续验证方式的清单。
 - AC-03 · review · 独立复核 AC-01、AC-02 的真实调用、负控和兼容边界，核格式、告警、遗漏与 SD-01。
-- AC-04 · merge · 冻结复验通过，回填研发提交、适用平台、规范和交接结果，按仓规归档清理。
+- AC-04 · merge · Spark 冻结复验通过，回填研发提交、规范和 M8.5 适用项，按仓规归档清理。
 
 ## 8. 执行步骤
 
@@ -86,6 +88,8 @@ Python 3 标准库、Cargo metadata/tree、1438 真实装配目录、源码位�
 ## 9. 复审记录
 
 2026-12-23 · stage: new · PLAN-1441 r1 · outcome: pass · next: work（确认后从 T-01 开始）。仅完成起草，未实施，§6 尚未执行。
+
+2026-12-24 · stage: new · PLAN-1441 r2 · outcome: pass · next: work / T-01（确认后）。按用户裁定改为 Spark 单端签收，跨端移交 M8.5。保留原状态和证据，变更涉及的验收条件按本版重核。本次修订不计执行进度。
 
 ## 10. 待澄清事项
 
