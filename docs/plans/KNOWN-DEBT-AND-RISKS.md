@@ -8486,21 +8486,23 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：`a2x-rust` web emitter / `plan-041` 维护方。
 - **关闭条件**：在独立 worktree 中对齐该测试断言（或发射语义），通过 `cargo t auto-generation-core` 63/63 及下轮批量回归。
 
-## D-BATCH-1440-PLAN041-SUBSTR-ASSERT — plan-041 改了 `substr` 降级，跨 crate 断言未同步（OPEN，2026-12-24 PLAN-1440 batch 观测）
+## D-BATCH-1440-PLAN041-SUBSTR-ASSERT — plan-041 改了 `substr` 降级，跨 crate 断言未同步（CLOSED，2026-12-24，PLAN-1440 r2）
 
 - **现象**：2026-12-24 PLAN-1440 到期 `cargo t all` 批次（Spark Linux aarch64，`master@e5ae770c9`）`auto-generation-core` 59/61，失败 `shared_generation::backend_diagnostic_tests::web_legacy_text_uses_end_or_length_and_preserves_log_calls`：断言 `rust.contains("str_substr(&(text), start, other)")` 不成立，实际生成为 `(text).chars().skip((start).max(0) as usize).take((other).max(0) as usize).collect::<String>()`。
 - **归因**：提交 `4eac70aa5`（`fix(plan-041): align a2r web emitter with AV string/time/hash semantics`，2026-12-22）把 `crates/a2x-rust/src/web_lib.rs` 中 `substr` 的降级由 `a2r_std::str::str_substr(..)` 改为内联写法，未更新另一 crate 的这条断言。`shared_generation.rs` 自 1419 覆盖提交 `73cafd8f87` 起未改。代码生成与平台无关，1419 批次（Windows）该项为绿，故判为 `master` 上 1419 之后的产品线回归，不是 Linux 平台差异。**未裁定**应改断言还是改发射器：需 plan-041 维护方确认内联写法即预期语义。
 - **owner**：plan-041 / `a2x-rust` Web 发射器维护方。
 - **关闭条件**：确认 `substr` 预期降级后，同步 `backend_diagnostic_tests` 断言或回退发射器，`cargo t auto-generation-core` 61/61 PASS。
+- **关闭**：PLAN-1440 r2（`master@d8c5c19db`）把断言改为 plan-041 之后的标量降级写法，并加 `!contains("str_substr(")`。Linux 批次 `auto-generation-core` 61/61 PASS。
 
-## D-BATCH-1440-A2R727-LINUX-QUEUED-DEADLINE — Linux 上排队 job 到期返回 `Transport` 而非 `Timeout`（OPEN，2026-12-24 PLAN-1440 batch 观测）
+## D-BATCH-1440-A2R727-LINUX-QUEUED-DEADLINE — Linux 上排队 job 到期返回 `Transport` 而非 `Timeout`（OPEN，2026-12-24 PLAN-1440 batch 观测；Linux 侧已由 PLAN-1440 r2 修复，待 Windows 复验）
 
 - **现象**：同批次 `a2r-std` 118/119，失败 `http::client::tests::plan727_execute_queued_deadline_bounded`：期望 `Err(Timeout)`，实际 `Err(Transport("error sending request for url (http://127.0.0.1:…/queued)"))`。隔离重跑 3 次全部失败，不是时序抖动。
 - **归因**：`crates/a2r-std/src/http/client.rs` 自 1419 起未改（窗口内 `4eac70aa5` 只动了该 crate 的 `Cargo.toml` 与 `time.rs`），1419 Windows 批次为绿。属 Linux 上既有的行为差异，首次由 Linux 批次暴露；是否为产品缺陷（排队期限的错误分类）**未定论**，未深入传输层。
 - **owner**：`a2r-std` HTTP 客户端维护方。
 - **关闭条件**：定位 Linux 上排队期限路径的错误映射，修正后 Linux 与 Windows 上该测试均 PASS。
+- **进展（2026-12-24，PLAN-1440 r2）**：根因是测试夹具而非产品映射——桩服务器只接受一次连接，job1 到期释放许可后监听已退出，job2 得 `ECONNREFUSED` → `Transport`。夹具改为循环接受并保持连接后，job2 走到自己的期限得 `Timeout`；产品 `client.rs` 未改。Linux PASS（`master@d8c5c19db`）。关闭条件中的 Windows 一侧未执行，故保持 OPEN。
 
-## D-BATCH-1440-WINDOWS-ONLY-TESTS — 七项测试隐含 Windows 假设，在 Linux 上必然失败（OPEN，2026-12-24 PLAN-1440 batch 观测）
+## D-BATCH-1440-WINDOWS-ONLY-TESTS — 七项测试隐含 Windows 假设，在 Linux 上必然失败（OPEN，2026-12-24 PLAN-1440 batch 观测；Linux 侧已由 PLAN-1440 r2 修复，待 Windows 复验）
 
 - **现象**：同批次 7 项，1419 Windows 批次全部为绿，相关 crate 在窗口内无代码变更：
   - `auto-project-model` · `generation_request_tests::t02_v02_paths_resolve_against_root`：断言 `"E:/abs"` 原样透传，Linux 上得到 `proj/ui/E:/abs`（盘符路径不是绝对路径）。
@@ -8510,13 +8512,15 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **归因**：测试的平台假设，非 `master` 窗口内回归。后果是 Linux 整仓批次无法全绿。
 - **owner**：各 crate 测试维护方；是否把 ACE 会话宿主桥接扩到 Linux 属设计决策。
 - **关闭条件**：逐项裁定——加 `#[cfg(windows)]`/平台分支、改为平台无关断言，或补齐 Linux 实现；裁定后 Linux 批次中这 7 项不再计红，且 Windows 批次保持为绿。
+- **进展（2026-12-24，PLAN-1440 r2，`master@d8c5c19db`）**：逐项裁定并落地——盘符路径、tauri mock 地址改为按平台取值；`/STACK` 测试的期望值随平台取值（产品本就只在 MSVC 注入）；4 项 notebook 测试加 `#[cfg(windows)]`（`ensure_session_host` 在非 Windows 按设计返回 false）。Linux 批次中这 7 项不再计红。关闭条件中的“Windows 批次保持为绿”未执行，故保持 OPEN。tauri mock 在 Linux 上报 `Plugin not found` 的根因仍未深挖（测试已不再依赖它）。
 
-## D-BATCH-1440-AUTO-APE-PYTHON-PATH — `auto-ape` 三项测试以 `python` 名 spawn，Spark 上不存在（OPEN，2026-12-24 PLAN-1440 batch 观测）
+## D-BATCH-1440-AUTO-APE-PYTHON-PATH — `auto-ape` 三项测试以 `python` 名 spawn，Spark 上不存在（CLOSED，2026-12-24，PLAN-1440 r2）
 
 - **现象**：同批次 `auto-ape` 37/40，失败 `tests::{managed_lsp_stdio_jsonrpc_lifecycle_sha256_and_permission_controls, process_task_streaming_truncation_timeout_cancel_and_revoke_reap, lsp_session_manager_deep_bridge_and_revoke_reap}`，均 `Io(Os { code: 2, kind: NotFound })`（`tests.rs:2198`、`:4027`、`:4853`）。
 - **归因**：测试以 `Some(&["python"])` 作为托管 LSP 可执行名；Spark 的 PATH 只有 `/usr/bin/python3`。环境配置问题，非代码回归。
 - **owner**：`auto-ape` 测试维护方 / Spark 环境配置。
 - **关闭条件**：提供 `python`（如 `python-is-python3`）或让测试按平台探测解释器名后，`cargo t auto-ape` 40/40 PASS。
+- **关闭**：PLAN-1440 r2（`master@d8c5c19db`）让测试按平台取解释器名（常量 `PY`，11 处）。Linux 批次 `auto-ape` 40/40 PASS；未改 Spark 环境。
 
 ## D-BATCH-1440-WEB-MIGRATION-HISTORY-PIN — 治理测试钉住的历史提交不在本克隆（OPEN，2026-12-24 PLAN-1440 batch 观测）
 
@@ -8524,3 +8528,10 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **归因**：`scripts/test-governance/test_identity_migrations.py` 按迁移文档的 `source_commit` 读取原始清单并核对 SHA-256；Spark 这份克隆没有该提交（非浅克隆，`git fetch origin` 后仍不可达，本地与远端 `master` 同为 `e5ae770c9`）。同一 `master` 在 Windows 上通过，说明那台仓库持有该对象。检出历史不完整，非代码回归。
 - **owner**：测试治理维护方 / Spark 检出。
 - **关闭条件**：取回该提交（或由维护方重绑 `source_commit` 为现行历史可达的等价提交）后，`web-delivery-controls` 19/19 PASS。
+
+## D-BATCH-1440-AACE-DESIGN59-PIN — `eac3a827c` 改了被 `aac_baseline` 钉住的设计文档 59，七项测试报身份不匹配（OPEN，2026-12-24 PLAN-1440 r2 合入后批次观测）
+
+- **现象**：PLAN-1440 r2 合入后的整仓批次（Spark Linux aarch64，`master@d8c5c19db`）`auto-test-cases+case-pilot` 37/44，失败 `aac_baseline::tests::{v01..v06, roadmap_pin_rejects_stale_tampered_or_missing_row_and_restores}` 共 7 项：`profile.identity.design59: identity docs/design/59-aac-native-bootstrap-and-compiler-subject.md sha256 mismatch: pinned 1345DE82F8F2A4FF actual e4ff16ca7a1d…`。
+- **归因**：提交 `eac3a827c`（`docs(aace): accept M4-M8 on Spark and gate dual-track product migration on M8.5`，2026-12-24）修改了该设计文档（3 行），未同步基线配置里钉住的 sha16。与 PLAN-1440 r2 的改动无关（r2 只动测试代码，不触及 `auto-test-cases` 与该文档）；上一批（`master@e5ae770c9`）该组为绿。
+- **owner**：`eac3a827c` 的作者 / AAC 基线（`profiles.locked.json`）维护方。
+- **关闭条件**：裁定该文档改动是否属于基线范围——属于则更新钉住的身份并重跑基线认证，不属于则回退文档；裁定后 `cargo t auto-test-cases` 全绿。

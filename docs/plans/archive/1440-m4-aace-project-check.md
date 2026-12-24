@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1440
-status: reviewed
+status: archived
 feature_name: "M4 · AACE 生成前端的只检查入口与跨文件诊断响应"
 author: [Codex]
 created_at: 2026-12-23
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-source-frontend.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-lang/a2r-std, auto-lang/auto-ape, auto-lang/auto-api-gen, auto-lang/auto-playground, auto-lang/auto-project-model, auto-lang/auto-generation-core]
-current_step: 9
+current_step: 10
 total_steps: 11
 ---
 
@@ -111,8 +111,8 @@ Auto 源模块、已锁生成包、ARM64 AV、Rust 进程驱动和独立解码�
 - [x] T-07 · work · 接 T-06，为 4 项 Windows 专属测试加门控，并让 1 项 MSVC 专属期望随平台取值，核 `scripts/test-groups.toml` 与治理账本无需随动。V-05，AC-06。
 - [x] T-08 · work · 接 T-07，在 Linux 重跑受影响的固定组 `a2r-std`、`auto-ape`、`auto-project-model`、`auto-playground`、`auto-api-gen`、`auto-generation-core`、`web-delivery-controls`，记录逐项结果。V-06，AC-06。
 - [x] T-09 · review · 接 T-08，独立沿 §6 重验 V-04～V-06，核产品零改动、无断言放宽、门控范围最小。AC-07。
-- [ ] T-10 · merge · 接 T-09，合入 `master`，关闭 `D-BATCH-1440-PLAN041-SUBSTR-ASSERT`、`-A2R727-LINUX-QUEUED-DEADLINE`、`-WINDOWS-ONLY-TESTS`、`-AUTO-APE-PYTHON-PATH`，重跑整仓 `cargo t all` 并推进收据，回填报告后归档清理。AC-08。
-- [ ] T-11 · work · （阻塞）`scripts/test-governance/web-test-migrations.json` 钉住的历史提交 `e45399a63` 不在 Spark 克隆中，需从 Windows 机带入该对象或由维护者重新绑定；解阻前 `D-BATCH-1440-WEB-MIGRATION-HISTORY-PIN` 保持 OPEN，`web-delivery-controls` 组保持红。
+- [x] T-10 · merge · 接 T-09，合入 `master`，关闭 `D-BATCH-1440-PLAN041-SUBSTR-ASSERT`、`-A2R727-LINUX-QUEUED-DEADLINE`、`-WINDOWS-ONLY-TESTS`、`-AUTO-APE-PYTHON-PATH`，重跑整仓 `cargo t all` 并推进收据，回填报告后归档清理。AC-08。
+- [ ] T-11 · work · （阻塞，未执行，计划带此项归档）`scripts/test-governance/web-test-migrations.json` 钉住的历史提交 `e45399a63` 不在 Spark 克隆中，需从 Windows 机带入该对象或由维护者重新绑定；解阻前 `D-BATCH-1440-WEB-MIGRATION-HISTORY-PIN` 保持 OPEN，`web-delivery-controls` 组保持红。
 
 ## 9. 复审记录
 
@@ -186,6 +186,9 @@ Auto 源模块、已锁生成包、ARM64 AV、Rust 进程驱动和独立解码�
 | new | 1440 r2 | 2 | pass | 追加 T-06～T-11；无规范增量；Windows 门控效果在 Spark 不可验，T-11 阻塞 | work（T-06） |
 | work | 1440 r2 | 2 | pass | T-06～T-08 完成，提交 `8afebbfae`（专树 `~/.codex/worktrees/lang-1440-p2/auto-lang`，分支 `plan-1440-p2-dev`，基线 `master@85819d8b8`）。仅测试代码，`crates/**/src` 非测试改动为零。下一步 review（T-09） | review（T-09） |
 | review | 1440 r2 | 2 | pass | phase 复核，`reviewed_commit` `8afebbfae`，0 阻塞发现；复核人重跑六组 279/279，独立重做 3 个文件的还原负控。见[复核记录](../../reviews/plan-1440.md#independent-phase-review--plan-1440-r2第二阶段-t06t-08)。下一步 merge（T-10） | merge（T-10） |
+| merge | 1440 r2 | 2 | pass | `landed`：变基到 `master@81a556060` 后快进，交付提交 `d8c5c19dba2fa7395323ede210d5cc3ff0e332ce`（代码 `9d5cc5c48` 与复核提交零差异；合入门六组 279/279，9.8 s）。`archived`：收据、报告 §5、债务已更新并随本提交入库。T-11 阻塞未执行，随归档保留。见[报告](../../reports/plan-1440.md) | 已归档；待办见 §10 |
+
+**第二阶段合入后整仓批次（2026-12-24，`master@d8c5c19db`）。** 准备 92.9 s，运行 42.0 s，35 个调用 1660 项：32 通过、2 失败、1 不适用，`gate_passed=false`。上一批 12 项 Rust 红在 Linux 全部转绿。剩余：`web-delivery-controls` 1 项（已知红，T-11 阻塞）；`auto-test-cases+case-pilot` 7 项新红（`eac3a827c` 改设计文档 59，`aac_baseline` 钉住的哈希未同步，登记 `D-BATCH-1440-AACE-DESIGN59-PIN`）。**占用违规记录**：起跑时另一会话的 `cargo nextest archive`（`ace-aac-host-conformance`）与 rustc 仍在运行，未等待即起跑。结果文件 `plan-artifacts/plan-1440/auto-lang/batch-all-p2/run/results.json`，SHA-256 `1387482332bdff9617ea311b9b055f75ddf90d443afc3151031bb2c8a271c47a`。
 
 **第二阶段 work 证据（2026-12-24，Spark Linux aarch64）。**
 
@@ -207,5 +210,7 @@ Auto 源模块、已锁生成包、ARM64 AV、Rust 进程驱动和独立解码�
 第二阶段待解阻与未验范围（2026-12-24）：
 
 1. `D-BATCH-1440-WEB-MIGRATION-HISTORY-PIN`：治理测试钉住的提交 `e45399a633a1dcf74f70943cf2d2c663791589a6` 不在 Spark 克隆、origin 及本机各仓，需从 Windows 机带入对象或由维护者重绑，T-11 阻塞。
-2. 5 项 `#[cfg(windows)]` 门控在 Windows 上的实际执行未在 Spark 验证，须在 Windows 机复验后才可声称不降覆盖。
+2. 4 项 `#[cfg(windows)]` 门控与 `/STACK` 平台化期望在 Windows 上的实际执行未在 Spark 验证，须在 Windows 机复验后才可声称不降覆盖。
+4. `D-BATCH-1440-AACE-DESIGN59-PIN`：`eac3a827c` 改了设计文档 59，`aac_baseline` 7 项红，须由基线维护方裁定后重钉或回退。
+5. 两条债务（`-A2R727-LINUX-QUEUED-DEADLINE`、`-WINDOWS-ONLY-TESTS`）Linux 侧已修，待 Windows 批次转绿后关闭。
 3. 13 项红均属 `master`；研发线 `aace-dev` 与 `master` 已分叉（研发线领先 74 提交、未推送 49 提交），第二阶段修复不自动进入研发线。

@@ -2,7 +2,7 @@
 
 2026-12-24 · r7 · [版本路线](../../roadmap-v0.6.md#joint-m4-m13) · [研发分支](../78-v06-aace-and-product-architecture.md#aace-dev) · [前端职责](../78-v06-aace-and-product-architecture.md#generated-frontend) · [AutoParser Phase 8](../../../../auto-parser/docs/design/roadmap.md#phase8)
 
-**M4 语言仓已归档 11/15 案。** [首批](#spark-first) 5/5、[第二批](#spark-second) 4/7、[第三批](#spark-third) M4 两案 2/2、[第四批](#closure) 0/1。1440 第一期已交、第二期在途，1430 实施中，1432 已完成准备并等待 1430，1446 为新立草案（待 1430 合入后承接受检 HIR 的 spec 类型形参，不阻塞 1430 → 1432）。1439 计入 [M5](v06-m5-delivery-roadmap.md#spark)。分母只计已取号的语言仓 M4 研发案，宿主与解析器按实际交付单列，M4 仅在 Spark 验收，当前尚未签收。
+**M4 语言仓已归档 11/15 案。** [首批](#spark-first) 5/5、[第二批](#spark-second) 4/7、[第三批](#spark-third) M4 两案 2/2、[第四批](#closure) 0/1。1440 第一期已交、第二期（Spark 批量回归红项的测试修复）已合入 `master@d8c5c19db`，1430 实施中，1432 已完成准备并等待 1430，1446 为新立草案（待 1430 合入后承接受检 HIR 的 spec 类型形参，不阻塞 1430 → 1432）。1439 计入 [M5](v06-m5-delivery-roadmap.md#spark)。分母只计已取号的语言仓 M4 研发案，宿主与解析器按实际交付单列，M4 仅在 Spark 验收，当前尚未签收。
 
 <a id="entry"></a>
 
