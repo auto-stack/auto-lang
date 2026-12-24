@@ -490,7 +490,6 @@ fn safe_active_name(s: &str) -> bool {
 
 struct Preflight {
     sdk_root: PathBuf,
-    tool_path: PathBuf,
     tool_display: PathBuf,
     trusted_path: PathBuf,
     manifest: Manifest,
@@ -780,7 +779,6 @@ fn preflight(install_root: &Path, trusted_path: &Path) -> Result<Preflight, Reje
 
     Ok(Preflight {
         sdk_root,
-        tool_path,
         tool_display,
         trusted_path: trusted_canon,
         manifest,
@@ -792,11 +790,11 @@ fn run_tool(tool: &Path, args: &[&OsStr]) -> std::io::Result<std::process::Outpu
     Command::new(tool).env_clear().args(args).output()
 }
 
-fn print_tool_failure(label: &str, output: &std::process::Output, code: &str) -> Reject {
+fn print_tool_failure(label: &str, output: &std::process::Output, code: &'static str) -> Reject {
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     Reject {
-        code: "tool-failed",
+        code,
         detail: format!(
             "{label} failed (exit {:?})\n--- tool stdout ---\n{}\n--- tool stderr ---\n{}",
             output.status.code(),

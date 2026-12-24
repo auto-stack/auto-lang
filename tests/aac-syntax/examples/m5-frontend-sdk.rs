@@ -1346,13 +1346,6 @@ fn verify_sdk(sdk_dir: &Path, trusted_path: &Path) -> Result<VerifiedSdk, String
 // Independent Rust reference
 // ---------------------------------------------------------------------------
 
-const OVERLAY_NAMES: [&str; 4] = [
-    "auto-age",
-    "auto-config",
-    "auto-file-mode",
-    "auto-ui-component",
-];
-
 fn reference_grammar(config: &str) -> Result<GrammarProgram, String> {
     let locked = locked_profile(config).ok_or_else(|| format!("unknown config `{config}`"))?;
     let mut overlay_refs: Vec<&str> = Vec::with_capacity(locked.overlays.len());
@@ -1366,7 +1359,6 @@ fn reference_grammar(config: &str) -> Result<GrammarProgram, String> {
         };
         overlay_refs.push(src);
     }
-    let _ = OVERLAY_NAMES;
     if overlay_refs.is_empty() {
         compile_profile_overlay(AUTO_SOURCE_GRAMMAR, Some(locked.profile), &[])
             .map_err(|e| format!("reference grammar: {e:?}"))
@@ -1683,7 +1675,6 @@ fn normalize_auto_output(raw: &str) -> Result<String, String> {
 }
 
 fn run_av_auto(tag: &str, files: &[(String, String)]) -> Result<String, String> {
-    let t0 = std::time::Instant::now();
     let (raw_std_inputs, needs_in) =
         ace_source_query::modules::packages::assemble_auto_package_stdlib_inputs(files);
     let mut inputs = retain_reachable_std_inputs(raw_std_inputs, files);
@@ -1703,7 +1694,6 @@ fn run_av_auto(tag: &str, files: &[(String, String)]) -> Result<String, String> 
     if needs_in {
         caps.push(ace_core::source::packages::IN_CAPABILITY.to_string());
     }
-    let inputs_len_placeholder = inputs.len();
     let product = ace_source_query::modules::packages::compile_package_product_auto(
         &inputs,
         "app::main",
@@ -1720,7 +1710,6 @@ fn run_av_auto(tag: &str, files: &[(String, String)]) -> Result<String, String> 
             ds[0].diagnostic.span.end
         )
     })?;
-    let t_compile = t0.elapsed();
     let dir = std::env::temp_dir().join(format!(
         "m5-sdk-av-{tag}-{}-{}",
         std::process::id(),
@@ -1730,7 +1719,6 @@ fn run_av_auto(tag: &str, files: &[(String, String)]) -> Result<String, String> 
     std::fs::create_dir_all(&dir)
         .map_err(|e| format!("create AV scratch {}: {e}", dir.display()))?;
     let result = (|| -> Result<String, String> {
-        let t_av0 = std::time::Instant::now();
         let av = ace_av::modules::packages::PackageAvTarget::cold(&dir, &product)
             .map_err(|e| format!("av cold {tag}: {e}"))?;
         let limits = ExecLimits {
@@ -1738,21 +1726,8 @@ fn run_av_auto(tag: &str, files: &[(String, String)]) -> Result<String, String> 
             wall: std::time::Duration::from_secs(60),
             ..ExecLimits::default()
         };
-        let t_cold = t_av0.elapsed();
-        let t_exec0 = std::time::Instant::now();
         let (out, _trace) =
             ace_av_core::execute_program(&av.current, &limits, &ace_av_core::CancelFlag::default());
-        let t_exec = t_exec0.elapsed();
-        if std::env::var_os("M5SDK_TIMING").is_some() {
-            eprintln!(
-                "TIMING compile={:?} cold={:?} exec={:?} inputs={} files={}",
-                t_compile,
-                t_cold,
-                t_exec,
-                inputs_len_placeholder,
-                files.len()
-            );
-        }
         drop(av);
         match out {
             ExecOutcome::Success {

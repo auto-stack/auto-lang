@@ -39,6 +39,9 @@ done
 [ -n "$WORK" ] || usage
 [ -n "$CASE" ] || usage
 [ -d "$DELIVERY" ] || { echo "delivery dir missing: $DELIVERY" >&2; exit 2; }
+DELIVERY="$(cd "$DELIVERY" && pwd -P)"
+mkdir -p "$WORK"
+WORK="$(cd "$WORK" && pwd -P)"
 
 for cfg in scalar auto auto-plain; do
     [ -d "$DELIVERY/$cfg/package" ] || { echo "missing $DELIVERY/$cfg/package" >&2; exit 2; }
@@ -145,6 +148,9 @@ install_version() {
 
 run_consumer() {
     local root_arg="$1" trusted="$2" mode="$3" source="${4:-}" out="$5"
+    local tmpdir="$RUN/tmp-$CASE-$$"
+    rm -rf "$tmpdir"
+    mkdir -p "$tmpdir"
     local -a args=(--install-root "$root_arg" --trusted "$trusted")
     if [ "$mode" = "verify-only" ]; then
         args+=(--verify-only)
@@ -152,9 +158,12 @@ run_consumer() {
         args+=(--source "$source")
     fi
     set +e
-    ( cd "$CONSUMER" && "$CONSUMER_BIN" "${args[@]}" ) >"$out" 2>"$out.err"
+    ( cd "$CONSUMER" && env -i \
+        PATH="$PATH" HOME="$RUN/home" CARGO_HOME="$RUN/cargo-home" TMPDIR="$tmpdir" \
+        "$CONSUMER_BIN" "${args[@]}" ) >"$out" 2>"$out.err"
     local rc=$?
     set -e
+    rm -rf "$tmpdir"
     return "$rc"
 }
 
@@ -198,23 +207,27 @@ case_v01_parse() {
     install_version "$DELIVERY/$cfg/package" "$root_abs" pkg
     local source="$CONSUMER/samples/$sample.at"
     out="$RUN/v01-$cfg-$sample.out"
-    if [ "$cfg" = "scalar" ] && [ "$sample" = "legal" ] && command -v strace >/dev/null 2>&1; then
-        # Scalar legal additionally traces file access: only installed paths,
-        # system loader files, and the runtime source/samples are permitted.
-        local trace="$RUN/v01-scalar.trace"
+    if command -v strace >/dev/null 2>&1; then
+        # Trace every V-01 parse: only the installed SDK copy, system loader
+        # files, and the consumer-provided runtime source/samples are allowed.
+        local trace="$RUN/v01-$cfg-$sample.trace"
+        local tmpdir="$RUN/tmp-trace-$cfg-$sample-$$"
+        rm -rf "$tmpdir"; mkdir -p "$tmpdir"
         set +e
-        ( cd "$CONSUMER" && \
+        ( cd "$CONSUMER" && env -i \
+          PATH="$PATH" HOME="$RUN/home" CARGO_HOME="$RUN/cargo-home" TMPDIR="$tmpdir" \
           strace -f -e trace=openat,open,stat,newfstatat,access,execve -o "$trace" \
             "$CONSUMER_BIN" --install-root "$root_rel" --trusted "$trusted" --source "$source" ) \
             >"$out" 2>"$out.err"
         local rc=$?
         set -e
-        [ "$rc" -eq 0 ] || { cat "$out.err" >&2; fail "V-01 scalar traced parse failed"; }
-        grep -Fq "$root_abs/pkg/closure/" "$trace" || fail "V-01 scalar trace missing loaded installed closure"
+        rm -rf "$tmpdir"
+        [ "$rc" -eq 0 ] || { cat "$out.err" >&2; fail "$label traced parse failed"; }
+        grep -Fq "$root_abs/pkg/closure/" "$trace" || fail "$label trace missing loaded installed closure"
         for f in "${FORBID[@]}" "$DELIVERY"; do
             if grep -Fq "$f" "$trace"; then
                 grep -F "$f" "$trace" >&2 || true
-                fail "V-01 scalar hidden read of forbidden path: $f"
+                fail "$label hidden read of forbidden path: $f"
             fi
         done
     else
@@ -321,6 +334,21 @@ case_v02_rejections() {
     chmod 755 "$root_abs/pkg/tool/ace-aac-frontend-sdk"
     run_consumer "$root_rel" "$trusted" verify-only "" "$RUN/bad-same-name.out" || true
     assert_reject_case "$RUN/bad-same-name.out" "tool-sha-mismatch" "V-02 same-name tool"
+
+    # 5c. Same-name fake tool with BOTH outer manifests rewritten to its digest:
+    # the receiver still refuses because the fake implementation does not
+    # produce the required verify contract (self-declared identity is not enough).
+    make_bad same-name-outer-updated
+    printf '%s\n' "$fake_script" > "$root_abs/pkg/tool/ace-aac-frontend-sdk"
+    chmod 755 "$root_abs/pkg/tool/ace-aac-frontend-sdk"
+    fake_len="$(wc -c < "$root_abs/pkg/tool/ace-aac-frontend-sdk" | tr -d ' ')"
+    fake_sha="$(sha256sum "$root_abs/pkg/tool/ace-aac-frontend-sdk" | awk '{print $1}')"
+    bad_trusted="$RUN/trusted/bad-same-name-updated.m5sdk"
+    cp "$trusted" "$bad_trusted"
+    sed -i -e "s|^tool_bytes .*|tool_bytes ${fake_len}|" -e "s|^tool_sha256 .*|tool_sha256 ${fake_sha}|" \
+        "$root_abs/pkg/manifest.m5sdk" "$bad_trusted"
+    run_consumer "$root_rel" "$bad_trusted" verify-only "" "$RUN/bad-same-name-updated.out" || true
+    assert_reject_case "$RUN/bad-same-name-updated.out" "tool-output-invalid" "V-02 same-name tool with outer digest updated"
 
     make_bad missing-runtime-dep
     bad_trusted="$RUN/trusted/bad-lib.m5sdk"
