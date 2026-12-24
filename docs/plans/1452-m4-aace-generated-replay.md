@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1452
-status: drafting
+status: execution_done
 feature_name: "M4 · 生成前端七类同源回放与语义对齐"
 author: [Codex]
 created_at: 2026-12-24
@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-test-case/aac-language-parity.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-test-case]
-current_step: 0
+current_step: 4
 total_steps: 6
 ---
 
@@ -78,10 +78,10 @@ work、review 用 `cargo test --offline --locked -p ace-aac-syntax-conformance -
 
 Spark 主检出 `master` 仅维护计划与路线。使用已从 `aace-dev@3282820921` 建立的 `plan-1452-dev` 专树 `~/.codex/worktrees/lang-1452/auto-lang`。登记 `P=~/autostack/plan-artifacts/plan-1452`，本案材料和外置缓存只写该目录，仓间依赖用真实同级检出，不建链接。每步按任务号登记进度，§9 留实际提交、命令、首败、复验、执行与排除数、耗时和未验项。
 
-- [ ] T-01 · work · 接 1451，核 `FROZEN_REPLAY` 与清单基数，固定配置、最深阶段和 1436 参考差额。V-01～03，AC-01。
-- [ ] T-02 · work · 接 T-01，接 `corpus.rs` 生成执行者与真实模块，验证普通函数、别名、借用。V-01，AC-01。
-- [ ] T-03 · work · 接 T-02，在 `consumer_replay.rs` 补其余四类回放和拒绝，分离参考与补充样本。V-02、03，AC-01。
-- [ ] T-04 · work · 接 T-03，核比较器、哨兵、清单晋级与全部负控，执行 §6 并集。V-04，AC-02。
+- [x] T-01 · work · 接 1451，核 `FROZEN_REPLAY` 与清单基数，固定配置、最深阶段和 1436 参考差额。V-01～03，AC-01。
+- [x] T-02 · work · 接 T-01，接 `corpus.rs` 生成执行者与真实模块，验证普通函数、别名、借用。V-01，AC-01。
+- [x] T-03 · work · 接 T-02，在 `consumer_replay.rs` 补其余四类回放和拒绝，分离参考与补充样本。V-02、03，AC-01。
+- [x] T-04 · work · 接 T-03，核比较器、哨兵、清单晋级与全部负控，执行 §6 并集。V-04，AC-02。
 - [ ] T-05 · review · 接 T-04，独立核七类路径、矩阵和变异结果。AC-03。
 - [ ] T-06 · merge · 接 T-05 通过，核冻结并集和批次，合回 `aace-dev`，沉淀 SD-01、报告及路线，归档并守卫清理。AC-04。
 
@@ -90,6 +90,17 @@ Spark 主检出 `master` 仅维护计划与路线。使用已从 `aace-dev@32828
 2026-12-24 · stage: new · PLAN-1452 r1 · outcome: pass · next: 1451 交付且在新树可复建后 work / T-01。用户已同意 `master@a4c1d323e5` 的 M4 路线 r13 §1.1 五案范围，Spark 取号提交 `f55652e7c8`。本次为立案核对，未实施、未运行 §6。
 
 2026-12-24 · 排期更新。`plan-1452-dev` 已从 `aace-dev@3282820921` 建树，含 1451 的 `9ed84a22fc` 和 1450 的事件入口。按 [1451 交接](../reports/plan-1451.md) 以 `auto-parser@c72274ca65aeb6cad5f6ffbe3a600597f8321b4b` 在本树复建。1449 未合入时沿用 1406，独立准备 Gen1，不等 1449、1453 或 UI。当前 `drafting` 0/6，未计入实施或复建结果。
+
+2026-12-24 · stage: work · PLAN-1452 r1 · outcome: execution_done · next: review / T-05（AC-03）。
+
+- **树与基线**：`~/.codex/worktrees/lang-1452/auto-lang`，`plan-1452-dev`，基线 `aace-dev@3282820921`，因 1449/1453 同期合入已变基到 `aace-dev@d81cdb1f8d4f70853cc8c8d5553ac8a8b8359316`。实现提交 `adeed71e10`（7 文件，+2592/−95）：`tests/aac-syntax/tests/m4/corpus.rs`、`consumer_replay.rs`、新增回放子模块 `consumer_replay_generated.rs`、共享准备模块 `src/m4_generated_replay.rs`、准备工具 `examples/m4-generated-replay.rs`、`src/lib.rs` 模块注册与 `docs/specs/auto-test-case/aac-language-parity.md` §5.1.1（SD-01）。1453 的 `incremental.rs` 与恢复路径未改。
+- **T-01（配置/清单/参考差额）**：生成包按 1451 重锁的 `auto-parser@c72274ca65aeb6cad5f6ffbe3a600597f8321b4b`，八配置与六角色样本只读；适用配置固定为普通函数 `scalar`、别名/借用/插值 `auto`、`1095` `age-h0`（Counter 补充 `age-component`）、配置 `config-document`（独立 `conf-a/conf-b`）、增量 `scalar`；原 `scalar` 差异 35/19/241/14 行保留为基线列。清单 dump（`M4_CORPUS_DUMP_MANIFEST=1`）重建为 47 文件、821 Case、3104 检查、69 未配对，四项 Δ 均为 0，公共分母未变。
+- **T-02/T-03（七类真实调用）**：`FROZEN_REPLAY` 增补 `config`/`baseline_config`/`generator`/`actual_runner`/`generated_executor`/`applicable` 列。真实生成前端经 `aace_generated_frontend.at::frontend_observe_semantic_source` 预制备原生驱动取身份、严格/容错结果、捕获、CST、原始诊断和十列 AST；普通函数另经生成前端闭合驱动（38 模块，预制备 ABC units）追到共享 binding/typecheck/core HIR/base MIR/ABC，`14` 与改常量后的 `17` 由 ABC 真实执行得到，缺右括号负例 `strict=-7`、诊断 `0..24`、无 ABC。别名/借用 `auto` 档生成版与 Rust/手写 CST 零差，名称/类型/受检 MIR/ABC 经 `AAC1053_GEN1_DIR`（1449 模式清单 release，实际注册手写 `aac` semantic_frontend，测试核源码身份）执行得 42，负例 `source.operator-ambiguous 0 110..113` / `verify.mut-conflict 0 121..126` 无 ABC。插值 `auto` 捕获 `(5056, 363..365)="v="`、AST 标志 8/16、分隔符错例 `source.fstr-syntax 37..38` 无捕获/无 ABC，保留 Rust 原始树 903 行差与手写单行虚拟跨度差异。AGE `1095` `age-h0` Rust/生成零差，Counter `age-component` Rust/生成零差且 `counter_dispatch_trace` 得 `(7,7)→(12,5)`、reset `(0,0)`。Config 经 `domain_rows::config_readback` 核 conf-a `cfg-entry/cfg-pair`、conf-b `cfg-setting/cfg-pair` 与 `name: "fixture-deps"`。增量原样/错误/修复三态生成版冷观测与 Rust/手写零差，错误步诊断 `36..69`，Rust 增量仍与干净解析一致、复用 `0/0`（连续复用/重开归 1453）。
+- **T-04（V-04/晋级/并集）**：比较器区分已知哨兵与未知 10 位 `n4...`（未知保留为内容差异并具名）；`CompareReport::verified_keys` 与 `promote_verified_rows` 只接受 `is_full_m4_pass()` 且键在完整干净匹配集合内，未验/假成功/未执行均拒绝晋级。V-04 覆盖删行、替换样本、交换执行者、旧包、错阶段、错误值（常量变更 ABC 17≠14）、偏移一字节、未知哨兵、假成功、`none:` 精准理由与篡改 `replayed`。材料 `~/autostack/plan-artifacts/plan-1452` 独立制备：`AAC1053_GEN1_DIR=$P/gen1-release`（`prepare-gen1 --mode release --cache-dir $P/cache`，mode-bearing v3 清单），生成观察原生包 `native-generated-*`/`native-handwritten-*`，生成管线 units `generated-*`（闭合源码摘要绑定；缺失/陈旧具名拒绝，测试内不编译）。
+- **验证（提交 `adeed71e10`，环境 `AAC1053_GEN1_DIR=$P/gen1-release AUTO_PLAN_ARTIFACTS=$P M4_GENERATED_REPLAY_ROOT=$P/generated-replay`）**：
+  - `cargo test --offline --locked -p ace-aac-syntax-conformance --features portable-frontend --test portable_frontend m4::consumer_replay`：16/16 通过，整组 6.50 s；`m4::corpus` 4/4 通过，7.84 s。
+  - `cargo t ace-aac-frontend ace-aac ace-aac-incremental ace-semantics ace-lowering ace-spark-av ace-spark-a2r auto-ace-config`（`--prepare-only` 后）：全 PASS，`gate_passed=true`，`source_state == prepared_source_state == 12adf147d3238592…`，driver 147.109 s；组计数 `ace-aac-frontend 148/3 既有 ignore/0 未运行`、`ace-aac 28/0`、`ace-aac-incremental 41/0`、`ace-semantics 307/0`、`ace-lowering 12/0`、`ace-spark-av 4/0`、`ace-spark-a2r 19/0`、`auto-ace-config 1/0`；清单 47/821/3104/69 Δ0。新用例单例：别名/借用 3.95 s、普通生成管线 5.19 s、AGE 3.92 s、插值 4.91 s、V-04 负控 4.25 s、增量 3.86 s，均 ≤10 s；单线程另测 3.8–5.8 s。
+- **已具名未验/差异**：手写 Auto 无 `age-h0` 表（其 `aac` 表为 `aac+auto-file-mode`）；别名/借用/插值生成版完整语义管线未在本树验证，Gen1 编译入口当前仍用手写 `aac` semantic_frontend，交 PLAN-1454；连续增量复用/重开归 PLAN-1453；Windows/Aunix 归 M8.5。首次 `cargo t` 在变基前基面发现问题中的旧 1406 Gen1 清单已由 1449 v3 release 制备替换；首次变基后生成管线包因共享模块更新陈旧，已按新树重制备，未将旧证据计入最终结果。
 
 ## 10. 待澄清事项
 
