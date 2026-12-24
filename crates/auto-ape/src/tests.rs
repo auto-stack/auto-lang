@@ -3,6 +3,10 @@ use crate::{Category, Command, PackageStore, Rules, Token, MAX_RULES, MAX_TOKENS
 use std::fs;
 use std::path::{Path, PathBuf};
 
+/// 测试用解释器名：Windows 的 python.org 安装只有 `python`，多数 Linux
+/// 发行版 PATH 上只有 `python3`。
+const PY: &str = if cfg!(windows) { "python" } else { "python3" };
+
 fn distribution(root: &Path, version: &str, rules: &[u8]) -> PathBuf {
     let source = root.join("plugin.at");
     let payload = root.join("syntax.json");
@@ -2142,7 +2146,7 @@ while True:
     let spec = LspServerSpec {
         id: "acme.mock_lsp".into(),
         language: "auto".into(),
-        command: "python".into(),
+        command: PY.into(),
         args: vec![
             "-u".into(),
             script_path.to_string_lossy().into_owned(),
@@ -2155,7 +2159,7 @@ while True:
     let no_lsp: std::collections::BTreeSet<String> =
         ["editor.read".to_string()].into_iter().collect();
     assert!(matches!(
-        validate_lsp_server_spec(&spec, Some(&no_lsp), Some(&["python"])),
+        validate_lsp_server_spec(&spec, Some(&no_lsp), Some(&[PY])),
         Err(crate::Error::Permission(_))
     ));
 
@@ -2169,7 +2173,7 @@ while True:
     let mut not_allowed = spec.clone();
     not_allowed.command = "rust-analyzer".into();
     assert!(matches!(
-        validate_lsp_server_spec(&not_allowed, None, Some(&["python"])),
+        validate_lsp_server_spec(&not_allowed, None, Some(&[PY])),
         Err(crate::Error::Permission(_))
     ));
 
@@ -2191,11 +2195,11 @@ while True:
     let fake_bin = dir.path().join("fake.exe");
     fs::write(&fake_bin, b"not-matching").unwrap();
     assert!(matches!(
-        ManagedLspProcess::spawn(&bad_sha, &perms, Some(&["python"]), Some(&fake_bin), dir.path()),
+        ManagedLspProcess::spawn(&bad_sha, &perms, Some(&[PY]), Some(&fake_bin), dir.path()),
         Err(crate::Error::Integrity)
     ));
 
-    let mut proc = ManagedLspProcess::spawn(&spec, &perms, Some(&["python"]), None, dir.path()).unwrap();
+    let mut proc = ManagedLspProcess::spawn(&spec, &perms, Some(&[PY]), None, dir.path()).unwrap();
     assert!(proc.is_alive());
     let init = proc
         .request("initialize", serde_json::json!({"rootUri": "file:///ws"}))
@@ -3997,14 +4001,14 @@ elif mode == "sleep":
 
     let mut granted = BTreeSet::new();
     granted.insert("process.task".to_string());
-    let allow = ["python"];
+    let allow = [PY];
     let mut mgr = TaskManager::new();
 
     // 1. Streaming stdout + stderr + exit code + problem matcher
     let stream_spec = TaskSpec {
         id: "stream".into(),
         title: "Stream".into(),
-        command: "python".into(),
+        command: PY.into(),
         args: vec!["-u".into(), "helper.py".into(), "stream".into()],
         cwd_rel: None,
         env: BTreeMap::new(),
@@ -4050,7 +4054,7 @@ elif mode == "sleep":
     let flood_spec = TaskSpec {
         id: "flood".into(),
         title: "Flood".into(),
-        command: "python".into(),
+        command: PY.into(),
         args: vec!["-u".into(), "helper.py".into(), "flood".into()],
         cwd_rel: None,
         env: BTreeMap::new(),
@@ -4086,7 +4090,7 @@ elif mode == "sleep":
     let timeout_spec = TaskSpec {
         id: "sleep-timeout".into(),
         title: "Sleep Timeout".into(),
-        command: "python".into(),
+        command: PY.into(),
         args: vec!["-u".into(), "helper.py".into(), "sleep".into()],
         cwd_rel: None,
         env: BTreeMap::new(),
@@ -4806,7 +4810,7 @@ while True:
     let spec = LspServerSpec {
         id: "acme.lsp".into(),
         language: "auto".into(),
-        command: "python".into(),
+        command: PY.into(),
         args: vec!["-u".into(), "mock_lsp.py".into()],
         binary_sha256: None,
         initialization_options: None,
@@ -4846,7 +4850,7 @@ while True:
         gen,
         &spec,
         &granted,
-        Some(&["python"]),
+        Some(&[PY]),
         None,
         dir.path(),
     )
