@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1447
-status: drafting
+status: executing
 feature_name: "M4 · Gen1 快速预制、分段计时与增量缓存"
 author: [Codex]
 created_at: 2026-12-24
@@ -94,6 +94,8 @@ Spark Linux ARM64，现有 Cargo、Rust stable、BLAKE3、A2R 和 §4 的 Gen1 �
 2026-12-24 · stage: new · PLAN-1447 r1 · outcome: pass · next: work / T-01。用户已同意第五批方案。本次只立案，§6 未运行。批准范围见 Design 78 §2.2 与本案 §1～8。
 
 2026-12-24 · stage: new · PLAN-1447 r2 · outcome: pass · next: work / T-01（可与 1448 并行）。按用户确认的两种构建模式修订 [Design 78 §2.2](../design/78-v06-aace-and-product-architecture.md#m4-gen1) 与本案交接及验收。仍为 drafting 0/6，未实施、未运行 §6。
+
+2026-12-24 · stage: work · PLAN-1447 r2 · 进度核对。Spark 已从 `aace-dev@59530ad224` 建立 `plan-1447-dev` 专树，已开始准备原路径基线与工具，待核对各轮制备结果。T-01 执行中，0/6，尚未记入验收结果。
 
 ## 10. 待澄清事项
 

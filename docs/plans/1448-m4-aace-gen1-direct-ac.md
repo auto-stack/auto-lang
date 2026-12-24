@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1448
-status: drafting
+status: executing
 feature_name: "M4 · Gen0 通过直接 AC 与 Cranelift 构建 Spark 原生 Gen1"
 author: [Codex]
 created_at: 2026-12-24
@@ -99,6 +99,8 @@ work、review 跑定向用例及 `cargo t ace-aac-gen1 ace-aac-host ace-aac-brid
 2026-12-24 · stage: new · PLAN-1448 r1 · outcome: pass · next: work / T-01。用户同意第五批方案。仅完成立案，§6 未执行，当前直接 AC 能否通过仍待实测。范围见 Design 78 §2.2 与本案 §1～8。
 
 2026-12-24 · stage: new · PLAN-1448 r2 · outcome: pass · next: work / T-01（可与 1447 并行）。按用户确认的两种构建模式修订 [Design 78 §2.2](../design/78-v06-aace-and-product-architecture.md#m4-gen1) 与本案交接及验收。仍为 drafting 0/6，未实施、未运行 §6。
+
+2026-12-24 · stage: work · PLAN-1448 r2 · 进度核对。Spark 已从 `aace-dev@3833e43316` 建立 `plan-1448-dev` 专树，已开始准备 ARM64 运行库，待核对闭包与原生入口。T-01 执行中，0/6，尚未记入验收结果。
 
 ## 10. 待澄清事项
 

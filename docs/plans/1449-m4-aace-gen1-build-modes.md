@@ -39,8 +39,8 @@ Spark Linux ARM64，既有 Gen0、Auto 语义模块、A2R、rustc LLVM、直接 
 [Design 78 §2.2](../design/78-v06-aace-and-product-architecture.md#m4-gen1) · [M4 第五批](../design/strategy/v06-m4-delivery-roadmap.md#gen1) · [规范总览](../specs/overview.md) · [1406 复建](archive/1406-m35-spark-aac-native.md) · [本机服务](../specs/auto-ac/aac-service-boundary.md) · [认证范围](../specs/auto-ac/aac-certification.md)
 
 - 立案基面 `aace-dev@68a8f25d8`。开工前记录两个合入点，核 1447 的强制冷建、命中与拒绝证据，复建 1448 的完整语义入口并实际得到 ABC。两项缺一即保持等待，不消费其他专树的临时二进制。
-- `tests/aac-gen1/src/lib.rs` 的 `prepared_compile`、`admit_compile_from`、`prepared_worker`、`prepared_bridge` 和 `src/bin/gen1-worker.rs` 都有身份读取，部分读取按进程缓存。`gen-next.rs`、`aac-cert.rs` 也消费制备清单。1430 的 `tests/aac-syntax/src/m4_checked_events.rs` 在专树读取摘要，合入后按实际版本核对。不能只在制备器做模式校验。
-- 本案独占统一参数、两案实现的组合、清单版本、Worker 消费和跨模式测试。1446 已归档至 `aace-dev@c25b9f451`。开工时核对事件驱动的实际合入点，尚无 1430 交件时先验 1406 的标量闭环。事件入口就绪后在 M4 冻结前补同版消费，不给 1430 → 1432 增加依赖。
+- `tests/aac-gen1/src/lib.rs` 的 `prepared_compile`、`admit_compile_from`、`prepared_worker`、`prepared_bridge` 和 `src/bin/gen1-worker.rs` 都有身份读取，部分读取按进程缓存。`gen-next.rs`、`aac-cert.rs` 也消费制备清单。1430 的 `tests/aac-syntax/src/m4_checked_events.rs` 读取摘要，按实际合入版本核对。不能只在制备器做模式校验。
+- 本案独占统一参数、两案实现的组合、清单版本、Worker 消费和跨模式测试。1446 已归档至 `aace-dev@c25b9f451`。[1430](../reports/plan-1430.md) 已合入 `aace-dev@5747df5bf` 并验证 1446 形参。V-05 的事件输入已就绪，开工后与 1406 标量闭环一并验证。1432 可独立推进。
 
 ## 5. 详细设计
 
@@ -105,6 +105,8 @@ work、review 运行定向负控、`cargo t ace-aac-gen1 ace-aac-host ace-aac-br
 2026-12-24 · stage: new · PLAN-1449 r1 · outcome: pass · next: work / T-01（1447、1448 均复审合入且可复建后）。用户同意第五批方案，范围见 Design 78 §2.2 与本案 §1～8。未开工，未运行验收。
 
 2026-12-24 · stage: new · PLAN-1449 r2 · outcome: pass · next: work / T-01（1447、1448 均复审合入且可复建后）。按用户确认的两种构建模式修订 [Design 78 §2.2](../design/78-v06-aace-and-product-architecture.md#m4-gen1) 与本案交接及验收。仍为 drafting 0/6，未实施、未运行 §6。
+
+2026-12-24 · 进度核对 · 1430 和 1446 已交，V-05 的适用条件已满足。1447、1448 已在各自专树并行实施，两案仍须复审合入且可复建。保留 drafting 0/6，不提前执行 T-01。
 
 ## 10. 待澄清事项
 

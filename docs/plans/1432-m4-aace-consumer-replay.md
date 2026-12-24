@@ -42,7 +42,7 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 
 [1422](../reports/plan-1422.md) 给出 47 文件、821 Case、3104 检查、69 项无配对 AV 的历史分母。七类中 Config 缺公共 Case，`generated_auto_av_status` 建立时仍是 `unverified`。首批代码复审曾发现两处测试问题，T-00 的修复和待复验范围见 §9：① `tests/aac-syntax/tests/m4/corpus.rs` 中 `build_manifest_from_suite` 静态预设 2 例为 `CheckStatus::Verified`、`run_rust_scalar_with` 按 `ParseOk` 推导 `lossless` 未实测无损重构、`compare_observation_pair` 漏核 `ExecutionIdentity` 的 `entrypoint`/`build_version`/`platform`/`status`；② `tests/aac-syntax/tests/m4/incremental.rs:272` 的 100 步循环每步执行 `old_out = cold;`（L459 亦传 `&fcold_bad`）重置增量状态，掩盖跨步累积漂移与错误污染，且仅跑 Rust 运行时、仓库内缺 JSON 100 步串联重放、以预规整 `__fstr(...)` 替代真实 `f"..."`、未在 1424/1425 样本断言 `reused_decls > 0`、`v03` 负控仅靠首行 `SRC_SHA256` 与不等长替换。`auto-ui@d613af87` 的 `AgeSession` 调用既有 Rust 包入口，LSP 调用 `check_ace_project`。成功的宿主对照只能证明该条参考路径。
 
-**当前状态与下一步。** T-00 已提交至 `plan-1432-dev@94c431444`，基于 `aace-dev@c0db8f28f`，只改 `tests/aac-syntax/tests/m4/{corpus,incremental}.rs`，未合入。保持 `executing` 1/8，沿用原树。按[当前顺序](../design/strategy/v06-m4-delivery-roadmap.md#entry)，等 [1430](../design/strategy/v06-m4-delivery-roadmap.md#spark-second) 复审合入后再同步并从 T-01 开始。T-02b 在冻结版复验 T-00 并核销上游修复，不取事件树的未提交文件。Parser-021 r3 已归档，T-04/T-04b 的复验仍按本案同版要求。采用 Parser-027 候选及 Parser-022 均非启动条件。
+**当前状态与下一步。** T-00 已提交至 `plan-1432-dev@94c431444`，基于 `aace-dev@c0db8f28f`，只改 `tests/aac-syntax/tests/m4/{corpus,incremental}.rs`，未合入。保持 `executing` 1/8，沿用原树。按[当前顺序](../design/strategy/v06-m4-delivery-roadmap.md#entry)，[1430](../reports/plan-1430.md) 已复审合入 `aace-dev@5747df5bf`，含 [1446](../reports/plan-1446.md)。前置已满足，现可在原树同步含该提交的研发线，保留 T-00 后执行 T-01。T-02b 在冻结版复验 T-00 并核销上游修复，不取事件树的未提交文件。Parser-021 r3 已归档，T-04/T-04b 的复验仍按本案同版要求。采用 Parser-027 候选及 Parser-022 均非启动条件。
 
 **宿主准备。** §9 已记录 AGE 参考构建首败。可先核对干净、只读的同级 `auto-ui` 与 `auto-lang` 组合、相对依赖和两仓锁，正式 T-03 按 §6 保留 `--offline --locked` 重试 1297 及 `s3`。若仍失败，保留两个提交及首败并交 UI 负责人。此次构建尚未运行到测试，宿主对照仍未完成。
 
@@ -144,6 +144,8 @@ T-00 只验 V-01、V-03 的非事件部分。Rust scalar 和 JSON 各 100 步与
   - **`1430 T-01b`：OPEN / 未合入**（`plan-1430-dev@ef7e6bf27`，11 个已修改 + 2 个未跟踪 WIP，最后修改 `2026-12-23 16:37`；严格阻塞 `PLAN-1432` `T-01～T-06`）。
 
 2026-12-24 · stage: new · PLAN-1432 r4 · outcome: pass · next: work / 1430 复审合入后 T-01。按用户裁定改为 Spark 单端签收，跨端移交 M8.5。保留原状态和证据，变更涉及的验收条件按本版重核。本次修订不计执行进度。
+
+2026-12-24 · stage: work · PLAN-1432 r4 · 依赖核对。1430 T-01b 已随 [1430 整案](archive/1430-m4-aace-checked-events.md) 交付，先前等待记录至此解除。当前 T-00 仍在 `plan-1432-dev@94c431444`。next: work / T-01，未计入新步骤。按实际同步点冻结，核对 1430 分阶段报告、派发与状态，重放 1446 的具名 spec 正反例。宿主参考核至 `auto-ui/master@66004bd5`（[UI-289](../../../auto-ui/docs/reports/plan-289.md) 已交），在干净的只读组合上复核 §6，保留前次锁文件首败。原来待交的 [1420](../reports/plan-1420.md) 已有条件联签，T-04 按实交组合核差额。无需等待 1447～1449 或 UI-290、291。
 
 ## 10. 待澄清事项
 
