@@ -125,3 +125,35 @@ PLAN-1141 已把适配器侧的接入缺口（`av_channel`、`result`、`artifac
   七类配对，缺乏语料或生成接线的类别（如 `config` 尚无
   `language.suite.ad` 用例）按具名缺失和负责人单列，供 PLAN-1423～1426 与
   Parser-021 消费。
+
+### 5.1 同版逐阶段实际观测（M4 / PLAN-1432 SD-01，仅 `aace-dev` 研发线）
+
+> 状态：PLAN-1432 在 `aace-dev` 研发线交付的消费侧重放合同。§5 的静态语料
+> 配对与比较入口不变；本节把“登记了什么”推进到“同一次运行里实际走到了哪一步”。
+> `master` 产品线、M3/M3.5 冻结候选与 §1–§4 的 Gen1 三代认证规则不受影响。
+
+- **逐类实际观测**：`tests/aac-syntax/tests/m4/consumer_replay.rs`
+  （固定组 `ace-aac-frontend`）为七类各留一行重放表 `FROZEN_REPLAY`，行内给出
+  清单冻结的样本、本案实际重放的对象、负例、真实入口、两端执行者、必验最深阶段
+  与实测结果。每行只调用样本拥有者模块的既有入口，不另建执行路径；某一步没走到
+  就连同负责人列入 `unexecuted`，不得由其他步骤的结果代替。
+- **身份与内容分开判**：比较器先核执行者身份，再核内容。`ExpectedIdentity::exact`
+  逐字段核对 `entrypoint`、`build_version`、`platform`、`status`；任一不符即
+  `IdentityMismatch` 或 `ExecutorSwap`，不再进入树与诊断的比较。清单里的 `verified`
+  只能由干净比较报告经 `promote_verified_rows` 晋级，构建阶段不得预设。
+- **格式差异与树差异分开判**：两端转储先把无符号节点哨兵还原为有符号再比行数。
+  哨兵写法不同（`n4294967294` 对 `n-2`）只是格式；归一后仍不同的行数才是
+  两端产出了不同的树，该行数写入重放表。
+- **独立 Config 用例**：`language.suite.ad` 没有 `config-document` 用例。配置类
+  使用 PLAN-1429 由 `auto-parser` 生成的独立样本包
+  `tests/aac-syntax/fixtures/aace-domain-rows/{conf-a,conf-b}`，不计入公共分母，
+  也不伪造 Case ID；样本生成器与八配置重锁来源在生成器源码上须零差异，否则先重锁。
+- **宿主来源分类**：同一条行为可能由不同来源产生，记录时必须写明是哪一种：
+  Rust 参考、手写 Auto、生成 Auto、现有宿主入口、已接入 AACE 的宿主入口。
+  现有宿主入口跑通只证明该条参考路径，不证明宿主已接入 AACE。
+- **实测基线（`aace-dev`，Spark Linux ARM64）**：普通函数两端一致且执行值为
+  用例自带的 `14`；别名、借用、插值与 AGE `1095` 在 `scalar` 档两端均解析出错并
+  恢复成不同的树（哨兵归一后分别有 35、19、241、14 行不同）；Rust 受检车道对
+  别名停在 `resolve`，对借用与 AGE 停在 `bind`；配置类结构回读通过；增量样本
+  错误步与修复步串联后与干净解析一致，但两步的复用声明数均为 0。这些是待上游
+  对齐的具名差异，不是通过项。
