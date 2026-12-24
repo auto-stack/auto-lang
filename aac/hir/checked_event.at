@@ -503,8 +503,8 @@ fn ev_parse_span_relative(text Str, base int, out List<int>) int {
         i = i + 1
     }
     if (dots <= 0) { return 0 }
-    let a = ev_parse_uint(text, 0, dots)
-    let b = ev_parse_uint(text, dots + 2, n)
+    let a = ev_parse_uint(text.clone(), 0, dots)
+    let b = ev_parse_uint(text.clone(), dots + 2, n)
     if (a < 0 || b < 0 || a < base || b < base) { return 0 }
     out.push(a - base)
     out.push(b - base)
@@ -598,11 +598,11 @@ fn ev_messages_for_node(pg List<int>, ast List<List<int>>, links List<List<int>>
                 let name = ev_unquote(spelling(src, ast, name_row))
                 var slots = paged_new()
                 let count = message_payload_types(pg, ast, links, row, slots)
-                out = out + "EVENT-MSG\t" + ev_escape(component) + "\t" + ev_escape(name) + "\t" + from_int(row) + "\t" + ev_module(bases, modules, ast, row) + "\t" + from_int(ev_file_start(bases, ast, row)) + "\t" + from_int(ev_file_end(bases, ast, row)) + "\t" + from_int(count) + "\t" + ev_span_text(src, start_of(ast, row), end_of(ast, row)) + "\n"
+                out = out + "EVENT-MSG\t" + ev_escape(component.clone()) + "\t" + ev_escape(name.clone()) + "\t" + from_int(row) + "\t" + ev_module(bases, modules, ast, row) + "\t" + from_int(ev_file_start(bases, ast, row)) + "\t" + from_int(ev_file_end(bases, ast, row)) + "\t" + from_int(count) + "\t" + ev_span_text(src, start_of(ast, row), end_of(ast, row)) + "\n"
                 var i = 0
                 for (i < count) {
                     let slot = paged_get(slots, i)
-                    out = out + "EVENT-SLOT\t" + ev_escape(component) + "\t" + ev_escape(name) + "\t" + from_int(i) + "\t" + ev_escape(spelling(src, ast, slot)) + "\t" + ev_module(bases, modules, ast, slot) + "\t" + from_int(ev_file_start(bases, ast, slot)) + "\t" + from_int(ev_file_end(bases, ast, slot)) + "\t" + ev_span_text(src, start_of(ast, slot), end_of(ast, slot)) + "\n"
+                    out = out + "EVENT-SLOT\t" + ev_escape(component.clone()) + "\t" + ev_escape(name.clone()) + "\t" + from_int(i) + "\t" + ev_escape(spelling(src, ast, slot)) + "\t" + ev_module(bases, modules, ast, slot) + "\t" + from_int(ev_file_start(bases, ast, slot)) + "\t" + from_int(ev_file_end(bases, ast, slot)) + "\t" + ev_span_text(src, start_of(ast, slot), end_of(ast, slot)) + "\n"
                     i = i + 1
                 }
             }
@@ -624,13 +624,13 @@ fn ev_handlers_for_node(pg List<int>, ast List<List<int>>, links List<List<int>>
                 let name = ev_unquote(spelling(src, ast, msg))
                 var params = paged_new()
                 let count = handler_param_rows(pg, ast, links, row, params)
-                out = out + "EVENT-HANDLER\t" + ev_escape(component) + "\t" + ev_escape(name) + "\t" + from_int(row) + "\t" + k + "\t" + ev_module(bases, modules, ast, row) + "\t" + from_int(ev_file_start(bases, ast, row)) + "\t" + from_int(ev_file_end(bases, ast, row)) + "\t" + from_int(count) + "\t" + ev_span_text(src, start_of(ast, row), end_of(ast, row)) + "\n"
+                out = out + "EVENT-HANDLER\t" + ev_escape(component.clone()) + "\t" + ev_escape(name.clone()) + "\t" + from_int(row) + "\t" + k + "\t" + ev_module(bases, modules, ast, row) + "\t" + from_int(ev_file_start(bases, ast, row)) + "\t" + from_int(ev_file_end(bases, ast, row)) + "\t" + from_int(count) + "\t" + ev_span_text(src, start_of(ast, row), end_of(ast, row)) + "\n"
                 var i = 0
                 for (i < count) {
                     let p = paged_get(params, i)
                     let pname = spelling(src, ast, p)
                     let lane = paged_get(facts, p)
-                    out = out + "EVENT-PARAM\t" + ev_escape(component) + "\t" + ev_escape(name) + "\t" + from_int(i) + "\t" + ev_escape(pname) + "\t" + ev_module(bases, modules, ast, p) + "\t" + from_int(ev_file_start(bases, ast, p)) + "\t" + from_int(ev_file_end(bases, ast, p)) + "\t" + ev_type_name(lane) + "\t" + from_int(lane) + "\t" + ev_span_text(src, start_of(ast, p), end_of(ast, p)) + "\n"
+                    out = out + "EVENT-PARAM\t" + ev_escape(component.clone()) + "\t" + ev_escape(name.clone()) + "\t" + from_int(i) + "\t" + ev_escape(pname) + "\t" + ev_module(bases, modules, ast, p) + "\t" + from_int(ev_file_start(bases, ast, p)) + "\t" + from_int(ev_file_end(bases, ast, p)) + "\t" + ev_type_name(lane) + "\t" + from_int(lane) + "\t" + ev_span_text(src, start_of(ast, p), end_of(ast, p)) + "\n"
                     i = i + 1
                 }
             }
@@ -646,7 +646,7 @@ fn ev_closures_for_node(pg List<int>, ast List<List<int>>, links List<List<int>>
     var row = node + 1
     for (row < row_count(ast) && start_of(ast, row) < end) {
         if (kind(pg, ast, row) == "age-inline-lambda") {
-            out = out + "EVENT-CLOSURE\t" + ev_escape(component) + "\t" + from_int(row) + "\t" + ev_module(bases, modules, ast, row) + "\t" + from_int(ev_file_start(bases, ast, row)) + "\t" + from_int(ev_file_end(bases, ast, row)) + "\t" + ev_span_text(src, start_of(ast, row), end_of(ast, row)) + "\n"
+            out = out + "EVENT-CLOSURE\t" + ev_escape(component.clone()) + "\t" + from_int(row) + "\t" + ev_module(bases, modules, ast, row) + "\t" + from_int(ev_file_start(bases, ast, row)) + "\t" + from_int(ev_file_end(bases, ast, row)) + "\t" + ev_span_text(src, start_of(ast, row), end_of(ast, row)) + "\n"
         }
         row = row + 1
     }
@@ -902,7 +902,7 @@ fn ev_emit_send(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
         return ""
     }
     var body = ""
-    body = body + "EVENT-SEND\t" + from_int(send_row) + "\t" + ev_escape(component) + "\t" + kind_word + "\t" + ev_escape(msg_name) + "\t" + from_int(variant) + "\t" + from_int(handler) + "\t" + from_int(closure) + "\t" + ev_module(bases, modules, ast, send_row) + "\t" + from_int(ev_file_start(bases, ast, send_row)) + "\t" + from_int(ev_file_end(bases, ast, send_row)) + "\t" + from_int(argc) + "\t" + ev_span_text(src, start_of(ast, send_row), end_of(ast, send_row)) + "\n"
+    body = body + "EVENT-SEND\t" + from_int(send_row) + "\t" + ev_escape(component.clone()) + "\t" + kind_word + "\t" + ev_escape(msg_name) + "\t" + from_int(variant) + "\t" + from_int(handler) + "\t" + from_int(closure) + "\t" + ev_module(bases, modules, ast, send_row) + "\t" + from_int(ev_file_start(bases, ast, send_row)) + "\t" + from_int(ev_file_end(bases, ast, send_row)) + "\t" + from_int(argc) + "\t" + ev_span_text(src, start_of(ast, send_row), end_of(ast, send_row)) + "\n"
     return body + arg_lines + details
 }
 
@@ -977,7 +977,7 @@ fn ev_sends_for_node(pg List<int>, ast List<List<int>>, links List<List<int>>, s
             if (is_send == 1) {
                 var handler = event_handler_for_message(pg, ast, links, src, node, msg_name.clone())
                 let closure = ev_closure_row(pg, ast, node, row)
-                out = out + ev_emit_send(pg, ast, links, src, bases, modules, declarations, uses, facts, types, node, row, kind_word.clone(), msg_name.clone(), variant, handler, closure, roots, ph, component, fuel, deadline, status, diag_out)
+                out = out + ev_emit_send(pg, ast, links, src, bases, modules, declarations, uses, facts, types, node, row, kind_word.clone(), msg_name.clone(), variant, handler, closure, roots, ph, component.clone(), fuel, deadline, status, diag_out)
             }
         }
         row = row + 1
@@ -986,7 +986,7 @@ fn ev_sends_for_node(pg List<int>, ast List<List<int>>, links List<List<int>>, s
 }
 
 fn ev_header(result int, component Str, instance Str, node int, nodes int) Str {
-    return "EVENT-EXPORT\t1\t" + from_int(result) + "\t" + event_export_version() + "\t" + ev_escape(component) + "\t" + ev_escape(instance) + "\t" + from_int(node) + "\t" + from_int(nodes) + "\n"
+    return "EVENT-EXPORT\t1\t" + from_int(result) + "\t" + event_export_version() + "\t" + ev_escape(component.clone()) + "\t" + ev_escape(instance) + "\t" + from_int(node) + "\t" + from_int(nodes) + "\n"
 }
 
 fn ev_header_only(result int, component Str, instance Str, node int, nodes int) Str {
