@@ -728,8 +728,7 @@ class IdentityUnit(unittest.TestCase):
         self.assertEqual(done.returncode, 1, done.stdout)
         gaps = load_summary(ARTIFACTS / "t-identity.json")["gaps"]
         self.assertEqual([g["kind"] for g in gaps], ["identity.caller.unknown"])
-        self.assertEqual({g["detail"] for g in gaps},
-                         {"names the identity unit", "calls the facade"})
+        self.assertEqual([g["detail"] for g in gaps], ["names the identity unit; calls the facade"])
         probe.unlink()
         # the unit's own tests and the Auto drivers name the module in strings only
         caller = self.copy / "tests/aac-syntax/tests/m4/generated_profiles.rs"
@@ -852,7 +851,9 @@ class IdentityReads(unittest.TestCase):
              f"aac={ASM / 'auto-plain' / 'profile_identity.at'}", "--out", out])
         done = self.check("--report", out)
         self.assertEqual(done.returncode, 1, done.stdout)
-        self.assertEqual(self.kinds("violations"), ["identity.value.mismatch"])
+        # a wrong identity also reads fewer OK lines: both facts are reported
+        self.assertEqual(self.kinds("violations"),
+                         ["identity.value.mismatch", "identity.reader.incomplete"])
         self.assertIn("identity.value.mismatch: identity aac: ['config_name', 'domain_map_hash', "
                       "'grammar_id'", done.stdout)
 

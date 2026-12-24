@@ -1235,6 +1235,12 @@ def main(argv=None):
             by_class[row["class"]] = by_class.get(row["class"], 0) + 1
         out.append(f"calls: {graph['calls']['count']} call sites "
                    + ", ".join(f"{k}={v}" for k, v in sorted(by_class.items())))
+    def edge_label(edge):
+        if "conditions" in edge:
+            return "; ".join(c["kind"] + ("" if not c.get("target") else " " + c["target"])
+                             for c in edge["conditions"])
+        return edge.get("text", edge.get("item", ""))
+
     for item in violations:
         path = item.get("path")
         if path and "rule" in item:
@@ -1242,15 +1248,12 @@ def main(argv=None):
                        f"({item['end_path']})")
             out.append(f"  reason: {item['reason']}")
             out.append("  path: " + " -> ".join(
-                f"{e['from']} -> {e['to']} [{'; '.join(c['kind'] + ('' if not c['target'] else ' ' + c['target']) for c in e['conditions'])}]"
-                for e in path))
+                f"{e['from']} -> {e['to']} [{edge_label(e)}]" for e in path))
         elif path and "start" in item:
             out.append(f"VIOLATION {item['kind']} {item['start']} -> {item['end']} ({item['where']})")
             out.append(f"  reason: {item['reason']}")
             out.append("  path: " + " -> ".join(
-                f"{e['from']} -> {e['to']} [{'; '.join(c['kind'] + ' ' + c.get('item', c.get('text', ''))
-                                             for c in e['conditions'])}]"
-                for e in path))
+                f"{e['from']} -> {e['to']} [{edge_label(e)}]" for e in path))
         else:
             out.append(f"{item['kind']}: {item['where']}: {str(item.get('detail'))[:240]}")
     for item in gaps:
