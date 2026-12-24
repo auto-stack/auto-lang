@@ -2857,10 +2857,10 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
                             // An unhandled Option stored by an initializer or an
                             // assignment is the oracle's option-needs-handling; a
                             // return keeps its own return-lane code.
-                        if (code == type_value() && type_kind(types, actual) == option_kind() && type_kind(types, expected) != option_kind()) { return failure(errors, value, mismatch_option()) }
-                        return failure(errors, value, code)
+                            if (code == type_value() && type_kind(types, actual) == option_kind() && type_kind(types, expected) != option_kind()) { return failure(errors, value, mismatch_option()) }
+                            return failure(errors, value, code)
+                        }
                     }
-                }
                 }
             }
         }
