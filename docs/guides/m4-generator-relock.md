@@ -27,17 +27,18 @@ PLAN-1451 · Spark Linux ARM64 研究线 `aace-dev`。本页记录当前采用�
 
 独立角色样本（`tests/aac-syntax/fixtures/aace-domain-rows/`，`domain_rows.rs` 锁定逐文件摘要）：
 
-- `conf-a` / `conf-b`：`config-document` + `auto-config` + `--domain-map cfg-roles-a/b.json`（B 仅将 `cfg-pair` 改为 `cfg-setting`）；GrammarId `130f7519724d77c0…`，source_hash `ae05d28db19cc6f3…` / `59da158f4f0febd…`（完整值见 `domain_rows.rs`）。
-- `cus-a` / `cus-b`：自定义文法 `custom-ui2.at` + `custom-ui2-a/b.json`（B 仅将 `widget_box` 改为 `panel-v2`）；GrammarId `176919ecdc004b8d…`，source_hash `ec284c645498757f…` / `2c71788e896d79a1…`。
+- `conf-a` / `conf-b`：`config-document` + `auto-config` + `--domain-map cfg-roles-a/b.json`（B 仅将 `cfg-pair` 改为 `cfg-setting`）；GrammarId `130f7519724d77c0…`，source_hash `ae05d28db19cc6f3…` / `59da158ff4f0febd…`（完整值见 `domain_rows.rs`）。
+- `cus-a` / `cus-b`：自定义文法 `custom-ui2.at` + `custom-ui2-a/b.json`（B 仅将 `widget_box` 改为 `panel-v2`）；GrammarId `176919ecdc004b8d…`，source_hash `ec284c645498757f…` / `2c71788e889d79a3…`。
 - `ui-component`：`age-component` + `auto-ui-component` + `--domain-map ui-component-roles.json`；GrammarId `e7c37b715a495059…`，source_hash `5f4b9bdac6f14db4…`。
 - `mini-age`：`--dialect` 样例；GrammarId `b3833991fa80b5d2…`，source_hash `3427d7920ff7f13b…`。
 
-角色映射 JSON 与 `custom-ui2.at` 随归档计划 §9 与 `tests/aac-syntax/tests/m4/domain_rows.rs` 保留；不能从待验结果推导预期。
+角色映射 JSON 与 `custom-ui2.at` 的记录见 PLAN-1429 报告（`master:docs/reports/plan-1429.md`）§4；在途副本曾置于本案材料 `plan-artifacts/plan-1451/inputs/`（merge 随材料删除）；不能从待验结果推导预期。
 
 ## 3. 独立重建命令
 
 ```bash
 # $AP 为采用提交导出/只读源码根；同级 auto-lang 为真实检出
+# 先按该版 `--locked` 尝试并留档预期的 lock 差异（见 §1）；还原后以 `--offline` 构建
 cargo build --manifest-path "$AP/Cargo.toml" --offline -j 12 \
   -p auto-parser-cli --features dialect --bin auto-parser --target-dir "$P/parser-c72274c"
 CLI="$P/parser-c72274c/debug/auto-parser"
