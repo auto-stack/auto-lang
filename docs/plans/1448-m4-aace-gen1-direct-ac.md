@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1448
-status: execution_done
+status: reviewed
 feature_name: "M4 · Gen0 通过直接 AC 与 Cranelift 构建 Spark 原生 Gen1"
 author: [Codex]
 created_at: 2026-12-24
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-hosted-profile.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 4
+current_step: 5
 total_steps: 6
 ---
 
@@ -91,7 +91,7 @@ work、review 跑定向用例及 `cargo t ace-aac-gen1 ace-aac-host ace-aac-brid
 - [x] T-02 · work · 接 T-01，在新子目录接直接装配、MIR、Cranelift 与 ELF，定位并修复 §4 内必要缺口，记录真实链接身份与失败。V-01、04，AC-01。
 - [x] T-03 · work · 接 T-02，新增探针进程与 ABC 断言、拒绝后恢复和禁回退反控。V-02～04，AC-02。
 - [x] T-04 · work · 接 T-03，完成 §6 分组与对照计时，在 `docs/guides/gen1-direct-ac.md` 交复建入口和适用边界。V-05，AC-01、02。
-- [ ] T-05 · review · 接 T-04，独立重放并核完整来源和限额，记录结果。AC-03。
+- [x] T-05 · review · 接 T-04，独立重放并核完整来源和限额，记录结果。AC-03。
 - [ ] T-06 · merge · 接 T-05，核冻结并集和批量回归到期，合入 `aace-dev`，落实 SD-01、路线、归档及守卫清理。AC-04。
 
 ## 9. 复审记录
@@ -124,7 +124,7 @@ work、review 跑定向用例及 `cargo t ace-aac-gen1 ace-aac-host ace-aac-brid
 - V-01：隔离环境 `PATH=/usr/bin:/bin`、`RUSTC=/bin/false`、`CARGO=/bin/false`、无旧编译器目录下 `--spark-compile "$P/native"` 仍成功；`strace -f -e trace=execve` 共 9 次 exec：probe、`git rev-parse HEAD`/`git status --porcelain`，其后均为 `ld.lld`/其 `rust-lld` 的 `--version` 与链接调用，**无 rustc/A2R/cargo**。记录 `tools.frontend=ace-core/source packages AC assembly`、`lowering=ace-lowering shared MIR`、`codegen=cranelift (ARM64 ELF objects)`、`runtime_generation` 声明与 `strace` 互证。负控：链接器退出 42 → `link/mn.infra`；链接器输出坏/错架构 ELF → `link/mn.admit.elf`（`not executable`）；均非零退出且目录只有失败记录；未发生 A2R/rustc 回退。
 - V-02：直接 AC 与基线对 `14`(280 B, ABC sha256 `862944cb…`)、`257`(140 B, `1f922985…`)、`43`(210 B, `a299d418…`)、`17`(280 B, `68ba8148…`) 的报告与 ABC 逐字节一致；`abc-av-run` 独立读出 `value=14/257/43/17`，报告 `MIR aac.base-mir/1 <n>` 的 `<n>` 等于实际 ABC 字节数。来源/摘要随输入改变。
 - V-03：`missing_name` 在 verify 与 mir 均报 `ERROR bind.unresolved 0 23..35`，与基线同字节；失败不写新 ABC；同目录保留上次有效 ABC（sha `862944cb…`/mtime 未变）时报告仍为 `ERROR`（消费者忽略旧件），随后合法重跑得 280 B/`14`；verify 合法报告的 `hir(schema: "auto.hir.core.draft", …)` 与基线逐字节相同；`2+3*5` 的报告/ABC 与基线一致，无非预期差异。
-- V-04：缺运行库 → `runtime/runtime.env`；未知能力 `platform.mem,av.aggregates/1` → `authorization/caps.request`；错架构 x86-64 归档 → `target_gate_rejected/mn.unsupported.target-runtime`（点 ELF machine 62 vs 183）；缺真实所需权限（仅请求 `platform.mem`）→ `authorize/mn.unsupported.host.unauthorized`（点名 `platform.file` 与 `auto.platform.file.close.v1`）；链接器失败 42 → `link/mn.infra`；坏 ELF → `link/mn.admit.elf`；`MN818_TEST_LINK_WALL_MS=800` + 慢链接器 → `link/mn.infra`（`exec deadline exceeded … cleanup completed=true`，进程树回收）。以上目录均无 `aac-gen1-direct.elf`/`direct-ac-record.json`/链接收据。恢复原条件重建 `$P/native` 成功并重跑 `14`/`257`/`18` 合法/错误例正常。旧探针最终调用 `probe-native-compile "$P/legacy-final"` 仍接受单绝对目录、退出 0：`PROBE assembled ok: modules=80` 后 `PROBE native link REFUSED … Infra("rust-lld.exe not found under sysroot …")`（旧通道已越过原 `mir.mut-conflict`，停在其 PE 链接工具缺口）；旧调用合同未改。预算常量保持原值且 `age_caps:false`。
+- V-04：缺运行库 → `runtime/runtime.env`；未知能力 `platform.mem,av.aggregates/1` → `authorization/caps.request`；错架构 x86-64 归档 → `target_gate_rejected/mn.unsupported.target-runtime`（点 ELF machine 62 vs 183）；缺真实所需权限（仅请求 `platform.mem`）→ `authorize/mn.unsupported.host.unauthorized`（点名 `platform.file` 与 `auto.platform.file.close.v1`）；链接器失败 42 → `link/mn.infra`；坏 ELF → `link/mn.admit.elf`；`MN818_TEST_LINK_WALL_MS=800` + 慢链接器 → `link/mn.infra`（`exec deadline exceeded … cleanup completed=true`，进程树回收）。以上目录均无 `aac-gen1-direct.elf`/`direct-ac-record.json`/链接收据。恢复原条件重建 `$P/native` 成功并重跑 `14`、`257`、错误与恢复例正常。旧探针最终调用 `probe-native-compile "$P/legacy-final"` 仍接受单绝对目录、退出 0：`PROBE assembled ok: modules=80` 后 `PROBE native link REFUSED … Infra("rust-lld.exe not found under sysroot …")`（旧通道已越过原 `mir.mut-conflict`，停在其 PE 链接工具缺口）；旧调用合同未改。预算常量保持原值且 `age_caps:false`。
 - V-05：同机串行、同输入、全新目录成对 3 次（A2R `prepare-gen1` compile-only 对直接 AC）：墙钟基线 101.04/100.77/103.99 s（中位 101.04，范围 100.77–103.99）；直接 AC 102.76/100.41/103.54 s（中位 102.76，范围 100.41–103.54），中位差 +1.72 s（差范围 −0.45–+1.72），**保留变慢样本**。基线按 `strace -tt` rustc 启动点分：装配+检查+A2R 发射 58.39–59.87 s，rustc+链接 40.90–44.23 s；直接 AC 3 次分段（ms）assemble 129–131、closure_compare 293–334、check 17411–17579、authorize 5–6、lowering 5583–5795、units_admit 26020–27964、emit 42467–43519、link 736–792、publish 1–2。产物作编译器：启动最小拒绝路径基线中位 0.0021 s（0.0016–0.0031）/直接 AC 0.0040 s（0.0026–0.0045）；单例 `14` 基线 0.231 s（0.229–0.251）/直接 AC 0.767 s（0.759–0.817）；连续 5 小批（14/257/43/17/42）基线 1.198 s（1.177–1.201）/直接 AC 3.728 s（3.721–3.749），逐例报告/ABC 相同。直接 AC 冷建中位略慢约 1.7 s、单例运行慢约 3 倍（仍远低于 8 s 预算）；不把直接 AC 外推为更快或外推到 M7/M8.5；交 1449 判断适用场景，指南 `docs/guides/gen1-direct-ac.md` 已交复建入口、记录格式、拒绝/恢复、适用边界。
 
 **实际测试组、数量、排除与耗时**
@@ -137,6 +137,8 @@ work、review 跑定向用例及 `cargo t ace-aac-gen1 ace-aac-host ace-aac-brid
 - 首败/环境失败保留：旧探针 `mir.mut-conflict`（见上）；直连 `U64` 签名与 `NegT` 两处（已修）；`cargo t` 首轮未带 prepare 报 `PREPARATION_REQUIRED`；工具准备失败（上述）；一次 shell `export P=...` 同命令展开导致 `AAC1053_GEN1_DIR=/reference`（失败后改为分条 export，`work-run6` 修正）；直接 AV 尝试中 `stdlib_asm_972_conv_from_int_av` 过滤 0 选择已单列。
 
 **交接与待办**　T-01～T-04 与 AC-01/AC-02 工作证据在 `plan-1448-dev@931f85fb7e`；头号风险是共享 `hir_adapter` 临时视图释放与 native 宽标量/取负扩展，需 T-05 独立复核其他消费者与限额。待 T-05 review（AC-03：独立重建、复建 81−38→43、复现一个拒绝与恢复、核 SD-01/告警/格式/遗漏/限额）与 T-06 merge（AC-04：冻结复验、新树复建、独立提交、合入 `aace-dev`、更新 M4 第五批行/Design 78、归档与清理）。`
+
+2026-12-24 · stage: review · PLAN-1448 r2 · scope: final · outcome: pass · reviewed_commit: 931f85fb7e · base: aace-dev@3833e43316 · next: merge / T-06。独立复审子代理（独立上下文，未参与实现）见 [正式复审](../reviews/plan-1448.md) 与工作树 docs-only 提交 `94aefac34c`。独立清洁重建 runtime 1.00s/congformance 5.23s；隔离 rebuild 101.881s、记录 `source_commit=931f85fb7e…`/`source_dirty=false`、ELF sha256 `0636b80c…` 与提交前一致、9 次 execve 无 rustc/A2R；新 `81 - 38`→43（报告/ABC 与基线逐字节同）、`14`、`missing_name`、缺权限/缺运行库/未知能力三拒绝、恢复重建+43；probe 单测 5/5、native 新回归 2/2、av-core 143/143、av closures 32/32。R-01～R-06 为低风险/信息项：R-02/R-03/R-04/R-06 随 docs-only 收紧指南/SD-01，R-01/R-05 由 merge 冻结并集与新树复建标注处置；无阻塞。SD-01/指南与行为一致，新文件 rustfmt clean、`git diff --check` clean、无新增告警。已知限制：`cargo t --debug-tools` 工具准备在 Linux 因 Windows `.lib` 工件名不适用；`ace-native` 全 `--tests` 含 24 个既有 Windows 目标测试红，`ace-av` 整组未整体跑；留待 T-06 冻结并集/新树复建并单列。待 T-06 merge（AC-04）。
 
 ## 10. 待澄清事项
 
