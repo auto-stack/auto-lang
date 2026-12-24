@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1449
-status: executing
+status: execution_done
 feature_name: "M4 · Gen1 debug 与 release 构建、真实消费与同源差分"
 author: [Codex]
 created_at: 2026-12-24
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 1
+current_step: 4
 total_steps: 6
 ---
 
@@ -96,9 +96,9 @@ work、review 运行定向负控、`cargo t ace-aac-gen1 ace-aac-host ace-aac-br
 仅在 Spark 实施。开工时从含已核输入的 `aace-dev` 显式创建 `plan-1449-dev` 专树 `~/.codex/worktrees/lang-1449/auto-lang`，记录起点和差额。登记 `P=~/autostack/plan-artifacts/plan-1449`，缓存、临时输入、收据和日志限本案目录，不建链接。计划簿记留在 Spark `master`。按下列编号跟踪，完成时在 §9 记录命令、提交、首败、复验、数量、排除与耗时。
 
 - [x] T-01 · work · 先验 1447、1448 两个合入点，重建各自交件，清点 §4 全部清单读写者，建立独立的 1406 原参数冷建对照。核 V-01 基准。AC-01。
-- [ ] T-02 · work · 接 T-01，统一 `prepare-gen1.rs`、`lib.rs` 的模式分发与发布，复用两案实现，补默认调用、无效模式和缺工具测试。V-01，AC-01。
-- [ ] T-03 · work · 接 T-02，接 `gen1-worker.rs` 与适用消费入口，在 `tests/aac-gen1/tests/spark_gen1.rs` 或其子模块补错件、恢复、同源差分和变异控制。V-02～05，AC-01、02。
-- [ ] T-04 · work · 接 T-03，执行 §6 各组、计时与选型，交指南和事件复验记录。V-05、06，AC-02、03。
+- [x] T-02 · work · 接 T-01，统一 `prepare-gen1.rs`、`lib.rs` 的模式分发与发布，复用两案实现，补默认调用、无效模式和缺工具测试。V-01，AC-01。
+- [x] T-03 · work · 接 T-02，接 `gen1-worker.rs` 与适用消费入口，在 `tests/aac-gen1/tests/spark_gen1.rs` 或其子模块补错件、恢复、同源差分和变异控制。V-02～05，AC-01、02。
+- [x] T-04 · work · 接 T-03，执行 §6 各组、计时与选型，交指南和事件复验记录。V-05、06，AC-02、03。
 - [ ] T-05 · review · 接 T-04，独立按 §6 核实程序来源、对照与失败恢复。AC-04。
 - [ ] T-06 · merge · 接 T-05，核冻结并集和批量回归到期，合入 `aace-dev`，落实 SD-01、路线、归档及守卫清理。AC-05。
 
@@ -125,6 +125,16 @@ work、review 运行定向负控、`cargo t ace-aac-gen1 ace-aac-host ace-aac-br
 - **阻断项 F-01。** `aac-cert emit-cs --gen gen1` 对 debug、内部基线和旧两行清单均返回 0 并出具收据。`evaluate` 的拒绝不能覆盖该入口。T-03 修复后分别复验两入口对 v3 release、错模式、旧清单及工具身份的准入。
 - **其余发现。** T-02 复核 F-02、F-07 涉及的清单与收据字段、命令行反例和格式。T-03、T-04 按复审逐项处理 F-02～F-07 的读取范围、指南、计量与工具证据。保留不受影响的对照结果，重放受影响项并记录新提交。
 - **合入顺序。** T-05 复审通过后才能进入 T-06。核对已含 1451、1450 的 `aace-dev`，重建 Gen1、复验两模式、认证与事件消费，再按实际差额验冻结并集。尚未交付，不阻塞四个下游案使用已合入入口。
+
+2026-12-24 · stage: work（bounded repair 1）· PLAN-1449 r2 · outcome: execution_done · next: T-05 复审 / 修复提交 `8200ce6f7409fba2cbd738f50de24b7d265f03f2`（worktree `~/.codex/worktrees/lang-1449/auto-lang`，`plan-1449-dev`，基面 `aace-dev@8472c2b47a`，实现提交 `3040d2f5cd` 保持固定，复审文档 `5286ee2672` 保持）。T-02～T-04 修复项关闭：
+
+- **F-01（阻断）关闭。** `aac-cert` 新增 `validate_gen1_release_preparation`：要求 v3、`mode=release`、拒绝 `debug`/`baseline-a2r`/两行旧清单并调用 `admit_compile_from_with_mode(Release)` 全链准入（清单/收据/工具/固定参数）；`emit-cs --gen gen1` 与 `evaluate` 共用该守卫，Gen2/Gen3 保持原行为。回归单测 `aac-cert --bin tests::gen1_certification_gate_requires_public_release_v3_manifest_and_fixed_args` 1/1（0.02s）覆盖 release 接受、debug/baseline `preparation.mode`、两行 `preparation.format`、opt2 `preparation.admission`。CLI 复验：`emit-cs --gen gen1` 对 `$P/repair/f01/{debug,baseline,legacy}` 分别 `rc=1 preparation.mode`/`preparation.mode`/`preparation.format`，对 release `rc=0 modules=144`；`evaluate` 共用守卫。
+- **F-02 关闭。** `admit_preparation` 收据交叉核对新增 `frontend`/`implementation`/`execution_target`/`cache_scope=gen1-compile-entry`/`comparison_only=false` 与 `effective_rustc_args`；另强制 `debug` 不记录 rustc 参数、`release` 有效参数含 `opt-level=3`+`debug-assertions=yes`+`overflow-checks=yes`。`read_cached_entry` 同核四轴、收据有效参数、`comparison_only`。真实 Worker 复验：篡改 release 副本收据 `frontend`/`implementation`/`execution_target`/`cache_scope` 分别 `gen1.preparation` 拒绝，恢复后得 14；opt2 夹具被单测拒绝。注意固定 opt-level 为制备器固定策略且消费端同核，不仅文档口径。
+- **F-03 关闭。** SD-01/指南按实际边界改写：完整链（清单/收据/工具/固定参数）归 `admit_preparation` 及 `gen1-worker`/`gen-next`/`aac-cert`；`m4_checked_events` 为不依赖 Gen1 套件的直接读取者（v3/公开模式/路径/后端/purpose/目标/ABI/ELF 摘要，不读收据/工具/源码指纹），测试更名 `m4_reader_rejects_non_public_mixed_and_digest_tampered_manifests`。
+- **F-04 关闭。** 指南 §4 与 SD-01 明确：Bridge/Worker 替换不换编译器键、每轮重验并重写 `tools.manifest`；命中轮顶层收据无 `generation_details`，产出轮明细在 `produced_by.receipt`。
+- **F-05 关闭。** 修正指南 §6.3 两处中位（debug link 330ms、release identity 58ms）；§6.2 改为 7 样本原始值并落盘 `v06/opt-bench.json`（opt1/2/3 单例中位 0.0290/0.0237/0.0236s、5 例 0.1189/0.1163/0.1143s，ABC 哈希一致），注明独立复审重测差异在噪声内，保留 opt3（冷建不劣、执行不劣、保留断言/溢出）。
+- **F-06 处置。** 工具摘要与冻结制备改为 T-06 明确复验项：合并前从最终提交重建 Bridge/Worker（objcopy strip）、记录新摘要，重建两模式制备目录与 `cargo t` 冻结并集；补齐取消/首败日志（`v02-cancel.log`）与 `aac-cert`/`gen-next` 定向复验。复审所需临时材料在 `$P/review/` 保留至 T-06 后随全案清理。
+- **F-07 关闭。** `lib.rs`/`preparation_cache.rs` 已 rustfmt（含改动文件；新文件与 `aac-cert`/`gen1-worker`/`spark_gen1`/`m4_checked_events` 均 `skip_children` 检查 0 漂移）；CLI 单测新增 `--mode` 末尾缺值与 `--mode --cold <dir>` 反例；`wrong_artifacts` 以 `eprintln!` 保留首拒摘要。复验：lib 27/27（0.47s）；`cargo test --bin aac-cert` 1/1；`spark_gen1` debug 5/5（32.75s）、release 5/5（24.38s）；`m4_checked_events` 单测 1/1；`git diff --check` clean、无新增告警、Cargo/lock 未改。旧 §9 `链接 331` 以本次 330 更正（脚本样本 2 中位值）。
 
 ## 10. 待澄清事项
 
