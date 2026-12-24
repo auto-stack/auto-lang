@@ -15,6 +15,12 @@
 //!
 //! Zero handwritten `syntax_*.at` or `source_ast.at` modules enter the
 //! profile closure. Nothing is flattened, re-generated or hand-edited.
+//!
+//! PLAN-1457: the identity production (the `app.profile_identity` module
+//! text and `manifest.json`) moved to the child module
+//! [`profile_identity`], which builds on `std` alone. This file keeps the
+//! Rust facade ([`profile_identity_source`], [`custom_identity_source`],
+//! [`manifest_json`]) and delegates; it holds no second copy of the format.
 
 use ace_core::runtime_contract::sha256_hex;
 use std::io::Write;
@@ -42,19 +48,22 @@ pub const ASSEMBLED_CLOSURE_FILES: [&str; 9] = [
     "semantic_tree.at",
 ];
 
-pub const ASSEMBLED_MANIFEST_FILE: &str = "manifest.json";
+pub const ASSEMBLED_MANIFEST_FILE: &str = MANIFEST_FILE;
 
 static STAGING_SEQ: AtomicU64 = AtomicU64::new(0);
 
-pub const AUTO_PARSER_COMMIT: &str = "c72274ca65aeb6cad5f6ffbe3a600597f8321b4b";
-pub const GRAMMAR_PATH: &str = "grammars/auto-source.at";
-pub const GRAMMAR_SOURCE_SHA256: &str =
-    "f5d5b424d6fb98207410b9eab2d0864fd2b5ab8d7f977f0bfdef66fa1a55a988";
-pub const CONTRACT_VERSION: u32 = 2;
-pub const CODEC_VERSION: u32 = 6;
-pub const INTERNAL_PAGE_ELEMS: u32 = 256;
-pub const HOST_PAGE_ELEMS: u32 = 32768;
-pub const MAX_SOURCE_BYTES: u32 = 524288;
+mod profile_identity;
+
+use profile_identity::{GrammarCounts, IdentityFacts, IdentityShape, ManifestFile};
+pub use profile_identity::{
+    AUTO_PARSER_COMMIT, CODEC_VERSION, CONTRACT_VERSION, GENERATED_MODULE_COUNT, GRAMMAR_PATH,
+    GRAMMAR_SOURCE_SHA256, HOST_PAGE_ELEMS, IDENTITY_MODULE_FILE, INTERNAL_PAGE_ELEMS,
+    MANIFEST_FILE, MAX_SOURCE_BYTES,
+};
+
+// The identity unit stamps `module_count()` from its own constant; the
+// assembler's manifest must describe exactly that many generated modules.
+const _: () = assert!(AACE_FRONTEND_FILES.len() == profile_identity::GENERATED_MODULE_COUNT);
 
 pub struct LockedModule {
     pub name: &'static str,
@@ -1235,121 +1244,104 @@ pub fn reopen_assembled_profile(
     Ok((bundle, disk_closure))
 }
 
-fn auto_lit(s: &str) -> String {
-    let mut out = String::from("\"");
-    for ch in s.chars() {
-        match ch {
-            '\\' => out.push_str("\\\\"),
-            '"' => out.push_str("\\\""),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
+/// Verified identity facts of a validated bundle in the given shape. The
+/// only place the assembler hands identity data to the identity unit.
+fn identity_facts(
+    bundle: &ValidatedBundle,
+    shape: IdentityShape,
+) -> Result<IdentityFacts, profile_identity::IdentityError> {
+    IdentityFacts::new(
+        &bundle.config,
+        &bundle.profile,
+        bundle.overlays.clone(),
+        &bundle.generator,
+        &bundle.grammar_name,
+        &bundle.grammar_id,
+        &bundle.source_hash,
+        &bundle.domain_map_hash,
+        bundle.contract_version,
+        bundle.codec_version,
+        &bundle.modules_digest,
+        shape,
+    )
 }
 
-/// Stamp the verified actual identity into the `app.profile_identity` module.
+fn locked_counts(bundle: &ValidatedBundle) -> Result<GrammarCounts, String> {
+    let locked = locked_profile(&bundle.config).ok_or_else(|| {
+        format!(
+            "identity of `{}` has no locked configuration; only a locked profile may use the locked shape",
+            bundle.config
+        )
+    })?;
+    Ok(GrammarCounts {
+        n_tokens: locked.n_tokens,
+        n_rules: locked.n_rules,
+        n_fields: locked.n_fields,
+        n_scan: locked.n_scan,
+        n_pratt: locked.n_pratt,
+        start_rule: locked.start_rule,
+        n_domain_roles: locked.n_domain_roles,
+        overlay_count: locked.overlay_count,
+    })
+}
+
+fn rendered(
+    bundle: &ValidatedBundle,
+    shape: IdentityShape,
+) -> Result<String, profile_identity::IdentityError> {
+    identity_facts(bundle, shape).map(|facts| facts.source())
+}
+
+fn refused(config: &str, error: profile_identity::IdentityError) -> String {
+    format!("profile `{config}` {}", error)
+}
+
+/// Stamp the verified actual identity into the `app.profile_identity` module
+/// (locked configuration shape). Delegates to [`profile_identity`]; the
+/// bundle must already be validated against its lock.
 pub fn profile_identity_source(bundle: &ValidatedBundle) -> String {
-    let locked = locked_profile(&bundle.config).expect("validated config has a lock");
-    let overlays = bundle.overlays.join(",");
-    format!(
-        "// PLAN-1427 generated profile identity: stamped by assembly from the\n\
-// hash-verified five-module bundle (never edited by hand).\n\
-pub fn config_name() Str {{ return {} }}\n\
-pub fn profile_name() Str {{ return {} }}\n\
-pub fn generator_commit() Str {{ return {} }}\n\
-pub fn generator_banner() Str {{ return {} }}\n\
-pub fn grammar_source_sha256() Str {{ return {} }}\n\
-pub fn grammar_name() Str {{ return {} }}\n\
-pub fn grammar_id() Str {{ return {} }}\n\
-pub fn source_hash() Str {{ return {} }}\n\
-pub fn domain_map_hash() Str {{ return {} }}\n\
-pub fn overlay_list() Str {{ return {} }}\n\
-pub fn modules_digest() Str {{ return {} }}\n\
-pub fn module_count() int {{ return 5 }}\n\
-pub fn contract_version() int {{ return {} }}\n\
-pub fn codec_version() int {{ return {} }}\n\
-pub fn internal_page_elems() int {{ return {} }}\n\
-pub fn host_page_elems() int {{ return {} }}\n\
-pub fn max_source_bytes() int {{ return {} }}\n\
-pub fn n_tokens() int {{ return {} }}\n\
-pub fn n_rules() int {{ return {} }}\n\
-pub fn n_fields() int {{ return {} }}\n\
-pub fn n_scan() int {{ return {} }}\n\
-pub fn n_pratt() int {{ return {} }}\n\
-pub fn start_rule() int {{ return {} }}\n\
-pub fn n_domain_roles() int {{ return {} }}\n\
-pub fn overlay_count() int {{ return {} }}\n",
-        auto_lit(&bundle.config),
-        auto_lit(&bundle.profile),
-        auto_lit(AUTO_PARSER_COMMIT),
-        auto_lit(&bundle.generator),
-        auto_lit(GRAMMAR_SOURCE_SHA256),
-        auto_lit(&bundle.grammar_name),
-        auto_lit(&bundle.grammar_id),
-        auto_lit(&bundle.source_hash),
-        auto_lit(&bundle.domain_map_hash),
-        auto_lit(&overlays),
-        auto_lit(&bundle.modules_digest),
-        bundle.contract_version,
-        bundle.codec_version,
-        INTERNAL_PAGE_ELEMS,
-        HOST_PAGE_ELEMS,
-        MAX_SOURCE_BYTES,
-        locked.n_tokens,
-        locked.n_rules,
-        locked.n_fields,
-        locked.n_scan,
-        locked.n_pratt,
-        locked.start_rule,
-        locked.n_domain_roles,
-        locked.overlay_count,
-    )
+    locked_identity_source(bundle).expect("validated bundle has a locked configuration")
 }
 
-/// PLAN-1429: identity module for an independently generated custom bundle.
+/// Same as [`profile_identity_source`], reporting an unstampable identity
+/// instead of panicking so assembly can refuse it.
+pub fn locked_identity_source(bundle: &ValidatedBundle) -> Result<String, String> {
+    let shape = IdentityShape::Locked(locked_counts(bundle)?);
+    rendered(bundle, shape).map_err(|e| refused(&bundle.config, e))
+}
+
+/// PLAN-1429: identity module for an independently generated custom bundle
+/// (custom shape, no count functions). Delegates to [`profile_identity`].
 pub fn custom_identity_source(bundle: &ValidatedBundle) -> String {
-    let overlays = bundle.overlays.join(",");
-    format!(
-        "// PLAN-1429 custom generated bundle identity (stamped by assembly).
-pub fn config_name() Str {{ return {} }}
-pub fn profile_name() Str {{ return {} }}
-pub fn generator_commit() Str {{ return {} }}
-pub fn generator_banner() Str {{ return {} }}
-pub fn grammar_source_sha256() Str {{ return {} }}
-pub fn grammar_name() Str {{ return {} }}
-pub fn grammar_id() Str {{ return {} }}
-pub fn source_hash() Str {{ return {} }}
-pub fn domain_map_hash() Str {{ return {} }}
-pub fn overlay_list() Str {{ return {} }}
-pub fn modules_digest() Str {{ return {} }}
-pub fn module_count() int {{ return 5 }}
-pub fn contract_version() int {{ return {} }}
-pub fn codec_version() int {{ return {} }}
-pub fn internal_page_elems() int {{ return {} }}
-pub fn host_page_elems() int {{ return {} }}
-pub fn max_source_bytes() int {{ return {} }}
-",
-        auto_lit(&bundle.config),
-        auto_lit(&bundle.profile),
-        auto_lit(AUTO_PARSER_COMMIT),
-        auto_lit(&bundle.generator),
-        auto_lit(GRAMMAR_SOURCE_SHA256),
-        auto_lit(&bundle.grammar_name),
-        auto_lit(&bundle.grammar_id),
-        auto_lit(&bundle.source_hash),
-        auto_lit(&bundle.domain_map_hash),
-        auto_lit(&overlays),
-        auto_lit(&bundle.modules_digest),
-        bundle.contract_version,
-        bundle.codec_version,
-        INTERNAL_PAGE_ELEMS,
-        HOST_PAGE_ELEMS,
-        MAX_SOURCE_BYTES,
-    )
+    custom_identity_source_checked(bundle).expect("validated custom bundle")
+}
+
+/// Same as [`custom_identity_source`], reporting an unstampable identity as
+/// an error.
+pub fn custom_identity_source_checked(bundle: &ValidatedBundle) -> Result<String, String> {
+    rendered(bundle, IdentityShape::Custom).map_err(|e| refused(&bundle.config, e))
+}
+
+fn manifest_files(bundle: &ValidatedBundle) -> Vec<ManifestFile> {
+    bundle
+        .files
+        .iter()
+        .map(|(name, src)| ManifestFile {
+            name: name.clone(),
+            bytes: src.len(),
+            sha256: sha256_file_bytes(src.as_bytes()),
+        })
+        .collect()
+}
+
+/// JSON manifest of the validated actual identity (for replay receipts).
+/// Delegates to [`profile_identity::manifest_json`].
+pub fn manifest_json(bundle: &ValidatedBundle) -> String {
+    // The manifest does not depend on the shape; only shape-independent
+    // facts are read here, so the custom shape is a valid neutral carrier.
+    identity_facts(bundle, IdentityShape::Custom)
+        .map(|facts| profile_identity::manifest_json(&facts, &manifest_files(bundle)))
+        .unwrap_or_else(|e| panic!("{}", refused(&bundle.config, e)))
 }
 
 /// Assemble the profile closure (without `main.at`): paged storage, the five
@@ -1361,6 +1353,7 @@ pub fn assemble_profile_files(
     files: &[(String, String)],
 ) -> Result<(ValidatedBundle, Vec<(String, String)>), String> {
     let bundle = validate_profile_files(config, files)?;
+    let identity = locked_identity_source(&bundle)?;
     let mut out = Vec::new();
     out.push(("paged.at".to_string(), ace_aac_syntax_conformance_paged()));
     for name in AACE_FRONTEND_FILES {
@@ -1373,10 +1366,7 @@ pub fn assemble_profile_files(
             .clone();
         out.push((name.to_string(), src));
     }
-    out.push((
-        "profile_identity.at".to_string(),
-        profile_identity_source(&bundle),
-    ));
+    out.push((IDENTITY_MODULE_FILE.to_string(), identity));
     out.push((
         "semantic_frontend.at".to_string(),
         include_str!("../aace_generated_frontend.at").to_string(),
@@ -1390,43 +1380,6 @@ pub fn assemble_profile_files(
 
 fn ace_aac_syntax_conformance_paged() -> String {
     include_str!("../../../aac/support/paged.at").to_string()
-}
-
-/// JSON manifest of the validated actual identity (for replay receipts).
-pub fn manifest_json(bundle: &ValidatedBundle) -> String {
-    let mut files = String::new();
-    for (i, (name, src)) in bundle.files.iter().enumerate() {
-        if i > 0 {
-            files.push_str(",\n");
-        }
-        files.push_str(&format!(
-            "    {{\"name\": \"{}\", \"bytes\": {}, \"sha256\": \"{}\"}}",
-            name,
-            src.len(),
-            sha256_file_bytes(src.as_bytes())
-        ));
-    }
-    format!(
-        "{{\n  \"schema\": \"m4-aace-frontend-assembled/1\",\n  \"config\": \"{}\",\n  \"profile\": \"{}\",\n  \"overlays\": [{}],\n  \"generator\": \"{}\",\n  \"auto_parser_commit\": \"{}\",\n  \"grammar_path\": \"{}\",\n  \"grammar_source_sha256\": \"{}\",\n  \"grammar_name\": \"{}\",\n  \"grammar_id\": \"{}\",\n  \"source_hash\": \"{}\",\n  \"domain_map_hash\": \"{}\",\n  \"contract_version\": {},\n  \"codec_version\": {},\n  \"internal_page_elems\": {},\n  \"host_page_elems\": {},\n  \"max_source_bytes\": {},\n  \"modules_digest\": \"{}\",\n  \"files\": [\n{}\n  ]\n}}\n",
-        bundle.config,
-        bundle.profile,
-        bundle.overlays.iter().map(|o| format!("\"{o}\"")).collect::<Vec<_>>().join(", "),
-        bundle.generator,
-        AUTO_PARSER_COMMIT,
-        GRAMMAR_PATH,
-        GRAMMAR_SOURCE_SHA256,
-        bundle.grammar_name,
-        bundle.grammar_id,
-        bundle.source_hash,
-        bundle.domain_map_hash,
-        bundle.contract_version,
-        bundle.codec_version,
-        INTERNAL_PAGE_ELEMS,
-        HOST_PAGE_ELEMS,
-        MAX_SOURCE_BYTES,
-        bundle.modules_digest,
-        files
-    )
 }
 
 /// The distinguishing sample each profile configuration must parse cleanly.
@@ -1638,8 +1591,8 @@ pub fn assemble_custom_bundle(
         out.push((name.to_string(), src));
     }
     out.push((
-        "profile_identity.at".to_string(),
-        custom_identity_source(&bundle),
+        IDENTITY_MODULE_FILE.to_string(),
+        custom_identity_source_checked(&bundle)?,
     ));
     out.push((
         "semantic_frontend.at".to_string(),

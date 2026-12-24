@@ -17,6 +17,13 @@ An edge that cannot be resolved or has no origin goes to the gap list. A gap is
 never read as "no dependency". When an existing direction is violated the
 command prints the start, the end, the concrete path and the reason.
 
+PLAN-1457 adds the profile identity unit to the same discipline. On the Rust
+side the unit file is scanned on every run: it may reference `std` only, the
+facade must delegate and keep no second copy, and every Rust caller must be a
+listed one. On the Auto side `--identity CONFIG=DIR` runs the example's
+minimal reader (a driver importing only `app.profile_identity`) and its report
+is checked against the independent text scan.
+
 Exit codes: 0 = no violation and no gap, 1 = violation or gap,
 2 = usage or preparation problem (a failing cargo is reported verbatim and
 counts as 1, never as "no dependency").
@@ -104,6 +111,34 @@ RULES = [
 # Dependency classes of a root. Normal and build edges form the product
 # build/run closure. A dev edge (followed from the root only) is reported as
 # test-only and never counted as runtime-required.
+# PLAN-1457: the profile identity unit and its facade.
+IDENTITY_UNIT = "tests/aac-syntax/src/m4_profiles/profile_identity.rs"
+IDENTITY_FACADE = "tests/aac-syntax/src/m4_profiles.rs"
+IDENTITY_PACKAGE = "tests/aac-syntax/src"
+# Rust files allowed to name the unit or call the facade's identity entry
+# points. A file outside this list is an unknown caller (a gap).
+IDENTITY_CALLERS = [IDENTITY_FACADE, "tests/aac-syntax/tests/m4/generated_profiles.rs"]
+# Facade symbols through which the identity is produced.
+IDENTITY_FACADE_SYMBOLS = ["profile_identity_source(", "custom_identity_source(",
+                           "locked_identity_source(", "custom_identity_source_checked("]
+# A reference the unit may not carry: (owner it would point back at, pattern).
+IDENTITY_FORBIDDEN = [
+    ("crate", re.compile(r"\buse\s+ace_|\bace_[a-z0-9_]+::")),
+    ("crate", re.compile(r"\bextern\s+crate\b")),
+    ("assembler", re.compile(r"\buse\s+(super|crate)\b|\b(super|crate)::")),
+    ("file", re.compile(r"\binclude(?:_str|_bytes)?!|\benv!\s*\(")),
+    ("host", re.compile(r"\bstd::(fs|env|process|net|thread|io)\b")),
+]
+# Text only the unit may hold: a second copy in the facade is a second
+# criterion.
+IDENTITY_FACADE_DUPLICATES = [
+    ("function template", re.compile(r"\bfn\s+(config_name|grammar_id|n_rules)\s*\(\)")),
+    ("literal escaper", re.compile(r"\bfn\s+auto_lit\b")),
+    ("manifest schema", "m4-aace-frontend-assembled/1"),
+    ("module header", "generated profile identity: stamped by assembly"),
+]
+SKIP_DIRS = {".git", "target", "node_modules"}
+
 PRODUCT_KINDS = ("normal", "build")
 CLASSES = OrderedDict([
     ("normal", ("normal",)),
@@ -781,6 +816,192 @@ def check_calls(rows: list[dict], repo: Path):
 
 
 # --------------------------------------------------------------------------
+# identity (PLAN-1457)
+# --------------------------------------------------------------------------
+
+def rust_code(source: str, drop_tests: bool = True):
+    """Blank out comments and string bodies of Rust text; keep offsets and
+    newlines. With `drop_tests` nothing after the `#[cfg(test)]` module is
+    scanned (the unit's own tests may name the unit)."""
+    text, _ = strip_comments_and_strings(source)
+    if drop_tests:
+        at = text.find("#[cfg(test)]")
+        if at >= 0:
+            text = text[:at] + "".join("\n" if c == "\n" else " " for c in text[at:])
+    return text
+
+
+def line_of(text: str, offset: int) -> int:
+    return text.count("\n", 0, offset) + 1
+
+
+def rust_files(root: Path):
+    for base, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
+        for name in sorted(files):
+            if name.endswith(".rs"):
+                yield Path(base) / name
+
+
+def check_identity_unit(repo: Path):
+    """Rust side: the unit is std-only and present, the facade delegates
+    without a second copy, and no unknown Rust caller exists."""
+    violations, gaps = [], []
+    unit, facade = repo / IDENTITY_UNIT, repo / IDENTITY_FACADE
+    facts = OrderedDict([("unit", IDENTITY_UNIT), ("facade", IDENTITY_FACADE),
+                         ("forbidden_references", 0), ("callers", [])])
+    if not unit.is_file():
+        violations.append(OrderedDict([("kind", "identity.unit.missing"),
+                                       ("where", IDENTITY_UNIT), ("detail", "file not found")]))
+        return violations, gaps, facts
+    code = rust_code(unit.read_text(encoding="utf-8"))
+    for owner, pattern in IDENTITY_FORBIDDEN:
+        for hit in pattern.finditer(code):
+            facts["forbidden_references"] += 1
+            end = code.find("\n", hit.start())
+            violations.append(OrderedDict([
+                ("kind", "identity.unit.reverse-edge"),
+                ("where", f"{IDENTITY_UNIT}:{line_of(code, hit.start())}"),
+                ("start", IDENTITY_UNIT), ("end", owner),
+                ("path", [OrderedDict([("from", IDENTITY_UNIT), ("to", owner),
+                                       ("text", code[hit.start():end].strip()[:160])])]),
+                ("reason", f"the identity unit may not reference {owner}"),
+            ]))
+    facade_raw = facade.read_text(encoding="utf-8")
+    facade_code = rust_code(facade_raw)
+    if not re.search(r"^\s*(pub\s+)?mod\s+profile_identity\s*;", facade_code, re.M) or \
+            not re.search(r"\bprofile_identity::", facade_code):
+        violations.append(OrderedDict([("kind", "identity.facade.not-delegating"),
+                                       ("where", IDENTITY_FACADE),
+                                       ("detail", "no `mod profile_identity;` + `profile_identity::` call")]))
+    for what, probe in IDENTITY_FACADE_DUPLICATES:
+        found = probe in facade_raw if isinstance(probe, str) else bool(probe.search(facade_code))
+        if found:
+            violations.append(OrderedDict([("kind", "identity.facade.duplicate"),
+                                           ("where", IDENTITY_FACADE), ("detail", what)]))
+    # Callers: any Rust file naming the unit or a facade identity entry point.
+    # A raw byte probe selects the few candidates; only those are read with
+    # comments and strings blanked out, so a mention inside an Auto driver
+    # string is not a caller.
+    unit_refs = re.compile(r"\bprofile_identity::|\bmod\s+profile_identity\b")
+    facade_refs = re.compile("|".join(re.escape(x) for x in IDENTITY_FACADE_SYMBOLS))
+    probe = re.compile(rb"profile_identity::|\bmod\s+profile_identity\b|m4_profiles")
+    callers = []
+    for path in rust_files(repo):
+        rel = norm(path, repo)
+        if rel == IDENTITY_FACADE:
+            continue
+        raw = path.read_bytes()
+        if not probe.search(raw):
+            continue
+        text = rust_code(raw.decode("utf-8", errors="replace"), drop_tests=False)
+        why = []
+        if unit_refs.search(text) and (rel == IDENTITY_UNIT or rel.startswith(IDENTITY_PACKAGE + "/")):
+            why.append("names the identity unit")
+        if facade_refs.search(text) and "m4_profiles" in text:
+            why.append("calls the facade")
+        if not why:
+            continue
+        callers.append(rel)
+        if rel not in IDENTITY_CALLERS:
+            gaps.append(OrderedDict([("kind", "identity.caller.unknown"), ("where", rel),
+                                     ("detail", "; ".join(why))]))
+    facts["callers"] = sorted(callers)
+    for rel in IDENTITY_CALLERS:
+        if rel == IDENTITY_FACADE:
+            continue
+        if rel not in callers:
+            violations.append(OrderedDict([("kind", "identity.caller.stale"), ("where", rel),
+                                           ("detail", "listed caller no longer calls the facade")]))
+    return violations, gaps, facts
+
+
+def check_identity_reads(report: dict):
+    """Auto side: the minimal reader's report. The reopened identity must
+    match the external manifest field by field, the program must hold only
+    the reader and the identity module, and the independent text scan must
+    agree with the binder on both."""
+    violations, rows = [], []
+    for item in report.get("identity", []):
+        config = item["config"]
+        where = f"identity {config}"
+        assembly = item.get("assembly", {"status": "missing"})
+        if assembly.get("status") != "accepted":
+            violations.append(OrderedDict([("kind", "identity.assembly.rejected"), ("where", where),
+                                           ("detail", assembly.get("error", assembly))]))
+            rows.append(OrderedDict([("config", config), ("assembly", assembly)]))
+            continue
+        run = item.get("run", {})
+        units = {u["key"]: u for u in run.get("units", [])}
+        expected = item.get("expected", {})
+        ok = [line for line in run.get("lines", []) if line.startswith("OK ")]
+        bad = [line for line in run.get("lines", []) if line.startswith("BAD ")]
+        if bad or item.get("bad"):
+            violations.append(OrderedDict([("kind", "identity.value.mismatch"), ("where", where),
+                                           ("detail", sorted(line[4:] for line in bad))]))
+        if len(ok) != len(expected) or item.get("read_count") != len(expected):
+            violations.append(OrderedDict([("kind", "identity.reader.incomplete"), ("where", where),
+                                           ("detail", f"{len(ok)} OK of {len(expected)} expected, "
+                                                      f"read_count {item.get('read_count')}")]))
+        if set(units) != {"app::main", "app::profile_identity"}:
+            violations.append(OrderedDict([("kind", "identity.program.shape"), ("where", where),
+                                           ("detail", sorted(units))]))
+        for key, unit in units.items():
+            for imp in unit.get("imports", []):
+                target = "::".join(imp["path"][:2])
+                if key == "app::profile_identity" or target != "app::profile_identity":
+                    violations.append(OrderedDict([
+                        ("kind", "identity.reverse-edge"), ("where", f"{where}/{key}"),
+                        ("start", key), ("end", target),
+                        ("path", [OrderedDict([("from", key), ("to", target),
+                                               ("conditions", [{"kind": "binder-import",
+                                                                "item": ".".join(imp["path"])}])])]),
+                        ("reason", "the identity program may only read from `app::profile_identity`"),
+                    ]))
+        sources = [("app::profile_identity", item.get("identity_source")),
+                   ("app::main", item.get("reader_source"))]
+        for key, source in sources:
+            if source is None:
+                continue
+            uses, lexical = scan_uses(source)
+            for kind, offset in lexical:
+                violations.append(OrderedDict([("kind", f"identity.scan.{kind}"),
+                                               ("where", f"{where}/{key}"), ("detail", offset)]))
+            mine = sorted((".".join(u["path"]), u["alias"]) for u in uses if u["form"] == "path")
+            theirs = sorted((".".join(i["path"]), i.get("alias")) for i in units.get(key, {}).get("imports", []))
+            if mine != theirs:
+                violations.append(OrderedDict([("kind", "identity.scan.disagreement"), ("where", f"{where}/{key}"),
+                                               ("detail", {"text_only": sorted(map(str, set(mine) - set(theirs))),
+                                                           "binder_only": sorted(map(str, set(theirs) - set(mine)))})]))
+            for use in uses:
+                if use["form"] != "path":
+                    continue
+                target = "::".join(use["path"][:2])
+                if key == "app::profile_identity" or target != "app::profile_identity":
+                    violations.append(OrderedDict([
+                        ("kind", "identity.reverse-edge"), ("where", f"{where}/{key}:{use['line']}"),
+                        ("start", key), ("end", target),
+                        ("path", [OrderedDict([("from", key), ("to", target),
+                                               ("conditions", [{"kind": "text-import",
+                                                                "item": ".".join(use["path"])}])])]),
+                        ("reason", "the identity program may only read from `app::profile_identity`"),
+                    ]))
+        for call in run.get("calls", []):
+            if call.get("from") != "main" or "_profile_identity_" not in str(call.get("to")):
+                violations.append(OrderedDict([("kind", "identity.reverse-edge"), ("where", where),
+                                               ("detail", call)]))
+        rows.append(OrderedDict([
+            ("config", config), ("assembly", assembly), ("override", item.get("override")),
+            ("read", {"ok": len(ok), "bad": len(bad), "expected": len(expected)}),
+            ("units", [{"key": k, "imports": len(v.get("imports", [])), "exports": len(v.get("exports", []))}
+                       for k, v in sorted(units.items())]),
+            ("calls", len(run.get("calls", []))),
+            ("identity_source_sha256", item.get("identity_source_sha256")),
+        ]))
+    return violations, rows
+
+
+# --------------------------------------------------------------------------
 # main
 # --------------------------------------------------------------------------
 
@@ -810,6 +1031,10 @@ def main(argv=None):
                         help="assembled profile directory; the config may be omitted when "
                              "the directory's manifest.json names it")
     parser.add_argument("--entry", action="append", default=[], metavar="CONFIG=FILE")
+    parser.add_argument("--identity", action="append", default=[], metavar="CONFIG=DIR",
+                        help="run the minimal identity reader on an assembled profile directory")
+    parser.add_argument("--no-identity", action="store_true",
+                        help="negative control only: skip the identity checks")
     parser.add_argument("--example-bin", type=Path)
     parser.add_argument("--report", type=Path, help="captured example report (skips the example)")
     parser.add_argument("--call-sites", type=Path, help="guide file (default docs/guides/...)")
@@ -878,9 +1103,10 @@ def main(argv=None):
         config, path = parse_pair(value, "--assembled", infer=True)
         assembled[config] = path
     entries = [parse_pair(value, "--entry") for value in args.entry]
+    identities = [parse_pair(value, "--identity") for value in args.identity]
     if args.report:
         report = json.loads(args.report.read_text(encoding="utf-8"))
-    elif assembled:
+    elif assembled or identities:
         binary = args.example_bin or repo / "target" / "debug" / "examples" / "m5-module-inputs"
         if not binary.is_file():
             raise Failure(f"example binary is missing: {binary}\n"
@@ -888,7 +1114,8 @@ def main(argv=None):
                           "-p ace-aac-syntax-conformance --features m4-generated-driver "
                           "--example m5-module-inputs`")
         command = [str(binary), *(f"{c}={p}" for c, p in assembled.items()),
-                   *(item for c, p in entries for item in ("--entry", f"{c}={p}"))]
+                   *(item for c, p in entries for item in ("--entry", f"{c}={p}")),
+                   *(item for c, p in identities for item in ("--identity", f"{c}={p}"))]
         done = subprocess.run(command, capture_output=True, text=True)
         if done.returncode != 0:
             raise Failure(f"{' '.join(command)} exited {done.returncode}\n{done.stderr}")
@@ -899,6 +1126,17 @@ def main(argv=None):
         violations += auto_violations
         gaps += auto_gaps
         graph["auto"] = OrderedDict([("profiles", profiles), ("same_name_modules", same_name)])
+
+    # ---- identity
+    identity_rows = []
+    if not args.no_identity:
+        unit_violations, unit_gaps, unit_facts = check_identity_unit(repo)
+        violations += unit_violations
+        gaps += unit_gaps
+        if report is not None:
+            read_violations, identity_rows = check_identity_reads(report)
+            violations += read_violations
+        graph["identity"] = OrderedDict([("unit", unit_facts), ("reads", identity_rows)])
 
     # ---- calls
     if not args.no_calls:
@@ -959,6 +1197,19 @@ def main(argv=None):
                 callers = sorted(c["from"] for c in profile["calls"] if c["to"] == key)
                 out.append(f"    {key}: called by {len(callers)} module(s)"
                            + ("" if key in called else "  [no caller inside the closure]"))
+    if "identity" in graph:
+        facts = graph["identity"]["unit"]
+        out.append(f"identity: unit {facts['unit']}, forbidden references {facts['forbidden_references']}, "
+                   f"facade delegates, rust callers {len(facts['callers'])}")
+        for row in graph["identity"]["reads"]:
+            if row["assembly"].get("status") != "accepted":
+                out.append(f"identity {row['config']}: assembly rejected: "
+                           f"{str(row['assembly'].get('error', ''))[:200]}")
+                continue
+            out.append(f"identity {row['config']}: reader {row['read']['ok']}/{row['read']['expected']} OK, "
+                       f"bad {row['read']['bad']}, program {[u['key'] for u in row['units']]}, "
+                       f"identity imports {[u['imports'] for u in row['units'] if u['key'] == 'app::profile_identity'][0]}"
+                       + ("  [OVERRIDE]" if row["override"] else ""))
     if "calls" in graph:
         by_class: dict[str, int] = {}
         for row in graph["calls"]["rows"]:

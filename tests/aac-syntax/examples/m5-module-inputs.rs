@@ -26,19 +26,43 @@
 //!
 //! Exit codes: 0 = report written; 2 = usage error; 3 = an `--entry` file
 //! could not be read (no report). A rejected assembly or binder is still 0.
+//!
+//! PLAN-1457 `--identity <config>=<absolute-dir>`: the minimal identity
+//! reader. The directory is reopened with the same strict validation, then a
+//! driver that imports ONLY `app.profile_identity.*` is bound and executed on
+//! the AV with no other closure module, and every value it reads is compared
+//! in Auto with the directory's `manifest.json` (the eight count functions
+//! with the lock, their only external source). The result lands in the
+//! report's `identity` array; the pass/fail reading belongs to the scripts.
+//!
+//! `--identity-override <config>=<absolute .at file>` is a negative control:
+//! the file replaces the reopened `profile_identity.at` in the reader's
+//! program while the expectations stay those of the reopened directory, so a
+//! wrong identity shows up as `BAD` fields instead of a silent pass.
 
-use ace_aac_syntax_conformance::m4_profiles::{reopen_assembled_profile, ASSEMBLED_CLOSURE_FILES};
+use ace_aac_syntax_conformance::m4_profiles::{
+    locked_profile, reopen_assembled_profile, ASSEMBLED_CLOSURE_FILES, GENERATED_MODULE_COUNT,
+};
 use ace_aac_syntax_conformance::BUDGET;
+use ace_av_core::contract::{ExecOutcome, Value as AvValue};
+use ace_av_core::ExecLimits;
 use ace_core::runtime_contract::sha256_hex;
+use ace_core::source::adapter::emit_resolved_packages_parts_profile;
 use ace_core::source::adapter::RUNTIME_TEXT_CAPABILITY;
 use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
+use ace_core::source::resolve::resolve_with;
+use ace_core::source::typecheck::typecheck_with;
+use ace_core::source::SourceProfile;
+use ace_core::verify::verify_auto_language;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 const USAGE: &str =
     "usage: m5-module-inputs <config>=<absolute-dir> [<config>=<absolute-dir> ...] \
-                     [--entry <config>=<absolute .at file> ...] [--out <file>]";
+                     [--entry <config>=<absolute .at file> ...] \
+                     [--identity <config>=<absolute-dir> ...] \
+                     [--identity-override <config>=<absolute .at file> ...] [--out <file>]";
 
 /// The entry module the reopen tests add next to the closure.
 const SYNTHETIC_ENTRY: &str = "pub fn main() int { return 0 }\n";
@@ -64,9 +88,20 @@ fn split_pair(raw: &str, label: &str, must_be_absolute: bool) -> Result<(String,
     Ok((key.to_string(), path))
 }
 
-fn parse_args() -> Result<(Vec<Request>, Vec<(String, PathBuf)>, Option<PathBuf>), String> {
+fn parse_args() -> Result<
+    (
+        Vec<Request>,
+        Vec<(String, PathBuf)>,
+        Vec<Request>,
+        Vec<(String, PathBuf)>,
+        Option<PathBuf>,
+    ),
+    String,
+> {
     let mut requests = Vec::new();
     let mut entries = Vec::new();
+    let mut identities = Vec::new();
+    let mut overrides = Vec::new();
     let mut out: Option<PathBuf> = None;
     let mut args = std::env::args_os().skip(1);
     while let Some(raw) = args.next() {
@@ -81,6 +116,23 @@ fn parse_args() -> Result<(Vec<Request>, Vec<(String, PathBuf)>, Option<PathBuf>
                 .next()
                 .ok_or_else(|| format!("missing file after `--out`; {USAGE}"))?;
             out = Some(PathBuf::from(value));
+        } else if s == "--identity" {
+            let value = args
+                .next()
+                .ok_or_else(|| format!("missing <config>=<dir> after `--identity`; {USAGE}"))?;
+            let value = value
+                .into_string()
+                .map_err(|_| format!("non-UTF-8 `--identity` value; {USAGE}"))?;
+            let (config, dir) = split_pair(&value, "--identity", true)?;
+            identities.push(Request { config, dir });
+        } else if s == "--identity-override" {
+            let value = args.next().ok_or_else(|| {
+                format!("missing <config>=<file> after `--identity-override`; {USAGE}")
+            })?;
+            let value = value
+                .into_string()
+                .map_err(|_| format!("non-UTF-8 `--identity-override` value; {USAGE}"))?;
+            overrides.push(split_pair(&value, "--identity-override", true)?);
         } else if s == "--entry" {
             let value = args
                 .next()
@@ -96,9 +148,9 @@ fn parse_args() -> Result<(Vec<Request>, Vec<(String, PathBuf)>, Option<PathBuf>
             requests.push(Request { config, dir });
         }
     }
-    if requests.is_empty() {
+    if requests.is_empty() && identities.is_empty() {
         return Err(format!(
-            "expected at least one <config>=<absolute-dir>; {USAGE}"
+            "expected at least one <config>=<absolute-dir> or --identity; {USAGE}"
         ));
     }
     for (index, request) in requests.iter().enumerate() {
@@ -116,7 +168,323 @@ fn parse_args() -> Result<(Vec<Request>, Vec<(String, PathBuf)>, Option<PathBuf>
             ));
         }
     }
-    Ok((requests, entries, out))
+    for (config, _) in &overrides {
+        if !identities.iter().any(|r| &r.config == config) {
+            return Err(format!(
+                "`--identity-override` names config `{config}` which has no --identity directory; {USAGE}"
+            ));
+        }
+    }
+    Ok((requests, entries, identities, overrides, out))
+}
+
+/// One `(reader function, manifest key)` pair.
+type IdentityField = (&'static str, &'static str);
+
+const IDENTITY_STRINGS: [IdentityField; 10] = [
+    ("config_name", "config"),
+    ("profile_name", "profile"),
+    ("generator_commit", "auto_parser_commit"),
+    ("generator_banner", "generator"),
+    ("grammar_source_sha256", "grammar_source_sha256"),
+    ("grammar_name", "grammar_name"),
+    ("grammar_id", "grammar_id"),
+    ("source_hash", "source_hash"),
+    ("domain_map_hash", "domain_map_hash"),
+    ("modules_digest", "modules_digest"),
+];
+const IDENTITY_INTS: [IdentityField; 5] = [
+    ("contract_version", "contract_version"),
+    ("codec_version", "codec_version"),
+    ("internal_page_elems", "internal_page_elems"),
+    ("host_page_elems", "host_page_elems"),
+    ("max_source_bytes", "max_source_bytes"),
+];
+/// Count functions exist only in the locked shape; their one external
+/// source is the lock, in the identity unit's render order.
+const LOCKED_COUNTS: [&str; 8] = [
+    "n_tokens",
+    "n_rules",
+    "n_fields",
+    "n_scan",
+    "n_pratt",
+    "start_rule",
+    "n_domain_roles",
+    "overlay_count",
+];
+
+/// Auto string literal.
+fn auto_lit(s: &str) -> String {
+    let mut out = String::from("\"");
+    for ch in s.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// An expected identity value with the type its function returns.
+#[derive(Clone)]
+enum Expected {
+    Text(String),
+    Int(u64),
+}
+
+impl Expected {
+    fn literal(&self) -> String {
+        match self {
+            Expected::Text(text) => auto_lit(text),
+            Expected::Int(int) => int.to_string(),
+        }
+    }
+}
+
+/// The minimal identity reader: imports only `app.profile_identity.*`. Each
+/// function is compared inside Auto with the value expected from outside
+/// and reported as one `OK <name>` or `BAD <name>` line, so no
+/// int-to-string helper from another module is needed and the reader never
+/// touches another closure module.
+fn identity_reader(expected: &BTreeMap<String, Expected>) -> String {
+    let mut src = String::new();
+    for name in expected.keys() {
+        src.push_str("use app.profile_identity.");
+        src.push_str(name);
+        src.push('\n');
+    }
+    src.push_str("fn main() Str {\n    var out = \"\"\n");
+    for (name, value) in expected {
+        src.push_str(&format!(
+            "    if ({name}() == {}) {{ out = out + \"OK {name}\\n\" }}\n",
+            value.literal()
+        ));
+        src.push_str(&format!(
+            "    if ({name}() != {}) {{ out = out + \"BAD {name}\\n\" }}\n",
+            value.literal()
+        ));
+    }
+    src.push_str("    return out\n}\n");
+    src
+}
+
+/// Expected value of every identity function: the directory's
+/// `manifest.json`, `module_count` (always the five generated modules) and
+/// the lock for the eight count functions.
+fn expected_identity(manifest: &Value, config: &str) -> Result<BTreeMap<String, Expected>, String> {
+    let text_of = |key: &str| -> Result<String, String> {
+        match manifest.get(key) {
+            Some(Value::String(s)) => Ok(s.clone()),
+            Some(Value::Array(items)) => items
+                .iter()
+                .map(|item| {
+                    item.as_str().map(str::to_string).ok_or_else(|| {
+                        "manifest.json `overlays` is not a list of names".to_string()
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()
+                .map(|names| names.join(",")),
+            Some(other) => Err(format!("manifest.json `{key}` is {other}")),
+            None => Err(format!("manifest.json has no `{key}`")),
+        }
+    };
+    let int_of = |key: &str| -> Result<u64, String> {
+        manifest
+            .get(key)
+            .and_then(Value::as_u64)
+            .ok_or_else(|| format!("manifest.json has no integer `{key}`"))
+    };
+    let mut expected = BTreeMap::new();
+    for (name, key) in IDENTITY_STRINGS {
+        expected.insert(name.to_string(), Expected::Text(text_of(key)?));
+    }
+    expected.insert(
+        "overlay_list".to_string(),
+        Expected::Text(text_of("overlays")?),
+    );
+    for (name, key) in IDENTITY_INTS {
+        expected.insert(name.to_string(), Expected::Int(int_of(key)?));
+    }
+    expected.insert(
+        "module_count".to_string(),
+        Expected::Int(GENERATED_MODULE_COUNT as u64),
+    );
+    let locked = locked_profile(config).ok_or_else(|| format!("config `{config}` has no lock"))?;
+    let counts = [
+        locked.n_tokens,
+        locked.n_rules,
+        locked.n_fields,
+        locked.n_scan,
+        locked.n_pratt,
+        locked.start_rule,
+        locked.n_domain_roles,
+        locked.overlay_count,
+    ];
+    for (name, count) in LOCKED_COUNTS.iter().zip(counts) {
+        expected.insert((*name).to_string(), Expected::Int(u64::from(count)));
+    }
+    Ok(expected)
+}
+
+/// Bind and execute the minimal reader on the AV. The program holds exactly
+/// `profile_identity` and the reader: no generated module, semantic module,
+/// std module, query, host or semantic service is in it.
+fn run_identity_reader(identity_source: &str, reader: &str) -> Result<Value, String> {
+    let module = |id: &str, source: &str| PackageModuleInput {
+        package: "app".to_string(),
+        version: "0.1.0".to_string(),
+        id: id.to_string(),
+        source: source.to_string(),
+        provider: None,
+    };
+    let inputs = vec![
+        module("profile_identity", identity_source),
+        module("main", reader),
+    ];
+    let caps = vec![
+        PACKAGES_CAPABILITY.to_string(),
+        RUNTIME_TEXT_CAPABILITY.to_string(),
+    ];
+    let bound = ace_core::source::packages::bind_packages_auto(&inputs, "app::main", &caps, BUDGET)
+        .map_err(|d| format!("bind: {}: {}", d.module, d.diagnostic.message))?;
+    let mut units = Vec::new();
+    for (key, syntax) in &bound.units {
+        let source = if key == "app::main" {
+            reader
+        } else {
+            identity_source
+        };
+        units.push(module_unit(key, "identity-only", source, syntax));
+    }
+    let mut calls = Vec::new();
+    for (from, tos) in &bound.references {
+        for to in tos {
+            calls.push(json!({"from": from, "to": to}));
+        }
+    }
+    let resolved = resolve_with(&bound.program, &caps, SourceProfile::Auto)
+        .map_err(|e| format!("resolve: {e:?}"))?;
+    typecheck_with(&resolved, SourceProfile::Auto).map_err(|e| format!("typecheck: {e:?}"))?;
+    let parts = emit_resolved_packages_parts_profile(
+        &resolved,
+        &bound,
+        "m5_identity_reader",
+        SourceProfile::Auto,
+    )
+    .map_err(|e| format!("emit: {e:?}"))?;
+    let checked = verify_auto_language(parts.bundle).map_err(|e| format!("verify: {e:?}"))?;
+    let mir = ace_lowering::lower_checked_auto_language(&checked, "d_main", 1)
+        .map_err(|e| format!("lower: {e:?}"))?;
+    let verified = ace_av_core::verify_mir(&mir).map_err(|e| format!("verify_mir: {e:?}"))?;
+    let abc = ace_av_core::encode_abc(verified.module()).map_err(|e| format!("encode: {e:?}"))?;
+    let decoded = ace_av_core::decode_abc(&abc.to_flat()).map_err(|e| format!("decode: {e:?}"))?;
+    let loaded = ace_av_core::verify_abc(decoded, &verified.module().owner)
+        .map_err(|e| format!("verify_abc: {e:?}"))?;
+    let started = std::time::Instant::now();
+    let (outcome, _) = ace_av_core::av::execute_entry(
+        &loaded,
+        &ExecLimits::default(),
+        &ace_av_core::CancelFlag::default(),
+        &[],
+    );
+    let text = match outcome {
+        ExecOutcome::Success {
+            value: AvValue::Str(text),
+            ..
+        } => String::from_utf8(text.bytes().to_vec())
+            .map_err(|e| format!("reader output is not UTF-8: {e}"))?,
+        ExecOutcome::Success { value, .. } => return Err(format!("reader returned {value:?}")),
+        other => return Err(format!("reader execution: {other:?}")),
+    };
+    Ok(json!({
+        "units": units,
+        "calls": calls,
+        "lines": text.lines().map(str::to_string).collect::<Vec<_>>(),
+        "seconds": started.elapsed().as_secs_f64(),
+    }))
+}
+
+/// Strict reopen, then the minimal reader. A rejected directory is reported
+/// and nothing is read from it.
+fn inspect_identity(request: &Request, overrides: &[(String, PathBuf)]) -> Result<Value, String> {
+    let closure = match reopen_assembled_profile(&request.config, &request.dir) {
+        Ok((_, closure)) => closure,
+        Err(error) => {
+            return Ok(json!({
+                "config": request.config,
+                "dir": request.dir.display().to_string(),
+                "assembly": {"status": "rejected", "error": error},
+            }))
+        }
+    };
+    let manifest_path = request.dir.join("manifest.json");
+    let manifest: Value = serde_json::from_slice(
+        &std::fs::read(&manifest_path)
+            .map_err(|e| format!("read {}: {e}", manifest_path.display()))?,
+    )
+    .map_err(|e| format!("manifest.json is not JSON: {e}"))?;
+    let expected = expected_identity(&manifest, &request.config)?;
+    let reader = identity_reader(&expected);
+    let mut identity_source = closure
+        .iter()
+        .find(|(name, _)| name == "profile_identity.at")
+        .map(|(_, src)| src.clone())
+        .ok_or_else(|| "reopened closure has no profile_identity.at".to_string())?;
+    let mut override_report = Value::Null;
+    if let Some((_, path)) = overrides.iter().find(|(c, _)| c == &request.config) {
+        let raw = std::fs::read(path).map_err(|e| {
+            format!(
+                "--identity-override file {} cannot be read: {e}",
+                path.display()
+            )
+        })?;
+        identity_source = String::from_utf8(raw).map_err(|e| {
+            format!(
+                "--identity-override file {} is not UTF-8: {e}",
+                path.display()
+            )
+        })?;
+        override_report = json!({
+            "path": path.display().to_string(),
+            "bytes": identity_source.len(),
+            "sha256": sha256_hex(identity_source.as_bytes()),
+        });
+    }
+    let run = run_identity_reader(&identity_source, &reader)?;
+    let bad: Vec<String> = run["lines"]
+        .as_array()
+        .map(|lines| {
+            lines
+                .iter()
+                .filter_map(|l| l.as_str())
+                .filter(|l| l.starts_with("BAD "))
+                .map(|l| l[4..].to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+    let read_count = run["lines"].as_array().map(|l| l.len()).unwrap_or(0);
+    Ok(json!({
+        "config": request.config,
+        "dir": request.dir.display().to_string(),
+        "assembly": {"status": "accepted"},
+        "expected": expected
+            .iter()
+            .map(|(name, value)| (name, value.literal()))
+            .collect::<BTreeMap<&String, String>>(),
+        "identity_source_sha256": sha256_hex(identity_source.as_bytes()),
+        "reader_source_sha256": sha256_hex(reader.as_bytes()),
+        "identity_source": identity_source,
+        "reader_source": reader,
+        "override": override_report,
+        "run": run,
+        "read_count": read_count,
+        "bad": bad,
+    }))
 }
 
 /// Same reachability rule as the M4 reopen tests: a std module is kept when
@@ -434,14 +802,19 @@ fn inspect(request: &Request, entries: &[(String, PathBuf)]) -> Result<Value, St
 }
 
 fn run() -> Result<Value, String> {
-    let (requests, entries, _out) = parse_args()?;
+    let (requests, entries, identities, overrides, _out) = parse_args()?;
     let mut profiles = Vec::new();
     for request in &requests {
         profiles.push(inspect(request, &entries)?);
     }
+    let mut identity = Vec::new();
+    for request in &identities {
+        identity.push(inspect_identity(request, &overrides)?);
+    }
     Ok(json!({
         "schema": "m5-aace-module-inputs/1",
         "profiles": profiles,
+        "identity": identity,
     }))
 }
 
@@ -454,7 +827,7 @@ fn main() {
         std::process::exit(2);
     }
     let out_path = match parse_args() {
-        Ok(parsed) => parsed.2,
+        Ok(parsed) => parsed.4,
         Err(error) => {
             eprintln!("m5-module-inputs: {error}");
             std::process::exit(2);

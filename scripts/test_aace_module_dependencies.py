@@ -15,6 +15,15 @@ Two stages, run separately so that test bodies never build anything:
       run the cases. A missing or stale preparation is a named
       `PreparationFailure`, never a build and never a pass. Per-case wall
       time is printed; any new case above 10.000s is reported as a failure.
+
+PLAN-1457 adds the profile identity unit: `IdentityUnit` (the unit builds
+alone with `rustc`, the checker refuses reverse references, a missing unit,
+a second copy in the facade and unknown callers; removing the unit breaks the
+real assembler build in the exported copy) and `IdentityReads` (the minimal
+reader on the real assemblies, field by field; a tampered, missing or
+reordered identity never reaches a published directory; a wrong identity
+reports `BAD` fields; an import or call edge leaving the identity program is
+a reported reverse edge).
 """
 from __future__ import annotations
 
@@ -37,7 +46,13 @@ ARTIFACTS = Path(os.environ.get("PLAN_1441_ARTIFACTS",
 ASM = ARTIFACTS / "asm"
 ENTRIES = ARTIFACTS / "entries"
 COPY = ARTIFACTS / "copy"
+COPY_TARGET = ARTIFACTS / "copy-target"  # removable build cache of the exported copy
 PREP = ARTIFACTS / "prep.json"
+IDENTITY_UNIT = Path("tests/aac-syntax/src/m4_profiles/profile_identity.rs")
+IDENTITY_FACADE = Path("tests/aac-syntax/src/m4_profiles.rs")
+BUILD = ["cargo", "build", "--offline", "--locked", "-p", "ace-aac-syntax-conformance",
+         "--features", "m4-generated-driver", "--bin", "prepare-m4-profile",
+         "--example", "m5-module-inputs"]
 LIMIT = 10.000
 
 PROBE = """\
@@ -83,8 +98,8 @@ def git_head(repo: Path) -> str:
                           text=True, check=True).stdout.strip()
 
 
-def run(command, cwd=None, check=True):
-    done = subprocess.run([str(c) for c in command], cwd=cwd, env=ENV, capture_output=True,
+def run(command, cwd=None, check=True, env=None):
+    done = subprocess.run([str(c) for c in command], cwd=cwd, env=env or ENV, capture_output=True,
                           text=True)
     if check and done.returncode != 0:
         raise AssertionError(f"{command} exited {done.returncode}\n{done.stderr[-2000:]}")
@@ -115,6 +130,12 @@ def prepare():
          "--features", "m4-generated-driver", "--bin", "prepare-m4-profile",
          "--example", "m5-module-inputs"], cwd=REPO)
     build = time.time() - started
+    # The exported copy gets its own build cache so the "unit removed" case
+    # is one incremental compile of the assembler, never a cold tree.
+    started = time.time()
+    copy_env = dict(ENV, CARGO_TARGET_DIR=str(COPY_TARGET))
+    run(BUILD, cwd=COPY, env=copy_env)
+    copy_build = time.time() - started
     prepare_bin = target / "prepare-m4-profile"
     example = target / "examples" / "m5-module-inputs"
     ASM.mkdir(parents=True, exist_ok=True)
@@ -144,10 +165,12 @@ def prepare():
         "prepare_bin_sha256": sha256(prepare_bin),
         "script_sha256": sha256(SCRIPT),
         "copy_head": head,
+        "identity_unit_sha256": sha256(REPO / IDENTITY_UNIT),
+        "identity_focused": {},
         "assembled": {c: {p.name: sha256(p) for p in sorted((ASM / c).iterdir())}
                       for c in ("aac", "auto-plain")},
-        "seconds": {"build": round(build, 3), "report": round(report, 3),
-                    "export": round(export, 3)},
+        "seconds": {"build": round(build, 3), "copy_build": round(copy_build, 3),
+                    "report": round(report, 3), "export": round(export, 3)},
     }
     PREP.write_text(json.dumps(receipt, indent=1) + "\n", encoding="utf-8")
     print(json.dumps({"prepared": str(ARTIFACTS), **receipt["seconds"]}))
@@ -166,6 +189,10 @@ def require_preparation():
         raise PreparationFailure("example binary is missing or differs from the receipt")
     if sha256(SCRIPT) != receipt["script_sha256"]:
         raise PreparationFailure("the dependency script changed since preparation")
+    if sha256(REPO / IDENTITY_UNIT) != receipt["identity_unit_sha256"]:
+        raise PreparationFailure("the identity unit changed since preparation")
+    if not (COPY_TARGET / "debug" / "prepare-m4-profile").is_file():
+        raise PreparationFailure("the exported copy was not built; prepare again")
     for config, files in receipt["assembled"].items():
         for name, digest in files.items():
             if sha256(ASM / config / name) != digest:
@@ -562,6 +589,380 @@ class Assembly(unittest.TestCase):
         done = checker("--no-cargo", "--summary-out", ARTIFACTS / "t-guide-pass.json")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertIn("37 call sites", done.stdout)
+
+
+class IdentityUnit(unittest.TestCase):
+    """The Rust side: an independently buildable std-only unit behind a
+    delegating facade, and the checker's refusal of everything else."""
+
+    def setUp(self):
+        require_preparation()
+        self.copy = COPY
+
+    def edit(self, relative, transform):
+        path = self.copy / relative
+        original = path.read_text(encoding="utf-8")
+        self.addCleanup(path.write_text, original, encoding="utf-8")
+        path.write_text(transform(original), encoding="utf-8")
+
+    def check(self, *extra, out="t-identity.json"):
+        return checker("--repo", self.copy, "--no-cargo", "--no-calls",
+                       "--summary-out", ARTIFACTS / out, *extra)
+
+    def kinds(self, bucket, out="t-identity.json"):
+        return kinds(load_summary(ARTIFACTS / out), bucket)
+
+    def test_unit_builds_alone_with_rustc_and_needs_no_other_file(self):
+        out = ARTIFACTS / "t-unit-alone"
+        if out.exists():
+            shutil.rmtree(out)
+        self.addCleanup(shutil.rmtree, out, ignore_errors=True)
+        out.mkdir()
+        unit = (REPO / IDENTITY_UNIT).resolve()
+        started = time.time()
+        lib = run(["rustc", "--edition", "2021", "--crate-type", "lib", "--emit=dep-info,metadata",
+                   "--out-dir", out, unit])
+        build = time.time() - started
+        self.assertEqual(lib.stderr.count("warning"), 0, lib.stderr)
+        deps = (out / "profile_identity.d").read_text(encoding="utf-8").split(":", 1)[1].split()
+        self.assertEqual([Path(d).resolve() for d in deps], [unit])
+        tests = run(["rustc", "--edition", "2021", "--test", "-o", out / "unit-tests", unit])
+        self.assertEqual(tests.stderr.count("warning"), 0, tests.stderr)
+        done = run([out / "unit-tests"])
+        self.assertRegex(done.stdout, r"test result: ok\. 6 passed; 0 failed")
+        print(f"    rustc lib {build:.3f}s", flush=True)
+
+    def test_source_tree_passes_with_the_identity_section(self):
+        done = self.check()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("forbidden references 0, facade delegates, rust callers 1", done.stdout)
+        done = checker("--repo", self.copy, "--no-cargo", "--no-calls",
+                       "--graph-out", ARTIFACTS / "t-identity-graph.json")
+        graph = json.loads((ARTIFACTS / "t-identity-graph.json").read_text(encoding="utf-8"))
+        self.assertEqual(graph["identity"]["unit"]["callers"],
+                         ["tests/aac-syntax/tests/m4/generated_profiles.rs"])
+
+    def test_reverse_references_in_the_unit_are_reported_with_a_path(self):
+        cases = [
+            ("crate", "use ace_core::runtime_contract::sha256_hex;\n", "sha256_hex"),
+            ("assembler", "use super::locked_profile;\n", "locked_profile"),
+            ("file", "const GRAMMAR: &str = include_str!(\"x\");\n", "include_str!"),
+            ("host", "pub fn here() -> String { std::env::var(\"x\").unwrap_or_default() }\n",
+             "std::env"),
+        ]
+        for owner, line, needle in cases:
+            with self.subTest(owner=owner):
+                self.edit(IDENTITY_UNIT, lambda text, line=line: text + "\n" + line)
+                done = self.check()
+                self.assertEqual(done.returncode, 1, done.stdout)
+                found = self.kinds("violations")
+                self.assertTrue(found, done.stdout)
+                self.assertEqual(set(found), {"identity.unit.reverse-edge"})
+                self.assertEqual(self.kinds("gaps"), [])
+                hits = [v for v in load_summary(ARTIFACTS / "t-identity.json")["violations"]
+                        if needle in v["path"][0]["text"]]
+                self.assertTrue(hits, done.stdout)
+                for hit in hits:
+                    self.assertEqual((hit["start"], hit["end"]), (str(IDENTITY_UNIT), owner))
+                    self.assertRegex(hit["where"], r"profile_identity\.rs:\d+$")
+                self.assertIn(f"identity.unit.reverse-edge: tests/aac-syntax/src/m4_profiles/"
+                              "profile_identity.rs:", done.stdout)
+
+    def test_a_mention_inside_a_comment_or_string_is_not_a_reference(self):
+        self.edit(IDENTITY_UNIT, lambda text: text.replace(
+            "#[cfg(test)]",
+            "// use ace_core::x;\nconst NOTE: &str = \"use super::locked_profile; include_str!(x)\";\n"
+            "#[cfg(test)]"))
+        done = self.check()
+        self.assertEqual(done.returncode, 0, done.stdout)
+
+    def test_missing_unit_is_a_violation(self):
+        path = self.copy / IDENTITY_UNIT
+        original = path.read_text(encoding="utf-8")
+        self.addCleanup(path.write_text, original, encoding="utf-8")
+        path.unlink()
+        done = self.check()
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertEqual(self.kinds("violations"), ["identity.unit.missing"])
+
+    def test_second_copy_in_the_facade_is_a_violation(self):
+        for line in ["fn auto_lit(s: &str) -> String { String::new() }\n",
+                     "// generated profile identity: stamped by assembly\nfn config_name() Str { {} }\n"]:
+            with self.subTest(line=line):
+                self.edit(IDENTITY_FACADE, lambda text, line=line: text + "\n" + line)
+                done = self.check()
+                self.assertEqual(done.returncode, 1, done.stdout)
+                self.assertEqual(self.kinds("violations"), ["identity.facade.duplicate"])
+        self.edit(IDENTITY_FACADE, lambda text: text.replace("mod profile_identity;", "mod identity_gone;"))
+        done = self.check()
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("identity.facade.not-delegating", self.kinds("violations"))
+
+    def test_unknown_rust_caller_is_a_gap_and_a_listed_one_is_required(self):
+        probe = self.copy / "tests/aac-syntax/src/zz_identity_probe.rs"
+        self.addCleanup(probe.unlink, True)
+        probe.write_text("use crate::m4_profiles::profile_identity::IdentityFacts;\n"
+                         "use crate::m4_profiles::custom_identity_source;\n", encoding="utf-8")
+        done = self.check()
+        self.assertEqual(done.returncode, 1, done.stdout)
+        gaps = load_summary(ARTIFACTS / "t-identity.json")["gaps"]
+        self.assertEqual([g["kind"] for g in gaps], ["identity.caller.unknown"] * 2)
+        self.assertEqual({g["detail"] for g in gaps},
+                         {"names the identity unit", "calls the facade"})
+        probe.unlink()
+        # the unit's own tests and the Auto drivers name the module in strings only
+        caller = self.copy / "tests/aac-syntax/tests/m4/generated_profiles.rs"
+        original = caller.read_text(encoding="utf-8")
+        self.addCleanup(caller.write_text, original, encoding="utf-8")
+        caller.write_text(original.replace("profile_identity_source(", "profile_identity_gone("),
+                          encoding="utf-8")
+        done = self.check()
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertEqual(self.kinds("violations"), ["identity.caller.stale"])
+        # a string mention is not a caller
+        ghost = self.copy / "tests/aac-syntax/src/zz_identity_ghost.rs"
+        self.addCleanup(ghost.unlink, True)
+        ghost.write_text('pub const DRIVER: &str = "use app.profile_identity.config_name\n'
+                         'use app.profile_identity::x";\n', encoding="utf-8")
+        done = self.check()
+        self.assertEqual(done.returncode, 0, done.stdout)
+
+    def test_removing_the_unit_breaks_the_real_assembler_build(self):
+        """Without the unit the assembler cannot be built at all: the facade
+        has no embedded fallback."""
+        path = self.copy / IDENTITY_UNIT
+        original = path.read_text(encoding="utf-8")
+        self.addCleanup(path.write_text, original, encoding="utf-8")
+        path.unlink()
+        env = dict(ENV, CARGO_TARGET_DIR=str(COPY_TARGET))
+        started = time.time()
+        done = run(BUILD, cwd=self.copy, env=env, check=False)
+        self.assertLess(time.time() - started, LIMIT, "the removal build was not incremental")
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        self.assertIn("file not found for module `profile_identity`", done.stderr)
+        self.assertNotIn("Finished", done.stderr)
+        # with the unit back the same command succeeds again
+        path.write_text(original, encoding="utf-8")
+        done = run(BUILD, cwd=self.copy, env=env, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr[-800:])
+
+
+class IdentityReads(unittest.TestCase):
+    """The Auto side: the minimal reader on real assemblies and the checker's
+    reading of its report."""
+
+    def setUp(self):
+        self.receipt = require_preparation()
+        self.example = REPO / "target/debug/examples/m5-module-inputs"
+
+    def check(self, *extra, out="t-read.json"):
+        return checker("--no-cargo", "--no-calls", "--summary-out", ARTIFACTS / out, *extra)
+
+    def kinds(self, bucket, out="t-read.json"):
+        return kinds(load_summary(ARTIFACTS / out), bucket)
+
+    def copy_assembly(self, name, config):
+        target = ARTIFACTS / "t-read-asm" / name
+        if target.exists():
+            shutil.rmtree(target)
+        shutil.copytree(ASM / config, target)
+        self.addCleanup(lambda: shutil.rmtree(target, ignore_errors=True))
+        return target
+
+    def reader(self, name, *extra):
+        out = ARTIFACTS / f"t-read-{name}.json"
+        run([self.example, "--identity", f"aac={ASM / 'aac'}",
+             "--identity", f"auto-plain={ASM / 'auto-plain'}", *extra, "--out", out])
+        return json.loads(out.read_text(encoding="utf-8"))
+
+    def test_minimal_reader_reads_every_field_of_both_profiles(self):
+        report = self.reader("ok")
+        self.assertEqual([i["config"] for i in report["identity"]], ["aac", "auto-plain"])
+        for item in report["identity"]:
+            with self.subTest(config=item["config"]):
+                self.assertEqual(item["bad"], [])
+                self.assertEqual(len(item["expected"]), 25)
+                self.assertEqual(item["read_count"], 25)
+                self.assertTrue(all(line.startswith("OK ") for line in item["run"]["lines"]))
+                units = {u["key"]: u for u in item["run"]["units"]}
+                self.assertEqual(set(units), {"app::main", "app::profile_identity"})
+                self.assertEqual(units["app::profile_identity"]["imports"], [])
+                self.assertEqual(len(units["app::profile_identity"]["exports"]), 25)
+                self.assertEqual(len(units["app::main"]["imports"]), 25)
+                self.assertEqual({i["path"][:2] for i in units["app::main"]["imports"]},
+                                 {["app", "profile_identity"]})
+                self.assertEqual({c["from"] for c in item["run"]["calls"]}, {"main"})
+                self.assertTrue(all("_profile_identity_" in c["to"] for c in item["run"]["calls"]))
+                # the reader read the module the assembler published
+                self.assertEqual(item["identity_source_sha256"], sha256(ASM / item["config"] / "profile_identity.at"))
+
+    def test_checker_passes_the_two_reads(self):
+        done = self.check("--assembled", f"aac={ASM / 'aac'}", "--assembled", f"auto-plain={ASM / 'auto-plain'}",
+                          "--identity", f"aac={ASM / 'aac'}", "--identity", f"auto-plain={ASM / 'auto-plain'}",
+                          "--graph-out", ARTIFACTS / "t-read-graph.json")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("identity aac: reader 25/25 OK, bad 0, program ['app::main', 'app::profile_identity'], "
+                      "identity imports 0", done.stdout)
+        graph = json.loads((ARTIFACTS / "t-read-graph.json").read_text(encoding="utf-8"))
+        self.assertEqual([r["read"] for r in graph["identity"]["reads"]],
+                         [{"ok": 25, "bad": 0, "expected": 25}] * 2)
+
+    def test_wrong_identity_is_read_as_bad_fields_not_a_pass(self):
+        report = self.reader("override", "--identity-override",
+                             f"aac={ASM / 'auto-plain' / 'profile_identity.at'}")
+        good, wrong = report["identity"]
+        self.assertEqual(good["bad"], [])
+        self.assertEqual(good["override"]["sha256"], sha256(ASM / "auto-plain" / "profile_identity.at"))
+        self.assertIn("config_name", wrong["bad"])
+        self.assertIn("grammar_id", wrong["bad"])
+        self.assertIn("n_rules", wrong["bad"])
+        self.assertNotIn("contract_version", wrong["bad"])
+        self.assertEqual(wrong["read_count"], 25)
+        out = ARTIFACTS / "t-read-override.json"
+        run([self.example, "--identity", f"aac={ASM / 'aac'}", "--identity-override",
+             f"aac={ASM / 'auto-plain' / 'profile_identity.at'}", "--out", out])
+        done = self.check("--report", out)
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertEqual(self.kinds("violations"), ["identity.value.mismatch"])
+        self.assertIn("identity.value.mismatch: identity aac: ['config_name'", done.stdout)
+
+    def test_changed_identity_missing_module_and_wrong_order_never_publish(self):
+        """Reopen refuses a changed identity, a missing module and a renamed
+        module; the reader is not run and nothing is published."""
+        def attempt(name, mutate, needle):
+            directory = self.copy_assembly(name, "aac")
+            mutate(directory)
+            out = ARTIFACTS / f"t-read-{name}.json"
+            run([self.example, "--identity", f"aac={directory}", "--out", out])
+            item = json.loads(out.read_text(encoding="utf-8"))["identity"][0]
+            self.assertEqual(item["assembly"]["status"], "rejected", name)
+            self.assertIn(needle, item["assembly"]["error"])
+            self.assertNotIn("run", item)
+            done = self.check("--report", out)
+            self.assertEqual(done.returncode, 1, done.stdout)
+            self.assertEqual(self.kinds("violations"), ["identity.assembly.rejected"], name)
+
+        def swap_identity(directory):
+            shutil.copyfile(ASM / "auto-plain" / "profile_identity.at", directory / "profile_identity.at")
+
+        def drop_module(directory):
+            (directory / "profile_identity.at").unlink()
+
+        def rename_module(directory):
+            (directory / "semantic_tree.at").rename(directory / "zz_semantic_tree.at")
+
+        def extra_manifest(directory):
+            (directory / "manifest.json.old").write_text("{}", encoding="utf-8")
+
+        attempt("changed", swap_identity, "profile_identity.at` tamper/drift")
+        attempt("missing", drop_module, "missing [profile_identity.at]")
+        attempt("renamed", rename_module, "unexpected entry `zz_semantic_tree.at`")
+        attempt("extra", extra_manifest, "unexpected entry `manifest.json.old`")
+        # the good copy still reopens after the refused attempts
+        directory = self.copy_assembly("again", "aac")
+        shutil.copyfile(ASM / "aac" / "profile_identity.at", directory / "profile_identity.at")
+        out = ARTIFACTS / "t-read-again.json"
+        run([self.example, "--identity", f"aac={directory}", "--out", out])
+        item = json.loads(out.read_text(encoding="utf-8"))["identity"][0]
+        self.assertEqual((item["assembly"]["status"], item["bad"]), ("accepted", []))
+
+    def test_tampered_bundle_never_reaches_a_new_output_directory(self):
+        bundle = ARTIFACTS / "t-read-bundle"
+        if bundle.exists():
+            shutil.rmtree(bundle)
+        self.addCleanup(lambda: shutil.rmtree(bundle, ignore_errors=True))
+        source = REPO / "tests/aac-syntax/fixtures/aace-frontend/aac"
+        shutil.copytree(source, bundle)
+        out = ARTIFACTS / "t-read-published"
+        self.addCleanup(lambda: shutil.rmtree(out, ignore_errors=True))
+        kinds_file = bundle / "aace_gen_kinds.at"
+        original = kinds_file.read_text(encoding="utf-8")
+        kinds_file.write_text(original.replace("n_rules", "n_rulez"), encoding="utf-8")
+        prepare_bin = REPO / "target/debug/prepare-m4-profile"
+        done = run([prepare_bin, "aac", out, "--bundle", bundle], check=False)
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn("SHA-256 drift", done.stderr)
+        self.assertFalse(out.exists())
+        self.assertEqual([p.name for p in ARTIFACTS.iterdir() if "staging" in p.name], [])
+        kinds_file.write_text(original, encoding="utf-8")
+        done = run([prepare_bin, "aac", out, "--bundle", bundle], check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(sorted(p.name for p in out.iterdir()), sorted(
+            p.name for p in (ASM / "aac").iterdir()))
+        self.assertEqual(sha256(out / "profile_identity.at"), sha256(ASM / "aac" / "profile_identity.at"))
+
+    def test_reverse_edge_in_the_identity_program_is_reported_with_a_path(self):
+        report = self.reader("edge")
+        item = report["identity"][0]
+        # 1. the binder saw an import of a semantic module
+        crafted = json.loads(json.dumps(report))
+        unit = [u for u in crafted["identity"][0]["run"]["units"] if u["key"] == "app::main"][0]
+        unit["imports"].append({"path": ["app", "semantic_tree", "row_count"], "alias": None,
+                                "bound_name": "row_count", "reexport": False, "span": [0, 0]})
+        crafted["identity"][0]["reader_source"] += "use app.semantic_tree.row_count\n"
+        out = ARTIFACTS / "t-read-edge.json"
+        out.write_text(json.dumps(crafted), encoding="utf-8")
+        done = self.check("--report", out)
+        self.assertEqual(done.returncode, 1, done.stdout)
+        hits = [v for v in load_summary(ARTIFACTS / "t-read.json")["violations"]
+                if v["kind"] == "identity.reverse-edge"]
+        self.assertTrue(hits)
+        self.assertEqual({(h["start"], h["end"]) for h in hits},
+                         {("app::main", "app::semantic_tree")})
+        self.assertEqual(hits[0]["path"][0]["from"], "app::main")
+        self.assertIn("VIOLATION identity.reverse-edge app::main -> app::semantic_tree", done.stdout)
+        self.assertIn("reason: the identity program may only read", done.stdout)
+        # 2. text only: the scan finds what the binder list does not have
+        crafted = json.loads(json.dumps(report))
+        crafted["identity"][0]["reader_source"] += "use app.semantic_tree.row_count\n"
+        out.write_text(json.dumps(crafted), encoding="utf-8")
+        done = self.check("--report", out)
+        self.assertEqual(sorted(self.kinds("violations")),
+                         ["identity.reverse-edge", "identity.scan.disagreement"])
+        # 3. the identity module itself importing anything is a reverse edge
+        crafted = json.loads(json.dumps(report))
+        crafted["identity"][0]["identity_source"] = "use app.paged.paged_len\n" + item["identity_source"]
+        out.write_text(json.dumps(crafted), encoding="utf-8")
+        done = self.check("--report", out)
+        hit = [v for v in load_summary(ARTIFACTS / "t-read.json")["violations"]
+               if v["kind"] == "identity.reverse-edge"][0]
+        self.assertEqual((hit["start"], hit["end"]), ("app::profile_identity", "app::paged"))
+        self.assertIn("identity.reverse-edge: identity aac/app::profile_identity:1:", done.stdout)
+        # 4. a call that leaves the reader for a non-identity target
+        crafted = json.loads(json.dumps(report))
+        crafted["identity"][0]["run"]["calls"].append({"from": "main", "to": "p3_appm16_semantic_tree_row_count"})
+        out.write_text(json.dumps(crafted), encoding="utf-8")
+        done = self.check("--report", out)
+        self.assertEqual(self.kinds("violations"), ["identity.reverse-edge"])
+        # 5. a call made by the identity module
+        crafted = json.loads(json.dumps(report))
+        crafted["identity"][0]["run"]["calls"].append({"from": "p3_appm16_profile_identity_config_name",
+                                                       "to": "p3_appm16_semantic_tree_row_count"})
+        out.write_text(json.dumps(crafted), encoding="utf-8")
+        done = self.check("--report", out)
+        self.assertEqual(self.kinds("violations"), ["identity.reverse-edge"])
+        # 6. an extra unit in the program is a shape violation
+        crafted = json.loads(json.dumps(report))
+        crafted["identity"][0]["run"]["units"].append({"key": "app::semantic_tree", "origin": "identity-only",
+                                                       "bytes": 1, "sha256": "00", "imports": [], "exports": []})
+        out.write_text(json.dumps(crafted), encoding="utf-8")
+        done = self.check("--report", out)
+        self.assertEqual(self.kinds("violations"), ["identity.program.shape"])
+        # 7. a dropped OK line is an incomplete read, never silently fewer fields
+        crafted = json.loads(json.dumps(report))
+        crafted["identity"][0]["run"]["lines"] = crafted["identity"][0]["run"]["lines"][1:]
+        out.write_text(json.dumps(crafted), encoding="utf-8")
+        done = self.check("--report", out)
+        self.assertEqual(self.kinds("violations"), ["identity.reader.incomplete"])
+        # disabling the checks is the only way the crafted report passes
+        done = self.check("--report", out, "--no-identity")
+        self.assertEqual(done.returncode, 0, done.stdout)
+
+    def test_example_refuses_an_override_without_its_identity_directory(self):
+        done = run([self.example, "--identity", f"aac={ASM / 'aac'}", "--identity-override",
+                    f"auto-plain={ASM / 'auto-plain' / 'profile_identity.at'}"], check=False)
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("which has no --identity directory", done.stderr)
 
 
 def load_module():
