@@ -1,0 +1,677 @@
+// PLAN-1458: M5 project check session connection module (research interface).
+//
+// Connects the 1440 single-check request/projection (`project_check` +
+// `check_response`) to the 1443 check session and result hold lifetime
+// (`check_session.at`). The Rust host (`examples/m5-project-session.rs`) owns
+// framing, private snapshot directories, the per-request tool start and the
+// witness (check count, generations, stats); this module owns every session
+// and identity decision:
+//
+//   * the request identity is bound by `session_submit` (entry name/state,
+//     every document version and open epoch, config and frontend identity);
+//   * the WHOLE project bytes are re-verified per file against the request
+//     snapshot, against the submitted request and against the current open
+//     documents (same version + different bytes is its own named refusal);
+//   * a completion is admitted against the CURRENT snapshot by
+//     `session_complete`; an admitted result is published atomically, only a
+//     clean zero-diagnostic `PUBLISH` clears, and every refusal keeps the last
+//     successful publication untouched;
+//   * holds, reset, close, final release and slot reuse are the real
+//     `check_session.at` lifetime (no second copy of that state table here).
+//
+// The user program under check is never executed: only `project_check`
+// (parse + bind + typecheck) runs.
+//
+// The module is the `main.at` of the session frontend closure prepared by
+//
+//   m5-project-session prepare --out <new-directory>
+//
+// and is invoked once per protocol request by the long-lived Rust host. The
+// session world (`state`/`labels`) and the per-session pending bytes-digest
+// binding survive across requests through the `AAC1458_STATE` file; every
+// other input arrives through `AAC1458_*` environment variables and the
+// response payload is written to `AAC1458_OUT`.
+//
+// Environment (empty = absent):
+//   AAC1458_OP           open|submit|check|complete|cancel|hold|read_current|
+//                        read_hold|release|reset|close|stats|world_reset
+//   AAC1458_STATE        state file (read, then rewritten atomically by host)
+//   AAC1458_OUT          response payload file
+//   AAC1458_KEY          open: session key
+//   AAC1458_TOKEN        session token
+//   AAC1458_HOLD         hold token (read_hold/release)
+//   AAC1458_IMPL         implementation identity
+//   AAC1458_SEQ          complete: request generation to complete
+//   AAC1458_CANCELLED    complete: "1" when the host cancelled the request
+//   AAC1458_DIR          result (or submit) snapshot directory
+//   AAC1458_CUR_DIR      complete: current open-document snapshot directory
+//   AAC1458_PACKAGE      package name
+//   AAC1458_REQUEST      request id
+//   AAC1458_ENTRY        entry document name
+//   AAC1458_CONFIG       configuration identity
+//   AAC1458_FRONTEND     frontend identity
+//   AAC1458_INVENTORY    newline-separated inventory (request order)
+//   AAC1458_VERSIONS     comma-separated content versions
+//   AAC1458_EPOCHS       comma-separated open epochs
+//   AAC1458_DIGESTS      comma-separated blake3 (whole file bytes) of the
+//                        request snapshot, in inventory order
+//   AAC1458_PROBE        optional fault probe (none/shift/owner/utf8/past/
+//                        file/row)
+//   AAC1458_CUR_INVENTORY / AAC1458_CUR_VERSIONS / AAC1458_CUR_EPOCHS /
+//   AAC1458_CUR_ENTRY / AAC1458_CUR_CONFIG / AAC1458_CUR_FRONTEND /
+//   AAC1458_CUR_DIGESTS  current open documents (complete/check)
+//
+// Output payload (`M5PS-AUTO/1`, one TAB record per line, free text escaped
+// with `check_response.escape`):
+//   op <op> · rc <int> · seq <int> · token <int> · hold <int>
+//   checked <0|1> · applied <0|1> · stats <session_stats line>
+//   current <rendered current publication or -> · result <rendered read or ->
+//   publish <index> <name> <version> <count>   (applied result only; 0 clears)
+//   ---check---
+//   <the exact M4PC-AUTO/1 projection text from check_response>
+//   ---end---
+
+use app.paged.paged_new
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_set
+use app.paged.paged_read_range
+use app.digest.blake3_hex_bytes
+use app.digest.blake3_hex_bytes_paged
+use app.paged_file.paged_read_file
+use app.source_catalog.from_int
+use app.source_catalog.starts_with
+use app.project_diagnostics.row_stride
+use app.project_diagnostics.documents_key
+use app.project_diagnostics.project_check
+use app.project_diagnostics.rows_per_file
+use app.check_response.check_response
+use app.check_response.escape
+use app.check_response.outcome_status
+use app.check_response.status_failed
+use app.check_session.session_open
+use app.check_session.session_submit
+use app.check_session.session_cancel
+use app.check_session.session_complete
+use app.check_session.session_hold
+use app.check_session.session_read_current
+use app.check_session.session_read_hold
+use app.check_session.session_release
+use app.check_session.session_reset
+use app.check_session.session_close
+use app.check_session.session_world_reset
+use app.check_session.session_world_init
+use app.check_session.session_stats
+use app.check_session.refused_no_result
+use std.env.get
+use std.bytes.decode_utf8
+use std.file.read_bytes_or_empty
+use std.file.write_text
+use std.text.split
+
+// ---------------------------------------------------------------------------
+// Small parsing helpers (same record grammar as M4PC/1)
+// ---------------------------------------------------------------------------
+
+fn num(raw Str) int {
+    if (raw.len() == 0) { return 0 }
+    var neg = false
+    var i = 0
+    if (raw.char_at(0).to_codepoint() == 45) {
+        neg = true
+        i = 1
+    }
+    var v = 0
+    for (i < raw.len()) {
+        v = v * 10 + (raw.char_at(i).to_codepoint() - 48)
+        i = i + 1
+    }
+    if (neg) { return 0 - v }
+    return v
+}
+
+fn ints(raw Str) List<int> {
+    var out = List<int>.new()
+    if (raw.len() == 0) { return out }
+    let parts = split(raw.clone(), ",")
+    for (parts.len() > 0) {
+        out.push(num(parts.remove(0)))
+    }
+    return out
+}
+
+fn same_list(a List<int>, b List<int>) bool {
+    if (a.len() != b.len()) { return false }
+    var i = 0
+    for (i < a.len()) {
+        if (a.get(i) != b.get(i)) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+// ---------------------------------------------------------------------------
+// Whole-project byte digests (per file, inventory order)
+// ---------------------------------------------------------------------------
+
+/// Actual bytes of every inventory file in `dir`, hashed one by one.
+/// Returns "" on any missing/unreadable file or an empty inventory.
+fn dir_digests(dir Str, inventory Str) Str {
+    let names = split(inventory.clone(), "\n")
+    if (names.len() == 0) { return "" }
+    var out = ""
+    var i = 0
+    for (names.len() > 0) {
+        let name = names.remove(0)
+        if (name.len() == 0) { return "" }
+        var f = paged_new()
+        let st = paged_read_file(dir.clone() + "/" + name.clone(), f)
+        if (st != 0) { return "" }
+        if (i > 0) { out = out + "," }
+        out = out + blake3_hex_bytes_paged(f)
+        i = i + 1
+    }
+    if (i == 0) { return "" }
+    return out
+}
+
+/// Bytes of every checked file as read back from the REAL project_check
+/// output (`files` identity table + flat `src` arena), inventory order.
+/// Returns "" when the file table does not match the inventory.
+fn checked_digests(inventory Str, files List<List<int>>, src List<List<int>>) Str {
+    let names = split(inventory.clone(), "\n")
+    let n = names.len()
+    if (n == 0 || paged_len(files) != n * 6) { return "" }
+    var out = ""
+    var i = 0
+    for (i < n) {
+        let id = paged_get(files, i * 6)
+        let base = paged_get(files, i * 6 + 2)
+        let len = paged_get(files, i * 6 + 3)
+        if (id != i) { return "" }
+        if (base < 0 || len < 0 || base + len > paged_len(src)) { return "" }
+        var chunk = List<int>.new()
+        paged_read_range(src, base, base + len, chunk)
+        if (i > 0) { out = out + "," }
+        out = out + blake3_hex_bytes(chunk)
+        i = i + 1
+    }
+    return out
+}
+
+// ---------------------------------------------------------------------------
+// Persistent session world + pending-digest bindings
+// ---------------------------------------------------------------------------
+
+fn read_all(path Str) Str {
+    let bs = read_bytes_or_empty(path.clone())
+    let dec = decode_utf8(bs)
+    is dec {
+        Some(t) -> { return t }
+        None -> { return "" }
+    }
+    return ""
+}
+
+fn encode_label(s Str) Str {
+    var out = ""
+    var i = 0
+    for (i < s.len()) {
+        let cp = s.char_at(i).to_codepoint()
+        if (i > 0) { out = out + "," }
+        out = out + from_int(cp)
+        i = i + 1
+    }
+    return out
+}
+
+fn decode_label(raw Str) Str {
+    if (raw.len() == 0) { return "" }
+    let parts = split(raw.clone(), ",")
+    var bytes = List<int>.new()
+    var i = 0
+    for (parts.len() > 0) {
+        let p = parts.remove(0)
+        if (p.len() > 0) {
+            bytes.push(num(p))
+            i = i + 1
+        }
+    }
+    if (i == 0) { return "" }
+    let dec = decode_utf8(bytes)
+    is dec {
+        Some(t) -> { return t }
+        None -> { return "" }
+    }
+    return ""
+}
+
+fn bound_find(btok List<int>, bseq List<int>, token int, seq int) int {
+    var i = 0
+    for (i < btok.len()) {
+        if (btok.get(i) == token && bseq.get(i) == seq) { return i }
+        i = i + 1
+    }
+    return -1
+}
+
+fn bound_remove(btok List<int>, bseq List<int>, bdig List<Str>, token int) int {
+    var i = 0
+    for (i < btok.len()) {
+        if (btok.get(i) == token) {
+            btok.remove(i)
+            bseq.remove(i)
+            bdig.remove(i)
+            return 0
+        }
+        i = i + 1
+    }
+    return 0
+}
+
+fn bound_put(btok List<int>, bseq List<int>, bdig List<Str>, token int, seq int, dig Str) int {
+    bound_remove(btok, bseq, bdig, token)
+    btok.push(token)
+    bseq.push(seq)
+    bdig.push(dig.clone())
+    return 0
+}
+
+/// Load the whole world from the state file; a missing/empty file starts a
+/// fresh world through `session_world_init`.
+fn load_world(path Str, state List<int>, labels List<Str>, btok List<int>, bseq List<int>, bdig List<Str>) int {
+    let raw = read_all(path.clone())
+    if (raw.len() == 0) {
+        return session_world_init(state, labels)
+    }
+    let lines = split(raw.clone(), "\n")
+    if (lines.len() > 0 && lines.get(lines.len() - 1).clone().len() == 0) {
+        let dropped = lines.remove(lines.len() - 1)
+    }
+    if (lines.len() < 3) { return -1 }
+    if (lines.get(0).clone() != "M5PS-STATE/1") { return -1 }
+    let sline = split(lines.get(1).clone(), "\t")
+    if (sline.len() != 3 || sline.get(0).clone() != "state") { return -1 }
+    let sn = num(sline.get(1).clone())
+    if (sn <= 0) { return -1 }
+    let sparts = split(sline.get(2).clone(), ",")
+    if (sparts.len() != sn) { return -1 }
+    var i = 0
+    for (i < sn) {
+        let item = sparts.remove(0)
+        if (item.len() == 0) { return -1 }
+        state.push(num(item))
+        i = i + 1
+    }
+    let lline = split(lines.get(2).clone(), "\t")
+    if (lline.len() != 2 || lline.get(0).clone() != "labels") { return -1 }
+    let ln = num(lline.get(1).clone())
+    if (ln < 0 || 3 + ln >= lines.len()) { return -1 }
+    i = 0
+    for (i < ln) {
+        labels.push(decode_label(lines.get(3 + i).clone()))
+        i = i + 1
+    }
+    let bline = split(lines.get(3 + ln).clone(), "\t")
+    if (bline.len() != 2 || bline.get(0).clone() != "bindings") { return -1 }
+    let bn = num(bline.get(1).clone())
+    if (bn < 0 || 4 + ln + bn != lines.len()) { return -1 }
+    i = 0
+    for (i < bn) {
+        let b = split(lines.get(4 + ln + i).clone(), "\t")
+        if (b.len() != 3) { return -1 }
+        btok.push(num(b.get(0).clone()))
+        bseq.push(num(b.get(1).clone()))
+        bdig.push(b.get(2).clone())
+        i = i + 1
+    }
+    return 0
+}
+
+fn save_world(path Str, state List<int>, labels List<Str>, btok List<int>, bseq List<int>, bdig List<Str>) int {
+    var text = "M5PS-STATE/1\n"
+    text = text + "state\t" + from_int(state.len()) + "\t"
+    var i = 0
+    for (i < state.len()) {
+        if (i > 0) { text = text + "," }
+        text = text + from_int(state.get(i))
+        i = i + 1
+    }
+    if (state.len() == 0) { text = text + "0" }
+    text = text + "\nlabels\t" + from_int(labels.len()) + "\n"
+    i = 0
+    for (i < labels.len()) {
+        text = text + encode_label(labels.get(i).clone()) + "\n"
+        i = i + 1
+    }
+    text = text + "bindings\t" + from_int(btok.len()) + "\n"
+    i = 0
+    for (i < btok.len()) {
+        text = text + from_int(btok.get(i)) + "\t" + from_int(bseq.get(i)) + "\t" + bdig.get(i).clone() + "\n"
+        i = i + 1
+    }
+    return write_text(path.clone(), text)
+}
+
+// ---------------------------------------------------------------------------
+// Fault probes over the first REAL row (the same six as PLAN-1440)
+// ---------------------------------------------------------------------------
+
+fn apply_probe(probe Str, rows List<List<int>>) int {
+    if (probe == "" || probe == "none") { return 0 }
+    if (paged_len(rows) < row_stride()) { return 1 }
+    if (probe == "shift") {
+        paged_set(rows, 3, paged_get(rows, 3) + 1)
+        paged_set(rows, 4, paged_get(rows, 4) + 1)
+        return 0
+    }
+    if (probe == "owner") {
+        paged_set(rows, 2, 0)
+        return 0
+    }
+    if (probe == "utf8") {
+        paged_set(rows, 3, 11)
+        return 0
+    }
+    if (probe == "past") {
+        paged_set(rows, 4, paged_get(rows, 4) + 1000)
+        return 0
+    }
+    if (probe == "file") {
+        paged_set(rows, 2, paged_get(rows, 2) + 7)
+        return 0
+    }
+    if (probe == "row") {
+        paged_set(rows, 5, 1000000)
+        return 0
+    }
+    return 2
+}
+
+// ---------------------------------------------------------------------------
+// Publication report
+// ---------------------------------------------------------------------------
+
+fn publish_lines(files List<List<int>>, rows List<List<int>>, inventory Str, versions List<int>) Str {
+    var counts = List<int>.new()
+    rows_per_file(files, rows, counts)
+    let names = split(inventory.clone(), "\n")
+    var out = ""
+    var i = 0
+    for (names.len() > 0) {
+        let name = names.remove(0)
+        var c = 0
+        if (i < counts.len()) { c = counts.get(i) }
+        var v = 0
+        if (i < versions.len()) { v = versions.get(i) }
+        out = out + "publish\t" + from_int(i) + "\t" + name.clone() + "\t" + from_int(v) + "\t" + from_int(c) + "\n"
+        i = i + 1
+    }
+    return out
+}
+
+// ---------------------------------------------------------------------------
+// The per-request step
+// ---------------------------------------------------------------------------
+
+pub fn main() Str {
+    let out_path = get("AAC1458_OUT")
+    if (out_path.len() == 0) { return "ERR out" }
+    let state_path = get("AAC1458_STATE")
+    if (state_path.len() == 0) { return "ERR state" }
+    var state = List<int>.new()
+    var labels = List<Str>.new()
+    var btok = List<int>.new()
+    var bseq = List<int>.new()
+    var bdig = List<Str>.new()
+    if (load_world(state_path.clone(), state, labels, btok, bseq, bdig) != 0) { return "ERR load" }
+
+    let op = get("AAC1458_OP")
+    let impl_id = get("AAC1458_IMPL")
+    var token = num(get("AAC1458_TOKEN"))
+    var hold_tok = num(get("AAC1458_HOLD"))
+    var seq_arg = num(get("AAC1458_SEQ"))
+    var cancelled = 0
+    if (get("AAC1458_CANCELLED") == "1") { cancelled = 1 }
+
+    var rc = 0
+    var seqv = 0
+    var tokenv = 0
+    var holdv = 0
+    var checked = 0
+    var applied = 0
+    var pubs = ""
+    var current = "-"
+    var resultv = "-"
+    var check_text = ""
+
+    if (op == "open") {
+        let t = session_open(state, labels, get("AAC1458_KEY"), impl_id.clone())
+        rc = t
+        if (t > 0) { tokenv = t }
+    } else if (op == "stats") {
+        rc = 0
+    } else if (op == "world_reset") {
+        rc = session_world_reset(state, labels)
+        if (rc == 0) {
+            btok.clear()
+            bseq.clear()
+            bdig.clear()
+            tokenv = 0
+        }
+    } else if (op == "submit") {
+        let inventory = get("AAC1458_INVENTORY")
+        let versions = ints(get("AAC1458_VERSIONS"))
+        let epochs = ints(get("AAC1458_EPOCHS"))
+        let dir = get("AAC1458_DIR")
+        let actual = dir_digests(dir.clone(), inventory.clone())
+        let declared = get("AAC1458_DIGESTS")
+        if (actual.len() == 0 || actual != declared) {
+            rc = 19
+        } else {
+            let s = session_submit(state, labels, token, impl_id.clone(), get("AAC1458_ENTRY"), inventory.clone(), versions, epochs, get("AAC1458_CONFIG"), get("AAC1458_FRONTEND"))
+            if (s > 0) {
+                bound_put(btok, bseq, bdig, token, s, actual.clone())
+                seqv = s
+                rc = 0
+            } else {
+                rc = s
+            }
+        }
+    } else if (op == "check" || op == "complete") {
+        let inventory = get("AAC1458_INVENTORY")
+        let versions = ints(get("AAC1458_VERSIONS"))
+        let epochs = ints(get("AAC1458_EPOCHS"))
+        let dir = get("AAC1458_DIR")
+        let package = get("AAC1458_PACKAGE")
+        let request_id = get("AAC1458_REQUEST")
+        let entry = get("AAC1458_ENTRY")
+        let config = get("AAC1458_CONFIG")
+        let frontend = get("AAC1458_FRONTEND")
+        let probe = get("AAC1458_PROBE")
+        var cur_inventory = get("AAC1458_INVENTORY")
+        var cur_versions = ints(get("AAC1458_VERSIONS"))
+        var cur_epochs = ints(get("AAC1458_EPOCHS"))
+        var cur_entry = entry.clone()
+        var cur_config = config.clone()
+        var cur_frontend = frontend.clone()
+        let cur_dir = get("AAC1458_CUR_DIR")
+        if (op == "complete") {
+            cur_inventory = get("AAC1458_CUR_INVENTORY")
+            cur_versions = ints(get("AAC1458_CUR_VERSIONS"))
+            cur_epochs = ints(get("AAC1458_CUR_EPOCHS"))
+            cur_entry = get("AAC1458_CUR_ENTRY")
+            cur_config = get("AAC1458_CUR_CONFIG")
+            cur_frontend = get("AAC1458_CUR_FRONTEND")
+        }
+        var seq = seq_arg
+        if (op == "complete") { seqv = seq_arg }
+        var ownership_ok = true
+        var submitted_dig = ""
+        var have_submitted = false
+        if (op == "check") {
+            let actual = dir_digests(dir.clone(), inventory.clone())
+            let declared = get("AAC1458_DIGESTS")
+            if (actual.len() == 0 || actual != declared) {
+                rc = 19
+                ownership_ok = false
+            } else {
+                let s = session_submit(state, labels, token, impl_id.clone(), entry.clone(), inventory.clone(), versions, epochs, config.clone(), frontend.clone())
+                if (s > 0) {
+                    seq = s
+                    seqv = s
+                    bound_put(btok, bseq, bdig, token, s, actual.clone())
+                    submitted_dig = actual.clone()
+                    have_submitted = true
+                } else {
+                    rc = s
+                    ownership_ok = false
+                }
+            }
+        } else {
+            let b = bound_find(btok, bseq, token, seq)
+            if (b >= 0) {
+                submitted_dig = bdig.get(b).clone()
+                have_submitted = true
+            }
+        }
+        if (ownership_ok) {
+            var src = paged_new()
+            var ast = paged_new()
+            var bases = paged_new()
+            var roots = paged_new()
+            var modules = paged_new()
+            var files = paged_new()
+            var rows = paged_new()
+            var syntax = paged_new()
+            var caps = paged_new()
+            var outcome = project_check("aac", package.clone(), dir.clone(), inventory.clone(), src, ast, bases, roots, modules, files, rows, syntax, caps)
+            checked = 1
+            let probed = apply_probe(probe.clone(), rows)
+            if (probed == 2) { outcome = "CHECK probe" }
+            check_text = check_response(request_id.clone(), package.clone(), entry.clone(), config.clone(), frontend.clone(), inventory.clone(), versions, epochs, outcome.clone(), files, src, ast, rows)
+            let result_transferable = outcome_status(outcome.clone()) != status_failed()
+            let checked_dig = checked_digests(inventory.clone(), files, src)
+            let actual_result = dir_digests(dir.clone(), inventory.clone())
+            let declared_result = get("AAC1458_DIGESTS")
+            var current_dig = actual_result.clone()
+            if (op == "complete") {
+                current_dig = dir_digests(cur_dir.clone(), cur_inventory.clone())
+            }
+            let declared_current = get("AAC1458_CUR_DIGESTS")
+            var refuse_code = 0
+            if (cancelled == 0) {
+                if (actual_result.len() == 0 || actual_result != declared_result) {
+                    refuse_code = 19
+                }
+                if (refuse_code == 0 && have_submitted && actual_result != submitted_dig) {
+                    refuse_code = 19
+                }
+                if (refuse_code == 0 && result_transferable && checked_dig.len() > 0 && checked_dig != submitted_dig) {
+                    refuse_code = 19
+                }
+                if (refuse_code == 0) {
+                    if (current_dig.len() == 0) {
+                        if (declared_current.len() > 0) { refuse_code = 19 }
+                    } else if (declared_current.len() > 0 && current_dig != declared_current) {
+                        refuse_code = 19
+                    }
+                }
+                if (refuse_code == 0 && have_submitted) {
+                    let rdocs = documents_key(inventory.clone(), versions, epochs)
+                    let cdocs = documents_key(cur_inventory.clone(), cur_versions, cur_epochs)
+                    if (rdocs.len() > 0 && rdocs == cdocs && current_dig.len() > 0 && current_dig != submitted_dig) {
+                        refuse_code = 18
+                    }
+                }
+            }
+            if (!have_submitted) {
+                if (op == "complete") {
+                    // no stored binding for this generation: let the session
+                    // state return its own stale/no-pending refusal untouched
+                    rc = session_complete(state, labels, token, impl_id.clone(), seq, outcome.clone(), files, src, rows, cur_inventory.clone(), cur_versions, cur_epochs, cur_entry.clone(), cur_config.clone(), cur_frontend.clone(), cancelled)
+                    current = session_read_current(state, labels, token, impl_id.clone())
+                    if (rc == 0) {
+                        applied = 1
+                        pubs = publish_lines(files, rows, inventory.clone(), versions)
+                    }
+                    if (rc != 13 && rc != 14 && rc != 10 && rc != 11 && rc != 12) {
+                        bound_remove(btok, bseq, bdig, token)
+                    }
+                }
+            } else if (refuse_code != 0) {
+                // validate ownership/generation/cancel through the session
+                // and clear the pending request without touching publication
+                let ab = session_complete(state, labels, token, impl_id.clone(), seq, outcome.clone(), files, src, rows, cur_inventory.clone(), cur_versions, cur_epochs, cur_entry.clone(), cur_config.clone(), cur_frontend.clone(), 1)
+                if (ab == 5) {
+                    rc = refuse_code
+                    if (rc != 13 && rc != 14) { bound_remove(btok, bseq, bdig, token) }
+                } else {
+                    rc = ab
+                }
+                current = session_read_current(state, labels, token, impl_id.clone())
+            } else {
+                rc = session_complete(state, labels, token, impl_id.clone(), seq, outcome.clone(), files, src, rows, cur_inventory.clone(), cur_versions, cur_epochs, cur_entry.clone(), cur_config.clone(), cur_frontend.clone(), cancelled)
+                current = session_read_current(state, labels, token, impl_id.clone())
+                if (rc == 0) {
+                    applied = 1
+                    pubs = publish_lines(files, rows, inventory.clone(), versions)
+                }
+                if (rc != 13 && rc != 14 && rc != 10 && rc != 11 && rc != 12) {
+                    bound_remove(btok, bseq, bdig, token)
+                }
+            }
+        }
+    } else if (op == "cancel") {
+        rc = session_cancel(state, labels, token, impl_id.clone())
+        if (rc == 0) { bound_remove(btok, bseq, bdig, token) }
+    } else if (op == "hold") {
+        let h = session_hold(state, labels, token, impl_id.clone())
+        rc = h
+        if (h > 0) { holdv = h }
+    } else if (op == "read_current") {
+        resultv = session_read_current(state, labels, token, impl_id.clone())
+        current = resultv.clone()
+        if (starts_with(resultv.clone(), "REFUSED ")) {
+            rc = num(resultv.slice(8, resultv.len() - 1).clone())
+        }
+    } else if (op == "read_hold") {
+        resultv = session_read_hold(state, labels, hold_tok, impl_id.clone())
+        if (starts_with(resultv.clone(), "REFUSED ")) {
+            rc = num(resultv.slice(8, resultv.len() - 1).clone())
+        }
+    } else if (op == "release") {
+        rc = session_release(state, labels, token, impl_id.clone(), hold_tok)
+    } else if (op == "reset") {
+        rc = session_reset(state, labels, token, impl_id.clone())
+        if (rc == 0) { bound_remove(btok, bseq, bdig, token) }
+    } else if (op == "close") {
+        rc = session_close(state, labels, token, impl_id.clone())
+        if (rc == 0) { bound_remove(btok, bseq, bdig, token) }
+    } else {
+        rc = 25
+    }
+
+    if (current == "-" && token > 0 && op != "read_current" && op != "read_hold" && op != "open" && op != "stats" && op != "world_reset") {
+        current = session_read_current(state, labels, token, impl_id.clone())
+    }
+
+    if (save_world(state_path.clone(), state, labels, btok, bseq, bdig) != 0) { return "ERR save" }
+
+    var out = "M5PS-AUTO/1\n"
+    out = out + "op\t" + op.clone() + "\n"
+    out = out + "rc\t" + from_int(rc) + "\n"
+    out = out + "seq\t" + from_int(seqv) + "\n"
+    out = out + "token\t" + from_int(tokenv) + "\n"
+    out = out + "hold\t" + from_int(holdv) + "\n"
+    out = out + "checked\t" + from_int(checked) + "\n"
+    out = out + "applied\t" + from_int(applied) + "\n"
+    out = out + "stats\t" + escape(session_stats(state, labels).clone()) + "\n"
+    out = out + "current\t" + escape(current.clone()) + "\n"
+    out = out + "result\t" + escape(resultv.clone()) + "\n"
+    out = out + pubs
+    out = out + "---check---\n" + check_text + "---end---\n"
+    let w = write_text(out_path.clone(), out)
+    if (w != 0) { return "ERR write" }
+    return "OK"
+}
