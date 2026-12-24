@@ -2841,7 +2841,6 @@ mod tests {
         copy_dir(&tpl.store, &gen1);
         let visible = case.join("visible");
         write_visible_pointer(&visible, &gen1);
-        let project = cache_project("auto", &input_digest(SAMPLE_A));
         let mut late = cold_job("auto", &info, &case, "late-old", &src_path, &gen0, &case.join("record-late.txt"), Some(&visible));
         late.insert("switch_visible".into(), "0".into());
         let late = report_of(&late, &spawn_worker_raw(&late, &case, "late-old"));
@@ -2855,7 +2854,6 @@ mod tests {
         assert_report_eq(&hit, "worker_status", "admitted");
         assert_report_eq(&hit, "store_used", &gen1.display().to_string());
         assert_eq!(hit.get("record_sha"), Some(tpl.record_sha.as_str()));
-        let _ = project;
         timing!("TIMING v05_write_into_old_generation_stays_invisible: {:?}", started.elapsed());
         case_cleanup(&case);
     }

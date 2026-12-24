@@ -1840,9 +1840,10 @@ fn v01_generated_scalar_100_step_chained_mixed_edits() {
         // PLAN-1453 F-01 (frozen, handed to auto-parser): the relocked
         // generated parser grafts at most ONE declaration per parse and only
         // from the unchanged prefix; the suffix-aligned candidates are always
-        // reparsed although offered. The Rust runtime grafts every untouched
-        // declaration. The trees stay equal, so this is a reuse deficit, not a
-        // content divergence.
+        // reparsed although offered. The Rust runtime grafts all but one
+        // adjacent declaration (6 of the 7 candidates; 5 on the whole-line
+        // repair steps). The trees stay equal, so this is a reuse deficit,
+        // not a content divergence.
         assert_eq!((gen.cands, gen.reused), (7, 1), "step {}", gen.step);
         assert_eq!(
             r.reused,
@@ -2440,9 +2441,10 @@ fn v03_generated_error_declaration_not_offered_on_next_step() {
 
 /// V-03 (T-01 finding): the generated parser's graft deficit, recorded
 /// through PLAN-1451's own single-step entry (independent of the chained
-/// driver) against the Rust runtime on the same edits. Exactly one prefix
+/// driver) against the Rust runtime on the same edits. At most one prefix
 /// declaration is grafted per parse and no suffix-aligned declaration ever
-/// is; the Rust runtime grafts every untouched one.
+/// is; the Rust runtime grafts every untouched declaration except one
+/// neighbour.
 #[test]
 fn v03_generated_graft_deficit_frozen_against_rust_runtime() {
     let started = std::time::Instant::now();
