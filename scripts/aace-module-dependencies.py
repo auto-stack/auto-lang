@@ -883,7 +883,8 @@ def check_identity_unit(repo: Path):
                 ("where", f"{IDENTITY_UNIT}:{line_of(code, hit.start())}"),
                 ("start", IDENTITY_UNIT), ("end", owner),
                 ("path", [OrderedDict([("from", IDENTITY_UNIT), ("to", owner),
-                                       ("text", code[hit.start():end].strip()[:160])])]),
+                                       ("conditions", [{"kind": "source",
+                                                         "target": code[hit.start():end].strip()[:160]}])])]),
                 ("reason", f"the identity unit may not reference {owner}"),
             ]))
     facade_raw = facade.read_text(encoding="utf-8")
@@ -974,7 +975,7 @@ def check_identity_reads(report: dict):
                         ("start", key), ("end", target),
                         ("path", [OrderedDict([("from", key), ("to", target),
                                                ("conditions", [{"kind": "binder-import",
-                                                                "item": ".".join(imp["path"])}])])]),
+                                                                "target": ".".join(imp["path"])}])])]),
                         ("reason", "the identity program may only read from `app::profile_identity`"),
                     ]))
         sources = [("app::profile_identity", item.get("identity_source")),
@@ -1002,7 +1003,7 @@ def check_identity_reads(report: dict):
                         ("start", key), ("end", target),
                         ("path", [OrderedDict([("from", key), ("to", target),
                                                ("conditions", [{"kind": "text-import",
-                                                                "item": ".".join(use["path"])}])])]),
+                                                                "target": ".".join(use["path"])}])])]),
                         ("reason", "the identity program may only read from `app::profile_identity`"),
                     ]))
         for call in run.get("calls", []):
@@ -1239,7 +1240,7 @@ def main(argv=None):
         if "conditions" in edge:
             return "; ".join(c["kind"] + ("" if not c.get("target") else " " + c["target"])
                              for c in edge["conditions"])
-        return edge.get("text", edge.get("item", ""))
+        return edge.get("text", "")
 
     for item in violations:
         path = item.get("path")

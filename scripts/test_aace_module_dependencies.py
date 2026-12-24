@@ -730,7 +730,15 @@ class IdentityUnit(unittest.TestCase):
         self.assertEqual([g["kind"] for g in gaps], ["identity.caller.unknown"])
         self.assertEqual([g["detail"] for g in gaps], ["names the identity unit; calls the facade"])
         probe.unlink()
-        # the unit's own tests and the Auto drivers name the module in strings only
+        # a mention inside a string (an Auto driver source) is not a caller
+        ghost = self.copy / "tests/aac-syntax/src/zz_identity_ghost.rs"
+        self.addCleanup(ghost.unlink, True)
+        ghost.write_text('pub const DRIVER: &str = "use app.profile_identity.config_name' + chr(92) + 'n'
+                         'use app.profile_identity::x";' + chr(10), encoding="utf-8")
+        done = self.check()
+        self.assertEqual(done.returncode, 0, done.stdout)
+        ghost.unlink()
+        # a listed caller that stopped calling the facade is a stale mapping
         caller = self.copy / "tests/aac-syntax/tests/m4/generated_profiles.rs"
         original = caller.read_text(encoding="utf-8")
         self.addCleanup(caller.write_text, original, encoding="utf-8")
@@ -739,13 +747,7 @@ class IdentityUnit(unittest.TestCase):
         done = self.check()
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertEqual(self.kinds("violations"), ["identity.caller.stale"])
-        # a string mention is not a caller
-        ghost = self.copy / "tests/aac-syntax/src/zz_identity_ghost.rs"
-        self.addCleanup(ghost.unlink, True)
-        ghost.write_text('pub const DRIVER: &str = "use app.profile_identity.config_name\n'
-                         'use app.profile_identity::x";\n', encoding="utf-8")
-        done = self.check()
-        self.assertEqual(done.returncode, 0, done.stdout)
+        self.assertEqual(self.kinds("gaps"), [])
 
     def test_removing_the_unit_breaks_the_real_assembler_build(self):
         """Without the unit the assembler cannot be built at all: the facade
