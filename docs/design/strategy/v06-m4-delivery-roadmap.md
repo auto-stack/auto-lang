@@ -1,6 +1,6 @@
 # 联合 M4 · 可配置生成式前端与共享语言语义统一
 
-2026-12-24 · r9 · [版本路线](../../roadmap-v0.6.md#joint-m4-m13) · [研发分支](../78-v06-aace-and-product-architecture.md#aace-dev) · [前端职责](../78-v06-aace-and-product-architecture.md#generated-frontend) · [AutoParser Phase 8](../../../../auto-parser/docs/design/roadmap.md#phase8)
+2026-12-24 · r10 · [版本路线](../../roadmap-v0.6.md#joint-m4-m13) · [研发分支](../78-v06-aace-and-product-architecture.md#aace-dev) · [前端职责](../78-v06-aace-and-product-architecture.md#generated-frontend) · [AutoParser Phase 8](../../../../auto-parser/docs/design/roadmap.md#phase8)
 
 **M4 语言仓已归档 13/18 案，尚未签收。** [首批](#spark-first) 5/5、[第二批](#spark-second) 5/7、[第三批](#spark-third) M4 两案 2/2、[第四批](#closure) 1/1、[第五批](#gen1) 0/3。1446 已归档交付至 `aace-dev@c25b9f451`；1430、1432 执行中，1447～1449 已在 Spark 取号，均为草案。按计划归档状态计数，1440 r2 已归档，未闭批量回归另列。1439 归 [M5](v06-m5-delivery-roadmap.md#spark)，其他仓交付单列。
 
@@ -19,7 +19,7 @@
 | 同期 · 准备 | [1432](../../plans/1432-m4-aace-consumer-replay.md) 保留原树和 T-00 提交。可先核对干净的同级 UI、语言仓提交和锁，准备 AGE 对照环境 | 记录 UI 构建首败和重试条件。正式 T-01～T-06 仍待 1430，环境准备不计作 T-03 通过 |
 | 2 · 1430 合入后 | 1432 在原树同步含 1430 的研发线。T-01 冻结七类输入，T-02 跑实际消费者，T-02b 在同一版本重验比较器、连续增量与上游修复 | T-03 核 AGE 事件、坏编辑与回退。T-04 交差异，T-05 独立复审、T-06 合入后交宿主。第二批另核 1446 |
 | 2 · 已交待汇合 | [1446](../../plans/archive/1446-m4-aace-spec-param-hir.md) 已交付 `aace-dev@c25b9f451`（共享无去糖管道全绿），1432 无需等它 | 待 1430 变基/合入及 1449 汇合时翻转 `checked_events.rs` 的 `-30` 断言并同版重放 |
-| 2 · 两案合入后 P1 | [1449](../../plans/1449-m4-aace-gen1-build-modes.md) 只等 1447、1448 的已审提交可在新树复建。此条件与 1430 合入独立 | 三种必交模式通过真实消费、拒绝与回退，报告比较结果。事件复验最迟在 §6 补齐 |
+| 2 · 两案合入后 P1 | [1449](../../plans/1449-m4-aace-gen1-build-modes.md) 只等 1447、1448 的已审提交可在新树复建。此条件与 1430 合入独立 | `debug`、`release` 两种模式通过真实消费、拒绝与显式回退。事件复验最迟在 §6 补齐 |
 | 3 · UI 事件并行 | 1432 复审合入并交可调用的受检输入后，[UI-290 · AGE](../../../../auto-ui/docs/plans/290-m4-aace-age-checked-events.md) 和 [UI-291 · 组件编译](../../../../auto-ui/docs/plans/291-m4-aace-component-event-arguments.md) 按[各自输入](#closure)开工 | 两案互不等待，均不以 UI-289 合入为前置。验实际状态变化、坏编辑保旧、旧事件拒收、参数求值与原文诊断 |
 | 4 · Spark 签收 | 接 M3、M3.5 已有交件，汇合事件、真实宿主与第五批，按 [§6](#exit) 验同一组合 | 生成版、真实宿主与回退在本机通过。平台待验事项交 [M8.5](v06-m4-m13-platforms.md#m85) |
 
@@ -102,19 +102,19 @@
 
 <a id="gen1"></a>
 
-## 4B. 第五批 · Gen1 快速预制与模式验证
+## 4B. 第五批 · Gen1 快速预制与两种构建模式
 
 [Design 78 §2.2](../78-v06-aace-and-product-architecture.md#m4-gen1) · [1406 原路径](../../reports/plan-1406.md)。本批只在 Spark Linux ARM64 实施，解决反复修改 AACE 后等待编译器重建的问题。下表是三案进度主入口。各案的代码与合入目标为 `aace-dev`，取号、状态和归档在 Spark `master`。
 
 | 计划与状态 | 独占写入及开工输入 | 独立交件与验收 |
 |---|---|---|
-| [1447 · 快速预制与增量缓存](../../plans/1447-m4-aace-gen1-preparation-cache.md) · P0 · drafting 0/6 | 立即从 1406 原路径开始。独占 `prepare-gen1.rs`、`lib.rs` 内 A2R 制备段与新缓存模块。保留 1430 的模块装配 | 冷建、无变真命中、实改失效、仅换 Worker/Bridge、破损和中断保旧均可重放。交缓存边界、Gen0 优化实测和阶段耗时 |
-| [1448 · 直接 AC 与 Cranelift](../../plans/1448-m4-aace-gen1-direct-ac.md) · P0 · drafting 0/6 | 立即从同版语义模块、1404/1406 与独立 `probe-native-compile.rs` 开始。独占探针子模块和必要 Linux 原生修复，公共预制入口只读 | 编译完整语义入口并运行新 ARM64 ELF，真产 ABC，核 14、257、错误位置和恢复。无 A2R 或 rustc 代跑，无扩限。单报阻塞不足以交付 |
-| [1449 · 统一选择与差分](../../plans/1449-m4-aace-gen1-build-modes.md) · P1 · drafting 0/6 | 等两案均复审合入且可复建。独占统一命令、模式清单、跨模式缓存和消费者准入 | baseline 保持旧默认，fast 直接 AC，release 为 A2R 加 LLVM 优化。dev 可选。独立预期及基线差分、错件拒绝、显式回退、周转数据和使用指南 |
+| [1447 · 快速预制与增量缓存](../../plans/1447-m4-aace-gen1-preparation-cache.md) · P0 · r2 · drafting 0/6 | 立即从 1406 原路径开始。独占 `prepare-gen1.rs`、`lib.rs` 内 A2R 制备段与新缓存模块。保留 1430 的模块装配 | 交付通用身份校验与发布机制、A2R 增量复用和 Gen0 计时。核冷建、真命中、实改失效、仅换工具、破损和中断保旧。原参数对照与优化件隔离 |
+| [1448 · 直接 AC 与 Cranelift](../../plans/1448-m4-aace-gen1-direct-ac.md) · P0 · r2 · drafting 0/6 | 立即从同版语义模块、1404/1406 与独立 `probe-native-compile.rs` 开始。独占探针子模块和必要 Linux 原生修复，公共预制入口只读 | 交付 `debug` 的直接 AC 构建入口。编译完整语义入口并运行新 ARM64 ELF，真产 ABC，核 14、257、错误位置和恢复。无 A2R 或 rustc 代跑，无扩限。单报阻塞不足以交付 |
+| [1449 · 两种构建模式与差分](../../plans/1449-m4-aace-gen1-build-modes.md) · P1 · r2 · drafting 0/6 | 等两案均复审合入且可复建。独占统一命令、模式清单、跨模式缓存和消费者准入 | `debug` 用标准 AC → Cranelift，`release` 暂用 A2R → rustc/LLVM。两者均验同源结果、错件拒绝、显式回退和周转时间。旧 A2R 参数只作回归对照 |
 
 **并行纪律。** 1447 与 1448 均不等待 1430、1432、1446、Parser 或 M5。分别从已审研发线建专树，在各自材料目录复建运行库和对照，不共用可写缓存或引用对方未合入产物。保留事件线语义与测试文件、共享锁和生产默认。新增共享改动先按所有权拆出。哪案先通过即可先合入，后合入者核基面差异并补受影响验证。若 1448 遇到原生阻塞，1447 独立交付，1449 等待。并行开发，性能采样错峰。
 
-**计量与交接。** 比较相同输入和预算，分开记录工具构建、预制、测试编译和执行。完整预制 ≤20 s、单模块编辑 5～10 s 或更快、无变重开 ≤1 s 为优化目标。由 1449 汇总实际收益、差距及适用范围，未测不写达标。日常小用例可显式选已验 fast。复杂用例保留优化选择，关键验收保留独立冷建与原基线对照。性能数字不能抵扣语义或恢复失败。
+**计量与交接。** 比较相同输入和预算，分开记录工具构建、预制、测试编译和执行。完整预制 ≤20 s、单模块编辑 5～10 s 或更快、无变重开 ≤1 s 为优化目标。由 1449 汇总实际收益、差距及适用范围，未测不写达标。1449 拟交付默认 `debug`，复杂用例可显式选 `release`。关键验收保留两模式独立冷建与原基线对照。性能数字不能抵扣语义或恢复失败。
 
 <a id="workflow"></a>
 
@@ -132,5 +132,5 @@
 - **前端与语言矩阵。** 接 [1375](../../reports/plan-1375.md) 和[语言矩阵](../../specs/auto-test-case/language-feature-matrix.md)，按实际配置复核四个 Overlay、八门示范语言及真实工程。共同能力逐字节核 CST、十列 AST、诊断和原位置，再核绑定、类型与受检结果。新能力保留独立判据。`AC-SCOPE-PYTHON` 的 67 项按 [Gen1 外部服务归类](../../../crates/auto-test-cases/src/ac_gen1.rs)单列。
 - **版本与差异。** [1418](../../plans/archive/1418-m3-language-candidate-acceptance.md) 的 J01 不覆盖 GUI。[1419](../../reports/plan-1419.md) 为 M3 有条件联签，保留 D06、OS-109 的原失败和未验项。M3.5 的 [1420](../../plans/archive/1420-m35-joint-milestone-signoff.md) 已有条件联签。按[四环境报告](../../reports/plan-1420.md)核对 M4 实际采用的版本、入口和回退，保留[开放项和复验范围](v06-m3-m35-execution.md#sequence)。不得把 Spark 适用的 AGE、LSP、组件和生成包失败后移。
 - **UI 三案交汇。** 在同版生成包上重放 [UI-289、290、291](#closure) 的真实入口，核 LSP 未保存编辑和适用事件诊断、AGE 会话换代及组件事件效果。按案记录采用提交、旧实现保留范围和未验项。1440 的命令或 1432 的参考重放单独通过均不能代替 UI 接入。
-- **Gen1 交汇。** 第五批三案均须交付。在最终组合以 1449 §6 重放标量、陷阱、真实 1430 事件与 1446 形参，核相同输入下的诊断、受检结果、ABC 和执行，补清未配对项。1449 先交时由 M4 冻结负责人补验，未通过不签收。M7、M8 和 M8.5 仍各有独立验证。
+- **Gen1 交汇。** 第五批三案均须交付。在最终组合以 1449 §6 分别用 `debug` 和 `release` 重放标量、陷阱、真实 1430 事件与 1446 形参，核相同输入下的诊断、受检结果、ABC 和执行，补清未配对项。1449 先交时由 M4 冻结负责人补验，未通过不签收。M7、M8 和 M8.5 仍各有独立验证。
 - **M4 出口。** Spark 上实际接入三类宿主、核完整适用矩阵及恢复，独立复核后按仓规做里程碑批量回归，记录冻结提交、首败与复验、未决项和 M5 接口。Windows 原生库、真实 IDE 专属路径和来宾装载、Wayland 等交 [M8.5-B～D](v06-m4-m13-platforms.md#m85)，无需开双端迁移案。M4 不切默认、不合入产品线、不打 Tag。

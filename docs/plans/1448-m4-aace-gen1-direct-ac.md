@@ -5,7 +5,7 @@ feature_name: "M4 · Gen0 通过直接 AC 与 Cranelift 构建 Spark 原生 Gen1
 author: [Codex]
 created_at: 2026-12-24
 updated_at: 2026-12-24
-plan_revision: 1
+plan_revision: 2
 supersedes_spec_components: [docs/specs/auto-ac/aac-hosted-profile.md]
 new_spec_components: []
 touched_goals: []
@@ -18,11 +18,13 @@ total_steps: 6
 
 ## 0. 变更摘要
 
+2026-12-24 · r2。本案交付 Auto/Native 的标准 AC → Cranelift 路径，供 1449 的 `debug` 使用。独立探针不增加公开模式，也不接 rustc 的其他代码生成后端。
+
 2026-12-24 · r1。用户同意优先验证跳过 A2R 和 rustc 的 Gen1 制备路径。本案可立即与 [1447](1447-m4-aace-gen1-preparation-cache.md) 独立开工，交可执行的编译器与真实来源证据。尚未实施。
 
 ## 1. 目标
 
-在 Spark Linux ARM64 上用 Gen0 的直接 AC 构建与现有 compile-only 同源的完整语义入口。运行这个新 ELF 处理原始 Auto 用例，取得可独立核对的报告、错误和 ABC，供 [1449](1449-m4-aace-gen1-build-modes.md) 接入 fast。
+在 Spark Linux ARM64 上用 Gen0 的直接 AC 构建与现有 compile-only 同源的完整语义入口。运行这个新 ELF 处理原始 Auto 用例，取得可独立核对的报告、错误和 ABC，供 [1449](1449-m4-aace-gen1-build-modes.md) 接入 `debug`。
 
 ## 2. 架构方案
 
@@ -45,7 +47,7 @@ Rust Gen0、Auto 语义驱动、`ace-aac-host-conformance`、`ace-native`、现�
 1. 枚举并对比 A2R 与直接 AC 的模块名、内容、入口、标准库、能力、预算、目标与 provider。用户编译器主体逐份同源，后端专属库差额逐项列明。不得删模块、切换为缩减 driver 或将用例交给 Gen0。
 2. 参照 `crates/aac-bridge/tests/spark_hosted.rs`，从 `sys_product_backend(..., AssemblyBackend::Ac)`、`build_stdlib_ac_linux_for_target(TargetDesc::LINUX_AARCH64, ...)` 起核实际入口名、可达导入及授权，使用真实运行库与链接器。验证 `Ready`、链接凭据、ARM64 ELF、依赖与实际运行。逐阶段保留拒绝类别、函数、开销与限额。新探针路径失败须非零退出，不能留下可消费成功记录。
 3. 保持 `MAX_VERIFY_ANALYSIS_BYTES`、ABC 上限、所有权检查、平台权限、陷阱、清理和时限。不得冒领 AGE 能力。若超过预算，先定位当前热点及触发输入。需要改共享 HIR、语义模块、验证合同或跨案文件时按 §10 交接，保留失败重放，不能标交付。
-4. 探针交独立产物与结构化记录，至少含来源提交、模块清单摘要、实际后端、目标、运行库、工具、授权、链接凭据摘要、ELF 摘要、分段耗时及失败阶段。成功仅在输出完整后发布，坏目标、丢件、超时须停止并回收。禁止伪造旧 `compile.manifest`。交 1449 的是可在新专树从源码复建的入口与记录格式，正式发布和 Worker 接线归 1449。
+4. 探针交独立产物与结构化记录，至少含来源提交、模块清单摘要、实际编译路径（直接 AC）、代码生成后端（Cranelift）、目标、运行库、工具、授权、链接凭据摘要、ELF 摘要、分段耗时及失败阶段。成功仅在输出完整后发布，坏目标、丢件、超时须停止并回收。禁止伪造旧 `compile.manifest`。交 1449 的是可在新专树从源码复建的入口与记录格式，正式发布和 Worker 接线归 1449。
 5. 合入时更新 M4 第五批本行与 Design 78 对应范围，保留全树自举、整套 AACE 和平台验证的原边界。
 
 ### 规范增量
@@ -66,7 +68,7 @@ target/debug/probe-native-compile --spark-compile "$P/native"
 
 | 用例 | 操作及独立判据 | 验收 |
 |---|---|---|
-| V-01 | 核对主体闭包及实际发射链。预构建工具后隔离 Rust 生成物、rustc 和旧编译器，记录生成阶段子进程及后端调用。ELF 头、链接库、授权和运行中的映像与本轮记录一致。拦截直接发射必须失败 | AC-01 |
+| V-01 | 核对主体闭包及实际发射链。预构建工具后隔离 Rust 生成物、rustc 和旧编译器，记录生成阶段子进程及后端调用，同时核实直接 AC 与 Cranelift 两项身份。单写 `debug` 标签不能代替实际生成证据。ELF 头、链接库、授权和运行中的映像与本轮记录一致。拦截直接发射必须失败 | AC-01 |
 | V-02 | 对新 ELF 经 `run_compile_case` 或等价受控进程执行 `AAC1047_HIR=mir`。输入 `fn main() int { return 2 + 3 * 4 }` 及返回 257 的变体。核 `MIR aac.base-mir/1` 声明长度与本次 ABC 字节数。以 `target/debug/abc-av-run <abc> [owner-module]` 按真实 owner 验证并在 AV 独立执行，读取 JSON 的 `value` 为 14、257。核来源、摘要和报告随输入改变，不能只看进程低字节 | AC-02 |
 | V-03 | 在 `verify` 和 `mir` 分别引入未定义名 `missing_name`，报告须有 `ERROR`。对照原文和同版基线核错误阶段、原因及适用的作者跨度，原目录残留的有效 ABC 不得被复用。随后重跑合法例得 14。改变一次语义输入，比较基线与原生的报告、受检结果和 ABC，保留非预期差异 | AC-02 |
 | V-04 | 错架构或缺运行库、缺实际所需权限、链接失败、错 ELF、取消各有可辨拒绝，无冒用上次成功件，无半成品准入。恢复原条件后重建并运行。核资源边界未上调，旧探针调用保持兼容 | AC-01、AC-02 |
@@ -77,7 +79,7 @@ work、review 跑定向用例及 `cargo t ace-aac-gen1 ace-aac-host ace-aac-brid
 ## 7. 验收标准
 
 - AC-01 · work · V-01、04 证明 Gen0 将完整同源语义入口直接编译为可执行 ARM64 ELF，未调用 A2R 或 rustc 生成 Gen1，授权和预算不放宽，无失败回退。
-- AC-02 · work · V-02～05 真实使用该编译器，正反例、ABC、恢复和独立执行符合判据，交可复建命令、来源清单和性能实测。仅识别阻塞不算通过。
+- AC-02 · work · V-02～05 真实使用该编译器，正反例、ABC、恢复和独立执行符合判据，交可复建命令、直接 AC 与 Cranelift 的来源清单和性能实测。仅识别阻塞不算通过。
 - AC-03 · review · 独立重建，复核源闭包、实际调用及清单，另选 `81 - 38` 验 43，复现一个拒绝和一次恢复，核 SD-01、告警、格式、遗漏和限额。
 - AC-04 · merge · 冻结复验通过，交可单独合入的提交和新树复建方法，未依赖 1447 工件。
 
@@ -95,6 +97,8 @@ work、review 跑定向用例及 `cargo t ace-aac-gen1 ace-aac-host ace-aac-brid
 ## 9. 复审记录
 
 2026-12-24 · stage: new · PLAN-1448 r1 · outcome: pass · next: work / T-01。用户同意第五批方案。仅完成立案，§6 未执行，当前直接 AC 能否通过仍待实测。范围见 Design 78 §2.2 与本案 §1～8。
+
+2026-12-24 · stage: new · PLAN-1448 r2 · outcome: pass · next: work / T-01（可与 1447 并行）。按用户确认的两种构建模式修订 [Design 78 §2.2](../design/78-v06-aace-and-product-architecture.md#m4-gen1) 与本案交接及验收。仍为 drafting 0/6，未实施、未运行 §6。
 
 ## 10. 待澄清事项
 
