@@ -12,7 +12,7 @@
 
 | 顺序 | 负责计划和当前动作 | 完成条件 |
 |---|---|---|
-| 1 · 当前 | [1430](../../plans/1430-m4-aace-checked-events.md) 沿用已同步 1438、1437 的原树，保全本地改动。先核 T-01、T-01b，再做 T-02～T-04 | 通过生成前端和受检执行路径运行 Counter，错误在生效前拒绝且实参位置正确。T-05 独立复审后 T-06 合入 `aace-dev`，交明确提交 |
+| 1 · 已交付 | [1430](../../plans/archive/1430-m4-aace-checked-events.md) 变基到含 1446 的 `c25b9f451` 后合入 `aace-dev@5747df5bf` | 载荷槽进入共享类型，处理器接入共享绑定与借用检查，事件程序门在产生可执行结果前拒绝，发布的 ABC 实际执行并读回状态。受检事件测试驱动预制的 Gen1 编译入口 |
 | 1 · 同期 P0 | [1447](../../plans/1447-m4-aace-gen1-preparation-cache.md) 与 [1448](../../plans/1448-m4-aace-gen1-direct-ac.md) 分树各从 T-01 开始，按[第五批](#gen1)分工 | 前者交可复核的预制缓存，后者交直接 AC 制备的真实编译器。各自独立复审合入，无先后要求 |
 | 1 · UI 先行 | [UI-289 · LSP](../../../../auto-ui/docs/plans/289-m4-aace-lsp-project-diagnostics.md) 直接用 [1440 一期](../../plans/archive/1440-m4-aace-project-check.md) 的独立检查命令，从 T-01 开始，不等事件、批量回归遗留项或 M5 会话 | 在真实 LSP 进程核未保存的跨文件编辑、修复清空、失败保旧及迟到拒收。事件样本在 1432 交付后补验 |
 | 同期 · 语言仓对账 | 按 [Parser-021 r3 归档](../../../../auto-parser/docs/plans/archived/021-aace-frontend-integration-and-m4-m5-parity.md#m4-handoff) 核对 1436 与 `aace-dev` 的 EOF trivia 差异、适配器来源及 `#![script]` 参考样本 | 保留 1428 原锁。采用 027 时另行复验并确认旧版恢复，不重开 021 |
@@ -23,7 +23,7 @@
 | 3 · UI 事件并行 | 1432 复审合入并交可调用的受检输入后，[UI-290 · AGE](../../../../auto-ui/docs/plans/290-m4-aace-age-checked-events.md) 和 [UI-291 · 组件编译](../../../../auto-ui/docs/plans/291-m4-aace-component-event-arguments.md) 按[各自输入](#closure)开工 | 两案互不等待，均不以 UI-289 合入为前置。验实际状态变化、坏编辑保旧、旧事件拒收、参数求值与原文诊断 |
 | 4 · Spark 签收 | 接 M3、M3.5 已有交件，汇合事件、真实宿主与第五批，按 [§6](#exit) 验同一组合 | 生成版、真实宿主与回退在本机通过。平台待验事项交 [M8.5](v06-m4-m13-platforms.md#m85) |
 
-**1430 的实际进度。** 原树已出现事件绑定、降层、Gen1 驱动与测试提交（核对点 `5e3ed446d`），仍在实施。按主检出计划记录保留 0/7，独立复审合入后才交 1432。1430 交付时核对批量回归收据，1440 的 Spark 批量回归未全绿，保留[原始记录](../../plans/archive/1440-m4-aace-project-check.md)并核对受影响项。分开记录主检出与研发线覆盖。
+**1430 的交付。** `aace-dev@5747df5bf`，7/7，独立复审四轮后 `pass`；SD-01 已写入 `aac-semantic-authority.md`。[报告](../../reports/plan-1430.md) · [复审](../../reviews/plan-1430.md)。交付时核对批量回归收据，分开记录主检出与研发线覆盖。
 
 **版本与并行条件。** 1430、1432 继续使用 1428 的 `tests/aac-syntax/fixtures/aace-frontend/profiles.locked.json`，源提交为 `auto-parser@8125b5c`。变基后的 `6ca4374` 模板相同，core 等依赖存在差额。分支名不能替代工具身份。021 已归档，第二批继续按实际消费版本验证。若原组合触发影响验收的差异，保留失败，修复后重放。采用新生成包时另行重锁、复验并演练旧版恢复。
 
@@ -55,9 +55,9 @@
 | [1429 · 方言角色](../../plans/archive/1429-m4-aace-domain-rows.md) | 已归档 · `e03ffbb90` | 同代十列 AST 与五列角色行、真实 Config 结构与消息声明。交 1430 载荷来源，交 1432 独立 Config 样本。[报告](../../reports/plan-1429.md) · [复审](../../reviews/plan-1429.md) |
 | [1428 · 目录、插值与跨模块编译](../../plans/archive/1428-m4-aace-generated-project.md) | 已归档 · `94a3e0c2c` | 八配置重锁，512 KiB 格式串实跑。两文件执行 1 → 9 → 拒绝 → 1，交 `catalog_project` 的导入边、文件身份与原文位置。[报告](../../reports/plan-1428.md) · [复审](../../reviews/plan-1428.md) |
 | [1431 · 编辑诊断](../../plans/archive/1431-m4-aace-editor-diagnostics.md) | 已归档 · `7018b42c7` | 文件位置、版本接收、旧结果拒绝和前端身份恢复。交 1432 工程、会话及原始诊断序列。[报告](../../reports/plan-1431.md) · [复审](../../reviews/plan-1431.md) |
-| [1430 · 受检事件](../../plans/1430-m4-aace-checked-events.md) | 执行中 · r3 · 0/7 | 按真实 `age-on-*` 节点绑定载荷，核 Counter 依次接收 7、5 后的两字段 (7,7) → (12,5)。错类型、错数量和越域必须在效果前拒绝，保留作者实参位置 |
-| [1432 · 同源复验与宿主交接](../../plans/1432-m4-aace-consumer-replay.md) | 执行中 · r4 · 1/8 | T-00 已提交至 `plan-1432-dev@94c431444`，基于 `c0db8f28f`，尚未合入。等待 1430 后在原树执行 T-01。实际结果见该案 §9 |
-| [1446 · 受检 HIR spec 形参](../../plans/archive/1446-m4-aace-spec-param-hir.md) | 已归档 · `c25b9f451` | 受检 HIR 闭合 witness-enum 降层（零 MIR/ABC 变更、零文本重解析），`AAC1047_NO_DESUGAR=1` 端到端全绿；`checked_events.rs` 待 1430/1449 汇合翻转；`#[with(T as Tag)]` 保持已知缺口。[报告](../../reports/plan-1446.md) · [复审](../../reviews/plan-1446.md) |
+| [1430 · 受检事件](../../plans/archive/1430-m4-aace-checked-events.md) | 已归档 · `5747df5bf` | 按真实 `age-on-*` 节点绑定载荷，Counter 依次接收 7、5 后两字段 (7,7) → (12,5)。错类型、错数量和越域在效果前拒绝并保留作者实参位置；具名 spec 形参的程序经 1446 发布并执行。交 1432 同一 Gen1 驱动的分阶段报告与执行结果。[报告](../../reports/plan-1430.md) · [复审](../../reviews/plan-1430.md) |
+| [1432 · 同源复验与宿主交接](../../plans/1432-m4-aace-consumer-replay.md) | 执行中 · r4 · 1/8 | T-00 已提交至 `plan-1432-dev@94c431444`，基于 `c0db8f28f`，尚未合入。1430 已交付 `5747df5bf`，可在原树同步后执行 T-01。实际结果见该案 §9 |
+| [1446 · 受检 HIR spec 形参](../../plans/archive/1446-m4-aace-spec-param-hir.md) | 已归档 · `c25b9f451` | 受检 HIR 闭合 witness-enum 降层（零 MIR/ABC 变更、零文本重解析），`AAC1047_NO_DESUGAR=1` 端到端全绿；`checked_events.rs` 的 spec 形参用例已由 1430 变基后翻转并执行；`#[with(T as Tag)]` 保持已知缺口。[报告](../../reports/plan-1446.md) · [复审](../../reviews/plan-1446.md) |
 
 ### 1432 的合流检查
 
