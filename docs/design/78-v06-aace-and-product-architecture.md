@@ -147,7 +147,7 @@ M4 用显式选择并行运行生成版和手写版。共同能力按相同输�
 
 ### 2.2 M4 · Spark 上快速重建 Gen1（2026-12-24 决策）
 
-**目标。** 缩短修改 AACE 源码到看到真实 Auto 用例结果的时间。[M4 第五批](strategy/v06-m4-delivery-roadmap.md#gen1)先分别验证预制复用和直接 AC，再统一选择与差分。当前交付基线是 [1406](../reports/plan-1406.md) 的 `ACE_PREPARE_GEN1_COMPILE_ONLY=1`。Gen0 将 `semantic_modules()` 与 `semantic_driver.at` 组成编译入口，预制 `aac1053-compile.exe`（ARM64 ELF）。另由此编译器读取用户源码，生成报告和 ABC，Worker 与 Bridge 接续实际执行。小用例只减少第二段工作量，第一段仍需完整编译入口。
+**目标。** 缩短修改 AACE 源码到看到真实 Auto 用例结果的时间。[M4 第五批](strategy/v06-m4-delivery-roadmap.md#gen1)先分别验证预制复用和直接 AC，再统一选择与差分。当前交付基线是 [1406](../reports/plan-1406.md) 的 `ACE_PREPARE_GEN1_COMPILE_ONLY=1`。Gen0 将 `semantic_modules()` 与 `semantic_driver.at` 组成编译入口，预制 `aac1053-compile.exe`（ARM64 ELF）。另由此编译器读取用户源码，生成报告和 ABC，Worker 与 Bridge 接续实际执行。小用例只减少第二段工作量，第一段仍需完整编译入口。1447 已交付 A2R 预制缓存与分段计时（`aace-dev@1d49876c01`）；1448 已交付直接 AC→Cranelift 的独立原生探针入口与记录（`aace-dev@60a30cab18`）；`debug`/`release` 模式选择、跨模式隔离、Worker 接入和默认命令迁移仍归 1449。
 
 **只提供两种构建模式。** 模式表达构建用途，清单另记实际后端。Auto/Native 的标准编译路径为 AC → Cranelift。当前尚无直接 AC → LLVM，先通过 A2R 获得 LLVM 的优化能力。将来直接 LLVM 后端通过同源验证后，可在 `release` 内替换实现，保持模式名和调用方式，按后端身份使旧缓存失效。M4 不负责实现直接 LLVM 后端。
 
@@ -161,6 +161,8 @@ M4 用显式选择并行运行生成版和手写版。共同能力按相同输�
 **隔离和恢复。** 以上只选择 Gen0 怎样生成 Gen1，与[产品实现选择](#ace-impl)、前端配置及用户目标互相独立。按真实编译输入、制备器、后端、参数、工具与运行库身份隔离缓存，Worker、Bridge 各自校验，再以完整清单发布到新目录。失败保留上次良品，拒绝错代、损坏和隐式切换。强制冷建与显式回退必须可用。复用限本案专树和在途材料目录，禁止跨计划借用活动产物。M5 的生成前端结果缓存另按 1444 验证。
 
 **实测边界（PLAN-1447 r2，已归档 `aace-dev@1d49876c01`）。** Spark Linux ARM64：开发配置制备器冷建 87.36s、命中 1.87s；同源优化 release 制备器冷建 46.7～48.8s（Gen0 3.1s、A2R 6.3～6.5s、rustc/链接 36.9～38.8s），无改动重开 0.19～0.25s（≤1s 达标），单模块编辑 37.56～39.94s + `include_str!` Cargo 重编 4.5～4.8s。编辑 5～10s 与完整预制 ≤20s 未达，主因 rustc 大生成源编译与 Gen0/A2R 开销，交 1449 结合直接 AC `debug` 与优化 `release` 综合评估；未按推算签收。原 1406 命令和未启用缓存行为保留；缓存只限 A2R 编译入口，本案不新增公开模式；原参数对照与优化 `release` 不得互用最终件。详见 [PLAN-1447 报告](../reports/plan-1447.md) · [复审](../reviews/plan-1447.md)；缓存指南 `docs/guides/gen1-preparation-cache.md` 随研发线 `aace-dev@1d49876c01` 交付。
+
+**实测边界（PLAN-1448 r2，已归档 `aace-dev@60a30cab18`）。** Spark Linux ARM64 独立探针 `probe-native-compile --spark-compile <new-abs-dir>` 将 `semantic_modules()` + `semantic_driver.at`（66 输入/94 装配模块）经 AC 装配/检查、共享 MIR、Cranelift ARM64 ELF 发射与 LLD 静态链接生成 `aac-gen1-direct.elf`；A2R/AC 闭包逐模块相同（摘要 `afd04d72…`，无后端专属库差额），生成阶段 9 次 execve 仅 probe/git/ld.lld/rust-lld、无 rustc/A2R；记录 `gen1.direct-ac/1` 绑定来源、模块/运行库/链接收据/ELF 摘要、分段耗时与失败阶段，成功原子发布/失败只留 `direct-ac-failure.json` 无半成品。预算保持 64/4/16/128 MiB、不声明 AGE、生效授权仅 5 项。`14/257/43/17` 报告/ABC 与 A2R 基线逐字节一致、AV 得值，`missing_name` 在 verify/mir 均报 `bind.unresolved 0 23..35`；缺库/缺权限/未知能力/错架构/坏 ELF/链接失败/超时各具名拒绝并恢复。冷建中位 102.76s 对基线 101.04s（慢 1.72s），分段 check 17.4～17.6s、lowering 5.6～5.8s、units_admit 26.0～28.0s、emit 42.5～43.5s、link 0.74～0.79s；编译器单例 `14` 0.767s 对 0.231s，5 例小批 3.728s 对 1.198s；保留变慢样本交 1449 判断场景，不宣称提速。不新增公开模式/`prepare-gen1` 参数/缓存/Worker 接线；Windows/Aunix、M7 三代固定点、M8/M8.5 等原边界不变。详见 [PLAN-1448 报告](../reports/plan-1448.md) · [复审](../reviews/plan-1448.md)；指南 `docs/guides/gen1-direct-ac.md` 与 SD-01 随 `aace-dev@60a30cab18` 交付。
 
 **验收。** 逐段记录预制工具构建、Gen0 检查、发射、链接、发布、用例编译与执行。比较同源正例、错误位置、受检结果、ABC、陷阱与恢复，先对独立预期，再对照现有路径。不同宿主编译器无须二进制相等。正式复审和冻结时两模式都要重放关键用例，并与原基线核对，性能目标与正确性分别报告。M4 只验 Spark 的编译入口，保留 [M7](#bootstrap) 三代固定点、[M8 与 M8.5](#cutover) 隔离恢复和平台接管的独立条件。
 

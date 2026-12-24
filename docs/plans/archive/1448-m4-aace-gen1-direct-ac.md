@@ -1,6 +1,7 @@
 ---
 plan_id: PLAN-1448
-status: reviewed
+status: archived
+completion_kind: delivered
 feature_name: "M4 · Gen0 通过直接 AC 与 Cranelift 构建 Spark 原生 Gen1"
 author: [Codex]
 created_at: 2026-12-24
@@ -10,7 +11,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-hosted-profile.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 5
+current_step: 6
 total_steps: 6
 ---
 
@@ -24,7 +25,7 @@ total_steps: 6
 
 ## 1. 目标
 
-在 Spark Linux ARM64 上用 Gen0 的直接 AC 构建与现有 compile-only 同源的完整语义入口。运行这个新 ELF 处理原始 Auto 用例，取得可独立核对的报告、错误和 ABC，供 [1449](1449-m4-aace-gen1-build-modes.md) 接入 `debug`。
+在 Spark Linux ARM64 上用 Gen0 的直接 AC 构建与现有 compile-only 同源的完整语义入口。运行这个新 ELF 处理原始 Auto 用例，取得可独立核对的报告、错误和 ABC，供 [1449](../1449-m4-aace-gen1-build-modes.md) 接入 `debug`。
 
 ## 2. 架构方案
 
@@ -36,10 +37,10 @@ Rust Gen0、Auto 语义驱动、`ace-aac-host-conformance`、`ace-native`、现�
 
 ## 4. 需求分析与背景调查
 
-[Design 78 §2.2](../design/78-v06-aace-and-product-architecture.md#m4-gen1) · [M4 第五批](../design/strategy/v06-m4-delivery-roadmap.md#gen1) · [规范总览](../specs/overview.md) · [1406 复建](archive/1406-m35-spark-aac-native.md) · [Host 规范](../specs/auto-ac/aac-hosted-profile.md) · [Linux 原生平台](../specs/auto-ac/linux-native-platform.md)
+[Design 78 §2.2](../../design/78-v06-aace-and-product-architecture.md#m4-gen1) · [M4 第五批](../../design/strategy/v06-m4-delivery-roadmap.md#gen1) · [规范总览](../../specs/overview.md) · [1406 复建](1406-m35-spark-aac-native.md) · [Host 规范](../../specs/auto-ac/aac-hosted-profile.md) · [Linux 原生平台](../../specs/auto-ac/linux-native-platform.md)
 
 - 已核 `aace-dev@68a8f25d8`。`tests/aac-gen1/src/lib.rs::compile_gen1_compile` 走 A2R。旧 `src/bin/probe-native-compile.rs` 取 `gen1_modules()` 全树，调用 `build_hosted_collections_checked`，其链接路径发射 COFF，失败可打印后正常返回。空退出码、boot 和全树探针都不证明当前 Spark 入口。
-- 1053 曾记录 `core_atom_bound.bind_body` 分析约 34 MiB，普通限额 16 MiB。后续源码已拆分函数。[1143](../specs/auto-ac/aac-certification.md) 的 Windows 固定点和 [1404](../reports/plan-1404.md) 的 ARM64 能力不能判定当前入口成功或失败。先在冻结版定位第一处拒绝。
+- 1053 曾记录 `core_atom_bound.bind_body` 分析约 34 MiB，普通限额 16 MiB。后续源码已拆分函数。[1143](../../specs/auto-ac/aac-certification.md) 的 Windows 固定点和 [1404](../../reports/plan-1404.md) 的 ARM64 能力不能判定当前入口成功或失败。先在冻结版定位第一处拒绝。
 - 独占 `tests/aac-gen1/src/bin/probe-native-compile.rs` 和新增同级子目录 `probe-native-compile/` 的实现、测试。可在 `crates/native/src/linux_lang.rs`、相应 ARM64 发射与运行库范围修复经实测定位的必要缺口，逐项补最小反例并复核其他消费者。写前核并发所有权。只读 `lib.rs`、`prepare-gen1.rs`、`gen1-worker.rs`、语义模块和 1430/1446 在途文件，不改 Cargo 清单、锁、共享准入及 1447 缓存。不依赖 1430、1432、1447、Parser 或 M5 交付。
 
 ## 5. 详细设计
@@ -92,13 +93,13 @@ work、review 跑定向用例及 `cargo t ace-aac-gen1 ace-aac-host ace-aac-brid
 - [x] T-03 · work · 接 T-02，新增探针进程与 ABC 断言、拒绝后恢复和禁回退反控。V-02～04，AC-02。
 - [x] T-04 · work · 接 T-03，完成 §6 分组与对照计时，在 `docs/guides/gen1-direct-ac.md` 交复建入口和适用边界。V-05，AC-01、02。
 - [x] T-05 · review · 接 T-04，独立重放并核完整来源和限额，记录结果。AC-03。
-- [ ] T-06 · merge · 接 T-05，核冻结并集和批量回归到期，合入 `aace-dev`，落实 SD-01、路线、归档及守卫清理。AC-04。
+- [x] T-06 · merge · 接 T-05，核冻结并集和批量回归到期，合入 `aace-dev`，落实 SD-01、路线、归档及守卫清理。AC-04。
 
 ## 9. 复审记录
 
 2026-12-24 · stage: new · PLAN-1448 r1 · outcome: pass · next: work / T-01。用户同意第五批方案。仅完成立案，§6 未执行，当前直接 AC 能否通过仍待实测。范围见 Design 78 §2.2 与本案 §1～8。
 
-2026-12-24 · stage: new · PLAN-1448 r2 · outcome: pass · next: work / T-01（可与 1447 并行）。按用户确认的两种构建模式修订 [Design 78 §2.2](../design/78-v06-aace-and-product-architecture.md#m4-gen1) 与本案交接及验收。仍为 drafting 0/6，未实施、未运行 §6。
+2026-12-24 · stage: new · PLAN-1448 r2 · outcome: pass · next: work / T-01（可与 1447 并行）。按用户确认的两种构建模式修订 [Design 78 §2.2](../../design/78-v06-aace-and-product-architecture.md#m4-gen1) 与本案交接及验收。仍为 drafting 0/6，未实施、未运行 §6。
 
 2026-12-24 · stage: work · PLAN-1448 r2 · 进度核对。Spark 已从 `aace-dev@3833e43316` 建立 `plan-1448-dev` 专树，已开始准备 ARM64 运行库，待核对闭包与原生入口。T-01 执行中，0/6，尚未记入验收结果。
 
@@ -138,7 +139,9 @@ work、review 跑定向用例及 `cargo t ace-aac-gen1 ace-aac-host ace-aac-brid
 
 **交接与待办**　T-01～T-04 与 AC-01/AC-02 工作证据在 `plan-1448-dev@931f85fb7e`；头号风险是共享 `hir_adapter` 临时视图释放与 native 宽标量/取负扩展，需 T-05 独立复核其他消费者与限额。待 T-05 review（AC-03：独立重建、复建 81−38→43、复现一个拒绝与恢复、核 SD-01/告警/格式/遗漏/限额）与 T-06 merge（AC-04：冻结复验、新树复建、独立提交、合入 `aace-dev`、更新 M4 第五批行/Design 78、归档与清理）。`
 
-2026-12-24 · stage: review · PLAN-1448 r2 · scope: final · outcome: pass · reviewed_commit: 931f85fb7e · base: aace-dev@3833e43316 · next: merge / T-06。独立复审子代理（独立上下文，未参与实现）见 [正式复审](../reviews/plan-1448.md) 与工作树 docs-only 提交 `94aefac34c`。独立清洁重建 runtime 1.00s/congformance 5.23s；隔离 rebuild 101.881s、记录 `source_commit=931f85fb7e…`/`source_dirty=false`、ELF sha256 `0636b80c…` 与提交前一致、9 次 execve 无 rustc/A2R；新 `81 - 38`→43（报告/ABC 与基线逐字节同）、`14`、`missing_name`、缺权限/缺运行库/未知能力三拒绝、恢复重建+43；probe 单测 5/5、native 新回归 2/2、av-core 143/143、av closures 32/32。R-01～R-06 为低风险/信息项：R-02/R-03/R-04/R-06 随 docs-only 收紧指南/SD-01，R-01/R-05 由 merge 冻结并集与新树复建标注处置；无阻塞。SD-01/指南与行为一致，新文件 rustfmt clean、`git diff --check` clean、无新增告警。已知限制：`cargo t --debug-tools` 工具准备在 Linux 因 Windows `.lib` 工件名不适用；`ace-native` 全 `--tests` 含 24 个既有 Windows 目标测试红，`ace-av` 整组未整体跑；留待 T-06 冻结并集/新树复建并单列。待 T-06 merge（AC-04）。
+2026-12-24 · stage: review · PLAN-1448 r2 · scope: final · outcome: pass · reviewed_commit: 931f85fb7e · base: aace-dev@3833e43316 · next: merge / T-06。独立复审子代理（独立上下文，未参与实现）见 [正式复审](../../reviews/plan-1448.md) 与工作树 docs-only 提交 `94aefac34c`。独立清洁重建 runtime 1.00s/congformance 5.23s；隔离 rebuild 101.881s、记录 `source_commit=931f85fb7e…`/`source_dirty=false`、ELF sha256 `0636b80c…` 与提交前一致、9 次 execve 无 rustc/A2R；新 `81 - 38`→43（报告/ABC 与基线逐字节同）、`14`、`missing_name`、缺权限/缺运行库/未知能力三拒绝、恢复重建+43；probe 单测 5/5、native 新回归 2/2、av-core 143/143、av closures 32/32。R-01～R-06 为低风险/信息项：R-02/R-03/R-04/R-06 随 docs-only 收紧指南/SD-01，R-01/R-05 由 merge 冻结并集与新树复建标注处置；无阻塞。SD-01/指南与行为一致，新文件 rustfmt clean、`git diff --check` clean、无新增告警。已知限制：`cargo t --debug-tools` 工具准备在 Linux 因 Windows `.lib` 工件名不适用；`ace-native` 全 `--tests` 含 24 个既有 Windows 目标测试红，`ace-av` 整组未整体跑；留待 T-06 冻结并集/新树复建并单列。待 T-06 merge（AC-04）。
+
+2026-12-24 · stage: merge · PLAN-1448 r2 · outcome: pass · prepared/landed/canonical_verified/archived/cleaned。独立复审 pass（`docs/reviews/plan-1448.md`，工作树 docs-only `94aefac34c`）。变基当前 `aace-dev@1d49876c01`（含已合入 1447 变更）：`git range-diff 3833e43316..94aefac34c aace-dev..HEAD` 2/2 `=`，实现 `931f85fb7e→1b5f037d9c`，复审文档 `94aefac34c→60a30cab18`；工作树 clean，`git diff --check` 干净。冻结提交 `60a30cab18` 上重建工具/参考：runtime-dev 0.11s、conformance 8.64s、`prepare-gen1 "$P/frozen-reference"` 83.938s（A2R compile-only 对照）；`--spark-compile "$P/frozen-native"` 100.395s、`source_commit=60a30cab18`、`source_dirty=false`、ELF sha256 `0636b80c…` 与提交前逐字节同。冻结固定组（`cargo t ace-aac-gen1 ace-aac-host ace-aac-bridge ace-lowering`，`--prepare-only` 21.147s + `--run-prepared`）：**gate_passed=true**、`source_state == prepared_source_state == 2bd9396cb0074daa88a4d3fd7c275711346c019066eec8d12149e2e7513f2c8b`、driver 9.940s；ace-aac-gen1 **41/41**（13 原 ignore 排除/不计）、ace-aac-host **15/15**、ace-aac-bridge **11/11**、ace-lowering **12/12**、`not_run=[]`。冻结新用例：`14`/`257`/`43`/`17` 报告与 ABC 与冻结参考逐字节同、AV 得值 14/257/43/17，`missing_name` 报 `bind.unresolved 0 23..35`。冻结直接消费者：`ace-native --lib --test spark_object_1390 --test spark_elf_1391 --test spark_runtime_1404 --skip audit1027_utf_02` → lib 57/0/2 ignored/1 filtered、object 5/5、elf 1+3、runtime 0/12 ignored；`ace-av-core --lib` 143/143；`ace-av` conformance `av_closures_source` 32/32、`p1297_conformance_c_002_str_concat_input_case` 1/1。`cargo t --debug-tools` 工具准备在 Linux 因 Windows `.lib` 静态工件名仍不适用（工作轮 10 工具后 `prepared tool artifact missing`），故冻结并集采用无工具完整固定组 + 等价直接消费者测试并单列；`ace-native --lib --tests` 全量含 24 个既有 Windows 目标测试（本机未装目标）不计通过；`ace-av` 整组未整体跑。R-01～R-06：复审 pass 后 docs-only `60a30cab18` 收紧 R-02/R-03/R-04/R-06 文案（`host_imports` 模块级全集 vs 生效 `granted_caps`、`publish_ms` 口径、运行库归档摘要随清洁构建变化、平台宽标量集合）；R-01 已由冻结提交 `source_dirty=false` 重建与同 ELF 处置，R-05 共享 lowering 修正已披露并由冻结 lowering/AV 消费者覆盖，report/复审留存。AC-04 新树复建：从交付提交 `60a30cab18` `git worktree add --detach "$P/new-tree/auto-lang"` 构建 runtime-dev 1.28s、conformance 40.36s、`--spark-compile "$P/new-tree-native"` 100.117s（`total_ms=99784`，`source_commit=60a30cab18`/`source_dirty=false`）；新树 ELF 13,075,208 B sha256 `ef5907e9…`（不同树路径的 debug 段差异），`14`/`43` 的报告/ABC 与冻结参考逐字节同、AV 得 14/43；新树验证后已移除。落地：`aace-dev` 由 `1d49876c01` fast-forward 至 **`60a30cab18`**（交付提交，工作树 clean、分支已删）；SD-01/指南/复审在 `aace-dev`，报告/本归档/路线/Design 在 master。清理：专树 `~/.codex/worktrees/lang-1448/auto-lang` 53,636 文件 / 25,575,017,232 B / 0 链接（guard clean、无进程引用）与分支 `plan-1448-dev`、组目录已删（worktree remove 2.734s）；`~/autostack/plan-artifacts/plan-1448` 115,868 文件 / 3,147,349,469 B / 0 链接已删（1.222s），证据摘要折叠至本案 §9/报告/复审；`.retention/policy.json` 更新为 deleted。批量回归：`.last-batch-regression.json` 覆盖 1446；1448 非 10 倍数、M4 未签收，不触发 `cargo t all`。
 
 ## 10. 待澄清事项
 
