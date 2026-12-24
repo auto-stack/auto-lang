@@ -8,13 +8,13 @@
 
 ## 1. 当前实施顺序
 
-2026-12-24 · **1430 → 1432 仍是事件主线。1440 已交，LSP 可先行。** 解析器仓先做 021 的 Spark 收尾，027 已归档。[M5 四案](v06-m5-delivery-roadmap.md#spark) 可独立实施。语言仓基面 `aace-dev@68a8f25d8`，解析器仓核对点 `main@a4b2af1`。
+2026-12-24 · **1430 → 1432 仍是事件主线。1440 已交，LSP 可先行。** 解析器仓 021 和 027 均已归档，不再安排 021 收尾。[M5 四案](v06-m5-delivery-roadmap.md#spark) 可独立实施。语言仓基面 `aace-dev@68a8f25d8`，解析器仓分别核 021 归档 `2ecf7a3` 和 027 候选 `64219b2`。
 
 | 顺序 | 负责计划和当前动作 | 完成条件 |
 |---|---|---|
 | 1 · 当前 | [1430](../../plans/1430-m4-aace-checked-events.md) 沿用已同步 1438、1437 的原树，保全本地改动。先核 T-01、T-01b，再做 T-02～T-04 | 通过生成前端和受检执行路径运行 Counter，错误在生效前拒绝且实参位置正确。T-05 独立复审后 T-06 合入 `aace-dev`，交明确提交 |
 | 同期 · 语言仓 | [1440](../../plans/archive/1440-m4-aace-project-check.md) 一期已交，从 1431 引出独立检查命令，验证普通工程和未保存的跨文件编辑 | 新进程可区分有诊断、可清空、工具失败和旧结果。交 UI 仓 LSP，不等事件或 M5 会话 |
-| 同期 · 解析器仓 | [Parser-021 r4](../../../../auto-parser/docs/plans/021-aace-frontend-integration-and-m4-m5-parity.md#spark-close) 在原树完成 T-05，分别核 1428 原锁、021 原交付和 027 候选 | 复核 [1438](../../reports/plan-1438.md) 与 1439，查清适配器和脚本样本差异后独立终审。无需等跨端结果 |
+| 同期 · 语言仓对账 | 按 [Parser-021 r3 归档](../../../../auto-parser/docs/plans/archived/021-aace-frontend-integration-and-m4-m5-parity.md#m4-handoff) 核对 1436 与 `aace-dev` 的 EOF trivia 差异、适配器来源及 `#![script]` 参考样本 | 保留 1428 原锁。采用 027 时另行复验并确认旧版恢复，不重开 021 |
 | 同期 · 准备 | [1432](../../plans/1432-m4-aace-consumer-replay.md) 保留原树和 T-00 提交。可先核对干净的同级 UI、语言仓提交和锁，准备 AGE 对照环境 | 记录 UI 构建首败和重试条件。正式 T-01～T-06 仍待 1430，环境准备不计作 T-03 通过 |
 | 2 · 1430 合入后 | 1432 在原树同步含 1430 的研发线。T-01 冻结七类输入，T-02 跑实际消费者，T-02b 在同一版本重验比较器、连续增量与上游修复 | T-03 核 AGE 事件、坏编辑与回退。T-04 交差异，T-05 独立复审、T-06 合入后完成第二批 |
 | 3 · 分路接入 | 按[宿主分工](#closure)，1440 交付后可先接 LSP。1432 交付后接 AGE 会话及 AutoUI 组件事件 | 能追溯生成包、受检事件及原文诊断。核坏编辑保旧、迟到事件拒绝、修复清空，逐项清退重复解释和运行时改写 |
@@ -22,7 +22,7 @@
 
 **1430 的实际进度。** 原树已出现事件绑定、降层、Gen1 驱动与测试提交（核对点 `dcbc3f20b`），仍在实施。按主检出计划记录保留 0/7，独立复审合入后才交 1432。1430 交付时核对批量回归收据，1440 的 Spark 批量回归未全绿，保留[原始记录](../../plans/archive/1440-m4-aace-project-check.md)并核对受影响项。分开记录主检出与研发线覆盖。
 
-**版本与并行条件。** 1430、1432 继续使用 1428 的 `tests/aac-syntax/fixtures/aace-frontend/profiles.locked.json`，源提交为 `auto-parser@8125b5c`。变基后的 `6ca4374` 模板相同，core 等依赖存在差额。分支名不能替代工具身份。第二批不等待 Parser-021 整案归档。若原组合触发影响验收的差异，保留失败，修复后重放。采用新生成包时另行重锁、复验并演练旧版恢复。
+**版本与并行条件。** 1430、1432 继续使用 1428 的 `tests/aac-syntax/fixtures/aace-frontend/profiles.locked.json`，源提交为 `auto-parser@8125b5c`。变基后的 `6ca4374` 模板相同，core 等依赖存在差额。分支名不能替代工具身份。021 已归档，第二批继续按实际消费版本验证。若原组合触发影响验收的差异，保留失败，修复后重放。采用新生成包时另行重锁、复验并演练旧版恢复。
 
 <a id="spark-first"></a>
 
@@ -38,7 +38,7 @@
 | [1425 · 领域与普通语义](../../plans/archive/1425-m4-aace-domain-semantics.md) | `5fd9e92e2` | 处理器作用域、角色与结构检查。载荷类型和真实执行交 1430。[报告](../../reports/plan-1425.md) · [复审](../../reviews/plan-1425.md) |
 | [1426 · 增量与合流](../../plans/archive/1426-m4-aace-incremental-parity.md) | `4f01269d7` | 前端六轴身份、失效及恢复，旧组合下 scalar、JSON 各 100 步。身份实际接线见 1431，连续状态重放交 1432。[报告](../../reports/plan-1426.md) · [复审](../../reviews/plan-1426.md) |
 
-[Parser-020](../../../../auto-parser/docs/plans/archived/020-aace-aot-auto-frontend-codegen.md) 已归档 6/6。[Parser-021 r4](../../../../auto-parser/docs/plans/021-aace-frontend-integration-and-m4-m5-parity.md#m4-handoff) 执行中 5/7。T-01～T-04 和 T-04b 已交 Spark 结果，原 T-04b 复审和测试加固为 `6093321`、`0ee413d`，变基后为 `08bda3b`、`d086940`。T-05 已有 SDK 重建、插件生命周期、1438 外部消费与 1439 旧工具退役证据。T-05 在 Spark 收齐同版证据后进入 T-06。跨端实测归 M8.5。
+[Parser-020](../../../../auto-parser/docs/plans/archived/020-aace-aot-auto-frontend-codegen.md) 已归档 6/6。[Parser-021 r3](../../../../auto-parser/docs/plans/archived/021-aace-frontend-integration-and-m4-m5-parity.md#m4-handoff) 以 `a535518` 终审、`2ecf7a3` 归档 7/7，复用 1438、1439 的交件。T-04b 的阶段复审和测试加固为 `6093321`、`0ee413d`，变基后为 `08bda3b`、`d086940`。Windows 与 Aunix x64 的 45/45 份文件一致，Windows 增量组 23/24。句柄清理错误和未验桌面交互分别交 [M8.5-C、D](v06-m4-m13-platforms.md#m85)。这些结果限归档组合，不能证明 027 候选或整套 AACE 已完成平台验证。
 
 <a id="spark-second"></a>
 
@@ -72,7 +72,7 @@
 
 | 范围 | 计划与提交 | 已交付 | 下游与限制 |
 |---|---|---|---|
-| 生成器 | [Parser-027](../../../../auto-parser/docs/plans/archived/027-aace-incremental-diagnostics-and-host-output.md) · 已归档 6/6 | `64219b2` 交增量诊断、整数范围与宿主输出候选，八配置各 +8,002 B | 1428 锁未变。先在兼有 `auto-ape::parse_editor_parser_manifest` 和 `aace_generated_frontend.at` 的干净组合核 020 的 `#![script]` 与 021 适配器反例。采用时重新锁定、核实生成字节、重放受影响项并演练回退 |
+| 生成器 | [Parser-027](../../../../auto-parser/docs/plans/archived/027-aace-incremental-diagnostics-and-host-output.md) · 已归档 6/6 | `64219b2` 交增量诊断、整数范围与宿主输出候选，八配置各 +8,002 B | 1428 锁未变。核含 `auto-ape::parse_editor_parser_manifest` 的基础库与 1436 的参考差异。按 `a535518` 的测试入口可用 `AUTO_LANG_AACE_DEV_ROOT` 指定独立只读适配器检出，分别记录两份提交并实测。采用时重新锁定、核实生成字节、重放受影响项并演练回退 |
 | M4 | [1437 · 严格恢复](../../plans/archive/1437-m4-aace-strict-restore.md) · 已归档 5/5 · `c0db8f28f` | 缺前端记录先拒绝热读再冷建，单元冲突时拒绝发布。[报告](../../reports/plan-1437.md) · [复审](../../reviews/plan-1437.md) | Spark 固定组 61/61，另有 136 项 AV 消费端测试通过。完整 `cargo t ace-av` 受 `ace_trace_runtime.lib` 阻塞，交 M8.5-C |
 | M4 → M5 | [1438 · 外部生成包消费](../../plans/archive/1438-m4-aace-external-bundles.md) · 已归档 5/5 · `e279d405a` | `prepare-m4-profile --bundle` 校验五文件、原子发布、磁盘重开并在 AV 执行。[报告](../../reports/plan-1438.md) · [复审](../../reviews/plan-1438.md) | 8 配置 40/40 文件一致，18 项 CLI 负控均拒绝，固定组 98/98、26/26。交 Parser-021 V-04，M8.5-B～D 补平台实测 |
 | M5 前置 | [1439 · 旧表独立重建与旧工具退役](../../plans/archive/1439-m5-aace-grammar-rebuild.md) · 已归档 6/6 · `ef7e6bf27` | 以 `aac-grammar-table` 替代旧工具并更新两份规范。[报告](../../reports/plan-1439.md) · [复审](../../reviews/plan-1439.md) | 固定组 267/267，退役前后隔离重建通过。M8.5-B～D 待复验 |
@@ -102,7 +102,7 @@
 ## 5. 研发线操作与验证
 
 1. **记录基面。** 指定 Spark 负责人和本机冻结点，登记 `auto-lang/master`、`aace-dev`、`auto-parser/main`、实际采用的 `auto-ui` 及所需的 `auto-down` 提交、依赖锁、编译器/生成器、GrammarId、配置与生成摘要。首次建线按 [Design 78](../78-v06-aace-and-product-architecture.md#aace-dev) 办理，后续从已验集成点继续。分支名不能代替提交身份。
-2. **独立专树。** 语言仓按已分配编号建 `plan-<NNN>-dev`，显式指定 `aace-dev` 为起点。现有 [new-wt-group.sh](../../../scripts/new-wt-group.sh) 固定 `master`，不直接用于此分支。Parser-021 沿用 `plan-021-dev`，027 使用归档候选，各组配只读语言仓提交。语言案反向消费指定 Parser 提交。各组用同级真实检出，禁止链接。沿用各仓材料登记、独立复审、移除前守卫和清理规则。
+2. **独立专树。** 语言仓按已分配编号建 `plan-<NNN>-dev`，显式指定 `aace-dev` 为起点。现有 [new-wt-group.sh](../../../scripts/new-wt-group.sh) 固定 `master`，不直接用于此分支。021、027 只消费已归档的对应版本，不再安排原树执行。语言案反向消费指定 Parser 提交。各组用同级真实检出，禁止链接。沿用各仓材料登记、独立复审、移除前守卫和清理规则。
 3. **Spark 本机验证。** Parser 按其计划执行生成、AV 和差分验证。语言仓以 [1395 的复建命令](../../reports/plan-1395.md) 和 [固定组](../../../scripts/test-groups.toml) 为起点。前端与存储选 `cargo t ace-aac ace-aac-frontend ace-aac-incremental`，增补实际受影响的语义、HIR、AV、直接 AC、A2R 及集成测试。改动原生入口按 1406 预制后补 `ace-aac-host`、`ace-aac-bridge`、`ace-aac-gen1` 的适用用例。旧固定组未执行生成版时须加入真实入口和反控。`ace-aac-syntax` 的 Windows 专项交 M8.5-C，空集和排除单列。
 4. **分批合入。** 生成器回 `auto-parser/main`，语言实现回 `auto-lang/aace-dev`。复审记录列出输入、实际路径、首次失败、差异归属、复验、合入点与 M8.5 待验项。任一项失败时保留已验组合，仅阻塞相应采用。主线同步后按差集重跑，禁止更改 M3/M3.5 已冻候选。
 

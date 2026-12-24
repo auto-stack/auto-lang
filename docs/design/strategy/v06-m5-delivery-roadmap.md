@@ -8,7 +8,7 @@
 
 ## 1. Spark 首批与分工
 
-**执行顺序。** 1440 已交，UI 仓可接 LSP。1430 继续原树，复审合入后优先给 1432 复验资源。解析器仓 027 已交候选，[021 r4](../../../../auto-parser/docs/plans/021-aace-frontend-integration-and-m4-m5-parity.md#spark-close) 继续 T-05、T-06。M5 优先安排 1441、1442，再接 1443、1444。四案互不依赖，均只在 Spark 实施、复审、归档。
+**执行顺序。** 1440 已交，UI 仓可接 LSP。1430 继续原树，复审合入后优先给 1432 复验资源。解析器仓 [021 r3](../../../../auto-parser/docs/plans/archived/021-aace-frontend-integration-and-m4-m5-parity.md#m4-handoff) 已归档 7/7，027 已交候选。M5 优先安排 1441、1442，再接 1443、1444。四案互不依赖，均只在 Spark 实施、复审、归档。
 
 | 计划与状态 | 可直接使用的输入 | 专属改动与交付判据 | 后续消费者 |
 |---|---|---|---|
@@ -27,6 +27,6 @@
 
 1. **服务拆分与命名。** 1441 交图后，从一个有实际调用的模块开始拆分，核 crate 命名、公开接口、构建与运行依赖和兼容迁移。逐个记录保留的 Rust 调用、责任方、替代条件和复建命令。以独立编译及真实调用证明无反向依赖。
 2. **宿主会话接入。** 1440、1443 合入后，先让同一普通工程在单次检查和持有会话下给出相同诊断、发布与清空结果。再接 1432 和 M4 的 AGE、组件与 LSP 实际输入，验证换代、拒绝、释放和保旧。把仍依赖 Rust 私有布局的接口、错误与资源约定交 M6。
-3. **生成器、插件和缓存。** 1442、1444 交付后，在独立 SDK 消费工程上验证同一包的更新、错目标拒用及离线回退。联合 [Parser-021](../../../../auto-parser/docs/plans/021-aace-frontend-integration-and-m4-m5-parity.md) 核版本清单、方言插件边界和外部重建。复用解析器仓已有的 `bootstrap/auto-parser-auto/direct_reader.at` 原型和 APG1 → APG2 插件实测，补与语言仓生成包、实际 Overlay 及 Rust 对照的联合差分。Parser-022 的手写前端退役仍归 M7。
+3. **生成器、插件和缓存。** 1442、1444 交付后，在独立 SDK 消费工程上验证同一包的更新、错目标拒用及离线回退。根据 [Parser-021 的交接](../../../../auto-parser/docs/plans/archived/021-aace-frontend-integration-and-m4-m5-parity.md) 核版本清单、方言插件边界和外部重建。复用解析器仓已有的 `bootstrap/auto-parser-auto/direct_reader.at` 原型和 APG1 → APG2 插件实测，补与语言仓生成包、实际 Overlay 及 Rust 对照的联合差分。Parser-022 在 M7 隔离手写语法机，产品退役交 M8.5-E。
 4. **实现选择和隔离。** 1441 确认调用点后，由语言仓明确 [ACE 实现选项](../78-v06-aace-and-product-architecture.md#ace-impl) 的语义与透传方式，结合 1442～1444 验错误实现拒绝、错包拒用、旧句柄失效和缓存隔离。M5 验接口及负控，完整六种适用组合的产品验证归 M8.5-A。
 5. **Spark 签收。** 核实际 M4 提交、调用方、工具身份、模块边界、独立工程、插件回退与缓存。ARM64 本机复核后交 M6 必需服务及 M8 产品清单。不以交叉构建或跨机验收为前置。Aunix ARM64、MSVC/DLL、x64 ELF 和实际发行环境的适用项分别交 [M8.5-B、C、D](v06-m4-m13-platforms.md#m85)。

@@ -18,7 +18,7 @@ total_steps: 8
 
 ## 0. 变更摘要
 
-[第二批路线](../design/strategy/v06-m4-delivery-roadmap.md#spark-second) · [Design 78 §2.1](../design/78-v06-aace-and-product-architecture.md#m4-generated-consumers) · [Parser-021](../../../auto-parser/docs/plans/021-aace-frontend-integration-and-m4-m5-parity.md)
+[第二批路线](../design/strategy/v06-m4-delivery-roadmap.md#spark-second) · [Design 78 §2.1](../design/78-v06-aace-and-product-architecture.md#m4-generated-consumers) · [Parser-021](../../../auto-parser/docs/plans/archived/021-aace-frontend-integration-and-m4-m5-parity.md)
 
 在同一组提交上核对前端、共享检查和消费结果，给下一批宿主接入者一份可以逐例重放的差异清单。
 
@@ -42,7 +42,7 @@ Spark Linux ARM64，Auto 实现与 Rust 验证宿主。在已核对的 `aace-dev
 
 [1422](../reports/plan-1422.md) 给出 47 文件、821 Case、3104 检查、69 项无配对 AV 的历史分母。七类中 Config 缺公共 Case，`generated_auto_av_status` 建立时仍是 `unverified`。首批代码复审曾发现两处测试问题，T-00 的修复和待复验范围见 §9：① `tests/aac-syntax/tests/m4/corpus.rs` 中 `build_manifest_from_suite` 静态预设 2 例为 `CheckStatus::Verified`、`run_rust_scalar_with` 按 `ParseOk` 推导 `lossless` 未实测无损重构、`compare_observation_pair` 漏核 `ExecutionIdentity` 的 `entrypoint`/`build_version`/`platform`/`status`；② `tests/aac-syntax/tests/m4/incremental.rs:272` 的 100 步循环每步执行 `old_out = cold;`（L459 亦传 `&fcold_bad`）重置增量状态，掩盖跨步累积漂移与错误污染，且仅跑 Rust 运行时、仓库内缺 JSON 100 步串联重放、以预规整 `__fstr(...)` 替代真实 `f"..."`、未在 1424/1425 样本断言 `reused_decls > 0`、`v03` 负控仅靠首行 `SRC_SHA256` 与不等长替换。`auto-ui@d613af87` 的 `AgeSession` 调用既有 Rust 包入口，LSP 调用 `check_ace_project`。成功的宿主对照只能证明该条参考路径。
 
-**当前状态与下一步。** T-00 已提交至 `plan-1432-dev@94c431444`，基于 `aace-dev@c0db8f28f`，只改 `tests/aac-syntax/tests/m4/{corpus,incremental}.rs`，未合入。保持 `executing` 1/8，沿用原树。按[当前顺序](../design/strategy/v06-m4-delivery-roadmap.md#entry)，等 [1430](../design/strategy/v06-m4-delivery-roadmap.md#spark-second) 复审合入后再同步并从 T-01 开始。T-02b 在冻结版复验 T-00 并核销上游修复，不取事件树的未提交文件。Parser-021 T-04/T-04b 已交，M5 T-05、Parser-027 和 Parser-022 均非启动条件。
+**当前状态与下一步。** T-00 已提交至 `plan-1432-dev@94c431444`，基于 `aace-dev@c0db8f28f`，只改 `tests/aac-syntax/tests/m4/{corpus,incremental}.rs`，未合入。保持 `executing` 1/8，沿用原树。按[当前顺序](../design/strategy/v06-m4-delivery-roadmap.md#entry)，等 [1430](../design/strategy/v06-m4-delivery-roadmap.md#spark-second) 复审合入后再同步并从 T-01 开始。T-02b 在冻结版复验 T-00 并核销上游修复，不取事件树的未提交文件。Parser-021 r3 已归档，T-04/T-04b 的复验仍按本案同版要求。采用 Parser-027 候选及 Parser-022 均非启动条件。
 
 **宿主准备。** §9 已记录 AGE 参考构建首败。可先核对干净、只读的同级 `auto-ui` 与 `auto-lang` 组合、相对依赖和两仓锁，正式 T-03 按 §6 保留 `--offline --locked` 重试 1297 及 `s3`。若仍失败，保留两个提交及首败并交 UI 负责人。此次构建尚未运行到测试，宿主对照仍未完成。
 

@@ -156,7 +156,7 @@ M3.5 的 S 25、X 5、D 8、W 5、L 2 共 **45 个交付单元**（**45/45 已�
 
 ### M4～M13 · v0.6 后续交付
 
-**2026-12-24 · [M4 实施顺序](design/strategy/v06-m4-delivery-roadmap.md#entry)**　语言仓当前已归档 11 案，1440 一期已交、第二期在处理 Spark 批量回归。1430 交付后 1432 从 T-01 继续。UI 仓可用 1440 先接 LSP，再按 1432 交件接 AGE 和组件。[Parser-021 r4](../../auto-parser/docs/plans/021-aace-frontend-integration-and-m4-m5-parity.md#spark-close) 对账、[M5 首批 1441～1444](design/strategy/v06-m5-delivery-roadmap.md#spark) 可并行。027 候选已归档，采用与重锁单独验证。
+**2026-12-24 · [M4 实施顺序](design/strategy/v06-m4-delivery-roadmap.md#entry)**　语言仓当前已归档 11 案，1440 一期已交、第二期在处理 Spark 批量回归。1430 交付后 1432 从 T-01 继续。UI 仓可用 1440 先接 LSP，再按 1432 交件接 AGE 和组件。[Parser-021 r3](../../auto-parser/docs/plans/archived/021-aace-frontend-integration-and-m4-m5-parity.md#m4-handoff) 已归档 7/7，[M5 首批 1441～1444](design/strategy/v06-m5-delivery-roadmap.md#spark) 可并行。027 候选已归档，采用与重锁单独验证。
 
 独立工作按依赖启动，里程碑编号表示交付顺序。下表是联合里程碑目标。原草案 M4、M5 保号，新增 M6、M7、M8，原 M6～M10 顺延为 M9～M13。局部计划中的 M、W、R、Phase 和既有标签不随之改号。条目不自动分配计划号或改变执行状态。
 

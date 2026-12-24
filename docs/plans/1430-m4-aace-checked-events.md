@@ -18,7 +18,7 @@ total_steps: 7
 
 ## 0. 变更摘要
 
-[第二批路线](../design/strategy/v06-m4-delivery-roadmap.md#spark-second) · [Design 78 §2.1](../design/78-v06-aace-and-product-architecture.md#m4-generated-consumers) · [Parser-021](../../../auto-parser/docs/plans/021-aace-frontend-integration-and-m4-m5-parity.md)
+[第二批路线](../design/strategy/v06-m4-delivery-roadmap.md#spark-second) · [Design 78 §2.1](../design/78-v06-aace-and-product-architecture.md#m4-generated-consumers) · [Parser-021](../../../auto-parser/docs/plans/archived/021-aace-frontend-integration-and-m4-m5-parity.md)
 
 用同一个普通调用分别验证函数体和事件处理器。让 `Add(int)` 的载荷从真实声明进入类型检查，并让通过检查的结果实际驱动 Counter 的状态变化。
 
