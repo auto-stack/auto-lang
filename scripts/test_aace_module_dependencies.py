@@ -561,7 +561,7 @@ class Assembly(unittest.TestCase):
     def test_the_guide_list_passes_against_this_source_tree(self):
         done = checker("--no-cargo", "--summary-out", ARTIFACTS / "t-guide-pass.json")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertIn("36 call sites", done.stdout)
+        self.assertIn("37 call sites", done.stdout)
 
 
 def load_module():

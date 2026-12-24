@@ -83,7 +83,8 @@ Cargo 看不到这一层：`tests/aac-syntax` 只声明 `ace-source-query`、`ac
 编译期调度 | Rust→Rust | RACE | crates/aac-bridge/src/execution.rs | Mode::CompileTime => ct( | 待判 | 研发线
 编译期调度 | Rust→Rust | RACE | crates/source-cte/src/service.rs | pub fn execute_ct( | 运行必需 | 产品线
 # 执行
-执行 | Rust→Auto | AACE | tests/aac-syntax/tests/m4/generated_profiles.rs | PackageAvTarget::cold(&dir, &product) | 验证依赖 | 研发线
+执行 | Rust→Auto | AACE | tests/aac-syntax/tests/m4/generated_profiles.rs | m4_native::run_native(tag, files) | 验证依赖 | 研发线
+执行 | Rust→Auto | AACE | tests/aac-syntax/tests/m4/frontend.rs | PackageAvTarget::cold(&dir, &product) | 验证依赖 | 研发线
 执行 | Rust→Rust | RACE | crates/av/src/modules/packages.rs | pub fn cold( | 运行必需 | 研发线+产品线
 执行 | Rust→Rust | RACE | crates/av/src/modules/packages.rs | ace_lowering::lower_checked_auto_language_with_init( | 运行必需 | 研发线+产品线
 执行 | Rust→Rust | RACE | crates/av-core/src/lib.rs | execute_program | 运行必需 | 研发线+产品线
