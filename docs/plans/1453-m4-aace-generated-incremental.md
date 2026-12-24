@@ -137,6 +137,8 @@ Spark 主检出 `master` 仅维护计划与路线。使用已从 `aace-dev@32828
 
 未验：Windows/Aunix 与真实宿主接入（M8.5）；F-01 修复前的完整复用率。合并前由 merge 复核冻结并集与未执行项（AC-04）。
 
+2026-12-24 · stage: review · PLAN-1453 r1 · outcome: needs_fix → 有界修复 1 · [独立复审](../reviews/plan-1453.md)（`reviewed_commit 618d40d2c`，复审提交 `d8d4db1678`）。F-01 新增区域 rustfmt 偏差、F-02 两个未用包装的 dead-code 告警、F-03 SD-01 方位词，三项均为机械项；验收实质无缺陷，复审者自行重放了指针守卫变异并实测新例冷缓存耗时。修复提交见专树 `plan-1453-dev` 最新提交；受影响复验 `session_restore`+`store` 12+12、缓存示例 23 通过，新例 6.6～8.2 s。next: 聚焦复审后 execution_done → reviewed。
+
 ## 10. 待澄清事项
 
 T-01 已区分：1096 是明确冷建，Config 是文法适用性；另发现生成器缺陷 F-01（声明嫁接亏损），交 Parser，修复组合重放前不以无条件冷建代替增量验收。锁与装配未发现问题。
