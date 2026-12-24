@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-source-frontend.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-lang/a2r-std, auto-lang/auto-ape, auto-lang/auto-api-gen, auto-lang/auto-playground, auto-lang/auto-project-model, auto-lang/auto-generation-core]
-current_step: 6
+current_step: 8
 total_steps: 11
 ---
 
@@ -20,7 +20,7 @@ total_steps: 11
 
 把 [1431](../../reports/plan-1431.md) 的工程诊断交给可独立启动的检查进程，让编辑器能够请求并读取未保存的工程快照。交给 LSP 的是可定位的结构化结果，接入编辑器由 UI 仓另案验收。
 
-**第二阶段（r2，2026-12-24 追加）。** 修复第一阶段 T-05 到期批量回归在 `master`（Linux aarch64）上暴露的 13 项失败：7 项做平台无关修复，5 项 Windows 专属测试加门控，1 项（治理测试钉住的历史提交不在本克隆）在 Spark 上无法修复，待解阻。不改产品行为。
+**第二阶段（r2，2026-12-24 追加）。** 修复第一阶段 T-05 到期批量回归在 `master`（Linux aarch64）上暴露的 13 项失败：7 项做平台无关修复、1 项期望值随平台取值，4 项 Windows 专属测试加门控，1 项（治理测试钉住的历史提交不在本克隆）在 Spark 上无法修复，待解阻。不改产品行为。
 
 ## 1. 目标
 
@@ -59,7 +59,8 @@ Auto 源模块、已锁生成包、ARM64 AV、Rust 进程驱动和独立解码�
 - `crates/auto-api-gen/src/api_gen.rs:391`：mock 的 `url` 按平台给出 `http://tauri.localhost`（Windows、Android）或 `tauri://localhost`（其余），与 tauri 2.12.5 `test/mod.rs` 一致。
 - `crates/auto-project-model/src/generation_request_tests.rs:195`：`E:/abs` 样例改为按平台选取的绝对路径（unix 用 `/abs`）。
 - `crates/auto-ape/src/tests.rs`：测试里的 `python` 可执行名改为按平台解析（unix 上优先 `python3`），先例 `crates/a2x-worker/src/pyrun.rs`。
-- 门控（不改断言）：`crates/auto-playground/src/notebook/mod.rs` 4 个依赖 ACE 会话宿主的测试与 `crates/auto-generation-core/src/generated_build.rs` 的 `/STACK` 断言加 `#[cfg(windows)]`，与仓内既有做法一致。
+- 门控（不改断言）：`crates/auto-playground/src/notebook/mod.rs` 4 个依赖 ACE 会话宿主的测试加 `#[cfg(windows)]`，与仓内既有做法一致。
+- `crates/auto-generation-core/src/generated_build.rs` 的 `context_uses_managed_stack_flag_and_respects_user_override`：**本地修正（替代门控）**。产品 `flags_identity` 本就只在 `cfg!(all(windows, target_env = "msvc"))` 注入 `/STACK`，是测试期望值无条件写死；改为期望值随平台取值（MSVC 为标志，其余为 `None`），测试在 Linux 上继续覆盖目标目录、上下文文件与用户覆盖。
 
 ### 规范增量
 
@@ -83,7 +84,7 @@ Auto 源模块、已锁生成包、ARM64 AV、Rust 进程驱动和独立解码�
 | V-03 | 两次进程反序交付，中途只改 util 或关闭重开，再换配置、换生成包、取消、模拟工具非零退出 | 旧结果与失败均不发布、不清空，最新有效请求能恢复。移除依赖文件版本核对时反例必须抓住错误 |
 
 | V-04 | 在 `master` 基线上应用 7 项平台无关修复，再逐项单独还原 | 修复后 Linux 上 7 项通过；任一项还原后对应测试重新失败。`git diff` 中 `crates/**/src` 的非测试代码零改动 |
-| V-05 | 在 Linux 列出 5 项门控测试，并编译其所在 crate | Linux 上 5 项不出现在发现结果中，crate 编译通过；Windows 执行在 Spark 不可验，记为未执行 |
+| V-05 | 在 Linux 列出 4 项门控测试并编译其 crate；运行 `/STACK` 测试 | Linux 上 4 项不出现在发现结果中，crate 编译通过；`/STACK` 测试期望 `None` 并通过；Windows 执行在 Spark 不可验，记为未执行 |
 | V-06 | 冻结后重跑 `a2r-std`、`auto-ape`、`auto-project-model`、`auto-playground`、`auto-api-gen`、`auto-generation-core` 六个固定组及 `web-delivery-controls` | 前六组全绿；`web-delivery-controls` 仅剩历史钉住的 1 项红，其余通过 |
 
 ## 7. 验收标准
@@ -93,7 +94,7 @@ Auto 源模块、已锁生成包、ARM64 AV、Rust 进程驱动和独立解码�
 - AC-03 · review · 独立复核 AC-01、AC-02 的真实调用、负控和兼容边界，核格式、告警、遗漏与 SD-01。
 - AC-04 · merge · 冻结复验通过，回填研发提交、适用平台、规范和交接结果，按仓规归档清理。
 - AC-05 · work · V-04 证明 7 项平台无关修复在 Linux 上通过，逐项还原即重新变红，产品代码零改动。
-- AC-06 · work · V-05 证明 5 项门控测试在 Linux 上不再被发现且编译通过；Windows 上的执行在 Spark 无法验证，如实记为未执行。
+- AC-06 · work · V-05 证明 4 项门控测试与 1 项平台化期望在 Linux 上不再被发现且编译通过；Windows 上的执行在 Spark 无法验证，如实记为未执行。
 - AC-07 · review · 独立复核 AC-05、AC-06 的证据与负控，核无产品改动、无断言放宽。
 - AC-08 · merge · V-06 冻结复验通过，合入 `master`，关闭四条 `D-BATCH-1440-*` 债（历史钉住项保持 OPEN），整仓批量回归重跑并记收据，回填报告后归档清理。
 
@@ -106,9 +107,9 @@ Auto 源模块、已锁生成包、ARM64 AV、Rust 进程驱动和独立解码�
 - [x] T-03 · work · 接 T-02，在同一示例补反序、缺件与失败恢复，并在新增 `docs/guides/m4-project-check.md` 交付运行说明。V-01～V-03、§6 固定组，AC-01、AC-02。
 - [x] T-04 · review · 接 T-03，独立沿 §6 重验并记录差异、规约与遗留项。AC-03。
 - [x] T-05 · merge · 接 T-04，核冻结并集后合入 `aace-dev`，按 10 的倍数核对上次批量收据与本次覆盖，在主检出单实例执行到期的 `cargo t all`，区分产品与研发覆盖，回填 SD-01 和路线，归档并按守卫规则清理。AC-04。
-- [ ] T-06 · work · 接 T-05，在 `~/.codex/worktrees/lang-1440-p2/auto-lang`（`plan-1440-p2-dev`，基于 `master`）修 7 项平台无关失败（§5 第二阶段前 5 条），逐项做还原负控。V-04，AC-05。
-- [ ] T-07 · work · 接 T-06，为 5 项 Windows 专属测试加门控，核 `scripts/test-groups.toml` 与治理账本无需随动。V-05，AC-06。
-- [ ] T-08 · work · 接 T-07，在 Linux 重跑受影响的固定组 `a2r-std`、`auto-ape`、`auto-project-model`、`auto-playground`、`auto-api-gen`、`auto-generation-core`、`web-delivery-controls`，记录逐项结果。V-06，AC-06。
+- [x] T-06 · work · 接 T-05，在 `~/.codex/worktrees/lang-1440-p2/auto-lang`（`plan-1440-p2-dev`，基于 `master`）修 7 项平台无关失败（§5 第二阶段前 5 条），逐项做还原负控。V-04，AC-05。
+- [x] T-07 · work · 接 T-06，为 4 项 Windows 专属测试加门控，并让 1 项 MSVC 专属期望随平台取值，核 `scripts/test-groups.toml` 与治理账本无需随动。V-05，AC-06。
+- [x] T-08 · work · 接 T-07，在 Linux 重跑受影响的固定组 `a2r-std`、`auto-ape`、`auto-project-model`、`auto-playground`、`auto-api-gen`、`auto-generation-core`、`web-delivery-controls`，记录逐项结果。V-06，AC-06。
 - [ ] T-09 · review · 接 T-08，独立沿 §6 重验 V-04～V-06，核产品零改动、无断言放宽、门控范围最小。AC-07。
 - [ ] T-10 · merge · 接 T-09，合入 `master`，关闭 `D-BATCH-1440-PLAN041-SUBSTR-ASSERT`、`-A2R727-LINUX-QUEUED-DEADLINE`、`-WINDOWS-ONLY-TESTS`、`-AUTO-APE-PYTHON-PATH`，重跑整仓 `cargo t all` 并推进收据，回填报告后归档清理。AC-08。
 - [ ] T-11 · work · （阻塞）`scripts/test-governance/web-test-migrations.json` 钉住的历史提交 `e45399a63` 不在 Spark 克隆中，需从 Windows 机带入该对象或由维护者重新绑定；解阻前 `D-BATCH-1440-WEB-MIGRATION-HISTORY-PIN` 保持 OPEN，`web-delivery-controls` 组保持红。
@@ -183,6 +184,18 @@ Auto 源模块、已锁生成包、ARM64 AV、Rust 进程驱动和独立解码�
 | stage | plan | revision | outcome | notes | next |
 | --- | --- | --- | --- | --- | --- |
 | new | 1440 r2 | 2 | pass | 追加 T-06～T-11；无规范增量；Windows 门控效果在 Spark 不可验，T-11 阻塞 | work（T-06） |
+| work | 1440 r2 | 2 | pass | T-06～T-08 完成，提交 `8afebbfae`（专树 `~/.codex/worktrees/lang-1440-p2/auto-lang`，分支 `plan-1440-p2-dev`，基线 `master@85819d8b8`）。仅测试代码，`crates/**/src` 非测试改动为零。下一步 review（T-09） | review（T-09） |
+
+**第二阶段 work 证据（2026-12-24，Spark Linux aarch64）。**
+
+- 命令：`python3 scripts/fixed-tests.py <组…> --prepare-only` 后 `--run-prepared <prepared.json> --out <新目录>`；`AUTO_MAN_ROOT=/home/zpm/autostack/auto-man`（`auto-api-gen` 的基线测试经该环境变量找同级仓，专树路径下默认回退到 `D:/autostack/auto-man`）。产物在 `plan-artifacts/plan-1440/auto-lang/p2/`。
+- 受影响六组（`affected-run-2`，准备 24.4 s，运行 9.6 s）：`a2r-std` 119、`auto-ape` 40、`auto-project-model` 42、`auto-playground` 12、`auto-api-gen` 5、`auto-generation-core` 61，共 279 项全通过，`gate_passed=true`。`auto-playground` 由 16 降为 12，即 4 项门控测试在 Linux 不再被发现。
+- 还原负控（`revert/*.log`，`cargo nextest run -p <crate> --lib -E <test>`，逐个文件还原到 `HEAD` 版本后重跑）：`substr`、`/STACK`、`plan727`、`tauri`、绝对路径各 1 项失败；`auto-ape` 3 项失败。7 项全部重新变红，随后恢复修法。
+- `plan727` 第一版桩读到首字节即断连，job1 立即 `Transport`；改为读到对端关闭后通过（单独重放 8/8，约 0.75 s）。原测试在同一构建上仍 3/3 返回 `Transport`。
+- `web-delivery-controls`（`web-run`）：19 项，仅 `test_combined_migration_requires_all_current_passes` 1 项错误（缺失历史提交 `e45399a63`，T-11 阻塞），其余通过。
+- 未执行：Windows 上的任何验证；整仓批次（归 T-10）。
+- 本地修正两条：`/STACK` 测试用平台化期望替代门控（见 §5）；门控数由 5 改为 4。
+- 待定：专树 `Cargo.lock` 有 cargo 补写的 `a2r-std` → `chrono` 一行（与主检出未提交改动相同），未提交，是否随本计划合入由用户裁定。
 
 两端差额：语言仓已交独立命令、请求与响应格式及接收规则；UI 仓 LSP 尚未接入（`crates/auto-lsp/src/diagnostics.rs` 仍走 `check_ace_project`），URI 与 UTF-16 发布、Windows 与 Aunix 复验均未做。
 
