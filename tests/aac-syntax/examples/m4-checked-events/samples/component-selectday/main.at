@@ -1,0 +1,53 @@
+type Cell {
+    date str
+    ymd int
+}
+
+node Calendar {
+    msg Msg {
+        Direct(str, int)
+        SelectDay(str, int)
+        Touch(str)
+    }
+    model {
+        selected str = ""
+        cell int = 0
+        idx int = 0
+        flag bool = false
+    }
+    view {
+        button "run" {
+            onclick: .SelectDay(if .flag { "yes" } else { "no" }, .idx)
+        }
+        child {
+            onclick: .Touch($event)
+        }
+        button "lambda" {
+            onclick: () => {
+                .Direct("x", 1)
+            }
+        }
+        button "direct" {
+            onclick: .SelectDay(.selected, .idx)
+        }
+    }
+    on {
+        .Direct(date, ymd) -> {
+            let cell = Cell(date: "x", ymd: 1)
+            let selected = "local"
+            let nums = [3, 5]
+            .SelectDay(cell.date, cell.ymd)
+            .SelectDay(selected, nums[0])
+            for cell in [3, 5] {
+                .SelectDay(selected, cell)
+            }
+        }
+        .SelectDay(date, ymd) -> {
+            .selected = date
+            .idx = ymd
+        }
+        .Touch(value) -> {
+            .selected = value
+        }
+    }
+}

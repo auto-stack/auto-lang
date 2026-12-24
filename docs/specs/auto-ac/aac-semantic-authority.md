@@ -74,6 +74,15 @@ PLAN-1055 的基础受检闭包保留结构化循环、`break`/`continue` 移向
   - 载荷槽注入、处理器局部声明、事件程序门与受检执行的 Spark Linux ARM64 证据由 `tests/aac-syntax/tests/m4/checked_events.rs`（`ace-aac-frontend`）承担，驱动为预制的 Gen1 编译入口（`semantic_driver.at`，`AAC1047_HIR=events`）。
   - Spark Linux ARM64 证据由 `tests/aac-syntax/tests/m4/domain.rs`（`ace-aac-frontend`）承担，使用真实 `age-component` 与 `config-document` + `auto-config.at` overlay 解析行及模拟事件输入（无需窗口）；真实 AGE/UI/LSP 宿主、Windows 专属组与 Aunix x64 实跑仍标未验，分别交下游与 `M4-W`/`M4-A`。
 
+### 受检事件导出与外部调用（PLAN-1450）
+
+> **Scope**: 仅在 `aace-dev` 研发线生效；1449 的制备模式、1451 的生成器锁与 UI 侧会话/发射不在本规范增量内。
+
+- **生产方投影**：`checked_event_export` 在真实声明预检、绑定、提升、顺序、类型推断与全局事实之后，从生产 AST 与事实表投影所选组件的节点、消息及载荷槽、处理器及形参绑定、发送点、受检实参、条件分支、字段/索引步骤、绑定目标与同名遮蔽、内联闭包和事件占位。其发送点经共享 `checked_event_dispatch` 复核消息身份、数量与载荷类型；拒绝沿用 `domain`/`typecheck` 码与作者跨度。输出不解析展示文本或探针自报字段，旧 `AAC1430_PROBES` 语义保持。
+- **最小前端接线**：组件视图中由 `on*` 条目或闭包/视图调用语句发出的多实参 `.Msg(args)` 事件发送，经共享类型检查识别为事件发送而不是普通 `leading-dot` 成员表达式；处理器级 `for <name> in <iter>` 的迭代绑定进入处理器词法作用域并按可迭代表元素类型参与共享绑定/类型检查。上述接线只服务真实组件事件实参与其求值顺序，不新增语法或改变普通表达式的类型规则。
+- **独立命令协议**：`tests/aac-syntax/examples/m4-checked-events.rs` 提供 `prepare` 与 `check`。请求 `M4CE/1` 带文件集（文件内 `version`/`epoch`）、包、入口、所选组件/实例、`module_generation` 以及预期的编译器、编译包与检查契约身份；生产方重算可执行件摘要与源码闭包指纹，绑定检查版本并拒绝错包、遗漏依赖、重复/越界文件及跨代请求。响应区分成功、语义拒绝、传输/生产方失败与过期结果；定位拒绝带模块与作者文件内字节范围，无位置时显式标识。`--state` 原子保留上次成功结果，失败不覆盖；截断、取消与超时回收子进程，生产方被禁用或身份被篡改时在启动前/执行前拒绝。
+- **交接与边界**：`docs/guides/m4-checked-events.md` 与 `examples/m4-checked-events/samples/` 的 AGE Counter、组件 `SelectDay` 两份样本可由独立进程重放；AGE 样本的 `(7,7)`、`(12,5)` 状态由已发布 ABC 真实处理器执行。组件样本的事件检查可与 Gen1 的 HIR/ABC 发布状态分开（如直接消息的发布降层仍待 UI-291 的发射链）；UI 会话采用、组件编译运行、Windows/Aunix 与联合签收仍由相应计划验收，不由本导出代签。
+
 ## Spec 类型形参与闭合 Witness-Enum 受检 HIR 降层（AACE 研发线 · PLAN-1446）
 
 > **Scope**: 仅在 `aace-dev` 研发线生效；零 `aac/mir/base_ir.at` / `verify_base.at` / `base_abc.at` / AV 线格式改动，零源码文本改写与重解析（保留作者原始字节跨度）。

@@ -2003,10 +2003,69 @@ fn platform_callable(platform int, types List<List<int>>, fuel List<int>, deadli
     return callable
 }
 
+fn event_leading_call(pg List<int>, ast List<List<int>>, links List<List<int>>, row int) int {
+    var at = parent(ast, row)
+    var guard = 0
+    for (at >= 0 && guard < 8) {
+        if (kind_is(pg, ast, at, "call")) {
+            let postfix = call_postfix(pg, ast, links, at)
+            if (postfix >= 0) {
+                let atom = first_child(links, postfix)
+                if (atom >= 0 && child_with_kind(pg, ast, links, atom, "leading-dot") == row) { return at }
+            }
+            return -1
+        }
+        at = parent(ast, at)
+        guard = guard + 1
+    }
+    return -1
+}
+
+// PLAN-1450: a `.Message(args)` call in a component view/closure is a checked
+// event send, not an ordinary leading-dot member expression. It is recognised
+// only when the enclosing context is an event entry or a view call statement
+// and the name is a declared message of the enclosing domain node. The shared
+// event dispatch entry (`checked_event_dispatch`) owns arity/payload checks;
+// this helper only keeps ordinary type inference from treating the send as a
+// missing field/method.
+pub fn event_call_variant(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, row int) int {
+    let node = enclosing_domain_node(pg, ast, row)
+    if (node < 0) { return -1 }
+    let postfix = call_postfix(pg, ast, links, row)
+    if (postfix < 0) { return -1 }
+    let atom = first_child(links, postfix)
+    if (atom < 0) { return -1 }
+    let leading = child_with_kind(pg, ast, links, atom, "leading-dot")
+    if (leading < 0) { return -1 }
+    let member = child_with_role(pg, ast, links, leading, "member")
+    if (member < 0) { return -1 }
+    var allowed = false
+    var at = parent(ast, row)
+    for (at >= 0 && at != parent(ast, node)) {
+        let k = kind(pg, ast, at)
+        if (k == "age-view-entry") {
+            let key = child_with_role(pg, ast, links, at, "key")
+            if (key >= 0) {
+                let word = spelling(src, ast, key)
+                if (word.len() >= 2 && word.slice(0, 2) == "on") { allowed = true }
+            }
+            break
+        }
+        if (k == "age-view-call-stmt" || k == "age-inline-lambda") {
+            allowed = true
+            break
+        }
+        if (k == "age-node-item" || k == "age-node-c-item" || k == "age-pub-node-item") { break }
+        at = parent(ast, at)
+    }
+    if (!allowed) { return -1 }
+    return message_variant_row(pg, ast, links, src, node, member)
+}
+
 fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, external List<List<int>>, foreign_layouts List<List<int>>, facts List<List<int>>, types List<List<int>>, row int, fuel List<int>, deadline i64) int {
     let node_kind = kind(pg, ast, row)
     let category = decl_category(declarations, row)
-    if (initializer_category(category) && node_kind != "for-in-stmt" && node_kind != "for-range-stmt" && node_kind != "catch-clause") {
+    if (initializer_category(category) && node_kind != "for-in-stmt" && node_kind != "for-range-stmt" && node_kind != "age-on-for" && node_kind != "catch-clause") {
         var value = child_with_role(pg, ast, links, row, "value")
         if (value < 0 && node_kind == "age-model-field") { value = child_with_role(pg, ast, links, row, "init") }
         if (value >= 0) {
@@ -2040,6 +2099,15 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
         if (start_lane <= 0 || end_lane <= 0) { return 0 }
         if (start_lane != integer_type() || end_lane != integer_type()) { return type_member() }
         return integer_type()
+    }
+    if (node_kind == "age-on-for") {
+        // PLAN-1450: the loop binding takes the iterable's element lane.
+        let iter = child_with_role(pg, ast, links, row, "iter")
+        if (iter < 0) { return 0 }
+        let lane = paged_get(facts, iter)
+        if (lane <= 0) { return 0 }
+        if (type_kind(types, lane) != list_kind() && type_kind(types, lane) != iterator_kind()) { return type_member() }
+        return type_first(types, lane)
     }
     if (node_kind == "ident") {
         let target = paged_get(uses, row)
@@ -2095,6 +2163,7 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
         return callee_ty
     }
     if (node_kind == "call") {
+        if (event_call_variant(pg, ast, links, src, row) >= 0) { return unit_type() }
         if (format_call(pg, ast, links, row)) { return format_type(pg, ast, links, facts, row, fuel, deadline) }
         let printed = console_print_call(pg, ast, links, uses, facts, row)
         if (printed != -1) { return printed }
@@ -2237,6 +2306,8 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
         return paged_get(facts, value)
     }
     if (node_kind == "leading-dot") {
+        let event_owner = event_leading_call(pg, ast, links, row)
+        if (event_owner >= 0 && event_call_variant(pg, ast, links, src, event_owner) >= 0) { return unit_type() }
         let token = child_with_role(pg, ast, links, row, "member")
         if (token >= 0 && paged_get(uses, token) >= 0) {
             let field = paged_get(uses, token)
@@ -2808,7 +2879,7 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
             if (!tail_witnessed && !tail_promote && tail_fail == 0) { return failure(errors, tail, type_return()) }
         }
         let event_assign = node_kind == "age-on-assign" || node_kind == "age-on-assign-soft" || node_kind == "age-view-assign-stmt" || node_kind == "age-on-member-assign" || node_kind == "age-view-assign-viewdata-stmt"
-        if ((initializer_category(category) && node_kind != "for-in-stmt" && node_kind != "for-range-stmt" && node_kind != "catch-clause") || node_kind == "return-stmt" || node_kind == "assign-stmt" || event_assign) {
+        if ((initializer_category(category) && node_kind != "for-in-stmt" && node_kind != "for-range-stmt" && node_kind != "age-on-for" && node_kind != "catch-clause") || node_kind == "return-stmt" || node_kind == "assign-stmt" || event_assign) {
             var value = child_with_role(pg, ast, links, row, "value")
             if (value < 0 && node_kind == "age-model-field") { value = child_with_role(pg, ast, links, row, "init") }
             if (value < 0 && event_assign) { value = child_with_role(pg, ast, links, row, "rhs") }
@@ -2869,7 +2940,8 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
             if (condition >= 0 && paged_get(facts, condition) != boolean_type()) { return failure(errors, condition, type_condition()) }
         }
         if ((node_kind == "expr-stmt" || node_kind == "ctor-expr") && paged_get(facts, row) == 0) { return failure(errors, row, type_unknown()) }
-        if (node_kind == "call" && list_new_receiver(pg, ast, links, src, row) < 0 &&
+        if (node_kind == "call" && event_call_variant(pg, ast, links, src, row) < 0 &&
+            list_new_receiver(pg, ast, links, src, row) < 0 &&
             resolved_function(pg, ast, links, declarations, uses, row) < 0 &&
             record_constructor(pg, ast, links, declarations, uses, facts, types, row) < 0 &&
             named_variant_constructor(pg, ast, links, declarations, uses, row) < 0) {

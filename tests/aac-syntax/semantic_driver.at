@@ -51,6 +51,7 @@ use app.core_hir.checked_core_atom
 use app.checked_event.checked_event_program_gate
 use app.checked_event.checked_event_dispatch
 use app.checked_event.checked_event_diag_record
+use app.checked_event.checked_event_export
 use app.semantic_tree.kind_is
 use app.core_hir.checked_core_atom_with_foreign
 use app.core_hir.hir_owner_error
@@ -1262,6 +1263,14 @@ fn checked_event_report(pg List<int>, ast List<List<int>>, links List<List<int>>
     if (paged_len(order) > 0) { gstatus = collect_global_facts(pg, ast, links, decls, uses, facts, order, layouts, accesses, errors, fuel, deadline) }
     out = out + "GLOBALS|" + from_int(gstatus) + "|" + event_row_report(pg, ast, bases, event_err_row(errors, 0)) + "\n"
     if (gstatus != 0) { return out }
+    let exported_component = get("AAC1450_COMPONENT")
+    if (exported_component.len() > 0 && !gate_refused) {
+        var export_status = List<int>.new()
+        export_status.push(0)
+        let exported = checked_event_export(pg, ast, links, src, bases, modules, decls, uses, facts, types, exported_component.clone(), get("AAC1450_INSTANCE"), fuel, deadline, export_status)
+        out = out + exported
+        if (export_status.get(0) != 0) { return out }
+    }
     let node = event_first_node(pg, ast)
     let probes = get("AAC1430_PROBES")
     var records = List<Str>.new()

@@ -1,0 +1,12 @@
+{
+  "sample": "component-291",
+  "title": "AutoUI component: SelectDay checked arguments, branches, closures and closure-style sends",
+  "package": "app",
+  "entry": "main",
+  "component": "Calendar",
+  "instance": "cal-1",
+  "module_generation": 1,
+  "files": [
+    {"name": "main.at", "version": 1, "path": "component-selectday/main.at"}
+  ]
+}

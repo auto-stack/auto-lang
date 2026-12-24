@@ -160,6 +160,9 @@ test_temp.txt
 # Local migration backups (pre-spec-migration snapshots)
 /.backup/
 *.json
+# PLAN-1450：外部调用交接样本（请求模板/样例清单，随源码入库；非计划证据）
+!tests/aac-syntax/examples/m4-checked-events/samples/age-counter.json
+!tests/aac-syntax/examples/m4-checked-events/samples/component-selectday.json
 # PLAN-793：诊断投影冻结 golden（V02 重放期望，旧实现生成；*.json 母规则
 # 曾吞掉本件——R1 F-793-R1-01，fresh clone 重放必红）
 !crates/auto-diagnostics/tests/fixtures/v02-golden.json

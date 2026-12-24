@@ -1,0 +1,17 @@
+{
+  "sample": "age-290",
+  "title": "AGE Counter: Add(7) then Add(5) through checked dispatch",
+  "package": "app",
+  "entry": "main",
+  "component": "Counter",
+  "instance": "counter-1",
+  "module_generation": 1,
+  "files": [
+    {"name": "main.at", "version": 1, "path": "age-counter/main.at"}
+  ],
+  "dispatch": [
+    {"message": "Add", "args": [7]},
+    {"message": "Add", "args": [5]}
+  ],
+  "expected_states": [[7, 7], [12, 5]]
+}

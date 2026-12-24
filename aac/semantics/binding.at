@@ -265,8 +265,11 @@ fn build_declarations(pg List<int>, ast List<List<int>>, links List<List<int>>, 
             let match_scope = outer_tag == "match-arm" || outer_tag == "agg-match-arm"
             // PLAN-1425: component nodes and event handlers open their own lexical scopes.
             let domain_scope = outer_tag == "age-node-item" || outer_tag == "age-node-c-item" || outer_tag == "age-pub-node-item" || outer_tag == "age-on-widget-handler" || outer_tag == "age-on-member"
+            // PLAN-1450: the direct children of a handler `for` belong to the
+            // loop's own scope (the loop row owns the iteration declaration).
+            let age_loop_scope = outer_tag == "age-on-for"
             // PLAN-1142 T-06: a lambda body scopes its parameters.
-            if (outer_tag == "program" || outer_tag == "block" || outer_tag == "lambda-body" || type_scope || match_scope || domain_scope) { scope = outer }
+            if (outer_tag == "program" || outer_tag == "block" || outer_tag == "lambda-body" || type_scope || match_scope || domain_scope || age_loop_scope) { scope = outer }
             paged_set(scopes, row, scope)
         }
         let tag_name = kind(pg, ast, row)
@@ -281,6 +284,20 @@ fn build_declarations(pg List<int>, ast List<List<int>>, links List<List<int>>, 
                 paged_set(declarations, base + 1, binding)
                 paged_set(declarations, base + 2, index)
                 paged_set(heads, body, row)
+            }
+            row = row + 1
+            continue
+        }
+        if (tag_name == "age-on-for") {
+            // PLAN-1450: a handler-level `for <name> in <iter>` binds the
+            // iteration value in the loop scope, like ordinary for-in loops.
+            let binding = child_with_role(pg, ast, links, row, "name")
+            if (binding >= 0) {
+                let base = row * decl_stride()
+                paged_set(declarations, base, local_let_decl())
+                paged_set(declarations, base + 1, binding)
+                paged_set(declarations, base + 2, -1)
+                paged_set(heads, row, row)
             }
             row = row + 1
             continue
@@ -498,7 +515,7 @@ fn visible(pg List<int>, ast List<List<int>>, declarations List<List<int>>, decl
     if (category == local_let_decl() || category == local_var_decl()) {
         // PLAN-1068 T-14: a for-in binding is declared at the loop row whose
         // own end is after the body; gate on the binding name's end instead.
-        if (kind_is(pg, ast, decl, "for-in-stmt") || kind_is(pg, ast, decl, "for-range-stmt") || kind_is(pg, ast, decl, "catch-clause")) {
+        if (kind_is(pg, ast, decl, "for-in-stmt") || kind_is(pg, ast, decl, "for-range-stmt") || kind_is(pg, ast, decl, "age-on-for") || kind_is(pg, ast, decl, "catch-clause")) {
             return end_of(ast, decl_name(declarations, decl)) <= start_of(ast, occurrence)
         }
         return end_of(ast, decl) <= start_of(ast, occurrence)
