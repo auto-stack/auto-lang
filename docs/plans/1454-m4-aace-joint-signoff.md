@@ -127,6 +127,8 @@ Spark 主检出 `master` 仅维护计划与路线。满足 §4 后从已核对�
 
 2026-12-25 · stage: review · PLAN-1454 r1 · review_scope: internal · outcome: **needs_fix** · [独立复审](../reviews/plan-1454.md)。独立上下文复审子代理在冻结组合 `M4-1454-C1`（`plan-1454-dev@80670887db`，`auto-ui@5edaca1e`）上重放：身份全部一致；错包、混件、迟到拒收（84/84）、真实 LSP 10/10（9.01 s）、全新恢复（新缓存目录重建 `release` 得同一编译器摘要）均确认。F-01、F-02 复现成立：baseline 目录与两行清单在 UI-290、UI-291 各 10/10，换身份以 `wrong-compiler` 拒绝；组件源 24.3 s 错位诊断、带 `view` 30.7 s `ExecutionWall`。研发线 `case-pilot` 37/43 首因为路线图摘要。新增观察 R-01：`release --cold` 重建的编译器摘要与冻结件不同（`rustc_args` 不含增量参数），恢复配方应写为新目录非冷建。next: F-01、F-02 由责任案修复，1456 合入后复验 V-05，随后在新组合上重跑受影响交点并交 final 复审；保持 `executing`，不归档。
 
+2026-12-25 · stage: work · PLAN-1454 r1 · V-05 复验（组合更新为 `M4-1454-C2`：主线 `master@aa3e53a7c3`，研发线 `aace-dev@a6e6c78749`，1456 的 P1、D1 已落地；本案专树已快进到 `a6e6c78749`，仅基线表与测试文件变化，Gen1 源码闭包指纹不变）。`cargo t auto-test-cases case-pilot` 主线 PASS（8.1 s）、研发线 PASS（7.9 s），首验的 7 红、6 红均消除；篡改、删行、旧值拒绝与恢复的反控随 1456 新增用例在两线通过。`web-delivery-controls` 仍 18/19，`e45399a63…` 对象缺失未变，归主线治理方，不由本案处理。AC-04 的基线部分达成，Web 历史项单列未闭。
+
 ## 10. 待澄清事项
 
 冻结负责人在 T-01 核所有实际采用提交。历史锁或回归未闭时向对应维护方提交最小差异与范围，记录重放条件；必验失败未关、跨仓范围未裁定时保持待签。
