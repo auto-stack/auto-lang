@@ -101,8 +101,9 @@ LLD 静态链接生成 `aac-gen1-direct.elf`；独立探针入口与记录格式
 
 **生成与身份。** 生成阶段不调用 A2R 或 rustc；记录写明 `compile_path: "direct-ac"`、
 `codegen_backend: "cranelift"`、`runtime_generation: {"a2r": false, "rustc": false}`，并绑定来源提交、
-输入/装配模块清单摘要、目标 `aarch64-unknown-linux-gnu`、ABI、运行库摘要、探针/链接器身份、链接
-收据摘要、ELF 摘要与分段耗时。A2R 与 AC 的装配闭包目前逐模块相同（无后端专属库差额），记录
+输入/装配模块清单摘要、目标 `aarch64-unknown-linux-gnu`、ABI、实际消费的运行库字节摘要（可随构建实例变化，ELF
+ 摘要另行绑定）、探针/链接器身份、链接收据摘要、ELF 摘要与分段耗时。记录中的 `host_imports` 为模块级 lower
+ 主机导入集合（含未触发面），生效授权以可达 `granted_caps` 为准。A2R 与 AC 的装配闭包目前逐模块相同（无后端专属库差额），记录
 逐项列出差异（空表即无差异）。产物仅在全部步骤完成后发布；失败只留 `direct-ac-failure.json`
 且非零退出，不留成功记录或半成品 ELF，不得伪造旧 `compile.manifest`。
 

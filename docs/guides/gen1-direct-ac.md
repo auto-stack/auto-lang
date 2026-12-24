@@ -38,9 +38,9 @@ target/debug/probe-native-compile --spark-compile "$P/native"
 
 - `aac-gen1-direct.elf`：静态 ARM64 ELF64 可执行文件（入口 `_start`，`e_machine=183`，无动态解释器/依赖）。
 - `direct-ac-record.json`：结构记录（`schema: "gen1.direct-ac/1"`），含来源提交、模块清单摘要、编译路径、
-  代码生成后端、目标/ABI、运行库与工具身份、请求/实际授权、可达主机导入、链接凭据摘要与摘录、
+  代码生成后端、目标/ABI、运行库与工具身份、请求/实际授权、模块级主机导入集合、链接凭据摘要与摘录、
   ELF 大小与摘要、分段耗时、预算与失败阶段（成功为 `null`）；不是旧 `compile.manifest`。
-- `aac-gen1-direct.link.txt`：LLD 链接收据原文；记录中保存路径、长度、BLAKE3/SHA-256 和节选。
+- `aac-gen1-direct.link.txt`：LLD 链接收据原文；记录中保存路径、长度、BLAKE3/SHA-256 和节选；`authorization.host_imports` 是模块级 lower 主机导入集合（83 项，含未触发面），实际生效授权以 `authorization.granted_caps`（可达 5 项）为准。
 
 失败时目录里没有 `aac-gen1-direct.elf`、`direct-ac-record.json` 或链接收据，只留
 `direct-ac-failure.json`（`status: "refused"`、`failure_stage`、`code`、`message`、分段/阶段 trace），
@@ -71,6 +71,8 @@ target/debug/probe-native-compile --spark-compile "$P/native"
   链接输入上限 128 MiB；不声明 `AGE_ELEM_VIEW_CAPABILITY`（`age_caps: false`）。
 - 授权可缩不可扩：默认请求仍沿用 sys 向量 12 项；入口实际可达并获得的是 5 项：
   `platform.file`、`platform.mem`、`platform.file.path`、`platform.env`、`platform.clock`。
+  记录中的 `host_imports` 是 lower 后模块级主机导入全集（83 项，含未触发面），不是逐项授权；生效授权只看
+  `granted_caps` 与实际 MIR capabilities。
   测试用 `AAC1448_REQUEST_CAPS` 只能填上述已知项的子集，出现未知/额外项立即拒绝；缺所需项则在
   lowering 的 `authorize` 阶段以 `mn.unsupported.host.unauthorized` 拒绝。
 
@@ -132,7 +134,9 @@ Spark 同机串行、同输入、全新目录成对测 3 次（未并发压测�
 assemble 129–131；closure_compare 293–334；check 17411–17579；authorize 5–6；lowering
 5583–5795；units_admit 26020–27964；emit 42467–43519；link 736–792；publish 1–2；
 总 100.4–103.5 s。直接 AC 免掉了 A2R 和 rustc，但 MIR 单元准入与 Cranelift 发射合计约 70 s，
-整体并不比基线更快（中位慢约 1.7 s）；这是保留的变慢样本，不据此宣称提速。
+整体并不比基线更快（中位慢约 1.7 s）；这是保留的变慢样本，不据此宣称提速。`stages_ms` 同时含 `lower_emit_link`
+ 汇总项（与其分段重复），记录顶层的 `publish_ms` 为 6600–6885 ms（发布收据、移入 ELF、暂存回收与记录串行化的时间，
+ 在记录对象构造前计），逐段与总墙钟的差额主要来自此项及进程外口径。
 
 产物作为 Gen1 编译器的用例时间（全新目录，8 s 预算，5/3 次样本）：
 
@@ -144,7 +148,8 @@ assemble 129–131；closure_compare 293–334；check 17411–17579；authorize
 
 逐例报告与 ABC 摘要和基线相同；直接 AC 的单例执行约慢 3 倍，但远低于 8 s 用例预算。适用场景需由
 [1449](../plans/1449-m4-aace-gen1-build-modes.md) 结合模式、缓存与周转目标综合判断；本指南不把直接 AC
-外推到 M7 自举、完整 AACE 认证或 Windows/PE 启动。
+外推到 M7 自举、完整 AACE 认证或 Windows/PE 启动。平台路由的宽标量签名集合与类型表白名单一致（I64/U64/I8/U8/U32/F32/F64）；
+编译闭包实测需要 U64 签名与 I64 取负，F32/F64 取负臂复用 collections 发射约定并已实现，但当前语义闭包未直接触发该臂。
 
 ## 6. 未开放面与后继
 
