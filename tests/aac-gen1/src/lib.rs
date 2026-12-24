@@ -188,7 +188,9 @@ where
             }
             "--mode" => {
                 if mode_seen {
-                    return Err("conflicting --mode arguments: --mode may only be given once".into());
+                    return Err(
+                        "conflicting --mode arguments: --mode may only be given once".into(),
+                    );
                 }
                 let value = args.next().ok_or("--mode requires `debug` or `release`")?;
                 let text = value.to_string_lossy();
@@ -1010,14 +1012,15 @@ fn probe_build_tools() -> Result<BuildToolProbe, String> {
         let c = scope.spawn(|| blake3_file_hex(&preparer_path));
         (a.join(), b.join(), c.join())
     });
-    let rustc_digest = rustc_digest
-        .map_err(|_| "rustc digest thread panicked".to_owned())??;
-    let linker_digest = linker_digest
-        .map_err(|_| "linker digest thread panicked".to_owned())??;
-    let preparer_digest = preparer_digest
-        .map_err(|_| "preparer digest thread panicked".to_owned())??;
+    let rustc_digest = rustc_digest.map_err(|_| "rustc digest thread panicked".to_owned())??;
+    let linker_digest = linker_digest.map_err(|_| "linker digest thread panicked".to_owned())??;
+    let preparer_digest =
+        preparer_digest.map_err(|_| "preparer digest thread panicked".to_owned())??;
     let linker_version_line = version_text.replace(['\r', '\n'], " ");
-    let linker_identity = format!("{linker_name}|{}|{linker_digest}", linker_version_line.trim());
+    let linker_identity = format!(
+        "{linker_name}|{}|{linker_digest}",
+        linker_version_line.trim()
+    );
     Ok(BuildToolProbe {
         rustc_path,
         rustc_tool_id,
@@ -1120,7 +1123,9 @@ fn resolve_incremental_policy(
                     "legacy ACE_PREPARE_GEN1_RUSTC_INCR={} used directly (new round directory unchanged)",
                     dir.display()
                 ));
-                Ok(preparation_cache::IncrementalPolicy::LegacyDirect(dir.clone()))
+                Ok(preparation_cache::IncrementalPolicy::LegacyDirect(
+                    dir.clone(),
+                ))
             }
             Some(dir) => {
                 notes.push(format!(
@@ -1229,8 +1234,8 @@ fn prepare_direct_debug(
         let probe_result = probe_direct_linker();
         (runtime_handle.join(), probe_result)
     });
-    let runtime_identity = runtime_identity
-        .map_err(|_| "runtime identity thread panicked".to_owned())??;
+    let runtime_identity =
+        runtime_identity.map_err(|_| "runtime identity thread panicked".to_owned())??;
     let probe = probe?;
     let mut notes: Vec<String> = vec![format!(
         "debug mode uses direct AC -> Cranelift (no A2R/rustc); probed linker {}; preparer {}; dedicated tree {}",
@@ -1247,17 +1252,20 @@ fn prepare_direct_debug(
         ));
     }
     if options.cold {
-        notes.push("forced cold debug build: cache hit ignored and direct AC generation re-run".into());
+        notes.push(
+            "forced cold debug build: cache hit ignored and direct AC generation re-run".into(),
+        );
     }
     let codegen_args: Vec<String> = Vec::new();
     let modules = ace_aac_syntax_conformance::semantic_modules();
-    let stdlib: Vec<(String, String)> =
-        ace_core::source::packages::stdlib_assembled_files()
-            .into_iter()
-            .chain(ace_core::source::packages::stdlib_sys_files())
-            .collect();
+    let stdlib: Vec<(String, String)> = ace_core::source::packages::stdlib_assembled_files()
+        .into_iter()
+        .chain(ace_core::source::packages::stdlib_sys_files())
+        .collect();
     let lockfile = include_str!("../../../Cargo.lock").to_owned();
-    let fingerprint = fingerprint_of_ref(COMPILE_DRIVER_SOURCE, &modules).to_hex().to_string();
+    let fingerprint = fingerprint_of_ref(COMPILE_DRIVER_SOURCE, &modules)
+        .to_hex()
+        .to_string();
     let target = format!(
         "{}|os={}|arch={}|endian={}",
         probe.host_triple,
@@ -1352,8 +1360,7 @@ fn prepare_direct_debug(
         match direct_ac::build_direct_ac(&work_root, runtime) {
             Ok(artifact) => {
                 let ms = |name: &str| artifact.stages_ms.get(name).copied().unwrap_or(0) as u128;
-                ctx.timings.gen0_check_ms +=
-                    ms("assemble") + ms("closure_compare") + ms("check");
+                ctx.timings.gen0_check_ms += ms("assemble") + ms("closure_compare") + ms("check");
                 ctx.timings.a2r_emit_ms +=
                     ms("lowering") + ms("authorize") + ms("units_admit") + ms("emit");
                 ctx.timings.rustc_link_ms += ms("link");
@@ -1401,8 +1408,12 @@ fn prepare_direct_debug(
                         "a2r_invoked": false,
                     }),
                 );
-                std::fs::write(&ctx.compiler_path, &artifact.elf_bytes)
-                    .map_err(|err| format!("write direct AC compiler {}: {err}", ctx.compiler_path.display()))?;
+                std::fs::write(&ctx.compiler_path, &artifact.elf_bytes).map_err(|err| {
+                    format!(
+                        "write direct AC compiler {}: {err}",
+                        ctx.compiler_path.display()
+                    )
+                })?;
                 Ok(())
             }
             Err(failure) => Err(format!(
@@ -1433,8 +1444,8 @@ fn prepare_a2r_lane(
         let probe_result = probe_build_tools();
         (runtime_handle.join(), probe_result)
     });
-    let runtime_identity = runtime_identity
-        .map_err(|_| "runtime identity thread panicked".to_owned())??;
+    let runtime_identity =
+        runtime_identity.map_err(|_| "runtime identity thread panicked".to_owned())??;
     let probe = probe?;
     let codegen_args: Vec<String> = match lane {
         A2rLane::Release => vec![
@@ -1466,13 +1477,14 @@ fn prepare_a2r_lane(
             .display()
     )];
     let modules = ace_aac_syntax_conformance::semantic_modules();
-    let stdlib: Vec<(String, String)> =
-        ace_core::source::packages::stdlib_assembled_files()
-            .into_iter()
-            .chain(ace_core::source::packages::stdlib_sys_files())
-            .collect();
+    let stdlib: Vec<(String, String)> = ace_core::source::packages::stdlib_assembled_files()
+        .into_iter()
+        .chain(ace_core::source::packages::stdlib_sys_files())
+        .collect();
     let lockfile = include_str!("../../../Cargo.lock").to_owned();
-    let fingerprint = fingerprint_of_ref(COMPILE_DRIVER_SOURCE, &modules).to_hex().to_string();
+    let fingerprint = fingerprint_of_ref(COMPILE_DRIVER_SOURCE, &modules)
+        .to_hex()
+        .to_string();
     let target = format!(
         "{}|os={}|arch={}|endian={}",
         probe.host_triple,
@@ -1487,11 +1499,7 @@ fn prepare_a2r_lane(
     let tree_root = std::fs::canonicalize(env!("CARGO_MANIFEST_DIR"))
         .unwrap_or_else(|_| PathBuf::from(env!("CARGO_MANIFEST_DIR")));
     let tree_identity = tree_root.display().to_string();
-    let rustc_key_identity = format!(
-        "{}\n{}",
-        probe.rustc_tool_id.trim_end(),
-        probe.rustc_digest
-    );
+    let rustc_key_identity = format!("{}\n{}", probe.rustc_tool_id.trim_end(), probe.rustc_digest);
     let incremental = match lane {
         A2rLane::Release => {
             let policy = resolve_incremental_policy(
@@ -1599,9 +1607,8 @@ fn prepare_a2r_lane(
 
     let build = move |ctx: &mut preparation_cache::BuildContext<'_>| -> Result<(), String> {
         let check_started = std::time::Instant::now();
-        let product = compile_gen1_compile().map_err(|err| {
-            format!("compile-only Gen1 compile_gen1_compile failed: {err}")
-        })?;
+        let product = compile_gen1_compile()
+            .map_err(|err| format!("compile-only Gen1 compile_gen1_compile failed: {err}"))?;
         ctx.timings.gen0_check_ms += check_started.elapsed().as_millis();
         ctx.children.push(serde_json::json!({
             "stage": "gen0-check",
@@ -1611,8 +1618,12 @@ fn prepare_a2r_lane(
         }));
 
         let emit_started = std::time::Instant::now();
-        std::fs::create_dir_all(&ctx.generated_dir)
-            .map_err(|err| format!("create generated directory {}: {err}", ctx.generated_dir.display()))?;
+        std::fs::create_dir_all(&ctx.generated_dir).map_err(|err| {
+            format!(
+                "create generated directory {}: {err}",
+                ctx.generated_dir.display()
+            )
+        })?;
         let target = ace_a2x_store::modules::packages::PackageA2xTarget::cold_aggregates(
             &ctx.store_dir,
             "aac1053-compile",
@@ -1976,8 +1987,16 @@ fn admit_preparation(
     }
     let expected = mode;
     for (field, actual, wanted) in [
-        ("purpose", parsed.purpose.as_deref(), Some(expected.purpose())),
-        ("backend", parsed.backend.as_deref(), Some(expected.backend())),
+        (
+            "purpose",
+            parsed.purpose.as_deref(),
+            Some(expected.purpose()),
+        ),
+        (
+            "backend",
+            parsed.backend.as_deref(),
+            Some(expected.backend()),
+        ),
         (
             "compile_path",
             parsed.compile_path.as_deref(),
@@ -2051,6 +2070,16 @@ fn admit_preparation(
         ("codegen_backend", expected.codegen_backend().to_owned()),
         ("target", target.to_owned()),
         ("abi", expected.abi().to_owned()),
+        (
+            "frontend",
+            preparation_cache::FRONTEND_SEMANTIC_DRIVER.to_owned(),
+        ),
+        (
+            "implementation",
+            preparation_cache::PRODUCT_IMPLEMENTATION_AXIS.to_owned(),
+        ),
+        ("execution_target", target.to_owned()),
+        ("cache_scope", "gen1-compile-entry".to_owned()),
         ("fingerprint", parsed.fingerprint.clone()),
         ("compiler_digest", parsed.digest.clone()),
         ("runtime_identity", parsed.runtime_identity.clone()),
@@ -2076,7 +2105,10 @@ fn admit_preparation(
             ));
         }
     }
-    if let Some(effective) = receipt.get("effective_rustc_args").and_then(|v| v.as_array()) {
+    if let Some(effective) = receipt
+        .get("effective_rustc_args")
+        .and_then(|v| v.as_array())
+    {
         let effective: Vec<String> = effective
             .iter()
             .filter_map(|v| v.as_str().map(str::to_owned))
@@ -2084,10 +2116,35 @@ fn admit_preparation(
         if preparation_cache::normalize_rustc_args(&effective)
             != preparation_cache::normalize_rustc_args(&parsed.rustc_args)
         {
-            return Err("Gen1 preparation receipt effective_rustc_args does not match compile.manifest".into());
+            return Err(
+                "Gen1 preparation receipt effective_rustc_args does not match compile.manifest"
+                    .into(),
+            );
         }
     } else {
         return Err("Gen1 preparation receipt is missing effective_rustc_args".into());
+    }
+    if receipt.get("comparison_only").and_then(|v| v.as_bool()) != Some(false) {
+        return Err(
+            "Gen1 preparation receipt comparison_only must be false for a public mode".into(),
+        );
+    }
+    let normalized = preparation_cache::normalize_rustc_args(&parsed.rustc_args);
+    match expected {
+        Gen1Mode::Debug => {
+            if !normalized.is_empty() {
+                return Err("debug preparation must not record rustc codegen arguments".into());
+            }
+        }
+        Gen1Mode::Release => {
+            for required in ["opt-level=3", "debug-assertions=yes", "overflow-checks=yes"] {
+                if !normalized.iter().any(|arg| arg == required) {
+                    return Err(format!(
+                        "release preparation effective rustc arguments are missing fixed `{required}`"
+                    ));
+                }
+            }
+        }
     }
     let key = parsed.key.clone().unwrap_or_default();
     preparation_cache::validate_tools_dir(root, Some(&key), Some(expected.as_str()))
@@ -2106,8 +2163,7 @@ pub fn admit_compile_from(root: &Path) -> Result<PathBuf, String> {
     admit_compile_from_with_mode(root, expected_mode_from_env()?)
 }
 
-type PreparedCache =
-    Mutex<HashMap<(PathBuf, Option<Gen1Mode>), Result<&'static Path, String>>>;
+type PreparedCache = Mutex<HashMap<(PathBuf, Option<Gen1Mode>), Result<&'static Path, String>>>;
 
 fn prepared_cached_at(
     cache: &OnceLock<PreparedCache>,
@@ -2308,10 +2364,8 @@ mod preparation_cache_policy_tests {
     use super::*;
 
     fn temp_root(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "aac-gen1-prep-policy-{}-{tag}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("aac-gen1-prep-policy-{}-{tag}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -2407,7 +2461,10 @@ mod preparation_cache_policy_tests {
             &mut notes,
         )
         .unwrap();
-        assert!(matches!(cold, preparation_cache::IncrementalPolicy::Disabled));
+        assert!(matches!(
+            cold,
+            preparation_cache::IncrementalPolicy::Disabled
+        ));
         assert!(cold.effective_dir().is_none());
         assert!(notes.iter().any(|n| n.contains("forced cold")));
 
@@ -2423,7 +2480,10 @@ mod preparation_cache_policy_tests {
             &mut notes,
         )
         .unwrap();
-        assert!(matches!(legacy, preparation_cache::IncrementalPolicy::LegacyDirect(_)));
+        assert!(matches!(
+            legacy,
+            preparation_cache::IncrementalPolicy::LegacyDirect(_)
+        ));
         assert_eq!(legacy.effective_dir(), Some(direct.clone()));
 
         let mut notes = Vec::new();
@@ -2436,7 +2496,10 @@ mod preparation_cache_policy_tests {
             &mut notes,
         )
         .unwrap();
-        assert!(matches!(ignored, preparation_cache::IncrementalPolicy::Disabled));
+        assert!(matches!(
+            ignored,
+            preparation_cache::IncrementalPolicy::Disabled
+        ));
         assert!(notes.iter().any(|n| n.contains("ignored")));
 
         let mut notes = Vec::new();
@@ -2449,7 +2512,10 @@ mod preparation_cache_policy_tests {
             &mut notes,
         )
         .unwrap();
-        assert!(matches!(cold_legacy, preparation_cache::IncrementalPolicy::Disabled));
+        assert!(matches!(
+            cold_legacy,
+            preparation_cache::IncrementalPolicy::Disabled
+        ));
         let _ = std::fs::remove_dir_all(root);
     }
 }
@@ -2489,7 +2555,7 @@ mod mode_cli_and_consumer_tests {
                 "--edition".to_owned(),
                 "2021".to_owned(),
                 "-C".to_owned(),
-                "opt-level=2".to_owned(),
+                "opt-level=3".to_owned(),
                 "-C".to_owned(),
                 "debug-assertions=yes".to_owned(),
                 "-C".to_owned(),
@@ -2521,8 +2587,8 @@ mod mode_cli_and_consumer_tests {
             Gen1Mode::Debug => "none",
             Gen1Mode::Release => "rustc-id-v1",
         };
-        let manifest = preparation_cache::render_compile_manifest(
-            &preparation_cache::CompileManifestFields {
+        let manifest =
+            preparation_cache::render_compile_manifest(&preparation_cache::CompileManifestFields {
                 fingerprint: &fingerprint,
                 digest: &digest,
                 runtime_identity: runtime,
@@ -2542,8 +2608,7 @@ mod mode_cli_and_consumer_tests {
                 format: preparation_cache::COMPILE_MANIFEST_FORMAT,
                 linker_identity: linker,
                 rustc_identity_digest: rustc_id,
-            },
-        );
+            });
         std::fs::write(root.join(COMPILE_MANIFEST), manifest).unwrap();
         let receipt = serde_json::json!({
             "schema": "aac-gen1-preparation/1",
@@ -2561,6 +2626,8 @@ mod mode_cli_and_consumer_tests {
             "execution_target": SPARK_TARGET_TRIPLE,
             "fingerprint": fingerprint,
             "compiler_digest": digest,
+            "cache_scope": "gen1-compile-entry",
+            "comparison_only": false,
             "runtime_identity": runtime,
             "tool_identity": tool,
             "linker_identity": linker,
@@ -2651,8 +2718,15 @@ mod mode_cli_and_consumer_tests {
             }
             other => panic!("unexpected {other:?}"),
         }
-        match parse_prepare_cli(args(&["--mode", "debug", "--cache-dir", &cache, "--cold", &out]))
-            .unwrap()
+        match parse_prepare_cli(args(&[
+            "--mode",
+            "debug",
+            "--cache-dir",
+            &cache,
+            "--cold",
+            &out,
+        ]))
+        .unwrap()
         {
             PrepareCliAction::Run(cli) => {
                 assert_eq!(cli.mode, Some(Gen1Mode::Debug));
@@ -2669,20 +2743,30 @@ mod mode_cli_and_consumer_tests {
             let err = parse_prepare_cli(args(&["--mode", bad, &out])).unwrap_err();
             assert!(err.contains("unknown Gen1 build mode"), "{bad}: {err}");
         }
-        let err = parse_prepare_cli(args(&["--mode", "debug", "--mode", "release", &out]))
-            .unwrap_err();
+        let err =
+            parse_prepare_cli(args(&["--mode", "debug", "--mode", "release", &out])).unwrap_err();
         assert!(err.contains("conflicting --mode"), "{err}");
-        let err = parse_prepare_cli(args(&["--mode", "debug", "--mode", "debug", &out]))
-            .unwrap_err();
+        let err =
+            parse_prepare_cli(args(&["--mode", "debug", "--mode", "debug", &out])).unwrap_err();
         assert!(err.contains("conflicting --mode"), "{err}");
         let err = parse_prepare_cli(args(&["--mode", &out])).unwrap_err();
         assert!(err.contains("unknown Gen1 build mode"), "{err}");
+        let err = parse_prepare_cli(args(&["--mode"])).unwrap_err();
+        assert!(
+            err.contains("--mode requires `debug` or `release`"),
+            "{err}"
+        );
+        let err = parse_prepare_cli(args(&["--mode", "--cold", &out])).unwrap_err();
+        assert!(err.contains("unknown Gen1 build mode `--cold`"), "{err}");
         let err = parse_prepare_cli(args(&["--bogus", &out])).unwrap_err();
         assert!(err.contains("unknown prepare-gen1 option"), "{err}");
         let err = parse_prepare_cli(args(&["relative-out"])).unwrap_err();
         assert!(err.contains("new absolute preparation directory"), "{err}");
         let err = parse_prepare_cli(args(&["--cache-dir", "relative", &out])).unwrap_err();
-        assert!(err.contains("--cache-dir requires an absolute path"), "{err}");
+        assert!(
+            err.contains("--cache-dir requires an absolute path"),
+            "{err}"
+        );
         assert!(matches!(
             parse_prepare_cli(args(&["--help"])).unwrap(),
             PrepareCliAction::Help
@@ -2729,8 +2813,16 @@ mod mode_cli_and_consumer_tests {
                 replace_field(&manifest, "codegen_backend", "rustc-llvm"),
                 "codegen_backend",
             ),
-            ("target swap", replace_field(&manifest, "target", "x86_64"), "target"),
-            ("abi swap", replace_field(&manifest, "abi", "other-abi"), "abi"),
+            (
+                "target swap",
+                replace_field(&manifest, "target", "x86_64"),
+                "target",
+            ),
+            (
+                "abi swap",
+                replace_field(&manifest, "abi", "other-abi"),
+                "abi",
+            ),
             (
                 "purpose swap",
                 replace_field(&manifest, "purpose", "a2r-compile-entry"),
@@ -2765,7 +2857,10 @@ mod mode_cli_and_consumer_tests {
         for (label, tampered, needle) in cases {
             std::fs::write(debug_dir.join(COMPILE_MANIFEST), tampered).unwrap();
             let err = admit_compile_from_with_mode(&debug_dir, None).unwrap_err();
-            assert!(err.contains(needle), "{label}: expected `{needle}` in {err}");
+            assert!(
+                err.contains(needle),
+                "{label}: expected `{needle}` in {err}"
+            );
         }
         // Stale fingerprint and forged executable digest.
         let lines: Vec<String> = manifest.lines().map(str::to_owned).collect();
@@ -2776,7 +2871,11 @@ mod mode_cli_and_consumer_tests {
         assert!(err.contains("stale"), "{err}");
         let mut bad_digest = lines.clone();
         bad_digest[1] = "0".repeat(64);
-        std::fs::write(debug_dir.join(COMPILE_MANIFEST), bad_digest.join("\n") + "\n").unwrap();
+        std::fs::write(
+            debug_dir.join(COMPILE_MANIFEST),
+            bad_digest.join("\n") + "\n",
+        )
+        .unwrap();
         let err = admit_compile_from_with_mode(&debug_dir, None).unwrap_err();
         assert!(err.contains("digest differs"), "{err}");
         std::fs::write(debug_dir.join(COMPILE_MANIFEST), &manifest).unwrap();
@@ -2806,6 +2905,81 @@ mod mode_cli_and_consumer_tests {
         let err = admit_compile_from_with_mode(&debug_dir, None).unwrap_err();
         assert!(err.contains("receipt mode"), "{err}");
         std::fs::write(debug_dir.join(RECEIPT_FILE), &receipt_text).unwrap();
+        for (field, value, needle) in [
+            ("frontend", "other-frontend", "receipt frontend"),
+            ("implementation", "race", "receipt implementation"),
+            ("execution_target", "x86_64", "receipt execution_target"),
+            ("cache_scope", "other", "receipt cache_scope"),
+        ] {
+            let mut receipt_value: serde_json::Value = serde_json::from_str(&receipt_text).unwrap();
+            receipt_value[field] = serde_json::json!(value);
+            std::fs::write(
+                debug_dir.join(RECEIPT_FILE),
+                serde_json::to_vec_pretty(&receipt_value).unwrap(),
+            )
+            .unwrap();
+            let err = admit_compile_from_with_mode(&debug_dir, None).unwrap_err();
+            assert!(err.contains(needle), "{field}: {err}");
+        }
+        let mut receipt_value: serde_json::Value = serde_json::from_str(&receipt_text).unwrap();
+        receipt_value["effective_rustc_args"] = serde_json::json!(["-C", "opt-level=0"]);
+        std::fs::write(
+            debug_dir.join(RECEIPT_FILE),
+            serde_json::to_vec_pretty(&receipt_value).unwrap(),
+        )
+        .unwrap();
+        let err = admit_compile_from_with_mode(&debug_dir, None).unwrap_err();
+        assert!(err.contains("effective_rustc_args"), "{err}");
+        std::fs::write(debug_dir.join(RECEIPT_FILE), &receipt_text).unwrap();
+
+        // Debug must not record rustc codegen arguments; release must carry
+        // the fixed measured opt-level=3 policy.
+        let mut bad_debug = replace_field(&manifest, "rustc_args_json", r#"["-C","opt-level=3"]"#);
+        bad_debug = replace_field(&bad_debug, "rustc_args", "-C opt-level=3");
+        std::fs::write(debug_dir.join(COMPILE_MANIFEST), bad_debug).unwrap();
+        let mut receipt_value: serde_json::Value = serde_json::from_str(&receipt_text).unwrap();
+        receipt_value["effective_rustc_args"] = serde_json::json!(["-C", "opt-level=3"]);
+        std::fs::write(
+            debug_dir.join(RECEIPT_FILE),
+            serde_json::to_vec_pretty(&receipt_value).unwrap(),
+        )
+        .unwrap();
+        let err = admit_compile_from_with_mode(&debug_dir, None).unwrap_err();
+        assert!(
+            err.contains("debug preparation must not record rustc codegen arguments"),
+            "{err}"
+        );
+        std::fs::write(debug_dir.join(COMPILE_MANIFEST), &manifest).unwrap();
+        std::fs::write(debug_dir.join(RECEIPT_FILE), &receipt_text).unwrap();
+
+        let release_manifest = std::fs::read_to_string(release_dir.join(COMPILE_MANIFEST)).unwrap();
+        let release_receipt = std::fs::read_to_string(release_dir.join(RECEIPT_FILE)).unwrap();
+        std::fs::write(
+            release_dir.join(COMPILE_MANIFEST),
+            release_manifest.replace("opt-level=3", "opt-level=2"),
+        )
+        .unwrap();
+        let mut rv: serde_json::Value = serde_json::from_str(&release_receipt).unwrap();
+        rv["effective_rustc_args"] = serde_json::json!([
+            "--edition",
+            "2021",
+            "-C",
+            "opt-level=2",
+            "-C",
+            "debug-assertions=yes",
+            "-C",
+            "overflow-checks=yes"
+        ]);
+        std::fs::write(
+            release_dir.join(RECEIPT_FILE),
+            serde_json::to_vec_pretty(&rv).unwrap(),
+        )
+        .unwrap();
+        let err = admit_compile_from_with_mode(&release_dir, Some(Gen1Mode::Release)).unwrap_err();
+        assert!(err.contains("missing fixed `opt-level=3`"), "{err}");
+        std::fs::write(release_dir.join(COMPILE_MANIFEST), release_manifest).unwrap();
+        std::fs::write(release_dir.join(RECEIPT_FILE), release_receipt).unwrap();
+        admit_compile_from_with_mode(&release_dir, Some(Gen1Mode::Release)).unwrap();
 
         // Tool manifest / worker digest mixups.
         let tools = std::fs::read_to_string(debug_dir.join(TOOLS_MANIFEST)).unwrap();
@@ -2826,7 +3000,10 @@ mod mode_cli_and_consumer_tests {
         )
         .unwrap();
         let err = admit_compile_from_with_mode(&debug_dir, None).unwrap_err();
-        assert!(err.contains("compile_path does not match its mode"), "{err}");
+        assert!(
+            err.contains("compile_path does not match its mode"),
+            "{err}"
+        );
         std::fs::write(debug_dir.join(TOOLS_MANIFEST), tools).unwrap();
         admit_compile_from_with_mode(&debug_dir, None).unwrap();
         admit_compile_from_with_mode(&release_dir, Some(Gen1Mode::Release)).unwrap();
@@ -2845,7 +3022,10 @@ mod mode_cli_and_consumer_tests {
         let p2 = prepared_cached_at(&cache, release_dir.clone(), None, COMPILE_EXE).unwrap();
         assert_eq!(p1, debug_dir.join(COMPILE_EXE));
         assert_eq!(p2, release_dir.join(COMPILE_EXE));
-        assert_ne!(p1, p2, "a previous directory must never masquerade as the current one");
+        assert_ne!(
+            p1, p2,
+            "a previous directory must never masquerade as the current one"
+        );
         let err = prepared_cached_at(
             &cache,
             debug_dir.clone(),
@@ -2867,7 +3047,10 @@ mod mode_cli_and_consumer_tests {
         let saved_rustc = std::env::var_os("RUSTC");
         std::env::remove_var("ACE_LINUX_ELF_LINKER");
         let err = probe_direct_linker().unwrap_err();
-        assert!(err.contains("PREPARATION_REQUIRED: ACE_LINUX_ELF_LINKER is unset"), "{err}");
+        assert!(
+            err.contains("PREPARATION_REQUIRED: ACE_LINUX_ELF_LINKER is unset"),
+            "{err}"
+        );
         std::env::set_var("ACE_LINUX_ELF_LINKER", "relative/ld.lld");
         let err = probe_direct_linker().unwrap_err();
         assert!(err.contains("missing or nonabsolute ELF linker"), "{err}");

@@ -71,7 +71,7 @@ export ACE_AAC1053_BRIDGE="$P/tools/ace-aac-bridge" ACE_AAC1053_WORKER="$P/tools
 
 `preparation.receipt.json` 记录同样字段、`cache_scope=gen1-compile-entry`、按模式区分的 `skipped_stages`、`generation_details`（`direct_ac` 或 `a2r`，含真实阶段、工具参数与 `rustc_invoked`/`a2r_invoked`）、`comparison_only`（对照侧为真）和原有的阶段计时/工具/收据字段。`tools.manifest` 前 6 行兼容不变，之后追加 `protocol`、`mode`、`compile_path`、`codegen_backend` 与 `compiler_key`。
 
-缓存条目按完整键隔离：`debug` 与 `release` 永不互命中（模式、路径、后端、ABI、参数、目标均在键内）；隐式与显式 `debug` 其余输入相同即同键复用。改制备器、后端/链接器身份、优化参数、运行库、工具身份或源码闭包均换键。旧格式（`format=gen1-compile-manifest/2` 或两行清单）及 `baseline-a2r` 清单不能冒充任一公开模式。
+缓存条目按完整键隔离：`debug` 与 `release` 永不互命中（模式、路径、后端、ABI、参数、目标均在键内）；隐式与显式 `debug` 其余输入相同即同键复用。改制备器、后端/链接器身份、优化参数、运行库或源码闭包均换键。仅替换 Bridge 或 Worker 不改变编译器键：每轮都重新校验其摘要/协议并重写本轮 `tools.manifest`（沿用已验编译器）。消费侧还核 `release` 有效参数必须含固定 `opt-level=3` 与断言/溢出检查，`debug` 不得记录 rustc 代码生成参数。旧格式（`format=gen1-compile-manifest/2` 或两行清单）及 `baseline-a2r` 清单不能冒充任一公开模式。命中轮顶层收据不含 `generation_details`（本轮未生成），其产出轮的完整明细在 `produced_by.receipt` 中。
 
 ## 5. 消费准入与失败恢复
 
@@ -79,8 +79,8 @@ export ACE_AAC1053_BRIDGE="$P/tools/ace-aac-bridge" ACE_AAC1053_WORKER="$P/tools
 
 - `prepared_compile()` / `prepared_worker()` / `prepared_bridge()` / `admit_compile_from()`（及显式 `admit_compile_from_with_mode`）：读取 v3 清单，拒绝旧/非公开模式，核对模式对应的 `compile_path`/`codegen_backend`/`backend`/`purpose`/`target`/`abi`/前端与实现轴、当前源码指纹；读回可执行件验证 ARM64 ELF 与摘要；交叉核对 `preparation.receipt.json` 的全部绑定字段与 `effective_rustc_args`；再经 `validate_tools_dir` 校验 `tools.manifest` 的模式/键/协议/桥与 Worker 摘要。进程内缓存以（目录、预期模式）为键，前一次目录不能冒充当前组合。
 - `gen1-worker` 在启动编译前调用同一准入；请求可用可选 `"mode":"debug|release"` 或环境 `ACE_GEN1_MODE` 指定预期模式，失配以 `gen1.preparation` 拒绝且不启动编译器/不留下工作区。
-- `m4_checked_events::compile_entry` 同样要求 v3 模式清单、公开模式、路径/后端/目标/ABI 一致和摘要匹配，并以（目录、预期模式）缓存。
-- `gen-next` 经 `admit_compile_from` 后继续校验 tools 桥；`aac-cert` 读取清单时要求 v3 与 `release` 模式，显式拒绝 `debug`（`preparation.mode`：不授予自举认证资格）与非公开模式。
+- `m4_checked_events::compile_entry` 独立复核 v3 模式清单、公开模式、路径/后端/purpose/目标/ABI 一致与可执行件摘要，并以（目录、预期模式）缓存；它不依赖 Gen1 套件，不读收据/工具清单，也不在本模块重算当前源码指纹（完整链路由 Gen1 准入与事件测试入口另行核验）。
+- `gen-next` 经 `admit_compile_from`（已完整校验清单/收据/工具）后继续校验 tools 桥；`aac-cert` 的 `evaluate` 与 `emit-cs --gen gen1` 两条 Gen1 读取路径都走 `admit_compile_from_with_mode(..., Release)` 全链准入，并要求 v3 与 `release` 模式，显式拒绝 `debug`（`preparation.mode`：不授予自举认证资格）、`baseline-a2r` 与旧两行清单；Gen2/Gen3 清单读取保持原行为。
 
 预期模式由消费者通过 `ACE_GEN1_MODE`（或 Worker 请求 `mode`）指定；未指定时只接受清单声明的两种公开模式之一，仍逐字段验证。`prepared_*` 在同一进程切换目录/预期模式时重新准入并分别缓存。
 
@@ -112,18 +112,18 @@ export ACE_AAC1053_BRIDGE="$P/tools/ace-aac-bridge" ACE_AAC1053_WORKER="$P/tools
 
 | opt-level | 冷建墙钟 / rustc+链接 | `14` 单例中位（范围） | 5 例小批中位（范围） |
 |---:|---:|---:|---:|
-| 1 | 66.82s / 57.26s | 0.0292s（0.0163–0.0301） | 0.1201s（0.0835–0.1342） |
-| 2 | 72.65s / 63.07s | 0.0137s（0.0133–0.0244） | 0.0984s（0.0768–0.1195） |
-| 3（选用） | 66.82s / 57.41s | 0.0135s（0.0131–0.0243） | 0.0663s（0.0653–0.1174） |
+| 1 | 66.82s / 57.26s | 0.0290s（0.0282–0.0306） | 0.1189s（0.1058–0.1407） |
+| 2 | 72.65s / 63.07s | 0.0237s（0.0131–0.0245） | 0.1163s（0.0866–0.1173） |
+| 3（选用） | 66.82s / 57.41s | 0.0236s（0.0134–0.0245） | 0.1143s（0.0966–0.1166） |
 
-选用 `opt-level=3`：冷建时间与 opt1 相当且明显优于 opt2 样本，编译器单例与 opt2 相当、5 例小批最快；仍保留断言、溢出与预算约束。三档均未接近 ≤20s 冷建目标，主因 rustc 大生成源编译 57–63s。
+执行计时为 7 样本（逐样本已落盘 `plan-artifacts/plan-1449/v06/opt-bench.json`；独立复审在近同时段另测单例中位 0.0176/0.0253/0.0250s、5 例 0.1223/0.1133/0.1130s，三档 ABC 哈希一致）。10–25ms 量级受调度噪声影响显著，三档执行差异在噪声内，不按单次排序。选用 `opt-level=3`：冷建墙钟与 opt1 相当且不劣于 opt2 样本，执行相对 opt1/opt2 不劣，并保留断言、溢出与预算约束。三档均未接近 ≤20s 冷建目标，主因 rustc 大生成源编译 57–63s。
 
 ### 6.3 制备、编辑与复用（最终二进制）
 
 | 场景 | 模式 | 样本数 | 墙钟中位（范围） | 收据阶段中位（ms） | 峰值 RSS |
 |---|---|---:|---:|---|---|
-| 强制冷建 | debug | 3 | 22.04s（18.50–22.13） | 身份 51、工具 48、锁 13、check 3026、direct 发射 18126、链接 331、发布 52、total 21889 | 1.58 GB |
-| 强制冷建 | release | 3 | 68.85s（66.28–69.03） | 身份 54、工具 45、锁 4、Gen0 2975、A2R 6003、rustc+链接 59559、发布 43、total 68724 | 1.82 GB |
+| 强制冷建 | debug | 3 | 22.04s（18.50–22.13） | 身份 51、工具 48、锁 13、check 3026、direct 发射 18126、链接 330、发布 52、total 21889 | 1.58 GB |
+| 强制冷建 | release | 3 | 68.85s（66.28–69.03） | 身份 58、工具 45、锁 4、Gen0 2975、A2R 6003、rustc+链接 59559、发布 43、total 68724 | 1.82 GB |
 | 无改动复用 | debug | 3 | 0.17s（0.16–0.17） | total 164（全生成阶段跳过） | 80 MB |
 | 无改动复用 | release | 3 | 0.16s（0.16–0.17） | total 154（全生成阶段跳过） | 76 MB |
 | 同模块实改（驱动注释，含 Cargo 重编 + 预制） | debug | 2 | 制备 16.82/21.68s + Cargo 3.72/3.71s = 总 20.54/25.39s（中位 22.97s） | check 2913/2987、direct 发射 13124/17888、链接 270/293 | 1.58 GB |

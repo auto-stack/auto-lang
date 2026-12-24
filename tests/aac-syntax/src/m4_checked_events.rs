@@ -165,7 +165,7 @@ mod admission_tests {
     }
 
     #[test]
-    fn m4_reader_rejects_non_public_mixed_and_stale_manifests() {
+    fn m4_reader_rejects_non_public_mixed_and_digest_tampered_manifests() {
         let root = temp_root("admit");
         let bytes = b"compiler-bytes";
         let digest = blake3::hash(bytes).to_hex().to_string();

@@ -138,13 +138,21 @@ impl KeyInputs {
         key_field(&mut h, "owner", self.owner.as_bytes());
         key_field(&mut h, "budget", self.budget.as_bytes());
         key_field(&mut h, "quota", self.quota.to_le_bytes().as_slice());
-        key_field(&mut h, "module_count", &(self.modules.len() as u64).to_le_bytes());
+        key_field(
+            &mut h,
+            "module_count",
+            &(self.modules.len() as u64).to_le_bytes(),
+        );
         for (name, source) in &self.modules {
             key_field(&mut h, "module_name", name.as_bytes());
             key_field(&mut h, "module_source", source.as_bytes());
         }
         key_field(&mut h, "driver", self.driver.as_bytes());
-        key_field(&mut h, "stdlib_count", &(self.stdlib.len() as u64).to_le_bytes());
+        key_field(
+            &mut h,
+            "stdlib_count",
+            &(self.stdlib.len() as u64).to_le_bytes(),
+        );
         for (name, source) in &self.stdlib {
             key_field(&mut h, "stdlib_name", name.as_bytes());
             key_field(&mut h, "stdlib_source", source.as_bytes());
@@ -158,11 +166,19 @@ impl KeyInputs {
         );
         key_field(&mut h, "a2r_schema", self.a2r_schema.as_bytes());
         key_field(&mut h, "rust_provider", self.rust_provider.as_bytes());
-        key_field(&mut h, "rust_print_version", self.rust_print_version.as_bytes());
+        key_field(
+            &mut h,
+            "rust_print_version",
+            self.rust_print_version.as_bytes(),
+        );
         key_field(&mut h, "rustc_identity", self.rustc_identity.as_bytes());
         key_field(&mut h, "rustc_digest", self.rustc_digest.as_bytes());
         let normalized = normalize_rustc_args(&self.rustc_args);
-        key_field(&mut h, "rustc_args_count", &(normalized.len() as u64).to_le_bytes());
+        key_field(
+            &mut h,
+            "rustc_args_count",
+            &(normalized.len() as u64).to_le_bytes(),
+        );
         for arg in &normalized {
             key_field(&mut h, "rustc_arg", arg.as_bytes());
         }
@@ -214,7 +230,11 @@ pub fn incremental_key(
     key_field(&mut h, "tool_identity", tool_identity.as_bytes());
     key_field(&mut h, "target", target.as_bytes());
     let normalized = normalize_rustc_args(codegen_args);
-    key_field(&mut h, "codegen_count", &(normalized.len() as u64).to_le_bytes());
+    key_field(
+        &mut h,
+        "codegen_count",
+        &(normalized.len() as u64).to_le_bytes(),
+    );
     for arg in &normalized {
         key_field(&mut h, "codegen_arg", arg.as_bytes());
     }
@@ -330,9 +350,7 @@ pub fn validate_arm64_linux_elf(bytes: &[u8]) -> Result<(), String> {
             }
             let sh_offset = read_u64(bytes, off + 24);
             let sh_size = read_u64(bytes, off + 32);
-            let end = sh_offset
-                .checked_add(sh_size)
-                .ok_or("section overflow")?;
+            let end = sh_offset.checked_add(sh_size).ok_or("section overflow")?;
             if end > bytes.len() as u64 {
                 return Err("section extends past file".into());
             }
@@ -369,16 +387,8 @@ pub fn mode_contract(mode: &str) -> Option<(&'static str, &'static str, &'static
             CODEGEN_BACKEND_CRANELIFT,
             BACKEND_DIRECT_AC,
         )),
-        MODE_RELEASE => Some((
-            COMPILE_PATH_A2R,
-            CODEGEN_BACKEND_RUSTC_LLVM,
-            BACKEND_A2R,
-        )),
-        MODE_BASELINE_A2R => Some((
-            COMPILE_PATH_A2R,
-            CODEGEN_BACKEND_RUSTC_LLVM,
-            BACKEND_A2R,
-        )),
+        MODE_RELEASE => Some((COMPILE_PATH_A2R, CODEGEN_BACKEND_RUSTC_LLVM, BACKEND_A2R)),
+        MODE_BASELINE_A2R => Some((COMPILE_PATH_A2R, CODEGEN_BACKEND_RUSTC_LLVM, BACKEND_A2R)),
         _ => None,
     }
 }
@@ -572,10 +582,9 @@ fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
 /// Read a tool source, validate its ELF/arch/header completeness and its
 /// protocol marker, then bind its content digest and required protocol.
 pub fn inspect_tool(kind: &str, path: &Path) -> Result<(ToolRecord, Vec<u8>), String> {
-    let bytes = fs::read(path)
-        .map_err(|err| format!("read {kind} source {}: {err}", path.display()))?;
-    validate_host_image(&bytes)
-        .map_err(|err| format!("{kind} at {}: {err}", path.display()))?;
+    let bytes =
+        fs::read(path).map_err(|err| format!("read {kind} source {}: {err}", path.display()))?;
+    validate_host_image(&bytes).map_err(|err| format!("{kind} at {}: {err}", path.display()))?;
     let expected_protocol = match kind {
         BRIDGE_KIND => {
             if !contains_bytes(&bytes, b"AQ01") || !contains_bytes(&bytes, b"AR01") {
@@ -725,8 +734,8 @@ pub fn validate_tools_dir(
         .mode
         .as_deref()
         .ok_or("tools manifest is missing mode")?;
-    let (expected_path, expected_backend, expected_tool_backend) =
-        mode_contract(mode).ok_or_else(|| format!("tools manifest declares unknown mode `{mode}`"))?;
+    let (expected_path, expected_backend, expected_tool_backend) = mode_contract(mode)
+        .ok_or_else(|| format!("tools manifest declares unknown mode `{mode}`"))?;
     if manifest.compile_path.as_deref() != Some(expected_path) {
         return Err("tools manifest compile_path does not match its mode".into());
     }
@@ -824,7 +833,10 @@ pub enum IncrementalPolicy {
     LegacyDirect(PathBuf),
     /// Explicit per-tree cache root; effective directory is
     /// `<root>/<isolation-key>` (tool, target, codegen options, tree).
-    CacheIsolated { root: PathBuf, isolation_key: String },
+    CacheIsolated {
+        root: PathBuf,
+        isolation_key: String,
+    },
 }
 
 impl IncrementalPolicy {
@@ -928,7 +940,12 @@ fn try_lock(lock_path: &Path, timeout: Duration) -> Result<DirLock, String> {
         fs::create_dir_all(parent)
             .map_err(|err| format!("create lock directory {}: {err}", parent.display()))?;
     }
-    let token = format!("pid={}\ntime={}\ntoken={}\n", std::process::id(), unix_secs(), unique_tag());
+    let token = format!(
+        "pid={}\ntime={}\ntoken={}\n",
+        std::process::id(),
+        unix_secs(),
+        unique_tag()
+    );
     let started = Instant::now();
     loop {
         match OpenOptions::new()
@@ -966,7 +983,9 @@ fn try_lock(lock_path: &Path, timeout: Duration) -> Result<DirLock, String> {
                         .map(|d| d.as_secs())
                         .unwrap_or(0),
                 };
-                let dead = pid.map(|p| process_alive(p) == Some(false)).unwrap_or(false);
+                let dead = pid
+                    .map(|p| process_alive(p) == Some(false))
+                    .unwrap_or(false);
                 if dead || age >= STALE_LOCK_AGE.as_secs() {
                     let _ = fs::remove_file(lock_path);
                     continue;
@@ -1006,8 +1025,8 @@ fn write_file_atomic_mode(
 ) -> Result<(), String> {
     let tmp = dir.join(format!(".{name}.tmp-{}", unique_tag()));
     {
-        let mut file = fs::File::create(&tmp)
-            .map_err(|err| format!("create {}: {err}", tmp.display()))?;
+        let mut file =
+            fs::File::create(&tmp).map_err(|err| format!("create {}: {err}", tmp.display()))?;
         file.write_all(bytes)
             .map_err(|err| format!("write {}: {err}", tmp.display()))?;
     }
@@ -1128,8 +1147,7 @@ fn read_cached_entry(entry: &Path, expected: &ExpectedEntry) -> Result<CachedEnt
     if manifest.linker_identity.as_deref() != Some(expected.linker_identity.as_str()) {
         return Err("compile.manifest linker identity mismatch".into());
     }
-    if manifest.rustc_identity_digest.as_deref() != Some(expected.rustc_identity_digest.as_str())
-    {
+    if manifest.rustc_identity_digest.as_deref() != Some(expected.rustc_identity_digest.as_str()) {
         return Err("compile.manifest rustc identity mismatch".into());
     }
     if normalize_rustc_args(&manifest.rustc_args) != expected.normalized_args {
@@ -1146,8 +1164,8 @@ fn read_cached_entry(entry: &Path, expected: &ExpectedEntry) -> Result<CachedEnt
     let receipt = if receipt_path.is_file() {
         let text = fs::read_to_string(&receipt_path)
             .map_err(|err| format!("read entry receipt: {err}"))?;
-        let value: serde_json::Value = serde_json::from_str(&text)
-            .map_err(|err| format!("parse entry receipt: {err}"))?;
+        let value: serde_json::Value =
+            serde_json::from_str(&text).map_err(|err| format!("parse entry receipt: {err}"))?;
         if value.get("key").and_then(|v| v.as_str()) != Some(expected.key.as_str()) {
             return Err("entry receipt key mismatch".into());
         }
@@ -1159,16 +1177,39 @@ fn read_cached_entry(entry: &Path, expected: &ExpectedEntry) -> Result<CachedEnt
             ("codegen_backend", expected.codegen_backend.as_str()),
             ("target", expected.target.as_str()),
             ("abi", expected.abi.as_str()),
+            ("frontend", expected.frontend.as_str()),
+            ("implementation", expected.implementation.as_str()),
+            ("execution_target", expected.execution_target.as_str()),
+            ("cache_scope", "gen1-compile-entry"),
             ("fingerprint", expected.fingerprint.as_str()),
             ("compiler_digest", manifest.digest.as_str()),
             ("runtime_identity", expected.runtime_identity.as_str()),
             ("tool_identity", expected.tool_identity.as_str()),
             ("linker_identity", expected.linker_identity.as_str()),
-            ("rustc_identity_digest", expected.rustc_identity_digest.as_str()),
+            (
+                "rustc_identity_digest",
+                expected.rustc_identity_digest.as_str(),
+            ),
         ] {
             if value.get(field).and_then(|v| v.as_str()) != Some(expected_value) {
                 return Err(format!("entry receipt {field} mismatch"));
             }
+        }
+        let expected_comparison_only = expected.mode == MODE_BASELINE_A2R;
+        if value.get("comparison_only").and_then(|v| v.as_bool()) != Some(expected_comparison_only)
+        {
+            return Err("entry receipt comparison_only mismatch".into());
+        }
+        let effective = value
+            .get("effective_rustc_args")
+            .and_then(|v| v.as_array())
+            .ok_or("entry receipt is missing effective_rustc_args")?;
+        let effective: Vec<String> = effective
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect();
+        if normalize_rustc_args(&effective) != normalize_rustc_args(&manifest.rustc_args) {
+            return Err("entry receipt effective_rustc_args mismatch".into());
         }
         Some(value)
     } else {
@@ -1190,11 +1231,7 @@ fn quarantine_entry(cache_root: &Path, key: &str, entry: &Path, reason: &str) ->
     }
     let target = qdir.join(format!("{key}-{}", unique_tag()));
     match fs::rename(entry, &target) {
-        Ok(()) => Some(format!(
-            "{} (reason: {})",
-            target.display(),
-            reason
-        )),
+        Ok(()) => Some(format!("{} (reason: {})", target.display(), reason)),
         Err(_) => {
             let _ = fs::remove_dir_all(entry);
             Some(format!("removed in place (reason: {reason})"))
@@ -1305,7 +1342,11 @@ fn publish_round_from_entry(
         );
         write_file_atomic(staging, &req.tools_manifest_name, tools_text.as_bytes())?;
         let skipped: Vec<&str> = if expected.mode == MODE_DEBUG {
-            vec!["gen0-assemble-check", "direct-ac-lower-emit", "direct-ac-link"]
+            vec![
+                "gen0-assemble-check",
+                "direct-ac-lower-emit",
+                "direct-ac-link",
+            ]
         } else {
             vec!["gen0-check", "a2r-emit", "rustc-link"]
         };
@@ -1525,7 +1566,11 @@ where
 
     // A stable generated workspace is required for rustc incremental reuse
     // across compatible edits. Hold its own lock while emitting/compiling.
-    let incr_lock = if let IncrementalPolicy::CacheIsolated { root, isolation_key } = &req.incremental {
+    let incr_lock = if let IncrementalPolicy::CacheIsolated {
+        root,
+        isolation_key,
+    } = &req.incremental
+    {
         let lock = try_lock(
             &cache_root
                 .as_ref()
@@ -1539,11 +1584,13 @@ where
     };
 
     let generated_dir = match &req.incremental {
-        IncrementalPolicy::CacheIsolated { root, isolation_key } if !req.force_cold => {
-            root.parent()
-                .map(|p| p.join("work").join(isolation_key).join("generated-compile"))
-                .unwrap_or_else(|| root.join(isolation_key).join("generated-compile"))
-        }
+        IncrementalPolicy::CacheIsolated {
+            root,
+            isolation_key,
+        } if !req.force_cold => root
+            .parent()
+            .map(|p| p.join("work").join(isolation_key).join("generated-compile"))
+            .unwrap_or_else(|| root.join(isolation_key).join("generated-compile")),
         _ => round_staging.join("generated-compile"),
     };
     let store_dir = round_staging.join("store-compile");
@@ -1557,8 +1604,9 @@ where
             // Stable incremental workspace: start from a clean emitted tree at
             // the same path so rustc sees identical source paths across edits.
             remove_dir_if_exists(&generated_dir);
-            fs::create_dir_all(&generated_dir)
-                .map_err(|err| format!("create generated dir {}: {err}", generated_dir.display()))?;
+            fs::create_dir_all(&generated_dir).map_err(|err| {
+                format!("create generated dir {}: {err}", generated_dir.display())
+            })?;
         }
         let mut children: Vec<serde_json::Value> = Vec::new();
         let mut details = serde_json::Map::new();
@@ -1583,8 +1631,8 @@ where
             ));
         }
         let validation_started = Instant::now();
-        let compiler = fs::read(&compiler_path)
-            .map_err(|err| format!("read built compiler: {err}"))?;
+        let compiler =
+            fs::read(&compiler_path).map_err(|err| format!("read built compiler: {err}"))?;
         validate_host_image(&compiler)?;
         #[cfg(unix)]
         {
@@ -1629,7 +1677,11 @@ where
             &expected.compile_path,
             &expected.codegen_backend,
         );
-        write_file_atomic(&round_staging, &req.tools_manifest_name, tools_text.as_bytes())?;
+        write_file_atomic(
+            &round_staging,
+            &req.tools_manifest_name,
+            tools_text.as_bytes(),
+        )?;
         timings.publish_ms += validation_started.elapsed().as_millis();
 
         let mut receipt = serde_json::json!({
@@ -1692,8 +1744,13 @@ where
             }
             let entry_receipt = receipt.clone();
             let publish_started = Instant::now();
-            entry_backup =
-                publish_entry(cache, &expected.key, &compiler, &manifest_text, &entry_receipt)?;
+            entry_backup = publish_entry(
+                cache,
+                &expected.key,
+                &compiler,
+                &manifest_text,
+                &entry_receipt,
+            )?;
             timings.publish_ms += publish_started.elapsed().as_millis();
         }
         timings.total_ms = timings.identity_ms + started.elapsed().as_millis();
@@ -1819,7 +1876,7 @@ mod tests {
         bytes[56..58].copy_from_slice(&1u16.to_le_bytes()); // e_phnum
         bytes[58..60].copy_from_slice(&64u16.to_le_bytes()); // e_shentsize
         bytes[60..62].copy_from_slice(&0u16.to_le_bytes()); // e_shnum
-        // Program header at 64: PT_LOAD offset=0 filesz=total.
+                                                            // Program header at 64: PT_LOAD offset=0 filesz=total.
         bytes[64..68].copy_from_slice(&1u32.to_le_bytes());
         bytes[72..80].copy_from_slice(&0u64.to_le_bytes());
         bytes[96..104].copy_from_slice(&(total as u64).to_le_bytes());
@@ -1954,10 +2011,7 @@ mod tests {
             }),
             ("module order", {
                 let mut x = base.clone();
-                x.modules = vec![
-                    ("b.at".into(), "b".into()),
-                    ("a.at".into(), "a".into()),
-                ];
+                x.modules = vec![("b.at".into(), "b".into()), ("a.at".into(), "a".into())];
                 x
             }),
             ("driver", {
@@ -2192,21 +2246,20 @@ mod tests {
         assert_eq!(parsed.linker_identity.as_deref(), Some("linker-id"));
         assert_eq!(parsed.mode.as_deref(), Some(MODE_RELEASE));
         assert_eq!(parsed.compile_path.as_deref(), Some(COMPILE_PATH_A2R));
-        assert_eq!(parsed.codegen_backend.as_deref(), Some(CODEGEN_BACKEND_RUSTC_LLVM));
+        assert_eq!(
+            parsed.codegen_backend.as_deref(),
+            Some(CODEGEN_BACKEND_RUSTC_LLVM)
+        );
         assert_eq!(parsed.target.as_deref(), Some("aarch64-unknown-linux-gnu"));
         assert_eq!(parsed.abi.as_deref(), Some("aapcs64-linux-gnu"));
 
-        let legacy_tools = format!(
-            "ace-aac-bridge\nbdig\n/bsrc\ngen1-worker\nwdig\n/wsrc"
-        );
+        let legacy_tools = format!("ace-aac-bridge\nbdig\n/bsrc\ngen1-worker\nwdig\n/wsrc");
         let parsed_tools = parse_tools_manifest(&legacy_tools).unwrap();
         assert_eq!(parsed_tools.bridge.digest, "bdig");
         assert_eq!(parsed_tools.worker.digest, "wdig");
         assert!(parsed_tools.compiler_key.is_none());
         assert!(parsed_tools.mode.is_none());
-        let bad = format!(
-            "{legacy_tools}\nprotocol ace-aac-bridge wrong-proto\n"
-        );
+        let bad = format!("{legacy_tools}\nprotocol ace-aac-bridge wrong-proto\n");
         assert!(parse_tools_manifest(&bad).is_err());
     }
 
@@ -2279,7 +2332,10 @@ mod tests {
                 .unwrap(),
         )
         .unwrap();
-        assert_eq!(entry_receipt["timings"]["total_ms"].as_u64(), Some(producing_total));
+        assert_eq!(
+            entry_receipt["timings"]["total_ms"].as_u64(),
+            Some(producing_total)
+        );
         assert_eq!(
             r2.receipt["produced_by"]["timings"]["total_ms"].as_u64(),
             Some(producing_total),
@@ -2296,10 +2352,7 @@ mod tests {
         let tools = fs::read_to_string(out2.join(crate::TOOLS_MANIFEST)).unwrap();
         let parsed_tools = parse_tools_manifest(&tools).unwrap();
         assert_eq!(parsed_tools.worker.digest, alt_digest);
-        assert_eq!(
-            parsed_tools.compiler_key.as_deref(),
-            Some(r2.key.as_str())
-        );
+        assert_eq!(parsed_tools.compiler_key.as_deref(), Some(r2.key.as_str()));
         assert_eq!(parsed_tools.mode.as_deref(), Some(MODE_RELEASE));
         validate_tools_dir(&out2, Some(&r2.key), Some(MODE_RELEASE)).unwrap();
         fs::remove_dir_all(root).unwrap();
@@ -2419,7 +2472,10 @@ mod tests {
         let r3 = prepare_with_cache(&req("r3"), fake_builder(3)).unwrap();
         assert!(r3.cache_hit, "rebuilt entry must be reusable");
         let valid = read_cached_entry(&entry, &ExpectedEntry::from_request(&req("r4"))).unwrap();
-        assert_eq!(valid.compiler, fs::read(root.join("r3").join(crate::COMPILE_EXE)).unwrap());
+        assert_eq!(
+            valid.compiler,
+            fs::read(root.join("r3").join(crate::COMPILE_EXE)).unwrap()
+        );
 
         // A forged manifest digest must also be refused before consumption.
         let text = fs::read_to_string(entry.join(CACHE_MANIFEST_FILE)).unwrap();
@@ -2462,8 +2518,8 @@ mod tests {
                 !root.join("failed").exists(),
                 "fault {fault} must not publish a partial round"
             );
-            let hit = prepare_with_cache(&req(&format!("hit-{fault}"), false), fake_builder(8))
-                .unwrap();
+            let hit =
+                prepare_with_cache(&req(&format!("hit-{fault}"), false), fake_builder(8)).unwrap();
             assert!(hit.cache_hit, "previous good entry must survive {fault}");
             assert_eq!(hit.key, r1.key);
         }
@@ -2562,10 +2618,18 @@ mod tests {
         // Same protocol but wrong marker (not compatible).
         let bad_proto = root.join("worker-bad-proto.exe");
         fs::write(&bad_proto, synthetic_elf(b"other/1")).unwrap();
-        assert!(prepare_with_cache(&req(bridge.clone(), bad_proto, "r-badproto"), fake_builder(1)).is_err());
+        assert!(prepare_with_cache(
+            &req(bridge.clone(), bad_proto, "r-badproto"),
+            fake_builder(1)
+        )
+        .is_err());
         assert!(!root.join("r-badproto").exists());
         // Valid tools recover and build.
-        let r = prepare_with_cache(&req(bridge.clone(), worker.clone(), "r-good"), fake_builder(1)).unwrap();
+        let r = prepare_with_cache(
+            &req(bridge.clone(), worker.clone(), "r-good"),
+            fake_builder(1),
+        )
+        .unwrap();
         assert!(!r.cache_hit);
         // Forged digest in the published tools manifest must be refused by the
         // consumer-side validator (and by prepared_worker/prepared_bridge).
@@ -2573,8 +2637,14 @@ mod tests {
         let lines: Vec<String> = manifest.lines().map(str::to_owned).collect();
         let mut wrong = lines.clone();
         wrong[1] = "f".repeat(64);
-        fs::write(root.join("r-good").join(crate::TOOLS_MANIFEST), wrong.join("\n")).unwrap();
-        assert!(validate_tools_dir(&root.join("r-good"), Some(&r.key), Some(MODE_RELEASE)).is_err());
+        fs::write(
+            root.join("r-good").join(crate::TOOLS_MANIFEST),
+            wrong.join("\n"),
+        )
+        .unwrap();
+        assert!(
+            validate_tools_dir(&root.join("r-good"), Some(&r.key), Some(MODE_RELEASE)).is_err()
+        );
         fs::write(root.join("r-good").join(crate::TOOLS_MANIFEST), manifest).unwrap();
         validate_tools_dir(&root.join("r-good"), Some(&r.key), Some(MODE_RELEASE)).unwrap();
         fs::remove_dir_all(root).unwrap();
@@ -2697,7 +2767,10 @@ mod tests {
         });
         fs::write(entry.join(CACHE_MANIFEST_FILE), rendered).unwrap();
         let r2 = prepare_with_cache(&fine_req("r2"), fake_builder(2)).unwrap();
-        assert!(!r2.cache_hit, "mismatched effective args must not be consumed");
+        assert!(
+            !r2.cache_hit,
+            "mismatched effective args must not be consumed"
+        );
         assert!(r2.receipt["cache_refusals"]
             .as_array()
             .unwrap()
@@ -2766,7 +2839,10 @@ mod tests {
         );
         assert_eq!(dbg1.key_inputs.key(), dbg2.key_inputs.key());
         let r2 = prepare_with_cache(&dbg2, fake_builder(2)).unwrap();
-        assert!(r2.cache_hit, "explicit debug must reuse the default-debug entry");
+        assert!(
+            r2.cache_hit,
+            "explicit debug must reuse the default-debug entry"
+        );
         assert_eq!(r2.key, r1.key);
         let rel1 = test_req(
             Some(cache.clone()),

@@ -417,6 +417,7 @@ fn wrong_artifacts_are_rejected_at_consumer_and_worker_boundaries_with_recovery(
     // not overwritten by any fallback result; the original failures stay
     // recorded above.
     assert!(!first_failures.is_empty());
+    eprintln!("first rejected artifact: {}", first_failures[0]);
     gen1::admit_compile_from_with_mode(&original, Some(mode))
         .expect("previous good still admitted");
     let good_root = gen1::scratch("recovery-good");
