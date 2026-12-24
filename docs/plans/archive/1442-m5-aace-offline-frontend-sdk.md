@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1442
-status: reviewed
+status: archived
 feature_name: "M5 · 生成前端最小离线 SDK 与独立消费工程"
 author: [Codex]
 created_at: 2026-12-23
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-source-frontend.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 4
+current_step: 5
 total_steps: 5
 ---
 
@@ -18,7 +18,7 @@ total_steps: 5
 
 ## 0. 变更摘要
 
-把 [1438](../reports/plan-1438.md) 已核验的装配闭包连同必需运行工具、消费模板和独立版本清单交给干净的 ARM64 宿主，验证移位、离线构建、换包和恢复。
+把 [1438](../../reports/plan-1438.md) 已核验的装配闭包连同必需运行工具、消费模板和独立版本清单交给干净的 ARM64 宿主，验证移位、离线构建、换包和恢复。
 
 ## 1. 目标
 
@@ -34,13 +34,13 @@ total_steps: 5
 
 ## 4. 需求分析与背景调查
 
-[仓库总览](../specs/overview.md) · [当前契约](../specs/auto-ac/aac-source-frontend.md) · [Design 78](../design/78-v06-aace-and-product-architecture.md#m4-exit-m5-start) · [执行顺序](../design/strategy/v06-m5-delivery-roadmap.md#spark)
+[仓库总览](../../specs/overview.md) · [当前契约](../../specs/auto-ac/aac-source-frontend.md) · [Design 78](../../design/78-v06-aace-and-product-architecture.md#m4-exit-m5-start) · [执行顺序](../../design/strategy/v06-m5-delivery-roadmap.md#spark)
 
-`tests/aac-syntax/src/m4_profiles.rs` 的 `publish_assembled_profile` 和 `reopen_assembled_profile` 已能验证五个生成模块、四个配套模块与 `manifest.json`。`tests/aac-syntax/tests/m4/generated_profiles.rs` 仍用 `profile_driver_main` 和 `run_av_auto` 在仓内证明实跑。独立工程能否在删除开发路径后照常构建和调用尚待实证。参见 [现有 SDK 边界](../specs/language-sdk/project.md)。
+`tests/aac-syntax/src/m4_profiles.rs` 的 `publish_assembled_profile` 和 `reopen_assembled_profile` 已能验证五个生成模块、四个配套模块与 `manifest.json`。`tests/aac-syntax/tests/m4/generated_profiles.rs` 仍用 `profile_driver_main` 和 `run_av_auto` 在仓内证明实跑。独立工程能否在删除开发路径后照常构建和调用尚待实证。参见 [现有 SDK 边界](../../specs/language-sdk/project.md)。
 
 **并行边界。** 新建专用示例和消费模板，只读现有装配接口。无需 1441 图、1444 缓存、事件或 UI。与 1440 分开构建，不写共享测试注册表。排除正式发行、重做标准库、动态插件和目标机装载结论。 计划簿基线 `master@004f112d4`，代码按 `aace-dev@c0db8f28f` 调查。沿用 1428 的 `profiles.locked.json` 及 `auto-parser@8125b5c`，不更换默认前端或修改其他仓。
 
-**2026-12-24 验收范围。** 仅在 Spark Linux ARM64 开发、执行、独立复审与签收。优先并行于 1441。独立构建与实际装载只验 Linux ARM64，包身份须能区分工具与实现，错架构拒绝在本机做负控。跨端复建归 M8.5。 不要求每案同步 Windows、启动 Aunix 或交叉制备。仅平台专属项列输入、预期和后续归属，交 [M8.5](../design/strategy/v06-m4-m13-platforms.md#m85)。Spark 必验项、已知失败、负控和批量回归规则保持。
+**2026-12-24 验收范围。** 仅在 Spark Linux ARM64 开发、执行、独立复审与签收。优先并行于 1441。独立构建与实际装载只验 Linux ARM64，包身份须能区分工具与实现，错架构拒绝在本机做负控。跨端复建归 M8.5。 不要求每案同步 Windows、启动 Aunix 或交叉制备。仅平台专属项列输入、预期和后续归属，交 [M8.5](../../design/strategy/v06-m4-m13-platforms.md#m85)。Spark 必验项、已知失败、负控和批量回归规则保持。
 
 ## 5. 详细设计
 
@@ -83,7 +83,7 @@ total_steps: 5
 - [x] T-02 · work · 接 T-01，在 `tests/aac-syntax/fixtures/m5-sdk-consumer/` 增加独立工程及 `verify.sh`，实测隔离构建与错包。V-01、V-02，AC-01。
 - [x] T-03 · work · 接 T-02，在上述脚本补更新、重开和恢复，在模板 `README.md` 写复建、部署及M8.5 交接。V-01～V-03、§6 固定组，AC-01、AC-02。
 - [x] T-04 · review · 接 T-03，独立沿 §6 重验并记录差异、规约与遗留项。AC-03。
-- [ ] T-05 · merge · 接 T-04，核冻结并集后合入 `aace-dev`，核对批量回归到期情况，回填 SD-01 和路线，归档并按守卫规则清理。AC-04。
+- [x] T-05 · merge · 接 T-04，核冻结并集后合入 `aace-dev`，核对批量回归到期情况，回填 SD-01 和路线，归档并按守卫规则清理。AC-04。
 
 ## 9. 复审记录
 
@@ -103,6 +103,14 @@ total_steps: 5
 - `cargo t ace-aac-frontend`：为满足变基基线中 1430 既有用例的前置，在 `$P/gen1-final` 显式预制 Gen1（runtime 0.12s、工具 0.18s、`prepare-gen1` 80.39s）；固定组准备 3.91s、运行 44.99s：PASS，`118` 执行通过 / `3` 既有 ignored / `0` failed，`gate_passed=true`，`source_state == prepared_source_state == 0ce6a551…8cc09`。首次冻结组尝试 `r3-group.log` 因未设 `AAC1053_GEN1_DIR` 失败 12 个 `m4::checked_events`（rate 0.003–0.082s，具名提示 prepare Gen1），该前置属基面 1430 且已由明示例行预制关闭，不改 1442 代码。`1442` 非 10 的倍数且非 M5 阶段签收，不触发全量批回归（上次收据覆盖到 1446）。
 
 2026-12-24 · stage: review · PLAN-1442 r2 · outcome: pass · next: merge（T-05）。独立上下文复审子代理（未参与实现，只读检查代码/差异/证据账本；不代替实现者复跑）先对 `13ca9205f2` 给出 finding M-01（旁路预检需先改 `active`）与 m-01～m-09；实现者于 `8b9f905d6e` 修复并在两次变基后保持补丁等价，复审者对 `59530ad224` 确认 PASS，见 `docs/reviews/plan-1442.md`。残余非阻塞项：受信清单无签名依赖带外保管、运行库仅按 basename 检查、打包时来源字段为打包期观测（已加 `-dirty` 标记、编译期锁摘要嵌入并核验）、若干文档小瑕疵、Windows/Aunix 与真实宿主未验（交 M8.5）。AC-01、AC-02、AC-03 通过；AC-04 待 merge。
+
+2026-12-24 · stage: merge · PLAN-1442 r2 · outcome: pass · next: none（archived）。
+
+- **合入**：复审通过与冻结复验后 fast-forward `aace-dev@80f790677b` → `59530ad224d60f57e3b351967ed9d88a32088e2d`（`f8a8a3e495` 实现、`49aecc9b80` 接收端/验证加固、`59530ad224` 复审修复）；两次变基 `range-diff` 三条均等价，`Cargo.lock` 零改动。代码与 SD-01 仅在研发线；`master` 记录复审（`514a2dc10b`）、报告/路线/归档簿记。
+- **冻结复验（`59530ad224`）**：`cargo build` PASS 2.99s；`cargo test --example` 10/10 PASS（8.50s suite；逐例 0.90–7.09s）；`verify.sh` 20/20 PASS（最大 5.954s，空缓存/隔离环境/`strace` 无回读）；`cargo t ace-aac-frontend` 在显式 Prepared Gen1 下 PASS，118 executed / 3 既有 ignored / 0 failed，`gate_passed=true`，`source==prepared=0ce6a551…8cc09`。首次固定组尝试缺 `AAC1053_GEN1_DIR` 的失败已记录并关闭。
+- **发布与回填**：SD-01 已写入研发线 `docs/specs/auto-ac/aac-source-frontend.md`（PLAN-1442 节）；[报告](../../reports/plan-1442.md)、[独立复审](../../reviews/plan-1442.md)、[M5 路线](../../design/strategy/v06-m5-delivery-roadmap.md#spark)已更新；研发/产品适用范围、已验证调用者、剩余接入与 M8.5 适用项见报告 §4。
+- **批量回归**：1442 非 10 的倍数且非 M5 阶段签收，不触发全量；最近收据覆盖到 1446。
+- **清理**：专树 `~/.codex/worktrees/lang-1442/auto-lang` clean、零链接、与 `aace-dev@59530ad224` 同提交后移除；`plan-1442-dev` 与空组目录已删；`plan-artifacts/plan-1442` 已删（39,372 文件 / 2,887,594,875 B），保留登记已刷新，无具名持有。复核残余（带外清单托管、basename 运行库、打包期来源观测、文档小瑕疵、M8.5 跨端）非阻塞，已列报告/复审。
 
 ## 10. 待澄清事项
 
