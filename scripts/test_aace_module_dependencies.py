@@ -189,7 +189,8 @@ def prepare():
             "test_result": result.group(0) if (result := re.search(r"test result: .*", unit_tests.stdout)) else "",
         },
         "copy_intact_build_exit": intact.returncode,
-        "unit_removed_build": {"exit": removed.returncode, "stderr_tail": removed.stderr.strip()[-600:]},
+        "unit_removed_build": {"exit": removed.returncode,
+                               "stderr_tail": removed.stderr.strip()[-1600:]},
         "restored_build_exit": restored.returncode,
     }
     receipt = {
@@ -767,8 +768,12 @@ class IdentityUnit(unittest.TestCase):
         caller = self.copy / "tests/aac-syntax/tests/m4/generated_profiles.rs"
         original = caller.read_text(encoding="utf-8")
         self.addCleanup(caller.write_text, original, encoding="utf-8")
-        caller.write_text(original.replace("profile_identity_source(", "profile_identity_gone("),
-                          encoding="utf-8")
+        silent = original
+        for symbol in ("profile_identity_source(", "custom_identity_source(",
+                       "locked_identity_source(", "custom_identity_source_checked("):
+            silent = silent.replace(symbol, symbol[:-1] + "_gone(")
+        self.assertNotEqual(silent, original)
+        caller.write_text(silent, encoding="utf-8")
         done = self.check()
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertEqual(self.kinds("violations"), ["identity.caller.stale"])
