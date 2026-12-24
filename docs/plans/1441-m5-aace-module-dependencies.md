@@ -112,7 +112,7 @@ Python 3 标准库、Cargo metadata/tree、1438 真实装配目录、源码位�
 | `python3 scripts/aace-module-dependencies.py --assembled "$P/aac" --assembled "$P/auto-plain" --check` ×2 | PASS（退出 0；两次 stdout、完整图、摘要逐字节相同） | 内含示例 `aac 8.20s`、`auto-plain 5.62s` | 内含 | n/a | n/a | `14.77s` / `14.86s` |
 | `python3 scripts/test_aace_module_dependencies.py --prepare` | PASS（构建、装配、基线报告、`git archive` 导出副本） | `0.21s` 构建预检 | 报告 `14.878s`，导出 `2.268s` | n/a | n/a | 约 `17.5s` |
 | `python3 scripts/test_aace_module_dependencies.py` | PASS（`22/22`，`0` 排除） | 复用上面的准备 | 含在用例内 | `38.467s` | 含在用例内 | `38.571s` |
-| `cargo t ace-aac-frontend`（`fixed-tests.py ace-aac-frontend --prepare-only` 后 `--run-prepared`） | PASS（`98` 执行，`3` 既有 ignored 排除，`0` 失败，`0` 未跑；`gate_passed: true`，`source_state == prepared_source_state == 6f4dc1ac…`） | `1.06s`（前一次 `47.83s`，随后因脚本改动重新准备） | 未单独观测 | `123.509s` | 含在内 | `123.81s` |
+| `cargo t ace-aac-frontend`（`fixed-tests.py ace-aac-frontend --prepare-only` 后 `--run-prepared`） | PASS（`98` 执行，`3` 既有 ignored 排除，`0` 失败，`0` 未跑；`gate_passed: true`，`source_state == prepared_source_state == 6f4dc1ac…`） | `1.06s`（前一次 `47.83s`，随后因脚本改动重新准备） | 未单独观测 | `123.545s`（驱动自计；调用层 `123.509s`） | 含在内 | `123.81s` |
 
 首败记录：`cargo t ace-aac-frontend` 直接运行退出 2（`PREPARATION_REQUIRED`）；`--run-prepared` 不带 `--out` 退出 2。两者均为驱动要求的调用形式，不是产品失败。占用检查：开建前 `lang-1430` 有 `cargo test` 在跑，待其结束后才构建；固定组启动前空闲（等待 `0s`）。
 
@@ -144,7 +144,10 @@ Python 3 标准库、Cargo metadata/tree、1438 真实装配目录、源码位�
 | `scripts/test_aace_module_dependencies.py::test_scan_reports_unsupported_duplicate_and_missing` | 符号列表形与 `super.x` 记为未支持，同名绑定记重名，目标不在闭包记缺项 | debug/test + 已构建示例 | 0.000s | PASS ≤10s |
 
 - **计划 §6 固定组的偏差**：`cargo t` 直接调用被固定测试驱动拒绝，改为其要求的 `--prepare-only` 与 `--run-prepared <manifest> --out <dir>` 两步。`case-ace-source-query-934`、`case-ace-source-cte-936` 未运行：本计划未触及查询或执行实现。
+- **另一处偏差**（复审 F-03）：§6 的 `cargo run … -- aac "$P/aac"` 实际按测试纪律拆为显式 `cargo build` 后运行 `target/debug/prepare-m4-profile`，输出等价（`source=fixture`）。
 - **待复审**：AC-01、AC-02、AC-03。待 merge：AC-04、SD-01 发布、路线回填、M8.5 适用项。V-01 的“换根目录”由专树与导出副本对比覆盖。
+
+2026-12-24 · stage: review · PLAN-1441 r2 · outcome: pass（F-01 随后修复并做受影响复审）· next: merge / T-05。独立复审子代理在独立上下文重备输入并实测，`reviewed_commit` 起初为 `9adad639f`，见[复审](../reviews/plan-1441.md)。F-01（文字级）：L02 引用的白名单同时禁止 `ace-comptime*` 探针包，规则只匹配 `ace-native`。按出处补全规则而非缩短引用：`804eebe961` 给 L02 加 `ace-comptime` 前缀并新增用例，同步指南与 SD-01 的 L02 行；`bab6272f7` 写定该用例的四个终点（首跑 `4 != 1`，命令行为正确、期望写错）。`bab6272f7a` 上 23 例通过，最慢 `6.002s`；两次生成 stdout 与完整图逐字节相同，与修复前摘要一致。F-02、F-03 为备注，已在上面更正。
 
 ## 10. 待澄清事项
 
