@@ -8,15 +8,15 @@
 
 ## 1. 当前实施顺序
 
-**1449 已交付，1453 增量验证在进行。1452 可复建开工，UI-290 与 UI-291 可并行核入口。** [1451](../../plans/archive/1451-m4-aace-generator-relock.md) 已在 `9ed84a22fc` 重锁生成包，[1450](../../plans/archive/1450-m4-aace-checked-event-export.md) 随后在 `3282820921` 交付受检事件，[1449](../../plans/archive/1449-m4-aace-gen1-build-modes.md) 已在含两案的研发线重建并合入 `270b915e54`。1452、1453 与 UI 两案均可使用已合入的统一制备入口（默认 `debug`，复杂/性能显式 `release`）。
+**1449、1453 已交付。1452 可复建开工，UI-290 与 UI-291 可并行核入口。** [1451](../../plans/archive/1451-m4-aace-generator-relock.md) 已在 `9ed84a22fc` 重锁生成包，[1450](../../plans/archive/1450-m4-aace-checked-event-export.md) 随后在 `3282820921` 交付受检事件，[1453](../../plans/archive/1453-m4-aace-generated-incremental.md) 已在 `d81cdb1f8d` 交付增量与持久恢复验证，[1449](../../plans/archive/1449-m4-aace-gen1-build-modes.md) 已在含两案的研发线重建并合入 `270b915e54`。1452、1453 与 UI 两案均可使用已合入的统一制备入口（默认 `debug`，复杂/性能显式 `release`）。
 
 | 时序 | 工作 | 下一步放行条件 |
 |---|---|---|
 | Gen1 已交付 | [1449](../../plans/archive/1449-m4-aace-gen1-build-modes.md) · r2 · 已归档 6/6（`aace-dev@270b915e54`） | 含 1450/1451 的研发线重建两模式与冻结并集通过（`gate_passed=true`）；两模式默认 `debug`、显式 `release`，错件/认证/事件/恢复已复验。1454 补联合签收 |
 | UI 宿主并行 | 1450 → [UI-290、UI-291](#closure) · 各 `drafting` 0/6 | 各自从 UI 主线建树，在测试工程外复现 AGE Counter 或组件 `SelectDay` 的输入身份、代次及受检结果。各自通过即可实施，互不等待。UI-289 保持归档，1454 补验事件诊断 |
-| 语言两案并行 | 1451 → [1452](../../plans/1452-m4-aace-generated-replay.md) · `drafting` 0/6、[1453](../../plans/1453-m4-aace-generated-incremental.md) · `executing` 0/6 | 两棵专树均以 `3282820921` 为起点，各自核 `auto-parser@c72274ca` 的包和独立 Config。1452 待本树复建并验七类同源结果，1453 正在试跑连续编辑与冷建对照，后续验持久恢复 |
+| 语言两案并行 | 1451 → [1452](../../plans/1452-m4-aace-generated-replay.md) · `drafting` 0/6、[1453](../../plans/archive/1453-m4-aace-generated-incremental.md) · 已归档 6/6 | 两案以 `auto-parser@c72274ca` 的包为输入。1452 待本树复建并验七类同源结果；1453 已在含 1449 的研发线验证连续增量、零复用归因与跨进程恢复 |
 | 同期处理回归 | AAC 基线负责人、Web 主线治理负责人 | 按[1450 批次](../../plans/.last-batch-regression.json)分头复现、核对输入并复验，交 1454 核销。保留原失败，禁止直接改摘要或删除检查 |
-| 联合冻结 | [1454](../../plans/1454-m4-aace-joint-signoff.md) → [M4 出口](#exit) | 尚缺 1449、1452、1453 复审合入和 UI-290、291 真实采用提交。齐备后核 UI-289、M3/M3.5 清单、同版复建与三宿主，复验基线和里程碑批次，按结果签收 |
+| 联合冻结 | [1454](../../plans/1454-m4-aace-joint-signoff.md) → [M4 出口](#exit) | 尚缺 1452 复审合入和 UI-290、291 真实采用提交。齐备后核 UI-289、M3/M3.5 清单、同版复建与三宿主，复验基线和里程碑批次，按结果签收 |
 | 签收后主线合流 | 1454 签收通过并归档 → [1455](#mainline) | 从冻结的 `master` 建专树，验证 `aace-dev` 合入结果与撤销路径。落地复核通过后，后续 M5～M8 研发转到 `master` |
 
 <a id="remaining"></a>
@@ -30,7 +30,7 @@
 | [1450 · 受检事件导出与外部调用](../../plans/archive/1450-m4-aace-checked-event-export.md) | P0 · 已归档 · 6/6 · `3282820921` · [报告](../../reports/plan-1450.md) · [复审](../../reviews/plan-1450.md) | 外部矩阵 84/84，AGE 实派发 `(7,7) → (12,5)`。已交两份样本、受检身份和拒绝恢复记录。UI 两案仍须验证真实接入。1449 合入前按新源码重制备并复验事件 |
 | [1451 · 生成器版本核对、同版重锁与回退](../../plans/archive/1451-m4-aace-generator-relock.md) | P0 · 已归档 · 6/6 · `9ed84a22fc` · [报告](../../reports/plan-1451.md) · [复审](../../reviews/plan-1451.md) | 采用 `auto-parser@c72274ca65aeb6cad5f6ffbe3a600597f8321b4b`；八配置 40 文件与六角色样本 30 文件同版重锁；旧锁 8125b5c 复建 40/40；错包拒绝、发布失败保旧与整包回退均有实测 |
 | [1452 · 生成前端七类同源回放与语义对齐](../../plans/1452-m4-aace-generated-replay.md) | P1 · drafting 0/6 · 已建树，待本树复建 | 接真实生成执行者，按配置核 Rust、手写 Auto、生成 Auto 的树、诊断、位置、绑定、受检产物和执行效果。对照删行、替换、错代和哨兵编码 |
-| [1453 · 生成前端增量诊断与持久恢复](../../plans/1453-m4-aace-generated-incremental.md) | P1 · executing 0/6 · 跨步编辑试跑中 | 连续错误、修复及再编辑对照冷解析，核 1096、Config、适用样本非零复用、1437/1444 严格恢复、失效与损坏隔离 |
+| [1453 · 生成前端增量诊断与持久恢复](../../plans/archive/1453-m4-aace-generated-incremental.md) | P1 · 已归档 · 6/6 · `d81cdb1f8d` · [报告](../../reports/plan-1453.md) · [复审](../../reviews/plan-1453.md) | 连续错误、修复及再编辑对照冷解析，核 1096、Config、适用样本非零复用、1437/1444 严格恢复、失效与损坏隔离 |
 | [1454 · Spark 联合冻结、复验与签收](../../plans/1454-m4-aace-joint-signoff.md) | P1 · drafting 0/6 · 待联合交件 | 冻结跨仓提交和工具、主线参考差额、三类 UI 真实调用、两模式消费、恢复和批量回归。复审后按实际结果签收 |
 
 <a id="parallel"></a>
