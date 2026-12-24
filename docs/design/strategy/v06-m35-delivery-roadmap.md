@@ -8,7 +8,7 @@
 
 ## 0. 交付总览与两端签收记录
 
-**45/45 个单元全部归档/闭项（M3.5 S5d 有条件联合签收完成）。** 57 份主线跟踪文件中 57 份已归档：[1445](../../plans/archive/1445-m35-spark-explorer-aac-term-repairs.md)、[OS-112](../../../../auto-os/docs/plans/archive/112-m35-spark-arm64-joint-revalidation.md) 与 [1420](../../plans/archive/1420-m35-joint-milestone-signoff.md)（[联合报告](../../reports/plan-1420.md)）均已完成复审与归档。保留具名开放债务 `D-M35-OS112-LAUNCHER-AV`、`D-M35-OS112-CONFIG-A2R-SD03` 与 `D-BATCH-1420-WEB-SUBSTR-TEST` 随 M4～M13 跟进。详见[遗留债务与后续复验](v06-m3-m35-execution.md#sequence)。
+**45/45 个单元全部归档/闭项（M3.5 S5d 有条件联合签收完成）。** 57 份主线跟踪文件中 57 份已归档：[1445](../../plans/archive/1445-m35-spark-explorer-aac-term-repairs.md)、[OS-112](../../../../auto-os/docs/plans/archive/112-m35-spark-arm64-joint-revalidation.md) 与 [1420](../../plans/archive/1420-m35-joint-milestone-signoff.md)（[联合报告](../../reports/plan-1420.md)）均已完成复审与归档。签收后 OS-113 已关闭 Spark 两项应用债务并补齐来宾交互。Win 按[收尾顺序](v06-m3-m35-execution.md#win-followup)核对采用版本和 `D-BATCH-1420-WEB-SUBSTR-TEST`。详见[遗留债务与后续复验](v06-m3-m35-execution.md#sequence)。
 
 **采用版本**　区分原实测、变基后主线和实际装载版本。保留原始首次失败，首发 9 行、AutoTerm 包差额、S5b-K 业务子项各自核对。[Win 交接](v06-m3-m35-execution.md#win-start)列出候选、冻结制品与恢复来源。
 
@@ -44,7 +44,7 @@ W1、W2、W3a、W3b 和 W4 均已归档。下表保留各线交付时的范围�
 1. [1445](../../plans/archive/1445-m35-spark-explorer-aac-term-repairs.md)（✅ 已归档 8/8，`pass` 0/8，[报告](../../reports/plan-1445.md)）由 auto-lang 牵头，闭环 Explorer AV/RQ 受限打开、AAC 1044 `AD89A6904D953C7A`（关闭 `D-BATCH-1419-AAC-ROADMAP-PIN`）与 AutoTerm 目录/侧车绑定。
 2. [OS-112](../../../../auto-os/docs/plans/archive/112-m35-spark-arm64-joint-revalidation.md)（✅ 已归档，`pass` 0/5，[报告](../../../../auto-os/docs/reports/plan-112.md)）由 auto-os 牵头，交付 Linux/ARM64 20/20 窗口矩阵与 S5b-K Aunix/ARM64 20 格（10 A2R pass / 10 AV excluded），两项跨仓回归已交 [1420](../../plans/archive/1420-m35-joint-milestone-signoff.md) 登记为开放债务。
 
-3. **签收后复验**　[OS-113](../../../../auto-os/docs/plans/archive/113-m35-spark-final-repairs-and-revalidation.md)（✅ 已归档 8/8，`final pass`，[报告](../../../../auto-os/docs/reports/plan-113.md)、[终审](../../../../auto-os/docs/reviews/plan-113-review.md)）已交付 Spark 端 Launcher AV（`auto-launcher@49a4b79d`）、Config A2R 侧车密封（`auto-os-config@30ca3d95`）与来宾 Notes/冻结 Explorer（`73807229`）四窗真实交互补验（Linux `win-20` 20/20，ARM64 `s5bk` `10 pass + 10 excluded`）。已交 `1420 T-04`，按[执行表](v06-m3-m35-execution.md#spark)和[Explorer 冻结版](v06-m3-m35-execution.md#explorer-freeze)追溯，保留 1420 有条件签收及原统计口径。
+3. **签收后复验**　[OS-113](../../../../auto-os/docs/plans/archive/113-m35-spark-final-repairs-and-revalidation.md)（✅ 已归档 8/8，`final pass`，[报告](../../../../auto-os/docs/reports/plan-113.md)、[终审](../../../../auto-os/docs/reviews/plan-113-review.md)）已交付 Spark 端 Launcher AV（`auto-launcher@49a4b79d`）、Config A2R 侧车密封（实测 `30ca3d95`，变基交付 `0b9445f5`）与来宾 Notes/冻结 Explorer（`73807229`）四窗真实交互补验（Linux `win-20` 20/20，ARM64 `s5bk` `10 pass + 10 excluded`）。已交 `1420 T-04`，按[执行表](v06-m3-m35-execution.md#spark)和[Explorer 冻结版](v06-m3-m35-execution.md#explorer-freeze)追溯，保留 1420 有条件签收及原统计口径。
 
 以下保留已有来源及其交接范围。
 | 分工与顺序 | 计划 | 交付范围 | 验收记录与原交接条件 |
@@ -305,7 +305,7 @@ UI-277、S2e 和 S5b 可在已验范围内复用 L1 结果。L2 交可复核的�
 | [1445](../../plans/archive/1445-m35-spark-explorer-aac-term-repairs.md) | Spark · 依据 [Explorer-018](../../../../auto-explorer/docs/reports/plan-018.md)、[1419 §6](../../reports/plan-1419.md) 与 [OS-110](../../../../auto-os/docs/reports/plan-110.md) 修复三项 | 已归档 8/8，Explorer 打开与 RQ、AutoTerm 侧车及 AAC 44/44 见[报告](../../reports/plan-1445.md) |
 | [OS-112](../../../../auto-os/docs/plans/archive/112-m35-spark-arm64-joint-revalidation.md) | Spark · 按 [OS-111 §6](../../../../auto-os/docs/reports/plan-111.md) 和上述候选核两张 20 格表 | 已归档 8/8，Linux 窗口 20/20，来宾 A2R 10 格通过、AV 10 格排除。两项产品回归与两项来宾限制见[联合报告](../../reports/plan-1420.md) |
 
-**编译与业务分列。** UI-283～285、1413 与 [UI-287](../../../../auto-ui/docs/reports/plan-287.md) 已归档。UI-287 修复 Notes 和 Explorer 离线编译。OS-112 复验 Linux 实窗和来宾业务，来宾 Config 页面内 PTY 通过。Notes 小窗裁切与 Explorer 未发出 `xdg-open` 的记录继续保留。OS-103 Counter 仅作基准。
+**编译与业务分列。** UI-283～285、1413 与 [UI-287](../../../../auto-ui/docs/reports/plan-287.md) 已归档。UI-287 修复 Notes 和 Explorer 离线编译。OS-112 复验 Linux 实窗和来宾业务，来宾 Config 页面内 PTY 通过。[OS-113 §4](../../../../auto-os/docs/reports/plan-113.md) 补齐 Notes 与冻结 Explorer 的来宾业务，保留原小窗裁切与自动化未发出 `xdg-open` 的记录。OS-103 Counter 仅作基准。
 
 <a id="s5c"></a>
 
@@ -318,7 +318,7 @@ UI-277、S2e 和 S5b 可在已验范围内复用 L1 结果。L2 交可复核的�
 
 <a id="s5d"></a>
 
-**[S5d · Lang-1420 联合签收](../../plans/archive/1420-m35-joint-milestone-signoff.md) ✅ 已归档（2026-12-24，有条件联合签收）。** 见[交付报告](../../reports/plan-1420.md)与[独立终审](../../reviews/plan-1420.md)（`pass` 0/7）；四环境核验、`cargo t all` 34/35（`D-BATCH-1419-AAC-ROADMAP-PIN` 闭环）与 M4～M13 采用结论已落盘，遗留债务 `D-M35-OS112-LAUNCHER-AV`、`D-M35-OS112-CONFIG-A2R-SD03`、`D-BATCH-1420-WEB-SUBSTR-TEST`。
+**[S5d · Lang-1420 联合签收](../../plans/archive/1420-m35-joint-milestone-signoff.md) ✅ 已归档（2026-12-24，有条件联合签收）。** 见[交付报告](../../reports/plan-1420.md)与[独立终审](../../reviews/plan-1420.md)（`pass` 0/7）；四环境核验、`cargo t all` 34/35（`D-BATCH-1419-AAC-ROADMAP-PIN` 闭环）与 M4～M13 采用结论已落盘，签收时登记的 `D-M35-OS112-LAUNCHER-AV`、`D-M35-OS112-CONFIG-A2R-SD03` 已由 OS-113 关闭。`D-BATCH-1420-WEB-SUBSTR-TEST` 待 Windows 复验。
 
 ### S 线交付条件索引
 

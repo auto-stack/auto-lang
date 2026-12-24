@@ -8468,17 +8468,19 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - 交 1044 与前端维护方按历史变更核原合同。保留 985 冻结收据、完整 16 位匹配、分母和全部反控，确认适用后才可重绑。关闭需同版核 11 项身份、原六项及完整 auto-test-cases，更新 W1 和 W4 分项。
 - [1416 §9](archive/1416-aac-baseline-identity-reconciliation.md) · 3167f093cf 已合入。复核全部 11 个身份及 985 冻结段，保留路径、严格长度和原反控。原 43 个键全部通过。W1、W4 已登记。
 
-## D-M35-OS112-LAUNCHER-AV — `028-launcher` AV 调用缺失的 `process.spawn`（OPEN，2026-12-24 PLAN-1420 M3.5 S5d 有条件联签登记）
+## D-M35-OS112-LAUNCHER-AV — `028-launcher` AV 调用缺失的 `process.spawn`（CLOSED，2026-12-24，PLAN-1420 登记，OS-113 完成 Spark 复验）
 
 - **现象**：`OS-112` Spark Linux/ARM64 `linux-r2` 实测披露 `028-launcher` AV 回归（涉及 `OS-105` 历史 `已验` 第 72 行退化及第 75 行 `未验`）；stderr 报 `app::app:1861:20` 调用 `process.spawn(...)`（AV 轨无 `process` 宿主绑定）。历史 `plan-105-spark-ledger.json` 保持只读不改写。
 - **owner**：`auto-launcher`（`ca9de3b285`）。
 - **关闭条件**：移除或替换 `src/front/app.at:1861` 的 AV `process.spawn` 依赖，在 Spark 复验 `028-launcher` AV 独立窗与 RQ（第 72/75 行）。
+- **关闭记录**　[OS-113 §3](../../../auto-os/docs/reports/plan-113.md) 在 `auto-launcher@49a4b79d` 限定已安装入口的进程调用分支，并清理隐藏态残留输入。Linux/ARM64 第 72、75 行和 A2R 对照 77、79 均通过。
 
-## D-M35-OS112-CONFIG-A2R-SD03 — `os-config` A2R 校验脚本传入已禁用的 `AUTOTERM_ENGINE_DLL`（OPEN，2026-12-24 PLAN-1420 M3.5 S5d 有条件联签登记）
+## D-M35-OS112-CONFIG-A2R-SD03 — `os-config` A2R 校验脚本传入已禁用的 `AUTOTERM_ENGINE_DLL`（CLOSED，2026-12-24，PLAN-1420 登记，OS-113 完成 Spark 复验）
 
 - **现象**：`OS-112` Spark Linux/ARM64 实测披露 `os-config` A2R 第 143/145 行跨仓集成回归：`auto-os-config@ebdc161` 的 `verify_spark_settings.py` 传入 `AUTOTERM_ENGINE_DLL`，被 `PLAN-1445 SD-03` 打包态校验（`engine.rs:906`）拒绝。以 `--native-lib` 密封且去掉该环境变量的正例已在 Linux 探针与 Aunix/ARM64 来宾 `desktop-apps-03` 通过。
 - **owner**：`auto-os-config` / 制包链（`ebdc161c34`）。
 - **关闭条件**：更新 `verify_spark_settings.py` 与制包调用以使用随包密封 `--native-lib` 且不传 `AUTOTERM_ENGINE_DLL`，在 Spark 复验 `os-config` A2R 第 143/145 行。
+- **关闭记录**　[OS-113 §3、§4](../../../auto-os/docs/reports/plan-113.md) 使用 `auto-os@00ffb145` 和 `auto-os-config@30ca3d95`，第 143、145 行、5 项侧车负控及来宾 PTY 均通过。Config 变基后以 `0b9445f5` 交付，补丁等价。两项 Spark 关闭记录均不代签 Win 端的采用版本。
 
 ## D-BATCH-1420-WEB-SUBSTR-TEST — `4eac70aa57` 变更 `substr` 发射后 `auto-generation-core` 断言过期（OPEN，2026-12-24 PLAN-1420 T-07 `cargo t all` 观测）
 
@@ -8486,6 +8488,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **归因**：提交 `4eac70aa57`（`fix(plan-041): align a2r web emitter with AV string/time/hash semantics`）有意将 `crates/a2x-rust/src/web_lib.rs:2923-2928` `"substr"` 发射改为 Unicode 标量语义 `({r_str}).chars().skip(({from}).max(0) as usize).take(({len}).max(0) as usize).collect::<String>()`，未同步更新该旧断言（同一提交还漏同步 `Cargo.lock` 中 `a2r-std` 的 `chrono`，已由独立 L0 提交 `9fbe2dd587` 修复）。`PLAN-1420` 保持零代码与零测试修改。
 - **owner**：`a2x-rust` web emitter / `plan-041` 维护方。
 - **关闭条件**：在独立 worktree 中对齐该测试断言（或发射语义），通过 `cargo t auto-generation-core` 63/63 及下轮批量回归。
+- **复验进度**　下项 1440 r2 的 `d8c5c19db` 已修复同一断言，Linux 61/61。Windows 63/63 及下轮批量结果待补。
 
 ## D-BATCH-1440-PLAN041-SUBSTR-ASSERT — plan-041 改了 `substr` 降级，跨 crate 断言未同步（CLOSED，2026-12-24，PLAN-1440 r2）
 

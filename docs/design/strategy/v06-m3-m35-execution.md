@@ -1,16 +1,24 @@
 # M3 与 M3.5 联合签收及后续交接
 
-2026-12-24 · 第 8 版 · [签收依据](#win-start) · [M3](v06-m3-delivery-roadmap.md#windows-allocation) · [M3.5](v06-m35-delivery-roadmap.md#dispatch) · [Spark](#spark) · [Windows](#windows) · [Aunix x86-64](#aunix) · [遗留债务](#sequence) · [交接表](#handoff) · [M8 后](#after-m8)
+2026-12-24 · 第 9 版 · [签收依据](#win-start) · [M3](v06-m3-delivery-roadmap.md#windows-allocation) · [M3.5](v06-m35-delivery-roadmap.md#dispatch) · [Spark](#spark) · [Windows](#windows) · [Aunix x86-64](#aunix) · [遗留债务](#sequence) · [交接表](#handoff) · [M8 后](#after-m8)
 
-**95 个主线交付单元均已闭项，107 份跟踪文件均已归档。** M3 由 [1419](../../reports/plan-1419.md) 签收，M3.5 由 [1420](../../reports/plan-1420.md) 签收。两次均为有条件联合签收，保留原始失败、排除与未验记录。两案未创建阶段标签，正式 `v0.6` 仍按 M13 后的同版联验执行。
+**95 个主线交付单元均已闭项，107 份跟踪文件均已归档。** 签收后补案 OS-113 已归档，Spark 侧无待执行的首发计划。Win 从[收尾顺序](#win-followup)开始核对。 M3 由 [1419](../../reports/plan-1419.md) 签收，M3.5 由 [1420](../../reports/plan-1420.md) 签收。两次均为有条件联合签收，保留原始失败、排除与未验记录。两案未创建阶段标签，正式 `v0.6` 仍按 M13 后的同版联验执行。
 
 <a id="win-start"></a>
 
 ## 签收依据与版本边界
 
 1. **M3**　按 [1419 §1、§8](../../reports/plan-1419.md) 保留 `d06-r05` 和 D04 回退包。Windows AV 以同一 `source_state` 逐键通过并集 753/753 签收，原单轮失败与 OS-109 转交项继续保留。
-2. **M3.5**　[1420 §3、§4](../../reports/plan-1420.md) 记录四个环境及采用版本。下方 17 个交接键按 6 个 W、10 个 A、1 个 K 分列。`1413-W`、`S5b-W`、`S5b-A` 已核对，`S5b-K` 保留两项来宾交互限制。
-3. **后续合流**　Windows 的 `auto-os@f57d9ea` 对应 AutoScape 共享窗口。Spark 的 [OS-113](../../../../auto-os/docs/plans/archive/113-m35-spark-final-repairs-and-revalidation.md) 已完成独立终审（`final pass`）并归档交付（[报告](../../../../auto-os/docs/reports/plan-113.md)），不改写 1420 历史有条件签收及原统计口径。跨端合流时仍按计划名、提交和取号记录核对同号两案，并由 Win 按实际采用的 x86-64/Windows 候选复验；原签收版本、首败及[遗留债务](#sequence)按实际回签状态更新。
+2. **M3.5**　[1420 §3、§4](../../reports/plan-1420.md) 记录四个环境及采用版本。下方 17 个交接键按 6 个 W、10 个 A、1 个 K 分列。`1413-W`、`S5b-W`、`S5b-A` 已核对，`S5b-K` 签收时的两项来宾交互限制已由 OS-113 补验。
+3. **签收后补案**　Spark 的 [OS-113](../../../../auto-os/docs/plans/archive/113-m35-spark-final-repairs-and-revalidation.md) 单列，保留 1420 原签收版本、分母和首败记录。
+
+<a id="win-followup"></a>
+
+### Win 收尾顺序
+
+1. **先核同号计划。** [1420 §3](../../reports/plan-1420.md) 记录的 Win `auto-os@f57d9eaae5` 对应 AutoScape 共享窗口。同步前保留本地工作，按标题、提交和取号记录区分它与 Spark 的 OS-113「首发应用最终修复与 ARM64 复验」。如有冲突，分别保留两案记录，勿覆盖归档或取号簿。
+2. **核对实际采用版本。** 同步 `auto-lang/master` 及 `auto-os`、`auto-launcher`、`auto-os-config` 的 `main`。组合提交 `auto-os@a1b0c78` 锁定 Launcher `49a4b79d` 和 Config `0b9445f5`。Config 实测提交 `30ca3d95` 变基到 Config-020 归档 `d5af935`，补丁一致，仅文档有差异。按 [OS-113 §2.2、§7](../../../../auto-os/docs/reports/plan-113.md) 单独核对 [Explorer 冻结树](#explorer-freeze)，不能直接采用组合指针或 Win 新版。
+3. **两项可并行。** 采用新修复时，在 Windows/x86-64 与 Aunix/x86-64 各自适用范围复验 Launcher 启动、Config 随包库与 PTY、安装和回退。另在 Windows 复验下方 [Web 断言及批量回归](#sequence)。记录实际版本、适用范围、结果和未验项，补充回签，保留已归档的 1419、1420 结论。
 
 ## 1. 统计口径
 
@@ -32,21 +40,17 @@ M3 按 [1419 §2](../../reports/plan-1419.md) 的 50 主项逐项计一次。M3.
 |---|---|---|
 | auto-lang · [1445](../../plans/archive/1445-m35-spark-explorer-aac-term-repairs.md) | 已归档 8/8 | Linux/ARM64 定向修复。Explorer AV 文件打开、真实输入与 RQ 稳定性，AAC 1044 路线摘要与原 43 项回归，AutoTerm 目录和核心库版本绑定。[交付报告](../../reports/plan-1445.md)记录新增反控后的 44/44 结果 |
 | auto-os · [OS-112](../../../../auto-os/docs/plans/archive/112-m35-spark-arm64-joint-revalidation.md) | 已归档 8/8 | Linux/ARM64 真窗和 KVM/QEMU Aunix/ARM64 来宾共用来源清单，[Linux 窗口 20/20，来宾 A2R 10 格通过、AV 10 格排除](../../../../auto-os/docs/reports/plan-112.md)。两项产品回归已交 1420 |
-| auto-os · [OS-113](../../../../auto-os/docs/plans/archive/113-m35-spark-final-repairs-and-revalidation.md) | 已归档 8/8（`final pass`） | Spark 交付 Launcher AV（`49a4b79d`）、Config A2R 密封侧车（`30ca3d95`）及来宾 Notes/冻结 Explorer（`73807229`）四窗真实交互补验；[报告](../../../../auto-os/docs/reports/plan-113.md)记录 Linux `win-20` 20/20、ARM64 `s5bk` `10 pass + 10 excluded`（`reconcile_s5bk.py rc=0`、`audit-matrix rc=0`）。在 Spark 单列跟进并交 `1420 T-04`，不计入已归档的 1420 历史签收分母 |
+| auto-os · [OS-113](../../../../auto-os/docs/plans/archive/113-m35-spark-final-repairs-and-revalidation.md) | 已归档 8/8（`final pass`） | Spark 交付 Launcher AV（`49a4b79d`）、Config A2R 密封侧车（`30ca3d95`）及来宾 Notes/冻结 Explorer（`73807229`）四窗真实交互补验；[报告](../../../../auto-os/docs/reports/plan-113.md)记录 Linux `win-20` 20/20、ARM64 `s5bk` `10 pass + 10 excluded`（`reconcile_s5bk.py rc=0`、`audit-matrix rc=0`）。按 1420 T-04 的范围补交，变基后的版本见[收尾顺序](#win-followup) |
 
-**Linux/ARM64 首发 9 行。** 对照 [OS-112 §3](../../../../auto-os/docs/reports/plan-112.md) 和原三案，6 行有通过记录，3 行仍失败。第 72 行原已验，本轮再次失败，单列。窗口出现或其他版本通过均不能消掉业务失败。
+**Linux/ARM64 首发 9 行。** [OS-112 §3](../../../../auto-os/docs/reports/plan-112.md) 记录 6 行通过、3 行失败，另有对照 72 回归。[OS-113 §3、§6](../../../../auto-os/docs/reports/plan-113.md) 本轮首发 8 行通过，1 行沿用同源证据，3 行对照通过。窗口 20/20 单独计数。
 
-| 来源与责任仓 | 本轮结果 | 收尾要求 |
+| 来源与责任仓 | 首发业务行 | 对照与保留记录 |
 |---|---|---|
-| [Explorer-018](../../../../auto-explorer/docs/reports/plan-018.md) · auto-explorer | 64、66、70 有通过记录，保留两次 AV 首败与重放，68 对照通过 | 仅用 [OS-112 实测源码](#explorer-freeze)。复核工具和包差额，补来宾真实打开、关联接收和冲突处理。Win 主线改进另排 |
-| [Launcher-006](../../../../auto-launcher/docs/reports/plan-006.md) · auto-launcher | 77、79 通过。75 和对照 72 的 AV 启动均因缺少 `process.spawn` 绑定失败 | 修复受支持的启动路径，在独立窗和 RQ 上核真实启动、回执、拒绝与回收，复查 A2R |
-| [Config-019](../../../../auto-os-config/docs/reports/plan-019.md) · auto-os-config 与制包负责人 | 141 通过。143、145 的 A2R 验证脚本覆盖 `AUTOTERM_ENGINE_DLL`，被 SD-03 拒绝 | 按 `--native-lib` 随包绑定，去掉覆盖变量，重跑两窗保存与 PTY。保留篡改拒绝和恢复，诊断正例不抵原场景 |
+| [Explorer-018](../../../../auto-explorer/docs/reports/plan-018.md) · auto-explorer | 66、70 通过。64 沿用 OS-112 同源通过证据，OS-113 四次调试重放失败仍保留 | 68 通过。仅用 [OS-112 实测源码](#explorer-freeze) |
+| [Launcher-006](../../../../auto-launcher/docs/reports/plan-006.md) · auto-launcher | 75、77、79 通过，AV 启动回归已修复 | 72 恢复通过，保留缺少 `process.spawn` 绑定的首败 |
+| [Config-019](../../../../auto-os-config/docs/reports/plan-019.md) · auto-os-config 与制包链 | 141、143、145 通过，A2R 清除 `AUTOTERM_ENGINE_DLL` 覆盖并核对随包库 | 139 通过，保留 SD-03 首败与 5 项侧车负控 |
 
-**KVM/QEMU Aunix/ARM64。** [OS-111 §6](../../../../auto-os/docs/reports/plan-111.md) 三项中 Config PTY 已在 [OS-112 §4、§6](../../../../auto-os/docs/reports/plan-112.md) 补齐。Notes 的新增按钮在 480×320 被裁切，Explorer 的 MCP 行操作未触发 `xdg-open`。按候选补中文新增、保存与重开，以及真实打开、接收和冲突处理证据。已有证据可按子项复用，Linux 结果不能代签来宾。若不适用，需记录具体范围裁定。
-
-**已归档的输入**　[OS-110](../../../../auto-os/docs/reports/plan-110.md) 窗口层 16/20、Term 真窗 11/13。[UI-287](../../../../auto-ui/docs/reports/plan-287.md) 已完成离线修复。复验时结合 [Explorer-018](../../../../auto-explorer/docs/reports/plan-018.md) 复核 64、66、70 行与 68 对照。核 [Launcher-006](../../../../auto-launcher/docs/reports/plan-006.md) 75、77、79 行及 [Config-019](../../../../auto-os-config/docs/reports/plan-019.md) 141、143、145 行的候选等价性。
-
-[OS-111](../../../../auto-os/docs/reports/plan-111.md) 来宾 A2R 两窗 10 格通过、AV 开发轨 10 格排除。OS-112 另核 Notes 中文保存与重开、Explorer 实际打开与冲突、Config 页面内 PTY。Linux 和来宾证据不能相互抵扣。来宾的 Config 页面内 PTY 已验，Notes 的小窗裁切和 Explorer 的打开动作仍有自动化限制。
+**KVM/QEMU Aunix/ARM64。** [OS-111 §6](../../../../auto-os/docs/reports/plan-111.md) 的 Config PTY 已在 [OS-112](../../../../auto-os/docs/reports/plan-112.md) 验证。[OS-113 §4](../../../../auto-os/docs/reports/plan-113.md) 在独立窗和 RQ 补齐 Notes 中文保存与重开、冻结 Explorer 实际打开、接收与冲突处理，并复验密封 Config 的 PTY。保留 480×320 裁切和原自动化未发出 `xdg-open` 的记录，交互通过不代表小窗布局已修复。
 
 **原案边界**　[OS-105](../../../../auto-os/docs/plans/archive/105-m35-spark-apps-acceptance.md) 已归档 6/6。29 入口、28 产品、113 格、146 行，48 已验、6 失败、1 阻塞、91 未验。三个产品案接首发 9 个未验业务场景。AutoTerm 的版本差额和 S5b-K 另列，均不在这 9 行中。原五款的来源案、Man-007、Man-009、1413 已归档，具体分工见交接表。
 
@@ -77,17 +81,17 @@ W1 [1399](../../plans/archive/1399-m35-windows-language-aac-acceptance.md)、W2 
 
 ## 5. 遗留债务与后续复验
 
-[1420 §6、§7](../../reports/plan-1420.md) 新登记三项开放债务。下表列出各自的关闭条件，状态以[债务台账](../../plans/KNOWN-DEBT-AND-RISKS.md)及后续同版复验为准。
+[1420 §6、§7](../../reports/plan-1420.md) 签收时登记三项开放债务。OS-113 已关闭两项 Spark 债务，Windows 批次复验仍开放，状态以[债务台账](../../plans/KNOWN-DEBT-AND-RISKS.md)及后续同版复验为准。
 
 | 编号 | 责任方 | 复验范围 |
 |---|---|---|
-| `D-M35-OS112-LAUNCHER-AV` | auto-launcher | 处理 AV 缺少 `process.spawn` 的调用，在 Spark 重验独立窗与 RQ。OS-105 第 72 行发生回归，第 75 行未验 |
-| `D-M35-OS112-CONFIG-A2R-SD03` | auto-os-config 与制包链 | 采用 `--native-lib` 随包密封，去掉 `AUTOTERM_ENGINE_DLL` 覆盖，在 Spark 重验第 143、145 行 |
-| `D-BATCH-1420-WEB-SUBSTR-TEST` | a2x-rust / PLAN-041 维护方 | 对照 Unicode 标量发射语义核实旧断言，复验 `cargo t auto-generation-core` 63/63 和下轮批量回归 |
+| `D-M35-OS112-LAUNCHER-AV` | auto-launcher | **Spark 已关闭**。OS-113 第 72、75 行独立窗与 RQ 均通过 |
+| `D-M35-OS112-CONFIG-A2R-SD03` | auto-os-config 与制包链 | **Spark 已关闭**。OS-113 第 143、145 行密封侧车通过 |
+| `D-BATCH-1420-WEB-SUBSTR-TEST` | Windows · a2x-rust / PLAN-041 维护方 | **待 Win 复验**。1440 r2 `d8c5c19db` 已更新断言，Linux 61/61。Windows 核 `cargo t auto-generation-core` 63/63 和下轮 `cargo t all`，保留原 34/35 |
 
 - **历史债务**　[1401](../../plans/archive/1401-m35-windows-milestone-signoff.md) 的 `D-1401-01～04` 涉及 Windows 打包、Notes 逐字输入、共用 target 的 Web 源定位及 UI-271 平台断言。[1419 §8](../../reports/plan-1419.md) 的 AV 超时 `D-1129-04` 和 OS-108/109 的安装、应用、恢复及观察项按原状态转交各责任仓。
 - **已复验关闭**　S-07 规范摘要在 [1400](../../plans/archive/1400-m35-windows-native-abi-acceptance.md) 整批 35/35 中复验通过。1419 的 AAC 摘要由 1445 修复，1420 复验 44/44。两次修复均保留各自首次失败。
-- **来宾限制**　Notes 在 480×320 下裁切 `+`，Explorer 自动化行未发出 `xdg-open`。Linux 实证单列。非首发 89 行按[原裁定](#after-m8)移交。
+- **来宾补验**　Notes 与 Explorer 的对应业务已在 [Spark 来宾](#spark) 补验。非首发 89 行按[原裁定](#after-m8)移交。
 
 **两端批次分开核对。** [1440 的 Spark 批次](../../reports/plan-1440.md) 与 [1420 的 Windows 批次](../../reports/plan-1420.md) 分别保留原始结论。检查 [回归记录](../../plans/.last-batch-regression.json) 时同时核对平台和覆盖提交。1440 T-11 所需历史对象 `e45399a633a1dcf74f70943cf2d2c663791589a6` 在 Spark 缺失，由维护者核对来源，详见[债务台账](../../plans/KNOWN-DEBT-AND-RISKS.md)。
 
@@ -115,7 +119,7 @@ W1 [1399](../../plans/archive/1399-m35-windows-language-aac-acceptance.md)、W2 
 | B09-A | [UI-286 · B09](../../../../auto-ui/docs/plans/archive/286-m3-graphics-media-devices.md) | [UI-261 · B06](../../../../auto-ui/docs/plans/archive/261-m3-desktop-input-and-file-services.md)、[OS-102 · W3b](../../../../auto-os/docs/plans/archive/102-m35-aunix-wayland-acceptance.md)、[OS-108 · D06](../../../../auto-os/docs/plans/archive/108-m3-release-candidate-freeze.md)、[OS-109 · J02](../../../../auto-os/docs/plans/archive/109-m3-installed-system-acceptance.md) | 核设备、缩放和平台播放。保留 OS102-B09A-MEDIA-RQ-RESIDUAL，非首发播放器端到端移交 M8 后。 |
 | S5b-W | [OS-105 · S5b](../../../../auto-os/docs/plans/archive/105-m35-spark-apps-acceptance.md) | [UI-278 · W3a](../../../../auto-ui/docs/plans/archive/278-m35-windows-ui-desktop-acceptance.md) | 按 29 入口盘点、五款范围核实 Windows 支持和回退，W3a 原缺项已由 1401 闭项，1420 已核换版差额。 |
 | S5b-A | [OS-105 · S5b](../../../../auto-os/docs/plans/archive/105-m35-spark-apps-acceptance.md) | [OS-102 · W3b](../../../../auto-os/docs/plans/archive/102-m35-aunix-wayland-acceptance.md) | OS-102 已核五款及 H4。非首发 48 键按 W3b 裁定记录，安装态差额仍走 OS-108、109。 |
-| S5b-K | [OS-105](../../../../auto-os/docs/plans/archive/105-m35-spark-apps-acceptance.md)、[OS-110](../../../../auto-os/docs/plans/archive/110-m35-spark-window-validation.md)、[Explorer-018](../../../../auto-explorer/docs/plans/archive/018-m35-spark-window-file-operations.md)、[Launcher-006](../../../../auto-launcher/docs/plans/archive/006-m35-spark-launch-receipts.md)、[Config-019](../../../../auto-os-config/docs/plans/archive/019-m35-spark-window-settings-pty.md) | [OS-111](../../../../auto-os/docs/plans/archive/111-m35-aunix-arm64-first-apps.md)、[1445](../../plans/archive/1445-m35-spark-explorer-aac-term-repairs.md) → [OS-112](../../../../auto-os/docs/plans/archive/112-m35-spark-arm64-joint-revalidation.md) → [1420](../../plans/archive/1420-m35-joint-milestone-signoff.md) | Spark 至 Aunix/ARM64 目标制备、来宾真实窗口、服务、拒绝与回退，1420 已核对矩阵及恢复证据，保留两项来宾限制。OS-103 仅作 Counter 基准。 |
+| S5b-K | [OS-105](../../../../auto-os/docs/plans/archive/105-m35-spark-apps-acceptance.md)、[OS-110](../../../../auto-os/docs/plans/archive/110-m35-spark-window-validation.md)、[Explorer-018](../../../../auto-explorer/docs/plans/archive/018-m35-spark-window-file-operations.md)、[Launcher-006](../../../../auto-launcher/docs/plans/archive/006-m35-spark-launch-receipts.md)、[Config-019](../../../../auto-os-config/docs/plans/archive/019-m35-spark-window-settings-pty.md) | [OS-111](../../../../auto-os/docs/plans/archive/111-m35-aunix-arm64-first-apps.md)、[1445](../../plans/archive/1445-m35-spark-explorer-aac-term-repairs.md) → [OS-112](../../../../auto-os/docs/plans/archive/112-m35-spark-arm64-joint-revalidation.md) → [1420](../../plans/archive/1420-m35-joint-milestone-signoff.md) | Spark 至 Aunix/ARM64 目标制备、来宾真实窗口、服务、拒绝与回退，1420 已核对矩阵及恢复证据。签收后的 [OS-113](../../../../auto-os/docs/reports/plan-113.md) 已补齐两项来宾交互。OS-103 仅作 Counter 基准。 |
 
 <a id="after-m8"></a>
 
@@ -143,7 +147,7 @@ W1 [1399](../../plans/archive/1399-m35-windows-language-aac-acceptance.md)、W2 
 
 ### OS-112 交付快照
 
-**2026-12-24 已推送的交接版本。** T-01 从下表起查，执行时记录完整 SHA、锁文件和实际加载件。以下为本次交接快照，OS-113 按上面的 Explorer 冻结规则复验。1420 已归档，签收版本以其报告为准。变基映射和原树重建方法见 `git -C auto-os show -s bed56a4`。
+**2026-12-24 OS-112 历史快照。** OS-113 的新组合版本见[收尾顺序](#win-followup)。1420 已归档，签收版本以其报告为准。变基映射和原树重建方法见 `git -C auto-os show -s bed56a4`。
 
 | 仓库 | OS-112 采用版本 | 推送版本与核对重点 |
 |---|---|---|
