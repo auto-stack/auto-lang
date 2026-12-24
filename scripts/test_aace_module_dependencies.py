@@ -677,8 +677,10 @@ class IdentityUnit(unittest.TestCase):
                 for hit in hits:
                     self.assertEqual((hit["start"], hit["end"]), (str(IDENTITY_UNIT), owner))
                     self.assertRegex(hit["where"], r"profile_identity\.rs:\d+$")
-                self.assertIn(f"identity.unit.reverse-edge: tests/aac-syntax/src/m4_profiles/"
-                              "profile_identity.rs:", done.stdout)
+                self.assertIn(f"VIOLATION identity.unit.reverse-edge {IDENTITY_UNIT} -> {owner} "
+                              f"({IDENTITY_UNIT}:", done.stdout)
+                self.assertIn(f"  reason: the identity unit may not reference {owner}", done.stdout)
+                self.assertIn(f"  path: {IDENTITY_UNIT} -> {owner} [", done.stdout)
 
     def test_a_mention_inside_a_comment_or_string_is_not_a_reference(self):
         self.edit(IDENTITY_UNIT, lambda text: text.replace(
@@ -720,7 +722,8 @@ class IdentityUnit(unittest.TestCase):
         probe = self.copy / "tests/aac-syntax/src/zz_identity_probe.rs"
         self.addCleanup(probe.unlink, True)
         probe.write_text("use crate::m4_profiles::profile_identity::IdentityFacts;\n"
-                         "use crate::m4_profiles::custom_identity_source;\n", encoding="utf-8")
+                         "pub fn probe(b: &crate::m4_profiles::ValidatedBundle) -> String {\n"
+                         "    custom_identity_source(b)\n}\n", encoding="utf-8")
         done = self.check()
         self.assertEqual(done.returncode, 1, done.stdout)
         gaps = load_summary(ARTIFACTS / "t-identity.json")["gaps"]
@@ -837,7 +840,8 @@ class IdentityReads(unittest.TestCase):
         by_config = {item["config"]: item for item in report["identity"]}
         good, wrong = by_config["auto-plain"], by_config["aac"]
         self.assertEqual(good["bad"], [])
-        self.assertEqual(good["override"]["sha256"], sha256(ASM / "auto-plain" / "profile_identity.at"))
+        self.assertIsNone(good["override"])
+        self.assertEqual(wrong["override"]["sha256"], sha256(ASM / "auto-plain" / "profile_identity.at"))
         self.assertIn("config_name", wrong["bad"])
         self.assertIn("grammar_id", wrong["bad"])
         self.assertIn("n_rules", wrong["bad"])
@@ -849,7 +853,8 @@ class IdentityReads(unittest.TestCase):
         done = self.check("--report", out)
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertEqual(self.kinds("violations"), ["identity.value.mismatch"])
-        self.assertIn("identity.value.mismatch: identity aac: ['config_name'", done.stdout)
+        self.assertIn("identity.value.mismatch: identity aac: ['config_name', 'domain_map_hash', "
+                      "'grammar_id'", done.stdout)
 
     def test_changed_identity_missing_module_and_wrong_order_never_publish(self):
         """Reopen refuses a changed identity, a missing module and a renamed
@@ -952,7 +957,9 @@ class IdentityReads(unittest.TestCase):
         hit = [v for v in load_summary(ARTIFACTS / "t-read.json")["violations"]
                if v["kind"] == "identity.reverse-edge"][0]
         self.assertEqual((hit["start"], hit["end"]), ("app::profile_identity", "app::paged"))
-        self.assertIn("identity.reverse-edge: identity aac/app::profile_identity:1:", done.stdout)
+        self.assertIn("VIOLATION identity.reverse-edge app::profile_identity -> app::paged "
+                      "(identity aac/app::profile_identity:1)", done.stdout)
+        self.assertIn("  path: app::profile_identity -> app::paged [text-import app.paged.paged_len]", done.stdout)
         # 4. a call that leaves the reader for a non-identity target
         crafted = json.loads(json.dumps(report))
         crafted["identity"][0]["run"]["calls"].append({"from": "main", "to": "p3_appm16_semantic_tree_row_count"})
