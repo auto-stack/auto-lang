@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1453
-status: executing
+status: execution_done
 feature_name: "M4 · 生成前端增量诊断与持久恢复"
 author: [Codex]
 created_at: 2026-12-24
@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-incremental-driver.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 0
+current_step: 4
 total_steps: 6
 ---
 
@@ -79,10 +79,10 @@ work、review 运行 `cargo test --offline --locked -p ace-aac-syntax-conformanc
 
 Spark 主检出 `master` 仅维护计划与路线。使用已从 `aace-dev@3282820921` 建立的 `plan-1453-dev` 专树 `~/.codex/worktrees/lang-1453/auto-lang`。登记 `P=~/autostack/plan-artifacts/plan-1453`，本案材料和外置缓存只写该目录，仓间依赖用真实同级检出，不建链接。每步按任务号登记进度，§9 留实际提交、命令、首败、复验、执行与排除数、耗时和未验项。
 
-- [ ] T-01 · work · 接 1451，冻结真实锁和文法，核 `incremental.rs`、`frontend_cache.at` 的复用条件与首次差异。V-01、03，AC-01。
-- [ ] T-02 · work · 接 T-01，在 `incremental.rs` 接生成版跨步状态与独立冷预期，补诊断和反例。V-01～03，AC-01。
-- [ ] T-03 · work · 接 T-02，在 `store.rs`、`session_restore.rs` 与缓存示例补跨进程恢复、错代和中断。V-04、05，AC-02。
-- [ ] T-04 · work · 接 T-03，按 §6 跑全案对照与固定组，交复用与退回分类。AC-01、02。
+- [x] T-01 · work · 接 1451，冻结真实锁和文法，核 `incremental.rs`、`frontend_cache.at` 的复用条件与首次差异。V-01、03，AC-01。
+- [x] T-02 · work · 接 T-01，在 `incremental.rs` 接生成版跨步状态与独立冷预期，补诊断和反例。V-01～03，AC-01。
+- [x] T-03 · work · 接 T-02，在 `store.rs`、`session_restore.rs` 与缓存示例补跨进程恢复、错代和中断。V-04、05，AC-02。
+- [x] T-04 · work · 接 T-03，按 §6 跑全案对照与固定组，交复用与退回分类。AC-01、02。
 - [ ] T-05 · review · 接 T-04，独立核跨步状态、冷预期与代际。AC-03。
 - [ ] T-06 · merge · 接 T-05 通过，核冻结并集和批次，合回 `aace-dev`，沉淀 SD-01、报告与路线，归档并守卫清理。AC-04。
 
@@ -92,6 +92,51 @@ Spark 主检出 `master` 仅维护计划与路线。使用已从 `aace-dev@32828
 
 2026-12-24 · 排期更新。`plan-1453-dev` 已从 `aace-dev@3282820921` 建树，含 1451 的 `9ed84a22fc` 和 1450 的事件入口。按 [1451 交接](../reports/plan-1451.md) 以 `auto-parser@c72274ca65aeb6cad5f6ffbe3a600597f8321b4b` 在本树复建。1449 未合入时沿用 1406，独立准备 Gen1、编辑状态与缓存，不等 1449、1452 或 UI。已见本案专树 `tests/aac-syntax/tests/m4/incremental.rs` 的跨步编辑与冷建对照改动，以及本案材料目录的 T-02 试跑记录。当前 `executing` 0/6，T-01 的锁、文法及复建证据与 T-02 的验收结果待负责人回填。
 
+2026-12-24 · stage: work · PLAN-1453 r1 · outcome: execution_done · next: review / T-05（AC-03）。
+
+- **树与基线**：`~/.codex/worktrees/lang-1453/auto-lang`，`plan-1453-dev`，基线 `aace-dev@3282820921`。提交：`1530193f6d`（T-01/T-02 生成版跨步链）、`5855d9731c`（T-03 跨进程恢复、错代与中断）、`618d40d2c`（SD-01，docs-only）。重锁身份不变：`auto` 闭包 `3ee3c586…`、`auto-plain` `d433f370…`（与 [1451 报告](../reports/plan-1451.md) 一致）。
+- **范围**：`tests/aac-syntax/tests/m4/incremental.rs`（+10 用例）、`tests/incremental/tests/session_restore.rs`（+2 用例与子进程探针）、`tests/incremental/tests/store.rs`（+1）、`tests/incremental/support/frontend_cache_cases.at`（+`generation_sequence_report`）、`tests/aac-syntax/examples/m5-frontend-cache.rs`（宿主修复、钩子、变异体、+8 用例）、`docs/specs/auto-ac/aac-incremental-driver.md`（SD-01）。1451 的包、锁与装配器只读。
+- **V-01～03（AC-01）**：生成版 100 步连续有效/错误/修复混合编辑，每步 token、CST、诊断与投影 AST 同独立冷解析一致，10 个错误步有诊断；路径与诊断数同 Rust 运行时。1096 删/补 `}` 两步为明确冷建（`fb=2`，Rust `NoConvergence`）；Config 单顶层声明、八配置 `rule_is_reuse=false`，走增量词法路径、候选 0。词法诊断前缀保留、后缀平移、重扫区删除/新增；跨 256/512 页界；越界与标量中间的编辑被拒；两类状态篡改与强制冷建对照均被识别。
+- **V-04/05（AC-02）**：六轴、删身份、换包、损坏记录在独立工作进程拒绝并具名；损坏→隔离代冷建修复→下一进程命中成链；身份比较变异体在六轴记录上准入而真实闭包拒绝。新代写入中断（记录已入库、根与指针未切，退出码 70）后指针与旧代不变，新进程热读最近良品。持久 AV 会话以子进程严格恢复：四种坏身份记录具名拒绝后愈合；被拒编辑、过期候选、取消候选不替换最近良品，新进程观察到它并再编辑等于重建。
+- **发现**：F-01 生成版 `parse_tokens_with_reuse` 每次至多嫁接一个前缀声明、尾部候选从不嫁接（1451 单步入口独立复现；Rust 同步复用 1/2/2/2/4/6，生成版 1/0/1/1/1/1），内容与冷解析一致，冻结实测值并交 Parser。F-02 缓存示例宿主原在冷建成功后无条件改写可见性指针，启动于旧代的晚到提交会把指针拉回；已改为“任务被交予指针且提交时指针未变”才切换（`stale_generation`/码 5），去掉该比较的变异核对复现回归。
+- **限制**：生成版链驱动每步两次完整解析，a2x 默认预算 2^24 约 25 步耗尽，100 步用例显式 `A2X_RT_BUDGET=134217728`。原生闭包首次构建约 3.6 秒，故每例最多两个闭包。目标目录新旧由调用方保证，宿主不按路径判断。
+
+§6 命令（Spark Linux ARM64，`rustc 1.100.1`，提交 `618d40d2c`，材料 `~/autostack/plan-artifacts/plan-1453`，日志 `logs/`）：
+
+| 范围 | 结果 | 准备/耗时 |
+|---|---|---|
+| `cargo test --offline --locked -p ace-aac-syntax-conformance --features portable-frontend --test portable_frontend m4::incremental` | 17 通过、0 排除 | 冷缓存逐例 3.5～7.7 s；整组 4.5 s |
+| `cargo test --offline --locked -p ace-aac-incremental-conformance --test session_restore --test store` | 12 + 12 通过 | 3.5 s + 17.2 s；新例 1.9 / 0.7 / 0.2 s |
+| `cargo test … --example m5-frontend-cache`（`prepare --config auto`、`auto-plain` 后） | 23 通过 | 准备 10.2 s/包（含变异体）；整组 93.7 s |
+| `cargo t ace-aac ace-aac-incremental ace-aac-frontend ace-syntax --run-prepared` | 全 PASS：28/0、41/0、143/3（既有 ignore）、180/0 | `prepare-gen1` 80.5 s（`AAC1053_GEN1_DIR=$P/gen1/run1`）；`--prepare-only` 34.4 s；执行 189 s（frontend 组 171 s） |
+
+新用例（均 ≤10 s，含准备与清理）：
+
+| 用例 | 行为与判据 | 实测 |
+|---|---|---|
+| `v01_generated_scalar_100_step_chained_mixed_edits` | 100 步链式状态对独立冷解析，路径同 Rust | 4.58 s |
+| `v01_generated_replays_1096_and_config_with_reuse_causes` | 1096 两次冷建原因、Config 文法适用性 | 7.66 s |
+| `v02_generated_lex_diags_prefix_rescan_suffix` | 前缀/重扫/后缀词法诊断与强制冷建对照 | 7.32 s |
+| `v02_generated_edits_across_page_boundary_and_out_of_range` | 跨 256/512 页界、越界拒绝 | 7.30 s |
+| `v02_generated_comparator_detects_corrupted_suffix_coordinates` | 后缀坐标篡改被检出 | 3.77 s |
+| `v02_generated_comparator_detects_dropped_prior_diagnostic` | 丢弃旧诊断记录被检出 | 7.32 s |
+| `v03_generated_reopen_and_invalidation_witnesses` | 同输入重开、单声明失效的候选集 | 7.40 s |
+| `v03_generated_reuse_disabled_same_output_different_path` | 禁用复用：内容同、计数异 | 3.60 s |
+| `v03_generated_error_declaration_not_offered_on_next_step` | 错误声明下一步不再候选 | 4.17 s |
+| `v03_generated_graft_deficit_frozen_against_rust_runtime` | F-01 冻结表（1451 单步入口） | 3.51 s |
+| `v04_new_process_{schema_profile_overlay,dialect_generator_artifact}_axes_refuse` | 六轴在独立进程拒绝并定轴 | 6.64 / 6.60 s |
+| `v04_new_process_missing_identity_and_swapped_package_refuse` | 删身份、换包拒绝与准入对照 | 7.49 s |
+| `v04_new_process_corrupt_record_then_repair_and_reopen_hits` | 损坏→隔离修复→下一进程命中 | 6.83 s |
+| `v04_identity_comparison_mutation_is_caught` | 变异体准入、真实闭包拒绝 | 8.19 s |
+| `v05_interrupted_generation_write_keeps_last_good_visible` | 中断后指针不动，新进程读良品 | 6.77 s |
+| `v05_old_generation_publish_cannot_override_newer_visible` | 晚到旧代 `stale_generation` | 6.81 s |
+| `v05_write_into_old_generation_stays_invisible` | 旧库写入不切换指针 | 6.88 s |
+| `session_restore::v04_new_process_refuses_bad_identity_records_then_heals` | 子进程严格恢复四种坏记录 | 0.68 s |
+| `session_restore::v05_new_process_observes_latest_good_and_restored_edit_matches_rebuild` | 子进程观察良品并再编辑 | 0.23 s |
+| `store::v05_generation_sequence_publish_never_regresses_visible` | 守卫发布码代际次序 | 1.93 s |
+
+未验：Windows/Aunix 与真实宿主接入（M8.5）；F-01 修复前的完整复用率。合并前由 merge 复核冻结并集与未执行项（AC-04）。
+
 ## 10. 待澄清事项
 
-本案负责人在 T-01 区分 1096、Config 的零复用是文法适用性、明确退回还是实现缺陷。生成器缺陷交 Parser，锁或装配问题交语言仓负责人，在修复组合重放前不得以无条件冷建代替增量验收。
+T-01 已区分：1096 是明确冷建，Config 是文法适用性；另发现生成器缺陷 F-01（声明嫁接亏损），交 Parser，修复组合重放前不以无条件冷建代替增量验收。锁与装配未发现问题。
