@@ -85,8 +85,15 @@ def main() -> int:
     gen1 = str(Path(args.gen1).resolve())
     root = Path(args.state_root).resolve()
     if root.exists():
-        shutil.rmtree(root)
-    root.mkdir(parents=True)
+        if not root.is_dir() or any(root.iterdir()):
+            print(
+                "verify_external: --state-root must be a new or empty directory; "
+                f"refusing to overwrite {root}",
+                file=sys.stderr,
+            )
+            return 2
+    else:
+        root.mkdir(parents=True)
 
     checks = Checks()
     requests = root / "requests"
