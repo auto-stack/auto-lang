@@ -138,12 +138,12 @@ W1 的 [1352 语言矩阵](plans/archive/1352-m3-language-feature-matrix.md)、[
 | [D0～D7 开发环境迁移](design/83-spark-native-linux-and-arm64.md#spark-first) | D0/D1 先交分工与测试底账，D2/D3/D5 实证语言、AAC 和普通 UI，D6 由 Windows 接定向回归 | D4 接 S3c/d 做 ARM64 执行适配，D7 逐项核成本、覆盖与回退。完整 AAC 自举留在 M7 |
 | [L1、L2 本地 Linux](design/strategy/v06-m35-delivery-roadmap.md#local-linux) | Spark 部署 Weston 并排除 X11 回退。OS-103 已验证 ARM64 KVM 来宾的 COSMIC 和 Counter，OS-105 已归档，OS-111 已交多应用与目标制备，OS-112 按采用版复验 | 按实测决定可用范围。ARM64 发行不在本期承诺内，试验受限可保留原路径 |
 | [M3.5 过渡验收](design/strategy/v06-m35-delivery-roadmap.md#w-route) | W1、W2、W3a 和 W3b 已归档，原 W3a 的 15 个待验键已在 W4 闭项 | [1401](plans/archive/1401-m35-windows-milestone-signoff.md) 已签收，221 通过、53 批准不适用，交 S5d 复核差额 |
-| S5 | 核 29 入口的范围、五款业务、工具、成本和回退。原表 89 行移交 M8 完成后 | S5d 接 W4、Linux/ARM64 与 Aunix/ARM64 证据联合签收 M3.5，向 M4～M13 交付适用范围 |
+| S5 | 核 29 入口的范围、五款业务、工具、成本和回退。原表 89 行移交 M8 完成后 | ✅ S5d 已完成**有条件联合签收**并归档（[报告](reports/plan-1420.md)），45/45 单元闭项，开放债务交 M4～M13 |
 
-M3.5 的 S 25、X 5、D 8、W 5、L 2 共 **45 个交付单元**。[S5b 首轮五案](design/strategy/v06-m35-delivery-roadmap.md#s5b)已归档。新增两份 Spark 计划沿用 S5b 的计数，本轮只授权规划。
+M3.5 的 S 25、X 5、D 8、W 5、L 2 共 **45 个交付单元**（**45/45 已归档**）。[S5b 首轮五案](design/strategy/v06-m35-delivery-roadmap.md#s5b)、[1445](plans/archive/1445-m35-spark-explorer-aac-term-repairs.md)、[OS-112](../../auto-os/docs/plans/archive/112-m35-spark-arm64-joint-revalidation.md) 与 [1420](plans/archive/1420-m35-joint-milestone-signoff.md) 均已归档。
 
-- **Spark**　在 Linux/ARM64 由 [1445](plans/1445-m35-spark-explorer-aac-term-repairs.md) 合并处理 Explorer、AAC、AutoTerm。[OS-112](../../auto-os/docs/plans/112-m35-spark-arm64-joint-revalidation.md) 可同步准备，接 1445 候选后分别复验 Linux/ARM64 和 KVM/QEMU Aunix/ARM64。
-- **Win**　[1420](plans/1420-m35-joint-milestone-signoff.md) 可并行核候选、Windows/x86-64 及 Aunix/x86-64 证据。T-04 汇合两份 Spark 交付，复核原 1397 双宿主制备、OS-100 与 OS-102 的发行及恢复路径后联合签收。详见[并行顺序](design/strategy/v06-m3-m35-execution.md#sequence)。
+- **Spark**　[1445](plans/archive/1445-m35-spark-explorer-aac-term-repairs.md) 已归档（`pass` 0/8，修复 Explorer AV/RQ 打开、AAC `AD89A6904D953C7A` 与 AutoTerm 侧车）；[OS-112](../../auto-os/docs/plans/archive/112-m35-spark-arm64-joint-revalidation.md) 已归档（`pass` 0/5，Linux 20/20 与 S5b-K 10 A2R pass / 10 AV excluded）。
+- **Win**　[1420](plans/archive/1420-m35-joint-milestone-signoff.md) 已完成 **M3.5 S5d 有条件联合签收**并归档（[报告](reports/plan-1420.md)，`T-07` `cargo t all` 34/35 PASS / 1 FAIL，关闭 `D-BATCH-1419-AAC-ROADMAP-PIN`，登记 `D-M35-OS112-LAUNCHER-AV`、`D-M35-OS112-CONFIG-A2R-SD03` 与 `D-BATCH-1420-WEB-SUBSTR-TEST`）。
 
 非首发 89 行保留到 [M8 完成后](design/strategy/v06-m3-m35-execution.md#after-m8)。ROS2 板卡及自举认证边界不变。
 

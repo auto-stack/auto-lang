@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1420
-status: reviewed
+status: archived
 feature_name: M3.5 S5d · Windows、Spark 与 Aunix 联合签收
 author: [Codex]
 created_at: 2026-12-20
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case, auto-abi, auto-av, auto-ac]
-current_step: 6
+current_step: 8
 total_steps: 8
 ---
 
@@ -129,8 +129,8 @@ python -B scripts/m35_group_audit.py --out "$P/groups.json"
 - [x] T-04 · work · 接 T-02，先核 OS-101、首轮五案、延期清单、OS-102、L1/L2 和 W4。收 1445 最终交付和 OS-112 正式报告后核同版、集中验收键与未闭项，补 Win 两环境差额。V-02、04，AC-02。
 - [x] T-05 · work · 接 T-03、04，复算 1408、1409，核修复重放与回退，交 §9 分平台结果及 M4～M13 采用表。V-05、06，AC-03。
 - [x] T-06 · review · 接全部 work，独立复核 V-01～06，抽查真实结果和变异拒绝，记录遗漏、告警、规范影响与结论。AC-04。
-- [ ] T-07 · merge · 复审通过后重核冻结差额与受影响完整组并集。按 `docs/plans/.last-batch-regression.json` 核覆盖，在主检出单实例落实十号和里程碑 `cargo t all`，同版去重，保留原排除。核 1445 的 AAC 身份差额和原 43 项，保留 1419 批次首败。V-06，AC-05。
-- [ ] T-08 · merge · 接 T-07，完成联合记录、路线交接与归档，摘要入 §9。核实材料归属、占用与实际路径，更新登记，按仓规经 wt-guard clean 后清理本案树。AC-05。
+- [x] T-07 · merge · 复审通过后重核冻结差额与受影响完整组并集。按 `docs/plans/.last-batch-regression.json` 核覆盖，在主检出单实例落实十号和里程碑 `cargo t all`，同版去重，保留原排除。核 1445 的 AAC 身份差额和原 43 项，保留 1419 批次首败。V-06，AC-05。
+- [x] T-08 · merge · 接 T-07，完成联合记录、路线交接与归档，摘要入 §9。核实材料归属、占用与实际路径，更新登记，按仓规经 wt-guard clean 后清理本案树。AC-05。
 
 ## 9. 复审记录
 
@@ -276,7 +276,12 @@ python -B scripts/m35_group_audit.py --out "$P/groups.json"
 ### 2026-12-24 · stage: review · PLAN-1420 r4 · outcome: pass · next: T-07 cargo t all & T-08 merge
 
 - **用户两项裁定落地**：① 独立 L0 工作树 `fix-cargo-lock-a2r-std-chrono` 已补齐 `Cargo.lock` 缺失的 `a2r-std` `chrono` 条目并快进合入 `master@9fbe2dd587`（SHA-256 `422E0F5160C7604A7C695DB3FA8648177F5D2FF8BB298324B8680265391ED31E`，`wt-guard: clean`，已清理）；`lang-1420` 专树已同步至 `9fbe2dd587`（同时纳入 `a8639af194` `PLAN-035` 宿主 ops，交 `T-07` 覆盖）。② 批准按 M3 `PLAN-1419` 先例执行 **M3.5 S5d 有条件联合签收**，将 `OS-112` 两项跨仓回归具名记入 `KNOWN-DEBT-AND-RISKS.md` 与交付报告，立即推进 `T-06`～`T-08`。
-- **独立终审（`T-06` `[x]`）**：独立只读 `research` 子代理（`df031a4c-40b0-4476-9325-b9bceed8e893`）给出 **`pass`**（0 阻断 / 7 非阻断备注），全部 15 份 `r01` 收据 SHA-256 与 §9 逐字节核对一致，详见 [plan-1420.md](../reviews/plan-1420.md)。无 SD 项、无代码改动、无 `.autoos/specs.json` 写入。
+- **独立终审（`T-06` `[x]`）**：独立只读 `research` 子代理（`df031a4c-40b0-4476-9325-b9bceed8e893`）给出 **`pass`**（0 阻断 / 7 非阻断备注），全部 15 份 `r01` 收据 SHA-256 与 §9 逐字节核对一致，详见 [plan-1420.md](../../reviews/plan-1420.md)。无 SD 项、无代码改动、无 `.autoos/specs.json` 写入。
+
+### 2026-12-24 · stage: merge (T-07 / T-08) · PLAN-1420 r4 · checkpoint: archived
+
+- **`T-07` 主检出单实例 `cargo t all`（`[x]`）**：`master@e12e4d24b8`（代码等同 `9fbe2dd587`，`NEXTEST_TEST_THREADS=4`，`Cargo.lock` `422e0f51...` 零变化，`source_state == prepared_source_state = 2c61f19f...`）：`--prepare-only` exit `0`（`489.035s`，`prepared.json` SHA `44bf2eb8015fc5f62aaa22b056717485d314fcde0a4c1e451df7e4e3027f56ec`）；`--run-prepared` exit `1`（驱动 `164.717s`，总 `165.575s`，`results.json` SHA `5aa1800f0bd520d1c951af807fe5f0f85509cfefa373e127c8a2d0bf7073e107`，`gate_passed: false`）。结果 **34/35 PASS，1 FAIL**（执行 `1,681` 项，排除 `15` 项）：`D-BATCH-1419-AAC-ROADMAP-PIN` 已闭环（`auto-test-cases, case-pilot` **44/44 PASS**）；唯一红项 `auto-generation-core`（62/63）`shared_generation::backend_diagnostic_tests::web_legacy_text_uses_end_or_length_and_preserves_log_calls` 源自 `4eac70aa57` 标量 `substr` 发射变更，登记为 `D-BATCH-1420-WEB-SUBSTR-TEST`。台账 `.last-batch-regression.json` 已保留 `1419` 历史于 `previous`。
+- **`T-08` 联合交付与归档（`[x]`）**：发布 [plan-1420.md](../../reports/plan-1420.md)，登记 `D-M35-OS112-LAUNCHER-AV`（行 72/75）、`D-M35-OS112-CONFIG-A2R-SD03`（行 143/145）、`D-BATCH-1420-WEB-SUBSTR-TEST`，更新 [v06-m35-delivery-roadmap.md](../../design/strategy/v06-m35-delivery-roadmap.md) 与 [roadmap-v0.6.md](../../roadmap-v0.6.md)，`git mv` 归档至 `docs/plans/archive/1420-m35-joint-milestone-signoff.md`（`status: archived`）。无 SD 项、无阶段标签、无 `.autoos/specs.json` 写入。
 
 ## 10. 待澄清事项
 

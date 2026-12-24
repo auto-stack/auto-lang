@@ -1,8 +1,8 @@
 {
-  "last_covered_plan_id": 1419,
-  "timestamp": "2026-12-23T03:24:37Z",
-  "covered_commit": "73cafd8f87585128b59bc6b3395b35f3427ab98d",
-  "command": "cd D:/autostack/auto-lang && $env:NEXTEST_TEST_THREADS=\"4\"; cargo t all --prepare-only --out D:/autostack/plan-artifacts/plan-1419/auto-lang/batch-all/prep && cargo t all --run-prepared D:/autostack/plan-artifacts/plan-1419/auto-lang/batch-all/prep/prepared.json --out D:/autostack/plan-artifacts/plan-1419/auto-lang/batch-all/run",
+  "last_covered_plan_id": 1420,
+  "timestamp": "2026-12-24T11:07:01+08:00",
+  "covered_commit": "e12e4d24b82da20cf53905d2190882c7f1703355",
+  "command": "cd D:/autostack/auto-lang && =\"4\"; python -B scripts/fixed-tests.py all --prepare-only --out D:/autostack/plan-artifacts/plan-1420/auto-lang/r01/batch-all/prep && python -B scripts/fixed-tests.py all --run-prepared D:/autostack/plan-artifacts/plan-1420/auto-lang/r01/batch-all/prep/prepared.json --out D:/autostack/plan-artifacts/plan-1420/auto-lang/r01/batch-all/run",
   "legs": [
     "language-fixed-groups"
   ],
@@ -10,16 +10,16 @@
     "PASS": 34,
     "FAIL": 1,
     "isolated_replay_pass": 0,
-    "executed_atomic_items": 1676,
+    "executed_atomic_items": 1681,
     "invocations": 35,
-    "excluded": 14
+    "excluded": 15
   },
   "preparation": {
     "exit": 0,
-    "wall_seconds": 1071.748,
+    "wall_seconds": 489.035,
     "config_sha256": "2f9da79214a3ce067cbb3fb9e83559b7d4288b28cecb0d87813bddc824190eba",
-    "lock_sha256": "5808a67e99459d7142c40ace3ca1022b62340841a8e63e108ccb2b872d611c40",
-    "prepared_sha256": "0f9d3eefc6a2b63227dc08319706b8f1f1a569fb49c2a6b9eadbb9834ad893c0",
+    "lock_sha256": "422e0f5160c7604a7c695db3fa8648177f5d2ff8bb298324b8680265391ed31e",
+    "prepared_sha256": "44bf2eb8015fc5f62aaa22b056717485d314fcde0a4c1e451df7e4e3027f56ec",
     "selected_groups": [
       "a2r-std",
       "shim-metadata",
@@ -57,18 +57,14 @@
       "auto-generation-core",
       "web-delivery-controls",
       "generated-delivery-controls"
-    ],
-    "invocations": 35,
-    "occupancy": "Windows x64 MSVC only; single-instance main checkout master@73cafd8f87 (unrelated dirty docs & untracked rust/ preserved); 0 concurrent cargo/rustc/sccache/nextest at start; no Linux/WSL."
+    ]
   },
   "execution": {
     "exit": 1,
-    "wall_seconds": 133.182,
-    "driver_seconds": 133.182,
-    "results": "D:/autostack/plan-artifacts/plan-1419/auto-lang/batch-all/run/results.json",
-    "results_sha256": "294642c5dc58c911d19977d6806cedd51c21740859bd9bbf97bb654c7e3c41a5",
-    "source_state": "96ddd97e75c39b3dc64e7f7e278d7d6c01fd9f6fdfd696b886abc8c74e8a789c",
-    "prepared_source_state": "96ddd97e75c39b3dc64e7f7e278d7d6c01fd9f6fdfd696b886abc8c74e8a789c",
+    "driver_wall_seconds": 164.717,
+    "results_sha256": "5aa1800f0bd520d1c951af807fe5f0f85509cfefa373e127c8a2d0bf7073e107",
+    "source_state": "2c61f19f4c38ba6dbb8895d6c94073df05a7543fea9caaaa84b391c0636023de",
+    "prepared_source_state": "2c61f19f4c38ba6dbb8895d6c94073df05a7543fea9caaaa84b391c0636023de",
     "gate_passed": false,
     "groups": [
       {
@@ -144,16 +140,14 @@
       },
       {
         "group": "auto-test-cases+case-pilot",
-        "outcome": "FAIL",
-        "executed": 43,
-        "errors": [
-          "failed or unexpectedly skipped test"
-        ]
+        "outcome": "PASS",
+        "executed": 44,
+        "excluded": 6
       },
       {
         "group": "auto-text-core",
         "outcome": "PASS",
-        "executed": 69,
+        "executed": 72,
         "excluded": 3
       },
       {
@@ -170,7 +164,7 @@
         "group": "auto-macros",
         "outcome": "PASS",
         "executed": 13,
-        "excluded": 9
+        "excluded": 4
       },
       {
         "group": "auto-tool-execution",
@@ -180,7 +174,7 @@
       {
         "group": "auto-terminal-core",
         "outcome": "PASS",
-        "executed": 7
+        "executed": 8
       },
       {
         "group": "auto-val",
@@ -239,7 +233,7 @@
       },
       {
         "group": "auto-generation-core",
-        "outcome": "PASS",
+        "outcome": "FAIL",
         "executed": 63
       },
       {
@@ -256,60 +250,333 @@
   },
   "first_reds": [
     {
-      "group": "auto-test-cases+case-pilot",
-      "test": "aac_baseline::tests::v01_complete_legal_contract_set_admits",
-      "debt": "D-BATCH-1419-AAC-ROADMAP-PIN",
-      "introducing_commit": "7fc2f7dd76"
-    },
-    {
-      "group": "auto-test-cases+case-pilot",
-      "test": "aac_baseline::tests::v02_missing_identity_missing_cl_row_and_fake_na_are_red",
-      "debt": "D-BATCH-1419-AAC-ROADMAP-PIN",
-      "introducing_commit": "7fc2f7dd76"
-    },
-    {
-      "group": "auto-test-cases+case-pilot",
-      "test": "aac_baseline::tests::v03_subject_authority_flip_and_checked_flag_are_red",
-      "debt": "D-BATCH-1419-AAC-ROADMAP-PIN",
-      "introducing_commit": "7fc2f7dd76"
-    },
-    {
-      "group": "auto-test-cases+case-pilot",
-      "test": "aac_baseline::tests::v04_restore_required_with_real_evidence_admits",
-      "debt": "D-BATCH-1419-AAC-ROADMAP-PIN",
-      "introducing_commit": "7fc2f7dd76"
-    },
-    {
-      "group": "auto-test-cases+case-pilot",
-      "test": "aac_baseline::tests::v05_supply_and_platform_mutations_are_red",
-      "debt": "D-BATCH-1419-AAC-ROADMAP-PIN",
-      "introducing_commit": "7fc2f7dd76"
-    },
-    {
-      "group": "auto-test-cases+case-pilot",
-      "test": "aac_baseline::tests::v06_stage_test_producer_and_evidence_policy_are_red",
-      "debt": "D-BATCH-1419-AAC-ROADMAP-PIN",
-      "introducing_commit": "7fc2f7dd76"
+      "group": "auto-generation-core",
+      "test": "shared_generation::backend_diagnostic_tests::web_legacy_text_uses_end_or_length_and_preserves_log_calls",
+      "debt": "D-BATCH-1420-WEB-SUBSTR-TEST",
+      "introducing_commit": "4eac70aa57"
     }
   ],
   "known_reds_seen": [],
   "previous": {
-    "covered_commit": "3d0aafb620586d2f24c4eb7a63eec7548a0ddb4c",
-    "last_covered_plan_id": 1400,
+    "last_covered_plan_id": 1419,
+    "timestamp": "2026-12-23T03:24:37Z",
+    "covered_commit": "73cafd8f87585128b59bc6b3395b35f3427ab98d",
+    "command": "cd D:/autostack/auto-lang && $env:NEXTEST_TEST_THREADS=\"4\"; cargo t all --prepare-only --out D:/autostack/plan-artifacts/plan-1419/auto-lang/batch-all/prep && cargo t all --run-prepared D:/autostack/plan-artifacts/plan-1419/auto-lang/batch-all/prep/prepared.json --out D:/autostack/plan-artifacts/plan-1419/auto-lang/batch-all/run",
+    "legs": [
+      "language-fixed-groups"
+    ],
     "counts": {
-      "PASS": 35,
-      "FAIL": 0,
+      "PASS": 34,
+      "FAIL": 1,
       "isolated_replay_pass": 0,
-      "executed_atomic_items": 1674,
+      "executed_atomic_items": 1676,
       "invocations": 35,
       "excluded": 14
     },
-    "results_sha256": "a1a04b54b33e52497e3f7a144a1b7125c6e6e3e6e1591b8627cc14a81749fea9"
+    "preparation": {
+      "exit": 0,
+      "wall_seconds": 1071.748,
+      "config_sha256": "2f9da79214a3ce067cbb3fb9e83559b7d4288b28cecb0d87813bddc824190eba",
+      "lock_sha256": "5808a67e99459d7142c40ace3ca1022b62340841a8e63e108ccb2b872d611c40",
+      "prepared_sha256": "0f9d3eefc6a2b63227dc08319706b8f1f1a569fb49c2a6b9eadbb9834ad893c0",
+      "selected_groups": [
+        "a2r-std",
+        "shim-metadata",
+        "auto-ape",
+        "auto-atom",
+        "auto-test-case",
+        "auto-gen",
+        "auto-gen-core",
+        "auto-media-core",
+        "auto-lang",
+        "auto-host-runtime",
+        "auto-ace-config",
+        "auto-stdlib-assembly",
+        "auto-api-contract",
+        "auto-s2s",
+        "auto-test-cases",
+        "case-pilot",
+        "auto-text-core",
+        "auto-diagnostics",
+        "auto-project-model",
+        "auto-macros",
+        "auto-tool-execution",
+        "auto-terminal-core",
+        "auto-val",
+        "auto-cache",
+        "auto-playground",
+        "auto-bindgen",
+        "auto-tool-protocol",
+        "auto-api-gen",
+        "infra-meter",
+        "infra-pilot-cli",
+        "infra-ace-policy",
+        "infra-ace-cost-report",
+        "infra-fixed",
+        "auto-generation-core",
+        "web-delivery-controls",
+        "generated-delivery-controls"
+      ],
+      "invocations": 35,
+      "occupancy": "Windows x64 MSVC only; single-instance main checkout master@73cafd8f87 (unrelated dirty docs & untracked rust/ preserved); 0 concurrent cargo/rustc/sccache/nextest at start; no Linux/WSL."
+    },
+    "execution": {
+      "exit": 1,
+      "wall_seconds": 133.182,
+      "driver_seconds": 133.182,
+      "results": "D:/autostack/plan-artifacts/plan-1419/auto-lang/batch-all/run/results.json",
+      "results_sha256": "294642c5dc58c911d19977d6806cedd51c21740859bd9bbf97bb654c7e3c41a5",
+      "source_state": "96ddd97e75c39b3dc64e7f7e278d7d6c01fd9f6fdfd696b886abc8c74e8a789c",
+      "prepared_source_state": "96ddd97e75c39b3dc64e7f7e278d7d6c01fd9f6fdfd696b886abc8c74e8a789c",
+      "gate_passed": false,
+      "groups": [
+        {
+          "group": "a2r-std",
+          "outcome": "PASS",
+          "executed": 119
+        },
+        {
+          "group": "shim-metadata",
+          "outcome": "PASS",
+          "executed": 16
+        },
+        {
+          "group": "auto-ape",
+          "outcome": "PASS",
+          "executed": 41
+        },
+        {
+          "group": "auto-atom",
+          "outcome": "PASS",
+          "executed": 53
+        },
+        {
+          "group": "auto-test-case",
+          "outcome": "PASS",
+          "executed": 169
+        },
+        {
+          "group": "auto-gen",
+          "outcome": "PASS",
+          "executed": 33
+        },
+        {
+          "group": "auto-gen-core",
+          "outcome": "PASS",
+          "executed": 12
+        },
+        {
+          "group": "auto-media-core",
+          "outcome": "PASS",
+          "executed": 62,
+          "excluded": 2
+        },
+        {
+          "group": "auto-lang",
+          "outcome": "PASS",
+          "executed": 78
+        },
+        {
+          "group": "auto-host-runtime",
+          "outcome": "PASS",
+          "executed": 143
+        },
+        {
+          "group": "auto-ace-config",
+          "outcome": "PASS",
+          "executed": 1
+        },
+        {
+          "group": "auto-stdlib-assembly",
+          "outcome": "PASS",
+          "executed": 40
+        },
+        {
+          "group": "auto-api-contract",
+          "outcome": "PASS",
+          "executed": 25
+        },
+        {
+          "group": "auto-s2s",
+          "outcome": "PASS",
+          "executed": 12
+        },
+        {
+          "group": "auto-test-cases+case-pilot",
+          "outcome": "FAIL",
+          "executed": 43,
+          "errors": [
+            "failed or unexpectedly skipped test"
+          ]
+        },
+        {
+          "group": "auto-text-core",
+          "outcome": "PASS",
+          "executed": 69,
+          "excluded": 3
+        },
+        {
+          "group": "auto-diagnostics",
+          "outcome": "PASS",
+          "executed": 1
+        },
+        {
+          "group": "auto-project-model",
+          "outcome": "PASS",
+          "executed": 42
+        },
+        {
+          "group": "auto-macros",
+          "outcome": "PASS",
+          "executed": 13,
+          "excluded": 9
+        },
+        {
+          "group": "auto-tool-execution",
+          "outcome": "PASS",
+          "executed": 54
+        },
+        {
+          "group": "auto-terminal-core",
+          "outcome": "PASS",
+          "executed": 7
+        },
+        {
+          "group": "auto-val",
+          "outcome": "PASS",
+          "executed": 150
+        },
+        {
+          "group": "auto-cache",
+          "outcome": "PASS",
+          "executed": 64
+        },
+        {
+          "group": "auto-playground",
+          "outcome": "PASS",
+          "executed": 16
+        },
+        {
+          "group": "auto-bindgen",
+          "outcome": "PASS",
+          "executed": 48
+        },
+        {
+          "group": "auto-tool-protocol",
+          "outcome": "PASS",
+          "executed": 20
+        },
+        {
+          "group": "auto-api-gen",
+          "outcome": "PASS",
+          "executed": 5
+        },
+        {
+          "group": "infra-meter",
+          "outcome": "PASS",
+          "executed": 14
+        },
+        {
+          "group": "infra-pilot-cli",
+          "outcome": "PASS",
+          "executed": 2
+        },
+        {
+          "group": "infra-ace-policy",
+          "outcome": "PASS",
+          "executed": 12
+        },
+        {
+          "group": "infra-ace-cost-report",
+          "outcome": "PASS",
+          "executed": 67
+        },
+        {
+          "group": "infra-fixed",
+          "outcome": "PASS",
+          "executed": 148
+        },
+        {
+          "group": "auto-generation-core",
+          "outcome": "PASS",
+          "executed": 63
+        },
+        {
+          "group": "web-delivery-controls",
+          "outcome": "PASS",
+          "executed": 19
+        },
+        {
+          "group": "generated-delivery-controls",
+          "outcome": "PASS",
+          "executed": 15
+        }
+      ]
+    },
+    "first_reds": [
+      {
+        "group": "auto-test-cases+case-pilot",
+        "test": "aac_baseline::tests::v01_complete_legal_contract_set_admits",
+        "debt": "D-BATCH-1419-AAC-ROADMAP-PIN",
+        "introducing_commit": "7fc2f7dd76"
+      },
+      {
+        "group": "auto-test-cases+case-pilot",
+        "test": "aac_baseline::tests::v02_missing_identity_missing_cl_row_and_fake_na_are_red",
+        "debt": "D-BATCH-1419-AAC-ROADMAP-PIN",
+        "introducing_commit": "7fc2f7dd76"
+      },
+      {
+        "group": "auto-test-cases+case-pilot",
+        "test": "aac_baseline::tests::v03_subject_authority_flip_and_checked_flag_are_red",
+        "debt": "D-BATCH-1419-AAC-ROADMAP-PIN",
+        "introducing_commit": "7fc2f7dd76"
+      },
+      {
+        "group": "auto-test-cases+case-pilot",
+        "test": "aac_baseline::tests::v04_restore_required_with_real_evidence_admits",
+        "debt": "D-BATCH-1419-AAC-ROADMAP-PIN",
+        "introducing_commit": "7fc2f7dd76"
+      },
+      {
+        "group": "auto-test-cases+case-pilot",
+        "test": "aac_baseline::tests::v05_supply_and_platform_mutations_are_red",
+        "debt": "D-BATCH-1419-AAC-ROADMAP-PIN",
+        "introducing_commit": "7fc2f7dd76"
+      },
+      {
+        "group": "auto-test-cases+case-pilot",
+        "test": "aac_baseline::tests::v06_stage_test_producer_and_evidence_policy_are_red",
+        "debt": "D-BATCH-1419-AAC-ROADMAP-PIN",
+        "introducing_commit": "7fc2f7dd76"
+      }
+    ],
+    "known_reds_seen": [],
+    "previous": {
+      "covered_commit": "3d0aafb620586d2f24c4eb7a63eec7548a0ddb4c",
+      "last_covered_plan_id": 1400,
+      "counts": {
+        "PASS": 35,
+        "FAIL": 0,
+        "isolated_replay_pass": 0,
+        "executed_atomic_items": 1674,
+        "invocations": 35,
+        "excluded": 14
+      },
+      "results_sha256": "a1a04b54b33e52497e3f7a144a1b7125c6e6e3e6e1591b8627cc14a81749fea9"
+    },
+    "notes": [
+      "PLAN-1419 M3 J03 milestone batch regression on Windows x64 MSVC master@73cafd8f87 (76 commits after PLAN-1400 covered_commit 3d0aafb620).",
+      "Batch is NOT all-green: 34/35 invocations PASS, 1 FAIL (auto-test-cases+case-pilot: 37/43 PASS, 6 FAIL), 1676 executed, 14 excluded, gate_passed=false.",
+      "All 6 failures share one stale doc-hash pin (D-BATCH-1419-AAC-ROADMAP-PIN): commit 7fc2f7dd76 updated docs/design/strategy/aac-delivery-roadmap.md without refreshing crates/auto-lang/test/cases/ace-m2/aac-baseline-1044/contract-profile.tsv:4 (788A30D4072F37B0 -> ec482bccd7d5ba0dd768d994c3f8260ec5e8c5fb0e6c7b8bcead6cb088fddab9). Zero language/runtime/product code regression.",
+      "No Linux/WSL or ACE stress/perf suites executed on Windows. Unrelated dirty docs and untracked rust/ on master preserved untouched; source_state == prepared_source_state = 96ddd97e75c39b3dc64e7f7e278d7d6c01fd9f6fdfd696b886abc8c74e8a789c."
+    ]
   },
   "notes": [
-    "PLAN-1419 M3 J03 milestone batch regression on Windows x64 MSVC master@73cafd8f87 (76 commits after PLAN-1400 covered_commit 3d0aafb620).",
-    "Batch is NOT all-green: 34/35 invocations PASS, 1 FAIL (auto-test-cases+case-pilot: 37/43 PASS, 6 FAIL), 1676 executed, 14 excluded, gate_passed=false.",
-    "All 6 failures share one stale doc-hash pin (D-BATCH-1419-AAC-ROADMAP-PIN): commit 7fc2f7dd76 updated docs/design/strategy/aac-delivery-roadmap.md without refreshing crates/auto-lang/test/cases/ace-m2/aac-baseline-1044/contract-profile.tsv:4 (788A30D4072F37B0 -> ec482bccd7d5ba0dd768d994c3f8260ec5e8c5fb0e6c7b8bcead6cb088fddab9). Zero language/runtime/product code regression.",
-    "No Linux/WSL or ACE stress/perf suites executed on Windows. Unrelated dirty docs and untracked rust/ on master preserved untouched; source_state == prepared_source_state = 96ddd97e75c39b3dc64e7f7e278d7d6c01fd9f6fdfd696b886abc8c74e8a789c."
+    "PLAN-1420 M3.5 S5d milestone + 10-multiple batch regression on Windows x64 MSVC master@e12e4d24b8 (code identical to 9fbe2dd587 after L0 Cargo.lock fix).",
+    "Batch is NOT all-green: 34/35 invocations PASS, 1 FAIL (auto-generation-core: 62/63 PASS, 1 FAIL), executed=1681, gate_passed=false.",
+    "D-BATCH-1419-AAC-ROADMAP-PIN is confirmed CLOSED: auto-test-cases+case-pilot passed 44/44.",
+    "Single failure D-BATCH-1420-WEB-SUBSTR-TEST: commit 4eac70aa57 changed crates/a2x-rust/src/web_lib.rs substr emission to Unicode scalar-based chars().skip().take().collect::<String>() without updating the stale str_substr assertion at crates/auto-generation-core/src/shared_generation.rs:1068.",
+    "No Linux/WSL or ACE stress/perf suites executed on Windows (2026-11-14 ruling). Cargo.lock unchanged throughout run; 14 pre-existing unrelated dirty docs and untracked rust/ on master preserved untouched."
   ]
 }
