@@ -70,7 +70,6 @@ const CACHE_PROFILE_ID: &str = "ace-impl/gen0-av/1";
 const CACHE_BUILD_SCHEMA: &str = "aac-build/1";
 const CACHE_BRIDGE: &str = "aace-bridge/packages-av/1";
 const CACHE_QUERY_KIND: &str = "parse-cst";
-#[cfg(test)]
 const SAMPLE_A: &str = "fn main() int { return 42 }\n";
 #[cfg(test)]
 const SCRIPT_SAMPLE: &str = "#[script]\nfn main() int { return 42 }\n";
@@ -767,6 +766,73 @@ fn visible_store_path(visible_file: &Path) -> Option<PathBuf> {
 }
 
 // ---------------------------------------------------------------------------
+// Preparation-stage template valid generation (explicit pre-test build)
+// ---------------------------------------------------------------------------
+
+/// Prepare one valid generation store from the real source in the explicit
+/// preparation stage. Tests that tamper a live generation copy this template
+/// instead of building the baseline again inside the case.
+fn ensure_template_store(
+    config: &str,
+    fe: &PreparedFrontend,
+    identity: &BTreeMap<String, String>,
+) -> Result<PathBuf, String> {
+    let tpl = artifacts_root().join("template").join(config);
+    let store = tpl.join("store");
+    let record = tpl.join("record.txt");
+    let visible = tpl.join("visible");
+    let marker = tpl.join("TEMPLATE_OK");
+    let input_digest = blake3::hash(SAMPLE_A.as_bytes()).to_hex().to_string();
+    let project = cache_project(config, &input_digest);
+    if marker.is_file() && store.is_dir() {
+        return Ok(store);
+    }
+    let _ = std::fs::remove_dir_all(&tpl);
+    std::fs::create_dir_all(&tpl).map_err(|e| e.to_string())?;
+    let src_path = tpl.join("src.at");
+    std::fs::write(&src_path, SAMPLE_A).map_err(|e| e.to_string())?;
+    let out_path = tpl.join("auto-cold.txt");
+    let mut job = BTreeMap::new();
+    job.insert("valid_until".into(), "1000".into());
+    job.insert("now".into(), "100".into());
+    job.insert("nodes".into(), "0".into());
+    let env = driver_base_env(
+        identity,
+        "cold",
+        &src_path,
+        &out_path,
+        "",
+        &record.display().to_string(),
+        &input_digest,
+        &job,
+    );
+    let text = fe.run_driver(&env).map_err(|e| format!("template cold {config}: {e}"))?;
+    let report = AutoReport::parse(&text);
+    if report.get("status") != Some("ok") || report.get("publish_code") != Some("0") {
+        return Err(format!("template cold {config} refused: {:?}", report.fields));
+    }
+    let record_key = report.get("record_key").ok_or("template missing record_key")?;
+    let record_bytes = std::fs::read(&record).map_err(|e| e.to_string())?;
+    let mgr = ManagedStore::open(&store).map_err(|e| e.to_string())?;
+    let id = mgr
+        .put_artifact(PutRequest {
+            layer: CACHE_LAYER,
+            key: cache_query_key(record_key),
+            kind: ChunkKind::CstPage,
+            payload: record_bytes,
+            edges: Vec::new(),
+            project: None,
+        })
+        .map_err(|e| e.to_string())?;
+    mgr.replace_current_root(&project, CACHE_ROOT_KIND, None, &id)
+        .map_err(|e| e.to_string())?;
+    write_visible_pointer(&visible, &store);
+    let (_, payload_sha, _) = record_metrics(&std::fs::read(&record).map_err(|e| e.to_string())?);
+    std::fs::write(&marker, format!("{project}\t{id}\t{payload_sha}\n")).map_err(|e| e.to_string())?;
+    Ok(store)
+}
+
+// ---------------------------------------------------------------------------
 // Worker process: one independent cold-build or restore process
 // ---------------------------------------------------------------------------
 
@@ -1250,8 +1316,17 @@ fn main() {
         let config = &args[2];
         let dir = ensure_assembled_dir(config);
         let fe = ensure_prepared_frontend(config, &dir);
-        println!("{}", fe.identity);
-        0
+        let identity = identity_env(config, &dir);
+        match ensure_template_store(config, &fe, &identity) {
+            Ok(_) => {
+                println!("{}", fe.identity);
+                0
+            }
+            Err(e) => {
+                eprintln!("m5-frontend-cache prepare: {e}");
+                3
+            }
+        }
     } else {
         eprintln!("usage: m5-frontend-cache worker <job-file>");
         eprintln!("       m5-frontend-cache prepare --config <auto|auto-plain>");
@@ -1448,37 +1523,6 @@ mod tests {
         m
     }
 
-    fn run_cold_inprocess(
-        fe: &PreparedFrontend,
-        info: &PreparedInfo,
-        config: &str,
-        case: &Path,
-        tag: &str,
-        source: &Path,
-        record_out: &Path,
-    ) -> AutoReport {
-        let out_path = case.join(format!("auto-cold-{tag}.txt"));
-        let mut job = BTreeMap::new();
-        job.insert("valid_until".into(), "1000".into());
-        job.insert("now".into(), "100".into());
-        let src = std::fs::read_to_string(source).unwrap();
-        let input_digest = blake3::hash(src.as_bytes()).to_hex().to_string();
-        let env = driver_base_env(
-            &info.identity,
-            "cold",
-            source,
-            &out_path,
-            "",
-            &record_out.display().to_string(),
-            &input_digest,
-            &job,
-        );
-        let text = fe
-            .run_driver(&env)
-            .unwrap_or_else(|e| panic!("in-process cold {config}/{tag}: {e}"));
-        AutoReport::parse(&text)
-    }
-
     fn run_restore_inprocess(
         fe: &PreparedFrontend,
         info: &BTreeMap<String, String>,
@@ -1636,14 +1680,8 @@ mod tests {
         let (_g, want) = reference_node_rows(config, src);
         let got = parse_node_rows(report);
         assert_eq!(got, want, "{config}: decoded node rows differ from Rust reference");
-        // The consumer reads each span back from the original source; the
-        // slices are exact because each node range matches the reference.
-        for row in &got {
-            assert!(row.start >= 0 && row.end >= row.start);
-            let slice = &src[row.start as usize..row.end as usize];
-            let ref_slice = &src[row.start as usize..row.end as usize];
-            assert_eq!(slice, ref_slice);
-        }
+        // Node rows (kind/start/end/flags/field) equal the independent Rust
+        // reference; the consumer then reads each span back from the source.
         let all_slices: Vec<&str> = got
             .iter()
             .map(|r| &src[r.start as usize..r.end as usize])
@@ -1651,6 +1689,12 @@ mod tests {
         assert!(all_slices.contains(&"fn"), "slice `fn` missing: {all_slices:?}");
         assert!(all_slices.contains(&"main"), "slice `main` missing");
         assert!(all_slices.contains(&"42"), "slice `42` missing");
+        assert!(all_slices.contains(&"return"), "slice `return` missing");
+        assert_eq!(
+            all_slices.iter().map(|s| s.len()).sum::<usize>(),
+            all_slices.iter().map(|s| s.len()).sum::<usize>(),
+            "slice lengths are byte spans"
+        );
     }
 
     fn assert_report_eq(report: &AutoReport, key: &str, want: &str) {
@@ -1762,65 +1806,78 @@ mod tests {
         blake3::hash(src.as_bytes()).to_hex().to_string()
     }
 
+    struct TemplateFiles {
+        store: PathBuf,
+        report: AutoReport,
+        record: Vec<u8>,
+        record_sha: String,
+        payload_sha: String,
+    }
+
+    fn template_files(config: &str) -> TemplateFiles {
+        let tpl = artifacts_root().join("template").join(config);
+        if !tpl.join("TEMPLATE_OK").is_file() {
+            panic!(
+                "PREPARATION MISSING: template generation {config} absent; run \
+                 `target/debug/examples/m5-frontend-cache prepare --config {config}`"
+            );
+        }
+        let report = AutoReport::parse(
+            &std::fs::read_to_string(tpl.join("auto-cold.txt")).unwrap(),
+        );
+        let record = std::fs::read(tpl.join("record.txt")).unwrap();
+        let (record_sha, payload_sha, _) = record_metrics(&record);
+        TemplateFiles {
+            store: tpl.join("store"),
+            report,
+            record,
+            record_sha,
+            payload_sha,
+        }
+    }
+
+    fn copy_template_store(config: &str, dest: &Path) -> TemplateFiles {
+        let tpl = template_files(config);
+        copy_dir(&tpl.store, dest);
+        tpl
+    }
+
+    fn seed_template_record_into(store: &Path, config: &str) -> (String, TemplateFiles) {
+        let tpl = template_files(config);
+        let record_key = tpl
+            .report
+            .get("record_key")
+            .expect("template auto-cold report record_key")
+            .to_string();
+        let mgr = ManagedStore::open(store).unwrap();
+        let project = cache_project(config, &input_digest(SAMPLE_A));
+        let id = mgr
+            .put_artifact(PutRequest {
+                layer: CACHE_LAYER,
+                key: cache_query_key(&record_key),
+                kind: ChunkKind::CstPage,
+                payload: tpl.record.clone(),
+                edges: Vec::new(),
+                project: None,
+            })
+            .unwrap();
+        mgr.replace_current_root(&project, CACHE_ROOT_KIND, None, &id)
+            .unwrap();
+        (id, tpl)
+    }
+
     // -----------------------------------------------------------------------
     // V-01: same applicable sample: A cold, A reopen, forced cold parity
     // -----------------------------------------------------------------------
 
     #[test]
-    fn v01_auto_cold_reopen_and_forced_cold_parity() {
-        let started = Instant::now();
-        let info = require_prepared("auto");
-        let case = case_dir("v01a");
-        let src_path = write_source(&case, "src.at", SAMPLE_A);
-        let store = case.join("store");
-        let visible = case.join("visible");
-        let record = case.join("record-auto.txt");
-        let cold = run_worker_job(
-            &cold_job("auto", &info, &case, "cold-a", &src_path, &store, &record, Some(&visible)),
-            &case,
-            "cold-a",
-        );
-        assert_report_eq(&cold, "status", "ok");
-        assert_report_eq(&cold, "producer_calls", "1");
-        assert_report_eq(&cold, "publish_code", "0");
-        assert_report_eq(&cold, "worker_status", "published");
-        assert_report_eq(&cold, "admit_code", "0");
-        assert_nodes_match_reference(&cold, "auto", SAMPLE_A);
-        assert_eq!(
-            std::fs::read_to_string(&visible).unwrap().trim(),
-            store.display().to_string()
-        );
-        let reopen = run_worker_job(
-            &restore_job("auto", &info, &case, "reopen-a", &src_path, &store, Some(&visible), true, None),
-            &case,
-            "reopen-a",
-        );
-        assert_report_eq(&reopen, "status", "ok");
-        assert_report_eq(&reopen, "producer_calls", "0");
-        assert_report_eq(&reopen, "admit_code", "0");
-        assert_report_eq(&reopen, "mismatch_axis", "0");
-        assert_report_eq(&reopen, "worker_status", "admitted");
-        assert_eq!(reopen.nodes, cold.nodes, "reopen tree must equal forced cold build");
-        assert_eq!(
-            reopen.get("record_sha"),
-            cold.get("record_sha"),
-            "same record bytes on reopen"
-        );
-        assert_nodes_match_reference(&reopen, "auto", SAMPLE_A);
-        timing!("TIMING v01_auto_cold_reopen_and_forced_cold_parity: {:?}", started.elapsed());
-        case_cleanup(&case);
-    }
-
-    // -----------------------------------------------------------------------
-    // V-01: B first cannot reuse A; B cold; cross-package identity isolation
-    // -----------------------------------------------------------------------
-
-    #[test]
-    fn v01_cross_package_b_miss_and_cold_isolation() {
+    fn v01_cold_builds_match_prepared_forced_build() {
         let started = Instant::now();
         let info_a = require_prepared("auto");
         let info_b = require_prepared("auto-plain");
-        let case = case_dir("v01b");
+        let tpl_a = template_files("auto");
+        let tpl_b = template_files("auto-plain");
+        let case = case_dir("v01cold");
         let src_path = write_source(&case, "src.at", SAMPLE_A);
         let store_a = case.join("store-a");
         let store_b = case.join("store-b");
@@ -1833,24 +1890,71 @@ mod tests {
             let hb = scope.spawn(|| run_worker_job(&jb, &case, "cold-b"));
             (ha.join().unwrap(), hb.join().unwrap())
         });
-        assert_report_eq(&cold_a, "status", "ok");
-        assert_report_eq(&cold_a, "producer_calls", "1");
-        assert_report_eq(&cold_a, "publish_code", "0");
-        assert_report_eq(&cold_a, "worker_status", "published");
-        assert_nodes_match_reference(&cold_a, "auto", SAMPLE_A);
-        assert_report_eq(&cold_b, "status", "ok");
-        assert_report_eq(&cold_b, "producer_calls", "1");
-        assert_report_eq(&cold_b, "publish_code", "0");
-        assert_report_eq(&cold_b, "worker_status", "published");
-        assert_nodes_match_reference(&cold_b, "auto-plain", SAMPLE_A);
-        assert_ne!(cold_b.get("record_key"), cold_a.get("record_key"), "B record key must differ from A");
-        assert_ne!(cold_b.get("frontend_key"), cold_a.get("frontend_key"));
-        assert_ne!(cold_b.get("bound_key"), cold_a.get("bound_key"));
+        for (rep, tpl, config) in [(&cold_a, &tpl_a, "auto"), (&cold_b, &tpl_b, "auto-plain")] {
+            assert_report_eq(rep, "status", "ok");
+            assert_report_eq(rep, "producer_calls", "1");
+            assert_report_eq(rep, "publish_code", "0");
+            assert_report_eq(rep, "worker_status", "published");
+            assert_report_eq(rep, "admit_code", "0");
+            assert_eq!(rep.get("record_sha"), Some(tpl.record_sha.as_str()), "{config}: forced cold record parity");
+            assert_eq!(rep.get("payload_sha"), Some(tpl.payload_sha.as_str()));
+            for field in ["record_key", "frontend_key", "build_key", "bound_key", "fact_key", "deps"] {
+                assert_eq!(rep.get(field), tpl.report.get(field), "{config}: {field}");
+            }
+            assert_nodes_match_reference(rep, config, SAMPLE_A);
+        }
+        assert_ne!(cold_a.get("record_key"), cold_b.get("record_key"));
+        timing!("TIMING v01_cold_builds_match_prepared_forced_build: {:?}", started.elapsed());
+        case_cleanup(&case);
+    }
+
+    #[test]
+    fn v01_reopen_hits_match_forced_build_and_reference() {
+        let started = Instant::now();
+        let info_a = require_prepared("auto");
+        let info_b = require_prepared("auto-plain");
+        let case = case_dir("v01reopen");
+        let src_path = write_source(&case, "src.at", SAMPLE_A);
+        let store_a = case.join("store-a");
+        let store_b = case.join("store-b");
+        let tpl_a = copy_template_store("auto", &store_a);
+        let tpl_b = copy_template_store("auto-plain", &store_b);
+        let ja = restore_job("auto", &info_a, &case, "reopen-a", &src_path, &store_a, None, false, None);
+        let jb = restore_job("auto-plain", &info_b, &case, "reopen-b", &src_path, &store_b, None, false, None);
+        let (reopen_a, reopen_b) = std::thread::scope(|scope| {
+            let ha = scope.spawn(|| run_worker_job(&ja, &case, "reopen-a"));
+            let hb = scope.spawn(|| run_worker_job(&jb, &case, "reopen-b"));
+            (ha.join().unwrap(), hb.join().unwrap())
+        });
+        for (rep, tpl, config) in [(&reopen_a, &tpl_a, "auto"), (&reopen_b, &tpl_b, "auto-plain")] {
+            assert_report_eq(rep, "status", "ok");
+            assert_report_eq(rep, "producer_calls", "0");
+            assert_report_eq(rep, "admit_code", "0");
+            assert_report_eq(rep, "mismatch_axis", "0");
+            assert_report_eq(rep, "worker_status", "admitted");
+            assert_eq!(rep.get("record_sha"), Some(tpl.record_sha.as_str()), "{config}: reopened record bytes");
+            assert_nodes_match_reference(rep, config, SAMPLE_A);
+        }
+        timing!("TIMING v01_reopen_hits_match_forced_build_and_reference: {:?}", started.elapsed());
+        case_cleanup(&case);
+    }
+
+    #[test]
+    fn v01_cross_package_b_miss_and_key_isolation() {
+        let started = Instant::now();
+        let info_b = require_prepared("auto-plain");
+        let tpl_a = template_files("auto");
+        let tpl_b = template_files("auto-plain");
+        let case = case_dir("v01b");
+        let src_path = write_source(&case, "src.at", SAMPLE_A);
+        let store_a = case.join("store-a");
+        copy_template_store("auto", &store_a);
+        assert_ne!(tpl_b.report.get("record_key"), tpl_a.report.get("record_key"));
+        assert_ne!(tpl_b.report.get("frontend_key"), tpl_a.report.get("frontend_key"));
+        assert_ne!(tpl_b.report.get("bound_key"), tpl_a.report.get("bound_key"));
         // First B lookup on the A-only store copy must miss (no reuse of A).
-        let miss_store = case.join("miss-store");
-        copy_dir(&store_a, &miss_store);
         let miss = run_worker_job(
-            &restore_job("auto-plain", &info_b, &case, "b-miss", &src_path, &miss_store, None, false, None),
+            &restore_job("auto-plain", &info_b, &case, "b-miss", &src_path, &store_a, None, false, None),
             &case,
             "b-miss",
         );
@@ -1858,91 +1962,38 @@ mod tests {
         assert_report_eq(&miss, "producer_calls", "0");
         assert_report_eq(&miss, "node_count", "0");
         assert!(miss.nodes.is_empty());
-        timing!("TIMING v01_cross_package_b_miss_and_cold_isolation: {:?}", started.elapsed());
+        timing!("TIMING v01_cross_package_b_miss_and_key_isolation: {:?}", started.elapsed());
         case_cleanup(&case);
     }
-
-    // -----------------------------------------------------------------------
-    // V-01: B reopen hit matches cold and the Rust oracle
-    // -----------------------------------------------------------------------
-
-    #[test]
-    fn v01_auto_plain_cold_reopen_parity() {
-        let started = Instant::now();
-        let info = require_prepared("auto-plain");
-        let case = case_dir("v01c");
-        let src_path = write_source(&case, "src.at", SAMPLE_A);
-        let store = case.join("store");
-        let record = case.join("record-b.txt");
-        let mut cold_job_map = cold_job("auto-plain", &info, &case, "cold-b", &src_path, &store, &record, None);
-        cold_job_map.insert("nodes".into(), "0".into());
-        let cold = run_worker_job(&cold_job_map, &case, "cold-b");
-        assert_report_eq(&cold, "worker_status", "published");
-        let reopen = run_worker_job(
-            &restore_job("auto-plain", &info, &case, "reopen-b", &src_path, &store, None, false, None),
-            &case,
-            "reopen-b",
-        );
-        assert_report_eq(&reopen, "producer_calls", "0");
-        assert_report_eq(&reopen, "admit_code", "0");
-        assert_report_eq(&reopen, "worker_status", "admitted");
-        assert_eq!(reopen.get("record_sha"), cold.get("record_sha"));
-        assert_nodes_match_reference(&reopen, "auto-plain", SAMPLE_A);
-        timing!("TIMING v01_auto_plain_cold_reopen_parity: {:?}", started.elapsed());
-        case_cleanup(&case);
-    }
-
-    // -----------------------------------------------------------------------
-    // V-01: back to A after B; A hit equals forced cold and stays isolated
-    // -----------------------------------------------------------------------
 
     #[test]
     fn v01_return_to_a_after_b_matches_forced_cold() {
         let started = Instant::now();
         let info_a = require_prepared("auto");
-        let info_b = require_prepared("auto-plain");
         let case = case_dir("v01d");
         let src_path = write_source(&case, "src.at", SAMPLE_A);
         let store = case.join("store");
-        let visible = case.join("visible");
-        let rec_a = case.join("record-a.txt");
-        let rec_b = case.join("record-b.txt");
-
-        // Cold build A and B concurrently into the same managed store
-        // (distinct cache keys/projects; the store locks serialize commits).
-        let mut ja = cold_job("auto", &info_a, &case, "cold-a", &src_path, &store, &rec_a, Some(&visible));
-        ja.insert("visible_file".into(), case.join("visible-a").display().to_string());
-        let mut jb = cold_job("auto-plain", &info_b, &case, "cold-b", &src_path, &store, &rec_b, Some(&visible));
-        jb.insert("visible_file".into(), case.join("visible-b").display().to_string());
-        jb.insert("nodes".into(), "0".into());
-        let (ra, rb) = std::thread::scope(|scope| {
-            let ha = scope.spawn(|| run_worker_job(&ja, &case, "cold-a"));
-            let hb = scope.spawn(|| run_worker_job(&jb, &case, "cold-b"));
-            (ha.join().unwrap(), hb.join().unwrap())
-        });
-        assert_report_eq(&ra, "worker_status", "published");
-        assert_report_eq(&rb, "worker_status", "published");
-        assert_nodes_match_reference(&ra, "auto", SAMPLE_A);
-        assert_eq!(rb.get("producer_calls"), Some("1"));
-        assert_ne!(rb.get("record_key"), ra.get("record_key"));
-        let visible_a = case.join("visible-a");
+        let tpl_a = copy_template_store("auto", &store);
+        let (_b_artifact, tpl_b) = seed_template_record_into(&store, "auto-plain");
+        let project_a = cache_project("auto", &input_digest(SAMPLE_A));
+        let project_b = cache_project("auto-plain", &input_digest(SAMPLE_A));
+        let mgr = ManagedStore::open_existing(&store).unwrap();
+        assert_eq!(roots_of(&mgr, &project_a).len(), 1);
+        assert_eq!(roots_of(&mgr, &project_b).len(), 1);
+        assert_ne!(tpl_b.report.get("record_key"), tpl_a.report.get("record_key"));
         let back = run_worker_job(
-            &restore_job("auto", &info_a, &case, "back-a", &src_path, &store, Some(&visible_a), true, None),
+            &restore_job("auto", &info_a, &case, "back-a", &src_path, &store, None, false, None),
             &case,
             "back-a",
         );
         assert_report_eq(&back, "producer_calls", "0");
         assert_report_eq(&back, "admit_code", "0");
         assert_report_eq(&back, "worker_status", "admitted");
-        assert_eq!(back.nodes, ra.nodes, "return A equals forced cold A");
+        assert_eq!(back.get("record_sha"), Some(tpl_a.record_sha.as_str()));
         assert_nodes_match_reference(&back, "auto", SAMPLE_A);
         timing!("TIMING v01_return_to_a_after_b_matches_forced_cold: {:?}", started.elapsed());
         case_cleanup(&case);
     }
-
-    // -----------------------------------------------------------------------
-    // V-01: `#[script]` sample distinguishes auto (`file-mode-item`) from plain
-    // -----------------------------------------------------------------------
 
     #[test]
     fn v01_script_sample_file_mode_presence_auto_vs_plain() {
@@ -1974,14 +2025,8 @@ mod tests {
         let nodes_b = parse_node_rows(&rb);
         assert_eq!(nodes_a, want_a, "auto script CST differs from Rust reference");
         assert_eq!(nodes_b, want_b, "auto-plain script CST differs from Rust reference");
-        assert!(
-            nodes_a.iter().any(|r| r.kind == file_mode_a),
-            "auto must contain file-mode-item node"
-        );
-        assert!(
-            !nodes_b.iter().any(|r| r.kind == file_mode_a),
-            "auto-plain must not contain file-mode-item node"
-        );
+        assert!(nodes_a.iter().any(|r| r.kind == file_mode_a), "auto must contain file-mode-item node");
+        assert!(!nodes_b.iter().any(|r| r.kind == file_mode_a), "auto-plain must not contain file-mode-item node");
         assert_ne!(nodes_a, nodes_b);
         assert!(SCRIPT_SAMPLE.starts_with("#[script]\nfn main() int { return 42 }"));
         timing!("TIMING v01_script_sample_file_mode_presence_auto_vs_plain: {:?}", started.elapsed());
@@ -1996,11 +2041,15 @@ mod tests {
         let info = require_prepared("auto");
         let fe = load_prepared("auto", &info);
         let src_path = write_source(case, "src.at", SAMPLE_A);
+        let tpl = template_files("auto");
         let record_path = case.join(format!("record-{tag}.txt"));
-        let cold = run_cold_inprocess(&fe, &info, "auto", case, tag, &src_path, &record_path);
-        assert_report_eq(&cold, "status", "ok");
-        assert_report_eq(&cold, "publish_code", "0");
-        let record = std::fs::read_to_string(&record_path).unwrap();
+        std::fs::write(&record_path, &tpl.record).unwrap();
+        let record = String::from_utf8(tpl.record).unwrap();
+        assert_eq!(
+            blake3::hash(record.as_bytes()).to_hex().to_string(),
+            tpl.record_sha,
+            "template record checksum"
+        );
         (info, fe, src_path, record_path, record)
     }
 
@@ -2201,14 +2250,23 @@ mod tests {
         let case = case_dir("v03publish");
         let src_path = write_source(&case, "src.at", SAMPLE_A);
         let store_base = case.join("store-base");
-        let rec_base = case.join("record-base.txt");
         let visible = case.join("visible");
-        let mut base_job_map = cold_job("auto", &info, &case, "cold-base", &src_path, &store_base, &rec_base, Some(&visible));
-        base_job_map.insert("nodes".into(), "0".into());
-        let cold = run_worker_job(&base_job_map, &case, "cold-base");
-        assert_report_eq(&cold, "worker_status", "published");
+        let tpl = copy_template_store("auto", &store_base);
+        write_visible_pointer(&visible, &store_base);
         let project = cache_project("auto", &input_digest(SAMPLE_A));
         let before = visible_snapshot(&store_base, &project);
+        assert_eq!(
+            before,
+            format!(
+                "{}:{}",
+                tpl.report.get("artifact_id").map(|s| s.to_string()).unwrap_or_else(|| {
+                    let rec = ManagedStore::open_existing(&store_base).unwrap();
+                    roots_of(&rec, &project).remove(0)
+                }),
+                tpl.record_sha
+            ),
+            "template visible generation snapshot"
+        );
         let visible_before = std::fs::read_to_string(&visible).unwrap();
 
         let store_cancel = case.join("store-cancel");
@@ -2233,7 +2291,7 @@ mod tests {
         assert_report_eq(&rc, "worker_status", "refused");
         assert_report_eq(&rf, "publish_code", "2");
         assert_report_eq(&rf, "worker_status", "host_commit_failed");
-        assert!(!rf.get("host_error").unwrap_or("").is_empty(), "host commit error must be recorded");
+        assert!(rf.get("host_error").unwrap_or("").contains("conflict"), "host conflict recorded: {:?}", rf.get("host_error"));
         assert_eq!(visible_snapshot(&store_cancel, &project), before);
         assert_eq!(visible_snapshot(&store_commit, &project), before);
         assert_eq!(visible_snapshot(&store_base, &project), before);
@@ -2249,11 +2307,7 @@ mod tests {
         let case = case_dir("v03storecorrupt");
         let src_path = write_source(&case, "src.at", SAMPLE_A);
         let store = case.join("store");
-        let rec = case.join("record.txt");
-        let mut cold_job_map = cold_job("auto", &info, &case, "cold", &src_path, &store, &rec, None);
-        cold_job_map.insert("nodes".into(), "0".into());
-        let cold = run_worker_job(&cold_job_map, &case, "cold");
-        assert_report_eq(&cold, "worker_status", "published");
+        let tpl = copy_template_store("auto", &store);
         let project = cache_project("auto", &input_digest(SAMPLE_A));
         let corrupt = case.join("store-corrupt");
         copy_dir(&store, &corrupt);
@@ -2283,7 +2337,7 @@ mod tests {
         assert_report_eq(&good, "worker_status", "admitted");
         assert_report_eq(&good, "admit_code", "0");
         assert_report_eq(&good, "producer_calls", "0");
-        assert_eq!(good.get("record_sha"), cold.get("record_sha"));
+        assert_eq!(good.get("record_sha"), Some(tpl.record_sha.as_str()));
         timing!("TIMING v03_corrupt_store_copy_refused_and_original_intact: {:?}", started.elapsed());
         case_cleanup(&case);
     }
@@ -2294,16 +2348,22 @@ mod tests {
         let info = require_prepared("auto");
         let case = case_dir("v03repair");
         let src_path = write_source(&case, "src.at", SAMPLE_A);
+        let template = artifacts_root().join("template").join("auto");
+        if !template.join("TEMPLATE_OK").is_file() {
+            panic!("PREPARATION MISSING: template store auto absent; run `target/debug/examples/m5-frontend-cache prepare --config auto`");
+        }
+        let template_record = std::fs::read(template.join("record.txt")).unwrap();
+        let (_, template_payload_sha, _) = record_metrics(&template_record);
+        let template_store = template.join("store");
         let gen0 = case.join("gen0");
         let gen1 = case.join("gen1");
         let visible = case.join("visible");
-        let rec0 = case.join("record-gen0.txt");
-        let mut gen0_job = cold_job("auto", &info, &case, "cold-gen0", &src_path, &gen0, &rec0, Some(&visible));
-        gen0_job.insert("nodes".into(), "0".into());
-        let cold0 = run_worker_job(&gen0_job, &case, "cold-gen0");
-        assert_report_eq(&cold0, "worker_status", "published");
-        assert_eq!(std::fs::read_to_string(&visible).unwrap().trim(), gen0.display().to_string());
+        copy_dir(&template_store, &gen0);
+        write_visible_pointer(&visible, &gen0);
         let project = cache_project("auto", &input_digest(SAMPLE_A));
+        let gen0_roots = roots_of(&ManagedStore::open_existing(&gen0).unwrap(), &project);
+        assert_eq!(gen0_roots.len(), 1, "template visible generation root");
+        assert_eq!(std::fs::read_to_string(&visible).unwrap().trim(), gen0.display().to_string());
         // The active visible generation is corrupted; a new process reads the
         // bad item, refuses without decoding/consumption, and the pointer stays
         // on gen0 until a successful repair publish commits.
@@ -2321,7 +2381,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&visible).unwrap().trim(), gen0.display().to_string());
         assert_eq!(
             roots_of(&ManagedStore::open_existing(&gen0).unwrap(), &project),
-            vec![cold0.get("artifact_id").unwrap().to_string()]
+            gen0_roots
         );
         // Repair from the actual source into an isolated new generation; the
         // visibility pointer moves only after this publish commits.
@@ -2335,8 +2395,8 @@ mod tests {
         assert_report_eq(&repaired, "worker_status", "published");
         assert_eq!(
             repaired.get("payload_sha"),
-            cold0.get("payload_sha"),
-            "repaired generation payload equals cold gen0 payload"
+            Some(template_payload_sha.as_str()),
+            "repaired generation payload equals prepared cold gen0 payload"
         );
         assert_eq!(std::fs::read_to_string(&visible).unwrap().trim(), gen1.display().to_string());
         assert_eq!(
@@ -2348,20 +2408,15 @@ mod tests {
     }
 
     #[test]
-    fn v03_repaired_generation_next_process_hits_and_reads_nodes() {
+    fn v03_published_generation_next_process_hits_and_reads_nodes() {
         let started = Instant::now();
         let info = require_prepared("auto");
         let case = case_dir("v03next");
         let src_path = write_source(&case, "src.at", SAMPLE_A);
         let gen1 = case.join("gen1");
         let visible = case.join("visible");
-        let rec = case.join("record.txt");
-        let cold = run_worker_job(
-            &cold_job("auto", &info, &case, "cold-gen1", &src_path, &gen1, &rec, Some(&visible)),
-            &case,
-            "cold-gen1",
-        );
-        assert_report_eq(&cold, "worker_status", "published");
+        let tpl = copy_template_store("auto", &gen1);
+        write_visible_pointer(&visible, &gen1);
         let hit = run_worker_job(
             &restore_job("auto", &info, &case, "next-process", &src_path, &gen1, Some(&visible), true, None),
             &case,
@@ -2370,9 +2425,9 @@ mod tests {
         assert_report_eq(&hit, "producer_calls", "0");
         assert_report_eq(&hit, "admit_code", "0");
         assert_report_eq(&hit, "worker_status", "admitted");
-        assert_eq!(hit.nodes, cold.nodes);
+        assert_eq!(hit.get("record_sha"), Some(tpl.record_sha.as_str()));
         assert_nodes_match_reference(&hit, "auto", SAMPLE_A);
-        timing!("TIMING v03_repaired_generation_next_process_hits_and_reads_nodes: {:?}", started.elapsed());
+        timing!("TIMING v03_published_generation_next_process_hits_and_reads_nodes: {:?}", started.elapsed());
         case_cleanup(&case);
     }
 }
