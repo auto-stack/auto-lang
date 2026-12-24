@@ -10,12 +10,9 @@ use std::collections::BTreeMap;
 
 use ace_aac_syntax_conformance::{
     m4_profiles::{assemble_profile_files, fixture_profile_files},
-    scratch, BUDGET,
+    scratch,
 };
 use ace_av_core::contract::{ExecOutcome, Value};
-use ace_av_core::platform_io::LinuxPlatformIo;
-use ace_core::source::adapter::RUNTIME_TEXT_CAPABILITY;
-use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
 
 const SOURCE_CATALOG: &str = include_str!("../../../../aac/source/source_catalog.at");
 const SOURCE_POSITION: &str = include_str!("../../../../aac/source/source_position.at");
@@ -124,47 +121,6 @@ fn run_on_big_stack<F: FnOnce() + Send + 'static>(f: F) {
         .spawn(f)
         .expect("spawn big-stack test thread");
     handle.join().expect("big-stack test thread panicked");
-}
-
-pub(crate) fn retain_reachable_std_inputs(
-    std_inputs: Vec<PackageModuleInput>,
-    app_files: &[(String, String)],
-) -> Vec<PackageModuleInput> {
-    let mut by_id: BTreeMap<String, PackageModuleInput> = BTreeMap::new();
-    for inp in std_inputs {
-        by_id.insert(inp.id.clone(), inp);
-    }
-    let collect_std_refs = |src: &str, out: &mut Vec<String>| {
-        for line in src.lines() {
-            let trimmed = line.trim();
-            if let Some(rest) = trimmed.strip_prefix("use std.") {
-                if let Some(id) = rest.split('.').next() {
-                    let clean = id.trim();
-                    if !clean.is_empty() {
-                        out.push(clean.to_string());
-                    }
-                }
-            }
-        }
-    };
-    let mut queue = Vec::new();
-    for (_, src) in app_files {
-        collect_std_refs(src, &mut queue);
-    }
-    let mut keep = std::collections::BTreeSet::new();
-    while let Some(id) = queue.pop() {
-        if !keep.insert(id.clone()) {
-            continue;
-        }
-        if let Some(inp) = by_id.get(&id) {
-            collect_std_refs(&inp.source, &mut queue);
-        }
-    }
-    by_id
-        .into_iter()
-        .filter(|(id, _)| keep.contains(id))
-        .map(|(_, inp)| inp)
-        .collect()
 }
 
 /// Drop app modules the entry does not transitively `use` (closure trimming
@@ -306,21 +262,6 @@ impl PreparedAv {
             .unwrap_or_else(|e| panic!("{tag}: {e}"))
     }
 }
-
-pub(crate) const PLATFORM_CAPS: &[&str] = &[
-    "platform.clock",
-    "platform.mem",
-    "platform.io.write",
-    "platform.io.stdout",
-    "platform.io.stderr",
-    "platform.io.stdin",
-    "platform.file",
-    "platform.file.path",
-    "platform.env",
-    "platform.entropy",
-    "platform.process",
-    "platform.process.argv",
-];
 
 pub(crate) fn auto_lit(s: &str) -> String {
     let mut out = String::from("\"");

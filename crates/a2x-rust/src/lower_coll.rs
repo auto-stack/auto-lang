@@ -6960,7 +6960,9 @@ impl<'a, 'v> CollLower<'a, 'v> {
         if !matches!(self.list_elem_of(list), Ok(Ty::StrOwned)) {
             return Ok(lowered);
         }
-        let cty = self.view.resolve_use_ty(self.f.body.exprs[value.0 as usize].ty)?;
+        let cty = self
+            .view
+            .resolve_use_ty(self.f.body.exprs[value.0 as usize].ty)?;
         if !matches!(cty, Ty::Str | Ty::StrOwned) {
             return Ok(lowered);
         }
