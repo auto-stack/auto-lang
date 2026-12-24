@@ -120,7 +120,19 @@ pub(crate) fn units_from_checked_with_platform(
     if prune {
         let mut units = prune_units(&units, entry);
         for unit in &units {
-            crate::closures_lower::admit_layouts_platform(unit, language, platform)?;
+            let label = unit
+                .funcs
+                .first()
+                .map(|f| f.name.clone())
+                .unwrap_or_else(|| "?".into());
+            crate::closures_lower::admit_layouts_platform(unit, language, platform).map_err(
+                |err| match err {
+                    crate::MnError::Admit(k, msg) => {
+                        crate::MnError::Admit(k, format!("unit `{label}`: {msg}"))
+                    }
+                    other => other,
+                },
+            )?;
         }
         Ok(std::mem::take(&mut units))
     } else {

@@ -43,6 +43,24 @@ pub enum LinuxAcBuildOutcome {
     },
 }
 
+/// PLAN-1448: staged observation of the direct AC -> MIR -> Cranelift ->
+/// ARM64 ELF route. The public build outcome stays unchanged; callers that
+/// need per-stage timings, actual grants and the first refusing stage pass
+/// one of these through the `*_traced` entry points.
+#[derive(Debug, Default, Clone, Serialize)]
+pub struct DirectAcTrace {
+    pub last_stage: String,
+    pub requested_caps: Vec<String>,
+    pub granted_caps: Vec<String>,
+    pub host_imports: Vec<String>,
+    pub unit_count: usize,
+    pub lowering_ms: u64,
+    pub authorize_ms: u64,
+    pub units_admit_ms: u64,
+    pub emit_ms: u64,
+    pub link_ms: u64,
+}
+
 pub fn build_direct_ac_linux(
     recipe: &str,
     src: &str,
@@ -1331,13 +1349,8 @@ pub fn build_stdlib_ac_linux_for_target(
     snapshot: u64,
     lang_nonce: u64,
 ) -> LinuxAcBuildOutcome {
-    if let Err(e) = require_target_libraries(target, [collections_lib_linux]) {
-        return LinuxAcBuildOutcome::Error {
-            code: e.code(),
-            message: e.message(),
-        };
-    }
-    build_stdlib_product(
+    let mut trace = DirectAcTrace::default();
+    build_stdlib_ac_linux_for_target_traced(
         target,
         checked,
         entry,
@@ -1347,6 +1360,45 @@ pub fn build_stdlib_ac_linux_for_target(
         collections_lib_linux,
         snapshot,
         lang_nonce,
+        &mut trace,
+    )
+}
+
+/// PLAN-1448: [`build_stdlib_ac_linux_for_target`] plus a staged trace. The
+/// target/runtime gates run before lowering and record their own stage.
+#[allow(clippy::too_many_arguments)]
+pub fn build_stdlib_ac_linux_for_target_traced(
+    target: TargetDesc,
+    checked: &ace_core::verify::CheckedModule,
+    entry: &str,
+    caps: &[String],
+    workdir: &Path,
+    out_elf: &Path,
+    collections_lib_linux: &Path,
+    snapshot: u64,
+    lang_nonce: u64,
+    trace: &mut DirectAcTrace,
+) -> LinuxAcBuildOutcome {
+    trace.requested_caps = caps.to_vec();
+    trace.last_stage = "target_gate".into();
+    if let Err(e) = require_target_libraries(target, [collections_lib_linux]) {
+        trace.last_stage = "target_gate_rejected".into();
+        return LinuxAcBuildOutcome::Error {
+            code: e.code(),
+            message: e.message(),
+        };
+    }
+    build_stdlib_product_traced(
+        target,
+        checked,
+        entry,
+        caps,
+        workdir,
+        out_elf,
+        collections_lib_linux,
+        snapshot,
+        lang_nonce,
+        trace,
     )
 }
 
@@ -1364,6 +1416,34 @@ fn build_stdlib_product(
     snapshot: u64,
     lang_nonce: u64,
 ) -> LinuxAcBuildOutcome {
+    let mut trace = DirectAcTrace::default();
+    build_stdlib_product_traced(
+        target,
+        checked,
+        entry,
+        caps,
+        workdir,
+        out_elf,
+        collections_lib_linux,
+        snapshot,
+        lang_nonce,
+        &mut trace,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_stdlib_product_traced(
+    target: TargetDesc,
+    checked: &ace_core::verify::CheckedModule,
+    entry: &str,
+    caps: &[String],
+    workdir: &Path,
+    out_elf: &Path,
+    collections_lib_linux: &Path,
+    snapshot: u64,
+    lang_nonce: u64,
+    trace: &mut DirectAcTrace,
+) -> LinuxAcBuildOutcome {
     match build_stdlib_ac_linux_inner(
         target,
         checked,
@@ -1374,16 +1454,20 @@ fn build_stdlib_product(
         collections_lib_linux,
         snapshot,
         lang_nonce,
+        trace,
     ) {
-        Ok((lang_error, link)) => LinuxAcBuildOutcome::Ready {
-            link,
-            arm: "closures-platform-linux".into(),
-            elf_path: out_elf.display().to_string(),
-            lang_error,
-            lang_nonce_hex: format!("{lang_nonce:016x}"),
-            target: target.triple().to_string(),
-            abi: target.abi_tag().to_string(),
-        },
+        Ok((lang_error, link)) => {
+            trace.last_stage = "ready".into();
+            LinuxAcBuildOutcome::Ready {
+                link,
+                arm: "closures-platform-linux".into(),
+                elf_path: out_elf.display().to_string(),
+                lang_error,
+                lang_nonce_hex: format!("{lang_nonce:016x}"),
+                target: target.triple().to_string(),
+                abi: target.abi_tag().to_string(),
+            }
+        }
         Err(err) => LinuxAcBuildOutcome::Error {
             code: err.code().to_string(),
             message: err.message().to_string(),
@@ -1402,12 +1486,27 @@ fn build_stdlib_ac_linux_inner(
     collections_lib_linux: &Path,
     snapshot: u64,
     lang_nonce: u64,
+    trace: &mut DirectAcTrace,
 ) -> Result<(bool, Option<link_driver::ElfLink>), MnError> {
     let is_language = false;
-    let mut module = ace_lowering::lower_checked_closures(checked, entry, snapshot)
-        .map_err(|e| MnError::Unsupported("adapter", format!("{e:?}")))?;
+    trace.last_stage = "lowering".into();
+    let t = std::time::Instant::now();
+    let lowered = ace_lowering::lower_checked_closures(checked, entry, snapshot);
+    trace.lowering_ms = t.elapsed().as_millis() as u64;
+    let mut module =
+        lowered.map_err(|e| MnError::Unsupported("adapter", format!("{e:?}")))?;
 
-    let granted_caps = driver::authorize_reachable_platform_imports(&module, entry, caps)?;
+    trace.last_stage = "authorize".into();
+    let t = std::time::Instant::now();
+    let authorized = driver::authorize_reachable_platform_imports(&module, entry, caps);
+    trace.authorize_ms = t.elapsed().as_millis() as u64;
+    let granted_caps = authorized?;
+    trace.granted_caps = granted_caps.clone();
+    trace.host_imports = module
+        .host_imports
+        .iter()
+        .map(|h| h.symbol.clone())
+        .collect();
     for cap in &granted_caps {
         if !module.capabilities.iter().any(|c| c == cap) {
             module.capabilities.push(cap.clone());
@@ -1417,26 +1516,33 @@ fn build_stdlib_ac_linux_inner(
     let mut unit_caps = ace_lowering::hir_adapter::base_capabilities(checked);
     unit_caps.extend(granted_caps.iter().cloned());
 
-    let raw_units = crate::driver::closures::units_from_checked_with_platform(
-        checked,
-        snapshot,
-        &unit_caps,
-        is_language,
-        platform_route,
-        entry,
-    )?;
-    let units = if platform_route {
-        crate::driver::closures::prune_units(&raw_units, entry)
-    } else {
-        raw_units
-    };
-    let entry_meta = crate::driver::closures::check_closures_interfaces(
-        &units,
-        entry,
-        is_language,
-        true,
-        platform_route,
-    )?;
+    trace.last_stage = "units_admit".into();
+    let t = std::time::Instant::now();
+    let units_result: Result<_, MnError> = (|| {
+        let raw_units = crate::driver::closures::units_from_checked_with_platform(
+            checked,
+            snapshot,
+            &unit_caps,
+            is_language,
+            platform_route,
+            entry,
+        )?;
+        let units = if platform_route {
+            crate::driver::closures::prune_units(&raw_units, entry)
+        } else {
+            raw_units
+        };
+        let entry_meta = crate::driver::closures::check_closures_interfaces(
+            &units,
+            entry,
+            is_language,
+            true,
+            platform_route,
+        )?;
+        Ok((units, entry_meta))
+    })();
+    trace.units_admit_ms = t.elapsed().as_millis() as u64;
+    let (units, entry_meta) = units_result?;
     let lang_err = is_language
         && units
             .iter()
@@ -1448,79 +1554,108 @@ fn build_stdlib_ac_linux_inner(
                 .flat_map(|u| u.host_imports.iter().map(|h| h.symbol.as_str())),
         )?;
     }
-    let mut objects = Vec::with_capacity(units.len() + 3);
-    for (i, unit) in units.iter().enumerate() {
-        let obj = if platform_route {
-            crate::closures_lower::emit_unit_elf_for(target, unit, lang_err, true)?
-        } else {
-            crate::closures_lower::emit_unit_elf_for(target, unit, lang_err, false)?
+    trace.unit_count = units.len();
+    trace.last_stage = "emit".into();
+    let t = std::time::Instant::now();
+    let emit_result: Result<(Vec<ObjectInput>, Vec<u8>), MnError> = (|| {
+        let mut objects = Vec::with_capacity(units.len() + 3);
+        for (i, unit) in units.iter().enumerate() {
+            let label = unit
+                .funcs
+                .first()
+                .map(|f| f.name.as_str())
+                .unwrap_or("?");
+            let emitted = if platform_route {
+                crate::closures_lower::emit_unit_elf_for(target, unit, lang_err, true)
+            } else {
+                crate::closures_lower::emit_unit_elf_for(target, unit, lang_err, false)
+            };
+            let obj = emitted.map_err(|err| match err {
+                MnError::Unsupported(k, m) => {
+                    MnError::Unsupported(k, format!("unit `{label}`: {m}"))
+                }
+                MnError::Admit(k, m) => MnError::Admit(k, format!("unit `{label}`: {m}")),
+                MnError::Backend(m) => MnError::Backend(format!("unit `{label}`: {m}")),
+                MnError::Resource(k, m) => MnError::Resource(k, format!("unit `{label}`: {m}")),
+                MnError::Infra(m) => MnError::Infra(format!("unit `{label}`: {m}")),
+                other => other,
+            })?;
+            objects.push(ObjectInput {
+                name: format!("mn-closures-unit-{i}"),
+                bytes: obj.bytes,
+            });
+        }
+        objects.push(ObjectInput {
+            name: "mn-linux-support".into(),
+            bytes: linux_support::emit_linux_support_object_for(target)?,
+        });
+        let uses_net = units.iter().any(|u| {
+            u.host_imports
+                .iter()
+                .any(|h| h.symbol.starts_with("platform.net."))
+        });
+        if platform_route {
+            objects.push(ObjectInput {
+                name: "mn-platform-shim-elf".into(),
+                bytes: platform_io_linux::emit_platform_shim_elf_for(target, true)?,
+            });
+        }
+        if lang_err {
+            objects.push(ObjectInput {
+                name: "mn-lang-error-shim-elf".into(),
+                bytes: console::emit_lang_error_shim_elf_for(target, false, lang_nonce)?,
+            });
+        }
+        let knobs = WrapperKnobs {
+            lang_error: lang_err,
+            bind_platform_ledger: platform_route,
+            net_drain: uses_net,
+            ..WrapperKnobs::default()
         };
-        objects.push(ObjectInput {
-            name: format!("mn-closures-unit-{i}"),
-            bytes: obj.bytes,
-        });
-    }
-    objects.push(ObjectInput {
-        name: "mn-linux-support".into(),
-        bytes: linux_support::emit_linux_support_object_for(target)?,
-    });
-    let uses_net = units.iter().any(|u| {
-        u.host_imports
-            .iter()
-            .any(|h| h.symbol.starts_with("platform.net."))
-    });
-    if platform_route {
-        objects.push(ObjectInput {
-            name: "mn-platform-shim-elf".into(),
-            bytes: platform_io_linux::emit_platform_shim_elf_for(target, true)?,
-        });
-    }
-    if lang_err {
-        objects.push(ObjectInput {
-            name: "mn-lang-error-shim-elf".into(),
-            bytes: console::emit_lang_error_shim_elf_for(target, false, lang_nonce)?,
-        });
-    }
-    let knobs = WrapperKnobs {
-        lang_error: lang_err,
-        bind_platform_ledger: platform_route,
-        net_drain: uses_net,
-        ..WrapperKnobs::default()
-    };
-    let wrapper = collections_lower::emit_wrapper_impl(
-        &entry_meta.symbol,
-        &knobs,
-        None,
-        &[],
-        0,
-        ExitMode::Cell,
-        target,
-        false,
-    )?;
-    if target == TargetDesc::LINUX_AARCH64 {
-        let link = link_driver::link_arm(
+        let wrapper = collections_lower::emit_wrapper_impl(
+            &entry_meta.symbol,
+            &knobs,
+            None,
+            &[],
+            0,
+            ExitMode::Cell,
+            target,
+            false,
+        )?;
+        Ok((objects, wrapper))
+    })();
+    trace.emit_ms = t.elapsed().as_millis() as u64;
+    let (objects, wrapper) = emit_result?;
+    trace.last_stage = "link".into();
+    let t = std::time::Instant::now();
+    let link_result: Result<_, MnError> = (|| {
+        if target == TargetDesc::LINUX_AARCH64 {
+            let link = link_driver::link_arm(
+                &objects,
+                &wrapper,
+                workdir,
+                link_driver::ArmRuntime::Language {
+                    archive: collections_lib_linux,
+                    output: out_elf,
+                    extra_libs: &[],
+                    allow_multiple_definition: false,
+                },
+            )?;
+            return Ok((lang_err, Some(link)));
+        }
+        let linked = link_driver::link_elf_with_libs(
             &objects,
             &wrapper,
+            MnOsTarget::LinuxGnu.link_entry(),
             workdir,
-            link_driver::ArmRuntime::Language {
-                archive: collections_lib_linux,
-                output: out_elf,
-                extra_libs: &[],
-                allow_multiple_definition: false,
-            },
+            &[collections_lib_linux.to_path_buf()],
+            "plan1063-linux-stdlib",
         )?;
-        return Ok((lang_err, Some(link)));
-    }
-    let linked = link_driver::link_elf_with_libs(
-        &objects,
-        &wrapper,
-        MnOsTarget::LinuxGnu.link_entry(),
-        workdir,
-        &[collections_lib_linux.to_path_buf()],
-        "plan1063-linux-stdlib",
-    )?;
-    publish_and_audit(&linked.exe_path, out_elf)?;
-    Ok((lang_err, None))
+        publish_and_audit(&linked.exe_path, out_elf)?;
+        Ok((lang_err, None))
+    })();
+    trace.link_ms = t.elapsed().as_millis() as u64;
+    link_result
 }
 
 #[cfg(all(test, target_os = "linux"))]
@@ -1534,6 +1669,52 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// PLAN-1448: the semantic compiler's `vnm + ".move"` argument pattern
+    /// must release the concat operand views before the same owned local is
+    /// moved into a later argument of the enclosing call.
+    #[test]
+    fn text_concat_temp_view_releases_before_later_move_argument() {
+        let src = "fn pick(text Str, first Str, second Str) Str { return first }\nfn main() int { let v = \"x\"; let r = pick(\"\", v + \".y\", v); return r.len() }";
+        let compiled = ace_core::source::compile_aggregates_source(src, "mn.at", &[])
+            .expect("source compiles");
+        let mir = ace_lowering::lower_checked_closures(&compiled.checked, "main", 7)
+            .expect("lowered MIR");
+        ace_av_core::verify_mir(&mir).expect("concat temporary view must end before the move");
+        assert!(mir.funcs.iter().any(|f| f.blocks.iter().any(|b| b
+            .instrs
+            .iter()
+            .any(|i| matches!(i, ace_av_core::mir::MirInstr::BorrowEnd { .. })))));
+    }
+
+    /// PLAN-1448: the authorized platform route carries the semantic
+    /// compiler's wide scalar signatures and checked I64 negation; both
+    /// must reach real ARM64 object emission.
+    #[test]
+    fn platform_route_emits_wide_scalar_signatures_and_i64_negation() {
+        let src = "fn max_u64() u64 { return 18446744073709551615u64 }\nfn neg64(x i64) i64 { return -x }\nfn main() int { return 7 }";
+        let compiled = ace_core::source::compile_aggregates_source(src, "mn.at", &[])
+            .expect("wide scalar source compiles");
+        let mir = ace_lowering::lower_checked_closures(&compiled.checked, "main", 8)
+            .expect("wide scalar source lowers");
+        let units = ace_av::cache::split_units(&mir).expect("split units");
+        let mut seen = std::collections::BTreeSet::new();
+        for unit in &units {
+            let name = unit.funcs[0].name.clone();
+            seen.insert(name.clone());
+            if name.contains("max_u64") || name.contains("neg64") || name == "main" || name.ends_with("_main") {
+                crate::closures_lower::emit_unit_elf_for(
+                    crate::mn_target::TargetDesc::LINUX_AARCH64,
+                    unit,
+                    false,
+                    true,
+                )
+                .unwrap_or_else(|e| panic!("emit {name}: {e:?}"));
+            }
+        }
+        assert!(seen.iter().any(|n| n.contains("max_u64")), "{seen:?}");
+        assert!(seen.iter().any(|n| n.contains("neg64")), "{seen:?}");
     }
 
     #[test]

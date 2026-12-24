@@ -5590,6 +5590,28 @@ k 0
         Ok(())
     }
 
+    /// End temporary views minted since `start`, except the listed slots
+    /// that remain live as the expression's own result.
+    fn end_temp_views_since_except(
+        &mut self,
+        start: usize,
+        keep: &[SlotId],
+    ) -> Result<(), AdapterError> {
+        let mut ended = Vec::new();
+        let mut idx = start;
+        while idx < self.pending_temp_views.len() {
+            if keep.contains(&self.pending_temp_views[idx]) {
+                idx += 1;
+            } else {
+                ended.push(self.pending_temp_views.remove(idx));
+            }
+        }
+        for token in ended.into_iter().rev() {
+            self.emit_instr(MirInstr::BorrowEnd { token }, None)?;
+        }
+        Ok(())
+    }
+
     fn end_stmt_temp_views(&mut self) -> Result<(), AdapterError> {
         self.end_temp_views_since(0)
     }
@@ -5853,7 +5875,10 @@ k 0
             hir::ExprKind::Binary { op, lhs, rhs, .. } if bin_eq_ne_text => {
                 // str eq/ne rides STR_CMP over VIEW operands (BIN stays
                 // scalar-only); an owned operand views first — the same
-                // dispatch as the str ops.
+                // dispatch as the str ops. The comparison reads the views
+                // once; release the temporary borrows before the enclosing
+                // expression may move the owner.
+                let views_start = self.pending_temp_views.len();
                 let l = self.text_view_operand(lhs, depth + 1)?;
                 let r = self.text_view_operand(rhs, depth + 1)?;
                 let dst = self.temp_ty(ty)?;
@@ -5866,6 +5891,7 @@ k 0
                     },
                     sp,
                 )?;
+                self.end_temp_views_since(views_start)?;
                 Ok(dst)
             }
             hir::ExprKind::Binary { op, lhs, rhs, .. } => {
@@ -7356,18 +7382,23 @@ k 0
                 Ok(dst)
             }
             hir::ExprKind::TextLen { operand } if self.owned && !self.collections() => {
+                let views_start = self.pending_temp_views.len();
                 let v = self.text_view_operand(operand, depth)?;
                 let dst = self.temp_ty(ty)?;
                 self.emit(MirInstr::StrLen { dst, view: v }, sp)?;
+                self.end_temp_views_since(views_start)?;
                 Ok(dst)
             }
             hir::ExprKind::TextLenBytes { operand } if self.owned && !self.collections() => {
+                let views_start = self.pending_temp_views.len();
                 let v = self.text_view_operand(operand, depth)?;
                 let dst = self.temp_ty(ty)?;
                 self.emit(MirInstr::StrLenBytes { dst, view: v }, sp)?;
+                self.end_temp_views_since(views_start)?;
                 Ok(dst)
             }
             hir::ExprKind::TextCharAt { operand, index } if self.owned && !self.collections() => {
+                let views_start = self.pending_temp_views.len();
                 let v = self.text_view_operand(operand, depth)?;
                 let i = self.eval_expr(*index, depth + 1)?;
                 let dst = self.temp_ty(ty)?;
@@ -7379,6 +7410,7 @@ k 0
                     },
                     sp,
                 )?;
+                self.end_temp_views_since(views_start)?;
                 Ok(dst)
             }
             hir::ExprKind::TextSlice {
@@ -7386,6 +7418,7 @@ k 0
                 start,
                 end,
             } if self.owned && !self.collections() => {
+                let views_start = self.pending_temp_views.len();
                 let v = self.text_view_operand(operand, depth)?;
                 let a = self.eval_expr(*start, depth + 1)?;
                 let b = self.eval_expr(*end, depth + 1)?;
@@ -7399,6 +7432,7 @@ k 0
                     },
                     sp,
                 )?;
+                self.end_temp_views_since_except(views_start, &[dst])?;
                 Ok(dst)
             }
             hir::ExprKind::TextConcat { lhs, rhs } if self.owned => {
@@ -7406,7 +7440,10 @@ k 0
                 // owned operand (a local or an owned-producing RHS) views
                 // first, the same dispatch as the str ops. PLAN-964 (L-22):
                 // the collections/closures family admits f-string chains
-                // too (they lower to left-nested TextConcat).
+                // too (they lower to left-nested TextConcat). The result is
+                // a fresh OWNED buffer, so the operand views end here and
+                // an enclosing call may move the operand owner.
+                let views_start = self.pending_temp_views.len();
                 let l = self.text_view_operand(lhs, depth + 1)?;
                 let r = self.text_view_operand(rhs, depth + 1)?;
                 let dst = self.temp_ty(ty)?;
@@ -7418,6 +7455,7 @@ k 0
                     },
                     sp,
                 )?;
+                self.end_temp_views_since(views_start)?;
                 Ok(dst)
             }
             // PLAN-889: the collections source descriptor also exposes the
@@ -8268,12 +8306,15 @@ k 0
                 Ok(dst)
             }
             hir::ExprKind::TextLenBytes { operand } if self.collections() => {
+                let views_start = self.pending_temp_views.len();
                 let v = self.text_view_operand(operand, depth)?;
                 let dst = self.temp_ty(ty)?;
                 self.emit(MirInstr::StrLenBytes { dst, view: v }, sp)?;
+                self.end_temp_views_since(views_start)?;
                 Ok(dst)
             }
             hir::ExprKind::TextCharAt { operand, index } if self.collections() => {
+                let views_start = self.pending_temp_views.len();
                 let v = self.text_view_operand(operand, depth)?;
                 let i = self.eval_expr(*index, depth + 1)?;
                 let dst = self.temp_ty(ty)?;
@@ -8285,6 +8326,7 @@ k 0
                     },
                     sp,
                 )?;
+                self.end_temp_views_since(views_start)?;
                 Ok(dst)
             }
             hir::ExprKind::TextSlice {
@@ -8292,6 +8334,7 @@ k 0
                 start,
                 end,
             } if self.collections() => {
+                let views_start = self.pending_temp_views.len();
                 let v = self.text_view_operand(operand, depth)?;
                 let a = self.eval_expr(*start, depth + 1)?;
                 let b = self.eval_expr(*end, depth + 1)?;
@@ -8305,6 +8348,7 @@ k 0
                     },
                     sp,
                 )?;
+                self.end_temp_views_since_except(views_start, &[dst])?;
                 Ok(dst)
             }
             // TextLen over an owned-element projection: the fused view
@@ -8314,9 +8358,11 @@ k 0
                 let proj = self.list_projection_root(*operand)?;
                 let Some((list_e, index_e, path)) = proj else {
                     // plain receiver (a local Str / literal): owned path
+                    let views_start = self.pending_temp_views.len();
                     let v = self.text_view_operand(operand, depth)?;
                     let dst = self.temp_ty(ty)?;
                     self.emit(MirInstr::StrLen { dst, view: v }, sp)?;
+                    self.end_temp_views_since(views_start)?;
                     return Ok(dst);
                 };
                 let (l, i) = (
