@@ -359,10 +359,17 @@ impl LinkedEvents {
             return Err("empty ABC".into());
         }
         let decoded = ace_av_core::decode_abc(&bytes).map_err(|e| format!("decode: {e:?}"))?;
+        // The MIR owner schema follows the wire's own profile: the data wire
+        // `auto.abc.av-data/1` (1423/1428 precedent) or the collections wire
+        // a program with witness enums is emitted on (PLAN-1446).
+        let schema = match decoded.profile {
+            ace_av_core::contract::ABC_PROFILE_COLLECTIONS => {
+                ace_av_core::contract::MIR_COLLECTIONS_SCHEMA
+            }
+            _ => "auto.mir.av-data/1",
+        };
         let owner = ace_av_core::mir::OwnerScope {
-            // The emitted wire is `auto.abc.av-data/1`; its MIR owner schema
-            // is the same module under the data profile (1423/1428 precedent).
-            schema: "auto.mir.av-data/1".into(),
+            schema: schema.into(),
             module: decoded.module.owner.module.clone(),
         };
         let loaded =
@@ -1111,26 +1118,25 @@ fn v03_spec_parameter_constraint_in_handler_and_ordinary() {
         .map(|source| owned_program(source.clone(), vec![]))
         .collect();
     let reports = analyze(&programs);
-    // A satisfying type argument passes every shared check. The checked HIR
-    // has no representation for a parameter typed by a spec: it refuses the
-    // program at the first method call on it (`x.tag()` in `read`; the same
-    // function without any call is refused at the parameter) and publishes
-    // no ABC byte.
-    assert_clean_stages(&reports[0], &[("main", sources[0].as_str())]);
+    // A satisfying type argument passes every shared check. The parameter
+    // typed by a spec is lowered as a closed witness of the spec (PLAN-1446),
+    // so the program publishes and its ABC executes: `read(Good(n: 7))`
+    // calls `Good.tag()`, which answers `n`.
     let parsed = parse_ast_rows(&sources[0], 0);
-    let call = span_of(&sources[0], "x.tag()");
-    let method_call = parsed
-        .rows_of("call")
-        .into_iter()
-        .find(|row| {
-            parsed
-                .summary
-                .iter()
-                .any(|(_, r, _, start, end)| r == row && [*start, *end] == call)
-        })
-        .expect("the `x.tag()` call row");
-    assert_eq!(line(&reports[0], "HIR|"), format!("HIR||{method_call}|-30"));
-    assert_eq!(line(&reports[0], "ABC|"), "ABC|");
+    let set = handler_row(&parsed, &sources[0], "Set");
+    let block = &reports[0];
+    assert_eq!(stages(block), CLEAN_STAGES, "{block:?}");
+    assert!(
+        line(block, "HIR|").starts_with("HIR|MIR aac.base-mir/1 "),
+        "{block:?}"
+    );
+    assert_ne!(line(block, "ABC|"), "ABC|", "{block:?}");
+    let events = LinkedEvents::link(block).unwrap_or_else(|e| panic!("link: {e}"));
+    assert_eq!(events.cells(), vec![0]);
+    assert_eq!(events.send(set, &[7]), vec![7]);
+    // An argument whose type does not declare the spec is refused by the
+    // shared spec check at the author argument span, in a handler and in an
+    // ordinary function alike, and publishes nothing.
     for (index, argument) in [(1, "Bad(n: v)"), (2, "Bad(n: 1)")] {
         let argument = span_of(&sources[index], argument);
         assert_eq!(line(&reports[index], "BIND|"), "BIND|0|-");
