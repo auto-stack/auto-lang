@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1441
-status: drafting
+status: execution_done
 feature_name: "M5 · AACE 模块依赖、装配来源与反向依赖检查"
 author: [Codex]
 created_at: 2026-12-23
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 0
+current_step: 3
 total_steps: 5
 ---
 
@@ -79,9 +79,9 @@ Python 3 标准库、Cargo metadata/tree、1438 真实装配目录、源码位�
 
 确认后在 Spark 显式从含基线的 `aace-dev` 建 `plan-1441-dev` 专树 `~/.codex/worktrees/lang-1441/auto-lang`，记录实际起点和差额。跨仓用真实同级检出，禁用链接。登记 `P=~/autostack/plan-artifacts/plan-1441`，验证副本与输出仅放该目录。计划状态在 Spark `master` 维护。
 
-- [ ] T-01 · work · 在新增 `scripts/aace-module-dependencies.py` 提取实际 Cargo 边，以 tree 和调用点比对。V-01，AC-01。
-- [ ] T-02 · work · 接 T-01，在同一脚本加分层规则，新建 `scripts/test_aace_module_dependencies.py` 验真反例。V-01、V-02，AC-01。
-- [ ] T-03 · work · 接 T-02，在 `tests/aac-syntax/examples/m5-module-inputs.rs` 接入两套装配和负控，补 `docs/guides/aace-module-dependencies.md` 中的所有者和替换条件。V-01～V-03、§6 固定组，AC-01、AC-02。
+- [x] T-01 · work · 在新增 `scripts/aace-module-dependencies.py` 提取实际 Cargo 边，以 tree 和调用点比对。V-01，AC-01。
+- [x] T-02 · work · 接 T-01，在同一脚本加分层规则，新建 `scripts/test_aace_module_dependencies.py` 验真反例。V-01、V-02，AC-01。
+- [x] T-03 · work · 接 T-02，在 `tests/aac-syntax/examples/m5-module-inputs.rs` 接入两套装配和负控，补 `docs/guides/aace-module-dependencies.md` 中的所有者和替换条件。V-01～V-03、§6 固定组，AC-01、AC-02。
 - [ ] T-04 · review · 接 T-03，独立沿 §6 重验并记录差异、规约与遗留项。AC-03。
 - [ ] T-05 · merge · 接 T-04，核冻结并集后合入 `aace-dev`，核对批量回归到期情况，回填 SD-01 和路线，归档并按守卫规则清理。AC-04。
 
@@ -90,6 +90,61 @@ Python 3 标准库、Cargo metadata/tree、1438 真实装配目录、源码位�
 2026-12-23 · stage: new · PLAN-1441 r1 · outcome: pass · next: work（确认后从 T-01 开始）。仅完成起草，未实施，§6 尚未执行。
 
 2026-12-24 · stage: new · PLAN-1441 r2 · outcome: pass · next: work / T-01（确认后）。按用户裁定改为 Spark 单端签收，跨端移交 M8.5。保留原状态和证据，变更涉及的验收条件按本版重核。本次修订不计执行进度。
+
+2026-12-24 · stage: work · PLAN-1441 r2 · outcome: done · next: review / T-04。Spark Linux ARM64（`aarch64-unknown-linux-gnu`，rustc 1.100.1，cargo 1.100.1）。
+
+- **专树与起点**：`~/.codex/worktrees/lang-1441/auto-lang`，分支 `plan-1441-dev`，自 `aace-dev@68a8f25d8` 显式建树（含调查提交 `c0db8f28f`，差额为 1440 的三个文档与检查命令提交 `372e95cb9`、`c28e4bd95`、`68a8f25d8`）。计划簿基线 `master` 已前进到 `fb8ae30e9`，未用 `new-wt-group.sh`。未建符号链接；无兄弟仓 worktree（装配走夹具模式，不需要 `auto-parser@8125b5c` 的检出）。材料目录 `~/autostack/plan-artifacts/plan-1441`，已在 `.retention/policy.json` 登记为 active。
+- **提交**（`plan-1441-dev`）：`ad515ad02` 检查命令、示例、测试、指南与 SD-01；`16ab37fbb` `--assembled` 接受裸目录并去掉图中的机器路径；`9adad639f` normal、build、dev 三类闭包分开遍历。冻结提交 `9adad639f`。
+- **新增文件**：`scripts/aace-module-dependencies.py`、`scripts/test_aace_module_dependencies.py`、`tests/aac-syntax/examples/m5-module-inputs.rs`、`docs/guides/aace-module-dependencies.md`。修改：`docs/specs/auto-ac/aac-service-boundary.md`（SD-01 一节，已在专树备好待复审；merge 发布）。`Cargo.lock`、既有测试与 `m4_profiles.rs` 零改动。
+- **实测事实**：
+  - cargo 1.100.1 下，`ace-source-cte`、`ace-source-query`、`auto-host-runtime` 与其禁止到达的 crate 之间，任何产品类反向边（normal、build、目标专属 `cfg(target_arch = "aarch64")`、经中间包、中间包再以 build 依赖转接）都被解析器以 `cyclic package dependency` 拒绝。唯一能解析的是 dev 类反向边（副本自身的锁文件需更新一次）。因此四条规则对全部依赖类别判定，dev 类命中在路径上标出类别。
+  - 六个根的仓内闭包里没有 build 类边，也没有目标专属的仓内边，所以 normal 与 build 计数相同。
+  - `ace-source-cte` 的 normal 闭包与 `cargo tree` 的 40 条仓内边完全相等；全仓声明但未启用的依赖 12 项，按启用特性单列。
+  - 装配闭包：`profile_identity` 在闭包内没有调用者；`paged`、`semantic_frontend`、`semantic_tree` 两配置逐字节相同，生成五模块与 `profile_identity` 随配置变化。Auto 侧跨到 Rust 只有 `std.*` 注入和 `app.client.exchange` 两类，仓内没有 Auto 直接调用 `ace-source-query` 的入口。
+  - 该源码 profile 不接受块注释（`source.unsupported: block comment is not part of this source profile`）；文本扫描仍通用处理块注释。
+- **本会话实际验证**（冻结提交 `9adad639f`，debug/test 档）：
+
+| Test module / actual scope | Result and executed/excluded counts | Preparation/build | Discovery | Tests | Cleanup | Total wall time |
+|---|---|---:|---:|---:|---:|---:|
+| `cargo build --offline --locked -p ace-aac-syntax-conformance --features m4-generated-driver --bin prepare-m4-profile --example m5-module-inputs` | PASS（首次冷编译 4 个编译错误退出 101，修正后通过；示例零告警） | 冷编译 `35.22s`，末次 `5.02s` | n/a | n/a | n/a | 同左 |
+| `cargo metadata --offline --locked --format-version 1` + `cargo tree --offline --locked -p ace-source-cte -e normal` | PASS（退出 0） | `0.30s` + `0.15s` | n/a | n/a | n/a | `0.45s` |
+| `prepare-m4-profile aac` / `auto-plain` | PASS（`source=fixture`，各 9 文件） | `0.21s` / `0.15s` | n/a | n/a | n/a | 同左 |
+| `python3 scripts/aace-module-dependencies.py --assembled "$P/aac" --assembled "$P/auto-plain" --check` ×2 | PASS（退出 0；两次 stdout、完整图、摘要逐字节相同） | 内含示例 `aac 8.20s`、`auto-plain 5.62s` | 内含 | n/a | n/a | `14.77s` / `14.86s` |
+| `python3 scripts/test_aace_module_dependencies.py --prepare` | PASS（构建、装配、基线报告、`git archive` 导出副本） | `0.21s` 构建预检 | 报告 `14.878s`，导出 `2.268s` | n/a | n/a | 约 `17.5s` |
+| `python3 scripts/test_aace_module_dependencies.py` | PASS（`22/22`，`0` 排除） | 复用上面的准备 | 含在用例内 | `38.467s` | 含在用例内 | `38.571s` |
+| `cargo t ace-aac-frontend`（`fixed-tests.py ace-aac-frontend --prepare-only` 后 `--run-prepared`） | PASS（`98` 执行，`3` 既有 ignored 排除，`0` 失败，`0` 未跑；`gate_passed: true`，`source_state == prepared_source_state == 6f4dc1ac…`） | `1.06s`（前一次 `47.83s`，随后因脚本改动重新准备） | 未单独观测 | `123.509s` | 含在内 | `123.81s` |
+
+首败记录：`cargo t ace-aac-frontend` 直接运行退出 2（`PREPARATION_REQUIRED`）；`--run-prepared` 不带 `--out` 退出 2。两者均为驱动要求的调用形式，不是产品失败。占用检查：开建前 `lang-1430` 有 `cargo test` 在跑，待其结束后才构建；固定组启动前空闲（等待 `0s`）。
+
+### 新增用例耗时（全部 ≤ 10.000s）
+
+| New case ID | What behavior and oracle it tests | Profile | Actual elapsed seconds | Result / ≤10s gate |
+|---|---|---|---:|---|
+| `scripts/test_aace_module_dependencies.py::test_duplicate_and_unsupported_imports_are_reported` | 重名导入与未支持导入形式在绑定被拒时仍由文本扫描报出 | debug/test + 已构建示例 | 6.142s | PASS ≤10s |
+| `scripts/test_aace_module_dependencies.py::test_legal_entry_is_bound_and_adds_real_call_edges` | 合法入口经真实绑定通过，新增入口→semantic_tree、入口→profile_identity 的实际调用边 | debug/test + 已构建示例 | 5.839s | PASS ≤10s |
+| `scripts/test_aace_module_dependencies.py::test_imports_inside_comments_and_strings_make_no_edge` | 入口里注释与字符串中的伪导入：绑定通过、无导入、输出无 ghost | debug/test + 已构建示例 | 5.838s | PASS ≤10s |
+| `scripts/test_aace_module_dependencies.py::test_missing_import_is_a_graph_check_rejection` | 入口 `use app.absent_mod.nothing`：`binder.rejected`（`source.module-missing`）与 `import.missing`，退出 1 | debug/test + 已构建示例 | 5.621s | PASS ≤10s |
+| `scripts/test_aace_module_dependencies.py::test_removing_only_the_rule_lets_the_counterexample_pass` | 只去掉 L01 时该可解析反例通过；去掉 L02 仍失败 | debug/test + 已构建示例 | 2.311s | PASS ≤10s |
+| `scripts/test_aace_module_dependencies.py::test_relocated_root_keeps_repository_relative_paths` | 专树与导出副本的 cargo 图逐项相等，路径均为仓内相对 | debug/test + 已构建示例 | 2.238s | PASS ≤10s |
+| `scripts/test_aace_module_dependencies.py::test_tree_and_metadata_agree_for_the_cte_root` | `cargo tree -p ace-source-cte -e normal` 的 40 条仓内边与 metadata 解析边完全相等 | debug/test + 已构建示例 | 1.216s | PASS ≤10s |
+| `scripts/test_aace_module_dependencies.py::test_resolvable_cte_to_native_reports_start_end_and_path` | dev 类 cte→native：L02 同上 | debug/test + 已构建示例 | 1.202s | PASS ≤10s |
+| `scripts/test_aace_module_dependencies.py::test_test_only_edges_are_not_product_dependencies` | `ace-av` 的 `a2x-*`、`ace-native` 只在 dev 类可达，不进 normal 闭包；中立门面无 test-only | debug/test + 已构建示例 | 1.141s | PASS ≤10s |
+| `scripts/test_aace_module_dependencies.py::test_baseline_copy_passes` | 导出副本上无违规无缺口，各根三类计数与专树一致 | debug/test + 已构建示例 | 1.139s | PASS ≤10s |
+| `scripts/test_aace_module_dependencies.py::test_resolvable_cte_to_av_reports_start_end_and_path` | dev 类 cte→av：L01 报起点、终点、`[dev]` 路径与出处 | debug/test + 已构建示例 | 1.136s | PASS ≤10s |
+| `scripts/test_aace_module_dependencies.py::test_resolvable_facade_to_implementation_reports_start_end_and_path` | dev 类 门面→实现：L04 同上 | debug/test + 已构建示例 | 1.133s | PASS ≤10s |
+| `scripts/test_aace_module_dependencies.py::test_resolvable_query_to_cte_reports_start_end_and_path` | dev 类 query→cte：L03 报两条（cte 及经它的 lowering） | debug/test + 已构建示例 | 1.128s | PASS ≤10s |
+| `scripts/test_aace_module_dependencies.py::test_reverse_edges_the_resolver_rejects_keep_the_original_error` | 插入 cte→av、门面→实现、query→cte 及经中间包 cte→native：原样保留 cargo 的 `cyclic package dependency`，退出 1，不出 VIOLATION | debug/test + 已构建示例 | 0.848s | PASS ≤10s |
+| `scripts/test_aace_module_dependencies.py::test_stale_report_is_a_graph_check_rejection_and_recovers` | 报告后改动磁盘文件：`closure.stale` 退出 1；还原后同一报告通过 | debug/test + 已构建示例 | 0.620s | PASS ≤10s |
+| `scripts/test_aace_module_dependencies.py::test_real_closure_scan_equals_binder_imports` | 两套真实装配的九模块：文本扫描导入与真实 AV 绑定导入逐条相等（每套 230 内部 + 2 外部） | debug/test + 已构建示例 | 0.230s | PASS ≤10s |
+| `scripts/test_aace_module_dependencies.py::test_stale_call_site_fails_then_recovers` | 清单符号改名：`callsite.stale` 退出 1；还原后通过 | debug/test + 已构建示例 | 0.191s | PASS ≤10s |
+| `scripts/test_aace_module_dependencies.py::test_swapped_same_name_module_is_an_assembly_rejection` | 同名异配置内容交换与错配置标签均为装配拒绝，不是图检查拒绝 | debug/test + 已构建示例 | 0.182s | PASS ≤10s |
+| `scripts/test_aace_module_dependencies.py::test_the_guide_list_passes_against_this_source_tree` | 指南 36 条调用点逐条对源码核对通过 | debug/test + 已构建示例 | 0.156s | PASS ≤10s |
+| `scripts/test_aace_module_dependencies.py::test_deleted_module_is_an_assembly_rejection` | 删除被引用模块：`assembly.rejected`（`missing [semantic_tree.at]`），不进绑定 | debug/test + 已构建示例 | 0.152s | PASS ≤10s |
+| `scripts/test_aace_module_dependencies.py::test_scan_ignores_comment_and_string_text` | 行注释、块注释和字符串（含转义引号）里的 `use app.ghost.*` 不产生导入，只识别真实导入及其行号 | debug/test + 已构建示例 | 0.001s | PASS ≤10s |
+| `scripts/test_aace_module_dependencies.py::test_scan_reports_unsupported_duplicate_and_missing` | 符号列表形与 `super.x` 记为未支持，同名绑定记重名，目标不在闭包记缺项 | debug/test + 已构建示例 | 0.000s | PASS ≤10s |
+
+- **计划 §6 固定组的偏差**：`cargo t` 直接调用被固定测试驱动拒绝，改为其要求的 `--prepare-only` 与 `--run-prepared <manifest> --out <dir>` 两步。`case-ace-source-query-934`、`case-ace-source-cte-936` 未运行：本计划未触及查询或执行实现。
+- **待复审**：AC-01、AC-02、AC-03。待 merge：AC-04、SD-01 发布、路线回填、M8.5 适用项。V-01 的“换根目录”由专树与导出副本对比覆盖。
 
 ## 10. 待澄清事项
 
