@@ -11,7 +11,7 @@ use ace_av::{
     wire::WireCodec,
 };
 use ace_av_core::{CancelFlag, ExecLimits, ExecOutcome, Value};
-use std::{fs, path::Path, sync::Arc};
+use std::{collections::BTreeMap, fs, path::Path, sync::Arc};
 
 const SOURCE: &str =
     "fn b() int { return 3 }\nfn a() int { return b() }\nfn main() int { return a() }";
@@ -911,5 +911,210 @@ fn strict_restore_cold_failure_preserves_session_and_rejects_residue_then_edits_
     assert_eq!(value(&orig_reopen), 3);
     drop(orig_reopen);
 
+    fs::remove_dir_all(dir).unwrap();
+}
+
+// ---------------------------------------------------------------------------
+// PLAN-1453: independent-process restore of the persistent AV session.
+// ---------------------------------------------------------------------------
+
+const PROBE_ENV: &str = "PLAN1453_SESSION_PROBE";
+
+fn probe_source(digit: &str) -> String {
+    SOURCE.replacen('3', digit, 1)
+}
+
+/// Child entry. Without `PLAN1453_SESSION_PROBE` it is a standalone check
+/// that a fresh persisted store warms under the strict entry. With the
+/// variable set to `restore\t<store>\t<digit>\t<to>` or
+/// `restore_edit\t<store>\t<digit>\t<to>` it performs that operation in
+/// THIS process and reports the counters, the value and the edit outcome.
+#[test]
+fn child_process_restore_probe() {
+    use ace_av::session::restore_strict;
+    let spec = match std::env::var(PROBE_ENV) {
+        Ok(spec) => spec,
+        Err(_) => {
+            let dir = scratch("probe-standalone");
+            drop(warmup_persisted(SOURCE, "d_main", &[], &dir, PROJECT).unwrap());
+            let session = restore_strict(SOURCE, "d_main", &[], &dir, PROJECT).unwrap();
+            assert_eq!(session.counters().get("restore_frontend_admitted"), 1);
+            assert_eq!(session.counters().get("restore_units_admitted"), 3);
+            assert_eq!(value(&session), 3);
+            fs::remove_dir_all(dir).unwrap();
+            return;
+        }
+    };
+    let fields: Vec<&str> = spec.split('\t').collect();
+    assert_eq!(fields.len(), 4, "probe spec {spec}");
+    let store = Path::new(fields[1]);
+    let mut session = restore_strict(&probe_source(fields[2]), "d_main", &[], store, PROJECT)
+        .unwrap_or_else(|e| panic!("probe restore: {e}"));
+    let mut edit = String::from("-");
+    if fields[0] == "restore_edit" {
+        let at = session.src().find(fields[2]).unwrap() as u64;
+        let out = session
+            .edit(at, at + 1, fields[3].as_bytes().to_vec())
+            .unwrap_or_else(|e| panic!("probe edit: {e}"));
+        edit = format!("{}:{}", out.ok, out.install_set.join(","));
+    }
+    let val = value(&session);
+    for (key, count) in session.counters().snapshot() {
+        println!("PLAN1453\tcounter:{key}\t{count}");
+    }
+    println!("PLAN1453\tvalue\t{val}");
+    println!("PLAN1453\tsrc\t{}", session.src());
+    println!("PLAN1453\tedit\t{edit}");
+}
+
+/// Run `child_process_restore_probe` of this test binary in a NEW process
+/// and return its report.
+fn child_probe(spec: &str) -> BTreeMap<String, String> {
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "child_process_restore_probe", "--nocapture"])
+        .env(PROBE_ENV, spec)
+        .output()
+        .expect("spawn probe process");
+    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+    assert!(
+        output.status.success(),
+        "probe process failed: {:?}\n{}\n{}",
+        output.status.code(),
+        stdout,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    stdout
+        .lines()
+        .filter_map(|line| line.strip_prefix("PLAN1453\t"))
+        .map(|rest| {
+            let (key, value) = rest.split_once('\t').expect("probe report field");
+            (key.to_string(), value.to_string())
+        })
+        .collect()
+}
+
+fn probe_count(report: &BTreeMap<String, String>, counter: &str) -> u64 {
+    report
+        .get(&format!("counter:{counter}"))
+        .map(|v| v.parse().expect("counter value"))
+        .unwrap_or(0)
+}
+
+/// PLAN-1453 V-04: a deleted, foreign, corrupted or trailing frontend
+/// identity record is refused by a NEW process under the strict entry with
+/// the named reason and zero admitted units, the program still runs, and
+/// the strict cold rebuild of that process lets the next process warm.
+#[test]
+fn v04_new_process_refuses_bad_identity_records_then_heals() {
+    use ace_av::session::FRONTEND_IDENTITY_RECORD;
+    let dir = scratch("p1453-v04");
+    let original = dir.join("original");
+    drop(warmup_persisted(SOURCE, "d_main", &[], &original, PROJECT).unwrap());
+    let record = fs::read(original.join(FRONTEND_IDENTITY_RECORD)).unwrap();
+
+    fn delete_record(store: &Path, _record: &[u8]) {
+        fs::remove_file(store.join(FRONTEND_IDENTITY_RECORD)).unwrap();
+    }
+    fn foreign_record(store: &Path, _record: &[u8]) {
+        fs::write(store.join(FRONTEND_IDENTITY_RECORD), record_of("plan1453-other-frontend")).unwrap();
+    }
+    fn corrupt_record(store: &Path, record: &[u8]) {
+        let mut bytes = record.to_vec();
+        let checksum_line = bytes.len() - 65;
+        bytes[checksum_line] = if bytes[checksum_line] == b'0' { b'1' } else { b'0' };
+        fs::write(store.join(FRONTEND_IDENTITY_RECORD), bytes).unwrap();
+    }
+    fn trailing_record(store: &Path, record: &[u8]) {
+        let mut bytes = record.to_vec();
+        bytes.push(b'\n');
+        fs::write(store.join(FRONTEND_IDENTITY_RECORD), bytes).unwrap();
+    }
+
+    let cases: [(&str, fn(&Path, &[u8]), &str); 4] = [
+        ("deleted", delete_record, "absent"),
+        ("foreign", foreign_record, "frontend-mismatch"),
+        ("corrupt", corrupt_record, "checksum-mismatch"),
+        ("trailing", trailing_record, "trailing-bytes"),
+    ];
+    for (name, plant, reason) in cases {
+        let store = dir.join(name);
+        copy_store(&original, &store);
+        plant(&store, &record);
+        let refused = child_probe(&format!("restore\t{}\t3\t3", store.display()));
+        assert_eq!(
+            probe_count(&refused, &format!("restore_frontend_rejected:{reason}")),
+            1,
+            "{name}: {refused:?}"
+        );
+        assert_eq!(probe_count(&refused, "restore_frontend_admitted"), 0, "{name}");
+        assert_eq!(probe_count(&refused, "restore_units_admitted"), 0, "{name}");
+        assert_eq!(refused.get("value").map(String::as_str), Some("3"), "{name}: cold result");
+        // The refused process rebinds the store to the current frontend and
+        // persists its cold rebuild; the next process warms.
+        let healed = child_probe(&format!("restore\t{}\t3\t3", store.display()));
+        assert_eq!(probe_count(&healed, "restore_frontend_admitted"), 1, "{name}: {healed:?}");
+        assert_eq!(probe_count(&healed, "restore_manifest_matched"), 1, "{name}");
+        assert_eq!(probe_count(&healed, "restore_units_admitted"), 3, "{name}: {healed:?}");
+        assert_eq!(healed.get("value").map(String::as_str), Some("3"));
+    }
+    let untouched = child_probe(&format!("restore\t{}\t3\t3", original.display()));
+    assert_eq!(probe_count(&untouched, "restore_units_admitted"), 3);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// PLAN-1453 V-05: a rejected edit and a cancelled or stale candidate never
+/// replace the latest good publication; a NEW process observes that latest
+/// good value with all units warm, and a session restored in a new process
+/// edits again to the same value as an independent rebuild.
+#[test]
+fn v05_new_process_observes_latest_good_and_restored_edit_matches_rebuild() {
+    let dir = scratch("p1453-v05");
+    let store = dir.join("store");
+    let mut session = warmup_persisted(SOURCE, "d_main", &[], &store, PROJECT).unwrap();
+    let at = SOURCE.find('3').unwrap() as u64;
+    let published = session.edit(at, at + 1, b"4".to_vec()).unwrap();
+    assert!(published.ok, "{published:?}");
+
+    // A bad edit keeps the last good snapshot.
+    let bad = session.edit(at, at + 1, b"true".to_vec()).unwrap();
+    assert!(!bad.ok);
+    assert_eq!(value(&session), 4);
+    // A candidate prepared on the current revision is stale once a newer
+    // edit is committed; committing it is refused and changes nothing.
+    let stale = session
+        .prepare_edit(at, at + 1, b"5".to_vec())
+        .expect("prepare_edit transport")
+        .expect("candidate prepares");
+    let newer = session.edit(at, at + 1, b"6".to_vec()).unwrap();
+    assert!(newer.ok, "{newer:?}");
+    let refused = session.commit(stale);
+    assert!(!refused.ok, "stale candidate must be refused");
+    assert_eq!(value(&session), 6);
+    // A cancelled candidate is not published either.
+    let prepared = session
+        .prepare_edit(at, at + 1, b"7".to_vec())
+        .expect("prepare_edit transport")
+        .expect("candidate prepares");
+    let cancelled = session.cancel_prepared(prepared);
+    assert!(!cancelled.ok);
+    assert_eq!(value(&session), 6);
+    assert_eq!(session.src(), probe_source("6"));
+    drop(session);
+
+    // An independent process observes the latest good publication.
+    let observed = child_probe(&format!("restore\t{}\t6\t6", store.display()));
+    assert_eq!(observed.get("value").map(String::as_str), Some("6"));
+    assert_eq!(probe_count(&observed, "restore_frontend_admitted"), 1);
+    assert_eq!(probe_count(&observed, "restore_manifest_matched"), 1);
+    assert_eq!(probe_count(&observed, "restore_units_admitted"), 3, "{observed:?}");
+
+    // A session restored in another process edits again; the result equals
+    // an independent cold rebuild and the edit is persisted for the next one.
+    let edited = child_probe(&format!("restore_edit\t{}\t6\t9", store.display()));
+    assert_eq!(edited.get("edit").map(String::as_str), Some("true:d_b"), "{edited:?}");
+    assert_eq!(edited.get("value").map(String::as_str), Some("9"));
+    let rebuilt = warmup(&probe_source("9"), "d_main", &[]).unwrap();
+    assert_eq!(value(&rebuilt), 9);
+    assert_eq!(value(&reopen(&probe_source("9"), &store)), 9);
     fs::remove_dir_all(dir).unwrap();
 }

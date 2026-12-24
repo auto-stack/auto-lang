@@ -7,6 +7,7 @@ use app.frontend_cache.frontend_cache_record
 use app.frontend_cache.frontend_cache_resign
 use app.frontend_cache.frontend_cache_admit_report
 use app.frontend_cache.frontend_cache_publish_code
+use app.frontend_cache.frontend_cache_prepare_ok
 use app.frontend_cache.frontend_cache_deps
 use app.frontend_cache.frontend_cache_key
 use app.frontend_cache.frontend_cache_build_key
@@ -214,4 +215,33 @@ pub fn comparator_report() Str {
     let cur_fact = frontend_fact_key(d_query(), "cst", bk, d_input(), cur_deps, fk_changed)
     let reuse = frontend_reuse_bound(stored_fact, cur_fact, 1, 1, 1, 0)
     return changed + "|" + from_int(bound_admit) + "|" + from_int(no_compare) + "|" + from_int(reuse)
+}
+
+// One publish attempt of `candidate`: the REAL guarded publish code decides;
+// the local model advances the visible generation only on code 0.
+fn generation_attempt(out Str, visible Str, candidate Str, source_len int, label Str, cancelled int, stale_version int, restore_ok int, commit_ok int) Str {
+    let code = frontend_cache_publish_code(candidate, source_len, cancelled, stale_version, restore_ok, commit_ok, 1)
+    var vis = visible
+    if (code == 0) { vis = label }
+    return out + from_int(code) + ":" + vis + "|"
+}
+
+// PLAN-1453 V-05 policy sequence: the visible generation advances only on a
+// fully successful publish. An interrupted write (restore failed), a
+// cancelled, a stale and a failed-commit attempt of the new generation keep
+// the old one visible; once the new generation is visible, the old one
+// published as stale or with a failed restore cannot displace it.
+pub fn generation_sequence_report() Str {
+    let old = base_record()
+    let new = record_with("-1 10 0 8 0 -1", 1, 8, 100, 0, d_gen(), d_impl(), d_tool(), d_target(), blake3_hex("source-b"))
+    var out = from_int(frontend_cache_prepare_ok(old.clone(), 4)) + "," + from_int(frontend_cache_prepare_ok(new.clone(), 8)) + "|"
+    out = generation_attempt(out, "old", new.clone(), 8, "new", 0, 0, 0, 1)
+    out = generation_attempt(out, "old", new.clone(), 8, "new", 1, 0, 1, 1)
+    out = generation_attempt(out, "old", new.clone(), 8, "new", 0, 1, 1, 1)
+    out = generation_attempt(out, "old", new.clone(), 8, "new", 0, 0, 1, 0)
+    out = generation_attempt(out, "old", new.clone(), 8, "new", 0, 0, 1, 1)
+    out = generation_attempt(out, "new", old.clone(), 4, "old", 0, 1, 1, 1)
+    out = generation_attempt(out, "new", old.clone(), 4, "old", 0, 0, 0, 1)
+    out = generation_attempt(out, "new", new.clone(), 8, "new", 0, 0, 1, 1)
+    return out
 }

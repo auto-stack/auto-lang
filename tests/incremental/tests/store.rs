@@ -196,3 +196,18 @@ fn v02_dropping_frontend_compare_wrongly_admits_negative_control() {
         "real bound admission refuses; forced no-frontend-compare admits"
     );
 }
+
+/// PLAN-1453 V-05: a generation sequence through the real guarded publish
+/// policy. Both records prepare; every unsuccessful attempt of the new
+/// generation keeps the old one visible, the successful one advances it,
+/// and the old generation published afterwards as stale or with a failed
+/// restore cannot displace the new one. Codes follow the frozen taxonomy
+/// (0 commit-ok, 2 commit-failed, 4 cancelled, 5 stale, 6 restore-failed).
+#[test]
+fn v05_generation_sequence_publish_never_regresses_visible() {
+    assert_eq!(
+        fc_probe("fc-generation-sequence", "generation_sequence_report"),
+        "1,1|6:old|4:old|5:old|2:old|0:new|5:new|6:new|0:new|",
+        "visible generation only advances on a fully successful publish"
+    );
+}

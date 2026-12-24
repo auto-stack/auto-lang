@@ -283,13 +283,61 @@ fn retain_reachable_std_inputs(
         .collect()
 }
 
-fn closure_sources(config: &str, assembled_dir: &Path) -> (ace_aac_syntax_conformance::m4_profiles::ValidatedBundle, Vec<(String, String)>) {
+/// PLAN-1453 mutant policy: the generated-frontend identity comparison is
+/// removed from `aac/store/frontend_cache.at` — the six raw axis comparisons
+/// can never fire and the frontend key is taken from the stored record
+/// instead of being derived from the current identity. Everything else
+/// (integrity, payload, build key, expiry, publish guards) is unchanged.
+/// It exists only to prove that the refusal oracle of the real closure
+/// detects this mutation.
+fn mutant_policy_source() -> String {
+    let mut src = FRONTEND_CACHE_SOURCE.to_string();
+    for (stored, current, axis) in [
+        ("schema", "schema", '1'),
+        ("profile", "profile", '2'),
+        ("overlay", "overlay_order", '3'),
+        ("dialect", "dialect_map", '4'),
+        ("generator", "generator", '5'),
+        ("artifact", "artifact_digest", '6'),
+    ] {
+        let live = format!("if (v_{stored} != {current}) {{ return \"8,{axis}\" }}");
+        let dead = format!("if (v_{stored} != v_{stored}) {{ return \"8,{axis}\" }}");
+        assert!(src.contains(&live), "live comparison of {current}");
+        src = src.replacen(&live, &dead, 1);
+    }
+    // Anchor on the admission kernel (its derivation follows the raw
+    // provenance comparison), not on the record constructors.
+    let anchor = "    // Current keys derived once from the verified current identity.\n    let fk = frontend_identity_key(schema.clone()";
+    assert!(
+        src.contains(anchor),
+        "live frontend key derivation in the admission kernel"
+    );
+    src = src.replacen(
+        anchor,
+        "    // Current keys derived once from the verified current identity.\n    let fk = v_fk.clone()\n    let fk_real = frontend_identity_key(schema.clone()",
+        1,
+    );
+    src
+}
+
+const MUTANT_POLICY: &str = "nocompare";
+
+fn closure_sources_with(
+    config: &str,
+    assembled_dir: &Path,
+    policy: &str,
+) -> (ace_aac_syntax_conformance::m4_profiles::ValidatedBundle, Vec<(String, String)>) {
     let (bundle, mut mods) = reopen_assembled_profile(config, assembled_dir)
         .unwrap_or_else(|e| panic!("reopen assembled {config} failed: {e}"));
     mods.push(("store.at".to_string(), STORE_SOURCE.to_string()));
     mods.push(("query.at".to_string(), QUERY_SOURCE.to_string()));
     mods.push(("digest.at".to_string(), DIGEST_SOURCE.to_string()));
-    mods.push(("frontend_cache.at".to_string(), FRONTEND_CACHE_SOURCE.to_string()));
+    let frontend_cache = match policy {
+        "" => FRONTEND_CACHE_SOURCE.to_string(),
+        MUTANT_POLICY => mutant_policy_source(),
+        other => panic!("unknown frontend cache policy {other}"),
+    };
+    mods.push(("frontend_cache.at".to_string(), frontend_cache));
     mods.push(("main.at".to_string(), DRIVER_SOURCE.to_string()));
     let kept = retain_reachable_app_files(mods);
     (bundle, kept)
@@ -320,12 +368,20 @@ fn is_hex64(s: &str) -> bool {
 }
 
 fn sources_identity_for(config: &str, assembled_dir: &Path) -> String {
-    let (_bundle, mods) = closure_sources(config, assembled_dir);
+    sources_identity_for_policy(config, assembled_dir, "")
+}
+
+fn sources_identity_for_policy(config: &str, assembled_dir: &Path, policy: &str) -> String {
+    let (_bundle, mods) = closure_sources_with(config, assembled_dir, policy);
     sources_identity(&mods)
 }
 
 fn prepared_dir_for(config: &str, assembled_dir: &Path) -> (PathBuf, String) {
-    let sid = sources_identity_for(config, assembled_dir);
+    prepared_dir_for_policy(config, assembled_dir, "")
+}
+
+fn prepared_dir_for_policy(config: &str, assembled_dir: &Path, policy: &str) -> (PathBuf, String) {
+    let sid = sources_identity_for_policy(config, assembled_dir, policy);
     let dir = artifacts_root()
         .join("prepared")
         .join(config)
@@ -333,8 +389,16 @@ fn prepared_dir_for(config: &str, assembled_dir: &Path) -> (PathBuf, String) {
     (dir, sid)
 }
 
+fn closure_sources(config: &str, assembled_dir: &Path) -> (ace_aac_syntax_conformance::m4_profiles::ValidatedBundle, Vec<(String, String)>) {
+    closure_sources_with(config, assembled_dir, "")
+}
+
 fn compile_prepared(config: &str, assembled_dir: &Path, out: &Path, sid: &str) -> Result<String, String> {
-    let (_bundle, mods) = closure_sources(config, assembled_dir);
+    compile_prepared_with(config, assembled_dir, out, sid, "")
+}
+
+fn compile_prepared_with(config: &str, assembled_dir: &Path, out: &Path, sid: &str, policy: &str) -> Result<String, String> {
+    let (_bundle, mods) = closure_sources_with(config, assembled_dir, policy);
     let (raw_std, needs_in) =
         ace_source_query::modules::packages::assemble_auto_package_stdlib_inputs(&mods);
     let mut inputs = retain_reachable_std_inputs(raw_std, &mods);
@@ -580,6 +644,17 @@ const PLATFORM_CAPS: &[&str] = &[
     "platform.process.argv",
 ];
 
+/// PLAN-1453: the identity-comparison mutant is compiled in the explicit
+/// preparation stage as well (same inputs, own source identity); tests only
+/// load it.
+fn ensure_mutant_frontend(config: &str, assembled_dir: &Path) -> Result<(), String> {
+    let (dir, sid) = prepared_dir_for_policy(config, assembled_dir, MUTANT_POLICY);
+    if PreparedFrontend::load_with_identity(&dir, &sid).is_ok() {
+        return Ok(());
+    }
+    compile_prepared_with(config, assembled_dir, &dir, &sid, MUTANT_POLICY).map(|_| ())
+}
+
 fn ensure_prepared_frontend(config: &str, assembled_dir: &Path) -> PreparedFrontend {
     static PREP_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     let lock = PREP_LOCK.get_or_init(|| Mutex::new(()));
@@ -753,6 +828,30 @@ fn write_visible_pointer(visible_file: &Path, store_path: &Path) {
     let body = format!("{}\n", store_path.display());
     std::fs::write(&tmp, body).unwrap();
     std::fs::rename(&tmp, visible_file).unwrap();
+}
+
+/// The visibility pointer as the worker compares it: trimmed target, or
+/// `<absent>` when the file cannot be read.
+fn read_visible_pointer(visible_file: &Path) -> String {
+    std::fs::read_to_string(visible_file)
+        .map(|s| s.trim().to_string())
+        .unwrap_or_else(|_| "<absent>".into())
+}
+
+/// Test interleaving hook (see `worker_cold`): announce and wait.
+fn wait_for_pause(jmap: &BTreeMap<String, String>) {
+    let pause = job(jmap, "pause_file");
+    if pause.is_empty() {
+        return;
+    }
+    let marker = job(jmap, "paused_marker");
+    if !marker.is_empty() {
+        let _ = std::fs::write(&marker, format!("{}\n", std::process::id()));
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !Path::new(&pause).exists() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
 }
 
 fn visible_store_path(visible_file: &Path) -> Option<PathBuf> {
@@ -929,11 +1028,13 @@ fn worker_cold(
     let visible_before = if visible_file.as_os_str().is_empty() {
         String::new()
     } else {
-        std::fs::read_to_string(&visible_file)
-            .map(|s| s.trim().to_string())
-            .unwrap_or_else(|_| "<absent>".into())
+        read_visible_pointer(&visible_file)
     };
     let root_before = snapshot_before(&store_path, &project);
+    // PLAN-1453: deterministic interleaving hook. The Auto cold build has run;
+    // the process waits here (before the physical write) until `pause_file`
+    // exists, and announces the wait through `paused_marker`.
+    wait_for_pause(jmap);
     let mut worker_status = "error".to_string();
     let mut artifact_id = String::new();
     let mut root_after = root_before.clone();
@@ -967,6 +1068,16 @@ fn worker_cold(
                 } else {
                     None
                 };
+                // PLAN-1453: deterministic interruption of a new-generation
+                // write. The record is in the store but neither the current
+                // root nor the visibility pointer has been switched.
+                if job(jmap, "interrupt") == "1" {
+                    let _ = std::fs::write(
+                        report_out.with_extension("interrupted"),
+                        format!("{id}\n"),
+                    );
+                    std::process::exit(70);
+                }
                 if roots_before.len() > 1 {
                     host_error = "multiple current roots".into();
                     final_publish_code = "2".into();
@@ -975,11 +1086,24 @@ fn worker_cold(
                 {
                     host_error = format!("root-replace: {e}");
                     final_publish_code = "2".into();
-                } else {
-                    worker_status = "published".into();
-                    if !visible_file.as_os_str().is_empty() {
+                } else if !visible_file.as_os_str().is_empty() {
+                    // PLAN-1453: the pointer moves to this store only when the
+                    // job is allowed to switch it AND it still names the
+                    // generation this job read at start. A publish that began
+                    // on an older generation and finishes after a newer one
+                    // became visible keeps the newer generation visible.
+                    if job(jmap, "switch_visible") != "1" {
+                        worker_status = "published_unswitched".into();
+                    } else if read_visible_pointer(&visible_file) != visible_before {
+                        worker_status = "stale_generation".into();
+                        final_publish_code = "5".into();
+                        host_error = "visible pointer moved to a newer generation; kept".into();
+                    } else {
+                        worker_status = "published".into();
                         write_visible_pointer(&visible_file, &store_path);
                     }
+                } else {
+                    worker_status = "published".into();
                 }
             }
             Err(e) => {
@@ -987,7 +1111,7 @@ fn worker_cold(
                 final_publish_code = "2".into();
             }
         }
-        if worker_status != "published" {
+        if worker_status == "error" {
             worker_status = "host_commit_failed".into();
         }
         root_after = snapshot_before(&store_path, &project);
@@ -1287,7 +1411,7 @@ fn run_worker(job_path: &Path) -> Result<(), String> {
         write_worker_report(&report_out, &fields, &nodes);
         return Ok(());
     }
-    let sid = sources_identity_for(&config, &assembled_dir);
+    let sid = sources_identity_for_policy(&config, &assembled_dir, &job(&jmap, "policy"));
     let fe = PreparedFrontend::load_with_identity(&prepared_dir, &sid)
         .map_err(|e| format!("worker prepared frontend {config}: {e}"))?;
     let id_env = identity_env(&config, &assembled_dir);
@@ -1317,7 +1441,9 @@ fn main() {
         let dir = ensure_assembled_dir(config);
         let fe = ensure_prepared_frontend(config, &dir);
         let identity = identity_env(config, &dir);
-        match ensure_template_store(config, &fe, &identity) {
+        match ensure_template_store(config, &fe, &identity)
+            .and_then(|_| ensure_mutant_frontend(config, &dir).map(|_| ()))
+        {
             Ok(_) => {
                 println!("{}", fe.identity);
                 0
@@ -1491,6 +1617,10 @@ mod tests {
         m.insert("record_out".into(), record_out.display().to_string());
         if let Some(v) = visible {
             m.insert("visible_file".into(), v.display().to_string());
+            // A job handed the pointer is a repair of the generation it read
+            // at start and may switch the pointer to its own store (subject to
+            // the worker's start/commit comparison).
+            m.insert("switch_visible".into(), "1".into());
         }
         m
     }
@@ -2428,6 +2558,365 @@ mod tests {
         assert_eq!(hit.get("record_sha"), Some(tpl.record_sha.as_str()));
         assert_nodes_match_reference(&hit, "auto", SAMPLE_A);
         timing!("TIMING v03_published_generation_next_process_hits_and_reads_nodes: {:?}", started.elapsed());
+        case_cleanup(&case);
+    }
+
+    // -----------------------------------------------------------------------
+    // PLAN-1453: cross-process refusal, repair/reopen chain, interruption and
+    // generation ordering on the real managed store.
+    // -----------------------------------------------------------------------
+
+    /// The identity-comparison mutant, loaded from the explicit preparation
+    /// stage (never compiled inside a case).
+    fn load_mutant(config: &str, info: &PreparedInfo) -> PreparedFrontend {
+        let (dir, sid) = prepared_dir_for_policy(config, &info.assembled, MUTANT_POLICY);
+        if !dir.join("MANIFEST").is_file() {
+            panic!(
+                "PREPARATION MISSING: identity-comparison mutant frontend {config} at {}; run \
+                 `target/debug/examples/m5-frontend-cache prepare --config {config}`",
+                dir.display()
+            );
+        }
+        PreparedFrontend::load_with_identity(&dir, &sid)
+            .unwrap_or_else(|e| panic!("PREPARATION STALE: mutant frontend {config}: {e}"))
+    }
+
+    /// Spawn one worker process without asserting its exit status.
+    fn spawn_worker_raw(jobmap: &BTreeMap<String, String>, case: &Path, tag: &str) -> std::process::Output {
+        let job_path = case.join(format!("job-{tag}.txt"));
+        write_map_file(&job_path, jobmap);
+        Command::new(tool_binary())
+            .arg("worker")
+            .arg(&job_path)
+            .output()
+            .unwrap_or_else(|e| panic!("spawn worker {tag}: {e}"))
+    }
+
+    fn report_of(jobmap: &BTreeMap<String, String>, output: &std::process::Output) -> AutoReport {
+        assert!(
+            output.status.success(),
+            "worker failed: status {:?}\nstderr:\n{}",
+            output.status.code(),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let report_path = PathBuf::from(jobmap.get("report_out").unwrap());
+        AutoReport::parse(&std::fs::read_to_string(&report_path).unwrap())
+    }
+
+    fn assert_refused_in_process(report: &AutoReport, code: &str, axis: &str) {
+        assert_report_eq(report, "admit_code", code);
+        assert_report_eq(report, "mismatch_axis", axis);
+        assert_report_eq(report, "producer_calls", "0");
+        assert_report_eq(report, "node_count", "0");
+        assert!(report.nodes.is_empty(), "refusal must not decode any node");
+    }
+
+    const SIX_AXES: [(&str, &str, &str, &str); 6] = [
+        ("schema", "schema-mutated", "8", "1"),
+        ("profile", "profile-mutated", "8", "2"),
+        ("overlay_order", "overlay-mutated", "8", "3"),
+        ("dialect_map", "dialect-mutated", "8", "4"),
+        ("generator", "generator-mutated", "8", "5"),
+        ("artifact_digest", "artifact-mutated", "8", "6"),
+    ];
+
+    fn refuse_axes_in_new_process(tag: &str, axes: &[(&str, &str, &str, &str)]) {
+        let started = Instant::now();
+        let info = require_prepared("auto");
+        let case = case_dir(tag);
+        let src_path = write_source(&case, "src.at", SAMPLE_A);
+        let tpl = template_files("auto");
+        let record = String::from_utf8(tpl.record.clone()).unwrap();
+        for (field, newv, code, axis) in axes {
+            let mutated = mutate_field(&record, field, newv);
+            let rec = case.join(format!("axis-{field}.txt"));
+            std::fs::write(&rec, &mutated).unwrap();
+            let job = restore_job("auto", &info, &case, field, &src_path, &tpl.store, None, false, Some(&rec));
+            let report = report_of(&job, &spawn_worker_raw(&job, &case, field));
+            assert_report_eq(&report, "worker_status", "refused");
+            assert_refused_in_process(&report, code, axis);
+        }
+        timing!("TIMING {tag}: {:?}", started.elapsed());
+        case_cleanup(&case);
+    }
+
+    /// V-04: each generated-frontend axis changed alone refuses the warm read
+    /// in an independent worker process and names its axis (axes 1-3).
+    #[test]
+    fn v04_new_process_schema_profile_overlay_axes_refuse() {
+        refuse_axes_in_new_process("v04axes1", &SIX_AXES[..3]);
+    }
+
+    /// V-04: the same for axes 4-6.
+    #[test]
+    fn v04_new_process_dialect_generator_artifact_axes_refuse() {
+        refuse_axes_in_new_process("v04axes2", &SIX_AXES[3..]);
+    }
+
+    /// V-04: a record without identity and a record from another package
+    /// refuse in a new process; the unmodified record admits through the
+    /// same path (accepted control).
+    #[test]
+    fn v04_new_process_missing_identity_and_swapped_package_refuse() {
+        let started = Instant::now();
+        let info = require_prepared("auto");
+        let case = case_dir("v04identity");
+        let src_path = write_source(&case, "src.at", SAMPLE_A);
+        let tpl = template_files("auto");
+        let record = String::from_utf8(tpl.record.clone()).unwrap();
+        let no_identity = mutate_field(&record, "schema", "");
+        let rec = case.join("no-identity.txt");
+        std::fs::write(&rec, &no_identity).unwrap();
+        let job = restore_job("auto", &info, &case, "no-identity", &src_path, &tpl.store, None, false, Some(&rec));
+        let report = report_of(&job, &spawn_worker_raw(&job, &case, "no-identity"));
+        assert_report_eq(&report, "worker_status", "refused");
+        assert_refused_in_process(&report, "11", "17");
+        let other = template_files("auto-plain");
+        let rec = case.join("swapped-package.txt");
+        std::fs::write(&rec, &other.record).unwrap();
+        let job = restore_job("auto", &info, &case, "swapped", &src_path, &tpl.store, None, false, Some(&rec));
+        let report = report_of(&job, &spawn_worker_raw(&job, &case, "swapped"));
+        assert_report_eq(&report, "worker_status", "refused");
+        // `auto` and `auto-plain` share the profile name; the overlay order is
+        // the first differing axis.
+        assert_refused_in_process(&report, "8", "3");
+        let rec = case.join("control.txt");
+        std::fs::write(&rec, &tpl.record).unwrap();
+        let job = restore_job("auto", &info, &case, "control", &src_path, &tpl.store, None, false, Some(&rec));
+        let hit = report_of(&job, &spawn_worker_raw(&job, &case, "control"));
+        assert_report_eq(&hit, "worker_status", "admitted");
+        assert_report_eq(&hit, "admit_code", "0");
+        assert_report_eq(&hit, "producer_calls", "0");
+        assert_eq!(hit.get("record_sha"), Some(tpl.record_sha.as_str()));
+        timing!("TIMING v04_new_process_missing_identity_and_swapped_package_refuse: {:?}", started.elapsed());
+        case_cleanup(&case);
+    }
+
+    /// V-04: a corrupted record refuses the warm read in a new process; a
+    /// cold repair publishes an isolated generation and the next process,
+    /// started after it, hits that generation.
+    #[test]
+    fn v04_new_process_corrupt_record_then_repair_and_reopen_hits() {
+        let started = Instant::now();
+        let info = require_prepared("auto");
+        let case = case_dir("v04repair");
+        let src_path = write_source(&case, "src.at", SAMPLE_A);
+        let tpl = template_files("auto");
+        // Corrupted record inside the managed store.
+        let gen0 = case.join("gen0");
+        copy_dir(&tpl.store, &gen0);
+        let project = cache_project("auto", &input_digest(SAMPLE_A));
+        let good = visible_snapshot(&gen0, &project);
+        tamper_store_blob(&gen0, &project);
+        let visible = case.join("visible");
+        write_visible_pointer(&visible, &gen0);
+        let job = restore_job("auto", &info, &case, "corrupt", &src_path, &gen0, Some(&visible), true, None);
+        let report = report_of(&job, &spawn_worker_raw(&job, &case, "corrupt"));
+        assert_report_eq(&report, "worker_status", "store_corrupt");
+        assert_report_eq(&report, "admit_code", "2");
+        assert_report_eq(&report, "producer_calls", "0");
+        assert_report_eq(&report, "node_count", "0");
+        // Repair by cold build into an isolated generation; the pointer moves
+        // only after that publish commits, and the next process hits it.
+        let gen1 = case.join("gen1");
+        let job = cold_job("auto", &info, &case, "repair", &src_path, &gen1, &case.join("record-repair.txt"), Some(&visible));
+        let repaired = report_of(&job, &spawn_worker_raw(&job, &case, "repair"));
+        assert_report_eq(&repaired, "worker_status", "published");
+        assert_report_eq(&repaired, "publish_code", "0");
+        assert_report_eq(&repaired, "producer_calls", "1");
+        assert_eq!(std::fs::read_to_string(&visible).unwrap().trim(), gen1.display().to_string());
+        // The repaired generation is the same content-addressed record in an
+        // isolated store directory.
+        assert_eq!(visible_snapshot(&gen1, &project), good);
+        let job = restore_job("auto", &info, &case, "reopen", &src_path, &gen1, Some(&visible), true, None);
+        let hit = report_of(&job, &spawn_worker_raw(&job, &case, "reopen"));
+        assert_report_eq(&hit, "worker_status", "admitted");
+        assert_report_eq(&hit, "admit_code", "0");
+        assert_report_eq(&hit, "producer_calls", "0");
+        assert_report_eq(&hit, "store_used", &gen1.display().to_string());
+        assert_eq!(hit.get("record_sha"), Some(tpl.record_sha.as_str()));
+        assert_nodes_match_reference(&hit, "auto", SAMPLE_A);
+        timing!("TIMING v04_new_process_corrupt_record_then_repair_and_reopen_hits: {:?}", started.elapsed());
+        case_cleanup(&case);
+    }
+
+    /// V-04: the refusal oracle detects a removed identity comparison. On the
+    /// same six axis mutations the real prepared closure refuses and the
+    /// mutant closure (comparison removed, prepared with the same inputs)
+    /// admits them; both admit the unmodified record.
+    #[test]
+    fn v04_identity_comparison_mutation_is_caught() {
+        let started = Instant::now();
+        let info = require_prepared("auto");
+        let case = case_dir("v04mutant");
+        let real = load_prepared("auto", &info);
+        let mutant = load_mutant("auto", &info);
+        assert_ne!(real.identity, mutant.identity);
+        let src_path = write_source(&case, "src.at", SAMPLE_A);
+        let tpl = template_files("auto");
+        let record = String::from_utf8(tpl.record.clone()).unwrap();
+        let run = |fe: &PreparedFrontend, tag: &str, bytes: &[u8]| {
+            let rec = case.join(format!("{tag}.txt"));
+            std::fs::write(&rec, bytes).unwrap();
+            run_restore_inprocess(fe, &info.identity, &src_path, &rec, &case.join(format!("out-{tag}.txt")), 100, 0, None)
+        };
+        for (field, newv, code, axis) in SIX_AXES {
+            let mutated = mutate_field(&record, field, newv);
+            assert_refused_in_process(&run(&real, &format!("real-{field}"), mutated.as_bytes()), code, axis);
+            let admitted = run(&mutant, &format!("mutant-{field}"), mutated.as_bytes());
+            assert_report_eq(&admitted, "admit_code", "0");
+            assert_report_eq(&admitted, "producer_calls", "0");
+            assert!(
+                admitted.get("node_count").and_then(|n| n.parse::<usize>().ok()).unwrap_or(0) > 0,
+                "the mutant warms the changed frontend: {:?}",
+                admitted.fields
+            );
+        }
+        for (tag, fe) in [("control-real", &real), ("control-mutant", &mutant)] {
+            let report = run(fe, tag, &tpl.record);
+            assert_report_eq(&report, "admit_code", "0");
+            assert_report_eq(&report, "producer_calls", "0");
+        }
+        timing!("TIMING v04_identity_comparison_mutation_is_caught: {:?}", started.elapsed());
+        case_cleanup(&case);
+    }
+
+    /// V-05: a new-generation write interrupted after the record is stored
+    /// but before the root/pointer switch leaves the last good generation
+    /// visible and readable from a new process.
+    #[test]
+    fn v05_interrupted_generation_write_keeps_last_good_visible() {
+        let started = Instant::now();
+        let info = require_prepared("auto");
+        let case = case_dir("v05interrupt");
+        let src_path = write_source(&case, "src.at", SAMPLE_A);
+        let tpl = copy_template_store("auto", &case.join("unused"));
+        let gen0 = case.join("gen0");
+        copy_dir(&tpl.store, &gen0);
+        let visible = case.join("visible");
+        write_visible_pointer(&visible, &gen0);
+        let project = cache_project("auto", &input_digest(SAMPLE_A));
+        let good = visible_snapshot(&gen0, &project);
+        let gen1 = case.join("gen1");
+        let mut job = cold_job("auto", &info, &case, "interrupted", &src_path, &gen1, &case.join("record-int.txt"), Some(&visible));
+        job.insert("interrupt".into(), "1".into());
+        job.insert("nodes".into(), "0".into());
+        let output = spawn_worker_raw(&job, &case, "interrupted");
+        assert_eq!(output.status.code(), Some(70), "interrupted worker exit");
+        assert!(
+            case.join("report-interrupted.txt").with_extension("interrupted").is_file(),
+            "interruption marker"
+        );
+        // Neither the pointer nor the old generation moved; the new store has
+        // no current root.
+        assert_eq!(std::fs::read_to_string(&visible).unwrap().trim(), gen0.display().to_string());
+        assert_eq!(visible_snapshot(&gen0, &project), good);
+        assert_eq!(visible_snapshot(&gen1, &project), "empty");
+        // A new process still observes the last good generation.
+        let job = restore_job("auto", &info, &case, "after-interrupt", &src_path, &gen1, Some(&visible), true, None);
+        let hit = report_of(&job, &spawn_worker_raw(&job, &case, "after-interrupt"));
+        assert_report_eq(&hit, "worker_status", "admitted");
+        assert_report_eq(&hit, "producer_calls", "0");
+        assert_report_eq(&hit, "store_used", &gen0.display().to_string());
+        assert_eq!(hit.get("record_sha"), Some(tpl.record_sha.as_str()));
+        // The resumed repair into this generation and the hit of the next
+        // process are covered by
+        // `v04_new_process_corrupt_record_then_repair_and_reopen_hits`.
+        timing!("TIMING v05_interrupted_generation_write_keeps_last_good_visible: {:?}", started.elapsed());
+        case_cleanup(&case);
+    }
+
+    /// V-05: a write into the old generation that is not a repair of the
+    /// visible generation is stored but does not switch the pointer.
+    #[test]
+    fn v05_write_into_old_generation_stays_invisible() {
+        let started = Instant::now();
+        let info = require_prepared("auto");
+        let case = case_dir("v05latewrite");
+        let src_path = write_source(&case, "src.at", SAMPLE_A);
+        let tpl = copy_template_store("auto", &case.join("unused"));
+        let gen0 = case.join("gen0");
+        let gen1 = case.join("gen1");
+        copy_dir(&tpl.store, &gen0);
+        copy_dir(&tpl.store, &gen1);
+        let visible = case.join("visible");
+        write_visible_pointer(&visible, &gen1);
+        let project = cache_project("auto", &input_digest(SAMPLE_A));
+        let mut late = cold_job("auto", &info, &case, "late-old", &src_path, &gen0, &case.join("record-late.txt"), Some(&visible));
+        late.insert("switch_visible".into(), "0".into());
+        let late = report_of(&late, &spawn_worker_raw(&late, &case, "late-old"));
+        assert_report_eq(&late, "worker_status", "published_unswitched");
+        assert_report_eq(&late, "publish_code", "0");
+        assert_report_eq(&late, "visible_before", &gen1.display().to_string());
+        assert_report_eq(&late, "visible_after", &gen1.display().to_string());
+        assert_eq!(std::fs::read_to_string(&visible).unwrap().trim(), gen1.display().to_string());
+        let hit_job = restore_job("auto", &info, &case, "next", &src_path, &gen0, Some(&visible), true, None);
+        let hit = report_of(&hit_job, &spawn_worker_raw(&hit_job, &case, "next"));
+        assert_report_eq(&hit, "worker_status", "admitted");
+        assert_report_eq(&hit, "store_used", &gen1.display().to_string());
+        assert_eq!(hit.get("record_sha"), Some(tpl.record_sha.as_str()));
+        let _ = project;
+        timing!("TIMING v05_write_into_old_generation_stays_invisible: {:?}", started.elapsed());
+        case_cleanup(&case);
+    }
+
+    /// V-05: a publish that began on an older generation and finishes after a
+    /// newer generation became visible cannot move the visibility pointer
+    /// back; the next process reads the newer generation.
+    #[test]
+    fn v05_old_generation_publish_cannot_override_newer_visible() {
+        let started = Instant::now();
+        let info = require_prepared("auto");
+        let case = case_dir("v05ordering");
+        let src_path = write_source(&case, "src.at", SAMPLE_A);
+        let tpl = copy_template_store("auto", &case.join("unused"));
+        let gen0 = case.join("gen0");
+        copy_dir(&tpl.store, &gen0);
+        let visible = case.join("visible");
+        write_visible_pointer(&visible, &gen0);
+        let project = cache_project("auto", &input_digest(SAMPLE_A));
+        let good = visible_snapshot(&gen0, &project);
+        // The straggler starts while gen0 is visible and pauses before its
+        // physical write.
+        let straggler_dir = case.join("straggler");
+        let pause = case.join("resume-straggler");
+        let paused = case.join("straggler-paused");
+        let mut job = cold_job("auto", &info, &case, "straggler", &src_path, &straggler_dir, &case.join("record-straggler.txt"), Some(&visible));
+        job.insert("nodes".into(), "0".into());
+        job.insert("pause_file".into(), pause.display().to_string());
+        job.insert("paused_marker".into(), paused.display().to_string());
+        let case_for_thread = case.clone();
+        let job_for_thread = job.clone();
+        let handle =
+            std::thread::spawn(move || spawn_worker_raw(&job_for_thread, &case_for_thread, "straggler"));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !paused.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(paused.exists(), "straggler announced its pause");
+        // A newer generation becomes visible meanwhile. The pointer switch
+        // is the host step a committed publish performs (the committed
+        // publish itself is exercised by the repair cases); the template
+        // record is the content that a rebuild of this source produces.
+        let gen1 = case.join("gen1");
+        copy_dir(&tpl.store, &gen1);
+        write_visible_pointer(&visible, &gen1);
+        // The straggler resumes and commits into its own store.
+        std::fs::write(&pause, "go\n").unwrap();
+        let output = handle.join().unwrap();
+        let straggler = report_of(&job, &output);
+        assert_report_eq(&straggler, "worker_status", "stale_generation");
+        assert_report_eq(&straggler, "publish_code", "5");
+        assert_report_eq(&straggler, "visible_before", &gen0.display().to_string());
+        assert_report_eq(&straggler, "visible_after", &gen1.display().to_string());
+        assert_eq!(std::fs::read_to_string(&visible).unwrap().trim(), gen1.display().to_string());
+        assert_eq!(visible_snapshot(&gen0, &project), good);
+        // The next process reads the newer generation.
+        let hit_job = restore_job("auto", &info, &case, "next", &src_path, &gen0, Some(&visible), true, None);
+        let hit = report_of(&hit_job, &spawn_worker_raw(&hit_job, &case, "next"));
+        assert_report_eq(&hit, "worker_status", "admitted");
+        assert_report_eq(&hit, "store_used", &gen1.display().to_string());
+        timing!("TIMING v05_old_generation_publish_cannot_override_newer_visible: {:?}", started.elapsed());
         case_cleanup(&case);
     }
 }
