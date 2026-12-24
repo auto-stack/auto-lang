@@ -11,14 +11,41 @@
 //!
 //! Usage:
 //!   probe-native-compile <scratch-dir>
+//!   probe-native-compile --spark-compile <new-absolute-dir>
 //! Requires ACE_AAC_COLLECTIONS_LIB.
+//!
+//! The positional form stays compatible with the PLAN-1054 probe. The
+//! PLAN-1448 Spark form is the independent direct AC -> MIR -> Cranelift
+//! -> Linux ARM64 ELF path; it exits nonzero on every refusal and only
+//! publishes a complete ELF plus record.
+
+#[path = "probe-native-compile/spark.rs"]
+mod spark;
+
+#[cfg(test)]
+#[path = "probe-native-compile/tests.rs"]
+mod spark_tests;
 
 use std::path::PathBuf;
 
 fn main() {
-    let mut args = std::env::args_os().skip(1);
-    let root = PathBuf::from(args.next().unwrap_or_default());
-    if !root.is_absolute() || args.next().is_some() {
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if args.len() == 2 && args[0] == "--spark-compile" {
+        let root = PathBuf::from(&args[1]);
+        if root.as_os_str().is_empty() || !root.is_absolute() {
+            eprintln!("usage: probe-native-compile --spark-compile <new-absolute-dir>");
+            std::process::exit(2);
+        }
+        std::process::exit(spark::run(root));
+    }
+    if args.len() != 1 {
+        eprintln!(
+            "usage: probe-native-compile <new-absolute-scratch-dir> | --spark-compile <new-absolute-dir>"
+        );
+        std::process::exit(2);
+    }
+    let root = PathBuf::from(&args[0]);
+    if !root.is_absolute() || args.len() != 1 {
         eprintln!("usage: probe-native-compile <new-absolute-scratch-dir>");
         std::process::exit(2);
     }
