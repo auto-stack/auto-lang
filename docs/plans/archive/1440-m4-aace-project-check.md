@@ -1,17 +1,17 @@
 ---
 plan_id: PLAN-1440
-status: archived
+status: executing
 feature_name: "M4 · AACE 生成前端的只检查入口与跨文件诊断响应"
 author: [Codex]
 created_at: 2026-12-23
 updated_at: 2026-12-24
-plan_revision: 1
+plan_revision: 2
 supersedes_spec_components: [docs/specs/auto-ac/aac-source-frontend.md]
 new_spec_components: []
 touched_goals: []
-affects: [auto-lang/auto-ac]
-current_step: 5
-total_steps: 5
+affects: [auto-lang/auto-ac, auto-lang/a2r-std, auto-lang/auto-ape, auto-lang/auto-api-gen, auto-lang/auto-playground, auto-lang/auto-project-model, auto-lang/auto-generation-core]
+current_step: 6
+total_steps: 11
 ---
 
 # [PLAN-1440] M4 · AACE 生成前端的只检查入口与跨文件诊断响应
@@ -20,9 +20,13 @@ total_steps: 5
 
 把 [1431](../../reports/plan-1431.md) 的工程诊断交给可独立启动的检查进程，让编辑器能够请求并读取未保存的工程快照。交给 LSP 的是可定位的结构化结果，接入编辑器由 UI 仓另案验收。
 
+**第二阶段（r2，2026-12-24 追加）。** 修复第一阶段 T-05 到期批量回归在 `master`（Linux aarch64）上暴露的 13 项失败：7 项做平台无关修复，5 项 Windows 专属测试加门控，1 项（治理测试钉住的历史提交不在本克隆）在 Spark 上无法修复，待解阻。不改产品行为。
+
 ## 1. 目标
 
 外部调用方可在不启动用户程序的条件下，提交同一工程的坏、好两版，分别收到精确的关联文件诊断和可发布的空结果。传输错误、检查失败和零诊断三者可区分。
+
+第二阶段：`master` 上因本次批次暴露的 12 项测试失败在 Linux 上转绿，修复不降低 Windows 上的覆盖，也不放宽任何断言去迎合错误行为。
 
 ## 2. 架构方案
 
@@ -48,11 +52,23 @@ Auto 源模块、已锁生成包、ARM64 AV、Rust 进程驱动和独立解码�
 
 交付时在上述路线回填提交、已验证的调用者、剩余接入和两端差额，单独标明研发线与产品线的适用范围。
 
+**第二阶段（r2）。** 只改测试与测试夹具，不改产品代码、断言强度与规范。
+
+- `crates/auto-generation-core/src/shared_generation.rs:1068`：把跨 crate 断言从 `str_substr(&(text), start, other)` 更新为 `4eac70aa5` 之后的标量降级（`.chars().skip(..).take(..)`）。发射端是正确改动，`a2r-std` 的 `str_substr` 保留不动。
+- `crates/a2r-std/src/http/client.rs` 的 `plan727_execute_queued_deadline_bounded`：现夹具的 `spawn_server` 只接受一次连接，第一个任务到期释放许可并杀掉监听后，第二个任务得到 `ECONNREFUSED` → `Transport`。改为测试内联桩，循环接受并保持连接，让第二个任务走到自己的 `timeout_at` → `Timeout`。仅测试夹具，产品 `client.rs` 行为不变。
+- `crates/auto-api-gen/src/api_gen.rs:391`：mock 的 `url` 按平台给出 `http://tauri.localhost`（Windows、Android）或 `tauri://localhost`（其余），与 tauri 2.12.5 `test/mod.rs` 一致。
+- `crates/auto-project-model/src/generation_request_tests.rs:195`：`E:/abs` 样例改为按平台选取的绝对路径（unix 用 `/abs`）。
+- `crates/auto-ape/src/tests.rs`：测试里的 `python` 可执行名改为按平台解析（unix 上优先 `python3`），先例 `crates/a2x-worker/src/pyrun.rs`。
+- 门控（不改断言）：`crates/auto-playground/src/notebook/mod.rs` 4 个依赖 ACE 会话宿主的测试与 `crates/auto-generation-core/src/generated_build.rs` 的 `/STACK` 断言加 `#[cfg(windows)]`，与仓内既有做法一致。
+
 ### 规范增量
 
 | delta_id | add/modify/retire | target | before/after | rationale | acceptance IDs |
 |---|---|---|---|---|---|
 | SD-01 | modify | `docs/specs/auto-ac/aac-source-frontend.md` | 测试内工程投影 → 生成版独立检查请求、响应和失败边界 | 编辑器需要核对原文和请求身份 | AC-01、AC-02 |
+
+
+规范增量（r2）：无。第二阶段不新增、不修改规范条目，只修复测试与夹具；下表 V-04～V-06 与 AC-05～AC-08 依附同一计划编号。
 
 ## 6. 测试设计
 
@@ -66,12 +82,20 @@ Auto 源模块、已锁生成包、ARM64 AV、Rust 进程驱动和独立解码�
 | V-02 | 同请求改为返回 1。再送 EOF 不闭合、无位置行、转义内容、伪造文件号、坏区间、未知版本、截断响应 | 好版清空 util，语法错有独立码。无位置保留 `UNLOCATED`，坏帧拒收且不得清空。将文件号固定为入口须使 V-01 失败 |
 | V-03 | 两次进程反序交付，中途只改 util 或关闭重开，再换配置、换生成包、取消、模拟工具非零退出 | 旧结果与失败均不发布、不清空，最新有效请求能恢复。移除依赖文件版本核对时反例必须抓住错误 |
 
+| V-04 | 在 `master` 基线上应用 7 项平台无关修复，再逐项单独还原 | 修复后 Linux 上 7 项通过；任一项还原后对应测试重新失败。`git diff` 中 `crates/**/src` 的非测试代码零改动 |
+| V-05 | 在 Linux 列出 5 项门控测试，并编译其所在 crate | Linux 上 5 项不出现在发现结果中，crate 编译通过；Windows 执行在 Spark 不可验，记为未执行 |
+| V-06 | 冻结后重跑 `a2r-std`、`auto-ape`、`auto-project-model`、`auto-playground`、`auto-api-gen`、`auto-generation-core` 六个固定组及 `web-delivery-controls` | 前六组全绿；`web-delivery-controls` 仅剩历史钉住的 1 项红，其余通过 |
+
 ## 7. 验收标准
 
 - AC-01 · work · V-01、V-02 证明外部进程消费真实未保存输入，精确区分诊断、清空与工具失败。
 - AC-02 · work · V-03 证明接收方只接受同版有效结果，保留旧入口原有职责。
 - AC-03 · review · 独立复核 AC-01、AC-02 的真实调用、负控和兼容边界，核格式、告警、遗漏与 SD-01。
 - AC-04 · merge · 冻结复验通过，回填研发提交、适用平台、规范和交接结果，按仓规归档清理。
+- AC-05 · work · V-04 证明 7 项平台无关修复在 Linux 上通过，逐项还原即重新变红，产品代码零改动。
+- AC-06 · work · V-05 证明 5 项门控测试在 Linux 上不再被发现且编译通过；Windows 上的执行在 Spark 无法验证，如实记为未执行。
+- AC-07 · review · 独立复核 AC-05、AC-06 的证据与负控，核无产品改动、无断言放宽。
+- AC-08 · merge · V-06 冻结复验通过，合入 `master`，关闭四条 `D-BATCH-1440-*` 债（历史钉住项保持 OPEN），整仓批量回归重跑并记收据，回填报告后归档清理。
 
 ## 8. 执行步骤
 
@@ -82,6 +106,12 @@ Auto 源模块、已锁生成包、ARM64 AV、Rust 进程驱动和独立解码�
 - [x] T-03 · work · 接 T-02，在同一示例补反序、缺件与失败恢复，并在新增 `docs/guides/m4-project-check.md` 交付运行说明。V-01～V-03、§6 固定组，AC-01、AC-02。
 - [x] T-04 · review · 接 T-03，独立沿 §6 重验并记录差异、规约与遗留项。AC-03。
 - [x] T-05 · merge · 接 T-04，核冻结并集后合入 `aace-dev`，按 10 的倍数核对上次批量收据与本次覆盖，在主检出单实例执行到期的 `cargo t all`，区分产品与研发覆盖，回填 SD-01 和路线，归档并按守卫规则清理。AC-04。
+- [ ] T-06 · work · 接 T-05，在 `~/.codex/worktrees/lang-1440-p2/auto-lang`（`plan-1440-p2-dev`，基于 `master`）修 7 项平台无关失败（§5 第二阶段前 5 条），逐项做还原负控。V-04，AC-05。
+- [ ] T-07 · work · 接 T-06，为 5 项 Windows 专属测试加门控，核 `scripts/test-groups.toml` 与治理账本无需随动。V-05，AC-06。
+- [ ] T-08 · work · 接 T-07，在 Linux 重跑受影响的固定组 `a2r-std`、`auto-ape`、`auto-project-model`、`auto-playground`、`auto-api-gen`、`auto-generation-core`、`web-delivery-controls`，记录逐项结果。V-06，AC-06。
+- [ ] T-09 · review · 接 T-08，独立沿 §6 重验 V-04～V-06，核产品零改动、无断言放宽、门控范围最小。AC-07。
+- [ ] T-10 · merge · 接 T-09，合入 `master`，关闭 `D-BATCH-1440-PLAN041-SUBSTR-ASSERT`、`-A2R727-LINUX-QUEUED-DEADLINE`、`-WINDOWS-ONLY-TESTS`、`-AUTO-APE-PYTHON-PATH`，重跑整仓 `cargo t all` 并推进收据，回填报告后归档清理。AC-08。
+- [ ] T-11 · work · （阻塞）`scripts/test-governance/web-test-migrations.json` 钉住的历史提交 `e45399a63` 不在 Spark 克隆中，需从 Windows 机带入该对象或由维护者重新绑定；解阻前 `D-BATCH-1440-WEB-MIGRATION-HISTORY-PIN` 保持 OPEN，`web-delivery-controls` 组保持红。
 
 ## 9. 复审记录
 
@@ -148,8 +178,20 @@ Auto 源模块、已锁生成包、ARM64 AV、Rust 进程驱动和独立解码�
 
 **批量回归（到期，已执行，未全绿）。** 2026-12-24 用户提供 sudo 密码后，在 Spark 装齐 GTK 桌面栈（`libglib2.0-dev`、`libgtk-3-dev`、`libwebkit2gtk-4.1-dev`、`libjavascriptcoregtk-4.1-dev`、`libsoup-3.0-dev`、`librsvg2-dev`、`libssl-dev`、`libayatana-appindicator3-dev`、`build-essential`、`pkg-config`，退出码 0）。Spark 主检出 `master@e5ae770c9`、Linux aarch64、单实例（起始时 0 个其他 cargo 进程）执行 `python3 scripts/fixed-tests.py all --prepare-only`（90 s）与 `--run-prepared …/prepared.json`（41 s）。35 个调用全部执行、1664 项：**27 PASS、7 FAIL、1 NOT_APPLICABLE（`infra-meter`），`gate_passed=false`**。13 项新红（12 个 Rust 测试 + 1 个治理测试），已知红 0 项（1419 的 6 项 `aac_baseline` 已由 1445 修复，本次通过）。定性：`master` 真回归 1 项（`4eac70aa5` 改 `substr` 降级，跨 crate 断言未同步）、Linux 行为差异 1 项（`a2r-std` plan727）、隐含 Windows 假设 7 项、Spark 环境缺 `python` 3 项、本克隆缺钉住的历史提交 `e45399a63` 1 项；已登记 `D-BATCH-1440-*` 五条。收据已推进：`last_covered_plan_id` 1445（执行时最高已交付编号）、`covered_commit` `e5ae770c9`；结果文件 `~/autostack/plan-artifacts/plan-1440/auto-lang/batch-all/run/results.json`，SHA-256 `3744e98ceeb7daced291aaf5303c03adcc80a4b50cf479664d42863ea0e85b84`。两点限定：这是首个 Linux 整仓批次，此前收据均为 Windows x64 MSVC，13 项在 1419 Windows 批次均为绿；1440 实现落在研发线 `aace-dev@68a8f25d8`，不在 `master` 上，本批次未执行到 1440 的代码，其自身证据仍为研发线固定组 `ace-aac-frontend` 98/98、`ace-aac-incremental` 29/29。T-05 的执行要求已完成；批次门未过，红项修复是否立计划由用户裁定。首次 `--run-prepared` 漏传 `prepared.json` 路径，退出码 2、未执行任何调用，不计入。
 
+**第二阶段（r2）修订。** 2026-12-24，用户指示“失败项请通过本计划的新pahse修复”。按 auto-plan-new“归档后的新工作应另立计划”的惯例本应新开编号，此处遵用户指示在原计划上追加第二阶段。文件留在归档路径（5 处入链），状态重开为 `executing`，`plan_revision` 2。第一阶段的实现落在研发线 `aace-dev@68a8f25d8`；13 项失败与批次门都在 `master`，故第二阶段以 `master` 为基线与合入目标（起点 `master@a188f7132`），专树 `plan-1440-p2-dev`。r1 的复审结论（final `pass`）仅覆盖 T-01～T-05。
+
+| stage | plan | revision | outcome | notes | next |
+| --- | --- | --- | --- | --- | --- |
+| new | 1440 r2 | 2 | pass | 追加 T-06～T-11；无规范增量；Windows 门控效果在 Spark 不可验，T-11 阻塞 | work（T-06） |
+
 两端差额：语言仓已交独立命令、请求与响应格式及接收规则；UI 仓 LSP 尚未接入（`crates/auto-lsp/src/diagnostics.rs` 仍走 `check_ace_project`），URI 与 UTF-16 发布、Windows 与 Aunix 复验均未做。
 
 ## 10. 待澄清事项
 
 若生成版缺少某类来源，语言仓负责人须先追溯原始行，确实无位置时显式交付无位置结果。若 UI 需要新增声明或测试发现能力，交宿主接入案评估，禁止借用旧结果冒充生成版。
+
+第二阶段待解阻与未验范围（2026-12-24）：
+
+1. `D-BATCH-1440-WEB-MIGRATION-HISTORY-PIN`：治理测试钉住的提交 `e45399a633a1dcf74f70943cf2d2c663791589a6` 不在 Spark 克隆、origin 及本机各仓，需从 Windows 机带入对象或由维护者重绑，T-11 阻塞。
+2. 5 项 `#[cfg(windows)]` 门控在 Windows 上的实际执行未在 Spark 验证，须在 Windows 机复验后才可声称不降覆盖。
+3. 13 项红均属 `master`；研发线 `aace-dev` 与 `master` 已分叉（研发线领先 74 提交、未推送 49 提交），第二阶段修复不自动进入研发线。
