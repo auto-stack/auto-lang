@@ -146,6 +146,8 @@ Spark 主检出 `master` 仅维护计划与路线。使用已从 `aace-dev@32828
 
 变基后重跑（`AAC1053_GEN1_DIR=$P/gen1/run2`，日志 `logs/t06-*.log`）：`m4::incremental` 17 通过 4.9 s；`session_restore`+`store` 12+12 通过 3.6 s + 17.5 s；缓存示例 `prepare` 后 23 通过 93.9 s，身份 `3ee3c586…`/`d433f370…` 不变；`prepare-gen1` 93.7 s、`--prepare-only` 3.8 s；固定组并集全 PASS（`ace-aac` 28/0、`ace-aac-incremental` 41/0、`ace-aac-frontend` 143/3 既有 ignore、`ace-syntax` 180/0），`gate_passed=true`，`source_state == prepared_source_state == 87570aaa2fe3…`。AC-04：验证了增量路径的配置为 `scalar` 与 `config-document` 生成包；明确冷建为文末编辑（1096 两步）与工作进程里的损坏读/无库；未执行项为 Windows/Aunix 与真实宿主。[报告](../../reports/plan-1453.md) · [复审](../../reviews/plan-1453.md)。
 
+2026-12-24 · stage: cleaned · 专树 `~/.codex/worktrees/lang-1453/auto-lang`（32,275 文件 / 10,536,314,870 B / 0 符号链接，clean，含于 `aace-dev@d81cdb1f8d`）已移除（2.4 s）；分支 `plan-1453-dev` 经祖先核验后删除，空组目录已移除。材料 `~/autostack/plan-artifacts/plan-1453`（178,868 文件 / 1,355,168,582 B / 0 符号链接）已删除（1.8 s）；命令、冻结表、对照与耗时已折叠于 §9、[报告](../../reports/plan-1453.md) 与[复审](../../reviews/plan-1453.md)；`.retention/policy.json` 登记删除与落地/归档提交，无具名 hold。
+
 ## 10. 待澄清事项
 
 T-01 已区分：1096 是明确冷建，Config 是文法适用性；另发现生成器缺陷 F-01（声明嫁接亏损），交 Parser，修复组合重放前不以无条件冷建代替增量验收。锁与装配未发现问题。
