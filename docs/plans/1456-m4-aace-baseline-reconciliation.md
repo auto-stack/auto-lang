@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1456
-status: executing
+status: execution_done
 feature_name: "M4 · AAC 1044 基线核准与双分支修复"
 author: [Codex]
 created_at: 2026-12-25
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: []
-current_step: 0
+current_step: 4
 total_steps: 6
 ---
 
@@ -81,10 +81,10 @@ Spark Linux ARM64，Rust、TSV、SHA-256、Cargo 固定组和隔离快照。M4�
 
 从已记录的 P 显式建主线修复分支。按 §5 在同树顺次切换两个私有分支。专树 `~/.codex/worktrees/lang-1456/auto-lang`，分支 `plan-1456-dev`。Spark 主检出仅做计划簿记、接收已审提交和规定批次。登记 `ART=~/autostack/plan-artifacts/plan-1456`，材料和外置缓存只写本案目录。真实同级依赖不建链接。任务跟踪器和 §9 按任务号记录命令、提交、首败、复验、执行和排除数、耗时及证据摘要。
 
-- [ ] T-01 · work · 接 §4，在干净专树顺次检出 P、D 重现两线问题，恢复主线私有分支，核 1044 表、源码和历史并登记差额。 V-01，AC-01。
-- [ ] T-02 · work · 接 T-01，按 §5 核准主线，补齐 Design 59 反控并提交 P1。 V-01、02，AC-01、02。
-- [ ] T-03 · work · 接 T-02，保存 P1 后切换研发基面，独立核准路线并补反控，提交 D1。 V-03、04，AC-02、03。
-- [ ] T-04 · work · 接 T-03，在同树顺次验证 P1、D1 的 V-01～04，分别冻结候选，交两线清单与冲突说明。 AC-01～03。
+- [x] T-01 · work · 接 §4，在干净专树顺次检出 P、D 重现两线问题，恢复主线私有分支，核 1044 表、源码和历史并登记差额。 V-01，AC-01。
+- [x] T-02 · work · 接 T-01，按 §5 核准主线，补齐 Design 59 反控并提交 P1。 V-01、02，AC-01、02。
+- [x] T-03 · work · 接 T-02，保存 P1 后切换研发基面，独立核准路线并补反控，提交 D1。 V-03、04，AC-02、03。
+- [x] T-04 · work · 接 T-03，在同树顺次验证 P1、D1 的 V-01～04，分别冻结候选，交两线清单与冲突说明。 AC-01～03。
 - [ ] T-05 · review · 接 T-04，独立重放 §7 指定用例，复核 §5，写 `docs/reviews/plan-1456.md`（新增）。AC-04。
 - [ ] T-06 · merge · 接 T-05 通过，按 §5 在两线分别接收对应提交，交 1454 核对，写 `docs/reports/plan-1456.md`（新增），更新路线、归档、守卫清理本案专树和材料。AC-05。
 
@@ -98,6 +98,37 @@ T-01 首败（`sha256sum` 按文件原始字节逐项，不靠校验器首败）
 - 主线 P：11 项中 8 项源码/规范身份一致；`design59` 钉 `1345DE82F8F2A4FF` 实 `E4FF16CA7A1D0DDE`；`roadmap` 钉 `AD89A6904D953C7A` 实 `31CBADF9B3659172`。M2-A 收据前 6217 字节 `045340642830E6B0…767665` 两线均一致（整文件 19946 字节，整文件摘要不参与判定）。
 - 研发线 D：`design59` 一致；`roadmap` 钉 `788A30D4072F37B0` 实 `EC482BCCD7D5BA0D`。研发线合同不含 1445 的 `4ce6e9d041` 路线反控。
 - 完整摘要：D59 `1345de82f8f2a4ffa3dde734e997e62e15c5775f415f0b9f8afe3700385a2af9`（至 `8286e2a28c`）→ `e4ff16ca7a1d0ddec9b74852d3bdb59f661f6bea11e8abc8c9dc83ff4ef8762e`（`4b723c63c4`）；路线 `788a30d4072f37b019f1de42d49f971210eba39d5e3d13f24c16bdffa008b1e7`（`3214208317`）→ `ec482bccd7d5ba0dd768d994c3f8260ec5e8c5fb0e6c7b8bcead6cb088fddab9`（`7fc2f7dd76``）→ `ad89a6904d953c7ada4fc6196a7bef98614bfe6571d6a1a6355c35a220f25ac9`（`8286e2a28c`）→ `31cbadf9b3659172610cb136274ed1fe550bd3b45a816b4b2f0fc4a11c440a4a`（`4b723c63c4`）。
+
+2026-12-25 · stage: work · PLAN-1456 r1 · outcome: execution_done · next: review / T-05。专树同棵，两分支顺次处理，互不合并。
+
+| 线 | 分支 | 基面 | 候选提交 | 改动 |
+|---|---|---|---|---|
+| 主线 P | `plan-1456-dev` | `master@b9cef285f2` | **P1 `1c42220360`** | `contract-profile.tsv` 的 `design59`、`roadmap` 两值及备注；`aac_baseline.rs` 测试模块 |
+| 研发线 D | `plan-1456-aace-dev` | `aace-dev@80670887db` | **D1 `a6e6c78749`** | `contract-profile.tsv` 的 `roadmap` 一值及备注；`aac_baseline.rs` 测试模块 |
+
+**采用值与依据（V-01，逐项审 `git log -p`）。**
+- 主线 `design59` `1345DE82F8F2A4FF`（`3167f093cf` 绑定，内容延续到 `8286e2a28c`）→ `E4FF16CA7A1D0DDE`（`4b723c63c4`，Design 78 的 Spark 验收与 M8.5）。差额 3 行：v0.6 联合路线注、§4.1 首段的 M8 表述、M8 表一行标题「独立接管」改「Spark 独立候选」。主体、资格、阶段、资源预算及 1044 的 host/target/CT/ABI 行未动。**采用。**
+- 主线 `roadmap` `AD89A6904D953C7A`（`4ce6e9d041`，内容 `8286e2a28c`）→ `31CBADF9B3659172`（`4b723c63c4`）。差额 7 行：M5 表由 M5-W/M5-A 改为 M8.5 按站复建；M4～M8 在 Spark 签收、异机消费归 M8.5；M7 清单改为只在 Spark 验自举；生产切换由 M8.5-E 决定；合流行改为从 AACE 隔离输入移除旧实现。均为排期、前置与范围归属，未改 AAC 1044 冻结承诺。**采用。**
+- 研发线 `roadmap` `788A30D4072F37B0`（内容 `3214208317`）→ `EC482BCCD7D5BA0D`（`7fc2f7dd76`）。差额 +15/−3：新增「M4 提前接入生成式 Auto 前端」一节、D3 条的 Windows 结果出处、M7 共享层与合流两行说明。**采用。** 研发线 `design59` 一致，不改（`aace-dev` 不含 `4b723c63c4`）。
+- 其余 8 项源码/规范身份两线原本一致；M2-A 收据前 6217 字节两线均为 `045340642830E6B0…767665`（整文件 19946 字节）。未批准差额为零；未改文档，未放宽校验，未改 M2/M3 收据。
+
+**反控（V-02、03）。** 新增共享助手 `assert_pin_negative_control`：把全部身份文件拷入临时根，先证原样放行，再逐个把该行值列改写过期摘要（断言以该行开头、`sha256 mismatch`，不被别的行先拒），改 1 字节拒绝，删行具名拒绝，恢复放行，最后核受跟踪文件字节未变。
+- 主线：新例 `design59_pin_rejects_stale_tampered_or_missing_row_and_restores`（过期 `1345DE82F8F2A4FF`、`A85FF540C46BF13E`）；1445 的 `roadmap_pin_rejects_…` 保留名称，改经助手，过期值 `AD89A6904D953C7A` 及研发线的 `788A30D4072F37B0`、`EC482BCCD7D5BA0D`（跨线摘要误用拒绝）。原实现用整表 `replace("AD89…")`，重绑后只会改到备注、碰不到值，且按 `:` 切行会切到单位列 `path:sha16`，故必须改写。
+- 研发线：补同名等价 `roadmap_pin_rejects_…`（过期 `788A30D4072F37B0`、`702CDC68452CC9B1` 及主线 `AD89…`、`31CB…`），以及 `design59_pin_rejects_…`（本线 `1345…` 仍有效，取确已失效的 `A85FF540C46BF13E`、`9C1280042AD15C33` 与主线 `E4FF16CA7A1D0DDE`）。
+- 985 冻结段：既有 `a_receipt_admits_original_bytes_and_appended_records`、`a_receipt_rejects_tampered_bytes_or_rebound_identity`（篡改、截短、改钉、改路径拒绝，尾部追加放行）两线均过。
+
+**实测（Spark Linux ARM64，`cargo t auto-test-cases case-pilot`，nextest，debug/test profile）。** 每次运行前核对机器无其他 cargo 任务；其间 `lang-1454-ui`、1457 等专树的测试间歇占用，累计等待约 2.5 分钟，未与它们并行。
+
+| 运行 | 提交 | 结果 | 驱动耗时 |
+|---|---|---|---|
+| 主线首败（P） | `b9cef285f2` | 本案未在未改树上重跑；以逐项 `sha256sum` 复算（两值失配）及 1450 批次在 `master@b49e2b148c` 的 37/44、7 红为据 | 未运行 |
+| 研发线首败（D） | `80670887db` | 37/43，6 红（`v01`～`v06`），首报 `roadmap` 钉 `788A…` 实 `EC48…` | 13.382 s |
+| P1 修复后 | `1c42220360` | **45/45 PASS** | 7.228 s；提交后复跑 7.690 s |
+| D1 修复后 | `a6e6c78749` | **45/45 PASS** | 7.278 s |
+
+基线 11 例逐例：两线均通过，0.005～0.087 s；新例主线 0.087 s / 0.070 s，研发线 0.087 s / 0.081 s。主线 45 = 原 44 + 新增 Design 59 例；研发线 45 = 原 43 + 新增两例。排除：134 项由固定组表达式过滤，非跳过。实现过程中本案自造的三处测试缺陷（`unwrap_err` 带参、按 `:` 切行、改写值时多留冒号）均在该次运行暴露并修正，未提交。
+
+**交 1454 / 1455。** 1454 请登记主线 `b9cef285f2`→`1c42220360`、研发线 `80670887db`→`a6e6c78749`，重冻后重跑 V-05 与 `cargo t auto-test-cases case-pilot`。1455 冲突处理：两线助手与测试名逐字相同，仅注释和过期值清单不同（已 diff 核对）；合流树路线为 `31CB…`、Design 59 为 `E4FF…`，两份清单里的值届时全部过期，冲突取并集即可。未覆盖：Web 组与 `cargo t all` 不在本案；1454 的其他交件由其自核。
 
 ## 10. 待澄清事项
 
