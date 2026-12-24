@@ -1,6 +1,7 @@
 ---
 plan_id: PLAN-1447
-status: reviewed
+status: archived
+completion_kind: delivered
 feature_name: "M4 · Gen1 快速预制、分段计时与增量缓存"
 author: [Codex]
 created_at: 2026-12-24
@@ -10,7 +11,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 5
+current_step: 6
 total_steps: 6
 ---
 
@@ -20,7 +21,7 @@ total_steps: 6
 
 2026-12-24 · r2。保留现有 A2R 路径的预制优化。向 1449 交付通用缓存与发布机制，并把原参数对照和后续 `release` 的优化产物分开。
 
-2026-12-24 · r1。用户同意将 Gen1 迭代提速提前到 M4。本案在既有 A2R 路径上减少重复工作，立即可与 [1448](1448-m4-aace-gen1-direct-ac.md) 并行。
+2026-12-24 · r1。用户同意将 Gen1 迭代提速提前到 M4。本案在既有 A2R 路径上减少重复工作，立即可与 [1448](../1448-m4-aace-gen1-direct-ac.md) 并行。
 
 ## 1. 目标
 
@@ -36,7 +37,7 @@ Spark Linux ARM64，现有 Cargo、Rust stable、BLAKE3、A2R 和 §4 的 Gen1 �
 
 ## 4. 需求分析与背景调查
 
-[Design 78 §2.2](../design/78-v06-aace-and-product-architecture.md#m4-gen1) · [M4 第五批](../design/strategy/v06-m4-delivery-roadmap.md#gen1) · [规范总览](../specs/overview.md) · [1406 复建](archive/1406-m35-spark-aac-native.md) · [服务边界](../specs/auto-ac/aac-service-boundary.md)
+[Design 78 §2.2](../../design/78-v06-aace-and-product-architecture.md#m4-gen1) · [M4 第五批](../../design/strategy/v06-m4-delivery-roadmap.md#gen1) · [规范总览](../../specs/overview.md) · [1406 复建](1406-m35-spark-aac-native.md) · [服务边界](../../specs/auto-ac/aac-service-boundary.md)
 
 - 基面 `aace-dev@68a8f25d8`。在 `tests/aac-gen1/src/lib.rs`，`compile_gen1_compile` 装配语义入口，`prepare_gen1` 每次调用 `PackageA2xTarget::cold_aggregates` 后直接执行 rustc。已有 `ACE_PREPARE_GEN1_RUSTC_INCR` 接受绝对目录。`compile_fingerprint` 包含嵌入源码、标准库、预制入口源码及锁文件，不能独自证明工具链和全部生成输入相同。
 - 1430 r06～r13 文件时间戳推算预制中位约 79 s，检查约 17 s、A2R 约 29 s、rustc 与链接约 32 s。每轮增量路径不同。r12/r13 编译器相同，Worker 不同。仅用于选择实验，无需读取他案材料。
@@ -44,10 +45,10 @@ Spark Linux ARM64，现有 Cargo、Rust stable、BLAKE3、A2R 和 §4 的 Gen1 �
 
 ## 5. 详细设计
 
-1. 原命令和未启用缓存的行为保持。新增显式专树缓存根及强制冷建选项。按 [1406](../reports/plan-1406.md) 保留 `ACE_PREPARE_GEN1_COMPILE_ONLY=1`、原运行库与工具来源。将 Cargo 工具构建、检查、A2R、rustc 与链接、校验发布、用例分别计时。核对实际子进程和生成调用。单测计数不得代替进程证据。
+1. 原命令和未启用缓存的行为保持。新增显式专树缓存根及强制冷建选项。按 [1406](../../reports/plan-1406.md) 保留 `ACE_PREPARE_GEN1_COMPILE_ONLY=1`、原运行库与工具来源。将 Cargo 工具构建、检查、A2R、rustc 与链接、校验发布、用例分别计时。核对实际子进程和生成调用。单测计数不得代替进程证据。
 2. 最终键至少覆盖有序模块名和内容、驱动、标准库、装配参数、锁、Gen0/生成器可执行身份、后端及版本、宿主目标、rustc 与链接器身份和生效参数、运行库与格式版本。记录实际工具及来源，排除不影响语义的每轮输出位置。不可确认等价时冷建。增量目录按工具、ABI、代码生成选项和专树隔离，允许源码编辑沿用同一兼容目录。不能把目录存在算作有效命中。
 3. 每次校验编译器、Worker、Bridge 的 ELF 身份和内容。分别绑定工具摘要与所需协议，组件变化时复核兼容性并重写本轮 `tools.manifest`。完整验证后才发布 `compile.manifest` 和配套工具，保留历史清单读取方式。并发写相同键须协调。失配、损坏、取消和写入失败均不得发布半套工具或破坏上一良品。有据可查地拒用坏条目，可在同一路径重新冷建。
-4. 实测按 Cargo 开发配置构建的 Gen0 制备器与优化的稳定 Gen0 依赖或独立优化制备器。把 `include_str!` 变更触发的 Cargo 重编计入开发总耗时，择优保留。若采用运行时读取，先核模块闭包、身份和结果与嵌入版一致，禁止读取他树源码。不得改全仓默认 profile。交 [1449](1449-m4-aace-gen1-build-modes.md) 可复用的键、计时和冷建入口。
+4. 实测按 Cargo 开发配置构建的 Gen0 制备器与优化的稳定 Gen0 依赖或独立优化制备器。把 `include_str!` 变更触发的 Cargo 重编计入开发总耗时，择优保留。若采用运行时读取，先核模块闭包、身份和结果与嵌入版一致，禁止读取他树源码。不得改全仓默认 profile。交 [1449](../1449-m4-aace-gen1-build-modes.md) 可复用的键、计时和冷建入口。
 5. 本案不增加公开模式。把生成后端、实际参数与用途分开记录，明确哪些缓存只适用于 A2R。1449 负责将通用身份校验和发布机制接到 `debug`、`release`。直接 AC 使用的 `debug` 不依赖 rustc 增量目录。原参数对照独立保存，不能命中优化版 `release` 的最终缓存。
 6. 合入时只更新 M4 第五批本行及 Design 78 的实测边界，注明未达目标与原因。
 
@@ -87,13 +88,13 @@ Spark Linux ARM64，现有 Cargo、Rust stable、BLAKE3、A2R 和 §4 的 Gen1 �
 - [x] T-03 · work · 接 T-02，按 §5 分开复核发布组件，补并发、破损、回退测试。V-02～04，AC-02。
 - [x] T-04 · work · 接 T-03，实测 Gen0 优化与日常周转，补 `docs/guides/gen1-preparation-cache.md` 及 §6 全部验证，交 1449。AC-01、02。
 - [x] T-05 · review · 接 T-04，独立复核 §6 与交接件，记录首败及修复。AC-03。
-- [ ] T-06 · merge · 接 T-05，核冻结并集与批量回归到期，合入 `aace-dev`，落实 SD-01、路线和归档，按守卫及材料规则清理。AC-04。
+- [x] T-06 · merge · 接 T-05，核冻结并集与批量回归到期，合入 `aace-dev`，落实 SD-01、路线和归档，按守卫及材料规则清理。AC-04。
 
 ## 9. 复审记录
 
 2026-12-24 · stage: new · PLAN-1447 r1 · outcome: pass · next: work / T-01。用户已同意第五批方案。本次只立案，§6 未运行。批准范围见 Design 78 §2.2 与本案 §1～8。
 
-2026-12-24 · stage: new · PLAN-1447 r2 · outcome: pass · next: work / T-01（可与 1448 并行）。按用户确认的两种构建模式修订 [Design 78 §2.2](../design/78-v06-aace-and-product-architecture.md#m4-gen1) 与本案交接及验收。仍为 drafting 0/6，未实施、未运行 §6。
+2026-12-24 · stage: new · PLAN-1447 r2 · outcome: pass · next: work / T-01（可与 1448 并行）。按用户确认的两种构建模式修订 [Design 78 §2.2](../../design/78-v06-aace-and-product-architecture.md#m4-gen1) 与本案交接及验收。仍为 drafting 0/6，未实施、未运行 §6。
 
 2026-12-24 · stage: work · PLAN-1447 r2 · 进度核对。Spark 已从 `aace-dev@59530ad224` 建立 `plan-1447-dev` 专树，已开始准备原路径基线与工具，待核对各轮制备结果。T-01 执行中，0/6，尚未记入验收结果。
 
@@ -166,7 +167,14 @@ Spark Linux ARM64，现有 Cargo、Rust stable、BLAKE3、A2R 和 §4 的 Gen1 �
 
 2026-12-24 · stage: work · PLAN-1447 r2 · 有界修复 1 · 提交 `608b9b7b57` · F-01/F-02（及 F-03、F-04 说明）已修：指南 §1/§6 数值与收据/§9 统一并保留早期样本标注；`preparation_cache.rs` 在条目发布后计算最终 `total_ms` 并把条目发布耗时计入 `publish_ms`，在键锁内以同一最终字节更新条目 `receipt.json`，轮与条目收据一致；`restore_entry` 无旧备份时清除失败轮产生的新条目；命中第二次收据写失败清理暂存；补单测断言。验证：库过滤器 14/14（0.27s）；`spark_gen1` 3/3（11.52s，`final3-r2`）；固定组在 `prep-final3`/`run-final3` 重新准备 7.17s、运行 ace-aac-gen1 36 执行+13 排除/4.752s、ace-aac-bridge 11/0 排除/1.202s、`not_run=[]`（期间仅他案 cargo check/rustc，已记录）；真实冒烟 `final3-cache`：`final3-r1` 48.18s 未命中（key `cfa75ddb…`，entry receipt `total_ms=48010`、`publish_ms=54` 与轮收据逐项相同），`final3-r2` 0.25s 命中（`produced_by.timings` 同值），Worker 14；release 制备器 sha256 `14000745…`。T-01～T-04 保持完成，待独立复审聚焦复看。
 
-2026-12-24 · stage: review · PLAN-1447 r2 · final focused re-review · reviewed commit `608b9b7b57` · outcome: **pass** · next: merge / T-06。初审 `needs_fix` 的 F-01～F-04 已在 `608b9b7b57` 关闭（指南摘要/样本统一、条目与轮收据计时一致并在键锁内同字节更新、命中第二次写失败清暂存、`--cold` 边界说明）；聚焦复看确认 14/14 库测试 0.48s、`final3` 收据与 Worker 14、`run-final3` 固定组 36/11 通过、`git diff --check` 干净、SD-01 与实装一致。正式复审见 [docs/reviews/plan-1447.md](../reviews/plan-1447.md)。merge 闸门：按当前 `aace-dev@eef2784946` 变基/核映射、冻结复建与固定并集 `source_state==prepared_source_state`、合入、SD-01/路线/Design 78、归档清理。
+2026-12-24 · stage: review · PLAN-1447 r2 · final focused re-review · reviewed commit `608b9b7b57` · outcome: **pass** · next: merge / T-06。初审 `needs_fix` 的 F-01～F-04 已在 `608b9b7b57` 关闭（指南摘要/样本统一、条目与轮收据计时一致并在键锁内同字节更新、命中第二次写失败清暂存、`--cold` 边界说明）；聚焦复看确认 14/14 库测试 0.48s、`final3` 收据与 Worker 14、`run-final3` 固定组 36/11 通过、`git diff --check` 干净、SD-01 与实装一致。正式复审见 [docs/reviews/plan-1447.md](../../reviews/plan-1447.md)。merge 闸门：按当前 `aace-dev@eef2784946` 变基/核映射、冻结复建与固定并集 `source_state==prepared_source_state`、合入、SD-01/路线/Design 78、归档清理。
+
+### stage: merge · PLAN-1447 r2 · 2026-12-24 · outcome: pass · archived
+
+- **提交与变基映射**：reviewed `608b9b7b57`（基 `aace-dev@59530ad224`）→ 变基至 `aace-dev@eef2784946` 后 reviewed commit `1d49876c011826614920320d0e1c810dcd09aa9a`。映射 `5479f6f67f→5d1eb9bcb7`（`!` 仅上游 1441 规范章节作上下文）、`f7a5aa6031→058ada44c9`（`=`）、`608b9b7b57→1d49876c01`（`=`）；`git diff 608b9b7b57 1d49876c01 -- docs/guides/gen1-preparation-cache.md tests/aac-gen1/src/{preparation_cache.rs,lib.rs,bin/prepare-gen1.rs}` 为空；`git diff --check eef2784946..1d49876c01` 退出 0；变更范围 5 文件 +3239/-31，无 `Cargo.toml`/`Cargo.lock` 或符号链接。
+- **冻结复验（`1d49876c01`，清理前干净树）**：变基后重建 runtime-dev 0.16s、debug 工具 7.90s + bridge 8.23s、release 制备器 29.82s（sha256 `68980fa3c108…`；桥 `eb540663…`、worker `febfeb4c…`）。`P/frozen-r1` 未命中 46.74s（key `f3949bd9…`，收据 `total_ms=46625`：Gen0 3110/A2R 6317/rustc+链接 36922/校验发布 58）；`P/frozen-r2` 命中 0.19s（`total_ms=187`，`skipped_stages` 三段全 0，`produced_by.timings` 与条目收据一致），Worker 14（`compiler_blake3=633af211…`、ABC `110ecfaf…`）。库测试 `preparation_cache` 14/14 通过 0.29s；`spark_gen1` 3/3 通过 14.07s。固定组前置 `P/prep-frozen` 准备 11.644s；`P/run-frozen/results.json`：`gate_passed=true`、`source_state == prepared_source_state == 72df976aefc4006986b2ce51ab16e23b9828740d89363360c254805674d1c621`，ace-aac-gen1 36 执行通过/13 条件排除/5.145s，ace-aac-bridge 11/11/0 排除/1.267s，`not_run=[]`（准备前观测 1 个他案进程，未停止他案；结果与门通过）。独立复审已确认该冻结闸门与变基等价，pass 延续至 `1d49876c01`。
+- **checkpoints**：`prepared`（Plan reviewed、独立复审 pass、SD-01/指南/冻结证据齐备）· `landed`（在专树 `git checkout aace-dev && git merge --ff-only plan-1447-dev`，`aace-dev` 由 `eef2784946` 严格 fast-forward 至 `1d49876c01`，`git rev-parse aace-dev == plan-1447-dev == 1d49876c01`）· `canonical_verified`（`docs/specs/auto-ac/aac-service-boundary.md` 的 PLAN-1447 节在交付提交，位于上游 1441 节后；`docs/guides/gen1-preparation-cache.md` 已交付；`docs/plans` 簿记外无缺失）· `archived`（本文件移至 `docs/plans/archive/1447-m4-aace-gen1-preparation-cache.md`，`status: archived`、`completion_kind: delivered`、6/6；`docs/reports/plan-1447.md`、`docs/reviews/plan-1447.md` 与链接、M4 第五批行、Design 78 实测边界已更新）· `cleaned`（专树 `~/.codex/worktrees/lang-1447/auto-lang` 33,029 文件/12,146,718,828 B/0 链接、分支 `plan-1447-dev`、组目录及 `~/autostack/plan-artifacts/plan-1447` 473,947 文件/9,061,998,540 B/0 链接已删除；`.retention/policy.json` 记录删除与归档摘要；无具名未闭 hold）。
+- **范围与交接**：SD-01 已随合入发布；1449 可在 `aace-dev@1d49876c01` 新树复建，1447 未依赖 1448 工件；目标差距（编辑 5～10s、完整预制 ≤20s 未达；优化制备器无改动重开 ≤1s 达标）交 1449 综合评估。批量回归：`.last-batch-regression.json` 覆盖 1446，1447 非 10 倍数且 M4 未签收，不触发 `cargo t all`。正式交付见 [docs/reports/plan-1447.md](../../reports/plan-1447.md)、[docs/reviews/plan-1447.md](../../reviews/plan-1447.md)。
 ## 10. 待澄清事项
 
 无待定开工条件。若稳定增量目录仍全量重编，由本案定位路径、嵌入输入与选项差异，记录命中边界。不能为追求数字省掉身份校验。
