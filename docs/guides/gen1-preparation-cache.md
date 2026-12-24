@@ -1,6 +1,6 @@
 # Gen1 快速预制、分段计时与增量缓存（PLAN-1447）
 
-**适用**　Spark Linux ARM64 的 `ACE_PREPARE_GEN1_COMPILE_ONLY=1` 编译入口制备。缓存只覆盖 A2R 生成的 `aac1053-compile.exe` 及其本轮工具组合；直接 AC 使用的 `debug` 不依赖 rustc 增量目录，`release` 及两种公开模式的接线归 [PLAN-1449](../plans/1449-m4-aace-gen1-build-modes.md)。原参数对照与 1449 的优化版 `release` 不能互相命中最终件。
+**适用**　Spark Linux ARM64 的 `ACE_PREPARE_GEN1_COMPILE_ONLY=1` 编译入口制备。缓存只覆盖 A2R 生成的 `aac1053-compile.exe` 及其本轮工具组合；直接 AC 使用的 `debug` 不依赖 rustc 增量目录，`release` 及两种公开模式的接线归 PLAN-1449（`docs/plans/1449-m4-aace-gen1-build-modes.md`，Spark `master` 簿记）。原参数对照与 1449 的优化版 `release` 不能互相命中最终件。
 
 ## 1. 命令与前置
 
@@ -39,7 +39,7 @@ export ACE_AAC1053_BRIDGE="$P/tools/ace-aac-bridge" ACE_AAC1053_WORKER="$P/tools
 
 **增量目录冲突** 同时给出 `--cache-dir` 与 `ACE_PREPARE_GEN1_RUSTC_INCR` 时，环境变量必须解析为 `<cache-dir>/incr`（同一目录），否则直接拒绝并给出冲突说明。接受时实际目录是 `<cache-dir>/incr/<隔离键>`；收据记录策略、环境变量解析结果和生效目录。`--cold` 仍先做冲突校验，随后关闭增量。
 
-**优化制备器** 开发配置（`cargo build`）保留原调试断言与开销，命中轮约 1.87s（122 MB 可执行件逐轮内容摘要与复制占主要时间）。实测同源 `cargo build --release -p ace-aac-gen1-conformance --bin prepare-gen1` 不改变仓库默认 profile，命中轮 0.224s，冷建约 54.5s（开发配置冷建约 87s）。日常制备建议使用优化制备器：
+**优化制备器** 开发配置（`cargo build`）保留原调试断言与开销，命中轮此前实测 1.87s（122 MB 可执行件逐轮内容摘要与复制占主要时间）。实测同源 `cargo build --release -p ace-aac-gen1-conformance --bin prepare-gen1` 不改变仓库默认 profile；最终样本命中轮 0.19～0.23s、冷建 48.54～48.83s（早期 `rel-r1` 一次样本为 0.224s/54.5s，含当时他案占用），开发配置冷建 87.36s。日常制备建议使用优化制备器：
 
 ```bash
 cargo build --offline --locked --release -p ace-aac-gen1-conformance --bin prepare-gen1
@@ -61,6 +61,7 @@ cargo build --offline --locked --release -p ace-aac-gen1-conformance --bin prepa
 - 每轮先写同父目录的隐藏暂存目录，全部文件、清单、工具和收据就绪后一次 `rename` 为新输出目录；失败或取消清理暂存，不留下半套工具。
 - 缓存条目布局为 `<cache>/entries/<key>/{compiler.exe,compile.manifest,receipt.json}`。发布前读回校验编译器摘要与 ELF；旧条目先移到备份，整轮成功后删除；轮发布失败时恢复旧条目。
 - 每个键用 `<cache>/locks/<key>.lock` 串行协调（创建独占锁、记录 pid/时间；进程不存在或超时即视为陈旧锁）。兼容增量工作区另有 `<cache>/locks/incr-<iso>.lock` 串行化共享生成的稳定路径 `<cache>/work/<iso>/generated-compile`。
+- `--cold` 有意跳过查键并直接冷建；既有坏条目在该路径不产生拒用记录，而由完整验证的新件覆盖。正常查键路径的拒用、隔离和同路径重建证据见上（收据 `cache_refusals`/`quarantined_entries`）。
 - 命中路径先完整校验条目的 `compile.manifest`（键、指纹、用途、后端、格式、运行库、工具/链接器/rustc 身份、规范化有效参数）、编译器摘要与 ELF、收据键。任何一项失配即记录 `cache_refusals`，把坏条目移入 `<cache>/quarantine/` 并重新冷建；收据有据可查。强制冷建可在同一键路径重建。
 - 清单保持历史读取前缀：`compile.manifest` 前 4 行为指纹、摘要、运行库、rustc `-vV`，第 5 行 `rustc_args=`，之后追加 `key/purpose/backend/format/linker_identity/rustc_identity_digest/rustc_args_json`；`tools.manifest` 前 6 行仍为原有桥/worker 摘要和来源，之后追加 `protocol` 与 `compiler_key`。旧读取器忽略追加字段，旧目录清单仍可读取。
 
@@ -103,7 +104,7 @@ Cargo 工具构建和用例时间在外部记时，不混入 `preparation.receip
 
 - 临时在 `tests/aac-syntax/semantic_driver.at` 追加报告标记再恢复：驱动/指纹/制备器身份改变后未命中，重建后直接运行编译器报告实际含 `aac.marker/1 gen1-prep-edit-marker`；恢复后重新构建的制备器 SHA-256 与原始逐字节相同，命中原键，报告无标记。输入模块 `aac/semantics/choices.at` 评论改动同样改变键并冷建（新键），恢复后回原键命中。运行库副本追加字节、制备器副本追加字节分别得到不同键并冷建，旧最终件均未被消费。同源 A2R 原参数与带 `-C opt-level=1` 的条目键不同，且被篡改到同键的优化参数条目在消费前以 `compile.manifest effective rustc arguments mismatch` 拒用、隔离并重建（`cache_refusals`/`quarantined_entries` 有记录）。
 - 单模块真编辑（`choices.at` 注释；含 `include_str!` 触发的 Cargo 重编）：两次预制墙钟 39.94s、37.56s（中位 38.75s、范围 37.56～39.94s；收据 `rustc_link_ms` 29.5s、27.9s，比首轮冷编译 38s 少约 9～10s，真实复用了同一隔离增量目录）；驱动标记编辑冷建 40.61s。Cargo 重编计入：开发配置两 bin 4.80s（仅 `prepare-gen1` 的多次重编 4.50～5.01s），release 两 bin 4.84s（仅 `prepare-gen1` 3.57～5.30s）。原路径同编辑的 release 无缓存对照 46.16s（收据 rustc 36.14s），debug 无缓存对照 87.36s；无缓存每轮完整重编，不保留增量。
-- 稳定增量目录与独立冷建输出比较：同一输入，稳定增量首建与后续预热未命中（不同键）产出相同编译器 SHA-256 `84994980…`；关闭增量的独立冷建产出 `13c2b856…`（ELF 第 25 字节起布局不同），但报告头、ABC（`110ecfaf…`）和真实执行 14/257 一致。记录为增量布局差异，语义与消费者判据一致；增量目录自身不因存在被视为命中。
+- 稳定增量目录与独立冷建输出比较：同一输入，稳定增量首建与后续预热未命中（不同键）的 `compile.manifest` 摘要（blake3）同为 `633af211…`；关闭增量的独立冷建产出 `473066b7…`（ELF 第 25 字节起布局不同；对应 SHA-256 分别为 `84994980…`/`13c2b856…`，见同机 `sha256sum` 记录），但报告头、ABC（`110ecfaf…`）和真实执行 14/257 一致。记录为增量布局差异，语义与消费者判据一致；增量目录自身不因存在被视为命中。
 - 工具替换与拒绝：仅替换同协议、不同内容的 Worker 或 Bridge 时，两者均命中并复用同一编译器字节（0.17～0.19s），新 `tools.manifest` 绑定新摘要与协议且 `compiler_key` 不变；真实启动替换后的 Worker/Bridge 返回 14，且证据中的 `compiler_blake3`/`bridge_blake3` 对应本轮文件。错架构 Bridge、截断 Worker、去掉协议标记的 Worker 在 0.08～0.13s 内拒绝且不产生输出目录；伪造编译器摘要由 Worker 在消费前报 `gen1.preparation` 拒绝，恢复后得 14。
 - 并发与中断：两进程同时争用同一未命中键，只构建一次（一进程未命中 48.54s，另一进程等待 47.96s 后命中），两轮均得 14；杀掉构建中进程后无输出目录、旧锁按进程消失清理，另一进程重新构建 48.56s 并得 14；重开旧目录仍得 14，新目录重试得 257，错误源被拒后仍得 14。写失败注入（条目写入/轮发布前）由单测证明保留旧良品且不产生半套轮目录。
 

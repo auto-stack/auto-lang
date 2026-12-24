@@ -1024,10 +1024,15 @@ fn publish_entry(
 }
 
 fn restore_entry(cache_root: &Path, key: &str, backup: Option<&Path>) {
+    let dest = cache_root.join("entries").join(key);
     if let Some(old) = backup {
-        let dest = cache_root.join("entries").join(key);
         let _ = fs::remove_dir_all(&dest);
         let _ = fs::rename(old, &dest);
+    } else if dest.exists() {
+        // A round publication failed after a fresh entry was published:
+        // restore the pre-run state (no entry) rather than leaving an
+        // unreported artifact from a failed preparation.
+        let _ = fs::remove_dir_all(&dest);
     }
 }
 
@@ -1121,9 +1126,17 @@ fn publish_round_from_entry(
     if let Some(obj) = receipt.as_object_mut() {
         obj.insert("timings".into(), timings.to_json());
     }
-    let receipt_bytes = serde_json::to_vec_pretty(&receipt)
-        .map_err(|err| format!("serialize receipt: {err}"))?;
-    write_file_atomic(staging, RECEIPT_FILE, &receipt_bytes)?;
+    let receipt_bytes = match serde_json::to_vec_pretty(&receipt) {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            remove_dir_if_exists(staging);
+            return Err(format!("serialize receipt: {err}"));
+        }
+    };
+    if let Err(err) = write_file_atomic(staging, RECEIPT_FILE, &receipt_bytes) {
+        remove_dir_if_exists(staging);
+        return Err(err);
+    }
     fs::rename(staging, output).map_err(|err| {
         remove_dir_if_exists(staging);
         format!("publish preparation round {}: {err}", output.display())
@@ -1400,9 +1413,30 @@ where
         if let Some(obj) = receipt.as_object_mut() {
             obj.insert("timings".into(), timings.to_json());
         }
-        let receipt_bytes = serde_json::to_vec_pretty(&receipt)
-            .map_err(|err| format!("serialize receipt: {err}"))?;
-        write_file_atomic(&round_staging, RECEIPT_FILE, &receipt_bytes)?;
+        let receipt_bytes = match serde_json::to_vec_pretty(&receipt) {
+            Ok(bytes) => bytes,
+            Err(err) => {
+                if let Some(cache) = &cache_root {
+                    restore_entry(cache, &expected.key, entry_backup.as_deref());
+                }
+                return Err(format!("serialize receipt: {err}"));
+            }
+        };
+        if let Some(cache) = &cache_root {
+            // The entry receipt records the same completed stage timing as
+            // the published round, including the entry-publication interval.
+            let entry_dir = cache.join("entries").join(&expected.key);
+            if let Err(err) = write_file_atomic(&entry_dir, CACHE_RECEIPT_FILE, &receipt_bytes) {
+                restore_entry(cache, &expected.key, entry_backup.as_deref());
+                return Err(format!("update entry receipt: {err}"));
+            }
+        }
+        if let Err(err) = write_file_atomic(&round_staging, RECEIPT_FILE, &receipt_bytes) {
+            if let Some(cache) = &cache_root {
+                restore_entry(cache, &expected.key, entry_backup.as_deref());
+            }
+            return Err(err);
+        }
         if fault == Some("round-publish") {
             if let Some(cache) = &cache_root {
                 restore_entry(cache, &expected.key, entry_backup.as_deref());
@@ -1431,9 +1465,6 @@ where
             let _ = fs::remove_dir_all(old);
         }
         cleanup_staging = false;
-        let receipt_bytes = serde_json::to_vec_pretty(&receipt)
-            .map_err(|err| format!("serialize receipt: {err}"))?;
-        let _ = write_file_atomic(output, RECEIPT_FILE, &receipt_bytes);
         Ok(PrepareReport {
             exe: output.join(&req.compile_exe_name),
             key: expected.key.clone(),
@@ -1897,6 +1928,27 @@ mod tests {
             fs::read(out1.join(crate::COMPILE_EXE)).unwrap()
         );
         assert_eq!(r2.receipt["skipped_stages"].as_array().unwrap().len(), 3);
+        let producing_total = r1.receipt["timings"]["total_ms"].as_u64().unwrap();
+        assert!(producing_total > 0, "producing total_ms must be recorded");
+        let entry_receipt: serde_json::Value = serde_json::from_str(
+            &fs::read_to_string(cache.join("entries").join(&r1.key).join(CACHE_RECEIPT_FILE))
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(entry_receipt["timings"]["total_ms"].as_u64(), Some(producing_total));
+        assert_eq!(
+            r2.receipt["produced_by"]["timings"]["total_ms"].as_u64(),
+            Some(producing_total),
+            "hit receipt must carry the producing entry's complete timing"
+        );
+        assert_eq!(
+            r2.receipt["produced_by"]["timings"]["publish_ms"],
+            entry_receipt["timings"]["publish_ms"]
+        );
+        assert_eq!(
+            r2.receipt["produced_by"]["timings"]["publish_ms"],
+            r1.receipt["timings"]["publish_ms"]
+        );
         let tools = fs::read_to_string(out2.join(crate::TOOLS_MANIFEST)).unwrap();
         let (_, worker_rec, ck) = parse_tools_manifest(&tools).unwrap();
         assert_eq!(worker_rec.digest, alt_digest);
