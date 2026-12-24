@@ -34,13 +34,13 @@ Auto 身份及查询模块、AV、受管存储、1438 真实装配和 Rust 跨�
 
 ## 4. 需求分析与背景调查
 
-[仓库总览](../specs/overview.md) · [当前契约](../specs/auto-ac/aac-incremental-driver.md) · [Design 78](../design/78-v06-aace-and-product-architecture.md#m4-exit-m5-start) · [执行顺序](../design/strategy/v06-m5-delivery-roadmap.md#spark)
+[仓库总览](../../specs/overview.md) · [当前契约](../../specs/auto-ac/aac-incremental-driver.md) · [Design 78](../../design/78-v06-aace-and-product-architecture.md#m4-exit-m5-start) · [执行顺序](../../design/strategy/v06-m5-delivery-roadmap.md#spark)
 
-[1437](../reports/plan-1437.md) 的 `crates/av/src/session.rs` 解决原持久会话缺前端记录时的严格恢复。[1438](../reports/plan-1438.md) 可从外部生成模块重开装配。`tests/incremental/tests/store.rs` 已核身份和准入码，三者尚不能单独证明某个生成版解析结果真的从持久库恢复。`crates/av/src/cache.rs` 提供存储开关和封装读写的实现参照。
+[1437](../../reports/plan-1437.md) 的 `crates/av/src/session.rs` 解决原持久会话缺前端记录时的严格恢复。[1438](../../reports/plan-1438.md) 可从外部生成模块重开装配。`tests/incremental/tests/store.rs` 已核身份和准入码，三者尚不能单独证明某个生成版解析结果真的从持久库恢复。`crates/av/src/cache.rs` 提供存储开关和封装读写的实现参照。
 
 **并行边界。** 独占新 Auto 模块、增量 store 测试增量和专用示例。使用已交的装配产物及现有存储，不等 1442，不改 1437 的兼容策略或 1430、1432 的入口。排除通用二进制缓存、SDK 安装和 IDE 会话。 计划簿基线 `master@004f112d4`，代码按 `aace-dev@c0db8f28f` 调查。沿用 1428 的 `profiles.locked.json` 及 `auto-parser@8125b5c`，不更换默认前端或修改其他仓。
 
-**2026-12-24 验收范围。** 仅在 Spark Linux ARM64 开发、执行、独立复审与签收。可与其余三案并行。键中区分编译器实现与生成前端六轴。只验本机真实命中和错误身份拒用，目标机装载另验。 不要求每案同步 Windows、启动 Aunix 或交叉制备。仅平台专属项列输入、预期和后续归属，交 [M8.5](../design/strategy/v06-m4-m13-platforms.md#m85)。Spark 必验项、已知失败、负控和批量回归规则保持。
+**2026-12-24 验收范围。** 仅在 Spark Linux ARM64 开发、执行、独立复审与签收。可与其余三案并行。键中区分编译器实现与生成前端六轴。只验本机真实命中和错误身份拒用，目标机装载另验。 不要求每案同步 Windows、启动 Aunix 或交叉制备。仅平台专属项列输入、预期和后续归属，交 [M8.5](../../design/strategy/v06-m4-m13-platforms.md#m85)。Spark 必验项、已知失败、负控和批量回归规则保持。
 
 ## 5. 详细设计
 
