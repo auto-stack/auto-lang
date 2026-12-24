@@ -51,11 +51,6 @@ path = "src/bin/prepare-m4-generated.rs"
 required-features = ["m4-generated-driver"]
 
 [[bin]]
-name = "prepare-m4-checked-events"
-path = "src/bin/prepare-m4-checked-events.rs"
-required-features = ["m4-generated-driver"]
-
-[[bin]]
 name = "prepare-m4-profile"
 path = "src/bin/prepare-m4-profile.rs"
 required-features = ["m4-generated-driver"]

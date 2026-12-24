@@ -213,8 +213,13 @@ pub fn checked_event_dispatch(pg List<int>, ast List<List<int>>, links List<List
     var index = 0
     for (index < arg_count) {
         var type_diag = List<Str>.new()
-        let a_start = arg_spans.get(index * 2)
-        let a_end = arg_spans.get(index * 2 + 1)
+        // An argument without its own span is reported at the dispatch site.
+        var a_start = site_start
+        var a_end = site_end
+        if (arg_spans.len() >= (index + 1) * 2) {
+            a_start = arg_spans.get(index * 2)
+            a_end = arg_spans.get(index * 2 + 1)
+        }
         let rc = checked_event_dispatch_type(pg, ast, links, src, declarations, facts, types, node_row, msg_name.clone(), arg_lanes.remove(0), index, a_start, a_end, effects, type_diag, fuel, deadline)
         if (rc != 0) {
             append_all_str(diag_out, type_diag)

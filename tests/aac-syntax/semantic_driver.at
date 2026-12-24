@@ -48,6 +48,10 @@ use app.factory.append_ct_entry
 use app.factory.ct_entry_name
 use app.factory.invalid_ct_entry
 use app.core_hir.checked_core_atom
+use app.checked_event.checked_event_program_gate
+use app.checked_event.checked_event_dispatch
+use app.checked_event.checked_event_diag_record
+use app.semantic_tree.kind_is
 use app.core_hir.checked_core_atom_with_foreign
 use app.core_hir.hir_owner_error
 use app.core_hir.hir_initialization_error
@@ -1095,6 +1099,183 @@ fn expand_compile_time(pg List<int>, src List<List<int>>, ast List<List<int>>, b
     return ""
 }
 
+// PLAN-1430: checked event observation of one project. With
+// AAC1047_HIR=events the loaded project crosses the declaration pre-pass,
+// the event program gate, binding, type inference and global facts in the
+// order of `observe`, then answers the dispatch probes listed in
+// AAC1430_PROBES (`msg|lane,...|start,end,...|site_start,site_end|node`)
+// and asks the publication entry. The report names every stage:
+//   EVENTS|<bytes>|<rows>
+//   DECL| WITH| PGATE| BIND| PROMOTE| ORDER| INFER| GLOBALS|   rc and refused row
+//   DISP|rc|effect|EVENT-DIAG ...                       one per probe
+//   HIR <text>|e0|e1, G|..., ABC|<hex>                 publication
+// A refused row is `kind start..end` followed by its module and module span.
+fn event_hex_nibble(n int) Str {
+    let table = "0123456789abcdef"
+    return table.slice(n, n + 1).clone()
+}
+
+fn event_hex_of(p List<List<int>>) Str {
+    var out = ""
+    var i = 0
+    for (i < paged_len(p)) {
+        let b = paged_get(p, i)
+        out = out + event_hex_nibble((b / 16) % 16) + event_hex_nibble(b % 16)
+        i = i + 1
+    }
+    return out
+}
+
+fn event_err_row(errors List<int>, index int) int {
+    if (index < errors.len()) { return errors.get(index) }
+    return -1
+}
+
+fn event_row_report(pg List<int>, ast List<List<int>>, bases List<List<int>>, row int) Str {
+    if (row < 0 || row >= row_count(ast)) { return "-" }
+    return kind(pg, ast, row) + " " + from_int(start_of(ast, row)) + ".." + from_int(end_of(ast, row)) + " " + location(ast, row, bases)
+}
+
+fn event_ints_of(text Str, out List<int>) int {
+    if (text.len() == 0) { return 0 }
+    var parts = split(text, ",")
+    for (parts.len() > 0) {
+        let parsed = to_int(parts.remove(0))
+        is parsed {
+            Some(value) -> { out.push(value) }
+            None -> { return -1 }
+        }
+    }
+    return 0
+}
+
+// The first `node` declaration of the tree is the domain node every probe
+// addresses; a project without one cannot dispatch.
+fn event_first_node(pg List<int>, ast List<List<int>>) int {
+    var row = 0
+    for (row < row_count(ast)) {
+        if (kind_is(pg, ast, row, "age-node-c-item")) { return row }
+        row = row + 1
+    }
+    return -1
+}
+
+fn event_dispatch_report(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, decls List<List<int>>, facts List<List<int>>, types List<List<int>>, node int, record Str, fuel List<int>, deadline i64) Str {
+    var fields = split(record, "|")
+    let msg = fields.remove(0)
+    let lane_text = fields.remove(0)
+    let span_text = fields.remove(0)
+    let site_text = fields.remove(0)
+    var node_text = ""
+    if (fields.len() > 0) { node_text = fields.remove(0) }
+    var target = node
+    if (node_text.len() > 0) {
+        let given = to_int(node_text.move)
+        is given {
+            Some(value) -> { target = value }
+            None -> { return "-1|0|EVENT-DIAG source.age.component-event 0..0 domain unparsable probe node" }
+        }
+    }
+    var lanes = List<Str>.new()
+    if (lane_text.len() > 0) {
+        var words = split(lane_text, ",")
+        for (words.len() > 0) {
+            let word = words.remove(0)
+            lanes.push(word.move)
+        }
+    }
+    var spans = List<int>.new()
+    event_ints_of(span_text, spans)
+    var site = List<int>.new()
+    event_ints_of(site_text, site)
+    var effects = List<int>.new()
+    effects.push(99)
+    var diag = List<Str>.new()
+    let rc = checked_event_dispatch(pg, ast, links, src, decls, facts, types, target, msg.move, lanes, spans, site.get(0), site.get(1), effects, diag, fuel, deadline)
+    return from_int(rc) + "|" + from_int(effects.get(0)) + "|" + checked_event_diag_record(diag)
+}
+
+// The publication entry itself: checked HIR, the global transcript and the
+// base MIR/ABC bytes. A refused program yields `HIR|<empty>|<row>|<code>`
+// and no ABC byte.
+fn event_publish(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, roots List<List<int>>, modules List<List<int>>, decls List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, layouts List<List<int>>, fuel List<int>, deadline i64) Str {
+    var out = ""
+    var abc = paged_new()
+    var hir_errors = List<int>.new()
+    var globals_out = List<Str>.new()
+    let doc = checked_core_atom(pg, ast, links, src, roots, modules, decls, uses, mappings, facts, types, layouts, fuel, deadline, hir_errors, 4, abc, "__age_program", globals_out)
+    out = out + "HIR|" + doc + "|" + from_int(event_err_row(hir_errors, 0)) + "|" + from_int(event_err_row(hir_errors, 1)) + "\n"
+    for (globals_out.len() > 0) {
+        out = out + "G|" + globals_out.remove(0) + "\n"
+    }
+    return out + "ABC|" + event_hex_of(abc) + "\n"
+}
+
+fn checked_event_report(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, roots List<List<int>>, modules List<List<int>>, steps int) Str {
+    var out = "EVENTS|" + from_int(paged_len(src)) + "|" + from_int(row_count(ast)) + "\n"
+    var fuel = List<int>.new()
+    fuel.push(steps)
+    let started = mono_ms()
+    if (started < 0i64) { return "ERROR os.clock\n" }
+    let deadline = started + 3600000i64
+    var metadata = paged_new()
+    var pending = paged_new()
+    var errors = List<int>.new()
+    let cataloged = collect_declaration_inputs(pg, ast, links, src, metadata, pending, errors, fuel, deadline)
+    out = out + "DECL|" + from_int(cataloged) + "|" + event_row_report(pg, ast, bases, event_err_row(errors, 0)) + "\n"
+    if (cataloged != 0) { return out }
+    let witnessed = verify_with_witnesses(pg, ast, links, src, errors, fuel, deadline)
+    out = out + "WITH|" + from_int(witnessed) + "|" + event_row_report(pg, ast, bases, event_err_row(errors, 0)) + "\n"
+    if (witnessed != 0) { return out }
+    var gate_diag = List<Str>.new()
+    let pg_gate = checked_event_program_gate(pg, ast, links, src, modules, fuel, deadline, gate_diag)
+    out = out + "PGATE|" + from_int(pg_gate) + "|" + checked_event_diag_record(gate_diag) + "\n"
+    // A gate refusal does not skip the shared checks: the binder, type
+    // checker and publication entry still see the program, and the
+    // publication entry must refuse it itself.
+    let gate_refused = pg_gate != 0
+    var decls = paged_new()
+    var uses = paged_new()
+    var mappings = paged_new()
+    var foreign_names = paged_new()
+    var note = List<Str>.new()
+    let brc = bind_source(pg, ast, links, src, modules, roots, false, foreign_names, decls, uses, mappings, note, errors, fuel, deadline)
+    out = out + "BIND|" + from_int(brc) + "|" + event_row_report(pg, ast, bases, event_err_row(errors, 0)) + "\n"
+    if (brc != 0) { return out }
+    let promoted = promote_module_script(pg, ast, links, src, decls, errors)
+    out = out + "PROMOTE|" + from_int(promoted) + "|" + event_row_report(pg, ast, bases, event_err_row(errors, 0)) + "\n"
+    if (promoted != 0) { return out }
+    var order = paged_new()
+    let ordered = initialize_order(pg, ast, links, src, modules, paged_len(roots), decls, uses, order, errors, fuel, deadline)
+    out = out + "ORDER|" + from_int(ordered) + "|" + event_row_report(pg, ast, bases, event_err_row(errors, 0)) + "\n"
+    if (ordered != 0) { return out }
+    var facts = paged_new()
+    var types = paged_new()
+    var foreign_signatures = paged_new()
+    var foreign_layouts = paged_new()
+    let trc = infer_source(pg, ast, links, src, decls, uses, mappings, foreign_signatures, foreign_layouts, facts, types, errors, fuel, deadline)
+    out = out + "INFER|" + from_int(trc) + "|" + event_row_report(pg, ast, bases, event_err_row(errors, 0)) + "\n"
+    if (trc != 0) { return out }
+    var layouts = paged_new()
+    var accesses = paged_new()
+    var gstatus = 0
+    if (paged_len(order) > 0) { gstatus = collect_global_facts(pg, ast, links, decls, uses, facts, order, layouts, accesses, errors, fuel, deadline) }
+    out = out + "GLOBALS|" + from_int(gstatus) + "|" + event_row_report(pg, ast, bases, event_err_row(errors, 0)) + "\n"
+    if (gstatus != 0) { return out }
+    let node = event_first_node(pg, ast)
+    let probes = get("AAC1430_PROBES")
+    var records = List<Str>.new()
+    if (probes.len() > 0 && !gate_refused) { records = split(probes, "\n") }
+    for (records.len() > 0) {
+        let record = records.remove(0)
+        if (record.len() > 0) {
+            if (node < 0) { return out + "DISP|-1|0|EVENT-DIAG source.age.component-event 0..0 domain no node declaration\n" }
+            out = out + "DISP|" + event_dispatch_report(pg, ast, links, src, decls, facts, types, node, record.move, fuel, deadline) + "\n"
+        }
+    }
+    return out + event_publish(pg, ast, links, src, roots, modules, decls, uses, mappings, facts, types, layouts, fuel, deadline)
+}
+
 fn project(steps int) Str {
     var ct_deadline = 0i64
     let mode = get("AAC1047_HIR")
@@ -1154,6 +1335,11 @@ fn project(steps int) Str {
             if (result.len() > 0) { return result }
             add_module_name(names, key)
         }
+    }
+    if (mode == "events") {
+        var event_links = paged_new()
+        if (!build_child_index(ast, event_links)) { return "ERROR resource.ast\n" }
+        return checked_event_report(pg, ast, event_links, src, bases, roots, names, steps)
     }
     let meta_on = get("AAC1048_META")
     if (meta_on == "1") {

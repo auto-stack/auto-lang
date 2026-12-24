@@ -1732,9 +1732,7 @@ runner = "nextest"
 workspace = "."
 args = ["-p", "ace-aac-syntax-conformance", "--features", "portable-frontend", "--test", "portable_frontend", "--config-file", ".config/nextest-full.toml"]
 expression = "(all()) and not test(/(^|::)performance::/)"
-# aac1430-driver: the PLAN-1430 checked event tests run the Auto ACE compiled
-# native (Gen0 -> A2R -> rustc) instead of interpreting it on the AV.
-tools = ["aac1430-driver"]
+tools = []
 domain = "ace"
 all = false
 

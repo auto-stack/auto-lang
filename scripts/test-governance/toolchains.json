@@ -209,21 +209,6 @@
         "runtime-warm"
       ]
     },
-    "aac1430-driver": {
-      "workspace": ".",
-      "package": "ace-aac-syntax-conformance",
-      "binaries": [
-        "prepare-m4-checked-events"
-      ],
-      "profile": "debug",
-      "features": "m4-generated-driver",
-      "target": "target",
-      "dir_env": "AAC1430_NATIVE_DIR",
-      "warm": [
-        "prepare-m4-checked-events",
-        "warm"
-      ]
-    },
     "av-providers": {
       "workspace": ".",
       "package": "ace-abi",

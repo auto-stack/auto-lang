@@ -28,7 +28,7 @@
 use std::rc::Rc;
 use std::sync::OnceLock;
 
-use ace_aac_syntax_conformance::m4_checked_events::run_checked_events_driver;
+use ace_aac_syntax_conformance::m4_checked_events::run_events_project;
 use ace_av_core::contract::{ExecOutcome, Value};
 use ace_av_core::mir::{MirGlobal, MirType};
 use ace_av_core::ExecLimits;
@@ -274,28 +274,15 @@ fn head(span: [i32; 2], len: i32) -> [i32; 2] {
     [span[0], span[0] + len]
 }
 
-/// Run the prepared native checked event driver over each program and
-/// return its report block. A module is written as `<last name segment>.at`
-/// (the project catalog is one flat package) and the inventory lists the
-/// modules in order; every probe is one record
+/// Hand each program to the prepared Gen1 compile entry and return its
+/// report block. A module is written at its inventory entry (`module` or
+/// `package/module`) plus `.at`, and the inventory lists the modules in
+/// order; every probe is one record
 /// `msg|lane,...|start,end,...|site_start,site_end|node` (an empty node field
 /// addresses the first `node` declaration of the program).
 fn analyze(programs: &[Program<'_>]) -> Vec<Vec<String>> {
-    let root = ace_aac_syntax_conformance::scratch("m4-1430-projects");
     let mut reports = Vec::with_capacity(programs.len());
     for (index, program) in programs.iter().enumerate() {
-        let dir = root.join(index.to_string());
-        std::fs::create_dir_all(&dir).expect("create the project directory");
-        let mut inventory = Vec::new();
-        for (name, source) in program.modules {
-            let file = format!("{}.at", name.rsplit('.').next().unwrap_or(name));
-            assert!(
-                !inventory.contains(&file),
-                "two modules of program {index} map to `{file}`"
-            );
-            std::fs::write(dir.join(&file), source).expect("write the module");
-            inventory.push(file);
-        }
         let probes: Vec<String> = program
             .probes
             .iter()
@@ -313,9 +300,8 @@ fn analyze(programs: &[Program<'_>]) -> Vec<Vec<String>> {
                 )
             })
             .collect();
-        let (report, _seconds) =
-            run_checked_events_driver(&dir, &inventory.join("\n"), &probes.join("\n"))
-                .unwrap_or_else(|e| panic!("checked event driver, program {index}: {e}"));
+        let (report, _seconds) = run_events_project(program.modules, &probes.join("\n"))
+            .unwrap_or_else(|e| panic!("checked event driver, program {index}: {e}"));
         reports.push(report_lines(&report));
     }
     reports
@@ -533,7 +519,7 @@ fn v01_counter_original_receives_7_then_5_through_checked_execution() {
     let delta = span_of(COUNTER_SRC, "Add(delta)");
     let delta_span = [delta[0] + 4, delta[1] - 1];
     let reports = analyze(&[Program {
-        modules: &[("app.main", COUNTER_SRC)],
+        modules: &[("main", COUNTER_SRC)],
         probes: vec![probe("Add", &["int"], &delta_span)],
     }]);
     let block = &reports[0];
@@ -576,7 +562,7 @@ fn ticker_source(handler_add: &str) -> String {
 fn link_ticker(handler_add: &str) -> (String, LinkedEvents, i32) {
     let source = ticker_source(handler_add);
     let reports = analyze(&[Program {
-        modules: &[("app.main", source.as_str())],
+        modules: &[("main", source.as_str())],
         probes: vec![],
     }]);
     let block = &reports[0];
@@ -651,11 +637,11 @@ fn v02_declaration_refusals_publish_no_executable_result() {
     let ann = parse_ast_rows(ANNOTATION_MISMATCH_SRC, 0);
     let reports = analyze(&[
         Program {
-            modules: &[("app.main", DUPLICATE_VARIANT_SRC)],
+            modules: &[("main", DUPLICATE_VARIANT_SRC)],
             probes: vec![],
         },
         Program {
-            modules: &[("app.main", ANNOTATION_MISMATCH_SRC)],
+            modules: &[("main", ANNOTATION_MISMATCH_SRC)],
             probes: vec![],
         },
     ]);
@@ -702,7 +688,7 @@ fn v02_never_dispatched_bad_handler_publishes_nothing() {
     // the whole program publishes nothing.
     let bad_literal = span_of(NEVER_DISPATCHED_BAD_HANDLER_SRC, "\"x\"");
     let reports = analyze(&[Program {
-        modules: &[("app.main", NEVER_DISPATCHED_BAD_HANDLER_SRC)],
+        modules: &[("main", NEVER_DISPATCHED_BAD_HANDLER_SRC)],
         probes: vec![],
     }]);
     let block = &reports[0];
@@ -711,7 +697,7 @@ fn v02_never_dispatched_bad_handler_publishes_nothing() {
     assert_eq!(
         line(block, "INFER|"),
         format!(
-            "INFER|-22|unary-expr {}..{} 0 main.at {}..{}",
+            "INFER|-22|unary-expr {}..{} 0 {}..{}",
             bad_literal[0], bad_literal[1], bad_literal[0], bad_literal[1]
         )
     );
@@ -745,7 +731,7 @@ fn v02_dispatch_refuses_at_the_author_argument_span() {
     ];
     let reports = analyze(&[
         Program {
-            modules: &[("app.main", COUNTER_SRC)],
+            modules: &[("main", COUNTER_SRC)],
             probes: vec![
                 probe("Add", &["bool"], &true_span),
                 Probe {
@@ -775,7 +761,7 @@ fn v02_dispatch_refuses_at_the_author_argument_span() {
             ],
         },
         Program {
-            modules: &[("app.main", SITE_TRUE_SRC)],
+            modules: &[("main", SITE_TRUE_SRC)],
             probes: vec![],
         },
     ]);
@@ -834,7 +820,7 @@ fn v02_dispatch_refuses_at_the_author_argument_span() {
     assert_eq!(
         line(site, "INFER|"),
         format!(
-            "INFER|-24|expr {}..{} 0 main.at {}..{}",
+            "INFER|-24|expr {}..{} 0 {}..{}",
             true_span[0], true_span[1], true_span[0], true_span[1]
         )
     );
@@ -858,7 +844,7 @@ fn owned_program(source: String, extra: Vec<(&'static str, &'static str)>) -> Pr
     let modules = Box::leak(
         {
             let mut modules = extra;
-            modules.push(("app.main", leaked));
+            modules.push(("main", leaked));
             modules
         }
         .into_boxed_slice(),
@@ -902,8 +888,8 @@ fn assert_clean_stages(block: &[String], modules: &[(&str, &str)]) {
         .map(|(_, source)| parse_ast_rows(source, 0).rows.len())
         .sum();
     assert_eq!(
-        line(block, "CATALOG|"),
-        format!("CATALOG|{bytes}|{rows}"),
+        line(block, "EVENTS|"),
+        format!("EVENTS|{bytes}|{rows}"),
         "{block:?}"
     );
     assert_eq!(stages(block), CLEAN_STAGES, "{block:?}");
@@ -953,8 +939,8 @@ fn v03_shadowing_multi_payload_and_unused_handler_parameter() {
         let bytes = source.len();
         let rows = parse_ast_rows(source, 0).rows.len();
         assert_eq!(
-            line(block, "CATALOG|"),
-            format!("CATALOG|{bytes}|{rows}"),
+            line(block, "EVENTS|"),
+            format!("EVENTS|{bytes}|{rows}"),
             "{name}"
         );
         assert_eq!(stages(block), CLEAN_STAGES, "{name}: {block:?}");
@@ -992,10 +978,7 @@ fn v03_immutable_assignment_and_borrow_escape_parity() {
     // A refused row is reported as `kind span` followed by the catalog's
     // original location of the row: module index, file and file span.
     let located = |kind: &str, span: [i32; 2]| {
-        format!(
-            "{kind} {}..{} 0 main.at {}..{}",
-            span[0], span[1], span[0], span[1]
-        )
+        format!("{kind} {}..{} 0 {}..{}", span[0], span[1], span[0], span[1])
     };
 
     // Assignment to an immutable parameter: the shared binder refuses at
@@ -1037,34 +1020,38 @@ fn v03_immutable_assignment_and_borrow_escape_parity() {
 }
 
 #[test]
-fn v03_same_name_different_module_in_handler_and_ordinary() {
-    // Two modules of the project package export the same name; distinct
-    // aliases keep both reachable from the ordinary function and from the
-    // handler. (The project catalog reads one flat package, so the
-    // namespaces are its modules `ws.a` and `ws.b`.)
-    let aliased = "use ws.a.val as val_a\nuse ws.b.val as val_b\nfn helper(x int) int {\n    return val_a() + val_b() + x\n}\nnode S {\n    msg Msg {\n        Set(int)\n    }\n    on {\n        .Set(v) -> {\n            .count = helper(v)\n        }\n    }\n    model {\n        count int = 0\n    }\n    view {\n        text \"s\" {}\n    }\n}\n";
+fn v03_same_name_different_package_in_handler_and_ordinary() {
+    // Two packages export the same name; distinct aliases keep both
+    // reachable from the ordinary function and from the handler.
+    let aliased = "use pkg_a.util.val as val_a\nuse pkg_b.util.val as val_b\nfn helper(x int) int {\n    return val_a() + val_b() + x\n}\nnode S {\n    msg Msg {\n        Set(int)\n    }\n    on {\n        .Set(v) -> {\n            .count = helper(v)\n        }\n    }\n    model {\n        count int = 0\n    }\n    view {\n        text \"s\" {}\n    }\n}\n";
     // The same two imports without aliases name one slot twice.
-    let clashing = "use ws.a.val\nuse ws.b.val\nfn helper(x int) int {\n    return val() + x\n}\nnode S {\n    msg Msg {\n        Set(int)\n    }\n    on {\n        .Set(v) -> {\n            .count = helper(v)\n        }\n    }\n    model {\n        count int = 0\n    }\n    view {\n        text \"s\" {}\n    }\n}\n";
+    let clashing = "use pkg_a.util.val\nuse pkg_b.util.val\nfn helper(x int) int {\n    return val() + x\n}\nnode S {\n    msg Msg {\n        Set(int)\n    }\n    on {\n        .Set(v) -> {\n            .count = helper(v)\n        }\n    }\n    model {\n        count int = 0\n    }\n    view {\n        text \"s\" {}\n    }\n}\n";
     let a = "pub fn val() int { return 11 }\n";
     let b = "pub fn val() int { return 31 }\n";
     let programs = [
-        owned_program(aliased.to_string(), vec![("ws.a", a), ("ws.b", b)]),
-        owned_program(clashing.to_string(), vec![("ws.a", a), ("ws.b", b)]),
+        owned_program(
+            aliased.to_string(),
+            vec![("pkg_a/util", a), ("pkg_b/util", b)],
+        ),
+        owned_program(
+            clashing.to_string(),
+            vec![("pkg_a/util", a), ("pkg_b/util", b)],
+        ),
     ];
     let reports = analyze(&programs);
     assert_clean(
         &reports[0],
-        &[("ws.a", a), ("ws.b", b), ("app.main", aliased)],
+        &[("pkg_a/util", a), ("pkg_b/util", b), ("main", aliased)],
     );
     // Spans are offsets in the shared tree, after the two modules; the
     // location restates the second import inside its own file.
-    let second = span_at((a.len() + b.len()) as i32, clashing, "ws.b.val");
+    let second = span_at((a.len() + b.len()) as i32, clashing, "pkg_b.util.val");
     assert_eq!(line(&reports[1], "PGATE|"), "PGATE|0|");
-    let local = span_of(clashing, "ws.b.val");
+    let local = span_of(clashing, "pkg_b.util.val");
     assert_eq!(
         line(&reports[1], "BIND|"),
         format!(
-            "BIND|-10|use-path {}..{} 2 main.at {}..{}",
+            "BIND|-10|use-path {}..{} 2 {}..{}",
             second[0], second[1], local[0], local[1]
         )
     );
@@ -1095,7 +1082,7 @@ fn v03_spec_parameter_constraint_in_handler_and_ordinary() {
     // publication does not lower a method call on a spec-typed parameter
     // yet (`x.tag()` in `read`): it refuses at that call and publishes no
     // ABC byte.
-    assert_clean_stages(&reports[0], &[("app.main", sources[0].as_str())]);
+    assert_clean_stages(&reports[0], &[("main", sources[0].as_str())]);
     let parsed = parse_ast_rows(&sources[0], 0);
     let call = span_of(&sources[0], "x.tag()");
     let method_call = parsed
@@ -1116,7 +1103,7 @@ fn v03_spec_parameter_constraint_in_handler_and_ordinary() {
         assert_eq!(
             line(&reports[index], "INFER|"),
             format!(
-                "INFER|-97|expr {}..{} 0 main.at {}..{}",
+                "INFER|-97|expr {}..{} 0 {}..{}",
                 argument[0], argument[1], argument[0], argument[1]
             )
         );
@@ -1144,7 +1131,7 @@ fn v03_with_clause_constraint_in_handler() {
     assert_eq!(
         line(&reports[1], "WITH|"),
         format!(
-            "WITH|-96|call {}..{} 0 main.at {}..{}",
+            "WITH|-96|call {}..{} 0 {}..{}",
             call[0], call[1], call[0], call[1]
         )
     );
