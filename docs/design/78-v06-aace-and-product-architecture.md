@@ -188,7 +188,7 @@ M4 用显式选择并行运行生成版和手写版。共同能力按相同输�
 
 [实施顺序与交接](strategy/v06-m4-delivery-roadmap.md#remaining)按五案执行。语言仓交付真实生产入口和可重放的输入，UI 仓保有会话生命周期、组件提取、目标发射与诊断发布。M4～M8 只在 Spark Linux ARM64 研发和验收，产品继续用 RACE。此处的工程调用接口限定为研发用途。
 
-**当前交接。** 1451、1450 已依次合入 `aace-dev`；1453 已归档（`aace-dev@d81cdb1f8d`）；1452 已按同版包复建、独立复审（F-01 有界修复后通过）并合入 `aace-dev@80670887db`（[报告](../reports/plan-1452.md)）。按 [M4 实施顺序](strategy/v06-m4-delivery-roadmap.md#entry)，UI-290、291 各自重放工程外样本后实施。1449 已完成修复、集成复审并合入 `aace-dev@270b915e54`（`debug`/`release` 统一入口、清单 v3、缓存/消费/认证/事件复验通过，集成补 `checked_event.at` owned `Str` clone）；1454 在最终组合联合签收。
+**当前交接。** 研发线依次合入 1451、1450、1449、1453、1452，当前组合为 `aace-dev@80670887db`。按 [M4 实施顺序](strategy/v06-m4-delivery-roadmap.md#entry)，UI-290 和 UI-291 已各建专树，分别核验工程外样本并接入真实 AGE 会话与组件发射。1454 待取得两案实际采用提交，核齐跨仓清单后统一复验，包含 UI-289 事件诊断。
 
 **[1450](../plans/archive/1450-m4-aace-checked-event-export.md) 的受检事件（已归档 `aace-dev@3282820921`）。** 生产入口在真实声明、绑定、类型与 `checked_event_dispatch` 之后投影所选组件的消息/槽位、处理器/形参、发送实参顺序与类型、条件两支、字段/索引、使用点绑定/遮蔽、闭包与 `$event`，不解析展示文本或探针自报；旧 `AAC1430_PROBES` 仅作对照。独立命令 `m4-checked-events` 以 M4CE/1 请求绑定源码快照、组件/实例、代次和实际编译器/源码闭包/检查版本，区分成功、语义拒绝、传输失败与过期；失败保留上次良品并清理子进程。指南 `docs/guides/m4-checked-events.md` 与 `examples/m4-checked-events/samples/` 的 AGE Counter、组件 `SelectDay` 样本由外部进程重放：AGE 经发布 ABC 得 `(7,7)`、`(12,5)`；组件的 Gen1 发布可在 UI 发射链前按事实分列（如直接消息的 HIR 拒绝），事件检查仍为 `ok`。1451 已在基面 `9ed84a22fc`，本案 rebase 后由合入树重建 Gen1 并保持同一包/编译器身份；1449 已按含 1450 的新源码重建两模式并复验事件/外部 84/84，见 [PLAN-1449 报告](../reports/plan-1449.md)。UI-290/291 按指南样本实施真实会话与组件发射运行，1454 联合冻结；本案不代签 UI 或跨端。
 

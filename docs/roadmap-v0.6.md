@@ -156,7 +156,7 @@ M3.5 的 S 25、X 5、D 8、W 5、L 2 共 **45 个交付单元**（**45/45 已�
 
 ### M4～M13 · v0.6 后续交付
 
-**2026-12-24 · [M4 实施顺序](design/strategy/v06-m4-delivery-roadmap.md#entry)**　语言仓 **19/24 已归档**。[1451](plans/archive/1451-m4-aace-generator-relock.md) 已采用含 Parser-027 的 `c72274ca`，[1450](plans/archive/1450-m4-aace-checked-event-export.md) 已交受检事件。当前[五案可并行](design/strategy/v06-m4-delivery-roadmap.md#parallel)，[1449](plans/1449-m4-aace-gen1-build-modes.md) 按独立复审返修，[1452](plans/1452-m4-aace-generated-replay.md) 已建树待复建，[1453](plans/archive/1453-m4-aace-generated-incremental.md) 已启动增量验证，[UI-290、291](design/strategy/v06-m4-delivery-roadmap.md#closure) 分别核 AGE 和组件入口。同期处理 1450 主线批次两项已知失败。[1454](plans/1454-m4-aace-joint-signoff.md) 待三案合入、两项 UI 实际采用后补验 UI-289 并联合签收。签收通过且归档后，执行 [1455 主线合流](design/strategy/v06-m4-delivery-roadmap.md#mainline)。[M5 首批](design/strategy/v06-m5-delivery-roadmap.md#spark) 已归档 4/4。M4、M5 均未签收。
+**2026-12-24 · [M4 实施顺序](design/strategy/v06-m4-delivery-roadmap.md#entry)**　语言仓 **22/24 已归档**。[Gen1 两种模式](design/strategy/v06-m4-delivery-roadmap.md#gen1)与[同版生成包、受检事件、七类回放和增量恢复](design/strategy/v06-m4-delivery-roadmap.md#remaining)已全部合入 `aace-dev@80670887db`。当前 [UI-290、291](design/strategy/v06-m4-delivery-roadmap.md#closure) 已分树重放样本，待交真实 AGE 会话和组件采用提交。同期处理 1450 批次的 AAC 和 Web 两项已知失败。[1454](plans/1454-m4-aace-joint-signoff.md) 待两案真实采用提交和最终清单齐备后，复验三类宿主与同版组合并联合签收。通过且归档后执行 [1455 主线合流](design/strategy/v06-m4-delivery-roadmap.md#mainline)。[M5 首批](design/strategy/v06-m5-delivery-roadmap.md#spark) 已归档 4/4。M4、M5 均未签收。
 
 独立工作按依赖启动，里程碑编号表示交付顺序。下表是联合里程碑目标。原草案 M4、M5 保号，新增 M6、M7、M8，原 M6～M10 顺延为 M9～M13。局部计划中的 M、W、R、Phase 和既有标签不随之改号。条目不自动分配计划号或改变执行状态。
 

@@ -6,7 +6,7 @@
 
 **2026-12-21 · M4 提前开展**　[Design 78 的独立研发线](78-v06-aace-and-product-architecture.md#aace-dev)与[生成式前端](78-v06-aace-and-product-architecture.md#generated-frontend)规定 AutoParser、AACE 和领域实现的职责。[首批基础](strategy/v06-m4-delivery-roadmap.md#spark-first)之后，[第二批工程与事件验证](strategy/v06-m4-delivery-roadmap.md#spark-second)按[生成模块的消费边界](78-v06-aace-and-product-architecture.md#m4-generated-consumers)在 Spark 独立开展。
 
-**2026-12-24 · M4 执行进度**　[语言仓 19/24 已归档](strategy/v06-m4-delivery-roadmap.md#entry)。1451 已重锁生成包，1450 已交受检事件。[1449 返修、1452 复建、1453 增量验证、UI-290 与 291 核入口](strategy/v06-m4-delivery-roadmap.md#parallel)可并行。1454 在 Spark 联合签收，通过并归档后再启动 [1455 · M4 主线合流计划](strategy/v06-m4-delivery-roadmap.md#mainline)。[Design 78](78-v06-aace-and-product-architecture.md#m4-mainline) 规定合流验收和回退，RACE 在 M8.5-E 批准前保持默认。
+**2026-12-24 · M4 执行进度**　[语言仓 22/24 已归档](strategy/v06-m4-delivery-roadmap.md#entry)。1449～1453 全部合入 `aace-dev@80670887db`。[UI-290、291](strategy/v06-m4-delivery-roadmap.md#closure) 已分树并行推进 AGE 和组件接入。取得两案的真实采用提交并核齐输入后，1454 在 Spark 联合签收。通过且归档后再启动 [1455 · M4 主线合流计划](strategy/v06-m4-delivery-roadmap.md#mainline)。[Design 78](78-v06-aace-and-product-architecture.md#m4-mainline) 规定合流验收和回退，RACE 在 M8.5-E 批准前保持默认。
 
 **M4 收尾与 M5 首批**　[Design 78](78-v06-aace-and-product-architecture.md#m4-exit-m5-start)说明宿主接入条件与四个可先验证的工程问题。[M4 收尾顺序](strategy/v06-m4-delivery-roadmap.md#closure)与 [M5 首批排期](strategy/v06-m5-delivery-roadmap.md#spark)分别维护依赖和验收。
 
