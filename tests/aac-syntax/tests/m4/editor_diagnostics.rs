@@ -1164,8 +1164,9 @@ return out
 }
 
 /// V-02 (PLAN-1443) part 2: dependency-only version change, entry reopen,
-/// config switch, frontend switch and cancellation before completion each
-/// have their own refusal reason and publish nothing.
+/// entry-name switch, config/frontend switch and cancellation before completion
+/// each refuse with their own reason and preserve the previously displayed
+/// result. Empty session/identity inputs are named refusals.
 #[test]
 fn v02_dependency_reopen_config_frontend_and_cancel_refusals() {
     run(|| {
@@ -1181,44 +1182,87 @@ let dir = get("AAC1443_DIR")
 let inv = "main.at\nutil.at"
 let vbad = ints2(1, 2)
 let vdep = ints2(1, 4)
+let vboth = ints2(1, 1)
 let er1 = ints2(1, 1)
 let er_open = ints2(2, 1)
+let eboth = ints2(1, 1)
 var src_bad = paged_new()
 var ast_bad = paged_new()
 var files_bad = paged_new()
 var rows_bad = paged_new()
 let o_bad = run_check(dir.clone(), inv.clone(), src_bad, ast_bad, files_bad, rows_bad)
 var out = mark("CHECK_BAD", o_bad.clone())
+let badopen = session_open(state, labels, "", "aac-local")
 let tc = session_open(state, labels, "dep", "aac-local")
+let badsubmit = session_submit(state, labels, tc, "aac-local", "main.at", inv.clone(), vbad, er1, "", "gen-a")
+out = out + mark("BADIDENT", from_int(badopen) + "," + from_int(badsubmit))
+let sc0 = session_submit(state, labels, tc, "aac-local", "main.at", inv.clone(), vbad, er1, "cfg", "gen-a")
+let rc0 = session_complete(state, labels, tc, "aac-local", sc0, o_bad.clone(), files_bad, src_bad, rows_bad, inv.clone(), vbad, er1, "main.at", "cfg", "gen-a", 0)
+let dep_before = session_read_current(state, labels, tc, "aac-local")
 let sc = session_submit(state, labels, tc, "aac-local", "main.at", inv.clone(), vbad, er1, "cfg", "gen-a")
 let rc_dep = session_complete(state, labels, tc, "aac-local", sc, o_bad.clone(), files_bad, src_bad, rows_bad, inv.clone(), vdep, er1, "main.at", "cfg", "gen-a", 0)
-out = out + mark("DEP", from_int(rc_dep) + "\n" + session_read_current(state, labels, tc, "aac-local"))
+out = out + mark("DEP", from_int(rc0) + "," + from_int(rc_dep) + "\n" + dep_before + "---\n" + session_read_current(state, labels, tc, "aac-local"))
 session_world_reset(state, labels)
 let td = session_open(state, labels, "reopen", "aac-local")
+let sd0 = session_submit(state, labels, td, "aac-local", "main.at", inv.clone(), vbad, er1, "cfg", "gen-a")
+let rd0 = session_complete(state, labels, td, "aac-local", sd0, o_bad.clone(), files_bad, src_bad, rows_bad, inv.clone(), vbad, er1, "main.at", "cfg", "gen-a", 0)
+let reopen_before = session_read_current(state, labels, td, "aac-local")
 let sd = session_submit(state, labels, td, "aac-local", "main.at", inv.clone(), vbad, er1, "cfg", "gen-a")
 let rc_reopen = session_complete(state, labels, td, "aac-local", sd, o_bad.clone(), files_bad, src_bad, rows_bad, inv.clone(), vbad, er_open, "main.at", "cfg", "gen-a", 0)
-out = out + mark("REOPEN", from_int(rc_reopen) + "\n" + session_read_current(state, labels, td, "aac-local"))
+out = out + mark("REOPEN", from_int(rd0) + "," + from_int(rc_reopen) + "\n" + reopen_before + "---\n" + session_read_current(state, labels, td, "aac-local"))
 session_world_reset(state, labels)
 let te = session_open(state, labels, "cfgfe", "aac-local")
+let se0 = session_submit(state, labels, te, "aac-local", "main.at", inv.clone(), vbad, er1, "cfg", "gen-a")
+let re0 = session_complete(state, labels, te, "aac-local", se0, o_bad.clone(), files_bad, src_bad, rows_bad, inv.clone(), vbad, er1, "main.at", "cfg", "gen-a", 0)
+let cfg_before = session_read_current(state, labels, te, "aac-local")
 let se1 = session_submit(state, labels, te, "aac-local", "main.at", inv.clone(), vbad, er1, "cfg", "gen-a")
 let rc_cfg = session_complete(state, labels, te, "aac-local", se1, o_bad.clone(), files_bad, src_bad, rows_bad, inv.clone(), vbad, er1, "main.at", "cfg2", "gen-a", 0)
+let fe_before = session_read_current(state, labels, te, "aac-local")
 let se2 = session_submit(state, labels, te, "aac-local", "main.at", inv.clone(), vbad, er1, "cfg", "gen-a")
 let rc_fe = session_complete(state, labels, te, "aac-local", se2, o_bad.clone(), files_bad, src_bad, rows_bad, inv.clone(), vbad, er1, "main.at", "cfg", "gen-b", 0)
-out = out + mark("CFGFE", from_int(rc_cfg) + "," + from_int(rc_fe) + "\n" + session_read_current(state, labels, te, "aac-local"))
+out = out + mark("CFGFE", from_int(re0) + "," + from_int(rc_cfg) + "," + from_int(rc_fe) + "\n" + cfg_before + "---\n" + fe_before + "---\n" + session_read_current(state, labels, te, "aac-local"))
 session_world_reset(state, labels)
 let tg = session_open(state, labels, "cancel", "aac-local")
+let sg0 = session_submit(state, labels, tg, "aac-local", "main.at", inv.clone(), vbad, er1, "cfg", "gen-a")
+let rg0 = session_complete(state, labels, tg, "aac-local", sg0, o_bad.clone(), files_bad, src_bad, rows_bad, inv.clone(), vbad, er1, "main.at", "cfg", "gen-a", 0)
+let cancel_before = session_read_current(state, labels, tg, "aac-local")
 let sg1 = session_submit(state, labels, tg, "aac-local", "main.at", inv.clone(), vbad, er1, "cfg", "gen-a")
 let cancel_rc = session_cancel(state, labels, tg, "aac-local")
 let rc_cancel = session_complete(state, labels, tg, "aac-local", sg1, o_bad.clone(), files_bad, src_bad, rows_bad, inv.clone(), vbad, er1, "main.at", "cfg", "gen-a", 0)
-out = out + mark("CANCEL", from_int(cancel_rc) + "," + from_int(rc_cancel) + "\n" + session_read_current(state, labels, tg, "aac-local"))
+out = out + mark("CANCEL", from_int(rg0) + "," + from_int(cancel_rc) + "," + from_int(rc_cancel) + "\n" + cancel_before + "---\n" + session_read_current(state, labels, tg, "aac-local"))
+session_world_reset(state, labels)
+let tn = session_open(state, labels, "entryswitch", "aac-local")
+let sn0 = session_submit(state, labels, tn, "aac-local", "main.at", inv.clone(), vboth, eboth, "cfg", "gen-a")
+let rn0 = session_complete(state, labels, tn, "aac-local", sn0, o_bad.clone(), files_bad, src_bad, rows_bad, inv.clone(), vboth, eboth, "main.at", "cfg", "gen-a", 0)
+let entry_before = session_read_current(state, labels, tn, "aac-local")
+let sn1 = session_submit(state, labels, tn, "aac-local", "main.at", inv.clone(), vboth, eboth, "cfg", "gen-a")
+let rc_entry = session_complete(state, labels, tn, "aac-local", sn1, o_bad.clone(), files_bad, src_bad, rows_bad, inv.clone(), vboth, eboth, "util.at", "cfg", "gen-a", 0)
+out = out + mark("ENTRYNAME", from_int(rn0) + "," + from_int(rc_entry) + "\n" + entry_before + "---\n" + session_read_current(state, labels, tn, "aac-local"))
 return out
 "#;
         let out = run_check_session("v02bs", &dir, &body);
         assert!(value_of(&out, "CHECK_BAD").starts_with("CHECK bind "), "{out}");
-        assert_eq!(value_of(&out, "DEP"), "2\nREFUSED 24", "{out}");
-        assert_eq!(value_of(&out, "REOPEN"), "1\nREFUSED 24", "{out}");
-        assert_eq!(value_of(&out, "CFGFE"), "3,4\nREFUSED 24", "{out}");
-        assert_eq!(value_of(&out, "CANCEL"), "0,5\nREFUSED 24", "{out}");
+        assert_eq!(value_of(&out, "BADIDENT"), "-3,-3", "{out}");
+        let (s, e) = range_of(UTIL_BAD, "nosuch");
+        let expect_slice = format!("util.at {s}..{e} [nosuch]");
+        for (name, head_code) in [
+            ("DEP", "0,2"),
+            ("REOPEN", "0,1"),
+            ("CFGFE", "0,3,4"),
+            ("CANCEL", "0,0,5"),
+            ("ENTRYNAME", "0,1"),
+        ] {
+            let sec = value_of(&out, name);
+            let (head, bodies) = sec.split_once('\n').unwrap_or_else(|| panic!("{name}: {sec}"));
+            assert_eq!(head, head_code, "{name}: {sec}");
+            let parts: Vec<&str> = bodies.split("\n---\n").collect();
+            assert!(parts.len() >= 2, "{name}: {sec}");
+            assert!(parts[0].contains("rows=1"), "{name}: {sec}");
+            assert!(parts[0].contains(&expect_slice), "{name}: {sec}");
+            for after in &parts[1..] {
+                assert_eq!(*after, parts[0], "{name}: displayed result changed: {sec}");
+            }
+        }
     });
 }
 
@@ -1262,6 +1306,10 @@ let sh2 = session_submit(state, labels, th, "aac-local", "main.at", inv_fail.clo
 let rh2 = session_complete(state, labels, th, "aac-local", sh2, o_fail.clone(), files_fail, src_fail, rows_fail, inv_fail.clone(), v_missing, e1, "main.at", "cfg", "gen-a", 0)
 let fail_after = session_read_current(state, labels, th, "aac-local")
 out = out + mark("TOOLFAIL", from_int(rh1) + "," + from_int(rh2) + "\n" + fail_before + "---\n" + fail_after)
+var rows_empty = paged_new()
+let sh3 = session_submit(state, labels, th, "aac-local", "main.at", inv.clone(), vbad, e1, "cfg", "gen-a")
+let rh3 = session_complete(state, labels, th, "aac-local", sh3, "CHECK bind 0 0", files_bad, src_bad, rows_empty, inv.clone(), vbad, e1, "main.at", "cfg", "gen-a", 0)
+out = out + mark("EMPTYROW", from_int(rh3) + "\n" + fail_after + "---\n" + session_read_current(state, labels, th, "aac-local"))
 session_world_reset(state, labels)
 let ti_a = session_open(state, labels, "shared", "impl-a")
 let si1 = session_submit(state, labels, ti_a, "impl-a", "main.at", inv.clone(), vbad, e1, "cfg", "gen-a")
@@ -1295,6 +1343,12 @@ return out
         let (before, after) = bodies.split_once("\n---\n").unwrap();
         assert_eq!(before, after, "{tf}");
         assert!(after.contains("rows=1"), "{tf}");
+        let er = value_of(&out, "EMPTYROW");
+        let (head, bodies) = er.split_once('\n').unwrap();
+        assert_eq!(head, "16", "{er}");
+        let (before, after) = bodies.split_once("\n---\n").unwrap();
+        assert_eq!(before, after, "{er}");
+        assert!(after.contains("rows=1"), "{er}");
         assert_eq!(
             value_of(&out, "ISO_CODES"),
             "0,-1,-2,-1,12,21",
@@ -1550,12 +1604,40 @@ let r1 = session_complete(state, labels, ta, "aac-local", s1, o.clone(), files, 
 out = out + mark("RC1", from_int(r1))
 let h1 = session_hold(state, labels, ta, "aac-local")
 out = out + mark("H1", from_int(h1))
+let x1 = session_hold(state, labels, ta, "aac-local")
+let x2 = session_hold(state, labels, ta, "aac-local")
+let x3 = session_hold(state, labels, ta, "aac-local")
+let x4 = session_hold(state, labels, ta, "aac-local")
+let x5 = session_hold(state, labels, ta, "aac-local")
+let x6 = session_hold(state, labels, ta, "aac-local")
+let x7 = session_hold(state, labels, ta, "aac-local")
+let x8 = session_hold(state, labels, ta, "aac-local")
+out = out + mark("HOLD_CAP", from_int(x8))
+var xrel = session_release(state, labels, ta, "aac-local", x1)
+xrel = xrel + session_release(state, labels, ta, "aac-local", x2)
+xrel = xrel + session_release(state, labels, ta, "aac-local", x3)
+xrel = xrel + session_release(state, labels, ta, "aac-local", x4)
+xrel = xrel + session_release(state, labels, ta, "aac-local", x5)
+xrel = xrel + session_release(state, labels, ta, "aac-local", x6)
+xrel = xrel + session_release(state, labels, ta, "aac-local", x7)
+out = out + mark("HOLD_CAP_REL", from_int(xrel))
 out = out + mark("RESET_A", from_int(session_reset(state, labels, ta, "aac-local")))
 out = out + mark("RESET_READ", session_read_current(state, labels, ta, "aac-local"))
 out = out + mark("H_AFTER_RESET", session_read_hold(state, labels, h1, "aac-local"))
 out = out + mark("HOLD_AFTER_RESET", from_int(session_hold(state, labels, ta, "aac-local")))
 out = out + mark("R_H1", from_int(session_release(state, labels, ta, "aac-local", h1)))
 out = out + mark("CLOSE_A", from_int(session_close(state, labels, ta, "aac-local")))
+let c0 = session_open(state, labels, "cap0", "aac-local")
+let c1 = session_open(state, labels, "cap1", "aac-local")
+let c2 = session_open(state, labels, "cap2", "aac-local")
+let c3 = session_open(state, labels, "cap3", "aac-local")
+let cx = session_open(state, labels, "cap4", "aac-local")
+out = out + mark("SESSION_CAP", from_int(cx))
+var csum = session_close(state, labels, c0, "aac-local")
+csum = csum + session_close(state, labels, c1, "aac-local")
+csum = csum + session_close(state, labels, c2, "aac-local")
+csum = csum + session_close(state, labels, c3, "aac-local")
+out = out + mark("CAP_CLOSE", from_int(csum))
 var toks = ""
 var i = 0
 for (i < 3) {
@@ -1584,6 +1666,8 @@ return out
         assert!(value_of(&out, "CHECK_BAD").starts_with("CHECK bind "), "{out}");
         assert_eq!(value_of(&out, "RC1"), "0", "{out}");
         let (os, oe) = range_of(UTIL_BAD, "nosuch");
+        assert_eq!(value_of(&out, "HOLD_CAP"), "-4", "{out}");
+        assert_eq!(value_of(&out, "HOLD_CAP_REL"), "0", "{out}");
         assert_eq!(value_of(&out, "RESET_A"), "0", "{out}");
         assert_eq!(value_of(&out, "RESET_READ"), "REFUSED 24", "{out}");
         let h_reset = value_of(&out, "H_AFTER_RESET");
@@ -1592,6 +1676,8 @@ return out
         assert_eq!(value_of(&out, "HOLD_AFTER_RESET"), "-7", "{out}");
         assert_eq!(value_of(&out, "R_H1"), "0", "{out}");
         assert_eq!(value_of(&out, "CLOSE_A"), "0", "{out}");
+        assert_eq!(value_of(&out, "SESSION_CAP"), "-4", "{out}");
+        assert_eq!(value_of(&out, "CAP_CLOSE"), "0", "{out}");
         let loop_out = value_of(&out, "LOOP");
         let mut tokens = Vec::new();
         for line in loop_out.lines().filter(|l| !l.trim().is_empty()) {

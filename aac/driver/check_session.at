@@ -17,8 +17,9 @@
 //                  epochs, config and real frontend identity; a new request
 //                  supersedes an older pending request and blocks new holds.
 //   session_complete check ownership first (session token, implementation,
-//                  current request sequence) and then the 1431 admission gate
-//                  against the CURRENT snapshot. Cancelled/stale/tool-failed
+//                  current request sequence, and the stored vs current entry
+//                  NAME) and then the 1431 admission gate against the CURRENT
+//                  snapshot. Cancelled/stale/tool-failed
 //                  results never modify the last publication; only a clean
 //                  PUBLISH with zero diagnostics clears, and a diagnostic
 //                  outcome with zero rows is refused (would falsely clear).
@@ -83,7 +84,6 @@ fn rows_cap() int { return max_result_rows() * row_stride() }
 fn files_cap() int { return max_result_files() * 6 }
 fn slot_arena() int { return rows_cap() + files_cap() + max_result_bytes() }
 fn arena_base() int { return hold_base() + hold_capacity() * hold_stride() }
-fn state_len() int { return arena_base() + result_capacity() * slot_arena() }
 
 fn session_lab_base() int { return 0 }
 fn session_lab_stride() int { return 9 }
@@ -120,9 +120,7 @@ pub fn refused_capacity() int { return 17 }
 pub fn refused_unknown_hold() int { return 20 }
 pub fn refused_cross_session() int { return 21 }
 pub fn refused_duplicate_release() int { return 22 }
-pub fn refused_hold_blocked() int { return 23 }
 pub fn refused_no_result() int { return 24 }
-pub fn refused_invalid_identity() int { return 25 }
 
 pub fn err_wrong_impl() int { return -1 }
 pub fn err_already_open() int { return -2 }
@@ -579,6 +577,18 @@ pub fn session_complete(state List<int>, labels List<Str>, token int, impl_id St
     let rent = lab_get(labels, lb + 3)
     let rcfg = lab_get(labels, lb + 4)
     let rfe = lab_get(labels, lb + 5)
+    let rentry_name = lab_get(labels, lb + 6)
+    // The entry NAME is part of the request binding; entry_state only encodes
+    // `<version>:<epoch>`, so a two-document snapshot with equal states must
+    // still refuse an entry switch. An empty current name is unknown identity.
+    if (current_entry_name == "") {
+        clear_pending(state, slot)
+        return 6
+    }
+    if (rentry_name != current_entry_name) {
+        clear_pending(state, slot)
+        return 1
+    }
     let cdocs = documents_key(current_inventory.clone(), current_versions, current_epochs)
     let cent = current_entry_state(current_inventory.clone(), current_entry_name.clone(), current_versions, current_epochs)
     let admit = admit_result(rdocs, rent, rcfg, rfe, cdocs, cent, current_config.clone(), current_frontend.clone(), 0)
