@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1457
-status: drafting
+status: executing
 feature_name: "M5 · AACE 装配模块独立拆分"
 author: [Codex]
 created_at: 2026-12-25
@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 0
+current_step: 3
 total_steps: 6
 ---
 
@@ -84,9 +84,9 @@ Spark Linux ARM64，Auto、Rust、AV 装配、Cargo 依赖和 1441 的 Python �
 
 在 1455 生效前显式从 `80670887db` 建树，已生效则从已验 `master` 建树。记录真实起点。专树 `~/.codex/worktrees/lang-1457/auto-lang`，分支 `plan-1457-dev`。Spark 主检出仅做计划簿记、接收已审提交和规定批次。登记 `P=~/autostack/plan-artifacts/plan-1457`，材料和外置缓存只写本案目录。真实同级依赖不建链接。任务跟踪器和 §9 按任务号记录命令、提交、首败、复验、执行和排除数、耗时及证据摘要。
 
-- [ ] T-01 · work · 接 §4，按 1441 指南记录闭包、调用方与原始产物。 V-01，AC-01。
-- [ ] T-02 · work · 接 T-01，在 `m4_profiles.rs` 及新子模块拆出并接通身份生产。 V-01、02，AC-01、02。
-- [ ] T-03 · work · 接 T-02，在 `m5-module-inputs.rs` 和依赖测试补反例与重开。 V-03、04，AC-02、03。
+- [x] T-01 · work · 接 §4，按 1441 指南记录闭包、调用方与原始产物。 V-01，AC-01。
+- [x] T-02 · work · 接 T-01，在 `m4_profiles.rs` 及新子模块拆出并接通身份生产。 V-01、02，AC-01、02。
+- [x] T-03 · work · 接 T-02，在 `m5-module-inputs.rs` 和依赖测试补反例与重开。 V-03、04，AC-02、03。
 - [ ] T-04 · work · 接 T-03 和 1455 生效记录，在原树保留工作提交 W，合入含真实合流点 M 的最新 `master`，登记迁移前后提交及差额。核主线装配器、锁和驱动。对比 1451 原包与主线，另验已落地的会话或 SDK 消费者。重新执行 V-01～04，提交复审。 AC-01～03。
 - [ ] T-05 · review · 接 T-04，独立重放 §7 指定用例，复核 §5，写 `docs/reviews/plan-1457.md`（新增）。AC-04。
 - [ ] T-06 · merge · 接 T-05 通过，核最终主线差额和冻结并集，按 §5 合回 `master`、沉淀规范，写 `docs/reports/plan-1457.md`（新增），更新路线、归档、守卫清理本案专树和材料。AC-05。
@@ -94,6 +94,26 @@ Spark Linux ARM64，Auto、Rust、AV 装配、Cargo 依赖和 1441 的 Python �
 ## 9. 复审记录
 
 2026-12-25 · stage: new · PLAN-1457 r1 · outcome: pass · next: work / T-01。用户已同意以 `master@42e84986f5` 的 M4 §§6～7、M5 §2 及本轮七案分工立案。Spark 取号 `ee43ccb635`。仅立案，未实施或运行 §6。
+
+2026-12-25 · stage: work · PLAN-1457 r1 · outcome: partial（T-01～T-03 完成，T-04～T-06 待前置）· next: 等待 1455 生效后 T-04。
+- **专树与提交**：`~/.codex/worktrees/lang-1457/auto-lang`，分支 `plan-1457-dev`，起点 `80670887db`（aace-dev，含 1451～1453），工作提交 W=`f08b63eefe`（基线后 11 个提交）。改动 7 个文件：`tests/aac-syntax/src/m4_profiles.rs`（门面化）、新增 `src/m4_profiles/profile_identity.rs`（659 行）、`examples/m5-module-inputs.rs`、`tests/m4/generated_profiles.rs`、`tests/m4/domain_rows.rs`、`scripts/aace-module-dependencies.py`、`scripts/test_aace_module_dependencies.py`。`Cargo.lock`（`bf2ed355…`）、`aac/**`、夹具、SDK、会话与共享测试注册均未改；专树无符号链接、`git diff --check` 干净、工作树 clean。未合入 `aace-dev`、1454 签收组合或 1455 候选。
+- **实现摘要**：身份生产（`app.profile_identity` 模块文本与 `manifest.json`）移入 `m4_profiles::profile_identity`，只依赖 `std`；输入是一个受检的 `IdentityFacts`（配置、档、叠层、生成器、GrammarId、来源/映射/模块摘要、契约与编解码版本、形状），输出是 `source()` 与 `manifest_json()`；无效事实在渲染前以 `IdentityError`（字段名）拒绝。原 `m4_profiles.rs` 的 `profile_identity_source`、`custom_identity_source`、`manifest_json` 与常量全部保留并委托，不存第二份格式。公开符号只增不改（`pub mod profile_identity`、`locked_identity_source`、`custom_identity_source_checked`、`GENERATED_MODULE_COUNT`、`IDENTITY_MODULE_FILE`、`MANIFEST_FILE`）。`m5-module-inputs` 新增 `--identity`（严格重开后只绑定 `profile_identity` 与一个只导入它的读取器，在 AV 上执行并与 `manifest.json` 逐字段比对）和负控 `--identity-override`。检查器新增身份段：单元源码反向引用、门面重复判据、未登记 Rust 调用者、读取器报告与独立文本扫描交叉核对。
+- **T-01 基线（V-01 拆前）**：`cargo build --offline --locked -j 8 -p ace-aac-syntax-conformance --features m4-generated-driver --bin prepare-m4-profile --example m5-module-inputs` PASS（冷建 32.13s）。`prepare-m4-profile` 装配八档到 `$P/before/`，另以临时测试导出六个定制档身份（`$P/before/custom/`）。检查器通过：每档 231 内部导入 + 2 外部注入、26 调用对，`profile_identity` 闭包内 0 调用者（`$P/t01-before-check.log`、`t01-before-graph.json`）。§10 的复核结论：固定档入口是 `publish_assembled_profile`/`assemble_profile_files`，定制档入口是 `assemble_custom_bundle`→`custom_identity_source`。拆前身份生产的仓内调用者只有装配器自身与 `generated_profiles.rs` 一处测试调用；`generator_relock.rs` 只调 `validate_custom_bundle`，不产身份。两档都只需已验事实，未发现额外依赖。W 上格式与告警复核：所涉 5 个 Rust 文件 `rustfmt --check` 干净，构建与测试构建中指向 `tests/aac-syntax` 的告警 0 条（`$P/t05-final-build.log`、`t05-final-testbuild.log`）。
+- **T-02 拆分（V-01、V-02）**：
+  - 拆后逐字节等同：八档 × 10 文件共 80 个文件与基线 SHA-256 全同（`$P/t02-after-sha256.txt` 对 `t02-before-sha256.txt`）；六个定制档身份逐字节相同。首败 1 例：定制档注释头末尾的句点在新单元里抄漏，比对抓出 1 字节差，修正后全同。
+  - 独立构建：`rustc --edition 2021 --crate-type lib --emit=dep-info,metadata` 单独编译该单元 PASS、零告警，dep-info 只列自身文件；`rustc --test` 运行其 6 个单元测试 6/6。
+  - 最小驱动：`m5-module-inputs --identity aac=… --identity auto-plain=…` 两档各读 25/25、`bad: []`；程序只含 `app::main` 与 `app::profile_identity`，身份模块导入 0、导出 25。AV 类型检查首败抓出读取器把 int 与字符串字面量比较（`source.type-mismatch`），改为按类型给期望后通过。负控 `--identity-override aac=<auto-plain 身份>` 报 13 个 `BAD` 字段并判读取不完整。
+  - Rust 测试 7/7（`cargo test … --features m4-generated-driver,portable-frontend --test portable_frontend plan1457`，3.6s）：`plan1457_p01` 八档门面输出＝单元对同一事实的渲染、清单亦同（0.104s）；`p02` 输入乱序/逆序闭包不变（0.056s）；`p03` 固定档读取器在 AV 上 25/25（`aac`、`auto-plain`、`age-package`，0.122s）；`p04` 改身份重开被拒、错配置名被拒、恢复后重开（0.079s）；`p05` 不可盖戳事实被拒（0.016s）；`c01` 六个定制档身份 SHA-256 钉到拆前渲染（0.020s）；`c02` 定制档读取器在 AV 上 17/17（`cus-a`、`conf-a`，0.045s）。包内 `--lib` 单元测试 6/6。
+- **T-03 反例与重开（V-03、V-04）**：
+  - `python3 scripts/test_aace_module_dependencies.py --prepare` 后运行：**39 执行 / 39 通过 / 0 排除**，wall 103.5s（基线 23 例 + 新增 16 例）。新增用例逐例 wall：读取器全字段 0.468s；检查器通过 aac 读取 9.297s、auto-plain 6.781s；错身份读成坏字段 1.519s；改身份/缺模块/改名/多余条目均不发布 3.915s；篡改包不进入新输出目录 0.364s；读取器程序反向边报路径 6.258s；覆盖缺少目录被拒 0.135s；单元独立构建（读收据）0.248s；源树通过 1.765s；单元反向引用报路径 3.441s；注释/字符串内提及不算引用 0.941s；缺单元 0.169s；门面第二份判据 3.473s；未登记调用者为缺口 2.624s；移除单元使装配器构建失败（读收据）0.228s。全部 ≤10s。
+  - 两项构建对照放在 `--prepare`（测试体不构建，按测试纪律）：收据 `identity_focused` 记录单元独立编译（退出 0、依赖仅自身、`6 passed`）、导出副本完整构建退出 0、**移除单元后 `cargo build … --bin prepare-m4-profile --example m5-module-inputs` 退出 101、`E0583 file not found for module profile_identity`**、恢复后退出 0。
+  - V-04：两个新根 `$P/v04/root1`、`root2` 各装配 `aac`、`auto-plain`，与基线逐字节相同；`aace-module-dependencies.py --assembled ×2 --identity ×2 --check` 两根均 `pass`（各约 15s），`graph.json` 与摘要逐字节相同。依赖图差额：Cargo、装配、同名模块、调用点四部分与基线图完全相等，唯一新增是 `identity` 段。新入口读取基线原闭包（`$P/before/`，拆前二进制产出）两档均 `accepted`、25/25。
+  - 反例（注入隔离副本后检查器均报路径，恢复后通过）：单元追加 `use ace_core::…`、`use super::…`、`include_str!`、`std::env` → `identity.unit.reverse-edge`（文件:行、指向的归属、源行），含放在单元测试模块之后的引用；门面追加 `auto_lit`、函数模板、注释头、清单 schema → `identity.facade.duplicate`；去掉 `mod profile_identity;` → `not-delegating`；未登记调用者 → `identity.caller.unknown`（缺口），登记调用者不再调用 → `identity.caller.stale`；读取器导入/调用语义模块、身份模块自身导入 → `identity.reverse-edge`（起止点与路径），文本扫描与绑定不一致单列；程序多出模块 → `program.shape`；少一行 `OK` → `reader.incomplete`。
+- **固定组（`cargo t --timings`，`--prepare-only --debug-tools` 后 `--run-prepared`，`AAC1053_GEN1_DIR=$P/gen1/release`）**：`ace-aac-frontend` **155 执行 / 155 通过 / 3 既有 ignored 排除**，wall 29.4s；`ace-aac-incremental` **41 / 41 / 0**，wall 9.6s；准备 18.5s。首败记录：首次运行 `ace-aac-frontend` 149 通过 / 6 失败，6 例全是 `m4::consumer_replay` 的具名准备错误（`$P/generated-replay/generated-scalar` 等回放包不存在）；用真实 `m4-generated-replay` 为八档制备 32 个回放包（`generated-`、`handwritten-`、`native-generated-`、`native-handwritten-`，440s）后复跑全绿。Gen1 release 编译入口按 1449 制备（冷建 108s）。1452 真实驱动另做负控：回放包 `IDENTITY` 追加内容后 `v01_ordinary_generated_pipeline_executes_14…` 以 `bundle identity mismatch` 失败，恢复后 `m4::consumer_replay` 16/16。
+- **沿途修正（均为本案写入面内）**：(1) 检查器原先跳过 `#[cfg(test)]` 之后的全部文本，放在单元测试模块之后的反向引用会漏检，改为只抹去花括号配平的测试模块块；(2) 检查器把新测试 `domain_rows.rs` 判为未登记调用者并使整轮转红，按设计把它登记为已核调用者（现有调用者 2 个）；(3) 1441 的导入计数断言 `2*232` 在本案起点已过期——1451 重锁（`7f1e5428d1`）给 `aace_gen_lexer.at` 加了一条导入，基线闭包实测 233，断言改为 `2*233` 并注明出处；(4) `--report` 模式遇身份违规曾 `KeyError`，打印改为按违规类型分路。
+- **未验与范围外**：Windows、Aunix、x64 ELF（归 M8.5）；`cargo t all` 未触发（1457 非 10 的倍数，无具名里程碑）；其他固定组未跑（改动只在 `tests/aac-syntax` 与两份脚本）。示例里的最小读取器只走固定档；定制档由 Rust 测试 `c02` 在 AV 上读取（17 个函数，`overlay_list` 以横幅叠层为期望）。把 auto-plain 回放包冒充 `generated-aac` 的对照是空对照——`consumer_replay` 16 例不消费 `aac` 包；错配置拒绝的实际证据是 `plan1457_p04` 的重开路径与 1441 既有的错标用例。`semantic_tree → semantic_frontend` 未动，仍是下一步候选边界。
+- **交复审/合入时处理**：(a) `docs/guides/aace-module-dependencies.md` 不在本案写入清单内，尚未补 `--identity` 与身份段说明，拟随 SD-01 在 T-06 更新；(b) 主检出 `.githooks/pre-commit` 在中文 locale 下把 `wc` 的「总计」行计为文件（报 `仅测到 6/5 个暂存文件`，必现而非瞬时），本案提交以 `LC_ALL=C` 使其正确测量，未绕过门禁；建议另行修复；(c) 仓内 `cargo fmt -p` 会改动大量无关文件，本案只保留所涉文件的格式化并回退无关改动，所涉 5 个 Rust 文件 `rustfmt --check` 干净、无新告警。
+- **待办（保留 executing）**：T-04 需 1455 实际生效记录；2026-12-25 在 Spark 主检出核对，1455 仍为 `drafting 0/7`（待 1454，1454 阶段复审 `needs_fix`），`aace-dev` 尚未进入 `master`。W 保留于 `plan-1457-dev` 专树，待迁移时合入含真实合流点 M 的最新主线并复验 V-01～04。T-05 独立复审、T-06 合回 `master`/SD-01/报告与清理均未开始；AC-04、AC-05 交其 owner。`plan-artifacts/plan-1457`（3.9G，其中导出副本 target 2.5G 为可删除缓存）仅本案材料。
 
 ## 10. 待澄清事项
 
