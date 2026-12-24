@@ -698,6 +698,26 @@ pub mod fs {
         std::fs::read_to_string(path.as_ref()).unwrap_or_default()
     }
 
+    /// PLAN-044: versioned source read envelope (see `versioned_save`).
+    pub fn versioned_read(path: impl AsRef<str>) -> String {
+        crate::versioned_save::read_envelope(path.as_ref())
+    }
+
+    /// PLAN-044: versioned atomic save envelope (`mode` = create | replace).
+    pub fn versioned_write(
+        path: impl AsRef<str>,
+        expected_version: impl AsRef<str>,
+        content: impl AsRef<str>,
+        mode: impl AsRef<str>,
+    ) -> String {
+        crate::versioned_save::write_envelope(
+            path.as_ref(),
+            expected_version.as_ref(),
+            content.as_ref(),
+            mode.as_ref(),
+        )
+    }
+
     pub fn write(path: impl AsRef<str>, content: impl AsRef<str>) -> bool {
         std::fs::write(path.as_ref(), content.as_ref()).is_ok()
     }

@@ -86,3 +86,13 @@ fn parent(path str) str
 /// Join path components with the OS separator.
 #[vm]
 fn join(base str, rest str) str
+
+/// Read a source file with a version envelope (PLAN-044): four fields,
+/// status/version/note/content. Generated Rust backends call
+/// `a2r_std::fs::versioned_read`.
+fn versioned_read(path str) str
+
+/// Version-checked atomic write (PLAN-044): mode "create" is exclusive
+/// create, mode "replace" requires expected_version. Returns the same
+/// four-field envelope.
+fn versioned_write(path str, expected_version str, content str, mode str) str
