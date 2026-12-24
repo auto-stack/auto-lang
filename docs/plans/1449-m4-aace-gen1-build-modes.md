@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1449
-status: executing
+status: execution_done
 feature_name: "M4 · Gen1 debug 与 release 构建、真实消费与同源差分"
 author: [Codex]
 created_at: 2026-12-24
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 0
+current_step: 4
 total_steps: 6
 ---
 
@@ -95,10 +95,10 @@ work、review 运行定向负控、`cargo t ace-aac-gen1 ace-aac-host ace-aac-br
 
 仅在 Spark 实施。开工时从含已核输入的 `aace-dev` 显式创建 `plan-1449-dev` 专树 `~/.codex/worktrees/lang-1449/auto-lang`，记录起点和差额。登记 `P=~/autostack/plan-artifacts/plan-1449`，缓存、临时输入、收据和日志限本案目录，不建链接。计划簿记留在 Spark `master`。按下列编号跟踪，完成时在 §9 记录命令、提交、首败、复验、数量、排除与耗时。
 
-- [ ] T-01 · work · 先验 1447、1448 两个合入点，重建各自交件，清点 §4 全部清单读写者，建立独立的 1406 原参数冷建对照。核 V-01 基准。AC-01。
-- [ ] T-02 · work · 接 T-01，统一 `prepare-gen1.rs`、`lib.rs` 的模式分发与发布，复用两案实现，补默认调用、无效模式和缺工具测试。V-01，AC-01。
-- [ ] T-03 · work · 接 T-02，接 `gen1-worker.rs` 与适用消费入口，在 `tests/aac-gen1/tests/spark_gen1.rs` 或其子模块补错件、恢复、同源差分和变异控制。V-02～05，AC-01、02。
-- [ ] T-04 · work · 接 T-03，执行 §6 各组、计时与选型，交指南和事件复验记录。V-05、06，AC-02、03。
+- [x] T-01 · work · 先验 1447、1448 两个合入点，重建各自交件，清点 §4 全部清单读写者，建立独立的 1406 原参数冷建对照。核 V-01 基准。AC-01。
+- [x] T-02 · work · 接 T-01，统一 `prepare-gen1.rs`、`lib.rs` 的模式分发与发布，复用两案实现，补默认调用、无效模式和缺工具测试。V-01，AC-01。
+- [x] T-03 · work · 接 T-02，接 `gen1-worker.rs` 与适用消费入口，在 `tests/aac-gen1/tests/spark_gen1.rs` 或其子模块补错件、恢复、同源差分和变异控制。V-02～05，AC-01、02。
+- [x] T-04 · work · 接 T-03，执行 §6 各组、计时与选型，交指南和事件复验记录。V-05、06，AC-02、03。
 - [ ] T-05 · review · 接 T-04，独立按 §6 核实程序来源、对照与失败恢复。AC-04。
 - [ ] T-06 · merge · 接 T-05，核冻结并集和批量回归到期，合入 `aace-dev`，落实 SD-01、路线、归档及守卫清理。AC-05。
 
@@ -112,6 +112,14 @@ work、review 运行定向负控、`cargo t ace-aac-gen1 ace-aac-host ace-aac-br
 
 2026-12-24 · 开工核对。1447、1448 已分别合入 `1d49876c01`、`60a30cab18`。`plan-1449-dev` 自 `aace-dev@8472c2b47a` 建树，已含 1432。T-01 执行中，按本案独立复建、核消费方与基线，尚未计入完成步骤。
 
+2026-12-24 · stage: work · PLAN-1449 r2 · outcome: execution_done（T-01～T-04 完成，待 T-05 独立复审）· worktree `~/.codex/worktrees/lang-1449/auto-lang`（`plan-1449-dev`，基面 `aace-dev@8472c2b47a`，提交 `3040d2f5cd678ffe691b710f42ab85ea5823db9e`）· 材料 `~/autostack/plan-artifacts/plan-1449/`。依赖 1447 `aace-dev@1d49876c01`、1448 `aace-dev@60a30cab18`（均已复审归档）。指南 `docs/guides/gen1-build-modes.md` 与 SD-01 `docs/specs/auto-ac/aac-service-boundary.md#plan-1449-gen1-debug-与-release-构建模式真实消费与同源差分2026-12-24` 在工作分支；路线/Design/报告/归档留 T-06。
+
+- **T-01 基线与清单清点**　核两合入点均在 `aace-dev@8472c2b47a` 祖先；重建 1447 原 A2R 冷建（开发制备器 86.9s，命中 1.87s，收据 `gen0_check 17.7s + a2r_emit 29.5s + rustc 37.5s`）与 1448 直接 AC 探针（99.5s，66 输入/94 装配，ELF 13,075,192 B）；`14/257/43/missing_name` 报告与 ABC（280/140/210 B，SHA-256 `862944cb…`/`1f922985…`/`a299d418…`）两路逐字节一致、AV 值 14/257/43，`missing_name`=`ERROR bind.unresolved 0 23..35` 无 ABC。清点 §4 全部读写者：`lib.rs` 的 `admit_manifest/admit_compile_from/prepared_*`、`gen1-worker`、`gen-next`、`aac-cert`、`m4_checked_events`；新增隔离对照入口 `prepare-gen1-baseline`（同版源码/工具、1406 原参数，清单 `mode=baseline-a2r`/`comparison_only=true`）。**首败/修正**：对照运行库副本追加字节使归档截断（`truncated or malformed archive`），改用独立 target 重建的有效不同字节归档作失效样本；跨模式测试初始因 release 收据 `tool_identity` 尾随换行与清单不等被拒，统一收据 trim 后通过。
+- **T-02 模式分发、发布与缓存**　`prepare-gen1` 支持 `--mode debug|release`；Spark 省略模式默认 `debug`。`debug` 直接 AC → 受检 MIR → Cranelift → LLD（复用 1448 管线抽为 `direct_ac.rs`，`rustc_invoked=false`/`a2r_invoked=false`，`IncrementalPolicy::Disabled`，忽略 `ACE_PREPARE_GEN1_RUSTC_INCR`）；`release` 经 A2R → `rustc/LLVM`，固定实测 `opt-level=3`（保留 `debug-assertions=yes`/`overflow-checks=yes`，仅该路使用隔离 rustc 增量）。清单升至 `format=gen1-compile-manifest/3`，绑定 `mode/compile_path/codegen_backend/backend/purpose/target/abi/frontend/implementation/execution_target/key` 及工具/运行库/参数；`tools.manifest` 追加 mode/路径/后端/compiler_key；收据同步并含 `generation_details`/模式化 `skipped_stages`。键含模式/后端/ABI/参数等，默认与显式 debug 同键，debug/release 互不命中；opt1/2/3 键 `a2081de3…`/`1a6e0a65…`/`471b7634…`、对照 `aa0ccdaf…`。`cargo check --lib --bins --tests --features spark-integration` 通过；CLI 单测拒绝 `fast/dev/baseline`/未知、重复冲突、缺值与缺工具；模式缓存隔离与同键复用单测通过。
+- **T-03 消费边界、恢复与差分**　`lib.rs` 准入改为 v3 模式/路径/后端/目标/ABI/指纹/ELF/收据/工具全链校验，`prepared_*` 进程内缓存以（目录、预期模式）为键；`admit_compile_from_with_mode` 接受显式预期模式；`ACE_GEN1_MODE` 强制匹配。`gen1-worker` 启动前同一准入并按请求 `mode` 校验；`gen-next` 经 `admit_compile_from`；`aac-cert` 仅接受 release 模式并显式拒绝 debug（不授予自证资格）；`m4_checked_events` 改为 v3 模式校验和按目录/模式缓存。新增 `mode_diff.rs`（预列非语义忽略字段；位置偏移/错 ABC/错结果/报告差异变异单测与未列字段拒绝）及 `spark_gen1.rs` 两案例/三案例：同源跨模式差分含 `43`、错件单字段混换/旧清单/收据/Worker 拒绝与显式回原良品、Worker 跨进程拒绝不启动编译器。`gen1.rs` 旧两行清单断言按新规范改为 v3 并要求旧清单拒绝。取消（`kill -9`）无输出目录、仅留隐藏暂存；重试 `--cold` 17.0s 成功；显式回原 `debug` 得 14；缓存损坏记 `cache_refusals`/隔离重建，工具替换命中并重写清单，截断工具构建前拒绝。
+- **T-04 验证、计时与交付**　最终二进制（release 制备器 SHA-256 `9a5a364c…`；对照 `bf0316b4…`）在 `$P/default`（省略=debug 冷建 17.93s）与 `$P/debug`（显式同键命中 `total_ms=161`）、`$P/release`（独立键冷建 71.72s）、`$P/release-hit`（命中 `total_ms=173`）、`$P/debug-cold`（强制冷建 20.86s）、`$P/baseline`（40.44s）制备。`strace` 证实 debug 无 rustc/cargo/A2R，release 调 `rustc --edition 2021 -C opt-level=3 -C debug-assertions=yes -C overflow-checks=yes`。负控（模式/冲突/缺链接器/坏链接器/缺 bridge/`release` 下 `RUSTC=/bin/false`/debug 缩窄能力）均原错非零且不建输出目录。V-05 两模式：`m4::checked_events` 12/12（debug 30.89s、release 0.78s）、`spec_param_hir` 4/4（12.27s/0.62s）；`spark_gen1` 5/5 两模式（debug 32.86s、release 24.33s；新增单例约 4.6s）；`gen1.rs` 4/4（12 ignored，6.58s）。§6 固定组：`ace-aac-gen1 52`、`ace-aac-host 15`、`ace-aac-bridge 11`，`gate_passed=true`（driver 11.42s；`ace-native` 固定组准备因既有 Windows 工具工件缺失失败，按 1448 口径改跑 Spark 直接子集：lib 57/0/2 ignored/1 filtered、spark_object 5/5、spark_elf 1+3、spark_runtime 0/12 ignored，均 PASS）；`cargo test -p ace-aac-bridge --test spark_hosted -- --test-threads=1` 2/2 PASS（2.73s）；新增 `m4_checked_events::admission_tests` 1/1（0.00s）。**V-06 实测（release 制备器；样本数/中位/范围）**：强制冷建 debug 3 样本墙钟 22.04s（18.50–22.13；收据 total 21889ms，check 3026、直接发射 18126、链接 331；峰值 1.58GB），release 3 样本 68.85s（66.28–69.03；total 68724ms，Gen0 2975、A2R 6003、rustc+链接 59559；峰值 1.82GB）；无变复用 debug 0.17s（0.16–0.17，total 164ms）/release 0.16s（0.16–0.17，total 154ms），均 ≤1s；同模块实改（驱动注释 + Cargo 重编 3.71–3.72s）debug 制备 16.82/21.68s，含 Cargo 端到端 20.54/25.39s（中位 22.97s），release 制备 67.75/58.90s，端到端 71.47/62.61s（中位 67.04s），恢复源码重编后制备器 SHA-256 与编辑前一致并命中旧键；1406 对照冷建 40.44s（rustc 30.79s），编译器单例/5 例/复杂样本 0.2303/1.2361/0.2980s，两模式与对照报告/ABC/AV 值逐字节一致。编译器纯执行：debug 单例 0.7555s、5 例 3.7574s、复杂 1.1924s；release 0.0242s、0.1193s、0.0310s；Worker 单例 debug 2.55s/release 1.76s、5 例 12.74/8.71s、复杂 3.06/1.77s（Worker 固定链路约 1.7–1.8s/请求）。编译器峰值 RSS debug 15.3MB、release 6.6MB；Worker 父进程 116/110MB。**选型**：opt1/2/3 冷建墙钟 66.82/72.65/66.82s，编译器 7 样本 5 例中位 0.1201/0.0984/0.0663s，选 `opt-level=3`。**目标结论**：无变 ≤1s 达标；debug 冷建 17.9–22.1s 接近但未稳定 ≤20s（3 样本中位 22.04s）；release 冷建 66.3–69.0s（差约 49s，rustc 57–60s）；单模块编辑 debug 20.5–25.4s（差约 10–15s）、release 62.6–71.5s；未达项阶段/后续负责人见指南 §6.5（直接 AC 发射/直接 LLVM 增量、release 大源 rustc 编译、Cargo 重编）；默认仍 debug，release 显式用于复杂/长语料/性能，不按用例大小自动切换。**显著既有案例**：`spark_gen1` 既有 `compiler_output_changes_and_survives_refusal` 在 debug 模式下 11.37s（>10s，为 1406/1447 原样本且未改；release 更快；新增案例均约 4.6s ≤10s）。**健康**：新文件 rustfmt clean，`git diff --check` clean，无新增告警，`Cargo.toml`/`Cargo.lock` 未改。**未验/排除**：Windows/Aunix、完整 `ace-native` 固定组（工具准备缺口，已跑等价 Spark 子集）、`ace-av` 全组（未改共享 A2X/AV；仅定向 V-05）、正式压力套件与 M7/M8.5。T-05/T-06 待复审后由 review/merge 拥有。
+
+
 ## 10. 待澄清事项
 
-由本案按 V-01、06 实测选择并记录 `release` 的 LLVM 优化级。1448 已交完整入口。若本案复建失败，保留失败并复验，禁止以 A2R 替代 `debug`。
+已由本案 T-04 实测选定 `release` 的 LLVM 优化级为 `opt-level=3`（比较 opt1/2/3 的冷建与执行数据，见 §9 与指南 §6.2）。1448 已交完整入口。若本案复建失败，保留失败并复验，禁止以 A2R 替代 `debug`。
