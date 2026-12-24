@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1443
-status: drafting
+status: execution_done
 feature_name: "M5 · AACE 工程检查会话与结果持有期"
 author: [Codex]
 created_at: 2026-12-23
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 0
+current_step: 3
 total_steps: 5
 ---
 
@@ -79,9 +79,9 @@ Auto 源码、AV 装配、Rust 真实工程驱动与独立状态转换用例。S
 
 确认后在 Spark 显式从含基线的 `aace-dev` 建 `plan-1443-dev` 专树 `~/.codex/worktrees/lang-1443/auto-lang`，记录实际起点和差额。跨仓用真实同级检出，禁用链接。登记 `P=~/autostack/plan-artifacts/plan-1443`，验证副本与输出仅放该目录。计划状态在 Spark `master` 维护。
 
-- [ ] T-01 · work · 在 `tests/aac-syntax/tests/m4/editor_diagnostics.rs` 增加同工程两版真实检查和独立交错预期。V-01，AC-01。
-- [ ] T-02 · work · 接 T-01，新增 `aac/driver/check_session.at`，接工程快照、请求、结果及取消，跑跨会话反例。V-01、V-02，AC-01。
-- [ ] T-03 · work · 接 T-02，在以上两处补持有、关闭和最后释放路径，写明可读性表并反复复用槽。V-01～V-03、§6 固定组，AC-01、AC-02。
+- [x] T-01 · work · 在 `tests/aac-syntax/tests/m4/editor_diagnostics.rs` 增加同工程两版真实检查和独立交错预期。V-01，AC-01。
+- [x] T-02 · work · 接 T-01，新增 `aac/driver/check_session.at`，接工程快照、请求、结果及取消，跑跨会话反例。V-01、V-02，AC-01。
+- [x] T-03 · work · 接 T-02，在以上两处补持有、关闭和最后释放路径，写明可读性表并反复复用槽。V-01～V-03、§6 固定组，AC-01、AC-02。
 - [ ] T-04 · review · 接 T-03，独立沿 §6 重验并记录差异、规约与遗留项。AC-03。
 - [ ] T-05 · merge · 接 T-04，核冻结并集后合入 `aace-dev`，核对批量回归到期情况，回填 SD-01 和路线，归档并按守卫规则清理。AC-04。
 
@@ -90,6 +90,26 @@ Auto 源码、AV 装配、Rust 真实工程驱动与独立状态转换用例。S
 2026-12-23 · stage: new · PLAN-1443 r1 · outcome: pass · next: work（确认后从 T-01 开始）。仅完成起草，未实施，§6 尚未执行。
 
 2026-12-24 · stage: new · PLAN-1443 r2 · outcome: pass · next: work / T-01（确认后）。按用户裁定改为 Spark 单端签收，跨端移交 M8.5。保留原状态和证据，变更涉及的验收条件按本版重核。本次修订不计执行进度。
+
+2026-12-24 · stage: work · PLAN-1443 r2 · outcome: done · next: review / T-04。Spark Linux ARM64（`aarch64-unknown-linux-gnu`，rustc 1.100.1，cargo 1.100.1）。
+
+- **起点与专树**：从 `aace-dev@68a8f25d8d` 显式建 `plan-1443-dev` 专树 `~/.codex/worktrees/lang-1443/auto-lang`（差额 0，`Cargo.lock` 零改动；`auto-parser@8125b5c` / 1428 锁定配置不变）。提交：`2bfa019b8c`（`aac/driver/check_session.at` 新增 825 行、`tests/aac-syntax/tests/m4/editor_diagnostics.rs` 新增会话用例）、`cc97c8f34c`（SD-01 写入 `aac-service-boundary.md`）。材料目录 `~/autostack/plan-artifacts/plan-1443`。
+- **实现**：`check_session.at` 新增打开/提交/完成/取消/取结果/持有/释放/重置/关闭/世界重置；请求绑定会话令牌、请求序号、入口与全部文档版本/纪元、配置及前端身份；完成先核请求归属与当前代，再走 1431 准入，拒绝/取消/工具失败不改上一版，仅干净零诊断 `PUBLISH` 清空；独立持有凭据引用计数、关闭/重检阻止新持有、最后释放清槽并使旧凭据失效；结果保存实际 9 列诊断行、文件身份表与原始字节，`render_result` 回读原文切片；会话/持有令牌与结果代次单调不复用。限制（4 会话、4 结果、8 持有、32 行、8 文件、4096 字节）及跨进程映射要求已写入 SD-01，含可读性状态表；仅研发线 `aace-dev` 生效。
+- **定向用例与耗时（Spark Linux ARM64，组内并发 4 实测；单跑实测在括号内）**：
+
+| 用例 | 组内 exec_time | 单跑实耗 | 结果 |
+|---|---:|---:|---|
+| `v01_same_project_two_versions_interleaved_sessions_keep_old_holder` | 9.545s | 8.93s | PASS |
+| `v02_same_snapshot_reverse_and_old_clean_cannot_clear` | 9.588s | 8.94s | PASS |
+| `v02_dependency_reopen_config_frontend_and_cancel_refusals` | 8.472s | 8.58s | PASS |
+| `v02_tool_failure_and_cross_session_impl_isolation` | 8.329s | 8.74s | PASS |
+| `v02_recovery_publishes_only_new_and_clean_clear` | 9.647s | 9.61s | PASS |
+| `v03_holds_close_final_release_and_slot_reuse` | 9.052s | 9.38s | PASS |
+| `v03_reset_repeated_open_close_and_world_reset_tokens` | 8.438s | 8.27s | PASS |
+
+- **§6 目标与固定组**：`cargo test --offline -p ace-aac-syntax-conformance --features portable-frontend --test portable_frontend m4::editor_diagnostics`：23 通过 / 0 失败 / 1 除外（既有 ignored `v03_handwritten_delimiter_records_native`），24.13s。`python3 scripts/fixed-tests.py ace-aac-frontend ace-aac-incremental --prepare-only`：prep 2.604s，manifest `ee011330f0bff96d`；`cargo t ace-aac-frontend ace-aac-incremental`：`ace-aac-frontend` 105/105 执行、3 原则外忽略排除（上述原生核查、`generated_project::v01_handwritten_control_native_parity_two_file`、`generated_project::v03_generated_project_native_prepared_driver`），组内最高 9.837s（既有 `v02_incremental_lex_bound_real_reuse_and_refusal`）；`ace-aac-incremental` 29/29、0 排除；`gate_passed=true`，`source_state == prepared_source_state == ee011330f0bff96d9cf6b736ed6c77a675ffa90c2c222f4da93cae1d8b8361a4`，driver 114.453s，max parallel 4，errors 0。`case-ace-source-query-934`、`case-ace-source-cte-936` 未运行：未触及查询/执行实现。
+- **负控**：临时删除 `session_complete` 的请求序号归属检查后，`v02_same_snapshot_reverse_and_old_clean_cannot_clear` 失败（`left: "0,0"`，`right: "0,13"`），随后还原（`mutant-reqgen-final.log`）。
+- **范围与遗留**：仅验证 Spark Linux ARM64 的同进程 Auto 会话层；未接跨进程服务/编辑器/AGE/LSP，未验 Windows/Aunix。AC-03（独立复审）与 AC-04（merge：冻结复验、发布 SD-01、回填路线与 M8.5 适用项、归档清理、批量回归到期核对）待后续。`master` 计划簿状态已更新为本条。
 
 ## 10. 待澄清事项
 
