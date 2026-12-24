@@ -1,8 +1,8 @@
 # Auto v0.6 Roadmap · M1～M13 与并行里程碑 M3.5
 
-**2026-12-21 · [M4 提前开展](design/strategy/v06-m4-delivery-roadmap.md)**　M3 已有条件联签，M3.5 在 `master` 继续产品与平台验收。Spark 可在 [`aace-dev` 独立研发线](design/78-v06-aace-and-product-architecture.md#aace-dev) 提前接入 [AutoParser 生成式前端](../../auto-parser/docs/design/06-aace-generated-auto-frontend.md)。先交付可独立复验的语言能力，正式签收时核准最终采用差异。生产接管仍在 M8。
+**2026-12-24 · [M4 交接](design/strategy/v06-m4-delivery-roadmap.md)**　M3、M3.5 均已完成有条件联合签收。Spark 在 [`aace-dev` 独立研发线](design/78-v06-aace-and-product-architecture.md#aace-dev) 接入 [AutoParser 生成式前端](../../auto-parser/docs/design/06-aace-generated-auto-frontend.md)。先交付可独立复验的语言能力，正式签收时核准最终采用差异。生产接管仍在 M8。
 
-**2026-12-13 联合版本决策。** v0.6 在 M13 后联合验收。[M2 Windows 联合验收](#v06-m2-tag-gate)已完成。Q1 已收尾，按 [M3 分波路线](design/strategy/v06-m3-delivery-roadmap.md)推进语言稳定化与 Aunix 交付。[M4～M13](#joint-m4-m13) 中，M6 强化 Rust FFI，M7 完成自举，M8 才切换主力。见[整体设计](design/78-v06-aace-and-product-architecture.md)和[在途计划核查](v06-plan-impact-2026-12-13.md)。
+**2026-12-13 联合版本决策。** v0.6 在 M13 后联合验收。[M2 Windows 联合验收](#v06-m2-tag-gate)已完成。Q1 已收尾，语言稳定化与 Aunix 首代发行见 [M3 分波路线](design/strategy/v06-m3-delivery-roadmap.md)。[M4～M13](#joint-m4-m13) 中，M6 强化 Rust FFI，M7 完成自举，M8 才切换主力。见[整体设计](design/78-v06-aace-and-product-architecture.md)和[在途计划核查](v06-plan-impact-2026-12-13.md)。
 
 **2026-12-19 · M3～M13 单机开发与双平台交付**　普通计划只在 Spark Linux ARM64 开发、测试和复审，登记两端影响后可归档。无需逐案启动 VMware、SSH 到 Aunix、在 Windows 同步或回签。临近收尾，按[统一规则](design/83-spark-native-linux-and-arm64.md#windows-acceptance)从全部来源生成 Windows 与 Aunix x64 两份迁移验证计划。两端以同一组冻结提交独立验收，缺必验项不得签收或切换。M3 和 [M3.5](#v06-m35) 复用在途分工，保留专属交付及既有成果。
 
@@ -73,7 +73,7 @@
 
 ### v0.6-M3 · Linux、Aunix 与 ACE 语言稳定化
 
-**[M3 与 M3.5 未完成计划和执行顺序](design/strategy/v06-m3-m35-execution.md)**　2026-12-23 更新。M3 已有条件联签，主线 50/50 归档。M3.5 的 45 个单元中 44 个已有归档来源，主线 57 份文件已归档 54 份。剩余 3 份均为草案，Spark 2 份、Win 1 份。另有 [Config-020](../../auto-os-config/docs/plans/020-fresh-user-config-defaults.md) 已完成实施，待 Win 归档。
+**[M3 与 M3.5 联合签收及后续交接](design/strategy/v06-m3-m35-execution.md)**　2026-12-24 更新。M3 主线 50/50 项归档，M3.5 主线 45/45 单元闭项、57/57 份文件归档。两次签收均保留[开放债务及复验范围](design/strategy/v06-m3-m35-execution.md#sequence)。独立支撑案 [Config-020](../../auto-os-config/docs/plans/archive/020-fresh-user-config-defaults.md) 已归档。
 
 **2026-12-17 排期。** 依 [Design 78 §7](design/78-v06-aace-and-product-architecture.md#m3-aunix)，M3 在 Aunix 上采用 AV 开发、A2R 预编译发布，直接 AC 做同源对照。系统与应用无须等待 M7 自举。M8 用自举后的工具链重建，逐应用评估切换。计划数、主责仓、前置和验收条件统一维护在 [M3 六个 Wave](design/strategy/v06-m3-delivery-roadmap.md)。
 
@@ -81,7 +81,7 @@ W1 的 [1352 语言矩阵](plans/archive/1352-m3-language-feature-matrix.md)、[
 
 [Wave 4、5](design/strategy/v06-m3-wave45.md) 的 1370～1378 已归档。异步、关闭、错误、回调、三端同源语料与 Windows、Aunix 实测记录交[同版联验](design/strategy/v06-m3-delivery-roadmap.md#wave-6)。B10 保留桌面直接 AC 未实测的边界。
 
-**M3 第六波**　D06 `d06-r05` 冻结后，[1418 语言候选签收（已归档）](plans/archive/1418-m3-language-candidate-acceptance.md)与发行仓、auto-os 的 J02 安装态签收（OS-109 已归档）汇入 [1419 跨仓同版联签（已归档）](plans/archive/1419-m3-joint-milestone-signoff.md)。**M3 主线 50/50 全部归档，达成有条件联合签收**（[报告](reports/plan-1419.md)、[复审](reviews/plan-1419.md) final pass `f6b7b158`）：AV 按同 `source_state` 逐键并集 753/753 收口（保留原单组 FAIL 与 `D-1129-04` OPEN）；维持 `d06-r05` 不重冻并双列 14 个 `.rs` 差额；全部 OS-109 转交项维持 OPEN/UNVERIFIED/BLOCKED 交 M4；`cargo t all` 34/35（`D-BATCH-1419-AAC-ROADMAP-PIN`），`ace-syntax` 185/185 与 `ace-source` 1,449/1,449 PASS。**未建 `v0.6-M3*` 阶段标签，正式 `v0.6` 仍在 M13 后同版联验**。参见[各仓责任与候选依赖](design/strategy/v06-m3-delivery-roadmap.md#windows-allocation)。
+**M3 第六波**　D06 `d06-r05` 冻结后，[1418 语言候选签收（已归档）](plans/archive/1418-m3-language-candidate-acceptance.md)与发行仓、auto-os 的 J02 安装态签收（OS-109 已归档）汇入 [1419 跨仓同版联签（已归档）](plans/archive/1419-m3-joint-milestone-signoff.md)。**M3 主线 50/50 全部归档，达成有条件联合签收**（[报告](reports/plan-1419.md)、[复审](reviews/plan-1419.md) final pass `f6b7b158`）：AV 按同 `source_state` 逐键并集 753/753 收口（保留原单组 FAIL 与 `D-1129-04` OPEN）；维持 `d06-r05` 不重冻并双列 14 个 `.rs` 差额；全部 OS-109 转交项维持 OPEN/UNVERIFIED/BLOCKED 交 M4；`cargo t all` 34/35（`D-BATCH-1419-AAC-ROADMAP-PIN` 已在 1420 复验关闭），`ace-syntax` 185/185 与 `ace-source` 1,449/1,449 PASS。**未建 `v0.6-M3*` 阶段标签，正式 `v0.6` 仍在 M13 后同版联验**。参见[各仓责任与候选依赖](design/strategy/v06-m3-delivery-roadmap.md#windows-allocation)。
 
 <a id="array-types"></a>
 
@@ -136,8 +136,8 @@ W1 的 [1352 语言矩阵](plans/archive/1352-m3-language-feature-matrix.md)、[
 | X1～X4，与 S0～S2 并行 | Spark 工具链和版本化 SDK 通过核查，Counter 和整批应用在 x86-64 Aunix 实跑 | 提前用 Spark 生产候选，保留 Windows 对照与故障回退 |
 | S3、S4 | 直接 AC ARM64 发射、链接、运行时、FFI 及两架构对照 | S4d 签 x86 语言制备，S4e 交桌面候选，OS-102 交 H4 后方可发行采用。分别通过再切换 |
 | [D0～D7 开发环境迁移](design/83-spark-native-linux-and-arm64.md#spark-first) | D0/D1 先交分工与测试底账，D2/D3/D5 实证语言、AAC 和普通 UI，D6 由 Windows 接定向回归 | D4 接 S3c/d 做 ARM64 执行适配，D7 逐项核成本、覆盖与回退。完整 AAC 自举留在 M7 |
-| [L1、L2 本地 Linux](design/strategy/v06-m35-delivery-roadmap.md#local-linux) | Spark 部署 Weston 并排除 X11 回退。OS-103 已验证 ARM64 KVM 来宾的 COSMIC 和 Counter，OS-105 已归档，OS-111 已交多应用与目标制备，OS-112 按采用版复验 | 按实测决定可用范围。ARM64 发行不在本期承诺内，试验受限可保留原路径 |
-| [M3.5 过渡验收](design/strategy/v06-m35-delivery-roadmap.md#w-route) | W1、W2、W3a 和 W3b 已归档，原 W3a 的 15 个待验键已在 W4 闭项 | [1401](plans/archive/1401-m35-windows-milestone-signoff.md) 已签收，221 通过、53 批准不适用，交 S5d 复核差额 |
+| [L1、L2 本地 Linux](design/strategy/v06-m35-delivery-roadmap.md#local-linux) | Spark 部署 Weston 并排除 X11 回退。OS-103 已验证 ARM64 KVM 来宾的 COSMIC 和 Counter，OS-105 已归档，OS-111 已交多应用与目标制备，OS-112 已按采用版复验 | 按实测决定可用范围。ARM64 发行不在本期承诺内，试验受限可保留原路径 |
+| [M3.5 过渡验收](design/strategy/v06-m35-delivery-roadmap.md#w-route) | W1、W2、W3a 和 W3b 已归档，原 W3a 的 15 个待验键已在 W4 闭项 | [1401](plans/archive/1401-m35-windows-milestone-signoff.md) 已签收，221 通过、53 批准不适用，S5d 已复核差额 |
 | S5 | 核 29 入口的范围、五款业务、工具、成本和回退。原表 89 行移交 M8 完成后 | ✅ S5d 已完成**有条件联合签收**并归档（[报告](reports/plan-1420.md)），45/45 单元闭项，开放债务交 M4～M13 |
 
 M3.5 的 S 25、X 5、D 8、W 5、L 2 共 **45 个交付单元**（**45/45 已归档**）。[S5b 首轮五案](design/strategy/v06-m35-delivery-roadmap.md#s5b)、[1445](plans/archive/1445-m35-spark-explorer-aac-term-repairs.md)、[OS-112](../../auto-os/docs/plans/archive/112-m35-spark-arm64-joint-revalidation.md) 与 [1420](plans/archive/1420-m35-joint-milestone-signoff.md) 均已归档。
@@ -154,7 +154,7 @@ M3.5 的 S 25、X 5、D 8、W 5、L 2 共 **45 个交付单元**（**45/45 已�
 
 ### M4～M13 · v0.6 后续交付
 
-**2026-12-23 晚 · [M4 实施顺序](design/strategy/v06-m4-delivery-roadmap.md#entry)**　语言仓 M4 已归档 11/14 案。1437、1438 和 M5 前置 1439 均已合入 `aace-dev`。1430 实施中，1432 已完成 T-00，等 1430 复审合入后继续。新增 [1440](plans/1440-m4-aace-project-check.md) 可与 Parser-027 并行，先交工程检查。按[宿主分工](design/strategy/v06-m4-delivery-roadmap.md#closure)分别接 LSP、AGE 和组件，再做[两端验收](design/strategy/v06-m4-m13-platforms.md#m4-ready)。[M5 首批 1441～1444](design/strategy/v06-m5-delivery-roadmap.md#spark) 可提前独立实施。
+**2026-12-24 · [M4 实施顺序](design/strategy/v06-m4-delivery-roadmap.md#entry)**　语言仓 M4 已归档 12/14 案，M4 尚未签收。1437、1438 和 M5 前置 1439 均已合入 `aace-dev`。1430 实施中，1432 已完成 T-00，等 1430 复审合入后继续。[1440 工程检查](plans/archive/1440-m4-aace-project-check.md) 已归档。按[宿主分工](design/strategy/v06-m4-delivery-roadmap.md#closure)分别接 LSP、AGE 和组件，再做[两端验收](design/strategy/v06-m4-m13-platforms.md#m4-ready)。[M5 首批 1441～1444](design/strategy/v06-m5-delivery-roadmap.md#spark) 可提前独立实施。
 
 独立工作按依赖启动，里程碑编号表示交付顺序。下表是联合里程碑目标。原草案 M4、M5 保号，新增 M6、M7、M8，原 M6～M10 顺延为 M9～M13。局部计划中的 M、W、R、Phase 和既有标签不随之改号。条目不自动分配计划号或改变执行状态。
 
@@ -185,7 +185,7 @@ M3～M5 可提前整理 FFI 使用清单、测试输入和性能基线。M2 的 
 
 ### M2～M3 基线与 ROS2 并行交付
 
-下表记录早期交接和当前计划入口，供后续复验定位版本。M4 研发可与 M3、M3.5 并行，原验收义务分别保留。ROS2 SDK 的首版按自身依赖交付，M13 再核与新 IPC 的组合。
+下表记录早期交接和当前计划入口，供后续复验定位版本。M4 按 M3、M3.5 最终签收版本核对采用差异，保留原验收义务。ROS2 SDK 的首版按自身依赖交付，M13 再核与新 IPC 的组合。
 
 | 事项 | 当前状态 | 下一步与交付条件 |
 |---|---|---|

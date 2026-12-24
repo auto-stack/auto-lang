@@ -7530,7 +7530,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **关闭条件**：使用包装器的固定组在准备阶段显式准备 `case-parent`，发现路径只消费已备产物；缺件时给出具名准备错误而不是构建。
 ## D-BATCH-1419-AAC-ROADMAP-PIN — M4 排期文档更新后 `aac-baseline-1044` 路线图摘要钉过期（CLOSED，2026-12-23 PLAN-1419 batch 观测，2026-12-24 PLAN-1445 修复）
 
-- **2026-12-24 PLAN-1445 修复关闭（保留 1419 首败记录）**：复核 `docs/design/strategy/aac-delivery-roadmap.md` 自 `321420831..e20293713` 仅增 M4/M5 文档说明与链接，未改变 AAC 1044 冻结承诺（主体权威、CS 16/CL 46 分母、M2-A 收据 `045340642830E6B0`、Windows x64 初始 profile）。`auto-lang` `dedbfdc69` 将 `contract-profile.tsv:4` 更新为现行 SHA-16 `AD89A6904D953C7A`（全摘要 `ad89a6904d953c7ada4fc6196a7bef98614bfe6571d6a1a6355c35a220f25ac9`），并新增反控 `roadmap_pin_rejects_stale_tampered_or_missing_row_and_restores`（保留旧钉 `788A30D4072F37B0` 作为负控字面量）。终验 `cargo t auto-test-cases case-pilot` → **44/44 PASS**（`run-9qgid7l4/results.json`，Driver `5.930s`）。1419 历史批次收据保持原样，后续整仓批次交 `PLAN-1420` 统一复验。
+- **2026-12-24 PLAN-1445 修复关闭（保留 1419 首败记录）**：复核 `docs/design/strategy/aac-delivery-roadmap.md` 自 `321420831..e20293713` 仅增 M4/M5 文档说明与链接，未改变 AAC 1044 冻结承诺（主体权威、CS 16/CL 46 分母、M2-A 收据 `045340642830E6B0`、Windows x64 初始 profile）。`auto-lang` `dedbfdc69` 将 `contract-profile.tsv:4` 更新为现行 SHA-16 `AD89A6904D953C7A`（全摘要 `ad89a6904d953c7ada4fc6196a7bef98614bfe6571d6a1a6355c35a220f25ac9`），并新增反控 `roadmap_pin_rejects_stale_tampered_or_missing_row_and_restores`（保留旧钉 `788A30D4072F37B0` 作为负控字面量）。终验 `cargo t auto-test-cases case-pilot` → **44/44 PASS**（`run-9qgid7l4/results.json`，Driver `5.930s`）。1419 历史批次收据保持原样。[1420 批量复验](../reports/plan-1420.md)中 `auto-test-cases + case-pilot` 44/44 通过。整批 34/35，唯一失败为独立的 `D-BATCH-1420-WEB-SUBSTR-TEST`。
 
 - **现象**：2026-12-23 PLAN-1419 `cargo t all` 批次（`master@73cafd8f87`）34/35 调用通过，唯一失败组 `auto-test-cases, case-pilot` 37/43（6 项 `aac_baseline::tests::v01..v06` 失败）：
   - `aac_baseline::tests::v01_complete_legal_contract_set_admits`
@@ -7544,9 +7544,11 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：AAC baseline 1044 / M4 路线图文档钉维护方。
 - **关闭条件**：复核 `docs/design/strategy/aac-delivery-roadmap.md` 变更后刷新 `contract-profile.tsv:4` 的 `sha16` 钉，并重跑 `cargo t auto-test-cases case-pilot` 取得 43/43 PASS（以及后续批量回归全绿）。
 
-## D-BATCH-03-S07-STDLIB-PIN — PLAN-1368 规范增量后 S-07 收据钉过期（OPEN，2026-12-18 PLAN-1370 batch 观测）
+## D-BATCH-03-S07-STDLIB-PIN — PLAN-1368 规范增量后 S-07 收据钉过期（CLOSED，2026-12-18 PLAN-1370 首败，2026-12-21 PLAN-1400 批量复验）
 
-- **2026-12-19 M3 独立修复**　已核四份规范原义务并修复 18 个引用（`4d39dd56b5`）。组内另有两条 AAC 文档旧摘要，已在 `63068839be` 修复。最终 p985 9/9、auto-test-cases 43/43、ace-adapters 130/130。见[复验记录](../reviews/m3-quality-2026-12-19.md)。保留原首败，整仓同批复验仍由批量窗口确认。
+- **2026-12-19 M3 独立修复**　已核四份规范原义务并修复 18 个引用（`4d39dd56b5`）。组内另有两条 AAC 文档旧摘要，已在 `63068839be` 修复。最终 p985 9/9、auto-test-cases 43/43、ace-adapters 130/130。见[复验记录](../reviews/m3-quality-2026-12-19.md)。保留原首败。
+
+- **2026-12-21 批量复验**　[1400 交付记录](archive/1400-m35-windows-native-abi-acceptance.md)与[批量收据](.last-batch-regression.json)一致。`3d0aafb620` 上 `cargo t all` 35/35 调用、36/36 组、1,674/1,674 执行通过，含 `auto-test-cases + case-pilot` 43/43。`gate_passed=true`，`results.json` SHA-256 `a1a04b54b33e52497e3f7a144a1b7125c6e6e3e6e1591b8627cc14a81749fea9`。
 
 - 现象：2026-12-18 `cargo t all` 批次的 `auto-test-cases` 5/41 红（f9486 快照），全为 `obligation_ledger::tests::p985_*`：`crates/auto-lang/test/cases/ace-m2/m2-cert-985/ab-obligations.tsv:57` 的 `S-07` 钉 `docs/specs/ace-migration/m2-stdlib-data.md` 仍为 `9c71d3d15809c996`，实际 SHA-256 `c909a8acb8f5c92257615b9001c471ee8159d7d95badff969f54eb81c0dc18b8`。
 - 归因：该规范在 PLAN-1368 归档提交 `4b08a0e4a7` 追加 §10（+5 行）后未同步收据钉；PLAN-1370 未触及该规范/账本，亦无产品代码改动。

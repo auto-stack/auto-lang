@@ -1,6 +1,6 @@
 # 联合 M4 · 可配置生成式前端与共享语言语义统一
 
-2026-12-23 · r6 · [版本路线](../../roadmap-v0.6.md#joint-m4-m13) · [研发分支](../78-v06-aace-and-product-architecture.md#aace-dev) · [前端职责](../78-v06-aace-and-product-architecture.md#generated-frontend) · [AutoParser Phase 8](../../../../auto-parser/docs/design/roadmap.md#phase8)
+2026-12-24 · r7 · [版本路线](../../roadmap-v0.6.md#joint-m4-m13) · [研发分支](../78-v06-aace-and-product-architecture.md#aace-dev) · [前端职责](../78-v06-aace-and-product-architecture.md#generated-frontend) · [AutoParser Phase 8](../../../../auto-parser/docs/design/roadmap.md#phase8)
 
 **M4 语言仓已归档 12/14 案。** [首批](#spark-first) 5/5、[第二批](#spark-second) 4/6、[第三批](#spark-third) M4 两案 2/2、[第四批](#closure) 1/1。1440 已归档，1430 实施中，1432 已完成准备并等待 1430。1439 计入 [M5](v06-m5-delivery-roadmap.md#spark)。分母只计已取号的语言仓 M4 研发案，宿主、解析器与两端分别验收，M4 尚未签收。
 
@@ -110,5 +110,5 @@
 ## 6. 正式签收
 
 - **前端与语言矩阵。** 接 [1375](../../reports/plan-1375.md) 和[语言矩阵](../../specs/auto-test-case/language-feature-matrix.md)，按实际配置复核四个 Overlay、八门示范语言及真实工程。共同能力逐字节核 CST、十列 AST、诊断和原位置，再核绑定、类型与受检结果。新能力保留独立判据。`AC-SCOPE-PYTHON` 的 67 项按 [Gen1 外部服务归类](../../../crates/auto-test-cases/src/ac_gen1.rs)单列。
-- **平台与候选。** [1418](../../plans/archive/1418-m3-language-candidate-acceptance.md) 的 J01 交件不涵盖 GUI。[1419](../../reports/plan-1419.md) 对 M3 有条件联合签收。核 J01、D06 的 `d06-r05` 和 OS-109 的转交差异，保留原失败和未验项。M3.5 的 [1420](../../plans/1420-m35-joint-milestone-signoff.md) 尚为草案 0/8，接实际交件后复核采用差额，提前准备不代替复核。1425 在 Spark 遇到的 `ace-source` Windows 静态库问题单列，原组、真实 LSP 进程和 IDE 交 M4-W，Aunix x64 实际装载、UI 和 Wayland 事件交 M4-A。
+- **平台与候选。** [1418](../../plans/archive/1418-m3-language-candidate-acceptance.md) 的 J01 交件不涵盖 GUI。[1419](../../reports/plan-1419.md) 对 M3 有条件联合签收。核 J01、D06 的 `d06-r05` 和 OS-109 的转交差异，保留原失败和未验项。M3.5 的 [1420](../../plans/archive/1420-m35-joint-milestone-signoff.md) 已有条件签收。按[四环境报告](../../reports/plan-1420.md)核对 M4 实际采用的版本、入口和回退，保留[开放项和复验范围](v06-m3-m35-execution.md#sequence)。1425 在 Spark 遇到的 `ace-source` Windows 静态库问题单列，原组、真实 LSP 进程和 IDE 交 M4-W，Aunix x64 实际装载、UI 和 Wayland 事件交 M4-A。
 - **同版签收。** 宿主接入计划和两端迁移案在输入明确后由 Spark 按主办仓取号。两端沿用同一冻结候选。必验缺项、未解释差异或回退未验证时保持未签。联合负责人按输入、独立预期、实测、差异归属、阻断与恢复结果逐项签字，在本页回填冻结提交和两端结论，保留未决清单并把接口版本交 [M5](v06-m5-delivery-roadmap.md#join)。里程碑到期核批量回归。M4 不自动切默认入口、合并产品线或打 Tag。M7、M8 仍分别负责自举与生产接管。
