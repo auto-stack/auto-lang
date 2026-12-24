@@ -1403,7 +1403,8 @@ mod tests {
     }
 
     /// PLAN-1456 V-02 (mainline P1): the pre-1456 Design 59 digest
-    /// 1345DE82F8F2A4FF (bound by 3167f093cf, superseded by 4b723c63c4)
+    /// 1345DE82F8F2A4FF (in the table since merge 5b9fd50dde,
+    /// superseded by 4b723c63c4)
     /// and the older A85FF540C46BF13E are stale; a tampered or missing
     /// design59 row is RED with that row named.
     #[test]

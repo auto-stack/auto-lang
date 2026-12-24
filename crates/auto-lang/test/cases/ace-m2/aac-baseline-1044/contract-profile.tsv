@@ -1,6 +1,6 @@
 row_id	kind	key	value	unit	note
 profile.identity.a-receipt	identity	a-receipt	docs/specs/ace-migration/m2-certification.md:045340642830E6B0	path:sha16	PLAN-985 T-A05 正式 M2A-08 收据（delivery 95c7fbad8）；G-AAC 开工门
-profile.identity.design59	identity	design59	docs/design/59-aac-native-bootstrap-and-compiler-subject.md:E4FF16CA7A1D0DDE	path:sha16	AAC 主体与职责分工（1416 核 1395，合入 Spark 1406 的 D4 交付记录；1456 复核 1345DE82F8F2A4FF@3167f093cf→E4FF16CA7A1D0DDE@4b723c63c4：仅 M8 Spark 独立候选与 M8.5 表述，未改 AAC 1044 冻结承诺）
+profile.identity.design59	identity	design59	docs/design/59-aac-native-bootstrap-and-compiler-subject.md:E4FF16CA7A1D0DDE	path:sha16	AAC 主体与职责分工（1416 核 1395，合入 Spark 1406 的 D4 交付记录；1456 复核 1345DE82F8F2A4FF@5b9fd50dde→E4FF16CA7A1D0DDE@4b723c63c4：仅 M8 Spark 独立候选与 M8.5 表述，未改 AAC 1044 冻结承诺）
 profile.identity.roadmap	identity	roadmap	docs/design/strategy/aac-delivery-roadmap.md:31CBADF9B3659172	path:sha16	AAC 路线（1445 复核 7fc2f7dd76→EC482BCCD7D5BA0D 及 8286e2a28→AD89A6904D953C7A：仅排期/前置说明与 M4/M5 文档更新；1456 复核 AD89A6904D953C7A@4ce6e9d041→31CBADF9B3659172@4b723c63c4：M4～M8 在 Spark 签收、异机消费归 M8.5，未改既有 AAC 1044 冻结承诺）
 profile.identity.source-mod	identity	source-mod	crates/core/src/source/mod.rs:A1CD2F97B0339B95	path:sha16	前端导出入口（1416 核 017 的 ace-source-ast 迁移）
 profile.identity.source-hir	identity	source-hir	crates/core/src/hir.rs:AC1EF518DA89A610	path:sha16	受检 HIR 导出入口（1416 核 017 的 ace-source-ast 迁移）
