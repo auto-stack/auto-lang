@@ -135,6 +135,31 @@ AV 缓存失效后的冷构建由消费端显式处理。Auto 准入策略的拒
 - `frontend_identity_key`、`bound_build_identity`、`frontend_fact_key` 对任一空轴 fail-closed 返回空键（`frontend_fact_key` 的六个入参任一为空即空键）；`bound_frontend_same(stored, build, frontend)` 仅三者非空且重新派生的绑定身份等于记录时为 `1`。Auto 车道上的策略入口为 `restore_bound_admit`（store 恢复分类）与 `frontend_reuse_bound`（查询复用分类），分类报告分别为 `00010208070801` 与 `0001050506`；两者目前只被各自的分类码函数与测试支持模块调用，**不是**生产恢复/复用流的调用点。真实的持久恢复门禁是 `crates/av/src/session.rs` 的前端身份记录准入（见上节），真实的生产复用路径是 `reparse_edit → incremental_lex_bound`（见下条）。固件身份报告移出生产模块，位于 `tests/incremental/support/frontend_identity_report.at`。
 - `aac/syntax/syntax_incremental.at::incremental_lex_bound` 是手写语法机重析路径的生产词法入口（`syntax_smoke.at::reparse_edit`）：旧 token 流的生产者身份与当前前端身份由 `frontend_identity(pg)` 给出；身份匹配时真实复用（`rc=1` 且 `toks_out` 非空并等于冷词法），失配/空身份 `fb_frontend_mismatch = 5`、取消 `fb_cancelled = 6` 均不产出 token。
 
+## 生成前端解析缓存与恢复身份（PLAN-1444，研发线 `aace-dev`）
+
+本节仅记录 `aace-dev` 研发线已验证的生成式前端解析缓存身体（`aac/store/frontend_cache.at`）与两套真实锁闭包（`auto`、`auto-plain`）上的冷建/恢复验证；不改产品默认缓存、不安装 SDK、不改旧 AV 持久会话格式或兼容策略（1437 严格入口与既有 `session_restore.rs` 兼容用例保持）。
+
+### 记录来源、键与准入（`aac/store/frontend_cache.at`）
+
+- **记录形状**（`ac1444-cst/1`）：按固定顺序记录六轴生成前端来源 `schema/profile/overlay_order/dialect_map/generator/artifact_digest`，含实现身份的构建键及原始构建轴 `build_schema/target/build_stdlib/build_grammar/impl/build_bridge`，`tool`，输入摘要与长度 `input_digest/source_len`，`query_kind`，适用依赖 `deps`，派生键 `frontend_key/build_key/bound_key/fact_key`，`node_count/valid_until/diag_count`，载荷摘要/长度 `payload_digest/payload_len`，`--payload--` 与 `--end--` 间的规范化 CST，以及外层 `integrity`（对之前所有行以 LF 连接的 blake3 十六进制）。值不含 LF；任一行缺失、顺序不符或数字/十六进制非法即 `unknown-envelope`（1），外层完整性/载荷摘要/长度/解码失败即 `corrupt`（2）。外层完整性只是损坏校验，不是签名——V-02 的合法身份漂移对照在更新完整性后仍由身份比对拒绝。
+- **复用既有身份/准入函数**：`frontend_cache_build_key` 调用现有 `six_axis_key(schema, target, stdlib, grammar, impl, bridge)`，`frontend_cache_deps(bound, tool)` 在 `ac1444/deps/v1` 域绑定构建/前端身份与工具，`frontend_cache_key` 通过 `bound_build_identity` 与 `frontend_fact_key(query_kind, "cst", build_key, input_digest, deps, frontend_key)` 在独立域 `ac1444/cache-key/v1` 生成记录键；恢复准入调用 `restore_bound_admit` 与 `frontend_reuse_bound`，写回决策调用 `publish_guarded_code`。任一必需身份为空都 fail-closed（记录构造返回 `""`，准入返回 `11`）。
+- **规范化 CST 与解码**（`frontend_cache_decode` / `frontend_cache_decode_checked`）：载荷为前序节点行 `parent kind start end flags field`（根 `parent=-1`，绝对字节区间与 `frontend_cst_abs_*` 一致）；解码验证每行六列、父索引合法且小于当前前序下标、区间与字段合法；覆盖校验核对节点数、根起点 0、所有区间在 `source_len` 内且最大终点等于 `source_len`（尾部根级 trivia 允许超出根节点自身区间）。解码失败返回受控拒绝，不向消费者交付半棵树。
+- **准入分类**（`frontend_cache_admit_report`/`frontend_cache_admit_auto*`）：`0 admit`、`1 unknown-envelope`、`2 corrupt`（外层/载荷校验或解码）、`3 stale input/query`、`4 dangling dependency reference`、`5 missing coverage`、`6 diagnostics recorded`、`7 cancelled`、`8 generated-frontend mismatch`、`9 build/implementation/tool/target mismatch`、`10 expired`、`11 missing required identity`。原始来源比较在任何密钥派生之前定位单一差异轴：六轴 `1..6`（代码 8）；构建轴/实现/工具/目标 `7..13`（代码 9）；输入/查询 `14..15`（代码 3）；依赖 `16`（代码 4）；存储/当前缺身份 `17/18`（代码 11）。通过原始比较后按当前验证来源派生键并与记录 `frontend_key/build_key/bound_key/fact_key/deps` 核对，再走 `restore_bound_admit`、`frontend_reuse_bound` 与过期检查；`now > valid_until` 为 `10`。测试支持模块 `frontend_cache_cases.at` 对合法记录逐字段独立修改并重算外层完整性，覆盖六轴与实现/工具/目标/输入/依赖/缺身份、取消、过期及写回分类；其中“构建键不变、去掉前端比较”的反例证明旧入口会错误准入而实装返回 `8`。
+- **写回守卫**（`frontend_cache_prepare_ok`/`frontend_cache_publish_code`/`frontend_cache_publish_guarded`）：`prepare` 检查信封、完整性、载荷摘要/长度与解码覆盖后交 `publish_guarded_code`；代码 `0 commit-ok / 1 prepare-failed / 2 commit-failed / 3 rollback-kept-old / 4 cancelled-kept-old / 5 stale-version-kept-old / 6 restore-failed-kept-old`。驱动冷建在同一 Auto 执行内完成准备校验后使用守卫，宿主仅在 `0` 时进行受管库物理提交。
+
+### 真实锁闭包冷建、独立进程恢复与故障隔离（`tests/aac-syntax/examples/m5-frontend-cache.rs`）
+
+- **真实包与准备阶段**：两套锁闭包从 `fixtures/aace-frontend/{auto,auto-plain}` 经 `publish_assembled_profile` 原子装配到计划暂存目录，并由 `reopen_assembled_profile` 纯磁盘重开；准备阶段以 `m5-frontend-cache prepare --config <auto|auto-plain>` 编译“九模块装配闭包 + store/query/digest + frontend_cache + 独立驱动”为源绑定 `units.bin/MANIFEST/IDENTITY`（`$P/prepared/<config>/<sources-id-prefix>`），测试只加载并在缺失/过期时具名 `PREPARATION MISSING`，不在用例内编译。来源取自重开后的真实 `ValidatedBundle`（schema/profile/overlay 序列/方言摘要/生成器/模块摘要）与装配后的 stdlib 摘要；宿主只负责物理读写受管库和调用生成版。
+- **独立进程与零生产者命中**：每个冷建/恢复步骤是 `m5-frontend-cache worker <job>` 独立进程，进程装载预编译前端并执行 Auto 驱动。冷建调用生成版 `frontend_observe_semantic_source`（`producer_calls=1`），产出记录并经 `ace_artifacts::store::ManagedStore` 提交到新命名空间层 `ac1444-cst/v1`、根种类 `cst-record`（根项目按宿主物理身份 `m5fc/<config>/<input_digest>` 索引；记录键仍由 Auto 派生）。恢复进程只读根指针对应记录、从不调用解析生产者（`producer_calls=0`），经 Auto 准入后才解码并把节点/区间行交给消费者；宿主用独立 Rust 参考语法（锁定 repos 的 `auto-source.at` + Overlay）逐节点核对 parent/kind/start/end/flags/field 并由区间回读切片，`#[script]` 样本分别证明 `auto` 含 `file-mode-item` 而 `auto-plain` 不含。
+- **V-01**：同一普通样本上验证 A（`auto`）冷建、A 重开命中与强制冷建/独立参考一致；B（`auto-plain`）在仅含 A 的库副本上首次查找为 `miss`（`producer_calls=0`、零节点），B 冷建得到不同记录/前端/绑定键并可重开命中；A/B 在同一受管库并发冷建后回到 A 仍命中且等于强制冷建；`#[script]` 样本区分两包 `file-mode-item` 有无。
+- **V-02**：对有效记录独立改六个身份轴、仅实现身份、工具、目标、输入、依赖或缺失身份（每次重算外层完整性），恢复均拒热并定位对应代码/轴；损坏/改写装配包在 `reopen_assembled_profile` 装配处具名拒绝，不计作缓存拒绝；保留构建键去掉前端比较的反例见增量 store 测试。
+- **V-03**：原始损坏载荷、重算校验后的截断载荷、非法节点引用与覆盖不足分别以 `2`/`2`/`2`/`5` 拒绝且零节点；取消恢复为 `7`、过期记录为 `10`；写入取消（`publish_code=4`）与提交失败（`2`）前后可见集/可见指针不变，其他有效版本保持；损坏的受管库副本读取触发 `ChunkAddressMismatch` 并记为 `2`（原库与旧副本隔离，原库仍可热读）；因内容寻址库不能在原键覆盖损坏块，修复按实际原文在隔离新代 `gen1` 冷建并仅在 `commit-ok` 后以原子可见指针切换，下一独立进程从可见代恢复命中并读回节点/区间，损坏副本不被静默视为有效版本。
+
+### 适用范围、已验证调用者与后续接入
+
+- **研发线范围**：仅 `auto-lang` 研发线 `aace-dev` 的 Auto 新模块、增量 `store.rs` 测试增量和上述专用示例；不修改产品默认缓存、安装 SDK、切换查询主路径或目标机装载。已验证调用者为增量 store 测试与示例；其余 SDK、查询与目标切换接入留给后续 M5/M8.5（`auto-ui`/AGE/LSP 等外仓未接入本案缓存）。
+- **平台适用项**：本案只在 Spark Linux ARM64（`aarch64-linux/av`）制备/执行/复审/签收；Windows、Aunix、独立目标机装载与交叉制备、其他 ACE 实现组合按计划 §4 交 M8.5 平台批次。若受管库无法在原键修复损坏，本案已验证隔离新代与可见性切换（`gen0`→`gen1`），未验证原键原地修复，也未迁移旧 AV 存储或降低既有校验。
+
 ## 包闭包与生成 FFI 装配
 
 - 锁闭包身份 =（lock 内容摘要, 包集摘要, provider, target, capability 集）；

@@ -1,0 +1,613 @@
+// PLAN-1444: generated-frontend parse-cache records.
+//
+// The Auto side owns every identity and admission decision for one cached
+// normalized CST record: the six generated-frontend provenance axes, the
+// build identity that binds the compiler implementation/tool/target to those
+// axes, the input bytes, query kind and applicable dependencies, the record
+// payload checksum/coverage, and the guarded write-back decision. The host
+// only performs physical reads/writes in the managed store and invokes the
+// generated profile modules.
+//
+// Reused identity/admission primitives: store.frontend_identity_key,
+// store.bound_build_identity, store.restore_bound_admit,
+// store.publish_guarded_code, store.six_axis_key, store.overlay_order_digest,
+// query.frontend_fact_key, query.frontend_reuse_bound.
+//
+// New namespace: record keys derive from `ac1444/cache-key/v1`; never an old
+// AV cache key/payload. Required identity fields empty => record builder
+// returns ""; admission returns 11. The outer integrity line is a corruption
+// checksum (not authentication): V-02 identity-drift controls recompute it.
+//
+// Record text (LF separated, no trailing newline; fixed field order, values
+// never contain LF):
+//   ac1444-cst/1
+//   <26 fields `name=value` in fixed order>
+//   --payload--
+//   <normalized CST lines: `parent kind start end flags field`, pre-order>
+//   --end--
+//   integrity=<blake3 hex over every preceding line joined by LF>
+//
+// Face notes as store.at: no `while`/`const`/`else if`; no reserved words as
+// locals; owned Str moves are explicit; lists are handles, elements move via
+// remove/`.move`.
+
+use app.store.frontend_identity_key
+use app.store.bound_build_identity
+use app.store.restore_bound_admit
+use app.store.publish_guarded_code
+use app.store.six_axis_key
+use app.store.overlay_order_digest
+use app.query.frontend_fact_key
+use app.query.frontend_reuse_bound
+use app.digest.identity_hex2
+use app.digest.blake3_hex
+use std.conv.from_int
+use std.text.split
+use std.text.starts_with
+use std.text.equal
+
+fn axis2(domain Str, a Str, b Str) Str {
+    return identity_hex2(domain, a, b)
+}
+
+fn join_lines(lines List<Str>) Str {
+    var out = ""
+    var first = 1
+    for (lines.len() > 0) {
+        let line = lines.remove(0)
+        if (first == 0) { out = out + "\n" }
+        out = out + line.clone()
+        first = 0
+    }
+    return out
+}
+
+fn is_digits(s Str) bool {
+    if (s.len() == 0) { return false }
+    var i = 0
+    for (i < s.len()) {
+        let c = s.char_at(i).to_codepoint()
+        if (c < 48 || c > 57) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+fn is_signed_digits(s Str) bool {
+    if (s.len() == 0) { return false }
+    var i = 0
+    if (s.char_at(0).to_codepoint() == 45) { i = 1 }
+    if (i >= s.len()) { return false }
+    for (i < s.len()) {
+        let c = s.char_at(i).to_codepoint()
+        if (c < 48 || c > 57) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+fn parse_int(text Str) int {
+    var sign = 1
+    var i = 0
+    if (text.len() > 0) {
+        if (text.char_at(0).to_codepoint() == 45) {
+            sign = -1
+            i = 1
+        }
+    }
+    var v = 0
+    for (i < text.len()) {
+        let c = text.char_at(i).to_codepoint()
+        v = v * 10 + (c - 48)
+        i = i + 1
+    }
+    return v * sign
+}
+
+fn is_hex64(s Str) bool {
+    if (s.len() != 64) { return false }
+    var i = 0
+    for (i < 64) {
+        let c = s.char_at(i).to_codepoint()
+        let ok = (c >= 48 && c <= 57) || (c >= 97 && c <= 102)
+        if (!ok) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+// Take the next `key=value` header line in exact fixed order.
+fn take_field(lines List<Str>, key Str, values List<Str>) int {
+    if (lines.len() == 0) { return -1 }
+    let line = lines.remove(0)
+    let prefix = key.clone() + "="
+    if (!starts_with(line.clone(), prefix.clone())) { return -1 }
+    let val = line.slice(prefix.len(), line.len()).clone()
+    values.push(val.move)
+    return 0
+}
+
+// Parse the fixed record shape once. Fields are pushed in order (see the
+// comments below); payload and integrity are returned through out lists.
+// Returns 0 on a structurally valid record, else -1 (unknown envelope).
+fn parse_record(record Str, values List<Str>, payload_out List<Str>, integrity_out List<Str>) int {
+    var lines = split(record.clone(), "\n")
+    if (lines.len() < 30) { return -1 }
+    let first = lines.remove(0)
+    if (!equal(first, "ac1444-cst/1")) { return -1 }
+    if (take_field(lines, "schema", values) != 0) { return -1 }
+    if (take_field(lines, "profile", values) != 0) { return -1 }
+    if (take_field(lines, "overlay_order", values) != 0) { return -1 }
+    if (take_field(lines, "dialect_map", values) != 0) { return -1 }
+    if (take_field(lines, "generator", values) != 0) { return -1 }
+    if (take_field(lines, "artifact_digest", values) != 0) { return -1 }
+    if (take_field(lines, "build_schema", values) != 0) { return -1 }
+    if (take_field(lines, "target", values) != 0) { return -1 }
+    if (take_field(lines, "build_stdlib", values) != 0) { return -1 }
+    if (take_field(lines, "build_grammar", values) != 0) { return -1 }
+    if (take_field(lines, "impl", values) != 0) { return -1 }
+    if (take_field(lines, "build_bridge", values) != 0) { return -1 }
+    if (take_field(lines, "tool", values) != 0) { return -1 }
+    if (take_field(lines, "input_digest", values) != 0) { return -1 }
+    if (take_field(lines, "query_kind", values) != 0) { return -1 }
+    if (take_field(lines, "deps", values) != 0) { return -1 }
+    if (take_field(lines, "frontend_key", values) != 0) { return -1 }
+    if (take_field(lines, "build_key", values) != 0) { return -1 }
+    if (take_field(lines, "bound_key", values) != 0) { return -1 }
+    if (take_field(lines, "fact_key", values) != 0) { return -1 }
+    if (take_field(lines, "source_len", values) != 0) { return -1 }
+    if (take_field(lines, "node_count", values) != 0) { return -1 }
+    if (take_field(lines, "valid_until", values) != 0) { return -1 }
+    if (take_field(lines, "diag_count", values) != 0) { return -1 }
+    if (take_field(lines, "payload_digest", values) != 0) { return -1 }
+    if (take_field(lines, "payload_len", values) != 0) { return -1 }
+    if (lines.len() == 0) { return -1 }
+    let marker = lines.remove(0)
+    if (!equal(marker, "--payload--")) { return -1 }
+    var payload_lines = List<Str>.new()
+    var done = 0
+    for (lines.len() > 0 && done == 0) {
+        let line = lines.remove(0)
+        if (equal(line.clone(), "--end--")) {
+            done = 1
+        } else {
+            payload_lines.push(line.move)
+        }
+    }
+    if (done == 0) { return -1 }
+    if (lines.len() != 1) { return -1 }
+    let int_line = lines.remove(0)
+    if (!starts_with(int_line.clone(), "integrity=")) { return -1 }
+    let int_val = int_line.slice(10, int_line.len()).clone()
+    if (!is_hex64(int_val.clone())) { return -1 }
+    let payload = join_lines(payload_lines)
+    payload_out.push(payload.move)
+    integrity_out.push(int_val.move)
+    return 0
+}
+
+fn field_of_line(record Str, name Str) Str {
+    let prefix = name.clone() + "="
+    var lines = split(record.clone(), "\n")
+    for (lines.len() > 0) {
+        let line = lines.remove(0)
+        if (equal(line.clone(), "--payload--")) { return "" }
+        if (starts_with(line.clone(), prefix.clone())) {
+            return line.slice(prefix.len(), line.len()).clone()
+        }
+    }
+    return ""
+}
+
+// The record prefix that the outer integrity line commits to.
+pub fn frontend_cache_strip_integrity(record Str) Str {
+    let cut = record.len() - 75
+    if (cut <= 0) { return "" }
+    if (!starts_with(record.slice(cut + 1, cut + 11).clone(), "integrity=")) { return "" }
+    if (!starts_with(record.slice(cut - 7, cut).clone(), "--end--")) { return "" }
+    return record.slice(0, cut).clone()
+}
+
+// Recompute the outer integrity over a changed record (V-02 controls / V-03).
+pub fn frontend_cache_resign(record Str) Str {
+    let prefix = frontend_cache_strip_integrity(record.clone())
+    if (prefix.len() == 0) { return "" }
+    return prefix.clone() + "\nintegrity=" + blake3_hex(prefix)
+}
+
+// Payload text between `--payload--` and `--end--`.
+pub fn frontend_cache_payload(record Str) Str {
+    var lines = split(record.clone(), "\n")
+    var in_payload = 0
+    var kept = List<Str>.new()
+    for (lines.len() > 0) {
+        let line = lines.remove(0)
+        if (in_payload == 0) {
+            if (equal(line.clone(), "--payload--")) { in_payload = 1 }
+        } else {
+            if (equal(line.clone(), "--end--")) { return join_lines(kept) }
+            kept.push(line.move)
+        }
+    }
+    return ""
+}
+
+// ---------------------------------------------------------------------------
+// Identity derivation
+// ---------------------------------------------------------------------------
+
+pub fn frontend_cache_build_key(build_schema Str, target Str, stdlib Str, grammar Str, impl_id Str, bridge Str) Str {
+    if (build_schema == "" || target == "" || stdlib == "" || grammar == "" || impl_id == "" || bridge == "") { return "" }
+    return six_axis_key(build_schema, target, stdlib, grammar, impl_id, bridge)
+}
+
+pub fn frontend_cache_deps(bound_key Str, tool Str) Str {
+    if (bound_key == "" || tool == "") { return "" }
+    return axis2("ac1444/deps/v1", bound_key, tool)
+}
+
+pub fn frontend_cache_key(build_key Str, frontend_key Str, input_digest Str, query_kind Str, deps Str) Str {
+    if (build_key == "" || frontend_key == "" || input_digest == "" || query_kind == "" || deps == "") { return "" }
+    let bound = bound_build_identity(build_key.clone(), frontend_key.clone())
+    if (bound == "") { return "" }
+    let fact = frontend_fact_key(query_kind.clone(), "cst", build_key.clone(), input_digest.clone(), deps.clone(), frontend_key.clone())
+    if (fact == "") { return "" }
+    return axis2("ac1444/cache-key/v1", bound, fact)
+}
+
+// Build one record and return its key material in `out_keys` in this order:
+// record_key, frontend_key, build_key, bound_key, fact_key, deps.
+fn record_core(schema Str, profile Str, overlay_order Str, dialect_map Str, generator Str, artifact_digest Str, build_schema Str, target Str, build_stdlib Str, build_grammar Str, impl_id Str, build_bridge Str, tool Str, input_digest Str, query_kind Str, payload Str, source_len int, node_count int, valid_until int, diag_count int, out_keys List<Str>) Str {
+    if (schema == "" || profile == "" || overlay_order == "" || dialect_map == "" || generator == "" || artifact_digest == "") { return "" }
+    if (build_schema == "" || target == "" || build_stdlib == "" || build_grammar == "" || impl_id == "" || build_bridge == "" || tool == "" || input_digest == "" || query_kind == "") { return "" }
+    if (payload.len() == 0 || source_len <= 0 || node_count <= 0 || valid_until <= 0 || diag_count < 0) { return "" }
+    let fk = frontend_identity_key(schema.clone(), profile.clone(), overlay_order.clone(), dialect_map.clone(), generator.clone(), artifact_digest.clone())
+    let bk = frontend_cache_build_key(build_schema.clone(), target.clone(), build_stdlib.clone(), build_grammar.clone(), impl_id.clone(), build_bridge.clone())
+    let bound = bound_build_identity(bk.clone(), fk.clone())
+    let deps = frontend_cache_deps(bound.clone(), tool.clone())
+    let fact = frontend_fact_key(query_kind.clone(), "cst", bk.clone(), input_digest.clone(), deps.clone(), fk.clone())
+    if (fk == "" || bk == "" || deps == "" || bound == "" || fact == "") { return "" }
+    let key = axis2("ac1444/cache-key/v1", bound.clone(), fact.clone())
+    if (key == "") { return "" }
+    let pd = blake3_hex(payload.clone())
+    let plen = payload.len()
+    var lines = List<Str>.new()
+    lines.push("ac1444-cst/1")
+    lines.push("schema=" + schema)
+    lines.push("profile=" + profile)
+    lines.push("overlay_order=" + overlay_order)
+    lines.push("dialect_map=" + dialect_map)
+    lines.push("generator=" + generator)
+    lines.push("artifact_digest=" + artifact_digest)
+    lines.push("build_schema=" + build_schema)
+    lines.push("target=" + target)
+    lines.push("build_stdlib=" + build_stdlib)
+    lines.push("build_grammar=" + build_grammar)
+    lines.push("impl=" + impl_id)
+    lines.push("build_bridge=" + build_bridge)
+    lines.push("tool=" + tool)
+    lines.push("input_digest=" + input_digest)
+    lines.push("query_kind=" + query_kind)
+    lines.push("deps=" + deps.clone())
+    lines.push("frontend_key=" + fk.clone())
+    lines.push("build_key=" + bk.clone())
+    lines.push("bound_key=" + bound.clone())
+    lines.push("fact_key=" + fact.clone())
+    lines.push("source_len=" + from_int(source_len))
+    lines.push("node_count=" + from_int(node_count))
+    lines.push("valid_until=" + from_int(valid_until))
+    lines.push("diag_count=" + from_int(diag_count))
+    lines.push("payload_digest=" + pd.clone())
+    lines.push("payload_len=" + from_int(plen))
+    lines.push("--payload--")
+    let payload_lines = split(payload, "\n")
+    for (payload_lines.len() > 0) {
+        let pl = payload_lines.remove(0)
+        lines.push(pl.move)
+    }
+    lines.push("--end--")
+    let prefix = join_lines(lines)
+    out_keys.push(key.move)
+    out_keys.push(fk.move)
+    out_keys.push(bk.move)
+    out_keys.push(bound.move)
+    out_keys.push(fact.move)
+    out_keys.push(deps.move)
+    return prefix.clone() + "\nintegrity=" + blake3_hex(prefix)
+}
+
+pub fn frontend_cache_record(schema Str, profile Str, overlay_order Str, dialect_map Str, generator Str, artifact_digest Str, build_schema Str, target Str, build_stdlib Str, build_grammar Str, impl_id Str, build_bridge Str, tool Str, input_digest Str, query_kind Str, payload Str, source_len int, node_count int, valid_until int, diag_count int) Str {
+    var sink = List<Str>.new()
+    return record_core(schema, profile, overlay_order, dialect_map, generator, artifact_digest, build_schema, target, build_stdlib, build_grammar, impl_id, build_bridge, tool, input_digest, query_kind, payload, source_len, node_count, valid_until, diag_count, sink)
+}
+
+pub fn frontend_cache_record_with_keys(schema Str, profile Str, overlay_order Str, dialect_map Str, generator Str, artifact_digest Str, build_schema Str, target Str, build_stdlib Str, build_grammar Str, impl_id Str, build_bridge Str, tool Str, input_digest Str, query_kind Str, payload Str, source_len int, node_count int, valid_until int, diag_count int, out_keys List<Str>) Str {
+    return record_core(schema, profile, overlay_order, dialect_map, generator, artifact_digest, build_schema, target, build_stdlib, build_grammar, impl_id, build_bridge, tool, input_digest, query_kind, payload, source_len, node_count, valid_until, diag_count, out_keys)
+}
+
+// ---------------------------------------------------------------------------
+// Normalized CST decode
+// ---------------------------------------------------------------------------
+
+pub fn frontend_cache_row_stride() int { return 6 }
+pub fn frontend_cache_node_count(rows List<int>) int { return rows.len() / 6 }
+pub fn frontend_cache_parent(rows List<int>, i int) int { return rows.get(i * 6) }
+pub fn frontend_cache_kind(rows List<int>, i int) int { return rows.get(i * 6 + 1) }
+pub fn frontend_cache_start(rows List<int>, i int) int { return rows.get(i * 6 + 2) }
+pub fn frontend_cache_end(rows List<int>, i int) int { return rows.get(i * 6 + 3) }
+pub fn frontend_cache_flags(rows List<int>, i int) int { return rows.get(i * 6 + 4) }
+pub fn frontend_cache_field(rows List<int>, i int) int { return rows.get(i * 6 + 5) }
+
+fn decode_node_line(line Str, rows List<int>, idx int) int {
+    var parts = split(line.clone(), " ")
+    if (parts.len() != 6) { return -1 }
+    var vals = List<int>.new()
+    for (parts.len() > 0) {
+        let p = parts.remove(0)
+        if (!is_signed_digits(p.clone())) { return -2 }
+        vals.push(parse_int(p))
+    }
+    let parent = vals.get(0)
+    let kind = vals.get(1)
+    let start = vals.get(2)
+    let end = vals.get(3)
+    let flags = vals.get(4)
+    let field = vals.get(5)
+    if (idx == 0) {
+        if (parent != -1) { return -3 }
+    } else {
+        if (parent < 0 || parent >= idx) { return -4 }
+    }
+    if (kind < 0 || start < 0 || end < start || flags < 0 || field < -1) { return -5 }
+    rows.push(parent)
+    rows.push(kind)
+    rows.push(start)
+    rows.push(end)
+    rows.push(flags)
+    rows.push(field)
+    return 0
+}
+
+// Decode normalized CST into 6-column rows [parent,kind,start,end,flags,field].
+pub fn frontend_cache_decode(payload Str, rows List<int>) int {
+    if (payload.len() == 0) { return -1 }
+    var lines = split(payload.clone(), "\n")
+    var idx = 0
+    for (lines.len() > 0) {
+        let line = lines.remove(0)
+        if (line.len() == 0) { return -1 }
+        let rc = decode_node_line(line, rows, idx)
+        if (rc != 0) { return rc }
+        idx = idx + 1
+    }
+    if (idx == 0) { return -1 }
+    return 0
+}
+
+// Decode + coverage check: declared node count matches, spans stay within the
+// source, the first node is the root, and the node spans cover to EOF.
+// Returns 0 ok, 2 corrupt/decode, 5 missing-coverage.
+pub fn frontend_cache_decode_checked(payload Str, source_len int, expected_nodes int, rows List<int>) int {
+    let rc = frontend_cache_decode(payload.clone(), rows)
+    if (rc != 0) { return 2 }
+    let n = frontend_cache_node_count(rows)
+    if (n != expected_nodes || n <= 0) { return 5 }
+    if (rows.get(0) != -1 || rows.get(2) != 0) { return 5 }
+    var max_end = 0
+    var i = 0
+    for (i < n) {
+        let s = frontend_cache_start(rows, i)
+        let e = frontend_cache_end(rows, i)
+        if (s < 0 || e < s || e > source_len) { return 5 }
+        if (e > max_end) { max_end = e }
+        i = i + 1
+    }
+    if (max_end != source_len) { return 5 }
+    return 0
+}
+
+// ---------------------------------------------------------------------------
+// Admission
+// ---------------------------------------------------------------------------
+
+fn code_for_axis(axis int) int {
+    if (axis >= 1 && axis <= 6) { return 8 }
+    if (axis >= 7 && axis <= 13) { return 9 }
+    if (axis == 14 || axis == 15) { return 3 }
+    if (axis == 16) { return 4 }
+    if (axis == 17 || axis == 18) { return 11 }
+    return 0
+}
+
+fn current_missing(schema Str, profile Str, overlay_order Str, dialect_map Str, generator Str, artifact_digest Str, build_schema Str, target Str, build_stdlib Str, build_grammar Str, impl_id Str, build_bridge Str, tool Str, input_digest Str, query_kind Str) bool {
+    if (schema == "" || profile == "" || overlay_order == "" || dialect_map == "" || generator == "" || artifact_digest == "") { return true }
+    if (build_schema == "" || target == "" || build_stdlib == "" || build_grammar == "" || impl_id == "" || build_bridge == "") { return true }
+    if (tool == "" || input_digest == "" || query_kind == "") { return true }
+    return false
+}
+
+// Core admission with current identity key values computed once.
+// `deps_hint` is non-empty from admit_report (caller-provided current deps);
+// admit_auto passes "" so current deps derive from the current keys.
+fn admit_kernel(record Str, schema Str, profile Str, overlay_order Str, dialect_map Str, generator Str, artifact_digest Str, build_schema Str, target Str, build_stdlib Str, build_grammar Str, impl_id Str, build_bridge Str, tool Str, input_digest Str, query_kind Str, deps_hint Str, source_len int, now int, cancelled int, rows_out List<int>) Str {
+    var vals = List<Str>.new()
+    var payload_box = List<Str>.new()
+    var integrity_box = List<Str>.new()
+    if (parse_record(record.clone(), vals, payload_box, integrity_box) != 0) {
+        return "1,0"
+    }
+    // Values are in fixed header order (26 entries).
+    let v_schema = vals.remove(0)
+    let v_profile = vals.remove(0)
+    let v_overlay = vals.remove(0)
+    let v_dialect = vals.remove(0)
+    let v_generator = vals.remove(0)
+    let v_artifact = vals.remove(0)
+    let v_build_schema = vals.remove(0)
+    let v_target = vals.remove(0)
+    let v_stdlib = vals.remove(0)
+    let v_grammar = vals.remove(0)
+    let v_impl = vals.remove(0)
+    let v_bridge = vals.remove(0)
+    let v_tool = vals.remove(0)
+    let v_input = vals.remove(0)
+    let v_query = vals.remove(0)
+    let v_deps = vals.remove(0)
+    let v_fk = vals.remove(0)
+    let v_bk = vals.remove(0)
+    let v_bound = vals.remove(0)
+    let v_fact = vals.remove(0)
+    let v_source_len = vals.remove(0)
+    let v_node_count = vals.remove(0)
+    let v_valid_until = vals.remove(0)
+    let v_diag = vals.remove(0)
+    let v_pd = vals.remove(0)
+    let v_plen = vals.remove(0)
+    let payload = payload_box.remove(0)
+    let integrity = integrity_box.remove(0)
+    if (!is_digits(v_source_len.clone()) || !is_digits(v_node_count.clone()) || !is_digits(v_valid_until.clone()) || !is_digits(v_diag.clone()) || !is_digits(v_plen.clone())) {
+        return "1,0"
+    }
+    if (!is_hex64(v_input.clone()) || !is_hex64(v_deps.clone()) || !is_hex64(v_fk.clone()) || !is_hex64(v_bk.clone()) || !is_hex64(v_bound.clone()) || !is_hex64(v_fact.clone()) || !is_hex64(v_pd.clone())) {
+        return "1,0"
+    }
+    // Outer integrity + payload checksum/length.
+    let prefix = frontend_cache_strip_integrity(record)
+    if (prefix.len() == 0) { return "2,0" }
+    if (blake3_hex(prefix) != integrity) { return "2,0" }
+    if (blake3_hex(payload.clone()) != v_pd) { return "2,0" }
+    if (payload.len() != parse_int(v_plen.clone())) { return "2,0" }
+    let decoded_rc = frontend_cache_decode_checked(payload.clone(), source_len, parse_int(v_node_count.clone()), rows_out)
+    if (decoded_rc != 0) { return from_int(decoded_rc) + ",0" }
+    // Missing stored identity => 11,17; missing current identity => 11,18.
+    if (v_schema == "" || v_profile == "" || v_overlay == "" || v_dialect == "" || v_generator == "" || v_artifact == "" || v_build_schema == "" || v_target == "" || v_stdlib == "" || v_grammar == "" || v_impl == "" || v_bridge == "" || v_tool == "" || v_input == "" || v_query == "" || v_deps == "" || v_fk == "" || v_bk == "" || v_bound == "" || v_fact == "") {
+        return "11,17"
+    }
+    if (current_missing(schema.clone(), profile.clone(), overlay_order.clone(), dialect_map.clone(), generator.clone(), artifact_digest.clone(), build_schema.clone(), target.clone(), build_stdlib.clone(), build_grammar.clone(), impl_id.clone(), build_bridge.clone(), tool.clone(), input_digest.clone(), query_kind.clone())) {
+        return "11,18"
+    }
+    // Raw provenance comparison (locates the exact differing axis; no key
+    // derivation needed for a refusal).
+    if (v_schema != schema) { return "8,1" }
+    if (v_profile != profile) { return "8,2" }
+    if (v_overlay != overlay_order) { return "8,3" }
+    if (v_dialect != dialect_map) { return "8,4" }
+    if (v_generator != generator) { return "8,5" }
+    if (v_artifact != artifact_digest) { return "8,6" }
+    if (v_build_schema != build_schema) { return "9,7" }
+    if (v_target != target) { return "9,8" }
+    if (v_stdlib != build_stdlib) { return "9,9" }
+    if (v_grammar != build_grammar) { return "9,10" }
+    if (v_impl != impl_id) { return "9,11" }
+    if (v_bridge != build_bridge) { return "9,12" }
+    if (v_tool != tool) { return "9,13" }
+    if (v_input != input_digest || parse_int(v_source_len.clone()) != source_len) { return "3,14" }
+    if (v_query != query_kind) { return "3,15" }
+    // Current keys derived once from the verified current identity.
+    let fk = frontend_identity_key(schema.clone(), profile.clone(), overlay_order.clone(), dialect_map.clone(), generator.clone(), artifact_digest.clone())
+    let bk = frontend_cache_build_key(build_schema.clone(), target.clone(), build_stdlib.clone(), build_grammar.clone(), impl_id.clone(), build_bridge.clone())
+    let cur_deps = if_deps(fk.clone(), bk.clone(), tool.clone(), deps_hint.clone())
+    if (fk == "" || bk == "" || cur_deps == "") { return "11,18" }
+    if (v_fk != fk) { return "8,0" }
+    if (v_bk != bk) { return "9,0" }
+    if (v_deps != cur_deps) { return "4,16" }
+    let diag_ok = if_diag(parse_int(v_diag.clone()))
+    // Existing bound admission over the recorded bound identity.
+    let base = restore_bound_admit(v_bound.clone(), bk.clone(), fk.clone(), 1, 1, 1, diag_ok, 1, cancelled)
+    if (base != 0) {
+        if (base == 8) { return "8,0" }
+        return from_int(base) + ",0"
+    }
+    // Bound reuse decision over the recorded fact key and the current one.
+    let cur_fact = frontend_fact_key(query_kind.clone(), "cst", bk.clone(), input_digest.clone(), cur_deps.clone(), fk.clone())
+    if (cur_fact == "") { return "11,18" }
+    let reuse = frontend_reuse_bound(v_fact.clone(), cur_fact, 1, 1, 1, cancelled)
+    if (reuse == 6) { return "7,0" }
+    if (reuse == 5) { return "8,0" }
+    if (reuse != 0) { return "2,0" }
+    if (now > parse_int(v_valid_until)) { return "10,0" }
+    return "0,0"
+}
+
+fn if_deps(fk Str, bk Str, tool Str, hint Str) Str {
+    if (hint.len() > 0) { return hint.clone() }
+    let bound = bound_build_identity(bk, fk)
+    if (bound == "") { return "" }
+    return frontend_cache_deps(bound, tool)
+}
+
+fn if_diag(value int) int {
+    if (value == 0) { return 1 }
+    return 0
+}
+
+// Public admission with caller-provided current dependency identity (used by
+// the incremental store conformance tests).
+pub fn frontend_cache_admit_report(record Str, schema Str, profile Str, overlay_order Str, dialect_map Str, generator Str, artifact_digest Str, build_schema Str, target Str, build_stdlib Str, build_grammar Str, impl_id Str, build_bridge Str, tool Str, input_digest Str, query_kind Str, deps Str, source_len int, now int, cancelled int) Str {
+    var sink = List<int>.new()
+    return admit_kernel(record, schema, profile, overlay_order, dialect_map, generator, artifact_digest, build_schema, target, build_stdlib, build_grammar, impl_id, build_bridge, tool, input_digest, query_kind, deps, source_len, now, cancelled, sink)
+}
+
+// Public admission for the example driver: dependency identity derives from
+// the current verified identity (no separate driver hash call).
+pub fn frontend_cache_admit_auto(record Str, schema Str, profile Str, overlay_order Str, dialect_map Str, generator Str, artifact_digest Str, build_schema Str, target Str, build_stdlib Str, build_grammar Str, impl_id Str, build_bridge Str, tool Str, input_digest Str, query_kind Str, source_len int, now int, cancelled int) Str {
+    var sink = List<int>.new()
+    return admit_kernel(record, schema, profile, overlay_order, dialect_map, generator, artifact_digest, build_schema, target, build_stdlib, build_grammar, impl_id, build_bridge, tool, input_digest, query_kind, "", source_len, now, cancelled, sink)
+}
+
+pub fn frontend_cache_admit_auto_rows(record Str, schema Str, profile Str, overlay_order Str, dialect_map Str, generator Str, artifact_digest Str, build_schema Str, target Str, build_stdlib Str, build_grammar Str, impl_id Str, build_bridge Str, tool Str, input_digest Str, query_kind Str, source_len int, now int, cancelled int, rows_out List<int>) Str {
+    return admit_kernel(record, schema, profile, overlay_order, dialect_map, generator, artifact_digest, build_schema, target, build_stdlib, build_grammar, impl_id, build_bridge, tool, input_digest, query_kind, "", source_len, now, cancelled, rows_out)
+}
+
+pub fn frontend_cache_admit(record Str, schema Str, profile Str, overlay_order Str, dialect_map Str, generator Str, artifact_digest Str, build_schema Str, target Str, build_stdlib Str, build_grammar Str, impl_id Str, build_bridge Str, tool Str, input_digest Str, query_kind Str, deps Str, source_len int, now int, cancelled int) int {
+    let report = frontend_cache_admit_report(record, schema, profile, overlay_order, dialect_map, generator, artifact_digest, build_schema, target, build_stdlib, build_grammar, impl_id, build_bridge, tool, input_digest, query_kind, deps, source_len, now, cancelled)
+    var ps = split(report, ",")
+    let first = ps.remove(0)
+    return parse_int(first)
+}
+
+// ---------------------------------------------------------------------------
+// Guarded write-back
+// ---------------------------------------------------------------------------
+
+pub fn frontend_cache_prepare_ok(record Str, source_len int) int {
+    var vals = List<Str>.new()
+    var payload_box = List<Str>.new()
+    var integrity_box = List<Str>.new()
+    if (parse_record(record.clone(), vals, payload_box, integrity_box) != 0) { return 0 }
+    let integrity = integrity_box.remove(0)
+    let payload = payload_box.remove(0)
+    let prefix = frontend_cache_strip_integrity(record)
+    if (prefix.len() == 0) { return 0 }
+    if (blake3_hex(prefix) != integrity) { return 0 }
+    if (payload.len() == 0) { return 0 }
+    // payload_digest is field index 24, payload_len 25, node_count 21.
+    var idx = 0
+    var pd = ""
+    var plen = 0
+    var nodes = 0
+    for (vals.len() > 0) {
+        let val = vals.remove(0)
+        if (idx == 21) { nodes = parse_int(val.clone()) }
+        if (idx == 24) { pd = val.clone() }
+        if (idx == 25) { plen = parse_int(val.clone()) }
+        idx = idx + 1
+    }
+    if (idx != 26) { return 0 }
+    if (blake3_hex(payload.clone()) != pd) { return 0 }
+    if (payload.len() != plen) { return 0 }
+    var rows = List<int>.new()
+    if (frontend_cache_decode_checked(payload, source_len, nodes, rows) != 0) { return 0 }
+    return 1
+}
+
+pub fn frontend_cache_publish_code(record Str, source_len int, cancelled int, stale_version int, restore_ok int, commit_ok int, native_ok int) int {
+    let prepare_ok = frontend_cache_prepare_ok(record, source_len)
+    return publish_guarded_code(prepare_ok, commit_ok, native_ok, cancelled, stale_version, restore_ok)
+}
+
+// Guarded decision when the Auto driver already performed the prepare check
+// in the same execution (record constructed + payload decoded + checksummed).
+pub fn frontend_cache_publish_guarded(prepare_ok int, cancelled int, stale_version int, restore_ok int, commit_ok int, native_ok int) int {
+    return publish_guarded_code(prepare_ok, commit_ok, native_ok, cancelled, stale_version, restore_ok)
+}

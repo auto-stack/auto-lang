@@ -19,6 +19,7 @@ ace-source-query = { path = "../../crates/source-query" }
 ace-av = { path = "../../crates/av" }
 ace-av-core = { path = "../../crates/av-core" }
 ace-lowering = { path = "../../crates/lowering" }
+ace-artifacts = { path = "../../crates/artifacts" }
 ace-syntax-runtime = { path = "../../crates/syntax-runtime" }
 ace-syntax-grammar = { path = "../../crates/syntax-grammar" }
 serde_json = { version = "1", optional = true }
