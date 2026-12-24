@@ -20,7 +20,7 @@ total_steps: 6
 
 2026-12-24 · r2。Gen1 只提供 `debug`、`release`。原生开发统一走直接 AC，优化构建暂借 A2R 使用 LLVM。原 A2R 参数保留为内部回归对照，取消 rustc Cranelift 实验。
 
-2026-12-24 · r1。用户同意统一 Gen1 开发入口。接 [1447](1447-m4-aace-gen1-preparation-cache.md) 的预制复用与 [1448](1448-m4-aace-gen1-direct-ac.md) 的直接原生编译器。两案均复审合入 `aace-dev` 后启动。
+2026-12-24 · r1。用户同意统一 Gen1 开发入口。接 [1447](archive/1447-m4-aace-gen1-preparation-cache.md) 的预制复用与 [1448](archive/1448-m4-aace-gen1-direct-ac.md) 的直接原生编译器。两案均复审合入 `aace-dev` 后启动。
 
 ## 1. 目标
 

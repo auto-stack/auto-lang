@@ -8,7 +8,7 @@
 
 ## 1. Spark 首批与分工
 
-**交接顺序。** 四案均已在 Spark 复审并合入，最新交付为 1441 的 `aace-dev@eef2784946`。1440 的工程检查已由 UI-289 接入 LSP。1430、1446 已交，优先给 [1432 同版复验](v06-m4-delivery-roadmap.md#entry)安排资源。解析器仓 [021 r3](../../../../auto-parser/docs/plans/archived/021-aace-frontend-integration-and-m4-m5-parity.md#m4-handoff) 已归档 7/7，027 已交候选。
+**交接顺序。** 四案均已在 Spark 复审并合入，最新交付为 1441 的 `aace-dev@eef2784946`。1440 的工程检查已由 UI-289 接入 LSP。1430、1446 和 1432 已交，实际采用前复核 [M4 事件入口与生成器版本](v06-m4-delivery-roadmap.md#remaining)。解析器仓 [021 r3](../../../../auto-parser/docs/plans/archived/021-aace-frontend-integration-and-m4-m5-parity.md#m4-handoff) 已归档 7/7，027 已交候选。
 
 **与 [M4 第五批](v06-m4-delivery-roadmap.md#gen1) 的交接。** 1447 缓存 Gen1 编译器预制件，1444 校验前端生成与恢复的身份，分别管理缓存和失效。1449 选择 Gen1 构建模式（`debug` 或 `release`）并记录实际后端，M5 仍单独标识 ACE 实现、宿主与用户目标。四案交付不依赖 1449，正式交接时核对实际采用的构建模式、后端和工具身份。
 
@@ -19,7 +19,7 @@
 | [1443 · 检查会话](../../plans/archive/1443-m5-aace-check-session.md) · 已归档 5/5 · `80f790677b` | 1431 工程检查与原始诊断行 | 新增 `aac/driver/check_session.at` 与 `editor_diagnostics.rs` 7 例；两会话交错真实结果，核请求代、入口名/快照准入、取消、工具失败、持有/关闭/末次释放、槽复用与容量边界；SD-01 写入 `aac-service-boundary.md`。[报告](../../reports/plan-1443.md) · [复审](../../reviews/plan-1443.md) | 1440 的后续服务化、AGE 与 LSP；M8.5 复核跨端 |
 | [1444 · 解析缓存](../../plans/archive/1444-m5-aace-frontend-cache.md) · 已归档 5/5 · `3833e43316` | 1437 恢复策略、1438 真实生成包、已有 Auto 身份及存储 | `aac/store/frontend_cache.at`、增量 `store.rs` 测试与专用示例。独立进程重开，换包错代拒绝且修复后真命中 | SDK、查询与目标切换 |
 
-**交付基面。** 首批从含 1437、1438、[1440](../../plans/archive/1440-m4-aace-project-check.md) 的 `aace-dev@68a8f25d8` 起步，交接核至 `eef2784946`。沿用 1428 的 `profiles.locked.json` 对应 `auto-parser@8125b5c`，候选包单独验证。后续各案从实际采用的研发提交独立建树，避开 1432 的语义实现、共享测试注册、语料清单和比较器。需要共改时明确单一负责人，合入前按差额复跑。仅在 Spark 主检出维护计划与取号。
+**交付基面。** 首批从含 1437、1438、[1440](../../plans/archive/1440-m4-aace-project-check.md) 的 `aace-dev@68a8f25d8` 起步，交接核至 `eef2784946`。沿用 1428 的 `profiles.locked.json` 对应 `auto-parser@8125b5c`，候选包单独验证。后续各案从实际采用的研发提交独立建树，保留 1432 的语义实现、语料清单和比较器，核对 M4 后续使用的生成包与缓存差额。需要共改时明确单一负责人，合入前按差额复跑。仅在 Spark 主检出维护计划与取号。
 
 **1441 回填（2026-12-24）。** 交付提交 `aace-dev@eef2784946`（六提交：`ac6d089b64`、`b44fd6ad74`、`9ee9d11c4c`、`290ba150e7`、`e024721bd3`、`eef2784946`）。命令 `python3 scripts/aace-module-dependencies.py --assembled <dir> [--assembled <dir>] --check`，调用点清单与所有者在依赖指南 `docs/guides/aace-module-dependencies.md`（随交付在 `aace-dev`）。
 

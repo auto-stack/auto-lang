@@ -108,7 +108,7 @@ M4 用显式选择并行运行生成版和手写版。共同能力按相同输�
 
 #### 2026-12-23 · M4 第三批与 M5 前置交付
 
-[第三批](strategy/v06-m4-delivery-roadmap.md#spark-third)语言仓三案已在 Spark 复审归档，交付范围为 `aace-dev@c0db8f28f`。生产线、宿主采用与跨端验收分别核对。1432 的比较器和连续编辑已在专树提交。[1430](../reports/plan-1430.md) 已交受检事件，1432 已同步该交件并冻结七类样本，正在[同版复验](strategy/v06-m4-delivery-roadmap.md#spark-second)。
+[第三批](strategy/v06-m4-delivery-roadmap.md#spark-third)语言仓三案已在 Spark 复审归档，交付范围为 `aace-dev@c0db8f28f`。生产线、宿主采用与跨端验收分别核对。[1430](../reports/plan-1430.md) 的受检事件已由 [1432](../reports/plan-1432.md) 回放。`aace-dev@8472c2b47a` 已合入比较器、连续编辑与七类回放。Config 样本须[同版重建](../reports/plan-1432.md#generator-audit)，七类样本的生成版对等与宿主采用仍待验证。
 
 | 边界 | 已交付 | 仍需验证 |
 |---|---|---|
@@ -122,7 +122,7 @@ M4 用显式选择并行运行生成版和手写版。共同能力按相同输�
 
 #### 2026-12-23 · M4 宿主交付与 M5 提前实施提案
 
-**M4 的交付对象。** 1432 负责同版语义复验和宿主交接。[UI-289](../../../auto-ui/docs/reports/plan-289.md) 已在 Spark 接入 1440 的工程诊断，事件样本待 1432 交接后补验。AGE 和组件的正式接入按 [UI 分工](strategy/v06-m4-delivery-roadmap.md#closure)分别验收。验收时须追溯实际运行的生成包、作者输入与受检产物。为提前验证编辑入口，先把 1431 的工程检查从测试驱动中引出。在 `aace-dev` 暴露可独立调用的只检查路径，输出文件相对字节范围、阶段、诊断码及版本。没有位置的错误显式保留，不从展示文本猜测。旧的 `check_ace_project` 还承担声明与测试发现，局部诊断接入不得替换或伪造这两项。组件事件由 1430 提供，宿主调用与替代顺序见[收尾表](strategy/v06-m4-delivery-roadmap.md#closure)。
+**M4 的交付对象。** 1432 已交七类观测和只读宿主对照。[UI-289](../../../auto-ui/docs/reports/plan-289.md) 已在 Spark 接入 1440 的工程诊断，事件样本在联合冻结时补验。AGE 和组件的正式接入按 [UI 分工](strategy/v06-m4-delivery-roadmap.md#closure)分别验收。验收时须追溯实际运行的生成包、作者输入与受检产物。为提前验证编辑入口，先把 1431 的工程检查从测试驱动中引出。在 `aace-dev` 暴露可独立调用的只检查路径，输出文件相对字节范围、阶段、诊断码及版本。没有位置的错误显式保留，不从展示文本猜测。旧的 `check_ace_project` 还承担声明与测试发现，局部诊断接入不得替换或伪造这两项。组件事件由 1430 提供，宿主调用与替代顺序见[收尾表](strategy/v06-m4-delivery-roadmap.md#closure)。
 
 **M5 可以先验证哪些接口。** 复用 1431 工程诊断、1437 严格恢复和 1438 的装配结果，在同一已审研发提交上分开验证四个问题。适用范围仍是研发线，验收后再组合。执行入口见 [M5 首批](strategy/v06-m5-delivery-roadmap.md#spark)。
 
@@ -133,7 +133,7 @@ M4 用显式选择并行运行生成版和手写版。共同能力按相同输�
 | 谁持有检查结果 | 按 [Design 79](79-amp-unified-meta-programming.md#amp-m4-m6)在 Auto 层管理会话、请求代和结果持有。沿用 1431 原始行及发布条件 | 同名重开、取消和迟到不可覆盖新结果，最后一个持有者释放后旧句柄不可再取值 |
 | 什么可以复用 | 在真实读取处核对前端六轴、构建身份、源码和依赖。1437 的 scalar 记录与生成包身份分开 | 独立进程恢复，错代拒用，冷建修复后下一次真命中。不可把调用身份函数的单测当作缓存命中 |
 
-**交汇条件。** 先用同一普通工程验证诊断与会话，再用同一生成包验证 SDK 与缓存。1432 交付后补受检事件，按实际调用方决定稳定接口。上述接口先作为研发接口，不承诺长期 wire 格式，不暴露 Rust 私有布局，不改变产品默认入口。M4 签收不依赖 M5 整批完成，M5 正式签收仍要接收 M4 实际版本和消费者差额。
+**交汇条件。** 先用同一普通工程验证诊断与会话，再用同一生成包验证 SDK 与缓存。1432 的受检事件探针已可重放。下一步按[UI 两案的输入](strategy/v06-m4-delivery-roadmap.md#closure)提供工程外可调用的受检结果，区分作者输入、检查代次、实参绑定、执行效果与错误位置。上述接口先作为研发接口，不承诺长期 wire 格式，不暴露 Rust 私有布局，不改变产品默认入口。M4 签收不依赖 M5 整批完成，M5 正式签收仍要接收 M4 实际版本和消费者差额。
 
 <a id="m4-spec-param-hir"></a>
 
@@ -141,7 +141,7 @@ M4 用显式选择并行运行生成版和手写版。共同能力按相同输�
 
 - **修复前的行为。** 在 `plan-1430-dev@dcbc3f20b` 上，`AAC1047_HIR=events` 绕开 `mode == "mir"` 的源码文本改写 `desugar_spec_dispatch`（符合 PLAN-1430 §5.3，保住了作者原始跨度与 `INFER|-97`），但受检 HIR（`aac/hir/core_records.at` + `aac/hir/core_hir.at`）原无 `spec-item` 值类型表示，导致 `fn read(x Tag) int` 在发布入口返回 `hir_unsupported()`（`-30`）。
 - **已交付实现（方案 A）**：已合入 `aace-dev@c25b9f451`（实施 `e62eb265e` + SD-01 `c25b9f451`）。在 `core_records.at` 为具 ≥1 个 witness 的 `spec-item` lane 登记既有 `enum_marker`（`-6`）行；在 `core_hir.at` 的参数/绑定/返回边界插 `enum_pack_op` 包装并将 spec 接收者方法调用降为每 `(spec, method)` 合成的闭合派发函数（`enum_guard_op` + `enum_project_op` + 具体 `method_decl`）；补齐 `typecheck.at` 的绑定/返回 witness 校验与 `lower_base.at` 非 `move` 记录形参 `clone_instruction()` 对齐。**零 MIR/ABC/AV 格式变更、零源码文本重解析**，与 RACE PLAN-1088 语义齐平。见[归档计划](../plans/archive/1446-m4-aace-spec-param-hir.md) · [交付报告](../reports/plan-1446.md) · [复审记录](../reviews/plan-1446.md)。
-- **事件入口已复验。** [1430](../reports/plan-1430.md) 在含 1446 的基面复审合入 `aace-dev@5747df5bf`。在 `AAC1047_HIR=events` 下，`checked_events.rs` 的具名 spec 正例已从拒绝改为发布 ABC，`Set(7)` 后状态为 7。处理器和普通函数的坏实参均按作者跨度报 `INFER|-97`。受约束泛型的拒绝有独立断言，泛型函数自身发布仍未验。1432 负责同版复验，1449 负责在两种 Gen1 模式下重放。
+- **事件入口已复验。** [1430](../reports/plan-1430.md) 在含 1446 的基面复审合入 `aace-dev@5747df5bf`。在 `AAC1047_HIR=events` 下，`checked_events.rs` 的具名 spec 正例已从拒绝改为发布 ABC，`Set(7)` 后状态为 7。处理器和普通函数的坏实参均按作者跨度报 `INFER|-97`。受约束泛型的拒绝有独立断言，泛型函数自身发布仍未验。1432 已核 Counter 参考轨迹，1449 负责在两种 Gen1 模式下重放。
 
 <a id="m4-gen1"></a>
 
