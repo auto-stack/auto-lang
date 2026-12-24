@@ -1910,6 +1910,9 @@ impl WebEmitter {
         {
             // Dynamic lists (`List` = Vec<serde_json::Value>) must accept
             // ints, strings and nested arrays without forcing a typed Vec.
+            if matches!(&expr.kind, ExprKind::ArrayLit(elems) if elems.is_empty()) {
+                return Ok("serde_json::json!([])".to_string());
+            }
             return Ok(format!("serde_json::json!({s})"));
         }
         if ty == RType::Char && expected == Some(&RType::I64) {
