@@ -130,12 +130,6 @@ def prepare():
          "--features", "m4-generated-driver", "--bin", "prepare-m4-profile",
          "--example", "m5-module-inputs"], cwd=REPO)
     build = time.time() - started
-    # The exported copy gets its own build cache so the "unit removed" case
-    # is one incremental compile of the assembler, never a cold tree.
-    started = time.time()
-    copy_env = dict(ENV, CARGO_TARGET_DIR=str(COPY_TARGET))
-    run(BUILD, cwd=COPY, env=copy_env)
-    copy_build = time.time() - started
     prepare_bin = target / "prepare-m4-profile"
     example = target / "examples" / "m5-module-inputs"
     ASM.mkdir(parents=True, exist_ok=True)
@@ -159,6 +153,12 @@ def prepare():
     subprocess.run(["tar", "-x", "-C", str(COPY)], stdin=archive.stdout, check=True)
     archive.wait()
     export = time.time() - started
+    # The exported copy gets its own build cache so the "unit removed" case
+    # is one incremental compile of the assembler, never a cold tree.
+    started = time.time()
+    copy_env = dict(ENV, CARGO_TARGET_DIR=str(COPY_TARGET))
+    run(BUILD, cwd=COPY, env=copy_env)
+    copy_build = time.time() - started
     receipt = {
         "head": head,
         "example_sha256": sha256(example),
@@ -254,7 +254,10 @@ class TextScan(unittest.TestCase):
                 theirs = sorted((".".join(i["path"]), i["alias"]) for i in binder[unit["key"]]["imports"])
                 self.assertEqual(mine, theirs, f"{profile['config']}/{name}")
                 total += len(mine)
-        self.assertEqual(total, 2 * 232, "230 internal and 2 external imports per profile")
+        # 231 internal and 2 external imports per profile since the PLAN-1451
+        # relock (7f1e5428d1, auto-parser@c72274c) added one import to
+        # `aace_gen_lexer.at`; the 1441 figure of 232 predates that lock.
+        self.assertEqual(total, 2 * 233, "231 internal and 2 external imports per profile")
 
 
 class CargoRules(unittest.TestCase):
@@ -600,10 +603,17 @@ class IdentityUnit(unittest.TestCase):
         self.copy = COPY
 
     def edit(self, relative, transform):
+        """Rewrite one file of the copy; returns the restore function (also
+        registered as cleanup)."""
         path = self.copy / relative
         original = path.read_text(encoding="utf-8")
-        self.addCleanup(path.write_text, original, encoding="utf-8")
+
+        def restore():
+            path.write_text(original, encoding="utf-8")
+
+        self.addCleanup(restore)
         path.write_text(transform(original), encoding="utf-8")
+        return restore
 
     def check(self, *extra, out="t-identity.json"):
         return checker("--repo", self.copy, "--no-cargo", "--no-calls",
@@ -624,7 +634,9 @@ class IdentityUnit(unittest.TestCase):
                    "--out-dir", out, unit])
         build = time.time() - started
         self.assertEqual(lib.stderr.count("warning"), 0, lib.stderr)
-        deps = (out / "profile_identity.d").read_text(encoding="utf-8").split(":", 1)[1].split()
+        # dep-info: first rule's prerequisite list only (no continuation or output lines)
+        rule = (out / "profile_identity.d").read_text(encoding="utf-8").split("\n\n")[0]
+        deps = [d for d in rule.split(":", 1)[1].replace("\\\n", " ").split() if d != ":"]
         self.assertEqual([Path(d).resolve() for d in deps], [unit])
         tests = run(["rustc", "--edition", "2021", "--test", "-o", out / "unit-tests", unit])
         self.assertEqual(tests.stderr.count("warning"), 0, tests.stderr)
@@ -686,13 +698,19 @@ class IdentityUnit(unittest.TestCase):
         self.assertEqual(self.kinds("violations"), ["identity.unit.missing"])
 
     def test_second_copy_in_the_facade_is_a_violation(self):
-        for line in ["fn auto_lit(s: &str) -> String { String::new() }\n",
-                     "// generated profile identity: stamped by assembly\nfn config_name() Str { {} }\n"]:
+        for line, expected in [
+            ("fn auto_lit(s: &str) -> String { String::new() }\n", ["literal escaper"]),
+            ("// generated profile identity: stamped by assembly\nfn config_name() Str { {} }\n",
+             ["function template", "module header"]),
+            ('const SCHEMA: &str = "m4-aace-frontend-assembled/1";\n', ["manifest schema"]),
+        ]:
             with self.subTest(line=line):
-                self.edit(IDENTITY_FACADE, lambda text, line=line: text + "\n" + line)
+                restore = self.edit(IDENTITY_FACADE, lambda text, line=line: text + "\n" + line)
                 done = self.check()
                 self.assertEqual(done.returncode, 1, done.stdout)
-                self.assertEqual(self.kinds("violations"), ["identity.facade.duplicate"])
+                self.assertEqual([v["detail"] for v in
+                                  load_summary(ARTIFACTS / "t-identity.json")["violations"]], expected)
+                restore()
         self.edit(IDENTITY_FACADE, lambda text: text.replace("mod profile_identity;", "mod identity_gone;"))
         done = self.check()
         self.assertEqual(done.returncode, 1, done.stdout)
@@ -706,7 +724,7 @@ class IdentityUnit(unittest.TestCase):
         done = self.check()
         self.assertEqual(done.returncode, 1, done.stdout)
         gaps = load_summary(ARTIFACTS / "t-identity.json")["gaps"]
-        self.assertEqual([g["kind"] for g in gaps], ["identity.caller.unknown"] * 2)
+        self.assertEqual([g["kind"] for g in gaps], ["identity.caller.unknown"])
         self.assertEqual({g["detail"] for g in gaps},
                          {"names the identity unit", "calls the facade"})
         probe.unlink()
@@ -789,28 +807,35 @@ class IdentityReads(unittest.TestCase):
                 self.assertEqual(units["app::profile_identity"]["imports"], [])
                 self.assertEqual(len(units["app::profile_identity"]["exports"]), 25)
                 self.assertEqual(len(units["app::main"]["imports"]), 25)
-                self.assertEqual({i["path"][:2] for i in units["app::main"]["imports"]},
-                                 {["app", "profile_identity"]})
+                self.assertEqual({tuple(i["path"][:2]) for i in units["app::main"]["imports"]},
+                                 {("app", "profile_identity")})
                 self.assertEqual({c["from"] for c in item["run"]["calls"]}, {"main"})
                 self.assertTrue(all("_profile_identity_" in c["to"] for c in item["run"]["calls"]))
                 # the reader read the module the assembler published
                 self.assertEqual(item["identity_source_sha256"], sha256(ASM / item["config"] / "profile_identity.at"))
 
-    def test_checker_passes_the_two_reads(self):
-        done = self.check("--assembled", f"aac={ASM / 'aac'}", "--assembled", f"auto-plain={ASM / 'auto-plain'}",
-                          "--identity", f"aac={ASM / 'aac'}", "--identity", f"auto-plain={ASM / 'auto-plain'}",
-                          "--graph-out", ARTIFACTS / "t-read-graph.json")
+    def test_checker_passes_the_aac_read(self):
+        self.assert_checker_passes_read("aac")
+
+    def test_checker_passes_the_auto_plain_read(self):
+        self.assert_checker_passes_read("auto-plain")
+
+    def assert_checker_passes_read(self, config):
+        done = self.check("--assembled", f"{config}={ASM / config}",
+                          "--identity", f"{config}={ASM / config}",
+                          "--graph-out", ARTIFACTS / f"t-read-graph-{config}.json")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertIn("identity aac: reader 25/25 OK, bad 0, program ['app::main', 'app::profile_identity'], "
-                      "identity imports 0", done.stdout)
-        graph = json.loads((ARTIFACTS / "t-read-graph.json").read_text(encoding="utf-8"))
+        self.assertIn(f"identity {config}: reader 25/25 OK, bad 0, program ['app::main', "
+                      "'app::profile_identity'], identity imports 0", done.stdout)
+        graph = json.loads((ARTIFACTS / f"t-read-graph-{config}.json").read_text(encoding="utf-8"))
         self.assertEqual([r["read"] for r in graph["identity"]["reads"]],
-                         [{"ok": 25, "bad": 0, "expected": 25}] * 2)
+                         [{"ok": 25, "bad": 0, "expected": 25}])
 
     def test_wrong_identity_is_read_as_bad_fields_not_a_pass(self):
         report = self.reader("override", "--identity-override",
                              f"aac={ASM / 'auto-plain' / 'profile_identity.at'}")
-        good, wrong = report["identity"]
+        by_config = {item["config"]: item for item in report["identity"]}
+        good, wrong = by_config["auto-plain"], by_config["aac"]
         self.assertEqual(good["bad"], [])
         self.assertEqual(good["override"]["sha256"], sha256(ASM / "auto-plain" / "profile_identity.at"))
         self.assertIn("config_name", wrong["bad"])

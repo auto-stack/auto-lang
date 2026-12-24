@@ -819,16 +819,35 @@ def check_calls(rows: list[dict], repo: Path):
 # identity (PLAN-1457)
 # --------------------------------------------------------------------------
 
+TEST_MODULE = re.compile(r"#\[cfg\(test\)\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?mod\s+" + IDENT + r"\s*\{")
+
+
 def rust_code(source: str, drop_tests: bool = True):
     """Blank out comments and string bodies of Rust text; keep offsets and
-    newlines. With `drop_tests` nothing after the `#[cfg(test)]` module is
-    scanned (the unit's own tests may name the unit)."""
+    newlines. With `drop_tests` each `#[cfg(test)] mod ... { ... }` block is
+    blanked (the unit's own tests may name the unit); only the brace-balanced
+    block is, so code placed after it is still scanned."""
     text, _ = strip_comments_and_strings(source)
-    if drop_tests:
-        at = text.find("#[cfg(test)]")
-        if at >= 0:
-            text = text[:at] + "".join("\n" if c == "\n" else " " for c in text[at:])
-    return text
+    if not drop_tests:
+        return text
+    out, at = [], 0
+    while True:
+        hit = TEST_MODULE.search(text, at)
+        if not hit:
+            out.append(text[at:])
+            return "".join(out)
+        out.append(text[at:hit.start()])
+        depth, i = 0, hit.end() - 1
+        while i < len(text):
+            if text[i] == "{":
+                depth += 1
+            elif text[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            i += 1
+        out.append("".join("\n" if c == "\n" else " " for c in text[hit.start():i + 1]))
+        at = i + 1
 
 
 def line_of(text: str, offset: int) -> int:
@@ -1218,12 +1237,19 @@ def main(argv=None):
                    + ", ".join(f"{k}={v}" for k, v in sorted(by_class.items())))
     for item in violations:
         path = item.get("path")
-        if path:
+        if path and "rule" in item:
             out.append(f"VIOLATION {item['rule']} {item['start']} -> {item['end']} "
                        f"({item['end_path']})")
             out.append(f"  reason: {item['reason']}")
             out.append("  path: " + " -> ".join(
                 f"{e['from']} -> {e['to']} [{'; '.join(c['kind'] + ('' if not c['target'] else ' ' + c['target']) for c in e['conditions'])}]"
+                for e in path))
+        elif path and "start" in item:
+            out.append(f"VIOLATION {item['kind']} {item['start']} -> {item['end']} ({item['where']})")
+            out.append(f"  reason: {item['reason']}")
+            out.append("  path: " + " -> ".join(
+                f"{e['from']} -> {e['to']} [{'; '.join(c['kind'] + ' ' + c.get('item', c.get('text', ''))
+                                             for c in e['conditions'])}]"
                 for e in path))
         else:
             out.append(f"{item['kind']}: {item['where']}: {str(item.get('detail'))[:240]}")
