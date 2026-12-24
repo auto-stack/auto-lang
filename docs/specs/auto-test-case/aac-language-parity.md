@@ -144,8 +144,8 @@ PLAN-1141 已把适配器侧的接入缺口（`av_channel`、`result`、`artifac
   清单里的 `verified`
   只能由干净比较报告经 `promote_verified_rows` 晋级，构建阶段不得预设。
 - **格式差异与树差异分开判**：两端转储先把无符号节点哨兵还原为有符号再比行数。
-  哨兵写法不同（`n4294967294` 对 `n-2`）只是格式；归一后仍不同的行数才是
-  两端产出了不同的树，该行数写入重放表。
+  哨兵写法不同（`n4294967294` 对 `n-1`，即 `u32::MAX - k -> -k`）只是格式；
+  归一后仍不同的行数才是两端产出了不同的树，该行数写入重放表。
 - **独立 Config 用例**：`language.suite.ad` 没有 `config-document` 用例。配置类
   使用 PLAN-1429 由 `auto-parser` 生成的独立样本包
   `tests/aac-syntax/fixtures/aace-domain-rows/{conf-a,conf-b}`，不计入公共分母，
@@ -155,10 +155,12 @@ PLAN-1141 已把适配器侧的接入缺口（`av_channel`、`result`、`artifac
   现有宿主入口跑通只证明该条参考路径，不证明宿主已接入 AACE。
 - **实测基线（`aace-dev`，Spark Linux ARM64）**：普通函数两端一致且执行值为
   用例自带的 `14`；别名、借用、插值与 AGE `1095` 在 `scalar` 档两端均解析出错并
-  恢复成不同的树（哨兵归一后分别有 35、19、241、14 行不同）；Rust 受检车道对
-  别名停在 `resolve`，对借用与 AGE 停在 `bind`；配置类结构回读通过；增量样本
-  错误步与修复步串联后与干净解析一致，但两步的复用声明数均为 0。这些是待上游
-  对齐的具名差异，不是通过项。
+  恢复成不同的树；按仓内约定 `u32::MAX - k -> -k` 归一已知哨兵后 CST 行差为 0
+  （PLAN-1432 曾以双补码归一记录 alias 35、borrow 19、interpolation 241、age 14
+  行差异，为错误映射产生的伪差异，PLAN-1452 更正）；Rust 受检车道对别名停在
+  `resolve`，对借用与 AGE 停在 `bind`，插值到 `typecheck`；配置类结构回读通过；
+  增量样本错误步与修复步串联后与干净解析一致，但两步的复用声明数均为 0。这些
+  是待上游对齐的具名差异，不是通过项。
 
 #### 5.1.1 按实际配置与执行身份的生成前端晋级（M4 / PLAN-1452 SD-01）
 
@@ -177,16 +179,19 @@ PLAN-1141 已把适配器侧的接入缺口（`av_channel`、`result`、`artifac
   包绑定闭合源码摘要、生成器版本、GrammarId/锁与二进制摘要，缺失或陈旧时具名
   拒绝，不在测试内编译。适用配置：普通函数 `scalar`，别名/借用/插值 `auto`，
   `1095` `age-h0`（Counter 补充 `age-component`），配置 `config-document`（独立
-  `conf-a/conf-b`），增量 `scalar`。原 `scalar` 差异（35/19/241/14 行）单独复算。
+  `conf-a/conf-b`），增量 `scalar`。原 `scalar` 树差异按正确哨兵归一后为 0 行
+  （1432 的 35/19/241/14 为错误双补码归一的伪差异，本案更正并重测）；scalar
+  检查车道停在 `resolve`/`bind`/`typecheck` 的差异仍单列。
 - **语义与执行者如实记录**：别名/借用/AGE 的名称、类型、受检 HIR/MIR/ABC 由已
   制备的 `AAC1053_GEN1_DIR` 编译入口执行（该入口在本树注册手写 `aac`
   `semantic_frontend`，测试同时核对其源码身份）；普通函数另经生成前端闭合
   驱动追到真实共享 binding/typecheck/core HIR/base MIR/ABC，`14` 与改常量后的
   `17` 由 ABC 实际执行得到；插值与 AGE Counter 的真实事件即 1430 入口。记录
   `actual_runner` 和 `applicable.pipeline_runner`，不由历史函数名推断后端。
-- **哨兵、原始差异与负控**：仅已知无符号节点哨兵可按数值等价还原为有符号；
-  未知 10 位 `n4...` 哨兵保留原文并由 `normalize_replay_sentinels` 报出，继续
-  计为内容差异，不改语法树内容。插值在 `auto` 档保留 Rust 原始语法树与生成/手写
+- **哨兵、原始差异与负控**：仅已知无符号节点哨兵可按 `u32::MAX - k -> -k`
+  （k=1..4）还原为 Auto 表示，独立 `4294967295 -> -1` 用于字段位；未知 10 位
+  `n4...` 哨兵保留原文并由 `normalize_replay_sentinels` 报出，继续计为内容差异，
+  不改语法树内容。插值在 `auto` 档保留 Rust 原始语法树与生成/手写
   归一化树的 903 行差异，以及手写对生成单行虚拟跨度差异；分隔符错例固定为
   `source.fstr-syntax` `37..38` 无捕获、无 ABC。V-04 覆盖删行、替换样本、执行者
   互换、旧包、错阶段、错误值、偏移一字节、未知哨兵、假成功、`none:` 与篡改

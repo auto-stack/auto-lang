@@ -1109,11 +1109,12 @@ fn check_execution_identity(
     }
 }
 
-/// Normalize only the known unsigned node-sentinel encodings to their
-/// signed representation (`n4294967294` -> `n-2`, ..., `n4294967291` ->
-/// `n-5`; standalone `4294967295` -> `-1`). Any other 10-digit `n4...`
-/// sentinel is returned unchanged and reported in the second vector so a
-/// difference can never be hidden by a broad normalization rule.
+/// Normalize only the known unsigned node-sentinel encodings to the Auto
+/// representation (`u32::MAX - k -> -k` for k=1..4: `n4294967294` -> `n-1`,
+/// `n4294967293` -> `n-2`, `n4294967292` -> `n-3`, `n4294967291` -> `n-4`;
+/// standalone `4294967295` -> `-1` for the NO_FIELD/field bit). Any other
+/// 10-digit `n4...` sentinel is returned unchanged and reported in the
+/// second vector so a difference can never be hidden by a broad rule.
 pub(crate) fn normalize_replay_sentinels(dump: &str) -> (String, Vec<String>) {
     let bytes = dump.as_bytes();
     let mut out = String::with_capacity(dump.len());
@@ -1129,14 +1130,17 @@ pub(crate) fn normalize_replay_sentinels(dump: &str) -> (String, Vec<String>) {
             let digits = &dump[i + 1..j];
             let mapped = if digits.len() == 10 {
                 match digits.parse::<u32>() {
-                    Ok(v @ (4294967291..=4294967295)) => Some(format!("n{}", v as i32)),
+                    Ok(4294967294) => Some("n-1"),
+                    Ok(4294967293) => Some("n-2"),
+                    Ok(4294967292) => Some("n-3"),
+                    Ok(4294967291) => Some("n-4"),
                     _ => None,
                 }
             } else {
                 None
             };
             if let Some(mapped) = mapped {
-                out.push_str(&mapped);
+                out.push_str(mapped);
             } else {
                 if digits.len() == 10 && digits.parse::<u32>().is_ok() {
                     unknown.push(format!("n{digits}"));

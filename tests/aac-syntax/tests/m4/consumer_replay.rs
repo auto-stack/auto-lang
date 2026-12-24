@@ -252,7 +252,7 @@ pub const FROZEN_REPLAY: &[ReplaySpec] = &[
         observed: Observed {
             pair: &["cst"],
             checked: "resolve",
-            remaining: 35,
+            remaining: 0,
         },
         applicable: ApplicableObserved {
             config: "auto",
@@ -288,7 +288,7 @@ pub const FROZEN_REPLAY: &[ReplaySpec] = &[
         observed: Observed {
             pair: &["cst"],
             checked: "bind",
-            remaining: 19,
+            remaining: 0,
         },
         applicable: ApplicableObserved {
             config: "auto",
@@ -324,7 +324,7 @@ pub const FROZEN_REPLAY: &[ReplaySpec] = &[
         observed: Observed {
             pair: &["cst"],
             checked: "typecheck",
-            remaining: 241,
+            remaining: 0,
         },
         applicable: ApplicableObserved {
             config: "auto",
@@ -360,7 +360,7 @@ pub const FROZEN_REPLAY: &[ReplaySpec] = &[
         observed: Observed {
             pair: &["cst"],
             checked: "bind",
-            remaining: 14,
+            remaining: 0,
         },
         applicable: ApplicableObserved {
             config: "age-h0",
@@ -1593,9 +1593,42 @@ fn v02_age_generated_h0_counter_scope_and_supplement() {
 fn v04_unknown_sentinel_stage_fake_success_and_unexecuted_promotion_are_refused() {
     // Unknown sentinel is named and never silently normalized.
     let (norm, unknown) =
-        normalize_replay_sentinels("n4294967294 n4294967291 n4000000000 n4294967289");
-    assert_eq!(norm, "n-2 n-5 n4000000000 n4294967289");
+        normalize_replay_sentinels("n4294967294^ n4294967292 n4294967291 n4000000000 n4294967289");
+    assert_eq!(norm, "n-1^ n-3 n-4 n4000000000 n4294967289");
     assert_eq!(unknown, vec!["n4000000000", "n4294967289"]);
+
+    // Raw Rust `n4294967294^` / `n4294967292` against handwritten/generated
+    // `n-1^` / `n-3`: equivalent known sentinels normalize to equality.
+    let (alias_src, alias_key) = load_case_source_and_key(ALIAS, "av");
+    let rust_alias = run_rust_scalar_reference(&alias_src, &alias_key);
+    assert!(rust_alias.canonical_cst.contains("n4294967294"));
+    let (rust_alias_norm, alias_unknown) = normalize_replay_sentinels(&rust_alias.canonical_cst);
+    assert!(alias_unknown.is_empty());
+    assert!(rust_alias_norm.contains("n-1^"));
+    assert!(!rust_alias_norm.contains("n4294967294"));
+    let hw_alias = generated_replay::observe_handwritten("scalar", &alias_src)
+        .expect("prepared handwritten scalar observer");
+    let (alias_diff, alias_first) =
+        generated_replay::line_diff(rust_alias_norm.trim_end(), &handwritten_cst(&hw_alias));
+    assert_eq!(
+        alias_diff, 0,
+        "known sentinel normalized alias CST: {alias_first}"
+    );
+
+    let (interp_src, interp_key) = load_case_source_and_key(INTERPOLATION, "av");
+    let rust_interp = run_rust_scalar_reference(&interp_src, &interp_key);
+    assert!(rust_interp.canonical_cst.contains("n4294967292"));
+    let (rust_interp_norm, interp_unknown) = normalize_replay_sentinels(&rust_interp.canonical_cst);
+    assert!(interp_unknown.is_empty());
+    assert!(rust_interp_norm.contains("n-3"));
+    let hw_interp = generated_replay::observe_handwritten("scalar", &interp_src)
+        .expect("prepared handwritten scalar observer (interpolation)");
+    let (interp_diff, interp_first) =
+        generated_replay::line_diff(rust_interp_norm.trim_end(), &handwritten_cst(&hw_interp));
+    assert_eq!(
+        interp_diff, 0,
+        "known sentinel normalized interpolation CST: {interp_first}"
+    );
 
     let (ordinary_src, ordinary_key) = load_case_source_and_key(ORDINARY, "av");
     let rust = run_rust_scalar_reference(&ordinary_src, &ordinary_key);
