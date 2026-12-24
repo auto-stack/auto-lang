@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1447
-status: execution_done
+status: reviewed
 feature_name: "M4 · Gen1 快速预制、分段计时与增量缓存"
 author: [Codex]
 created_at: 2026-12-24
@@ -10,7 +10,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 4
+current_step: 5
 total_steps: 6
 ---
 
@@ -86,7 +86,7 @@ Spark Linux ARM64，现有 Cargo、Rust stable、BLAKE3、A2R 和 §4 的 Gen1 �
 - [x] T-02 · work · 接 T-01，新增 `preparation_cache.rs`，在预制入口实现显式缓存、身份、兼容增量与强制冷建。V-01、02，AC-01。
 - [x] T-03 · work · 接 T-02，按 §5 分开复核发布组件，补并发、破损、回退测试。V-02～04，AC-02。
 - [x] T-04 · work · 接 T-03，实测 Gen0 优化与日常周转，补 `docs/guides/gen1-preparation-cache.md` 及 §6 全部验证，交 1449。AC-01、02。
-- [ ] T-05 · review · 接 T-04，独立复核 §6 与交接件，记录首败及修复。AC-03。
+- [x] T-05 · review · 接 T-04，独立复核 §6 与交接件，记录首败及修复。AC-03。
 - [ ] T-06 · merge · 接 T-05，核冻结并集与批量回归到期，合入 `aace-dev`，落实 SD-01、路线和归档，按守卫及材料规则清理。AC-04。
 
 ## 9. 复审记录
@@ -165,6 +165,8 @@ Spark Linux ARM64，现有 Cargo、Rust stable、BLAKE3、A2R 和 §4 的 Gen1 �
 2026-12-24 · stage: review · PLAN-1447 r2 · scope: final（独立复审子代理，独立上下文，未参与实现）· reviewed commit `f7a5aa6031` · outcome: **needs_fix** · next: work / 有界修复。主体验收 AC-01/02 通过：独立重放命中 0.17s（key `ed2dc29a`）、坏参数缓存反控 46.70s 有 `cache_refusals`/`quarantined_entries` 并隔离重建、运行库副本改身份 37.15s 新键冷建，Worker 14/257；库测试 14/14 0.26s；`git diff --check` 退出 0；首败与记录核对。发现 F-01（medium，指南 §6 将增量/冷建摘要写成 sha256 且 P 无匹配、§1 并存早期 0.224s/54.5s 与最终样本）、F-02（medium，缓存条目 `receipt.json`/命中 `produced_by.timings.total_ms=0`，`publish_ms` 未含条目发布耗时）、F-03（low，命中路径第二次写收据失败未清理暂存）、F-04（low，`--cold` 不校验既有坏条目时不记录拒用，仅需指南边界说明）；另有极短替换窗口/陈旧锁竞争/链接子工具绑定等非阻塞备注。评审原文待聚焦复看通过后写入 `docs/reviews/plan-1447.md`。
 
 2026-12-24 · stage: work · PLAN-1447 r2 · 有界修复 1 · 提交 `608b9b7b57` · F-01/F-02（及 F-03、F-04 说明）已修：指南 §1/§6 数值与收据/§9 统一并保留早期样本标注；`preparation_cache.rs` 在条目发布后计算最终 `total_ms` 并把条目发布耗时计入 `publish_ms`，在键锁内以同一最终字节更新条目 `receipt.json`，轮与条目收据一致；`restore_entry` 无旧备份时清除失败轮产生的新条目；命中第二次收据写失败清理暂存；补单测断言。验证：库过滤器 14/14（0.27s）；`spark_gen1` 3/3（11.52s，`final3-r2`）；固定组在 `prep-final3`/`run-final3` 重新准备 7.17s、运行 ace-aac-gen1 36 执行+13 排除/4.752s、ace-aac-bridge 11/0 排除/1.202s、`not_run=[]`（期间仅他案 cargo check/rustc，已记录）；真实冒烟 `final3-cache`：`final3-r1` 48.18s 未命中（key `cfa75ddb…`，entry receipt `total_ms=48010`、`publish_ms=54` 与轮收据逐项相同），`final3-r2` 0.25s 命中（`produced_by.timings` 同值），Worker 14；release 制备器 sha256 `14000745…`。T-01～T-04 保持完成，待独立复审聚焦复看。
+
+2026-12-24 · stage: review · PLAN-1447 r2 · final focused re-review · reviewed commit `608b9b7b57` · outcome: **pass** · next: merge / T-06。初审 `needs_fix` 的 F-01～F-04 已在 `608b9b7b57` 关闭（指南摘要/样本统一、条目与轮收据计时一致并在键锁内同字节更新、命中第二次写失败清暂存、`--cold` 边界说明）；聚焦复看确认 14/14 库测试 0.48s、`final3` 收据与 Worker 14、`run-final3` 固定组 36/11 通过、`git diff --check` 干净、SD-01 与实装一致。正式复审见 [docs/reviews/plan-1447.md](../reviews/plan-1447.md)。merge 闸门：按当前 `aace-dev@eef2784946` 变基/核映射、冻结复建与固定并集 `source_state==prepared_source_state`、合入、SD-01/路线/Design 78、归档清理。
 ## 10. 待澄清事项
 
 无待定开工条件。若稳定增量目录仍全量重编，由本案定位路径、嵌入输入与选项差异，记录命中边界。不能为追求数字省掉身份校验。
