@@ -110,3 +110,5 @@ Spark Linux ARM64，Auto 工程诊断、会话与 Rust 研究入口，沿用已�
 ## 10. 待澄清事项
 
 若工程请求需扩充公共协议，由会话负责人先交不兼容样本和版本方案，待接口裁定后接入。保持本案接口局限于研究入口。
+
+2026-12-25 · stage: work · 阻塞复查（保持 `executing`，3/6）。主检出 `master@50b4fd7901`：1454 仍 `executing`（有界修复 1 关闭 F-01，`current_step: 3/6`），F-02 未修并定性需 1440/1431 配置集/检查深度设计变更（`D-M4-1454-LSP-COMPONENT-CONFIG`），故 1455 仍 `drafting` 0/7，尚未生效。按 §5 T-04 仍不可开工；W=`310310e7d5` 保留于 `~/.codex/worktrees/lang-1458/auto-lang`（clean，`plan-1458-dev`），待 1454 修复通过、1455 快进落地复核并完成基面交接后再迁移复验。
