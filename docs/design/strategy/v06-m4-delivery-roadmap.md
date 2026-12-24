@@ -8,15 +8,15 @@
 
 ## 1. 当前实施顺序
 
-**UI-290 已交付真实会话采用，当前优先推进 UI-291 的真实接入，同时处理两项主线回归。** 语言仓 1449～1453 已全部复审合入。`aace-dev@80670887db` 已包含这五案，生成包采用 `auto-parser@c72274ca`。1454 尚未启动，当前可整理输入和差额。UI-290 采用提交为 `auto-ui/master@9e8b5db7`（[交付报告](../../../../auto-ui/docs/reports/plan-290.md)）。待 UI-291 实际采用提交齐备，再核完整版本清单并联合冻结。
+**UI-290、UI-291 均已交付真实采用，UI 三案实际采用提交齐备。** 语言仓 1449～1453 已全部复审合入。`aace-dev@80670887db` 已包含这五案，生成包采用 `auto-parser@c72274ca`。1454 尚未启动，当前可整理输入和差额。UI-290 采用提交为 `auto-ui/master@9e8b5db7`（[交付报告](../../../../auto-ui/docs/reports/plan-290.md)）。UI-291 采用提交为 `auto-ui/master@e5e897d2`（修复 `5edaca1e`，[交付报告](../../../../auto-ui/docs/reports/plan-291.md)）。可核完整版本清单并联合冻结。
 
 | 时序 | 工作 | 下一步放行条件 |
 |---|---|---|
 | 已交付 | [1451、1450](#remaining) → [1449](#gen1) → [1453、1452](#remaining) | 依次为 `9ed84a22fc`、`3282820921`、`270b915e54`、`d81cdb1f8d`、`80670887db`。这是实际合入记录。各案结果由 1454 在最终组合复验 |
-| 当前并行 | [UI-291 · 组件](#closure) · `executing` 0/6；UI-290 已归档 6/6 | UI-290 已交真实会话采用与失败反例。UI-291 核构建依赖和组件发射运行，待交实际采用提交及失败反例 |
+| 当前并行 | UI-290、[UI-291 · 组件](#closure) 均已归档 6/6 | UI-290 已交真实会话采用与失败反例。UI-291 已交组件发射采用与失败反例 |
 | 同期准备 | [1454](../../plans/1454-m4-aace-joint-signoff.md) · `drafting` 0/6 | 整理 M3/M3.5 已签收版本、实际采用的语言和 Parser 提交、工具、锁、生成摘要、回退组合与[复验范围](#parallel)。此时不计 T-01 完成 |
 | 同期处理回归 | AAC 基线负责人、Web 主线治理负责人 | 按[1450 批次](../../plans/.last-batch-regression.json)分头复现、核对输入并复验，交 1454 核销。保留原失败，禁止直接改摘要或删除检查 |
-| 联合冻结 | UI-290 已交付、UI-291 交付 → [1454 联合签收](#exit) | 核对 UI 三案实际采用提交与其余 §4 前置。重建两种模式，核生成前端和持久恢复，补验 UI-289 事件诊断，重跑真实 AGE、组件与里程碑批次。按结果签收 |
+| 联合冻结 | UI-290、291 已交付 → [1454 联合签收](#exit) | 核对 UI 三案实际采用提交与其余 §4 前置。重建两种模式，核生成前端和持久恢复，补验 UI-289 事件诊断，重跑真实 AGE、组件与里程碑批次。按结果签收 |
 | 签收后主线合流 | 1454 签收通过并归档 → [1455](#mainline) | 从冻结的 `master` 建专树，验证 `aace-dev` 合入结果与撤销路径。落地复核通过后，后续 M5～M8 研发转到 `master` |
 
 <a id="remaining"></a>
@@ -31,7 +31,7 @@
 | [1451 · 生成器版本核对、同版重锁与回退](../../plans/archive/1451-m4-aace-generator-relock.md) | P0 · 已归档 · 6/6 · `9ed84a22fc` · [报告](../../reports/plan-1451.md) · [复审](../../reviews/plan-1451.md) | 采用 `auto-parser@c72274ca65aeb6cad5f6ffbe3a600597f8321b4b`；八配置 40 文件与六角色样本 30 文件同版重锁；旧锁 8125b5c 复建 40/40；错包拒绝、发布失败保旧与整包回退均有实测 |
 | [1452 · 生成前端七类同源回放与语义对齐](../../plans/archive/1452-m4-aace-generated-replay.md) | P1 · 已归档 · 6/6 · `80670887db` · [报告](../../reports/plan-1452.md) · [复审](../../reviews/plan-1452.md) | 七类固定 FROZEN_REPLAY 与真实生成前端/Gen1/执行结果；普通函数 14/17、别名/借用/插值/AGE/Config/增量负控与差异具名；F-01 哨兵映射修正后四类 scalar 行差 0；准备包与 1451 锁只读 |
 | [1453 · 生成前端增量诊断与持久恢复](../../plans/archive/1453-m4-aace-generated-incremental.md) | P1 · 已归档 · 6/6 · `d81cdb1f8d` · [报告](../../reports/plan-1453.md) · [复审](../../reviews/plan-1453.md) | 连续错误、修复及再编辑对照冷解析，核 1096、Config、适用样本非零复用、1437/1444 严格恢复、失效与损坏隔离 |
-| [1454 · Spark 联合冻结、复验与签收](../../plans/1454-m4-aace-joint-signoff.md) | P1 · drafting 0/6 · 待 UI-290、291 采用提交 | 冻结跨仓提交和工具、主线参考差额、三类 UI 真实调用、两模式消费、恢复和批量回归。复审后按实际结果签收 |
+| [1454 · Spark 联合冻结、复验与签收](../../plans/1454-m4-aace-joint-signoff.md) | P1 · drafting 0/6 · UI-290、291 采用提交已齐备 | 冻结跨仓提交和工具、主线参考差额、三类 UI 真实调用、两模式消费、恢复和批量回归。复审后按实际结果签收 |
 
 <a id="parallel"></a>
 
@@ -111,7 +111,7 @@
 
 **第四批交付。** [1440 · 生成版工程检查](../../plans/archive/1440-m4-aace-project-check.md) 一期在研发线交付 `68a8f25d8`，已将 1431 的工程检查引出为可独立启动的 `m4-project-check`，一进程一请求，区分诊断、传输失败与成功清空。[报告](../../reports/plan-1440.md) · [复审](../../reviews/plan-1440.md)。r2 已归档 10/11。二期在 `master@d8c5c19db` 修复 12 项 Rust 红，整仓批次仍有 Web 历史提交缺失与 AAC Design 59 摘要失配，详见归档 §9～10。不能由此认定研发线或整仓已绿。UI-289 已采用一期，冻结时用 1432 交件按同版补验事件路径。
 
-**UI 三案已归档 2/3。** Spark 已在 `auto-ui/master` 分配 UI-289～291，289、290 已归档 6/6，291 为 r1 执行中，单列于 [UI 计划簿](../../../../auto-ui/docs/plans/README.md#m4-ui) 和 [UI 联合路线 §9](../../../../auto-ui/docs/design/autoui/m3-linux-runtime-and-delivery.md#joint-m4-m13-ui)，不计入语言仓 24 案。1432 历史对照为 `66004bd5`，UI-290、291 已从 `auto-ui/master@808a8d9b` 各建专树，AACE 生产工具取自 `auto-lang@80670887db`，Parser 为 `c72274ca`。UI-290 已复审合回（`9e8b5db7`），专树已清理。UI-289 以表中 LSP 计划全名定位。UI-291 沿用专树，复审后合回 UI 主线。1432 的 `5245b313` 仅为前期参考，开工须记录实际版本组合和锁。
+**UI 三案已归档 3/3。** Spark 已在 `auto-ui/master` 分配 UI-289～291，三案均归档 6/6，单列于 [UI 计划簿](../../../../auto-ui/docs/plans/README.md#m4-ui) 和 [UI 联合路线 §9](../../../../auto-ui/docs/design/autoui/m3-linux-runtime-and-delivery.md#joint-m4-m13-ui)，不计入语言仓 24 案。1432 历史对照为 `66004bd5`，UI-290、291 已从 `auto-ui/master@808a8d9b` 各建专树，AACE 生产工具取自 `auto-lang@80670887db`，Parser 为 `c72274ca`。UI-290 已复审合回（`9e8b5db7`）。UI-289 以表中 LSP 计划全名定位。UI-291 已复审合回（`e5e897d2`，修复 `5edaca1e`）。1432 的 `5245b313` 仅为前期参考，开工须记录实际版本组合和锁。
 
 **UI-289 已交付（2026-12-24）。** 当前 UI 主线上的 LSP 实现为 `a6e04fd2`，修复 `8955882e`，归档 `f49228e3`。原采用提交 `auto-ui/master@e3cf2777`（实现 `b59daa2b`，复审 `e235efc3`；[报告](../../../../auto-ui/docs/reports/plan-289.md) · [复审](../../../../auto-ui/docs/reviews/plan-289.md) · [归档](../../../../auto-ui/docs/plans/archive/289-m4-aace-lsp-project-diagnostics.md)）。显式启动配置选生成版诊断并保留默认 RACE/声明/补全职责；真实 `m4-project-check` 取 1440 一期 `aace-dev@68a8f25d8` 预制生成包（身份 `265a267636d6e39b32530e4b8870ba56e8d0f60aa6ad5497ee6cd58572185107`），真实 LSP 进程在 Spark Linux ARM64 验未保存依赖编辑、UTF-16/CRLF/emoji/EOF、修复清空、失败保旧、迟到拒收与取消/回收；默认 15s 可配置检查预算，超时报告且不发布/不清空。受检事件样本已由 1432 交接，在 M4 补验。真实 IDE、Windows 和 Aunix 原生接入按 M8.5 的平台分工复验。
 
@@ -119,9 +119,9 @@
 |---|---|---|
 | [UI-289 · LSP](../../../../auto-ui/docs/plans/archive/289-m4-aace-lsp-project-diagnostics.md) · 已交付（`auto-ui/master@e3cf2777`，实现 `b59daa2b`） | `crates/auto-lsp/src/m4_project.rs` 新增显式四环境项选择的生成版诊断后端，保留默认 RACE/声明/补全职责；真实工具与预制生成包（`aace-dev@68a8f25d8`） | 真实进程已验未保存依赖、URI、中文与 emoji 的 UTF-16、CRLF、EOF、迟到拒收、修复清空、失败保旧、超时/取消/关服回收与快照清理。事件样本接 1432 补验；IDE 与 Windows 验证交 M8.5-C，Aunix 交 M8.5-B、D |
 | [UI-290 · AGE](../../../../auto-ui/docs/plans/archive/290-m4-aace-age-checked-events.md) · 已交付 `auto-ui/master@9e8b5db7`，待 1454 同版复验 | `compile_age_package_with_scenario`、`crates/age-ace-session/src/age_session_core.rs` 的 `AgeSession::send_args*` 与 `update_module_checked` | 按 [1450 交付说明](../../reports/plan-1450.md)与 AGE Counter 样本取得同代身份/处理器/发布结果；用 `legacy_ui_events_and_lifecycle_1297` 的 `p1297_ev_send_args_updates_multiple_fields` 和 `s3` 验两字段效果、坏编辑保旧、修复后拒收旧代事件。须能追溯到本次受检输入。已验：Counter `(7,7) → (12,5)`、多实例与组件定向隔离、坏编辑保旧（`Add(text)` 进程内放行、AACE 拒于 `app.main[180..183]`）、修复后旧代与跨会话请求拒绝、错产物与禁用生产方拒绝；默认 RACE 路径不变。未验：无参发送前置检查、Windows/Aunix。[报告](../../../../auto-ui/docs/reports/plan-290.md) |
-| [UI-291 · 组件编译](../../../../auto-ui/docs/plans/291-m4-aace-component-event-arguments.md) · 执行中，待组件发射与运行验收 | `crates/auto-ui-compiler/src/ui_gen/rust.rs` 的 `rewrite_if_event_arg` 及其上游，从真实组件跟到发射和事件效果 | 按 [1450 交付说明](../../reports/plan-1450.md)与 `SelectDay` 样本读取受检绑定、类型、实参次序、字段/索引、分支与 `$event` 原文位置；普通参数复用语言结果。核一次求值、错误无效果；逐处列明已移除的重复解释、保留的领域规则及目标代码生成。组件发射/运行交 UI-291 |
+| [UI-291 · 组件编译](../../../../auto-ui/docs/plans/archive/291-m4-aace-component-event-arguments.md) · 已交付 `auto-ui/master@e5e897d2`（修复 `5edaca1e`），待 1454 同版复验 | `crates/auto-ui-compiler/src/ui_gen/rust.rs` 的事件发射入口与 `ui_gen/checked_events.rs`，从真实组件原文跟到发射和事件效果 | 按 [1450 交付说明](../../reports/plan-1450.md)与 `SelectDay` 样本读取受检绑定、类型、实参次序、字段/索引、分支与 `$event` 原文位置；普通参数复用语言结果。已验：生产方直接检查 `widget` 原文；显式启用后 `RustGenerator` 按作者字节区间绑定 1450 受检实参并发射，闭包与直消息共用同一份事实；生成组件经 `rustc` 真实编译运行，`SelectDay(str, int)` 顺序、条件分支、具名输入、索引与循环变量、遮蔽局部、每实参求值一次；错类型、实参数、未知名、未知消息、复合字符串、错源均带原文区间拒绝且不发布；默认 RACE 路径逐字不变。未验：真实窗口渲染（无头替身）、视图层 `for` 循环变量（生产方 `bind.unresolved`）、闭包槽 `$event`、处理器体语句、Windows/Aunix。AACE 工具 `auto-lang@80670887db`，UI 构建依赖 `auto-lang@86254dedd7`。[报告](../../../../auto-ui/docs/reports/plan-291.md) |
 
-**工程外重放已启动。** 两棵 UI 专树均使用 1449 的 `debug` 模式独立重放 [1450 样本](../../reports/plan-1450.md)。UI-290 的 Counter 检查和发布成功，两次派发得到 `(7,7) → (12,5)`，并已在真实 `AgeSession` 交付（`auto-ui/master@9e8b5db7`）。UI-291 的 `SelectDay` 事件检查返回 `ok`，HIR/ABC 发布拒绝单列。UI-291 因 `auto-parser-core` 所需的 `auto-ape` 接口差异，已将 UI 构建依赖 `auto-lang@86254dedd7` 和 AACE 工具 `80670887db` 分开，待验证最终构建组合。UI-291 尚未交真实采用提交。UI-289 保持归档，事件错误定位和修复清空由 1454 在真实 LSP 进程补验。
+**工程外重放已启动。** 两棵 UI 专树均使用 1449 的 `debug` 模式独立重放 [1450 样本](../../reports/plan-1450.md)。UI-290 的 Counter 检查和发布成功，两次派发得到 `(7,7) → (12,5)`，并已在真实 `AgeSession` 交付（`auto-ui/master@9e8b5db7`）。UI-291 的 `SelectDay` 事件检查返回 `ok`，HIR/ABC 发布拒绝单列。UI-291 因 `auto-parser-core` 所需的 `auto-ape` 接口差异，已将 UI 构建依赖 `auto-lang@86254dedd7` 和 AACE 工具 `80670887db` 分开，该组合已构建通过并用于真实发射与运行。UI-291 已在 `auto-ui/master@e5e897d2` 交付组件发射与运行。UI-289 保持归档，事件错误定位和修复清空由 1454 在真实 LSP 进程补验。
 
 **进入冻结。** [1454](../../plans/1454-m4-aace-joint-signoff.md) 接 1449～1453 的已合入提交与 UI-289、290、291 的实际采用提交，核对 §6 矩阵、生成包版本及实际产品差额。021 的 M4 交件按适用性复核，不等待整个 M5。若原锁影响必验项，须以修复组合重锁、复验及回退后才能签收。
 
