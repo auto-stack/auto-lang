@@ -155,6 +155,8 @@ Python 3 标准库、Cargo metadata/tree、1438 真实装配目录、源码位�
 - **冻结复验**（`eef2784946`，Spark Linux ARM64）：示例构建 `5.32s` 零告警；Gen1 入口重建 `85.20s`（runtime-dev 档）；`test_aace_module_dependencies.py` `23/23`，`41.334s`，最慢 `6.202s`；命令两次生成 stdout 与完整图逐字节相同；固定组 `ace-aac-frontend`（`--prepare-only` 后 `--run-prepared`）`118` 执行 / `3` 既有 ignored 排除 / `0` 失败，`gate_passed: true`，`source_state == prepared_source_state`，驱动墙钟 `168.086s`（等待其他代理的组两次，共约 1 分钟）。评审者自带 Gen1 目录重跑同组：`118` / `3` / `0`，并做了不带该目录时恰有 12 例具名失败敏感性负控。
 - **AC-04**：冻结复验通过；SD-01 随交付落在 `aace-dev`；路线回填见 [M5 路线](../../design/strategy/v06-m5-delivery-roadmap.md#spark)；M8.5 适用项与未验范围见[报告](../../reports/plan-1441.md)。
 
+2026-12-24 · stage: cleaned · PLAN-1441 r2 · outcome: pass。专树 `~/.codex/worktrees/lang-1441/auto-lang`（干净、零符号链接，落地提交 `eef2784946` 在 `aace-dev` 上核过为祖先）、分支 `plan-1441-dev` 与空组目录已删除。路径对账：本计划用到的输出目录只有 `~/autostack/plan-artifacts/plan-1441`（含评审者的 `review/`、导出副本、两份 Gen1 预制、各组收据，`94,558` 项 / `2,677,860,709` B / `0` 符号链接 / `1.45s`）和 `/tmp/1441-root.toml.bak`，均已删除；`.retention/policy.json` 已记为 deleted，无具名保留。摘要已折叠进本计划、[复审](../../reviews/plan-1441.md)与[报告](../../reports/plan-1441.md)。另在 `KNOWN-DEBT-AND-RISKS.md` 登记 Gen1 预制配方未成文一项，交 PLAN-1430 负责人。
+
 ## 10. 待澄清事项
 
 若动态注册不能从当前源码或实跑追溯，由语言仓模块负责人标记调用点待判，补实际调用证据后方可标可移除。历史违规需独立归属，不能静默扩大允许清单。
