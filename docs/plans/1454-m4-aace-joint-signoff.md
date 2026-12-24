@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: []
-current_step: 2
+current_step: 3
 total_steps: 6
 ---
 
@@ -86,7 +86,7 @@ Spark 主检出 `master` 仅维护计划与路线。满足 §4 后从已核对�
 
 - [x] T-01 · work · 接 §4 全部输入，在 §9 冻结跨仓版本、工具、清单和历史差额，先核恢复组合。V-01、05，AC-01、04。
 - [x] T-02 · work · 接 T-01，分别在 1451～1453 实际入口重放矩阵、七类语义与持久状态。V-01、02，AC-01。
-- [ ] T-03 · work · 接 T-02，复建 1449 两模式与 1450 事件样本，重做差分、混件和回退。V-03，AC-02。
+- [x] T-03 · work · 接 T-02，复建 1449 两模式与 1450 事件样本，重做差分、混件和回退。V-03，AC-02。
 - [ ] T-04 · work · 接 T-03，联验 UI 三案实际入口，核基线、参考差额与未决项，整理签收清单。V-04、05，AC-03、04。
 - [ ] T-05 · review · 接 T-04，独立重放交汇点并记录签收建议。AC-05。
 - [ ] T-06 · merge · 接 T-05 通过，核冻结并集与主线里程碑批次，按分支归属交复审、报告和路线，归档并守卫清理。AC-06。
@@ -128,6 +128,16 @@ Spark 主检出 `master` 仅维护计划与路线。满足 §4 后从已核对�
 2026-12-25 · stage: review · PLAN-1454 r1 · review_scope: internal · outcome: **needs_fix** · [独立复审](../reviews/plan-1454.md)。独立上下文复审子代理在冻结组合 `M4-1454-C1`（`plan-1454-dev@80670887db`，`auto-ui@5edaca1e`）上重放：身份全部一致；错包、混件、迟到拒收（84/84）、真实 LSP 10/10（9.01 s）、全新恢复（新缓存目录重建 `release` 得同一编译器摘要）均确认。F-01、F-02 复现成立：baseline 目录与两行清单在 UI-290、UI-291 各 10/10，换身份以 `wrong-compiler` 拒绝；组件源 24.3 s 错位诊断、带 `view` 30.7 s `ExecutionWall`。研发线 `case-pilot` 37/43 首因为路线图摘要。新增观察 R-01：`release --cold` 重建的编译器摘要与冻结件不同（`rustc_args` 不含增量参数），恢复配方应写为新目录非冷建。next: F-01、F-02 由责任案修复，1456 合入后复验 V-05，随后在新组合上重跑受影响交点并交 final 复审；保持 `executing`，不归档。
 
 2026-12-25 · stage: work · PLAN-1454 r1 · V-05 复验（组合更新为 `M4-1454-C2`：主线 `master@aa3e53a7c3`，研发线 `aace-dev@a6e6c78749`，1456 的 P1、D1 已落地；本案专树已快进到 `a6e6c78749`，仅基线表与测试文件变化，Gen1 源码闭包指纹不变）。`cargo t auto-test-cases case-pilot` 主线 PASS（8.1 s）、研发线 PASS（7.9 s），首验的 7 红、6 红均消除；篡改、删行、旧值拒绝与恢复的反控随 1456 新增用例在两线通过。`web-delivery-controls` 仍 18/19，`e45399a63…` 对象缺失未变，归主线治理方，不由本案处理。AC-04 的基线部分达成，Web 历史项单列未闭。
+
+2026-12-25 · stage: work · PLAN-1454 r1 · 有界修复 1 · outcome: executing（3/6）· 组合更新为 `M4-1454-C3`：研发线基线 `aace-dev@a6e6c78749` 加本案修复提交，主线 `master@aa3e53a7c3`，UI 侧不变。
+
+**授权说明（本案负责人的解释，可被否决）。** 两次向用户询问修复处置均未获答复。按 auto-plan-goal 的既定流程（`needs_fix` 后进入 work 有界修复，至多三轮），且 §5 禁止的是改摘要、减测试与纳入跨仓功能修复，F-01 属本仓内让代码回到既有 SD-01 的有界修复，故在案内修复。F-02 不属有界修复，未改，见下。
+
+**F-01 已关闭。** 修复提交 `aabbd5ee3e`（`plan-1454-dev`，未合入）：`m4_checked_events` 新增公开入口 `admit_producer_entry`，外部命令 `m4-checked-events` 的 `load_producer` 在原有检查后调用它，非 v3 或非公开模式以 `producer-manifest-refused` 退出 3；`prepare` 与 `check` 两条路径共用，无旁路。永久反例 `producer_refuses_baseline_and_non_v3_manifests`（旧两行、`baseline-a2r`、路径与模式不符、公开 `release` 准入对照），原篡改/缺失用例保留。实测：`prepare --gen1 <baseline>` 退出 3；UI-290 以 baseline 为生产方 9 例失败于 `producer-manifest-refused`，UI-291 8 例失败；回放 UI-290 10/10、UI-291 10/10（公开 `debug`），1450 外部矩阵 `debug`、`release` 各 84/84，`m4::checked_events` 两模式各 12/12。指南 `docs/guides/m4-checked-events.md` 同步。[聚焦复审](../reviews/plan-1454.md)由另一独立上下文复审者确认四项全部成立，并自备“`debug` 目录改 `mode=release`”对照触发路径/后端拒绝。AC-02 随之达成。
+
+**F-02 未修，定性收窄。** 进一步实测：即便用诊断后端支持的 `on {}` 形式，错实参数量、未知消息、类型不符的实参也只报参数 `n` 的 `bind.unresolved`（如 `93..94`），类型不符的实参直接撞 30 s 执行墙。即 `m4-project-check` 的检查止于绑定阶段，不做事件实参类型检查，且其锁定的 `aac` 配置不含组件源。补齐需要 1440/1431 的设计变更（配置集与检查深度），不在本案修复。AC-03 的“事件坏实参定位”仍未达成。责任与解除条件见遗留台账 `D-M4-1454-LSP-COMPONENT-CONFIG`。
+
+**当前结论。** AC-01、AC-02、AC-04（基线部分）达成；AC-03 因 F-02 未达成；AC-06 的里程碑批次未触发。保持 `executing`，不归档、不更新里程碑；修复提交随 T-06 一并落地 `aace-dev`。
 
 ## 10. 待澄清事项
 

@@ -8544,12 +8544,13 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **责任与范围**　按用户裁定转交 [AACE 研发线](../design/78-v06-aace-and-product-architecture.md#aace-dev)的 AAC 基线维护方。`aace-dev@3833e43316` 的 Design 59 一致，路线图为 `788A30D4072F37B0` → `EC482BCCD7D5BA0D`。两线分别核对，不直接互抄摘要。主线保留失败，M3/M3.5 按原候选收尾。
 - **关闭条件**　逐条核准合同义务及采用版本，保持 985 冻结段和拒绝篡改、缺行、过期值的反控有效。复核 [AAC 校验器](../../crates/auto-test-cases/src/aac_baseline.rs) 的路线图负控，按分支复验 `cargo t auto-test-cases case-pilot`（当前主线 44 项）及后续批次。产品线采纳时另核对应结果。
 
-## D-M4-1454-M4CE-PRODUCER-ADMISSION — `m4-checked-events` 外部入口接纳对照包与旧清单（OPEN，2026-12-25 PLAN-1454 联合冻结 F-01）
+## D-M4-1454-M4CE-PRODUCER-ADMISSION — `m4-checked-events` 外部入口接纳对照包与旧清单（已修复待落地，2026-12-25 PLAN-1454）
 
 - **现象**：真实外部命令 `tests/aac-syntax/examples/m4-checked-events.rs`（M4CE/1）以 `prepare-gen1-baseline` 的 `baseline-a2r` 目录为 `--gen1` 时退出 0 并写出身份，1450 `verify_external.py` 84/84；把 `compile.manifest` 换成旧两行并删收据、工具清单后同样 84/84；UI-290 `m4_aace_checked_events` 与 UI-291 `m4_aace_component_event_arguments` 以该目录连同其身份各 10/10 通过。错身份、禁用生产方、换模式目录均被正确拒绝。
 - **归因**：SD-01（1449）规定 `baseline-a2r` 不被正常消费者接纳、`m4_checked_events` 须核 v3 与公开模式。库内 `m4_checked_events::admit_at` 已实现；外部命令的 `load_producer` 只读清单前两行与可执行件摘要，未接共享准入。1449 复审 F-03 仅核了库内读取者。
 - **owner**：AACE 研发线，1449/1450 交付面（`m4-checked-events` 外部入口）。
 - **关闭条件**：外部入口经共享准入拒绝 `baseline-a2r` 与非 v3 清单并有永久反例；更新组合标识后重放 1450 外部矩阵与 UI-290、291；由 [1454](1454-m4-aace-joint-signoff.md) 复验签收。
+- **2026-12-25 处置**　PLAN-1454 在案内修复：`plan-1454-dev@aabbd5ee3e`，外部命令经共享准入拒绝对照包与非 v3 清单，带永久反例；独立聚焦复审确认关闭。提交尚未合入 `aace-dev`，随 1454 的 T-06 落地后本条改为 CLOSED。
 
 ## D-M4-1454-LSP-COMPONENT-CONFIG — LSP 生成版诊断对组件源无适用配置（OPEN，2026-12-25 PLAN-1454 联合冻结 F-02）
 
@@ -8557,6 +8558,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **归因**：诊断后端的配置集不含适用于组件源的配置，也未对不适用的配置快速具名拒绝。最小复现与探针见 1454 §9。
 - **owner**：1440/1431（`m4-project-check` 配置集）会同 1429 的配置适用性。
 - **关闭条件**：诊断后端提供适用于组件源的配置或对不适用配置快速具名拒绝；真实 LSP 进程重放未保存坏实参定位与修复清空通过；由 [1454](1454-m4-aace-joint-signoff.md) 复验签收。
+- **2026-12-25 定性补充**　即使采用后端支持的 `on {}` 处理器形式，错实参数量、未知消息、类型不符的实参也只报参数未解析或撞 30 s 执行墙：`m4-project-check` 的检查止于绑定阶段，不做事件实参类型检查，且锁定的 `aac` 配置不含组件源。补齐需 1440/1431 的设计变更，PLAN-1454 未在案内修复，M4 因此未签收。
 
 ## `ace-aac-frontend` 固定组在 `aace-dev` 上依赖未成文的 Gen1 预制（PLAN-1441 发现，2026-12-24）
 
