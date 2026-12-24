@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1449
-status: drafting
+status: executing
 feature_name: "M4 · Gen1 debug 与 release 构建、真实消费与同源差分"
 author: [Codex]
 created_at: 2026-12-24
@@ -20,7 +20,7 @@ total_steps: 6
 
 2026-12-24 · r2。Gen1 只提供 `debug`、`release`。原生开发统一走直接 AC，优化构建暂借 A2R 使用 LLVM。原 A2R 参数保留为内部回归对照，取消 rustc Cranelift 实验。
 
-2026-12-24 · r1。用户同意统一 Gen1 开发入口。接 [1447](1447-m4-aace-gen1-preparation-cache.md) 的预制复用与 [1448](1448-m4-aace-gen1-direct-ac.md) 的直接原生编译器。两案均复审合入 `aace-dev` 后启动。本案尚未实施。
+2026-12-24 · r1。用户同意统一 Gen1 开发入口。接 [1447](1447-m4-aace-gen1-preparation-cache.md) 的预制复用与 [1448](1448-m4-aace-gen1-direct-ac.md) 的直接原生编译器。两案均复审合入 `aace-dev` 后启动。
 
 ## 1. 目标
 
@@ -40,7 +40,7 @@ Spark Linux ARM64，既有 Gen0、Auto 语义模块、A2R、rustc LLVM、直接 
 
 - 立案基面 `aace-dev@68a8f25d8`。开工前记录两个合入点，核 1447 的强制冷建、命中与拒绝证据，复建 1448 的完整语义入口并实际得到 ABC。两项缺一即保持等待，不消费其他专树的临时二进制。
 - `tests/aac-gen1/src/lib.rs` 的 `prepared_compile`、`admit_compile_from`、`prepared_worker`、`prepared_bridge` 和 `src/bin/gen1-worker.rs` 都有身份读取，部分读取按进程缓存。`gen-next.rs`、`aac-cert.rs` 也消费制备清单。1430 的 `tests/aac-syntax/src/m4_checked_events.rs` 读取摘要，按实际合入版本核对。不能只在制备器做模式校验。
-- 本案独占统一参数、两案实现的组合、清单版本、Worker 消费和跨模式测试。1446 已归档至 `aace-dev@c25b9f451`。[1430](../reports/plan-1430.md) 已合入 `aace-dev@5747df5bf` 并验证 1446 形参。V-05 的事件输入已就绪，开工后与 1406 标量闭环一并验证。1432 可独立推进。
+- 本案独占统一参数、两案实现的组合、清单版本、Worker 消费和跨模式测试。1446 已归档至 `aace-dev@c25b9f451`。[1430](../reports/plan-1430.md) 已合入 `aace-dev@5747df5bf` 并验证 1446 形参。V-05 的事件输入已就绪，开工后与 1406 标量闭环一并验证。1432 已完成同版重放与宿主参考对照。
 
 ## 5. 详细设计
 
@@ -58,7 +58,7 @@ Spark Linux ARM64，既有 Gen0、Auto 语义模块、A2R、rustc LLVM、直接 
 
 ## 6. 测试设计
 
-全部待执行。按 1406 §9 在新专树准备三库、工具和环境。制备沿用该案 32768 KiB 主线程栈设置，用例保留原执行预算。T-01 复建原 A2R 对照。T-02 后在独立目录分别验省略模式和两种显式调用。T-03 补跨进程拒绝和差分，用例不得因缺制备静默跳过。
+执行记录见 §9。按 1406 §9 在新专树准备三库、工具和环境。制备沿用该案 32768 KiB 主线程栈设置，用例保留原执行预算。T-01 复建原 A2R 对照。T-02 后在独立目录分别验省略模式和两种显式调用。T-03 补跨进程拒绝和差分，用例不得因缺制备静默跳过。
 
 ```bash
 unset ACE_PREPARE_GEN1_RUSTC_INCR
@@ -108,6 +108,8 @@ work、review 运行定向负控、`cargo t ace-aac-gen1 ace-aac-host ace-aac-br
 
 2026-12-24 · 进度核对 · 1430 和 1446 已交，V-05 的适用条件已满足。1447 已有缓存命中记录，1448 已有原生 ELF 和 ABC 对照。两案都还在专树验证，须分别复审合入，再在本案独立复建。保留 drafting 0/6，不提前执行 T-01。
 
+2026-12-24 · 开工核对。1447、1448 已分别合入 `1d49876c01`、`60a30cab18`。`plan-1449-dev` 自 `aace-dev@8472c2b47a` 建树，已含 1432。T-01 执行中，按本案独立复建、核消费方与基线，尚未计入完成步骤。
+
 ## 10. 待澄清事项
 
-启动依赖见 §4。由本案按 V-01、06 实测选择并记录 `release` 的 LLVM 优化级。直接 AC 尚不能构建完整入口时保持等待，禁止以 A2R 替代 `debug`。
+由本案按 V-01、06 实测选择并记录 `release` 的 LLVM 优化级。1448 已交完整入口。若本案复建失败，保留失败并复验，禁止以 A2R 替代 `debug`。
