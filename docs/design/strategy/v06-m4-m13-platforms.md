@@ -62,7 +62,7 @@
 
 | 阶段 | Spark 主办 · ARM64 | Windows · AMD64 | Aunix · AMD64 | 交给下游 |
 |---|---|---|---|---|
-| <a id="m4"></a>M4 可配置生成式前端与共享语言语义统一 | 接 Parser-020 的五模块，按 Parser-021 与手写前端核语法树、诊断、增量、配置变更和真实语义。接 M3 同源样本、AGE 事件、组件与 LSP。验 [Gen1 第五批](v06-m4-delivery-roadmap.md#gen1) 的预制复用、直接 AC 生成 ARM64 ELF、同源差分与回退 | 验 `ace-aac-syntax`、`ace-aac-frontend`、`ace-aac-incremental`、1425 的 `ace-source` 与 1437 的 `ace-av` 静态库阻断、`lsp_cli_roundtrip_971`、生成可复现性、路径、换行定位、IDE 与原生宿主，保留专属事件 | 在 Linux x64 重放语料、实际降层、库与 UI，核 Wayland 事件 | 实际消费者、独立预期、领域边界和剩余文本改写位置，未验项逐条归属 |
+| <a id="m4"></a>M4 可配置生成式前端与共享语言语义统一 | 接 Parser-020 的五模块，按 Parser-021 与手写前端核语法树、诊断、增量、配置变更和真实语义。接 M3 同源样本。[UI 三案](v06-m4-delivery-roadmap.md#closure) 中，UI-289 先接 LSP，1430 → 1432 交可用结果后 UI-290 接 AGE、UI-291 接组件，两案并行。验 [Gen1 第五批](v06-m4-delivery-roadmap.md#gen1) 的预制复用、直接 AC 生成 ARM64 ELF、同源差分与回退 | 验 `ace-aac-syntax`、`ace-aac-frontend`、`ace-aac-incremental`、1425 的 `ace-source` 与 1437 的 `ace-av` 静态库阻断、`lsp_cli_roundtrip_971`、生成可复现性、路径、换行定位、IDE 与原生宿主，保留专属事件 | 在 Linux x64 重放语料、实际降层、库与 UI，核 Wayland 事件 | 实际消费者、独立预期、领域边界和剩余文本改写位置，未验项逐条归属 |
 | <a id="m5"></a>M5 模块治理 | 分离语言主体、后端、宿主服务与构建工具。按 Parser-021 绑定配置、生成器和产物，复核 Auto 直读语法源原型。按依赖图整理 SDK、生成工程和缓存，隔离构建 ARM64 工具、独立消费并拒绝错目标，定义双轨选择和缓存身份 | 核生成工具版本、插件更新与回退、MSVC、PE/COFF、DLL 和 Windows SDK。用干净消费工程查未声明依赖、绝对路径和错误宿主工具 | 核离线消费、方言包拒绝、目标 ELF、加载器、动态库来源、服务版本与缺库拒绝。独立消费无需 Spark 的开发目录 | 每个服务的调用方向、宿主与目标依赖、ABI、版本、负责人及可重建输入 |
 | <a id="m6"></a>M6 Rust FFI | 通用绑定、资源协议、批量调用、Linux 装载和 AAPCS64，含前端和插件实际跨语言的调用。以不同编译器生成的真实调用方与被调方检查布局、回调、取消与最后释放 | 验证 Win64 传参、返回值、DLL、回调和异步实现，核原有服务 | 同一批样本验 SysV AMD64、动态库、回调和 POSIX 异步。错布局或错库在进入不兼容调用前拒绝 | [按服务交付](ace-ffi-completion-roadmap.md#v06-m6) AAPCS64 的适用结果、反例与本机成本。M7 必需接口逐项关闭 |
 
