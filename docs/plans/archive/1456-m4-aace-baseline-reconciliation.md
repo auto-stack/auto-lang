@@ -138,7 +138,7 @@ T-01 首败（`sha256sum` 按文件原始字节逐项，不靠校验器首败）
 - **landed**　主线 `04df5bfa08` → **`802916714b`**（`--ff-only`，产品提交 `2a73289e1f`，另三个仅复审文档）。研发线 `80670887db` → **`a6e6c78749`**（快进，只含 D1）。落地后研发线两组 45/45，driver 7.612 s。两线不互含对方提交。
 - **canonical_verified**　主检出 `802916714b` 上 10 项文件身份逐项 `sha256sum` 一致，收据前 6217 字节未变；无 SD 增量，未改 Design/Spec 正文。
 - **archived**　[报告](../../reports/plan-1456.md)、[复审](../../reviews/plan-1456.md)；遗留台账 `D-BATCH-1440-AACE-DESIGN59-PIN` 关闭；M4 路线 §1.3、M3/M3.5 执行表、1454 与 1455 交接已更新。
-- **cleaned**　见下条回执。
+- **cleaned**　核对 `plan-1456-dev` 已在 `master`、`plan-1456-aace-dev` 与 `aace-dev` 同为 `a6e6c78749`，专树干净且无链接后，移除专树 `~/.codex/worktrees/lang-1456/auto-lang`（25555 文件、3.27 GB）、两条已合并分支、空组目录，以及材料目录 `~/autostack/plan-artifacts/plan-1456`（28 文件、262 KB）；登记表 `.retention/policy.json` 记为 deleted/cleaned，无持有项。本计划用到的输出目录仅此两处。批次回归未到期（1456 非十倍号，M4 未签收）。
 - **剩余（非本案）**　1454 重冻后 V-05 与受影响交点复验；1455 合流树重跑两组（冲突取值见报告 §3）；`cargo t all` 周期批次按到期规则另行触发；Web 组与 `e45399a63` 由主线治理方处理。
 
 ## 10. 待澄清事项
