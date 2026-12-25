@@ -138,7 +138,7 @@ cur-file <文件名> <内容版本> <打开代> <原文字节>
 | `6` | 空/未知身份分量 |
 | `10`–`13` | 未知会话 / 已关闭 / 错实现 / 过期请求代（后完成的旧代） |
 | `14` | 无待处理请求 |
-| `15` | 工具失败（结果不是 `PUBLISH` 也不是 `CHECK syntax|bind|typecheck`，如 `MODULE_ERR`） |
+| `15` | 工具失败（结果不是 `PUBLISH` 也不是 `CHECK syntax|bind|typecheck|event`，如 `MODULE_ERR`；组件配置的 `CHECK event` 是**可发布诊断**，与单次入口相同） |
 | `16` | 非法结果（诊断零行/行定位不合法/干净结果带行） |
 | `17` | 结果槽耗尽（不截断） |
 | `18` | **同版本同打开代但当前工程字节不同**（结果/已提交请求与当前打开文档逐文件字节摘要不一致） |
@@ -171,6 +171,7 @@ cargo test --offline --locked -p ace-aac-syntax-conformance --features m4-genera
 - **V-01** `v01_single_and_session_entries_match_across_bad_fix_bad`：坏→修复→再坏，同一会话请求代 `1,2,3`；两入口逐字段比较（忽略各自 `frontend`/`snapshot` 身份），独立预期 `util.at 28..34 bind.unresolved`、`main.at` 第二次诊断及发布/清空计数 `[0,1] → [0,0] → [1,0]`。
 - **V-02** `v02_interleaved_sessions_late_cancel_and_wrong_identity_keep_last`、`v02_bytes_and_tool_failures_keep_last_publication`：交错两工程、迟到旧代 `13` 保旧、取消 `5`、错入口名 `1`、配置 `3`、前端 `4`、同版本异字节 `18`、结果帧请求身份与提交请求不符 `19`（含请求号与元数据）、工具失败 `15`、坏结果 `16`、物化前 `rejected frontend-unknown`/`config-unknown`/`config-mismatch`、恢复后发布清空；真实执行次数逐项吻合。
 - **V-03** `v03_holds_reset_close_last_release_and_slot_reuse`、`v03_capacity_contiguous_generations_and_world_reset`：持有/重置/关闭/末次释放/槽复用与旧句柄拒绝、资源归零、容量边界、同一会话连续代号、世界重置令牌严格递增。
+- **V-05** `v05_component_config_publishes_event_diagnostics_on_both_entries`（需另备 `M5PS_COMPONENT_FRONTEND`/`M4PC_COMPONENT_FRONTEND`）：组件配置 `SelectDay` 实参互换给出 `CHECK event` 两行诊断，会话入口 `rc 0`、发布计数 `2`，与单次入口逐字段一致；修复后干净样本发布计数 `0`。
 - **V-04** `v04_single_entry_and_session_agree_and_never_run_user_program`、`v04_independent_process_reproduces_the_documented_publication_set`：单次成功/拒绝（exit 2）/工具失败（exit 3）；带副作用样本（写标记文件）在两入口都只做检查、**标记文件始终不存在**；两个独立服务进程对同一坏→修复输入复现相同发布集。原有 7 例由 `m4::editor_diagnostics` 重放（见下）。
 
 原有单次协议与 1443 七例的回归：

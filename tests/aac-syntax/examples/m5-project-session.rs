@@ -1438,6 +1438,22 @@ mod tests {
     const UTIL_GOOD: &str = "pub fn hello() int { return 1 }\n";
     const UTIL_BAD: &str = "pub fn hello() int { return nosuch }\n";
     const UTIL_BAD_2: &str = "pub fn hello() int { return also_bad }\n";
+    const COMP_SELECTDAY_GOOD: &str = "\
+node C {
+  msg M { SelectDay(str, int) }
+  model { s str = \"\"; d int = 0 }
+  view { button \"b\" { onclick: .SelectDay(.s, .d) } }
+  on { .SelectDay(a, b) -> {} }
+}
+";
+    const COMP_SELECTDAY_BAD: &str = "\
+node C {
+  msg M { SelectDay(str, int) }
+  model { s str = \"\"; d int = 0 }
+  view { button \"b\" { onclick: .SelectDay(.d, .s) } }
+  on { .SelectDay(a, b) -> {} }
+}
+";
 
     fn range_of(text: &str, token: &str) -> (i64, i64) {
         let start = text
@@ -1496,6 +1512,71 @@ mod tests {
                     "PREPARATION STALE: the session frontend was prepared from other sources"
                 );
                 (tool, frontend, fe.identity)
+            })
+            .clone()
+    }
+
+    fn prepared_session_component() -> (PathBuf, PathBuf, String) {
+        static PREPARED: OnceLock<(PathBuf, PathBuf, String)> = OnceLock::new();
+        PREPARED
+            .get_or_init(|| {
+                let (tool, _, _) = prepared_session();
+                let frontend = std::env::var_os("M5PS_COMPONENT_FRONTEND")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| {
+                        panic!(
+                            "PREPARATION MISSING: M5PS_COMPONENT_FRONTEND is unset; run \
+                             `m5-project-session prepare --out <new-directory> --config \
+                             rules-age-component-v1` and point it at that directory"
+                        )
+                    });
+                let fe = Frontend::load(&frontend)
+                    .unwrap_or_else(|e| panic!("PREPARATION MISSING/STALE: {e}"));
+                assert_eq!(
+                    fe.config, "rules-age-component-v1",
+                    "PREPARATION STALE: expected the rules-age-component-v1 frontend, got {}",
+                    fe.config
+                );
+                assert_eq!(
+                    fe.sources,
+                    sources_identity(&fe.config),
+                    "PREPARATION STALE: the component session frontend was prepared from other \
+                     sources"
+                );
+                (tool, frontend, fe.identity)
+            })
+            .clone()
+    }
+
+    fn prepared_m4pc_component() -> (PathBuf, PathBuf, String) {
+        static PREPARED: OnceLock<(PathBuf, PathBuf, String)> = OnceLock::new();
+        PREPARED
+            .get_or_init(|| {
+                let (tool, _, _) = prepared_m4pc();
+                let frontend = std::env::var_os("M4PC_COMPONENT_FRONTEND")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| {
+                        panic!(
+                            "PREPARATION MISSING: M4PC_COMPONENT_FRONTEND is unset; run \
+                             `m4-project-check prepare --out <new-directory> --config \
+                             rules-age-component-v1` and point it at that directory"
+                        )
+                    });
+                let manifest = std::fs::read_to_string(frontend.join("MANIFEST"))
+                    .unwrap_or_else(|_| panic!("PREPARATION MISSING: {}", frontend.display()));
+                let identity = std::fs::read_to_string(frontend.join("IDENTITY"))
+                    .unwrap_or_else(|_| panic!("PREPARATION MISSING: {}", frontend.display()))
+                    .trim()
+                    .to_string();
+                let want =
+                    blake3::hash(format!("m4pc/frontend/1|{manifest}").as_bytes()).to_hex().to_string();
+                assert_eq!(
+                    want, identity,
+                    "PREPARATION CORRUPT/STALE: the component frontend identity does not match \
+                     its manifest"
+                );
+                assert!(is_hex64(&identity), "PREPARATION CORRUPT: bad identity");
+                (tool, frontend, identity)
             })
             .clone()
     }
@@ -2184,6 +2265,58 @@ mod tests {
             .iter()
             .map(|r| (r.name.clone(), r.version, r.count))
             .collect()
+    }
+
+    /// V-05: a `CHECK event` outcome of the component configuration is a
+    /// publishable diagnostic result on the session entry, field for field as
+    /// on the single entry; it is never mistaken for a tool failure (`15`).
+    #[test]
+    fn v05_component_config_publishes_event_diagnostics_on_both_entries() {
+        let started = Instant::now();
+        let (tool, frontend, sid) = prepared_session_component();
+        let (m4tool, m4fe, mid) = prepared_m4pc_component();
+        let mk = |id: &str, fe: &str, text: &str| {
+            let mut r = mk_req(id, fe, vec![doc("main.at", 1, 1, text)]);
+            r.config = "rules-age-component-v1".into();
+            r
+        };
+        let single = |req: &CheckReq| {
+            let snap = scratch("v05m4");
+            let run = m4_process(&m4tool, &m4fe, &snap, &m4_frame(req));
+            assert!(
+                std::fs::read_dir(&snap).unwrap().next().is_none(),
+                "snapshot directories left in {}",
+                snap.display()
+            );
+            let _ = std::fs::remove_dir_all(&snap);
+            m4_ok(&run, req)
+        };
+        let p_bad_single = single(&mk("ev-bad", &mid, COMP_SELECTDAY_BAD));
+        assert_eq!(p_bad_single.status, "diagnostics");
+        assert!(p_bad_single.outcome.starts_with("CHECK event "), "{}", p_bad_single.outcome);
+        assert_eq!(p_bad_single.located.len(), 2, "{:?}", p_bad_single.located);
+        let p_good_single = single(&mk("ev-good", &mid, COMP_SELECTDAY_GOOD));
+        assert_eq!(p_good_single.status, "publish");
+
+        let snap = scratch("v05");
+        let mut server = Server::new(&tool, &frontend, &snap);
+        let impl_id = "impl-v05";
+        let token = open(&mut server, "v05", impl_id);
+        let r_bad = check(&mut server, token, impl_id, &mk("ev-bad", &sid, COMP_SELECTDAY_BAD));
+        assert_eq!(
+            (r_bad.rc, r_bad.checked, r_bad.applied),
+            (0, 1, 1),
+            "a CHECK event result is diagnostics, not a tool failure"
+        );
+        assert_eq!(counts(&r_bad), vec![("main.at".into(), 1, 2)]);
+        p_bad_single.assert_same_diagnostics(r_bad.check.as_ref().unwrap(), "event");
+        let r_good = check(&mut server, token, impl_id, &mk("ev-good", &sid, COMP_SELECTDAY_GOOD));
+        assert_eq!((r_good.rc, r_good.applied), (0, 1));
+        assert_eq!(counts(&r_good), vec![("main.at".into(), 1, 0)]);
+        p_good_single.assert_same_diagnostics(r_good.check.as_ref().unwrap(), "clean");
+        assert_eq!(server.finish(), 0);
+        let _ = std::fs::remove_dir_all(&snap);
+        eprintln!("TIMING v05_component_event: {:?}", started.elapsed());
     }
 
     // -----------------------------------------------------------------------
