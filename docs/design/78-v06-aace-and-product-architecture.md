@@ -65,7 +65,7 @@ v0.6 在 M1 统一引擎基础，M2 只签收 Windows 的 ACE/AGE 替换与产�
 
 | 责任与设计 | 判据和不变条件 |
 |---|---|
-| [1463 · CT 入口](../plans/1463-m5-aace-spark-ct-entry.md) | 用同一合法数据模块比较 Spark 本机域请求与原 Auto `invoke_ct` 的实际 ELF 调用。核帧、类型值、拒绝层次和清理。入口内的 Windows 域字面值是待验证风险。1455 前只加独立探针，迁移后仅在证实故障时修正本机域来源并复验嵌入消费者。桥的严格准入、1460 实现选择与 M6 服务替代保持独立 |
+| [1463 · CT 入口](../plans/archive/1463-m5-aace-spark-ct-entry.md)（已归档 `master@c2c3f9a30f`，[报告](../reports/plan-1463.md)） | 用同一合法数据模块比较 Spark 本机域请求与原 Auto `invoke_ct` 的实际 ELF 调用。核帧、类型值、拒绝层次和清理。入口内的 Windows 域字面值已实证触发 `bridge.domains`，T-05 经 `#in sys is current` 静态绑定 `ct_domains_{win,lnx}.at` 并复验两模式 Gen1 与嵌入消费者（SD-01 落 `aac-service-boundary.md`）。桥的严格准入、1460 实现选择与 M6 服务替代保持独立 |
 | [1464 · 语义模块](../plans/1464-m5-aace-semantic-modules.md) | 可信九模块包先完整重开。内存里分别装载 `paged`、生成五模块和适配层，以及再加语义树与必要标准库的集合。核两档真实执行、来源、索引和错误方向。磁盘合同不变，1457 保留身份与共用登记职责 |
 | [Parser-028 · 真实 Overlay](../../../auto-parser/docs/design/06-aace-generated-auto-frontend.md#m5-overlay-reader) | 两份 C4 原文直交纯 Auto，按手写预期及独立 Rust 路径核声明、引用、UTF-8 区间和拒绝。1461 消费结果并自验插件升级及回退。现有生成器与 1451 锁保持，Parser-022 的 M7 开工条件不变 |
 | [UI-292 · LSP 回归](../../../auto-ui/docs/design/autoui/m3-linux-runtime-and-delivery.md#m5-lsp) | 用真实进程固定单次工程检查的两处实参诊断、修复清空与错配保旧。核工具来源与 UI 构建依赖的不同版本。1462 自验持有会话、AGE 与组件，保留默认诊断路径 |

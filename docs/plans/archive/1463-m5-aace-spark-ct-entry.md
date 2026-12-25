@@ -1,6 +1,7 @@
 ---
 plan_id: PLAN-1463
-status: reviewed
+status: archived
+completion_kind: delivered
 feature_name: "M5 · Spark Auto 编译时执行入口与桥接域核验"
 author: [Codex]
 created_at: 2026-12-25
@@ -20,7 +21,7 @@ total_steps: 7
 
 ## 0. 变更摘要
 
-**P0 · reviewed 6/7 · T-06 独立终审 `pass`，待 T-07 合回主线与收尾。** 用 Spark 原生 ELF 从 Auto `invoke_ct` 进入真实桥，实证 C4 与合流主线上均因 `invoke.at:86` 硬编码 Windows 三元组触发 `bridge.domains`（`CtResult.status=1`）；T-05 经 `#in sys is current` 静态绑定本机域模块，保留 Windows 合同，全套 V-01～04 及双模式 Gen1 / 固定组通过，独立终审 0 阻塞发现。
+**P0 · archived（delivered）· 6/7（代码/规范/复审/报告已落地 `master@c2c3f9a30f`，待守卫清理收口至 7/7）。** 用 Spark 原生 ELF 从 Auto `invoke_ct` 进入真实桥，实证 C4 与合流主线上均因 `invoke.at:86` 硬编码 Windows 三元组触发 `bridge.domains`（`CtResult.status=1`）；T-05 经 `#in sys is current` 静态绑定本机域模块，保留 Windows 合同，全套 V-01～04 及双模式 Gen1 / 固定组通过，独立终审 `pass` 并快进主线。
 
 ## 1. 目标
 
@@ -36,11 +37,11 @@ total_steps: 7
 
 ## 4. 需求分析与背景调查
 
-[规范入口](../specs/overview.md) · [服务边界](../specs/auto-ac/aac-service-boundary.md) · [Design 78](../design/78-v06-aace-and-product-architecture.md#m5-third) · [M5 第三批](../design/strategy/v06-m5-delivery-roadmap.md#third) · [1454 C4](../reports/plan-1454.md) · [1455 生效条件](../design/strategy/v06-m4-delivery-roadmap.md#mainline)
+[规范入口](../../specs/overview.md) · [服务边界](../../specs/auto-ac/aac-service-boundary.md) · [Design 78](../../design/78-v06-aace-and-product-architecture.md#m5-third) · [M5 第三批](../../design/strategy/v06-m5-delivery-roadmap.md#third) · [1454 C4](../../reports/plan-1454.md) · [1455 生效条件](../../design/strategy/v06-m4-delivery-roadmap.md#mainline)
 
 - C4 `aac/host/cte-entry/invoke.at` 的 `invoke_ct` 在 build、host、target 三处写入 `x86_64-pc-windows-msvc`。`crates/aac-bridge/src/{protocol,execution}.rs` 在 Spark 核本机 AArch64 三域及 `av-value/1`、`hosted-av`。静态差异尚未证明真实故障。
 - `crates/aac-bridge/tests/spark_hosted.rs` 两例在 Rust 侧制备请求，Auto 调 `app.client.exchange`。保留原例。`support::fixture(false)` 的身份不能直接代替入口指定的 `app.main` 和 `auto.mir.av-data/1`。先对齐这些字段再测域。
-- `tests/aac-gen1/src/lib.rs` 嵌入 `invoke.at`。若有改动必须核 [1449](../reports/plan-1449.md) 两种 Gen1 和缓存失效。1457～1459 持有装配、会话和 SDK。1464 仅验语义模块。与 [1460](1460-m5-aace-implementation-selection.md) 只交换实际路径、证据和未判原因，互不代签。
+- `tests/aac-gen1/src/lib.rs` 嵌入 `invoke.at`。若有改动必须核 [1449](../../reports/plan-1449.md) 两种 Gen1 和缓存失效。1457～1459 持有装配、会话和 SDK。1464 仅验语义模块。与 [1460](../1460-m5-aace-implementation-selection.md) 只交换实际路径、证据和未判原因，互不代签。
 
 ## 5. 详细设计
 
@@ -52,7 +53,7 @@ total_steps: 7
 
 ### 规范增量
 
-SD-01 · [aac-service-boundary.md](../specs/auto-ac/aac-service-boundary.md) · AC-02～05。现有说明覆盖桥侧准入。若修复生效，补 Auto 入口选择本机 CT 域的可信来源、拒绝条件与真实验证范围。若仅固化测试且既有合同不变，复审注明无增量并清空对应元数据。M6 另行负责服务替代。
+SD-01 · [aac-service-boundary.md](../../specs/auto-ac/aac-service-boundary.md) · AC-02～05。现有说明覆盖桥侧准入。若修复生效，补 Auto 入口选择本机 CT 域的可信来源、拒绝条件与真实验证范围。若仅固化测试且既有合同不变，复审注明无增量并清空对应元数据。M6 另行负责服务替代。
 
 ## 6. 测试设计
 
@@ -130,7 +131,12 @@ cargo t ace-aac-bridge
 - **占用与错峰记录**：T-05 统一验证前检全机进程，避让 `lang-1464` 的 `m4-project-check` 与 `portable_frontend` 两次共等待 40s 后确认空闲启动。
 - **未验与交接边界**：Windows 实机执行、Aunix 与正式替换归 M8.5；本案不修改产品默认 RACE；`ace-aac-bridge` 与 AV CT 执行器作为 M6 保留的受限 Rust 本地服务，实际调用证据交 1460 与 M6。T-06（独立终审与 `docs/reviews/plan-1463.md`）和 T-07（合回 `master`、报告、路线与守卫清理）待其负责人执行。
 
-2026-12-25 · stage: review · PLAN-1463 r1 · review_scope: final · outcome: pass · next: merge / T-07。独立子代理上下文（`b5382591-3289-4ad8-9084-6c9a8125f633`）在专树 `~/.codex/worktrees/lang-1463/auto-lang`（`plan-1463-dev`）核定 `reviewed_commit=c806f37a84fcc374940700a02ff4c1d88a4dc1e2`、SD-01 仅文档提交 `6b8ab5f33e6b300ef4956484bb92f93552daa501`、仅文档复审提交 `29be7963fcbaf1d5a61f1d7e45307c842c3f48b0`（[正式复审](../reviews/plan-1463.md)）。AC-01～AC-05 全过、0 阻塞发现（2 条非阻塞 `info`：F-01 注释措辞、F-02 `prepare-gen1` 缓存失效因 `prepare-gen1` 二进制摘要变化及两套目录键具名）；独立重放 `spark_hosted` 2/2 + `m5_spark_ct_entry` 8/8（17.049s，新增 8 例 0.906s–2.168s 全 ≤10.000s）、`ace-aac-bridge --lib --test conformance` 11/11（0.879s）、`spec_param_hir`（Gen1 release）4/4（0.849s）、`aace-module-dependencies.py --check` PASS。冻结文档增量：`SD-01`（`docs/specs/auto-ac/aac-service-boundary.md`），`supersedes_spec_components=[docs/specs/auto-ac/aac-service-boundary.md]`，`new_spec_components=[]`，`touched_goals=[]`。待 T-07 合回 `master`、冻结验证、报告、路线与守卫清理。
+2026-12-25 · stage: review · PLAN-1463 r1 · review_scope: final · outcome: pass · next: merge / T-07。独立子代理上下文（`b5382591-3289-4ad8-9084-6c9a8125f633`）在专树 `~/.codex/worktrees/lang-1463/auto-lang`（`plan-1463-dev`）核定 `reviewed_commit=c806f37a84fcc374940700a02ff4c1d88a4dc1e2`、SD-01 仅文档提交 `6b8ab5f33e6b300ef4956484bb92f93552daa501`、仅文档复审提交 `29be7963fcbaf1d5a61f1d7e45307c842c3f48b0`（[正式复审](../../reviews/plan-1463.md)）。AC-01～AC-05 全过、0 阻塞发现（2 条非阻塞 `info`：F-01 注释措辞、F-02 `prepare-gen1` 缓存失效因 `prepare-gen1` 二进制摘要变化及两套目录键具名）；独立重放 `spark_hosted` 2/2 + `m5_spark_ct_entry` 8/8（17.049s，新增 8 例 0.906s–2.168s 全 ≤10.000s）、`ace-aac-bridge --lib --test conformance` 11/11（0.879s）、`spec_param_hir`（Gen1 release）4/4（0.849s）、`aace-module-dependencies.py --check` PASS。冻结文档增量：`SD-01`（`docs/specs/auto-ac/aac-service-boundary.md`），`supersedes_spec_components=[docs/specs/auto-ac/aac-service-boundary.md]`，`new_spec_components=[]`，`touched_goals=[]`。待 T-07 合回 `master`、冻结验证、报告、路线与守卫清理。
+
+2026-12-25 · stage: merge · PLAN-1463 r1 · checkpoints: `prepared` / `landed` / `canonical_verified` / `archived`（待 `cleaned`）· outcome: in_progress · next: guarded cleanup。
+- 变基至 `master@707890c7c4` 得 `c2c3f9a30f2253c3bf16f3a9fa8019eff87a3230`（`git range-diff` 4/4 `=`：`5961a0062f=44f79bbf5a`、`c806f37a84=cabab1e7ef`、`6b8ab5f33e=925842ba14`、`29be7963fc=c2c3f9a30f`；代码/测试/规范/复审树 0 字节差异）。
+- 在最终变基提交 `c2c3f9a30f` 空载复跑冻结并集 `ace-aac-gen1`（53 执行/13 既有 ignored，5.063s）+ `ace-aac-bridge`（11 执行/0 排除，1.170s），准备 8.356s、运行 6.635s（驱动 6.266s），`gate_passed=true`、`source_state == prepared_source_state == 1f6676dc8ae5fee9…`；重放 `spark_hosted` 2/2（2.72s）+ `m5_spark_ct_entry` 8/8（14.11s），墙钟 19.668s 全过。
+- 严格 `git merge --ff-only` 落地 `master@c2c3f9a30f`。规范与关键文件 SHA-256：`aac-service-boundary.md` `e20abfee2f3f28af…`、`docs/reviews/plan-1463.md` `3834b2081191429e…`、`invoke.at` `272e5f6290797891…`、`ct_domains_win.at` `203b32b1425a0e1a…`、`ct_domains_lnx.at` `0953c5971953f71d…`。已发布 [交付报告](../../reports/plan-1463.md)、更新 M5 路线与 Design 78 并归档本计划。批量回归核查：`1463` 非 10 的倍数且 M5 未签收，不触发 `cargo t all`。尚待专树、分支与 `plan-artifacts/plan-1463` 守卫清理及最终回执。
 
 ## 10. 待澄清事项
 
