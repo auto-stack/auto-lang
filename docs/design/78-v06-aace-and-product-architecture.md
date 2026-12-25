@@ -16,7 +16,7 @@ v0.6 在 M1 统一引擎基础，M2 只签收 Windows 的 ACE/AGE 替换与产�
 
 产品线已完成 [M3 与 M3.5 有条件联合签收](strategy/v06-m3-m35-execution.md)。Spark 在研发线上开发 M4 的可配置生成式前端与共享语义。按 [1418 语言候选](../reports/plan-1418.md)、[1419 安装与应用联签](../reports/plan-1419.md)和 [1420 四环境联签](../reports/plan-1420.md)核对最终采用差异与未验范围。共享语法、标准库与 Gen0 仍可能变化，故分开记录基线和候选。开工、来源计划归档、联合签收、生产切换分别判定。[M4 分批任务和交接](strategy/v06-m4-delivery-roadmap.md)维护实施顺序。
 
-以下为 [1455 合流验收](#m4-mainline)通过前的常规分工。[1456 两线修复](#m4-baseline-repair)、[1457～1459 提前开发](#m5-second)和[第三批四案](#m5-third)按各自专项规则执行。1454 联合签收后单独验证合流，研发与产品共用主线后仍按实现隔离。
+以下为 [1455 合流验收](#m4-mainline)通过前的历史分工。[1455](../reports/plan-1455.md) 已于 2026-12-25 合入 `master@67eb8bdc2d` 并生效，**后续 M5～M8 统一从 `master` 建专树并合回**，`aace-dev@a62544e3e8` 只读保留。产品默认保持 RACE。[1456 两线修复](#m4-baseline-repair)、[1457～1459 提前开发](#m5-second)和[第三批四案](#m5-third)按各自专项规则迁移交接。
 
 - **产品线**　`auto-lang/master` 承担 RACE、现有默认构建及 M3/M3.5 候选。冻结清单只认指定提交、依赖锁和产物。发现原实现缺陷时按原责任另案修复，按候选规则重验，再同步到研发线。
 - **研发线**　`auto-lang/aace-dev` 是 AACE 的集成分支。首次建线从两端约定的干净 `master` 提交建立，已有线先核对并沿用。开发按计划各用一棵专树，从 `aace-dev` 分出 `plan-<NNN>-dev`，独立复审后合回 `aace-dev`。此范围内替代普通案以 `master` 为基面和合入目标的约定。`auto-parser` 的生成器计划从 `main` 分出，复审后合回 `main`。两仓用确切提交配对，生成工具升级不自动改变产品。
@@ -27,7 +27,7 @@ v0.6 在 M1 统一引擎基础，M2 只签收 Windows 的 ACE/AGE 替换与产�
 
 ### 2026-12-24 决策 · M4 主线合流计划
 
-[1454](../plans/archive/1454-m4-aace-joint-signoff.md) 在 Spark 签收可复建的 M4 研发组合。签收通过并归档后，才启动 [1455](../plans/1455-m4-aace-mainline-integration.md)，单独验收 `auto-lang/aace-dev → master`。研发线的改动涉及共享编译器、依赖锁和测试契约，合流后可以直接在同一提交上复验 RACE 和 AACE，减少 M5～M8 重复移植修复的成本。[M4 路线](strategy/v06-m4-delivery-roadmap.md#mainline)登记是否已切换开发基面。
+[1454](../plans/archive/1454-m4-aace-joint-signoff.md) 在 Spark 签收可复建的 M4 研发组合。[1455](../plans/archive/1455-m4-aace-mainline-integration.md)（r2）已于 2026-12-25 通过[独立终审](../reviews/plan-1455.md)并快进合入 `master@67eb8bdc2d`（父 `P2=1f185ec173`、`D=a62544e3e8`，树 `31aff66129`，[报告](../reports/plan-1455.md)），**开发基面已切换至 `master`**，`aace-dev` 只读保留。研发与产品共用主线后仍按实现隔离，生产默认保持 RACE。见[M4 路线](strategy/v06-m4-delivery-roadmap.md#mainline)。
 
 1. **固定范围。** 记录主线 P、研发线 D、共同祖先与 1454 签收组合，逐项核对两侧差额、已提前交付的 M5、在途专树和跨仓锁。签收外的变化须明确来源、复审和补验，禁止捎带未验提交。冻结窗口暂停两线相关合入，保留 P、D、对应工具和恢复清单。
 2. **保留历史。** 1455 专树从 P 建立，合入 D 形成两父提交 M，第一父为 P。逐项复核冲突、共享源码、锁、测试选择、规范与计划簿。主检出仅快进到经独立复审及冻结验证的 M。父提交变化时重新核对候选，不能直接在主检出解冲突。
@@ -47,7 +47,7 @@ v0.6 在 M1 统一引擎基础，M2 只签收 Windows 的 ACE/AGE 替换与产�
 
 ### 2026-12-25 决策 · M5 第二批与主线交接
 
-首批 1441～1444 已随研发线交付。[第二批](strategy/v06-m5-delivery-roadmap.md#second)分三条可独立验收的路径。1457～1459 为 P0，合流前只做各自专树的 T-01～03。三案均已到 3/6，保留专树等待 1455 生效后[迁移复验](strategy/v06-m5-delivery-roadmap.md#migrate)。M4 的签收输入、合流候选和产品默认都保持独立。
+首批 1441～1444 已随研发线交付并随 [1455](../reports/plan-1455.md) 合入 `master@67eb8bdc2d`。[第二批](strategy/v06-m5-delivery-roadmap.md#second)分三条可独立验收的路径。1457～1459 为 P0，均已到 3/6；**1455 现已生效**，三案可保留原专树按[迁移复验](strategy/v06-m5-delivery-roadmap.md#migrate)合入主线并继续 T-04，1460 可同时开工。M4 的签收输入、合流提交和产品默认都保持独立。
 
 | 路径 | 合流前工作 | 合流后接续 |
 |---|---|---|
@@ -55,7 +55,7 @@ v0.6 在 M1 统一引擎基础，M2 只签收 Windows 的 ACE/AGE 替换与产�
 | 工程与宿主 | [1458](../plans/1458-m5-aace-project-session.md) 接 1440 单次入口和 1443 会话，比较同一工程的发布与清空，核取消、持有及释放 | [1462](../plans/1462-m5-aace-host-session-integration.md) 接 1454 最终组合与已合回的 1458，须在 LSP、AGE、组件上看到同代输入的实际效果 |
 | 离线包与插件 | [1459](../plans/1459-m5-aace-offline-sdk-upgrade.md) 联验 1442 SDK、1444 缓存和 1451、1453 交件，核升级、中断、错代拒绝和离线回退 | [1461](../plans/1461-m5-aace-dialect-plugin-rebuild.md) 接已合回的 1459 与 Parser-021、027，独立重建方言插件，验证真实 Overlay、Rust 对照和回退 |
 
-**迁移条件。** 1455 核在途清单，不取第二批代码。合流前不得把三案合入任一共享分支。M 落地复核并登记生效后，各案在原专树合入含 M 的最新主线，复核相对各自起点和主线的差额，重建工具、重跑验收、独立复审后逐案回 `master`。失败或回退暂停迁移，详见[执行规程](strategy/v06-m5-delivery-roadmap.md#migrate)。M5 单独签收，M5～M8 仍限 Spark Linux ARM64，生产默认 RACE，正式替换归 M8.5。
+**迁移条件。** 1455 已于 `master@67eb8bdc2d` 生效（不含第二批代码）。各案在原专树合入含 M2 的最新主线，复核相对各自起点和主线的差额，重建工具、重跑验收、独立复审后逐案回 `master`。详见[执行规程](strategy/v06-m5-delivery-roadmap.md#migrate)。M5 单独签收，M5～M8 仍限 Spark Linux ARM64，生产默认 RACE，正式替换归 M8.5。
 
 <a id="m5-third"></a>
 
@@ -70,7 +70,7 @@ v0.6 在 M1 统一引擎基础，M2 只签收 Windows 的 ACE/AGE 替换与产�
 | [Parser-028 · 真实 Overlay](../../../auto-parser/docs/design/06-aace-generated-auto-frontend.md#m5-overlay-reader) | 两份 C4 原文直交纯 Auto，按手写预期及独立 Rust 路径核声明、引用、UTF-8 区间和拒绝。1461 消费结果并自验插件升级及回退。现有生成器与 1451 锁保持，Parser-022 的 M7 开工条件不变 |
 | [UI-292 · LSP 回归](../../../auto-ui/docs/design/autoui/m3-linux-runtime-and-delivery.md#m5-lsp) | 用真实进程固定单次工程检查的两处实参诊断、修复清空与错配保旧。核工具来源与 UI 构建依赖的不同版本。1462 自验持有会话、AGE 与组件，保留默认诊断路径 |
 
-**合流隔离。** 1455 只登记新增计划与在途风险，保持冻结的 Parser 和 UI 提交。主线取号及文档改动仍触发父提交复核。语言仓两案限 T-01～03，M 登记生效后在原树接最新已验主线，重验、复审再分别合入。外仓可独立交付，接收时按实际主线重建，登记与 C4 的差额。若 M 失败或回退，保留原始记录并暂停语言仓迁移和新版本采用。四案均不改变生产默认、跨平台验收或正式替换时点。
+**合流隔离。** 1455 已于 `master@67eb8bdc2d` 生效（保持冻结 Parser `c72274ca` 与 UI `5edaca1e`，不含在途实现）。1463（`5961a0062f`）、1464（`a62544e3e8`）现可在原树接最新已验主线、核 C4 差额、重验并独立复审后分别合入 `master`。外仓可独立交付，接收时按实际主线重建并登记与 C4 的差额。四案均不改变生产默认、跨平台验收或正式替换时点。
 
 <a id="platform-scope"></a>
 
@@ -225,7 +225,7 @@ M4 用显式选择并行运行生成版和手写版。共同能力按相同输�
 
 [实施顺序与交接](strategy/v06-m4-delivery-roadmap.md#remaining)按五案执行。语言仓交付真实生产入口和可重放的输入，UI 仓保有会话生命周期、组件提取、目标发射与诊断发布。M4～M8 只在 Spark Linux ARM64 研发和验收，产品继续用 RACE。此处的工程调用接口限定为研发用途。
 
-**当前交接。** [1454](../plans/archive/1454-m4-aace-joint-signoff.md) 已完成 Spark 研发线联合签收并归档（`M4-1454-C4`，`aace-dev@a62544e3e8`，[报告](../reports/plan-1454.md)）：F-01（`aabbd5ee3e`）与 F-02（`a62544e3e8`）均已关闭，11 组并集 639 执行 `gate_passed=true`，里程碑批次 `case-pilot` 45/45。主线合流交 [1455](../plans/1455-m4-aace-mainline-integration.md) 单独验收。
+**当前交接。** [1454](../plans/archive/1454-m4-aace-joint-signoff.md) 已完成 Spark 研发线联合签收并归档（`M4-1454-C4`，`aace-dev@a62544e3e8`，[报告](../reports/plan-1454.md)）：F-01（`aabbd5ee3e`）与 F-02（`a62544e3e8`）均已关闭，11 组并集 639 执行 `gate_passed=true`，里程碑批次 `case-pilot` 45/45。**[1455](../plans/archive/1455-m4-aace-mainline-integration.md) 已将 `aace-dev` 合入 `master@67eb8bdc2d` 并生效（[报告](../reports/plan-1455.md) · [复审](../reviews/plan-1455.md)）。**
 
 **[1450](../plans/archive/1450-m4-aace-checked-event-export.md) 的受检事件（已归档 `aace-dev@3282820921`）。** 生产入口在真实声明、绑定、类型与 `checked_event_dispatch` 之后投影所选组件的消息/槽位、处理器/形参、发送实参顺序与类型、条件两支、字段/索引、使用点绑定/遮蔽、闭包与 `$event`，不解析展示文本或探针自报；旧 `AAC1430_PROBES` 仅作对照。独立命令 `m4-checked-events` 以 M4CE/1 请求绑定源码快照、组件/实例、代次和实际编译器/源码闭包/检查版本，区分成功、语义拒绝、传输失败与过期；失败保留上次良品并清理子进程。指南 `docs/guides/m4-checked-events.md` 与 `examples/m4-checked-events/samples/` 的 AGE Counter、组件 `SelectDay` 样本由外部进程重放：AGE 经发布 ABC 得 `(7,7)`、`(12,5)`；组件的 Gen1 发布可在 UI 发射链前按事实分列（如直接消息的 HIR 拒绝），事件检查仍为 `ok`。1451 已在基面 `9ed84a22fc`，本案 rebase 后由合入树重建 Gen1 并保持同一包/编译器身份；1449 已按含 1450 的新源码重建两模式并复验事件/外部 84/84，见 [PLAN-1449 报告](../reports/plan-1449.md)。UI-290/291 按指南样本实施真实会话与组件发射运行，1454 联合冻结；本案不代签 UI 或跨端。
 
@@ -233,7 +233,7 @@ M4 用显式选择并行运行生成版和手写版。共同能力按相同输�
 
 **同版后的两个消费者。** [1452](../plans/archive/1452-m4-aace-generated-replay.md) 逐类对照 Rust、手写和生成版在同一输入实际达到的阶段（已归档 `aace-dev@80670887db`，[报告](../reports/plan-1452.md)）。[1453](../plans/archive/1453-m4-aace-generated-incremental.md) 独立检验连续状态、诊断保留与冷建、持久恢复和失效（已归档 `aace-dev@d81cdb1f8d`，[报告](../reports/plan-1453.md)）。两案共享 1451 的已交付输入，不共享可写运行状态。1452 的增量行用自身实测（含 F-01 哨兵更正），1453 负责跨步、跨进程的证据，两者在最终组合核对。
 
-**[1454](../plans/archive/1454-m4-aace-joint-signoff.md) 的签收单位（已归档）。** 已在 `M4-1454-C4`（`aace-dev@a62544e3e8`）完成 Spark 研发线签收与里程碑回归，见[报告](../reports/plan-1454.md)。后续由 [1455](#m4-mainline) 单独验收主线合流，生产替换仍按 M8.5 执行。
+**[1454](../plans/archive/1454-m4-aace-joint-signoff.md) 的签收单位（已归档）。** 已在 `M4-1454-C4`（`aace-dev@a62544e3e8`）完成 Spark 研发线签收与里程碑回归，见[报告](../reports/plan-1454.md)。**[1455](#m4-mainline) 已完成主线合流（`master@67eb8bdc2d`，[报告](../reports/plan-1455.md)），开发基面已切至 `master`**，生产替换仍按 M8.5 执行。
 
 <a id="ffi"></a>
 

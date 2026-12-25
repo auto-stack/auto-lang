@@ -2,13 +2,13 @@
 
 2026-12-25 · r24 · [版本路线](../../roadmap-v0.6.md#joint-m4-m13) · [研发分支](../78-v06-aace-and-product-architecture.md#aace-dev) · [前端职责](../78-v06-aace-and-product-architecture.md#generated-frontend) · [AutoParser Phase 8](../../../../auto-parser/docs/design/roadmap.md#phase8)
 
-**M4 语言仓共 25 案，已归档 24 案、执行中 0 案、待执行 1 案。** [首批](#spark-first) 5/5、[第二批](#spark-second) 7/7、[第三批](#spark-third) M4 两案 2/2、[第四批](#closure) 1/1、[第五批](#gen1) 3/3、[第六批](#remaining) 5/5、[基线修复](#baseline) 1/1、[签收后主线合流](#mainline) 0/1。按归档数统计，1440 带未闭项归档。1439 归 [M5](v06-m5-delivery-roadmap.md#spark)。UI 三案已归档 3/3，Parser-020、021、027 已归档。**M4（Spark 研发线）已由 [1454](../../reports/plan-1454.md) 签收（`aace-dev@a62544e3e8`），待 [1455](#mainline) 主线合流验收。**
+**M4 语言仓共 25 案，已归档 25 案、执行中 0 案、待执行 0 案。** [首批](#spark-first) 5/5、[第二批](#spark-second) 7/7、[第三批](#spark-third) M4 两案 2/2、[第四批](#closure) 1/1、[第五批](#gen1) 3/3、[第六批](#remaining) 5/5、[基线修复](#baseline) 1/1、[签收后主线合流](#mainline) 1/1。按归档数统计，1440 带未闭项归档。1439 归 [M5](v06-m5-delivery-roadmap.md#spark)。UI 三案已归档 3/3，Parser-020、021、027 已归档。**M4（Spark）已由 [1454](../../reports/plan-1454.md) 签收（`aace-dev@a62544e3e8`）并经 [1455](../../reports/plan-1455.md) 合入 `master@67eb8bdc2d` 生效。**
 
 <a id="entry"></a>
 
 ## 1. 当前实施顺序
 
-**1454 已完成联合签收并归档（`M4-1454-C4`，`aace-dev@a62544e3e8`）。** F-01（`aabbd5ee3e`）与 F-02（`a62544e3e8`，SD-01）均已修复并经[独立终审 `pass`](../../reviews/plan-1454.md)；冻结 11 组并集 639 执行全过，`master` 里程碑批次已确认 1456 `case-pilot` 45/45。**1455 主线合流已解锁。**
+**1454 已完成联合签收并归档（`M4-1454-C4`，`aace-dev@a62544e3e8`），[1455 主线合流](../../reports/plan-1455.md)已落地生效（`master@67eb8bdc2d`）。** F-01（`aabbd5ee3e`）与 F-02（`a62544e3e8`，SD-01）均已修复并经[独立终审 `pass`](../../reviews/plan-1454.md)；1455 r2 经[独立终审 `pass`](../../reviews/plan-1455.md)并以两父提交合入 `master`（保留 `aace-dev@a62544e3e8` 只读）。**M5～M8 开发基面已切换至 `master`。**
 
 **最终冻结组合。** [1454 r3 签收报告](../../reports/plan-1454.md)记录的 C4 研发提交为 `a62544e3e8`。从 `80670887db` 起依次接收 1456 研发线修复、F-01 和 F-02。生成器为 `auto-parser@c72274ca`，实际消费者为 `auto-ui@5edaca1e`，UI 构建依赖另用 `auto-lang@86254dedd7`。`master@4434860b59` 是签收时的批次覆盖点，1455 的主线父提交须在 T-01 重新冻结。
 
@@ -21,8 +21,8 @@
 | 并行跟进 | Web 历史对象 · 主线治理方 | `web-delivery-controls` 仍为 18/19，单列来源及复验结果，保留原始失败 |
 | 在途保留 | [M5 第二批](v06-m5-delivery-roadmap.md#migrate) 1457～1459 均已到 3/6 | 三案均保留独立专树，合流候选只登记工作提交。1455 生效后才可迁移复验 |
 | 可并行开发 | [M5 第三批](v06-m5-delivery-roadmap.md#third) | 1463、1464 从 C4 仅做 T-01～03。Parser-028、UI-292 可在各仓独立交付。不替换 C4 或给 1455 增加前置 |
-| **当前合流** | [1455 主线合流](#mainline) · `drafting` 0/7 | 专树已有候选，按 T-01 核 C4 与两线差额、重新冻结两父。在专树验证合流、默认 RACE、显式 AACE 与回退，独立复审通过后再快进主线 |
-| 生效后 | [M5 后续顺序](v06-m5-delivery-roadmap.md#second) | 1455 落地复核并登记生效后，1457～1459、已完成提前阶段的 1463 和 1464 可分别进入 T-04，1460 可同时开工 |
+| **已归档** | [1455 主线合流](#mainline) · r2 · `archived` 7/7 | 已快进合入 `master@67eb8bdc2d`（父 `P2=1f185ec173`、`D=a62544e3e8`）；9 组冻结并集 801 执行全过、RACE/AACE/UI 均通过；开放债务单列 `D-M4-1455-AUTOPARSER-1436-EOF` |
+| 生效后 | [M5 后续顺序](v06-m5-delivery-roadmap.md#second) | 1455 已生效，1457～1459、1463、1464 可分别在原专树合入主线并进入 T-04，1460 可同时开工 |
 
 <a id="remaining"></a>
 
@@ -196,9 +196,9 @@
 
 ## 7. M4 主线合流计划
 
-**[1455](../../plans/1455-m4-aace-mainline-integration.md) · P1 · r1 · drafting 0/7 · 1454 已签收归档，合流尚未生效。** Spark 取号提交 `13209632bd`。[Design 78](../78-v06-aace-and-product-architecture.md#m4-mainline) 定义合流与回退。**当前开发基面仍为 `aace-dev`。** 本节在 1455 落地复核后登记实际合流提交、两父、验收及恢复记录，发生回退时登记撤销提交和恢复基面。
+**[1455](../../plans/archive/1455-m4-aace-mainline-integration.md) · P1 · r2 · archived 7/7 · 已合入 `master@67eb8bdc2d` 并生效（2026-12-25）。** 第一父 `P2=1f185ec173cc477e8345aa80cb6f7f1621f961f9`，第二父 `D=a62544e3e83b3881a8a265ec37bd3101fc8ea1fb`（PLAN-1454 C4），共同祖先 `3e839ef02e`，树 `31aff66129d3e2e5ea4967e305ce52518cbf8dd9`。[报告](../../reports/plan-1455.md) · [复审](../../reviews/plan-1455.md) · [Design 78](../78-v06-aace-and-product-architecture.md#m4-mainline)。**当前 M5～M8 开发基面已切换为 `master`。** `aace-dev` 只读保留于 `a62544e3e8`。
 
-**本次取号时的候选。** 专树 `237459d8fd` 的第一父 `509f1c99a4` 已落后于 `master`，第二父为 `a62544e3e8`，尚未生效。含本轮取号与规约在内的新增簿记须按 1455 §5.3 核两父、重建候选、核树差额和证据适用性，最终复审与复核绑定实际 M。
+**合流裁定与开放债务。** r2 按用户批准选项 1 仅对 `config == "config-document"` 接入精确 3 行 PLAN-1436 EOF trivia 守卫，登记 `D-M4-1455-AUTOPARSER-1436-EOF`（待 `auto-parser` 补齐 `top == 0 &&` 并重锁）；其余 7 个配置与所有 AST/角色断言保持不变。初版候选 `237459d8fd`（父 `509f1c99a4`）未落地，已按 §5.3 在最新 `P2` 重建为 `M2=67eb8bdc2d`。
 
 | 顺序 | Spark 交付 | 放行条件 |
 |---|---|---|

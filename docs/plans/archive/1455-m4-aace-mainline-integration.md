@@ -1,18 +1,18 @@
 ---
 plan_id: PLAN-1455
-status: drafting
+status: archived
 feature_name: "M4 主线合流计划"
 author: [Codex]
 created_at: 2026-12-24
 updated_at: 2026-12-25
-plan_revision: 1
+plan_revision: 2
 priority: P1
 depends_on: [PLAN-1454]
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: []
-current_step: 0
+current_step: 7
 total_steps: 7
 ---
 
@@ -20,11 +20,11 @@ total_steps: 7
 
 ## 0. 变更摘要
 
-**P1 · drafting 0/7 · 可启动 T-01。** [1454 r3](archive/1454-m4-aace-joint-signoff.md) 已签收归档 7/7。 只在 Spark Linux ARM64 验证 `auto-lang/aace-dev` 合回 `master`。本案成功后，M5～M8 后续 AACE 研发统一从 `master` 分专树并合回。生产默认保持 RACE，正式替换归 M8.5。
+**P1 · r2 · archived 7/7 · 已合入 `master@67eb8bdc2defc925d49ea54789cf313f9e0f42ef`（2026-12-25）。** [1454 r3](1454-m4-aace-joint-signoff.md) 已签收归档 7/7。只在 Spark Linux ARM64 完成 `auto-lang/aace-dev` 合回 `master`。M5～M8 后续 AACE 研发统一从 `master` 分专树并合回，`aace-dev@a62544e3e8` 只读保留。生产默认保持 RACE，正式替换归 M8.5。[报告](../../reports/plan-1455.md) · [复审](../../reviews/plan-1455.md)。
 
-**在途交接（2026-12-25）。** V-01 区分已交 1439、1441～1444 与[提前开发的 1457～1459](../design/strategy/v06-m5-delivery-roadmap.md#migrate)。三案均在 `80670887db` 基础上完成 T-01～03，当前工作提交依次为 `f08b63eefe`、`29e436da12`、`901855a5b6`。T-01 按当时的进度核实三案专树、起点、工作提交及风险，不等待交付，不纳入任一父或合流候选。V-05 对照 [1456](archive/1456-m4-aace-baseline-reconciliation.md) 两线核准清单，按合流树的最终文档与合同复验。AC-07 记录实际 M 和生效状态，交各案在原树迁移复验。若合流失败或回退，暂停迁移、合入和 1460～1462 启动。
+**在途交接（2026-12-25）。** V-01 区分已交 1439、1441～1444 与[提前开发的 1457～1459](../../design/strategy/v06-m5-delivery-roadmap.md#migrate)。三案均在 `80670887db` 基础上完成 T-01～03，当前工作提交依次为 `f08b63eefe`、`29e436da12`、`901855a5b6`。T-01 核实三案专树、起点、工作提交及风险，未纳入任一父或合流候选。V-05 对照 [1456](1456-m4-aace-baseline-reconciliation.md) 两线核准清单，按合流树最终文档与合同复验。AC-07 记录实际 `M2=67eb8bdc2d` 和生效状态，交各案在原树迁移复验。
 
-**[第三批交接](../design/strategy/v06-m5-delivery-roadmap.md#third)（2026-12-25）。** 1463、1464 的提前起点为 C4 `a62544e3e8`，只登记进度、W 与移交人。Parser-028、UI-292 在外仓独立验收，不改变 `c72274ca` 与 `5edaca1e`。无需等待四案，不接收其在途实现。取号时专树候选 `237459d8fd` 的第一父 `509f1c99a4` 已落后。按 §5.3 核入含本次簿记的最新 P，重建候选、审差额并将最终结论绑定实际 M。
+**[第三批交接](../../design/strategy/v06-m5-delivery-roadmap.md#third)（2026-12-25）。** 1463（`5961a0062f`）、1464（`a62544e3e8`）的提前起点为 C4 `a62544e3e8`，只登记进度、W 与移交人。Parser-028、UI-292 在外仓独立验收，未改变 `c72274ca` 与 `5edaca1e`。初版候选 `237459d8fd` 的第一父 `509f1c99a4` 已落后，已按 §5.3 在最新 `P2=1f185ec173` 重建 `M2=67eb8bdc2d` 并完成独立终审与落地。
 
 ## 1. 目标
 
@@ -38,11 +38,11 @@ total_steps: 7
 
 ## 3. 技术栈
 
-Git 双父合并、第一父撤销、Spark 原生 Rust/Cargo 与 [固定测试组](../../scripts/test-groups.toml)、Gen0、Gen1 `debug`（AC → Cranelift）与 `release`（A2R → Cargo）、生成前端和真实 UI 宿主。复用 1454 冻结的同级仓检出、工具链、用例及预期。
+Git 双父合并、第一父撤销、Spark 原生 Rust/Cargo 与 [固定测试组](../../../scripts/test-groups.toml)、Gen0、Gen1 `debug`（AC → Cranelift）与 `release`（A2R → Cargo）、生成前端和真实 UI 宿主。复用 1454 冻结的同级仓检出、工具链、用例及预期。
 
 ## 4. 需求分析与背景调查
 
-依据 [Design 78](../design/78-v06-aace-and-product-architecture.md#m4-mainline)、[M4 实施顺序](../design/strategy/v06-m4-delivery-roadmap.md#mainline)、[M5 交接](../design/strategy/v06-m5-delivery-roadmap.md#base)、[仓规 §2](../../AGENTS.md)、[规范总览](../specs/overview.md)、[AAC 前端](../specs/auto-ac/aac-source-frontend.md)和 [M3/M3.5 冻结清单](../design/strategy/v06-m3-m35-execution.md#joint-tag)。
+依据 [Design 78](../../design/78-v06-aace-and-product-architecture.md#m4-mainline)、[M4 实施顺序](../../design/strategy/v06-m4-delivery-roadmap.md#mainline)、[M5 交接](../../design/strategy/v06-m5-delivery-roadmap.md#base)、[仓规 §2](../../../AGENTS.md)、[规范总览](../../specs/overview.md)、[AAC 前端](../../specs/auto-ac/aac-source-frontend.md)和 [M3/M3.5 冻结清单](../../design/strategy/v06-m3-m35-execution.md#joint-tag)。
 
 - 立案前 `master@830db65d38` 与 `aace-dev@8472c2b47a` 的共同祖先为 `3e839ef02e`。研发线除 `aac/` 和 `tests/aac-syntax/` 外，已改 `Cargo.lock`、`.config/nextest-full.toml`、`crates/{syntax-grammar,lowering,native,av,a2x-rust}/` 等共享路径。主线有 1436、EOF 等参考修复。以上仅供查差，禁止以立案时的分支尖端代替 1454 实际版本。
 - 两线在上述提交都新增了 `docs/reviews/` 下 1431、1432、1440、1443、1444、1448 的同名复审文件。1432 内容相同，其余五份有差异。尤其要保留主线 1440 r2 第二阶段的复审。锁文件核 `crates/a2r-std/Cargo.toml` 的 `chrono` 以及 `tests/aac-syntax/Cargo.toml` 的 `ace-artifacts`、`auto-test-case`，按冻结时两份清单逐项验证。执行时重算完整差额。
@@ -57,7 +57,7 @@ Git 双父合并、第一父撤销、Spark 原生 Rust/Cargo 与 [固定测试�
 2. 保全 P、D 的可恢复引用和已验工具、制备清单，核验可从指定版本复建。安排合入窗口，暂停两线相关写入，主检出仍按仓规记账。若期间有取号、计划进度或其他提交，按 §5.3 重新冻结。
 3. 显式从 P 建立 `plan-1455-dev`。仅在该专树运行 `git merge --no-ff --no-commit "$D"`，逐项审核再提交 M。核对两侧独有变更、自动合并和手工解冲突的结果。共享文件指定唯一负责人，按依赖源重建并解释锁差额，禁止整侧覆盖或夹带无关升级。
 4. 保持 `master` 的取号簿、归档终态、既有产品修复、批次和标签，保留研发线对应的代码、测试、复审及规范。按计划版本、复审阶段和受审提交逐份核对 §4 的同名记录，保留双方独有证据。核 `docs/specs/` 与交付来源，防止旧版覆盖新版。保留原测试样本、资源预算、平台条件和拒绝用例。
-5. [AAC 路线](../design/strategy/aac-delivery-roadmap.md#frontend)受 1044 合同约束。按候选中的真实消费关系核对分支说明，涉及身份变化时交基线维护方逐项审核并在冻结前交付，禁止为通过测试自行改写摘要。
+5. [AAC 路线](../../design/strategy/aac-delivery-roadmap.md#frontend)受 1044 合同约束。按候选中的真实消费关系核对分支说明，涉及身份变化时交基线维护方逐项审核并在冻结前交付，禁止为通过测试自行改写摘要。
 
 ### 5.2 隔离与恢复
 
@@ -70,8 +70,8 @@ Git 双父合并、第一父撤销、Spark 原生 Rust/Cargo 与 [固定测试�
 
 1. 复审后在最终窗口核两端仍为 P、D。若含本案簿记在内的任一父提交已变化，暂停快进，更新基面并重建候选。单纯簿记也须核对父链、树差额和身份依赖，说明可复用证据。涉及源码、测试、依赖、生成包或冻结输入时补复审并重验受影响项。最终结论绑定实际 M，窗口内后续记录在落地后补入计划，避免记录本身反复改变父提交。
 2. 专树验证通过、主检出干净且 `master` 仍为 P 后，仅以 `git merge --ff-only "$M"` 接收原提交。核实际父链、树和关键入口，再登记 M、生效点与两线去向。若已发布共享引用，回退同样通过经复审的新提交传播，禁止改写远端。
-3. 更新 [M4 主线合流状态](../design/strategy/v06-m4-delivery-roadmap.md#mainline)、Design 78、设计索引、M5、平台表、版本路线和开发规约。将已合入、仍在途、待迁移工作按计划号和负责人列清。在途案保留原专树，按新基面核差额、更新计划并补验后合回，禁止双写。新案从 `master` 独立建树。
-4. `aace-dev` 只读保留，确认 D 及待交提交均已覆盖、无独有工作或依赖专树、恢复引用与工具可用，经负责人确认后再单独退役。分支清理不作为本案验收前提。M5～M8 仅 Spark。按 [M8.5](../design/strategy/v06-m4-m13-platforms.md#m85) 依次进行 Spark 双轨、Spark 上的 Aunix ARM64、Windows x64、VMware Aunix x64 与联合批准替换。
+3. 更新 [M4 主线合流状态](../../design/strategy/v06-m4-delivery-roadmap.md#mainline)、Design 78、设计索引、M5、平台表、版本路线和开发规约。将已合入、仍在途、待迁移工作按计划号和负责人列清。在途案保留原专树，按新基面核差额、更新计划并补验后合回，禁止双写。新案从 `master` 独立建树。
+4. `aace-dev` 只读保留，确认 D 及待交提交均已覆盖、无独有工作或依赖专树、恢复引用与工具可用，经负责人确认后再单独退役。分支清理不作为本案验收前提。M5～M8 仅 Spark。按 [M8.5](../../design/strategy/v06-m4-m13-platforms.md#m85) 依次进行 Spark 双轨、Spark 上的 Aunix ARM64、Windows x64、VMware Aunix x64 与联合批准替换。
 
 ### 规范增量
 
@@ -87,7 +87,7 @@ Git 双父合并、第一父撤销、Spark 原生 Rust/Cargo 与 [固定测试�
 | V-02 | 以 `git rev-list --parents -n 1 "$M"` 核父序恰为 P、D。对两父分别运行 `git diff --stat`、`git diff --check` 和逐文件复核，核对冲突表、取号与归档、模块规范、依赖锁、测试组与实际编译闭包。`cargo metadata --offline --locked --format-version 1` 必须成功，禁止漂移锁 | AC-02 |
 | V-03 | P 与 M 分别使用隔离环境，不设置 `AAC1053_GEN1_DIR`，不提供 Gen1 预制目录，独立运行 `cargo build --offline --locked -p auto-lang --bin auto-case`、`cargo t`、`cargo t ace-spark-av ace-spark-a2r auto-ace-config`。按 1454 的 RACE 对照入口重放同一组正常和错误工程，核实际加载来源、诊断位置、输出和退出码。无 AACE 工具仍能构建和执行，默认 SDK、安装清单和普通测试不新增 AACE 依赖 | AC-03 |
 | V-04 | 在 M 按 1454 §6 V-01～04 实际命令重建 1451 包，重验 1452 七类语义、1453 增量与损坏恢复。按 1449 分目录制备 `debug`、`release` 并分别设置 `AAC1053_GEN1_DIR`，重放 1430 事件与 1446 形参、错误与陷阱。验 LSP 错误修复清空、AGE `(7,7) → (12,5)`、组件多载荷顺序和一次求值。换错生成包、去掉生产者、输入过期会话必须具名拒绝且保旧 | AC-04 |
-| V-05 | 核共享语法、1436 与 EOF、降层、AV、原生和 A2R 两侧差额及 1439、1441～1444 的受影响入口。按 1454 V-05 重核 [AAC 1044 身份和 Web 历史基线](KNOWN-DEBT-AND-RISKS.md)，核 985 冻结段、缺行与篡改拒绝。不得直接抄摘要、减样、把旧失败记成通过 | AC-02、04 |
+| V-05 | 核共享语法、1436 与 EOF、降层、AV、原生和 A2R 两侧差额及 1439、1441～1444 的受影响入口。按 1454 V-05 重核 [AAC 1044 身份和 Web 历史基线](../KNOWN-DEBT-AND-RISKS.md)，核 985 冻结段、缺行与篡改拒绝。不得直接抄摘要、减样、把旧失败记成通过 | AC-02、04 |
 | V-06 | 落地前在干净专树临时分离到 M，执行 `git revert -m 1 "$M"`，以 `git diff --exit-code "$P" HEAD --` 验无后继时源码树完全恢复，重跑 V-03 的关键构建与正反例。核 D 可独立复建，切回本案分支并核仍指 M。演练不移动共享分支。真实回退另核后继独立改动仍在 | AC-05 |
 | V-07 | 复审者重验父序、两侧共享差额、一次无预制默认运行、一次显式错代拒绝和撤销结果。落地后记录主线实际提交与 M 的树身份，从该提交在专树重放两种入口及关键宿主，复核迁移清单和停用旧写入口的条件 | AC-06、07 |
 
@@ -111,21 +111,27 @@ Git 双父合并、第一父撤销、Spark 原生 Rust/Cargo 与 [固定测试�
 
 满足 §4 后，在 Spark 将 P、D 设为 T-01 核准的提交，执行 `git worktree add -b plan-1455-dev "$HOME/.codex/worktrees/lang-1455/auto-lang" "$P"`。全程仅用该专树，真实同级依赖不建链接。登记 `~/autostack/plan-artifacts/plan-1455/`，专用材料和外置缓存只写该目录。按任务号在本计划和可用的任务跟踪器登记，证据摘要回填 §9。
 
-- [ ] T-01 · work · 接 1454 归档、复审与报告，核 §4 前置、两线历史、所有在途专树，登记 P、D 和恢复清单，建专树。V-01，AC-01。
-- [ ] T-02 · work · 接 T-01，按 §5.1 形成 M，复查 `Cargo.lock`、共享 crate、测试选择、`docs/specs/` 和 `docs/plans/`。V-02、05，AC-02。
-- [ ] T-03 · work · 接 T-02，在 P 和 M 的干净环境分别验证 `crates/auto-lang/src/bin/auto-case.rs` 构建、默认及实际产品路径。V-03，AC-03。
-- [ ] T-04 · work · 接 T-03，核 `aac/`、`tests/aac-syntax/`、`tests/incremental/`、共享后端与 1454 三类宿主，复验正反例和基线。V-04、05，AC-02、04。
-- [ ] T-05 · work · 接 T-04，在同一专树演练第一父撤销和恢复，登记回退命令、工具、结果与重试条件。V-06，AC-05。
-- [ ] T-06 · review · 接 T-05，复核两父与实际内容、独立重放关键观察及反控，写 `docs/reviews/plan-1455.md`（新增）。V-01～07，AC-06。
-- [ ] T-07 · merge · 接 T-06 通过，复核最终提交、冻结并集与批次归属，快进并验证主线，按 §5.3 更新路线与规约，写 `docs/reports/plan-1455.md`（新增），归档和守卫清理仅限本案专树与材料。V-01～07，AC-07。
+- [x] T-01 · work · 接 1454 归档、复审与报告，核 §4 前置、两线历史、所有在途专树，登记 P、D 和恢复清单，建专树。V-01，AC-01。
+- [x] T-02 · work · 接 T-01，按 §5.1 形成 M，复查 `Cargo.lock`、共享 crate、测试选择、`docs/specs/` 和 `docs/plans/`。V-02、05，AC-02。
+- [x] T-03 · work · 接 T-02，在 P 和 M 的干净环境分别验证 `crates/auto-lang/src/bin/auto-case.rs` 构建、默认及实际产品路径。V-03，AC-03。
+- [x] T-04 · work · 接 T-03，核 `aac/`、`tests/aac-syntax/`、`tests/incremental/`、共享后端与 1454 三类宿主，复验正反例和基线。V-04、05，AC-02、04。
+- [x] T-05 · work · 接 T-04，在同一专树演练第一父撤销和恢复，登记回退命令、工具、结果与重试条件。V-06，AC-05。
+- [x] T-06 · review · 接 T-05，复核两父与实际内容、独立重放关键观察及反控，写 `docs/reviews/plan-1455.md`（新增）。V-01～07，AC-06。
+- [x] T-07 · merge · 接 T-06 通过，复核最终提交、冻结并集与批次归属，快进并验证主线，按 §5.3 更新路线与规约，写 `docs/reports/plan-1455.md`（新增），归档和守卫清理仅限本案专树与材料。V-01～07，AC-07。
 
 ## 9. 复审记录
 
-2026-12-24 · stage: new · PLAN-1455 r1 · outcome: pass · next: 待 1454 联合签收通过并归档后 work / T-01。用户同意在 `master@830db65d38` 的 [1454 §4～7](archive/1454-m4-aace-joint-signoff.md) 之后单列 M4 主线合流计划，沿用 M5～M8 仅 Spark 和 M8.5 正式替换的安排。Spark 取号提交 `13209632bd`。本次仅立案和更新文档，未执行 §6、未合分支。
+2026-12-24 · stage: new · PLAN-1455 r1 · outcome: pass · next: 待 1454 联合签收通过并归档后 work / T-01。用户同意在 `master@830db65d38` 的 [1454 §4～7](1454-m4-aace-joint-signoff.md) 之后单列 M4 主线合流计划，沿用 M5～M8 仅 Spark 和 M8.5 正式替换的安排。Spark 取号提交 `13209632bd`。本次仅立案和更新文档，未执行 §6、未合分支。
 
-**1456 合流冲突说明（2026-12-25，由 1456 写入）。** 两父现已各带 1456：`master@802916714b`（`2a73289e1f`）、`aace-dev@a6e6c78749`。合流时 `crates/auto-lang/test/cases/ace-m2/aac-baseline-1044/contract-profile.tsv` 的 `design59`、`roadmap` 两行与 `crates/auto-test-cases/src/aac_baseline.rs` 测试模块会冲突。合同表取主线（`E4FF…` / `31CB…`，合流后两份文档即主线字节）；测试模块两线的助手与测试名逐字相同，仅注释和过期值清单不同，取并集（届时两份清单里的值全部过期）。合流树必须重跑 `cargo t auto-test-cases case-pilot`，不能用任一父的结果。见[报告](../reports/plan-1456.md)。
+**1456 合流冲突说明（2026-12-25，由 1456 写入）。** 两父现已各带 1456：`master@802916714b`（`2a73289e1f`）、`aace-dev@a6e6c78749`。合流时 `crates/auto-lang/test/cases/ace-m2/aac-baseline-1044/contract-profile.tsv` 的 `design59`、`roadmap` 两行与 `crates/auto-test-cases/src/aac_baseline.rs` 测试模块会冲突。合同表取主线（`E4FF…` / `31CB…`，合流后两份文档即主线字节）；测试模块两线的助手与测试名逐字相同，仅注释和过期值清单不同，取并集（届时两份清单里的值全部过期）。合流树必须重跑 `cargo t auto-test-cases case-pilot`，不能用任一父的结果。见[报告](../../reports/plan-1456.md)。
 
-**2026-12-25 · 开工前核对。** 当前可进入 work / T-01。 [1454 终审](../reviews/plan-1454.md)通过，[C4 签收报告](../reports/plan-1454.md)已归档。签收点 `aace-dev@a62544e3e8`，UI 消费侧 `5edaca1e`，生成器 `c72274ca`。`master@4434860b59` 只标识上次批次覆盖范围，P、D 及其差额由 T-01 现核。V-04 的 LSP 错误定位与清空以 1454 r3 的 V-06 锁定 `age-component` 样本为准，另核 F-01 对照包拒绝。V-05 保留 Web 历史缺件、`a2r-std` 首败及隔离重放结果。本案尚未建树或冻结两父。
+**2026-12-25 · 开工前核对。** 当前可进入 work / T-01。[1454 终审](../../reviews/plan-1454.md)通过，[C4 签收报告](../../reports/plan-1454.md)已归档。签收点 `aace-dev@a62544e3e8`，UI 消费侧 `5edaca1e`，生成器 `c72274ca`。`master@4434860b59` 只标识上次批次覆盖范围，P、D 及其差额由 T-01 现核。
+
+**2026-12-25 · stage: work (r2) · T-01～T-05 完成。** 冻结 `MB=3e839ef02e`、`P=509f1c99a4`（初版 `M1=237459d8fd`）、`P2=1f185ec173`、`D=a62544e3e8`（PLAN-1454 C4）。`M1` 验证暴露 `config-document` 3 行 PLAN-1436 EOF trivia 属主差异（`master` `e0ed4efab2` 含 `self.stack.len() == 1`，冻结 `auto-parser@c72274ca` `aace_codegen.rs:5260` 缺 `top == 0 &&`）。经用户裁定选项 1（r2），仅对 `config == "config-document"` 两处调用点接入精确 3 行守卫 `assert_config_document_cst_parity_or_1436_eof_trivia` + 拒绝单测 `v01_config_document_1436_eof_trivia_guard_rejects_other_diffs`（`0.0056 s`），在 `docs/plans/KNOWN-DEBT-AND-RISKS.md` 登记 `D-M4-1455-AUTOPARSER-1436-EOF`，并在 `P2` 重建 `M2=67eb8bdc2defc925d49ea54789cf313f9e0f42ef`。10 处冲突按规范解决，`Cargo.lock` 4 边离线校验通过，零 `specs.json` 写入。V-03 干净 RACE 全绿（`cargo tree` 差额为空、`auto-case` `EXACT_MATCH`、`daily` 74、`a2r-std` 120、`ace-spark-av` 4、`ace-spark-a2r` 19、`auto-ace-config` 1、`case-pilot` 45）；V-04 显式 AACE 全绿（Gen1 `release` `28f1aeb3…` 与三套前端均与 C4 一致、1451 8/8 复建、1449/1450 `debug`/`release` 各 84/84、`m4-project-check` 22/22、24 包回放、`incremental` 串行 17/17、`session_restore` 12/12、`store` 12/12、`m5-frontend-cache` 23/23、1442 SDK 10/10、UI-289/290/291 各 10/10、真实 `auto-lsp` 探针 7/7）；9 组冻结并集 `union-results-r2.json` 801/801 `gate_passed=True`（`source_state=dd3fafa0…`）。T-05 撤销演练 `72ea96bbb4` 对 `P2` 零字节差异（exit 0）。
+
+**2026-12-25 · stage: review · PLAN-1455 r2 · outcome: pass · reviewed_commit: `67eb8bdc2defc925d49ea54789cf313f9e0f42ef`。** 独立终审子代理完成 V-01～V-07 核验并写 [docs/reviews/plan-1455.md](../../reviews/plan-1455.md)：AC-01～AC-06 `pass`，无阻塞发现（观察项 O-1～O-3 非阻塞）；独立重放 `auto-case lint`、`case-pilot` 45/45（19.421 s）、`baseline-a2r` 拒绝（`rc=3`）、`m4-project-check` `config-mismatch` 拒绝（`rc=2` 空快照）、r2 守卫单测与两项 `config-document` 及第一父撤销演练 `462ce48420`（exit 0）。已知非 PASS 项单列（`D-M4-1455-AUTOPARSER-1436-EOF`、`D-BATCH-1440-WEB-MIGRATION-HISTORY-PIN` 18/19、`ace-a2x` 103/665 非 ok、`ace-native`/`ace-av` 工具缺口与 `ace-native --lib` 57/58、`test_aace_module_dependencies.py` 22/23）。
+
+**2026-12-25 · stage: merge · T-07 落地与生效。** 确认 `master == P2`（`1f185ec173`）且 `aace-dev == D`（`a62544e3e8`）后以 `git merge --ff-only 67eb8bdc2defc925d49ea54789cf313f9e0f42ef` 快进 `master`；核树 `31aff66129d3e2e5ea4967e305ce52518cbf8dd9` 与 `M2` 精确一致，`aace-dev` 仍指向 `a62544e3e8`（只读保留）。V-07 落地后重放：干净 RACE `auto-case lint`（`rc=0`/`rc=2`）+ `case-pilot` 45/45（`6.999 s`），显式 AACE `m4::checked_events` 12/12 + `v01_profile_config_document` 1/1（`0.16 s`），`UI-290 m4_aace_checked_events` 10/10，`m4-project-check` 原始 `M4PC/1` `config-mismatch` 拒绝（`rc=2`，快照为空 `[]`）。发布 [报告](../../reports/plan-1455.md)、[复审](../../reviews/plan-1455.md)并同步 7 份 §5.3.3 文档；在途迁移清单见报告 §4（1457 `f08b63eefe`、1458 `29e436da12`、1459 `901855a5b6`、1463 `5961a0062f`、1464 `a62544e3e8`；Parser-028、UI-292 外仓独立）。批次回归核对：`docs/plans/.last-batch-regression.json` 已覆盖 `master@4434860b59`（1454 里程碑），1455 非 10 的倍数不新增触发。
 
 ## 10. 待澄清事项
 

@@ -63,29 +63,10 @@ All AI coding assistants working in this repository must strictly adhere to the 
   [Design 78](docs/design/78-v06-aace-and-product-architecture.md#m4-mainline)。本条覆盖 §1、§5 的默认分支规则。
   取号与簿记始终在 Spark 主检出 `master`，产品修复另案回 `master`。M4～M8 只在 Spark Linux ARM64
   开发、测试、复审和验收。RACE 保持产品默认，AACE 显式启用，Windows 与 Aunix 验收、正式替换归 M8.5。
-  - **合流生效前或已回退**　AACE 研发案显式从 `aace-dev` 建 `plan-<NNN>-dev` 专树，复审后合回
-    `aace-dev`。勿用固定从 `master` 起步的 `new-wt-group.sh`。1454 签收本身不改变分支。
-  - **PLAN-1455 主线合流**　1454 联合签收通过且归档后，从冻结的 `master` 在专树合入已验 `aace-dev`，
-    保留两父历史。冻结窗口协调暂停相关合入。独立复审、默认 RACE 与显式 AACE 验证、回退演练均通过，
-    再复核两端提交并快进 `master`。落地前失败保留两线，落地后失败在专树按第一父撤销合流并复验，
-    禁止重写共享历史。合流结论未定时暂停切换基面。
-  - **[PLAN-1456 基线修复](docs/design/strategy/v06-m4-delivery-roadmap.md#baseline)**　同一专树先从 `master`、
-    再从 `aace-dev` 分别建私有分支，独立核准、验证和接收本线修复，不合并两线。与 1454 协调重冻和复验。
-  - **[PLAN-1457～1459 提前开发](docs/design/strategy/v06-m5-delivery-roadmap.md#migrate)**　合流前各从
-    `80670887db` 显式建专树，仅做 T-01～03，不合入任何共享分支，不进入 1454、1455 候选。
-    1455 落地复核并登记生效后，在原树合入最新已验主线，重验、独立复审后仅回 `master`。
-    合流失败或回退则暂停迁移和合入。1460～1462 待合流生效且各案输入齐备再开工。
-  - **[M5 第三批](docs/design/strategy/v06-m5-delivery-roadmap.md#third)**　1455 生效前，1463、1464 从
-    1454 签收的 C4 `a62544e3e83b3881a8a265ec37bd3101fc8ea1fb` 显式建各自专树，只做 T-01～03。
-    1463 限真实 ELF 探针，不改生产入口。1464 限独立示例与夹具，不改 1457 的装配、身份与检查器。
-    只读冻结输入，各树独立制备。不得借用 1455 或其它在途案的提交与产物。主检出仅做簿记，
-    P 或 D 漂移按 1455 §5.3 重新冻结、重建候选。禁止将提前实施结果合入任一共享分支。
-    1455 落地复核并登记生效后，两案在原树核 C4 差额、合入最新已验主线、重验并独立复审。
-    1463 到 T-05 才能按实证最小修复。1457 与 1464 后合者复验交点。失败或回退暂停迁移与合入。
-    Parser-028、UI-292 可在各仓复审归档，不能替换冻结依赖。1461、1462 分别接收并按主线差额复验。
-  - **合流生效后**　以主线实际合流提交及验收记录为准。M5～M8 后续 AACE 案从 `master` 建独立专树，
-    复审后合回 `master`。在途案逐案移交并复验，停止双写。`aace-dev` 只读保留，退役另行确认，
-    不得按 §5 的临时分支清理步骤删除。
+  - **合流已生效（2026-12-25，PLAN-1455 r2，`master@67eb8bdc2d`）**　[1455](docs/reports/plan-1455.md) 已将 `aace-dev@a62544e3e8` 以双父合流提交合入 `master@67eb8bdc2d`（父 `P2=1f185ec173`、`D=a62544e3e8`），**当前 M5～M8 后续 AACE 案统一从 `master` 建独立专树，复审后合回 `master`**。停止向 `aace-dev` 写入；`aace-dev` 只读保留，退役另行确认，不得按 §5 的临时分支清理步骤删除。
+  - **[PLAN-1457～1459 迁移](docs/design/strategy/v06-m5-delivery-roadmap.md#migrate)**　三案（起点 `B=80670887db`）现可在原专树合入含 `67eb8bdc2d` 的最新主线，重验、独立复审后仅合回 `master`。1460 可立即从 `master` 开工；1461 待 1459 合回，1462 待 1458 合回。
+  - **[M5 第三批迁移](docs/design/strategy/v06-m5-delivery-roadmap.md#third)**　1463（`5961a0062f`）、1464（`a62544e3e8`）现可在原树核 C4 差额、合入最新已验主线、重验并独立复审后分别合回 `master`。1463 到 T-05 才能按实证最小修复。1457 与 1464 后合者复验交点。Parser-028、UI-292 可在各仓复审归档，由 1461、1462 接收时按主线差额复验。
+  - **历史回退规则**　若落地后需撤销 `67eb8bdc2d`，在隔离专树按第一父执行 `git revert -m 1 67eb8bdc2defc925d49ea54789cf313f9e0f42ef` 并在复验 RACE 后以新提交回主线，禁止重写共享历史；恢复分线研发前确认 `aace-dev@a62544e3e8` 可用。
 
 - Always perform code modifications, builds, and test runs within the plan's worktree (`D:/autostack/.wt/lang-<NNN>/auto-lang`; legacy in-flight plans keep their `.worktrees/` path until folded) to keep `master` clean (one worktree per plan per repo; multi-phase plans fold per phase and re-sync).
 - **Never place junctions/symlinks inside a worktree** (see red line above); resolve cross-repo deps via the documented order (env → group sibling → main checkout), never via links.

@@ -6,7 +6,7 @@
 
 **M4～M8 每期只在 Spark Linux ARM64（AArch64）完成 AACE 研发、测试、复审及里程碑签收。** 原逐期 Windows 和 Aunix 迁移安排由下方 M8.5 统一接收，不再逐期立案、同步代码、制备 x64 包、等待异机反馈或启动虚拟机。Windows 继续维护和交付现有 Rust ACE（RACE）。M3、M3.5 既有责任不变，M9～M13 沿用每期 Mx-W 与 Mx-A 集中验收。M8.5 的字母表示顺序，与原 W/A 的平台简称无关。
 
-**语言仓分支交接。** [1456](v06-m4-delivery-roadmap.md#baseline) 已归档，[1454](../../reports/plan-1454.md) 已在 `M4-1454-C4`（`aace-dev@a62544e3e8`）完成 Spark 研发线联合签收并归档（F-01、F-02 已关闭）。按 [1455 · M4 主线合流计划](v06-m4-delivery-roadmap.md#mainline) 在 Spark 验证 `aace-dev → master`。落地复核通过后，M5～M8 后续工作在同一主线分专树，仍仅在 Spark 验收。Windows 拉取主线后沿用 RACE，不要求制备 AACE 或回签。分支合流不启动产品双轨，也不改变 [M8.5 各站次序](#m85)。
+**语言仓分支交接。** [1456](v06-m4-delivery-roadmap.md#baseline) 已归档，[1454](../../reports/plan-1454.md) 已在 `M4-1454-C4`（`aace-dev@a62544e3e8`）完成 Spark 研发线联合签收并归档，**[1455 · M4 主线合流](../../reports/plan-1455.md)已于 2026-12-25 合入 `master@67eb8bdc2d` 并生效**（`aace-dev` 只读保留）。M5～M8 后续工作统一在 `master` 分专树，仍仅在 Spark 验收。Windows 拉取主线后沿用 RACE，不要求制备 AACE 或回签。分支合流不启动产品双轨，也不改变 [M8.5 各站次序](#m85)。
 
 <a id="m4-ready"></a>
 
