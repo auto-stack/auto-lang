@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1459
-status: execution_done
+status: reviewed
 feature_name: "M5 · 离线 SDK 升级与缓存回退"
 author: [Codex]
 created_at: 2026-12-25
@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-source-frontend.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 4
+current_step: 5
 total_steps: 6
 ---
 
@@ -88,7 +88,7 @@ Spark Linux ARM64，Rust SDK 交付工具、标准库消费模板、Auto 解析�
 - [x] T-02 · work · 接 T-01，扩展交付与消费模板，记录实际解析和缓存来源，接拒绝路径。 V-01、02，AC-01、02。
 - [x] T-03 · work · 接 T-02，补中断、重启、损坏、回退与隔离重建，交复建说明。 V-03、04，AC-02、03。
 - [x] T-04 · work · 接 T-03 和 1455 生效记录，在原树保留工作提交 W，合入含真实合流点 M 的最新 `master`，登记迁移前后提交及差额。对照最终锁、装配内容、SDK 和缓存实现。重新生成两代交付件及空工程。重新执行 V-01～04，提交复审。 AC-01～03。
-- [ ] T-05 · review · 接 T-04，独立重放 §7 指定用例，复核 §5，写 `docs/reviews/plan-1459.md`（新增）。AC-04。
+- [x] T-05 · review · 接 T-04，独立重放 §7 指定用例，复核 §5，写 `docs/reviews/plan-1459.md`（新增）。AC-04。
 - [ ] T-06 · merge · 接 T-05 通过，核最终主线差额和冻结并集，按 §5 合回 `master`、沉淀规范，写 `docs/reports/plan-1459.md`（新增），更新路线、归档、守卫清理本案专树和材料。AC-05。
 
 ## 9. 复审记录
@@ -142,6 +142,10 @@ Spark Linux ARM64，Rust SDK 交付工具、标准库消费模板、Auto 解析�
 | 冻结组 `cargo t ace-aac-frontend ace-aac-incremental`（默认 RACE，N 上重制备 Gen1 与 24 份回放包） | frontend 149 执行 / 3 既有 ignored / 0 未运行；incremental 41 / 0 / 0 | 219.9s + 10.0s（driver 229.9s）；`gate_passed=true`，`source_state == prepared_source_state == 0612296cf4ee58d64241…`（`run-s7e4540u`） |
 
 开跑前占用检查未见他人的构建/测试进程。
+
+2026-12-25 · stage: review · PLAN-1459 r1 · `review_scope: final` · reviewed_commit `9a7d3b4ef2af8ade262db46906d90e543e26f6ac` · outcome: **pass** · next: merge / T-06。
+
+- 独立上下文复审（未参与实现）自行重放有序用例（a-cold…rollback-hit、错代注入、after-record 中断与重启），新用例逐个单进程计时（最长 `v05_rollback_refuses…` 9.14s，均 ≤10s），全 42 例 42/42，并做了四项自选负控（未知中断阶段 `usage` 拒绝、改工具字节 `tool-sha-mismatch`、改可见库记录头 `store-corrupt` 隔离重建、`env -i` 第三空白工程）。无阻塞发现；六项非阻塞观察（回退用例耗时余量、`env -i` 需透传 `RUSTUP_HOME`、准入拒绝轴仅实证轴 2、§5.1 文件清单偏差判可接受、对抗性伪造边界、计划簿记滞后）与复审未亲验项见[独立复审](../reviews/plan-1459.md)（`2cdeec8c38`，随专树合入）。
 
 - **未验与边界（如实）**：同配置换生成器的升级（缺获准来源）；记录按真实时间 30 天有效，过期路径（码 10）未在真实时间下观测；并发写同一缓存目录；隔离重建只带走本次输入的记录，旧代其余条目按需冷建；命中仍需在进程内编译缓存前端（约 2.4s），省的是生产者调用；受管库不可搬动（路径绑定）；Windows/Aunix 归 M8.5。T-05 复审、T-06 合回与 SD-01 沉淀未做；本案规范 `aac-source-frontend.md` 未改。
 
