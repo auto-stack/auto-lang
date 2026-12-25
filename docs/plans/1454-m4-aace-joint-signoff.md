@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1454
-status: execution_done
+status: reviewed
 feature_name: "M4 · Spark 联合冻结、复验与签收"
 author: [Codex]
 created_at: 2026-12-24
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: []
-current_step: 5
+current_step: 6
 total_steps: 7
 ---
 
@@ -20,7 +20,7 @@ total_steps: 7
 
 ## 0. 变更摘要
 
-**P1 · execution_done 5/7 · T-04F 已提交（`plan-1454-dev@a62544e3e8`），待 T-05 独立终审。** 当前组合 `M4-1454-C4`。F-01 已合入 `aace-dev@aabbd5ee3e`；F-02 已按 r3 SD-01 在锁定 `age-component`/`age-package` profile 上完成配置绑定、物化前具名拒绝与事件实参定位/清空（真实 `auto-lsp` 7/7、`m4-project-check` 22/22 全部新增用例 ≤10 s）。待终审与里程碑回归通过后签收。
+**P1 · reviewed 6/7 · T-05 独立终审 `pass`（`reviewed_commit: a62544e3e8`），待 T-06 冻结并集、合入 `aace-dev`、里程碑回归与归档清理。** 当前组合 `M4-1454-C4`。
 
 **r3 有界修订（2026-12-25，采纳选项 1 裁定）。** r2 的 V-06 假定 1450 `component-selectday` 样本可被 1429/1451 锁定的生成 profile 接受；实测 8 个锁定 profile 均拒绝其手写 `aac` 专属写法（`type Cell {…}`、`child { onclick: … }`、`if` 表达式作实参），而手写通道在 AV 解释执行宿主中不可运行（最简 `fn main() int { return 1 }` 亦在 ~77 s 耗尽 20 亿步）。据此裁定收窄 V-06 至锁定 `age-component`/`age-package` profile 可接受的 AGE 组件写法；1450 `component-selectday` 样本仍由 1450 的 `m4-checked-events`（84/84）与 UI-291（10/10）验收；锁定 profile 为手写 `aac` 文法子集的差距登记为开放债务 `D-M4-1454-LOCKED-PROFILE-SUBSET`。不改 auto-ui、锁定包、文法与 Gen1 生产方。
 
@@ -107,7 +107,7 @@ Spark 主检出 `master` 仅维护计划与路线。满足 §4 后从已核对�
 - [x] T-03 · work · 接 T-02，复建 1449 两模式与 1450 事件样本，重做差分、混件和回退。V-03，AC-02。
 - [x] T-04 · work · 接 T-03，联验 UI 三案实际入口，核基线、参考差额与未决项，整理签收清单。V-04、05，AC-03、04。
 - [x] T-04F · work · 接 T-04，按 SD-01 修复 F-02。专树 `plan-1454-dev`（基线 `aace-dev@aabbd5ee3e`），改 `m4-project-check.rs`、`aac/driver/project_check.at`、`aac/source/project_diagnostics.at`、`aac/source/check_response.at`、`aac/hir/checked_event.at`、`aac/semantics/domains/domains.at`、`tests/aac-syntax/tests/m4/editor_diagnostics.rs` 与指南/规范，新增永久用例；重新 `prepare` 后重放 V-06、UI-289 `m4_aace_diagnostics` 与 V-04 三入口。V-06、04，AC-03、07。
-- [ ] T-05 · review · 接 T-04、T-04F，独立重放交汇点（含 SD-01 聚焦复审）并记录签收建议。AC-05、07。
+- [x] T-05 · review · 接 T-04、T-04F，独立重放交汇点（含 SD-01 聚焦复审）并记录签收建议。AC-05、07。
 - [ ] T-06 · merge · 接 T-05 通过，核冻结并集与主线里程碑批次，按分支归属交复审、报告和路线，归档并守卫清理。AC-06。
 
 ## 9. 复审记录
@@ -212,6 +212,8 @@ Spark 主检出 `master` 仅维护计划与路线。满足 §4 后从已核对�
 | `tests::v06_component_config_locates_bad_handler_param_type` | 错形参类型 `int` 报 `CHECK event 1` `ordinary source.age.handler-parameter-type` 在 `int` | 3.408 s | PASS |
 
 **当前结论。** AC-01（C1 冻结复验，C4 无改动回归面）、AC-02、AC-03、AC-04（AAC 基线部分，Web 历史项单列 `D-BATCH-1440-WEB-MIGRATION-HISTORY-PIN`）、AC-07 均已具备提交证据；待 T-05 独立终审与 T-06 冻结并集/里程碑批次。
+
+2026-12-25 · stage: review · PLAN-1454 r3 · review_scope: final · outcome: **pass** · `reviewed_commit: a62544e3e83b3881a8a265ec37bd3101fc8ea1fb`（`plan-1454-dev`，基线 `aace-dev@aabbd5ee3e`）。独立上下文复审子代理重放：`m4-project-check` 22/22（7 条新增 V-06 全部 ≤ 10.000 s，最大 7.890 s）、`m4::editor_diagnostics` 23/23（1 既有 ignored）、`lsp_event_probe_r3.py` 7/7、负控 5/5、UI-289/290/291 各 10/10、全新恢复 `rules-age-component-v1` 复现 `1da2f35d…`（16.54 s）。AC-01～05、07 通过，无阻塞发现；4 条非阻塞观察见[复审 §6](../reviews/plan-1454.md#6-独立终审2026-12-25r3m4-1454-c4)。next: merge / T-06。
 
 ## 10. 待澄清事项
 
