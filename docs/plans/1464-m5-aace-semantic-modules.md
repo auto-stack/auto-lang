@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1464
-status: drafting
+status: execution_done
 feature_name: "M5 · 生成前端适配层与语义树独立装配"
 author: [Codex]
 created_at: 2026-12-25
@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 0
+current_step: 4
 total_steps: 6
 ---
 
@@ -20,7 +20,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-**P0 · drafting 0/6 · 现在可做 T-01～03。** 在完整受信包之外，分别验证 `semantic_frontend` 与 `semantic_tree` 所需的最小模块集合，给出真实装载、执行与拒绝依据。独立于 1457 的身份单元，不动现有发布入口。
+**P0 · execution_done 4/6 · T-01～04 已在迁移提交 `N=9b518326c5` 完成并重验，待 T-05 独立复审。** 在完整受信包之外，分别验证 `semantic_frontend` 与 `semantic_tree` 所需的最小模块集合，给出真实装载、执行与拒绝依据。独立于 1457 的身份单元，不动现有发布入口。
 
 ## 1. 目标
 
@@ -89,16 +89,39 @@ cargo test --offline --locked -p ace-aac-syntax-conformance --features m4-genera
 
 跟踪器与 §9 逐任务记录基面、提交、命令、输入、首败与复验、执行与排除数、准备与运行用时、未验范围。复审查遗漏、延后、绕行、格式与告警。按最终受审提交核固定组与消费者并集，按 `covered_commit` 核到期批次，`cargo t all` 仅在规定窗口于主检出单实例运行。
 
-- [ ] T-01 · work · 冻结来源与两档完整对照，补磁盘拒绝。V-01，AC-01。
-- [ ] T-02 · work · 接 T-01，独立装配运行 F，核模块清单和字段角色。V-02，AC-02。
-- [ ] T-03 · work · 接 T-02，运行 T、负控和完整对照，保留 W。V-03、04，AC-03、04。
-- [ ] T-04 · work · 接 T-03 和 1455 生效，按 §5 迁移，核 1457 差额，重建双档并重放 V-01～04。AC-01～04。
+- [x] T-01 · work · 冻结来源与两档完整对照，补磁盘拒绝。V-01，AC-01。
+- [x] T-02 · work · 接 T-01，独立装配运行 F，核模块清单和字段角色。V-02，AC-02。
+- [x] T-03 · work · 接 T-02，运行 T、负控和完整对照，保留 W。V-03、04，AC-03、04。
+- [x] T-04 · work · 接 T-03 和 1455 生效，按 §5 迁移，核 1457 差额，重建双档并重放 V-01～04。AC-01～04。
 - [ ] T-05 · review · 接 T-04，独立复审，新增 `docs/reviews/plan-1464.md`。AC-05。
 - [ ] T-06 · merge · 接 T-05 通过，冻结复验，仅合回 `master`。沉淀规范、更新指南与路线，新增 `docs/reports/plan-1464.md`，归档并按守卫清理。AC-06。
 
 ## 9. 复审记录
 
 2026-12-25 · stage: new · PLAN-1464 r1 · outcome: pass · next: work / T-01。用户批准 M5 第三批四案。依据 `master@73837dd000` 上的 Design 78、M5 §2～3、1454 r3 报告与 C4 源码，Spark 取号 `68335d28d1`。仅立案，未执行实施与验收测试。
+
+2026-12-25 · stage: work · PLAN-1464 r1 · outcome: execution_done（T-01～T-04 完成，AC-01～AC-04 已取证）· next: review / T-05（独立复审）。
+- **专树、基面与迁移身份**：专树 `~/.codex/worktrees/lang-1464/auto-lang`，分支 `plan-1464-dev`，材料目录 `P=/home/zpm/autostack/plan-artifacts/plan-1464`（已登记 `policy.json`，零符号链接）。合流前起点 `C4=a62544e3e83b3881a8a265ec37bd3101fc8ea1fb`（`aace-dev`，1454 签收点），提前实施工作提交 `W=de8a690c56ebe8e7596afcf63d82c44e533a5601`（`C4..W` 仅新增 5 个文件）。确认 PLAN-1455 合流点 `M=67eb8bdc2defc925d49ea54789cf313f9e0f42ef` 已快进落地并归档、未撤销且为迁移时主线 `H=8d02877c1312c6252227087ed0be59b9532eb0ec` 的祖先。`C4..H` 在 `aac/`、`tests/aac-syntax/`、`scripts/`、`Cargo.{toml,lock}` 仅涉及 `Cargo.lock`（1455 预期 4 边）与 `tests/aac-syntax/tests/m4/generated_profiles.rs`（1455 r2 `config-document` 1436 EOF 守卫）。在原树合并 `H` 得迁移提交 **`N=9b518326c5a4fd39d19bbb028ccd137c3c8a8aa8`**，`git diff --name-status H..N` 仅含本案 5 个新增文件：`tests/aac-syntax/examples/m5-semantic-modules.rs` 与 `tests/aac-syntax/examples/m5-semantic-modules/{fixtures.rs,harness.rs,frontend_driver.at,tree_driver.at}`；`git diff --check` 与 `rustfmt --check` 干净，`ace-aac-syntax-conformance` 编译 0 告警。未触碰 `m4_profiles.rs`、`m5-module-inputs.rs`、1441 检查器、`Cargo.{toml,lock}` 或任何共享测试/生产入口。
+- **1457 差额核对**：读取 `plan-1457-dev:scripts/aace-module-dependencies.py` 的 `IDENTITY_FACADE_SYMBOLS`（`profile_identity_source`/`custom_identity_source`/`locked_identity_source`/`custom_identity_source_checked`）与 `unit_refs`（`profile_identity::`/`mod profile_identity`），本案 5 个文件仅调用公开 `m4_profiles::reopen_assembled_profile`（及单测夹具准备 `publish_assembled_profile`），零触发 1457 调用者登记，与 1457 无登记差额（1457 尚未合入 `master`，若 1457 后合由后合方在双含候选上复验交点）。
+- **实现与实测边界摘要**：
+  - **V-01（严格重开与磁盘负控）**：仅通过 `reopen_assembled_profile` 重开 `aac` 与 `auto-plain` 两档完整 9 模块 + `manifest.json`，逐文件核实来源与 SHA-256（确认 `semantic_frontend.at` 逐字节等于 `tests/aac-syntax/aace_generated_frontend.at` 且异于手写 `aac/semantics/semantic_frontend.at`）。隔离副本上 8 类磁盘负控（删 `semantic_tree.at`、`aace_gen_parser.at`、`profile_identity.at`、`manifest.json`；篡改 `aace_gen_kinds.at`、`semantic_frontend.at`；代入手写 `aac/semantics/semantic_frontend.at`；互换 `aac`/`auto-plain` 档）均在核准前具名拒绝，无回退，禁止从缺件目录直接构造 F/T。
+  - **V-02（层 F：`semantic_frontend` 独立装配）**：核准后仅从内存按名选出 7 模块（`paged`、生成 5 模块、`semantic_frontend`）+ 闭包外 `main` 驱动（仅导入 `app.paged`、`app.semantic_frontend`），**0 个 `std.*` 外部依赖**，无 `semantic_tree` 与 `profile_identity`。两档实测绑定图：`app` 单元 8 个、`std` 0 个、跨模块直接调用 14 条，入口可达符号 `aac=1915` / `auto-plain=1285`。`frontend_parse_semantic_source`、字段/规则/角色字典查询、合法空角色（`aac`: 32 行/0 角色行但 `n_domain_roles=11` 与非空 `domain_map_hash`；`auto-plain`: 29 行/0 角色行但 `n_domain_roles=3`）、带角色节点（`aac`: `age-node-c-item`/`age-view-item` 等 6 角色行；`auto-plain`: `age-node-item`/`age-text-item` 3 角色行）与非法语法（`rc=-7`、0 AST 行、首诊断 `0..28 recovered at malformed`）均与人工预期及完整 9 模块装配逐字节一致。
+  - **V-03（层 T：`semantic_tree` 独立装配）**：核准后在 F 上加入 `semantic_tree`（8 模块 + 闭包外 `main` 驱动，驱动仅导入 `app.paged`、`app.semantic_tree`）并显式提供 `std.bytes`、`std.text`。两档实测绑定图：`app` 单元 9 个、`std` 恰为 `["std::bytes", "std::text"]`、跨模块直接调用 18 条（严格单向 `semantic_tree -> semantic_frontend`、无逆向边）、无 `profile_identity`，可达符号 `aac=1828` / `auto-plain=1238`。单文件、含多字节 UTF-8 双文件（`"中文_α"`/`"π_β"`）、改第二文件 + `copy_unchanged_module`、交换文件顺序（源号/基址/根/父子兄弟链与 `spelling` 全部一致）及坏输入（`rc=-7`、`rows=0`、`build_child_index=false` 不发布伪树）均与人工预期及完整 9 模块装配逐字节一致。
+  - **V-04（模块层负控与恢复）**：核准后仅修改内存副本，两档 11 项检查全数精准定位调用者与缺失/违例目标：缺 `aace_gen_parser`（`app::aace_gen_ast -> aace_gen_parser`）、缺 `paged`（`app::main -> paged`）、缺 `semantic_frontend`（`app::semantic_tree -> semantic_frontend`）、隐藏 `parse_cst_for_semantics`（`app::semantic_frontend -> parse_cst_for_semantics`）、隐藏 `frontend_parse_semantic_source`（`app::semantic_tree -> frontend_parse_semantic_source`）、前端向树插入反向导入（F/T 依赖检查均报 `app::semantic_frontend -> app::semantic_tree::row_count`，F 绑定器报 `app::semantic_frontend -> semantic_tree`，T 绑定器拒绝环）、省略 `std.bytes`（`app::semantic_tree -> bytes`）与省略 `std.text`（`app::semantic_tree -> text`）。复原原件后 F、T 及完整 9 模块装配均恢复通过。
+- **首败与修正记录**：(1) 首跑 `r01`（`W` 前）`aac/legal_empty_roles` 夹具把 `program` 根跨度写成含尾随换行，且多声明文件根 `len` 为末声明相对长度，修正为逐项断言两声明 `item` 及其 `fn-require-p`/`fn-tail`/`int-literal` 切片并保留根 `parent=-1/role=_/kind=program` 断言；(2) `std.bytes` 属组装标准库模块，初次未传 `IN_CAPABILITY` 触发 `ace.stdlib-reserved`，按 `m5-module-inputs.rs` 补传 `needs_in` 对应能力；(3) `aac` 含 `age-node-c-item`/`age-view-member`/`age-view-item` 组件规则而 `auto-plain` 走 `age-node-item`/`age-text-item`，分别写入两档独立预期；(4) 初版单测 `v04_module_negative_controls_and_restore_*` 将 12 次顺序绑定打包在同一用例导致 `aac=15.445s`、`auto-plain=10.460s` 超出 10s 门禁，按 4 类故障拆为独立单测并在 V-02/V-03 整包对照中双线程并发与接入 `retain_entry_closure` 裁剪后，18 例全部 ≤6.807s。
+- **迁移后实测（`N=9b518326c5`）**：
+
+| 测试模块 / 实际范围 | 结果（执行 / 排除） | 准备 / 构建 | 发现 | 测试运行 | 清理 | 总墙钟 |
+|---|---|---|---|---|---|---|
+| `prepare-m4-profile` + `m5-semantic-modules --frontend "$P/t04/aac" --plain "$P/t04/auto-plain"`（dev 档） | PASS（2 档 × V-01～04 全过） | 约 24s（`N` 增量重建） | — | 256.504s（aac 151.45s / auto-plain 104.90s） | 含于运行 | 256.50s |
+| `cargo test --offline --locked -p ace-aac-syntax-conformance --features m4-generated-driver --example m5-semantic-modules`（test 档） | PASS（18 执行 / 0 排除） | 24.01s（首次 test 档构建）；复用 0.11s | 未单测 | 8.90s（并行）；逐例串行 18/18 均 ≤6.807s | 含于运行 | 9.06s（热） |
+| `python3 scripts/aace-module-dependencies.py --assembled "$P/t04/aac" --assembled "$P/t04/auto-plain" --check` | PASS（0 违规 / 0 缺口；84 包，37 调用点） | 复用已建二进制 | — | 14.66s | — | 14.66s |
+| `PLAN_1441_ARTIFACTS="$P/t04/dep-test" python3 scripts/test_aace_module_dependencies.py` | 22/23 PASS（1 项既有基线失败：`test_real_closure_scan_equals_binder_imports` `466 != 464`，系 1451 重锁 `7f1e5428d1` 新增 1 导入，由 1457 修复，本案不改） | 16.34s（`--prepare`） | — | 39.23s | — | 55.57s |
+| `cargo t --timings ace-aac-frontend ace-aac-incremental`（占机等待 90s 后空闲执行；自备 1449 Gen1 release 108.49s + 1452 32 份回放包 116.90s + 8 档装配） | PASS（`ace-aac-frontend` 149/3 既有忽略；`ace-aac-incremental` 41/0） | 18.364s（`--prepare-only --debug-tools`） | 未单列 | `ace-aac-frontend` 186.694s / `ace-aac-incremental` 9.712s（驱动墙 196.432s） | 含于运行 | 196.77s（运行） |
+
+- **新增单测逐例计时（`N=9b518326c5`，`test` 档，独立 `--exact` 含准备与清理，全部 ≤10.000s）**：
+  `v01_strict_reopen_and_disk_refusals_aac` 0.200s、`v01_strict_reopen_and_disk_refusals_auto_plain` 0.137s、`v02_frontend_standalone_and_oracle_aac` 4.921s、`v02_frontend_standalone_and_oracle_auto_plain` 2.843s、`v02_frontend_vs_full_closure_parity_aac` 5.131s、`v02_frontend_vs_full_closure_parity_auto_plain` 3.013s、`v03_tree_standalone_and_multifile_aac` 6.478s、`v03_tree_standalone_and_multifile_auto_plain` 4.569s、`v03_tree_vs_full_closure_parity_aac` 6.807s、`v03_tree_vs_full_closure_parity_auto_plain` 4.642s、`v04_drop_required_module_aac` 3.260s、`v04_drop_required_module_auto_plain` 2.306s、`v04_hide_used_symbol_aac` 2.745s、`v04_hide_used_symbol_auto_plain` 1.910s、`v04_reverse_import_and_external_deps_aac` 5.381s、`v04_reverse_import_and_external_deps_auto_plain` 3.650s、`v04_restore_after_faults_aac` 4.260s、`v04_restore_after_faults_auto_plain` 2.960s（18/18 PASS，0 超限）。
+- **未验范围与待办**：Windows、Aunix 与 x64 ELF 归 M8.5；`cargo t all` 未触发（1464 非 10 的倍数且无具名里程碑）。待 T-05 独立复审（AC-05）及 T-06 合入 `master`、沉淀 SD-01/更新指南与路线、写报告、归档并执行守卫清理（AC-06）。
 
 ## 10. 待澄清事项
 
