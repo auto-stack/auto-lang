@@ -68,7 +68,7 @@ M5PS/1 end <摘要前 16 位>\n
 | `check` | `token`, `impl` + 请求记录 | 一次完成 `submit` → 真实 `project_check` → `complete`（结果快照与当前快照都是本请求） |
 | `complete` | `token`, `impl`, `seq`, 请求记录 + `cur-*` 记录，可选 `cancel 1` | 用**结果快照**跑真实检查，并对 `cur-*` 当前打开文档做完整准入；通过才发布或清空 |
 | `cancel` | `token`, `impl` | 取消待处理请求；之后完成返回 `5` 且不改发布 |
-| `hold` | `token`, `impl` | 为当前已发布结果签发独立只读持有凭据（检查中/关闭/无结果时为 `-7`/`-6`/`-5`） |
+| `hold` | `token`, `impl` | 为当前已发布结果签发独立只读持有凭据（检查中/关闭/无结果时为 `-7`/`-6`/`-7`） |
 | `read_current` | `token`, `impl` | 读取会话当前发布结果（`result` 与 `current` 同值） |
 | `read_hold` | `hold`, `impl` | 经持有凭据读取结果（关闭/重置/末次释放后按 1443 规则拒绝） |
 | `release` | `token`, `impl`, `hold` | 释放一份凭据；重复 `22`、跨会话 `21`、陈旧/未知 `20`；末次释放清槽 |
