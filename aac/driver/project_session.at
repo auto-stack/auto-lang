@@ -78,6 +78,7 @@ use app.paged.paged_set
 use app.paged.paged_read_range
 use app.digest.blake3_hex_bytes
 use app.digest.blake3_hex_bytes_paged
+use app.digest.blake3_hex
 use app.paged_file.paged_read_file
 use app.source_catalog.from_int
 use app.source_catalog.starts_with
@@ -246,6 +247,30 @@ fn decode_label(raw Str) Str {
     return ""
 }
 
+fn join_ints(vs List<int>) Str {
+    var out = ""
+    var i = 0
+    for (i < vs.len()) {
+        if (i > 0) { out = out + "," }
+        out = out + from_int(vs.get(i))
+        i = i + 1
+    }
+    return out
+}
+
+fn field_len(s Str) Str {
+    return from_int(s.len()) + ":" + s.clone()
+}
+
+/// Complete request identity (everything the result frame claims apart from
+/// the probe): request/package/entry/config/frontend/inventory/versions/epochs.
+/// A completion frame must match the request saved by `session_submit`.
+fn request_key(request_id Str, package Str, entry Str, config Str, frontend Str, inventory Str, versions List<int>, epochs List<int>) Str {
+    var frame = "m5ps/request/1|"
+    frame = frame + field_len(request_id.clone()) + "|" + field_len(package.clone()) + "|" + field_len(entry.clone()) + "|" + field_len(config.clone()) + "|" + field_len(frontend.clone()) + "|" + field_len(inventory.clone()) + "|" + field_len(join_ints(versions)) + "|" + field_len(join_ints(epochs))
+    return blake3_hex(frame)
+}
+
 fn bound_find(btok List<int>, bseq List<int>, token int, seq int) int {
     var i = 0
     for (i < btok.len()) {
@@ -255,13 +280,14 @@ fn bound_find(btok List<int>, bseq List<int>, token int, seq int) int {
     return -1
 }
 
-fn bound_remove(btok List<int>, bseq List<int>, bdig List<Str>, token int) int {
+fn bound_remove(btok List<int>, bseq List<int>, bdig List<Str>, bid List<Str>, token int) int {
     var i = 0
     for (i < btok.len()) {
         if (btok.get(i) == token) {
             btok.remove(i)
             bseq.remove(i)
             bdig.remove(i)
+            bid.remove(i)
             return 0
         }
         i = i + 1
@@ -269,17 +295,18 @@ fn bound_remove(btok List<int>, bseq List<int>, bdig List<Str>, token int) int {
     return 0
 }
 
-fn bound_put(btok List<int>, bseq List<int>, bdig List<Str>, token int, seq int, dig Str) int {
-    bound_remove(btok, bseq, bdig, token)
+fn bound_put(btok List<int>, bseq List<int>, bdig List<Str>, bid List<Str>, token int, seq int, dig Str, key Str) int {
+    bound_remove(btok, bseq, bdig, bid, token)
     btok.push(token)
     bseq.push(seq)
     bdig.push(dig.clone())
+    bid.push(key.clone())
     return 0
 }
 
 /// Load the whole world from the state file; a missing/empty file starts a
 /// fresh world through `session_world_init`.
-fn load_world(path Str, state List<int>, labels List<Str>, btok List<int>, bseq List<int>, bdig List<Str>) int {
+fn load_world(path Str, state List<int>, labels List<Str>, btok List<int>, bseq List<int>, bdig List<Str>, bid List<Str>) int {
     let raw = read_all(path.clone())
     if (raw.len() == 0) {
         return session_world_init(state, labels)
@@ -319,16 +346,17 @@ fn load_world(path Str, state List<int>, labels List<Str>, btok List<int>, bseq 
     i = 0
     for (i < bn) {
         let b = split(lines.get(4 + ln + i).clone(), "\t")
-        if (b.len() != 3) { return -1 }
+        if (b.len() != 4) { return -1 }
         btok.push(num(b.get(0).clone()))
         bseq.push(num(b.get(1).clone()))
         bdig.push(b.get(2).clone())
+        bid.push(b.get(3).clone())
         i = i + 1
     }
     return 0
 }
 
-fn save_world(path Str, state List<int>, labels List<Str>, btok List<int>, bseq List<int>, bdig List<Str>) int {
+fn save_world(path Str, state List<int>, labels List<Str>, btok List<int>, bseq List<int>, bdig List<Str>, bid List<Str>) int {
     var text = "M5PS-STATE/1\n"
     text = text + "state\t" + from_int(state.len()) + "\t"
     var i = 0
@@ -347,7 +375,7 @@ fn save_world(path Str, state List<int>, labels List<Str>, btok List<int>, bseq 
     text = text + "bindings\t" + from_int(btok.len()) + "\n"
     i = 0
     for (i < btok.len()) {
-        text = text + from_int(btok.get(i)) + "\t" + from_int(bseq.get(i)) + "\t" + bdig.get(i).clone() + "\n"
+        text = text + from_int(btok.get(i)) + "\t" + from_int(bseq.get(i)) + "\t" + bdig.get(i).clone() + "\t" + bid.get(i).clone() + "\n"
         i = i + 1
     }
     return write_text(path.clone(), text)
@@ -424,7 +452,8 @@ pub fn main() Str {
     var btok = List<int>.new()
     var bseq = List<int>.new()
     var bdig = List<Str>.new()
-    if (load_world(state_path.clone(), state, labels, btok, bseq, bdig) != 0) { return "ERR load" }
+    var bid = List<Str>.new()
+    if (load_world(state_path.clone(), state, labels, btok, bseq, bdig, bid) != 0) { return "ERR load" }
 
     let op = get("AAC1458_OP")
     let impl_id = get("AAC1458_IMPL")
@@ -457,6 +486,7 @@ pub fn main() Str {
             btok.clear()
             bseq.clear()
             bdig.clear()
+            bid.clear()
             tokenv = 0
         }
     } else if (op == "submit") {
@@ -469,9 +499,10 @@ pub fn main() Str {
         if (actual.len() == 0 || actual != declared) {
             rc = 19
         } else {
+            let rk = request_key(get("AAC1458_REQUEST"), get("AAC1458_PACKAGE"), get("AAC1458_ENTRY"), get("AAC1458_CONFIG"), get("AAC1458_FRONTEND"), inventory.clone(), versions, epochs)
             let s = session_submit(state, labels, token, impl_id.clone(), get("AAC1458_ENTRY"), inventory.clone(), versions, epochs, get("AAC1458_CONFIG"), get("AAC1458_FRONTEND"))
             if (s > 0) {
-                bound_put(btok, bseq, bdig, token, s, actual.clone())
+                bound_put(btok, bseq, bdig, bid, token, s, actual.clone(), rk.clone())
                 seqv = s
                 rc = 0
             } else {
@@ -508,6 +539,7 @@ pub fn main() Str {
         if (op == "complete") { seqv = seq_arg }
         var ownership_ok = true
         var submitted_dig = ""
+        var submitted_key = ""
         var have_submitted = false
         if (op == "check") {
             let actual = dir_digests(dir.clone(), inventory.clone())
@@ -516,12 +548,14 @@ pub fn main() Str {
                 rc = 19
                 ownership_ok = false
             } else {
+                let rk = request_key(request_id.clone(), package.clone(), entry.clone(), config.clone(), frontend.clone(), inventory.clone(), versions, epochs)
                 let s = session_submit(state, labels, token, impl_id.clone(), entry.clone(), inventory.clone(), versions, epochs, config.clone(), frontend.clone())
                 if (s > 0) {
                     seq = s
                     seqv = s
-                    bound_put(btok, bseq, bdig, token, s, actual.clone())
+                    bound_put(btok, bseq, bdig, bid, token, s, actual.clone(), rk.clone())
                     submitted_dig = actual.clone()
+                    submitted_key = rk.clone()
                     have_submitted = true
                 } else {
                     rc = s
@@ -532,6 +566,7 @@ pub fn main() Str {
             let b = bound_find(btok, bseq, token, seq)
             if (b >= 0) {
                 submitted_dig = bdig.get(b).clone()
+                submitted_key = bid.get(b).clone()
                 have_submitted = true
             }
         }
@@ -567,6 +602,10 @@ pub fn main() Str {
                 if (refuse_code == 0 && have_submitted && actual_result != submitted_dig) {
                     refuse_code = 19
                 }
+                if (refuse_code == 0 && have_submitted) {
+                    let rk = request_key(request_id.clone(), package.clone(), entry.clone(), config.clone(), frontend.clone(), inventory.clone(), versions, epochs)
+                    if (rk != submitted_key) { refuse_code = 19 }
+                }
                 if (refuse_code == 0 && result_transferable && checked_dig.len() > 0 && checked_dig != submitted_dig) {
                     refuse_code = 19
                 }
@@ -596,7 +635,7 @@ pub fn main() Str {
                         pubs = publish_lines(files, rows, inventory.clone(), versions)
                     }
                     if (rc != 13 && rc != 14 && rc != 10 && rc != 11 && rc != 12) {
-                        bound_remove(btok, bseq, bdig, token)
+                        bound_remove(btok, bseq, bdig, bid, token)
                     }
                 }
             } else if (refuse_code != 0) {
@@ -605,7 +644,7 @@ pub fn main() Str {
                 let ab = session_complete(state, labels, token, impl_id.clone(), seq, outcome.clone(), files, src, rows, cur_inventory.clone(), cur_versions, cur_epochs, cur_entry.clone(), cur_config.clone(), cur_frontend.clone(), 1)
                 if (ab == 5) {
                     rc = refuse_code
-                    if (rc != 13 && rc != 14) { bound_remove(btok, bseq, bdig, token) }
+                    if (rc != 13 && rc != 14) { bound_remove(btok, bseq, bdig, bid, token) }
                 } else {
                     rc = ab
                 }
@@ -618,13 +657,13 @@ pub fn main() Str {
                     pubs = publish_lines(files, rows, inventory.clone(), versions)
                 }
                 if (rc != 13 && rc != 14 && rc != 10 && rc != 11 && rc != 12) {
-                    bound_remove(btok, bseq, bdig, token)
+                    bound_remove(btok, bseq, bdig, bid, token)
                 }
             }
         }
     } else if (op == "cancel") {
         rc = session_cancel(state, labels, token, impl_id.clone())
-        if (rc == 0) { bound_remove(btok, bseq, bdig, token) }
+        if (rc == 0) { bound_remove(btok, bseq, bdig, bid, token) }
     } else if (op == "hold") {
         let h = session_hold(state, labels, token, impl_id.clone())
         rc = h
@@ -644,10 +683,10 @@ pub fn main() Str {
         rc = session_release(state, labels, token, impl_id.clone(), hold_tok)
     } else if (op == "reset") {
         rc = session_reset(state, labels, token, impl_id.clone())
-        if (rc == 0) { bound_remove(btok, bseq, bdig, token) }
+        if (rc == 0) { bound_remove(btok, bseq, bdig, bid, token) }
     } else if (op == "close") {
         rc = session_close(state, labels, token, impl_id.clone())
-        if (rc == 0) { bound_remove(btok, bseq, bdig, token) }
+        if (rc == 0) { bound_remove(btok, bseq, bdig, bid, token) }
     } else {
         rc = 25
     }
@@ -656,7 +695,7 @@ pub fn main() Str {
         current = session_read_current(state, labels, token, impl_id.clone())
     }
 
-    if (save_world(state_path.clone(), state, labels, btok, bseq, bdig) != 0) { return "ERR save" }
+    if (save_world(state_path.clone(), state, labels, btok, bseq, bdig, bid) != 0) { return "ERR save" }
 
     var out = "M5PS-AUTO/1\n"
     out = out + "op\t" + op.clone() + "\n"

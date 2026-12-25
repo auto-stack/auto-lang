@@ -2489,6 +2489,24 @@ mod tests {
         assert_eq!(c13.executed, 5, "real check executions counted");
         assert_eq!(c13.seq, 5, "gen 1 check, 2 submit, 3 submit, 4 submit, 5 check");
 
+        // result frame metadata differs from the SUBMITTED request identity
+        // (same bytes and generation; config claimed as rules-v9 while the
+        // submitted request and current snapshot are rules-v1): code 19
+        let v15 = mk_req(
+            "v15",
+            &sid,
+            vec![doc("main.at", 15, 1, MAIN_GOOD), doc("util.at", 15, 1, UTIL_BAD)],
+        );
+        let s15 = submit(&mut server, ta, impl_id, &v15);
+        assert_eq!((s15.rc, s15.seq), (0, 6));
+        let mut v15_claim = v15.clone();
+        v15_claim.config = "rules-v9".into();
+        let c15 = complete(&mut server, ta, impl_id, s15.seq, &v15_claim, &cur_of(&v15), false);
+        assert_eq!((c15.rc, c15.applied), (19, 0), "result identity must match submitted request");
+        assert!(c15.publishes.is_empty());
+        assert_eq!(c15.current, good_current);
+        assert_eq!((c15.checked, c15.executed), (1, 6));
+
         // recovery: a clean result publishes and clears
         let rec = mk_req(
             "recover",
@@ -2496,10 +2514,10 @@ mod tests {
             vec![doc("main.at", 14, 1, MAIN_GOOD), doc("util.at", 14, 1, UTIL_GOOD)],
         );
         let r14 = check(&mut server, ta, impl_id, &rec);
-        assert_eq!((r14.rc, r14.applied), (0, 1));
+        assert_eq!((r14.rc, r14.applied, r14.seq), (0, 1, 7));
         assert_eq!(counts(&r14), vec![("main.at".into(), 14, 0), ("util.at".into(), 14, 0)]);
         assert!(r14.current.contains("rows=0"), "{}", r14.current);
-        assert_eq!(r14.executed, 6);
+        assert_eq!(r14.executed, 7);
         assert!(!base_published.is_empty());
         assert!(c13.current.contains(&format!("util.at {bs}..{be} [nosuch]")));
         assert_eq!(server.finish(), 0);

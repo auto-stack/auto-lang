@@ -9,7 +9,7 @@
 - **Auto 连接模块**（`aac/driver/project_session.at`，会话前端闭包的 `main.at`）：
   - 复用 `app.project_diagnostics.project_check`（与 1440 `project_check.at` 同一个真实检查函数）和 `app.check_response.check_response` 的字段投影；
   - 复用 `aac/driver/check_session.at` 的全部会话与结果持有期操作，不另写一份状态表；
-  - 在每次提交/完成时逐项复核：入口名/入口状态、配置、前端、每份文件的内容版本与打开代、请求代，以及**工程全量字节**（按清单顺序逐文件 blake3：结果快照 vs 已提交请求 vs 当前打开文档）；
+  - 在每次提交/完成时逐项复核：入口名/入口状态、配置、前端、每份文件的内容版本与打开代、请求代、完整请求身份（request/package/entry/config/frontend/inventory/versions/epochs），以及**工程全量字节**（按清单顺序逐文件 blake3：结果快照 vs 已提交请求 vs 当前打开文档）；
   - 只有检查通过才原子发布或清空；被检用户程序**从不执行**（只有 parse/bind/typecheck）。
 - **Rust 宿主**（`tests/aac-syntax/examples/m5-project-session.rs`）：只负责 `M5PS/1` 帧读写、私有快照目录、为每个请求启动已制备的 Auto 驱动一次，以及见证（真实检查次数 `executed`、请求代 `seq`、资源计数 `stats`）。同一进程的会话状态经该进程私有工作目录里的状态文件跨请求保留，进程退出即删除。
 - **不变的单次入口**：`tests/aac-syntax/examples/m4-project-check.rs` 与 `M4PC/1` 未改动，继续作为独立基线与回退入口。两入口只差在各自已制备包的身份（`frontend` 回显与派生的 `snapshot` 键）；诊断字段、影响集、结果状态与逐文件发布计数逐字段相同。
@@ -132,7 +132,7 @@ cur-file <文件名> <内容版本> <打开代> <原文字节>
 | `16` | 非法结果（诊断零行/行定位不合法/干净结果带行） |
 | `17` | 结果槽耗尽（不截断） |
 | `18` | **同版本同打开代但当前工程字节不同**（结果/已提交请求与当前打开文档逐文件字节摘要不一致） |
-| `19` | **字节复核不匹配**（结果快照、请求帧字节或当前快照与声明摘要不一致） |
+| `19` | **请求/字节复核不匹配**（结果帧的 request/package/entry/config/frontend/inventory/versions/epochs 身份与已提交请求不一致；或结果快照、请求帧字节、当前快照与声明摘要不一致） |
 | `20` / `21` / `22` / `24` | 陈旧/未知持有 / 跨会话持有 / 重复释放或已释放读取 / 无当前结果 |
 | `-1` … `-7` | 错实现 / 已打开 / 无效身份 / 容量（会话、持有槽） / 未知会话 / 已关闭 / 持有受阻 |
 
