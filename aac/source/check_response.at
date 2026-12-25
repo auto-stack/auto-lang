@@ -1,0 +1,219 @@
+// PLAN-1440: the structured payload of ONE standalone project check.
+//
+// The host (`tests/aac-syntax/examples/m4-project-check.rs`) owns the
+// versioned request, the private snapshot directory, the tool start and the
+// length-bounded response frame. This module owns what the frame CARRIES:
+// every field is projected here from the REAL `project_check` outputs — the
+// file identity table, the source bytes, the AST and the raw diagnostic rows.
+// `diagnostic_report` is never parsed and no position is ever recovered from
+// a message string.
+//
+// Payload text: one record per line, fields separated by TAB. The one free
+// text field of a record (the original slice, the outcome line) is escaped:
+// `\` `\\`, TAB `\t`, LF `\n`, CR `\r`.
+//
+//   M4PC-AUTO/1
+//   request <id> · package <pkg> · entry <name> · config <cfg> · frontend <fe>
+//   documents <documents_key> · snapshot <snapshot_key>
+//   status publish|diagnostics|failed · outcome <outcome line>
+//   files <n> · affect <i> <name> <version> <epoch>     (every inventory file)
+//   diagnostics <n>
+//   diag <i> <stage> <code> <file> <start>..<end> <class> <decl-kind> <decl-start>..<decl-end> <slice>
+//   unloc <i> <stage> <code> <reason> <file-or-?>
+//
+// A located diagnostic keeps its file-relative half-open BYTE range; an empty
+// range at the end of the file is legal. A row that cannot be located keeps
+// its stage and code and names the reason (`refusal_name`).
+
+use app.paged.paged_new
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_read_range
+use app.paged.paged_from_flat
+use app.source_catalog.byte_text_range
+use app.source_catalog.from_int
+use app.source_catalog.starts_with
+use app.semantic_frontend.frontend_ast_stride as ast_stride
+use app.semantic_frontend.frontend_ast_kind as ast_kind
+use app.semantic_frontend.frontend_ast_kind_name as ast_kind_name
+use app.semantic_frontend.frontend_ast_start as ast_start
+use app.semantic_frontend.frontend_ast_end as ast_end
+use app.semantic_frontend.frontend_flag_generated as flag_generated
+use app.project_diagnostics.row_stride
+use app.project_diagnostics.stage_ordinary
+use app.project_diagnostics.stage_synthetic
+use app.project_diagnostics.stage_name
+use app.project_diagnostics.bind_code_name
+use app.domains.is_event_code
+use app.domains.event_code_name
+use app.project_diagnostics.documents_key
+use app.project_diagnostics.snapshot_key
+use app.project_diagnostics.row_refusal
+use app.project_diagnostics.refuse_none
+use app.project_diagnostics.refusal_name
+use app.project_diagnostics.related_row
+use std.text.split
+
+pub fn response_version() Str { return "M4PC-AUTO/1" }
+
+pub fn REC_DIAG() Str { return "diag" }
+pub fn REC_UNLOC() Str { return "unloc" }
+
+// Escape the free text of one field (see the header).
+pub fn escape(text Str) Str {
+    var out = ""
+    let n = text.len()
+    var i = 0
+    var run = 0
+    for (i < n) {
+        let c = text.char_at(i).to_codepoint()
+        if (c == 9 || c == 10 || c == 13 || c == 92) {
+            out = out + text.slice(run, i).clone()
+            if (c == 9) { out = out + "\\t" }
+            if (c == 10) { out = out + "\\n" }
+            if (c == 13) { out = out + "\\r" }
+            if (c == 92) { out = out + "\\\\" }
+            run = i + 1
+        }
+        i = i + 1
+    }
+    return out + text.slice(run, n).clone()
+}
+
+pub fn status_publish() int { return 0 }
+pub fn status_diagnostics() int { return 1 }
+pub fn status_failed() int { return 2 }
+
+pub fn status_name(status int) Str {
+    if (status == status_publish()) { return "publish" }
+    if (status == status_diagnostics()) { return "diagnostics" }
+    return "failed"
+}
+
+// The outcome line of `project_check`, by its head only: a clean project is
+// publishable, a refused bind/typecheck/syntax read still carries readable
+// rows, anything else (ast, clock, MODULE_ERR, ...) is a hard failure.
+pub fn outcome_status(outcome Str) int {
+    if (starts_with(outcome.clone(), "PUBLISH ")) { return status_publish() }
+    if (starts_with(outcome.clone(), "CHECK syntax ")) { return status_diagnostics() }
+    if (starts_with(outcome.clone(), "CHECK bind ")) { return status_diagnostics() }
+    if (starts_with(outcome.clone(), "CHECK typecheck ")) { return status_diagnostics() }
+    if (starts_with(outcome.clone(), "CHECK event ")) { return status_diagnostics() }
+    return status_failed()
+}
+
+// The stable code name of one row (the report's head, without its layout).
+// An event refusal keeps its own code name whatever row it is reported on.
+pub fn row_code_name(stage int, code int, ast_row int) Str {
+    if (is_event_code(code)) { return event_code_name(code) }
+    if (stage == stage_synthetic()) { return "source.fstr-syntax" }
+    if (ast_row < 0) { return "source.syntax." + from_int(code) }
+    return bind_code_name(code)
+}
+
+// The source class of one row: a generated (synthetic) AST row is synthetic
+// source, an author row keeps its stage.
+pub fn row_class(stage int, flags int, ast_row int) int {
+    var kind = stage
+    if (ast_row >= 0 && (flags & flag_generated()) != 0) { kind = stage_synthetic() }
+    return kind
+}
+
+// One diagnostic row (stride 9 at `at`) as ONE record — located (`diag`) or
+// unlocated (`unloc`) with its reason. Never truncated, never re-homed.
+pub fn row_record(files List<List<int>>, inventory Str, src List<List<int>>, ast List<List<int>>, index int, rows List<List<int>>, at int) Str {
+    let stage = paged_get(rows, at)
+    let code = paged_get(rows, at + 1)
+    let id = paged_get(rows, at + 2)
+    let start = paged_get(rows, at + 3)
+    let end = paged_get(rows, at + 4)
+    let ast_row = paged_get(rows, at + 5)
+    let flags = paged_get(rows, at + 6)
+    let why = row_refusal(files, src, ast, id, start, end, ast_row)
+    let name = file_name(inventory.clone(), id)
+    if (why != refuse_none()) {
+        return REC_UNLOC() + "\t" + from_int(index) + "\t" + stage_name(stage) + "\t" + row_code_name(stage, code, ast_row) + "\t" + refusal_name(why) + "\t" + name
+    }
+    let base = file_base(files, id)
+    var fb = paged_new()
+    var flat = List<int>.new()
+    paged_read_range(src, base, base + file_len(files, id), flat)
+    fb = paged_from_flat(flat)
+    let text = byte_text_range(fb, start, end)
+    let decl = related_row(ast, base + start)
+    var decl_kind = "-"
+    var decl_range = "-..-"
+    if (decl >= 0) {
+        let d = decl * ast_stride()
+        decl_kind = ast_kind_name(List<int>.new(), paged_get(ast, d + ast_kind()))
+        decl_range = from_int(paged_get(ast, d + ast_start()) - base) + ".." + from_int(paged_get(ast, d + ast_end()) - base)
+    }
+    return REC_DIAG() + "\t" + from_int(index) + "\t" + stage_name(stage) + "\t" + row_code_name(stage, code, ast_row) + "\t" + name + "\t" + from_int(start) + ".." + from_int(end) + "\t" + from_int(row_class(stage, flags, ast_row)) + "\t" + decl_kind + "\t" + decl_range + "\t" + escape(text)
+}
+
+// A string-only producer result (code + detail): kept with its stage and code
+// and reported UNLOCATED — no file or offset is guessed from the text.
+pub fn unlocated_record(index int, stage int, code Str, reason Str) Str {
+    return REC_UNLOC() + "\t" + from_int(index) + "\t" + stage_name(stage) + "\t" + code + "\t" + reason + "\t?"
+}
+
+// The name of inventory line `id` ("?" outside the inventory).
+fn file_name(inventory Str, id int) Str {
+    let names = split(inventory.clone(), "\n")
+    if (id < 0 || id >= names.len()) { return "?" }
+    return names.get(id).clone()
+}
+
+fn file_base(files List<List<int>>, id int) int {
+    var i = 0
+    for (i * 6 + 5 < paged_len(files)) {
+        if (paged_get(files, i * 6) == id) { return paged_get(files, i * 6 + 2) }
+        i = i + 1
+    }
+    return -1
+}
+
+fn file_len(files List<List<int>>, id int) int {
+    var i = 0
+    for (i * 6 + 5 < paged_len(files)) {
+        if (paged_get(files, i * 6) == id) { return paged_get(files, i * 6 + 3) }
+        i = i + 1
+    }
+    return -1
+}
+
+// The whole payload of one check. `outcome` is the unchanged return of
+// `project_check`; an identity component that fails closed (empty key) makes
+// the whole response a named failure — a check that lost its snapshot is
+// never read as a result.
+pub fn check_response(request Str, package Str, entry Str, config Str, frontend Str, inventory Str, versions List<int>, epochs List<int>, outcome Str, files List<List<int>>, src List<List<int>>, ast List<List<int>>, rows List<List<int>>) Str {
+    var out = response_version() + "\n"
+    out = out + "request\t" + escape(request.clone()) + "\n"
+    out = out + "package\t" + escape(package.clone()) + "\n"
+    out = out + "entry\t" + escape(entry.clone()) + "\n"
+    out = out + "config\t" + escape(config.clone()) + "\n"
+    out = out + "frontend\t" + escape(frontend.clone()) + "\n"
+    let docs = documents_key(inventory.clone(), versions, epochs)
+    let snap = snapshot_key(docs.clone(), config.clone(), frontend.clone())
+    out = out + "documents\t" + docs + "\n"
+    out = out + "snapshot\t" + snap + "\n"
+    let names = split(inventory.clone(), "\n")
+    if (docs.len() == 0 || snap.len() == 0 || names.len() != paged_len(files) / 6) { return out + "status\tfailed\noutcome\tidentity\n" }
+    let status = outcome_status(outcome.clone())
+    out = out + "status\t" + status_name(status) + "\n"
+    out = out + "outcome\t" + escape(outcome) + "\n"
+    var i = 0
+    out = out + "files\t" + from_int(names.len()) + "\n"
+    for (i < names.len()) {
+        out = out + "affect\t" + from_int(i) + "\t" + escape(names.get(i).clone()) + "\t" + from_int(versions.get(i)) + "\t" + from_int(epochs.get(i)) + "\n"
+        i = i + 1
+    }
+    let n = paged_len(rows) / row_stride()
+    out = out + "diagnostics\t" + from_int(n) + "\n"
+    i = 0
+    for (i < n) {
+        out = out + row_record(files, inventory.clone(), src, ast, i, rows, i * row_stride()) + "\n"
+        i = i + 1
+    }
+    return out
+}

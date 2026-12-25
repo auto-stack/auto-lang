@@ -1,0 +1,111 @@
+// PLAN-1428: full two-file project pipeline driver on the generated closure.
+// Same generated catalog/project read feeds the shared binder, type
+// checker, checked HIR and base MIR/ABC encoder. Reads the project directory
+// and inventory from the environment and returns the report text:
+//   HIR <text>ABC <len> <hex>   (control=4)
+//   with AAC1428_HIR=1 the HIR text document is returned instead (control=0)
+// On rejection the report names the stage and the original file/byte
+// location, and emits no ABC.
+use app.paged.paged_new
+use app.paged.paged_len
+use app.paged.paged_get
+use app.source_catalog.catalog_project
+use app.source_catalog.catalog_locate
+use app.semantic_frontend.frontend_ast_stride as ast_stride
+use app.semantic_tree.build_child_index
+use app.binding.bind_source
+use app.binding.bind_unresolved
+use app.binding.bind_module
+use app.binding.bind_import_cycle
+use app.binding.bind_private
+use app.binding.bind_duplicate
+use app.binding.source_unresolved
+use app.binding.bind_budget
+use app.binding.bind_arguments
+use app.typecheck.infer_source
+use app.core_hir.checked_core_atom
+use std.env.get
+use std.time.mono_ms
+use std.conv.from_int
+
+fn hex_nibble(n int) Str {
+    let table = "0123456789abcdef"
+    return table.slice(n, n + 1).clone()
+}
+
+fn hex_of(p List<List<int>>) Str {
+    var out = ""
+    var i = 0
+    for (i < paged_len(p)) {
+        let b = paged_get(p, i)
+        out = out + hex_nibble((b / 16) % 16) + hex_nibble(b % 16)
+        i = i + 1
+    }
+    return out
+}
+
+fn err_name(code int) Str {
+    if (code == bind_unresolved()) { return "bind.unresolved" }
+    if (code == source_unresolved()) { return "source.unresolved" }
+    if (code == bind_module()) { return "source.module-missing" }
+    if (code == bind_import_cycle()) { return "source.module-cycle" }
+    if (code == bind_private()) { return "source.module-private" }
+    if (code == bind_duplicate()) { return "bind.duplicate" }
+    if (code == bind_arguments()) { return "bind.arguments" }
+    if (code == bind_budget()) { return "resource.semantic" }
+    return "stage." + from_int(code)
+}
+
+fn main() Str {
+    let dir = get("AAC1428_DIR")
+    let inv = get("AAC1428_INVENTORY")
+    var src = paged_new()
+    var ast = paged_new()
+    var bases = paged_new()
+    var roots = paged_new()
+    var modules = paged_new()
+    var files = paged_new()
+    var imports = paged_new()
+    var itext = paged_new()
+    let err = catalog_project("aac", "ws", dir, inv.clone(), src, ast, bases, roots, modules, files, imports, itext)
+    if (err.len() > 0) { return "CATALOG_ERR " + err }
+    var pg = List<int>.new()
+    var links = paged_new()
+    if (!build_child_index(ast, links)) { return "ERROR resource.ast" }
+    var decls = paged_new()
+    var uses = paged_new()
+    var mappings = paged_new()
+    var note = List<Str>.new()
+    var errors = List<int>.new()
+    var fuel = List<int>.new()
+    fuel.push(8000000)
+    let started = mono_ms()
+    if (started < 0i64) { return "ERROR os.clock" }
+    let deadline = started + 5000i64 + paged_len(src).to(i64) * 64i64
+    var foreign_names = paged_new()
+    let b = bind_source(pg, ast, links, src, modules, roots, false, foreign_names, decls, uses, mappings, note, errors, fuel, deadline)
+    if (b != 0) {
+        if (errors.len() > 0) { return "ERROR " + err_name(b) + " " + catalog_locate(files, inv.clone(), ast, errors.get(0)) }
+        return "ERROR " + err_name(b)
+    }
+    var facts = paged_new()
+    var types = paged_new()
+    var foreign_sigs = paged_new()
+    var foreign_layouts = paged_new()
+    let t = infer_source(pg, ast, links, src, decls, uses, mappings, foreign_sigs, foreign_layouts, facts, types, errors, fuel, deadline)
+    if (t != 0) {
+        var tl = ""
+        if (errors.len() > 0) { tl = catalog_locate(files, inv.clone(), ast, errors.get(0)) }
+        return "TYPE_ERR " + from_int(t) + " " + tl
+    }
+    var layouts = paged_new()
+    var abc = paged_new()
+    var globals_out = List<Str>.new()
+    let hir_mode = get("AAC1428_HIR")
+    var control = 4
+    if (hir_mode == "1") { control = 0 }
+    let doc = checked_core_atom(pg, ast, links, src, roots, modules, decls, uses, mappings, facts, types, layouts, fuel, deadline, errors, control, abc, "main", globals_out)
+    if (doc.len() == 0) { return "HIR_ERR " + from_int(errors.get(1)) }
+    if (control == 0) { return doc }
+    return doc + "ABC " + from_int(paged_len(abc)) + " " + hex_of(abc) + "\n"
+}

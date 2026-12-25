@@ -28,6 +28,10 @@ pub fn semantic_modules() -> Vec<(String, String)> {
             include_str!("../../../aac/support/atom_data.at").into(),
         ),
         (
+            "semantic_frontend.at".into(),
+            include_str!("../../../aac/semantics/semantic_frontend.at").into(),
+        ),
+        (
             "semantic_tree.at".into(),
             include_str!("../../../aac/semantics/semantic_tree.at").into(),
         ),
@@ -176,6 +180,14 @@ pub fn semantic_modules() -> Vec<(String, String)> {
             include_str!("../../../aac/semantics/domains/domains.at").into(),
         ),
         (
+            "domain_rows.at".into(),
+            include_str!("../../../aac/semantics/domains/domain_rows.at").into(),
+        ),
+        (
+            "checked_event.at".into(),
+            include_str!("../../../aac/hir/checked_event.at").into(),
+        ),
+        (
             "desugar_gen.at".into(),
             include_str!("../../../aac/semantics/desugar_gen.at").into(),
         ),
@@ -256,8 +268,17 @@ fn driver_fingerprint(files: Vec<(String, String)>, driver: &str) -> blake3::Has
         fingerprint_part(&mut hash, name.as_bytes());
         fingerprint_part(&mut hash, source.as_bytes());
     }
+    let platform_tag = if cfg!(all(
+        target_os = "linux",
+        target_arch = "aarch64",
+        target_env = "gnu"
+    )) {
+        "linux-aarch64/a2r/dev/stack-16777216/v1"
+    } else {
+        "windows-x64/a2r/dev/stack-16777216/v1"
+    };
     for source in [
-        "windows-x64/a2r/dev/stack-16777216/v1",
+        platform_tag,
         driver,
         include_str!("bin/prepare-native.rs"),
         include_str!("../../../Cargo.lock"),

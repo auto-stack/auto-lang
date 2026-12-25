@@ -1,0 +1,835 @@
+// PLAN-1443: M5 AACE engineering check sessions and result hold lifetime.
+//
+// One session owns a snapshot-bound request lineage, a published result and
+// read-only holds on results. The module is deliberately flat: callers pass
+// two opaque storage vectors (`state List<int>` and `labels List<Str>`) and
+// only operate through the session/result operations below. No raw result
+// row, source byte, slot index or generation is exposed as a handle; a
+// result is read through a session or through an independent hold credential.
+//
+// State table (one row per case; see `session_complete` for admission codes):
+//   session_open   open session key + implementation identity; new unique
+//                  session token (never reused by close/reset), bind the key
+//                  to the implementation identity; a different implementation
+//                  cannot take over an existing session key.
+//   session_submit bind request generation (session token + monotonic request
+//                  sequence), entry name/state, ALL document versions and open
+//                  epochs, config and real frontend identity; a new request
+//                  supersedes an older pending request and blocks new holds.
+//   session_complete check ownership first (session token, implementation,
+//                  current request sequence, and the stored vs current entry
+//                  NAME) and then the 1431 admission gate against the CURRENT
+//                  snapshot. Cancelled/stale/tool-failed
+//                  results never modify the last publication; only a clean
+//                  PUBLISH with zero diagnostics clears, and a diagnostic
+//                  outcome with zero rows is refused (would falsely clear).
+//   session_cancel mark the pending request cancelled; a later completion is
+//                  refused with admission code 5 and clears nothing.
+//   session_hold   add an independent read-only credential to the currently
+//                  published result; blocked while closed, rechecking or with
+//                  no published result.
+//   session_read_current read the session's currently published result.
+//   session_read_hold    read through an independent credential (the explicit
+//                  hold stays readable after close/reset until final release).
+//   session_release release ONE credential: duplicate and cross-session
+//                  releases are refused without touching other holders; the
+//                  final reference frees the result buffer and invalidates
+//                  the old credential permanently.
+//   session_reset  drop pending request + session publication reference;
+//                  explicit holds survive.
+//   session_close  drop pending request + publication reference and block
+//                  new holds/publication; explicit holds survive.
+//   session_world_reset clear all slots while keeping token counters monotonic.
+//
+// Limits: 4 sessions, 4 live results, 8 hold slots, 32 diagnostic rows,
+// 8 files and 4096 source bytes per result. Exceeding a limit is a named
+// refusal, never a truncated result. No thread-safety or cross-process
+// pointer layout is promised here; a future process boundary must re-identify
+// sessions, requests, results and holds by explicit values and re-run the
+// same ownership/admission checks.
+
+use app.paged.paged_get
+use app.paged.paged_len
+use app.source_catalog.from_int
+use app.source_catalog.starts_with
+use app.project_diagnostics.row_stride
+use app.project_diagnostics.documents_key
+use app.project_diagnostics.entry_state
+use app.project_diagnostics.snapshot_key
+use app.project_diagnostics.admit_result
+use std.bytes.decode_utf8
+use std.text.split
+
+// ---------------------------------------------------------------------------
+// Capacities and record layout (state List<int>, labels List<Str>)
+// ---------------------------------------------------------------------------
+
+pub fn session_capacity() int { return 4 }
+pub fn result_capacity() int { return 4 }
+pub fn hold_capacity() int { return 8 }
+pub fn max_result_rows() int { return 32 }
+pub fn max_result_files() int { return 8 }
+pub fn max_result_bytes() int { return 4096 }
+
+// Header: [0]=next session token, [1]=next hold token,
+//         [2]=next result generation, [3]=reserved.
+fn header_len() int { return 4 }
+fn session_stride() int { return 16 }
+fn session_base() int { return header_len() }
+fn result_stride() int { return 16 }
+fn result_base() int { return session_base() + session_capacity() * session_stride() }
+fn hold_stride() int { return 8 }
+fn hold_base() int { return result_base() + result_capacity() * result_stride() }
+fn rows_cap() int { return max_result_rows() * row_stride() }
+fn files_cap() int { return max_result_files() * 6 }
+fn slot_arena() int { return rows_cap() + files_cap() + max_result_bytes() }
+fn arena_base() int { return hold_base() + hold_capacity() * hold_stride() }
+
+fn session_lab_base() int { return 0 }
+fn session_lab_stride() int { return 9 }
+fn result_lab_base() int { return session_capacity() * session_lab_stride() }
+fn result_lab_stride() int { return 2 }
+fn labels_len() int { return result_lab_base() + result_capacity() * result_lab_stride() }
+
+// Session fields: 0 token, 1 state (0 closed/free, 1 open-idle, 2 checking),
+// 2 last request sequence, 3 pending sequence, 4 pending cancelled flag,
+// 5 published result slot (-1 none), 6 published result generation.
+// Session labels: 0 session key, 1 implementation id, 2 request documents key,
+// 3 request entry state, 4 request config, 5 request frontend,
+// 6 request entry name, 7 request inventory, 8 request snapshot key.
+//
+// Result fields: 0 state (0 free, 1 live), 1 generation, 2 owner session
+// token, 3 owner request sequence, 4 rows count, 5 files count, 6 bytes
+// length, 7 reference count (publication reference + holds),
+// 8 arena offset (kept on free for slot reuse), 9 arena capacity.
+// Result labels: 0 inventory, 1 outcome line.
+//
+// Hold fields: 0 token, 1 state (0 empty, 1 active, 2 released),
+// 2 owner session token, 3 result slot, 4 result generation.
+
+// Public refusal codes (positive operations) and handle errors (negative).
+pub fn ok() int { return 0 }
+pub fn refused_unknown_session() int { return 10 }
+pub fn refused_closed() int { return 11 }
+pub fn refused_wrong_impl() int { return 12 }
+pub fn refused_stale_request() int { return 13 }
+pub fn refused_no_pending() int { return 14 }
+pub fn refused_tool_failed() int { return 15 }
+pub fn refused_bad_result() int { return 16 }
+pub fn refused_capacity() int { return 17 }
+pub fn refused_unknown_hold() int { return 20 }
+pub fn refused_cross_session() int { return 21 }
+pub fn refused_duplicate_release() int { return 22 }
+pub fn refused_no_result() int { return 24 }
+
+pub fn err_wrong_impl() int { return -1 }
+pub fn err_already_open() int { return -2 }
+pub fn err_invalid_identity() int { return -3 }
+pub fn err_capacity() int { return -4 }
+pub fn err_unknown_session() int { return -5 }
+pub fn err_closed() int { return -6 }
+pub fn err_hold_blocked() int { return -7 }
+
+// ---------------------------------------------------------------------------
+// Storage helpers
+// ---------------------------------------------------------------------------
+
+pub fn session_world_init(state List<int>, labels List<Str>) int {
+    if (state.len() != 0 || labels.len() != 0) { return 1 }
+    var i = 0
+    // Only the metadata tables are allocated up front. A result slot's arena
+    // region is extended lazily on first allocation, so an idle world stays
+    // small and per-case setup does not walk the whole byte arena.
+    for (i < arena_base()) {
+        state.push(0)
+        i = i + 1
+    }
+    // Tokens and generations are monotonic and never recycled on close/reset.
+    state.set(0, 1)
+    state.set(1, 1)
+    state.set(2, 1)
+    i = 0
+    for (i < labels_len()) {
+        labels.push("")
+        i = i + 1
+    }
+    return 0
+}
+
+fn lab_get(labels List<Str>, idx int) Str {
+    return labels.get(idx).clone()
+}
+
+fn lab_set(labels List<Str>, idx int, value Str) int {
+    labels.set(idx, value.clone())
+    return 0
+}
+
+fn find_session(state List<int>, token int) int {
+    if (token <= 0) { return -1 }
+    var s = 0
+    for (s < session_capacity()) {
+        let at = session_base() + s * session_stride()
+        if (state.get(at) == token) { return s }
+        s = s + 1
+    }
+    return -1
+}
+
+fn find_hold(state List<int>, hold_token int) int {
+    if (hold_token <= 0) { return -1 }
+    var h = 0
+    for (h < hold_capacity()) {
+        let at = hold_base() + h * hold_stride()
+        if (state.get(at) != 0 && state.get(at) == hold_token) { return h }
+        h = h + 1
+    }
+    return -1
+}
+
+fn session_token_has_active_holds(state List<int>, token int) bool {
+    if (token <= 0) { return false }
+    var h = 0
+    for (h < hold_capacity()) {
+        let at = hold_base() + h * hold_stride()
+        if (state.get(at + 1) == 1 && state.get(at + 2) == token) { return true }
+        h = h + 1
+    }
+    return false
+}
+
+fn clear_pending(state List<int>, slot int) int {
+    let at = session_base() + slot * session_stride()
+    state.set(at + 3, 0)
+    state.set(at + 4, 0)
+    state.set(at + 1, 1)
+    return 0
+}
+
+fn free_result(state List<int>, labels List<Str>, slot int) int {
+    let rb = result_base() + slot * result_stride()
+    var f = 0
+    for (f < 8) {
+        state.set(rb + f, 0)
+        f = f + 1
+    }
+    let lb = result_lab_base() + slot * result_lab_stride()
+    lab_set(labels, lb, "")
+    lab_set(labels, lb + 1, "")
+    return 0
+}
+
+fn result_unref(state List<int>, labels List<Str>, slot int, gen int) int {
+    if (slot < 0 || slot >= result_capacity()) { return 1 }
+    let rb = result_base() + slot * result_stride()
+    if (state.get(rb) != 1 || state.get(rb + 1) != gen) { return 1 }
+    let refs = state.get(rb + 7)
+    if (refs <= 1) {
+        free_result(state, labels, slot)
+    } else {
+        state.set(rb + 7, refs - 1)
+    }
+    return 0
+}
+
+fn result_is_live(state List<int>, slot int, gen int) bool {
+    if (slot < 0 || slot >= result_capacity()) { return false }
+    let rb = result_base() + slot * result_stride()
+    if (state.get(rb) != 1) { return false }
+    return state.get(rb + 1) == gen
+}
+
+// ---------------------------------------------------------------------------
+// Snapshot identity helpers
+// ---------------------------------------------------------------------------
+
+fn entry_index(inventory Str, entry_name Str) int {
+    var names = split(inventory.clone(), "\n")
+    var i = 0
+    var found = -1
+    for (names.len() > 0) {
+        let name = names.remove(0)
+        if (name == entry_name) { found = i }
+        i = i + 1
+    }
+    return found
+}
+
+fn current_entry_state(inventory Str, entry_name Str, versions List<int>, epochs List<int>) Str {
+    let idx = entry_index(inventory.clone(), entry_name.clone())
+    if (idx < 0 || idx >= versions.len() || idx >= epochs.len()) { return "" }
+    return entry_state(versions.get(idx), epochs.get(idx))
+}
+
+fn file_name_of(inventory Str, id int) Str {
+    var names = split(inventory.clone(), "\n")
+    var i = 0
+    var found = "?"
+    for (names.len() > 0) {
+        let name = names.remove(0)
+        if (i == id) { found = name }
+        i = i + 1
+    }
+    return found
+}
+
+// ---------------------------------------------------------------------------
+// Result rows / raw byte validation and read-back
+// ---------------------------------------------------------------------------
+
+fn paged_file_base(files List<List<int>>, id int) int {
+    var i = 0
+    for (i * 6 + 5 < paged_len(files)) {
+        if (paged_get(files, i * 6) == id) { return paged_get(files, i * 6 + 2) }
+        i = i + 1
+    }
+    return -1
+}
+
+fn paged_file_len(files List<List<int>>, id int) int {
+    var i = 0
+    for (i * 6 + 5 < paged_len(files)) {
+        if (paged_get(files, i * 6) == id) { return paged_get(files, i * 6 + 3) }
+        i = i + 1
+    }
+    return -1
+}
+
+fn continuation_byte(b int) bool {
+    return b >= 128 && b < 192
+}
+
+// Every row must name a known file, lie inside that file, and start/end on a
+// scalar boundary of the original bytes. This mirrors 1431's projection rules
+// before the rows are copied into the result buffer.
+fn rows_valid(files List<List<int>>, src List<List<int>>, rows List<List<int>>) bool {
+    let row_n = paged_len(rows) / row_stride()
+    if (row_n * row_stride() != paged_len(rows)) { return false }
+    if (row_n > max_result_rows()) { return false }
+    let file_n = paged_len(files) / 6
+    if (file_n * 6 != paged_len(files)) { return false }
+    if (file_n > max_result_files()) { return false }
+    if (paged_len(src) > max_result_bytes()) { return false }
+    var i = 0
+    for (i < row_n) {
+        let id = paged_get(rows, i * row_stride() + 2)
+        let start = paged_get(rows, i * row_stride() + 3)
+        let end = paged_get(rows, i * row_stride() + 4)
+        let base = paged_file_base(files, id)
+        let len = paged_file_len(files, id)
+        if (base < 0 || len < 0) { return false }
+        if (start < 0 || end < start || end > len) { return false }
+        if (base + len > paged_len(src)) { return false }
+        if (start < len && continuation_byte(paged_get(src, base + start))) { return false }
+        if (end < len && continuation_byte(paged_get(src, base + end))) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+// Allocate a result slot and copy the REAL file identity table, source bytes
+// and diagnostic rows into it. Returns the slot or -1 when no slot/limit is
+// available.
+fn allocate_result(state List<int>, labels List<Str>, files List<List<int>>, src List<List<int>>, rows List<List<int>>, owner_token int, owner_seq int, inventory Str, outcome Str) int {
+    var slot = -1
+    var r = 0
+    for (r < result_capacity()) {
+        let rb = result_base() + r * result_stride()
+        if (state.get(rb) == 0 && slot < 0) { slot = r }
+        r = r + 1
+    }
+    if (slot < 0) { return -1 }
+    let gen = state.get(2)
+    if (gen >= 2000000000) { return -1 }
+    let row_n = paged_len(rows) / row_stride()
+    let file_n = paged_len(files) / 6
+    let src_len = paged_len(src)
+    let need = row_n * row_stride() + file_n * 6 + src_len
+    if (need > slot_arena()) { return -1 }
+    let rb = result_base() + slot * result_stride()
+    var off = state.get(rb + 8)
+    var cap = state.get(rb + 9)
+    if (cap < need) {
+        var new_cap = cap * 2
+        if (new_cap < need) { new_cap = need }
+        if (new_cap > slot_arena()) { new_cap = slot_arena() }
+        off = state.len()
+        var z = 0
+        for (z < new_cap) {
+            state.push(0)
+            z = z + 1
+        }
+        state.set(rb + 8, off)
+        state.set(rb + 9, new_cap)
+    }
+    state.set(2, gen + 1)
+    state.set(rb, 1)
+    state.set(rb + 1, gen)
+    state.set(rb + 2, owner_token)
+    state.set(rb + 3, owner_seq)
+    state.set(rb + 4, row_n)
+    state.set(rb + 5, file_n)
+    state.set(rb + 6, src_len)
+    state.set(rb + 7, 1)
+    var j = 0
+    for (j < row_n * row_stride()) {
+        state.set(off + j, paged_get(rows, j))
+        j = j + 1
+    }
+    let fb = off + row_n * row_stride()
+    j = 0
+    for (j < paged_len(files)) {
+        state.set(fb + j, paged_get(files, j))
+        j = j + 1
+    }
+    let bb = fb + file_n * 6
+    j = 0
+    for (j < src_len) {
+        state.set(bb + j, paged_get(src, j))
+        j = j + 1
+    }
+    let lb = result_lab_base() + slot * result_lab_stride()
+    lab_set(labels, lb, inventory.clone())
+    lab_set(labels, lb + 1, outcome.clone())
+    return slot
+}
+
+fn decode_flat(bytes List<int>) Str {
+    let decoded = decode_utf8(bytes)
+    is decoded {
+        Some(t) -> { return t }
+        None -> { return "<UTF8>" }
+    }
+    return "<UTF8>"
+}
+
+// Render the actual stored result: header, then one line per stored row
+// whose original bytes are read back from the result's own source buffer.
+fn render_result(state List<int>, labels List<Str>, slot int) Str {
+    let rb = result_base() + slot * result_stride()
+    let gen = state.get(rb + 1)
+    let row_n = state.get(rb + 4)
+    let file_n = state.get(rb + 5)
+    let src_len = state.get(rb + 6)
+    let refs = state.get(rb + 7)
+    var out = "RESULT slot=" + from_int(slot) + " gen=" + from_int(gen) + " rows=" + from_int(row_n) + " files=" + from_int(file_n) + " bytes=" + from_int(src_len) + " refs=" + from_int(refs) + "\n"
+    let ab = state.get(rb + 8)
+    let fb = ab + row_n * row_stride()
+    let bb = fb + file_n * 6
+    let inv = lab_get(labels, result_lab_base() + slot * result_lab_stride())
+    var i = 0
+    for (i < row_n) {
+        let at = ab + i * row_stride()
+        let stage = state.get(at + 0)
+        let code = state.get(at + 1)
+        let id = state.get(at + 2)
+        let start = state.get(at + 3)
+        let end = state.get(at + 4)
+        let name = file_name_of(inv.clone(), id)
+        var base = -1
+        var len = -1
+        var f = 0
+        for (f < file_n) {
+            if (state.get(fb + f * 6) == id) {
+                base = state.get(fb + f * 6 + 2)
+                len = state.get(fb + f * 6 + 3)
+            }
+            f = f + 1
+        }
+        var text = "<UNREADABLE>"
+        if (base >= 0 && len >= 0 && start >= 0 && end >= start && end <= len) {
+            var bytes = List<int>.new()
+            var k = start
+            for (k < end) {
+                bytes.push(state.get(bb + base + k))
+                k = k + 1
+            }
+            if (bytes.len() == 0) {
+                text = ""
+            } else {
+                text = decode_flat(bytes)
+            }
+        }
+        out = out + "ROW " + from_int(i) + " stage=" + from_int(stage) + " code=" + from_int(code) + " " + name + " " + from_int(start) + ".." + from_int(end) + " [" + text + "]\n"
+        i = i + 1
+    }
+    return out
+}
+
+// ---------------------------------------------------------------------------
+// Session operations
+// ---------------------------------------------------------------------------
+
+pub fn session_open(state List<int>, labels List<Str>, session_key Str, impl_id Str) int {
+    if (session_key == "" || impl_id == "") { return err_invalid_identity() }
+    // An active session key is bound to its implementation identity; another
+    // implementation may not take it over.
+    var s = 0
+    for (s < session_capacity()) {
+        let at = session_base() + s * session_stride()
+        let active = state.get(at + 1) != 0
+        let lb = session_lab_base() + s * session_lab_stride()
+        if (active && lab_get(labels, lb) == session_key) {
+            if (lab_get(labels, lb + 1) != impl_id) { return err_wrong_impl() }
+            return err_already_open()
+        }
+        s = s + 1
+    }
+    var slot = -1
+    s = 0
+    for (s < session_capacity()) {
+        let at = session_base() + s * session_stride()
+        let token = state.get(at)
+        let closed = state.get(at + 1) == 0
+        // A closed slot with active holders keeps its token so those holders
+        // can still release after close; it is not reused yet.
+        if (slot < 0 && closed && (token == 0 || !session_token_has_active_holds(state, token))) { slot = s }
+        s = s + 1
+    }
+    if (slot < 0) { return err_capacity() }
+    let token = state.get(0)
+    if (token <= 0 || token >= 2000000000) { return err_capacity() }
+    state.set(0, token + 1)
+    let at = session_base() + slot * session_stride()
+    var f = 0
+    for (f < session_stride()) {
+        state.set(at + f, 0)
+        f = f + 1
+    }
+    state.set(at, token)
+    state.set(at + 1, 1)
+    state.set(at + 5, -1)
+    let lb = session_lab_base() + slot * session_lab_stride()
+    f = 0
+    for (f < session_lab_stride()) {
+        lab_set(labels, lb + f, "")
+        f = f + 1
+    }
+    lab_set(labels, lb, session_key.clone())
+    lab_set(labels, lb + 1, impl_id.clone())
+    return token
+}
+
+pub fn session_submit(state List<int>, labels List<Str>, token int, impl_id Str, entry_name Str, inventory Str, versions List<int>, epochs List<int>, config Str, frontend Str) int {
+    let slot = find_session(state, token)
+    if (slot < 0) { return err_unknown_session() }
+    let at = session_base() + slot * session_stride()
+    if (state.get(at + 1) == 0) { return err_closed() }
+    let lb = session_lab_base() + slot * session_lab_stride()
+    if (lab_get(labels, lb + 1) != impl_id) { return err_wrong_impl() }
+    if (entry_name == "" || inventory == "" || config == "" || frontend == "") { return err_invalid_identity() }
+    let docs = documents_key(inventory.clone(), versions, epochs)
+    let ent = current_entry_state(inventory.clone(), entry_name.clone(), versions, epochs)
+    let snap = snapshot_key(docs.clone(), config.clone(), frontend.clone())
+    if (docs == "" || ent == "" || snap == "") { return err_invalid_identity() }
+    let seq = state.get(at + 2)
+    if (seq >= 2000000000) { return err_capacity() }
+    let next = seq + 1
+    state.set(at + 2, next)
+    state.set(at + 3, next)
+    state.set(at + 4, 0)
+    state.set(at + 1, 2)
+    lab_set(labels, lb + 2, docs.clone())
+    lab_set(labels, lb + 3, ent.clone())
+    lab_set(labels, lb + 4, config.clone())
+    lab_set(labels, lb + 5, frontend.clone())
+    lab_set(labels, lb + 6, entry_name.clone())
+    lab_set(labels, lb + 7, inventory.clone())
+    lab_set(labels, lb + 8, snap.clone())
+    return next
+}
+
+pub fn session_cancel(state List<int>, labels List<Str>, token int, impl_id Str) int {
+    let slot = find_session(state, token)
+    if (slot < 0) { return refused_unknown_session() }
+    let at = session_base() + slot * session_stride()
+    if (state.get(at + 1) == 0) { return refused_closed() }
+    let lb = session_lab_base() + slot * session_lab_stride()
+    if (lab_get(labels, lb + 1) != impl_id) { return refused_wrong_impl() }
+    if (state.get(at + 3) == 0 || state.get(at + 1) != 2) { return refused_no_pending() }
+    state.set(at + 4, 1)
+    return ok()
+}
+
+// Completion: ownership/current request first, then the 1431 admission gate
+// against the current snapshot, then publication. A refusal never modifies
+// the previous publication.
+pub fn session_complete(state List<int>, labels List<Str>, token int, impl_id Str, seq int, outcome Str, files List<List<int>>, src List<List<int>>, rows List<List<int>>, current_inventory Str, current_versions List<int>, current_epochs List<int>, current_entry_name Str, current_config Str, current_frontend Str, cancelled int) int {
+    let slot = find_session(state, token)
+    if (slot < 0) { return refused_unknown_session() }
+    let at = session_base() + slot * session_stride()
+    if (state.get(at + 1) == 0) { return refused_closed() }
+    let lb = session_lab_base() + slot * session_lab_stride()
+    if (lab_get(labels, lb + 1) != impl_id) { return refused_wrong_impl() }
+    let pending = state.get(at + 3)
+    if (pending == 0 || state.get(at + 1) != 2) {
+        if (seq > 0 && seq <= state.get(at + 2)) { return refused_stale_request() }
+        return refused_no_pending()
+    }
+    if (seq != pending) { return refused_stale_request() }
+    var is_cancelled = cancelled
+    if (state.get(at + 4) != 0) { is_cancelled = 1 }
+    if (is_cancelled != 0) {
+        clear_pending(state, slot)
+        return 5
+    }
+    let rdocs = lab_get(labels, lb + 2)
+    let rent = lab_get(labels, lb + 3)
+    let rcfg = lab_get(labels, lb + 4)
+    let rfe = lab_get(labels, lb + 5)
+    let rentry_name = lab_get(labels, lb + 6)
+    // The entry NAME is part of the request binding; entry_state only encodes
+    // `<version>:<epoch>`, so a two-document snapshot with equal states must
+    // still refuse an entry switch. An empty current name is unknown identity.
+    if (current_entry_name == "") {
+        clear_pending(state, slot)
+        return 6
+    }
+    if (rentry_name != current_entry_name) {
+        clear_pending(state, slot)
+        return 1
+    }
+    let cdocs = documents_key(current_inventory.clone(), current_versions, current_epochs)
+    let cent = current_entry_state(current_inventory.clone(), current_entry_name.clone(), current_versions, current_epochs)
+    let admit = admit_result(rdocs, rent, rcfg, rfe, cdocs, cent, current_config.clone(), current_frontend.clone(), 0)
+    if (admit != 0) {
+        clear_pending(state, slot)
+        return admit
+    }
+    let clean = starts_with(outcome.clone(), "PUBLISH ")
+    let diag = starts_with(outcome.clone(), "CHECK syntax ") || starts_with(outcome.clone(), "CHECK bind ") || starts_with(outcome.clone(), "CHECK typecheck ")
+    let row_n = paged_len(rows) / row_stride()
+    if (!clean && !diag) {
+        clear_pending(state, slot)
+        return refused_tool_failed()
+    }
+    if (clean && row_n != 0) {
+        clear_pending(state, slot)
+        return refused_bad_result()
+    }
+    // Only a clean, zero-diagnostic success may clear. A diagnostic outcome
+    // with no rows is inconsistent and must not be mistaken for a clear.
+    if (diag && row_n == 0) {
+        clear_pending(state, slot)
+        return refused_bad_result()
+    }
+    if (!rows_valid(files, src, rows)) {
+        clear_pending(state, slot)
+        return refused_bad_result()
+    }
+    let request_inventory = lab_get(labels, lb + 7)
+    let new_slot = allocate_result(state, labels, files, src, rows, token, seq, request_inventory.clone(), outcome.clone())
+    if (new_slot < 0) {
+        clear_pending(state, slot)
+        return refused_capacity()
+    }
+    let new_gen = state.get(result_base() + new_slot * result_stride() + 1)
+    let old_slot = state.get(at + 5)
+    let old_gen = state.get(at + 6)
+    if (old_slot >= 0) {
+        result_unref(state, labels, old_slot, old_gen)
+    }
+    state.set(at + 5, new_slot)
+    state.set(at + 6, new_gen)
+    clear_pending(state, slot)
+    return ok()
+}
+
+pub fn session_hold(state List<int>, labels List<Str>, token int, impl_id Str) int {
+    let slot = find_session(state, token)
+    if (slot < 0) { return err_unknown_session() }
+    let at = session_base() + slot * session_stride()
+    if (state.get(at + 1) == 0) { return err_closed() }
+    let lb = session_lab_base() + slot * session_lab_stride()
+    if (lab_get(labels, lb + 1) != impl_id) { return err_wrong_impl() }
+    // A recheck blocks new holds; existing holds stay valid.
+    if (state.get(at + 1) != 1) { return err_hold_blocked() }
+    let rslot = state.get(at + 5)
+    let rgen = state.get(at + 6)
+    if (rslot < 0 || !result_is_live(state, rslot, rgen)) { return err_hold_blocked() }
+    var hslot = -1
+    var h = 0
+    for (h < hold_capacity()) {
+        let hb = hold_base() + h * hold_stride()
+        let hs = state.get(hb + 1)
+        if (hslot < 0 && (hs == 0 || hs == 2)) { hslot = h }
+        h = h + 1
+    }
+    if (hslot < 0) { return err_capacity() }
+    let htoken = state.get(1)
+    if (htoken <= 0 || htoken >= 2000000000) { return err_capacity() }
+    state.set(1, htoken + 1)
+    let hb = hold_base() + hslot * hold_stride()
+    var f = 0
+    for (f < hold_stride()) {
+        state.set(hb + f, 0)
+        f = f + 1
+    }
+    state.set(hb, htoken)
+    state.set(hb + 1, 1)
+    state.set(hb + 2, token)
+    state.set(hb + 3, rslot)
+    state.set(hb + 4, rgen)
+    let rb = result_base() + rslot * result_stride()
+    state.set(rb + 7, state.get(rb + 7) + 1)
+    return htoken
+}
+
+pub fn session_release(state List<int>, labels List<Str>, token int, impl_id Str, hold_token int) int {
+    let slot = find_session(state, token)
+    if (slot < 0) { return refused_unknown_session() }
+    let lb = session_lab_base() + slot * session_lab_stride()
+    if (lab_get(labels, lb + 1) != impl_id) { return refused_wrong_impl() }
+    let hslot = find_hold(state, hold_token)
+    if (hslot < 0) { return refused_unknown_hold() }
+    let hb = hold_base() + hslot * hold_stride()
+    if (state.get(hb + 1) == 2) { return refused_duplicate_release() }
+    if (state.get(hb + 2) != token) { return refused_cross_session() }
+    let rslot = state.get(hb + 3)
+    let rgen = state.get(hb + 4)
+    state.set(hb + 1, 2)
+    result_unref(state, labels, rslot, rgen)
+    return ok()
+}
+
+pub fn session_read_current(state List<int>, labels List<Str>, token int, impl_id Str) Str {
+    let slot = find_session(state, token)
+    if (slot < 0) { return "REFUSED " + from_int(refused_unknown_session()) + "\n" }
+    let at = session_base() + slot * session_stride()
+    let lb = session_lab_base() + slot * session_lab_stride()
+    if (lab_get(labels, lb + 1) != impl_id) { return "REFUSED " + from_int(refused_wrong_impl()) + "\n" }
+    if (state.get(at + 1) == 0) { return "REFUSED " + from_int(refused_closed()) + "\n" }
+    let rslot = state.get(at + 5)
+    let rgen = state.get(at + 6)
+    if (rslot < 0 || !result_is_live(state, rslot, rgen)) { return "REFUSED " + from_int(refused_no_result()) + "\n" }
+    return render_result(state, labels, rslot)
+}
+
+pub fn session_read_hold(state List<int>, labels List<Str>, hold_token int, impl_id Str) Str {
+    let hslot = find_hold(state, hold_token)
+    if (hslot < 0) { return "REFUSED " + from_int(refused_unknown_hold()) + "\n" }
+    let hb = hold_base() + hslot * hold_stride()
+    if (state.get(hb + 1) == 2) { return "REFUSED " + from_int(refused_duplicate_release()) + "\n" }
+    let stoken = state.get(hb + 2)
+    let sslot = find_session(state, stoken)
+    if (sslot < 0) { return "REFUSED " + from_int(refused_unknown_hold()) + "\n" }
+    let lb = session_lab_base() + sslot * session_lab_stride()
+    if (lab_get(labels, lb + 1) != impl_id) { return "REFUSED " + from_int(refused_wrong_impl()) + "\n" }
+    let rslot = state.get(hb + 3)
+    let rgen = state.get(hb + 4)
+    if (!result_is_live(state, rslot, rgen)) { return "REFUSED " + from_int(refused_unknown_hold()) + "\n" }
+    return render_result(state, labels, rslot)
+}
+
+pub fn session_reset(state List<int>, labels List<Str>, token int, impl_id Str) int {
+    let slot = find_session(state, token)
+    if (slot < 0) { return refused_unknown_session() }
+    let at = session_base() + slot * session_stride()
+    if (state.get(at + 1) == 0) { return refused_closed() }
+    let lb = session_lab_base() + slot * session_lab_stride()
+    if (lab_get(labels, lb + 1) != impl_id) { return refused_wrong_impl() }
+    let old_slot = state.get(at + 5)
+    let old_gen = state.get(at + 6)
+    if (old_slot >= 0) {
+        result_unref(state, labels, old_slot, old_gen)
+    }
+    state.set(at + 5, -1)
+    state.set(at + 6, 0)
+    state.set(at + 3, 0)
+    state.set(at + 4, 0)
+    state.set(at + 1, 1)
+    return ok()
+}
+
+pub fn session_close(state List<int>, labels List<Str>, token int, impl_id Str) int {
+    let slot = find_session(state, token)
+    if (slot < 0) { return refused_unknown_session() }
+    let lb = session_lab_base() + slot * session_lab_stride()
+    if (lab_get(labels, lb + 1) != impl_id) { return refused_wrong_impl() }
+    let at = session_base() + slot * session_stride()
+    if (state.get(at + 1) == 0) { return ok() }
+    let old_slot = state.get(at + 5)
+    let old_gen = state.get(at + 6)
+    if (old_slot >= 0) {
+        result_unref(state, labels, old_slot, old_gen)
+    }
+    state.set(at + 1, 0)
+    state.set(at + 3, 0)
+    state.set(at + 4, 0)
+    state.set(at + 5, -1)
+    state.set(at + 6, 0)
+    return ok()
+}
+
+// Clear every live slot while keeping the monotonic token/generation counters,
+// so no token or hold credential from before the reset can ever match again.
+pub fn session_world_reset(state List<int>, labels List<Str>) int {
+    var s = 0
+    for (s < session_capacity()) {
+        let at = session_base() + s * session_stride()
+        var f = 0
+        for (f < session_stride()) {
+            state.set(at + f, 0)
+            f = f + 1
+        }
+        state.set(at + 5, -1)
+        let lb = session_lab_base() + s * session_lab_stride()
+        f = 0
+        for (f < session_lab_stride()) {
+            lab_set(labels, lb + f, "")
+            f = f + 1
+        }
+        s = s + 1
+    }
+    var r = 0
+    for (r < result_capacity()) {
+        free_result(state, labels, r)
+        r = r + 1
+    }
+    var h = 0
+    for (h < hold_capacity()) {
+        let hb = hold_base() + h * hold_stride()
+        var f = 0
+        for (f < hold_stride()) {
+            state.set(hb + f, 0)
+            f = f + 1
+        }
+        h = h + 1
+    }
+    return ok()
+}
+
+// Active storage report: live sessions/results/holds, total references, live
+// rows and source bytes, plus the monotonic counters (never reset).
+pub fn session_stats(state List<int>, labels List<Str>) Str {
+    var sessions = 0
+    var s = 0
+    for (s < session_capacity()) {
+        let at = session_base() + s * session_stride()
+        if (state.get(at) != 0 && state.get(at + 1) != 0) { sessions = sessions + 1 }
+        s = s + 1
+    }
+    var results = 0
+    var holds = 0
+    var refs = 0
+    var rows = 0
+    var bytes = 0
+    var r = 0
+    for (r < result_capacity()) {
+        let rb = result_base() + r * result_stride()
+        if (state.get(rb) == 1) {
+            results = results + 1
+            refs = refs + state.get(rb + 7)
+            rows = rows + state.get(rb + 4)
+            bytes = bytes + state.get(rb + 6)
+        }
+        r = r + 1
+    }
+    var h = 0
+    for (h < hold_capacity()) {
+        let hb = hold_base() + h * hold_stride()
+        if (state.get(hb + 1) == 1) { holds = holds + 1 }
+        h = h + 1
+    }
+    return "STATS sessions=" + from_int(sessions) + " results=" + from_int(results) + " holds=" + from_int(holds) + " refs=" + from_int(refs) + " rows=" + from_int(rows) + " bytes=" + from_int(bytes) + " next_session=" + from_int(state.get(0)) + " next_hold=" + from_int(state.get(1)) + " next_gen=" + from_int(state.get(2)) + "\n"
+}

@@ -1,0 +1,297 @@
+// PLAN-1444 standalone prepared-frontend driver (Auto side).
+//
+// The host (examples/m5-frontend-cache.rs) materializes the assembled profile
+// closure + this driver once, then each independent process loads the
+// prepared frontend and runs this entry with environment inputs. Auto owns
+// every identity/admission/publish decision through `app.frontend_cache`;
+// the host only reads/writes the managed store and invokes the generated
+// profile modules.
+//
+// Modes (M5FC_MODE):
+//   key      compute the current identity/key report only (no producer call)
+//   cold     call the generated parse producer, normalize the CST into the
+//            cached payload, build the record, decide guarded publish
+//   restore  never call the parse producer; admit a stored record and decode
+//            it for the consumer only when admission passes
+//
+// Environment: M5FC_OUT, M5FC_SOURCE, M5FC_RECORD_IN, M5FC_RECORD_OUT,
+// M5FC_SCHEMA, M5FC_PROFILE, M5FC_OVERLAYS (newline text), M5FC_DIALECT_MAP,
+// M5FC_GENERATOR, M5FC_ARTIFACT_DIGEST, M5FC_BUILD_SCHEMA, M5FC_TARGET,
+// M5FC_BUILD_STDLIB, M5FC_BUILD_GRAMMAR, M5FC_IMPL, M5FC_BUILD_BRIDGE,
+// M5FC_TOOL, M5FC_QUERY_KIND, M5FC_VALID_UNTIL, M5FC_NOW, M5FC_CANCEL,
+// M5FC_STALE_VERSION, M5FC_RESTORE_OK, M5FC_COMMIT_OK, M5FC_NATIVE_OK.
+
+use app.paged.paged_new
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_push
+use app.paged.paged_set
+use app.store.overlay_order_digest
+use app.digest.blake3_hex
+use app.digest.utf8_bytes
+use app.frontend_cache.frontend_cache_record_with_keys
+use app.frontend_cache.frontend_cache_admit_auto_rows
+use app.frontend_cache.frontend_cache_decode_checked
+use app.frontend_cache.frontend_cache_payload
+use app.frontend_cache.frontend_cache_publish_guarded
+use app.frontend_cache.frontend_cache_node_count
+use app.frontend_cache.frontend_cache_parent
+use app.frontend_cache.frontend_cache_kind
+use app.frontend_cache.frontend_cache_start
+use app.frontend_cache.frontend_cache_end
+use app.frontend_cache.frontend_cache_flags
+use app.frontend_cache.frontend_cache_field
+use app.aace_frontend_rt.rt_str_to_paged_bytes
+use app.aace_frontend_rt.paged_to_host_checked
+use app.aace_frontend_rt.rt_int_to_str
+use app.semantic_frontend.frontend_observe_semantic_source
+use app.semantic_frontend.frontend_cst_kind
+use app.semantic_frontend.frontend_cst_first_child
+use app.semantic_frontend.frontend_cst_child_count
+use app.semantic_frontend.frontend_cst_flags
+use app.semantic_frontend.frontend_cst_child
+use app.semantic_frontend.frontend_cst_field
+use app.semantic_frontend.frontend_cst_abs_start
+use app.semantic_frontend.frontend_cst_abs_end
+use std.env.get
+use std.env.set
+use std.file.read_text
+use std.file.write_text
+use std.file.append_text
+use std.conv.from_int
+use std.text.split
+use std.text.starts_with
+
+fn write_chunked(path Str, content Str) int {
+    let rc0 = write_text(path.clone(), "")
+    if (rc0 != 0) { return -1 }
+    let n = content.len()
+    var pos = 0
+    for (pos < n) {
+        var stop = pos + 400
+        if (stop > n) { stop = n }
+        let chunk = content.slice(pos, stop).clone()
+        let rc = append_text(path.clone(), chunk)
+        if (rc != 0) { return -1 }
+        pos = stop
+    }
+    return 0
+}
+
+fn num(raw Str) int {
+    var v = 0
+    var i = 0
+    for (i < raw.len()) {
+        let c = raw.char_at(i).to_codepoint()
+        if (c < 48 || c > 57) { return v }
+        v = v * 10 + (c - 48)
+        i = i + 1
+    }
+    return v
+}
+
+fn env_num(name Str) int { return num(get(name)) }
+
+fn overlay_axis() Str {
+    return overlay_order_digest(get("M5FC_OVERLAYS"))
+}
+
+fn keys_lines(keys List<Str>) Str {
+    let key = keys.remove(0)
+    let fk = keys.remove(0)
+    let bk = keys.remove(0)
+    let bound = keys.remove(0)
+    let fact = keys.remove(0)
+    let deps = keys.remove(0)
+    return "record_key\t" + key + "\nfrontend_key\t" + fk + "\nbuild_key\t" + bk + "\nbound_key\t" + bound + "\nfact_key\t" + fact + "\ndeps\t" + deps + "\n"
+}
+
+fn nodes_report(rows List<int>, srcb List<int>) Str {
+    if (get("M5FC_NODES") == "0") {
+        return "node_count\t0\nnodes_begin\nnodes_end\n"
+    }
+    let n = frontend_cache_node_count(rows)
+    var out = "node_count\t" + from_int(n) + "\nnodes_begin\n"
+    var i = 0
+    for (i < n) {
+        var line = from_int(frontend_cache_parent(rows, i)) + "|"
+        line = line + from_int(frontend_cache_kind(rows, i)) + "|"
+        line = line + from_int(frontend_cache_start(rows, i)) + "|"
+        line = line + from_int(frontend_cache_end(rows, i)) + "|"
+        line = line + from_int(frontend_cache_flags(rows, i)) + "|"
+        line = line + from_int(frontend_cache_field(rows, i))
+        out = out + line + "\n"
+        i = i + 1
+    }
+    return out + "nodes_end\n"
+}
+
+// Build the cached normalized CST: one preorder node per line
+// `parent kind start end flags field` against the absolute source spans.
+fn build_payload(trees List<List<int>>, edges List<List<int>>, decls List<List<int>>, root int, counts List<int>) Str {
+    var nodes = paged_new()
+    var parents = paged_new()
+    var fields = paged_new()
+    paged_push(nodes, root)
+    paged_push(parents, -1)
+    paged_push(fields, -1)
+    var sp = 1
+    var next_idx = 0
+    var out = ""
+    var first = 1
+    for (sp > 0) {
+        sp = sp - 1
+        let node = paged_get(nodes, sp)
+        let parent = paged_get(parents, sp)
+        let field = paged_get(fields, sp)
+        let kind = frontend_cst_kind(trees, node)
+        let st = frontend_cst_abs_start(trees, decls, node)
+        let en = frontend_cst_abs_end(trees, decls, node)
+        let fl = frontend_cst_flags(trees, node)
+        var line = rt_int_to_str(parent) + " "
+        line = line + rt_int_to_str(kind) + " "
+        line = line + rt_int_to_str(st) + " "
+        line = line + rt_int_to_str(en) + " "
+        line = line + rt_int_to_str(fl) + " "
+        line = line + rt_int_to_str(field)
+        if (first == 0) { out = out + "\n" }
+        out = out + line
+        first = 0
+        let idx = next_idx
+        next_idx = next_idx + 1
+        let cc = frontend_cst_child_count(trees, node)
+        let fc = frontend_cst_first_child(trees, node)
+        var k = cc - 1
+        for (k > -1) {
+            let child = frontend_cst_child(trees, edges, node, k)
+            let child_field = frontend_cst_field(edges, fc + k)
+            if (sp == paged_len(nodes)) {
+                paged_push(nodes, child)
+                paged_push(parents, idx)
+                paged_push(fields, child_field)
+            } else {
+                paged_set(nodes, sp, child)
+                paged_set(parents, sp, idx)
+                paged_set(fields, sp, child_field)
+            }
+            sp = sp + 1
+            k = k - 1
+        }
+    }
+    counts.set(0, next_idx)
+    return out
+}
+
+fn host_src(s Str) List<List<int>> {
+    let internal = rt_str_to_paged_bytes(s)
+    var host = paged_new()
+    let _n = paged_to_host_checked(internal, host)
+    return host
+}
+
+fn record_lines(record Str, src_len int) Str {
+    let payload = frontend_cache_payload(record.clone())
+    var out = "record_len\t" + from_int(record.len()) + "\n"
+    out = out + "payload_len\t" + from_int(payload.len()) + "\n"
+    out = out + "source_len\t" + from_int(src_len) + "\n"
+    return out
+}
+
+fn run_cold(src Str, srcb List<int>, src_len int, rep Str) Str {
+    var pg = List<int>.new()
+    var trees = paged_new()
+    var edges = paged_new()
+    var decls = paged_new()
+    var rows = paged_new()
+    var diags = paged_new()
+    var caps = paged_new()
+    var meta = List<int>.new()
+    meta.push(0)
+    let wrapped = host_src(src.clone())
+    let obs = frontend_observe_semantic_source(pg, 0, wrapped, 0, 0, meta, trees, edges, decls, rows, diags, caps)
+    var out = "M5FC-AUTO/1\nmode\tcold\nstatus\tok\nproducer_calls\t1\n"
+    if (obs < 0 || paged_len(diags) != 0) {
+        out = "M5FC-AUTO/1\nmode\tcold\nstatus\terror\nproducer_calls\t0\noutcome\tdiagnostics\n"
+        return out
+    }
+    var counts = List<int>.new()
+    counts.push(0)
+    let payload = build_payload(trees, edges, decls, meta.get(0), counts)
+    let node_count = counts.get(0)
+    var keys = List<Str>.new()
+    let record = frontend_cache_record_with_keys(get("M5FC_SCHEMA"), get("M5FC_PROFILE"), overlay_axis(), get("M5FC_DIALECT_MAP"), get("M5FC_GENERATOR"), get("M5FC_ARTIFACT_DIGEST"), get("M5FC_BUILD_SCHEMA"), get("M5FC_TARGET"), get("M5FC_BUILD_STDLIB"), get("M5FC_BUILD_GRAMMAR"), get("M5FC_IMPL"), get("M5FC_BUILD_BRIDGE"), get("M5FC_TOOL"), get("M5FC_INPUT_DIGEST"), get("M5FC_QUERY_KIND"), payload.clone(), src_len, node_count, env_num("M5FC_VALID_UNTIL"), 0, keys)
+    if (record.len() == 0) {
+        out = "M5FC-AUTO/1\nmode\tcold\nstatus\terror\nproducer_calls\t1\noutcome\trecord-refused\n"
+        return out
+    }
+    let rec_out = get("M5FC_RECORD_OUT")
+    if (rec_out.len() > 0) {
+        let w = write_chunked(rec_out, record.clone())
+        if (w != 0) {
+            out = "M5FC-AUTO/1\nmode\tcold\nstatus\terror\nproducer_calls\t1\noutcome\trecord-write-failed\n"
+            return out
+        }
+    }
+    var rows2 = List<int>.new()
+    let decoded = frontend_cache_decode_checked(payload.clone(), src_len, node_count, rows2)
+    var prepare_ok = 0
+    if (decoded == 0) { prepare_ok = 1 }
+    let pub_code = frontend_cache_publish_guarded(prepare_ok, env_num("M5FC_CANCEL"), env_num("M5FC_STALE_VERSION"), env_num("M5FC_RESTORE_OK"), env_num("M5FC_COMMIT_OK"), env_num("M5FC_NATIVE_OK"))
+    out = out + keys_lines(keys)
+    out = out + record_lines(record.clone(), src_len)
+    out = out + "publish_code\t" + from_int(pub_code) + "\n"
+    if (decoded != 0) {
+        out = out + "admit_code\t" + from_int(decoded) + "\nmismatch_axis\t0\n"
+        return out + "node_count\t0\nnodes_begin\nnodes_end\n"
+    }
+    out = out + "admit_code\t0\nmismatch_axis\t0\n"
+    return out + nodes_report(rows2, srcb)
+}
+
+fn run_restore(srcb List<int>, src_len int, rep Str) Str {
+    var out = "M5FC-AUTO/1\nmode\trestore\nstatus\tok\nproducer_calls\t0\n"
+    let in_path = get("M5FC_RECORD_IN")
+    if (in_path.len() == 0) {
+        out = "M5FC-AUTO/1\nmode\trestore\nstatus\tno-record\nproducer_calls\t0\nadmit_code\t1\nmismatch_axis\t0\nnode_count\t0\nnodes_begin\nnodes_end\n"
+        return out
+    }
+    let record = read_text(in_path)
+    if (record.len() == 0) {
+        out = "M5FC-AUTO/1\nmode\trestore\nstatus\tunreadable\nproducer_calls\t0\nadmit_code\t1\nmismatch_axis\t0\nnode_count\t0\nnodes_begin\nnodes_end\n"
+        return out
+    }
+    var rows = List<int>.new()
+    let report = frontend_cache_admit_auto_rows(record.clone(), get("M5FC_SCHEMA"), get("M5FC_PROFILE"), overlay_axis(), get("M5FC_DIALECT_MAP"), get("M5FC_GENERATOR"), get("M5FC_ARTIFACT_DIGEST"), get("M5FC_BUILD_SCHEMA"), get("M5FC_TARGET"), get("M5FC_BUILD_STDLIB"), get("M5FC_BUILD_GRAMMAR"), get("M5FC_IMPL"), get("M5FC_BUILD_BRIDGE"), get("M5FC_TOOL"), get("M5FC_INPUT_DIGEST"), get("M5FC_QUERY_KIND"), src_len, env_num("M5FC_NOW"), env_num("M5FC_CANCEL"), rows)
+    var ps = split(report, ",")
+    let code_raw = ps.remove(0)
+    let code = num(code_raw)
+    var axis = 0
+    if (ps.len() > 0) {
+        let axis_raw = ps.remove(0)
+        axis = num(axis_raw)
+    }
+    out = out + record_lines(record.clone(), src_len)
+    out = out + "admit_code\t" + from_int(code) + "\nmismatch_axis\t" + from_int(axis) + "\n"
+    if (code != 0) {
+        return out + "node_count\t0\nnodes_begin\nnodes_end\n"
+    }
+    return out + nodes_report(rows, srcb)
+}
+
+fn main() int {
+    let out_path = get("M5FC_OUT")
+    if (out_path.len() == 0) { return 2 }
+    let mode = get("M5FC_MODE")
+    let src = read_text(get("M5FC_SOURCE"))
+    let srcb = utf8_bytes(src.clone())
+    let src_len = srcb.len()
+    let input_digest = blake3_hex(src.clone())
+    let set_rc = set("M5FC_INPUT_DIGEST", input_digest)
+    var text = ""
+    if (mode == "cold") {
+        text = run_cold(src.clone(), srcb, src_len, "")
+    } else {
+        text = run_restore(srcb, src_len, "")
+    }
+    return write_chunked(out_path, text)
+}

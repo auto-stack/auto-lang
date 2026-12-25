@@ -85,8 +85,11 @@ fn map_range(map List<List<int>>, vlo int, vhi int, rlo int, rhi int) int {
 }
 
 // The existing backend collection capacity also applies to these lists.
+// Paged stores have no flat 65,536-element ceiling; the only bound is the
+// caller's work budget (`slots`, work/4), so >64 KiB modules with f"..." are
+// not refused as resources.
 fn format_room(out List<List<int>>, map List<List<int>>, slots int, bytes int, entries int) bool {
-    return bytes + entries <= slots - paged_len(out) - paged_len(map) && bytes <= 65536 - paged_len(out) && entries <= 65536 - paged_len(map)
+    return bytes + entries <= slots - paged_len(out) - paged_len(map)
 }
 
 pub fn format_resource() int { return -2147483646 }
@@ -288,7 +291,7 @@ fn normalize_window(src List<List<int>>, limit int, mode int, work int, must_clo
         let c = paged_get(src, at)
         if (c == 102 && at + 1 < limit && paged_get(src, at + 1) == 34 && (at == 0 || !ident_continue(paged_get(src, at - 1)))) {
             let slots = work / 4 - paged_len(marks) - 4
-            if (paged_len(marks) > 65532 || !copy_bytes(src, copy_from, at, out, map, slots - paged_len(fragments))) { return format_resource() }
+            if (!copy_bytes(src, copy_from, at, out, map, slots - paged_len(fragments))) { return format_resource() }
             let virtual_start = paged_len(out)
             let end = emit_format(src, at, limit, mode, out, map, slots, fragments, capture)
             if (end < 0) { return end }

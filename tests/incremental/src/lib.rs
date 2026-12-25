@@ -154,6 +154,48 @@ pub fn run_case(tag: &str, module: &str, func: &str, call: &str) -> Result<Vec<u
     }
 }
 
+/// PLAN-1431: `run_str` over the standard module set PLUS `extra` app
+/// modules (test-support modules such as `support/frontend_identity_report.at`).
+pub fn run_files_str(
+    tag: &str,
+    extra: &[(String, String)],
+    module: &str,
+    func: &str,
+    call: &str,
+) -> Result<String, String> {
+    let main_src = format!("use app.{module}.{func}\nfn main() Str {{ return {call} }}");
+    let mut files = incremental_modules();
+    files.extend_from_slice(extra);
+    files.push(("main.at".to_string(), main_src));
+    let product = product_from_files(tag, &files, "app::main")?;
+    let av =
+        ace_av::modules::packages::PackageAvTarget::cold(&scratch(&format!("av-{tag}")), &product)
+            .map_err(|e| format!("av cold {tag}: {e}"))?;
+    let limits = ace_av_core::ExecLimits {
+        max_steps: AV_MAX_STEPS,
+        wall: std::time::Duration::from_secs(AV_WALL_SECS),
+        ..ace_av_core::ExecLimits::default()
+    };
+    let (out, _trace) =
+        ace_av_core::execute_program(&av.current, &limits, &ace_av_core::CancelFlag::default());
+    match out {
+        ace_av_core::contract::ExecOutcome::Success {
+            value: ace_av_core::contract::Value::Str(h),
+            ..
+        } => String::from_utf8(h.bytes().to_vec()).map_err(|e| format!("{tag}: non-utf8 observable: {e}")),
+        other => Err(format!("av run {tag}: {other:?}")),
+    }
+}
+
+/// The PLAN-1426 fixture identity report, moved out of production
+/// `aac/store/store.at` by PLAN-1431.
+pub const IDENTITY_REPORT_SOURCE: &str =
+    include_str!("../support/frontend_identity_report.at");
+
+pub fn identity_report_modules() -> Vec<(String, String)> {
+    vec![("identity_report.at".to_string(), IDENTITY_REPORT_SOURCE.to_string())]
+}
+
 pub fn run_str(tag: &str, module: &str, func: &str, call: &str) -> Result<String, String> {
     let bytes = run_case(tag, module, func, call)?;
     String::from_utf8(bytes).map_err(|e| format!("{tag}: non-utf8 observable: {e}"))
@@ -256,4 +298,50 @@ pub fn stage_key(stage: &str, pass: &str, src: &str, gram: &str) -> String {
         &axis2("ac1052/pass/v1", stage, pass),
         &axis2("ac1052/inputs/v1", src, gram),
     )
+}
+
+/// PLAN-1426 mirror of `store.overlay_order_digest`.
+pub fn overlay_order_digest(overlays: &[&str]) -> String {
+    let mut acc = String::new();
+    for ov in overlays {
+        acc = axis2("ac1426/overlay-step/v1", &acc, ov);
+    }
+    axis2("ac1426/overlay-order/v1", &acc, &overlays.len().to_string())
+}
+
+/// PLAN-1426 mirror of `store.frontend_identity_key`.
+pub fn frontend_identity_key(
+    schema: &str,
+    profile: &str,
+    overlay_order: &str,
+    dialect_map: &str,
+    generator: &str,
+    artifact_digest: &str,
+) -> String {
+    let sp = axis2("ac1426/frontend-axis/v1", schema, profile);
+    let od = axis2("ac1426/frontend-axis/v1", overlay_order, dialect_map);
+    let ga = axis2("ac1426/frontend-axis/v1", generator, artifact_digest);
+    axis2(
+        "ac1426/frontend-id/v1",
+        &axis2("ac1426/frontend-pair/v1", &sp, &od),
+        &ga,
+    )
+}
+
+/// PLAN-1426 mirror of `store.bound_build_identity`.
+pub fn bound_build_identity(build_key: &str, frontend_key: &str) -> String {
+    axis2("ac1426/build-frontend/v1", build_key, frontend_key)
+}
+
+/// PLAN-1426 mirror of `query.frontend_fact_key`.
+pub fn frontend_fact_key(
+    query_kind: &str,
+    logical: &str,
+    sig: &str,
+    body: &str,
+    caps: &str,
+    frontend_id: &str,
+) -> String {
+    let base = fact_key(query_kind, logical, sig, body, caps);
+    axis2("ac1426/query-frontend/v1", &base, frontend_id)
 }

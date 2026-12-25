@@ -3,7 +3,35 @@ use app.paged.paged_get
 use app.paged.paged_len
 use app.paged.paged_push
 use app.paged.paged_set
-use std.conv.from_int
+
+// Local decimal formatter: the source-position closure must lower on the
+// native A2R lane too (std.conv carries u64 conversions outside the frozen
+// op matrix). Identical output to `std.conv.from_int` for every i32 value.
+fn from_int(n int) Str {
+    if (n == 0) { return "0" }
+    var neg = false
+    var v = n
+    if (v < 0) {
+        neg = true
+        if (v == -2147483647 - 1) { return "-2147483648" }
+        v = 0 - v
+    }
+    var digits = List<int>.new()
+    for (v > 0) {
+        digits.push(v % 10)
+        v = v / 10
+    }
+    var out = ""
+    var i = digits.len() - 1
+    let table = "0123456789"
+    for (i >= 0) {
+        let d = digits.get(i)
+        out = out + table.slice(d, d + 1).clone()
+        i = i - 1
+    }
+    if (neg) { return "-" + out }
+    return out
+}
 
 // Store absolute LF offsets. Queries binary-search the line boundary and
 // UTF-16 conversion reads only the requested line.
@@ -94,6 +122,7 @@ pub fn byte_offset_utf16(bytes List<List<int>>, length int, index List<List<int>
 }
 
 pub fn position_report(bytes List<List<int>>, length int, offset int, reverse_col int) Str {
+    if (length < 0 || length > paged_len(bytes)) { return "POSITION_ERR" }
     var index = paged_new()
     build_line_index(bytes, length, index)
     var coord = paged_new()
@@ -107,6 +136,7 @@ pub fn position_report(bytes List<List<int>>, length int, offset int, reverse_co
 // Diagnostic rows contain [kind, raw_start, raw_end, parameter]. Both ends
 // are resolved against the raw snapshot that produced the candidate tree.
 pub fn diagnostic_positions(bytes List<List<int>>, length int, diagnostics List<List<int>>) Str {
+    if (length < 0 || length > paged_len(bytes) || paged_len(diagnostics) % 4 != 0) { return "POSITION_ERR" }
     var lines = paged_new()
     build_line_index(bytes, length, lines)
     var out = "DIAGPOS\n"

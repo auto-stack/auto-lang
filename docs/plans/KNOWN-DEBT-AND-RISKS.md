@@ -8576,3 +8576,11 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **归因**：该样本在 1450 中由 Gen1 的手写 `aac` 文法接受，与 1429/1451 锁定的生成 profile 同名不同物；而手写通道在 AV 解释执行宿主（`m4-project-check`）中不可运行（最简 `fn main() int { return 1 }` 亦在约 77 s 耗尽 20 亿步 `InstrSteps`；原生夹具编译后为 17 ms）。
 - **owner**：1429/1451 文法与生成包重锁维护方。
 - **关闭条件**：在独立跟进计划中补齐 `grammars/auto-source.at` 缺失写法并重新生成、重锁八配置与六角色样本（40+30 文件），随后通过 `m4-project-check --config rules-age-component-v1` 重放 1450 `component-selectday` 样本并通过。当前 `component-selectday` 继续由 1450 `m4-checked-events`（84/84）与 UI-291（10/10）验收。
+
+## D-M4-1455-AUTOPARSER-1436-EOF — 冻结 `auto-parser@c72274ca` 未移植 PLAN-1436 根帧 EOF 尾随 trivia flush（OPEN，2026-12-25 PLAN-1455 r2 登记）
+
+- **现象**：M4 合流树（`master` 含 PLAN-1436 + `aace-dev` 锁定 `auto-parser@c72274ca`）上，`m4::generated_profiles::v01_profile_config_document` 与 `v01_external_reopen_config_document` 在 CST 原始字节比对上仅差 3 行：EOF 尾随换行叶 `n1048576~:[34,35) exp=0 f=[]` 在生成版中归属嵌套帧 `n2097192:[27,34)`（`f=[-1,-1,]`，根 `n2097152` 为 `f=[-1,]`），而在合流后的 Rust `ace-syntax-runtime` 中归属根帧 `n2097152:[0,34)`（`f=[-1,-1,]`，`n2097192` 为 `f=[-1,]`）。其余 7 个生成配置、零诊断、10 列 AST 行、`cfg-pair` 角色行、`n_rules` 与 `n_domain_roles` 均完全一致。
+- **归因**：`master` 的 PLAN-1436（`e0ed4efab2`，D-1435-02）将 `crates/syntax-runtime/src/parse/mod.rs` 的 `end_list_step` 改为仅 `self.stack.len() == 1 && self.peek().is_none()` 时在 EOF flush 尾随 trivia；而冻结消费的 `auto-parser@c72274ca` 中 `crates/auto-parser-dialect/src/aace_codegen.rs:5260` 的 `p_end_list_step` 仍为无条件 `if (ti < 0 && mc.get(12) > 0)`（缺少 `top == 0 &&`）。
+- **owner**：`auto-parser` AACE codegen 维护方 + `auto-lang` 生成包重锁维护方。
+- **暂行守卫（PLAN-1455 r2，用户裁定选项 1）**：仅对 `config == "config-document"` 使用精确 3 行守卫 `assert_config_document_cst_parity_or_1436_eof_trivia`（正向兼容原始相等，且单测 `v01_config_document_1436_eof_trivia_guard_rejects_other_diffs` 证明任何其他 CST 差异立即拒绝）；其余 7 个配置与所有 10 列 AST/角色断言保持不变。
+- **关闭条件**：在 `auto-parser` 另案为 `p_end_list_step` 补齐 `top == 0 &&`，重新生成并重锁 `auto-lang` 八配置与六角色样本（40+30 文件），随后移除 `tests/aac-syntax/tests/m4/generated_profiles.rs` 中的暂行守卫并恢复 `config-document` 原始逐字节 `assert_eq!`。

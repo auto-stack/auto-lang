@@ -145,6 +145,37 @@ fn run_request(line: &str) -> String {
         },
         None => None,
     };
+    let expected_mode = match req.get("mode") {
+        Some(value) => match value.as_str() {
+            Some(text) => match ace_aac_gen1_conformance::Gen1Mode::parse(text.trim()) {
+                Ok(mode) => Some(mode),
+                Err(detail) => {
+                    return respond(json!({
+                        "kind": "failure",
+                        "code": "gen1.preparation",
+                        "detail": format!("request mode: {detail}"),
+                    }));
+                }
+            },
+            None => {
+                return respond(json!({
+                    "kind": "failure",
+                    "code": "gen1.request",
+                    "detail": "mode must be `debug` or `release`",
+                }));
+            }
+        },
+        None => match ace_aac_gen1_conformance::expected_mode_from_env() {
+            Ok(mode) => mode,
+            Err(detail) => {
+                return respond(json!({
+                    "kind": "failure",
+                    "code": "gen1.preparation",
+                    "detail": detail,
+                }));
+            }
+        },
+    };
     match with_workspace(|work| {
         run_chain(
             work,
@@ -155,6 +186,7 @@ fn run_request(line: &str) -> String {
             &observe,
             caps.as_deref(),
             foreign.as_ref(),
+            expected_mode,
         )
     }) {
         Ok(Chain::Ran {
@@ -601,46 +633,19 @@ fn run_chain(
     observe: &Observe,
     caps: Option<&str>,
     foreign: Option<&ace_av::foreign_source::ForeignSpec>,
+    expected_mode: Option<ace_aac_gen1_conformance::Gen1Mode>,
 ) -> Result<Chain, (&'static str, String)> {
     use auto_tool_execution::{run_command_capture, ExitKind, TreeScope};
     let started = std::time::Instant::now();
-    let compile = prep.join(ace_aac_gen1_conformance::COMPILE_EXE);
-    let bridge_exe = prep.join(ace_aac_gen1_conformance::BRIDGE_EXE);
-    for (name, exe) in [("compile", &compile), ("bridge", &bridge_exe)] {
-        if !exe.is_file() {
-            return Err((
-                "gen1.preparation",
-                format!("{name} exe missing from {prep:?}"),
-            ));
-        }
-    }
-    let admit = |exe_name: &str,
-                 manifest_name: &str|
-     -> Result<(String, blake3::Hash), (&'static str, String)> {
-        let manifest = prep.join(manifest_name);
-        let text = std::fs::read_to_string(&manifest)
-            .map_err(|e| ("gen1.preparation", format!("read {manifest:?}: {e}")))?;
-        let mut lines = text.lines();
-        let identity = lines.next().unwrap_or("");
-        let declared = lines.next().unwrap_or("");
-        let exe = prep.join(exe_name);
-        let bytes =
-            std::fs::read(&exe).map_err(|e| ("gen1.preparation", format!("read {exe:?}: {e}")))?;
-        let digest = ace_aac_gen1_conformance::host_tool_digest(&bytes)
-            .map_err(|e| ("gen1.preparation", format!("{exe:?}: {e}")))?;
-        if declared != digest.to_hex().as_str() {
-            return Err((
-                "gen1.preparation",
-                format!("{exe:?} digest differs from {manifest:?}"),
-            ));
-        }
-        Ok((identity.to_owned(), digest))
-    };
-    let (compiler_source, compiler_digest) = admit(
-        ace_aac_gen1_conformance::COMPILE_EXE,
-        ace_aac_gen1_conformance::COMPILE_MANIFEST,
-    )?;
-    let compiler_source = blake3::Hash::from_hex(compiler_source).map_err(|error| {
+    let compile = ace_aac_gen1_conformance::admit_compile_from_with_mode(prep, expected_mode)
+        .map_err(|detail| ("gen1.preparation", detail))?;
+    let manifest_path = prep.join(ace_aac_gen1_conformance::COMPILE_MANIFEST);
+    let manifest_text = std::fs::read_to_string(&manifest_path)
+        .map_err(|e| ("gen1.preparation", format!("read {manifest_path:?}: {e}")))?;
+    let manifest =
+        ace_aac_gen1_conformance::preparation_cache::parse_compile_manifest(&manifest_text)
+            .map_err(|e| ("gen1.preparation", format!("parse {manifest_path:?}: {e}")))?;
+    let compiler_source = blake3::Hash::from_hex(&manifest.fingerprint).map_err(|error| {
         (
             "gen1.preparation",
             format!("compiler source fingerprint: {error}"),
@@ -652,15 +657,23 @@ fn run_chain(
             "stale Spark compiler source fingerprint".into(),
         ));
     }
+    let compiler_bytes = std::fs::read(&compile)
+        .map_err(|e| ("gen1.preparation", format!("read {compile:?}: {e}")))?;
+    let compiler_digest = ace_aac_gen1_conformance::host_tool_digest(&compiler_bytes)
+        .map_err(|e| ("gen1.preparation", format!("{compile:?}: {e}")))?;
+    let prep_mode = manifest.mode.clone().ok_or((
+        "gen1.preparation",
+        "preparation manifest missing mode".to_owned(),
+    ))?;
+    let prep_compile_path = manifest.compile_path.clone().unwrap_or_default();
+    let prep_codegen_backend = manifest.codegen_backend.clone().unwrap_or_default();
+    let bridge_exe = prep.join(ace_aac_gen1_conformance::BRIDGE_EXE);
+    let bridge_bytes = std::fs::read(&bridge_exe)
+        .map_err(|e| ("gen1.preparation", format!("read {bridge_exe:?}: {e}")))?;
+    let bridge_digest = ace_aac_gen1_conformance::host_tool_digest(&bridge_bytes)
+        .map_err(|e| ("gen1.preparation", format!("{bridge_exe:?}: {e}")))?;
     if SPARK && project.is_some() {
         return Err(("gen1.scope.project", "Spark accepts one source file".into()));
-    }
-    let (tool, bridge_digest) = admit(
-        ace_aac_gen1_conformance::BRIDGE_EXE,
-        ace_aac_gen1_conformance::TOOLS_MANIFEST,
-    )?;
-    if tool != "ace-aac-bridge" {
-        return Err(("gen1.preparation", "unexpected bridge tool identity".into()));
     }
     let read_source_identity = || {
         match project {
@@ -1169,6 +1182,9 @@ fn run_chain(
         "compiler_source_blake3": compiler_source.to_hex().as_str(),
         "compiler_blake3": compiler_digest.to_hex().as_str(),
         "bridge_blake3": bridge_digest.to_hex().as_str(),
+        "preparation_mode": prep_mode,
+        "compile_path": prep_compile_path,
+        "codegen_backend": prep_codegen_backend,
         "abc_blake3": blake3::hash(&abc).to_hex().as_str(),
         "object_bundle_blake3": blake3::hash(&bytes).to_hex().as_str(),
         "executable_blake3": image_digest.to_hex().as_str(),

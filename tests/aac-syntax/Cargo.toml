@@ -18,13 +18,16 @@ ace-core = { path = "../../crates/core" }
 ace-source-query = { path = "../../crates/source-query" }
 ace-av = { path = "../../crates/av" }
 ace-av-core = { path = "../../crates/av-core" }
+ace-lowering = { path = "../../crates/lowering" }
+ace-artifacts = { path = "../../crates/artifacts" }
 ace-syntax-runtime = { path = "../../crates/syntax-runtime" }
 ace-syntax-grammar = { path = "../../crates/syntax-grammar" }
 serde_json = { version = "1", optional = true }
 
 [dev-dependencies]
-ace-lowering = { path = "../../crates/lowering" }
 ace-aac-bridge = { path = "../../crates/aac-bridge" }
+auto-test-case = { path = "../../crates/auto-test-case" }
+serde_json = "1"
 
 [[test]]
 name = "conformance"
@@ -38,9 +41,25 @@ required-features = ["portable-frontend"]
 
 [features]
 portable-frontend = []
+m4-generated-driver = []
 aac-semantics = []
 aac-foreign-semantics = ["aac-semantics", "dep:ace-abi", "dep:serde_json"]
 aac-ct-bootstrap = ["aac-semantics", "dep:ace-aac-host-conformance", "dep:ace-native", "dep:serde_json"]
+
+[[bin]]
+name = "prepare-m4-generated"
+path = "src/bin/prepare-m4-generated.rs"
+required-features = ["m4-generated-driver"]
+
+[[bin]]
+name = "prepare-m4-profile"
+path = "src/bin/prepare-m4-profile.rs"
+required-features = ["m4-generated-driver"]
+
+[[bin]]
+name = "prepare-m4-project"
+path = "src/bin/prepare-m4-project.rs"
+required-features = ["m4-generated-driver"]
 
 [[bin]]
 name = "prepare-semantic-foreign"

@@ -1,0 +1,122 @@
+// PLAN-1440: the standalone project check driver (research interface).
+//
+// Wired ONLY to the generated `aac` bundle through the 1427 adapter, plus the
+// lane-neutral catalog/position modules and the 1431 project diagnostics. One
+// process handles ONE request: the host materializes a private snapshot
+// directory, hands the request identity over by environment and reads the
+// payload `aac/source/check_response.at` projects from the REAL
+// `project_check` outputs. The user program is never executed.
+//
+//   AAC1440_DIR        private snapshot directory (read, then removed by the host)
+//   AAC1440_OUT        payload file written here (logs never mix into it)
+//   AAC1440_PACKAGE    package of the snapshot
+//   AAC1440_INVENTORY  module names, one per line, in request order
+//   AAC1440_VERSIONS   content version of each inventory line (comma list)
+//   AAC1440_EPOCHS     open epoch of each inventory line (comma list)
+//   AAC1440_REQUEST / AAC1440_CONFIG / AAC1440_FRONTEND / AAC1440_ENTRY
+//                      echoed identity of the request
+//   AAC1440_PROFILE     the grammar profile the generated bundle is bound to
+//                      (PLAN-1454: one bundle per configuration; "aac" when
+//                      unset)
+//   AAC1440_PROBE      optional fault probe over the REAL rows (`none` = off):
+//                      shift / owner / utf8 / past / file / row
+//
+// This entry deliberately offers no declaration index, no test discovery and
+// no general compilation: those stay with the older drivers. The component
+// event refusals ride on the project check itself (PLAN-1454). Returns 0 once
+// the payload file is written, 2 when no output file is named.
+use app.paged.paged_new
+use app.paged.paged_len
+use app.paged.paged_get
+use app.paged.paged_set
+use app.project_diagnostics.project_check
+use app.project_diagnostics.row_stride
+use app.check_response.check_response
+use std.env.get
+use std.file.write_text
+use std.text.split
+
+fn num(raw Str) int {
+    var v = 0
+    var i = 0
+    for (i < raw.len()) {
+        v = v * 10 + (raw.char_at(i).to_codepoint() - 48)
+        i = i + 1
+    }
+    return v
+}
+
+fn ints(raw Str) List<int> {
+    var out = List<int>.new()
+    let parts = split(raw, ",")
+    for (parts.len() > 0) {
+        out.push(num(parts.remove(0)))
+    }
+    return out
+}
+
+// Fault probes over the first REAL row (research interface, for the
+// receiving end's refusal cases). The row stays a row of the real check;
+// only the one field under test is moved.
+//   shift  range moved one byte to the right (a different original slice)
+//   owner  the row claims the ENTRY file for a row bound in another file
+//   utf8   start cuts the multi-byte scalar at byte 11 of the file
+//   past   end leaves the file by one byte
+//   file   file number past the inventory
+//   row    AST row number past the tree
+fn apply_probe(probe Str, rows List<List<int>>) int {
+    if (probe == "none") { return 0 }
+    if (paged_len(rows) < row_stride()) { return 1 }
+    if (probe == "shift") {
+        paged_set(rows, 3, paged_get(rows, 3) + 1)
+        paged_set(rows, 4, paged_get(rows, 4) + 1)
+        return 0
+    }
+    if (probe == "owner") {
+        paged_set(rows, 2, 0)
+        return 0
+    }
+    if (probe == "utf8") {
+        paged_set(rows, 3, 11)
+        return 0
+    }
+    if (probe == "past") {
+        paged_set(rows, 4, paged_get(rows, 4) + 1000)
+        return 0
+    }
+    if (probe == "file") {
+        paged_set(rows, 2, paged_get(rows, 2) + 7)
+        return 0
+    }
+    if (probe == "row") {
+        paged_set(rows, 5, 1000000)
+        return 0
+    }
+    return 2
+}
+
+fn main() int {
+    let out_path = get("AAC1440_OUT")
+    if (out_path.len() == 0) { return 2 }
+    let inventory = get("AAC1440_INVENTORY")
+    let versions = ints(get("AAC1440_VERSIONS"))
+    let epochs = ints(get("AAC1440_EPOCHS"))
+    let package = get("AAC1440_PACKAGE")
+    var src = paged_new()
+    var ast = paged_new()
+    var bases = paged_new()
+    var roots = paged_new()
+    var modules = paged_new()
+    var files = paged_new()
+    var rows = paged_new()
+    var syntax = paged_new()
+    var caps = paged_new()
+    var profile = get("AAC1440_PROFILE")
+    if (profile.len() == 0) { profile = "aac" }
+    let outcome = project_check(profile, package.clone(), get("AAC1440_DIR"), inventory.clone(), src, ast, bases, roots, modules, files, rows, syntax, caps)
+    var final = outcome
+    let probed = apply_probe(get("AAC1440_PROBE"), rows)
+    if (probed == 2) { final = "CHECK probe" }
+    let text = check_response(get("AAC1440_REQUEST"), package, get("AAC1440_ENTRY"), get("AAC1440_CONFIG"), get("AAC1440_FRONTEND"), inventory, versions, epochs, final, files, src, ast, rows)
+    return write_text(out_path, text)
+}

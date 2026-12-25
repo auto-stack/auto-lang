@@ -12,7 +12,7 @@ use app.foreign_json.foreign_entry_span
 use app.foreign_json.foreign_field_kind
 use app.foreign_json.foreign_field_text
 use app.foreign_json.foreign_field_true
-use app.syntax_frontend.str_to_bytes
+use app.semantic_frontend.frontend_str_to_bytes as str_to_bytes
 use app.types.boolean_type
 use app.types.char_type
 use app.types.f64_type

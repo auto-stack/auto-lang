@@ -88,3 +88,42 @@ f04718cc9 复跑 22/22）、`ace-source`、`ace-native` 全绿（计时/计数�
 [本机复建](../../plans/archive/1406-m35-spark-aac-native.md)使用 Linux 目标装配。Host 的 AV 路径使用 LinuxPlatformIo，已覆盖非 ASCII 目录和文件、内容 NUL、路径 NUL 拒绝、文件枚举与模块定位、环境变量、替换失败保旧与重试。进程验证区分普通退出、超时回收和子进程 execve 失败的 127。Windows 的 cmd.exe、链接器定位和 SDK 仍按原平台条件执行。
 
 Auto 分页文件和桥客户端按系统选择平台导入。显式集成由直接 AC 将 Auto 客户端链接为静态 ARM64 ELF，客户端写入具名请求、启动本机 Bridge、验证返回、提取 CT i32 并清理交换文件。单标量和带初始化器的请求均验证运行库余额和分配回收。Gen1 的单文件入口另用 [本机服务](aac-service-boundary.md)。本范围未认证完整 Host SDK 或 D-1045-01 的 A2R argv 读回。
+
+<a id="spark-gen1-direct-ac"></a>
+## 10. Spark ARM64 Gen1 直接 AC 语义入口（SD-01 · PLAN-1448）
+
+**范围。** 本节把 Spark ARM64 的 AAC 消费面从 §9 的 Host 客户端扩至经直接 AC 实际构建并执行的
+Gen1 编译入口：由 Gen0 把 `semantic_modules()` 与 `semantic_driver.at` 组成完整同源语义闭包
+（66 个输入模块、装配后 94 个模块），经 AC 装配/检查、共享 MIR、Cranelift ARM64 ELF 发射与
+LLD 静态链接生成 `aac-gen1-direct.elf`；独立探针入口与记录格式见
+[`gen1-direct-ac.md`](../../guides/gen1-direct-ac.md)。正式 `debug`/`release` 模式、Worker
+消费与发布归 PLAN-1449；PLAN-1446/1447 的其他面不改。
+
+**生成与身份。** 生成阶段不调用 A2R 或 rustc；记录写明 `compile_path: "direct-ac"`、
+`codegen_backend: "cranelift"`、`runtime_generation: {"a2r": false, "rustc": false}`，并绑定来源提交、
+输入/装配模块清单摘要、目标 `aarch64-unknown-linux-gnu`、ABI、实际消费的运行库字节摘要（可随构建实例变化，ELF
+ 摘要另行绑定）、探针/链接器身份、链接收据摘要、ELF 摘要与分段耗时。记录中的 `host_imports` 为模块级 lower
+ 主机导入集合（含未触发面），生效授权以可达 `granted_caps` 为准。A2R 与 AC 的装配闭包目前逐模块相同（无后端专属库差额），记录
+逐项列出差异（空表即无差异）。产物仅在全部步骤完成后发布；失败只留 `direct-ac-failure.json`
+且非零退出，不留成功记录或半成品 ELF，不得伪造旧 `compile.manifest`。
+
+**能力与授权。** 前端预算保持 `WORK_OWNED_64MIB`，输入上限 4 MiB、MIR 验证分析上限 16 MiB、
+链接输入上限 128 MiB；不冒领 `AGE_ELEM_VIEW_CAPABILITY`。入口实际可达并获得
+`platform.file`、`platform.mem`、`platform.file.path`、`platform.env`、`platform.clock`
+五项；请求集只能缩小（测试用 `AAC1448_REQUEST_CAPS` 拒绝未知或额外能力）。已验证该入口对
+`2 + 3 * 4`→14、`257`、`81 - 38`→43、`2 + 3 * 5`→17 的报告/ABC 与同版 A2R 基线逐字节一致，
+并在 AV 独立执行；`missing_name` 在 `verify`/`mir` 均报
+`ERROR bind.unresolved 0 23..35` 且不写新 ABC；拒绝后恢复合法例重新得到 14。
+
+**拒绝。** 缺运行库（`runtime.env`）、未知/额外能力（`caps.request`）、错架构运行库
+（`target_gate_rejected` / `mn.unsupported.target-runtime`）、缺实际所需权限（`authorize` /
+`mn.unsupported.host.unauthorized`）、链接器失败（`link` / `mn.infra`）、坏 ELF（`link` /
+`mn.admit.elf`）与链接超时（`link` / `mn.infra`，进程树回收）均具名拒绝；恢复原条件后重建并运行成功。
+消费者须在每次 `mir` 调用前清理或隔离 ABC 路径，且只在报告非 `ERROR` 时使用新 ABC，不能复用
+错误运行后残留的旧文件。旧 `probe-native-compile <scratch-dir>` 的调用与退出语义保持兼容。
+
+**未开放面。** 本范围不新增公开模式、`prepare-gen1` 参数、`debug`/`release` 选择、Worker 接线或
+缓存（1447/1449）；不提供直接 AC → LLVM、rustc Cranelift、Windows PE、Win32 SDK、D-1045-01 的
+A2R argv 读回、完整 Host SDK、集合/调度/动态对象/外部 provider 新能力、M5 稳定服务、M7 自举
+三代固定点或 M8/M8.5 平台接管。性能实测显示直接 AC 冷建中位比 A2R 基线慢约 1.7 s、单例编译器
+运行约慢 3 倍（仍远低于 8 秒用例预算）；不作提速或外推宣称，由 1449 决定适用场景。

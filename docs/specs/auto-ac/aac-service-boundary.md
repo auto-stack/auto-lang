@@ -54,3 +54,70 @@ PLAN-1051 在 Windows x64 MSVC 上交付 AAC 的机器后端和 AV 编译时执�
 显式以 ACE_PREPARE_GEN1_COMPILE_ONLY=1 调用 prepare-gen1。由 Gen0 对 Auto 语义驱动和编译模块作 A2R 制备，使用本机 rustc 生成编译器。原目录命名中的 .exe 后缀保留。编译器、worker、Bridge 为 ARM64 宿主 ELF，读取工具前校验机型、清单和摘要，Windows 的 PE 归一化不接受 ELF。worker 只接单源，Auto 驱动将报告、ABC 和全局描述写入独占工作目录。桥消费 ABC 发射对象，LLD 链接无动态依赖的 ELF，worker 校验后从封存描述符执行。窄退出值直接读取，宽值报告同时核 nonce 与 OS 低字节，算术陷阱另验原因。请求结束清理暂存。源码错误、制备失配和服务拒绝分开报告。
 
 此入口不提供 Windows 的整树启动映像、外部库加载、后继代编译或完整认证。[原认证基线](aac-certification.md)继续有效。
+
+## PLAN-1443 AACE 工程检查会话与结果持有期（研发线 `aace-dev`）
+
+本节仅记录 M5 研发线 `aace-dev` 在 Spark Linux ARM64 已交付的 Auto 检查会话；不改变产品入口、M3/M3.5 候选、Windows/Aunix 行为或跨进程协议。后续 AGE/LSP 服务化与 1440 进程化接入另案验收；跨端适用项交 M8.5。
+
+- **入口与容器边界**：`aac/driver/check_session.at` 是唯一会话实现，只经公开操作和 `session_stats` 报告访问结果；调用方不取得底层行、源码或槽位句柄。会话状态与结果缓冲分开存放，结果行沿用 1431 的 9 列 `[stage, code, source_id, raw_start, raw_end, ast_row, flags, 0, 0]`，同时保存工程文件身份表与原始字节，以 `render_result` 从结果自己的字节缓冲回读 `[<原始切片>]`；不解析 `diagnostic_report`，也不从消息猜位置。
+- **状态表**：`session_open`（绑定会话键与实现标识，签发永不复用的会话令牌）→ `session_submit`（绑定会话令牌 + 单调请求序号、入口名/入口状态、全部打开文档版本与打开纪元、配置、真实前端身份，生成快照键）→ `session_complete` / `session_cancel` → `session_hold` / `session_read_current` / `session_read_hold` → `session_release` / `session_reset` / `session_close`；`session_world_reset` 清空活动存储但保留令牌与代次计数器。
+- **请求代与准入**：完成时先核会话令牌、实现标识、当前请求序号（同快照反序完成时较旧请求返回 `13 stale-request`），并核对请求保存的入口名与当前入口名（两文档同 `<version>:<epoch>` 时切换入口也按 `1 stale-version` 拒绝，空当前入口名按 `6 unknown-identity`），再按 `admit_result` 对**当前**快照核入口版本/重开、全部文档变化、配置与前端身份；取消返回 `5`。未获准、工具失败（非 `PUBLISH`/`CHECK syntax|bind|typecheck`，如 `CHECK MODULE_ERR`）和各拒绝均不改写上一版；只有干净的零诊断 `PUBLISH` 才发布清空，诊断结果零行按 `16 bad-result` 拒绝，避免误清空。
+- **可读性与发布状态表**：
+
+| 状态 | 新持有 | 会话当前结果读取 | 已显式持有读取 | 当前请求发布 / 清空 |
+|---|---|---|---|---|
+| 打开-空闲（有结果） | 允许 | 可读 | 可读 | 允许 |
+| 打开-检查中（重检） | 拒绝（`-7`） | 上一版保持可读 | 可读 | 仅当前请求序号；旧请求 `13` |
+| 已关闭 | 拒绝（`-6`；旧令牌未知时 `-5`） | 拒绝（`11`） | 最后释放前可读 | 拒绝（`11`） |
+| 重置后（无结果） | 拒绝（`-7`） | 拒绝（`24`） | 可读 | 需先有新请求完成 |
+| 结果最后释放 | 无对象可持有 | 无结果 | 旧凭据 `22`/`20` | 槽复用以新代次隔离 |
+
+- **持有与释放**：每份 `session_hold` 签发独立凭据并递增结果引用计数；重新检查中与关闭后拒绝新持有，已显式持有的只读结果在最后释放前仍可读，关闭/重置只释放会话发布引用。重复释放返回 `22`；已释放凭据的读取或再次释放返回 `22`；跨会话释放返回 `21`；陈旧/未知凭据返回 `20`；错误实现标识不能接管、读取、完成或持有已有会话（`-1`/`12`）。最后一次释放清除结果槽的元数据、长度与标签，旧凭据永久失效；槽复用使用新的全局结果代次，旧凭据读不到也不能释放新对象。
+- **限制与具名拒绝**：4 个会话槽、4 个活动结果槽、8 个持有槽；每个结果最多 32 条诊断行、8 个文件、4096 源码字节。会话槽或持有槽耗尽返回 `err_capacity (-4)`；活动结果槽耗尽返回 `refused_capacity (17)`；结果内容越界（行数/文件数/字节数）、行定位不合法、诊断结果零行或干净结果带非零行返回 `refused_bad_result (16)`；空会话键/实现/入口/配置/前端/清单在打开或提交时返回 `err_invalid_identity (-3)`，完成时未知/空身份按 `admit_result` 的 `6` 拒绝。均不截断结果。会话/持有令牌与结果代次单调递增，关闭、重置、世界重置均不回绕复用。
+- **后续跨进程映射**：本节不承诺线程安全、跨进程指针或槽位布局。若未来移出同进程，会话/请求/结果/持有必须作为显式值重新识别，接收端重新核对会话绑定、请求代次、当前快照、实现标识、引用计数与最终释放；未知、过期、跨会话或错实现的值 fail-closed，不得沿用进程内槽位含义。
+- **已验证范围与调用者**：仅 Spark Linux ARM64，经生成 `aac` 包真实 `project_check` 结果在 AV 上验证（`tests/aac-syntax/tests/m4/editor_diagnostics.rs` 的 V-01～V-03 用例）。未实现跨进程服务、编辑器宿主、AGE 或 LSP 实际接入；这些消费方沿用本节状态表与拒绝分类。`master` 产品线不受本节影响。
+
+## 可验证的调用方向与依赖类别（PLAN-1441，2026-12-24）
+
+本节取代此前只以文字描述的局部服务约束。拆分或移除一个模块前，先在同一提交与选项下定位它的真实调用和隐式装配；无法解析或缺少来源的边记为缺口，不得解释为无依赖。
+
+**三类来源分别计算，再按包 ID、装配模块名和具名调用点连接。**
+
+| 来源 | 取自 | 保留的条件 |
+|---|---|---|
+| Cargo 依赖 | `cargo metadata --offline --locked` 的声明条件与解析边；`cargo tree --offline --locked -p ace-source-cte -e normal` 独立对照 | 依赖类别 normal、build、dev；可选；启用特性；目标 cfg。声明但未启用的项单列 |
+| Auto 装配 | 真实 `prepare-m4-profile` 输出，经既有严格重开后走真实 AV 绑定；另以独立文本扫描读 `use`，排除注释和字符串 | 九模块清单与摘要、逐模块导入、函数级实际直接调用；外部注入、缺项、重名、未支持的导入形式分别记录 |
+| 调用点 | [调用点清单](../../guides/aace-module-dependencies.md) 中逐条对源码核对的条目 | 类别（生成、项目检查、语义查询、编译期调度、执行、结果准入）、方向、线、归属、适用范围 |
+
+**依赖类别。** normal 与 build 类边构成产品的构建和运行闭包。只在 dev 类可达、且由根的 dev 边进入的包是测试依赖，不计产品运行必需。调用点的归属分为参考工具、验证依赖、运行必需和待判；标为待判的调用点在补到实际调用证据前不得标为可移除。
+
+**调用方向。** 下列方向取自各清单已写明的约束，对全部依赖类别生效。
+
+| 规则 | 起点 | 不得到达 | 出处 |
+|---|---|---|---|
+| L01 | `ace-source-cte` | `ace-av` | `crates/source-cte/Cargo.toml` |
+| L02 | `ace-source-cte` | `ace-native`、`ace-comptime*` 探针包 | 同上 |
+| L03 | `ace-source-query` | `ace-source-cte`、`ace-av`、`ace-native`、`ace-lowering`、`ace-abi`、`ace-a2x-*` | `crates/source-query/Cargo.toml` |
+| L04 | `auto-host-runtime` | `auto-lang-ace-host` | `crates/auto-host-runtime/Cargo.toml` |
+
+**检查命令。** `python3 scripts/aace-module-dependencies.py --assembled <config>=<dir> --check`，用例在 `scripts/test_aace_module_dependencies.py`。违反方向时输出起点、终点、带依赖类别的具体路径和出处，退出码为 1。解析器拒绝的图（例如环）原样转述解析器的报错，同样按 1 计，不得记为无依赖。清单条目在源码中找不到时记为过期映射。
+
+Auto 侧跨到 Rust 只有 `use std.<模块>.<符号>` 的注入和经 `app.client.exchange` 启动 `aac-bridge` 两类。实现选择的透传入口是宿主拼装的 `main`、`project_check` 和 `client`。本节及命令在 Spark Linux ARM64 的研发线 `aace-dev` 上验收；其他平台只核声明和依赖方向，平台专属项交 M8.5。
+
+### PLAN-1447 Gen1 预制缓存、组件复核与强制冷建（2026-12-24）
+
+Spark compile-only 的原命令与未启用缓存行为保留。新增显式专树缓存根（`--cache-dir <绝对目录>`）与强制冷建（`--cold`）。最终编译器按完整输入键复用：有序模块名与内容、驱动、标准库、装配参数、锁、Gen0/生成器可执行身份、后端及版本、宿主目标、rustc 与链接器身份和有效参数、运行库与格式版本；每轮输出目录、缓存根和生成/增量位置不进入键。rustc 增量目录按工具、ABI、代码生成选项和专树隔离，允许兼容源码编辑沿用同一兼容目录；目录存在本身不算有效命中。强制冷建忽略命中并关闭共享增量目录。
+
+每次校验编译器、Worker、Bridge 的 ARM64 Linux ELF 身份与内容（含程序段/节表完整性，拒绝错架构与截断件），分别绑定工具摘要与所需协议；组件变化时复核兼容性并重写本轮 `tools.manifest`，编译器仍可复用。完整验证后才原子发布 `compile.manifest` 和配套工具，历史清单前缀与读取方式保留。相同键的并发写入须协调；失配、损坏、取消和写入失败均不得发布半套工具或破坏上一良品；坏条目有据可查地拒用并可在同一路径重新冷建。显式缓存根与 `ACE_PREPARE_GEN1_RUSTC_INCR` 同时指定时必须解析到同一缓存增量根，冲突拒绝并记录。缓存范围只限 A2R 编译入口；本案不增加公开模式，直接 AC 的 `debug` 与优化版 `release` 的接入、身份准入和跨模式隔离归 PLAN-1449。原参数对照独立保存，不能被优化版 `release` 命中。
+
+<a id="plan-1449-gen1-debug-与-release-构建模式真实消费与同源差分2026-12-24"></a>
+### PLAN-1449 Gen1 debug 与 release 构建模式、真实消费与同源差分（2026-12-24）
+
+**变更摘要。** 本节将 Spark compile-only 的制备入口由 1447 的原 A2R 单路参数过渡为仅两种公开构建模式，并收口真实消费、同源差分与回退边界；不改变非 Spark legacy 行为、产品 M5 实现选择、M7 自举或 M8/M8.5 接管。详见指南 [`docs/guides/gen1-build-modes.md`](../../guides/gen1-build-modes.md)。
+
+- **仅两种公开模式与默认选择**：`prepare-gen1 [--mode debug|release] [--cache-dir <绝对目录>] [--cold] <新绝对目录>`。Spark 省略 `--mode` 等同显式 `debug`，其余输入相同即可复用同一缓存键（实测同键 `d13ae104…`，命中 `total_ms=161`）。未知模式（含 `fast`/`dev`/`baseline` 等）、重复/冲突 `--mode`、缺值、未知选项与缺工具直接报错且不创建输出目录。`debug` 为直接 AC → 受检 MIR → Cranelift → ARM64 ELF（不调用 A2R/rustc；需 `ACE_LINUX_ELF_LINKER`）；`release` 为 A2R → rustc/LLVM（固定实测 `opt-level=3`，保留 `-C debug-assertions=yes -C overflow-checks=yes` 与既有 ABI/资源/陷阱约束）。`debug` 始终 `IncrementalPolicy::Disabled` 并忽略 rustc 增量环境变量；仅 `release` 使用 1447 隔离的 rustc 增量目录。
+- **清单 v3 与真实后端绑定**：`compile.manifest` 升级为 `format=gen1-compile-manifest/3`，保留旧读取前缀并绑定生效 `mode`、实际 `compile_path`（`direct-ac`/`a2r`）、`codegen_backend`（`cranelift`/`rustc-llvm`）、`backend`/`purpose=gen1-compile-entry`、源码与标准库闭包指纹、目标/ABI、`linker_identity`、`rustc_identity_digest`、有效参数与 `key`，并分别记录 `frontend`、产品实现选择轴（`independent-m5-ace-impl`）与 `execution_target`。收据同字段并含按模式的 `skipped_stages`、`generation_details`（真实阶段与 `rustc_invoked`/`a2r_invoked`；命中轮顶层无该字段，产出轮明细在 `produced_by.receipt`）；`tools.manifest` 追加 `mode`/`compile_path`/`codegen_backend`/`compiler_key`。旧格式/两行清单与 `baseline-a2r` 不能冒充任一公开模式。
+- **缓存隔离与失效**：完整编译器键包含模式、生成路径、代码生成后端、目标/ABI、前端/实现/执行目标、源码闭包、运行库、制备器/链接器/rustc 身份与有效参数；条目收据另核对模式、路径/后端/轴与有效参数一致性；`debug` 与 `release` 同根缓存互不命中（实测键 `d13ae104…` vs `182c1f89…`）。改变链接器身份、运行库字节、opt-level 或源码闭包均换键冷建；恢复原输入回原键命中。仅替换 Bridge/Worker 不换编译器键，每轮重新校验并重写 `tools.manifest`。缓存条目失配/损坏在查键时记 `cache_refusals`、隔离至 `<cache>/quarantine/` 并重建；缺失/截断/错协议工具在构建前拒绝；同键并发、取消、写入失败不发布半套输出且保留上一良品。
+- **消费准入与预期模式**：编译器、Worker、Bridge、`admit_compile_from` 及经其消费的 `gen1-worker`/`gen-next` 在启动前核对 v3 模式、路径/后端/作用/目标/ABI、源码指纹、ELF 机型/摘要、`preparation.receipt.json` 全部绑定字段（含 frontend/implementation/execution_target/有效参数）、固定 `opt-level=3`/断言/溢出约束与 `tools.manifest` 模式/键/协议/工具摘要；`debug` 不得记录 rustc 代码生成参数。跨进程 Worker 可在请求中以 `mode` 声明预期模式。进程内缓存以（目录、预期模式）为键，前一目录不能冒充当前组合；`ACE_GEN1_MODE` 指定时强制匹配。`aac-cert` 的 `evaluate` 与 `emit-cs --gen gen1` 均要求 v3+`release` 全链准入并显式拒绝 `debug`/`baseline-a2r`/旧两行清单（`debug` 不授予自举认证资格；Gen2/Gen3 保持原读写）。`m4_checked_events` 为不依赖 Gen1 套件的直接读取者，只核 v3、公开模式、路径/后端/purpose/目标/ABI 与可执行件摘要（不读收据/工具清单、不重算源码指纹）。
+- **对照隔离与回退**：同版同工具、1406 原参数（不显式 opt-level）的冷建只保留在独立入口 `prepare-gen1-baseline`，清单 `mode=baseline-a2r`、`comparison_only=true`，只用于对照比较，不是公开模式、不被正常消费者接纳、不得作为失败回退。失败/取消后恢复只允许显式选择上一良品目录或重新制备（记录首次失败，不用回退结果覆盖）；不自动切模式或换后端。
+- **同源差分与实测结论**：两模式与对照侧对固定输入先对独立预期（报告、阶段、原位置、受检 HIR、ABC 字节、AV 值、退出通道）再互比，并用 `mode_diff` 预列非语义忽略字段（路径/准备键/时间/提交/ELF 哈希等）做位置偏移、错 ABC、错结果与报告差异的变异控制。`debug` 生成阶段无 rustc/A2R 实测、`release` 实测调用 A2R 与 `rustc -C opt-level=3`；两模式与对照对 `14/257/43/17/42/missing_name`、Worker/Bridge 执行与 V-05 事件/spec 形参一致。优化 release 制备器下 `debug` 冷建 17.9–22.1s（部分 ≤20s、未稳定达标）、`release` 66.3–69.0s（差约 49s，rustc 57–60s 为主）、无变命中均 0.16–0.17s（达标）、单模块编辑 debug 20.5–25.4s / release 62.6–71.5s（5–10s 目标未达）；编译器纯编译 release 比对照快约 9.5–10 倍、debug 慢约 3 倍，Worker 固定开销约 1.7–1.8s/请求主导单例端到端。默认保留 `debug`，复杂/性能验证显式 `release`；不按用例大小自动切换。M4 集中签收与 V-05 冻结重放仍按路线记录，M7 三代固定点与 M8/M8.5 边界不变。

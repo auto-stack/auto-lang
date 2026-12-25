@@ -492,6 +492,9 @@ pub struct FunctionIncrementalSession {
     /// edit without a store does NO disk IO, and the map simply has no
     /// store key: absent = not performed, never fabricated zeros).
     phase_io: BTreeMap<String, u64>,
+    /// PLAN-1431: the frontend identity this session was persisted or
+    /// restored under (`None` for a warm-only session).
+    frontend: Option<FrontendIdentity>,
 }
 
 /// B3-C04: elapsed wall microseconds for a phase-timing segment.
@@ -786,6 +789,7 @@ pub fn warmup_with_codec(
         last_run_publication: std::cell::RefCell::new((Vec::new(), None, 0)),
         phase_walls: BTreeMap::new(),
         phase_io: BTreeMap::new(),
+        frontend: None,
     })
 }
 
@@ -822,16 +826,204 @@ pub fn warmup_persisted_with_codec(
     project: &str,
     wire: WireCodec,
 ) -> Result<FunctionIncrementalSession, String> {
+    warmup_persisted_with_codec_inner(src, entry_def_id, caps, store_root, project, wire, false)
+}
+
+/// Internal persisted cold-build entry. When `reject_conflicting_units` is
+/// true (used by [`FrontendRestorePolicy::Strict`] recovery), a store that
+/// already holds different bytes under the same `A09` unit key fails closed
+/// before writing the manifest or `frontend-identity.env`.
+fn warmup_persisted_with_codec_inner(
+    src: &str,
+    entry_def_id: &str,
+    caps: &[String],
+    store_root: &Path,
+    project: &str,
+    wire: WireCodec,
+    reject_conflicting_units: bool,
+) -> Result<FunctionIncrementalSession, String> {
     let mut session = warmup_with_codec(src, entry_def_id, caps, wire)?;
     let store = open_store(store_root).map_err(|e| format!("store open: {e:?}"))?;
     session.store = Some((store, project.to_string()));
     let edges = session
-        .persist_all_units()
+        .persist_all_units_inner(reject_conflicting_units)
         .map_err(|e| format!("persist units: {e:?}"))?;
     session
         .persist_manifest(&edges)
         .map_err(|e| format!("persist manifest: {e:?}"))?;
+    // PLAN-1431: the store's frontend record is written by the SAME identity
+    // derivation `restore_with_codec` admits under — a persisted session and
+    // its warm restart never disagree about the binding.
+    let frontend = FrontendIdentity::current(caps, &session.wire)?;
+    write_frontend_record(store_root, &frontend)?;
+    session.frontend = Some(frontend);
     Ok(session)
+}
+
+// ---------------------------------------------------------------------------
+// PLAN-1431 (1426 gap ②): the store-side frontend identity record.
+//
+// A persisted session is bound to the frontend that produced its units —
+// the scalar profile grammar package (canonical program + schema/scanner
+// versions), the ABC wire schema and the capability set. `warmup_persisted`
+// records that identity next to the store; `restore` admits the recorded
+// identity BEFORE any warm path. A record that is present but empty,
+// malformed, carries trailing bytes, fails its checksum or names another
+// frontend refuses the warm restore by name (the session falls back cold and
+// admits zero cached units). A store WITHOUT a record is a legacy/partial
+// store (PLAN-828 T-07 contract): it keeps the per-unit fail-closed path and
+// the absence is counted, never silently treated as a match.
+// ---------------------------------------------------------------------------
+
+/// The store-side record file (two LF-terminated lines: identity, checksum).
+pub const FRONTEND_IDENTITY_RECORD: &str = "frontend-identity.env";
+
+/// The frontend identity of this build for one session configuration.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FrontendIdentity(String);
+
+impl FrontendIdentity {
+    /// Derived from the REAL session inputs: the shared scalar profile
+    /// grammar package identity, the wire codec schema and the capability
+    /// fingerprint. A configuration or generated-package switch changes it.
+    pub fn current(caps: &[String], wire: &WireCodec) -> Result<Self, String> {
+        let cached = ace_core::source::cst::profile_grammar(SourceProfile::Scalar)
+            .map_err(|e| format!("shared scalar grammar: {e}"))?;
+        let program = cached.program();
+        Ok(FrontendIdentity(ace_syntax_runtime::identity::domain_hash(
+            "ace-av/session-frontend/1",
+            &[
+                program.identity.grammar_id.as_str().as_bytes(),
+                program.identity.name.as_bytes(),
+                wire.schema().as_bytes(),
+                caps_fingerprint(caps).as_bytes(),
+            ],
+        )))
+    }
+
+    pub fn id(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Why a store-side frontend record was not admitted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrontendReject {
+    /// The record exists but cannot be read.
+    Unreadable,
+    /// Both lines empty, or an empty identity line (never `"" == ""`).
+    EmptyIdentity,
+    /// Wrong shape: missing terminator/lines, control bytes in the identity,
+    /// or a checksum line that is not 64 lowercase hex digits.
+    MalformedRecord,
+    /// Anything after the second terminator (an appended or injected record).
+    TrailingBytes,
+    /// The checksum line is not the blake3 of the identity line.
+    ChecksumMismatch,
+    /// A valid record naming another frontend (configuration or package
+    /// switch).
+    FrontendMismatch,
+}
+
+impl FrontendReject {
+    /// The stable counter suffix (`restore_frontend_rejected:<name>`).
+    pub fn name(self) -> &'static str {
+        match self {
+            FrontendReject::Unreadable => "unreadable",
+            FrontendReject::EmptyIdentity => "empty-identity",
+            FrontendReject::MalformedRecord => "malformed-record",
+            FrontendReject::TrailingBytes => "trailing-bytes",
+            FrontendReject::ChecksumMismatch => "checksum-mismatch",
+            FrontendReject::FrontendMismatch => "frontend-mismatch",
+        }
+    }
+}
+
+/// The outcome of admitting the store's frontend record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrontendRecord {
+    /// A valid record naming the current frontend.
+    Admitted,
+    /// No record at all (legacy/partial store).
+    Absent,
+    /// A present record refused by name.
+    Rejected(FrontendReject),
+}
+
+/// Strict record admission over the exact record bytes. The grammar is
+/// `<identity>\n<checksum>\n` with nothing else: exactly two LF-terminated
+/// lines, printable ASCII identity, 64 lowercase hex digits, and the
+/// checksum must be the blake3 of the identity. The comparison never
+/// treats an empty identity as equal to anything.
+pub fn admit_frontend_record(bytes: &[u8], current: &FrontendIdentity) -> Result<(), FrontendReject> {
+    let lines: Vec<&[u8]> = bytes.split(|b| *b == b'\n').collect();
+    if lines.len() < 3 {
+        return Err(FrontendReject::MalformedRecord);
+    }
+    if lines.len() > 3 || !lines[2].is_empty() {
+        return Err(FrontendReject::TrailingBytes);
+    }
+    let (id, sum) = (lines[0], lines[1]);
+    if id.is_empty() {
+        return Err(FrontendReject::EmptyIdentity);
+    }
+    if sum.is_empty() || bytes.iter().any(|b| *b == b'\r') {
+        return Err(FrontendReject::MalformedRecord);
+    }
+    if !id.iter().all(|b| (0x21..=0x7e).contains(b)) {
+        return Err(FrontendReject::MalformedRecord);
+    }
+    if sum.len() != 64
+        || !sum
+            .iter()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    {
+        return Err(FrontendReject::MalformedRecord);
+    }
+    let actual = blake3::hash(id).to_hex();
+    if actual.as_bytes() != sum {
+        return Err(FrontendReject::ChecksumMismatch);
+    }
+    if id != current.id().as_bytes() {
+        return Err(FrontendReject::FrontendMismatch);
+    }
+    Ok(())
+}
+
+/// Read and admit the record of the store rooted at `store_root`.
+pub fn admit_frontend_record_at(
+    store_root: &Path,
+    current: &FrontendIdentity,
+) -> FrontendRecord {
+    match std::fs::read(store_root.join(FRONTEND_IDENTITY_RECORD)) {
+        Ok(bytes) => match admit_frontend_record(&bytes, current) {
+            Ok(()) => FrontendRecord::Admitted,
+            Err(reason) => FrontendRecord::Rejected(reason),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => FrontendRecord::Absent,
+        Err(_) => FrontendRecord::Rejected(FrontendReject::Unreadable),
+    }
+}
+
+/// The exact record bytes for `frontend` (identity, blake3 checksum).
+pub fn frontend_record_bytes(frontend: &FrontendIdentity) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(frontend.id().len() + 1 + 64 + 1);
+    bytes.extend_from_slice(frontend.id().as_bytes());
+    bytes.push(b'\n');
+    bytes.extend_from_slice(blake3::hash(frontend.id().as_bytes()).to_hex().as_bytes());
+    bytes.push(b'\n');
+    bytes
+}
+
+/// Write the record atomically (temp file + rename): a torn write never
+/// leaves a half record that a later restore could read as another identity.
+fn write_frontend_record(store_root: &Path, frontend: &FrontendIdentity) -> Result<(), String> {
+    let path = store_root.join(FRONTEND_IDENTITY_RECORD);
+    let tmp = store_root.join(format!("{FRONTEND_IDENTITY_RECORD}.tmp"));
+    std::fs::write(&tmp, frontend_record_bytes(frontend))
+        .map_err(|e| format!("frontend record write: {e}"))?;
+    std::fs::rename(&tmp, &path).map_err(|e| format!("frontend record publish: {e}"))?;
+    Ok(())
 }
 
 /// F-11: do the REGISTERED session-manifest roots describe EXACTLY this
@@ -939,10 +1131,153 @@ pub fn restore(
     )
 }
 
+/// PLAN-1437: policy controlling how [`restore_with_policy`] handles a store
+/// that has no `frontend-identity.env` record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrontendRestorePolicy {
+    /// Legacy/partial-store compatibility (PLAN-828 T-07 / PLAN-1431): count
+    /// `restore_frontend_record_absent` and proceed to the per-unit
+    /// fail-closed path.
+    Compat,
+    /// AACE strict policy: refuse an absent frontend record BEFORE consulting
+    /// the manifest or any cached unit, run a persisted cold rebuild that
+    /// fails closed on conflicting unit rows, and heal the store for future
+    /// strict warm reopens.
+    Strict,
+}
+
 /// PLAN-826 T-09: warm restart under an explicit wire policy — the
 /// compact rows restore through the codec-dimensioned namespace; the
 /// other generation's rows are a deterministic miss (cold fallback).
 pub fn restore_with_codec(
+    src: &str,
+    entry_def_id: &str,
+    caps: &[String],
+    store_root: &Path,
+    project: &str,
+    wire: WireCodec,
+) -> Result<FunctionIncrementalSession, String> {
+    restore_with_policy(
+        src,
+        entry_def_id,
+        caps,
+        store_root,
+        project,
+        wire,
+        FrontendRestorePolicy::Compat,
+    )
+}
+
+/// PLAN-1437: strict persisted-session restore using the legacy ABC wire
+/// codec. Identical to [`restore`] except that a missing
+/// `frontend-identity.env` forces a cold rebuild before any manifest or unit
+/// row is read.
+pub fn restore_strict(
+    src: &str,
+    entry_def_id: &str,
+    caps: &[String],
+    store_root: &Path,
+    project: &str,
+) -> Result<FunctionIncrementalSession, String> {
+    restore_strict_with_codec(
+        src,
+        entry_def_id,
+        caps,
+        store_root,
+        project,
+        WireCodec::LegacyAbc,
+    )
+}
+
+/// PLAN-1437: strict persisted-session restore under an explicit wire policy.
+pub fn restore_strict_with_codec(
+    src: &str,
+    entry_def_id: &str,
+    caps: &[String],
+    store_root: &Path,
+    project: &str,
+    wire: WireCodec,
+) -> Result<FunctionIncrementalSession, String> {
+    restore_with_policy(
+        src,
+        entry_def_id,
+        caps,
+        store_root,
+        project,
+        wire,
+        FrontendRestorePolicy::Strict,
+    )
+}
+
+/// PLAN-1437: shared persisted-session restore entry parameterized by
+/// [`FrontendRestorePolicy`]. Both policies share the same frontend record
+/// validation, manifest check, and per-unit verification; only
+/// [`FrontendRecord::Absent`] diverges.
+pub fn restore_with_policy(
+    src: &str,
+    entry_def_id: &str,
+    caps: &[String],
+    store_root: &Path,
+    project: &str,
+    wire: WireCodec,
+    policy: FrontendRestorePolicy,
+) -> Result<FunctionIncrementalSession, String> {
+    // PLAN-1431: the frontend identity gate runs at the REAL restore entry,
+    // before any manifest or unit row is consulted. A refused record never
+    // admits a cached unit: the session is the cold persisted one (zero
+    // `restore_units_admitted`) carrying the named rejection.
+    let frontend = FrontendIdentity::current(caps, &wire)?;
+    let strict = policy == FrontendRestorePolicy::Strict;
+    match admit_frontend_record_at(store_root, &frontend) {
+        FrontendRecord::Rejected(reason) => {
+            let mut cold = warmup_persisted_with_codec_inner(
+                src,
+                entry_def_id,
+                caps,
+                store_root,
+                project,
+                wire,
+                strict,
+            )?;
+            cold.counters.set(
+                &format!("restore_frontend_rejected:{}", reason.name()),
+                1,
+            );
+            return Ok(cold);
+        }
+        FrontendRecord::Absent if strict => {
+            let mut cold = warmup_persisted_with_codec_inner(
+                src,
+                entry_def_id,
+                caps,
+                store_root,
+                project,
+                wire,
+                true,
+            )?;
+            cold.counters.set("restore_frontend_record_absent", 1);
+            cold.counters.set("restore_frontend_rejected:absent", 1);
+            return Ok(cold);
+        }
+        record => {
+            let mut session =
+                restore_admitted(src, entry_def_id, caps, store_root, project, wire)?;
+            match record {
+                FrontendRecord::Admitted => session.counters.set("restore_frontend_admitted", 1),
+                FrontendRecord::Absent => {
+                    session.counters.set("restore_frontend_record_absent", 1)
+                }
+                FrontendRecord::Rejected(_) => unreachable!("handled above"),
+            }
+            session.frontend = Some(frontend);
+            Ok(session)
+        }
+    }
+}
+
+/// The warm-restart body, run only after the store's frontend record was
+/// admitted (or recorded as absent for a legacy store).
+fn restore_admitted(
     src: &str,
     entry_def_id: &str,
     caps: &[String],
@@ -1361,6 +1696,12 @@ impl FunctionIncrementalSession {
         &self.src
     }
 
+    /// PLAN-1431: the frontend identity this session was persisted or
+    /// restored under (`None` for a warm-only session).
+    pub fn frontend_identity(&self) -> Option<&FrontendIdentity> {
+        self.frontend.as_ref()
+    }
+
     /// Resident per-function views for identity checks: (name, HIR body
     /// Arc, code Arc).
     pub fn resident(&self, name: &str) -> Option<(String, Arc<hir::Body>, Arc<FunctionCode>)> {
@@ -1732,6 +2073,13 @@ impl FunctionIncrementalSession {
     fn persist_all_units(
         &mut self,
     ) -> Result<Vec<(String, ace_artifacts::identity::RefKind)>, String> {
+        self.persist_all_units_inner(false)
+    }
+
+    fn persist_all_units_inner(
+        &mut self,
+        reject_conflicting_units: bool,
+    ) -> Result<Vec<(String, ace_artifacts::identity::RefKind)>, String> {
         let Some((store, project)) = self.store.as_ref() else {
             return Err("no store".to_string());
         };
@@ -1799,6 +2147,12 @@ impl FunctionIncrementalSession {
                 match put_enveloped(store, &key, "A09", &expect, &bytes, vec![], None) {
                     Ok(id) => (id, true),
                     Err(e) if format!("{e:?}").contains("Conflict") => {
+                        if reject_conflicting_units {
+                            return Err(format!(
+                                "strict cold rebuild refused: conflicting cached unit for {}",
+                                rec.def_id
+                            ));
+                        }
                         match get_enveloped_with_id(store, &key, "A09", &expect) {
                             Ok(Some((id, _))) => (id, false),
                             _ => {

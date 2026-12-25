@@ -237,7 +237,7 @@ fn assemble_family_file_set(
         } else if str_view_entry {
             "&'static str"
         } else if str_owned_entry {
-            "A2xStr"
+            "a2x_runtime::A2xStr"
         } else {
             "i32"
         },

@@ -26,7 +26,7 @@ use app.semantic_tree.span_text
 use app.semantic_tree.start_of
 use app.semantic_tree.spelling
 use std.conv.from_int
-use app.syntax_cst.flag_generated
+use app.semantic_frontend.frontend_flag_generated as flag_generated
 use std.time.mono_ms
 
 pub fn function_decl() int { return 1 }
@@ -165,8 +165,15 @@ fn category(node_kind Str) int {
     // scope is the lambda's own body (decl_scope below). The lambda itself
     // is typed by the checker, not declared here.
     if (node_kind == "lambda-param" || node_kind == "auto-lambda-param") { return parameter_decl() }
+    // PLAN-1425: event handler parameters share parameter_decl() inside the
+    // owning age-on-widget-handler scope.
+    if (node_kind == "age-handler-param-name") { return parameter_decl() }
     if (node_kind == "let-stmt") { return local_let_decl() }
     if (node_kind == "var-stmt") { return local_var_decl() }
+    // PLAN-1430: AGE model fields are mutable module cells in the node scope.
+    if (node_kind == "age-model-field") { return global_var_decl() }
+    if (node_kind == "age-on-let-soft") { return local_let_decl() }
+    if (node_kind == "age-on-var") { return local_var_decl() }
     if (node_kind == "const-item" || node_kind == "age-let-item") { return constant_decl() }
     if (node_kind == "var-item" || node_kind == "auto-var-item") { return global_var_decl() }
     if (node_kind == "type-item" || node_kind == "enum-item") { return type_decl() }
@@ -215,6 +222,10 @@ fn decl_scope(pg List<int>, ast List<List<int>>, links List<List<int>>, scopes L
         let params_or_tail = parent(ast, row)
         var params = params_or_tail
         let parent_kind = kind(pg, ast, params)
+        if (parent_kind == "age-on-handler-params" || parent_kind == "age-on-handler-param-tail") {
+            if (parent_kind == "age-on-handler-param-tail") { params = parent(ast, params) }
+            return parent(ast, params)
+        }
         if (parent_kind == "param-tail" || parent_kind == "type-param-tail" || parent_kind == "lambda-param-tail" || parent_kind == "auto-lambda-param-tail") { params = parent(ast, params) }
         let params_kind = kind(pg, ast, params)
         if (parent_kind == "lambda-params" || parent_kind == "auto-lambda-params" || params_kind == "lambda-params" || params_kind == "auto-lambda-params") {
@@ -252,8 +263,13 @@ fn build_declarations(pg List<int>, ast List<List<int>>, links List<List<int>>, 
             var scope = paged_get(scopes, outer)
             let type_scope = outer_tag == "type-item" || outer_tag == "enum-item" || outer_tag == "enum-arm" || outer_tag == "ext-item"
             let match_scope = outer_tag == "match-arm" || outer_tag == "agg-match-arm"
+            // PLAN-1425: component nodes and event handlers open their own lexical scopes.
+            let domain_scope = outer_tag == "age-node-item" || outer_tag == "age-node-c-item" || outer_tag == "age-pub-node-item" || outer_tag == "age-on-widget-handler" || outer_tag == "age-on-member"
+            // PLAN-1450: the direct children of a handler `for` belong to the
+            // loop's own scope (the loop row owns the iteration declaration).
+            let age_loop_scope = outer_tag == "age-on-for"
             // PLAN-1142 T-06: a lambda body scopes its parameters.
-            if (outer_tag == "program" || outer_tag == "block" || outer_tag == "lambda-body" || type_scope || match_scope) { scope = outer }
+            if (outer_tag == "program" || outer_tag == "block" || outer_tag == "lambda-body" || type_scope || match_scope || domain_scope || age_loop_scope) { scope = outer }
             paged_set(scopes, row, scope)
         }
         let tag_name = kind(pg, ast, row)
@@ -268,6 +284,20 @@ fn build_declarations(pg List<int>, ast List<List<int>>, links List<List<int>>, 
                 paged_set(declarations, base + 1, binding)
                 paged_set(declarations, base + 2, index)
                 paged_set(heads, body, row)
+            }
+            row = row + 1
+            continue
+        }
+        if (tag_name == "age-on-for") {
+            // PLAN-1450: a handler-level `for <name> in <iter>` binds the
+            // iteration value in the loop scope, like ordinary for-in loops.
+            let binding = child_with_role(pg, ast, links, row, "name")
+            if (binding >= 0) {
+                let base = row * decl_stride()
+                paged_set(declarations, base, local_let_decl())
+                paged_set(declarations, base + 1, binding)
+                paged_set(declarations, base + 2, -1)
+                paged_set(heads, row, row)
             }
             row = row + 1
             continue
@@ -290,6 +320,10 @@ fn build_declarations(pg List<int>, ast List<List<int>>, links List<List<int>>, 
             continue
         }
         var node_kind = category(tag_name.clone())
+        if (tag_name == "age-on-let-tail") {
+            let owner_form = kind(pg, ast, parent(ast, row))
+            if (owner_form == "age-on-let-var") { node_kind = local_var_decl() } else { node_kind = local_let_decl() }
+        }
         if (package_source && node_kind == local_var_decl() && kind(pg, ast, paged_get(scopes, row)) == "program") {
             // The shared AAC grammar can project an unannotated module
             // variable as a statement under the program-level item.
@@ -304,6 +338,10 @@ fn build_declarations(pg List<int>, ast List<List<int>>, links List<List<int>>, 
         if (node_kind != 0) {
             var name = child_with_role(pg, ast, links, row, "name")
             if (node_kind == pattern_binding_decl()) { name = child_with_kind(pg, ast, links, row, "ident") }
+            if (node_kind == parameter_decl() && tag_name == "age-handler-param-name") { name = row }
+            if (tag_name == "age-model-field") { name = child_with_role(pg, ast, links, row, "field") }
+            if (tag_name == "age-var-name") { name = child_with_kind(pg, ast, links, row, "ident") }
+            if ((tag_name == "age-var-name" || tag_name == "age-on-let-tail") && name >= 0 && kind(pg, ast, name) == "age-var-name") { name = child_with_kind(pg, ast, links, name, "ident") }
             if (name >= 0) {
                 if (node_kind == prototype_decl()) {
                     paged_set(declarations, row * decl_stride(), node_kind)
@@ -477,7 +515,7 @@ fn visible(pg List<int>, ast List<List<int>>, declarations List<List<int>>, decl
     if (category == local_let_decl() || category == local_var_decl()) {
         // PLAN-1068 T-14: a for-in binding is declared at the loop row whose
         // own end is after the body; gate on the binding name's end instead.
-        if (kind_is(pg, ast, decl, "for-in-stmt") || kind_is(pg, ast, decl, "for-range-stmt") || kind_is(pg, ast, decl, "catch-clause")) {
+        if (kind_is(pg, ast, decl, "for-in-stmt") || kind_is(pg, ast, decl, "for-range-stmt") || kind_is(pg, ast, decl, "age-on-for") || kind_is(pg, ast, decl, "catch-clause")) {
             return end_of(ast, decl_name(declarations, decl)) <= start_of(ast, occurrence)
         }
         return end_of(ast, decl) <= start_of(ast, occurrence)
@@ -915,6 +953,86 @@ fn place_has_index_step(pg List<int>, ast List<List<int>>, links List<List<int>>
     return false
 }
 
+pub fn enclosing_domain_node(pg List<int>, ast List<List<int>>, row int) int {
+    var at = parent(ast, row)
+    for (at >= 0) {
+        let k = kind(pg, ast, at)
+        if (k == "age-node-item" || k == "age-node-c-item" || k == "age-pub-node-item") { return at }
+        at = parent(ast, at)
+    }
+    return -1
+}
+
+pub fn model_field_named(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, node int, token int) int {
+    if (node < 0 || token < 0) { return -1 }
+    let wanted = spelling(src, ast, token)
+    let end = end_of(ast, node)
+    var row = node + 1
+    for (row < row_count(ast) && start_of(ast, row) < end) {
+        if (kind(pg, ast, row) == "age-model-field") {
+            let field = child_with_role(pg, ast, links, row, "field")
+            if (field >= 0 && spelling(src, ast, field) == wanted) { return row }
+        }
+        row = row + 1
+    }
+    return -1
+}
+
+pub fn message_variant_row(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, node int, msg_token int) int {
+    if (node < 0 || msg_token < 0) { return -1 }
+    let wanted = spelling(src, ast, msg_token)
+    let end = end_of(ast, node)
+    var row = node + 1
+    for (row < row_count(ast) && start_of(ast, row) < end) {
+        if (kind(pg, ast, row) == "age-msg-variant") {
+            let name = child_with_role(pg, ast, links, row, "name")
+            if (name >= 0 && spelling(src, ast, name) == wanted) { return row }
+        }
+        row = row + 1
+    }
+    return -1
+}
+
+pub fn message_payload_types(pg List<int>, ast List<List<int>>, links List<List<int>>, variant int, out List<List<int>>) int {
+    if (variant < 0) { return 0 }
+    var payload = -1
+    var child = first_child(links, variant)
+    for (child >= 0) {
+        if (kind(pg, ast, child) == "age-msg-payload") { payload = child; break }
+        child = next_sibling(links, child)
+    }
+    if (payload < 0) { return 0 }
+    var before = paged_len(out)
+    var row = first_child(links, payload)
+    for (row >= 0) {
+        let k = kind(pg, ast, row)
+        if (k == "age-msg-ty") { paged_push(out, row) }
+        if (k == "age-payload-tail") {
+            let inner = child_with_kind(pg, ast, links, row, "age-msg-ty")
+            if (inner >= 0) { paged_push(out, inner) }
+        }
+        row = next_sibling(links, row)
+    }
+    return paged_len(out) - before
+}
+
+pub fn handler_param_rows(pg List<int>, ast List<List<int>>, links List<List<int>>, handler int, out List<List<int>>) int {
+    let params = child_with_role(pg, ast, links, handler, "params")
+    if (params < 0) { return 0 }
+    var before = paged_len(out)
+    var child = first_child(links, params)
+    for (child >= 0) {
+        let ck = kind(pg, ast, child)
+        if (ck == "age-handler-param-name") { paged_push(out, child) }
+        if (ck == "age-on-handler-param-tail") {
+            let inner = child_with_kind(pg, ast, links, child, "age-handler-param-name")
+            if (inner >= 0) { paged_push(out, inner) }
+        }
+        child = next_sibling(links, child)
+    }
+    return paged_len(out) - before
+}
+
 fn bind_occurrences(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, roots List<List<int>>, scopes List<List<int>>, heads List<List<int>>, declarations List<List<int>>, imports List<List<int>>, external List<List<int>>, uses List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
     var u64_parser = -1
     if (paged_len(roots) > 0) {
@@ -947,7 +1065,9 @@ fn bind_occurrences(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
             let node_kind = kind(pg, ast, outer)
             // PLAN-1142 T-05: the write target of an indexed or compound
             // assignment is a write like any other (same mutability rule).
-            let write = (node_kind == "assign-stmt" || node_kind == "index-assign-stmt" || node_kind == "place-assign-stmt" || node_kind == "path-assign-stmt") && role_is(pg, ast, row, "name")
+            let age_assign = node_kind == "age-view-assign-stmt" || node_kind == "age-on-assign" || node_kind == "age-on-member-assign" || node_kind == "age-view-assign-viewdata-stmt" || node_kind == "age-on-assign-soft"
+            var write = (node_kind == "assign-stmt" || node_kind == "index-assign-stmt" || node_kind == "place-assign-stmt" || node_kind == "path-assign-stmt") && role_is(pg, ast, row, "name")
+            if (age_assign && role_is(pg, ast, row, "field")) { write = true }
             if (node_kind == "place-assign-stmt" && role_is(pg, ast, row, "name") && has_indexed_field_write(pg, ast, links, outer)) {
                 return fail(errors, row, place_elem_field_error())
             }
@@ -956,10 +1076,41 @@ fn bind_occurrences(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                 target = u64_parser
             }
             let type_word = node_role == "word" && (node_kind == "ann-ty" || node_kind == "ret-ty" || node_kind == "type-arg" || node_kind == "optional-inner" || node_kind == "err-inner")
-            let type_name = type_word || (node_kind == "arm-qual" && node_role == "qual") || (node_kind == "ctor-expr" && node_role == "ty") || (node_kind == "ext-item" && node_role == "ty")
+            let age_type_word = (node_kind == "age-model-ty" || node_kind == "age-msg-ty" || node_kind == "age-param-ty") && kind_is(pg, ast, row, "ident")
+            let type_name = type_word || age_type_word || (node_kind == "arm-qual" && node_role == "qual") || (node_kind == "ctor-expr" && node_role == "ty") || (node_kind == "ext-item" && node_role == "ty")
             let scrutinee = node_kind == "is-stmt" && node_role == "scrutinee"
             let for_iterable = node_kind == "for-in-stmt" && node_role == "iter"
-            if (node_kind == "atom-expr" || node_kind == "condition-atom" || write || type_name || scrutinee || for_iterable) {
+            let age_field_write = age_assign && role_is(pg, ast, row, "field")
+            let leading_member = node_kind == "leading-dot" && role_is(pg, ast, row, "member")
+            let event_target_only = age_field_write || leading_member
+            var event_resolved = false
+            if (event_target_only) {
+                let node_row = enclosing_domain_node(pg, ast, row)
+                if (node_row >= 0) {
+                    let dotted = kind(pg, ast, outer) == "age-view-assign-stmt" || kind(pg, ast, outer) == "age-view-assign-viewdata-stmt"
+                    let has_dot = dotted && child_with_role(pg, ast, links, outer, "dot") >= 0
+                    if (has_dot || leading_member) {
+                        target = model_field_named(pg, ast, links, src, node_row, row)
+                    } else {
+                        target = lookup_unqualified(pg, src, ast, scopes, heads, declarations, imports, row, fuel, deadline)
+                        if (target == bind_unresolved()) {
+                            target = model_field_named(pg, ast, links, src, node_row, row)
+                        }
+                    }
+                    if (target < 0) { paged_push(uses, target); row = row + 1; continue }
+                    // PLAN-1430: a write resolved inside a handler still obeys
+                    // the shared mutability rule (immutable parameter / `let`
+                    // binding cannot be assigned). Read targets skip this.
+                    if (write && decl_category(declarations, target) != field_decl()) {
+                        let write_cat = decl_category(declarations, target)
+                        if (write_cat != local_var_decl() && write_cat != global_var_decl()) {
+                            return fail(errors, row, bind_immutable())
+                        }
+                    }
+                    event_resolved = true
+                }
+            }
+            if (!event_resolved && (node_kind == "atom-expr" || node_kind == "condition-atom" || write || type_name || scrutinee || for_iterable)) {
                 target = lookup_unqualified(pg, src, ast, scopes, heads, declarations, imports, row, fuel, deadline)
                 if (target == bind_unresolved() && !type_name && spelling(src, ast, row) == "self") {
                     let enclosing_m = enclosing_method_row(ast, declarations, row)

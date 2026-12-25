@@ -10,6 +10,7 @@ use app.paged.paged_push
 use app.paged.paged_read_range
 use app.paged.paged_truncate
 use app.paged.paged_set
+use app.paged.paged_utf8_valid
 use app.syntax_frontend.fetch_parts
 use app.syntax_frontend.str_to_bytes
 use app.syntax_frontend.parse_cst
@@ -27,11 +28,11 @@ use app.source_ast.project_ast
 use app.source_ast.ast_canonical
 use app.source_position.diagnostic_positions
 use app.syntax_program.decode_program_parts
-use std.bytes.decode_utf8
 use std.text.equal
 use app.syntax_snapshot.apply_edit
 use app.syntax_snapshot.snapshot_id
 use app.syntax_incremental.incremental_lex
+use app.syntax_incremental.incremental_lex_bound
 use app.syntax_incremental.fb_contextual_line_text
 use app.syntax_parse.parse_tokens_n
 use app.syntax_parse.parse_tokens_with_requests
@@ -57,6 +58,7 @@ use app.syntax_program.pg_err
 use app.syntax_program.n_tokens
 use app.syntax_program.n_rules
 use app.syntax_program.n_scan
+use app.syntax_program.start_rule
 use app.syntax_program.n_pratt
 use app.syntax_program.validate_references
 use app.syntax_program.hex_to_bytes
@@ -367,15 +369,10 @@ pub fn parse_byte_case(profile Str, srcb List<List<int>>, depth int, work int) S
     if (paged_len(srcb) > work) {
         return "PARSE_ERR 3"
     }
-    if (paged_len(srcb) > 60000) { return "SOURCE_ERR UTF8_SIZE" }
-    var flat = List<int>.new()
-    paged_read_range(srcb, 0, paged_len(srcb), flat)
-    let valid = decode_utf8(flat)
-    is valid {
-        Some(_) -> { return parse_source(profile, srcb, depth, work, false) }
-        None -> {}
-    }
-    return "SOURCE_ERR UTF8"
+    // Streaming validation over the paged bytes: no flat copy and no stale
+    // 60,000 B ceiling (512 KiB module admission is checked by the caller).
+    if (!paged_utf8_valid(srcb)) { return "SOURCE_ERR UTF8" }
+    return parse_source(profile, srcb, depth, work, false)
 }
 
 fn parse_source(profile Str, srcb List<List<int>>, depth int, work int, positions bool) Str {
@@ -567,8 +564,100 @@ fn edit_observation(profile Str, sample Str, start int, end int, insert Str, ori
     var decls = paged_new()
     var diags = paged_new()
     var facts = paged_new()
-    let root = reparse_edit(pg, cs, old_toks, srcb, snap, edit, nodes, edges, decls, diags, facts, 67108864, false)
+    let fe = frontend_identity(pg)
+    let root = reparse_edit(pg, cs, old_toks, srcb, snap, edit, fe.clone(), fe, 0, nodes, edges, decls, diags, facts, 67108864, false)
     return edit_report(pg, nodes, edges, decls, diags, root, snap, new_len, origin, facts, positions)
+}
+
+// PLAN-1431: the frontend identity a grammar program binds its token streams
+// to — the package header (schema, revision byte count, token/rule/scan/field
+// counts, start rule) plus a positional checksum of the decoded program. A
+// schema/profile/overlay change produces a different program and a different
+// identity; an undecodable program has none (empty — fails closed).
+pub fn frontend_identity(pg List<int>) Str {
+    if (!pg_ok(pg)) { return "" }
+    var sum = 0
+    var i = 0
+    for (i < pg.len()) {
+        sum = (sum + pg.get(i) * (i % 251 + 1)) % 1000000007
+        i = i + 1
+    }
+    return "fe/1:" + itoa(pg.get(0)) + ":" + itoa(n_tokens(pg)) + ":" + itoa(n_rules(pg)) + ":" + itoa(n_scan(pg)) + ":" + itoa(start_rule(pg)) + ":" + itoa(sum)
+}
+
+// PLAN-1431: the production reparse path under a caller-stated producer
+// identity for the old token stream. `old_id`/`new_id`/`cancelled` are the
+// gate inputs of `reparse_edit`; the report is the ordinary edit report, so a
+// refused reuse is visible as a cold result (no `INCR` splice facts) that
+// still equals the edited source's tree.
+pub fn edit_bound_case(profile Str, sample Str, start int, end int, insert Str, old_id Str, new_id Str, cancelled int) Str {
+    let mode = format_mode(profile.clone())
+    let pg = decode_program_parts(fetch_parts(profile))
+    if (!pg_ok(pg)) {
+        return "DECODE_ERR"
+    }
+    let srcb = paged_from_flat(str_to_bytes(sample))
+    let snap = copy_ints(srcb)
+    var length = paged_new()
+    paged_push(length, 0)
+    let rc = apply_edit(snap, paged_len(srcb), start, end, insert, length)
+    if (rc != 0) {
+        return "EDIT_REFUSED " + itoa(rc)
+    }
+    if (mode != 0) { return "FORMAT_PROFILE" }
+    var edit = paged_new()
+    paged_push(edit, start)
+    paged_push(edit, end)
+    paged_push(edit, paged_get(length, 0))
+    let cs = compile_scanner(pg)
+    var old_toks = paged_new()
+    lex_edit_input(pg, cs, srcb, -1, old_toks)
+    var nodes = paged_new()
+    var edges = paged_new()
+    var decls = paged_new()
+    var diags = paged_new()
+    var facts = paged_new()
+    let root = reparse_edit(pg, cs, old_toks, srcb, snap, edit, old_id, new_id, cancelled, nodes, edges, decls, diags, facts, 67108864, false)
+    return "LEX " + itoa(paged_get(facts, 0)) + " " + itoa(paged_get(facts, 1)) + "\n" + edit_report(pg, nodes, edges, decls, diags, root, snap, paged_get(length, 0), paged_new(), facts, false)
+}
+
+// PLAN-1431: direct evidence of the identity-bound incremental lex on a REAL
+// token stream. Lexes `sample`, applies the edit, then runs the production
+// gate `incremental_lex_bound` under (`old_id`, `new_id`, `cancelled`) and
+// reports `rc`, the fallback code, the reused token count and whether the
+// reused stream equals a cold lex of the edited source.
+pub fn bound_lex_case(profile Str, sample Str, start int, end int, insert Str, old_id Str, new_id Str, cancelled int) Str {
+    let mode = format_mode(profile.clone())
+    let pg = decode_program_parts(fetch_parts(profile))
+    if (!pg_ok(pg)) {
+        return "DECODE_ERR"
+    }
+    if (mode != 0) { return "FORMAT_PROFILE" }
+    let srcb = paged_from_flat(str_to_bytes(sample))
+    let snap = copy_ints(srcb)
+    var length = paged_new()
+    paged_push(length, 0)
+    let rc = apply_edit(snap, paged_len(srcb), start, end, insert, length)
+    if (rc != 0) {
+        return "EDIT_REFUSED " + itoa(rc)
+    }
+    let cs = compile_scanner(pg)
+    var old_toks = paged_new()
+    lex_edit_input(pg, cs, srcb, -1, old_toks)
+    let new_len = paged_get(length, 0)
+    var toks = paged_new()
+    var splice = paged_new()
+    let lex = incremental_lex_bound(pg, cs, old_toks, snap, new_len, start, end, new_len - paged_len(srcb), old_id, new_id, cancelled, toks, splice)
+    var cold = paged_new()
+    lex_edit_input(pg, cs, snap, new_len, cold)
+    var same = 1
+    if (paged_len(cold) != paged_len(toks)) { same = 0 }
+    var i = 0
+    for (i < paged_len(toks) && same == 1) {
+        if (paged_get(cold, i) != paged_get(toks, i)) { same = 0 }
+        i = i + 1
+    }
+    return "BOUND rc=" + itoa(lex) + " fb=" + itoa(paged_get(splice, 1)) + " old=" + itoa(paged_len(old_toks) / 5) + " toks=" + itoa(paged_len(toks) / 5) + " cold=" + itoa(paged_len(cold) / 5) + " same=" + itoa(same)
 }
 
 fn edit_with_formats(pg List<int>, mode int, raw List<List<int>>, snap List<List<int>>, edit List<List<int>>, origin List<List<int>>, positions bool) Str {
@@ -606,7 +695,8 @@ fn edit_with_formats(pg List<int>, mode int, raw List<List<int>>, snap List<List
     var decls = paged_new()
     var diags = paged_new()
     var facts = paged_new()
-    let root = reparse_edit(pg, cs, old_toks, old_input, input, virtual_edit, nodes, edges, decls, diags, facts, work - scratch, paged_len(new_marks) > 0)
+    let fe_format = frontend_identity(pg)
+    let root = reparse_edit(pg, cs, old_toks, old_input, input, virtual_edit, fe_format.clone(), fe_format, 0, nodes, edges, decls, diags, facts, work - scratch, paged_len(new_marks) > 0)
     if (root >= 0 && paged_len(new_map) > 0) { remap_format_tree(new_map, new_marks, nodes, decls, diags) }
     if (root >= 0) { paged_push(facts, normalized) }
     return edit_report(pg, nodes, edges, decls, diags, root, snap, paged_get(edit, 2), origin, facts, positions)
@@ -627,7 +717,14 @@ fn cold_format_edit(pg List<int>, mode int, snap List<List<int>>, length int, or
     return edit_report(pg, nodes, edges, decls, diags, root, snap, length, origin, facts, positions)
 }
 
-fn reparse_edit(pg List<int>, cs List<int>, old_toks List<List<int>>, old_input List<List<int>>, input List<List<int>>, edit List<List<int>>, nodes List<List<int>>, edges List<List<int>>, decls List<List<int>>, diags List<List<int>>, facts List<List<int>>, work int, mapped bool) int {
+// PLAN-1431: the reparse path lexes through the identity-bound gate. `old_id`
+// is the frontend identity `old_toks` were produced under, `new_id` the
+// identity of the program re-lexing them, `cancelled` the caller's cancel
+// flag. A mismatch, an empty identity or cancellation refuses the reuse by
+// name (`fb_frontend_mismatch` / `fb_cancelled`) and leaves the splice
+// refused, so the reparse takes the same cold path as any non-converging
+// edit — stale tokens are never reused across a frontend switch.
+fn reparse_edit(pg List<int>, cs List<int>, old_toks List<List<int>>, old_input List<List<int>>, input List<List<int>>, edit List<List<int>>, old_id Str, new_id Str, cancelled int, nodes List<List<int>>, edges List<List<int>>, decls List<List<int>>, diags List<List<int>>, facts List<List<int>>, work int, mapped bool) int {
     let start = paged_get(edit, 0)
     let end = paged_get(edit, 1)
     let new_len = paged_get(edit, 2)
@@ -637,7 +734,7 @@ fn reparse_edit(pg List<int>, cs List<int>, old_toks List<List<int>>, old_input 
     first_sets_into(pg, firsts, nullable)
     var toks = paged_new()
     var splice = paged_new()
-    incremental_lex(pg, cs, old_toks, input, new_len, start, end, delta, toks, splice)
+    incremental_lex_bound(pg, cs, old_toks, input, new_len, start, end, delta, old_id, new_id, cancelled, toks, splice)
     let contextual = has_line_text_alternatives(pg, cs)
     var request = List<int>.new()
     if (contextual) {

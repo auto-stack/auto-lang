@@ -170,3 +170,81 @@ pub fn pos_read_report() Str {
     let c = pos_read_key(n3, v3)
     return a + "," + b + "," + c
 }
+
+/// PLAN-1426: binds a full query key to the generated-frontend identity key
+/// (schema, profile, overlay order, dialect/role map, generator, artifact
+/// digest). Identical source text under a different frontend identity gets a
+/// distinct query key and cannot falsely hit cache. PLAN-1431: ANY empty
+/// axis (query kind, logical owner, either source axis, capabilities,
+/// frontend identity) fails closed to the empty key.
+pub fn frontend_fact_key(query_kind Str, logical Str, sig_axis Str, body_axis Str, caps Str, frontend_id Str) Str {
+    if (query_kind == "" || logical == "" || sig_axis == "" || body_axis == "" || caps == "" || frontend_id == "") { return "" }
+    let base = fact_key(query_kind, logical, sig_axis, body_axis, caps)
+    return axis2("ac1426/query-frontend/v1", base, frontend_id)
+}
+
+/// PLAN-1426: reuse decision gated on equivalent generated-frontend identity
+/// and non-cancelled state.
+///   0 reuse
+///   1 key-changed
+///   2 dep-changed
+///   3 negative-flipped
+///   4 candidate-set-changed
+///   5 frontend-changed
+///   6 cancelled-no-reuse
+pub fn frontend_reuse_decision(key_same int, deps_same int, negatives_same int, candidates_same int, frontend_same int, cancelled int) int {
+    if (cancelled != 0) {
+        return 6
+    }
+    if (frontend_same == 0) {
+        return 5
+    }
+    return reuse_decision(key_same, deps_same, negatives_same, candidates_same)
+}
+
+/// PLAN-1431: the bound reuse entry the query path consumes — compares the
+/// BOUND fact keys (fact key + frontend identity) actually cached and
+/// current. Either key empty fails closed as frontend-changed.
+pub fn frontend_reuse_bound(stored_key Str, current_key Str, deps_same int, negatives_same int, candidates_same int, cancelled int) int {
+    var key_same = 0
+    var frontend_same = 0
+    if (stored_key != "" && current_key != "") {
+        frontend_same = 1
+        if (stored_key == current_key) { key_same = 1 }
+    }
+    return frontend_reuse_decision(key_same, deps_same, negatives_same, candidates_same, frontend_same, cancelled)
+}
+
+/// PLAN-1431: bound-reuse taxonomy (one byte per case, hex): reuse, key
+/// changed under the same frontend, frontend changed, empty stored key,
+/// empty current key, cancelled.
+pub fn frontend_reuse_bound_codes() Str {
+    var cs = List<int>.new()
+    let fe = frontend_identity_of_query()
+    let k1 = frontend_fact_key("infer-body", "logical-A", "sig-v5", "body-v7", "c", fe.clone())
+    let k2 = frontend_fact_key("infer-body", "logical-A", "sig-v5", "body-v8", "c", fe.clone())
+    cs.push( frontend_reuse_bound(k1.clone(), k1.clone(), 1, 1, 1, 0))
+    cs.push( frontend_reuse_bound(k1.clone(), k2.clone(), 1, 1, 1, 0))
+    cs.push( frontend_reuse_bound(k1.clone(), "", 1, 1, 1, 0))
+    cs.push( frontend_reuse_bound("", k1.clone(), 1, 1, 1, 0))
+    cs.push( frontend_reuse_bound(k1.clone(), k1.clone(), 1, 1, 1, 1))
+    return hex_bytes(cs)
+}
+
+/// The non-empty frontend identity the bound query taxonomy runs under.
+fn frontend_identity_of_query() Str {
+    return axis2("ac1426/query-fe/v1", "schema-v6", "roles-v1")
+}
+
+/// PLAN-1426: byte taxonomy for `frontend_reuse_decision`.
+pub fn frontend_query_codes() Str {
+    var cs = List<int>.new()
+    cs.push(frontend_reuse_decision(1, 1, 1, 1, 1, 0))
+    cs.push(frontend_reuse_decision(0, 1, 1, 1, 1, 0))
+    cs.push(frontend_reuse_decision(1, 0, 1, 1, 1, 0))
+    cs.push(frontend_reuse_decision(1, 1, 0, 1, 1, 0))
+    cs.push(frontend_reuse_decision(1, 1, 1, 0, 1, 0))
+    cs.push(frontend_reuse_decision(1, 1, 1, 1, 0, 0))
+    cs.push(frontend_reuse_decision(1, 1, 1, 1, 1, 1))
+    return hex_bytes(cs)
+}

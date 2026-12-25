@@ -25,6 +25,8 @@ pub fn fb_unterminated() int { return 1 }
 pub fn fb_no_convergence() int { return 2 }
 pub fn fb_complex_edits() int { return 3 }
 pub fn fb_contextual_line_text() int { return 4 }
+pub fn fb_frontend_mismatch() int { return 5 }
+pub fn fb_cancelled() int { return 6 }
 
 fn checkpoint_index(old List<List<int>>, start int) int {
     let count = tok_count(old)
@@ -180,4 +182,30 @@ pub fn incremental_lex(pg List<int>, cs List<int>, old_toks List<List<int>>, src
     paged_set(out, 1, fb_no_convergence())
     paged_set(out, 2, st.get(0) - rescan_start)
     return 0
+}
+
+/// PLAN-1426: identity-bound incremental lex gate. Fails closed when cancelled
+/// or when either frontend identity is empty or differs from the cached token
+/// stream's producer identity, leaving `toks_out` empty so stale tokens are
+/// never reused across schema/profile/overlay/role-map/generator changes.
+pub fn incremental_lex_bound(pg List<int>, cs List<int>, old_toks List<List<int>>, srcb List<List<int>>, new_len int, e_start int, e_end int, delta int, old_frontend_id Str, new_frontend_id Str, cancelled int, toks_out List<List<int>>, out List<List<int>>) int {
+    if (cancelled != 0) {
+        var slot = 0
+        for (slot < 7) {
+            paged_push(out, 0)
+            slot = slot + 1
+        }
+        paged_set(out, 1, fb_cancelled())
+        return 0
+    }
+    if (old_frontend_id == "" || new_frontend_id == "" || old_frontend_id != new_frontend_id) {
+        var slot = 0
+        for (slot < 7) {
+            paged_push(out, 0)
+            slot = slot + 1
+        }
+        paged_set(out, 1, fb_frontend_mismatch())
+        return 0
+    }
+    return incremental_lex(pg, cs, old_toks, srcb, new_len, e_start, e_end, delta, toks_out, out)
 }

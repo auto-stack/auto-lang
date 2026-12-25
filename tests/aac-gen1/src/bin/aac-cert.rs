@@ -326,6 +326,9 @@ fn run_emit_cs(args: &[String]) -> Result<String, Failure> {
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .unwrap_or_else(|| usage());
+    if generation == GenerationId::Gen1 {
+        validate_gen1_release_preparation(&dir)?;
+    }
 
     let compile_path = dir.join(COMPILE_MANIFEST);
     let compile = lines(&compile_path)?;
@@ -335,8 +338,7 @@ fn run_emit_cs(args: &[String]) -> Result<String, Failure> {
         &compile_fingerprint().to_hex().to_string(),
         &format!("{} compile manifest", generation.label()),
     )?;
-    let (_, compile_digest) =
-        admitted_image(&dir, COMPILE_EXE, line(&compile, &compile_path, 1)?)?;
+    let (_, compile_digest) = admitted_image(&dir, COMPILE_EXE, line(&compile, &compile_path, 1)?)?;
     let compile_manifest_bytes = read(&compile_path)?;
     let compile_manifest_blake3 = blake3::hash(&compile_manifest_bytes).to_hex().to_string();
 
@@ -350,7 +352,10 @@ fn run_emit_cs(args: &[String]) -> Result<String, Failure> {
     if generation != GenerationId::Gen1 && !s_project_dir.is_dir() {
         return Err(preparation(
             "input.missing",
-            format!("{s_project_dir:?} is required for {} CS verification", generation.label()),
+            format!(
+                "{s_project_dir:?} is required for {} CS verification",
+                generation.label()
+            ),
         ));
     }
 
@@ -502,7 +507,8 @@ fn part_digest(domain: &str) -> blake3::Hash {
 
 /// Gen1's parent is the Gen0 toolchain its preparation recorded: the rustc
 /// identity and the compile-entry rustc arguments (`compile.manifest`, from
-/// its fourth line on).
+/// its fourth line on). Extra mode/backend fields are part of the recorded
+/// tail by design.
 fn gen0_toolchain_digest(compile: &[String]) -> blake3::Hash {
     let mut hash = blake3::Hasher::new_derive_key("aac1143-gen0-toolchain/1");
     for part in compile.iter().skip(3) {
@@ -557,6 +563,53 @@ fn ledger_receipt(
     ))
 }
 
+fn validate_gen1_release_preparation(prep: &Path) -> Result<(), Failure> {
+    let compile_path = prep.join(COMPILE_MANIFEST);
+    let text = std::fs::read_to_string(&compile_path)
+        .map_err(|e| preparation("preparation.io", format!("{compile_path:?}: {e}")))?;
+    let parsed = ace_aac_gen1_conformance::preparation_cache::parse_compile_manifest(&text)
+        .map_err(|detail| preparation("preparation.manifest", detail))?;
+    if parsed.format.as_deref()
+        != Some(ace_aac_gen1_conformance::preparation_cache::COMPILE_MANIFEST_FORMAT)
+    {
+        return Err(preparation(
+            "preparation.format",
+            format!(
+                "Gen1 compile.manifest format {:?} is not the current mode-bearing format",
+                parsed.format
+            ),
+        ));
+    }
+    match parsed.mode.as_deref() {
+        Some("release") => {}
+        Some("debug") => {
+            return Err(preparation(
+                "preparation.mode",
+                "debug direct-AC preparation is not eligible for the A2R self-hosting certification chain; use release mode"
+                    .to_owned(),
+            ))
+        }
+        Some(other) => {
+            return Err(preparation(
+                "preparation.mode",
+                format!("non-public Gen1 mode `{other}` is not accepted for certification"),
+            ))
+        }
+        None => {
+            return Err(preparation(
+                "preparation.mode",
+                "Gen1 compile.manifest is missing mode".to_owned(),
+            ))
+        }
+    }
+    ace_aac_gen1_conformance::admit_compile_from_with_mode(
+        prep,
+        Some(ace_aac_gen1_conformance::Gen1Mode::Release),
+    )
+    .map_err(|detail| preparation("preparation.admission", detail))?;
+    Ok(())
+}
+
 fn load_gen1(
     options: &std::collections::BTreeMap<&str, &str>,
     prep: &Path,
@@ -567,9 +620,10 @@ fn load_gen1(
     boot_exit: i32,
     subject: blake3::Hash,
 ) -> Result<GenerationReceipt, Failure> {
-    let driver_path = prep.join(DRIVER_MANIFEST);
+    validate_gen1_release_preparation(prep)?;
     let compile_path = prep.join(COMPILE_MANIFEST);
     let tools_path = prep.join(TOOLS_MANIFEST);
+    let driver_path = prep.join(DRIVER_MANIFEST);
     let driver = lines(&driver_path)?;
     let compile = lines(&compile_path)?;
     let tools = lines(&tools_path)?;
@@ -801,4 +855,213 @@ fn load_child(
         },
         (boot_env, compile_env),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn synthetic_elf(extra: &[u8]) -> Vec<u8> {
+        let total = 64 + 56 + extra.len();
+        let mut bytes = vec![0u8; total];
+        bytes[0..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
+        bytes[16..18].copy_from_slice(&3u16.to_le_bytes());
+        bytes[18..20].copy_from_slice(&183u16.to_le_bytes());
+        bytes[20..24].copy_from_slice(&1u32.to_le_bytes());
+        bytes[32..40].copy_from_slice(&64u64.to_le_bytes());
+        bytes[40..48].copy_from_slice(&0u64.to_le_bytes());
+        bytes[52..54].copy_from_slice(&64u16.to_le_bytes());
+        bytes[54..56].copy_from_slice(&56u16.to_le_bytes());
+        bytes[56..58].copy_from_slice(&1u16.to_le_bytes());
+        bytes[58..60].copy_from_slice(&64u16.to_le_bytes());
+        bytes[60..62].copy_from_slice(&0u16.to_le_bytes());
+        bytes[64..68].copy_from_slice(&1u32.to_le_bytes());
+        bytes[72..80].copy_from_slice(&0u64.to_le_bytes());
+        bytes[96..104].copy_from_slice(&(total as u64).to_le_bytes());
+        bytes[104..112].copy_from_slice(&(total as u64).to_le_bytes());
+        if !extra.is_empty() {
+            bytes[64 + 56..].copy_from_slice(extra);
+        }
+        bytes
+    }
+
+    fn temp_root(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "aac-cert-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn make_release_prep(root: &Path, opt_level: &str) {
+        use ace_aac_gen1_conformance::preparation_cache as pc;
+        std::fs::create_dir_all(root).unwrap();
+        let compiler = synthetic_elf(b"release-compiler");
+        let bridge = synthetic_elf(b"AQ01AR01");
+        let worker = synthetic_elf(b"gen1worker/1");
+        std::fs::write(root.join(COMPILE_EXE), &compiler).unwrap();
+        std::fs::write(root.join(BRIDGE_EXE), &bridge).unwrap();
+        std::fs::write(root.join(ace_aac_gen1_conformance::WORKER_EXE), &worker).unwrap();
+        let key = "a".repeat(64);
+        let args: Vec<String> = [
+            "--edition",
+            "2021",
+            "-C",
+            opt_level,
+            "-C",
+            "debug-assertions=yes",
+            "-C",
+            "overflow-checks=yes",
+        ]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+        let digest = blake3::hash(&compiler).to_hex().to_string();
+        let fingerprint = compile_fingerprint().to_hex().to_string();
+        let runtime = "runtime-v1";
+        let tool = "tool-v1";
+        let linker = "cc-v1";
+        let rustc_id = "rustc-id-v1";
+        let manifest = pc::render_compile_manifest(&pc::CompileManifestFields {
+            fingerprint: &fingerprint,
+            digest: &digest,
+            runtime_identity: runtime,
+            tool_identity: tool,
+            actual_rustc_args: &args,
+            key: &key,
+            purpose: pc::PURPOSE_GEN1_COMPILE_ENTRY,
+            backend: pc::BACKEND_A2R,
+            mode: pc::MODE_RELEASE,
+            compile_path: pc::COMPILE_PATH_A2R,
+            codegen_backend: pc::CODEGEN_BACKEND_RUSTC_LLVM,
+            target: ace_aac_gen1_conformance::SPARK_TARGET_TRIPLE,
+            abi: ace_aac_gen1_conformance::RELEASE_ABI,
+            frontend: pc::FRONTEND_SEMANTIC_DRIVER,
+            implementation: pc::PRODUCT_IMPLEMENTATION_AXIS,
+            execution_target: ace_aac_gen1_conformance::SPARK_TARGET_TRIPLE,
+            format: pc::COMPILE_MANIFEST_FORMAT,
+            linker_identity: linker,
+            rustc_identity_digest: rustc_id,
+        });
+        std::fs::write(root.join(COMPILE_MANIFEST), manifest).unwrap();
+        let receipt = serde_json::json!({
+            "schema": "aac-gen1-preparation/1",
+            "format": pc::CACHE_FORMAT,
+            "key": key,
+            "mode": pc::MODE_RELEASE,
+            "backend": pc::BACKEND_A2R,
+            "purpose": pc::PURPOSE_GEN1_COMPILE_ENTRY,
+            "compile_path": pc::COMPILE_PATH_A2R,
+            "codegen_backend": pc::CODEGEN_BACKEND_RUSTC_LLVM,
+            "target": ace_aac_gen1_conformance::SPARK_TARGET_TRIPLE,
+            "abi": ace_aac_gen1_conformance::RELEASE_ABI,
+            "frontend": pc::FRONTEND_SEMANTIC_DRIVER,
+            "implementation": pc::PRODUCT_IMPLEMENTATION_AXIS,
+            "execution_target": ace_aac_gen1_conformance::SPARK_TARGET_TRIPLE,
+            "cache_scope": "gen1-compile-entry",
+            "comparison_only": false,
+            "fingerprint": fingerprint,
+            "compiler_digest": digest,
+            "runtime_identity": runtime,
+            "tool_identity": tool,
+            "linker_identity": linker,
+            "rustc_identity_digest": rustc_id,
+            "effective_rustc_args": args,
+        });
+        std::fs::write(
+            root.join(pc::RECEIPT_FILE),
+            serde_json::to_vec_pretty(&receipt).unwrap(),
+        )
+        .unwrap();
+        let bridge_rec = pc::ToolRecord {
+            kind: pc::BRIDGE_KIND.to_owned(),
+            digest: blake3::hash(&bridge).to_hex().to_string(),
+            source: "fixture-bridge".to_owned(),
+            protocol: Some(pc::BRIDGE_PROTOCOL.to_owned()),
+            bytes_len: bridge.len() as u64,
+        };
+        let worker_rec = pc::ToolRecord {
+            kind: pc::WORKER_KIND.to_owned(),
+            digest: blake3::hash(&worker).to_hex().to_string(),
+            source: "fixture-worker".to_owned(),
+            protocol: Some(pc::WORKER_PROTOCOL.to_owned()),
+            bytes_len: worker.len() as u64,
+        };
+        let tools = pc::render_tools_manifest(
+            &bridge_rec,
+            &worker_rec,
+            &key,
+            pc::MODE_RELEASE,
+            pc::COMPILE_PATH_A2R,
+            pc::CODEGEN_BACKEND_RUSTC_LLVM,
+        );
+        std::fs::write(root.join(TOOLS_MANIFEST), tools).unwrap();
+    }
+
+    fn code_of(result: Result<(), Failure>) -> &'static str {
+        match result {
+            Err(Failure::Preparation(code, _)) => code,
+            other => panic!("expected preparation failure, got {:?}", other.is_ok()),
+        }
+    }
+
+    #[test]
+    fn gen1_certification_gate_requires_public_release_v3_manifest_and_fixed_args() {
+        let root = temp_root("gate");
+        let release = root.join("release");
+        make_release_prep(&release, "opt-level=3");
+        assert!(validate_gen1_release_preparation(&release).is_ok());
+
+        let manifest = std::fs::read_to_string(release.join(COMPILE_MANIFEST)).unwrap();
+        let debug = root.join("debug");
+        std::fs::create_dir_all(&debug).unwrap();
+        std::fs::write(
+            debug.join(COMPILE_MANIFEST),
+            manifest.replace("mode=release", "mode=debug"),
+        )
+        .unwrap();
+        assert_eq!(
+            code_of(validate_gen1_release_preparation(&debug)),
+            "preparation.mode"
+        );
+        let baseline = root.join("baseline");
+        std::fs::create_dir_all(&baseline).unwrap();
+        std::fs::write(
+            baseline.join(COMPILE_MANIFEST),
+            manifest.replace("mode=release", "mode=baseline-a2r"),
+        )
+        .unwrap();
+        assert_eq!(
+            code_of(validate_gen1_release_preparation(&baseline)),
+            "preparation.mode"
+        );
+        let legacy = root.join("legacy");
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::write(
+            legacy.join(COMPILE_MANIFEST),
+            format!(
+                "{}\n{}\n",
+                manifest.lines().next().unwrap(),
+                manifest.lines().nth(1).unwrap()
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            code_of(validate_gen1_release_preparation(&legacy)),
+            "preparation.format"
+        );
+        let opt2 = root.join("opt2");
+        make_release_prep(&opt2, "opt-level=2");
+        assert_eq!(
+            code_of(validate_gen1_release_preparation(&opt2)),
+            "preparation.admission"
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
 }

@@ -7,7 +7,7 @@ use app.binding.take_step
 use app.numeric_literal.exact_scalar_word
 use app.numeric_literal.numeric_literal_type
 use app.source_catalog.identifier
-use app.syntax_frontend.str_to_bytes
+use app.semantic_frontend.frontend_str_to_bytes as str_to_bytes
 use app.types.boolean_type
 use app.types.integer_type
 use app.types.primitive

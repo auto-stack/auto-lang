@@ -17,6 +17,7 @@ use app.digest.blake3_hex_bytes
 use app.digest.utf8_bytes
 use app.digest.hex_bytes
 use std.conv.from_int
+use std.text.split
 
 /// Domain-separated hash of ONE axis pair — the exact length-prefixed
 /// framing the Rust reference composes (`identity_hex2` = blake3 over
@@ -151,4 +152,163 @@ pub fn checksum_report() Str {
     let h1 = page_checksum("fn main() int { return 42 }")
     let h2 = page_checksum("fn main() int { return 42 }")
     return h1 + "," + h2
+}
+
+/// PLAN-1426: order-sensitive digest over the applied grammar overlays.
+/// Reordering `[a, b]` to `[b, a]`, adding, or removing any overlay changes
+/// the digest. PLAN-1431 (1426 gap ③): the input is an immutable
+/// newline-separated text (`auto-age.at\nauto-config.at`); the work list is
+/// split inside, so the caller never hands over a list that a `remove(0)`
+/// loop could drain. An owned list element cannot be read without moving it
+/// out on this lane, which is why the list parameter was retired.
+pub fn overlay_order_digest(overlays Str) Str {
+    var acc = ""
+    var names = split(overlays.clone(), "\n")
+    var n = 0
+    if (overlays != "") { n = names.len() }
+    for (names.len() > 0) {
+        acc = axis2("ac1426/overlay-step/v1", acc, names.remove(0))
+    }
+    return axis2("ac1426/overlay-order/v1", acc, from_int(n))
+}
+
+/// PLAN-1426: generated-frontend identity key binding all six axes required
+/// for incremental reuse: schema, profile, overlay order digest, dialect/role
+/// mapping digest, generator identity, and emitted artifact digest.
+/// Changing any single axis changes the key; switching back restores it.
+/// PLAN-1431: an empty axis fails closed to the empty key — two missing
+/// axes never compare as the same frontend.
+pub fn frontend_identity_key(schema Str, profile Str, overlay_order Str, dialect_map Str, generator Str, artifact_digest Str) Str {
+    if (schema == "" || profile == "" || overlay_order == "" || dialect_map == "" || generator == "" || artifact_digest == "") { return "" }
+    let sp = axis2("ac1426/frontend-axis/v1", schema, profile)
+    let od = axis2("ac1426/frontend-axis/v1", overlay_order, dialect_map)
+    let ga = axis2("ac1426/frontend-axis/v1", generator, artifact_digest)
+    return axis2("ac1426/frontend-id/v1", axis2("ac1426/frontend-pair/v1", sp, od), ga)
+}
+
+/// PLAN-1426: binds the existing six-axis BUILD identity to a generated
+/// frontend identity under a dedicated domain. PLAN-1431: either side empty
+/// fails closed to the empty key.
+pub fn bound_build_identity(build_key Str, frontend_key Str) Str {
+    if (build_key == "" || frontend_key == "") { return "" }
+    return axis2("ac1426/build-frontend/v1", build_key, frontend_key)
+}
+
+/// PLAN-1431: the `frontend_same` fact of a restore, derived from the bound
+/// build identity the store actually recorded and the CURRENT build +
+/// frontend keys. `1` only when all three are non-empty and the re-derived
+/// bound identity equals the recorded one; a missing/empty record never
+/// matches an empty current identity.
+pub fn bound_frontend_same(stored_bound Str, build_key Str, frontend_key Str) int {
+    if (stored_bound == "") { return 0 }
+    let current = bound_build_identity(build_key, frontend_key)
+    if (current == "") { return 0 }
+    if (current != stored_bound) { return 0 }
+    return 1
+}
+
+/// PLAN-1431: restore admission over the bound build identity — the entry the
+/// store path consumes. The envelope exists when a bound identity was
+/// recorded; the frontend axis is the `bound_frontend_same` fact; the rest is
+/// the 1426 taxonomy (`restore_frontend_admit`).
+pub fn restore_bound_admit(stored_bound Str, build_key Str, frontend_key Str, checksum_ok int, key_fresh int, coverage_ok int, diag_ok int, ref_ok int, cancelled int) int {
+    var envelope_ok = 0
+    if (stored_bound != "") { envelope_ok = 1 }
+    let frontend_same = bound_frontend_same(stored_bound.clone(), build_key.clone(), frontend_key.clone())
+    return restore_frontend_admit(envelope_ok, checksum_ok, key_fresh, coverage_ok, diag_ok, ref_ok, frontend_same, cancelled)
+}
+
+/// PLAN-1431: bound-restore taxonomy (one byte per case, hex), mirroring the
+/// 1426 codes over the bound entry: admit / no record / corrupt / frontend
+/// switched / switched back / cancelled / empty current frontend.
+pub fn restore_bound_codes() Str {
+    let build = six_axis_key("aac-build/1", "mn-windows-x64/1", "stdlib-a/1", "grammar-v2/1", "pass-lower/1", "bridge-ac/1")
+    // The same overlay text digested twice: equal only when the entry leaves
+    // its input untouched.
+    let ov = overlay_order_digest("auto-age.at\nauto-config.at")
+    let ov_again = overlay_order_digest("auto-age.at\nauto-config.at")
+    let fe_a = frontend_identity_key("schema-v6", "scalar", ov.clone(), "roles-v1", "gen-a", "art-v1")
+    let fe_b = frontend_identity_key("schema-v6", "scalar", ov.clone(), "roles-v2", "gen-a", "art-v1")
+    if (ov != ov_again) { return "DIGEST-DRAINED" }
+    let bound = bound_build_identity(build.clone(), fe_a.clone())
+    var cs = List<int>.new()
+    cs.push( restore_bound_admit(bound.clone(), build.clone(), fe_a.clone(), 1, 1, 1, 1, 1, 0))
+    cs.push( restore_bound_admit("", build.clone(), fe_a.clone(), 1, 1, 1, 1, 1, 0))
+    cs.push( restore_bound_admit(bound.clone(), build.clone(), fe_a.clone(), 0, 1, 1, 1, 1, 0))
+    cs.push( restore_bound_admit(bound.clone(), build.clone(), fe_b.clone(), 1, 1, 1, 1, 1, 0))
+    cs.push( restore_bound_admit(bound.clone(), build.clone(), fe_a.clone(), 1, 1, 1, 1, 1, 1))
+    cs.push( restore_bound_admit(bound.clone(), build.clone(), "", 1, 1, 1, 1, 1, 0))
+    cs.push( restore_bound_admit("", build.clone(), "", 1, 1, 1, 1, 1, 0))
+    return hex_bytes(cs)
+}
+
+/// PLAN-1426: restore admission extended with generated-frontend identity
+/// equality and explicit cancellation refusal. Never trusts a cached flag.
+///   0 admit
+///   1 unknown-envelope
+///   2 corrupt-page
+///   3 stale-page
+///   4 dangling-ref
+///   5 missing-coverage
+///   6 with-diagnostics
+///   7 cancelled
+///   8 frontend-mismatch
+pub fn restore_frontend_admit(envelope_ok int, checksum_ok int, key_fresh int, coverage_ok int, diag_ok int, ref_ok int, frontend_same int, cancelled int) int {
+    if (cancelled != 0) {
+        return 7
+    }
+    if (envelope_ok == 0) {
+        return 1
+    }
+    if (checksum_ok == 0) {
+        return 2
+    }
+    if (frontend_same == 0) {
+        return 8
+    }
+    return admit_code(envelope_ok, checksum_ok, key_fresh, coverage_ok, diag_ok, ref_ok)
+}
+
+/// PLAN-1426: guarded publication decision — cancellation, stale version, or
+/// failed restore MUST preserve the last valid publication.
+///   0 commit-ok
+///   1 prepare-failed
+///   2 commit-failed
+///   3 rollback-kept-old
+///   4 cancelled-kept-old
+///   5 stale-version-kept-old
+///   6 restore-failed-kept-old
+pub fn publish_guarded_code(prepare_ok int, commit_ok int, native_ok int, cancelled int, stale_version int, restore_ok int) int {
+    if (cancelled != 0) {
+        return 4
+    }
+    if (stale_version != 0) {
+        return 5
+    }
+    if (restore_ok == 0) {
+        return 6
+    }
+    return publish_code(prepare_ok, commit_ok, native_ok)
+}
+
+/// PLAN-1426: full generated-frontend admission + guarded publish taxonomy.
+pub fn frontend_store_codes() Str {
+    var cs = List<int>.new()
+    cs.push(restore_frontend_admit(1, 1, 1, 1, 1, 1, 1, 0))
+    cs.push(restore_frontend_admit(0, 1, 1, 1, 1, 1, 1, 0))
+    cs.push(restore_frontend_admit(1, 0, 1, 1, 1, 1, 1, 0))
+    cs.push(restore_frontend_admit(1, 1, 0, 1, 1, 1, 1, 0))
+    cs.push(restore_frontend_admit(1, 1, 1, 1, 1, 0, 1, 0))
+    cs.push(restore_frontend_admit(1, 1, 1, 0, 1, 1, 1, 0))
+    cs.push(restore_frontend_admit(1, 1, 1, 1, 0, 1, 1, 0))
+    cs.push(restore_frontend_admit(1, 1, 1, 1, 1, 1, 1, 1))
+    cs.push(restore_frontend_admit(1, 1, 1, 1, 1, 1, 0, 0))
+    cs.push(publish_guarded_code(1, 1, 1, 0, 0, 1))
+    cs.push(publish_guarded_code(0, 1, 1, 0, 0, 1))
+    cs.push(publish_guarded_code(1, 0, 1, 0, 0, 1))
+    cs.push(publish_guarded_code(1, 1, 0, 0, 0, 1))
+    cs.push(publish_guarded_code(1, 1, 1, 1, 0, 1))
+    cs.push(publish_guarded_code(1, 1, 1, 0, 1, 1))
+    cs.push(publish_guarded_code(1, 1, 1, 0, 0, 0))
+    return hex_bytes(cs)
 }

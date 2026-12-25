@@ -1,4 +1,4 @@
-// AAC canonical grammar data. Regenerate with the aac-syntax generate-grammar binary.
+// AAC canonical grammar data. Regenerate with the ace-syntax-grammar aac-grammar-table example.
 // Each 128-character chunk stays within a bounded text-access window on AV.
 // The conformance suite compares these bytes with the shared grammar compiler.
 

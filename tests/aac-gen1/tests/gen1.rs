@@ -1423,29 +1423,69 @@ fn plan1252_t06_foreign_providers_and_controls() {
 #[test]
 fn spark_refuses_foreign_machine_even_with_matching_digest() {
     use ace_aac_gen1_conformance::{
-        admit_compile_from, compile_fingerprint, COMPILE_EXE, COMPILE_MANIFEST,
+        admit_compile_from, compile_fingerprint, BRIDGE_EXE, COMPILE_EXE, COMPILE_MANIFEST,
+        RECEIPT_FILE, TOOLS_MANIFEST, WORKER_EXE,
     };
+    let original =
+        std::path::PathBuf::from(std::env::var_os("AAC1053_GEN1_DIR").expect("AAC1053_GEN1_DIR"));
     let root = scratch("wrong-machine");
-    let mut bytes = std::fs::read(prepared_compile().unwrap()).unwrap();
+    for name in [
+        COMPILE_EXE,
+        COMPILE_MANIFEST,
+        RECEIPT_FILE,
+        TOOLS_MANIFEST,
+        BRIDGE_EXE,
+        WORKER_EXE,
+    ] {
+        std::fs::copy(original.join(name), root.join(name)).expect("copy preparation file");
+    }
+    let mut manifest_lines: Vec<String> = std::fs::read_to_string(root.join(COMPILE_MANIFEST))
+        .expect("read manifest")
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    let original_bytes = std::fs::read(root.join(COMPILE_EXE)).expect("read compiler");
+    let mut bytes = original_bytes.clone();
     assert_eq!(&bytes[18..20], &183u16.to_le_bytes());
-    let install = |bytes: &[u8], fingerprint: blake3::Hash| {
-        std::fs::write(root.join(COMPILE_EXE), bytes).unwrap();
-        std::fs::write(
-            root.join(COMPILE_MANIFEST),
-            format!("{fingerprint}\n{}\n", blake3::hash(bytes)),
-        )
-        .unwrap();
-    };
-    let fingerprint = compile_fingerprint();
+    // Wrong machine with a digest line matching the tampered bytes: the
+    // host-image gate must refuse before anything is executed.
     bytes[18..20].copy_from_slice(&62u16.to_le_bytes());
-    install(&bytes, fingerprint);
+    std::fs::write(root.join(COMPILE_EXE), &bytes).unwrap();
+    manifest_lines[1] = blake3::hash(&bytes).to_hex().to_string();
+    std::fs::write(
+        root.join(COMPILE_MANIFEST),
+        manifest_lines.join("\n") + "\n",
+    )
+    .unwrap();
     assert!(admit_compile_from(&root)
         .unwrap_err()
         .contains("ARM64 Linux ELF"));
-    bytes[18..20].copy_from_slice(&183u16.to_le_bytes());
-    install(&bytes, blake3::hash(b"old"));
+    // Restore bytes, tamper the source fingerprint: stale refusal.
+    std::fs::write(root.join(COMPILE_EXE), &original_bytes).unwrap();
+    manifest_lines[1] = blake3::hash(&original_bytes).to_hex().to_string();
+    manifest_lines[0] = blake3::hash(b"old").to_hex().to_string();
+    std::fs::write(
+        root.join(COMPILE_MANIFEST),
+        manifest_lines.join("\n") + "\n",
+    )
+    .unwrap();
     assert!(admit_compile_from(&root).unwrap_err().contains("stale"));
-    install(&bytes, fingerprint);
+    // With the current fingerprint restored and the real accompanying receipt
+    // and tools, admission succeeds. An old two-line manifest must not.
+    manifest_lines[0] = compile_fingerprint().to_hex().to_string();
+    std::fs::write(
+        root.join(COMPILE_MANIFEST),
+        manifest_lines.join("\n") + "\n",
+    )
+    .unwrap();
     assert_eq!(admit_compile_from(&root).unwrap(), root.join(COMPILE_EXE));
+    std::fs::write(
+        root.join(COMPILE_MANIFEST),
+        format!("{}\n{}\n", manifest_lines[0], manifest_lines[1]),
+    )
+    .unwrap();
+    assert!(admit_compile_from(&root)
+        .unwrap_err()
+        .contains("unsupported Gen1 manifest format"));
     std::fs::remove_dir_all(root).unwrap();
 }

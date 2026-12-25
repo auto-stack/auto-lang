@@ -1402,31 +1402,37 @@ mod tests {
         );
     }
 
-    /// PLAN-1456 V-02 (mainline P1): the pre-1456 Design 59 digest
-    /// 1345DE82F8F2A4FF (in the table since merge 5b9fd50dde,
-    /// superseded by 4b723c63c4)
-    /// and the older A85FF540C46BF13E are stale; a tampered or missing
-    /// design59 row is RED with that row named.
+    /// PLAN-1456 V-02 (merged on M by PLAN-1455): on the merged mainline the
+    /// live Design 59 digest is E4FF16CA7A1D0DDE (from 4b723c63c4), so both
+    /// the pre-1456 mainline/aace-dev digest 1345DE82F8F2A4FF (from 5b9fd50dde)
+    /// and the older historical digests A85FF540C46BF13E and 9C1280042AD15C33
+    /// are stale; a tampered or missing design59 row is RED with that row named.
     #[test]
     fn design59_pin_rejects_stale_tampered_or_missing_row_and_restores() {
         assert_pin_negative_control(
             "profile.identity.design59",
             "docs/design/59-aac-native-bootstrap-and-compiler-subject.md",
-            &["1345DE82F8F2A4FF", "A85FF540C46BF13E"],
+            &["1345DE82F8F2A4FF", "A85FF540C46BF13E", "9C1280042AD15C33"],
         );
     }
 
-    /// PLAN-1445 V-03 (rebound by PLAN-1456 on mainline): a stale roadmap
-    /// pin — the pre-1456 AD89A6904D953C7A (bound by 4ce6e9d041, superseded
-    /// by 4b723c63c4), the older 788A30D4072F37B0, or the aace-dev-line
-    /// EC482BCCD7D5BA0D — a 1-byte tampered roadmap, or a missing roadmap
-    /// identity row must be rejected; restored snapshot admits.
+    /// PLAN-1445 V-03 (merged on M by PLAN-1455): on the merged mainline the
+    /// live roadmap digest is 31CBADF9B3659172 (from 4b723c63c4), so all
+    /// expired digests from both parents — AD89A6904D953C7A (4ce6e9d041),
+    /// 788A30D4072F37B0 (3214208317), 702CDC68452CC9B1, and the aace-dev-line
+    /// EC482BCCD7D5BA0D (7fc2f7dd76) — are stale; a 1-byte tampered roadmap,
+    /// or a missing roadmap identity row must be rejected; restored snapshot admits.
     #[test]
     fn roadmap_pin_rejects_stale_tampered_or_missing_row_and_restores() {
         assert_pin_negative_control(
             "profile.identity.roadmap",
             "docs/design/strategy/aac-delivery-roadmap.md",
-            &["AD89A6904D953C7A", "788A30D4072F37B0", "EC482BCCD7D5BA0D"],
+            &[
+                "AD89A6904D953C7A",
+                "788A30D4072F37B0",
+                "702CDC68452CC9B1",
+                "EC482BCCD7D5BA0D",
+            ],
         );
     }
 }

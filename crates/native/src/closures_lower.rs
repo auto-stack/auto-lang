@@ -146,8 +146,20 @@ fn fn_signature_domain(
             }
             // PLAN-1147 T-02b: the program type table's stdlib signatures
             // (e.g. the i64-returning file queries) are declared, not called,
-            // by an ordinary package project.
-            Some(MirType::I64) if platform => Ok(()),
+            // by an ordinary package project. PLAN-1448: the same authorized
+            // route carries the compiler's typed numeric functions (u64
+            // literal magnitude helpers and their scalar conversions).
+            Some(MirType::I64)
+            | Some(MirType::U64)
+            | Some(MirType::I8)
+            | Some(MirType::U8)
+            | Some(MirType::U32)
+            | Some(MirType::F32)
+            | Some(MirType::F64)
+                if platform =>
+            {
+                Ok(())
+            }
             // PLAN-1170 (T-04): read-only view params (a method's text
             // slice argument) and the char scalar ride the same carrier.
             Some(MirType::StrView) | Some(MirType::RecordView(_)) | Some(MirType::Char)
@@ -2622,12 +2634,38 @@ impl Lower<'_, '_> {
                         self.guard(good, error);
                         self.fb.ins().ineg(v)
                     }
-                    // PLAN-961: typed negation awaits the numeric backend
-                    // unit — named rejection, never an i32 fallback.
+                    // PLAN-961: typed negation. PLAN-972 T-03: checked I64
+                    // negation (MIN traps) and the float lanes share the
+                    // collections emitter's encoding; narrower integer
+                    // widths keep the named rejection.
+                    UnOp::NegT { ty: NumTy::I64 } => {
+                        let v = self.bits(*operand);
+                        let min = self.fb.ins().icmp_imm(IntCC::NotEqual, v, i64::MIN);
+                        let e = self.i32(-30);
+                        self.guard(min, e);
+                        let r = self.fb.ins().ineg(v);
+                        self.word_to(*dst, r);
+                        return Ok(());
+                    }
+                    UnOp::NegT {
+                        ty: NumTy::F64 | NumTy::F32,
+                    } => {
+                        let fty = if matches!(op, UnOp::NegT { ty: NumTy::F64 }) {
+                            types::F64
+                        } else {
+                            types::F32
+                        };
+                        let bits = self.bits(*operand);
+                        let v = self.float_of(fty, bits);
+                        let r = self.fb.ins().fneg(v);
+                        let w = self.float_word(r, fty);
+                        self.word_to(*dst, w);
+                        return Ok(());
+                    }
                     UnOp::NegT { .. } => {
                         return Err(unsupported(
                             "instruction",
-                            "PLAN-961 typed numeric emission awaits the numeric backend unit",
+                            "PLAN-972 narrow typed negation awaits the numeric backend unit",
                         ))
                     }
                 };

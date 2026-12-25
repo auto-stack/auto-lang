@@ -50,3 +50,8 @@ spark-integration = []
 name = "spark_gen1"
 path = "tests/spark_gen1.rs"
 required-features = ["spark-integration"]
+
+[[test]]
+name = "spec_param_hir"
+path = "tests/spec_param_hir.rs"
+required-features = ["spark-integration"]

@@ -1,0 +1,507 @@
+// Generated AACE frontend adapter behind `app.semantic_tree` (PLAN-1423,
+// extended by PLAN-1427 for multi-profile assembly).
+//
+// Assembled under the `semantic_frontend` module stem ONLY when the caller
+// explicitly selects the generated frontend together with the 5 real
+// hash-verified modules:
+//   - aace_frontend_rt.at
+//   - aace_gen_kinds.at
+//   - aace_gen_lexer.at
+//   - aace_gen_parser.at
+//   - aace_gen_ast.at
+// The assembly side validates the locked configuration before compiling.
+//
+// Guards the v2 contract, 512 KiB admission, flags (generated=8, format=16),
+// and the 32768 (host) <-> 256 (internal) page boundary. Strict admission and
+// tolerant syntax observation share one parse core. Never falls back to the
+// handwritten syntax machine on any error.
+
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_new
+use app.paged.paged_push
+use app.paged.paged_set
+use app.aace_frontend_rt.flag_generated
+use app.aace_frontend_rt.flag_missing
+use app.aace_frontend_rt.flag_error
+use app.aace_frontend_rt.flag_trivia
+use app.aace_frontend_rt.format_text_flag
+use app.aace_frontend_rt.join_rows
+use app.aace_frontend_rt.paged_check_layout
+use app.aace_frontend_rt.paged_from_host_checked
+use app.aace_frontend_rt.paged_len_with
+use app.aace_frontend_rt.paged_to_host_checked
+use app.aace_frontend_rt.rt_int_to_str
+use app.aace_frontend_rt.paged_utf8_valid
+use app.aace_frontend_rt.str_to_bytes
+use app.aace_frontend_rt.has_error_nodes as rt_has_error_nodes
+use app.aace_frontend_rt.assert_lossless as rt_assert_lossless
+use app.aace_gen_ast.aace_frontend_contract_version
+use app.aace_gen_ast.aace_host_page_elems
+use app.aace_gen_ast.aace_layout_page_elems
+use app.aace_gen_ast.aace_max_source_bytes
+use app.aace_gen_ast.ast_end
+use app.aace_gen_ast.ast_field
+use app.aace_gen_ast.ast_flags
+use app.aace_gen_ast.ast_kind
+use app.aace_gen_ast.ast_origin
+use app.aace_gen_ast.ast_parent
+use app.aace_gen_ast.ast_source
+use app.aace_gen_ast.ast_start
+use app.aace_gen_ast.ast_stride
+use app.aace_gen_ast.parse_cst_for_semantics
+use app.aace_gen_ast.project_ast
+use app.aace_gen_ast.project_format_text
+use app.aace_gen_ast.extract_domain_role_rows as gen_extract_domain_role_rows
+use app.aace_gen_kinds.ast_kind_is
+use app.aace_gen_kinds.ast_kind_name
+use app.aace_gen_kinds.ast_kind_name_len
+use app.aace_gen_kinds.ctx_role
+use app.aace_gen_kinds.ctx_spelling
+use app.aace_gen_kinds.domain_map_hash as gen_domain_map_hash
+use app.aace_gen_kinds.domain_role_id
+use app.aace_gen_kinds.domain_role_of_rule
+use app.aace_gen_kinds.domain_role_name
+use app.aace_gen_kinds.field_name
+use app.aace_gen_kinds.field_name_is
+use app.aace_gen_kinds.field_name_len
+use app.aace_gen_kinds.find_rule_kind
+use app.aace_gen_kinds.find_token_kind
+use app.aace_gen_kinds.grammar_codec_version
+use app.aace_gen_kinds.grammar_name as gen_grammar_name
+use app.aace_gen_kinds.n_domain_roles
+use app.aace_gen_kinds.n_fields
+use app.aace_gen_kinds.n_rules
+use app.aace_gen_kinds.n_scan
+use app.aace_gen_kinds.n_tokens
+use app.aace_gen_kinds.overlay_count
+use app.aace_gen_kinds.rule_expect
+use app.aace_gen_kinds.rule_kind
+use app.aace_gen_kinds.rule_kind_base
+use app.aace_gen_kinds.rule_name
+use app.aace_gen_kinds.rule_name_is
+use app.aace_gen_kinds.rule_name_len
+use app.aace_gen_kinds.token_kind
+use app.aace_gen_kinds.token_kind_base
+use app.aace_gen_kinds.token_name
+use app.aace_gen_kinds.token_name_is
+use app.aace_gen_kinds.token_name_len
+
+pub fn frontend_id() Str { return "generated-auto-av" }
+pub fn frontend_contract_version() int { return aace_frontend_contract_version() }
+pub fn frontend_page_elems() int { return aace_layout_page_elems() }
+pub fn frontend_host_page_elems() int { return aace_host_page_elems() }
+pub fn frontend_max_source_bytes() int { return aace_max_source_bytes() }
+
+// Actual generated identity readable from Auto (derived from the loaded,
+// hash-verified five-module bundle).
+pub fn frontend_grammar_name() Str { return gen_grammar_name() }
+pub fn frontend_domain_map_hash() Str { return gen_domain_map_hash() }
+pub fn frontend_codec_version() int { return grammar_codec_version() }
+pub fn frontend_overlay_count() int { return overlay_count() }
+pub fn frontend_n_domain_roles() int { return n_domain_roles() }
+pub fn frontend_domain_role_name(role_id int) Str { return domain_role_name(role_id) }
+pub fn frontend_domain_role_id(rule_index int) int { return domain_role_id(rule_index) }
+pub fn frontend_domain_role_of_rule(rule_index int) Str { return domain_role_of_rule(rule_index) }
+
+
+pub fn frontend_ast_stride() int { return ast_stride() }
+pub fn frontend_ast_parent() int { return ast_parent() }
+pub fn frontend_ast_field() int { return ast_field() }
+pub fn frontend_ast_kind() int { return ast_kind() }
+pub fn frontend_ast_flags() int { return ast_flags() }
+pub fn frontend_ast_start() int { return ast_start() }
+pub fn frontend_ast_end() int { return ast_end() }
+pub fn frontend_ast_source() int { return ast_source() }
+pub fn frontend_ast_origin() int { return ast_origin() }
+
+pub fn frontend_ast_kind_name(pg List<int>, k int) Str {
+    let _p = pg.len()
+    return ast_kind_name(k)
+}
+pub fn frontend_ast_kind_name_len(pg List<int>, k int) int {
+    let _p = pg.len()
+    return ast_kind_name_len(k)
+}
+pub fn frontend_ast_kind_is(pg List<int>, k int, expected Str) bool {
+    let _p = pg.len()
+    return ast_kind_is(k, expected)
+}
+pub fn frontend_field_name(pg List<int>, f int) Str {
+    let _p = pg.len()
+    return field_name(f)
+}
+pub fn frontend_field_name_len(pg List<int>, f int) int {
+    let _p = pg.len()
+    return field_name_len(f)
+}
+pub fn frontend_field_name_is(pg List<int>, f int, expected Str) bool {
+    let _p = pg.len()
+    return field_name_is(f, expected)
+}
+
+pub fn frontend_flag_generated() int { return flag_generated() }
+pub fn frontend_format_text_flag() int { return format_text_flag() }
+pub fn frontend_join_rows(rows List<Str>, count int) Str { return join_rows(rows, count) }
+pub fn frontend_str_to_bytes(s Str) List<int> { return str_to_bytes(s) }
+
+// Profile-driven directory/project entry shared with the handwritten
+// adapter. The generated bundle is pre-bound to its profile, so the
+// adapter contract `mode` stays 0 (format normalization is compiled in).
+pub fn frontend_format_mode(profile Str) int {
+    let _p = profile.len()
+    return 0
+}
+pub fn frontend_catalog_program(profile Str) List<int> {
+    let _p = profile.len()
+    return List<int>.new()
+}
+pub fn frontend_program_ok(pg List<int>) bool {
+    let _p = pg.len()
+    return true
+}
+pub fn frontend_ast_report(pg List<int>, ast List<List<int>>) Str {
+    let _p = pg.len()
+    return frontend_ast_canonical(ast)
+}
+pub fn frontend_parse_profile_source(pg List<int>, profile Str, src List<List<int>>, id int, origin int, ast List<List<int>>, diagnostic List<List<int>>, firsts List<List<int>>, nullable List<List<int>>) int {
+    let _p = profile.len()
+    return frontend_parse_semantic_source(pg, 0, src, id, origin, ast, diagnostic, firsts, nullable)
+}
+
+// Rule and kind queries for downstream consumers (e.g. `domains.at` uses
+// `n_rules`/`rule_kind`/`rule_name`). `pg` keeps the handwritten facade shape.
+pub fn frontend_n_rules(pg List<int>) int {
+    let _p = pg.len()
+    return n_rules()
+}
+pub fn frontend_rule_kind(r int) int { return rule_kind(r) }
+pub fn frontend_rule_kind_base() int { return rule_kind_base() }
+pub fn frontend_rule_name(pg List<int>, r int) Str {
+    let _p = pg.len()
+    return rule_name(r)
+}
+pub fn frontend_rule_name_len(pg List<int>, r int) int {
+    let _p = pg.len()
+    return rule_name_len(r)
+}
+pub fn frontend_rule_name_is(pg List<int>, r int, expected Str) bool {
+    let _p = pg.len()
+    return rule_name_is(r, expected)
+}
+pub fn frontend_find_rule_kind(pg List<int>, name Str) int {
+    let _p = pg.len()
+    return find_rule_kind(name)
+}
+pub fn frontend_n_tokens(pg List<int>) int {
+    let _p = pg.len()
+    return n_tokens()
+}
+pub fn frontend_token_kind(t int) int { return token_kind(t) }
+pub fn frontend_token_kind_base() int { return token_kind_base() }
+pub fn frontend_token_name(pg List<int>, t int) Str {
+    let _p = pg.len()
+    return token_name(t)
+}
+pub fn frontend_token_name_len(pg List<int>, t int) int {
+    let _p = pg.len()
+    return token_name_len(t)
+}
+pub fn frontend_token_name_is(pg List<int>, t int, expected Str) bool {
+    let _p = pg.len()
+    return token_name_is(t, expected)
+}
+pub fn frontend_find_token_kind(pg List<int>, name Str) int {
+    let _p = pg.len()
+    return find_token_kind(name)
+}
+pub fn frontend_find_ast_kind(pg List<int>, expected Str) int {
+    let _p = pg.len()
+    let rk = find_rule_kind(expected.clone())
+    if (rk >= 0) { return rk }
+    let tk = find_token_kind(expected.clone())
+    if (tk >= 0) { return tk }
+    if (expected == "error") { return -1 }
+    if (expected == "missing") { return -2 }
+    if (expected == "call") { return -3 }
+    if (expected == "postfix") { return -4 }
+    if (expected == "unknown") { return -5 }
+    return -99
+}
+pub fn frontend_n_fields(pg List<int>) int {
+    let _p = pg.len()
+    return n_fields()
+}
+
+fn frontend_contract_matches() bool {
+    if (aace_frontend_contract_version() != 2) { return false }
+    if (aace_max_source_bytes() != 524288) { return false }
+    if (aace_layout_page_elems() != 256) { return false }
+    if (aace_host_page_elems() != 32768) { return false }
+    if (flag_generated() != 8) { return false }
+    if (format_text_flag() != 16) { return false }
+    return true
+}
+
+// Single parse core shared by strict admission and tolerant syntax
+// observation. Buffers are internal 256-page layouts; `meta[0]` receives the
+// CST root. Returns 0 when a root was parsed, else a negative stage code.
+fn frontend_parse_core(mode int, host_src List<List<int>>, t_int List<List<int>>, ef_int List<List<int>>, decls_int List<List<int>>, diag_int List<List<int>>, captures List<List<int>>, meta List<int>) int {
+    if (mode != 0) { return -10 }
+    if (!frontend_contract_matches()) { return -10 }
+    if (paged_check_layout(host_src, 32768) != 0) { return -9 }
+    let src_len = paged_len_with(host_src, 32768)
+    if (src_len > 67108864 || src_len > 524288) { return -3 }
+    var internal_src = paged_new()
+    if (paged_from_host_checked(host_src, internal_src) != src_len) { return -9 }
+    if (!paged_utf8_valid(internal_src)) { return -4 }
+    let root = parse_cst_for_semantics(internal_src, t_int, ef_int, decls_int, diag_int, 1048576, 1073741824, captures)
+    if (root == -4 || root == -5) { return -3 }
+    if (root < 0) { return root }
+    meta.set(0, root)
+    return 0
+}
+
+// Strict admission: same parse core as observation; any diagnostic or error
+// node rejects with -7 and publishes no rows. Invalid mode stays -10.
+pub fn frontend_parse_semantic_source(pg List<int>, mode int, src List<List<int>>, id int, origin int, rows List<List<int>>, diagnostic List<List<int>>, firsts List<List<int>>, nullable List<List<int>>) int {
+    let _p = pg.len()
+    let _f = firsts.len()
+    let _n = nullable.len()
+    if (mode != 0) { return -10 }
+    if (!frontend_contract_matches()) { return -10 }
+    if (paged_check_layout(src, 32768) != 0) { return -9 }
+    if (rows.len() != 0 || diagnostic.len() != 0) { return -9 }
+    var t_int = paged_new()
+    var ef_int = paged_new()
+    var decls_int = paged_new()
+    var diag_int = paged_new()
+    var captures = paged_new()
+    var meta = List<int>.new()
+    meta.push(0)
+    let rc = frontend_parse_core(mode, src, t_int, ef_int, decls_int, diag_int, captures, meta)
+    if (rc < 0) { return rc }
+    let root = meta.get(0)
+    if (paged_to_host_checked(diag_int, diagnostic) < 0) { return -9 }
+    if (paged_len(diag_int) != 0 || rt_has_error_nodes(t_int, ef_int, root)) { return -7 }
+    let src_len = paged_len_with(src, 32768)
+    if (rt_assert_lossless(t_int, ef_int, decls_int, root, src_len) != 0) { return -8 }
+    if (paged_len(captures) > 0) {
+        if (project_format_text(t_int, decls_int, captures) != 0) { return -1 }
+    }
+    var internal_rows = paged_new()
+    let nrows = project_ast(t_int, ef_int, decls_int, root, src_len, id, origin, internal_rows)
+    if (nrows < 0) { return -1 }
+    if (paged_to_host_checked(internal_rows, rows) < 0) { return -9 }
+    return nrows
+}
+
+// Tolerant syntax observation: same parse core, preserving error nodes in
+// the published CST/10-col AST arenas, raw diagnostics, captures and source
+// identity (id/origin carried in every AST row). Returns the AST row count on
+// any parsed root (>= 0), including erroneous ones, or a negative stage code.
+pub fn frontend_observe_semantic_source(pg List<int>, mode int, src List<List<int>>, id int, origin int, root_out List<int>, trees List<List<int>>, edges List<List<int>>, decls List<List<int>>, rows List<List<int>>, diagnostic List<List<int>>, captures_out List<List<int>>) int {
+    let _p = pg.len()
+    if (mode != 0) { return -10 }
+    if (!frontend_contract_matches()) { return -10 }
+    if (paged_check_layout(src, 32768) != 0) { return -9 }
+    if (root_out.len() != 1 || trees.len() != 0 || edges.len() != 0 || decls.len() != 0 || rows.len() != 0 || diagnostic.len() != 0 || captures_out.len() != 0) { return -9 }
+    var t_int = paged_new()
+    var ef_int = paged_new()
+    var decls_int = paged_new()
+    var diag_int = paged_new()
+    var captures = paged_new()
+    var meta = List<int>.new()
+    meta.push(0)
+    let rc = frontend_parse_core(mode, src, t_int, ef_int, decls_int, diag_int, captures, meta)
+    if (rc < 0) { return rc }
+    let root = meta.get(0)
+    let src_len = paged_len_with(src, 32768)
+    if (paged_len(captures) > 0) {
+        if (project_format_text(t_int, decls_int, captures) != 0) { return -1 }
+    }
+    var internal_rows = paged_new()
+    let nrows = project_ast(t_int, ef_int, decls_int, root, src_len, id, origin, internal_rows)
+    if (nrows < 0) { return -1 }
+    if (paged_to_host_checked(diag_int, diagnostic) < 0) { return -9 }
+    if (paged_to_host_checked(internal_rows, rows) < 0) { return -9 }
+    if (paged_to_host_checked(t_int, trees) < 0) { return -9 }
+    if (paged_to_host_checked(ef_int, edges) < 0) { return -9 }
+    if (paged_to_host_checked(decls_int, decls) < 0) { return -9 }
+    if (paged_to_host_checked(captures, captures_out) < 0) { return -9 }
+    root_out.set(0, root)
+    return nrows
+}
+
+// CST arena accessors on host 32768-page arenas.
+pub fn frontend_cst_stride() int { return 8 }
+pub fn frontend_cst_node_count(t List<List<int>>) int { return paged_len(t) / 8 }
+pub fn frontend_cst_edge_count(ef List<List<int>>) int { return paged_len(ef) / 2 }
+pub fn frontend_cst_kind(t List<List<int>>, n int) int { return paged_get(t, n * 8) }
+pub fn frontend_cst_start(t List<List<int>>, n int) int { return paged_get(t, n * 8 + 1) }
+pub fn frontend_cst_len(t List<List<int>>, n int) int { return paged_get(t, n * 8 + 2) }
+pub fn frontend_cst_first_child(t List<List<int>>, n int) int { return paged_get(t, n * 8 + 3) }
+pub fn frontend_cst_child_count(t List<List<int>>, n int) int { return paged_get(t, n * 8 + 4) }
+pub fn frontend_cst_expected(t List<List<int>>, n int) int { return paged_get(t, n * 8 + 5) }
+pub fn frontend_cst_flags(t List<List<int>>, n int) int { return paged_get(t, n * 8 + 6) }
+pub fn frontend_cst_decl(t List<List<int>>, n int) int { return paged_get(t, n * 8 + 7) }
+pub fn frontend_cst_child(t List<List<int>>, ef List<List<int>>, n int, k int) int {
+    return paged_get(ef, (paged_get(t, n * 8 + 3) + k) * 2)
+}
+pub fn frontend_cst_field(ef List<List<int>>, e int) int { return paged_get(ef, e * 2 + 1) }
+pub fn frontend_cst_abs_start(t List<List<int>>, decls List<List<int>>, n int) int {
+    let d = paged_get(t, n * 8 + 7)
+    var base = 0
+    if (d > 0) { base = paged_get(decls, (d - 1) * 3) }
+    return base + paged_get(t, n * 8 + 1)
+}
+pub fn frontend_cst_abs_end(t List<List<int>>, decls List<List<int>>, n int) int {
+    return frontend_cst_abs_start(t, decls, n) + paged_get(t, n * 8 + 2)
+}
+
+pub fn frontend_cst_canonical(t List<List<int>>, ef List<List<int>>, decls List<List<int>>, root int) Str {
+    var rows = List<Str>.new()
+    var sn = paged_new()
+    var sd = paged_new()
+    paged_push(sn, root)
+    paged_push(sd, 0)
+    var depth = 1
+    var visited = 0
+    let limit = (paged_len(t) / 8) * 4 + 16
+    for (depth > 0) {
+        visited = visited + 1
+        if (visited > limit) { return "CYCLE" }
+        let node = paged_get(sn, depth - 1)
+        let d = paged_get(sd, depth - 1)
+        depth = depth - 1
+        var line = List<Str>.new()
+        var i = 0
+        for (i < d) {
+            line.push(" ")
+            i = i + 1
+        }
+        line.push("n")
+        line.push(rt_int_to_str(paged_get(t, node * 8)))
+        let fl = paged_get(t, node * 8 + 6)
+        if ((fl & flag_missing()) != 0) { line.push("!") }
+        if ((fl & flag_error()) != 0) { line.push("^") }
+        if ((fl & flag_trivia()) != 0) { line.push("~") }
+        if ((fl & flag_generated()) != 0) { line.push("+") }
+        line.push(":[")
+        line.push(rt_int_to_str(frontend_cst_abs_start(t, decls, node)))
+        line.push(",")
+        line.push(rt_int_to_str(frontend_cst_abs_end(t, decls, node)))
+        line.push(") exp=")
+        line.push(rt_int_to_str(paged_get(t, node * 8 + 5)))
+        line.push(" f=[")
+        let cc = paged_get(t, node * 8 + 4)
+        let fc = paged_get(t, node * 8 + 3)
+        var k = 0
+        for (k < cc) {
+            line.push(rt_int_to_str(paged_get(ef, (fc + k) * 2 + 1)))
+            line.push(",")
+            k = k + 1
+        }
+        line.push("]\n")
+        rows.push(join_rows(line, line.len()))
+        var c = cc - 1
+        for (c >= 0) {
+            let cn = paged_get(ef, (fc + c) * 2)
+            if (depth == paged_len(sn)) {
+                paged_push(sn, cn)
+                paged_push(sd, d + 1)
+            } else {
+                paged_set(sn, depth, cn)
+                paged_set(sd, depth, d + 1)
+            }
+            depth = depth + 1
+            c = c - 1
+        }
+    }
+    return join_rows(rows, rows.len())
+}
+
+// 10-col AST canonical text on host 32768-page rows (same format as
+// `aac/source/source_ast.at::ast_canonical`).
+pub fn frontend_ast_canonical(ast List<List<int>>) Str {
+    var rows = List<Str>.new()
+    rows.push("AST\n")
+    var base = 0
+    let total = paged_len(ast)
+    for (base < total) {
+        let parent = rt_int_to_str(paged_get(ast, base + 0))
+        let field = paged_get(ast, base + 1)
+        var role = "_"
+        if (field >= 0) { role = field_name(field) }
+        let kind = ast_kind_name(paged_get(ast, base + 2))
+        let flags = rt_int_to_str(paged_get(ast, base + 3))
+        let st = rt_int_to_str(paged_get(ast, base + 4))
+        let en = rt_int_to_str(paged_get(ast, base + 5))
+        let sid = rt_int_to_str(paged_get(ast, base + 6))
+        let oid = rt_int_to_str(paged_get(ast, base + 7))
+        rows.push(parent + " " + role + " " + kind + " " + st + ".." + en + " " + sid + " " + oid + " " + flags + "\n")
+        base = base + 10
+    }
+    return join_rows(rows, rows.len())
+}
+
+// Raw diagnostics renderer on host 32768-page rows (stride 4:
+// [kind, start, end, param]).
+pub fn frontend_render_diagnostics(dmsg List<List<int>>) Str {
+    var rows = List<Str>.new()
+    var i = 0
+    let dn = paged_len(dmsg) / 4
+    for (i < dn) {
+        let kind = paged_get(dmsg, i * 4)
+        let st = paged_get(dmsg, i * 4 + 1)
+        let en = paged_get(dmsg, i * 4 + 2)
+        let param = paged_get(dmsg, i * 4 + 3)
+        var msg = ""
+        if (kind == 2) { msg = "recovered at malformed `" + rule_name(param) + "`" }
+        if (kind == 3) { msg = "skipped unexpected token at top level" }
+        if (kind == 4) { msg = "root parse failed; partial error tree" }
+        if (kind == 5) { msg = "trailing unparsed tokens" }
+        if (kind == 6) { msg = "rule `" + rule_name(param) + "` recurses without consuming input (left recursion)" }
+        if (kind == 7) { msg = "unknown rule #" + rt_int_to_str(param) }
+        if (kind == 8) { msg = "expected `" + ctx_spelling(param) + "` at the declared `" + ctx_role(param) + "` slot" }
+        if (kind == 9) { msg = "unexpected token in " + rule_expect(param) }
+        if (kind == 10) { msg = "source.fstr-syntax malformed format string" }
+        if (kind == 11) { msg = "expected `}` before end of source" }
+        rows.push(rt_int_to_str(st) + ".." + rt_int_to_str(en) + " " + msg + "\n")
+        i = i + 1
+    }
+    return join_rows(rows, rows.len())
+}
+
+// Role extraction from host 10-col AST rows into 5-col role rows
+// [row_idx, kind_id, role_id, start, end]. Delegates to the generated
+// `aace_gen_ast.at::extract_domain_role_rows` (single source; no inline copy).
+pub fn frontend_extract_domain_role_rows(ast List<List<int>>, out List<List<int>>) int {
+    if (out.len() != 0) { return -1 }
+    // The generated module stores its AST and output on the internal 256-elem
+    // page layout while this adapter runs on the host 32768-elem layout.
+    var internal_in = paged_new()
+    if (paged_from_host_checked(ast, internal_in) < 0) { return -1 }
+    var internal_out = paged_new()
+    let n = gen_extract_domain_role_rows(internal_in, internal_out)
+    if (n < 0) { return n }
+    if (paged_to_host_checked(internal_out, out) < 0) { return -1 }
+    return n
+}
+
+pub fn frontend_domain_roles_canonical(drows List<List<int>>) Str {
+    var rows = List<Str>.new()
+    let total = paged_len(drows) / 5
+    var i = 0
+    for (i < total) {
+        let b = i * 5
+        let row_idx = paged_get(drows, b)
+        let kind_id = paged_get(drows, b + 1)
+        let role_id = paged_get(drows, b + 2)
+        let st = paged_get(drows, b + 3)
+        let en = paged_get(drows, b + 4)
+        rows.push(rt_int_to_str(row_idx) + " " + ast_kind_name(kind_id) + " " + domain_role_name(role_id) + " " + rt_int_to_str(st) + ".." + rt_int_to_str(en) + "\n")
+        i = i + 1
+    }
+    return join_rows(rows, rows.len())
+}

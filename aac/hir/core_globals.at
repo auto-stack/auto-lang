@@ -7,7 +7,7 @@ use app.binding.take_step
 use app.initializers.global_layout_stride
 use app.initializers.global_symbol
 use app.semantic_tree.span_text
-use app.syntax_frontend.str_to_bytes
+use app.semantic_frontend.frontend_str_to_bytes as str_to_bytes
 use app.types.integer_type
 
 // Source rows occupy [0, rows). Literal carrier expressions occupy the next

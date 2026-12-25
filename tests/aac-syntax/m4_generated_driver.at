@@ -1,0 +1,124 @@
+// PLAN-1423 (F-01): standalone semantic driver wired ONLY to the 5 real
+// unmodified generated modules (`aace_frontend_rt`, `aace_gen_kinds`,
+// `aace_gen_lexer`, `aace_gen_parser`, `aace_gen_ast`) via
+// `aace_generated_frontend.at` (`app.semantic_frontend`).
+// Zero handwritten `syntax_*.at` or `source_ast.at` modules enter this closure.
+
+use app.aace_frontend_rt.paged_to_host_checked
+use app.aace_frontend_rt.rt_int_to_str
+use app.aace_frontend_rt.rt_str_to_paged_bytes
+use app.binding.bind_source
+use app.core_hir.checked_core_atom
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_new
+use app.semantic_tree.active_frontend_contract
+use app.semantic_tree.active_frontend_id
+use app.semantic_tree.add_module_name
+use app.semantic_tree.append_source
+use app.semantic_tree.build_child_index
+use app.semantic_tree.parse_semantic_source
+use app.typecheck.infer_source
+use std.time.mono_ms
+
+fn hex_nibble(n int) Str {
+    let table = "0123456789abcdef"
+    return table.slice(n, n + 1).clone()
+}
+
+fn paged_to_hex(p List<List<int>>) Str {
+    let n = paged_len(p)
+    var out = ""
+    var i = 0
+    for (i < n) {
+        let b = paged_get(p, i)
+        out = out + hex_nibble((b / 16) % 16) + hex_nibble(b % 16)
+        i = i + 1
+    }
+    return out
+}
+
+fn run_pipeline(src_text Str, mode Str) Str {
+    var internal_src = rt_str_to_paged_bytes(src_text)
+    var src_host = paged_new()
+    if (paged_to_host_checked(internal_src, src_host) < 0) {
+        return "ERROR frontend.layout\n"
+    }
+
+    var pg = List<int>.new()
+    var firsts = paged_new()
+    var nullable = paged_new()
+    var rows = paged_new()
+    var diag = paged_new()
+    let parsed = parse_semantic_source(pg, 0, src_host, 0, 0, rows, diag, firsts, nullable)
+    if (parsed == -10) { return "ERROR frontend.contract\n" }
+    if (parsed == -9) { return "ERROR frontend.layout\n" }
+    if (parsed == -3) { return "ERROR resource.source\n" }
+    if (parsed == -4) { return "ERROR source.utf8\n" }
+    if (parsed == -7 && paged_len(diag) >= 3) {
+        let ds = paged_get(diag, 1)
+        let de = paged_get(diag, 2)
+        // PLAN-1431 (V-03): EVERY raw diagnostic follows the first one (no cut).
+        var all = "ERROR source.syntax 0 " + rt_int_to_str(ds) + ".." + rt_int_to_str(de)
+        var di = 0
+        for (di < paged_len(diag) / 4) {
+            all = all + " | " + rt_int_to_str(paged_get(diag, di * 4)) + " " + rt_int_to_str(paged_get(diag, di * 4 + 1)) + ".." + rt_int_to_str(paged_get(diag, di * 4 + 2))
+            di = di + 1
+        }
+        return all + "\n"
+    }
+    if (parsed < 0) { return "ERROR source.projection " + rt_int_to_str(parsed) + "\n" }
+
+    var proj_src = paged_new()
+    var proj_ast = paged_new()
+    var bases = paged_new()
+    var roots = paged_new()
+    var modules = paged_new()
+    add_module_name(modules, "app.main")
+    if (!append_source(src_host, rows, proj_src, proj_ast, bases, roots)) {
+        return "ERROR resource.source\n"
+    }
+    var links = paged_new()
+    if (!build_child_index(proj_ast, links)) { return "ERROR resource.ast\n" }
+
+    var decls = paged_new()
+    var uses = paged_new()
+    var mappings = paged_new()
+    var note = List<Str>.new()
+    var errors = List<int>.new()
+    var fuel = List<int>.new()
+    fuel.push(8000000)
+    let started = mono_ms()
+    if (started < 0i64) { return "ERROR os.clock\n" }
+    let deadline = started + 5000i64 + paged_len(proj_src).to(i64) * 64i64
+    var foreign_names = paged_new()
+    let b = bind_source(pg, proj_ast, links, proj_src, modules, roots, false, foreign_names, decls, uses, mappings, note, errors, fuel, deadline)
+    if (b != 0) { return "ERROR bind " + rt_int_to_str(b) + "\n" }
+
+    var facts = paged_new()
+    var types = paged_new()
+    var foreign_sigs = paged_new()
+    var foreign_layouts = paged_new()
+    let t = infer_source(pg, proj_ast, links, proj_src, decls, uses, mappings, foreign_sigs, foreign_layouts, facts, types, errors, fuel, deadline)
+    if (t != 0) { return "ERROR typecheck " + rt_int_to_str(t) + "\n" }
+
+    var layouts = paged_new()
+    var abc = paged_new()
+    var globals_out = List<Str>.new()
+    var control = 0
+    if (mode == "mir") { control = 4 }
+    let doc = checked_core_atom(pg, proj_ast, links, proj_src, roots, modules, decls, uses, mappings, facts, types, layouts, fuel, deadline, errors, control, abc, "main", globals_out)
+    if (doc.len() == 0) { return "ERROR hir " + rt_int_to_str(errors.get(1)) + "\n" }
+    if (control == 4) {
+        return doc + "ABC_HEX=" + paged_to_hex(abc) + "\n"
+    }
+    return doc
+}
+
+fn main() Str {
+    let hdr = "ID=" + active_frontend_id() + " CV=" + rt_int_to_str(active_frontend_contract()) + "\n"
+    let ok_hir = run_pipeline("fn main() int { return 2 + 3 * 4 }\n", "hir")
+    let ok_mir = run_pipeline("fn main() int { return 2 + 3 * 4 }\n", "mir")
+    let bad = run_pipeline("fn main() int { return 2 + 3 * 4\n", "mir")
+    return hdr + "===OK_HIR===\n" + ok_hir + "===OK_MIR===\n" + ok_mir + "===BAD===\n" + bad
+}

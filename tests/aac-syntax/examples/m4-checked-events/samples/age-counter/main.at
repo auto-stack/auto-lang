@@ -1,0 +1,22 @@
+node Counter {
+    msg Msg {
+        Add(int)
+        Reset
+    }
+    model {
+        count int = 0
+        last int = 0
+    }
+    on Tick { count = count + 1 }
+    on {
+        .Add(delta) -> {
+            .count += delta
+            .last = delta
+        }
+        .Reset -> {
+            .count = 0
+            .last = 0
+        }
+    }
+    view { text "c" {} }
+}

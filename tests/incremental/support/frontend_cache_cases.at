@@ -1,0 +1,247 @@
+// PLAN-1444 incremental store test support: drives the production
+// `aac/store/frontend_cache.at` record/admission/publish functions with one
+// valid record and one-field mutations (each outer integrity recomputed),
+// returning the exact `<admission code>,<axis>` observations for the Rust
+// conformance test. Test-support only; no production logic lives here.
+use app.frontend_cache.frontend_cache_record
+use app.frontend_cache.frontend_cache_resign
+use app.frontend_cache.frontend_cache_admit_report
+use app.frontend_cache.frontend_cache_publish_code
+use app.frontend_cache.frontend_cache_prepare_ok
+use app.frontend_cache.frontend_cache_deps
+use app.frontend_cache.frontend_cache_key
+use app.frontend_cache.frontend_cache_build_key
+use app.store.frontend_identity_key
+use app.store.restore_frontend_admit
+use app.store.restore_bound_admit
+use app.store.bound_build_identity
+use app.query.frontend_fact_key
+use app.query.frontend_reuse_bound
+use app.digest.blake3_hex
+use std.conv.from_int
+use std.text.split
+use std.text.starts_with
+
+fn d_schema() Str { return "schema-v2" }
+fn d_profile() Str { return "auto" }
+fn d_overlay() Str { return "ov-a" }
+fn d_dialect() Str { return "roles-a" }
+fn d_gen() Str { return "gen-a" }
+fn d_art() Str { return "art-a" }
+fn d_build_schema() Str { return "build-schema-v1" }
+fn d_target() Str { return "target-a" }
+fn d_stdlib() Str { return "stdlib-a" }
+fn d_grammar() Str { return "grammar-a" }
+fn d_impl() Str { return "impl-a" }
+fn d_bridge() Str { return "bridge-a" }
+fn d_tool() Str { return "tool-a" }
+fn d_query() Str { return "parse-cst" }
+fn d_input() Str { return blake3_hex("source-a") }
+fn d_payload() Str { return "-1 10 0 4 0 -1" }
+
+fn d_fk() Str { return frontend_identity_key(d_schema(), d_profile(), d_overlay(), d_dialect(), d_gen(), d_art()) }
+fn d_bk() Str { return frontend_cache_build_key(d_build_schema(), d_target(), d_stdlib(), d_grammar(), d_impl(), d_bridge()) }
+fn d_deps() Str { return frontend_cache_deps(bound_build_identity(d_bk(), d_fk()), d_tool()) }
+
+fn record_with(payload Str, nodes int, source_len int, valid_until int, diag_count int, gen Str, impl_id Str, tool Str, target Str, input Str) Str {
+    return frontend_cache_record(d_schema(), d_profile(), d_overlay(), d_dialect(), gen, d_art(), d_build_schema(), target, d_stdlib(), d_grammar(), impl_id, d_bridge(), tool, input, d_query(), payload, source_len, nodes, valid_until, diag_count)
+}
+
+fn base_record() Str {
+    return record_with(d_payload(), 1, 4, 100, 0, d_gen(), d_impl(), d_tool(), d_target(), d_input())
+}
+
+fn admit_with(record Str, gen Str, impl_id Str, tool Str, target Str, input Str, deps Str, now int, cancelled int) Str {
+    return frontend_cache_admit_report(record, d_schema(), d_profile(), d_overlay(), d_dialect(), gen, d_art(), d_build_schema(), target, d_stdlib(), d_grammar(), impl_id, d_bridge(), tool, input, d_query(), deps, 4, now, cancelled)
+}
+
+fn admit(record Str, now int, cancelled int) Str {
+    return admit_with(record, d_gen(), d_impl(), d_tool(), d_target(), d_input(), d_deps(), now, cancelled)
+}
+
+fn join_lines(lines List<Str>) Str {
+    var out = ""
+    var first = 1
+    for (lines.len() > 0) {
+        let line = lines.remove(0)
+        if (first == 0) { out = out + "\n" }
+        out = out + line.clone()
+        first = 0
+    }
+    return out
+}
+
+fn field_of(record Str, name Str) Str {
+    let prefix = name.clone() + "="
+    var lines = split(record.clone(), "\n")
+    for (lines.len() > 0) {
+        let line = lines.remove(0)
+        if (starts_with(line.clone(), prefix.clone())) {
+            return line.slice(prefix.len(), line.len()).clone()
+        }
+    }
+    return ""
+}
+
+// Change exactly one `field=value` line, leaving every other provenance field
+// untouched, then recompute the outer integrity.
+fn mutate(record Str, field Str, newv Str) Str {
+    let prefix = field.clone() + "="
+    var lines = split(record.clone(), "\n")
+    var kept = List<Str>.new()
+    for (lines.len() > 0) {
+        let line = lines.remove(0)
+        if (starts_with(line.clone(), prefix.clone())) {
+            kept.push(prefix.clone() + newv.clone())
+        } else {
+            kept.push(line.move)
+        }
+    }
+    return frontend_cache_resign(join_lines(kept))
+}
+
+// Replace or drop one exact line (version marker, payload line, whole field).
+fn swap_line(record Str, oldline Str, newline Str) Str {
+    var lines = split(record.clone(), "\n")
+    var kept = List<Str>.new()
+    for (lines.len() > 0) {
+        let line = lines.remove(0)
+        if (starts_with(line.clone(), oldline.clone()) && line.len() == oldline.len()) {
+            if (newline.len() > 0) { kept.push(newline.clone()) }
+        } else {
+            kept.push(line.move)
+        }
+    }
+    return join_lines(kept)
+}
+
+pub fn axes_a_report() Str {
+    let base = base_record()
+    var out = admit(mutate(base.clone(), "schema", "schema-v3"), 100, 0)
+    out = out + "|" + admit(mutate(base.clone(), "profile", "manual"), 100, 0)
+    return out
+}
+
+pub fn axes_b_report() Str {
+    let base = base_record()
+    var out = admit(mutate(base.clone(), "overlay_order", "ov-b"), 100, 0)
+    out = out + "|" + admit(mutate(base.clone(), "dialect_map", "roles-b"), 100, 0)
+    return out
+}
+
+pub fn axes_c_report() Str {
+    let base = base_record()
+    var out = admit(mutate(base.clone(), "generator", "gen-b"), 100, 0)
+    out = out + "|" + admit(mutate(base.clone(), "artifact_digest", "art-b"), 100, 0)
+    return out
+}
+
+pub fn build_identity_report() Str {
+    let base = base_record()
+    var out = admit(mutate(base.clone(), "impl", "impl-b"), 100, 0)
+    out = out + "|" + admit(mutate(base.clone(), "tool", "tool-b"), 100, 0)
+    out = out + "|" + admit(mutate(base.clone(), "target", "target-b"), 100, 0)
+    return out
+}
+
+pub fn input_deps_missing_report() Str {
+    let base = base_record()
+    var out = admit_with(base.clone(), d_gen(), d_impl(), d_tool(), d_target(), blake3_hex("source-b"), d_deps(), 100, 0)
+    out = out + "|" + admit(mutate(base.clone(), "deps", blake3_hex("deps-b")), 100, 0)
+    out = out + "|" + admit_with(base.clone(), "", d_impl(), d_tool(), d_target(), d_input(), d_deps(), 100, 0)
+    out = out + "|" + admit(mutate(base.clone(), "generator", ""), 100, 0)
+    return out
+}
+
+pub fn expiry_cancel_report() Str {
+    let base = base_record()
+    var out = admit(base.clone(), 100, 0)
+    out = out + "|" + admit(base.clone(), 101, 0)
+    out = out + "|" + admit(base.clone(), 100, 1)
+    return out
+}
+
+pub fn corrupt_payload_report() Str {
+    let base = base_record()
+    let raw = swap_line(base.clone(), d_payload(), "-1 10 0 4 0 -2")
+    var out = admit(raw, 100, 0)
+    let truncated = record_with("-1 10 0 4 0", 1, 4, 100, 0, d_gen(), d_impl(), d_tool(), d_target(), d_input())
+    out = out + "|" + admit(truncated, 100, 0)
+    let badref = record_with("-2 10 0 4 0 -1", 1, 4, 100, 0, d_gen(), d_impl(), d_tool(), d_target(), d_input())
+    out = out + "|" + admit(badref, 100, 0)
+    return out
+}
+
+pub fn coverage_diag_envelope_report() Str {
+    let base = base_record()
+    var out = admit(mutate(base.clone(), "node_count", "2"), 100, 0)
+    out = out + "|" + admit(mutate(base.clone(), "diag_count", "1"), 100, 0)
+    let badver = frontend_cache_resign(swap_line(base.clone(), "ac1444-cst/1", "ac1444-cst/2"))
+    out = out + "|" + admit(badver, 100, 0)
+    let missing = frontend_cache_resign(swap_line(base.clone(), "tool=" + d_tool(), ""))
+    out = out + "|" + admit(missing, 100, 0)
+    return out
+}
+
+pub fn publish_report() Str {
+    let base = base_record()
+    var out = from_int(frontend_cache_publish_code(base.clone(), 4, 0, 0, 1, 1, 1))
+    out = out + "," + from_int(frontend_cache_publish_code(base.clone(), 4, 1, 0, 1, 1, 1))
+    out = out + "," + from_int(frontend_cache_publish_code(base.clone(), 4, 0, 1, 1, 1, 1))
+    out = out + "," + from_int(frontend_cache_publish_code(base.clone(), 4, 0, 0, 0, 1, 1))
+    out = out + "," + from_int(frontend_cache_publish_code(base.clone(), 4, 0, 0, 1, 0, 1))
+    out = out + "," + from_int(frontend_cache_publish_code(base.clone(), 4, 0, 0, 1, 1, 0))
+    out = out + "," + from_int(frontend_cache_publish_code("", 4, 0, 0, 1, 1, 1))
+    let truncated = record_with("-1 10 0 4 0", 1, 4, 100, 0, d_gen(), d_impl(), d_tool(), d_target(), d_input())
+    out = out + "," + from_int(frontend_cache_publish_code(truncated, 4, 0, 0, 1, 1, 1))
+    return out
+}
+
+// The control required by V-02: holding the build key fixed while the
+// generated frontend changes must refuse; dropping the frontend comparison
+// (frontend_same forced to 1 in the old entry) would wrongly admit.
+pub fn comparator_report() Str {
+    let base = base_record()
+    let changed = admit_with(base.clone(), "gen-b", d_impl(), d_tool(), d_target(), d_input(), d_deps(), 100, 0)
+    let stored_bk = field_of(base.clone(), "build_key")
+    let stored_fk = d_fk()
+    let bound = bound_build_identity(stored_bk.clone(), stored_fk.clone())
+    let fk_changed = frontend_identity_key(d_schema(), d_profile(), d_overlay(), d_dialect(), "gen-b", d_art())
+    let bk = stored_bk
+    let bound_admit = restore_bound_admit(bound.clone(), bk.clone(), fk_changed.clone(), 1, 1, 1, 1, 1, 0)
+    let no_compare = restore_frontend_admit(1, 1, 1, 1, 1, 1, 1, 0)
+    let stored_fact = frontend_fact_key(d_query(), "cst", bk.clone(), d_input(), d_deps(), d_fk())
+    let cur_deps = frontend_cache_deps(bound_build_identity(bk.clone(), fk_changed.clone()), d_tool())
+    let cur_fact = frontend_fact_key(d_query(), "cst", bk, d_input(), cur_deps, fk_changed)
+    let reuse = frontend_reuse_bound(stored_fact, cur_fact, 1, 1, 1, 0)
+    return changed + "|" + from_int(bound_admit) + "|" + from_int(no_compare) + "|" + from_int(reuse)
+}
+
+// One publish attempt of `candidate`: the REAL guarded publish code decides;
+// the local model advances the visible generation only on code 0.
+fn generation_attempt(out Str, visible Str, candidate Str, source_len int, label Str, cancelled int, stale_version int, restore_ok int, commit_ok int) Str {
+    let code = frontend_cache_publish_code(candidate, source_len, cancelled, stale_version, restore_ok, commit_ok, 1)
+    var vis = visible
+    if (code == 0) { vis = label }
+    return out + from_int(code) + ":" + vis + "|"
+}
+
+// PLAN-1453 V-05 policy sequence: the visible generation advances only on a
+// fully successful publish. An interrupted write (restore failed), a
+// cancelled, a stale and a failed-commit attempt of the new generation keep
+// the old one visible; once the new generation is visible, the old one
+// published as stale or with a failed restore cannot displace it.
+pub fn generation_sequence_report() Str {
+    let old = base_record()
+    let new = record_with("-1 10 0 8 0 -1", 1, 8, 100, 0, d_gen(), d_impl(), d_tool(), d_target(), blake3_hex("source-b"))
+    var out = from_int(frontend_cache_prepare_ok(old.clone(), 4)) + "," + from_int(frontend_cache_prepare_ok(new.clone(), 8)) + "|"
+    out = generation_attempt(out, "old", new.clone(), 8, "new", 0, 0, 0, 1)
+    out = generation_attempt(out, "old", new.clone(), 8, "new", 1, 0, 1, 1)
+    out = generation_attempt(out, "old", new.clone(), 8, "new", 0, 1, 1, 1)
+    out = generation_attempt(out, "old", new.clone(), 8, "new", 0, 0, 1, 0)
+    out = generation_attempt(out, "old", new.clone(), 8, "new", 0, 0, 1, 1)
+    out = generation_attempt(out, "new", old.clone(), 4, "old", 0, 1, 1, 1)
+    out = generation_attempt(out, "new", old.clone(), 4, "old", 0, 0, 0, 1)
+    out = generation_attempt(out, "new", new.clone(), 8, "new", 0, 0, 1, 1)
+    return out
+}

@@ -1,0 +1,1193 @@
+// PLAN-1430: checked event entry over the shared domain gate and checked HIR.
+// The audit entry materializes the full `domain_event_report`; the
+// diagnostics entry exposes the same scanner's DOMAIN-DIAG lines; the
+// handler gate calls the shared dispatch check before any checked code is
+// published. All are production AACE callers of `app.domains`.
+
+use app.domains.domain_event_report
+use app.domains.domain_event_diagnostics
+use app.domains.domain_check_dispatch
+use app.domains.domain_event_refusals
+use app.domains.append_all_str
+use app.domains.event_code_component_event
+use app.domains.event_code_duplicate_message
+use app.domains.event_code_unsupported_payload
+use app.domains.event_code_type_mismatch
+use app.domains.event_code_budget
+use app.domains.event_rows_stride
+use app.typecheck.mismatch_explicit
+use std.conv.from_int
+use app.typecheck.event_argument_lane
+use app.typecheck.event_argument_lane_accepts
+use app.typecheck.event_handler_for_message
+use app.typecheck.event_handler_param_for
+use app.typecheck.event_call_variant
+use app.paged.paged_new
+use app.paged.paged_len
+use app.paged.paged_get
+use app.paged.paged_push
+use app.binding.decl_category
+use app.binding.decl_name
+use app.binding.enclosing_domain_node
+use app.binding.handler_param_rows
+use app.binding.message_payload_types
+use app.binding.message_variant_row
+use app.binding.parameter_decl
+use app.binding.local_let_decl
+use app.binding.local_var_decl
+use app.binding.global_var_decl
+use app.binding.field_decl
+use app.binding.constant_decl
+use app.binding.variant_decl
+use app.binding.function_decl
+use app.binding.method_decl
+use app.semantic_tree.module_name_at
+use app.semantic_tree.source_id
+use app.semantic_tree.span_text
+use app.types.integer_type
+use app.types.boolean_type
+use app.types.owned_text_type
+use app.types.text_view_type
+use app.types.char_type
+use app.types.i8_type
+use app.types.u8_type
+use app.types.u32_type
+use app.types.i64_type
+use app.types.u64_type
+use app.types.f32_type
+use app.types.f64_type
+use app.types.unit_type
+use app.types.primitive
+use app.semantic_tree.child_with_kind
+use app.semantic_tree.child_with_role
+use app.semantic_tree.first_child
+use app.semantic_tree.next_sibling
+use app.semantic_tree.end_of
+use app.semantic_tree.kind
+use app.semantic_tree.kind_is
+use app.semantic_tree.parent
+use app.semantic_tree.row_count
+use app.semantic_tree.spelling
+use app.semantic_tree.start_of
+
+pub fn checked_event_audit(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, fuel List<int>, deadline i64) Str {
+    return domain_event_report(pg, ast, links, src, modules, fuel, deadline)
+}
+
+pub fn checked_event_diagnostics(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, fuel List<int>, deadline i64) Str {
+    return domain_event_diagnostics(pg, ast, links, src, modules, fuel, deadline)
+}
+
+pub fn checked_event_gate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, node_row int, msg_name Str, arg_count int, arg_start int, arg_end int, effects List<int>, diag_out List<Str>, fuel List<int>, deadline i64) int {
+    return domain_check_dispatch(pg, ast, links, src, node_row, msg_name, arg_count, arg_start, arg_end, effects, diag_out, fuel, deadline)
+}
+
+pub fn event_refusal_duplicate() int { return -4 }
+
+// Integer refusal the checked HIR publishes for a structured event
+// diagnostic: the shared type code for value mismatches, the domain codes
+// for declaration and dispatch refusals. The exact string code, author span
+// and stage stay in the structured `diag_out` triple.
+pub fn event_refusal_code(code Str) int {
+    if (code == "source.type-mismatch" || code == "source.age.handler-parameter-type") { return mismatch_explicit() }
+    if (code == "source.age.msg-duplicate") { return event_refusal_duplicate() }
+    if (code == "source.age.component-unsupported") { return -2 }
+    if (code == "domain.budget") { return -3 }
+    return -1
+}
+
+fn checked_event_node_row(pg List<int>, ast List<List<int>>, row int) int {
+    var at = parent(ast, row)
+    for (at >= 0) {
+        let k = kind(pg, ast, at)
+        if (k == "age-node-item" || k == "age-node-c-item" || k == "age-pub-node-item") { return at }
+        at = parent(ast, at)
+    }
+    return -1
+}
+
+fn checked_event_param_count(pg List<int>, ast List<List<int>>, links List<List<int>>, handler int) int {
+    let params = child_with_role(pg, ast, links, handler, "params")
+    if (params < 0) { return 0 }
+    var count = 0
+    var child = first_child(links, params)
+    for (child >= 0) {
+        let k = kind(pg, ast, child)
+        if (k == "age-handler-param-name") { count = count + 1 }
+        if (k == "age-on-handler-param-tail") { count = count + 1 }
+        child = next_sibling(links, child)
+    }
+    return count
+}
+
+// Publication gate for one event program, run by `checked_core_atom` before
+// any executable result exists. Stage `domain` owns the declaration audit
+// (duplicate variants, unknown messages, arity, repeated binders, field
+// targets); stage `domain` also owns the dispatch-shaped view of every
+// declared handler; stage `typecheck` owns declared-versus-annotated payload
+// disagreements. `diag_out` receives the first refusal as
+// `[code, start..end, message, stage]`; the return value is
+// `event_refusal_code` of that code, or 0.
+pub fn checked_event_program_gate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, fuel List<int>, deadline i64, diag_out List<Str>) int {
+    var structured = List<Str>.new()
+    let refused = domain_event_refusals(pg, ast, links, src, modules, fuel, deadline, structured)
+    if (refused > 0) {
+        let code = structured.remove(0)
+        let refusal = event_refusal_code(code.clone())
+        var stage = "domain"
+        if (code == "source.age.handler-parameter-type") { stage = "typecheck" }
+        let span = structured.remove(0)
+        let tail = structured.remove(0)
+        diag_out.push(code.move)
+        diag_out.push(span.move)
+        diag_out.push(tail.move)
+        diag_out.push(stage.move)
+        return refusal
+    }
+    // The declaration audit is clean: every handler is also seen through the
+    // dispatch gate, so a declared handler can never bind an undeclared or
+    // ambiguous message.
+    let dispatch = checked_event_handlers_gate(pg, ast, links, src, fuel, deadline, diag_out)
+    if (dispatch != 0) {
+        diag_out.push("domain")
+        return dispatch
+    }
+    return 0
+}
+
+// Run the shared dispatch gate over every declared handler in the program
+// (widget `.Msg(...) ->` and direct `on Msg { ... }` forms). A node-level
+// rejection (unknown message, duplicate variant, arity, unsupported payload
+// carrier) is reported at the handler message span and refuses the candidate
+// before any executable code is published. The returned refusal is the
+// shared domain code (with `effects[0] = 0`); the dispatch gate never
+// reimplements the value type table.
+pub fn checked_event_handlers_gate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, fuel List<int>, deadline i64, diag_out List<Str>) int {
+    var row = 0
+    let count = row_count(ast)
+    for (row < count) {
+        let form = kind(pg, ast, row)
+        if (form == "age-on-widget-handler" || form == "age-on-member") {
+            let node = checked_event_node_row(pg, ast, row)
+            let msg = child_with_role(pg, ast, links, row, "msg")
+            // Direct `on <name> { ... }` also names lifecycle hooks (`on Tick`)
+            // that carry no message variant; only a declared variant is a
+            // domain message the dispatch gate can validate.
+            var declared_by_form = form == "age-on-widget-handler"
+            if (!declared_by_form && node >= 0 && msg >= 0) {
+                declared_by_form = message_variant_row(pg, ast, links, src, node, msg) >= 0
+            }
+            if (declared_by_form && node >= 0 && msg >= 0) {
+                var effects = List<int>.new()
+                effects.push(0)
+                let msg_text = spelling(src, ast, msg)
+                let rc = domain_check_dispatch(pg, ast, links, src, node, msg_text.clone(), checked_event_param_count(pg, ast, links, row), start_of(ast, msg), end_of(ast, msg), effects, diag_out, fuel, deadline)
+                if (rc != 0) { return rc }
+            }
+        }
+        row = row + 1
+    }
+    return 0
+}
+
+// Shared typecheck gate for one dispatched event argument: the payload type
+// declared by the message variant is compared with the argument lane through
+// the shared lane rules (promotion, own/view text, enum discriminant). The
+// rejection names `mismatch_explicit()` (`source.type-mismatch`) and points at
+// the author argument span; the declaration association stays in the tail.
+pub fn checked_event_dispatch_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, facts List<List<int>>, types List<List<int>>, node_row int, msg_name Str, arg_lane_word Str, arg_index int, arg_start int, arg_end int, effects List<int>, diag_out List<Str>, fuel List<int>, deadline i64) int {
+    if (effects.len() > 0) { effects.set(0, 0) }
+    let arg_lane = event_argument_lane(arg_lane_word)
+    if (arg_lane <= 0) {
+        diag_out.push("source.type-mismatch")
+        diag_out.push(from_int(arg_start) + ".." + from_int(arg_end))
+        diag_out.push("unsupported event argument lane")
+        return mismatch_explicit()
+    }
+    let handler = event_handler_for_message(pg, ast, links, src, node_row, msg_name.clone())
+    if (handler < 0) {
+        diag_out.push("source.age.component-event")
+        diag_out.push(from_int(arg_start) + ".." + from_int(arg_end))
+        diag_out.push("no handler binds message " + msg_name.clone())
+        return -1
+    }
+    let param = event_handler_param_for(pg, ast, links, handler, arg_index)
+    if (param < 0) {
+        diag_out.push("source.age.component-event")
+        diag_out.push(from_int(arg_start) + ".." + from_int(arg_end))
+        diag_out.push("handler declares no payload slot " + from_int(arg_index))
+        return -1
+    }
+    let accepted = event_argument_lane_accepts(pg, ast, links, facts, types, declarations, arg_lane, param)
+    if (!accepted) {
+        diag_out.push("source.type-mismatch")
+        diag_out.push(from_int(arg_start) + ".." + from_int(arg_end))
+        diag_out.push("event payload argument " + from_int(arg_index) + " of message " + msg_name.clone() + " disagrees with slot " + from_int(arg_index) + " at declaration " + from_int(start_of(ast, param)) + ".." + from_int(end_of(ast, param)))
+        return mismatch_explicit()
+    }
+    return 0
+}
+
+// Dispatch entry for one authored event call: the domain gate owns message
+// identity, duplicate declarations, argument count and payload carriers
+// (stage `domain`, reported at the author argument span `arg_start..arg_end`
+// with the declaration span kept in the message); the shared type rules own
+// every argument value (stage `typecheck`, one author span per argument).
+// A refusal leaves `effects[0] = 0`: nothing is published or executed.
+// `arg_lanes` carries the shared lane word of each argument, `arg_spans` the
+// flat `[start0, end0, start1, end1, ...]` author spans and
+// `site_start..site_end` the authored dispatch site itself, which is the
+// author span of an argument-less call.
+pub fn checked_event_dispatch(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, facts List<List<int>>, types List<List<int>>, node_row int, msg_name Str, arg_lanes List<Str>, arg_spans List<int>, site_start int, site_end int, effects List<int>, diag_out List<Str>, fuel List<int>, deadline i64) int {
+    if (effects.len() > 0) { effects.set(0, 0) }
+    let arg_count = arg_lanes.len()
+    var arg_start = site_start
+    var arg_end = site_end
+    if (arg_count > 0 && arg_spans.len() >= arg_count * 2) {
+        arg_start = arg_spans.get(0)
+        arg_end = arg_spans.get(arg_count * 2 - 1)
+    }
+    var domain_diag = List<Str>.new()
+    let domain_rc = domain_check_dispatch(pg, ast, links, src, node_row, msg_name.clone(), arg_count, arg_start, arg_end, effects, domain_diag, fuel, deadline)
+    if (domain_rc != 0) {
+        append_all_str(diag_out, domain_diag)
+        diag_out.push("domain")
+        return domain_rc
+    }
+    var index = 0
+    for (index < arg_count) {
+        var type_diag = List<Str>.new()
+        // An argument without its own span is reported at the dispatch site.
+        var a_start = site_start
+        var a_end = site_end
+        if (arg_spans.len() >= (index + 1) * 2) {
+            a_start = arg_spans.get(index * 2)
+            a_end = arg_spans.get(index * 2 + 1)
+        }
+        let rc = checked_event_dispatch_type(pg, ast, links, src, declarations, facts, types, node_row, msg_name.clone(), arg_lanes.remove(0), index, a_start, a_end, effects, type_diag, fuel, deadline)
+        if (rc != 0) {
+            append_all_str(diag_out, type_diag)
+            diag_out.push("typecheck")
+            return rc
+        }
+        index = index + 1
+    }
+    return 0
+}
+
+// Render one structured refusal `[code, start..end, message, stage]` as the
+// diagnostic record handed to the source diagnostic entry (PLAN-1431).
+pub fn checked_event_diag_record(diag List<Str>) Str {
+    if (diag.len() < 4) { return "" }
+    let code = diag.remove(0)
+    let span = diag.remove(0)
+    let tail = diag.remove(0)
+    let stage = diag.remove(0)
+    return "EVENT-DIAG " + code + " " + span + " " + stage + " " + tail
+}
+
+// ---------------------------------------------------------------------------
+// PLAN-1450: checked-event export for an out-of-process consumer.
+//
+// Every record is projected after the real declaration/binding/type passes
+// from the production AST and tables: message declarations and payload slots,
+// handler parameter bindings, send sites and their checked argument
+// expressions, identifier bindings, field/index steps, condition branches and
+// inline closure context. Send sites cross the shared `checked_event_dispatch`
+// gate, so missing handlers, wrong arity and payload mismatches are refused by
+// the same domain/type rules the in-process probes use. No diagnostic text or
+// self-reported probe lane is parsed back into the projection.
+//
+// Output is TAB-separated, one record per line. Free text is escaped as
+// `\\`, `\t`, `\n`, `\r`:
+//   EVENT-EXPORT\t1\t<result>\t<checker>\t<component>\t<instance>\t<node>\t<nodes>
+//   EVENT-NODE\t<component>\t<row>\t<module>\t<start>\t<end>\t<slice>
+//   EVENT-MSG\t<node>\t<msg>\t<row>\t<module>\t<start>\t<end>\t<slots>\t<slice>
+//   EVENT-SLOT\t<node>\t<msg>\t<index>\t<type>\t<module>\t<start>\t<end>\t<slice>
+//   EVENT-HANDLER\t<node>\t<msg>\t<row>\t<form>\t<module>\t<start>\t<end>\t<params>\t<slice>
+//   EVENT-PARAM\t<node>\t<msg>\t<index>\t<name>\t<module>\t<start>\t<end>\t<type>\t<lane>\t<slice>
+//   EVENT-CLOSURE\t<node>\t<row>\t<module>\t<start>\t<end>\t<slice>
+//   EVENT-SEND\t<id>\t<node>\t<kind>\t<msg>\t<variant_row>\t<handler_row>\t<closure_row>\t<module>\t<start>\t<end>\t<args>\t<slice>
+//   EVENT-ARG\t<id>\t<index>\t<kind>\t<module>\t<start>\t<end>\t<type>\t<lane>\t<slice>
+//   EVENT-BIND\t<id>\t<arg>\t<name>\t<use_module>\t<use_start>\t<use_end>\t<target_kind>\t<target_row>\t<target_module>\t<target_start>\t<target_end>\t<type>\t<lane>\t<shadow>\t<name_slice>
+//   EVENT-FIELD\t<id>\t<arg>\t<name>\t<module>\t<start>\t<end>\t<receiver>\t<type>\t<lane>
+//   EVENT-INDEX\t<id>\t<arg>\t<module>\t<start>\t<end>\t<type>\t<lane>\t<slice>
+//   EVENT-BRANCH\t<id>\t<arg>\t<which>\t<module>\t<start>\t<end>\t<type>\t<lane>\t<slice>
+//   EVENT-PLACEHOLDER\t<id>\t<arg>\t<name>\t<module>\t<start>\t<end>\t<type>\t<lane>
+//   EVENT-DIAG\t<code>\t<stage>\t<module>\t<start>\t<end>\t<tail>\t<site_row>
+// A relative range outside the site module or a non-located refusal is written
+// with module `?` and `-1`/`-1`; no position is guessed.
+
+pub fn event_export_version() Str { return "m4ce-event/1" }
+
+fn ev_escape(text Str) Str {
+    var out = ""
+    let n = text.len()
+    var i = 0
+    var run = 0
+    for (i < n) {
+        let c = text.char_at(i).to_codepoint()
+        if (c == 9 || c == 10 || c == 13 || c == 92) {
+            out = out + text.slice(run, i).clone()
+            if (c == 9) { out = out + "\\t" }
+            if (c == 10) { out = out + "\\n" }
+            if (c == 13) { out = out + "\\r" }
+            if (c == 92) { out = out + "\\\\" }
+            run = i + 1
+        }
+        i = i + 1
+    }
+    return out + text.slice(run, n).clone()
+}
+
+fn ev_span_text(src List<List<int>>, start int, end int) Str {
+    return ev_escape(span_text(src, start, end))
+}
+
+fn ev_module(bases List<List<int>>, modules List<List<int>>, ast List<List<int>>, row int) Str {
+    let id = source_id(ast, row)
+    if (id < 0 || id >= paged_len(bases)) { return "?" }
+    return module_name_at(modules, id)
+}
+
+fn ev_file_start(bases List<List<int>>, ast List<List<int>>, row int) int {
+    let id = source_id(ast, row)
+    if (id < 0 || id >= paged_len(bases)) { return -1 }
+    return start_of(ast, row) - paged_get(bases, id)
+}
+
+fn ev_file_end(bases List<List<int>>, ast List<List<int>>, row int) int {
+    let id = source_id(ast, row)
+    if (id < 0 || id >= paged_len(bases)) { return -1 }
+    return end_of(ast, row) - paged_get(bases, id)
+}
+
+fn ev_node_name(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, node int) Str {
+    let name = child_with_role(pg, ast, links, node, "name")
+    if (name < 0) { return "" }
+    return spelling(src, ast, name)
+}
+
+fn ev_unquote(text Str) Str {
+    let n = text.len()
+    if (n >= 2 && text.char_at(0).to_codepoint() == 34 && text.char_at(n - 1).to_codepoint() == 34) {
+        return text.slice(1, n - 1).clone()
+    }
+    return text.clone()
+}
+
+fn ev_is_node_kind(pg List<int>, ast List<List<int>>, row int) bool {
+    return kind_is(pg, ast, row, "age-node-item") || kind_is(pg, ast, row, "age-node-c-item") || kind_is(pg, ast, row, "age-pub-node-item")
+}
+
+fn ev_selected_node(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, component Str, count_out List<int>) int {
+    var found = -1
+    var total = 0
+    var matches = 0
+    var row = 0
+    for (row < row_count(ast)) {
+        if (ev_is_node_kind(pg, ast, row)) {
+            total = total + 1
+            if (ev_node_name(pg, ast, links, src, row) == component) {
+                found = row
+                matches = matches + 1
+            }
+        }
+        row = row + 1
+    }
+    count_out.push(total)
+    if (matches != 1) { return -1 }
+    return found
+}
+
+fn ev_lane_word(lane int) Str {
+    if (lane == integer_type()) { return "int" }
+    if (lane == boolean_type()) { return "bool" }
+    if (lane == owned_text_type()) { return "Str" }
+    if (lane == text_view_type()) { return "str" }
+    if (lane == char_type()) { return "char" }
+    if (lane == i8_type()) { return "i8" }
+    if (lane == u8_type()) { return "u8" }
+    if (lane == u32_type()) { return "u32" }
+    if (lane == i64_type()) { return "i64" }
+    if (lane == u64_type()) { return "u64" }
+    if (lane == f32_type()) { return "f32" }
+    if (lane == f64_type()) { return "f64" }
+    return ""
+}
+
+fn ev_type_name(lane int) Str {
+    if (lane == owned_text_type() || lane == text_view_type()) { return "str" }
+    let word = ev_lane_word(lane)
+    if (word.len() > 0) { return word }
+    if (lane == unit_type()) { return "void" }
+    return "type#" + from_int(lane)
+}
+
+fn ev_decl_kind(category int) Str {
+    if (category == function_decl()) { return "function" }
+    if (category == parameter_decl()) { return "parameter" }
+    if (category == local_let_decl()) { return "local-let" }
+    if (category == local_var_decl()) { return "local-var" }
+    if (category == constant_decl()) { return "const" }
+    if (category == global_var_decl()) { return "global-var" }
+    if (category == field_decl()) { return "field" }
+    if (category == method_decl()) { return "method" }
+    if (category == variant_decl()) { return "variant" }
+    return "other"
+}
+
+fn ev_expr_lane(pg List<int>, ast List<List<int>>, links List<List<int>>, facts List<List<int>>, row int) int {
+    if (row < 0) { return 0 }
+    var stack = List<int>.new()
+    stack.push(row)
+    var steps = 0
+    for (stack.len() > 0 && steps < 256) {
+        let cur = stack.remove(0)
+        let lane = paged_get(facts, cur)
+        if (lane > 0) { return lane }
+        var ch = first_child(links, cur)
+        for (ch >= 0) {
+            stack.push(ch)
+            ch = next_sibling(links, ch)
+        }
+        steps = steps + 1
+    }
+    return 0
+}
+
+fn ev_placeholder_at(pg List<int>, ast List<List<int>>, links List<List<int>>, row int) int {
+    var at = row
+    var guard = 0
+    for (at >= 0 && guard < 12) {
+        let k = kind(pg, ast, at)
+        if (k == "event-index-tok" || k == "child-event-payload") { return 1 }
+        if (k == "age-child-event-payload" || k == "age-event-arg" || k == "expr" || k == "unary-expr" || k == "postfix-expr" || k == "atom-expr") {
+            at = first_child(links, at)
+            guard = guard + 1
+        } else {
+            return 0
+        }
+    }
+    return 0
+}
+
+fn ev_contains_kind(pg List<int>, ast List<List<int>>, links List<List<int>>, root int, wanted Str) int {
+    if (root < 0) { return 0 }
+    let lo = start_of(ast, root)
+    let hi = end_of(ast, root)
+    var r = root
+    for (r < row_count(ast) && start_of(ast, r) < hi) {
+        if (start_of(ast, r) >= lo && kind(pg, ast, r) == wanted) { return 1 }
+        r = r + 1
+    }
+    return 0
+}
+
+fn ev_parse_uint(text Str, at int, end int) int {
+    if (at >= end) { return -1 }
+    var value = 0
+    var i = at
+    for (i < end) {
+        let c = text.char_at(i).to_codepoint()
+        if (c < 48 || c > 57) { return -1 }
+        value = value * 10 + (c - 48)
+        i = i + 1
+    }
+    return value
+}
+
+fn ev_parse_span_relative(text Str, base int, out List<int>) int {
+    let n = text.len()
+    var dots = -1
+    var i = 0
+    for (i < n) {
+        if (i + 1 < n && text.char_at(i).to_codepoint() == 46 && text.char_at(i + 1).to_codepoint() == 46) {
+            dots = i
+            break
+        }
+        i = i + 1
+    }
+    if (dots <= 0) { return 0 }
+    let a = ev_parse_uint(text.clone(), 0, dots)
+    let b = ev_parse_uint(text.clone(), dots + 2, n)
+    if (a < 0 || b < 0 || a < base || b < base) { return 0 }
+    out.push(a - base)
+    out.push(b - base)
+    return 1
+}
+
+fn ev_shadow_flag(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, node int, category int, name Str) int {
+    if (category != local_let_decl() && category != local_var_decl() && category != parameter_decl()) { return 0 }
+    let end = end_of(ast, node)
+    var row = node + 1
+    for (row < row_count(ast) && start_of(ast, row) < end) {
+        if (kind(pg, ast, row) == "age-model-field") {
+            let f = child_with_role(pg, ast, links, row, "field")
+            if (f >= 0 && spelling(src, ast, f) == name) { return 1 }
+        }
+        row = row + 1
+    }
+    return 0
+}
+
+fn ev_msg_token(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, row int) int {
+    let k = kind(pg, ast, row)
+    if (k == "age-on-message") { return child_with_role(pg, ast, links, row, "message") }
+    if (k == "age-event-binding" || k == "age-child-event-binding" || k == "age-input-event-binding") {
+        return child_with_role(pg, ast, links, row, "msg")
+    }
+    if (k == "call") {
+        let postfix = call_postfix_checked(pg, ast, links, row)
+        if (postfix >= 0) {
+            let atom = first_child(links, postfix)
+            if (atom >= 0) {
+                let leading = child_with_kind(pg, ast, links, atom, "leading-dot")
+                if (leading >= 0) { return child_with_role(pg, ast, links, leading, "member") }
+            }
+        }
+    }
+    return -1
+}
+
+fn call_postfix_checked(pg List<int>, ast List<List<int>>, links List<List<int>>, call int) int {
+    var unary = first_child(links, call)
+    if (unary < 0) { return -1 }
+    var postfix = child_with_kind(pg, ast, links, unary, "postfix-expr")
+    if (postfix < 0) { postfix = child_with_kind(pg, ast, links, unary, "condition-postfix") }
+    return postfix
+}
+
+fn ev_msg_name(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, row int) Str {
+    let tok = ev_msg_token(pg, ast, links, src, row)
+    if (tok < 0) { return "" }
+    return ev_unquote(spelling(src, ast, tok))
+}
+
+fn ev_closure_row(pg List<int>, ast List<List<int>>, node int, row int) int {
+    var at = parent(ast, row)
+    for (at >= 0 && at != node) {
+        if (kind(pg, ast, at) == "age-inline-lambda") { return at }
+        at = parent(ast, at)
+    }
+    return -1
+}
+
+fn ev_send_kind(pg List<int>, ast List<List<int>>, node int, row int) Str {
+    let k = kind(pg, ast, row)
+    if (k == "age-on-message") { return "direct-message" }
+    if (k == "age-event-binding") { return "event-binding" }
+    if (k == "age-child-event-binding") { return "child-event" }
+    if (k == "age-input-event-binding") { return "input-event" }
+    if (ev_closure_row(pg, ast, node, row) >= 0) { return "closure-call" }
+    return "event-call"
+}
+
+fn ev_slot_word(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, variant int, index int) Str {
+    if (variant < 0) { return "" }
+    var slots = paged_new()
+    let n = message_payload_types(pg, ast, links, variant, slots)
+    if (index < 0 || index >= n) { return "" }
+    let row = paged_get(slots, index)
+    let text = spelling(src, ast, row)
+    return ev_lane_word(primitive(ev_unquote(text)))
+}
+
+fn ev_messages_for_node(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, modules List<List<int>>, node int, component Str) Str {
+    var out = ""
+    let end = end_of(ast, node)
+    var row = node + 1
+    for (row < row_count(ast) && start_of(ast, row) < end) {
+        if (kind(pg, ast, row) == "age-msg-variant") {
+            let name_row = child_with_role(pg, ast, links, row, "name")
+            if (name_row >= 0) {
+                let name = ev_unquote(spelling(src, ast, name_row))
+                var slots = paged_new()
+                let count = message_payload_types(pg, ast, links, row, slots)
+                out = out + "EVENT-MSG\t" + ev_escape(component.clone()) + "\t" + ev_escape(name.clone()) + "\t" + from_int(row) + "\t" + ev_module(bases, modules, ast, row) + "\t" + from_int(ev_file_start(bases, ast, row)) + "\t" + from_int(ev_file_end(bases, ast, row)) + "\t" + from_int(count) + "\t" + ev_span_text(src, start_of(ast, row), end_of(ast, row)) + "\n"
+                var i = 0
+                for (i < count) {
+                    let slot = paged_get(slots, i)
+                    out = out + "EVENT-SLOT\t" + ev_escape(component.clone()) + "\t" + ev_escape(name.clone()) + "\t" + from_int(i) + "\t" + ev_escape(spelling(src, ast, slot)) + "\t" + ev_module(bases, modules, ast, slot) + "\t" + from_int(ev_file_start(bases, ast, slot)) + "\t" + from_int(ev_file_end(bases, ast, slot)) + "\t" + ev_span_text(src, start_of(ast, slot), end_of(ast, slot)) + "\n"
+                    i = i + 1
+                }
+            }
+        }
+        row = row + 1
+    }
+    return out
+}
+
+fn ev_handlers_for_node(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, modules List<List<int>>, facts List<List<int>>, node int, component Str) Str {
+    var out = ""
+    let end = end_of(ast, node)
+    var row = node + 1
+    for (row < row_count(ast) && start_of(ast, row) < end) {
+        let k = kind(pg, ast, row)
+        if (k == "age-on-widget-handler" || k == "age-on-member") {
+            let msg = child_with_role(pg, ast, links, row, "msg")
+            if (msg >= 0) {
+                let name = ev_unquote(spelling(src, ast, msg))
+                var params = paged_new()
+                let count = handler_param_rows(pg, ast, links, row, params)
+                out = out + "EVENT-HANDLER\t" + ev_escape(component.clone()) + "\t" + ev_escape(name.clone()) + "\t" + from_int(row) + "\t" + k + "\t" + ev_module(bases, modules, ast, row) + "\t" + from_int(ev_file_start(bases, ast, row)) + "\t" + from_int(ev_file_end(bases, ast, row)) + "\t" + from_int(count) + "\t" + ev_span_text(src, start_of(ast, row), end_of(ast, row)) + "\n"
+                var i = 0
+                for (i < count) {
+                    let p = paged_get(params, i)
+                    let pname = spelling(src, ast, p)
+                    let lane = paged_get(facts, p)
+                    out = out + "EVENT-PARAM\t" + ev_escape(component.clone()) + "\t" + ev_escape(name.clone()) + "\t" + from_int(i) + "\t" + ev_escape(pname) + "\t" + ev_module(bases, modules, ast, p) + "\t" + from_int(ev_file_start(bases, ast, p)) + "\t" + from_int(ev_file_end(bases, ast, p)) + "\t" + ev_type_name(lane) + "\t" + from_int(lane) + "\t" + ev_span_text(src, start_of(ast, p), end_of(ast, p)) + "\n"
+                    i = i + 1
+                }
+            }
+        }
+        row = row + 1
+    }
+    return out
+}
+
+fn ev_closures_for_node(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, modules List<List<int>>, node int, component Str) Str {
+    var out = ""
+    let end = end_of(ast, node)
+    var row = node + 1
+    for (row < row_count(ast) && start_of(ast, row) < end) {
+        if (kind(pg, ast, row) == "age-inline-lambda") {
+            out = out + "EVENT-CLOSURE\t" + ev_escape(component.clone()) + "\t" + from_int(row) + "\t" + ev_module(bases, modules, ast, row) + "\t" + from_int(ev_file_start(bases, ast, row)) + "\t" + from_int(ev_file_end(bases, ast, row)) + "\t" + ev_span_text(src, start_of(ast, row), end_of(ast, row)) + "\n"
+        }
+        row = row + 1
+    }
+    return out
+}
+
+fn ev_collect_on_message_args(pg List<int>, ast List<List<int>>, links List<List<int>>, args int, roots List<int>, ph List<int>) int {
+    if (args < 0) { return 0 }
+    var c = first_child(links, args)
+    for (c >= 0) {
+        let k = kind(pg, ast, c)
+        if (k != "comma") {
+            var cand = c
+            if (k == "age-on-message-arg-tail") {
+                var v = child_with_role(pg, ast, links, c, "value")
+                if (v < 0) {
+                    var ch = first_child(links, c)
+                    for (ch >= 0) {
+                        if (kind(pg, ast, ch) != "comma") { v = ch; break }
+                        ch = next_sibling(links, ch)
+                    }
+                }
+                cand = v
+            }
+            if (cand >= 0) {
+                roots.push(cand)
+                ph.push(ev_placeholder_at(pg, ast, links, cand))
+            }
+        }
+        c = next_sibling(links, c)
+    }
+    return roots.len()
+}
+
+fn ev_collect_event_binding_args(pg List<int>, ast List<List<int>>, links List<List<int>>, args int, roots List<int>, ph List<int>) int {
+    if (args < 0) { return 0 }
+    var c = first_child(links, args)
+    for (c >= 0) {
+        let k = kind(pg, ast, c)
+        if (k == "age-event-arg") {
+            var cand = first_child(links, c)
+            for (cand >= 0 && (kind(pg, ast, cand) == "lparen" || kind(pg, ast, cand) == "comma")) {
+                cand = next_sibling(links, cand)
+            }
+            if (cand >= 0) {
+                roots.push(cand)
+                ph.push(ev_placeholder_at(pg, ast, links, cand))
+            }
+        }
+        c = next_sibling(links, c)
+    }
+    return roots.len()
+}
+
+fn ev_collect_child_event_args(pg List<int>, ast List<List<int>>, links List<List<int>>, row int, roots List<int>, ph List<int>) int {
+    var payload = child_with_kind(pg, ast, links, row, "age-child-event-payload")
+    if (payload < 0) { payload = child_with_kind(pg, ast, links, row, "child-event-payload") }
+    if (payload >= 0) {
+        roots.push(payload)
+        ph.push(1)
+    }
+    return roots.len()
+}
+
+fn ev_collect_input_event_args(pg List<int>, ast List<List<int>>, links List<List<int>>, row int, roots List<int>, ph List<int>) int {
+    var c = first_child(links, row)
+    for (c >= 0) {
+        let k = kind(pg, ast, c)
+        if (k == "age-input-event-arg") {
+            var cand = child_with_role(pg, ast, links, c, "value")
+            if (cand < 0) { cand = first_child(links, c) }
+            if (cand >= 0) {
+                roots.push(cand)
+                ph.push(ev_placeholder_at(pg, ast, links, cand))
+            }
+        }
+        if (k == "child-event-payload" || k == "age-child-event-payload") {
+            roots.push(c)
+            ph.push(1)
+        }
+        c = next_sibling(links, c)
+    }
+    return roots.len()
+}
+
+fn ev_collect_call_args(pg List<int>, ast List<List<int>>, links List<List<int>>, args int, roots List<int>, ph List<int>) int {
+    if (args < 0) { return 0 }
+    var c = first_child(links, args)
+    for (c >= 0) {
+        let k = kind(pg, ast, c)
+        var arg = -1
+        if (k == "arg") { arg = c }
+        if (k == "arg-tail") { arg = child_with_kind(pg, ast, links, c, "arg") }
+        if (arg >= 0) {
+            let cand = first_child(links, arg)
+            if (cand >= 0) {
+                roots.push(cand)
+                ph.push(ev_placeholder_at(pg, ast, links, cand))
+            }
+        }
+        c = next_sibling(links, c)
+    }
+    return roots.len()
+}
+
+fn ev_branch_value(pg List<int>, ast List<List<int>>, links List<List<int>>, wrapper int) int {
+    if (wrapper < 0) { return -1 }
+    var v = child_with_role(pg, ast, links, wrapper, "value")
+    if (v >= 0) { return v }
+    var c = first_child(links, wrapper)
+    for (c >= 0) {
+        let k = kind(pg, ast, c)
+        if (k != "else" && k != "lbrace" && k != "rbrace" && k != "if") { return c }
+        c = next_sibling(links, c)
+    }
+    return -1
+}
+
+fn ev_branch_line(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, modules List<List<int>>, facts List<List<int>>, send_id int, arg_idx int, which Str, expr_row int) Str {
+    if (expr_row < 0) { return "" }
+    let lane = ev_expr_lane(pg, ast, links, facts, expr_row)
+    return "EVENT-BRANCH\t" + from_int(send_id) + "\t" + from_int(arg_idx) + "\t" + which + "\t" + ev_module(bases, modules, ast, expr_row) + "\t" + from_int(ev_file_start(bases, ast, expr_row)) + "\t" + from_int(ev_file_end(bases, ast, expr_row)) + "\t" + ev_type_name(lane) + "\t" + from_int(lane) + "\t" + ev_span_text(src, start_of(ast, expr_row), end_of(ast, expr_row)) + "\n"
+}
+
+fn ev_expr_details(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, modules List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, node int, send_id int, arg_idx int, root int) Str {
+    if (root < 0) { return "" }
+    var out = ""
+    let lo = start_of(ast, root)
+    let hi = end_of(ast, root)
+    var r = root
+    for (r < row_count(ast) && start_of(ast, r) < hi) {
+        let k = kind(pg, ast, r)
+        if (k == "ident") {
+            let target = paged_get(uses, r)
+            if (target >= 0) {
+                let name = spelling(src, ast, r)
+                let cat = decl_category(declarations, target)
+                if (cat != 0) {
+                    var tname_row = decl_name(declarations, target)
+                    if (tname_row < 0) { tname_row = target }
+                    let lane = ev_expr_lane(pg, ast, links, facts, r)
+                    let shadow = ev_shadow_flag(pg, ast, links, src, node, cat, name.clone())
+                    out = out + "EVENT-BIND\t" + from_int(send_id) + "\t" + from_int(arg_idx) + "\t" + ev_escape(name.clone()) + "\t" + ev_module(bases, modules, ast, r) + "\t" + from_int(ev_file_start(bases, ast, r)) + "\t" + from_int(ev_file_end(bases, ast, r)) + "\t" + ev_decl_kind(cat) + "\t" + from_int(target) + "\t" + ev_module(bases, modules, ast, tname_row) + "\t" + from_int(ev_file_start(bases, ast, tname_row)) + "\t" + from_int(ev_file_end(bases, ast, tname_row)) + "\t" + ev_type_name(lane) + "\t" + from_int(lane) + "\t" + from_int(shadow) + "\t" + ev_span_text(src, start_of(ast, r), end_of(ast, r)) + "\n"
+                }
+            }
+        }
+        if (k == "postfix-step") {
+            let idx = child_with_role(pg, ast, links, r, "index")
+            if (idx >= 0) {
+                let lane = ev_expr_lane(pg, ast, links, facts, idx)
+                out = out + "EVENT-INDEX\t" + from_int(send_id) + "\t" + from_int(arg_idx) + "\t" + ev_module(bases, modules, ast, idx) + "\t" + from_int(ev_file_start(bases, ast, idx)) + "\t" + from_int(ev_file_end(bases, ast, idx)) + "\t" + ev_type_name(lane) + "\t" + from_int(lane) + "\t" + ev_span_text(src, start_of(ast, idx), end_of(ast, idx)) + "\n"
+            } else {
+                var mem = child_with_role(pg, ast, links, r, "member")
+                if (mem < 0) {
+                    var c = first_child(links, r)
+                    for (c >= 0) {
+                        if (kind(pg, ast, c) == "ident") { mem = c; break }
+                        c = next_sibling(links, c)
+                    }
+                }
+                if (mem >= 0) {
+                    var parent_expr = parent(ast, r)
+                    let lane = ev_expr_lane(pg, ast, links, facts, parent_expr)
+                    let member = spelling(src, ast, mem)
+                    out = out + "EVENT-FIELD\t" + from_int(send_id) + "\t" + from_int(arg_idx) + "\t" + ev_escape(member) + "\t" + ev_module(bases, modules, ast, mem) + "\t" + from_int(ev_file_start(bases, ast, mem)) + "\t" + from_int(ev_file_end(bases, ast, mem)) + "\t" + ev_span_text(src, start_of(ast, parent_expr), start_of(ast, r)) + "\t" + ev_type_name(lane) + "\t" + from_int(lane) + "\n"
+                }
+            }
+        }
+        if (k == "age-if-expr") {
+            let cond = child_with_role(pg, ast, links, r, "cond")
+            let then_wrap = child_with_role(pg, ast, links, r, "then")
+            let else_wrap = child_with_kind(pg, ast, links, r, "age-if-else")
+            let then_expr = ev_branch_value(pg, ast, links, then_wrap)
+            var else_expr = ev_branch_value(pg, ast, links, else_wrap)
+            out = out + ev_branch_line(pg, ast, links, src, bases, modules, facts, send_id, arg_idx, "condition", cond)
+            out = out + ev_branch_line(pg, ast, links, src, bases, modules, facts, send_id, arg_idx, "then", then_expr)
+            out = out + ev_branch_line(pg, ast, links, src, bases, modules, facts, send_id, arg_idx, "else", else_expr)
+        }
+        r = r + 1
+    }
+    return out
+}
+
+fn ev_diag_line(code Str, stage Str, bases List<List<int>>, modules List<List<int>>, ast List<List<int>>, row int, rel_ok int, rel List<int>, tail Str, send_id int) Str {
+    if (rel_ok == 1 && rel.len() >= 2) {
+        return "EVENT-DIAG\t" + ev_escape(code) + "\t" + ev_escape(stage) + "\t" + ev_module(bases, modules, ast, row) + "\t" + from_int(rel.get(0)) + "\t" + from_int(rel.get(1)) + "\t" + ev_escape(tail) + "\t" + from_int(send_id) + "\n"
+    }
+    return "EVENT-DIAG\t" + ev_escape(code) + "\t" + ev_escape(stage) + "\t?\t-1\t-1\t" + ev_escape(tail) + "\t" + from_int(send_id) + "\n"
+}
+
+fn ev_emit_send(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, modules List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, types List<List<int>>, node int, send_row int, kind_word Str, msg_name Str, variant int, handler int, closure int, roots List<int>, ph List<int>, component Str, fuel List<int>, deadline i64, status List<int>, diag_out List<Str>) Str {
+    if (variant < 0) {
+        let msg_tok = ev_msg_token(pg, ast, links, src, send_row)
+        var at = send_row
+        if (msg_tok >= 0) { at = msg_tok }
+        var rel = List<int>.new()
+        rel.push(ev_file_start(bases, ast, at))
+        rel.push(ev_file_end(bases, ast, at))
+        let tail = "undeclared message " + msg_name.clone()
+        diag_out.push(ev_diag_line("source.age.component-event", "domain", bases, modules, ast, at, 1, rel, tail.clone(), send_row))
+        status.set(0, -1)
+        return ""
+    }
+    let argc = roots.len()
+    var lanes = List<Str>.new()
+    var spans = List<int>.new()
+    var arg_lines = ""
+    var details = ""
+    var i = 0
+    for (i < argc) {
+        let arow = roots.get(i)
+        let is_ph = ph.get(i)
+        var lane = 0
+        var word = ""
+        var arg_kind = "expression"
+        if (is_ph == 1) {
+            arg_kind = "placeholder"
+            word = ev_slot_word(pg, ast, links, src, variant, i)
+            lane = primitive(word.clone())
+            let slot_name = kind(pg, ast, arow)
+            details = details + "EVENT-PLACEHOLDER\t" + from_int(send_row) + "\t" + from_int(i) + "\t" + ev_escape(slot_name) + "\t" + ev_module(bases, modules, ast, arow) + "\t" + from_int(ev_file_start(bases, ast, arow)) + "\t" + from_int(ev_file_end(bases, ast, arow)) + "\t" + ev_type_name(lane) + "\t" + from_int(lane) + "\n"
+        } else {
+            lane = ev_expr_lane(pg, ast, links, facts, arow)
+            word = ev_lane_word(lane)
+            if (ev_contains_kind(pg, ast, links, arow, "age-if-expr") == 1) { arg_kind = "conditional" }
+            details = details + ev_expr_details(pg, ast, links, src, bases, modules, declarations, uses, facts, node, send_row, i, arow)
+        }
+        lanes.push(word.clone())
+        spans.push(start_of(ast, arow))
+        spans.push(end_of(ast, arow))
+        arg_lines = arg_lines + "EVENT-ARG\t" + from_int(send_row) + "\t" + from_int(i) + "\t" + arg_kind + "\t" + ev_module(bases, modules, ast, arow) + "\t" + from_int(ev_file_start(bases, ast, arow)) + "\t" + from_int(ev_file_end(bases, ast, arow)) + "\t" + ev_type_name(lane) + "\t" + from_int(lane) + "\t" + ev_span_text(src, start_of(ast, arow), end_of(ast, arow)) + "\n"
+        i = i + 1
+    }
+    var effects = List<int>.new()
+    effects.push(99)
+    var diag = List<Str>.new()
+    let rc = checked_event_dispatch(pg, ast, links, src, declarations, facts, types, node, msg_name.clone(), lanes, spans, start_of(ast, send_row), end_of(ast, send_row), effects, diag, fuel, deadline)
+    if (rc != 0) {
+        var code = "source.type-mismatch"
+        var stage = "typecheck"
+        var tail = "event dispatch refused"
+        var span_text_value = "0..0"
+        if (diag.len() >= 4) {
+            code = diag.remove(0)
+            span_text_value = diag.remove(0)
+            tail = diag.remove(0)
+            stage = diag.remove(0)
+        }
+        var rel = List<int>.new()
+        let ok = ev_parse_span_relative(span_text_value.clone(), paged_get(bases, source_id(ast, send_row)), rel)
+        diag_out.push(ev_diag_line(code, stage, bases, modules, ast, send_row, ok, rel, tail, send_row))
+        status.set(0, rc)
+        return ""
+    }
+    var body = ""
+    body = body + "EVENT-SEND\t" + from_int(send_row) + "\t" + ev_escape(component.clone()) + "\t" + kind_word + "\t" + ev_escape(msg_name) + "\t" + from_int(variant) + "\t" + from_int(handler) + "\t" + from_int(closure) + "\t" + ev_module(bases, modules, ast, send_row) + "\t" + from_int(ev_file_start(bases, ast, send_row)) + "\t" + from_int(ev_file_end(bases, ast, send_row)) + "\t" + from_int(argc) + "\t" + ev_span_text(src, start_of(ast, send_row), end_of(ast, send_row)) + "\n"
+    return body + arg_lines + details
+}
+
+fn ev_sends_for_node(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, modules List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, types List<List<int>>, node int, component Str, fuel List<int>, deadline i64, status List<int>, diag_out List<Str>) Str {
+    var out = ""
+    let end = end_of(ast, node)
+    var row = node + 1
+    for (row < row_count(ast) && start_of(ast, row) < end) {
+        if (status.get(0) == 0) {
+            var roots = List<int>.new()
+            var ph = List<int>.new()
+            var meta = List<int>.new()
+            if (ev_classify_send(pg, ast, links, src, node, row, roots, ph, meta) == 1) {
+                let msg_name = ev_send_msg_name(pg, ast, links, src, row, meta.get(0))
+                var handler = event_handler_for_message(pg, ast, links, src, node, msg_name.clone())
+                let closure = ev_closure_row(pg, ast, node, row)
+                out = out + ev_emit_send(pg, ast, links, src, bases, modules, declarations, uses, facts, types, node, row, ev_send_kind(pg, ast, node, row), msg_name.clone(), meta.get(0), handler, closure, roots, ph, component.clone(), fuel, deadline, status, diag_out)
+            }
+        }
+        row = row + 1
+    }
+    return out
+}
+
+// The message name of ONE send: an authored call names its message on the
+// declared variant row it resolved to; the statement and binding forms name
+// it on the send row itself. An unresolved call has no name.
+fn ev_send_msg_name(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, row int, variant int) Str {
+    if (kind(pg, ast, row) == "call") {
+        if (variant < 0) { return "" }
+        let name_row = child_with_role(pg, ast, links, variant, "name")
+        if (name_row < 0) { return "" }
+        return ev_unquote(spelling(src, ast, name_row))
+    }
+    return ev_msg_name(pg, ast, links, src, row)
+}
+
+// Classify AST `row` inside component `node` as ONE authored event send and
+// fill its parts: `roots` the argument expression rows, `ph` the placeholder
+// flag of each (1 = `$event` style carrier, its lane is the declared slot),
+// `meta[0]` the declared variant row (-1 = undeclared). Returns 1 for a send,
+// 0 for any other row. The five author forms are the ones the 1450 export
+// reads; nothing here reads a diagnostic or a probe.
+fn ev_classify_send(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, node int, row int, roots List<int>, ph List<int>, meta List<int>) int {
+    let k = kind(pg, ast, row)
+    var variant = -1
+    var is_send = 0
+    if (k == "age-on-message") {
+        is_send = 1
+        ev_collect_on_message_args(pg, ast, links, child_with_role(pg, ast, links, row, "args"), roots, ph)
+    }
+    if (k == "age-event-binding") {
+        is_send = 1
+        var args = child_with_kind(pg, ast, links, row, "age-event-binding-args")
+        if (args >= 0) { ev_collect_event_binding_args(pg, ast, links, args, roots, ph) }
+    }
+    if (k == "age-child-event-binding") {
+        is_send = 1
+        ev_collect_child_event_args(pg, ast, links, row, roots, ph)
+    }
+    if (k == "age-input-event-binding") {
+        is_send = 1
+        ev_collect_input_event_args(pg, ast, links, row, roots, ph)
+    }
+    if (k == "call") {
+        let ev = event_call_variant(pg, ast, links, src, row)
+        if (ev >= 0) {
+            is_send = 1
+            variant = ev
+            ev_collect_call_args(pg, ast, links, child_with_kind(pg, ast, links, row, "args"), roots, ph)
+        }
+    }
+    if (is_send == 1) {
+        let tok = ev_msg_token(pg, ast, links, src, row)
+        if (tok >= 0 && variant < 0) { variant = message_variant_row(pg, ast, links, src, node, tok) }
+    }
+    meta.push(variant)
+    return is_send
+}
+
+// ---------------------------------------------------------------------------
+// PLAN-1454: every event refusal of a WHOLE project as located rows, for the
+// standalone project check (1431). No component is selected: an editor checks
+// all of them. Every refusal is `[code, ast_row, start, end]` (`rows`, stride
+// `event_rows_stride()`): the stable code of `event_code_of`, the author row
+// the span was taken from, and that row's project-absolute byte span. The
+// consumer projects the file-relative range and validates the row; no position
+// is parsed back from a diagnostic text.
+//
+//   `checked_event_handler_rows`  the dispatch gate over every DECLARED
+//                                 handler (both forms), at the handler message
+//   `checked_event_send_rows`     every authored send through the shared
+//                                 dispatch gate, then each argument through
+//                                 the shared type rule, at the argument
+// Both return the number of rows appended; a budget exhaustion is one
+// unlocated row (`ast_row` -1). A refused send contributes no argument rows.
+// ---------------------------------------------------------------------------
+
+pub fn checked_event_handler_rows(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, fuel List<int>, deadline i64, rows List<int>) int {
+    let before = rows.len()
+    var row = 0
+    let count = row_count(ast)
+    for (row < count) {
+        let form = kind(pg, ast, row)
+        if (form == "age-on-widget-handler" || form == "age-on-member") {
+            let node = checked_event_node_row(pg, ast, row)
+            let msg = child_with_role(pg, ast, links, row, "msg")
+            var declared_by_form = form == "age-on-widget-handler"
+            if (!declared_by_form && node >= 0 && msg >= 0) {
+                declared_by_form = message_variant_row(pg, ast, links, src, node, msg) >= 0
+            }
+            if (declared_by_form && node >= 0 && msg >= 0) {
+                var effects = List<int>.new()
+                effects.push(0)
+                var diag = List<Str>.new()
+                let msg_text = spelling(src, ast, msg)
+                let rc = domain_check_dispatch(pg, ast, links, src, node, msg_text, checked_event_param_count(pg, ast, links, row), start_of(ast, msg), end_of(ast, msg), effects, diag, fuel, deadline)
+                if (rc != 0) {
+                    // `domain_event_refusal_rows` already audits `age-on-widget-handler`
+                    // for unknown, duplicate and arity; emit only unsupported payload
+                    // (`-2`) and budget (`-3`) from here for that form so the same
+                    // handler message is never refused twice.
+                    if (form != "age-on-widget-handler" || rc == -2 || rc == -3) {
+                        var code = event_code_component_event()
+                        if (rc == event_refusal_duplicate()) { code = event_code_duplicate_message() }
+                        if (rc == -2) { code = event_code_unsupported_payload() }
+                        if (rc == -3) { code = event_code_budget() }
+                        if (rc == -3) {
+                            ev_push_row(rows, code, -1, 0, 0)
+                        } else {
+                            ev_push_row(rows, code, msg, start_of(ast, msg), end_of(ast, msg))
+                        }
+                    }
+                }
+            }
+        }
+        row = row + 1
+    }
+    return (rows.len() - before) / event_rows_stride()
+}
+
+fn ev_push_row(rows List<int>, code int, ast_row int, start int, end int) int {
+    rows.push(code)
+    rows.push(ast_row)
+    rows.push(start)
+    rows.push(end)
+    return 0
+}
+
+pub fn checked_event_send_rows(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, facts List<List<int>>, types List<List<int>>, fuel List<int>, deadline i64, rows List<int>) int {
+    let before = rows.len()
+    var row = 0
+    let count = row_count(ast)
+    for (row < count) {
+        if (ev_is_node_kind(pg, ast, row)) {
+            let node = row
+            let end = end_of(ast, node)
+            var r = node + 1
+            for (r < count && start_of(ast, r) < end) {
+                var roots = List<int>.new()
+                var ph = List<int>.new()
+                var meta = List<int>.new()
+                if (ev_classify_send(pg, ast, links, src, node, r, roots, ph, meta) == 1) {
+                    var effects = List<int>.new()
+                    effects.push(0)
+                    var diag = List<Str>.new()
+                    let variant = meta.get(0)
+                    let msg_name = ev_send_msg_name(pg, ast, links, src, r, variant)
+                    // the author span of the argument list; the site itself
+                    // when the send carries no argument
+                    var a_start = start_of(ast, r)
+                    var a_end = end_of(ast, r)
+                    if (roots.len() > 0) {
+                        a_start = start_of(ast, roots.get(0))
+                        a_end = end_of(ast, roots.get(roots.len() - 1))
+                    }
+                    let drc = domain_check_dispatch(pg, ast, links, src, node, msg_name.clone(), roots.len(), a_start, a_end, effects, diag, fuel, deadline)
+                    if (drc != 0) {
+                        // an undeclared or ambiguous message names its token;
+                        // a declared message refused on arity or payload
+                        // carrier names the arguments
+                        var at = r
+                        var span_start = start_of(ast, r)
+                        var span_end = end_of(ast, r)
+                        var code = event_code_component_event()
+                        if (drc == event_refusal_duplicate()) { code = event_code_duplicate_message() }
+                        if (drc == -2) { code = event_code_unsupported_payload() }
+                        if (drc == -3) { code = event_code_budget() }
+                        if (variant < 0 && code == event_code_component_event()) {
+                            // the token the author wrote: the send row, or
+                            // the message member of an authored call
+                            let tok = ev_msg_token(pg, ast, links, src, r)
+                            at = r
+                            if (tok >= 0) { at = tok }
+                            span_start = start_of(ast, at)
+                            span_end = end_of(ast, at)
+                        } else {
+                            if (roots.len() > 0) {
+                                at = roots.get(0)
+                                span_start = a_start
+                                span_end = a_end
+                            }
+                        }
+                        ev_push_row(rows, code, at, span_start, span_end)
+                    } else {
+                        var i = 0
+                        for (i < roots.len()) {
+                            let arow = roots.get(i)
+                            var word = ""
+                            if (ph.get(i) == 1) {
+                                word = ev_slot_word(pg, ast, links, src, variant, i)
+                            } else {
+                                word = ev_lane_word(ev_expr_lane(pg, ast, links, facts, arow))
+                            }
+                            var type_diag = List<Str>.new()
+                            let rc = checked_event_dispatch_type(pg, ast, links, src, declarations, facts, types, node, msg_name.clone(), word, i, start_of(ast, arow), end_of(ast, arow), effects, type_diag, fuel, deadline)
+                            if (rc != 0) {
+                                // the refusal's own code field decides its name
+                                var code = event_code_component_event()
+                                if (type_diag.len() > 0) {
+                                    let refused = type_diag.remove(0)
+                                    if (refused == "source.type-mismatch") { code = event_code_type_mismatch() }
+                                }
+                                ev_push_row(rows, code, arow, start_of(ast, arow), end_of(ast, arow))
+                            }
+                            i = i + 1
+                        }
+                    }
+                }
+                r = r + 1
+            }
+            // rows inside `node` were just visited: skip nested nodes
+            row = end_of_row_hint(ast, node, count)
+        } else {
+            row = row + 1
+        }
+    }
+    return (rows.len() - before) / event_rows_stride()
+}
+
+// The first row at or past the end of `node`: the project walk resumes there.
+fn end_of_row_hint(ast List<List<int>>, node int, count int) int {
+    let end = end_of(ast, node)
+    var r = node + 1
+    for (r < count && start_of(ast, r) < end) {
+        r = r + 1
+    }
+    return r
+}
+
+fn ev_header(result int, component Str, instance Str, node int, nodes int) Str {
+    return "EVENT-EXPORT\t1\t" + from_int(result) + "\t" + event_export_version() + "\t" + ev_escape(component.clone()) + "\t" + ev_escape(instance) + "\t" + from_int(node) + "\t" + from_int(nodes) + "\n"
+}
+
+fn ev_header_only(result int, component Str, instance Str, node int, nodes int) Str {
+    return ev_header(result, component, instance, node, nodes)
+}
+
+pub fn checked_event_export(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, modules List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, types List<List<int>>, component Str, instance Str, fuel List<int>, deadline i64, status List<int>) Str {
+    var count_out = List<int>.new()
+    let node = ev_selected_node(pg, ast, links, src, component.clone(), count_out)
+    let nodes = count_out.get(0)
+    if (node < 0) {
+        var rel = List<int>.new()
+        let tail = "component selection is missing or ambiguous"
+        var diag = ev_diag_line("source.age.component-event", "request", bases, modules, ast, 0, 0, rel, tail.clone(), -1)
+        return ev_header_only(-2, component, instance, node, nodes) + diag
+    }
+    var body = ""
+    body = body + "EVENT-NODE\t" + ev_escape(component.clone()) + "\t" + from_int(node) + "\t" + ev_module(bases, modules, ast, node) + "\t" + from_int(ev_file_start(bases, ast, node)) + "\t" + from_int(ev_file_end(bases, ast, node)) + "\t" + ev_span_text(src, start_of(ast, node), end_of(ast, node)) + "\n"
+    body = body + ev_messages_for_node(pg, ast, links, src, bases, modules, node, component.clone())
+    body = body + ev_handlers_for_node(pg, ast, links, src, bases, modules, facts, node, component.clone())
+    body = body + ev_closures_for_node(pg, ast, links, src, bases, modules, node, component.clone())
+    var diags = List<Str>.new()
+    let sends = ev_sends_for_node(pg, ast, links, src, bases, modules, declarations, uses, facts, types, node, component.clone(), fuel, deadline, status, diags)
+    var tail_out = ""
+    for (diags.len() > 0) {
+        let d = diags.remove(0)
+        tail_out = tail_out + d.clone()
+    }
+    return ev_header(status.get(0), component, instance, node, nodes) + body + sends + tail_out
+}
