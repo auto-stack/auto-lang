@@ -6,7 +6,7 @@
 
 **收口结论。** 统一主线候选 `M5-1467-C1`（`auto-lang@9c642cd295`、`auto-parser/main@9413f7411e`、`auto-ui/master@1940ef376b`）完成 V-01～V-06 跨仓复验与 Spark 6 组冻结固定组并集（410/0/16、`gate_passed=true`），十倍号 1460 主线批量回归（`master@16fe0633b0`）0 新增红项、0 代码漂移。产品默认保持 RACE，`aace-dev@a62544e3e8` 只读保留，开放债务与 M6/M7/M8/M8.5 缺口单列交接。[执行顺序与验收依赖](#order) · [签收结论与标签清单](#signoff)。
 
-前置 1439 已用 `aac-grammar-table` 完成独立重建并退役 `generate-grammar.rs`，手写前端保留作对照。正式签收时再复核 [M4 最终交件](v06-m4-delivery-roadmap.md#exit)。
+前置 1439 已用 `aac-grammar-table` 完成独立重建并退役 `generate-grammar.rs`，手写前端保留作对照。[M4 最终交件](v06-m4-delivery-roadmap.md#exit)的联合复核见 [1467 报告](../../reports/plan-1467.md)。
 
 <a id="spark"></a>
 
@@ -25,7 +25,7 @@
 
 <a id="base"></a>
 
-**后续开发基面。** [1455 主线合流](../../reports/plan-1455.md)已于 2026-12-25 合入 `master@67eb8bdc2d` 并生效，`aace-dev@a62544e3e8` 只读保留。**M5～M8 后续案统一在 Spark Linux ARM64 从 `master` 分专树，独立复审后合回 `master`。** 1458、1459 已从 `B=80670887db` 完成迁移，1463、1464 已从 `C4=a62544e3e8` 完成迁移。1457 沿用原专树按[第 3 节](#migrate)完成复验。M5 仍须独立验收，生产默认 RACE，正式替换归 [M8.5](v06-m4-m13-platforms.md#m85)。
+**后续开发基面。** [1455 主线合流](../../reports/plan-1455.md)已于 2026-12-25 合入 `master@67eb8bdc2d` 并生效，`aace-dev@a62544e3e8` 只读保留。**M5～M8 后续案统一在 Spark Linux ARM64 从 `master` 分专树，独立复审后合回 `master`。** 1458、1459 已从 `B=80670887db` 完成迁移，1463、1464 已从 `C4=a62544e3e8` 完成迁移。1457 沿用原专树按[第 3 节](#migrate)完成复验。M5 已由 1467 独立验收，生产默认 RACE，正式替换归 [M8.5](v06-m4-m13-platforms.md#m85)。
 
 **首批交付基面。** 首批从含 1437、1438、[1440](../../plans/archive/1440-m4-aace-project-check.md) 的 `aace-dev@68a8f25d8` 起步，交接核至 `eef2784946`。沿用 1428 的 `profiles.locked.json` 对应 `auto-parser@8125b5c`，候选包单独验证。后续各案按上段选择起点，保留 1432 的语义实现、语料清单和比较器，核对 M4 后续使用的生成包与缓存差额。需要共改时明确单一负责人，合入前按差额复跑。仅在 Spark 主检出维护计划与取号。
 
@@ -90,7 +90,7 @@
 
 <a id="order"></a>
 
-### 当前执行顺序与交接
+### M5 实施顺序与交接（已完成）
 
 **第一步，六案可以并行。** 按下表分配专树，分别准备工具、材料目录、target 与缓存。使用已交付的接口，禁止互取未审提交。共享文件指定唯一负责人，重型构建与正式计时错峰。
 
@@ -113,4 +113,4 @@
 
 - **统一冻结候选 `M5-1467-C1`**：`auto-lang@9c642cd295`（相对 M5 13/13 落点 `f069d22c87` 与十倍号批次 `16fe0633b0` 零代码漂移）、`auto-parser/main@9413f7411e`（含 Parser-028，`c72274ca` 生成器源码 0 改动）、`auto-ui/master@1940ef376b`（含 UI-289～292）。前端三包与 release Gen1 与 M4 C4（`a62544e3e8`）/ 1455（`67eb8bdc2d`）逐字节一致。
 - **统一复验结论**：V-01（`profile_identity` 6/6、依赖检查 PASS/39/39、`m5-semantic-modules` 18/18、`m5-frontend-cache` 23/23）、V-02（`m5_spark_ct_entry` 8/8、`spark_hosted` 2/2、双模式 `m4::checked_events` 12/12 与 `spark_gen1` 5/5）、V-03（`auto-host-runtime` 148/148、`auto-lang-ace-host` 12/12、`m5-ace-impl` 8/8、37 处调用归位）、V-04（`m5-frontend-sdk` 19/19、`m5-dialect-rebuild` 8/8、`auto-parser` 028 4/4 + 021 2/2）、V-05（`m5-project-session` 9/9、`m5-host-session` 8/8 + `verify-joint`、`auto-ui` UI-289 10/10 / UI-292 7/7 / UI-290 10/10 / UI-291 10/10 / 默认 RACE 8/8）、V-06（Spark 6 组冻结并集 410/0/16 `gate_passed=true`）全部通过。
-- **交接与边界**：保留开放债务 `D-M4-1454-LOCKED-PROFILE-SUBSET`、`D-M4-1455-AUTOPARSER-1436-EOF`、`D-BATCH-1440-WEB-MIGRATION-HISTORY-PIN`；M6 接管 1462 五类服务/错误/所有权/资源契约缺口（含 `auto-ui` 尚未在产品路径采纳 `M5PS/1` 的边界）、1463 保留桥服务清单与 1460 `ace-source-query`/`ace-source-cte` 拆分；M7/Parser-022 接管同配置第二获准生成器替换（具名未验）、`age-h0` 1 行 `contextual-slot` 差额与完整纯 Auto 文法读入发射；完整六种适用产品组合与跨端替换仍归 [M8.5](v06-m4-m13-platforms.md#m85)，最终 `v0.6` 标签留给 M13。
+- **交接与边界**：保留开放债务 `D-M4-1454-LOCKED-PROFILE-SUBSET`、`D-M4-1455-AUTOPARSER-1436-EOF`、`D-BATCH-1440-WEB-MIGRATION-HISTORY-PIN`；[M6](v06-m6-delivery-roadmap.md#baseline) 接管 1462 五类服务/错误/所有权/资源契约缺口（含 `auto-ui` 尚未在产品路径采纳 `M5PS/1` 的边界）、1463 保留桥服务清单与 1460 `ace-source-query`/`ace-source-cte` 拆分；M7/Parser-022 接管同配置第二获准生成器替换（具名未验）、`age-h0` 1 行 `contextual-slot` 差额与完整纯 Auto 文法读入发射；完整六种适用产品组合与跨端替换仍归 [M8.5](v06-m4-m13-platforms.md#m85)，最终 `v0.6` 标签留给 M13。

@@ -6,6 +6,8 @@
 
 ## 联合 M6 · AACE 迁移前的 Rust FFI 验收（2026-12-13）
 
+[联合 M6 分批路线](v06-m6-delivery-roadmap.md)维护当前进度、依赖和出口。下表第 1 项交首批 1468，第 2～4 项由首批 1469～1471 与[第二批](v06-m6-delivery-roadmap.md#services)承接，第 5～6 项由[第三批](v06-m6-delivery-roadmap.md#exit)统一复验。
+
 [Design 78 §3](../78-v06-aace-and-product-architecture.md#ffi)规定调用边界。[M6](../../roadmap-v0.6.md#joint-m4-m13)是 v0.6 独立里程碑。1303～1312 的已交部分作为起点，原 Phase 编号保持。先读取 M4/M5 的模块清单和 [L-01～L-08](../../specs/auto-abi/ffi-capability-gap-audit.md)，按当前代码和实际调用复核。下列为待验工作，不预判旧差距全部仍在，也不要求实现任意 Rust API。
 
 | 顺序 | 分析与加固范围 | 代表性验收 |

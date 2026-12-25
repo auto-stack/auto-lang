@@ -1,6 +1,6 @@
 # 模块拆分与重构：收口战略
 
-**2026-12-25 · M5 模块化顺序。** [首批 1441～1444](v06-m5-delivery-roadmap.md#spark)已交付依赖图、离线 SDK、会话和缓存。[第二批](v06-m5-delivery-roadmap.md#second) 1458 工程会话、1459 离线升级和[第三批](v06-m5-delivery-roadmap.md#third) 1463 CT 入口、1464 语义模块均已归档。1457 是唯一待迁移案，在原树接入已验主线，按 [1464 交接](../../reports/plan-1464.md) 复验九模块、F/T 和依赖检查。1460 可同步核实现选择。1461 与 Parser-028 并行，补真实 Overlay 直读对照。1462 与 UI-292 并行，补单次 LSP 对照。[联合签收前](v06-m5-delivery-roadmap.md#order)复核交付差额，保留的 Rust 调用及替换条件交 M6、M8。
+**2026-12-26 · M5 交付与 M6 分工。** [1467 已联合签收](v06-m5-delivery-roadmap.md#signoff)。[M6 服务清单](v06-m6-delivery-roadmap.md#first)接 1441 和 1460 的调用点及 1457、1464 的装配边界。[后续拆分](v06-m6-delivery-roadmap.md#services)分别验证语义查询、CT 调度、受检执行、宿主和原生服务，记录独立装配要求及保留的 Rust 调用。
 
 **联合 M5 与 AMP。** 在已有依赖清单中区分语义查询、编译期调度、执行与结果准入。用 [AGE 编译会话](../79-amp-unified-meta-programming.md#amp-m4-m6)核对宿主能否仅凭服务接口提交包、定位诊断并释放结果。编辑后迟到的旧结果不得覆盖当前版本。将仍依赖 Rust 私有类型的调用及替换方式交给 M6。
 
