@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1464
-status: execution_done
+status: reviewed
 feature_name: "M5 · 生成前端适配层与语义树独立装配"
 author: [Codex]
 created_at: 2026-12-25
@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 4
+current_step: 5
 total_steps: 6
 ---
 
@@ -20,7 +20,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-**P0 · execution_done 4/6 · T-01～04 已在迁移提交 `N=9b518326c5` 完成并重验，待 T-05 独立复审。** 在完整受信包之外，分别验证 `semantic_frontend` 与 `semantic_tree` 所需的最小模块集合，给出真实装载、执行与拒绝依据。独立于 1457 的身份单元，不动现有发布入口。
+**P0 · reviewed 5/6 · T-05 独立终审通过（`reviewed_commit=9b518326c5`，0 阻塞发现），待 T-06 合入归档。** 在完整受信包之外，分别验证 `semantic_frontend` 与 `semantic_tree` 所需的最小模块集合，给出真实装载、执行与拒绝依据。独立于 1457 的身份单元，不动现有发布入口。
 
 ## 1. 目标
 
@@ -93,7 +93,7 @@ cargo test --offline --locked -p ace-aac-syntax-conformance --features m4-genera
 - [x] T-02 · work · 接 T-01，独立装配运行 F，核模块清单和字段角色。V-02，AC-02。
 - [x] T-03 · work · 接 T-02，运行 T、负控和完整对照，保留 W。V-03、04，AC-03、04。
 - [x] T-04 · work · 接 T-03 和 1455 生效，按 §5 迁移，核 1457 差额，重建双档并重放 V-01～04。AC-01～04。
-- [ ] T-05 · review · 接 T-04，独立复审，新增 `docs/reviews/plan-1464.md`。AC-05。
+- [x] T-05 · review · 接 T-04，独立复审，新增 `docs/reviews/plan-1464.md`。AC-05。
 - [ ] T-06 · merge · 接 T-05 通过，冻结复验，仅合回 `master`。沉淀规范、更新指南与路线，新增 `docs/reports/plan-1464.md`，归档并按守卫清理。AC-06。
 
 ## 9. 复审记录
@@ -122,6 +122,8 @@ cargo test --offline --locked -p ace-aac-syntax-conformance --features m4-genera
 - **新增单测逐例计时（`N=9b518326c5`，`test` 档，独立 `--exact` 含准备与清理，全部 ≤10.000s）**：
   `v01_strict_reopen_and_disk_refusals_aac` 0.200s、`v01_strict_reopen_and_disk_refusals_auto_plain` 0.137s、`v02_frontend_standalone_and_oracle_aac` 4.921s、`v02_frontend_standalone_and_oracle_auto_plain` 2.843s、`v02_frontend_vs_full_closure_parity_aac` 5.131s、`v02_frontend_vs_full_closure_parity_auto_plain` 3.013s、`v03_tree_standalone_and_multifile_aac` 6.478s、`v03_tree_standalone_and_multifile_auto_plain` 4.569s、`v03_tree_vs_full_closure_parity_aac` 6.807s、`v03_tree_vs_full_closure_parity_auto_plain` 4.642s、`v04_drop_required_module_aac` 3.260s、`v04_drop_required_module_auto_plain` 2.306s、`v04_hide_used_symbol_aac` 2.745s、`v04_hide_used_symbol_auto_plain` 1.910s、`v04_reverse_import_and_external_deps_aac` 5.381s、`v04_reverse_import_and_external_deps_auto_plain` 3.650s、`v04_restore_after_faults_aac` 4.260s、`v04_restore_after_faults_auto_plain` 2.960s（18/18 PASS，0 超限）。
 - **未验范围与待办**：Windows、Aunix 与 x64 ELF 归 M8.5；`cargo t all` 未触发（1464 非 10 的倍数且无具名里程碑）。待 T-05 独立复审（AC-05）及 T-06 合入 `master`、沉淀 SD-01/更新指南与路线、写报告、归档并执行守卫清理（AC-06）。
+
+2026-12-25 · stage: review · PLAN-1464 r1 · scope: final · outcome: pass · reviewed_commit: `9b518326c5a4fd39d19bbb028ccd137c3c8a8aa8` · next: merge / T-06。独立终审子代理在专树 `lang-1464/auto-lang` 核实基线链 `C4→W→N` / `M→H→N`、`H..N` 严格仅本案 5 文件、1457 登记零差额、格式与 0 新告警、无隐式构建，在新鲜目录独立重开 `aac`/`auto-plain` 并复跑全部 18 例（`0.041s～6.480s`，全部 ≤10.000s，并行 8.88s）、CLI 缺参/相对路径/错档拒绝、2 个真实消费者单测（`v01_external_reopen_aac`、`v01_ordinary_function_pair_and_checked_stage`）与 1441 依赖检查（14.77s PASS），审定 SD-01 写入目标（0 阻塞发现，3 条非阻塞注记，含 F-02 指南表格勘误于 T-06 同步校准）。详见 [独立终审报告](../reviews/plan-1464.md)。
 
 ## 10. 待澄清事项
 
