@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1458
-status: executing
+status: reviewed
 feature_name: "M5 · 工程检查与持有会话接入"
 author: [Codex]
 created_at: 2026-12-25
@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 3
+current_step: 5
 total_steps: 6
 ---
 
@@ -20,7 +20,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-**P0 · executing 3/6 · 等待 1455 生效。** T-01～03 已完成，专树保留 W=`29e436da12`。T-04 迁移复验、独立复审和主线合入待执行。把单次工程检查的真实输入、结果及发布动作接到可持有的会话。外仓接入归 1462。
+**P0 · execution_done 4/6 · 待独立复审（T-05）。** T-01～04 已完成；主线迁移提交 `0f27093d3e`（合入 `master@261030ba6a`/M2 `67eb8bdc2d`），适配最终 1440 配置/事件接口 `c4143bca94`。独立复审与合回待执行。把单次工程检查的真实输入、结果及发布动作接到可持有的会话。外仓接入归 1462。
 
 ## 1. 目标
 
@@ -87,7 +87,7 @@ T-01～03 的本树结果见 §9，T-04 迁移后须重跑 V-01～04。按本案
 - [x] T-01 · work · 接 §4，冻结单次驱动、包身份、双文件输入及预期，确定复用点。 V-01，AC-01。
 - [x] T-02 · work · 接 T-01，接通 Auto 会话与新示例，记录真实提交、完成及发布。 V-01、02，AC-01、02。
 - [x] T-03 · work · 接 T-02，补乱序、持有、释放和单次兼容试验，整理 1462 调用说明。 V-03、04，AC-02、03。
-- [ ] T-04 · work · 接 T-03 和 1455 生效记录，在原树保留工作提交 W，合入含真实合流点 M 的最新 `master`，登记迁移前后提交及差额。复核最终 1440 接口、生成包与会话源码，重建两入口。重新执行 V-01～04，提交复审。 AC-01～03。
+- [x] T-04 · work · 接 T-03 和 1455 生效记录，在原树保留工作提交 W，合入含真实合流点 M 的最新 `master`，登记迁移前后提交及差额。复核最终 1440 接口、生成包与会话源码，重建两入口。重新执行 V-01～04，提交复审。 AC-01～03。
 - [ ] T-05 · review · 接 T-04，独立重放 §7 指定用例，复核 §5，写 `docs/reviews/plan-1458.md`（新增）。AC-04。
 - [ ] T-06 · merge · 接 T-05 通过，核最终主线差额和冻结并集，按 §5 合回 `master`、沉淀规范，写 `docs/reports/plan-1458.md`（新增），更新路线、归档、守卫清理本案专树和材料。AC-05。
 
@@ -110,6 +110,17 @@ T-01～03 的本树结果见 §9，T-04 迁移后须重跑 V-01～04。按本案
 
 **2026-12-25 · 排期复核。** [1454 C4](../reports/plan-1454.md) 已签收归档，F-02 已关闭。保留最新工作提交 `29e436da12`，当前只等 1455 生效。T-04 重建单次与会话入口时核对 C4 的项目检查配置、诊断及请求身份差额。进度保持 3/6。
 
+2026-12-25 · stage: work · PLAN-1458 r1 · T-05 复审前有界修复（保持 `execution_done` 4/6，next: T-05 独立复审）。
+- **起因**：首轮 T-05 独立复审子代理在只读核对中提出疑点后因提供方拒绝请求中断（未产出复审文件、未改文件，专树 clean 停在 `c4143bca94`）。主会话据其疑点补证：`aac/source/check_response.at` 的 `outcome_status` 自 1454 起把 `CHECK event` 归为诊断，而 `aac/driver/check_session.at` 的完成判定仍只接受 `CHECK syntax|bind|typecheck`。
+- **首败**：新增 `v05_component_config_publishes_event_diagnostics_on_both_entries`（组件配置 `SelectDay` 实参互换样本），对未修复的已制备前端 `t04-m5ps-component` 运行：单次入口 `status diagnostics` / `CHECK event` 两行；会话入口 `(rc, checked, applied) = (15, 1, 0)`，预期 `(0, 1, 1)`——真实检查已执行，结果被当作工具失败丢弃。日志 `$P/t05-v05-before-fix.log`。
+- **修复**：`check_session.at` 完成判定的诊断前缀增加 `CHECK event `（单行，注释指向 `check_response.outcome_status`）。此前记录中“`check_session.at` 未改”自此不再成立：本案对其唯一改动即此行；`M4PC/1`、`project_check.at`、`check_response.at`、装配/SDK/缓存仍未改。
+- **用例调整**：`age-component` 配置经单次入口一次真实检查实测 ~8s CPU（`/usr/bin/time`：坏 8.10s、好 7.56s，与 1454 C4 接受的 v06 各例 7.6～8.2s 一致），首版 V-05 含两次单次入口组件检查，单例 15.46s 超 10s 门槛。改为 `v05_component_config_publishes_event_diagnostics`：会话入口只做一次真实组件检查，断言 `rc 0`、`seq 1`、发布计数 `2`、`outcome CHECK event 2`、两行 `source.type-mismatch` 落在 `.d`/`.s` 原文切片；单次入口对同一样本的基线由 m4pc `v06_component_config_locates_swapped_event_args` 钉住。首版“两入口逐字段一致”断言在被弃用的 15s 版本中曾实际通过。
+- **重建与制备**（`$P/t05-*`）：`m5-project-session prepare --config rules-v1` → `4b38015fd11b4257bc96d8532992e506ec2f44bb63f570d641bced7ee6ffe07c`；`--config rules-age-component-v1` → `f434e255aa035a48f7f38b8b04d171ed0ece11da54b0d68eef2876bd87ba9456`。两个 m4pc 前端身份不变（`d7aba38612bd…`、`1da2f35d68b…`），与 C4/1455 一致，证明改动未进入 1440 闭包。
+- **重跑**（dev/test 档，`--test-threads=4`）：新专测 **9 执行 / 9 通过 / 0 排除**，runner 8.29s；逐例 wall：V-01 5.65s、V-02 interleaved 1.48s、bytes/tool failures 0.74s、V-03 holds/release 1.20s、capacity/world 2.51s、V-04 entry compat 6.35s、independent repro 0.67s、拒绝帧 0.46s、V-05 0.48s（会话路径组件检查 42ms；单次入口的 ~8s 不在会话路径上）；`$P/t05-v-tests.log`。单次入口回归 **22 通过 / 0 排除**，26.17s，`$P/t05-m4pc-tests.log`；`m4::editor_diagnostics` **23 通过 / 0 失败 / 1 既有 ignored**，20.64s，`$P/t05-editor-diagnostics.log`。两项对照在修复后的 `check_session.at` 上运行，其后仅改会话专测文件。
+- **受审提交**：`plan-1458-dev@761924bd4e`（修复 `8441e25445` + 用例 `761924bd4e`，父 `c4143bca94`），`c4143bca94..HEAD` 仅 `check_session.at`、会话专测、指南三个文件；工作树 clean。T-05 独立复审须重新完整执行。
+
+2026-12-25 · stage: review · PLAN-1458 r1 · outcome: **pass** · next: T-06 合回 `master` / SD-01 / 报告 / 归档。独立终审（独立上下文复审子代理，未参与实施）对 `plan-1458-dev@761924bd4e`（基线 `H=261030ba6a`）复审通过：`H..reviewed` 仅四个文件、`Cargo.lock` 与 `M4PC/1` 零差额、树干净；复审者自制四份前端身份与 §9 记录逐位一致；独立重放会话专测 9/9（7.47s，最慢 v01 5.265s、v04 entry-compat 5.852s）、单次入口 22/22（21.10s）、`m4::editor_diagnostics` 23 通过/1 既有忽略（9.84s），0 排除；修复前反例经 `c4143bca94` 旧驱动复现 `(15,1,0)`，修复后 `(0,1,1)`；自制 M5PS/1 原始帧探针覆盖 `19`/`13`/`18`/`frontend-unknown`/无结果 `hold -7`。AC-01～AC-04 pass，AC-05（merge：固定组并集、SD-01 发布、报告与归档）pending。正式复审：[docs/reviews/plan-1458.md](../reviews/plan-1458.md)（复审提交 `a0159b0ac5`，仅文档）。非阻断发现：O-1 指南 `hold` 无结果返回码笔误（`-5` 应为 `-7`，T-06 一并订正）；O-2 SD-01 发布时须把 `CHECK event` 并入工具失败边界表述。进度 5/6。
+
 ## 10. 待澄清事项
 
 若工程请求需扩充公共协议，由会话负责人先交不兼容样本和版本方案，待接口裁定后接入。保持本案接口局限于研究入口。
@@ -117,3 +128,10 @@ T-01～03 的本树结果见 §9，T-04 迁移后须重跑 V-01～04。按本案
 2026-12-25 · stage: work · 阻塞复查（保持 `executing`，3/6）。主检出 `master@50b4fd7901`：1454 仍 `executing`（有界修复 1 关闭 F-01，`current_step: 3/6`），F-02 未修并定性需 1440/1431 配置集/检查深度设计变更（`D-M4-1454-LSP-COMPONENT-CONFIG`），故 1455 仍 `drafting` 0/7，尚未生效。按 §5 T-04 仍不可开工；W=`29e436da12` 保留于 `~/.codex/worktrees/lang-1458/auto-lang`（clean，`plan-1458-dev`），待 1454 修复通过、1455 快进落地复核并完成基面交接后再迁移复验。
 
 2026-12-25 · stage: work · 阻塞复查（保持 `executing` 3/6，W=`29e436da12`）。主检出 `master@f7deeaaebd`：1454 r2 的 T-04F 已实施 SD-01 一部分（配置表、`config-unknown`/`config-mismatch` 拒绝、AGE 事件的声明门与逐条实参类型定位），但实测 V-06 所依据的 1450 `component-selectday` 样本不被锁定生成 profile 接受，正在等待用户对“收窄 V-06 / 扩充锁定文法 / 放弃 F-02”三口径裁定；1455 仍 `drafting` 0/7，尚未生效。T-04 仍不可开工；专树 clean。
+
+2026-12-25 · stage: work · PLAN-1458 r1 · T-04 迁移复验完成（4/6，execution_done，next: T-05 独立复审）。1455 已合流落地并归档：`M2=67eb8bdc2defc925d49ea54789cf313f9e0f42ef`（第一父 `P2=1f185ec173`、第二父 `D=a62544e3e8`），快进后主线簿记 `H=261030ba6a393d756d6002f67233e966377e6c11`；1454 已归档，1455 报告 §4 登记本树迁移。
+- **迁移提交**：原树 `plan-1458-dev` 保留 W=`29e436da12`（`B=80670887db`）；`git merge --no-ff master` 得迁移提交 N=`0f27093d3e347e37ac94910949f04333f764b12f`（父序 W、H），无冲突；`git diff --name-status H..N` 仅 `A aac/driver/project_session.at`、`A docs/guides/m5-project-session.md`、`A tests/aac-syntax/examples/m5-project-session.rs`。`Cargo.lock`、测试组、产品入口与主线共享文件均由 H 继承，未手改。
+- **最终 1440 接口复核与适配**：1454 C4 使 `m4-project-check` 绑定配置表（`rules-v1`→`aac`、`rules-age-component-v1`→`age-component`、`rules-age-package-v1`→`age-package`），`MANIFEST` 增 `config` 行、物化前 `config-unknown`/`config-mismatch` 拒绝，`AAC1440_PROFILE` 透传，`project_check` 增事件声明门与逐条实参类型检查并依赖 `domains.at`/`checked_event.at`。会话入口已同步同一配置表、`MANIFEST config`、加载时配置核对、profile 透传（`AAC1458_PROFILE`）与闭包模块；适配提交 A=`c4143bca947c18c3daa9348db577840a8f721493`（父 N）。`git diff --name-status H..A` 仍仅上述 3 个本案文件。
+- **重建两入口**（显式制备，`$P/t04-*`）：`m5-project-session prepare --out $P/t04-m5ps-rules-v1 --config rules-v1` → `799028e13b819f89d1588d74f3fedc3a6e526844e56e0a105282ca4994668f13`（32.4s）；`--config rules-age-component-v1` → `0bcc60d966519bab680e7054b7e7966879c3c76bb643cfc0571f04dca2af67fe`（27.6s）；`m4-project-check prepare` rules-v1 → `d7aba38612bd0ff7c4a90e70ebbb66281cd5728c0744e01bffa6aca7d61a9e17`（21.2s，与 1454 C4/1455 报告同值）；component → `1da2f35d68ba6a0fc4635781c6f5276d4ea380203f3aabc769c017ea7ab2f124`（16.3s，同值）；未知配置 `rules-nope` 以 `config-unknown` 退出 3。日志 `$P/t04-prepare.log`。
+- **迁移后 V-01～04 重跑**：新专测（`M5PS_FRONTEND=$P/t04-m5ps-rules-v1`、`M4PC_FRONTEND=$P/t04-m4pc-rules-v1`，dev/test 档，`--test-threads=4`）**8 通过 / 0 失败 / 0 排除**，runner 7.50s；逐例 wall：V-01 4.914s、V-02 interleaved 1.218s、V-02 bytes/tool failures 0.548s、V-03 holds/release 1.048s、V-03 capacity/world 2.084s、V-04 entry compat 5.904s、V-04 independent repro 0.546s、拒绝帧存活 0.389s（全部 ≤10s；新增 `config-unknown`/`config-mismatch` 物化前拒绝与请求号身份不符 `19` 反例）；`$P/t04-v-tests.log`。1440 原单测（含 1454 新增 `v06_*` 配置与组件事件例；`M4PC_COMPONENT_FRONTEND=$P/t04-m4pc-component`）**22 通过 / 0 排除**，22.13s；`$P/t04-m4pc-tests.log`。原七例重放 `portable_frontend m4::editor_diagnostics` **23 通过 / 0 失败 / 1 既有 ignored**，33.07s；`$P/t04-editor-diagnostics.log`。
+- **边界与待办**：本轮只为 work 定向验证；最终受审提交的固定组并集与必要消费者归 T-06 merge，`cargo t all` 未触发。1458 尚未合回 `master`，SD-01 规范、`docs/reviews/plan-1458.md`、`docs/reports/plan-1458.md`、归档/清理未做。AC-01～03 work 证据齐全；AC-04（T-05）、AC-05（T-06）交其 owner。专树 clean，W/N/A 均保留。

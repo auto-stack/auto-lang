@@ -1,0 +1,219 @@
+// PLAN-1464 Layer F standalone Auto driver (`semantic_frontend` boundary).
+//
+// Imports ONLY `app.paged` and `app.semantic_frontend`:
+// - ZERO `app.semantic_tree`
+// - ZERO `app.profile_identity`
+// - ZERO direct imports of the five generated modules
+// - ZERO `std.*` external injections
+
+use app.paged.paged_from_flat
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_new
+use app.semantic_frontend.frontend_ast_canonical
+use app.semantic_frontend.frontend_ast_end
+use app.semantic_frontend.frontend_ast_field
+use app.semantic_frontend.frontend_ast_flags
+use app.semantic_frontend.frontend_ast_kind
+use app.semantic_frontend.frontend_ast_kind_is
+use app.semantic_frontend.frontend_ast_kind_name
+use app.semantic_frontend.frontend_ast_origin
+use app.semantic_frontend.frontend_ast_parent
+use app.semantic_frontend.frontend_ast_source
+use app.semantic_frontend.frontend_ast_start
+use app.semantic_frontend.frontend_ast_stride
+use app.semantic_frontend.frontend_codec_version
+use app.semantic_frontend.frontend_contract_version
+use app.semantic_frontend.frontend_domain_map_hash
+use app.semantic_frontend.frontend_domain_role_id
+use app.semantic_frontend.frontend_domain_role_name
+use app.semantic_frontend.frontend_domain_role_of_rule
+use app.semantic_frontend.frontend_domain_roles_canonical
+use app.semantic_frontend.frontend_extract_domain_role_rows
+use app.semantic_frontend.frontend_field_name
+use app.semantic_frontend.frontend_field_name_is
+use app.semantic_frontend.frontend_field_name_len
+use app.semantic_frontend.frontend_find_rule_kind
+use app.semantic_frontend.frontend_grammar_name
+use app.semantic_frontend.frontend_host_page_elems
+use app.semantic_frontend.frontend_id
+use app.semantic_frontend.frontend_join_rows
+use app.semantic_frontend.frontend_max_source_bytes
+use app.semantic_frontend.frontend_n_domain_roles
+use app.semantic_frontend.frontend_n_fields
+use app.semantic_frontend.frontend_n_rules
+use app.semantic_frontend.frontend_n_tokens
+use app.semantic_frontend.frontend_overlay_count
+use app.semantic_frontend.frontend_page_elems
+use app.semantic_frontend.frontend_parse_semantic_source
+use app.semantic_frontend.frontend_render_diagnostics
+use app.semantic_frontend.frontend_rule_kind
+use app.semantic_frontend.frontend_rule_kind_base
+use app.semantic_frontend.frontend_rule_name
+use app.semantic_frontend.frontend_rule_name_is
+use app.semantic_frontend.frontend_rule_name_len
+use app.semantic_frontend.frontend_str_to_bytes
+
+fn digit_str(d int) Str {
+    if (d == 0) { return "0" }
+    if (d == 1) { return "1" }
+    if (d == 2) { return "2" }
+    if (d == 3) { return "3" }
+    if (d == 4) { return "4" }
+    if (d == 5) { return "5" }
+    if (d == 6) { return "6" }
+    if (d == 7) { return "7" }
+    if (d == 8) { return "8" }
+    return "9"
+}
+
+fn int_to_str(n int) Str {
+    if (n == 0) { return "0" }
+    var neg = false
+    var v = n
+    if (v < 0) {
+        neg = true
+        v = 0 - v
+    }
+    var rev = List<int>.new()
+    for (v > 0) {
+        rev.push(v % 10)
+        v = v / 10
+    }
+    var out = ""
+    if (neg) { out = "-" }
+    var i = rev.len() - 1
+    for (i >= 0) {
+        out = out + digit_str(rev.get(i))
+        i = i - 1
+    }
+    return out
+}
+
+fn bool_str(b bool) Str {
+    if (b) { return "true" }
+    return "false"
+}
+
+fn host_bytes(s Str) List<List<int>> {
+    let flat = frontend_str_to_bytes(s)
+    return paged_from_flat(flat)
+}
+
+fn sample_empty_roles() Str {
+    return /*__SAMPLE_EMPTY_ROLES__*/"pub spec fn x() int\nfn main() int { return 1 }\n"
+}
+
+fn sample_with_roles() Str {
+    return /*__SAMPLE_WITH_ROLES__*/"node Box {\n    view {\n        text \"hi\" {}\n    }\n}\n"
+}
+
+fn sample_illegal() Str {
+    return /*__SAMPLE_ILLEGAL__*/"fn main() int { return 1 + 2"
+}
+
+fn probe_role_rule_name() Str {
+    return /*__PROBE_ROLE_RULE__*/"age-node-item"
+}
+
+fn run_case(label Str, src_text Str, sid int, oid int, pg List<int>) Str {
+    var out = List<Str>.new()
+    let src = host_bytes(src_text)
+    var rows = paged_new()
+    var diag = paged_new()
+    var firsts = paged_new()
+    var nullable = paged_new()
+    let rc = frontend_parse_semantic_source(pg, 0, src, sid, oid, rows, diag, firsts, nullable)
+    let stride = frontend_ast_stride()
+    let nrows = paged_len(rows) / stride
+    let dlen = paged_len(diag)
+    var role_rows = paged_new()
+    var rcount = 0
+    if (rc >= 0) {
+        rcount = frontend_extract_domain_role_rows(rows, role_rows)
+    }
+    out.push("CASE " + label + " rc=" + int_to_str(rc) + " rows=" + int_to_str(nrows) + " diag_len=" + int_to_str(dlen) + " role_rows=" + int_to_str(rcount) + "\n")
+    if (nrows > 0) {
+        let r0_kind = paged_get(rows, frontend_ast_kind())
+        let r0_parent = paged_get(rows, frontend_ast_parent())
+        let r0_field = paged_get(rows, frontend_ast_field())
+        let r0_flags = paged_get(rows, frontend_ast_flags())
+        let r0_start = paged_get(rows, frontend_ast_start())
+        let r0_end = paged_get(rows, frontend_ast_end())
+        let r0_sid = paged_get(rows, frontend_ast_source())
+        let r0_oid = paged_get(rows, frontend_ast_origin())
+        out.push("ROOT0 parent=" + int_to_str(r0_parent)
+            + " field=" + int_to_str(r0_field)
+            + " kind=" + frontend_ast_kind_name(pg, r0_kind)
+            + " is_program=" + bool_str(frontend_ast_kind_is(pg, r0_kind, "program"))
+            + " flags=" + int_to_str(r0_flags)
+            + " span=" + int_to_str(r0_start) + ".." + int_to_str(r0_end)
+            + " sid=" + int_to_str(r0_sid)
+            + " oid=" + int_to_str(r0_oid) + "\n")
+        out.push(frontend_ast_canonical(rows))
+        out.push("ROLES_BEGIN\n")
+        out.push(frontend_domain_roles_canonical(role_rows))
+        out.push("ROLES_END\n")
+    }
+    if (dlen >= 4) {
+        out.push("DIAG0 "
+            + int_to_str(paged_get(diag, 0)) + " "
+            + int_to_str(paged_get(diag, 1)) + " "
+            + int_to_str(paged_get(diag, 2)) + " "
+            + int_to_str(paged_get(diag, 3)) + "\n")
+        out.push("DIAGS_BEGIN\n")
+        out.push(frontend_render_diagnostics(diag))
+        out.push("DIAGS_END\n")
+    }
+    return frontend_join_rows(out, out.len())
+}
+
+fn main() Str {
+    var pg = List<int>.new()
+    var out = List<Str>.new()
+    out.push("META id=" + frontend_id()
+        + " cv=" + int_to_str(frontend_contract_version())
+        + " page=" + int_to_str(frontend_page_elems())
+        + " host_page=" + int_to_str(frontend_host_page_elems())
+        + " max_bytes=" + int_to_str(frontend_max_source_bytes())
+        + " grammar=" + frontend_grammar_name()
+        + " codec=" + int_to_str(frontend_codec_version())
+        + " overlays=" + int_to_str(frontend_overlay_count())
+        + " tokens=" + int_to_str(frontend_n_tokens(pg))
+        + " rules=" + int_to_str(frontend_n_rules(pg))
+        + " fields=" + int_to_str(frontend_n_fields(pg))
+        + " roles=" + int_to_str(frontend_n_domain_roles())
+        + " domain_hash=" + frontend_domain_map_hash() + "\n")
+
+    let rbase = frontend_rule_kind_base()
+    let prog_kind = frontend_find_rule_kind(pg, "program")
+    let prog_idx = prog_kind - rbase
+    let probe_kind = frontend_find_rule_kind(pg, probe_role_rule_name())
+    let probe_idx = probe_kind - rbase
+    out.push("QUERIES rbase=" + int_to_str(rbase)
+        + " prog_kind=" + int_to_str(prog_kind)
+        + " prog_rk=" + int_to_str(frontend_rule_kind(prog_idx))
+        + " prog_name=" + frontend_rule_name(pg, prog_idx)
+        + " prog_len=" + int_to_str(frontend_rule_name_len(pg, prog_idx))
+        + " prog_is=" + bool_str(frontend_rule_name_is(pg, prog_idx, "program"))
+        + " f3=" + frontend_field_name(pg, 3)
+        + " f3_len=" + int_to_str(frontend_field_name_len(pg, 3))
+        + " f3_is=" + bool_str(frontend_field_name_is(pg, 3, "name"))
+        + " prog_role_id=" + int_to_str(frontend_domain_role_id(prog_idx))
+        + " prog_role=" + frontend_domain_role_of_rule(prog_idx)
+        + " probe_idx=" + int_to_str(probe_idx)
+        + " probe_role_id=" + int_to_str(frontend_domain_role_id(probe_idx))
+        + " probe_role=" + frontend_domain_role_of_rule(probe_idx) + "\n")
+
+    let nr = frontend_n_domain_roles()
+    var ri = 0
+    for (ri < nr) {
+        out.push("ROLE_DEF " + int_to_str(ri) + " " + frontend_domain_role_name(ri) + "\n")
+        ri = ri + 1
+    }
+
+    out.push(run_case("legal_empty_roles", sample_empty_roles(), 7, 3, pg))
+    out.push(run_case("legal_with_roles", sample_with_roles(), 9, 4, pg))
+    out.push(run_case("illegal_syntax", sample_illegal(), 11, 5, pg))
+    return frontend_join_rows(out, out.len())
+}

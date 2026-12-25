@@ -658,6 +658,14 @@ pub fn gen1_modules() -> Vec<(String, String)> {
             include_str!("../../../aac/host/cte-entry/factory.at").into(),
         ),
         (
+            "ct_domains_win.at".into(),
+            include_str!("../../../aac/host/cte-entry/ct_domains_win.at").into(),
+        ),
+        (
+            "ct_domains_lnx.at".into(),
+            include_str!("../../../aac/host/cte-entry/ct_domains_lnx.at").into(),
+        ),
+        (
             "invoke.at".into(),
             include_str!("../../../aac/host/cte-entry/invoke.at").into(),
         ),

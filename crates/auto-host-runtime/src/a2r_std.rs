@@ -759,8 +759,9 @@ pub mod fs {
     }
 
     pub use ::a2r_std::fs::{
-        canonical, copy_int, copy_recursive, join, metadata, mtime, parent, read_dir,
-        read_int_bytes, remove_dir, remove_dir_all, rename, size, write_int_bytes,
+        b64_inspect, canonical, copy_int, copy_recursive, join, metadata, mtime, parent, read_dir,
+        read_file_b64, read_int_bytes, remove_dir, remove_dir_all, rename, size,
+        write_b64_exclusive, write_int_bytes,
     };
 
     pub fn read_bytes(path: impl AsRef<str>) -> Vec<u8> {

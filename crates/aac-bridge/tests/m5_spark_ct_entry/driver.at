@@ -1,0 +1,109 @@
+use app.client.ct_i32
+use app.client.exchange
+use app.invoke.invoke_ct
+use app.paged.paged_len
+use app.paged.paged_new
+use app.paged_file.paged_read_file
+use app.paged_file.paged_write_file
+use std.conv.from_int
+use std.conv.to_int
+use std.env.get
+use std.file.read_text
+use std.file.write_text
+use std.process.args
+use std.text.split
+use std.time.mono_ms
+
+fn run_reference(tool Str, request_path Str, response_path Str, abc_path Str, metadata_path Str, timeout_str Str, frame_out Str, report_out Str) int {
+    var abc = paged_new()
+    if (paged_read_file(abc_path, abc) != 0) { return 91 }
+    let metadata = read_text(metadata_path)
+    if (metadata.len_bytes() == 0) { return 92 }
+    var timeout_ms = 0
+    let parsed_timeout = to_int(timeout_str)
+    is parsed_timeout {
+        Some(v) -> { timeout_ms = v }
+        None -> { return 93 }
+    }
+    let response = exchange(tool, request_path, response_path, metadata, abc, timeout_ms, 65536)
+    let ex_status = response.status
+    let ex_offset = response.outcome_offset
+    let frame_len = paged_len(response.frame)
+    if (frame_len > 0) {
+        if (paged_write_file(frame_out, response.frame) != 0) { return 94 }
+    }
+    let ct = ct_i32(response.move)
+    let report = "mode=reference\nexchange_status=" + from_int(ex_status) + "\nframe_len=" + from_int(frame_len) + "\noutcome_offset=" + from_int(ex_offset) + "\nct_i32_status=" + from_int(ct.status) + "\nct_i32_value=" + from_int(ct.value) + "\n"
+    if (write_text(report_out, report) != 0) { return 95 }
+    return 0
+}
+
+fn run_invoke_ct(tool Str, request_path Str, response_path Str, abc_path Str, source_pin Str, grammar_pin Str, sdk_pin Str, pass_pin Str, dep_pin Str, expected Str, budget_str Str, frame_out Str, report_out Str) int {
+    var abc = paged_new()
+    if (paged_read_file(abc_path, abc) != 0) { return 91 }
+    var budget_ms = 0
+    let parsed_budget = to_int(budget_str)
+    is parsed_budget {
+        Some(v) -> { budget_ms = v }
+        None -> { return 93 }
+    }
+    let now = mono_ms()
+    if (now < 0i64) { return 96 }
+    let deadline = now + budget_ms.to(i64)
+    let result = invoke_ct(tool, request_path, response_path, abc, source_pin, grammar_pin, sdk_pin, pass_pin, dep_pin, expected, deadline)
+    let ct_status = result.status
+    let frame = result.frame
+    let frame_len = paged_len(frame)
+    if (frame_len > 0) {
+        if (paged_write_file(frame_out, frame) != 0) { return 94 }
+    }
+    let report = "mode=invoke_ct\nct_status=" + from_int(ct_status) + "\nframe_len=" + from_int(frame_len) + "\n"
+    if (write_text(report_out, report) != 0) { return 95 }
+    return 0
+}
+
+fn main() int {
+    var argv = args()
+    if (argv.len() != 2) { return 90 }
+    let prog = argv.remove(0)
+    if (prog.len_bytes() == 0) { return 90 }
+    let rel_cfg = argv.remove(0)
+    let root = get("AUTO_PLAN_ARTIFACTS")
+    if (root.len_bytes() == 0) { return 89 }
+    let cfg_path = root + "/" + rel_cfg
+    let cfg_text = read_text(cfg_path)
+    if (cfg_text.len_bytes() == 0) { return 88 }
+    var lines = split(cfg_text, "\n")
+    if (lines.len() < 2) { return 87 }
+    let mode = lines.remove(0)
+    if (mode == "reference") {
+        if (lines.len() < 9) { return 86 }
+        let tool = lines.remove(0)
+        let request_path = lines.remove(0)
+        let response_path = lines.remove(0)
+        let abc_path = lines.remove(0)
+        let metadata_path = lines.remove(0)
+        let timeout_str = lines.remove(0)
+        let frame_out = lines.remove(0)
+        let report_out = lines.remove(0)
+        return run_reference(tool, request_path, response_path, abc_path, metadata_path, timeout_str, frame_out, report_out)
+    }
+    if (mode == "invoke_ct") {
+        if (lines.len() < 14) { return 85 }
+        let tool = lines.remove(0)
+        let request_path = lines.remove(0)
+        let response_path = lines.remove(0)
+        let abc_path = lines.remove(0)
+        let source_pin = lines.remove(0)
+        let grammar_pin = lines.remove(0)
+        let sdk_pin = lines.remove(0)
+        let pass_pin = lines.remove(0)
+        let dep_pin = lines.remove(0)
+        let expected = lines.remove(0)
+        let budget_str = lines.remove(0)
+        let frame_out = lines.remove(0)
+        let report_out = lines.remove(0)
+        return run_invoke_ct(tool, request_path, response_path, abc_path, source_pin, grammar_pin, sdk_pin, pass_pin, dep_pin, expected, budget_str, frame_out, report_out)
+    }
+    return 97
+}

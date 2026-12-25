@@ -3,6 +3,8 @@
 # Run the delivered copy from a blank consumer directory copied out of the SDK template.
 # Every named case is a single fresh-process verification; run them in the order shown
 # in README.md (V-03 cases share the staged install root under --work).
+# PLAN-1459: the v05-* cases add the offline A->B->A upgrade with the parse cache
+# (each consumer process is fresh; V-05 cases share --work/run/v05-cache).
 set -euo pipefail
 
 CONSUMER="$(cd "$(dirname "$0")" && pwd -P)"
@@ -23,6 +25,13 @@ cases:
   v02-rejections
   v03-a-initial | v03-a-bad-initial | v03-bad-b-preflight | v03-a-after-bad
   v03-a-bad-after-bad | v03-b-adopt | v03-b-bad-adopt | v03-rollback-a | v03-a-bad-rollback
+  v05-a-cold | v05-a-hit | v05-a-bad-direct | v05-b-preflight | v05-b-adopt-cold | v05-b-hit
+  v05-b-bad-direct | v05-rollback-a-cold | v05-rollback-a-hit | v05-rollback-a-bad
+  v05-inject-wrong-generation | v05-corrupt-store
+  v05-reject-host | v05-reject-target | v05-reject-config | v05-reject-content
+  v05-reject-outer-manifest | v05-reject-same-path
+  v05-interrupt-after-record | v05-restart-after-record
+  v05-interrupt-after-root | v05-restart-after-root
 EOF
     exit 2
 }
@@ -148,7 +157,9 @@ install_version() {
 }
 
 run_consumer() {
-    local root_arg="$1" trusted="$2" mode="$3" source="${4:-}" out="$5" version="${6:-}"
+    local root_arg="$1" trusted="$2" mode="$3" source="${4:-}" out="$5"
+    local version="" extra=()
+    if [ "$#" -gt 6 ]; then version="$6"; extra=("${@:7}"); elif [ "$#" -eq 6 ]; then version="$6"; fi
     local tmpdir="$RUN/tmp-$CASE-$$"
     rm -rf "$tmpdir"
     mkdir -p "$tmpdir"
@@ -157,6 +168,7 @@ run_consumer() {
         args+=(--version "$version")
     fi
     args+=(--trusted "$trusted")
+    args+=("${extra[@]}")
     if [ "$mode" = "verify-only" ]; then
         args+=(--verify-only)
     else
@@ -680,6 +692,379 @@ case_v03_a_bad_rollback() {
     }
 }
 
+# ---------------------------------------------------------------------------
+# PLAN-1459 V-05: offline A->B->A upgrade with the parse cache (real PLAN-1444
+# entry inside the delivered tool). A = scalar package, B = auto package: two
+# independently packaged, independently trusted deliveries whose generated
+# closures differ in content (source_hash/modules_digest) and in parse result.
+# ---------------------------------------------------------------------------
+v05_root_abs="$INSTALLED/v05"
+v05_root_rel="installed/v05"
+v05_cache="$RUN/v05-cache"
+
+ensure_v05() {
+    ensure_build
+    mkdir -p "$v05_root_abs"
+    [ -d "$v05_root_abs/A" ] || cp -R "$DELIVERY/scalar/package" "$v05_root_abs/A"
+    [ -d "$v05_root_abs/B" ] || cp -R "$DELIVERY/auto/package" "$v05_root_abs/B"
+}
+
+v05_active() { printf '%s\n' "$1" > "$v05_root_abs/active"; }
+
+# One fresh cache-aware consumer process of the active version.
+v05_run() {
+    # v05_run <active> <cfg> <sample> <out> [extra consumer args...]
+    v05_active "$1"
+    local trusted="$RUN/trusted/$2.m5sdk"
+    cp "$DELIVERY/$2/trusted.m5sdk" "$trusted"
+    run_consumer "$v05_root_rel" "$trusted" parse "$CONSUMER/samples/$3.at" "$4" "" \
+        --cache "$v05_cache" "${@:5}"
+}
+
+# Field of the tool's CACHE line: cfield <out> <key>
+cfield() { grep '^CACHE|' "$1" | tr '|' '\n' | sed -n "s/^$2=//p" | head -1; }
+
+v05_nodes() { sed -n '/^NODES$/,/^ENDNODES$/p' "$1" | sed '1d;$d'; }
+
+# v05_assert <out> <active> <cfg> <sample> <hit:0|1> <label>
+#   sample != bad: node rows of the cache result must equal the independently
+#   derived expected rows (Rust syntax runtime, `reference-nodes`).
+#   sample == bad: diagnostic input is never cached; the direct parse must
+#   match the fixed expected CST/DIAGS/AST block.
+v05_assert() {
+    local out="$1" active="$2" cfg="$3" sample="$4" hit="$5" label="$6"
+    grep -q "CONSUMER|ok|active=$active|config=$cfg|" "$out" || {
+        cat "$out.err" >&2; cat "$out" >&2
+        fail "$label: consumer did not report ok for $active/$cfg"
+    }
+    grep -q '^CACHE|status=ok|' "$out" || fail "$label: CACHE status line missing"
+    grep -q "M5SDK|parse|status=ok" "$out" || fail "$label: parse not ok"
+    local action producer label_cache
+    action="$(cfield "$out" action)"
+    producer="$(cfield "$out" producer_calls)"
+    label_cache="$(sed -n 's/^CONSUMER|ok|.*|cache=\([a-z]*\)|node_count=.*$/\1/p' "$out")"
+    if [ "$sample" = "bad" ]; then
+        [ "$action" = "direct" ] || fail "$label: bad input was cached (action=$action)"
+        [ "$producer" = "1" ] || fail "$label: bad input producer_calls=$producer"
+        [ "$label_cache" = "direct" ] || fail "$label: bad input cache label $label_cache"
+        assert_parse_case "$out" "$cfg" "$CONSUMER/expected/${cfg}__bad.txt" "$label"
+        return 0
+    fi
+    [ "$action" = "hit" ] || [ "$action" = "cold-isolated" ] || [ "$action" = "cold-publish" ] || {
+        cat "$out.err" >&2; fail "$label: unexpected cache action $action"
+    }
+    if [ "$hit" = "1" ]; then
+        [ "$action" = "hit" ] || fail "$label: expected a cache hit, got $action"
+        [ "$producer" = "0" ] || fail "$label: hit reported producer_calls=$producer"
+        [ "$(cfield "$out" admit_code)" = "0" ] || fail "$label: hit without admit_code=0"
+        [ "$label_cache" = "hit" ] || fail "$label: hit label $label_cache"
+    else
+        [ "$action" != "hit" ] || fail "$label: expected a rebuild, got a hit"
+        [ "$producer" = "1" ] || fail "$label: rebuild producer_calls=$producer"
+        [ "$label_cache" = "cold" ] || fail "$label: rebuild label $label_cache"
+    fi
+    v05_nodes "$out" > "$out.nodes"
+    diff -u "$CONSUMER/expected/${cfg}__${sample}.nodes" "$out.nodes" > "$out.nodes.diff" || {
+        cat "$out.nodes.diff" >&2
+        fail "$label: cached node rows differ from the independent reference"
+    }
+    [ "$(wc -l < "$out.nodes")" = "$(cfield "$out" node_count)" ] || fail "$label: node_count mismatch"
+}
+
+# Shared-state note: the cases run in the documented order. v05-a-cold resets
+# the cache; gen0 = A, gen1 = B, gen2 = A (rollback). The inject and corrupt
+# cases rely on gen1 being B's intact generation, so they precede the reject
+# group; the interrupt/restart cases reset the cache again and come last.
+# V-05 traced variant: the forbidden-path check also covers the cache path.
+v05_run_traced() {
+    # v05_run_traced <active> <cfg> <sample> <out>
+    v05_active "$1"
+    local trusted="$RUN/trusted/$2.m5sdk" out="$4"
+    cp "$DELIVERY/$2/trusted.m5sdk" "$trusted"
+    command -v strace >/dev/null 2>&1 || fail "V-05 traced case requires strace"
+    local trace="$out.trace" tmpdir="$RUN/tmp-trace-v05-$$"
+    rm -rf "$tmpdir"; mkdir -p "$tmpdir"
+    set +e
+    ( cd "$CONSUMER" && env -i \
+        PATH="$PATH" HOME="$RUN/home" CARGO_HOME="$RUN/cargo-home" TMPDIR="$tmpdir" \
+        strace -f -e trace=%file,execve -o "$trace" \
+        "$CONSUMER_BIN" --install-root "$v05_root_rel" --trusted "$trusted" \
+          --source "$CONSUMER/samples/$3.at" --cache "$v05_cache" ) >"$out" 2>"$out.err"
+    local rc=$?
+    set -e
+    rm -rf "$tmpdir"
+    [ "$rc" -eq 0 ] || { cat "$out.err" >&2; fail "V-05 traced parse failed"; }
+    grep -Fq "$v05_cache/" "$trace" || fail "V-05 trace missing cache store access"
+    for f in "${FORBID[@]}" "$DELIVERY"; do
+        if grep -Fq "$f" "$trace"; then
+            grep -F "$f" "$trace" >&2 || true
+            fail "V-05 hidden read of forbidden path: $f"
+        fi
+    done
+}
+
+case_v05_a_cold() {
+    ensure_v05
+    rm -rf "$v05_cache"; mkdir -p "$v05_cache"
+    local out="$RUN/v05-a-cold.out"
+    v05_run A scalar legal "$out"
+    v05_assert "$out" A scalar legal 0 "V-05 A cold"
+    [ "$(cfield "$out" restore)" = "no-store" ] || fail "V-05 A cold restore=$(cfield "$out" restore)"
+    [ "$(cfield "$out" gen)" = "gen0" ] || fail "V-05 A cold generation $(cfield "$out" gen)"
+    [ "$(cat "$v05_cache/visible")" = "$v05_cache/gen0/store" ] || fail "V-05 A cold pointer not switched to gen0"
+    printf '%s\n' "$(cfield "$out" record_sha)" > "$RUN/v05-a-cold.record_sha"
+}
+
+case_v05_a_hit() {
+    ensure_v05
+    local out="$RUN/v05-a-hit.out"
+    v05_run_traced A scalar legal "$out"
+    v05_assert "$out" A scalar legal 1 "V-05 A hit"
+    [ "$(cfield "$out" gen)" = "gen0" ] || fail "V-05 A hit generation $(cfield "$out" gen)"
+    [ "$(cfield "$out" record_sha)" = "$(cat "$RUN/v05-a-cold.record_sha")" ] || fail "V-05 A hit record differs from the cold-built record"
+}
+
+case_v05_a_bad_direct() {
+    ensure_v05
+    local out="$RUN/v05-a-bad-direct.out"
+    v05_run A scalar bad "$out"
+    v05_assert "$out" A scalar bad 0 "V-05 A bad"
+}
+
+case_v05_b_preflight() {
+    ensure_v05
+    local out="$RUN/v05-b-preflight.out"
+    v05_active A
+    run_consumer "$v05_root_rel" "$RUN/trusted/auto.m5sdk" verify-only "" "$out" "B" || {
+        cat "$out.err" >&2; fail "V-05 B candidate preflight failed"
+    }
+    grep -q "CONSUMER|preflight-ok|active=B|" "$out" || fail "V-05 B preflight marker missing"
+    [ "$(cat "$v05_root_abs/active")" = "A" ] || fail "V-05 B preflight changed active"
+}
+
+case_v05_b_adopt_cold() {
+    ensure_v05
+    local out="$RUN/v05-b-adopt-cold.out"
+    v05_run B auto legal "$out"
+    v05_assert "$out" B auto legal 0 "V-05 B adopted"
+    # The record at this input slot was published by A: the real admission
+    # refuses it (8 = frontend mismatch) instead of a cross-version hit.
+    [ "$(cfield "$out" restore)" = "found" ] || fail "V-05 B restore=$(cfield "$out" restore)"
+    [ "$(cfield "$out" admit_code)" = "8" ] || fail "V-05 B did not refuse the A record (admit_code=$(cfield "$out" admit_code))"
+    [ "$(cfield "$out" axis)" = "2" ] || fail "V-05 B refusal axis $(cfield "$out" axis)"
+    [ "$(cfield "$out" gen)" = "gen1" ] || fail "V-05 B isolated generation $(cfield "$out" gen)"
+    printf '%s\n' "$(cfield "$out" record_sha)" > "$RUN/v05-b-cold.record_sha"
+}
+
+case_v05_b_hit() {
+    ensure_v05
+    local out="$RUN/v05-b-hit.out"
+    v05_run_traced B auto legal "$out"
+    v05_assert "$out" B auto legal 1 "V-05 B hit"
+    [ "$(cfield "$out" gen)" = "gen1" ] || fail "V-05 B hit generation $(cfield "$out" gen)"
+    [ "$(cfield "$out" record_sha)" = "$(cat "$RUN/v05-b-cold.record_sha")" ] || fail "V-05 B hit record differs from the B cold-built record"
+}
+
+case_v05_b_bad_direct() {
+    ensure_v05
+    local out="$RUN/v05-b-bad-direct.out"
+    v05_run B auto bad "$out"
+    v05_assert "$out" B auto bad 0 "V-05 B bad"
+}
+
+case_v05_rollback_a_cold() {
+    ensure_v05
+    local out="$RUN/v05-rollback-a-cold.out"
+    v05_run A scalar legal "$out"
+    v05_assert "$out" A scalar legal 0 "V-05 rollback A"
+    [ "$(cfield "$out" admit_code)" = "8" ] || fail "V-05 rollback A did not refuse the B record"
+    [ "$(cfield "$out" gen)" = "gen2" ] || fail "V-05 rollback A generation $(cfield "$out" gen)"
+    printf '%s\n' "$(cfield "$out" record_sha)" > "$RUN/v05-a-rollback.record_sha"
+}
+
+case_v05_rollback_a_hit() {
+    ensure_v05
+    local out="$RUN/v05-rollback-a-hit.out"
+    v05_run A scalar legal "$out"
+    v05_assert "$out" A scalar legal 1 "V-05 rollback A hit"
+    [ "$(cfield "$out" gen)" = "gen2" ] || fail "V-05 rollback A hit generation $(cfield "$out" gen)"
+    [ "$(cfield "$out" record_sha)" = "$(cat "$RUN/v05-a-rollback.record_sha")" ] || fail "V-05 rollback A hit record differs"
+    # Same frontend generation as the first A build: identical bound identity.
+    local key
+    for key in record_key frontend_key build_key bound_key fact_key; do
+        [ "$(cfield "$RUN/v05-rollback-a-cold.out" "$key")" = "$(cfield "$RUN/v05-a-cold.out" "$key")" ] || {
+            fail "V-05 rollback A $key differs from the first A generation"
+        }
+    done
+}
+
+case_v05_rollback_a_bad() {
+    ensure_v05
+    local out="$RUN/v05-rollback-a-bad.out"
+    v05_run A scalar bad "$out"
+    v05_assert "$out" A scalar bad 0 "V-05 rollback A bad"
+    diff -u "$RUN/v05-a-bad-direct.out.sections" "$out.sections" > "$out.stable.diff" || {
+        cat "$out.stable.diff" >&2
+        fail "V-05 A bad-input diagnostics changed after B and rollback"
+    }
+}
+
+# Candidate B tampered in one dimension, preflighted while A stays active;
+# afterwards A's legal (cache hit) and bad (direct) results and the active
+# identity are unchanged. Each step is a fresh process.
+v05_reject() {
+    # v05_reject <name> <expected rejection> <setup function> <tool-side detail or ->
+    ensure_v05
+    local name="$1" code="$2" setup="$3" detail="$4"
+    local trusted="$RUN/trusted/v05-cand.m5sdk"
+    rm -rf "$v05_root_abs/B-cand"
+    cp -R "$DELIVERY/auto/package" "$v05_root_abs/B-cand"
+    cp "$DELIVERY/auto/trusted.m5sdk" "$trusted"
+    v05_active A
+    "$setup" "$v05_root_abs/B-cand" "$trusted"
+    local out="$RUN/v05-reject-$name.out"
+    run_consumer "$v05_root_rel" "$trusted" verify-only "" "$out" "B-cand" || true
+    assert_reject_case "$out" "$code" "V-05 reject $name"
+    if [ "$detail" != "-" ]; then
+        grep -q "$detail" "$out.err" || fail "V-05 reject $name missing detail: $detail"
+    fi
+    [ "$(cat "$v05_root_abs/active")" = "A" ] || fail "V-05 reject $name changed active"
+    rm -rf "$v05_root_abs/B-cand"
+    local hit="$RUN/v05-reject-$name-a.out" bad="$RUN/v05-reject-$name-a-bad.out"
+    v05_run A scalar legal "$hit"
+    v05_assert "$hit" A scalar legal 1 "V-05 after reject $name: A legal"
+    # The bad-input check is the plain direct parse (the fixed expected block).
+    run_consumer "$v05_root_rel" "$RUN/trusted/scalar.m5sdk" parse "$CONSUMER/samples/bad.at" "$bad" || {
+        cat "$bad.err" >&2; fail "V-05 after reject $name: A bad-input parse failed"
+    }
+    assert_parse_case "$bad" scalar "$CONSUMER/expected/scalar__bad.txt" "V-05 after reject $name: A bad"
+    diff -u "$RUN/v05-a-bad-direct.out.sections" "$bad.sections" > "$bad.stable.diff" || {
+        cat "$bad.stable.diff" >&2
+        fail "V-05 after reject $name: A diagnostics changed"
+    }
+}
+
+v05_setup_host() { sed -i -e 's|^runtime_host .*|runtime_host linux/x86_64|' -e 's|^target .*|target x86_64-unknown-linux-gnu|' "$1/manifest.m5sdk" "$2"; }
+v05_setup_target() { sed -i 's|^target .*|target x86_64-unknown-linux-gnu|' "$1/manifest.m5sdk" "$2"; }
+v05_setup_config() { sed -i -e 's|^config auto|config scalar|' -e 's|^profile auto|profile scalar|' -e 's|^overlays auto-file-mode|overlays none|' "$1/manifest.m5sdk" "$2"; }
+v05_setup_content() { tamper_generated_and_rewrite_inner "$1/closure"; }
+v05_setup_outer() { tamper_generated_and_rewrite_inner "$1/closure"; resign_outer_manifest "$1" "$2"; }
+v05_setup_same_path() {
+    # The candidate path holds A's (scalar) content under B's (auto) trusted manifest.
+    rm -rf "$1"
+    cp -R "$DELIVERY/scalar/package" "$1"
+}
+
+case_v05_reject_host() { v05_reject host host-mismatch v05_setup_host -; }
+case_v05_reject_target() { v05_reject target host-mismatch v05_setup_target "SDK target"; }
+case_v05_reject_config() { v05_reject config tool-failed v05_setup_config "generated module validation failed"; }
+case_v05_reject_content() { v05_reject content closure-sha-mismatch v05_setup_content -; }
+case_v05_reject_outer_manifest() { v05_reject outer-manifest tool-failed v05_setup_outer "generated module validation failed"; }
+case_v05_reject_same_path() { v05_reject same-path manifest-mismatch v05_setup_same_path -; }
+
+# Power loss at a named point of the first-ever publish (fresh cache): the
+# process exits 70 and nothing further runs. The installed A stays usable.
+v05_interrupt() {
+    # v05_interrupt <stage>
+    ensure_v05
+    rm -rf "$v05_cache"; mkdir -p "$v05_cache"
+    local out="$RUN/v05-interrupt-$1.out"
+    # The interrupted process exits non-zero by design.
+    v05_run A scalar legal "$out" --interrupt "$1" || true
+    grep -q "M5SDK|interrupt|stage=$1" "$out.err" || { cat "$out.err" >&2; fail "V-05 interrupt $1 not reached"; }
+    grep -q "exit Some(70)" "$out.err" || fail "V-05 interrupt $1 exit code"
+    grep -q "CONSUMER|rejected|tool-failed|" "$out.err" || fail "V-05 interrupt $1 consumer status"
+    [ ! -f "$v05_cache/visible" ] && [ ! -s "$v05_cache/visible" ] || fail "V-05 interrupt $1 switched the pointer"
+    [ -d "$v05_cache/gen0/store" ] || fail "V-05 interrupt $1 left no generation directory"
+    # The interrupted publish never became visible; A's direct result is intact.
+    local direct="$RUN/v05-interrupt-$1-direct.out"
+    v05_active A
+    run_consumer "$v05_root_rel" "$RUN/trusted/scalar.m5sdk" parse "$CONSUMER/samples/legal.at" "$direct" || {
+        cat "$direct.err" >&2; fail "V-05 interrupt $1: A unusable"
+    }
+    assert_parse_case "$direct" scalar "$CONSUMER/expected/scalar__legal.txt" "V-05 after interrupt $1"
+}
+
+v05_restart() {
+    # v05_restart <stage>
+    ensure_v05
+    local out="$RUN/v05-restart-$1.out" hit="$RUN/v05-restart-$1-hit.out"
+    v05_run A scalar legal "$out"
+    v05_assert "$out" A scalar legal 0 "V-05 restart after $1"
+    # The torn gen0 is never reused: the restart builds into the next generation.
+    [ "$(cfield "$out" restore)" = "no-store" ] || fail "V-05 restart after $1 restore=$(cfield "$out" restore)"
+    [ "$(cfield "$out" gen)" = "gen1" ] || fail "V-05 restart after $1 generation $(cfield "$out" gen)"
+    [ "$(cat "$v05_cache/visible")" = "$v05_cache/gen1/store" ] || fail "V-05 restart after $1 pointer"
+    printf '%s\n' "$(cfield "$out" record_sha)" > "$RUN/v05-restart-$1.record_sha"
+    v05_run A scalar legal "$hit"
+    v05_assert "$hit" A scalar legal 1 "V-05 restart after $1: hit"
+    [ "$(cfield "$hit" record_sha)" = "$(cat "$RUN/v05-restart-$1.record_sha")" ] || fail "V-05 restart after $1: hit record differs"
+}
+
+case_v05_interrupt_after_record() { v05_interrupt after-record; }
+case_v05_restart_after_record() { v05_restart after-record; }
+case_v05_interrupt_after_root() { v05_interrupt after-root; }
+case_v05_restart_after_root() { v05_restart after-root; }
+
+# A corrupted visible store (one flipped byte in a content block) is refused
+# without any read of its records; the rebuild goes to an isolated generation.
+case_v05_corrupt_store() {
+    ensure_v05
+    local visible gen out="$RUN/v05-corrupt-store.out" hit="$RUN/v05-corrupt-store-hit.out"
+    visible="$(cat "$v05_cache/visible")"
+    gen="$(basename "$(dirname "$visible")")"
+    local block
+    block="$(find "$visible/blocks" -type f -printf '%s %p\n' | sort -n | tail -1 | cut -d' ' -f2-)"
+    [ -n "$block" ] || fail "V-05 corrupt: no content block in the visible store"
+    cp "$block" "$RUN/v05-corrupt-store.block.orig"
+    printf '\xa5' | dd of="$block" bs=1 seek=64 conv=notrunc status=none
+    [ "$(cat "$v05_cache/visible")" = "$visible" ] || fail "V-05 corrupt: pointer moved"
+    v05_run A scalar legal "$out"
+    v05_assert "$out" A scalar legal 0 "V-05 corrupt store"
+    case "$(cfield "$out" restore)" in
+        store-corrupt*) ;;
+        *) fail "V-05 corrupt store not refused: restore=$(cfield "$out" restore)" ;;
+    esac
+    [ "$(cfield "$out" producer_calls)" = "1" ] || fail "V-05 corrupt store used without rebuild"
+    [ "$(cfield "$out" gen)" != "$gen" ] || fail "V-05 corrupt store rebuilt into the corrupt generation"
+    v05_run A scalar legal "$hit"
+    v05_assert "$hit" A scalar legal 1 "V-05 corrupt store: hit after repair"
+    [ "$(cfield "$out" record_sha)" = "$(cfield "$hit" record_sha)" ] || fail "V-05 corrupt store: hit record differs from the repaired record"
+    [ "$(v05_nodes "$hit")" = "$(v05_nodes "$out")" ] || fail "V-05 corrupt store: node rows differ after repair"
+    if cmp -s "$block" "$RUN/v05-corrupt-store.block.orig"; then
+        fail "V-05 corrupt: test did not change the block"
+    fi
+}
+
+# Explicit wrong-generation injection: the pointer names a generation that
+# holds only the OTHER version's record for this input.
+case_v05_inject_wrong_generation() {
+    ensure_v05
+    local out="$RUN/v05-inject.out" hit="$RUN/v05-inject-hit.out" bgen
+    # gen1 was published by B; name it visible while A is active (a managed
+    # store is bound to its own path, so the injection moves the pointer, not
+    # the store).
+    [ -d "$v05_cache/gen1/store" ] || fail "V-05 inject: B generation gen1 missing"
+    printf '%s\n' "$v05_cache/gen1/store" > "$v05_cache/visible"
+    v05_run A scalar legal "$out"
+    v05_assert "$out" A scalar legal 0 "V-05 injected wrong generation"
+    [ "$(cfield "$out" restore)" = "found" ] || fail "V-05 inject restore=$(cfield "$out" restore)"
+    [ "$(cfield "$out" admit_code)" = "8" ] || fail "V-05 inject: A used B's record (admit_code=$(cfield "$out" admit_code))"
+    [ "$(cfield "$out" gen)" != "gen1" ] || fail "V-05 inject: rebuilt into the injected generation"
+    v05_run A scalar legal "$hit"
+    v05_assert "$hit" A scalar legal 1 "V-05 inject: hit after isolation"
+    [ "$(cfield "$hit" gen)" = "$(cfield "$out" gen)" ] || fail "V-05 inject: hit not in the isolated generation"
+    for key in record_key frontend_key build_key bound_key fact_key; do
+        [ "$(cfield "$out" "$key")" = "$(cfield "$RUN/v05-a-cold.out" "$key")" ] || {
+            fail "V-05 inject: isolated A $key is not the first A generation's"
+        }
+    done
+    diff -u <(v05_nodes "$RUN/v05-a-cold.out") <(v05_nodes "$hit") > "$hit.gen.diff" || {
+        cat "$hit.gen.diff" >&2
+        fail "V-05 inject: A rows after isolation differ from the first A generation"
+    }
+}
+
 case_start
 case "$CASE" in
     build)
@@ -704,6 +1089,28 @@ case "$CASE" in
     v03-b-bad-adopt) case_v03_b_bad_adopt ;;
     v03-rollback-a) case_v03_rollback_a ;;
     v03-a-bad-rollback) case_v03_a_bad_rollback ;;
+    v05-a-cold) case_v05_a_cold ;;
+    v05-a-hit) case_v05_a_hit ;;
+    v05-a-bad-direct) case_v05_a_bad_direct ;;
+    v05-b-preflight) case_v05_b_preflight ;;
+    v05-b-adopt-cold) case_v05_b_adopt_cold ;;
+    v05-b-hit) case_v05_b_hit ;;
+    v05-b-bad-direct) case_v05_b_bad_direct ;;
+    v05-rollback-a-cold) case_v05_rollback_a_cold ;;
+    v05-rollback-a-hit) case_v05_rollback_a_hit ;;
+    v05-rollback-a-bad) case_v05_rollback_a_bad ;;
+    v05-reject-host) case_v05_reject_host ;;
+    v05-reject-target) case_v05_reject_target ;;
+    v05-reject-config) case_v05_reject_config ;;
+    v05-reject-content) case_v05_reject_content ;;
+    v05-reject-outer-manifest) case_v05_reject_outer_manifest ;;
+    v05-reject-same-path) case_v05_reject_same_path ;;
+    v05-interrupt-after-record) case_v05_interrupt_after_record ;;
+    v05-restart-after-record) case_v05_restart_after_record ;;
+    v05-interrupt-after-root) case_v05_interrupt_after_root ;;
+    v05-restart-after-root) case_v05_restart_after_root ;;
+    v05-corrupt-store) case_v05_corrupt_store ;;
+    v05-inject-wrong-generation) case_v05_inject_wrong_generation ;;
     *) echo "unknown case: $CASE" >&2; usage ;;
 esac
 case_end

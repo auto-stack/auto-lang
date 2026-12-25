@@ -1,0 +1,305 @@
+// PLAN-1464 Layer T standalone Auto driver (`semantic_tree` boundary).
+//
+// Imports ONLY `app.paged` and `app.semantic_tree`:
+// - ZERO direct imports of `app.semantic_frontend` or the five generated modules
+// - ZERO `app.profile_identity`
+// - ZERO direct `std.*` imports (`std.bytes` and `std.text` are imported solely
+//   by `app.semantic_tree`)
+
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_new
+use app.semantic_tree.active_frontend_contract
+use app.semantic_tree.active_frontend_id
+use app.semantic_tree.add_module_name
+use app.semantic_tree.append_paged_slice
+use app.semantic_tree.append_source
+use app.semantic_tree.build_child_index
+use app.semantic_tree.child_with_kind
+use app.semantic_tree.child_with_role
+use app.semantic_tree.copy_unchanged_module
+use app.semantic_tree.domain_map_hash
+use app.semantic_tree.domain_role_count
+use app.semantic_tree.domain_role_id
+use app.semantic_tree.domain_role_name
+use app.semantic_tree.domain_role_of_rule
+use app.semantic_tree.end_of
+use app.semantic_tree.extract_domain_role_rows
+use app.semantic_tree.find_module_name
+use app.semantic_tree.first_child
+use app.semantic_tree.flags_of
+use app.semantic_tree.kind
+use app.semantic_tree.kind_code
+use app.semantic_tree.kind_is
+use app.semantic_tree.module_name_at
+use app.semantic_tree.module_package_at
+use app.semantic_tree.n_rules
+use app.semantic_tree.next_sibling
+use app.semantic_tree.origin_of
+use app.semantic_tree.parent
+use app.semantic_tree.parse_semantic_source
+use app.semantic_tree.role
+use app.semantic_tree.role_is
+use app.semantic_tree.row_count
+use app.semantic_tree.rule_kind
+use app.semantic_tree.rule_kind_base
+use app.semantic_tree.rule_name
+use app.semantic_tree.source_id
+use app.semantic_tree.span_text
+use app.semantic_tree.spelling
+use app.semantic_tree.start_of
+
+fn digit_str(d int) Str {
+    if (d == 0) { return "0" }
+    if (d == 1) { return "1" }
+    if (d == 2) { return "2" }
+    if (d == 3) { return "3" }
+    if (d == 4) { return "4" }
+    if (d == 5) { return "5" }
+    if (d == 6) { return "6" }
+    if (d == 7) { return "7" }
+    if (d == 8) { return "8" }
+    return "9"
+}
+
+fn int_to_str(n int) Str {
+    if (n == 0) { return "0" }
+    var neg = false
+    var v = n
+    if (v < 0) {
+        neg = true
+        v = 0 - v
+    }
+    var rev = List<int>.new()
+    for (v > 0) {
+        rev.push(v % 10)
+        v = v / 10
+    }
+    var out = ""
+    if (neg) { out = "-" }
+    var i = rev.len() - 1
+    for (i >= 0) {
+        out = out + digit_str(rev.get(i))
+        i = i - 1
+    }
+    return out
+}
+
+fn bool_str(b bool) Str {
+    if (b) { return "true" }
+    return "false"
+}
+
+fn join_lines(lines List<Str>) Str {
+    var out = ""
+    var i = 0
+    for (i < lines.len()) {
+        out = out + lines.get(i)
+        i = i + 1
+    }
+    return out
+}
+
+// Convert UTF-8 Str into a 32768-paged host byte store purely through
+// `app.semantic_tree` public entrypoints (no direct frontend import).
+fn host_bytes(s Str) List<List<int>> {
+    var tmp = paged_new()
+    let _a = add_module_name(tmp, s)
+    let n = paged_get(tmp, 0)
+    var out = paged_new()
+    let _b = append_paged_slice(out, tmp, 1, 1 + n)
+    return out
+}
+
+fn sample_single() Str {
+    return /*__TREE_SINGLE__*/"fn solo() Str { return \"汉字_α\" }"
+}
+
+fn sample_file_a() Str {
+    return /*__TREE_FILE_A__*/"fn alpha() Str { return \"中文_α\" }"
+}
+
+fn sample_file_b() Str {
+    return /*__TREE_FILE_B__*/"fn beta() Str { return \"π_β\" }"
+}
+
+fn sample_file_b2() Str {
+    return /*__TREE_FILE_B2__*/"fn gamma() int { return 7 + 8 }"
+}
+
+fn sample_bad() Str {
+    return /*__TREE_BAD__*/"fn broken() int { return 1 +"
+}
+
+fn dump_project(label Str, pg List<int>, pbytes List<List<int>>, past List<List<int>>, bases List<List<int>>, roots List<List<int>>, links List<List<int>>, names List<List<int>>) Str {
+    var lines = List<Str>.new()
+    let nb = paged_len(bases)
+    let nr = paged_len(roots)
+    let rows = row_count(past)
+    var b_str = ""
+    var i = 0
+    for (i < nb) {
+        if (i > 0) { b_str = b_str + "," }
+        b_str = b_str + int_to_str(paged_get(bases, i))
+        i = i + 1
+    }
+    var r_str = ""
+    i = 0
+    for (i < nr) {
+        if (i > 0) { r_str = r_str + "," }
+        r_str = r_str + int_to_str(paged_get(roots, i))
+        i = i + 1
+    }
+    var m_str = ""
+    i = 0
+    for (i < nb) {
+        if (i > 0) { m_str = m_str + "," }
+        let mn = module_name_at(names, i)
+        let mp = module_package_at(names, i)
+        m_str = m_str + mn + ":" + mp
+        i = i + 1
+    }
+    lines.push("PROJECT " + label
+        + " bytes=" + int_to_str(paged_len(pbytes))
+        + " rows=" + int_to_str(rows)
+        + " bases=[" + b_str + "]"
+        + " roots=[" + r_str + "]"
+        + " mods=[" + m_str + "]\n")
+    var row = 0
+    for (row < rows) {
+        var rname = role(pg, past, row)
+        if (rname == "") { rname = "_" }
+        let sp = spelling(pbytes, past, row)
+        lines.push("ROW " + int_to_str(row)
+            + " p=" + int_to_str(parent(past, row))
+            + " sid=" + int_to_str(source_id(past, row))
+            + " oid=" + int_to_str(origin_of(past, row))
+            + " span=" + int_to_str(start_of(past, row)) + ".." + int_to_str(end_of(past, row))
+            + " fl=" + int_to_str(flags_of(past, row))
+            + " kc=" + int_to_str(kind_code(past, row))
+            + " kind=" + kind(pg, past, row)
+            + " role=" + rname
+            + " first=" + int_to_str(first_child(links, row))
+            + " next=" + int_to_str(next_sibling(links, row))
+            + " text=<<" + sp + ">>\n")
+        row = row + 1
+    }
+    return join_lines(lines)
+}
+
+fn parse_and_append(pg List<int>, text Str, sid int, oid int, pbytes List<List<int>>, past List<List<int>>, bases List<List<int>>, roots List<List<int>>) int {
+    let src = host_bytes(text)
+    var rows = paged_new()
+    var diag = paged_new()
+    var firsts = paged_new()
+    var nullable = paged_new()
+    let rc = parse_semantic_source(pg, 0, src, sid, oid, rows, diag, firsts, nullable)
+    if (rc < 0) { return rc }
+    if (!append_source(src, rows, pbytes, past, bases, roots)) { return -99 }
+    return rc
+}
+
+fn main() Str {
+    var pg = List<int>.new()
+    var out = List<Str>.new()
+    out.push("TMETA id=" + active_frontend_id()
+        + " cv=" + int_to_str(active_frontend_contract())
+        + " rbase=" + int_to_str(rule_kind_base())
+        + " rules=" + int_to_str(n_rules(pg))
+        + " r0=" + rule_name(pg, 0)
+        + " r0_kind=" + int_to_str(rule_kind(0))
+        + " roles=" + int_to_str(domain_role_count())
+        + " r0_role_id=" + int_to_str(domain_role_id(0))
+        + " r0_role=" + domain_role_of_rule(0)
+        + " role0=" + domain_role_name(0)
+        + " domain_hash=" + domain_map_hash() + "\n")
+
+    // 1. Single file with multibyte UTF-8
+    var s_bytes = paged_new()
+    var s_ast = paged_new()
+    var s_bases = paged_new()
+    var s_roots = paged_new()
+    var s_links = paged_new()
+    var s_names = paged_new()
+    let s_rc = parse_and_append(pg, sample_single(), 0, 10, s_bytes, s_ast, s_bases, s_roots)
+    let _sn = add_module_name(s_names, "solo_pkg.main")
+    let s_idx = build_child_index(s_ast, s_links)
+    var s_roles = paged_new()
+    let s_role_n = extract_domain_role_rows(s_ast, s_roles)
+    let s_item = child_with_kind(pg, s_ast, s_links, 0, "item")
+    let s_fn = child_with_kind(pg, s_ast, s_links, s_item, "fn-item")
+    let s_tail = child_with_kind(pg, s_ast, s_links, s_fn, "fn-tail")
+    let s_name_row = child_with_role(pg, s_ast, s_links, s_tail, "name")
+    out.push("SINGLE rc=" + int_to_str(s_rc)
+        + " index=" + bool_str(s_idx)
+        + " role_rows=" + int_to_str(s_role_n)
+        + " mod_find=" + int_to_str(find_module_name(s_names, "solo_pkg.main"))
+        + " mod_miss=" + int_to_str(find_module_name(s_names, "missing.mod"))
+        + " root_is_prog=" + bool_str(kind_is(pg, s_ast, 0, "program"))
+        + " root_empty_role=" + bool_str(role_is(pg, s_ast, 0, ""))
+        + " name_row=" + int_to_str(s_name_row)
+        + " name_is_role=" + bool_str(role_is(pg, s_ast, s_name_row, "name"))
+        + " name_text=" + span_text(s_bytes, start_of(s_ast, s_name_row), end_of(s_ast, s_name_row)) + "\n")
+    out.push(dump_project("SINGLE", pg, s_bytes, s_ast, s_bases, s_roots, s_links, s_names))
+
+    // 2. Two files A then B (multibyte UTF-8 in both)
+    var ab_bytes = paged_new()
+    var ab_ast = paged_new()
+    var ab_bases = paged_new()
+    var ab_roots = paged_new()
+    var ab_links = paged_new()
+    var ab_names = paged_new()
+    let ab_rc0 = parse_and_append(pg, sample_file_a(), 0, 10, ab_bytes, ab_ast, ab_bases, ab_roots)
+    let ab_rc1 = parse_and_append(pg, sample_file_b(), 1, 20, ab_bytes, ab_ast, ab_bases, ab_roots)
+    let _an0 = add_module_name(ab_names, "pkg_a.alpha")
+    let _an1 = add_module_name(ab_names, "pkg_b.beta")
+    let ab_idx = build_child_index(ab_ast, ab_links)
+    out.push("PAIR_AB rc0=" + int_to_str(ab_rc0) + " rc1=" + int_to_str(ab_rc1) + " index=" + bool_str(ab_idx) + "\n")
+    out.push(dump_project("PAIR_AB", pg, ab_bytes, ab_ast, ab_bases, ab_roots, ab_links, ab_names))
+
+    // 3. Modified second file (A unchanged + B2) AND copy_unchanged_module parity
+    var ab2_bytes = paged_new()
+    var ab2_ast = paged_new()
+    var ab2_bases = paged_new()
+    var ab2_roots = paged_new()
+    var ab2_links = paged_new()
+    var ab2_names = paged_new()
+    let copied = copy_unchanged_module(ab_bytes, ab_ast, ab_bases, ab_roots, 0, ab2_bytes, ab2_ast, ab2_bases, ab2_roots)
+    let ab2_rc1 = parse_and_append(pg, sample_file_b2(), 1, 21, ab2_bytes, ab2_ast, ab2_bases, ab2_roots)
+    let _cn0 = add_module_name(ab2_names, "pkg_a.alpha")
+    let _cn1 = add_module_name(ab2_names, "pkg_b.gamma")
+    let ab2_idx = build_child_index(ab2_ast, ab2_links)
+    out.push("PAIR_AB2 copied=" + bool_str(copied) + " rc1=" + int_to_str(ab2_rc1) + " index=" + bool_str(ab2_idx) + "\n")
+    out.push(dump_project("PAIR_AB2", pg, ab2_bytes, ab2_ast, ab2_bases, ab2_roots, ab2_links, ab2_names))
+
+    // 4. Swapped file order (B as id=0, A as id=1)
+    var ba_bytes = paged_new()
+    var ba_ast = paged_new()
+    var ba_bases = paged_new()
+    var ba_roots = paged_new()
+    var ba_links = paged_new()
+    var ba_names = paged_new()
+    let ba_rc0 = parse_and_append(pg, sample_file_b(), 0, 20, ba_bytes, ba_ast, ba_bases, ba_roots)
+    let ba_rc1 = parse_and_append(pg, sample_file_a(), 1, 10, ba_bytes, ba_ast, ba_bases, ba_roots)
+    let _bn0 = add_module_name(ba_names, "pkg_b.beta")
+    let _bn1 = add_module_name(ba_names, "pkg_a.alpha")
+    let ba_idx = build_child_index(ba_ast, ba_links)
+    out.push("PAIR_BA rc0=" + int_to_str(ba_rc0) + " rc1=" + int_to_str(ba_rc1) + " index=" + bool_str(ba_idx) + "\n")
+    out.push(dump_project("PAIR_BA", pg, ba_bytes, ba_ast, ba_bases, ba_roots, ba_links, ba_names))
+
+    // 5. Bad input must not publish a fake tree
+    let bad_src = host_bytes(sample_bad())
+    var bad_rows = paged_new()
+    var bad_diag = paged_new()
+    var bad_firsts = paged_new()
+    var bad_nullable = paged_new()
+    let bad_rc = parse_semantic_source(pg, 0, bad_src, 0, 99, bad_rows, bad_diag, bad_firsts, bad_nullable)
+    var bad_links = paged_new()
+    let bad_idx = build_child_index(bad_rows, bad_links)
+    out.push("BAD rc=" + int_to_str(bad_rc)
+        + " rows=" + int_to_str(row_count(bad_rows))
+        + " diag_len=" + int_to_str(paged_len(bad_diag))
+        + " index=" + bool_str(bad_idx) + "\n")
+
+    return join_lines(out)
+}

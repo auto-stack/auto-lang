@@ -4,6 +4,14 @@ use app.paged.paged_new
 use app.client.exchange
 use app.digest.blake3_bytes
 use app.digest.utf8_bytes
+#in sys is current {
+    Windows -> {
+        use app.ct_domains_win.local_ct_domains
+    }
+    Linux -> {
+        use app.ct_domains_lnx.local_ct_domains
+    }
+}
 use std.conv.from_int
 use std.time.mono_ms
 
@@ -83,7 +91,7 @@ pub fn invoke_ct(tool Str, request_path Str, response_path Str, abc List<List<in
     if (result_kind.len() == 0 || source.len() == 0 || grammar.len() == 0 || sdk.len() == 0 || passes.len() == 0 || deps.len() == 0) { return failed(-6) }
     let id = octets(blake3_bytes(utf8_bytes(request_path.clone())), 16)
     let ids = "\"inputs\":{\"source\":" + source + ",\"grammar\":" + grammar + ",\"passes\":" + passes + ",\"stdlib\":" + sdk + ",\"dependencies\":" + deps + "}"
-    let domains = "\"domains\":{\"build\":\"x86_64-pc-windows-msvc\",\"host\":\"x86_64-pc-windows-msvc\",\"target\":\"x86_64-pc-windows-msvc\",\"abi\":\"av-value/1\",\"execution\":\"hosted-av\"}"
+    let domains = local_ct_domains()
     let now = mono_ms()
     let duration = deadline - now
     if (now < 0i64 || duration <= 0i64 || duration > 10000i64) { return failed(-3) }

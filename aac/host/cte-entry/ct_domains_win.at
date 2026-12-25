@@ -1,0 +1,5 @@
+// Trusted compile-time CT domain contract for Windows x86_64 MSVC (PLAN-1051 / PLAN-1463).
+// Selected at assembly time via `#in sys is current` from host TargetOs.
+pub fn local_ct_domains() Str {
+    return "\"domains\":{\"build\":\"x86_64-pc-windows-msvc\",\"host\":\"x86_64-pc-windows-msvc\",\"target\":\"x86_64-pc-windows-msvc\",\"abi\":\"av-value/1\",\"execution\":\"hosted-av\"}"
+}

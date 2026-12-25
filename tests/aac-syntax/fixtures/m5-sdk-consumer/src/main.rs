@@ -11,12 +11,22 @@
 //! Usage:
 //!   m5-sdk-consumer --install-root <dir> [--version <name>] --trusted <file> --source <file>
 //!   m5-sdk-consumer --install-root <dir> [--version <name>] --trusted <file> --verify-only
+//!   m5-sdk-consumer --install-root <dir> --trusted <file> --source <file> --cache <dir> [--interrupt <stage>]
 //!
 //! Without `--version`, `<install-root>/active` names the installed version directory
 //! (`A`, `B`...). `--version <candidate>` selects a sibling version only for this process
 //! (used to preflight a candidate while the current `active` version stays usable).
 //! No repository path, Cargo cache, user configuration, PATH lookup or old install is
 //! consulted as a fallback.
+//!
+//! PLAN-1459: with `--cache <dir>` the installed tool consults the offline
+//! parse cache first (the real PLAN-1444 entry inside the delivered tool) and
+//! the consumer checks the cache result contract: an admitted record reports
+//! `producer_calls=0` and its node rows must equal the independently derived
+//! expected rows; a refused/missing record is rebuilt by the real producer;
+//! an input with diagnostics is never cached. `--interrupt <stage>` is the
+//! verification hook that stops the tool at a named point of the publish
+//! sequence (the process exits 70, as a power loss would).
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -797,8 +807,17 @@ fn preflight(
     })
 }
 
-fn run_tool(tool: &Path, args: &[&OsStr]) -> std::io::Result<std::process::Output> {
-    Command::new(tool).env_clear().args(args).output()
+fn run_tool(
+    tool: &Path,
+    args: &[&OsStr],
+    tool_env: &[(&str, String)],
+) -> std::io::Result<std::process::Output> {
+    let mut cmd = Command::new(tool);
+    cmd.env_clear();
+    for (key, value) in tool_env {
+        cmd.env(key, value);
+    }
+    cmd.args(args).output()
 }
 
 fn print_tool_failure(label: &str, output: &std::process::Output, code: &'static str) -> Reject {
@@ -829,6 +848,8 @@ fn run() -> Result<(), Reject> {
     let mut source: Option<PathBuf> = None;
     let mut version: Option<String> = None;
     let mut verify_only = false;
+    let mut cache: Option<PathBuf> = None;
+    let mut interrupt: Option<String> = None;
     let mut args = std::env::args_os().skip(1);
     while let Some(raw) = args.next() {
         let arg = raw.into_string().map_err(|_| Reject {
@@ -883,6 +904,34 @@ fn run() -> Result<(), Reject> {
                 }
                 version = Some(token);
             }
+            "--cache" => {
+                let val = args.next().ok_or_else(|| Reject {
+                    code: "usage",
+                    detail: "--cache requires a directory".into(),
+                })?;
+                if cache.is_some() {
+                    return reject("usage", "duplicate --cache");
+                }
+                cache = Some(PathBuf::from(val));
+            }
+            "--interrupt" => {
+                let val = args.next().ok_or_else(|| Reject {
+                    code: "usage",
+                    detail: "--interrupt requires a stage name".into(),
+                })?;
+                let token = val.into_string().map_err(|_| Reject {
+                    code: "usage",
+                    detail: "--interrupt is not UTF-8".into(),
+                })?;
+                // Only the two documented publish-sequence points are accepted.
+                if token != "after-record" && token != "after-root" {
+                    return reject("usage", format!("unknown interrupt stage `{token}`"));
+                }
+                if interrupt.is_some() {
+                    return reject("usage", "duplicate --interrupt");
+                }
+                interrupt = Some(token);
+            }
             "--verify-only" => {
                 if verify_only {
                     return reject("usage", "duplicate --verify-only");
@@ -908,10 +957,28 @@ fn run() -> Result<(), Reject> {
     if !verify_only && source.is_none() {
         return reject("usage", "--source is required unless --verify-only is set");
     }
+    if verify_only && (cache.is_some() || interrupt.is_some()) {
+        return reject("usage", "--verify-only does not accept --cache/--interrupt");
+    }
+    if interrupt.is_some() && cache.is_none() {
+        return reject("usage", "--interrupt requires --cache");
+    }
+    if let Some(dir) = &cache {
+        if !dir.is_absolute() {
+            return reject(
+                "cache-not-absolute",
+                format!("cache dir must be absolute: {}", dir.display()),
+            );
+        }
+    }
 
     let p = preflight(&install_root, &trusted, version.as_deref())?;
     let sdk_arg = p.sdk_root.as_os_str();
     let trusted_arg = p.trusted_path.as_os_str();
+    let tool_env: Vec<(&str, String)> = interrupt
+        .as_deref()
+        .map(|stage| vec![("M5SDK_INTERRUPT", stage.to_string())])
+        .unwrap_or_default();
     if verify_only {
         let output = run_tool(
             &p.tool_display,
@@ -922,6 +989,7 @@ fn run() -> Result<(), Reject> {
                 OsStr::new("--trusted"),
                 trusted_arg,
             ],
+            &tool_env,
         )
         .map_err(|e| Reject {
             code: "tool-missing",
@@ -967,19 +1035,21 @@ fn run() -> Result<(), Reject> {
             })?
             .join(source)
     };
-    let output = run_tool(
-        &p.tool_display,
-        &[
-            OsStr::new("parse"),
-            OsStr::new("--sdk"),
-            sdk_arg,
-            OsStr::new("--trusted"),
-            trusted_arg,
-            OsStr::new("--source"),
-            source_abs.as_os_str(),
-        ],
-    )
-    .map_err(|e| Reject {
+    let mut tool_args = vec![
+        OsStr::new("parse"),
+        OsStr::new("--sdk"),
+        sdk_arg,
+        OsStr::new("--trusted"),
+        trusted_arg,
+        OsStr::new("--source"),
+        source_abs.as_os_str(),
+    ];
+    let cache_os = cache.as_ref().map(|d| d.as_os_str().to_os_string());
+    if let Some(dir) = &cache_os {
+        tool_args.push(OsStr::new("--cache"));
+        tool_args.push(dir);
+    }
+    let output = run_tool(&p.tool_display, &tool_args, &tool_env).map_err(|e| Reject {
         code: "tool-missing",
         detail: format!("start installed tool {}: {e}", p.tool_display.display()),
     })?;
@@ -994,6 +1064,9 @@ fn run() -> Result<(), Reject> {
         code: "tool-output-invalid",
         detail: "installed tool stdout is not UTF-8".into(),
     })?;
+    if let Some(dir) = &cache {
+        return check_cache_output(&stdout, &p, &source_abs, dir);
+    }
     let driver_overlays = if p.manifest.overlays == "none" {
         ""
     } else {
@@ -1032,6 +1105,120 @@ fn run() -> Result<(), Reject> {
         p.manifest.profile,
         p.tool_display.display(),
         source_abs.display()
+    );
+    Ok(())
+}
+
+/// Field value of `key=` inside one `|`-separated tool line.
+fn line_field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    let prefix = format!("{key}=");
+    line.split('|')
+        .find_map(|part| part.strip_prefix(prefix.as_str()))
+}
+
+/// PLAN-1459 cache result contract for one cache-aware parse.
+fn check_cache_output(
+    stdout: &str,
+    p: &Preflight,
+    source_abs: &Path,
+    cache_dir: &Path,
+) -> Result<(), Reject> {
+    let invalid = |what: &str| Reject {
+        code: "tool-output-invalid",
+        detail: format!("installed tool cache output missing/invalid: {what}"),
+    };
+    let cache_line = stdout
+        .lines()
+        .find(|l| l.starts_with("CACHE|"))
+        .ok_or_else(|| invalid("CACHE line"))?
+        .to_string();
+    let parse_line = stdout
+        .lines()
+        .find(|l| l.starts_with("M5SDK|parse|"))
+        .ok_or_else(|| invalid("M5SDK|parse line"))?
+        .to_string();
+    if !stdout.contains("M5SDK|verify|status=ok") || !parse_line.contains("status=ok") {
+        return Err(invalid("verify/parse status"));
+    }
+    if !cache_line.contains("status=ok|") {
+        return Err(invalid("CACHE status"));
+    }
+    if !line_field(&cache_line, "visible").is_some() {
+        return Err(invalid("visible generation"));
+    }
+    let action = line_field(&cache_line, "action").ok_or_else(|| invalid("action"))?;
+    let producer_calls: u64 = line_field(&cache_line, "producer_calls")
+        .ok_or_else(|| invalid("producer_calls"))?
+        .parse()
+        .map_err(|_| invalid("producer_calls"))?;
+    let hit = line_field(&cache_line, "hit").ok_or_else(|| invalid("hit"))?;
+    let label = line_field(&parse_line, "cache").ok_or_else(|| invalid("cache label"))?;
+    // The hit must come from the real admission: code 0 and no producer call.
+    if (hit == "1") != (label == "hit") || (hit == "1" && producer_calls != 0) {
+        return Err(invalid("hit/producer_calls agreement"));
+    }
+    if hit == "1" && line_field(&cache_line, "admit_code") != Some("0") {
+        return Err(invalid("admit_code of an admitted record"));
+    }
+    if hit == "0" && producer_calls != 1 {
+        return Err(invalid("producer_calls of a rebuilt record"));
+    }
+    let node_count;
+    if action != "direct" {
+        let node_count_field: usize = line_field(&cache_line, "node_count")
+            .ok_or_else(|| invalid("node_count"))?
+            .parse()
+            .map_err(|_| invalid("node_count"))?;
+        let mut rows = 0usize;
+        let mut in_nodes = false;
+        let mut seen_end = false;
+        for line in stdout.lines() {
+            if line == "NODES" && !in_nodes {
+                in_nodes = true;
+                continue;
+            }
+            if in_nodes && line == "ENDNODES" {
+                seen_end = true;
+                break;
+            }
+            if in_nodes {
+                // `parent|kind|start|end|flags|field`, integers only.
+                let mut cols = line.split('|');
+                let ok = (0..6).all(|_| cols.next().is_some_and(|c| c.parse::<i64>().is_ok()))
+                    && cols.next().is_none();
+                if !ok {
+                    return Err(invalid("node row shape"));
+                }
+                rows += 1;
+            }
+        }
+        if !seen_end || rows != node_count_field || rows == 0 {
+            return Err(invalid("node rows vs node_count"));
+        }
+        node_count = rows;
+    } else {
+        // Diagnostic input: the direct parse result must carry the usual blocks.
+        for needle in ["CST\n", "DIAGS\n", "AST\n", "STRICT|rc=-"] {
+            if !stdout.contains(needle) {
+                return Err(invalid("direct parse sections"));
+            }
+        }
+        node_count = 0;
+    }
+    print!("{stdout}");
+    if !stdout.ends_with('\n') {
+        println!();
+    }
+    println!(
+        "CONSUMER|ok|active={}|config={}|profile={}|tool={}|source={}|cache={}|node_count={}|cache_dir={}",
+        p.active,
+        p.manifest.config,
+        p.manifest.profile,
+        p.tool_display.display(),
+        source_abs.display(),
+        label,
+        node_count,
+        cache_dir.display()
     );
     Ok(())
 }
