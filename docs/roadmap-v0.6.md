@@ -158,7 +158,7 @@ M3.5 的 S 25、X 5、D 8、W 5、L 2 共 **45 个交付单元**（**45/45 已�
 
 **2026-12-25 · [M4 实施顺序](design/strategy/v06-m4-delivery-roadmap.md#entry)**　语言仓 **25/25 已归档**。[UI 三案](design/strategy/v06-m4-delivery-roadmap.md#closure)均已交付，[1456](plans/archive/1456-m4-aace-baseline-reconciliation.md) 两线各 45/45，Web 历史对象仍由主线治理方跟进。[1454 联合签收](plans/archive/1454-m4-aace-joint-signoff.md)已归档 7/7（`M4-1454-C4`，`aace-dev@a62544e3e8`，[报告](reports/plan-1454.md)）。**[1455 主线合流](plans/archive/1455-m4-aace-mainline-integration.md)已归档 7/7 并于 `master@67eb8bdc2d` 生效（[报告](reports/plan-1455.md) · [复审](reviews/plan-1455.md)），`aace-dev` 只读保留。**
 
-**[M5 实施顺序](design/strategy/v06-m5-delivery-roadmap.md#third)**　语言仓 5/13 已归档（1439、1441～1444），外仓另计 0/2。第二批 1457～1459 保留 3/6，第三批 1463、1464 及外仓 Parser-028、UI-292 按各自职责推进。**1455 已于 `master@67eb8bdc2d` 生效**，1457～1459、1463、1464 可[按起点分别迁移](design/strategy/v06-m5-delivery-roadmap.md#migrate)合入主线并继续 T-04，1460 可同时开工。1459 合回后接 1461，1458 合回后接 1462，分别重验 Parser、UI 交件。三批齐备后另行规划联合签收。
+**[M5 实施顺序](design/strategy/v06-m5-delivery-roadmap.md#third)**　语言仓 8/13 已归档（1439、1441～1444、1459、1463、1464），外仓另计 0/2。第二批 1459 已归档 6/6，1457、1458 保留 3/6，第三批 1463、1464 及外仓 Parser-028、UI-292 按各自职责推进。**1455 已于 `master@67eb8bdc2d` 生效**，1457～1459、1463、1464 可[按起点分别迁移](design/strategy/v06-m5-delivery-roadmap.md#migrate)合入主线并继续 T-04，1460 可同时开工。1459 已合回，1461 可开工；1458 合回后接 1462，分别重验 Parser、UI 交件。三批齐备后另行规划联合签收。
 
 独立工作按依赖启动，里程碑编号表示交付顺序。下表是联合里程碑目标。原草案 M4、M5 保号，新增 M6、M7、M8，原 M6～M10 顺延为 M9～M13。局部计划中的 M、W、R、Phase 和既有标签不随之改号。条目不自动分配计划号或改变执行状态。
 

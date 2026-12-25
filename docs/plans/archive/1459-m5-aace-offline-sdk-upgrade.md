@@ -1,6 +1,7 @@
 ---
 plan_id: PLAN-1459
-status: reviewed
+status: archived
+completion_kind: delivered
 feature_name: "M5 · 离线 SDK 升级与缓存回退"
 author: [Codex]
 created_at: 2026-12-25
@@ -12,7 +13,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-source-frontend.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 5
+current_step: 6
 total_steps: 6
 ---
 
@@ -32,15 +33,15 @@ SDK 的受信交付清单决定可安装内容，解析缓存按 1444 的身份�
 
 ## 3. 技术栈
 
-Spark Linux ARM64，Rust SDK 交付工具、标准库消费模板、Auto 解析缓存和离线 shell 复建。M4～M8 不安排 Windows 或 Aunix 验收。产品默认保持 RACE，正式替换归 [M8.5](../design/strategy/v06-m4-m13-platforms.md#m85)。
+Spark Linux ARM64，Rust SDK 交付工具、标准库消费模板、Auto 解析缓存和离线 shell 复建。M4～M8 不安排 Windows 或 Aunix 验收。产品默认保持 RACE，正式替换归 [M8.5](../../design/strategy/v06-m4-m13-platforms.md#m85)。
 
 ## 4. 需求分析与背景调查
 
-[Design 78](../design/78-v06-aace-and-product-architecture.md#m5-second) · [M5 第二批](../design/strategy/v06-m5-delivery-roadmap.md#second) · [规范总览](../specs/overview.md) · [当前契约](../specs/auto-ac/aac-source-frontend.md)
+[Design 78](../../design/78-v06-aace-and-product-architecture.md#m5-second) · [M5 第二批](../../design/strategy/v06-m5-delivery-roadmap.md#second) · [规范总览](../../specs/overview.md) · [当前契约](../../specs/auto-ac/aac-source-frontend.md)
 
-[1442](../reports/plan-1442.md) 的 20 例已含候选预检和回退。[1444](../reports/plan-1444.md) 已能跨进程重开。两者尚需用同一组有真实内容差异的包验证更新、恢复和缓存是否指向同一代。
+[1442](../../reports/plan-1442.md) 的 20 例已含候选预检和回退。[1444](../../reports/plan-1444.md) 已能跨进程重开。两者尚需用同一组有真实内容差异的包验证更新、恢复和缓存是否指向同一代。
 
-以 [1451](../reports/plan-1451.md) 同版锁和 [1453](../reports/plan-1453.md) 恢复交件为输入。`auto-parser@c72274ca` 为当前来源，`8125b5c` 只作有记录的历史对照。区分 SDK 版本、生成器提交和配置身份。
+以 [1451](../../reports/plan-1451.md) 同版锁和 [1453](../../reports/plan-1453.md) 恢复交件为输入。`auto-parser@c72274ca` 为当前来源，`8125b5c` 只作有记录的历史对照。区分 SDK 版本、生成器提交和配置身份。
 
 ## 5. 详细设计
 
@@ -49,7 +50,7 @@ Spark Linux ARM64，Rust SDK 交付工具、标准库消费模板、Auto 解析�
 3. 空工程仅可访问交付件与约定工具，禁止回读仓库或开发缓存。逐次记录活动指针、包与缓存身份、真实解析结果和命中来源。预检成功仍需跑有效和非法输入。
 4. 模拟切换前中断、清单与内容失配、错误目标、残缺缓存及回退。重启可找到最后完整可信代。坏条目拒用或隔离重建，修复后另起进程观察真实命中，不能混读 A/B。
 
-**并行与迁移。** 与 [1454](archive/1454-m4-aace-joint-signoff.md)、[1455](1455-m4-aace-mainline-integration.md)、[1457](1457-m5-aace-module-extraction.md)、[1458](1458-m5-aace-project-session.md) 互不借用未合入成果。冻结前后均不得将本案并入 `aace-dev`、1454 签收组合或 1455 候选。T-03 后保持 `executing`，已完成部分仅作本树证据。1455 快进、落地复核和基面交接全部完成后才进入 T-04。若失败或回退则暂停迁移，保留专树，按[交接规程](../design/strategy/v06-m5-delivery-roadmap.md#migrate)重核新基面。
+**并行与迁移。** 与 [1454](1454-m4-aace-joint-signoff.md)、[1455](1455-m4-aace-mainline-integration.md)、[1457])(../1457-m5-aace-module-extraction.md)、[1458])(../1458-m5-aace-project-session.md) 互不借用未合入成果。冻结前后均不得将本案并入 `aace-dev`、1454 签收组合或 1455 候选。T-03 后保持 `executing`，已完成部分仅作本树证据。1455 快进、落地复核和基面交接全部完成后才进入 T-04。若失败或回退则暂停迁移，保留专树，按[交接规程](../../design/strategy/v06-m5-delivery-roadmap.md#migrate)重核新基面。
 
 **交付记录。** 复审通过后按 SD-01 更新对应小节，保留其他案的规范。回填 Design 78、M5 第二批、复审及报告，注明实际调用、未验与恢复路径。不改派生索引。
 
@@ -61,7 +62,7 @@ Spark Linux ARM64，Rust SDK 交付工具、标准库消费模板、Auto 解析�
 
 ## 6. 测试设计
 
-本树执行结果见 §9，T-04 迁移后重跑 V-01～04。按本案真实提交准备独立依赖、工具与输出根。运行前端固定组时按 [1449](../reports/plan-1449.md) 在本树制备 Gen1 并单独设置 `AAC1053_GEN1_DIR`，默认 RACE 对照清除该变量。以下给出入口和判据，原样本、预算和平台条件保留。空集、跳过及工具准备失败单列。
+本树执行结果见 §9，T-04 迁移后重跑 V-01～04。按本案真实提交准备独立依赖、工具与输出根。运行前端固定组时按 [1449](../../reports/plan-1449.md) 在本树制备 Gen1 并单独设置 `AAC1053_GEN1_DIR`，默认 RACE 对照清除该变量。以下给出入口和判据，原样本、预算和平台条件保留。空集、跳过及工具准备失败单列。
 
 | 用例 | 操作、输入与独立判据 | 验收 |
 |---|---|---|
@@ -89,11 +90,13 @@ Spark Linux ARM64，Rust SDK 交付工具、标准库消费模板、Auto 解析�
 - [x] T-03 · work · 接 T-02，补中断、重启、损坏、回退与隔离重建，交复建说明。 V-03、04，AC-02、03。
 - [x] T-04 · work · 接 T-03 和 1455 生效记录，在原树保留工作提交 W，合入含真实合流点 M 的最新 `master`，登记迁移前后提交及差额。对照最终锁、装配内容、SDK 和缓存实现。重新生成两代交付件及空工程。重新执行 V-01～04，提交复审。 AC-01～03。
 - [x] T-05 · review · 接 T-04，独立重放 §7 指定用例，复核 §5，写 `docs/reviews/plan-1459.md`（新增）。AC-04。
-- [ ] T-06 · merge · 接 T-05 通过，核最终主线差额和冻结并集，按 §5 合回 `master`、沉淀规范，写 `docs/reports/plan-1459.md`（新增），更新路线、归档、守卫清理本案专树和材料。AC-05。
+- [x] T-06 · merge · 接 T-05 通过，核最终主线差额和冻结并集，按 §5 合回 `master`、沉淀规范，写 `docs/reports/plan-1459.md`（新增），更新路线、归档、守卫清理本案专树和材料。AC-05。
 
 ## 9. 复审记录
 
-2026-12-25 · stage: new · PLAN-1459 r1 · outcome: pass · next: work / T-01。用户已同意以 `master@42e84986f5` 的 M4 §§6～7、M5 §2 及本轮七案分工立案。Spark 取号 `ee43ccb635`。仅立案，未实施或运行 §6。
+2026-12-25 · stage: new · PLAN-1459 r1 · outcome: pass · next: work / T-01。用户已同意以 `master@42e84986f5` 的 M4 §§6～7、M5 §2 及本轮七案分工立案。Spark 取号 `ee43ccb635`。2026-12-25 · stage: merge · T-06 落地与归档。`reviewed` 后在专树沉淀 SD-01（`0ba6c28e42`，仅文档）并同步最新 `master`（`30c479fe90`），最终候选 `6dcd2ce92c` 的非文档树与受审并已过冻结组的 N 逐字节相同，N 上冻结组证据复用。`master` 干净（另有他人未提交的 `crates/auto-host-runtime/src/host_runtime/time_shims.rs`，与本案无关、未触碰）且为候选祖先，`git merge --ff-only` 落地 **`master@6dcd2ce92c7095b743642d5392db01152bedbf48`**（`master..候选` 仅本案 10 文件 + 复审 + 规范两份文档）。SD-01 写入 `docs/specs/auto-ac/aac-source-frontend.md` 的 PLAN-1459 节；[报告](../../reports/plan-1459.md)、[独立复审](../../reviews/plan-1459.md)。清理回执见下一条。
+
+仅立案，未实施或运行 §6。
 
 2026-12-25 · stage: work · PLAN-1459 r1 · outcome: partial（T-01～T-03 完成，T-04～T-06 待 1455 生效）· next: 等待 1455 落地复核并登记生效后 T-04。
 
@@ -145,10 +148,10 @@ Spark Linux ARM64，Rust SDK 交付工具、标准库消费模板、Auto 解析�
 
 2026-12-25 · stage: review · PLAN-1459 r1 · `review_scope: final` · reviewed_commit `9a7d3b4ef2af8ade262db46906d90e543e26f6ac` · outcome: **pass** · next: merge / T-06。
 
-- 独立上下文复审（未参与实现）自行重放有序用例（a-cold…rollback-hit、错代注入、after-record 中断与重启），新用例逐个单进程计时（最长 `v05_rollback_refuses…` 9.14s，均 ≤10s），全 42 例 42/42，并做了四项自选负控（未知中断阶段 `usage` 拒绝、改工具字节 `tool-sha-mismatch`、改可见库记录头 `store-corrupt` 隔离重建、`env -i` 第三空白工程）。无阻塞发现；六项非阻塞观察（回退用例耗时余量、`env -i` 需透传 `RUSTUP_HOME`、准入拒绝轴仅实证轴 2、§5.1 文件清单偏差判可接受、对抗性伪造边界、计划簿记滞后）与复审未亲验项见[独立复审](../reviews/plan-1459.md)（`2cdeec8c38`，随专树合入）。
+- 独立上下文复审（未参与实现）自行重放有序用例（a-cold…rollback-hit、错代注入、after-record 中断与重启），新用例逐个单进程计时（最长 `v05_rollback_refuses…` 9.14s，均 ≤10s），全 42 例 42/42，并做了四项自选负控（未知中断阶段 `usage` 拒绝、改工具字节 `tool-sha-mismatch`、改可见库记录头 `store-corrupt` 隔离重建、`env -i` 第三空白工程）。无阻塞发现；六项非阻塞观察（回退用例耗时余量、`env -i` 需透传 `RUSTUP_HOME`、准入拒绝轴仅实证轴 2、§5.1 文件清单偏差判可接受、对抗性伪造边界、计划簿记滞后）与复审未亲验项见[独立复审](../../reviews/plan-1459.md)（`2cdeec8c38`，随专树合入）。
 
 - **未验与边界（如实）**：同配置换生成器的升级（缺获准来源）；记录按真实时间 30 天有效，过期路径（码 10）未在真实时间下观测；并发写同一缓存目录；隔离重建只带走本次输入的记录，旧代其余条目按需冷建；命中仍需在进程内编译缓存前端（约 2.4s），省的是生产者调用；受管库不可搬动（路径绑定）；Windows/Aunix 归 M8.5。T-05 复审、T-06 合回与 SD-01 沉淀未做；本案规范 `aac-source-frontend.md` 未改。
 
 ## 10. 待澄清事项
 
-本树已验同一生成器下 `scalar → auto → scalar` 的两份可信交付。固定配置更换生成器仍缺第二个获准来源，已交 [1461](1461-m5-aace-dialect-plugin-rebuild.md) 跟进。未改变 1451 的锁。
+本树已验同一生成器下 `scalar → auto → scalar` 的两份可信交付。固定配置更换生成器仍缺第二个获准来源，已交 [1461])(../1461-m5-aace-dialect-plugin-rebuild.md) 跟进。未改变 1451 的锁。

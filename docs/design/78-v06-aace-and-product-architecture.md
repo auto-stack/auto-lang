@@ -53,7 +53,7 @@ v0.6 在 M1 统一引擎基础，M2 只签收 Windows 的 ACE/AGE 替换与产�
 |---|---|---|
 | 模块与实现身份 | [1457](../plans/1457-m5-aace-module-extraction.md) 从 `profile_identity` 拆出首个独立单元，沿调用链验原接口、输出字节及依赖方向 | [1460](../plans/1460-m5-aace-implementation-selection.md) 在已验主线按 1441～1444 定义[实现选择](#ace-impl)，核默认、显式调用、工具与缓存隔离，可与 1457 的迁移并行 |
 | 工程与宿主 | [1458](../plans/1458-m5-aace-project-session.md) 接 1440 单次入口和 1443 会话，比较同一工程的发布与清空，核取消、持有及释放 | [1462](../plans/1462-m5-aace-host-session-integration.md) 接 1454 最终组合与已合回的 1458，须在 LSP、AGE、组件上看到同代输入的实际效果 |
-| 离线包与插件 | [1459](../plans/1459-m5-aace-offline-sdk-upgrade.md) 联验 1442 SDK、1444 缓存和 1451、1453 交件，核升级、中断、错代拒绝和离线回退 | [1461](../plans/1461-m5-aace-dialect-plugin-rebuild.md) 接已合回的 1459 与 Parser-021、027，独立重建方言插件，验证真实 Overlay、Rust 对照和回退 |
+| 离线包与插件 | [1459](../plans/archive/1459-m5-aace-offline-sdk-upgrade.md)（已归档 `master@6dcd2ce92c`，[报告](../reports/plan-1459.md)）联验 1442 SDK、1444 缓存和 1451、1453 交件，核升级、中断、错代拒绝和离线回退 | [1461](../plans/1461-m5-aace-dialect-plugin-rebuild.md) 接已合回的 1459 与 Parser-021、027，独立重建方言插件，验证真实 Overlay、Rust 对照和回退 |
 
 **迁移条件。** 1455 已于 `master@67eb8bdc2d` 生效（不含第二批代码）。各案在原专树合入含 M2 的最新主线，复核相对各自起点和主线的差额，重建工具、重跑验收、独立复审后逐案回 `master`。详见[执行规程](strategy/v06-m5-delivery-roadmap.md#migrate)。M5 单独签收，M5～M8 仍限 Spark Linux ARM64，生产默认 RACE，正式替换归 M8.5。
 
