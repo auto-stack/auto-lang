@@ -220,6 +220,7 @@ Spark 主检出 `master` 仅维护计划与路线。满足 §4 后从已核对�
 - `landed`：`plan-1454-dev` 严格快进合入 `aace-dev`（`aabbd5ee3e` → `a62544e3e83b3881a8a265ec37bd3101fc8ea1fb`）；未合入 `master`、未切默认、未打标签。
 - `canonical_verified`：`aace-dev:docs/specs/auto-ac/aac-source-frontend.md`（PLAN-1454 增量）与 `docs/guides/m4-project-check.md`（`rules-age-component-v1`）与终审差额一致。
 - `archived`：主线里程碑批次 `cargo t all`（`master@4434860b59`，prepare 117.78 s，driver 42.47 s，32/35 PASS / 2 FAIL / 1 NOT_APPLICABLE，1661 执行，31 排除，16 native 未选）：确认 `auto-test-cases+case-pilot` 45/45 PASS（1456 已修复）；失败为既有 `web-delivery-controls` 18/19（`D-BATCH-1440-WEB-MIGRATION-HISTORY-PIN`）与 `a2r-std` `plan727_upload_multipart_wire_and_text_fields` 瞬时抖动（`crates/a2r-std` 零改动，隔离重放 0.05 s PASS），无新增回归。已写[报告](../../reports/plan-1454.md)，关闭 `D-M4-1454-LSP-COMPONENT-CONFIG`，保留 `D-M4-1454-LOCKED-PROFILE-SUBSET` 与 Web 历史项开放；Design 78、M4/M5/平台/v0.6 路线已更新并归档本案。next: guarded cleanup。
+- `cleaned`：已守卫核对 6 棵专树（`lang-1454/auto-lang` 与 `lang-1454-ui/{auto-lang,auto-ui,auto-parser,auto-web,auto-down}`）全部 `dirty=0`、`symlinks=0`，经各自父仓 `git worktree remove` 移除并删空组目录；验证祖先关系后删除已合入 `aace-dev@a62544e3e8` 的分支 `plan-1454-dev`；删除材料目录 `plan-artifacts/plan-1454` 并更新 `.retention/policy.json`（移入 `deleted`）。归档提交 `1b113a3817`。
 
 ## 10. 待澄清事项
 

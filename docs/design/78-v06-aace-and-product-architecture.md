@@ -27,7 +27,7 @@ v0.6 在 M1 统一引擎基础，M2 只签收 Windows 的 ACE/AGE 替换与产�
 
 ### 2026-12-24 决策 · M4 主线合流计划
 
-[1454](../plans/1454-m4-aace-joint-signoff.md) 在 Spark 签收可复建的 M4 研发组合。签收通过并归档后，才启动 [1455](../plans/1455-m4-aace-mainline-integration.md)，单独验收 `auto-lang/aace-dev → master`。研发线的改动涉及共享编译器、依赖锁和测试契约，合流后可以直接在同一提交上复验 RACE 和 AACE，减少 M5～M8 重复移植修复的成本。[M4 路线](strategy/v06-m4-delivery-roadmap.md#mainline)登记是否已切换开发基面。
+[1454](../plans/archive/1454-m4-aace-joint-signoff.md) 在 Spark 签收可复建的 M4 研发组合。签收通过并归档后，才启动 [1455](../plans/1455-m4-aace-mainline-integration.md)，单独验收 `auto-lang/aace-dev → master`。研发线的改动涉及共享编译器、依赖锁和测试契约，合流后可以直接在同一提交上复验 RACE 和 AACE，减少 M5～M8 重复移植修复的成本。[M4 路线](strategy/v06-m4-delivery-roadmap.md#mainline)登记是否已切换开发基面。
 
 1. **固定范围。** 记录主线 P、研发线 D、共同祖先与 1454 签收组合，逐项核对两侧差额、已提前交付的 M5、在途专树和跨仓锁。签收外的变化须明确来源、复审和补验，禁止捎带未验提交。冻结窗口暂停两线相关合入，保留 P、D、对应工具和恢复清单。
 2. **保留历史。** 1455 专树从 P 建立，合入 D 形成两父提交 M，第一父为 P。逐项复核冲突、共享源码、锁、测试选择、规范与计划簿。主检出仅快进到经独立复审及冻结验证的 M。父提交变化时重新核对候选，不能直接在主检出解冲突。

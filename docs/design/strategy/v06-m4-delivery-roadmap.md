@@ -149,7 +149,7 @@
 
 **工程外重放与实际采用。** 两棵 UI 专树均使用 1449 的 `debug` 模式独立重放 [1450 样本](../../reports/plan-1450.md)。UI-290 的 Counter 检查和发布成功，两次派发得到 `(7,7) → (12,5)`，并已在真实 `AgeSession` 交付（`auto-ui/master@9e8b5db7`）。UI-291 的 `SelectDay` 事件检查返回 `ok`，HIR/ABC 发布拒绝单列。UI-291 因 `auto-parser-core` 所需的 `auto-ape` 接口差异，已将 UI 构建依赖 `auto-lang@86254dedd7` 和 AACE 工具 `80670887db` 分开，该组合已构建通过并用于真实发射与运行。UI-291 已在 `auto-ui/master@e5e897d2` 交付组件发射与运行。UI-289 保持归档，事件错误定位和修复清空由 1454 在真实 LSP 进程补验。
 
-**冻结与复验。** [1454](../../plans/1454-m4-aace-joint-signoff.md) 接 1449～1453 的已合入提交与 UI-289、290、291 的实际采用提交，核对 §6 矩阵、生成包版本及实际产品差额。021 的 M4 交件按适用性复核，不等待整个 M5。若原锁影响必验项，须以修复组合重锁、复验及回退后才能签收。
+**冻结与复验。** [1454](../../plans/archive/1454-m4-aace-joint-signoff.md) 接 1449～1453 的已合入提交与 UI-289、290、291 的实际采用提交，核对 §6 矩阵、生成包版本及实际产品差额。021 的 M4 交件按适用性复核，不等待整个 M5。若原锁影响必验项，须以修复组合重锁、复验及回退后才能签收。
 
 <a id="gen1"></a>
 
@@ -182,7 +182,7 @@
 
 ## 6. 正式签收
 
-由 [1454](../../plans/1454-m4-aace-joint-signoff.md) 负责人核对 [Design 78 §2.3](../78-v06-aace-and-product-architecture.md#m4-integration) 的交汇条件。按下列范围逐项判定，五个新增计划的原始证据以各案 §9 及复审、报告为准。
+由 [1454](../../plans/archive/1454-m4-aace-joint-signoff.md) 负责人核对 [Design 78 §2.3](../78-v06-aace-and-product-architecture.md#m4-integration) 的交汇条件。按下列范围逐项判定，五个新增计划的原始证据以各案 §9 及复审、报告为准。
 
 - **前端与语言矩阵。** 接 [1375](../../reports/plan-1375.md) 和[语言矩阵](../../specs/auto-test-case/language-feature-matrix.md)，按实际配置复核四个 Overlay（`auto-file-mode`、`auto-config`、`auto-age`、`auto-ui-component`）、[Parser-021](../../../../auto-parser/docs/plans/archived/021-aace-frontend-integration-and-m4-m5-parity.md) 指定的八门示范语法（SQL、YAML、pymini、tsmini、CSS、HTML、JSON、TOML）及真实工程。八门示范语法与 1428 的八个 Auto 配置分别核算。共同能力逐字节核 CST、十列 AST、诊断和原位置，再核绑定、类型与受检结果。新能力保留独立判据。`AC-SCOPE-PYTHON` 的 67 项按 [Gen1 外部服务归类](../../../crates/auto-test-cases/src/ac_gen1.rs)单列。
 - **版本与差异。** [1418](../../plans/archive/1418-m3-language-candidate-acceptance.md) 的 J01 不覆盖 GUI。[1419](../../reports/plan-1419.md) 为 M3 有条件联签，保留 D06、OS-109 的原失败和未验项。M3.5 的 [1420](../../plans/archive/1420-m35-joint-milestone-signoff.md) 已有条件联签。按[四环境报告](../../reports/plan-1420.md)核对 M4 实际采用的版本、入口和回退，保留[开放项和复验范围](v06-m3-m35-execution.md#sequence)。不得把 Spark 适用的 AGE、LSP、组件和生成包失败后移。
