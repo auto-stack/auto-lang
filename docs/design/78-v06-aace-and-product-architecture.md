@@ -47,11 +47,11 @@ v0.6 在 M1 统一引擎基础，M2 只签收 Windows 的 ACE/AGE 替换与产�
 
 ### 2026-12-25 决策 · M5 第二批与主线交接
 
-1439 与首批 1441～1444 已随 [1455](../reports/plan-1455.md) 合入 `master@67eb8bdc2d`。[第二批](strategy/v06-m5-delivery-roadmap.md#second)已归档 3/6（1457、1458、1459 均已完成主线迁移复验并归档），1460 已通过独立复审待合入，1461、1462 并行推进中。
+1439 与首批 1441～1444 已随 [1455](../reports/plan-1455.md) 合入 `master@67eb8bdc2d`。[第二批](strategy/v06-m5-delivery-roadmap.md#second)已归档 4/6（1457、1458、1459、1460 均已独立复审并合入归档），1461、1462 已完成实施并在独立复审中。
 
 | 路径 | P0 交付进度 | P1 现可接续 |
 |---|---|---|
-| 模块与实现身份 | [1457](../plans/archive/1457-m5-aace-module-extraction.md) 已归档 6/6（受审 `7d2458f2ae`，[报告](../reports/plan-1457.md)），`profile_identity` 纯 `std` 独立装配、80/80 逐字节等同、39/39 依赖检查及 1464/1458/1459/1452 交点全绿 | [1460](../plans/1460-m5-aace-implementation-selection.md) 在已验主线按 1441～1444 定义[实现选择](#ace-impl)，核默认、显式调用、工具与缓存隔离 |
+| 模块与实现身份 | [1457](../plans/archive/1457-m5-aace-module-extraction.md) 已归档 6/6（受审 `7d2458f2ae`，[报告](../reports/plan-1457.md)），`profile_identity` 纯 `std` 独立装配、80/80 逐字节等同、39/39 依赖检查及 1464/1458/1459/1452 交点全绿 | [1460](../plans/archive/1460-m5-aace-implementation-selection.md) 已归档 6/6（实现 `93587fc52d`，[报告](../reports/plan-1460.md)），交付中立 `AceImplChoice` 与 `m5-ace-impl.rs` 父子隔离验证（16 新测 ≤4.92s）、37 处调用复核及 SD-01 沉淀 |
 | 工程与宿主 | [1458](../plans/archive/1458-m5-aace-project-session.md) 已于 `master@8267d6e1f1` 交付 `M5PS/1` 持有会话及 `CHECK event` 诊断，保留 `M4PC/1` 单次协议（[报告](../reports/plan-1458.md)） | [1462](../plans/1462-m5-aace-host-session-integration.md) 接 1454 最终组合与已合回的 1458，须在 LSP、AGE、组件上看到同代输入的实际效果 |
 | 离线包与插件 | [1459](../plans/archive/1459-m5-aace-offline-sdk-upgrade.md)（已归档 `master@6dcd2ce92c`，[报告](../reports/plan-1459.md)）联验 1442 SDK、1444 缓存和 1451、1453 交件，核升级、中断、错代拒绝和离线回退 | [1461](../plans/1461-m5-aace-dialect-plugin-rebuild.md) 接已合回的 1459 与 Parser-021、027，独立重建方言插件，验证真实 Overlay、Rust 对照和回退 |
 

@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1460
-status: drafting
+status: archived
 feature_name: "M5 · ACE 实现选择、透传与隔离"
 author: [Codex]
 created_at: 2026-12-25
@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 0
+current_step: 6
 total_steps: 6
 ---
 
@@ -20,7 +20,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-**P1 · drafting 0/6 · 可启动 T-01。** [1455](../reports/plan-1455.md) 已在 `master@67eb8bdc2d` 生效。由语言仓定义 ACE 实现选择，验证真实调用链及其隔离。可与 1457 的 T-04、1461、1462 并行，只消费主线已验接口。
+**P1 · 已归档 6/6（受审实现 `9179a86ce3` → 变基落主线 `93587fc52d`，独立终审 `PASS`）。** 已在中立层 `auto-host-runtime::ace_impl` 定义 `--ace-impl=rust|auto` 与隔离身份并新增 `m5-ace-impl.rs` 真实父子研究命令（16 新测均 ≤4.924s），复核 1441 37 处调用与原 10 条待判，完成含 PLAN-1457 变基交点检查、Spark 4 组冻结并集与 SD-01 规范沉淀，并完成守卫清理。
 
 **[第三批交接](../design/strategy/v06-m5-delivery-roadmap.md#third)（2026-12-25）。** [1463](../reports/plan-1463.md) 已在 `c2c3f9a30f` 交付 `invoke_ct` 的真实 ELF 调用与域修复。[1464](../reports/plan-1464.md) 已在 `941f026eec` 交付两层语义模块独立装配。T-01 以两案实测更新原调用清单，分别登记已证、待判与替换条件。1457 后交时补核装配差额。真实入口通过不能代签实现选择、缓存隔离或 Rust 服务可移除。
 
@@ -84,18 +84,30 @@ Spark Linux ARM64，Rust 中立请求契约、现有 Rust 与 Auto 检查入口�
 
 从含合流点及上述交件的最新已验 `master` 建树。专树 `~/.codex/worktrees/lang-1460/auto-lang`，分支 `plan-1460-dev`。Spark 主检出仅做计划簿记、接收已审提交和规定批次。登记 `P=~/autostack/plan-artifacts/plan-1460`，材料和外置缓存只写本案目录。真实同级依赖不建链接。任务跟踪器和 §9 按任务号记录命令、提交、首败、复验、执行和排除数、耗时及证据摘要。
 
-- [ ] T-01 · work · 接 §4，在主线复核调用清单、参数冲突与依赖方向，固定两侧共有检查及预期。 V-01，AC-01。
-- [ ] T-02 · work · 接 T-01，实现选择类型、解析和研究入口，记录真实父子调用。 V-01、02，AC-01、02。
-- [ ] T-03 · work · 接 T-02，补隔离、恢复与依赖回归，逐项注明 M6、M8 和 M8.5 的未验面。 V-03、04，AC-02、03。
-- [ ] T-04 · work · 接 T-03，核迁移案落地差额，再建独立工具根，复跑 V-01～04。 AC-01～03。
-- [ ] T-05 · review · 接 T-04，独立重放 §7 指定用例，复核 §5，写 `docs/reviews/plan-1460.md`（新增）。AC-04。
-- [ ] T-06 · merge · 接 T-05 通过，核最终主线差额和冻结并集，按 §5 合回 `master`、沉淀规范，写 `docs/reports/plan-1460.md`（新增），更新路线、归档、守卫清理本案专树和材料。AC-05。
+- [x] T-01 · work · 接 §4，在主线复核调用清单、参数冲突与依赖方向，固定两侧共有检查及预期。 V-01，AC-01。
+- [x] T-02 · work · 接 T-01，实现选择类型、解析和研究入口，记录真实父子调用。 V-01、02，AC-01、02。
+- [x] T-03 · work · 接 T-02，补隔离、恢复与依赖回归，逐项注明 M6、M8 和 M8.5 的未验面。 V-03、04，AC-02、03。
+- [x] T-04 · work · 接 T-03，核迁移案落地差额，再建独立工具根，复跑 V-01～04。 AC-01～03。
+- [x] T-05 · review · 接 T-04，独立重放 §7 指定用例，复核 §5，写 `docs/reviews/plan-1460.md`（新增）。AC-04。
+- [x] T-06 · merge · 接 T-05 通过，核最终主线差额和冻结并集，按 §5 合回 `master`、沉淀规范，写 `docs/reports/plan-1460.md`（新增），更新路线、归档、守卫清理本案专树和材料。AC-05。
 
 ## 9. 复审记录
 
 2026-12-25 · stage: new · PLAN-1460 r1 · outcome: pass · next: 待 1455 生效后 work / T-01。用户已同意以 `master@42e84986f5` 的 M4 §§6～7、M5 §2 及本轮七案分工立案。Spark 取号 `ee43ccb635`。仅立案，未实施或运行 §6。
 
 **2026-12-25 · 排期复核。** 开工前置已满足，下一步为 T-01。未建实施树，未运行本案验证。
+
+2026-12-25 · stage: work · PLAN-1460 r1 · outcome: execution_done（T-01～T-04 完成）· next: T-05 独立复审。
+- **专树与提交**：`~/.codex/worktrees/lang-1460/auto-lang`（`plan-1460-dev`，base `master@7f98e9c2a6`，提交 `9179a86ce34cd06055ac5701fbe60cb8fd2227f4`），改动 4 文件 `+4546/-0`（`ace_impl.rs`、`lib.rs`、`m5-ace-impl.rs`、`m5_ace_impl.rs`），`Cargo.toml`/`Cargo.lock` 零改动，0 告警、`rustfmt --edition 2021 --check` 全绿、0 符号链接。
+- **验证摘要（新鲜 `$P/t04`，dev/test）**：`auto-host-runtime --lib` 148/148、`auto-ace-config` 1/1、`auto-lang-ace-host --lib` 10/10 + `--test m5_ace_impl` 2/2 + `--example m5-ace-impl` 8/8（16 新测逐例 `0.174s–4.753s ≤ 10.000s`）；`aace-module-dependencies.py --check` PASS（37 调用点 0 违例 0 缺口）；1442/1443/1444 拒绝样本 1/1 + 2/2 + 3/3 通过；完成 37 处调用与原 10 条待判复核（6 条 1463 实证 M6 保留服务、2 条 RACE 产品调用、2 条保持待判）。首败已记录并关闭（大二进制全量 SHA-256 改为有界指纹、AACE 诊断 stage 预期校准、3 样本串联拆为 3 单测压进 ≤10s）。
+
+2026-12-25 · stage: review · PLAN-1460 r1 · review_scope: final · outcome: pass（reviewed 5/6）· next: T-06 merge。
+- **复审文档**：[docs/reviews/plan-1460.md](../../reviews/plan-1460.md)（原 doc-only commit `4718f19b72`，变基后等价 `32156cae16`），冻结 `reviewed_commit: 9179a86ce3`（变基 `range-diff` 精确 `=` → `93587fc52d`）。
+- **独立重放**：16/16 新增单测逐例 `--exact` 全绿（`0.002s–4.924s ≤ 10.000s`）；AC-04 省略参数默认 RACE 人工重放 2/2（`0.141s`，`auto=0`）与伪造子进程身份 12/12（`0.101s`，`rc=2` 且对侧启动 0）；`aace-module-dependencies.py --check` PASS（`3.857s`）；L04 与产品闭包干净，0 阻塞发现。
+
+2026-12-25 · stage: merge · PLAN-1460 r1 · outcome: pass（archived 6/6）· next: 同窗口待 1461/1462 合入后执行一次单实例 `cargo t all` 覆盖十倍号 1460。
+- **变基与合并门禁（含 1457 `master@4399769018`）**：`git range-diff` 两提交精确 `=`；`aace-module-dependencies.py --assembled ×2 --identity ×2 --check` PASS（`15.558s`，1457 身份单元 25/25 OK + 1460 0 违例）；`m5-ace-impl` 8/8（`17.62s`）+ `auto-lang-ace-host --lib` 10/10 + `--test m5_ace_impl` 2/2；冻结 Spark 4 组并集（`auto-host-runtime` 148/0/0、`auto-ace-config` 1/0/0、`ace-aac-frontend` 156/0/3、`ace-aac-incremental` 41/0/0，`gate_passed=true`，`51.384s`；`ace-host`/`ace-facade` 因 `toolchains.json` Windows `.lib` 命名在 Linux 不适用已单列）。
+- **沉淀、归档与守卫清理**：SD-01 写入 `docs/specs/auto-ac/aac-service-boundary.md#plan-1460-ace-impl`，发布 [docs/reports/plan-1460.md](../../reports/plan-1460.md)，更新 Design 78 与 M5 路线，`git mv` 至 `docs/plans/archive/1460-m5-aace-implementation-selection.md` 并 `--ff-only` 合回 `master`；守卫清理 `lang-1460` 专树、`plan-1460-dev` 分支与 `plan-artifacts/plan-1460`，刷新 `.retention/policy.json`。
 
 ## 10. 待澄清事项
 

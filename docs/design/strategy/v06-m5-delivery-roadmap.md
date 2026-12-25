@@ -2,9 +2,9 @@
 
 2026-12-25 · r16 · [版本目标](../../roadmap-v0.6.md#joint-m4-m13) · [Design 78](../78-v06-aace-and-product-architecture.md#m4-exit-m5-start) · [模块路线](modularization-and-refactoring-strategy.md) · [AMP 会话](../79-amp-unified-meta-programming.md#amp-m4-m6) · [Spark 范围](v06-m4-m13-platforms.md#m5)
 
-**M5 语言仓 13 案，已归档 10 案、待执行/并行 3 案。** 按 `master` 最新落点复核。前置 [1439](../../reports/plan-1439.md) 与[首批](#spark)合计 5/5，[第二批](#second) 3/6（1457、1458、1459），[第三批](#third)语言仓 2/2（1463、1464）。外仓 2/2（Parser-028、UI-292 均已归档），三仓共 12/15 已归档，M5 尚未签收。
+**M5 语言仓 13 案，已归档 11 案、并行复审 2 案。** 按 `master` 最新落点复核。前置 [1439](../../reports/plan-1439.md) 与[首批](#spark)合计 5/5，[第二批](#second) 4/6（1457、1458、1459、1460），[第三批](#third)语言仓 2/2（1463、1464）。外仓 2/2（Parser-028、UI-292 均已归档），三仓共 13/15 已归档，M5 尚未签收。
 
-**剩余三案并行推进中。** 1457、Parser-028、UI-292 均已完成独立复审并归档；1460 已通过独立终审待合入主线，1461（接 028）、1462（接 292）并行推进。[执行顺序与验收依赖](#order) · [签收条件](#signoff)。
+**剩余两案独立复审中。** 1457、1460、Parser-028、UI-292 均已完成独立复审并归档；1461（接 028）、1462（接 292）已完成实施进入 T-05 独立终审。[执行顺序与验收依赖](#order) · [签收条件](#signoff)。
 
 前置 1439 已用 `aac-grammar-table` 完成独立重建并退役 `generate-grammar.rs`，手写前端保留作对照。正式签收时再复核 [M4 最终交件](v06-m4-delivery-roadmap.md#exit)。
 
@@ -49,7 +49,7 @@
 | P0 · [1457](../../plans/archive/1457-m5-aace-module-extraction.md) 装配模块独立拆分 · 已归档 6/6 · `master`（`N=7d2458f2ae`）· [报告](../../reports/plan-1457.md) · [复审](../../reviews/plan-1457.md) | 1438、1441、1451、1452。独占 `m4_profiles.rs` 的身份构造、`profile_identity.rs` 与依赖检查 | `profile_identity` 纯 `std` 独立编译 6/6，80/80 文件逐字节等同，最小 AV 读 25/25，依赖测试 39/39 ≤9.25s，1464/1458/1459/1452 交点与固定组全绿 |
 | P0 · [1458](../../plans/archive/1458-m5-aace-project-session.md) 工程检查与持有会话 · 已归档 6/6 · `master@8267d6e1f1` · [报告](../../reports/plan-1458.md) · [复审](../../reviews/plan-1458.md) | 1440、1443、1451。独占新增工程会话入口和 Auto 连接模块，沿用单次协议 | 同一未保存工程的单次与会话检查逐字段相同。实际发布与修复清空、跨会话拒绝、迟到保旧、末次释放均可复验 |
 | P0 · [1459](../../plans/archive/1459-m5-aace-offline-sdk-upgrade.md) 离线 SDK 升级与缓存回退 · 已归档 6/6 · `master@6dcd2ce92c` · [报告](../../reports/plan-1459.md) · [复审](../../reviews/plan-1459.md) | 1442、1444、1451、1453。独占 SDK 工具和独立消费模板，只读缓存接口 | 原 20 例保持。空工程 A→B→A，拒绝错包和错目标，中断可恢复，换代无误读，重启后有真实缓存命中 |
-| P1 · [1460](../../plans/1460-m5-aace-implementation-selection.md) 实现选择与隔离 · drafting 0/6 | 1455 已生效（`master@67eb8bdc2d`），接 1441～1444。可与 1457 迁移并行，接收 1463、1464 的实测调用。负责宿主实现选择与实际父子调用 | 默认 RACE 可独立运行，显式 AACE 核加载来源。缺件、冲突、错实现、跨代缓存与旧句柄均拒绝，无隐式切换。重核 37 处调用和 10 处待判 |
+| P1 · [1460](../../plans/archive/1460-m5-aace-implementation-selection.md) 实现选择与隔离 · 已归档 6/6 · `master`（实现 `93587fc52d`）· [报告](../../reports/plan-1460.md) · [复审](../../reviews/plan-1460.md) | 1455 已生效，接 1441～1444、1457、1463、1464。独占 `auto-host-runtime::ace_impl` 与 `m5-ace-impl.rs` 真实父子命令 | 默认 RACE 离线独立运行，显式 AACE 核工具/包/同源结果，伪造/缺件/错代/异目标全拒且对侧启动 0，16 新测 ≤4.92s，37 处调用与 10 待判已归位，4 组冻结并集 `gate_passed=true` |
 | P1 · [1461](../../plans/1461-m5-aace-dialect-plugin-rebuild.md) 方言插件与独立重建 · drafting 0/6 | 1455 已生效、1459 已合回。接 Parser-021 r3、027，待 Parser-028 补直读对照。负责方言重建入口、插件夹具 | 空目录复建，Auto 读文法与 Rust 独立对照，真实 Overlay 产生可观察差异。APG1→APG2、坏包保旧、回退与错代拒绝均实测 |
 | P1 · [1462](../../plans/1462-m5-aace-host-session-integration.md) 三类宿主会话接入 · drafting 0/6 | 1454 的 C4 组合已交。1455 已生效、1458 已合回（`master@8267d6e1f1`）。可先做语言侧会话适配与联合样本，待 UI-292 补单次 LSP 对照 | 同源连续编辑实际到达 LSP、AGE 和组件，核诊断清空、入队效果和发射执行。错误无副作用，重开拒旧，未采用的宿主不得代签 |
 
