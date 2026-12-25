@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1454
-status: executing
+status: execution_done
 feature_name: "M4 · Spark 联合冻结、复验与签收"
 author: [Codex]
 created_at: 2026-12-24
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: []
-current_step: 3
+current_step: 5
 total_steps: 7
 ---
 
@@ -20,7 +20,7 @@ total_steps: 7
 
 ## 0. 变更摘要
 
-**P1 · executing 3/7 · T-04F 修复 F-02 中。** 当前组合 `M4-1454-C3`。F-01 已经[聚焦复审](../reviews/plan-1454.md)并合入 `aace-dev@aabbd5ee3e`。AC-03 尚缺真实 LSP 对未保存组件事件错误实参的定位与修复清空。待复验通过后再做终审与里程碑回归，M4 尚未签收。
+**P1 · execution_done 5/7 · T-04F 已提交（`plan-1454-dev@a62544e3e8`），待 T-05 独立终审。** 当前组合 `M4-1454-C4`。F-01 已合入 `aace-dev@aabbd5ee3e`；F-02 已按 r3 SD-01 在锁定 `age-component`/`age-package` profile 上完成配置绑定、物化前具名拒绝与事件实参定位/清空（真实 `auto-lsp` 7/7、`m4-project-check` 22/22 全部新增用例 ≤10 s）。待终审与里程碑回归通过后签收。
 
 **r3 有界修订（2026-12-25，采纳选项 1 裁定）。** r2 的 V-06 假定 1450 `component-selectday` 样本可被 1429/1451 锁定的生成 profile 接受；实测 8 个锁定 profile 均拒绝其手写 `aac` 专属写法（`type Cell {…}`、`child { onclick: … }`、`if` 表达式作实参），而手写通道在 AV 解释执行宿主中不可运行（最简 `fn main() int { return 1 }` 亦在 ~77 s 耗尽 20 亿步）。据此裁定收窄 V-06 至锁定 `age-component`/`age-package` profile 可接受的 AGE 组件写法；1450 `component-selectday` 样本仍由 1450 的 `m4-checked-events`（84/84）与 UI-291（10/10）验收；锁定 profile 为手写 `aac` 文法子集的差距登记为开放债务 `D-M4-1454-LOCKED-PROFILE-SUBSET`。不改 auto-ui、锁定包、文法与 Gen1 生产方。
 
@@ -105,8 +105,8 @@ Spark 主检出 `master` 仅维护计划与路线。满足 §4 后从已核对�
 - [x] T-01 · work · 接 §4 全部输入，在 §9 冻结跨仓版本、工具、清单和历史差额，先核恢复组合。V-01、05，AC-01、04。
 - [x] T-02 · work · 接 T-01，分别在 1451～1453 实际入口重放矩阵、七类语义与持久状态。V-01、02，AC-01。
 - [x] T-03 · work · 接 T-02，复建 1449 两模式与 1450 事件样本，重做差分、混件和回退。V-03，AC-02。
-- [ ] T-04 · work · 接 T-03，联验 UI 三案实际入口，核基线、参考差额与未决项，整理签收清单。V-04、05，AC-03、04。
-- [ ] T-04F · work · 接 T-04，按 SD-01 修复 F-02。专树 `plan-1454-dev`（基线 `aace-dev@aabbd5ee3e`），改 `m4-project-check.rs`、`aac/driver/project_check.at`、`aac/source/project_diagnostics.at`、`aac/source/check_response.at`、`aac/hir/checked_event.at` 与指南，新增永久用例；重新 `prepare` 后重放 V-06、UI-289 `m4_aace_diagnostics` 与 V-04 三入口。V-06、04，AC-03、07。
+- [x] T-04 · work · 接 T-03，联验 UI 三案实际入口，核基线、参考差额与未决项，整理签收清单。V-04、05，AC-03、04。
+- [x] T-04F · work · 接 T-04，按 SD-01 修复 F-02。专树 `plan-1454-dev`（基线 `aace-dev@aabbd5ee3e`），改 `m4-project-check.rs`、`aac/driver/project_check.at`、`aac/source/project_diagnostics.at`、`aac/source/check_response.at`、`aac/hir/checked_event.at`、`aac/semantics/domains/domains.at`、`tests/aac-syntax/tests/m4/editor_diagnostics.rs` 与指南/规范，新增永久用例；重新 `prepare` 后重放 V-06、UI-289 `m4_aace_diagnostics` 与 V-04 三入口。V-06、04，AC-03、07。
 - [ ] T-05 · review · 接 T-04、T-04F，独立重放交汇点（含 SD-01 聚焦复审）并记录签收建议。AC-05、07。
 - [ ] T-06 · merge · 接 T-05 通过，核冻结并集与主线里程碑批次，按分支归属交复审、报告和路线，归档并守卫清理。AC-06。
 
@@ -169,6 +169,49 @@ Spark 主检出 `master` 仅维护计划与路线。满足 §4 后从已核对�
 **待裁定。** 收窄 V-06（事件门只对锁定组件 profile 能接受的 AGE 写法负责，样本仍由 1450 的工具验收，并记一条“锁定生成 profile 是手写 `aac` 文法的子集”的债务）、扩充锁定文法（1429 级新工作，另立计划）、或放弃 F-02 修复。未获裁定前按现有文本推进与裁定无关的部分，不改摘要、不减测试、不宣告 V-06 达成。
 
 2026-12-25 · stage: new · PLAN-1454 r3 · outcome: pass · next: work / T-04F。裁定采纳**选项 1**：收窄 V-06 至 1429/1451 锁定 `age-component`/`age-package` profile 可接受的 AGE 组件写法；1450 `component-selectday` 样本继续由 1450 `m4-checked-events`（84/84）与 UI-291（10/10）验收；锁定 profile 为手写 `aac` 文法子集的差距登记为开放债务 `D-M4-1454-LOCKED-PROFILE-SUBSET`。依据：锁定 `age-component` 实测已可在干净/对调实参/缺实参/错形参类型四类 AGE 组件上给出精确定位行与清空，不扩充文法与重锁 40+30 包即可闭环 F-02、AC-03 与 M4 签收。本修订叠在 `master@9ce0482e4d` 之上，保持 `executing` 3/7。
+
+2026-12-25 · stage: work · PLAN-1454 r3 · outcome: **execution_done**（5/7，T-04/T-04F 完成）· next: review / T-05（independent final review）。组合更新为 **`M4-1454-C4`**：专树 `~/.codex/worktrees/lang-1454/auto-lang`（`plan-1454-dev@a62544e3e8`，基线 `aace-dev@aabbd5ee3e`，树干净、零符号链接、`git diff --check` 干净，9 文件 +917/−145）；主线簿记 `master@35d0ab8f89`；UI 侧不变（`auto-ui@5edaca1e`）。
+
+**C4 产物身份。**
+- `frontend-c4/rules-v1`：`d7aba38612bd0ff7c4a90e70ebbb66281cd5728c0744e01bffa6aca7d61a9e17`（prepare 21.78 s）
+- `frontend-c4/rules-age-component-v1`：`1da2f35d68ba6a0fc4635781c6f5276d4ea380203f3aabc769c017ea7ab2f124`（prepare 16.52 s）
+- `frontend-c4/rules-age-package-v1`：`a43411696c035b8ba76f1091f9b556031c3ea213719102c44db0170e62956d20`（prepare 18.26 s）
+- `gen1-c4/debug`（direct-ac）：package `3f4ca8efcc9ac5a0431a72c3ba3befb652de4c2c200ad49590ea654f8715afa1`、compiler `94c48052c444731ed0d20603937fb1c9086201624e36b1a13683d4ccd9bc1f33`（冷建 25.85 s）
+- `gen1-c4/release`（a2r opt-level=3）：package 同上、compiler `28f1aeb38d77668c3ce0f210ccbaa82bf7d97ee1bf870ffc46674df78711ea2c`（冷建 79.66 s）
+- `tools-c4/ace-aac-bridge` `2a49c4dede79997c57d83bf81f9b6c323a39694d869750d2f9f25c6644f9153a`；`tools-c4/gen1-worker` `9c84abff373ed2822d83ba4e6ed7d17a2bf388e754c3482e9a8b831853fd9793`
+
+**首败与修复。** ① `checked_event_handler_rows` 对 `age-on-widget-handler` 重复调用 `domain_check_dispatch` 导致未知消息双重诊断；已改为该形式仅补发 `-2`（不支持载荷）与 `-3`（预算耗尽，无位置）。② `tests/aac-syntax/tests/m4/editor_diagnostics.rs` 闭包缺 `domains.at`/`checked_event.at`；已补齐。③ `prepare-gen1 --mode debug` 首败于 `aac/hir/checked_event.at:1108` 的 `} else if (`（direct-ac 语法仅收 `} else { if (`）；已改为嵌套 `if`。④ 首次重跑 `spark_gen1` 时沿用旧 `tools/`（C1）触发 `gen1.preparation stale`；已重建 `tools-c4/` 并刷新 `gen1-c4/{debug,release}`。⑤ 首次 V-06 并行双请求测试中 `v06_swapped_args`（12.76 s）和 `v06_config_rejection`（14.85 s）超 10 s 限额；已精简夹具并拆分用例，终版全部 ≤ 10.000 s。
+
+**C4 实测汇总（dev/debug 档，Gen1 另按 V-03 核 release）。**
+
+| 套件 / 入口 | 结果 | 耗时 |
+|---|---|---|
+| `m4-project-check`（15 既有 + 7 新增 V-06） | **22/22 PASS** | 20.84 s（总墙 23.70 s） |
+| `P/scripts/lsp_event_probe_r3.py`（真实 `auto-lsp` + `rules-age-component-v1`） | **7/7 PASS**（open 7.55 s `[]`、unsaved bad args 7.76 s UTF-16 `(3,42)-(3,44)` & `(3,46)-(3,48)` `source=aace`、repair 7.49 s `[]`、磁盘未改、快照清空） | 38.13 s |
+| `m4::editor_diagnostics` | **23/23 PASS**（1 既有 ignored） | 38.98 s（总墙 42.57 s） |
+| `m4::domain_rows` | **12/12 PASS** | 14.10 s（总墙 14.31 s） |
+| `m4::checked_events`（`debug` / `release`） | **12/12** / **12/12 PASS** | 6.54 s / 0.14 s |
+| `spec_param_hir`（`debug` / `release`） | **4/4** / **4/4 PASS** | 5.14 s / 0.49 s |
+| `spark_gen1`（`debug` / `release`） | **5/5** / **5/5 PASS** | 11.58 s / 8.35 s |
+| 1450 `verify_external.py`（`debug` / `release`） | **84/84** / **84/84 PASS** | 48.32 s / 4.82 s |
+| `m4-checked-events prepare --gen1 baseline` | `producer-manifest-refused`（rc=3） | < 1 s |
+| UI-289 `m4_aace_diagnostics`（`frontend-c4/rules-v1`） | **10/10 PASS** | 9.31 s（总墙 10.83 s） |
+| UI-290 `m4_aace_checked_events`（`gen1-c4/debug`） | **10/10 PASS**；baseline 负控 9/10 拒于 `producer-manifest-refused` | 7.29 s（总墙 7.66 s） |
+| UI-291 `m4_aace_component_event_arguments`（`gen1-c4/debug`） | **10/10 PASS**；baseline 负控拒于 `producer-manifest-refused` | 9.88 s（总墙 11.24 s） |
+
+**新增 V-06 永久用例逐例计时（全部 ≤ 10.000 s）。**
+
+| 用例 ID | 行为与断言 | 耗时 | 判定 |
+|---|---|---|---|
+| `tests::v06_config_rejection_and_rules_v1_non_empty` | `config-unknown`、`config-mismatch`（双向）、未知 `prepare` 拒建、`rules-v1` 收组件源不发布空结果 | 2.643 s | PASS |
+| `tests::v06_component_config_publishes_clean_selectday` | 干净 `SelectDay` 发布空结果并清空接收端旧诊断 | 7.637 s | PASS |
+| `tests::v06_component_config_locates_swapped_event_args` | 对调 `.SelectDay(.d, .s)` 报 2 条 `ordinary source.type-mismatch` 落在 `.d`/`.s` | 8.029 s | PASS |
+| `tests::v06_component_config_locates_unknown_msg_send` | 未声明发送 `.Add(1)` 报 `CHECK event 1` `source.age.component-event` 在 `Add` | 2.906 s | PASS |
+| `tests::v06_component_config_locates_wrong_arity` | 错参量 `.SelectDay(.s)` 报 `CHECK event 1` `source.age.component-event` 在 `.s` | 6.075 s | PASS |
+| `tests::v06_component_config_locates_unknown_handler_without_duplicate` | 未知处理器 `.Reset` 仅报 1 条 `source.age.msg-unknown`（无重复 `component-event`） | 2.514 s | PASS |
+| `tests::v06_component_config_locates_bad_handler_param_type` | 错形参类型 `int` 报 `CHECK event 1` `ordinary source.age.handler-parameter-type` 在 `int` | 3.408 s | PASS |
+
+**当前结论。** AC-01（C1 冻结复验，C4 无改动回归面）、AC-02、AC-03、AC-04（AAC 基线部分，Web 历史项单列 `D-BATCH-1440-WEB-MIGRATION-HISTORY-PIN`）、AC-07 均已具备提交证据；待 T-05 独立终审与 T-06 冻结并集/里程碑批次。
 
 ## 10. 待澄清事项
 
