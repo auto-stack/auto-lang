@@ -20,9 +20,9 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-**P1 · 待 1455 生效和 1459 交付。** 以 Parser-021 r3、027 的交件为参照，跑通语言仓独立 SDK 的方言插件构建、真实 Overlay、升级与回退。
+**P1 · drafting 0/6 · 可启动 T-01。** [1455](../reports/plan-1455.md) 已生效，1459 已合回。以 Parser-021 r3、027 为参照，验证独立 SDK 的方言插件构建、真实 Overlay、升级与回退。
 
-**[第三批交接](../design/strategy/v06-m5-delivery-roadmap.md#third)（2026-12-25）。** 1455 生效且 1459 合回后可先做独立重建与插件准备。[Parser-028](../../../auto-parser/docs/plans/028-m5-auto-overlay-source-reader.md) 交付后在 V-01、02 用其已验提交重放两份真实 Overlay 的 Auto 直读、字节区间、变体和 Rust 对照，记录相对 C4 的原文、宿主与锁差额。未交前保留待验，不以 021 的简化行式原型代签。028 不构成第二个获准生成器。本案仍验实际生成、插件效果、升级与回退。
+**[第三批交接](../design/strategy/v06-m5-delivery-roadmap.md#third)（2026-12-25）。** 可与 Parser-028 并行做独立重建与插件准备。[Parser-028](../../../auto-parser/docs/plans/028-m5-auto-overlay-source-reader.md) 交付后在 V-01、02 用其已验提交重放两份真实 Overlay 的 Auto 直读、字节区间、变体和 Rust 对照，记录相对 C4 的原文、宿主与锁差额。未交前保留待验，不以 021 的简化行式原型代签。028 不构成第二个获准生成器。本案仍验实际生成、插件效果、升级与回退。
 
 ## 1. 目标
 
@@ -42,7 +42,7 @@ Spark Linux ARM64，Auto 文法读取、AutoParser 生成工具、APG1/APG2、OV
 
 [Parser-021 r3](../../../auto-parser/docs/plans/archived/021-aace-frontend-integration-and-m4-m5-parity.md#m4-handoff) 已交独立消费和插件更新试验。核含 027 的 `c72274ca`、`bootstrap/auto-parser-auto/direct_reader.at` 与 `crates/auto-parser-cli/tests/plan021_m5_sdk_and_plugins.rs`。这些实测尚需关联语言仓实际装配与 Overlay 行为。
 
-[1459](1459-m5-aace-offline-sdk-upgrade.md) 目前在专树完成 T-01～03，开工前须确认其已迁移复验并合回主线。该案验证了同一生成器的不同配置，同配置更换生成器仍缺第二个获准来源，保留为未验项。按 1451 和 1455 的采纳记录钉解析器提交与锁，差异须复核。只读同级解析器专树，不在此案改外仓、重新打开 021 或提前实施 M7 的 Parser-022。
+[1459](archive/1459-m5-aace-offline-sdk-upgrade.md) 已合回 `master@6dcd2ce92c` 并归档 6/6，按[交付报告](../reports/plan-1459.md)复建 `.m5sdk` 和 `v05-*` 用例。该案验证了同一生成器的不同配置，同配置更换生成器仍缺第二个获准来源，保留为未验项。按 1451 和 1455 的采纳记录钉解析器提交与锁，差异须复核。只读同级解析器专树，不在此案改外仓、重新打开 021 或提前实施 M7 的 Parser-022。
 
 ## 5. 详细设计
 
@@ -82,7 +82,7 @@ Spark Linux ARM64，Auto 文法读取、AutoParser 生成工具、APG1/APG2、OV
 
 ## 8. 执行步骤
 
-1455 生效且 1459 合回后，从含二者的最新 `master` 建树。专树 `~/.codex/worktrees/lang-1461/auto-lang`，分支 `plan-1461-dev`。Spark 主检出仅做计划簿记、接收已审提交和规定批次。登记 `P=~/autostack/plan-artifacts/plan-1461`，材料和外置缓存只写本案目录。真实同级依赖不建链接。任务跟踪器和 §9 按任务号记录命令、提交、首败、复验、执行和排除数、耗时及证据摘要。
+从含 1455、1459 的最新已验 `master` 建树。专树 `~/.codex/worktrees/lang-1461/auto-lang`，分支 `plan-1461-dev`。Spark 主检出仅做计划簿记、接收已审提交和规定批次。登记 `P=~/autostack/plan-artifacts/plan-1461`，材料和外置缓存只写本案目录。真实同级依赖不建链接。任务跟踪器和 §9 按任务号记录命令、提交、首败、复验、执行和排除数、耗时及证据摘要。
 
 - [ ] T-01 · work · 接 §4，核两仓锁和 1459 版本清单，复现 021 交接，确定子集正反例。 V-01，AC-01。
 - [ ] T-02 · work · 接 T-01，新增重建入口及方言夹具，接真实插件和 SDK，采集独立差分。 V-01、02，AC-01、02。
@@ -94,6 +94,8 @@ Spark Linux ARM64，Auto 文法读取、AutoParser 生成工具、APG1/APG2、OV
 ## 9. 复审记录
 
 2026-12-25 · stage: new · PLAN-1461 r1 · outcome: pass · next: 待 1455 生效和 1459 交付后 work / T-01。用户已同意以 `master@42e84986f5` 的 M4 §§6～7、M5 §2 及本轮七案分工立案。Spark 取号 `ee43ccb635`。仅立案，未实施或运行 §6。
+
+**2026-12-25 · 排期复核。** 下一步为 T-01。Parser-028 仍为 drafting 0/6，真实直读对照待交付后复验，其余独立项目可启动。
 
 ## 10. 待澄清事项
 

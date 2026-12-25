@@ -20,7 +20,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-**P0 · executing 3/6 · 等待 1455 生效。** T-01～03 已完成，专树保留 `f08b63eefe`。T-04 迁移复验、独立复审和主线合入待执行。拆出装配身份模块，保留既有五模块生成包、装配清单和下游入口的兼容性。
+**P0 · executing 3/6 · 可立即进入 T-04。** T-01～03 已完成，原专树保留 `f08b63eefe`。[1455](../reports/plan-1455.md) 已在 `master@67eb8bdc2d` 生效。1464 已先合入，迁移复验、独立复审和本案主线合入尚未执行。保留既有五模块生成包、装配清单和下游入口的兼容性。
 
 ## 1. 目标
 
@@ -49,7 +49,7 @@ Spark Linux ARM64，Auto、Rust、AV 装配、Cargo 依赖和 1441 的 Python �
 3. 对固定档和定制档分别保存输入、输出及物理依赖图。保持现有文件数、路径、生成字节、公开符号、校验与拒绝顺序。未核身份不可发布。若发现必须改锁或 ABI，暂停该部分并交单独设计。`semantic_tree → semantic_frontend` 仅交下一步候选边界。
 4. 用独立源文件扫描与 AV 绑定结果交叉验依赖。新增反向边需给路径，漏文件、错来源和未知调用者按缺口处理。记录遗留 Rust 调用的必要性和替代条件。
 
-**并行与迁移。** 与 [1454](archive/1454-m4-aace-joint-signoff.md)、[1455](1455-m4-aace-mainline-integration.md)、[1458](archive/1458-m5-aace-project-session.md)、[1459](1459-m5-aace-offline-sdk-upgrade.md) 互不借用未合入成果。冻结前后均不得将本案并入 `aace-dev`、1454 签收组合或 1455 候选。T-03 后保持 `executing`，已完成部分仅作本树证据。1455 快进、落地复核和基面交接全部完成后才进入 T-04。若失败或回退则暂停迁移，保留专树，按[交接规程](../design/strategy/v06-m5-delivery-roadmap.md#migrate)重核新基面。
+**并行与迁移。** [1454](archive/1454-m4-aace-joint-signoff.md) 已签收，[1455](archive/1455-m4-aace-mainline-integration.md) 已生效，[1458](archive/1458-m5-aace-project-session.md)、[1459](archive/1459-m5-aace-offline-sdk-upgrade.md) 已合回。按[交接规程](../design/strategy/v06-m5-delivery-roadmap.md#migrate)合入最新已验主线。重点核两侧均有修改的 `tests/aac-syntax/tests/m4/generated_profiles.rs`，保留 1455 的 `config-document` EOF 守卫。若合流撤销，保留专树并暂停迁移，禁止向 `aace-dev` 写入。
 
 **交付记录。** 复审通过后按 SD-01 更新对应小节，保留其他案的规范。回填 Design 78、M5 第二批、复审及报告，注明实际调用、未验与恢复路径。不改派生索引。
 
@@ -82,12 +82,12 @@ T-01～03 的本树结果见 §9，T-04 迁移后须重跑 V-01～04。按本案
 
 ## 8. 执行步骤
 
-已从 `80670887db` 建树。保留原专树与工作提交 W，等 1455 生效后执行 T-04。专树 `~/.codex/worktrees/lang-1457/auto-lang`，分支 `plan-1457-dev`。Spark 主检出仅做计划簿记、接收已审提交和规定批次。登记 `P=~/autostack/plan-artifacts/plan-1457`，材料和外置缓存只写本案目录。真实同级依赖不建链接。任务跟踪器和 §9 按任务号记录命令、提交、首败、复验、执行和排除数、耗时及证据摘要。
+已从 `80670887db` 建树。保留原专树与工作提交 W，现可执行 T-04。专树 `~/.codex/worktrees/lang-1457/auto-lang`，分支 `plan-1457-dev`。Spark 主检出仅做计划簿记、接收已审提交和规定批次。登记 `P=~/autostack/plan-artifacts/plan-1457`，材料和外置缓存只写本案目录。真实同级依赖不建链接。任务跟踪器和 §9 按任务号记录命令、提交、首败、复验、执行和排除数、耗时及证据摘要。
 
 - [x] T-01 · work · 接 §4，按 1441 指南记录闭包、调用方与原始产物。 V-01，AC-01。
 - [x] T-02 · work · 接 T-01，在 `m4_profiles.rs` 及新子模块拆出并接通身份生产。 V-01、02，AC-01、02。
 - [x] T-03 · work · 接 T-02，在 `m5-module-inputs.rs` 和依赖测试补反例与重开。 V-03、04，AC-02、03。
-- [ ] T-04 · work · 接 T-03 和 1455 生效记录，在原树保留工作提交 W，合入含真实合流点 M 的最新 `master`，登记迁移前后提交及差额。核主线装配器、锁和驱动。对比 1451 原包与主线，另验已落地的会话或 SDK 消费者。重新执行 V-01～04，提交复审。 AC-01～03。
+- [ ] T-04 · work · 接 T-03 和 1455 生效记录，在原树保留工作提交 W，合入含真实合流点 M 的最新 `master`，登记迁移前后提交及差额。核主线装配器、锁和驱动。对比 1451 原包与主线，按 [1464 交接](../reports/plan-1464.md)复验九模块装配、F/T、1441 依赖检查和 1458 会话、1459 SDK 消费者。重新执行 V-01～04，提交复审。 AC-01～03。
 - [ ] T-05 · review · 接 T-04，独立重放 §7 指定用例，复核 §5，写 `docs/reviews/plan-1457.md`（新增）。AC-04。
 - [ ] T-06 · merge · 接 T-05 通过，核最终主线差额和冻结并集，按 §5 合回 `master`、沉淀规范，写 `docs/reports/plan-1457.md`（新增），更新路线、归档、守卫清理本案专树和材料。AC-05。
 
@@ -115,7 +115,7 @@ T-01～03 的本树结果见 §9，T-04 迁移后须重跑 V-01～04。按本案
 - **交复审/合入时处理**：(a) `docs/guides/aace-module-dependencies.md` 不在本案写入清单内，尚未补 `--identity` 与身份段说明，拟随 SD-01 在 T-06 更新；(b) 主检出 `.githooks/pre-commit` 在中文 locale 下把 `wc` 的「总计」行计为文件（报 `仅测到 6/5 个暂存文件`，必现而非瞬时），本案提交以 `LC_ALL=C` 使其正确测量，未绕过门禁；建议另行修复；(c) 仓内 `cargo fmt -p` 会改动大量无关文件，本案只保留所涉文件的格式化并回退无关改动，所涉 5 个 Rust 文件 `rustfmt --check` 干净、无新告警。
 - **待办（保留 executing）**：T-04 需 1455 实际生效记录；2026-12-25 在 Spark 主检出核对，1455 仍为 `drafting 0/7`（待 1454，1454 阶段复审 `needs_fix`），`aace-dev` 尚未进入 `master`。W 保留于 `plan-1457-dev` 专树，待迁移时合入含真实合流点 M 的最新主线并复验 V-01～04。T-05 独立复审、T-06 合回 `master`/SD-01/报告与清理均未开始；AC-04、AC-05 交其 owner。`plan-artifacts/plan-1457`（3.9G，其中导出副本 target 2.5G 为可删除缓存）仅本案材料。
 
-**2026-12-25 · 排期复核。** [1454 C4](../reports/plan-1454.md) 已签收归档。工作提交 `f08b63eefe` 尚未合入共享分支，等 1455 生效后在本树核对 C4 装配与依赖差额。进度保持 3/6。
+**2026-12-25 · 合流后排期复核。** 上述待办保留为 T-03 当时记录。已核 `master@38a98df708` 含 `67eb8bdc2d`、`941f026eec`、`6dcd2ce92c`、`8267d6e1f1`。本案仍在 `plan-1457-dev@f08b63eefe`，T-04 前置已齐，保持 3/6。迁移后须重跑 `test_real_closure_scan_equals_binder_imports`，复核 1451 重锁后每档 233 条导入与原 `466 != 464` 差异。
 
 ## 10. 待澄清事项
 

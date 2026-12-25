@@ -47,21 +47,21 @@ v0.6 在 M1 统一引擎基础，M2 只签收 Windows 的 ACE/AGE 替换与产�
 
 ### 2026-12-25 决策 · M5 第二批与主线交接
 
-首批 1441～1444 已随研发线交付并随 [1455](../reports/plan-1455.md) 合入 `master@67eb8bdc2d`。[第二批](strategy/v06-m5-delivery-roadmap.md#second)分三条可独立验收的路径。1457～1459 为 P0：1458、1459 已归档 6/6 并合回 `master`，1457 仍在途；**1455 现已生效**，三案可保留原专树按[迁移复验](strategy/v06-m5-delivery-roadmap.md#migrate)合入主线并继续 T-04，1460 可同时开工。M4 的签收输入、合流提交和产品默认都保持独立。
+1439 与首批 1441～1444 已随 [1455](../reports/plan-1455.md) 合入 `master@67eb8bdc2d`。[第二批](strategy/v06-m5-delivery-roadmap.md#second)已归档 2/6。1457 仍在原树，迁移条件已满足。1458、1459 已完成迁移复验并归档，1460～1462 现可[并行启动](strategy/v06-m5-delivery-roadmap.md#order)。
 
-| 路径 | 合流前工作 | 合流后接续 |
+| 路径 | P0 交付进度 | P1 现可接续 |
 |---|---|---|
-| 模块与实现身份 | [1457](../plans/1457-m5-aace-module-extraction.md) 从 `profile_identity` 拆出首个独立单元，沿调用链验原接口、输出字节及依赖方向 | [1460](../plans/1460-m5-aace-implementation-selection.md) 在已验主线按 1441～1444 定义[实现选择](#ace-impl)，核默认、显式调用、工具与缓存隔离，可与 1457 的迁移并行 |
-| 工程与宿主 | [1458](../plans/archive/1458-m5-aace-project-session.md) 接 1440 单次入口和 1443 会话，比较同一工程的发布与清空，核取消、持有及释放 | [1462](../plans/1462-m5-aace-host-session-integration.md) 接 1454 最终组合与已合回的 1458，须在 LSP、AGE、组件上看到同代输入的实际效果 |
+| 模块与实现身份 | [1457](../plans/1457-m5-aace-module-extraction.md) 保留 `f08b63eefe`（3/6），T-04 迁移时复验 `profile_identity`、1464 的 F/T 和依赖方向 | [1460](../plans/1460-m5-aace-implementation-selection.md) 在已验主线按 1441～1444 定义[实现选择](#ace-impl)，核默认、显式调用、工具与缓存隔离，可与 1457 的迁移并行 |
+| 工程与宿主 | [1458](../plans/archive/1458-m5-aace-project-session.md) 已于 `master@8267d6e1f1` 交付 `M5PS/1` 持有会话及 `CHECK event` 诊断，保留 `M4PC/1` 单次协议（[报告](../reports/plan-1458.md)） | [1462](../plans/1462-m5-aace-host-session-integration.md) 接 1454 最终组合与已合回的 1458，须在 LSP、AGE、组件上看到同代输入的实际效果 |
 | 离线包与插件 | [1459](../plans/archive/1459-m5-aace-offline-sdk-upgrade.md)（已归档 `master@6dcd2ce92c`，[报告](../reports/plan-1459.md)）联验 1442 SDK、1444 缓存和 1451、1453 交件，核升级、中断、错代拒绝和离线回退 | [1461](../plans/1461-m5-aace-dialect-plugin-rebuild.md) 接已合回的 1459 与 Parser-021、027，独立重建方言插件，验证真实 Overlay、Rust 对照和回退 |
 
-**迁移条件。** 1455 已于 `master@67eb8bdc2d` 生效（不含第二批代码）。各案在原专树合入含 M2 的最新主线，复核相对各自起点和主线的差额，重建工具、重跑验收、独立复审后逐案回 `master`。详见[执行规程](strategy/v06-m5-delivery-roadmap.md#migrate)。M5 单独签收，M5～M8 仍限 Spark Linux ARM64，生产默认 RACE，正式替换归 M8.5。
+**迁移与交接。** 1457 按[迁移规程](strategy/v06-m5-delivery-roadmap.md#migrate)接入主线，保留 1455 的 EOF 守卫。1461 与 Parser-028、1462 与 UI-292 可分树并行。两项外仓交付后分别在主线上补验真实直读与单次 LSP 对照。M5 独立签收，M5～M8 仅在 Spark Linux ARM64 验收，生产默认 RACE，正式替换归 M8.5。
 
 <a id="m5-third"></a>
 
 ### 2026-12-25 决策 · M5 第三批复用已签收的 C4
 
-1454 已冻结可复建的生成包、工具和真实宿主。四项工作都可以直接检验已有接口，无需导入第二批的私有实现。[三仓执行表](strategy/v06-m5-delivery-roadmap.md#third)列出责任仓、实际输入、验收与移交。语言仓按 C4 `a62544e3e8` 建树，保留第二批 `80670887db` 的原起点。
+1454 已冻结可复建的生成包、工具和真实宿主。1463、1464 已从 C4 `a62544e3e8` 完成迁移并归档。Parser-028、UI-292 均为 drafting 0/6，现可独立开工。[三仓执行表](strategy/v06-m5-delivery-roadmap.md#third)列出责任仓、验收与移交。
 
 | 责任与设计 | 判据和不变条件 |
 |---|---|
