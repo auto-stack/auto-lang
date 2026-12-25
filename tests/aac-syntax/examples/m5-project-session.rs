@@ -74,6 +74,34 @@ pub const MAX_NAME_BYTES: usize = 128;
 pub const MAX_TOKEN_BYTES: usize = 64;
 const PROBES: [&str; 6] = ["shift", "owner", "utf8", "past", "file", "row"];
 
+/// The configurations a prepared frontend can be bound to (PLAN-1454 SD-01,
+/// same table as the 1440 single entry and the shared M4PC/1 request frame).
+pub const CONFIGS: &[(&str, &str)] = &[
+    ("rules-v1", "aac"),
+    ("rules-age-component-v1", "age-component"),
+    ("rules-age-package-v1", "age-package"),
+];
+pub const DEFAULT_CONFIG: &str = "rules-v1";
+
+/// The locked grammar profile of a configuration identifier.
+pub fn profile_of(config: &str) -> Option<&'static str> {
+    CONFIGS
+        .iter()
+        .find(|(id, _)| *id == config)
+        .map(|(_, profile)| *profile)
+}
+
+/// The `config` line of a manifest; a manifest without one is the original
+/// `rules-v1`.
+fn manifest_config(manifest: &str) -> String {
+    manifest
+        .lines()
+        .filter_map(|l| l.split_once('\t'))
+        .find(|(k, _)| *k == "config")
+        .map(|(_, v)| v.to_string())
+        .unwrap_or_else(|| DEFAULT_CONFIG.to_string())
+}
+
 // ---------------------------------------------------------------------------
 // Escaped records
 // ---------------------------------------------------------------------------
@@ -673,6 +701,7 @@ const SOURCE_POSITION: &str = include_str!("../../../aac/source/source_position.
 const SEMANTIC_TREE: &str = include_str!("../../../aac/semantics/semantic_tree.at");
 const PROJECT_DIAGNOSTICS: &str = include_str!("../../../aac/source/project_diagnostics.at");
 const CHECK_RESPONSE: &str = include_str!("../../../aac/source/check_response.at");
+const CHECKED_EVENT: &str = include_str!("../../../aac/hir/checked_event.at");
 const CHECK_DRIVER: &str = include_str!("../../../aac/driver/project_check.at");
 const CHECK_SESSION: &str = include_str!("../../../aac/driver/check_session.at");
 const SESSION_DRIVER: &str = include_str!("../../../aac/driver/project_session.at");
@@ -702,6 +731,7 @@ const CORE_DEPS: &[(&str, &str)] = &[
     ("base_ir.at", include_str!("../../../aac/mir/base_ir.at")),
     ("lower_base.at", include_str!("../../../aac/mir/lower_base.at")),
     ("verify_base.at", include_str!("../../../aac/mir/verify_base.at")),
+    ("domains.at", include_str!("../../../aac/semantics/domains/domains.at")),
 ];
 
 fn app_refs(src: &str) -> Vec<String> {
@@ -743,9 +773,11 @@ fn retain_reachable_app_files(files: Vec<(String, String)>) -> Vec<(String, Stri
         .collect()
 }
 
-fn closure_sources() -> Vec<(String, String)> {
-    let files = fixture_profile_files("aac").expect("aac fixture bundle");
-    let (_bundle, mut mods) = assemble_profile_files("aac", &files).expect("assemble aac");
+fn closure_sources(config: &str) -> Vec<(String, String)> {
+    let profile = profile_of(config).unwrap_or_else(|| panic!("unknown config `{config}`"));
+    let files = fixture_profile_files(profile).expect("locked fixture bundle");
+    let (_bundle, mut mods) =
+        assemble_profile_files(profile, &files).expect("assemble the locked profile");
     mods.push((
         "paged_file.at".to_string(),
         ace_aac_syntax_conformance::PAGED_FILE_SOURCE.to_string(),
@@ -764,6 +796,7 @@ fn closure_sources() -> Vec<(String, String)> {
         "hir_schema_data.at".to_string(),
         ace_aac_syntax_conformance::hir_schema_source(),
     ));
+    mods.push(("checked_event.at".into(), CHECKED_EVENT.to_string()));
     mods.push(("project_diagnostics.at".into(), PROJECT_DIAGNOSTICS.to_string()));
     mods.push(("check_response.at".into(), CHECK_RESPONSE.to_string()));
     mods.push(("check_session.at".into(), CHECK_SESSION.to_string()));
@@ -772,8 +805,8 @@ fn closure_sources() -> Vec<(String, String)> {
     retain_reachable_app_files(mods)
 }
 
-pub fn sources_identity() -> String {
-    let mut mods = closure_sources();
+pub fn sources_identity(config: &str) -> String {
+    let mut mods = closure_sources(config);
     mods.sort_by(|a, b| a.0.cmp(&b.0));
     let mut frame = String::from("m5ps/sources/1|");
     for (name, src) in &mods {
@@ -792,18 +825,22 @@ fn frontend_identity(manifest: &str) -> String {
         .to_string()
 }
 
-pub fn prepare(out: &Path) -> Result<String, String> {
+pub fn prepare(out: &Path, config: &str) -> Result<String, String> {
+    if profile_of(config).is_none() {
+        return Err(format!("config-unknown {config}"));
+    }
     if out.exists() {
         return Err(format!("{} already exists", out.display()));
     }
-    let mods = closure_sources();
+    let mods = closure_sources(config);
     let program = ace_aac_syntax_conformance::m4_native::native_program("m5ps", &mods)?;
     let exe_bytes = std::fs::read(&program.exe).map_err(|e| format!("read driver: {e}"))?;
     std::fs::create_dir(out).map_err(|e| format!("create {}: {e}", out.display()))?;
     let mut manifest = String::from("m5ps-frontend/1\n");
     manifest.push_str("sources\t");
-    manifest.push_str(&sources_identity());
-    manifest.push_str("\nentry\tmain\n");
+    manifest.push_str(&sources_identity(config));
+    manifest.push_str(&format!("\nconfig\t{config}\n"));
+    manifest.push_str("entry\tmain\n");
     manifest.push_str(&format!(
         "exe\t{}\t{}\n",
         exe_bytes.len(),
@@ -827,6 +864,8 @@ pub fn prepare(out: &Path) -> Result<String, String> {
 #[derive(Debug, Clone)]
 pub struct Frontend {
     pub identity: String,
+    /// The configuration this package is bound to (`config` in its manifest).
+    pub config: String,
     pub sources: String,
     pub exe: PathBuf,
 }
@@ -842,6 +881,10 @@ impl Frontend {
         if !is_hex64(&identity) || frontend_identity(&manifest) != identity {
             return Err("frontend-corrupt".into());
         }
+        let config = manifest_config(&manifest);
+        if profile_of(&config).is_none() {
+            return Err("frontend-corrupt".into());
+        }
         let mut sources = String::new();
         let mut entry = String::new();
         let mut exe_len = 0usize;
@@ -850,6 +893,7 @@ impl Frontend {
             let f: Vec<&str> = line.split('\t').collect();
             match f.first().copied() {
                 Some("sources") if f.len() == 2 => sources = f[1].to_string(),
+                Some("config") if f.len() == 2 => {}
                 Some("entry") if f.len() == 2 => entry = f[1].to_string(),
                 Some("exe") if f.len() == 3 => {
                     exe_len = f[1].parse().map_err(|_| "frontend-corrupt")?;
@@ -866,11 +910,12 @@ impl Frontend {
         if bytes.len() != exe_len || blake3::hash(&bytes).to_hex().as_str() != exe_digest {
             return Err("frontend-corrupt".into());
         }
-        if sources != sources_identity() {
+        if sources != sources_identity(&config) {
             return Err("frontend-stale".into());
         }
         Ok(Frontend {
             identity,
+            config,
             sources,
             exe,
         })
@@ -971,6 +1016,7 @@ const ENV_KEYS: &[&str] = &[
     "AAC1458_ENTRY",
     "AAC1458_CONFIG",
     "AAC1458_FRONTEND",
+    "AAC1458_PROFILE",
     "AAC1458_INVENTORY",
     "AAC1458_VERSIONS",
     "AAC1458_EPOCHS",
@@ -1101,10 +1147,21 @@ impl Host {
         if op.cancelled {
             env.insert("AAC1458_CANCELLED", "1".into());
         }
-        // the single check entry refuses an unknown prepared package before
-        // materializing anything; the session entry keeps the same rule for
-        // every result snapshot it is asked to check
+        env.insert(
+            "AAC1458_PROFILE",
+            profile_of(&self.frontend.config).unwrap_or("aac").to_string(),
+        );
+        // the single check entry refuses an unknown configuration, a
+        // configuration this package was not prepared for and an unknown
+        // package before materializing anything; the session entry keeps the
+        // same rules for every result snapshot it is asked to check
         if let Some(req) = &op.req {
+            if profile_of(&req.config).is_none() {
+                return (Status::Rejected, "config-unknown".into(), String::new());
+            }
+            if req.config != self.frontend.config {
+                return (Status::Rejected, "config-mismatch".into(), String::new());
+            }
             if req.frontend != self.frontend.identity {
                 return (Status::Rejected, "frontend-unknown".into(), String::new());
             }
@@ -1304,7 +1361,7 @@ fn serve(frontend_dir: &Path, snap_root: Option<&Path>, input: &mut dyn BufRead,
 }
 
 fn usage() -> i32 {
-    eprintln!("usage: m5-project-session prepare --out <new-directory>");
+    eprintln!("usage: m5-project-session prepare --out <new-directory> [--config <id>]");
     eprintln!("       m5-project-session serve --frontend <directory> [--snap-root <directory>]");
     1
 }
@@ -1318,16 +1375,25 @@ fn main() {
             .map(PathBuf::from)
     };
     let code = match args.first().map(String::as_str) {
-        Some("prepare") if args.len() == 3 && args[1] == "--out" => {
+        Some("prepare")
+            if (args.len() == 3 || (args.len() == 5 && args[3] == "--config"))
+                && args[1] == "--out" =>
+        {
             let out = PathBuf::from(&args[2]);
-            match prepare(&out) {
-                Ok(identity) => {
-                    println!("{identity}");
-                    0
-                }
-                Err(e) => {
-                    eprintln!("m5-project-session: {e}");
-                    3
+            let config = args.get(4).map(String::as_str).unwrap_or(DEFAULT_CONFIG);
+            if profile_of(config).is_none() {
+                eprintln!("m5-project-session: config-unknown {config}");
+                3
+            } else {
+                match prepare(&out, config) {
+                    Ok(identity) => {
+                        println!("{identity}");
+                        0
+                    }
+                    Err(e) => {
+                        eprintln!("m5-project-session: {e}");
+                        3
+                    }
                 }
             }
         }
@@ -1420,8 +1486,13 @@ mod tests {
                 let fe = Frontend::load(&frontend)
                     .unwrap_or_else(|e| panic!("PREPARATION MISSING/STALE: {e}"));
                 assert_eq!(
+                    fe.config, DEFAULT_CONFIG,
+                    "PREPARATION STALE: expected the {DEFAULT_CONFIG} frontend, got {}",
+                    fe.config
+                );
+                assert_eq!(
                     fe.sources,
-                    sources_identity(),
+                    sources_identity(&fe.config),
                     "PREPARATION STALE: the session frontend was prepared from other sources"
                 );
                 (tool, frontend, fe.identity)
@@ -2490,8 +2561,8 @@ mod tests {
         assert_eq!(c13.seq, 5, "gen 1 check, 2 submit, 3 submit, 4 submit, 5 check");
 
         // result frame metadata differs from the SUBMITTED request identity
-        // (same bytes and generation; config claimed as rules-v9 while the
-        // submitted request and current snapshot are rules-v1): code 19
+        // (same bytes, config and generation; the result frame claims another
+        // request id than the submitted request): code 19
         let v15 = mk_req(
             "v15",
             &sid,
@@ -2500,7 +2571,7 @@ mod tests {
         let s15 = submit(&mut server, ta, impl_id, &v15);
         assert_eq!((s15.rc, s15.seq), (0, 6));
         let mut v15_claim = v15.clone();
-        v15_claim.config = "rules-v9".into();
+        v15_claim.id = "v15-result".into();
         let c15 = complete(&mut server, ta, impl_id, s15.seq, &v15_claim, &cur_of(&v15), false);
         assert_eq!((c15.rc, c15.applied), (19, 0), "result identity must match submitted request");
         assert!(c15.publishes.is_empty());
@@ -2959,6 +3030,11 @@ mod tests {
             ("bad-file-count", edit("files\t2", "files\t1")),
             ("bad-version-number", edit("file\tutil.at\t1\t1", "file\tutil.at\t0\t1")),
             ("bad-frontend", edit(&format!("frontend\t{sid}"), "frontend\tnot-hex")),
+            ("config-unknown", edit("config\trules-v1", "config\trules-nope")),
+            (
+                "config-mismatch",
+                edit("config\trules-v1", "config\trules-age-component-v1"),
+            ),
         ];
         for (want, body) in cases {
             let r = server.send_body(&body);

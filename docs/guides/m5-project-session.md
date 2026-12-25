@@ -7,12 +7,12 @@
 ## 分工与源码
 
 - **Auto 连接模块**（`aac/driver/project_session.at`，会话前端闭包的 `main.at`）：
-  - 复用 `app.project_diagnostics.project_check`（与 1440 `project_check.at` 同一个真实检查函数）和 `app.check_response.check_response` 的字段投影；
+  - 复用 `app.project_diagnostics.project_check`（与 1440 `project_check.at` 同一个真实检查函数，含 PLAN-1454 的事件声明门/实参类型检查）和 `app.check_response.check_response` 的字段投影；
   - 复用 `aac/driver/check_session.at` 的全部会话与结果持有期操作，不另写一份状态表；
   - 在每次提交/完成时逐项复核：入口名/入口状态、配置、前端、每份文件的内容版本与打开代、请求代、完整请求身份（request/package/entry/config/frontend/inventory/versions/epochs），以及**工程全量字节**（按清单顺序逐文件 blake3：结果快照 vs 已提交请求 vs 当前打开文档）；
   - 只有检查通过才原子发布或清空；被检用户程序**从不执行**（只有 parse/bind/typecheck）。
 - **Rust 宿主**（`tests/aac-syntax/examples/m5-project-session.rs`）：只负责 `M5PS/1` 帧读写、私有快照目录、为每个请求启动已制备的 Auto 驱动一次，以及见证（真实检查次数 `executed`、请求代 `seq`、资源计数 `stats`）。同一进程的会话状态经该进程私有工作目录里的状态文件跨请求保留，进程退出即删除。
-- **不变的单次入口**：`tests/aac-syntax/examples/m4-project-check.rs` 与 `M4PC/1` 未改动，继续作为独立基线与回退入口。两入口只差在各自已制备包的身份（`frontend` 回显与派生的 `snapshot` 键）；诊断字段、影响集、结果状态与逐文件发布计数逐字段相同。
+- **单次入口**：`tests/aac-syntax/examples/m4-project-check.rs` 继续作为独立基线与回退入口；它已按 PLAN-1454 扩展配置表、`MANIFEST` 的 `config` 行与组件事件检查，本入口沿用同一 `M4PC/1` 请求记录与配置表。两入口只差在各自已制备包的身份（`frontend` 回显与派生的 `snapshot` 键）；诊断字段、影响集、结果状态与逐文件发布计数逐字段相同。
 
 ## 构建与制备（显式预测试阶段）
 
@@ -21,11 +21,20 @@
 ```bash
 cargo build --offline --locked -p ace-aac-syntax-conformance --features m4-generated-driver \
   --bin prepare-m4-project --example m4-project-check --example m5-project-session
-"$WT/target/debug/examples/m5-project-session" prepare --out "$P/m5ps-frontend"
-"$WT/target/debug/examples/m4-project-check" prepare --out "$P/m4pc-frontend"
+"$WT/target/debug/examples/m5-project-session" prepare --out "$P/m5ps-frontend" --config rules-v1
+"$WT/target/debug/examples/m4-project-check" prepare --out "$P/m4pc-frontend" --config rules-v1
+# 组件配置（PLAN-1454 同一张配置表；本会话入口按需单独 prepare）
+"$WT/target/debug/examples/m5-project-session" prepare --out "$P/m5ps-frontend-component" --config rules-age-component-v1
+"$WT/target/debug/examples/m4-project-check" prepare --out "$P/m4pc-frontend-component" --config rules-age-component-v1
 ```
 
-- `m5ps-frontend` 包含 `session-driver`（原生 Auto 会话驱动可执行件）、`MANIFEST`、`IDENTITY`（blake3）。`MANIFEST` 绑定闭包源码身份与可执行件摘要；加载时重新核对可执行件字节、`IDENTITY` 与**本工具内嵌源码**。由别处源码构建的包报 `frontend-stale`，被改动的可执行件或清单报 `frontend-corrupt`，缺件报 `frontend-missing`。
+- `m5ps-frontend` 包含 `session-driver`（原生 Auto 会话驱动可执行件）、`MANIFEST`、`IDENTITY`（blake3）。`MANIFEST` 绑定闭包源码身份、`config`（1429 锁定 profile：`rules-v1`→`aac`、`rules-age-component-v1`→`age-component`、`rules-age-package-v1`→`age-package`）与可执行件摘要；加载时重新核对可执行件字节、`IDENTITY`、配置标识与**本工具内嵌源码**。由别处源码构建的包报 `frontend-stale`，被改动的可执行件或清单报 `frontend-corrupt`，缺件报 `frontend-missing`。
+| 配置标识 | 1429 锁定 profile | 用途 |
+|---|---|---|
+| `rules-v1`（默认） | `aac` | 普通 Auto 工程诊断 |
+| `rules-age-component-v1` | `age-component` | AGE 组件工程诊断与事件实参检查 |
+| `rules-age-package-v1` | `age-package` | AGE 包工程诊断与事件实参检查 |
+
 - `m4pc-frontend` 是 1440 单次入口的既有制备目录（`units.bin`、`MANIFEST`、`IDENTITY`）。
 
 ## 长驻服务命令与帧
@@ -47,7 +56,7 @@ cargo build --offline --locked -p ace-aac-syntax-conformance --features m4-gener
 M5PS/1 end <摘要前 16 位>\n
 ```
 
-- `ok`：Auto 驱动已执行；会话层的接受/拒绝在载荷的 `rc` 中（正/负代码见下）。`rejected`：请求体在物化或执行任何会话操作**之前**按名称拒绝，服务继续处理下一个请求（坏帧头使服务发出该帧后结束）。`failed`：驱动自身失败（`driver-*`、`frontend-*` 等）。
+- `ok`：Auto 驱动已执行；会话层的接受/拒绝在载荷的 `rc` 中（正/负代码见下）。`rejected`：请求体在物化或执行任何会话操作**之前**按名称拒绝（含 `config-unknown`：配置标识不在上表；`config-mismatch`：请求 `config` 与本包 `MANIFEST` 的 `config` 不符；`frontend-unknown`：不是本包身份），服务继续处理下一个请求（坏帧头使服务发出该帧后结束）。`failed`：驱动自身失败（`driver-*`、`frontend-*` 等）。
 - 请求体记录：一行一条，字段以 TAB 分隔，值转义 `\\`、`\t`、`\n`、`\r`（与 1440 完全一致）。重复字段、未知字段、非纯文件名、编号越界、坏转义、越界文件大小/总量、未知前端都在物化前拒绝。
 
 ### 操作（`op`）
@@ -77,6 +86,7 @@ package <包名>
 entry <入口文档>
 config <配置标识>
 frontend <64 位十六进制，必须等于本服务已制备的身份>
+config 必须为本包 MANIFEST `config` 的一致性标识（见上表）
 probe <none|shift|owner|utf8|past|file|row>   # 可选，缺省 none
 files <数量>
 file <文件名> <内容版本≥1> <打开代≥1> <原文字节>   # 每个文档一行，顺序即 inventory
@@ -87,7 +97,7 @@ file <文件名> <内容版本≥1> <打开代≥1> <原文字节>   # 每个文
 ```
 cur-version 1
 cur-entry <当前入口名>
-cur-config <当前配置>
+cur-config <当前配置；可与本包 config 不同，用于配置切换反例，完成时返回 rc 3>
 cur-frontend <64 位十六进制（可以与本包不同，用于前端切换反例）>
 cur-files <数量>
 cur-file <文件名> <内容版本> <打开代> <原文字节>
@@ -159,7 +169,7 @@ cargo test --offline --locked -p ace-aac-syntax-conformance --features m4-genera
 ```
 
 - **V-01** `v01_single_and_session_entries_match_across_bad_fix_bad`：坏→修复→再坏，同一会话请求代 `1,2,3`；两入口逐字段比较（忽略各自 `frontend`/`snapshot` 身份），独立预期 `util.at 28..34 bind.unresolved`、`main.at` 第二次诊断及发布/清空计数 `[0,1] → [0,0] → [1,0]`。
-- **V-02** `v02_interleaved_sessions_late_cancel_and_wrong_identity_keep_last`、`v02_bytes_and_tool_failures_keep_last_publication`：交错两工程、迟到旧代 `13` 保旧、取消 `5`、错入口名 `1`、配置 `3`、前端 `4`、同版本异字节 `18`、结果字节与提交请求不符 `19`、工具失败 `15`、坏结果 `16`、未知前端在物化前 `rejected frontend-unknown`、恢复后发布清空；真实执行次数逐项吻合。
+- **V-02** `v02_interleaved_sessions_late_cancel_and_wrong_identity_keep_last`、`v02_bytes_and_tool_failures_keep_last_publication`：交错两工程、迟到旧代 `13` 保旧、取消 `5`、错入口名 `1`、配置 `3`、前端 `4`、同版本异字节 `18`、结果帧请求身份与提交请求不符 `19`（含请求号与元数据）、工具失败 `15`、坏结果 `16`、物化前 `rejected frontend-unknown`/`config-unknown`/`config-mismatch`、恢复后发布清空；真实执行次数逐项吻合。
 - **V-03** `v03_holds_reset_close_last_release_and_slot_reuse`、`v03_capacity_contiguous_generations_and_world_reset`：持有/重置/关闭/末次释放/槽复用与旧句柄拒绝、资源归零、容量边界、同一会话连续代号、世界重置令牌严格递增。
 - **V-04** `v04_single_entry_and_session_agree_and_never_run_user_program`、`v04_independent_process_reproduces_the_documented_publication_set`：单次成功/拒绝（exit 2）/工具失败（exit 3）；带副作用样本（写标记文件）在两入口都只做检查、**标记文件始终不存在**；两个独立服务进程对同一坏→修复输入复现相同发布集。原有 7 例由 `m4::editor_diagnostics` 重放（见下）。
 
@@ -180,4 +190,4 @@ AUTO_PLAN_ARTIFACTS="$P" \
 - **命令与帧**：按上节 `serve --frontend` 启动长驻进程，按 `M5PS/1` 帧交互；`open` 取得令牌后，用 `submit`/`complete` 区分工具调度与结果到达，迟到/取消/字节不符/错身份都经具名 `rc` 返回且 `applied 0`、`current` 仍是上一版。`check` 是 `submit`+真实检查+`complete` 的便捷同义路径。所有诊断来自 `---check---` 内的 `M4PC-AUTO/1` 投影，不解析 `diagnostic_report`、不从消息猜位置。
 - **持有规则**：宿主只保存 `token`/`hold` 数值与请求代；调用方不得把检查结果当成执行授权。跨进程/重启后旧的数值令牌不可复用为有效身份（本服务每次启动新状态；若要持久化会话须重新识别并重跑所有权与准入，属 1462/M6 范围）。
 - **重建**：使用本页命令从源码重新 `prepare` 两个前端并运行专测，即可独立复现发布集；`prepare` 的可执行件由闭包源码、`Cargo.lock` 与 rustc 身份决定，`MANIFEST` 绑定其摘要与源码身份。
-- **未验与范围**：仅 Spark Linux ARM64、研发入口；未接入 LSP/AGE/组件宿主（交 [1462](../plans/1462-m5-aace-host-session-integration.md)），未改 `M4PC/1`、UI 或工具选择，未重建两种 Gen1 构建模式，未在 Windows/Aunix 运行。产品默认保持 RACE。
+- **未验与范围**：仅 Spark Linux ARM64、研发入口；未接入 LSP/AGE/组件宿主（交 [1462](../plans/1462-m5-aace-host-session-integration.md)），沿用 1440 `M4PC/1` 与 PLAN-1454 配置表（本入口按需为组件配置单独 `prepare`），未改 UI 或工具选择，未重建两种 Gen1 构建模式，未在 Windows/Aunix 运行。产品默认保持 RACE。

@@ -55,6 +55,8 @@
 //   AAC1458_EPOCHS       comma-separated open epochs
 //   AAC1458_DIGESTS      comma-separated blake3 (whole file bytes) of the
 //                        request snapshot, in inventory order
+//   AAC1458_PROFILE      the locked grammar profile of the prepared frontend
+//                        configuration ("aac" when unset; PLAN-1454)
 //   AAC1458_PROBE        optional fault probe (none/shift/owner/utf8/past/
 //                        file/row)
 //   AAC1458_CUR_INVENTORY / AAC1458_CUR_VERSIONS / AAC1458_CUR_EPOCHS /
@@ -580,7 +582,9 @@ pub fn main() Str {
             var rows = paged_new()
             var syntax = paged_new()
             var caps = paged_new()
-            var outcome = project_check("aac", package.clone(), dir.clone(), inventory.clone(), src, ast, bases, roots, modules, files, rows, syntax, caps)
+            var profile = get("AAC1458_PROFILE")
+            if (profile.len() == 0) { profile = "aac" }
+            var outcome = project_check(profile.clone(), package.clone(), dir.clone(), inventory.clone(), src, ast, bases, roots, modules, files, rows, syntax, caps)
             checked = 1
             let probed = apply_probe(probe.clone(), rows)
             if (probed == 2) { outcome = "CHECK probe" }
