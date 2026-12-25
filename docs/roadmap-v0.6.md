@@ -1,6 +1,6 @@
 # Auto v0.6 Roadmap · M1～M13 与并行里程碑 M3.5
 
-**2026-12-25 · [M4 交接](design/strategy/v06-m4-delivery-roadmap.md)**　M3、M3.5 已按有条件签收结论正式收尾，16 仓同名标签见 [`v0.6-M3.5` 清单](design/strategy/v06-m3-m35-execution.md#joint-tag)。Spark 在 [`aace-dev` 独立研发线](design/78-v06-aace-and-product-architecture.md#aace-dev) 接入 [AutoParser 生成式前端](../../auto-parser/docs/design/06-aace-generated-auto-frontend.md)。1454 并行接收 [1456 的 AAC 基线修复](design/strategy/v06-m4-delivery-roadmap.md#baseline)，核准实际采用差异并签收研发组合，签收通过并归档后启动 [1455 · M4 主线合流计划](design/strategy/v06-m4-delivery-roadmap.md#mainline)。
+**2026-12-25 · [M4 交接](design/strategy/v06-m4-delivery-roadmap.md)**　M3、M3.5 已按有条件签收结论正式收尾，16 仓同名标签见 [`v0.6-M3.5` 清单](design/strategy/v06-m3-m35-execution.md#joint-tag)。Spark 在 [`aace-dev` 独立研发线](design/78-v06-aace-and-product-architecture.md#aace-dev) 接入 [AutoParser 生成式前端](../../auto-parser/docs/design/06-aace-generated-auto-frontend.md)。1454 已复验 [1456 的 AAC 基线修复](design/strategy/v06-m4-delivery-roadmap.md#baseline)，待组件事件诊断通过并完成联合签收、归档后启动 [1455 · M4 主线合流计划](design/strategy/v06-m4-delivery-roadmap.md#mainline)。
 
 **2026-12-24 · AACE 执行决议**　[M4～M8](#joint-m4-m13) 仅在 Spark Linux ARM64 开发和签收，语言仓在 [1455 落地复核](design/78-v06-aace-and-product-architecture.md#m4-mainline)通过后从 `aace-dev` 转到 `master` 分案开发。生产默认继续使用 Rust ACE，Windows 无需逐案回签。M8 交可独立重建的全能力候选，[M8.5](design/strategy/v06-m4-m13-platforms.md#m85) 集中验证双轨、正式替换并冻结 RACE。
 
@@ -156,9 +156,9 @@ M3.5 的 S 25、X 5、D 8、W 5、L 2 共 **45 个交付单元**（**45/45 已�
 
 ### M4～M13 · v0.6 后续交付
 
-**2026-12-25 · [M4 实施顺序](design/strategy/v06-m4-delivery-roadmap.md#entry)**　语言仓 **23/25 已归档**。1449～1453 已合入 `aace-dev@80670887db`，[UI 三案](design/strategy/v06-m4-delivery-roadmap.md#closure)均已交付。[1454 联合签收](plans/1454-m4-aace-joint-signoff.md)正在执行，[1456](plans/archive/1456-m4-aace-baseline-reconciliation.md) 已在两线落地（`master@802916714b`、`aace-dev@a6e6c78749`），两线 AAC 1044 各 45/45，Web 归主线治理。签收前重冻和复验。1454 通过并归档后才启动 [1455 主线合流](design/strategy/v06-m4-delivery-roadmap.md#mainline)。
+**2026-12-25 · [M4 实施顺序](design/strategy/v06-m4-delivery-roadmap.md#entry)**　语言仓 **23/25 已归档**。[UI 三案](design/strategy/v06-m4-delivery-roadmap.md#closure)均已交付，[1456](plans/archive/1456-m4-aace-baseline-reconciliation.md) 两线各 45/45，Web 历史对象仍由主线治理方跟进。[1454 联合签收](plans/1454-m4-aace-joint-signoff.md)执行中 3/6。F-01 已合入 `aace-dev@aabbd5ee3e`，T-04 待 [F-02 的真实 LSP 事件实参定位与修复清空](design/strategy/v06-m4-delivery-roadmap.md#lsp-event)。终审和里程碑批次未完成。[1455 主线合流](design/strategy/v06-m4-delivery-roadmap.md#mainline)待 1454 通过并归档。
 
-**[M5 实施顺序](design/strategy/v06-m5-delivery-roadmap.md#second)**　首批 1441～1444 已归档 4/4，第二批 1457～1462 已归档 0/6。1457 模块拆分、1458 工程会话、1459 离线 SDK 升级可立即分树并行，不进入 M4 签收与合流候选。1455 生效后[逐案迁移复验](design/strategy/v06-m5-delivery-roadmap.md#migrate)，并启动 1460 实现选择。1459 合回后接 1461 方言插件，1458 合回后接 1462 宿主会话。M4、M5 各自签收，当前均未签收。
+**[M5 实施顺序](design/strategy/v06-m5-delivery-roadmap.md#second)**　首批 1441～1444 已归档 4/4，第二批 1457～1462 已归档 0/6，2 案执行中、4 案待执行。1457 模块拆分、1458 工程会话各 3/6，保留专树待迁移。1459 离线 SDK 升级可立即做 T-01～03。三案均不进入 M4 签收与合流候选。1455 生效后[逐案迁移复验](design/strategy/v06-m5-delivery-roadmap.md#migrate)，并启动 1460 实现选择。1459 合回后接 1461 方言插件，1458 合回后接 1462 宿主会话。M4、M5 各自签收，当前均未签收。
 
 独立工作按依赖启动，里程碑编号表示交付顺序。下表是联合里程碑目标。原草案 M4、M5 保号，新增 M6、M7、M8，原 M6～M10 顺延为 M9～M13。局部计划中的 M、W、R、Phase 和既有标签不随之改号。条目不自动分配计划号或改变执行状态。
 

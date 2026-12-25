@@ -6,7 +6,7 @@
 
 **2026-12-21 · M4 提前开展**　[Design 78 的独立研发线](78-v06-aace-and-product-architecture.md#aace-dev)与[生成式前端](78-v06-aace-and-product-architecture.md#generated-frontend)规定 AutoParser、AACE 和领域实现的职责。[首批基础](strategy/v06-m4-delivery-roadmap.md#spark-first)之后，[第二批工程与事件验证](strategy/v06-m4-delivery-roadmap.md#spark-second)按[生成模块的消费边界](78-v06-aace-and-product-architecture.md#m4-generated-consumers)在 Spark 独立开展。
 
-**2026-12-25 · M4 与 M5 实施顺序**　[M4 语言仓 22/25 已归档](strategy/v06-m4-delivery-roadmap.md#entry)，UI 三案已交。1454 正在执行，与 [1456 基线修复](78-v06-aace-and-product-architecture.md#m4-baseline-repair)并行，核销必验项、签收并归档后再执行 [1455 主线合流](78-v06-aace-and-product-architecture.md#m4-mainline)。[M5 第二批](78-v06-aace-and-product-architecture.md#m5-second)中 1457～1459 可在 Spark 分树提前开发，1455 生效后[逐案迁移](strategy/v06-m5-delivery-roadmap.md#migrate)，1460～1462 按依赖启动。保留 RACE 默认。
+**2026-12-25 · M4 与 M5 实施顺序**　[M4 语言仓 23/25 已归档](strategy/v06-m4-delivery-roadmap.md#entry)。[1456 基线修复](78-v06-aace-and-product-architecture.md#m4-baseline-repair)已验。1454 执行中 3/6，待 [F-02 组件事件诊断](strategy/v06-m4-delivery-roadmap.md#lsp-event)。签收通过并归档后才执行 [1455 主线合流](78-v06-aace-and-product-architecture.md#m4-mainline)。[M5 第二批](strategy/v06-m5-delivery-roadmap.md#second)中 1457、1458 各 3/6，1459 可立即开工。1455 生效后[逐案迁移](strategy/v06-m5-delivery-roadmap.md#migrate)，1460～1462 按依赖启动。保留 RACE 默认。
 
 **M4 收尾与 M5 首批**　[Design 78](78-v06-aace-and-product-architecture.md#m4-exit-m5-start)说明宿主接入条件与四个可先验证的工程问题。[M4 收尾顺序](strategy/v06-m4-delivery-roadmap.md#closure)与 [M5 首批排期](strategy/v06-m5-delivery-roadmap.md#spark)分别维护依赖和验收。
 

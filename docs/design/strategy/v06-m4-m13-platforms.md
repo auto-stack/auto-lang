@@ -6,7 +6,7 @@
 
 **M4～M8 每期只在 Spark Linux ARM64（AArch64）完成 AACE 研发、测试、复审及里程碑签收。** 原逐期 Windows 和 Aunix 迁移安排由下方 M8.5 统一接收，不再逐期立案、同步代码、制备 x64 包、等待异机反馈或启动虚拟机。Windows 继续维护和交付现有 Rust ACE（RACE）。M3、M3.5 既有责任不变，M9～M13 沿用每期 Mx-W 与 Mx-A 集中验收。M8.5 的字母表示顺序，与原 W/A 的平台简称无关。
 
-**语言仓分支交接。** [1456](v06-m4-delivery-roadmap.md#baseline) 与 1454 并行处理 AAC 基线，签收前核两线。1454 联合签收通过并归档后，按 [1455 · M4 主线合流计划](v06-m4-delivery-roadmap.md#mainline) 在 Spark 验证 `aace-dev → master`。落地复核通过后，M5～M8 后续工作在同一主线分专树，仍仅在 Spark 验收。Windows 拉取主线后沿用 RACE，不要求制备 AACE 或回签。分支合流不启动产品双轨，也不改变 [M8.5 各站次序](#m85)。
+**语言仓分支交接。** [1456](v06-m4-delivery-roadmap.md#baseline) 已归档，1454 两线 AAC 复验通过。当前待 [F-02 组件事件诊断](v06-m4-delivery-roadmap.md#lsp-event)。1454 联合签收通过并归档后，按 [1455 · M4 主线合流计划](v06-m4-delivery-roadmap.md#mainline) 在 Spark 验证 `aace-dev → master`。落地复核通过后，M5～M8 后续工作在同一主线分专树，仍仅在 Spark 验收。Windows 拉取主线后沿用 RACE，不要求制备 AACE 或回签。分支合流不启动产品双轨，也不改变 [M8.5 各站次序](#m85)。
 
 <a id="m4-ready"></a>
 
@@ -65,7 +65,7 @@
 | 阶段 | Spark 主办 · ARM64 | Windows · AMD64 | Aunix · AMD64 | 交给下游 |
 |---|---|---|---|---|
 | <a id="m4"></a>M4 可配置生成式前端与共享语言语义统一 | 接 Parser-020 的五模块，按 Parser-021 与手写前端核语法树、诊断、增量、配置变更和真实语义。接 M3 同源样本。[UI 三案](v06-m4-delivery-roadmap.md#closure) 中，UI-289 已接 LSP。1430、1432 已交受检事件与宿主对照。[1450 工程外入口与 1451 同版包](v06-m4-delivery-roadmap.md#remaining)已归档。1449、1453、1452 已分别交付 Gen1 双模式、增量恢复和七类回放。UI-290、291 已交真实 AGE 会话与组件采用。1454 汇合 UI 与语言交件，复验 [Gen1 第五批](v06-m4-delivery-roadmap.md#gen1) 的预制复用、`debug` 原生构建与 `release` 优化构建的 ARM64 同源差分与回退 | 验 `ace-aac-syntax`、`ace-aac-frontend`、`ace-aac-incremental`、1425 的 `ace-source` 与 1437 的 `ace-av` 静态库阻断、`lsp_cli_roundtrip_971`、生成可复现性、路径、换行定位、IDE 与原生宿主，保留专属事件。1430 交出：在 Windows 预制 Gen1 编译入口后重放 `tests/aac-syntax/tests/m4/checked_events.rs` 的 12 例（载荷槽、处理器局部声明、事件程序门与拒绝、已发布 ABC 的执行），这些用例无平台门控，至今只在 Spark 执行过；Windows 专属事件与来宾输入尚无原文和预期，先定原文和预期，再用同一驱动的分阶段报告核对 | 在 Linux x64 重放语料、实际降层、库与 UI，核 Wayland 事件；来宾输入按 1430 交出的同一项核对（原文和预期待定） | 实际消费者、独立预期、领域边界和剩余文本改写位置，未验项逐条归属 |
-| <a id="m5"></a>M5 模块治理 | [1457～1459](v06-m5-delivery-roadmap.md#second) 可先分树实施，1455 生效后[迁移复验](v06-m5-delivery-roadmap.md#migrate)，1460～1462 按接入条件启动。分离语言主体、后端、宿主服务与构建工具。按 Parser-021 绑定配置、生成器和产物，复核 Auto 直读语法源原型。按依赖图整理 SDK、生成工程和缓存，隔离构建 ARM64 工具、独立消费并拒绝错目标，定义双轨选择和缓存身份 | 核生成工具版本、插件更新与回退、MSVC、PE/COFF、DLL 和 Windows SDK。用干净消费工程查未声明依赖、绝对路径和错误宿主工具 | 核离线消费、方言包拒绝、目标 ELF、加载器、动态库来源、服务版本与缺库拒绝。独立消费无需 Spark 的开发目录 | 每个服务的调用方向、宿主与目标依赖、ABI、版本、负责人及可重建输入 |
+| <a id="m5"></a>M5 模块治理 | [第二批](v06-m5-delivery-roadmap.md#second)中 1457、1458 已完成 T-01～03，1459 可开工。1455 生效后[迁移复验](v06-m5-delivery-roadmap.md#migrate)，1460～1462 按接入条件启动。分离语言主体、后端、宿主服务与构建工具。按 Parser-021 绑定配置、生成器和产物，复核 Auto 直读语法源原型。按依赖图整理 SDK、生成工程和缓存，隔离构建 ARM64 工具、独立消费并拒绝错目标，定义双轨选择和缓存身份 | 核生成工具版本、插件更新与回退、MSVC、PE/COFF、DLL 和 Windows SDK。用干净消费工程查未声明依赖、绝对路径和错误宿主工具 | 核离线消费、方言包拒绝、目标 ELF、加载器、动态库来源、服务版本与缺库拒绝。独立消费无需 Spark 的开发目录 | 每个服务的调用方向、宿主与目标依赖、ABI、版本、负责人及可重建输入 |
 | <a id="m6"></a>M6 Rust FFI | 通用绑定、资源协议、批量调用、Linux 装载和 AAPCS64，含前端和插件实际跨语言的调用。以不同编译器生成的真实调用方与被调方检查布局、回调、取消与最后释放 | 验证 Win64 传参、返回值、DLL、回调和异步实现，核原有服务 | 同一批样本验 SysV AMD64、动态库、回调和 POSIX 异步。错布局或错库在进入不兼容调用前拒绝 | [按服务交付](ace-ffi-completion-roadmap.md#v06-m6) AAPCS64 的适用结果、反例与本机成本。M7 必需接口逐项关闭 |
 
 ### M7～M8　自举、独立候选与恢复
