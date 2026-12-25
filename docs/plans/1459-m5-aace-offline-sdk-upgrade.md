@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1459
-status: drafting
+status: executing
 feature_name: "M5 · 离线 SDK 升级与缓存回退"
 author: [Codex]
 created_at: 2026-12-25
@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-source-frontend.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 0
+current_step: 3
 total_steps: 6
 ---
 
@@ -84,9 +84,9 @@ Spark Linux ARM64，Rust SDK 交付工具、标准库消费模板、Auto 解析�
 
 在 1455 生效前显式从 `80670887db` 建树，已生效则从已验 `master` 建树。记录真实起点。专树 `~/.codex/worktrees/lang-1459/auto-lang`，分支 `plan-1459-dev`。Spark 主检出仅做计划簿记、接收已审提交和规定批次。登记 `P=~/autostack/plan-artifacts/plan-1459`，材料和外置缓存只写本案目录。真实同级依赖不建链接。任务跟踪器和 §9 按任务号记录命令、提交、首败、复验、执行和排除数、耗时及证据摘要。
 
-- [ ] T-01 · work · 接 §4，核两代清单与直接预期，在空工程复现原脚本。 V-01，AC-01。
-- [ ] T-02 · work · 接 T-01，扩展交付与消费模板，记录实际解析和缓存来源，接拒绝路径。 V-01、02，AC-01、02。
-- [ ] T-03 · work · 接 T-02，补中断、重启、损坏、回退与隔离重建，交复建说明。 V-03、04，AC-02、03。
+- [x] T-01 · work · 接 §4，核两代清单与直接预期，在空工程复现原脚本。 V-01，AC-01。
+- [x] T-02 · work · 接 T-01，扩展交付与消费模板，记录实际解析和缓存来源，接拒绝路径。 V-01、02，AC-01、02。
+- [x] T-03 · work · 接 T-02，补中断、重启、损坏、回退与隔离重建，交复建说明。 V-03、04，AC-02、03。
 - [ ] T-04 · work · 接 T-03 和 1455 生效记录，在原树保留工作提交 W，合入含真实合流点 M 的最新 `master`，登记迁移前后提交及差额。对照最终锁、装配内容、SDK 和缓存实现。重新生成两代交付件及空工程。重新执行 V-01～04，提交复审。 AC-01～03。
 - [ ] T-05 · review · 接 T-04，独立重放 §7 指定用例，复核 §5，写 `docs/reviews/plan-1459.md`（新增）。AC-04。
 - [ ] T-06 · merge · 接 T-05 通过，核最终主线差额和冻结并集，按 §5 合回 `master`、沉淀规范，写 `docs/reports/plan-1459.md`（新增），更新路线、归档、守卫清理本案专树和材料。AC-05。
@@ -94,6 +94,40 @@ Spark Linux ARM64，Rust SDK 交付工具、标准库消费模板、Auto 解析�
 ## 9. 复审记录
 
 2026-12-25 · stage: new · PLAN-1459 r1 · outcome: pass · next: work / T-01。用户已同意以 `master@42e84986f5` 的 M4 §§6～7、M5 §2 及本轮七案分工立案。Spark 取号 `ee43ccb635`。仅立案，未实施或运行 §6。
+
+2026-12-25 · stage: work · PLAN-1459 r1 · outcome: partial（T-01～T-03 完成，T-04～T-06 待 1455 生效）· next: 等待 1455 落地复核并登记生效后 T-04。
+
+- **专树与提交**：`~/.codex/worktrees/lang-1459/auto-lang`，分支 `plan-1459-dev`，起点 `80670887db`（1455 未生效，显式建树；含 1451～1453 代码），工作提交 W=`901855a5b6`。10 个文件 +2286/−30：`tests/aac-syntax/examples/m5-frontend-sdk.rs`、`tests/aac-syntax/fixtures/m5-sdk-consumer/{src/main.rs,verify.sh,README.md}`、新增 `expected/{scalar,auto,auto-plain}__{legal,script}.nodes` 6 个。`Cargo.lock`（`bf2ed355…`）、`aac/**`（含 `frontend_cache.at`）、`m5-frontend-cache.rs`、装配模块、1451 锁与生成包均未改；专树无符号链接、`git diff --check` 干净、所涉两个 Rust 文件 `rustfmt --check` 干净、工作树 clean。未合入 `aace-dev`、1454 签收组合或 1455 候选。材料目录 `~/autostack/plan-artifacts/plan-1459`（在途，T-06 清理）。
+- **等价局部补充（§5.1 之外）**：6 个 `expected/*.nodes` 是缓存节点行（`parent|kind|start|end|flags|field`）的独立期望，由工具 `reference-nodes`（Rust 语法运行时）生成并经 `v05_reference_nodes_match_template_expected` 钉住，性质同既有 `expected/*.txt`；命中结果没有 CST/DIAGS/AST 文本，需要这一独立判据。缓存物理层用新命名空间 `ac1459-sdk-cst/v1`（记录格式、键域、准入仍是 1444 的），工具轴附交付工具摘要 `M5FC_TOOL=<generator>@<commit>#sdk-tool-sha256=…`。
+- **两代来源（§4/§10 复核）**：A=scalar、B=auto 两份独立打包、各自受信的交付；生成闭包内容与解析结果均不同（`source_hash`/`modules_digest`/`profile`/`overlays` 不同，同一 `legal.at` 节点行 27 行同数但 kind/field 不同；工具测试断言五字段互异）。SDK 框架版本与工具版本未变。**同配置换生成器的升级缺第二个获准来源**（仅 `c72274ca` 获准，`8125b5c` 被 1451 锁拒收），未以手改清单或版本字符串冒充，登记交 1461。
+- **T-01（V-01，AC-01）**：基线工具 `cargo build --offline --locked -p ace-aac-syntax-conformance --example m5-frontend-sdk` PASS（冷建 29.78s；`--profile test` 37.59s）。`package --config scalar|auto|auto-plain` 三份交付（基线工具 `18,955,064 B`，SHA-256 `ba3ad5e7…`）。空白工程一（模板副本）`verify.sh` 原 20 例 **20/20**，单例 23–5754ms（`t01/logs/verify-original-20.log`）。
+- **T-02（V-01、V-02，AC-01、02）**：工具 `parse --cache <绝对目录>` 复用只读嵌入的 1444 入口（`frontend_cache.at` + `store/query/digest` + 1444 驱动，与 1444 同一条编译管线，单元每进程每闭包编译一次、32 MiB 栈线程编译后回传纯数据再链接）。每个源输入一个槽位；真实准入只在 `admit_code=0` 时算命中（`producer_calls=0`）。消费模板加 `--cache`、`--interrupt after-record|after-root`，核对 `CACHE|status=ok`、`hit` 与 `producer_calls` 一致、节点行数等于 `node_count`。`verify.sh` 新增 22 个 `v05-*`，原 20 例未改。首败与修正：隔离新库误把旧代根当 `expected`（`store boundary violation`）→ 隔离代从空根起步；`--cache` 在空参检查之后才取出 → 调序；命中行不带键字段而断言比了命中行 → 改比冷建行；损坏用例末行 `cmp && fail` 在 `set -e` 下静默退出 → 改 `if`；错代注入用 `cp -R` 复制库（受管库绑定自身路径，打不开）→ 改为移动指针；断言消息里的反引号把 `$action` 当命令执行 → 去掉；测试线程 2 MB 栈溢出（整组首跑偶然通过）→ 编译移到 32 MiB 栈线程。
+- **T-03（V-03、V-04，AC-02、03）**：见下方两个空白工程的全量结果与关键证据行。复建与恢复说明写入模板 README（缓存布局、采用/回退、恢复无需工具、两个中断重放点、1461 的版本清单字段与重放入口）；交付 README 加第 5 步。
+- **关键证据（最终交付，工具 `19,676,016 B`，SHA-256 `60f51236…`）**，`CACHE` 行实测：A 首次 `hit=0 producer_calls=1 action=cold-isolated restore=no-store pointer=switched:gen0`；A 第二进程 `hit=1 admit_code=0 producer_calls=0 gen=gen0`，`record_sha` 同首次；换 B `restore=found admit_code=8 axis=2 hit=0 cold-isolated gen1`（拒绝 A 的记录，零误命中），下一进程命中 `gen1`；回退 A `admit_code=8 axis=2 gen2`，下一进程命中 `gen2`，且 `record_key/frontend_key/build_key/bound_key/fact_key` 与首次 A 相同、与 B 不同；指针指向 B 的 `gen1` 时 A 同样 `8/2` 拒绝并隔离；可见库翻 1 字节后 `restore=store-corrupt hit=0 producer_calls=1` 隔离重建，下一进程命中且节点行不变；`--interrupt after-record`/`after-root` 进程退出 70、`visible` 未切、A 直解仍等于固定期望，重启落在 `gen1`（残缺 `gen0` 不复用）；六种被改坏的 B 候选（宿主、目标、配置、闭包内容、重签外层清单、同路径错包）各自具名拒绝（`host-mismatch`×2、`tool-failed`+`generated module validation failed`×2、`closure-sha-mismatch`、`manifest-mismatch`），每次拒绝后 `active` 仍为 A，A 合法输入命中（`producer_calls=0`）且非法输入诊断与基线逐字节相同；坏输入 `action=direct`，不发布任何缓存条目。命中进程 `strace -e trace=%file,execve` 无仓库或交付原路径读取。
+
+| 测试模块 / 实际范围 | 结果与执行/排除数 | 准备/构建 | 执行 | 结果 |
+|---|---:|---:|---:|---|
+| `verify.sh` 全 42 例（原 20 + 新 22），空白工程一，模板取自最终交付包内 `template/` | 42 / 0 | 空缓存构建 0.45s（含在首例） | 逐例 0.026–7.47s，合计 197.9s | PASS（`t05/logs/verify-all-42-project1.log`） |
+| 同 42 例，空白工程二，`env -i`（无 `AUTO_*`、`CARGO_HOME`，HOME 为空目录）（V-04） | 42 / 0 | 同上 | 逐例 0.026–7.68s，合计 201.8s | PASS（`t05/logs/verify-all-42-project2-envcleared.log`） |
+| `cargo test --offline --locked -p ace-aac-syntax-conformance --example m5-frontend-sdk`（W，整组并行） | 19 / 0 / 0 ignored | 已构建 | 9.99s（此前两次 10.55s；墙约 10.6s） | PASS（`logs/tool-test-timing-final.log` 及其后整组两次） |
+| 冻结组 `cargo t ace-aac-frontend ace-aac-incremental`（默认 RACE，`AAC1053_GEN1_DIR=$P/gen1/gen1-dir`，W=`901855a5b6`，专树 clean） | frontend 148 执行 / 3 既有 `#[ignore]` / 0 未运行；incremental 41 / 0 / 0 | Gen1（按 `docs/guides/gen1-build-modes.md`）：runtime 2s、工具 16s、制备器 70s、bridge 4s、`prepare-gen1 --mode debug` 冷建 27s（key `f8934d9a…`）；回放包 `m4-generated-replay` 八配置 × {generated, native-generated, native-handwritten} 24 份；`--prepare-only` 3s | frontend 41.1s + incremental 9.7s（driver 50.8s，墙 51s） | PASS，`gate_passed=true`，`source_state == prepared_source_state == cca8004fbb42b19dc46a…`（`logs/group-frontend-incremental-3.log`，`run-xz7lxv0o`） |
+
+| 新用例 ID（`tests::`，单例独立进程实测，均 ≤10s） | 行为与判据 | 实测秒 |
+|---|---|---:|
+| `v05_reference_nodes_match_template_expected` | 六个期望节点文件 = Rust 参考逐行 | 0.27 |
+| `v05_cache_cold_then_hit_reads_rows_of_independent_reference` | 冷建→命中，`producer_calls` 1→0，行=Rust 参考，`record_sha` 相同 | 4.32 |
+| `v05_other_generation_record_is_refused_never_used` | B 遇 A 记录 `admit_code=8`、隔离 `gen1`、行=auto 参考、键与 A 不同、随后命中 | 8.40 |
+| `v05_rollback_refuses_newer_generation_and_keeps_own_identity` | 回 A 拒 B 记录、`gen2`、行与五个键=首次 A | 8.80 |
+| `v05_diagnostic_input_is_never_cached` | 坏输入 `action=direct`，缓存目录零条目，直解 `STRICT|rc=-` | 4.24 |
+| `v05_corrupt_visible_store_refused_then_isolated_repair` | 翻字节→`store-corrupt`→隔离 `gen1`，坏代保留未动，修复后命中且行不变 | 4.83 |
+| `v05_interrupted_before_root_switch_restarts_in_a_new_generation` | 包内工具子进程 `after-record` 退出 70、指针未切；重启落 `gen1` 并命中 | 6.81 |
+| `v05_interrupted_before_pointer_switch_restarts_in_a_new_generation` | `after-root` 退出 70；重启 `no-store`→`gen1`、指针 `switched:gen1` | 6.18 |
+| `v05_cache_dir_must_be_an_absolute_real_directory` | 相对路径、普通文件、符号链接均拒绝 | 2.85 |
+
+两例 8.4/8.8s 是单例独立进程内各编译两套前端（scalar 约 2.4s + auto 约 2.9s）的固有成本；整组并行时进程内单元复用，整组 10.6s。
+
+- **冻结组首败（均为制备前置，非产品失败）**：第 1 次 `rc=2`，固定测试要求先 `python3 scripts/fixed-tests.py <组> --prepare-only`；第 2 次 frontend 142/148，6 例 `m4::consumer_replay` 报 `prepare replay bundle … No such file or directory`（1452 的回放包是另一项显式制备前置）；第 3 次同样 6 例报 `bundle identity mismatch`（我把 native 类目录错用 `prepare-generated` 制备，应为 `prepare-native-generated|handwritten`，且首次漏建 `--bin ace-aac-bridge`）。补齐后第 4 次全绿。`incremental` 组自第 2 次起一直 PASS。占用检查：前两次开跑前 `pgrep` 未见他人的 cargo/rustc/nextest；后两次紧接本会话自己的重跑，未再单独检查。
+- **未验与边界（如实）**：同配置换生成器的升级（缺获准来源）；记录按真实时间 30 天有效，过期路径（码 10）未在真实时间下观测；并发写同一缓存目录；隔离重建只带走本次输入的记录，旧代其余条目按需冷建；命中仍需在进程内编译缓存前端（约 2.4s），省的是生产者调用；受管库不可搬动（路径绑定）；Windows/Aunix 归 M8.5。T-04（迁移到 1455 生效后的主线并重跑 V-01～04）、T-05 复审、T-06 合回与 SD-01 沉淀均未做；本案规范 `aac-source-frontend.md` 未改。
 
 ## 10. 待澄清事项
 
