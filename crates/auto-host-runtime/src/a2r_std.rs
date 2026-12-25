@@ -604,7 +604,21 @@ pub use serde_json::json;
 // 已实现（epoch i64，与 VM 轨 native.rs/sys_env.rs 同源）。内嵌 facade
 // 缺该模块导致生成后端 E0433（001 记录的 time 路径缺口）。
 pub mod time {
-    pub use ::a2r_std::time::*;
+    pub use ::a2r_std::time::{local_timestamp, now_ms, now_sec, time_now};
+
+    /// Sleep without starving a multi-threaded Tokio worker thread when called
+    /// from generated synchronous Axum endpoints.
+    pub fn sleep_ms(ms: u64) {
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            if matches!(handle.runtime_flavor(), tokio::runtime::RuntimeFlavor::MultiThread) {
+                tokio::task::block_in_place(|| {
+                    std::thread::sleep(std::time::Duration::from_millis(ms));
+                });
+                return;
+            }
+        }
+        ::a2r_std::time::sleep_ms(ms);
+    }
 
     pub use crate::host_runtime::time_shims::local_clock_json;
 }
@@ -759,8 +773,8 @@ pub mod fs {
     }
 
     pub use ::a2r_std::fs::{
-        b64_inspect, canonical, copy_int, copy_recursive, join, metadata, mtime, parent, read_dir,
-        read_file_b64, read_int_bytes, remove_dir, remove_dir_all, rename, size,
+        b64_inspect, canonical, copy_int, copy_recursive, file_identity, join, metadata, mtime,
+        parent, read_dir, read_file_b64, read_int_bytes, remove_dir, remove_dir_all, rename, size,
         write_b64_exclusive, write_int_bytes,
     };
 

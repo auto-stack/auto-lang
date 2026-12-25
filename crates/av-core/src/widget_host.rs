@@ -134,6 +134,8 @@ const SPECS: &[WidgetHostSpec] = &[
     WidgetHostSpec { symbol: "auto.widget.editor.draft.v1", category: CATEGORY_EDITOR, params: P_2TEXT, result: ResultKind::Str },
     // PLAN-035 (M6) checked single-file search / goto / replace
     WidgetHostSpec { symbol: "auto.widget.editor.search.v1", category: CATEGORY_EDITOR, params: P_2TEXT, result: ResultKind::Str },
+    // PLAN-058 read-only range reveal + viewport visibility readback
+    WidgetHostSpec { symbol: "auto.widget.editor.reveal-range.v1", category: CATEGORY_EDITOR, params: P_2TEXT, result: ResultKind::Str },
 ];
 
 fn lookup_spec(symbol: &str) -> Option<&'static WidgetHostSpec> {
@@ -263,6 +265,9 @@ pub trait WidgetHostProvider: Send {
     }
     fn editor_search(&mut self, _key: &str, _request_json: &str) -> Result<String, HostError> {
         Err(HostError::Io("auto.widget.editor.search.v1: unsupported by this host provider".into()))
+    }
+    fn editor_reveal_range(&mut self, _key: &str, _request_json: &str) -> Result<String, HostError> {
+        Err(HostError::Io("auto.widget.editor.reveal-range.v1: unsupported by this host provider".into()))
     }
     fn editor_set_cursor(&mut self, _key: &str, _line: i32, _col: i32) -> Result<bool, HostError> {
         Err(HostError::Io("auto.widget.editor.set-cursor.v1: unsupported by this host provider".into()))
@@ -594,6 +599,12 @@ pub fn dispatch(
             let key = text_str(k, symbol)?;
             let req = text_str(r, symbol)?;
             guard.editor_search(&key, &req).map(owned_str)
+        }
+        "auto.widget.editor.reveal-range.v1" => {
+            let [k, r] = args else { return Err(HostError::Io("expected (key, request_json)".into())); };
+            let key = text_str(k, symbol)?;
+            let req = text_str(r, symbol)?;
+            guard.editor_reveal_range(&key, &req).map(owned_str)
         }
         "auto.widget.editor.set-cursor.v1" => {
             let [k, l, c] = args else { return Err(HostError::Io("expected (key, line, col)".into())); };
