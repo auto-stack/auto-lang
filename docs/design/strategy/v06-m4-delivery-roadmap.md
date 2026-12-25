@@ -19,10 +19,10 @@
 | 已归档 | [1456](#baseline) · P0 · 6/6 | AAC 1044 两线各 45/45，1454 已在 C2 重放 V-05 的 AAC 部分 |
 | 已归档 | [1454](../../plans/archive/1454-m4-aace-joint-signoff.md) · `archived` 7/7 | F-01 与 F-02 已关闭，`M4-1454-C4`（`aace-dev@a62544e3e8`）终审 `pass`，11 组并集 639 执行全过，里程碑批次 `case-pilot` 45/45。开放债务单列 `D-M4-1454-LOCKED-PROFILE-SUBSET`、`D-BATCH-1440-WEB-MIGRATION-HISTORY-PIN` |
 | 并行跟进 | Web 历史对象 · 主线治理方 | `web-delivery-controls` 仍为 18/19，单列来源及复验结果，保留原始失败 |
-| M5 第二批 | [迁移进度](v06-m5-delivery-roadmap.md#migrate) | 1458、1459 均已合回并归档 6/6。仅 1457 仍为执行中 3/6，可直接在原树进入 T-04 |
-| M5 第三批 | [交付与接收](v06-m5-delivery-roadmap.md#third) | 1463、1464 已合入归档。Parser-028、UI-292 各待开工 0/6，分别交 1461、1462 补验 |
+| M5 第二批 | [迁移进度](v06-m5-delivery-roadmap.md#migrate) | 1457～1462 已全部迁移/实施、独立复审并归档 6/6 |
+| M5 第三批 | [交付与接收](v06-m5-delivery-roadmap.md#third) | 1463、1464、Parser-028、UI-292 均已独立复审并归档 4/4 |
 | **已归档** | [1455 主线合流](#mainline) · r2 · `archived` 7/7 | 已快进合入 `master@67eb8bdc2d`（父 `P2=1f185ec173`、`D=a62544e3e8`）；9 组冻结并集 801 执行全过、RACE/AACE/UI 均通过；开放债务单列 `D-M4-1455-AUTOPARSER-1436-EOF` |
-| 当前排期 | [M5 实施顺序](v06-m5-delivery-roadmap.md#order) | M4 无待实施计划。1457 继续迁移，1460～1462 和两项外仓工作可并行启动。M5 独立签收 |
+| **已签收** | [1467 · M5 Spark 联合签收](v06-m5-delivery-roadmap.md#signoff) · `archived` 6/6 | M4（25/25 + 1455 合流）与 M5（三仓 15/15 + [1467 签收](../../reports/plan-1467.md)）全部收尾，三仓已打本地联合标签 **`v0.6-M5`**，转入 M6 |
 
 <a id="remaining"></a>
 

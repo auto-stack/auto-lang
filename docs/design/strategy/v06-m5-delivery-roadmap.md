@@ -1,10 +1,10 @@
 # 联合 M5 · 模块化、宿主接口与离线交付
 
-2026-12-25 · r16 · [版本目标](../../roadmap-v0.6.md#joint-m4-m13) · [Design 78](../78-v06-aace-and-product-architecture.md#m4-exit-m5-start) · [模块路线](modularization-and-refactoring-strategy.md) · [AMP 会话](../79-amp-unified-meta-programming.md#amp-m4-m6) · [Spark 范围](v06-m4-m13-platforms.md#m5)
+2026-12-25 · r17 · [版本目标](../../roadmap-v0.6.md#joint-m4-m13) · [Design 78](../78-v06-aace-and-product-architecture.md#m4-exit-m5-start) · [模块路线](modularization-and-refactoring-strategy.md) · [AMP 会话](../79-amp-unified-meta-programming.md#amp-m4-m6) · [Spark 范围](v06-m4-m13-platforms.md#m5)
 
-**M5 语言仓 13 案，已归档 13/13 全部完成。** 按 `master` 最新落点复核。前置 [1439](../../reports/plan-1439.md) 与[首批](#spark)合计 5/5，[第二批](#second) 6/6（1457～1462），[第三批](#third)语言仓 2/2（1463、1464）。外仓 2/2（Parser-028、UI-292 均已归档），**三仓合计 15/15 全部归档**，具备规划 M5 联合签收条件。
+**M5（Spark Linux ARM64）已由 [PLAN-1467](../../plans/archive/1467-m5-aace-joint-signoff.md) 完成有条件联合签收并归档（[报告](../../reports/plan-1467.md) · [终审](../../reviews/plan-1467.md)），三仓已建立本地联合里程碑标签 `v0.6-M5`。** 实施案语言仓 **13/13**（前置 [1439](../../reports/plan-1439.md) ＋ [首批](#spark) 5/5、[第二批](#second) 6/6、[第三批](#third) 2/2）与外仓 **2/2**（Parser-028、UI-292）合计 **15/15 全部归档**，加上签收案 1467 共 **16/16 闭项**。
 
-**三仓 M5 实施全部收口。** 六项并行交付案（1457、1460、1461、1462、Parser-028、UI-292）均已独立复审通过、合回各自主线、沉淀 SD 规范并完成守卫清理。下一步按[签收条件](#signoff)规划 M5 联合签收（并同步核对十倍号 1460 批量回归收据）。[执行顺序与验收依赖](#order) · [签收条件](#signoff)。
+**收口结论。** 统一主线候选 `M5-1467-C1`（`auto-lang@9c642cd295`、`auto-parser/main@9413f7411e`、`auto-ui/master@1940ef376b`）完成 V-01～V-06 跨仓复验与 Spark 6 组冻结固定组并集（410/0/16、`gate_passed=true`），十倍号 1460 主线批量回归（`master@16fe0633b0`）0 新增红项、0 代码漂移。产品默认保持 RACE，`aace-dev@a62544e3e8` 只读保留，开放债务与 M6/M7/M8/M8.5 缺口单列交接。[执行顺序与验收依赖](#order) · [签收结论与标签清单](#signoff)。
 
 前置 1439 已用 `aac-grammar-table` 完成独立重建并退役 `generate-grammar.rs`，手写前端保留作对照。正式签收时再复核 [M4 最终交件](v06-m4-delivery-roadmap.md#exit)。
 
@@ -77,9 +77,9 @@
 
 <a id="third"></a>
 
-## 4. 第三批 · 语言仓两案已交，外仓两案可开工
+## 4. 第三批 · 4/4 已全部归档
 
-**已归档 2/4。** Spark 取号提交为语言仓 `68335d28d1`、解析器仓 `2dcb83a`、UI 仓 `a1e4b3e9`。1463 与 1464 均已迁移复验、独立复审并合入。外仓状态按解析器仓 `main` 和 UI 仓 `master` 的计划簿核对。依据 [Design 78](../78-v06-aace-and-product-architecture.md#m5-third) 和 [1454 r3](../../reports/plan-1454.md)。
+**已归档 4/4（语言仓 1463、1464，解析器仓 Parser-028，UI 仓 UI-292）。** Spark 取号提交为语言仓 `68335d28d1`、解析器仓 `2dcb83a`、UI 仓 `a1e4b3e9`。依据 [Design 78](../78-v06-aace-and-product-architecture.md#m5-third) 和 [1454 r3](../../reports/plan-1454.md)。
 
 | 优先级与本仓合同 | 已交成果或待实施范围 | 通过条件与接收方 |
 |---|---|---|
@@ -107,6 +107,10 @@
 
 <a id="signoff"></a>
 
-## 5. M5 签收条件
+## 5. M5 签收结论与标签清单
 
-第二、三批交件齐备且外仓采用结果可复建后，再按实际缺口规划 Spark 联合签收，本次未分配签收号。以同一主线提交对照 1454 的实际版本与 1455 的合流记录，复验三批之间的调用、CT 入口、语义模块、真实 Overlay 与组件诊断对照、保留的 Rust 调用及替代条件、工程会话、工具来源、插件与缓存回退。列明 M6 服务接口、错误、所有权与资源缺口，交 M8 产品清单。完整六种适用产品组合归 [M8.5-A](v06-m4-m13-platforms.md#m85)，其余平台按 B～D 验收。
+**已由 [PLAN-1467](../../plans/archive/1467-m5-aace-joint-signoff.md)（`archived` 6/6）在 Spark Linux ARM64 完成有条件联合签收（[报告](../../reports/plan-1467.md) · [独立终审 `PASS`](../../reviews/plan-1467.md)），三仓已建立本地带注释里程碑标签 `v0.6-M5`（未推送远端）。**
+
+- **统一冻结候选 `M5-1467-C1`**：`auto-lang@9c642cd295`（相对 M5 13/13 落点 `f069d22c87` 与十倍号批次 `16fe0633b0` 零代码漂移）、`auto-parser/main@9413f7411e`（含 Parser-028，`c72274ca` 生成器源码 0 改动）、`auto-ui/master@1940ef376b`（含 UI-289～292）。前端三包与 release Gen1 与 M4 C4（`a62544e3e8`）/ 1455（`67eb8bdc2d`）逐字节一致。
+- **统一复验结论**：V-01（`profile_identity` 6/6、依赖检查 PASS/39/39、`m5-semantic-modules` 18/18、`m5-frontend-cache` 23/23）、V-02（`m5_spark_ct_entry` 8/8、`spark_hosted` 2/2、双模式 `m4::checked_events` 12/12 与 `spark_gen1` 5/5）、V-03（`auto-host-runtime` 148/148、`auto-lang-ace-host` 12/12、`m5-ace-impl` 8/8、37 处调用归位）、V-04（`m5-frontend-sdk` 19/19、`m5-dialect-rebuild` 8/8、`auto-parser` 028 4/4 + 021 2/2）、V-05（`m5-project-session` 9/9、`m5-host-session` 8/8 + `verify-joint`、`auto-ui` UI-289 10/10 / UI-292 7/7 / UI-290 10/10 / UI-291 10/10 / 默认 RACE 8/8）、V-06（Spark 6 组冻结并集 410/0/16 `gate_passed=true`）全部通过。
+- **交接与边界**：保留开放债务 `D-M4-1454-LOCKED-PROFILE-SUBSET`、`D-M4-1455-AUTOPARSER-1436-EOF`、`D-BATCH-1440-WEB-MIGRATION-HISTORY-PIN`；M6 接管 1462 五类服务/错误/所有权/资源契约缺口（含 `auto-ui` 尚未在产品路径采纳 `M5PS/1` 的边界）、1463 保留桥服务清单与 1460 `ace-source-query`/`ace-source-cte` 拆分；M7/Parser-022 接管同配置第二获准生成器替换（具名未验）、`age-h0` 1 行 `contextual-slot` 差额与完整纯 Auto 文法读入发射；完整六种适用产品组合与跨端替换仍归 [M8.5](v06-m4-m13-platforms.md#m85)，最终 `v0.6` 标签留给 M13。

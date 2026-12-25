@@ -160,7 +160,7 @@ M3.5 的 S 25、X 5、D 8、W 5、L 2 共 **45 个交付单元**（**45/45 已�
 
 **2026-12-25 · [M4 实施顺序](design/strategy/v06-m4-delivery-roadmap.md#entry)**　语言仓 **25/25 已归档**。[UI 三案](design/strategy/v06-m4-delivery-roadmap.md#closure)均已交付，[1456](plans/archive/1456-m4-aace-baseline-reconciliation.md) 两线各 45/45，Web 历史对象仍由主线治理方跟进。[1454 联合签收](plans/archive/1454-m4-aace-joint-signoff.md)已归档 7/7（`M4-1454-C4`，`aace-dev@a62544e3e8`，[报告](reports/plan-1454.md)）。**[1455 主线合流](plans/archive/1455-m4-aace-mainline-integration.md)已归档 7/7 并于 `master@67eb8bdc2d` 生效（[报告](reports/plan-1455.md) · [复审](reviews/plan-1455.md)），`aace-dev` 只读保留。**
 
-**[M5 实施顺序](design/strategy/v06-m5-delivery-roadmap.md#order)**　语言仓 9/13 已归档（1439、1441～1444、1458、1459、1463、1464），执行中 1 案，待开工 3 案。外仓另计 0/2。仅 1457 保留 3/6，可在原树进入 [T-04 迁移复验](design/strategy/v06-m5-delivery-roadmap.md#migrate)，负责与 1464 的交叉验证。1460 可独立核实现选择。1461 接 1459 做插件复建，与 Parser-028 并行。1462 接 1458 做三类宿主会话，与 UI-292 并行。两项外仓交付后分别补验，三批齐备再规划[联合签收](design/strategy/v06-m5-delivery-roadmap.md#signoff)。
+**[M5 实施顺序](design/strategy/v06-m5-delivery-roadmap.md#order)**　**Spark 有条件联合签收已归档**（[PLAN-1467](plans/archive/1467-m5-aace-joint-signoff.md) · [报告](reports/plan-1467.md) · [终审](reviews/plan-1467.md)）。语言仓 13/13（1439、1441～1444、1457～1464）与外仓 2/2（Parser-028、UI-292）合计 **15/15 实施案已全部归档**，十倍号主线批量回归（`master@16fe0633b0`）0 新增红项，统一候选 `M5-1467-C1` 六组跨仓复验与 6 组冻结并集（410/0/16）全过，三仓已建立本地联合里程碑标签 **`v0.6-M5`**（保留 RACE 默认与 `aace-dev` 只读，开放债务与 M6/M7/M8/M8.5 缺口单列交接）。
 
 独立工作按依赖启动，里程碑编号表示交付顺序。下表是联合里程碑目标。原草案 M4、M5 保号，新增 M6、M7、M8，原 M6～M10 顺延为 M9～M13。局部计划中的 M、W、R、Phase 和既有标签不随之改号。条目不自动分配计划号或改变执行状态。
 

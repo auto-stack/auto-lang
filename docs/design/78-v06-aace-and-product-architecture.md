@@ -47,7 +47,7 @@ v0.6 在 M1 统一引擎基础，M2 只签收 Windows 的 ACE/AGE 替换与产�
 
 ### 2026-12-25 决策 · M5 第二批与主线交接
 
-1439 与首批 1441～1444 已随 [1455](../reports/plan-1455.md) 合入 `master@67eb8bdc2d`。[第二批](strategy/v06-m5-delivery-roadmap.md#second)已归档 6/6（1457～1462 全部独立复审并合入归档），连同第三批 4/4（1463、1464、Parser-028、UI-292）三仓 M5 共 15/15 已全部归档，待按缺口规划 M5 联合签收。
+1439 与首批 1441～1444 已随 [1455](../reports/plan-1455.md) 合入 `master@67eb8bdc2d`。[第二批](strategy/v06-m5-delivery-roadmap.md#second)（6/6）与第三批（4/4）合计三仓 15/15 实施案均已归档，**[PLAN-1467](../plans/archive/1467-m5-aace-joint-signoff.md) 已完成 M5 Spark 有条件联合签收（[报告](../reports/plan-1467.md) · [终审](../reviews/plan-1467.md)），三仓已建立本地联合里程碑标签 `v0.6-M5`**，转入 M6。
 
 | 路径 | P0 交付进度 | P1 现可接续 |
 |---|---|---|
@@ -55,7 +55,7 @@ v0.6 在 M1 统一引擎基础，M2 只签收 Windows 的 ACE/AGE 替换与产�
 | 工程与宿主 | [1458](../plans/archive/1458-m5-aace-project-session.md) 已于 `master@8267d6e1f1` 交付 `M5PS/1` 持有会话及 `CHECK event` 诊断，保留 `M4PC/1` 单次协议（[报告](../reports/plan-1458.md)） | [1462](../plans/archive/1462-m5-aace-host-session-integration.md) 已归档 6/6（实现 `49fec20d82`，[报告](../reports/plan-1462.md)），在真实 `M5PS/1`+`M4CE/1` 与只读 `auto-ui@1940ef37`（含 UI-292）上验通 LSP/AGE/组件同源消费、保旧、执行授权分离及 M6 契约缺口 |
 | 离线包与插件 | [1459](../plans/archive/1459-m5-aace-offline-sdk-upgrade.md)（已归档 `master@6dcd2ce92c`，[报告](../reports/plan-1459.md)）联验 1442 SDK、1444 缓存和 1451、1453 交件，核升级、中断、错代拒绝和离线回退 | [1461](../plans/archive/1461-m5-aace-dialect-plugin-rebuild.md) 已归档 6/6（实现 `0a93986925`，[报告](../reports/plan-1461.md)），采用已归档 `Parser-028@9413f741` 完成双干净目录离线复建、真实 Overlay 直读与 APG1→APG2 升级/保旧/回退验证及 SD-01 沉淀 |
 
-**迁移与交接。** 1457 按[迁移规程](strategy/v06-m5-delivery-roadmap.md#migrate)接入主线，保留 1455 的 EOF 守卫。1461 与 Parser-028、1462 与 UI-292 可分树并行。两项外仓交付后分别在主线上补验真实直读与单次 LSP 对照。M5 独立签收，M5～M8 仅在 Spark Linux ARM64 验收，生产默认 RACE，正式替换归 M8.5。
+**迁移与交接。** M5 全部 15/15 实施案与联合签收案 1467 均已归档，三仓本地标签 `v0.6-M5` 已建立。M5～M8 仅在 Spark Linux ARM64 验收，生产默认保持 RACE，正式替换归 M8.5。
 
 <a id="m5-third"></a>
 

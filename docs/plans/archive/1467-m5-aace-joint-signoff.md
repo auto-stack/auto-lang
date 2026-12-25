@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1467
-status: reviewed
+status: archived
 feature_name: "M5 · Spark 联合冻结、复验、签收与 M4/M5 收尾打标"
 author: [Antigravity]
 created_at: 2026-12-25
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: []
-current_step: 5
+current_step: 6
 total_steps: 6
 ---
 
@@ -20,9 +20,9 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-**P1 · reviewed 5/6 · M5 三仓 15/15 实施案已全部归档并合回各自主线，按 [M5 签收条件](../../design/strategy/v06-m5-delivery-roadmap.md#signoff) 立案执行 Spark 联合签收、M4/M5 文档终版对账与本地联合里程碑标签 `v0.6-M5`。**
+**P1 · archived 6/6 · M5（Spark Linux ARM64）已由统一主线候选 `M5-1467-C1` 完成有条件联合签收并归档，三仓已建立本地联合里程碑标签 `v0.6-M5`。** 见[联合签收报告](../../reports/plan-1467.md)与[独立终审](../../reviews/plan-1467.md)。
 
-- **合流现状确认**：M4 已于 [PLAN-1454](../archive/1454-m4-aace-joint-signoff.md)（`aace-dev@a62544e3e8`）签收并经 [PLAN-1455](../archive/1455-m4-aace-mainline-integration.md) 合入 `auto-lang/master@67eb8bdc2d`（`aace-dev` 按规约只读保留）；M5 三仓 15/15 实施案（语言仓 13/13、解析器仓 Parser-028 1/1、UI 仓 UI-292 1/1）及十倍号 1460 主线批量回归（`master@16fe0633b0`）均已落地各仓默认分支。
+- **合流现状确认**：M4 已于 [PLAN-1454](1454-m4-aace-joint-signoff.md)（`aace-dev@a62544e3e8`）签收并经 [PLAN-1455](1455-m4-aace-mainline-integration.md) 合入 `auto-lang/master@67eb8bdc2d`（`aace-dev` 按规约只读保留）；M5 三仓 15/15 实施案（语言仓 13/13、解析器仓 Parser-028 1/1、UI 仓 UI-292 1/1）及十倍号 1460 主线批量回归（`master@16fe0633b0`）均已落地各仓默认分支。
 - **零产品代码改动**：本案仅做统一候选复验、签收报告与复审记录发布、M4/M5 路线与设计文档收口同步、归档清理及本地带注释标签 `v0.6-M5`（不改生产代码、不新增 SD 规范项、不切换产品默认 RACE、不删除 `aace-dev`、不向远端 `git push`）。
 
 ## 1. 目标
@@ -41,12 +41,12 @@ Spark Linux ARM64（`aarch64-unknown-linux-gnu`）、Rust `cargo` / `nextest`（
 
 ## 4. 需求分析与背景调查
 
-[M5 签收条件](../design/strategy/v06-m5-delivery-roadmap.md#signoff) · [M4 收尾与 1455 合流](../design/strategy/v06-m4-delivery-roadmap.md#entry) · [Design 78](../design/78-v06-aace-and-product-architecture.md) · [1454 签收报告](../reports/plan-1454.md) · [1455 合流报告](../reports/plan-1455.md)
+[M5 签收条件](../../design/strategy/v06-m5-delivery-roadmap.md#signoff) · [M4 收尾与 1455 合流](../../design/strategy/v06-m4-delivery-roadmap.md#entry) · [Design 78](../../design/78-v06-aace-and-product-architecture.md) · [1454 签收报告](../../reports/plan-1454.md) · [1455 合流报告](../../reports/plan-1455.md)
 
 - **前置全齐（15/15 已归档）**：
-  - 前置与首批（5/5）：[1439](../reports/plan-1439.md)、[1441](../reports/plan-1441.md)、[1442](../reports/plan-1442.md)、[1443](../reports/plan-1443.md)、[1444](../reports/plan-1444.md)。
-  - 第二批（6/6）：[1457](../reports/plan-1457.md)（`4399769018`）、[1458](../reports/plan-1458.md)（`8267d6e1f1`）、[1459](../reports/plan-1459.md)（`6dcd2ce92c`）、[1460](../reports/plan-1460.md)（`da56e1b784`）、[1461](../reports/plan-1461.md)（`f069d22c87`）、[1462](../reports/plan-1462.md)（`4ad1610d37`）。
-  - 第三批（4/4）：[1463](../reports/plan-1463.md)（`c2c3f9a30f`）、[1464](../reports/plan-1464.md)（`941f026eec`）、[Parser-028](../../../auto-parser/docs/reports/plan-028.md)（`auto-parser/main@9413f7411e`）、[UI-292](../../../auto-ui/docs/reports/plan-292.md)（`auto-ui/master@1940ef376b`）。
+  - 前置与首批（5/5）：[1439](../../reports/plan-1439.md)、[1441](../../reports/plan-1441.md)、[1442](../../reports/plan-1442.md)、[1443](../../reports/plan-1443.md)、[1444](../../reports/plan-1444.md)。
+  - 第二批（6/6）：[1457](../../reports/plan-1457.md)（`4399769018`）、[1458](../../reports/plan-1458.md)（`8267d6e1f1`）、[1459](../../reports/plan-1459.md)（`6dcd2ce92c`）、[1460](../../reports/plan-1460.md)（`da56e1b784`）、[1461](../../reports/plan-1461.md)（`f069d22c87`）、[1462](../../reports/plan-1462.md)（`4ad1610d37`）。
+  - 第三批（4/4）：[1463](../../reports/plan-1463.md)（`c2c3f9a30f`）、[1464](../../reports/plan-1464.md)（`941f026eec`）、[Parser-028](../../../../auto-parser/docs/reports/plan-028.md)（`auto-parser/main@9413f7411e`）、[UI-292](../../../../auto-ui/docs/reports/plan-292.md)（`auto-ui/master@1940ef376b`）。
 - **十倍号主线批量回归**：`docs/plans/.last-batch-regression.json`（`master@16fe0633b0`）已覆盖 `f069d22c87`（全部 13/13 语言仓 M5 代码提交）：32/35 PASS、1 `NOT_APPLICABLE`（`infra-meter`）、2 FAIL（`a2r-std` 已知回环偶发，隔离重放 121/121 PASS `6.765s`；`web-delivery-controls` 既有 `D-BATCH-1440-WEB-MIGRATION-HISTORY-PIN`），0 新增红项。
 - **滞后文档待同步**：`docs/roadmap-v0.6.md`（L163 仍记 `9/13`、`0/2`）、`docs/design/strategy/v06-m4-delivery-roadmap.md`（L22～25 仍记 1457 执行中 3/6 及外仓 0/6）、`docs/design/strategy/v06-m5-delivery-roadmap.md`（§4/§5 尚待登记签收号与结果）、`docs/design/78-v06-aace-and-product-architecture.md`、`auto-parser/docs/design/roadmap.md`。
 - **工作区保护**：`auto-lang` 主检出保留无关脏文件 `crates/auto-host-runtime/src/host_runtime/time_shims.rs`（绝不暂存或还原）；`auto-ui` 主检出位于 `spark-desktop-parity` 且含大量无关在途改动（绝不触碰其工作树，只读 worktree 验证及在 `refs/heads/master` 打标）。
@@ -99,7 +99,7 @@ Spark Linux ARM64（`aarch64-unknown-linux-gnu`）、Rust `cargo` / `nextest`（
 - [x] T-03 · work · 在 `M5-1467-C1` 实跑 V-04、V-05（含只读 `auto-parser@9413f74` 与 `auto-ui@1940ef37` 实跑），记录完整证据。V-04～05，AC-04～05。
 - [x] T-04 · work · 核机器独占后在 `M5-1467-C1` 实跑 V-06（Spark 固定组并集、批次对账、开放债务与 M6/M7/M8/M8.5 缺口核验），写全 §9 并在 `plan-1467-dev` 提交计划更新。V-06，AC-06。
 - [x] T-05 · review · 独立上下文复审子代理复核 §9 证据、抽检重放关键交点/负控并审阅 M6/M8 交接与债务台账，写入并提交 `docs/reviews/plan-1467.md`（`PASS`）。AC-07。
-- [ ] T-06 · merge · 发布 `docs/reports/plan-1467.md`，同步 M4/M5 路线、版本路线、Design 78 与 `auto-parser` 路线，归档 `PLAN-1467` 并 `--ff-only` 合回 `master`，守卫清理五仓专树与 `P`，登记保留策略，在三仓创建并回读本地带注释标签 `v0.6-M5`。AC-08。
+- [x] T-06 · merge · 发布 `docs/reports/plan-1467.md`，同步 M4/M5 路线、版本路线、Design 78 与 `auto-parser` 路线，归档 `PLAN-1467` 并 `--ff-only` 合回 `master`，守卫清理五仓专树与 `P`，登记保留策略，在三仓创建并回读本地带注释标签 `v0.6-M5`。AC-08。
 
 ## 9. 复审记录
 
@@ -197,4 +197,12 @@ Spark Linux ARM64（`aarch64-unknown-linux-gnu`）、Rust `cargo` / `nextest`（
 
 - **受审基线**：`plan-1467-dev@e4d53f47b924a07ef7c4f9136293ea624ca636cd`（base `9c642cd295`），五仓只读/隔离树全干净、0 符号链接、零代码变动、零 SD 增量；三仓 `Cargo.lock`、`grammars/auto-source.at` 与 `$P/fixed-run/results.json` SHA-256 及 V-01～V-06 证据全项吻合。
 - **独立重放抽检**：Replay A（`aace-module-dependencies.py --check` PASS `15.707s`）、Replay B（`m5_ace_impl` 2/2 `0.543s` + `m5-ace-impl` 缺件 fail-closed 与 8/8 PASS `18.419s`）、Replay C（跨仓 `auto-parser` `plan028_overlay_reader` 无 `PARSER028_INPUT_ROOT` 0/4 fail-closed + 传入后 4/4 PASS `1.954s` 并立即还原 `Cargo.lock`）、Replay D（`m5-host-session verify-joint` PASS `7.145s` + 跨仓 `auto-ui` UI-292 7/7 PASS `8.295s` + `m4-checked-events` `baseline-a2r` 负控 `exit 3` 拒绝 + release `m4::checked_events` 12/12 PASS `0.339s`）。
-- **结论与下步**：`AC-01`～`AC-07` 全部达成，3 项开放债务与 M6/M7/M8/M8.5/M13 边界核实无阻塞发现；详见正式复审记录 [plan-1467.md](../reviews/plan-1467.md)。推荐推进 **T-06（merge）** 发布报告、同步文档、归档清理并在三仓打本地标签 `v0.6-M5`。
+- **结论与下步**：`AC-01`～`AC-07` 全部达成，3 项开放债务与 M6/M7/M8/M8.5/M13 边界核实无阻塞发现；详见正式复审记录 [plan-1467.md](../../reviews/plan-1467.md)。推荐推进 **T-06（merge）** 发布报告、同步文档、归档清理并在三仓打本地标签 `v0.6-M5`。
+
+---
+
+### 2026-12-25 · stage: merge (T-06) · PLAN-1467 r1 · outcome: archived (6/6)
+
+- **发布与同步**：已发布联合签收报告 `docs/reports/plan-1467.md`，同步更新 `docs/roadmap-v0.6.md`、`docs/design/strategy/v06-m4-delivery-roadmap.md`、`docs/design/strategy/v06-m5-delivery-roadmap.md`（r17）、`docs/design/78-v06-aace-and-product-architecture.md` 与 `auto-parser/docs/design/roadmap.md`（r11）。
+- **合回与变基说明**：`plan-1467-dev` 为纯文档提交（零生产代码改动、零 SD 增量），合回 `master` 时在并行合入的独立 `PLAN-1466`（`20cc15202b`，M5 范围外）之上线性变基并 `--ff-only` 落地，保留 `crates/auto-host-runtime/src/host_runtime/time_shims.rs` 未暂存改动与只读 `aace-dev@a62544e3e8`。
+- **归档、清理与打标**：已归档至 `docs/plans/archive/1467-m5-aace-joint-signoff.md`，守卫清理五仓专树 `/home/zpm/.codex/worktrees/lang-1467`（0 符号链接）与 `/home/zpm/autostack/plan-artifacts/plan-1467`，更新保留策略登记，并在 `auto-lang/master`、`auto-parser/main`、`auto-ui/master` 三仓建立并回读本地带注释标签 `v0.6-M5`（未推送远端）。
