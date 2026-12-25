@@ -3544,6 +3544,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn accepts_legacy_auto_text_result_with_keyword_safe_json_field() {
+        let source = r#"
+pub fn task_action(task_id str, action str) str {
+    let fields = "\"task_id\":\"" + task_id + "\""
+    if action == "open_dir" {
+        let result = json.parse("{}")
+        let completed_task = result["task"]
+        let target str = completed_task.managed_target
+        if target == "" { return fields }
+        return target
+    }
+    return fields
+}
+"#;
+        let code = emit_web_module(source, &WebLibOptions::default())
+            .expect("Auto text result and keyword-safe JSON access emit")
+            .rust_code;
+        assert!(code.contains("fn task_action("), "{code}");
+    }
+
+    #[test]
     fn emits_list_values_and_short_lived_global_guards() {
         let source = r#"
 var ids List<int> = []
