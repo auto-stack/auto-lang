@@ -94,7 +94,7 @@ Spark Linux ARM64，Rust SDK 交付工具、标准库消费模板、Auto 解析�
 
 ## 9. 复审记录
 
-2026-12-25 · stage: new · PLAN-1459 r1 · outcome: pass · next: work / T-01。用户已同意以 `master@42e84986f5` 的 M4 §§6～7、M5 §2 及本轮七案分工立案。Spark 取号 `ee43ccb635`。2026-12-25 · stage: merge · T-06 落地与归档。`reviewed` 后在专树沉淀 SD-01（`0ba6c28e42`，仅文档）并同步最新 `master`（`30c479fe90`），最终候选 `6dcd2ce92c` 的非文档树与受审并已过冻结组的 N 逐字节相同，N 上冻结组证据复用。`master` 干净（另有他人未提交的 `crates/auto-host-runtime/src/host_runtime/time_shims.rs`，与本案无关、未触碰）且为候选祖先，`git merge --ff-only` 落地 **`master@6dcd2ce92c7095b743642d5392db01152bedbf48`**（`master..候选` 仅本案 10 文件 + 复审 + 规范两份文档）。SD-01 写入 `docs/specs/auto-ac/aac-source-frontend.md` 的 PLAN-1459 节；[报告](../../reports/plan-1459.md)、[独立复审](../../reviews/plan-1459.md)。清理回执见下一条。
+2026-12-25 · stage: new · PLAN-1459 r1 · outcome: pass · next: work / T-01。用户已同意以 `master@42e84986f5` 的 M4 §§6～7、M5 §2 及本轮七案分工立案。Spark 取号 `ee43ccb635`。2026-12-25 · stage: merge · T-06 落地与归档。`reviewed` 后在专树沉淀 SD-01（`0ba6c28e42`，仅文档）并同步最新 `master`（`30c479fe90`），最终候选 `6dcd2ce92c` 的非文档树与受审并已过冻结组的 N 逐字节相同，N 上冻结组证据复用。`master` 干净（另有他人未提交的 `crates/auto-host-runtime/src/host_runtime/time_shims.rs`，与本案无关、未触碰）且为候选祖先，`git merge --ff-only` 落地 **`master@6dcd2ce92c7095b743642d5392db01152bedbf48`**（`master..候选` 仅本案 10 文件 + 复审 + 规范两份文档）。SD-01 写入 `docs/specs/auto-ac/aac-source-frontend.md` 的 PLAN-1459 节；[报告](../../reports/plan-1459.md)、[独立复审](../../reviews/plan-1459.md)。清理：归档提交 `ec25db5e60` 后，专树 clean、全树 0 符号链接、树尖为 `master` 祖先，`git worktree remove`、删除分支 `plan-1459-dev` 与空组目录；材料目录 `~/autostack/plan-artifacts/plan-1459`（95,166 文件 / 5,341,148,254 B / 0 链接）已删除并登记保留表，无具名 hold。详见[报告 §6](../../reports/plan-1459.md)。
 
 仅立案，未实施或运行 §6。
 
