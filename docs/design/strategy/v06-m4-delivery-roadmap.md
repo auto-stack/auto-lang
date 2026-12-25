@@ -1,6 +1,6 @@
 # 联合 M4 · 可配置生成式前端与共享语言语义统一
 
-2026-12-25 · r23 · [版本路线](../../roadmap-v0.6.md#joint-m4-m13) · [研发分支](../78-v06-aace-and-product-architecture.md#aace-dev) · [前端职责](../78-v06-aace-and-product-architecture.md#generated-frontend) · [AutoParser Phase 8](../../../../auto-parser/docs/design/roadmap.md#phase8)
+2026-12-25 · r24 · [版本路线](../../roadmap-v0.6.md#joint-m4-m13) · [研发分支](../78-v06-aace-and-product-architecture.md#aace-dev) · [前端职责](../78-v06-aace-and-product-architecture.md#generated-frontend) · [AutoParser Phase 8](../../../../auto-parser/docs/design/roadmap.md#phase8)
 
 **M4 语言仓共 25 案，已归档 24 案、执行中 0 案、待执行 1 案。** [首批](#spark-first) 5/5、[第二批](#spark-second) 7/7、[第三批](#spark-third) M4 两案 2/2、[第四批](#closure) 1/1、[第五批](#gen1) 3/3、[第六批](#remaining) 5/5、[基线修复](#baseline) 1/1、[签收后主线合流](#mainline) 0/1。按归档数统计，1440 带未闭项归档。1439 归 [M5](v06-m5-delivery-roadmap.md#spark)。UI 三案已归档 3/3，Parser-020、021、027 已归档。**M4（Spark 研发线）已由 [1454](../../reports/plan-1454.md) 签收（`aace-dev@a62544e3e8`），待 [1455](#mainline) 主线合流验收。**
 
@@ -20,8 +20,9 @@
 | 已归档 | [1454](../../plans/archive/1454-m4-aace-joint-signoff.md) · `archived` 7/7 | F-01 与 F-02 已关闭，`M4-1454-C4`（`aace-dev@a62544e3e8`）终审 `pass`，11 组并集 639 执行全过，里程碑批次 `case-pilot` 45/45。开放债务单列 `D-M4-1454-LOCKED-PROFILE-SUBSET`、`D-BATCH-1440-WEB-MIGRATION-HISTORY-PIN` |
 | 并行跟进 | Web 历史对象 · 主线治理方 | `web-delivery-controls` 仍为 18/19，单列来源及复验结果，保留原始失败 |
 | 在途保留 | [M5 第二批](v06-m5-delivery-roadmap.md#migrate) 1457～1459 均已到 3/6 | 三案均保留独立专树，合流候选只登记工作提交。1455 生效后才可迁移复验 |
-| **当前可启动** | [1455 主线合流](#mainline) · `drafting` 0/7 | T-01 核 C4 与两线差额、冻结两父。在专树验证合流、默认 RACE、显式 AACE 与回退，独立复审通过后再快进主线 |
-| 生效后 | [M5 后续顺序](v06-m5-delivery-roadmap.md#second) | 1455 落地复核并登记生效后，1457～1459 可分别进入 T-04，1460 可同时开工 |
+| 可并行开发 | [M5 第三批](v06-m5-delivery-roadmap.md#third) | 1463、1464 从 C4 仅做 T-01～03。Parser-028、UI-292 可在各仓独立交付。不替换 C4 或给 1455 增加前置 |
+| **当前合流** | [1455 主线合流](#mainline) · `drafting` 0/7 | 专树已有候选，按 T-01 核 C4 与两线差额、重新冻结两父。在专树验证合流、默认 RACE、显式 AACE 与回退，独立复审通过后再快进主线 |
+| 生效后 | [M5 后续顺序](v06-m5-delivery-roadmap.md#second) | 1455 落地复核并登记生效后，1457～1459、已完成提前阶段的 1463 和 1464 可分别进入 T-04，1460 可同时开工 |
 
 <a id="remaining"></a>
 
@@ -195,12 +196,14 @@
 
 ## 7. M4 主线合流计划
 
-**[1455](../../plans/1455-m4-aace-mainline-integration.md) · P1 · r1 · drafting 0/7 · 1454 已签收归档，可启动 T-01。** Spark 取号提交 `13209632bd`。[Design 78](../78-v06-aace-and-product-architecture.md#m4-mainline) 定义合流与回退。**当前开发基面仍为 `aace-dev`。** 本节在 1455 落地复核后登记实际合流提交、两父、验收及恢复记录，发生回退时登记撤销提交和恢复基面。
+**[1455](../../plans/1455-m4-aace-mainline-integration.md) · P1 · r1 · drafting 0/7 · 1454 已签收归档，合流尚未生效。** Spark 取号提交 `13209632bd`。[Design 78](../78-v06-aace-and-product-architecture.md#m4-mainline) 定义合流与回退。**当前开发基面仍为 `aace-dev`。** 本节在 1455 落地复核后登记实际合流提交、两父、验收及恢复记录，发生回退时登记撤销提交和恢复基面。
+
+**本次取号时的候选。** 专树 `237459d8fd` 的第一父 `509f1c99a4` 已落后于 `master`，第二父为 `a62544e3e8`，尚未生效。含本轮取号与规约在内的新增簿记须按 1455 §5.3 核两父、重建候选、核树差额和证据适用性，最终复审与复核绑定实际 M。
 
 | 顺序 | Spark 交付 | 放行条件 |
 |---|---|---|
-| 1. 接签收组合 | 核 1454 通过结论、归档和冻结清单，列 1456 两线修复、其他增量、已交 1439 与 1441～1444、共享文件及在途案。1457～1459 只登记，不带入候选 | 新增差异均已复审并补验，冻结两端，`plan-1455-dev` 从主线提交建树 |
+| 1. 接签收组合 | 核 1454 通过结论、归档和冻结清单，列 1456 两线修复、其他增量、已交 1439 与 1441～1444、共享文件及在途案。1457～1459 和[第三批](v06-m5-delivery-roadmap.md#third)仅登记进度，不带入实施提交或换用外仓新版 | 新增差异均已复审并补验，冻结两端，`plan-1455-dev` 从主线提交建树 |
 | 2. 验合流候选 | 保留两父历史，逐项核 1044 最终身份、依赖锁、共享编译器、计划簿和规范。默认 RACE 在无 AACE 预制环境可用，显式 AACE 同版重验 1454 r3 交点（含 V-06），演练撤销和恢复 | 独立复审通过，冻结并集通过，确认两端未漂移后才快进 `master` |
-| 3. 交接基面 | 核主线与候选一致，复验关键入口，登记生效后按[1457～1459 迁移规程](v06-m5-delivery-roadmap.md#migrate)移交在途案。`aace-dev` 只读保留，确认无遗留依赖和独有工作后另行退役 | [M5 后续](v06-m5-delivery-roadmap.md#base)至 M8 只在 Spark 从 `master` 分案并合回。生产默认仍为 RACE，正式替换归 [M8.5-E](v06-m4-m13-platforms.md#m85) |
+| 3. 交接基面 | 核主线与候选一致，复验关键入口，登记生效后按[第二批](v06-m5-delivery-roadmap.md#migrate)与[第三批](v06-m5-delivery-roadmap.md#third)的不同起点移交在途案。`aace-dev` 只读保留，确认无遗留依赖和独有工作后另行退役 | [M5 后续](v06-m5-delivery-roadmap.md#base)至 M8 只在 Spark 从 `master` 分案并合回。生产默认仍为 RACE，正式替换归 [M8.5-E](v06-m4-m13-platforms.md#m85) |
 
 **回退。** 落地前失败保留原两线。落地后失败暂停相关合入，在专树按第一父撤销实际合流，验证原 RACE 和已验研发组合后恢复分线。保留失败证据、修复责任、重验范围和重新合流条件，不覆盖 1454 的历史签收结论。

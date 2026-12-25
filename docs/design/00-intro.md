@@ -6,7 +6,7 @@
 
 **2026-12-21 · M4 提前开展**　[Design 78 的独立研发线](78-v06-aace-and-product-architecture.md#aace-dev)与[生成式前端](78-v06-aace-and-product-architecture.md#generated-frontend)规定 AutoParser、AACE 和领域实现的职责。[首批基础](strategy/v06-m4-delivery-roadmap.md#spark-first)之后，[第二批工程与事件验证](strategy/v06-m4-delivery-roadmap.md#spark-second)按[生成模块的消费边界](78-v06-aace-and-product-architecture.md#m4-generated-consumers)在 Spark 独立开展。
 
-**2026-12-25 · M4 与 M5 实施顺序**　[M4 语言仓 24/25 已归档](strategy/v06-m4-delivery-roadmap.md#entry)。[1454 r3](../reports/plan-1454.md) 已签收 Spark 研发线 `aace-dev@a62544e3e8`，仅余 [1455 主线合流](strategy/v06-m4-delivery-roadmap.md#mainline)，可启动。[M5 第二批](strategy/v06-m5-delivery-roadmap.md#second)中 1457～1459 均为 3/6，待 1455 生效后[迁移复验](strategy/v06-m5-delivery-roadmap.md#migrate)。1460～1462 按依赖启动，保留 RACE 默认。
+**2026-12-25 · M4 与 M5 实施顺序**　[M4 语言仓 24/25 已归档](strategy/v06-m4-delivery-roadmap.md#entry)。[1454 r3](../reports/plan-1454.md) 已签收 Spark 研发线 `aace-dev@a62544e3e8`，仅余 [1455 主线合流](strategy/v06-m4-delivery-roadmap.md#mainline)，专树候选尚未生效。M5 语言仓 5/13 已归档。[第二批](strategy/v06-m5-delivery-roadmap.md#second) 1457～1459 均为 3/6。[第三批四案](strategy/v06-m5-delivery-roadmap.md#third)可并行启动，1463、1464 从 C4 验 CT 入口和语义模块，Parser-028、UI-292 各仓独立验收。[Design 78](78-v06-aace-and-product-architecture.md#m5-third) 列明分工。合流生效后逐案迁移，1460～1462 按依赖启动，保留 RACE 默认。
 
 **M4 收尾与 M5 首批**　[Design 78](78-v06-aace-and-product-architecture.md#m4-exit-m5-start)说明宿主接入条件与四个可先验证的工程问题。[M4 收尾顺序](strategy/v06-m4-delivery-roadmap.md#closure)与 [M5 首批排期](strategy/v06-m5-delivery-roadmap.md#spark)分别维护依赖和验收。
 
