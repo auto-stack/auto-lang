@@ -31,7 +31,7 @@
 | 3. AGE 与 AutoUI | AGE M2 联合验收已于 2026-12-06 归档，覆盖 AGE 语法、ACE 接入、2D/3D 增强以及与实际应用和桌面 UI 的融合。联合 M3 继续完善 Linux 宿主与渲染。 | [AGE 两阶段路线](../../auto-ui/docs/design/autographics/age-three-milestones-and-ace-m2.md) · [AG-031 验收](../../age-examples/docs/plans/archived/031-age-m2-joint-acceptance-and-signoff.md) |
 | 4. Linux 发行版与 App 强化 | 交付 Linux 发行版，完善 AutoOS 应用的实际使用能力。版本所含发行范围、应用清单与验收场景由本路线核定。 | [发行版仓库路线](https://github.com/auto-stack/auto-os-distro/blob/main/ROADMAP.md) · [App 基础能力盘点](../../auto-os/docs/research/apps/basic-capability-audit-20261029.md) · [应用强化与 Linux 移植分期](../../auto-os/docs/research/apps/linux-mvp-priorities.md) |
 
-**AutoOS 系统能力**　v0.6 交付 [ACS-16～18 与 ACS Studio](../../auto-os/docs/roadmaps/autoos-capability-system.md#acs-center)。官网、设置和桌面共用版本能力目录。独立 AutoUI 系统应用 ACS Studio 提供离线图鉴、五种接入指南、Brick 预览和可导入导出的样本拼装台。由 AutoOS 汇总产品与平台证据，随正式版本联合验收。
+**AutoOS 系统能力**　v0.6 交付 [ACS-16～18 与 ACS Studio](https://github.com/auto-stack/auto-os/blob/main/docs/roadmaps/autoos-capability-system.md#acs-center)。官网、设置和桌面共用版本能力目录。独立 AutoUI 系统应用 ACS Studio 提供离线图鉴、五种接入指南、Brick 预览和可导入导出的样本拼装台。由 AutoOS 汇总产品与平台证据，随正式版本联合验收。 [ACS-16C · 官网 PLAN-1465](plans/1465-acs-website.md) 依赖 [ACS-16A · AutoOS PLAN-114](https://github.com/auto-stack/auto-os/blob/main/docs/plans/114-acs-release-catalog.md) 的同版公开快照。应用与本机分工见[八项登记表](https://github.com/auto-stack/auto-os/blob/main/docs/plans/acs-studio/README.md)。
 
 **Auto ROS2 SDK** 已在 Humble x86_64 上验证接口生成、节点运行、同源 AV/A2R 和 ROS 工程工具。1339～1345 已用仓外新包验六种角色。下一步用官方节点验双向互操作，再接真实任务、AutoUI 与 Aunix。核心 SDK 可独立于 AGE 增强推进。正式交付须满足[设计中的 12 项要求](design/57-auto-ros2-sdk.md#3-v06-必做矩阵)，进度与执行顺序见[专项路线](design/strategy/ros2-sdk-delivery-roadmap.md)。
 
@@ -184,7 +184,7 @@ M3～M5 可提前整理 FFI 使用清单、测试输入和性能基线。M2 的 
 
 ### M13 后 · 正式 v0.6 联合验收
 
-1. 汇合 M1～M13、M3.5 的 ARM64 与双架构结果、ROS2 SDK R06-01..12、Linux/Aunix、AGE、AutoUI、AutoOS 与发行应用清单。逐平台核验 ACS-16～18 的同版目录、ACS Studio 安装启动、示例和拼装结果，以及升级回滚。冻结各仓提交、工具链、ABI、运行库、生成工程、安装物和恢复包身份。
+1. 汇合 M1～M13、M3.5 的 ARM64 与双架构结果、ROS2 SDK R06-01..12、Linux/Aunix、AGE、AutoUI、AutoOS 与发行应用清单。按 [ACS-RC · auto-os/PLAN-116](https://github.com/auto-stack/auto-os/blob/main/docs/plans/116-acs-studio-delivery.md) 汇合本机、官网和 Studio 三路交付，逐平台核验 ACS-16～18 的同版目录、ACS Studio 安装启动、示例和拼装结果，以及升级回滚。冻结各仓提交、工具链、ABI、运行库、生成工程、安装物和恢复包身份。
 2. 同版复核 M8.5 接管后 M9～M13 的增量影响，重放适用的自举、三端、真实产品、系统安装更新与回滚、设备与恢复验证。未变输入可按原条件复用证据。Windows AMD64、Spark 原生 Linux ARM64、Aunix Linux AMD64 按冻结的宿主、输出与发行清单分别签收。缺失的目标结果不能用同架构另一系统或交叉构建记录补齐。
 3. 核所有必验结果与批准范围、独立复审和批量回归。确认发行物无旧引擎或 RACE 主体回退，恢复档可独立取得。满足条件后再按发布流程建立并回读正式标签。
 
