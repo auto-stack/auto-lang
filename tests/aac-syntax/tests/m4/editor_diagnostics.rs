@@ -104,6 +104,8 @@ fn t01_lsp_inputs_frozen_with_independent_positions() {
 
 const DIAGNOSTICS_MODULE: &str = include_str!("../../../../aac/source/project_diagnostics.at");
 const CHECK_SESSION_MODULE: &str = include_str!("../../../../aac/driver/check_session.at");
+const DOMAINS_MODULE: &str = include_str!("../../../../aac/semantics/domains/domains.at");
+const CHECKED_EVENT_MODULE: &str = include_str!("../../../../aac/hir/checked_event.at");
 
 fn project_driver() -> String {
     r#"use app.paged.paged_new
@@ -345,6 +347,11 @@ const PROJECT_DIAGNOSTICS: &str = DIAGNOSTICS_MODULE;
 
 fn project_diagnostics_closure() -> Vec<(String, String)> {
     let mut mods = generated_project_closure();
+    mods.push(("domains.at".to_string(), DOMAINS_MODULE.to_string()));
+    mods.push((
+        "checked_event.at".to_string(),
+        CHECKED_EVENT_MODULE.to_string(),
+    ));
     mods.push((
         "project_diagnostics.at".to_string(),
         PROJECT_DIAGNOSTICS.to_string(),
@@ -2067,6 +2074,10 @@ fn main() Str {{
         ));
         mods.push(("domains.at".to_string(), DOMAINS_AT.to_string()));
         mods.push(("domain_rows.at".to_string(), DOMAIN_ROWS_AT.to_string()));
+        mods.push((
+            "checked_event.at".to_string(),
+            CHECKED_EVENT_MODULE.to_string(),
+        ));
         mods.push(("project_diagnostics.at".to_string(), PROJECT_DIAGNOSTICS.to_string()));
         mods.push(("main.at".into(), main_src));
         let av = prepare_av("v03d", &mods);

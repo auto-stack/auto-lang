@@ -12,6 +12,7 @@ pub mod editor_view;
 pub mod host_sdk;
 pub mod lsp;
 pub mod marketplace;
+pub mod parser_point;
 pub mod pkg;
 pub mod remote;
 pub mod store;
@@ -61,6 +62,11 @@ pub use dialect::{
     CompilerDialectManifest, DialectBundleBytes, COMPILER_DIALECT_POINT, COMPILER_DIALECT_SCHEMA,
     MAX_COMPILER_DIALECT_ASSET_BYTES, MAX_COMPILER_DIALECT_MANIFEST_BYTES, MAX_CTE_FUEL,
     MAX_CTE_MEM_BYTES, MAX_CTE_OUTPUT_NODES,
+};
+pub use parser_point::{
+    parse_editor_parser_manifest, validate_editor_parser_permissions, EditorParserBundleBytes,
+    EditorParserManifest, EDITOR_PARSER_POINT, EDITOR_PARSER_SCHEMA,
+    MAX_EDITOR_PARSER_ASSET_BYTES, MAX_EDITOR_PARSER_MANIFEST_BYTES,
 };
 pub use host_sdk::{
     ApeHostSdk, HARNESS_TOOL_POINT, HostMetricsSnapshot, HostPluginMetrics, TOOL_COMMAND_POINT,
@@ -598,6 +604,11 @@ impl ExtensionRegistry {
                 allowed_payloads: vec![Payload::Resource, Payload::Source, Payload::Abc],
             });
         }
+        let _ = reg.register(ExtensionPointDescriptor {
+            id: crate::parser_point::EDITOR_PARSER_POINT.into(),
+            host_id: "autoedit".into(),
+            allowed_payloads: vec![Payload::Resource],
+        });
         reg
     }
 
@@ -616,6 +627,11 @@ impl ExtensionRegistry {
                 allowed_payloads: vec![Payload::Resource, Payload::Source, Payload::Abc],
             });
         }
+        let _ = reg.register(ExtensionPointDescriptor {
+            id: crate::parser_point::EDITOR_PARSER_POINT.into(),
+            host_id: "autoscape".into(),
+            allowed_payloads: vec![Payload::Resource],
+        });
         reg
     }
 
@@ -636,6 +652,11 @@ impl ExtensionRegistry {
                 allowed_payloads: vec![Payload::Resource, Payload::Source, Payload::Abc],
             });
         }
+        let _ = reg.register(ExtensionPointDescriptor {
+            id: crate::parser_point::EDITOR_PARSER_POINT.into(),
+            host_id: "autodown".into(),
+            allowed_payloads: vec![Payload::Resource],
+        });
         reg
     }
 

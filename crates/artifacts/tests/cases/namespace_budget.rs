@@ -231,10 +231,10 @@ fn namespace_budget_admits_before_writes_and_spans_the_metadata_commit() {
 /// 127.87 MiB ≤ 128 MiB).
 #[test]
 fn namespace_budget_admits_marginal_commit_whose_real_total_fits() {
-    let cap: u64 = 1 << 20;
+    let cap: u64 = 4 << 20;
     let root = scratch("namespace-budget-marginal");
     let store = ManagedStore::open_with_namespace_budget(&root, cap).unwrap();
-    let size = 128 * 1024;
+    let size = 512 * 1024;
     let framed = (size + CHUNK_HEADER_LEN) as u64;
     // Pre-fill until exactly ONE more block fits with the fixed allowance:
     // total + framed + META_ALLOWANCE <= cap, but the double-count
@@ -243,7 +243,7 @@ fn namespace_budget_admits_marginal_commit_whose_real_total_fits() {
     // Stop one fill step below the admission edge (a 512 B filler's real
     // growth is ~29 KiB with its metadata page); the window between the
     // single-count edge and the double-count refusal is ~framed-45 KiB wide.
-    let target_lo = cap - framed - META_ALLOWANCE - 32 * 1024;
+    let target_lo = cap - framed - META_ALLOWANCE - 128 * 1024;
     let mut filler = 0u32;
     while permanent(store.space()) < target_lo {
         put(&store, &format!("fill-{filler}"), (filler % 251) as u8, 512).unwrap();

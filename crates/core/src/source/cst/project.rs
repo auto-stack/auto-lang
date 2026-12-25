@@ -7664,34 +7664,39 @@ impl<'a> Engine<'a> {
             }),
         }
         if !members.iter().any(|row| row.role == "timer" && row.name == "Tick") {
-            let running = fields.iter().find_map(|field| {
-                if field.name != "running" {
-                    return None;
-                }
-                let span = field.span;
-                let value = Expr {
-                    kind: ExprKind::Field {
-                        base: Box::new(Expr {
-                            kind: ExprKind::Var(Ident { name: "self".into(), span }),
-                            span,
-                        }),
-                        name: Ident { name: field.name.clone(), span },
-                    },
-                    span,
-                };
-                match field.ty.as_str() {
-                    "str" | "Str" => Some(Expr {
-                        kind: ExprKind::Binary {
-                            op: BinOp::Eq,
-                            lhs: Box::new(value),
-                            rhs: Box::new(Expr { kind: ExprKind::StrLit("true".into()), span }),
+            let has_booted = fields.iter().any(|field| field.name == "booted" && field.ty == "bool");
+            let running = if has_booted {
+                None
+            } else {
+                fields.iter().find_map(|field| {
+                    if field.name != "running" {
+                        return None;
+                    }
+                    let span = field.span;
+                    let value = Expr {
+                        kind: ExprKind::Field {
+                            base: Box::new(Expr {
+                                kind: ExprKind::Var(Ident { name: "self".into(), span }),
+                                span,
+                            }),
+                            name: Ident { name: field.name.clone(), span },
                         },
                         span,
-                    }),
-                    "bool" => Some(value),
-                    _ => None,
-                }
-            });
+                    };
+                    match field.ty.as_str() {
+                        "str" | "Str" => Some(Expr {
+                            kind: ExprKind::Binary {
+                                op: BinOp::Eq,
+                                lhs: Box::new(value),
+                                rhs: Box::new(Expr { kind: ExprKind::StrLit("true".into()), span }),
+                            },
+                            span,
+                        }),
+                        "bool" => Some(value),
+                        _ => None,
+                    }
+                })
+            };
             members.push(ComponentMemberRow {
                 role: "timer", name: "Tick".into(), num: Some(i64::from(ms)), value: running,
                 text: None, stmts: Vec::new(), sources: Vec::new(), source_spans: Vec::new(),

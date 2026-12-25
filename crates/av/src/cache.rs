@@ -25,7 +25,9 @@
 use ace_artifacts::codec::ChunkKind;
 use ace_artifacts::identity::QueryKey;
 use ace_artifacts::schema::{LayerCoverage, LayerSpec, Regeneration};
-use ace_artifacts::store::{LoadedArtifact, ManagedStore, PutRequest, StoreError};
+use ace_artifacts::store::{
+    run_gc, GcConfig, LoadedArtifact, ManagedStore, PutRequest, StoreError,
+};
 use ace_av_core::contract::{
     fnv1a64_parts, ABC_SCHEMA, ABC_SEMANTICS, AV_PROFILE, AV_SEMANTICS, MIR_SCHEMA, MIR_SEMANTICS,
     PRODUCER_ID,
@@ -1940,6 +1942,115 @@ pub fn manifest_key(owner: &str, entry: &str, manifest_fp: &str) -> QueryKey {
 // Store operations
 // ---------------------------------------------------------------------------
 
+fn is_namespace_budget_full(error: &StoreError) -> bool {
+    matches!(
+        error,
+        StoreError::ResourceExhausted(message) if message.contains("namespace")
+    )
+}
+
+#[derive(Default)]
+struct BudgetGcRootState {
+    running: bool,
+    last_finished: Option<std::time::Instant>,
+}
+
+fn budget_gc_states(
+) -> &'static std::sync::Mutex<
+    std::collections::HashMap<std::path::PathBuf, BudgetGcRootState>,
+> {
+    static STATES: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, BudgetGcRootState>>,
+    > = std::sync::OnceLock::new();
+    STATES.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn budget_gc_running_for(root: &std::path::Path) -> bool {
+    budget_gc_states()
+        .lock()
+        .ok()
+        .and_then(|g| g.get(root).map(|s| s.running))
+        .unwrap_or(false)
+}
+
+struct BudgetGcRunningGuard {
+    root: std::path::PathBuf,
+}
+
+impl Drop for BudgetGcRunningGuard {
+    fn drop(&mut self) {
+        if let Ok(mut g) = budget_gc_states().lock() {
+            if let Some(entry) = g.get_mut(&self.root) {
+                entry.running = false;
+                entry.last_finished = Some(std::time::Instant::now());
+            }
+        }
+    }
+}
+
+fn trigger_async_budget_gc(store: &ManagedStore) {
+    let root = store.canonical_root().to_path_buf();
+    {
+        let Ok(mut states) = budget_gc_states().lock() else {
+            return;
+        };
+        let entry = states.entry(root.clone()).or_default();
+        if entry.running {
+            return;
+        }
+        if entry
+            .last_finished
+            .is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(60))
+        {
+            return;
+        }
+        entry.running = true;
+    }
+    let guard = BudgetGcRunningGuard { root: root.clone() };
+    let spawned = std::thread::Builder::new()
+        .name("av-cache-budget-gc".into())
+        .spawn(move || {
+            let _guard = guard;
+            if let Ok(gc_store) = ManagedStore::open(&root) {
+                let low = (gc_store.space().total / 2).max(1);
+                let _ = run_gc(&gc_store, GcConfig { high: 1, low });
+            }
+        });
+    drop(spawned);
+}
+
+pub(crate) fn put_with_budget_gc(
+    store: &ManagedStore,
+    make_req: impl Fn() -> PutRequest,
+) -> Result<String, StoreError> {
+    if budget_gc_running_for(store.canonical_root()) {
+        return Err(StoreError::Busy("widget cache budget GC in progress".into()));
+    }
+    match store.put_artifact(make_req()) {
+        Err(error) if is_namespace_budget_full(&error) => {
+            trigger_async_budget_gc(store);
+            Err(error)
+        }
+        other => other,
+    }
+}
+
+pub(crate) fn put_batch_with_budget_gc(
+    store: &ManagedStore,
+    make_reqs: impl Fn() -> Vec<PutRequest>,
+) -> Result<Vec<String>, StoreError> {
+    if budget_gc_running_for(store.canonical_root()) {
+        return Err(StoreError::Busy("widget cache budget GC in progress".into()));
+    }
+    match store.put_artifact_batch(make_reqs()) {
+        Err(error) if is_namespace_budget_full(&error) => {
+            trigger_async_budget_gc(store);
+            Err(error)
+        }
+        other => other,
+    }
+}
+
 /// Put one enveloped payload as a LayoutData-carried artifact.
 pub fn put_enveloped(
     store: &ManagedStore,
@@ -1951,12 +2062,12 @@ pub fn put_enveloped(
     project: Option<&str>,
 ) -> Result<String, CacheError> {
     let env = envelope_wrap(payload, id);
-    let art = store.put_artifact(PutRequest {
+    let art = put_with_budget_gc(store, || PutRequest {
         layer,
         key: key.clone(),
         kind: ChunkKind::LayoutData, // generic carrier; NEVER Hir/Object
-        payload: env,
-        edges,
+        payload: env.clone(),
+        edges: edges.clone(),
         project: project.map(|s| s.to_string()),
     })?;
     Ok(art)
@@ -2186,5 +2297,132 @@ fn main() int {
             .expect("apply single-fn units");
         assert!(outcome.gate.pass(), "gate: {:?}", outcome.gate);
         assert_eq!(outcome.value, Some(whole_val));
+    }
+}
+
+#[cfg(test)]
+mod budget_gc_tests {
+    use super::*;
+    use ace_artifacts::identity::QueryKey;
+
+    fn filler_req(i: usize, payload: &[u8]) -> PutRequest {
+        PutRequest {
+            layer: ABC_LAYER.id,
+            key: QueryKey::new(
+                &ABC_LAYER,
+                vec![
+                    ("kind".into(), "budget-gc-test-filler".into()),
+                    ("i".into(), i.to_string()),
+                ],
+            ),
+            kind: ChunkKind::LayoutData,
+            payload: payload.to_vec(),
+            edges: Vec::new(),
+            project: None,
+        }
+    }
+
+    fn budget_cap() -> u64 {
+        8 * 1024 * 1024
+    }
+
+    fn fill_to_budget(store: &ManagedStore) {
+        let mut block = vec![0u8; 256 * 1024];
+        let mut written = 0usize;
+        for i in 0..256usize {
+            block[0..8].copy_from_slice(&(i as u64).to_le_bytes());
+            match store.put_artifact_batch(vec![filler_req(i, &block)]) {
+                Ok(_) => written += 1,
+                Err(error) if is_namespace_budget_full(&error) => break,
+                Err(error) => panic!("unexpected pre-fill error: {error}"),
+            }
+        }
+        assert!(written >= 8, "pre-fill wrote too few blocks: {written}");
+    }
+
+    #[test]
+    fn namespace_budget_full_recovers_via_gc_for_single_and_batch() {
+        let dir = std::env::temp_dir().join(format!(
+            "av-budget-gc-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let store = ManagedStore::open_with_namespace_budget(&dir, budget_cap()).unwrap();
+        fill_to_budget(&store);
+
+        let mut extra_block = vec![0u8; 256 * 1024];
+        extra_block[0..8].copy_from_slice(&9999u64.to_le_bytes());
+        let plain_err = store
+            .put_artifact_batch(vec![filler_req(9999, &extra_block)])
+            .err();
+        assert!(
+            plain_err.as_ref().is_some_and(is_namespace_budget_full),
+            "expected namespace budget exhaustion, got {plain_err:?}"
+        );
+
+        let mut saved = vec![7u8; 128 * 1024];
+        saved[0] = 99;
+        let t0 = std::time::Instant::now();
+        let trigger_err = put_with_budget_gc(&store, || PutRequest {
+            layer: ABC_LAYER.id,
+            key: QueryKey::new(
+                &ABC_LAYER,
+                vec![("kind".into(), "budget-gc-test-recovered-trigger".into())],
+            ),
+            kind: ChunkKind::LayoutData,
+            payload: extra_block.clone(),
+            edges: Vec::new(),
+            project: None,
+        })
+        .expect_err("budget-full put triggers async GC without blocking");
+        assert!(is_namespace_budget_full(&trigger_err));
+        assert!(t0.elapsed() < std::time::Duration::from_secs(5), "wrapper must not block on GC: {:?}", t0.elapsed());
+
+        let wait_start = std::time::Instant::now();
+        while budget_gc_running_for(store.canonical_root()) {
+            assert!(wait_start.elapsed() < std::time::Duration::from_secs(30), "background budget GC timed out");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+
+        let id = put_with_budget_gc(&store, || PutRequest {
+            layer: ABC_LAYER.id,
+            key: QueryKey::new(
+                &ABC_LAYER,
+                vec![("kind".into(), "budget-gc-test-recovered".into())],
+            ),
+            kind: ChunkKind::LayoutData,
+            payload: saved.clone(),
+            edges: Vec::new(),
+            project: None,
+        })
+        .expect("single put succeeds after async budget GC");
+        assert!(!id.is_empty());
+
+        let ids = put_batch_with_budget_gc(&store, || {
+            (0..2)
+                .map(|k| PutRequest {
+                    layer: ABC_LAYER.id,
+                    key: QueryKey::new(
+                        &ABC_LAYER,
+                        vec![
+                            ("kind".into(), "budget-gc-test-recovered-batch".into()),
+                            ("k".into(), k.to_string()),
+                        ],
+                    ),
+                    kind: ChunkKind::LayoutData,
+                    payload: saved.clone(),
+                    edges: Vec::new(),
+                    project: None,
+                })
+                .collect()
+        })
+        .expect("batch put succeeds after async budget GC");
+        assert_eq!(ids.len(), 2);
+
+        drop(store);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

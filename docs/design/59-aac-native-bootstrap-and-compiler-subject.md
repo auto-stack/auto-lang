@@ -1,6 +1,6 @@
 # Design 59：AAC 编译器主体、需求审计与原生自举
 
-> **2026-12-13 · v0.6 联合路线。** [1143 认证](../specs/auto-ac/aac-certification.md)已取得固定点，语言认证待补。[联合 M7](strategy/aac-delivery-roadmap.md#v06-m7)扩大到共享层、AAC、AAV、AA2R 和双路径恢复。[M8](78-v06-aace-and-product-architecture.md#cutover)另验部署和 RACE 冻结。以下启动条件与早期计划进度按当时范围阅读。
+> **2026-12-13 · v0.6 联合路线。** [1143 认证](../specs/auto-ac/aac-certification.md)已取得固定点，语言认证待补。[联合 M7](strategy/aac-delivery-roadmap.md#v06-m7)扩大到共享层、AAC、AAV、AA2R 和双路径恢复。[M8](78-v06-aace-and-product-architecture.md#cutover)在 Spark 验独立部署，M8.5 双轨验收后冻结 RACE。以下启动条件与早期计划进度按当时范围阅读。
 
 <a id="spark-first-aac"></a>
 
@@ -173,7 +173,7 @@ MIR/ABC lowering、std 闭包与 `aac.pending-work/1` 面）；上表 1046–105
 
 ### 4.1 为 AMP 保留的自举边界（2026-12-13）
 
-M7 重写时先确定谁拥有语义、谁执行计算、谁检查结果。M8 用独立构建验证这些职责在替换后仍由新主体承担。下列建议细化原有自举与接管验收，适用于已支持的语言范围。高级约束和反射扩展见 [Design 42 §8.1](42-semantic-metadata-inference-and-comptime.md#amp-m9-m10)，契约验证见 [Design 79](79-amp-unified-meta-programming.md)。
+M7 重写时先确定谁拥有语义、谁执行计算、谁检查结果。M8 用独立构建验证这些职责在隔离环境中由新主体承担。下列建议细化原有自举与接管验收，适用于已支持的语言范围。高级约束和反射扩展见 [Design 42 §8.1](42-semantic-metadata-inference-and-comptime.md#amp-m9-m10)，契约验证见 [Design 79](79-amp-unified-meta-programming.md)。
 
 #### M7 如何拆分编译器
 
@@ -194,7 +194,7 @@ M7 重写时先确定谁拥有语义、谁执行计算、谁检查结果。M8 �
 |---|---|
 | M7 同源三代 | 分清“谁构建了这一代编译器”和“这一代用谁处理用户程序”。分别用 Gen1、Gen2、Gen3 编译样本，核对独立预期、实际执行器、输入与结果。静态投影、局部折叠、缓存命中和真实 AAV 执行分别记账 |
 | M7 改动与拒绝 | 只改被调用的辅助函数体，保持调用点不变。增量结果应与干净重建一致。禁止的操作或超预算必须明确失败，不能复用先前成功值。改动样本与同源固定点比较分开 |
-| M8 独立接管 | 清空对旧进程和旧缓存的依赖，在隔离构建中复用同一样本。若移除所需执行服务或提供不兼容产物，应显式失败或从受信输入重建。不得静默借用手写 RACE、旧 AV 或外部解析器完成语义工作 |
+| M8 Spark 独立候选 | 清空对旧进程和旧缓存的依赖，在隔离构建中复用同一样本。若移除所需执行服务或提供不兼容产物，应显式失败或从受信输入重建。不得静默借用手写 RACE、旧 AV 或外部解析器完成语义工作 |
 | M8 恢复与后续升级 | 上一版 ACE、生成的 Rust 快照、冻结 RACE 经历史 AACE 逐代恢复，均在抵达同一目标版本后重放样本和诊断。记录每一步的源码、种子、工具链、依赖及可用语言能力。冻结 RACE 只处理兼容的历史版本 |
 
 #### 编译器何时可以使用自己新增的能力

@@ -437,11 +437,21 @@ impl WidgetLazyBackend {
             ));
         }
         if !pending.is_empty() {
-            let (idxs, reqs): (Vec<_>, Vec<_>) = pending.into_iter().unzip();
-            let ids = store
-                .store_ref()
-                .put_artifact_batch(reqs)
-                .map_err(|e| format!("store lazy handler batch: {e}"))?;
+            let idxs: Vec<usize> = pending.iter().map(|(idx, _)| *idx).collect();
+            let ids = crate::cache::put_batch_with_budget_gc(store.store_ref(), || {
+                pending
+                    .iter()
+                    .map(|(_, req)| PutRequest {
+                        layer: req.layer,
+                        key: req.key.clone(),
+                        kind: req.kind,
+                        payload: req.payload.clone(),
+                        edges: req.edges.clone(),
+                        project: req.project.clone(),
+                    })
+                    .collect()
+            })
+            .map_err(|e| format!("store lazy handler batch: {e}"))?;
             for (idx, id) in idxs.into_iter().zip(ids.into_iter()) {
                 resolved_ids[idx] = Some(id);
             }

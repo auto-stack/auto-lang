@@ -2,7 +2,13 @@
 
 ## v0.6 联合设计（2026-12-13）
 
-**2026-12-21 · M4 提前开展**　[Design 78 的独立研发线](78-v06-aace-and-product-architecture.md#aace-dev)与[生成式前端](78-v06-aace-and-product-architecture.md#generated-frontend)规定 AutoParser、AACE 和领域实现的职责。[M4 首批路线](strategy/v06-m4-delivery-roadmap.md)列出 Spark 可独立交付的工作。
+**2026-12-24 · AACE 研发与切换。** [M4～M8 仅 Spark 签收](78-v06-aace-and-product-architecture.md#platform-scope)，[M5 实现选择](78-v06-aace-and-product-architecture.md#ace-impl)与执行后端分开。[M8.5](strategy/v06-m4-m13-platforms.md#m85)按 Spark、ARM64 来宾、Windows、x64 来宾、正式替换的顺序验收。
+
+**2026-12-21 · M4 提前开展**　[Design 78 的独立研发线](78-v06-aace-and-product-architecture.md#aace-dev)与[生成式前端](78-v06-aace-and-product-architecture.md#generated-frontend)规定 AutoParser、AACE 和领域实现的职责。[首批基础](strategy/v06-m4-delivery-roadmap.md#spark-first)之后，[第二批工程与事件验证](strategy/v06-m4-delivery-roadmap.md#spark-second)按[生成模块的消费边界](78-v06-aace-and-product-architecture.md#m4-generated-consumers)在 Spark 独立开展。
+
+**2026-12-25 · M4 与 M5 实施顺序**　[M4 语言仓 25/25 已归档](strategy/v06-m4-delivery-roadmap.md#entry)。[1454 r3](../reports/plan-1454.md) 已签收 Spark 研发线 `aace-dev@a62544e3e8`，[1455 主线合流](../reports/plan-1455.md)已于 `master@67eb8bdc2d` 生效（`aace-dev` 只读保留）。M5 语言仓 5/13 已归档。[第二批](strategy/v06-m5-delivery-roadmap.md#second) 1457～1459 均为 3/6，现可迁移合入主线并继续 T-04，1460 可同时开工。[第三批四案](strategy/v06-m5-delivery-roadmap.md#third)已按计划并行推进，1463、1464 可从 C4 迁移合入主线，Parser-028、UI-292 各仓独立验收。[Design 78](78-v06-aace-and-product-architecture.md#m5-third) 列明分工。保留 RACE 默认。
+
+**M4 收尾与 M5 首批**　[Design 78](78-v06-aace-and-product-architecture.md#m4-exit-m5-start)说明宿主接入条件与四个可先验证的工程问题。[M4 收尾顺序](strategy/v06-m4-delivery-roadmap.md#closure)与 [M5 首批排期](strategy/v06-m5-delivery-roadmap.md#spark)分别维护依赖和验收。
 
 [M3 Wave 2 交接设计](78-v06-aace-and-product-architecture.md#m3-wave2)定义语言修复、AV/RQ、A2R 整包发布和两类安装的边界。各仓计划及可并行条件见 [Wave 2 实施路线](strategy/v06-m3-wave2.md)。
 
@@ -12,7 +18,7 @@
 
 [Design 83 · DGX Spark 与 ARM64 原生 Linux](83-spark-native-linux-and-arm64.md)定义构建宿主、输出目标和执行机，覆盖 AV、A2R、直接 AC、FFI、AutoUI 和应用交付。[M3.5 路线](strategy/v06-m35-delivery-roadmap.md)与 M3 并行。[X0 三机部署](83-spark-native-linux-and-arm64.md#transfer)与 [X1～X4](strategy/v06-m35-delivery-roadmap.md#cross)共同支持 Spark 到 x86-64 Aunix 的应用交付。[C 开发通道](../guides/m35-spark-execution.md#dev-tunnel)已完成命令行验证，正式交付保留 B 主 A 备。[第二批四案](strategy/v06-m35-delivery-roadmap.md#batch2)在 Spark 推进原生 AV 窗口、A2R 开发包与 AC 对象和启动。
 
-[M3～M13 开发与双平台交付](83-spark-native-linux-and-arm64.md#windows-acceptance)规定普通案只在 Spark 实施、两端集中迁移与签收。[M3.5 D 线](strategy/v06-m35-delivery-roadmap.md#d-route)迁移工具，[L 线](strategy/v06-m35-delivery-roadmap.md#local-linux)验证 Weston 与 ARM64 KVM，[M4～M13](strategy/v06-m4-m13-platforms.md#windows-acceptance)按里程碑验收。
+[M3～M13 开发与双平台交付](83-spark-native-linux-and-arm64.md#windows-acceptance)规定普通案只在 Spark 实施，AACE 延至 M8.5 集中迁移。[M3.5 D 线](strategy/v06-m35-delivery-roadmap.md#d-route)迁移工具，[L 线](strategy/v06-m35-delivery-roadmap.md#local-linux)验证 Weston 与 ARM64 KVM，[M4～M13](strategy/v06-m4-m13-platforms.md#windows-acceptance)按里程碑验收。
 
 [M4～M13 开发机与目标平台](strategy/v06-m4-m13-platforms.md)按[整体设计的平台范围](78-v06-aace-and-product-architecture.md#platform-scope)分列 ARM64 与两组 AMD64 责任。[现有计划核查](../v06-plan-impact-2026-12-19.md)标出可迁任务与保留条件。
 
@@ -162,7 +168,7 @@ plans 记录过程并在收尾时经 `/auto-plan:merge` 把知识沉淀回 specs
 | 67 | [AC-HOST 服务面](67-ac-host-service-face.md) | 状态根车道的宿主服务分两层：模块内值服务（`json.*` → 集合运行时 `mn_json_*`）与宿主态服务（`back.api` Http、部件 action → 受控回调表，与 await 桥合并设计） | 2026-12-01 设计 r2（r1 评审 `needs_revision` 后修订）；**A 层已落地**（PLAN-1097 T-03c，与 AV 逐字节一致）；B 层另立计划、独立评审 |
 | 68 | [AC 原生语义面加法决策](68-ac-native-scheduler-and-unwind.md) | 语言调度路由（lane 表 + 宽整数 tag）、错误展开（失败值 + 显式分支，无 landing pad）与剩余指令族的取舍、分母冻结与具名边界 | 2026-11-30，PLAN-1170 T-01 决策记录；承接 Design 64 与 1163 冻结的 359 条具名缺口 |
 | 69 | [AGE 对象值域与递归记录承载](69-age-object-value-domain-and-recursive-records.md) | 对象字面量值域的 `Object(Dyn)` 单元素型限制、`DynType` 有限物化树与递归记录的三条候选路线 | 2026-12-01，PLAN-1097 D-1097-26 定位；草案 r1 待评审 |
-| 70 | [Auto Plugin Engine（APE）](70-auto-plugin-engine.md) · [交付路线](strategy/ape-delivery-roadmap.md) | Auto/Atom 声明、渐进载荷光谱、双向宿主 ABI、安全点热更、AutoUI 面板与跨端插件市场 | 2026-12-03，设计 r2（首期与 Wave I 已交付，Wave II～V 已规划 PLAN-1207～1214） |
+| 70 | [Auto Plugin Engine（APE）](70-auto-plugin-engine.md) · [交付路线](strategy/ape-delivery-roadmap.md) | Auto/Atom 声明、渐进载荷光谱、双向宿主 ABI、安全点热更、AutoUI 面板与跨端插件市场 | 2026-12-22，设计 r4（首期～Wave VI 与 PLAN-1333 已全部交付归档，新增 Wave VII ParserGen CST + Tier A 轻量语言智能架构） |
 | 72 | [ACE 模块化标准库演进与全能积木体系](72-ace-modular-stdlib-evolution.md) · [M2 路线 §43](strategy/ace-m2-delivery-roadmap.md#43-字节流交付后的标准库扩充2026-12-02) | 五层正交积木架构（L0–L4）、六大能力缺口、四波演进路线与 Wave 1（PLAN-1218～1220） | 2026-12-04，proposed r1（Wave 1 已立项 `drafting`） |
 | 73 | [ACE M2-B 公共能力差额与实施边界](73-ace-m2b-parity-closure.md) | 直接 AC 前端、原生运行时与包标准库，以及 A2R、W2 和固定门禁的交付边界 | 2026-12-04，proposed r1，候选实现按各计划的审计结果确定 |
 

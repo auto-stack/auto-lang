@@ -698,6 +698,26 @@ pub mod fs {
         std::fs::read_to_string(path.as_ref()).unwrap_or_default()
     }
 
+    /// PLAN-044: versioned source read envelope (see `versioned_save`).
+    pub fn versioned_read(path: impl AsRef<str>) -> String {
+        crate::versioned_save::read_envelope(path.as_ref())
+    }
+
+    /// PLAN-044: versioned atomic save envelope (`mode` = create | replace).
+    pub fn versioned_write(
+        path: impl AsRef<str>,
+        expected_version: impl AsRef<str>,
+        content: impl AsRef<str>,
+        mode: impl AsRef<str>,
+    ) -> String {
+        crate::versioned_save::write_envelope(
+            path.as_ref(),
+            expected_version.as_ref(),
+            content.as_ref(),
+            mode.as_ref(),
+        )
+    }
+
     pub fn write(path: impl AsRef<str>, content: impl AsRef<str>) -> bool {
         std::fs::write(path.as_ref(), content.as_ref()).is_ok()
     }
@@ -739,8 +759,9 @@ pub mod fs {
     }
 
     pub use ::a2r_std::fs::{
-        canonical, copy_int, copy_recursive, join, metadata, mtime, parent, read_dir,
-        read_int_bytes, remove_dir, remove_dir_all, rename, size, write_int_bytes,
+        b64_inspect, canonical, copy_int, copy_recursive, join, metadata, mtime, parent, read_dir,
+        read_file_b64, read_int_bytes, remove_dir, remove_dir_all, rename, size,
+        write_b64_exclusive, write_int_bytes,
     };
 
     pub fn read_bytes(path: impl AsRef<str>) -> Vec<u8> {
@@ -753,6 +774,58 @@ pub mod fs {
 
     pub fn is_dir(path: impl AsRef<str>) -> bool {
         std::path::Path::new(path.as_ref()).is_dir()
+    }
+
+    /// PLAN-1445: restricted regular-file open via OS default handler (no shell
+    /// interpolation, no generic process execution).
+    /// Returns: 0 = requested, 1 = invalid/missing/dir/symlink,
+    ///          2 = opener missing/spawn failed/unsupported, 3 = no display.
+    pub fn open_default(path: impl AsRef<str>) -> i64 {
+        let raw_str = path.as_ref();
+        if raw_str.is_empty() || raw_str.contains('\0') {
+            return 1;
+        }
+        let raw = std::path::Path::new(raw_str);
+        let Ok(meta) = std::fs::symlink_metadata(raw) else {
+            return 1;
+        };
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return 1;
+        }
+        let Ok(canonical) = std::fs::canonicalize(raw) else {
+            return 1;
+        };
+        let Ok(cmeta) = std::fs::symlink_metadata(&canonical) else {
+            return 1;
+        };
+        if cmeta.file_type().is_symlink() || !cmeta.is_file() {
+            return 1;
+        }
+        open_default_canonical(&canonical)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn open_default_canonical(canonical: &std::path::Path) -> i64 {
+        let has_display = std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty())
+            || std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty());
+        if !has_display {
+            return 3;
+        }
+        match std::process::Command::new("xdg-open").arg(canonical).spawn() {
+            Ok(mut child) => {
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+                0
+            }
+            Err(_) => 2,
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn open_default_canonical(_canonical: &std::path::Path) -> i64 {
+        // Non-Linux hosts wire OS-native openers (e.g. ShellExecuteW) via UI host bridge.
+        2
     }
 
     pub fn is_binary(path: impl AsRef<str>) -> i32 {

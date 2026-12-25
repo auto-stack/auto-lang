@@ -4,7 +4,7 @@
 
 **集中验收调整（2026-12-19）**　[双端分工](design/strategy/v06-m4-m13-platforms.md#windows-acceptance)按首次采用里程碑执行。Parser-012、013 已归档，014 已复审，保留原记录。Parser-015 采用 r4，UI-167 采用 r5，两端对照移交首次采用期的 Mx-W 和 Mx-A，签名/装载与已知 AutoPub 回归可提前验证。下表保留历史扫描与各端检查范围，实际版本和状态以计划为准。
 
-**操作时机**　下面的历史扫描保留各端检查范围。新执行以[双端交接](guides/m35-spark-execution.md#w-handoff)为准。Spark 只跑本机，M4 起每期两案接收 Windows 原生及 Aunix x64 的命令与图形项，不要求来源计划逐案连接来宾。
+**操作时机（2026-12-24 更新）**　保留下表原检查范围。M4～M8 只在 Spark Linux ARM64 签收，平台项汇总到 [M8.5](design/strategy/v06-m4-m13-platforms.md#m85)，先 Spark、Aunix ARM64 KVM，再 Windows 和 VMware Aunix x64，最后正式切换。M9～M13 沿用逐期两案。
 
 这五案可为联合 M4～M13 提前提供语料、工具和宿主证据。各里程碑仍独立验收，其余计划的分派建议保持不变。
 

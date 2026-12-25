@@ -37,6 +37,7 @@ reqwest = { version = "0.12", features = ["blocking", "json", "stream", "multipa
 roxmltree = { workspace = true }
 same-file = "1"
 serde = { workspace = true, features = ["derive"] }
+sha2 = "0.10"
 serde_json = { workspace = true, features = ["raw_value"] }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["full"] }

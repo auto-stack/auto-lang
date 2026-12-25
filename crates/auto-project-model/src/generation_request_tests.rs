@@ -192,9 +192,10 @@ fn t02_v02_paths_resolve_against_root() {
         Some(std::path::PathBuf::from("proj/ui/../common"))
     );
     // absolute passes through untouched
+    let abs = if cfg!(windows) { "E:/abs" } else { "/abs" };
     assert_eq!(
-        req.resolve_against_root("E:/abs"),
-        Some(std::path::PathBuf::from("E:/abs"))
+        req.resolve_against_root(abs),
+        Some(std::path::PathBuf::from(abs))
     );
     // no root → None (caller decides), never cwd-join
     let rootless = req_from("name: \"x\"\n");

@@ -86,3 +86,24 @@ fn parent(path str) str
 /// Join path components with the OS separator.
 #[vm]
 fn join(base str, rest str) str
+
+/// Read a source file with a version envelope (PLAN-044): four fields,
+/// status/version/note/content. Generated Rust backends call
+/// `a2r_std::fs::versioned_read`.
+fn versioned_read(path str) str
+
+/// Version-checked atomic write (PLAN-044): mode "create" is exclusive
+/// create, mode "replace" requires expected_version. Returns the same
+/// four-field envelope.
+fn versioned_write(path str, expected_version str, content str, mode str) str
+
+/// Read a binary file safely as a 6-line base64 envelope (PLAN-054):
+/// status / size / sha256 / media_kind / note / b64.
+fn read_file_b64(path str) str
+
+/// Inspect a base64 binary payload (PLAN-054): ok|size|sha256|media_kind.
+fn b64_inspect(b64 str) str
+
+/// Exclusive binary file creation (O_EXCL) with sync & readback verification (PLAN-054):
+/// status / size / sha256 / note. Never overwrites existing files.
+fn write_b64_exclusive(path str, b64 str) str

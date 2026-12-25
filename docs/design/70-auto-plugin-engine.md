@@ -1,6 +1,6 @@
 # 70 · Auto Plugin Engine（APE）架构设计
 
-**状态**　r3，2026-12-04。首期（[PLAN-1183](../plans/archive/1183-ape-autoedit-syntax.md)）、Wave I（[PLAN-1197](../plans/archive/1197-ape-desktop-language-packs.md) ～ [PLAN-1201](../plans/archive/1201-ape-browser-resource-host.md)）与 Wave II ～ Wave V（[PLAN-1207](../plans/archive/1207-ape-v2-multi-contribution-and-apepkg.md) ～ [PLAN-1214](../plans/archive/1214-ape-developer-toolchain-and-third-host-sdk.md)、[PLAN-1227](../plans/archive/1227-ape-product-last-mile-e2e.md)）已全部交付归档；r3 增补 §12 定义面向轻量 IDE（AutoEdit）与浏览器（AutoScape）生态的 Wave VI 底座拼图。
+**状态**　r4，2026-12-22。首期（[PLAN-1183](../plans/archive/1183-ape-autoedit-syntax.md)）、Wave I（[PLAN-1197](../plans/archive/1197-ape-desktop-language-packs.md) ～ [PLAN-1201](../plans/archive/1201-ape-browser-resource-host.md)）、Wave II ～ Wave VI（[PLAN-1207](../plans/archive/1207-ape-v2-multi-contribution-and-apepkg.md) ～ [PLAN-1214](../plans/archive/1214-ape-developer-toolchain-and-third-host-sdk.md)、[PLAN-1227](../plans/archive/1227-ape-product-last-mile-e2e.md)、[PLAN-1239](../plans/archive/1239-ape-diff-extensions.md)、[PLAN-1241](../plans/archive/1241-ape-editor-tab-ui.md)、[PLAN-1244](../plans/archive/1244-ape-process-task.md)、[PLAN-1295](../plans/archive/1295-ape-editor-viewport-fold-decor.md)、[PLAN-1296](../plans/archive/1296-ape-lsp-bridge-and-doc-hooks.md)）及 [PLAN-1333](../plans/archive/1333-ape-harness-tool-point.md)（`harness.tool/v1`）均已交付归档；r4 增补 §13 定义面向“零外部重型进程”的 **Wave VII：ParserGen 增量 CST、进程内 Tier A 轻量符号引擎与三层语言智能架构**。
 
 阶段依赖、后续计划与交付状态见 [APE 交付路线](strategy/ape-delivery-roadmap.md)。
 
@@ -104,3 +104,23 @@ APE 与 VS Code / Chrome / Zed 的核心架构差异在于**静态零求值包�
 2. **受控任务执行原语（`process.task`）**：将 `language.lsp/v1` 已验证的可执行文件白名单、SHA-256 校验、`Stdio::piped()` 流式输出与强杀回收机制泛化为通用受控任务通道，服务 `auto-man` 构建/测试、`git` CLI 与外部 formatter/linter。
 3. **编辑器装饰、折叠与视口增量高亮**：`editor.syntax/v2`（视口切片/增量着色以适配 1GB 大文件模式）、`editor.folding/v1` 与 `editor.decoration/v1`（行内 Blame/Inlay Hints 与 Gutter 标记）。
 4. **LSP 深度符号桥接与文档事件钩子**：将 `ManagedLspProcess` 的 `documentSymbol`、`definition`、`references`、`formatting` 接到双轨大纲与跳转导航，并补齐 `on_did_save` / `on_did_change` 激活与增量派发钩子。
+
+## 13. Wave VII：ParserGen 增量 CST、Tier A 轻量符号引擎与三层语言智能架构（APE + AutoEdit + 可选 LSP）
+
+Wave VI 交付了 `editor.syntax/v2`、`editor.folding/v1`、`editor.decoration/v1` 以及外部 LSP 桥接（`9954..=9957`）。但在真实工程体验中，**外部 LSP（如 `rust-analyzer`、`clangd`、`pyright`）为了维护全工程类型图与跨模块求解，常驻内存可达数百 MB～数 GB 且易打满 CPU**，直接违背轻量原生编辑器（如 AutoEdit）“毫秒级启动、低内存、大文件流畅”的核心目标。
+
+同时，`auto-parser` 已完成 `APG1`/`APG2` 无损增量 CST、四类声明式查询（`HLQ1` / `FLD1` / `OUT1` / `INJ1`）与 Tier A 浅层骨架复用能力（`99.90%` 单元复用）。因此自 r4 起，APE 语言智能体系正式确立为 **“ParserGen `.apg` + 进程内 Tier A 为默认主轨，外部 LSP 降为显式按需重轨”** 的三层架构（对应 `auto-parser` Phase 9，详设见 [07-ape-editor-cst-and-lightweight-language-intelligence.md](../../../auto-parser/docs/design/07-ape-editor-cst-and-lightweight-language-intelligence.md)）：
+
+| 层级 | 扩展点 / 载体 | 进程与内存模型 | 覆盖能力与退化策略 |
+|---|---|---|---|
+| **Tier 0 · 增量 CST 基座**（默认开启） | 新增 **`editor.parser/v1`**（`parser_manifest.json` 绑定 `grammar.apg` `APG1`/`APG2`、SHA-256 + BLAKE3；零宿主权限） | 进程内纯 Rust `ace-syntax-runtime::ParserSession`；零外部进程、零 C ABI、按字节表按需加载 | 视口增量高亮、混合语言注入（`INJ1`）、真语法折叠（`FLD1`）、CST 嵌套层级大纲（`OUT1`）与 `ERROR`/`MISSING` 实时语法错误标红；旧版静态 JSON（`syntax_v2.json`/`folding.json`/`outline.json`）保留为向后兼容回退。 |
+| **Tier 1 · Tier A 轻量符号与导航**（默认主轨） | 声明式 `symbols.at`（`SYM1` 扩展段）+ 进程内有界 `WorkspaceSymbolIndex` | 进程内惰性增量抽取顶层/类/函数/结构体/导入声明与 `referenced_names`，**不做冷函数体投影与全工程类型求解**，目标 MB 级内存 | 直接复用 AutoEdit 既有 `code_editor_ape_lsp_symbols`（新增 `source: "tier_a" \| "apg_cst"`）与 `code_editor_ape_lsp_navigate`（`definition`/`references`）、工作区符号跳转及轻量签名 Hover。 |
+| **Tier 2 · 外部重型 LSP**（显式按需启用） | 既有 `language.lsp/v1`（`process.lsp` 白名单） | 外部受控子进程（用户显式开启时才拉起） | 仅服务深度静态类型检查、宏展开/trait 求解、跨 crate 精确引用与外部 `formatting`；未开启、冷启中、崩溃或撤权时自动无感退回 Tier 0 / Tier 1。 |
+
+### 执行顺序与边界铁律
+
+1. **先底座、再语言包（VII-A → VII-B → VII-C）**：
+   - **Wave VII-A**：在 `auto-ape` 与 `auto-ui-runtime` 打通 `editor.parser/v1` 声明与每缓冲区增量 `ParserSession` 生命周期（热更新、撤权回收、大文件阈值与 `ERROR`/`MISSING` 诊断）；
+   - **Wave VII-B**：在 Layer A 泛化纯 CST 声明骨架抽取（**严禁把 `ace-core` HIR 依赖带入 `auto-parser-core` 或 `auto-ui-runtime`**），落地进程内 `WorkspaceSymbolIndex` 并接入 AutoEdit 符号/跳转/保存钩子主轨；
+   - **Wave VII-C**：基于 `grammar-schema/2` 补齐主流语言生产级 `.apepkg` 矩阵（**P0**：Python 3、C99/C11、Shell/Bash；**P1**：JS/TS、Lua、Go、Rust 轻量符号版），完成实窗内存/延迟对拍门禁。
+2. **明确非目标**：Tier 1 轻量索引刻意不复刻 C++ 模板实例化或 Rust 宏展开后的精确类型推导，该类重型语义能力继续交由显式开启的 Tier 2 LSP 处理。

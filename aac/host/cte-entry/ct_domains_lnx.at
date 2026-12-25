@@ -1,0 +1,5 @@
+// Trusted compile-time CT domain contract for Spark Linux ARM64 (PLAN-1406 / PLAN-1463).
+// Selected at assembly time via `#in sys is current` from host TargetOs.
+pub fn local_ct_domains() Str {
+    return "\"domains\":{\"build\":\"aarch64-unknown-linux-gnu\",\"host\":\"aarch64-unknown-linux-gnu\",\"target\":\"aarch64-unknown-linux-gnu\",\"abi\":\"av-value/1\",\"execution\":\"hosted-av\"}"
+}

@@ -118,3 +118,69 @@ fn gc_retains_busy_gate_and_retries_after_reader_release() {
     drop(store);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn gc_cascades_stay_fast_with_large_artifact_table() {
+    use ace_artifacts::codec::ChunkKind;
+    use ace_artifacts::identity::QueryKey;
+    use ace_artifacts::store::PutRequest;
+    use std::time::{Duration, Instant};
+
+    let dir = std::env::temp_dir().join(format!(
+        "gc-scale-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    let store = ManagedStore::open(&dir).unwrap();
+    for batch in 0..15usize {
+        let reqs: Vec<PutRequest> = (0..100)
+            .map(|k| {
+                let i = batch * 100 + k;
+                PutRequest {
+                    layer: "A04",
+                    key: QueryKey::new(ace_artifacts::schema::layer("A04").unwrap(), vec![("gc-scale".into(), i.to_string())]),
+                    kind: ChunkKind::LayoutData,
+                    payload: format!("chunk-{i}-").into_bytes().into_iter().cycle().take(4096).collect(),
+                    edges: Vec::new(),
+                    project: None,
+                }
+            })
+            .collect();
+        store.put_artifact_batch(reqs).unwrap();
+    }
+    let real_cids: Vec<String> = {
+        let db = store.db();
+        let mut stmt = db.prepare("SELECT chunk_id FROM chunks").unwrap();
+        stmt.query_map([], |r| r.get::<_, String>(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect()
+    };
+    assert_eq!(real_cids.len(), 1500);
+    {
+        let db = store.db();
+        let tx = db.unchecked_transaction().unwrap();
+        for i in 0..26_000usize {
+            let cid = &real_cids[i % real_cids.len()];
+            tx.execute(
+                "INSERT INTO artifacts(artifact_id,layer,key_hash,key_canonical,payload_chunk,created_epoch) VALUES (?1,'A08',?2,?2,?3,0)",
+                rusqlite::params![format!("syn-artifact-{i}"), format!("syn-key-{i}"), cid],
+            )
+            .unwrap();
+        }
+        tx.commit().unwrap();
+    }
+
+    let t0 = Instant::now();
+    let receipt = run_gc(&store, GcConfig { high: 1, low: 0 }).unwrap();
+    let elapsed = t0.elapsed();
+    eprintln!("gc_scale elapsed={elapsed:?} deleted_chunks={}", receipt.deleted_chunks);
+    assert!(receipt.deleted_chunks >= 1000, "expected real chunks reclaimed: {receipt:?}");
+    assert!(elapsed < Duration::from_secs(25), "GC cascade took too long: {elapsed:?}");
+
+    drop(store);
+    let _ = std::fs::remove_dir_all(&dir);
+}

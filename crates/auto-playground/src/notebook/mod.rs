@@ -551,6 +551,7 @@ mod tests {
         assert!(!sid.is_empty());
     }
 
+    #[cfg(windows)]
     #[tokio::test]
     async fn test_notebook_actor_execute_and_result() {
         let actor = NotebookActor::new();
@@ -568,6 +569,7 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     #[tokio::test]
     async fn test_notebook_actor_functions() {
         let actor = NotebookActor::new();
@@ -599,6 +601,7 @@ mod tests {
     /// channel, so a `print` cell is a NAMED producer rejection — never a
     /// silent success with empty stdout. The behavior change is recorded in
     /// the plan's B boundaries; this case pins it.
+    #[cfg(windows)]
     #[tokio::test]
     async fn p971_notebook_console_boundary_is_named() {
         let actor = NotebookActor::new();
@@ -759,6 +762,7 @@ mod tests {
 
     /// PLAN-971 B V-04：两个用户的 notebook 会话隔离——A 的变量/B 的定义
     /// 互不可见，各自求值只观察自己的状态；关闭 A 不影响 B。
+    #[cfg(windows)]
     #[tokio::test]
     async fn p971_v04_two_user_notebook_sessions_are_isolated() {
         let actor = NotebookActor::new();

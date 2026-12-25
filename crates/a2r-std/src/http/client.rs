@@ -1760,13 +1760,28 @@ stream-",
             },
             StreamLimits::default(),
         )));
-        // 服务器 accept job1 后保持连接（gate 不开）直到客户端断连。
-        let (port, _ready, server) = spawn_server(|_head, mut s| {
-            let _ = std::io::Read::read(&mut s, &mut [0u8; 1]);
+        // 服务器 accept 后保持连接（gate 不开）直到客户端断连；循环接受，
+        // job1 到期让出许可后 job2 仍能落线并等到自己的期限。
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut s = match stream {
+                    Ok(s) => s,
+                    Err(_) => break,
+                };
+                let mut buf = [0u8; 1024];
+                while let Ok(n) = s.read(&mut buf) {
+                    if n == 0 {
+                        break;
+                    }
+                }
+            }
         });
         let h = inst.handle();
         let job1 = h.spawn(inst.execute(get(format!("http://127.0.0.1:{port}/hold"))));
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
+
         while inst.active_available() > 0 {
             assert!(std::time::Instant::now() < deadline, "job1 未进入 active");
             std::thread::sleep(Duration::from_millis(10));
@@ -1790,6 +1805,7 @@ stream-",
             assert!(std::time::Instant::now() < deadline, "取消后活跃许可未归还");
             std::thread::sleep(Duration::from_millis(10));
         }
-        join_server(server);
+        // 监听线程在进程退出时回收；两个 job 均已终结。
+        drop(server);
     }
 }

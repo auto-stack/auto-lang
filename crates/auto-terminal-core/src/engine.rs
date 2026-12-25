@@ -26,7 +26,7 @@
 
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_void};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -292,14 +292,7 @@ impl EngineService {
 
     fn library(&self) -> Option<&Library> {
         self.lib
-            .get_or_init(|| match &self.source {
-                LibrarySource::Absent => None,
-                LibrarySource::Candidates(candidates) => load_first_existing(candidates),
-                LibrarySource::Search => {
-                    let candidates = search_candidates();
-                    load_first_existing(&candidates)
-                }
-            })
+            .get_or_init(|| load_engine_for(&self.source))
             .as_ref()
     }
 
@@ -882,6 +875,90 @@ unsafe fn pending_bytes_raw(lib: &Library, h: *mut c_void) -> i32 {
     pending(h).max(0)
 }
 
+#[cfg(target_os = "linux")]
+pub type PackageSidecarVerifier = fn(&Path) -> Result<Option<PathBuf>, String>;
+
+#[cfg(target_os = "linux")]
+static PACKAGE_VERIFIER: OnceLock<PackageSidecarVerifier> = OnceLock::new();
+
+/// Register a host-provided pre-load verifier for packaged Linux sidecar
+/// resolution (e.g., `auto_ui_runtime::linux_package::verify_packaged_sidecar`).
+/// `auto-terminal-core` stays dependency-free (only `std` + `libloading`).
+#[cfg(target_os = "linux")]
+pub fn install_package_sidecar_verifier(verifier: PackageSidecarVerifier) {
+    let _ = PACKAGE_VERIFIER.set(verifier);
+}
+
+#[cfg(target_os = "linux")]
+fn is_packaged_linux_exe(exe: &Path) -> bool {
+    exe.parent()
+        .and_then(|dir| dir.parent())
+        .is_some_and(|root| root.join("package-manifest.json").is_file())
+}
+
+#[cfg(target_os = "linux")]
+fn load_engine_from_linux_search(
+    env_override: Option<&std::ffi::OsStr>,
+    exe: Option<&Path>,
+    verifier: Option<PackageSidecarVerifier>,
+) -> Option<Library> {
+    if let Some(exe_path) = exe {
+        if is_packaged_linux_exe(exe_path) {
+            if env_override.is_some() {
+                eprintln!(
+                    "[term-engine] rejecting AUTOTERM_ENGINE_DLL override in packaged mode"
+                );
+                return None;
+            }
+            let Some(verifier) = verifier else {
+                eprintln!(
+                    "[term-engine] packaged mode requires a registered sidecar verifier before loading libautoterm_core.so"
+                );
+                return None;
+            };
+            match verifier(exe_path) {
+                Ok(Some(verified_lib)) => return load_first_existing(&[verified_lib]),
+                Ok(None) => {
+                    eprintln!(
+                        "[term-engine] packaged manifest declares no verified libautoterm_core.so"
+                    );
+                    return None;
+                }
+                Err(err) => {
+                    eprintln!("[term-engine] packaged sidecar verification failed: {err}");
+                    return None;
+                }
+            }
+        }
+    }
+    let candidates = search_candidates_for_linux(env_override, exe);
+    load_first_existing(&candidates)
+}
+
+fn load_engine_for(source: &LibrarySource) -> Option<Library> {
+    match source {
+        LibrarySource::Absent => None,
+        LibrarySource::Candidates(candidates) => load_first_existing(candidates),
+        LibrarySource::Search => {
+            #[cfg(target_os = "linux")]
+            {
+                let env_override = std::env::var_os("AUTOTERM_ENGINE_DLL");
+                let exe = std::env::current_exe().ok();
+                load_engine_from_linux_search(
+                    env_override.as_deref(),
+                    exe.as_deref(),
+                    PACKAGE_VERIFIER.get().copied(),
+                )
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                let candidates = search_candidates();
+                load_first_existing(&candidates)
+            }
+        }
+    }
+}
+
 /// Production resolution order:
 /// - On Linux: an explicit `AUTOTERM_ENGINE_DLL` must be absolute and is the
 ///   only candidate (fail closed on relative/missing overrides, no fallback).
@@ -890,6 +967,7 @@ unsafe fn pending_bytes_raw(lib: &Library, h: *mut c_void) -> i32 {
 /// - On non-Linux (Windows): frozen legacy order `AUTOTERM_ENGINE_DLL` →
 ///   executable directory → exe ancestor `target/{debug,release}`.
 #[cfg(target_os = "linux")]
+#[allow(dead_code)]
 fn search_candidates() -> Vec<PathBuf> {
     let env_override = std::env::var_os("AUTOTERM_ENGINE_DLL");
     let exe = std::env::current_exe().ok();
@@ -1229,5 +1307,39 @@ mod tests {
                 PathBuf::from("/opt/app/bin/libautoterm_core.so"),
             ]
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_packaged_mode_rejects_override_and_missing_verifier() {
+        let base = std::env::temp_dir().join(format!("plan1445-tc-pkg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let bin_dir = base.join("bin");
+        std::fs::create_dir_all(&bin_dir).unwrap();
+        let exe = bin_dir.join("autonix-demo");
+        std::fs::write(&exe, b"exe").unwrap();
+        std::fs::write(base.join("package-manifest.json"), b"{}").unwrap();
+
+        // Packaged mode rejects AUTOTERM_ENGINE_DLL override unconditionally.
+        assert!(load_engine_from_linux_search(
+            Some(std::ffi::OsStr::new("/tmp/other.so")),
+            Some(&exe),
+            None
+        )
+        .is_none());
+        // Packaged mode without a registered verifier fails closed (never dlopens).
+        assert!(load_engine_from_linux_search(None, Some(&exe), None).is_none());
+        // Packaged mode with a rejecting verifier fails closed.
+        fn reject(_: &Path) -> Result<Option<PathBuf>, String> {
+            Err("sha256 mismatch".into())
+        }
+        assert!(load_engine_from_linux_search(None, Some(&exe), Some(reject)).is_none());
+        // Packaged mode with Ok(None) fails closed.
+        fn none(_: &Path) -> Result<Option<PathBuf>, String> {
+            Ok(None)
+        }
+        assert!(load_engine_from_linux_search(None, Some(&exe), Some(none)).is_none());
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

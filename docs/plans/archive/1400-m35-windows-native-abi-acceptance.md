@@ -127,7 +127,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath "$P/native/results.json"
 | AC-04 | work | V-06 责任组与真实消费者完整，首败闭合并交 W4。核 §6 集中验收交接项及其适用范围。 |
 | AC-05 | review | 独立复审全部工作条件，核原件、覆盖、反控、失败与重放，排除同数换项、假通过及过期证据。 |
 | AC-07 | work | 修复阶段：本案首红中的 Windows 缺陷在本案专树修复，原反例在原失败环境重放通过，有新增回归，受影响固定组在修复后版本通过；不属于产品缺陷或需改合同的首红给出定位依据并具名移交，不得放宽断言或加大预算。
-| AC-06 | merge | 冻结采用版本的必要并集已验，结论和未覆盖边界已交 [W4 · 1401](../1401-m35-windows-milestone-signoff.md)，复核变更及回退依据，完成归档和本案清理。 |
+| AC-06 | merge | 冻结采用版本的必要并集已验，结论和未覆盖边界已交 [W4 · 1401](1401-m35-windows-milestone-signoff.md)，复核变更及回退依据，完成归档和本案清理。 |
 
 **集中验收通过条件**　上述本案适用项逐项有可复算的同版通过证据或明确范围裁定。首败需具名修复和重验。独立复审确认无漏项后方可归档或签收。
 
@@ -163,7 +163,7 @@ T-01 · 唯一专树见 §5.1，`plan-1400-dev`，材料轮 `r01`，早验基面
 
 #### T-02 准备 · 增量 02
 
-W4 新增 `1397-W2-Native`，现领 19 键。专树从 9b8f5026f5 干净快进至 `404d6124870a343399e8bc5dfc566ee03f53f789`。承接 [W4 的历史首红与同预制重放](../1401-m35-windows-milestone-signoff.md)，不将 556 个 Native 旧通过项算作本次执行。Git 核实 `load_provider_for_native` 扩展 GNU 编译条件，Windows 既有判据保留。新 SysV、.a 及目标检查只在 Linux AC 制备入口，Windows 不执行该腿。复核原 Win64 的产物、缓存与 DLL 仍需真实证据。
+W4 新增 `1397-W2-Native`，现领 19 键。专树从 9b8f5026f5 干净快进至 `404d6124870a343399e8bc5dfc566ee03f53f789`。承接 [W4 的历史首红与同预制重放](1401-m35-windows-milestone-signoff.md)，不将 556 个 Native 旧通过项算作本次执行。Git 核实 `load_provider_for_native` 扩展 GNU 编译条件，Windows 既有判据保留。新 SysV、.a 及目标检查只在 Linux AC 制备入口，Windows 不执行该腿。复核原 Win64 的产物、缓存与 DLL 仍需真实证据。
 
 MSVC 工具目录 14.44.35207，cl 19.44.35222.0，link 14.44.35222.0，项目链接器 rust-lld。Cargo.lock、组表 SHA-256 前缀 f5eecabe5c876438、2f9da79214a3ce06。以 `python -B scripts/fixed-tests.py <组> --select-only` 分别核 Native、case-ac-language-parity、ace-av、ace-abi 以及接收的 5 个 AAC 组，共 9 项，0.713s。case 两项为 Case runner，其余 nextest。静态筛选不算执行。含跨目标发射的混合样本不在 Windows 运行。
 
@@ -239,7 +239,7 @@ W4 增量 03 已接收第 20 键。6a85db0f00 的 ace-source-ast 与锁发生变
 
 #### 2026-12-20 · 接 W4 增量 04
 
-保留原 20 键，新增 1390-W2 三组及 018 的原生消费一键，共 24 键。详见 [1401](../1401-m35-windows-milestone-signoff.md)。[1390](1390-m35-ac-aarch64-object-emission.md) 已归档，主线 WindowsFastcall 改由 ISA 默认约定导出，须核真 PE 和 SDK。018 T-04 改动 auto-source.at，AAC 语法驱动将其计入摘要，Gen1 boot_oracle 同样嵌入，前版不能直接复用。完整 ace-native、case-ac-language-parity 和受影响 ace-av 含准备阶段归冻结门。
+保留原 20 键，新增 1390-W2 三组及 018 的原生消费一键，共 24 键。详见 [1401](1401-m35-windows-milestone-signoff.md)。[1390](1390-m35-ac-aarch64-object-emission.md) 已归档，主线 WindowsFastcall 改由 ISA 默认约定导出，须核真 PE 和 SDK。018 T-04 改动 auto-source.at，AAC 语法驱动将其计入摘要，Gen1 boot_oracle 同样嵌入，前版不能直接复用。完整 ace-native、case-ac-language-parity 和受影响 ace-av 含准备阶段归冻结门。
 
 #### T-04 复验与 T-05 交接 · 2026-12-20
 
@@ -359,17 +359,17 @@ win64-v3 以 T-02 的 rustc 入口重建 1.0007748s、运行 1.3088511s。旧与
 
 最后以实际 console 对象的 content_hash 作为隔离缓存样本指纹，CoffMeta::for_unit、put_unit_coff 后关闭 ManagedStore，再 open_existing 和 get_unit_coff_by_id。bss4.rs SHA-256 `8ac45d476adb0550100824440f156c4f55ea2e25a678593bafc5b5b51bee25cc`，同上另传同次 ace_av，0.8702122s / 0.2087814s，exit 0/1。569 字节 AMD64 COFF，.bss 大小 65536、原始指针 0、flags c0100080，写成功，读取报 `Admit("coff", "coff admission: malformed object (section raw-data window overruns the object)")`。对象 SHA-256 `32bfcb9c17245e6a298818df67303773b1f31c5eaed9bcc0469869aff3cff249`。这条额外检查按失败交 W4。当前 console 没有单元缓存消费者，维持原边界；未来采用前按 [D-1385-01](../KNOWN-DEBT-AND-RISKS.md) 补合法节与越界负控。未动生产准入。
 
-W4 增量 06 回交 33 个 W2 早验键，其中 29 个通过、1 个失败、3 个待交，详见 [1401 §9](../1401-m35-windows-milestone-signoff.md)。T-06 仍待冻结。
+W4 增量 06 回交 33 个 W2 早验键，其中 29 个通过、1 个失败、3 个待交，详见 [1401 §9](1401-m35-windows-milestone-signoff.md)。T-06 仍待冻结。
 
 #### T-06 · 两端同步后的待验项
 
-Spark `05360e4636` 已含 1391、1398 归档版。上文“待交”的三键现待 Win64 复核。另按 Spark 1403～1406、1412 的实际变更核对聚合、回调、运行库、原生 AAC 与 FFI。D-1385-01 交 [1417](1417-win64-coff-uninitialized-section-restore.md)。[W4 编号对照](../1401-m35-windows-milestone-signoff.md)保留历史证据身份。
+Spark `05360e4636` 已含 1391、1398 归档版。上文“待交”的三键现待 Win64 复核。另按 Spark 1403～1406、1412 的实际变更核对聚合、回调、运行库、原生 AAC 与 FFI。D-1385-01 交 [1417](1417-win64-coff-uninitialized-section-restore.md)。[W4 编号对照](1401-m35-windows-milestone-signoff.md)保留历史证据身份。
 
 #### T-06 增量 · 1398 旧证据与合并修复
 
 2026-12-20。r05 在 `05360e4636` 上 cargo t --list、--select-only 为 0.332 / 0.255s。构建 prepare_1398 用 178.520s，调用制备程序 0.817s，exit 101。MSVC 生成 dep.lib 但链接要 dep1398.lib，LNK1181。六项专项未在该次执行，另列旧两例 102.641 / 0.557s，2/2。合并版 `46a5516558` 已按 /Fe:dep1398.dll 修复。原专树执行 git pull --rebase origin master 后快进到 `0f7dfb336c`，同组 auto-down `48cd962fbd`。
 
-r06 在专树执行 `python -B audit206.py`，0.172s，exit 0。工具核对脚本前几次因误把 discovery_complete 当作执行态标志、脚本拼接或变量覆盖未产出有效收据。核对 fixed-tests.py 后按正常执行的 gate_passed、完整发现集、启动与终态、错误与未执行集合逐一检查。合并核验的 4312/4312 六组原件及 1398 原始 6/6 详见 [W4](../1401-m35-windows-milestone-signoff.md)。两旧例 `dynamic_multiarg_dispatch_handles_zero_two_str_and_stack_spill`、`ffi_1b_wide_scalars_win64_fp_gp_neg_zero_void_and_invalid_char` 在合并后的 ace-av 均为 ok。复验来源到本版本无该专项、制备和分派实现差异。
+r06 在专树执行 `python -B audit206.py`，0.172s，exit 0。工具核对脚本前几次因误把 discovery_complete 当作执行态标志、脚本拼接或变量覆盖未产出有效收据。核对 fixed-tests.py 后按正常执行的 gate_passed、完整发现集、启动与终态、错误与未执行集合逐一检查。合并核验的 4312/4312 六组原件及 1398 原始 6/6 详见 [W4](1401-m35-windows-milestone-signoff.md)。两旧例 `dynamic_multiarg_dispatch_handles_zero_two_str_and_stack_spill`、`ffi_1b_wide_scalars_win64_fp_gp_neg_zero_void_and_invalid_char` 在合并后的 ace-av 均为 ok。复验来源到本版本无该专项、制备和分派实现差异。
 
 逐一核 34 份夹具的 SHA-256 及 5 个 DLL 的 8664、PE32+ 头。1398 V-04 七参、负零、返回和参数边界，V-05 摘要、缺符号、依赖缺失、Rust 戳、图像共持、末持有者释放和 1398→2398 重载均有实跑终态。混合平台 process_abi_matches_native 按原条件归专机。fixture.json SHA-256 `bbf69cede78576acccd64bb884df85cf671fbb0f57f8ca92d5ac723a0bdca5e4`，test-scalar-final.log `c3ed08f70e36a8de8f97c984d45056e63e5eac8b51121329fa55b6982c817c4c`，check04.json `6e26e688d11162fd102b5f56faf07cbda69d5a02da8482114bee320000e00e37`。以上按既有收据复核，不重复计数。
 
@@ -428,7 +428,7 @@ r06 在专树执行 `python -B audit206.py`，0.172s，exit 0。工具核对脚�
 
 #### W4 交办 · 2026-12-20 · 增量 09 汇入时的三项
 
-W4 已把本节 45 键汇入总账（[W4 增量 09](../1401-m35-windows-milestone-signoff.md)），42 通过、3 待验。以下三项交 W2，闭合前不计签收。
+W4 已把本节 45 键汇入总账（[W4 增量 09](1401-m35-windows-milestone-signoff.md)），42 通过、3 待验。以下三项交 W2，闭合前不计签收。
 
 1. **`gen1_corpus_sweep_ac_native_probes` 首红无有效重放。** `next-run4` 的 ace-aac-gen1 为 32/33，该项内部 10.97s 超原 10s 门。r07 记为“单线程隔离重放通过”，但 `iso.ps1` 的过滤条件是 `gen1::gen1_corpus_sweep_ac_native_probes --exact`，该函数在 `tests/aac-gen1/tests/gen1.rs` 顶层、无模块前缀。`iso-sweep.log` 为 `running 0 tests … 15 filtered out`，SHA-256 `b8b2c52154ec2b47490f66385f2a638cb024d0b0979c94cfdf99f66620c91d9d`，退出 0 但零执行。**W4 已于 21:33 用本案 r07 的测试 exe、`r07/gen1` 制备件和 providers 自行重放：`running 1 test`，FAILED，`probes ran=28 failures=0 in 10.1766595s`，`gen1.rs:632` 报超 10s 门（当时机器另有两个 cargo/rustc 进程）。单线程隔离下仍超门，原先“隔离重放通过”的记录不成立。** 日志 SHA-256 `8435632671f45e511a521fcd4ac3857bc54ba8c0c723980771893b2cd7c14a50`，原件在 `D:/autostack/plan-artifacts/plan-1401/auto-lang/r01/delta09/gen1-replay/`。请在安静机器复测并给出结论：是环境归因（附安静机器上的通过回执）还是时限需要按依据调整（经独立流程合入后同版重放）。不得只凭零执行或带负载的记录关闭。1395 `ace-aac-gen1`、1406-W2-native `原生 AAC、Hosted 与 Gen1 实链` 两键在总账中已降为待验。
 2. **[D-1400-08](../KNOWN-DEBT-AND-RISKS.md)** 是产品缺陷。ace-abi 454/454 只在临时短盘符根下成立，不关闭。修复合入后请在原 33 字符根下用同 prepared.json 重跑 ace-abi 并回交。
@@ -460,7 +460,7 @@ T-07 的 D-1400-08 部分完成；D-1400-09、D-1400-10 具名移交。T-06 仍�
 
 #### W4 复核回交 · 2026-12-20 · 增量 10
 
-三项回执已核并汇入 [W4 增量 10](../1401-m35-windows-milestone-signoff.md)。gen1 两键改通过，B10 改已批准不适用，新增 D-1400-08（通过）、09、10（失败）三键。请再处理两件：
+三项回执已核并汇入 [W4 增量 10](1401-m35-windows-milestone-signoff.md)。gen1 两键改通过，B10 改已批准不适用，新增 D-1400-08（通过）、09、10（失败）三键。请再处理两件：
 
 1. **修复版重跑。** `4ff17c14c0` 已是语言候选。`cargo tree -e normal,dev` 显示 ace-av（dev 依赖）与 ace-aac-host-conformance 链接 `crates/abi`。`fix-run` 的 ace-av 2624 跑在首版修复 `5d4d42b5a5` 上，ace-aac-host 22 只在修复前的 `next-run4` 跑过。请在 `4ff17c14c0` 以同锁同工具重跑 **ace-av 与 ace-aac-host**（按 2026-11-14 裁定排除的跨目标项照旧），回交 results.json 摘要、执行数与子校验。总账中引用这两组的 18 键（W1 10、W2 8）已降为待验，等此回填。
 2. **登记笔误。** §9 的 `sweep/s4.log` 摘要记为 `…6bfee6d3a827d64806`，文件实为 `1f77cf542ea61912580104a1a6a63eb83a4888fa672f29b6fee8d3a827d64806`，请更正。

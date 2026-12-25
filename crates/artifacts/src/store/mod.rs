@@ -2037,6 +2037,7 @@ fn init_schema(db: &Connection) -> Result<(), StoreError> {
             phase TEXT NOT NULL,
             detail TEXT NOT NULL DEFAULT '',
             epoch INTEGER NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_artifacts_payload_chunk ON artifacts(payload_chunk);
         ",
     )?;
     Ok(())

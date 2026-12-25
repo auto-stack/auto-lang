@@ -3,6 +3,10 @@ use crate::{Category, Command, PackageStore, Rules, Token, MAX_RULES, MAX_TOKENS
 use std::fs;
 use std::path::{Path, PathBuf};
 
+/// 测试用解释器名：Windows 的 python.org 安装只有 `python`，多数 Linux
+/// 发行版 PATH 上只有 `python3`。
+const PY: &str = if cfg!(windows) { "python" } else { "python3" };
+
 fn distribution(root: &Path, version: &str, rules: &[u8]) -> PathBuf {
     let source = root.join("plugin.at");
     let payload = root.join("syntax.json");
@@ -2142,7 +2146,7 @@ while True:
     let spec = LspServerSpec {
         id: "acme.mock_lsp".into(),
         language: "auto".into(),
-        command: "python".into(),
+        command: PY.into(),
         args: vec![
             "-u".into(),
             script_path.to_string_lossy().into_owned(),
@@ -2155,7 +2159,7 @@ while True:
     let no_lsp: std::collections::BTreeSet<String> =
         ["editor.read".to_string()].into_iter().collect();
     assert!(matches!(
-        validate_lsp_server_spec(&spec, Some(&no_lsp), Some(&["python"])),
+        validate_lsp_server_spec(&spec, Some(&no_lsp), Some(&[PY])),
         Err(crate::Error::Permission(_))
     ));
 
@@ -2169,7 +2173,7 @@ while True:
     let mut not_allowed = spec.clone();
     not_allowed.command = "rust-analyzer".into();
     assert!(matches!(
-        validate_lsp_server_spec(&not_allowed, None, Some(&["python"])),
+        validate_lsp_server_spec(&not_allowed, None, Some(&[PY])),
         Err(crate::Error::Permission(_))
     ));
 
@@ -2191,11 +2195,11 @@ while True:
     let fake_bin = dir.path().join("fake.exe");
     fs::write(&fake_bin, b"not-matching").unwrap();
     assert!(matches!(
-        ManagedLspProcess::spawn(&bad_sha, &perms, Some(&["python"]), Some(&fake_bin), dir.path()),
+        ManagedLspProcess::spawn(&bad_sha, &perms, Some(&[PY]), Some(&fake_bin), dir.path()),
         Err(crate::Error::Integrity)
     ));
 
-    let mut proc = ManagedLspProcess::spawn(&spec, &perms, Some(&["python"]), None, dir.path()).unwrap();
+    let mut proc = ManagedLspProcess::spawn(&spec, &perms, Some(&[PY]), None, dir.path()).unwrap();
     assert!(proc.is_alive());
     let init = proc
         .request("initialize", serde_json::json!({"rootUri": "file:///ws"}))
@@ -3997,14 +4001,14 @@ elif mode == "sleep":
 
     let mut granted = BTreeSet::new();
     granted.insert("process.task".to_string());
-    let allow = ["python"];
+    let allow = [PY];
     let mut mgr = TaskManager::new();
 
     // 1. Streaming stdout + stderr + exit code + problem matcher
     let stream_spec = TaskSpec {
         id: "stream".into(),
         title: "Stream".into(),
-        command: "python".into(),
+        command: PY.into(),
         args: vec!["-u".into(), "helper.py".into(), "stream".into()],
         cwd_rel: None,
         env: BTreeMap::new(),
@@ -4050,7 +4054,7 @@ elif mode == "sleep":
     let flood_spec = TaskSpec {
         id: "flood".into(),
         title: "Flood".into(),
-        command: "python".into(),
+        command: PY.into(),
         args: vec!["-u".into(), "helper.py".into(), "flood".into()],
         cwd_rel: None,
         env: BTreeMap::new(),
@@ -4086,7 +4090,7 @@ elif mode == "sleep":
     let timeout_spec = TaskSpec {
         id: "sleep-timeout".into(),
         title: "Sleep Timeout".into(),
-        command: "python".into(),
+        command: PY.into(),
         args: vec!["-u".into(), "helper.py".into(), "sleep".into()],
         cwd_rel: None,
         env: BTreeMap::new(),
@@ -4806,7 +4810,7 @@ while True:
     let spec = LspServerSpec {
         id: "acme.lsp".into(),
         language: "auto".into(),
-        command: "python".into(),
+        command: PY.into(),
         args: vec!["-u".into(), "mock_lsp.py".into()],
         binary_sha256: None,
         initialization_options: None,
@@ -4846,7 +4850,7 @@ while True:
         gen,
         &spec,
         &granted,
-        Some(&["python"]),
+        Some(&[PY]),
         None,
         dir.path(),
     )
@@ -5310,6 +5314,299 @@ fn compiler_dialect_v1_pack_sign_sideload_rollback_gc_and_negatives() {
         .filter(|e| e.file_name().to_string_lossy().ends_with(".blob"))
         .count();
     assert_eq!(remaining_blobs, 0, "all dialect asset blobs must be GC'd on uninstall");
+}
+
+#[test]
+fn editor_parser_v1_manifest_permissions_lifecycle_and_gc() {
+    use crate::parser_point::{
+        parse_editor_parser_manifest, validate_editor_parser_permissions, EditorParserManifest,
+        EDITOR_PARSER_POINT, EDITOR_PARSER_SCHEMA,
+    };
+    use crate::pkg::{read_apepkg, write_apepkg};
+    use crate::store::{pack_apepkg, sign_apepkg, Command, PackageStore, Payload};
+    use crate::trust::KeyPairFile;
+    use crate::{sha256_hex, Error, ExtensionRegistry};
+
+    let tmp = tempfile::TempDir::new().unwrap();
+    let store_root = tmp.path().join("store");
+    let store = PackageStore::for_host(&store_root, "autoedit").unwrap();
+    let kp = KeyPairFile::generate("k1").unwrap();
+
+    let build_pkg = |dir_name: &str,
+                     out_name: &str,
+                     version: &str,
+                     apg: &[u8],
+                     sym: Option<&[u8]>,
+                     perms: &[&str]| {
+        let dir = tmp.path().join(dir_name);
+        std::fs::create_dir_all(&dir).unwrap();
+        let apg_hash = sha256_hex(apg);
+        std::fs::write(dir.join("grammar.apg"), apg).unwrap();
+        let (symbols_entry, symbols_sha256, symbols_blake3) = if let Some(sbytes) = sym {
+            std::fs::write(dir.join("symbols.bin"), sbytes).unwrap();
+            let sh = sha256_hex(sbytes);
+            (Some("symbols.bin".to_string()), Some(sh.clone()), Some(sh))
+        } else {
+            (None, None, None)
+        };
+        let manifest = EditorParserManifest {
+            schema: EDITOR_PARSER_SCHEMA.to_string(),
+            grammar_id: "tsmini@1".to_string(),
+            grammar_entry: "grammar.apg".to_string(),
+            grammar_sha256: apg_hash.clone(),
+            grammar_blake3: apg_hash,
+            container_version: 2,
+            scanner_abi: 3,
+            parser_abi: 4,
+            symbols_entry,
+            symbols_sha256,
+            symbols_blake3,
+        };
+        std::fs::write(
+            dir.join("parser_manifest.json"),
+            serde_json::to_vec_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+        let perms_list = perms
+            .iter()
+            .map(|p| format!("\"{p}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let pac = format!(
+            "{{\n\
+             schema: \"ape.plugin/v2\"\n\
+             id: \"acme.tsmini\"\n\
+             version: \"{version}\"\n\
+             host: \"autoedit\"\n\
+             host_api: \"1.0.0\"\n\
+             permissions: [{perms_list}]\n\
+             contributes: [\n\
+               {{\n\
+                 id: \"parser\"\n\
+                 point: \"editor.parser/v1\"\n\
+                 language: \"tsmini\"\n\
+                 suffixes: [\".tsm\"]\n\
+                 payload: \"resource\"\n\
+                 file: \"parser_manifest.json\"\n\
+               }}\n\
+             ]\n\
+             }}\n"
+        );
+        let pac_path = dir.join("plugin.atom");
+        std::fs::write(&pac_path, pac).unwrap();
+        let out = tmp.path().join(out_name);
+        let res = pack_apepkg(&pac_path, &dir, &out);
+        if res.is_ok() {
+            sign_apepkg(&kp, "acme", &out).unwrap();
+        }
+        (out, res)
+    };
+
+    // 1. Registered on all four host registries as Resource-only
+    for (host_id, reg) in [
+        ("autoedit", ExtensionRegistry::autoedit_default()),
+        ("autodown", ExtensionRegistry::autodown_default()),
+        ("autoscape", ExtensionRegistry::autoscape_default()),
+        ("automan", ExtensionRegistry::automan_default()),
+    ] {
+        let desc = reg.get(EDITOR_PARSER_POINT);
+        assert!(
+            desc.is_some_and(|d| d.host_id == host_id && d.allowed_payloads == vec![Payload::Resource]),
+            "missing or wrong editor.parser/v1 descriptor for host `{host_id}`"
+        );
+    }
+
+    // 2. Zero-permission & resource-only redline
+    assert!(matches!(
+        validate_editor_parser_permissions(EDITOR_PARSER_POINT, Payload::Resource, &["fs.workspace.read".into()]),
+        Err(Error::Permission(_))
+    ));
+    assert!(matches!(
+        validate_editor_parser_permissions(EDITOR_PARSER_POINT, Payload::Abc, &[]),
+        Err(Error::Compatibility(_))
+    ));
+    assert!(matches!(
+        validate_editor_parser_permissions(EDITOR_PARSER_POINT, Payload::Source, &[]),
+        Err(Error::Compatibility(_))
+    ));
+
+    // 3. Manifest negative controls (unknown field, bad schema, bad container_version, bad path, partial symbols)
+    let bad_schema = br#"{"schema":"wrong/v9","grammar_id":"g","grammar_entry":"grammar.apg","grammar_sha256":"0000000000000000000000000000000000000000000000000000000000000000","grammar_blake3":"0000000000000000000000000000000000000000000000000000000000000000","container_version":2,"scanner_abi":3,"parser_abi":4}"#;
+    assert!(matches!(parse_editor_parser_manifest(bad_schema), Err(Error::Compatibility(_))));
+    let bad_ver = br#"{"schema":"editor.parser.manifest/v1","grammar_id":"g","grammar_entry":"grammar.apg","grammar_sha256":"0000000000000000000000000000000000000000000000000000000000000000","grammar_blake3":"0000000000000000000000000000000000000000000000000000000000000000","container_version":9,"scanner_abi":3,"parser_abi":4}"#;
+    assert!(matches!(parse_editor_parser_manifest(bad_ver), Err(Error::Compatibility(_))));
+    let bad_path = br#"{"schema":"editor.parser.manifest/v1","grammar_id":"g","grammar_entry":"../evil.apg","grammar_sha256":"0000000000000000000000000000000000000000000000000000000000000000","grammar_blake3":"0000000000000000000000000000000000000000000000000000000000000000","container_version":2,"scanner_abi":3,"parser_abi":4}"#;
+    assert!(matches!(parse_editor_parser_manifest(bad_path), Err(Error::Manifest(_))));
+    let unknown_field = br#"{"schema":"editor.parser.manifest/v1","grammar_id":"g","grammar_entry":"grammar.apg","grammar_sha256":"0000000000000000000000000000000000000000000000000000000000000000","grammar_blake3":"0000000000000000000000000000000000000000000000000000000000000000","container_version":2,"scanner_abi":3,"parser_abi":4,"extra":true}"#;
+    assert!(matches!(parse_editor_parser_manifest(unknown_field), Err(Error::Resource(_))));
+    let partial_sym = br#"{"schema":"editor.parser.manifest/v1","grammar_id":"g","grammar_entry":"grammar.apg","grammar_sha256":"0000000000000000000000000000000000000000000000000000000000000000","grammar_blake3":"0000000000000000000000000000000000000000000000000000000000000000","container_version":2,"scanner_abi":3,"parser_abi":4,"symbols_entry":"symbols.bin"}"#;
+    assert!(matches!(parse_editor_parser_manifest(partial_sym), Err(Error::Manifest(_))));
+
+    // 4. Reject package requesting permissions at pack time
+    let (_, bad_perm_res) =
+        build_pkg("bad_perm", "bad.apepkg", "0.1.0", b"APG-1", None, &["fs.workspace.read"]);
+    assert!(
+        matches!(bad_perm_res, Err(Error::Permission(_))),
+        "expected Error::Permission, got: {bad_perm_res:?}"
+    );
+
+    // 5. Full signed lifecycle: install -> read_editor_parser_bundle -> tamper reject -> update -> rollback -> uninstall GC
+    let (v1_pkg, v1_res) = build_pkg("v1", "v1.apepkg", "0.1.0", b"APG-V1", Some(b"SYM1-V1"), &[]);
+    v1_res.unwrap();
+    let (v2_pkg, v2_res) = build_pkg("v2", "v2.apepkg", "0.2.0", b"APG-V2", None, &[]);
+    v2_res.unwrap();
+
+    let (_, cat0) = store
+        .update_trust(|t| {
+            t.add_publisher_key("acme", "k1", kp.public_key_hex.clone())?;
+            Ok(())
+        })
+        .unwrap();
+    let cat1 = store.apply(cat0.revision(), Command::Install(&v1_pkg)).unwrap();
+    let (p1, c1, _) = cat1
+        .select_contribution(EDITOR_PARSER_POINT, ".tsm")
+        .unwrap()
+        .unwrap();
+    let b1 = store.read_editor_parser_bundle(&p1, &c1).unwrap();
+    assert_eq!(b1.grammar_apg, b"APG-V1");
+    assert_eq!(b1.symbols.as_deref(), Some(&b"SYM1-V1"[..]));
+
+    // Tampered grammar.apg inside .apepkg fails integrity check
+    let tampered = tmp.path().join("tampered.apepkg");
+    let mut entries = read_apepkg(&v2_pkg).unwrap();
+    entries.get_mut("grammar.apg").unwrap()[0] ^= 0xff;
+    write_apepkg(&entries, &tampered).unwrap();
+    assert!(matches!(
+        store.apply(cat1.revision(), Command::Update(&tampered)),
+        Err(Error::Integrity)
+    ));
+
+    // Update -> Rollback -> Uninstall & GC blobs
+    let cat2 = store.apply(cat1.revision(), Command::Update(&v2_pkg)).unwrap();
+    let (p2, c2, _) = cat2
+        .select_contribution(EDITOR_PARSER_POINT, ".tsm")
+        .unwrap()
+        .unwrap();
+    let b2 = store.read_editor_parser_bundle(&p2, &c2).unwrap();
+    assert_eq!(b2.grammar_apg, b"APG-V2");
+    assert!(b2.symbols.is_none());
+
+    let cat_rb = store.apply(cat2.revision(), Command::Rollback("acme.tsmini")).unwrap();
+    let (prb, crb, _) = cat_rb
+        .select_contribution(EDITOR_PARSER_POINT, ".tsm")
+        .unwrap()
+        .unwrap();
+    assert_eq!(store.read_editor_parser_bundle(&prb, &crb).unwrap().grammar_apg, b"APG-V1");
+
+    let _ = store.apply(cat_rb.revision(), Command::Uninstall("acme.tsmini")).unwrap();
+    let remaining_blobs = std::fs::read_dir(&store_root)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".blob"))
+        .count();
+    assert_eq!(remaining_blobs, 0, "all editor.parser/v1 asset blobs must be GC'd on uninstall");
+}
+
+#[test]
+fn editor_parser_v1_symbols_asset_tamper_and_gc() {
+    use crate::parser_point::{EditorParserManifest, EDITOR_PARSER_POINT, EDITOR_PARSER_SCHEMA};
+    use crate::pkg::{read_apepkg, write_apepkg};
+    use crate::store::{pack_apepkg, sign_apepkg, Command, PackageStore};
+    use crate::trust::KeyPairFile;
+    use crate::{sha256_hex, Error, ExtensionRegistry};
+
+    let tmp = tempfile::TempDir::new().unwrap();
+    let store_root = tmp.path().join("store");
+    let store = PackageStore::for_host(&store_root, "autoedit").unwrap();
+    let kp = KeyPairFile::generate("k1").unwrap();
+
+    let dir = tmp.path().join("pkg");
+    std::fs::create_dir_all(&dir).unwrap();
+    let apg = b"APG-V2-DUMMY";
+    let sym = b"SYM1-DUMMY-PAYLOAD";
+    std::fs::write(dir.join("grammar.apg"), apg).unwrap();
+    std::fs::write(dir.join("symbols.sym1"), sym).unwrap();
+
+    let manifest = EditorParserManifest {
+        schema: EDITOR_PARSER_SCHEMA.to_string(),
+        grammar_id: "tsmini@1".to_string(),
+        grammar_entry: "grammar.apg".to_string(),
+        grammar_sha256: sha256_hex(apg),
+        grammar_blake3: sha256_hex(apg),
+        container_version: 2,
+        scanner_abi: 3,
+        parser_abi: 4,
+        symbols_entry: Some("symbols.sym1".to_string()),
+        symbols_sha256: Some(sha256_hex(sym)),
+        symbols_blake3: Some(sha256_hex(sym)),
+    };
+    std::fs::write(
+        dir.join("parser_manifest.json"),
+        serde_json::to_vec_pretty(&manifest).unwrap(),
+    )
+    .unwrap();
+    let pac = "{\n\
+        schema: \"ape.plugin/v2\"\n\
+        id: \"acme.tsmini-sym\"\n\
+        version: \"0.1.0\"\n\
+        host: \"autoedit\"\n\
+        host_api: \"1.0.0\"\n\
+        permissions: []\n\
+        contributes: [\n\
+          {\n\
+            id: \"parser\"\n\
+            point: \"editor.parser/v1\"\n\
+            language: \"tsmini\"\n\
+            suffixes: [\".ts\"]\n\
+            payload: \"resource\"\n\
+            file: \"parser_manifest.json\"\n\
+          }\n\
+        ]\n\
+        }\n";
+    let pac_path = dir.join("plugin.atom");
+    std::fs::write(&pac_path, pac).unwrap();
+    let apkg = tmp.path().join("tsmini-sym.apepkg");
+    pack_apepkg(&pac_path, &dir, &apkg).unwrap();
+    sign_apepkg(&kp, "acme", &apkg).unwrap();
+
+    let (_, cat0) = store
+        .update_trust(|t| {
+            t.add_publisher_key("acme", "k1", kp.public_key_hex.clone())?;
+            Ok(())
+        })
+        .unwrap();
+
+    // Tampering 1 byte of symbols.sym1 must fail install with Error::Integrity.
+    let tampered = tmp.path().join("tsmini-sym-bad.apepkg");
+    let mut raw = read_apepkg(&apkg).unwrap();
+    raw.get_mut("symbols.sym1").unwrap()[0] ^= 0xff;
+    write_apepkg(&raw, &tampered).unwrap();
+    assert!(matches!(
+        store.apply(cat0.revision(), Command::Install(&tampered)),
+        Err(Error::Integrity)
+    ));
+
+    // Valid install passes autoedit registry verification and exposes both assets.
+    let cat1 = store.apply(cat0.revision(), Command::Install(&apkg)).unwrap();
+    let (pkg, contrib, _) = cat1
+        .select_contribution(EDITOR_PARSER_POINT, ".ts")
+        .unwrap()
+        .unwrap();
+    ExtensionRegistry::autoedit_default()
+        .verify_package("autoedit", &pkg)
+        .unwrap();
+    let bundle = store.read_editor_parser_bundle(&pkg, &contrib).unwrap();
+    assert_eq!(bundle.grammar_apg, apg);
+    assert_eq!(bundle.symbols.as_deref(), Some(&sym[..]));
+
+    // Uninstall GC reclaims both grammar.apg and symbols.sym1 blobs.
+    let _ = store.apply(cat1.revision(), Command::Uninstall("acme.tsmini-sym")).unwrap();
+    let remaining_blobs = std::fs::read_dir(&store_root)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".blob"))
+        .count();
+    assert_eq!(remaining_blobs, 0, "both grammar.apg and symbols.sym1 blobs must be GC'd");
 }
 
 
