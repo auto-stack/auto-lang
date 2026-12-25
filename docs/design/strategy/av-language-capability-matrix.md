@@ -87,7 +87,7 @@ planned_by: [PLAN-798, PLAN-828, PLAN-817, PLAN-818, PLAN-820, PLAN-821, PLAN-82
 | C-40 | native/JIT/OSR/deopt | — | 818仅有限标量native；AJ未交付 | — | 818；825/826不是JIT | 新数据native扩面另立；JIT/OSR不是AVM替换硬前置 | 可选性能分支 / RP | P2/P3 |
 | C-41 | 模块/数据持久化、跨进程与增量 | 限：实验profile | 限：783重验/lease/版本 | — | 798/820–824；825/826优化 | 整项目imports/stdlib/provider/配置与结果依赖闭包、真实编辑 | G1→G8逐阶段 | P0 |
 | C-42 | SDK/CLI/安装包、默认选择与可回滚迁移 | — | 内核通过不等产品 | — | 814–816不自动迁VM | 实际入口/平台/feature分SKU、先opt-in再默认、无静默回退 | G4/G7/G8 | P0/P1 |
-| C-43 | AACE 共享层及 AAC、AAV、AA2R 自举 | — | 本波不足以推定 | — | 743/Design43、78 | compiler-source与可编译语言分清；先Rust版全示例成熟度，旧AAVM展示非证据 | v0.6 M7 自举、M8 替换 | 联合里程碑 |
+| C-43 | AACE 共享层及 AAC、AAV、AA2R 自举 | — | 本波不足以推定 | — | 743/Design43、78 | compiler-source与可编译语言分清；先Rust版全示例成熟度，旧AAVM展示非证据 | v0.6 M7 自举、M8.5 替换 | 联合里程碑 |
 
 R2-*等为路线工作包标识，尚非Plan编号/实施合同。不能借本矩阵向798/820–826追加完整语言、标准库、UI或FFI验收。后续必须以真实程序和stage gate拆适中Plan，缺失owner要显式显示，不能埋成“顺便支持”。
 

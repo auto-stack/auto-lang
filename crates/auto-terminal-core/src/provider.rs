@@ -256,8 +256,8 @@ impl TerminalHostProvider for EngineService {
         Vec::new()
     }
 
-    fn config_spawn_cwd(&self, _profile: &str) -> String {
-        String::new()
+    fn config_spawn_cwd(&self, profile: &str) -> String {
+        resolve_spawn_cwd(profile)
     }
 
     fn owns_handle(&self, handle: i64) -> bool {
@@ -273,10 +273,236 @@ impl TerminalHostProvider for EngineService {
     }
 }
 
+/// Resolve explicit spawn cwd precedence: `--cwd <dir>` / `--cwd=<dir>` >
+/// `AUTOTERM_CWD` > profile `starting_directory`. Raw paths are returned
+/// verbatim (never shell-interpolated).
+pub fn resolve_spawn_cwd_from(
+    args: &[String],
+    env_cwd: Option<&str>,
+    profile_cwd: Option<&str>,
+) -> String {
+    let mut i = 0;
+    while i < args.len() {
+        let arg = &args[i];
+        if arg == "--cwd" {
+            if let Some(val) = args.get(i + 1) {
+                return val.clone();
+            }
+            return String::new();
+        }
+        if let Some(val) = arg.strip_prefix("--cwd=") {
+            return val.to_owned();
+        }
+        i += 1;
+    }
+    if let Some(val) = env_cwd {
+        if !val.is_empty() {
+            return val.to_owned();
+        }
+    }
+    profile_cwd.unwrap_or_default().to_owned()
+}
+
+/// Resolve spawn cwd from process CLI arguments, `AUTOTERM_CWD`, and an
+/// optional profile `starting_directory` loaded from AutoTerm config.
+pub fn resolve_spawn_cwd(profile: &str) -> String {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let env_cwd = std::env::var("AUTOTERM_CWD").ok();
+    let profile_cwd = load_profile_starting_directory(profile);
+    resolve_spawn_cwd_from(&args, env_cwd.as_deref(), profile_cwd.as_deref())
+}
+
+fn load_profile_starting_directory(profile: &str) -> Option<String> {
+    let path = autoterm_config_path()?;
+    let text = std::fs::read_to_string(path).ok()?;
+    parse_profile_starting_directory(&text, profile)
+}
+
+fn autoterm_config_path() -> Option<std::path::PathBuf> {
+    if let Some(val) = std::env::var_os("AUTOTERM_CONFIG") {
+        if !val.is_empty() {
+            return Some(std::path::PathBuf::from(val));
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
+            let p = std::path::PathBuf::from(xdg);
+            if p.is_absolute() {
+                return Some(p.join("autoos/autoterm/config.toml"));
+            }
+        }
+        if let Some(home) = std::env::var_os("HOME") {
+            let p = std::path::PathBuf::from(home);
+            if p.is_absolute() {
+                return Some(p.join(".config/autoos/autoterm/config.toml"));
+            }
+        }
+        None
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let exe = std::env::current_exe().ok()?;
+        Some(exe.parent()?.join("config.toml"))
+    }
+}
+
+/// Minimal dependency-free parser for AutoTerm config.toml `default_profile` and
+/// `[[profiles]]` `name` / `starting_directory` (degrades to `None` on invalid input).
+pub fn parse_profile_starting_directory(toml: &str, requested: &str) -> Option<String> {
+    let mut default_profile: Option<String> = None;
+    let mut profiles: Vec<(String, Option<String>)> = Vec::new();
+    let mut in_profiles = false;
+    let mut current_name: Option<String> = None;
+    let mut current_dir: Option<String> = None;
+
+    let flush = |profiles: &mut Vec<(String, Option<String>)>,
+                 name: &mut Option<String>,
+                 dir: &mut Option<String>| {
+        if let Some(n) = name.take() {
+            if let Some(existing) = profiles.iter_mut().find(|(k, _)| k == &n) {
+                existing.1 = dir.take();
+            } else {
+                profiles.push((n, dir.take()));
+            }
+        } else {
+            dir.take();
+        }
+    };
+
+    for raw in toml.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if line == "[[profiles]]" {
+            flush(&mut profiles, &mut current_name, &mut current_dir);
+            in_profiles = true;
+            continue;
+        }
+        if line.starts_with('[') {
+            flush(&mut profiles, &mut current_name, &mut current_dir);
+            in_profiles = false;
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        let key = k.trim();
+        let val = parse_toml_string(v.trim())?;
+        if !in_profiles && key == "default_profile" {
+            default_profile = Some(val);
+        } else if in_profiles && key == "name" {
+            current_name = Some(val);
+        } else if in_profiles && key == "starting_directory" {
+            current_dir = Some(val);
+        }
+    }
+    flush(&mut profiles, &mut current_name, &mut current_dir);
+
+    let target = if requested.is_empty() {
+        default_profile.as_deref()?
+    } else {
+        requested
+    };
+    profiles
+        .into_iter()
+        .find(|(n, _)| n == target)
+        .and_then(|(_, d)| d)
+        .filter(|d| !d.is_empty())
+}
+
+fn parse_toml_string(raw: &str) -> Option<String> {
+    if let Some(inner) = raw.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')) {
+        return Some(inner.to_owned());
+    }
+    let inner = raw.strip_prefix('"').and_then(|s| s.strip_suffix('"'))?;
+    let mut out = String::with_capacity(inner.len());
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.next()? {
+                '\\' => out.push('\\'),
+                '"' => out.push('"'),
+                'n' => out.push('\n'),
+                'r' => out.push('\r'),
+                't' => out.push('\t'),
+                _ => return None,
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    Some(out)
+}
+
 /// The engine-only default provider (process-shared service). Used when the
 /// VM has neither an instance nor a process-default provider, preserving the
 /// legacy "engine works without a UI host" behavior.
 pub fn default_provider() -> Arc<dyn TerminalHostProvider> {
     let service: Arc<dyn TerminalHostProvider> = shared();
     service
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spawn_cwd_precedence_and_profile_parsing() {
+        let cfg = r#"
+default_profile = "work"
+
+[[profiles]]
+name = "work"
+commandline = "/bin/bash"
+starting_directory = "/tmp/中文 配置"
+
+[[profiles]]
+name = "other"
+commandline = "/bin/sh"
+starting_directory = '/tmp/raw dir'
+"#;
+        assert_eq!(
+            parse_profile_starting_directory(cfg, "").as_deref(),
+            Some("/tmp/中文 配置")
+        );
+        assert_eq!(
+            parse_profile_starting_directory(cfg, "other").as_deref(),
+            Some("/tmp/raw dir")
+        );
+        assert_eq!(parse_profile_starting_directory(cfg, "missing"), None);
+
+        // --cwd > AUTOTERM_CWD > profile starting_directory
+        assert_eq!(
+            resolve_spawn_cwd_from(
+                &["--cwd".into(), "/tmp/cli 目录".into()],
+                Some("/tmp/env 目录"),
+                Some("/tmp/profile")
+            ),
+            "/tmp/cli 目录"
+        );
+        assert_eq!(
+            resolve_spawn_cwd_from(
+                &["--cwd=/tmp/eq 目录".into()],
+                Some("/tmp/env 目录"),
+                Some("/tmp/profile")
+            ),
+            "/tmp/eq 目录"
+        );
+        assert_eq!(
+            resolve_spawn_cwd_from(&[], Some("/tmp/env 目录"), Some("/tmp/profile")),
+            "/tmp/env 目录"
+        );
+        assert_eq!(
+            resolve_spawn_cwd_from(&[], Some(""), Some("/tmp/profile")),
+            "/tmp/profile"
+        );
+        assert_eq!(resolve_spawn_cwd_from(&[], None, None), "");
+        // Trailing --cwd with no value returns empty rather than falling through.
+        assert_eq!(
+            resolve_spawn_cwd_from(&["--cwd".into()], Some("/tmp/env"), Some("/tmp/profile")),
+            ""
+        );
+    }
 }

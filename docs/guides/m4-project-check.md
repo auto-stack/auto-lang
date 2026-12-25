@@ -10,20 +10,30 @@
 - **宿主**只负责版本化请求、隔离的快照目录、启动工具和解码响应（`tests/aac-syntax/examples/m4-project-check.rs`）。
 - **接收方**重新核对整份快照、取消状态和受影响文件清单，只给有效版本发布或清空。
 
-一个进程处理一个请求，可独立于长寿命会话使用。本入口**不提供**声明索引、测试发现、事件检查和通用编译，这些仍由既有入口负责。
+一个进程处理一个请求，可独立于长寿命会话使用。本入口**不提供**声明索引、测试发现和通用编译，这些仍由既有入口负责；组件事件拒绝（未知消息、实参数量、实参类型、处理器形参类型）随 `project_check` 一起返回（PLAN-1454）。
 
 ## 构建与准备
 
 在仓库根目录执行，`$P` 为本轮材料目录（如 `~/autostack/plan-artifacts/plan-1440`）。
 
 ```bash
-cargo build --offline -p ace-aac-syntax-conformance --example m4-project-check
-cargo run --offline -p ace-aac-syntax-conformance --example m4-project-check -- prepare --out "$P/frontend"
+cargo build --offline --locked -p ace-aac-syntax-conformance --example m4-project-check
+cargo run --offline --locked -p ace-aac-syntax-conformance --example m4-project-check -- prepare --out "$P/frontend/rules-v1" --config rules-v1
+cargo run --offline --locked -p ace-aac-syntax-conformance --example m4-project-check -- prepare --out "$P/frontend/rules-age-component-v1" --config rules-age-component-v1
+cargo run --offline --locked -p ace-aac-syntax-conformance --example m4-project-check -- prepare --out "$P/frontend/rules-age-package-v1" --config rules-age-package-v1
 ```
 
-`prepare` 把生成版编译一次并落盘（约 20 s），目录必须是新的，产物为 `units.bin`、`MANIFEST`、`IDENTITY`，标准输出打印生成包身份（blake3）。身份绑定闭包源码与全部单元字节。
+`prepare` 按配置把对应的 1429 锁定生成包编译一次并落盘（约 16–21 s），目录必须是新的，产物为 `units.bin`、`MANIFEST`、`IDENTITY`，标准输出打印生成包身份（blake3）。`MANIFEST` 记录 `config` 行（省略时视为 `rules-v1`）。身份绑定闭包源码与全部单元字节。
 
-`check` 每次启动都重新核对目录身份、单元字节和工具自身内嵌的源码。生成包由别的源码构建时拒绝并报 `frontend-stale`，改动过则报 `frontend-corrupt`，所以改过 `aac/` 下源码后要重新 `prepare`。
+| 配置标识 | 1429 锁定 profile | 用途 |
+|---|---|---|
+| `rules-v1`（默认） | `aac` | 普通 Auto 工程诊断 |
+| `rules-age-component-v1` | `age-component` | AGE 组件工程诊断与事件实参检查 |
+| `rules-age-package-v1` | `age-package` | AGE 包工程诊断与事件实参检查 |
+
+`check` 每次启动都重新核对目录身份、单元字节、配置标识和工具自身内嵌的源码。请求中的 `config` 若不在上表则以 `rejected config-unknown`（退出码 2）拒绝，与生成包 `MANIFEST` 的 `config` 不符则以 `rejected config-mismatch`（退出码 2）拒绝，两者均在物化快照前返回。生成包由别的源码构建时拒绝并报 `frontend-stale`，改动过则报 `frontend-corrupt`，所以改过 `aac/` 下源码后要重新 `prepare`。
+
+> **范围边界（PLAN-1454 r3）**：组件配置覆盖 1429/1451 锁定 `age-component` / `age-package` profile 可接受的 AGE 组件写法；仅 Gen1 手写 `aac` 文法接受的写法（如组件旁 `type` 记录声明、`child { onclick: … }`、`if` 表达式作发送实参）仍由 1450 `m4-checked-events` 验收，差异登记为 `D-M4-1454-LOCKED-PROFILE-SUBSET`。
 
 ## 发起一次检查
 
@@ -81,7 +91,7 @@ M4PC/1 end <摘要前 16 位>\n
 |---|---|
 | `request` `package` `entry` `config` `frontend` | 回传的请求身份 |
 | `documents` `snapshot` | 1431 的文档集与快照键 |
-| `status publish\|diagnostics` | 可发布的空结果，或有诊断 |
+| `status publish\|diagnostics` | 可发布的空结果，或有诊断（含 `CHECK event <n>`，代码 `source.type-mismatch`、`source.age.*`） |
 | `outcome <...>` | `project_check` 的原样结果行 |
 | `affect <序号> <文件> <版本> <打开代>` | 受影响的每个文档 |
 | `diag <序号> <阶段> <代码> <文件> <起>..<止> <来源类> <声明种类> <声明区间> <原文切片>` | 有位置的诊断，区间是文件内半开**字节**区间，文件末尾的空区间合法 |
@@ -111,8 +121,10 @@ M4PC/1 end <摘要前 16 位>\n
 ## 验证
 
 ```bash
-M4PC_TOOL="$PWD/target/debug/examples/m4-project-check" M4PC_FRONTEND="$P/frontend" \
-  cargo test --offline -p ace-aac-syntax-conformance --example m4-project-check -- --test-threads=4
+M4PC_TOOL="$PWD/target/debug/examples/m4-project-check" \
+  M4PC_FRONTEND="$P/frontend/rules-v1" \
+  M4PC_COMPONENT_FRONTEND="$P/frontend/rules-age-component-v1" \
+  cargo test --offline --locked -p ace-aac-syntax-conformance --example m4-project-check -- --test-threads=4
 ```
 
 测试只运行已构建的真实产物，不在测试函数里编译。缺少或陈旧的输入会报具名的 `PREPARATION MISSING` / `PREPARATION STALE`。`--test-threads=4` 限制同时运行的用例数（一个用例可同时起多个检查进程）；不限制时多个用例同时起进程会互相挤占，单例接近 10 s。

@@ -306,7 +306,7 @@ impl PageStore {
         self.pages[page as usize].offset + off as u64
     }
 
-    pub(crate) fn path(&self) -> &Path {
+    pub fn path(&self) -> &Path {
         &self.path
     }
 
@@ -420,12 +420,12 @@ impl PageStore {
 
     /// Whether the base file still matches the prescan baseline (length +
     /// mtime). A save over a mutated base is rejected (报错不静默).
-    pub(crate) fn baseline_matches(&self) -> bool {
+    pub fn baseline_matches(&self) -> bool {
         *self.baseline.lock().unwrap() == stamp_of(&self.path)
     }
 
     /// Re-stamp the baseline after this store's own successful save.
-    pub(crate) fn refresh_baseline(&self) {
+    pub fn refresh_baseline(&self) {
         *self.baseline.lock().unwrap() = stamp_of(&self.path);
     }
 }
@@ -520,7 +520,7 @@ pub(crate) mod tests {
             std::fs::write(&p, bytes).unwrap();
             TempFile { path: p }
         }
-        pub(crate) fn path(&self) -> &Path {
+        pub fn path(&self) -> &Path {
             &self.path
         }
     }

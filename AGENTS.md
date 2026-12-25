@@ -59,10 +59,14 @@ All AI coding assistants working in this repository must strictly adhere to the 
 
 ### 2. Execution Discipline in Worktree
 
-- **AACE 专项（2026-12-21）**　按 [Design 78](docs/design/78-v06-aace-and-product-architecture.md#aace-dev) 执行。
-  仅 AACE 研发案以 `aace-dev` 为实施基面和复审后合入目标，显式指定起点，勿用固定从
-  `master` 起步的 `new-wt-group.sh`。下文默认合入和清理步骤相应以 `aace-dev` 为准。
-  计划取号和簿记仍在 Spark 的 `master`。产品线修复另案合入 `master`。
+- **AACE 专项（2026-12-25）**　先查 [M4 合流状态](docs/design/strategy/v06-m4-delivery-roadmap.md#mainline)和
+  [Design 78](docs/design/78-v06-aace-and-product-architecture.md#m4-mainline)。本条覆盖 §1、§5 的默认分支规则。
+  取号与簿记始终在 Spark 主检出 `master`，产品修复另案回 `master`。M4～M8 只在 Spark Linux ARM64
+  开发、测试、复审和验收。RACE 保持产品默认，AACE 显式启用，Windows 与 Aunix 验收、正式替换归 M8.5。
+  - **合流已生效（2026-12-25，PLAN-1455 r2，`master@67eb8bdc2d`）**　[1455](docs/reports/plan-1455.md) 已将 `aace-dev@a62544e3e8` 以双父合流提交合入 `master@67eb8bdc2d`（父 `P2=1f185ec173`、`D=a62544e3e8`），**当前 M5～M8 后续 AACE 案统一从 `master` 建独立专树，复审后合回 `master`**。停止向 `aace-dev` 写入；`aace-dev` 只读保留，退役另行确认，不得按 §5 的临时分支清理步骤删除。
+  - **[PLAN-1457～1459 迁移](docs/design/strategy/v06-m5-delivery-roadmap.md#migrate)**　三案（起点 `B=80670887db`）现可在原专树合入含 `67eb8bdc2d` 的最新主线，重验、独立复审后仅合回 `master`。1460 可立即从 `master` 开工；1461 待 1459 合回，1462 待 1458 合回。
+  - **[M5 第三批迁移](docs/design/strategy/v06-m5-delivery-roadmap.md#third)**　1463（`5961a0062f`）、1464（`a62544e3e8`）现可在原树核 C4 差额、合入最新已验主线、重验并独立复审后分别合回 `master`。1463 到 T-05 才能按实证最小修复。1457 与 1464 后合者复验交点。Parser-028、UI-292 可在各仓复审归档，由 1461、1462 接收时按主线差额复验。
+  - **历史回退规则**　若落地后需撤销 `67eb8bdc2d`，在隔离专树按第一父执行 `git revert -m 1 67eb8bdc2defc925d49ea54789cf313f9e0f42ef` 并在复验 RACE 后以新提交回主线，禁止重写共享历史；恢复分线研发前确认 `aace-dev@a62544e3e8` 可用。
 
 - Always perform code modifications, builds, and test runs within the plan's worktree (`D:/autostack/.wt/lang-<NNN>/auto-lang`; legacy in-flight plans keep their `.worktrees/` path until folded) to keep `master` clean (one worktree per plan per repo; multi-phase plans fold per phase and re-sync).
 - **Never place junctions/symlinks inside a worktree** (see red line above); resolve cross-repo deps via the documented order (env → group sibling → main checkout), never via links.

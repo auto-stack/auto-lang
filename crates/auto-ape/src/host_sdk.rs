@@ -35,6 +35,11 @@ impl ExtensionRegistry {
             allowed_payloads: vec![Payload::Resource],
         });
         let _ = reg.register(ExtensionPointDescriptor {
+            id: crate::parser_point::EDITOR_PARSER_POINT.into(),
+            host_id: "automan".into(),
+            allowed_payloads: vec![Payload::Resource],
+        });
+        let _ = reg.register(ExtensionPointDescriptor {
             id: crate::editor_view::SYNTAX_V2_POINT.into(),
             host_id: "automan".into(),
             allowed_payloads: vec![Payload::Resource],

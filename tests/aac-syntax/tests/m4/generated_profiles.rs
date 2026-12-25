@@ -410,17 +410,27 @@ fn run_profile_v01(config: &'static str) {
     let expected_cst = reference_cst_report(&locked.profile, &bundle.overlays, src);
     let got_cst = section_between(&out, "CST", "DIAGS");
     let got_diags = section_between(&out, "DIAGS", "AST");
-    assert_eq!(
-        got_cst.trim_end().replace('\r', ""),
-        expected_cst
-            .split("DIAGS\n")
-            .next()
-            .unwrap()
-            .strip_prefix("CANON\n")
-            .unwrap()
-            .trim_end(),
-        "{config}: CST differs from Rust reference\nGOT:\n{got_cst}\nEXPECTED:\n{expected_cst}"
-    );
+    let got_cst_norm = got_cst.trim_end().replace('\r', "");
+    let exp_cst_norm = expected_cst
+        .split("DIAGS\n")
+        .next()
+        .unwrap()
+        .strip_prefix("CANON\n")
+        .unwrap()
+        .trim_end();
+    if config == "config-document" {
+        assert_config_document_cst_parity_or_1436_eof_trivia(&got_cst_norm, exp_cst_norm)
+            .unwrap_or_else(|e| {
+                panic!(
+                    "{config}: CST differs from Rust reference ({e})\nGOT:\n{got_cst}\nEXPECTED:\n{expected_cst}"
+                )
+            });
+    } else {
+        assert_eq!(
+            got_cst_norm, exp_cst_norm,
+            "{config}: CST differs from Rust reference\nGOT:\n{got_cst}\nEXPECTED:\n{expected_cst}"
+        );
+    }
     assert_eq!(
         diag_line_count(got_diags),
         0,
@@ -477,6 +487,66 @@ fn run_profile_v01(config: &'static str) {
         "{config}: domain role count query mismatch: {out}"
     );
 }
+/// PLAN-1455 r2 (`D-M4-1455-AUTOPARSER-1436-EOF`): accept either raw byte-exact
+/// CST equality (forward-compatible once `auto-parser` ports PLAN-1436's
+/// `top == 0` EOF flush guard) or the single exact 3-line PLAN-1436 EOF-newline
+/// ownership difference between `master`'s `end_list_step` and frozen
+/// `auto-parser@c72274ca`'s `p_end_list_step`. Any other CST difference fails.
+fn assert_config_document_cst_parity_or_1436_eof_trivia(
+    got: &str,
+    expected: &str,
+) -> Result<(), String> {
+    if got == expected {
+        return Ok(());
+    }
+    const ROOT_POST: &str = "n2097152:[0,34) exp=0 f=[-1,-1,]";
+    const ROOT_PRE: &str = "n2097152:[0,34) exp=0 f=[-1,]";
+    const NEST_POST: &str = "         n2097192:[27,34) exp=0 f=[-1,]";
+    const NEST_PRE: &str = "         n2097192:[27,34) exp=0 f=[-1,-1,]";
+    const EOF_POST: &str = "\n n1048576~:[34,35) exp=0 f=[]";
+    const EOF_PRE: &str = "\n          n1048576~:[34,35) exp=0 f=[]";
+
+    let rest = expected
+        .strip_prefix(ROOT_POST)
+        .ok_or_else(|| "expected CST root does not match PLAN-1436 EOF signature".to_string())?;
+    let body = rest
+        .strip_suffix(EOF_POST)
+        .ok_or_else(|| "expected CST tail does not match PLAN-1436 EOF newline leaf".to_string())?;
+    if body.matches(NEST_POST).count() != 1 {
+        return Err("expected CST nested frame n2097192 signature not unique".to_string());
+    }
+    let transformed = format!(
+        "{ROOT_PRE}{}{EOF_PRE}",
+        body.replacen(NEST_POST, NEST_PRE, 1)
+    );
+    if got != transformed {
+        return Err("CST differs beyond the exact 3-line PLAN-1436 EOF trivia skew".to_string());
+    }
+    Ok(())
+}
+
+#[test]
+fn v01_config_document_1436_eof_trivia_guard_rejects_other_diffs() {
+    let expected = "n2097152:[0,34) exp=0 f=[-1,-1,]\n n2097153:[0,34) exp=0 f=[-1,]\n         n2097192:[27,34) exp=0 f=[-1,]\n n1048576~:[34,35) exp=0 f=[]";
+    let got_pre_1436 = "n2097152:[0,34) exp=0 f=[-1,]\n n2097153:[0,34) exp=0 f=[-1,]\n         n2097192:[27,34) exp=0 f=[-1,-1,]\n          n1048576~:[34,35) exp=0 f=[]";
+
+    // Forward-compatible: exact equality passes.
+    assert!(assert_config_document_cst_parity_or_1436_eof_trivia(expected, expected).is_ok());
+    // Exact 3-line PLAN-1436 EOF skew passes.
+    assert!(assert_config_document_cst_parity_or_1436_eof_trivia(got_pre_1436, expected).is_ok());
+    // Any non-EOF mutation is rejected.
+    let mutated_body = got_pre_1436.replace("n2097153:[0,34)", "n2097153:[0,33)");
+    assert!(assert_config_document_cst_parity_or_1436_eof_trivia(&mutated_body, expected).is_err());
+    // Wrong EOF trivia span is rejected.
+    let wrong_eof = got_pre_1436.replace("[34,35)", "[34,36)");
+    assert!(assert_config_document_cst_parity_or_1436_eof_trivia(&wrong_eof, expected).is_err());
+    // Unexpected extra trailing leaf in expected is rejected.
+    let bad_expected = format!("{expected}\n n1048576~:[35,36) exp=0 f=[]");
+    assert!(
+        assert_config_document_cst_parity_or_1436_eof_trivia(got_pre_1436, &bad_expected).is_err()
+    );
+}
+
 #[test]
 fn v01_profile_scalar() {
     run_profile_v01("scalar");
@@ -1094,17 +1164,27 @@ fn assert_reopened_profile_av_output(config: &str, out: &str, bundle_modules_dig
     let expected_cst = reference_cst_report(locked.profile, &overlays_vec, src);
     let got_cst = section_between(out, "CST", "DIAGS");
     let got_diags = section_between(out, "DIAGS", "AST");
-    assert_eq!(
-        got_cst.trim_end().replace('\r', ""),
-        expected_cst
-            .split("DIAGS\n")
-            .next()
-            .unwrap()
-            .strip_prefix("CANON\n")
-            .unwrap()
-            .trim_end(),
-        "{config}: disk-reopened CST differs from Rust reference\nGOT:\n{got_cst}\nEXPECTED:\n{expected_cst}"
-    );
+    let got_cst_norm = got_cst.trim_end().replace('\r', "");
+    let exp_cst_norm = expected_cst
+        .split("DIAGS\n")
+        .next()
+        .unwrap()
+        .strip_prefix("CANON\n")
+        .unwrap()
+        .trim_end();
+    if config == "config-document" {
+        assert_config_document_cst_parity_or_1436_eof_trivia(&got_cst_norm, exp_cst_norm)
+            .unwrap_or_else(|e| {
+                panic!(
+                    "{config}: disk-reopened CST differs from Rust reference ({e})\nGOT:\n{got_cst}\nEXPECTED:\n{expected_cst}"
+                )
+            });
+    } else {
+        assert_eq!(
+            got_cst_norm, exp_cst_norm,
+            "{config}: disk-reopened CST differs from Rust reference\nGOT:\n{got_cst}\nEXPECTED:\n{expected_cst}"
+        );
+    }
     assert_eq!(
         diag_line_count(got_diags),
         0,

@@ -203,6 +203,215 @@ fn project_script_reads_large_unicode_env_and_prints_over_64kib() {
     );
     let stdout = String::from_utf8(report.console.expect("console").stdout).expect("utf8 stdout");
     let expected = payload.repeat(12);
-    assert!(stdout.len() > 65_536, "stdout must exceed 64 KiB, got {}", stdout.len());
+    assert!(
+        stdout.len() > 65_536,
+        "stdout must exceed 64 KiB, got {}",
+        stdout.len()
+    );
     assert_eq!(stdout.trim_end_matches('\n'), expected);
+}
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+static PROJECT_BUDGET_ENV_LOCK: Mutex<()> = Mutex::new(());
+
+struct ProjectBudgetEnvGuard(&'static str, Option<std::ffi::OsString>);
+
+impl ProjectBudgetEnvGuard {
+    fn set_var(key: &'static str, value: Option<&str>) -> Self {
+        let previous = std::env::var_os(key);
+        match value {
+            Some(v) => std::env::set_var(key, v),
+            None => std::env::remove_var(key),
+        }
+        Self(key, previous)
+    }
+    fn set(value: Option<&str>) -> Self {
+        Self::set_var(project_script::PROJECT_MAX_STEPS_ENV, value)
+    }
+}
+
+impl Drop for ProjectBudgetEnvGuard {
+    fn drop(&mut self) {
+        match self.1.take() {
+            Some(v) => std::env::set_var(self.0, v),
+            None => std::env::remove_var(self.0),
+        }
+    }
+}
+
+fn run_budget_source(source: &str, wall: Duration, cancel: Option<&AtomicBool>) -> AceRunReport {
+    let request = AceRequest {
+        console: true,
+        wall: Some(wall),
+        cancel,
+        ..AceRequest::simple("")
+    };
+    project_script::run(&[spec("main", source)], "app::main", &request, true, false)
+}
+
+#[test]
+fn project_step_budget_env_overrides_steps_and_restores_default() {
+    let _lock = PROJECT_BUDGET_ENV_LOCK.lock().unwrap();
+    let source = concat!(
+        "pub fn main() {\n",
+        "    var i = 0\n",
+        "    var acc = 0\n",
+        "    while i < 20000 {\n",
+        "        acc = (acc + i) % 10007\n",
+        "        i = i + 1\n",
+        "    }\n",
+        "    print(acc.to(str))\n",
+        "}\n",
+    );
+
+    {
+        let _env = ProjectBudgetEnvGuard::set(Some("10000"));
+        let report = run_budget_source(source, Duration::from_secs(8), None);
+        assert!(
+            matches!(&report.outcome, AceOutcome::ResourceDenied { kind, .. } if kind == "InstrSteps"),
+            "explicit 10k step budget must exhaust on this loop, got: {:?}",
+            report.outcome
+        );
+    }
+    {
+        let _env = ProjectBudgetEnvGuard::set(Some("2000000"));
+        let report = run_budget_source(source, Duration::from_secs(8), None);
+        assert!(
+            matches!(&report.outcome, AceOutcome::Success { steps, .. } if *steps > 10_000),
+            "explicit 2M budget must raise the local cap and complete, got: {:?}",
+            report.outcome
+        );
+        assert_eq!(
+            std::env::var(project_script::PROJECT_MAX_STEPS_ENV)
+                .ok()
+                .as_deref(),
+            Some("2000000"),
+            "runner must not mutate the host environment"
+        );
+    }
+    {
+        let _env = ProjectBudgetEnvGuard::set(None);
+        let report = run_budget_source(source, Duration::from_secs(8), None);
+        assert!(
+            matches!(report.outcome, AceOutcome::Success { .. }),
+            "unset budget after prior run returns to the default floor, got: {:?}",
+            report.outcome
+        );
+    }
+}
+
+#[test]
+fn project_step_budget_invalid_values_fall_back_and_keep_wall_and_cancel() {
+    let _lock = PROJECT_BUDGET_ENV_LOCK.lock().unwrap();
+    let finite = concat!(
+        "pub fn main() {\n",
+        "    var i = 0\n",
+        "    while i < 2000 {\n",
+        "        i = i + 1\n",
+        "    }\n",
+        "    print(i.to(str))\n",
+        "}\n",
+    );
+    for raw in [
+        Some(""),
+        Some("-5"),
+        Some("0"),
+        Some("abc"),
+        Some("1000000001"),
+        Some("999999999999999999999999"),
+    ] {
+        let _env = ProjectBudgetEnvGuard::set(raw);
+        let report = run_budget_source(finite, Duration::from_secs(8), None);
+        assert!(
+            matches!(report.outcome, AceOutcome::Success { .. }),
+            "invalid budget {raw:?} must fall back to the working default, got: {:?}",
+            report.outcome
+        );
+    }
+
+    let infinite = concat!(
+        "pub fn main() {\n",
+        "    var i = 0\n",
+        "    while i >= 0 {\n",
+        "        i = i + 1\n",
+        "    }\n",
+        "}\n",
+    );
+    {
+        let _env = ProjectBudgetEnvGuard::set(Some("500000000"));
+        let report = run_budget_source(infinite, Duration::from_millis(300), None);
+        assert!(
+            matches!(&report.outcome, AceOutcome::ResourceDenied { kind, .. } if kind.contains("Wall")),
+            "raised step budget must keep the wall budget, got: {:?}",
+            report.outcome
+        );
+    }
+    {
+        let _env = ProjectBudgetEnvGuard::set(Some("500000000"));
+        let timer_flag = Arc::new(AtomicBool::new(false));
+        let handle = std::thread::spawn({
+            let f = Arc::clone(&timer_flag);
+            move || {
+                std::thread::sleep(Duration::from_millis(100));
+                f.store(true, Ordering::SeqCst);
+            }
+        });
+        let report = run_budget_source(infinite, Duration::from_secs(8), Some(timer_flag.as_ref()));
+        handle.join().unwrap();
+        assert!(
+            matches!(report.outcome, AceOutcome::Cancelled),
+            "cancel must stay active with raised budget: {:?}",
+            report.outcome
+        );
+    }
+}
+
+#[test]
+fn project_slot_budget_explicit_limit_still_enforces_memory_and_fallback() {
+    let _lock = PROJECT_BUDGET_ENV_LOCK.lock().unwrap();
+    let source = concat!(
+        "pub fn main() {\n",
+        "    var xs []str = []\n",
+        "    var i = 0\n",
+        "    while i < 3000 {\n",
+        "        xs.push(\"abcdefghij0123456789\")\n",
+        "        i = i + 1\n",
+        "    }\n",
+        "    print(xs.len().to(str))\n",
+        "}\n",
+    );
+    {
+        let _slot =
+            ProjectBudgetEnvGuard::set_var(project_script::PROJECT_MAX_SLOT_BYTES_ENV, None);
+        let report = run_budget_source(source, Duration::from_secs(8), None);
+        assert!(
+            matches!(report.outcome, AceOutcome::Success { .. }),
+            "default 8 MiB slot budget must allow 3000 strings: {:?}",
+            report.outcome
+        );
+    }
+    {
+        let _slot = ProjectBudgetEnvGuard::set_var(
+            project_script::PROJECT_MAX_SLOT_BYTES_ENV,
+            Some("65536"),
+        );
+        let report = run_budget_source(source, Duration::from_secs(8), None);
+        assert!(
+            matches!(&report.outcome, AceOutcome::ResourceDenied { kind, .. } if kind == "SlotBytes"),
+            "explicit 64 KiB slot budget must still refuse live slot growth via SlotBytes, got: {:?}",
+            report.outcome
+        );
+    }
+    for raw in ["", "-1", "0", "abc", "268435457", "18446744073709551616"] {
+        let _slot =
+            ProjectBudgetEnvGuard::set_var(project_script::PROJECT_MAX_SLOT_BYTES_ENV, Some(raw));
+        let report = run_budget_source(source, Duration::from_secs(8), None);
+        assert!(
+            matches!(report.outcome, AceOutcome::Success { .. }),
+            "invalid slot budget {raw:?} must fall back to default 8 MiB (not relax or break), got: {:?}",
+            report.outcome
+        );
+    }
 }

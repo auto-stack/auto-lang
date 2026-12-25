@@ -1,6 +1,6 @@
 # ACE M2执行路线：完整语言到全部产品替换
 
-> **2026-12-13 · v0.6 联合路线。** 按 [1336 r5](../../plans/archive/1336-m2-retirement-tail-and-joint-acceptance.md) 只签 Windows，Linux 交 M3。1337 的适用结果已交 1336，M3-A 可复用语料。原 ACE 分期和 AACE 后移说法按历史阅读。[新版分工](ace-route-plan-map.md)单列 M6 互操作、M7 自举与 M8 生产替换。
+> **2026-12-13 · v0.6 联合路线。** 按 [1336 r5](../../plans/archive/1336-m2-retirement-tail-and-joint-acceptance.md) 只签 Windows，Linux 交 M3。1337 的适用结果已交 1336，M3-A 可复用语料。原 ACE 分期和 AACE 后移说法按历史阅读。[新版分工](ace-route-plan-map.md)单列 M6 互操作、M7 自举与 M8.5 生产替换。
 
 <a id="ace-m2-delivered-and-next"></a>
 
@@ -424,7 +424,7 @@ A期RG六条实际输入/oracle/owner与边界见Design55 §16.3：Man配置/CLI
 
 旧公开行为断言保强度；旧内部VM/emitter测试按不变量具名替代/退役，公共ABI/兼容格式保原门；旧bug/M1 NA/accepted-diff不自动变M2成功或豁免。拟新增跟踪ace-m2语料/适用性与父侧stage描述仍待实施，不能宣称新框架已存在。cargo t all不含ACE/外仓，cargo t ace也不代全产品/正式性能门，阶段在冻结SHA核实际覆盖并集且复用有效证据。
 
-AAC 的三代证据独立于 M2，联合 M7 承接三组件完整自举，M8 接管产品。原生机器码后端重写不列入 M2。
+AAC 的三代证据独立于 M2，联合 M7 承接三组件完整自举，M8.5 接管产品。原生机器码后端重写不列入 M2。
 
 ### 本轮文档静态核验收据（两阶段）
 

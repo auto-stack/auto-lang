@@ -1560,12 +1560,18 @@ mod plan910_tests {
         let ctx = GeneratedBuildContext::resolve(&project, &ws, WorkspaceRequirements::Ui).unwrap();
         assert!(matches!(ctx.mode, ContextMode::Development { .. }));
         let env_pairs = ctx.cargo_env();
+        // `flags_identity` injects the managed stack flag on MSVC only.
+        let managed_flag = if cfg!(all(windows, target_env = "msvc")) {
+            Some(MANAGED_MSVC_STACK_FLAG.to_string())
+        } else {
+            None
+        };
         assert_eq!(
             env_pairs
                 .iter()
                 .find(|(k, _)| k == "CARGO_ENCODED_RUSTFLAGS")
                 .map(|(_, v)| v.clone()),
-            Some(MANAGED_MSVC_STACK_FLAG.to_string())
+            managed_flag
         );
         assert!(env_pairs.iter().any(|(k, v)| k == "CARGO_TARGET_DIR"
             && v.replace('\\', "/").ends_with(&format!(

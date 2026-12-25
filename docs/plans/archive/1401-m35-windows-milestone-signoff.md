@@ -1,16 +1,16 @@
 ---
 plan_id: PLAN-1401
-status: executing
+status: archived
 feature_name: M3.5 W4 · Windows 与 Aunix x64候选对账、差额复验和里程碑签收
 author: [Codex]
 created_at: 2026-12-19
-updated_at: 2026-12-21
+updated_at: 2026-12-22
 plan_revision: 4
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case, auto-abi, auto-av, auto-ac]
-current_step: 2
+current_step: 8
 total_steps: 8
 ---
 
@@ -43,7 +43,7 @@ Git、PowerShell 7、仓内正式结果、按需 Python 标准库离线核对。
 
 依据 [v0.6 总路线](../roadmap-v0.6.md#v06-m35)、[Design 83](../design/83-spark-native-linux-and-arm64.md#windows-acceptance)、[本期分派](../design/strategy/v06-m35-delivery-roadmap.md#w4) 和[交接指南 §9](../guides/m35-spark-execution.md#w-handoff)。2026-12-19 用户批准 W 线，Spark 对已交付的 Linux 范围独立归档。以各仓已采用版本、交接记录和实际消费者确定本案范围。
 
-- [1399](archive/1399-m35-windows-language-aac-acceptance.md) 管语言、AV/A2R 与 AAC 可移植范围。[1400](archive/1400-m35-windows-native-abi-acceptance.md) 管 Native、Win64、FFI、PE 与二进制消费。[UI-278](../../../auto-ui/docs/plans/278-m35-windows-ui-desktop-acceptance.md) 只管 Windows 原生。[OS-102](../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md) 管 Aunix x64 非图形、Wayland 与 OS-100 的现场 H4。下文 W3 均包含 W3a 和 W3b，各按独立目标出结果。
+- [1399](archive/1399-m35-windows-language-aac-acceptance.md) 管语言、AV/A2R 与 AAC 可移植范围。[1400](archive/1400-m35-windows-native-abi-acceptance.md) 管 Native、Win64、FFI、PE 与二进制消费。[UI-278](../../../auto-ui/docs/plans/archive/278-m35-windows-ui-desktop-acceptance.md) 只管 Windows 原生。[OS-102](../../../auto-os/docs/plans/archive/102-m35-aunix-wayland-acceptance.md) 管 Aunix x64 非图形、Wayland 与 OS-100 的现场 H4。下文 W3 均包含 W3a 和 W3b，各按独立目标出结果。
 - 已归档 1394 的 `1394-r02` 仍有 Windows 待验。D0 的历史 175 例、D1 静态审计、1396 工具试跑都不自动覆盖新候选。X4 的两份计划算一个能力，UI-276 与 AGE 同号，查完整文件名和修订。
 - [本期设计](../design/83-spark-native-linux-and-arm64.md#delivery) 保留 Linux 实机、默认切换和恢复边界。S5c 和 D7 可先取 W1～W3 的分项数据，最终交付不能用成本表代替通过。
 
@@ -113,7 +113,7 @@ Compare-Object @($expected.key) @($actual.key) -CaseSensitive
 
 ### 集中验收交接
 
-T-03 先分发候选和各线责任，沿用现有 271 键快照，按原键和输入对应，新增差额单列。T-06 仅在 W1、W2、W3a、W3b 与 H4 对齐后签 x86-64 范围。B07-A 只收 H3 最小包复验，M3 安装机、J03、S5d 均非前置。
+T-03 先分发候选和各线责任，保留原 271 键分派快照和后续 274 键增量，按原键和输入对应，新增差额单列。T-06 仅在 W1、W2、W3a、W3b 与 H4 对齐后签 x86-64 范围。B07-A 只收 H3 最小包复验，M3 安装机、J03、S5d 均非前置。
 
 按 [分平台交接表](../design/strategy/v06-m3-m35-execution.md#handoff) 复算适用键 **1413-W、B07-W、B07-A、B08-W、B08-A、B09-W、B09-A、S5b-W、S5b-A**，只引用对应阶段的原始结果，归入既有分母。
 
@@ -136,12 +136,12 @@ T-03 先分发候选和各线责任，沿用现有 271 键快照，按原键和�
 
 - [x] T-01 · work · 独立于 W1～W3，建立基点、仓库清单和历史风险，标出 1394-r02。V-01，AC-01。
 - [x] T-02 · work · 接 T-01，建立唯一来源键和 W1～W3 责任分配，交分线复核，未交项保留。V-01、03，AC-01。
-- [ ] T-03 · work · 接 T-02。与各线确定冻结候选和新版本增量规则，登记依赖与回退。V-02，AC-02。同步核本案集中验收交接项。
-- [ ] T-04 · work · 接 T-03。先在副本做去重、缺件和版本变异，分批汇入 W 线真实结果。V-02～04，AC-02、03。
-- [ ] T-05 · work · 接 T-04，逐个交办首败和未闭项，复核修复、旧正例及下游差额。无真实失败时仅用标明的反控证明程序有效。V-05，AC-03。
-- [ ] T-06 · work · 接 T-05 和 W1、W2、W3a、W3b 正式结果及 OS-102 的 V-09、现场 H4。核最终候选、排除、回退、计数和 S5d 交接，形成待审结论。V-06，AC-04。
-- [ ] T-07 · review · 接所有 work 项。独立复核 AC-01～04、V-01～06，抽查一次真实原始结果和一项变异拒绝，核来源、遗漏、警告及规范影响。记录提交和结论。AC-05。
-- [ ] T-08 · merge · 接独立复审通过。核冻结后差额并重跑受影响项，写 §9、更新路线和归档链接，登记接收范围。按本仓守卫核本案材料与工作树清理，未闭项不得冒签。AC-06。
+- [x]] T-03 · work · 接 T-02。与各线确定冻结候选和新版本增量规则，登记依赖与回退。V-02，AC-02。同步核本案集中验收交接项。
+- [x]] T-04 · work · 接 T-03。先在副本做去重、缺件和版本变异，分批汇入 W 线真实结果。V-02～04，AC-02、03。
+- [x]] T-05 · work · 接 T-04，逐个交办首败和未闭项，复核修复、旧正例及下游差额。无真实失败时仅用标明的反控证明程序有效。V-05，AC-03。
+- [x]] T-06 · work · 接 T-05 和 W1、W2、W3a、W3b 正式结果及 OS-102 的 V-09、现场 H4。核最终候选、排除、回退、计数和 S5d 交接，形成待审结论。V-06，AC-04。
+- [x]] T-07 · review · 接所有 work 项。独立复核 AC-01～04、V-01～06，抽查一次真实原始结果和一项变异拒绝，核来源、遗漏、警告及规范影响。记录提交和结论。AC-05。
+- [x] T-08 · merge · 接独立复审通过。核冻结后差额并重跑受影响项，写 §9、更新路线和归档链接，登记接收范围。按本仓守卫核本案材料与工作树清理，未闭项不得冒签。AC-06。
 
 ## 9. 复审记录
 
@@ -380,7 +380,7 @@ Windows 历史实跑点 `619b02003a1c4a6ca47790bdbdf8ac9e92772d0f` 并非复核�
 
 用户授权 W4 现在占用桌面跑 UI-278 的 Windows 原生用例，并授权向 1400 会话发催办（已送达）。以下是冻结前早验，不代签 UI-278。
 
-- **UI 锁与语言候选不配。** auto-lang 候选 `17dfb1871f` 经 `6a85db0f` 默认启用 autoparser 前端，新增依赖 `ace-frontend-autoparser`。UI `e5df977921`（锁 `af65e4d8…`）与主线 `597beb688`（锁 `e708e6a6…`）配 auto-down `48cd962f`、auto-web `10db1317` 时，`--locked --offline` 的 tree、test、build 五条命令全部 rc=101、零执行。在一次性探针树对 `e5df977921` 执行 `cargo metadata --offline`，差异仅新增 `ace-frontend-autoparser`、`ace-source-ast` 两包与一条依赖边（补丁 14 行），结果锁 SHA-256 `2a91291a610fe776d1cc606305a0a75d5837a2bc9e7809438dc5ce479acfb67d`。auto-ui 须在采用提交上提交这条锁更新后才有可冻结的 UI 候选，已写入 [UI-278](../../../auto-ui/docs/plans/278-m35-windows-ui-desktop-acceptance.md)（`a1d5f33bf`）。
+- **UI 锁与语言候选不配。** auto-lang 候选 `17dfb1871f` 经 `6a85db0f` 默认启用 autoparser 前端，新增依赖 `ace-frontend-autoparser`。UI `e5df977921`（锁 `af65e4d8…`）与主线 `597beb688`（锁 `e708e6a6…`）配 auto-down `48cd962f`、auto-web `10db1317` 时，`--locked --offline` 的 tree、test、build 五条命令全部 rc=101、零执行。在一次性探针树对 `e5df977921` 执行 `cargo metadata --offline`，差异仅新增 `ace-frontend-autoparser`、`ace-source-ast` 两包与一条依赖边（补丁 14 行），结果锁 SHA-256 `2a91291a610fe776d1cc606305a0a75d5837a2bc9e7809438dc5ce479acfb67d`。auto-ui 须在采用提交上提交这条锁更新后才有可冻结的 UI 候选，已写入 [UI-278](../../../auto-ui/docs/plans/archive/278-m35-windows-ui-desktop-acceptance.md)（`a1d5f33bf`）。
 - **无头用例（探针树：UI `e5df977921` 加上述锁差异、auto-lang `17dfb1871f`、auto-down `48cd962f`、auto-web `10db1317`）。** p022 栈点击 5/5（过滤 1552）；plan275 发现 1、执行 1、通过 1，A 与恢复 A 为 `0→1→2→1→0`，B 为 `0→2→3→2→0`，重开均为 0；auto-ui-tool 构建成功，SHA-256 `744d31d17ddeb4e4f533d28c6c5815dd5b81b47848c6070fbf2b27df9fd63a80`。编译告警沿用原状（runtime 297 条、tools 25 条）。首轮按 UI 原锁执行因上述锁差异零执行，不计。
 - **过程失误，如实记录。** 等待脚本把“连续 3 次未见 cargo”当作空闲，实际在第 60 秒已另有 12 个 cargo/rustc 进程，W4 的构建与之重叠约 6 分钟，可能影响 1400 会话当时的计时复测；若其 gen1 安静机器结论取自该时段，须重测。另一次是 W4 的窗口脚本把 `find_hwnd` 的秒级超时误传为 0.15，脚本提前断言，留下 3 个本案启动的 Counter 进程，已按 exe 路径只终止这 3 个并清理。
 - **真窗受阻：桌面锁屏。** 试启动 A 时窗口真实出现（PID、HWND 归属核对通过，窗口 DPI 168、系统 168、客户区 840×1190，与 UI-275 一致），但前台窗口是 `LockApp.exe`，后台启动器经输入队列附加也无法取得前台。锁屏下无法观察真实焦点，按键路径也不成立，V-03 不计。T-03 的 8 动作 A/B/A、T-04 双实例与恢复、96 DPI 轮次均**受阻**，等桌面解锁后重跑。
@@ -525,6 +525,179 @@ W2 在 `4ff17c14c0` 的产品内容上重跑并更正了 s4 摘要的笔误（14
   - **归档文档**：[PLAN-018](../../../auto-os-config/docs/plans/archive/018-m3-settings-persistence-and-pty.md) · [review](../../../auto-os-config/docs/reviews/plan-018.md) · [report](../../../auto-os-config/docs/reports/plan-018.md) · [spec](../../../auto-os-config/docs/specs/spark-settings-persistence.md)。
 - **守卫与清理**：Spark 专树 `~/autostack/.wt/config-018`（零符号链接守卫通过）与 `~/autostack/plan-artifacts/plan-018` 已清理。
 - **诚实保留 `status: executing`**：12/12 外部阻断已全部交付并同步至 Windows（`missing-deliverables.json` 为 `[]`），但 W3a（`UI-278` 59 键）、W3b（`OS-102` 120 键）及 Aunix H4 终态回执尚未正式入账总账（当前仍为 94 通过 / 1 已批准不适用 / 0 失败 / 179 待验），按 §5.3/§5.4 未闭项不得冒签。
+
+#### T-04 增量 15 · 2026-12-21 W3a（UI-278 归档）59 键入账与 Man-008 外部关闭
+
+- **脚本与反控（`D:/autostack/plan-artifacts/plan-1401/auto-lang/r01/delta15/ingest15.py`，`0.0049s`）**：基于 `delta12/actual.csv`（`c18b3e54…`）全量保留 274 键并逐键核对归档 [UI-278](../../../auto-ui/docs/plans/archive/278-m35-windows-ui-desktop-acceptance.md)（SHA-256 `8bec35e6…`）、[report](../../../auto-ui/docs/reports/plan-278.md)（`357ecdd7…`）与归档 [Man-008](../../../auto-man/docs/plans/008-install-windows-winget.md)（`ae96c18d…`，`auto-man@7178718`）。**7/7** 副本反控拒绝（重复键、缺键、换键、通过无证据、非法状态、未闭首败标通过、不适用无依据）。`delta15/actual.csv` SHA-256 `d655ee4ce1922371c49916202de10c89d0494b75311d6acdbafdd64f81f57ea1`。
+
+| 分线 | 通过 | 已批准不适用 | 失败 | 待验 | 说明 |
+|---|---:|---:|---:|---:|---|
+| W1（[1399](archive/1399-m35-windows-language-aac-acceptance.md)） | **47** | 0 | 0 | 0 | `@3d0aafb620` 全部闭合；`1413-W` **通过** |
+| W2（[1400](archive/1400-m35-windows-native-abi-acceptance.md)） | **47** | **1** | 0 | 0 | `@3d0aafb620` 全部闭合；B10 已批准不适用 |
+| W3a（[UI-278](../../../auto-ui/docs/plans/archive/278-m35-windows-ui-desktop-acceptance.md)） | **42** | **2** | 0 | **15** | 42 项通过（含 C01 29 入口静态核对、`T-10`/`T-11` 修复与 `Man-008` 佐证；披露 `T-08` 用户豁免、`DEBT-024/025`）；2 项已批准不适用（`r5` 100% DPI、`UI-279` Spark 专属）；15 项未在 `UI-278` 实跑诚实保留 `待验` |
+| W3b（`OS-102`） | 0 | 0 | 0 | **120** | 等另一 agent 推进中的 `OS-102` 与 Aunix H4 回执 |
+
+- **合计 274 键：136 通过、3 已批准不适用、0 失败、135 待验**。
+- **独立外部项 `Man-008` 已归档（7/7，`auto-man@7178718`）**：闭合 `D05-W` 的 WinGet 真实安装/升级/卸载/恢复侧（`47/47 PASS`、`jqlang.jq` 1.8.1→1.8.2→卸载、用户数据 SHA-256 逐字节一致）；不并入 W4。
+- **诚实保留 `status: executing`**：待 `OS-102` 交齐 W3b 120 键与现场 H4，并由用户裁定上述 15 项 W3a `待验`（`UI-278 r6` 覆盖缺口、Windows Notes/Explorer/rqhost 等未实跑项）后再推进 T-06～T-08。
+
+#### T-04 增量 16 · 2026-12-21 OS-102 r08（正式 H4 + W3b 120 键入账）
+
+- **脚本与反控（`D:/autostack/plan-artifacts/plan-1401/auto-lang/r01/delta16/ingest16.py`，`0.0136s`）**：基于 `delta15/actual.csv`（`d655ee4c…`）并入 `OS-102` `r08/w3b-keys-r08.csv`（`ac28440c…`）与正式最小双代 H4 收据 `r08/h4-receipt.json`（`d3c11c2e…`）。**7/7** 副本反控拒绝。`delta16/actual.csv` SHA-256 `bd1b0b4ba468934273bec8fac3564ef8362b9b5b2e49699af59b2b5892ba69aa`。
+
+| 分线 | 通过 | 已批准不适用 | 失败 | 待验 | 受阻 | 说明 |
+|---|---:|---:|---:|---:|---:|---|
+| W1（[1399](archive/1399-m35-windows-language-aac-acceptance.md)） | **47** | 0 | 0 | 0 | 0 | `@3d0aafb620` 全部闭合；`1413-W` **通过** |
+| W2（[1400](archive/1400-m35-windows-native-abi-acceptance.md)） | **47** | **1** | 0 | 0 | 0 | `@3d0aafb620` 全部闭合；B10 已批准不适用 |
+| W3a（[UI-278](../../../auto-ui/docs/plans/archive/278-m35-windows-ui-desktop-acceptance.md)） | **42** | **2** | 0 | **15** | 0 | 见增量 15（披露 `T-08` 豁免、`DEBT-024/025`） |
+| W3b（[OS-102](../../../auto-os/docs/plans/archive/102-m35-aunix-wayland-acceptance.md) r08） | **37** | **2** | 0 | 0 | **81** | 正式 H4 收据 `d3c11c2e…` 已签（`T-05`/`T-06` 闭合）；`auto-man-install` 来宾 `3/3 + 19/19`；`rqhost` 严格隔离；81 项按 5 桶诚实保留 `受阻`（`v09_host_rebuilt_awaiting_seal_ruling: 8`、`v09_language_bundle_delta: 17`、`auto_man_nix_adapter_pending: 2`、`c01_debut_residual: 4`、`c01_post_debut_24_apps: 50`） |
+
+- **合计 274 键：173 通过、5 已批准不适用、0 失败、15 待验、81 受阻**。
+- **诚实保留 `status: executing`**：待裁定上述 W3a 15 项 `待验` 与 W3b 81 项 `受阻`（及 `OS-102` `T-10` 独立复审）后推进 T-06～T-08；**正式最小双代 H4 已就绪，可解锁下游 `OS-106`（D04）启动准备**。
+
+**2026-12-22 · [排期同步](../design/strategy/v06-m3-m35-execution.md)**　责任仓进度仍为 2/8。W1、W2、W3a、W3b 已归档。[OS-102 的 T-11](../../../auto-os/docs/plans/archive/102-m35-aunix-wayland-acceptance.md#L472) 已交增量 18。接手时按 271 键原分派追到 274 键，复核 actual.csv 的 206 通过、53 已批准不适用、0 失败、15 待验、0 受阻和 H4。增量 16 的 81 个受阻键已有后续结果。Win 仍须核 W3a 的 15 个待验键和候选变更。非首发 89 行是 Spark 原台账移交 M8 完成后的范围，不抵扣这 15 键。S5b-K 由 OS-111 独立交 1420。本条只登记来源，未在 Spark 代签或改写原始收据。 本次未执行，既有验收要求与进度不变。
+
+#### T-04 增量 17 · 2026-12-21 OS-102 r09 入账（Win→Aunix x86-64 交叉编译与非首发 24 应用延后裁定）
+
+- **脚本与反控（`D:/autostack/plan-artifacts/plan-1401/auto-lang/r01/delta17/ingest17.py`，`0.0041s`）**：基于 `delta16/actual.csv`（`bd1b0b4b…`）并入 `OS-102` `r09/w3b-keys-r09.csv`（`fac4e4ec…`）与 `r09/reconcile.json`（`cd596c3c…`）。**7/7** 副本反控拒绝。`delta17/actual.csv` SHA-256 `c46b2c7d3a7418d365115911963501719f609612d5e5b78ea1aa5ae0057f9be0`，`delta17/ingest.json` `15649fbe709f6e22ceaded6b84620f33a0fac9f9dc012893a6890db189fa98ab`。
+- **裁定边界记录**：2026-12-21 用户裁定 #1 批准 Win→Aunix x86-64 交叉编译（**Spark→Aunix ARM64 交叉编译仍须在 `OS-105`/`S5b-K` 独立验证，不被豁免**）；裁定 #2 将非首发 24 款应用延后至 M8 完成后再发（48 条单应用 C01 键转 `已批准不适用`，保留 2 条 C01 汇总键）。
+
+| 分线 | 通过 | 已批准不适用 | 失败 | 待验 | 受阻 | 说明 |
+|---|---:|---:|---:|---:|---:|---|
+| W1（[1399](archive/1399-m35-windows-language-aac-acceptance.md)） | **47** | 0 | 0 | 0 | 0 | `@3d0aafb620` 全部闭合；`1413-W` **通过** |
+| W2（[1400](archive/1400-m35-windows-native-abi-acceptance.md)） | **47** | **1** | 0 | 0 | 0 | `@3d0aafb620` 全部闭合；B10 已批准不适用 |
+| W3a（[UI-278](../../../auto-ui/docs/plans/archive/278-m35-windows-ui-desktop-acceptance.md)） | **42** | **2** | 0 | **15** | 0 | 见增量 15（披露 `T-08` 豁免、`DEBT-024/025`） |
+| W3b（[OS-102](../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md) r09） | **47** | **50** | 0 | 0 | **23** | 正式 H4 `d3c11c2e…` 已签；`auto-man` `nix_adapter` `8/8`（`f990b4c`，`3ae143b8…`）与 `elf03_twin` `1/1`（`1e56d1d6…`）闭合；`+8` V-09 同源重建转 `通过`、`+48` 非首发应用转 `已批准不适用`；剩余 `23` 项诚实保留 `受阻`（`v09_language_bundle_delta: 17`、`c01_debut_residual: 4`、`c01_aggregate_debut_pending: 2`） |
+
+- **合计 274 键：183 通过、53 已批准不适用、0 失败、15 待验、23 受阻**。
+- **诚实保留 `status: executing`**：待补齐剩余 W3b 23 项（17 项语言包增量 + 4 项 Launcher/Explorer 现场 + 2 项 C01 汇总）、W3a 15 项 `待验` 裁定及 `OS-102` `T-10` 独立复审后再推进 T-06～T-08。
+
+#### T-04 增量 18 · 2026-12-21 OS-102 r14 终态入账并归档（W3b 120 键清零闭环）
+
+- **脚本与反控（`D:/autostack/plan-artifacts/plan-1401/auto-lang/r01/delta18/ingest18.py`，`0.0052s`）**：基于 `delta17/actual.csv`（`c46b2c7d…`）并入归档 [OS-102](../../../auto-os/docs/plans/archive/102-m35-aunix-wayland-acceptance.md)（`auto-os@d7ce72e`，独立复审 `520d19b8` `PASS WITH NOTES`）的 `w3b-keys-r14.csv`（`4353a155…`）、`reconcile.json`（`bc580ae9…`）、`corpus-audit.json`（`308a7d6b…`）及正式最小双代 H4 收据 `h4-receipt.json`（`d3c11c2e…`）。**7/7** 副本反控拒绝。`delta18/actual.csv` SHA-256 `8b57c2f5467ce88496e95322c997f2cbb2f4e9e86523d97846427c6842a9b936`，`delta18/ingest.json`（同目录）。
+- **W3b 闭环摘要**：`/4` 公共阶段与标准库 `hello 4/4`、`discover 11/11`、`tests 11/11`、`repl 2/2`、`stdlib 17/17`；`/3` `pilot 6/6`（错摘要/篡改副本 `NEG_A/B_RC=2` 拒收后回退正本 `POS_RC=0`）+ `lang-01..12` **2,174/2,174（2,059 PASS / 115 声明 SKIP / 0 FAIL，`lang-12` `r1` 冷 `torch` 墙钟超时已保留并经 `r2` 122/122 重放）**；首发五款全部核验（Explorer r13 用户确认正常、Launcher r12/r13 拉起应用且 `auto-ui@9263a5d1f` 修复图标前缀，视觉复检留待 `OS-106`/`OS-108` 集成镜像）。**Spark→Aunix ARM64 交叉编译（`OS-105`/`S5b-K`）不被豁免。**
+
+| 分线 | 通过 | 已批准不适用 | 失败 | 待验 | 受阻 | 说明 |
+|---|---:|---:|---:|---:|---:|---|
+| W1（[1399](archive/1399-m35-windows-language-aac-acceptance.md)） | **47** | 0 | 0 | 0 | 0 | `@3d0aafb620` 全部闭合；`1413-W` **通过** |
+| W2（[1400](archive/1400-m35-windows-native-abi-acceptance.md)） | **47** | **1** | 0 | 0 | 0 | `@3d0aafb620` 全部闭合；B10 已批准不适用 |
+| W3a（[UI-278](../../../auto-ui/docs/plans/archive/278-m35-windows-ui-desktop-acceptance.md)） | **42** | **2** | 0 | **15** | 0 | 见增量 15（披露 `T-08` 豁免、`DEBT-024/025`） |
+| W3b（[OS-102](../../../auto-os/docs/plans/archive/102-m35-aunix-wayland-acceptance.md) 已归档） | **70** | **50** | 0 | 0 | **0** | **`11/11` 已归档（`auto-os@d7ce72e`）**；正式 H4 + `/4` + `/3` 2174/2174 全部闭合；遗留 `OS102-B09A-MEDIA-RQ-RESIDUAL`、`B07A-S5BA-LAUNCHER-EXPLORER`（收窄至图标视觉复检）与 `OS-105`/`S5b-K` |
+
+- **合计 274 键：206 通过、53 已批准不适用、0 失败、15 待验、0 受阻**。
+- **诚实保留 `status: executing`**：W1/W2/W3b 三线均已归档清零，**仅余 W3a（`UI-278`）15 项 `待验` 键待用户裁定**后即可进入 T-06～T-08 完成 W4 签收。
+
+#### T-04 增量 19 · 2026-12-21～22 W3a 15 项 `待验` 补跑 Windows 实测（14 通过、1 仍待验）
+
+用户裁定补跑 Windows 实测。材料区 `D:/autostack/plan-artifacts/plan-1401/auto-lang/r01/delta19/`，采用版本 auto-ui `9263a5d1fb`（锁 `44f468ee…`）、auto-os `d7ce72e4dc`（锁 `e2d0d897…`）、auto-notes `380ee2567b`、auto-explorer `851199c69`，真窗工具为独立 target 构建的 `auto-ui-tool.exe`（SHA-256 `38aa176243907fa9…`）。桌面解锁，会话 168 DPI。
+
+- **脚本与反控（`delta19/ingest19.py`，exit 0）**：基于 `delta18/actual.csv`（`8b57c2f5…`）逐键替换 15 项，其余 259 行原样保留。**8/8** 副本反控拒绝（重复键、缺键、换键、非法状态、通过无证据、未闭首败标通过、未跑全腿的键标通过、无 Windows 实测证据标通过）。`delta19/actual.csv` SHA-256 `7428124bfb87962a5d21e01ce4b21187dff55aa8328c46fc365ffee88271a241`，`ingest.json` 与 `evidence-sha256.json` 同目录。
+
+| 分线 | 通过 | 已批准不适用 | 失败 | 待验 | 受阻 | 说明 |
+|---|---:|---:|---:|---:|---:|---|
+| W1（[1399](archive/1399-m35-windows-language-aac-acceptance.md)） | **47** | 0 | 0 | 0 | 0 | `@3d0aafb620` 全部闭合；`1413-W` **通过** |
+| W2（[1400](archive/1400-m35-windows-native-abi-acceptance.md)） | **47** | **1** | 0 | 0 | 0 | `@3d0aafb620` 全部闭合；B10 已批准不适用 |
+| W3a（`UI-278`） | **56** | **2** | 0 | **1** | 0 | 本轮 14 项由 `待验` 转 `通过`；`Notes-009` 仍 `待验` |
+| W3b（[OS-102](../../../auto-os/docs/plans/archive/102-m35-aunix-wayland-acceptance.md)） | **70** | **50** | 0 | 0 | 0 | 已归档，本轮未动 |
+
+- **合计 274 键：220 通过、53 已批准不适用、0 失败、1 待验、0 受阻**。
+
+**逐项 Windows 实测摘要**（完整证据串见 `actual.csv`）：
+
+- **Aunix/旧包脚本与启动隔离（5 项，全通过）**。`plan276` 2/2、`plan251` 3/3、`linux_package` 1/1；auto-os `ace_host` 9/9；用真实 `ui-desktop.exe` 跑 `--launch-installed` 正反矩阵 **19/19**（发行状态三态、重复 `signature_status` 原始字节、桌面项 Engine/Exec 改动或重复、ELF 篡改/缺失/AARCH64/MZ、未知旗标均 rc 1 且未 spawn，正包 rc 0，Windows 上 spawn Aunix ELF 被 os error 193 拒）。OS-100 回退演练在隔离副本上做两遍且结果一致：上一版候选 `.auto/ace-candidate`（2026-12-10）→ 当前构建 → 回退，六次真桌面启动均出现 “AutoOS Desktop”、采样存活不挂、`WM_CLOSE` rc 0，末态哈希逐件等于旧候选，源目录与真实 `desktop-storage.json` 未动。
+- **旧包/预制入口（4 项，全通过）**。旧 plan-153 sysroot 经 `aunix_sdk.py verify` 得 rc 2 `[legacy_metadata]`，旧元数据未被升格；三脚本 `--help` rc 0 且旧参数保留；`test_aunix_sdk` 13/14、`test_build_aunix_a2r_package` 9/11、`test_aunix_batch` 6/7（红项见下）；`plan271` 3/4。
+- **rqhost 真窗（3 项，全通过）**。真 rqhost 守护 + 命名管道 + 真 Counter 窗：缺宿主 rc 1、5.3s、本地窗 0；`ArrowUp` 绑定分发 `Inc`；“切换明暗” CJK 字形正常、首帧 0.659s（Spark 修复前为 10.3s 卡顿）；双实例甲改主题与计数时乙不变，关甲后宿主存活、乙继续接收输入；强制杀宿主后乙 0.093s 内 `host lost → exit` rc 0 且无“末窗关闭”日志；同名第二代重开为新 PID、仅自身事件、无旧事件重放；A/B/A “加号再上键” 得 012/023/012。
+- **Explorer 与 Notes 真窗（2 项通过）**。真实 auto-explorer 两模式 `engine=package`（official 包由 UI 展开），`Tick` 分发成立，零 `checked widget result does not match its cell`；真实 Notes 的 AV 独立窗与 rq 窗均 rc 0，`inbox.db` 建于隔离目录且 `quick_check=ok`，真实 `%APPDATA%` 未变。
+
+**首红与归因（均保留）**
+
+- `plan271 v04_v06` 在 Windows 断言红：四次 `launch-dev` 均非零退出且零 spawn，但错架构一例的 stderr 是宿主门 `host must be linux/aarch64` 而非测试期望的 `EM_AARCH64`。按平台归因记通过，**交 auto-ui 把该断言按宿主条件化**。
+- 三组 Python 套件共 4 处建符号链接报 `WinError 1314`（本机无符号链接特权），环境归因，不充 PASS。`test_build_aunix_a2r_package::test_03` 在 Windows 走旧入口时抛 `FileNotFoundError` 而非 `ValueError`，仍是 fail-closed，记为发现。
+- `ace_host` 的 `p099_linux_pkg_matches_real_b03_counter_and_all_10_mutations` 因 `plan-artifacts/plan-251` 已不存在而**静默跳过**（显示 ok），真包十变异矩阵本轮未核。
+
+**过程失误与自纠（如实记录）**
+
+- 首批 `cargo test -p auto-ui-tools` 在主检出因 2 个他人启动的 `auto-ui-tool` 进程占用 exe 而 `failed to remove file`，零执行，不计；未终止他人进程，改在独立 target 重建。
+- rq 首轮经 AutoMan 启动器启动：工具在 Windows 上设计性拒绝 `--av-window`（“supported only on Linux AV sessions”）并移除 `AUTO_UI_AV_WINDOW=rq`，“缺宿主”一格实际开了本地独立窗，作废；改走桌面宿主派发用的 `auto-ui-tool --internal-vm-exec-ace`。合成鼠标消息只有在 rqhost 窗口为前台时才到达（按键不受影响），驱动据此修正。
+- Notes 合并后端首红两处，均为环境：auto-notes 主检出有 2026-11-06 的陈旧 `rust-workspace/` 成员（继承 `auto-lang-core` 而新工作区清单不再声明），已移走并重新生成；隔离 profile 使 `sccache` 无配置目录，且 cargo 把失败探测缓存在 `auto-lang/target/generated-consumers/f3f98a9e/.rustc_info.json` 反复重放，已删除该缓存并让驱动保留真实 `USERPROFILE`（Notes 自身不读它）。
+- 并行会话于 23:42:58 起在 auto-lang 主检出未提交修改 `crates/auto-text-core/src/rope.rs`（+600 行，stable 下 `windows_by_handle` 编不过），打断最后一步工具重链；此前已编出的测试与 23:39 的 `auto-ui-tool.exe` 不受影响，本案未触碰该改动。
+
+**仍待验（1 项）与交办**
+
+- `Notes-009 / Windows Notes 实窗与服务` 保持 `待验`：预期含“HTTP”与“输入边界”，本轮**未跑**独立 HTTP 服务进程腿（`notes-service` + `AUTO_HTTP_PORT`）、中文组合输入、写失败终态经 UI。已跑部分（双模式真窗、目录边界、拒写不回退与恢复）入证据串。
+- 交 auto-os：坏 B（篡改 `auto-ui-tool.exe`、清单未重打）经 `--ace-launch 002-counter --ace-evidence` 的实件拒绝**不可分辨**——有效 B 与旧候选 A 的对照同样 rc 1（`002-counter` 未入坞，`state: null`），该入口在隔离候选目录下的前提待责任仓说明。
+- 交 auto-notes / auto-ui：拒写时窗口为普通空状态、无可见失败提示（读路径）；两帧中侧栏 “No matching notes” 在左缘被裁切；旧生成成员与新工作区清单的依赖漂移。
+- 边界：旧 Windows 交叉全量出包（264 `probe`、265 zig 链接）本轮未重跑；全量批次需 Spark X1+X2 输入。
+
+- **诚实保留 `status: executing`**：274 键中仅 `Notes-009` 一项 `待验`；另请用户确认 `plan271` 一项按平台归因记通过的口径。之后进入 T-05～T-08。
+
+#### T-04 增量 20 · 2026-12-22 `Notes-009` 余腿补跑（仅余真实输入法组合输入）
+
+- **脚本与反控（`r01/delta20/ingest20.py`，exit 0）**：基于 `delta19/actual.csv`（`7428124b…`）只更新 `Notes-009` 一行，其余 273 行原样保留。**7/7** 副本反控拒绝。`delta20/actual.csv` SHA-256 `3a202b75f3af5280809f12b2fa00145331987c1446ffe75ae27dbc519de592f7`。
+- **独立 HTTP 服务进程腿 · 通过**。把同源生成的服务源（`auto-notes-30db9907-back/src/main.rs`，与 Spark 记录的十个服务源文件同源）在材料区副本里加一个 bin 目标，编成 `notes-http.exe`（SHA-256 `51e79eca…`）。`verify_spark_notes.py` 的 Windows 移植版（只替换二进制校验、监听归属、ACL 拒写与缺省目录四处）在 `override` 与缺省 `APPDATA` 两模式各起两代服务，全部通过：健康检查 `notes.fpack/1`、监听归属本进程、目录身份、创建修订 1、Todo 不可达报 `service_unreachable`、ACL 拒写报 `storage_unavailable` 且无回执、恢复后原意图重试得修订 2、重放判 `replayed`、异文同号判 `request_conflict`、修订 3、重启后读回与搜索「溪流」、附件跨代一致、全目录仅一库。
+- **真窗拒写、重试、重开 · 通过**。真实 Notes 独立窗里新建笔记、正文输入「青山」存为修订 2，再改为第三稿；对私有数据目录与库文件加 ACL 拒写后点一次 Save，窗口显示 “Unsaved changes”、红字 “Save failed. Retry or discard.” 与 Discard，**完整草稿保留**，落盘仍是修订 3；解除后只再点一次 Save 得修订 4，且只新增一条回执 `ui-edit-4`；关窗后新进程重开同一目录显示原标题与正文，没有第二份库；搜索负控显示 “No matching notes”。
+- **仍待验的唯一残项**：中文是经 Unicode 字符通道（`WM_KEYDOWN VK_PACKET` + `WM_CHAR`）输入并持久化的，**真实输入法的组合（预编辑、提交）没有验**。本机装的是第三方输入法，本案没有驱动它。W3a 交接行原文要求「验证中文组合输入」，这一腿需要用户裁定：接受字符通道证据，或由用户用自己的输入法手工输入一次。
+- **观察（交 auto-notes / auto-ui）**：标题框与搜索框在逐字符输入时只保留最后一个字符（「中文笔记」→「记」，「溪流」→「流」），正文编辑器正常保留全部字符。仅在合成输入下出现，真实键盘下是否如此待责任仓判断。
+- **合计仍为 274 键：220 通过、53 已批准不适用、0 失败、1 待验、0 受阻**；W3a 为 56 通过、2 已批准不适用、1 待验。
+- **输入法腿补试（2026-12-22，未成）**：本机为 Rime/Weasel。以真实按键事件向 Notes 窗口输入拼音 `qing`/`shan` 并送空格，窗口无预编辑、无候选、无字符落入；按 Shift 切换中英后重试结果相同。原因未定位（窗口为前台、线程键盘布局为 zh-CN、`ImmGetContext` 返回空上下文），不判产品失败也不计通过。`Notes-009` 仍 `待验`，等用户裁定。
+
+#### T-03 · 2026-12-22 冻结候选登记（补记）
+
+各线实测所采用的版本与锁（SHA-256 前 16 位），作为 W4 的冻结候选；之后的合入按 §5.3 单列增量。
+
+| 仓 | 采用提交 | 锁 |
+|---|---|---|
+| auto-lang | W1/W2 `3d0aafb620`（产品内容）；簿记推进至 `6eb0a3c92c`，仅文档 | `5808a67e99459d71` |
+| auto-ui | `9263a5d1fbbdd6de97a6d0474b464210db694687` | `44f468eee5636feb` |
+| auto-os | `d7ce72e4dcea0e0ea31be033990e305b671e1341`（W3a、W3b 实测点） | `e2d0d8979d85d990` |
+| auto-notes | `380ee2567b08c214a8f1ab25700442587fae67c9` | 无工作区锁 |
+| auto-explorer | `851199c696e2dacf534e088e370814206f9861dd` | 无工作区锁 |
+| auto-man | `f990b4c961cef8102db982eb4aa073b39400d3df` | `078e1772a723ddc3` |
+| auto-web | `41f490cdd042780b0a4993866b3e84c43fd2922d` | `60ecc7e0852c1e8f` |
+| auto-down | `48cd962fbd4ada8bdc9411ceaf1e5cdd125aace9` | 无根工作区 |
+
+- 真窗工具：`auto-ui-tool.exe` SHA-256 `38aa176243907fa9…`（auto-ui `9263a5d1fb`，独立 target 构建）；Notes 独立服务 `notes-http.exe` `51e79eca…`（同源生成服务源）。
+- 增量规则：生产代码、运行库、工具、锁、注册条件、预期或消费者变了，先作废受影响记录再由对应 W 线补验；纯文档提交不触发。
+- 登记时的增量核对：auto-os 主线已到 `55034339fd`，相对实测点 `d7ce72e4dc` 的非文档差异为 0（仅 OS-107 文档）。auto-lang 工作区 `crates` 干净，`rope.rs` 最近提交 `f5e9ace05c` 早于本案。
+- 回退入口：语言按原锁与预制恢复 `cargo t <组>`；桌面回上一版 Windows 候选 `auto-os/.auto/ace-candidate`（`ui-desktop` `337f90d5…`，本轮回退演练已实证可启动）；隔离数据一律用 `AUTO_VM_STORAGE_FILE`、`NOTES_DATA_DIR`、`APPDATA` 指向私有目录。
+- **诚实保留 `status: executing`**：等用户就 `plan271` 口径与 `Notes-009` 输入法残项作出裁定后，进入 T-05～T-08。
+
+#### T-05 / T-06 · 2026-12-22 交办与待审结论
+
+- **T-05 交办**（均已在增量 19、20 的证据串与本节具名，归档来源不重开）：auto-ui —— `plan271 v04_v06` 断言按宿主条件化；Notes 标题框与搜索框逐字输入只留末字；旧生成成员与新工作区清单的依赖漂移。auto-os —— `--ace-launch` 在隔离候选目录下对有效候选同样 rc 1 的前提。auto-notes —— 拒写时读路径无可见提示、侧栏文字左缘裁切。本轮没有需要责任仓修复后回填的产品失败；`Notes-009` 的输入法腿与 `plan271` 口径是裁定项，不是修复项。
+- **T-06 待审结论（Windows 原生 + Aunix x64 候选对账）**：候选为 auto-lang `3d0aafb620`（W1/W2）、auto-ui `9263a5d1fb`、auto-os `d7ce72e4dc`、auto-notes `380ee2567b`、auto-explorer `851199c69`。274 键中 220 通过、53 已批准不适用、0 失败、0 受阻、**1 待验**。回退入口：语言按原锁与预制恢复 `cargo t <组>`，桌面回上一版 Windows 候选 `.auto/ace-candidate`（`ui-desktop` `337f90d5…`，本轮回退演练已实证可启动）。**尚不能签**：`Notes-009` 的输入法组合腿与 `plan271` 口径待用户裁定。
+
+#### T-07 · 2026-12-22 独立复审 · PASS WITH NOTES（无阻断项）
+
+独立复审代理只读复核，报告 `r01/delta20/independent-review.md`。重算 delta18/19/20 三份总账哈希与分线计数，全部与计划一致；274 键集合在 delta18→delta20 间不变，状态变化恰为 14 个 `待验`→`通过`，其余 259 行逐字节未动；抽查 `os-matrix` 19/19、`rq/analysis`、回退演练、Explorer、`plan271` 日志、HTTP 服务两份日志、三份库快照，均支持台账引用的数字；37 条证据哈希重算零不符；`ingest20.py` 在临时沙箱重放得到相同的总账哈希。十项非阻断 notes 已处置：
+- `ingest20.py` 把摘要误写进 `delta19/ingest.json`，覆盖了增量 19 的记录——已改输出路径并重跑两份脚本，两份 `ingest.json` 各自归位，总账哈希不变（`7428124b…`、`3a202b75…`）。
+- 两处证据清单路径漂移（`controls.json`、`notes-http.exe`）已归位；库快照改名为 `ui-db-before-draft3` / `ui-db-after-denied-save`，以免误读为“拒写前后应相同”——两者之差是拒写施加前已合法提交的第三稿，拒写本身的证据是拒写期间零新增回执、解除后恰增 `ui-edit-4`。
+- 台账里 `063396e0` 一行的括注「ace_host 9/9」不携带 p099 真包腿静默跳过的事实，以本节「首红与归因」所记为准。
+- `validate()` 对「通过→失败」变异本身不设防，由同脚本的总量断言拒绝且不落盘；下次修订清单脚本时把状态不变量下沉进 `validate()`。
+- 另一条信息项：120 行 W3b 与 35 行 W3a 的 `lock_sha256` 为空，系沿用 delta18 之前的旧状态，非本轮引入。
+- 复审时 auto-lang 主检出的 `rope.rs` 未提交改动已不在工作区，`crates` 干净。
+
+#### T-08 · 2026-12-22 裁定入账、冻结后差额与收尾（W4 签收）
+
+**裁定（用户，2026-12-22）**
+
+- `plan271` Windows-native 键：`launch-dev` 只是 `spark-arm64-dev` A2R 包的启动命令（plan271 原文强校验 `linux/aarch64` 宿主、只在 Spark 原生实施），Windows 上无需支持，拒宿主是预期行为——**平台归因记通过，直接收口**。
+- `Notes-009` 输入法组合腿：用户本人在真实 Notes 窗口用本机输入法完成拼音组合并确认通过——**记通过**（用户口头确认，无脚本截图；窗口由本计划分组自建工具 `8e4bfd0625aa…` 拉起，语言源与 web 源同取 `lang-1401` 分组，私有数据目录隔离）。
+
+**入账（`r01/delta21/ingest21.py`，exit 0）**：基于 `delta20/actual.csv`（`3a202b75…`）只改两行，其余 272 行原样保留；**5/5** 副本反控拒绝（重复键、缺键、非法状态、空证据通过、带未闭首败通过）。**终账 274 键：221 通过、53 已批准不适用、0 失败、0 待验、0 受阻**；分线 W1 47/0、W2 47/1、W3a 57/2、W3b 70/50。终账 `actual.csv` SHA-256 `80a0bddd1d5db8927fa31524d7ec7a31238daa2ab21c5cc3b6c337b9e47ee084`。
+
+**冻结后差额（T-03 登记之后）**
+
+- 责任仓产品代码：无影响本案记录的增量。auto-os 主线与 auto-lang 簿记推进均为文档；`auto-ui` 仍为 `9263a5d1fb`。
+- 真窗工具身份核对：冻结哈希 `38aa1762…` 指向 `r01/delta19/ui-target/debug/auto-ui-tool.exe`（12-21 23:39 自主检出源码的独立 target 构建，二进制内不含其他分组路径），文件仍在且哈希一致，delta19/20 的实测脚本用的正是它——**已入账证据不受影响**。
+- 本轮操作失误（如实记录）：为用户手工验证拉起 Notes 时，误用了主检出共享的 `D:/autostack/auto-ui/target/debug/auto-ui-tool.exe`（今日 00:33 由其他会话自 `.wt/edit-034` 源码重编，现哈希 `6da0588b…`）。该工具的 `auto-web` 来源跟随**工具二进制所在的分组**而非语言源，与向上查找落在主检出的 `auto-lang` 各带一份 `auto-web-contract`，合并后端 `links` 冲突，共 6 次启动失败。改在本计划分组自建（`lang-1401/auto-ui` @ `9263a5d1fb`，补 `auto-web` @ `41f490c`、`auto-down` @ `48cd962` 兄弟仓；`lang-1401/auto-lang` 的 `crates` 与 master 一致）并把语言源与 web 源同指该分组后启动成功。这 6 次失败不计产品失败，也不改已入账证据。
+
+**接收范围与登记**
+
+- W4（Windows 原生 + Aunix x64 候选对账）**签收**：候选 auto-lang `3d0aafb620`、auto-ui `9263a5d1fb`、auto-os `d7ce72e4dc`、auto-notes `380ee2567b`、auto-explorer `851199c69`；274 键无一 `待验/受阻/失败`。
+- 债务候选（已登记 `KNOWN-DEBT-AND-RISKS.md`）：Windows 无「打包 → 验包 → 从包启动」链路（仅开发态入口 `auto run` / `run-vm`）；Notes 标题框与搜索框逐字输入只留末字；auto-ui 工具的 web 源随二进制分组解析，跨分组共用 target 目录会静默串组；plan271 `v04_v06` 断言按宿主条件化。
+- 材料清理：`D:/autostack/plan-artifacts/plan-1401/`（仅 `auto-lang/` 子目录，约 26 GB，含 `ui-target` 可删除缓存）按「merge 即全删」整目录删除，无具名持有；工作树 `D:/autostack/.wt/lang-1401/{auto-lang,auto-ui,auto-web,auto-down}` 经 `wt-guard.ps1` 核 clean 后移除，分支 `plan-1401-dev` 相对 master 无独有提交。
+
 
 ## 10. 待澄清事项
 

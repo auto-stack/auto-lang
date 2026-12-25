@@ -84,6 +84,37 @@ fn editor_intrinsics_emit_typed_widget_host_imports() {
 }
 
 #[test]
+fn p035_search_intrinsic_emits_typed_widget_host_import() {
+    let source = r#"node SearchProbe {
+    msg { Search }
+    model { var result str = "" }
+    view { text "Search" {} }
+    on {
+        .Search -> {
+            .result = code_editor_search("probe", "{}")
+        }
+    }
+}"#;
+    let program = compile_component_event_program_allow_stateless(
+        source,
+        "search.at",
+        LegacyWidgetAlias::Accept,
+        &[
+            "ac.runtime.text.v1".to_owned(),
+            "widget.editor/1".to_owned(),
+        ],
+        None,
+        true,
+    )
+    .unwrap();
+    let module = assemble_event_program_module(&program, "probe", "probe").unwrap();
+    assert!(module.lib_rs.contains("a2r.widget.bind.v1"));
+    assert!(module.lib_rs.contains(
+        "a2r_widget_call(\"auto.widget.editor.search.v1\", &[widget_abi::Arg::text(arg0), widget_abi::Arg::text(arg1)])"
+    ));
+}
+
+#[test]
 fn text_fallback_keeps_the_original_owned_title_available() {
     let source = r#"node TitleProbe {
     model { var out str = "waiting" }
@@ -808,4 +839,55 @@ fn record_seed_and_pack_round_trip() {
         std::fs::remove_file(output.unwrap().path()).unwrap();
     }
     std::fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+fn checked_document_ops_emit_typed_widget_host_imports() {
+    let source = r#"node Docs {
+    msg { Update }
+    model { var result str = "" }
+    view { text "Docs" {} }
+    on {
+        .Update -> {
+            let opened = code_editor_document_open("doc", "meta")
+            if opened {
+                .result = code_editor_document_load("doc", "load")
+                .result = code_editor_document_save("doc", "save")
+                .result = code_editor_document_state("doc")
+                .result = code_editor_disk_stamp("doc.at")
+                .result = code_editor_apply_edits("doc", "edits")
+                .result = code_editor_draft("doc", "draft")
+                let closed = code_editor_document_close("doc")
+            }
+        }
+    }
+}"#;
+    let program = compile_component_event_program_allow_stateless(
+        source,
+        "docs.at",
+        LegacyWidgetAlias::Accept,
+        &[
+            "ac.runtime.text.v1".to_owned(),
+            "widget.editor/1".to_owned(),
+        ],
+        None,
+        true,
+    )
+    .expect("M5 document program compiles");
+    let module = assemble_event_program_module(&program, "probe", "probe").unwrap();
+    for symbol in [
+        "auto.widget.editor.document-open.v1",
+        "auto.widget.editor.document-close.v1",
+        "auto.widget.editor.document-load.v1",
+        "auto.widget.editor.document-save.v1",
+        "auto.widget.editor.document-state.v1",
+        "auto.widget.editor.disk-stamp.v1",
+        "auto.widget.editor.apply-edits.v1",
+        "auto.widget.editor.draft.v1",
+    ] {
+        assert!(
+            module.lib_rs.contains(symbol),
+            "A2R module must import checked op {symbol}"
+        );
+    }
 }

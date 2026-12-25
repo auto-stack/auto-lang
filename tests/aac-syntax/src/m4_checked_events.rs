@@ -41,6 +41,18 @@ fn mode_contract(mode: &str) -> Option<(&'static str, &'static str, &'static str
     }
 }
 
+/// Admit one prepared Gen1 directory for an out-of-process consumer
+/// (PLAN-1454 F-01): the same v3-format, public-mode, path/backend/purpose,
+/// target/ABI and executable-digest checks as `compile_entry`, addressed by an
+/// absolute path instead of `AAC1053_GEN1_DIR`. `baseline-a2r` and old
+/// two-line manifests are refused here too.
+pub fn admit_producer_entry(root: &Path) -> Result<PathBuf, String> {
+    if !root.is_absolute() {
+        return Err("preparation directory must be absolute".into());
+    }
+    admit_at(root, &None)
+}
+
 /// The prepared compile entry: `AAC1053_GEN1_DIR` must name the directory
 /// `prepare-gen1` wrote, whose `compile.manifest` declares a public mode and
 /// whose second line is the digest of `aac1053-compile.exe`. An optional

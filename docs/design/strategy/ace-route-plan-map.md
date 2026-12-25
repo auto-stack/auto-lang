@@ -9,7 +9,8 @@
 | M4～M5 | [AGE](age-m2-three-route-strategy.md)和[模块治理](modularization-and-refactoring-strategy.md)交共享语义、稳定服务和依赖清单。 |
 | M6 | [Rust FFI](ace-ffi-completion-roadmap.md#v06-m6)先消除迁移所需的双向调用、资源和平台障碍。 |
 | M7 | [三组件自举](aac-delivery-roadmap.md#v06-m7)同验 AAC、AAV、AA2R，接收 [1143 历史实证](../../specs/auto-ac/aac-certification.md)。 |
-| M8 | [主力切换](../78-v06-aace-and-product-architecture.md#cutover)重建、重验真实消费者并冻结 RACE。 |
+| M8 | [独立候选](../78-v06-aace-and-product-architecture.md#cutover)在 Spark 完成真实消费者与恢复验证。 |
+| M8.5 | [双轨验证与替换](v06-m4-m13-platforms.md#m85)依次验 Spark、Aunix ARM64、Windows 和 Aunix x64，联合签收再冻结 RACE。 |
 | M9～M13 | 使用新主体开发类型、元编程、协程、调度和 IPC。[ROS2](ros2-sdk-delivery-roadmap.md)首版并行，M13 复验组合。 |
 
 ## 原阶段任务和历史交接

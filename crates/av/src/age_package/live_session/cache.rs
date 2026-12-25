@@ -938,16 +938,22 @@ impl WidgetProgram {
             if batch.is_empty() {
                 return Ok(());
             }
-            let mut indices = Vec::with_capacity(batch.len());
-            let mut reqs = Vec::with_capacity(batch.len());
-            for (idx, req) in batch.drain(..) {
-                indices.push(idx);
-                reqs.push(req);
-            }
-            let ids = cache
-                .store
-                .put_artifact_batch(reqs)
-                .map_err(|error| format!("store widget unit batch: {error}"))?;
+            let indices: Vec<usize> = batch.iter().map(|(idx, _)| *idx).collect();
+            let ids = crate::cache::put_batch_with_budget_gc(&cache.store, || {
+                batch
+                    .iter()
+                    .map(|(_, req)| PutRequest {
+                        layer: req.layer,
+                        key: req.key.clone(),
+                        kind: req.kind,
+                        payload: req.payload.clone(),
+                        edges: req.edges.clone(),
+                        project: req.project.clone(),
+                    })
+                    .collect()
+            })
+            .map_err(|error| format!("store widget unit batch: {error}"))?;
+            batch.clear();
             for (idx, id) in indices.into_iter().zip(ids.into_iter()) {
                 resolved_ids[idx] = Some(id);
                 *units_written += 1;
@@ -962,10 +968,15 @@ impl WidgetProgram {
             if framed.saturating_mul(2) > ace_artifacts::store::ManagedStore::STAGING_BUDGET {
                 flush_batch(cache, &mut batch, &mut resolved_ids, &mut units_written)?;
                 batch_framed = 0;
-                let id = cache
-                    .store
-                    .put_artifact(req)
-                    .map_err(|error| format!("store oversized widget unit: {error}"))?;
+                let id = crate::cache::put_with_budget_gc(&cache.store, || PutRequest {
+                    layer: req.layer,
+                    key: req.key.clone(),
+                    kind: req.kind,
+                    payload: req.payload.clone(),
+                    edges: req.edges.clone(),
+                    project: req.project.clone(),
+                })
+                .map_err(|error| format!("store oversized widget unit: {error}"))?;
                 resolved_ids[idx] = Some(id);
                 units_written += 1;
                 continue;
@@ -1036,17 +1047,15 @@ impl WidgetProgram {
                             &bundle_fp,
                         ),
                     );
-                    cache
-                        .store
-                        .put_artifact(PutRequest {
-                            layer: ABC_LAYER.id,
-                            key: bkey,
-                            kind: ChunkKind::LayoutData,
-                            payload,
-                            edges: Vec::new(),
-                            project: None,
-                        })
-                        .map_err(|e| format!("store lazy source bundle: {e}"))?
+                    crate::cache::put_with_budget_gc(&cache.store, || PutRequest {
+                        layer: ABC_LAYER.id,
+                        key: bkey.clone(),
+                        kind: ChunkKind::LayoutData,
+                        payload: payload.clone(),
+                        edges: Vec::new(),
+                        project: None,
+                    })
+                    .map_err(|e| format!("store lazy source bundle: {e}"))?
                 }
             };
             edges.push((bundle_id.clone(), RefKind::RequiredData));

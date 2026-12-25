@@ -48,6 +48,7 @@ impl Payload {
             (Self::Resource, crate::editor_view::SYNTAX_V2_POINT) => "syntax_v2.json",
             (Self::Resource, crate::editor_view::FOLDING_POINT) => "folding.json",
             (Self::Resource, crate::editor_view::DECORATION_POINT) => "decorations.json",
+            (Self::Resource, crate::parser_point::EDITOR_PARSER_POINT) => "parser_manifest.json",
             (Self::Resource, _) => "syntax.json",
             (Self::Source, _) => "highlight.at",
             (Self::Abc, _) => "highlight.abc",
@@ -66,6 +67,9 @@ impl Payload {
             }
             (Self::Resource, crate::dialect::COMPILER_DIALECT_POINT) => {
                 crate::dialect::MAX_COMPILER_DIALECT_MANIFEST_BYTES
+            }
+            (Self::Resource, crate::parser_point::EDITOR_PARSER_POINT) => {
+                crate::parser_point::MAX_EDITOR_PARSER_MANIFEST_BYTES
             }
             (
                 Self::Resource,
@@ -243,6 +247,11 @@ impl Declaration {
                         &self.permissions,
                     )?;
                     crate::dialect::validate_compiler_dialect_permissions(
+                        &contrib.point,
+                        contrib.payload,
+                        &self.permissions,
+                    )?;
+                    crate::parser_point::validate_editor_parser_permissions(
                         &contrib.point,
                         contrib.payload,
                         &self.permissions,
@@ -932,6 +941,46 @@ impl PackageStore {
         })
     }
 
+    /// Reads and SHA-256-verifies an `editor.parser/v1` manifest and all its
+    /// referenced asset blobs (`grammar.apg` and optional `symbols` table).
+    pub fn read_editor_parser_bundle(
+        &self,
+        package: &Package,
+        contrib: &Contribution,
+    ) -> Result<crate::parser_point::EditorParserBundleBytes, Error> {
+        if contrib.point != crate::parser_point::EDITOR_PARSER_POINT {
+            return Err(Error::Compatibility(format!(
+                "contribution {} is {}, not {}",
+                contrib.id,
+                contrib.point,
+                crate::parser_point::EDITOR_PARSER_POINT
+            )));
+        }
+        let manifest_bytes = self.read_contribution_payload(package, contrib)?;
+        let manifest = crate::parser_point::parse_editor_parser_manifest(&manifest_bytes)?;
+        let read_asset = |expected_sha256: &str| -> Result<Vec<u8>, Error> {
+            let bytes = read_bounded(
+                &self.blob(expected_sha256),
+                crate::parser_point::MAX_EDITOR_PARSER_ASSET_BYTES,
+            )?;
+            if digest(&bytes) != expected_sha256 {
+                return Err(Error::Integrity);
+            }
+            Ok(bytes)
+        };
+        let grammar_apg = read_asset(&manifest.grammar_sha256)?;
+        let symbols = manifest
+            .symbols_sha256
+            .as_deref()
+            .map(read_asset)
+            .transpose()?;
+        Ok(crate::parser_point::EditorParserBundleBytes {
+            manifest,
+            grammar_apg,
+            symbols,
+        })
+    }
+
     pub fn read_contribution_payload(
         &self,
         package: &Package,
@@ -1235,6 +1284,19 @@ impl PackageStore {
                     out.insert(expected_sha256.to_string(), asset);
                 }
             }
+            if contrib.point == crate::parser_point::EDITOR_PARSER_POINT {
+                let manifest = crate::parser_point::parse_editor_parser_manifest(&bytes)?;
+                for (_, expected_sha256) in manifest.asset_entries() {
+                    let asset = read_bounded(
+                        &self.blob(expected_sha256),
+                        crate::parser_point::MAX_EDITOR_PARSER_ASSET_BYTES,
+                    )?;
+                    if digest(&asset) != expected_sha256 {
+                        return Err(Error::Integrity);
+                    }
+                    out.insert(expected_sha256.to_string(), asset);
+                }
+            }
             out.insert(contrib.digest, bytes);
         }
         Ok(out)
@@ -1255,6 +1317,22 @@ impl PackageStore {
                         if digest(&bytes) == contrib.digest {
                             if let Ok(manifest) =
                                 crate::dialect::parse_compiler_dialect_manifest(&bytes)
+                            {
+                                for ad in manifest.asset_sha256_digests() {
+                                    live.insert(ad.to_string());
+                                }
+                            }
+                        }
+                    }
+                }
+                if contrib.point == crate::parser_point::EDITOR_PARSER_POINT {
+                    if let Ok(bytes) = read_bounded(
+                        &self.blob(&contrib.digest),
+                        crate::parser_point::MAX_EDITOR_PARSER_MANIFEST_BYTES,
+                    ) {
+                        if digest(&bytes) == contrib.digest {
+                            if let Ok(manifest) =
+                                crate::parser_point::parse_editor_parser_manifest(&bytes)
                             {
                                 for ad in manifest.asset_sha256_digests() {
                                     live.insert(ad.to_string());
@@ -1444,6 +1522,17 @@ fn admit_candidate_for_point(point: &str, payload: Payload, bytes: &[u8]) -> Res
         return match payload {
             Payload::Resource => {
                 crate::dialect::parse_compiler_dialect_manifest(bytes)?;
+                Ok(())
+            }
+            Payload::Source | Payload::Abc | Payload::TreesitterQuery => {
+                Err(Error::Compatibility(point.to_string()))
+            }
+        };
+    }
+    if point == crate::parser_point::EDITOR_PARSER_POINT {
+        return match payload {
+            Payload::Resource => {
+                crate::parser_point::parse_editor_parser_manifest(bytes)?;
                 Ok(())
             }
             Payload::Source | Payload::Abc | Payload::TreesitterQuery => {
@@ -1733,6 +1822,21 @@ fn open_distribution_any(path: &Path) -> Result<(Package, BTreeMap<String, Vec<u
                     payloads.insert(expected_sha256.to_string(), asset_bytes.clone());
                 }
             }
+            if contrib.point == crate::parser_point::EDITOR_PARSER_POINT {
+                let manifest = crate::parser_point::parse_editor_parser_manifest(bytes)?;
+                for (entry_path, expected_sha256) in manifest.asset_entries() {
+                    let asset_bytes = entries.get(entry_path).ok_or_else(|| {
+                        Error::Manifest(format!("apepkg missing editor parser asset {entry_path}"))
+                    })?;
+                    if asset_bytes.len() > crate::parser_point::MAX_EDITOR_PARSER_ASSET_BYTES {
+                        return Err(Error::Budget("editor parser asset bytes"));
+                    }
+                    if digest(asset_bytes) != expected_sha256 {
+                        return Err(Error::Integrity);
+                    }
+                    payloads.insert(expected_sha256.to_string(), asset_bytes.clone());
+                }
+            }
             payloads.insert(contrib.digest, bytes.clone());
         }
         if package.schema() == "ape.plugin/v2"
@@ -1774,6 +1878,19 @@ fn open_distribution_any(path: &Path) -> Result<(Package, BTreeMap<String, Vec<u
                 payloads.insert(expected_sha256.to_string(), asset_bytes);
             }
         }
+        if contrib.point == crate::parser_point::EDITOR_PARSER_POINT {
+            let manifest = crate::parser_point::parse_editor_parser_manifest(&bytes)?;
+            for (entry_path, expected_sha256) in manifest.asset_entries() {
+                let asset_bytes = read_bounded(
+                    &path.join(entry_path),
+                    crate::parser_point::MAX_EDITOR_PARSER_ASSET_BYTES,
+                )?;
+                if digest(&asset_bytes) != expected_sha256 {
+                    return Err(Error::Integrity);
+                }
+                payloads.insert(expected_sha256.to_string(), asset_bytes);
+            }
+        }
         payloads.insert(contrib.digest, bytes);
     }
     Ok((package, payloads))
@@ -1801,6 +1918,19 @@ pub fn pack_apepkg(source: &Path, payload_root: &Path, out_pkg: &Path) -> Result
                 let asset_bytes = read_bounded(
                     &payload_root.join(entry_path),
                     crate::dialect::MAX_COMPILER_DIALECT_ASSET_BYTES,
+                )?;
+                if digest(&asset_bytes) != expected_sha256 {
+                    return Err(Error::Integrity);
+                }
+                entries.insert(entry_path.to_string(), asset_bytes);
+            }
+        }
+        if contrib.point == crate::parser_point::EDITOR_PARSER_POINT {
+            let manifest = crate::parser_point::parse_editor_parser_manifest(&bytes)?;
+            for (entry_path, expected_sha256) in manifest.asset_entries() {
+                let asset_bytes = read_bounded(
+                    &payload_root.join(entry_path),
+                    crate::parser_point::MAX_EDITOR_PARSER_ASSET_BYTES,
                 )?;
                 if digest(&asset_bytes) != expected_sha256 {
                     return Err(Error::Integrity);

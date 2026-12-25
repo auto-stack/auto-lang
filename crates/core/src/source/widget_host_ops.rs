@@ -473,6 +473,71 @@ pub const WIDGET_HOST_OPS: &[WidgetHostOp] = &[
         result: VT::I64,
         capability: WIDGET_HOST_CAPABILITY,
     },
+    // ---- PLAN-034 (M5 document safety) checked operations ----------------
+    WidgetHostOp {
+        callee: "code_editor_document_open",
+        symbol: "auto.widget.editor.document-open.v1",
+        params: P_2STR,
+        result: VT::Bool,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_document_close",
+        symbol: "auto.widget.editor.document-close.v1",
+        params: P_STR,
+        result: VT::Bool,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_document_load",
+        symbol: "auto.widget.editor.document-load.v1",
+        params: P_2STR,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_document_save",
+        symbol: "auto.widget.editor.document-save.v1",
+        params: P_2STR,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_document_state",
+        symbol: "auto.widget.editor.document-state.v1",
+        params: P_STR,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_disk_stamp",
+        symbol: "auto.widget.editor.disk-stamp.v1",
+        params: P_STR,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_apply_edits",
+        symbol: "auto.widget.editor.apply-edits.v1",
+        params: P_2STR,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_draft",
+        symbol: "auto.widget.editor.draft.v1",
+        params: P_2STR,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    // PLAN-035 (M6) checked single-file search / goto / replace
+    WidgetHostOp {
+        callee: "code_editor_search",
+        symbol: "auto.widget.editor.search.v1",
+        params: P_2STR,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
 ];
 
 pub fn dotted(receiver: &str, verb: &str) -> String {

@@ -318,7 +318,7 @@ function onMobileKeydown(event: KeyboardEvent) {
   font-size: 0.875rem;
 }
 
-@media (min-width: 1200px) {
+@media (min-width: 1280px) {
   .desktop-nav {
     display: flex;
   }
@@ -328,7 +328,7 @@ function onMobileKeydown(event: KeyboardEvent) {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
-  padding: 0.4rem 0.65rem;
+  padding: 0.4rem 0.55rem;
   border-radius: 0.5rem;
   color: hsl(var(--foreground) / 0.8);
   text-decoration: none;
@@ -516,7 +516,7 @@ function onMobileKeydown(event: KeyboardEvent) {
   display: inline-flex;
 }
 
-@media (min-width: 1200px) {
+@media (min-width: 1280px) {
   .nav-mobile-trigger {
     display: none;
   }
@@ -531,7 +531,7 @@ function onMobileKeydown(event: KeyboardEvent) {
   background: hsl(var(--background));
 }
 
-@media (min-width: 1200px) {
+@media (min-width: 1280px) {
   .mobile-menu {
     display: none;
   }
