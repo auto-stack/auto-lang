@@ -1,0 +1,5 @@
+node Counter {
+    view {
+        text "hi" {}
+    }
+}

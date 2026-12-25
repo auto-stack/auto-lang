@@ -1,0 +1,89 @@
+{
+  "schema": "m5-dialect-rebuild-manifest/1",
+  "input_group": "group2-parser028-real-overlays",
+  "generation": "gen2-age-component-apg2",
+  "config": "age-component",
+  "profile": "age-component",
+  "grammar": {
+    "name": "auto-source",
+    "path": "grammars/auto-source.at",
+    "sha256": "f5d5b424d6fb98207410b9eab2d0864fd2b5ab8d7f977f0bfdef66fa1a55a988",
+    "blake3": "7a105826eb7693c743bfe290c2bac7c1e8edcb1bc0a31e9b7a0fa4bcb7cf5764"
+  },
+  "overlays": [
+    {
+      "name": "auto-ui-component",
+      "revision": 1,
+      "path": "grammars/overlays/auto-ui-component.at",
+      "sha256": "b953c2489738e3172e73087fe0cda9c7d664af5156b0a32444e08c1a4bc64c24",
+      "blake3": "40d396a6cb2035c692291bf64d1e55aba8eb7dfd74a399386041221d8e8d229c",
+      "reader_subset": "supported",
+      "expected_reader_error": null,
+      "expected_reader_detail": null
+    }
+  ],
+  "overlay_reader": {
+    "source_commit": "939d0eb2e340911c487a1c463c841dfaa7801f45",
+    "adopted_parser_commit": "9413f7411e2f8ffb95b49a1fb9a18924aa696bb9",
+    "path": "reader/overlay_reader.at",
+    "sha256": "c153552143cd70c2bd28b9f2cf77df22f05f787cc31862d87e7d13bf167c8d34"
+  },
+  "abi": {
+    "schema_version": "ac787/grammar-schema/1",
+    "runtime_version": "ac-syntax-rt/1",
+    "scanner_abi_version": "ac-syntax-scanner/2",
+    "parser_abi_version": "ac-syntax-parser/3"
+  },
+  "domain_mapping": {
+    "hash": "cbf77b6dd8bd66156c4530c4e2f45d742f5c7ee31b10110faf03d0e9dfbf7e0c",
+    "n_domain_roles": 10
+  },
+  "plugin_container": {
+    "format": "APG2",
+    "container_version": 2,
+    "has_ovm1": true,
+    "grammar_name": "auto-source/age-component+auto-ui-component",
+    "grammar_id": "e7c37b715a4950595266612d94f0ba0f442004a1f8c7a388587fd7ef58cc38c7",
+    "expected_bytes": 27583,
+    "expected_blake3": "558463b674f4256293e2b1e4d1a4cfb640cc0b9caf844770d9aaf459b7ec1556"
+  },
+  "generated_frontend": {
+    "generator": "auto-parser 0.1.0",
+    "generator_commit": "c72274ca65aeb6cad5f6ffbe3a600597f8321b4b",
+    "contract_version": 2,
+    "codec_version": 6,
+    "source_hash": "a5b594c2ebfd8d5bc1995a892d40a8660bee365a10de8b783f1db69061ee8657",
+    "bundle_dir": "bundles/age-component",
+    "files": [
+      {
+        "name": "aace_frontend_rt.at",
+        "bytes": 38853,
+        "sha256": "a195e23bf0a8960a84f57ed7e9948e3de718e2f3d79fbcb25d942cdb2b9c87c0"
+      },
+      {
+        "name": "aace_gen_kinds.at",
+        "bytes": 134865,
+        "sha256": "bc517b78c90afc92d1bc6231ed26acee5b3b7e7348e1b2b9ee12c4c17dd5d7bb"
+      },
+      {
+        "name": "aace_gen_lexer.at",
+        "bytes": 80385,
+        "sha256": "d0dd44cbd3ce7e5a1e1551b82633ec7bde4c0a1b525ea5b1e1b1386c42633a0a"
+      },
+      {
+        "name": "aace_gen_parser.at",
+        "bytes": 235734,
+        "sha256": "3621d327a581f148ee051ea790d36b8651d6605fb8d3626cde4e4a898c1c841e"
+      },
+      {
+        "name": "aace_gen_ast.at",
+        "bytes": 50586,
+        "sha256": "461d119e6cf081d720d928024a58ff30a99c42840838b1115812eac69fe47ab4"
+      }
+    ]
+  },
+  "target": {
+    "runtime_host": "linux/aarch64",
+    "triple": "aarch64-unknown-linux-gnu"
+  }
+}

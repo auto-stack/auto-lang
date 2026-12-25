@@ -1,0 +1,16 @@
+node Counter {
+    msg Msg {
+        Add(int)
+    }
+    on {
+        .Add(delta) -> {
+            .count += delta
+        }
+    }
+    model {
+        count int = 0
+    }
+    view {
+        text "c" {}
+    }
+}

@@ -1,0 +1,1010 @@
+// @auto-parser-overlay-reader (PLAN-028 M5 batch 3)
+// Pure Auto (`SourceProfile::Auto`) direct reader for the real Grammar Overlay subset
+// (`grammars/overlays/auto-age.at`, `grammars/overlays/auto-ui-component.at`).
+// Zero Rust tokenization, zero APIR1 preprocessing, zero `std.*` imports, LF-only output.
+//
+// Supported first-edition subset:
+//   - LF / CRLF, spaces / tabs, `//` line comments (UTF-8 safe)
+//   - Single `grammar(name: "...", revision: <pos-int>, extends: "auto-source") { ... }`
+//   - Single `contextual { name(<id>) { spelling: "...", token: "ident", role: "..." } }`
+//   - Single `rules { <rule-id> { name(of: "<id>", field: "...") } }`
+//   - Simple non-escaped strings and hyphenated ASCII identifiers
+//   - Valid Atom overlay constructs outside this subset report `ERR_UNSUPPORTED`
+//
+// Public AV text entry:
+//   read_overlay(source str) Str
+
+fn ov_join(rows List<Str>, count int) Str {
+    if count == 0 { return "" }
+    if count == 1 { return rows.remove(rows.len() - 1) }
+    let nright = count / 2
+    let right = ov_join(rows, nright)
+    let left = ov_join(rows, count - nright)
+    return left + right
+}
+
+fn ov_int_to_str(v int) Str {
+    if v == 0 { return "0" }
+    var n = v
+    var neg = 0
+    if n < 0 {
+        neg = 1
+        n = 0 - n
+    }
+    var digits = List<Str>.new()
+    for n > 0 {
+        let d = n % 10
+        if d == 0 { digits.push("0") }
+        else if d == 1 { digits.push("1") }
+        else if d == 2 { digits.push("2") }
+        else if d == 3 { digits.push("3") }
+        else if d == 4 { digits.push("4") }
+        else if d == 5 { digits.push("5") }
+        else if d == 6 { digits.push("6") }
+        else if d == 7 { digits.push("7") }
+        else if d == 8 { digits.push("8") }
+        else { digits.push("9") }
+        n = n / 10
+    }
+    var out = ""
+    if neg != 0 { out = "-" }
+    for digits.len() > 0 {
+        out = out + digits.remove(digits.len() - 1)
+    }
+    return out
+}
+
+fn ov_utf8_len(cp int) int {
+    if cp < 128 { return 1 }
+    if cp < 2048 { return 2 }
+    if cp < 65536 { return 3 }
+    return 4
+}
+
+fn ov_is_alpha(cp int) bool {
+    return (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || cp == 95
+}
+
+fn ov_is_digit(cp int) bool {
+    return cp >= 48 && cp <= 57
+}
+
+fn ov_is_ident_cont(cp int) bool {
+    return ov_is_alpha(cp) || ov_is_digit(cp) || cp == 45
+}
+
+fn ov_err(code str, blo int, bhi int, detail str) Str {
+    return "ERR " + code + " " + ov_int_to_str(blo) + ".." + ov_int_to_str(bhi) + " " + detail + "\n"
+}
+
+fn ov_fact(key str, blo int, bhi int, val str) Str {
+    return key + " " + ov_int_to_str(blo) + ".." + ov_int_to_str(bhi) + " " + val + "\n"
+}
+
+// Token kinds:
+//   0 = EOF
+//   1 = IDENT
+//   2 = INT
+//   3 = STR (lo/hi/blo/bhi cover inner text inside quotes)
+//   4 = LPAREN '('
+//   5 = RPAREN ')'
+//   6 = LBRACE '{'
+//   7 = RBRACE '}'
+//   8 = COLON ':'
+//   9 = COMMA ','
+//  10 = LBRACKET '['
+//  11 = RBRACKET ']'
+//  12 = NEG_INT ('-' + digits)
+//  13 = BAD_CHAR
+//  14 = ERR_UNCLOSED_STR
+//  15 = ERR_ESCAPE
+//  16 = ERR_BLOCK_COMMENT
+//
+// Scanner state `st` (8 ints):
+//   0 = scan_i (scalar index)
+//   1 = scan_b (UTF-8 byte offset)
+//   2 = cur_k
+//   3 = cur_lo (scalar)
+//   4 = cur_hi (scalar)
+//   5 = cur_blo (UTF-8 byte)
+//   6 = cur_bhi (UTF-8 byte)
+//   7 = total scalar len `n`
+
+fn ov_set_tok(st List<int>, k int, lo int, hi int, blo int, bhi int, ni int, nb int) int {
+    st.set(0, ni)
+    st.set(1, nb)
+    st.set(2, k)
+    st.set(3, lo)
+    st.set(4, hi)
+    st.set(5, blo)
+    st.set(6, bhi)
+    return k
+}
+
+fn ov_next(src str, st List<int>) int {
+    var i = st.get(0)
+    var b = st.get(1)
+    let n = st.get(7)
+
+    // Skip whitespace and `//` line comments; detect unsupported `/*` block comments.
+    for i < n {
+        let cp = src.char_at(i).to_codepoint()
+        if cp == 32 || cp == 9 || cp == 13 || cp == 10 {
+            i = i + 1
+            b = b + 1
+        } else if cp == 47 && i + 1 < n {
+            let nxt = src.char_at(i + 1).to_codepoint()
+            if nxt == 47 {
+                i = i + 2
+                b = b + 2
+                for i < n {
+                    let c2 = src.char_at(i).to_codepoint()
+                    if c2 == 10 { break }
+                    i = i + 1
+                    b = b + ov_utf8_len(c2)
+                }
+            } else if nxt == 42 {
+                return ov_set_tok(st, 16, i, i + 2, b, b + 2, i + 2, b + 2)
+            } else {
+                break
+            }
+        } else {
+            break
+        }
+    }
+
+    if i >= n {
+        return ov_set_tok(st, 0, n, n, b, b, n, b)
+    }
+
+    let cp = src.char_at(i).to_codepoint()
+    if cp == 40 { return ov_set_tok(st, 4, i, i + 1, b, b + 1, i + 1, b + 1) }
+    if cp == 41 { return ov_set_tok(st, 5, i, i + 1, b, b + 1, i + 1, b + 1) }
+    if cp == 123 { return ov_set_tok(st, 6, i, i + 1, b, b + 1, i + 1, b + 1) }
+    if cp == 125 { return ov_set_tok(st, 7, i, i + 1, b, b + 1, i + 1, b + 1) }
+    if cp == 58 { return ov_set_tok(st, 8, i, i + 1, b, b + 1, i + 1, b + 1) }
+    if cp == 44 { return ov_set_tok(st, 9, i, i + 1, b, b + 1, i + 1, b + 1) }
+    if cp == 91 { return ov_set_tok(st, 10, i, i + 1, b, b + 1, i + 1, b + 1) }
+    if cp == 93 { return ov_set_tok(st, 11, i, i + 1, b, b + 1, i + 1, b + 1) }
+
+    // Simple string literal `"..."` (no escapes, single-line)
+    if cp == 34 {
+        let qi = i
+        let qb = b
+        i = i + 1
+        b = b + 1
+        let ilo = i
+        let iblo = b
+        for i < n {
+            let c = src.char_at(i).to_codepoint()
+            if c == 34 {
+                return ov_set_tok(st, 3, ilo, i, iblo, b, i + 1, b + 1)
+            }
+            if c == 10 || c == 13 {
+                return ov_set_tok(st, 14, qi, i, qb, b, i, b)
+            }
+            if c == 92 {
+                let bsi = i
+                let bsb = b
+                i = i + 1
+                b = b + 1
+                if i < n {
+                    let ce = src.char_at(i).to_codepoint()
+                    if ce == 10 || ce == 13 {
+                        return ov_set_tok(st, 14, qi, i, qb, b, i, b)
+                    }
+                    let w = ov_utf8_len(ce)
+                    return ov_set_tok(st, 15, bsi, i + 1, bsb, b + w, i + 1, b + w)
+                }
+                return ov_set_tok(st, 14, qi, i, qb, b, i, b)
+            }
+            i = i + 1
+            b = b + ov_utf8_len(c)
+        }
+        return ov_set_tok(st, 14, qi, i, qb, b, i, b)
+    }
+
+    if ov_is_alpha(cp) {
+        let si = i
+        let sb = b
+        i = i + 1
+        b = b + 1
+        for i < n && ov_is_ident_cont(src.char_at(i).to_codepoint()) {
+            i = i + 1
+            b = b + 1
+        }
+        return ov_set_tok(st, 1, si, i, sb, b, i, b)
+    }
+
+    if ov_is_digit(cp) {
+        let si = i
+        let sb = b
+        i = i + 1
+        b = b + 1
+        for i < n && ov_is_digit(src.char_at(i).to_codepoint()) {
+            i = i + 1
+            b = b + 1
+        }
+        return ov_set_tok(st, 2, si, i, sb, b, i, b)
+    }
+
+    if cp == 45 && i + 1 < n && ov_is_digit(src.char_at(i + 1).to_codepoint()) {
+        let si = i
+        let sb = b
+        i = i + 2
+        b = b + 2
+        for i < n && ov_is_digit(src.char_at(i).to_codepoint()) {
+            i = i + 1
+            b = b + 1
+        }
+        return ov_set_tok(st, 12, si, i, sb, b, i, b)
+    }
+
+    let w = ov_utf8_len(cp)
+    return ov_set_tok(st, 13, i, i + 1, b, b + w, i + 1, b + w)
+}
+
+fn ov_tok_text(src str, st List<int>) Str {
+    return src.slice(st.get(3), st.get(4)).clone()
+}
+
+fn ov_tok_outer_blo(st List<int>) int {
+    if st.get(2) == 3 { return st.get(5) - 1 }
+    return st.get(5)
+}
+
+fn ov_tok_outer_bhi(st List<int>) int {
+    if st.get(2) == 3 { return st.get(6) + 1 }
+    return st.get(6)
+}
+
+fn ov_lex_err(st List<int>) Str {
+    let k = st.get(2)
+    if k == 14 { return ov_err("ERR_UNCLOSED_STRING", st.get(5), st.get(6), "unclosed-string") }
+    if k == 15 { return ov_err("ERR_UNSUPPORTED", st.get(5), st.get(6), "string-escape") }
+    if k == 16 { return ov_err("ERR_UNSUPPORTED", st.get(5), st.get(6), "block-comment") }
+    return ""
+}
+
+// Peek the first non-whitespace, non-`//`-comment codepoint after the current token.
+// Returns -1 on EOF or `/*`.
+fn ov_peek_after_cp(src str, st List<int>) int {
+    var i = st.get(0)
+    let n = st.get(7)
+    for i < n {
+        let cp = src.char_at(i).to_codepoint()
+        if cp == 32 || cp == 9 || cp == 13 || cp == 10 {
+            i = i + 1
+        } else if cp == 47 && i + 1 < n {
+            let nxt = src.char_at(i + 1).to_codepoint()
+            if nxt == 47 {
+                i = i + 2
+                for i < n {
+                    if src.char_at(i).to_codepoint() == 10 { break }
+                    i = i + 1
+                }
+            } else {
+                return -1
+            }
+        } else {
+            return cp
+        }
+    }
+    return -1
+}
+
+fn ov_parse_pos_int(s str) int {
+    let n = s.len()
+    if n == 0 { return -1 }
+    var v = 0
+    var i = 0
+    for i < n {
+        let cp = s.char_at(i).to_codepoint()
+        if !ov_is_digit(cp) { return -1 }
+        let d = cp - 48
+        if v > (2147483647 - d) / 10 { return -1 }
+        v = v * 10 + d
+        i = i + 1
+    }
+    if v <= 0 { return -1 }
+    return v
+}
+
+fn ov_is_known_unsupported_grammar_field(k str) bool {
+    return k == "newline" || k == "schema" || k == "version" || k == "profiles" || k == "profile" || k == "expect" || k == "indent"
+}
+
+fn ov_is_known_unsupported_ctx_field(k str) bool {
+    return k == "profiles" || k == "profile" || k == "case" || k == "alias" || k == "version"
+}
+
+fn ov_is_known_unsupported_step_field(k str) bool {
+    return k == "same-line" || k == "expect" || k == "profiles" || k == "profile" || k == "optional" || k == "trivia"
+}
+
+fn ov_is_known_unsupported_section(k str) bool {
+    return k == "extend" || k == "tokens" || k == "profiles" || k == "pratt" || k == "meta" || k == "trivia" || k == "keywords" || k == "precedence" || k == "conflicts" || k == "externals"
+}
+
+fn ov_is_known_unsupported_step_kw(k str) bool {
+    return k == "alt" || k == "opt" || k == "many" || k == "seq" || k == "sep" || k == "delim" || k == "not" || k == "peek"
+}
+
+// Parse `grammar(name: "...", revision: <pos-int>, extends: "auto-source")`
+// Stores into `vals[0..3]` and `spans[0..6]`:
+//   0: grammar.name
+//   1: grammar.revision
+//   2: grammar.extends
+fn ov_parse_grammar_header(src str, st List<int>, vals List<Str>, spans List<int>) Str {
+    let le0 = ov_lex_err(st)
+    if le0.len() > 0 { return le0 }
+    if st.get(2) == 0 {
+        return ov_err("ERR_UNEXPECTED_EOF", st.get(5), st.get(6), "expected-grammar")
+    }
+    if st.get(2) != 1 || ov_tok_text(src, st) != "grammar" {
+        return ov_err("ERR_UNEXPECTED_TOKEN", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-grammar")
+    }
+    let _t1 = ov_next(src, st)
+    let le1 = ov_lex_err(st)
+    if le1.len() > 0 { return le1 }
+    if st.get(2) != 4 {
+        return ov_err("ERR_MISSING_LPAREN", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-lparen-grammar")
+    }
+
+    var seen_name = 0
+    var seen_rev = 0
+    var seen_ext = 0
+    var order_idx = 0
+    var bad_order_blo = -1
+    var bad_order_bhi = -1
+
+    let _t2 = ov_next(src, st)
+    for true {
+        let le = ov_lex_err(st)
+        if le.len() > 0 { return le }
+        let k = st.get(2)
+        if k == 5 {
+            let rp_blo = st.get(5)
+            let rp_bhi = st.get(6)
+            if seen_name == 0 { return ov_err("ERR_MISSING_FIELD", rp_blo, rp_bhi, "missing-grammar-name") }
+            if seen_rev == 0 { return ov_err("ERR_MISSING_FIELD", rp_blo, rp_bhi, "missing-grammar-revision") }
+            if seen_ext == 0 { return ov_err("ERR_MISSING_FIELD", rp_blo, rp_bhi, "missing-grammar-extends") }
+            if bad_order_blo >= 0 {
+                return ov_err("ERR_UNSUPPORTED", bad_order_blo, bad_order_bhi, "field-order:grammar")
+            }
+            let _tn = ov_next(src, st)
+            return ""
+        }
+        if k == 0 || k == 6 {
+            return ov_err("ERR_MISSING_RPAREN", st.get(5), st.get(6), "expected-rparen-grammar")
+        }
+        if k != 1 {
+            return ov_err("ERR_UNEXPECTED_TOKEN", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-grammar-field")
+        }
+        let key = ov_tok_text(src, st)
+        let kblo = st.get(5)
+        let kbhi = st.get(6)
+
+        if key == "name" {
+            if seen_name != 0 { return ov_err("ERR_DUPLICATE_FIELD", kblo, kbhi, "duplicate-grammar-name") }
+            seen_name = 1
+            if order_idx != 0 && bad_order_blo < 0 {
+                bad_order_blo = kblo
+                bad_order_bhi = kbhi
+            }
+            order_idx = order_idx + 1
+        } else if key == "revision" {
+            if seen_rev != 0 { return ov_err("ERR_DUPLICATE_FIELD", kblo, kbhi, "duplicate-grammar-revision") }
+            seen_rev = 1
+            if order_idx != 1 && bad_order_blo < 0 {
+                bad_order_blo = kblo
+                bad_order_bhi = kbhi
+            }
+            order_idx = order_idx + 1
+        } else if key == "extends" {
+            if seen_ext != 0 { return ov_err("ERR_DUPLICATE_FIELD", kblo, kbhi, "duplicate-grammar-extends") }
+            seen_ext = 1
+            if order_idx != 2 && bad_order_blo < 0 {
+                bad_order_blo = kblo
+                bad_order_bhi = kbhi
+            }
+            order_idx = order_idx + 1
+        } else if ov_is_known_unsupported_grammar_field(key) {
+            return ov_err("ERR_UNSUPPORTED", kblo, kbhi, "grammar-field:" + key)
+        } else {
+            return ov_err("ERR_UNKNOWN_FIELD", kblo, kbhi, "unknown-grammar-field:" + key)
+        }
+
+        let _tc = ov_next(src, st)
+        let lec = ov_lex_err(st)
+        if lec.len() > 0 { return lec }
+        if st.get(2) != 8 {
+            return ov_err("ERR_MISSING_COLON", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-colon:" + key)
+        }
+
+        let _tv = ov_next(src, st)
+        let lev = ov_lex_err(st)
+        if lev.len() > 0 { return lev }
+        let vk = st.get(2)
+        if key == "name" {
+            if vk != 3 {
+                return ov_err("ERR_INVALID_VALUE", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-string:name")
+            }
+            let v = ov_tok_text(src, st)
+            if v.len() == 0 {
+                return ov_err("ERR_INVALID_VALUE", st.get(5), st.get(6), "empty-string:name")
+            }
+            vals.set(0, v.clone())
+            spans.set(0, st.get(5))
+            spans.set(1, st.get(6))
+        } else if key == "revision" {
+            if vk != 2 {
+                return ov_err("ERR_INVALID_VALUE", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-positive-int:revision")
+            }
+            let v = ov_tok_text(src, st)
+            if ov_parse_pos_int(v) <= 0 {
+                return ov_err("ERR_INVALID_VALUE", st.get(5), st.get(6), "expected-positive-int:revision")
+            }
+            vals.set(1, v.clone())
+            spans.set(2, st.get(5))
+            spans.set(3, st.get(6))
+        } else {
+            if vk != 3 {
+                return ov_err("ERR_INVALID_VALUE", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-string:extends")
+            }
+            let v = ov_tok_text(src, st)
+            if v != "auto-source" {
+                return ov_err("ERR_WRONG_BASE", st.get(5), st.get(6), "expected-extends-auto-source")
+            }
+            vals.set(2, v.clone())
+            spans.set(4, st.get(5))
+            spans.set(5, st.get(6))
+        }
+
+        let _ts = ov_next(src, st)
+        let les = ov_lex_err(st)
+        if les.len() > 0 { return les }
+        if st.get(2) == 9 {
+            let _ta = ov_next(src, st)
+            let lea = ov_lex_err(st)
+            if lea.len() > 0 { return lea }
+            if st.get(2) == 5 {
+                return ov_err("ERR_UNEXPECTED_TOKEN", st.get(5), st.get(6), "trailing-comma-grammar")
+            }
+        } else if st.get(2) == 5 {
+            // Handled at top of loop
+        } else if st.get(2) == 0 || st.get(2) == 6 {
+            return ov_err("ERR_MISSING_RPAREN", st.get(5), st.get(6), "expected-rparen-grammar")
+        } else {
+            return ov_err("ERR_UNEXPECTED_TOKEN", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-comma-or-rparen-grammar")
+        }
+    }
+    return ""
+}
+
+// Parse `contextual { name(<id>) { spelling: "...", token: "ident", role: "..." } }`
+// Current token is right after `contextual`.
+// Stores into `vals[3..7]` and `spans[6..14]`:
+//   3: contextual.id
+//   4: contextual.spelling
+//   5: contextual.token
+//   6: contextual.role
+fn ov_parse_contextual_body(src str, st List<int>, vals List<Str>, spans List<int>) Str {
+    let le0 = ov_lex_err(st)
+    if le0.len() > 0 { return le0 }
+    if st.get(2) == 4 {
+        return ov_err("ERR_UNSUPPORTED", st.get(5), st.get(6), "contextual-params")
+    }
+    if st.get(2) != 6 {
+        return ov_err("ERR_MISSING_LBRACE", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-lbrace-contextual")
+    }
+    let _t1 = ov_next(src, st)
+    let le1 = ov_lex_err(st)
+    if le1.len() > 0 { return le1 }
+    if st.get(2) == 7 {
+        return ov_err("ERR_MISSING_DECL", st.get(5), st.get(6), "empty-contextual-block")
+    }
+    if st.get(2) == 0 {
+        return ov_err("ERR_MISSING_RBRACE", st.get(5), st.get(6), "expected-rbrace-contextual")
+    }
+    if st.get(2) != 1 || ov_tok_text(src, st) != "name" {
+        return ov_err("ERR_UNEXPECTED_TOKEN", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-contextual-name")
+    }
+    let _t2 = ov_next(src, st)
+    let le2 = ov_lex_err(st)
+    if le2.len() > 0 { return le2 }
+    if st.get(2) != 4 {
+        return ov_err("ERR_MISSING_LPAREN", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-lparen-contextual-name")
+    }
+    let _t3 = ov_next(src, st)
+    let le3 = ov_lex_err(st)
+    if le3.len() > 0 { return le3 }
+    if st.get(2) != 1 {
+        return ov_err("ERR_INVALID_VALUE", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-contextual-id")
+    }
+    vals.set(3, ov_tok_text(src, st))
+    spans.set(6, st.get(5))
+    spans.set(7, st.get(6))
+
+    let _t4 = ov_next(src, st)
+    let le4 = ov_lex_err(st)
+    if le4.len() > 0 { return le4 }
+    if st.get(2) != 5 {
+        return ov_err("ERR_MISSING_RPAREN", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-rparen-contextual-name")
+    }
+    let _t5 = ov_next(src, st)
+    let le5 = ov_lex_err(st)
+    if le5.len() > 0 { return le5 }
+    if st.get(2) != 6 {
+        return ov_err("ERR_MISSING_LBRACE", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-lbrace-contextual-name")
+    }
+
+    var seen_sp = 0
+    var seen_tk = 0
+    var seen_rl = 0
+    var order_idx = 0
+    var bad_order_blo = -1
+    var bad_order_bhi = -1
+
+    let _t6 = ov_next(src, st)
+    for true {
+        let le = ov_lex_err(st)
+        if le.len() > 0 { return le }
+        let k = st.get(2)
+        if k == 7 {
+            let rb_blo = st.get(5)
+            let rb_bhi = st.get(6)
+            if seen_sp == 0 { return ov_err("ERR_MISSING_FIELD", rb_blo, rb_bhi, "missing-contextual-spelling") }
+            if seen_tk == 0 { return ov_err("ERR_MISSING_FIELD", rb_blo, rb_bhi, "missing-contextual-token") }
+            if seen_rl == 0 { return ov_err("ERR_MISSING_FIELD", rb_blo, rb_bhi, "missing-contextual-role") }
+            if bad_order_blo >= 0 {
+                return ov_err("ERR_UNSUPPORTED", bad_order_blo, bad_order_bhi, "field-order:contextual")
+            }
+            break
+        }
+        if k == 0 {
+            return ov_err("ERR_MISSING_RBRACE", st.get(5), st.get(6), "expected-rbrace-contextual-name")
+        }
+        if k != 1 {
+            return ov_err("ERR_UNEXPECTED_TOKEN", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-contextual-field")
+        }
+        let key = ov_tok_text(src, st)
+        let kblo = st.get(5)
+        let kbhi = st.get(6)
+
+        if key == "spelling" {
+            if seen_sp != 0 { return ov_err("ERR_DUPLICATE_FIELD", kblo, kbhi, "duplicate-contextual-spelling") }
+            seen_sp = 1
+            if order_idx != 0 && bad_order_blo < 0 {
+                bad_order_blo = kblo
+                bad_order_bhi = kbhi
+            }
+            order_idx = order_idx + 1
+        } else if key == "token" {
+            if seen_tk != 0 { return ov_err("ERR_DUPLICATE_FIELD", kblo, kbhi, "duplicate-contextual-token") }
+            seen_tk = 1
+            if order_idx != 1 && bad_order_blo < 0 {
+                bad_order_blo = kblo
+                bad_order_bhi = kbhi
+            }
+            order_idx = order_idx + 1
+        } else if key == "role" {
+            if seen_rl != 0 { return ov_err("ERR_DUPLICATE_FIELD", kblo, kbhi, "duplicate-contextual-role") }
+            seen_rl = 1
+            if order_idx != 2 && bad_order_blo < 0 {
+                bad_order_blo = kblo
+                bad_order_bhi = kbhi
+            }
+            order_idx = order_idx + 1
+        } else if ov_is_known_unsupported_ctx_field(key) {
+            return ov_err("ERR_UNSUPPORTED", kblo, kbhi, "contextual-field:" + key)
+        } else {
+            return ov_err("ERR_UNKNOWN_FIELD", kblo, kbhi, "unknown-contextual-field:" + key)
+        }
+
+        let _tc = ov_next(src, st)
+        let lec = ov_lex_err(st)
+        if lec.len() > 0 { return lec }
+        if st.get(2) != 8 {
+            return ov_err("ERR_MISSING_COLON", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-colon:" + key)
+        }
+
+        let _tv = ov_next(src, st)
+        let lev = ov_lex_err(st)
+        if lev.len() > 0 { return lev }
+        if st.get(2) != 3 {
+            return ov_err("ERR_INVALID_VALUE", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-string:" + key)
+        }
+        let v = ov_tok_text(src, st)
+        if v.len() == 0 {
+            return ov_err("ERR_INVALID_VALUE", st.get(5), st.get(6), "empty-string:" + key)
+        }
+        if key == "spelling" {
+            vals.set(4, v.clone())
+            spans.set(8, st.get(5))
+            spans.set(9, st.get(6))
+        } else if key == "token" {
+            if v != "ident" {
+                return ov_err("ERR_UNSUPPORTED", st.get(5), st.get(6), "token-kind:" + v)
+            }
+            vals.set(5, v.clone())
+            spans.set(10, st.get(5))
+            spans.set(11, st.get(6))
+        } else {
+            vals.set(6, v.clone())
+            spans.set(12, st.get(5))
+            spans.set(13, st.get(6))
+        }
+
+        let _ts = ov_next(src, st)
+        let les = ov_lex_err(st)
+        if les.len() > 0 { return les }
+        if st.get(2) == 9 {
+            let _ta = ov_next(src, st)
+            let lea = ov_lex_err(st)
+            if lea.len() > 0 { return lea }
+            if st.get(2) == 7 {
+                return ov_err("ERR_UNEXPECTED_TOKEN", st.get(5), st.get(6), "trailing-comma-contextual")
+            }
+        } else if st.get(2) == 7 {
+            // Handled at top of loop
+        } else if st.get(2) == 0 {
+            return ov_err("ERR_MISSING_RBRACE", st.get(5), st.get(6), "expected-rbrace-contextual-name")
+        } else {
+            return ov_err("ERR_UNEXPECTED_TOKEN", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-comma-or-rbrace-contextual")
+        }
+    }
+
+    // Consume `}` of `name(...) { ... }` and expect `}` of `contextual { ... }`.
+    let _t7 = ov_next(src, st)
+    let le7 = ov_lex_err(st)
+    if le7.len() > 0 { return le7 }
+    if st.get(2) == 7 {
+        let _t8 = ov_next(src, st)
+        return ""
+    }
+    if st.get(2) == 1 && ov_tok_text(src, st) == "name" {
+        return ov_err("ERR_UNSUPPORTED", st.get(5), st.get(6), "multi-contextual-name")
+    }
+    return ov_err("ERR_MISSING_RBRACE", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-rbrace-contextual")
+}
+
+// Parse `rules { <rule-id> { name(of: "...", field: "...") } }`
+// Current token is right after `rules`.
+// Stores into `vals[7..10]` and `spans[14..20]`:
+//   7: rule.name
+//   8: rule.step.of
+//   9: rule.step.field
+fn ov_parse_rules_body(src str, st List<int>, vals List<Str>, spans List<int>) Str {
+    let le0 = ov_lex_err(st)
+    if le0.len() > 0 { return le0 }
+    if st.get(2) != 6 {
+        return ov_err("ERR_MISSING_LBRACE", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-lbrace-rules")
+    }
+    let _t1 = ov_next(src, st)
+    let le1 = ov_lex_err(st)
+    if le1.len() > 0 { return le1 }
+    if st.get(2) == 7 {
+        return ov_err("ERR_MISSING_RULE", st.get(5), st.get(6), "empty-rules-block")
+    }
+    if st.get(2) == 0 {
+        return ov_err("ERR_MISSING_RBRACE", st.get(5), st.get(6), "expected-rbrace-rules")
+    }
+    if st.get(2) != 1 {
+        return ov_err("ERR_UNEXPECTED_TOKEN", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-rule-name")
+    }
+    vals.set(7, ov_tok_text(src, st))
+    spans.set(14, st.get(5))
+    spans.set(15, st.get(6))
+
+    let _t2 = ov_next(src, st)
+    let le2 = ov_lex_err(st)
+    if le2.len() > 0 { return le2 }
+    if st.get(2) == 4 {
+        return ov_err("ERR_UNSUPPORTED", st.get(5), st.get(6), "rule-params")
+    }
+    if st.get(2) != 6 {
+        return ov_err("ERR_MISSING_LBRACE", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-lbrace-rule")
+    }
+
+    let _t3 = ov_next(src, st)
+    let le3 = ov_lex_err(st)
+    if le3.len() > 0 { return le3 }
+    if st.get(2) == 7 {
+        return ov_err("ERR_MISSING_STEP", st.get(5), st.get(6), "empty-rule-body")
+    }
+    if st.get(2) == 0 {
+        return ov_err("ERR_MISSING_RBRACE", st.get(5), st.get(6), "expected-rbrace-rule")
+    }
+    if st.get(2) != 1 {
+        return ov_err("ERR_UNEXPECTED_TOKEN", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-rule-step")
+    }
+    let step_kw = ov_tok_text(src, st)
+    if step_kw != "name" {
+        let next_cp = ov_peek_after_cp(src, st)
+        if ov_is_known_unsupported_step_kw(step_kw) && (next_cp == 123 || next_cp == 40) {
+            return ov_err("ERR_UNSUPPORTED", st.get(5), st.get(6), "step:" + step_kw)
+        }
+        if next_cp == 40 {
+            return ov_err("ERR_UNSUPPORTED", st.get(5), st.get(6), "step-call:" + step_kw)
+        }
+        return ov_err("ERR_UNEXPECTED_TOKEN", st.get(5), st.get(6), "expected-step-name")
+    }
+
+    let _t4 = ov_next(src, st)
+    let le4 = ov_lex_err(st)
+    if le4.len() > 0 { return le4 }
+    if st.get(2) != 4 {
+        return ov_err("ERR_MISSING_LPAREN", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-lparen-step-name")
+    }
+
+    var seen_of = 0
+    var seen_fld = 0
+    var order_idx = 0
+    var bad_order_blo = -1
+    var bad_order_bhi = -1
+
+    let _t5 = ov_next(src, st)
+    for true {
+        let le = ov_lex_err(st)
+        if le.len() > 0 { return le }
+        let k = st.get(2)
+        if k == 5 {
+            let rp_blo = st.get(5)
+            let rp_bhi = st.get(6)
+            if seen_of == 0 { return ov_err("ERR_MISSING_FIELD", rp_blo, rp_bhi, "missing-step-of") }
+            if seen_fld == 0 { return ov_err("ERR_MISSING_FIELD", rp_blo, rp_bhi, "missing-step-field") }
+            if bad_order_blo >= 0 {
+                return ov_err("ERR_UNSUPPORTED", bad_order_blo, bad_order_bhi, "field-order:step")
+            }
+            break
+        }
+        if k == 0 || k == 7 {
+            return ov_err("ERR_MISSING_RPAREN", st.get(5), st.get(6), "expected-rparen-step-name")
+        }
+        if k != 1 {
+            return ov_err("ERR_UNEXPECTED_TOKEN", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-step-field")
+        }
+        let key = ov_tok_text(src, st)
+        let kblo = st.get(5)
+        let kbhi = st.get(6)
+
+        if key == "of" {
+            if seen_of != 0 { return ov_err("ERR_DUPLICATE_FIELD", kblo, kbhi, "duplicate-step-of") }
+            seen_of = 1
+            if order_idx != 0 && bad_order_blo < 0 {
+                bad_order_blo = kblo
+                bad_order_bhi = kbhi
+            }
+            order_idx = order_idx + 1
+        } else if key == "field" {
+            if seen_fld != 0 { return ov_err("ERR_DUPLICATE_FIELD", kblo, kbhi, "duplicate-step-field") }
+            seen_fld = 1
+            if order_idx != 1 && bad_order_blo < 0 {
+                bad_order_blo = kblo
+                bad_order_bhi = kbhi
+            }
+            order_idx = order_idx + 1
+        } else if ov_is_known_unsupported_step_field(key) {
+            return ov_err("ERR_UNSUPPORTED", kblo, kbhi, "step-field:" + key)
+        } else {
+            return ov_err("ERR_UNKNOWN_FIELD", kblo, kbhi, "unknown-step-field:" + key)
+        }
+
+        let _tc = ov_next(src, st)
+        let lec = ov_lex_err(st)
+        if lec.len() > 0 { return lec }
+        if st.get(2) != 8 {
+            return ov_err("ERR_MISSING_COLON", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-colon:" + key)
+        }
+
+        let _tv = ov_next(src, st)
+        let lev = ov_lex_err(st)
+        if lev.len() > 0 { return lev }
+        if st.get(2) != 3 {
+            return ov_err("ERR_INVALID_VALUE", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-string:" + key)
+        }
+        let v = ov_tok_text(src, st)
+        if v.len() == 0 {
+            return ov_err("ERR_INVALID_VALUE", st.get(5), st.get(6), "empty-string:" + key)
+        }
+        if key == "of" {
+            vals.set(8, v.clone())
+            spans.set(16, st.get(5))
+            spans.set(17, st.get(6))
+        } else {
+            vals.set(9, v.clone())
+            spans.set(18, st.get(5))
+            spans.set(19, st.get(6))
+        }
+
+        let _ts = ov_next(src, st)
+        let les = ov_lex_err(st)
+        if les.len() > 0 { return les }
+        if st.get(2) == 9 {
+            let _ta = ov_next(src, st)
+            let lea = ov_lex_err(st)
+            if lea.len() > 0 { return lea }
+            if st.get(2) == 5 {
+                return ov_err("ERR_UNEXPECTED_TOKEN", st.get(5), st.get(6), "trailing-comma-step")
+            }
+        } else if st.get(2) == 5 {
+            // Handled at top of loop
+        } else if st.get(2) == 0 || st.get(2) == 7 {
+            return ov_err("ERR_MISSING_RPAREN", st.get(5), st.get(6), "expected-rparen-step-name")
+        } else {
+            return ov_err("ERR_UNEXPECTED_TOKEN", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-comma-or-rparen-step")
+        }
+    }
+
+    // Consume `)` of `name(...)` and expect `}` of rule body.
+    let _t6 = ov_next(src, st)
+    let le6 = ov_lex_err(st)
+    if le6.len() > 0 { return le6 }
+    if st.get(2) != 7 {
+        if st.get(2) == 1 {
+            let next_cp = ov_peek_after_cp(src, st)
+            if next_cp == 40 || next_cp == 123 {
+                return ov_err("ERR_UNSUPPORTED", st.get(5), st.get(6), "multi-step")
+            }
+        }
+        return ov_err("ERR_MISSING_RBRACE", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-rbrace-rule")
+    }
+
+    // Consume `}` of rule body and expect `}` of `rules { ... }`.
+    let _t7 = ov_next(src, st)
+    let le7 = ov_lex_err(st)
+    if le7.len() > 0 { return le7 }
+    if st.get(2) != 7 {
+        if st.get(2) == 1 {
+            let next_cp = ov_peek_after_cp(src, st)
+            if next_cp == 123 || next_cp == 40 {
+                return ov_err("ERR_UNSUPPORTED", st.get(5), st.get(6), "multi-rule")
+            }
+        }
+        return ov_err("ERR_MISSING_RBRACE", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-rbrace-rules")
+    }
+
+    let _t8 = ov_next(src, st)
+    return ""
+}
+
+fn ov_emit_facts(vals List<Str>, spans List<int>) Str {
+    var rows = List<Str>.new()
+    rows.push("OK\n")
+    rows.push(ov_fact("grammar.name", spans.get(0), spans.get(1), vals.get(0).clone()))
+    rows.push(ov_fact("grammar.revision", spans.get(2), spans.get(3), vals.get(1).clone()))
+    rows.push(ov_fact("grammar.extends", spans.get(4), spans.get(5), vals.get(2).clone()))
+    rows.push(ov_fact("contextual.id", spans.get(6), spans.get(7), vals.get(3).clone()))
+    rows.push(ov_fact("contextual.spelling", spans.get(8), spans.get(9), vals.get(4).clone()))
+    rows.push(ov_fact("contextual.token", spans.get(10), spans.get(11), vals.get(5).clone()))
+    rows.push(ov_fact("contextual.role", spans.get(12), spans.get(13), vals.get(6).clone()))
+    rows.push(ov_fact("rule.name", spans.get(14), spans.get(15), vals.get(7).clone()))
+    rows.push(ov_fact("rule.step.of", spans.get(16), spans.get(17), vals.get(8).clone()))
+    rows.push(ov_fact("rule.step.resolved", spans.get(6), spans.get(7), vals.get(3).clone()))
+    rows.push(ov_fact("rule.step.field", spans.get(18), spans.get(19), vals.get(9).clone()))
+    return ov_join(rows, rows.len())
+}
+
+// Public AV text entry: directly reads raw UTF-8 overlay source text and emits
+// either structured facts with UTF-8 byte ranges (`OK\n...`) or a single error
+// line (`ERR <CATEGORY> <start>..<end> <detail>\n`).
+fn read_overlay(source str) Str {
+    var st = List<int>.new()
+    st.push(0)
+    st.push(0)
+    st.push(0)
+    st.push(0)
+    st.push(0)
+    st.push(0)
+    st.push(0)
+    st.push(source.len())
+
+    var vals = List<Str>.new()
+    var i = 0
+    for i < 10 {
+        vals.push("")
+        i = i + 1
+    }
+    var spans = List<int>.new()
+    i = 0
+    for i < 20 {
+        spans.push(0)
+        i = i + 1
+    }
+
+    let _t0 = ov_next(source, st)
+    let err_hdr = ov_parse_grammar_header(source, st, vals, spans)
+    if err_hdr.len() > 0 { return err_hdr }
+
+    let le_lb = ov_lex_err(st)
+    if le_lb.len() > 0 { return le_lb }
+    if st.get(2) != 6 {
+        return ov_err("ERR_MISSING_LBRACE", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-lbrace-grammar")
+    }
+    let _t_body = ov_next(source, st)
+
+    var seen_ctx = 0
+    var seen_rules = 0
+    var rules_before_ctx_blo = -1
+    var rules_before_ctx_bhi = -1
+    var close_blo = 0
+    var close_bhi = 0
+
+    for true {
+        let le = ov_lex_err(st)
+        if le.len() > 0 { return le }
+        let k = st.get(2)
+        if k == 7 {
+            close_blo = st.get(5)
+            close_bhi = st.get(6)
+            break
+        }
+        if k == 0 {
+            return ov_err("ERR_MISSING_RBRACE", st.get(5), st.get(6), "expected-rbrace-grammar")
+        }
+        if k != 1 {
+            return ov_err("ERR_UNEXPECTED_TOKEN", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "expected-section-name")
+        }
+        let sec = ov_tok_text(source, st)
+        let sblo = st.get(5)
+        let sbhi = st.get(6)
+
+        if sec == "contextual" {
+            if seen_ctx != 0 {
+                return ov_err("ERR_DUPLICATE_BLOCK", sblo, sbhi, "duplicate-contextual-section")
+            }
+            seen_ctx = 1
+            let _tn = ov_next(source, st)
+            let err_c = ov_parse_contextual_body(source, st, vals, spans)
+            if err_c.len() > 0 { return err_c }
+        } else if sec == "rules" {
+            if seen_rules != 0 {
+                return ov_err("ERR_DUPLICATE_BLOCK", sblo, sbhi, "duplicate-rules-section")
+            }
+            if seen_ctx == 0 {
+                rules_before_ctx_blo = sblo
+                rules_before_ctx_bhi = sbhi
+            }
+            seen_rules = 1
+            let _tn = ov_next(source, st)
+            let err_r = ov_parse_rules_body(source, st, vals, spans)
+            if err_r.len() > 0 { return err_r }
+        } else if ov_is_known_unsupported_section(sec) {
+            return ov_err("ERR_UNSUPPORTED", sblo, sbhi, "section:" + sec)
+        } else {
+            return ov_err("ERR_EXTRA_BLOCK", sblo, sbhi, "unknown-section:" + sec)
+        }
+    }
+
+    if seen_ctx == 0 {
+        return ov_err("ERR_MISSING_BLOCK", close_blo, close_bhi, "missing-contextual-section")
+    }
+    if seen_rules == 0 {
+        return ov_err("ERR_MISSING_BLOCK", close_blo, close_bhi, "missing-rules-section")
+    }
+    if rules_before_ctx_blo >= 0 {
+        return ov_err("ERR_UNSUPPORTED", rules_before_ctx_blo, rules_before_ctx_bhi, "section-order")
+    }
+
+    // Consume closing `}` of `grammar { ... }` and reject any trailing input.
+    let _t_eof = ov_next(source, st)
+    let le_eof = ov_lex_err(st)
+    if le_eof.len() > 0 { return le_eof }
+    if st.get(2) != 0 {
+        if st.get(2) == 1 {
+            let next_cp = ov_peek_after_cp(source, st)
+            if next_cp == 40 || next_cp == 123 {
+                return ov_err("ERR_EXTRA_BLOCK", st.get(5), st.get(6), "extra-top-level-block")
+            }
+        }
+        return ov_err("ERR_TRAILING_INPUT", ov_tok_outer_blo(st), ov_tok_outer_bhi(st), "trailing-input")
+    }
+
+    // Semantic check: `rule.step.of` must resolve to the local `contextual.id`.
+    if vals.get(8).clone() != vals.get(3).clone() {
+        return ov_err("ERR_DANGLING_REF", spans.get(16), spans.get(17), "dangling-contextual-ref:" + vals.get(8).clone())
+    }
+
+    return ov_emit_facts(vals, spans)
+}

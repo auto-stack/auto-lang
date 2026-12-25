@@ -1,0 +1,13 @@
+// Intentional conflict fixture (PLAN-1461): dangling contextual marker reference.
+// Rejected by BOTH Parser-028 pure Auto overlay_reader.at (ERR_DANGLING_REF)
+// and independent Rust ace_syntax_grammar::compile_profile_overlay.
+grammar(name: "conflict-dangling", revision: 1, extends: "auto-source") {
+    contextual {
+        name(declared-marker) { spelling: "declared_overlay", token: "ident", role: "declared marker" }
+    }
+    rules {
+        conflict-meta {
+            name(of: "missing-marker", field: "marker")
+        }
+    }
+}

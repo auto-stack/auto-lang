@@ -1,0 +1,13 @@
+// Intentional conflict fixture (PLAN-1461): extends unknown base grammar.
+// Rejected by BOTH Parser-028 pure Auto overlay_reader.at (ERR_WRONG_BASE)
+// and independent Rust ace_syntax_grammar::compile_profile_overlay.
+grammar(name: "conflict-wrong-base", revision: 1, extends: "other-base") {
+    contextual {
+        name(other-marker) { spelling: "other_overlay", token: "ident", role: "other marker" }
+    }
+    rules {
+        conflict-base-meta {
+            name(of: "other-marker", field: "marker")
+        }
+    }
+}
