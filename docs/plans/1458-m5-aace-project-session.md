@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1458
-status: execution_done
+status: reviewed
 feature_name: "M5 · 工程检查与持有会话接入"
 author: [Codex]
 created_at: 2026-12-25
@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 4
+current_step: 5
 total_steps: 6
 ---
 
@@ -118,6 +118,8 @@ T-01～03 的本树结果见 §9，T-04 迁移后须重跑 V-01～04。按本案
 - **重建与制备**（`$P/t05-*`）：`m5-project-session prepare --config rules-v1` → `4b38015fd11b4257bc96d8532992e506ec2f44bb63f570d641bced7ee6ffe07c`；`--config rules-age-component-v1` → `f434e255aa035a48f7f38b8b04d171ed0ece11da54b0d68eef2876bd87ba9456`。两个 m4pc 前端身份不变（`d7aba38612bd…`、`1da2f35d68b…`），与 C4/1455 一致，证明改动未进入 1440 闭包。
 - **重跑**（dev/test 档，`--test-threads=4`）：新专测 **9 执行 / 9 通过 / 0 排除**，runner 8.29s；逐例 wall：V-01 5.65s、V-02 interleaved 1.48s、bytes/tool failures 0.74s、V-03 holds/release 1.20s、capacity/world 2.51s、V-04 entry compat 6.35s、independent repro 0.67s、拒绝帧 0.46s、V-05 0.48s（会话路径组件检查 42ms；单次入口的 ~8s 不在会话路径上）；`$P/t05-v-tests.log`。单次入口回归 **22 通过 / 0 排除**，26.17s，`$P/t05-m4pc-tests.log`；`m4::editor_diagnostics` **23 通过 / 0 失败 / 1 既有 ignored**，20.64s，`$P/t05-editor-diagnostics.log`。两项对照在修复后的 `check_session.at` 上运行，其后仅改会话专测文件。
 - **受审提交**：`plan-1458-dev@761924bd4e`（修复 `8441e25445` + 用例 `761924bd4e`，父 `c4143bca94`），`c4143bca94..HEAD` 仅 `check_session.at`、会话专测、指南三个文件；工作树 clean。T-05 独立复审须重新完整执行。
+
+2026-12-25 · stage: review · PLAN-1458 r1 · outcome: **pass** · next: T-06 合回 `master` / SD-01 / 报告 / 归档。独立终审（独立上下文复审子代理，未参与实施）对 `plan-1458-dev@761924bd4e`（基线 `H=261030ba6a`）复审通过：`H..reviewed` 仅四个文件、`Cargo.lock` 与 `M4PC/1` 零差额、树干净；复审者自制四份前端身份与 §9 记录逐位一致；独立重放会话专测 9/9（7.47s，最慢 v01 5.265s、v04 entry-compat 5.852s）、单次入口 22/22（21.10s）、`m4::editor_diagnostics` 23 通过/1 既有忽略（9.84s），0 排除；修复前反例经 `c4143bca94` 旧驱动复现 `(15,1,0)`，修复后 `(0,1,1)`；自制 M5PS/1 原始帧探针覆盖 `19`/`13`/`18`/`frontend-unknown`/无结果 `hold -7`。AC-01～AC-04 pass，AC-05（merge：固定组并集、SD-01 发布、报告与归档）pending。正式复审：[docs/reviews/plan-1458.md](../reviews/plan-1458.md)（复审提交 `a0159b0ac5`，仅文档）。非阻断发现：O-1 指南 `hold` 无结果返回码笔误（`-5` 应为 `-7`，T-06 一并订正）；O-2 SD-01 发布时须把 `CHECK event` 并入工具失败边界表述。进度 5/6。
 
 ## 10. 待澄清事项
 
