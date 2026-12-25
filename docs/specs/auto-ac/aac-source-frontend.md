@@ -208,3 +208,16 @@ PLAN-1055 在共享条件循环规则中从组合 profile 选取一个 `cond` �
 - **发布、重开与回退**：`prepare-m4-profile` 只向新绝对目录发布，`publish_assembled_profile` 原子暂存后一次 rename，失败清理且不覆盖既有完整包；`reopen_assembled_profile` 纯磁盘核对十文件闭包与身份后重开。迁移时先保留上一完整包并在该包自己的树/锁下重开确认结果身份，再采用新包；新锁拒收旧包、旧包文件不被改写。同时保留本地生成器/夹具，不在采用前改写任何公共默认入口。
 - **增量诊断与宿主输出**：同源 V-04 实测原锁在新增词法错误编辑上 `MATCH 0`（增量报告不含词法诊断）且头字段 `2147483648` 触发 AV `trap:Overflow`；采用版本在保留前缀错误、删除错误、新增错误与后缀偏移四类编辑上 `MATCH 1` 且 `aace_incremental_diag_report` 的 FRESH/INC 诊断逐行一致，越界编辑头返回 `BAD_BOUNDS`，`aace_host_semantic_dump` 宿主输出与内部入口元素一致（`same=111`、布局 `0,0,0`），坏页/预填输出发布返回 `-1` 且无半包。
 - **验证与范围**：Spark Linux ARM64 上 `cargo t ace-aac ace-aac-frontend ace-aac-incremental`（`gate_passed=true`）、`--bundle` 外部装配与磁盘重开（8 配置 + 2 负控 11/11）、`m4-project-check`（15/15 与外部独立进程请求）、`m5-frontend-sdk`（10/10 与 20 个独立消费 case）、`m5-frontend-cache`（15/15）均通过；新增 V-04 用例单测 0.030 s。Windows/Aunix、真实 UI/LSP 宿主与 M8.5 未验，交 1452、1453、1454。
+
+## PLAN-1454 增量（SD-01，仅 `aace-dev` 研发线生效）
+
+本节修订上方 PLAN-1440 / 1431 契约中 `m4-project-check` 写死 `aac` profile 且不做事件实参检查的行为；`rules-v1` 的帧格式、退出码、接收规则与既有用例不变。运行说明见[工程只检查入口](../../guides/m4-project-check.md)。
+
+- **配置表与绑定**（`tests/aac-syntax/examples/m4-project-check.rs`、`aac/driver/project_check.at`）：`prepare --out <新目录> [--config <标识>]`（默认 `rules-v1`）按 1429 锁定 profile 建包：`rules-v1` → `aac`、`rules-age-component-v1` → `age-component`、`rules-age-package-v1` → `age-package`。`MANIFEST` 新增 `config\t<标识>` 行（缺行兼容视为 `rules-v1`），宿主经 `AAC1440_PROFILE` 将对应 profile 传给 `project_check`。
+- **物化前具名拒绝**：请求 `config` 不在上表时返回 `rejected config-unknown`（退出码 2），与生成包 `MANIFEST` 的 `config` 不符时返回 `rejected config-mismatch`（退出码 2）；两者均在加载单元和物化快照之前拒绝，不运行检查。`prepare` 遇未知配置同样以 `config-unknown` 失败且不创建输出目录。
+- **事件程序门与逐条发送实参类型检查**（`aac/source/project_diagnostics.at`、`aac/semantics/domains/domains.at`、`aac/hir/checked_event.at`、`aac/source/check_response.at`）：
+  - 在绑定前对全部组件节点运行共享声明审计（`domain_event_refusal_rows`）和处理器派发门（`checked_event_handler_rows`），结果行在绑定或类型推断失败时仍保留。对于 `age-on-widget-handler`，`checked_event_handler_rows` 仅补发声明审计未覆盖的不可用载荷（`-2`）与预算耗尽（`-3`），避免同一处理器消息被重复拒绝。
+  - 类型推断通过后，对全部组件节点的每条作者发送运行 `checked_event_send_rows`（共享 `domain_check_dispatch` 与 `checked_event_dispatch_type`），拒绝对定位到出错实参自身（未知消息定位在消息 token）的字节区间。
+  - 结果行新增 `CHECK event <n>`（映射为 `diagnostics` 状态，不可发布）；整型码范围 `101..107` 与绑定/类型检查码互不重叠，对应 `source.age.msg-unknown`、`source.age.component-event`、`source.age.handler-parameter-type`、`source.age.msg-duplicate`、`source.age.component-unsupported`、`source.type-mismatch`、`domain.budget`。类型不符与处理器形参类型不符归 `ordinary` 阶段，其余结构拒绝归 `domain` 阶段。
+- **范围边界（r3 裁定）**：组件配置的事件检查覆盖 1429/1451 锁定 `age-component`、`age-package` profile 可接受的 AGE 组件写法。仅 Gen1 手写 `aac` 文法接受的写法（如组件旁 `type` 记录声明、`child { onclick: … }`、`if` 表达式作发送实参）继续由 1450 `m4-checked-events` 验收，差异见 `D-M4-1454-LOCKED-PROFILE-SUBSET`。
+- **兼容与重制备**：因 `project_diagnostics.at` 引入 `domains.at` 与 `checked_event.at`，且两者同属 `semantic_modules()`，源码闭包改变；旧 `m4-project-check` 前端目录须重新 `prepare`，Gen1 `debug`/`release` 亦须在合入前按新指纹重建并复验。

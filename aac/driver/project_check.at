@@ -15,13 +15,16 @@
 //   AAC1440_EPOCHS     open epoch of each inventory line (comma list)
 //   AAC1440_REQUEST / AAC1440_CONFIG / AAC1440_FRONTEND / AAC1440_ENTRY
 //                      echoed identity of the request
+//   AAC1440_PROFILE     the grammar profile the generated bundle is bound to
+//                      (PLAN-1454: one bundle per configuration; "aac" when
+//                      unset)
 //   AAC1440_PROBE      optional fault probe over the REAL rows (`none` = off):
 //                      shift / owner / utf8 / past / file / row
 //
-// This entry deliberately offers no declaration index, no test discovery, no
-// checked-event check and no general compilation: those stay with the older
-// drivers. Returns 0 once the payload file is written, 2 when no output file
-// is named.
+// This entry deliberately offers no declaration index, no test discovery and
+// no general compilation: those stay with the older drivers. The component
+// event refusals ride on the project check itself (PLAN-1454). Returns 0 once
+// the payload file is written, 2 when no output file is named.
 use app.paged.paged_new
 use app.paged.paged_len
 use app.paged.paged_get
@@ -108,7 +111,9 @@ fn main() int {
     var rows = paged_new()
     var syntax = paged_new()
     var caps = paged_new()
-    let outcome = project_check("aac", package.clone(), get("AAC1440_DIR"), inventory.clone(), src, ast, bases, roots, modules, files, rows, syntax, caps)
+    var profile = get("AAC1440_PROFILE")
+    if (profile.len() == 0) { profile = "aac" }
+    let outcome = project_check(profile, package.clone(), get("AAC1440_DIR"), inventory.clone(), src, ast, bases, roots, modules, files, rows, syntax, caps)
     var final = outcome
     let probed = apply_probe(get("AAC1440_PROBE"), rows)
     if (probed == 2) { final = "CHECK probe" }

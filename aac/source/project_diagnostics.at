@@ -48,6 +48,14 @@ use app.binding.source_unresolved
 use app.binding.bind_budget
 use app.binding.bind_arguments
 use app.typecheck.infer_source
+use app.domains.domain_event_refusal_rows
+use app.domains.event_rows_stride
+use app.domains.is_event_code
+use app.domains.event_code_name
+use app.domains.event_code_handler_parameter_type
+use app.domains.event_code_type_mismatch
+use app.checked_event.checked_event_handler_rows
+use app.checked_event.checked_event_send_rows
 use app.digest.blake3_hex
 use std.text.split
 use std.time.mono_ms
@@ -208,10 +216,18 @@ fn hex_of(cs List<int>) Str {
 //   PUBLISH <source bytes>         — clean (publishable); nothing is emitted here
 //   CHECK syntax <n>               — n raw diagnostics; readable, NOT publishable
 //   CHECK bind <code> <n> / CHECK typecheck <code> <n> — n rows, NOT publishable
+//   CHECK event <n>                — n event refusals (PLAN-1454), NOT publishable
 //   CHECK ast                     — the child index rejected the tree
 //   CHECK MODULE_ERR ...           — hard failure (no rows, nothing readable)
 // A project is published only when the strict read, the binder AND the type
 // checker are all clean; anything else publishes no new checked product.
+//
+// PLAN-1454: component event refusals ride on the same rows. The declaration
+// audit and the handler gate run before the binder, so their rows are kept
+// even when binding or type inference then refuses; every authored send is
+// checked through the shared dispatch gate and the shared argument type rule
+// once inference is clean. `<n>` of a refused bind/typecheck is the number of
+// rows it returns plus the declaration rows already recorded.
 pub fn project_check(profile Str, package Str, directory Str, inventory Str, out_src List<List<int>>, out_ast List<List<int>>, out_bases List<List<int>>, out_roots List<List<int>>, out_modules List<List<int>>, out_files List<List<int>>, out_rows List<List<int>>, out_syntax List<List<int>>, out_caps List<List<int>>) Str {
     var imports = paged_new()
     var itext = paged_new()
@@ -242,10 +258,17 @@ pub fn project_check(profile Str, package Str, directory Str, inventory Str, out
     if (started < 0i64) { return "CHECK clock" }
     let deadline = started + 5000i64 + paged_len(out_src).to(i64) * 64i64
     var foreign_names = paged_new()
+    // PLAN-1454: every component node through the shared declaration audit
+    // and every declared handler through the shared dispatch gate, BEFORE the
+    // binder — these rows survive a later bind or typecheck refusal.
+    var event = List<int>.new()
+    domain_event_refusal_rows(pg, out_ast, links, out_src, out_modules, fuel, deadline, event)
+    checked_event_handler_rows(pg, out_ast, links, out_src, fuel, deadline, event)
+    let gate_n = push_event_rows(out_rows, out_files, event)
     let b = bind_source(pg, out_ast, links, out_src, out_modules, out_roots, false, foreign_names, decls, uses, mappings, note, errors, fuel, deadline)
     if (b != 0) {
         let n = push_error_rows(out_rows, out_files, out_ast, errors, b)
-        return "CHECK bind " + from_int(b) + " " + from_int(n)
+        return "CHECK bind " + from_int(b) + " " + from_int(gate_n + n)
     }
     var facts = paged_new()
     var types = paged_new()
@@ -254,8 +277,14 @@ pub fn project_check(profile Str, package Str, directory Str, inventory Str, out
     let t = infer_source(pg, out_ast, links, out_src, decls, uses, mappings, foreign_sigs, foreign_layouts, facts, types, errors, fuel, deadline)
     if (t != 0) {
         let n = push_error_rows(out_rows, out_files, out_ast, errors, t)
-        return "CHECK typecheck " + from_int(t) + " " + from_int(n)
+        return "CHECK typecheck " + from_int(t) + " " + from_int(gate_n + n)
     }
+    // Every authored send through the shared dispatch gate and argument type
+    // rule over the inferred facts (PLAN-1454).
+    var sends = List<int>.new()
+    checked_event_send_rows(pg, out_ast, links, out_src, decls, facts, types, fuel, deadline, sends)
+    let send_n = push_event_rows(out_rows, out_files, sends)
+    if (gate_n + send_n > 0) { return "CHECK event " + from_int(gate_n + send_n) }
     // Clean through the checked front half: the project may be published.
     // (Emitting the checked product — checked HIR, base MIR/ABC — is the
     // full driver's stage; a project that reaches this line is its input.)
@@ -291,6 +320,48 @@ fn push_error_rows(rows List<List<int>>, files List<List<int>>, ast List<List<in
                 n = n + 1
             }
         }
+        i = i + 1
+    }
+    return n
+}
+
+// The inventory file that holds a project-absolute byte offset (the end of a
+// file belongs to it); -1 outside every file.
+fn file_at(files List<List<int>>, at int) int {
+    var i = 0
+    for (i * 6 + 5 < paged_len(files)) {
+        let base = paged_get(files, i * 6 + 2)
+        if (at >= base && at <= base + paged_get(files, i * 6 + 3)) { return paged_get(files, i * 6) }
+        i = i + 1
+    }
+    return -1
+}
+
+// PLAN-1454: event refusals (`event`, stride `event_rows_stride()`:
+// code, AST row, project-absolute start, end) as diagnostic rows in their
+// own file. The row is the producer's own author row, validated by the
+// projection like any other; a refusal without a row (budget exhaustion) or
+// outside every file is kept UNLOCATED with its code — never dropped, never
+// re-homed. Type disagreements are ordinary stage, the structural refusals
+// domain stage. Returns the number of rows.
+fn push_event_rows(rows List<List<int>>, files List<List<int>>, event List<int>) int {
+    var n = 0
+    var i = 0
+    for (i * event_rows_stride() + event_rows_stride() <= event.len()) {
+        let code = event.get(i * event_rows_stride())
+        let ast_row = event.get(i * event_rows_stride() + 1)
+        let abs_start = event.get(i * event_rows_stride() + 2)
+        let abs_end = event.get(i * event_rows_stride() + 3)
+        var stage = stage_domain()
+        if (code == event_code_handler_parameter_type() || code == event_code_type_mismatch()) { stage = stage_ordinary() }
+        var id = -1
+        if (ast_row >= 0) { id = file_at(files, abs_start) }
+        if (id < 0) {
+            push_row(rows, stage, code, -1, 0, 0, -1, 0)
+        } else {
+            push_row(rows, stage, code, id, abs_start - file_base(files, id), abs_end - file_base(files, id), ast_row, 0)
+        }
+        n = n + 1
         i = i + 1
     }
     return n
@@ -342,6 +413,7 @@ pub fn stage_name(stage int) Str {
 }
 
 pub fn bind_code_name(code int) Str {
+    if (is_event_code(code)) { return event_code_name(code) }
     if (code == bind_unresolved()) { return "bind.unresolved" }
     if (code == source_unresolved()) { return "source.unresolved" }
     if (code == bind_module()) { return "source.module-missing" }
