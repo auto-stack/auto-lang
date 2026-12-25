@@ -1,8 +1,8 @@
 //! Wave 2 literal decoders (mirrors `project.rs` L3958-4143, L15093-15163
 //! and `lex.rs` L480-590).
 
-use ace_source_ast::ast::{Expr, ExprKind, TypeWord};
-use ace_source_ast::diag::{Diagnostic, Stage};
+use ace_source_ast::ast::{Arg, Expr, ExprKind, Ident, TypeWord};
+use ace_source_ast::diag::{Diagnostic, Span, Stage};
 
 use super::Wave2Cx;
 
@@ -128,9 +128,105 @@ pub fn decode_char_value(inner: &[u8]) -> u32 {
     }
 }
 
-pub fn decode_typed_literal_neg(raw: &str, neg: bool) -> Result<ExprKind, String> {
+/// PLAN-1466: decode an `m`-suffixed arbitrary-precision decimal literal
+/// (`0.1m`, `42m`, `1_000.25m`, `123456789012345678901234567890.5m`, `1.5e20m`)
+/// directly into `Decimal.from_str("<canonical>")` with zero floating-point
+/// intermediate rounding and zero digit limit.
+fn try_decode_decimal_literal(raw: &str, neg: bool, span: Span) -> Option<Result<ExprKind, String>> {
+    if raw.starts_with("0x") || raw.starts_with("0b") || !raw.ends_with('m') {
+        return None;
+    }
+    let body = &raw[..raw.len() - 1];
+    if body.is_empty() {
+        return Some(Err(format!("decimal literal `{raw}` carries no digits")));
+    }
+    let exp_pos = body.find(|c| c == 'e' || c == 'E');
+    let (mantissa, exp_part) = match exp_pos {
+        Some(idx) => (&body[..idx], Some(&body[idx + 1..])),
+        None => (body, None),
+    };
+    let mut dot_count = 0usize;
+    let mut int_digits = 0usize;
+    let mut frac_digits = 0usize;
+    for ch in mantissa.chars() {
+        if ch == '_' {
+            continue;
+        }
+        if ch == '.' {
+            dot_count += 1;
+            if dot_count > 1 {
+                return Some(Err(format!("decimal literal `{raw}` is not a valid decimal")));
+            }
+            continue;
+        }
+        if ch.is_ascii_digit() {
+            if dot_count == 0 {
+                int_digits += 1;
+            } else {
+                frac_digits += 1;
+            }
+        } else {
+            return Some(Err(format!("decimal literal `{raw}` is not a valid decimal")));
+        }
+    }
+    if int_digits == 0 || (dot_count == 1 && frac_digits == 0) {
+        return Some(Err(format!("decimal literal `{raw}` is not a valid decimal")));
+    }
+    let mut canon = String::with_capacity(body.len() + 1);
+    if neg {
+        canon.push('-');
+    }
+    for ch in mantissa.chars() {
+        if ch != '_' {
+            canon.push(ch);
+        }
+    }
+    if let Some(exp) = exp_part {
+        let mut exp_digits = 0usize;
+        let mut exp_clean = String::new();
+        for ch in exp.chars() {
+            if ch == '_' {
+                continue;
+            }
+            if ch.is_ascii_digit() {
+                exp_digits += 1;
+                exp_clean.push(ch);
+            } else {
+                return Some(Err(format!("decimal literal `{raw}` has invalid exponent")));
+            }
+        }
+        if exp_digits == 0 || exp_clean.parse::<i32>().is_err() {
+            return Some(Err(format!("decimal literal `{raw}` has invalid exponent")));
+        }
+        canon.push('e');
+        canon.push_str(&exp_clean);
+    }
+    Some(Ok(ExprKind::MethodCall {
+        recv: Box::new(Expr {
+            kind: ExprKind::Var(Ident {
+                name: "Decimal".to_string(),
+                span,
+            }),
+            span,
+        }),
+        name: Ident {
+            name: "from_str".to_string(),
+            span,
+        },
+        args: vec![Arg::Pos(Expr {
+            kind: ExprKind::StrLit(canon),
+            span,
+        })],
+        instance: None,
+    }))
+}
+
+pub fn decode_typed_literal_neg(raw: &str, neg: bool, span: Span) -> Result<ExprKind, String> {
+    if let Some(res) = try_decode_decimal_literal(raw, neg, span) {
+        return res;
+    }
     if !neg {
-        return decode_typed_literal(raw);
+        return decode_typed_literal(raw, span);
     }
     let body = raw
         .strip_prefix("0x")
@@ -160,7 +256,7 @@ pub fn decode_typed_literal_neg(raw: &str, neg: bool) -> Result<ExprKind, String
             });
         }
     }
-    let kind = decode_typed_literal(raw)?;
+    let kind = decode_typed_literal(raw, span)?;
     let ExprKind::TypedLit { ty, bits } = kind else {
         return Ok(kind);
     };
@@ -182,7 +278,10 @@ pub fn decode_typed_literal_neg(raw: &str, neg: bool) -> Result<ExprKind, String
     Ok(ExprKind::TypedLit { ty, bits: folded })
 }
 
-pub fn decode_typed_literal(raw: &str) -> Result<ExprKind, String> {
+pub fn decode_typed_literal(raw: &str, span: Span) -> Result<ExprKind, String> {
+    if let Some(res) = try_decode_decimal_literal(raw, false, span) {
+        return res;
+    }
     use TypeWord as TW;
     let (radix, rest) = if let Some(b) = raw.strip_prefix("0x") {
         (16u32, b)
@@ -297,7 +396,7 @@ pub fn project_int_literal(cx: &mut Wave2Cx<'_>, node: u32) -> Expr {
             let raw = cx.spelling(affix);
             let neg = cx.child_of_kind(node, cx.k.tok_minus).is_some();
             let span = cx.span_of(node);
-            return match decode_typed_literal_neg(&raw, neg) {
+            return match decode_typed_literal_neg(&raw, neg, span) {
                 Ok(kind) => Expr { kind, span },
                 Err(msg) => {
                     cx.reject(span, move || {

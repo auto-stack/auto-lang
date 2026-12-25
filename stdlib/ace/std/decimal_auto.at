@@ -1,0 +1,1321 @@
+// PLAN-1466 / Design 84: Language-level arbitrary-precision Decimal (BigDecimal).
+// Pure Auto, zero external dependencies, multi-backend native (AV / AC / A2R / A2PY / A2C / A2TS).
+//
+// Value model:
+//   value = sign * unscaled * 10^(-scale)
+//   - sign: 0 (zero), 1 (positive), -1 (negative)
+//   - scale: signed 32-bit decimal scale (>0 fractional digits; <0 power-of-10 factor)
+//   - limbs: little-endian base-10000 magnitude limbs (0 <= limb < 10000), unlimited length.
+//
+// Rounding modes (Java RoundingMode / IEEE-754 decimal aligned):
+//   0 = DEC_ROUND_HALF_UP
+//   1 = DEC_ROUND_HALF_EVEN (default)
+//   2 = DEC_ROUND_DOWN
+//   3 = DEC_ROUND_UP
+//   4 = DEC_ROUND_FLOOR
+//   5 = DEC_ROUND_CEILING
+
+pub fn DEC_ROUND_HALF_UP() int { return 0 }
+pub fn DEC_ROUND_HALF_EVEN() int { return 1 }
+pub fn DEC_ROUND_DOWN() int { return 2 }
+pub fn DEC_ROUND_UP() int { return 3 }
+pub fn DEC_ROUND_FLOOR() int { return 4 }
+pub fn DEC_ROUND_CEILING() int { return 5 }
+
+fn __dec_base() int { return 10000 }
+fn __dec_default_prec() int { return 34 }
+
+fn __dec_copy_limbs(xs List<int>) List<int> {
+    var out = List<int>.new()
+    var i = 0
+    for (i < xs.len()) {
+        out.push(xs.get(i))
+        i = i + 1
+    }
+    return out
+}
+
+fn __dec_trim_limbs(xs List<int>) List<int> {
+    var top = xs.len()
+    for (top > 0 && xs.get(top - 1) == 0) {
+        top = top - 1
+    }
+    var out = List<int>.new()
+    var i = 0
+    for (i < top) {
+        out.push(xs.get(i))
+        i = i + 1
+    }
+    return out
+}
+
+fn __dec_make(sign int, scale int, raw List<int>) Decimal {
+    let limbs = __dec_trim_limbs(raw)
+    if (sign == 0 || limbs.len() == 0) {
+        return Decimal { sign: 0, scale: 0, limbs: List<int>.new() }
+    }
+    var s = 1
+    if (sign < 0) { s = -1 }
+    return Decimal { sign: s, scale: scale, limbs: limbs }
+}
+
+fn __dec_limbs_from_u32(v int) List<int> {
+    var out = List<int>.new()
+    var x = v
+    for (x > 0) {
+        out.push(x % 10000)
+        x = x / 10000
+    }
+    return out
+}
+
+fn __dec_cmp_abs(a List<int>, b List<int>) int {
+    let al = a.len()
+    let bl = b.len()
+    if (al < bl) { return -1 }
+    if (al > bl) { return 1 }
+    var i = al - 1
+    for (i >= 0) {
+        let av = a.get(i)
+        let bv = b.get(i)
+        if (av < bv) { return -1 }
+        if (av > bv) { return 1 }
+        i = i - 1
+    }
+    return 0
+}
+
+fn __dec_add_abs(a List<int>, b List<int>) List<int> {
+    let al = a.len()
+    let bl = b.len()
+    var ml = al
+    if (bl > ml) { ml = bl }
+    var out = List<int>.new()
+    var carry = 0
+    var i = 0
+    for (i < ml || carry > 0) {
+        var s = carry
+        if (i < al) { s = s + a.get(i) }
+        if (i < bl) { s = s + b.get(i) }
+        out.push(s % 10000)
+        carry = s / 10000
+        i = i + 1
+    }
+    return __dec_trim_limbs(out)
+}
+
+fn __dec_sub_abs(a List<int>, b List<int>) List<int> {
+    // Assumes a >= b
+    let al = a.len()
+    let bl = b.len()
+    var out = List<int>.new()
+    var borrow = 0
+    var i = 0
+    for (i < al) {
+        var bv = 0
+        if (i < bl) { bv = b.get(i) }
+        var diff = a.get(i) - bv - borrow
+        if (diff < 0) {
+            diff = diff + 10000
+            borrow = 1
+        } else {
+            borrow = 0
+        }
+        out.push(diff)
+        i = i + 1
+    }
+    return __dec_trim_limbs(out)
+}
+
+fn __dec_mul_small(a List<int>, m int) List<int> {
+    if (m <= 0 || a.len() == 0) { return List<int>.new() }
+    if (m == 1) { return __dec_copy_limbs(a) }
+    var out = List<int>.new()
+    var carry = 0
+    var i = 0
+    for (i < a.len()) {
+        let cur = a.get(i) * m + carry
+        out.push(cur % 10000)
+        carry = cur / 10000
+        i = i + 1
+    }
+    for (carry > 0) {
+        out.push(carry % 10000)
+        carry = carry / 10000
+    }
+    return __dec_trim_limbs(out)
+}
+
+fn __dec_add_small(a List<int>, add int) List<int> {
+    var out = List<int>.new()
+    var carry = add
+    var i = 0
+    for (i < a.len() || carry > 0) {
+        var cur = carry
+        if (i < a.len()) { cur = cur + a.get(i) }
+        out.push(cur % 10000)
+        carry = cur / 10000
+        i = i + 1
+    }
+    return __dec_trim_limbs(out)
+}
+
+fn __dec_div_small_q(a List<int>, d int) List<int> {
+    if (a.len() == 0) { return List<int>.new() }
+    var q_rev = List<int>.new()
+    var rem = 0
+    var i = a.len() - 1
+    for (i >= 0) {
+        let cur = rem * 10000 + a.get(i)
+        q_rev.push(cur / d)
+        rem = cur % d
+        i = i - 1
+    }
+    var out = List<int>.new()
+    var j = q_rev.len() - 1
+    for (j >= 0) {
+        out.push(q_rev.get(j))
+        j = j - 1
+    }
+    return __dec_trim_limbs(out)
+}
+
+fn __dec_mod_small(a List<int>, d int) int {
+    var rem = 0
+    var i = a.len() - 1
+    for (i >= 0) {
+        rem = (rem * 10000 + a.get(i)) % d
+        i = i - 1
+    }
+    return rem
+}
+
+fn __dec_mul_abs(a List<int>, b List<int>) List<int> {
+    let al = a.len()
+    let bl = b.len()
+    if (al == 0 || bl == 0) { return List<int>.new() }
+    var out = List<int>.new()
+    var k = 0
+    for (k < al + bl) {
+        out.push(0)
+        k = k + 1
+    }
+    var i = 0
+    for (i < al) {
+        let av = a.get(i)
+        if (av != 0) {
+            var carry = 0
+            var j = 0
+            for (j < bl) {
+                let idx = i + j
+                let cur = out.get(idx) + av * b.get(j) + carry
+                out.set(idx, cur % 10000)
+                carry = cur / 10000
+                j = j + 1
+            }
+            var cpos = i + bl
+            for (carry > 0) {
+                let cur = out.get(cpos) + carry
+                out.set(cpos, cur % 10000)
+                carry = cur / 10000
+                cpos = cpos + 1
+            }
+        }
+        i = i + 1
+    }
+    return __dec_trim_limbs(out)
+}
+
+fn __dec_mul_pow10(a List<int>, k int) List<int> {
+    if (a.len() == 0 || k <= 0) { return __dec_copy_limbs(a) }
+    let full = k / 4
+    let rem = k % 4
+    var out = List<int>.new()
+    var z = 0
+    for (z < full) {
+        out.push(0)
+        z = z + 1
+    }
+    var mul = 1
+    if (rem == 1) { mul = 10 }
+    if (rem == 2) { mul = 100 }
+    if (rem == 3) { mul = 1000 }
+    if (mul == 1) {
+        var i = 0
+        for (i < a.len()) {
+            out.push(a.get(i))
+            i = i + 1
+        }
+        return __dec_trim_limbs(out)
+    }
+    var carry = 0
+    var i = 0
+    for (i < a.len()) {
+        let cur = a.get(i) * mul + carry
+        out.push(cur % 10000)
+        carry = cur / 10000
+        i = i + 1
+    }
+    for (carry > 0) {
+        out.push(carry % 10000)
+        carry = carry / 10000
+    }
+    return __dec_trim_limbs(out)
+}
+
+fn __dec_shift_add_limb(rem List<int>, limb int) List<int> {
+    if (rem.len() == 0) {
+        var out = List<int>.new()
+        if (limb != 0) { out.push(limb) }
+        return out
+    }
+    var out = List<int>.new()
+    out.push(limb)
+    var i = 0
+    for (i < rem.len()) {
+        out.push(rem.get(i))
+        i = i + 1
+    }
+    return out
+}
+
+fn __dec_divmod_abs(a List<int>, b List<int>, out_q List<int>, out_r List<int>) int {
+    // Assumes b is non-empty
+    if (a.len() == 0) { return 0 }
+    if (__dec_cmp_abs(a, b) < 0) {
+        var i = 0
+        for (i < a.len()) {
+            out_r.push(a.get(i))
+            i = i + 1
+        }
+        return 0
+    }
+    var q_rev = List<int>.new()
+    var rem = List<int>.new()
+    var i = a.len() - 1
+    for (i >= 0) {
+        rem = __dec_shift_add_limb(rem, a.get(i))
+        var best = 0
+        if (__dec_cmp_abs(rem, b) >= 0) {
+            var lo = 1
+            var hi = 9999
+            for (lo <= hi) {
+                let mid = (lo + hi) / 2
+                let prod = __dec_mul_small(b, mid)
+                let c = __dec_cmp_abs(prod, rem)
+                if (c <= 0) {
+                    best = mid
+                    lo = mid + 1
+                } else {
+                    hi = mid - 1
+                }
+            }
+            if (best > 0) {
+                let prod = __dec_mul_small(b, best)
+                rem = __dec_sub_abs(rem, prod)
+            }
+        }
+        q_rev.push(best)
+        i = i - 1
+    }
+    var qi = q_rev.len() - 1
+    var q_tmp = List<int>.new()
+    for (qi >= 0) {
+        let v = q_rev.get(qi)
+        q_tmp.push(v)
+        qi = qi - 1
+    }
+    let q_clean = __dec_trim_limbs(q_tmp)
+    var j = 0
+    for (j < q_clean.len()) {
+        out_q.push(q_clean.get(j))
+        j = j + 1
+    }
+    let r_clean = __dec_trim_limbs(rem)
+    var k = 0
+    for (k < r_clean.len()) {
+        out_r.push(r_clean.get(k))
+        k = k + 1
+    }
+    return 0
+}
+
+fn __dec_digit_count(limbs List<int>) int {
+    let n = limbs.len()
+    if (n == 0) { return 1 }
+    let top = limbs.get(n - 1)
+    var d = 1
+    if (top >= 1000) {
+        d = 4
+    } else if (top >= 100) {
+        d = 3
+    } else if (top >= 10) {
+        d = 2
+    }
+    return (n - 1) * 4 + d
+}
+
+fn __dec_digits_str(limbs List<int>) Str {
+    if (limbs.len() == 0) { return "0" }
+    let top = limbs.len() - 1
+    var out = limbs.get(top).to(Str)
+    var i = top - 1
+    for (i >= 0) {
+        let v = limbs.get(i)
+        if (v < 1000) { out = out + "0" }
+        if (v < 100) { out = out + "0" }
+        if (v < 10) { out = out + "0" }
+        out = out + v.to(Str)
+        i = i - 1
+    }
+    return out
+}
+
+fn __dec_round_limbs_pow10(sign int, limbs List<int>, drop int, mode int) List<int> {
+    if (drop <= 0 || limbs.len() == 0) { return __dec_copy_limbs(limbs) }
+    let total = __dec_digit_count(limbs)
+    if (drop > total) {
+        // Entire magnitude is strictly less than 0.1 of target unit (since drop > total)
+        var round_up = false
+        if (mode == 3) { round_up = true }
+        if (mode == 4 && sign < 0) { round_up = true }
+        if (mode == 5 && sign > 0) { round_up = true }
+        if (round_up) { return __dec_limbs_from_u32(1) }
+        return List<int>.new()
+    }
+    let full = drop / 4
+    let rem = drop % 4
+    var q = List<int>.new()
+    var i = full
+    for (i < limbs.len()) {
+        q.push(limbs.get(i))
+        i = i + 1
+    }
+    var div = 1
+    if (rem == 1) { div = 10 }
+    if (rem == 2) { div = 100 }
+    if (rem == 3) { div = 1000 }
+
+    // Inspect dropped digits: top dropped digit + whether any lower dropped digit is non-zero
+    var low_nonzero = false
+    var z = 0
+    for (z < full - 1) {
+        if (z < limbs.len() && limbs.get(z) != 0) { low_nonzero = true }
+        z = z + 1
+    }
+    var top_digit = 0
+    var rest_rem = 0
+    if (rem == 0) {
+        // full >= 1
+        let dlimb = limbs.get(full - 1)
+        top_digit = dlimb / 1000
+        rest_rem = dlimb % 1000
+    } else {
+        let q_rem = __dec_mod_small(q, div)
+        q = __dec_div_small_q(q, div)
+        if (full > 0 && full - 1 < limbs.len() && limbs.get(full - 1) != 0) {
+            low_nonzero = true
+        }
+        let step = div / 10
+        top_digit = q_rem / step
+        rest_rem = q_rem % step
+    }
+    let any_rem = top_digit != 0 || rest_rem != 0 || low_nonzero
+    if (!any_rem || mode == 2) {
+        return __dec_trim_limbs(q)
+    }
+    var round_up = false
+    if (mode == 3) {
+        round_up = true
+    } else if (mode == 4) {
+        if (sign < 0) { round_up = true }
+    } else if (mode == 5) {
+        if (sign > 0) { round_up = true }
+    } else {
+        // HALF_UP (0) or HALF_EVEN (1)
+        if (top_digit > 5) {
+            round_up = true
+        } else if (top_digit == 5) {
+            if (rest_rem != 0 || low_nonzero) {
+                round_up = true
+            } else if (mode == 0) {
+                round_up = true
+            } else if (mode == 1) {
+                if (q.len() > 0 && (q.get(0) % 2) == 1) {
+                    round_up = true
+                }
+            }
+        }
+    }
+    if (round_up) {
+        q = __dec_add_small(q, 1)
+    }
+    return __dec_trim_limbs(q)
+}
+
+fn __dec_normalize_val(d Decimal) Decimal {
+    if (d.sign == 0 || d.limbs.len() == 0) {
+        return Decimal { sign: 0, scale: 0, limbs: List<int>.new() }
+    }
+    var limbs = __dec_trim_limbs(d.limbs)
+    var sc = d.scale
+    // Fast strip trailing zero limbs (4 zeros at a time)
+    var lead_zeros = 0
+    for (lead_zeros < limbs.len() && limbs.get(lead_zeros) == 0) {
+        lead_zeros = lead_zeros + 1
+    }
+    if (lead_zeros > 0) {
+        var shifted = List<int>.new()
+        var i = lead_zeros
+        for (i < limbs.len()) {
+            shifted.push(limbs.get(i))
+            i = i + 1
+        }
+        limbs = shifted
+        sc = sc - lead_zeros * 4
+    }
+    // Strip remaining 1..3 trailing decimal zeros
+    for (limbs.len() > 0 && (limbs.get(0) % 10) == 0) {
+        limbs = __dec_div_small_q(limbs, 10)
+        sc = sc - 1
+    }
+    return __dec_make(d.sign, sc, limbs)
+}
+
+fn __dec_round_scale(d Decimal, new_scale int, mode int) Decimal {
+    if (d.sign == 0 || d.limbs.len() == 0) {
+        return Decimal { sign: 0, scale: 0, limbs: List<int>.new() }
+    }
+    if (new_scale >= d.scale) {
+        let up = __dec_mul_pow10(d.limbs, new_scale - d.scale)
+        return __dec_make(d.sign, new_scale, up)
+    }
+    let drop = d.scale - new_scale
+    let rounded = __dec_round_limbs_pow10(d.sign, d.limbs, drop, mode)
+    return __dec_make(d.sign, new_scale, rounded)
+}
+
+fn __dec_round_prec(d Decimal, prec int, mode int) Decimal {
+    if (d.sign == 0 || d.limbs.len() == 0) {
+        return Decimal { sign: 0, scale: 0, limbs: List<int>.new() }
+    }
+    var p = prec
+    if (p < 1) { p = 1 }
+    let digits = __dec_digit_count(d.limbs)
+    if (digits <= p) {
+        return __dec_make(d.sign, d.scale, __dec_copy_limbs(d.limbs))
+    }
+    let drop = digits - p
+    let rounded = __dec_round_limbs_pow10(d.sign, d.limbs, drop, mode)
+    return __dec_make(d.sign, d.scale - drop, rounded)
+}
+
+fn __dec_add_val(a Decimal, b Decimal) Decimal {
+    if (a.sign == 0) { return __dec_make(b.sign, b.scale, __dec_copy_limbs(b.limbs)) }
+    if (b.sign == 0) { return __dec_make(a.sign, a.scale, __dec_copy_limbs(a.limbs)) }
+    var la = __dec_copy_limbs(a.limbs)
+    var lb = __dec_copy_limbs(b.limbs)
+    var sc = a.scale
+    if (a.scale < b.scale) {
+        la = __dec_mul_pow10(la, b.scale - a.scale)
+        sc = b.scale
+    } else if (b.scale < a.scale) {
+        lb = __dec_mul_pow10(lb, a.scale - b.scale)
+    }
+    if (a.sign == b.sign) {
+        return __dec_make(a.sign, sc, __dec_add_abs(la, lb))
+    }
+    let c = __dec_cmp_abs(la, lb)
+    if (c == 0) {
+        return Decimal { sign: 0, scale: 0, limbs: List<int>.new() }
+    }
+    if (c > 0) {
+        return __dec_make(a.sign, sc, __dec_sub_abs(la, lb))
+    }
+    return __dec_make(b.sign, sc, __dec_sub_abs(lb, la))
+}
+
+fn __dec_sub_val(a Decimal, b Decimal) Decimal {
+    let nb = __dec_make(-b.sign, b.scale, __dec_copy_limbs(b.limbs))
+    return __dec_add_val(a, nb)
+}
+
+fn __dec_mul_val(a Decimal, b Decimal) Decimal {
+    if (a.sign == 0 || b.sign == 0) {
+        return Decimal { sign: 0, scale: 0, limbs: List<int>.new() }
+    }
+    return __dec_make(a.sign * b.sign, a.scale + b.scale, __dec_mul_abs(a.limbs, b.limbs))
+}
+
+fn __dec_cmp_val(a Decimal, b Decimal) int {
+    if (a.sign < b.sign) { return -1 }
+    if (a.sign > b.sign) { return 1 }
+    if (a.sign == 0) { return 0 }
+    // Compare scientific order first: order = digit_count - scale
+    let ord_a = __dec_digit_count(a.limbs) - a.scale
+    let ord_b = __dec_digit_count(b.limbs) - b.scale
+    if (ord_a < ord_b) { return -a.sign }
+    if (ord_a > ord_b) { return a.sign }
+    var la = __dec_copy_limbs(a.limbs)
+    var lb = __dec_copy_limbs(b.limbs)
+    if (a.scale < b.scale) {
+        la = __dec_mul_pow10(la, b.scale - a.scale)
+    } else if (b.scale < a.scale) {
+        lb = __dec_mul_pow10(lb, a.scale - b.scale)
+    }
+    let c = __dec_cmp_abs(la, lb)
+    return c * a.sign
+}
+
+fn __dec_div_scale_val(a Decimal, b Decimal, scale int, mode int) Decimal {
+    if (b.sign == 0 || b.limbs.len() == 0) {
+        fail("DecimalError: division by zero")
+    }
+    if (a.sign == 0 || a.limbs.len() == 0) {
+        return Decimal { sign: 0, scale: 0, limbs: List<int>.new() }
+    }
+    let qsign = a.sign * b.sign
+    let work_scale = scale + 1
+    let shift = work_scale + b.scale - a.scale
+    var num = __dec_copy_limbs(a.limbs)
+    var den = __dec_copy_limbs(b.limbs)
+    if (shift >= 0) {
+        num = __dec_mul_pow10(num, shift)
+    } else {
+        den = __dec_mul_pow10(den, -shift)
+    }
+    var q = List<int>.new()
+    var r = List<int>.new()
+    __dec_divmod_abs(num, den, q, r)
+    // Fold sticky bit if remainder is non-zero and guard digit is 0 or 5
+    if (r.len() > 0) {
+        var guard = 0
+        if (q.len() > 0) { guard = q.get(0) % 10 }
+        if (guard == 0 || guard == 5) {
+            q = __dec_add_small(q, 1)
+        }
+    }
+    let rounded = __dec_round_limbs_pow10(qsign, q, 1, mode)
+    return __dec_make(qsign, scale, rounded)
+}
+
+fn __dec_div_prec_val(a Decimal, b Decimal, prec int, mode int) Decimal {
+    if (b.sign == 0 || b.limbs.len() == 0) {
+        fail("DecimalError: division by zero")
+    }
+    if (a.sign == 0 || a.limbs.len() == 0) {
+        return Decimal { sign: 0, scale: 0, limbs: List<int>.new() }
+    }
+    var p = prec
+    if (p < 1) { p = 1 }
+    // Estimate quotient order = (digits(a) - a.scale) - (digits(b) - b.scale)
+    let ord_a = __dec_digit_count(a.limbs) - a.scale
+    let ord_b = __dec_digit_count(b.limbs) - b.scale
+    let est_ord = ord_a - ord_b
+    // Target scale to guarantee at least p significant digits (add 1 if leading digit < 1)
+    let target_scale = p - est_ord + 1
+    let q = __dec_div_scale_val(a, b, target_scale, mode)
+    return __dec_round_prec(q, p, mode)
+}
+
+fn __dec_rem_val(a Decimal, b Decimal) Decimal {
+    if (b.sign == 0 || b.limbs.len() == 0) {
+        fail("DecimalError: division by zero")
+    }
+    if (a.sign == 0) {
+        return Decimal { sign: 0, scale: 0, limbs: List<int>.new() }
+    }
+    let q = __dec_div_scale_val(a, b, 0, 2)
+    return __dec_sub_val(a, __dec_mul_val(q, b))
+}
+
+fn __dec_from_str_val(s str) Decimal {
+    let n = s.len()
+    if (n == 0) {
+        fail("DecimalError: invalid decimal string")
+    }
+    var pos = 0
+    for (pos < n && (s.char_at(pos).to_codepoint() == 32 || s.char_at(pos).to_codepoint() == 9)) {
+        pos = pos + 1
+    }
+    var end = n
+    for (end > pos && (s.char_at(end - 1).to_codepoint() == 32 || s.char_at(end - 1).to_codepoint() == 9)) {
+        end = end - 1
+    }
+    if (pos >= end) {
+        fail("DecimalError: invalid decimal string")
+    }
+    var sign = 1
+    let first = s.char_at(pos).to_codepoint()
+    if (first == 45) {
+        sign = -1
+        pos = pos + 1
+    } else if (first == 43) {
+        pos = pos + 1
+    }
+    var digits = List<int>.new()
+    var seen_dot = false
+    var frac_digits = 0
+    var exp_val = 0
+    var i = pos
+    for (i < end) {
+        let cp = s.char_at(i).to_codepoint()
+        if (cp == 95) {
+            i = i + 1
+        } else if (cp == 46) {
+            if (seen_dot) {
+                fail("DecimalError: invalid decimal string")
+            }
+            seen_dot = true
+            i = i + 1
+        } else if (cp == 101 || cp == 69) {
+            i = i + 1
+            if (i >= end) {
+                fail("DecimalError: invalid decimal exponent")
+            }
+            var esign = 1
+            let ec0 = s.char_at(i).to_codepoint()
+            if (ec0 == 45) {
+                esign = -1
+                i = i + 1
+            } else if (ec0 == 43) {
+                i = i + 1
+            }
+            var edigits = 0
+            var eval = 0
+            for (i < end) {
+                let ec = s.char_at(i).to_codepoint()
+                if (ec == 95) {
+                    i = i + 1
+                } else if (ec >= 48 && ec <= 57) {
+                    eval = eval * 10 + (ec - 48)
+                    edigits = edigits + 1
+                    i = i + 1
+                } else {
+                    fail("DecimalError: invalid decimal exponent")
+                }
+            }
+            if (edigits == 0) {
+                fail("DecimalError: invalid decimal exponent")
+            }
+            exp_val = esign * eval
+        } else if (cp >= 48 && cp <= 57) {
+            digits.push(cp - 48)
+            if (seen_dot) { frac_digits = frac_digits + 1 }
+            i = i + 1
+        } else {
+            fail("DecimalError: invalid decimal string")
+        }
+    }
+    if (digits.len() == 0) {
+        fail("DecimalError: invalid decimal string")
+    }
+    var start = 0
+    for (start < digits.len() && digits.get(start) == 0) {
+        start = start + 1
+    }
+    if (start >= digits.len()) {
+        return Decimal { sign: 0, scale: 0, limbs: List<int>.new() }
+    }
+    var limbs = List<int>.new()
+    var cur_end = digits.len()
+    for (cur_end > start) {
+        var seg_start = cur_end - 4
+        if (seg_start < start) { seg_start = start }
+        var val = 0
+        var j = seg_start
+        for (j < cur_end) {
+            val = val * 10 + digits.get(j)
+            j = j + 1
+        }
+        limbs.push(val)
+        cur_end = seg_start
+    }
+    let scale = frac_digits - exp_val
+    return __dec_make(sign, scale, limbs)
+}
+
+fn __dec_from_int_val(n int) Decimal {
+    if (n == 0) {
+        return Decimal { sign: 0, scale: 0, limbs: List<int>.new() }
+    }
+    var sign = 1
+    var limbs = List<int>.new()
+    if (n < 0) {
+        sign = -1
+        if (n == -2147483648) {
+            return __dec_from_str_val("-2147483648")
+        }
+        limbs = __dec_limbs_from_u32(-n)
+    } else {
+        limbs = __dec_limbs_from_u32(n)
+    }
+    return __dec_make(sign, 0, limbs)
+}
+
+fn __dec_plain_str_val(d Decimal) Str {
+    if (d.sign == 0 || d.limbs.len() == 0) { return "0" }
+    let raw = __dec_digits_str(d.limbs)
+    let n = raw.len()
+    var prefix = ""
+    if (d.sign < 0) { prefix = "-" }
+    if (d.scale == 0) {
+        return prefix + raw
+    }
+    if (d.scale < 0) {
+        var out = prefix + raw
+        var z = 0
+        let nz = -d.scale
+        for (z < nz) {
+            out = out + "0"
+            z = z + 1
+        }
+        return out
+    }
+    if (n <= d.scale) {
+        var out = prefix + "0."
+        var z = 0
+        let nz = d.scale - n
+        for (z < nz) {
+            out = out + "0"
+            z = z + 1
+        }
+        return out + raw
+    }
+    let split = n - d.scale
+    var out = prefix
+    var i = 0
+    for (i < split) {
+        out = out + raw.char_at(i).to(Str)
+        i = i + 1
+    }
+    out = out + "."
+    for (i < n) {
+        out = out + raw.char_at(i).to(Str)
+        i = i + 1
+    }
+    return out
+}
+
+fn __dec_sci_str_val(d Decimal, sig int) Str {
+    if (d.sign == 0 || d.limbs.len() == 0) { return "0" }
+    let r = __dec_normalize_val(__dec_round_prec(d, sig, 1))
+    if (r.sign == 0) { return "0" }
+    let raw = __dec_digits_str(r.limbs)
+    let n = raw.len()
+    let exp = n - 1 - r.scale
+    var out = ""
+    if (r.sign < 0) { out = "-" }
+    out = out + raw.char_at(0).to(Str)
+    if (n > 1) {
+        out = out + "."
+        var i = 1
+        for (i < n) {
+            out = out + raw.char_at(i).to(Str)
+            i = i + 1
+        }
+    }
+    if (exp >= 0) {
+        out = out + "e+" + exp.to(Str)
+    } else {
+        out = out + "e" + exp.to(Str)
+    }
+    return out
+}
+
+fn __dec_to_str_val(d Decimal) Str {
+    let norm = __dec_normalize_val(d)
+    if (norm.sign == 0) { return "0" }
+    let digits = __dec_digit_count(norm.limbs)
+    // Use scientific notation only for extreme scales (e.g., |scale| > 200 with few digits)
+    if (norm.scale < -200 || norm.scale > 200) {
+        if (digits < 60) {
+            return __dec_sci_str_val(norm, digits)
+        }
+    }
+    return __dec_plain_str_val(norm)
+}
+
+fn __dec_pow_int_val(base Decimal, exp int, prec int) Decimal {
+    if (exp == 0) { return __dec_from_int_val(1) }
+    if (base.sign == 0) {
+        if (exp < 0) { fail("DecimalError: zero to negative power") }
+        return Decimal { sign: 0, scale: 0, limbs: List<int>.new() }
+    }
+    var neg = false
+    var e = exp
+    if (e < 0) {
+        neg = true
+        e = -e
+    }
+    let work = prec + 8
+    var res = __dec_from_int_val(1)
+    var b = __dec_make(base.sign, base.scale, __dec_copy_limbs(base.limbs))
+    for (e > 0) {
+        if (e % 2 == 1) {
+            res = __dec_round_prec(__dec_mul_val(res, b), work, 1)
+        }
+        e = e / 2
+        if (e > 0) {
+            b = __dec_round_prec(__dec_mul_val(b, b), work, 1)
+        }
+    }
+    if (neg) {
+        res = __dec_div_prec_val(__dec_from_int_val(1), res, work, 1)
+    }
+    return __dec_normalize_val(__dec_round_prec(res, prec, 1))
+}
+
+fn __dec_sqrt_val(x Decimal, prec int) Decimal {
+    if (x.sign < 0) { fail("DecimalError: square root of negative number") }
+    if (x.sign == 0) { return Decimal { sign: 0, scale: 0, limbs: List<int>.new() } }
+    let work = prec + 8
+    let ord = __dec_digit_count(x.limbs) - x.scale
+    let half_ord = ord / 2
+    // Initial guess = 10^half_ord
+    var g = __dec_make(1, -half_ord, __dec_limbs_from_u32(1))
+    let half = __dec_from_str_val("0.5")
+    var iter = 0
+    for (iter < 64) {
+        let q = __dec_div_prec_val(x, g, work, 1)
+        let next = __dec_round_prec(__dec_mul_val(__dec_add_val(g, q), half), work, 1)
+        let diff = __dec_sub_val(next, g)
+        if (diff.sign == 0) {
+            return __dec_normalize_val(__dec_round_prec(next, prec, 1))
+        }
+        let d_ord = __dec_digit_count(diff.limbs) - diff.scale
+        let n_ord = __dec_digit_count(next.limbs) - next.scale
+        g = next
+        if (n_ord - d_ord >= prec + 4) {
+            return __dec_normalize_val(__dec_round_prec(g, prec, 1))
+        }
+        iter = iter + 1
+    }
+    return __dec_normalize_val(__dec_round_prec(g, prec, 1))
+}
+
+fn __dec_exp_val(x Decimal, prec int) Decimal {
+    if (x.sign == 0) { return __dec_from_int_val(1) }
+    let work = prec + 10
+    var cur = __dec_make(x.sign, x.scale, __dec_copy_limbs(x.limbs))
+    let two = __dec_from_int_val(2)
+    let limit = __dec_from_str_val("0.1")
+    var halvings = 0
+    for (cur.sign != 0) {
+        let abs_cur = __dec_make(1, cur.scale, __dec_copy_limbs(cur.limbs))
+        if (__dec_cmp_val(abs_cur, limit) <= 0 || halvings >= 40) {
+            break
+        }
+        cur = __dec_div_prec_val(cur, two, work, 1)
+        halvings = halvings + 1
+    }
+    // Taylor series: sum cur^k / k!
+    var sum = __dec_from_int_val(1)
+    var term = __dec_from_int_val(1)
+    var k = 1
+    for (k < 400) {
+        term = __dec_div_prec_val(__dec_mul_val(term, cur), __dec_from_int_val(k), work, 1)
+        if (term.sign == 0) { break }
+        sum = __dec_round_prec(__dec_add_val(sum, term), work, 1)
+        let t_ord = __dec_digit_count(term.limbs) - term.scale
+        let s_ord = __dec_digit_count(sum.limbs) - sum.scale
+        if (s_ord - t_ord >= work) { break }
+        k = k + 1
+    }
+    var h = 0
+    for (h < halvings) {
+        sum = __dec_round_prec(__dec_mul_val(sum, sum), work, 1)
+        h = h + 1
+    }
+    return __dec_normalize_val(__dec_round_prec(sum, prec, 1))
+}
+
+fn __dec_ln_unit_val(m Decimal, work int) Decimal {
+    // ln(m) = 2 * atanh((m - 1) / (m + 1)), converges fast for m in [0.5, 2.0]
+    let one = __dec_from_int_val(1)
+    let num = __dec_sub_val(m, one)
+    if (num.sign == 0) { return Decimal { sign: 0, scale: 0, limbs: List<int>.new() } }
+    let den = __dec_add_val(m, one)
+    let y = __dec_div_prec_val(num, den, work, 1)
+    let y2 = __dec_round_prec(__dec_mul_val(y, y), work, 1)
+    var sum = __dec_make(y.sign, y.scale, __dec_copy_limbs(y.limbs))
+    var pow = __dec_make(y.sign, y.scale, __dec_copy_limbs(y.limbs))
+    var k = 3
+    for (k < 800) {
+        pow = __dec_round_prec(__dec_mul_val(pow, y2), work, 1)
+        let term = __dec_div_prec_val(pow, __dec_from_int_val(k), work, 1)
+        if (term.sign == 0) { break }
+        sum = __dec_round_prec(__dec_add_val(sum, term), work, 1)
+        let t_ord = __dec_digit_count(term.limbs) - term.scale
+        let s_ord = __dec_digit_count(sum.limbs) - sum.scale
+        if (s_ord - t_ord >= work) { break }
+        k = k + 2
+    }
+    return __dec_round_prec(__dec_mul_val(sum, __dec_from_int_val(2)), work, 1)
+}
+
+fn __dec_ln_val(x Decimal, prec int) Decimal {
+    if (x.sign <= 0) { fail("DecimalError: logarithm of non-positive number") }
+    let work = prec + 10
+    // Reduce x = m * 10^p where m is in [0.1, 1.0)
+    let ord = __dec_digit_count(x.limbs) - x.scale
+    var m = __dec_make(1, x.scale + ord, __dec_copy_limbs(x.limbs))
+    var pow10 = ord
+    // Further bring m into [0.75, 1.5] by multiplying/dividing by 2
+    var pow2 = 0
+    let lo = __dec_from_str_val("0.75")
+    let hi = __dec_from_str_val("1.5")
+    let two = __dec_from_int_val(2)
+    for (__dec_cmp_val(m, lo) < 0) {
+        m = __dec_mul_val(m, two)
+        pow2 = pow2 - 1
+    }
+    for (__dec_cmp_val(m, hi) > 0) {
+        m = __dec_div_prec_val(m, two, work, 1)
+        pow2 = pow2 + 1
+    }
+    var acc = __dec_ln_unit_val(m, work)
+    if (pow2 != 0) {
+        let ln2 = __dec_ln_unit_val(two, work)
+        acc = __dec_add_val(acc, __dec_mul_val(ln2, __dec_from_int_val(pow2)))
+    }
+    if (pow10 != 0) {
+        // ln(10) = 3 * ln(2) + ln(1.25)
+        let ln2 = __dec_ln_unit_val(two, work)
+        let ln125 = __dec_ln_unit_val(__dec_from_str_val("1.25"), work)
+        let ln10 = __dec_add_val(__dec_mul_val(ln2, __dec_from_int_val(3)), ln125)
+        acc = __dec_add_val(acc, __dec_mul_val(ln10, __dec_from_int_val(pow10)))
+    }
+    return __dec_normalize_val(__dec_round_prec(acc, prec, 1))
+}
+
+fn __dec_atan_small(x Decimal, work int) Decimal {
+    if (x.sign == 0) { return Decimal { sign: 0, scale: 0, limbs: List<int>.new() } }
+    let x2 = __dec_round_prec(__dec_mul_val(x, x), work, 1)
+    var sum = __dec_make(x.sign, x.scale, __dec_copy_limbs(x.limbs))
+    var pow = __dec_make(x.sign, x.scale, __dec_copy_limbs(x.limbs))
+    var sign = -1
+    var k = 3
+    for (k < 800) {
+        pow = __dec_round_prec(__dec_mul_val(pow, x2), work, 1)
+        let term = __dec_div_prec_val(pow, __dec_from_int_val(k), work, 1)
+        if (term.sign == 0) { break }
+        if (sign < 0) {
+            sum = __dec_round_prec(__dec_sub_val(sum, term), work, 1)
+        } else {
+            sum = __dec_round_prec(__dec_add_val(sum, term), work, 1)
+        }
+        let t_ord = __dec_digit_count(term.limbs) - term.scale
+        let s_ord = __dec_digit_count(sum.limbs) - sum.scale
+        if (s_ord - t_ord >= work) { break }
+        sign = -sign
+        k = k + 2
+    }
+    return sum
+}
+
+fn __dec_pi_val(prec int) Decimal {
+    // Machin's formula: pi = 16 * atan(1/5) - 4 * atan(1/239)
+    let work = prec + 10
+    let one = __dec_from_int_val(1)
+    let a = __dec_atan_small(__dec_div_prec_val(one, __dec_from_int_val(5), work, 1), work)
+    let b = __dec_atan_small(__dec_div_prec_val(one, __dec_from_int_val(239), work, 1), work)
+    let t1 = __dec_mul_val(a, __dec_from_int_val(16))
+    let t2 = __dec_mul_val(b, __dec_from_int_val(4))
+    return __dec_normalize_val(__dec_round_prec(__dec_sub_val(t1, t2), prec, 1))
+}
+
+fn __dec_atan_val(x Decimal, prec int) Decimal {
+    if (x.sign == 0) { return Decimal { sign: 0, scale: 0, limbs: List<int>.new() } }
+    let work = prec + 10
+    let orig_sign = x.sign
+    var cur = __dec_make(1, x.scale, __dec_copy_limbs(x.limbs))
+    let one = __dec_from_int_val(1)
+    var inv = false
+    if (__dec_cmp_val(cur, one) > 0) {
+        cur = __dec_div_prec_val(one, cur, work, 1)
+        inv = true
+    }
+    // Half-angle reduction: atan(u) = 2 * atan(u / (1 + sqrt(1 + u^2)))
+    let limit = __dec_from_str_val("0.15")
+    var mult = 1
+    var steps = 0
+    for (__dec_cmp_val(cur, limit) > 0 && steps < 12) {
+        let u2 = __dec_round_prec(__dec_mul_val(cur, cur), work, 1)
+        let root = __dec_sqrt_val(__dec_add_val(one, u2), work)
+        cur = __dec_div_prec_val(cur, __dec_add_val(one, root), work, 1)
+        mult = mult * 2
+        steps = steps + 1
+    }
+    var res = __dec_mul_val(__dec_atan_small(cur, work), __dec_from_int_val(mult))
+    if (inv) {
+        let half_pi = __dec_div_prec_val(__dec_pi_val(work), __dec_from_int_val(2), work, 1)
+        res = __dec_sub_val(half_pi, res)
+    }
+    if (orig_sign < 0) {
+        res = __dec_make(-res.sign, res.scale, __dec_copy_limbs(res.limbs))
+    }
+    return __dec_normalize_val(__dec_round_prec(res, prec, 1))
+}
+
+fn __dec_sin_cos_val(x Decimal, prec int, want_cos bool) Decimal {
+    let work = prec + 12
+    let pi = __dec_pi_val(work)
+    let two_pi = __dec_mul_val(pi, __dec_from_int_val(2))
+    // Range reduce: r = x - round(x / (2*pi)) * (2*pi)
+    let k = __dec_round_scale(__dec_div_prec_val(x, two_pi, work, 1), 0, 1)
+    let r = __dec_sub_val(x, __dec_mul_val(k, two_pi))
+    let r2 = __dec_round_prec(__dec_mul_val(r, r), work, 1)
+    var sum = __dec_from_int_val(1)
+    var term = __dec_from_int_val(1)
+    var n = 2
+    if (!want_cos) {
+        sum = __dec_make(r.sign, r.scale, __dec_copy_limbs(r.limbs))
+        term = __dec_make(r.sign, r.scale, __dec_copy_limbs(r.limbs))
+        n = 3
+    }
+    var sign = -1
+    for (n < 600) {
+        let denom = __dec_from_int_val((n - 1) * n)
+        term = __dec_div_prec_val(__dec_mul_val(term, r2), denom, work, 1)
+        if (term.sign == 0) { break }
+        if (sign < 0) {
+            sum = __dec_round_prec(__dec_sub_val(sum, term), work, 1)
+        } else {
+            sum = __dec_round_prec(__dec_add_val(sum, term), work, 1)
+        }
+        let t_ord = __dec_digit_count(term.limbs) - term.scale
+        let s_ord = __dec_digit_count(sum.limbs) - sum.scale
+        if (s_ord - t_ord >= work) { break }
+        sign = -sign
+        n = n + 2
+    }
+    return __dec_normalize_val(__dec_round_prec(sum, prec, 1))
+}
+
+pub type Decimal {
+    sign int
+    scale int
+    limbs List<int>
+
+    static fn from_str(s str) Decimal {
+        return __dec_from_str_val(s)
+    }
+
+    static fn from_int(n int) Decimal {
+        return __dec_from_int_val(n)
+    }
+
+    static fn zero() Decimal {
+        return Decimal { sign: 0, scale: 0, limbs: List<int>.new() }
+    }
+
+    static fn one() Decimal {
+        return __dec_from_int_val(1)
+    }
+
+    static fn pi(prec int) Decimal {
+        return __dec_pi_val(prec)
+    }
+
+    static fn e(prec int) Decimal {
+        return __dec_exp_val(__dec_from_int_val(1), prec)
+    }
+
+    fn clone() Decimal {
+        return __dec_make(.sign, .scale, __dec_copy_limbs(.limbs))
+    }
+
+    fn signum() int {
+        return .sign
+    }
+
+    fn scale() int {
+        return .scale
+    }
+
+    fn precision() int {
+        if (.sign == 0) { return 1 }
+        return __dec_digit_count(.limbs)
+    }
+
+    fn is_zero() bool {
+        return .sign == 0
+    }
+
+    fn is_negative() bool {
+        return .sign < 0
+    }
+
+    fn is_integer() bool {
+        let n = __dec_normalize_val(self.clone())
+        return n.scale <= 0
+    }
+
+    fn neg() Decimal {
+        return __dec_make(-.sign, .scale, __dec_copy_limbs(.limbs))
+    }
+
+    fn abs() Decimal {
+        if (.sign < 0) {
+            return __dec_make(1, .scale, __dec_copy_limbs(.limbs))
+        }
+        return self.clone()
+    }
+
+    fn normalize() Decimal {
+        return __dec_normalize_val(self.clone())
+    }
+
+    fn round(new_scale int, mode int) Decimal {
+        return __dec_round_scale(self.clone(), new_scale, mode)
+    }
+
+    fn quantize(new_scale int, mode int) Decimal {
+        return __dec_round_scale(self.clone(), new_scale, mode)
+    }
+
+    fn round_prec(prec int, mode int) Decimal {
+        return __dec_round_prec(self.clone(), prec, mode)
+    }
+
+    fn add(rhs Decimal) Decimal {
+        return __dec_add_val(self.clone(), rhs.clone())
+    }
+
+    fn sub(rhs Decimal) Decimal {
+        return __dec_sub_val(self.clone(), rhs.clone())
+    }
+
+    fn mul(rhs Decimal) Decimal {
+        return __dec_mul_val(self.clone(), rhs.clone())
+    }
+
+    fn div(rhs Decimal) Decimal {
+        return __dec_normalize_val(__dec_div_prec_val(self.clone(), rhs.clone(), __dec_default_prec(), 1))
+    }
+
+    fn div_scale(rhs Decimal, scale int, mode int) Decimal {
+        return __dec_div_scale_val(self.clone(), rhs.clone(), scale, mode)
+    }
+
+    fn div_prec(rhs Decimal, prec int, mode int) Decimal {
+        return __dec_normalize_val(__dec_div_prec_val(self.clone(), rhs.clone(), prec, mode))
+    }
+
+    fn rem(rhs Decimal) Decimal {
+        return __dec_rem_val(self.clone(), rhs.clone())
+    }
+
+    fn cmp(rhs Decimal) int {
+        return __dec_cmp_val(self.clone(), rhs.clone())
+    }
+
+    fn sqrt(prec int) Decimal {
+        return __dec_sqrt_val(self.clone(), prec)
+    }
+
+    fn pow_int(exp int, prec int) Decimal {
+        return __dec_pow_int_val(self.clone(), exp, prec)
+    }
+
+    fn exp(prec int) Decimal {
+        return __dec_exp_val(self.clone(), prec)
+    }
+
+    fn ln(prec int) Decimal {
+        return __dec_ln_val(self.clone(), prec)
+    }
+
+    fn log10(prec int) Decimal {
+        let work = prec + 8
+        let lnx = __dec_ln_val(self.clone(), work)
+        let ln10 = __dec_ln_val(__dec_from_int_val(10), work)
+        return __dec_normalize_val(__dec_div_prec_val(lnx, ln10, prec, 1))
+    }
+
+    fn pow(exp Decimal, prec int) Decimal {
+        if (exp.is_integer()) {
+            let e = exp.to_int()
+            return __dec_pow_int_val(self.clone(), e, prec)
+        }
+        let work = prec + 10
+        let lnx = __dec_ln_val(self.clone(), work)
+        return __dec_exp_val(__dec_mul_val(exp.clone(), lnx), prec)
+    }
+
+    fn sin(prec int) Decimal {
+        return __dec_sin_cos_val(self.clone(), prec, false)
+    }
+
+    fn cos(prec int) Decimal {
+        return __dec_sin_cos_val(self.clone(), prec, true)
+    }
+
+    fn tan(prec int) Decimal {
+        let work = prec + 8
+        let s = __dec_sin_cos_val(self.clone(), work, false)
+        let c = __dec_sin_cos_val(self.clone(), work, true)
+        return __dec_normalize_val(__dec_div_prec_val(s, c, prec, 1))
+    }
+
+    fn atan(prec int) Decimal {
+        return __dec_atan_val(self.clone(), prec)
+    }
+
+    fn to_str() Str {
+        return __dec_to_str_val(self.clone())
+    }
+
+    fn to_plain_str() Str {
+        return __dec_plain_str_val(self.clone())
+    }
+
+    fn to_fixed(places int) Str {
+        let r = __dec_round_scale(self.clone(), places, 0)
+        return __dec_plain_str_val(r)
+    }
+
+    fn to_sci_str(sig int) Str {
+        return __dec_sci_str_val(self.clone(), sig)
+    }
+
+    fn to_int() int {
+        let t = __dec_round_scale(self.clone(), 0, 2)
+        if (t.sign == 0 || t.limbs.len() == 0) { return 0 }
+        var acc = 0
+        var i = t.limbs.len() - 1
+        for (i >= 0) {
+            acc = acc * 10000 + t.limbs.get(i)
+            i = i - 1
+        }
+        return t.sign * acc
+    }
+}
+
+ext Decimal {
+    fn `-`() Decimal { return self.neg() }
+    fn `+`(rhs Decimal) Decimal { return self.add(rhs) }
+    fn `-`(rhs Decimal) Decimal { return self.sub(rhs) }
+    fn `*`(rhs Decimal) Decimal { return self.mul(rhs) }
+    fn `/`(rhs Decimal) Decimal { return self.div(rhs) }
+    fn `%`(rhs Decimal) Decimal { return self.rem(rhs) }
+    fn `==`(rhs Decimal) bool { return self.cmp(rhs) == 0 }
+    fn `!=`(rhs Decimal) bool { return self.cmp(rhs) != 0 }
+    fn `<`(rhs Decimal) bool { return self.cmp(rhs) < 0 }
+    fn `<=`(rhs Decimal) bool { return self.cmp(rhs) <= 0 }
+    fn `>`(rhs Decimal) bool { return self.cmp(rhs) > 0 }
+    fn `>=`(rhs Decimal) bool { return self.cmp(rhs) >= 0 }
+
+    fn `+`(rhs int) Decimal { return self.add(Decimal.from_int(rhs)) }
+    fn `-`(rhs int) Decimal { return self.sub(Decimal.from_int(rhs)) }
+    fn `*`(rhs int) Decimal { return self.mul(Decimal.from_int(rhs)) }
+    fn `/`(rhs int) Decimal { return self.div(Decimal.from_int(rhs)) }
+    fn `%`(rhs int) Decimal { return self.rem(Decimal.from_int(rhs)) }
+    fn `==`(rhs int) bool { return self.cmp(Decimal.from_int(rhs)) == 0 }
+    fn `!=`(rhs int) bool { return self.cmp(Decimal.from_int(rhs)) != 0 }
+    fn `<`(rhs int) bool { return self.cmp(Decimal.from_int(rhs)) < 0 }
+    fn `<=`(rhs int) bool { return self.cmp(Decimal.from_int(rhs)) <= 0 }
+    fn `>`(rhs int) bool { return self.cmp(Decimal.from_int(rhs)) > 0 }
+    fn `>=`(rhs int) bool { return self.cmp(Decimal.from_int(rhs)) >= 0 }
+}

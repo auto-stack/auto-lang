@@ -677,3 +677,5 @@ mod plan1356_fixed_arrays;
 mod plan1359_fixed_array_store_recovery;
 #[path = "cases/plan1338_memory_safety.rs"]
 mod plan1338_memory_safety;
+#[path = "cases/plan1466_decimal.rs"]
+mod plan1466_decimal;

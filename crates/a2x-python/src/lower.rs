@@ -2273,6 +2273,7 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                 }
                 let t = self.fresh_temp();
                 self.emit_line(&format!("{t} = {{}}"));
+                let mut disarmed_locals: Vec<u32> = Vec::new();
                 for b in bindings {
                     let fdef = rec.fields.get(b.field as usize).ok_or_else(|| {
                         A2xReject::new("a2x.internal", "field index out of range")
@@ -2287,6 +2288,23 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                         val
                     };
                     self.emit_line(&format!("{t}['{}'] = {final_val}", sanitize(&fdef.name)));
+                    // PLAN-1466: RecordCtor takes ownership of resource-typed field locals;
+                    // disarm the source local so function-exit cleanup does not clear/free
+                    // the buffer that now lives inside the constructed record.
+                    if let Some(&arg_id) = eval_args.get(b.arg as usize) {
+                        if let hir::ExprKind::ReadLocal { local } =
+                            &self.facts.body.exprs[arg_id.0 as usize].kind
+                        {
+                            if self.owned_locals.contains_key(&local.0) {
+                                disarmed_locals.push(local.0);
+                            }
+                        }
+                    }
+                }
+                for lid in disarmed_locals {
+                    let lname = self.local_name(lid)?.to_string();
+                    self.emit_line(&format!("{lname} = None"));
+                    self.moved_locals.insert(lid);
                 }
                 Ok(t)
             }

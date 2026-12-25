@@ -4036,17 +4036,18 @@ fn numeric_step_word(cx: &Cx, step: u32) -> Option<(Span, TypeWord)> {
 /// in-range magnitude never overflows on fold; unsigned negatives are
 /// range rejections; i64 accepts exactly -2^63).
 #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
-fn decode_typed_literal_neg(raw: &str, neg: bool) -> Result<ExprKind, String> {
+fn decode_typed_literal_neg(raw: &str, neg: bool, span: Span) -> Result<ExprKind, String> {
     #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
     {
-        return ace_frontend_autoparser::wave2::literals::decode_typed_literal_neg(raw, neg);
+        return ace_frontend_autoparser::wave2::literals::decode_typed_literal_neg(raw, neg, span);
     }
     #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
     {
-        let hw = decode_typed_literal_neg_hw(raw, neg);
+        let hw = decode_typed_literal_neg_hw(raw, neg, span);
         #[cfg(feature = "autoparser-shadow-diff")]
         {
-            let ap = ace_frontend_autoparser::wave2::literals::decode_typed_literal_neg(raw, neg);
+            let ap =
+                ace_frontend_autoparser::wave2::literals::decode_typed_literal_neg(raw, neg, span);
             if let Err(m) = ace_frontend_autoparser::shadow_diff::compare_typed_lit_result(
                 "decode_typed_literal_neg",
                 &hw,
@@ -4060,9 +4061,106 @@ fn decode_typed_literal_neg(raw: &str, neg: bool) -> Result<ExprKind, String> {
 }
 
 #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
-fn decode_typed_literal_neg_hw(raw: &str, neg: bool) -> Result<ExprKind, String> {
+fn try_decode_decimal_literal_hw(
+    raw: &str,
+    neg: bool,
+    span: Span,
+) -> Option<Result<ExprKind, String>> {
+    if raw.starts_with("0x") || raw.starts_with("0b") || !raw.ends_with('m') {
+        return None;
+    }
+    let body = &raw[..raw.len() - 1];
+    if body.is_empty() {
+        return Some(Err(format!("decimal literal `{raw}` carries no digits")));
+    }
+    let exp_pos = body.find(|c| c == 'e' || c == 'E');
+    let (mantissa, exp_part) = match exp_pos {
+        Some(idx) => (&body[..idx], Some(&body[idx + 1..])),
+        None => (body, None),
+    };
+    let mut dot_count = 0usize;
+    let mut int_digits = 0usize;
+    let mut frac_digits = 0usize;
+    for ch in mantissa.chars() {
+        if ch == '_' {
+            continue;
+        }
+        if ch == '.' {
+            dot_count += 1;
+            if dot_count > 1 {
+                return Some(Err(format!("decimal literal `{raw}` is not a valid decimal")));
+            }
+            continue;
+        }
+        if ch.is_ascii_digit() {
+            if dot_count == 0 {
+                int_digits += 1;
+            } else {
+                frac_digits += 1;
+            }
+        } else {
+            return Some(Err(format!("decimal literal `{raw}` is not a valid decimal")));
+        }
+    }
+    if int_digits == 0 || (dot_count == 1 && frac_digits == 0) {
+        return Some(Err(format!("decimal literal `{raw}` is not a valid decimal")));
+    }
+    let mut canon = String::with_capacity(body.len() + 1);
+    if neg {
+        canon.push('-');
+    }
+    for ch in mantissa.chars() {
+        if ch != '_' {
+            canon.push(ch);
+        }
+    }
+    if let Some(exp) = exp_part {
+        let mut exp_digits = 0usize;
+        let mut exp_clean = String::new();
+        for ch in exp.chars() {
+            if ch == '_' {
+                continue;
+            }
+            if ch.is_ascii_digit() {
+                exp_digits += 1;
+                exp_clean.push(ch);
+            } else {
+                return Some(Err(format!("decimal literal `{raw}` has invalid exponent")));
+            }
+        }
+        if exp_digits == 0 || exp_clean.parse::<i32>().is_err() {
+            return Some(Err(format!("decimal literal `{raw}` has invalid exponent")));
+        }
+        canon.push('e');
+        canon.push_str(&exp_clean);
+    }
+    Some(Ok(ExprKind::MethodCall {
+        recv: Box::new(Expr {
+            kind: ExprKind::Var(Ident {
+                name: "Decimal".to_string(),
+                span,
+            }),
+            span,
+        }),
+        name: Ident {
+            name: "from_str".to_string(),
+            span,
+        },
+        args: vec![Arg::Pos(Expr {
+            kind: ExprKind::StrLit(canon),
+            span,
+        })],
+        instance: None,
+    }))
+}
+
+#[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
+fn decode_typed_literal_neg_hw(raw: &str, neg: bool, span: Span) -> Result<ExprKind, String> {
+    if let Some(res) = try_decode_decimal_literal_hw(raw, neg, span) {
+        return res;
+    }
     if !neg {
-        return decode_typed_literal(raw);
+        return decode_typed_literal(raw, span);
     }
     // The i64 MIN magnitude (2^63) is representable ONLY negated — accept
     // it here before the positive-range table rejects it.
@@ -4097,7 +4195,7 @@ fn decode_typed_literal_neg_hw(raw: &str, neg: bool) -> Result<ExprKind, String>
         }
     }
     // Decode the positive magnitude with the frozen table, then fold.
-    let kind = decode_typed_literal(raw)?;
+    let kind = decode_typed_literal(raw, span)?;
     let ExprKind::TypedLit { ty, bits } = kind else {
         return Ok(kind);
     };
@@ -4118,17 +4216,17 @@ fn decode_typed_literal_neg_hw(raw: &str, neg: bool) -> Result<ExprKind, String>
     Ok(ExprKind::TypedLit { ty, bits: folded })
 }
 
-fn decode_typed_literal(raw: &str) -> Result<ExprKind, String> {
+fn decode_typed_literal(raw: &str, span: Span) -> Result<ExprKind, String> {
     #[cfg(all(feature = "autoparser-frontend", not(feature = "autoparser-shadow-diff")))]
     {
-        return ace_frontend_autoparser::wave2::literals::decode_typed_literal(raw);
+        return ace_frontend_autoparser::wave2::literals::decode_typed_literal(raw, span);
     }
     #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
     {
-        let hw = decode_typed_literal_hw(raw);
+        let hw = decode_typed_literal_hw(raw, span);
         #[cfg(feature = "autoparser-shadow-diff")]
         {
-            let ap = ace_frontend_autoparser::wave2::literals::decode_typed_literal(raw);
+            let ap = ace_frontend_autoparser::wave2::literals::decode_typed_literal(raw, span);
             if let Err(m) = ace_frontend_autoparser::shadow_diff::compare_typed_lit_result(
                 "decode_typed_literal",
                 &hw,
@@ -4142,7 +4240,10 @@ fn decode_typed_literal(raw: &str) -> Result<ExprKind, String> {
 }
 
 #[cfg(any(not(feature = "autoparser-frontend"), feature = "autoparser-shadow-diff"))]
-fn decode_typed_literal_hw(raw: &str) -> Result<ExprKind, String> {
+fn decode_typed_literal_hw(raw: &str, span: Span) -> Result<ExprKind, String> {
+    if let Some(res) = try_decode_decimal_literal_hw(raw, false, span) {
+        return res;
+    }
     use crate::source::ast::TypeWord as TW;
     let (radix, rest) = if let Some(b) = raw.strip_prefix("0x") {
         (16u32, b)
@@ -10503,6 +10604,13 @@ impl<'a> Engine<'a> {
             "-" => Some(BinOp::Sub),
             "*" => Some(BinOp::Mul),
             "/" => Some(BinOp::Div),
+            "%" => Some(BinOp::Rem),
+            "==" => Some(BinOp::Eq),
+            "!=" => Some(BinOp::Ne),
+            "<" => Some(BinOp::Lt),
+            "<=" => Some(BinOp::Le),
+            ">" => Some(BinOp::Gt),
+            ">=" => Some(BinOp::Ge),
             _ => None,
         };
         let Some(operator) = operator else {
@@ -10510,7 +10618,7 @@ impl<'a> Engine<'a> {
                 Diagnostic::new(
                     Stage::Text,
                     "source.operator-method",
-                    "`+`, `-`, `*` and `/` are the only operator method names",
+                    "`+`, `-`, `*`, `/`, `%`, `==`, `!=`, `<`, `<=`, `>`, `>=` are the only operator method names",
                     span,
                 )
             });
@@ -10520,7 +10628,7 @@ impl<'a> Engine<'a> {
             };
         };
         Ident {
-            name: operator.method_stem().expect("arithmetic").to_string(),
+            name: operator.method_stem().expect("operator stem").to_string(),
             span,
         }
     }
@@ -10631,16 +10739,6 @@ impl<'a> Engine<'a> {
                     )
                 });
             }
-            if params.len() != 1 {
-                self.cx.reject(span, || {
-                    Diagnostic::new(
-                        Stage::Text,
-                        "source.operator-method",
-                        "an operator method takes exactly one right-hand operand",
-                        span,
-                    )
-                });
-            }
             if !type_params.is_empty() {
                 self.cx.reject(span, || {
                     Diagnostic::new(
@@ -10651,7 +10749,19 @@ impl<'a> Engine<'a> {
                     )
                 });
             }
-            if let [operand] = params.as_slice() {
+            if operator == BinOp::Sub && params.is_empty() {
+                // PLAN-1466: zero-parameter `fn `-`() R` declares unary negation.
+                name.name = crate::source::ast::UNARY_NEG_OPERATOR_METHOD.to_string();
+            } else if params.len() != 1 {
+                self.cx.reject(span, || {
+                    Diagnostic::new(
+                        Stage::Text,
+                        "source.operator-method",
+                        "an operator method takes exactly one right-hand operand",
+                        span,
+                    )
+                });
+            } else if let [operand] = params.as_slice() {
                 // A first version binds the right operand by its declared
                 // builtin word or nominal name; a compound annotation (list,
                 // generic, tuple, closure, omitted) has no stable slot key, so
@@ -10670,7 +10780,7 @@ impl<'a> Engine<'a> {
                                 span,
                             )
                         });
-                        name.name = operator.method_stem().expect("arithmetic").to_string();
+                        name.name = operator.method_stem().expect("operator stem").to_string();
                     }
                 }
             }
@@ -15466,7 +15576,7 @@ impl<'a> Engine<'a> {
                 // (prefix/suffix/fraction per the frozen T-01 §1 table);
                 // every other profile keeps the frozen raw rejection.
                 if self.cx.profile.is_numeric() || self.cx.age_face {
-                    match decode_typed_literal(&raw) {
+                    match decode_typed_literal(&raw, span) {
                         Ok(kind) => {
                             self.vals.push(Val::E(Expr { kind, span }));
                             return;
@@ -15755,7 +15865,7 @@ impl<'a> Engine<'a> {
                 let raw = self.cx.spelling(affix);
                 let neg = self.cx.child_of_kind(node, self.cx.k.tok_minus).is_some();
                 let span = self.cx.span_of(node);
-                return match decode_typed_literal_neg(&raw, neg) {
+                return match decode_typed_literal_neg(&raw, neg, span) {
                     Ok(kind) => Expr { kind, span },
                     Err(msg) => {
                         self.cx.reject(span, move || {

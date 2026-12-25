@@ -18,6 +18,7 @@ const AGE_MATH3D_SOURCE: &str = include_str!("../../../../../stdlib/ace/age/math
 const JSON_SOURCE: &str = include_str!("../../../../../stdlib/ace/std/json.at");
 const JSON_AUTO_SOURCE: &str = include_str!("../../../../../stdlib/ace/std/json_auto.at");
 const CSV_SOURCE: &str = include_str!("../../../../../stdlib/ace/std/csv.at");
+const DECIMAL_AUTO_SOURCE: &str = include_str!("../../../../../stdlib/ace/std/decimal_auto.at");
 pub(super) const AGE_MATH_MODULE: &str = "std::age_math";
 pub(super) const AGE_MATH3D_MODULE: &str = "std::age_math3d";
 
@@ -30,6 +31,11 @@ pub(crate) fn auto_json_source() -> &'static str {
 
 pub(crate) fn auto_csv_source() -> &'static str {
     CSV_SOURCE
+}
+
+/// PLAN-1466: Ordinary Auto (`Faces::Auto`) first-class arbitrary-precision `Decimal` (`BigDecimal`).
+pub(crate) fn auto_decimal_source() -> &'static str {
+    DECIMAL_AUTO_SOURCE
 }
 
 /// PLAN-1124：普通 Auto 单文件面 `std::json` 的公开名 —— 记录、spec 与函数。
@@ -56,6 +62,17 @@ pub(crate) const AUTO_CSV_NAMES: &[&str] = &[
     "csv_encode_rows",
 ];
 
+/// PLAN-1466：普通 Auto 单文件面 `Decimal`（任意精度 BigDecimal）的公开名。
+pub(crate) const AUTO_DECIMAL_NAMES: &[&str] = &[
+    "Decimal",
+    "DEC_ROUND_HALF_UP",
+    "DEC_ROUND_HALF_EVEN",
+    "DEC_ROUND_DOWN",
+    "DEC_ROUND_UP",
+    "DEC_ROUND_FLOOR",
+    "DEC_ROUND_CEILING",
+];
+
 /// 两模块的公开函数：程序自行声明的同名函数保持为程序自己的，嫁接体
 /// 不再附加该入口。
 pub(crate) const STDLIB_PUBLIC_ENTRY_POINTS: &[&str] = &[
@@ -72,6 +89,12 @@ pub(crate) const STDLIB_PUBLIC_ENTRY_POINTS: &[&str] = &[
     "csv_encode_with_delimiter",
     "csv_parse_rows",
     "csv_encode_rows",
+    "DEC_ROUND_HALF_UP",
+    "DEC_ROUND_HALF_EVEN",
+    "DEC_ROUND_DOWN",
+    "DEC_ROUND_UP",
+    "DEC_ROUND_FLOOR",
+    "DEC_ROUND_CEILING",
 ];
 
 /// PLAN-131 T-21：AGE 数学库源文本（组件面事件车道按需嫁接同一份源）。

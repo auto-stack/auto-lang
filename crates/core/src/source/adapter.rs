@@ -311,6 +311,7 @@ pub fn compile_language_source_with_metadata(
     let wants = |names: &std::collections::BTreeSet<String>| ModuleGraft {
         json: needs_stdlib_json_graft(names, &declared),
         csv: needs_stdlib_csv_graft(names, &declared),
+        decimal: needs_stdlib_decimal_graft(names, &declared),
     };
     let referenced = wants(&names.referenced);
     if referenced != ModuleGraft::NONE {
@@ -378,17 +379,19 @@ fn is_graft_refusal(diagnostic: &Diagnostic) -> bool {
             .is_some_and(|name| name.starts_with("__"))
 }
 
-/// Which of the two reference-driven modules one compile grafts.
+/// Which of the reference-driven stdlib modules one compile grafts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ModuleGraft {
     json: bool,
     csv: bool,
+    decimal: bool,
 }
 
 impl ModuleGraft {
     const NONE: ModuleGraft = ModuleGraft {
         json: false,
         csv: false,
+        decimal: false,
     };
 }
 
@@ -425,20 +428,24 @@ fn compile_grafted(
     // caller; the imported text names are bound by forwarders below.
     let mut grafted = graft_stdlib_integer_parse(
         src,
-        graft_stdlib_csv(
-            graft.csv,
-            graft_stdlib_json(
-                graft.json,
-                declared,
-                graft_stdlib_text(
-                    &src,
-                    graft_stdlib_builder(&graft_stdlib_mapset(&graft_stdlib_list(src))),
-                    !legacy.str_names.is_empty(),
-                    // PLAN-1182: the script dialect's text comparison lowers
-                    // to the stdlib `compare`, which the source never names.
-                    capabilities
-                        .iter()
-                        .any(|c| c == super::shell_ops::SCRIPT_DIALECT_CAPABILITY),
+        graft_stdlib_decimal(
+            graft.decimal,
+            declared,
+            graft_stdlib_csv(
+                graft.csv,
+                graft_stdlib_json(
+                    graft.json,
+                    declared,
+                    graft_stdlib_text(
+                        &src,
+                        graft_stdlib_builder(&graft_stdlib_mapset(&graft_stdlib_list(src))),
+                        !legacy.str_names.is_empty(),
+                        // PLAN-1182: the script dialect's text comparison lowers
+                        // to the stdlib `compare`, which the source never names.
+                        capabilities
+                            .iter()
+                            .any(|c| c == super::shell_ops::SCRIPT_DIALECT_CAPABILITY),
+                    ),
                 ),
             ),
         ),
@@ -1613,6 +1620,7 @@ fn strip_pub_prefix(source: &str) -> String {
 /// ordinary duplicate-fn diagnostic.
 const STDLIB_JSON_MANGLE: &str = "__std_json_";
 const STDLIB_CSV_MANGLE: &str = "__std_csv_";
+const STDLIB_DECIMAL_MANGLE: &str = "__std_dec_";
 
 /// The generic entry points are not mangled (a generic declaration is not
 /// call-shaped, and nothing in the modules calls them), so they need no
@@ -1631,6 +1639,14 @@ fn csv_encode(data str) Str { return __std_csv_csv_encode(data) }
 fn csv_encode_with_delimiter(data str, delim str) Str { return __std_csv_csv_encode_with_delimiter(data, delim) }
 fn csv_parse_rows(text str, delim str = ",") List<List<Str>> { return __std_csv_csv_parse_rows(text, delim) }
 fn csv_encode_rows(rows List<List<Str>>, delim str = ",") Str { return __std_csv_csv_encode_rows(rows, delim) }
+"#;
+const STDLIB_DECIMAL_FORWARDERS: &str = r#"
+fn DEC_ROUND_HALF_UP() int { return __std_dec_DEC_ROUND_HALF_UP() }
+fn DEC_ROUND_HALF_EVEN() int { return __std_dec_DEC_ROUND_HALF_EVEN() }
+fn DEC_ROUND_DOWN() int { return __std_dec_DEC_ROUND_DOWN() }
+fn DEC_ROUND_UP() int { return __std_dec_DEC_ROUND_UP() }
+fn DEC_ROUND_FLOOR() int { return __std_dec_DEC_ROUND_FLOOR() }
+fn DEC_ROUND_CEILING() int { return __std_dec_DEC_ROUND_CEILING() }
 "#;
 
 fn uses_stdlib_names(
@@ -1662,6 +1678,17 @@ fn needs_stdlib_csv_graft(
         references,
         declared,
         super::packages::stdlib::AUTO_CSV_NAMES,
+    )
+}
+
+fn needs_stdlib_decimal_graft(
+    references: &std::collections::BTreeSet<String>,
+    declared: &std::collections::BTreeSet<String>,
+) -> bool {
+    uses_stdlib_names(
+        references,
+        declared,
+        super::packages::stdlib::AUTO_DECIMAL_NAMES,
     )
 }
 
@@ -1709,6 +1736,7 @@ fn stdlib_module_graft(source: &str, prefix: &str, forwarders: &str) -> String {
 /// keeps its own: the grafted record then moves into the reserved
 /// namespace, as the free functions always do.
 const STDLIB_JSON_RECORD: &str = "JsonValue";
+const STDLIB_DECIMAL_RECORD: &str = "Decimal";
 
 /// Every whole identifier `from` in `src` becomes `to`. In the JSON module
 /// the record's name appears only where it names the type.
@@ -1771,6 +1799,45 @@ fn graft_stdlib_json(
         src.push('\n');
         src.push_str(stdlib_json_graft_text(
             declared.contains(STDLIB_JSON_RECORD),
+        ));
+    }
+    src
+}
+
+fn stdlib_decimal_graft_text(record_taken: bool) -> &'static str {
+    static PLAIN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    static RENAMED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    if !record_taken {
+        return PLAIN.get_or_init(|| {
+            stdlib_module_graft(
+                super::packages::stdlib::auto_decimal_source(),
+                STDLIB_DECIMAL_MANGLE,
+                STDLIB_DECIMAL_FORWARDERS,
+            )
+        });
+    }
+    RENAMED.get_or_init(|| {
+        rename_identifier(
+            &stdlib_module_graft(
+                super::packages::stdlib::auto_decimal_source(),
+                STDLIB_DECIMAL_MANGLE,
+                STDLIB_DECIMAL_FORWARDERS,
+            ),
+            STDLIB_DECIMAL_RECORD,
+            &format!("{STDLIB_DECIMAL_MANGLE}{STDLIB_DECIMAL_RECORD}"),
+        )
+    })
+}
+
+fn graft_stdlib_decimal(
+    graft: bool,
+    declared: &std::collections::BTreeSet<String>,
+    mut src: String,
+) -> String {
+    if graft {
+        src.push('\n');
+        src.push_str(stdlib_decimal_graft_text(
+            declared.contains(STDLIB_DECIMAL_RECORD),
         ));
     }
     src

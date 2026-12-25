@@ -206,6 +206,13 @@ pub fn fn_name_of(cx: &mut Wave1Cx<'_>, leaf: u32) -> Ident {
         "-" => Some(BinOp::Sub),
         "*" => Some(BinOp::Mul),
         "/" => Some(BinOp::Div),
+        "%" => Some(BinOp::Rem),
+        "==" => Some(BinOp::Eq),
+        "!=" => Some(BinOp::Ne),
+        "<" => Some(BinOp::Lt),
+        "<=" => Some(BinOp::Le),
+        ">" => Some(BinOp::Gt),
+        ">=" => Some(BinOp::Ge),
         _ => None,
     };
     let Some(operator) = operator else {
@@ -213,7 +220,7 @@ pub fn fn_name_of(cx: &mut Wave1Cx<'_>, leaf: u32) -> Ident {
             Diagnostic::new(
                 Stage::Text,
                 "source.operator-method",
-                "`+`, `-`, `*` and `/` are the only operator method names",
+                "`+`, `-`, `*`, `/`, `%`, `==`, `!=`, `<`, `<=`, `>`, `>=` are the only operator method names",
                 span,
             )
         });
@@ -223,7 +230,7 @@ pub fn fn_name_of(cx: &mut Wave1Cx<'_>, leaf: u32) -> Ident {
         };
     };
     Ident {
-        name: operator.method_stem().expect("arithmetic").to_string(),
+        name: operator.method_stem().expect("operator stem").to_string(),
         span,
     }
 }

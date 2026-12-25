@@ -118,7 +118,7 @@ pub type Decimal {
 
 | 期 | 范围 | 验收标准 |
 |---|---|---|
-| **Phase 1（PLAN-1466）** | 1) 扩展 PLAN-1136 运算符重载（`%`、`== != < <= > >=`、一元 `-`）；2) `m` 后缀任意精度字面量；3) 修复 `asm/decimal.at` 粘滞位与舍入；4) 新增 `stdlib/ace/std/decimal_auto.at` 一等 `Decimal` 类型并接入普通 Auto 按需嫁接 | `ace-core` 编译/负控单测、AV 端到端实跑（含 100+ 位大数、精确 `0.1m + 0.2m == 0.3m`、6 种舍入边界、`sqrt(2)`/`pi(50)`/`ln`/`exp`/`sin`/`cos`）、A2R 与 A2PY 同源多端一致性验证 |
+| **Phase 1（PLAN-1466，✅ 已交付）** | 1) 扩展 PLAN-1136 运算符重载（`%`、`== != < <= > >=`、一元 `-`）；2) `m` 后缀任意精度字面量；3) 修复 `asm/decimal.at` 粘滞位与舍入；4) 新增 `stdlib/ace/std/decimal_auto.at` 一等 `Decimal` 类型并接入普通 Auto 按需嫁接；5) 修复 `ace-a2x-python` `RecordCtor` 资源字段移动解武装缺陷 | 已在 `ace-core`（20/20）、`ace-av`（5/5，含 60 位 $\pi$ 与 6 种舍入/粘滞位）、`ace-a2x-rust`（原生 `rustc` 实跑）与 `ace-a2x-python`（原生 `python3` 实跑）全量通过 |
 | **Phase 2（后续）** | 1) 小写 `decimal` 内建类型别名；2) AGE UI 包面（`auto-ui-tool`）直接开放 `Decimal` 嫁接，令 `auto-calc` 零拷贝直连语言级 `Decimal`；3) `affix-num` 词法支持负指数科学字面量 `1.5e-20m` | `auto-ui` 更新 `auto-lang` 基线后端到端验证 |
 
 ## 5. 风险与缓解

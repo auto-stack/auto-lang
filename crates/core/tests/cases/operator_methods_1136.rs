@@ -244,13 +244,13 @@ fn operator_declarations_are_admitted_in_one_shape_only() {
         "an operator method takes exactly one right-hand operand"
     );
     let (diag, at) = reject(
-        "type Tensor { v float }\next Tensor {\n    fn `%`(rhs int) int { return rhs }\n}\nfn main() int { return 0 }\n",
+        "type Tensor { v float }\next Tensor {\n    fn `^`(rhs int) int { return rhs }\n}\nfn main() int { return 0 }\n",
     );
     assert_eq!(
         (diag.stage, diag.code.as_str()),
         (Stage::Text, "source.operator-method")
     );
-    assert_eq!(at, "`%`");
+    assert_eq!(at, "`^`");
     // The stems belong to the operator syntax: a plain method cannot take one.
     let (diag, at) = reject(
         "type Tensor { v float }\next Tensor {\n    fn __operator_add_float(rhs float) Tensor { return self }\n}\nfn main() int { return 0 }\n",

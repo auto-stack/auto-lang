@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1466
-status: executing
+status: archived
 feature_name: 语言级高精度十进制类型 Decimal（任意精度 BigDecimal）
 author: [antigravity]
 created_at: 2026-12-25
@@ -11,7 +11,7 @@ new_spec_components: []
 touched_goals: []
 
 affects: [ace-source-ast, ace-frontend-autoparser, ace-core, ace-av, ace-a2x-rust, ace-a2x-python, stdlib]
-current_step: 1
+current_step: 5
 total_steps: 5
 ---
 
@@ -88,3 +88,16 @@ ACE 共享前端（`ace-source-ast`、`ace-frontend-autoparser`、`ace-core`）�
 - **AC-02**：`m` 后缀十进制字面量（含 50+ 位整数/小数、下划线、科学正指数、负号）准确降层为 `Decimal.from_str`，无浮点精度损失。
 - **AC-03**：`Decimal` 在 AV 实跑通过：精确 `0.1m + 0.2m == 0.3m`、100+ 位大数加减乘除、6 种舍入模式与粘滞位边界、负 `scale` 表达、任意精度 `sqrt/pow_int/exp/ln/sin/cos/pi/e`。
 - **AC-04**：A2R 与 A2PY 同源生成并实跑与 AV 输出一致；未引用 `Decimal` 的程序零回归。
+
+## 8. 独立复审与交付记录
+
+- **复审结论**：PASS（2026-12-25，基于冻结 diff 逐项核验 AC-01 至 AC-04）。
+- **验证证据**：
+  - `cargo test -p ace-core --test conformance decimal_1466`：5/5 PASS
+  - `cargo test -p ace-core --test conformance operator_methods_1136`：15/15 PASS
+  - `cargo test -p ace-core --lib stdlib_json_csv_graft_ignores_local_bindings`：1/1 PASS
+  - `cargo test -p ace-av --test conformance plan1466_decimal`：5/5 PASS（含 50–60 位算术、`1e1000` 负 scale、6 种舍入 + 粘滞位、60 位 $\pi$、30 位 `sqrt(2)`/`ln`/`exp`/`sin`/`cos`，arena 零泄漏）
+  - `cargo test -p ace-av --test conformance plan1356_fixed_arrays`：8/8 PASS
+  - `cargo test -p ace-a2x-rust --test decimal_1466` & `operator_methods_1136`：4/4 PASS（真实 `rustc` 编译并执行通过）
+  - `A2PY_PYTHON=python3 cargo test -p ace-a2x-python --test decimal_1466` & `plan1348_arrays_a2py`：4/4 PASS（真实 `python3` 执行通过，顺带根修 `RecordCtor` 资源字段移动未解武装缺陷）
+- **延后项**：lowercase `decimal` 别名与 AGE 包面直连（Design 84 Phase 2），留作后续计划。

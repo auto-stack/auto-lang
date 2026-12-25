@@ -24121,6 +24121,18 @@ impl<'a, 's> FnResolver<'a, 's> {
         // type-qualified name (`Tensor.__operator_add_int(x)`) gets the same
         // refusal as the dot call, not the generic instance-method message.
         if self.profile.is_auto_language() {
+            if name.name == ast::UNARY_NEG_OPERATOR_METHOD {
+                self.bind_err(
+                    "source.operator-method",
+                    "operator method `-` is called by its operator (`-a`), not by name".to_string(),
+                    name.span,
+                );
+                return ResolvedExpr {
+                    span,
+                    vt: VT::I32,
+                    kind: RExprKind::ReadLocal(LocalRef(usize::MAX)),
+                };
+            }
             if let Some(operator) = BinOp::of_method_name(&name.name) {
                 self.bind_err(
                     "source.operator-method",
@@ -24486,6 +24498,9 @@ impl<'a, 's> FnResolver<'a, 's> {
             .map(|m| (m, self.method_sig_params(m.fn_index, 1)))
             .collect();
         if named.is_empty() {
+            if matches!(op, BinOp::Eq | BinOp::Ne) {
+                return None;
+            }
             return unbound(format!(
                 "operator `{}` is not defined for `{owner}`",
                 op.as_str()
@@ -24566,6 +24581,18 @@ impl<'a, 's> FnResolver<'a, 's> {
     ) -> ResolvedExpr {
         // PLAN-1136: on the Auto faces an operator method is reached by its
         // infix expression; a frozen profile has no operator methods.
+        if self.profile.is_auto_language() && name.name == ast::UNARY_NEG_OPERATOR_METHOD {
+            self.bind_err(
+                "source.operator-method",
+                "operator method `-` is called by its operator (`-a`), not by name".to_string(),
+                name.span,
+            );
+            return ResolvedExpr {
+                span,
+                vt: VT::I32,
+                kind: RExprKind::ReadLocal(LocalRef(usize::MAX)),
+            };
+        }
         if let Some(operator) = self
             .profile
             .is_auto_language()
@@ -27221,10 +27248,23 @@ impl<'a, 's> FnResolver<'a, 's> {
                         };
                         continue;
                     }
-                    // PLAN-1136: a record that declares operator methods
-                    // binds `+ - * /` to them; `l` and `r` are moved into
-                    // the call in their source order (left first).
-                    if matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div) {
+                    // PLAN-1136 / PLAN-1466: a record that declares operator methods
+                    // binds `+ - * / % == != < <= > >=` to them; `l` and `r` are
+                    // evaluated in source order (left first).
+                    if matches!(
+                        op,
+                        BinOp::Add
+                            | BinOp::Sub
+                            | BinOp::Mul
+                            | BinOp::Div
+                            | BinOp::Rem
+                            | BinOp::Eq
+                            | BinOp::Ne
+                            | BinOp::Lt
+                            | BinOp::Le
+                            | BinOp::Gt
+                            | BinOp::Ge
+                    ) {
                         let decision = self.operator_candidate(op, &l, &r);
                         if let Some(decision) = decision {
                             out[dest] = self.bind_operator_slot(decision, l, r, span);
@@ -27519,6 +27559,27 @@ impl<'a, 's> FnResolver<'a, 's> {
                     } else {
                         o
                     };
+                    // PLAN-1466: unary `-` on a record that declares `fn `-`() R`.
+                    if op == UnaryOp::Neg && self.profile.is_auto_language() {
+                        if let VT::Rec(ri) = o.vt {
+                            if let Some(method) = self.records[ri]
+                                .methods
+                                .iter()
+                                .find(|m| m.name == ast::UNARY_NEG_OPERATOR_METHOD)
+                                .cloned()
+                            {
+                                let mname = method.name.clone();
+                                out[dest] = self.bind_instance_method(
+                                    &method,
+                                    Some(Box::new(o)),
+                                    &mname,
+                                    vec![],
+                                    span,
+                                );
+                                continue;
+                            }
+                        }
+                    }
                     // PLAN-961: typed negation — signed checked / float
                     // sign-flip; `-lit` folds into the payload bits (an
                     // in-range positive literal never overflows on fold;

@@ -571,20 +571,31 @@ pub enum BinOp {
     NullCoalesce,
 }
 
-/// PLAN-1136: an operator method declares one of the four binary arithmetic
-/// operators (`fn `+`(rhs T) R` in an `ext` block). It is an ordinary method
-/// with an ordinary name — every backend lowers it like any instance
-/// method — named after its operator and the right-hand operand type as
-/// declared, so the slots of one operator stay distinct everywhere a method
-/// is named. Only the infix expression reaches it; a dot call is refused.
+/// PLAN-1466: unary negation operator method name (`fn `-`() R` in an `ext` block).
+pub const UNARY_NEG_OPERATOR_METHOD: &str = "__operator_neg";
+
+/// PLAN-1136 / PLAN-1466: an operator method declares one of the supported
+/// binary operators (`+ - * / % == != < <= > >=`) or unary negation (`fn `-`() R`)
+/// inside an `ext` block. It is an ordinary method with an ordinary name — every
+/// backend lowers it like any instance method — named after its operator and the
+/// right-hand operand type as declared, so the slots of one operator stay distinct
+/// everywhere a method is named. Only the operator expression reaches it; a dot
+/// call is refused.
 impl BinOp {
-    /// The method-name stem of an operator that can be declared (`+ - * /`).
+    /// The method-name stem of an operator that can be declared.
     pub fn method_stem(self) -> Option<&'static str> {
         match self {
             BinOp::Add => Some("__operator_add"),
             BinOp::Sub => Some("__operator_sub"),
             BinOp::Mul => Some("__operator_mul"),
             BinOp::Div => Some("__operator_div"),
+            BinOp::Rem => Some("__operator_rem"),
+            BinOp::Eq => Some("__operator_eq"),
+            BinOp::Ne => Some("__operator_ne"),
+            BinOp::Lt => Some("__operator_lt"),
+            BinOp::Le => Some("__operator_le"),
+            BinOp::Gt => Some("__operator_gt"),
+            BinOp::Ge => Some("__operator_ge"),
             _ => None,
         }
     }
@@ -592,15 +603,27 @@ impl BinOp {
     /// The operator a method name declares: its stem, or the stem followed
     /// by `_` and an operand type.
     pub fn of_method_name(name: &str) -> Option<BinOp> {
-        [BinOp::Add, BinOp::Sub, BinOp::Mul, BinOp::Div]
-            .into_iter()
-            .find(|op| {
-                let stem = op.method_stem().expect("arithmetic");
-                name == stem
-                    || name
-                        .strip_prefix(stem)
-                        .is_some_and(|rest| rest.starts_with('_'))
-            })
+        [
+            BinOp::Add,
+            BinOp::Sub,
+            BinOp::Mul,
+            BinOp::Div,
+            BinOp::Rem,
+            BinOp::Eq,
+            BinOp::Ne,
+            BinOp::Lt,
+            BinOp::Le,
+            BinOp::Gt,
+            BinOp::Ge,
+        ]
+        .into_iter()
+        .find(|op| {
+            let stem = op.method_stem().expect("operator stem");
+            name == stem
+                || name
+                    .strip_prefix(stem)
+                    .is_some_and(|rest| rest.starts_with('_'))
+        })
     }
 
     /// The name of an operator method for a right-hand operand declared
