@@ -1548,39 +1548,6 @@ node C {
             .clone()
     }
 
-    fn prepared_m4pc_component() -> (PathBuf, PathBuf, String) {
-        static PREPARED: OnceLock<(PathBuf, PathBuf, String)> = OnceLock::new();
-        PREPARED
-            .get_or_init(|| {
-                let (tool, _, _) = prepared_m4pc();
-                let frontend = std::env::var_os("M4PC_COMPONENT_FRONTEND")
-                    .map(PathBuf::from)
-                    .unwrap_or_else(|| {
-                        panic!(
-                            "PREPARATION MISSING: M4PC_COMPONENT_FRONTEND is unset; run \
-                             `m4-project-check prepare --out <new-directory> --config \
-                             rules-age-component-v1` and point it at that directory"
-                        )
-                    });
-                let manifest = std::fs::read_to_string(frontend.join("MANIFEST"))
-                    .unwrap_or_else(|_| panic!("PREPARATION MISSING: {}", frontend.display()));
-                let identity = std::fs::read_to_string(frontend.join("IDENTITY"))
-                    .unwrap_or_else(|_| panic!("PREPARATION MISSING: {}", frontend.display()))
-                    .trim()
-                    .to_string();
-                let want =
-                    blake3::hash(format!("m4pc/frontend/1|{manifest}").as_bytes()).to_hex().to_string();
-                assert_eq!(
-                    want, identity,
-                    "PREPARATION CORRUPT/STALE: the component frontend identity does not match \
-                     its manifest"
-                );
-                assert!(is_hex64(&identity), "PREPARATION CORRUPT: bad identity");
-                (tool, frontend, identity)
-            })
-            .clone()
-    }
-
     fn prepared_m4pc() -> (PathBuf, PathBuf, String) {
         static PREPARED: OnceLock<(PathBuf, PathBuf, String)> = OnceLock::new();
         PREPARED
@@ -2268,52 +2235,52 @@ node C {
     }
 
     /// V-05: a `CHECK event` outcome of the component configuration is a
-    /// publishable diagnostic result on the session entry, field for field as
-    /// on the single entry; it is never mistaken for a tool failure (`15`).
+    /// publishable diagnostic result on the session entry, never a tool
+    /// failure (`15`). One real component check costs about eight seconds, so
+    /// this case runs exactly one and pins the rows to expectations derived
+    /// from the source; the single entry pins the same sample to the same
+    /// expectations in `m4-project-check::v06_..._swapped_event_args`.
     #[test]
-    fn v05_component_config_publishes_event_diagnostics_on_both_entries() {
+    fn v05_component_config_publishes_event_diagnostics() {
         let started = Instant::now();
         let (tool, frontend, sid) = prepared_session_component();
-        let (m4tool, m4fe, mid) = prepared_m4pc_component();
-        let mk = |id: &str, fe: &str, text: &str| {
-            let mut r = mk_req(id, fe, vec![doc("main.at", 1, 1, text)]);
-            r.config = "rules-age-component-v1".into();
-            r
-        };
-        let single = |req: &CheckReq| {
-            let snap = scratch("v05m4");
-            let run = m4_process(&m4tool, &m4fe, &snap, &m4_frame(req));
-            assert!(
-                std::fs::read_dir(&snap).unwrap().next().is_none(),
-                "snapshot directories left in {}",
-                snap.display()
-            );
-            let _ = std::fs::remove_dir_all(&snap);
-            m4_ok(&run, req)
-        };
-        let p_bad_single = single(&mk("ev-bad", &mid, COMP_SELECTDAY_BAD));
-        assert_eq!(p_bad_single.status, "diagnostics");
-        assert!(p_bad_single.outcome.starts_with("CHECK event "), "{}", p_bad_single.outcome);
-        assert_eq!(p_bad_single.located.len(), 2, "{:?}", p_bad_single.located);
-        let p_good_single = single(&mk("ev-good", &mid, COMP_SELECTDAY_GOOD));
-        assert_eq!(p_good_single.status, "publish");
-
         let snap = scratch("v05");
         let mut server = Server::new(&tool, &frontend, &snap);
         let impl_id = "impl-v05";
         let token = open(&mut server, "v05", impl_id);
-        let r_bad = check(&mut server, token, impl_id, &mk("ev-bad", &sid, COMP_SELECTDAY_BAD));
+        let mut bad = mk_req("ev-bad", &sid, vec![doc("main.at", 1, 1, COMP_SELECTDAY_BAD)]);
+        bad.config = "rules-age-component-v1".into();
+        let r = check(&mut server, token, impl_id, &bad);
         assert_eq!(
-            (r_bad.rc, r_bad.checked, r_bad.applied),
-            (0, 1, 1),
+            (r.rc, r.checked, r.applied, r.seq),
+            (0, 1, 1, 1),
             "a CHECK event result is diagnostics, not a tool failure"
         );
-        assert_eq!(counts(&r_bad), vec![("main.at".into(), 1, 2)]);
-        p_bad_single.assert_same_diagnostics(r_bad.check.as_ref().unwrap(), "event");
-        let r_good = check(&mut server, token, impl_id, &mk("ev-good", &sid, COMP_SELECTDAY_GOOD));
-        assert_eq!((r_good.rc, r_good.applied), (0, 1));
-        assert_eq!(counts(&r_good), vec![("main.at".into(), 1, 0)]);
-        p_good_single.assert_same_diagnostics(r_good.check.as_ref().unwrap(), "clean");
+        assert_eq!(counts(&r), vec![("main.at".into(), 1, 2)]);
+        let p = r.check.as_ref().unwrap();
+        assert_eq!((p.status.as_str(), p.config.as_str(), p.frontend.as_str()), ("diagnostics", bad.config.as_str(), sid.as_str()));
+        assert_eq!(p.outcome, "CHECK event 2");
+        assert!(p.unlocated.is_empty(), "{:?}", p.unlocated);
+        let call = COMP_SELECTDAY_BAD
+            .find(".SelectDay(")
+            .unwrap_or_else(|| panic!(".SelectDay( not in text"));
+        let arg = |token_text: &str| {
+            let at = call
+                + COMP_SELECTDAY_BAD[call..]
+                    .find(token_text)
+                    .unwrap_or_else(|| panic!("{token_text} not in the call"));
+            (at as i64, (at + token_text.len()) as i64)
+        };
+        let rows: Vec<(&str, i64, i64, &str)> = p
+            .located
+            .iter()
+            .map(|d| (d.code.as_str(), d.start, d.end, d.slice.as_str()))
+            .collect();
+        assert_eq!(rows, vec![
+            ("source.type-mismatch", arg(".d").0, arg(".d").1, ".d"),
+            ("source.type-mismatch", arg(".s").0, arg(".s").1, ".s"),
+        ]);
+        assert!(r.current.contains("rows=2"), "{}", r.current);
         assert_eq!(server.finish(), 0);
         let _ = std::fs::remove_dir_all(&snap);
         eprintln!("TIMING v05_component_event: {:?}", started.elapsed());
