@@ -61,7 +61,7 @@ PLAN-1051 在 Windows x64 MSVC 上交付 AAC 的机器后端和 AV 编译时执�
 
 - **入口与容器边界**：`aac/driver/check_session.at` 是唯一会话实现，只经公开操作和 `session_stats` 报告访问结果；调用方不取得底层行、源码或槽位句柄。会话状态与结果缓冲分开存放，结果行沿用 1431 的 9 列 `[stage, code, source_id, raw_start, raw_end, ast_row, flags, 0, 0]`，同时保存工程文件身份表与原始字节，以 `render_result` 从结果自己的字节缓冲回读 `[<原始切片>]`；不解析 `diagnostic_report`，也不从消息猜位置。
 - **状态表**：`session_open`（绑定会话键与实现标识，签发永不复用的会话令牌）→ `session_submit`（绑定会话令牌 + 单调请求序号、入口名/入口状态、全部打开文档版本与打开纪元、配置、真实前端身份，生成快照键）→ `session_complete` / `session_cancel` → `session_hold` / `session_read_current` / `session_read_hold` → `session_release` / `session_reset` / `session_close`；`session_world_reset` 清空活动存储但保留令牌与代次计数器。
-- **请求代与准入**：完成时先核会话令牌、实现标识、当前请求序号（同快照反序完成时较旧请求返回 `13 stale-request`），并核对请求保存的入口名与当前入口名（两文档同 `<version>:<epoch>` 时切换入口也按 `1 stale-version` 拒绝，空当前入口名按 `6 unknown-identity`），再按 `admit_result` 对**当前**快照核入口版本/重开、全部文档变化、配置与前端身份；取消返回 `5`。未获准、工具失败（非 `PUBLISH`/`CHECK syntax|bind|typecheck`，如 `CHECK MODULE_ERR`）和各拒绝均不改写上一版；只有干净的零诊断 `PUBLISH` 才发布清空，诊断结果零行按 `16 bad-result` 拒绝，避免误清空。
+- **请求代与准入**：完成时先核会话令牌、实现标识、当前请求序号（同快照反序完成时较旧请求返回 `13 stale-request`），并核对请求保存的入口名与当前入口名（两文档同 `<version>:<epoch>` 时切换入口也按 `1 stale-version` 拒绝，空当前入口名按 `6 unknown-identity`），再按 `admit_result` 对**当前**快照核入口版本/重开、全部文档变化、配置与前端身份；取消返回 `5`。未获准、工具失败（非 `PUBLISH`/`CHECK syntax|bind|typecheck|event`，如 `CHECK MODULE_ERR`；PLAN-1458 起组件配置的 `CHECK event` 与 `check_response.outcome_status` 一致按诊断结果发布）和各拒绝均不改写上一版；只有干净的零诊断 `PUBLISH` 才发布清空，诊断结果零行按 `16 bad-result` 拒绝，避免误清空。
 - **可读性与发布状态表**：
 
 | 状态 | 新持有 | 会话当前结果读取 | 已显式持有读取 | 当前请求发布 / 清空 |
@@ -74,8 +74,9 @@ PLAN-1051 在 Windows x64 MSVC 上交付 AAC 的机器后端和 AV 编译时执�
 
 - **持有与释放**：每份 `session_hold` 签发独立凭据并递增结果引用计数；重新检查中与关闭后拒绝新持有，已显式持有的只读结果在最后释放前仍可读，关闭/重置只释放会话发布引用。重复释放返回 `22`；已释放凭据的读取或再次释放返回 `22`；跨会话释放返回 `21`；陈旧/未知凭据返回 `20`；错误实现标识不能接管、读取、完成或持有已有会话（`-1`/`12`）。最后一次释放清除结果槽的元数据、长度与标签，旧凭据永久失效；槽复用使用新的全局结果代次，旧凭据读不到也不能释放新对象。
 - **限制与具名拒绝**：4 个会话槽、4 个活动结果槽、8 个持有槽；每个结果最多 32 条诊断行、8 个文件、4096 源码字节。会话槽或持有槽耗尽返回 `err_capacity (-4)`；活动结果槽耗尽返回 `refused_capacity (17)`；结果内容越界（行数/文件数/字节数）、行定位不合法、诊断结果零行或干净结果带非零行返回 `refused_bad_result (16)`；空会话键/实现/入口/配置/前端/清单在打开或提交时返回 `err_invalid_identity (-3)`，完成时未知/空身份按 `admit_result` 的 `6` 拒绝。均不截断结果。会话/持有令牌与结果代次单调递增，关闭、重置、世界重置均不回绕复用。
+- **工程检查会话入口（PLAN-1458，2026-12-25）**：`aac/driver/project_session.at` 在同一状态表上接真实多次工程检查：`submit` 登记请求代，`complete` 用结果快照跑与 1440 单次入口同一个 `project_check`，再经 `session_complete` 准入后才原子发布或清空；被检用户程序从不执行（只有 parse/bind/typecheck）。连接模块在每次提交/完成时逐项复核完整请求身份（request/package/entry/config/frontend/inventory/versions/epochs）与**工程全量字节**（结果快照、已提交请求、当前打开文档三方按清单逐文件 blake3）：同版本同打开代而字节不同返回 `18`，结果帧身份或字节与已提交请求不符返回 `19`，两者均保留上一版。进程化入口 `tests/aac-syntax/examples/m5-project-session.rs` 以 `M5PS/1` 长驻成帧（与 `M4PC/1` 同语法、magic 不同），`rejected` 在物化前按名拒绝（含 `config-unknown`/`config-mismatch`/`frontend-unknown`），`ok` 载荷以 `rc`/`seq`/`applied`/`publish`/`---check---` 报告会话层结果与逐文件发布计数（`0` 即清空），宿主只做帧读写、私有快照、启动已制备驱动与见证（`executed`、`stats`）。同一未保存工程经单次与会话两入口得到逐字段相同的诊断与清空集；编辑器据 `rc 0` 且 `applied 1` 区分"空诊断（已清空）"与"结果不可用（拒绝、工具失败、取消、过期代，上一版保持）"。命令、帧、返回码与持有规则见 [M5 工程检查会话入口](../../guides/m5-project-session.md)。未接入 LSP/AGE/组件宿主，未改 UI 或工具选择，未重建 Gen1 构建模式，未在 Windows/Aunix 运行。
 - **后续跨进程映射**：本节不承诺线程安全、跨进程指针或槽位布局。若未来移出同进程，会话/请求/结果/持有必须作为显式值重新识别，接收端重新核对会话绑定、请求代次、当前快照、实现标识、引用计数与最终释放；未知、过期、跨会话或错实现的值 fail-closed，不得沿用进程内槽位含义。
-- **已验证范围与调用者**：仅 Spark Linux ARM64，经生成 `aac` 包真实 `project_check` 结果在 AV 上验证（`tests/aac-syntax/tests/m4/editor_diagnostics.rs` 的 V-01～V-03 用例）。未实现跨进程服务、编辑器宿主、AGE 或 LSP 实际接入；这些消费方沿用本节状态表与拒绝分类。`master` 产品线不受本节影响。
+- **已验证范围与调用者**：仅 Spark Linux ARM64，经生成 `aac` 包真实 `project_check` 结果在 AV 上验证（`tests/aac-syntax/tests/m4/editor_diagnostics.rs` 的 V-01～V-03 用例）。会话入口另经 `tests/aac-syntax/examples/m5-project-session.rs` 的 V-01～V-05 与单次入口 `m4-project-check.rs` 对照验证（含 PLAN-1454 组件配置的事件诊断、持有、乱序、取消与两个独立进程复现）。未实现编辑器宿主、AGE 或 LSP 实际接入；这些消费方沿用本节状态表与拒绝分类。`master` 产品线不受本节影响。
 
 ## 可验证的调用方向与依赖类别（PLAN-1441，2026-12-24）
 
