@@ -113,3 +113,5 @@ T-01～03 的本树结果见 §9，T-04 迁移后须重跑 V-01～04。按本案
 若工程请求需扩充公共协议，由会话负责人先交不兼容样本和版本方案，待接口裁定后接入。保持本案接口局限于研究入口。
 
 2026-12-25 · stage: work · 阻塞复查（保持 `executing`，3/6）。主检出 `master@50b4fd7901`：1454 仍 `executing`（有界修复 1 关闭 F-01，`current_step: 3/6`），F-02 未修并定性需 1440/1431 配置集/检查深度设计变更（`D-M4-1454-LSP-COMPONENT-CONFIG`），故 1455 仍 `drafting` 0/7，尚未生效。按 §5 T-04 仍不可开工；W=`29e436da12` 保留于 `~/.codex/worktrees/lang-1458/auto-lang`（clean，`plan-1458-dev`），待 1454 修复通过、1455 快进落地复核并完成基面交接后再迁移复验。
+
+2026-12-25 · stage: work · 阻塞复查（保持 `executing` 3/6，W=`29e436da12`）。主检出 `master@f7deeaaebd`：1454 r2 的 T-04F 已实施 SD-01 一部分（配置表、`config-unknown`/`config-mismatch` 拒绝、AGE 事件的声明门与逐条实参类型定位），但实测 V-06 所依据的 1450 `component-selectday` 样本不被锁定生成 profile 接受，正在等待用户对“收窄 V-06 / 扩充锁定文法 / 放弃 F-02”三口径裁定；1455 仍 `drafting` 0/7，尚未生效。T-04 仍不可开工；专树 clean。
