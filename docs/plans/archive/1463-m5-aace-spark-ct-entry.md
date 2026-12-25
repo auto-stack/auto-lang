@@ -13,7 +13,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 6
+current_step: 7
 total_steps: 7
 ---
 
@@ -21,7 +21,7 @@ total_steps: 7
 
 ## 0. 变更摘要
 
-**P0 · archived（delivered）· 6/7（代码/规范/复审/报告已落地 `master@c2c3f9a30f`，待守卫清理收口至 7/7）。** 用 Spark 原生 ELF 从 Auto `invoke_ct` 进入真实桥，实证 C4 与合流主线上均因 `invoke.at:86` 硬编码 Windows 三元组触发 `bridge.domains`（`CtResult.status=1`）；T-05 经 `#in sys is current` 静态绑定本机域模块，保留 Windows 合同，全套 V-01～04 及双模式 Gen1 / 固定组通过，独立终审 `pass` 并快进主线。
+**P0 · archived（delivered）· 7/7（代码/规范/复审/报告已落地 `master@c2c3f9a30f`，守卫清理完成）。** 用 Spark 原生 ELF 从 Auto `invoke_ct` 进入真实桥，实证 C4 与合流主线上均因 `invoke.at:86` 硬编码 Windows 三元组触发 `bridge.domains`（`CtResult.status=1`）；T-05 经 `#in sys is current` 静态绑定本机域模块，保留 Windows 合同，全套 V-01～04 及双模式 Gen1 / 固定组通过，独立终审 `pass` 并快进主线，专树与材料已按守卫清零。
 
 ## 1. 目标
 
@@ -90,7 +90,7 @@ cargo t ace-aac-bridge
 - [x] T-04 · work · 接 T-03 和 1455 生效，按 §5 迁移并复现。V-01～03，AC-01～03。
 - [x] T-05 · work · 接 T-04，按归因做最小修复或保留纯回归，完成全套复验。V-01～04，AC-01～04。
 - [x] T-06 · review · 接 T-05，独立复审，新增 `docs/reviews/plan-1463.md`。AC-05。
-- [ ] T-07 · merge · 接 T-06 通过，核主线差额和冻结验证，仅合回 `master`。按审定结果沉淀规范，新增 `docs/reports/plan-1463.md`，回填路线，归档并按守卫清理。AC-06。
+- [x] T-07 · merge · 接 T-06 通过，核主线差额和冻结验证，仅合回 `master`。按审定结果沉淀规范，新增 `docs/reports/plan-1463.md`，回填路线，归档并按守卫清理。AC-06。
 
 ## 9. 复审记录
 
@@ -136,7 +136,11 @@ cargo t ace-aac-bridge
 2026-12-25 · stage: merge · PLAN-1463 r1 · checkpoints: `prepared` / `landed` / `canonical_verified` / `archived`（待 `cleaned`）· outcome: in_progress · next: guarded cleanup。
 - 变基至 `master@707890c7c4` 得 `c2c3f9a30f2253c3bf16f3a9fa8019eff87a3230`（`git range-diff` 4/4 `=`：`5961a0062f=44f79bbf5a`、`c806f37a84=cabab1e7ef`、`6b8ab5f33e=925842ba14`、`29be7963fc=c2c3f9a30f`；代码/测试/规范/复审树 0 字节差异）。
 - 在最终变基提交 `c2c3f9a30f` 空载复跑冻结并集 `ace-aac-gen1`（53 执行/13 既有 ignored，5.063s）+ `ace-aac-bridge`（11 执行/0 排除，1.170s），准备 8.356s、运行 6.635s（驱动 6.266s），`gate_passed=true`、`source_state == prepared_source_state == 1f6676dc8ae5fee9…`；重放 `spark_hosted` 2/2（2.72s）+ `m5_spark_ct_entry` 8/8（14.11s），墙钟 19.668s 全过。
-- 严格 `git merge --ff-only` 落地 `master@c2c3f9a30f`。规范与关键文件 SHA-256：`aac-service-boundary.md` `e20abfee2f3f28af…`、`docs/reviews/plan-1463.md` `3834b2081191429e…`、`invoke.at` `272e5f6290797891…`、`ct_domains_win.at` `203b32b1425a0e1a…`、`ct_domains_lnx.at` `0953c5971953f71d…`。已发布 [交付报告](../../reports/plan-1463.md)、更新 M5 路线与 Design 78 并归档本计划。批量回归核查：`1463` 非 10 的倍数且 M5 未签收，不触发 `cargo t all`。尚待专树、分支与 `plan-artifacts/plan-1463` 守卫清理及最终回执。
+- 严格 `git merge --ff-only` 落地 `master@c2c3f9a30f`。规范与关键文件 SHA-256：`aac-service-boundary.md` `e20abfee2f3f28af…`、`docs/reviews/plan-1463.md` `3834b2081191429e…`、`invoke.at` `272e5f6290797891…`、`ct_domains_win.at` `203b32b1425a0e1a…`、`ct_domains_lnx.at` `0953c5971953f71d…`。已发布 [交付报告](../../reports/plan-1463.md)、更新 M5 路线与 Design 78 并归档本计划（`5545fb52c1`）。批量回归核查：`1463` 非 10 的倍数且 M5 未签收，不触发 `cargo t all`。
+
+2026-12-25 · stage: merge · PLAN-1463 r1 · checkpoint: `cleaned` · outcome: pass（7/7 全部完成）。
+- 守卫预检：`scripts/check-junctions.sh` clean、全深度 `find -type l` 专树组 0 / 材料目录 0、`/proc` 活动进程引用 0、工作树干净且 `c2c3f9a30f` 为 `master` 祖先。
+- 已移除：`~/.codex/worktrees/lang-1463/auto-lang`（31,927 文件 / 11,167,363,078 B，2.005s）、已合分支 `plan-1463-dev`（0.005s）、空组目录 `~/.codex/worktrees/lang-1463`、`~/autostack/plan-artifacts/plan-1463`（34,679 文件 / 1,645,018,087 B，0.650s）；无其他散落输出目录。`.retention/policy.json` 已更新为 `deleted`，`holds: []`。
 
 ## 10. 待澄清事项
 
