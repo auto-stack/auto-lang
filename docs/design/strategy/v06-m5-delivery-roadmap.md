@@ -2,9 +2,9 @@
 
 2026-12-25 · r16 · [版本目标](../../roadmap-v0.6.md#joint-m4-m13) · [Design 78](../78-v06-aace-and-product-architecture.md#m4-exit-m5-start) · [模块路线](modularization-and-refactoring-strategy.md) · [AMP 会话](../79-amp-unified-meta-programming.md#amp-m4-m6) · [Spark 范围](v06-m4-m13-platforms.md#m5)
 
-**M5 语言仓 13 案，已归档 9 案、执行中 1 案、待执行 3 案。** 按 `master@38a98df708` 复核。前置 [1439](../../reports/plan-1439.md) 与[首批](#spark)合计 5/5，[第二批](#second) 2/6（1458、1459），[第三批](#third)语言仓 2/2（1463、1464）。外仓另计 0/2，三仓共 9/15 已归档，M5 尚未签收。
+**M5 语言仓 13 案，已归档 10 案、待执行/并行 3 案。** 按 `master` 最新落点复核。前置 [1439](../../reports/plan-1439.md) 与[首批](#spark)合计 5/5，[第二批](#second) 3/6（1457、1458、1459），[第三批](#third)语言仓 2/2（1463、1464）。外仓 2/2（Parser-028、UI-292 均已归档），三仓共 12/15 已归档，M5 尚未签收。
 
-**当前可并行推进六案。** 1457 在原专树继续 T-04。1460、1461、1462 可各从最新已验 `master` 开始 T-01。Parser-028、UI-292 可在各自主分支建专树，交件分别用于 1461、1462 的专项验收。五个待开工案均未开始实施。[执行顺序与验收依赖](#order) · [签收条件](#signoff)。
+**剩余三案并行推进中。** 1457、Parser-028、UI-292 均已完成独立复审并归档；1460 已通过独立终审待合入主线，1461（接 028）、1462（接 292）并行推进。[执行顺序与验收依赖](#order) · [签收条件](#signoff)。
 
 前置 1439 已用 `aac-grammar-table` 完成独立重建并退役 `generate-grammar.rs`，手写前端保留作对照。正式签收时再复核 [M4 最终交件](v06-m4-delivery-roadmap.md#exit)。
 
@@ -46,7 +46,7 @@
 
 | 计划与状态 | 开工条件及专属改动 | Spark 必验结果 |
 |---|---|---|
-| P0 · [1457](../../plans/1457-m5-aace-module-extraction.md) 装配模块独立拆分 · executing 3/6 | 1438、1441、1451、1452。独占 `m4_profiles.rs` 的身份构造、拆出单元和依赖检查 | `profile_identity` 可独立装配，真实驱动调用与 AV 绑定可追踪。固定和定制配置、两档输出字节与重开一致，反向依赖可定位 |
+| P0 · [1457](../../plans/archive/1457-m5-aace-module-extraction.md) 装配模块独立拆分 · 已归档 6/6 · `master`（`N=7d2458f2ae`）· [报告](../../reports/plan-1457.md) · [复审](../../reviews/plan-1457.md) | 1438、1441、1451、1452。独占 `m4_profiles.rs` 的身份构造、`profile_identity.rs` 与依赖检查 | `profile_identity` 纯 `std` 独立编译 6/6，80/80 文件逐字节等同，最小 AV 读 25/25，依赖测试 39/39 ≤9.25s，1464/1458/1459/1452 交点与固定组全绿 |
 | P0 · [1458](../../plans/archive/1458-m5-aace-project-session.md) 工程检查与持有会话 · 已归档 6/6 · `master@8267d6e1f1` · [报告](../../reports/plan-1458.md) · [复审](../../reviews/plan-1458.md) | 1440、1443、1451。独占新增工程会话入口和 Auto 连接模块，沿用单次协议 | 同一未保存工程的单次与会话检查逐字段相同。实际发布与修复清空、跨会话拒绝、迟到保旧、末次释放均可复验 |
 | P0 · [1459](../../plans/archive/1459-m5-aace-offline-sdk-upgrade.md) 离线 SDK 升级与缓存回退 · 已归档 6/6 · `master@6dcd2ce92c` · [报告](../../reports/plan-1459.md) · [复审](../../reviews/plan-1459.md) | 1442、1444、1451、1453。独占 SDK 工具和独立消费模板，只读缓存接口 | 原 20 例保持。空工程 A→B→A，拒绝错包和错目标，中断可恢复，换代无误读，重启后有真实缓存命中 |
 | P1 · [1460](../../plans/1460-m5-aace-implementation-selection.md) 实现选择与隔离 · drafting 0/6 | 1455 已生效（`master@67eb8bdc2d`），接 1441～1444。可与 1457 迁移并行，接收 1463、1464 的实测调用。负责宿主实现选择与实际父子调用 | 默认 RACE 可独立运行，显式 AACE 核加载来源。缺件、冲突、错实现、跨代缓存与旧句柄均拒绝，无隐式切换。重核 37 处调用和 10 处待判 |
@@ -57,13 +57,13 @@
 
 <a id="migrate"></a>
 
-## 3. 主线迁移 · 1457 待复验，1458、1459 已合回
+## 3. 主线迁移 · 1457、1458、1459 已全部合回
 
-**迁移进度。** [1455 报告 §4](../../reports/plan-1455.md)记录合流当时的在途清单。第二批起点 B 为 `80670887db`，实际合流点 M2 为 `67eb8bdc2d`。下表按目前主线更新。
+**迁移进度。** [1455 报告 §4](../../reports/plan-1455.md)记录合流当时的在途清单。第二批起点 B 为 `80670887db`，实际合流点 M2 为 `67eb8bdc2d`。下表按目前主线更新（在途迁移全部收口）。
 
 | 计划与工作提交 W | 本树已有证据 | 下一步 |
 |---|---|---|
-| [1457](../../plans/1457-m5-aace-module-extraction.md) · `plan-1457-dev@f08b63eefe` | 依赖检查 39/39，两个固定档各读取 25/25。补齐回放包后前端组 155/155，另有 3 项原有排除，增量组 41/41 | 可进入 T-04，重建两档、核真实调用与依赖图，复验 1464 交点 |
+| [1457](../../plans/archive/1457-m5-aace-module-extraction.md) · 已合入 `master`（W `f08b63eefe`、H `7f98e9c2a6`、受审 N `7d2458f2ae`） | 80/80 逐字节等同，最小 AV 25/25，依赖 39/39（233/档，原 `466!=464` 已闭），1464 18/18、1458 9/9、1459 19/19、1452 16/16，固定组 `ace-aac-frontend` 156/0/3 + `ace-aac-incremental` 41/0/0 `gate_passed=true` | 已迁移、交点复验并独立复审通过后合回归档 |
 | [1458](../../plans/archive/1458-m5-aace-project-session.md) · 已合入 `master@8267d6e1f1`（W `29e436da12`、N `0f27093d3e`、受审 `761924bd4e`） | 会话专测 9/9，单次入口 22/22，冻结组 `ace-aac-frontend` 149 执行、0 失败、3 项原有忽略。含 1454 组件配置的事件诊断、持有、乱序、取消 | 已迁移、重验并独立复审通过后合入；1462 可开工 |
 | [1459](../../plans/archive/1459-m5-aace-offline-sdk-upgrade.md) · 已合入 `master@6dcd2ce92c`（W `901855a5b6`、N `9a7d3b4ef2`） | 工具 19/19，两个空白工程各 42/42，含中断恢复、错代拒用、回退及真实缓存命中 | 已迁移、重验并独立复审通过后合入；1461 可开工 |
 
@@ -85,8 +85,8 @@
 |---|---|---|
 | P0 · [1463 · Spark Auto CT 入口](../../plans/archive/1463-m5-aace-spark-ct-entry.md) · 已归档 7/7 · `master@c2c3f9a30f` · [报告](../../reports/plan-1463.md) · [复审](../../reviews/plan-1463.md) | 提前在 C4（`W=5961a0062f`）与合流后 `N=258d6ca73a` 均实证 `invoke.at:86` 硬编码 Windows 域致 `bridge.domains`；T-05 经 `#in sys is current` 静态绑定 `ct_domains_{win,lnx}.at` 并更新三处装配点，SD-01 写入 `aac-service-boundary.md` | 真实 ELF `invoke_ct` 与参照路均返回 `I32(42)`（`m5_spark_ct_entry` 8/8 ≤2.2s、`spark_hosted` 2/2）；单变量域/ABI/身份/关联/类型/期限/pin/冲突全拒、清文件与 `MN-COLL` 归零；双模式 Gen1 复建与旧缓存失效通过，固定组 `ace-aac-gen1` 53 + `ace-aac-bridge` 11 `gate_passed=true`。已交 1460 调用证据与 M6 保留服务清单 |
 | P0 · [1464 · 语义模块装配](../../plans/archive/1464-m5-aace-semantic-modules.md) · 已归档 6/6 · `master@941f026eec` · [报告](../../reports/plan-1464.md) · [复审](../../reviews/plan-1464.md) | 新增 `tests/aac-syntax/examples/m5-semantic-modules.rs` 及子目录驱动/夹具（5 文件），严格重开九模块包后于内存分别装配层 F（7 模块、0 `std.*`）与层 T（8 模块 + `std.bytes`/`std.text`）；零改 1457 身份、装配器、依赖检查器与锁；SD-01 写入 `aac-service-boundary.md` 并同步校准 `aace-module-dependencies.md`（`3bf76bceb8`） | `aac`/`auto-plain` 两档 18/18 ≤6.5s（8 类磁盘负控、人工预期与整包对拍、多文件 UTF-8/编辑/换序、11 项模块层缺件/隐藏符号/反向边/缺标准库定位与恢复）、1441 依赖检查 PASS、固定组 `ace-aac-frontend` 149/3 + `ace-aac-incremental` 41/0 `gate_passed=true`。1464 先于 1457 合入（0 登记差额），1457 后合入时负责双含候选交点复验；边界交 1460/M6 |
-| P0 · [Parser-028 · 纯 Auto 直读 Overlay](../../../../auto-parser/docs/plans/028-m5-auto-overlay-source-reader.md) · drafting 0/6 | 从解析器仓 `main` 独立建树。读取 C4 的 `auto-age.at` 和 `auto-ui-component.at` 原文，不改生成器、锁、SDK 或插件入口 | AV 实跑声明、引用、UTF-8 半开区间、变体与拒绝。人工预期与 Rust 独立对照。按[解析器路线](../../../../auto-parser/docs/design/roadmap.md#m5-third)交 1461 和 Parser-022，不产生第二个获准生成器 |
-| P1 · [UI-292 · LSP 组件诊断回归](../../../../auto-ui/docs/plans/292-m5-aace-lsp-component-diagnostics.md) · drafting 0/6 | 从 UI 仓 `master` 独立建树。只增真实 `auto-lsp` 与 `M4PC/1` 单次工程检查专测。按合流后的语言主线重建工具并与 C4 对照，保留 1458 会话入口、AGE 和组件发射 | 核两处错误实参 UTF-16 区间、修复清空、配置拒绝、失败保旧、清理与默认 RACE。[UI 路线](../../../../auto-ui/docs/design/autoui/m3-linux-runtime-and-delivery.md#m5-lsp)交 1462，仍须独立验证持有会话 |
+| P0 · [Parser-028 · 纯 Auto 直读 Overlay](../../../../auto-parser/docs/plans/archived/028-m5-auto-overlay-source-reader.md) · 已归档 6/6 · `auto-parser/main@9413f74`（实现 `939d0eb`、复审 `adc59e3`） | 纯 Auto 零 `std.*` 的 `overlay_reader.at`（AV 8.58 MiB）与 `plan028_overlay_reader.rs`（4/4，dev ≤1.79s / rel ≤0.22s），三路实测 C4/M2/主线同 blob 的 `auto-age.at` 与 `auto-ui-component.at` | 已交付并沉淀 SD-01，交 1461 V-01/02 直读重放与 Parser-022；C4 生成器锁未动，不构成第二个获准生成器 |
+| P1 · [UI-292 · LSP 组件诊断回归](../../../../auto-ui/docs/plans/archive/292-m5-aace-lsp-component-diagnostics.md) · 已归档 6/6 · `auto-ui/master@1940ef37`（实现 `a7d27487`、复审 `0cf155e6`） | 新增 `m5_aace_component_diagnostics.rs`（7/7 ≤8.022s）与 `tests/support/mod.rs`，保留 `m4_aace_diagnostics` 10/10 与默认 RACE；主线 `auto-lang@7f98e9c2a6` 两度复建身份与 C4 逐字节一致 | 已交付并发布报告 `docs/reports/plan-292.md`（无 SD 项），交 1462 单次 LSP 对照；持有会话归 1462 |
 
 <a id="order"></a>
 

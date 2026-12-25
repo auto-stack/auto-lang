@@ -47,11 +47,11 @@ v0.6 在 M1 统一引擎基础，M2 只签收 Windows 的 ACE/AGE 替换与产�
 
 ### 2026-12-25 决策 · M5 第二批与主线交接
 
-1439 与首批 1441～1444 已随 [1455](../reports/plan-1455.md) 合入 `master@67eb8bdc2d`。[第二批](strategy/v06-m5-delivery-roadmap.md#second)已归档 2/6。1457 仍在原树，迁移条件已满足。1458、1459 已完成迁移复验并归档，1460～1462 现可[并行启动](strategy/v06-m5-delivery-roadmap.md#order)。
+1439 与首批 1441～1444 已随 [1455](../reports/plan-1455.md) 合入 `master@67eb8bdc2d`。[第二批](strategy/v06-m5-delivery-roadmap.md#second)已归档 3/6（1457、1458、1459 均已完成主线迁移复验并归档），1460 已通过独立复审待合入，1461、1462 并行推进中。
 
 | 路径 | P0 交付进度 | P1 现可接续 |
 |---|---|---|
-| 模块与实现身份 | [1457](../plans/1457-m5-aace-module-extraction.md) 保留 `f08b63eefe`（3/6），T-04 迁移时复验 `profile_identity`、1464 的 F/T 和依赖方向 | [1460](../plans/1460-m5-aace-implementation-selection.md) 在已验主线按 1441～1444 定义[实现选择](#ace-impl)，核默认、显式调用、工具与缓存隔离，可与 1457 的迁移并行 |
+| 模块与实现身份 | [1457](../plans/archive/1457-m5-aace-module-extraction.md) 已归档 6/6（受审 `7d2458f2ae`，[报告](../reports/plan-1457.md)），`profile_identity` 纯 `std` 独立装配、80/80 逐字节等同、39/39 依赖检查及 1464/1458/1459/1452 交点全绿 | [1460](../plans/1460-m5-aace-implementation-selection.md) 在已验主线按 1441～1444 定义[实现选择](#ace-impl)，核默认、显式调用、工具与缓存隔离 |
 | 工程与宿主 | [1458](../plans/archive/1458-m5-aace-project-session.md) 已于 `master@8267d6e1f1` 交付 `M5PS/1` 持有会话及 `CHECK event` 诊断，保留 `M4PC/1` 单次协议（[报告](../reports/plan-1458.md)） | [1462](../plans/1462-m5-aace-host-session-integration.md) 接 1454 最终组合与已合回的 1458，须在 LSP、AGE、组件上看到同代输入的实际效果 |
 | 离线包与插件 | [1459](../plans/archive/1459-m5-aace-offline-sdk-upgrade.md)（已归档 `master@6dcd2ce92c`，[报告](../reports/plan-1459.md)）联验 1442 SDK、1444 缓存和 1451、1453 交件，核升级、中断、错代拒绝和离线回退 | [1461](../plans/1461-m5-aace-dialect-plugin-rebuild.md) 接已合回的 1459 与 Parser-021、027，独立重建方言插件，验证真实 Overlay、Rust 对照和回退 |
 
@@ -61,14 +61,14 @@ v0.6 在 M1 统一引擎基础，M2 只签收 Windows 的 ACE/AGE 替换与产�
 
 ### 2026-12-25 决策 · M5 第三批复用已签收的 C4
 
-1454 已冻结可复建的生成包、工具和真实宿主。1463、1464 已从 C4 `a62544e3e8` 完成迁移并归档。Parser-028、UI-292 均为 drafting 0/6，现可独立开工。[三仓执行表](strategy/v06-m5-delivery-roadmap.md#third)列出责任仓、验收与移交。
+1454 已冻结可复建的生成包、工具和真实宿主。第三批四案（1463、1464、Parser-028、UI-292）均已完成独立复审并归档。[三仓执行表](strategy/v06-m5-delivery-roadmap.md#third)列出责任仓、验收与移交。
 
 | 责任与设计 | 判据和不变条件 |
 |---|---|
 | [1463 · CT 入口](../plans/archive/1463-m5-aace-spark-ct-entry.md)（已归档 `master@c2c3f9a30f`，[报告](../reports/plan-1463.md)） | 用同一合法数据模块比较 Spark 本机域请求与原 Auto `invoke_ct` 的实际 ELF 调用。核帧、类型值、拒绝层次和清理。入口内的 Windows 域字面值已实证触发 `bridge.domains`，T-05 经 `#in sys is current` 静态绑定 `ct_domains_{win,lnx}.at` 并复验两模式 Gen1 与嵌入消费者（SD-01 落 `aac-service-boundary.md`）。桥的严格准入、1460 实现选择与 M6 服务替代保持独立 |
 | [1464 · 语义模块](../plans/archive/1464-m5-aace-semantic-modules.md)（已归档 `master@941f026eec`，[报告](../reports/plan-1464.md)） | 可信九模块包先经 `reopen_assembled_profile` 完整重开（拒绝缺件/篡改/代入手写 `semantic_frontend.at`/互换配置）。内存中分别装载层 F（`paged`、生成五模块和 `semantic_frontend`，7 模块、0 `std.*`、14 条跨模块调用）及层 T（F + `semantic_tree` + 显式 `std.bytes`/`std.text`，8 模块、18 条单向调用）。`aac`/`auto-plain` 两档通过人工预期、整包对拍及 11 项模块层负控与恢复（18/18 ≤6.5s，SD-01 落 `aac-service-boundary.md` 并同步校准依赖指南）。磁盘九模块合同不变；1464 先于 1457 合入（0 登记差额），1457 后合入时复验交点 |
-| [Parser-028 · 真实 Overlay](../../../auto-parser/docs/design/06-aace-generated-auto-frontend.md#m5-overlay-reader) | 两份 C4 原文直交纯 Auto，按手写预期及独立 Rust 路径核声明、引用、UTF-8 区间和拒绝。1461 消费结果并自验插件升级及回退。现有生成器与 1451 锁保持，Parser-022 的 M7 开工条件不变 |
-| [UI-292 · LSP 回归](../../../auto-ui/docs/design/autoui/m3-linux-runtime-and-delivery.md#m5-lsp) | 用真实进程固定单次工程检查的两处实参诊断、修复清空与错配保旧。核工具来源与 UI 构建依赖的不同版本。1462 自验持有会话、AGE 与组件，保留默认诊断路径 |
+| [Parser-028 · 真实 Overlay](../../../auto-parser/docs/design/06-aace-generated-auto-frontend.md#m5-overlay-reader)（已归档 `auto-parser/main@9413f74`） | 两份 C4 原文直交纯 Auto，按手写预期及独立 Rust 路径核声明、引用、UTF-8 区间和拒绝（4/4 通过，SD-01 已落）。1461 消费结果并自验插件升级及回退。现有生成器与 1451 锁保持，Parser-022 的 M7 开工条件不变 |
+| [UI-292 · LSP 回归](../../../auto-ui/docs/design/autoui/m3-linux-runtime-and-delivery.md#m5-lsp)（已归档 `auto-ui/master@1940ef37`） | 用真实进程固定单次工程检查的两处实参诊断、修复清空与错配保旧（7/7 通过，无 SD 项）。核工具来源与 UI 构建依赖的不同版本。1462 自验持有会话、AGE 与组件，保留默认诊断路径 |
 
 **合流隔离。** 1455 已于 `master@67eb8bdc2d` 生效（保持冻结 Parser `c72274ca` 与 UI `5edaca1e`，不含在途实现）。语言仓两案 1463（`master@c2c3f9a30f`）与 1464（`master@941f026eec`）均已完成迁移复验、独立终审并合入归档；外仓可独立交付，接收时按实际主线重建并登记与 C4 的差额。四案均不改变生产默认、跨平台验收或正式替换时点。
 

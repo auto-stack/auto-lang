@@ -143,7 +143,7 @@ Cargo 看不到这一层：`tests/aac-syntax` 只声明 `ace-source-query`、`ac
 
 ## M5 拆分优先级
 
-1. **`profile_identity`**：无闭包内调用者，依赖最少，先用来验证“从一个有实际调用的模块开始拆分”的流程。
+1. **`profile_identity`**：无闭包内调用者，依赖最少，先用来验证“从一个有实际调用的模块开始拆分”的流程（[PLAN-1457](../reports/plan-1457.md) 已拆入独立纯 `std` 单元 `tests/aac-syntax/src/m4_profiles/profile_identity.rs`，`m4_profiles.rs` 唯一委托；命令支持 `--identity <config>=<dir>` 核验独立 AV 最小读取、单元源码零反向引用、门面零重复模板与已登记 Rust 调用者）。
 2. **`semantic_tree` → `semantic_frontend`**：单向，`semantic_tree` 只多依赖 `std.bytes`、`std.text`，边界清楚（[PLAN-1464](../reports/plan-1464.md) 已实测 F 7 模块零 `std.*` 与 T 8 模块 + `std.bytes`/`std.text` 的独立装配、整包对拍及反向边拒绝）。
 3. **生成五模块**：随配置变化，由 `prepare-m4-profile` 装配，拆分前先定命名与来源标识（交 1442 的 SDK 输出）。
 4. **`ace-source-query` / `ace-source-cte`**：调用方最多，交 M6 服务接口。

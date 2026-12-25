@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1457
-status: executing
+status: archived
 feature_name: "M5 · AACE 装配模块独立拆分"
 author: [Codex]
 created_at: 2026-12-25
@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 3
+current_step: 6
 total_steps: 6
 ---
 
@@ -20,7 +20,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-**P0 · executing 3/6 · 可立即进入 T-04。** T-01～03 已完成，原专树保留 `f08b63eefe`。[1455](../reports/plan-1455.md) 已在 `master@67eb8bdc2d` 生效。1464 已先合入，迁移复验、独立复审和本案主线合入尚未执行。保留既有五模块生成包、装配清单和下游入口的兼容性。
+**P0 · 已归档 6/6（受审迁移提交 `N=7d2458f2ae`，独立终审 `52f055be14` PASS）。** 已将 `profile_identity` 拆入纯 `std` 独立单元并合入 `master`，完整保留 1455 EOF 守卫与 1451 重锁 233 条导入，完成与 1464/1458/1459/1452 交点复验、冻结固定组并集与 SD-01 规范沉淀，并完成守卫清理。
 
 ## 1. 目标
 
@@ -87,9 +87,9 @@ T-01～03 的本树结果见 §9，T-04 迁移后须重跑 V-01～04。按本案
 - [x] T-01 · work · 接 §4，按 1441 指南记录闭包、调用方与原始产物。 V-01，AC-01。
 - [x] T-02 · work · 接 T-01，在 `m4_profiles.rs` 及新子模块拆出并接通身份生产。 V-01、02，AC-01、02。
 - [x] T-03 · work · 接 T-02，在 `m5-module-inputs.rs` 和依赖测试补反例与重开。 V-03、04，AC-02、03。
-- [ ] T-04 · work · 接 T-03 和 1455 生效记录，在原树保留工作提交 W，合入含真实合流点 M 的最新 `master`，登记迁移前后提交及差额。核主线装配器、锁和驱动。对比 1451 原包与主线，按 [1464 交接](../reports/plan-1464.md)复验九模块装配、F/T、1441 依赖检查和 1458 会话、1459 SDK 消费者。重新执行 V-01～04，提交复审。 AC-01～03。
-- [ ] T-05 · review · 接 T-04，独立重放 §7 指定用例，复核 §5，写 `docs/reviews/plan-1457.md`（新增）。AC-04。
-- [ ] T-06 · merge · 接 T-05 通过，核最终主线差额和冻结并集，按 §5 合回 `master`、沉淀规范，写 `docs/reports/plan-1457.md`（新增），更新路线、归档、守卫清理本案专树和材料。AC-05。
+- [x] T-04 · work · 接 T-03 和 1455 生效记录，在原树保留工作提交 W，合入含真实合流点 M 的最新 `master`，登记迁移前后提交及差额。核主线装配器、锁和驱动。对比 1451 原包与主线，按 [1464 交接](../reports/plan-1464.md)复验九模块装配、F/T、1441 依赖检查和 1458 会话、1459 SDK 消费者。重新执行 V-01～04，提交复审。 AC-01～03。
+- [x] T-05 · review · 接 T-04，独立重放 §7 指定用例，复核 §5，写 `docs/reviews/plan-1457.md`（新增）。AC-04。
+- [x] T-06 · merge · 接 T-05 通过，核最终主线差额和冻结并集，按 §5 合回 `master`、沉淀规范，写 `docs/reports/plan-1457.md`（新增），更新路线、归档、守卫清理本案专树和材料。AC-05。
 
 ## 9. 复审记录
 
@@ -116,6 +116,18 @@ T-01～03 的本树结果见 §9，T-04 迁移后须重跑 V-01～04。按本案
 - **待办（保留 executing）**：T-04 需 1455 实际生效记录；2026-12-25 在 Spark 主检出核对，1455 仍为 `drafting 0/7`（待 1454，1454 阶段复审 `needs_fix`），`aace-dev` 尚未进入 `master`。W 保留于 `plan-1457-dev` 专树，待迁移时合入含真实合流点 M 的最新主线并复验 V-01～04。T-05 独立复审、T-06 合回 `master`/SD-01/报告与清理均未开始；AC-04、AC-05 交其 owner。`plan-artifacts/plan-1457`（3.9G，其中导出副本 target 2.5G 为可删除缓存）仅本案材料。
 
 **2026-12-25 · 合流后排期复核。** 上述待办保留为 T-03 当时记录。已核 `master@38a98df708` 含 `67eb8bdc2d`、`941f026eec`、`6dcd2ce92c`、`8267d6e1f1`。本案仍在 `plan-1457-dev@f08b63eefe`，T-04 前置已齐，保持 3/6。迁移后须重跑 `test_real_closure_scan_equals_binder_imports`，复核 1451 重锁后每档 233 条导入与原 `466 != 464` 差异。
+
+2026-12-25 · stage: work · PLAN-1457 r1 · outcome: execution_done（T-04 迁移与交点复验完成）· next: T-05 独立复审。
+- **迁移映射**：`B=80670887db`、`W=f08b63eefe`、`M2=67eb8bdc2d`、`H=7f98e9c2a6`、`N=7d2458f2ae587e518c53b4e6adbb9016edf9e177`（`git diff --stat H..N` 严格仅本案 7 文件 `+2330/-180`；`Cargo.lock` 与 `H` 零差异）。`generated_profiles.rs` 三方合并保留 1455 EOF 守卫（`v01_config_document_1436_eof_trivia_guard_rejects_other_diffs` PASS `0.006s`）并确认 233 导入/档（`test_real_closure_scan_equals_binder_imports` PASS `0.199s`）。
+- **验证摘要（`N=7d2458f2ae`，dev/debug）**：V-01 80/80 文件 SHA-256 逐字节一致；V-02 独立 `rustc` 6/6 + 最小 AV 25/25 + `--identity-override` 13 `BAD`；V-03 39/39 通过（最大新测 9.179s ≤10s）；V-04 两干净根图同且旧包读取 25/25；1464 交点 18/18（`18.923s`）；1458 会话 9/9（`7.414s`）；1459 SDK 19/19（`31.749s`）；1452 回放 16/16（首跑旧回放包因 `B..H` 语义漂移 2 败，按 `N` 重建回放包后 16/16 + 篡改负控通过）；固定组并集 `ace-aac-frontend` 156/0/3（`151.008s`）+ `ace-aac-incremental` 41/0/0（`9.748s`）`gate_passed=true`。
+
+2026-12-25 · stage: review · PLAN-1457 r1 · review_scope: final · outcome: pass（reviewed 5/6）· next: T-06 merge。
+- **复审文档**：[docs/reviews/plan-1457.md](../../reviews/plan-1457.md)（doc-only commit `52f055be1463be758595ad9bea187ab13dafb896`），冻结 `reviewed_commit: 7d2458f2ae587e518c53b4e6adbb9016edf9e177`。
+- **独立重放**：`rustc` 6/6（0.301s）、最小 AV 25/25（0.346s）与覆写 13 `BAD`（0.214s）、`aace-module-dependencies.py --check`（15.636s，图逐字节一致）、Rust 11 例（`plan1457_*` 7 + 1455 EOF 3 + reopen 1，均 ≤0.316s）、1464 18/18（12.20s）、1458 9/9（6.183s）、1452 抽检（4.018s）、Python 39/39（105.917s，16 新测均 ≤9.247s ≤10s）；复核 T-04 固定组收据 `source_state == prepared_source_state == 4105f694…` 且 `gate_passed=true`，零阻塞发现。
+
+2026-12-25 · stage: merge · PLAN-1457 r1 · outcome: pass（archived 6/6）· next: 清理专树与暂存，交 1460 合入复验。
+- **合入与沉淀**：`master` 未偏离 `H=7f98e9c2a6`，复用 `N=7d2458f2ae` 冻结固定组并集与独立复审证据；在 `plan-1457-dev` 沉淀 SD-01 至 `docs/specs/auto-ac/aac-service-boundary.md#plan-1457-profile-identity` 及 `docs/guides/aace-module-dependencies.md`，发布 [docs/reports/plan-1457.md](../../reports/plan-1457.md)，更新 Design 78 与 M5 路线，`git mv` 至 `docs/plans/archive/1457-m5-aace-module-extraction.md` 并 `--ff-only` 合回 `master`（保留主检出既有无关改动 `time_shims.rs` 未触碰）。
+- **守卫清理**：核实 `/home/zpm/.codex/worktrees/lang-1457` 零符号链接且工作树干净后移除工作树、空组目录、`plan-1457-dev` 分支与 `/home/zpm/autostack/plan-artifacts/plan-1457`，刷新 `.retention/policy.json`。
 
 ## 10. 待澄清事项
 
