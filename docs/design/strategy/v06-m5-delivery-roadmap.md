@@ -1,8 +1,8 @@
 # 联合 M5 · 模块化、宿主接口与离线交付
 
-2026-12-25 · r13 · [版本目标](../../roadmap-v0.6.md#joint-m4-m13) · [Design 78](../78-v06-aace-and-product-architecture.md#m4-exit-m5-start) · [模块路线](modularization-and-refactoring-strategy.md) · [AMP 会话](../79-amp-unified-meta-programming.md#amp-m4-m6) · [Spark 范围](v06-m4-m13-platforms.md#m5)
+2026-12-25 · r14 · [版本目标](../../roadmap-v0.6.md#joint-m4-m13) · [Design 78](../78-v06-aace-and-product-architecture.md#m4-exit-m5-start) · [模块路线](modularization-and-refactoring-strategy.md) · [AMP 会话](../79-amp-unified-meta-programming.md#amp-m4-m6) · [Spark 范围](v06-m4-m13-platforms.md#m5)
 
-**M5 语言仓 13 案，已归档 6 案、执行中 3 案、待执行 4 案。** 首批 1441～1444 已归档 4/4，[第二批 1457～1462](#second) 已归档 0/6。[第三批](#third)语言仓 1/2（1463 已归档），外仓 Parser-028、UI-292 另计 0/2。三仓合计 15 案，外仓前置交件不重复计入。M5 尚未签收。前置案 [1439](../../reports/plan-1439.md) 已在研发线以 `aac-grammar-table` 完成独立重建并退役 `generate-grammar.rs`，手写前端仍作对照。后续接入按[第二节](#join)核对输入，正式签收时再复核 [M4 最终交件](v06-m4-delivery-roadmap.md#exit)。
+**M5 语言仓 13 案，已归档 7 案、执行中 3 案、待执行 3 案。** 首批 1441～1444 已归档 4/4，[第二批 1457～1462](#second) 已归档 0/6。[第三批](#third)语言仓 2/2（1463、1464 均已归档），外仓 Parser-028、UI-292 另计 0/2。三仓合计 15 案，外仓前置交件不重复计入。M5 尚未签收。前置案 [1439](../../reports/plan-1439.md) 已在研发线以 `aac-grammar-table` 完成独立重建并退役 `generate-grammar.rs`，手写前端仍作对照。后续接入按[第二节](#join)核对输入，正式签收时再复核 [M4 最终交件](v06-m4-delivery-roadmap.md#exit)。
 
 <a id="spark"></a>
 
@@ -78,12 +78,12 @@
 
 ## 4. 第三批 · 可立即分派的四案与合流后的顺序
 
-**2026-12-25 · 四案均已在 Spark 正式取号；1463 已交付归档 7/7（`master@c2c3f9a30f`）。** 语言仓 `68335d28d1`、解析器仓 `2dcb83a`、UI 仓 `a1e4b3e9`。依据 [Design 78](../78-v06-aace-and-product-architecture.md#m5-third) 与 [1454 r3](../../reports/plan-1454.md)。四案之间无开工依赖。P1 的 UI-292 可与三个 P0 同时分派。M5～M8 只在 Spark Linux ARM64 开发验收，AACE 显式启用，产品默认 RACE。
+**2026-12-25 · 四案均已在 Spark 正式取号；语言仓两案 1463（`master@c2c3f9a30f`）与 1464（`master@941f026eec`）均已交付归档。** 语言仓 `68335d28d1`、解析器仓 `2dcb83a`、UI 仓 `a1e4b3e9`。依据 [Design 78](../78-v06-aace-and-product-architecture.md#m5-third) 与 [1454 r3](../../reports/plan-1454.md)。四案之间无开工依赖。P1 的 UI-292 可与三个 P0 同时分派。M5～M8 只在 Spark Linux ARM64 开发验收，AACE 显式启用，产品默认 RACE。
 
 | 优先级与本仓合同 | 现在可做，限定写入范围 | 通过条件与接收方 |
 |---|---|---|
 | P0 · [1463 · Spark Auto CT 入口](../../plans/archive/1463-m5-aace-spark-ct-entry.md) · 已归档 7/7 · `master@c2c3f9a30f` · [报告](../../reports/plan-1463.md) · [复审](../../reviews/plan-1463.md) | 提前在 C4（`W=5961a0062f`）与合流后 `N=258d6ca73a` 均实证 `invoke.at:86` 硬编码 Windows 域致 `bridge.domains`；T-05 经 `#in sys is current` 静态绑定 `ct_domains_{win,lnx}.at` 并更新三处装配点，SD-01 写入 `aac-service-boundary.md` | 真实 ELF `invoke_ct` 与参照路均返回 `I32(42)`（`m5_spark_ct_entry` 8/8 ≤2.2s、`spark_hosted` 2/2）；单变量域/ABI/身份/关联/类型/期限/pin/冲突全拒、清文件与 `MN-COLL` 归零；双模式 Gen1 复建与旧缓存失效通过，固定组 `ace-aac-gen1` 53 + `ace-aac-bridge` 11 `gate_passed=true`。已交 1460 调用证据与 M6 保留服务清单 |
-| P0 · [1464 · 语义模块装配](../../plans/1464-m5-aace-semantic-modules.md) · drafting 0/6 | 仅独立示例和 Auto 驱动。完整重开后分别装配生成适配层与语义树。不改 1457 身份、装配器、依赖登记和锁 | `aac`、`auto-plain` 对照整包和人工预期，核多文件来源、字段角色、子索引及缺件、反向边拒绝。与 1457 后合入者负责交点复验 |
+| P0 · [1464 · 语义模块装配](../../plans/archive/1464-m5-aace-semantic-modules.md) · 已归档 6/6 · `master@941f026eec` · [报告](../../reports/plan-1464.md) · [复审](../../reviews/plan-1464.md) | 新增 `tests/aac-syntax/examples/m5-semantic-modules.rs` 及子目录驱动/夹具（5 文件），严格重开九模块包后于内存分别装配层 F（7 模块、0 `std.*`）与层 T（8 模块 + `std.bytes`/`std.text`）；零改 1457 身份、装配器、依赖检查器与锁；SD-01 写入 `aac-service-boundary.md` 并同步校准 `aace-module-dependencies.md`（`3bf76bceb8`） | `aac`/`auto-plain` 两档 18/18 ≤6.5s（8 类磁盘负控、人工预期与整包对拍、多文件 UTF-8/编辑/换序、11 项模块层缺件/隐藏符号/反向边/缺标准库定位与恢复）、1441 依赖检查 PASS、固定组 `ace-aac-frontend` 149/3 + `ace-aac-incremental` 41/0 `gate_passed=true`。1464 先于 1457 合入（0 登记差额），1457 后合入时负责双含候选交点复验；边界交 1460/M6 |
 | P0 · [Parser-028 · 纯 Auto 直读 Overlay](../../../../auto-parser/docs/plans/028-m5-auto-overlay-source-reader.md) · drafting 0/6 | 从解析器仓 `main` 独立建树。读取 C4 的 `auto-age.at` 和 `auto-ui-component.at` 原文，不改生成器、锁、SDK 或插件入口 | AV 实跑声明、引用、UTF-8 半开区间、变体与拒绝。人工预期与 Rust 独立对照。按[解析器路线](../../../../auto-parser/docs/design/roadmap.md#m5-third)交 1461 和 Parser-022，不产生第二个获准生成器 |
 | P1 · [UI-292 · LSP 组件诊断回归](../../../../auto-ui/docs/plans/292-m5-aace-lsp-component-diagnostics.md) · drafting 0/6 | 从 UI 仓 `master` 独立建树。只增真实 `auto-lsp` 与 `M4PC/1` 单次工程检查专测。保留 1458 会话入口、AGE 和组件发射 | 核两处错误实参 UTF-16 区间、修复清空、配置拒绝、失败保旧、清理与默认 RACE。[UI 路线](../../../../auto-ui/docs/design/autoui/m3-linux-runtime-and-delivery.md#m5-lsp)交 1462，仍须独立验证持有会话 |
 

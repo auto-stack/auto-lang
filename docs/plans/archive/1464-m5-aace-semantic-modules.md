@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1464
-status: reviewed
+status: archived
 feature_name: "M5 · 生成前端适配层与语义树独立装配"
 author: [Codex]
 created_at: 2026-12-25
@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 5
+current_step: 6
 total_steps: 6
 ---
 
@@ -20,7 +20,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-**P0 · reviewed 5/6 · T-05 独立终审通过（`reviewed_commit=9b518326c5`，0 阻塞发现），待 T-06 合入归档。** 在完整受信包之外，分别验证 `semantic_frontend` 与 `semantic_tree` 所需的最小模块集合，给出真实装载、执行与拒绝依据。独立于 1457 的身份单元，不动现有发布入口。
+**P0 · archived 6/6 · 已合入 `master@941f026eec`（SD-01 `3bf76bceb8`，[交付报告](../../reports/plan-1464.md) · [独立复审](../../reviews/plan-1464.md)）。** 在完整受信包之外，分别验证 `semantic_frontend` 与 `semantic_tree` 所需的最小模块集合，给出真实装载、执行与拒绝依据。独立于 1457 的身份单元，不动现有发布入口。
 
 ## 1. 目标
 
@@ -36,9 +36,9 @@ total_steps: 6
 
 ## 4. 需求分析与背景调查
 
-[规范入口](../specs/overview.md) · [服务边界](../specs/auto-ac/aac-service-boundary.md) · [Design 78](../design/78-v06-aace-and-product-architecture.md#m5-third) · [M5 第三批](../design/strategy/v06-m5-delivery-roadmap.md#third) · [1454 C4](../reports/plan-1454.md) · [1455 生效条件](../design/strategy/v06-m4-delivery-roadmap.md#mainline)
+[规范入口](../../specs/overview.md) · [服务边界](../../specs/auto-ac/aac-service-boundary.md) · [Design 78](../../design/78-v06-aace-and-product-architecture.md#m5-third) · [M5 第三批](../../design/strategy/v06-m5-delivery-roadmap.md#third) · [1454 C4](../../reports/plan-1454.md) · [1455 生效条件](../../design/strategy/v06-m4-delivery-roadmap.md#mainline)
 
-- [1441](../reports/plan-1441.md) 及 C4 的 `docs/guides/aace-module-dependencies.md` 已给出两档实际导入边。[1457](1457-m5-aace-module-extraction.md) 独占 `profile_identity` 的构造、提取、登记和依赖检查，不需要提前取其分支。
+- [1441](../../reports/plan-1441.md) 及 C4 的 `docs/guides/aace-module-dependencies.md` 已给出两档实际导入边。[1457](../1457-m5-aace-module-extraction.md) 独占 `profile_identity` 的构造、提取、登记和依赖检查，不需要提前取其分支。
 - C4 的 `tests/aac-syntax/src/m4_profiles.rs::reopen_assembled_profile` 要求九模块与 `manifest.json`，含独立锁定的五个生成模块。包内 `semantic_frontend.at` 来自 `tests/aac-syntax/aace_generated_frontend.at`，不能误取 `aac/semantics/semantic_frontend.at` 的手写实现。
 - `aac/semantics/semantic_tree.at` 调用前端查询，依赖 `paged` 和标准库。`tests/aac-syntax/src/m4_generated_replay.rs` 已有完整消费路径。现有整包通过不能单独证明删掉树仍能执行前端，也不能证明不存在隐式导入。
 
@@ -53,7 +53,7 @@ total_steps: 6
 
 ### 规范增量
 
-SD-01 · [aac-service-boundary.md](../specs/auto-ac/aac-service-boundary.md) · AC-02～05。由整包消费说明补充两层已验证的导入方向、外部依赖、来源与失败边界。注明最小集合仅供核验，不能替代九模块发布合同。按最终实测更新 1441 指南相应段，与 1457 的身份段分开。
+SD-01 · [aac-service-boundary.md](../../specs/auto-ac/aac-service-boundary.md#plan-1464-semantic-modules) · AC-02～05。由整包消费说明补充两层已验证的导入方向、外部依赖、来源与失败边界。注明最小集合仅供核验，不能替代九模块发布合同。按最终实测更新 1441 指南相应段，与 1457 的身份段分开。
 
 ## 6. 测试设计
 
@@ -74,7 +74,7 @@ cargo test --offline --locked -p ace-aac-syntax-conformance --features m4-genera
 | V-03 | 两档各用 T 执行单文件和双文件，含多字节字符、改第二文件与交换顺序。核源号、根、基址、父子和兄弟次序，坏输入不发布伪树 | AC-03 |
 | V-04 | 核准后单独去掉一个必要模块、隐藏被用符号、插入前端向树的反向导入、移除必需外部依赖。按例在依赖检查或编译绑定层定位调用者与缺失目标。复原原件后两层恢复，完整消费者仍通过 | AC-04 |
 
-按 [1449](../reports/plan-1449.md) 自备 `AAC1053_GEN1_DIR`，按 [1452](../reports/plan-1452.md) 用真实驱动制备八档 32 份回放包，运行 `cargo t ace-aac-frontend ace-aac-incremental`，复核 1441 依赖、1451 重开及 1452 回放。准备缺件必须先记录再补，全组绿不能代替示例实跑。
+按 [1449](../../reports/plan-1449.md) 自备 `AAC1053_GEN1_DIR`，按 [1452](../../reports/plan-1452.md) 用真实驱动制备八档 32 份回放包，运行 `cargo t ace-aac-frontend ace-aac-incremental`，复核 1441 依赖、1451 重开及 1452 回放。准备缺件必须先记录再补，全组绿不能代替示例实跑。
 
 ## 7. 验收标准
 
@@ -94,7 +94,7 @@ cargo test --offline --locked -p ace-aac-syntax-conformance --features m4-genera
 - [x] T-03 · work · 接 T-02，运行 T、负控和完整对照，保留 W。V-03、04，AC-03、04。
 - [x] T-04 · work · 接 T-03 和 1455 生效，按 §5 迁移，核 1457 差额，重建双档并重放 V-01～04。AC-01～04。
 - [x] T-05 · review · 接 T-04，独立复审，新增 `docs/reviews/plan-1464.md`。AC-05。
-- [ ] T-06 · merge · 接 T-05 通过，冻结复验，仅合回 `master`。沉淀规范、更新指南与路线，新增 `docs/reports/plan-1464.md`，归档并按守卫清理。AC-06。
+- [x] T-06 · merge · 接 T-05 通过，冻结复验，仅合回 `master`。沉淀规范、更新指南与路线，新增 `docs/reports/plan-1464.md`，归档并按守卫清理。AC-06。
 
 ## 9. 复审记录
 
@@ -123,7 +123,12 @@ cargo test --offline --locked -p ace-aac-syntax-conformance --features m4-genera
   `v01_strict_reopen_and_disk_refusals_aac` 0.200s、`v01_strict_reopen_and_disk_refusals_auto_plain` 0.137s、`v02_frontend_standalone_and_oracle_aac` 4.921s、`v02_frontend_standalone_and_oracle_auto_plain` 2.843s、`v02_frontend_vs_full_closure_parity_aac` 5.131s、`v02_frontend_vs_full_closure_parity_auto_plain` 3.013s、`v03_tree_standalone_and_multifile_aac` 6.478s、`v03_tree_standalone_and_multifile_auto_plain` 4.569s、`v03_tree_vs_full_closure_parity_aac` 6.807s、`v03_tree_vs_full_closure_parity_auto_plain` 4.642s、`v04_drop_required_module_aac` 3.260s、`v04_drop_required_module_auto_plain` 2.306s、`v04_hide_used_symbol_aac` 2.745s、`v04_hide_used_symbol_auto_plain` 1.910s、`v04_reverse_import_and_external_deps_aac` 5.381s、`v04_reverse_import_and_external_deps_auto_plain` 3.650s、`v04_restore_after_faults_aac` 4.260s、`v04_restore_after_faults_auto_plain` 2.960s（18/18 PASS，0 超限）。
 - **未验范围与待办**：Windows、Aunix 与 x64 ELF 归 M8.5；`cargo t all` 未触发（1464 非 10 的倍数且无具名里程碑）。待 T-05 独立复审（AC-05）及 T-06 合入 `master`、沉淀 SD-01/更新指南与路线、写报告、归档并执行守卫清理（AC-06）。
 
-2026-12-25 · stage: review · PLAN-1464 r1 · scope: final · outcome: pass · reviewed_commit: `9b518326c5a4fd39d19bbb028ccd137c3c8a8aa8` · next: merge / T-06。独立终审子代理在专树 `lang-1464/auto-lang` 核实基线链 `C4→W→N` / `M→H→N`、`H..N` 严格仅本案 5 文件、1457 登记零差额、格式与 0 新告警、无隐式构建，在新鲜目录独立重开 `aac`/`auto-plain` 并复跑全部 18 例（`0.041s～6.480s`，全部 ≤10.000s，并行 8.88s）、CLI 缺参/相对路径/错档拒绝、2 个真实消费者单测（`v01_external_reopen_aac`、`v01_ordinary_function_pair_and_checked_stage`）与 1441 依赖检查（14.77s PASS），审定 SD-01 写入目标（0 阻塞发现，3 条非阻塞注记，含 F-02 指南表格勘误于 T-06 同步校准）。详见 [独立终审报告](../reviews/plan-1464.md)。
+2026-12-25 · stage: review · PLAN-1464 r1 · scope: final · outcome: pass · reviewed_commit: `9b518326c5a4fd39d19bbb028ccd137c3c8a8aa8` · next: merge / T-06。独立终审子代理在专树 `lang-1464/auto-lang` 核实基线链 `C4→W→N` / `M→H→N`、`H..N` 严格仅本案 5 文件、1457 登记零差额、格式与 0 新告警、无隐式构建，在新鲜目录独立重开 `aac`/`auto-plain` 并复跑全部 18 例（`0.041s～6.480s`，全部 ≤10.000s，并行 8.88s）、CLI 缺参/相对路径/错档拒绝、2 个真实消费者单测（`v01_external_reopen_aac`、`v01_ordinary_function_pair_and_checked_stage`）与 1441 依赖检查（14.77s PASS），审定 SD-01 写入目标（0 阻塞发现，3 条非阻塞注记，含 F-02 指南表格勘误于 T-06 同步校准）。详见 [独立终审报告](../../reviews/plan-1464.md)。
+
+2026-12-25 · stage: merge · PLAN-1464 r1 · outcome: archived（6/6；`prepared` → `landed` → `canonical_verified` → `archived`，待补 `cleaned` 收据）。
+- **冻结合并与落地（`prepared` / `landed`）**：将 `plan-1464-dev` 干净变基至 `master@8c191a28a0` 得 **`L=941f026eec0209bf210be05c4e62333cc1298b02`**（`git range-diff a62544e3e8..de8a690c56 8c191a28a0..941f026eec` 精确 `=`；`git diff 9b518326c5 941f026eec -- tests/aac-syntax/examples/m5-semantic-modules*` 为空）。在全机空闲下于 `L` 复跑冻结门禁：`cargo build` 3.23s（0 告警）、`cargo test --example m5-semantic-modules`（新鲜 `$P/merge`）18/18 PASS 8.64s（墙钟 11.85s）、`scripts/aace-module-dependencies.py --assembled "$P/merge/{aac,auto-plain}" --check` PASS 14.63s、`cargo t --timings ace-aac-frontend ace-aac-incremental` PASS（prep 4.84s，`ace-aac-frontend` 149/3 29.245s，`ace-aac-incremental` 41/0 9.476s，驱动 38.758s，总墙钟 39.07s）。随后 `git merge --ff-only plan-1464-dev` 快进落地至 `master@941f026eec`。
+- **规范沉淀与指南验证（`canonical_verified`）**：合入 `master@3bf76bceb82a48d61dd3c695f135cefa0e8a6803` 沉淀 SD-01 至 [`docs/specs/auto-ac/aac-service-boundary.md`](../../specs/auto-ac/aac-service-boundary.md#plan-1464-semantic-modules) 并更新 [`docs/guides/aace-module-dependencies.md`](../../guides/aace-module-dependencies.md)（含校准复审 F-02：`aace_gen_parser` 直接调用方仅 `aace_gen_ast`；保留 37 条既有调用点表）。更新指南后复跑 `scripts/aace-module-dependencies.py --check`（主仓及 `--assembled "$P/merge/{aac,auto-plain}"` 双检均 PASS，15s，84 包/6 根/37 调用点/0 违例/0 缺口）。
+- **合入顺序、报告与归档（`archived`）**：PLAN-1464 先于 PLAN-1457 合入 `master`（0 调用者登记差额；PLAN-1457 后合入时负责双含候选交点复验）。已发布 [交付报告](../../reports/plan-1464.md)，同步更新 [Design 78](../../design/78-v06-aace-and-product-architecture.md#m5-third)、[M5 第三批路线](../../design/strategy/v06-m5-delivery-roadmap.md#third) 与 [独立复审](../../reviews/plan-1464.md) 归档链接，移入 `docs/plans/archive/`。批量回归核查：`.last-batch-regression.json` 覆盖 `master@4434860b59`（`last_covered_plan_id=1456`），1464 非 10 的倍数且 M5 未签收，不触发 `cargo t all`。
 
 ## 10. 待澄清事项
 
