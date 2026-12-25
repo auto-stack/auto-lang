@@ -28,6 +28,8 @@
 
 [Design 82 · 定长数组类型 `Array(len, elem)`](82-fixed-length-array-type.md) 把 Design 80 §3.3 的定长数组落成独立类型：长度进入源码类型、HIR、MIR、语义层与所有指纹，值复用列表缓冲；自底向上分四期（MIR 与线格式 → 前端与降层 → 三个代码生成后端 → 混合维度与收尾），待确认后实施。
 
+[Design 84 · 语言级高精度十进制类型 `Decimal`（任意精度 `BigDecimal`）](84-decimal-bigdecimal-type.md) 定义任意精度十进制类型 `Decimal`、`m` 后缀精确字面量、完整算术/比较/一元负号运算符重载与任意精度数学函数；沿 PLAN-1124 按需嫁接与 PLAN-1136 运算符降层实现零 FFI、多后端原生支持。
+
 [Design 78 · 整体设计与 ACE 自举接管](78-v06-aace-and-product-architecture.md)统一语言、三条执行路线、AGE 服务与恢复边界。[内存安全和 AMP 的阶段交接](78-v06-aace-and-product-architecture.md#safety-amp)规定自举前后的复验范围。[M3 Aunix 交付边界](78-v06-aace-and-product-architecture.md#m3-aunix)规定 AV 开发、A2R 发布和 AC 同源对照。[M3 分波路线](strategy/v06-m3-delivery-roadmap.md)维护计划与依赖，[M1～M13 交付路线](../roadmap-v0.6.md#joint-milestones)维护版本进度，[跨仓计划核查](../v06-plan-impact-2026-12-13.md)记录在途交接。
 
 当前配置迁移设计：[ACE M2-B配置文档求值与982合同](ace-config-document-evaluation.md)（2026-11-17，target-state；982原B-CONFIG承接共享前门/AV/公开owned接口及Man消费，复用969/979，不新增Plan。已交A保持，能力未实施）。
