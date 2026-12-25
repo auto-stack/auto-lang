@@ -378,6 +378,22 @@ pub mod json {
         cur.as_i64().unwrap_or(default)
     }
 
+    /// Computed-default form of the int projection (`v.cursor_col ?? .col`).
+    pub fn get_int_or_with<F: FnOnce() -> i64>(
+        val: &Value,
+        keys: &[&str],
+        default: F,
+    ) -> i64 {
+        let mut cur = val;
+        for k in keys {
+            match cur.get(k) {
+                Some(v) => cur = v,
+                None => return default(),
+            }
+        }
+        cur.as_i64().unwrap_or_else(default)
+    }
+
     /// 带缺省的成员路径 bool 投影。
     pub fn get_bool_or(val: &Value, keys: &[&str], default: bool) -> bool {
         let mut cur = val;
@@ -390,6 +406,22 @@ pub mod json {
         cur.as_bool().unwrap_or(default)
     }
 
+    /// Computed-default form of the bool projection.
+    pub fn get_bool_or_with<F: FnOnce() -> bool>(
+        val: &Value,
+        keys: &[&str],
+        default: F,
+    ) -> bool {
+        let mut cur = val;
+        for k in keys {
+            match cur.get(k) {
+                Some(v) => cur = v,
+                None => return default(),
+            }
+        }
+        cur.as_bool().unwrap_or_else(default)
+    }
+
     /// 成员路径 list 投影（`?? []` 缺省 = 空 Vec<Value>）。
     pub fn get_array_or(val: &Value, keys: &[&str]) -> Vec<Value> {
         let mut cur = val;
@@ -400,6 +432,22 @@ pub mod json {
             }
         }
         cur.as_array().cloned().unwrap_or_default()
+    }
+
+    /// Computed-default form of the list projection.
+    pub fn get_array_or_with<F: FnOnce() -> Vec<Value>>(
+        val: &Value,
+        keys: &[&str],
+        default: F,
+    ) -> Vec<Value> {
+        let mut cur = val;
+        for k in keys {
+            match cur.get(k) {
+                Some(v) => cur = v,
+                None => return default(),
+            }
+        }
+        cur.as_array().cloned().unwrap_or_else(default)
     }
 
     /// 数组位取值（`rows[i]` 混合链段——越界 → Null，与缺字段同收敛）。
@@ -450,6 +498,14 @@ pub mod json {
             .iter()
             .map(|v| v.as_str().map(|s| s.to_string()).unwrap_or_default())
             .collect()
+    }
+
+    /// PLAN-006/auto-pacs: old backend source from AutoEdit 2233dac still uses
+    /// the former `json.to_value(fs.list_dir(...))` spelling; its checked list
+    /// projection is exactly `parse_str_list`. Keep that legacy compat facade
+    /// for this fixed source without resurrecting the removed generic API.
+    pub fn to_value(text: impl AsRef<str>) -> Vec<String> {
+        parse_str_list(text.as_ref())
     }
 
     pub fn get_u64(val: &Value, key: &str) -> u64 {
@@ -889,6 +945,12 @@ pub mod fs {
         } else {
             format!("[{}]", entries.join(","))
         }
+    }
+
+    /// PLAN-006/auto-pacs: `fs.list_dir` was the old codegen name for the
+    /// recursive flat JSON listing now implemented by `walk`.
+    pub fn list_dir(dir: impl AsRef<str>) -> String {
+        walk(dir)
     }
 
     pub fn append_text(path: impl AsRef<str>, content: impl AsRef<str>) {
