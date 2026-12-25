@@ -122,6 +122,14 @@ T-01～03 的本树结果见 §9，T-04 迁移后须重跑 V-01～04。按本案
 
 2026-12-25 · stage: review · PLAN-1458 r1 · outcome: **pass** · next: T-06 合回 `master` / SD-01 / 报告 / 归档。独立终审（独立上下文复审子代理，未参与实施）对 `plan-1458-dev@761924bd4e`（基线 `H=261030ba6a`）复审通过：`H..reviewed` 仅四个文件、`Cargo.lock` 与 `M4PC/1` 零差额、树干净；复审者自制四份前端身份与 §9 记录逐位一致；独立重放会话专测 9/9（7.47s，最慢 v01 5.265s、v04 entry-compat 5.852s）、单次入口 22/22（21.10s）、`m4::editor_diagnostics` 23 通过/1 既有忽略（9.84s），0 排除；修复前反例经 `c4143bca94` 旧驱动复现 `(15,1,0)`，修复后 `(0,1,1)`；自制 M5PS/1 原始帧探针覆盖 `19`/`13`/`18`/`frontend-unknown`/无结果 `hold -7`。AC-01～AC-04 pass，AC-05（merge：固定组并集、SD-01 发布、报告与归档）pending。正式复审：[docs/reviews/plan-1458.md](../../reviews/plan-1458.md)（复审提交 `a0159b0ac5`，仅文档）。非阻断发现：O-1 指南 `hold` 无结果返回码笔误（`-5` 应为 `-7`，T-06 一并订正）；O-2 SD-01 发布时须把 `CHECK event` 并入工具失败边界表述。进度 5/6。
 
+2026-12-25 · stage: merge · PLAN-1458 r1 · outcome: **pass**（landed → archived → cleaned，6/6）。AC-05。
+- **prepared**：受审 `761924bd4e` 仍有效；纯文档后继 `75f7ce030e`（指南 `hold` 无结果返回码 `-5`→`-7`）仅改指南，实现与依赖不变；SD-01 `cdc33b9be8` 落在 `docs/specs/auto-ac/aac-service-boundary.md` 的 PLAN-1443 节。
+- **landed**：合入含 1459/1463/1464 的最新 `master` 得 `8267d6e1f1`（无冲突，`git diff --name-status master..HEAD` 仅本案 4 文件），`git merge --ff-only` 落地 `master@8267d6e1f1`；`cdc33b9be8..8267d6e1f1` 为 +4072/−1。落地前占用核查 `rustc=0 cargo=0`。合并后重建并重制备四份前端，身份与受审记录逐位一致；会话专测 **9/9**（7.29s，最慢 5.70s）、单次入口 **22/22**（21.16s）。
+- **merge 固定组**：`cargo t ace-aac-frontend`（唯一覆盖被改 `check_session.at` 的固定组）。首跑 `rc=2`（需 `--prepare-only`）；第 2 次 149 执行 130 通过 19 失败，均为制备前置（`m4::checked_events` 12 例缺 `AAC1053_GEN1_DIR`，`m4::consumer_replay` 7 例缺回放包），非产品失败。按 `docs/guides/gen1-build-modes.md` 制备 Gen1 debug 目录（冷建 22.8s）与 23 份回放包后第 3 次 **149 执行 / 3 既有 `#[ignore]` / 0 未运行，`gate_passed=true`**，`source_state == prepared_source_state == 8804c7a10c240ebf…`，制备 4.18s、驱动 41.0s。`cargo t all` 未触发（非 10 的倍数，M5 未签收）。
+- **canonical_verified**：SD-01 已随 `cdc33b9be8` 发布并与落地行为一致；报告 `docs/reports/plan-1458.md`、M5 路线、Design 78、`roadmap-v0.6` 与归档链接随 `6bea6c2a10` 提交。
+- **archived**：本文件 `status: archived`、`completion_kind: delivered`、6/6，位于 `docs/plans/archive/`。
+- **cleaned**：专树 `~/.codex/worktrees/lang-1458/auto-lang` 清理前 clean、HEAD `8267d6e1f1` 为 `master` 祖先、全树 0 符号链接、解析路径在组目录内；`git worktree remove` 后删除已合入分支 `plan-1458-dev` 与空组目录。材料 `~/autostack/plan-artifacts/plan-1458`（610 文件 / 435,727,160 B / 0 符号链接）已删除，关键命令、结果、逐例耗时与身份已折叠于 §9、复审与报告；`.retention/policy.json` 已登记。无具名保留项。
+
 ## 10. 待澄清事项
 
 若工程请求需扩充公共协议，由会话负责人先交不兼容样本和版本方案，待接口裁定后接入。保持本案接口局限于研究入口。
