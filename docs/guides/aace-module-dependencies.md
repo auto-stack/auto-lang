@@ -42,13 +42,21 @@ python3 scripts/test_aace_module_dependencies.py
 | `aace_frontend_rt` | `aace_gen_ast`、`aace_gen_lexer`、`aace_gen_parser`、`semantic_frontend` | 自身 | 无导入 |
 | `aace_gen_kinds` | `aace_gen_ast`、`aace_gen_parser`、`semantic_frontend` | 自身 | 无导入 |
 | `aace_gen_lexer` | `aace_gen_ast`、`aace_gen_parser` | `aace_frontend_rt`、自身 | 无导入 |
-| `aace_gen_parser` | `aace_gen_ast`、`semantic_frontend` | `aace_frontend_rt`、`aace_gen_kinds`、`aace_gen_lexer`、自身 | 无导入 |
+| `aace_gen_parser` | `aace_gen_ast` | `aace_frontend_rt`、`aace_gen_kinds`、`aace_gen_lexer`、自身 | 无导入 |
 | `aace_gen_ast` | `semantic_frontend` | `aace_frontend_rt`、`aace_gen_kinds`、`aace_gen_lexer`、`aace_gen_parser`、自身 | 无导入 |
 | `profile_identity` | 闭包内无；入口经 `use app.profile_identity.*` 读取 | 无 | 无导入 |
 | `semantic_frontend` | `semantic_tree` | `paged`、`aace_frontend_rt`、`aace_gen_kinds`、`aace_gen_ast`、自身 | 无导入 |
 | `semantic_tree` | 闭包内无；入口经 `use app.semantic_tree.*` 读取 | `paged`、`semantic_frontend`、自身 | `std.bytes`、`std.text` |
 
 Cargo 看不到这一层：`tests/aac-syntax` 只声明 `ace-source-query`、`ace-av`、`ace-av-core`，九个模块之间的边只存在于装配之后。
+
+### 独立装配边界实测（PLAN-1464 · `semantic_frontend` / `semantic_tree`）
+
+在 Spark Linux ARM64 上，`tests/aac-syntax/examples/m5-semantic-modules.rs` 核实了上述装配闭包内的两层最小可运行集合（仅在 `reopen_assembled_profile` 严格重开完整九模块包核准之后，从内存按模块名选取，不替代九模块发布合同，且独立于 PLAN-1457 的 `profile_identity` 单元）：
+
+- **层 F（`semantic_frontend`）**：7 个闭包模块（`paged`、生成五模块、`semantic_frontend`）+ 闭包外驱动（仅导 `app.paged`、`app.semantic_frontend`），**0 个外部 `std.*` 依赖**，不含 `semantic_tree` 与 `profile_identity`。`aac` 与 `auto-plain` 实测均为 14 条跨模块直接调用（`semantic_frontend` 直接调用 `paged`、`aace_frontend_rt`、`aace_gen_kinds`、`aace_gen_ast`，经 `aace_gen_ast` 间接调用 `aace_gen_parser`；入口可达符号 `aac=1915` / `auto-plain=1285`）。
+- **层 T（`semantic_tree`）**：在层 F 上加入 `semantic_tree`（共 8 个闭包模块）+ 闭包外驱动（仅导 `app.paged`、`app.semantic_tree`），显式注入 `std.bytes` 与 `std.text`；不含 `profile_identity`。两档实测均为 18 条跨模块直接调用，严格单向 `semantic_tree -> semantic_frontend`（入口可达符号 `aac=1828` / `auto-plain=1238`）。
+- **验证入口与反例**：`target/debug/examples/m5-semantic-modules --frontend "$P/aac" --plain "$P/auto-plain"` 与 `cargo test --offline --locked -p ace-aac-syntax-conformance --features m4-generated-driver --example m5-semantic-modules`（18 例）。删必需模块、隐藏被用符号、插入 `semantic_frontend -> semantic_tree` 反向导入或省略 `std.bytes`/`std.text` 均在依赖检查或绑定器层定位调用者与缺失目标；磁盘删件/篡改/代入手写 `aac/semantics/semantic_frontend.at`/互换配置均在核准前拒绝。见 [PLAN-1464 规范边界](../specs/auto-ac/aac-service-boundary.md#plan-1464-semantic-modules) 与 [交付报告](../reports/plan-1464.md)。
 
 ## 调用点清单
 
@@ -136,7 +144,7 @@ Cargo 看不到这一层：`tests/aac-syntax` 只声明 `ace-source-query`、`ac
 ## M5 拆分优先级
 
 1. **`profile_identity`**：无闭包内调用者，依赖最少，先用来验证“从一个有实际调用的模块开始拆分”的流程。
-2. **`semantic_tree` → `semantic_frontend`**：单向，`semantic_tree` 只多依赖 `std.bytes`、`std.text`，边界清楚。
+2. **`semantic_tree` → `semantic_frontend`**：单向，`semantic_tree` 只多依赖 `std.bytes`、`std.text`，边界清楚（[PLAN-1464](../reports/plan-1464.md) 已实测 F 7 模块零 `std.*` 与 T 8 模块 + `std.bytes`/`std.text` 的独立装配、整包对拍及反向边拒绝）。
 3. **生成五模块**：随配置变化，由 `prepare-m4-profile` 装配，拆分前先定命名与来源标识（交 1442 的 SDK 输出）。
 4. **`ace-source-query` / `ace-source-cte`**：调用方最多，交 M6 服务接口。
 

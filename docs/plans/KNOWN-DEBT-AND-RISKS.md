@@ -1,3 +1,45 @@
+## D-1435-01 · `ace-syntax-grammar` 多子步 `opt`/`many` 静默截断与 `FirstSets` 忽略可空前缀（CLOSED，2026-12-23，PLAN-1436）
+
+`crates/syntax-grammar/src/lib.rs:1062-1071` 在解析多子步 `opt { a b c }` / `many { a b c }` 时仅保留最后一个子节点 `c`；`crates/syntax-runtime/src/parse/mod.rs:274-348` `FirstSets::compute` 未穿透 `opt`/`many` 可空前缀，且零子可空规则在 pending trivia 之后分配 epsilon 节点会触发 `leaf gap/overlap`。Wave VII-C 全部 7 套语法已通过单子步规则抽离、非空辅助规则与显式前缀分支干净规避。owner：`ace-syntax-grammar` / `ace-syntax-runtime`。
+
+- **关闭记录（2026-12-23，PLAN-1436，提交 `d51298ef65` / `e0ed4efab2`）**：`crates/syntax-grammar/src/lib.rs` 改为递归 `parse_steps_node`（单子步保持零合成规则，多子步脱糖为 `__group_{parent}_{idx}` 并受 `check_grammar` 校验）；`crates/syntax-runtime/src/parse/mod.rs` `FirstSets::compute` 穿透 `Repeat::{Optional,ZeroOrMore,ListPlain,ListNewline}` 且 `alloc_node` 空产生式锚定在 `self.pending` 之前。新增 3 条回归单测全绿：`d1435_01_multi_child_opt_and_many_desugar_and_nest`、`d1435_01_first_sets_penetrates_nullable_repeat_prefix`、`d1435_01_empty_production_with_pending_trivia_is_lossless`；`ace-syntax` 187/187、`ace-core --test conformance` 1263/1263、`auto-parser-core` 23/23、`plan005`/`007`/`008`/`023`/`024`/`025` 全绿。
+
+## D-1435-02 · `ace-syntax-runtime` 非终结符声明在 EOF 嫁接时偶发与 fresh 树分叉（CLOSED，2026-12-23，PLAN-1436）
+
+当 `\n` 归入 `ws` trivia 且文件末尾顶层声明以无闭合终结符的开放 `many { ... }` 结尾（如 `return M\n` 或 `var f = 7\n`）时，增量声明嫁接后与 fresh 全量解析 canonical 树不一致。Wave VII-C 中 `lua/grammar.at` 已通过显式 `nl` token（配合 `table-ctor`/`paren-group`）干净规避并通过 `plan025` 全量一致性门禁。owner：`ace-syntax-runtime`。
+
+- **关闭记录（2026-12-23，PLAN-1436，提交 `d51298ef65` / `e0ed4efab2`）**：`crates/syntax-runtime/src/edit/mod.rs` 新增迭代辅助 `last_token_leaf_end`，嫁接相交判定与 `token_span_for` 均使用含前导/尾随 trivia 的 `[cover_start, cover_end)`；`crates/syntax-runtime/src/parse/mod.rs` `end_list_step` EOF 尾随 trivia flush 限定 `self.stack.len() == 1`。新增回归单测 `d1435_02_eof_open_many_decl_graft_matches_fresh`（顶部编辑 + EOF 追加双路径）全绿；`ace-syntax` 187/187、`ace-core --test conformance` 1263/1263、`auto-parser-core` 23/23、`plan005`/`007`/`008`/`023`/`024`/`025` 全绿。
+
+## D-1401-01 · Windows 没有「打包 → 验包 → 从包启动」链路（OPEN，2026-12-22，PLAN-1401 收尾登记）
+
+
+
+`emit-aunix-a2r-app` 只有 `aunix-x86_64` 与 `spark-arm64-dev` 两个包目标，`launch-dev` 仅启动后者（plan271 原文：强校验 `linux/aarch64` 宿主，Spark 原生实施）。Windows x64 目前只有开发态入口（`auto run -r av`、`auto-ui-tool run-vm`）。用户 2026-12-22 裁定：`launch-dev` 在 Windows 上无需支持，拒宿主为预期行为，[1401](archive/1401-m35-windows-milestone-signoff.md) 的 `plan271` Windows-native 键据此记通过；本条仅登记缺口，是否立计划由用户决定。owner 为 auto-ui 打包与启动器。
+
+
+
+## D-1401-02 · Notes 标题框与搜索框逐字输入只保留末字（OPEN，2026-12-22，PLAN-1401 收尾登记）
+
+
+
+合成逐字符输入（`WM_KEYDOWN VK_PACKET` + `WM_CHAR`）下，标题框与搜索框只保留最后一个字符（「中文笔记」→「记」），正文编辑器正常。用户以真实输入法手工验证组合输入通过（`Notes-009` 据此记通过），真实键盘下是否复现待责任仓判断。owner 为 auto-notes / auto-ui。
+
+
+
+## D-1401-03 · auto-ui 工具的 web 源随二进制所在分组解析，共用 target 目录会静默串组（OPEN，2026-12-22，PLAN-1401 收尾登记）
+
+
+
+`auto-ui-tool.exe` 把 `auto-web` 解析到**工具二进制编译时所在分组**的兄弟仓，而语言源按项目目录向上查找；两者不同组时各带一份 `auto-web-contract`，合并后端 cargo 报 `links` 冲突。显式 `AUTO_LANG_ROOT` / `AUTO_WEB_SOURCE_ROOT` 在真实启动路径上不改变这一结果。复现：以其他分组源码编出的工具（如 `.wt/edit-034`）启动主检出的 Notes，`rust-workspace/Cargo.toml` 的 `auto-web` 指向 `../../.wt/edit-034/auto-web`。关闭条件：web 源与语言源强制同组并在不一致时具名拒绝，或显式环境变量生效。owner 为 auto-ui-tools / auto-generation-core。
+
+
+
+## D-1401-04 · plan271 `v04_v06` 断言未按宿主条件化（OPEN，2026-12-22，PLAN-1401 T-05 交办）
+
+
+
+`plan271_spark_a2r_package` 的 `v04_v06` 在 Windows 上四例 `launch-dev` 均非零退出且零 spawn，但错架构一例先命中 `host must be linux/aarch64` 宿主门而非 `EM_AARCH64`，使断言红。按宿主条件化断言后关闭。owner 为 auto-ui。
+
 ## D-1407-01 · Spark 的文本视图与 Python 帧（CLOSED，2026-12-20，PLAN-1412）
 
 S3e 的 AV 实跑中，1093 Rust 文本视图三键、Python 帧 67 键在 foreign.manifest 被拒，C 两键在生成 manual 时被拒。当前 ARM64 合同只接已核资源签名，不能改标 SysV 绕过。A2R 的三条 1093 Rust 声明在 load_prepared_foreign 只识别 x86 GNU 和 Win64 F0，ARM 描述落入 Win64 目标不匹配。用 scripts/spark_parity.py language 追加 --case av.parity.1093.rust-length-not-strlen --case av.parity.1093.explicit-c-library --case py.float-args.1129.torch-lr-computed 复现。owner 为 ABI、AV 与 A2R。待审定借用视图和帧签名、验证目标准入、真实调用及寿命，再以完整 72 个 AV 与 3 个 A2R 原始业务或诊断预期复核。旧 x86 已验结果不受此 ARM 缺口影响。
@@ -7486,9 +7528,27 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **影响**：prepared 运行在冷树或收据失效时会在执行段编译，墙钟与"零 lazy build"的合同不符；热树上是复用，不触发。
 - **owner**：`scripts/fixed-tests.py` 与 `input_inventory.py` 的维护者。
 - **关闭条件**：使用包装器的固定组在准备阶段显式准备 `case-parent`，发现路径只消费已备产物；缺件时给出具名准备错误而不是构建。
-## D-BATCH-03-S07-STDLIB-PIN — PLAN-1368 规范增量后 S-07 收据钉过期（OPEN，2026-12-18 PLAN-1370 batch 观测）
+## D-BATCH-1419-AAC-ROADMAP-PIN — M4 排期文档更新后 `aac-baseline-1044` 路线图摘要钉过期（CLOSED，2026-12-23 PLAN-1419 batch 观测，2026-12-24 PLAN-1445 修复）
 
-- **2026-12-19 M3 独立修复**　已核四份规范原义务并修复 18 个引用（`4d39dd56b5`）。组内另有两条 AAC 文档旧摘要，已在 `63068839be` 修复。最终 p985 9/9、auto-test-cases 43/43、ace-adapters 130/130。见[复验记录](../reviews/m3-quality-2026-12-19.md)。保留原首败，整仓同批复验仍由批量窗口确认。
+- **2026-12-24 PLAN-1445 修复关闭（保留 1419 首败记录）**：复核 `docs/design/strategy/aac-delivery-roadmap.md` 自 `321420831..e20293713` 仅增 M4/M5 文档说明与链接，未改变 AAC 1044 冻结承诺（主体权威、CS 16/CL 46 分母、M2-A 收据 `045340642830E6B0`、Windows x64 初始 profile）。`auto-lang` `dedbfdc69` 将 `contract-profile.tsv:4` 更新为现行 SHA-16 `AD89A6904D953C7A`（全摘要 `ad89a6904d953c7ada4fc6196a7bef98614bfe6571d6a1a6355c35a220f25ac9`），并新增反控 `roadmap_pin_rejects_stale_tampered_or_missing_row_and_restores`（保留旧钉 `788A30D4072F37B0` 作为负控字面量）。终验 `cargo t auto-test-cases case-pilot` → **44/44 PASS**（`run-9qgid7l4/results.json`，Driver `5.930s`）。1419 历史批次收据保持原样。[1420 批量复验](../reports/plan-1420.md)中 `auto-test-cases + case-pilot` 44/44 通过。整批 34/35，唯一失败为独立的 `D-BATCH-1420-WEB-SUBSTR-TEST`。
+
+- **现象**：2026-12-23 PLAN-1419 `cargo t all` 批次（`master@73cafd8f87`）34/35 调用通过，唯一失败组 `auto-test-cases, case-pilot` 37/43（6 项 `aac_baseline::tests::v01..v06` 失败）：
+  - `aac_baseline::tests::v01_complete_legal_contract_set_admits`
+  - `aac_baseline::tests::v02_missing_identity_missing_cl_row_and_fake_na_are_red`
+  - `aac_baseline::tests::v03_subject_authority_flip_and_checked_flag_are_red`
+  - `aac_baseline::tests::v04_restore_required_with_real_evidence_admits`
+  - `aac_baseline::tests::v05_supply_and_platform_mutations_are_red`
+  - `aac_baseline::tests::v06_stage_test_producer_and_evidence_policy_are_red`
+  均报同一错误：`profile.identity.roadmap: identity 'docs/design/strategy/aac-delivery-roadmap.md' sha256 mismatch: pinned '788A30D4072F37B0' actual 'ec482bccd7d5ba0dd768d994c3f8260ec5e8c5fb0e6c7b8bcead6cb088fddab9' (stale or forged identity)`。
+- **归因**：提交 `7fc2f7dd76`（`docs(m4): schedule early AACE frontend development on aace-dev alongside M3 and M3.5`，2026-12-21）修改了 `docs/design/strategy/aac-delivery-roadmap.md`，未同步刷新 `crates/auto-lang/test/cases/ace-m2/aac-baseline-1044/contract-profile.tsv:4` 的 `sha16` 钉；与 `D-BATCH-03-S07-STDLIB-PIN` 同族，非语言/运行时/产品代码回归。PLAN-1419 保持零代码与零夹具修改，不改测试钉、不冒充全绿。
+- **owner**：AAC baseline 1044 / M4 路线图文档钉维护方。
+- **关闭条件**：复核 `docs/design/strategy/aac-delivery-roadmap.md` 变更后刷新 `contract-profile.tsv:4` 的 `sha16` 钉，并重跑 `cargo t auto-test-cases case-pilot` 取得 43/43 PASS（以及后续批量回归全绿）。
+
+## D-BATCH-03-S07-STDLIB-PIN — PLAN-1368 规范增量后 S-07 收据钉过期（CLOSED，2026-12-18 PLAN-1370 首败，2026-12-21 PLAN-1400 批量复验）
+
+- **2026-12-19 M3 独立修复**　已核四份规范原义务并修复 18 个引用（`4d39dd56b5`）。组内另有两条 AAC 文档旧摘要，已在 `63068839be` 修复。最终 p985 9/9、auto-test-cases 43/43、ace-adapters 130/130。见[复验记录](../reviews/m3-quality-2026-12-19.md)。保留原首败。
+
+- **2026-12-21 批量复验**　[1400 交付记录](archive/1400-m35-windows-native-abi-acceptance.md)与[批量收据](.last-batch-regression.json)一致。`3d0aafb620` 上 `cargo t all` 35/35 调用、36/36 组、1,674/1,674 执行通过，含 `auto-test-cases + case-pilot` 43/43。`gate_passed=true`，`results.json` SHA-256 `a1a04b54b33e52497e3f7a144a1b7125c6e6e3e6e1591b8627cc14a81749fea9`。
 
 - 现象：2026-12-18 `cargo t all` 批次的 `auto-test-cases` 5/41 红（f9486 快照），全为 `obligation_ledger::tests::p985_*`：`crates/auto-lang/test/cases/ace-m2/m2-cert-985/ab-obligations.tsv:57` 的 `S-07` 钉 `docs/specs/ace-migration/m2-stdlib-data.md` 仍为 `9c71d3d15809c996`，实际 SHA-256 `c909a8acb8f5c92257615b9001c471ee8159d7d95badff969f54eb81c0dc18b8`。
 - 归因：该规范在 PLAN-1368 归档提交 `4b08a0e4a7` 追加 §10（+5 行）后未同步收据钉；PLAN-1370 未触及该规范/账本，亦无产品代码改动。
@@ -7910,7 +7970,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **A. 产品既有缺口（迁移如实保留，`32dca46` 原源即如此；前 3 项会让真实 API 的工具调用流程被拒收）**：
   1. `runtime/agent.at` Anthropic 轨把 `tool_result` 消息排在 assistant `tool_use` 之前（`append_tool_result` 先于循环末的 `append_assistant`）；forge 路径同序。
   2. OpenAI 轨 `arguments` 发的是 JSON 对象而非 JSON 字符串（`build_openai_request_body`）。
-  3. `json_helpers.json_escape` 不转义 ``：读 CRLF 文件后请求体含裸控制字符，成为非法 JSON，并连带使 OpenAI 轨消息翻译得到空历史。
+  3. `json_helpers.json_escape` 不转义 `
+`：读 CRLF 文件后请求体含裸控制字符，成为非法 JSON，并连带使 OpenAI 轨消息翻译得到空历史。
   4. `GET /api/forge/chats/sessions` 与历史消息的序列化是写死的空列表桩。
   5. `delete_forge_session`/`rename_forge_session`/`open_project`/`close_project` 有路由无处理分支（落到 200 兜底）。
 - **B. 适配遗留差异（`f0c740f`/`2d33b3c` 相对旧运行时，未修）**：
@@ -8406,3 +8467,120 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - `crates/auto-lang/test/cases/ace-m2/aac-baseline-1044/contract-profile.tsv` 的 11 个身份中，63068839be 时全部吻合。6be234d5c0 和 350d496cc1 中设计 59、AAC 路线、source/mod.rs、hir.rs、auto-source.at 已失配。原值依次 9C1280042AD15C33、F239FEA5BC83192E、E330ABDF3C36E8BA、3BDDB1926F052063、90596E57B4DD2567。实际 A85FF540C46BF13E、702CDC68452CC9B1、A1CD2F97B0339B95、AC1EF518DA89A610、E4B9350B6E0EF9D3，1415 后最后一项为 F5D5B424D6FB9820。
 - 交 1044 与前端维护方按历史变更核原合同。保留 985 冻结收据、完整 16 位匹配、分母和全部反控，确认适用后才可重绑。关闭需同版核 11 项身份、原六项及完整 auto-test-cases，更新 W1 和 W4 分项。
 - [1416 §9](archive/1416-aac-baseline-identity-reconciliation.md) · 3167f093cf 已合入。复核全部 11 个身份及 985 冻结段，保留路径、严格长度和原反控。原 43 个键全部通过。W1、W4 已登记。
+
+## D-M35-OS112-LAUNCHER-AV — `028-launcher` AV 调用缺失的 `process.spawn`（CLOSED，2026-12-24，PLAN-1420 登记，OS-113 完成 Spark 复验）
+
+- **现象**：`OS-112` Spark Linux/ARM64 `linux-r2` 实测披露 `028-launcher` AV 回归（涉及 `OS-105` 历史 `已验` 第 72 行退化及第 75 行 `未验`）；stderr 报 `app::app:1861:20` 调用 `process.spawn(...)`（AV 轨无 `process` 宿主绑定）。历史 `plan-105-spark-ledger.json` 保持只读不改写。
+- **owner**：`auto-launcher`（`ca9de3b285`）。
+- **关闭条件**：移除或替换 `src/front/app.at:1861` 的 AV `process.spawn` 依赖，在 Spark 复验 `028-launcher` AV 独立窗与 RQ（第 72/75 行）。
+- **关闭记录**　[OS-113 §3](../../../auto-os/docs/reports/plan-113.md) 在 `auto-launcher@49a4b79d` 限定已安装入口的进程调用分支，并清理隐藏态残留输入。Linux/ARM64 第 72、75 行和 A2R 对照 77、79 均通过。
+
+## D-M35-OS112-CONFIG-A2R-SD03 — `os-config` A2R 校验脚本传入已禁用的 `AUTOTERM_ENGINE_DLL`（CLOSED，2026-12-24，PLAN-1420 登记，OS-113 完成 Spark 复验）
+
+- **现象**：`OS-112` Spark Linux/ARM64 实测披露 `os-config` A2R 第 143/145 行跨仓集成回归：`auto-os-config@ebdc161` 的 `verify_spark_settings.py` 传入 `AUTOTERM_ENGINE_DLL`，被 `PLAN-1445 SD-03` 打包态校验（`engine.rs:906`）拒绝。以 `--native-lib` 密封且去掉该环境变量的正例已在 Linux 探针与 Aunix/ARM64 来宾 `desktop-apps-03` 通过。
+- **owner**：`auto-os-config` / 制包链（`ebdc161c34`）。
+- **关闭条件**：更新 `verify_spark_settings.py` 与制包调用以使用随包密封 `--native-lib` 且不传 `AUTOTERM_ENGINE_DLL`，在 Spark 复验 `os-config` A2R 第 143/145 行。
+- **关闭记录**　[OS-113 §3、§4](../../../auto-os/docs/reports/plan-113.md) 使用 `auto-os@00ffb145` 和 `auto-os-config@30ca3d95`，第 143、145 行、5 项侧车负控及来宾 PTY 均通过。Config 变基后以 `0b9445f5` 交付，补丁等价。两项 Spark 关闭记录均不代签 Win 端的采用版本。
+
+## D-BATCH-1420-WEB-SUBSTR-TEST — `4eac70aa57` 变更 `substr` 发射后 `auto-generation-core` 断言过期（CLOSED，2026-12-24 PLAN-1420 首败与 Windows 回签）
+
+- **现象**：2026-12-24 `PLAN-1420` `T-07` Windows 主检出单实例 `cargo t all`（`master@e12e4d24b8`，`34/35 PASS, 1 FAIL`，`1,681` 执行，`gate_passed=false`）唯一失败组为 `auto-generation-core`（62/63）：`shared_generation::backend_diagnostic_tests::web_legacy_text_uses_end_or_length_and_preserves_log_calls`（`crates/auto-generation-core/src/shared_generation.rs:1068`）仍断言 `str_substr(&(text), start, other)`。
+- **归因**：提交 `4eac70aa57`（`fix(plan-041): align a2r web emitter with AV string/time/hash semantics`）有意将 `crates/a2x-rust/src/web_lib.rs:2923-2928` `"substr"` 发射改为 Unicode 标量语义 `({r_str}).chars().skip(({from}).max(0) as usize).take(({len}).max(0) as usize).collect::<String>()`，未同步更新该旧断言（同一提交还漏同步 `Cargo.lock` 中 `a2r-std` 的 `chrono`，已由独立 L0 提交 `9fbe2dd587` 修复）。`PLAN-1420` 保持零代码与零测试修改。
+- **owner**：`a2x-rust` web emitter / `plan-041` 维护方。
+- **关闭条件**：在独立 worktree 中对齐该测试断言（或发射语义），通过 `cargo t auto-generation-core` 63/63 及下轮批量回归。
+- **复验关闭**　1440 r2 修复了断言（当前主线 `6074fe1d29`），Linux 61/61。Windows `36222dac65` 的 [`cargo t all` 收据](.last-batch-regression.json)显示 `auto-generation-core` 63/63 通过，包含上述原失败用例。共 1,681 项，34/35 调用通过，退出 1。唯一失败组为 `auto-test-cases + case-pilot`，按 `D-BATCH-1440-AACE-DESIGN59-PIN` 独立跟踪。
+
+## D-BATCH-1440-PLAN041-SUBSTR-ASSERT — plan-041 改了 `substr` 降级，跨 crate 断言未同步（CLOSED，2026-12-24，PLAN-1440 r2）
+
+- **现象**：2026-12-24 PLAN-1440 到期 `cargo t all` 批次（Spark Linux aarch64，`master@e5ae770c9`）`auto-generation-core` 59/61，失败 `shared_generation::backend_diagnostic_tests::web_legacy_text_uses_end_or_length_and_preserves_log_calls`：断言 `rust.contains("str_substr(&(text), start, other)")` 不成立，实际生成为 `(text).chars().skip((start).max(0) as usize).take((other).max(0) as usize).collect::<String>()`。
+- **归因**：提交 `4eac70aa5`（`fix(plan-041): align a2r web emitter with AV string/time/hash semantics`，2026-12-22）把 `crates/a2x-rust/src/web_lib.rs` 中 `substr` 的降级由 `a2r_std::str::str_substr(..)` 改为内联写法，未更新另一 crate 的这条断言。`shared_generation.rs` 自 1419 覆盖提交 `73cafd8f87` 起未改。代码生成与平台无关，1419 批次（Windows）该项为绿，故判为 `master` 上 1419 之后的产品线回归，不是 Linux 平台差异。**未裁定**应改断言还是改发射器：需 plan-041 维护方确认内联写法即预期语义。
+- **owner**：plan-041 / `a2x-rust` Web 发射器维护方。
+- **关闭条件**：确认 `substr` 预期降级后，同步 `backend_diagnostic_tests` 断言或回退发射器，`cargo t auto-generation-core` 61/61 PASS。
+- **关闭**：PLAN-1440 r2（`master@d8c5c19db`）把断言改为 plan-041 之后的标量降级写法，并加 `!contains("str_substr(")`。Linux 批次 `auto-generation-core` 61/61 PASS。
+
+## D-BATCH-1440-A2R727-LINUX-QUEUED-DEADLINE — Linux 上排队 job 到期返回 `Transport` 而非 `Timeout`（OPEN，2026-12-24 PLAN-1440 batch 观测；Linux 侧已由 PLAN-1440 r2 修复，待 Windows 复验）
+
+- **现象**：同批次 `a2r-std` 118/119，失败 `http::client::tests::plan727_execute_queued_deadline_bounded`：期望 `Err(Timeout)`，实际 `Err(Transport("error sending request for url (http://127.0.0.1:…/queued)"))`。隔离重跑 3 次全部失败，不是时序抖动。
+- **归因**：`crates/a2r-std/src/http/client.rs` 自 1419 起未改（窗口内 `4eac70aa5` 只动了该 crate 的 `Cargo.toml` 与 `time.rs`），1419 Windows 批次为绿。属 Linux 上既有的行为差异，首次由 Linux 批次暴露；是否为产品缺陷（排队期限的错误分类）**未定论**，未深入传输层。
+- **owner**：`a2r-std` HTTP 客户端维护方。
+- **关闭条件**：定位 Linux 上排队期限路径的错误映射，修正后 Linux 与 Windows 上该测试均 PASS。
+- **进展（2026-12-24，PLAN-1440 r2）**：根因是测试夹具而非产品映射——桩服务器只接受一次连接，job1 到期释放许可后监听已退出，job2 得 `ECONNREFUSED` → `Transport`。夹具改为循环接受并保持连接后，job2 走到自己的期限得 `Timeout`；产品 `client.rs` 未改。Linux PASS（`master@d8c5c19db`）。关闭条件中的 Windows 一侧未执行，故保持 OPEN。
+
+## D-BATCH-1440-WINDOWS-ONLY-TESTS — 七项测试隐含 Windows 假设，在 Linux 上必然失败（OPEN，2026-12-24 PLAN-1440 batch 观测；Linux 侧已由 PLAN-1440 r2 修复，待 Windows 复验）
+
+- **现象**：同批次 7 项，1419 Windows 批次全部为绿，相关 crate 在窗口内无代码变更：
+  - `auto-project-model` · `generation_request_tests::t02_v02_paths_resolve_against_root`：断言 `"E:/abs"` 原样透传，Linux 上得到 `proj/ui/E:/abs`（盘符路径不是绝对路径）。
+  - `auto-generation-core` · `generated_build::plan910_tests::context_uses_managed_stack_flag_and_respects_user_override`：断言链接参数含 `-Clink-arg=/STACK:268435456`（MSVC 专用），Linux 上为 `None`。
+  - `auto-playground` · `notebook::tests::{test_notebook_actor_execute_and_result, test_notebook_actor_functions, p971_notebook_console_boundary_is_named, p971_v04_two_user_notebook_sessions_are_isolated}`：报 `ace.session/host-unregistered`。`crates/auto-playground/src/ace_runtime.rs` 的 `ensure_session_host()` 在 `cfg(not(windows))` 下按设计返回 `false`（ACE 桥仅 Windows 有实现），而这四项假设宿主可用。
+  - `auto-api-gen` · `api_gen::tests::plan734_tauri_mock_dispatcher_invokes_generated_command`：mock IPC 报 `echo not allowed. Plugin not found`。tauri mock 在 Linux 上的行为差异，**根因未深挖**。
+- **归因**：测试的平台假设，非 `master` 窗口内回归。后果是 Linux 整仓批次无法全绿。
+- **owner**：各 crate 测试维护方；是否把 ACE 会话宿主桥接扩到 Linux 属设计决策。
+- **关闭条件**：逐项裁定——加 `#[cfg(windows)]`/平台分支、改为平台无关断言，或补齐 Linux 实现；裁定后 Linux 批次中这 7 项不再计红，且 Windows 批次保持为绿。
+- **进展（2026-12-24，PLAN-1440 r2，`master@d8c5c19db`）**：逐项裁定并落地——盘符路径、tauri mock 地址改为按平台取值；`/STACK` 测试的期望值随平台取值（产品本就只在 MSVC 注入）；4 项 notebook 测试加 `#[cfg(windows)]`（`ensure_session_host` 在非 Windows 按设计返回 false）。Linux 批次中这 7 项不再计红。关闭条件中的“Windows 批次保持为绿”未执行，故保持 OPEN。tauri mock 在 Linux 上报 `Plugin not found` 的根因仍未深挖（测试已不再依赖它）。
+
+## D-BATCH-1440-AUTO-APE-PYTHON-PATH — `auto-ape` 三项测试以 `python` 名 spawn，Spark 上不存在（CLOSED，2026-12-24，PLAN-1440 r2）
+
+- **现象**：同批次 `auto-ape` 37/40，失败 `tests::{managed_lsp_stdio_jsonrpc_lifecycle_sha256_and_permission_controls, process_task_streaming_truncation_timeout_cancel_and_revoke_reap, lsp_session_manager_deep_bridge_and_revoke_reap}`，均 `Io(Os { code: 2, kind: NotFound })`（`tests.rs:2198`、`:4027`、`:4853`）。
+- **归因**：测试以 `Some(&["python"])` 作为托管 LSP 可执行名；Spark 的 PATH 只有 `/usr/bin/python3`。环境配置问题，非代码回归。
+- **owner**：`auto-ape` 测试维护方 / Spark 环境配置。
+- **关闭条件**：提供 `python`（如 `python-is-python3`）或让测试按平台探测解释器名后，`cargo t auto-ape` 40/40 PASS。
+- **关闭**：PLAN-1440 r2（`master@d8c5c19db`）让测试按平台取解释器名（常量 `PY`，11 处）。Linux 批次 `auto-ape` 40/40 PASS；未改 Spark 环境。
+
+## D-BATCH-1440-WEB-MIGRATION-HISTORY-PIN — 治理测试钉住的历史提交不在本克隆（OPEN，2026-12-24 PLAN-1440 batch 观测）
+
+- **现象**：同批次 `web-delivery-controls` 18/19，`test_four_repository_fixed.FourOwnerControls.test_combined_migration_requires_all_current_passes` 报 `git show e45399a633a1dcf74f70943cf2d2c663791589a6:scripts/full-regression-language-ids.txt` 退出码 128。
+- **归因**：`scripts/test-governance/test_identity_migrations.py` 按迁移文档的 `source_commit` 读取原始清单并核对 SHA-256；Spark 这份克隆没有该提交（非浅克隆，`git fetch origin` 后仍不可达，本地与远端 `master` 同为 `e5ae770c9`）。同一 `master` 在 Windows 上通过，说明那台仓库持有该对象。检出历史不完整，非代码回归。
+- **owner**：测试治理维护方 / Spark 检出。
+- **关闭条件**：取回该提交（或由维护方重绑 `source_commit` 为现行历史可达的等价提交）后，`web-delivery-controls` 19/19 PASS。
+
+## D-BATCH-1440-AACE-DESIGN59-PIN — AAC 1044 的 Design 59 与路线图摘要失配（CLOSED，2026-12-25 PLAN-1456 两线落地）
+
+- **2026-12-25 排期**　[1456](archive/1456-m4-aace-baseline-reconciliation.md) 负责两线核准与修复，交 [1454](archive/1454-m4-aace-joint-signoff.md) V-05 签收复验和 [1455](1455-m4-aace-mainline-integration.md) V-05 合流树复核。立案时未关闭。
+- **2026-12-25 关闭（[1456 报告](../reports/plan-1456.md)，独立复审 `pass`）**　主线 `master@802916714b`（修复提交 `2a73289e1f`）重绑 Design 59 → `E4FF16CA7A1D0DDE`、AAC 路线 → `31CBADF9B3659172`；研发线 `aace-dev@a6e6c78749` 只重绑 AAC 路线 → `EC482BCCD7D5BA0D`，Design 59 保持 `1345DE82F8F2A4FF`。11 项身份在两线落点逐项复算一致，985 收据前 6217 字节未变，校验器未放宽；两线 `cargo t auto-test-cases case-pilot` 各 45/45。关闭条件中的合同义务、采用版本、冻结段与反控均已核；后续批次与 1454 重冻后的 V-05 复验、1455 合流树复核属各自收尾，不回写本条。
+
+- **现象**：PLAN-1440 r2 合入后的整仓批次（Spark Linux aarch64，`master@d8c5c19db`）`auto-test-cases+case-pilot` 37/44，失败 `aac_baseline::tests::{v01..v06, roadmap_pin_rejects_stale_tampered_or_missing_row_and_restores}` 共 7 项：`profile.identity.design59: identity docs/design/59-aac-native-bootstrap-and-compiler-subject.md sha256 mismatch: pinned 1345DE82F8F2A4FF actual e4ff16ca7a1d…`。
+- **归因**：提交 `eac3a827c`（`docs(aace): accept M4-M8 on Spark and gate dual-track product migration on M8.5`，2026-12-24）修改了该设计文档（3 行），未同步基线配置里钉住的 sha16。与 PLAN-1440 r2 的改动无关（r2 只动测试代码，不触及 `auto-test-cases` 与该文档）；上一批（`master@e5ae770c9`）该组为绿。
+- **2026-12-24 Windows 复核**　[1420](../reports/plan-1420.md) 冻结版 `e12e4d24b8` 的 11 项身份一致，含 M2-A 收据的 6,217 字节冻结段。签收后 `4b723c63c4`（原记录 `eac3a827c`）调整了两份文件。`master@36222dac65` 的 [1044 合同](../../crates/auto-lang/test/cases/ace-m2/aac-baseline-1044/contract-profile.tsv)第 3、4 行分别为 Design 59 `1345DE82F8F2A4FF` → `E4FF16CA7A1D0DDE`、AAC 路线图 `AD89A6904D953C7A` → `31CBADF9B3659172`。44 项中 37 项通过，7 项都先报 Design 59。第二处由逐文件核对发现。
+- **责任与范围**　按用户裁定转交 [AACE 研发线](../design/78-v06-aace-and-product-architecture.md#aace-dev)的 AAC 基线维护方。`aace-dev@3833e43316` 的 Design 59 一致，路线图为 `788A30D4072F37B0` → `EC482BCCD7D5BA0D`。两线分别核对，不直接互抄摘要。主线保留失败，M3/M3.5 按原候选收尾。
+- **关闭条件**　逐条核准合同义务及采用版本，保持 985 冻结段和拒绝篡改、缺行、过期值的反控有效。复核 [AAC 校验器](../../crates/auto-test-cases/src/aac_baseline.rs) 的路线图负控，按分支复验 `cargo t auto-test-cases case-pilot`（当前主线 44 项）及后续批次。产品线采纳时另核对应结果。
+
+## D-M4-1454-M4CE-PRODUCER-ADMISSION — `m4-checked-events` 外部入口接纳对照包与旧清单（CLOSED，2026-12-25 PLAN-1454）
+
+- **现象**：真实外部命令 `tests/aac-syntax/examples/m4-checked-events.rs`（M4CE/1）以 `prepare-gen1-baseline` 的 `baseline-a2r` 目录为 `--gen1` 时退出 0 并写出身份，1450 `verify_external.py` 84/84；把 `compile.manifest` 换成旧两行并删收据、工具清单后同样 84/84；UI-290 `m4_aace_checked_events` 与 UI-291 `m4_aace_component_event_arguments` 以该目录连同其身份各 10/10 通过。错身份、禁用生产方、换模式目录均被正确拒绝。
+- **归因**：SD-01（1449）规定 `baseline-a2r` 不被正常消费者接纳、`m4_checked_events` 须核 v3 与公开模式。库内 `m4_checked_events::admit_at` 已实现；外部命令的 `load_producer` 只读清单前两行与可执行件摘要，未接共享准入。1449 复审 F-03 仅核了库内读取者。
+- **owner**：AACE 研发线，1449/1450 交付面（`m4-checked-events` 外部入口）。
+- **关闭条件**：外部入口经共享准入拒绝 `baseline-a2r` 与非 v3 清单并有永久反例；更新组合标识后重放 1450 外部矩阵与 UI-290、291；由 [1454](archive/1454-m4-aace-joint-signoff.md) 复验签收。
+- **2026-12-25 处置**　PLAN-1454 在案内修复：`plan-1454-dev@aabbd5ee3e`，外部命令经共享准入拒绝对照包与非 v3 清单，带永久反例；独立聚焦复审确认关闭。已合入 `aace-dev@aabbd5ee3e`，关闭。
+
+## D-M4-1454-LSP-COMPONENT-CONFIG — LSP 生成版诊断对组件源无适用配置（CLOSED，2026-12-25 PLAN-1454 r3）
+
+- **现象**：`m4-project-check` 的 `rules-v1` 遇到节点级箭头处理器形式（1450 组件样本、UI-291 样本）时，5 行文件返回 9 条错位语法诊断并耗时 24.2 s；再加 `view` 即 `M4PC/1 failed check-error`、`av-resource ExecutionWall`（30.6 s），无诊断。AGE Counter 样本（`on {}` 形式）13.1 s，逼近 `auto-lsp` 默认 15 s 预算。真实 LSP 进程因此无法对未保存的事件坏实参给出定位。
+- **归因**：诊断后端的配置集不含适用于组件源的配置，也未对不适用的配置快速具名拒绝。最小复现与探针见 1454 §9。
+- **owner**：1440/1431（`m4-project-check` 配置集）会同 1429 的配置适用性。
+- **关闭条件**：诊断后端提供适用于组件源的配置或对不适用配置快速具名拒绝；真实 LSP 进程重放未保存坏实参定位与修复清空通过；由 [1454](archive/1454-m4-aace-joint-signoff.md) 复验签收。
+- **2026-12-25 定性补充**　即使采用后端支持的 `on {}` 处理器形式，错实参数量、未知消息、类型不符的实参也只报参数未解析或撞 30 s 执行墙：`m4-project-check` 的检查止于绑定阶段，不做事件实参类型检查，且锁定的 `aac` 配置不含组件源。
+- **2026-12-25 关闭（PLAN-1454 r3，`aace-dev@a62544e3e8`）**　`m4-project-check` 按 `config` 绑定 `rules-v1`/`rules-age-component-v1`/`rules-age-package-v1` 三个 1429 锁定 profile，物化前具名拒绝 `config-unknown`/`config-mismatch`（退出码 2），并接入共享声明审计与逐条发送实参类型检查。`m4-project-check` 22/22（7 条新增 V-06 均 ≤ 10.000 s）、真实 `auto-lsp` `lsp_event_probe_r3.py` 7/7、UI-289/290/291 各 10/10 经独立终审 `pass` 并快进合入 `aace-dev@a62544e3e8`。锁定生成 profile 与手写 `aac` 文法的子集差异另列开放债务 `D-M4-1454-LOCKED-PROFILE-SUBSET`。
+
+## `ace-aac-frontend` 固定组在 `aace-dev` 上依赖未成文的 Gen1 预制（PLAN-1441 发现，2026-12-24）
+
+- **现象**：PLAN-1430 落地后，`aace-dev` 上不带 `AAC1053_GEN1_DIR` 运行固定组 `ace-aac-frontend`，12 例 `m4::checked_events::*` 在 `tests/aac-syntax/tests/m4/checked_events.rs` 以具名准备错误失败（"prepare the Gen1 compile entry … and set AAC1053_GEN1_DIR"）。1430 的报告只写"测试外的显式阶段"，可复跑的命令只留在已删减的材料目录日志里。
+- **影响**：后续每个合入 `aace-dev` 的计划在自己的变基复验里都会看到这 12 例红，需要自行找到配方。
+- **复跑配方**（PLAN-1441 在 `eef2784946` 上实测，`plan-artifacts/plan-1441/probe/gen1_chain.sh`，配方随材料目录删除）：`cargo build --locked --offline --profile runtime-dev --target aarch64-unknown-linux-gnu -p ace-collections-runtime -p ace-text-runtime -p ace-sched-runtime`；`cargo build --locked --offline -p ace-aac-bridge -p ace-aac-gen1-conformance --bin gen1-worker --bin prepare-gen1 --bin ace-aac-bridge`；`objcopy --strip-debug` 复制 `ace-aac-bridge`、`gen1-worker`；导出 `ACE_AAC1053_BRIDGE`、`ACE_AAC1053_WORKER`、`ACE_AAC_COLLECTIONS_LIB=<target/aarch64-unknown-linux-gnu/runtime-dev/libace_collections_runtime.a>`、`ACE_PREPARE_GEN1_COMPILE_ONLY=1`，`ulimit -s 32768`，`target/debug/prepare-gen1 <新绝对目录>`（约 85 秒）；运行组时导出 `AAC1053_GEN1_DIR=<该目录>`。源码 fingerprint 变化后需重建。
+- **建议**：把这段配方写进固定测试驱动的准备阶段或 1430 的规范小节；是否让这 12 例在缺入口时按"裁定排除"而非失败上报，由 1430 负责人裁定。
+- **owner**：PLAN-1430 负责人 / `fixed-tests.py` 维护方。
+- **关闭条件**：`aace-dev` 上按成文步骤一步准备即可让 `ace-aac-frontend` 全绿，且步骤记录在仓内文档而非材料目录。
+
+## D-M4-1454-LOCKED-PROFILE-SUBSET — 锁定生成 profile 是手写 `aac` 文法的子集（OPEN，2026-12-25 PLAN-1454 r3 登记）
+
+- **现象**：1450 的 `tests/aac-syntax/examples/m4-checked-events/samples/component-selectday/main.at` 含组件旁 `type Cell { … }` 记录声明、`child { onclick: … }`、`if` 表达式作发送实参等写法。逐个实测 1429/1451 锁定的 8 个生成 profile（含 `age-component`、`age-package`）均拒绝该样本：`age-h0` 13.8 s 返回 4 条语法错误，其余 7 个在错误恢复上撞 30 s 执行墙。
+- **归因**：该样本在 1450 中由 Gen1 的手写 `aac` 文法接受，与 1429/1451 锁定的生成 profile 同名不同物；而手写通道在 AV 解释执行宿主（`m4-project-check`）中不可运行（最简 `fn main() int { return 1 }` 亦在约 77 s 耗尽 20 亿步 `InstrSteps`；原生夹具编译后为 17 ms）。
+- **owner**：1429/1451 文法与生成包重锁维护方。
+- **关闭条件**：在独立跟进计划中补齐 `grammars/auto-source.at` 缺失写法并重新生成、重锁八配置与六角色样本（40+30 文件），随后通过 `m4-project-check --config rules-age-component-v1` 重放 1450 `component-selectday` 样本并通过。当前 `component-selectday` 继续由 1450 `m4-checked-events`（84/84）与 UI-291（10/10）验收。
+
+## D-M4-1455-AUTOPARSER-1436-EOF — 冻结 `auto-parser@c72274ca` 未移植 PLAN-1436 根帧 EOF 尾随 trivia flush（OPEN，2026-12-25 PLAN-1455 r2 登记）
+
+- **现象**：M4 合流树（`master` 含 PLAN-1436 + `aace-dev` 锁定 `auto-parser@c72274ca`）上，`m4::generated_profiles::v01_profile_config_document` 与 `v01_external_reopen_config_document` 在 CST 原始字节比对上仅差 3 行：EOF 尾随换行叶 `n1048576~:[34,35) exp=0 f=[]` 在生成版中归属嵌套帧 `n2097192:[27,34)`（`f=[-1,-1,]`，根 `n2097152` 为 `f=[-1,]`），而在合流后的 Rust `ace-syntax-runtime` 中归属根帧 `n2097152:[0,34)`（`f=[-1,-1,]`，`n2097192` 为 `f=[-1,]`）。其余 7 个生成配置、零诊断、10 列 AST 行、`cfg-pair` 角色行、`n_rules` 与 `n_domain_roles` 均完全一致。
+- **归因**：`master` 的 PLAN-1436（`e0ed4efab2`，D-1435-02）将 `crates/syntax-runtime/src/parse/mod.rs` 的 `end_list_step` 改为仅 `self.stack.len() == 1 && self.peek().is_none()` 时在 EOF flush 尾随 trivia；而冻结消费的 `auto-parser@c72274ca` 中 `crates/auto-parser-dialect/src/aace_codegen.rs:5260` 的 `p_end_list_step` 仍为无条件 `if (ti < 0 && mc.get(12) > 0)`（缺少 `top == 0 &&`）。
+- **owner**：`auto-parser` AACE codegen 维护方 + `auto-lang` 生成包重锁维护方。
+- **暂行守卫（PLAN-1455 r2，用户裁定选项 1）**：仅对 `config == "config-document"` 使用精确 3 行守卫 `assert_config_document_cst_parity_or_1436_eof_trivia`（正向兼容原始相等，且单测 `v01_config_document_1436_eof_trivia_guard_rejects_other_diffs` 证明任何其他 CST 差异立即拒绝）；其余 7 个配置与所有 10 列 AST/角色断言保持不变。
+- **关闭条件**：在 `auto-parser` 另案为 `p_end_list_step` 补齐 `top == 0 &&`，重新生成并重锁 `auto-lang` 八配置与六角色样本（40+30 文件），随后移除 `tests/aac-syntax/tests/m4/generated_profiles.rs` 中的暂行守卫并恢复 `config-document` 原始逐字节 `assert_eq!`。

@@ -450,6 +450,422 @@ pub fn mkdir_all(path: &str) -> i32 {
     create_dir(path)
 }
 
+// ═══════════════════════════════════════════════════════════
+// PLAN-054: Binary Asset Read, Validation & Exclusive Create
+// ═══════════════════════════════════════════════════════════
+
+const MAX_ASSET_BYTES: u64 = 25 * 1024 * 1024;
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    let digest = hasher.finalize();
+    let mut out = String::with_capacity(64);
+    for b in digest {
+        use std::fmt::Write as _;
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
+}
+
+fn b64_encode(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((n >> 12) & 0x3f) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((n >> 6) & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(n & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+fn b64_decode(input: &str) -> Result<Vec<u8>, &'static str> {
+    let mut vals: Vec<u8> = Vec::with_capacity(input.len());
+    let mut pad = 0usize;
+    for b in input.bytes() {
+        if b.is_ascii_whitespace() {
+            continue;
+        }
+        if b == b'=' {
+            pad += 1;
+            vals.push(0);
+            continue;
+        }
+        if pad > 0 {
+            return Err("invalid-base64-padding");
+        }
+        let v = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return Err("invalid-base64-char"),
+        };
+        vals.push(v);
+    }
+    if vals.len() % 4 != 0 || pad > 2 {
+        return Err("invalid-base64-len");
+    }
+    let mut out = Vec::with_capacity((vals.len() / 4) * 3);
+    for (ci, chunk) in vals.chunks_exact(4).enumerate() {
+        let is_last = (ci + 1) * 4 == vals.len();
+        let n = ((chunk[0] as u32) << 18)
+            | ((chunk[1] as u32) << 12)
+            | ((chunk[2] as u32) << 6)
+            | (chunk[3] as u32);
+        out.push(((n >> 16) & 0xff) as u8);
+        if !(is_last && pad >= 2) {
+            out.push(((n >> 8) & 0xff) as u8);
+        }
+        if !(is_last && pad >= 1) {
+            out.push((n & 0xff) as u8);
+        }
+    }
+    Ok(out)
+}
+
+fn validate_png(bytes: &[u8]) -> bool {
+    const SIG: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+    if bytes.len() < 8 + 12 + 13 + 12 || &bytes[..8] != SIG {
+        return false;
+    }
+    let mut pos = 8usize;
+    let mut saw_ihdr = false;
+    let mut saw_iend = false;
+    while pos + 12 <= bytes.len() {
+        let len = u32::from_be_bytes([bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]])
+            as usize;
+        let kind = &bytes[pos + 4..pos + 8];
+        let data_start = pos + 8;
+        let Some(data_end) = data_start.checked_add(len) else {
+            return false;
+        };
+        let Some(next_pos) = data_end.checked_add(4) else {
+            return false;
+        };
+        if next_pos > bytes.len() {
+            return false;
+        }
+        if !saw_ihdr {
+            if kind != b"IHDR" || len != 13 {
+                return false;
+            }
+            let w = u32::from_be_bytes([
+                bytes[data_start],
+                bytes[data_start + 1],
+                bytes[data_start + 2],
+                bytes[data_start + 3],
+            ]);
+            let h = u32::from_be_bytes([
+                bytes[data_start + 4],
+                bytes[data_start + 5],
+                bytes[data_start + 6],
+                bytes[data_start + 7],
+            ]);
+            if w == 0 || h == 0 {
+                return false;
+            }
+            saw_ihdr = true;
+        }
+        if kind == b"IEND" {
+            if len != 0 {
+                return false;
+            }
+            saw_iend = true;
+            break;
+        }
+        pos = next_pos;
+    }
+    saw_ihdr && saw_iend
+}
+
+fn validate_jpeg(bytes: &[u8]) -> bool {
+    if bytes.len() < 16 || bytes[0] != 0xFF || bytes[1] != 0xD8 {
+        return false;
+    }
+    let mut pos = 2usize;
+    let mut saw_sof = false;
+    while pos + 1 < bytes.len() {
+        if bytes[pos] != 0xFF {
+            return false;
+        }
+        while pos < bytes.len() && bytes[pos] == 0xFF {
+            pos += 1;
+        }
+        if pos >= bytes.len() {
+            return false;
+        }
+        let marker = bytes[pos];
+        pos += 1;
+        if marker == 0xD9 {
+            return saw_sof;
+        }
+        if marker == 0x01 || (0xD0..=0xD7).contains(&marker) {
+            continue;
+        }
+        if pos + 2 > bytes.len() {
+            return false;
+        }
+        let seg_len = u16::from_be_bytes([bytes[pos], bytes[pos + 1]]) as usize;
+        if seg_len < 2 || pos + seg_len > bytes.len() {
+            return false;
+        }
+        if matches!(marker, 0xC0 | 0xC1 | 0xC2 | 0xC3) {
+            if seg_len < 7 {
+                return false;
+            }
+            let h = u16::from_be_bytes([bytes[pos + 3], bytes[pos + 4]]);
+            let w = u16::from_be_bytes([bytes[pos + 5], bytes[pos + 6]]);
+            if w == 0 || h == 0 {
+                return false;
+            }
+            saw_sof = true;
+        }
+        if marker == 0xDA {
+            // Entropy-coded scan data follows until EOI (0xFF 0xD9).
+            let tail = &bytes[pos + seg_len..];
+            let has_eoi = tail.windows(2).any(|w| w == [0xFF, 0xD9]);
+            return saw_sof && has_eoi;
+        }
+        pos += seg_len;
+    }
+    false
+}
+
+fn inspect_media_kind(bytes: &[u8]) -> &'static str {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        if validate_png(bytes) {
+            "png"
+        } else {
+            "corrupt-png"
+        }
+    } else if bytes.starts_with(&[0xFF, 0xD8]) {
+        if validate_jpeg(bytes) {
+            "jpeg"
+        } else {
+            "corrupt-jpeg"
+        }
+    } else {
+        "other"
+    }
+}
+
+/// Read binary file bytes safely as a 6-line envelope:
+/// `status\nsize\nsha256\nmedia_kind\nnote\nb64`
+/// Refuses symlinks, directories, and oversized files (> 25 MiB).
+pub fn read_file_b64(path: &str) -> String {
+    let target = Path::new(path);
+    let meta = match std::fs::symlink_metadata(target) {
+        Ok(m) => m,
+        Err(e) => {
+            let status = match e.kind() {
+                std::io::ErrorKind::NotFound => "not-found",
+                std::io::ErrorKind::PermissionDenied => "perm-denied",
+                _ => "io-error",
+            };
+            return format!("{status}\n0\n\n\n{}\n", e);
+        }
+    };
+    if meta.file_type().is_symlink() {
+        return "symlink\n0\n\n\nrefusing to read symlink\n".to_string();
+    }
+    if meta.is_dir() {
+        return "is-dir\n0\n\n\ntarget is a directory\n".to_string();
+    }
+    if meta.len() > MAX_ASSET_BYTES {
+        return format!("too-large\n{}\n\n\nfile exceeds 25 MiB limit\n", meta.len());
+    }
+    let bytes = match std::fs::read(target) {
+        Ok(b) => b,
+        Err(e) => {
+            let status = match e.kind() {
+                std::io::ErrorKind::NotFound => "not-found",
+                std::io::ErrorKind::PermissionDenied => "perm-denied",
+                _ => "io-error",
+            };
+            return format!("{status}\n0\n\n\n{}\n", e);
+        }
+    };
+    let sha = sha256_hex(&bytes);
+    let kind = inspect_media_kind(&bytes);
+    let encoded = b64_encode(&bytes);
+    format!("ok\n{}\n{sha}\n{kind}\n\n{encoded}", bytes.len())
+}
+
+/// Inspect a base64 payload without touching disk:
+/// `ok|<size>|<sha256>|<media_kind>` or `err|0||<reason>`.
+pub fn b64_inspect(b64: &str) -> String {
+    match b64_decode(b64) {
+        Ok(bytes) => {
+            if bytes.is_empty() {
+                return "err|0||empty-payload".to_string();
+            }
+            if bytes.len() as u64 > MAX_ASSET_BYTES {
+                return format!("err|{}||too-large", bytes.len());
+            }
+            let sha = sha256_hex(&bytes);
+            let kind = inspect_media_kind(&bytes);
+            format!("ok|{}|{sha}|{kind}", bytes.len())
+        }
+        Err(why) => format!("err|0||{why}"),
+    }
+}
+
+/// Exclusive binary file creation (`OpenOptions::create_new(true)` / O_EXCL)
+/// with full write, `sync_all`, and disk readback SHA-256 verification.
+/// Never overwrites an existing file.
+/// Returns 4-line envelope: `status\nsize\nsha256\nnote`.
+pub fn write_b64_exclusive(path: &str, b64: &str) -> String {
+    let bytes = match b64_decode(b64) {
+        Ok(b) if !b.is_empty() => b,
+        Ok(_) => return "invalid\n0\n\nempty payload".to_string(),
+        Err(why) => return format!("invalid\n0\n\n{why}"),
+    };
+    if bytes.len() as u64 > MAX_ASSET_BYTES {
+        return format!("too-large\n{}\n\npayload exceeds 25 MiB limit", bytes.len());
+    }
+    let target = Path::new(path);
+    if let Some(parent) = target.parent() {
+        if !parent.as_os_str().is_empty() {
+            if let Err(e) = std::fs::create_dir_all(parent) {
+                let status = if e.kind() == std::io::ErrorKind::PermissionDenied {
+                    "perm-denied"
+                } else {
+                    "io-error"
+                };
+                return format!("{status}\n0\n\n{e}");
+            }
+        }
+    }
+    let expected_sha = sha256_hex(&bytes);
+    let mut file = match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(target)
+    {
+        Ok(f) => f,
+        Err(e) => {
+            let status = match e.kind() {
+                std::io::ErrorKind::AlreadyExists => "exists",
+                std::io::ErrorKind::PermissionDenied => "perm-denied",
+                _ => "io-error",
+            };
+            return format!("{status}\n0\n\n{e}");
+        }
+    };
+    if let Err(e) = file.write_all(&bytes).and_then(|_| file.sync_all()) {
+        drop(file);
+        let _ = std::fs::remove_file(target);
+        return format!("io-error\n0\n\n{e}");
+    }
+    drop(file);
+    // Read back from disk and verify exact bytes & SHA-256.
+    match std::fs::read(target) {
+        Ok(got) if got.len() == bytes.len() && sha256_hex(&got) == expected_sha => {
+            format!("ok\n{}\n{expected_sha}\n", got.len())
+        }
+        Ok(_) => {
+            let _ = std::fs::remove_file(target);
+            "verify-failed\n0\n\ndisk readback mismatch".to_string()
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(target);
+            format!("verify-failed\n0\n\n{e}")
+        }
+    }
+}
+
+#[cfg(test)]
+mod plan054_asset_fs_tests {
+    use super::*;
+
+    fn minimal_png() -> Vec<u8> {
+        // Valid 1x1 red PNG
+        let mut out = Vec::new();
+        out.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+        // IHDR: 1x1, 8-bit RGB (color type 2)
+        out.extend_from_slice(&13u32.to_be_bytes());
+        out.extend_from_slice(b"IHDR");
+        out.extend_from_slice(&1u32.to_be_bytes());
+        out.extend_from_slice(&1u32.to_be_bytes());
+        out.extend_from_slice(&[8, 2, 0, 0, 0]);
+        out.extend_from_slice(&0x907753DEu32.to_be_bytes());
+        // IDAT
+        let idat: [u8; 12] = [0x08, 0xD7, 0x63, 0xF8, 0xCF, 0xC0, 0x00, 0x00, 0x03, 0x01, 0x01, 0x00];
+        out.extend_from_slice(&(idat.len() as u32).to_be_bytes());
+        out.extend_from_slice(b"IDAT");
+        out.extend_from_slice(&idat);
+        out.extend_from_slice(&0x18DD8D0Bu32.to_be_bytes());
+        // IEND
+        out.extend_from_slice(&0u32.to_be_bytes());
+        out.extend_from_slice(b"IEND");
+        out.extend_from_slice(&0xAE426082u32.to_be_bytes());
+        out
+    }
+
+    #[test]
+    fn plan054_exclusive_create_never_overwrites_and_reads_back_verified() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("plan054_fs_{}_{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = minimal_png();
+        let b64 = b64_encode(&png);
+        let target = dir.join("diagram.png");
+        let tstr = target.to_str().unwrap();
+
+        let insp = b64_inspect(&b64);
+        assert!(insp.starts_with("ok|"), "{insp}");
+        assert!(insp.ends_with("|png"), "{insp}");
+
+        let w1 = write_b64_exclusive(tstr, &b64);
+        let p1: Vec<&str> = w1.split('\n').collect();
+        assert_eq!(p1[0], "ok", "{w1}");
+        assert_eq!(p1[1], png.len().to_string());
+
+        // Second exclusive create on same path MUST refuse with "exists" and keep original bytes!
+        let other_b64 = b64_encode(b"DIFFERENT BYTES");
+        let w2 = write_b64_exclusive(tstr, &other_b64);
+        let p2: Vec<&str> = w2.split('\n').collect();
+        assert_eq!(p2[0], "exists", "{w2}");
+        assert_eq!(std::fs::read(&target).unwrap(), png);
+
+        // Read back via read_file_b64
+        let rd = read_file_b64(tstr);
+        let rparts: Vec<&str> = rd.split('\n').collect();
+        assert_eq!(rparts[0], "ok");
+        assert_eq!(rparts[3], "png");
+        assert_eq!(rparts[5], b64);
+
+        // Corrupt PNG detection
+        let bad = dir.join("corrupt.png");
+        std::fs::write(&bad, b"\x89PNG\r\n\x1a\nTRUNCATED").unwrap();
+        let rd_bad = read_file_b64(bad.to_str().unwrap());
+        let bparts: Vec<&str> = rd_bad.split('\n').collect();
+        assert_eq!(bparts[0], "ok");
+        assert_eq!(bparts[3], "corrupt-png");
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}
+
 #[cfg(test)]
 mod read_text_range_687_tests {
     use super::read_text_range;

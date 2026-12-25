@@ -536,9 +536,11 @@ print(hashlib.sha256(payload).hexdigest())
 
 <a id="w-handoff"></a>
 
+**2026-12-24 · 使用范围。** M3.5 按本节原分工。AACE 的 M4～M8 只在 Spark 本机开发、复审与签收，模板只用于登记平台影响，不逐案发包或回签。M8.5 按[分站清单](../design/strategy/v06-m4-m13-platforms.md#m85)执行，在 B 通过后集中交 Windows。C 与 D 顺序进行，E 再统一签收。逐期两案规则仅续用于 M9～M13。
+
 ## 9. Spark 来源计划与里程碑双端交接
 
-**2026-12-21 分工**　见[分平台交接表](../design/strategy/v06-m3-m35-execution.md#handoff)。Spark 负责 Linux/ARM64 与 KVM/QEMU 的 Aunix/ARM64，Win 负责 Windows/x86-64 与 Aunix/x86-64。普通产品在 Spark 本机测完业务、负控和回收，向 OS-105 交同版输入。OS-105 在 Spark 集中核 ARM64 来宾适用项。x86-64 由 Win 侧集中验收。记录主机、实际系统、架构、加速与渲染方式。主机编译、嵌套桌面和来宾实跑分别取证。
+**2026-12-24 交接**　OS-105、首轮五案、[1445](../reports/plan-1445.md) 与 [OS-112](../../../auto-os/docs/reports/plan-112.md) 已归档。按[版本表](../design/strategy/v06-m3-m35-execution.md#baseline)核实测版与组合版本。Spark 在 [OS-113](../../../auto-os/docs/plans/113-m35-spark-final-repairs-and-revalidation.md) T-01 固定 [Explorer 实测树](../design/strategy/v06-m3-m35-execution.md#explorer-freeze)，T-02～04 可并行，T-07 交 Linux/ARM64 和 KVM/QEMU Aunix/ARM64 的[未决业务及复验依据](../design/strategy/v06-m3-m35-execution.md#spark)，Win 收件后对照已归档的 [1420 四环境签收报告](../reports/plan-1420.md) 复核 Windows/x86-64 与 Aunix/x86-64 差额。按[分平台交接表](../design/strategy/v06-m3-m35-execution.md#handoff)记录系统、架构、会话、加速及加载件。OS-105 的 146 行保留原判，非首发 89 行移交 M8 完成后。
 
 **不需要从 Spark SSH 到 Windows。** 入口是各仓原计划 §9 随正常 Git 交付的文字记录。旧版计划没有 §9 时写在原有复审记录中，例如 Parser-015 的 §6。兼容旧“Windows 集中验收交接”和新“里程碑双端交接”标题，注明所在章节。Windows 侧读取本期已采用版本，独立选择和执行测试。Spark 不在 Windows 创建文件，不必等待在线接收人，也不依赖 C 通道、D6 自动化或临时目录。C 只用于指定 Aunix。
 
@@ -583,7 +585,7 @@ result = <待验 / 已有可复核证据 / 不适用及依据>    fallback = <�
 
 ### 9.3 两端集中领取和回填
 
-1. 里程碑开始只定接收人及冻结点。收尾前从各仓计划、无计划提交、依赖升级及缺陷并集建立 Mx-W、Mx-A。M3 复用 J01～03，M3.5 见下列 W 分工。
+1. M9～M13 各期开始只定接收人及冻结点。收尾前从各仓计划、无计划提交、依赖升级及缺陷并集建立 Mx-W、Mx-A。M3 复用 J01～03，M3.5 见下列 W 分工。
 2. 在 Spark 做受影响并集，冻结各仓完整提交、锁、工具、目标 SDK、特性、来源键和独立预期。Windows 同步一次候选。Spark 按交付清单完整制备 x64 语言与应用包，分开 GNU、musl、静态约束，列每件摘要及依赖，按 §6.1 交付。Nix 发行包装按验证过的构建机执行。
 3. 两案可并行。Windows 本机先工具链与编译器再图形。Aunix 来宾先逐件核身份、加载、入口和代表命令，再执行风险专项及真实桌面。共享键鼠时错峰。x64 默认每期一轮，首次高风险接口可由平台方早验。
 4. 平台故障留各端，公共故障交 Spark。改动后生成新候选并标明哪些输入失效，受影响的两端分别补验。逐项交同版通过、等价复用、获准不适用或未闭结果，必验缺失阻止最终签收。

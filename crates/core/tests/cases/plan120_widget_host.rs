@@ -141,3 +141,90 @@ fn p120_a_shadowing_local_still_wins_over_the_host_catalog() {
         codes(&diagnostics)
     );
 }
+
+
+const M5_BODY: &str = r#"    model { var out str = ""
+        var opened int = 0
+        var closed int = 0
+    }
+    msg { Run }
+    view { text "M5" {} }
+    on {
+        .Run -> {
+            var ok bool = code_editor_document_open("doc", "{}")
+            if ok { .opened = 1 }
+            .out = code_editor_document_load("doc", "{}")
+            .out = code_editor_document_save("doc", "{}")
+            .out = code_editor_document_state("doc")
+            .out = code_editor_disk_stamp("doc.at")
+            .out = code_editor_apply_edits("doc", "{}")
+            .out = code_editor_draft("doc", "{}")
+            var closed bool = code_editor_document_close("doc")
+            if closed { .closed = 1 }
+        }
+    }
+}
+"#;
+
+#[test]
+fn p034_checked_document_builtins_are_admitted_in_both_entries() {
+    let src = app(M5_BODY);
+    compile(&src).unwrap_or_else(|ds| panic!("M5 document builtins must compile: {:?}", codes(&ds)));
+    scenario_compile(&src)
+        .unwrap_or_else(|ds| panic!("scenario entry admits M5 document builtins: {:?}", codes(&ds)));
+}
+
+#[test]
+fn p034_checked_document_builtin_arity_and_types_are_checked() {
+    let src = app(M5_BODY).replace(
+        "code_editor_document_load(\"doc\", \"{}\")",
+        "code_editor_document_load(\"doc\", 1)",
+    );
+    let diagnostics = compile(&src).expect_err("int request_json must be rejected");
+    assert!(
+        codes(&diagnostics).contains(&"source.widget-host-argument"),
+        "expected source.widget-host-argument, got {:?}",
+        codes(&diagnostics)
+    );
+    let src2 = app(M5_BODY).replace("code_editor_disk_stamp(\"doc.at\")", "code_editor_disk_stamp()");
+    let diagnostics2 = compile(&src2).expect_err("missing path must be rejected");
+    assert!(
+        codes(&diagnostics2).contains(&"source.widget-host-argument"),
+        "expected source.widget-host-argument, got {:?}",
+        codes(&diagnostics2)
+    );
+}
+
+#[test]
+fn p035_checked_search_builtin_is_admitted_and_checked() {
+    let body = r#"    model { var out str = "" }
+    msg { Run }
+    view { text "M6" {} }
+    on {
+        .Run -> {
+            .out = code_editor_search("doc", "{}")
+            var legacy bool = code_editor_find("doc")
+        }
+    }
+}
+"#;
+    let src = app(body);
+    compile(&src).unwrap_or_else(|ds| panic!("code_editor_search must compile: {:?}", codes(&ds)));
+    scenario_compile(&src)
+        .unwrap_or_else(|ds| panic!("scenario entry admits code_editor_search: {:?}", codes(&ds)));
+
+    let bad_arity = app(body).replace("code_editor_search(\"doc\", \"{}\")", "code_editor_search(\"doc\")");
+    let ds = compile(&bad_arity).expect_err("1-arg code_editor_search must be rejected");
+    assert!(
+        codes(&ds).contains(&"source.widget-host-argument"),
+        "expected source.widget-host-argument, got {:?}",
+        codes(&ds)
+    );
+    let bad_type = app(body).replace("code_editor_search(\"doc\", \"{}\")", "code_editor_search(\"doc\", 1)");
+    let ds2 = compile(&bad_type).expect_err("int request_json must be rejected");
+    assert!(
+        codes(&ds2).contains(&"source.widget-host-argument"),
+        "expected source.widget-host-argument, got {:?}",
+        codes(&ds2)
+    );
+}

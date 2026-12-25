@@ -33,6 +33,7 @@ pub mod sse;
 pub mod state_file;
 pub mod use_scanner;
 pub mod util;
+pub mod versioned_save;
 
 pub use ace_client::*;
 pub use ace_daemon::*;

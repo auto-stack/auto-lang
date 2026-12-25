@@ -17,7 +17,7 @@
 
 ## 0. 定位与不变式
 
-**2026-12-13 版本边界。** 保留原 Rust 版全示例成熟度、阶段、宿主桥和代际判据。按[新版路线](../../roadmap-v0.6.md#joint-m4-m13)先验必需的 Rust FFI，M7 完成共享层与 AAC、AAV、AA2R 主体，M8 再验真实接管。
+**2026-12-13 版本边界。** 保留原 Rust 版全示例成熟度、阶段、宿主桥和代际判据。按[新版路线](../../roadmap-v0.6.md#joint-m4-m13)先验必需的 Rust FFI，M7 完成共享层与 AAC、AAV、AA2R 主体，M8 在 Spark 验独立候选，M8.5 再验真实接管。
 
 2026-10-16元编程与meta补充见[Design42](../42-semantic-metadata-inference-and-comptime.md)：v0.6规划完整语义meta、编译期与runtime反射；类型推导/实例化/AV驱动CTE由语义查询统一调度，CT冻结结果与类型事实进入A05/A06及统一cache。按[Design43](../43-ac-av-typed-mir-and-abc.md)，支持本版元编程的checked HIR→Typed MIR→新ABC→Rust AV子集与全量旧AVM迁移分开；有限泛型不能仅凭内建List证明，实际支持/生成类型等矩阵仍由专项Plan冻结。旧库存清单是历史取证，不因新目标自动改成implemented。
 

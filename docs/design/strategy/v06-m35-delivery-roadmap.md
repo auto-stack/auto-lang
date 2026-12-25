@@ -1,53 +1,53 @@
 # v0.6 M3.5 · Spark 与 ARM64 联合交付路线
 
-2026-12-21 · r24 · [两端执行顺序](v06-m3-m35-execution.md) · [本地 Linux 两案](#local-linux) · [当前分派](#dispatch) · [Windows 与 Aunix x64 集中验收](#w-route) · [Spark 交接模板](../../guides/m35-spark-execution.md#w-handoff) · [Windows 队列](#windows) · [Spark 队列](#spark) · [交接与并行](#parallel) · [S4d 双端交接](#s4d) · [本批四案](#batch3) · [计划索引](#plans) · [首发应用与容量评估](#later) · [版本路线](../../roadmap-v0.6.md#v06-m35) · [Design 83](../83-spark-native-linux-and-arm64.md) · [执行指南](../../guides/m35-spark-execution.md) · [M3 联合排期](v06-m3-wave45.md)
+2026-12-24 · r28 · [联合签收与交接](v06-m3-m35-execution.md) · [本地 Linux 两案](#local-linux) · [交付总览](#dispatch) · [Windows 与 Aunix x64 集中验收](#w-route) · [Spark 交接模板](../../guides/m35-spark-execution.md#w-handoff) · [Windows 队列](#windows) · [Spark 队列](#spark) · [交接与并行](#parallel) · [S4d 双端交接](#s4d) · [本批四案](#batch3) · [计划索引](#plans) · [首发应用与容量评估](#later) · [版本路线](../../roadmap-v0.6.md#v06-m35) · [Design 83](../83-spark-native-linux-and-arm64.md) · [执行指南](../../guides/m35-spark-execution.md) · [M3 联合排期](v06-m3-wave45.md)
 
-**目标**　按 [Spark First](../83-spark-native-linux-and-arm64.md#spark-first) 组织开发。S 线 25、[X 线](#cross) 5、[D 线](#d-route) 8、[W 线](#w-route) 5、[L 线](#local-linux) 2。共 **45 个交付单元，全部已有计划**。[S5b](#s5b) 由 [OS-105 · S5b](../../../../auto-os/docs/plans/105-m35-spark-apps-acceptance.md) 按首发、编辑阅读、媒体、工具和其他批次对账。M3 与可选范围单列。
+**目标**　按 [Spark First](../83-spark-native-linux-and-arm64.md#spark-first) 组织开发。S 线 25、[X 线](#cross) 5、[D 线](#d-route) 8、[W 线](#w-route) 5、[L 线](#local-linux) 2。共 **45 个交付单元，全部闭项**。[S5b](#s5b) 沿用 OS-105 原始台账，首发五款补验，非首发 89 行按用户裁定移交 M8 完成后。
 
 <a id="dispatch"></a>
 
-## 0. 当前分派 · 先按主机选队列
+## 0. 交付总览与两端签收记录
 
-**38 项已归档，6 项在途，1 项草拟。** Windows 主办的 W1、W2、W3a、W3b、W4 均在执行。Spark 的 [S5b](#s5b) 已有首发分案结果，OS-105 执行中 1/6，按实际采用版本补验。[S5c、D7](#s5c) 已归档。[S5d 联合签收](#s5d)已建草案。UI-275 的 Windows 清理回执另核。1397、OS-100 的双端步骤不重复计数。
+**45/45 个单元全部归档/闭项（M3.5 S5d 有条件联合签收完成）。** 57 份主线跟踪文件中 57 份已归档：[1445](../../plans/archive/1445-m35-spark-explorer-aac-term-repairs.md)、[OS-112](../../../../auto-os/docs/plans/archive/112-m35-spark-arm64-joint-revalidation.md) 与 [1420](../../plans/archive/1420-m35-joint-milestone-signoff.md)（[联合报告](../../reports/plan-1420.md)）均已完成复审与归档。签收后 OS-113 已关闭 Spark 两项应用债务并补齐来宾交互。Windows 已核对采用版本，Web 断言已复验关闭。M3 和 M3.5 共用 [`v0.6-M3.5` 阶段标签](v06-m3-m35-execution.md#joint-tag)。详见[遗留债务与后续复验](v06-m3-m35-execution.md#sequence)。
 
-**2026-12-19 交接基线**　Windows 主检出在 `D:/autostack`，Spark 在 `~/autostack`。auto-lang、auto-ui 用 master，auto-os 用 main。旧检出中的状态保留作历史对照，执行前先核本次实际采用提交和修订。
+**采用版本**　区分原实测、变基后主线和实际装载版本。保留原始首次失败，首发 9 行、AutoTerm 包差额、S5b-K 业务子项各自核对。[Win 交接](v06-m3-m35-execution.md#win-start)列出候选、冻结制品与恢复来源。
 
-| 仓库 | Windows 现有记录 | Spark 现有记录 | 接手前核对 |
-|---|---|---|---|
-| auto-lang | 1385、1389、1396 已归档，1397 已完成同版核验。修复案 1402、1414～1417 已归档 | 1390、1391、1395、1397、1398、1403、1404、1405、1406、1407、1408、1409、1411、1412 已归档 | 1404 已由 D4 与 S3e 采用；1411 解除 Explorer-008 AV `Tick` 阻断；1412 关闭 `D-1407-01/02`（FFI 零失败，仅余 6 项 CPython 3.12/3.14 `math.sqrt` 文案差异）。直接 AC 见 `D-1405-01`。Windows 接 1399/1400 r3 与 1401 r4 |
-| auto-ui | UI-278 r4 已完成 T-01 | UI-275、UI-277、UI-279、UI-280～285 已归档 | UI-277 已核 X11 四格、双实例和恢复。UI-283/284/285 与 PLAN-1413 汇合后，原样 Explorer 与 Config 均已通过离线发射、check 与 ARM64 ELF64 链接（`auto == rust-ui`），Launcher 保持 0 错误；独立窗/RQ 与运行服务仍交产品仓。L1 的 Wayland 检查单列 |
-| auto-os | OS-100 H3、OS-102 r3（已交来源表） | OS-100、OS-101、OS-103 已归档，OS-105 执行中 1/6 | OS-103 限于补库后的 ARM64 Counter 验证。OS-100 已核 H3，OS-102 现场验 H4。S5b 从 OS-101 的首发清单分派 |
+**分派边界**　Spark 负责 Linux/ARM64 和 KVM/QEMU Aunix/ARM64，按[交接模板](../../guides/m35-spark-execution.md#w-handoff)交版本、来源、失配拒绝和恢复证据。Win 核 Windows/x86-64 与 Aunix/x86-64。两份 Spark 计划均已独立归档，1420 已接收四环境证据。
 
-**分派边界**　普通案只在 Spark 本机验收，按[交接模板](../../guides/m35-spark-execution.md#w-handoff)登记即可独立复审归档。无需 Windows 同步、Aunix 在线或 SSH。1397 首次制备等价、OS-100 发行包装仍由原案证明。其余 x64 执行和真实桌面集中交 OS-102。Windows 端 W1/W2/W3a 与之并行，1401 对账后交 S5d。
-
-**接手方法**　按本机可用的 Agent 数分配 A、B 等并行任务。同一行的前置条件满足即可接手，无需等上一行结束。点计划号查看交付要求，再按对应计划 §8、§9 核对当前步骤、负责人和冻结提交。执行中的计划由原 Agent 续做。每案只在主办机保留一份可编辑实施树，另一端验证同一候选。进度变化以各仓最新计划及其归档记录为准。
+**查阅说明**　下表保留各案原分工、依赖与交付条件。核对原始结果时以各案第 8、9 节为准。后续版本沿用证据前先核对输入、锁文件与实际装载件，仅复验受影响的范围。
 
 <a id="windows"></a>
 
-### Windows · 本机实施与集中验收分别排期
+### Windows · 本机实施与集中验收
 
-2026-12-20 核对 auto-lang 的 Windows 记录 `25d0ae1ffa` 和 Spark 交付 `05360e4636`。W3a、W3b 的进度分别取 auto-ui `23c6dde06`、auto-os `cddc39e`。分派键取 [1401 §9 增量 06](../../plans/1401-m35-windows-milestone-signoff.md)，只表示验收分工。各项早验沿用原候选，合并后按变更范围复核。
+W1、W2、W3a、W3b 和 W4 均已归档。下表保留各线交付时的范围，当前 Windows 与 Aunix x64 结论以 W4 终账为准。
 
-| 分工与顺序 | 计划 | 现在做什么 | 交付条件与下一步 |
+| 分工与顺序 | 计划 | 交付范围 | 验收记录与原交接条件 |
 |---|---|---|---|
 | Win-A 已交接 | [1385 · S3a](#s3a) 已归档 7/7 | `81f8488cfb` 的目标定义、测试及缓存边界已交 Spark，1390、1398 已采用 | W2 核 Win64 回归，D-1385-01 由 [1417](../../plans/archive/1417-win64-coff-uninitialized-section-restore.md) 修复并复验 |
 | Win-B 已归档 | [1389 · X0](#x0) 已归档 8/8 | 2026-12-19 工具、46 项专测及真实 B/A/C、坏副本与 v2 恢复、显式换路和回收验收完成；独立复审 pass。临时 B 只读授权已撤，SDK 直送仍待写权限 | 下游 X1～X4 按归档 §9 与指南复用；SDK 反向只签显式 relay 有界；真实传输级断线未注入 |
-| 已释放 | [1396 · D6](#d6) 已归档 7/7 | 两端已复核 `ace-syntax` 180/180，清理完成。空出的验证位可先做 W4 范围核对 | 仅复用身份相符的结果，仍须核 1394-r02 及 1395 的其余范围 |
+| 已释放 | [1396 · D6](#d6) 已归档 7/7 | 两端已复核 `ace-syntax` 180/180，清理完成。结果已交 W4 | 仅复用身份相符的结果，仍须核 1394-r02 及 1395 的其余范围 |
 | 原 1377 Agent | [1397 · S4d](#s4d) 已归档 | W 负责的 H1、同版制备及 H4 复核均已完成 | 同代 Windows 回退命令保留 |
 | Windows 发行仓 | [OS-100 · S4e](#s4e) 已归档 10/10 | 发行候选 `6151fbd` 经 W/V 制备、S/V 复核。两代 Nix 输出、闭包和恢复证据已交 H3 | 发行仓主线由 Windows 维护，真实菜单及业务恢复归 OS-102 |
-| W1 | [1399 语言与 AAC](#w1) 5/8 | 可移植 AAC 54/54，语法 180/180，源 1449/1449。1416 修复 D-1399-01 后 auto-test-cases 43/43 | 1386 宿主隔离 21/21，1410 Windows A2X 718/718。增量 08 共 47 键，专机部分分列 |
-| W2 | [1400 Native 与 ABI](#w2) 5/8 | 1402、1414、1415 已闭 D-1400-01～07。原 AAC 失败项复验 23/23，原生 AAC 123/123，语义 193/193，合并候选 Native 545/545、AV 2624/2624（各含 1 项空闲重放），AC 636/636，DLL 6/6 | 1417 闭 D-1385-01。1391 启动、1398 标量与库生命周期已核早验。增量 08 共 45 键，仍待 W4 冻结 |
-| W3a | [UI-278 Windows 原生](#w3a) 1/9 | 已复算 UI-275 历史 15 窗，准备 A/B/A。UI-275 原生 175% 已验，96 DPI 兼容模式不能抵扣原生 100% | 原分派 55 键，增量 08 清单 59 键，核 UI-277、OS-100/101 和应用输入。先无头，再预约原生 168/96 DPI，保留 auto-get 元数据首败 |
-| W3b · M3.5-A | [OS-102 Aunix Wayland](#w3b) 1/11 | 来源表已交。原分派 112 键，增量 08 清单 120 键，核来宾会话、V-09、六窗与物理指针差额 | T-05～06 接 OS-100 H3 验安装与恢复，交 H4。T-07 逐批接 OS-101、S5b。与 W3a 独立 |
-| W4 | [1401 集中签收](#w4) 2/8 | 40 个来源单元，增量 08 共 271 个检查键，W1/W2/W3a/W3b 为 47/45/59/120。T-03 未冻结 | 核对两端新交付的影响，待四份正式结果及 H4，分目标交 S5d |
+| W1 | [1399](../../plans/archive/1399-m35-windows-language-aac-acceptance.md) 已归档 | 47 通过，含 1413-W | 交 1401 核采用版本 |
+| W2 | [1400](../../plans/archive/1400-m35-windows-native-abi-acceptance.md) 已归档 | 47 通过、1 已批准不适用 | 交 1401 核 ABI 与回退 |
+| W3a | [UI-278](#w3a) 已归档 | 42 通过、2 已批准不适用、原 15 待验已在 W4 闭项 | 保留 T-08 豁免和 DEBT-024/025。见 1401 终账 |
+| W3b | [OS-102](../../../../auto-os/docs/plans/archive/102-m35-aunix-wayland-acceptance.md) 已归档 | r14 共 70 通过、50 已批准不适用，已交 H4 | 核 V-09、现场与恢复证据 |
+| W4 | [1401](../../plans/archive/1401-m35-windows-milestone-signoff.md) 已归档 8/8 | 274 键全部闭项，221 通过、53 已批准不适用、0 失败、0 待验、0 受阻；剩余项为债务 D-1401-01～04 | 已由 [1420](../../plans/archive/1420-m35-joint-milestone-signoff.md)（[报告](../../reports/plan-1420.md)）完成复核并归档 |
 
-**Windows 排序**　1385、1389、1397 已归档。OS-100 已交 H3，OS-102 的现场 H4 单独核验。W4 已更新分派表，可先核 W1/W2/W3 已交分项。冻结后各自补测，W4 复核并交 S5d。只有一个验收位时按 W1 → W2 → W3a → W3b 轮转，已预约的真窗优先。实际执行数按用例和消费身份去重。
+**Win 顺序（已完成）**　[1420](../../plans/archive/1420-m35-joint-milestone-signoff.md) r4 已完成 **M3.5 S5d 有条件联合签收**并归档（`T-07` `cargo t all` 34/35 PASS / 1 FAIL，`D-BATCH-1419-AAC-ROADMAP-PIN` 已闭环，当轮 `D-BATCH-1420-WEB-SUBSTR-TEST` 于后续批次关闭），保留 1419 历史结论。
 
 <a id="spark"></a>
 
-### Spark · 语言、Native、UI 和 Aunix 制备可并行
+### Spark · 三项修复合一，两种 ARM64 环境集中复验
 
-| 分工与顺序 | 计划 | 现在可做 | 接手条件与下一步 |
+1. [1445](../../plans/archive/1445-m35-spark-explorer-aac-term-repairs.md)（✅ 已归档 8/8，`pass` 0/8，[报告](../../reports/plan-1445.md)）由 auto-lang 牵头，闭环 Explorer AV/RQ 受限打开、AAC 1044 `AD89A6904D953C7A`（关闭 `D-BATCH-1419-AAC-ROADMAP-PIN`）与 AutoTerm 目录/侧车绑定。
+2. [OS-112](../../../../auto-os/docs/plans/archive/112-m35-spark-arm64-joint-revalidation.md)（✅ 已归档，`pass` 0/5，[报告](../../../../auto-os/docs/reports/plan-112.md)）由 auto-os 牵头，交付 Linux/ARM64 20/20 窗口矩阵与 S5b-K Aunix/ARM64 20 格（10 A2R pass / 10 AV excluded），两项跨仓回归已交 [1420](../../plans/archive/1420-m35-joint-milestone-signoff.md) 登记为开放债务。
+
+3. **签收后复验**　[OS-113](../../../../auto-os/docs/plans/archive/113-m35-spark-final-repairs-and-revalidation.md)（✅ 已归档 8/8，`final pass`，[报告](../../../../auto-os/docs/reports/plan-113.md)、[终审](../../../../auto-os/docs/reviews/plan-113-review.md)）已交付 Spark 端 Launcher AV（`auto-launcher@49a4b79d`）、Config A2R 侧车密封（实测 `30ca3d95`，变基交付 `0b9445f5`）与来宾 Notes/冻结 Explorer（`73807229`）四窗真实交互补验（Linux `win-20` 20/20，ARM64 `s5bk` `10 pass + 10 excluded`）。已交 `1420 T-04`，按[执行表](v06-m3-m35-execution.md#spark)和[Explorer 冻结版](v06-m3-m35-execution.md#explorer-freeze)追溯，保留 1420 有条件签收及原统计口径。
+
+以下保留已有来源及其交接范围。
+| 分工与顺序 | 计划 | 交付范围 | 验收记录与原交接条件 |
 |---|---|---|---|
 | Spark-A 已交付 | [1390 · S3b](#s3b) 已归档 | ARM64 受检对象、符号、重定位及 A09E 双目标恢复已核 | 1391 已复建。W2 核 Win64，OS-102 核 x86 ELF 执行 |
 | Spark-A 已交付 | [1391 · S3c](#s3c) 已归档 7/7 | Spark 最小控制台与标量出口实跑，见[报告](../../reports/plan-1391.md) | 1404 已接运行库。Win64 交 W2，旧 Linux 交 OS-102 |
@@ -60,14 +60,14 @@
 | Spark-D 已交付 | [1405 · S4c](#s4c) 已归档 | [Spark 回调和 POSIX 端口](../../reports/plan-1405.md) 已验，GNU x64 已制备 | OS-102 V-09 验 SysV，W2 验 Win64，直接 AC 另验 |
 | Spark · 原生编译器 | [1406 · D4](#d4) 已归档 | [原生 Host、Bridge、CT 与 Gen1 标量](../../reports/plan-1406.md) 已实跑 | W1/W2 和 OS-102 集中验收，M7 接完整自举 |
 | Spark · 应用 | [Notes-009 · S2e](#s2e) 已归档 7/7 | [真实 Notes 四格](../../../../auto-notes/docs/reports/plan-009.md)已验中文编辑、拒写保旧保稿、重试和重开 | S5b、W3a/b 按采用版本复验，OS pin 尚未采用侧栏修复 |
-| Spark · 桌面交付 | [OS-100 · S4e](#s4e) 已归档 10/10 | H1～H3、安装预检和非图形恢复通过 | H4 归 OS-102，未签不得发行采用 |
+| Spark · 桌面交付 | [OS-100 · S4e](#s4e) 已归档 10/10 | H1～H3、安装预检和非图形恢复通过 | OS-102 已交 H4，1401 已核原版，1420 已核换版差额 |
 | Spark · 应用盘点 | [OS-101 · S5a](#s5a) 已归档 9/9 | 29 入口、28 产品、5 款首发。原盘点的检出状态按版本重核 | [S5b 产品计划](#s5b)逐个验业务，S5c 复核实际工作量 |
-| Spark · 应用验证 | [S5b](#s5b) 部分交付 | LAUNCHER-004、OS-017、Explorer-008 已归档 7/7，TERM-029 已归档 8/8 | Notes-009 为 S2e 来源，仍核产品版本差额。不得以单款代签全批 |
+| Spark · 应用验证 | [S5b](#s5b) 原案已归档 6/6 | [OS-105 · S5b](../../../../auto-os/docs/plans/archive/105-m35-spark-apps-acceptance.md) 收编五款首发并完成 21 个已检出后续入口 `ace_acceptance.py` 实跑（已验 48 / 失败 6 / 阻塞 1 / 未验 91） | Notes-009 为 S2e 来源，仍核产品版本差额。非首发 89 行保留到 M8 完成后 |
 | Spark · 计量与决策 | [1408 · S5c](#s5c) 已归档 8/8、[1409 · D7](#d7) 已归档 7/7 | 1408 核 174 组和独占计量，1409 五类场景均保留原入口 | 缺同版对端权重，未发布总体迁移比例。交 S5d 核对 |
-| Spark · 本地窗口 | [UI-279 · L1](#l1) 已归档 | Spark 已验证 AV 独立窗与 RQHost，确认错连被拒且原 X11 可恢复 | 按 [操作指南](../../../../auto-ui/docs/guides/spark-weston.md)复建环境。仅覆盖本机软件渲染，UI-277 已单验 X11，OS-102 仍须独立验收 |
-| Spark · 来宾可行性 | [OS-103 · L2](#l2) 已归档 | ARM64 KVM 两次新写层均进入 COSMIC，Counter 进程补库后三次交互通过 | [成本与复现](../../../../auto-os/docs/guides/aunix-arm64-kvm.md)交 S5c，S5d 仅采用单应用诊断，保留 x64 必验范围 |
+| Spark · 本地窗口 | [UI-279 · L1](#l1) 已归档 | Spark 已验证 AV 独立窗与 RQHost，确认错连被拒且原 X11 可恢复 | 按 [操作指南](../../../../auto-ui/docs/guides/spark-weston.md)复建环境。仅覆盖本机软件渲染，UI-277 已单验 X11，OS-102 另交 Aunix x64 证据 |
+| Spark · 来宾可行性 | [OS-103 · L2](#l2) 已归档 | ARM64 KVM 两次新写层均进入 COSMIC，Counter 进程补库后三次交互通过 | L2 仅作基准。OS-111 已完成五款目标包实跑，OS-112 已补验采用版 |
 
-**Spark 排序**　[1407](#s3e) 已交 ARM64 三端对照，[1412](../../reports/plan-1412.md) 补齐 FFI。OS-100 已交 H3，后续现场归 OS-102。S5b 核首发各款差额和后续批次，真窗、重构建与独占计量错峰。
+**接收规则**　原工具、产品、包或图形会话发生变化时先作差额复核。首轮交付按 [S5b](#s5b) 追溯，采纳新版本须核受影响场景。
 
 <a id="parallel"></a>
 
@@ -130,24 +130,24 @@
 
 <a id="plans"></a>
 
-## 1.2 按主办机查找 45 项已立项交付
+## 1.2 按主办机查找 45 个已闭项单元
 
-[当前分派](#dispatch)给出先后顺序。Windows 主办 8 项，Spark 主办 36 项，另有 1 项由语言仓牵头联签。本表跟踪 50 份主线计划文件，语言仓 29、UI 仓 11、OS 仓 5、产品仓 5。跨仓支撑案另列。X4 含补充案，S5b 含四份产品计划和一份汇总计划，各计一个交付单元。Notes-009 仅计入 S2e。
+[交付总览](#dispatch)沿用 45 个单元，Windows 主办 8 项、Spark 主办 36 项、语言仓牵头联签 1 项。原 50 份主线文件加首轮 5 份补案、本轮 2 份计划，共 **57 份文件**。语言仓 30、UI 仓 11、OS 仓 8、产品仓 8。跨仓支撑案另列，Notes-009 仅计 S2e。
 
-**清点依据**　50 份主线文件含 43 份归档、5 份 W 案与 OS-105 执行中、1420 一份草案。X4 两份归档计一个单元，S5b 的四份产品归档交 OS-105 汇总，故归档单元为 43 − 1 − 4 = 38。S5b 已部分交付，与 5 份 W 案合计 6 个在途单元，S5d 仍为草案。Windows 修复案 1402、1414～1417 与 Spark 修复案 1411、1412 只跟踪相应来源。[1421](../../plans/archive/1421-windows-fixed-case-replay-and-timings.md)为两期共用的测试工具修复案，均不增分母。
+**清点依据**　X4 的 2 份文件合计 1 个单元，S5b 的 12 份文件合计 1 个单元。57 份归档文件扣除重复的 1 份和 11 份，共 45 个单元。1445 的 AAC 修复在 S5d 批量回归中复验，不重复计数。1401 签收 W4，1420 联合签收 S5d。
 
-| 主办机 | 路线 | 已归档，可按范围复用 | 继续执行或待接手 |
+| 主办机 | 路线 | 已归档，可按范围复用 | 联签记录 |
 |---|---|---|---|
 | Windows | S、X、D | [1385](#s3a)、[1389](#x0)、[1396](#d6) | — |
-| Windows | [W 集中验收](#w-route) | — | [1399](#w1)、[1400](#w2)、[UI-278](#w3a)、[OS-102](#w3b) → [1401](#w4) |
+| Windows | [W 集中验收](#w-route) | [1399](#w1)、[1400](#w2)、[UI-278](#w3a)、[OS-102](#w3b)、[1401](#w4) | — |
 | Spark | S0、S1 基础 | [1379](#s0a)、[1380](#s0b)、[1381](#s1a)、[1382](#s1b)、[1383](#s1c)、[1384](#s1d) | — |
 | Spark | [S2、S3 原生开发](#batch2) | [UI-263](#s2a)、[UI-272](#s2b)、[UI-271](#s2c)、[1390](#s3b)、[1391](#s3c)、[UI-277](#s2d)、[1404](#s3d)、[Notes-009](#s2e)、[1407](#s3e) | — |
 | Spark | [X 交叉制备](#cross) | [1386](#x1)、[UI-264](#x2)、[UI-265](#x3)、[UI-266 及 Notes 补充 UI-276](#x4) | — |
 | Spark | [D 开发迁移](#d-route) | [1392](#d0)、[1393](#d1)、[1394](#d2)、[1395](#d3)、[1406](#d4)、[UI-275](#d5)、[1409](#d7) | — |
 | Spark | S4 语言和桌面交付 | [1397](#s4d)、[1398](#s4a)、[1403](#s4b)、[1405](#s4c)、[OS-100](#s4e) | — |
-| Spark | S5 应用覆盖与容量 | [OS-101](#s5a)、[1408](#s5c) | [OS-105 · S5b](../../../../auto-os/docs/plans/105-m35-spark-apps-acceptance.md) 首发汇总与后续批次 |
+| Spark | S5 应用覆盖与容量 | [OS-101](#s5a)、[1408](#s5c)、[OS-105 · S5b](../../../../auto-os/docs/plans/archive/105-m35-spark-apps-acceptance.md)、[首轮五案](#s5b)、[1445](../../plans/archive/1445-m35-spark-explorer-aac-term-repairs.md)、[OS-112](../../../../auto-os/docs/plans/archive/112-m35-spark-arm64-joint-revalidation.md) | [Spark 复验](#spark) |
 | Spark | [L 本地 Linux](#local-linux) | [UI-279](#l1)、[OS-103](#l2) | — |
-| 联合 | S5 里程碑签收 | — | [1420 · S5d](#s5d) 草案，接 W4 和 Linux 实证 |
+| 联合 | S5 里程碑签收 | [1420 · S5d](#s5d) 已归档 8/8 | [四环境有条件联合签收](../../reports/plan-1420.md) |
 
 **首轮已有代码**　2026-12-18 同步时，auto-lang 的 `cc5db864c9` 已提供 AArch64 平台 I/O、`linux_platform_io_native.rs` 和进程内 F0 支持。auto-ui 的 `3c249287` 已给 Iced 和 tiny-skia 增加 X11，并接入进程内 ui980。此后 1382 已归档。UI-263 的开发特性隔离和 Aunix 发行配置验收已归档，UI-261 路由问题单列。UI-266 单独核预制 provider。
 
@@ -216,8 +216,8 @@
 |---|---|---|---|
 | <a id="s2d"></a>[UI-277 · S2d Counter 四格](../../../../auto-ui/docs/plans/archive/277-m35-spark-counter-four-modes.md) · Spark UI | 已归档（合入 `997a13b3`） | [实测报告](../../../../auto-ui/docs/reports/plan-277.md)记录 X11 四格三轮、双开、失联恢复和共用缓存错件 | S2e 接组合方法，OS-101 接场景模板，W3a/b 按影响复验。Counter 仍为平台样本 |
 | <a id="s4a"></a>[Lang-1398 · S4a 动态 FFI](../../plans/archive/1398-m35-linux-ffi-scalar-provider.md) · Spark AV | 已归档（交付 `04a7dff7b`） | AAPCS64 受检 Auto 调用和 C↔Rust 实测。GNU x64 待 OS-102 V-09，Win64 DLL 由 W2 核过 6 项，待冻结 | 1403 已验 Small3 和聚合返回，1405 已验回调与异步。未扩槽 |
-| <a id="s4e"></a>[OS-100 · S4e 桌面发行候选](../../../../auto-os/docs/plans/archive/100-m35-aunix-desktop-release-adoption.md) · Spark OS + W 发行 | r4 已归档（合入 `1c17c41`，归档 `91adb16`） | [交付报告](../../../../auto-os/docs/reports/plan-100-delivery.md)记录 H2 两代、H3 实际输出、16 格预检及故障恢复 | OS-102 按 H3 核现场交 H4。D04 先预审，待 H4 后再判采用 |
-| <a id="s5a"></a>[OS-101 · S5a 全产品清单](../../../../auto-os/docs/plans/archive/101-m35-linux-product-inventory.md) · Spark OS | 已归档（合入 `8f5e1d6`，归档 `42d2fb2`） | 9/9 专测通过。未检出项、AutoEdit 与 AutoShell 候选独立记录 | 首发五款与后续产品分批交 S5b，W3 核各平台 |
+| <a id="s4e"></a>[OS-100 · S4e 桌面发行候选](../../../../auto-os/docs/plans/archive/100-m35-aunix-desktop-release-adoption.md) · Spark OS + W 发行 | r4 已归档（合入 `1c17c41`，归档 `91adb16`） | [交付报告](../../../../auto-os/docs/reports/plan-100-delivery.md)记录 H2 两代、H3 实际输出、16 格预检及故障恢复 | OS-102 已交 H4。D04 已归档，D06 核实际采用版本 |
+| <a id="s5a"></a>[OS-101 · S5a 全产品清单](../../../../auto-os/docs/plans/archive/101-m35-linux-product-inventory.md) · Spark OS | 已归档（合入 `8f5e1d6`，归档 `42d2fb2`） | 9/9 专测通过。未检出项、AutoEdit 与 AutoShell 候选独立记录 | 首发五款交 S5b 补验，非首发应用移交 M8 完成后 |
 
 **本批原始分派（历史）**　OS-101 已归档。后续领取按[当前分派](#dispatch)，表内任务编号只表示原案内顺序。
 
@@ -235,29 +235,29 @@
 
 [Design 83](../83-spark-native-linux-and-arm64.md#windows-acceptance) · [来源计划登记模板](../../guides/m35-spark-execution.md#w-handoff) · [后续里程碑](v06-m4-m13-platforms.md#windows-acceptance)
 
-M3.5-W 复用 W1、W2、W3a，M3.5-A 由 W3b 负责。各端验收均从同一组冻结提交起步。1397 与 OS-100 取得的同版结果优先复用。W4 本期保留，M4 起由每期两份计划直接交联合签收。
+M3.5-W 复用 W1、W2、W3a，M3.5-A 由 W3b 负责。各端验收均从同一组冻结提交起步。1397 与 OS-100 取得的同版结果优先复用。W4 本期保留，M4～M8 仅在 Spark 签收，M8.5 统一迁移，M9～M13 每期两份计划交联合签收。
 
-**执行顺序**　W4 T-01～02 先建范围表，与 W1、W2、W3a、W3b 的准备和早验并行。冻结后四案分别核差额。W4 复算并交 S5d，不反向等待。W3 泛指两份独立计划，现场输入、结果、采用版本及未验项分别记录。
+**本期结果**　1401 已完成 W4 签收。下表按原交付职责保留验收要求，1420 已复核候选换版及原始分线，按实际键去重。
 
 | 责任计划 | 立即准备 | 候选冻结后必须交付 |
 |---|---|---|
 | <a id="w1"></a>[W1 · Lang-1399](../../plans/archive/1399-m35-windows-language-aac-acceptance.md) | 语言前端、语义、标准库、AV/A2R、AAC 可移植、固定组与工具。核 1394-r02、1395、已有 D0/D1 及 1396 的可复用证据 | 按组和真实消费者核覆盖，逐项给来源、预期、执行数、差额、旧版与复验。原生链交 W2 |
 | <a id="w2"></a>[W2 · Lang-1400](../../plans/archive/1400-m35-windows-native-abi-acceptance.md) | 1385、1390/91、1398、Spark 1403～1406 和 Windows 1402、1414～1417。按实际采用版本复查 ABI、原生 AAC 和 COFF 恢复 | Win64 ABI、PE/COFF、DLL、缓存、恢复及错目标拒绝。Windows 只验本机，Aunix 结果另列 |
 | <a id="w3"></a><a id="w3a"></a>[W3a · UI-278](../../../../auto-ui/docs/plans/archive/278-m35-windows-ui-desktop-acceptance.md) | UI-275、UI-277、OS-100/101 及已归档的共享 UI/工具触面，后续补 S2e、S5b | Windows 组件、输入、窗口、桌面、应用清单、安装与回退。Linux 专项说明不适用依据，缺 Windows 覆盖要具名 |
-| <a id="w3b"></a>[W3b · OS-102](../../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md) | 集中接 1390/91 旧 ELF 与 1404 静态运行库、1398、1403、1405 SysV、1397 语言实测、UI-275/277、OS-100 H3、OS-101 及后续交付 | x64 收件、命令与 ABI 分列。真实 COSMIC 核事件、菜单、服务、升级与恢复。H4 交 D04 和 W4 |
-| <a id="w4"></a>[W4 · Lang-1401](../../plans/1401-m35-windows-milestone-signoff.md) | 对主线变更、在途、归档、未登记旧案和跨仓输入独立清点，给 W1～W3 分配唯一责任 | 核每个检查的冻结身份、实际终态、复用依据、变更影响和回退。分别签 Windows 与来宾 x64 命令、ABI、GUI，交 S5d 联合签收 |
+| <a id="w3b"></a>[W3b · OS-102](../../../../auto-os/docs/plans/archive/102-m35-aunix-wayland-acceptance.md) | 集中接 1390/91 旧 ELF 与 1404 静态运行库、1398、1403、1405 SysV、1397 语言实测、UI-275/277、OS-100 H3、OS-101 及后续交付 | x64 收件、命令与 ABI 分列。真实 COSMIC 核事件、菜单、服务、升级与恢复。H4 交 D04 和 W4 |
+| <a id="w4"></a>[W4 · Lang-1401](../../plans/archive/1401-m35-windows-milestone-signoff.md) | 对主线变更、在途、归档、未登记旧案和跨仓输入独立清点，给 W1～W3 分配唯一责任 | 核每个检查的冻结身份、实际终态、复用依据、变更影响和回退。分别签 Windows 与来宾 x64 命令、ABI、GUI，交 S5d 联合签收 |
 
 **四类处理。** 普通待验随 Git 交接。共享格式、ABI、安装与数据风险优先早验。Windows 生产任务和双端交付照原计划。已证实影响来源案承诺的回归先修复。普通待验不会阻塞 Spark 归档，缺项、未解决失败和未获证据的必验项会阻塞 W4。已归档案在 W 计划补证或关联修复，不重开。
 
-**当前交接**　1394 的合入提交 `6f30838737` 对应 `1394-r02`，旧 r01 仅供调查。1395 以 Spark 归档为准。1396 只证明指定语法组实跑，W1 仍核原请求身份及用例差额。1397 双端制备已核验。OS-100 已交 H1～H3，OS-102 负责 H4。
+**当前交接**　1394 的合入提交 `6f30838737` 对应 `1394-r02`，旧 r01 仅供调查。1395 以 Spark 归档为准。1396 只证明指定语法组实跑，W1 仍核原请求身份及用例差额。1397 双端制备已核验。OS-100 已交 H1～H3，OS-102 已交 H4。
 
-**[Windows 修复案编号对照](../../plans/1401-m35-windows-milestone-signoff.md)**　Spark 的 1403～1406 仍对应 S4b、S3d、S4c、D4。Windows 原 1403～1406 依次改为 [1414 CT 分页同步](../../plans/archive/1414-aac-ct-driver-paged-sync.md)、[1415 AAC 语法和准入](../../plans/archive/1415-aac-windows-grammar-and-contract-parity.md)、[1416 基线身份](../../plans/archive/1416-aac-baseline-identity-reconciliation.md)、[1417 Win64 COFF 恢复](../../plans/archive/1417-win64-coff-uninitialized-section-restore.md)。历史提交、工作树路径和原始检查键按原号、完整文件名与提交核对。
+**[Windows 修复案编号对照](../../plans/archive/1401-m35-windows-milestone-signoff.md)**　Spark 的 1403～1406 仍对应 S4b、S3d、S4c、D4。Windows 原 1403～1406 依次改为 [1414 CT 分页同步](../../plans/archive/1414-aac-ct-driver-paged-sync.md)、[1415 AAC 语法和准入](../../plans/archive/1415-aac-windows-grammar-and-contract-parity.md)、[1416 基线身份](../../plans/archive/1416-aac-baseline-identity-reconciliation.md)、[1417 Win64 COFF 恢复](../../plans/archive/1417-win64-coff-uninitialized-section-restore.md)。历史提交、工作树路径和原始检查键按原号、完整文件名与提交核对。
 
-**两端交接**　[PLAN-1410 · Web 列表](../../plans/archive/1410-web-lib-list-terminal.md) 已收 Windows 同版 718/718 和 66/66 并完成归档（报告见 [plan-1410.md](../../reports/plan-1410.md)），Windows 本机清理与十号批次由 Windows 承接。[PLAN-1413 · 后端](../../plans/archive/1413-m35-spark-a2r-app-backend-stdlib.md) 已合入，r2 回到 Spark 执行中 3/6，补本机 V-04 与独立复审后可归档。Windows 交 1399 主验、1400 核 ABI。UI-283、284、285 已归档。由 W4 按实际采用版本核差额。
+**两端交接**　[PLAN-1410 · Web 列表](../../plans/archive/1410-web-lib-list-terminal.md) 已收 Windows 同版 718/718 和 66/66 并完成归档（报告见 [plan-1410.md](../../reports/plan-1410.md)），Windows 本机清理与十号批次由 Windows 承接。[PLAN-1413 · 后端](../../plans/archive/1413-m35-spark-a2r-app-backend-stdlib.md) 已归档 6/6，1413-W 由 1399、1400 接收。UI-283～285 已归档。
 
-**W4 增量**　原 210 键经增量 04、05、06、07、08 依次扩至 220、226、236、238、271。增量 06 中 7 个键仍按 Windows 旧号引用 1414、1415 的计划文件。W1 取增量 05 原表及 06 的第二版更正表，W2 取 06 的第二版早验表。T-03 冻结前须按新旧编号和实际提交核对两端增量，包括 Spark 新交付、1417 修复与共享输入，不能把旧候选的结果直接计入同版签收。
+**W4 历史分派**　原 210 键经增量 04、05、06、07、08 依次扩至 220、226、236、238、271。增量 06 中 7 个键仍按 Windows 旧号引用 1414、1415 的计划文件。W1 取增量 05 原表及 06 的第二版更正表，W2 取 06 的第二版早验表。T-03 冻结前须按新旧编号和实际提交核对两端增量，包括 Spark 新交付、1417 修复与共享输入，不能把旧候选的结果直接计入同版签收。
 
-**现场排期**　两项可并行准备，共享本机键鼠时错峰。UI-278 补原生 100% 等差额。OS-102 先核 V-09 非图形与 ABI，进入 VMware 桌面后优先验 UI-275，再核 UI-277 的受影响入口。H3 到位可以独立开测真实 Notes 和 Counter 的两模式、两入口及连续回退。OS-101 逐入口核四列状态和实际执行环境，后续 S2e、S5b 同样交 W3b。来宾锁屏只卡现场项。
+**本轮交接**　[1401 §9](../../plans/archive/1401-m35-windows-milestone-signoff.md) 增量 21 的 274 键中，221 通过、53 已批准不适用。原 W3a 的 15 个待验键已闭项，原复审豁免和债务仍可追溯。[1420 已接收并核对换版差额](v06-m3-m35-execution.md#win-start)。
 
 <a id="local-linux"></a>
 
@@ -282,7 +282,7 @@ UI-277、S2e 和 S5b 可在已验范围内复用 L1 结果。L2 交可复核的�
 
 ### S5b 首发产品分工
 
-[OS-101 应用清单](../../../../auto-os/docs/reports/m35-linux-product-inventory.md)固定五款首发。C03 复用 [Notes-009](#s2e) 已验部分，另核产品修复与 OS pin、主题和设备差额。C05 由 [TERM-029](../../../../auto-term/docs/plans/archived/029-m35-spark-linux-terminal.md) 独立承接，已归档 8/8（`0c649c0`），仅验 Spark 开发包和终端交互。[UI-280](../../../../auto-ui/docs/plans/archive/280-spark-terminal-delivery.md) 是其窗口和侧车支撑案，不另计交付单元。下列三案补齐其余首发的责任入口。首发仍须逐款验收，后续编辑阅读、媒体、工具等按真实依赖另分批。
+[OS-101 应用清单](../../../../auto-os/docs/reports/m35-linux-product-inventory.md)固定五款首发。C03 复用 [Notes-009](#s2e) 已验部分，另核产品修复与 OS pin、主题和设备差额。C05 由 [TERM-029](../../../../auto-term/docs/plans/archived/029-m35-spark-linux-terminal.md) 独立承接，已归档 8/8（`0c649c0`），仅验 Spark 开发包和终端交互。[UI-280](../../../../auto-ui/docs/plans/archive/280-spark-terminal-delivery.md) 是其窗口和侧车支撑案，不另计交付单元。下列三案补齐其余首发的责任入口。首发仍须逐款验收，编辑阅读、媒体、工具等非首发入口在 M8 完成后另分批。
 
 | 优先级与计划 | 主办与开工输入 | 交付判据 |
 |---|---|---|
@@ -290,9 +290,22 @@ UI-277、S2e 和 S5b 可在已验范围内复用 L1 结果。L2 交可复核的�
 | P0 · [Explorer 008](../../../../auto-explorer/docs/plans/archive/008-m35-spark-file-manager.md) ✅ 已归档 7/7 | [报告](../../../../auto-explorer/docs/reports/plan-008.md) · [SD-01](../../../../auto-explorer/docs/specs/spark-file-operations.md) · 经 `PLAN-1411`、`PLAN-282`、`PLAN-1412` 解除前置后，`ace_acceptance` 4/4、`manifest-selftest`、`av-independent`、`av-rq`（`rq08`、`adopted=true`、`listener_gone=true`、`av_tick_status="ok"`、`tick_mismatch=null`）及 `v01`–`v05` 全部通过（含符号链接删除守卫、205 项复制对账、缺 `AUTO_GET_DAEMON` 降级） | UI-285 已验编译。[Explorer-009 · C04](../../../../auto-explorer/docs/plans/archive/009-m3-explorer-a2r-file-flows.md) 核 A2R 两窗内业务、权限、冲突取消、快捷键与真实文件关联 |
 | P1 · [设置中心 OS-017](../../../../auto-os-config/docs/plans/archive/017-m35-spark-settings.md) ✅ 已归档 7/7 | [报告](../../../../auto-os-config/docs/reports/plan-017.md) · [SD-01](../../../../auto-os-config/docs/specs/spark-settings-persistence.md) · `ace_acceptance` 4/4、`backend-only`、`av-independent`、`av-rq`（`rq17`，记录 107 字符 `sun_path` 上限）通过 | UI-285 已验编译。[Config-018 · C07](../../../../auto-os-config/docs/plans/archive/018-m3-settings-persistence-and-pty.md) 核 A2R 两窗内业务和多 Store 恢复，接真实配置服务与 [Term-030 · B08](../../../../auto-term/docs/plans/archived/030-m3-shared-linux-pty.md) 的 PTY |
 
-[OS-105 · S5b](../../../../auto-os/docs/plans/105-m35-spark-apps-acceptance.md) 接收上述三款补测以及 [Notes-010 · C03](../../../../auto-notes/docs/plans/archived/010-m3-notes-installed-recovery.md)、[Term-031 · C05](../../../../auto-term/docs/plans/archived/031-m3-terminal-installed-shell.md) 的 Spark 版本差额。每款分别核 AV、A2R 的独立窗和 RQ。先交开发实测，再按原样清单逐批核其余 23 款。20 格已有真窗记录，窗口内业务逐项核验。其余 23 款行为受原授权限制。OS-105 集中核 Aunix/ARM64 适用项，Win 侧 W3a、W3b 与 M3 安装验收另行收件。
+[OS-105 原始报告](../../../../auto-os/docs/reports/plan-105.md) 对照 29 入口、28 产品，146 行中 48 已验、6 失败、1 阻塞、91 未验。历史结果不改。首发 9 行由 OS-112 复核，另有 Term A2R 换版与独立的来宾验收。2026-12-22 用户指定非首发 89 行在 [M8 完成后](v06-m3-m35-execution.md#after-m8) 处理。
 
-**编译与窗口分开验收。** [UI-283](../../../../auto-ui/docs/reports/plan-283.md)、[UI-284](../../../../auto-ui/docs/reports/plan-284.md)、[UI-285](../../../../auto-ui/docs/reports/plan-285.md) 在当前 UI 主线对应归档提交 3fdf7323、4b057efb、8d42e2d4。语言仓 1413 的 Spark 合入记录为 6e8e90f6f。原样 Explorer、Config 的 auto 和 rust-ui 均已离线检查和链接 ARM64 ELF，Launcher 保持通过。离窗 API 探针不代替独立窗和 RQ 交互，原始验证提交保留在来源计划中。
+| 首轮计划 | 主办与交接 | 归档状态与后续依据 |
+|---|---|---|
+| [OS-110](../../../../auto-os/docs/plans/archive/110-m35-spark-window-validation.md) | Spark Linux/ARM64 共用验证工具、五款窗口层、Notes 证据和 Term 重封 | 已归档 6/6，原窗口层 16/20，Term 目录仍需 Linux 复验 |
+| [Explorer-018](../../../../auto-explorer/docs/plans/archive/018-m35-spark-window-file-operations.md) | Explorer 第 64、66、70 行，另核第 68 行打开语义 | 已归档 6/6，AV 未闭、A2R-RQ 打开间歇失败 |
+| [Launcher-006](../../../../auto-launcher/docs/plans/archive/006-m35-spark-launch-receipts.md) | Launcher 第 75、77、79 行，核真实宿主回执 | 已归档 6/6，第 75、77、79 行有原版回执 |
+| [Config-019](../../../../auto-os-config/docs/plans/archive/019-m35-spark-window-settings-pty.md) | Config 第 141、143、145 行，核保存与 PTY | 已归档 6/6，第 141、143、145 行有原版回执 |
+| [OS-111](../../../../auto-os/docs/plans/archive/111-m35-aunix-arm64-first-apps.md) | Spark 至 Aunix/ARM64 目标制备与 KVM/QEMU 多应用真实验收，交 S5b-K | 已归档 7/7，原 10 格 A2R 通过、10 格 AV 排除 |
+
+| 本轮计划 | 负责人、输入和范围 | 状态和交付 |
+|---|---|---|
+| [1445](../../plans/archive/1445-m35-spark-explorer-aac-term-repairs.md) | Spark · 依据 [Explorer-018](../../../../auto-explorer/docs/reports/plan-018.md)、[1419 §6](../../reports/plan-1419.md) 与 [OS-110](../../../../auto-os/docs/reports/plan-110.md) 修复三项 | 已归档 8/8，Explorer 打开与 RQ、AutoTerm 侧车及 AAC 44/44 见[报告](../../reports/plan-1445.md) |
+| [OS-112](../../../../auto-os/docs/plans/archive/112-m35-spark-arm64-joint-revalidation.md) | Spark · 按 [OS-111 §6](../../../../auto-os/docs/reports/plan-111.md) 和上述候选核两张 20 格表 | 已归档 8/8，Linux 窗口 20/20，来宾 A2R 10 格通过、AV 10 格排除。两项产品回归与两项来宾限制见[联合报告](../../reports/plan-1420.md) |
+
+**编译与业务分列。** UI-283～285、1413 与 [UI-287](../../../../auto-ui/docs/reports/plan-287.md) 已归档。UI-287 修复 Notes 和 Explorer 离线编译。OS-112 复验 Linux 实窗和来宾业务，来宾 Config 页面内 PTY 通过。[OS-113 §4](../../../../auto-os/docs/reports/plan-113.md) 补齐 Notes 与冻结 Explorer 的来宾业务，保留原小窗裁切与自动化未发出 `xdg-open` 的记录。OS-103 Counter 仅作基准。
 
 <a id="s5c"></a>
 
@@ -305,7 +318,7 @@ UI-277、S2e 和 S5b 可在已验范围内复用 L1 结果。L2 交可复核的�
 
 <a id="s5d"></a>
 
-**[S5d · Lang-1420 联合签收](../../plans/1420-m35-joint-milestone-signoff.md)已立草案。** 接 W4、S5b 各批、S5c、D7 与 L1/L2 的可用范围，独立复核两台主机四种环境的同版、拒绝和恢复。
+**[S5d · Lang-1420 联合签收](../../plans/archive/1420-m35-joint-milestone-signoff.md) ✅ 已归档（2026-12-24，有条件联合签收）。** 见[交付报告](../../reports/plan-1420.md)与[独立终审](../../reviews/plan-1420.md)（`pass` 0/7）；四环境核验、`cargo t all` 34/35（`D-BATCH-1419-AAC-ROADMAP-PIN` 闭环）与 M4～M13 采用结论已落盘，签收时登记的 `D-M35-OS112-LAUNCHER-AV`、`D-M35-OS112-CONFIG-A2R-SD03` 已由 OS-113 关闭。`D-BATCH-1420-WEB-SUBSTR-TEST` 已由 [Windows 整批中的 63/63](v06-m3-m35-execution.md#win-followup) 复验关闭。AAC 后续摘要失配由 AACE 研发线处理。
 
 ### S 线交付条件索引
 
@@ -316,16 +329,16 @@ UI-277、S2e 和 S5b 可在已验范围内复用 L1 结果。L2 交可复核的�
 | S3 | <a id="s3d"></a>[S3d · Lang-1404](../../plans/archive/1404-m35-s3d-native-linux-runtime.md) | 已归档。Spark 真进程验证三库、页分配、错误回收和系统 I/O。x86 结构核验通过，Windows 与 Aunix 实机交接见[报告](../../reports/plan-1404.md) |
 | S3 | <a id="s3e"></a>[S3e · Lang-1407](../../plans/archive/1407-m35-spark-s3e-arm64-parity.md) | 已归档。ARM64 语言 1979 通过、80 外部接口失败、115 跳过，标准库 12/12。空闲窗口核 1378 的 [B10 ARM 扩展](../../reports/plan-1407.md)，首次失败留档。[1412](../../reports/plan-1412.md) 已闭 D-1407-01/02，余 6 项 CPython 文案差异 |
 | S4 | [S4a · Lang-1398](#s4a) | 接 S1 与 1385。FFI-4A.1，目标感知的加载、标量/浮点动态调用与双向 provider |
-| S4 | <a id="s4b"></a>[S4b · Lang-1403](../../plans/archive/1403-m35-linux-ffi-aggregate.md) | FFI-4A.2，Spark 受检 C/Rust 按值传参与返回、HFA、间接返回已验，GNU x64 实机待 OS-102，Win64 待 W2 |
-| S4 | <a id="s4c"></a>[S4c · Lang-1405](../../plans/archive/1405-m35-linux-ffi-callback-async.md) | FFI-4A.3，Spark AV 回调、POSIX 端口及迟到回收已验。SysV 待 OS-102，Win64 待 W2，直接 AC 受零 CRT 和外部归档限制，见 D-1405-01 |
+| S4 | <a id="s4b"></a>[S4b · Lang-1403](../../plans/archive/1403-m35-linux-ffi-aggregate.md) | FFI-4A.2，Spark 受检 C/Rust 按值传参与返回、HFA、间接返回已验，GNU x64 实机见 OS-102，Win64 见 W2 |
+| S4 | <a id="s4c"></a>[S4c · Lang-1405](../../plans/archive/1405-m35-linux-ffi-callback-async.md) | FFI-4A.3，Spark AV 回调、POSIX 端口及迟到回收已验。SysV 见 OS-102，Win64 见 W2，直接 AC 受零 CRT 和外部归档限制，见 D-1405-01 |
 | S4 | [S4d · Lang-1397](#s4d) | 已归档。Spark 与 Windows 同版独立制备，Aunix 同代实跑，保留 W 回退 |
 | S4 | [S4e · OS-100](#s4e) | 接 X4 的 x86-64 GNU 候选、B05 与发行配置，核 Nix 包装前后身份、非图形切换和恢复。实际装载、交互与数据回退归 OS-102。无需等待 S2c 或 S4d。ISO 归发行仓 |
 | S5 | [S5a · OS-101](#s5a) | C01 清单按仓、产品和可执行入口去重，接 S2 模板。覆盖首发和其余 Linux 应用，逐项建立责任计划与重验条件 |
-| S5 | [S5b · 分产品计划](#s5b) | 先验五款首发，再分批验编辑、阅读、媒体、工具和剩余应用。按真实服务、图形设备与重开归档。与 M3 的发行入选分列 |
+| S5 | [S5b · 分产品计划](#s5b) | 核五款首发和适用模式。非首发仅保留原始差额及 M8 后责任归属。 |
 | S5 | [S5c · 1408](#s5c) | 已归档。核 174 组与独占计量，缺同版对端权重时不发布总体迁移比例 |
-| S5 | [S5d · Lang-1420](#s5d) · Lang、UI、OS、发行仓 | 接 W4、L1 和 L2 调查范围后复核 Windows、Spark 原生、两种 x86 制备与 Aunix 目标同版记录，核失配拒绝和旧路径恢复，独立签收 M3.5 |
+| S5 | [S5d · Lang-1420](#s5d) · Lang、UI、OS、发行仓 | ✅ 已归档（有条件联合签收，[报告](../../reports/plan-1420.md)）；45/45 单元闭项，签收时的三项回归均已复验关闭，原始结果保留 |
 
-**计数**　S0 两项、S1 四项、S2 五项、S3 五项、S4 五项、S5 四项，共 25 项。加 X 线 5 项、D 线 8 项、W 线 5 项、L 线 2 项共 45 项。S5d 已立草案，S5b 后续应用仍需分案。X4 和 S5b 各计一个单元，1397 两端协作也只计一次。
+**计数**　S0 两项、S1 四项、S2 五项、S3 五项、S4 五项、S5 四项，共 25 项。加 X 线 5 项、D 线 8 项、W 线 5 项、L 线 2 项共 45 项（**45/45 已归档/闭项**）。57 份主线跟踪文件全部归档，M3.5 S5d 有条件联合签收完成。
 
 <a id="writers"></a>
 

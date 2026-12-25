@@ -1,6 +1,6 @@
 # AutoHIR：先确定语义，再映射 Atom Schema
 
-> **2026-12-13 · v0.6 联合路线。** M4 把普通语言语义归还共享层，M5 稳定对外表示。按 [Design 78](../78-v06-aace-and-product-architecture.md#ownership)，M7 的 Auto 语义层同时供给 AA2R 与 MIR，M8 冻结重复的 Rust 前端。历史 v0.7 排期不再适用。
+> **2026-12-13 · v0.6 联合路线。** M4 把普通语言语义归还共享层，M5 稳定对外表示。按 [Design 78](../78-v06-aace-and-product-architecture.md#ownership)，M7 的 Auto 语义层同时供给 AA2R 与 MIR，M8.5-E 冻结重复的 Rust 前端。历史 v0.7 排期不再适用。
 
 > 状态：第一版语义 Draft，2026-10-04。用户提出先提交 Atom/Schema，再确定 HIR，随后用 HIR 验证 Atom。
 > Atom/Schema 讨论快照已提交至 v0.6-dev：`63bdaa4af`；提交不是格式冻结。
@@ -206,7 +206,7 @@ Atom LocalRef 只是承载方式；HIR 仍要校验引用目标的类别和 owne
 
 本稿未裁定：完整所有权/借用语义、动态值运行时、泛型/接口的具体实现阶段、
 异常与清理模型、native 后端具体版本/物理 ABI，以及 AAC 主体所需完整语言子集。
-v0.6 的 AC 使用 Cranelift，目标一致性按实际计划验证。M7 由 Auto 共享层产生 HIR 和 MIR，M8 冻结手写 Rust 语义主体。保留的后端服务须独立于旧前端，见[主体边界](../78-v06-aace-and-product-architecture.md#ownership)。
+v0.6 的 AC 使用 Cranelift，目标一致性按实际计划验证。M7 由 Auto 共享层产生 HIR 和 MIR，M8.5-E 冻结手写 Rust 语义主体。保留的后端服务须独立于旧前端，见[主体边界](../78-v06-aace-and-product-architecture.md#ownership)。
 首个平台已由 [Native ABI RFC](auto-native-abi-rfc.md) 明确为 Windows 11 x86-64；
 子集与目标代码的分期建议见 [AC 子集与目标代码](auto-ac-subset-and-target.md)。
 这些应在相应 profile 执行前解决，不能被“Atom 足够表达”掩盖。

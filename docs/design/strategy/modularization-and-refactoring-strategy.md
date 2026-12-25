@@ -1,8 +1,10 @@
 # 模块拆分与重构：收口战略
 
+**2026-12-25 · M5 模块化顺序。** [首批 1441～1444](v06-m5-delivery-roadmap.md#spark)已交付依赖图、离线 SDK、会话和缓存。[第二批](v06-m5-delivery-roadmap.md#second) 1458 工程会话、1459 离线升级和[第三批](v06-m5-delivery-roadmap.md#third) 1463 CT 入口、1464 语义模块均已归档。1457 是唯一待迁移案，在原树接入已验主线，按 [1464 交接](../../reports/plan-1464.md) 复验九模块、F/T 和依赖检查。1460 可同步核实现选择。1461 与 Parser-028 并行，补真实 Overlay 直读对照。1462 与 UI-292 并行，补单次 LSP 对照。[联合签收前](v06-m5-delivery-roadmap.md#order)复核交付差额，保留的 Rust 调用及替换条件交 M6、M8。
+
 **联合 M5 与 AMP。** 在已有依赖清单中区分语义查询、编译期调度、执行与结果准入。用 [AGE 编译会话](../79-amp-unified-meta-programming.md#amp-m4-m6)核对宿主能否仅凭服务接口提交包、定位诊断并释放结果。编辑后迟到的旧结果不得覆盖当前版本。将仍依赖 Rust 私有类型的调用及替换方式交给 M6。
 
-**[M5 平台分工](v06-m4-m13-platforms.md#m5)**　Spark 主办共享拆分。每个模块标明“在何处运行工具、为哪个目标生成、在哪里载入”。用一个可独立构建的消费工程检查 ARM64 构建脚本与 AMD64 目标库分离，改变目标后旧库不能命中。普通案在 Spark 完成本机验证，M5-W 集中验 MSVC 与 DLL，M5-A 集中验实际 ELF 依赖。把可重建清单和错件反例交 M6、M8。
+**[M5 平台分工](v06-m4-m13-platforms.md#m5)**　只在 Spark 验独立 SDK、本机工具与消费者、插件升级回退以及错架构拒绝。按[实现选择](../78-v06-aace-and-product-architecture.md#ace-impl)分清 RACE/AACE、执行后端与前端配置。宿主与目标分别记录，换实现不得误用缓存或持有结果。无需同期构建 AMD64 候选。Aunix ARM64 的消费、Windows MSVC/DLL、Aunix x64 ELF 分别交 M8.5-B、C、D。
 
 > **2026-12-13 · v0.6 联合路线。** [联合 M5](../../roadmap-v0.6.md#joint-m4-m13)在既有拆仓成果上核语言主体、宿主、平台与工具的依赖。逐项登记源码、Cargo、生成工程、SDK 和缓存中的 RACE 耦合，交出可独立构建的服务边界和版本清单，供 M6 验双向调用、M8 做移除试验。本文拆仓阶段号保持原义。
 

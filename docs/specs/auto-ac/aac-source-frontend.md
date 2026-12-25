@@ -208,3 +208,28 @@ PLAN-1055 在共享条件循环规则中从组合 profile 选取一个 `cond` �
 - **发布、重开与回退**：`prepare-m4-profile` 只向新绝对目录发布，`publish_assembled_profile` 原子暂存后一次 rename，失败清理且不覆盖既有完整包；`reopen_assembled_profile` 纯磁盘核对十文件闭包与身份后重开。迁移时先保留上一完整包并在该包自己的树/锁下重开确认结果身份，再采用新包；新锁拒收旧包、旧包文件不被改写。同时保留本地生成器/夹具，不在采用前改写任何公共默认入口。
 - **增量诊断与宿主输出**：同源 V-04 实测原锁在新增词法错误编辑上 `MATCH 0`（增量报告不含词法诊断）且头字段 `2147483648` 触发 AV `trap:Overflow`；采用版本在保留前缀错误、删除错误、新增错误与后缀偏移四类编辑上 `MATCH 1` 且 `aace_incremental_diag_report` 的 FRESH/INC 诊断逐行一致，越界编辑头返回 `BAD_BOUNDS`，`aace_host_semantic_dump` 宿主输出与内部入口元素一致（`same=111`、布局 `0,0,0`），坏页/预填输出发布返回 `-1` 且无半包。
 - **验证与范围**：Spark Linux ARM64 上 `cargo t ace-aac ace-aac-frontend ace-aac-incremental`（`gate_passed=true`）、`--bundle` 外部装配与磁盘重开（8 配置 + 2 负控 11/11）、`m4-project-check`（15/15 与外部独立进程请求）、`m5-frontend-sdk`（10/10 与 20 个独立消费 case）、`m5-frontend-cache`（15/15）均通过；新增 V-04 用例单测 0.030 s。Windows/Aunix、真实 UI/LSP 宿主与 M8.5 未验，交 1452、1453、1454。
+
+## PLAN-1454 增量（SD-01，仅 `aace-dev` 研发线生效）
+
+本节修订上方 PLAN-1440 / 1431 契约中 `m4-project-check` 写死 `aac` profile 且不做事件实参检查的行为；`rules-v1` 的帧格式、退出码、接收规则与既有用例不变。运行说明见[工程只检查入口](../../guides/m4-project-check.md)。
+
+- **配置表与绑定**（`tests/aac-syntax/examples/m4-project-check.rs`、`aac/driver/project_check.at`）：`prepare --out <新目录> [--config <标识>]`（默认 `rules-v1`）按 1429 锁定 profile 建包：`rules-v1` → `aac`、`rules-age-component-v1` → `age-component`、`rules-age-package-v1` → `age-package`。`MANIFEST` 新增 `config\t<标识>` 行（缺行兼容视为 `rules-v1`），宿主经 `AAC1440_PROFILE` 将对应 profile 传给 `project_check`。
+- **物化前具名拒绝**：请求 `config` 不在上表时返回 `rejected config-unknown`（退出码 2），与生成包 `MANIFEST` 的 `config` 不符时返回 `rejected config-mismatch`（退出码 2）；两者均在加载单元和物化快照之前拒绝，不运行检查。`prepare` 遇未知配置同样以 `config-unknown` 失败且不创建输出目录。
+- **事件程序门与逐条发送实参类型检查**（`aac/source/project_diagnostics.at`、`aac/semantics/domains/domains.at`、`aac/hir/checked_event.at`、`aac/source/check_response.at`）：
+  - 在绑定前对全部组件节点运行共享声明审计（`domain_event_refusal_rows`）和处理器派发门（`checked_event_handler_rows`），结果行在绑定或类型推断失败时仍保留。对于 `age-on-widget-handler`，`checked_event_handler_rows` 仅补发声明审计未覆盖的不可用载荷（`-2`）与预算耗尽（`-3`），避免同一处理器消息被重复拒绝。
+  - 类型推断通过后，对全部组件节点的每条作者发送运行 `checked_event_send_rows`（共享 `domain_check_dispatch` 与 `checked_event_dispatch_type`），拒绝对定位到出错实参自身（未知消息定位在消息 token）的字节区间。
+  - 结果行新增 `CHECK event <n>`（映射为 `diagnostics` 状态，不可发布）；整型码范围 `101..107` 与绑定/类型检查码互不重叠，对应 `source.age.msg-unknown`、`source.age.component-event`、`source.age.handler-parameter-type`、`source.age.msg-duplicate`、`source.age.component-unsupported`、`source.type-mismatch`、`domain.budget`。类型不符与处理器形参类型不符归 `ordinary` 阶段，其余结构拒绝归 `domain` 阶段。
+- **范围边界（r3 裁定）**：组件配置的事件检查覆盖 1429/1451 锁定 `age-component`、`age-package` profile 可接受的 AGE 组件写法。仅 Gen1 手写 `aac` 文法接受的写法（如组件旁 `type` 记录声明、`child { onclick: … }`、`if` 表达式作发送实参）继续由 1450 `m4-checked-events` 验收，差异见 `D-M4-1454-LOCKED-PROFILE-SUBSET`。
+- **兼容与重制备**：因 `project_diagnostics.at` 引入 `domains.at` 与 `checked_event.at`，且两者同属 `semantic_modules()`，源码闭包改变；旧 `m4-project-check` 前端目录须重新 `prepare`，Gen1 `debug`/`release` 亦须在合入前按新指纹重建并复验。
+
+## PLAN-1459 增量（SD-01，Spark Linux ARM64；经 PLAN-1455 合流后随 `master` 生效，产品默认 RACE 不变）
+
+本节把 PLAN-1442 离线 SDK 契约中的“独立安装与独立缓存”扩展为版本更新、恢复与跨进程缓存的联合准入：消费者不仅要知道安装的是哪一代，还要知道实际解析结果来自哪一代的缓存记录。离线升级、恢复与 1461 交接的步骤见交付包内 `template/README.md`。
+
+- **“版本”的含义**：一代交付即受信 `.m5sdk` 清单钉住的一套生成前端——`config`、`profile`、`overlays`、`generator_commit`、`source_hash`、`modules_digest`、`tool_sha256`、宿主与目标。SDK 框架版本 `m5-sdk/1` 与工具版本 `m5-sdk-tool/1` 不随代变化。A、B 两代的可核准差异必须来自各自独立打包、独立受信的交付；只改版本字符串或手改清单不构成升级。同配置更换生成器需要第二个获准生成器来源，PLAN-1459 未验，交 PLAN-1461。
+- **缓存入口**：交付工具 `parse --sdk … --trusted … --source … --cache <绝对目录>` 先完成与无缓存时相同的校验（宿主、目标、运行库、运行中工具摘要、包清单与外部受信清单逐字节一致、闭包内层锁），再调用只读内嵌的 PLAN-1444 入口（`aac/store/frontend_cache.at` 准入、`store/query/digest` 支持模块与 1444 驱动；这些源码由受信清单中的工具 SHA-256 绑定）。缓存前端在进程内按已验闭包编译一次。物理层为独立命名空间 `ac1459-sdk-cst/v1`，每个运行时源输入一个槽位（`project=m5sdk/1459/<input_digest>`），记录格式、键域与准入码沿用 PLAN-1444；工具轴附交付工具摘要。
+- **命中判据**：槽内记录交给真实准入，仅当 `admit_code=0` 且生产者未被调用（`producer_calls=0`）才算命中。另一代发布的记录被拒绝（前端不符为码 8 并给出原始轴；构建、工具、目标轴为 9，过期为 10），绝不当成本代结果使用。完整性校验先于身份校验：被改动的记录按损坏拒用。带诊断的输入永不入缓存，工具报 `action=direct` 并给出直接解析结果。
+- **发布与恢复序列**：记录写入受管库 → 当前根比较交换 → 原子切换 `visible` 指针，且仅当指针仍是本进程开始时所见的那一个。库打不开或内容损坏、记录被拒、无可见指针时，一律不读坏条目，重建到下一个空闲的隔离代 `genN`；残缺或被中断的代目录不复用，损坏的旧代原样保留。两个具名中断点（记录已入库、根未切；根已切、指针未切）对应真实断电残留，重启后落在新的隔离代。受管库绑定自身路径，不可搬动；恢复不需要工具，删除缓存目录即可从头开始，安装根不依赖缓存。
+- **消费端**：`m5-sdk-consumer … --cache <绝对真实目录>`（相对路径、普通文件、符号链接以 `cache-not-absolute` 拒绝）；`--interrupt after-record|after-root` 仅作验证钩子，未知阶段名以 `usage` 拒绝。消费者核对工具的 `CACHE|status=ok` 行、`hit` 与 `producer_calls`/`admit_code` 一致、节点行数等于 `node_count`；脚本层把节点行与独立期望（工具 `reference-nodes` 由 Rust 语法运行时生成，模板内 `expected/<config>__<sample>.nodes`）逐行比对，不以生产者自身输出为判据。
+- **验证**：`verify.sh` 共 42 例（PLAN-1442 原 20 例保持，新增 22 个 `v05-*`：冷建与跨进程命中、A→B→A、错代注入、损坏可见库、六种被改坏候选的拒绝与拒绝后不变性、两个中断点及重启），逐例不超过 10 s；模板复制到空白工程、以空 Cargo 主目录和独立 target 离线构建后执行，命中进程的系统调用跟踪不得出现仓库或交付原路径。工具自带测试 19 例。
+- **范围边界**：记录按真实时间 30 天有效，过期路径未在真实时间下观测；并发写同一缓存目录未验；隔离重建只带走本次输入的记录；命中仍需在进程内编译缓存前端，节省的是生产者调用；能写入缓存并重算摘要与键的攻击者可伪造通过准入的记录（本契约针对断电、错代、损坏与陈旧）；Windows 与 Aunix 归 M8.5。

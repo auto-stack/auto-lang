@@ -1065,7 +1065,12 @@ mod backend_diagnostic_tests {
     "#;
         let (rust, _) = transpile_back_module_to_rs_with_proofs("text_probe", source, None).unwrap();
         assert!(rust.contains("str_slice(&(text), start, other)"), "{rust}");
-        assert!(rust.contains("str_substr(&(text), start, other)"), "{rust}");
+        // plan-041 (4eac70aa5): `substr` lowers to a scalar-based slice, not `str_substr`.
+        assert!(
+            rust.contains(".chars().skip((start).max(0) as usize).take((other).max(0) as usize).collect::<String>()"),
+            "{rust}"
+        );
+        assert!(!rust.contains("str_substr("), "{rust}");
         assert!(rust.contains("println!(\"{} {}\", \"storage\", first)"), "{rust}");
         assert!(rust.contains("(second).to_lowercase()"), "{rust}");
         assert!(rust.contains("a2r_std::str::str_find(&(first), &second)"), "{rust}");

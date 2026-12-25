@@ -164,6 +164,10 @@ fn load_producer(dir: &Path) -> Result<Producer, String> {
             "producer-entry-mismatch: executable digest differs from compile.manifest".into(),
         );
     }
+    // The same shared admission as every in-process consumer: v3 format,
+    // public mode (never `baseline-a2r`), path/backend/purpose, target/ABI.
+    ace_aac_syntax_conformance::m4_checked_events::admit_producer_entry(dir)
+        .map_err(|err| format!("producer-manifest-refused: {err}"))?;
     Ok(Producer {
         dir: dir.to_path_buf(),
         exe,
@@ -2203,25 +2207,85 @@ EVENT-DIAG\tsource.type-mismatch\ttypecheck\tapp.main\t3\t4\targument 0 disagree
         assert_eq!(refusal.range, json!([4, 5]));
     }
 
+    /// A minimal v3 manifest whose fields match the public `debug` contract.
+    fn public_manifest(package: &str, compiler: &str, mode: &str) -> String {
+        let (path, backend, purpose_backend, abi) = match mode {
+            "debug" => (
+                "direct-ac",
+                "cranelift",
+                "direct-ac",
+                "aapcs64/priv-i32-bool-v1",
+            ),
+            _ => ("a2r", "rustc-llvm", "a2r", "aapcs64-linux-gnu"),
+        };
+        format!(
+            "{package}\n{compiler}\npurpose=gen1-compile-entry\nmode={mode}\ncompile_path={path}\n\
+             codegen_backend={backend}\nbackend={purpose_backend}\ntarget=aarch64-unknown-linux-gnu\n\
+             abi={abi}\nexecution_target=aarch64-unknown-linux-gnu\nformat=gen1-compile-manifest/3\n"
+        )
+    }
+
+    fn producer_dir(name: &str, manifest: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("m4ce-producer-{name}-{}", random_suffix()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("compile.manifest"), manifest).unwrap();
+        std::fs::write(dir.join("aac1053-compile.exe"), b"prepared compiler").unwrap();
+        dir
+    }
+
     #[test]
     fn producer_identity_refuses_missing_or_tampered_executable() {
-        let dir = std::env::temp_dir().join(format!("m4ce-producer-test-{}", random_suffix()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let manifest = dir.join("compile.manifest");
-        let exe = dir.join("aac1053-compile.exe");
-        let good_digest = blake3::hash(b"prepared compiler").to_hex().to_string();
-        std::fs::write(&manifest, format!("{good_digest}\n{good_digest}\n")).unwrap();
-        std::fs::write(&exe, b"prepared compiler").unwrap();
+        let digest = blake3::hash(b"prepared compiler").to_hex().to_string();
+        let dir = producer_dir("test", &public_manifest(&digest, &digest, "debug"));
         let loaded = load_producer(&dir).expect("matching producer");
-        assert_eq!(loaded.compiler, good_digest);
-        assert_eq!(loaded.package, good_digest);
+        assert_eq!(loaded.compiler, digest);
+        assert_eq!(loaded.package, digest);
 
-        std::fs::write(&exe, b"tampered compiler").unwrap();
+        std::fs::write(dir.join("aac1053-compile.exe"), b"tampered compiler").unwrap();
         let err = load_producer(&dir).err().expect("tamper refused");
         assert!(err.starts_with("producer-entry-mismatch"), "{err}");
 
         std::fs::remove_dir_all(&dir).ok();
         let err = load_producer(&dir).err().expect("missing refused");
         assert!(err.starts_with("producer-manifest-missing"), "{err}");
+    }
+
+    /// PLAN-1454 F-01: the out-of-process entry must refuse what the library
+    /// admission refuses, instead of serving events from a comparison-only or
+    /// legacy compiler.
+    #[test]
+    fn producer_refuses_baseline_and_non_v3_manifests() {
+        let digest = blake3::hash(b"prepared compiler").to_hex().to_string();
+
+        let old_two_line = producer_dir("old-two-line", &format!("{digest}\n{digest}\n"));
+        let err = load_producer(&old_two_line)
+            .err()
+            .expect("old two-line refused");
+        assert!(err.contains("not the mode-bearing format"), "{err}");
+
+        let baseline = producer_dir(
+            "baseline",
+            &public_manifest(&digest, &digest, "baseline-a2r"),
+        );
+        let err = load_producer(&baseline).err().expect("baseline refused");
+        assert!(err.contains("is not public"), "{err}");
+
+        let mismatch = producer_dir(
+            "mismatch",
+            &public_manifest(&digest, &digest, "debug")
+                .replace("compile_path=direct-ac", "compile_path=a2r"),
+        );
+        let err = load_producer(&mismatch)
+            .err()
+            .expect("path/backend mismatch refused");
+        assert!(err.contains("does not match its mode"), "{err}");
+
+        let release = producer_dir("release", &public_manifest(&digest, &digest, "release"));
+        let loaded = load_producer(&release).expect("public release mode admitted");
+        assert_eq!(loaded.compiler, digest);
+
+        for dir in [old_two_line, baseline, mismatch, release] {
+            std::fs::remove_dir_all(&dir).ok();
+        }
     }
 }

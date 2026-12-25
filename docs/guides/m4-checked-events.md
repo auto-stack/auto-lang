@@ -20,7 +20,7 @@ P=~/autostack/plan-artifacts/plan-1450
 target/debug/examples/m4-checked-events prepare --gen1 "$AAC1053_GEN1_DIR" --out "$P/identity.json"
 ```
 
-`prepare` 成功退出 0；清单或入口缺失/损坏时退出 3，不写入身份文件。
+`prepare` 成功退出 0；清单或入口缺失/损坏时退出 3，不写入身份文件。生产方目录还经与进程内消费者相同的准入：`compile.manifest` 须为 `gen1-compile-manifest/3` 且模式为公开的 `debug` 或 `release`，路径/后端/作用/目标/ABI 须与模式一致；对照专用的 `baseline-a2r` 与旧两行清单以 `producer-manifest-refused` 退出 3（PLAN-1454）。
 
 ## 2. 请求与响应协议
 

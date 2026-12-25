@@ -44,6 +44,8 @@ use app.project_diagnostics.stage_ordinary
 use app.project_diagnostics.stage_synthetic
 use app.project_diagnostics.stage_name
 use app.project_diagnostics.bind_code_name
+use app.domains.is_event_code
+use app.domains.event_code_name
 use app.project_diagnostics.documents_key
 use app.project_diagnostics.snapshot_key
 use app.project_diagnostics.row_refusal
@@ -96,11 +98,14 @@ pub fn outcome_status(outcome Str) int {
     if (starts_with(outcome.clone(), "CHECK syntax ")) { return status_diagnostics() }
     if (starts_with(outcome.clone(), "CHECK bind ")) { return status_diagnostics() }
     if (starts_with(outcome.clone(), "CHECK typecheck ")) { return status_diagnostics() }
+    if (starts_with(outcome.clone(), "CHECK event ")) { return status_diagnostics() }
     return status_failed()
 }
 
 // The stable code name of one row (the report's head, without its layout).
+// An event refusal keeps its own code name whatever row it is reported on.
 pub fn row_code_name(stage int, code int, ast_row int) Str {
+    if (is_event_code(code)) { return event_code_name(code) }
     if (stage == stage_synthetic()) { return "source.fstr-syntax" }
     if (ast_row < 0) { return "source.syntax." + from_int(code) }
     return bind_code_name(code)

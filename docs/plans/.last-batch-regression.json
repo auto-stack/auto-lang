@@ -1,274 +1,730 @@
 {
-  "last_covered_plan_id": 1400,
-  "timestamp": "2026-12-20T20:24:29Z",
-  "covered_commit": "3d0aafb620586d2f24c4eb7a63eec7548a0ddb4c",
-  "command": "cd D:/autostack/.wt/lang-1400/auto-lang && NEXTEST_TEST_THREADS=4 cargo t all --prepare-only --out D:/autostack/plan-artifacts/plan-1400/auto-lang/r09/batch-all/prep && NEXTEST_TEST_THREADS=4 cargo t all --run-prepared D:/autostack/plan-artifacts/plan-1400/auto-lang/r09/batch-all/prep/prepared.json --out D:/autostack/plan-artifacts/plan-1400/auto-lang/r09/batch-all/run",
+  "last_covered_plan_id": 1456,
+  "timestamp": "2026-12-25T05:16:45Z",
+  "covered_commit": "4434860b599c4ed78362f1fb52a2726ab139219f",
+  "triggering_plan": 1454,
+  "trigger": "PLAN-1454 merge (T-06): M4 joint signoff milestone batch on Spark master after final review pass (a62544e3e8 landed on aace-dev). Covers master tree only; R&D union evidence is recorded in docs/reports/plan-1454.md.",
+  "command": "python3 scripts/fixed-tests.py all --prepare-only && python3 scripts/fixed-tests.py all --run-prepared target/test-groups/prepared/e16f7d21c1531e4e/prepared.json --out $P/batch-all/run",
+  "platform": "Spark Linux aarch64 (aarch64-unknown-linux-gnu)",
   "legs": [
     "language-fixed-groups"
   ],
   "counts": {
-    "PASS": 35,
-    "FAIL": 0,
-    "isolated_replay_pass": 0,
-    "executed_atomic_items": 1674,
+    "PASS": 32,
+    "FAIL": 2,
+    "NOT_APPLICABLE": 1,
+    "isolated_replay_pass": 1,
+    "executed_atomic_items": 1661,
     "invocations": 35,
-    "excluded": 14
+    "selected_groups": 36,
+    "excluded": 31,
+    "native_unselected": 16
   },
   "preparation": {
-    "exit": 0,
-    "wall_seconds": 1327.44,
+    "separate": true,
+    "prepare_seconds": 117.781,
     "config_sha256": "2f9da79214a3ce067cbb3fb9e83559b7d4288b28cecb0d87813bddc824190eba",
-    "lock_sha256": "5808a67e99459d7142c40ace3ca1022b62340841a8e63e108ccb2b872d611c40",
-    "prepared_sha256": "29e6480bc24e4f5668a404dca08143800f144345fa03d7f29fd6c6066da30dc2",
-    "selected_groups": [
-      "a2r-std",
-      "shim-metadata",
-      "auto-ape",
-      "auto-atom",
-      "auto-test-case",
-      "auto-gen",
-      "auto-gen-core",
-      "auto-media-core",
-      "auto-lang",
-      "auto-host-runtime",
-      "auto-ace-config",
-      "auto-stdlib-assembly",
-      "auto-api-contract",
-      "auto-s2s",
-      "auto-test-cases",
-      "case-pilot",
-      "auto-text-core",
-      "auto-diagnostics",
-      "auto-project-model",
-      "auto-macros",
-      "auto-tool-execution",
-      "auto-terminal-core",
-      "auto-val",
-      "auto-cache",
-      "auto-playground",
-      "auto-bindgen",
-      "auto-tool-protocol",
-      "auto-api-gen",
-      "infra-meter",
-      "infra-pilot-cli",
-      "infra-ace-policy",
-      "infra-ace-cost-report",
-      "infra-fixed",
-      "auto-generation-core",
-      "web-delivery-controls",
-      "generated-delivery-controls"
-    ],
-    "invocations": 35,
-    "occupancy": "Windows x64 MSVC only; single-instance clean plan-1400-dev worktree at CAND 3d0aafb620586d2f24c4eb7a63eec7548a0ddb4c; no Linux/WSL."
+    "offline": true,
+    "prepared_manifest": "target/test-groups/prepared/e16f7d21c1531e4e/prepared.json"
   },
   "execution": {
-    "exit": 0,
-    "wall_seconds": 95.464,
-    "driver_seconds": 94.716,
-    "results": "D:/autostack/plan-artifacts/plan-1400/auto-lang/r09/batch-all/run/results.json",
-    "results_sha256": "a1a04b54b33e52497e3f7a144a1b7125c6e6e3e6e1591b8627cc14a81749fea9",
-    "source_state": "1d1227d844e14d65f461d1246a3a388948defad96671e927a248f3b9d3fd304e",
-    "prepared_source_state": "1d1227d844e14d65f461d1246a3a388948defad96671e927a248f3b9d3fd304e",
-    "gate_passed": true,
-    "groups": [
+    "exit": 1,
+    "gate_passed": false,
+    "driver_seconds": 42.46859557367861,
+    "source_state": "e16f7d21c1531e4ee2436cea32b6ffbe13248ed545a9a2b54f3bc1404cec7a39",
+    "prepared_source_state": "e16f7d21c1531e4ee2436cea32b6ffbe13248ed545a9a2b54f3bc1404cec7a39",
+    "results_sha256": "6495532dd1fcc126f8901f976e50ddad5e63c4b43a38800ca3bbfaa2e0b26750",
+    "results": "plan-artifacts/plan-1454/batch-all/run/results.json",
+    "discovery_complete": false
+  },
+  "new_reds": [],
+  "first_reds": [
+    {
+      "group": "a2r-std",
+      "test": "a2r-std::http::transfer::tests::plan727_upload_multipart_wire_and_text_fields",
+      "triage": "transient loopback transport flake (0 commits to crates/a2r-std in b49e2b148c..4434860b59; isolated replay PASS 0.05s)",
+      "isolated_replay": "PASS (0.05s)"
+    }
+  ],
+  "known_reds_seen": [
+    {
+      "group": "web-delivery-controls",
+      "test": "scripts.test_four_repository_fixed.FourOwnerControls.test_combined_migration_requires_all_current_passes",
+      "debt": "D-BATCH-1440-WEB-MIGRATION-HISTORY-PIN"
+    }
+  ],
+  "verified_fixes": [
+    {
+      "group": "auto-test-cases+case-pilot",
+      "passed": 45,
+      "executed": 45,
+      "debt": "D-BATCH-1440-AACE-DESIGN59-PIN",
+      "plan": "PLAN-1456"
+    }
+  ],
+  "notes": [
+    "Spark Linux milestone batch: 32/35 invocations PASS, 2 FAIL (a2r-std transient loopback flake, isolated replay PASS 0.05s; web-delivery-controls known missing history commit e45399a63), 1 NOT_APPLICABLE (infra-meter); 1661 executed, 31 excluded, 16 native unselected.",
+    "auto-test-cases+case-pilot verified fixed at 45/45 PASS after PLAN-1456.",
+    "Covers master@4434860b59 only; aace-dev@a62544e3e8 is covered by the 11-group frozen affected union (639 executed, gate_passed=true) in docs/reports/plan-1454.md."
+  ],
+  "previous": {
+    "last_covered_plan_id": 1450,
+    "timestamp": "2026-12-24T10:35:32Z",
+    "covered_commit": "b49e2b148cfe6ee625ffb20eed9c4fdf6a7d3178",
+    "triggering_plan": 1450,
+    "trigger": "PLAN-1450 merge (T-06): 1450 is divisible by 10; single-instance Spark Linux `cargo t all` on main checkout after archive/docs commit. Covers master docs/tree, not aace-dev R&D code; R&D evidence is the frozen affected union in PLAN-1450 report/review.",
+    "command": "cargo t all",
+    "platform": "Spark Linux aarch64 (aarch64-unknown-linux-gnu)",
+    "legs": [
+      "language-fixed-groups"
+    ],
+    "counts": {
+      "PASS": 32,
+      "FAIL": 2,
+      "NOT_APPLICABLE": 1,
+      "isolated_replay_pass": 0,
+      "executed_atomic_items": 1660,
+      "invocations": 35,
+      "selected_groups": 36,
+      "excluded": 31,
+      "native_unselected": 16
+    },
+    "preparation": {
+      "separate": true,
+      "prepare_seconds": 124.904,
+      "config_sha256": "2f9da79214a3ce067cbb3fb9e83559b7d4288b28cecb0d87813bddc824190eba",
+      "cargo_build_jobs": 6,
+      "offline": true,
+      "prepared_manifest": "target/test-groups/prepared/6df47455534dc7ad/prepared.json"
+    },
+    "execution": {
+      "exit": 1,
+      "gate_passed": false,
+      "driver_seconds": 55.957226370461285,
+      "source_state": "6df47455534dc7ad15ab007bf7f0a1ee7df9b178971b4207ad9afee57d258c2e",
+      "prepared_source_state": "6df47455534dc7ad15ab007bf7f0a1ee7df9b178971b4207ad9afee57d258c2e",
+      "results_sha256": "3909ee92fa6ca02f9544ff81fa965ed4c6580ebdc69043e08560b2992c78766b",
+      "results": "target/test-groups/run-n2l6zg09/results.json",
+      "discovery_complete": false
+    },
+    "new_reds": [],
+    "first_reds": [],
+    "known_reds_seen": [
       {
-        "group": "a2r-std",
-        "outcome": "PASS",
-        "executed": 119
-      },
-      {
-        "group": "shim-metadata",
-        "outcome": "PASS",
-        "executed": 16
-      },
-      {
-        "group": "auto-ape",
-        "outcome": "PASS",
-        "executed": 39
-      },
-      {
-        "group": "auto-atom",
-        "outcome": "PASS",
-        "executed": 53
-      },
-      {
-        "group": "auto-test-case",
-        "outcome": "PASS",
-        "executed": 169
-      },
-      {
-        "group": "auto-gen",
-        "outcome": "PASS",
-        "executed": 33
-      },
-      {
-        "group": "auto-gen-core",
-        "outcome": "PASS",
-        "executed": 12
-      },
-      {
-        "group": "auto-media-core",
-        "outcome": "PASS",
-        "executed": 62,
-        "excluded": 2
-      },
-      {
-        "group": "auto-lang",
-        "outcome": "PASS",
-        "executed": 78
-      },
-      {
-        "group": "auto-host-runtime",
-        "outcome": "PASS",
-        "executed": 143
-      },
-      {
-        "group": "auto-ace-config",
-        "outcome": "PASS",
-        "executed": 1
-      },
-      {
-        "group": "auto-stdlib-assembly",
-        "outcome": "PASS",
-        "executed": 40
-      },
-      {
-        "group": "auto-api-contract",
-        "outcome": "PASS",
-        "executed": 25
-      },
-      {
-        "group": "auto-s2s",
-        "outcome": "PASS",
-        "executed": 12
+        "group": "auto-test-cases+case-pilot",
+        "test": "auto-test-cases::auto_test_cases$aac_baseline::tests::v01_complete_legal_contract_set_admits",
+        "debt": "D-BATCH-1440-AACE-DESIGN59-PIN"
       },
       {
         "group": "auto-test-cases+case-pilot",
-        "outcome": "PASS",
-        "executed": 43
+        "test": "auto-test-cases::auto_test_cases$aac_baseline::tests::v02_missing_identity_missing_cl_row_and_fake_na_are_red",
+        "debt": "D-BATCH-1440-AACE-DESIGN59-PIN"
       },
       {
-        "group": "auto-text-core",
-        "outcome": "PASS",
-        "executed": 69,
-        "excluded": 3
+        "group": "auto-test-cases+case-pilot",
+        "test": "auto-test-cases::auto_test_cases$aac_baseline::tests::v03_subject_authority_flip_and_checked_flag_are_red",
+        "debt": "D-BATCH-1440-AACE-DESIGN59-PIN"
       },
       {
-        "group": "auto-diagnostics",
-        "outcome": "PASS",
-        "executed": 1
+        "group": "auto-test-cases+case-pilot",
+        "test": "auto-test-cases::auto_test_cases$aac_baseline::tests::v04_restore_required_with_real_evidence_admits",
+        "debt": "D-BATCH-1440-AACE-DESIGN59-PIN"
       },
       {
-        "group": "auto-project-model",
-        "outcome": "PASS",
-        "executed": 42
+        "group": "auto-test-cases+case-pilot",
+        "test": "auto-test-cases::auto_test_cases$aac_baseline::tests::v05_supply_and_platform_mutations_are_red",
+        "debt": "D-BATCH-1440-AACE-DESIGN59-PIN"
       },
       {
-        "group": "auto-macros",
-        "outcome": "PASS",
-        "executed": 13,
-        "excluded": 9
+        "group": "auto-test-cases+case-pilot",
+        "test": "auto-test-cases::auto_test_cases$aac_baseline::tests::v06_stage_test_producer_and_evidence_policy_are_red",
+        "debt": "D-BATCH-1440-AACE-DESIGN59-PIN"
       },
       {
-        "group": "auto-tool-execution",
-        "outcome": "PASS",
-        "executed": 54
-      },
-      {
-        "group": "auto-terminal-core",
-        "outcome": "PASS",
-        "executed": 7
-      },
-      {
-        "group": "auto-val",
-        "outcome": "PASS",
-        "executed": 150
-      },
-      {
-        "group": "auto-cache",
-        "outcome": "PASS",
-        "executed": 64
-      },
-      {
-        "group": "auto-playground",
-        "outcome": "PASS",
-        "executed": 16
-      },
-      {
-        "group": "auto-bindgen",
-        "outcome": "PASS",
-        "executed": 48
-      },
-      {
-        "group": "auto-tool-protocol",
-        "outcome": "PASS",
-        "executed": 20
-      },
-      {
-        "group": "auto-api-gen",
-        "outcome": "PASS",
-        "executed": 5
-      },
-      {
-        "group": "infra-meter",
-        "outcome": "PASS",
-        "executed": 14
-      },
-      {
-        "group": "infra-pilot-cli",
-        "outcome": "PASS",
-        "executed": 2
-      },
-      {
-        "group": "infra-ace-policy",
-        "outcome": "PASS",
-        "executed": 12
-      },
-      {
-        "group": "infra-ace-cost-report",
-        "outcome": "PASS",
-        "executed": 67
-      },
-      {
-        "group": "infra-fixed",
-        "outcome": "PASS",
-        "executed": 148
-      },
-      {
-        "group": "auto-generation-core",
-        "outcome": "PASS",
-        "executed": 63
+        "group": "auto-test-cases+case-pilot",
+        "test": "auto-test-cases::auto_test_cases$aac_baseline::tests::roadmap_pin_rejects_stale_tampered_or_missing_row_and_restores",
+        "debt": "D-BATCH-1440-AACE-DESIGN59-PIN"
       },
       {
         "group": "web-delivery-controls",
-        "outcome": "PASS",
-        "executed": 19
-      },
-      {
-        "group": "generated-delivery-controls",
-        "outcome": "PASS",
-        "executed": 15
+        "test": "scripts.test_four_repository_fixed.FourOwnerControls.test_combined_migration_requires_all_current_passes",
+        "debt": "D-BATCH-1440-WEB-MIGRATION-HISTORY-PIN"
       }
-    ]
-  },
-  "first_reds": [],
-  "known_reds_seen": [],
-  "previous": {
-    "covered_commit": "f9486f370d8944e70cfc6c3b94907d8dddef64d9",
-    "last_covered_plan_id": 1373,
-    "counts": {
-      "PASS": 34,
-      "FAIL": 1,
-      "isolated_replay_pass": 0,
-      "executed_atomic_items": 1640,
-      "invocations": 35,
-      "excluded": 14
-    },
-    "results_sha256": "e419c8a34bdd6e1af5af1fdf44ee83aa43a514b777823f6b9048eed8c20ec51f"
-  },
-  "notes": [
-    "PLAN-1400 milestone batch regression (multiple of 10). Windows only: cargo t all selected 36 fixed groups in 35 invocations; no Linux/WSL or ACE stress tests.",
-    "All 35/35 invocations PASS on first attempt (gate_passed=true, 1674 executed, 14 excluded, 0 failures, 0 errors, 0 not_run). Prior auto-test-cases S-07 pin mismatch (D-BATCH-03-S07-STDLIB-PIN) is resolved (43/43 PASS).",
-    "PLAN-1400 and PLAN-1399 raw plan-artifacts directories were deleted at merge per 2026-10-31 ruling after independent verification and digest folding into archived §9 and PLAN-1401 delta12/ingest.json."
-  ]
+    ],
+    "verified_fixes": [],
+    "notes": [
+      "Spark Linux batch 32/35 invocations passed, 2 failed, 1 not applicable (infra-meter); 1660 atomic items executed, 31 excluded, 16 native unselected. Failures are the 7 AAC Design 59 pin tests and the known missing historical commit for web-delivery-controls; no new reds.",
+      "PLAN-1450 is a 10-multiple; this receipt covers master@b49e2b148cfe6ee625ffb20eed9c4fdf6a7d3178 (archive/report/review/design/roadmap), not aace-dev R&D code. R&D fixed groups and Spark integration are recorded in docs/reports/plan-1450.md and docs/reviews/plan-1450.md.",
+      "Previous Windows 1440 receipt retained below; history of earlier receipts retained under previous.previous.",
+      "Master advanced to 454230e382 (PLAN-044 generated backend change) after this batch run; this receipt covers b49e2b148c only and does not claim that later commit."
+    ],
+    "previous": {
+      "last_covered_plan_id": 1448,
+      "timestamp": "2026-12-24T08:13:30Z",
+      "covered_commit": "36222dac65964b4266acf4079a7eaa50c0dbdfbf",
+      "triggering_plan": 1420,
+      "trigger": "M3/M3.5 Windows 独立收尾复验，保留 1420 原始批次及 Spark 1430 的历史收据。覆盖号按 master 归档清点，不代表已验 aace-dev 的实现。",
+      "command": "cargo t all",
+      "platform": "Windows x86_64-pc-windows-msvc",
+      "legs": [
+        "language-fixed-groups"
+      ],
+      "counts": {
+        "PASS": 34,
+        "FAIL": 1,
+        "NOT_APPLICABLE": 0,
+        "isolated_replay_pass": 0,
+        "executed_atomic_items": 1681,
+        "invocations": 35,
+        "selected_groups": 36,
+        "excluded": 14,
+        "native_unselected": 20
+      },
+      "preparation": {
+        "separate": false,
+        "config_sha256": "2f9da79214a3ce067cbb3fb9e83559b7d4288b28cecb0d87813bddc824190eba",
+        "cargo_build_jobs": 3,
+        "nextest_test_threads": 3,
+        "offline": true
+      },
+      "execution": {
+        "exit": 1,
+        "gate_passed": false,
+        "driver_seconds": 264.2977544000023,
+        "source_state": "2bdb4260d5534c1247f9f1e05ce124b9be46cce077cfb0c928d4e06acf94b1b6",
+        "results_sha256": "2c1592696be9dee219e2f05fb6887604b044acef5b1b9e27f25d50e02276334d",
+        "results": "target/test-groups/run-wvzbj194/results.json",
+        "discovery_complete": false
+      },
+      "new_reds": [],
+      "first_reds": [],
+      "known_reds_seen": [
+        {
+          "group": "auto-test-cases+case-pilot",
+          "test": "auto-test-cases::auto_test_cases$aac_baseline::tests::roadmap_pin_rejects_stale_tampered_or_missing_row_and_restores",
+          "debt": "D-BATCH-1440-AACE-DESIGN59-PIN"
+        },
+        {
+          "group": "auto-test-cases+case-pilot",
+          "test": "auto-test-cases::auto_test_cases$aac_baseline::tests::v01_complete_legal_contract_set_admits",
+          "debt": "D-BATCH-1440-AACE-DESIGN59-PIN"
+        },
+        {
+          "group": "auto-test-cases+case-pilot",
+          "test": "auto-test-cases::auto_test_cases$aac_baseline::tests::v02_missing_identity_missing_cl_row_and_fake_na_are_red",
+          "debt": "D-BATCH-1440-AACE-DESIGN59-PIN"
+        },
+        {
+          "group": "auto-test-cases+case-pilot",
+          "test": "auto-test-cases::auto_test_cases$aac_baseline::tests::v03_subject_authority_flip_and_checked_flag_are_red",
+          "debt": "D-BATCH-1440-AACE-DESIGN59-PIN"
+        },
+        {
+          "group": "auto-test-cases+case-pilot",
+          "test": "auto-test-cases::auto_test_cases$aac_baseline::tests::v04_restore_required_with_real_evidence_admits",
+          "debt": "D-BATCH-1440-AACE-DESIGN59-PIN"
+        },
+        {
+          "group": "auto-test-cases+case-pilot",
+          "test": "auto-test-cases::auto_test_cases$aac_baseline::tests::v05_supply_and_platform_mutations_are_red",
+          "debt": "D-BATCH-1440-AACE-DESIGN59-PIN"
+        },
+        {
+          "group": "auto-test-cases+case-pilot",
+          "test": "auto-test-cases::auto_test_cases$aac_baseline::tests::v06_stage_test_producer_and_evidence_policy_are_red",
+          "debt": "D-BATCH-1440-AACE-DESIGN59-PIN"
+        }
+      ],
+      "verified_fixes": [
+        {
+          "group": "auto-generation-core",
+          "passed": 63,
+          "executed": 63,
+          "debt": "D-BATCH-1420-WEB-SUBSTR-TEST",
+          "test": "web_legacy_text_uses_end_or_length_and_preserves_log_calls"
+        }
+      ],
+      "notes": [
+        "本次 Windows 批次 34/35，唯一失败组 37/44。7 项都先报 Design 59，逐行核对另发现 AAC 路线图摘要失配。移交 AACE 研发线，保留失败。",
+        "1420 首败收据见 081e1a573b 的本文件。previous 为拉取后 Spark 1430 原始记录，保留其变基前身份。",
+        "未执行 Linux、WSL 或 ACE 压力测试。"
+      ],
+      "previous": {
+        "last_covered_plan_id": 1446,
+        "timestamp": "2026-12-24T04:07:34Z",
+        "covered_commit": "deb07c2a648ebaa575c8c35ca8db38adb0d9a953",
+        "triggering_plan": 1430,
+        "trigger": "PLAN-1430 merge (T-06): due batch, 1430 is divisible by 10. Window since the previous receipt (master d8c5c19db..deb07c2a64) delivers PLAN-1446 (aace-dev@c25b9f451, master bookkeeping b2c04799cc) and PLAN-1430 (aace-dev@5747df5bf, master deb07c2a64). The batch runs on master and covers master commits only; the aace-dev deliveries of 1446 and 1430 are covered by their own landed chains, not by this batch.",
+        "command": "cd /home/zpm/autostack/auto-lang && python3 scripts/fixed-tests.py all --prepare-only && python3 scripts/fixed-tests.py all --run-prepared target/test-groups/prepared/020f54c48a7fa767/prepared.json --out /home/zpm/autostack/plan-artifacts/plan-1430/batch-all/run",
+        "legs": [
+          "language-fixed-groups"
+        ],
+        "counts": {
+          "PASS": 32,
+          "FAIL": 2,
+          "NOT_APPLICABLE": 1,
+          "isolated_replay_pass": 0,
+          "executed_atomic_items": 1660,
+          "invocations": 35,
+          "excluded": 31,
+          "native_unselected": 16
+        },
+        "preparation": {
+          "exit": 0,
+          "wall_seconds": 73.0,
+          "config_sha256": "2f9da79214a3ce067cbb3fb9e83559b7d4288b28cecb0d87813bddc824190eba",
+          "prepared_sha256": "802cd95481daba3d2d942608e07be30ebe5024b1ba9e796ea0985d6354a8f3d7",
+          "selected_groups": [
+            "a2r-std",
+            "shim-metadata",
+            "auto-ape",
+            "auto-atom",
+            "auto-test-case",
+            "auto-gen",
+            "auto-gen-core",
+            "auto-media-core",
+            "auto-lang",
+            "auto-host-runtime",
+            "auto-ace-config",
+            "auto-stdlib-assembly",
+            "auto-api-contract",
+            "auto-s2s",
+            "auto-test-cases",
+            "case-pilot",
+            "auto-text-core",
+            "auto-diagnostics",
+            "auto-project-model",
+            "auto-macros",
+            "auto-tool-execution",
+            "auto-terminal-core",
+            "auto-val",
+            "auto-cache",
+            "auto-playground",
+            "auto-bindgen",
+            "auto-tool-protocol",
+            "auto-api-gen",
+            "infra-meter",
+            "infra-pilot-cli",
+            "infra-ace-policy",
+            "infra-ace-cost-report",
+            "infra-fixed",
+            "auto-generation-core",
+            "web-delivery-controls",
+            "generated-delivery-controls"
+          ],
+          "lock_sha256": "422e0f5160c7604a7c695db3fa8648177f5d2ff8bb298324b8680265391ed31e",
+          "invocations": 35,
+          "toolchain": "15cd9f17e017c5fb422cefa991db42a7cf159354d891efb725751e64b831db71",
+          "host": {
+            "system": "Linux",
+            "machine": "aarch64",
+            "rustc_host": "aarch64-unknown-linux-gnu"
+          },
+          "occupancy": "1 unrelated build process, load 7.01 at launch"
+        },
+        "execution": {
+          "exit": 1,
+          "wall_seconds": 40.43734406866133,
+          "results": "/home/zpm/autostack/plan-artifacts/plan-1430/batch-all/run/results.json",
+          "results_sha256": "137e1bd7489b34e0df7b8de38793812414a305474a3084cd29666355778bb92f",
+          "source_state": "020f54c48a7fa7679536143f9ebeeff39d98ce6245138048a4e5b64499c8e543",
+          "prepared_source_state": "020f54c48a7fa7679536143f9ebeeff39d98ce6245138048a4e5b64499c8e543",
+          "gate_passed": false,
+          "groups": [
+            {
+              "group": "a2r-std",
+              "outcome": "PASS",
+              "executed": 119
+            },
+            {
+              "group": "shim-metadata",
+              "outcome": "PASS",
+              "executed": 16
+            },
+            {
+              "group": "auto-ape",
+              "outcome": "PASS",
+              "executed": 40
+            },
+            {
+              "group": "auto-atom",
+              "outcome": "PASS",
+              "executed": 53
+            },
+            {
+              "group": "auto-test-case",
+              "outcome": "PASS",
+              "executed": 169
+            },
+            {
+              "group": "auto-gen",
+              "outcome": "PASS",
+              "executed": 33
+            },
+            {
+              "group": "auto-gen-core",
+              "outcome": "PASS",
+              "executed": 12
+            },
+            {
+              "group": "auto-media-core",
+              "outcome": "PASS",
+              "executed": 62
+            },
+            {
+              "group": "auto-lang",
+              "outcome": "PASS",
+              "executed": 78
+            },
+            {
+              "group": "auto-host-runtime",
+              "outcome": "PASS",
+              "executed": 142
+            },
+            {
+              "group": "auto-ace-config",
+              "outcome": "PASS",
+              "executed": 1
+            },
+            {
+              "group": "auto-stdlib-assembly",
+              "outcome": "PASS",
+              "executed": 40
+            },
+            {
+              "group": "auto-api-contract",
+              "outcome": "PASS",
+              "executed": 25
+            },
+            {
+              "group": "auto-s2s",
+              "outcome": "PASS",
+              "executed": 12
+            },
+            {
+              "group": "auto-test-cases+case-pilot",
+              "outcome": "FAIL",
+              "executed": 44
+            },
+            {
+              "group": "auto-text-core",
+              "outcome": "PASS",
+              "executed": 72
+            },
+            {
+              "group": "auto-diagnostics",
+              "outcome": "PASS",
+              "executed": 1
+            },
+            {
+              "group": "auto-project-model",
+              "outcome": "PASS",
+              "executed": 42
+            },
+            {
+              "group": "auto-macros",
+              "outcome": "PASS",
+              "executed": 13
+            },
+            {
+              "group": "auto-tool-execution",
+              "outcome": "PASS",
+              "executed": 55
+            },
+            {
+              "group": "auto-terminal-core",
+              "outcome": "PASS",
+              "executed": 11
+            },
+            {
+              "group": "auto-val",
+              "outcome": "PASS",
+              "executed": 150
+            },
+            {
+              "group": "auto-cache",
+              "outcome": "PASS",
+              "executed": 64
+            },
+            {
+              "group": "auto-playground",
+              "outcome": "PASS",
+              "executed": 12
+            },
+            {
+              "group": "auto-bindgen",
+              "outcome": "PASS",
+              "executed": 48
+            },
+            {
+              "group": "auto-tool-protocol",
+              "outcome": "PASS",
+              "executed": 20
+            },
+            {
+              "group": "auto-api-gen",
+              "outcome": "PASS",
+              "executed": 5
+            },
+            {
+              "group": "infra-meter",
+              "outcome": "NOT_APPLICABLE",
+              "executed": 0
+            },
+            {
+              "group": "infra-pilot-cli",
+              "outcome": "PASS",
+              "executed": 2
+            },
+            {
+              "group": "infra-ace-policy",
+              "outcome": "PASS",
+              "executed": 12
+            },
+            {
+              "group": "infra-ace-cost-report",
+              "outcome": "PASS",
+              "executed": 67
+            },
+            {
+              "group": "infra-fixed",
+              "outcome": "PASS",
+              "executed": 145
+            },
+            {
+              "group": "auto-generation-core",
+              "outcome": "PASS",
+              "executed": 61
+            },
+            {
+              "group": "web-delivery-controls",
+              "outcome": "FAIL",
+              "executed": 19
+            },
+            {
+              "group": "generated-delivery-controls",
+              "outcome": "PASS",
+              "executed": 15
+            }
+          ]
+        },
+        "new_reds": [],
+        "first_reds": [
+          {
+            "group": "a2r-std",
+            "test": "a2r_std$http::client::tests::plan727_execute_queued_deadline_bounded",
+            "debt": "D-BATCH-1440-A2R727-LINUX-QUEUED-DEADLINE",
+            "introducing_commit": null,
+            "triage": "platform-latent（Linux 确定性复现，隔离重跑 3/3 失败；`crates/a2r-std/src/http/client.rs` 自 1419 覆盖提交起未改）"
+          },
+          {
+            "group": "auto-ape",
+            "test": "auto_ape$tests::managed_lsp_stdio_jsonrpc_lifecycle_sha256_and_permission_controls",
+            "debt": "D-BATCH-1440-AUTO-APE-PYTHON-PATH",
+            "introducing_commit": null,
+            "triage": "environment（测试以可执行名 `python` spawn，Spark PATH 仅有 `python3`）"
+          },
+          {
+            "group": "auto-ape",
+            "test": "auto_ape$tests::process_task_streaming_truncation_timeout_cancel_and_revoke_reap",
+            "debt": "D-BATCH-1440-AUTO-APE-PYTHON-PATH",
+            "introducing_commit": null,
+            "triage": "environment（同上）"
+          },
+          {
+            "group": "auto-ape",
+            "test": "auto_ape$tests::lsp_session_manager_deep_bridge_and_revoke_reap",
+            "debt": "D-BATCH-1440-AUTO-APE-PYTHON-PATH",
+            "introducing_commit": null,
+            "triage": "environment（同上）"
+          },
+          {
+            "group": "auto-project-model",
+            "test": "auto_project_model$generation_request_tests::t02_v02_paths_resolve_against_root",
+            "debt": "D-BATCH-1440-WINDOWS-ONLY-TESTS",
+            "introducing_commit": null,
+            "triage": "platform-latent（断言 `E:/abs` 为绝对路径，Windows 盘符假设）"
+          },
+          {
+            "group": "auto-playground",
+            "test": "auto_playground$notebook::tests::test_notebook_actor_execute_and_result",
+            "debt": "D-BATCH-1440-WINDOWS-ONLY-TESTS",
+            "introducing_commit": null,
+            "triage": "platform-latent（`ace_runtime::ensure_session_host` 在非 Windows 按设计返回 false）"
+          },
+          {
+            "group": "auto-playground",
+            "test": "auto_playground$notebook::tests::test_notebook_actor_functions",
+            "debt": "D-BATCH-1440-WINDOWS-ONLY-TESTS",
+            "introducing_commit": null,
+            "triage": "platform-latent（`ace_runtime::ensure_session_host` 在非 Windows 按设计返回 false），同上"
+          },
+          {
+            "group": "auto-playground",
+            "test": "auto_playground$notebook::tests::p971_notebook_console_boundary_is_named",
+            "debt": "D-BATCH-1440-WINDOWS-ONLY-TESTS",
+            "introducing_commit": null,
+            "triage": "platform-latent（`ace_runtime::ensure_session_host` 在非 Windows 按设计返回 false），同上"
+          },
+          {
+            "group": "auto-playground",
+            "test": "auto_playground$notebook::tests::p971_v04_two_user_notebook_sessions_are_isolated",
+            "debt": "D-BATCH-1440-WINDOWS-ONLY-TESTS",
+            "introducing_commit": null,
+            "triage": "platform-latent（`ace_runtime::ensure_session_host` 在非 Windows 按设计返回 false），同上"
+          },
+          {
+            "group": "auto-api-gen",
+            "test": "auto_api_gen$api_gen::tests::plan734_tauri_mock_dispatcher_invokes_generated_command",
+            "debt": "D-BATCH-1440-WINDOWS-ONLY-TESTS",
+            "introducing_commit": null,
+            "triage": "platform-latent（tauri mock IPC 在 Linux 返回 `Plugin not found`；`crates/auto-api-gen` 自 1419 覆盖提交起未改；根因未深挖）"
+          },
+          {
+            "group": "auto-generation-core",
+            "test": "auto_generation_core$generated_build::plan910_tests::context_uses_managed_stack_flag_and_respects_user_override",
+            "debt": "D-BATCH-1440-WINDOWS-ONLY-TESTS",
+            "introducing_commit": null,
+            "triage": "platform-latent（断言 MSVC 专用链接参数 `/STACK:`）"
+          },
+          {
+            "group": "auto-generation-core",
+            "test": "auto_generation_core$shared_generation::backend_diagnostic_tests::web_legacy_text_uses_end_or_length_and_preserves_log_calls",
+            "debt": "D-BATCH-1440-PLAN041-SUBSTR-ASSERT",
+            "introducing_commit": "4eac70aa5",
+            "triage": "regression（`crates/a2x-rust/src/web_lib.rs` 的 `substr` 降级由 `a2r_std::str::str_substr(..)` 改为内联 `.chars().skip().take()`，未同步本 crate 断言；与平台无关）"
+          },
+          {
+            "group": "web-delivery-controls",
+            "test": "test_four_repository_fixed.FourOwnerControls.test_combined_migration_requires_all_current_passes",
+            "debt": "D-BATCH-1440-WEB-MIGRATION-HISTORY-PIN",
+            "introducing_commit": null,
+            "triage": "checkout-history（治理文档钉住的历史提交 `e45399a63` 不在本克隆，`git fetch origin` 后仍不可达）"
+          },
+          {
+            "group": "auto-test-cases+case-pilot",
+            "test": "auto_test_cases$aac_baseline::tests::v05_supply_and_platform_mutations_are_red",
+            "debt": "D-BATCH-1440-AACE-DESIGN59-PIN",
+            "introducing_commit": "eac3a827c",
+            "triage": "regression（提交 eac3a827c 修改 docs/design/59-aac-native-bootstrap-and-compiler-subject.md，未同步 aac_baseline 钉住的 sha16；与 PLAN-1440 r2 无关）"
+          },
+          {
+            "group": "auto-test-cases+case-pilot",
+            "test": "auto_test_cases$aac_baseline::tests::v01_complete_legal_contract_set_admits",
+            "debt": "D-BATCH-1440-AACE-DESIGN59-PIN",
+            "introducing_commit": "eac3a827c",
+            "triage": "regression（提交 eac3a827c 修改 docs/design/59-aac-native-bootstrap-and-compiler-subject.md，未同步 aac_baseline 钉住的 sha16；与 PLAN-1440 r2 无关）"
+          },
+          {
+            "group": "auto-test-cases+case-pilot",
+            "test": "auto_test_cases$aac_baseline::tests::v04_restore_required_with_real_evidence_admits",
+            "debt": "D-BATCH-1440-AACE-DESIGN59-PIN",
+            "introducing_commit": "eac3a827c",
+            "triage": "regression（提交 eac3a827c 修改 docs/design/59-aac-native-bootstrap-and-compiler-subject.md，未同步 aac_baseline 钉住的 sha16；与 PLAN-1440 r2 无关）"
+          },
+          {
+            "group": "auto-test-cases+case-pilot",
+            "test": "auto_test_cases$aac_baseline::tests::roadmap_pin_rejects_stale_tampered_or_missing_row_and_restores",
+            "debt": "D-BATCH-1440-AACE-DESIGN59-PIN",
+            "introducing_commit": "eac3a827c",
+            "triage": "regression（提交 eac3a827c 修改 docs/design/59-aac-native-bootstrap-and-compiler-subject.md，未同步 aac_baseline 钉住的 sha16；与 PLAN-1440 r2 无关）"
+          },
+          {
+            "group": "auto-test-cases+case-pilot",
+            "test": "auto_test_cases$aac_baseline::tests::v06_stage_test_producer_and_evidence_policy_are_red",
+            "debt": "D-BATCH-1440-AACE-DESIGN59-PIN",
+            "introducing_commit": "eac3a827c",
+            "triage": "regression（提交 eac3a827c 修改 docs/design/59-aac-native-bootstrap-and-compiler-subject.md，未同步 aac_baseline 钉住的 sha16；与 PLAN-1440 r2 无关）"
+          },
+          {
+            "group": "auto-test-cases+case-pilot",
+            "test": "auto_test_cases$aac_baseline::tests::v02_missing_identity_missing_cl_row_and_fake_na_are_red",
+            "debt": "D-BATCH-1440-AACE-DESIGN59-PIN",
+            "introducing_commit": "eac3a827c",
+            "triage": "regression（提交 eac3a827c 修改 docs/design/59-aac-native-bootstrap-and-compiler-subject.md，未同步 aac_baseline 钉住的 sha16；与 PLAN-1440 r2 无关）"
+          },
+          {
+            "group": "auto-test-cases+case-pilot",
+            "test": "auto_test_cases$aac_baseline::tests::v03_subject_authority_flip_and_checked_flag_are_red",
+            "debt": "D-BATCH-1440-AACE-DESIGN59-PIN",
+            "introducing_commit": "eac3a827c",
+            "triage": "regression（提交 eac3a827c 修改 docs/design/59-aac-native-bootstrap-and-compiler-subject.md，未同步 aac_baseline 钉住的 sha16；与 PLAN-1440 r2 无关）"
+          }
+        ],
+        "known_reds_seen": [
+          {
+            "group": "auto-test-cases+case-pilot",
+            "test": "auto_test_cases$aac_baseline::tests::v05_supply_and_platform_mutations_are_red",
+            "debt": "D-BATCH-1440-AACE-DESIGN59-PIN",
+            "triage": "known red（与上次批量相同的 7 项 aac_baseline 失败，自 eac3a827c 起未修；本窗口的提交未触及）"
+          },
+          {
+            "group": "auto-test-cases+case-pilot",
+            "test": "auto_test_cases$aac_baseline::tests::v01_complete_legal_contract_set_admits",
+            "debt": "D-BATCH-1440-AACE-DESIGN59-PIN",
+            "triage": "known red（与上次批量相同的 7 项 aac_baseline 失败，自 eac3a827c 起未修；本窗口的提交未触及）"
+          },
+          {
+            "group": "auto-test-cases+case-pilot",
+            "test": "auto_test_cases$aac_baseline::tests::v04_restore_required_with_real_evidence_admits",
+            "debt": "D-BATCH-1440-AACE-DESIGN59-PIN",
+            "triage": "known red（与上次批量相同的 7 项 aac_baseline 失败，自 eac3a827c 起未修；本窗口的提交未触及）"
+          },
+          {
+            "group": "auto-test-cases+case-pilot",
+            "test": "auto_test_cases$aac_baseline::tests::roadmap_pin_rejects_stale_tampered_or_missing_row_and_restores",
+            "debt": "D-BATCH-1440-AACE-DESIGN59-PIN",
+            "triage": "known red（与上次批量相同的 7 项 aac_baseline 失败，自 eac3a827c 起未修；本窗口的提交未触及）"
+          },
+          {
+            "group": "auto-test-cases+case-pilot",
+            "test": "auto_test_cases$aac_baseline::tests::v06_stage_test_producer_and_evidence_policy_are_red",
+            "debt": "D-BATCH-1440-AACE-DESIGN59-PIN",
+            "triage": "known red（与上次批量相同的 7 项 aac_baseline 失败，自 eac3a827c 起未修；本窗口的提交未触及）"
+          },
+          {
+            "group": "auto-test-cases+case-pilot",
+            "test": "auto_test_cases$aac_baseline::tests::v02_missing_identity_missing_cl_row_and_fake_na_are_red",
+            "debt": "D-BATCH-1440-AACE-DESIGN59-PIN",
+            "triage": "known red（与上次批量相同的 7 项 aac_baseline 失败，自 eac3a827c 起未修；本窗口的提交未触及）"
+          },
+          {
+            "group": "auto-test-cases+case-pilot",
+            "test": "auto_test_cases$aac_baseline::tests::v03_subject_authority_flip_and_checked_flag_are_red",
+            "debt": "D-BATCH-1440-AACE-DESIGN59-PIN",
+            "triage": "known red（与上次批量相同的 7 项 aac_baseline 失败，自 eac3a827c 起未修；本窗口的提交未触及）"
+          },
+          {
+            "group": "web-delivery-controls",
+            "test": "test_four_repository_fixed.FourOwnerControls.test_combined_migration_requires_all_current_passes",
+            "debt": "D-BATCH-1440-WEB-MIGRATION-HISTORY-PIN",
+            "triage": "known red（checkout-history：缺失历史提交 e45399a63，PLAN-1440 T-11 阻塞）"
+          }
+        ],
+        "previous": {
+          "covered_commit": "d8c5c19dba2fa7395323ede210d5cc3ff0e332ce",
+          "last_covered_plan_id": 1445,
+          "counts": {
+            "PASS": 32,
+            "FAIL": 2,
+            "NOT_APPLICABLE": 1,
+            "isolated_replay_pass": 0,
+            "executed_atomic_items": 1660,
+            "invocations": 35,
+            "excluded": 15,
+            "native_unselected": 16
+          },
+          "results_sha256": "1387482332bdff9617ea311b9b055f75ddf90d443afc3151031bb2c8a271c47a"
+        },
+        "notes": [
+          "PLAN-1430 post-merge batch. master@deb07c2a64, 32/35 invocations PASS, 2 FAIL (auto-test-cases+case-pilot, web-delivery-controls), 1 NOT_APPLICABLE (infra-meter), 1660 executed, gate_passed=false.",
+          "Identical to the previous batch (master@d8c5c19db): same outcomes per invocation, same executed count, same failing tests. No new red.",
+          "Known reds seen (8): 7 aac_baseline::tests cases in auto-test-cases+case-pilot (D-BATCH-1440-AACE-DESIGN59-PIN still open) and web-delivery-controls test_combined_migration_requires_all_current_passes (missing historical commit e45399a63, D-BATCH-1440-WEB-MIGRATION-HISTORY-PIN still open).",
+          "Window commits on master are documentation and bookkeeping only (plans 1447-1449 allocation, 1441 progress, 1446 and 1430 archive). The aace-dev code of 1446 and 1430 is not on master and was not exercised by this batch; their evidence is in docs/reports/plan-1446.md and docs/reports/plan-1430.md.",
+          "UI/Man owner legs were not run by this batch.",
+          "Excluded = 31, derived from the run results: 31 tests excluded under their original conditions, every one marked ignored before the run (auto-media-core 2, auto-text-core 3, auto-macros 9, infra-fixed 3, infra-meter 14; infra-meter is the NOT_APPLICABLE invocation). The two earlier receipts recorded 15 for the same lists; that number could not be reproduced from their results and is not carried forward. not_run = 0."
+        ]
+      }
+    }
+  }
 }

@@ -546,7 +546,7 @@ fn collect_variant_payloads(pg List<int>, ast List<List<int>>, links List<List<i
 // Walks EVERY `age-msg-variants` sibling block (newline-separated message
 // variants live in separate blocks; the earlier first-only walk dropped all
 // variants after the first block).
-fn collect_node_messages(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, node_row int, name_arena List<List<int>>, name_dir List<List<int>>, arities List<int>, rows List<int>, dup_arena List<List<int>>, dup_dir List<List<int>>, dup_rows List<int>, payload_arena List<List<int>>, payload_dir List<List<int>>, payload_offsets List<int>, payload_counts List<int>, diag_out List<Str>, fuel List<int>, deadline i64) int {
+fn collect_node_messages(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, node_row int, name_arena List<List<int>>, name_dir List<List<int>>, arities List<int>, rows List<int>, dup_arena List<List<int>>, dup_dir List<List<int>>, dup_rows List<int>, payload_arena List<List<int>>, payload_dir List<List<int>>, payload_offsets List<int>, payload_counts List<int>, diag_out List<Str>, diag_rows List<int>, fuel List<int>, deadline i64) int {
     let body = node_body_row(pg, ast, links, node_row)
     if (body < 0) { return 0 }
     var member = first_child(links, body)
@@ -577,7 +577,7 @@ fn collect_node_messages(pg List<int>, ast List<List<int>>, links List<List<int>
                                 if (strlist_contains(name_arena, name_dir, vname.clone())) {
                                     strlist_push(dup_arena, dup_dir, vname.clone())
                                     dup_rows.push(variant)
-                                    push_event_diag(diag_out, "source.age.msg-duplicate", start_of(ast, variant), end_of(ast, variant), vname.clone())
+                                    append_diag_text(diag_out, diag_rows, event_code_duplicate_message(), variant, start_of(ast, variant), end_of(ast, variant), vname.clone())
                                 } else {
                                     let off = strlist_count(payload_dir)
                                     let arity = collect_variant_payloads(pg, ast, links, src, variant, payload_arena, payload_dir, fuel, deadline)
@@ -716,6 +716,66 @@ fn push_event_diag(out List<Str>, code Str, start int, end int, tail Str) int {
     return 0
 }
 
+// PLAN-1454: the stable integer code of one structural event refusal, for a
+// consumer that locates the refusal itself (the standalone project check).
+// The text triple keeps its string code; both name the same refusal. The
+// range 101..107 is apart from every binder and type-check code.
+pub fn event_code_unknown_message() int { return 101 }
+pub fn event_code_component_event() int { return 102 }
+pub fn event_code_handler_parameter_type() int { return 103 }
+pub fn event_code_duplicate_message() int { return 104 }
+pub fn event_code_unsupported_payload() int { return 105 }
+pub fn event_code_type_mismatch() int { return 106 }
+pub fn event_code_budget() int { return 107 }
+
+pub fn is_event_code(code int) bool {
+    return code >= event_code_unknown_message() && code <= event_code_budget()
+}
+
+pub fn event_code_of(code Str) int {
+    if (code == "source.age.msg-unknown") { return event_code_unknown_message() }
+    if (code == "source.age.component-event") { return event_code_component_event() }
+    if (code == "source.age.handler-parameter-type") { return event_code_handler_parameter_type() }
+    if (code == "source.age.msg-duplicate") { return event_code_duplicate_message() }
+    if (code == "source.age.component-unsupported") { return event_code_unsupported_payload() }
+    if (code == "source.type-mismatch") { return event_code_type_mismatch() }
+    return event_code_budget()
+}
+
+pub fn event_code_name(code int) Str {
+    if (code == event_code_unknown_message()) { return "source.age.msg-unknown" }
+    if (code == event_code_component_event()) { return "source.age.component-event" }
+    if (code == event_code_handler_parameter_type()) { return "source.age.handler-parameter-type" }
+    if (code == event_code_duplicate_message()) { return "source.age.msg-duplicate" }
+    if (code == event_code_unsupported_payload()) { return "source.age.component-unsupported" }
+    if (code == event_code_type_mismatch()) { return "source.type-mismatch" }
+    return "domain.budget"
+}
+
+// One refusal for both views: the text triple and the located row
+// `[code, ast_row, start, end]` (stride 4). `ast_row` is the author row the
+// span was taken from; a refusal with no row carries -1.
+fn append_diag_text(out List<Str>, rows List<int>, code int, ast_row int, start int, end int, tail Str) int {
+    push_event_diag(out, event_code_name(code), start, end, tail)
+    rows.push(code)
+    rows.push(ast_row)
+    rows.push(start)
+    rows.push(end)
+    return 0
+}
+
+// Budget exhaustion: unlocated (no row, empty span) in both views.
+fn push_budget(structured List<Str>, rows List<int>) int {
+    push_event_diag(structured, "domain.budget", 0, 0, "budget exhausted")
+    rows.push(event_code_budget())
+    rows.push(-1)
+    rows.push(0)
+    rows.push(0)
+    return 0
+}
+
+pub fn event_rows_stride() int { return 4 }
+
 // Names bound inside one handler: its payload parameters and its hook
 // locals. An undotted assignment to such a name writes the parameter or the
 // local, not a model field.
@@ -751,15 +811,17 @@ fn collect_handler_local_names(pg List<int>, ast List<List<int>>, links List<Lis
     return 0
 }
 
-fn check_handler_field_assigns(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, handler int, field_arena List<List<int>>, field_dir List<List<int>>, diag_out List<Str>, fuel List<int>, deadline i64) int {
+fn check_handler_field_assigns(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, handler int, field_arena List<List<int>>, field_dir List<List<int>>, diag_out List<Str>, rows List<int>, fuel List<int>, deadline i64) int {
     var local_arena = paged_new()
     var local_dir = paged_new()
-    if (collect_handler_local_names(pg, ast, links, src, handler, local_arena, local_dir, fuel, deadline) < 0) { return -1 }
+    if (collect_handler_local_names(pg, ast, links, src, handler, local_arena, local_dir, fuel, deadline) < 0) { push_budget(diag_out, rows)
+        return -1 }
     var pending = paged_new()
     paged_push(pending, handler)
     var cursor = 0
     for (cursor < paged_len(pending)) {
-        if (!take_step(fuel, deadline)) { return -1 }
+        if (!take_step(fuel, deadline)) { push_budget(diag_out, rows)
+            return -1 }
         let cur = paged_get(pending, cursor)
         cursor = cursor + 1
         let cur_kind = kind(pg, ast, cur)
@@ -777,7 +839,7 @@ fn check_handler_field_assigns(pg List<int>, ast List<List<int>>, links List<Lis
         if (writes_field) {
             let fname = spelling(src, ast, frow)
             if (!strlist_contains(field_arena, field_dir, fname.clone())) {
-                push_event_diag(diag_out, "source.age.component-event", start_of(ast, frow), end_of(ast, frow), fname.clone())
+                append_diag_text(diag_out, rows, event_code_component_event(), frow, start_of(ast, frow), end_of(ast, frow), fname.clone())
             }
         }
         var child = first_child(links, cur)
@@ -801,17 +863,13 @@ fn strlist_join(arena List<List<int>>, dir List<List<int>>, sep Str) Str {
     return out
 }
 
-fn append_diag_text(out List<Str>, code Str, start int, end int, tail Str) int {
-    return push_event_diag(out, code, start, end, tail)
-}
-
 // Structured structural audit for component nodes, msg variants, model fields,
 // and event handlers (PLAN-1425, repaired by PLAN-1429). Checks
 // declaration/parameter identity, arity, duplicate variants/binders,
 // annotation mismatch, and model field assignment targets without guessing
 // from prefixes or error strings.
 pub fn domain_event_report(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, fuel List<int>, deadline i64) Str {
-    return domain_event_scan(pg, ast, links, src, modules, true, List<Str>.new(), fuel, deadline)
+    return domain_event_scan(pg, ast, links, src, modules, true, List<Str>.new(), List<int>.new(), fuel, deadline)
 }
 
 // Diagnostics-only view of the same audit: returns just the DOMAIN-DIAG lines
@@ -819,22 +877,31 @@ pub fn domain_event_report(pg List<int>, ast List<List<int>>, links List<List<in
 // report for a violation. The single scanner owns both views.
 pub fn domain_event_diagnostics(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, fuel List<int>, deadline i64) Str {
     var ignored = List<Str>.new()
-    return domain_event_scan(pg, ast, links, src, modules, false, ignored, fuel, deadline)
+    return domain_event_scan(pg, ast, links, src, modules, false, ignored, List<int>.new(), fuel, deadline)
 }
 
 // Structured refusal view for the publication gate: `structured` receives
 // `[code, start..end, tail]` triples (plus `domain.budget` on exhaustion); the
 // return value is the number of diagnostics.
 pub fn domain_event_refusals(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, fuel List<int>, deadline i64, structured List<Str>) int {
-    let ignored = domain_event_scan(pg, ast, links, src, modules, false, structured, fuel, deadline)
+    let ignored = domain_event_scan(pg, ast, links, src, modules, false, structured, List<int>.new(), fuel, deadline)
     return structured.len() / 3
 }
 
-fn domain_event_scan(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, include_report bool, structured List<Str>, fuel List<int>, deadline i64) Str {
+// PLAN-1454: every refusal of the same audit as located rows for a consumer
+// that projects file-relative ranges itself — `[code, ast_row, start, end]`
+// per row (`event_rows_stride()`), in the scanner's order, nothing dropped at
+// a first refusal. Returns the number of rows.
+pub fn domain_event_refusal_rows(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, fuel List<int>, deadline i64, rows List<int>) int {
+    let ignored = domain_event_scan(pg, ast, links, src, modules, false, List<Str>.new(), rows, fuel, deadline)
+    return rows.len() / event_rows_stride()
+}
+
+fn domain_event_scan(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, include_report bool, structured List<Str>, rows List<int>, fuel List<int>, deadline i64) Str {
     var report = ""
     var row = 0
     for (row < row_count(ast)) {
-        if (!take_step(fuel, deadline)) { push_event_diag(structured, "domain.budget", 0, 0, "budget exhausted")
+        if (!take_step(fuel, deadline)) { push_budget(structured, rows)
             return "" }
         let node_kind = kind(pg, ast, row)
         if (is_domain_node_kind(node_kind)) {
@@ -856,7 +923,7 @@ fn domain_event_scan(pg List<int>, ast List<List<int>>, links List<List<int>>, s
             var payload_offsets = List<int>.new()
             var payload_counts = List<int>.new()
             var diags = List<Str>.new()
-            if (collect_node_messages(pg, ast, links, src, row, msg_arena, msg_dir, msg_arities, msg_rows, dup_arena, dup_dir, dup_rows, payload_arena, payload_dir, payload_offsets, payload_counts, diags, fuel, deadline) < 0) { push_event_diag(structured, "domain.budget", 0, 0, "budget exhausted")
+            if (collect_node_messages(pg, ast, links, src, row, msg_arena, msg_dir, msg_arities, msg_rows, dup_arena, dup_dir, dup_rows, payload_arena, payload_dir, payload_offsets, payload_counts, diags, rows, fuel, deadline) < 0) { push_budget(structured, rows)
                 return "" }
 
             var mi = 0
@@ -882,7 +949,7 @@ fn domain_event_scan(pg List<int>, ast List<List<int>>, links List<List<int>>, s
             var type_arena = paged_new()
             var type_dir = paged_new()
             var field_rows = List<int>.new()
-            if (collect_node_model_fields(pg, ast, links, src, row, field_arena, field_dir, type_arena, type_dir, field_rows, fuel, deadline) < 0) { push_event_diag(structured, "domain.budget", 0, 0, "budget exhausted")
+            if (collect_node_model_fields(pg, ast, links, src, row, field_arena, field_dir, type_arena, type_dir, field_rows, fuel, deadline) < 0) { push_budget(structured, rows)
                 return "" }
             var fi = 0
             let field_total = strlist_count(field_dir)
@@ -902,7 +969,7 @@ fn domain_event_scan(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                     if (kind(pg, ast, actual) == "age-on-widget-member") {
                         var hchild = first_child(links, actual)
                         for (hchild >= 0) {
-                            if (!take_step(fuel, deadline)) { push_event_diag(structured, "domain.budget", 0, 0, "budget exhausted")
+                            if (!take_step(fuel, deadline)) { push_budget(structured, rows)
             return "" }
                             if (kind(pg, ast, hchild) == "age-on-widget-handler") {
                                 let msg_row = child_with_role(pg, ast, links, hchild, "msg")
@@ -915,12 +982,12 @@ fn domain_event_scan(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                                     var ann_dir = paged_new()
                                     var param_ann_rows = List<int>.new()
                                     let pcount = collect_handler_params(pg, ast, links, src, hchild, param_arena, param_dir, param_rows, ann_arena, ann_dir, param_ann_rows, fuel, deadline)
-                                    if (pcount < 0) { push_event_diag(structured, "domain.budget", 0, 0, "budget exhausted")
+                                    if (pcount < 0) { push_budget(structured, rows)
                 return "" }
                                     let explicit_empty = child_with_role(pg, ast, links, hchild, "empty_params") >= 0 && pcount == 0
                                     let found = strlist_find(msg_arena, msg_dir, msg_name.clone())
                                     if (found < 0) {
-                                        append_diag_text(diags, "source.age.msg-unknown", start_of(ast, msg_row), end_of(ast, msg_row), msg_name.clone())
+                                        append_diag_text(diags, rows, event_code_unknown_message(), msg_row, start_of(ast, msg_row), end_of(ast, msg_row), msg_name.clone())
                                     } else {
                                         let declared = msg_arities.get(found)
                                         if (pcount != declared && !explicit_empty) {
@@ -928,7 +995,7 @@ fn domain_event_scan(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                                             if (pcount > declared && declared >= 0) {
                                                 err_row = param_rows.get(declared)
                                             }
-                                            append_diag_text(diags, "source.age.component-event", start_of(ast, err_row), end_of(ast, err_row), msg_name.clone())
+                                            append_diag_text(diags, rows, event_code_component_event(), err_row, start_of(ast, err_row), end_of(ast, err_row), msg_name.clone())
                                         }
                                         let off = payload_offsets.get(found)
                                         var ai = 0
@@ -938,7 +1005,7 @@ fn domain_event_scan(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                                                 let expected = strlist_get(payload_arena, payload_dir, off + ai)
                                                 if (canonical_payload_type(ann.clone()) != canonical_payload_type(expected.clone())) {
                                                     let arow = param_ann_rows.get(ai)
-                                                    append_diag_text(diags, "source.age.handler-parameter-type", start_of(ast, arow), end_of(ast, arow), strlist_get(param_arena, param_dir, ai))
+                                                    append_diag_text(diags, rows, event_code_handler_parameter_type(), arow, start_of(ast, arow), end_of(ast, arow), strlist_get(param_arena, param_dir, ai))
                                                 }
                                             }
                                             ai = ai + 1
@@ -955,11 +1022,11 @@ fn domain_event_scan(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                                         }
                                         if (repeats == 1) {
                                             let dup_row = param_rows.get(pi)
-                                            append_diag_text(diags, "source.age.component-event", start_of(ast, dup_row), end_of(ast, dup_row), pname.clone())
+                                            append_diag_text(diags, rows, event_code_component_event(), dup_row, start_of(ast, dup_row), end_of(ast, dup_row), pname.clone())
                                         }
                                         pi = pi + 1
                                     }
-                                    if (check_handler_field_assigns(pg, ast, links, src, hchild, field_arena, field_dir, diags, fuel, deadline) < 0) { push_event_diag(structured, "domain.budget", 0, 0, "budget exhausted")
+                                    if (check_handler_field_assigns(pg, ast, links, src, hchild, field_arena, field_dir, diags, rows, fuel, deadline) < 0) { push_budget(structured, rows)
                 return "" }
                                     var pjoin = strlist_join(param_arena, param_dir, ",")
                                     if (pcount == 0) { pjoin = "-" }
@@ -1019,7 +1086,7 @@ pub fn domain_check_dispatch(pg List<int>, ast List<List<int>>, links List<List<
     var payload_offsets = List<int>.new()
     var payload_counts = List<int>.new()
     var diags = List<Str>.new()
-    if (collect_node_messages(pg, ast, links, src, node_row, msg_arena, msg_dir, msg_arities, msg_rows, dup_arena, dup_dir, dup_rows, payload_arena, payload_dir, payload_offsets, payload_counts, diags, fuel, deadline) < 0) {
+    if (collect_node_messages(pg, ast, links, src, node_row, msg_arena, msg_dir, msg_arities, msg_rows, dup_arena, dup_dir, dup_rows, payload_arena, payload_dir, payload_offsets, payload_counts, diags, List<int>.new(), fuel, deadline) < 0) {
         diag_out.push("domain.budget")
         diag_out.push(from_int(arg_start) + ".." + from_int(arg_end))
         diag_out.push("budget exhausted")

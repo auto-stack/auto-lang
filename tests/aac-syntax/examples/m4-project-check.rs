@@ -2,8 +2,10 @@
 //!
 //! One process handles ONE check request. An editor host submits the UNSAVED
 //! text of a whole project, this command materializes a private snapshot
-//! directory, runs the generated `aac` frontend over it and answers with one
-//! length-bounded response frame. The user program under check is never
+//! directory, runs the generated frontend over it and answers with one
+//! length-bounded response frame. The frontend is bound to ONE configuration
+//! (a 1429 locked grammar profile): a request naming another configuration
+//! is refused before anything is materialized (PLAN-1454). The user program under check is never
 //! executed.
 //!
 //! Split of responsibility:
@@ -18,12 +20,14 @@
 //!     versions only. Editor integration is accepted by the UI repository.
 //!
 //! Not offered here (the older entries keep them): declaration index, test
-//! discovery, checked-event check, general compilation.
+//! discovery, general compilation. Component event refusals (unknown message,
+//! arity, argument and handler parameter types) are part of the check.
 //!
 //! ```text
-//! m4-project-check prepare --out <new-directory>
-//!     builds the generated frontend once, writes units.bin + MANIFEST +
-//!     IDENTITY, prints the identity (blake3 hex).
+//! m4-project-check prepare --out <new-directory> [--config <id>]
+//!     builds the generated frontend of one configuration once (default
+//!     `rules-v1`), writes units.bin + MANIFEST + IDENTITY, prints the
+//!     identity (blake3 hex).
 //! m4-project-check check --frontend <directory> [--snap-root <directory>]
 //!     request on stdin, ONE response frame on stdout, logs on stderr.
 //!     exit 0 = ok, 2 = rejected request, 3 = failed check / unusable frontend.
@@ -73,6 +77,25 @@ pub const MAX_TOTAL_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_NAME_BYTES: usize = 128;
 pub const MAX_TOKEN_BYTES: usize = 64;
 const PROBES: [&str; 6] = ["shift", "owner", "utf8", "past", "file", "row"];
+
+/// The configurations a prepared frontend can be bound to, each with the
+/// 1429 locked grammar profile it checks with (PLAN-1454, SD-01). The request
+/// `config` is one of these identifiers — never a free token: the grammar a
+/// project is read with stays an explicit, re-checkable fact.
+pub const CONFIGS: &[(&str, &str)] = &[
+    ("rules-v1", "aac"),
+    ("rules-age-component-v1", "age-component"),
+    ("rules-age-package-v1", "age-package"),
+];
+pub const DEFAULT_CONFIG: &str = "rules-v1";
+
+/// The locked profile of a configuration identifier, `None` for any other.
+pub fn profile_of(config: &str) -> Option<&'static str> {
+    CONFIGS
+        .iter()
+        .find(|(id, _)| *id == config)
+        .map(|(_, profile)| *profile)
+}
 
 const EXIT_OK: i32 = 0;
 const EXIT_REJECTED: i32 = 2;
@@ -403,11 +426,13 @@ fn read_request(input: &mut dyn Read) -> Result<Request, String> {
 const SOURCE_CATALOG: &str = include_str!("../../../aac/source/source_catalog.at");
 const SOURCE_POSITION: &str = include_str!("../../../aac/source/source_position.at");
 const SEMANTIC_TREE: &str = include_str!("../../../aac/semantics/semantic_tree.at");
+const CHECKED_EVENT: &str = include_str!("../../../aac/hir/checked_event.at");
 const PROJECT_DIAGNOSTICS: &str = include_str!("../../../aac/source/project_diagnostics.at");
 const CHECK_RESPONSE: &str = include_str!("../../../aac/source/check_response.at");
 const CHECK_DRIVER: &str = include_str!("../../../aac/driver/project_check.at");
 
-/// The bind/type-check modules the 1431 project closure rides on.
+/// The bind/type-check modules the 1431 project closure rides on, plus the
+/// shared event gate the check depth of PLAN-1454 calls.
 const CORE_DEPS: &[(&str, &str)] = &[
     ("atom_data.at", include_str!("../../../aac/support/atom_data.at")),
     ("core_index.at", include_str!("../../../aac/support/core_index.at")),
@@ -433,6 +458,7 @@ const CORE_DEPS: &[(&str, &str)] = &[
     ("base_ir.at", include_str!("../../../aac/mir/base_ir.at")),
     ("lower_base.at", include_str!("../../../aac/mir/lower_base.at")),
     ("verify_base.at", include_str!("../../../aac/mir/verify_base.at")),
+    ("domains.at", include_str!("../../../aac/semantics/domains/domains.at")),
 ];
 
 fn app_refs(src: &str) -> Vec<String> {
@@ -519,9 +545,11 @@ fn retain_reachable_std_inputs(
 
 /// The app modules of the check closure after reachability trimming: the
 /// 1431 project closure plus the check response and the driver entry.
-fn closure_sources() -> Vec<(String, String)> {
-    let files = fixture_profile_files("aac").expect("aac fixture bundle");
-    let (_bundle, mut mods) = assemble_profile_files("aac", &files).expect("assemble aac");
+fn closure_sources(config: &str) -> Vec<(String, String)> {
+    let profile = profile_of(config).unwrap_or_else(|| panic!("unknown config `{config}`"));
+    let files = fixture_profile_files(profile).expect("locked fixture bundle");
+    let (_bundle, mut mods) =
+        assemble_profile_files(profile, &files).expect("assemble the locked profile");
     mods.push((
         "paged_file.at".to_string(),
         ace_aac_syntax_conformance::PAGED_FILE_SOURCE.to_string(),
@@ -540,6 +568,7 @@ fn closure_sources() -> Vec<(String, String)> {
         "hir_schema_data.at".to_string(),
         ace_aac_syntax_conformance::hir_schema_source(),
     ));
+    mods.push(("checked_event.at".into(), CHECKED_EVENT.to_string()));
     mods.push(("project_diagnostics.at".into(), PROJECT_DIAGNOSTICS.to_string()));
     mods.push(("check_response.at".into(), CHECK_RESPONSE.to_string()));
     mods.push(("main.at".into(), CHECK_DRIVER.to_string()));
@@ -548,8 +577,8 @@ fn closure_sources() -> Vec<(String, String)> {
 
 /// blake3 identity of the check closure sources this binary embeds: every
 /// module name, length and content, in name order.
-pub fn sources_identity() -> String {
-    let mut mods = closure_sources();
+pub fn sources_identity(config: &str) -> String {
+    let mut mods = closure_sources(config);
     mods.sort_by(|a, b| a.0.cmp(&b.0));
     let mut frame = String::from("m4pc/sources/1|");
     for (name, src) in &mods {
@@ -562,6 +591,17 @@ pub fn sources_identity() -> String {
     blake3::hash(frame.as_bytes()).to_hex().to_string()
 }
 
+/// The `config` line of a manifest; a manifest without one was prepared
+/// before configurations existed and is the original `rules-v1`.
+fn manifest_config(manifest: &str) -> String {
+    manifest
+        .lines()
+        .filter_map(|l| l.split_once('\t'))
+        .find(|(k, _)| *k == "config")
+        .map(|(_, v)| v.to_string())
+        .unwrap_or_else(|| DEFAULT_CONFIG.to_string())
+}
+
 fn frontend_identity(manifest: &str) -> String {
     blake3::hash(format!("m4pc/frontend/1|{manifest}").as_bytes())
         .to_hex()
@@ -570,8 +610,11 @@ fn frontend_identity(manifest: &str) -> String {
 
 /// Build the generated frontend once and write it to a NEW directory:
 /// `units.bin`, `MANIFEST` and `IDENTITY`. Returns the identity.
-pub fn prepare(out: &Path) -> Result<String, String> {
-    let mods = closure_sources();
+pub fn prepare(out: &Path, config: &str) -> Result<String, String> {
+    if profile_of(config).is_none() {
+        return Err(format!("config-unknown {config}"));
+    }
+    let mods = closure_sources(config);
     let (raw_std, needs_in) =
         ace_source_query::modules::packages::assemble_auto_package_stdlib_inputs(&mods);
     let mut inputs = retain_reachable_std_inputs(raw_std, &mods);
@@ -649,8 +692,9 @@ pub fn prepare(out: &Path) -> Result<String, String> {
     std::fs::create_dir(out).map_err(|e| format!("create {}: {e}", out.display()))?;
     let mut manifest = String::from("m4pc-frontend/1\n");
     manifest.push_str("sources\t");
-    manifest.push_str(&sources_identity());
-    manifest.push_str("\nentry\td_main\n");
+    manifest.push_str(&sources_identity(config));
+    manifest.push_str(&format!("\nconfig\t{config}\n"));
+    manifest.push_str("entry\td_main\n");
     manifest.push_str(&format!(
         "bin\t{}\t{}\n",
         bin.len(),
@@ -667,6 +711,8 @@ pub fn prepare(out: &Path) -> Result<String, String> {
 /// A prepared generated frontend, loaded and linked.
 pub struct Frontend {
     pub identity: String,
+    /// The configuration this package is bound to (`config` in its manifest).
+    pub config: String,
     pub sources: String,
     snapshot: Arc<ProgramSnapshot>,
 }
@@ -677,7 +723,7 @@ impl Frontend {
     /// package is refused by name.
     /// The manifest and directory identity of a prepared frontend, without
     /// loading its units (enough to judge a request's named package).
-    fn manifest_of(dir: &Path) -> Result<(String, String), String> {
+    fn manifest_of(dir: &Path) -> Result<(String, String, String), String> {
         let manifest =
             std::fs::read_to_string(dir.join("MANIFEST")).map_err(|_| "frontend-missing")?;
         let identity = std::fs::read_to_string(dir.join("IDENTITY"))
@@ -687,11 +733,15 @@ impl Frontend {
         if !is_hex64(&identity) || frontend_identity(&manifest) != identity {
             return Err("frontend-corrupt".into());
         }
-        Ok((manifest, identity))
+        let config = manifest_config(&manifest);
+        if profile_of(&config).is_none() {
+            return Err("frontend-corrupt".into());
+        }
+        Ok((manifest, identity, config))
     }
 
     pub fn load(dir: &Path) -> Result<Frontend, String> {
-        let (manifest, identity) = Self::manifest_of(dir)?;
+        let (manifest, identity, _config) = Self::manifest_of(dir)?;
         let mut sources = String::new();
         let mut bin_len = 0usize;
         let mut bin_digest = String::new();
@@ -763,6 +813,7 @@ impl Frontend {
             ProgramSnapshot::link(codes, "d_main", 1).map_err(|_| "frontend-corrupt")?;
         Ok(Frontend {
             identity,
+            config: manifest_config(&manifest),
             sources,
             snapshot: std::sync::Arc::new(snapshot),
         })
@@ -792,7 +843,7 @@ impl Frontend {
             .map(|f| f.epoch.to_string())
             .collect::<Vec<_>>()
             .join(",");
-        let env: [(&str, String); 11] = [
+        let env: [(&str, String); 12] = [
             ("AAC1440_DIR", dir.to_string_lossy().into_owned()),
             ("AAC1440_OUT", out.to_string_lossy().into_owned()),
             ("AAC1440_PACKAGE", req.package.clone()),
@@ -804,6 +855,10 @@ impl Frontend {
             ("AAC1440_FRONTEND", req.frontend.clone()),
             ("AAC1440_ENTRY", req.entry.clone()),
             ("AAC1440_PROBE", req.probe.clone()),
+            (
+                "AAC1440_PROFILE",
+                profile_of(&self.config).unwrap_or("aac").to_string(),
+            ),
         ];
         for (key, value) in &env {
             backend
@@ -1047,7 +1102,7 @@ pub fn check(
     log: &mut dyn Write,
 ) -> i32 {
     let started = Instant::now();
-    let (_manifest, identity) = match Frontend::manifest_of(frontend_dir) {
+    let (_manifest, identity, frontend_config) = match Frontend::manifest_of(frontend_dir) {
         Ok(m) => m,
         Err(code) => return write_frame(out, log, Status::Failed, &code, b""),
     };
@@ -1055,6 +1110,17 @@ pub fn check(
         Ok(r) => r,
         Err(code) => return write_frame(out, log, Status::Rejected, &code, b""),
     };
+    // The configuration is a known identifier, and it is the one this
+    // frontend was prepared for. A component project read by the wrong
+    // grammar yields misplaced syntax rows or runs into the execution wall,
+    // so the mismatch is refused by name here — nothing is loaded,
+    // materialized or run.
+    if profile_of(&req.config).is_none() {
+        return write_frame(out, log, Status::Rejected, "config-unknown", b"");
+    }
+    if req.config != frontend_config {
+        return write_frame(out, log, Status::Rejected, "config-mismatch", b"");
+    }
     // The request names the package it expects; an unknown one is refused
     // before anything is loaded or materialized.
     if req.frontend != identity {
@@ -1066,7 +1132,7 @@ pub fn check(
         Err(code) => return write_frame(out, log, Status::Failed, &code, b""),
     };
     // The prepared package must be built from the sources this tool embeds.
-    if frontend.sources != sources_identity() {
+    if frontend.sources != sources_identity(&frontend.config) {
         return write_frame(out, log, Status::Failed, "frontend-stale", b"");
     }
     let verified = Instant::now();
@@ -1131,7 +1197,7 @@ fn write_frame(
 }
 
 fn usage() -> i32 {
-    eprintln!("usage: m4-project-check prepare --out <new-directory>");
+    eprintln!("usage: m4-project-check prepare --out <new-directory> [--config <id>]");
     eprintln!("       m4-project-check check --frontend <directory> [--snap-root <directory>]");
     1
 }
@@ -1145,13 +1211,20 @@ fn main() {
             .map(PathBuf::from)
     };
     let code = match args.first().map(String::as_str) {
-        Some("prepare") if args.len() == 3 && args[1] == "--out" => {
+        Some("prepare")
+            if (args.len() == 3 || (args.len() == 5 && args[3] == "--config"))
+                && args[1] == "--out" =>
+        {
             let out = PathBuf::from(&args[2]);
-            if out.exists() {
+            let config = args.get(4).map(String::as_str).unwrap_or(DEFAULT_CONFIG);
+            if profile_of(config).is_none() {
+                eprintln!("m4-project-check: config-unknown {config}");
+                EXIT_FAILED
+            } else if out.exists() {
                 eprintln!("m4-project-check: {} already exists", out.display());
                 EXIT_FAILED
             } else {
-                match prepare(&out) {
+                match prepare(&out, config) {
                     Ok(identity) => {
                         println!("{identity}");
                         EXIT_OK
@@ -1535,13 +1608,12 @@ mod tests {
             )
         });
         assert!(tool.is_file(), "PREPARATION MISSING: {}", tool.display());
-        let (_manifest, identity) = Frontend::manifest_of(&frontend)
-            .unwrap_or_else(|e| panic!("PREPARATION MISSING: frontend {e}"));
         let fe = Frontend::load(&frontend)
             .unwrap_or_else(|e| panic!("PREPARATION MISSING: frontend {e}"));
+        let identity = fe.identity.clone();
         assert_eq!(
             fe.sources,
-            sources_identity(),
+            sources_identity(&fe.config),
             "PREPARATION STALE: the frontend was prepared from other sources; prepare again"
         );
         (tool, frontend, identity)
@@ -1578,11 +1650,55 @@ mod tests {
         }
     }
 
+    /// The prepared `rules-age-component-v1` inputs of this lane, or a named
+    /// preparation failure.
+    fn prepared_component() -> (PathBuf, PathBuf, String) {
+        static PREPARED: OnceLock<(PathBuf, PathBuf, String)> = OnceLock::new();
+        PREPARED.get_or_init(prepared_component_now).clone()
+    }
+
+    fn prepared_component_now() -> (PathBuf, PathBuf, String) {
+        let tool = std::env::var_os("M4PC_TOOL")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                panic!(
+                    "PREPARATION MISSING: M4PC_TOOL is unset; run `cargo build --offline -p \
+                     ace-aac-syntax-conformance --example m4-project-check` and point it at the \
+                     built binary"
+                )
+            });
+        let frontend = std::env::var_os("M4PC_COMPONENT_FRONTEND")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                panic!(
+                    "PREPARATION MISSING: M4PC_COMPONENT_FRONTEND is unset; run `m4-project-check \
+                     prepare --out <new-directory> --config rules-age-component-v1` and point it \
+                     at that directory"
+                )
+            });
+        assert!(tool.is_file(), "PREPARATION MISSING: {}", tool.display());
+        let fe = Frontend::load(&frontend)
+            .unwrap_or_else(|e| panic!("PREPARATION MISSING: component frontend {e}"));
+        assert_eq!(
+            fe.config, "rules-age-component-v1",
+            "PREPARATION STALE: expected rules-age-component-v1 frontend, got {}",
+            fe.config
+        );
+        let identity = fe.identity.clone();
+        assert_eq!(
+            fe.sources,
+            sources_identity(&fe.config),
+            "PREPARATION STALE: the component frontend was prepared from other sources; prepare \
+             again"
+        );
+        (tool, frontend, identity)
+    }
+
     /// Outputs of real tool processes, shared by every case asking for the
-    /// same request frame: one process per DISTINCT request per test binary.
-    /// Cases that meet while their request is still running wait for it.
-    fn runs(reqs: &[Request]) -> Vec<Arc<Run>> {
-        type Slots = BTreeMap<Vec<u8>, Arc<OnceLock<Arc<Run>>>>;
+    /// same `(frontend, request frame)`: one process per DISTINCT request per
+    /// frontend directory per test binary.
+    fn runs_with(frontend: &Path, reqs: &[Request]) -> Vec<Arc<Run>> {
+        type Slots = BTreeMap<(PathBuf, Vec<u8>), Arc<OnceLock<Arc<Run>>>>;
         static CACHE: OnceLock<Mutex<Slots>> = OnceLock::new();
         let cache = CACHE.get_or_init(|| Mutex::new(BTreeMap::new()));
         let slots: Vec<Arc<OnceLock<Arc<Run>>>> = {
@@ -1590,23 +1706,28 @@ mod tests {
             reqs.iter()
                 .map(|req| {
                     cache
-                        .entry(req.frame())
+                        .entry((frontend.to_path_buf(), req.frame()))
                         .or_default()
                         .clone()
                 })
                 .collect()
         };
-        let (tool, frontend, _identity) = prepared();
+        let (tool, _default_frontend, _identity) = prepared();
         let snap_root = scratch("snaps");
-        // every request nobody is running yet runs in its own process, all at once
-        let pending: Vec<usize> = (0..slots.len()).filter(|i| slots[*i].get().is_none()).collect();
+        let pending: Vec<usize> = (0..slots.len())
+            .filter(|i| slots[*i].get().is_none())
+            .collect();
         std::thread::scope(|scope| {
             let handles: Vec<_> = pending
                 .iter()
                 .map(|i| {
                     let frame = reqs[*i].frame();
-                    let (tool, frontend, snap, slot) =
-                        (tool.clone(), frontend.clone(), snap_root.clone(), slots[*i].clone());
+                    let (tool, frontend, snap, slot) = (
+                        tool.clone(),
+                        frontend.to_path_buf(),
+                        snap_root.clone(),
+                        slots[*i].clone(),
+                    );
                     scope.spawn(move || {
                         let run = Arc::new(process(&tool, &frontend, &snap, &frame));
                         let _ = slot.set(run);
@@ -1617,13 +1738,19 @@ mod tests {
                 handle.join().expect("tool thread panicked");
             }
         });
-        // a check never leaves its private snapshot behind
-        let left = std::fs::read_dir(&snap_root).map(|mut d| d.next().is_some()).unwrap_or(true);
+        let left = std::fs::read_dir(&snap_root)
+            .map(|mut d| d.next().is_some())
+            .unwrap_or(true);
         assert!(!left, "snapshot directories left in {}", snap_root.display());
         slots
             .iter()
             .map(|slot| slot.get().cloned().expect("the request ran"))
             .collect()
+    }
+
+    fn runs(reqs: &[Request]) -> Vec<Arc<Run>> {
+        let (_tool, frontend, _identity) = prepared();
+        runs_with(&frontend, reqs)
     }
 
     fn run(req: &Request) -> Arc<Run> {
@@ -1632,12 +1759,16 @@ mod tests {
 
     /// A request over `files` (name, version, epoch, text); the first file
     /// is the entry document.
-    fn request(frontend: &str, files: &[(&str, i64, i64, &str)]) -> Request {
+    fn request_with_config(
+        config: &str,
+        frontend: &str,
+        files: &[(&str, i64, i64, &str)],
+    ) -> Request {
         Request {
             id: format!("req-{}", files.len()),
             package: "ws".into(),
             entry: files[0].0.to_string(),
-            config: "rules-v1".into(),
+            config: config.to_string(),
             frontend: frontend.to_string(),
             probe: "none".into(),
             files: files
@@ -1650,6 +1781,10 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    fn request(frontend: &str, files: &[(&str, i64, i64, &str)]) -> Request {
+        request_with_config("rules-v1", frontend, files)
     }
 
     fn probe(mut req: Request, name: &str) -> Request {
@@ -2263,5 +2398,283 @@ mod tests {
         );
         assert!(std::fs::read_dir(&snap_root).unwrap().next().is_none());
         eprintln!("TIMING frontend_verify: {:?}", started.elapsed());
+    }
+
+    // V-06 / SD-01 (PLAN-1454 r3) --------------------------------------------
+
+    const COMP_SELECTDAY_GOOD: &str = "\
+node C {
+  msg M { SelectDay(str, int) }
+  model { s str = \"\"; d int = 0 }
+  view { button \"b\" { onclick: .SelectDay(.s, .d) } }
+  on { .SelectDay(a, b) -> {} }
+}
+";
+    const COMP_SELECTDAY_BAD: &str = "\
+node C {
+  msg M { SelectDay(str, int) }
+  model { s str = \"\"; d int = 0 }
+  view { button \"b\" { onclick: .SelectDay(.d, .s) } }
+  on { .SelectDay(a, b) -> {} }
+}
+";
+    const COMP_UNKNOWN_MSG_SEND: &str = "\
+node C {
+  model { count int = 0 }
+  view { button \"b\" { onclick: .Add(1) } }
+}
+";
+    const COMP_WRONG_ARITY: &str = "\
+node C {
+  msg M { SelectDay(str, int) }
+  model { s str = \"\"; d int = 0 }
+  view { button \"b\" { onclick: .SelectDay(.s) } }
+  on { .SelectDay(a, b) -> {} }
+}
+";
+    const COMP_UNKNOWN_HANDLER: &str = "\
+node K {
+  msg Msg { Add(int) }
+  model { count int = 0 }
+  on { .Reset -> { .count = 0 } }
+}
+";
+    const COMP_BAD_PARAM_TYPE: &str = "\
+node C {
+  msg M { SelectDay(str, int) }
+  model { s str = \"\"; d int = 0 }
+  on { .SelectDay(a int, b int) -> {} }
+}
+";
+    const COMP_RULES_V1_TINY: &str = "node N { on { .Add(n) -> { x = n } } }\n";
+
+    fn range_after(text: &str, anchor: &str, token: &str) -> (i64, i64) {
+        let base = text
+            .find(anchor)
+            .unwrap_or_else(|| panic!("{anchor:?} not in text"));
+        let rel = text[base..]
+            .find(token)
+            .unwrap_or_else(|| panic!("{token:?} not after {anchor:?}"));
+        let start = base + rel;
+        (start as i64, (start + token.len()) as i64)
+    }
+
+    /// V-06 / SD-01: unknown config tokens and frontend/config mismatches are
+    /// rejected before materialization; `rules-v1` given component source is
+    /// never misread as an empty publish.
+    #[test]
+    fn v06_config_rejection_and_rules_v1_non_empty() {
+        let started = Instant::now();
+        let (tool, frontend, identity) = prepared();
+        let (_ctool, comp_frontend, comp_identity) = prepared_component();
+        let snap_root = scratch("v06-reject");
+
+        let unknown = request_with_config(
+            "rules-bogus",
+            &identity,
+            &[("main.at", 1, 1, MAIN_GOOD)],
+        );
+        let mismatch_comp_on_aac = request_with_config(
+            "rules-age-component-v1",
+            &identity,
+            &[("main.at", 1, 1, COMP_SELECTDAY_GOOD)],
+        );
+        let mismatch_aac_on_comp = request_with_config(
+            "rules-v1",
+            &comp_identity,
+            &[("main.at", 1, 1, COMP_SELECTDAY_GOOD)],
+        );
+        for (label, fe_dir, req, want) in [
+            ("unknown", &frontend, &unknown, "config-unknown"),
+            (
+                "comp-on-aac",
+                &frontend,
+                &mismatch_comp_on_aac,
+                "config-mismatch",
+            ),
+            (
+                "aac-on-comp",
+                &comp_frontend,
+                &mismatch_aac_on_comp,
+                "config-mismatch",
+            ),
+        ] {
+            let out = process(&tool, fe_dir, &snap_root, &req.frame());
+            assert_eq!(out.exit, Some(EXIT_REJECTED), "{label}: {}", out.stderr);
+            assert_eq!(
+                decode_frame(&out.stdout),
+                Ok((Status::Rejected, want.to_string(), None)),
+                "{label}"
+            );
+        }
+        assert!(std::fs::read_dir(&snap_root).unwrap().next().is_none());
+
+        let bad_out = scratch("v06-bad-prep").join("out");
+        let err = prepare(&bad_out, "rules-bogus").unwrap_err();
+        assert!(err.contains("config-unknown"), "{err}");
+        assert!(!bad_out.exists(), "refused prepare must create no directory");
+
+        // `rules-v1` given component source must never publish empty.
+        let comp_on_v1 = request(&identity, &[("main.at", 1, 1, COMP_RULES_V1_TINY)]);
+        let out = runs_with(&frontend, &[comp_on_v1]).remove(0);
+        if out.exit == Some(0) {
+            let (status, code, _payload) = decode_frame(&out.stdout).unwrap();
+            assert_eq!(status, Status::Ok);
+            assert_ne!(code, "publish", "component source must not publish empty");
+        } else {
+            assert_eq!(out.exit, Some(EXIT_FAILED), "{}", out.stderr);
+        }
+        eprintln!("TIMING v06_config_rejection: {:?}", started.elapsed());
+    }
+
+    /// V-06 / SD-01: clean locked-profile `SelectDay` publishes empty (clearing
+    /// any previously published diagnostic on the receiving side).
+    #[test]
+    fn v06_component_config_publishes_clean_selectday() {
+        let started = Instant::now();
+        let (_tool, comp_frontend, comp_identity) = prepared_component();
+        let good = request_with_config(
+            "rules-age-component-v1",
+            &comp_identity,
+            &[("main.at", 2, 1, COMP_SELECTDAY_GOOD)],
+        );
+        let out = runs_with(&comp_frontend, &[good.clone()]).remove(0);
+        let p_good = ok(&out, &good, "publish");
+        assert!(p_good.outcome.starts_with("PUBLISH "), "{}", p_good.outcome);
+        assert!(p_good.located.is_empty() && p_good.unlocated.is_empty());
+        let mut rx = receiver(&comp_identity, &good);
+        rx.published.push(("main.at".into(), 1, 2));
+        assert_eq!(rx.deliver(&out.stdout, out.exit, false), Admission::Applied);
+        assert_eq!(rx.count("main.at"), 0);
+        eprintln!("TIMING v06_selectday_clean: {:?}", started.elapsed());
+    }
+
+    /// V-06 / SD-01: swapped `SelectDay(str, int)` arguments locate
+    /// `source.type-mismatch` at both offending author argument spans.
+    #[test]
+    fn v06_component_config_locates_swapped_event_args() {
+        let started = Instant::now();
+        let (_tool, comp_frontend, comp_identity) = prepared_component();
+        let bad = request_with_config(
+            "rules-age-component-v1",
+            &comp_identity,
+            &[("main.at", 1, 1, COMP_SELECTDAY_BAD)],
+        );
+        let out = runs_with(&comp_frontend, &[bad.clone()]).remove(0);
+        let p_bad = ok(&out, &bad, "diagnostics");
+        assert!(p_bad.outcome.starts_with("CHECK event "), "{}", p_bad.outcome);
+        assert_eq!(p_bad.unlocated.len(), 0);
+        assert_eq!(p_bad.located.len(), 2, "{:?}", p_bad.located);
+        let want_d = range_after(COMP_SELECTDAY_BAD, ".SelectDay(", ".d");
+        let want_s = range_after(COMP_SELECTDAY_BAD, ".SelectDay(.d, ", ".s");
+        assert_eq!(p_bad.located[0].stage, "ordinary");
+        assert_eq!(p_bad.located[0].code, "source.type-mismatch");
+        assert_eq!((p_bad.located[0].start, p_bad.located[0].end), want_d);
+        assert_eq!(p_bad.located[0].slice, ".d");
+        assert_eq!(p_bad.located[1].stage, "ordinary");
+        assert_eq!(p_bad.located[1].code, "source.type-mismatch");
+        assert_eq!((p_bad.located[1].start, p_bad.located[1].end), want_s);
+        assert_eq!(p_bad.located[1].slice, ".s");
+        let mut rx = receiver(&comp_identity, &bad);
+        assert_eq!(rx.deliver(&out.stdout, out.exit, false), Admission::Applied);
+        assert_eq!(rx.count("main.at"), 2);
+        eprintln!("TIMING v06_selectday_swapped: {:?}", started.elapsed());
+    }
+
+    /// V-06 / SD-01: undeclared send locates `source.age.component-event` at
+    /// the offending message token.
+    #[test]
+    fn v06_component_config_locates_unknown_msg_send() {
+        let started = Instant::now();
+        let (_tool, comp_frontend, comp_identity) = prepared_component();
+        let unknown = request_with_config(
+            "rules-age-component-v1",
+            &comp_identity,
+            &[("main.at", 1, 1, COMP_UNKNOWN_MSG_SEND)],
+        );
+        let out = runs_with(&comp_frontend, &[unknown.clone()]).remove(0);
+        let p_unk = ok(&out, &unknown, "diagnostics");
+        assert_eq!(p_unk.outcome, "CHECK event 1");
+        assert_eq!(p_unk.located.len(), 1, "{:?}", p_unk.located);
+        assert_eq!(p_unk.located[0].code, "source.age.component-event");
+        assert_eq!(
+            (p_unk.located[0].start, p_unk.located[0].end),
+            range_of(COMP_UNKNOWN_MSG_SEND, "Add")
+        );
+        assert_eq!(p_unk.located[0].slice, "Add");
+        eprintln!("TIMING v06_unknown_msg_send: {:?}", started.elapsed());
+    }
+
+    /// V-06 / SD-01: wrong send arity locates `source.age.component-event` at
+    /// the argument span.
+    #[test]
+    fn v06_component_config_locates_wrong_arity() {
+        let started = Instant::now();
+        let (_tool, comp_frontend, comp_identity) = prepared_component();
+        let arity = request_with_config(
+            "rules-age-component-v1",
+            &comp_identity,
+            &[("main.at", 1, 1, COMP_WRONG_ARITY)],
+        );
+        let out = runs_with(&comp_frontend, &[arity.clone()]).remove(0);
+        let p_ar = ok(&out, &arity, "diagnostics");
+        assert_eq!(p_ar.outcome, "CHECK event 1");
+        assert_eq!(p_ar.located.len(), 1, "{:?}", p_ar.located);
+        assert_eq!(p_ar.located[0].code, "source.age.component-event");
+        assert_eq!(
+            (p_ar.located[0].start, p_ar.located[0].end),
+            range_after(COMP_WRONG_ARITY, ".SelectDay(", ".s")
+        );
+        assert_eq!(p_ar.located[0].slice, ".s");
+        eprintln!("TIMING v06_wrong_arity: {:?}", started.elapsed());
+    }
+
+    /// V-06 / SD-01: unknown `on { .Reset ... }` emits `source.age.msg-unknown`
+    /// without a duplicate `source.age.component-event` on the same span.
+    #[test]
+    fn v06_component_config_locates_unknown_handler_without_duplicate() {
+        let started = Instant::now();
+        let (_tool, comp_frontend, comp_identity) = prepared_component();
+        let unk_handler = request_with_config(
+            "rules-age-component-v1",
+            &comp_identity,
+            &[("main.at", 1, 1, COMP_UNKNOWN_HANDLER)],
+        );
+        let out = runs_with(&comp_frontend, &[unk_handler.clone()]).remove(0);
+        let p_unk = ok(&out, &unk_handler, "diagnostics");
+        assert_eq!(p_unk.outcome, "CHECK event 1", "{:?}", p_unk.located);
+        assert_eq!(p_unk.located.len(), 1, "{:?}", p_unk.located);
+        assert_eq!(p_unk.located[0].code, "source.age.msg-unknown");
+        assert_eq!(
+            (p_unk.located[0].start, p_unk.located[0].end),
+            range_of(COMP_UNKNOWN_HANDLER, "Reset")
+        );
+        assert_eq!(p_unk.located[0].slice, "Reset");
+        eprintln!("TIMING v06_unknown_handler: {:?}", started.elapsed());
+    }
+
+    /// V-06 / SD-01: wrong handler parameter type locates
+    /// `source.age.handler-parameter-type` at the annotation span.
+    #[test]
+    fn v06_component_config_locates_bad_handler_param_type() {
+        let started = Instant::now();
+        let (_tool, comp_frontend, comp_identity) = prepared_component();
+        let bad_param = request_with_config(
+            "rules-age-component-v1",
+            &comp_identity,
+            &[("main.at", 1, 1, COMP_BAD_PARAM_TYPE)],
+        );
+        let out = runs_with(&comp_frontend, &[bad_param.clone()]).remove(0);
+        let p_bp = ok(&out, &bad_param, "diagnostics");
+        assert_eq!(p_bp.outcome, "CHECK event 1", "{:?}", p_bp.located);
+        assert_eq!(p_bp.located.len(), 1, "{:?}", p_bp.located);
+        assert_eq!(p_bp.located[0].stage, "ordinary");
+        assert_eq!(p_bp.located[0].code, "source.age.handler-parameter-type");
+        assert_eq!(
+            (p_bp.located[0].start, p_bp.located[0].end),
+            range_after(COMP_BAD_PARAM_TYPE, ".SelectDay(a ", "int")
+        );
+        assert_eq!(p_bp.located[0].slice, "int");
+        eprintln!("TIMING v06_bad_handler_param: {:?}", started.elapsed());
     }
 }

@@ -122,7 +122,7 @@ W4 给出冻结候选后，以 1413 的源码、锁和 Windows 工具清单执�
 | AC-03 | work | V-04、05 可移植 AAC 与原 Windows 支撑链闭合，原生项已交 W2 具名接收。 |
 | AC-04 | work | V-06 候选下逐项有真实结果或获准的排除，W1 无未闭失败，已交 W4。核 §6 集中验收交接项及其适用范围。 |
 | AC-05 | review | 独立复审全部工作条件，核原件、覆盖、反控、失败与重放，排除同数换项、假通过及过期证据。 |
-| AC-06 | merge | 冻结采用版本的必要并集已验，结论和未覆盖边界已交 [W4 · 1401](../1401-m35-windows-milestone-signoff.md)，复核变更及回退依据，完成归档和本案清理。 |
+| AC-06 | merge | 冻结采用版本的必要并集已验，结论和未覆盖边界已交 [W4 · 1401](1401-m35-windows-milestone-signoff.md)，复核变更及回退依据，完成归档和本案清理。 |
 
 **集中验收通过条件**　上述本案适用项逐项有可复算的同版通过证据或明确范围裁定。首败需具名修复和重验。独立复审确认无漏项后方可归档或签收。
 
@@ -168,7 +168,7 @@ W4 stage02 的 W1 表共 27 键，另有 W2 的 18 键。核 [D0](1392-m35-spark
 
 **D1 交叉核对。** 在 D2 与 9b8f5026f5 的 W2 专树分别执行 `python -B scripts/m35_group_audit.py --out <新文件>`，再用同工具 `--diff <D2> <W2> --out <新文件>`。耗时 9.837、9.802、0.105s，均 exit 0。两版分母、组表及 all、default、set:ace 展开均与原入口一致，173 组未变，新增 1 组，未删除，工具/平台/定义差异均 0。ace-semantics 混合组中 Windows 专有的 sema_boundary_split_route_hotspots_untouched 依赖 5666c123..b76eca8d，本地两提交可解析、祖先关系成立、差异 72 文件，实际运行另核。静态工具不执行产品测试。
 
-W4 增量 02 又交 `1397-W1-AV`，当前 28 键。原超时与 2624/2624 同预制重放见 [W4](../1401-m35-windows-milestone-signoff.md) §9，仅作历史证据。D2 和 D3 原始提交与预期均不改。
+W4 增量 02 又交 `1397-W1-AV`，当前 28 键。原超时与 2624/2624 同预制重放见 [W4](1401-m35-windows-milestone-signoff.md) §9，仅作历史证据。D2 和 D3 原始提交与预期均不改。
 
 #### T-03 · 1394-r02 的 Windows 回执
 
@@ -248,7 +248,7 @@ V-05 同一项目同一存储的独立复验。另等 132.925s，`cargo test --l
 
 #### 2026-12-20 · 接 W4 增量 04
 
-[1401 的预查表](../1401-m35-windows-milestone-signoff.md) 保留本线 30 键，增加 018 的语法、诊断和语义缓存两键。当前 32 键。1395-r01 的 54 项仍属于原版，不能代签新语法。1390 要求的 ace-av 由 W2 和 W1 核实际同版身份，共用时只计一次。
+[1401 的预查表](1401-m35-windows-milestone-signoff.md) 保留本线 30 键，增加 018 的语法、诊断和语义缓存两键。当前 32 键。1395-r01 的 54 项仍属于原版，不能代签新语法。1390 要求的 ace-av 由 W2 和 W1 核实际同版身份，共用时只计一次。
 
 #### T-05 · 2026-12-20 · r02 · 默认前端（`32913f2c1b`）+ `PLAN-1414`（`6be234d5c0`）全组实测
 
@@ -286,7 +286,7 @@ V-05 同一项目同一存储的独立复验。另等 132.925s，`cargo test --l
 - `test_m35_group_audit.py` 7/7 OK（57.969s）、`test_m35_windows_regression.py` 13/13 OK（0.491s）、`test_aunix_transfer.py` 46 tests OK / skipped=3（5.061s）。
 - `test_aunix_cross.py`：4 ok / 9 fail / 1 error（`Host C compiler (cc/gcc) required for native ELF test helper`）——属 Linux/Spark 专测，按 Windows 裁定不在此机执行，对应 W1 键 `1386` 在 `actual-w1.csv` 诚实保持 `待验`。
 - **V-06 反控**（`r02/v06_controls.py`）：5/5 通过（0.004958s，SHA-256 `3f680ff6cb97b7632a20687e3e9c418badf987f5be346991675eb87604a54b76`），验证旧 `Cargo.lock`、同数换名、零执行、`child_validation.valid=false`、`gate_passed=false` 均被拒。
-- 已生成 [1401](../1401-m35-windows-milestone-signoff.md) `r01/delta05/actual-w1.csv`（34 键：**33 通过 / 1 待验**，SHA-256 `97b4b65579857648259391ff4bc4ea03ee81e925c2d917d5004951fbfca318a3`）。默认前端回退方式：`--no-default-features` 或 tag `pre-autoparser-default`（`d29d7d9e69`）/ `6de0a9ac6a`。
+- 已生成 [1401](1401-m35-windows-milestone-signoff.md) `r01/delta05/actual-w1.csv`（34 键：**33 通过 / 1 待验**，SHA-256 `97b4b65579857648259391ff4bc4ea03ee81e925c2d917d5004951fbfca318a3`）。默认前端回退方式：`--no-default-features` 或 tag `pre-autoparser-default`（`d29d7d9e69`）/ `6de0a9ac6a`。
 
 **交接 · work · r2 · 5/8，下一步 T-06。** 待 W4 汇齐 W2/W3a/W3b 及 Spark 未交付项冻结最终候选后，按差额完成 T-06～T-08。
 
@@ -312,7 +312,7 @@ V-05 同一项目同一存储的独立复验。另等 132.925s，`cargo test --l
 
 2026-12-20。在专树 `lang-1399` 执行 `git pull --rebase --no-autostash --no-recurse-submodules --no-tags origin master`，从 `6be234d5c0` 快进至 `0f7dfb336cc4b21e955bcafbed334070a95d158a`，auto-down 为 `48cd962fbd`。相对 r02，宿主清单中 ace_linux_suite.py、Cargo.lock 有变。保存旧 r02/host-1386 输出 SHA-256 `0e48fd1d82968649f7843c816fbde2004644ca23007307036f3ef98710084662`。同脚本逐字节复制至登记的 r03/host-1386，`python -B host.py` exit 0，内部 1.912s、整命令 2.052s，21/21，顺序及键与原表相同。脚本和新 results.json 的 SHA-256 分别为 `c86687971f0f35e606e0afca35594e61107bafba2389ce108487f4d7b7409420`、`ecddfbd209539531f765a86ab5900fc6e5e2a42d76fdea4973629fd15ce517c1`。
 
-1386 的 Windows-native 只接工具定位及宿主隔离。逐个核 rustc、cargo 1.98.0、Zig 0.15.1 和 rust-lld（f436ddda）的显式解析与 PE 头，核缺件、Spark 描述符和六个污染变量被拒、子进程环境与原环境隔离。保留上次 test_aunix_cross.py 的 4/9/1 原始记录，Linux、WSL 不计本机执行。按 [W4 合并核验](../1401-m35-windows-milestone-signoff.md) 的 `fda1fc01fd` 至本版非文档零差，复核 4312 个原始终态和六组子校验，复用其中语法 180、源 1449、AAC frontend 4、bridge 12、AV 2624 和 43 项原组，不重复累计。其余 AAC、增量、标准库和实际消费仍逐项核对，T-06 等 W4 冻结。
+1386 的 Windows-native 只接工具定位及宿主隔离。逐个核 rustc、cargo 1.98.0、Zig 0.15.1 和 rust-lld（f436ddda）的显式解析与 PE 头，核缺件、Spark 描述符和六个污染变量被拒、子进程环境与原环境隔离。保留上次 test_aunix_cross.py 的 4/9/1 原始记录，Linux、WSL 不计本机执行。按 [W4 合并核验](1401-m35-windows-milestone-signoff.md) 的 `fda1fc01fd` 至本版非文档零差，复核 4312 个原始终态和六组子校验，复用其中语法 180、源 1449、AAC frontend 4、bridge 12、AV 2624 和 43 项原组，不重复累计。其余 AAC、增量、标准库和实际消费仍逐项核对，T-06 等 W4 冻结。
 
 另接 [1410 V-03](1410-web-lib-list-terminal.md) 的 Windows 原生 718/718 及 66 个交接键，测试范围较旧版多 4 项 web_lib。首轮 Python 环境的 12 项失败和同一份归档实跑全绿分别保留。
 
@@ -341,7 +341,7 @@ V-05 同一项目同一存储的独立复验。另等 132.925s，`cargo test --l
 
 **本轮脚本失误（均未执行产品，不计通过）。** `select-av` 的静态 `--select-only` 误带 `--out`，rc=2；`case-a2r-prep` 首次对 Case 组误传 `--debug-tools`，rc=2、零执行、未产预制，改以 `case-a2r-prep-v2` 重跑。`run_w1_r04.ps1` 首版一处多余括号被 PowerShell 解析拒绝，未启动任何步骤，经 `Parser::ParseFile` 零错误后重跑。`case-av-prep` 首次对 Case 组再次误传 `--debug-tools`，rc=2、零执行，去掉后重跑；重跑脚本只改了步骤名，输出目录仍为 `case-av-prep`、`case-av-run`。
 
-**W1 结果表。** 按 [W4 delta08](../1401-m35-windows-milestone-signoff.md) 的 47 个 W1 键生成 `r04/actual-w1-r04.csv`（SHA-256 `7c03535d14f08c9a350dded954353ff42a38ac2b922aa090ce8da88fb1133c1e`）：**41 项有通过依据、6 项待验、0 项未闭失败**。待验为 1386 交叉工具的 Linux `cc/gcc` 部分（留专机）、1406 原生 AAC 的同版控制（原生五组归 W2）、1407 V1·V2 的 migration-inventory 语料、1407 V3 的 Windows 适用性、1408 V-06 的范围与回退、1409 的手动回退实切。41 项中多数的历史证据取自各自原版本，表中逐项注明证据版本，冻结时须按输入适用性重核。生成脚本 `build_w1_r04.py` 首版键与证据错位一项，逐键打印核对后更正。
+**W1 结果表。** 按 [W4 delta08](1401-m35-windows-milestone-signoff.md) 的 47 个 W1 键生成 `r04/actual-w1-r04.csv`（SHA-256 `7c03535d14f08c9a350dded954353ff42a38ac2b922aa090ce8da88fb1133c1e`）：**41 项有通过依据、6 项待验、0 项未闭失败**。待验为 1386 交叉工具的 Linux `cc/gcc` 部分（留专机）、1406 原生 AAC 的同版控制（原生五组归 W2）、1407 V1·V2 的 migration-inventory 语料、1407 V3 的 Windows 适用性、1408 V-06 的范围与回退、1409 的手动回退实切。41 项中多数的历史证据取自各自原版本，表中逐项注明证据版本，冻结时须按输入适用性重核。生成脚本 `build_w1_r04.py` 首版键与证据错位一项，逐键打印核对后更正。
 
 **V-06 反控补强（`r04/v06_controls_r04.py`）。** 以当前锁 `5808a67e…` 对 r04 的 `ace-av` 和修复版 `a2r-std` 两份真实回执各做 7 个变异副本：旧锁、同数换名、零执行、`child_validation.valid=false`、`gate_passed=false`、只换组名、单项终态改 failed，**14/14 全部拒绝**，0.091s，结果 `v06-controls-r04.json` SHA-256 `c7a86460a3e96b06553ed1f3cfa5b04132dd5c23eee90a715f5affea55707c78`。其中“只换组名”一项是本轮新发现的核对器缺口：r02 的 `v06_controls.py` 及本轮首版核对器只比对用例集，不比组名，换组副本被放过；补上组名比对后拒绝。r02 的 5/5 记录原样保留，但不覆盖该项。此为 1409 V-03 在 Windows 回执上的变异控制证据，仍属冻结前实测。
 

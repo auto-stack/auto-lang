@@ -597,7 +597,9 @@ pub fn session_complete(state List<int>, labels List<Str>, token int, impl_id St
         return admit
     }
     let clean = starts_with(outcome.clone(), "PUBLISH ")
-    let diag = starts_with(outcome.clone(), "CHECK syntax ") || starts_with(outcome.clone(), "CHECK bind ") || starts_with(outcome.clone(), "CHECK typecheck ")
+    // Keep in step with `check_response.outcome_status`: every `CHECK ` stage
+    // outcome, the PLAN-1454 event gate included, is a diagnostic result.
+    let diag = starts_with(outcome.clone(), "CHECK syntax ") || starts_with(outcome.clone(), "CHECK bind ") || starts_with(outcome.clone(), "CHECK typecheck ") || starts_with(outcome.clone(), "CHECK event ")
     let row_n = paged_len(rows) / row_stride()
     if (!clean && !diag) {
         clear_pending(state, slot)

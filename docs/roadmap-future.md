@@ -20,7 +20,7 @@
 
 本次统一标为“待下一轮选择”，不取消任何已批准在途 Plan，不反向修改已交付合同。v0.6 四条主线所需的局部 ABI、库、安装、诊断等切片仍可随主线交付，其余部分留在此处。
 
-[Design 78](design/78-v06-aace-and-product-architecture.md)规定 M7 的三组件交付和 M8 的生产接管。RACE 只作冻结恢复档。后续版次按实测需求另定。
+[Design 78](design/78-v06-aace-and-product-architecture.md)规定 M7 的三组件交付和 M8.5 的生产接管。RACE 只作冻结恢复档。后续版次按实测需求另定。
 
 ## 2. 工程、语言与生态候选
 
