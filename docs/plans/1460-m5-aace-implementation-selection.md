@@ -40,7 +40,7 @@ Spark Linux ARM64，Rust 中立请求契约、现有 Rust 与 Auto 检查入口�
 
 [Design 78 的实现选择](../design/78-v06-aace-and-product-architecture.md#ace-impl) 预拟 `--ace-impl=rust` 和 `--ace-impl=auto`。`crates/auto-host-runtime/src/ace_entry.rs` 的 `AceEngineChoice` 描述执行引擎。1449 的 debug 与 release 决定怎样制备 Gen1。三者及前端配置须能分别记录。
 
-1455 已快进并复核。读取 [1441](../reports/plan-1441.md) 的 37 个调用点与 10 条待判，按主线重核。追溯宿主拼装的 `main`、`project_check` 和 `client`，逐项记录透传或不适用依据。用 1442～1444 的包、会话及缓存作为负控。无需等待所有在途案，禁止直接依赖其私有分支。
+开工前须确认 1455 已快进、复核并登记生效。读取 [1441](../reports/plan-1441.md) 的 37 个调用点与 10 条待判，按主线重核。追溯宿主拼装的 `main`、`project_check` 和 `client`，逐项记录透传或不适用依据。用 1442～1444 的包、会话及缓存作为负控。无需等待所有在途案，禁止直接依赖其私有分支。
 
 ## 5. 详细设计
 

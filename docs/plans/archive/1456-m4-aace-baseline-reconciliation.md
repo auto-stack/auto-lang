@@ -41,7 +41,7 @@ Spark Linux ARM64，Rust、TSV、SHA-256、Cargo 固定组和隔离快照。M4�
 
 [1416](../../reports/plan-1416.md) 与 [1445](../../reports/plan-1445.md) 规定核准过程。[1450 批次](../.last-batch-regression.json) 在 `master@b49e2b148c` 上两组合计 37/44。当前 [1044 合同](../../../crates/auto-lang/test/cases/ace-m2/aac-baseline-1044/contract-profile.tsv) 在 `42e84986f5` 的 Design 59、AAC 路线图分别为 `1345DE82F8F2A4FF → E4FF16CA7A1D0DDE`、`AD89A6904D953C7A → 31CBADF9B3659172`。`80670887db` 上 Design 59 一致，路线图 `788A30D4072F37B0 → EC482BCCD7D5BA0D`。箭头右侧是立案观察值，不代表已批准写入。
 
-启动时登记 [1454](../1454-m4-aace-joint-signoff.md) 已用输入和签收窗口。`depends_on` 表示核对历史交付，研发线未带 1445 的路线反控，不能整案移入。核查 [校验器](../../../crates/auto-test-cases/src/aac_baseline.rs) 的 `check_path_pin`、`check_a_receipt_pin` 及对应测试。
+启动时登记 [1454](1454-m4-aace-joint-signoff.md) 已用输入和签收窗口。`depends_on` 表示核对历史交付，研发线未带 1445 的路线反控，不能整案移入。核查 [校验器](../../../crates/auto-test-cases/src/aac_baseline.rs) 的 `check_path_pin`、`check_a_receipt_pin` 及对应测试。
 
 ## 5. 详细设计
 

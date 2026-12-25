@@ -40,7 +40,7 @@ Spark Linux ARM64，Auto 文法读取、AutoParser 生成工具、APG1/APG2、OV
 
 [Parser-021 r3](../../../auto-parser/docs/plans/archived/021-aace-frontend-integration-and-m4-m5-parity.md#m4-handoff) 已交独立消费和插件更新试验。核含 027 的 `c72274ca`、`bootstrap/auto-parser-auto/direct_reader.at` 与 `crates/auto-parser-cli/tests/plan021_m5_sdk_and_plugins.rs`。这些实测尚需关联语言仓实际装配与 Overlay 行为。
 
-[1459](1459-m5-aace-offline-sdk-upgrade.md) 已在合流主线交付。按 1451 和 1455 的采纳记录钉解析器提交与锁，差异须复核。只读同级解析器专树，不在此案改外仓、重新打开 021 或提前实施 M7 的 Parser-022。
+[1459](1459-m5-aace-offline-sdk-upgrade.md) 目前在专树完成 T-01～03，开工前须确认其已迁移复验并合回主线。该案验证了同一生成器的不同配置，同配置更换生成器仍缺第二个获准来源，保留为未验项。按 1451 和 1455 的采纳记录钉解析器提交与锁，差异须复核。只读同级解析器专树，不在此案改外仓、重新打开 021 或提前实施 M7 的 Parser-022。
 
 ## 5. 详细设计
 

@@ -8535,7 +8535,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 ## D-BATCH-1440-AACE-DESIGN59-PIN — AAC 1044 的 Design 59 与路线图摘要失配（CLOSED，2026-12-25 PLAN-1456 两线落地）
 
-- **2026-12-25 排期**　[1456](archive/1456-m4-aace-baseline-reconciliation.md) 负责两线核准与修复，交 [1454](1454-m4-aace-joint-signoff.md) V-05 签收复验和 [1455](1455-m4-aace-mainline-integration.md) V-05 合流树复核。立案时未关闭。
+- **2026-12-25 排期**　[1456](archive/1456-m4-aace-baseline-reconciliation.md) 负责两线核准与修复，交 [1454](archive/1454-m4-aace-joint-signoff.md) V-05 签收复验和 [1455](1455-m4-aace-mainline-integration.md) V-05 合流树复核。立案时未关闭。
 - **2026-12-25 关闭（[1456 报告](../reports/plan-1456.md)，独立复审 `pass`）**　主线 `master@802916714b`（修复提交 `2a73289e1f`）重绑 Design 59 → `E4FF16CA7A1D0DDE`、AAC 路线 → `31CBADF9B3659172`；研发线 `aace-dev@a6e6c78749` 只重绑 AAC 路线 → `EC482BCCD7D5BA0D`，Design 59 保持 `1345DE82F8F2A4FF`。11 项身份在两线落点逐项复算一致，985 收据前 6217 字节未变，校验器未放宽；两线 `cargo t auto-test-cases case-pilot` 各 45/45。关闭条件中的合同义务、采用版本、冻结段与反控均已核；后续批次与 1454 重冻后的 V-05 复验、1455 合流树复核属各自收尾，不回写本条。
 
 - **现象**：PLAN-1440 r2 合入后的整仓批次（Spark Linux aarch64，`master@d8c5c19db`）`auto-test-cases+case-pilot` 37/44，失败 `aac_baseline::tests::{v01..v06, roadmap_pin_rejects_stale_tampered_or_missing_row_and_restores}` 共 7 项：`profile.identity.design59: identity docs/design/59-aac-native-bootstrap-and-compiler-subject.md sha256 mismatch: pinned 1345DE82F8F2A4FF actual e4ff16ca7a1d…`。
@@ -8549,7 +8549,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **现象**：真实外部命令 `tests/aac-syntax/examples/m4-checked-events.rs`（M4CE/1）以 `prepare-gen1-baseline` 的 `baseline-a2r` 目录为 `--gen1` 时退出 0 并写出身份，1450 `verify_external.py` 84/84；把 `compile.manifest` 换成旧两行并删收据、工具清单后同样 84/84；UI-290 `m4_aace_checked_events` 与 UI-291 `m4_aace_component_event_arguments` 以该目录连同其身份各 10/10 通过。错身份、禁用生产方、换模式目录均被正确拒绝。
 - **归因**：SD-01（1449）规定 `baseline-a2r` 不被正常消费者接纳、`m4_checked_events` 须核 v3 与公开模式。库内 `m4_checked_events::admit_at` 已实现；外部命令的 `load_producer` 只读清单前两行与可执行件摘要，未接共享准入。1449 复审 F-03 仅核了库内读取者。
 - **owner**：AACE 研发线，1449/1450 交付面（`m4-checked-events` 外部入口）。
-- **关闭条件**：外部入口经共享准入拒绝 `baseline-a2r` 与非 v3 清单并有永久反例；更新组合标识后重放 1450 外部矩阵与 UI-290、291；由 [1454](1454-m4-aace-joint-signoff.md) 复验签收。
+- **关闭条件**：外部入口经共享准入拒绝 `baseline-a2r` 与非 v3 清单并有永久反例；更新组合标识后重放 1450 外部矩阵与 UI-290、291；由 [1454](archive/1454-m4-aace-joint-signoff.md) 复验签收。
 - **2026-12-25 处置**　PLAN-1454 在案内修复：`plan-1454-dev@aabbd5ee3e`，外部命令经共享准入拒绝对照包与非 v3 清单，带永久反例；独立聚焦复审确认关闭。已合入 `aace-dev@aabbd5ee3e`，关闭。
 
 ## D-M4-1454-LSP-COMPONENT-CONFIG — LSP 生成版诊断对组件源无适用配置（CLOSED，2026-12-25 PLAN-1454 r3）

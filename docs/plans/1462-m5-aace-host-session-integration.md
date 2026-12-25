@@ -20,7 +20,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-**P1 · 待 1454 签收、1455 生效和 1458 交付。** 在 M4 三个真实消费者上联合验证工程会话、受检事件和结果生命期，交 M6 服务边界。
+**P1 · 1454 已签收，待 1455 生效和 1458 合回。** 在 M4 三个真实消费者上联合验证工程会话、受检事件和结果生命期，交 M6 服务边界。
 
 ## 1. 目标
 
@@ -38,9 +38,9 @@ Spark Linux ARM64，Auto 工程检查会话、M4PC/1、M4CE/1、Rust 宿主及�
 
 [Design 78](../design/78-v06-aace-and-product-architecture.md#m5-second) · [M5 第二批](../design/strategy/v06-m5-delivery-roadmap.md#second) · [规范总览](../specs/overview.md) · [当前契约](../specs/auto-ac/aac-service-boundary.md)
 
-以 [1454](1454-m4-aace-joint-signoff.md) 最终接收的组合为准，追溯 [UI-289](../../../auto-ui/docs/reports/plan-289.md)、[UI-290](../../../auto-ui/docs/reports/plan-290.md)、[UI-291](../../../auto-ui/docs/reports/plan-291.md)。三个独立入口已交 M4，需新增实际消费同一会话连续结果的证据。
+以 [1454](archive/1454-m4-aace-joint-signoff.md) 最终接收的组合为准，追溯 [UI-289](../../../auto-ui/docs/reports/plan-289.md)、[UI-290](../../../auto-ui/docs/reports/plan-290.md)、[UI-291](../../../auto-ui/docs/reports/plan-291.md)。三个独立入口已交 M4，需新增实际消费同一会话连续结果的证据。
 
-[1458](1458-m5-aace-project-session.md) 已迁移、复审并合回已验主线。按 1454 记录分别锁定 UI 构建依赖与 AACE 工具来源。1460 若已交付须复核显式选择，否则沿用已验显式入口并登记后续差额。
+[1458](1458-m5-aace-project-session.md) 当前执行中 3/6。开工前须确认其已迁移、复审并合回已验主线。按 1454 记录分别锁定 UI 构建依赖与 AACE 工具来源。1460 若已交付须复核显式选择，否则沿用已验显式入口并登记后续差额。
 
 ## 5. 详细设计
 

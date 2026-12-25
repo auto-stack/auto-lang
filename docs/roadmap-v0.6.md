@@ -158,7 +158,7 @@ M3.5 的 S 25、X 5、D 8、W 5、L 2 共 **45 个交付单元**（**45/45 已�
 
 **2026-12-25 · [M4 实施顺序](design/strategy/v06-m4-delivery-roadmap.md#entry)**　语言仓 **24/25 已归档**。[UI 三案](design/strategy/v06-m4-delivery-roadmap.md#closure)均已交付，[1456](plans/archive/1456-m4-aace-baseline-reconciliation.md) 两线各 45/45，Web 历史对象仍由主线治理方跟进。[1454 联合签收](plans/archive/1454-m4-aace-joint-signoff.md)已归档 7/7（`M4-1454-C4`，`aace-dev@a62544e3e8`，[报告](reports/plan-1454.md)），F-01 与 F-02 均已关闭，里程碑批次 `case-pilot` 45/45。[1455 主线合流](design/strategy/v06-m4-delivery-roadmap.md#mainline)已解锁待执行。
 
-**[M5 实施顺序](design/strategy/v06-m5-delivery-roadmap.md#second)**　首批 1441～1444 已归档 4/4，第二批 1457～1462 已归档 0/6，2 案执行中、4 案待执行。1457 模块拆分、1458 工程会话各 3/6，保留专树待迁移。1459 离线 SDK 升级可立即做 T-01～03。三案均不进入 M4 签收与合流候选。1455 生效后[逐案迁移复验](design/strategy/v06-m5-delivery-roadmap.md#migrate)，并启动 1460 实现选择。1459 合回后接 1461 方言插件，1458 合回后接 1462 宿主会话。M4、M5 各自签收，当前均未签收。
+**[M5 实施顺序](design/strategy/v06-m5-delivery-roadmap.md#second)**　含前置案 1439 和首批 1441～1444，共 5/11 已归档。第二批中，1457 模块拆分、1458 工程会话和 1459 离线 SDK 升级均为 3/6。三案在各自专树等待，1455 生效后[逐案迁移复验](design/strategy/v06-m5-delivery-roadmap.md#migrate)，1460 实现选择可同时启动。1459 合回后接 1461 方言插件，1458 合回后接 1462 宿主会话。M5 尚未签收。
 
 独立工作按依赖启动，里程碑编号表示交付顺序。下表是联合里程碑目标。原草案 M4、M5 保号，新增 M6、M7、M8，原 M6～M10 顺延为 M9～M13。局部计划中的 M、W、R、Phase 和既有标签不随之改号。条目不自动分配计划号或改变执行状态。
 

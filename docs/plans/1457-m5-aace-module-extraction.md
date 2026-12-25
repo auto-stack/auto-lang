@@ -49,7 +49,7 @@ Spark Linux ARM64，Auto、Rust、AV 装配、Cargo 依赖和 1441 的 Python �
 3. 对固定档和定制档分别保存输入、输出及物理依赖图。保持现有文件数、路径、生成字节、公开符号、校验与拒绝顺序。未核身份不可发布。若发现必须改锁或 ABI，暂停该部分并交单独设计。`semantic_tree → semantic_frontend` 仅交下一步候选边界。
 4. 用独立源文件扫描与 AV 绑定结果交叉验依赖。新增反向边需给路径，漏文件、错来源和未知调用者按缺口处理。记录遗留 Rust 调用的必要性和替代条件。
 
-**并行与迁移。** 与 [1454](1454-m4-aace-joint-signoff.md)、[1455](1455-m4-aace-mainline-integration.md)、[1458](1458-m5-aace-project-session.md)、[1459](1459-m5-aace-offline-sdk-upgrade.md) 互不借用未合入成果。冻结前后均不得将本案并入 `aace-dev`、1454 签收组合或 1455 候选。T-03 后保持 `executing`，已完成部分仅作本树证据。1455 快进、落地复核和基面交接全部完成后才进入 T-04。若失败或回退则暂停迁移，保留专树，按[交接规程](../design/strategy/v06-m5-delivery-roadmap.md#migrate)重核新基面。
+**并行与迁移。** 与 [1454](archive/1454-m4-aace-joint-signoff.md)、[1455](1455-m4-aace-mainline-integration.md)、[1458](1458-m5-aace-project-session.md)、[1459](1459-m5-aace-offline-sdk-upgrade.md) 互不借用未合入成果。冻结前后均不得将本案并入 `aace-dev`、1454 签收组合或 1455 候选。T-03 后保持 `executing`，已完成部分仅作本树证据。1455 快进、落地复核和基面交接全部完成后才进入 T-04。若失败或回退则暂停迁移，保留专树，按[交接规程](../design/strategy/v06-m5-delivery-roadmap.md#migrate)重核新基面。
 
 **交付记录。** 复审通过后按 SD-01 更新对应小节，保留其他案的规范。回填 Design 78、M5 第二批、复审及报告，注明实际调用、未验与恢复路径。不改派生索引。
 
@@ -82,7 +82,7 @@ T-01～03 的本树结果见 §9，T-04 迁移后须重跑 V-01～04。按本案
 
 ## 8. 执行步骤
 
-在 1455 生效前显式从 `80670887db` 建树，已生效则从已验 `master` 建树。记录真实起点。专树 `~/.codex/worktrees/lang-1457/auto-lang`，分支 `plan-1457-dev`。Spark 主检出仅做计划簿记、接收已审提交和规定批次。登记 `P=~/autostack/plan-artifacts/plan-1457`，材料和外置缓存只写本案目录。真实同级依赖不建链接。任务跟踪器和 §9 按任务号记录命令、提交、首败、复验、执行和排除数、耗时及证据摘要。
+已从 `80670887db` 建树。保留原专树与工作提交 W，等 1455 生效后执行 T-04。专树 `~/.codex/worktrees/lang-1457/auto-lang`，分支 `plan-1457-dev`。Spark 主检出仅做计划簿记、接收已审提交和规定批次。登记 `P=~/autostack/plan-artifacts/plan-1457`，材料和外置缓存只写本案目录。真实同级依赖不建链接。任务跟踪器和 §9 按任务号记录命令、提交、首败、复验、执行和排除数、耗时及证据摘要。
 
 - [x] T-01 · work · 接 §4，按 1441 指南记录闭包、调用方与原始产物。 V-01，AC-01。
 - [x] T-02 · work · 接 T-01，在 `m4_profiles.rs` 及新子模块拆出并接通身份生产。 V-01、02，AC-01、02。
@@ -114,6 +114,8 @@ T-01～03 的本树结果见 §9，T-04 迁移后须重跑 V-01～04。按本案
 - **未验与范围外**：Windows、Aunix、x64 ELF（归 M8.5）；`cargo t all` 未触发（1457 非 10 的倍数，无具名里程碑）；其他固定组未跑（改动只在 `tests/aac-syntax` 与两份脚本）。示例里的最小读取器只走固定档；定制档由 Rust 测试 `c02` 在 AV 上读取（17 个函数，`overlay_list` 以横幅叠层为期望）。把 auto-plain 回放包冒充 `generated-aac` 的对照是空对照——`consumer_replay` 16 例不消费 `aac` 包；错配置拒绝的实际证据是 `plan1457_p04` 的重开路径与 1441 既有的错标用例。`semantic_tree → semantic_frontend` 未动，仍是下一步候选边界。
 - **交复审/合入时处理**：(a) `docs/guides/aace-module-dependencies.md` 不在本案写入清单内，尚未补 `--identity` 与身份段说明，拟随 SD-01 在 T-06 更新；(b) 主检出 `.githooks/pre-commit` 在中文 locale 下把 `wc` 的「总计」行计为文件（报 `仅测到 6/5 个暂存文件`，必现而非瞬时），本案提交以 `LC_ALL=C` 使其正确测量，未绕过门禁；建议另行修复；(c) 仓内 `cargo fmt -p` 会改动大量无关文件，本案只保留所涉文件的格式化并回退无关改动，所涉 5 个 Rust 文件 `rustfmt --check` 干净、无新告警。
 - **待办（保留 executing）**：T-04 需 1455 实际生效记录；2026-12-25 在 Spark 主检出核对，1455 仍为 `drafting 0/7`（待 1454，1454 阶段复审 `needs_fix`），`aace-dev` 尚未进入 `master`。W 保留于 `plan-1457-dev` 专树，待迁移时合入含真实合流点 M 的最新主线并复验 V-01～04。T-05 独立复审、T-06 合回 `master`/SD-01/报告与清理均未开始；AC-04、AC-05 交其 owner。`plan-artifacts/plan-1457`（3.9G，其中导出副本 target 2.5G 为可删除缓存）仅本案材料。
+
+**2026-12-25 · 排期复核。** [1454 C4](../reports/plan-1454.md) 已签收归档。工作提交 `f08b63eefe` 尚未合入共享分支，等 1455 生效后在本树核对 C4 装配与依赖差额。进度保持 3/6。
 
 ## 10. 待澄清事项
 

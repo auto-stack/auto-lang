@@ -20,9 +20,9 @@ total_steps: 7
 
 ## 0. 变更摘要
 
-**P1 · 等待 [1454](1454-m4-aace-joint-signoff.md) 联合签收通过并归档。** 只在 Spark Linux ARM64 验证 `auto-lang/aace-dev` 合回 `master`。本案成功后，M5～M8 后续 AACE 研发统一从 `master` 分专树并合回。生产默认保持 RACE，正式替换归 M8.5。
+**P1 · drafting 0/7 · 可启动 T-01。** [1454 r3](archive/1454-m4-aace-joint-signoff.md) 已签收归档 7/7。 只在 Spark Linux ARM64 验证 `auto-lang/aace-dev` 合回 `master`。本案成功后，M5～M8 后续 AACE 研发统一从 `master` 分专树并合回。生产默认保持 RACE，正式替换归 M8.5。
 
-**在途交接（2026-12-25）。** V-01 区分已交 1439、1441～1444 与[提前开发的 1457～1459](../design/strategy/v06-m5-delivery-roadmap.md#migrate)。1457、1458 已各完成 T-01～03，1459 待开工。T-01 按当时的进度核实三案专树、起点、工作提交及风险，不等待交付，不纳入任一父或合流候选。V-05 对照 [1456](archive/1456-m4-aace-baseline-reconciliation.md) 两线核准清单，按合流树的最终文档与合同复验。AC-07 记录实际 M 和生效状态，交各案在原树迁移复验。若合流失败或回退，暂停迁移、合入和 1460～1462 启动。
+**在途交接（2026-12-25）。** V-01 区分已交 1439、1441～1444 与[提前开发的 1457～1459](../design/strategy/v06-m5-delivery-roadmap.md#migrate)。三案均在 `80670887db` 基础上完成 T-01～03，当前工作提交依次为 `f08b63eefe`、`29e436da12`、`901855a5b6`。T-01 按当时的进度核实三案专树、起点、工作提交及风险，不等待交付，不纳入任一父或合流候选。V-05 对照 [1456](archive/1456-m4-aace-baseline-reconciliation.md) 两线核准清单，按合流树的最终文档与合同复验。AC-07 记录实际 M 和生效状态，交各案在原树迁移复验。若合流失败或回退，暂停迁移、合入和 1460～1462 启动。
 
 ## 1. 目标
 
@@ -119,10 +119,12 @@ Git 双父合并、第一父撤销、Spark 原生 Rust/Cargo 与 [固定测试�
 
 ## 9. 复审记录
 
-2026-12-24 · stage: new · PLAN-1455 r1 · outcome: pass · next: 待 1454 联合签收通过并归档后 work / T-01。用户同意在 `master@830db65d38` 的 [1454 §4～7](1454-m4-aace-joint-signoff.md) 之后单列 M4 主线合流计划，沿用 M5～M8 仅 Spark 和 M8.5 正式替换的安排。Spark 取号提交 `13209632bd`。本次仅立案和更新文档，未执行 §6、未合分支。
+2026-12-24 · stage: new · PLAN-1455 r1 · outcome: pass · next: 待 1454 联合签收通过并归档后 work / T-01。用户同意在 `master@830db65d38` 的 [1454 §4～7](archive/1454-m4-aace-joint-signoff.md) 之后单列 M4 主线合流计划，沿用 M5～M8 仅 Spark 和 M8.5 正式替换的安排。Spark 取号提交 `13209632bd`。本次仅立案和更新文档，未执行 §6、未合分支。
 
 **1456 合流冲突说明（2026-12-25，由 1456 写入）。** 两父现已各带 1456：`master@802916714b`（`2a73289e1f`）、`aace-dev@a6e6c78749`。合流时 `crates/auto-lang/test/cases/ace-m2/aac-baseline-1044/contract-profile.tsv` 的 `design59`、`roadmap` 两行与 `crates/auto-test-cases/src/aac_baseline.rs` 测试模块会冲突。合同表取主线（`E4FF…` / `31CB…`，合流后两份文档即主线字节）；测试模块两线的助手与测试名逐字相同，仅注释和过期值清单不同，取并集（届时两份清单里的值全部过期）。合流树必须重跑 `cargo t auto-test-cases case-pilot`，不能用任一父的结果。见[报告](../reports/plan-1456.md)。
 
+**2026-12-25 · 开工前核对。** 当前可进入 work / T-01。 [1454 终审](../reviews/plan-1454.md)通过，[C4 签收报告](../reports/plan-1454.md)已归档。签收点 `aace-dev@a62544e3e8`，UI 消费侧 `5edaca1e`，生成器 `c72274ca`。`master@4434860b59` 只标识上次批次覆盖范围，P、D 及其差额由 T-01 现核。V-04 的 LSP 错误定位与清空以 1454 r3 的 V-06 锁定 `age-component` 样本为准，另核 F-01 对照包拒绝。V-05 保留 Web 历史缺件、`a2r-std` 首败及隔离重放结果。本案尚未建树或冻结两父。
+
 ## 10. 待澄清事项
 
-无待定的路线决策。1454 负责人交付实际签收组合，1455 负责人在 T-01 核准 P、D、在途工作及恢复版本。差额未核、冲突归属未定或必验回归未闭时，由相应模块负责人提交修复及复验结果后再推进。
+无待定的路线决策。1454 已交付实际签收组合，1455 负责人在 T-01 核准 P、D、在途工作及恢复版本。差额未核、冲突归属未定或必验回归未闭时，由相应模块负责人提交修复及复验结果后再推进。

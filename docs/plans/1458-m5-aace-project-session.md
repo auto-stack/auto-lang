@@ -49,7 +49,7 @@ Spark Linux ARM64，Auto 工程诊断、会话与 Rust 研究入口，沿用已�
 3. 同进程交错两会话并显式持有旧结果。乱序、取消或工具失败保留最后成功发布。关闭后仅已获准的持有者可读，末次释放与复用后旧句柄拒绝。记录真实执行次数、请求代和资源计数。
 4. 交 1462 可复建的命令、帧与持有规则。若需拆共享文件，只提取等价实现，复验单次协议，另案负责产品和 UI 选项。
 
-**并行与迁移。** 与 [1454](1454-m4-aace-joint-signoff.md)、[1455](1455-m4-aace-mainline-integration.md)、[1457](1457-m5-aace-module-extraction.md)、[1459](1459-m5-aace-offline-sdk-upgrade.md) 互不借用未合入成果。冻结前后均不得将本案并入 `aace-dev`、1454 签收组合或 1455 候选。T-03 后保持 `executing`，已完成部分仅作本树证据。1455 快进、落地复核和基面交接全部完成后才进入 T-04。若失败或回退则暂停迁移，保留专树，按[交接规程](../design/strategy/v06-m5-delivery-roadmap.md#migrate)重核新基面。
+**并行与迁移。** 与 [1454](archive/1454-m4-aace-joint-signoff.md)、[1455](1455-m4-aace-mainline-integration.md)、[1457](1457-m5-aace-module-extraction.md)、[1459](1459-m5-aace-offline-sdk-upgrade.md) 互不借用未合入成果。冻结前后均不得将本案并入 `aace-dev`、1454 签收组合或 1455 候选。T-03 后保持 `executing`，已完成部分仅作本树证据。1455 快进、落地复核和基面交接全部完成后才进入 T-04。若失败或回退则暂停迁移，保留专树，按[交接规程](../design/strategy/v06-m5-delivery-roadmap.md#migrate)重核新基面。
 
 **交付记录。** 复审通过后按 SD-01 更新对应小节，保留其他案的规范。回填 Design 78、M5 第二批、复审及报告，注明实际调用、未验与恢复路径。不改派生索引。
 
@@ -82,7 +82,7 @@ T-01～03 的本树结果见 §9，T-04 迁移后须重跑 V-01～04。按本案
 
 ## 8. 执行步骤
 
-在 1455 生效前显式从 `80670887db` 建树，已生效则从已验 `master` 建树。记录真实起点。专树 `~/.codex/worktrees/lang-1458/auto-lang`，分支 `plan-1458-dev`。Spark 主检出仅做计划簿记、接收已审提交和规定批次。登记 `P=~/autostack/plan-artifacts/plan-1458`，材料和外置缓存只写本案目录。真实同级依赖不建链接。任务跟踪器和 §9 按任务号记录命令、提交、首败、复验、执行和排除数、耗时及证据摘要。
+已从 `80670887db` 建树。保留原专树与工作提交 W，等 1455 生效后执行 T-04。专树 `~/.codex/worktrees/lang-1458/auto-lang`，分支 `plan-1458-dev`。Spark 主检出仅做计划簿记、接收已审提交和规定批次。登记 `P=~/autostack/plan-artifacts/plan-1458`，材料和外置缓存只写本案目录。真实同级依赖不建链接。任务跟踪器和 §9 按任务号记录命令、提交、首败、复验、执行和排除数、耗时及证据摘要。
 
 - [x] T-01 · work · 接 §4，冻结单次驱动、包身份、双文件输入及预期，确定复用点。 V-01，AC-01。
 - [x] T-02 · work · 接 T-01，接通 Auto 会话与新示例，记录真实提交、完成及发布。 V-01、02，AC-01、02。
@@ -107,6 +107,8 @@ T-01～03 的本树结果见 §9，T-04 迁移后须重跑 V-01～04。按本案
   - **请求身份绑定补强（提交 `29e436da12`）**：完成帧的完整请求身份（request/package/entry/config/frontend/inventory/versions/epochs）现与 `submit` 保存的绑定逐项比对，结果帧与已提交请求元数据不一致时以 `19` 拒绝且保旧；V-02 bytes 用例新增同字节同代号但结果帧虚报 config 的反例，及坏帧恢复序号断言。重跑 `m5-project-session` 新专测（最终源码、重新 `prepare`，identity `58a74c13cb5e843211cdb8a8073cd15e179d873f0bbdf7536fd2fad19b5a69b1`，28.8s）：**8 通过 / 0 排除**，runner 7.33s；逐例 wall：V-01 4.826s、V-02 interleaved 1.160s、V-02 bytes/tool failures 0.522s、V-03 holds/release 1.061s、V-03 capacity/world 2.154s、V-04 entry compat 5.743s、V-04 independent repro 0.550s、拒绝帧存活 0.317s；`$P/test-run4.log`。1440 原 15 例与 `m4::editor_diagnostics` 23 例依赖未变，沿用 2.1 复用证据。
   - 关键实测：V-01 两入口对坏→修复→再坏逐字段一致且发布集 `[main=0,util=1]→[0,0]→[1,0]`、会话代号 `1,2,3`；V-02 迟到 `13`/取消 `5`/错入口 `1`/配置 `3`/前端 `4`/同版本异字节 `18`/结果字节不符 `19`/工具失败 `15`/坏结果 `16` 均 `applied 0` 保旧；V-03 旧持有、末次释放、槽复用新代与容量 `-4`/`17`/令牌递增、资源归零；V-04 单次 exit 2/exit 3、两入口副作用样本标记文件不存在、两个独立进程复现相同发布集。
 - **待办（保留 executing）**：T-04 需 1455 实际生效记录；2026-12-25 在 Spark 主检出新提交 `f198833076` 记录 1454 stage review `needs_fix`，尚未开 1455。W 保留于 `plan-1458-dev` 专树，待迁移时合入含真实 M 的最新主线并复验 V-01～04。T-05 独立复审、T-06 合回 `master`/SD-01/报告与清理均未开始；AC-04、AC-05 交其 owner。`plan-artifacts/plan-1458` 仅本案材料。
+
+**2026-12-25 · 排期复核。** [1454 C4](../reports/plan-1454.md) 已签收归档，F-02 已关闭。保留最新工作提交 `29e436da12`，当前只等 1455 生效。T-04 重建单次与会话入口时核对 C4 的项目检查配置、诊断及请求身份差额。进度保持 3/6。
 
 ## 10. 待澄清事项
 
