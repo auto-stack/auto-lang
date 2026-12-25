@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1463
-status: execution_done
+status: reviewed
 feature_name: "M5 · Spark Auto 编译时执行入口与桥接域核验"
 author: [Codex]
 created_at: 2026-12-25
@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 5
+current_step: 6
 total_steps: 7
 ---
 
@@ -20,7 +20,7 @@ total_steps: 7
 
 ## 0. 变更摘要
 
-**P0 · execution_done 5/7 · T-01～05 已完成并提交，待 T-06 独立终审与 T-07 合回。** 用 Spark 原生 ELF 从 Auto `invoke_ct` 进入真实桥，实证 C4 与合流主线上均因 `invoke.at:86` 硬编码 Windows 三元组触发 `bridge.domains`（`CtResult.status=1`）；T-05 经 `#in sys is current` 静态绑定本机域模块，保留 Windows 合同，全套 V-01～04 及双模式 Gen1 / 固定组通过。
+**P0 · reviewed 6/7 · T-06 独立终审 `pass`，待 T-07 合回主线与收尾。** 用 Spark 原生 ELF 从 Auto `invoke_ct` 进入真实桥，实证 C4 与合流主线上均因 `invoke.at:86` 硬编码 Windows 三元组触发 `bridge.domains`（`CtResult.status=1`）；T-05 经 `#in sys is current` 静态绑定本机域模块，保留 Windows 合同，全套 V-01～04 及双模式 Gen1 / 固定组通过，独立终审 0 阻塞发现。
 
 ## 1. 目标
 
@@ -88,7 +88,7 @@ cargo t ace-aac-bridge
 - [x] T-03 · work · 接 T-02，完成单变量反例，保留 W 和待复验清单。V-03，AC-03 初测。
 - [x] T-04 · work · 接 T-03 和 1455 生效，按 §5 迁移并复现。V-01～03，AC-01～03。
 - [x] T-05 · work · 接 T-04，按归因做最小修复或保留纯回归，完成全套复验。V-01～04，AC-01～04。
-- [ ] T-06 · review · 接 T-05，独立复审，新增 `docs/reviews/plan-1463.md`。AC-05。
+- [x] T-06 · review · 接 T-05，独立复审，新增 `docs/reviews/plan-1463.md`。AC-05。
 - [ ] T-07 · merge · 接 T-06 通过，核主线差额和冻结验证，仅合回 `master`。按审定结果沉淀规范，新增 `docs/reports/plan-1463.md`，回填路线，归档并按守卫清理。AC-06。
 
 ## 9. 复审记录
@@ -129,6 +129,8 @@ cargo t ace-aac-bridge
 
 - **占用与错峰记录**：T-05 统一验证前检全机进程，避让 `lang-1464` 的 `m4-project-check` 与 `portable_frontend` 两次共等待 40s 后确认空闲启动。
 - **未验与交接边界**：Windows 实机执行、Aunix 与正式替换归 M8.5；本案不修改产品默认 RACE；`ace-aac-bridge` 与 AV CT 执行器作为 M6 保留的受限 Rust 本地服务，实际调用证据交 1460 与 M6。T-06（独立终审与 `docs/reviews/plan-1463.md`）和 T-07（合回 `master`、报告、路线与守卫清理）待其负责人执行。
+
+2026-12-25 · stage: review · PLAN-1463 r1 · review_scope: final · outcome: pass · next: merge / T-07。独立子代理上下文（`b5382591-3289-4ad8-9084-6c9a8125f633`）在专树 `~/.codex/worktrees/lang-1463/auto-lang`（`plan-1463-dev`）核定 `reviewed_commit=c806f37a84fcc374940700a02ff4c1d88a4dc1e2`、SD-01 仅文档提交 `6b8ab5f33e6b300ef4956484bb92f93552daa501`、仅文档复审提交 `29be7963fcbaf1d5a61f1d7e45307c842c3f48b0`（[正式复审](../reviews/plan-1463.md)）。AC-01～AC-05 全过、0 阻塞发现（2 条非阻塞 `info`：F-01 注释措辞、F-02 `prepare-gen1` 缓存失效因 `prepare-gen1` 二进制摘要变化及两套目录键具名）；独立重放 `spark_hosted` 2/2 + `m5_spark_ct_entry` 8/8（17.049s，新增 8 例 0.906s–2.168s 全 ≤10.000s）、`ace-aac-bridge --lib --test conformance` 11/11（0.879s）、`spec_param_hir`（Gen1 release）4/4（0.849s）、`aace-module-dependencies.py --check` PASS。冻结文档增量：`SD-01`（`docs/specs/auto-ac/aac-service-boundary.md`），`supersedes_spec_components=[docs/specs/auto-ac/aac-service-boundary.md]`，`new_spec_components=[]`，`touched_goals=[]`。待 T-07 合回 `master`、冻结验证、报告、路线与守卫清理。
 
 ## 10. 待澄清事项
 
