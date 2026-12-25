@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1458
-status: reviewed
+status: archived
 feature_name: "M5 · 工程检查与持有会话接入"
 author: [Codex]
 created_at: 2026-12-25
@@ -12,8 +12,9 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 5
+current_step: 6
 total_steps: 6
+completion_kind: delivered
 ---
 
 # [PLAN-1458] M5 · 工程检查与持有会话接入
@@ -32,15 +33,15 @@ total_steps: 6
 
 ## 3. 技术栈
 
-Spark Linux ARM64，Auto 工程诊断、会话与 Rust 研究入口，沿用已锁定的生成包。M4～M8 不安排 Windows 或 Aunix 验收。产品默认保持 RACE，正式替换归 [M8.5](../design/strategy/v06-m4-m13-platforms.md#m85)。
+Spark Linux ARM64，Auto 工程诊断、会话与 Rust 研究入口，沿用已锁定的生成包。M4～M8 不安排 Windows 或 Aunix 验收。产品默认保持 RACE，正式替换归 [M8.5](../../design/strategy/v06-m4-m13-platforms.md#m85)。
 
 ## 4. 需求分析与背景调查
 
-[Design 78](../design/78-v06-aace-and-product-architecture.md#m5-second) · [M5 第二批](../design/strategy/v06-m5-delivery-roadmap.md#second) · [规范总览](../specs/overview.md) · [当前契约](../specs/auto-ac/aac-service-boundary.md)
+[Design 78](../../design/78-v06-aace-and-product-architecture.md#m5-second) · [M5 第二批](../../design/strategy/v06-m5-delivery-roadmap.md#second) · [规范总览](../../specs/overview.md) · [当前契约](../../specs/auto-ac/aac-service-boundary.md)
 
 `tests/aac-syntax/examples/m4-project-check.rs` 每进程仅处理一次 M4PC/1 请求。`aac/driver/check_session.at` 已有提交、完成、取消、持有、释放、重置与关闭。`tests/aac-syntax/tests/m4/editor_diagnostics.rs` 的七例证明了生命周期，仍需贯通编辑到实际接收端。
 
-采用 [1440](../reports/plan-1440.md)、[1443](../reports/plan-1443.md)、[1451](../reports/plan-1451.md)。专管新入口、会话连接和定向测试。只读装配、SDK 和缓存，不改 M4PC/1、UI 或工具选择。
+采用 [1440](../../reports/plan-1440.md)、[1443](../../reports/plan-1443.md)、[1451](../../reports/plan-1451.md)。专管新入口、会话连接和定向测试。只读装配、SDK 和缓存，不改 M4PC/1、UI 或工具选择。
 
 ## 5. 详细设计
 
@@ -49,7 +50,7 @@ Spark Linux ARM64，Auto 工程诊断、会话与 Rust 研究入口，沿用已�
 3. 同进程交错两会话并显式持有旧结果。乱序、取消或工具失败保留最后成功发布。关闭后仅已获准的持有者可读，末次释放与复用后旧句柄拒绝。记录真实执行次数、请求代和资源计数。
 4. 交 1462 可复建的命令、帧与持有规则。若需拆共享文件，只提取等价实现，复验单次协议，另案负责产品和 UI 选项。
 
-**并行与迁移。** 与 [1454](archive/1454-m4-aace-joint-signoff.md)、[1455](1455-m4-aace-mainline-integration.md)、[1457](1457-m5-aace-module-extraction.md)、[1459](1459-m5-aace-offline-sdk-upgrade.md) 互不借用未合入成果。冻结前后均不得将本案并入 `aace-dev`、1454 签收组合或 1455 候选。T-03 后保持 `executing`，已完成部分仅作本树证据。1455 快进、落地复核和基面交接全部完成后才进入 T-04。若失败或回退则暂停迁移，保留专树，按[交接规程](../design/strategy/v06-m5-delivery-roadmap.md#migrate)重核新基面。
+**并行与迁移。** 与 [1454](1454-m4-aace-joint-signoff.md)、[1455](1455-m4-aace-mainline-integration.md)、[1457](../1457-m5-aace-module-extraction.md)、[1459](1459-m5-aace-offline-sdk-upgrade.md) 互不借用未合入成果。冻结前后均不得将本案并入 `aace-dev`、1454 签收组合或 1455 候选。T-03 后保持 `executing`，已完成部分仅作本树证据。1455 快进、落地复核和基面交接全部完成后才进入 T-04。若失败或回退则暂停迁移，保留专树，按[交接规程](../../design/strategy/v06-m5-delivery-roadmap.md#migrate)重核新基面。
 
 **交付记录。** 复审通过后按 SD-01 更新对应小节，保留其他案的规范。回填 Design 78、M5 第二批、复审及报告，注明实际调用、未验与恢复路径。不改派生索引。
 
@@ -61,7 +62,7 @@ Spark Linux ARM64，Auto 工程诊断、会话与 Rust 研究入口，沿用已�
 
 ## 6. 测试设计
 
-T-01～03 的本树结果见 §9，T-04 迁移后须重跑 V-01～04。按本案真实提交准备独立依赖、工具与输出根。运行前端固定组时按 [1449](../reports/plan-1449.md) 在本树制备 Gen1 并单独设置 `AAC1053_GEN1_DIR`，默认 RACE 对照清除该变量。以下给出入口和判据，原样本、预算和平台条件保留。空集、跳过及工具准备失败单列。
+T-01～03 的本树结果见 §9，T-04 迁移后须重跑 V-01～04。按本案真实提交准备独立依赖、工具与输出根。运行前端固定组时按 [1449](../../reports/plan-1449.md) 在本树制备 Gen1 并单独设置 `AAC1053_GEN1_DIR`，默认 RACE 对照清除该变量。以下给出入口和判据，原样本、预算和平台条件保留。空集、跳过及工具准备失败单列。
 
 | 用例 | 操作、输入与独立判据 | 验收 |
 |---|---|---|
@@ -88,8 +89,8 @@ T-01～03 的本树结果见 §9，T-04 迁移后须重跑 V-01～04。按本案
 - [x] T-02 · work · 接 T-01，接通 Auto 会话与新示例，记录真实提交、完成及发布。 V-01、02，AC-01、02。
 - [x] T-03 · work · 接 T-02，补乱序、持有、释放和单次兼容试验，整理 1462 调用说明。 V-03、04，AC-02、03。
 - [x] T-04 · work · 接 T-03 和 1455 生效记录，在原树保留工作提交 W，合入含真实合流点 M 的最新 `master`，登记迁移前后提交及差额。复核最终 1440 接口、生成包与会话源码，重建两入口。重新执行 V-01～04，提交复审。 AC-01～03。
-- [ ] T-05 · review · 接 T-04，独立重放 §7 指定用例，复核 §5，写 `docs/reviews/plan-1458.md`（新增）。AC-04。
-- [ ] T-06 · merge · 接 T-05 通过，核最终主线差额和冻结并集，按 §5 合回 `master`、沉淀规范，写 `docs/reports/plan-1458.md`（新增），更新路线、归档、守卫清理本案专树和材料。AC-05。
+- [x] T-05 · review · 接 T-04，独立重放 §7 指定用例，复核 §5，写 `docs/reviews/plan-1458.md`（新增）。AC-04。
+- [x] T-06 · merge · 接 T-05 通过，核最终主线差额和冻结并集，按 §5 合回 `master`、沉淀规范，写 `docs/reports/plan-1458.md`（新增），更新路线、归档、守卫清理本案专树和材料。AC-05。
 
 ## 9. 复审记录
 
@@ -108,7 +109,7 @@ T-01～03 的本树结果见 §9，T-04 迁移后须重跑 V-01～04。按本案
   - 关键实测：V-01 两入口对坏→修复→再坏逐字段一致且发布集 `[main=0,util=1]→[0,0]→[1,0]`、会话代号 `1,2,3`；V-02 迟到 `13`/取消 `5`/错入口 `1`/配置 `3`/前端 `4`/同版本异字节 `18`/结果字节不符 `19`/工具失败 `15`/坏结果 `16` 均 `applied 0` 保旧；V-03 旧持有、末次释放、槽复用新代与容量 `-4`/`17`/令牌递增、资源归零；V-04 单次 exit 2/exit 3、两入口副作用样本标记文件不存在、两个独立进程复现相同发布集。
 - **待办（保留 executing）**：T-04 需 1455 实际生效记录；2026-12-25 在 Spark 主检出新提交 `f198833076` 记录 1454 stage review `needs_fix`，尚未开 1455。W 保留于 `plan-1458-dev` 专树，待迁移时合入含真实 M 的最新主线并复验 V-01～04。T-05 独立复审、T-06 合回 `master`/SD-01/报告与清理均未开始；AC-04、AC-05 交其 owner。`plan-artifacts/plan-1458` 仅本案材料。
 
-**2026-12-25 · 排期复核。** [1454 C4](../reports/plan-1454.md) 已签收归档，F-02 已关闭。保留最新工作提交 `29e436da12`，当前只等 1455 生效。T-04 重建单次与会话入口时核对 C4 的项目检查配置、诊断及请求身份差额。进度保持 3/6。
+**2026-12-25 · 排期复核。** [1454 C4](../../reports/plan-1454.md) 已签收归档，F-02 已关闭。保留最新工作提交 `29e436da12`，当前只等 1455 生效。T-04 重建单次与会话入口时核对 C4 的项目检查配置、诊断及请求身份差额。进度保持 3/6。
 
 2026-12-25 · stage: work · PLAN-1458 r1 · T-05 复审前有界修复（保持 `execution_done` 4/6，next: T-05 独立复审）。
 - **起因**：首轮 T-05 独立复审子代理在只读核对中提出疑点后因提供方拒绝请求中断（未产出复审文件、未改文件，专树 clean 停在 `c4143bca94`）。主会话据其疑点补证：`aac/source/check_response.at` 的 `outcome_status` 自 1454 起把 `CHECK event` 归为诊断，而 `aac/driver/check_session.at` 的完成判定仍只接受 `CHECK syntax|bind|typecheck`。
@@ -119,7 +120,7 @@ T-01～03 的本树结果见 §9，T-04 迁移后须重跑 V-01～04。按本案
 - **重跑**（dev/test 档，`--test-threads=4`）：新专测 **9 执行 / 9 通过 / 0 排除**，runner 8.29s；逐例 wall：V-01 5.65s、V-02 interleaved 1.48s、bytes/tool failures 0.74s、V-03 holds/release 1.20s、capacity/world 2.51s、V-04 entry compat 6.35s、independent repro 0.67s、拒绝帧 0.46s、V-05 0.48s（会话路径组件检查 42ms；单次入口的 ~8s 不在会话路径上）；`$P/t05-v-tests.log`。单次入口回归 **22 通过 / 0 排除**，26.17s，`$P/t05-m4pc-tests.log`；`m4::editor_diagnostics` **23 通过 / 0 失败 / 1 既有 ignored**，20.64s，`$P/t05-editor-diagnostics.log`。两项对照在修复后的 `check_session.at` 上运行，其后仅改会话专测文件。
 - **受审提交**：`plan-1458-dev@761924bd4e`（修复 `8441e25445` + 用例 `761924bd4e`，父 `c4143bca94`），`c4143bca94..HEAD` 仅 `check_session.at`、会话专测、指南三个文件；工作树 clean。T-05 独立复审须重新完整执行。
 
-2026-12-25 · stage: review · PLAN-1458 r1 · outcome: **pass** · next: T-06 合回 `master` / SD-01 / 报告 / 归档。独立终审（独立上下文复审子代理，未参与实施）对 `plan-1458-dev@761924bd4e`（基线 `H=261030ba6a`）复审通过：`H..reviewed` 仅四个文件、`Cargo.lock` 与 `M4PC/1` 零差额、树干净；复审者自制四份前端身份与 §9 记录逐位一致；独立重放会话专测 9/9（7.47s，最慢 v01 5.265s、v04 entry-compat 5.852s）、单次入口 22/22（21.10s）、`m4::editor_diagnostics` 23 通过/1 既有忽略（9.84s），0 排除；修复前反例经 `c4143bca94` 旧驱动复现 `(15,1,0)`，修复后 `(0,1,1)`；自制 M5PS/1 原始帧探针覆盖 `19`/`13`/`18`/`frontend-unknown`/无结果 `hold -7`。AC-01～AC-04 pass，AC-05（merge：固定组并集、SD-01 发布、报告与归档）pending。正式复审：[docs/reviews/plan-1458.md](../reviews/plan-1458.md)（复审提交 `a0159b0ac5`，仅文档）。非阻断发现：O-1 指南 `hold` 无结果返回码笔误（`-5` 应为 `-7`，T-06 一并订正）；O-2 SD-01 发布时须把 `CHECK event` 并入工具失败边界表述。进度 5/6。
+2026-12-25 · stage: review · PLAN-1458 r1 · outcome: **pass** · next: T-06 合回 `master` / SD-01 / 报告 / 归档。独立终审（独立上下文复审子代理，未参与实施）对 `plan-1458-dev@761924bd4e`（基线 `H=261030ba6a`）复审通过：`H..reviewed` 仅四个文件、`Cargo.lock` 与 `M4PC/1` 零差额、树干净；复审者自制四份前端身份与 §9 记录逐位一致；独立重放会话专测 9/9（7.47s，最慢 v01 5.265s、v04 entry-compat 5.852s）、单次入口 22/22（21.10s）、`m4::editor_diagnostics` 23 通过/1 既有忽略（9.84s），0 排除；修复前反例经 `c4143bca94` 旧驱动复现 `(15,1,0)`，修复后 `(0,1,1)`；自制 M5PS/1 原始帧探针覆盖 `19`/`13`/`18`/`frontend-unknown`/无结果 `hold -7`。AC-01～AC-04 pass，AC-05（merge：固定组并集、SD-01 发布、报告与归档）pending。正式复审：[docs/reviews/plan-1458.md](../../reviews/plan-1458.md)（复审提交 `a0159b0ac5`，仅文档）。非阻断发现：O-1 指南 `hold` 无结果返回码笔误（`-5` 应为 `-7`，T-06 一并订正）；O-2 SD-01 发布时须把 `CHECK event` 并入工具失败边界表述。进度 5/6。
 
 ## 10. 待澄清事项
 

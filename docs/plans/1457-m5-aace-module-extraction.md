@@ -49,7 +49,7 @@ Spark Linux ARM64，Auto、Rust、AV 装配、Cargo 依赖和 1441 的 Python �
 3. 对固定档和定制档分别保存输入、输出及物理依赖图。保持现有文件数、路径、生成字节、公开符号、校验与拒绝顺序。未核身份不可发布。若发现必须改锁或 ABI，暂停该部分并交单独设计。`semantic_tree → semantic_frontend` 仅交下一步候选边界。
 4. 用独立源文件扫描与 AV 绑定结果交叉验依赖。新增反向边需给路径，漏文件、错来源和未知调用者按缺口处理。记录遗留 Rust 调用的必要性和替代条件。
 
-**并行与迁移。** 与 [1454](archive/1454-m4-aace-joint-signoff.md)、[1455](1455-m4-aace-mainline-integration.md)、[1458](1458-m5-aace-project-session.md)、[1459](1459-m5-aace-offline-sdk-upgrade.md) 互不借用未合入成果。冻结前后均不得将本案并入 `aace-dev`、1454 签收组合或 1455 候选。T-03 后保持 `executing`，已完成部分仅作本树证据。1455 快进、落地复核和基面交接全部完成后才进入 T-04。若失败或回退则暂停迁移，保留专树，按[交接规程](../design/strategy/v06-m5-delivery-roadmap.md#migrate)重核新基面。
+**并行与迁移。** 与 [1454](archive/1454-m4-aace-joint-signoff.md)、[1455](1455-m4-aace-mainline-integration.md)、[1458](archive/1458-m5-aace-project-session.md)、[1459](1459-m5-aace-offline-sdk-upgrade.md) 互不借用未合入成果。冻结前后均不得将本案并入 `aace-dev`、1454 签收组合或 1455 候选。T-03 后保持 `executing`，已完成部分仅作本树证据。1455 快进、落地复核和基面交接全部完成后才进入 T-04。若失败或回退则暂停迁移，保留专树，按[交接规程](../design/strategy/v06-m5-delivery-roadmap.md#migrate)重核新基面。
 
 **交付记录。** 复审通过后按 SD-01 更新对应小节，保留其他案的规范。回填 Design 78、M5 第二批、复审及报告，注明实际调用、未验与恢复路径。不改派生索引。
 

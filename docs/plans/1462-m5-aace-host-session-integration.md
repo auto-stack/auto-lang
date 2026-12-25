@@ -20,9 +20,9 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-**P1 · 1454 已签收，待 1455 生效和 1458 合回。** 在 M4 三个真实消费者上联合验证工程会话、受检事件和结果生命期，交 M6 服务边界。
+**P1 · 1454 已签收，1455 已生效、1458 已合回（`master@8267d6e1f1`）。** 在 M4 三个真实消费者上联合验证工程会话、受检事件和结果生命期，交 M6 服务边界。
 
-**[第三批交接](../design/strategy/v06-m5-delivery-roadmap.md#third)（2026-12-25）。** 1455 生效且 1458 合回后可先做会话与其它宿主接入。[UI-292](../../../auto-ui/docs/plans/292-m5-aace-lsp-component-diagnostics.md) 交付后，在真实 LSP 项中按采用主线重建工具、复跑单次工程检查对照，分别登记 C4 与当前 UI、工具、前端身份和两处 UTF-16 诊断、修复及失败保旧。未交前保留待验。单次入口不能代签持有会话、AGE 入队与编译后组件执行。
+**[第三批交接](../design/strategy/v06-m5-delivery-roadmap.md#third)（2026-12-25）。** 1455 已生效且 1458 已合回，可先做会话与其它宿主接入。[UI-292](../../../auto-ui/docs/plans/292-m5-aace-lsp-component-diagnostics.md) 交付后，在真实 LSP 项中按采用主线重建工具、复跑单次工程检查对照，分别登记 C4 与当前 UI、工具、前端身份和两处 UTF-16 诊断、修复及失败保旧。未交前保留待验。单次入口不能代签持有会话、AGE 入队与编译后组件执行。
 
 ## 1. 目标
 
@@ -42,7 +42,7 @@ Spark Linux ARM64，Auto 工程检查会话、M4PC/1、M4CE/1、Rust 宿主及�
 
 以 [1454](archive/1454-m4-aace-joint-signoff.md) 最终接收的组合为准，追溯 [UI-289](../../../auto-ui/docs/reports/plan-289.md)、[UI-290](../../../auto-ui/docs/reports/plan-290.md)、[UI-291](../../../auto-ui/docs/reports/plan-291.md)。三个独立入口已交 M4，需新增实际消费同一会话连续结果的证据。
 
-[1458](1458-m5-aace-project-session.md) 当前执行中 3/6。开工前须确认其已迁移、复审并合回已验主线。按 1454 记录分别锁定 UI 构建依赖与 AACE 工具来源。1460 若已交付须复核显式选择，否则沿用已验显式入口并登记后续差额。
+[1458](archive/1458-m5-aace-project-session.md) 已归档 6/6，合回 `master@8267d6e1f1`（[接入说明](../guides/m5-project-session.md)）。按 1454 记录分别锁定 UI 构建依赖与 AACE 工具来源。1460 若已交付须复核显式选择，否则沿用已验显式入口并登记后续差额。
 
 ## 5. 详细设计
 
@@ -82,7 +82,7 @@ V-01～03 在 UI 专树依各案配置真实工具、`M4CE_TOOL`、`M4CE_GEN1`�
 
 ## 8. 执行步骤
 
-1455 生效且 1458 合回后，从含已验交件的最新 `master` 建树。专树 `~/.codex/worktrees/lang-1462/auto-lang`，分支 `plan-1462-dev`。Spark 主检出仅做计划簿记、接收已审提交和规定批次。登记 `P=~/autostack/plan-artifacts/plan-1462`，材料和外置缓存只写本案目录。真实同级依赖不建链接。任务跟踪器和 §9 按任务号记录命令、提交、首败、复验、执行和排除数、耗时及证据摘要。
+1455 已生效且 1458 已合回，从含已验交件的最新 `master` 建树。专树 `~/.codex/worktrees/lang-1462/auto-lang`，分支 `plan-1462-dev`。Spark 主检出仅做计划簿记、接收已审提交和规定批次。登记 `P=~/autostack/plan-artifacts/plan-1462`，材料和外置缓存只写本案目录。真实同级依赖不建链接。任务跟踪器和 §9 按任务号记录命令、提交、首败、复验、执行和排除数、耗时及证据摘要。
 
 - [ ] T-01 · work · 接 §4，冻结 1454、1455、1458 和 UI 组合，复现三端原入口和 LSP 发布基线。 V-01，AC-01。
 - [ ] T-02 · work · 接 T-01，接会话适配与同源夹具，核 LSP、AGE 实际消费。 V-01、02，AC-01、02。

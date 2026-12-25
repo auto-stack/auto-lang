@@ -1,6 +1,6 @@
 # M5 工程检查会话入口 `m5-project-session`
 
-[PLAN-1458](../plans/1458-m5-aace-project-session.md) · [M5 路线](../design/strategy/v06-m5-delivery-roadmap.md#second) · [1440 单次入口](m4-project-check.md) · [1431 接收门](../specs/auto-ac/aac-service-boundary.md#plan-1443-aace-工程检查会话与结果持有期研发线-aace-dev) · 仅研发范围（Spark Linux ARM64）
+[PLAN-1458](../plans/archive/1458-m5-aace-project-session.md) · [M5 路线](../design/strategy/v06-m5-delivery-roadmap.md#second) · [1440 单次入口](m4-project-check.md) · [1431 接收门](../specs/auto-ac/aac-service-boundary.md#plan-1443-aace-工程检查会话与结果持有期研发线-aace-dev) · 仅研发范围（Spark Linux ARM64）
 
 一个长驻宿主进程处理**多次**工程检查会话请求：同一份未保存的多文件工程经单次入口（`m4-project-check`）和本入口得到相同的逐文件诊断与清空集合；请求代、取消、迟到、持有、重置、关闭、末次释放与槽复用沿用 1443 的 `aac/driver/check_session.at`。本页是交给 [1462](../plans/1462-m5-aace-host-session-integration.md) 的可复建命令、帧与持有规则。
 
