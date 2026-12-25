@@ -42,6 +42,8 @@ const DEP_PIN: &str = "6162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7
 const DRIVER_SOURCE: &str = include_str!("m5_spark_ct_entry/driver.at");
 const PAGED_FILE_SOURCE: &str = include_str!("../../../aac/support/paged_file.at");
 const CLIENT_SOURCE: &str = include_str!("../../../aac/host/bridge/client.at");
+const CT_DOMAINS_WIN_SOURCE: &str = include_str!("../../../aac/host/cte-entry/ct_domains_win.at");
+const CT_DOMAINS_LNX_SOURCE: &str = include_str!("../../../aac/host/cte-entry/ct_domains_lnx.at");
 const INVOKE_SOURCE: &str = include_str!("../../../aac/host/cte-entry/invoke.at");
 
 struct DecodedFrame<T> {
@@ -312,6 +314,8 @@ fn build_driver_elf(stage: &Path) -> ElfLink {
         ("paged_file.at".into(), PAGED_FILE_SOURCE.into()),
         ("digest.at".into(), host::DIGEST_SOURCE.into()),
         ("client.at".into(), CLIENT_SOURCE.into()),
+        ("ct_domains_win.at".into(), CT_DOMAINS_WIN_SOURCE.into()),
+        ("ct_domains_lnx.at".into(), CT_DOMAINS_LNX_SOURCE.into()),
         ("invoke.at".into(), INVOKE_SOURCE.into()),
         ("main.at".into(), DRIVER_SOURCE.into()),
     ];
@@ -651,6 +655,10 @@ fn v01_reference_ct_and_mir_identity_distinction() {
     match eo_ar01.metadata.outcome {
         Outcome::Failure { error } => {
             assert_eq!(error.kind, FailureKind::Admission);
+            assert_ne!(
+                error.code, "bridge.domains",
+                "corrupt ABC must pass domain admission and fail at ABC decode, got: {error:?}"
+            );
             assert_eq!(error.code, "bridge.mir-identity");
         }
         other => panic!("expected bridge.mir-identity for empty owner, got {other:?}"),
@@ -680,6 +688,10 @@ fn v01_reference_ct_and_mir_identity_distinction() {
     match bs_ar01.metadata.outcome {
         Outcome::Failure { error } => {
             assert_eq!(error.kind, FailureKind::Admission);
+            assert_ne!(
+                error.code, "bridge.domains",
+                "corrupt ABC must pass domain admission and fail at ABC decode, got: {error:?}"
+            );
             assert_eq!(error.code, "bridge.mir-identity");
         }
         other => panic!("expected bridge.mir-identity for schema mismatch, got {other:?}"),
@@ -911,6 +923,10 @@ fn v02_distinguishes_bridge_failure_frame_from_transport_error() {
         panic!("expected Outcome::Failure, got {:?}", ar01.metadata.outcome);
     };
     assert_eq!(error.kind, FailureKind::Admission);
+    assert_ne!(
+        error.code, "bridge.domains",
+        "corrupt ABC must pass domain admission and fail at ABC decode, got: {error:?}"
+    );
 
     // 2) Missing bridge binary -> transport error (exit 127), empty frame, request cleaned up.
     let miss_dir = stage.path().join("transport-missing");
@@ -1481,4 +1497,84 @@ fn v03_invoke_ct_local_guards_and_file_collision_controls() {
         started.elapsed().as_secs_f64()
     );
     stage.close().unwrap();
+}
+
+#[test]
+fn v04_target_os_selection_preserves_windows_and_selects_spark() {
+    use ace_core::source::packages::{
+        AssemblyBackend, PackageAssemblyContext, ProviderChoice, TargetOs,
+    };
+    use ace_source_query::modules::packages::{
+        assemble_stdlib_sys_inputs, compile_assembled_aggregates_inputs,
+    };
+
+    let started = Instant::now();
+    let expected_win = format!(
+        "\"domains\":{}",
+        serde_json::to_string(&Domains::windows(Mode::CompileTime)).unwrap()
+    );
+    let expected_lnx = format!(
+        "\"domains\":{}",
+        serde_json::to_string(&Domains::spark(Mode::CompileTime).unwrap()).unwrap()
+    );
+    assert!(
+        CT_DOMAINS_WIN_SOURCE.contains(&expected_win.replace('"', "\\\"")),
+        "ct_domains_win.at drifted from Domains::windows(CompileTime)"
+    );
+    assert!(
+        CT_DOMAINS_LNX_SOURCE.contains(&expected_lnx.replace('"', "\\\"")),
+        "ct_domains_lnx.at drifted from Domains::spark(CompileTime)"
+    );
+
+    let compile_with =
+        |target: TargetOs, include_win: bool, include_lnx: bool| -> Result<(), String> {
+            let mut files = vec![
+                ("paged.at".into(), host::PAGED_SOURCE.into()),
+                ("paged_file.at".into(), PAGED_FILE_SOURCE.into()),
+                ("digest.at".into(), host::DIGEST_SOURCE.into()),
+                ("client.at".into(), CLIENT_SOURCE.into()),
+                ("invoke.at".into(), INVOKE_SOURCE.into()),
+                ("main.at".into(), DRIVER_SOURCE.into()),
+            ];
+            if include_win {
+                files.push(("ct_domains_win.at".into(), CT_DOMAINS_WIN_SOURCE.into()));
+            }
+            if include_lnx {
+                files.push(("ct_domains_lnx.at".into(), CT_DOMAINS_LNX_SOURCE.into()));
+            }
+            let mut ctx =
+                PackageAssemblyContext::new(AssemblyBackend::Ac, ProviderChoice::Auto, target);
+            let inputs = assemble_stdlib_sys_inputs(&files, "app::main", &mut ctx)
+                .map_err(|e| format!("assemble: {e}"))?;
+            compile_assembled_aggregates_inputs(&inputs, "app::main", host::BUDGET, &ctx)
+                .map(|_| ())
+                .map_err(|ds| format!("{}: {}", ds[0].module, ds[0].diagnostic.code))
+        };
+
+    // Windows selects ONLY ct_domains_win.at and refuses to fall back to Linux.
+    compile_with(TargetOs::Windows, true, false)
+        .expect("Windows target must compile invoke.at with ct_domains_win.at alone");
+    assert!(
+        compile_with(TargetOs::Windows, false, true).is_err(),
+        "Windows target must fail closed without ct_domains_win.at"
+    );
+
+    // Linux (Spark) selects ONLY ct_domains_lnx.at and refuses to fall back to Windows.
+    compile_with(TargetOs::Linux, false, true)
+        .expect("Linux target must compile invoke.at with ct_domains_lnx.at alone");
+    assert!(
+        compile_with(TargetOs::Linux, true, false).is_err(),
+        "Linux target must fail closed without ct_domains_lnx.at"
+    );
+
+    // Unsupported target fails closed even when both domain modules are supplied.
+    assert!(
+        compile_with(TargetOs::Macos, true, true).is_err(),
+        "Mac target must fail closed instead of picking Windows or Linux CT domains"
+    );
+
+    eprintln!(
+        "V-04 TARGET-OS SELECTION PASS win+lnx+fail-closed elapsed={:.3}s",
+        started.elapsed().as_secs_f64()
+    );
 }
