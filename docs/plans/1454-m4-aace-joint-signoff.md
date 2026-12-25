@@ -5,7 +5,7 @@ feature_name: "M4 · Spark 联合冻结、复验与签收"
 author: [Codex]
 created_at: 2026-12-24
 updated_at: 2026-12-25
-plan_revision: 2
+plan_revision: 3
 priority: P1
 depends_on: [PLAN-1449, PLAN-1450, PLAN-1451, PLAN-1452, PLAN-1453, auto-ui/PLAN-289, auto-ui/PLAN-290, auto-ui/PLAN-291]
 supersedes_spec_components: []
@@ -21,6 +21,8 @@ total_steps: 7
 ## 0. 变更摘要
 
 **P1 · executing 3/7 · T-04F 修复 F-02 中。** 当前组合 `M4-1454-C3`。F-01 已经[聚焦复审](../reviews/plan-1454.md)并合入 `aace-dev@aabbd5ee3e`。AC-03 尚缺真实 LSP 对未保存组件事件错误实参的定位与修复清空。待复验通过后再做终审与里程碑回归，M4 尚未签收。
+
+**r3 有界修订（2026-12-25，采纳选项 1 裁定）。** r2 的 V-06 假定 1450 `component-selectday` 样本可被 1429/1451 锁定的生成 profile 接受；实测 8 个锁定 profile 均拒绝其手写 `aac` 专属写法（`type Cell {…}`、`child { onclick: … }`、`if` 表达式作实参），而手写通道在 AV 解释执行宿主中不可运行（最简 `fn main() int { return 1 }` 亦在 ~77 s 耗尽 20 亿步）。据此裁定收窄 V-06 至锁定 `age-component`/`age-package` profile 可接受的 AGE 组件写法；1450 `component-selectday` 样本仍由 1450 的 `m4-checked-events`（84/84）与 UI-291（10/10）验收；锁定 profile 为手写 `aac` 文法子集的差距登记为开放债务 `D-M4-1454-LOCKED-PROFILE-SUBSET`。不改 auto-ui、锁定包、文法与 Gen1 生产方。
 
 **r2 有界修订（2026-12-25）。** 复审发现 F-02：1440 的 `m4-project-check` 写死 `aac` profile 且不查事件实参，真实 LSP 的事件坏实参定位不成立（AC-03）。用户裁定选项 3，授权案内修复。§5 增 SD-01，§6 增 V-06，§7 增 AC-07，§8 增 T-04F。T-01～T-03 的结论不受影响；V-04 的「事件定位未达」由 V-06 取代。范围仍限 auto-lang 研发线，不改 auto-ui、锁定包、文法与 Gen1 生产方。
 
@@ -65,7 +67,7 @@ Spark Linux ARM64、两种 Gen1 制备模式、手写与生成 Auto、RACE 对�
 | 配置绑定 | 生成包写死 `aac` profile，任意 `config` 令牌都被接受并回传 | `prepare --config <标识>` 按 1429 锁定 profile 建包：`rules-v1`→`aac`、`rules-age-component-v1`→`age-component`、`rules-age-package-v1`→`age-package`。`MANIFEST` 增 `config` 行，缺行为 `rules-v1` |
 | 不适用配置 | 组件源交 `aac` 包：错位语法诊断约 24 s，或 30 s `ExecutionWall` 且无诊断 | 请求 `config` 与生成包不符，或不是上表标识时，在物化快照前以 `rejected` 具名拒绝（`config-mismatch`、`config-unknown`，退出码 2），不运行检查 |
 | 检查深度 | 严格读、绑定、类型推断之后即发布，不查事件实参 | 其后对全部节点运行共享事件程序门与逐条发送的实参类型检查（与 1430/1450 同一入口，不另建类型表）。每条拒绝成为一行，定位到作者实参自身的字节区间；结果行 `CHECK event <n>`，代码 `source.type-mismatch`、`source.age.*` |
-| 兼容 | — | `rules-v1` 的帧格式、退出码、接收规则与既有用例不变。源码闭包变化，旧准备目录须重新 `prepare` |
+| 兼容 | — | `rules-v1` 的帧格式、退出码、接收规则与既有用例不变。源码闭包变化，旧准备目录须重新 `prepare`。**范围边界（r3）**：组件事件检查覆盖 1429/1451 锁定 `age-component` 与 `age-package` profile 可接受的 AGE 组件写法；仅 Gen1 手写 `aac` 文法接受的写法（组件旁的 `type` 记录声明、`child { onclick: … }`、`if` 表达式作发送实参）继续由 1450 `m4-checked-events` 验收，缺口登记为 `D-M4-1454-LOCKED-PROFILE-SUBSET` |
 
 设计取舍：按标识绑定并具名拒绝，而不在一个进程内按源码自动猜 profile，是为了让「用了哪套文法」始终是显式、可复核的事实；定位到实参区间而非整条发送，沿用共享门的作者区间约定。
 
@@ -82,7 +84,7 @@ V-01～03 已通过；V-04 的 F-02 由 T-04F 修复后经 V-06 复验，V-05 �
 | V-03 | 两模式各自冷建、热读、混件拒绝、显式回退。按 1449 V-03～06 重放 14、257、错误恢复、陷阱、1430 Counter 及 1446 spec；核实际后端、ABC 和执行。保留变慢项和未达目标，不把计时目标替代正确性 | AC-02 |
 | V-04 | 真实 LSP 进程验未保存依赖、事件坏实参定位、修复清空、迟到拒收。AGE 经 1450 交件验 (7,7) → (12,5)、坏编辑保旧和旧代拒绝。组件编译并运行两条消息路径，核多载荷、条件顺序和一次求值。禁用生产方或换错身份须失败；另保留独立 RACE 对照 | AC-03 |
 | V-05 | 对照两线 AAC 1044 的实际身份、Web 历史来源及上次批次原始归因。核篡改、删行、旧值拒绝和恢复。单列未修、排除、复验；不得由其他组通过覆盖失败 | AC-04 |
-| V-06 | 三种配置各自 `prepare`。**定位**：1450 `component-selectday` 样本在未保存编辑下对调 `.SelectDay(cell.date, cell.ymd)` 两实参，期望 `source.type-mismatch` 落在类型不符的实参自身区间（期望区间由探针独立从文本计算），修复后清空。**同类反例**：未知消息、实参数量不符、处理器形参类型不符，均定位。**拒绝**：`config` 与包不符、未知标识均 `rejected` 且不运行检查；`rules-v1` 包交组件源不得被读成空结果。**计时**：组件配置单次检查在 LSP 默认 15 s 预算内。**真实进程**：`auto-lsp` 以组件配置重放 `P/scripts/lsp_event_probe.py` | AC-03、AC-07 |
+| V-06 | 三种配置（`rules-v1`、`rules-age-component-v1`、`rules-age-package-v1`）各自 `prepare`。**定位**：锁定 `age-component` profile 可接受的 `SelectDay(str, int)` 组件样本在未保存编辑下对调 `.SelectDay(.s, .d)` → `.SelectDay(.d, .s)`，期望 `source.type-mismatch` 落在两处类型不符的作者实参自身区间（期望区间由测试/探针独立从文本计算），修复后清空为 `publish`。**同类反例**：未知消息（处理器报 `source.age.msg-unknown`、发送报 `source.age.component-event`）、实参数量不符（`source.age.component-event` 定位在实参）、处理器形参类型不符（`source.age.handler-parameter-type` 定位在注解），均定位且无重复拒绝。**拒绝**：`config-unknown`、`config-mismatch` 均在物化前 `rejected`（退出码 2）且不运行检查；`rules-v1` 包交组件源不得被读成空结果 `ok publish`。**计时**：组件配置单次检查在 LSP 默认 15 s 预算内，每条新增永久用例 `≤ 10.000 s`。**真实进程**：`auto-lsp` 以 `AUTO_LSP_M4_PROJECT_CHECK_CONFIG=rules-age-component-v1` 重放 `P/scripts/lsp_event_probe_r3.py`（未保存坏编辑 → 定位 `source.type-mismatch` → 修复清空 `[]`、磁盘未改、私有快照清理） | AC-03、AC-07 |
 
 语言专树按 1449 §6 各模式独立准备，跑 `cargo t ace-aac ace-aac-frontend ace-aac-incremental ace-semantics ace-lowering ace-spark-av ace-spark-a2r auto-ace-config`、`cargo t ace-aac-gen1 ace-aac-host ace-aac-bridge ace-native` 和 1450～1453 的独立命令与进程反例。核 `cargo t auto-test-cases case-pilot`、适用的 `cargo t web-delivery-controls`。按 UI 三案 §6 设置真实生产工具及专用 target，运行 `cargo test --offline --locked -p auto-lsp --test m4_aace_diagnostics`（`M4_AACE_LSP=1`）、`cargo test --offline --locked -p age-ace-session --test m4_aace_checked_events`、`cargo test --offline --locked -p auto-ui-tools --features linux-x11 --test m4_aace_component_event_arguments` 及对应负控。以实际交付命令为准，缺用例、未启用或跳过不充通过。merge 对账最新收据，在 Spark 主检出按里程碑单实例执行 `cargo t all`，不得据主检出批次代签研发线。
 
@@ -166,6 +168,8 @@ Spark 主检出 `master` 仅维护计划与路线。满足 §4 后从已核对�
 
 **待裁定。** 收窄 V-06（事件门只对锁定组件 profile 能接受的 AGE 写法负责，样本仍由 1450 的工具验收，并记一条“锁定生成 profile 是手写 `aac` 文法的子集”的债务）、扩充锁定文法（1429 级新工作，另立计划）、或放弃 F-02 修复。未获裁定前按现有文本推进与裁定无关的部分，不改摘要、不减测试、不宣告 V-06 达成。
 
+2026-12-25 · stage: new · PLAN-1454 r3 · outcome: pass · next: work / T-04F。裁定采纳**选项 1**：收窄 V-06 至 1429/1451 锁定 `age-component`/`age-package` profile 可接受的 AGE 组件写法；1450 `component-selectday` 样本继续由 1450 `m4-checked-events`（84/84）与 UI-291（10/10）验收；锁定 profile 为手写 `aac` 文法子集的差距登记为开放债务 `D-M4-1454-LOCKED-PROFILE-SUBSET`。依据：锁定 `age-component` 实测已可在干净/对调实参/缺实参/错形参类型四类 AGE 组件上给出精确定位行与清空，不扩充文法与重锁 40+30 包即可闭环 F-02、AC-03 与 M4 签收。本修订叠在 `master@9ce0482e4d` 之上，保持 `executing` 3/7。
+
 ## 10. 待澄清事项
 
-F-02 仍开放，见[遗留台账](KNOWN-DEBT-AND-RISKS.md) `D-M4-1454-LSP-COMPONENT-CONFIG`。由 1440、1431 维护方会同 1429 核对组件配置覆盖与事件实参检查深度。2026-12-25 用户裁定选项 3：授权案内修复，按 r2 的 SD-01、T-04F 执行；修复落地并经 V-06 复验后关闭该台账项。2026-12-25 追加：V-06 的样本前提被实测否定（见 §9 末条），三个口径待用户裁定。Web 历史来源及复验结论另列。
+F-02 仍开放，见[遗留台账](KNOWN-DEBT-AND-RISKS.md) `D-M4-1454-LSP-COMPONENT-CONFIG`。由 1440、1431 维护方会同 1429 核对组件配置覆盖与事件实参检查深度。2026-12-25 用户裁定选项 3：授权案内修复，按 r2 的 SD-01、T-04F 执行；修复落地并经 V-06 复验后关闭该台账项。2026-12-25 r3 裁定选项 1：V-06 收窄至锁定 `age-component`/`age-package` profile 可接受的 AGE 组件写法，锁定生成 profile 与手写 `aac` 文法的差距单列 `D-M4-1454-LOCKED-PROFILE-SUBSET`。Web 历史来源及复验结论另列。

@@ -8568,3 +8568,10 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **建议**：把这段配方写进固定测试驱动的准备阶段或 1430 的规范小节；是否让这 12 例在缺入口时按"裁定排除"而非失败上报，由 1430 负责人裁定。
 - **owner**：PLAN-1430 负责人 / `fixed-tests.py` 维护方。
 - **关闭条件**：`aace-dev` 上按成文步骤一步准备即可让 `ace-aac-frontend` 全绿，且步骤记录在仓内文档而非材料目录。
+
+## D-M4-1454-LOCKED-PROFILE-SUBSET — 锁定生成 profile 是手写 `aac` 文法的子集（OPEN，2026-12-25 PLAN-1454 r3 登记）
+
+- **现象**：1450 的 `tests/aac-syntax/examples/m4-checked-events/samples/component-selectday/main.at` 含组件旁 `type Cell { … }` 记录声明、`child { onclick: … }`、`if` 表达式作发送实参等写法。逐个实测 1429/1451 锁定的 8 个生成 profile（含 `age-component`、`age-package`）均拒绝该样本：`age-h0` 13.8 s 返回 4 条语法错误，其余 7 个在错误恢复上撞 30 s 执行墙。
+- **归因**：该样本在 1450 中由 Gen1 的手写 `aac` 文法接受，与 1429/1451 锁定的生成 profile 同名不同物；而手写通道在 AV 解释执行宿主（`m4-project-check`）中不可运行（最简 `fn main() int { return 1 }` 亦在约 77 s 耗尽 20 亿步 `InstrSteps`；原生夹具编译后为 17 ms）。
+- **owner**：1429/1451 文法与生成包重锁维护方。
+- **关闭条件**：在独立跟进计划中补齐 `grammars/auto-source.at` 缺失写法并重新生成、重锁八配置与六角色样本（40+30 文件），随后通过 `m4-project-check --config rules-age-component-v1` 重放 1450 `component-selectday` 样本并通过。当前 `component-selectday` 继续由 1450 `m4-checked-events`（84/84）与 UI-291（10/10）验收。
