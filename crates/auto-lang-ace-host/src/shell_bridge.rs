@@ -419,6 +419,55 @@ fn validate_shell_request(request: &AceRequest<'_>) -> Result<(), AceRunReport> 
     Ok(())
 }
 
+/// Optional live console sink for streaming AV script output as it executes
+/// (Design 044 Phase 2B / auto-shell PLAN-112).
+pub trait ConsoleSink {
+    fn write(&mut self, is_stderr: bool, bytes: &[u8]);
+}
+
+/// Streaming [`ace_av_core::host::ConsoleHost`] adapter that enforces the same
+/// per-call/per-run byte budgets and cancel polls as [`ConsoleCapture`], while
+/// forwarding bytes immediately to a caller-supplied [`ConsoleSink`].
+struct StreamingConsole<'a> {
+    sink: &'a mut dyn ConsoleSink,
+    total_bytes: usize,
+    dispatches: u64,
+}
+
+impl ace_av_core::host::ConsoleHost for StreamingConsole<'_> {
+    fn retained_bytes(&self) -> usize {
+        self.total_bytes
+    }
+
+    fn write(
+        &mut self,
+        stream: ace_av_core::host::Stream,
+        bytes: &[u8],
+        cancel: &CancelFlag,
+    ) -> Result<(), HostError> {
+        self.dispatches += 1;
+        if ace_av_core::av::CancelCheck::poll(cancel) {
+            return Err(HostError::Cancelled);
+        }
+        let total = self
+            .total_bytes
+            .checked_add(bytes.len())
+            .ok_or(HostError::Resource)?;
+        if bytes.len() > ace_av_core::host::MAX_CALL_BYTES
+            || total > ace_av_core::host::MAX_RUN_BYTES
+        {
+            return Err(HostError::Resource);
+        }
+        if ace_av_core::av::CancelCheck::poll(cancel) {
+            return Err(HostError::Cancelled);
+        }
+        self.total_bytes = total;
+        self.sink
+            .write(matches!(stream, ace_av_core::host::Stream::Stderr), bytes);
+        Ok(())
+    }
+}
+
 fn execute_loaded(
     loaded: &ace_av_core::abc_verify::LoadedModule,
     uses_console: bool,
@@ -448,6 +497,47 @@ fn execute_loaded(
     out.console = Some(AceConsoleReport {
         stdout: cap.stdout.clone(),
         stderr: cap.stderr.clone(),
+        dispatches: cap.dispatches,
+    });
+    out
+}
+
+fn execute_loaded_streaming(
+    loaded: &ace_av_core::abc_verify::LoadedModule,
+    uses_console: bool,
+    request: &AceRequest<'_>,
+    host: &mut dyn ShellHost,
+    sink: &mut dyn ConsoleSink,
+) -> AceRunReport {
+    if uses_console && !request.console {
+        return crate::denied_report(
+            "ace.console/required",
+            "the script writes to the console (print or shell_run) but the request did not select the console lane",
+        );
+    }
+    let mut adapter = HostAdapter { host };
+    let mut cap = StreamingConsole {
+        sink,
+        total_bytes: 0,
+        dispatches: 0,
+    };
+    let fallback = CancelFlag::new(false);
+    let (outcome, _trace) = {
+        ace_av_core::shell_host::with_borrowed_host(&mut adapter, || {
+            execute_sched(
+                loaded,
+                &crate::limits_from(request),
+                crate::cancel_flag(request, &fallback),
+                &mut cap,
+            )
+        })
+    };
+    let mut out = crate::map_outcome(outcome, None, None);
+    // Buffers stay empty because bytes were already streamed live to `sink`,
+    // preventing callers from emitting them a second time.
+    out.console = Some(AceConsoleReport {
+        stdout: Vec::new(),
+        stderr: Vec::new(),
         dispatches: cap.dispatches,
     });
     out
@@ -498,6 +588,27 @@ pub fn execute_prepared_shell_script(
     execute_loaded(&prepared.loaded, prepared.uses_console, request, host)
 }
 
+/// Streaming variant of [`execute_prepared_shell_script`] that delivers console
+/// bytes live to `sink` as statements execute (Design 044 Phase 2B / auto-shell PLAN-112).
+pub fn execute_prepared_shell_script_streaming(
+    prepared: &PreparedShellScript,
+    expected_scope: &ShellCompileScope,
+    request: &AceRequest<'_>,
+    host: &mut dyn ShellHost,
+    sink: &mut dyn ConsoleSink,
+) -> AceRunReport {
+    if let Err(report) = validate_shell_request(request) {
+        return report;
+    }
+    if !prepared.matches(expected_scope, request.source) {
+        return crate::denied_report(
+            "ace.shell/stale-prepared",
+            "prepared shell script does not match the current session, schema epoch, target, or source",
+        );
+    }
+    execute_loaded_streaming(&prepared.loaded, prepared.uses_console, request, host, sink)
+}
+
 /// Run one script through the `shell.host/1` builtins on the calling thread.
 ///
 /// `request.source` is ordinary Auto source — top-level statements are the
@@ -521,6 +632,24 @@ pub fn run_shell_script(request: &AceRequest<'_>, host: &mut dyn ShellHost) -> A
         Err(report) => return report,
     };
     execute_loaded(&prepared.loaded, prepared.uses_console, request, host)
+}
+
+/// Streaming variant of [`run_shell_script`] that delivers console bytes live
+/// to `sink` as statements execute (Design 044 Phase 2B / auto-shell PLAN-112).
+pub fn run_shell_script_streaming(
+    request: &AceRequest<'_>,
+    host: &mut dyn ShellHost,
+    sink: &mut dyn ConsoleSink,
+) -> AceRunReport {
+    if let Err(report) = validate_shell_request(request) {
+        return report;
+    }
+    let scope = ShellCompileScope::current(0, 0);
+    let prepared = match prepare_shell_script(request.source, &scope) {
+        Ok(prepared) => prepared,
+        Err(report) => return report,
+    };
+    execute_loaded_streaming(&prepared.loaded, prepared.uses_console, request, host, sink)
 }
 
 #[cfg(test)]
@@ -632,5 +761,91 @@ mod tests {
         // Per-call console refusal still applies.
         let c = execute_prepared_shell_script(&prepared, &scope, &req(src, false), &mut host);
         assert!(matches!(c.outcome, AceOutcome::Denied { ref code, .. } if code == "ace.console/required"));
+    }
+
+    #[test]
+    fn streaming_shell_script_delivers_chunks_in_order_and_enforces_budget() {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+
+        struct EventHost {
+            events: Rc<RefCell<Vec<String>>>,
+            runs: usize,
+        }
+        impl ShellHost for EventHost {
+            fn run(&mut self, cmd: &str) -> Result<ShellRun, ShellHostError> {
+                self.runs += 1;
+                self.events.borrow_mut().push(format!("run:{cmd}"));
+                Ok(ShellRun {
+                    status: 0,
+                    stdout: format!("{cmd}:{}\n", self.runs).into_bytes(),
+                    stderr: Vec::new(),
+                })
+            }
+            fn last_status(&mut self) -> i32 {
+                0
+            }
+            fn export(&mut self, _key: &str, _value: &str) -> Result<(), ShellHostError> {
+                Ok(())
+            }
+        }
+        struct EventSink {
+            events: Rc<RefCell<Vec<String>>>,
+        }
+        impl ConsoleSink for EventSink {
+            fn write(&mut self, is_stderr: bool, bytes: &[u8]) {
+                let tag = if is_stderr { "err" } else { "out" };
+                let text = String::from_utf8_lossy(bytes);
+                self.events.borrow_mut().push(format!("{tag}:{text}"));
+            }
+        }
+
+        let src = "print(\"before\")\nshell_run(\"step\")\neprint(\"warn\")\nprint(\"after\")\n";
+        let events = Rc::new(RefCell::new(Vec::<String>::new()));
+        let mut host = EventHost {
+            events: Rc::clone(&events),
+            runs: 0,
+        };
+        let mut sink = EventSink {
+            events: Rc::clone(&events),
+        };
+        let r = run_shell_script_streaming(&req(src, true), &mut host, &mut sink);
+        assert!(matches!(r.outcome, AceOutcome::Success { .. }));
+        let console = r.console.as_ref().expect("console report");
+        assert!(console.stdout.is_empty(), "streamed stdout must not be buffered");
+        assert!(console.stderr.is_empty(), "streamed stderr must not be buffered");
+        assert!(console.dispatches >= 4);
+        assert_eq!(
+            *events.borrow(),
+            vec![
+                "out:before\n",
+                "run:step",
+                "out:step:1\n",
+                "err:warn\n",
+                "out:after\n",
+            ]
+        );
+
+        // Per-call console refusal and stale-scope refusal apply to streaming entrypoints.
+        let scope = ShellCompileScope::current(42, 1);
+        let prepared = prepare_shell_script(src, &scope).expect("prepare");
+        let denied = execute_prepared_shell_script_streaming(
+            &prepared,
+            &scope,
+            &req(src, false),
+            &mut host,
+            &mut sink,
+        );
+        assert!(matches!(denied.outcome, AceOutcome::Denied { ref code, .. } if code == "ace.console/required"));
+
+        let stale = ShellCompileScope::current(43, 1);
+        let stale_res = execute_prepared_shell_script_streaming(
+            &prepared,
+            &stale,
+            &req(src, true),
+            &mut host,
+            &mut sink,
+        );
+        assert!(matches!(stale_res.outcome, AceOutcome::Denied { ref code, .. } if code == "ace.shell/stale-prepared"));
     }
 }
