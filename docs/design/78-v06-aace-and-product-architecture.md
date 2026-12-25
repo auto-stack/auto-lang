@@ -47,13 +47,13 @@ v0.6 在 M1 统一引擎基础，M2 只签收 Windows 的 ACE/AGE 替换与产�
 
 ### 2026-12-25 决策 · M5 第二批与主线交接
 
-1439 与首批 1441～1444 已随 [1455](../reports/plan-1455.md) 合入 `master@67eb8bdc2d`。[第二批](strategy/v06-m5-delivery-roadmap.md#second)已归档 5/6（1457、1458、1459、1460、1462 均已独立复审并合入归档），1461 已通过独立终审待合入。
+1439 与首批 1441～1444 已随 [1455](../reports/plan-1455.md) 合入 `master@67eb8bdc2d`。[第二批](strategy/v06-m5-delivery-roadmap.md#second)已归档 6/6（1457～1462 全部独立复审并合入归档），连同第三批 4/4（1463、1464、Parser-028、UI-292）三仓 M5 共 15/15 已全部归档，待按缺口规划 M5 联合签收。
 
 | 路径 | P0 交付进度 | P1 现可接续 |
 |---|---|---|
 | 模块与实现身份 | [1457](../plans/archive/1457-m5-aace-module-extraction.md) 已归档 6/6（受审 `7d2458f2ae`，[报告](../reports/plan-1457.md)），`profile_identity` 纯 `std` 独立装配、80/80 逐字节等同、39/39 依赖检查及 1464/1458/1459/1452 交点全绿 | [1460](../plans/archive/1460-m5-aace-implementation-selection.md) 已归档 6/6（实现 `93587fc52d`，[报告](../reports/plan-1460.md)），交付中立 `AceImplChoice` 与 `m5-ace-impl.rs` 父子隔离验证（16 新测 ≤4.92s）、37 处调用复核及 SD-01 沉淀 |
 | 工程与宿主 | [1458](../plans/archive/1458-m5-aace-project-session.md) 已于 `master@8267d6e1f1` 交付 `M5PS/1` 持有会话及 `CHECK event` 诊断，保留 `M4PC/1` 单次协议（[报告](../reports/plan-1458.md)） | [1462](../plans/archive/1462-m5-aace-host-session-integration.md) 已归档 6/6（实现 `49fec20d82`，[报告](../reports/plan-1462.md)），在真实 `M5PS/1`+`M4CE/1` 与只读 `auto-ui@1940ef37`（含 UI-292）上验通 LSP/AGE/组件同源消费、保旧、执行授权分离及 M6 契约缺口 |
-| 离线包与插件 | [1459](../plans/archive/1459-m5-aace-offline-sdk-upgrade.md)（已归档 `master@6dcd2ce92c`，[报告](../reports/plan-1459.md)）联验 1442 SDK、1444 缓存和 1451、1453 交件，核升级、中断、错代拒绝和离线回退 | [1461](../plans/1461-m5-aace-dialect-plugin-rebuild.md) 接已合回的 1459 与 Parser-021、027，独立重建方言插件，验证真实 Overlay、Rust 对照和回退 |
+| 离线包与插件 | [1459](../plans/archive/1459-m5-aace-offline-sdk-upgrade.md)（已归档 `master@6dcd2ce92c`，[报告](../reports/plan-1459.md)）联验 1442 SDK、1444 缓存和 1451、1453 交件，核升级、中断、错代拒绝和离线回退 | [1461](../plans/archive/1461-m5-aace-dialect-plugin-rebuild.md) 已归档 6/6（实现 `0a93986925`，[报告](../reports/plan-1461.md)），采用已归档 `Parser-028@9413f741` 完成双干净目录离线复建、真实 Overlay 直读与 APG1→APG2 升级/保旧/回退验证及 SD-01 沉淀 |
 
 **迁移与交接。** 1457 按[迁移规程](strategy/v06-m5-delivery-roadmap.md#migrate)接入主线，保留 1455 的 EOF 守卫。1461 与 Parser-028、1462 与 UI-292 可分树并行。两项外仓交付后分别在主线上补验真实直读与单次 LSP 对照。M5 独立签收，M5～M8 仅在 Spark Linux ARM64 验收，生产默认 RACE，正式替换归 M8.5。
 

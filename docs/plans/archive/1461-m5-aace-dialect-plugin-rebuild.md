@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1461
-status: drafting
+status: archived
 feature_name: "M5 · AutoParser 方言插件与独立重建"
 author: [Codex]
 created_at: 2026-12-25
@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-source-frontend.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 0
+current_step: 6
 total_steps: 6
 ---
 
@@ -20,7 +20,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-**P1 · drafting 0/6 · 可启动 T-01。** [1455](../reports/plan-1455.md) 已生效，1459 已合回。以 Parser-021 r3、027 为参照，验证独立 SDK 的方言插件构建、真实 Overlay、升级与回退。
+**P1 · 已归档 6/6（受审实现 `3a2a25b56d` → 变基落主线 `0a93986925`，独立终审 `PASS`）。** 已新增 `m5-dialect-rebuild.rs` 与 14 份隔离夹具/清单，采用已归档 `Parser-028@9413f741` 验通两份真实 Overlay 纯 Auto 直读、双干净目录 `env -i` 离线复建、APG1→APG2 语法实效、6 类坏包保旧、跨进程缓存隔离与回退及 1459 `.m5sdk` 贯通（8/8 ≤9.295s，前端+增量固定组 `gate_passed=true`），沉淀 SD-01 并完成归档与守卫清理。
 
 **[第三批交接](../design/strategy/v06-m5-delivery-roadmap.md#third)（2026-12-25）。** 可与 Parser-028 并行做独立重建与插件准备。[Parser-028](../../../auto-parser/docs/plans/028-m5-auto-overlay-source-reader.md) 交付后在 V-01、02 用其已验提交重放两份真实 Overlay 的 Auto 直读、字节区间、变体和 Rust 对照，记录相对 C4 的原文、宿主与锁差额。未交前保留待验，不以 021 的简化行式原型代签。028 不构成第二个获准生成器。本案仍验实际生成、插件效果、升级与回退。
 
@@ -84,18 +84,30 @@ Spark Linux ARM64，Auto 文法读取、AutoParser 生成工具、APG1/APG2、OV
 
 从含 1455、1459 的最新已验 `master` 建树。专树 `~/.codex/worktrees/lang-1461/auto-lang`，分支 `plan-1461-dev`。Spark 主检出仅做计划簿记、接收已审提交和规定批次。登记 `P=~/autostack/plan-artifacts/plan-1461`，材料和外置缓存只写本案目录。真实同级依赖不建链接。任务跟踪器和 §9 按任务号记录命令、提交、首败、复验、执行和排除数、耗时及证据摘要。
 
-- [ ] T-01 · work · 接 §4，核两仓锁和 1459 版本清单，复现 021 交接，确定子集正反例。 V-01，AC-01。
-- [ ] T-02 · work · 接 T-01，新增重建入口及方言夹具，接真实插件和 SDK，采集独立差分。 V-01、02，AC-01、02。
-- [ ] T-03 · work · 接 T-02，补错误升级、回退及第二目录重建，记录解析器边界。 V-03、04，AC-02、03。
-- [ ] T-04 · work · 接 T-03，冻结两仓输入，在无旧缓存的目录复跑 V-01～04，逐项交接 M7。 AC-01～03。
-- [ ] T-05 · review · 接 T-04，独立重放 §7 指定用例，复核 §5，写 `docs/reviews/plan-1461.md`（新增）。AC-04。
-- [ ] T-06 · merge · 接 T-05 通过，核最终主线差额和冻结并集，按 §5 合回 `master`、沉淀规范，写 `docs/reports/plan-1461.md`（新增），更新路线、归档、守卫清理本案专树和材料。AC-05。
+- [x] T-01 · work · 接 §4，核两仓锁和 1459 版本清单，复现 021 交接，确定子集正反例。 V-01，AC-01。
+- [x] T-02 · work · 接 T-01，新增重建入口及方言夹具，接真实插件和 SDK，采集独立差分。 V-01、02，AC-01、02。
+- [x] T-03 · work · 接 T-02，补错误升级、回退及第二目录重建，记录解析器边界。 V-03、04，AC-02、03。
+- [x] T-04 · work · 接 T-03，冻结两仓输入，在无旧缓存的目录复跑 V-01～04，逐项交接 M7。 AC-01～03。
+- [x] T-05 · review · 接 T-04，独立重放 §7 指定用例，复核 §5，写 `docs/reviews/plan-1461.md`（新增）。AC-04。
+- [x] T-06 · merge · 接 T-05 通过，核最终主线差额和冻结并集，按 §5 合回 `master`、沉淀规范，写 `docs/reports/plan-1461.md`（新增），更新路线、归档、守卫清理本案专树和材料。AC-05。
 
 ## 9. 复审记录
 
 2026-12-25 · stage: new · PLAN-1461 r1 · outcome: pass · next: 待 1455 生效和 1459 交付后 work / T-01。用户已同意以 `master@42e84986f5` 的 M4 §§6～7、M5 §2 及本轮七案分工立案。Spark 取号 `ee43ccb635`。仅立案，未实施或运行 §6。
 
 **2026-12-25 · 排期复核。** 下一步为 T-01。Parser-028 仍为 drafting 0/6，真实直读对照待交付后复验，其余独立项目可启动。
+
+2026-12-25 · stage: work · PLAN-1461 r1 · outcome: execution_done（T-01～T-04 完成）· next: T-05 独立复审。
+- **专树与提交**：`~/.codex/worktrees/lang-1461/auto-lang`（`plan-1461-dev`，base `master@7f98e9c2a6`，提交 `3a2a25b56dd33023b9ee0ab11a9a997008123b12`）；只读同级 `../auto-parser@9413f741`（含 Parser-028 `939d0eb2e3`，生成器源码相对 `c72274ca` 0 diff，完后恢复 `Cargo.lock` 0 diff）。仅新增 15 文件（`m5-dialect-rebuild.rs` + 14 夹具/清单，`+5775/-0`），0 告警、`rustfmt --edition 2021 --check` 全绿、0 符号链接。
+- **验证摘要（dev/test）**：`m5-dialect-rebuild` 8/8（逐例 `0.261s–9.358s ≤ 10.000s`）；`env -i` 双干净目录离线复建 4/4（0 字节差）；只读 `auto-parser` 中 `plan021_m5_sdk_and_plugins` 2/2、`t05` 1/1、`plan028_overlay_reader` 4/4 全绿；负控 `M5DIALECT-PREPARE-MISSING` 实败。明确记录同配置第二获准生成器未验、`c72274ca` 内层 slot 诊断差额及 Parser-028 子集边界。
+
+2026-12-25 · stage: review · PLAN-1461 r1 · review_scope: final · outcome: pass（reviewed 5/6）· next: T-06 merge。
+- **复审文档**：[docs/reviews/plan-1461.md](../../reviews/plan-1461.md)（原 doc-only commit `2aa654bb4f`，变基等价 `25adef52c8`），冻结 `reviewed_commit: 3a2a25b56d`（变基 `range-diff` 精确 `=` → `0a93986925`）。
+- **独立重放**：8/8 单测逐例 `--exact` 全绿（`0.322s–9.295s ≤ 10.000s`），独立 CLI 15/15 PASS/REJECT（实证真实 Overlay AST 效果与 APG2 1 字节篡改保旧），`../auto-parser` 上 `plan028_overlay_reader` 4/4（`0.695s`）与 `plan021_m5_sdk_and_plugins` 2/2（`1.017s`）通过，零阻塞发现（O-2 描述校准已体现在 SD-01 与报告）。
+
+2026-12-25 · stage: merge · PLAN-1461 r1 · outcome: pass（archived 6/6）· next: 三仓 M5 15/15 归档完成，执行主检出批量回归覆盖 1460 并收尾。
+- **变基与合并门禁（含 1457+1460+1462）**：`git range-diff` 两提交精确 `=`；`m5-dialect-rebuild` 8/8（`35.40s`）通过；冻结固定组 `ace-aac-frontend` 156/0/3（`203.982s`）+ `ace-aac-incremental` 41/0/0（`9.692s`）`gate_passed=true`（`source_state == prepared_source_state == e9f83d2e…`）。
+- **沉淀、归档与守卫清理**：SD-01 写入 `docs/specs/auto-ac/aac-source-frontend.md#plan-1461-dialect-plugin-rebuild`，发布 [docs/reports/plan-1461.md](../../reports/plan-1461.md)，更新 Design 78 与 M5 路线（三仓 15/15 已归档），`git mv` 至 `docs/plans/archive/1461-m5-aace-dialect-plugin-rebuild.md` 并 `--ff-only` 合回 `master`；守卫清理 `lang-1461` 两棵工作树、`plan-1461-dev` 分支与 `plan-artifacts/plan-1461`，刷新 `.retention/policy.json`。
 
 ## 10. 待澄清事项
 

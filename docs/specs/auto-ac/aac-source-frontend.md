@@ -233,3 +233,16 @@ PLAN-1055 在共享条件循环规则中从组合 profile 选取一个 `cond` �
 - **消费端**：`m5-sdk-consumer … --cache <绝对真实目录>`（相对路径、普通文件、符号链接以 `cache-not-absolute` 拒绝）；`--interrupt after-record|after-root` 仅作验证钩子，未知阶段名以 `usage` 拒绝。消费者核对工具的 `CACHE|status=ok` 行、`hit` 与 `producer_calls`/`admit_code` 一致、节点行数等于 `node_count`；脚本层把节点行与独立期望（工具 `reference-nodes` 由 Rust 语法运行时生成，模板内 `expected/<config>__<sample>.nodes`）逐行比对，不以生产者自身输出为判据。
 - **验证**：`verify.sh` 共 42 例（PLAN-1442 原 20 例保持，新增 22 个 `v05-*`：冷建与跨进程命中、A→B→A、错代注入、损坏可见库、六种被改坏候选的拒绝与拒绝后不变性、两个中断点及重启），逐例不超过 10 s；模板复制到空白工程、以空 Cargo 主目录和独立 target 离线构建后执行，命中进程的系统调用跟踪不得出现仓库或交付原路径。工具自带测试 19 例。
 - **范围边界**：记录按真实时间 30 天有效，过期路径未在真实时间下观测；并发写同一缓存目录未验；隔离重建只带走本次输入的记录；命中仍需在进程内编译缓存前端，节省的是生产者调用；能写入缓存并重算摘要与键的攻击者可伪造通过准入的记录（本契约针对断电、错代、损坏与陈旧）；Windows 与 Aunix 归 M8.5。
+
+<a id="plan-1461-dialect-plugin-rebuild"></a>
+## PLAN-1461 增量（SD-01，Spark Linux ARM64；随 `master` 生效，产品默认 RACE 不变）
+
+本节把 PLAN-1459 的离线 SDK 与缓存回退契约扩展至方言插件（APG1/APG2）、真实 Overlay（OVM1）与外部干净目录声明式复建；保留 1451 锁（`auto-parser@c72274ca`）与既有生成器接口，不构成第二个获准生成器。
+
+- **独立声明式复建入口（`tests/aac-syntax/examples/m5-dialect-rebuild.rs` 与 `tests/aac-syntax/fixtures/m5-dialect-rebuild/`）**：从声明式版本清单（`manifests/*.json`，绑定源文法、Schema、域映射、插件容器 APG1/APG2、Overlay OVM1、五生成模块与目标身份）在空白目标目录离线复建（非空目录以 `ERR_NONEMPTY_OUT` 拒绝），并记录 `rebuild-receipt.json`、`plugin.apg` 与完整十文件闭包；两个独立干净目录（清除环境变量 `env -i`）的离线复建产物逐字节相同。
+- **纯 Auto 直读真实 Overlay（采用 Parser-028 `auto-parser@9413f74` / 实现 `939d0eb2`）**：内置字节一致的 `overlay_reader.at`（SHA-256 `c1535521…8d34`，0 `use std.*`，AV `analysis_bytes=8,576,880 B`），在 AV 上直接读取 `auto-age.at` 与 `auto-ui-component.at` 原文，与独立 Rust 参考及手写预期三路对照；超出首版子集的合法 Overlay（`auto-file-mode.at`、`auto-config.at`）显式报 `ERR_UNSUPPORTED`，悬空引用与错误基文法分别报 `ERR_DANGLING_REF` 与 `ERR_WRONG_BASE` 且失败后无污染恢复。不以 021 的简化行式原型代签。
+- **插件升级可观察语法效果与 Rust 对照**：
+  - `auto-plain`（APG1，263 规则）→ `auto`（APG2 + `auto-file-mode`，266 规则）：同源 `samples/script.at` 的 AST 由 `attributed-item`/`declaration-attribute`（29 行）变为 `file-mode-slot`→`file-mode-item 0..9`（28 行），与独立 Rust `ace-syntax-runtime` 0-Diff。
+  - `age-h0`（APG2 + `auto-age`，62 规则）vs `age-component`（APG2 + `auto-ui-component`，235 规则）：`age-h0` 严格拒绝 `samples/age-component.at`（`STRICT|rc=-7`，区间 `19..22`），`age-component` 干净接受（78 行、0 诊断），CST/AST 与 Rust 0-Diff（`c72274ca` 生成器在 `age-h0` 拒绝处少 1 条内层 contextual-slot 诊断的既有差额已透明登记并交 M7 追踪）。
+- **坏包保旧、跨进程缓存隔离与回退**：拒绝坏容器版本（`ERR_BAD_CONTAINER_VERSION`）、坏 APG 尾部 BLAKE3 校验（`ERR_BAD_APG_CHECKSUM`）、域映射/目标/Overlay/闭包漂移（`ERR_MAPPING_MISMATCH`/`ERR_TARGET_MISMATCH`/`ERR_OVERLAY_MISMATCH`/`ERR_CLOSURE_DRIFT`），活动旧代保持未改且解析结果逐字节不变。合法 APG1→APG2 升级经 `aac/store/frontend_cache.at` 拒绝旧代（`admit_code=8`）并隔离新代，显式回退至 APG1 拒绝新代并恢复原键与原节点行，跨进程重开命中 `admit_code=0` 且 `producer_calls=0`，外部受信清单不符以 `ERR_MANIFEST_MISMATCH` 拒绝，并与 PLAN-1459 `.m5sdk` 打包验证贯通。
+- **范围与交接 M7/Parser-022**：同配置更换生成器仍缺第二个获准生成器来源，保留为未验项；完整文法源与五文件纯 Auto 发射归 M7/Parser-022；Windows、Aunix 与默认 RACE 切换归 M8.5。
