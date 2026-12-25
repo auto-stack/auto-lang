@@ -152,3 +152,14 @@ Spark compile-only 的原命令与未启用缓存行为保留。新增显式专�
 - **严格解析与正交轴**：CLI 选项 `--ace-impl=rust|auto`（支持双词 `--ace-impl rust|auto`，遇 `--` 停止扫描）与环境传递 `AUTO_ACE_IMPL`。省略默认 `Rust` 且禁止按磁盘或工具存在性猜选；空值、缺值、大小写/别名/未知值、重复选项（`ace.impl/duplicate`）及 CLI 与环境冲突（`ace.impl/conflict`）均在启动前具名拒绝。`AceImplChoice`、`AceEngineChoice`、`AceGen1BuildMode` 与 `frontend_config` 四轴各自独立解析与记账。
 - **真实父子透传与零隐式切换**：独立研究命令 `crates/auto-lang-ace-host/examples/m5-ace-impl.rs` 在入口解析一次后通过真实子进程（`race-child` / `aace-child` + 外部制备 `m4-project-check` `M4PC/1`）透传 `--ace-impl=<id>` 与 `AUTO_ACE_IMPL=<id>`，子进程经 `verify_child_ace_impl` 强制核对并拒绝缺失、冲突或失配身份。默认省略与显式 `--ace-impl=rust` 在完全移除 AACE 可见性（清除 `AAC1053_GEN1_DIR` 且无 AACE 工具）下独立成功且 `auto` 启动计数为 0；显式 `--ace-impl=auto` 核真实工具来源/版本/64 位包身份并在同一合法与非法源码上输出同源结果，且 `rust` 启动计数为 0。任何选项错误、伪造子进程身份、缺件、错配置或坏包均具名失败，另一实现启动计数严格为 0，绝不暗换实现。
 - **缓存、目录与会话隔离**：按实现、工具、包、配置、代次、目标与 ABI 生成隔离键（`isolation_key`）并分区落盘；切换实现后注入跨实现、跨代、异目标或异 ABI 缓存及旧/跨实现会话句柄均被拒绝，仅显式 `--restore-from` 在校验 SHA-256 与全部隔离轴匹配后才复用已验产物。产品默认仍为 RACE，完整产品 CLI 接线、Windows/Aunix 与正式默认切换归 M8.5。
+
+<a id="plan-1462-host-session"></a>
+### PLAN-1462 三类宿主同源会话消费与失效约定（2026-12-25）
+
+- **真实生产者串联（禁止回放文本代签）**：`tests/aac-syntax/examples/m5-host-session.rs` 以真实 `m5-project-session serve`（`M5PS/1` 长驻成帧）与真实 `m4-checked-events check`（`M4CE/1` + 制备 Gen1）加上 `ace_av_core` 受检执行构建三类宿主（LSP、AGE、组件）共享同源快照与会话代次的联合适配入口；`M5PS/1` 负责诊断发布/清空与持有生命期，`M4CE/1` 负责受检事件与发布 ABC，两者保持独立协议职责。
+- **三类宿主同源消费与保旧规则**：
+  - **LSP 适配**：未保存双文件（`rules-v1`）与连续组件编辑（`rules-age-component-v1`）经同一 `M5PS/1` 会话实跑 `good → bad → repaired`，独立 UTF-16 坐标与 UI-292 单次 `M4PC/1`（`(3,42)–(3,44)` `.d`、`(3,46)–(3,48)` `.s`）逐字段一致；仅 `rc=0 && applied=1` 的零诊断发布才清空当前版本，任何拒绝或工具失败保旧。
+  - **AGE 适配**：仅在 `M5PS/1` 干净发布且 `M4CE/1` 返回 `status=ok` 时才采纳新代受检 ABC，入队前按类型/实参数/消息名/代次拒绝（零副作用），并维持多实例隔离与旧代票据拒绝。
+  - **组件适配**：按作者精确字节区间与原文切片绑定事件实参（不退回字符串匹配），发射并经 `ace_av_core` 执行真实受检行为；坏编辑与失败检查永不覆盖 `last_good`。
+- **执行授权分离与失效清理**：通过 `M5PS/1` / `M4CE/1` 检查绝不自动授予执行权限，无匹配代次 `HostExecPermit` 时以 `exec-unauthorized` / `exec-permit-generation-mismatch` 拒绝且零派发。交错迟到（`rc=13`）、取消（`rc=5` / `--cancel-file`）、同版本改字节（`rc=18`）、错实现（`-1`/`12`）、错前端/错编译器、硬工具失败（`rc=15`）、坏诊断行（`rc=16`）、超时及重启后复用旧会话/旧持有句柄（`10`/`-5`/`20`）均保旧无副作用；末次 `release` 后会话结果/持有/引用/行/字节全部归零。
+- **宿主采用与 M6 边界**：只读 `auto-ui@1940ef37`（含 UI-289/290/291/292）已复验单次 `M4PC/1` / `M4CE/1` 四组测试全绿，其生产宿主尚未在 `auto-ui` 仓内切换至 `M5PS/1` 长驻会话（须由 `auto-ui` 单独立案采用，本节不代签未采用宿主）。仍依赖 Rust 私有布局的所有权、统一错误/诊断 ABI、跨进程不透明句柄与执行授权边界已成文移交 M6；默认产品保持 RACE，Windows/Aunix 归 M8.5。
