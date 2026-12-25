@@ -1,0 +1,6 @@
+node C {
+  msg M { SelectDay(str, int) }
+  model { s str = ""; d int = 0 }
+  view { button "b" { onclick: .SelectDay(.s, .d) } }
+  on { .SelectDay(a, b) -> {} }
+}

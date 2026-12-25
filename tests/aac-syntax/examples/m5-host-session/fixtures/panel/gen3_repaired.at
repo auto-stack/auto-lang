@@ -1,0 +1,24 @@
+node Panel {
+  msg M {
+    Add(int)
+    SelectDay(str, int)
+  }
+  model {
+    count int = 0
+    last int = 0
+    d int = 0
+  }
+  view {
+    button "add" { onclick: .Add(7) }
+    button "day" { onclick: .SelectDay("mon", .d) }
+  }
+  on {
+    .Add(delta) -> {
+      .count += delta + 1
+      .last = delta
+    }
+    .SelectDay(a, b) -> {
+      .d = b
+    }
+  }
+}

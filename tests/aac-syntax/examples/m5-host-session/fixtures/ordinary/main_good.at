@@ -1,0 +1,2 @@
+use ws.util.hello
+fn main() int { return hello() }
