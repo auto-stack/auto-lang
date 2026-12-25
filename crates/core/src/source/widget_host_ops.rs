@@ -538,6 +538,14 @@ pub const WIDGET_HOST_OPS: &[WidgetHostOp] = &[
         result: VT::StrOwned,
         capability: WIDGET_EDITOR_CAPABILITY,
     },
+    // PLAN-058 read-only range reveal + viewport visibility readback
+    WidgetHostOp {
+        callee: "code_editor_reveal_range",
+        symbol: "auto.widget.editor.reveal-range.v1",
+        params: P_2STR,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
 ];
 
 pub fn dotted(receiver: &str, verb: &str) -> String {

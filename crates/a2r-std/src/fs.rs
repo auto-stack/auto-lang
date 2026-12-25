@@ -377,6 +377,126 @@ pub fn mtime(path: &str) -> i64 {
         .unwrap_or(0)
 }
 
+/// Stable OS file instance identity for a regular file, distinguishing
+/// delete-and-recreate even when content bytes and mtime are identical.
+/// Returns an empty string for empty/NUL paths, missing entries, or directories.
+pub fn file_identity(path: &str) -> String {
+    if path.is_empty() || path.contains('\0') {
+        return String::new();
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        #[repr(C)]
+        struct FileTime {
+            low: u32,
+            high: u32,
+        }
+        #[repr(C)]
+        struct ByHandleFileInformation {
+            file_attributes: u32,
+            creation_time: FileTime,
+            last_access_time: FileTime,
+            last_write_time: FileTime,
+            volume_serial_number: u32,
+            file_size_high: u32,
+            file_size_low: u32,
+            number_of_links: u32,
+            file_index_high: u32,
+            file_index_low: u32,
+        }
+        extern "system" {
+            fn CreateFileW(
+                lp_file_name: *const u16,
+                dw_desired_access: u32,
+                dw_share_mode: u32,
+                lp_security_attributes: *mut std::ffi::c_void,
+                dw_creation_disposition: u32,
+                dw_flags_and_attributes: u32,
+                h_template_file: isize,
+            ) -> isize;
+            fn GetFileInformationByHandle(
+                h_file: isize,
+                lp_file_information: *mut ByHandleFileInformation,
+            ) -> i32;
+            fn CloseHandle(h_object: isize) -> i32;
+        }
+        const INVALID_HANDLE_VALUE: isize = -1;
+        const FILE_SHARE_READ_WRITE_DELETE: u32 = 0x7;
+        const OPEN_EXISTING: u32 = 3;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
+
+        let wide: Vec<u16> = Path::new(path)
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let handle = unsafe {
+            CreateFileW(
+                wide.as_ptr(),
+                0,
+                FILE_SHARE_READ_WRITE_DELETE,
+                std::ptr::null_mut(),
+                OPEN_EXISTING,
+                FILE_FLAG_BACKUP_SEMANTICS,
+                0,
+            )
+        };
+        if handle == INVALID_HANDLE_VALUE || handle == 0 {
+            return String::new();
+        }
+        let mut info = std::mem::MaybeUninit::<ByHandleFileInformation>::zeroed();
+        let ok = unsafe { GetFileInformationByHandle(handle, info.as_mut_ptr()) };
+        unsafe {
+            CloseHandle(handle);
+        }
+        if ok == 0 {
+            return String::new();
+        }
+        let info = unsafe { info.assume_init() };
+        if (info.file_attributes & FILE_ATTRIBUTE_DIRECTORY) != 0 {
+            return String::new();
+        }
+        let size64 = ((info.file_size_high as u64) << 32) | (info.file_size_low as u64);
+        format!(
+            "win:{:x}:{:x}:{:x}:{:x}:{:x}:{:x}:{:x}:{:x}",
+            info.volume_serial_number,
+            info.file_index_high,
+            info.file_index_low,
+            info.creation_time.high,
+            info.creation_time.low,
+            info.last_write_time.high,
+            info.last_write_time.low,
+            size64,
+        )
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let Ok(m) = std::fs::metadata(path) else {
+            return String::new();
+        };
+        if !m.is_file() {
+            return String::new();
+        }
+        format!(
+            "unix:{:x}:{:x}:{:x}:{:x}:{:x}:{:x}:{:x}",
+            m.dev(),
+            m.ino(),
+            m.ctime(),
+            m.ctime_nsec(),
+            m.mtime(),
+            m.mtime_nsec(),
+            m.size(),
+        )
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        String::new()
+    }
+}
+
 /// Rename/move a file or directory; returns `true` on success.
 pub fn rename(src: &str, dst: &str) -> bool {
     std::fs::rename(src, dst).is_ok()
@@ -625,6 +745,41 @@ mod plan1413_fs_tests {
         assert_eq!(delete(f2.to_str().unwrap()), 0);
         assert!(remove_dir(src_dir.to_str().unwrap()));
         assert_eq!(std::fs::read_to_string(&ext_file).unwrap(), "do-not-delete");
+
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn file_identity_distinguishes_same_bytes_same_mtime_recreate() {
+        let root = unique_temp_dir("file_identity");
+        let file = root.join("doc.ad");
+        let bytes = b"# Title\nbody\n";
+        std::fs::write(&file, bytes).unwrap();
+
+        let id1 = file_identity(file.to_str().unwrap());
+        let id2 = file_identity(file.to_str().unwrap());
+        assert!(!id1.is_empty(), "identity must be non-empty for regular file");
+        assert_eq!(id1, id2, "unchanged file must keep identical identity");
+        assert_eq!(file_identity(root.to_str().unwrap()), "");
+        assert_eq!(file_identity(root.join("missing.ad").to_str().unwrap()), "");
+        assert_eq!(file_identity(""), "");
+
+        let mtime = std::fs::metadata(&file).unwrap().modified().unwrap();
+        std::fs::remove_file(&file).unwrap();
+        std::fs::write(&file, bytes).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(mtime)
+            .unwrap();
+
+        let id3 = file_identity(file.to_str().unwrap());
+        assert!(!id3.is_empty());
+        assert_ne!(
+            id1, id3,
+            "delete+recreate with identical bytes and mtime must change identity"
+        );
 
         std::fs::remove_dir_all(&root).ok();
     }

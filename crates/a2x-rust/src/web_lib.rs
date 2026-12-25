@@ -2682,6 +2682,12 @@ impl WebEmitter {
                         _ => {}
                     }
                 }
+                if std_mod == "time" && method == "sleep_ms" && args.len() == 1 {
+                    return Ok(format!(
+                        "a2r_std::time::sleep_ms(({}).max(0) as u64)",
+                        self.emit_expr(arg_expr(&args[0]), ctx, None)?,
+                    ));
+                }
                 if std_mod == "http" && method == "post" && args.len() == 2 {
                     let url = self.emit_expr_as_arg(arg_expr(&args[0]), ctx, Some(&RType::StrView))?;
                     let body = self.emit_expr_as_arg(arg_expr(&args[1]), ctx, Some(&RType::StrView))?;
@@ -3145,7 +3151,7 @@ impl WebEmitter {
                         }
                         ("fs", "is_dir" | "exists" | "write" | "rename" | "copy_recursive" | "remove_dir" | "remove_dir_all")
                         | ("File" | "file", "is_dir" | "exists") => return RType::Bool,
-                        ("fs", "read_dir" | "canonical" | "parent" | "join" | "read_text" | "read_text_range" | "tree")
+                        ("fs", "read_dir" | "canonical" | "parent" | "join" | "read_text" | "read_text_range" | "tree" | "file_identity")
                         | ("File" | "file", "read_text" | "read_text_range") => {
                             return RType::StringOwned
                         }
