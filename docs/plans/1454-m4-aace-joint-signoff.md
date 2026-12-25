@@ -160,6 +160,12 @@ Spark 主检出 `master` 仅维护计划与路线。满足 §4 后从已核对�
 
 2026-12-25 · stage: new · PLAN-1454 r2 · outcome: pass · next: work / T-04F。用户裁定 F-02 选项 3，授权案内修复，计划保持 `executing` 3/7。调查结论（只读，未实施）：`m4-project-check` 以 `fixture_profile_files("aac")` 建包，而文法把 `age-on-widget-handler` 限定于 `age-component`、`age-package`；`aac/driver/project_check.at` 写死 `profile="aac"` 并声明不提供受检事件检查；共享的实参类型门在 `aac/hir/checked_event.at`。auto-lsp 的 `config` 为不透明透传，修复不动 auto-ui。本次未运行 §6；T-04 的 V-04「事件定位未达」记录作废，由 V-06 取代。遗留台账 `D-M4-1454-LSP-COMPONENT-CONFIG` 在修复落地时关闭。本修订叠在 `master@cc0bf62a64`（文档同步）之上。
 
+2026-12-25 · stage: work · PLAN-1454 r2 · T-04F 进行中 · V-06 未达成，提请裁定。SD-01 的一部分已实施（未提交，`plan-1454-dev`）：`m4-project-check` 的配置表与 MANIFEST `config` 行、物化前的 `config-unknown`/`config-mismatch` 拒绝、`AAC1440_PROFILE` 透传、`project_check` 的声明事件门与逐条发送实参类型检查（行定位在出错实参，`CHECK event <n>`，`source.age.*`）。实测：`config-unknown`、`config-mismatch` 0.0 s；三个配置可准备（16–21 s）；锁定 profile 能接受的 AGE 上，未声明消息与实参类型不符得到定位行（1.5–5.6 s），`rules-v1` 行为不变。
+
+**V-06 所依据的前提不成立（实测）。** r2 的 V-06 要求 1450 的 `component-selectday` 样本经项目检查得到事件行。① 该样本对 8 个锁定生成 profile 逐个实测：无一接受——`type Cell {…}` 记录声明、`child { onclick: … }`、`if` 表达式作实参均报语法错误；`age-h0` 13.8 s 返回 4 条语法行，其余 7 个在解析的错误恢复上撞 30 s 执行墙。② 该样本在 1450 中是由 Gen1 的手写 `aac` 文法接受的，与锁定的生成 profile 同名不同物。③ 手写通道无法用于 1440 宿主：同一宿主解释执行下，连 `fn main() int { return 1 }` 也在约 77 s 内耗尽 20 亿步（`InstrSteps`）仍未完成（同一闭包在测试夹具的原生可执行文件中为 17 ms）。期间一次把 `max_frames` 提到 `1<<16`、把墙放宽到 240 s 的探测仅用于定位，均已还原，不在改动内。
+
+**待裁定。** 收窄 V-06（事件门只对锁定组件 profile 能接受的 AGE 写法负责，样本仍由 1450 的工具验收，并记一条“锁定生成 profile 是手写 `aac` 文法的子集”的债务）、扩充锁定文法（1429 级新工作，另立计划）、或放弃 F-02 修复。未获裁定前按现有文本推进与裁定无关的部分，不改摘要、不减测试、不宣告 V-06 达成。
+
 ## 10. 待澄清事项
 
-F-02 仍开放，见[遗留台账](KNOWN-DEBT-AND-RISKS.md) `D-M4-1454-LSP-COMPONENT-CONFIG`。由 1440、1431 维护方会同 1429 核对组件配置覆盖与事件实参检查深度。2026-12-25 用户裁定选项 3：授权案内修复，按 r2 的 SD-01、T-04F 执行；修复落地并经 V-06 复验后关闭该台账项。Web 历史来源及复验结论另列。
+F-02 仍开放，见[遗留台账](KNOWN-DEBT-AND-RISKS.md) `D-M4-1454-LSP-COMPONENT-CONFIG`。由 1440、1431 维护方会同 1429 核对组件配置覆盖与事件实参检查深度。2026-12-25 用户裁定选项 3：授权案内修复，按 r2 的 SD-01、T-04F 执行；修复落地并经 V-06 复验后关闭该台账项。2026-12-25 追加：V-06 的样本前提被实测否定（见 §9 末条），三个口径待用户裁定。Web 历史来源及复验结论另列。
