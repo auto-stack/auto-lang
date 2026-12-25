@@ -210,7 +210,7 @@ M4 用显式选择并行运行生成版和手写版。共同能力按相同输�
 
 [实施顺序与交接](strategy/v06-m4-delivery-roadmap.md#remaining)按五案执行。语言仓交付真实生产入口和可重放的输入，UI 仓保有会话生命周期、组件提取、目标发射与诊断发布。M4～M8 只在 Spark Linux ARM64 研发和验收，产品继续用 RACE。此处的工程调用接口限定为研发用途。
 
-**当前交接。** 1454 已在含 1449～1453、UI-289～291 的组合上完成 T-01～03。[1456 基线修复](#m4-baseline-repair)已复验，F-01 生产方准入修复已合入 `aace-dev@aabbd5ee3e`。按 [M4 实施顺序](strategy/v06-m4-delivery-roadmap.md#entry)，T-04 仍待 [F-02](strategy/v06-m4-delivery-roadmap.md#lsp-event)。工程检查入口缺组件配置与事件实参类型检查，需在真实 LSP 进程验证错误定位、修复清空。1458 的普通工程会话验证不覆盖该项。
+**当前交接。** [1454](../plans/archive/1454-m4-aace-joint-signoff.md) 已完成 Spark 研发线联合签收并归档（`M4-1454-C4`，`aace-dev@a62544e3e8`，[报告](../reports/plan-1454.md)）：F-01（`aabbd5ee3e`）与 F-02（`a62544e3e8`）均已关闭，11 组并集 639 执行 `gate_passed=true`，里程碑批次 `case-pilot` 45/45。主线合流交 [1455](../plans/1455-m4-aace-mainline-integration.md) 单独验收。
 
 **[1450](../plans/archive/1450-m4-aace-checked-event-export.md) 的受检事件（已归档 `aace-dev@3282820921`）。** 生产入口在真实声明、绑定、类型与 `checked_event_dispatch` 之后投影所选组件的消息/槽位、处理器/形参、发送实参顺序与类型、条件两支、字段/索引、使用点绑定/遮蔽、闭包与 `$event`，不解析展示文本或探针自报；旧 `AAC1430_PROBES` 仅作对照。独立命令 `m4-checked-events` 以 M4CE/1 请求绑定源码快照、组件/实例、代次和实际编译器/源码闭包/检查版本，区分成功、语义拒绝、传输失败与过期；失败保留上次良品并清理子进程。指南 `docs/guides/m4-checked-events.md` 与 `examples/m4-checked-events/samples/` 的 AGE Counter、组件 `SelectDay` 样本由外部进程重放：AGE 经发布 ABC 得 `(7,7)`、`(12,5)`；组件的 Gen1 发布可在 UI 发射链前按事实分列（如直接消息的 HIR 拒绝），事件检查仍为 `ok`。1451 已在基面 `9ed84a22fc`，本案 rebase 后由合入树重建 Gen1 并保持同一包/编译器身份；1449 已按含 1450 的新源码重建两模式并复验事件/外部 84/84，见 [PLAN-1449 报告](../reports/plan-1449.md)。UI-290/291 按指南样本实施真实会话与组件发射运行，1454 联合冻结；本案不代签 UI 或跨端。
 
@@ -218,7 +218,7 @@ M4 用显式选择并行运行生成版和手写版。共同能力按相同输�
 
 **同版后的两个消费者。** [1452](../plans/archive/1452-m4-aace-generated-replay.md) 逐类对照 Rust、手写和生成版在同一输入实际达到的阶段（已归档 `aace-dev@80670887db`，[报告](../reports/plan-1452.md)）。[1453](../plans/archive/1453-m4-aace-generated-incremental.md) 独立检验连续状态、诊断保留与冷建、持久恢复和失效（已归档 `aace-dev@d81cdb1f8d`，[报告](../reports/plan-1453.md)）。两案共享 1451 的已交付输入，不共享可写运行状态。1452 的增量行用自身实测（含 F-01 哨兵更正），1453 负责跨步、跨进程的证据，两者在最终组合核对。
 
-**[1454](../plans/1454-m4-aace-joint-signoff.md) 的签收单位。** 固定一个可复建的跨仓提交与工具组合，重验上述交点、UI 三个真实消费者、两种 Gen1 模式、产品线差额及里程碑回归。未决问题按适用平台和真实覆盖说明。1454 只签研发组合。后续由 [1455](#m4-mainline) 单独验收主线合流，生产替换仍按 M8.5 执行。
+**[1454](../plans/archive/1454-m4-aace-joint-signoff.md) 的签收单位（已归档）。** 已在 `M4-1454-C4`（`aace-dev@a62544e3e8`）完成 Spark 研发线签收与里程碑回归，见[报告](../reports/plan-1454.md)。后续由 [1455](#m4-mainline) 单独验收主线合流，生产替换仍按 M8.5 执行。
 
 <a id="ffi"></a>
 

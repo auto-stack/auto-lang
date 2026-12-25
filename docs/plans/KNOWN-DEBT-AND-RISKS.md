@@ -8552,13 +8552,14 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **关闭条件**：外部入口经共享准入拒绝 `baseline-a2r` 与非 v3 清单并有永久反例；更新组合标识后重放 1450 外部矩阵与 UI-290、291；由 [1454](1454-m4-aace-joint-signoff.md) 复验签收。
 - **2026-12-25 处置**　PLAN-1454 在案内修复：`plan-1454-dev@aabbd5ee3e`，外部命令经共享准入拒绝对照包与非 v3 清单，带永久反例；独立聚焦复审确认关闭。已合入 `aace-dev@aabbd5ee3e`，关闭。
 
-## D-M4-1454-LSP-COMPONENT-CONFIG — LSP 生成版诊断对组件源无适用配置（OPEN，2026-12-25 PLAN-1454 联合冻结 F-02）
+## D-M4-1454-LSP-COMPONENT-CONFIG — LSP 生成版诊断对组件源无适用配置（CLOSED，2026-12-25 PLAN-1454 r3）
 
 - **现象**：`m4-project-check` 的 `rules-v1` 遇到节点级箭头处理器形式（1450 组件样本、UI-291 样本）时，5 行文件返回 9 条错位语法诊断并耗时 24.2 s；再加 `view` 即 `M4PC/1 failed check-error`、`av-resource ExecutionWall`（30.6 s），无诊断。AGE Counter 样本（`on {}` 形式）13.1 s，逼近 `auto-lsp` 默认 15 s 预算。真实 LSP 进程因此无法对未保存的事件坏实参给出定位。
 - **归因**：诊断后端的配置集不含适用于组件源的配置，也未对不适用的配置快速具名拒绝。最小复现与探针见 1454 §9。
 - **owner**：1440/1431（`m4-project-check` 配置集）会同 1429 的配置适用性。
-- **关闭条件**：诊断后端提供适用于组件源的配置或对不适用配置快速具名拒绝；真实 LSP 进程重放未保存坏实参定位与修复清空通过；由 [1454](1454-m4-aace-joint-signoff.md) 复验签收。
-- **2026-12-25 定性补充**　即使采用后端支持的 `on {}` 处理器形式，错实参数量、未知消息、类型不符的实参也只报参数未解析或撞 30 s 执行墙：`m4-project-check` 的检查止于绑定阶段，不做事件实参类型检查，且锁定的 `aac` 配置不含组件源。补齐需 1440/1431 的设计变更，PLAN-1454 未在案内修复，M4 因此未签收。
+- **关闭条件**：诊断后端提供适用于组件源的配置或对不适用配置快速具名拒绝；真实 LSP 进程重放未保存坏实参定位与修复清空通过；由 [1454](archive/1454-m4-aace-joint-signoff.md) 复验签收。
+- **2026-12-25 定性补充**　即使采用后端支持的 `on {}` 处理器形式，错实参数量、未知消息、类型不符的实参也只报参数未解析或撞 30 s 执行墙：`m4-project-check` 的检查止于绑定阶段，不做事件实参类型检查，且锁定的 `aac` 配置不含组件源。
+- **2026-12-25 关闭（PLAN-1454 r3，`aace-dev@a62544e3e8`）**　`m4-project-check` 按 `config` 绑定 `rules-v1`/`rules-age-component-v1`/`rules-age-package-v1` 三个 1429 锁定 profile，物化前具名拒绝 `config-unknown`/`config-mismatch`（退出码 2），并接入共享声明审计与逐条发送实参类型检查。`m4-project-check` 22/22（7 条新增 V-06 均 ≤ 10.000 s）、真实 `auto-lsp` `lsp_event_probe_r3.py` 7/7、UI-289/290/291 各 10/10 经独立终审 `pass` 并快进合入 `aace-dev@a62544e3e8`。锁定生成 profile 与手写 `aac` 文法的子集差异另列开放债务 `D-M4-1454-LOCKED-PROFILE-SUBSET`。
 
 ## `ace-aac-frontend` 固定组在 `aace-dev` 上依赖未成文的 Gen1 预制（PLAN-1441 发现，2026-12-24）
 

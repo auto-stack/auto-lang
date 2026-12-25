@@ -1,14 +1,14 @@
 # 联合 M4 · 可配置生成式前端与共享语言语义统一
 
-2026-12-25 · r21 · [版本路线](../../roadmap-v0.6.md#joint-m4-m13) · [研发分支](../78-v06-aace-and-product-architecture.md#aace-dev) · [前端职责](../78-v06-aace-and-product-architecture.md#generated-frontend) · [AutoParser Phase 8](../../../../auto-parser/docs/design/roadmap.md#phase8)
+2026-12-25 · r22 · [版本路线](../../roadmap-v0.6.md#joint-m4-m13) · [研发分支](../78-v06-aace-and-product-architecture.md#aace-dev) · [前端职责](../78-v06-aace-and-product-architecture.md#generated-frontend) · [AutoParser Phase 8](../../../../auto-parser/docs/design/roadmap.md#phase8)
 
-**M4 语言仓共 25 案，已归档 23 案、执行中 1 案、待执行 1 案。** [首批](#spark-first) 5/5、[第二批](#spark-second) 7/7、[第三批](#spark-third) M4 两案 2/2、[第四批](#closure) 1/1、[第五批](#gen1) 3/3、[第六批](#remaining) 4/5、[基线修复](#baseline) 1/1、[签收后主线合流](#mainline) 0/1。按归档数统计，1440 带未闭项归档。1439 归 [M5](v06-m5-delivery-roadmap.md#spark)。UI 三案已归档 3/3，Parser-020、021、027 已归档。M4 尚未签收。
+**M4 语言仓共 25 案，已归档 24 案、执行中 0 案、待执行 1 案。** [首批](#spark-first) 5/5、[第二批](#spark-second) 7/7、[第三批](#spark-third) M4 两案 2/2、[第四批](#closure) 1/1、[第五批](#gen1) 3/3、[第六批](#remaining) 5/5、[基线修复](#baseline) 1/1、[签收后主线合流](#mainline) 0/1。按归档数统计，1440 带未闭项归档。1439 归 [M5](v06-m5-delivery-roadmap.md#spark)。UI 三案已归档 3/3，Parser-020、021、027 已归档。**M4（Spark 研发线）已由 [1454](../../reports/plan-1454.md) 签收（`aace-dev@a62544e3e8`），待 [1455](#mainline) 主线合流验收。**
 
 <a id="entry"></a>
 
 ## 1. 当前实施顺序
 
-**1454 已完成 T-01～03，T-04 卡在 LSP 组件事件诊断（F-02）。** [阶段复审](../../reviews/plan-1454.md)结论为 `needs_fix`。F-01 已修复并合入 `aace-dev@aabbd5ee3e`，1456 已归档。当前组合 `M4-1454-C3` 仍待签收，1455 尚未启动。
+**1454 已完成联合签收并归档（`M4-1454-C4`，`aace-dev@a62544e3e8`）。** F-01（`aabbd5ee3e`）与 F-02（`a62544e3e8`，SD-01）均已修复并经[独立终审 `pass`](../../reviews/plan-1454.md)；冻结 11 组并集 639 执行全过，`master` 里程碑批次已确认 1456 `case-pilot` 45/45。**1455 主线合流已解锁。**
 
 **冻结依据。** 1454 从含 1449～1453 的 `80670887db` 起步。C2 接收两线基线修复，C3 沿用 C2 的主线参考 `aa3e53a7c3`、`auto-parser@c72274ca` 与 `auto-ui@5edaca1e`，仅加入 F-01 修复。UI-290 采用 `9e8b5db7`（[报告](../../../../auto-ui/docs/reports/plan-290.md)），UI-291 采用 `e5e897d2` 及修复 `5edaca1e`（[报告](../../../../auto-ui/docs/reports/plan-291.md)）。
 
@@ -17,7 +17,7 @@
 | 已交付 | [1451、1450](#remaining) → [1449](#gen1) → [1453、1452](#remaining) | 依次为 `9ed84a22fc`、`3282820921`、`270b915e54`、`d81cdb1f8d`、`80670887db`。这是实际合入记录。各案结果由 1454 在最终组合复验 |
 | 已交付 | UI-290、[UI-291 · 组件](#closure) 均已归档 6/6 | UI-290 已交真实会话采用与失败反例。UI-291 已交组件发射采用与失败反例 |
 | 已归档 | [1456](#baseline) · P0 · 6/6 | AAC 1044 两线各 45/45，1454 已在 C2 重放 V-05 的 AAC 部分 |
-| 当前阻塞 | [1454](../../plans/1454-m4-aace-joint-signoff.md) · `executing` 3/6 | [F-02](#lsp-event) 由 1440、1431 的维护方会同 1429 核配置与检查深度。真实 LSP 补验未保存的坏实参定位与修复清空后，才能完成 T-04 |
+| 已归档 | [1454](../../plans/archive/1454-m4-aace-joint-signoff.md) · `archived` 7/7 | F-01 与 F-02 已关闭，`M4-1454-C4`（`aace-dev@a62544e3e8`）终审 `pass`，11 组并集 639 执行全过，里程碑批次 `case-pilot` 45/45。开放债务单列 `D-M4-1454-LOCKED-PROFILE-SUBSET`、`D-BATCH-1440-WEB-MIGRATION-HISTORY-PIN` |
 | 并行跟进 | Web 历史对象 · 主线治理方 | `web-delivery-controls` 仍为 18/19，单列来源及复验结果，保留原始失败 |
 | M5 并行 | [第二批](v06-m5-delivery-roadmap.md#second)中 1457、1458 已到 3/6，1459 可开工 | 三案在合流前最多执行到 T-03，1455 生效后再[迁移](v06-m5-delivery-roadmap.md#migrate)。M4 不接收三案改动，也不等其交付 |
 | 修复后 | [1454 联合签收](#exit) | 冻结实际修复组合，复验受影响的宿主与[交点](#parallel)，核清未决必验项，再做 T-05 独立终审、T-06 冻结验证与里程碑批次 |
@@ -35,7 +35,7 @@
 | [1451 · 生成器版本核对、同版重锁与回退](../../plans/archive/1451-m4-aace-generator-relock.md) | P0 · 已归档 · 6/6 · `9ed84a22fc` · [报告](../../reports/plan-1451.md) · [复审](../../reviews/plan-1451.md) | 采用 `auto-parser@c72274ca65aeb6cad5f6ffbe3a600597f8321b4b`；八配置 40 文件与六角色样本 30 文件同版重锁；旧锁 8125b5c 复建 40/40；错包拒绝、发布失败保旧与整包回退均有实测 |
 | [1452 · 生成前端七类同源回放与语义对齐](../../plans/archive/1452-m4-aace-generated-replay.md) | P1 · 已归档 · 6/6 · `80670887db` · [报告](../../reports/plan-1452.md) · [复审](../../reviews/plan-1452.md) | 七类固定 FROZEN_REPLAY 与真实生成前端/Gen1/执行结果；普通函数 14/17、别名/借用/插值/AGE/Config/增量负控与差异具名；F-01 哨兵映射修正后四类 scalar 行差 0；准备包与 1451 锁只读 |
 | [1453 · 生成前端增量诊断与持久恢复](../../plans/archive/1453-m4-aace-generated-incremental.md) | P1 · 已归档 · 6/6 · `d81cdb1f8d` · [报告](../../reports/plan-1453.md) · [复审](../../reviews/plan-1453.md) | 连续错误、修复及再编辑对照冷解析，核 1096、Config、适用样本非零复用、1437/1444 严格恢复、失效与损坏隔离 |
-| [1454 · Spark 联合冻结、复验与签收](../../plans/1454-m4-aace-joint-signoff.md) | P1 · executing 3/6 · T-04 待 F-02 | V-01～03 已通过。V-04 缺组件事件诊断，V-05 两线 AAC 复验通过、Web 未闭。尚无最终签收结论 |
+| [1454 · Spark 联合冻结、复验与签收](../../plans/archive/1454-m4-aace-joint-signoff.md) | P1 · 已归档 · 7/7 · `a62544e3e8` · [报告](../../reports/plan-1454.md) · [复审](../../reviews/plan-1454.md) | `M4-1454-C4` 联合签收通过：V-01～06、UI-289/290/291 各 10/10、真实 `auto-lsp` 7/7、11 组并集 639 执行 `gate_passed=true`、里程碑批次 `case-pilot` 45/45；Web 与锁定 profile 子集单列开放债务 |
 
 <a id="parallel"></a>
 
@@ -56,10 +56,10 @@
 
 <a id="lsp-event"></a>
 
-**1454 当前阻塞与解除条件。** [1454 §9](../../plans/1454-m4-aace-joint-signoff.md)及[遗留台账](../../plans/KNOWN-DEBT-AND-RISKS.md)记录了以下差异。
+**1454 发现与处置。** [1454 §9](../../plans/archive/1454-m4-aace-joint-signoff.md)及[遗留台账](../../plans/KNOWN-DEBT-AND-RISKS.md)记录了以下结果。
 
-- **F-01 已关闭。** `aabbd5ee3e` 让外部 `m4-checked-events` 复用 Gen1 准入，拒绝对照包与旧清单。公开两模式事件矩阵各 84/84，UI-290、291 用公开 `debug` 各 10/10。该修复经聚焦复审合入研发线，整案待终审。
-- **F-02 未关闭。** 真实 LSP 既有用例 10/10。新增组件样本暴露两处缺口，`m4-project-check` 锁定的 `aac` 配置不含组件源，检查又止于绑定，无法判断事件实参类型。部分输入只报 `bind.unresolved` 或触发 30 秒执行上限。按 `D-M4-1454-LSP-COMPONENT-CONFIG` 跟进，须用真实 LSP 验未保存的错误实参位置及修复清空。普通工程诊断通过、AGE 或组件发射成功都不能代签 AC-03。
+- **F-01 已关闭。** `aabbd5ee3e` 让外部 `m4-checked-events` 复用 Gen1 准入，拒绝对照包与旧清单。公开两模式事件矩阵各 84/84，UI-290、291 用公开 `debug` 各 10/10。
+- **F-02 已关闭。** `a62544e3e8`（r3 SD-01）让 `m4-project-check` 按 `config` 绑定 1429 锁定 profile（`rules-v1`/`rules-age-component-v1`/`rules-age-package-v1`），物化前具名拒绝未知/不符配置，并补齐声明审计与逐条发送实参类型检查。`m4-project-check` 22/22（7 条新增 V-06 均 ≤ 10 s）、真实 `auto-lsp` `lsp_event_probe_r3.py` 7/7、UI-289/290/291 各 10/10 经独立终审 `pass`。锁定生成 profile 与手写 `aac` 文法的子集差异另列 `D-M4-1454-LOCKED-PROFILE-SUBSET`。
 - **恢复观察 R-01。** 在新目录按正常 `release` 流程重建可复现冻结身份，强制 `--cold` 的编译器摘要不同。签收时区分恢复配方与冷建试验。
 
 <a id="baseline"></a>

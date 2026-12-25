@@ -8,7 +8,7 @@
 
 ## 1. Spark 首批与分工
 
-**交接顺序。** 四案均已在 Spark 复审并合入，最新交付为 1441 的 `aace-dev@eef2784946`。1440 的工程检查已由 UI-289 接入 LSP。1430、1446、1432 及 [1450 事件入口与 1451 同版包](v06-m4-delivery-roadmap.md#remaining)已交。1449、1453、1452 也已依次合入，`aace-dev@80670887db` 是第二批提前开发的固定起点。研发线随后接收 1456 与 1454 的 F-01 修复，现为 `aabbd5ee3e`。UI-290、291 已交真实采用（`9e8b5db7`、`e5e897d2` 及修复 `5edaca1e`）。1454 当前 3/6，待 [F-02 事件诊断](v06-m4-delivery-roadmap.md#lsp-event)。M5 接入时重核最终签收组合。解析器仓 [021 r3](../../../../auto-parser/docs/plans/archived/021-aace-frontend-integration-and-m4-m5-parity.md#m4-handoff) 已归档 7/7，含 027 的 `auto-parser@c72274ca` 已由 1451 采用。
+**交接顺序。** 四案均已在 Spark 复审并合入，最新交付为 1441 的 `aace-dev@eef2784946`。1440 的工程检查已由 UI-289 接入 LSP。1430、1446、1432 及 [1450 事件入口与 1451 同版包](v06-m4-delivery-roadmap.md#remaining)已交。1449、1453、1452 也已依次合入，`aace-dev@80670887db` 是第二批提前开发的固定起点。研发线随后接收 1456、1454 的 F-01 与 F-02 修复，现为 `aace-dev@a62544e3e8`（[1454 联合签收报告](../../reports/plan-1454.md)）。UI-290、291 已交真实采用（`9e8b5db7`、`e5e897d2` 及修复 `5edaca1e`）。1454 已签收归档，待 [1455 主线合流](v06-m4-delivery-roadmap.md#mainline) 生效后迁移第二批。解析器仓 [021 r3](../../../../auto-parser/docs/plans/archived/021-aace-frontend-integration-and-m4-m5-parity.md#m4-handoff) 已归档 7/7，含 027 的 `auto-parser@c72274ca` 已由 1451 采用。
 
 **与 [M4 第五批](v06-m4-delivery-roadmap.md#gen1) 的交接。** 1447 缓存 Gen1 编译器预制件，1444 校验前端生成与恢复的身份，分别管理缓存和失效。1449 选择 Gen1 构建模式（`debug` 或 `release`）并记录实际后端，M5 仍单独标识 ACE 实现、宿主与用户目标。四案交付不依赖 1449，正式交接时核对实际采用的构建模式、后端和工具身份。
 
