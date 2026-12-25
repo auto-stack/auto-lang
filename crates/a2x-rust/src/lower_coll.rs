@@ -5262,12 +5262,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             )
                         })?;
                         let v = self.expr(value, out)?;
-                        let global_ty = self
-                            .view
-                            .globals_model()?
-                            .into_iter()
-                            .find(|g| g.symbol == sym)
-                            .map(|g| g.ty);
+                        let global_ty = self.view.global_ty_of_accessor(target)?;
                         let str_cell = matches!(
                             global_ty,
                             Some(ace_a2x_core::Ty::Str | ace_a2x_core::Ty::StrOwned)

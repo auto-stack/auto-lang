@@ -891,3 +891,65 @@ fn checked_document_ops_emit_typed_widget_host_imports() {
         );
     }
 }
+
+#[test]
+fn event_handler_only_loads_and_writes_touched_fields() {
+    let source = r#"node MultiField {
+    msg { IncA, ResetB }
+    model {
+        var a int = 1
+        var b int = 2
+        var c str = "stay"
+    }
+    view { text "MultiField" {} }
+    on {
+        .IncA -> { .a = .a + 1 }
+        .ResetB -> { .b = 0 }
+    }
+}"#;
+    let program = compile_component_event_program_allow_stateless(
+        source,
+        "multi.at",
+        LegacyWidgetAlias::Accept,
+        &["ac.runtime.text.v1".to_owned()],
+        None,
+        true,
+    )
+    .expect("multi-field program compiles");
+    let module = assemble_event_program_module(&program, "multi", "multi").unwrap();
+    let (_, inc_a) = module
+        .lib_rs
+        .split_once("fn fn___age_ev_on_IncA(")
+        .expect("IncA handler");
+    let (inc_a, _) = inc_a.split_once("\n}").expect("end of IncA handler");
+    assert!(inc_a.contains("AGE_GLOBAL___age_ev_g_a"));
+    assert!(
+        !inc_a.contains("AGE_GLOBAL___age_ev_g_b"),
+        "IncA must not touch untouched field b:\n{inc_a}"
+    );
+    assert!(
+        !inc_a.contains("AGE_GLOBAL___age_ev_g_c"),
+        "IncA must not touch untouched field c:\n{inc_a}"
+    );
+
+    let (_, reset_b) = module
+        .lib_rs
+        .split_once("fn fn___age_ev_on_ResetB(")
+        .expect("ResetB handler");
+    let (reset_b, _) = reset_b.split_once("\n}").expect("end of ResetB handler");
+    assert!(reset_b.contains("AGE_GLOBAL___age_ev_g_b"));
+    assert!(!reset_b.contains("AGE_GLOBAL___age_ev_g_a"));
+    assert!(!reset_b.contains("AGE_GLOBAL___age_ev_g_c"));
+
+    let (_, init) = module
+        .lib_rs
+        .split_once("fn fn___age_ev_init(")
+        .expect("init fn");
+    let (init, _) = init.split_once("\n}").expect("end of init fn");
+    for field in ["a", "b", "c"] {
+        assert!(
+            init.contains(&format!("AGE_GLOBAL___age_ev_g_{field}")),
+            "init must still initialize field {field}"
+        );
+    }
+}

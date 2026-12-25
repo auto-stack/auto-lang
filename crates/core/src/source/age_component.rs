@@ -9939,6 +9939,256 @@ fn rewrite_view_data_reads_in(
     rewrite_stmts(stmts, vd, pending_surfaces);
 }
 
+/// Exhaustively collects identifier names referenced by `stmts` (conservative:
+/// includes shadowed names and call callees so event handlers never miss a
+/// touched model-field local).
+fn collect_stmts_local_refs(stmts: &[Stmt], out: &mut std::collections::HashSet<String>) {
+    for stmt in stmts {
+        collect_stmt_local_refs(stmt, out);
+    }
+}
+
+fn collect_arg_local_refs(arg: &crate::source::ast::Arg, out: &mut std::collections::HashSet<String>) {
+    match arg {
+        crate::source::ast::Arg::Pos(e)
+        | crate::source::ast::Arg::MovePos(e)
+        | crate::source::ast::Arg::Named { value: e, .. } => collect_expr_local_refs(e, out),
+    }
+}
+
+fn collect_stmt_local_refs(stmt: &Stmt, out: &mut std::collections::HashSet<String>) {
+    match stmt {
+        Stmt::ExprStmt { value, .. } => collect_expr_local_refs(value, out),
+        Stmt::Let { value, .. } => collect_expr_local_refs(value, out),
+        Stmt::VarUninit { .. } => {}
+        Stmt::Assign { target, value, .. } => {
+            out.insert(target.base.name.clone());
+            collect_expr_local_refs(value, out);
+        }
+        Stmt::IndexAssign(assign) => {
+            out.insert(assign.base.name.clone());
+            collect_expr_local_refs(&assign.index, out);
+            collect_expr_local_refs(&assign.value, out);
+        }
+        Stmt::PlaceAssign(assign) => {
+            out.insert(assign.base.name.clone());
+            for step in &assign.steps {
+                match step {
+                    crate::source::ast::PlaceStep::Field(_) => {}
+                    crate::source::ast::PlaceStep::Index(e) => collect_expr_local_refs(e, out),
+                }
+            }
+            collect_expr_local_refs(&assign.value, out);
+        }
+        Stmt::LetDestruct { value, .. } => collect_expr_local_refs(value, out),
+        Stmt::Hold { name, body, .. } => {
+            out.insert(name.name.clone());
+            collect_stmts_local_refs(&body.stmts, out);
+        }
+        Stmt::Return { value, .. } => collect_expr_local_refs(value, out),
+        Stmt::If { cond, then, els, .. } => {
+            collect_expr_local_refs(cond, out);
+            collect_stmts_local_refs(&then.stmts, out);
+            if let Some(els) = els {
+                collect_stmts_local_refs(&els.stmts, out);
+            }
+        }
+        Stmt::While { cond, body, .. } => {
+            collect_expr_local_refs(cond, out);
+            collect_stmts_local_refs(&body.stmts, out);
+        }
+        Stmt::Loop { body, .. } => collect_stmts_local_refs(&body.stmts, out),
+        Stmt::Break { .. } | Stmt::Continue { .. } => {}
+        Stmt::IsMatch { scrutinee, arms, .. } => {
+            out.insert(scrutinee.name.clone());
+            for arm in arms {
+                collect_stmts_local_refs(&arm.body.stmts, out);
+            }
+        }
+        Stmt::ForIn { iter, body, .. } => {
+            collect_expr_local_refs(iter, out);
+            collect_stmts_local_refs(&body.stmts, out);
+        }
+        Stmt::AggIsMatch { scrutinee, arms, .. } => {
+            collect_expr_local_refs(scrutinee, out);
+            for arm in arms {
+                if let Some(guard) = &arm.guard {
+                    collect_expr_local_refs(guard, out);
+                }
+                match &arm.body {
+                    crate::source::ast::AggArmBody::Block(b) => {
+                        collect_stmts_local_refs(&b.stmts, out);
+                    }
+                    crate::source::ast::AggArmBody::Expr(e) => {
+                        collect_expr_local_refs(e, out);
+                    }
+                }
+            }
+        }
+        Stmt::Try {
+            body,
+            catch,
+            finally,
+            ..
+        } => {
+            collect_stmts_local_refs(&body.stmts, out);
+            if let Some(catch) = catch {
+                collect_stmts_local_refs(&catch.body.stmts, out);
+            }
+            if let Some(finally) = finally {
+                collect_stmts_local_refs(&finally.stmts, out);
+            }
+        }
+        Stmt::With { expr, body, .. } => {
+            collect_expr_local_refs(expr, out);
+            collect_stmts_local_refs(&body.stmts, out);
+        }
+        Stmt::Yield { value, .. } => collect_expr_local_refs(value, out),
+        Stmt::HashIf { then, els, .. } => {
+            collect_stmts_local_refs(&then.stmts, out);
+            if let Some(els) = els {
+                collect_stmts_local_refs(&els.stmts, out);
+            }
+        }
+        Stmt::HashFor { body, .. } => collect_stmts_local_refs(&body.stmts, out),
+        Stmt::HashIs { arms, .. } => {
+            for arm in arms {
+                collect_stmts_local_refs(&arm.body.stmts, out);
+            }
+        }
+        Stmt::NestedFn { item } => collect_stmts_local_refs(&item.body.stmts, out),
+    }
+}
+
+fn collect_expr_local_refs(expr: &Expr, out: &mut std::collections::HashSet<String>) {
+    match &expr.kind {
+        ExprKind::IntLit(_)
+        | ExprKind::TypedLit { .. }
+        | ExprKind::BoolLit(_)
+        | ExprKind::StrLit(_)
+        | ExprKind::CharLit(_)
+        | ExprKind::NilLit
+        | ExprKind::TypeWordArg(_)
+        | ExprKind::GenericType { .. } => {}
+        ExprKind::Var(id) => {
+            out.insert(id.name.clone());
+        }
+        ExprKind::ViewArg { name } | ExprKind::MutArg { name } => {
+            out.insert(name.name.clone());
+        }
+        ExprKind::TupleLit(es) | ExprKind::ArrayLit(es) => {
+            for e in es {
+                collect_expr_local_refs(e, out);
+            }
+        }
+        ExprKind::ArrayConditionalElem { cond, value } => {
+            collect_expr_local_refs(cond, out);
+            collect_expr_local_refs(value, out);
+        }
+        ExprKind::GridLit { rows, .. } => {
+            for row in rows {
+                for e in row {
+                    collect_expr_local_refs(e, out);
+                }
+            }
+        }
+        ExprKind::Index { base, index } => {
+            collect_expr_local_refs(base, out);
+            collect_expr_local_refs(index, out);
+        }
+        ExprKind::PySlice { base, bounds } => {
+            collect_expr_local_refs(base, out);
+            for bound in bounds.iter().flatten() {
+                collect_expr_local_refs(bound, out);
+            }
+        }
+        ExprKind::ObjectLit { fields } => {
+            for field in fields {
+                collect_expr_local_refs(&field.value, out);
+            }
+        }
+        ExprKind::TextDisplay(e)
+        | ExprKind::Await(e)
+        | ExprKind::Go(e)
+        | ExprKind::HashExpr { expr: e }
+        | ExprKind::Propagate { inner: e } => collect_expr_local_refs(e, out),
+        ExprKind::Range { start, end, .. } => {
+            collect_expr_local_refs(start, out);
+            collect_expr_local_refs(end, out);
+        }
+        ExprKind::If {
+            cond,
+            then,
+            else_chain,
+            els,
+            ..
+        } => {
+            collect_expr_local_refs(cond, out);
+            collect_expr_local_refs(then, out);
+            for (c, v) in else_chain {
+                collect_expr_local_refs(c, out);
+                collect_expr_local_refs(v, out);
+            }
+            if let Some(els) = els {
+                collect_expr_local_refs(els, out);
+            }
+        }
+        ExprKind::Method { recv, args, .. } | ExprKind::MethodCall { recv, args, .. } => {
+            collect_expr_local_refs(recv, out);
+            for arg in args {
+                collect_arg_local_refs(arg, out);
+            }
+        }
+        ExprKind::Call { callee, args } | ExprKind::ConstCall { callee, args, .. } => {
+            out.insert(callee.name.clone());
+            for arg in args {
+                collect_arg_local_refs(arg, out);
+            }
+        }
+        ExprKind::CallValue { callee, args } => {
+            collect_expr_local_refs(callee, out);
+            for arg in args {
+                collect_arg_local_refs(arg, out);
+            }
+        }
+        ExprKind::Binary { lhs, rhs, .. } => {
+            collect_expr_local_refs(lhs, out);
+            collect_expr_local_refs(rhs, out);
+        }
+        ExprKind::Unary { operand, .. } => collect_expr_local_refs(operand, out),
+        ExprKind::CtorNamed { fields, .. } => {
+            for field in fields {
+                collect_expr_local_refs(&field.value, out);
+            }
+        }
+        ExprKind::Field { base, .. } => collect_expr_local_refs(base, out),
+        ExprKind::Closure { body, .. } => match body.as_ref() {
+            crate::source::ast::ClosureBody::Expr(e) => collect_expr_local_refs(e, out),
+            crate::source::ast::ClosureBody::Block(b) => collect_stmts_local_refs(&b.stmts, out),
+        },
+        ExprKind::UnwrapOr { inner, fallback } => {
+            collect_expr_local_refs(inner, out);
+            collect_expr_local_refs(fallback, out);
+        }
+        ExprKind::IsExpr { scrutinee, arms } => {
+            collect_expr_local_refs(scrutinee, out);
+            for arm in arms {
+                if let Some(guard) = &arm.guard {
+                    collect_expr_local_refs(guard, out);
+                }
+                match &arm.body {
+                    crate::source::ast::AggArmBody::Block(b) => {
+                        collect_stmts_local_refs(&b.stmts, out);
+                    }
+                    crate::source::ast::AggArmBody::Expr(e) => {
+                        collect_expr_local_refs(e, out);
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn cell_set_stmt(bind: &str, field: &str, value: Expr, span: Span) -> Stmt {
     Stmt::Let {
         kw: span,
@@ -12130,6 +12380,7 @@ fn derive_event_items(
         params: Vec<crate::source::ast::Param>,
         stmts: Vec<Stmt>,
         queues: Vec<String>,
+        touched_fields: Vec<ComponentField>,
         span: Span,
     }
     let mut pending_handlers: Vec<PendingEventHandler> = Vec::new();
@@ -12274,11 +12525,11 @@ fn derive_event_items(
                 *p_span,
             ));
         }
-        let mut stmts = vector_locals;
+        let mut prefix_stmts = vector_locals;
         // 借用 str 形参 → owned 卫生局部（一次 clone；后续读写均用局部）。
         for (pi, ((_name, p_span), spelling)) in h.params.iter().zip(payload.iter()).enumerate() {
             if payload_type(spelling) == Some(TypeWord::StrOwned) {
-                stmts.push(Stmt::Let {
+                prefix_stmts.push(Stmt::Let {
                     kw: *p_span,
                     name: Ident {
                         name: format!("__age_ev_ac_{hi}_{pi}"),
@@ -12310,21 +12561,9 @@ fn derive_event_items(
                 });
             }
         }
-        // 载入：每字段一个可变局部（cell 纯读）。
-        for f in &node.fields {
-            let ty = event_cell_type(f, &record_names).expect("field gate passed");
-            stmts.push(Stmt::Let {
-                kw: f.span,
-                name: Ident {
-                    name: event_field_local(&f.name),
-                    span: f.span,
-                },
-                ann: Some(ty),
-                mutable: true,
-                value: cell_get_expr(&f.name, f.span),
-                span: f.span,
-            });
-        }
+        // 先生成 handler 体语句，再只为体中实际引用的模型字段（含队列）
+        // 发射载入、store-call 刷新/重载与写回，避免 N_handlers × N_fields 膨胀。
+        let mut body_stmts = Vec::new();
         // PLAN-117（round-22）：view-data 字段的**读物化 Let**——handler
         // 入口把初值字面量物化为只读局部（与 rewrite_view_data_reads 的
         // 读改写对应；写侧 PLAN-106 收据跳过不变）。
@@ -12336,7 +12575,7 @@ fn derive_event_items(
                 continue;
             }
             if let Some(init) = view_data_init_expr(&vd.literal) {
-                stmts.push(Stmt::Let {
+                body_stmts.push(Stmt::Let {
                     kw: vd.span,
                     name: Ident {
                         name: local_name(0, &vd.name),
@@ -12366,7 +12605,7 @@ fn derive_event_items(
             queues.push(outbound::NAVIGATION_FIELD);
         }
         for queue in &queues {
-            stmts.push(outbound::empty_queue(queue, h.span));
+            body_stmts.push(outbound::empty_queue(queue, h.span));
         }
         let mut hook_locals = HandlerLocals::default();
         hook_locals.allow_navigation = nav_requests;
@@ -12378,13 +12617,13 @@ fn derive_event_items(
             &node,
             &h.stmts,
             &param_locals,
-            &mut stmts,
+            &mut body_stmts,
             &mut hook_locals,
         )?;
         for queue in &queues {
             // Copy the per-dispatch queue into the hidden model local; the
             // commit loop below writes it to the queue cell.
-            stmts.push(Stmt::Assign {
+            body_stmts.push(Stmt::Assign {
                 target: crate::source::ast::AssignTarget {
                     base: Ident {
                         name: event_field_local(queue),
@@ -12402,8 +12641,34 @@ fn derive_event_items(
                 span: h.span,
             });
         }
-        // 提交：全部字段统一写回 cell（业务中途 trap ⇒ 不达此处 ⇒ 旧态保留）。
-        for (i, f) in node.fields.iter().enumerate() {
+        let mut used_locals = std::collections::HashSet::new();
+        collect_stmts_local_refs(&body_stmts, &mut used_locals);
+        let touched_fields: Vec<(usize, ComponentField)> = node
+            .fields
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| used_locals.contains(&event_field_local(&f.name)))
+            .map(|(i, f)| (i, f.clone()))
+            .collect();
+        let mut stmts = prefix_stmts;
+        // 载入：仅本 handler 触及的字段（cell 纯读）。
+        for (_, f) in &touched_fields {
+            let ty = event_cell_type(f, &record_names).expect("field gate passed");
+            stmts.push(Stmt::Let {
+                kw: f.span,
+                name: Ident {
+                    name: event_field_local(&f.name),
+                    span: f.span,
+                },
+                ann: Some(ty),
+                mutable: true,
+                value: cell_get_expr(&f.name, f.span),
+                span: f.span,
+            });
+        }
+        stmts.extend(body_stmts);
+        // 提交：仅本 handler 触及的字段写回 cell（业务中途 trap ⇒ 不达此处 ⇒ 旧态保留）。
+        for (i, f) in &touched_fields {
             stmts.push(cell_set_stmt(
                 &format!("__age_ev_ow_{i}"),
                 &f.name,
@@ -12436,6 +12701,7 @@ fn derive_event_items(
             params,
             stmts,
             queues: queues.iter().map(|q| (*q).to_string()).collect(),
+            touched_fields: touched_fields.into_iter().map(|(_, f)| f).collect(),
             span: h.span,
         });
     }
@@ -12685,7 +12951,7 @@ fn derive_event_items(
         let mut seq = 0usize;
         expand_event_store_call_markers(
             &mut handler.stmts,
-            &node.fields,
+            &handler.touched_fields,
             &handler.queues,
             &store_targets,
             &mut seq,

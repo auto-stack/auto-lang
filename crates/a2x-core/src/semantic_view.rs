@@ -258,11 +258,16 @@ pub struct SemanticView<'a> {
     /// PLAN-1350: host-resolved Web calls (def index, call symbol).
     web_defs: Vec<(usize, String)>,
     functions: Vec<FnFacts<'a>>,
+    fn_by_def_map: std::collections::HashMap<usize, usize>,
     /// Signature-only functions (single-body fragments; see `ExternalFn`).
     externals: Vec<ExternalFn>,
+    ext_by_def_map: std::collections::HashMap<usize, usize>,
     records: Vec<RecordFacts>,
+    record_by_type_map: std::collections::HashMap<u32, usize>,
     /// Nominal variant declarations, in type-table order (PLAN-904).
     variants: Vec<VariantFacts>,
+    variant_by_type_map: std::collections::HashMap<u32, usize>,
+    global_by_def_map: std::collections::HashMap<usize, usize>,
     /// The verifier-computed text resource plan (text/text-record domains),
     /// consumed verbatim — the view never re-derives ownership.
     resource_plan: Option<&'a TextResourcePlan>,
@@ -453,21 +458,43 @@ impl<'a> SemanticView<'a> {
             )));
         }
         if let Some(plan) = globals_plan {
-            for (_, sym) in &collect_global_takes(module) {
-                if !plan.facts.iter().any(|f| &f.symbol == sym) {
+            let known_facts: std::collections::HashSet<&str> =
+                plan.facts.iter().map(|f| f.symbol.as_str()).collect();
+            for (_, sym) in &global_takes {
+                if !known_facts.contains(sym.as_str()) {
                     return Err(A2xReject::unsupported_expr(format!(
                         "module.global accessor `{sym}` has no binder fact (unknown global)"
                     )));
                 }
             }
             for (_, sym, _) in &global_defs {
-                if !plan.facts.iter().any(|f| &f.symbol == sym) {
+                if !known_facts.contains(sym.as_str()) {
                     return Err(A2xReject::unsupported_expr(format!(
                         "module.global accessor `{sym}` has no binder fact (unknown global)"
                     )));
                 }
             }
         }
+        let fn_by_def_map = functions
+            .iter()
+            .enumerate()
+            .map(|(i, f)| (f.def_index, i))
+            .collect();
+        let record_by_type_map = records
+            .iter()
+            .enumerate()
+            .map(|(i, r)| (r.type_index, i))
+            .collect();
+        let variant_by_type_map = variants
+            .iter()
+            .enumerate()
+            .map(|(i, v)| (v.type_index, i))
+            .collect();
+        let global_by_def_map = global_defs
+            .iter()
+            .enumerate()
+            .map(|(i, (d, _, _))| (*d, i))
+            .collect();
         let view = SemanticView {
             event_text_display,
             module,
@@ -477,9 +504,14 @@ impl<'a> SemanticView<'a> {
             http_suspending,
             web_defs,
             functions,
+            fn_by_def_map,
             externals: Vec::new(),
+            ext_by_def_map: std::collections::HashMap::new(),
             records,
+            record_by_type_map,
             variants,
+            variant_by_type_map,
+            global_by_def_map,
             resource_plan: checked.text_resources(),
             fragment_plan: None,
             coll_plan: checked.collections_plan(),
@@ -494,7 +526,7 @@ impl<'a> SemanticView<'a> {
             widget_host_defs,
             py_defs,
             global_defs,
-            global_takes: collect_global_takes(module),
+            global_takes,
             globals_plan,
             // PLAN-1107 T-02: the py lane pins the shared operation facts onto
             // the verified module; absent for every other compile path.
@@ -606,6 +638,32 @@ impl<'a> SemanticView<'a> {
         let records = collect_records(module)?;
         let variants = collect_variants(module)?;
         validate_recursive_types(module, &records, &variants)?;
+        let externals = collect_externals(module, credential.def_id_text())?;
+        let fn_by_def_map = functions
+            .iter()
+            .enumerate()
+            .map(|(i, f)| (f.def_index, i))
+            .collect();
+        let ext_by_def_map = externals
+            .iter()
+            .enumerate()
+            .map(|(i, f)| (f.def_index, i))
+            .collect();
+        let record_by_type_map = records
+            .iter()
+            .enumerate()
+            .map(|(i, r)| (r.type_index, i))
+            .collect();
+        let variant_by_type_map = variants
+            .iter()
+            .enumerate()
+            .map(|(i, v)| (v.type_index, i))
+            .collect();
+        let global_by_def_map = global_defs
+            .iter()
+            .enumerate()
+            .map(|(i, (d, _, _))| (*d, i))
+            .collect();
         let view = SemanticView {
             event_text_display: false,
             module,
@@ -615,9 +673,14 @@ impl<'a> SemanticView<'a> {
             http_suspending: BTreeSet::new(),
             web_defs: Vec::new(),
             functions,
-            externals: collect_externals(module, credential.def_id_text())?,
+            fn_by_def_map,
+            externals,
+            ext_by_def_map,
             records,
+            record_by_type_map,
             variants,
+            variant_by_type_map,
+            global_by_def_map,
             resource_plan: None,
             fragment_plan,
             coll_plan: None,
@@ -662,7 +725,9 @@ impl<'a> SemanticView<'a> {
 
     /// The record owning `type_index`, if any.
     pub fn record(&self, type_index: u32) -> Option<&RecordFacts> {
-        self.records.iter().find(|r| r.type_index == type_index)
+        self.record_by_type_map
+            .get(&type_index)
+            .map(|&i| &self.records[i])
     }
 
     /// All nominal variant declarations, in type-table order (PLAN-904).
@@ -672,7 +737,9 @@ impl<'a> SemanticView<'a> {
 
     /// The variant owning `type_index`, if any (PLAN-904).
     pub fn variant(&self, type_index: u32) -> Option<&VariantFacts> {
-        self.variants.iter().find(|v| v.type_index == type_index)
+        self.variant_by_type_map
+            .get(&type_index)
+            .map(|&i| &self.variants[i])
     }
 
     /// Whether an admitted body or a type declaration refers to this nominal type.
@@ -876,7 +943,9 @@ impl<'a> SemanticView<'a> {
     }
 
     pub fn fn_by_def(&self, def_index: usize) -> Option<&FnFacts<'a>> {
-        self.functions.iter().find(|f| f.def_index == def_index)
+        self.fn_by_def_map
+            .get(&def_index)
+            .map(|&i| &self.functions[i])
     }
 
     pub fn def_name_for_diagnostic(&self, def_index: usize) -> Option<&str> {
@@ -888,7 +957,9 @@ impl<'a> SemanticView<'a> {
 
     /// The signature-only external owning `def_index`, if any.
     pub fn external_by_def(&self, def_index: usize) -> Option<&ExternalFn> {
-        self.externals.iter().find(|f| f.def_index == def_index)
+        self.ext_by_def_map
+            .get(&def_index)
+            .map(|&i| &self.externals[i])
     }
 
     /// PLAN-1107 T-02: the shared verified Python-operation plan of this
@@ -1048,10 +1119,12 @@ impl<'a> SemanticView<'a> {
     }
 
     pub fn global_accessor(&self, def_index: usize) -> Option<(&str, bool)> {
-        self.global_defs
-            .iter()
-            .find(|(d, _, _)| *d == def_index)
-            .map(|(_, sym, is_set)| (sym.as_str(), *is_set))
+        self.global_by_def_map
+            .get(&def_index)
+            .map(|&i| {
+                let (_, sym, is_set) = &self.global_defs[i];
+                (sym.as_str(), *is_set)
+            })
     }
 
     /// A binder-generated live view belonging to a checked AGE package.
@@ -1069,31 +1142,39 @@ impl<'a> SemanticView<'a> {
     /// 成消费）——每 global：限定符号、值类型（get 结果型；仅写未读时取 set
     /// 形参型）、`var` 可变性、显示名。
     pub fn globals_model(&self) -> Result<Vec<GlobalModel>, A2xReject> {
+        let mut seen: std::collections::HashSet<&str> =
+            std::collections::HashSet::with_capacity(self.global_defs.len());
+        let facts_by_sym: std::collections::HashMap<&str, &ace_core::verify::GlobalFact> = self
+            .globals_plan
+            .map(|p| p.facts.iter().map(|f| (f.symbol.as_str(), f)).collect())
+            .unwrap_or_default();
+        let accessor_def: std::collections::HashMap<(&str, bool), usize> = self
+            .global_defs
+            .iter()
+            .map(|(def_index, sym, is_set)| ((sym.as_str(), *is_set), *def_index))
+            .collect();
         let mut out: Vec<GlobalModel> = Vec::new();
         for (_, sym, is_set) in &self.global_defs {
-            if out.iter().any(|g| g.symbol == *sym) {
+            if !seen.insert(sym.as_str()) {
                 continue;
             }
-            let ty = self.global_value_ty(sym, *is_set)?;
-            let mutable = self
-                .globals_plan
-                .and_then(|p| p.facts.iter().find(|f| &f.symbol == sym))
-                .map(|f| f.mutable);
-            let Some(mutable) = mutable else {
+            let Some(&def_index) = accessor_def.get(&(sym.as_str(), *is_set)) else {
+                return Err(A2xReject::new(
+                    "a2x.internal",
+                    format!("global `{sym}` accessor def missing"),
+                ));
+            };
+            let ty = self.global_value_ty_at(def_index, sym, *is_set)?;
+            let Some(fact) = facts_by_sym.get(sym.as_str()) else {
                 return Err(A2xReject::unsupported_expr(format!(
                     "module.global accessor `{sym}` has no binder fact (unknown global)"
                 )));
             };
-            let name = self
-                .globals_plan
-                .and_then(|p| p.facts.iter().find(|f| &f.symbol == sym))
-                .map(|f| f.name.clone())
-                .unwrap_or_else(|| sym.clone());
             out.push(GlobalModel {
                 symbol: sym.clone(),
-                name,
+                name: fact.name.clone(),
                 ty,
-                mutable,
+                mutable: fact.mutable,
             });
         }
         Ok(out)
@@ -1106,18 +1187,13 @@ impl<'a> SemanticView<'a> {
             .unwrap_or_default()
     }
 
-    fn global_value_ty(&self, sym: &str, is_set: bool) -> Result<Ty, A2xReject> {
-        let entry = self
-            .global_defs
-            .iter()
-            .find(|(_, s, set)| s == sym && *set == is_set);
-        let Some((def_index, _, _)) = entry else {
-            return Err(A2xReject::new(
-                "a2x.internal",
-                format!("global `{sym}` accessor def missing"),
-            ));
-        };
-        let def = &self.module.defs[*def_index];
+    fn global_value_ty_at(
+        &self,
+        def_index: usize,
+        sym: &str,
+        is_set: bool,
+    ) -> Result<Ty, A2xReject> {
+        let def = &self.module.defs[def_index];
         let ty = match &def.kind {
             hir::DefKind::Intrinsic { ty, .. } => *ty,
             _ => {
@@ -1139,6 +1215,14 @@ impl<'a> SemanticView<'a> {
         } else {
             resolve_ty(self.module, sig.result)
         }
+    }
+
+    /// O(1) lookup of a single global's value type from its accessor def.
+    pub fn global_ty_of_accessor(&self, def_index: usize) -> Result<Option<Ty>, A2xReject> {
+        let Some((sym, is_set)) = self.global_accessor(def_index) else {
+            return Ok(None);
+        };
+        self.global_value_ty_at(def_index, sym, is_set).map(Some)
     }
 
     /// PLAN-968: the scheduler-surface intrinsic symbol for a def.
@@ -3138,5 +3222,51 @@ mod language_move_tests {
             fn main() int { let p = P("ok".clone()); return consume(p.move) }"#,
         )
         .unwrap();
+    }
+
+    #[test]
+    fn global_ty_of_accessor_matches_globals_model() {
+        let source = r#"node GlobalsProbe {
+            msg { Flip }
+            model {
+                var count int = 0
+                var label str = "hi"
+                var flag bool = false
+            }
+            view { text "GlobalsProbe" {} }
+            on {
+                .Flip -> {
+                    .count = .count + 1
+                    .flag = true
+                }
+            }
+        }"#;
+        let program = ace_core::source::age_component::compile_component_event_program_allow_stateless(
+            source,
+            "globals_probe.at",
+            ace_core::source::age_h0::LegacyWidgetAlias::Accept,
+            &["ac.runtime.text.v1".to_owned()],
+            None,
+            true,
+        )
+        .expect("event program compiles");
+        let view = SemanticView::from_checked_event_program(&program.checked).unwrap();
+        let model = view.globals_model().unwrap();
+        assert_eq!(model.len(), 3);
+        let by_sym: std::collections::HashMap<&str, Ty> = model
+            .iter()
+            .map(|g| (g.symbol.as_str(), g.ty))
+            .collect();
+        let mut checked_accessors = 0usize;
+        for def_index in 0..view.module.defs.len() {
+            if let Some((sym, _)) = view.global_accessor(def_index) {
+                let ty = view.global_ty_of_accessor(def_index).unwrap().unwrap();
+                assert_eq!(ty, by_sym[sym], "accessor mismatch for {sym}");
+                checked_accessors += 1;
+            } else {
+                assert!(view.global_ty_of_accessor(def_index).unwrap().is_none());
+            }
+        }
+        assert!(checked_accessors >= 3);
     }
 }
