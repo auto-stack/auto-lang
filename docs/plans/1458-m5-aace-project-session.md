@@ -110,6 +110,15 @@ T-01～03 的本树结果见 §9，T-04 迁移后须重跑 V-01～04。按本案
 
 **2026-12-25 · 排期复核。** [1454 C4](../reports/plan-1454.md) 已签收归档，F-02 已关闭。保留最新工作提交 `29e436da12`，当前只等 1455 生效。T-04 重建单次与会话入口时核对 C4 的项目检查配置、诊断及请求身份差额。进度保持 3/6。
 
+2026-12-25 · stage: work · PLAN-1458 r1 · T-05 复审前有界修复（保持 `execution_done` 4/6，next: T-05 独立复审）。
+- **起因**：首轮 T-05 独立复审子代理在只读核对中提出疑点后因提供方拒绝请求中断（未产出复审文件、未改文件，专树 clean 停在 `c4143bca94`）。主会话据其疑点补证：`aac/source/check_response.at` 的 `outcome_status` 自 1454 起把 `CHECK event` 归为诊断，而 `aac/driver/check_session.at` 的完成判定仍只接受 `CHECK syntax|bind|typecheck`。
+- **首败**：新增 `v05_component_config_publishes_event_diagnostics_on_both_entries`（组件配置 `SelectDay` 实参互换样本），对未修复的已制备前端 `t04-m5ps-component` 运行：单次入口 `status diagnostics` / `CHECK event` 两行；会话入口 `(rc, checked, applied) = (15, 1, 0)`，预期 `(0, 1, 1)`——真实检查已执行，结果被当作工具失败丢弃。日志 `$P/t05-v05-before-fix.log`。
+- **修复**：`check_session.at` 完成判定的诊断前缀增加 `CHECK event `（单行，注释指向 `check_response.outcome_status`）。此前记录中“`check_session.at` 未改”自此不再成立：本案对其唯一改动即此行；`M4PC/1`、`project_check.at`、`check_response.at`、装配/SDK/缓存仍未改。
+- **用例调整**：`age-component` 配置经单次入口一次真实检查实测 ~8s CPU（`/usr/bin/time`：坏 8.10s、好 7.56s，与 1454 C4 接受的 v06 各例 7.6～8.2s 一致），首版 V-05 含两次单次入口组件检查，单例 15.46s 超 10s 门槛。改为 `v05_component_config_publishes_event_diagnostics`：会话入口只做一次真实组件检查，断言 `rc 0`、`seq 1`、发布计数 `2`、`outcome CHECK event 2`、两行 `source.type-mismatch` 落在 `.d`/`.s` 原文切片；单次入口对同一样本的基线由 m4pc `v06_component_config_locates_swapped_event_args` 钉住。首版“两入口逐字段一致”断言在被弃用的 15s 版本中曾实际通过。
+- **重建与制备**（`$P/t05-*`）：`m5-project-session prepare --config rules-v1` → `4b38015fd11b4257bc96d8532992e506ec2f44bb63f570d641bced7ee6ffe07c`；`--config rules-age-component-v1` → `f434e255aa035a48f7f38b8b04d171ed0ece11da54b0d68eef2876bd87ba9456`。两个 m4pc 前端身份不变（`d7aba38612bd…`、`1da2f35d68b…`），与 C4/1455 一致，证明改动未进入 1440 闭包。
+- **重跑**（dev/test 档，`--test-threads=4`）：新专测 **9 执行 / 9 通过 / 0 排除**，runner 8.29s；逐例 wall：V-01 5.65s、V-02 interleaved 1.48s、bytes/tool failures 0.74s、V-03 holds/release 1.20s、capacity/world 2.51s、V-04 entry compat 6.35s、independent repro 0.67s、拒绝帧 0.46s、V-05 0.48s（会话路径组件检查 42ms；单次入口的 ~8s 不在会话路径上）；`$P/t05-v-tests.log`。单次入口回归 **22 通过 / 0 排除**，26.17s，`$P/t05-m4pc-tests.log`；`m4::editor_diagnostics` **23 通过 / 0 失败 / 1 既有 ignored**，20.64s，`$P/t05-editor-diagnostics.log`。两项对照在修复后的 `check_session.at` 上运行，其后仅改会话专测文件。
+- **受审提交**：`plan-1458-dev@761924bd4e`（修复 `8441e25445` + 用例 `761924bd4e`，父 `c4143bca94`），`c4143bca94..HEAD` 仅 `check_session.at`、会话专测、指南三个文件；工作树 clean。T-05 独立复审须重新完整执行。
+
 ## 10. 待澄清事项
 
 若工程请求需扩充公共协议，由会话负责人先交不兼容样本和版本方案，待接口裁定后接入。保持本案接口局限于研究入口。
