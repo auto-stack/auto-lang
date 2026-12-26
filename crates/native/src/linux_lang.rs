@@ -1572,8 +1572,7 @@ fn build_stdlib_ac_linux_inner(
     let t = std::time::Instant::now();
     let lowered = ace_lowering::lower_checked_closures(checked, entry, snapshot);
     trace.lowering_ms = t.elapsed().as_millis() as u64;
-    let mut module =
-        lowered.map_err(|e| MnError::Unsupported("adapter", format!("{e:?}")))?;
+    let mut module = lowered.map_err(|e| MnError::Unsupported("adapter", format!("{e:?}")))?;
 
     trace.last_stage = "authorize".into();
     let t = std::time::Instant::now();
@@ -1639,11 +1638,7 @@ fn build_stdlib_ac_linux_inner(
     let emit_result: Result<(Vec<ObjectInput>, Vec<u8>), MnError> = (|| {
         let mut objects = Vec::with_capacity(units.len() + 3);
         for (i, unit) in units.iter().enumerate() {
-            let label = unit
-                .funcs
-                .first()
-                .map(|f| f.name.as_str())
-                .unwrap_or("?");
+            let label = unit.funcs.first().map(|f| f.name.as_str()).unwrap_or("?");
             let emitted = if platform_route {
                 crate::closures_lower::emit_unit_elf_for(target, unit, lang_err, true)
             } else {
@@ -1782,7 +1777,11 @@ mod tests {
         for unit in &units {
             let name = unit.funcs[0].name.clone();
             seen.insert(name.clone());
-            if name.contains("max_u64") || name.contains("neg64") || name == "main" || name.ends_with("_main") {
+            if name.contains("max_u64")
+                || name.contains("neg64")
+                || name == "main"
+                || name.ends_with("_main")
+            {
                 crate::closures_lower::emit_unit_elf_for(
                     crate::mn_target::TargetDesc::LINUX_AARCH64,
                     unit,
@@ -2109,7 +2108,10 @@ mod tests {
             None,
             std::slice::from_ref(&x64_lib),
         );
-        assert!(res.is_err(), "x86_64 archive must be refused before linking");
+        assert!(
+            res.is_err(),
+            "x86_64 archive must be refused before linking"
+        );
         assert_eq!(
             std::fs::read(&prior_elf).unwrap(),
             b"PRIOR_GOOD_ELF",
