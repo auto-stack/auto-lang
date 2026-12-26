@@ -816,7 +816,8 @@ fn build_module_elf(
             nonce,
         )
         .map(|(lang_err, link)| ("closures", lang_err, link))
-    } else if !sched_lane_module
+    } else if foreign_env.is_none()
+        && !sched_lane_module
         && (collections::module_has_collections_instructions(&module)
             || collections::module_has_dynamic_value_face(&module))
     {
@@ -838,6 +839,7 @@ fn build_module_elf(
             workdir,
             out_elf,
             text_lib_linux,
+            Some(collections_lib_linux),
             sched_lib_linux,
             extra_libs,
             foreign_env,
@@ -1028,6 +1030,7 @@ fn build_generic_elf(
     workdir: &Path,
     out_elf: &Path,
     text_lib_linux: &Path,
+    collections_lib_linux: Option<&Path>,
     sched_lib_linux: Option<&Path>,
     extra_libs: &[std::path::PathBuf],
     foreign_env: Option<&ace_foreign_contract::manual::AdmittedForeign>,
@@ -1191,6 +1194,26 @@ fn build_generic_elf(
     } else {
         text_lib_linux.to_path_buf()
     };
+    let needs_coll_rt = !sched_lane
+        && (collections::module_has_collections_instructions(checked_mir.module())
+            || foreign_env.is_some_and(|env| {
+                env.source_declarations_ref().iter().any(|d| {
+                    d.resource().is_some_and(|r| {
+                        r.owned_bytes
+                            || r.typed_slices
+                            || r.structured_error.is_some()
+                            || r.typed_handles
+                            || r.repr_c
+                    })
+                })
+            }));
+    let mut combined_extra: Vec<std::path::PathBuf> = Vec::with_capacity(extra_libs.len() + 1);
+    if needs_coll_rt {
+        if let Some(coll_lib) = collections_lib_linux {
+            combined_extra.push(coll_lib.to_path_buf());
+        }
+    }
+    combined_extra.extend(extra_libs.iter().cloned());
     let lane = if sched_lane { "sched" } else { "generic" };
     if target == TargetDesc::LINUX_AARCH64 {
         let link = link_driver::link_arm(
@@ -1200,14 +1223,14 @@ fn build_generic_elf(
             link_driver::ArmRuntime::Language {
                 archive: &support_lib,
                 output: out_elf,
-                extra_libs,
-                allow_multiple_definition: foreign_env.is_some(),
+                extra_libs: &combined_extra,
+                allow_multiple_definition: foreign_env.is_some() || needs_coll_rt,
             },
         )?;
         return Ok((lane, lang_err, Some(link)));
     }
     let mut libs = vec![support_lib];
-    libs.extend(extra_libs.iter().cloned());
+    libs.extend(combined_extra);
     let linked = link_driver::link_elf_with_libs_opts(
         &objects,
         &wrapper,

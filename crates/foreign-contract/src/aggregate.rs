@@ -174,7 +174,8 @@ impl LinuxCall {
                 | ResKind::Bool
                 | ResKind::Char
                 | ResKind::CEnum(_)
-                | ResKind::RecPtr { .. } => (Pass::Registers(vec![Gp]), 1),
+                | ResKind::RecPtr { .. }
+                | ResKind::TypedHandle { .. } => (Pass::Registers(vec![Gp]), 1),
                 _ => return Err(unsupported.into()),
             };
             let reference = class == Pass::Indirect;

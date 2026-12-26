@@ -3152,7 +3152,18 @@ impl ForeignStubTable {
                         return Err(reject("foreign.layout", msg));
                     }
                 }
-                (ResKind::CEnum(_), DynamicArg::CEnum(_)) if sig.repr_c => {}
+                (ResKind::CEnum(def), DynamicArg::CEnum(raw)) if sig.repr_c => {
+                    if !def.is_valid_raw(*raw) {
+                        self.rejected_count += 1;
+                        return Err(reject(
+                            "foreign.enum",
+                            format!(
+                                "argument {i} discriminant 0x{raw:X} is not valid for enum `{}`",
+                                def.name
+                            ),
+                        ));
+                    }
+                }
                 (ResKind::TypedHandle { .. }, DynamicArg::TypedHandle(raw)) if sig.typed_handles => {
                     if *raw == 0 {
                         self.rejected_count += 1;
@@ -3187,7 +3198,15 @@ impl ForeignStubTable {
                         reject("foreign.layout", m)
                     })?;
                     let sz = sz as usize;
-                    if *elem_size != sz || bytes.len() != len.saturating_mul(sz) {
+                    let expected_bytes = elem.checked_byte_len(*len, MAX_CALL_BYTES).map_err(|m| {
+                        self.rejected_count += 1;
+                        if m.contains("exceeds budget") {
+                            reject("foreign.call-bytes", m)
+                        } else {
+                            reject("foreign.slice-layout", m)
+                        }
+                    })?;
+                    if *elem_size != sz || bytes.len() != expected_bytes {
                         self.rejected_count += 1;
                         return Err(reject(
                             "foreign.slice-layout",
@@ -3463,6 +3482,11 @@ impl ForeignStubTable {
                         self.rejected_count += 1;
                         reject("foreign.layout", m)
                     })?;
+                    elem.validate_view(buf.as_ptr() as usize, *len, MAX_CALL_BYTES)
+                        .map_err(|m| {
+                            self.rejected_count += 1;
+                            reject("foreign.slice-layout", m)
+                        })?;
                     if *role != ViewRole::Out && !bytes.is_empty() {
                         buf.as_mut_slice()[..bytes.len()].copy_from_slice(bytes);
                     }
@@ -3930,10 +3954,21 @@ impl ForeignStubTable {
                 ResourceForm::Pure {
                     ret: ResOut::CEnum(def),
                 } => {
+                    let raw32 = raw as u32;
+                    if !def.is_valid_raw(raw32) {
+                        self.rejected_count += 1;
+                        return Err(reject(
+                            "foreign.enum",
+                            format!(
+                                "provider returned invalid discriminant 0x{raw32:X} for enum `{}`",
+                                def.name
+                            ),
+                        ));
+                    }
                     let val = if def.unsigned {
-                        ForeignScalarValue::U32(raw as u32)
+                        ForeignScalarValue::U32(raw32)
                     } else {
-                        ForeignScalarValue::I32(raw as i32)
+                        ForeignScalarValue::I32(raw32 as i32)
                     };
                     (ForeignDispatch::PureWide(val), true)
                 }
@@ -3967,10 +4002,21 @@ impl ForeignStubTable {
                             false,
                         )
                     } else {
+                        let raw32 = out_u64 as u32;
+                        if !def.is_valid_raw(raw32) {
+                            self.rejected_count += 1;
+                            return Err(reject(
+                                "foreign.enum",
+                                format!(
+                                    "provider out-slot invalid discriminant 0x{raw32:X} for enum `{}`",
+                                    def.name
+                                ),
+                            ));
+                        }
                         let val = if def.unsigned {
-                            ForeignScalarValue::U32(out_u64 as u32)
+                            ForeignScalarValue::U32(raw32)
                         } else {
-                            ForeignScalarValue::I32(out_u64 as i32)
+                            ForeignScalarValue::I32(raw32 as i32)
                         };
                         (ForeignDispatch::FallibleWide(0, val), true)
                     }
@@ -7411,7 +7457,7 @@ mod tests {
         let enum_def = CEnumDef {
             name: "Mode".into(),
             unsigned: false,
-            variants: vec![("Idle".into(), 0), ("Busy".into(), 1)],
+            variants: vec![("Idle".into(), 0), ("Busy".into(), 1), ("Done".into(), 11)],
         };
 
         let rc_sig = |params: Vec<ResKind>, form: ResourceForm, atomic: bool| ResourceSig {
@@ -7744,6 +7790,286 @@ mod tests {
             .dispatch_dynamic_with_muts(decls[8], &[DynamicArg::CEnum(1)], &cancel)
             .unwrap();
         assert_eq!(d, ForeignDispatch::PureWide(ForeignScalarValue::I32(11)));
+    }
+
+    #[test]
+    fn plan1474_pre_dispatch_enum_utf8_slice_bounds_and_rollback_in_av() {
+        use ace_foreign_contract::resource::{
+            CEnumDef, ResKind, ResOut, ResourceForm, ResourceSig, SliceElem, StructuredReturn,
+            ViewRole, RESOURCE_SIG_FORMAT,
+        };
+        use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+        static CALLS: AtomicU32 = AtomicU32::new(0);
+        static PANIC_FLAG: AtomicU32 = AtomicU32::new(0);
+
+        extern "C" fn enum_fn(raw: u32) -> i32 {
+            CALLS.fetch_add(1, Ordering::SeqCst);
+            (raw as i32) * 10
+        }
+        extern "C" fn utf8_fn(ptr: *const u8, len: u64) -> i32 {
+            CALLS.fetch_add(1, Ordering::SeqCst);
+            let _ = ptr;
+            len as i32
+        }
+        extern "C" fn bump_fn(ptr: *mut i32, len: u64, mode: i32, out: *mut i32) -> i32 {
+            CALLS.fetch_add(1, Ordering::SeqCst);
+            let s = if len == 0 || ptr.is_null() {
+                &mut []
+            } else {
+                unsafe { std::slice::from_raw_parts_mut(ptr, len as usize) }
+            };
+            for x in s.iter_mut() {
+                *x += 1;
+            }
+            if mode == -7 {
+                return -7;
+            }
+            if mode == -99 {
+                PANIC_FLAG.store(1, Ordering::SeqCst);
+                return -1;
+            }
+            let sum: i32 = s.iter().sum();
+            unsafe {
+                *out = sum;
+            }
+            0
+        }
+
+        let mode_def = CEnumDef {
+            name: "Mode1474".into(),
+            unsigned: false,
+            variants: vec![("Sum".into(), 1), ("Weighted".into(), 2)],
+        };
+        let make_sig = |params: Vec<ResKind>, form: ResourceForm, slices: bool, repr_c: bool, sr| ResourceSig {
+            format: RESOURCE_SIG_FORMAT.into(),
+            params,
+            form,
+            atomic: false,
+            noescape: true,
+            typed_peer: false,
+            wide_scalars: true,
+            owned_bytes: false,
+            repr_c,
+            typed_handles: false,
+            structured_error: sr,
+            general_callbacks: false,
+            typed_slices: slices,
+            async_completion: false,
+        };
+        let specs = vec![
+            (
+                "enum_fn",
+                make_sig(
+                    vec![ResKind::CEnum(mode_def)],
+                    ResourceForm::Pure { ret: ResOut::I32 },
+                    false,
+                    true,
+                    None,
+                ),
+                enum_fn as *const () as usize,
+            ),
+            (
+                "utf8_fn",
+                make_sig(
+                    vec![ResKind::ViewText],
+                    ResourceForm::Pure { ret: ResOut::I32 },
+                    false,
+                    false,
+                    None,
+                ),
+                utf8_fn as *const () as usize,
+            ),
+            (
+                "bump_fn",
+                make_sig(
+                    vec![
+                        ResKind::TypedSlice {
+                            elem: SliceElem::I32,
+                            role: ViewRole::Mut,
+                        },
+                        ResKind::I32,
+                    ],
+                    ResourceForm::Fallible {
+                        ctx: None,
+                        out: Some(ResOut::I32),
+                    },
+                    true,
+                    false,
+                    Some(StructuredReturn::ResultI32),
+                ),
+                bump_fn as *const () as usize,
+            ),
+        ];
+
+        let mut m = manifest();
+        m.facts.functions.clear();
+        m.facts.effects.clear();
+        m.declarations.clear();
+        for (sym, sig, _) in &specs {
+            m.facts.functions.push(FnFact {
+                symbol: (*sym).into(),
+                form: if matches!(sig.form, ResourceForm::Fallible { .. }) {
+                    FnForm::Fallible {
+                        ctx: None,
+                        params: vec![],
+                        outs: vec![LaneKind::I32],
+                    }
+                } else {
+                    FnForm::Pure {
+                        params: vec![],
+                        ret: LaneKind::I32,
+                    }
+                },
+                error_model: if matches!(sig.form, ResourceForm::Fallible { .. }) {
+                    Some(ErrorModel {
+                        kind: "status-i32".into(),
+                        codes: vec![(-7, "fail".into())],
+                    })
+                } else {
+                    None
+                },
+                completion: None,
+                semantic_ref: None,
+                resource: Some(sig.clone()),
+            });
+            m.facts.effects.push("checked".into());
+            m.declarations.push(ace_foreign_contract::manual::ManualDecl {
+                context_symbol: None,
+                source_name: (*sym).into(),
+                symbol: (*sym).into(),
+            });
+        }
+        let admitted = m.clone().admit(&authority(&m)).expect("admit 1474");
+        let mut t = ForeignStubTable::new(1);
+        t.set_panic_flag(PANIC_FLAG.as_ptr());
+        for d in admitted.source_declarations_ref() {
+            let addr = specs
+                .iter()
+                .find(|(sym, _, _)| *sym == d.function.symbol)
+                .unwrap()
+                .2;
+            let sig = d.resource().unwrap();
+            t.insert(ForeignStub {
+                provider: d.provider.clone(),
+                symbol: d.function.symbol.clone(),
+                content_version: d.content_version.clone(),
+                generation: 1,
+                callable: ForeignCallable::Dynamic(DynamicCallable {
+                    addr,
+                    sig_hash: resource_sig_hash(sig),
+                }),
+                frame: false,
+            })
+            .unwrap();
+        }
+        let find = |sym: &str| {
+            admitted
+                .source_declarations_ref()
+                .iter()
+                .find(|d| d.function.symbol == sym)
+                .unwrap()
+        };
+        let d_enum = find("enum_fn");
+        let d_utf8 = find("utf8_fn");
+        let d_bump = find("bump_fn");
+        let cancel = AtomicBool::new(false);
+
+        CALLS.store(0, Ordering::SeqCst);
+        PANIC_FLAG.store(0, Ordering::SeqCst);
+        // Invalid CEnum rejected pre-dispatch (0 calls)
+        let e_enum = t
+            .dispatch_dynamic_with_muts(d_enum, &[DynamicArg::CEnum(99)], &cancel)
+            .unwrap_err();
+        assert_eq!(e_enum.code(), "foreign.enum");
+        assert_eq!(CALLS.load(Ordering::SeqCst), 0);
+
+        // Invalid UTF-8 rejected pre-dispatch (0 calls)
+        let e_utf8 = t
+            .dispatch_dynamic_with_muts(d_utf8, &[DynamicArg::ViewText(&[0xFF, 0xFE])], &cancel)
+            .unwrap_err();
+        assert_eq!(e_utf8.code(), "foreign.utf8");
+        assert_eq!(CALLS.load(Ordering::SeqCst), 0);
+
+        // Out-of-bounds TypedSlice rejected pre-dispatch (0 calls)
+        let e_oob = t
+            .dispatch_dynamic_with_muts(
+                d_bump,
+                &[
+                    DynamicArg::TypedSlice {
+                        bytes: &[],
+                        len: MAX_CALL_BYTES / 4 + 1,
+                        elem_size: 4,
+                    },
+                    DynamicArg::I32(0),
+                ],
+                &cancel,
+            )
+            .unwrap_err();
+        assert_eq!(e_oob.code(), "foreign.call-bytes");
+        assert_eq!(CALLS.load(Ordering::SeqCst), 0);
+
+        // Writable [3, 5, 8]: write-then-Err(-7) commits NO mut_slices
+        let mut orig_bytes = Vec::new();
+        for x in [3i32, 5, 8] {
+            orig_bytes.extend_from_slice(&x.to_le_bytes());
+        }
+        let (d_fail, muts_fail) = t
+            .dispatch_dynamic_with_muts(
+                d_bump,
+                &[
+                    DynamicArg::TypedSlice {
+                        bytes: &orig_bytes,
+                        len: 3,
+                        elem_size: 4,
+                    },
+                    DynamicArg::I32(-7),
+                ],
+                &cancel,
+            )
+            .unwrap();
+        assert_eq!(d_fail, ForeignDispatch::FallibleWide(-7, ForeignScalarValue::Unit));
+        assert!(muts_fail.is_empty(), "Err(-7) must not commit slice writes");
+
+        // Caught panic via exported flag -> Panic error, no commit
+        let e_panic = t
+            .dispatch_dynamic_with_muts(
+                d_bump,
+                &[
+                    DynamicArg::TypedSlice {
+                        bytes: &orig_bytes,
+                        len: 3,
+                        elem_size: 4,
+                    },
+                    DynamicArg::I32(-99),
+                ],
+                &cancel,
+            )
+            .unwrap_err();
+        assert!(matches!(e_panic, ForeignExecError::Panic(_)), "got {e_panic:?}");
+
+        // Subsequent valid call succeeds and commits [4, 6, 9]
+        let (d_ok, muts_ok) = t
+            .dispatch_dynamic_with_muts(
+                d_bump,
+                &[
+                    DynamicArg::TypedSlice {
+                        bytes: &orig_bytes,
+                        len: 3,
+                        elem_size: 4,
+                    },
+                    DynamicArg::I32(0),
+                ],
+                &cancel,
+            )
+            .unwrap();
+        assert_eq!(d_ok, ForeignDispatch::FallibleWide(0, ForeignScalarValue::I32(19)));
+        assert_eq!(
+            muts_ok,
+            vec![(
+                0,
+                CVal::Array(vec![CVal::I32(4), CVal::I32(6), CVal::I32(9)])
+            )]
+        );
     }
 
     #[test]

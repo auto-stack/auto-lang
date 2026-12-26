@@ -2276,6 +2276,12 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
     out.push_str("// DO NOT EDIT: regenerate from the annotated provider source.\n\n");
     out.push_str(
         "fn __f0_view(data: *const u8, byte_len: u64) -> &'static str {\n\
+         \x20   if byte_len == 0 {\n\
+         \x20       return \"\";\n\
+         \x20   }\n\
+         \x20   if data.is_null() {\n\
+         \x20       panic!(\"auto-ffi f0: caller must pass non-null view for non-zero length\");\n\
+         \x20   }\n\
          \x20   let bytes = unsafe { std::slice::from_raw_parts(data, byte_len as usize) };\n\
          \x20   match std::str::from_utf8(bytes) {\n\
          \x20       Ok(s) => s,\n\
@@ -2296,17 +2302,31 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
          \x20   &__F0_PANIC_FLAG as *const _ as *mut u32\n\
          }\n\n",
     );
-    // PLAN-967 T-03: the native fallible failure transport. The caller
-    // COFF imports `ace_foreign_fail` for fallible declarations; the F0
-    // build unit exports the SAME semantics as the C-side runtime
-    // (stderr line + controlled exit 70), so a native link needs no
-    // external runtime object (B-06 runtime-dependency seed).
-    out.push_str(
-        "#[no_mangle]\npub extern \"C\" fn ace_foreign_fail(status: i32) -> ! {\n\
-         \x20   eprintln!(\"foreign.status={}\", status);\n\
-         \x20   std::process::exit(70)\n\
-         }\n\n",
-    );
+    // PLAN-967 T-03 / PLAN-1474: the native fallible failure transport. On
+    // freestanding Linux AArch64 Direct AC links there is no glibc, so emit
+    // a direct `exit_group(70)` syscall (no `std::io`/`std::process` pull-in).
+    if manifest.target == ace_foreign_contract::plan::LINUX_ARM_TARGET {
+        out.push_str(
+            "#[no_mangle]\npub extern \"C\" fn ace_foreign_fail(_status: i32) -> ! {\n\
+             \x20   unsafe {\n\
+             \x20       core::arch::asm!(\n\
+             \x20           \"mov x8, #94\",\n\
+             \x20           \"mov x0, #70\",\n\
+             \x20           \"svc #0\",\n\
+             \x20           \"brk #1\",\n\
+             \x20           options(noreturn)\n\
+             \x20       )\n\
+             \x20   }\n\
+             }\n\n",
+        );
+    } else {
+        out.push_str(
+            "#[no_mangle]\npub extern \"C\" fn ace_foreign_fail(status: i32) -> ! {\n\
+             \x20   eprintln!(\"foreign.status={}\", status);\n\
+             \x20   std::process::exit(70)\n\
+             }\n\n",
+        );
+    }
     // T-05 F1 (IF-CALL): the tag-frame types + wire decoder ride the
     // shim ONCE when any fn declares frame=p967.frame/1. The types are
     // ordinary pub items of the SAME crate (provider + shim are one flat
@@ -2758,6 +2778,9 @@ pub fn generate_shim(manifest: &RustProviderManifest) -> String {
                     | RustParam::RecPtr { .. }
                     | RustParam::CEnum(_)
                     | RustParam::TypedHandle { .. }
+                    | RustParam::TypedSlice { .. }
+                    | RustParam::OutBytes
+                    | RustParam::RawPtr { .. }
             )
         }) || matches!(
             f.form,

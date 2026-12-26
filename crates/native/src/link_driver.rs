@@ -1238,6 +1238,17 @@ pub(crate) fn link_arm(
                     "expected ELF64 LE extra archive object".into(),
                 ));
             }
+            if !imports.is_empty() {
+                for sym in member.symbols().filter(|s| {
+                    s.is_definition()
+                        && s.is_global()
+                        && s.kind() == cranelift_object::object::SymbolKind::Text
+                }) {
+                    if let Ok(name) = sym.name() {
+                        imports.remove(name);
+                    }
+                }
+            }
             Ok(())
         })?;
         details.push_str(&format!("extra blake3={}\n", blake3::hash(&bytes)));
@@ -1498,7 +1509,12 @@ fn link_elf_inner(
     if allow_multiple_definition {
         cmd.arg("--allow-multiple-definition");
     }
-    cmd.arg("-o").arg(&tmp_exe).args(&stage).args(support_libs);
+    cmd.arg("-o").arg(&tmp_exe).args(&stage);
+    if support_libs.len() > 1 {
+        cmd.arg("--start-group").args(support_libs).arg("--end-group");
+    } else {
+        cmd.args(support_libs);
+    }
     let caps = CaptureCaps {
         stdout_max: STREAM_CAP,
         stderr_max: STREAM_CAP,

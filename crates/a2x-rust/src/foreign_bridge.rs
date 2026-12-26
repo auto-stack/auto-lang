@@ -1,25 +1,46 @@
-//! PLAN-967 (AXR0 / T-12), PLAN-1250, & PLAN-1310 (`FFI-3B`): the A2R foreign
-//! bridge for the full resource/FFI domain (`wide_scalars`, `ViewText`,
-//! `ViewBytes`, `TypedSlice`, `RawPtr`, `RecVal`, `RecPtr`, `CEnum`,
-//! `TypedHandle`, `OwnedStr`, `OwnedBytes`, and `async_completion`).
+//! PLAN-967 (AXR0 / T-12), PLAN-1250, PLAN-1310 (`FFI-3B`), & PLAN-1474 (`M6 B2` / `L-05`):
+//! the A2R foreign bridge for the full sync & async resource/FFI domain (`wide_scalars`,
+//! `ViewText`, `ViewBytes`, `TypedSlice`, `RawPtr`, `RecVal`, `RecPtr`, `CEnum`,
+//! `TypedHandle` with nominal RAII `Drop`, `StructuredReturn::{ResultI32, Option}`,
+//! `OwnedStr`, `OwnedBytes`, and `async_completion`).
 //!
-//! Legacy `ResKind::Rec` keeps its historical named rejection
-//! (`a2r.foreign-unsupported`).
+//! Legacy `ResKind::Rec` keeps its historical named rejection (`a2r.foreign-unsupported`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ace_a2x_core::A2xReject;
 use ace_foreign_contract::manual::SourceDecl;
 use ace_foreign_contract::resource::{
-    CFieldType, CStructDef, ResKind, ResOut, ResourceForm, ResourceSig, SliceElem,
-    StructuredReturn, ViewRole,
+    CEnumDef, CFieldType, CStructDef, OpaqueHandleDef, ResKind, ResOut, ResourceForm, ResourceSig,
+    SliceElem, StructuredReturn, ViewRole,
 };
 
-/// The outer Result carries runtime traps. The inner one carries provider
-/// status, including an error after writing a mutable slice shadow.
+/// Maximum per-call slice byte budget matching AV (`MAX_CALL_BYTES`).
+const MAX_SLICE_BYTES: usize = 1_048_576;
+
+/// Trap status codes aligned with AV / Direct AC foreign contract diagnostics.
+const TRAP_PANIC: i32 = -2_147_483_642;
+const TRAP_ENUM: i32 = -2_147_483_643;
+const TRAP_NULL_HANDLE: i32 = -2_147_483_644;
+const TRAP_BOUNDS: i32 = -2_147_483_646;
+const TRAP_BOOL: i32 = -2_147_483_647;
+
+/// Structured sync return kind (`Result<T, i32>` or `Option<T>`).
+/// The outer `A2xResult` carries runtime traps (panic, invalid UTF-8, null
+/// non-optional handle, unknown enum discriminant, OOM); the inner `Result` /
+/// `Option` carries provider business outcomes.
+pub(crate) fn structured_return(res: &ResourceSig) -> Option<StructuredReturn> {
+    if res.async_completion {
+        None
+    } else {
+        res.structured_error
+    }
+}
+
+/// Legacy predicate preserved for existing callers; true iff sync `Result<i32, i32>`.
+#[allow(dead_code)]
 pub(crate) fn structured_i32(res: &ResourceSig) -> bool {
-    !res.async_completion
-        && res.structured_error == Some(StructuredReturn::ResultI32)
+    structured_return(res) == Some(StructuredReturn::ResultI32)
         && matches!(
             res.form,
             ResourceForm::Fallible {
@@ -41,6 +62,8 @@ enum OutKind {
     OwnedStr,
     OwnedBytes,
     RecVal,
+    CEnum(CEnumDef),
+    TypedHandle(String),
 }
 
 pub(crate) fn abi_sanitize(s: &str) -> String {
@@ -56,6 +79,52 @@ pub(crate) fn abi_sanitize(s: &str) -> String {
         format!("_{out}")
     } else {
         out
+    }
+}
+
+/// Nominal Rust owner wrapper type for an external handle (`extern type <Name>`).
+pub(crate) fn handle_type_name(name: &str) -> String {
+    format!("A2xHandle_{}", abi_sanitize(name))
+}
+
+/// Private adapter module name holding the nominal handle type and raw bits.
+pub(crate) fn handle_mod_name(name: &str) -> String {
+    format!("a2x_handle_{}", abi_sanitize(name))
+}
+
+/// Idempotent free helper name matching `lower_coll`'s explicit cleanup schedule.
+pub(crate) fn handle_free_name(name: &str) -> String {
+    format!("a2x_coll_free_{}", handle_type_name(name))
+}
+
+fn decl_has_rust_panic_flag(decl: &SourceDecl) -> bool {
+    matches!(
+        decl.review_id.as_str(),
+        "f0-rust-provider/1" | "auto-rust-provider/1"
+    )
+}
+
+fn cenum_check_expr(def: &CEnumDef, var: &str) -> String {
+    let patterns: Vec<String> = def
+        .variants
+        .iter()
+        .map(|(_, v)| {
+            if def.unsigned {
+                format!("{}u32", *v as u32)
+            } else {
+                format!("{}i32", *v as i32)
+            }
+        })
+        .collect();
+    let exact = format!("matches!({var}, {})", patterns.join(" | "));
+    if def.unsigned {
+        let mask = def
+            .variants
+            .iter()
+            .fold(0u32, |acc, (_, v)| acc | (*v as u32));
+        format!("({exact} || ({var} != 0u32 && ({var} & !0x{mask:08x}u32) == 0u32))")
+    } else {
+        exact
     }
 }
 
@@ -108,6 +177,124 @@ fn collect_struct_def<'a>(
     if seen.insert(def.name.clone()) {
         out.push(def);
     }
+}
+
+fn collect_handles<'a>(decl: &'a SourceDecl, handles: &mut BTreeMap<String, &'a OpaqueHandleDef>) {
+    let Some(res) = decl.resource() else {
+        return;
+    };
+    for lane in &res.params {
+        if let ResKind::TypedHandle { def, .. } = lane {
+            handles.entry(def.name.clone()).or_insert(def);
+        }
+    }
+    match &res.form {
+        ResourceForm::Pure {
+            ret: ResOut::TypedHandle(def),
+        }
+        | ResourceForm::Fallible {
+            out: Some(ResOut::TypedHandle(def)),
+            ..
+        } => {
+            handles.entry(def.name.clone()).or_insert(def);
+        }
+        _ => {}
+    }
+}
+
+fn emit_handle_def(def: &OpaqueHandleDef, emit_coll_elem: bool) -> String {
+    let hty = handle_type_name(&def.name);
+    let hmod = handle_mod_name(&def.name);
+    let hfree = handle_free_name(&def.name);
+    let (extern_decl, drop_call) = match &def.drop_symbol {
+        Some(sym) if def.drop_returns_i32 => (
+            format!("    extern \"C\" {{ fn {sym}(raw: i64) -> i32; }}\n"),
+            format!("let _ = unsafe {{ {sym}(raw) }};"),
+        ),
+        Some(sym) => (
+            format!("    extern \"C\" {{ fn {sym}(raw: i64); }}\n"),
+            format!("unsafe {{ {sym}(raw) }};"),
+        ),
+        None => (String::new(), "let _ = raw;".to_string()),
+    };
+    let mut out = format!(
+        "pub mod {hmod} {{\n\
+         {extern_decl}\
+         \x20   #[allow(non_camel_case_types)]\n\
+         \x20   pub struct {hty} {{\n\
+         \x20       raw: i64,\n\
+         \x20   }}\n\
+         \x20   impl {hty} {{\n\
+         \x20       #[allow(dead_code)]\n\
+         \x20       pub(super) fn from_raw_nonnull(raw: i64) -> super::A2xResult<Self> {{\n\
+         \x20           if raw == 0 {{\n\
+         \x20               return Err(super::AutoTrap::Foreign({TRAP_NULL_HANDLE}));\n\
+         \x20           }}\n\
+         \x20           Ok(Self {{ raw }})\n\
+         \x20       }}\n\
+         \x20       #[allow(dead_code)]\n\
+         \x20       pub(super) fn borrow_raw(&self) -> super::A2xResult<i64> {{\n\
+         \x20           if self.raw == 0 {{\n\
+         \x20               return Err(super::AutoTrap::Foreign({TRAP_NULL_HANDLE}));\n\
+         \x20           }}\n\
+         \x20           Ok(self.raw)\n\
+         \x20       }}\n\
+         \x20       #[allow(dead_code)]\n\
+         \x20       pub(super) fn into_raw_consume(mut self) -> super::A2xResult<i64> {{\n\
+         \x20           let raw = core::mem::replace(&mut self.raw, 0);\n\
+         \x20           if raw == 0 {{\n\
+         \x20               return Err(super::AutoTrap::Foreign({TRAP_NULL_HANDLE}));\n\
+         \x20           }}\n\
+         \x20           Ok(raw)\n\
+         \x20       }}\n\
+         \x20       #[allow(dead_code)]\n\
+         \x20       pub(super) fn free_slot(&mut self) {{\n\
+         \x20           let raw = core::mem::replace(&mut self.raw, 0);\n\
+         \x20           if raw != 0 {{\n\
+         \x20               {drop_call}\n\
+         \x20           }}\n\
+         \x20       }}\n\
+         \x20   }}\n\
+         \x20   impl Drop for {hty} {{\n\
+         \x20       fn drop(&mut self) {{\n\
+         \x20           self.free_slot();\n\
+         \x20       }}\n\
+         \x20   }}\n\
+         }}\n\
+         pub use {hmod}::{hty};\n\
+         #[allow(dead_code, non_snake_case)]\n\
+         pub fn {hfree}(slot: &mut {hty}) {{\n\
+         \x20   slot.free_slot();\n\
+         }}\n"
+    );
+    if emit_coll_elem {
+        out.push_str(&format!(
+            "impl A2xCollElem for {hty} {{\n\
+             \x20   fn a2x_elem_free(&mut self) {{ self.free_slot(); }}\n\
+             \x20   fn a2x_elem_deep_clone(&self) -> A2xResult<Self> {{ Err(AutoTrap::Foreign({TRAP_NULL_HANDLE})) }}\n\
+             \x20   fn a2x_elem_str_bytes(&self) -> u64 {{ 0 }}\n\
+             }}\n"
+        ));
+    }
+    out
+}
+
+fn emit_rust_panic_helper() -> &'static str {
+    "extern \"C\" {\n\
+     \x20   fn f0_panic_flag() -> *mut u32;\n\
+     }\n\
+     #[allow(dead_code)]\n\
+     fn a2x_take_rust_panic_flag() -> bool {\n\
+     \x20   let ptr = unsafe { f0_panic_flag() };\n\
+     \x20   if ptr.is_null() {\n\
+     \x20       return false;\n\
+     \x20   }\n\
+     \x20   unsafe {\n\
+     \x20       core::sync::atomic::AtomicU32::from_ptr(ptr)\n\
+     \x20           .swap(0, core::sync::atomic::Ordering::SeqCst)\n\
+     \x20           != 0\n\
+     \x20   }\n\
+     }\n"
 }
 
 fn emit_abi_struct(def: &CStructDef) -> Result<String, A2xReject> {
@@ -184,10 +371,14 @@ fn map_out(
         ResOut::F64 if wide_scalars => ("f64".into(), "f64".into(), OutKind::Direct),
         ResOut::Char if wide_scalars => ("u32".into(), "char".into(), OutKind::Char),
         ResOut::Void if wide_scalars => ("()".into(), "()".into(), OutKind::Void),
-        ResOut::TypedHandle(_) => ("i64".into(), "i64".into(), OutKind::Direct),
+        ResOut::TypedHandle(def) => (
+            "i64".into(),
+            handle_type_name(&def.name),
+            OutKind::TypedHandle(def.name.clone()),
+        ),
         ResOut::CEnum(def) => {
             let t = if def.unsigned { "u32" } else { "i32" };
-            (t.into(), t.into(), OutKind::Direct)
+            (t.into(), t.into(), OutKind::CEnum(def.clone()))
         }
         ResOut::RecVal(def) => {
             let ty = format!("{abi_mod}::{}", abi_sanitize(&def.name));
@@ -207,19 +398,65 @@ fn map_out(
     })
 }
 
-/// The wrapper source for ONE foreign declaration. `ResKind::Rec` keeps its
-/// historical named rejection (`a2r.foreign-unsupported`).
+/// Emit the full foreign bridge module for a slice of declarations, deduplicating
+/// nominal RAII handle definitions and the Rust shim panic-flag helper.
+pub fn emit_foreign_bridge_module(
+    decls: &[&SourceDecl],
+    emit_coll_elem: bool,
+) -> Result<String, A2xReject> {
+    let mut handles: BTreeMap<String, &OpaqueHandleDef> = BTreeMap::new();
+    let mut any_rust_panic_flag = false;
+    for decl in decls {
+        collect_handles(decl, &mut handles);
+        if decl_has_rust_panic_flag(decl) && !decl.is_event() {
+            any_rust_panic_flag = true;
+        }
+    }
+    let mut out = String::new();
+    for def in handles.values() {
+        out.push_str(&emit_handle_def(def, emit_coll_elem));
+        out.push('\n');
+    }
+    if any_rust_panic_flag {
+        out.push_str(emit_rust_panic_helper());
+        out.push('\n');
+    }
+    for decl in decls {
+        let link = (decl.provider == "f0_text").then_some("f0_text_provider");
+        out.push_str(&wrapper_fn_only(decl, link)?);
+        out.push('\n');
+    }
+    Ok(out)
+}
+
+/// The wrapper source for ONE foreign declaration (including any nominal handle
+/// definition and Rust panic-flag helper needed by this declaration). `ResKind::Rec`
+/// keeps its historical named rejection (`a2r.foreign-unsupported`).
 pub fn wrapper_source(decl: &SourceDecl) -> Result<String, A2xReject> {
-    wrapper_source_with_link(
-        decl,
-        (decl.provider == "f0_text").then_some("f0_text_provider"),
-    )
+    let link = (decl.provider == "f0_text").then_some("f0_text_provider");
+    wrapper_source_with_link(decl, link)
 }
 
 pub(crate) fn wrapper_source_with_link(
     decl: &SourceDecl,
     link_name: Option<&str>,
 ) -> Result<String, A2xReject> {
+    let mut handles: BTreeMap<String, &OpaqueHandleDef> = BTreeMap::new();
+    collect_handles(decl, &mut handles);
+    let mut out = String::new();
+    for def in handles.values() {
+        out.push_str(&emit_handle_def(def, false));
+        out.push('\n');
+    }
+    if decl_has_rust_panic_flag(decl) && !decl.is_event() {
+        out.push_str(emit_rust_panic_helper());
+        out.push('\n');
+    }
+    out.push_str(&wrapper_fn_only(decl, link_name)?);
+    Ok(out)
+}
+
+fn wrapper_fn_only(decl: &SourceDecl, link_name: Option<&str>) -> Result<String, A2xReject> {
     let Some(res) = decl.resource() else {
         return Err(reject("the entry has no resource signature"));
     };
@@ -295,7 +532,8 @@ pub(crate) fn wrapper_source_with_link(
 
     let mut extern_params: Vec<String> = Vec::new();
     let mut wrapper_params: Vec<String> = Vec::new();
-    let mut pre_stmts: Vec<String> = Vec::new();
+    let mut pre_check_stmts: Vec<String> = Vec::new();
+    let mut pre_consume_stmts: Vec<String> = Vec::new();
     let mut call_args: Vec<String> = Vec::new();
     let mut post_commit_stmts: Vec<String> = Vec::new();
 
@@ -365,15 +603,26 @@ pub(crate) fn wrapper_source_with_link(
                 wrapper_params.push(format!("p{i}: i32"));
                 call_args.push(format!("p{i} as i64"));
             }
-            ResKind::TypedHandle { .. } => {
+            ResKind::TypedHandle { def, consume } => {
+                let hty = handle_type_name(&def.name);
                 extern_params.push(format!("p{i}: i64"));
-                wrapper_params.push(format!("p{i}: i64"));
-                call_args.push(format!("p{i}"));
+                if *consume {
+                    wrapper_params.push(format!("p{i}: {hty}"));
+                    pre_consume_stmts.push(format!("    let h_{i} = p{i}.into_raw_consume()?;"));
+                } else {
+                    wrapper_params.push(format!("p{i}: &{hty}"));
+                    pre_check_stmts.push(format!("    let h_{i} = p{i}.borrow_raw()?;"));
+                }
+                call_args.push(format!("h_{i}"));
             }
             ResKind::CEnum(def) => {
                 let ct = if def.unsigned { "u32" } else { "i32" };
                 extern_params.push(format!("p{i}: {ct}"));
                 wrapper_params.push(format!("p{i}: {ct}"));
+                let check = cenum_check_expr(def, &format!("p{i}"));
+                pre_check_stmts.push(format!(
+                    "    if !{check} {{ return Err(AutoTrap::Foreign({TRAP_ENUM})); }}"
+                ));
                 call_args.push(format!("p{i}"));
             }
             ResKind::RawPtr { mutable, .. } => {
@@ -403,7 +652,7 @@ pub(crate) fn wrapper_source_with_link(
                     ViewRole::Mut | ViewRole::Out => {
                         extern_params.push(format!("p{i}: *mut {rty}"));
                         wrapper_params.push(format!("p{i}: &mut {rty}"));
-                        pre_stmts.push(format!("    let mut sh_{i}: {rty} = *p{i};"));
+                        pre_check_stmts.push(format!("    let mut sh_{i}: {rty} = *p{i};"));
                         call_args.push(format!("&mut sh_{i} as *mut {rty}"));
                         post_commit_stmts.push(format!("    *p{i} = sh_{i};"));
                     }
@@ -412,6 +661,12 @@ pub(crate) fn wrapper_source_with_link(
             ResKind::TypedSlice { elem, role } => {
                 let wrap_ty = slice_elem_rust_wrap_ty(elem, &abi_mod)?;
                 let c_ty = slice_elem_c_abi_ty(elem, &abi_mod)?;
+                let (elem_sz, _) = elem
+                    .elem_layout()
+                    .map_err(|m| reject(&format!("invalid slice element layout: {m}")))?;
+                pre_check_stmts.push(format!(
+                    "    if p{i}.len().checked_mul({elem_sz}usize).map_or(true, |b| b > {MAX_SLICE_BYTES}usize) {{ return Err(AutoTrap::Foreign({TRAP_BOUNDS})); }}"
+                ));
                 match role {
                     ViewRole::Const => {
                         extern_params.push(format!("p{i}_ptr: *const {c_ty}"));
@@ -419,7 +674,7 @@ pub(crate) fn wrapper_source_with_link(
                         wrapper_params.push(format!("p{i}: &[{wrap_ty}]"));
                         match elem {
                             SliceElem::Bool => {
-                                pre_stmts.push(format!(
+                                pre_check_stmts.push(format!(
                                     "    let sh_{i}: Vec<u8> = p{i}.iter().map(|&b| if b {{ 1u8 }} else {{ 0u8 }}).collect();"
                                 ));
                                 call_args.push(format!(
@@ -428,7 +683,7 @@ pub(crate) fn wrapper_source_with_link(
                                 call_args.push(format!("sh_{i}.len() as u64"));
                             }
                             SliceElem::Char => {
-                                pre_stmts.push(format!(
+                                pre_check_stmts.push(format!(
                                     "    let sh_{i}: Vec<u32> = p{i}.iter().map(|&c| c as u32).collect();"
                                 ));
                                 call_args.push(format!(
@@ -437,7 +692,7 @@ pub(crate) fn wrapper_source_with_link(
                                 call_args.push(format!("sh_{i}.len() as u64"));
                             }
                             SliceElem::I16 => {
-                                pre_stmts.push(format!(
+                                pre_check_stmts.push(format!(
                                     "    let sh_{i}: Vec<i16> = p{i}.iter().map(|&v| v as i16).collect();"
                                 ));
                                 call_args.push(format!(
@@ -446,7 +701,7 @@ pub(crate) fn wrapper_source_with_link(
                                 call_args.push(format!("sh_{i}.len() as u64"));
                             }
                             SliceElem::U16 => {
-                                pre_stmts.push(format!(
+                                pre_check_stmts.push(format!(
                                     "    let sh_{i}: Vec<u16> = p{i}.iter().map(|&v| v as u16).collect();"
                                 ));
                                 call_args.push(format!(
@@ -468,7 +723,7 @@ pub(crate) fn wrapper_source_with_link(
                         wrapper_params.push(format!("p{i}: &mut [{wrap_ty}]"));
                         match elem {
                             SliceElem::Bool => {
-                                pre_stmts.push(format!(
+                                pre_check_stmts.push(format!(
                                     "    let mut sh_{i}: Vec<u8> = p{i}.iter().map(|&b| if b {{ 1u8 }} else {{ 0u8 }}).collect();"
                                 ));
                                 post_commit_stmts.push(format!(
@@ -476,7 +731,7 @@ pub(crate) fn wrapper_source_with_link(
                                 ));
                             }
                             SliceElem::Char => {
-                                pre_stmts.push(format!(
+                                pre_check_stmts.push(format!(
                                     "    let mut sh_{i}: Vec<u32> = p{i}.iter().map(|&c| c as u32).collect();"
                                 ));
                                 post_commit_stmts.push(format!(
@@ -484,7 +739,7 @@ pub(crate) fn wrapper_source_with_link(
                                 ));
                             }
                             SliceElem::I16 => {
-                                pre_stmts.push(format!(
+                                pre_check_stmts.push(format!(
                                     "    let mut sh_{i}: Vec<i16> = p{i}.iter().map(|&v| v as i16).collect();"
                                 ));
                                 post_commit_stmts.push(format!(
@@ -492,7 +747,7 @@ pub(crate) fn wrapper_source_with_link(
                                 ));
                             }
                             SliceElem::U16 => {
-                                pre_stmts.push(format!(
+                                pre_check_stmts.push(format!(
                                     "    let mut sh_{i}: Vec<u16> = p{i}.iter().map(|&v| v as u16).collect();"
                                 ));
                                 post_commit_stmts.push(format!(
@@ -500,8 +755,11 @@ pub(crate) fn wrapper_source_with_link(
                                 ));
                             }
                             _ => {
-                                pre_stmts.push(format!("    let mut sh_{i}: Vec<{c_ty}> = p{i}.to_vec();"));
-                                post_commit_stmts.push(format!("    p{i}.copy_from_slice(&sh_{i});"));
+                                pre_check_stmts.push(format!(
+                                    "    let mut sh_{i}: Vec<{c_ty}> = p{i}.to_vec();"
+                                ));
+                                post_commit_stmts
+                                    .push(format!("    p{i}.copy_from_slice(&sh_{i});"));
                             }
                         }
                         call_args.push(format!(
@@ -515,7 +773,10 @@ pub(crate) fn wrapper_source_with_link(
         }
     }
 
-    let (ret_c, wrap_ret, fallible, out_c, out_map, needs_out_ptr) = match &res.form {
+    let sr = structured_return(res);
+    let has_panic_flag = decl_has_rust_panic_flag(decl);
+
+    let (ret_c, inner_wrap_ty, fallible, out_c, out_map, needs_out_ptr) = match &res.form {
         ResourceForm::Pure { ret } => {
             let (c_ty, w_ty, kind) = map_out(ret, res.wide_scalars, &abi_mod)?;
             if matches!(kind, OutKind::OwnedStr | OutKind::OwnedBytes) && !res.async_completion {
@@ -527,7 +788,19 @@ pub(crate) fn wrapper_source_with_link(
             }
         }
         ResourceForm::Fallible { out: None, .. } => {
-            ("i32".into(), "i32".into(), true, String::new(), OutKind::None, false)
+            let w_ty = if sr.is_some() {
+                "()".into()
+            } else {
+                "i32".into()
+            };
+            (
+                "i32".into(),
+                w_ty,
+                true,
+                String::new(),
+                OutKind::None,
+                false,
+            )
         }
         ResourceForm::Fallible { out: Some(out), .. } => {
             let (c_ty, w_ty, kind) = map_out(out, res.wide_scalars, &abi_mod)?;
@@ -579,10 +852,94 @@ pub(crate) fn wrapper_source_with_link(
     }
 
     let mut body = String::new();
-    for s in &pre_stmts {
+    for s in &pre_check_stmts {
         body.push_str(s);
         body.push('\n');
     }
+    for s in &pre_consume_stmts {
+        body.push_str(s);
+        body.push('\n');
+    }
+
+    let emit_panic_check = |body: &mut String| {
+        if has_panic_flag {
+            body.push_str(&format!(
+                "    if a2x_take_rust_panic_flag() {{ return Err(AutoTrap::Foreign({TRAP_PANIC})); }}\n"
+            ));
+        }
+    };
+
+    let wrap_ok_val = |val_expr: &str| -> String {
+        match sr {
+            Some(StructuredReturn::ResultI32) => format!("Ok(Ok({val_expr}))"),
+            Some(StructuredReturn::Option) => format!("Ok(Some({val_expr}))"),
+            None => format!("Ok({val_expr})"),
+        }
+    };
+
+    let emit_decode_before_commit = |body: &mut String, out_var: &str, kind: &OutKind| -> String {
+        match kind {
+            OutKind::None => {
+                if sr.is_some() {
+                    "()".to_string()
+                } else {
+                    "0".to_string()
+                }
+            }
+            OutKind::Void => "()".to_string(),
+            OutKind::Direct | OutKind::RecVal => out_var.to_string(),
+            OutKind::Bool => {
+                body.push_str(&format!(
+                    "    if {out_var} > 1 {{ return Err(AutoTrap::Foreign({TRAP_BOOL})); }}\n"
+                ));
+                format!("{out_var} != 0")
+            }
+            OutKind::Char => {
+                body.push_str(&format!(
+                    "    let _ret_val = char::from_u32({out_var}).ok_or(AutoTrap::Overflow)?;\n"
+                ));
+                "_ret_val".to_string()
+            }
+            OutKind::I64Checked | OutKind::U64Checked => {
+                body.push_str(&format!(
+                    "    let _ret_val = i32::try_from({out_var}).map_err(|_| AutoTrap::Overflow)?;\n"
+                ));
+                "_ret_val".to_string()
+            }
+            OutKind::CEnum(def) => {
+                let check = cenum_check_expr(def, out_var);
+                body.push_str(&format!(
+                    "    if !{check} {{ return Err(AutoTrap::Foreign({TRAP_ENUM})); }}\n"
+                ));
+                out_var.to_string()
+            }
+            OutKind::TypedHandle(name) => {
+                let hty = handle_type_name(name);
+                if sr == Some(StructuredReturn::Option) {
+                    body.push_str(&format!("    if {out_var} == 0 {{ return Ok(None); }}\n"));
+                }
+                body.push_str(&format!(
+                    "    let _ret_val = {hty}::from_raw_nonnull({out_var})?;\n"
+                ));
+                "_ret_val".to_string()
+            }
+            OutKind::OwnedStr => {
+                body.push_str(&format!(
+                    "    let _slice = if {out_var}.ptr.is_null() || {out_var}.len == 0 {{ &[][..] }} else {{ unsafe {{ core::slice::from_raw_parts({out_var}.ptr, {out_var}.len as usize) }} }};\n\
+                     \x20   let _s = core::str::from_utf8(_slice).map_err(|_| AutoTrap::Foreign(-2))?;\n\
+                     \x20   let _ret_val = a2x_str_to_owned(_s)?;\n"
+                ));
+                "_ret_val".to_string()
+            }
+            OutKind::OwnedBytes => {
+                body.push_str(&format!(
+                    "    let _slice = if {out_var}.ptr.is_null() || {out_var}.len == 0 {{ &[][..] }} else {{ unsafe {{ core::slice::from_raw_parts({out_var}.ptr, {out_var}.len as usize) }} }};\n\
+                     \x20   let _ret_val = a2x_coll_list_from_vec(_slice.to_vec())?;\n"
+                ));
+                "_ret_val".to_string()
+            }
+        }
+    };
 
     if res.async_completion {
         let mut async_args = call_args.clone();
@@ -626,9 +983,25 @@ pub(crate) fn wrapper_source_with_link(
             OutKind::Void => "Ok(())".to_string(),
             OutKind::Bool => "Ok(aval != 0)".to_string(),
             OutKind::Char => "char::from_u32(aval as u32).ok_or(AutoTrap::Overflow)".to_string(),
-            OutKind::I64Checked => "i32::try_from(aval).map_err(|_| AutoTrap::Overflow)".to_string(),
-            OutKind::U64Checked => "i32::try_from(aval as u64).map_err(|_| AutoTrap::Overflow)".to_string(),
-            OutKind::Direct => match wrap_ret.as_str() {
+            OutKind::I64Checked => {
+                "i32::try_from(aval).map_err(|_| AutoTrap::Overflow)".to_string()
+            }
+            OutKind::U64Checked => {
+                "i32::try_from(aval as u64).map_err(|_| AutoTrap::Overflow)".to_string()
+            }
+            OutKind::TypedHandle(name) => {
+                let hty = handle_type_name(name);
+                format!("{hty}::from_raw_nonnull(aval)")
+            }
+            OutKind::CEnum(def) => {
+                let raw_expr = if def.unsigned {
+                    "aval as u32"
+                } else {
+                    "aval as i32"
+                };
+                format!("Ok({raw_expr})")
+            }
+            OutKind::Direct => match inner_wrap_ty.as_str() {
                 "i32" => "Ok(aval as i32)".to_string(),
                 "u32" => "Ok(aval as u32)".to_string(),
                 "i64" => "Ok(aval)".to_string(),
@@ -642,8 +1015,13 @@ pub(crate) fn wrapper_source_with_link(
         body.push_str(&format!("    {ret_expr}"));
     } else if fallible {
         let call_list = call_args.join(", ");
-        let owned_buf_guard = if matches!(out_map, OutKind::OwnedStr | OutKind::OwnedBytes) {
-            format!(
+        let on_error = match sr {
+            Some(StructuredReturn::ResultI32) => "Ok(Err(status))",
+            Some(StructuredReturn::Option) => "Ok(None)",
+            None => "Err(AutoTrap::Foreign(status))",
+        };
+        if matches!(out_map, OutKind::OwnedStr | OutKind::OwnedBytes) {
+            body.push_str(&format!(
                 "    let mut out = {abi_mod}::AceOwnedBuf {{ ptr: core::ptr::null_mut(), len: 0, cap: 0, drop_fn: None }};\n\
                  \x20   let status = unsafe {{ {symbol}({call_list}) }};\n\
                  \x20   struct BufGuard({abi_mod}::AceOwnedBuf);\n\
@@ -654,49 +1032,26 @@ pub(crate) fn wrapper_source_with_link(
                  \x20           }}\n\
                  \x20       }}\n\
                  \x20   }}\n\
-                 \x20   let _guard = BufGuard(out);\n\
-                 \x20   if status != 0 {{ return Err(AutoTrap::Foreign(status)); }}\n"
-            )
+                 \x20   let _guard = BufGuard(out);\n"
+            ));
         } else if needs_out_ptr {
-            let on_error = if structured_i32(res) {
-                "Ok(Err(status))"
-            } else {
-                "Err(AutoTrap::Foreign(status))"
-            };
-            format!(
+            body.push_str(&format!(
                 "    let mut out: {out_c} = unsafe {{ core::mem::zeroed() }};\n\
-                 \x20   let status = unsafe {{ {symbol}({call_list}) }};\n\
-                 \x20   if status != 0 {{ return {on_error}; }}\n"
-            )
+                 \x20   let status = unsafe {{ {symbol}({call_list}) }};\n"
+            ));
         } else {
-            format!(
-                "    let status = unsafe {{ {symbol}({call_list}) }};\n\
-                 \x20   if status != 0 {{ return Err(AutoTrap::Foreign(status)); }}\n"
-            )
-        };
-        body.push_str(&owned_buf_guard);
+            body.push_str(&format!(
+                "    let status = unsafe {{ {symbol}({call_list}) }};\n"
+            ));
+        }
+        emit_panic_check(&mut body);
+        body.push_str(&format!("    if status != 0 {{ return {on_error}; }}\n"));
+        let decoded = emit_decode_before_commit(&mut body, "out", &out_map);
         for s in &post_commit_stmts {
             body.push_str(s);
             body.push('\n');
         }
-        let ret_expr = match &out_map {
-            OutKind::None => "Ok(0)".to_string(),
-            OutKind::Void => "Ok(())".to_string(),
-            OutKind::Direct if structured_i32(res) => "Ok(Ok(out))".to_string(),
-            OutKind::Direct | OutKind::RecVal => "Ok(out)".to_string(),
-            OutKind::Bool => "Ok(out != 0)".to_string(),
-            OutKind::Char => "char::from_u32(out).ok_or(AutoTrap::Overflow)".to_string(),
-            OutKind::I64Checked | OutKind::U64Checked => {
-                "i32::try_from(out).map_err(|_| AutoTrap::Overflow)".to_string()
-            }
-            OutKind::OwnedStr => {
-                "let slice = if out.ptr.is_null() || out.len == 0 { &[][..] } else { unsafe { core::slice::from_raw_parts(out.ptr, out.len as usize) } };\n    let s = core::str::from_utf8(slice).map_err(|_| AutoTrap::Foreign(-2))?;\n    a2x_str_to_owned(s)".to_string()
-            }
-            OutKind::OwnedBytes => {
-                "let slice = if out.ptr.is_null() || out.len == 0 { &[][..] } else { unsafe { core::slice::from_raw_parts(out.ptr, out.len as usize) } };\n    a2x_coll_list_from_vec(slice.to_vec())".to_string()
-            }
-        };
-        body.push_str(&format!("    {ret_expr}"));
+        body.push_str(&format!("    {}", wrap_ok_val(&decoded)));
     } else {
         let call_list = call_args.join(", ");
         if matches!(out_map, OutKind::OwnedStr | OutKind::OwnedBytes) {
@@ -713,52 +1068,41 @@ pub(crate) fn wrapper_source_with_link(
                  \x20   }}\n\
                  \x20   let _guard = BufGuard(out);\n"
             ));
+            emit_panic_check(&mut body);
+            let decoded = emit_decode_before_commit(&mut body, "out", &out_map);
             for s in &post_commit_stmts {
                 body.push_str(s);
                 body.push('\n');
             }
-            if matches!(out_map, OutKind::OwnedStr) {
-                body.push_str(
-                    "    let slice = if out.ptr.is_null() || out.len == 0 { &[][..] } else { unsafe { core::slice::from_raw_parts(out.ptr, out.len as usize) } };\n    let s = core::str::from_utf8(slice).map_err(|_| AutoTrap::Foreign(-2))?;\n    a2x_str_to_owned(s)",
-                );
-            } else {
-                body.push_str(
-                    "    let slice = if out.ptr.is_null() || out.len == 0 { &[][..] } else { unsafe { core::slice::from_raw_parts(out.ptr, out.len as usize) } };\n    a2x_coll_list_from_vec(slice.to_vec())",
-                );
-            }
+            body.push_str(&format!("    {}", wrap_ok_val(&decoded)));
         } else if matches!(out_map, OutKind::Void) {
             body.push_str(&format!("    unsafe {{ {symbol}({call_list}) }};\n"));
+            emit_panic_check(&mut body);
             for s in &post_commit_stmts {
                 body.push_str(s);
                 body.push('\n');
             }
-            body.push_str("    Ok(())");
+            body.push_str(&format!("    {}", wrap_ok_val("()")));
         } else {
             body.push_str(&format!(
                 "    let v = unsafe {{ {symbol}({call_list}) }};\n"
             ));
+            emit_panic_check(&mut body);
+            let decoded = emit_decode_before_commit(&mut body, "v", &out_map);
             for s in &post_commit_stmts {
                 body.push_str(s);
                 body.push('\n');
             }
-            let ret_expr = match &out_map {
-                OutKind::None | OutKind::Void => unreachable!(),
-                OutKind::Direct | OutKind::RecVal => "Ok(v)".to_string(),
-                OutKind::Bool => "Ok(v != 0)".to_string(),
-                OutKind::Char => "char::from_u32(v).ok_or(AutoTrap::Overflow)".to_string(),
-                OutKind::I64Checked | OutKind::U64Checked => {
-                    "i32::try_from(v).map_err(|_| AutoTrap::Overflow)".to_string()
-                }
-                OutKind::OwnedStr | OutKind::OwnedBytes => unreachable!(),
-            };
-            body.push_str(&format!("    {ret_expr}"));
+            body.push_str(&format!("    {}", wrap_ok_val(&decoded)));
         }
     }
 
-    let wrap_ret = if structured_i32(res) {
-        "core::result::Result<i32, i32>".to_string()
-    } else {
-        wrap_ret
+    let wrap_ret = match sr {
+        Some(StructuredReturn::ResultI32) => {
+            format!("core::result::Result<{inner_wrap_ty}, i32>")
+        }
+        Some(StructuredReturn::Option) => format!("core::option::Option<{inner_wrap_ty}>"),
+        None => inner_wrap_ty,
     };
     out.push_str(&format!(
         "pub fn {wrapper_name}({wrapper_sig}) -> A2xResult<{wrap_ret}> {{\n{body}\n}}\n"

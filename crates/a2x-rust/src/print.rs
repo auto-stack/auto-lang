@@ -28,6 +28,7 @@ struct PrintCtx<'p> {
     records: HashMap<u32, &'p RustRecord>,
     list_elems: &'p std::collections::BTreeMap<u32, Ty>,
     array_lens: &'p std::collections::BTreeMap<u32, u32>,
+    handles: HashMap<u32, String>,
 }
 
 impl<'p> PrintCtx<'p> {
@@ -40,11 +41,16 @@ impl<'p> PrintCtx<'p> {
         for v in &program.variants {
             variants.insert(v.type_index, v);
         }
+        let mut handles = HashMap::new();
+        for (id, name) in &program.handles {
+            handles.insert(*id, name.clone());
+        }
         PrintCtx {
             records,
             variants,
             list_elems: &program.list_elems,
             array_lens: &program.array_lens,
+            handles,
         }
     }
 
@@ -96,6 +102,11 @@ impl<'p> PrintCtx<'p> {
             Ty::Unit => "()".to_string(),
             // PLAN-1115 (T-03): the dynamic family renders as A2xDyn.
             Ty::Nil | Ty::Dyn | Ty::Object(_) => "A2xDyn".to_string(),
+            Ty::ExternHandle(id) => self
+                .handles
+                .get(&id)
+                .cloned()
+                .unwrap_or_else(|| format!("A2xHandle_{id}")),
         }
     }
 }
@@ -240,6 +251,7 @@ pub fn print_fn(f: &RustFn) -> String {
             variants: HashMap::new(),
             list_elems: &std::collections::BTreeMap::new(),
             array_lens: &std::collections::BTreeMap::new(),
+            handles: HashMap::new(),
         },
         f,
         false,
@@ -259,6 +271,7 @@ pub fn print_fn_records(records: &[crate::lower::RustRecord], f: &RustFn) -> Str
             variants: HashMap::new(),
             list_elems: &std::collections::BTreeMap::new(),
             array_lens: &std::collections::BTreeMap::new(),
+            handles: HashMap::new(),
         },
         f,
         false,
@@ -341,7 +354,15 @@ fn param_borrows(p: &RustParam) -> bool {
         ParamMode::MutBorrow => true,
         ParamMode::MoveOwn => false,
         // PLAN-946: a View-mode List param borrows (`&'a mut A2xList<E>`).
-        ParamMode::View => matches!(p.ty, Ty::Str | Ty::StrOwned | Ty::Record(_) | Ty::List(_) | Ty::Array(_)),
+        ParamMode::View => matches!(
+            p.ty,
+            Ty::Str
+                | Ty::StrOwned
+                | Ty::Record(_)
+                | Ty::List(_)
+                | Ty::Array(_)
+                | Ty::ExternHandle(_)
+        ),
     }
 }
 
@@ -355,6 +376,17 @@ fn render_param(ctx: &PrintCtx<'_>, p: &RustParam) -> String {
     let ty = match (p.mode, p.ty) {
         (_, Ty::Str | Ty::StrOwned) if p.mode != ParamMode::MoveOwn => "&'a str".to_string(),
         (ParamMode::View, Ty::Record(_)) => format!("&'a {}", ctx.ty_str(p.ty)),
+        (ParamMode::View, Ty::ExternHandle(_)) => format!(
+            "&'a {}",
+            p.ty_text.clone().unwrap_or_else(|| ctx.ty_str(p.ty))
+        ),
+        (ParamMode::MutBorrow, Ty::ExternHandle(_)) => format!(
+            "&'a mut {}",
+            p.ty_text.clone().unwrap_or_else(|| ctx.ty_str(p.ty))
+        ),
+        (ParamMode::MoveOwn, Ty::ExternHandle(_)) => {
+            p.ty_text.clone().unwrap_or_else(|| ctx.ty_str(p.ty))
+        }
         // PLAN-946: a View-mode List param is an exclusive sequential
         // borrow (`&'a mut A2xList<E>`) — callee mutations are visible in
         // the caller, mirroring the AV's shared-handle semantics; the
@@ -533,8 +565,8 @@ fn local_ty_text(ctx: &PrintCtx<'_>, ty: Ty) -> String {
         Ty::Array(id) => ctx.ty_str(Ty::Array(id)),
         Ty::Unit => "()".to_string(),
         // PLAN-1115 (T-03): the dynamic family renders as A2xDyn.
-        // PLAN-1115 (T-03): the dynamic family renders as A2xDyn.
         Ty::Nil | Ty::Dyn | Ty::Object(_) => "A2xDyn".to_string(),
+        Ty::ExternHandle(id) => ctx.ty_str(Ty::ExternHandle(id)),
     }
 }
 
@@ -877,6 +909,7 @@ fn render_block_value(side: &RBlock) -> String {
             variants: HashMap::new(),
             list_elems: &std::collections::BTreeMap::new(),
             array_lens: &std::collections::BTreeMap::new(),
+            handles: HashMap::new(),
         };
         let mut inner = String::new();
         for s in &side.stmts {
@@ -968,6 +1001,7 @@ fn rt_prelude_into(
         init_fns: Vec::new(),
         list_elems: std::collections::BTreeMap::new(),
         array_lens: std::collections::BTreeMap::new(),
+        handles: Vec::new(),
         functions: vec![],
         entry: String::new(),
         marks: vec![],
@@ -1157,6 +1191,10 @@ fn coll_record_helpers(
             Ty::Dyn | Ty::Nil | Ty::Object(_) => {
                 free_body.push_str(&format!("    a2x_coll_dyn_free(&mut v.{});\n", fname));
             }
+            Ty::ExternHandle(id) => {
+                let hty = ctx.ty_str(Ty::ExternHandle(*id));
+                free_body.push_str(&format!("    a2x_coll_free_{hty}(&mut v.{fname});\n"));
+            }
             _ => {}
         }
     }
@@ -1213,6 +1251,12 @@ fn coll_record_helpers(
                     rollback = rollback_stmts(&owned)
                 ));
                 owned.push((fname.clone(), "a2x_coll_dyn_free".to_string()));
+            }
+            Ty::ExternHandle(_) => {
+                clone_stmts.push_str(&format!(
+                    "    {{ {rollback} return Err(AutoTrap::Foreign(-2147483644)); }}\n",
+                    rollback = rollback_stmts(&owned)
+                ));
             }
             _ => {}
         }
@@ -1289,6 +1333,10 @@ fn coll_variant_helpers(
             }
             Some(Ty::List(_)) => "    a2x_coll_list_free(p);\n".to_string(),
             Some(Ty::Dyn | Ty::Nil | Ty::Object(_)) => "    a2x_coll_dyn_free(p);\n".to_string(),
+            Some(Ty::ExternHandle(id)) => {
+                let hty = ctx.ty_str(Ty::ExternHandle(*id));
+                format!("    a2x_coll_free_{hty}(p);\n")
+            }
             _ => String::new(),
         };
         match payload {
@@ -1351,6 +1399,11 @@ fn coll_variant_helpers(
             }
             Some(Ty::Dyn | Ty::Nil | Ty::Object(_)) => clone_arms.push_str(&format!(
                 "            {n}::{a}(p) => Ok({n}::{a}(a2x_dyn_deep(p)?)),\n",
+                n = v.name,
+                a = arm
+            )),
+            Some(Ty::ExternHandle(_)) => clone_arms.push_str(&format!(
+                "            {n}::{a}(_) => Err(AutoTrap::Foreign(-2147483644)),\n",
                 n = v.name,
                 a = arm
             )),
@@ -1418,6 +1471,7 @@ pub fn print_coll_fn(
             variants: vmap,
             list_elems: &std::collections::BTreeMap::new(),
             array_lens: &std::collections::BTreeMap::new(),
+            handles: HashMap::new(),
         },
         f,
         false,
@@ -1437,6 +1491,7 @@ pub fn print_coll_prelude_from(
         init_fns: Vec::new(),
         list_elems: list_elems.clone(),
         array_lens: std::collections::BTreeMap::new(),
+        handles: Vec::new(),
         functions: vec![],
         entry: String::new(),
         marks: vec![],

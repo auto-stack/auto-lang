@@ -87,6 +87,10 @@ pub fn rust_ty_str(view: &SemanticView<'_>, ty: Ty) -> String {
         // PLAN-1115 (T-03): the whole dynamic family (nil/dyn/object) is
         // the checked dynamic value — one runtime type.
         Ty::Nil | Ty::Dyn | Ty::Object(_) => "A2xDyn".into(),
+        Ty::ExternHandle(id) => view
+            .extern_handle(id)
+            .map(crate::foreign_bridge::handle_type_name)
+            .unwrap_or_else(|| format!("A2xHandle_{id}")),
     }
 }
 
@@ -236,6 +240,11 @@ fn lower_coll_functions_channel(
         lang_channel,
         list_elems,
         array_lens: collect_array_lens(view),
+        handles: view
+            .extern_handles()
+            .into_iter()
+            .map(|(id, name)| (id, crate::foreign_bridge::handle_type_name(&name)))
+            .collect(),
     })
 }
 
@@ -438,7 +447,10 @@ fn lower_coll_fn_with_cleanup(
     w.locals = f.body.locals.clone();
     if w.drop_on_error_return {
         let known_deep_type = |id| {
-            view.record(id).is_some() || view.variant(id).is_some() || view.is_dyn_or_object(id)
+            view.record(id).is_some()
+                || view.variant(id).is_some()
+                || view.is_dyn_or_object(id)
+                || view.extern_handle(id).is_some()
         };
         // Bound the renderer's work by distinct cleanup types. Unknown
         // helper names still go through the module verifier's rejection.
@@ -472,7 +484,9 @@ fn lower_coll_fn_with_cleanup(
     // (the PrintCtx has no element table); other results keep the
     // historical rendering.
     let result_text = match f.result {
-        Ty::List(_) | Ty::Array(_) | Ty::Closure(_) => Some(rust_ty_str(view, f.result)),
+        Ty::List(_) | Ty::Array(_) | Ty::Closure(_) | Ty::ExternHandle(_) => {
+            Some(rust_ty_str(view, f.result))
+        }
         _ => None,
     };
     Ok((
@@ -872,7 +886,57 @@ impl<'a, 'v> CollLower<'a, 'v> {
             .is_some_and(|s| !s.contains(&local))
     }
 
+    fn ty_contains_extern_handle(&self, ty: Ty) -> bool {
+        fn inner(view: &SemanticView<'_>, ty: Ty, seen: &mut std::collections::BTreeSet<u32>) -> bool {
+            match ty {
+                Ty::ExternHandle(_) => true,
+                Ty::Record(id) => {
+                    if !seen.insert(id) {
+                        return false;
+                    }
+                    view.record(id).is_some_and(|r| {
+                        r.fields.iter().any(|f| inner(view, f.ty, seen))
+                    })
+                }
+                Ty::Variant(id) => {
+                    if !seen.insert(id) {
+                        return false;
+                    }
+                    view.variant(id).is_some_and(|v| {
+                        v.arms
+                            .iter()
+                            .any(|a| a.payload.is_some_and(|p| inner(view, p, seen)))
+                    })
+                }
+                _ => false,
+            }
+        }
+        inner(self.view, ty, &mut std::collections::BTreeSet::new())
+    }
+
+    fn is_view_handle_param(&self, local: u32) -> bool {
+        let Some(l) = self.locals.get(local as usize) else {
+            return false;
+        };
+        if !matches!(l.role, hir::LocalRole::Param) {
+            return false;
+        }
+        let Some(idx) = l.index else {
+            return false;
+        };
+        self.f.params.get(idx as usize).is_some_and(|p| {
+            matches!(p.ty, Ty::ExternHandle(_))
+                && matches!(p.mode, hir::ParamMode::View | hir::ParamMode::MutBorrow)
+        })
+    }
+
     fn should_clone_owned_local(&self, local: u32) -> bool {
+        if self
+            .local_ty(hir::LocalId(local))
+            .is_ok_and(|ty| self.ty_contains_extern_handle(ty))
+        {
+            return false;
+        }
         self.multi_read_locals.contains(&local)
             || self.is_borrowed_record_param(local)
             || self.local_from_outer_branch(local)
@@ -1331,6 +1395,8 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     format!("a2x_coll_free_{}", rust_variant_name(&v.name))
                 } else if self.view.is_dyn_or_object(tid.0) {
                     "a2x_coll_dyn_free".into()
+                } else if let Some(hname) = self.view.extern_handle(tid.0) {
+                    crate::foreign_bridge::handle_free_name(hname)
                 } else {
                     format!("a2x_coll_free_T{}", tid.0)
                 }
@@ -1432,6 +1498,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 });
                 owns.then(|| OwnedKind::Deep(hir::TypeId(id)))
             }
+            Ty::ExternHandle(id) => Some(OwnedKind::Deep(hir::TypeId(id))),
             _ => None,
         }
     }
@@ -2068,6 +2135,53 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         _ => unreachable!(),
                     }
                 }
+                ResKind::TypedHandle { consume, .. } => {
+                    if *consume {
+                        let mut cur = arg_id;
+                        while let hir::ExprKind::Move { inner } =
+                            self.f.body.exprs[cur.0 as usize].kind
+                        {
+                            cur = inner;
+                        }
+                        let val = self.expr(arg_id, out)?;
+                        if let hir::ExprKind::ReadLocal { local } =
+                            self.f.body.exprs[cur.0 as usize].kind
+                        {
+                            self.moved_locals.insert(local.0);
+                        }
+                        args.push(val);
+                    } else {
+                        let mut cur = arg_id;
+                        while let hir::ExprKind::BorrowView { base } =
+                            self.f.body.exprs[cur.0 as usize].kind
+                        {
+                            cur = base;
+                        }
+                        if let hir::ExprKind::ReadLocal { local } =
+                            self.f.body.exprs[cur.0 as usize].kind
+                        {
+                            if self.moved_locals.contains(&local.0) {
+                                return Err(A2xReject::new(
+                                    "source.handle-use-after-move",
+                                    "borrowed external handle after move/consume",
+                                ));
+                            }
+                            let lname = self.local_name_of(local);
+                            if self.is_view_handle_param(local.0) {
+                                args.push(RExpr::Local(lname));
+                            } else {
+                                args.push(RExpr::Ref {
+                                    inner: Box::new(RExpr::Local(lname)),
+                                });
+                            }
+                        } else {
+                            let v = self.expr(arg_id, out)?;
+                            args.push(RExpr::Ref {
+                                inner: Box::new(v),
+                            });
+                        }
+                    }
+                }
                 _ => {
                     args.push(self.expr(arg_id, out)?);
                 }
@@ -2165,29 +2279,135 @@ impl<'a, 'v> CollLower<'a, 'v> {
         } else {
             rust_ty_str(self.view, ty)
         };
-        let call = if crate::foreign_bridge::structured_i32(res) {
-            // Use the checked variant name, keeping traps on the normal
-            // cleanup path and provider failures in the language Result.
-            let adapter = format!("_a2x_foreign_result_{}", id.0);
-            self.emit_raw_fn_once(
-                out,
-                format!(
-                    "fn {adapter}(value: A2xResult<core::result::Result<i32, i32>>) -> A2xResult<{ty_str}> {{ value.map(|r| match r {{ Ok(v) => {ty_str}::Ok(v), Err(e) => {ty_str}::Err(e) }}) }}"
+        if let Some(sr) = crate::foreign_bridge::structured_return(res) {
+            use ace_foreign_contract::resource::StructuredReturn;
+            let Ty::Variant(vid) = ty else {
+                return Err(A2xReject::new(
+                    "a2x.internal",
+                    "structured foreign return expects Variant HIR type",
+                ));
+            };
+            let var_facts = self.view.variant(vid).ok_or_else(|| {
+                A2xReject::new("a2x.internal", "unknown variant for structured foreign return")
+            })?;
+            let ok_arm_name = match sr {
+                StructuredReturn::ResultI32 => "Ok",
+                StructuredReturn::Option => "Some",
+            };
+            let ok_payload_ty = var_facts
+                .arms
+                .iter()
+                .find(|a| a.name == ok_arm_name)
+                .and_then(|a| a.payload);
+            let out_lane_opt = match &res.form {
+                ResourceForm::Pure { ret } => Some(ret),
+                ResourceForm::Fallible { out, .. } => out.as_ref(),
+            };
+            let (wrap_inner_ty, ok_val_expr) = match (out_lane_opt, ok_payload_ty) {
+                (None, _) => ("()".to_string(), "()".to_string()),
+                (Some(ResOut::Void), _) => ("()".to_string(), "()".to_string()),
+                (Some(ResOut::I32), _) => ("i32".to_string(), "v".to_string()),
+                (Some(ResOut::U32), _) => ("u32".to_string(), "v".to_string()),
+                (Some(ResOut::I64 | ResOut::Handle { .. }), _) => (
+                    if res.wide_scalars { "i64" } else { "i32" }.to_string(),
+                    "v".to_string(),
                 ),
-            );
-            RExpr::Call {
+                (Some(ResOut::U64), _) => (
+                    if res.wide_scalars { "u64" } else { "i32" }.to_string(),
+                    "v".to_string(),
+                ),
+                (Some(ResOut::F32), _) => ("f32".to_string(), "v".to_string()),
+                (Some(ResOut::F64), _) => ("f64".to_string(), "v".to_string()),
+                (Some(ResOut::Bool), _) => ("bool".to_string(), "v".to_string()),
+                (Some(ResOut::Char), _) => ("char".to_string(), "v".to_string()),
+                (Some(ResOut::CEnum(def)), _) => (
+                    if def.unsigned { "u32" } else { "i32" }.to_string(),
+                    "v".to_string(),
+                ),
+                (Some(ResOut::OwnedStr), _) => ("A2xStr".to_string(), "v".to_string()),
+                (Some(ResOut::OwnedBytes), _) => ("A2xList<u8>".to_string(), "v".to_string()),
+                (Some(ResOut::TypedHandle(def)), _) => (
+                    crate::foreign_bridge::handle_type_name(&def.name),
+                    "v".to_string(),
+                ),
+                (Some(ResOut::RecVal(def)), Some(Ty::Record(rid))) => {
+                    let rec = self.view.record(rid).ok_or_else(|| {
+                        A2xReject::new("a2x.internal", "unknown return record in structured return")
+                    })?;
+                    let rname = rust_record_name(&rec.name);
+                    let abi_ty = format!(
+                        "{abi_mod}::{}",
+                        crate::foreign_bridge::abi_sanitize(&def.name)
+                    );
+                    let mut fields = Vec::with_capacity(rec.fields.len());
+                    for (fi, f) in rec.fields.iter().enumerate() {
+                        let fname = format!("f_{}", sanitize(&f.name));
+                        let abi_fname = format!(
+                            "f_{}",
+                            crate::foreign_bridge::abi_sanitize(&def.fields[fi].0)
+                        );
+                        fields.push(format!(
+                            "{fname}: {}",
+                            Self::abi_to_rust_field_expr(
+                                self.view,
+                                "v",
+                                &abi_fname,
+                                f.ty,
+                                &def.fields[fi].1
+                            )?
+                        ));
+                    }
+                    (abi_ty, format!("{rname} {{ {} }}", fields.join(", ")))
+                }
+                _ => {
+                    return Err(A2xReject::unsupported_expr(
+                        "unsupported structured foreign return payload in A2R",
+                    ));
+                }
+            };
+            let ok_ctor = if ok_payload_ty.is_some() {
+                format!("{ty_str}::{ok_arm_name}({ok_val_expr})")
+            } else {
+                format!("{ty_str}::{ok_arm_name}")
+            };
+            let adapter = format!("_a2x_foreign_structured_{}", id.0);
+            let adapter_src = match sr {
+                StructuredReturn::ResultI32 => format!(
+                    "fn {adapter}(value: A2xResult<core::result::Result<{wrap_inner_ty}, i32>>) -> A2xResult<{ty_str}> {{ value.map(|r| match r {{ Ok(v) => {{ let _ = &v; {ok_ctor} }}, Err(e) => {ty_str}::Err(e) }}) }}"
+                ),
+                StructuredReturn::Option => format!(
+                    "fn {adapter}(value: A2xResult<core::option::Option<{wrap_inner_ty}>>) -> A2xResult<{ty_str}> {{ value.map(|o| match o {{ Some(v) => {{ let _ = &v; {ok_ctor} }}, None => {ty_str}::None }}) }}"
+                ),
+            };
+            self.emit_raw_fn_once(out, adapter_src);
+            let call = RExpr::Call {
                 func: adapter,
-                // Keep the outer A2xResult intact until the cleanup-aware wrap.
                 args: vec![RExpr::PlainCall {
                     func: wrapper,
                     args,
                 }],
+            };
+            let res_expr = self.coll_temp(id, ty_str.clone(), call, out)?;
+            if !post_writebacks.is_empty() {
+                out.push(RStmt::If {
+                    cond: RExpr::VariantIs {
+                        variant: ty_str,
+                        arm: ok_arm_name.to_string(),
+                        payload: ok_payload_ty.is_some(),
+                        root: Box::new(res_expr.clone()),
+                    },
+                    then: post_writebacks
+                        .into_iter()
+                        .map(|expr| RStmt::EvalExpr { expr })
+                        .collect(),
+                    els: None,
+                });
             }
-        } else {
-            RExpr::Call {
-                func: wrapper,
-                args,
-            }
+            return Ok(res_expr);
+        }
+        let call = RExpr::Call {
+            func: wrapper,
+            args,
         };
         let res_expr = self.coll_temp(id, ty_str, call, out)?;
         for wb in post_writebacks {
@@ -2422,7 +2642,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                     } else {
                                         self.moved_locals.insert(src.0);
                                     }
-                                } else if !is_scrutinee {
+                                } else if !is_scrutinee || !scrutinee_cloned {
                                     self.moved_locals.insert(src.0);
                                 }
                             }
@@ -3412,6 +3632,9 @@ impl<'a, 'v> CollLower<'a, 'v> {
         out: &mut Vec<RStmt>,
     ) -> Option<RExpr> {
         let ty = self.local_ty(hir::LocalId(local)).ok()?;
+        if self.ty_contains_extern_handle(ty) {
+            return None;
+        }
         let call = match ty {
             Ty::Record(r) => {
                 let rec = self.view.record(r)?;
@@ -6389,11 +6612,14 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     // an owned copy even when the source binding dies.
                     let must_kill = matches!(
                         self.local_ty(*local),
-                        Ok(Ty::List(_) | Ty::Array(_) | Ty::StrOwned)
-                    ) || matches!(
-                        self.local_ty(*local),
-                        Ok(Ty::Record(rid)) if self.view.record(rid).is_some_and(|r| r.resource)
-                    );
+                        Ok(Ty::List(_) | Ty::Array(_) | Ty::StrOwned | Ty::ExternHandle(_))
+                    ) || self
+                        .local_ty(*local)
+                        .is_ok_and(|ty| self.ty_contains_extern_handle(ty))
+                        || matches!(
+                            self.local_ty(*local),
+                            Ok(Ty::Record(rid)) if self.view.record(rid).is_some_and(|r| r.resource)
+                        );
                     if self.is_borrowed_record_param(local.0)
                         || (!must_kill && self.should_clone_owned_local(local.0))
                     {
@@ -6455,6 +6681,11 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             },
                             out,
                         )
+                    }
+                    Ty::ExternHandle(_) => {
+                        return Err(A2xReject::unsupported_op(
+                            "cannot clone droppable external handle",
+                        ));
                     }
                     Ty::Record(rec_id) => {
                         let rec = self.view.record(rec_id).ok_or_else(|| {
@@ -6857,16 +7088,19 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 // once (guard arm → next arm) must survive the take. Deep
                 // clone it and take out of the clone; the source stays
                 // live for the following arm's test/projection.
+                let root_ty = root_ty_of(self, root)?;
+                let has_handle = self.ty_contains_extern_handle(root_ty);
                 let r = if let hir::ExprKind::ReadLocal { local: root_local } =
                     &self.f.body.exprs[root.0 as usize].kind
                 {
-                    if self.multi_project_roots.contains(&root_local.0) {
+                    if self.multi_project_roots.contains(&root_local.0) && !has_handle {
                         let clone_call = RExpr::Call {
                             func: format!("a2x_coll_clone_{}", vname),
                             args: vec![RExpr::Ref { inner: Box::new(r) }],
                         };
                         self.wrap(id, clone_call)
                     } else {
+                        self.moved_locals.insert(root_local.0);
                         r
                     }
                 } else {

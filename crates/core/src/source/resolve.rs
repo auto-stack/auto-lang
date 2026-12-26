@@ -13531,13 +13531,19 @@ impl<'a, 's> FnResolver<'a, 's> {
             span,
         });
         let res_vt = info.success_vt;
-        let res_l = self.agg_temp("q_res", res_vt, true, span);
-        let init_dummy = self.dummy_of(res_vt, span);
-        self.emit_stmt(RStmt::Let {
-            local: res_l,
-            value: init_dummy,
-            span,
-        });
+        let is_extern_handle = matches!(res_vt, VT::ExternHandle(_));
+        let res_l = if is_extern_handle {
+            None
+        } else {
+            let l = self.agg_temp("q_res", res_vt, true, span);
+            let init_dummy = self.dummy_of(res_vt, span);
+            self.emit_stmt(RStmt::Let {
+                local: l,
+                value: init_dummy,
+                span,
+            });
+            Some(l)
+        };
 
         let mut err_stmts = Vec::new();
         let ret_info = agg_lower::variant_unwrap_info(self.fn_result, self.coll);
@@ -13668,43 +13674,75 @@ impl<'a, 's> FnResolver<'a, 's> {
             });
         }
 
-        self.emit_stmt(RStmt::If {
-            cond: ResolvedExpr {
+        if let Some(res_l) = res_l {
+            self.emit_stmt(RStmt::If {
+                cond: ResolvedExpr {
+                    span,
+                    vt: VT::Bool,
+                    kind: RExprKind::VariantGuardTest {
+                        local: q_l,
+                        variant: info.vi,
+                        disc: info.success_disc,
+                    },
+                },
+                then: RBlock {
+                    stmts: vec![RStmt::Assign {
+                        local: res_l,
+                        path: Vec::new(),
+                        value: ResolvedExpr {
+                            span,
+                            vt: res_vt,
+                            kind: RExprKind::VariantProject {
+                                local: q_l,
+                                variant: info.vi,
+                                disc: info.success_disc,
+                            },
+                        },
+                        span,
+                    }],
+                    span,
+                },
+                els: Some(RBlock {
+                    stmts: err_stmts,
+                    span,
+                }),
                 span,
-                vt: VT::Bool,
-                kind: RExprKind::VariantGuardTest {
+            });
+            ResolvedExpr {
+                span,
+                vt: res_vt,
+                kind: RExprKind::ReadLocal(res_l),
+            }
+        } else {
+            self.emit_stmt(RStmt::If {
+                cond: ResolvedExpr {
+                    span,
+                    vt: VT::Bool,
+                    kind: RExprKind::VariantGuardTest {
+                        local: q_l,
+                        variant: info.vi,
+                        disc: info.success_disc,
+                    },
+                },
+                then: RBlock {
+                    stmts: Vec::new(),
+                    span,
+                },
+                els: Some(RBlock {
+                    stmts: err_stmts,
+                    span,
+                }),
+                span,
+            });
+            ResolvedExpr {
+                span,
+                vt: res_vt,
+                kind: RExprKind::VariantProject {
                     local: q_l,
                     variant: info.vi,
                     disc: info.success_disc,
                 },
-            },
-            then: RBlock {
-                stmts: vec![RStmt::Assign {
-                    local: res_l,
-                    path: Vec::new(),
-                    value: ResolvedExpr {
-                        span,
-                        vt: res_vt,
-                        kind: RExprKind::VariantProject {
-                            local: q_l,
-                            variant: info.vi,
-                            disc: info.success_disc,
-                        },
-                    },
-                    span,
-                }],
-                span,
-            },
-            els: Some(RBlock {
-                stmts: err_stmts,
-                span,
-            }),
-            span,
-        });
-        ResolvedExpr {
-            span,
-            vt: res_vt,
-            kind: RExprKind::ReadLocal(res_l),
+            }
         }
     }
 

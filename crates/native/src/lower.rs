@@ -6217,6 +6217,40 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         self.foreign_failure_on(bad, status)
     }
 
+    /// PLAN-1474: reject unknown `CEnum` discriminants before dispatch or
+    /// before committing mutable outputs.
+    fn validate_cenum_discriminant(
+        &mut self,
+        def: &ace_foreign_contract::resource::CEnumDef,
+        w: Value,
+    ) -> Result<(), String> {
+        let mut ok = self.fb.ins().iconst(types::I8, 0);
+        for (_, val) in &def.variants {
+            let imm = if def.unsigned {
+                i64::from(*val as u32)
+            } else {
+                i64::from(*val as i32)
+            };
+            let eq = self.fb.ins().icmp_imm(IntCC::Equal, w, imm);
+            ok = self.fb.ins().bor(ok, eq);
+        }
+        if def.unsigned {
+            let mask = def
+                .variants
+                .iter()
+                .fold(0u32, |acc, (_, v)| acc | (*v as u32));
+            let inv = !mask;
+            let extra = self.fb.ins().band_imm(w, i64::from(inv));
+            let no_extra = self.fb.ins().icmp_imm(IntCC::Equal, extra, 0);
+            let nonzero = self.fb.ins().icmp_imm(IntCC::NotEqual, w, 0);
+            let flags_ok = self.fb.ins().band(no_extra, nonzero);
+            ok = self.fb.ins().bor(ok, flags_ok);
+        }
+        let bad = self.fb.ins().icmp_imm(IntCC::Equal, ok, 0);
+        let status = self.fb.ins().iconst(types::I32, -2147483643i64);
+        self.foreign_failure_on(bad, status)
+    }
+
     fn emit_pack_c_field(
         &mut self,
         fty: &ace_foreign_contract::resource::CFieldType,
@@ -7219,6 +7253,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     } else {
                         self.fb.use_var(self.v_scalar(slot)?)
                     };
+                    self.validate_cenum_discriminant(def, v)?;
                     values.push(v);
                     gp_used = (gp_used + 1).min(8);
                 }
@@ -7403,6 +7438,14 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     self.negative_guard_reason(len_i32, 12)?;
                     let len_u64 = self.fb.ins().uextend(types::I64, len_i32);
                     let (elem_sz, _) = elem.elem_layout()?;
+                    let max_elems = (1_048_576u64) / u64::from(elem_sz.max(1));
+                    let max_elems_v = self.fb.ins().iconst(types::I64, max_elems as i64);
+                    let over_len = self
+                        .fb
+                        .ins()
+                        .icmp(IntCC::UnsignedGreaterThan, len_u64, max_elems_v);
+                    let bounds_st = self.fb.ins().iconst(types::I32, -2147483646i64);
+                    self.foreign_failure_on(over_len, bounds_st)?;
                     let byte_sz = self.fb.ins().imul_imm(len_u64, i64::from(elem_sz));
                     let alloc_ref =
                         self.rt_ref("ace_foreign_raw_alloc", &[types::I64], &[types::I64])?;
@@ -7754,6 +7797,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     }
                     Some(ResOut::CEnum(def)) => {
                         let w32 = this.fb.ins().ireduce(types::I32, raw64);
+                        this.validate_cenum_discriminant(def, w32)?;
                         if def.unsigned {
                             this.def_wide(dst, w32)?;
                         } else {
@@ -7928,7 +7972,10 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             let scalar_lane_to_i64 = |this: &mut Self, lane: &ResOut, raw_val: Value| -> Result<Value, String> {
                 match lane {
                     ResOut::I32 => Ok(this.fb.ins().uextend(types::I64, raw_val)),
-                    ResOut::CEnum(_) => Ok(this.fb.ins().uextend(types::I64, raw_val)),
+                    ResOut::CEnum(def) => {
+                        this.validate_cenum_discriminant(def, raw_val)?;
+                        Ok(this.fb.ins().uextend(types::I64, raw_val))
+                    }
                     ResOut::Bool => {
                         let bad = this.fb.ins().icmp_imm(IntCC::UnsignedGreaterThan, raw_val, 1);
                         let st = this.fb.ins().iconst(types::I32, -2147483647i64);
@@ -8030,7 +8077,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                             let call = self.fb.ins().call(reference, &values);
                             release_acquired_bytes!();
                             let raw_ret = self.fb.inst_results(call)[0];
-                            pack_handle_into_variant(self, def, raw_ret, true)?;
+                            pack_handle_into_variant(self, def, raw_ret, false)?;
+                            commit_all_shadows!();
                             return Ok(());
                         }
                         ResOut::OwnedStr => {
@@ -8319,7 +8367,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                             pointee,
                         } => {
                             let loaded = self.fb.ins().stack_load(pointee, ss, 0);
-                            pack_handle_into_variant(self, &def, loaded, true)?;
+                            pack_handle_into_variant(self, &def, loaded, false)?;
+                            commit_all_shadows!();
                         }
                         PendingOut::Scalar { lane, ss, pointee } => {
                             let loaded = self.fb.ins().stack_load(pointee, ss, 0);
@@ -8398,6 +8447,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     if !res.repr_c {
                         return Err("foreign enum return requires `repr_c`".into());
                     }
+                    self.validate_cenum_discriminant(def, raw_ret)?;
                     if def.unsigned {
                         self.def_wide(dst, raw_ret)?;
                     } else {
@@ -8691,6 +8741,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     match lane {
                         ResOut::I32 => self.def_scalar(dst, loaded)?,
                         ResOut::CEnum(def) => {
+                            self.validate_cenum_discriminant(def, loaded)?;
                             if def.unsigned {
                                 self.def_wide(dst, loaded)?;
                             } else {

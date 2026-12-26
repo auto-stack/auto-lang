@@ -183,13 +183,13 @@ fn assemble_family_file_set(
     // the other lanes bind) rides the runtime for modules with admitted
     // foreign declarations. The bridge DOMAIN is validated at lowering
     // time (the named rejection surfaces before assembly).
-    let mut foreign_bridge = String::new();
-    for decl in view.foreign_declarations() {
-        foreign_bridge.push_str(
-            &crate::foreign_bridge::wrapper_source(decl)
-                .expect("foreign bridge domain validated at lowering"),
-        );
-    }
+    let foreign_decls: Vec<_> = view.foreign_declarations().collect();
+    let foreign_bridge = if foreign_decls.is_empty() {
+        String::new()
+    } else {
+        crate::foreign_bridge::emit_foreign_bridge_module(&foreign_decls, true)
+            .expect("foreign bridge domain validated at lowering")
+    };
     if !foreign_bridge.is_empty() {
         runtime
             .push_str("\n\n// PLAN-1116: generated foreign bridge — the checked shim exports.\n");

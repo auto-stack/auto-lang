@@ -86,6 +86,9 @@ pub enum Ty {
     /// `Object { elem }` entry (the resolve freezes the homogeneous entry
     /// value type; entries may be nil when `elem = Nil`).
     Object(u32),
+    /// PLAN-1474 (`L-05`): nominal opaque external resource handle (`extern type <Name>`),
+    /// payload is the module type-table index of `hir::TypeKind::ExternHandle`.
+    ExternHandle(u32),
 }
 
 impl Ty {
@@ -114,6 +117,7 @@ impl Ty {
             Ty::Nil => "nil",
             Ty::Dyn => "dyn",
             Ty::Object(_) => "object",
+            Ty::ExternHandle(_) => "extern_handle",
         }
     }
 
@@ -742,6 +746,27 @@ impl<'a> SemanticView<'a> {
             self.module.types.get(type_index as usize).map(|t| &t.kind),
             Some(hir::TypeKind::Object { .. } | hir::TypeKind::Dyn)
         )
+    }
+
+    /// PLAN-1474: nominal name of an `ExternHandle` type-table entry.
+    pub fn extern_handle(&self, type_index: u32) -> Option<&str> {
+        match self.module.types.get(type_index as usize).map(|t| &t.kind) {
+            Some(hir::TypeKind::ExternHandle { name }) => Some(name.as_str()),
+            _ => None,
+        }
+    }
+
+    /// PLAN-1474: all nominal `ExternHandle` entries in module type-table order.
+    pub fn extern_handles(&self) -> Vec<(u32, String)> {
+        self.module
+            .types
+            .iter()
+            .enumerate()
+            .filter_map(|(i, td)| match &td.kind {
+                hir::TypeKind::ExternHandle { name } => Some((i as u32, name.clone())),
+                _ => None,
+            })
+            .collect()
     }
 
     /// PLAN-1192 (D-1074-01): whether the module's type table contains any
@@ -1398,6 +1423,10 @@ impl<'a> SemanticView<'a> {
                 seen_lists.remove(&id);
                 rendered
             }
+            Ty::ExternHandle(id) => self
+                .extern_handle(id)
+                .map(|n| format!("extern:{n}"))
+                .unwrap_or_else(|| format!("extern_handle#{id}")),
             other => other.as_str().to_string(),
         }
     }
@@ -2112,7 +2141,8 @@ fn collect_records(module: &hir::Module) -> Result<Vec<RecordFacts>, A2xReject> 
                 | Ty::Variant(_)
                 | Ty::Closure(_)
                 | Ty::Dyn
-                | Ty::Object(_) => true,
+                | Ty::Object(_)
+                | Ty::ExternHandle(_) => true,
                 Ty::Record(id) => resource.get(&id).copied().unwrap_or(false),
                 _ => false,
             });
@@ -2753,6 +2783,7 @@ fn resolve_ty(module: &hir::Module, ty: hir::TypeUse) -> Result<Ty, A2xReject> {
             Some(hir::TypeKind::Nil) => Ok(Ty::Nil),
             Some(hir::TypeKind::Dyn) => Ok(Ty::Dyn),
             Some(hir::TypeKind::Object { .. }) => Ok(Ty::Object(id.0)),
+            Some(hir::TypeKind::ExternHandle { .. }) => Ok(Ty::ExternHandle(id.0)),
             Some(other) => Err(A2xReject::unsupported_type(format!(
                 "type `{}` is outside the supported value types",
                 type_kind_name(other)

@@ -743,9 +743,10 @@ impl ManualManifest {
                     s.is_sync_scalar()
                         || s.is_linux_callback_or_async()
                         || s.is_aapcs64_borrowed_text_or_frame()
+                        || s.is_aapcs64_sync_bulk_or_resource()
                 })
             {
-                return Err("foreign.abi: AAPCS64 requires supported scalar, callback, async, borrowed-text/frame or by-value resource signatures".into());
+                return Err("foreign.abi: AAPCS64 requires supported scalar, callback, async, borrowed-text/frame, sync bulk/resource, or by-value resource signatures".into());
             }
         }
         if self.review_id.is_empty()

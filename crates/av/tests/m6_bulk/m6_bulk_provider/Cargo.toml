@@ -1,0 +1,9 @@
+[package]
+name = "m6_bulk_provider"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "m6_bulk_provider"
+path = "src/lib.rs"
+crate-type = ["rlib"]

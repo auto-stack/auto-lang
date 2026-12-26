@@ -91,8 +91,8 @@ impl TargetProvider for RustTargetProvider {
         // through the SAME C-compatible shim exports the other lanes use
         // (extern "C" + an A2xResult wrapper per entry); anything wider
         // keeps the historical named rejection.
-        let mut foreign_bridge = String::new();
-        for decl in view.foreign_declarations() {
+        let foreign_decls: Vec<_> = view.foreign_declarations().collect();
+        for decl in &foreign_decls {
             if decl.is_event() && !view.has_sched_ops() {
                 return Err(A2xReject::new(
                     "a2r.foreign-unsupported",
@@ -102,8 +102,15 @@ impl TargetProvider for RustTargetProvider {
                     ),
                 ));
             }
-            foreign_bridge.push_str(&crate::foreign_bridge::wrapper_source(decl)?);
         }
+        let foreign_bridge = if foreign_decls.is_empty() {
+            String::new()
+        } else {
+            crate::foreign_bridge::emit_foreign_bridge_module(
+                &foreign_decls,
+                family == Family::Collections,
+            )?
+        };
         let marks: Vec<&'static str> = view.trace_symbols().into_iter().collect();
         // PLAN-965: the aggregates slice (collections lowering) MUST get the
         // collections runtime (it carries `a2x_coll_fail`); its HIR domain can
@@ -442,6 +449,7 @@ fn encode_ty(ty: &Ty) -> String {
         Ty::Closure(n) => format!("closure:{}", n),
         // PLAN-1115 (T-03): the dynamic family's wire word.
         Ty::Nil | Ty::Dyn | Ty::Object(_) => "dyn".into(),
+        Ty::ExternHandle(n) => format!("eh:{n}"),
     }
 }
 
@@ -467,6 +475,7 @@ fn decode_ty(tok: &str) -> Option<Ty> {
                 "rec" => Ty::Record(n),
                 "list" => Ty::List(n),
                 "var" => Ty::Variant(n),
+                "eh" => Ty::ExternHandle(n),
                 _ => return None,
             }
         }

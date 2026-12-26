@@ -1490,7 +1490,10 @@ fn build_empty_manual_manifest(
         physical_table_digest: header_digest.clone(),
         target: target.to_string(),
         profile: manifest.profile.clone(),
-        callconv: "windows-x64".into(),
+        callconv: ace_foreign_contract::plan::ProviderAbi::for_target(target)
+            .map(ace_foreign_contract::plan::ProviderAbi::callconv)
+            .unwrap_or("windows-x64")
+            .into(),
         direction: "source-import".into(),
         facts: InterfaceFacts {
             format: FACTS_FORMAT.into(),
@@ -1748,5 +1751,96 @@ impl Accum {
         assert!(out.shim_source.contains("Box::new(Accum::new("));
         assert!(out.shim_source.contains("Accum::into_total("));
         assert!(out.shim_source.contains("Vec2::sum_xy("));
+    }
+
+    #[test]
+    fn plan1474_deterministic_double_generation_and_named_rejects() {
+        let src = r#"
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct BatchRecord {
+    pub id: i32,
+    pub weight: i32,
+}
+
+#[repr(i32)]
+#[derive(Clone, Copy)]
+pub enum BatchMode {
+    Sum = 1,
+    Weighted = 2,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct BatchConfig {
+    pub scale: i32,
+    pub bias: i32,
+}
+
+impl BatchConfig {
+    pub fn score_records(&self, recs: &[BatchRecord], mode: BatchMode) -> i32 {
+        let mut acc = self.bias;
+        for r in recs {
+            acc += match mode {
+                BatchMode::Sum => r.id + r.weight,
+                BatchMode::Weighted => r.id * r.weight,
+            };
+        }
+        acc * self.scale
+    }
+    pub fn bump_slice(&self, xs: &mut [i32], fail: i32) -> Result<i32, i32> {
+        for v in xs.iter_mut() {
+            *v += 1;
+        }
+        if fail != 0 { return Err(fail); }
+        Ok(xs.iter().sum::<i32>() * self.scale)
+    }
+}
+
+pub fn skipped_generic<T>(x: T) -> T { x }
+pub unsafe fn skipped_unsafe(x: i32) -> i32 { x }
+pub fn skipped_raw_ptr(p: *const i32) -> i32 { p as usize as i32 }
+pub fn skipped_tuple(a: i32, b: i32) -> (i32, i32) { (a, b) }
+"#;
+        let mut cfg = RustAutoImportConfig::new("m6_bulk");
+        cfg.target = ace_foreign_contract::plan::LINUX_ARM_TARGET.into();
+        cfg.allow_unsafe = false;
+        let out1 = import_rust_auto_for_crate(src, "m6_bulk_provider", &cfg).expect("gen 1");
+        let out2 = import_rust_auto_for_crate(src, "m6_bulk_provider", &cfg).expect("gen 2");
+        assert_eq!(out1.shim_source, out2.shim_source);
+        assert_eq!(out1.report, out2.report);
+        assert_eq!(
+            serde_json::to_string(&out1.manifest).unwrap(),
+            serde_json::to_string(&out2.manifest).unwrap()
+        );
+        assert_eq!(
+            serde_json::to_string(&out1.manual).unwrap(),
+            serde_json::to_string(&out2.manual).unwrap()
+        );
+        assert!(out1.manual.validate().is_ok());
+        assert!(out1.shim_source.contains("AssertUnwindSafe"));
+        assert!(out1
+            .report
+            .imported
+            .iter()
+            .any(|s| s.source_name == "BatchConfig_score_records"));
+        assert!(out1
+            .report
+            .imported
+            .iter()
+            .any(|s| s.source_name == "BatchConfig_bump_slice"));
+        assert!(out1.report.skipped.iter().any(|s| {
+            s.name == "skipped_generic" && matches!(s.reason, RustSkipReason::Generic)
+        }));
+        assert!(out1.report.skipped.iter().any(|s| {
+            s.name == "skipped_unsafe" && matches!(s.reason, RustSkipReason::UnsafeFn)
+        }));
+        assert!(out1.report.skipped.iter().any(|s| {
+            s.name == "skipped_raw_ptr" && matches!(s.reason, RustSkipReason::UnsafeRawPtr(_))
+        }));
+        assert!(out1.report.skipped.iter().any(|s| {
+            s.name == "skipped_tuple"
+                && matches!(s.reason, RustSkipReason::UnsupportedReturnType(_))
+        }));
     }
 }

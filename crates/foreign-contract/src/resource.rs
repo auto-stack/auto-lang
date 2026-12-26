@@ -398,6 +398,26 @@ impl CEnumDef {
         }
         Ok(())
     }
+
+    /// PLAN-1474: checks whether a raw 32-bit discriminant is admissible for
+    /// this enum declaration. Signed enums require an exact declared variant;
+    /// unsigned enums accept declared variants or bitwise flag combinations
+    /// composed solely from declared variant bits.
+    pub fn is_valid_raw(&self, raw: u32) -> bool {
+        if self.unsigned {
+            if self.variants.iter().any(|(_, v)| *v as u32 == raw) {
+                return true;
+            }
+            let mask = self
+                .variants
+                .iter()
+                .fold(0u32, |acc, (_, v)| acc | (*v as u32));
+            raw != 0 && (raw & !mask) == 0
+        } else {
+            let signed = i64::from(raw as i32);
+            self.variants.iter().any(|(_, v)| *v == signed)
+        }
+    }
 }
 
 /// PLAN-1309 (`FFI-3A`): typed value kinds permitted in a general foreign
@@ -575,6 +595,52 @@ impl SliceElem {
             return Err("slice element size cannot be zero".into());
         }
         Ok(())
+    }
+
+    /// PLAN-1474: compute the checked byte length for `elem_len` elements of
+    /// this slice element type, enforcing element-unit multiplication and a
+    /// strict `max_bytes` upper bound.
+    pub fn checked_byte_len(&self, elem_len: usize, max_bytes: usize) -> Result<usize, String> {
+        let (sz, _) = self.elem_layout()?;
+        let sz = sz as usize;
+        if sz == 0 {
+            return Err("slice element size cannot be zero".into());
+        }
+        let bytes = elem_len.checked_mul(sz).ok_or_else(|| {
+            format!("typed slice byte length overflow: elem_len={elem_len} elem_size={sz}")
+        })?;
+        if bytes > max_bytes {
+            return Err(format!(
+                "typed slice byte length {bytes} exceeds budget {max_bytes} (elem_len={elem_len}, elem_size={sz})"
+            ));
+        }
+        Ok(bytes)
+    }
+
+    /// PLAN-1474: validate pointer alignment, non-null invariant for non-empty
+    /// views, element length unit, and byte capacity bound before crossing ABI.
+    pub fn validate_view(
+        &self,
+        ptr_addr: usize,
+        elem_len: usize,
+        max_bytes: usize,
+    ) -> Result<usize, String> {
+        let (_, align) = self.elem_layout()?;
+        let align = align as usize;
+        let bytes = self.checked_byte_len(elem_len, max_bytes)?;
+        if elem_len > 0 {
+            if ptr_addr == 0 {
+                return Err(format!(
+                    "non-empty typed slice (elem_len={elem_len}) has null pointer"
+                ));
+            }
+            if !align.is_power_of_two() || (ptr_addr & (align - 1)) != 0 {
+                return Err(format!(
+                    "typed slice pointer 0x{ptr_addr:x} is not aligned to {align} bytes"
+                ));
+            }
+        }
+        Ok(bytes)
     }
 
     pub fn spell(&self) -> String {
@@ -1009,6 +1075,59 @@ impl ResourceSig {
                     out: Some(ResOut::I32)
                 }
             )
+    }
+
+    /// PLAN-1474: synchronous bulk-data, repr(C) enum/pointer, owned-buffer,
+    /// typed-handle, and structured-return (`ResultI32`/`Option`) signatures
+    /// dispatched via native AAPCS64 C ABI on `aarch64-unknown-linux-gnu`.
+    /// By-value `RecVal` signatures remain routed through `LinuxCall::plan`.
+    pub fn is_aapcs64_sync_bulk_or_resource(&self) -> bool {
+        if self.async_completion || self.has_by_value_record() {
+            return false;
+        }
+        let params_ok = self.params.iter().all(|p| {
+            matches!(
+                p,
+                ResKind::I32
+                    | ResKind::U32
+                    | ResKind::I64
+                    | ResKind::U64
+                    | ResKind::F32
+                    | ResKind::F64
+                    | ResKind::Bool
+                    | ResKind::Char
+                    | ResKind::ViewText
+                    | ResKind::ViewBytes
+                    | ResKind::OutBytes
+                    | ResKind::TypedSlice { .. }
+                    | ResKind::RecPtr { .. }
+                    | ResKind::CEnum(_)
+                    | ResKind::TypedHandle { .. }
+                    | ResKind::Handle { .. }
+                    | ResKind::RawPtr { .. }
+            )
+        });
+        if !params_ok {
+            return false;
+        }
+        let form_ok = match &self.form {
+            ResourceForm::Pure { ret } => !matches!(ret, ResOut::RecVal(_)),
+            ResourceForm::Fallible { ctx: None, out } => {
+                out.as_ref().is_none_or(|o| !matches!(o, ResOut::Void))
+            }
+            ResourceForm::Fallible { ctx: Some(_), .. } => false,
+        };
+        if !form_ok {
+            return false;
+        }
+        let trailing = usize::from(matches!(
+            &self.form,
+            ResourceForm::Fallible { out: Some(_), .. }
+                | ResourceForm::Pure {
+                    ret: ResOut::OwnedStr | ResOut::OwnedBytes
+                }
+        ));
+        self.phys_param_count() + trailing <= 16
     }
 
     fn scalar_frame(&self, callbacks: bool) -> bool {
@@ -2053,5 +2172,57 @@ mod tests {
         s.async_completion = true;
         let async_err = s.validate().unwrap_err();
         assert!(async_err.contains("CStr"), "unexpected err: {async_err}");
+    }
+
+    #[test]
+    fn plan1474_cenum_slice_view_and_aapcs64_sync_bulk_guards() {
+        let mode = CEnumDef {
+            name: "BatchMode".into(),
+            unsigned: false,
+            variants: vec![("Sum".into(), 1), ("Weighted".into(), 2)],
+        };
+        assert!(mode.is_valid_raw(1));
+        assert!(mode.is_valid_raw(2));
+        assert!(!mode.is_valid_raw(0));
+        assert!(!mode.is_valid_raw(99));
+
+        let flags = CEnumDef {
+            name: "Flags".into(),
+            unsigned: true,
+            variants: vec![("A".into(), 1), ("B".into(), 4)],
+        };
+        assert!(flags.is_valid_raw(1));
+        assert!(flags.is_valid_raw(5)); // bitflag combination
+        assert!(!flags.is_valid_raw(2)); // undeclared bit
+
+        // SliceElem checked_byte_len & validate_view
+        assert_eq!(SliceElem::I32.checked_byte_len(0, 1024).unwrap(), 0);
+        assert_eq!(SliceElem::I32.checked_byte_len(3, 12).unwrap(), 12);
+        assert!(SliceElem::I32.checked_byte_len(4, 12).is_err());
+        assert!(SliceElem::I32.checked_byte_len(usize::MAX, usize::MAX).is_err());
+        assert_eq!(SliceElem::I32.validate_view(0, 0, 1024).unwrap(), 0);
+        assert!(SliceElem::I32.validate_view(0, 1, 1024).is_err());
+        assert!(SliceElem::I32.validate_view(0x1002, 1, 1024).is_err());
+        assert_eq!(SliceElem::I32.validate_view(0x1004, 3, 1024).unwrap(), 12);
+
+        // AAPCS64 sync bulk/resource signature admission
+        let mut s = sig(
+            vec![
+                ResKind::TypedSlice {
+                    elem: SliceElem::I32,
+                    role: ViewRole::Mut,
+                },
+                ResKind::CEnum(mode),
+            ],
+            ResourceForm::Fallible {
+                ctx: None,
+                out: Some(ResOut::I32),
+            },
+        );
+        s.typed_slices = true;
+        s.repr_c = true;
+        s.structured_error = Some(StructuredReturn::ResultI32);
+        assert!(s.validate().is_ok());
+        assert!(s.is_aapcs64_sync_bulk_or_resource());
     }
 }

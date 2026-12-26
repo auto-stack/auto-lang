@@ -4,7 +4,7 @@ use super::{AlignedBuf, DynRetBank, DynRetBits};
 use ace_foreign_contract::aggregate::{Lane, LinuxCall, Pass};
 use ace_foreign_contract::{
     plan::ProviderAbi,
-    resource::{ResKind, ResourceForm, ResourceSig},
+    resource::{ResKind, ResOut, ResourceForm, ResourceSig},
 };
 
 // MEMORY arguments may put all 16 admitted words on the stack.
@@ -26,11 +26,14 @@ impl Frame {
             ProviderAbi::Aapcs64 => 8,
             ProviderAbi::Win64 => return None,
         };
-        if !sig.is_sync_scalar() && !sig.is_linux_callback_or_async() {
+        if !sig.is_sync_scalar()
+            && !sig.is_linux_callback_or_async()
+            && !(abi == ProviderAbi::Aapcs64 && sig.is_aapcs64_sync_bulk_or_resource())
+        {
             return None;
         }
-        // A callback may expand into two GP arguments. Classify the
-        // flattened words, not the logical parameter at the same index.
+        // A callback or view/slice may expand into two GP arguments. Classify
+        // the flattened words, not the logical parameter at the same index.
         let mut floating = [false; 16];
         let mut explicit = 0;
         for p in &sig.params {
@@ -43,6 +46,9 @@ impl Frame {
             usize::from(matches!(
                 sig.form,
                 ResourceForm::Fallible { out: Some(_), .. }
+                    | ResourceForm::Pure {
+                        ret: ResOut::OwnedStr | ResOut::OwnedBytes
+                    }
             ))
         };
         debug_assert_eq!(words.len(), explicit + trailing);

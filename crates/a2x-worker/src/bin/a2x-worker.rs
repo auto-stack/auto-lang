@@ -570,6 +570,14 @@ struct ProviderDescriptor {
     pub lib: Option<String>,
     #[serde(default)]
     pub stamp: Option<String>,
+    #[serde(default)]
+    pub crate_name: Option<String>,
+    #[serde(default)]
+    pub target: Option<String>,
+    #[serde(default)]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub static_archive_sha256: Option<String>,
 }
 
 const PROVIDER_DESCRIPTOR_SCHEMA: &str = "plan1093.provider-descriptor/1";
@@ -712,26 +720,55 @@ fn load_prepared_foreign(
             .unwrap_or_else(|e| fail(&format!("a2x.foreign-source: {e}"))),
     )
     .unwrap_or_else(|e| fail(&format!("a2x.foreign-source: {e}")));
-    let manifest = auto_bindgen::rust_import::import(&provider_source)
-        .unwrap_or_else(|e| fail(&format!("a2x.foreign-import: {}: {}", e.code, e.message)));
-    let shim_source = auto_bindgen::rust_import::generate_shim(&manifest);
-    let provider_digest = auto_bindgen::rust_import::provider_digest(&provider_source);
-    let shim_digest = auto_bindgen::rust_import::shim_digest(&shim_source);
-    let expected = match manifest.target.as_str() {
-        auto_bindgen::rust_import::F0_LINUX_TARGET => auto_bindgen::rust_import::F0_LINUX_TARGET,
-        ace_foreign_contract::plan::LINUX_ARM_TARGET => {
-            ace_foreign_contract::plan::LINUX_ARM_TARGET
-        }
-        _ => auto_bindgen::rust_import::F0_TARGET,
-    };
-    let manual = auto_bindgen::rust_import::to_manual_manifest_for_target(
-        &manifest,
-        "f0-rust-provider/1",
-        &provider_digest,
-        &shim_digest,
-        expected,
-    )
-    .unwrap_or_else(|e| fail(&format!("a2x.foreign-manifest: {e}")));
+    let (manifest, manual, provider_digest, shim_digest) =
+        if let Some(crate_name) = descriptor.crate_name.as_deref() {
+            let mut cfg =
+                auto_bindgen::rust_auto_import::RustAutoImportConfig::new(&descriptor.provider);
+            if let Some(v) = &descriptor.version {
+                cfg.version = v.clone();
+            }
+            if let Some(t) = &descriptor.target {
+                cfg.target = t.clone();
+            }
+            let imported = auto_bindgen::rust_auto_import::import_rust_auto_for_crate(
+                &provider_source,
+                crate_name,
+                &cfg,
+            )
+            .unwrap_or_else(|e| fail(&format!("a2x.foreign-import: {}: {}", e.code, e.message)));
+            let provider_digest = auto_bindgen::rust_import::provider_digest(&provider_source);
+            let shim_digest = auto_bindgen::rust_import::shim_digest(&imported.shim_source);
+            (
+                imported.manifest,
+                imported.manual,
+                provider_digest,
+                shim_digest,
+            )
+        } else {
+            let manifest = auto_bindgen::rust_import::import(&provider_source)
+                .unwrap_or_else(|e| fail(&format!("a2x.foreign-import: {}: {}", e.code, e.message)));
+            let shim_source = auto_bindgen::rust_import::generate_shim(&manifest);
+            let provider_digest = auto_bindgen::rust_import::provider_digest(&provider_source);
+            let shim_digest = auto_bindgen::rust_import::shim_digest(&shim_source);
+            let expected = match manifest.target.as_str() {
+                auto_bindgen::rust_import::F0_LINUX_TARGET => {
+                    auto_bindgen::rust_import::F0_LINUX_TARGET
+                }
+                ace_foreign_contract::plan::LINUX_ARM_TARGET => {
+                    ace_foreign_contract::plan::LINUX_ARM_TARGET
+                }
+                _ => auto_bindgen::rust_import::F0_TARGET,
+            };
+            let manual = auto_bindgen::rust_import::to_manual_manifest_for_target(
+                &manifest,
+                "f0-rust-provider/1",
+                &provider_digest,
+                &shim_digest,
+                expected,
+            )
+            .unwrap_or_else(|e| fail(&format!("a2x.foreign-manifest: {e}")));
+            (manifest, manual, provider_digest, shim_digest)
+        };
     let rustc_identity = descriptor
         .rustc_identity
         .as_deref()
@@ -773,6 +810,22 @@ fn load_prepared_foreign(
             "a2x.foreign-artifact: prepared provider dll sha {actual} != declared {}",
             descriptor.artifact_sha256
         ));
+    }
+    if let Some(expected_lib_sha) = descriptor.static_archive_sha256.as_deref() {
+        let lib_path = out.join(&lib_name);
+        let actual_lib = sha256_hex(
+            &std::fs::read(&lib_path).unwrap_or_else(|e| {
+                fail(&format!(
+                    "a2x.foreign-artifact: read {}: {e}",
+                    lib_path.display()
+                ))
+            }),
+        );
+        if actual_lib != expected_lib_sha {
+            fail(&format!(
+                "a2x.foreign-artifact: prepared provider static archive sha {actual_lib} != declared {expected_lib_sha}"
+            ));
+        }
     }
     let authority = ace_foreign_contract::manual::HostAuthority {
         review_id: manual.review_id.clone(),
