@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1499
-status: executing
+status: archived
 feature_name: "M7 A4 · AA2R 奠基：纯 Auto 受检 HIR 消费、核心 Rust 发射器与离线工程生成"
 author: [Antigravity]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-a2r]
-current_step: 1
+current_step: 6
 total_steps: 6
 ---
 
@@ -73,16 +73,17 @@ Spark Linux ARM64（`aarch64-unknown-linux-gnu`）、Auto 语言（`aa2r/*.at`�
 
 ## 8. 执行步骤
 
-- [ ] T-01 work · 审计 `aac/hir/` 产物格式与 `crates/a2x-rust` 核心语义对齐点（溢出、保留字、记录/枚举布局），冻结 `aa2r/` 接口。
-- [ ] T-02 work · 实现 `aa2r/core/hir_input.at`、`aa2r/core/rust_emit.at`、`aa2r/core/project_emit.at` 与 `aa2r/driver/aa2r_main.at`。
-- [ ] T-03 work · 接入 Spark ARM64 原生编译与换目录离线 `rustc`/`cargo` 编译运行对拍测试（含确定性与坏 HIR 负控）。
-- [ ] T-04 work · 跑通全部单测（`<= 10s`）与 `aace-module-dependencies.py --check`，提交专树 `plan-1499-dev`（`.wt/lang-1499`）。
-- [ ] T-05 review · 同树独立复审纯 Auto 实现、零回调 `ace-a2x-rust`、离线编译运行结果与负控，提交 `docs/reviews/plan-1499.md`。
-- [ ] T-06 merge · 变基跑通受影响固定组并集，合回 `master`，发布报告并归档清理。
+- [x] T-01 work · 审计 `aac/hir/` 产物格式与 `crates/a2x-rust` 核心语义对齐点（溢出、保留字、记录/枚举布局），冻结 `aa2r/` 接口。
+- [x] T-02 work · 实现 `aa2r/core/hir_input.at`、`aa2r/core/rust_emit.at`、`aa2r/core/project_emit.at` 与 `aa2r/driver/aa2r_main.at`。
+- [x] T-03 work · 接入 Spark ARM64 原生编译与换目录离线 `rustc`/`cargo` 编译运行对拍测试（含确定性与坏 HIR 负控）。
+- [x] T-04 work · 跑通全部单测（`<= 10s`）与 `aace-module-dependencies.py --check`，提交专树 `plan-1499-dev`（`.wt/lang-1499`）。
+- [x] T-05 review · 同树独立复审纯 Auto 实现、零回调 `ace-a2x-rust`、离线编译运行结果与负控，提交 `docs/reviews/plan-1499.md`。
+- [x] T-06 merge · 变基跑通受影响固定组并集，合回 `master`，发布报告并归档清理。
 
 ## 9. 复审记录
 
 - `stage: new` · `PLAN-1499 r1` · `outcome: pass` · `next: work`（待 `PLAN-1496` 冻结模块守卫后启动）。
+- `stage: final` · `PLAN-1499 r1` · `reviewed_commit: 55d1fae46f`（变基合入 `2bf8229e86` / `69767a8927`）· `outcome: pass` · [复审记录](../reviews/plan-1499.md) · [交付报告](../reports/plan-1499.md)。
 
 ## 10. 待澄清事项
 
