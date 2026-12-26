@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1473
-status: drafting
+status: executing
 feature_name: "M6 B2 · AAPCS64 混合标量与聚合三端实测"
 author: [Codex]
 created_at: 2026-12-26
