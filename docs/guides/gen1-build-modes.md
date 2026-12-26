@@ -1,6 +1,6 @@
 # Gen1 的 debug 与 release 构建模式（PLAN-1449）
 
-[PLAN-1449](../plans/1449-m4-aace-gen1-build-modes.md) · [Design 78 §2.2](../design/78-v06-aace-and-product-architecture.md#m4-gen1) · [M4 第五批路线](../design/strategy/v06-m4-delivery-roadmap.md#gen1) · [服务边界 SD-01](../specs/auto-ac/aac-service-boundary.md#plan-1449-gen1-debug-与-release-构建模式真实消费与同源差分2026-12-24) · [1406 原路径](../plans/archive/1406-m35-spark-aac-native.md) · [1447 预制缓存](gen1-preparation-cache.md) · [1448 直接 AC 探针](gen1-direct-ac.md)
+[PLAN-1449](../plans/archive/1449-m4-aace-gen1-build-modes.md) · [Design 78 §2.2](../design/78-v06-aace-and-product-architecture.md#m4-gen1) · [M4 第五批路线](../design/strategy/v06-m4-delivery-roadmap.md#gen1) · [服务边界 SD-01](../specs/auto-ac/aac-service-boundary.md#plan-1449-gen1-debug-与-release-构建模式真实消费与同源差分2026-12-24) · [1406 原路径](../plans/archive/1406-m35-spark-aac-native.md) · [1447 预制缓存](gen1-preparation-cache.md) · [1448 直接 AC 探针](gen1-direct-ac.md)
 
 本标准适用于 Spark Linux ARM64（`aarch64-unknown-linux-gnu`）的 Gen1 编译入口制备与消费。只提供两种公开构建模式：`debug` 与 `release`。模式只选择 **Gen0 怎样生成 Gen1**，与产品实现选择（RACE/AACE）、前端配置和用户程序执行目标相互独立；制备清单分别记录这些轴，不把模式名称当作后端名称。
 
