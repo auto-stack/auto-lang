@@ -29,11 +29,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use ace_av_core::contract::{ExecOutcome, Value as AvValue};
-use ace_av_core::mir::{MirGlobal, MirType};
-use ace_av_core::program_snapshot::ProgramSnapshot;
-use ace_av_core::{CancelFlag, ExecLimits};
 use auto_host_runtime::ace_impl::AceImplChoice;
+use auto_host_runtime::inprocess_contract::{
+    DispatchBudget, InProcessServiceMetrics, InstanceTicket, PublisherIdentity,
+    ResultTransferPolicy, ServiceArg, ServiceValue,
+};
 use auto_host_runtime::service_authority::{
     AuthorityError, HostAuthorityRegistry, PermitGrantRequest, PermitOperation, PermitScope,
     PermitVerifyTarget, ServiceExecPermit,
@@ -58,6 +58,9 @@ use auto_host_runtime::service_session::{
 pub use auto_host_runtime::service_session::{
     M5CheckProjection, M5DiagRow, M5PublishRow, M5SessionReply, ParsedM5ResultBlock,
     CONFIG_COMPONENT, CONFIG_ORDINARY, M5PS_PROTOCOL,
+};
+use auto_lang_ace_host::inprocess_service::{
+    artifact_from_m4ce_publication, AdmittedServiceUnit, InProcessServiceHost, M4ceHandlerInput,
 };
 use serde_json::{json, Value as Json};
 
@@ -1319,136 +1322,53 @@ fn parse_json_range(v: &Json) -> Option<(usize, usize)> {
     Some((a, b))
 }
 
-/// Links a real `M4CE/1` published ABC payload into an executable `ProgramSnapshot`
-/// (same real admission/verification path as `m4-checked-events-consumer.rs`).
-pub fn link_published_abc(publication: &Json) -> Result<ProgramSnapshot, String> {
-    if publication["status"].as_str() != Some("ok") {
-        return Err(format!(
-            "publication-not-ok: {}",
-            publication["message"].as_str().unwrap_or("no publication")
-        ));
-    }
-    let hex = publication["abc_hex"]
-        .as_str()
-        .ok_or_else(|| "publication lacks abc_hex".to_string())?;
-    if hex.is_empty() || hex.len() % 2 != 0 {
-        return Err("publication abc_hex invalid".into());
-    }
-    let bytes: Vec<u8> = (0..hex.len() / 2)
-        .map(|i| {
-            u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16)
-                .map_err(|e| format!("abc hex decode: {e}"))
-        })
-        .collect::<Result<_, _>>()?;
-    let decoded = ace_av_core::decode_abc(&bytes).map_err(|e| format!("decode abc: {e:?}"))?;
-    let schema = match decoded.profile {
-        ace_av_core::contract::ABC_PROFILE_COLLECTIONS => {
-            ace_av_core::contract::MIR_COLLECTIONS_SCHEMA
-        }
-        ace_av_core::contract::ABC_PROFILE_OWNED => ace_av_core::contract::MIR_OWNED_SCHEMA,
-        ace_av_core::contract::ABC_PROFILE_CLOSURES => ace_av_core::contract::MIR_CLOSURES_SCHEMA,
-        ace_av_core::contract::ABC_PROFILE_DYNAMIC => ace_av_core::contract::MIR_DYNAMIC_SCHEMA,
-        _ => ace_av_core::contract::MIR_DATA_SCHEMA,
+/// PLAN-1476: Admit a real `M4CE/1` published ABC payload through the
+/// production `auto_lang_ace_host::inprocess_service::InProcessServiceHost`
+/// entry point (verifying publisher identity, source/config/request, ABC
+/// BLAKE3, decoded module owner, export signatures, global slot types and
+/// mutability, and init functions without exposing `ProgramSnapshot` or `AvValue`).
+fn admit_m4ce_bundle(
+    host: &InProcessServiceHost,
+    bundle: &CheckedEventsBundle,
+) -> Result<AdmittedServiceUnit, String> {
+    let publisher = PublisherIdentity {
+        publisher_id: M4CE_CHECKER.to_string(),
+        compiler_digest: bundle.identity.compiler.clone(),
+        package_digest: bundle.identity.package.clone(),
+        checker_id: bundle.identity.checker.clone(),
     };
-    let owner = ace_av_core::mir::OwnerScope {
-        schema: schema.into(),
-        module: decoded.module.owner.module.clone(),
-    };
-    let loaded =
-        ace_av_core::verify_abc(decoded, &owner).map_err(|e| format!("verify abc: {e:?}"))?;
-    let int_type = loaded
-        .module()
-        .types
+    let handlers: Vec<M4ceHandlerInput> = bundle
+        .handlers
         .iter()
-        .position(|t| *t == MirType::I32)
-        .ok_or_else(|| "published module has no i32 type".to_string())?;
-
-    let globals_list = publication["globals"]
-        .as_array()
-        .ok_or_else(|| "publication lacks globals".to_string())?;
-    let mut globals: Vec<MirGlobal> = Vec::new();
-    let mut init_names: Vec<String> = Vec::new();
-    for g in globals_list {
-        let Some(line) = g.as_str() else {
-            continue;
-        };
-        if let Some(rest) = line.strip_prefix("global ") {
-            let mut words = rest.split_whitespace();
-            let name_cell = words.next().ok_or("global missing name")?;
-            let lane = words.next().ok_or("global missing lane")?;
-            let mutable = words.next() == Some("mut");
-            let (name, cell_s) = name_cell
-                .rsplit_once('#')
-                .ok_or_else(|| format!("global missing #cell: {name_cell}"))?;
-            let cell: usize = cell_s.parse().map_err(|e| format!("cell index: {e}"))?;
-            if lane != "int" {
-                return Err(format!("unsupported global cell lane `{lane}`"));
-            }
-            if globals.len() <= cell {
-                globals.resize(
-                    cell + 1,
-                    MirGlobal {
-                        name: String::new(),
-                        ty: int_type as u32,
-                        mutable,
-                    },
-                );
-            }
-            globals[cell] = MirGlobal {
-                name: name.to_string(),
-                ty: int_type as u32,
-                mutable,
-            };
-        } else if let Some(rest) = line.strip_prefix("init ") {
-            let index: usize = rest.parse().map_err(|e| format!("init index: {e}"))?;
-            let func = loaded
-                .module()
-                .funcs
-                .get(index)
-                .ok_or("init index out of bounds")?;
-            init_names.push(func.name.clone());
-        }
-    }
-    if init_names.is_empty() {
-        return Err("publication has no init function".into());
-    }
-    let mut mir = loaded.module().clone();
-    mir.globals = globals.clone();
-    let units = ace_av::cache::split_units(&mir).map_err(|e| format!("split units: {e}"))?;
-    let mut codes = Vec::with_capacity(units.len());
-    for unit in units {
-        let verified = ace_av_core::verify_mir(&unit).map_err(|e| format!("verify mir: {e:?}"))?;
-        let abc =
-            ace_av_core::encode_abc(verified.module()).map_err(|e| format!("encode abc: {e:?}"))?;
-        let decoded =
-            ace_av_core::decode_abc(&abc.to_flat()).map_err(|e| format!("decode unit: {e:?}"))?;
-        let unit_loaded = ace_av_core::verify_abc(decoded, &verified.module().owner)
-            .map_err(|e| format!("verify unit: {e:?}"))?;
-        codes.push(Arc::new(
-            ace_av_core::function_code::FunctionCode::admit_unit(unit_loaded, 1)
-                .map_err(|e| format!("admit unit: {e}"))?,
-        ));
-    }
-    let entry = init_names[0].clone();
-    let span_count = codes.len();
-    let spans = ace_av_core::span_map::SpanSegments::default();
-    ProgramSnapshot::link_with_globals(
-        codes,
-        &entry,
-        1,
-        vec![spans; span_count],
-        globals,
-        &init_names,
+        .map(|h| M4ceHandlerInput {
+            msg: h.msg.clone(),
+            row: h.row,
+            param_types: h.params.iter().map(|p| p.ty.clone()).collect(),
+        })
+        .collect();
+    let generation = u64::try_from(bundle.generation)
+        .map_err(|_| format!("invalid generation {}", bundle.generation))?;
+    let (artifact, expectation) = artifact_from_m4ce_publication(
+        publisher,
+        &bundle.snapshot,
+        CONFIG_COMPONENT,
+        &bundle.request_id,
+        generation,
+        format!("app::{}", bundle.component),
+        &bundle.publication,
+        &handlers,
     )
-    .map_err(|e| format!("link published snapshot: {e}"))
+    .map_err(|e| e.to_string())?;
+    host.admit_artifact(&artifact, &expectation)
+        .map_err(|e| e.to_string())
 }
 
-fn read_i32_globals(snap: &ProgramSnapshot) -> Result<Vec<i32>, String> {
-    snap.global_cells()
+fn service_values_to_i32s(values: Vec<ServiceValue>) -> Result<Vec<i32>, String> {
+    values
         .into_iter()
-        .map(|v| match v {
-            AvValue::I32(n) => Ok(n),
-            other => Err(format!("unexpected non-i32 global value: {other:?}")),
+        .map(|v| {
+            v.as_i32()
+                .ok_or_else(|| format!("unexpected non-i32 global value: {v:?}"))
         })
         .collect()
 }
@@ -1650,7 +1570,7 @@ pub struct AgeDispatchTicket {
 }
 
 struct AgeInstanceState {
-    runtime: ProgramSnapshot,
+    ticket: InstanceTicket,
     dispatch_count: u64,
 }
 
@@ -1659,6 +1579,7 @@ pub struct AgeHostAdapter {
     active_session_seq: i64,
     active_snapshot: String,
     active_bundle: Option<CheckedEventsBundle>,
+    inprocess: InProcessServiceHost,
     instances: BTreeMap<String, AgeInstanceState>,
     rejected_dispatches: u64,
     published_generations: u64,
@@ -1671,10 +1592,15 @@ impl AgeHostAdapter {
             active_session_seq: 0,
             active_snapshot: String::new(),
             active_bundle: None,
+            inprocess: InProcessServiceHost::new(),
             instances: BTreeMap::new(),
             rejected_dispatches: 0,
             published_generations: 0,
         }
+    }
+
+    pub fn inprocess_metrics(&self) -> InProcessServiceMetrics {
+        self.inprocess.metrics()
     }
 
     pub fn active_generation(&self) -> i64 {
@@ -1826,16 +1752,29 @@ impl AgeHostAdapter {
                 bundle.generation, self.active_generation
             ));
         }
+        let unit = admit_m4ce_bundle(&self.inprocess, bundle)?;
         let mut new_instances = BTreeMap::new();
         for id in instance_ids {
-            let runtime = link_published_abc(&bundle.publication)?;
+            let ticket = self
+                .inprocess
+                .replace_instance(id, &unit)
+                .map_err(|e| e.to_string())?;
             new_instances.insert(
                 (*id).to_string(),
                 AgeInstanceState {
-                    runtime,
+                    ticket,
                     dispatch_count: 0,
                 },
             );
+        }
+        let stale_ids: Vec<String> = self
+            .instances
+            .keys()
+            .filter(|id| !new_instances.contains_key(*id))
+            .cloned()
+            .collect();
+        for old_id in stale_ids {
+            let _ = self.inprocess.destroy_instance(&old_id);
         }
         self.active_generation = bundle.generation;
         self.active_session_seq = session_reply.seq;
@@ -1851,7 +1790,11 @@ impl AgeHostAdapter {
             .instances
             .get(instance_id)
             .ok_or_else(|| format!("age-unknown-instance: `{instance_id}`"))?;
-        read_i32_globals(&inst.runtime)
+        let vals = self
+            .inprocess
+            .read_globals(&inst.ticket)
+            .map_err(|e| e.to_string())?;
+        service_values_to_i32s(vals)
     }
 
     pub fn dispatch_count(&self, instance_id: &str) -> u64 {
@@ -1861,8 +1804,9 @@ impl AgeHostAdapter {
             .unwrap_or(0)
     }
 
-    /// PLAN-1478: Full-scope authorized AGE event dispatch gated by
-    /// `auto_host_runtime::service_authority::HostAuthorityRegistry`.
+    /// PLAN-1478 + PLAN-1476: Full-scope authorized AGE event dispatch gated by
+    /// `auto_host_runtime::service_authority::HostAuthorityRegistry` and
+    /// executed through production `InProcessServiceHost::dispatch`.
     #[allow(clippy::too_many_arguments)]
     pub fn dispatch_authorized(
         &mut self,
@@ -1902,11 +1846,7 @@ impl AgeHostAdapter {
                 self.active_snapshot, target.source_snapshot_hash
             ));
         }
-        if let Err(err) = registry.consume(permit, target) {
-            self.rejected_dispatches += 1;
-            return Err(err.to_string());
-        }
-        self.dispatch_unchecked_permit(instance_id, msg, args, ticket)
+        self.dispatch_via_inprocess(registry, permit, target, instance_id, msg, args, ticket)
     }
 
     /// Pre-enqueue checked event dispatch with strict authorization, generation,
@@ -1923,11 +1863,41 @@ impl AgeHostAdapter {
             self.rejected_dispatches += 1;
             return Err(err);
         }
-        self.dispatch_unchecked_permit(instance_id, msg, args, ticket)
+        let gen_u64 = u64::try_from(self.active_generation).unwrap_or(0);
+        let bridge_registry = HostAuthorityRegistry::new();
+        let bridge_scope = PermitScope {
+            holder: permit.holder.clone(),
+            operation: PermitOperation::AgeDispatch,
+            impl_choice: AceImplChoice::Auto,
+            connection_gen: 1,
+            session_id: format!("{}:legacy", permit.holder),
+            open_gen: 1,
+            instance_id: instance_id.to_string(),
+            source_snapshot_hash: self.active_snapshot.clone(),
+            published_result_gen: gen_u64,
+            candidate_artifact_digest: None,
+        };
+        let bridge_target = PermitVerifyTarget::from_scope(&bridge_scope);
+        let bridge_permit = bridge_registry
+            .grant(PermitGrantRequest::new(bridge_scope))
+            .map_err(|e| e.to_string())?;
+        self.dispatch_via_inprocess(
+            &bridge_registry,
+            &bridge_permit,
+            &bridge_target,
+            instance_id,
+            msg,
+            args,
+            ticket,
+        )
     }
 
-    fn dispatch_unchecked_permit(
+    #[allow(clippy::too_many_arguments)]
+    fn dispatch_via_inprocess(
         &mut self,
+        registry: &HostAuthorityRegistry,
+        permit: &ServiceExecPermit,
+        target: &PermitVerifyTarget,
         instance_id: &str,
         msg: &str,
         args: &[AgeArg],
@@ -1975,10 +1945,10 @@ impl AgeHostAdapter {
                 ));
             }
         }
-        let values: Vec<AvValue> = args
+        let service_args: Vec<ServiceArg<'_>> = args
             .iter()
             .map(|a| match a {
-                AgeArg::Int(n) => Ok(AvValue::I32(*n)),
+                AgeArg::Int(n) => Ok(ServiceArg::I32(*n)),
                 AgeArg::Str(_) => {
                     Err("age-av-scalar-only: str runtime arg unsupported".to_string())
                 }
@@ -1988,22 +1958,24 @@ impl AgeHostAdapter {
             .instances
             .get_mut(instance_id)
             .ok_or_else(|| format!("age-unknown-instance: `{instance_id}`"))?;
-        let (outcome, _) = ace_av_core::execute_program_entry_at(
-            &inst.runtime,
-            &format!("d{}", handler.row),
-            &ExecLimits::default(),
-            &CancelFlag::default(),
-            &values,
-        );
-        match outcome {
-            ExecOutcome::Success { .. } => {
+        match self.inprocess.dispatch(
+            registry,
+            permit,
+            target,
+            &inst.ticket,
+            msg,
+            &service_args,
+            ResultTransferPolicy::BorrowOnly,
+            &DispatchBudget::default(),
+        ) {
+            Ok(outcome) => {
                 inst.dispatch_count += 1;
-                read_i32_globals(&inst.runtime)
+                service_values_to_i32s(outcome.globals_snapshot)
             }
-            other => Err(format!(
-                "age-av-exec-failed: `{msg}` d{}: {other:?}",
-                handler.row
-            )),
+            Err(err) => {
+                self.rejected_dispatches += 1;
+                Err(err.to_string())
+            }
         }
     }
 }
@@ -2028,10 +2000,11 @@ pub struct CompiledComponentVersion {
     pub hold_token: i64,
     pub snapshot: String,
     pub sends: Vec<BoundComponentSend>,
-    runtime: ProgramSnapshot,
+    ticket: InstanceTicket,
 }
 
 pub struct ComponentHostAdapter {
+    inprocess: InProcessServiceHost,
     last_good: Option<CompiledComponentVersion>,
     refusals: u64,
     published_versions: u64,
@@ -2041,11 +2014,16 @@ pub struct ComponentHostAdapter {
 impl ComponentHostAdapter {
     pub fn new() -> Self {
         Self {
+            inprocess: InProcessServiceHost::new(),
             last_good: None,
             refusals: 0,
             published_versions: 0,
             executions: AtomicU64::new(0),
         }
+    }
+
+    pub fn inprocess_metrics(&self) -> InProcessServiceMetrics {
+        self.inprocess.metrics()
     }
 
     pub fn last_good_generation(&self) -> Option<i64> {
@@ -2076,8 +2054,8 @@ impl ComponentHostAdapter {
         self.executions.load(Ordering::Relaxed)
     }
 
-    /// PLAN-1478: Pre-publish authority gate for adopting a compiled component
-    /// version. Re-verifies permit BEFORE updating `last_good`.
+    /// PLAN-1478 + PLAN-1476: Pre-publish authority gate for adopting a compiled
+    /// component version. Re-verifies permit BEFORE updating `last_good`.
     #[allow(clippy::too_many_arguments)]
     pub fn compile_from_session_authorized(
         &mut self,
@@ -2094,18 +2072,20 @@ impl ComponentHostAdapter {
             self.refusals += 1;
             return Err(err.to_string());
         }
-        self.compile_from_session(
+        self.compile_from_session_inner(
             snap,
             session_reply,
             hold_token,
             checked,
             required_author_sends,
+            Some(&target.instance_id),
         )
     }
 
     /// Binds every checked send strictly by author byte range & exact author
     /// slice (no string re-parsing fallback!), emits bound Rust dispatch code,
-    /// and links the real published ABC. Any failure leaves `last_good` untouched.
+    /// and admits the real published ABC through `InProcessServiceHost`.
+    /// Any failure leaves `last_good` untouched.
     pub fn compile_from_session(
         &mut self,
         snap: &ProjectSnapshot,
@@ -2113,6 +2093,25 @@ impl ComponentHostAdapter {
         hold_token: i64,
         checked: &M4ceOutcome,
         required_author_sends: &[(usize, usize)],
+    ) -> Result<(), String> {
+        self.compile_from_session_inner(
+            snap,
+            session_reply,
+            hold_token,
+            checked,
+            required_author_sends,
+            None,
+        )
+    }
+
+    fn compile_from_session_inner(
+        &mut self,
+        snap: &ProjectSnapshot,
+        session_reply: &M5SessionReply,
+        hold_token: i64,
+        checked: &M4ceOutcome,
+        required_author_sends: &[(usize, usize)],
+        bound_instance_id: Option<&str>,
     ) -> Result<(), String> {
         let sess_env = match project_m5ps_reply_envelope(
             session_reply,
@@ -2237,21 +2236,26 @@ impl ComponentHostAdapter {
             self.refusals += 1;
             return Err("component-duplicate-send-span".into());
         }
-        let runtime = link_published_abc(&bundle.publication)?;
+        let unit = admit_m4ce_bundle(&self.inprocess, bundle)?;
+        let inst_id = bound_instance_id.unwrap_or(bundle.instance.as_str());
+        let ticket = self
+            .inprocess
+            .replace_instance(inst_id, &unit)
+            .map_err(|e| e.to_string())?;
         self.last_good = Some(CompiledComponentVersion {
             generation: bundle.generation,
             session_seq: session_reply.seq,
             hold_token,
             snapshot: bundle.snapshot.clone(),
             sends: bound,
-            runtime,
+            ticket,
         });
         self.published_versions += 1;
         Ok(())
     }
 
-    /// PLAN-1478: Full-scope authorized component send execution gated by
-    /// `auto_host_runtime::service_authority::HostAuthorityRegistry`.
+    /// PLAN-1478 + PLAN-1476: Full-scope authorized component send execution
+    /// gated by `HostAuthorityRegistry` and dispatched via `InProcessServiceHost`.
     pub fn trigger_bound_send_authorized(
         &self,
         registry: &HostAuthorityRegistry,
@@ -2281,14 +2285,11 @@ impl ComponentHostAdapter {
                 ver.snapshot, target.source_snapshot_hash
             ));
         }
-        registry
-            .consume(permit, target)
-            .map_err(|e| e.to_string())?;
-        self.trigger_bound_send_unchecked_permit(ver, send_index)
+        self.trigger_bound_send_via_inprocess(ver, registry, permit, target, send_index)
     }
 
-    /// PLAN-1478 / UI-296: Candidate-artifact-bound verification execution for a
-    /// generated component product without depending on PLAN-1476's ABC entry.
+    /// PLAN-1478 / UI-296 + PLAN-1476: Candidate-artifact-bound verification
+    /// execution for a generated component product via `InProcessServiceHost`.
     pub fn verify_generated_product_authorized(
         &self,
         registry: &HostAuthorityRegistry,
@@ -2325,10 +2326,7 @@ impl ComponentHostAdapter {
                 ver.snapshot, target.source_snapshot_hash
             ));
         }
-        registry
-            .consume(permit, target)
-            .map_err(|e| e.to_string())?;
-        self.trigger_bound_send_unchecked_permit(ver, send_index)
+        self.trigger_bound_send_via_inprocess(ver, registry, permit, target, send_index)
     }
 
     /// Executes a bound component button send (with literal int args) through
@@ -2343,19 +2341,46 @@ impl ComponentHostAdapter {
             .as_ref()
             .ok_or_else(|| "component-no-compiled-version".to_string())?;
         permit.verify_for(ver.generation)?;
-        self.trigger_bound_send_unchecked_permit(ver, send_index)
+        let gen_u64 = u64::try_from(ver.generation).unwrap_or(0);
+        let bridge_registry = HostAuthorityRegistry::new();
+        let bridge_scope = PermitScope {
+            holder: permit.holder.clone(),
+            operation: PermitOperation::ComponentExecute,
+            impl_choice: AceImplChoice::Auto,
+            connection_gen: 1,
+            session_id: format!("{}:legacy", permit.holder),
+            open_gen: 1,
+            instance_id: ver.ticket.instance_id().to_string(),
+            source_snapshot_hash: ver.snapshot.clone(),
+            published_result_gen: gen_u64,
+            candidate_artifact_digest: None,
+        };
+        let bridge_target = PermitVerifyTarget::from_scope(&bridge_scope);
+        let bridge_permit = bridge_registry
+            .grant(PermitGrantRequest::new(bridge_scope))
+            .map_err(|e| e.to_string())?;
+        self.trigger_bound_send_via_inprocess(
+            ver,
+            &bridge_registry,
+            &bridge_permit,
+            &bridge_target,
+            send_index,
+        )
     }
 
-    fn trigger_bound_send_unchecked_permit(
+    fn trigger_bound_send_via_inprocess(
         &self,
         ver: &CompiledComponentVersion,
+        registry: &HostAuthorityRegistry,
+        permit: &ServiceExecPermit,
+        target: &PermitVerifyTarget,
         send_index: usize,
     ) -> Result<Vec<i32>, String> {
         let send = ver
             .sends
             .get(send_index)
             .ok_or_else(|| format!("component-send-index-oob: {send_index}"))?;
-        let mut values = Vec::new();
+        let mut service_args = Vec::new();
         for (slice, ty, _) in &send.args {
             if ty != "int" {
                 return Err(format!("component-trigger-unsupported-type: `{ty}`"));
@@ -2363,22 +2388,23 @@ impl ComponentHostAdapter {
             let n: i32 = slice
                 .parse()
                 .map_err(|_| format!("component-trigger-non-literal-int: `{slice}`"))?;
-            values.push(AvValue::I32(n));
+            service_args.push(ServiceArg::I32(n));
         }
-        let (outcome, _) = ace_av_core::execute_program_entry_at(
-            &ver.runtime,
-            &format!("d{}", send.handler_row),
-            &ExecLimits::default(),
-            &CancelFlag::default(),
-            &values,
-        );
-        match outcome {
-            ExecOutcome::Success { .. } => {
-                self.executions.fetch_add(1, Ordering::Relaxed);
-                read_i32_globals(&ver.runtime)
-            }
-            other => Err(format!("component-av-exec-failed: {other:?}")),
-        }
+        let outcome = self
+            .inprocess
+            .dispatch(
+                registry,
+                permit,
+                target,
+                &ver.ticket,
+                &send.msg,
+                &service_args,
+                ResultTransferPolicy::BorrowOnly,
+                &DispatchBudget::default(),
+            )
+            .map_err(|e| e.to_string())?;
+        self.executions.fetch_add(1, Ordering::Relaxed);
+        service_values_to_i32s(outcome.globals_snapshot)
     }
 
     pub fn observe(&self) -> Result<Vec<i32>, String> {
@@ -2386,7 +2412,11 @@ impl ComponentHostAdapter {
             .last_good
             .as_ref()
             .ok_or_else(|| "component-no-compiled-version".to_string())?;
-        read_i32_globals(&ver.runtime)
+        let vals = self
+            .inprocess
+            .read_globals(&ver.ticket)
+            .map_err(|e| e.to_string())?;
+        service_values_to_i32s(vals)
     }
 }
 
@@ -6500,6 +6530,187 @@ sys.exit(proc.wait())
         assert_eq!(client.shutdown().exit_code, Some(0));
         record_timing(
             "p1478_v02_revocation_reconnect_post_cancel_late_arrival_and_hold_separation",
+            started,
+        );
+    }
+
+    /// PLAN-1476 V-01 / AC-01: Real `M5PS/1` + `M4CE/1` Panel dual instances
+    /// executing the SAME verified ABC through the production
+    /// `auto_lang_ace_host::inprocess_service::InProcessServiceHost` entry point.
+    ///
+    /// Proves:
+    ///   * Instance A: `Add(7)` -> `[7, 0, 7]`, `Add(5)` -> `[12, 0, 5]`.
+    ///   * Instance B: remains `[0, 0, 0]` (strict state isolation).
+    ///   * In-process execution counters increment (`inprocess_dispatches == 2`,
+    ///     `last_av_execution_seq > 0`), while AFTER preparation each dispatch
+    ///     spawns **0** external processes (`m4ce.calls()` unchanged,
+    ///     `external_process_spawns == 0`).
+    ///   * Check-only payload (`M5PS/1` diagnostics without executable ABC) is
+    ///     rejected before instantiation.
+    #[test]
+    fn p1476_v01_panel_dual_instances_inprocess_and_zero_spawns() {
+        use auto_host_runtime::inprocess_contract::{
+            ArtifactPayloadKind, PublishedServiceArtifact, TrustedServiceExpectation,
+        };
+        use auto_host_runtime::service_session::{CheckOutcome, ReleaseOutcome};
+
+        let started = Instant::now();
+        let tools = tools();
+        let scratch = ScratchDir::new("p1476-v01-panel");
+        let snap_root = scratch.path().join("snaps");
+        let m4ce_state = scratch.path().join("m4ce");
+        std::fs::create_dir_all(&snap_root).unwrap();
+
+        let prepared =
+            PreparedM5psFrontend::load(&tools.m5ps_component.dir, CONFIG_COMPONENT).unwrap();
+        let cfg = ServiceSessionConfig::new(&tools.m5ps_tool, prepared, &snap_root).unwrap();
+        let mut client = ServiceSessionClient::spawn(cfg).unwrap();
+        let mut sess = client.open_session("p1476-v01-panel").unwrap();
+        let sess_id = sess.identity();
+
+        let mut m4ce = M4ceClient::new(
+            &tools.m4ce_tool,
+            &tools.m4ce_gen1,
+            tools.m4ce_identity.clone(),
+            &m4ce_state,
+        );
+
+        let s1 = ProjectSnapshot::new(
+            "p1476-panel-g1",
+            "app",
+            "main.at",
+            CONFIG_COMPONENT,
+            1,
+            vec![SourceFile::new("main.at", 1, 1, PANEL_G1_GOOD)],
+        );
+        let pub1 = match client.check(&mut sess, &s1.to_session_snapshot()).unwrap() {
+            CheckOutcome::Published(p) => p,
+            CheckOutcome::Refused(r) => panic!("expected clean gen-1 publish, got {r:?}"),
+        };
+        let hold1 = client.hold(&sess).unwrap();
+        let c1 = m4ce.check(&s1, "Panel", "panel-a", None, &[]).unwrap();
+        let m4ce_calls_after_prep = m4ce.calls();
+        assert_eq!(m4ce_calls_after_prep, 1);
+
+        let registry = HostAuthorityRegistry::new();
+        let snap1_hash = s1.m4ce_snapshot_digest();
+        let req_a = PermitGrantRequest::for_session(
+            &sess_id,
+            PermitOperation::AgeDispatch,
+            1,
+            "inst-a",
+            &snap1_hash,
+            1,
+        );
+        let target_a = PermitVerifyTarget::from_scope(&req_a.scope);
+        let permit_a = registry.grant(req_a).unwrap();
+
+        let mut age = AgeHostAdapter::new();
+        let t1 = age
+            .adopt_checked_generation_authorized(
+                &registry,
+                &permit_a,
+                &target_a,
+                &pub1.reply,
+                &c1,
+                &["inst-a", "inst-b"],
+            )
+            .unwrap();
+
+        // Dispatch 1 on Instance A: Add(7) -> [7, 0, 7]
+        let g1 = age
+            .dispatch_authorized(
+                &registry,
+                &permit_a,
+                &target_a,
+                "inst-a",
+                "Add",
+                &[AgeArg::Int(7)],
+                &t1,
+            )
+            .unwrap();
+        assert_eq!(g1, vec![7, 0, 7]);
+        let seq1 = age.inprocess_metrics().last_av_execution_seq;
+        assert!(seq1 > 0);
+
+        // Dispatch 2 on Instance A: Add(5) -> [12, 0, 5]
+        let g2 = age
+            .dispatch_authorized(
+                &registry,
+                &permit_a,
+                &target_a,
+                "inst-a",
+                "Add",
+                &[AgeArg::Int(5)],
+                &t1,
+            )
+            .unwrap();
+        assert_eq!(g2, vec![12, 0, 5]);
+        let seq2 = age.inprocess_metrics().last_av_execution_seq;
+        assert!(seq2 > seq1);
+
+        // Instance B stays strictly isolated at [0, 0, 0]
+        assert_eq!(age.observe("inst-b").unwrap(), vec![0, 0, 0]);
+        assert_eq!(age.dispatch_count("inst-a"), 2);
+        assert_eq!(age.dispatch_count("inst-b"), 0);
+
+        // Zero external processes spawned during in-process dispatches!
+        assert_eq!(m4ce.calls(), m4ce_calls_after_prep);
+        let metrics = age.inprocess_metrics();
+        assert_eq!(metrics.inprocess_dispatches, 2);
+        assert_eq!(metrics.external_process_spawns, 0);
+        assert_eq!(metrics.live_instances, 2);
+        assert_eq!(metrics.active_call_leases, 0);
+
+        // Check-only diagnostic payload (no ABC) MUST be rejected before instantiation.
+        let check_only_host = InProcessServiceHost::new();
+        let pub_id = PublisherIdentity {
+            publisher_id: M4CE_CHECKER.to_string(),
+            compiler_digest: tools.m4ce_identity.compiler.clone(),
+            package_digest: tools.m4ce_identity.package.clone(),
+            checker_id: tools.m4ce_identity.checker.clone(),
+        };
+        let check_only_art = PublishedServiceArtifact {
+            publisher: pub_id.clone(),
+            source_snapshot_hash: snap1_hash.clone(),
+            config_id: CONFIG_COMPONENT.to_string(),
+            request_id: "check-only-req".to_string(),
+            generation: 1,
+            module_owner: "app".to_string(),
+            payload: ArtifactPayloadKind::CheckOnlyDiagnostics { diag_count: 0 },
+            globals: Vec::new(),
+            exports: Vec::new(),
+            inits: Vec::new(),
+        };
+        let check_only_exp = TrustedServiceExpectation {
+            expected_publisher: pub_id,
+            expected_source_snapshot_hash: snap1_hash,
+            expected_config_id: CONFIG_COMPONENT.to_string(),
+            expected_request_id: "check-only-req".to_string(),
+            expected_generation: 1,
+            expected_module_owner: "app".to_string(),
+            expected_abc_blake3: None,
+            required_globals: Vec::new(),
+            required_exports: Vec::new(),
+            require_init: false,
+        };
+        assert_eq!(
+            check_only_host
+                .admit_artifact(&check_only_art, &check_only_exp)
+                .unwrap_err()
+                .code,
+            "inprocess.check-only-no-payload"
+        );
+
+        assert!(matches!(
+            hold1.release().unwrap(),
+            ReleaseOutcome::RemoteReleased { .. }
+        ));
+        client.close_session(&mut sess).unwrap();
+        assert!(client.stats().unwrap().is_zero_resources());
+        assert_eq!(client.shutdown().exit_code, Some(0));
+        record_timing(
+            "p1476_v01_panel_dual_instances_inprocess_and_zero_spawns",
             started,
         );
     }

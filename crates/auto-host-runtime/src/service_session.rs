@@ -713,6 +713,37 @@ impl ConnectionInvalidation {
     }
 }
 
+/// Host-owned write anchor for a read-only [`ConnectionInvalidation`] signal.
+///
+/// Allows in-process service hosts (PLAN-1476 / UI-295) to bind PLAN-1478
+/// execution permits to a host-managed connection generation and invalidate
+/// all derived permits on disconnect/teardown without exposing mutation on
+/// `ConnectionInvalidation`.
+#[derive(Debug)]
+pub struct HostConnectionAnchor {
+    signal: ConnectionInvalidation,
+}
+
+impl HostConnectionAnchor {
+    pub fn new(connection_gen: u64) -> Self {
+        Self {
+            signal: ConnectionInvalidation::new(connection_gen),
+        }
+    }
+
+    pub fn connection_gen(&self) -> u64 {
+        self.signal.connection_gen()
+    }
+
+    pub fn signal(&self) -> ConnectionInvalidation {
+        self.signal.clone()
+    }
+
+    pub fn invalidate(&self, reason: impl Into<String>) {
+        self.signal.invalidate(reason);
+    }
+}
+
 /// Immutable read-only identity of one spawned persistent service connection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConnectionIdentity {

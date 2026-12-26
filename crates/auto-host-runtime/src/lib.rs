@@ -23,6 +23,7 @@ pub mod heavy_gate;
 pub mod host;
 pub mod host_runtime;
 pub mod http_service_config;
+pub mod inprocess_contract;
 pub mod mcp;
 pub mod mode;
 pub mod module_resolver;
