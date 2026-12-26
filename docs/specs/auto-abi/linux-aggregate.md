@@ -24,4 +24,11 @@
 
 Spark 上用 `cargo build --locked -p ace-av --example prepare_1403` 构建准备器，执行 `target/debug/examples/prepare_1403 <新目录> aarch64-unknown-linux-gnu`。令 `AV_AGG_FIXTURES` 指向该目录后运行 `cargo test --locked -p ace-av --features test-toolchain --test plan1403_aggregate -- --test-threads=1`。外部消费者分别调用 C 库和生成的 Rust shim。受检 Auto 源和动态表各调两库。缺件或摘要不符须重新制备。
 
-Native 现有 x86-64 Linux 外部调用在签名与发射时使用同一分类。内存参数通过 Cranelift 的 StructArgument，按字节补齐私有副本。对象生成不承诺静态链接或目标执行。ARM64 静态运行时与外部入口不扩展。GNU x64 交叉产物的目标机执行归 OS-102 V-09，Win64 实机归 W2。两端未回签前各自保留未验状态。
+Native 现有 x86-64 Linux 外部调用在签名与发射时使用同一分类。内存参数通过 Cranelift 的 StructArgument，按字节补齐私有副本。对象生成不承诺静态链接或目标执行。GNU x64 交叉产物的目标机执行归 OS-102 V-09，Win64 实机归 W2。两端未回签前各自保留未验状态。
+
+<a id="plan-1473-arm64-aggregate-three-way"></a>
+## Spark ARM64 三端按值聚合实链与负控边界（PLAN-1473，SD-02）
+
+- **替代先前 ARM64 Native 限制条款**：本节替代上文原“ARM64 静态运行时与外部入口不扩展”的旧限，正式确立 Spark Linux ARM64（`aarch64-unknown-linux-gnu` / `aapcs64`）上 AV、直接 AC（Cranelift AArch64 + LLD 静态链接）与 A2R（生成 Rust 桥 + `rustc`）三端同源按值聚合调用能力。
+- **AAPCS64 Native 发射与 A2R 嵌套打包**：`crates/native/src/{foreign_lower,lower}.rs` 按 `ProviderAbi::Aapcs64` 路由，支持 `Lane::Single -> f32`（4 字节步进）、HFA 浮点组、B.4 调用者私有副本（`arg.reference`，不改写调用者实参）、`x8` 间接返回（`ArgumentPurpose::StructReturn` 且 Cranelift 返回列表为空）及受控 register-bank 耗尽溢出栈槽（保留 16 物理槽、16 字节栈对齐与既有 SysV/Win64 分类）；`crates/a2x-rust/src/{foreign_bridge,lower_coll}.rs` 支持嵌套 `#[repr(C)]` 结构体（如 `Quad { lo: Pair, hi: Pair }`）递归打包/解包与干净 `void` 返回调用。
+- **六原型实测与负控保旧**：经 `prepare_m6_abi` 与 `scripts/m6_abi_parity.py` 在三端及 C/Rust 对端验证全部六种 1403 原型（`bump` `11/22/33`、`rotate` `5.5/-0.5/3`、`swapq` 嵌套 HFA、`mixed` `4.5/-12`、`big` `35/110/18`、`pressure` `29/34`）与变异输入重跑、调用者私有副本未改写及完整字段/原始位型输出；单改源端或 provider 端字段布局、替换 `EM_X86_64` 归档、削减能力、错实参与过期声明均在不兼容调用前拒绝（0 不兼容调用），且先前 `out.elf` 逐字节保留并可重跑，恢复后再次通过。批量切片/写入回滚与 A2R L-05 句柄交 PLAN-1474。

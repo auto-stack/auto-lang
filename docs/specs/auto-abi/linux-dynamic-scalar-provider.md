@@ -33,3 +33,9 @@ Linux Rust 导入器的 async=true 支持 i32/u32/i64/u64、f32/f64、bool 和 c
 
 
 Linux 回调测试用 prepare_1405、AV_CALLBACK_FIXTURES 和 plan1405_callbacks，参数同上。另以 `cargo test --locked -p ace-av --test linux_async` 核生产端口模块。两项均可使用同源 x64 制备件在来宾独立执行。
+
+<a id="plan-1473-spark-scalar-three-way"></a>
+## Spark 同步标量三端适用面与静态归档身份（PLAN-1473，SD-01）
+
+- **三端同源同步标量（Spark Linux ARM64）**：`crates/av/examples/prepare_m6_abi.rs` 复用 1398 源码分别制备动态库（`.so`）与 freestanding 静态归档（`.a`，C 对照开启 `-fno-stack-protector`），冻结含源、锁、编译参数、声明、ABI、每件实物 SHA-256 与包外审批的 `manifest.json`/`approval.json`；缺失或身份变更在重开时即拒。
+- **AV / 直接 AC / A2R 与直接对端一致**：同一受检 Auto 源经 AV（`av-worker` 动态装载）、直接 AC（`ace-linux-ac-lang --aarch64` 静态链接）与 A2R（`a2x-worker` + `rustc` 链接 Rust 静态库）三端及 C↔Rust/直接 Rust 消费者，验证混合整浮点（`mix` 得 `146.25`、第 9 个浮点、GP 溢出、`-0.0f32`/`-0.0f64` 原始位型、17 参超限拒绝与调用计数）；动态装载（`.so`）与静态链接（`.a`）身份各自独立核验，Linux x86-64（`OS-102 V-09`）与 Win64（`W2`）继续保持原未验边界。

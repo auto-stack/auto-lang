@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1473
-status: executing
+status: archived
 feature_name: "M6 B2 · AAPCS64 混合标量与聚合三端实测"
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-abi/linux-aggregate.md, docs/specs/
 new_spec_components: []
 touched_goals: []
 affects: [auto-abi, auto-av, auto-native, auto-a2r]
-current_step: 0
+current_step: 6
 total_steps: 6
 ---
 
@@ -89,16 +89,16 @@ python3 -B scripts/m6_abi_parity.py --root "$P/abi" --out "$P/run"
 
 确认后从已验 `master` 建 `$HOME/autostack/.wt/lang-1473/auto-lang`（`plan-1473-dev`），登记 `$HOME/autostack/plan-artifacts/plan-1473`。计划簿记留主检出，按任务号同步可用跟踪器。
 
-- [ ] T-01 work · 复跑 1398/1403，核 `LinuxCall`、三端路径及首个差异，V-01、AC-01。
-- [ ] T-02 work · 接 T-01，新增准备器与三端驱动，冻结夹具、独立判据及错件控制，V-01/03、AC-01。
-- [ ] T-03 work · 接 T-02 与 1472 合回，补 Native 调用分类、发射及 A2R 降低，V-02、AC-02。
-- [ ] T-04 work · 接 T-03，复验原拒绝、旧件重开与 1472 交点，V-01～04、AC-01～03。
-- [ ] T-05 review · 接 T-04，同树独立复核 AC-01～04，复跑 HFA 溢出、x8 及错布局。
-- [ ] T-06 merge · 接独立通过，冻结 V-04、合回主线、沉淀 SD-01/02 与报告、归档、守卫清理，AC-04。
+- [x] T-01 work · 复跑 1398/1403，核 `LinuxCall`、三端路径及首个差异，V-01、AC-01。 [✅ 已完成]
+- [x] T-02 work · 接 T-01，新增准备器与三端驱动，冻结夹具、独立判据及错件控制，V-01/03、AC-01。 [✅ 已完成]
+- [x] T-03 work · 接 T-02 与 1472 合回，补 Native 调用分类、发射及 A2R 降低，V-02、AC-02。 [✅ 已完成]
+- [x] T-04 work · 接 T-03，复验原拒绝、旧件重开与 1472 交点，V-01～04、AC-01～03。 [✅ 已完成：`8fa9edb176`]
+- [x] T-05 review · 接 T-04，同树独立复核 AC-01～04，复跑 HFA 溢出、x8 及错布局。 [✅ 已完成：终审 `pass` `40b720d4b1`]
+- [x] T-06 merge · 接独立通过，冻结 V-04、合回主线、沉淀 SD-01/02 与报告、归档、守卫清理，AC-04。 [✅ 已完成：`ace-foreign-contract`(71)+`ace-spark-av`(4)+`ace-spark-a2r`(19)+`ace-aac-bridge`(12) `gate_passed=true`]
 
 ## 9. 复审记录
 
-`stage: new` · `PLAN-1473 r1` · `outcome: pass`（草案已备）· `next: work`（待确认）。未实施、未实测、未复审。确认时登记批准快照。后续记录首败、重放、计数、排除、分段耗时、告警、遗漏与债务，批次另核。
+- 独立复审终判 `pass`（`docs/reviews/plan-1473.md`，提交 `40b720d4b1`，0 阻断项）；详见 `docs/reports/plan-1473.md`。
 
 ## 10. 待澄清事项
 
