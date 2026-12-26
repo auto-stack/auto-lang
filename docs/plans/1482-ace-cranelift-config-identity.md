@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 2
+current_step: 3
 total_steps: 6
 ---
 
@@ -107,13 +107,29 @@ d2721afc37（T-02 与相邻缓存及消费者接口原子接线）及 2e514ddbc7
 
 首次 `cargo test -p ace-native --lib gen1_codegen::tests` 2/2，过滤 67，0.06 s，整 37.785 s。Gen1 四目标首编 E0525（闭包消费冻结配置，15.026 s），改为复用副本。重放库 27/28，首败由旧夹具按前缀替换两次 rustc_args 引起（整 4.814 s），按精确字段修改夹具，保持拒绝断言。再跑库 28/28，新增认证反例误带 release 参数，被更早拒绝（整 4.215 s），修正为真实空参数实验清单。后续库 28、aac-cert 2、gen-next 7 全过，另 1 忽略，prepare-gen1 二进制测试列 0，整 3.718 s。事件库 1 过、6 过滤，整 40.410 s，m4-checked-events example 8 过，整 3.053 s。正式 V-02～04 见后续记录。
 
+### T-03 · 配置读回、换件与恢复（2026-12-26）
+
+17:42:44～17:43:52 等 auto-video、1490 释放窗口。首轮 identity 在无效算法参数拒绝时未得到非零 RSS（进程 1.207 ms，rc=1，整轮 98.038 s 作废）。改将这种快速退出单列为拒绝证据，仍要 rc=1、匹配具体参数、无 stdout 和产物，正式样本资源要求不变。17:46:12～17:47:01 等 auto-video，17:48:54～17:54:14 等 1480 及 auto-video。期间核对复合降格、撤权、生产字段、release 实参冲突、模式及读回计数，补反例。双树干净、无链接，17:53:35 按已交主线 0c1a11c8fb 重放 5 条至 f64715b9fa，range-diff 全等。1480 运行库改变，同源 A 的 ELF 从 88ca3363… 变 dc7ddbbb…，不跨基面汇总。
+
+`cargo test --offline --locked` 按 §6 重跑 Gen1 四目标，库 29、aac-cert 2、gen-next 7 过，另 1 忽略，prepare-gen1 列 0，整 24.543 s。事件库 1 过、6 过滤（22.679 s），m4-checked-events 示例 8 过（3.186 s）。专树构建运行库 0.447 s、dev 18.891 s、release 46.673 s，另建 release examples 2.277 s。按 §6 重放 `--suite identity --root "$P/identity2"`，17:56:13～17:59:29，195.449 s，rc=0，complete。实测如下。
+
+| 顺序 | 键及 ELF 前缀 | 命中 | 每件读回 |
+|---|---|---|---|
+| A 生成、A 再开 | exp1-3000e78cd / dc7ddbbb6eed1 | 否、是 | 2373/2373 |
+| B 生成 | exp1-4acd0653e / dc562589211e0 | 否 | 2373/2373 |
+| A 重启、A 强冷 | 同原 A | 是、否 | 2373/2373 |
+
+- V-01　拒绝无效算法（1.258 ms），故意错用 none 时在 emit / mn.admit.isa 报 index=1、d_p3_appm10_core_index_index_add、expected speed，零错误发布。
+- V-02　暖后只留 platform.mem 在 authorize / mn.unsupported.host.unauthorized 因 platform.file 拒绝，取消后仅留本轮 PID 173420 的一个隐藏暂存，归 P 合并时清理。恢复命中并核 14。单换两工具均与生产摘要不同，编译器命中，实核 14。改坏缓存的有效 JSON 读回数，隔离、重建并立即命中原摘要，核 14，无锁残留。并发同键两进程命中 [false,true]。库内另注入 entry-write、round-publish 两种故障。
+- V-03　A、B 都实跑单文件 14 和事件工程。同进程同路径切换到坏件再修复，另开进程复验。错 pin、缺 pin、缩权、降格、剥标记、交叉交换、重复和未知项等 14 组，Worker 各以 gen1.preparation 拒绝且本次 nonce 的 compile=null，独立事件读者同拒。Counter 负控、M6 及真实认证见 T-04。
+
 ## 8. 执行步骤
 
 确认后从已验 `master` 建 `$HOME/autostack/.wt/lang-1482/auto-lang`（`plan-1482-dev`），登记 `P=$HOME/autostack/plan-artifacts/plan-1482`。主检出只作簿记，按任务号同步可用跟踪器。
 
 - [✅] T-01 work · 接 1481，核 §4 的生产与消费路径、权限读取时点和真实锁版本，在 §5 冻结兼容表与 V-01～04 预期，AC-01～03。
 - [✅] T-02 work · 接 T-01，改 §5.1～2 的 `direct_ac.rs`、Native 构造和 `tests/aac-gen1/examples/gen1-cycle.rs`，验证 V-01、AC-01。
-- [ ] T-03 work · 接 T-02，接 `preparation_cache.rs`、`lib.rs`、Worker 和事件读取者，补换件与恢复用例，V-02/03、AC-02/03。
+- [✅] T-03 work · 接 T-02，接 `preparation_cache.rs`、`lib.rs`、Worker 和事件读取者，补换件与恢复用例，V-02/03、AC-02/03。
 - [ ] T-04 work · 接 T-03，跑 §6 命令和 V-01～04，核认证、M6 交点、默认开销与资源，提交专树，AC-01～03。
 - [ ] T-05 review · 接 T-04，同树独立复验错配发射、暖后缩权、降格和恢复，查遗漏、告警与 SD-01，核 AC-01～04，写 `docs/reviews/plan-1482.md`。
 - [ ] T-06 merge · 独立通过后冻结 §6 并集，核批次到期，合回 `master`，沉淀 SD-01、`docs/reports/plan-1482.md` 与路线，归档、按守卫清理及对账，AC-04。
