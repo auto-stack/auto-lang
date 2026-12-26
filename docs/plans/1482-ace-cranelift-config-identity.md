@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1482
-status: executing
+status: execution_done
 feature_name: ace-cranelift-config-identity
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 3
+current_step: 4
 total_steps: 6
 ---
 
@@ -123,6 +123,44 @@ d2721afc37（T-02 与相邻缓存及消费者接口原子接线）及 2e514ddbc7
 - V-02　暖后只留 platform.mem 在 authorize / mn.unsupported.host.unauthorized 因 platform.file 拒绝，取消后仅留本轮 PID 173420 的一个隐藏暂存，归 P 合并时清理。恢复命中并核 14。单换两工具均与生产摘要不同，编译器命中，实核 14。改坏缓存的有效 JSON 读回数，隔离、重建并立即命中原摘要，核 14，无锁残留。并发同键两进程命中 [false,true]。库内另注入 entry-write、round-publish 两种故障。
 - V-03　A、B 都实跑单文件 14 和事件工程。同进程同路径切换到坏件再修复，另开进程复验。错 pin、缺 pin、缩权、降格、剥标记、交叉交换、重复和未知项等 14 组，Worker 各以 gen1.preparation 拒绝且本次 nonce 的 compile=null，独立事件读者同拒。Counter 负控、M6 及真实认证见 T-04。
 
+### T-04 · 公开路径、跨代准入与集成（2026-12-26）
+
+**V-04 默认开销。** 18:00:13～18:04:51，双树 clean、兄弟 ec81459e1b、组内无链接。仅在同一计划专树暂时 detach 至 0c1a11c8fb 制备对照，退出时恢复 plan-1482-dev@f64715b9fa，复核守卫后重建实测。两次用相同 §6 工具构建，分别开独立缓存，以无 --mode 的 --cold 后接显式 --mode debug，各三对。指纹 86b844fc5727a5、ELF dc7ddbbb6eed13、大小 13,376,280 B 全同，旧键 ebed2bedf187，新键 ac1-654a77169e。18:01:15 的主树 1480 回归收据与此窗口有交叠，以下仅列观察值。与 1481 同一默认路径，跨版差异不能归因给身份逻辑。
+
+| 收据 ms | 旧强冷 | 新强冷 | 旧命中 | 新命中 |
+|---|---:|---:|---:|---:|
+| total_ms 原始三次 | 23057/18184/22887 | 19297/17957/17663 | 172/174/161 | 168/176/176 |
+| 中位总时 | 22887 | 17957 | 172 | 176 |
+| identity / tool_validation 中位 | 48 / 54 | 44 / 52 | 51 / 52 | 42 / 53 |
+| cache_lookup / publish 中位 | 0 / 56 | 0 / 66 | 11 / 42 | 14 / 51 |
+
+命中中位差 +4 ms，波动内。各字段按原计时边界分报，不把逐函数核验全当作 identity_ms。正式 debug 再命中 175 ms，release 强冷 68850 ms（ELF 4f35c5af66317d，9,921,376 B），baseline-a2r 40085 ms（16,781,896 B）。V-02 补真实写失败：以同一良品键向 P 内末段 256 个 x 的新目录发布，末次 rename 返回 File name too long，rc=1，父目录残留零，缓存内 3 文件前后 SHA256 全同，重开命中原键、原 ELF。
+
+**V-04 真实命令。** 由本轮 release 编译 `2 + 3 * 4` 得 280 B ABC（SHA256 862944cb1d88…）。以已备正式两件、实验 A、baseline-a2r、两行旧清单与篡改优化级的 release 逐组调用 gen-next、aac-cert evaluate 和 emit-cs --gen gen1，分别 4.861/1.940/0.474/0.417/0.412/0.769 s。18/18 实际阶段与预期相符。
+
+| 输入 | gen-next | evaluate | emit-cs |
+|---|---|---|---|
+| v3 release | 准入后 gen-next.output（预置同名路径） | 准入后 input.subject（显式 v04-stop-after-admission） | emitted，146 模块，rc=0 |
+| v3 debug | 同上通过制备准入 | preparation.mode | preparation.mode |
+| 实验、两行 | gen-next.preparation | preparation.format | preparation.format |
+| baseline-a2r | gen-next.preparation | preparation.mode | preparation.mode |
+| opt-level=2 | gen-next.preparation | preparation.admission | preparation.admission |
+
+拒绝以及故意的后继停止均为 rc=1，未把前置失败充作认证见证。认证范围限于 Gen1 准入，M7 完整固定点未执行。
+
+**V-03 集成。** 按 1469 和 §6 在 P 内重建工具 31.759+7.376 s，spark_parity.py language 限 1093 五例 13/13 PASS（9.072 s），m6-foreign-admission 构建 2.398 s，prepare 1.158 s，两提供件审批 SHA256 5b54351ab4654dcc743913d90395093dc716ec1cf8bbaed44ec585436bd597e2。18:06:09～18:10:54，指定该 provider root / approval、文本库及模式，offline locked 串行执行。每项均 rc=0。
+
+| 每个模式的测试 | 通过数 / 过滤 | debug 整命令 s | release 整命令 s |
+|---|---:|---:|---:|
+| m6-foreign-admission | 5 / 0 | 20.795 | 8.265 |
+| m6-gen1-foreign-exec | 9 / 0 | 46.016 | 33.311 |
+| spark_gen1 + spec_param_hir | 5+4 / 0 | 68.272 | 42.846 |
+| portable_frontend m4::checked_events | 12 / 147 | 37.473 | 1.224 |
+
+另跑 ace-aac-bridge 的 m5_spark_ct_entry、spark_hosted 9+2 过（21.208 s）。A 和 B 的事件工程中核 Counter 两次精确值 (7,7)→(12,5)。另从两次制备 stdout 读取各自 pin，分别跑 m4::checked_events::v02_dispatch_refuses_at_the_author_argument_span --exact，各 1 过、158 过滤（2.623/2.619 s），验证拒绝与作者实参跨度。共 83 次通过。
+
+文档链接、diff --check 与 Python AST 通过。rustfmt --edition 2021 --config skip_children=true --check 首次报告 closures_lower.rs 19 处、gen-next.rs 4 处，逐文件比对原始基面与提交的格式化差异多重集均无新增，其余 Rust 改动文件全过。相同制备脚本两轮编译告警标题各 71 种，集合一致。SD-01 随代码交付，专题与指南同步，产品及认证边界不变。
+
 ## 8. 执行步骤
 
 确认后从已验 `master` 建 `$HOME/autostack/.wt/lang-1482/auto-lang`（`plan-1482-dev`），登记 `P=$HOME/autostack/plan-artifacts/plan-1482`。主检出只作簿记，按任务号同步可用跟踪器。
@@ -130,7 +168,7 @@ d2721afc37（T-02 与相邻缓存及消费者接口原子接线）及 2e514ddbc7
 - [✅] T-01 work · 接 1481，核 §4 的生产与消费路径、权限读取时点和真实锁版本，在 §5 冻结兼容表与 V-01～04 预期，AC-01～03。
 - [✅] T-02 work · 接 T-01，改 §5.1～2 的 `direct_ac.rs`、Native 构造和 `tests/aac-gen1/examples/gen1-cycle.rs`，验证 V-01、AC-01。
 - [✅] T-03 work · 接 T-02，接 `preparation_cache.rs`、`lib.rs`、Worker 和事件读取者，补换件与恢复用例，V-02/03、AC-02/03。
-- [ ] T-04 work · 接 T-03，跑 §6 命令和 V-01～04，核认证、M6 交点、默认开销与资源，提交专树，AC-01～03。
+- [✅] T-04 work · 接 T-03，跑 §6 命令和 V-01～04，核认证、M6 交点、默认开销与资源，提交专树，AC-01～03。
 - [ ] T-05 review · 接 T-04，同树独立复验错配发射、暖后缩权、降格和恢复，查遗漏、告警与 SD-01，核 AC-01～04，写 `docs/reviews/plan-1482.md`。
 - [ ] T-06 merge · 独立通过后冻结 §6 并集，核批次到期，合回 `master`，沉淀 SD-01、`docs/reports/plan-1482.md` 与路线，归档、按守卫清理及对账，AC-04。
 
@@ -139,6 +177,8 @@ d2721afc37（T-02 与相邻缓存及消费者接口原子接线）及 2e514ddbc7
 `stage: new` · `PLAN-1482 r1` · `outcome: pass`（草案已备）· `next: work`（待确认及 1481 合回）。未实施、未实测、未复审。确认时登记批准快照。后续记录首败、重放、分段计时、资源、条件排除及债务。
 
 用户已确认批次 00e2119348 r1。2026-12-26 以已交付 1481 的 master@7f02da7324 为基面，专树 ~/autostack/.wt/lang-1482/auto-lang，分支 plan-1482-dev。材料归已登记 P。当前进入 T-01。
+
+`stage: work` · `PLAN-1482 r1` · `outcome: pass` · `next: review`。用户批准的语义快照 00e2119348，1481 r1 已交归档。基面 0c1a11c8fb，原专树 plan-1482-dev 源码 f64715b9fa，含 SD-01 及重放指南的冻结提交 971ea11cfe57a5d1f9e8a917ccefa4f9b0277f98。T-01～04、V-01～04、AC-01～03 见 §7，工作验收通过。待独立复核、冻结并集（含新增 syntax 触面和 ARM64 平台等价）、主线新提交影响核实与合并清理。
 
 ## 10. 待澄清事项
 
