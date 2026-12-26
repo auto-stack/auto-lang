@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 1
+current_step: 2
 total_steps: 6
 ---
 
@@ -99,12 +99,20 @@ cargo t ace-native ace-aac-gen1 ace-aac-bridge ace-aac-frontend
 
 V-01 冻结按实际 ObjectModule 的每函数目标与 flags 读回，全覆盖且注入真实单元错配。V-02 冻结 A 冷 → A 命中 → B 冷 → A 命中 → A 强冷及 §6 破坏恢复。V-03 同进程与跨进程复验 14、Counter 正反例、1093，拒绝时编译器调用零。V-04 核 gen-next 及两个认证入口、冻结未改代码的普通对照，冷热分报，限身份开销观测，无性能选型。
 
+### T-02 · 真实 ISA 及发布前拒绝
+
+专树基面 92c13c0069，auto-down ec81459e1b。17:25:38 全机查到 PLAN-126 及随后 1480 构建测试，等待至 17:26:29 空闲。改动前按 1481 指南制备工具合计 97.831 s，省略模式强冷和显式 debug 命中同根各三轮，时间 25.798/23.021/23.159 s（中位 23.159），202/188/163 ms（中位 188）。键 36d08a0338ca、ELF 88ca3363da11。以下均用 jobs=12、32 MiB 栈及同一运行库和 LLD。
+
+d2721afc37（T-02 与相邻缓存及消费者接口原子接线）及 2e514ddbc7。V-01 在完成上述实现后、提交前运行。17:38:57 查到 os-117 构建，17:39:41 空闲。由 `target/release/examples/gen1-cycle prepare-experiment OPT backtracking normal CACHE DIR` 启动，A 冷、A 命中、B 冷三次收据 17.986/0.184/20.467 s。两种配置均实读 2,373/2,373，A 键 exp1-418ef40549d、ELF 88ca3363da11，B 键 exp1-0880f9f7a05、ELF b3587330a276。Worker 全部返回 14。错误算法 invalid_regalloc 被真实设置器拒绝。B 强冷注入第 2 个实际单元错用 A，20.407 s 报 `[emit] mn.admit.isa`，`d_p3_appm10_core_index_index_add index=1 opt_level: expected speed, actual none`，两个负控均未发布。单轮计时不能据以选型。
+
+首次 `cargo test -p ace-native --lib gen1_codegen::tests` 2/2，过滤 67，0.06 s，整 37.785 s。Gen1 四目标首编 E0525（闭包消费冻结配置，15.026 s），改为复用副本。重放库 27/28，首败由旧夹具按前缀替换两次 rustc_args 引起（整 4.814 s），按精确字段修改夹具，保持拒绝断言。再跑库 28/28，新增认证反例误带 release 参数，被更早拒绝（整 4.215 s），修正为真实空参数实验清单。后续库 28、aac-cert 2、gen-next 7 全过，另 1 忽略，prepare-gen1 二进制测试列 0，整 3.718 s。事件库 1 过、6 过滤，整 40.410 s，m4-checked-events example 8 过，整 3.053 s。正式 V-02～04 见后续记录。
+
 ## 8. 执行步骤
 
 确认后从已验 `master` 建 `$HOME/autostack/.wt/lang-1482/auto-lang`（`plan-1482-dev`），登记 `P=$HOME/autostack/plan-artifacts/plan-1482`。主检出只作簿记，按任务号同步可用跟踪器。
 
 - [✅] T-01 work · 接 1481，核 §4 的生产与消费路径、权限读取时点和真实锁版本，在 §5 冻结兼容表与 V-01～04 预期，AC-01～03。
-- [ ] T-02 work · 接 T-01，改 §5.1～2 的 `direct_ac.rs`、Native 构造和 `tests/aac-gen1/examples/gen1-cycle.rs`，验证 V-01、AC-01。
+- [✅] T-02 work · 接 T-01，改 §5.1～2 的 `direct_ac.rs`、Native 构造和 `tests/aac-gen1/examples/gen1-cycle.rs`，验证 V-01、AC-01。
 - [ ] T-03 work · 接 T-02，接 `preparation_cache.rs`、`lib.rs`、Worker 和事件读取者，补换件与恢复用例，V-02/03、AC-02/03。
 - [ ] T-04 work · 接 T-03，跑 §6 命令和 V-01～04，核认证、M6 交点、默认开销与资源，提交专树，AC-01～03。
 - [ ] T-05 review · 接 T-04，同树独立复验错配发射、暖后缩权、降格和恢复，查遗漏、告警与 SD-01，核 AC-01～04，写 `docs/reviews/plan-1482.md`。
