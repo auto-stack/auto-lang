@@ -38,36 +38,36 @@
   },
   "generated_frontend": {
     "generator": "auto-parser 0.1.0",
-    "generator_commit": "c72274ca65aeb6cad5f6ffbe3a600597f8321b4b",
+    "generator_commit": "882196f3ec74b3ea76c49adce593da125b41c339",
     "contract_version": 2,
     "codec_version": 6,
-    "source_hash": "e731fb700d249e68f98296575b8abad0bd09b263bb13cc763a3c90f0072aa80b",
+    "source_hash": "65b30b1ac9c6b2c2336c5c8139c8713533c17d1d0aefce883481ce28b37314c0",
     "bundle_dir": "bundles/auto-plain",
     "files": [
       {
         "name": "aace_frontend_rt.at",
         "bytes": 38813,
-        "sha256": "02183e4142fa54278c5cca2376ddc026a656d35abcfb4c86ea1bd44ee6ee89f9"
+        "sha256": "b8c0bb6395b48a9bb92b464db8004a0e91b78ce984f83f226801b7f56c525f4c"
       },
       {
         "name": "aace_gen_kinds.at",
         "bytes": 155696,
-        "sha256": "92ed7bde16ed92150f034bf41e4fe9431fe4f06dd7055e3313b26689895f9f0f"
+        "sha256": "4150b043a295e6d9092c5b546a3d23961fec60659a3c841d3750ad96f2d8c135"
       },
       {
         "name": "aace_gen_lexer.at",
         "bytes": 85336,
-        "sha256": "896d98186e628ee503152fb2a359d8027f651d56b73c4531f16ee25f5f3f9a3d"
+        "sha256": "e6170906a5fd2525472ab7c022e6b87464ba09598756a3a5d185f8c44cc8c9ae"
       },
       {
         "name": "aace_gen_parser.at",
-        "bytes": 256756,
-        "sha256": "85f38eb1d75a602829661f679fc8d5ea208d81806e6da440004146230467e36c"
+        "bytes": 259774,
+        "sha256": "207643fed5c0278becafabc1661b0fe4d348e90448e26d13d6dd1c26f242a6eb"
       },
       {
         "name": "aace_gen_ast.at",
         "bytes": 50546,
-        "sha256": "1d50c38d0f38e1ac1f682638305741947232f19821f3f5bbec63d9042de03ef0"
+        "sha256": "cf3fe50d3dcbd3067b9dfe5e9434c0cfdf4dc785d542ab7e148ee6dfa179fe56"
       }
     ]
   },

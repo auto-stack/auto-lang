@@ -34,6 +34,10 @@ auto-test-case = { path = "../../crates/auto-test-case" }
 name = "conformance"
 path = "tests/conformance.rs"
 
+[[test]]
+name = "m7_generated_frontend_default"
+path = "tests/m7_generated_frontend_default.rs"
+
 # Keep the original --tests native group unchanged, including on Windows.
 [[test]]
 name = "portable_frontend"

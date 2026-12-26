@@ -200,62 +200,62 @@ const CONF_A_LOCK: &[(&str, usize, &str)] = &[
     (
         "aace_frontend_rt.at",
         38843,
-        "3556762b4cd333ebf1a37b91ef5579b5a2b15e0d3243b0501209386d760bace6",
+        "45054443a782166d7a89a1522ed5cccee07ff26dcc3e3eab883d5dc2ca85a977",
     ),
     (
         "aace_gen_kinds.at",
         66939,
-        "0324998aabb665686f7c6eb7d38177d6dd9c25de1f85d5545bcbc2048cd90c8c",
+        "3a08eec7c179bf760fd2f0ff8faceeaa354fb74372f22c3f80296157912a8493",
     ),
     (
         "aace_gen_lexer.at",
         79976,
-        "68ee103a044303f3e18e70d3a80bc157c43a7a2a72b4d0f00443e2e7fc6c9375",
+        "8dc4ad309f5f12e1581f3236ce6dcdac1322b80543dab966f2d260849a3015bc",
     ),
     (
         "aace_gen_parser.at",
-        119955,
-        "fbff751dded3e75a3aa27ce62a047d192f88979550ed25d0e86663f52a61b5fe",
+        122938,
+        "4a7cfa9b70630e05a4210f3412ae50313fd50165274980a285dbf06fd079a3d9",
     ),
     (
         "aace_gen_ast.at",
         50576,
-        "d3df2e2c9cd0ae2cff0912462c14de48b941ca07f140eab9efbd73108a8dba70",
+        "628e59a62f789e9af316afd0fec0d1ac0b3f95cba5a38c45ba403beff118bf8e",
     ),
 ];
 const CONF_B_LOCK: &[(&str, usize, &str)] = &[
     (
         "aace_frontend_rt.at",
         38843,
-        "c84bfd7c49fce64d4710e0618baa236a6636a75bd6189b4f2fe507440f090307",
+        "fa4488e92f1235329aa2f0e0fd4ebd6be7d056211406e8f61807b8f1cc6460e3",
     ),
     (
         "aace_gen_kinds.at",
         66941,
-        "3bd648a94f0e82d0da02ee075ba95470d45adeed9a8c662de0128d955dba4d23",
+        "2b8c3f0e8b3122983f61f35c03b63e7036a4a91ea24639edf4b2d2de39352b34",
     ),
     (
         "aace_gen_lexer.at",
         79976,
-        "9febca2a951cc890d2be971e08f1a0449b01566972e30a6c5a3070336cac3874",
+        "808604f445054571e87406ea314849538f30ccffd950e6126e3009970a99e162",
     ),
     (
         "aace_gen_parser.at",
-        119955,
-        "c56b7f2aa866b77186a8cf8581ba6ae4eb9d271ac60ddd7bc5c4ec86e7ebd4c3",
+        122938,
+        "a2cfa3a80a655c3e1c800016db0add3f64d090c77d6cd44f61fd48046c80fd87",
     ),
     (
         "aace_gen_ast.at",
         50576,
-        "f2a3f827ca0298274dfe6fd8e626ae8200ef81fa46e8619e06d3dd48ba7887e0",
+        "d759d6f0d485a9694f706ef2b8bb04ccadf7484531f58962454c535c75d0d26f",
     ),
 ];
 const CONF_GRAMMAR: &str = "auto-source/config-document+auto-config";
 const CONF_GRAMMAR_ID: &str = "130f7519724d77c03e26d759a74c43c163993b5a13209752c9b50b86a0ed02cd";
 const CONF_A_DOMAIN: &str = "90b3c4d025db64549b677d0bee91e7ccfedae23f0dcbb201fdfc11f3a6038f17";
-const CONF_A_SOURCE: &str = "ae05d28db19cc6f327d04798c2cacba6b61c47c4a9e77c045a5ce0cdc90c1441";
+const CONF_A_SOURCE: &str = "6874de7e7efaed38ad32b509ae073ed645355a50d51821ae600faa9a60974ed5";
 const CONF_B_DOMAIN: &str = "f6ea943467939859c42a4208cc4ce5b580d7bd00205f6bf92aa3280873951213";
-const CONF_B_SOURCE: &str = "59da158ff4f0febd325230e9bb6fa749ff9b880e7ad3610bbb5ba92249fc8ed5";
+const CONF_B_SOURCE: &str = "1cc4410d0e9c37ad0491bdfa5f48c5bcb3ce6e0260749ddfe1008f0cb0909578";
 
 fn read_role_bundle(label: &str) -> Vec<(String, String)> {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

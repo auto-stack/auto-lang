@@ -29,146 +29,146 @@ const CONF_A_LOCK: &[(&str, usize, &str)] = &[
     (
         "aace_frontend_rt.at",
         38843,
-        "3556762b4cd333ebf1a37b91ef5579b5a2b15e0d3243b0501209386d760bace6",
+        "45054443a782166d7a89a1522ed5cccee07ff26dcc3e3eab883d5dc2ca85a977",
     ),
     (
         "aace_gen_kinds.at",
         66939,
-        "0324998aabb665686f7c6eb7d38177d6dd9c25de1f85d5545bcbc2048cd90c8c",
+        "3a08eec7c179bf760fd2f0ff8faceeaa354fb74372f22c3f80296157912a8493",
     ),
     (
         "aace_gen_lexer.at",
         79976,
-        "68ee103a044303f3e18e70d3a80bc157c43a7a2a72b4d0f00443e2e7fc6c9375",
+        "8dc4ad309f5f12e1581f3236ce6dcdac1322b80543dab966f2d260849a3015bc",
     ),
     (
         "aace_gen_parser.at",
-        119955,
-        "fbff751dded3e75a3aa27ce62a047d192f88979550ed25d0e86663f52a61b5fe",
+        122938,
+        "4a7cfa9b70630e05a4210f3412ae50313fd50165274980a285dbf06fd079a3d9",
     ),
     (
         "aace_gen_ast.at",
         50576,
-        "d3df2e2c9cd0ae2cff0912462c14de48b941ca07f140eab9efbd73108a8dba70",
+        "628e59a62f789e9af316afd0fec0d1ac0b3f95cba5a38c45ba403beff118bf8e",
     ),
 ];
 const CONF_A_GRAMMAR: &str = "auto-source/config-document+auto-config";
 const CONF_A_GRAMMAR_ID: &str = "130f7519724d77c03e26d759a74c43c163993b5a13209752c9b50b86a0ed02cd";
 const CONF_A_DOMAIN: &str = "90b3c4d025db64549b677d0bee91e7ccfedae23f0dcbb201fdfc11f3a6038f17";
-const CONF_A_SOURCE: &str = "ae05d28db19cc6f327d04798c2cacba6b61c47c4a9e77c045a5ce0cdc90c1441";
+const CONF_A_SOURCE: &str = "6874de7e7efaed38ad32b509ae073ed645355a50d51821ae600faa9a60974ed5";
 const CONF_B_LOCK: &[(&str, usize, &str)] = &[
     (
         "aace_frontend_rt.at",
         38843,
-        "c84bfd7c49fce64d4710e0618baa236a6636a75bd6189b4f2fe507440f090307",
+        "fa4488e92f1235329aa2f0e0fd4ebd6be7d056211406e8f61807b8f1cc6460e3",
     ),
     (
         "aace_gen_kinds.at",
         66941,
-        "3bd648a94f0e82d0da02ee075ba95470d45adeed9a8c662de0128d955dba4d23",
+        "2b8c3f0e8b3122983f61f35c03b63e7036a4a91ea24639edf4b2d2de39352b34",
     ),
     (
         "aace_gen_lexer.at",
         79976,
-        "9febca2a951cc890d2be971e08f1a0449b01566972e30a6c5a3070336cac3874",
+        "808604f445054571e87406ea314849538f30ccffd950e6126e3009970a99e162",
     ),
     (
         "aace_gen_parser.at",
-        119955,
-        "c56b7f2aa866b77186a8cf8581ba6ae4eb9d271ac60ddd7bc5c4ec86e7ebd4c3",
+        122938,
+        "a2cfa3a80a655c3e1c800016db0add3f64d090c77d6cd44f61fd48046c80fd87",
     ),
     (
         "aace_gen_ast.at",
         50576,
-        "f2a3f827ca0298274dfe6fd8e626ae8200ef81fa46e8619e06d3dd48ba7887e0",
+        "d759d6f0d485a9694f706ef2b8bb04ccadf7484531f58962454c535c75d0d26f",
     ),
 ];
 const CONF_B_DOMAIN: &str = "f6ea943467939859c42a4208cc4ce5b580d7bd00205f6bf92aa3280873951213";
-const CONF_B_SOURCE: &str = "59da158ff4f0febd325230e9bb6fa749ff9b880e7ad3610bbb5ba92249fc8ed5";
+const CONF_B_SOURCE: &str = "1cc4410d0e9c37ad0491bdfa5f48c5bcb3ce6e0260749ddfe1008f0cb0909578";
 const CUS_A_LOCK: &[(&str, usize, &str)] = &[
     (
         "aace_frontend_rt.at",
         38806,
-        "557916ee8ca723e6a15df3e42b36f4092dd345e11874f2f0324a33fb82946c5e",
+        "725df89c0e45ad1063c1c95e6d38d5ae300de0ac55f629fc1831b824496d115a",
     ),
     (
         "aace_gen_kinds.at",
         7130,
-        "a51d1e4213d2c689b101cc1c6f58ed0ecbbfb5a9cc759b9516f915a798987f02",
+        "fed7ea9f502d38b4a3b29e90570324e58dfe9f426dfd67a08ad7d8f2a59cd02f",
     ),
     (
         "aace_gen_lexer.at",
         44933,
-        "3dfe0348576c4eba79d80c6e99d6d53661d97c12c374dae7c55433f86faf9653",
+        "3fe5291e0cb417ecfb49f8b29c40a08a65729adf7a03e6a1cff9bbd91b58f7ea",
     ),
     (
         "aace_gen_parser.at",
-        71999,
-        "79b9329dc8f382e384e01cce58eae1c5425325af1d90f4a764daaed57d805634",
+        73051,
+        "5d3b4dc253fef122c6e78920028cf3d1fb3985f033e98c1814531c509f7f9fe0",
     ),
     (
         "aace_gen_ast.at",
         50539,
-        "5bbb72f654278cc0b6fa87121dbd79b5c79c9c60a397cf645774bd3a83b7ad2f",
+        "92b9846643176139d246d3bc10f2e515b061651d07b6d9d2634528a5b4147bec",
     ),
 ];
 const CUS_A_GRAMMAR_ID: &str = "176919ecdc004b8d511c36245df34be4a59308dc6c875e854b35cf6a66549ed8";
 const CUS_A_DOMAIN: &str = "69b9bd7d3f61853ca3e490ac4661c04575a52e417846123d5be001a78d4400e0";
-const CUS_A_SOURCE: &str = "ec284c645498757ff7e3f9e652597d7d075e9ba5bc90e3c0887e6db054ab4479";
+const CUS_A_SOURCE: &str = "7f7e72738e44d4691fab3277ab44e67eabf63d2e156773b4d19edc763f78e7aa";
 const CUS_B_LOCK: &[(&str, usize, &str)] = &[
     (
         "aace_frontend_rt.at",
         38806,
-        "7607e8efe3cdb7fce64395607765e005a102909e2ebf8b0ddc0149afa6b107c7",
+        "2fc96bd1f62d92a7709ccd1809aa186fde4c9995e2020343be9d09ebaacc0c9c",
     ),
     (
         "aace_gen_kinds.at",
         7130,
-        "ececf861c2ed40142410d9b71948a7b590739ad727c200f27c3bc31fb7e8bb16",
+        "510ccae4587ae3513d3f835c88747473c25ffa69a14eb800d8069d0d97811d83",
     ),
     (
         "aace_gen_lexer.at",
         44933,
-        "7eed232cc91d08cc7ac208bd012309bfe470a653ecb4910ae5cc13754541666a",
+        "8fc220368016525422cd812174d9cf0dded2faedeefcda4241f5199b170e0d49",
     ),
     (
         "aace_gen_parser.at",
-        71999,
-        "15d7d73ce31fe7cec6c7e9ef6f4d72a1d897a5a2efa154f5f1b01bde7ee81285",
+        73051,
+        "e14839a2c025e0e2ff24818bd6502bb5c7305c0ab66c764946a124d68bdb210d",
     ),
     (
         "aace_gen_ast.at",
         50539,
-        "f6ad732f8c9cbc753d0169d52a49cf2ca66ba7acb29bf6326efce7cd1bae28a8",
+        "d9c0e8b1e2f0e47db1eca750cf8b12de7a3ee54e32dbade3bff17a92998e4232",
     ),
 ];
 const CUS_B_DOMAIN: &str = "a3e80d0b84aee1719e53760dea9e26b9efbda9eecc46aef1fb20a190dbbc8e37";
-const CUS_B_SOURCE: &str = "2c71788e889d79a3ce2b93d15fdb9624a9bddf7d47fd64e933f38719d8c9602a";
+const CUS_B_SOURCE: &str = "28794b7c53355ff059b4ba098d863bf4b9f4f31f1ff150536bf7b447ea9a442d";
 const UI_COMPONENT_LOCK: &[(&str, usize, &str)] = &[
     (
         "aace_frontend_rt.at",
         38853,
-        "a0fdb8026a660b5e0cd46af44b6258fbc7c2c19e8993afed0f3aa90331453fad",
+        "36bbaef4b761e71da8abae1bb0876871afe75b94954e74d405b4c19db48c431f",
     ),
     (
         "aace_gen_kinds.at",
         135437,
-        "e956ad60d19a3396d145ddf4c50940ff8700331e80d907c177749b4ad4887c1a",
+        "e69f875f71f88cb2afed9ebf2a598cf44e6bbcd1a0828b46f30a2d93469f2245",
     ),
     (
         "aace_gen_lexer.at",
         80385,
-        "ca3b2be66b6fbf737a8c21b9dba6c1f40648d3d76a468d167c4a15d805581258",
+        "aa67a237972588c9bc24ea68b7018a8a921cf5b28a5e0202f6b9f21669eeca1b",
     ),
     (
         "aace_gen_parser.at",
-        235734,
-        "39907d2fb74f4ad8a3fae8277b1713495b7b7a26175a893c1a7ee10cdfa4941f",
+        238649,
+        "e8e25720fe23325ba36785f85acb0180019dc349ed2b5500aa9fb810304511c6",
     ),
     (
         "aace_gen_ast.at",
         50586,
-        "95601ed3eab734d594648fdfa95dcee57a792f9f734f56a3cfb844fea773a8d9",
+        "2920ca171326de7b9acbfd8de69a7aeb183237642620d2998ceda6eae3390e68",
     ),
 ];
 const UI_COMPONENT_GRAMMAR: &str = "auto-source/age-component+auto-ui-component";
@@ -177,40 +177,40 @@ const UI_COMPONENT_GRAMMAR_ID: &str =
 const UI_COMPONENT_DOMAIN: &str =
     "a4164a6750d6a31e4230468f76d73d90ceb1b9f29d19556798dd38e6d487fa6f";
 const UI_COMPONENT_SOURCE: &str =
-    "5f4b9bdac6f14db4c4bebd4614e3bbcb348f9148831f2999354845759144f05d";
+    "eb6eb8361edafcf1c7bd22f019bb0c409014f25ed6f6d371cba3e8b0669c5408";
 
 const MINI_AGE_LOCK: &[(&str, usize, &str)] = &[
     (
         "aace_frontend_rt.at",
         38805,
-        "45894eb52e3f674725a37ff56430f619ac3a2a2e3a0866414c8dabc7dd7a7288",
+        "8c60cad64fd451d6ddb516f55427b4941beb1082ed1feb97d4c64b127b4cff6c",
     ),
     (
         "aace_gen_kinds.at",
         21179,
-        "2f53585737dfacdb62f04029b0e5b4acf66f7a31a0428b0f9073f4fe42eb56d0",
+        "d0ad0c00d1d2cdefa8046dfe471043d19c2da63bb7fdda0f4160cabfc14412ac",
     ),
     (
         "aace_gen_lexer.at",
         51971,
-        "ab5c1b9cbc23cd81aef972fc7dc551721d41caa9bdb1acdbd66d73a646cc503b",
+        "5c258a4d4f293a9a44cbe2b3dcfc4f6250f1ef6b533d4fc594b948e95c10623d",
     ),
     (
         "aace_gen_parser.at",
-        80926,
-        "f5aadd75ae84e60b510b57ef32a387200c90f53e3fd6fdb938051f40d006b778",
+        81979,
+        "d3b6b28c86c09dc41d1b4dfe3b81b91d8aa24c343c9b1bf721fce44b4a79b08c",
     ),
     (
         "aace_gen_ast.at",
         50538,
-        "d4d46cb6a26933127d4a1938706c97b006a42d96f9761e346ca2cf9e9316da71",
+        "d052b352681e3017ec013de35fd667a64eedb794c423df062ab9561bceed9c0a",
     ),
 ];
 const MINI_AGE_GRAMMAR: &str = "mini-age";
 const MINI_AGE_GRAMMAR_ID: &str =
     "b3833991fa80b5d29d5dacd8dd566d76a761de7c700f367ac592677f72448e97";
 const MINI_AGE_DOMAIN: &str = "d60e6b630aa7b4285aea16c158ff4495975665e81474f0e6141a33dd18f4a500";
-const MINI_AGE_SOURCE: &str = "3427d7920ff7f13b1e4f1c50739d17754f2b039d70d6115b63ba25758ccdd738";
+const MINI_AGE_SOURCE: &str = "98221b3a1bcd20f0ce839d5b934544ab373c89aa2047000bda80c139a91209a1";
 
 const GENERATED_FILES: [&str; 5] = [
     "aace_frontend_rt.at",
@@ -1174,27 +1174,27 @@ fn plan1457_c01_custom_identity_bytes_are_pinned_to_the_pre_split_rendering() {
     let pinned: [(&str, &str); 6] = [
         (
             "conf-a",
-            "3f3751b4ed1fc1c088a7c1e6a7213d6f119f8d13939d6bed86d6b03d7ba15ff4",
+            "eb06f27e35a9a96cdf750cefcc0a0950c812cff0365b142fc52b5c965f19c188",
         ),
         (
             "conf-b",
-            "4febf1b6c273e02384282d5132b97110f35667e0f36e77083fec7ab39a7780ab",
+            "8e485bbc97e5d53548f9a97e27f0ba2b08661c38cf0bef9d02f6934a2ab09e54",
         ),
         (
             "cus-a",
-            "2e38a098dd577a4c3377053ee917a0812c666fbcae620873cf7ba98948931f7c",
+            "166626a9f3da73beb5432470c1ff65abf7e5ad0b7796a56fcd5fd5f026eaf506",
         ),
         (
             "cus-b",
-            "9cc44ae337205f55687d32e7dde4f2807700201788de9d7a6ac2807daa442c64",
+            "85dad795b8b11d07b12caa69d293e664d9f22a89c9ed754678741f222eb107f5",
         ),
         (
             "ui-component",
-            "d9750dec35f1efea32beb5b914a3df1780e6bf267d0a5fb88718efc03a705b15",
+            "073a8a56783424a3f99e9e4b3a7162503a885eb657135c8a77bbf9710a3d666c",
         ),
         (
             "mini-age",
-            "9b928b0b7f515082938ab25fc51b113a0fd955cdc8557795f9182a38ba1de97d",
+            "16a5f94d3b11e7bb6c80cb22e8d7e3ebef7cfc8849c696488be9326972fbc7dd",
         ),
     ];
     for (label, expected) in pinned {

@@ -1,3 +1,10 @@
+// PLAN-1500 (M7 B1): ISOLATED LEGACY / RACE-REFERENCE FRONTEND WRAPPER.
+// The AACE default frontend is the generated five-module bundle (`aace_frontend_rt.at`,
+// `aace_gen_kinds.at`, `aace_gen_lexer.at`, `aace_gen_parser.at`, `aace_gen_ast.at`)
+// assembled via `m4_profiles::assemble_default_aace_frontend` with strict handwritten
+// isolation. This file and `syntax_{program,lexer,parse,grammar_data}.at` remain on disk
+// solely for RACE/reference comparison until M8.5-E physical retirement and MUST NEVER
+// enter the AACE default frontend closure.
 use app.paged.paged_new
 use app.paged.paged_get
 use app.paged.paged_len

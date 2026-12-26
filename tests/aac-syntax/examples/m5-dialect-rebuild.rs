@@ -4137,7 +4137,7 @@ mod tests {
         );
         assert_eq!(
             AUTO_PARSER_COMMIT,
-            "c72274ca65aeb6cad5f6ffbe3a600597f8321b4b"
+            "882196f3ec74b3ea76c49adce593da125b41c339"
         );
         assert!(locked_profile("age-h0").is_some());
 

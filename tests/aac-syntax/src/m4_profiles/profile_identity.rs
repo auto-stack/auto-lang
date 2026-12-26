@@ -40,7 +40,7 @@ pub const IDENTITY_MODULE_FILE: &str = "profile_identity.at";
 pub const MANIFEST_FILE: &str = "manifest.json";
 
 /// Generator identity stamped into every identity module and manifest.
-pub const AUTO_PARSER_COMMIT: &str = "c72274ca65aeb6cad5f6ffbe3a600597f8321b4b";
+pub const AUTO_PARSER_COMMIT: &str = "882196f3ec74b3ea76c49adce593da125b41c339";
 /// Repository path of the grammar the generated modules were produced from.
 pub const GRAMMAR_PATH: &str = "grammars/auto-source.at";
 /// SHA-256 of that grammar source at the locked commit.
@@ -652,7 +652,7 @@ mod tests {
             text.contains("\"b.at\", \"bytes\": 2, \"sha256\": \"x\"},\n    {\"name\": \"a.at\"")
         );
         assert!(
-            text.contains("\"auto_parser_commit\": \"c72274ca65aeb6cad5f6ffbe3a600597f8321b4b\"")
+            text.contains("\"auto_parser_commit\": \"882196f3ec74b3ea76c49adce593da125b41c339\"")
         );
         assert!(text.ends_with("]\n}\n"));
     }
