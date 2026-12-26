@@ -5,7 +5,7 @@ profile.identity.roadmap	identity	roadmap	docs/design/strategy/aac-delivery-road
 profile.identity.source-mod	identity	source-mod	crates/core/src/source/mod.rs:A1CD2F97B0339B95	path:sha16	前端导出入口（1416 核 017 的 ace-source-ast 迁移）
 profile.identity.source-hir	identity	source-hir	crates/core/src/hir.rs:AC1EF518DA89A610	path:sha16	受检 HIR 导出入口（1416 核 017 的 ace-source-ast 迁移）
 profile.identity.mir	identity	mir	crates/av-core/src/mir.rs:6F2E539EEB23074F	path:sha16	共享 Typed MIR 源码身份（1055，含 1090 与 PLAN-105）
-profile.identity.source-query	identity	source-query	crates/source-query/src/lib.rs:3AF0D034603E848A	path:sha16	语义事实/查询源码身份（1047 阶段重绑）
+profile.identity.source-query	identity	source-query	crates/source-query/src/lib.rs:70001C9F23544518	path:sha16	语义事实/查询源码身份（1047 阶段重绑，PLAN-1477 新增 pub mod service）
 profile.identity.grammar	identity	grammar	grammars/auto-source.at:F5D5B424D6FB9820	path:sha16	共享语法基础规则（1416 核 018 分层与 1415 的 file-mode 组合及声明分派）
 profile.identity.spec-ac-project	identity	spec-ac-project	docs/specs/auto-ac/project.md:F3D7772555F7239D	path:sha16	AC 项目 Spec（1047 阶段重绑）
 profile.identity.spec-hir-stage	identity	spec-hir-stage	docs/specs/auto-hir/stage-contract.md:B46561B267826F0E	path:sha16	HIR 阶段合同 Spec（1055）
