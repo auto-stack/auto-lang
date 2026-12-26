@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 2
+current_step: 3
 total_steps: 6
 ---
 
@@ -161,13 +161,42 @@ d2721afc37（T-02 与相邻缓存及消费者接口原子接线）及 2e514ddbc7
 
 文档链接、diff --check 与 Python AST 通过。rustfmt --edition 2021 --config skip_children=true --check 首次报告 closures_lower.rs 19 处、gen-next.rs 4 处，逐文件比对原始基面与提交的格式化差异多重集均无新增，其余 Rust 改动文件全过。相同制备脚本两轮编译告警标题各 71 种，集合一致。SD-01 随代码交付，专题与指南同步，产品及认证边界不变。
 
+### T-03 / T-04 修复轮 1 · 事件读取边界
+
+独立复审的 F-01/F-02 再现了真实误接纳。回退至 executing 修复，专树 2a18830e111dcd4521b4588017448540736dce56。事件读取者先核实工具清单的 compiler_key、协议与模式相关字段，再进入原生或历史路径。原生件要求工具和收据。历史最小夹具可无工具，但有工具键或收据摘要冲突必须拒绝。两个读者使用相同的 22 个原生产字段约束，另核原始 key、读回和实件。当前工具仍可替换。修正涉及 SD-01 与指南，未变更方案、公开模式或原验收门。
+
+单例计时使用本案 dev/test 档，按原 Cargo 选择在专树执行 --no-run --message-format=json，取当前目标的实际测试二进制再逐个 --exact --test-threads=1，单任务、低优先级，未启动冻结组。Native、Gen1 制备分别 18.389、12.573 s，列表发现未独立计。每项 1/1，0 失败，墙钟含进程启动、断言与退出，含清理，均 ≤10 s。
+
+| 目标与单例 | 毫秒 |
+|---|---:|
+| ace_native · gen1_codegen::tests::frozen_isa_covers_effective_flags_and_rejects_unknown_values | 8.304449 |
+| ace_native · gen1_codegen::tests::module_isa_is_checked_on_each_function_without_a_sidecar | 56.272627 |
+| gen-next · tests::experimental_parent_is_rejected_before_child_creation | 13.384001 |
+| aac-cert · tests::evaluate_and_emit_cs_enforce_gen1_release_admission | 275.138222 |
+| Gen1 库 · direct_ac::grant_tests::requests_only_narrow_and_use_canonical_order | 1.678800 |
+| Gen1 库 · mode_cli_and_consumer_tests::consumer_admission_accepts_both_modes_and_rejects_single_field_mixups | 127.513287 |
+| Gen1 库 · preparation_cache::tests::native_request_key_binds_cpu_passes_allocator_grants_and_domain | 2.435296 |
+
+重放启动脚本首次因 renice 的 PID 参数转义错误 rc=1，在任何编译前退出。改传 BASHPID。18:27:33～18:28:35，Gen1 29+2+7、prepare-gen1 列 0，另忽略 1，整 1.023 s。事件库 1 过、过滤 6，整 4.356 s。事件示例 8 过，整 2.828 s。按前述命令隔离重建 r2，runtime 0.115、dev 27.813、release 18.032、examples 6.575 s。开发重放有其他工作负载，限正确性，非性能选型。重建后的 event-admission 实读旧基面真实 v3 冷、暖、原 debug/release、原实验 A/B/A 命中及替换工具的合法件，8/8，21.526～42.060 ms。
+
+r2 正式制备命令 debug/release/baseline-a2r 19.084/70.010/43.245 s。此次普通缓存路径三件均未命中，debug 与对照 ELF 不变。release 未加 --cold，rustc 采用 cache-isolated 增量目录，ELF 28f1aeb38d77…、10,128,040 B。与首轮 --cold 的 disabled 分列，不以 ELF 差异判断性能或语义。两者有效选项均为 edition 2021、opt-level=3、debug-assertions=yes、overflow-checks=yes。
+
+18:31:05～18:34:40，专项制备与恢复重放 `--suite identity --root "$P/identity3"` 整 215.483 s，rc=0，14 行 complete。A/B 键 exp1-2a8d0876a、exp1-c18b53144，ELF 同 T-03 首轮，各 2373/2373，命中序列不变。并发 [false,true]、错配发射、缩权、重建与旧 14 组拒绝全符。另以普通冷/暖件和 B 补 F-01、F-02 独立事件反例。逐项调用 event-admission，含修改、进程和恢复原件。7 拒绝 + 7 合法及恢复，全部符合预期。
+
+| 事件路径，按实际顺序 | 每次墙钟 ms |
+|---|---|
+| 普通暖、换工具、历史暖、有清单无收据 | 16.131529、17.428322、15.016804、22.657557 |
+| B 降格无收据、替旧收据、工具键亦降格但收据冲突、恢复 B | 15.021236、15.873386、15.612332、17.137414 |
+| 普通件带实验工具键、恢复、篡改原生产模式 | 14.146654、17.023661、15.278626 |
+| 当前 ABI、原生产 ABI 单独篡改、完整恢复 | 16.469315、14.897996、16.558461 |
+
 ## 8. 执行步骤
 
 确认后从已验 `master` 建 `$HOME/autostack/.wt/lang-1482/auto-lang`（`plan-1482-dev`），登记 `P=$HOME/autostack/plan-artifacts/plan-1482`。主检出只作簿记，按任务号同步可用跟踪器。
 
 - [✅] T-01 work · 接 1481，核 §4 的生产与消费路径、权限读取时点和真实锁版本，在 §5 冻结兼容表与 V-01～04 预期，AC-01～03。
 - [✅] T-02 work · 接 T-01，改 §5.1～2 的 `direct_ac.rs`、Native 构造和 `tests/aac-gen1/examples/gen1-cycle.rs`，验证 V-01、AC-01。
-- [ ] T-03 work · 接 T-02，接 `preparation_cache.rs`、`lib.rs`、Worker 和事件读取者，补换件与恢复用例，V-02/03、AC-02/03。
+- [✅] T-03 work · 接 T-02，接 `preparation_cache.rs`、`lib.rs`、Worker 和事件读取者，补换件与恢复用例，V-02/03、AC-02/03。
 - [ ] T-04 work · 接 T-03，跑 §6 命令和 V-01～04，核认证、M6 交点、默认开销与资源，提交专树，AC-01～03。
 - [ ] T-05 review · 接 T-04，同树独立复验错配发射、暖后缩权、降格和恢复，查遗漏、告警与 SD-01，核 AC-01～04，写 `docs/reviews/plan-1482.md`。
 - [ ] T-06 merge · 独立通过后冻结 §6 并集，核批次到期，合回 `master`，沉淀 SD-01、`docs/reports/plan-1482.md` 与路线，归档、按守卫清理及对账，AC-04。
