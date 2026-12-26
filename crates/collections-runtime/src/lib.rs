@@ -202,7 +202,12 @@ pub(crate) mod linux_os {
     pub unsafe fn write_fd(fd: usize, buf: &[u8]) {
         let mut off = 0usize;
         while off < buf.len() {
-            let n = sc3(SYS_WRITE, fd, buf.as_ptr().add(off) as usize, buf.len() - off);
+            let n = sc3(
+                SYS_WRITE,
+                fd,
+                buf.as_ptr().add(off) as usize,
+                buf.len() - off,
+            );
             if n == -4 {
                 continue;
             }
@@ -1536,12 +1541,7 @@ unsafe fn enter_frame(f: *mut Frame, cells: *mut Cell, count: u64, heap_reserved
             Frame {
                 prev: state().frame,
                 cells,
-                count: count as usize
-                    | if heap_reserved {
-                        FRAME_HEAP_FLAG
-                    } else {
-                        0
-                    },
+                count: count as usize | if heap_reserved { FRAME_HEAP_FLAG } else { 0 },
                 charge: bytes,
                 seq,
             },
@@ -2559,7 +2559,11 @@ pub unsafe extern "system" fn mn_coll_str_display(dst: *mut Cell, bits: u64, sig
                     } else {
                         f
                     };
-                    let diff = if f >= rounded { f - rounded } else { rounded - f };
+                    let diff = if f >= rounded {
+                        f - rounded
+                    } else {
+                        rounded - f
+                    };
                     if abs_f < 1e15 && diff < 1e-9 {
                         ac_text_runtime::ac_rt_own_display_i64(rounded as i64, &mut out)
                     } else {
@@ -2984,7 +2988,11 @@ pub unsafe extern "system" fn mn_coll_list_insert(bits: u64, index: i32, src: *m
             charge(new_cells + new_gens, new_cells + new_gens);
             if (*p).len > 0 {
                 ac_text_runtime::memcpy(buffer.cast(), (*p).data.cast(), (*p).len * 16);
-                ac_text_runtime::memcpy(buffer.add(new_cells).cast(), (*p).gens.cast(), (*p).len * 8);
+                ac_text_runtime::memcpy(
+                    buffer.add(new_cells).cast(),
+                    (*p).gens.cast(),
+                    (*p).len * 8,
+                );
             }
             free((*p).data);
             uncharge(old_cells + old_gens, old_cells + old_gens);
@@ -3625,8 +3633,7 @@ pub unsafe extern "system" fn mn_coll_object_get(
                 state().last_trap_kind = TRAP_KIND_DYN_TYPE;
                 return Err(DYN_TYPE);
             }
-            let already_dyn =
-                entry.value.owned == 1 && of_kind(entry.value.bits, DYNAMIC).is_ok();
+            let already_dyn = entry.value.owned == 1 && of_kind(entry.value.bits, DYNAMIC).is_ok();
             if !already_dyn {
                 let boxed = new_node(DYNAMIC, 0, 16)?;
                 if let Err(error) = retain(entry.value) {
@@ -4733,7 +4740,11 @@ unsafe fn fmt_result_cell(
                             fmt_text_node(kp, false, sink);
                         }
                         2 => sink.push_i32(entry.key.bits as u32 as i32),
-                        3 => sink.push_bytes(if entry.key.bits != 0 { b"true" } else { b"false" }),
+                        3 => sink.push_bytes(if entry.key.bits != 0 {
+                            b"true"
+                        } else {
+                            b"false"
+                        }),
                         _ => return Err(INVALID),
                     }
                     sink.push_bytes(b": ");
@@ -4795,10 +4806,7 @@ unsafe fn fmt_result_cell(
 /// emit a nonce-authenticated `MN-LANG-RESULT <nonce> <text|object> <hex>` frame
 /// on stderr (completely separate from guest `stdout`) and return exit code `0`.
 #[no_mangle]
-pub unsafe extern "system" fn mn_coll_dyn_result(
-    out: *mut Cell,
-    table: *const [u64; 4],
-) -> i32 {
+pub unsafe extern "system" fn mn_coll_dyn_result(out: *mut Cell, table: *const [u64; 4]) -> i32 {
     if out.is_null() || table.is_null() {
         mn_coll_abort(INVALID);
     }
@@ -5347,11 +5355,7 @@ pub unsafe extern "system" fn ace_cb_lease_enter(
 }
 
 #[no_mangle]
-pub unsafe extern "system" fn ace_cb_lease_leave(
-    token: u64,
-    prev_env: u64,
-    closure: *const Cell,
-) {
+pub unsafe extern "system" fn ace_cb_lease_leave(token: u64, prev_env: u64, closure: *const Cell) {
     let _g = RtGuard::enter();
     *current_env_ptr_mut() = prev_env;
     if !closure.is_null() {
@@ -5560,11 +5564,7 @@ pub unsafe extern "system" fn ace_foreign_owned_bytes_adopt(
 }
 
 #[no_mangle]
-pub unsafe extern "system" fn mn_coll_handle_new(
-    dst: *mut Cell,
-    raw: i64,
-    drop_fn: usize,
-) -> i32 {
+pub unsafe extern "system" fn mn_coll_handle_new(dst: *mut Cell, raw: i64, drop_fn: usize) -> i32 {
     status((|| {
         if dst.is_null() || raw == 0 {
             return Err(INVALID);
@@ -5704,6 +5704,25 @@ pub unsafe extern "system" fn ace_foreign_cstr_len(cptr: u64) -> i32 {
         return RESOURCE;
     }
     len as i32
+}
+
+/// PLAN-1479: Native foreign failure exit matching `lower.rs::foreign_failure_on`
+/// (single `i32` status, never returns normally). Writes the exact wire line
+/// `foreign.status=<i32>\n` to stderr and terminates via `abort_execution()`
+/// (`exit_group(70)` in freestanding zero-CRT static ELFs; `brk #0` in `in-process`).
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+#[no_mangle]
+pub unsafe extern "C" fn ace_foreign_fail(status: i32) -> ! {
+    let mut buf = [0u8; 32];
+    let mut n = 0usize;
+    buf_put(&mut buf, &mut n, b"foreign.status=");
+    if status < 0 {
+        buf_put(&mut buf, &mut n, b"-");
+    }
+    buf_put_num(&mut buf, &mut n, status.unsigned_abs() as u64);
+    buf_put(&mut buf, &mut n, b"\n");
+    write_out(&buf[..n]);
+    abort_execution()
 }
 
 mod async_port;

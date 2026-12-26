@@ -1,13 +1,15 @@
-//! PLAN-1471 (M6): Direct AC ARM64 async-port real-chain investigation probe.
+//! PLAN-1471 / PLAN-1479 (M6 B5): Direct AC ARM64 zero-CRT async-port real-chain
+//! probe & strict `--require-static` verifier on Spark Linux ARM64
+//! (`aarch64-unknown-linux-gnu`).
 //!
-//! Bounded diagnostic probe for `D-1405-01` after PLAN-1412 on Spark Linux ARM64
-//! (`aarch64-unknown-linux-gnu`). Does NOT change production link policy, does NOT
-//! introduce libc dependencies into production zero-CRT executables, and does NOT
-//! close `D-1405-01`.
+//! Preserves original PLAN-1471 diagnostic controls and isolated POSIX control,
+//! and adds Route A zero-CRT static provider + raw `clone`/`futex` post-submit
+//! completion latch verification (`--require-static`). Does NOT close `D-1405-01`
+//! (language-level finite wait & cancellation remain owned by PLAN-1480).
 //!
 //! Usage:
 //!   m6-async-probe prepare --root <new-or-clean-dir>
-//!   m6-async-probe run --root <prepared-dir> --out <output-dir> [--x <i32>] [--factor <f64>]
+//!   m6-async-probe run --root <prepared-dir> --out <output-dir> [--x <i32>] [--factor <f64>] [--require-static]
 
 use ace_av::foreign_source::{load_provider_for_native, ForeignSpec, DESCRIPTOR_SCHEMA};
 use ace_core::runtime_contract::sha256_hex;
@@ -90,6 +92,459 @@ int release_job(void) {
     pending(token, 0, 999);
     pending(token, 0, 998);
     return seen;
+}
+"#;
+
+/// PLAN-1479 Route A zero-CRT static provider + raw Linux AArch64 `clone`
+/// completion latch + in-process async-port lifecycle verifier.
+///
+/// Compiled with `-fno-stack-protector -mno-outline-atomics`: ZERO libc and
+/// ZERO pthread imports. Links directly into a freestanding Direct AC ARM64
+/// static ELF (`PT_INTERP`-free, `DT_NEEDED`-free).
+const CALLBACKS_STATIC_LATCH_C: &str = r#"#include <stdint.h>
+#include <stdatomic.h>
+
+typedef double (*Binary)(double, double);
+typedef int32_t (*Worker)(void*, int32_t);
+typedef void (*Done)(uint64_t, int32_t, int64_t);
+
+extern uint64_t ace_async_port_open(void);
+extern Done ace_async_port_done_fn(void);
+extern const uint8_t *ace_async_port_cancel_flag_ptr(uint64_t id);
+extern void ace_async_port_abort_submit(uint64_t id);
+extern void ace_async_port_cancel(uint64_t id);
+extern int32_t ace_async_port_wait(uint64_t id, int32_t timeout_ms, int32_t *out_status, int64_t *out_val);
+extern uint64_t ace_async_port_free_count(void);
+extern uint64_t ace_async_port_late_dropped_count(void);
+
+#define SYS_OPENAT 56
+#define SYS_CLOSE 57
+#define SYS_READ 63
+#define SYS_WRITE 64
+#define SYS_EXIT 93
+#define SYS_FUTEX 98
+#define SYS_NANOSLEEP 101
+#define SYS_CLOCK_GETTIME 113
+#define SYS_GETTID 178
+#define SYS_CLONE 220
+
+#define AT_FDCWD (-100)
+#define CLOCK_MONOTONIC 1
+#define FUTEX_WAIT 0
+#define CLONE_FLAGS 0x00310F00UL
+
+typedef struct {
+    int64_t tv_sec;
+    int64_t tv_nsec;
+} RawTimespec;
+
+static inline int64_t sc1(int64_t nr, uint64_t a0) {
+    register uint64_t x0 __asm__("x0") = a0;
+    register int64_t x8 __asm__("x8") = nr;
+    __asm__ volatile("svc #0" : "+r"(x0) : "r"(x8) : "memory");
+    return (int64_t)x0;
+}
+
+static inline int64_t sc2(int64_t nr, uint64_t a0, uint64_t a1) {
+    register uint64_t x0 __asm__("x0") = a0;
+    register uint64_t x1 __asm__("x1") = a1;
+    register int64_t x8 __asm__("x8") = nr;
+    __asm__ volatile("svc #0" : "+r"(x0) : "r"(x1), "r"(x8) : "memory");
+    return (int64_t)x0;
+}
+
+static inline int64_t sc3(int64_t nr, uint64_t a0, uint64_t a1, uint64_t a2) {
+    register uint64_t x0 __asm__("x0") = a0;
+    register uint64_t x1 __asm__("x1") = a1;
+    register uint64_t x2 __asm__("x2") = a2;
+    register int64_t x8 __asm__("x8") = nr;
+    __asm__ volatile("svc #0" : "+r"(x0) : "r"(x1), "r"(x2), "r"(x8) : "memory");
+    return (int64_t)x0;
+}
+
+static inline int64_t sc4(int64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3) {
+    register uint64_t x0 __asm__("x0") = a0;
+    register uint64_t x1 __asm__("x1") = a1;
+    register uint64_t x2 __asm__("x2") = a2;
+    register uint64_t x3 __asm__("x3") = a3;
+    register int64_t x8 __asm__("x8") = nr;
+    __asm__ volatile("svc #0" : "+r"(x0) : "r"(x1), "r"(x2), "r"(x3), "r"(x8) : "memory");
+    return (int64_t)x0;
+}
+
+static void raw_sleep_ms(int64_t ms) {
+    RawTimespec ts;
+    ts.tv_sec = ms / 1000;
+    ts.tv_nsec = (ms % 1000) * 1000000LL;
+    (void)sc2(SYS_NANOSLEEP, (uint64_t)&ts, 0);
+}
+
+static int64_t raw_monotonic_ms(void) {
+    RawTimespec ts = { 0, 0 };
+    if (sc2(SYS_CLOCK_GETTIME, CLOCK_MONOTONIC, (uint64_t)&ts) != 0) return -1;
+    return ts.tv_sec * 1000LL + ts.tv_nsec / 1000000LL;
+}
+
+static int32_t raw_gettid(void) {
+    return (int32_t)sc1(SYS_GETTID, 0);
+}
+
+static void raw_write_all(int fd, const char *buf, uint64_t len) {
+    uint64_t off = 0;
+    while (off < len) {
+        int64_t n = sc3(SYS_WRITE, (uint64_t)fd, (uint64_t)(buf + off), len - off);
+        if (n == -4) continue;
+        if (n <= 0) break;
+        off += (uint64_t)n;
+    }
+}
+
+typedef struct {
+    char *buf;
+    uint64_t cap;
+    uint64_t len;
+} OutBuf;
+
+static void out_str(OutBuf *o, const char *s) {
+    while (*s && o->len < o->cap) {
+        o->buf[o->len++] = *s++;
+    }
+}
+
+static void out_i64(OutBuf *o, int64_t v) {
+    char tmp[32];
+    uint64_t u;
+    if (v < 0) {
+        out_str(o, "-");
+        u = (uint64_t)(-(v + 1)) + 1ULL;
+    } else {
+        u = (uint64_t)v;
+    }
+    int k = 0;
+    do {
+        tmp[k++] = (char)('0' + (u % 10ULL));
+        u /= 10ULL;
+    } while (u != 0);
+    while (k > 0 && o->len < o->cap) {
+        o->buf[o->len++] = tmp[--k];
+    }
+}
+
+static void out_u64(OutBuf *o, uint64_t u) {
+    char tmp[32];
+    int k = 0;
+    do {
+        tmp[k++] = (char)('0' + (u % 10ULL));
+        u /= 10ULL;
+    } while (u != 0);
+    while (k > 0 && o->len < o->cap) {
+        o->buf[o->len++] = tmp[--k];
+    }
+}
+
+/* Observe Linux `/proc/self/task/<tid>/stat` for state `'S'` (parked in kernel futex). */
+static int wait_tid_parked(int32_t tid, int max_ms) {
+    char path[64];
+    OutBuf ob = { path, sizeof(path) - 1, 0 };
+    out_str(&ob, "/proc/self/task/");
+    out_i64(&ob, (int64_t)tid);
+    out_str(&ob, "/stat");
+    path[ob.len] = '\0';
+
+    char statbuf[256];
+    for (int i = 0; i < max_ms; ++i) {
+        int64_t fd = sc4(SYS_OPENAT, (uint64_t)(int64_t)AT_FDCWD, (uint64_t)path, 0, 0);
+        if (fd >= 0) {
+            int64_t n = sc3(SYS_READ, (uint64_t)fd, (uint64_t)statbuf, sizeof(statbuf) - 1);
+            (void)sc1(SYS_CLOSE, (uint64_t)fd);
+            if (n > 4) {
+                int64_t rp = -1;
+                for (int64_t j = n - 1; j >= 0; --j) {
+                    if (statbuf[j] == ')') {
+                        rp = j;
+                        break;
+                    }
+                }
+                if (rp >= 0 && rp + 2 < n && statbuf[rp + 2] == 'S') {
+                    return 1;
+                }
+            }
+        }
+        raw_sleep_ms(1);
+    }
+    return 0;
+}
+
+typedef void (*RawThreadFn)(void *);
+
+static int64_t raw_clone_thread(uint8_t *stack_top_16, atomic_int *tid_slot, RawThreadFn fn, void *arg) {
+    uint64_t *sp = (uint64_t *)((uintptr_t)stack_top_16 & ~(uintptr_t)15);
+    sp -= 2;
+    sp[0] = (uint64_t)(uintptr_t)arg;
+    sp[1] = (uint64_t)(uintptr_t)fn;
+    atomic_store(tid_slot, 1);
+
+    register uint64_t x0 __asm__("x0") = CLONE_FLAGS;
+    register uint64_t x1 __asm__("x1") = (uint64_t)(uintptr_t)sp;
+    register uint64_t x2 __asm__("x2") = (uint64_t)(uintptr_t)tid_slot;
+    register uint64_t x3 __asm__("x3") = 0;
+    register uint64_t x4 __asm__("x4") = (uint64_t)(uintptr_t)tid_slot;
+    register uint64_t x8 __asm__("x8") = SYS_CLONE;
+    __asm__ volatile(
+        "svc #0\n\t"
+        "cbnz x0, 1f\n\t"
+        "ldp x0, x9, [sp], #16\n\t"
+        "mov x29, xzr\n\t"
+        "blr x9\n\t"
+        "mov x8, #93\n\t"
+        "mov x0, #0\n\t"
+        "svc #0\n\t"
+        "brk #1\n\t"
+        "1:\n\t"
+        : "+r"(x0)
+        : "r"(x1), "r"(x2), "r"(x3), "r"(x4), "r"(x8)
+        : "x9", "memory"
+    );
+    return (int64_t)x0;
+}
+
+static void raw_join_thread(atomic_int *tid_slot) {
+    for (;;) {
+        int t = atomic_load(tid_slot);
+        if (t == 0) break;
+        (void)sc4(SYS_FUTEX, (uint64_t)(uintptr_t)tid_slot, FUTEX_WAIT, (uint64_t)(uint32_t)t, 0);
+    }
+}
+
+static uint8_t g_latch_stack[65536] __attribute__((aligned(16)));
+static atomic_int g_latch_tid;
+static uint8_t g_cancel_stack[65536] __attribute__((aligned(16)));
+static atomic_int g_cancel_tid;
+
+static Done g_pending;
+static const _Atomic uint8_t *g_cancel;
+static uint64_t g_token;
+static atomic_int g_ready;
+static atomic_int g_main_tid;
+static atomic_int g_observed_parked;
+static atomic_uint_least64_t g_free_while_pending;
+static atomic_int g_release_seen_cancel;
+
+static void latch_worker(void *arg) {
+    (void)arg;
+    int32_t mtid = atomic_load(&g_main_tid);
+    int parked = wait_tid_parked(mtid, 500);
+    atomic_store(&g_observed_parked, parked);
+    uint64_t free_now = ace_async_port_free_count();
+    atomic_store(&g_free_while_pending, free_now);
+    if (atomic_exchange(&g_ready, 0)) {
+        int seen = atomic_load(g_cancel);
+        atomic_store(&g_release_seen_cancel, seen);
+        g_pending(g_token, 0, 999);
+        g_pending(g_token, 0, 998);
+    }
+}
+
+typedef struct {
+    int32_t main_tid;
+    uint64_t slot_id;
+    atomic_int observed_parked;
+    atomic_uint_least64_t free_while_pending;
+} CancelWorkerArgs;
+
+static void cancel_worker(void *p) {
+    CancelWorkerArgs *a = (CancelWorkerArgs *)p;
+    int parked = wait_tid_parked(a->main_tid, 500);
+    atomic_store(&a->observed_parked, parked);
+    atomic_store(&a->free_while_pending, ace_async_port_free_count());
+    ace_async_port_cancel(a->slot_id);
+}
+
+double combine(Binary cb, double a, double b) { return cb(a, b); }
+int32_t install(Worker cb, void *ctx, int32_t n) { (void)cb; (void)ctx; return n; }
+int32_t sync_worker(Worker cb, void *ctx, int32_t n) { (void)cb; (void)ctx; return n; }
+
+int32_t twice(int32_t x, double factor, Done done, uint64_t id, const uint8_t *flag) {
+    if (!flag || !id || factor != 2.5) return -1;
+    done(id, 0, (int64_t)(x * factor));
+    return 0;
+}
+
+int32_t delayed(int32_t mode, int32_t x, Done done, uint64_t id, const uint8_t *flag) {
+    if (!mode) return -7;
+    if (mode == 2) {
+        g_pending = done;
+        g_cancel = (const _Atomic uint8_t *)flag;
+        g_token = id;
+        atomic_store(&g_main_tid, raw_gettid());
+        atomic_store(&g_observed_parked, 0);
+        atomic_store(&g_free_while_pending, 0);
+        atomic_store(&g_release_seen_cancel, -1);
+        atomic_store(&g_ready, 1);
+        int64_t rc = raw_clone_thread(
+            g_latch_stack + sizeof(g_latch_stack),
+            &g_latch_tid,
+            latch_worker,
+            0
+        );
+        if (rc < 0) return -7;
+        return 0;
+    }
+    done(id, mode == 1 ? -7 : 0, (int64_t)x * 2);
+    if (mode == 3) done(id, 0, 999);
+    return 0;
+}
+
+/* Called by Direct AC `fn main() int { let v = delayed(2, 0); return cached(v) }`.
+ * Confirms the Direct AC post-submit completion value (`999`), joins the raw-clone
+ * worker, checks in-process free count (`256`), and exercises the complete V-02
+ * zero-CRT port lifecycle matrix inside the SAME static ELF process. */
+int32_t cached(int32_t direct_val) {
+    const int32_t CANCELLED = -2147483641;
+    raw_join_thread(&g_latch_tid);
+
+    int observed_parked = atomic_load(&g_observed_parked);
+    uint64_t free_while_pending = atomic_load(&g_free_while_pending);
+    int release_seen_cancel = atomic_load(&g_release_seen_cancel);
+    uint64_t free_after_direct = ace_async_port_free_count();
+    uint64_t late_after_direct = ace_async_port_late_dropped_count();
+
+    int32_t st = 0;
+    int64_t val = 0;
+    int all_ok = 1;
+
+    if (direct_val != 999 || observed_parked != 1 || free_while_pending != 255
+        || release_seen_cancel != 0 || free_after_direct != 256 || late_after_direct < 1) {
+        all_ok = 0;
+    }
+
+    /* 1. Complete-before-wait (and completed wins over cancel). */
+    uint64_t id_pre = ace_async_port_open();
+    Done done_fn = ace_async_port_done_fn();
+    done_fn(id_pre, 0, 1234);
+    ace_async_port_cancel(id_pre);
+    st = -1; val = -1;
+    int32_t w_pre = ace_async_port_wait(id_pre, 0, &st, &val);
+    if (w_pre != 0 || st != 0 || val != 1234 || ace_async_port_free_count() != 256) all_ok = 0;
+
+    /* 2. Zero-timeout poll while pending -> CANCELLED, slot held until late complete. */
+    uint64_t id_zero = ace_async_port_open();
+    const _Atomic uint8_t *zflag = (const _Atomic uint8_t *)ace_async_port_cancel_flag_ptr(id_zero);
+    int zf0 = atomic_load(zflag);
+    int32_t w_zero = ace_async_port_wait(id_zero, 0, &st, &val);
+    int zf1 = atomic_load(zflag);
+    uint64_t free_zero_held = ace_async_port_free_count();
+    done_fn(id_zero, 0, 777);
+    if (zf0 != 0 || w_zero != CANCELLED || zf1 != 1 || free_zero_held != 255
+        || ace_async_port_free_count() != 256) all_ok = 0;
+
+    /* 3. Finite monotonic timeout (15ms) -> CANCELLED, elapsed >= 15ms. */
+    uint64_t id_fin = ace_async_port_open();
+    const _Atomic uint8_t *fflag = (const _Atomic uint8_t *)ace_async_port_cancel_flag_ptr(id_fin);
+    int64_t t0 = raw_monotonic_ms();
+    int32_t w_fin = ace_async_port_wait(id_fin, 15, &st, &val);
+    int64_t fin_elapsed = raw_monotonic_ms() - t0;
+    int ff1 = atomic_load(fflag);
+    uint64_t free_fin_held = ace_async_port_free_count();
+    done_fn(id_fin, 0, 888);
+    if (w_fin != CANCELLED || fin_elapsed < 14 || ff1 != 1 || free_fin_held != 255
+        || ace_async_port_free_count() != 256) all_ok = 0;
+
+    /* 4. Explicit cancel from a second raw-clone thread while parked in 3000ms wait. */
+    uint64_t id_can = ace_async_port_open();
+    CancelWorkerArgs cargs = { raw_gettid(), id_can, 0, 0 };
+    int64_t c_clone = raw_clone_thread(
+        g_cancel_stack + sizeof(g_cancel_stack),
+        &g_cancel_tid,
+        cancel_worker,
+        &cargs
+    );
+    int64_t ct0 = raw_monotonic_ms();
+    int32_t w_can = ace_async_port_wait(id_can, 3000, &st, &val);
+    int64_t can_elapsed = raw_monotonic_ms() - ct0;
+    raw_join_thread(&g_cancel_tid);
+    uint64_t free_can_held = ace_async_port_free_count();
+    done_fn(id_can, 0, 999);
+    if (c_clone < 0 || w_can != CANCELLED || can_elapsed >= 2000
+        || atomic_load(&cargs.observed_parked) != 1 || atomic_load(&cargs.free_while_pending) != 255
+        || free_can_held != 255 || ace_async_port_free_count() != 256) all_ok = 0;
+
+    /* 5. Full 256-slot table exhaustion + abort_submit immediate reuse. */
+    uint64_t full_ids[256];
+    int opened_all = 1;
+    for (int i = 0; i < 256; ++i) {
+        full_ids[i] = ace_async_port_open();
+        if (full_ids[i] == 0) opened_all = 0;
+    }
+    uint64_t free_when_full = ace_async_port_free_count();
+    uint64_t extra_257 = ace_async_port_open();
+    for (int i = 0; i < 256; ++i) {
+        ace_async_port_abort_submit(full_ids[i]);
+    }
+    uint64_t free_after_abort = ace_async_port_free_count();
+    if (!opened_all || free_when_full != 0 || extra_257 != 0 || free_after_abort != 256) all_ok = 0;
+
+    /* 6. Stale generation & double completion: old A (999) must NOT overwrite reused slot B (44). */
+    uint64_t late_before_stale = ace_async_port_late_dropped_count();
+    uint64_t id_a = ace_async_port_open();
+    ace_async_port_cancel(id_a);
+    int32_t w_a = ace_async_port_wait(id_a, 100, &st, &val);
+    /* First late completion retires cancelled A; next open reuses A's index with new generation! */
+    done_fn(id_a, 0, 999);
+    uint64_t id_b = ace_async_port_open();
+    int same_slot_reused = ((id_a & 0xFFULL) == (id_b & 0xFFULL)) && (id_a != id_b);
+    /* Stale completion on old generation A must be dropped and NEVER touch B! */
+    done_fn(id_a, 0, 999);
+    ace_async_port_cancel(id_a);
+    /* Complete B with 44, then duplicate complete B with 999 (must be dropped). */
+    done_fn(id_b, 0, 44);
+    done_fn(id_b, 0, 999);
+    int32_t st_b = -1;
+    int64_t val_b = -1;
+    int32_t w_b = ace_async_port_wait(id_b, 0, &st_b, &val_b);
+    uint64_t late_after_stale = ace_async_port_late_dropped_count();
+    uint64_t free_final = ace_async_port_free_count();
+    if (w_a != CANCELLED || !same_slot_reused || w_b != 0 || st_b != 0 || val_b != 44
+        || (late_after_stale - late_before_stale) != 3 || free_final != 256) all_ok = 0;
+
+    char json_buf[1024];
+    OutBuf jb = { json_buf, sizeof(json_buf) - 1, 0 };
+    out_str(&jb, "{\"direct_value\":"); out_i64(&jb, direct_val);
+    out_str(&jb, ",\"observed_parked\":"); out_i64(&jb, observed_parked);
+    out_str(&jb, ",\"free_while_pending\":"); out_u64(&jb, free_while_pending);
+    out_str(&jb, ",\"release_seen_cancel\":"); out_i64(&jb, release_seen_cancel);
+    out_str(&jb, ",\"free_after_direct\":"); out_u64(&jb, free_after_direct);
+    out_str(&jb, ",\"complete_before_wait_val\":"); out_i64(&jb, 1234);
+    out_str(&jb, ",\"zero_timeout_rc\":"); out_i64(&jb, w_zero);
+    out_str(&jb, ",\"finite_timeout_rc\":"); out_i64(&jb, w_fin);
+    out_str(&jb, ",\"finite_timeout_ms\":"); out_i64(&jb, fin_elapsed);
+    out_str(&jb, ",\"explicit_cancel_rc\":"); out_i64(&jb, w_can);
+    out_str(&jb, ",\"explicit_cancel_ms\":"); out_i64(&jb, can_elapsed);
+    out_str(&jb, ",\"explicit_cancel_observed_parked\":"); out_i64(&jb, atomic_load(&cargs.observed_parked));
+    out_str(&jb, ",\"full_table_free\":"); out_u64(&jb, free_when_full);
+    out_str(&jb, ",\"full_table_257th\":"); out_u64(&jb, extra_257);
+    out_str(&jb, ",\"free_after_abort\":"); out_u64(&jb, free_after_abort);
+    out_str(&jb, ",\"stale_same_slot_reused\":"); out_i64(&jb, same_slot_reused);
+    out_str(&jb, ",\"stale_b_value\":"); out_i64(&jb, val_b);
+    out_str(&jb, ",\"stale_late_delta\":"); out_u64(&jb, late_after_stale - late_before_stale);
+    out_str(&jb, ",\"free_final\":"); out_u64(&jb, free_final);
+    out_str(&jb, ",\"all_ok\":"); out_i64(&jb, all_ok);
+    out_str(&jb, "}\n");
+    raw_write_all(1, json_buf, jb.len);
+
+    return all_ok ? 0 : 19;
+}
+"#;
+
+/// V-03 negative control: an external provider archive that attempts to impersonate
+/// the admitted runtime by defining `ace_async_port_open`.
+const CALLBACKS_IMPERSONATOR_C: &str = r#"#include <stdint.h>
+typedef void (*Done)(uint64_t, int32_t, int64_t);
+uint64_t ace_async_port_open(void) { return 1; }
+int32_t twice(int32_t x, double factor, Done done, uint64_t id, const uint8_t *flag) {
+    (void)flag;
+    done(id, 0, (int64_t)(x * factor));
+    return 0;
 }
 "#;
 
@@ -551,6 +1006,7 @@ fn run_with_deadline(
 
 fn nm_symbols(path: &Path, undefined_only: bool) -> Result<Vec<String>, String> {
     let mut cmd = Command::new("nm");
+    cmd.env("LC_ALL", "C");
     if undefined_only {
         cmd.arg("-u");
     } else {
@@ -578,19 +1034,49 @@ fn nm_symbols(path: &Path, undefined_only: bool) -> Result<Vec<String>, String> 
     Ok(syms)
 }
 
-fn readelf_summary(path: &Path) -> Result<(String, String), String> {
+fn readelf_summary(path: &Path) -> Result<(String, String, String), String> {
     let hdr = run_checked(
-        Command::new("readelf").args(["-hW"]).arg(path),
+        Command::new("readelf")
+            .env("LC_ALL", "C")
+            .args(["-hW"])
+            .arg(path),
         "readelf -hW",
     )?;
+    let phdr = run_checked(
+        Command::new("readelf")
+            .env("LC_ALL", "C")
+            .args(["-lW"])
+            .arg(path),
+        "readelf -lW",
+    )?;
     let dyn_out = run_checked(
-        Command::new("readelf").args(["-dW"]).arg(path),
+        Command::new("readelf")
+            .env("LC_ALL", "C")
+            .args(["-dW"])
+            .arg(path),
         "readelf -dW",
     )?;
     Ok((
         String::from_utf8_lossy(&hdr.stdout).to_string(),
+        String::from_utf8_lossy(&phdr.stdout).to_string(),
         String::from_utf8_lossy(&dyn_out.stdout).to_string(),
     ))
+}
+
+fn verify_zero_crt_elf(path: &Path) -> Result<Json, String> {
+    let (hdr, phdr, dyn_sec) = readelf_summary(path)?;
+    let elf64_aarch64 = hdr.contains("ELF64") && hdr.contains("AArch64");
+    let no_pt_interp = !phdr.contains("INTERP");
+    let zero_dynamic_deps =
+        dyn_sec.contains("There is no dynamic section") && !dyn_sec.contains("(NEEDED)");
+    Ok(json!({
+        "elf64_aarch64": elf64_aarch64,
+        "no_pt_interp": no_pt_interp,
+        "zero_dynamic_deps": zero_dynamic_deps,
+        "readelf_h": hdr.trim(),
+        "readelf_l": phdr.trim(),
+        "readelf_d": dyn_sec.trim(),
+    }))
 }
 
 fn cmd_prepare(root: &Path) -> Result<(), String> {
@@ -600,10 +1086,20 @@ fn cmd_prepare(root: &Path) -> Result<(), String> {
     }
     let cb_dir = root.join("cb_c");
     let pure_dir = root.join("cb_c_pure");
+    let latch_dir = root.join("cb_c_static_latch");
+    let imposter_dir = root.join("cb_c_impersonator");
     let wrong_dir = root.join("wrong_machine");
     let harness_dir = root.join("harness");
     let prior_work = root.join("prior_work");
-    for d in [&cb_dir, &pure_dir, &wrong_dir, &harness_dir, &prior_work] {
+    for d in [
+        &cb_dir,
+        &pure_dir,
+        &latch_dir,
+        &imposter_dir,
+        &wrong_dir,
+        &harness_dir,
+        &prior_work,
+    ] {
         fs::create_dir_all(d).map_err(|e| format!("mkdir {}: {e}", d.display()))?;
     }
 
@@ -724,6 +1220,96 @@ fn cmd_prepare(root: &Path) -> Result<(), String> {
     )
     .map_err(|e| e.to_string())?;
 
+    // 2b. PLAN-1479 Route A zero-CRT static provider with raw `clone`/`futex`
+    //     post-submit completion latch + in-process async-port lifecycle verifier.
+    let latch_c_path = latch_dir.join("callbacks_static_latch.c");
+    let latch_o_path = latch_dir.join("callbacks_static_latch.o");
+    let latch_so_path = latch_dir.join("libcb_c.so");
+    let latch_a_path = latch_dir.join("libcb_c.a");
+    fs::write(&latch_c_path, CALLBACKS_STATIC_LATCH_C).map_err(|e| e.to_string())?;
+    fs::copy(&pure_so_path, &latch_so_path).map_err(|e| e.to_string())?;
+    run_checked(
+        Command::new("cc").args([
+            "-c",
+            "-fPIC",
+            "-fno-stack-protector",
+            "-mno-outline-atomics",
+            "-ffunction-sections",
+            "-fdata-sections",
+            latch_c_path.to_str().unwrap(),
+            "-o",
+            latch_o_path.to_str().unwrap(),
+        ]),
+        "cc callbacks_static_latch.o",
+    )?;
+    run_checked(
+        Command::new("ar")
+            .arg("rcs")
+            .arg(&latch_a_path)
+            .arg(&latch_o_path),
+        "ar rcs static_latch libcb_c.a",
+    )?;
+    let latch_desc = json!({
+        "schema": DESCRIPTOR_SCHEMA,
+        "provider": "cb_c",
+        "kind": "c",
+        "dll": "libcb_c.so",
+        "lib": "libcb_c.a",
+        "artifact_sha256": pure_so_sha,
+        "source_b64": source_b64,
+        "manifest_b64": manifest_b64,
+        "provider_digest": provider_digest,
+    });
+    fs::write(
+        latch_dir.join("cb_c.descriptor.json"),
+        serde_json::to_string_pretty(&latch_desc).unwrap(),
+    )
+    .map_err(|e| e.to_string())?;
+
+    // 2c. V-03 negative control: external provider archive impersonating runtime
+    //     by defining `ace_async_port_open`.
+    let imp_c_path = imposter_dir.join("imposter.c");
+    let imp_o_path = imposter_dir.join("imposter.o");
+    let imp_so_path = imposter_dir.join("libcb_c.so");
+    let imp_a_path = imposter_dir.join("libcb_c.a");
+    fs::write(&imp_c_path, CALLBACKS_IMPERSONATOR_C).map_err(|e| e.to_string())?;
+    fs::copy(&pure_so_path, &imp_so_path).map_err(|e| e.to_string())?;
+    run_checked(
+        Command::new("cc").args([
+            "-c",
+            "-fPIC",
+            "-fno-stack-protector",
+            "-mno-outline-atomics",
+            imp_c_path.to_str().unwrap(),
+            "-o",
+            imp_o_path.to_str().unwrap(),
+        ]),
+        "cc imposter.o",
+    )?;
+    run_checked(
+        Command::new("ar")
+            .arg("rcs")
+            .arg(&imp_a_path)
+            .arg(&imp_o_path),
+        "ar rcs imposter libcb_c.a",
+    )?;
+    let imp_desc = json!({
+        "schema": DESCRIPTOR_SCHEMA,
+        "provider": "cb_c",
+        "kind": "c",
+        "dll": "libcb_c.so",
+        "lib": "libcb_c.a",
+        "artifact_sha256": pure_so_sha,
+        "source_b64": source_b64,
+        "manifest_b64": manifest_b64,
+        "provider_digest": provider_digest,
+    });
+    fs::write(
+        imposter_dir.join("cb_c.descriptor.json"),
+        serde_json::to_string_pretty(&imp_desc).unwrap(),
+    )
+    .map_err(|e| e.to_string())?;
+
     // 3. Real wrong-machine GNU ar archive containing genuine ELF64 EM_X86_64 `.o`
     let wrong_a_path = wrong_dir.join("libcb_c.a");
     let wrong_so_path = wrong_dir.join("libcb_c.so");
@@ -804,6 +1390,12 @@ fn cmd_prepare(root: &Path) -> Result<(), String> {
         "cb_c_pure/libcb_c.so",
         "cb_c_pure/libcb_c.a",
         "cb_c_pure/cb_c.descriptor.json",
+        "cb_c_static_latch/libcb_c.so",
+        "cb_c_static_latch/libcb_c.a",
+        "cb_c_static_latch/cb_c.descriptor.json",
+        "cb_c_impersonator/libcb_c.so",
+        "cb_c_impersonator/libcb_c.a",
+        "cb_c_impersonator/cb_c.descriptor.json",
         "wrong_machine/libcb_c.a",
         "wrong_machine/cb_c.descriptor.json",
         "prior_good.elf",
@@ -813,6 +1405,9 @@ fn cmd_prepare(root: &Path) -> Result<(), String> {
         let bytes = fs::read(&p).map_err(|e| format!("read {}: {e}", p.display()))?;
         files.insert(rel.to_string(), sha256_hex(&bytes));
     }
+    let text_rt_sha = sha256_hex(&fs::read(&text_lib).map_err(|e| e.to_string())?);
+    let coll_rt_sha = sha256_hex(&fs::read(&coll_lib).map_err(|e| e.to_string())?);
+    let sched_rt_sha = sha256_hex(&fs::read(&sched_lib).map_err(|e| e.to_string())?);
     let probe_manifest = json!({
         "schema": PROBE_MANIFEST_SCHEMA,
         "target": TARGET_ARM64,
@@ -820,7 +1415,9 @@ fn cmd_prepare(root: &Path) -> Result<(), String> {
         "provider": "cb_c",
         "header_blake3": provider_digest,
         "physical_async_tail": ["done: fn(uint64_t, int32_t, int64_t)", "id: uint64_t", "cancel_flag: *const uint8_t"],
-        "collections_runtime_sha256": sha256_hex(&fs::read(&coll_lib).map_err(|e| e.to_string())?),
+        "text_runtime_sha256": text_rt_sha,
+        "collections_runtime_sha256": coll_rt_sha,
+        "sched_runtime_sha256": sched_rt_sha,
         "files": files,
     });
     fs::write(
@@ -977,7 +1574,7 @@ fn stage_probe_direct_ac(
             let p = entry.path();
             if p.extension().and_then(|e| e.to_str()) == Some("o") {
                 emitted_objs += 1;
-                if let Ok((hdr, _)) = readelf_summary(&p) {
+                if let Ok((hdr, _, _)) = readelf_summary(&p) {
                     if hdr.contains("ELF64") && hdr.contains("AArch64") {
                         emitted_aarch64_objs += 1;
                     }
@@ -997,17 +1594,21 @@ fn stage_probe_direct_ac(
     match build_out {
         LinuxAcBuildOutcome::Ready {
             elf_path,
+            arm,
             target,
             abi,
             ..
         } => {
+            let elf_audit = verify_zero_crt_elf(Path::new(&elf_path)).ok();
+            let receipt_text = fs::read_to_string(workdir.join(".mn-link.txt")).ok();
             let run_res = run_with_deadline(Path::new(&elf_path), &[], Duration::from_secs(5));
-            let (exit_code, run_err) = match run_res {
-                Ok((code, _, _, _)) => (Some(code), None),
-                Err(e) => (None, Some(e)),
+            let (exit_code, stdout, stderr, wall_ms, run_err) = match run_res {
+                Ok((code, out, err, ms)) => (Some(code), out, err, Some(ms), None),
+                Err(e) => (None, String::new(), String::new(), None, Some(e)),
             };
             json!({
                 "label": label,
+                "arm": arm,
                 "checked_mir_units": units.len(),
                 "last_succeeded_stage": if exit_code.is_some() { "elf_execute" } else { "static_elf_link" },
                 "first_failing_stage": if exit_code.is_some() { Json::Null } else { json!("elf_execute") },
@@ -1017,7 +1618,12 @@ fn stage_probe_direct_ac(
                 "emitted_objs": emitted_objs,
                 "emitted_aarch64_objs": emitted_aarch64_objs,
                 "emitted_undef_symbols": emitted_undef_syms,
+                "elf_audit": elf_audit,
+                "link_receipt": receipt_text,
                 "exit_code": exit_code,
+                "stdout": stdout.trim(),
+                "stderr": stderr.trim(),
+                "wall_ms": wall_ms,
                 "run_error": run_err,
             })
         }
@@ -1034,7 +1640,11 @@ fn stage_probe_direct_ac(
             "error": message,
         }),
         LinuxAcBuildOutcome::Error { code, message } => {
-            let stage = if message.contains("no admitted definition of") {
+            let stage = if message.contains("no admitted definition of")
+                || message.contains("requires pthread symbol")
+                || message.contains("requires forbidden libc/pthread symbol")
+                || message.contains("refusing runtime impersonation")
+            {
                 "pre_link_runtime_admission"
             } else if message.contains("undefined symbol")
                 || message.contains("ld.lld")
@@ -1066,9 +1676,25 @@ fn stage_probe_direct_ac(
     }
 }
 
-fn cmd_run(root: &Path, out_dir: &Path, x: i32, factor: f64) -> Result<(), String> {
+fn cmd_run(
+    root: &Path,
+    out_dir: &Path,
+    x: i32,
+    factor: f64,
+    require_static: bool,
+) -> Result<(), String> {
     let manifest = verify_prepared(root)?;
     let (text_lib, coll_lib, sched_lib) = runtime_lib_paths()?;
+    let coll_rt_sha = sha256_hex(&fs::read(&coll_lib).map_err(|e| e.to_string())?);
+    let text_rt_sha = sha256_hex(&fs::read(&text_lib).map_err(|e| e.to_string())?);
+    let sched_rt_sha = sha256_hex(&fs::read(&sched_lib).map_err(|e| e.to_string())?);
+    if let Some(want) = manifest["collections_runtime_sha256"].as_str() {
+        if want != coll_rt_sha {
+            return Err(format!(
+                "PREPARATION STALE: libace_collections_runtime.a sha256 mismatch (got {coll_rt_sha}, prepared {want}; re-run prepare)"
+            ));
+        }
+    }
     fs::create_dir_all(out_dir).map_err(|e| format!("mkdir {}: {e}", out_dir.display()))?;
     let scratch = out_dir.join("scratch");
     if scratch.exists() {
@@ -1076,21 +1702,27 @@ fn cmd_run(root: &Path, out_dir: &Path, x: i32, factor: f64) -> Result<(), Strin
     }
     fs::create_dir_all(&scratch).map_err(|e| e.to_string())?;
 
-    // 1. Symbol audit of `libace_collections_runtime.a`, `libcb_c.a`, `cb_c_pure/libcb_c.a`, `wrong_machine/libcb_c.a`
+    // 1. Symbol audit of runtimes and providers
     let coll_defined: Vec<String> = nm_symbols(&coll_lib, false)?
         .into_iter()
-        .filter(|s| s.contains("ace_async_port"))
+        .filter(|s| s.starts_with("ace_async_port_") || s == "ace_foreign_fail")
         .collect();
     let coll_undef_posix: Vec<String> = nm_symbols(&coll_lib, true)?
         .into_iter()
-        .filter(|s| s.starts_with("pthread_") || s == "clock_gettime" || s.contains("futex"))
+        .filter(|s| s.starts_with("pthread_") || s == "clock_gettime")
         .collect();
     let cb_c_undef: Vec<String> = nm_symbols(&root.join("cb_c/libcb_c.a"), true)?;
     let cb_pure_undef: Vec<String> = nm_symbols(&root.join("cb_c_pure/libcb_c.a"), true)?;
-    let (wrong_readelf_h, _) = readelf_summary(&root.join("wrong_machine/libcb_c.a"))?;
+    let cb_latch_undef: Vec<String> = nm_symbols(&root.join("cb_c_static_latch/libcb_c.a"), true)?;
+    let cb_latch_undef_libc: Vec<String> = cb_latch_undef
+        .iter()
+        .filter(|s| !s.starts_with("ace_async_port_"))
+        .cloned()
+        .collect();
+    let (wrong_readelf_h, _, _) = readelf_summary(&root.join("wrong_machine/libcb_c.a"))?;
     let wrong_is_x86_64 = wrong_readelf_h.contains("Advanced Micro Devices X86-64");
 
-    // 2. Sync baseline control: compile & execute normal ARM64 zero-CRT ELF
+    // 2. Sync baseline control: compile & execute normal ARM64 zero-CRT ELF (`return 7`)
     let sync_elf = scratch.join("sync_control.elf");
     let sync_work = scratch.join("sync_work");
     let sync_outcome = build_direct_ac_linux_for_target(
@@ -1107,19 +1739,20 @@ fn cmd_run(root: &Path, out_dir: &Path, x: i32, factor: f64) -> Result<(), Strin
         Some(&sched_lib),
         None,
         &[],
-        0x1471_0000_0000_0010,
+        0x1479_0000_0000_0010,
     );
     let sync_json = match sync_outcome {
         LinuxAcBuildOutcome::Ready { elf_path, .. } => {
-            let (hdr, dyn_sec) = readelf_summary(Path::new(&elf_path))?;
+            let audit = verify_zero_crt_elf(Path::new(&elf_path))?;
             let (exit_code, _, _, ms) =
                 run_with_deadline(Path::new(&elf_path), &[], Duration::from_secs(5))?;
             json!({
                 "status": "pass",
                 "exit_code": exit_code,
                 "wall_ms": ms,
-                "elf64_aarch64": hdr.contains("ELF64") && hdr.contains("AArch64"),
-                "zero_dynamic_deps": dyn_sec.contains("There is no dynamic section"),
+                "elf64_aarch64": audit["elf64_aarch64"],
+                "no_pt_interp": audit["no_pt_interp"],
+                "zero_dynamic_deps": audit["zero_dynamic_deps"],
             })
         }
         other => {
@@ -1127,9 +1760,12 @@ fn cmd_run(root: &Path, out_dir: &Path, x: i32, factor: f64) -> Result<(), Strin
         }
     };
 
-    // 3. Direct AC ARM64 Async main path: `use.c cb_c` -> `twice(x, factor)`
+    // 3. V-01 Direct AC ARM64 Async main path: `use.c cb_c` -> `twice(x, factor)` & alt input
     let async_src =
         format!("use.c cb_c\nfn main() int {{ return twice({x}, {factor:.1}.to(f64)) }}\n");
+    let alt_x = if x == 20 { 18 } else { 20 };
+    let alt_async_src =
+        format!("use.c cb_c\nfn main() int {{ return twice({alt_x}, {factor:.1}.to(f64)) }}\n");
     let full_caps: Vec<String> = vec![
         "foreign.scalar".into(),
         "foreign.resource".into(),
@@ -1137,40 +1773,34 @@ fn cmd_run(root: &Path, out_dir: &Path, x: i32, factor: f64) -> Result<(), Strin
         "foreign.async".into(),
     ];
 
-    // Establish pre-existing runnable ARM64 ELF before running negative / blocked builds
     let prior_src_elf = root.join("prior_good.elf");
     let prior_bytes = fs::read(&prior_src_elf).map_err(|e| e.to_string())?;
     let prior_sha = sha256_hex(&prior_bytes);
 
-    let main_elf = scratch.join("async_main.elf");
-    fs::copy(&prior_src_elf, &main_elf).map_err(|e| e.to_string())?;
-    let direct_ac_full = stage_probe_direct_ac(
-        "direct_ac_async_callbacks_c",
+    // 3a. V-03 pthread-requiring static provider (`cb_c/libcb_c.a`) MUST be rejected by name!
+    let pthread_elf = scratch.join("async_pthread_rejected.elf");
+    fs::copy(&prior_src_elf, &pthread_elf).map_err(|e| e.to_string())?;
+    let direct_ac_pthread_rejected = stage_probe_direct_ac(
+        "direct_ac_async_callbacks_c_pthread_provider",
         &root.join("cb_c"),
         &async_src,
         &full_caps,
-        &main_elf,
-        &scratch.join("work_full"),
+        &pthread_elf,
+        &scratch.join("work_pthread"),
         &text_lib,
         &coll_lib,
         &sched_lib,
-        0x1471_0000_0000_0020,
+        0x1479_0000_0000_0020,
     );
-    let main_preserved_sha = sha256_hex(&fs::read(&main_elf).map_err(|e| e.to_string())?);
-    let (main_preserved_exit, _, _, _) = run_with_deadline(&main_elf, &[], Duration::from_secs(5))?;
+    let pthread_preserved_sha = sha256_hex(&fs::read(&pthread_elf).map_err(|e| e.to_string())?);
+    let (pthread_preserved_exit, _, _, _) =
+        run_with_deadline(&pthread_elf, &[], Duration::from_secs(5))?;
 
-    // 4. Single-variable attribution controls:
-    //    4a. Keep normal `text_lib`, swap ONLY C archive to zero-pthread `cb_c_pure` ->
-    //        proves Layer-1 failure (`no admitted definition of mn_coll_init_hosted`) is
-    //        independent of C provider symbols.
-    //    4b. Swap ONLY `text_lib -> coll_lib` (bypassing Layer-1 `linux_lang.rs:1113`
-    //        support_lib mismatch) with `cb_c` (full) and `cb_c_pure` (0 undefined C symbols) ->
-    //        exposes Layer-2 LLD zero-CRT failure strictly on `async_port::posix`'s 10
-    //        undefined `pthread_*`/`clock_gettime` symbols!
+    // 3b. V-01 Primary Direct AC zero-CRT static ELF: `twice(x, factor)` -> 45
     let pure_elf = scratch.join("async_pure.elf");
     fs::copy(&prior_src_elf, &pure_elf).map_err(|e| e.to_string())?;
     let direct_ac_pure = stage_probe_direct_ac(
-        "direct_ac_async_pure_c_normal_args",
+        "direct_ac_async_pure_c_primary",
         &root.join("cb_c_pure"),
         &async_src,
         &full_caps,
@@ -1179,40 +1809,45 @@ fn cmd_run(root: &Path, out_dir: &Path, x: i32, factor: f64) -> Result<(), Strin
         &text_lib,
         &coll_lib,
         &sched_lib,
-        0x1471_0000_0000_0021,
-    );
-    let pure_preserved_sha = sha256_hex(&fs::read(&pure_elf).map_err(|e| e.to_string())?);
-
-    let layer2_full_elf = scratch.join("async_layer2_full.elf");
-    fs::copy(&prior_src_elf, &layer2_full_elf).map_err(|e| e.to_string())?;
-    let direct_ac_layer2_full = stage_probe_direct_ac(
-        "layer2_counterfactual_coll_as_support_with_callbacks_c",
-        &root.join("cb_c"),
-        &async_src,
-        &full_caps,
-        &layer2_full_elf,
-        &scratch.join("work_l2_full"),
-        &coll_lib,
-        &coll_lib,
-        &sched_lib,
-        0x1471_0000_0000_0022,
+        0x1479_0000_0000_0021,
     );
 
-    let layer2_pure_elf = scratch.join("async_layer2_pure.elf");
-    fs::copy(&prior_src_elf, &layer2_pure_elf).map_err(|e| e.to_string())?;
-    let direct_ac_layer2_pure = stage_probe_direct_ac(
-        "layer2_counterfactual_coll_as_support_with_zero_undef_c",
+    // 3c. V-01 Alternate parameter Direct AC zero-CRT static ELF: `twice(20, 2.5)` -> 50
+    let alt_elf = scratch.join("async_pure_alt.elf");
+    let direct_ac_pure_alt = stage_probe_direct_ac(
+        "direct_ac_async_pure_c_alt",
         &root.join("cb_c_pure"),
-        &async_src,
+        &alt_async_src,
         &full_caps,
-        &layer2_pure_elf,
-        &scratch.join("work_l2_pure"),
-        &coll_lib,
+        &alt_elf,
+        &scratch.join("work_pure_alt"),
+        &text_lib,
         &coll_lib,
         &sched_lib,
-        0x1471_0000_0000_0023,
+        0x1479_0000_0000_0022,
     );
-    let layer2_preserved_sha = sha256_hex(&fs::read(&layer2_pure_elf).map_err(|e| e.to_string())?);
+
+    // 4. V-02 Direct AC zero-CRT static ELF with controllable post-submit raw-clone latch
+    //    AND complete in-process async-port lifecycle matrix!
+    let latch_src =
+        "use.c cb_c\nfn main() int {\n    let v = delayed(2, 0)\n    return cached(v)\n}\n";
+    let latch_elf = scratch.join("async_static_latch.elf");
+    let direct_ac_static_latch = stage_probe_direct_ac(
+        "direct_ac_async_static_latch_v02",
+        &root.join("cb_c_static_latch"),
+        latch_src,
+        &full_caps,
+        &latch_elf,
+        &scratch.join("work_static_latch"),
+        &text_lib,
+        &coll_lib,
+        &sched_lib,
+        0x1479_0000_0000_0025,
+    );
+    let latch_inprocess_json: Option<Json> = direct_ac_static_latch["stdout"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .and_then(|s| serde_json::from_str(s).ok());
 
     // 5. V-03 Negative: real wrong-machine ELF64 EM_X86_64 archive against real runnable ARM64 ELF
     let wrong_elf = scratch.join("wrong_machine_target.elf");
@@ -1236,7 +1871,7 @@ fn cmd_run(root: &Path, out_dir: &Path, x: i32, factor: f64) -> Result<(), Strin
         Some(&sched_lib),
         Some(&wrong_spec),
         &[],
-        0x1471_0000_0000_0030,
+        0x1479_0000_0000_0030,
     );
     let wrong_preserved_sha = sha256_hex(&fs::read(&wrong_elf).map_err(|e| e.to_string())?);
     let (wrong_preserved_exit, _, _, _) =
@@ -1262,10 +1897,10 @@ fn cmd_run(root: &Path, out_dir: &Path, x: i32, factor: f64) -> Result<(), Strin
         "foreign.resource".into(),
         "foreign.storable-callback".into(),
     ];
-    let cb_spec = ForeignSpec {
+    let pure_spec = ForeignSpec {
         kind: "c".into(),
         provider: "cb_c".into(),
-        artifact_root: root.join("cb_c").to_string_lossy().to_string(),
+        artifact_root: root.join("cb_c_pure").to_string_lossy().to_string(),
     };
     let nocap_out = build_direct_ac_linux_for_target(
         TargetDesc::LINUX_AARCH64,
@@ -1279,47 +1914,141 @@ fn cmd_run(root: &Path, out_dir: &Path, x: i32, factor: f64) -> Result<(), Strin
         &text_lib,
         &coll_lib,
         Some(&sched_lib),
-        Some(&cb_spec),
+        Some(&pure_spec),
         &[],
-        0x1471_0000_0000_0031,
+        0x1479_0000_0000_0031,
     );
     let nocap_preserved_sha = sha256_hex(&fs::read(&nocap_elf).map_err(|e| e.to_string())?);
+    let (nocap_preserved_exit, _, _, _) =
+        run_with_deadline(&nocap_elf, &[], Duration::from_secs(5))?;
     let nocap_json = match nocap_out {
-        LinuxAcBuildOutcome::Diagnosed { code, message, .. } => json!({
+        LinuxAcBuildOutcome::Diagnosed { code, message, .. }
+        | LinuxAcBuildOutcome::Error { code, message } => json!({
             "rejected": true,
             "stage": "compile_capability_gate",
             "code": code,
             "message": message,
             "prior_arm64_elf_preserved_exact": nocap_preserved_sha == prior_sha,
-        }),
-        LinuxAcBuildOutcome::Error { code, message } => json!({
-            "rejected": true,
-            "stage": "compile_capability_gate",
-            "code": code,
-            "message": message,
-            "prior_arm64_elf_preserved_exact": nocap_preserved_sha == prior_sha,
+            "prior_arm64_elf_reexec_exit": nocap_preserved_exit,
         }),
         other => return Err(format!("missing foreign.async was NOT rejected: {other:?}")),
     };
 
-    // 7. Direct AC reachability on `delayed` service refusal / double-complete / cancel-late
-    let delayed_src = "use.c cb_c\nfn main() int {\n    let r = delayed(0, 1)\n    return 0\n}\n";
-    let delayed_elf = scratch.join("delayed_main.elf");
-    fs::copy(&prior_src_elf, &delayed_elf).map_err(|e| e.to_string())?;
-    let direct_ac_delayed = stage_probe_direct_ac(
-        "direct_ac_async_delayed",
+    // 7. V-03 Negative: swapped runtime archive missing async port definitions
+    //    (pass `libac_text_runtime.a` in place of `libace_collections_runtime.a`).
+    let missing_port_elf = scratch.join("missing_port_target.elf");
+    fs::copy(&prior_src_elf, &missing_port_elf).map_err(|e| e.to_string())?;
+    let missing_port_out = build_direct_ac_linux_for_target(
+        TargetDesc::LINUX_AARCH64,
+        "ac/mir-native-language-v1",
+        &async_src,
+        "main.at",
+        "d_main",
+        &full_caps,
+        &scratch.join("work_missing_port"),
+        &missing_port_elf,
+        &text_lib,
+        &text_lib,
+        Some(&sched_lib),
+        Some(&pure_spec),
+        &[],
+        0x1479_0000_0000_0032,
+    );
+    let missing_port_sha = sha256_hex(&fs::read(&missing_port_elf).map_err(|e| e.to_string())?);
+    let (missing_port_exit, _, _, _) =
+        run_with_deadline(&missing_port_elf, &[], Duration::from_secs(5))?;
+    let missing_port_json = match missing_port_out {
+        LinuxAcBuildOutcome::Error { code, message } => json!({
+            "rejected": true,
+            "stage": "pre_link_runtime_admission",
+            "code": code,
+            "message": message,
+            "prior_arm64_elf_preserved_exact": missing_port_sha == prior_sha,
+            "prior_arm64_elf_reexec_exit": missing_port_exit,
+        }),
+        other => {
+            return Err(format!(
+                "swapped runtime archive missing port definitions was NOT rejected: {other:?}"
+            ))
+        }
+    };
+
+    // 8. V-03 Negative: external archive impersonating runtime (`ace_async_port_open`)
+    let imposter_elf = scratch.join("imposter_target.elf");
+    fs::copy(&prior_src_elf, &imposter_elf).map_err(|e| e.to_string())?;
+    let imposter_spec = ForeignSpec {
+        kind: "c".into(),
+        provider: "cb_c".into(),
+        artifact_root: root.join("cb_c_impersonator").to_string_lossy().to_string(),
+    };
+    let imposter_out = build_direct_ac_linux_for_target(
+        TargetDesc::LINUX_AARCH64,
+        "ac/mir-native-language-v1",
+        &async_src,
+        "main.at",
+        "d_main",
+        &full_caps,
+        &scratch.join("work_imposter"),
+        &imposter_elf,
+        &text_lib,
+        &coll_lib,
+        Some(&sched_lib),
+        Some(&imposter_spec),
+        &[],
+        0x1479_0000_0000_0033,
+    );
+    let imposter_sha = sha256_hex(&fs::read(&imposter_elf).map_err(|e| e.to_string())?);
+    let (imposter_exit, _, _, _) = run_with_deadline(&imposter_elf, &[], Duration::from_secs(5))?;
+    let imposter_json = match imposter_out {
+        LinuxAcBuildOutcome::Error { code, message } => json!({
+            "rejected": true,
+            "stage": "pre_link_runtime_admission",
+            "code": code,
+            "message": message,
+            "prior_arm64_elf_preserved_exact": imposter_sha == prior_sha,
+            "prior_arm64_elf_reexec_exit": imposter_exit,
+        }),
+        other => {
+            return Err(format!(
+                "impersonating external archive was NOT rejected: {other:?}"
+            ))
+        }
+    };
+
+    // 9. V-03 Runtime rejected submit (`delayed(0, 1)` -> `-7`): must abort_submit,
+    //    call `ace_foreign_fail(-7)` (`foreign.status=-7` on stderr, exit 70), and
+    //    NEVER enter the success branch (`return 99`).
+    let delayed_refused_src =
+        "use.c cb_c\nfn main() int {\n    let r = delayed(0, 1)\n    return 99\n}\n";
+    let delayed_elf = scratch.join("delayed_refused.elf");
+    let direct_ac_delayed_refused = stage_probe_direct_ac(
+        "direct_ac_async_delayed_refused_submit",
         &root.join("cb_c_pure"),
-        delayed_src,
+        delayed_refused_src,
         &full_caps,
         &delayed_elf,
-        &scratch.join("work_delayed"),
+        &scratch.join("work_delayed_refused"),
         &text_lib,
         &coll_lib,
         &sched_lib,
-        0x1471_0000_0000_0032,
+        0x1479_0000_0000_0034,
     );
 
-    // 8. Isolated POSIX port + C harness control (SEPARATE from Direct AC result!)
+    // 10. V-03 Recovery: withdraw bad inputs and rebuild cleanly into `wrong_elf`!
+    let recovery_out = stage_probe_direct_ac(
+        "direct_ac_async_recovery_after_rejections",
+        &root.join("cb_c_pure"),
+        &async_src,
+        &full_caps,
+        &wrong_elf,
+        &scratch.join("work_recovery"),
+        &text_lib,
+        &coll_lib,
+        &sched_lib,
+        0x1479_0000_0000_0035,
+    );
+
+    // 11. Isolated POSIX port + C harness control (SEPARATE from Direct AC result!)
     let harness_bin = root.join("harness/async_latch_probe");
     let x_str = x.to_string();
     let f_str = format!("{factor:.3}");
@@ -1338,48 +2067,64 @@ fn cmd_run(root: &Path, out_dir: &Path, x: i32, factor: f64) -> Result<(), Strin
     let scratch_cleaned = !scratch.exists();
 
     let expected_twice = (f64::from(x) * factor) as i64;
+    let expected_alt = (f64::from(alt_x) * factor) as i64;
     let report = json!({
-        "schema": "m6.async-probe-report/1",
-        "plan": "PLAN-1471",
+        "schema": "m6.async-probe-report/2",
+        "plan": "PLAN-1479",
         "debt": "D-1405-01",
-        "debt_status": "OPEN (investigation only — no production link policy change)",
+        "debt_status": "OPEN (Route A zero-CRT static runtime delivered; language-level finite wait & cancellation remain owned by PLAN-1480)",
+        "require_static": require_static,
         "target": TARGET_ARM64,
         "abi": "aapcs64",
-        "input": { "x": x, "factor": factor, "expected_twice": expected_twice },
+        "input": {
+            "x": x,
+            "factor": factor,
+            "expected_twice": expected_twice,
+            "alt_x": alt_x,
+            "expected_alt": expected_alt,
+        },
         "prepared_manifest_schema": manifest["schema"],
+        "runtime_digests": {
+            "libac_text_runtime_sha256": text_rt_sha,
+            "libace_collections_runtime_sha256": coll_rt_sha,
+            "libac_sched_runtime_sha256": sched_rt_sha,
+        },
         "symbol_audit": {
-            "libace_collections_runtime_defined_async_port": coll_defined,
+            "libace_collections_runtime_defined_async_and_fail": coll_defined,
             "libace_collections_runtime_undefined_posix": coll_undef_posix,
             "libcb_c_undefined": cb_c_undef,
             "libcb_c_pure_undefined": cb_pure_undef,
+            "libcb_c_static_latch_undefined_non_port": cb_latch_undef_libc,
         },
         "sync_direct_ac_control": sync_json,
         "direct_ac_main_path": {
-            "callbacks_c_full": direct_ac_full,
-            "callbacks_c_pure_zero_undef": direct_ac_pure,
-            "delayed_service_probe": direct_ac_delayed,
-            "layer2_single_var_attribution": {
-                "note": "Passes libace_collections_runtime.a in place of libac_text_runtime.a (single-variable probe isolating Layer-2 LLD link after bypassing Layer-1 linux_lang.rs:1113 support_lib mismatch).",
-                "with_callbacks_c_full": direct_ac_layer2_full,
-                "with_callbacks_c_pure_zero_undef": direct_ac_layer2_pure,
-                "prior_arm64_elf_preserved_on_layer2_failure": layer2_preserved_sha == prior_sha,
-            },
-            "prior_arm64_elf_preserved_on_link_failure": main_preserved_sha == prior_sha && pure_preserved_sha == prior_sha,
-            "prior_arm64_elf_reexec_exit_after_failure": main_preserved_exit,
+            "primary_twice": direct_ac_pure,
+            "alt_twice": direct_ac_pure_alt,
+            "static_latch_v02": direct_ac_static_latch,
+            "static_latch_v02_inprocess": latch_inprocess_json,
+            "delayed_refused_submit_v03": direct_ac_delayed_refused,
+            "recovery_after_rejections_v03": recovery_out,
         },
         "negative_controls": {
+            "pthread_provider_rejected": {
+                "result": direct_ac_pthread_rejected,
+                "prior_arm64_elf_preserved_exact": pthread_preserved_sha == prior_sha,
+                "prior_arm64_elf_reexec_exit": pthread_preserved_exit,
+            },
             "wrong_machine_x86_64_archive": wrong_json,
             "missing_foreign_async_capability": nocap_json,
+            "swapped_runtime_missing_port_defs": missing_port_json,
+            "runtime_impersonation_external_archive": imposter_json,
         },
         "isolated_port_harness_control_not_direct_ac": {
-            "note": "Linked with host libc/libpthread — NOT freestanding zero-CRT Direct AC; demonstrates POSIX port semantics and controllable latch separately.",
+            "note": "Linked with host libc/libpthread — NOT freestanding zero-CRT Direct AC; kept separately as host control.",
             "wall_ms": h_ms,
             "result": harness_json,
         },
         "l06_language_wait_and_cancel_boundary": {
             "native_lower_wait_timeout_arg": -1,
-            "native_lower_source": "crates/native/src/lower.rs:7649",
-            "note": "Direct AC lowering hardcodes timeout_ms=-1 (infinite wait) and has no language CancelScope propagation; outer process deadline is harness protection, not language cancellation.",
+            "native_lower_source": "crates/native/src/lower.rs:7757",
+            "note": "Direct AC lowering hardcodes timeout_ms=-1 (infinite wait) and has no language CancelScope propagation; language-level finite wait/cancel is owned by PLAN-1480 and D-1405-01 remains OPEN.",
         },
         "scratch_cleaned": scratch_cleaned,
     });
@@ -1392,6 +2137,174 @@ fn cmd_run(root: &Path, out_dir: &Path, x: i32, factor: f64) -> Result<(), Strin
     .map_err(|e| format!("write {}: {e}", report_path.display()))?;
 
     println!("{}", serde_json::to_string_pretty(&report).unwrap());
+
+    if require_static {
+        enforce_require_static(&report, expected_twice, expected_alt)?;
+    }
+    Ok(())
+}
+
+fn assert_zero_crt_audit(label: &str, audit: &Json) -> Result<(), String> {
+    if audit["elf64_aarch64"].as_bool() != Some(true)
+        || audit["no_pt_interp"].as_bool() != Some(true)
+        || audit["zero_dynamic_deps"].as_bool() != Some(true)
+    {
+        return Err(format!(
+            "REQUIRE_STATIC FAIL ({label}): ELF is not zero-CRT ELF64 AArch64: {audit}"
+        ));
+    }
+    Ok(())
+}
+
+fn enforce_require_static(
+    report: &Json,
+    expected_twice: i64,
+    expected_alt: i64,
+) -> Result<(), String> {
+    // 0. Runtime archive itself must have zero POSIX/pthread imports and export ace_foreign_fail + all 9 port symbols.
+    let posix = report["symbol_audit"]["libace_collections_runtime_undefined_posix"]
+        .as_array()
+        .map(Vec::len)
+        .unwrap_or(99);
+    if posix != 0 {
+        return Err(format!(
+            "REQUIRE_STATIC FAIL: libace_collections_runtime.a still has POSIX imports: {}",
+            report["symbol_audit"]["libace_collections_runtime_undefined_posix"]
+        ));
+    }
+    let latch_libc = report["symbol_audit"]["libcb_c_static_latch_undefined_non_port"]
+        .as_array()
+        .map(Vec::len)
+        .unwrap_or(99);
+    if latch_libc != 0 {
+        return Err(format!(
+            "REQUIRE_STATIC FAIL: cb_c_static_latch has non-port undefined imports: {}",
+            report["symbol_audit"]["libcb_c_static_latch_undefined_non_port"]
+        ));
+    }
+
+    // 1. V-01: Sync control + primary twice + alt twice
+    let sync = &report["sync_direct_ac_control"];
+    if sync["exit_code"].as_i64() != Some(7) {
+        return Err(format!("REQUIRE_STATIC FAIL (V-01 sync): {sync}"));
+    }
+    assert_zero_crt_audit("sync_control", sync)?;
+
+    let p1 = &report["direct_ac_main_path"]["primary_twice"];
+    if p1["exit_code"].as_i64() != Some(expected_twice) {
+        return Err(format!(
+            "REQUIRE_STATIC FAIL (V-01 primary twice): expected {expected_twice}, got {p1}"
+        ));
+    }
+    assert_zero_crt_audit("primary_twice", &p1["elf_audit"])?;
+
+    let p2 = &report["direct_ac_main_path"]["alt_twice"];
+    if p2["exit_code"].as_i64() != Some(expected_alt) {
+        return Err(format!(
+            "REQUIRE_STATIC FAIL (V-01 alt twice): expected {expected_alt}, got {p2}"
+        ));
+    }
+    assert_zero_crt_audit("alt_twice", &p2["elf_audit"])?;
+
+    // 2. V-02: Zero-CRT static ELF controllable post-submit latch + full in-process lifecycle
+    let v2 = &report["direct_ac_main_path"]["static_latch_v02"];
+    if v2["exit_code"].as_i64() != Some(0) {
+        return Err(format!(
+            "REQUIRE_STATIC FAIL (V-02 static_latch exit): {v2}"
+        ));
+    }
+    assert_zero_crt_audit("static_latch_v02", &v2["elf_audit"])?;
+    let v2i = &report["direct_ac_main_path"]["static_latch_v02_inprocess"];
+    if v2i["all_ok"].as_i64() != Some(1)
+        || v2i["direct_value"].as_i64() != Some(999)
+        || v2i["observed_parked"].as_i64() != Some(1)
+        || v2i["free_while_pending"].as_i64() != Some(255)
+        || v2i["free_after_direct"].as_i64() != Some(256)
+        || v2i["zero_timeout_rc"].as_i64() != Some(-2147483641)
+        || v2i["finite_timeout_rc"].as_i64() != Some(-2147483641)
+        || v2i["explicit_cancel_rc"].as_i64() != Some(-2147483641)
+        || v2i["explicit_cancel_observed_parked"].as_i64() != Some(1)
+        || v2i["full_table_free"].as_i64() != Some(0)
+        || v2i["full_table_257th"].as_i64() != Some(0)
+        || v2i["free_after_abort"].as_i64() != Some(256)
+        || v2i["stale_same_slot_reused"].as_i64() != Some(1)
+        || v2i["stale_b_value"].as_i64() != Some(44)
+        || v2i["free_final"].as_i64() != Some(256)
+    {
+        return Err(format!(
+            "REQUIRE_STATIC FAIL (V-02 in-process invariants): {v2i}"
+        ));
+    }
+
+    // 3. V-03: All negative controls rejected at expected stage with prior ELF == 7,
+    //    runtime refused submit (-7) -> exit 70 + foreign.status=-7, clean recovery + scratch cleanup.
+    let neg = &report["negative_controls"];
+    let pth = &neg["pthread_provider_rejected"];
+    if pth["result"]["first_failing_stage"].as_str() != Some("pre_link_runtime_admission")
+        || !pth["result"]["error"]
+            .as_str()
+            .is_some_and(|m| m.contains("pthread_"))
+        || pth["prior_arm64_elf_preserved_exact"].as_bool() != Some(true)
+        || pth["prior_arm64_elf_reexec_exit"].as_i64() != Some(7)
+    {
+        return Err(format!(
+            "REQUIRE_STATIC FAIL (V-03 pthread provider): {pth}"
+        ));
+    }
+    for (name, node, want_stage) in [
+        (
+            "wrong_machine",
+            &neg["wrong_machine_x86_64_archive"],
+            "archive_machine_check",
+        ),
+        (
+            "missing_foreign_async",
+            &neg["missing_foreign_async_capability"],
+            "compile_capability_gate",
+        ),
+        (
+            "swapped_runtime",
+            &neg["swapped_runtime_missing_port_defs"],
+            "pre_link_runtime_admission",
+        ),
+        (
+            "runtime_impersonation",
+            &neg["runtime_impersonation_external_archive"],
+            "pre_link_runtime_admission",
+        ),
+    ] {
+        if node["rejected"].as_bool() != Some(true)
+            || node["stage"].as_str() != Some(want_stage)
+            || node["prior_arm64_elf_preserved_exact"].as_bool() != Some(true)
+            || node["prior_arm64_elf_reexec_exit"].as_i64() != Some(7)
+        {
+            return Err(format!("REQUIRE_STATIC FAIL (V-03 {name}): {node}"));
+        }
+    }
+
+    let ref_sub = &report["direct_ac_main_path"]["delayed_refused_submit_v03"];
+    if ref_sub["exit_code"].as_i64() != Some(70)
+        || !ref_sub["stderr"]
+            .as_str()
+            .is_some_and(|s| s.contains("foreign.status=-7"))
+    {
+        return Err(format!(
+            "REQUIRE_STATIC FAIL (V-03 refused submit -7): {ref_sub}"
+        ));
+    }
+    assert_zero_crt_audit("delayed_refused_submit_v03", &ref_sub["elf_audit"])?;
+
+    let rec = &report["direct_ac_main_path"]["recovery_after_rejections_v03"];
+    if rec["exit_code"].as_i64() != Some(expected_twice) {
+        return Err(format!(
+            "REQUIRE_STATIC FAIL (V-03 recovery): expected {expected_twice}, got {rec}"
+        ));
+    }
+    assert_zero_crt_audit("recovery_after_rejections_v03", &rec["elf_audit"])?;
+
+    if report["scratch_cleaned"].as_bool() != Some(true) {
+        return Err("REQUIRE_STATIC FAIL (V-03 scratch cleanup): scratch dir remained".into());
+    }
     Ok(())
 }
 
@@ -1400,6 +2313,10 @@ fn flag_val(args: &[String], name: &str) -> Option<String> {
         .position(|a| a == name)
         .and_then(|i| args.get(i + 1))
         .cloned()
+}
+
+fn has_flag(args: &[String], name: &str) -> bool {
+    args.iter().any(|a| a == name)
 }
 
 fn main() {
@@ -1424,10 +2341,11 @@ fn main() {
             let factor: f64 = flag_val(&args[1..], "--factor")
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(2.5);
-            root.and_then(|r| out.and_then(|o| cmd_run(&r, &o, x, factor)))
+            let require_static = has_flag(&args[1..], "--require-static");
+            root.and_then(|r| out.and_then(|o| cmd_run(&r, &o, x, factor, require_static)))
         }
         _ => Err(
-            "usage: m6-async-probe prepare --root <dir> | run --root <dir> --out <dir> [--x <i32>] [--factor <f64>]"
+            "usage: m6-async-probe prepare --root <dir> | run --root <dir> --out <dir> [--x <i32>] [--factor <f64>] [--require-static]"
                 .into(),
         ),
     };

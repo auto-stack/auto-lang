@@ -9,6 +9,11 @@ name = "ace_collections_runtime"
 crate-type = ["staticlib"]
 
 [features]
+# PLAN-1479: freestanding zero-CRT Linux AArch64 async completion port backend
+# (raw futex + clock_gettime syscalls, zero libc/pthread imports).
+# Disabled automatically when `in-process` is active or with `--no-default-features`.
+default = ["arm64-zero-crt-async"]
+arm64-zero-crt-async = []
 # PLAN-1167 T-01b1: the in-process (AC module) build. A fatal collections
 # abort must not end the host process; it traps into the host's trap-to-status
 # path instead of `ExitProcess`.

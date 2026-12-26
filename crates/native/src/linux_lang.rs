@@ -1187,15 +1187,29 @@ fn build_generic_elf(
             report_wide_exit,
         )?
     };
-    let support_lib = if sched_lane {
-        sched_lib_linux
-            .ok_or_else(|| MnError::Infra("missing prepared Linux scheduler runtime".into()))?
-            .to_path_buf()
-    } else {
-        text_lib_linux.to_path_buf()
-    };
+    let async_foreign = foreign_env.is_some_and(|env| {
+        env.source_declarations_ref()
+            .iter()
+            .any(|d| d.resource().is_some_and(|r| r.async_completion))
+    });
+    let objects_need_coll_rt = std::iter::once(wrapper.as_slice())
+        .chain(objects.iter().map(|o| o.bytes.as_slice()))
+        .any(|bytes| {
+            use cranelift_object::object::{File, Object, ObjectSymbol};
+            File::parse(bytes).is_ok_and(|file| {
+                file.symbols().any(|sym| {
+                    sym.is_undefined()
+                        && sym.name().is_ok_and(|name| {
+                            name.starts_with("mn_coll_")
+                                || name.starts_with("ace_async_port_")
+                                || name.starts_with("ace_foreign_")
+                        })
+                })
+            })
+        });
     let needs_coll_rt = !sched_lane
         && (collections::module_has_collections_instructions(checked_mir.module())
+            || async_foreign
             || foreign_env.is_some_and(|env| {
                 env.source_declarations_ref().iter().any(|d| {
                     d.resource().is_some_and(|r| {
@@ -1206,15 +1220,26 @@ fn build_generic_elf(
                             || r.repr_c
                     })
                 })
-            }));
-    let mut combined_extra: Vec<std::path::PathBuf> = Vec::with_capacity(extra_libs.len() + 1);
-    if needs_coll_rt {
-        if let Some(coll_lib) = collections_lib_linux {
-            combined_extra.push(coll_lib.to_path_buf());
-        }
-    }
-    combined_extra.extend(extra_libs.iter().cloned());
-    let lane = if sched_lane { "sched" } else { "generic" };
+            })
+            || objects_need_coll_rt);
+    let support_lib = if sched_lane {
+        sched_lib_linux
+            .ok_or_else(|| MnError::Infra("missing prepared Linux scheduler runtime".into()))?
+            .to_path_buf()
+    } else if needs_coll_rt {
+        collections_lib_linux
+            .ok_or_else(|| MnError::Infra("missing prepared Linux collections runtime".into()))?
+            .to_path_buf()
+    } else {
+        text_lib_linux.to_path_buf()
+    };
+    let lane = if sched_lane {
+        "sched"
+    } else if async_foreign {
+        "async"
+    } else {
+        "generic"
+    };
     if target == TargetDesc::LINUX_AARCH64 {
         let link = link_driver::link_arm(
             &objects,
@@ -1223,14 +1248,14 @@ fn build_generic_elf(
             link_driver::ArmRuntime::Language {
                 archive: &support_lib,
                 output: out_elf,
-                extra_libs: &combined_extra,
-                allow_multiple_definition: foreign_env.is_some() || needs_coll_rt,
+                extra_libs,
+                allow_multiple_definition: foreign_env.is_some(),
             },
         )?;
         return Ok((lane, lang_err, Some(link)));
     }
     let mut libs = vec![support_lib];
-    libs.extend(combined_extra);
+    libs.extend(extra_libs.iter().cloned());
     let linked = link_driver::link_elf_with_libs_opts(
         &objects,
         &wrapper,
@@ -2140,6 +2165,256 @@ mod tests {
             b"PRIOR_GOOD_ELF",
             "prior out.elf must remain intact on wrong-machine refusal"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn make_arm64_object(defs: &[&str], undefs: &[&str]) -> Vec<u8> {
+        use cranelift_object::object::write::{Object, Symbol as WriteSymbol, SymbolSection};
+        use cranelift_object::object::{
+            Architecture, BinaryFormat, Endianness, SectionKind, SymbolFlags, SymbolKind,
+            SymbolScope,
+        };
+        let mut obj = Object::new(BinaryFormat::Elf, Architecture::Aarch64, Endianness::Little);
+        let text = obj.add_section(Vec::new(), b".text".to_vec(), SectionKind::Text);
+        // Single `ret` (0xd65f03c0) per defined function so section & symbol sizes are valid.
+        let ret_insn = 0xd65f03c0u32.to_le_bytes();
+        for name in defs {
+            let sym = obj.add_symbol(WriteSymbol {
+                name: name.as_bytes().to_vec(),
+                value: 0,
+                size: 4,
+                kind: SymbolKind::Text,
+                scope: SymbolScope::Linkage,
+                weak: false,
+                section: SymbolSection::Section(text),
+                flags: SymbolFlags::None,
+            });
+            obj.add_symbol_data(sym, text, &ret_insn, 4);
+        }
+        for name in undefs {
+            obj.add_symbol(WriteSymbol {
+                name: name.as_bytes().to_vec(),
+                value: 0,
+                size: 0,
+                kind: SymbolKind::Text,
+                scope: SymbolScope::Linkage,
+                weak: false,
+                section: SymbolSection::Undefined,
+                flags: SymbolFlags::None,
+            });
+        }
+        obj.write().expect("write synthetic arm64 object")
+    }
+
+    fn make_gnu_ar(member_name: &str, member_bytes: &[u8]) -> Vec<u8> {
+        let mut ar = b"!<arch>\n".to_vec();
+        let hdr = format!(
+            "{:<16}{:<12}{:<6}{:<6}{:<8}{:<10}`\n",
+            member_name,
+            "0",
+            "0",
+            "0",
+            "100644",
+            member_bytes.len()
+        );
+        ar.extend_from_slice(hdr.as_bytes());
+        ar.extend_from_slice(member_bytes);
+        if member_bytes.len() % 2 == 1 {
+            ar.push(b'\n');
+        }
+        ar
+    }
+
+    #[test]
+    fn arm64_extra_archive_rejects_runtime_impersonation_and_preserves_previous_elf() {
+        let dir = test_workdir("arm64-impersonate-runtime");
+        let rt_ar = dir.join("libfake_rt.a");
+        let rt_obj = make_arm64_object(&["ace_async_port_open", "ace_foreign_fail"], &[]);
+        std::fs::write(&rt_ar, make_gnu_ar("rt.o", &rt_obj)).unwrap();
+
+        let imposter_ar = dir.join("libimposter.a");
+        let imposter_obj = make_arm64_object(&["twice", "ace_async_port_open"], &[]);
+        std::fs::write(&imposter_ar, make_gnu_ar("imposter.o", &imposter_obj)).unwrap();
+
+        let out_elf = dir.join("out.elf");
+        std::fs::write(&out_elf, b"PRIOR_ELF_IMP").unwrap();
+        let support =
+            linux_support::emit_linux_support_object_for(TargetDesc::LINUX_AARCH64).unwrap();
+        let wrapper = emit::emit_language_wrapper_for(
+            TargetDesc::LINUX_AARCH64,
+            "mn_main",
+            false,
+            false,
+            false,
+        )
+        .unwrap();
+        let unit = make_arm64_object(&["mn_main"], &["twice", "ace_async_port_open"]);
+        let err = link_driver::link_arm(
+            &[
+                ObjectInput {
+                    name: "mn-linux-support".into(),
+                    bytes: support,
+                },
+                ObjectInput {
+                    name: "mn-unit".into(),
+                    bytes: unit,
+                },
+            ],
+            &wrapper,
+            &dir,
+            link_driver::ArmRuntime::Language {
+                archive: &rt_ar,
+                output: &out_elf,
+                extra_libs: std::slice::from_ref(&imposter_ar),
+                allow_multiple_definition: true,
+            },
+        )
+        .expect_err("external archive defining ace_async_port_open must be rejected");
+        assert_eq!(err.code(), "mn.unsupported.target-runtime");
+        assert!(
+            err.message().contains("ace_async_port_open")
+                && err.message().contains("runtime impersonation"),
+            "unexpected error: {}",
+            err.message()
+        );
+        assert_eq!(std::fs::read(&out_elf).unwrap(), b"PRIOR_ELF_IMP");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn arm64_extra_archive_rejects_pthread_provider_and_preserves_previous_elf() {
+        let dir = test_workdir("arm64-pthread-provider");
+        let rt_ar = dir.join("librt.a");
+        let rt_obj = make_arm64_object(&["ace_async_port_open", "ace_foreign_fail"], &[]);
+        std::fs::write(&rt_ar, make_gnu_ar("rt.o", &rt_obj)).unwrap();
+
+        let pthread_ar = dir.join("libcb_pthread.a");
+        let pthread_obj = make_arm64_object(&["twice"], &["pthread_create", "pthread_join"]);
+        std::fs::write(&pthread_ar, make_gnu_ar("callbacks.o", &pthread_obj)).unwrap();
+
+        let out_elf = dir.join("out.elf");
+        std::fs::write(&out_elf, b"PRIOR_ELF_PTH").unwrap();
+        let support =
+            linux_support::emit_linux_support_object_for(TargetDesc::LINUX_AARCH64).unwrap();
+        let wrapper = emit::emit_language_wrapper_for(
+            TargetDesc::LINUX_AARCH64,
+            "mn_main",
+            false,
+            false,
+            false,
+        )
+        .unwrap();
+        let unit = make_arm64_object(&["mn_main"], &["twice", "ace_async_port_open"]);
+        let err = link_driver::link_arm(
+            &[
+                ObjectInput {
+                    name: "mn-linux-support".into(),
+                    bytes: support,
+                },
+                ObjectInput {
+                    name: "mn-unit".into(),
+                    bytes: unit,
+                },
+            ],
+            &wrapper,
+            &dir,
+            link_driver::ArmRuntime::Language {
+                archive: &rt_ar,
+                output: &out_elf,
+                extra_libs: std::slice::from_ref(&pthread_ar),
+                allow_multiple_definition: true,
+            },
+        )
+        .expect_err("static provider requiring pthread_create must be rejected by name");
+        assert_eq!(err.code(), "mn.unsupported.target-runtime");
+        assert!(
+            err.message().contains("pthread_create"),
+            "error must name pthread_create, got: {}",
+            err.message()
+        );
+        assert_eq!(std::fs::read(&out_elf).unwrap(), b"PRIOR_ELF_PTH");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn arm64_runtime_archive_rejects_missing_port_or_posix_imports_and_preserves_elf() {
+        let dir = test_workdir("arm64-missing-or-posix-rt");
+        let missing_rt = dir.join("libmissing_port.a");
+        let missing_obj = make_arm64_object(&["ac_rt_summary"], &[]);
+        std::fs::write(&missing_rt, make_gnu_ar("text.o", &missing_obj)).unwrap();
+
+        let posix_rt = dir.join("libposix_rt.a");
+        let posix_obj = make_arm64_object(
+            &["ace_async_port_open", "ace_foreign_fail"],
+            &["pthread_mutex_lock", "clock_gettime"],
+        );
+        std::fs::write(&posix_rt, make_gnu_ar("posix.o", &posix_obj)).unwrap();
+
+        let out_elf = dir.join("out.elf");
+        std::fs::write(&out_elf, b"PRIOR_ELF_RT").unwrap();
+        let support =
+            linux_support::emit_linux_support_object_for(TargetDesc::LINUX_AARCH64).unwrap();
+        let wrapper = emit::emit_language_wrapper_for(
+            TargetDesc::LINUX_AARCH64,
+            "mn_main",
+            false,
+            false,
+            false,
+        )
+        .unwrap();
+        let unit = make_arm64_object(&["mn_main"], &["ace_async_port_open", "ace_foreign_fail"]);
+        let objs = [
+            ObjectInput {
+                name: "mn-linux-support".into(),
+                bytes: support,
+            },
+            ObjectInput {
+                name: "mn-unit".into(),
+                bytes: unit,
+            },
+        ];
+
+        let err1 = link_driver::link_arm(
+            &objs,
+            &wrapper,
+            &dir,
+            link_driver::ArmRuntime::Language {
+                archive: &missing_rt,
+                output: &out_elf,
+                extra_libs: &[],
+                allow_multiple_definition: false,
+            },
+        )
+        .expect_err("runtime missing ace_async_port_open must be rejected");
+        assert_eq!(err1.code(), "mn.unsupported.target-runtime");
+        assert!(
+            err1.message()
+                .contains("no admitted definition of ace_async_port_open"),
+            "unexpected missing-port error: {}",
+            err1.message()
+        );
+        assert_eq!(std::fs::read(&out_elf).unwrap(), b"PRIOR_ELF_RT");
+
+        let err2 = link_driver::link_arm(
+            &objs,
+            &wrapper,
+            &dir,
+            link_driver::ArmRuntime::Language {
+                archive: &posix_rt,
+                output: &out_elf,
+                extra_libs: &[],
+                allow_multiple_definition: false,
+            },
+        )
+        .expect_err("runtime archive requiring pthread_mutex_lock must be rejected");
+        assert_eq!(err2.code(), "mn.unsupported.target-runtime");
+        assert!(
+            err2.message().contains("pthread_mutex_lock")
+                || err2.message().contains("clock_gettime"),
+            "unexpected posix-rt error: {}",
+            err2.message()
+        );
+        assert_eq!(std::fs::read(&out_elf).unwrap(), b"PRIOR_ELF_RT");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

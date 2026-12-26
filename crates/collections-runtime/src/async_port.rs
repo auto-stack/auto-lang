@@ -1,5 +1,6 @@
 //! FFI-3B completion port ABI. Keep this independent of allocation, TLS
 //! and platform I/O so it can be exercised with a typed standalone consumer.
+#![allow(unexpected_cfgs)]
 use super::INVALID;
 #[cfg(windows)]
 use super::{
@@ -14,17 +15,32 @@ use core::sync::atomic::Ordering;
 
 #[cfg(all(
     target_os = "linux",
+    target_arch = "aarch64",
+    feature = "arm64-zero-crt-async",
+    not(feature = "in-process")
+))]
+#[path = "async_port/linux_arm64.rs"]
+mod linux_backend;
+
+#[cfg(all(
+    target_os = "linux",
     target_env = "gnu",
-    any(target_arch = "x86_64", target_arch = "aarch64")
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    not(all(
+        target_arch = "aarch64",
+        feature = "arm64-zero-crt-async",
+        not(feature = "in-process")
+    ))
 ))]
 #[path = "async_port/posix.rs"]
-mod posix;
+mod linux_backend;
+
 #[cfg(all(
     target_os = "linux",
     target_env = "gnu",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
-use posix::{async_ports_lock, async_ports_unlock};
+use linux_backend::{async_ports_lock, async_ports_unlock};
 #[cfg(all(
     target_os = "linux",
     target_env = "gnu",
@@ -144,7 +160,7 @@ pub unsafe extern "system" fn ace_async_port_open() -> u64 {
         any(target_arch = "x86_64", target_arch = "aarch64")
     ))]
     {
-        if !posix::init() {
+        if !linux_backend::init() {
             async_ports_unlock();
             return 0;
         }
@@ -191,7 +207,7 @@ pub unsafe extern "C" fn ace_async_port_complete(ctx: u64, status: i32, value: i
             target_env = "gnu",
             any(target_arch = "x86_64", target_arch = "aarch64")
         ))]
-        posix::wake();
+        linux_backend::wake();
         #[cfg(windows)]
         WakeAllConditionVariable(core::ptr::addr_of_mut!(ACE_ASYNC_CV));
     } else if slot.state == ASYNC_STATE_CANCELLED {
@@ -270,7 +286,7 @@ pub unsafe extern "system" fn ace_async_port_cancel(slot_id: u64) {
             target_env = "gnu",
             any(target_arch = "x86_64", target_arch = "aarch64")
         ))]
-        posix::wake();
+        linux_backend::wake();
         #[cfg(windows)]
         WakeAllConditionVariable(core::ptr::addr_of_mut!(ACE_ASYNC_CV));
     }
@@ -295,7 +311,7 @@ pub unsafe extern "system" fn ace_async_port_wait(
         any(target_arch = "x86_64", target_arch = "aarch64")
     ))]
     {
-        let rc = posix::wait(idx, gen, timeout_ms, out_status, out_value);
+        let rc = linux_backend::wait(idx, gen, timeout_ms, out_status, out_value);
         async_ports_unlock();
         rc
     }
@@ -405,7 +421,7 @@ pub unsafe extern "system" fn ace_async_port_abort_submit(slot_id: u64) {
             target_env = "gnu",
             any(target_arch = "x86_64", target_arch = "aarch64")
         ))]
-        posix::wake();
+        linux_backend::wake();
     }
     async_ports_unlock();
 }

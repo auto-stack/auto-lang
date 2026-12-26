@@ -161,3 +161,7 @@ path = "tests/linux.rs"
 [[test]]
 name = "spark_runtime_1404"
 path = "tests/spark_runtime_1404.rs"
+
+[[test]]
+name = "spark_async_port_1479"
+path = "tests/spark_async_port_1479.rs"

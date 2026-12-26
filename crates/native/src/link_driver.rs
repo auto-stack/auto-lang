@@ -1090,6 +1090,63 @@ pub(crate) enum ArmRuntime<'a> {
     },
 }
 
+fn is_arm_runtime_import(name: &str) -> bool {
+    name.starts_with("ac_rt_")
+        || name.starts_with("mn_coll_")
+        || name.starts_with("mn_sched_")
+        || name.starts_with("ace_async_port_")
+        || name.starts_with("ace_foreign_")
+}
+
+fn is_reserved_runtime_export(name: &str) -> bool {
+    name.starts_with("ac_rt_")
+        || name.starts_with("mn_coll_")
+        || name.starts_with("mn_sched_")
+        || name.starts_with("ace_async_port_")
+        || name.starts_with("ace_foreign_cstr_")
+}
+
+fn is_forbidden_zero_crt_runtime_import(name: &str) -> bool {
+    name.starts_with("pthread_") || matches!(name, "clock_gettime" | "__libc_start_main" | "dlopen")
+}
+
+struct ArchiveMemberSyms {
+    defs: Vec<String>,
+    undefs: Vec<String>,
+}
+
+fn reachable_member_indices(
+    members: &[ArchiveMemberSyms],
+    initial_undefs: &std::collections::BTreeSet<String>,
+    follow_mangled_rust: bool,
+) -> Vec<usize> {
+    let mut needed = initial_undefs.clone();
+    let mut picked = vec![false; members.len()];
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for (idx, m) in members.iter().enumerate() {
+            if picked[idx] {
+                continue;
+            }
+            if m.defs.iter().any(|d| needed.contains(d)) {
+                picked[idx] = true;
+                changed = true;
+                for u in &m.undefs {
+                    if follow_mangled_rust || (!u.starts_with("_RN") && !u.starts_with("_ZN")) {
+                        needed.insert(u.clone());
+                    }
+                }
+            }
+        }
+    }
+    picked
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, p)| p.then_some(i))
+        .collect()
+}
+
 pub(crate) fn link_arm(
     objects: &[ObjectInput],
     wrapper: &[u8],
@@ -1097,7 +1154,9 @@ pub(crate) fn link_arm(
     runtime: ArmRuntime<'_>,
 ) -> Result<ElfLink, MnError> {
     use cranelift_object::object::{File, Object, ObjectSymbol};
-    let mut imports = std::collections::BTreeSet::new();
+    let mut imports = std::collections::BTreeSet::<String>::new();
+    let mut object_defs = std::collections::BTreeSet::<String>::new();
+    let mut object_undefs = std::collections::BTreeSet::<String>::new();
     let target = crate::mn_target::TargetDesc::LINUX_AARCH64;
     target.require_linux_door()?;
     check_elf_input_budget(objects, wrapper)?;
@@ -1111,21 +1170,27 @@ pub(crate) fn link_arm(
         ace_av::elf_admission::check_elf_unit(bytes, target.elf_machine(), None)
             .map_err(|e| MnError::Admit("elf", format!("input {name}: {e}")))?;
         // MIR instructions can acquire runtime imports in lowering
-        // (e.g. text equality and implicit ownership cleanup). The
-        // actual undefined symbols are authoritative for this gate.
+        // (e.g. text equality, async completion ports, foreign failure exit,
+        // and implicit ownership cleanup). Actual undefined symbols are
+        // authoritative for this gate.
         let file = File::parse(bytes).map_err(|e| MnError::Admit("elf", e.to_string()))?;
-        for sym in file.symbols().filter(|s| s.is_undefined()) {
-            let import = sym
+        for sym in file.symbols() {
+            let sym_name = sym
                 .name()
                 .map_err(|e| MnError::Admit("elf", e.to_string()))?;
-            if import.starts_with("ac_rt_")
-                || import.starts_with("mn_coll_")
-                || import.starts_with("mn_sched_")
-            {
-                imports.insert(import);
+            if sym.is_definition() && sym.is_global() && !sym_name.is_empty() {
+                object_defs.insert(sym_name.to_owned());
+            } else if sym.is_undefined() && !sym_name.is_empty() {
+                object_undefs.insert(sym_name.to_owned());
+                if is_arm_runtime_import(sym_name) {
+                    imports.insert(sym_name.to_owned());
+                }
             }
         }
         details.push_str(&format!("input {name:?} blake3={}\n", blake3::hash(bytes)));
+    }
+    for def in &object_defs {
+        object_undefs.remove(def);
     }
 
     // Resolve implicit text operations too. Check and stage the same bytes so
@@ -1181,6 +1246,8 @@ pub(crate) fn link_arm(
                 format!("ARM link including runtime: {total} bytes above cap"),
             ));
         }
+        let mut runtime_members = Vec::new();
+        let mut runtime_all_defs = std::collections::BTreeSet::<String>::new();
         target.check_runtime_members(&path, &bytes, |body| {
             // ar members are only two-byte aligned. object reads native ELF64 words.
             let aligned = body.to_vec();
@@ -1195,19 +1262,42 @@ pub(crate) fn link_arm(
                     "expected ELF64 LE runtime object".into(),
                 ));
             }
-            if !imports.is_empty() {
-                for sym in member.symbols().filter(|s| {
-                    s.is_definition()
-                        && s.is_global()
-                        && s.kind() == cranelift_object::object::SymbolKind::Text
-                }) {
-                    if let Ok(name) = sym.name() {
+            let mut defs = Vec::new();
+            let mut undefs = Vec::new();
+            for sym in member.symbols() {
+                let Ok(name) = sym.name() else {
+                    continue;
+                };
+                if name.is_empty() {
+                    continue;
+                }
+                if sym.is_definition() && sym.is_global() {
+                    runtime_all_defs.insert(name.to_owned());
+                    defs.push(name.to_owned());
+                    if sym.kind() == cranelift_object::object::SymbolKind::Text {
                         imports.remove(name);
                     }
+                } else if sym.is_undefined() {
+                    undefs.push(name.to_owned());
                 }
             }
+            runtime_members.push(ArchiveMemberSyms { defs, undefs });
             Ok(())
         })?;
+        for idx in reachable_member_indices(&runtime_members, &object_undefs, true) {
+            for sym in &runtime_members[idx].undefs {
+                if !runtime_all_defs.contains(sym) && is_forbidden_zero_crt_runtime_import(sym) {
+                    return Err(MnError::Unsupported(
+                        "target-runtime",
+                        format!(
+                            "{}: runtime archive {} requires forbidden libc/pthread symbol `{sym}` in zero-CRT static link",
+                            target.triple(),
+                            path.display()
+                        ),
+                    ));
+                }
+            }
+        }
         details.push_str(&format!("runtime blake3={}\n", blake3::hash(&bytes)));
         Some(bytes)
     } else {
@@ -1225,6 +1315,8 @@ pub(crate) fn link_arm(
                 format!("ARM link including extra archive: {total} bytes above cap"),
             ));
         }
+        let mut extra_members = Vec::new();
+        let mut extra_all_defs = std::collections::BTreeSet::<String>::new();
         target.check_runtime_members(extra_path, &bytes, |body| {
             let aligned = body.to_vec();
             let member = File::parse(aligned.as_slice())
@@ -1238,19 +1330,49 @@ pub(crate) fn link_arm(
                     "expected ELF64 LE extra archive object".into(),
                 ));
             }
-            if !imports.is_empty() {
-                for sym in member.symbols().filter(|s| {
-                    s.is_definition()
-                        && s.is_global()
-                        && s.kind() == cranelift_object::object::SymbolKind::Text
-                }) {
-                    if let Ok(name) = sym.name() {
-                        imports.remove(name);
+            let mut defs = Vec::new();
+            let mut undefs = Vec::new();
+            for sym in member.symbols() {
+                let Ok(name) = sym.name() else {
+                    continue;
+                };
+                if name.is_empty() {
+                    continue;
+                }
+                if sym.is_definition() && sym.is_global() {
+                    if is_reserved_runtime_export(name) {
+                        return Err(MnError::Unsupported(
+                            "target-runtime",
+                            format!(
+                                "{}: external archive {} defines reserved runtime symbol `{name}`; refusing runtime impersonation",
+                                target.triple(),
+                                extra_path.display()
+                            ),
+                        ));
                     }
+                    extra_all_defs.insert(name.to_owned());
+                    defs.push(name.to_owned());
+                } else if sym.is_undefined() {
+                    undefs.push(name.to_owned());
                 }
             }
+            extra_members.push(ArchiveMemberSyms { defs, undefs });
             Ok(())
         })?;
+        for idx in reachable_member_indices(&extra_members, &object_undefs, false) {
+            for sym in &extra_members[idx].undefs {
+                if !extra_all_defs.contains(sym) && sym.starts_with("pthread_") {
+                    return Err(MnError::Unsupported(
+                        "target-runtime",
+                        format!(
+                            "{}: static provider archive {} requires pthread symbol `{sym}`, which is unsupported in zero-CRT static ELFs",
+                            target.triple(),
+                            extra_path.display()
+                        ),
+                    ));
+                }
+            }
+        }
         details.push_str(&format!("extra blake3={}\n", blake3::hash(&bytes)));
         extra_archives.push(bytes);
     }
@@ -1511,7 +1633,9 @@ fn link_elf_inner(
     }
     cmd.arg("-o").arg(&tmp_exe).args(&stage);
     if support_libs.len() > 1 {
-        cmd.arg("--start-group").args(support_libs).arg("--end-group");
+        cmd.arg("--start-group")
+            .args(support_libs)
+            .arg("--end-group");
     } else {
         cmd.args(support_libs);
     }
