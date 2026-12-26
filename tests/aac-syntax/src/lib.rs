@@ -34,6 +34,7 @@ pub mod m4_checked_events;
 pub mod m4_generated_replay;
 pub mod m4_native;
 pub mod m4_profiles;
+pub mod m6_ft_adapter;
 mod native;
 
 #[cfg(windows)]

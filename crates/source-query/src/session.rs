@@ -222,6 +222,10 @@ impl SourceQuerySession {
         self
     }
 
+    pub(crate) fn set_cancel(&mut self, flag: Option<Arc<AtomicBool>>) {
+        self.cancel = flag;
+    }
+
     pub fn set_allow_solver(&mut self, allow: bool) {
         self.allow_solver = allow;
     }

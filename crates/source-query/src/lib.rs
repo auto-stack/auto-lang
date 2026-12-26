@@ -50,6 +50,7 @@ pub mod keys;
 pub mod produce;
 pub mod resources;
 pub mod restore;
+pub mod service;
 pub mod session;
 pub mod store;
 pub mod walk;
@@ -68,8 +69,8 @@ pub use apply::{
 pub use catalog::SignatureCatalog;
 pub use consumer::{
     compile_aggregates_product, compile_auto_foreign_product, compile_core_product,
-    compile_record_product, compile_scalar_product, compile_text_record_product,
-    compile_via_facts, CompileLane, ConsumerError, FactCompiled, ProductCompile,
+    compile_record_product, compile_scalar_product, compile_text_record_product, compile_via_facts,
+    CompileLane, ConsumerError, FactCompiled, ProductCompile,
 };
 pub use facts::{
     BindingFact, FactsError, FnSigFacts, InferBodyFacts, NegativeDep, NodeFact, PortableDiag,
@@ -112,6 +113,14 @@ pub use instances::{
 pub use keys::{QueryKey, QueryKind, TARGET_SEMANTICS};
 pub use produce::{produce_fn_sig, produce_infer_body, ProduceError, ProduceLimits};
 pub use restore::{restore_bind, restore_verify, RestoreError};
+pub use service::{
+    bound_query_key, FrontendCallFact, FrontendFunctionFact, FrontendIdentityBinding,
+    FrontendSourceFacts, InvalidationReason, OwnerFactRecord, PreparedQueryCandidate, QueryService,
+    QueryServiceCounters, QueryServiceRequest, QueryServiceResponse, ServiceByteSpan,
+    ServiceDiagnosticItem, ServiceNegativeRead, ServiceOutcomeKind, ServicePublishIntent,
+    ServiceQueryKind, ALIGNED_DIAGNOSTIC_SCHEMA, QUERY_SERVICE_SCHEMA, QUERY_SERVICE_VERSION,
+    SERVICE_REOPEN_RECORD_FILE,
+};
 pub use session::{Counters, PageAudit, QueryError, QueryOutcome, SourceQuerySession};
 pub use store::{decode_page, encode_page, store_key, ManagedStoreSink, PageReadError};
 pub use walk::{walk_body, BodyWalk, LetDecl, NodeId, NodeInfo, WalkError};
