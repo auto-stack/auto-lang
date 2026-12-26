@@ -172,13 +172,17 @@ fn main() int {
 }
 """
 
-V02_NEG_OOB_SLICE_SRC = """use.rs m6_bulk
+# V-02 host List capacity ceiling negative control (65,536 elements max on AV/AC/A2R;
+# the > 1 MiB FFI TypedSlice pre-dispatch guard is directly proven in
+# `plan1474_pre_dispatch_enum_utf8_slice_bounds_and_rollback_in_av` and
+# `a2r_l05_direct_slice_bounds_invalid_utf8_and_panic_flag_rollback`).
+V02_NEG_LIST_CAP_SRC = """use.rs m6_bulk
 type BatchConfig { scale i32; bias i32 }
 fn main() int {
     let cfg = BatchConfig(2, 7)
     var big = List<int>.new()
     var i = 0
-    for i < 262145 {
+    for i < 65537 {
         big.push(1)
         i = i + 1
     }
@@ -573,6 +577,59 @@ def assert_exec_match(label: str, obs: dict, expected_value: int, expected_stdou
         raise AssertionError(f'{label} stdout {obs.get("stdout")} != {expected_stdout}: {obs}')
 
 
+def assert_no_infra_error(label: str, obs: dict):
+    detail = str(obs.get('detail') or '')
+    stderr = str(obs.get('stderr') or '')
+    code = str(obs.get('code') or '')
+    diag_msg = str((obs.get('diag') or {}).get('message') or '')
+    for haystack in (detail, stderr, code, diag_msg):
+        if 'PREPARATION_REQUIRED' in haystack or 'mn.infra' in haystack:
+            raise AssertionError(f'{label} failed with unexpected infra/prep error: {obs}')
+
+
+def assert_rejected_guard(gname: str, bname: str, obs: dict):
+    if obs.get('ok'):
+        raise AssertionError(f'V-01 guard {gname} on {bname} unexpectedly succeeded: {obs}')
+    if obs.get('stdout'):
+        raise AssertionError(f'V-01 guard {gname} on {bname} produced output before rejection: {obs}')
+    assert_no_infra_error(f'V-01 guard {gname} ({bname})', obs)
+    if gname == 'swapped_library':
+        if bname == 'av':
+            if obs.get('stage') != 'diag' or (obs.get('diag') or {}).get('code') != 'foreign.artifact':
+                raise AssertionError(f'expected AV foreign.artifact diag, got: {obs}')
+        elif bname == 'ac':
+            if (obs.get('stage') != 'error' or obs.get('code') != 'mn.foreign.prepared'
+                    or 'foreign.artifact' not in str(obs.get('detail', ''))):
+                raise AssertionError(f'expected AC mn.foreign.prepared/foreign.artifact, got: {obs}')
+        elif bname == 'a2r':
+            if obs.get('stage') != 'emit' or 'a2x.foreign-artifact' not in str(obs.get('detail', '')):
+                raise AssertionError(f'expected A2R emit/a2x.foreign-artifact, got: {obs}')
+    elif gname == 'stale_declaration':
+        if bname == 'av':
+            if obs.get('stage') != 'diag' or (obs.get('diag') or {}).get('code') != 'foreign.prepared':
+                raise AssertionError(f'expected AV foreign.prepared diag, got: {obs}')
+        elif bname == 'ac':
+            if (obs.get('stage') != 'error' or obs.get('code') != 'mn.foreign.prepared'
+                    or 'foreign.prepared' not in str(obs.get('detail', ''))):
+                raise AssertionError(f'expected AC mn.foreign.prepared/foreign.prepared, got: {obs}')
+        elif bname == 'a2r':
+            if obs.get('stage') != 'emit' or 'a2x.foreign-prepared' not in str(obs.get('detail', '')):
+                raise AssertionError(f'expected A2R emit/a2x.foreign-prepared, got: {obs}')
+    elif gname == 'missing_capability':
+        if bname == 'av':
+            if obs.get('stage') != 'diag' or (obs.get('diag') or {}).get('code') != 'source.foreign-capability':
+                raise AssertionError(f'expected AV source.foreign-capability diag, got: {obs}')
+        elif bname == 'ac':
+            if (obs.get('stage') != 'diagnosed' or obs.get('code') != 'mn.unsupported.frontend'
+                    or 'source.foreign-capability' not in str(obs.get('detail', ''))):
+                raise AssertionError(f'expected AC diagnosed/source.foreign-capability, got: {obs}')
+        elif bname == 'a2r':
+            if obs.get('stage') != 'emit' or 'source.foreign-capability' not in str(obs.get('detail', '')):
+                raise AssertionError(f'expected A2R emit/source.foreign-capability, got: {obs}')
+    else:
+        raise AssertionError(f'unknown guard name {gname}')
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--root', required=True, help='Prepared m6_bulk fixture root')
@@ -587,6 +644,18 @@ def main():
     run_dir.mkdir(parents=True, exist_ok=True)
 
     manifest, approval = verify_fixture_and_approval(fixture_root)
+
+    # Auto-resolve ld.lld from rustc sysroot matching PLAN-1473 so a clean shell
+    # works without requiring manual ACE_LINUX_ELF_LINKER export.
+    if not os.environ.get('ACE_LINUX_ELF_LINKER'):
+        sysroot = subprocess.check_output(['rustc', '--print', 'sysroot']).decode('utf8').strip()
+        lld = Path(sysroot) / 'lib/rustlib' / TARGET / 'bin/gcc-ld/ld.lld'
+        if not lld.is_file():
+            raise ValueError(f'PREPARATION_REQUIRED: missing linker at {lld}')
+        os.environ['ACE_LINUX_ELF_LINKER'] = str(lld)
+    linker_path = Path(os.environ['ACE_LINUX_ELF_LINKER'])
+    if not linker_path.is_file():
+        raise ValueError(f'PREPARATION_REQUIRED: missing linker at {linker_path}')
 
     valid_foreign = {
         'kind': 'rust',
@@ -643,10 +712,7 @@ def main():
         a2r_g = run_a2r(V01_RECOVERY_SRC, fspec, gcaps, v01_dir, f'guard-{gname}-a2r',
                         link_dir=a2r_link_dir, static_lib_name=a2r_lib_name)
         for bname, obs in (('av', av_g), ('ac', ac_g), ('a2r', a2r_g)):
-            if obs.get('ok'):
-                raise AssertionError(f'V-01 guard {gname} on {bname} unexpectedly succeeded: {obs}')
-            if obs.get('stdout'):
-                raise AssertionError(f'V-01 guard {gname} on {bname} produced output before rejection: {obs}')
+            assert_rejected_guard(gname, bname, obs)
         guards[gname] = dict(av=av_g, ac=ac_g, a2r=a2r_g, provider_calls_dispatched=0)
 
     # Clean recovery reopen on all 3 backends
@@ -703,23 +769,45 @@ def main():
     for bname, obs in (('av', enum_av), ('ac', enum_ac), ('a2r', enum_a2r)):
         if obs.get('ok'):
             raise AssertionError(f'V-02 unknown enum on {bname} unexpectedly succeeded: {obs}')
+        assert_no_infra_error(f'V-02 unknown enum ({bname})', obs)
+    if (enum_av.get('stage') != 'infra'
+            or 'foreign.enum' not in str((enum_av.get('diag') or {}).get('message', ''))):
+        raise AssertionError(f'expected AV foreign.enum reject, got: {enum_av}')
+    if enum_ac.get('stage') != 'exec' or enum_ac.get('exit') != 70 or enum_ac.get('stdout'):
+        raise AssertionError(f'expected AC exec exit=70 foreign.enum trap, got: {enum_ac}')
+    if enum_a2r.get('stage') != 'exec' or 'trap:Foreign' not in (enum_a2r.get('stdout') or []):
+        raise AssertionError(f'expected A2R exec trap:Foreign on unknown enum, got: {enum_a2r}')
 
-    # Out-of-bounds slice length (> 1 MiB) rejected pre-dispatch on AV, AC, A2R
-    oob_av = run_av(V02_NEG_OOB_SLICE_SRC, valid_foreign, CAPS, v02_dir, 'neg-oob-av')
-    oob_ac = run_ac(V02_NEG_OOB_SLICE_SRC, valid_foreign, CAPS, v02_dir, 'neg-oob-ac')
-    oob_a2r = run_a2r(V02_NEG_OOB_SLICE_SRC, valid_foreign, CAPS, v02_dir, 'neg-oob-a2r',
-                      link_dir=a2r_link_dir, static_lib_name=a2r_lib_name)
-    for bname, obs in (('av', oob_av), ('ac', oob_ac), ('a2r', oob_a2r)):
+    # Host List capacity ceiling (65,536 elements) rejected across AV, AC, A2R
+    # (the > 1 MiB FFI TypedSlice pre-dispatch guard is directly verified in AV and A2R Rust tests).
+    list_cap_av = run_av(V02_NEG_LIST_CAP_SRC, valid_foreign, CAPS, v02_dir, 'neg-list-cap-av')
+    list_cap_ac = run_ac(V02_NEG_LIST_CAP_SRC, valid_foreign, CAPS, v02_dir, 'neg-list-cap-ac')
+    list_cap_a2r = run_a2r(V02_NEG_LIST_CAP_SRC, valid_foreign, CAPS, v02_dir, 'neg-list-cap-a2r',
+                           link_dir=a2r_link_dir, static_lib_name=a2r_lib_name)
+    for bname, obs in (('av', list_cap_av), ('ac', list_cap_ac), ('a2r', list_cap_a2r)):
         if obs.get('ok'):
-            raise AssertionError(f'V-02 oob slice on {bname} unexpectedly succeeded: {obs}')
+            raise AssertionError(f'V-02 list capacity ceiling on {bname} unexpectedly succeeded: {obs}')
+        assert_no_infra_error(f'V-02 list capacity ceiling ({bname})', obs)
+    if (list_cap_av.get('stage') != 'resource'
+            or (list_cap_av.get('diag') or {}).get('code') != 'av.resource.list-elems'):
+        raise AssertionError(f'expected AV resource/av.resource.list-elems, got: {list_cap_av}')
+    if list_cap_ac.get('stage') != 'exec' or list_cap_ac.get('exit') != 70 or list_cap_ac.get('stdout'):
+        raise AssertionError(f'expected AC exec exit=70 LIST_CAP trap, got: {list_cap_ac}')
+    if list_cap_a2r.get('stage') != 'exec' or 'trap:ListIndex' not in (list_cap_a2r.get('stdout') or []):
+        raise AssertionError(f'expected A2R exec trap:ListIndex on list capacity ceiling, got: {list_cap_a2r}')
 
     # Catchable unwind panic (AV + A2R using panic=unwind shims): caught inside shim, no unwind across ABI
     panic_unwind_av = run_av(V02_PANIC_SRC, valid_foreign, CAPS, v02_dir, 'panic-unwind-av')
-    if panic_unwind_av.get('ok') or panic_unwind_av.get('stage') == 'worker':
-        raise AssertionError(f'V-02 unwind panic on AV should return in-process panic diagnostic, got: {panic_unwind_av}')
+    assert_no_infra_error('V-02 unwind panic (av)', panic_unwind_av)
+    if (panic_unwind_av.get('ok') or panic_unwind_av.get('stage') != 'infra'
+            or 'foreign.panic' not in str((panic_unwind_av.get('diag') or {}).get('message', ''))
+            or 'in-unit catch' not in str((panic_unwind_av.get('diag') or {}).get('message', ''))):
+        raise AssertionError(f'V-02 unwind panic on AV should return in-unit catch foreign.panic, got: {panic_unwind_av}')
     panic_unwind_a2r = run_a2r(V02_PANIC_SRC, valid_foreign, CAPS, v02_dir, 'panic-unwind-a2r',
                                link_dir=a2r_link_dir, static_lib_name=a2r_lib_name)
-    if panic_unwind_a2r.get('ok') or not any('trap:Foreign' in l for l in panic_unwind_a2r.get('stdout', [])):
+    assert_no_infra_error('V-02 unwind panic (a2r)', panic_unwind_a2r)
+    if (panic_unwind_a2r.get('ok') or panic_unwind_a2r.get('stage') != 'exec'
+            or not any('trap:Foreign' in l for l in panic_unwind_a2r.get('stdout', []))):
         raise AssertionError(f'V-02 unwind panic on A2R should trap cleanly via panic flag, got: {panic_unwind_a2r}')
 
     # panic=abort isolated child process proof (NEVER claimed caught in-process!) + clean reopen
@@ -753,10 +841,14 @@ def main():
                             link_dir=res_link_dir, static_lib_name=res_lib_name)
     neg_uac_a2r = run_a2r(V03_NEG_USE_AFTER_CONSUME_SRC, resource_foreign, CAPS, v03_dir, 'neg-uac-a2r',
                           link_dir=res_link_dir, static_lib_name=res_lib_name)
-    if neg_wrong_a2r.get('ok') or neg_wrong_a2r.get('stage') != 'emit':
-        raise AssertionError(f'V-03 wrong handle type must fail compile/emit: {neg_wrong_a2r}')
-    if neg_uac_a2r.get('ok') or neg_uac_a2r.get('stage') != 'emit':
-        raise AssertionError(f'V-03 use-after-consume must fail compile/emit: {neg_uac_a2r}')
+    assert_no_infra_error('V-03 wrong handle type (a2r)', neg_wrong_a2r)
+    assert_no_infra_error('V-03 use-after-consume (a2r)', neg_uac_a2r)
+    if (neg_wrong_a2r.get('ok') or neg_wrong_a2r.get('stage') != 'emit'
+            or 'source.type-mismatch' not in str(neg_wrong_a2r.get('detail', ''))):
+        raise AssertionError(f'V-03 wrong handle type must fail emit with source.type-mismatch: {neg_wrong_a2r}')
+    if (neg_uac_a2r.get('ok') or neg_uac_a2r.get('stage') != 'emit'
+            or 'source.handle-use-after-move' not in str(neg_uac_a2r.get('detail', ''))):
+        raise AssertionError(f'V-03 use-after-consume must fail emit with source.handle-use-after-move: {neg_uac_a2r}')
 
     summary = {
         'schema': 'm6.bulk-bindings-run/1',
@@ -784,7 +876,7 @@ def main():
         'v02': {
             'writable_slice_parity': dict(av=wr_av, ac=wr_ac, a2r=wr_a2r),
             'unknown_enum_reject': dict(av=enum_av, ac=enum_ac, a2r=enum_a2r),
-            'oob_slice_reject': dict(av=oob_av, ac=oob_ac, a2r=oob_a2r),
+            'list_capacity_reject': dict(av=list_cap_av, ac=list_cap_ac, a2r=list_cap_a2r),
             'panic_unwind_caught_in_shim': dict(av=panic_unwind_av, a2r=panic_unwind_a2r),
             'panic_abort_isolated_process': {
                 'caught_in_process': False,

@@ -149,7 +149,11 @@ fn a2r_rich_foreign_bridge_compiles_and_executes_via_rustc() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
 
-    std::fs::write(dir.join("a2x_runtime.rs"), record_text_runtime_source_with(&[], false)).unwrap();
+    std::fs::write(
+        dir.join("a2x_runtime.rs"),
+        record_text_runtime_source_with(&[], false),
+    )
+    .unwrap();
 
     let main_rs = format!(
         r#"
@@ -243,7 +247,10 @@ fn main() {{
         "rustc failed: {}",
         String::from_utf8_lossy(&compile.stderr)
     );
-    let run = Command::new(&exe).current_dir(&dir).output().expect("run exe");
+    let run = Command::new(&exe)
+        .current_dir(&dir)
+        .output()
+        .expect("run exe");
     assert!(
         run.status.success(),
         "exe failed: stdout={} stderr={}",
@@ -672,9 +679,7 @@ fn make_l05_admitted_manifest() -> ace_foreign_contract::manual::AdmittedForeign
 #[test]
 fn a2r_l05_generated_caller_option_result_and_raii_handle_accounting() {
     use ace_a2x_core::SemanticView;
-    use ace_a2x_rust::coll::{
-        assemble_language_file_set, canonical_execution_config,
-    };
+    use ace_a2x_rust::coll::{assemble_language_file_set, canonical_execution_config};
     use ace_a2x_rust::lower_coll::lower_language_program;
     use ace_core::source::adapter::compile_language_source_with_foreign;
     use ace_foreign_contract::manual::SOURCE_CAP;
@@ -696,13 +701,9 @@ fn main() int {
     return l05_use_other(c)
 }
 "#;
-    let err_wrong = compile_language_source_with_foreign(
-        wrong_type_src,
-        "wrong.at",
-        &caps,
-        &admitted,
-    )
-    .expect_err("wrong handle type must be rejected at compile time");
+    let err_wrong =
+        compile_language_source_with_foreign(wrong_type_src, "wrong.at", &caps, &admitted)
+            .expect_err("wrong handle type must be rejected at compile time");
     let err_wrong_text = format!("{err_wrong:?}");
     assert!(
         err_wrong_text.contains("Counter")
@@ -874,9 +875,8 @@ fn main() int {
 }
 "#;
 
-    let checked =
-        compile_language_source_with_foreign(auto_src, "l05.at", &caps, &admitted)
-            .expect("compile l05 auto source");
+    let checked = compile_language_source_with_foreign(auto_src, "l05.at", &caps, &admitted)
+        .expect("compile l05 auto source");
     let view = SemanticView::from_checked(&checked.checked).expect("semantic view");
     let prog = lower_language_program(&view, "main").expect("lower_language_program");
     let cfg = canonical_execution_config("daily", 1 << 24, None, false, false);
@@ -1085,7 +1085,14 @@ pub extern "C" fn l05_mode_eval(mode: i32, x: i32) -> i32 {
     let mock_lib = dir.join("libl05_mock.a");
     let mut build_mock = Command::new(&rustc);
     build_mock
-        .args(["--edition", "2021", "--crate-type=staticlib", "--crate-name", "l05_mock", "-o"])
+        .args([
+            "--edition",
+            "2021",
+            "--crate-type=staticlib",
+            "--crate-name",
+            "l05_mock",
+            "-o",
+        ])
         .arg(&mock_lib)
         .arg("l05_mock.rs")
         .current_dir(&dir);
@@ -1113,7 +1120,10 @@ pub extern "C" fn l05_mode_eval(mode: i32, x: i32) -> i32 {
         std::fs::read_to_string(dir.join("generated.rs")).unwrap_or_default(),
     );
 
-    let run = Command::new(&exe).current_dir(&dir).output().expect("run l05 exe");
+    let run = Command::new(&exe)
+        .current_dir(&dir)
+        .output()
+        .expect("run l05 exe");
     assert!(
         run.status.success(),
         "l05 exe failed: stdout={} stderr={}",
@@ -1137,8 +1147,9 @@ fn main() int {
     return l05_get(h)
 }
 "#;
-    let checked_n = compile_language_source_with_foreign(neg_null_src, "neg_null.at", &caps, &admitted)
-        .expect("compile neg_null");
+    let checked_n =
+        compile_language_source_with_foreign(neg_null_src, "neg_null.at", &caps, &admitted)
+            .expect("compile neg_null");
     let view_n = SemanticView::from_checked(&checked_n.checked).expect("view neg_null");
     let prog_n = lower_language_program(&view_n, "main").expect("lower neg_null");
     let fs_n = assemble_language_file_set(&view_n, &prog_n, "n1", "n1", &cfg, "main");
@@ -1155,7 +1166,10 @@ fn main() int {
         .arg(&exe_n)
         .arg("main.rs")
         .current_dir(&dir_n);
-    assert!(ace_core::link::run_contained_output(&mut b_n).unwrap().status.success());
+    assert!(ace_core::link::run_contained_output(&mut b_n)
+        .unwrap()
+        .status
+        .success());
     let run_n = Command::new(&exe_n).current_dir(&dir_n).output().unwrap();
     let out_n = String::from_utf8_lossy(&run_n.stdout);
     assert!(
@@ -1163,9 +1177,7 @@ fn main() int {
         "expected null-handle trap, got: {out_n}"
     );
     assert!(
-        fs_n.files
-            .iter()
-            .any(|(_, s)| s.contains("-2147483644")),
+        fs_n.files.iter().any(|(_, s)| s.contains("-2147483644")),
         "a2x_foreign.rs must trap with -2147483644 on null non-optional handle"
     );
 
@@ -1175,8 +1187,9 @@ fn main() int {
     return l05_mode_eval(99, 5)
 }
 "#;
-    let checked_e = compile_language_source_with_foreign(neg_enum_src, "neg_enum.at", &caps, &admitted)
-        .expect("compile neg_enum");
+    let checked_e =
+        compile_language_source_with_foreign(neg_enum_src, "neg_enum.at", &caps, &admitted)
+            .expect("compile neg_enum");
     let view_e = SemanticView::from_checked(&checked_e.checked).expect("view neg_enum");
     let prog_e = lower_language_program(&view_e, "main").expect("lower neg_enum");
     let fs_e = assemble_language_file_set(&view_e, &prog_e, "e1", "e1", &cfg, "main");
@@ -1193,7 +1206,10 @@ fn main() int {
         .arg(&exe_e)
         .arg("main.rs")
         .current_dir(&dir_e);
-    assert!(ace_core::link::run_contained_output(&mut b_e).unwrap().status.success());
+    assert!(ace_core::link::run_contained_output(&mut b_e)
+        .unwrap()
+        .status
+        .success());
     let run_e = Command::new(&exe_e).current_dir(&dir_e).output().unwrap();
     let out_e = String::from_utf8_lossy(&run_e.stdout);
     assert!(
@@ -1201,11 +1217,274 @@ fn main() int {
         "expected unknown-enum trap, got: {out_e}"
     );
     assert!(
-        fs_e.files
-            .iter()
-            .any(|(_, s)| s.contains("-2147483643")),
+        fs_e.files.iter().any(|(_, s)| s.contains("-2147483643")),
         "a2x_foreign.rs must trap with -2147483643 on unknown CEnum discriminant"
     );
 
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a2r_l05_direct_slice_bounds_invalid_utf8_and_panic_flag_rollback() {
+    use ace_a2x_rust::foreign_bridge::emit_foreign_bridge_module;
+    use ace_a2x_rust::rt::record_text_runtime_source_with;
+
+    let make_rust_decl = |name: &str,
+                          symbol: &str,
+                          params: Vec<ResKind>,
+                          form: ResourceForm,
+                          sr: Option<StructuredReturn>,
+                          owned_bytes: bool,
+                          typed_slices: bool|
+     -> SourceDecl {
+        let mut d = make_decl(name, symbol, params, form);
+        // Mark as Rust shim provider so the bridge emits `a2x_take_rust_panic_flag()`.
+        d.review_id = "auto-rust-provider/1".to_string();
+        let sig = d.function.resource.as_mut().unwrap();
+        sig.wide_scalars = true;
+        sig.owned_bytes = owned_bytes;
+        sig.typed_slices = typed_slices;
+        sig.structured_error = sr;
+        d
+    };
+
+    let decls = vec![
+        make_rust_decl(
+            "slice_bump",
+            "d1474_slice_bump",
+            vec![
+                ResKind::TypedSlice {
+                    elem: SliceElem::I32,
+                    role: ViewRole::Mut,
+                },
+                ResKind::I32,
+            ],
+            ResourceForm::Fallible {
+                ctx: None,
+                out: Some(ResOut::I32),
+            },
+            Some(StructuredReturn::ResultI32),
+            false,
+            true,
+        ),
+        make_rust_decl(
+            "owned_str_mut_slice",
+            "d1474_owned_str_mut_slice",
+            vec![
+                ResKind::TypedSlice {
+                    elem: SliceElem::I32,
+                    role: ViewRole::Mut,
+                },
+                ResKind::I32,
+            ],
+            ResourceForm::Fallible {
+                ctx: None,
+                out: Some(ResOut::OwnedStr),
+            },
+            Some(StructuredReturn::ResultI32),
+            true,
+            true,
+        ),
+    ];
+
+    let decl_refs: Vec<&SourceDecl> = decls.iter().collect();
+    let bridge_src = emit_foreign_bridge_module(&decl_refs, false).expect("emit bridge");
+    let rt_src = record_text_runtime_source_with(&[], false);
+
+    let driver_rs = format!(
+        r#"{rt_src}
+{bridge_src}
+
+mod provider_impl {{
+    use std::sync::atomic::{{AtomicI32, AtomicU32, Ordering}};
+
+    pub static F0_PANIC_FLAG: AtomicU32 = AtomicU32::new(0);
+    pub static CALLS: AtomicI32 = AtomicI32::new(0);
+    pub static BUF_LIVE: AtomicI32 = AtomicI32::new(0);
+    pub static BUF_DROPS: AtomicI32 = AtomicI32::new(0);
+
+    #[repr(C)]
+    pub struct AceOwnedBuf {{
+        pub ptr: *mut u8,
+        pub len: u64,
+        pub cap: u64,
+        pub drop_fn: Option<extern "C" fn(*mut u8, u64, u64)>,
+    }}
+
+    #[no_mangle]
+    pub extern "C" fn f0_panic_flag() -> *mut u32 {{
+        &F0_PANIC_FLAG as *const AtomicU32 as *mut u32
+    }}
+
+    extern "C" fn drop_owned_buf(ptr: *mut u8, _len: u64, cap: u64) {{
+        if !ptr.is_null() && cap > 0 {{
+            unsafe {{
+                drop(Vec::<u8>::from_raw_parts(ptr, 0, cap as usize));
+            }}
+        }}
+        BUF_LIVE.fetch_sub(1, Ordering::SeqCst);
+        BUF_DROPS.fetch_add(1, Ordering::SeqCst);
+    }}
+
+    #[no_mangle]
+    pub unsafe extern "C" fn d1474_slice_bump(
+        ptr: *mut i32,
+        len: u64,
+        mode: i32,
+        out: *mut i32,
+    ) -> i32 {{
+        CALLS.fetch_add(1, Ordering::SeqCst);
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {{
+            let slice = if len == 0 || ptr.is_null() {{
+                &mut []
+            }} else {{
+                std::slice::from_raw_parts_mut(ptr, len as usize)
+            }};
+            for v in slice.iter_mut() {{
+                *v += 1;
+            }}
+            if mode == -99 {{
+                panic!("intentional unwind panic after slice mutation");
+            }}
+            if mode != 0 {{
+                return Err(mode);
+            }}
+            Ok(slice.iter().sum::<i32>())
+        }}));
+        match res {{
+            Ok(Ok(sum)) => {{
+                if !out.is_null() {{
+                    *out = sum;
+                }}
+                0
+            }}
+            Ok(Err(e)) => e,
+            Err(_) => {{
+                F0_PANIC_FLAG.store(1, Ordering::SeqCst);
+                -1
+            }}
+        }}
+    }}
+
+    #[no_mangle]
+    pub unsafe extern "C" fn d1474_owned_str_mut_slice(
+        ptr: *mut i32,
+        len: u64,
+        bad_utf8: i32,
+        out: *mut AceOwnedBuf,
+    ) -> i32 {{
+        CALLS.fetch_add(1, Ordering::SeqCst);
+        let slice = if len == 0 || ptr.is_null() {{
+            &mut []
+        }} else {{
+            std::slice::from_raw_parts_mut(ptr, len as usize)
+        }};
+        for v in slice.iter_mut() {{
+            *v += 1;
+        }}
+        let mut v: Vec<u8> = if bad_utf8 != 0 {{
+            vec![0xFFu8, 0xFEu8]
+        }} else {{
+            b"ok".to_vec()
+        }};
+        let bptr = v.as_mut_ptr();
+        let blen = v.len() as u64;
+        let bcap = v.capacity() as u64;
+        std::mem::forget(v);
+        BUF_LIVE.fetch_add(1, Ordering::SeqCst);
+        *out = AceOwnedBuf {{
+            ptr: bptr,
+            len: blen,
+            cap: bcap,
+            drop_fn: Some(drop_owned_buf),
+        }};
+        0
+    }}
+}}
+
+fn main() {{
+    use provider_impl::{{BUF_DROPS, BUF_LIVE, CALLS}};
+    // 1. > 1 MiB TypedSlice guard returns Err(AutoTrap::Foreign(-2147483646)) with CALLS == 0
+    CALLS.store(0, Ordering::SeqCst);
+    let mut big = vec![1i32; 262_145]; // 1,048,580 bytes > 1,048,576 byte budget
+    let oob_res = a2x_foreign_slice_bump(&mut big, 0);
+    assert_eq!(oob_res, Err(AutoTrap::Foreign(-2_147_483_646)));
+    assert_eq!(CALLS.load(Ordering::SeqCst), 0, "OOB slice must reject pre-dispatch");
+
+    // 2. Invalid UTF-8 OwnedStr return: Err(AutoTrap::Foreign(-2)), BUF_LIVE == 0,
+    //    BUF_DROPS incremented by 1, and writable slice [3, 5, 8] stays unchanged!
+    let mut xs_utf8 = [3i32, 5, 8];
+    let drops_before = BUF_DROPS.load(Ordering::SeqCst);
+    match a2x_foreign_owned_str_mut_slice(&mut xs_utf8, 1) {{
+        Err(AutoTrap::Foreign(-2)) => {{}}
+        Err(other) => panic!("expected AutoTrap::Foreign(-2), got Err({{other:?}})"),
+        Ok(_) => panic!("expected invalid UTF-8 trap, got Ok"),
+    }}
+    assert_eq!(BUF_LIVE.load(Ordering::SeqCst), 0, "invalid UTF-8 OwnedBuf must be freed");
+    assert_eq!(
+        BUF_DROPS.load(Ordering::SeqCst),
+        drops_before + 1,
+        "invalid UTF-8 OwnedBuf must be dropped exactly once"
+    );
+    assert_eq!(xs_utf8, [3, 5, 8], "invalid UTF-8 return must not commit slice writes");
+
+    // Follow-up valid UTF-8 call commits [4, 6, 9] and drops OwnedBuf cleanly.
+    let ok_str = match a2x_foreign_owned_str_mut_slice(&mut xs_utf8, 0) {{
+        Ok(Ok(s)) => s,
+        Ok(Err(code)) => panic!("expected Ok(Ok(A2xStr)), got Ok(Err({{code}}))"),
+        Err(e) => panic!("expected Ok(Ok(A2xStr)), got Err({{e:?}})"),
+    }};
+    assert_eq!(ok_str.as_str(), "ok");
+    assert_eq!(xs_utf8, [4, 6, 9]);
+    assert_eq!(BUF_LIVE.load(Ordering::SeqCst), 0);
+    assert_eq!(BUF_DROPS.load(Ordering::SeqCst), drops_before + 2);
+
+    // 3. Catchable unwind panic rollback: preserves [3, 5, 8], traps with TRAP_PANIC
+    //    (-2147483642) via a2x_take_rust_panic_flag(), and subsequent valid call commits [4, 6, 9].
+    let mut xs_panic = [3i32, 5, 8];
+    let panic_res = a2x_foreign_slice_bump(&mut xs_panic, -99);
+    assert_eq!(panic_res, Err(AutoTrap::Foreign(-2_147_483_642)));
+    assert_eq!(xs_panic, [3, 5, 8], "caught unwind panic must preserve original slice");
+
+    let recover_res = a2x_foreign_slice_bump(&mut xs_panic, 0);
+    assert_eq!(recover_res, Ok(Ok(19)));
+    assert_eq!(xs_panic, [4, 6, 9], "valid call after caught panic must commit [4, 6, 9]");
+
+    println!("DIRECT_A2R_GUARDS_OK");
+}}
+"#
+    );
+
+    let dir = std::env::temp_dir().join(format!("a2r_l05_direct_guards_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let src_path = dir.join("driver.rs");
+    let exe_path = dir.join("driver.elf");
+    std::fs::write(&src_path, driver_rs).unwrap();
+
+    let rustc = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
+    let mut build = Command::new(&rustc);
+    build
+        .args(["--edition", "2021", "-o"])
+        .arg(&exe_path)
+        .arg(&src_path)
+        .current_dir(&dir);
+    let out = ace_core::link::run_contained_output(&mut build).expect("compile direct guard test");
+    assert!(
+        out.status.success(),
+        "direct guard test failed to compile:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let run = Command::new(&exe_path)
+        .current_dir(&dir)
+        .output()
+        .expect("run direct guard test");
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(
+        run.status.success() && stdout.contains("DIRECT_A2R_GUARDS_OK"),
+        "direct guard test failed: status={:?} stdout={stdout} stderr={stderr}",
+        run.status
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
