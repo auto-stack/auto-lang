@@ -39,7 +39,7 @@ use auto_host_runtime::inprocess_contract::{
     ServiceValue, ServiceValueType, TrustedServiceExpectation,
 };
 use auto_host_runtime::service_authority::{
-    HostAuthorityRegistry, PermitVerifyTarget, ServiceExecPermit,
+    HostAuthorityRegistry, PermitOperation, PermitVerifyTarget, ServiceExecPermit,
 };
 use auto_host_runtime::service_session::is_hex64;
 
@@ -971,6 +971,13 @@ impl InProcessServiceHost {
                 "cannot replace instance while an in-process dispatch is active",
             ));
         }
+        if instance_id.trim().is_empty() {
+            return Err(InProcessError::new(
+                InProcessErrorStage::Lifecycle,
+                "inprocess.missing-field",
+                "instance_id must be non-empty",
+            ));
+        }
         let snapshot = link_snapshot(
             &unit.codes,
             &unit.entry_def_id,
@@ -1197,7 +1204,8 @@ impl InProcessServiceHost {
         };
         let cancel = CancelFlag::new(false);
 
-        let mut exec_capture: Option<(AvValue, u64, ace_av_core::ExecTrace)> = None;
+        let mut exec_capture: Option<(AvValue, u64, ace_av_core::ExecTrace, Vec<ServiceValue>)> =
+            None;
         let preview_res = inst.snapshot.preview_global_update(|| {
             let run_res = std::panic::catch_unwind(AssertUnwindSafe(|| {
                 ace_av_core::execute_program_entry_args(
@@ -1226,7 +1234,8 @@ impl InProcessServiceHost {
             }
             match outcome {
                 ExecOutcome::Success { value, steps } => {
-                    exec_capture = Some((value, steps, trace));
+                    let globals_snapshot = snapshot_globals(&inst.snapshot, &inst.unit.globals)?;
+                    exec_capture = Some((value, steps, trace, globals_snapshot));
                     Ok(())
                 }
                 ExecOutcome::Trap { kind, .. } => Err(InProcessError::new(
@@ -1281,7 +1290,8 @@ impl InProcessServiceHost {
             }
         };
 
-        let (av_value, steps, trace) = exec_capture.expect("preview Ok implies exec_capture set");
+        let (av_value, steps, trace, globals_snapshot) =
+            exec_capture.expect("preview Ok implies exec_capture set");
 
         // --- Phase 3: Scoped borrow view + catchable hook ---
         let (borrowed_view_addr, borrowed_view_token, hook_res) =
@@ -1356,14 +1366,13 @@ impl InProcessServiceHost {
                 }
             };
 
-        // --- Phase 5: Atomic commit ---
+        // --- Phase 5: Atomic commit (infallible once all pre-commit gates pass) ---
         prepared.commit();
         inst.dispatch_count.set(inst.dispatch_count.get() + 1);
         self.inprocess_dispatches
             .set(self.inprocess_dispatches.get() + 1);
         self.last_av_execution_seq.set(trace.execution_seq);
 
-        let globals_snapshot = snapshot_globals(&inst.snapshot)?;
         Ok(DispatchOutcome {
             value: owned_value,
             globals_snapshot,
@@ -1387,7 +1396,7 @@ impl InProcessServiceHost {
             ));
         }
         let inst = self.resolve_live_instance(ticket)?;
-        snapshot_globals(&inst.snapshot)
+        snapshot_globals(&inst.snapshot, &inst.unit.globals)
     }
 
     /// Zero-copy scoped read-only borrow of a live `Str` global cell.
@@ -2417,6 +2426,13 @@ fn verify_target_matches_instance(
     target: &PermitVerifyTarget,
     inst: &LiveInstance,
 ) -> Result<(), InProcessError> {
+    if target.operation == PermitOperation::CompileTimeEval {
+        return Err(InProcessError::new(
+            InProcessErrorStage::PreDispatch,
+            "authority.operation-mismatch",
+            "compile-time evaluation permit (`ct.eval`) cannot authorize runtime in-process dispatch",
+        ));
+    }
     if target.instance_id != inst.instance_id {
         return Err(InProcessError::new(
             InProcessErrorStage::PreDispatch,
@@ -2501,13 +2517,25 @@ fn extract_global_str_handle(
     }
 }
 
-fn snapshot_globals(snap: &ProgramSnapshot) -> Result<Vec<ServiceValue>, InProcessError> {
+fn snapshot_globals(
+    snap: &ProgramSnapshot,
+    declared_globals: &[GlobalSlotSpec],
+) -> Result<Vec<ServiceValue>, InProcessError> {
+    let initialized = snap.initialized();
     snap.global_cells()
         .into_iter()
         .enumerate()
         .map(|(idx, v)| match v {
             AvValue::Unit => Ok(ServiceValue::Unit),
             AvValue::Bool(b) => Ok(ServiceValue::Bool(b)),
+            AvValue::I32(0)
+                if !initialized
+                    && declared_globals
+                        .get(idx)
+                        .is_some_and(|g| g.ty == ServiceValueType::Str) =>
+            {
+                Ok(ServiceValue::Str(String::new()))
+            }
             AvValue::I32(n) => Ok(ServiceValue::I32(n)),
             AvValue::I64(n) => Ok(ServiceValue::I64(n)),
             AvValue::U64(n) => Ok(ServiceValue::U64(n)),

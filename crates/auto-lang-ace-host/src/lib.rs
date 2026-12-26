@@ -52,15 +52,15 @@ pub use auto_ace_config::{config, config_document, mcp_server};
 /// The engine identity this bridge serves (matches
 /// `auto_host_runtime::AceEngineChoice::AceAV`).
 mod debug;
+/// PLAN-1476 (M6 B3): Production in-process Rust <-> Auto service admission,
+/// linking, transactional dispatch, non-scalar global ownership, and shutdown.
+pub mod inprocess_service;
 pub mod project;
 #[cfg(windows)]
 pub mod project_script;
 pub mod python_transpile;
 pub mod rust_transpile;
 pub mod script_transpile;
-/// PLAN-1476 (M6 B3): Production in-process Rust <-> Auto service admission,
-/// linking, transactional dispatch, non-scalar global ownership, and shutdown.
-pub mod inprocess_service;
 /// PLAN-1470 (M6): `ace_core::Diagnostic` adapter into neutral `ServiceDiagnosticEnvelope`.
 pub mod service_diag_adapter;
 /// PLAN-1150: the public Shell host bridge (`ShellHost`, `run_shell_script`).

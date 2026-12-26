@@ -507,6 +507,32 @@ fn p1476_v01_pre_dispatch_rejects_check_only_wrong_abc_owner_type_gen_and_permit
         "authority.operation-mismatch"
     );
 
+    // Real matching `CompileTimeEval` permit + target MUST ALSO be rejected
+    // BEFORE `registry.consume` (PLAN-1478 phase isolation: CT permit cannot
+    // authorize runtime in-process dispatch; 0 permit consumption, 0 dispatch).
+    let (ct_permit, ct_target) = mint_permit(
+        &registry,
+        &inv,
+        PermitOperation::CompileTimeEval,
+        "inst-neg",
+        &unit,
+    );
+    let ct_err = host
+        .dispatch(
+            &registry,
+            &ct_permit,
+            &ct_target,
+            &ticket,
+            "add",
+            &[ServiceArg::I32(1)],
+            ResultTransferPolicy::BorrowOnly,
+            &budget,
+        )
+        .unwrap_err();
+    assert_eq!(ct_err.stage, InProcessErrorStage::PreDispatch);
+    assert_eq!(ct_err.code, "authority.operation-mismatch");
+    assert_eq!(registry.stats().consumed_ok, 0);
+
     // Revoked permit rejected.
     assert!(registry.revoke(permit.permit_id(), "pre-dispatch-revoke"));
     assert_eq!(
@@ -550,11 +576,12 @@ fn p1476_v01_pre_dispatch_rejects_check_only_wrong_abc_owner_type_gen_and_permit
         "authority.connection-invalidated"
     );
 
-    // Zero dispatches actually ran!
+    // Zero dispatches actually ran and zero permits were consumed!
     let m = host.metrics();
     assert_eq!(m.inprocess_dispatches, 0);
     assert_eq!(m.external_process_spawns, 0);
-    assert_eq!(m.rejected_pre_dispatch, 6);
+    assert_eq!(m.rejected_pre_dispatch, 7);
+    assert_eq!(registry.stats().consumed_ok, 0);
     assert_eq!(
         host.read_globals(&ticket).unwrap(),
         vec![
@@ -629,6 +656,15 @@ fn p1476_v02_owned_str_global_borrow_copy_transfer_and_exact_drops() {
         &[0x41, 0xE4, 0xB8, 0xAD, 0xF0, 0x9F, 0x98, 0x80, 0x00]
     );
     let ref_overwrite = String::from("overwritten");
+
+    // 0. Uninitialized Str global read_globals returns typed Str("") and empty
+    //    instance_id on replace_instance is rejected cleanly.
+    let pre_init_globals = host.read_globals(&ticket_g1).expect("pre-init read");
+    assert_eq!(pre_init_globals[0].as_str(), Some(""));
+    assert_eq!(
+        host.replace_instance("   ", &unit_g1).unwrap_err().code,
+        "inprocess.missing-field"
+    );
 
     // 1. Trigger init and verify initial empty string "" (0 bytes).
     let init_out = host
