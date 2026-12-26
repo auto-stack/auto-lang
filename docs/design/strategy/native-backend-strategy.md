@@ -14,14 +14,14 @@ Stage 0.5 fork-rustc 方案"（当日在 auto-musk 会话推导定案）；同�
 
 ## 当前路线更新（2026-10-04，优先于下文历史阶段顺序）
 
-用户已确认 v0.6 以 Cranelift 实现 Rust AC 与 Auto ACC 的约定原生自举；
-v0.7 推进自主低层 IR/SSA、优化体系与自主后端实验，不要求完全替换 Cranelift。
+2026-12-26 更新。v0.6 以 Cranelift 支持原生自举，同期优化其使用方式并验证 Auto 中端首个变换。
+v0.7 及以后按[自举和开发验证结果](auto-native-backend-evolution.md#ace-native-performance)决定低层 IR、SSA 和新后端实验的范围。
 具体版本、Windows ABI/对象/展开/模块能力仍按探针和独立 Plan 验证。
 完整比较、接口、自举与切换门槛见 [AC/ACC 后端演进](auto-native-backend-evolution.md)。
 
 自举与机器码后端重写是独立演进轴。v0.6 已需建立 HIR 的效果/顺序/所有权契约、
 pass 基础和必要优化，接入 Cranelift 时直接处理 CLIF/SSA；
-v0.7 的自有低层 IR/优化器可继续输出至 Cranelift，再扩大自主代码生成。
+Auto 中端先输出受检 MIR 交给现有 Cranelift 适配层。后续可按需引入独立低层 IR。
 切换按能力、ABI 对拍、实测收益和维护成本决定，可按 target/profile 分步并存。
 
 下文保留 2026-09 的论证和 Stage 0.5 fork-rustc 历史提案，

@@ -11,6 +11,8 @@
 
 > [Auto ROS2 SDK](design/57-auto-ros2-sdk.md) 属于 v0.6 专项，初步 SDK 已交付。官方示例、真实工作流和发行验收见[专项路线](design/strategy/ros2-sdk-delivery-roadmap.md)。多版本扩展、系统适配与机器人新算法仍按各自范围后续选择。
 
+> **2026-12-26 · ACE 性能排期。** Cranelift 使用与编译流水线优化、Auto 中端首个变换已提前列入 [v0.6 自举期间的工作](roadmap-v0.6.md#joint-m4-m13)。本页只保留后续扩展，阶段目标和指标见 [ACE 后端路线 §5](design/strategy/auto-native-backend-evolution.md#ace-native-performance)。
+
 ## 1. 如何使用
 
 当前版收尾前 1–2 周，结合实际交付、用户反馈、成熟前置、最小成果、风险和容量，从这里选择下一版目标。届时建立 `roadmap-v0.7.md`；本文行序不是执行顺序，也不预排 v0.8/v0.9。
@@ -28,7 +30,8 @@
 |---|---|---|
 | AMP 契约与自动验证 | 建议 v0.7 选版时评估。用普通 Auto 编译期函数为一个纯函数写契约，在受检 MIR 上验证并重放反例。 | [Design 79](design/79-amp-unified-meta-programming.md) · [AMP 长期路线](design/strategy/amp-roadmap.md)。依赖接管后的 ACE、类型与 CTE 基线及验证预算。证明内核和经验证的程序变换另议 |
 | CAP 跨生态编程架构 | Context/Profile/Capability推导与求解、合法实现选择、弹性stdlib/包；再按需扩展MCU、GPU compute、realtime/deterministic及accelerator | [Design46](design/46-context-profile-capability-cross-ecosystem.md)、[跨生态战略](design/strategy/cross-ecosystem-programming-strategy.md)；新版ACE架构完成且基础AutoGraphics建立后进入实现；AutoShader/Shader Components为纵向候选，未承诺全部平台/后端或固定版次，不扩张在途Plan |
-| ACE 性能与后端扩面 | 按实测收益选择 MIR 优化、SSA/低层 IR、自主代码生成、多 native target 或完整 AJ 分层执行 | [ACE 总入口](design/strategy/auto-native-backend-evolution.md)、[Design43](design/43-ac-av-typed-mir-and-abc.md)；Cranelift 可保留，不要求一次完成全部方向 |
+| ACE 编译与中端优化扩展 | v0.7 及以后根据 v0.6 实测扩展按需编译、跨模块内联与特化，验证更多消费者的收益及失效代价。 | [中端与消费者](design/strategy/auto-native-backend-evolution.md#ace-middle-end) · [性能验证](design/strategy/auto-native-backend-evolution.md#ace-perf-metrics) · [Design 43 §3.1](design/43-ac-av-typed-mir-and-abc.md#ace-mir-clif) |
+| ACE 机器后端与执行扩面 | 按剩余瓶颈选择 Cranelift 改进、直接 LLVM 发布或单目标自研快速发射。混合后端与 AJ 分层按场景另选。 | [后续候选](design/strategy/auto-native-backend-evolution.md#ace-backend-options) · [生产采用条件](design/strategy/auto-native-backend-evolution.md#6-从实验到主后端的门槛) |
 | ACE 和 AGE 后续 Auto 化 | 在 v0.6 三组件接管后，按收益迁移其他 A2X、运行时和 AGE 上层。保留独立 Rust 原生服务。 | [服务边界](design/78-v06-aace-and-product-architecture.md#ownership) · [AGE 路线](design/strategy/age-m2-three-route-strategy.md) |
 | ACE超出现有基线的新语言/库/后端扩面 | 现有AutoVM/A2X全示例及对应源码/宿主/产品迁移已进入v0.6；此处只保留超出该成熟度分母的新增能力 | [能力矩阵](design/strategy/av-language-capability-matrix.md)、[G0–G8路线](design/strategy/av-source-programs-and-avm-replacement-roadmap.md)；不得把当前版必需缺口重新移入远期，新增能力另按需求选择 |
 | 旧A2X/AVM迁移后的额外优化/清理 | M4内的兼容迁移/切换按v0.6收口；无关额外重构和扩展继续按证据选择 | [工程拆分M2](plans/reports/v06-extraction-execution-roadmap.md)、[HIR](design/strategy/auto-hir-design.md)；工程拆分M2与ACE-M2不相同，原拆分Plan验收不改 |

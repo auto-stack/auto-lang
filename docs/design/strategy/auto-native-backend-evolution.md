@@ -1,8 +1,12 @@
 # ACE架构总路线：统一编译、解释、JIT、转译与增量热重载
 
+> **2026-12-26 · [v0.6 启动两项原生优化](#ace-native-performance)。** 现在就用 Spark 上已有的 Gen1 缩短 AACE 修改、重建和验证的总时间。先测 Cranelift 的现有配置和编译流水线，同期在 Auto 中端验证首个高频变换。M7 用真实自举验证，M8 用工程复建验证。v0.7 及以后按剩余瓶颈扩展。
+
 > **2026-12-13 · v0.6 联合路线。** [Design 78](../78-v06-aace-and-product-architecture.md#bootstrap)和[版本路线](../../roadmap-v0.6.md#joint-m4-m13)取代以下旧版次。M6 验 Rust 服务，M7 同验 AAC、AAV、AA2R，M8 在 Spark 独立复建，M8.5 接管。Cranelift 继续发射用户原生程序。先用 AA2R → rustc 验证高性能 Gen1，区分编译器构建、编译用户工程和目标程序运行三类成本。§5 的深入优化按实测排期，直接 LLVM 后端不阻塞本版。
 
 ## 历次路线决策与技术依据
+
+> **2026-12-02 的排期已由 12-26 决策更新。** MIR/CLIF 首批优化提前用于自举开发。完整自举保留为跨代验证环节。直接 LLVM 和自研机器码后端仍按实测收益选型，见 [§5](#ace-native-performance)。
 
 > **2026-11-14 AAC独立路线**：[Design59](../59-aac-native-bootstrap-and-compiler-subject.md)与[AAC路线](aac-delivery-roadmap.md)新增1044–1056草案：Auto版AC主体（含语法/语义/HIR→MIR/增量驱动），复用显式Cranelift/AV服务，M2-A稳定后可与M2-B并行。AAC独立验收、非M2硬门，仍属独立后续v0.7路线，不要求等全部产品迁移；旧相反排期被本条替代。当前仅规划/需求审计，不施工，不认领AAV或AACE整体完成。
 
@@ -83,6 +87,7 @@
 | 语法、全局cache、ABI和元编程的共同约束在哪里？ | [Design39语法/增量](../39-ac-incremental-syntax-and-language-platform.md)、[40产物/cache](../40-compiler-artifacts-and-cache-lifecycle.md)、[41 ABI](../41-interface-metadata-and-foreign-abi.md)、[42语义/CTE](../42-semantic-metadata-inference-and-comptime.md) | 按涉及的接缝读取，不另建重复类型系统、store或解释器 |
 | Auto/Atom如何成为通用parser generator及语言工具平台？ | [Design39长期定位与路线](../39-ac-incremental-syntax-and-language-platform.md#language-tool-infrastructure) | CST/AST/HIR、生成器与小运行库、ABC/A2X插件和auto-edit/语义LSP分层；787有限实验与完整目标区分，本次仅设计 |
 | RACE 如何交接 AACE？ | [整体设计](../78-v06-aace-and-product-architecture.md#cutover)、[代际验收](aac-delivery-roadmap.md#v06-m7) | v0.6 M6 验 Rust FFI，M7 自举，M8.5 接管。机器后端另选。 |
+| 如何加快开发、降低内存并提高发布性能？ | [实施顺序](#ace-native-performance) · [性能验证](#ace-perf-metrics) · [后端选型](#ace-backend-options) | §5 维护各阶段的目标与取舍，§6 规定生产切换条件。 |
 | 现在实际已交付什么？ | [Spec总览](../../specs/overview.md)、[Spec索引](../../specs/INDEX.md)，按任务进入auto-ac/auto-hir/auto-semantics/auto-lang/vm/stdlib等模块 | current Spec为现状知识；代码/测试核实观察，Plan与收据确认具体交付。auto-av等拟议Spec必须先确认存在，不把计划中的路径当已交付 |
 | M1还缺什么、哪些M2能力已推进、865/863之后怎样收口？ | [2026-10-29 M1/M2收口对账](../../plans/reports/ace-m1-m2-closure-roadmap-2026-10-29.md) | 按缺口族列能力/判定owner、已立项/待立项与关闭条件；当前登记116行，旧gap不等净能力缺口；不是新验收通过记录 |
 
@@ -322,43 +327,167 @@ Rust AC 可直接调用库；Auto ACC 通过明确桥接继续调用它。
 另明确路径/版本/时间戳等可复现条件，不默认任意构建字节必须相同。
 保留依赖库/运行时/桥接的来源与版本清单，自举不等同全部依赖都改写成 Auto。
 
-## 5. v0.7：按收益选择优化，按需引入低层IR
+<a id="5-v07按收益选择优化按需引入低层ir"></a>
+<a id="ace-native-performance"></a>
 
-2026-10-16用户提出“LLVM约80%的执行性能、只取约5%的主要优化pass”。采纳少量高收益优化方向；80%是待基准合同冻结/验证的目标，5%没有天然可比的分母，不作精确pass数量保证，不能拿LLVM pass数与egraph规则数换算。
+## 5. v0.6 加快 AACE 自举与开发验证，v0.7 及以后按收益扩展
 
-建议按吞吐定义P=几何平均(T_LLVM/T_Auto)，目标P≥0.8，即几何平均耗时比≤1.25；不等于所有程序最多慢20%。每项/分组回退、编译耗时、增量P95、峰值内存与代码尺寸另报。代表基准/权重/单项阈值由计划先冻结；固定同机/target/CPU/工具链/输入与语义。若LLVM基线来自等价C/Rust，须保留Auto溢出、边界、trap、ownership与同等runtime成本，不能借UB/省检查取快；无LLVM adapter时不得宣称同源后端对拍。
+### 5.1 实施顺序与阶段出口
 
-先测Cranelift none/speed/speed_and_size，再查Auto lowering的多余分配/复制/调用及信息丢失，只补后端看不到且实测有益的语言级变换。达到目标可保留Cranelift；最小Typed MIR已由AC/AV共同执行语义需求确定，是否引入SSA/更低层IR和优化集仍按收益决定，不以自己造优化器为交付目标。
+**Spark 实施入口。** [Cranelift 使用优化](ace-cranelift-optimization.md)先交同一源码版本的基线、配置传递和分段计时。[Auto 中端优化](ace-middle-end-optimization.md)可并行分析热点与反例，再复用同一验证集和配置记录。两项各自验证、最后组合复测。由 Spark 按当期主线分别立项。
 
-Cranelift本身有优化器：锁定0.126.2的Context::optimize含控制流处理和egraph入口，并有别名分析/冗余load处理；AC当前native两处opt_level=none。启用speed需正确性对拍及新cache配置键，不能据上游能力宣称本项目达到80%。后端也不能重建已丢失的Auto ownership、公开接口/重载边界和语义依赖，这些仍归Auto。以下是最小MIR之上按必要性扩展的优化/低层路线：
+**首要目标是缩短一次真实开发循环。** 从修改 AACE 源码开始，计入必要的工具重编、Gen1 制备或复用、运行选定验证集，直到拿到正确结果或准确诊断。已有 Gen1 能执行这些工作，优化可以立即开始。先固定同源基线，再分别验证 Cranelift 使用方式和 Auto 中端，最后测组合效果。
+
+| 阶段 | 目标与技术选择 | 何时可以结束本阶段 |
+|---|---|---|
+| v0.6 现在 · Spark 基线 | 复用 Gen1 的 `debug` 直接 AC 和 `release` A2R 两条路径。锁定同一源码、工具和验证集，复测冷建、命中、实际函数体修改及撤销。 | 能逐段解释制备、编译器执行、Worker 全链和内存峰值。保留可重放的正确与拒绝样本。 |
+| v0.6 与 M6 并行 · 先测 Cranelift | 先对比 §5.2 的三组配置。若准入和降级占主导，优先复用分析与对象，减少重复扫描、复制和常驻数据。 | 对短迭代和批量验证分别给出总耗时、重编函数数和峰值内存。能明确挑出可用配置，或说明维持原配置的原因。 |
+| v0.6 与 M6 并行 · 同期做中端 | 根据同一批 Gen1 热点，在受检 HIR 或 Typed MIR 上实现一个可独立开关、有语义证明的变换，先由直接 AC 消费。 | 对照关闭和开启，给出操作次数、运行收益、编译代价和失效范围。正反例、清理与缓存恢复通过后，才组合验证。见 §5.3。 |
+| v0.6 M7 · 真实自举 | 接入已通过 M6 验证的服务。用合规种子跑 `Gen0 → Gen1 → Gen2 → Gen3`，对照 AAC 实际采用与关闭优化的结果。 | 分报各代耗时、总时间和峰值内存。每种配置内独立验固定点，配置间核语义、独立语料及恢复。Gen1 的局部收益不能替后继代签收。 |
+| v0.6 M8 · 独立工程复建 | 用候选工具链干净重建真实 CLI、SDK 和应用，复测编辑、增量、批量验证及用户产物。 | 核实收益能在真实开发和发行流程重现。保留未获益项、资源代价和回退路径，按 M8.5 平台顺序再验证。 |
+| v0.7 及以后 · 按瓶颈扩展 | 扩大已证实的中端变换与跨模块优化。若发布程序仍受指令质量限制，试直接 LLVM。若编辑仍受发射限制，试单目标快速后端。 | 对照优化后的 Cranelift，按 §5.4 和 §6 决定是否采用。若热点在前端、链接、Worker 或运行库，优先改对应环节。 |
+
+**依赖与范围。** [M4、M5 的 Spark 复验](https://github.com/auto-stack/auto-lang/blob/0a43610bb3dadfc53702012d24da7b014427ad34/docs/reports/plan-1467.md#L13-L20)已有两种 Gen1 产物。现在可以优化种子构建 Gen1 的路径和 Gen1 自身执行，先在 Spark Linux ARM64 验证。[Spark 原生对象服务](../../specs/auto-ac/aac-service-boundary.md#spark-linux-arm64-的本机服务plan-1406)仍有能力边界。后继代所需宿主服务、真实三代认证与恢复沿用 [Design 78](../78-v06-aace-and-product-architecture.md#bootstrap) 和[平台分工](v06-m4-m13-platforms.md#m7)。[既有固定点](../../specs/auto-ac/aac-certification.md)和[1143 未通过项](../../plans/archive/1143-aac-cl-three-generation-certification.md)分别保留。首批实验可随验证结果分项采用，未获益时保留原配置，不把试验百分比或新机器后端列为 M6 退出条件。
+
+#### Spark 实例 · 构建 Gen1 和运行 Gen1 的成本
+
+[PLAN-1449 测量表](https://github.com/auto-stack/auto-lang/blob/0a43610bb3dadfc53702012d24da7b014427ad34/docs/guides/gen1-build-modes.md#L120-L158)在 Spark Linux ARM64 上用优化过的制备器，从同一份源码构建 Gen1。下表为该轮历史数据，计时取中位数。
+
+| 测量对象 | `debug` · AC → Cranelift → LLD | `release` · A2R → rustc/LLVM，优化级 3 |
+|---|---:|---:|
+| 强制冷建 Gen1，3 次 | 22.04 s | 68.85 s |
+| 构建峰值 RSS | 1.58 GB | 1.82 GB |
+| 无改动复用，3 次 | 0.17 s | 0.16 s |
+| 修改驱动注释后重建，含 Cargo，2 次 | 22.97 s | 67.04 s |
+| 生成的 Gen1 处理 5 个小用例 | 3.7574 s | 0.1193 s |
+| 同批含 Worker、桥接、链接与执行 | 12.7395 s | 8.7057 s |
+| Gen1 处理单例时的峰值 RSS | 15.3 MB | 6.6 MB |
+
+`release` 冷建耗时是 `debug` 的 3.12 倍。反过来，用构建好的 Gen1 处理这批用例时，`debug` 耗时是 `release` 的 31.5 倍，计入 Worker 全链后降至 1.46 倍。两种路径还改变了转译、数据表示、运行库调用和优化级。**这组数没有测出 LLVM 对普通 Auto 应用的独立收益。** 用户产物另取真实工作负载测量。
+
+尤其要拆开 [`direct` 计时](https://github.com/auto-stack/auto-lang/blob/0a43610bb3dadfc53702012d24da7b014427ad34/tests/aac-gen1/src/lib.rs#L1370-L1381)。它包含 MIR 降级、权限检查、单元准入和发射。即使全部替换机器码生成器，前三项开销仍然存在。[1448 分段记录](../../reports/plan-1448.md)使用另一种制备器配置，仅用于识别阶段，不能套用其耗时占比。
+
+**何时值得多花时间构建更快的 Gen1？** 以这轮历史中位数估算，`release` 冷建多花 46.81 s，每批 5 例的 Worker 全链节省约 4.03 s。同一产物复用约 12 批才抵消冷建差额。若两个产物都已命中，差额几乎消失。该估算只解释为什么要分开测短迭代和批量验证，不用它自动切换模式。
+
+### 5.2 第一项工作 · 优化 Cranelift 用法和编译流水线
+
+仓库锁定 Cranelift 0.126.2、regalloc2 0.13.5。普通 AC 的目标构造显式用 `opt_level=none`，AAC 桥的 `NativeHostedCollections` 函数对象为 `speed`。两档均构造 CLIF SSA，做基础控制流清理、指令选择和寄存器分配。已接入的 backtracking 分配器支持活跃区间切分、合并、溢出槽复用和冗余 move 清理。编译器自身的 Rust 构建档与生成 Auto 目标代码的优化档独立。[锁定版本](../../../Cargo.lock) · [AC 配置](../../../crates/native/src/emit.rs) · [AAC 桥](../../../crates/aac-bridge/src/execution.rs) · [Cranelift 优化架构](https://bytecodealliance.org/articles/cranelift-progress-2022)
+
+`speed` 启用基于 e-graph 与 ISLE 的函数内 GVN、代数化简与常量折叠、别名分析下的冗余 load 消除，以及纯表达式的循环外提和重物化。Windows x64 探针确认相同表达式经常量折叠和合并后从 37 B 到 15 B，另一个纯乘法移出循环后从 51 B 到 54 B。常量 `brif` 还保留两个 CLIF 分支，故按实际能力区分局部常量折叠、不可达块清理与完整 SCCP。这些探针测的是机器码字节和 IR 形状，运行耗时仍待专项实测。通用函数内联同样需要选点和接线，`Context::inline` 提供机制。[Cranelift 内联接口](https://docs.wasmtime.dev/api/cranelift_codegen/struct.Context.html#method.inline)
+
+**先用同一批受检 MIR 比配置。** 固定目标 CPU、ABI、运行库、链接方式和制备器。每次只改变一个因素，测发射时间、峰值内存、寄存器溢出、代码尺寸和程序运行时间。下表是内部实验配置，保持 [Gen1 的两个公开模式](../78-v06-aace-and-product-architecture.md#m4-gen1)。
+
+首轮在 Spark 的 `debug` 直接 AC 路径比较前三行，`release` 保持原样作外部对照。先固定寄存器分配器比较 `none` 与 `speed`，看多花的制备时间能否由更快的 Gen1 收回。再固定 `none` 试 `single_pass`，看快速重建是否牺牲过多执行性能。体积敏感时再测第四行。
+
+| `opt_level` | `regalloc_algorithm` | 要验证的问题 |
+|---|---|---|
+| `none` | `backtracking` | 普通 AC 对照。分别记录构造 CLIF、机器码生成和写出对象的成本。 |
+| `none` | `single_pass` | 编译能快多少？额外的溢出、搬移和运行成本是否抵消了编辑到结果的收益？ |
+| `speed` | `backtracking` | 函数内优化能否减少访存、指令和真实运行时间？多花了多少编译时间和内存？ |
+| `speed_and_size` | `backtracking` | 相对 `speed`，热代码、对象与最终发布包分别缩小多少？ |
+
+[Cranelift 设置](https://docs.wasmtime.dev/api/src/cranelift_codegen_meta/shared/settings.rs.html)说明算法取舍。核对 ARM64 函数对象实际采用的设置。把原生参数和中端版本写入制备清单、消费校验和[对象缓存键](../../specs/auto-ac/mir-native-cache.md)，独立于 rustc 参数。两层缓存分别验证命中、错配拒绝和恢复。沿用 [Gen1 认证准入](https://github.com/auto-stack/auto-lang/blob/0a43610bb3dadfc53702012d24da7b014427ad34/docs/guides/gen1-build-modes.md#L81-L84)，`aac-cert` 读取 Gen1 仍要求 v3 清单和 `release`。开发配置的提速不会改变认证资格。
+
+**再减少需要编译的工作。** 下列候选来自代码检查，按实测占比选择首项，不预设哪一项最慢。
+
+| 观察位置 | 首个实验 | 判别收益的计数 |
+|---|---|---|
+| [单元构造与裁剪](../../../crates/native/src/closures_driver.rs)和[逐函数降级](../../../crates/lowering/src/hir_adapter.rs) | 复用模块索引和一次校验的定义事实。先避免重复搜索和克隆，再验证从入口、全局初始化、闭包等根按需生成可达单元。保留全程序诊断和权限检查。 | 扫描的定义数、实际降级与可达函数数、复制字节、准入时间 |
+| [Linux 原生入口](../../../crates/native/src/linux_lang.rs)和[对象发射](../../../crates/native/src/closures_lower.rs) | 对比逐单元构造与按目标复用 ISA、重置上下文、复用已核布局。比较串行、限制并发和分批写出后及时释放。 | ISA 构造次数、在途单元峰值、分阶段内存、CPU 时间、墙钟和 I/O |
+| [已有函数级缓存](../../specs/auto-ac/mir-native-cache.md)与实际产品入口 | 核对命中后跳过了哪些步骤。分开测常驻会话、重启、函数体变更、签名变更和撤销。若链接在关键路径上，再试增量链接。 | 真正跳过的阶段、对象命中与重发数、失效调用方、链接与加载时间 |
+
+<a id="ace-middle-end"></a>
+
+### 5.3 第二项工作 · 自研可复用的 Auto 中端
+
+**共享语言事实，按消费者选择变换。** [Design 43 §3.1](../43-ac-av-typed-mir-and-abc.md#ace-mir-clif)规定了 HIR、MIR 和 CLIF 的职责。优先在仍能证明变换合法、又能覆盖目标消费者的层次完成优化。
 
 ~~~text
-Typed/Checked HIR → Typed MIR → 按需低层 IR / SSA
-                              ↓
-                    Auto 分析与优化 passes
-                              ↓
-                  ┌───────────┴───────────┐
-                  ↓                       ↓
-            Cranelift adapter        自主机器码后端
+Checked HIR ── 类型、借用、效果、调用目标等事实 ──→ A2R / A2C 等结构化转译
+     │
+     └→ 受检 Typed MIR ──→ 原始路径，保留作对照
+            │
+            └→ 选定变换 → 再验证 ┬→ AC → Cranelift / 候选 LLVM / 候选快速后端
+                                 └→ ABC → AV / CTE（逐项验证后启用）
 ~~~
 
-若决定建设自己的SSA/优化体系，先接Cranelift，用同一HIR/语料隔离验证，再评估自主代码生成；无必要性证据则不启动此分支。
-Typed MIR的最小块/值/类型、effect/资源与verifier在v0.6专项Plan定界；phi或block arguments、SSA及Machine IR等进一步选择仍按探针/优化需求决定。ABC有独立执行格式和验证器，不与MIR共享物理指令编号或版本。
-v0.7 按性能证据选择内联、公共子表达式、循环等优化，而非先列全套算法作为发行保证。
-低层 IR 也可用 Atom/Batom 描述，其 Schema/profile 与公共 HIR 分开版本化。
+原生后端可以接收同一份优化后的 MIR。A2R、A2C 从 HIR 分流，可以共享分析事实，MIR 改写不会自动作用于它们。AV 和编译期求值还要验证执行预算、错误位置、求值顺序和资源计量。寄存器选择、目标指令和调用约定由后端负责，通用标量化简先用 CLIF SSA。跨块优化确有需要时，只为函数内可提升的局部值构造临时 SSA。
 
-自主后端先限定 target/profile，与 Cranelift 对拍；可以先采用简单栈槽策略，
-复用寄存器分配/对象库/linker，避免第一步重写所有基础设施。
-regalloc2 和 object 可作组件候选，但其组合不自动提供指令选择、ABI、unwind 与完整链接。
-不承诺 v0.7 完全替换 Cranelift，也不因此替换 v0.7 知识管理主线；
-编译器研究按独立计划/容量安排，与应用产品工作分别验收。
+| 按热点选择的变换 | 先证明什么 | 同时测什么 |
+|---|---|---|
+| 消除临时复制、装箱和多余的共享操作，按逃逸分析做标量替换 | 没有可观察的别名、地址逃逸、释放时点或资源失败变化 | 每次操作的分配次数与字节、复制量、运行库调用次数、运行峰值内存 |
+| 用范围与借用事实消除重复检查、冗余读取 | 调用、写入或循环迭代不会破坏证明，保留首次失败和副作用顺序 | 运行时检查次数、访存、循环吞吐、边界失败与异常清理 |
+| 已知调用目标去虚拟化、有界内联和容器特化 | 被调函数体、类型参数与热重载假设可追踪，变更后能精确失效 | 间接调用数、运行时间、代码膨胀、编译耗时和调用方重编数 |
+
+**v0.6 首例。** 先看 Gen1 验证集的热点和实际 MIR。例如 [`use_matches_suffix`](https://github.com/auto-stack/auto-lang/blob/0a43610bb3dadfc53702012d24da7b014427ad34/aac/semantics/instances/instances_types.at#L309-L319) 多次读取文本长度。只有在重复读取仍存在、频度足够、同一借用未变化且首读已成功时，才试复用长度。按[中端设计 §3](ace-middle-end-optimization.md#3-首个实验如何选)核对多字节文本、长度单位、错误顺序、资源计量和跟踪事件。不能证明等价时保留原操作。
+
+若 [closures 路径](../../../crates/native/src/closures_lower.rs)的传参成本更高，改查 `mn_coll_frame_open`、`mn_coll_share`、`mn_coll_move`、`mn_coll_clone` 和实际堆分配。[运行库](../../../crates/collections-runtime/src/lib.rs)可复用帧存储，调用次数和堆分配要分开看。首批择一验证，保留变换前后的受检表示与反例。M7 由 Auto 主体实际执行和重验变换。首轮保持公开 ABI、MIR/ABC 格式和 AV、CTE、A2X 默认行为不变。
+
+<a id="ace-perf-metrics"></a>
+
+### 5.4 性能验证与取舍
+
+**v0.6 首轮计时。** 对每个候选分别测两条真实路径。短迭代从修改一个 AACE 函数体到首个正确结果或预期拒绝，核对产物已反映新源码。批量验证从一次制备到跑完固定用例集，另报已有 Gen1 时的复用成本。先重放 1449 的五例、`missing_name` 和实际消费方的回归，再扩至代表性工程。分列制备、Gen1 纯执行和 Worker 全链。Worker 已含 Gen1 执行时间，总计只加一次。只改注释无法证明语义变更后的增量收益。
+
+**对照方法。** 固定同机、目标与 CPU 特性、工具链、源码闭包、输入、运行库、检查策略和缓存初态。M6～M8 先在 Spark 上做同机对照，其他平台按[既定顺序](v06-m4-m13-platforms.md#m85)分别验证。先测 AC 原配置，再单改 Cranelift 配置、单改流水线、单开中端变换，最后测组合。固定其余条件，交错重放基线与候选，记录样本数、中位数、离散范围、长尾、失败和回退。差异落在基线波动内时保留原配置。
+
+| 分开计量的工作 | 样本与指标 | 参考目标及适用范围 |
+|---|---|---|
+| 构建 ACE | 记录 Cargo/制备器、前端、MIR、准入、CLIF、机器码、对象、链接、发布及总墙钟，分列 CPU、进程树峰值内存、缓存和磁盘 | Spark Gen1 沿用 1449 的观察目标，完整预制 ≤20 s、无变复用 ≤1 s、单模块编辑含 Cargo 争取 5～10 s。历史冷建和编辑尚未稳定达标。 |
+| 用 ACE 编译用户工程 | 冷建、无改动重开、单函数编辑、公开签名修改、撤销与坏缓存恢复。记录 P50/P90、失效范围、I/O、内存和对象大小，分别报告编译到可运行、编辑到看到结果的时间 | [Windows MN 暖会话](../../specs/auto-ac/mir-native-cache.md#资源与周转硬门)的单函数体编辑与合法签名重建保留 P90 ≤2,000 ms，含排队、IPC、真实链接运行及父侧比较。§0.3 的连续编辑 P95 <1 s 作为长期目标单列。 |
+| 运行用户产物 | 数值循环、跨模块调用、文本/集合/分配、真实应用热路径和自编译分组。分别测启动、稳态吞吐、运行时间、峰值 RSS、代码段与同等剥符号后的发布体积 | 逐项与同源基线比较。历史探索目标为等价 LLVM 参照吞吐的 80%，同时报每组和最慢退化项。 |
+
+**首轮建议值，待专项按负载冻结。** 下面的百分比用于筛选实验，尚未成为产品验收门。测量前确定样本、权重、重复次数、主指标与单项回退上限。报告绝对值与相对变化，保留全部退化项。下表的编辑 P90 均从提交修改计至看到当前结果或准确诊断，成功与拒绝分组统计。
+
+| 决策 | 参照 | 值得扩大试验的信号 |
+|---|---|---|
+| 采用日常开发配置或流水线改进 | 同入口现行 AC | 函数体修改到首个结果的 P90 或构建峰值内存下降 ≥15%，另一项及冷建耗时回退均 ≤5% |
+| 在 AACE 批量验证中采用候选配置 | 同一份 Gen1 源码、同一验证集、现行直接 AC | 从制备到验证结束的总耗时中位数下降 ≥10%，峰值内存增幅 ≤5%。分别报告需重建与可复用的结果。仅批量受益时保持日常默认不变。 |
+| 保留一个中端变换 | 同一后端、同一配置关闭该变换 | 目标负载运行时间或分配字节下降 ≥10%，同时有端到端收益，编译耗时和峰值内存增幅各 ≤5% |
+| 扩大直接 LLVM 发布试验 | 已优化的 Cranelift 发布配置 | 代表性发布负载的耗时比 `几何平均(T_直接LLVM / T_优化后Cranelift) ≤ 0.85`，列明额外构建时间、内存、工具链和包体积成本 |
+| 扩大自研快速后端试验 | 已优化的 Cranelift 开发配置 | 真实编辑到结果 P90 下降 ≥25%，构建峰值内存不增加，另报运行减速、调试与平台缺口 |
+
+**吞吐参照。** 同源 A2C → Clang `-O2` 和 A2R → rustc/LLVM 是现成的间接对照，记录转译、ABI、运行库及实际优化参数的差异。若加入 GCC，独立统计。直接后端对照要用同一份受检 MIR、同等检查与运行库。每组固定一种 LLVM 参照，等工作量下取各样本耗时中位数，计算 `P = 几何平均(T_LLVM / T_AC)`。探索目标 `P ≥ 0.8` 对应耗时比几何平均 ≤1.25，单项仍可能更慢。未支持项列出原因与覆盖分母，不混合不同参照或跨机结果。
+
+**正确性与增量。** 每种配置先通过独立预期，核对结果、诊断、求值顺序、溢出、边界、trap、权限、副作用、借用、释放与异常清理。缓存键包含优化集及版本、寄存器分配策略、后端版本、目标/CPU、ABI 与运行库。内联和特化记录实际依赖的函数体与假设。验证冷建与增量等价、改动后失效、恢复旧版本可复用、热重载失败保留上代。禁用检查或回退到另一条执行路径的结果不能计为提速。
+
+**沿用正式验证。** 按改动选择 [`cargo t` 固定组](../../../scripts/test-groups.toml)和实际消费者。既有[周转样本与统计](../../specs/auto-test-case/profile-v2-native.md#ace-开发期周转统计plan-858)及资源上限继续生效。正式性能与压力沿用 [`cargo t ace-perf`](../../specs/auto-test-case/ace-perf-cost-and-reproduction.md)，单实例串行、原规模和平台条件不变。Windows 不运行 Linux/WSL 用例。套件总用时单列，不能替代编译器和用户程序的性能指标。
+
+<a id="ace-backend-options"></a>
+
+### 5.5 后续版本按瓶颈选择后端
+
+先判断能否用现有 Cranelift 接口或向上游提交局部改进解决问题。若只能验证一种新后端，且开发周转已满足需求，优先验证直接 LLVM 的发布收益。若主要成本仍是编辑后的机器码生成，则优先验证单遍发射。§5.4 的 80% 描述 AC 与参考产物的吞吐差距，是否扩大 LLVM 试验还要看直接后端在真实发布负载上能节省多少时间。
+
+估算编译提速时只计算关键路径上可被替换的部分。例如某次编辑中，机器码生成占串行总耗时的 40%，即使这一步提速 5 倍，其他开销不变时总耗时仍为原来的 `60% + 40% / 5 = 68%`。这是估算示例。并发和缓存会改变各阶段的重叠程度，最终以真实编辑序列的端到端测量为准。
+
+| 触发条件 | 最小技术方案 | 决定是否继续的证据 |
+|---|---|---|
+| 数值循环、热点调用或跨模块优化仍显著落后 | 从同一份 Typed MIR 输出 LLVM IR，先用外部 `opt` 和 [`llc`](https://llvm.org/docs/CommandGuide/llc.html) 生成对象，复用链接与运行库。按需追加[向量化](https://llvm.org/docs/Vectorizers.html)、[ThinLTO](https://clang.llvm.org/docs/ThinLTO.html) 或 [PGO](https://clang.llvm.org/docs/UsersManual.html#profile-guided-optimization) 实验。LLVM 作为可选工具链。 | 先看同等检查下的运行时间和指令差异。ThinLTO 单独验证 bitcode 与链接器，PGO 分开训练集和验证集。若热点仍在外部运行库，优先优化库与表示。 |
+| 机器码生成仍主导高频编辑的关键路径 | 选一个真实目标，如 Spark AArch64 或 Windows x64。参考 [Winch](https://docs.wasmtime.dev/examples-fast-compilation.html) 单遍发射，先支持标量、调用和分支，用局部寄存器或栈槽策略，按需复用 regalloc2、对象库及链接器。 | 先用阶段占比估算端到端收益上限，再量编辑延迟、峰值内存、栈访存、生成代码速度、调试与展开成本。若瓶颈在链接或准入，停止扩展指令集。 |
+| 只有少量模块长期占用大部分 CPU | 在稳定 ABI 下让热点模块或预编译运行库使用 LLVM，其余保留 Cranelift。参考 [Zig](https://ziglang.org/download/0.15.1/release-notes.html#x86-Backend) 和 [Wasmer](https://docs.wasmer.io/runtime/) 分离用途与后端。 | 比较整包耗时、跨界调用、丢失的内联机会、构建资源、缓存和发行复杂度。逐模块记录生产者。 |
+| 脚本、UI 预览或长驻服务同时受启动与持续吞吐限制 | AV 先执行，AJ 按实测热点选择快速发射或 Cranelift。可独立试验 [Copy-and-Patch](https://arxiv.org/abs/2011.13127) 预编译指令模板。 | 测首次结果、达到稳态的时间、编译 CPU、模板和代码缓存大小、更新代际与活帧行为。完整 OSR、去优化另行设计。 |
+
+### 5.6 参考路线与收益证据
+
+| 参考 | 对 ACE 的启发 |
+|---|---|
+| Zig | Sema、`comptime`、强制内联和显式编译期循环展开保留语言语义。自研后端侧重快速开发和增量，LLVM 路径使用成熟的内联、SROA、指令合并、CSE/GVN、循环及目标优化。构建模式和后端可以独立演进，选中 pass 仍需验证正确性。[Zig 语言参考](https://ziglang.org/documentation/0.17.1/) · [Zig 后端进展](https://ziglang.org/download/0.15.1/release-notes.html#x86-Backend) · [Zig 0.17 LLVM 说明](https://ziglang.org/download/0.17.0/release-notes.html#LLVM-22) · [LLVM 流水线](https://llvm.org/doxygen/PassBuilderPipelines_8cpp_source.html) |
+| Go | 语言 IR 上先做内联、去虚拟化、逃逸分析，再在自有 SSA 上做 CSE、SCCP、范围证明、检查与死代码/死存储消除、循环优化和机器 lowering。采样 PGO 可指导热调用。可先借鉴 Go 把分配、调用和检查优化放到语言证据仍完整的位置。[Go 编译器说明](https://go.dev/src/cmd/compile/README) · [SSA 流水线](https://go.dev/src/cmd/compile/internal/ssa/compile.go) · [Go PGO](https://go.dev/doc/pgo) |
+| Makarov MIR 与 QBE | [MIR 流水线](https://github.com/vnmakarov/mir#mir-jit-compiler)保留内联、GVN、LICM、SCCP、DCE、指令选择和寄存器分配等优化。可借鉴其简化方案。[QBE](https://c9x.me/compile/) 的 70% 是项目目标。 |
+| 简化优化流水线的实验 | Makarov 在 SPECint2000 上用简单寄存器分配和指令合并改造 GCC。相对对应的 GCC `-O2`，关闭内联时得分约为 80%，开启时约为 71%。[GCC 实验](https://developers.redhat.com/blog/2020/01/20/mir-a-lightweight-jit-compiler-project) |
+| LLVM 逐项测量 | 在 30 个 PolyBench/C 内核的 113 个流水线位置中，按相对耗时变化的绝对值计，14 个位置贡献总变化量的 80%，其中包含减速。只保留这 14 项能否复现收益，还取决于前置变换和顺序。[逐 pass 研究](https://arxiv.org/abs/2606.31238) |
+
+在 [C2MIR 的 15 个小型 C 基准](https://github.com/vnmakarov/mir#current-c2mir-performance-data)中，`c2m -eg` 相对 GCC `-O2` 的几何平均吞吐分别为 81%（9900X）、90%（270K+）、92%（M6）。按同表逐机换算，相对 Clang `-O2` 约为 84%、91%、85%。这也说明要在同一台机器上比较，不能把外部吞吐比当作 ACE 的预期提升幅度。
+
+这些项目提供实现思路。ACE 采用哪些变换、是否引入独立低层 IR，取决于 §5.4 的同源结果。QBE 或 Makarov MIR 式短流水线可用于单目标原型，平台和 ABI 覆盖需独立验证。
 
 ## 6. 从实验到主后端的门槛
 
-切换由证据触发，不与“AC 完善”“ACC 自举”或某个版本号机械绑定：
+第 5 节的 MIR/CLIF 专项证据支持进入机器后端实验后，生产切换还须满足以下条件。
 1. 覆盖实际语言 profile、目标、公开 ABI、静态/动态模块与必需运行时路径。
 2. 数值/trap、调用/栈/展开、布局/重定位、模块生命周期与错误语料稳定通过。
-3. 与 Cranelift 的差异有解释，在编译延迟、增量性、制品体积或独特能力上有实测收益。
+3. 与优化后的 Cranelift 差异有解释，在编译延迟、峰值内存、增量性、运行性能、制品体积或独特能力上有实测收益，其他维度的代价在预先约定的预算内。
 4. 维护成本可承担，不拖累 AutoOS/生态主线；有能力矩阵、诊断、回退与发行策略。
 
 可以按 target/profile/构建模式逐步采用；选择必须显式、制品记录后端/版本/配置。

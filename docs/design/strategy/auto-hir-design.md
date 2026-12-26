@@ -65,7 +65,7 @@ HIR 语义契约：有哪些概念、哪些程序有效、顺序和行为是什�
 
 完整版本路线见 [AC/ACC 后端演进](auto-native-backend-evolution.md)。
 2026-10-16后续确认以[Design43](../43-ac-av-typed-mir-and-abc.md)为准：v0.6设计实现最小Typed MIR作为AC/AV共同执行语义层，AV经新ABC执行并支撑CTE。已有HIR→Cranelift按原合同保留，迁移单列Plan。
-v0.7先测后端优化及高收益语言级变换，按证据决定SSA/进一步低层IR及自主后端；不再将最小MIR整体推迟。
+2026-12-26 更新。v0.6 在 AACE 自举期间就测 Cranelift 配置和 Auto 中端变换。HIR 提供类型、借用与效果事实，首批 MIR 改写先由直接 AC 消费。进一步的低层 IR、SSA 与自研后端按[实测收益](auto-native-backend-evolution.md#ace-native-performance)选择。
 公共 HIR 保持语言类型、结构化控制流、所有权/效果与来源，不强制全部后端消费一个 SSA 格式。
 
 v0.6 先明确 pass 输入/输出阶段、前置条件、profile、顺序、分析失效与诊断，

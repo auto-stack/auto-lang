@@ -2,7 +2,7 @@
 status: accepted-direction
 describes: target-state
 created_at: 2026-10-16
-updated_at: 2026-10-30
+updated_at: 2026-12-26
 implemented_by_plans: []
 ---
 
@@ -70,9 +70,24 @@ MIR是编译器内部合同，但拥有可版本化Schema/缓存表示，不代�
 
 首批profile应明确块/局部值或place、语义类型/常量/声明ref、操作与terminator、调用及来源映射。必须表达条件/循环/短路的实际路径、求值顺序、精确数值/trap、资源移动与清理及失败退出。异常等未进入首批语言面的能力明确unsupported，不能用空操作伪实现。
 
-MIR verifier检查引用及类型、块终结和控制流、定义/使用或初始化规则、调用签名、profile、资源/effect义务。具体采用可变局部值还是SSA/block arguments在有界探针决策；最小MIR不以SSA、通用pass管理器或性能优化集为前置。
+MIR verifier 检查引用及类型、块终结和控制流、定义与初始化规则、调用签名、profile、资源及 effect。现行 Typed MIR 允许局部槽反复写入。共享 MIR 承载 AC/AV 的执行语义，v0.6 按既有计划完成语义 lowering 和验证。[现行 MIR 表示](../../crates/av-core/src/mir.rs)
 
-v0.6实施必要的语义lowering与验证；v0.7按实测补高收益优化、SSA/低层IR与自主后端。共享MIR的必要性来自AC/AV执行语义复用，不再以Cranelift是否足够快决定是否存在MIR。
+<a id="31-完整自举后的-mir-与-clif-优化2026-12-02"></a>
+<a id="ace-mir-clif"></a>
+
+### 3.1 v0.6 自举期间的 MIR 与 CLIF 优化（2026-12-26）
+
+v0.6 即用 Spark Gen1 验证两项优化。[AC 对比 Cranelift 现有配置](strategy/ace-cranelift-optimization.md)，包括优化级、寄存器分配选项与单元复用。[Auto 中端](strategy/ace-middle-end-optimization.md)从同一验证集选择一项高频、可独立关闭的变换，验证等价后先供直接 AC 使用。保留受检输入，变换后重跑 MIR 校验和必要的接口检查。A2X 可共享 HIR 分析事实，AV 与 CTE 分别验证后才采用改写。
+
+M7 在 AAC 主体重验变换与真实三代固定点，M8 验证工程复建。现有自举功能、正确性、资源和周转要求保持。v0.7 及以后再按剩余瓶颈决定是否扩大优化集、引入低层 IR 或增加机器后端。阶段目标与测量见 [ACE 后端总路线 §5](strategy/auto-native-backend-evolution.md#ace-native-performance)。
+
+| 层级 | 表示与优化职责 |
+|---|---|
+| 受检 Typed MIR | 保留 Auto 的类型、Place、借用/所有权、能力和清理。局部常量折叠、按写入更新局部值、已知死分支清理可直接基于块与槽做。范围检查、装箱、拷贝和临时分配的消除依赖具体 Auto 语义证明。 |
+| 按需构造的函数内 SSA | 跨块常量传播、全局 CSE 或 LICM 确需 SSA 时，在受检函数内只提升可提升的局部槽，用块参数表达汇合和循环回边。取址、别名存在的槽及资源操作有显式内存与 effect。首批优化沿现有 Typed MIR 和 ABC 合同，函数内 SSA 可以是临时表示。 |
+| Cranelift CLIF | AC lowering 通过 `FunctionBuilder` 的 `def_var` / `use_var` 为可提升的局部值构造 SSA。CLIF 用块参数表达 φ 汇合，显式栈槽和堆仍通过内存操作访问。Cranelift `speed` 可做函数内通用变换。内联需调用方提供决策和被调函数体，Auto 可选择在 MIR 层做或调用 Cranelift 接口。 |
+
+优化的等价性覆盖求值顺序、数值溢出、trap 与错误、权限、副作用、借用、释放、异常清理和热重载边界。重复 load 合并、循环外提或去除检查要验证跨调用和跨循环的内存及副作用条件。用同源输入和既有独立 oracle 对拍优化前后结果，保留可观测的失败路径。优化配置、pass 版本、目标、CPU 和后端身份计入产物键；跨函数内联或特化额外跟踪实际用到的 callee 函数体及假设，验证改动后的失效、恢复和按函数复用。[CLIF FunctionBuilder](https://docs.wasmtime.dev/api/cranelift/prelude/struct.FunctionBuilder.html) · [AC 单元缓存](../specs/auto-ac/mir-native-cache.md)
 
 ## 4. ABC模块与AV执行模型
 

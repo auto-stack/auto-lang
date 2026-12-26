@@ -129,7 +129,7 @@ Atom 是 HIR 的结构承载与交换形式，native lowering 产生目标布局
 AC → ACC 改变编译器主体实现语言；自主机器码后端是另一条演进线。
 v0.6 的 Rust AC 与 Auto ACC（roadmap 中称 AAC）均使用 Cranelift 主路径，
 先完成约定语言子集/主体的原生自举；后端版本和平台能力仍须探针验证。
-v0.7 推进自主低层 IR/SSA、优化体系与自主后端实验，不承诺该版完全替换 Cranelift。
+2026-12-26 更新。v0.6 在自举期间就优化 Cranelift 用法和 Auto 中端。v0.7 及以后按[实测结果](auto-native-backend-evolution.md#ace-native-performance)选择低层 IR、SSA 或新后端实验。
 
 第一步 AC 用 Rust 编写，可以直接调用 Cranelift：
 ObjectModule 提供 AOT 对象文件发射，其当前官方源码包含 COFF 路径；Windows 展开信息
