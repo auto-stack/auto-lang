@@ -1076,4 +1076,47 @@ mod tests {
         );
         let _ = std::fs::remove_dir_all(&root);
     }
+
+    #[test]
+    fn experimental_parent_is_rejected_before_child_creation() {
+        use ace_aac_gen1_conformance::{self as gen1, preparation_cache as pc};
+
+        let parent = gen1::scratch("gen-next-experimental-parent");
+        let child = parent.join("child");
+        let digest = "b".repeat(64);
+        let format = "gen1-compile-experiment/1";
+        let manifest = pc::render_compile_manifest(&pc::CompileManifestFields {
+            fingerprint: gen1::compile_fingerprint().to_hex().as_str(),
+            digest: &digest,
+            runtime_identity: "runtime",
+            tool_identity: "gen0",
+            actual_rustc_args: &[],
+            key: &format!("exp1-{digest}"),
+            purpose: pc::PURPOSE_GEN1_COMPILE_ENTRY,
+            backend: pc::BACKEND_DIRECT_AC,
+            mode: pc::MODE_DEBUG,
+            compile_path: pc::COMPILE_PATH_DIRECT_AC,
+            codegen_backend: pc::CODEGEN_BACKEND_CRANELIFT,
+            target: gen1::SPARK_TARGET_TRIPLE,
+            abi: gen1::DEBUG_ABI,
+            frontend: pc::FRONTEND_SEMANTIC_DRIVER,
+            implementation: pc::PRODUCT_IMPLEMENTATION_AXIS,
+            execution_target: gen1::SPARK_TARGET_TRIPLE,
+            format,
+            linker_identity: "lld",
+            rustc_identity_digest: "none",
+        });
+        std::fs::write(
+            parent.join(gen1::COMPILE_MANIFEST),
+            format!("exp1:{manifest}native_id={digest}\nnative_proof={digest}\n"),
+        )
+        .unwrap();
+        for entry in [super::Entry::Boot, super::Entry::Compiler] {
+            let (code, detail) = super::run(&parent, &child, 1, entry).unwrap_err();
+            assert_eq!(code, "gen-next.preparation");
+            assert!(detail.contains(format), "{detail}");
+            assert!(!child.exists());
+        }
+        std::fs::remove_dir_all(parent).unwrap();
+    }
 }

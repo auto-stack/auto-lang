@@ -885,20 +885,6 @@ mod tests {
         bytes
     }
 
-    fn temp_root(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "aac-cert-{tag}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
     fn make_release_prep(root: &Path, opt_level: &str) {
         use ace_aac_gen1_conformance::preparation_cache as pc;
         std::fs::create_dir_all(root).unwrap();
@@ -1013,7 +999,7 @@ mod tests {
 
     #[test]
     fn gen1_certification_gate_requires_public_release_v3_manifest_and_fixed_args() {
-        let root = temp_root("gate");
+        let root = ace_aac_gen1_conformance::scratch("aac-cert-gate");
         let release = root.join("release");
         make_release_prep(&release, "opt-level=3");
         assert!(validate_gen1_release_preparation(&release).is_ok());
@@ -1063,5 +1049,121 @@ mod tests {
             "preparation.admission"
         );
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn evaluate_and_emit_cs_enforce_gen1_release_admission() {
+        let root = ace_aac_gen1_conformance::scratch("aac-cert-commands");
+        let path = |name: &str| root.join(name).to_str().unwrap().to_owned();
+        let evaluate = [
+            "evaluate".to_owned(),
+            "--manifest".to_owned(),
+            path("corpus.json"),
+            "--gen1".to_owned(),
+            path("prep"),
+            "--gen1-cl".to_owned(),
+            path("cl.json"),
+            "--gen1-cs".to_owned(),
+            path("cs.json"),
+        ];
+        let emit = [
+            "emit-cs".to_owned(),
+            "--gen".to_owned(),
+            "gen1".to_owned(),
+            "--dir".to_owned(),
+            path("prep"),
+            "--abc".to_owned(),
+            path("input.abc"),
+            "--out".to_owned(),
+            path("cs.json"),
+        ];
+        let corpus = serde_json::json!({
+            "schema": RequiredCorpus::SCHEMA,
+            "suite_sha256": "a".repeat(64),
+            "denominator": 1,
+            "rows": [{"case":"probe", "check":"compile", "required":true}],
+        });
+        std::fs::write(path("corpus.json"), corpus.to_string()).unwrap();
+        std::fs::write(path("cl.json"), "{}").unwrap();
+        let module = ace_av_core::MirModule::new(ace_av_core::mir::OwnerScope {
+            schema: ace_av_core::contract::MIR_SCHEMA.to_owned(),
+            module: "probe".to_owned(),
+        });
+        let abc = ace_av_core::encode_abc(&module).unwrap().to_flat();
+        std::fs::write(path("input.abc"), abc).unwrap();
+        let prep = root.join("prep");
+        make_release_prep(&prep, "opt-level=3");
+        // The boot subject is checked only after successful Gen1 admission.
+        // A deliberate mismatch stops evaluate before any boot execution.
+        std::fs::write(prep.join(DRIVER_MANIFEST), "different-subject\n").unwrap();
+        let expect_failure = |args: &[String], code: &str, witness: &str| match run(args) {
+            Err(Failure::Preparation(actual, detail)) => {
+                assert_eq!(actual, code, "{}: {detail}", args[0]);
+                assert!(detail.contains(witness), "{}: {detail}", args[0]);
+            }
+            _ => panic!("{} did not stop at {code}", args[0]),
+        };
+        if let Err(failure) = run(&emit) {
+            match failure {
+                Failure::Preparation(code, detail) => panic!("emit-cs {code}: {detail}"),
+                Failure::Refused(refusal) => panic!("emit-cs refused: {}", refusal.detail),
+            }
+        }
+        let cs = root.join("cs.json");
+        let accepted = std::fs::read(&cs).unwrap();
+        let receipt: serde_json::Value = serde_json::from_slice(&accepted).unwrap();
+        assert_eq!(receipt["generation"], "gen1");
+        assert_eq!(receipt["rows_total"], frozen_cs_modules().len());
+        expect_failure(&evaluate, "input.subject", "different-subject");
+
+        let reject = |code: &str, witness: &str| {
+            expect_failure(&evaluate, code, witness);
+            expect_failure(&emit, code, witness);
+            assert_eq!(std::fs::read(&cs).unwrap(), accepted);
+        };
+        let manifest = prep.join(COMPILE_MANIFEST);
+        let release = std::fs::read_to_string(&manifest).unwrap();
+        let debug = release.replace("mode=release", "mode=debug");
+        std::fs::write(&manifest, &debug).unwrap();
+        reject("preparation.mode", "debug direct-AC");
+        let mut experiment = debug
+            .lines()
+            .map(|line| match line.split_once('=') {
+                Some(("rustc_args", _)) => "rustc_args=",
+                Some(("rustc_args_json", _)) => "rustc_args_json=[]",
+                Some(("backend", _)) => "backend=direct-ac",
+                Some(("compile_path", _)) => "compile_path=direct-ac",
+                Some(("codegen_backend", _)) => "codegen_backend=cranelift",
+                Some(("abi", _)) => "abi=aapcs64/priv-i32-bool-v1",
+                _ => line,
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        experiment.push('\n');
+        let experiment = experiment
+            .replace("gen1-compile-manifest/3", "gen1-compile-experiment/1")
+            .replace("key=", "key=exp1-");
+        let digest = "b".repeat(64);
+        std::fs::write(
+            &manifest,
+            format!("exp1:{experiment}native_id={digest}\nnative_proof={digest}\n"),
+        )
+        .unwrap();
+        reject("preparation.format", "gen1-compile-experiment/1");
+        std::fs::write(
+            &manifest,
+            release.replace("mode=release", "mode=baseline-a2r"),
+        )
+        .unwrap();
+        reject("preparation.mode", "baseline-a2r");
+        std::fs::write(
+            &manifest,
+            release.lines().take(2).collect::<Vec<_>>().join("\n"),
+        )
+        .unwrap();
+        reject("preparation.format", "None");
+        make_release_prep(&prep, "opt-level=2");
+        reject("preparation.admission", "opt-level=3");
+        std::fs::remove_dir_all(root).unwrap();
     }
 }
