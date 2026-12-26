@@ -115,16 +115,29 @@ for (const zh of [false, true]) {
     await expect(page.locator('#cap-screenshot tbody tr').first()).toHaveAttribute('data-support-status', 'unsupported')
     await expect(page.locator('#cap-screenshot')).toContainText('Windows region capture adapter scheduled for v0.6')
 
-    // 3. Language switch retains version, platform, category, and selected capability
-    await page.locator('.acs-locale-preserve').click()
+    // 3. Language switch (BOTH in-page link AND top navbar .nav-lang) retains version, platform, category, and selected capability
     const otherRoute = zh ? '/os/capabilities' : '/zh/os/capabilities'
+    const navLang = page.locator('header.site-navbar a.nav-lang').first()
+    await expect(navLang).toHaveAttribute('href', /v=0\.5\.0/)
+    await navLang.click()
     await expect(page).toHaveURL(new RegExp(`${otherRoute}\\?`))
-    const switchedUrl = new URL(page.url())
-    expect(switchedUrl.searchParams.get('v')).toBe('0.5.0')
-    expect(switchedUrl.searchParams.get('platform')).toBe('windows/amd64')
-    expect(switchedUrl.searchParams.get('cat')).toBe('capture')
-    expect(switchedUrl.searchParams.get('cap')).toBe('screenshot')
+    const navSwitchedUrl = new URL(page.url())
+    expect(navSwitchedUrl.searchParams.get('v')).toBe('0.5.0')
+    expect(navSwitchedUrl.searchParams.get('platform')).toBe('windows/amd64')
+    expect(navSwitchedUrl.searchParams.get('cat')).toBe('capture')
+    expect(navSwitchedUrl.searchParams.get('cap')).toBe('screenshot')
     await expect(page.locator('.acs-catalog')).toHaveAttribute('data-active-version', '0.5.0')
+
+    // Switch back via in-page locale link and verify interactive filter update also propagates to .nav-lang
+    await page.locator('.acs-locale-preserve').click()
+    await expect(page).toHaveURL(new RegExp(`${route}\\?`))
+    await page.getByTestId('reset-filters').click()
+    await page.getByTestId('filter-version').selectOption('0.6.0-rc1')
+    await page.getByTestId('filter-platform').selectOption('linux/amd64')
+    await page.getByTestId('filter-category').selectOption('all')
+    await expect(page.locator('#cap-downloads')).toBeVisible()
+    await expect(page.locator('#cap-downloads').getByTestId('install-artifact-btn')).toHaveCount(0)
+    await expect(page.locator('header.site-navbar a.nav-lang').first()).toHaveAttribute('href', /platform=linux(%2F|\/)amd64/)
 
     // 4. Unknown capability key & recovery
     await page.goto(`${route}?v=0.6.0-rc1&cap=nonexistent-cap`)

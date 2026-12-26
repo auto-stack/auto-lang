@@ -154,6 +154,92 @@ test('V-03.4: private fields and machine-local paths are rejected', () => {
   }
 })
 
+test('V-03.6: F-02 regressions — missing sha256, symlink dir escape, missing example zh, and non-public data_class rejected', () => {
+  // 1. Missing manifest sha256
+  {
+    const tmp = makeTempCopy()
+    try {
+      const mp = path.join(tmp, 'manifest.json')
+      const m = JSON.parse(fs.readFileSync(mp, 'utf8'))
+      delete m.versions[1].sha256
+      fs.writeFileSync(mp, JSON.stringify(m, null, 2) + '\n')
+      assert.throws(
+        () => loadPinnedCatalogBundle(tmp),
+        (err) => err instanceof AcsCatalogInputError && /sha256 required/.test(err.message),
+      )
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  }
+
+  // 2. Symlink intermediate directory escape
+  {
+    const tmp = makeTempCopy()
+    const ext = fs.mkdtempSync(path.join(os.tmpdir(), 'acs-ext-'))
+    try {
+      fs.cpSync(path.join(tmp, 'v0.5.0'), path.join(ext, 'v0.5.0'), { recursive: true })
+      fs.rmSync(path.join(tmp, 'v0.5.0'), { recursive: true, force: true })
+      fs.symlinkSync(path.join(ext, 'v0.5.0'), path.join(tmp, 'v0.5.0'))
+      assert.throws(
+        () => loadPinnedCatalogBundle(tmp),
+        (err) => err instanceof AcsCatalogInputError && /symlink segment rejected/.test(err.message),
+      )
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true })
+      fs.rmSync(ext, { recursive: true, force: true })
+    }
+  }
+
+  // 3. Missing bilingual zh in records[].examples[].title and missing manifest label_zh
+  {
+    const tmp = makeTempCopy()
+    try {
+      const sp = path.join(tmp, 'v0.6.0-rc1', 'acs-catalog.public.json')
+      const mp = path.join(tmp, 'manifest.json')
+      const doc = JSON.parse(fs.readFileSync(sp, 'utf8'))
+      const recWithEx = doc.records.find((r) => Array.isArray(r.examples) && r.examples.length > 0)
+      delete recWithEx.examples[0].title.zh
+      const body = Object.fromEntries(Object.entries(doc).filter(([k]) => k !== 'integrity'))
+      doc.integrity.content_sha256 = sha256(canonicalJsonBytes(body))
+      const bytes = canonicalJsonBytes(doc)
+      fs.writeFileSync(sp, bytes)
+      const m = JSON.parse(fs.readFileSync(mp, 'utf8'))
+      m.versions[0].sha256 = sha256(bytes)
+      fs.writeFileSync(mp, JSON.stringify(m, null, 2) + '\n')
+      assert.throws(
+        () => loadPinnedCatalogBundle(tmp),
+        (err) => err instanceof AcsCatalogInputError && /examples\[0\]\.title/.test(err.message),
+      )
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  }
+
+  // 4. Non-public data_class ("internal") rejected
+  {
+    const tmp = makeTempCopy()
+    try {
+      const sp = path.join(tmp, 'v0.5.0', 'acs-catalog.public.json')
+      const mp = path.join(tmp, 'manifest.json')
+      const doc = JSON.parse(fs.readFileSync(sp, 'utf8'))
+      doc.data_class = 'internal'
+      const body = Object.fromEntries(Object.entries(doc).filter(([k]) => k !== 'integrity'))
+      doc.integrity.content_sha256 = sha256(canonicalJsonBytes(body))
+      const bytes = canonicalJsonBytes(doc)
+      fs.writeFileSync(sp, bytes)
+      const m = JSON.parse(fs.readFileSync(mp, 'utf8'))
+      m.versions[1].sha256 = sha256(bytes)
+      fs.writeFileSync(mp, JSON.stringify(m, null, 2) + '\n')
+      assert.throws(
+        () => loadPinnedCatalogBundle(tmp),
+        (err) => err instanceof AcsCatalogInputError && /non-public data_class/.test(err.message),
+      )
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  }
+})
+
 test('V-03.5: valid historical version (v0.5.0) rebuilds cleanly and matches snapshot item-by-item', () => {
   const tmp = makeTempCopy()
   const outFile = path.join(tmp, 'out', 'acs-catalog.generated.ts')

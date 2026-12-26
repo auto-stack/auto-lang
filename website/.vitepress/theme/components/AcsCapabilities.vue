@@ -104,6 +104,10 @@ function visibleMatrix(item: CatalogCapabilityItem): CatalogMatrixRow[] {
   return item.matrix.filter((r) => rowMatchesPlatform(r, selectedPlatform.value))
 }
 
+function installAllowedForVisible(item: CatalogCapabilityItem): boolean {
+  return visibleMatrix(item).some((r) => r.optional_package_available)
+}
+
 function deliveryLabel(model: string): string {
   const map: Record<string, [string, string]> = {
     platform_delegated: ['Platform-delegated', '平台代办'],
@@ -155,6 +159,7 @@ function syncUrlFromState() {
   const hash = selectedCap.value && !unknownCapability.value ? `#cap-${selectedCap.value}` : ''
   const next = `${window.location.pathname}${qs ? '?' + qs : ''}${hash}`
   window.history.replaceState(null, '', next)
+  window.dispatchEvent(new Event('acs-url-sync'))
 }
 
 function readStateFromUrl() {
@@ -199,6 +204,9 @@ function selectCapability(key: string) {
 
 onMounted(() => {
   readStateFromUrl()
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('acs-url-sync'))
+  }
 })
 
 watch([selectedVersion, selectedPlatform, selectedCategory, selectedCap, searchQuery], () => {
@@ -324,7 +332,7 @@ watch([selectedVersion, selectedPlatform, selectedCategory, selectedCap, searchQ
         :data-capability-key="item.capability_key"
         :data-provider="item.provider"
         :data-delivery-model="item.delivery_model"
-        :data-install-allowed="String(item.install_button_allowed)"
+        :data-install-allowed="String(installAllowedForVisible(item))"
       >
         <div class="acs-card-head">
           <div>
@@ -406,7 +414,7 @@ watch([selectedVersion, selectedPlatform, selectedCategory, selectedCap, searchQ
             {{ zh ? '无独立桌面应用（由系统/平台或无界面提供方承接）' : 'No standalone desktop app (provided by host/platform or headless crate)' }}
           </span>
           <a
-            v-if="item.install_button_allowed"
+            v-if="installAllowedForVisible(item)"
             class="acs-install-btn"
             data-testid="install-artifact-btn"
             href="https://pacs.auto-lang.cn/"

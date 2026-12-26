@@ -41,13 +41,20 @@ const groups = computed(() =>
 const topLeaves = computed(() => NAV_TOP_LEAVES.map((i) => localize(i, zh.value)))
 const highlight = computed(() => localize(NAV_HIGHLIGHT, zh.value))
 
+const locSearch = ref('')
+const locHash = ref('')
+
+function syncLocationState() {
+  if (typeof window === 'undefined') return
+  locSearch.value = window.location.search || ''
+  locHash.value = window.location.hash || ''
+}
+
 const langSwitchHref = computed(() => {
   const base = switchLocaleHref(route.path, !zh.value)
-  if (typeof window !== 'undefined' && window.location.search) {
-    const [p, h] = base.split('#')
-    return p + window.location.search + (h ? '#' + h : '')
-  }
-  return base
+  const [p, baseHash] = base.split('#')
+  const effectiveHash = locHash.value || (baseHash ? '#' + baseHash : '')
+  return p + locSearch.value + effectiveHash
 })
 const langSwitchLabel = computed(() => (zh.value ? 'English' : '中文'))
 
@@ -94,18 +101,26 @@ function onGlobalKeydown(event: KeyboardEvent) {
 }
 
 onMounted(() => {
+  syncLocationState()
   document.addEventListener('click', onDocClick)
   document.addEventListener('keydown', onGlobalKeydown)
+  window.addEventListener('popstate', syncLocationState)
+  window.addEventListener('hashchange', syncLocationState)
+  window.addEventListener('acs-url-sync', syncLocationState)
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('click', onDocClick)
   document.removeEventListener('keydown', onGlobalKeydown)
+  window.removeEventListener('popstate', syncLocationState)
+  window.removeEventListener('hashchange', syncLocationState)
+  window.removeEventListener('acs-url-sync', syncLocationState)
 })
 
 watch(() => route.path, () => {
   openGroup.value = null
   mobileMenuOpen.value = false
+  syncLocationState()
 })
 
 function onMobileKeydown(event: KeyboardEvent) {

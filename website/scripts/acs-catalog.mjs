@@ -26,6 +26,8 @@ const IDENTITY_FIELDS = [
   'access_mode',
 ]
 
+const VALID_DATA_CLASSES = new Set(['release', 'fixture'])
+
 const VALID_SUPPORT_STATUSES = new Set([
   'supported',
   'pending_verification',
@@ -282,16 +284,21 @@ function requireBilingual(obj, ctx) {
 export function verifyPublicSnapshot(doc, { expectedVersion, expectedFileSha256, rawBytes }) {
   requireCond(doc && typeof doc === 'object' && !Array.isArray(doc), 'snapshot must be JSON object')
   requireCond(doc.schema === PUBLIC_SCHEMA, `unsupported snapshot schema: ${doc.schema}`)
+  requireCond(
+    typeof doc.data_class === 'string' && VALID_DATA_CLASSES.has(doc.data_class),
+    `invalid or non-public data_class: ${doc.data_class}`,
+  )
   scanNoPrivateData(doc, 'snapshot')
 
-  if (expectedFileSha256) {
-    requireCond(HEX64.test(expectedFileSha256), `invalid pinned sha256: ${expectedFileSha256}`)
-    const actualFileSha = sha256Hex(rawBytes ?? canonicalJsonBytes(doc))
-    requireCond(
-      actualFileSha === expectedFileSha256,
-      `snapshot file sha256 mismatch for ${expectedVersion}: expected ${expectedFileSha256}, got ${actualFileSha}`,
-    )
-  }
+  requireCond(
+    typeof expectedFileSha256 === 'string' && HEX64.test(expectedFileSha256),
+    `missing or invalid pinned sha256 for ${expectedVersion}: ${expectedFileSha256}`,
+  )
+  const actualFileSha = sha256Hex(rawBytes ?? canonicalJsonBytes(doc))
+  requireCond(
+    actualFileSha === expectedFileSha256,
+    `snapshot file sha256 mismatch for ${expectedVersion}: expected ${expectedFileSha256}, got ${actualFileSha}`,
+  )
 
   const integrity = doc.integrity
   requireCond(integrity && integrity.algorithm === 'sha256', 'snapshot integrity.algorithm must be sha256')
@@ -347,6 +354,12 @@ export function verifyPublicSnapshot(doc, { expectedVersion, expectedFileSha256,
     }
     requireBilingual(rec.display_name, `records[${idx}].display_name`)
     requireBilingual(rec.summary, `records[${idx}].summary`)
+    if (Array.isArray(rec.examples)) {
+      rec.examples.forEach((ex, j) => {
+        requireCond(ex && typeof ex === 'object', `records[${idx}].examples[${j}] must be object`)
+        requireBilingual(ex.title, `records[${idx}].examples[${j}].title`)
+      })
+    }
     const idKey = IDENTITY_FIELDS.map((f) => String(rec[f])).join('\x00')
     requireCond(!seenIds.has(idKey), `duplicate record identity in snapshot: ${idKey}`)
     seenIds.add(idKey)
@@ -384,6 +397,9 @@ function projectVersionForWebsite(doc, meta) {
         interface_tier: r.interface_tier,
         limitations: [...r.limitations],
         operation: r.operation,
+        optional_package_available: Boolean(
+          r.optional_package && r.optional_package.available === true && r.optional_package.artifact_ref,
+        ),
         provider: r.provider,
         support_status: r.support_status,
         target_arch: r.target_arch,
@@ -439,6 +455,28 @@ function atomicWriteFile(filePath, content) {
   }
 }
 
+function assertNoSymlinkSegments(baseDir, relPath) {
+  const realBase = fs.realpathSync(baseDir)
+  const parts = relPath.split(/[\\/]/).filter(Boolean)
+  let cur = baseDir
+  for (const part of parts) {
+    cur = path.join(cur, part)
+    let st
+    try {
+      st = fs.lstatSync(cur)
+    } catch {
+      throw new AcsCatalogInputError(`missing catalog file: ${cur}`)
+    }
+    requireCond(!st.isSymbolicLink(), `symlink segment rejected in catalog path: ${cur}`)
+  }
+  const realTarget = fs.realpathSync(cur)
+  requireCond(
+    realTarget.startsWith(realBase + path.sep),
+    `resolved catalog path escapes pinned dir: ${relPath}`,
+  )
+  return cur
+}
+
 export function loadPinnedCatalogBundle(inputDir) {
   const manifestPath = path.join(inputDir, 'manifest.json')
   const { parsed: manifest } = readStrictJsonFile(manifestPath)
@@ -451,10 +489,12 @@ export function loadPinnedCatalogBundle(inputDir) {
     requireCond(typeof entry.version === 'string' && entry.version.length > 0, `manifest.versions[${idx}].version required`)
     requireCond(!seenVersions.has(entry.version), `duplicate version in manifest: ${entry.version}`)
     seenVersions.add(entry.version)
+    requireCond(typeof entry.label_en === 'string' && entry.label_en.trim().length > 0, `manifest.versions[${idx}].label_en required`)
+    requireCond(typeof entry.label_zh === 'string' && entry.label_zh.trim().length > 0, `manifest.versions[${idx}].label_zh required`)
+    requireCond(typeof entry.sha256 === 'string' && HEX64.test(entry.sha256), `manifest.versions[${idx}].sha256 required and must be 64-char hex`)
     requireCond(typeof entry.file === 'string' && entry.file.length > 0, `manifest.versions[${idx}].file required`)
     requireCond(!path.isAbsolute(entry.file) && !entry.file.includes('..'), `unsafe relative path in manifest: ${entry.file}`)
-    const snapPath = path.resolve(inputDir, entry.file)
-    requireCond(snapPath.startsWith(path.resolve(inputDir) + path.sep), `path escapes catalog dir: ${entry.file}`)
+    const snapPath = assertNoSymlinkSegments(inputDir, entry.file)
 
     const { raw, parsed } = readStrictJsonFile(snapPath)
     verifyPublicSnapshot(parsed, {
@@ -483,6 +523,7 @@ export function prepareAcsCatalog({ inputDir, outputFile }) {
     `  target_os: string; target_arch: string; host: string;\n` +
     `  operation: string; contract_version: string; provider: string; access_mode: string;\n` +
     `  delivery_model: string; interface_tier: string; support_status: string;\n` +
+    `  optional_package_available: boolean;\n` +
     `  unsupported_reason: string | null; limitations: string[];\n` +
     `}\n` +
     `export interface CatalogCapabilityItem {\n` +
