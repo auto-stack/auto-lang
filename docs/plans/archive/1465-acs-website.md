@@ -1,7 +1,7 @@
 ---
 roadmap_id: ACS-16C
 plan_id: PLAN-1465
-status: reviewed
+status: archived
 feature_name: acs-website
 author: [Codex]
 created_at: 2026-12-25
@@ -89,7 +89,8 @@ v0.6 实施计划 r1 · auto-lang 官网，AutoOS 核对发行输入。[登记�
 - 2026-12-26 · `stage: work` · `plan_id: PLAN-1465` · `roadmap_id: ACS-16C` · `plan_revision: 1` · `outcome: execution_done` · `worktree: /home/zpm/autostack/.wt/lang-1465/auto-lang` (`plan-1465-dev`, base `13d28c4034`, commit `a279835520`) · 完成 T-01～T-03 及 SD-01（`docs/specs/website/design/os-ai-introduction.md`）。锁定 `website/content/acs-catalog/` 双版本公开快照（`0.6.0-rc1` / `0.5.0`，禁止隐式读兄弟检出）。验证结果（Node v24.24.0 + Bun 1.4.5 + Playwright Chromium 147, Linux ARM64, 零 Cargo 回归）：V-03 `node --test tests/acs-catalog-input.test.mjs` 5/5 PASS (0.095s, max 0.021s)；V-01 `bun run build` PASS (101.679s, `Generated ACS catalog: 0.6.0-rc1(11), 0.5.0(8)`)；V-02 `CI=1 AUTO_WEBSITE_TEST_PORT=4185 bun run test:e2e -- os-ai-introduction.spec.ts apps-introduction.spec.ts acs-capabilities.spec.ts` 32/32 PASS (52.3s，新增 4 条 `acs-capabilities.spec.ts` 均 1.6s～2.2s <= 10.000s)。`next: review`。
 - 2026-12-26 · `stage: review` · `review_scope: final` · `plan_id: PLAN-1465` · `reviewed_commit: a279835520` · `outcome: needs_fix` · 独立复审发现 F-01（顶栏 `UnifiedNavbar.vue` `.nav-lang` 丢弃查询参数/锚点并重置历史版本为最新）、F-02（`acs-catalog.mjs` 缺 `entry.sha256` 必填校验、中间目录 symlink 拦截、示例双语 `title.zh` 与清单 `label_*` 校验及 `data_class` 白名单）以及建议项 O-01（按当前筛选平台判断安装按钮）。`next: work repair`。
 - 2026-12-26 · `stage: work` (repair round 1) · `plan_id: PLAN-1465` · `commit: 7a1f7b2c5a` · `outcome: execution_done` · 修复 F-01、F-02 全部 4 项及 O-01，补充 V-03.6 回归测试与 `.nav-lang`/平台级安装按钮 E2E 断言。复验结果：V-03 6/6 PASS (0.085s, max 0.012s)；V-01 `bun run build` PASS；V-02 `acs-capabilities.spec.ts` 4/4 PASS (8.9s, max 2.4s <= 10.000s) 及 `os-ai-introduction.spec.ts` + `apps-introduction.spec.ts` 28/28 PASS。`next: focused re-review`。
-- 2026-12-26 · `stage: review` · `review_scope: final` · `plan_id: PLAN-1465` · `reviewed_commit: 7a1f7b2c5a0c1deb925085d03981710879c1d04e` · `outcome: pass` · 独立复核确认 F-01、F-02 四项及 O-01 全部关闭（V-03 6/6 PASS 70.62ms；V-02 ACS 4/4 PASS 9.5s，均 <= 2.6s），SD-01 冻结无误。正式复审记录见 [docs/reviews/plan-1465.md](../reviews/plan-1465.md)。`next: merge`。
+- 2026-12-26 · `stage: review` · `review_scope: final` · `plan_id: PLAN-1465` · `reviewed_commit: 7a1f7b2c5a0c1deb925085d03981710879c1d04e` · `outcome: pass` · 独立复核确认 F-01、F-02 四项及 O-01 全部关闭（V-03 6/6 PASS 70.62ms；V-02 ACS 4/4 PASS 9.5s，均 <= 2.6s），SD-01 冻结无误。正式复审记录见 [docs/reviews/plan-1465.md](../../reviews/plan-1465.md)。`next: merge`。
+- 2026-12-26 · `stage: merge` · `plan_id: PLAN-1465` · `outcome: pass` · 变基至 `master@45de08714c`（`range-diff` 3/3 精确等价：`a279835520->345f157b95`, `7a1f7b2c5a->a8dc10d4d7`, `6483e34c8a->88e885ce0c`），复验 V-03 6/6 PASS (0.082s)，`--ff-only` 落地 `master`。发布报告 [docs/reports/plan-1465.md](../../reports/plan-1465.md)，移入 `docs/plans/archive/` 并清理 `lang-1465` 工作树。
 
 ## 10. 待澄清事项
 
