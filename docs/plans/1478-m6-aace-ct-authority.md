@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1478
-status: drafting
+status: executing
 feature_name: "M6 B4 · 编译期调度、冻结结果与服务执行授权"
 author: [Codex]
 created_at: 2026-12-26
