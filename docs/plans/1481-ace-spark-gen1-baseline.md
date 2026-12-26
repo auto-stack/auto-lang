@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary, auto-ac/aac-hosted-profile]
-current_step: 0
+current_step: 1
 total_steps: 6
 ---
 
@@ -91,11 +91,15 @@ cargo t ace-native ace-aac-gen1 ace-aac-bridge ace-aac-frontend
 - AC-04 · review · 独立按 §6 分辨真实成功与错误对照，漏项、债务、告警和 Spec 影响有结论，未闭阻断为 0。
 - AC-05 · merge · 冻结并集、主线落点与归档可追溯，核清证据和目录，未知残留为 0。
 
+### 执行记录
+
+T-01 · Spark NVIDIA_DGX_Spark ARM64，专树 `~/autostack/.wt/lang-1481/auto-lang`、`plan-1481-dev@ce746efe05`，兄弟 auto-down detached ec81459e1b，P 已登记。按指南 §2–3，offline locked、jobs=12、栈 32 MiB，runtime-dev、dev 工具、优化制备器用时 1.411/42.629/65.513 s。剥调试 Worker/Bridge 的 SHA256 前缀 3034d23e1db5/a7ec97f4bda4，制备器 f9906d313dde、集合库 da6dbc04234b、LLD d15019606d78。原件 `--mode debug|release --cold --cache-dir "$P/pre/cache" "$P/pre/$mode"` 收据 23.290/70.340 s，前者 lowering/authorize/units_admit/emit/link 为 2764/2/13800/2734/332 ms，后者 rustc 60818 ms。单次走查不算 A/A。独立 abc-av-run 补核 17、42 的 280/210 B，SHA256 68ba81488cb4/585f4752cf13。沿用 spark_gen1 的 14、257、43、首诊与 trap、6 s Worker 上限、原 capability 与预算。编辑原文先备份到 P，仅匹配预期字节才还原，重编核原指纹。
+
 ## 8. 执行步骤
 
 用户已确认本批计划，按[工作流](../design/strategy/v06-ace-performance-roadmap.md#workflow)从最新已验 master 建 `~/autostack/.wt/lang-1481/auto-lang`（`plan-1481-dev`），登记 `P=~/autostack/plan-artifacts/plan-1481`。不得在树内创建链接。
 
-- [ ] T-01 · work · 核 1449/1467 后的工具、`tests/aac-gen1/src/{lib,direct_ac}.rs` 和实际消费者。按 §6 复建原件，冻结样本、预算、对照和还原步骤（V-01，AC-01）。
+- [✅] T-01 · work · 核 1449/1467 后的工具、`tests/aac-gen1/src/{lib,direct_ac}.rs` 和实际消费者。按 §6 复建原件，冻结样本、预算、对照和还原步骤（V-01，AC-01）。
 - [ ] T-02 · work · 接 T-01，新增 §2 驱动，复用 `mode_diff.rs`、`spark_gen1.rs` 和工程入口，先跑编辑/撤销、错件与错误预期控制（V-01～03，AC-01/02）。
 - [ ] T-03 · work · 接 T-02，在 §5 列出的 native、制备和 Worker 入口补可关闭的计时与资源对账，执行 V-04（AC-03）。
 - [ ] T-04 · work · 接 T-03，执行 §6 全部适用命令，回放无详细插桩对照，更新指南与冻结表，提交覆盖、失败和归因明细（AC-01～03）。
