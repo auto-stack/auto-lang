@@ -166,11 +166,25 @@ class Sample:
         r = self.receipt
         require(r["cache_hit"] == hit and r["forced_cold"] == cold and
                 r["fingerprint"] == (fingerprint or self.suite.original), "cache/source mismatch")
+        require(r["target"] == "aarch64-unknown-linux-gnu" and not r["comparison_only"]
+                and (r["compile_path"], r["codegen_backend"]) == {
+                    "debug": ("direct-ac", "cranelift"), "release": ("a2r", "rustc-llvm")
+                }[self.mode], "wrong producer")
         self.row["receipt"] = r
         stages = r["timings"]
         residual = stages["total_ms"] - sum(v for k, v in stages.items() if k != "total_ms")
         require(residual >= -len(stages), "overlapping receipt stages")
         self.row["receipt_residual_ms"] = residual
+        if not hit and self.mode == "debug":
+            direct = r["generation_details"]["direct_ac"]
+            ms = direct["stages_ms"]
+            # These fields alias the preparation slots. Never sum both layers.
+            require(sum(ms[k] for k in ("assemble", "check", "closure_compare")) == stages["gen0_check_ms"]
+                    and sum(ms[k] for k in ("lowering", "authorize", "units_admit", "emit")) == stages["a2r_emit_ms"]
+                    and ms["link"] == stages["rustc_link_ms"]
+                    and r["compiler_digest"] == direct["elf_blake3"], "direct AC accounting")
+            self.row["native_residual_ms"] = ms["lower_emit_link"] - stages["a2r_emit_ms"] - ms["link"]
+            require(self.row["native_residual_ms"] >= -5, "overlapping native steps")
         if detail:
             t = json.loads(trace.read_text())
             check_native(t, self.row["id"], self.row["steps"][-1]["pid"],
@@ -253,7 +267,9 @@ class Suite:
                                                 "ACE_AAC_COLLECTIONS_LIB", "ACE_LINUX_TEXT_OBJECT"))
         manifest = dict(schema="gen1-cycle/1", commit=self.commit, tag=self.tag,
                         rustc=read("rustc", "-vV"), cargo=read("cargo", "-V"),
-                        cpu=read("lscpu"), system=read("uname", "-a"),
+                        cpu=read("lscpu", "-p=CPU,CORE,SOCKET,NODE,MAXMHZ,MINMHZ"),
+                        model=read("cat", "/sys/class/dmi/id/product_name"),
+                        system=read("uname", "-a"),
                         affinity=sorted(os.sched_getaffinity(0)),
                         governors={str(p): p.read_text().strip() for p in sorted(
                             Path("/sys/devices/system/cpu/cpufreq").glob("policy*/scaling_governor"))},
@@ -273,13 +289,21 @@ class Suite:
         sample.row["source"] = {"path": str(path), "before": hashlib.sha256(orig).hexdigest(),
                                 "after": hashlib.sha256(new).hexdigest()}
         sample.start = now()
+        completed = False
         try:
             restore(path, orig, new)
             yield sample.rebuild(True)
+            completed = True
         finally:
             self.undo_start = now()
             if path.read_bytes() != orig:
                 restore(path, new, orig)
+            if not completed:
+                # An error aborts the normal undo step. Preserve the error and
+                # rebuild the source-bound binaries before leaving the tree.
+                recovery = Sample(self, sample.mode, "aborted-" + sample.dir.name)
+                recovery.rebuild(False)
+                recovery.finish()
 
     def controls(self):
         mode = "debug"
@@ -421,6 +445,8 @@ class Suite:
     def edits(self, mode, selected_round):
         seed = Sample(self, mode, "seed")
         seed.prepare(seed.dir / "cache")
+        seed.observe("43", "compile")
+        seed.observe("missing_name", "compile")
         seed.observe("43")
         seed.finish()
         for n in ([selected_round] if selected_round else range(1, 6)):

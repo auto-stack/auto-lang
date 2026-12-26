@@ -29,7 +29,7 @@ export ACE_PREPARE_GEN1_COMPILE_ONLY=1
 cargo build --offline --locked --profile runtime-dev --target aarch64-unknown-linux-gnu \
   -p ace-collections-runtime -p ace-text-runtime -p ace-sched-runtime
 cargo build --offline --locked -p ace-aac-bridge -p ace-aac-gen1-conformance \
-  --bin gen1-worker --bin prepare-gen1 --bin prepare-gen1-baseline \
+  --bin ace-aac-bridge --bin gen1-worker --bin prepare-gen1 --bin prepare-gen1-baseline \
   --bin gen-next --bin aac-cert --bin probe-native-compile --bin abc-av-run
 cargo build --offline --locked --release -p ace-aac-gen1-conformance \
   --bin prepare-gen1 --bin prepare-gen1-baseline
@@ -158,3 +158,25 @@ export ACE_AAC1053_BRIDGE="$P/tools/ace-aac-bridge" ACE_AAC1053_WORKER="$P/tools
 - 本指南与实现只覆盖 Spark Linux ARM64 编译入口的模式选择、缓存隔离、消费准入、同源差分与回退；不新增直接 AC → LLVM、rustc Cranelift 或优化级实验；不改变产品 M5 实现选择、M7 自举/三代固定点、M8/M8.5 接管条件。
 - `baseline-a2r` 对照仅用于同版回归比较，不是公开模式、不参与缓存互用、不得作为错误回退。
 - 事件与 spec 形参（V-05）已在两模式重放并记录；M4 集中冻结/签收仍由路线 §4 负责，本案不以两模式通过代替完整 A4/M4 认证。旧 `probe-native-compile` / `spark-compile` 入口保持原兼容行为；旧 `compile.manifest`/`tools.manifest` 前缀仍可被历史读取器解析，但不再准入为公开模式。
+
+## 8. Spark 同源计量（PLAN-1481）
+
+仅在 Spark ARM64 的干净计划专树运行。先依 §2 复建（工具列表显式包含 `--bin ace-aac-bridge`），用同一 runtime-dev 和绝对 LLD。要求 Python ≥3.11、Linux pidfd、可读的本用户 procfs、GNU size 与 objcopy。显式计量会在专树内修改和还原两个已跟踪的 Auto 文件并重编嵌入者，期间独占该树与 target。不可在主检出、共享 target、已有实验目录或认证根上运行。
+
+```bash
+export M35_RUNTIME_DIR="$PWD/target/aarch64-unknown-linux-gnu/runtime-dev"
+export ACE_LINUX_TEXT_OBJECT="$M35_RUNTIME_DIR/libac_text_runtime.a"
+export AUTO_PLAN_ARTIFACTS="$P" TMPDIR="$P/tmp" CARGO_BUILD_JOBS=12
+cargo build --offline --locked --release -p ace-aac-gen1-conformance --example gen1-cycle
+(ulimit -s 32768 && target/release/examples/gen1-cycle --suite baseline --root "$P/cycle")
+python3 -B tests/aac-gen1/examples/gen1-cycle/summary.py "$P/cycle" > "$P/stats.json"
+```
+
+`P` 为已登记的 `~/autostack/plan-artifacts/plan-<NNN>`。外层只调度，制备和准入均起新进程。当前实现绑定的 CPU、工具、输入摘要及预算见各根 `manifest.json`。可用 `--phase controls`、`--phase batches`、`--phase edits` 分段复跑，后两项支持 `--mode debug|release` 和 `--round N`，各段用不同新根。先完成控制，再合并同一提交、同一输入的完整样本。汇总命令接受多个根，`--partial` 仅供排查。故障轮单列首败、原因和重放。中断先核 `git diff`、原文备份 `numeric_literal.at`、`semantic_driver.at` 和清单，不覆盖其他修改。强杀可能跳过还原，先逐字节对照备份和预期变异，再恢复本次编辑并重编，不能继续沿用变异件。
+
+- 同源 A/A 以 A、B 标记重复组，顺序按轮交替。每模式每组 3 次强冷批、同根命中、同件暖批和纯编译批，5 对成功编辑/撤销、5 对准确拒绝/撤销和 5 轮工程。每次编辑从独立原件缓存副本出发并先核命中，首次编辑必失，撤销必命中。已见编辑重放、标记变异、十进制分支见证、详细计数和拒绝对照单列。高层整件缓存与 release 的 rustc 增量目录分开，后者无可观察命中分母。无函数级或持久化工程缓存。
+- `rows.jsonl` 每行保留有序命令、PID、状态、制备收据、独立断言结果与墙钟。冷建是强冷批的首段。前五例依次为 14、257、43、17、42，整批另含精确的未绑定名称拒绝和八项事件工程场景。暖批复用同一制备件，纯编译批另用独立 AV 验五例和拒绝，均不得重复计入 Worker。多模块工程到事件和 AV 为止，直接 AC 到 ELF 单独计量。原生工程只保留链接输入数量和 ELF，已被链接器回收的对象体积标为空。细分诊断每个函数的对象、CLIF、编译和机器码量在 `native.json`，`self_ns` 互斥，`parents_ns` 标示跨段归属。`define_function` 中除 `compile` 外还包括参数和重定位等工作。
+- 每条子命令对所有线程递归采集同刻进程树 RSS，前 10 ms 间隔 1 ms，之后 10 ms。每行取最大值，记录实际最大间隔、读数竞争和并发数。共享页可能重复，短进程可能整段漏采。另报 wait4 的 CPU、块 I/O 和单进程最大高水位，后者可含 exec 前继承页。外层 Python 调度及采样进程不计入被测命令的 CPU、I/O、RSS，父侧准备与判定计入总墙钟。缓存逻辑大小及分配块量为轮末快照。制备器时间槽按 §4 与原生阶段对照，舍入与未覆盖时间单报。
+- 完整汇总给出 n、P50、P90、最小、最大。P90 取升序第 `n−floor(n/10)` 项。两组中位差、P90 差、配对差和各组中位绝对偏差用于辨别噪声，保留所有有效样本。原始数据随计划清理，复测须用当前专树重新制备。阈值和历史结果见[专项路线](../design/strategy/v06-ace-performance-roadmap.md#gates)与本案报告。
+
+本入口不改变公开模式、制备清单、Worker 协议与认证。普通固定组不会自动执行计量。

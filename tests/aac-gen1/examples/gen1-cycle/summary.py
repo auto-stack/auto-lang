@@ -237,6 +237,7 @@ def measurements(row):
 
 def summarize(rows, partial=False):
     ids, commits, selected = set(), set(), {}
+    abc, fingerprints, counts = {}, defaultdict(set), Counter()
     controls = Counter()
     metrics = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
     comparisons = defaultdict(lambda: defaultdict(lambda: {"A": {}, "B": {}}))
@@ -264,12 +265,23 @@ def summarize(rows, partial=False):
         except (KeyError, ValueError, TypeError, AttributeError) as exc:
             raise ValueError(f"{ident}: {exc}") from exc
         if row["receipt"] is not None:
+            fingerprints["edited" if scene.startswith("edit_") else "original"].add(row["receipt"]["fingerprint"])
             summary = cache[f"{mode}/{scene}"]
             summary["requests"] += 1
             summary["forced"] += int(row["receipt"]["forced_cold"])
             summary["eligible"] += int(not row["receipt"]["forced_cold"])
             summary["hits"] += int(row["receipt"]["cache_hit"])
 
+        for obs in row["observations"]:
+            case, digest = obs["case"], obs["abc_blake3"]
+            if case.isdigit():
+                require(abc.setdefault(case, digest) == digest, "cross-producer ABC mismatch")
+                counts[case, obs["kind"]] += 1
+    if not partial:
+        require(all(counts[c, k] for c in CASES[:-1] for k in ("worker", "compile")),
+                "incomplete AV comparison")
+        require(len(fingerprints["original"]) == len(fingerprints["edited"]) == 1 and
+                fingerprints["original"] != fingerprints["edited"], "wrong edit fingerprints")
     require(len(commits) == 1 and all(commits), "expected measurements from one commit")
     expected = {(m, s, g, r) for m in MODES for s, n in ROUNDS.items()
                 for g in GROUPS for r in range(1, n + 1)}
@@ -316,6 +328,10 @@ def read_rows(roots):
                 require(isinstance(row, dict), f"{path}:{line_no}: expected an object")
                 require(row["commit"] == manifest["commit"] and row["id"].startswith(manifest["tag"] + "-"),
                         "wrong campaign identity")
+                for o in row["observations"]:
+                    if row["group"] != "control":
+                        require((o["fingerprint"] != manifest["compile_fingerprint"]) ==
+                                row["scene"].startswith("edit_"), "stale observer")
                 yield row
             require(source.tell(), f"{path}: empty log")
 
