@@ -68,7 +68,16 @@ pub use identity::{
     transitive_closure_versions, CtEngine, CtValue, ExecKey, ExpectTy, UseBinding, CT_ALGO,
     CT_LANE, CT_PRODUCER, CT_PROFILE, CT_SCHEMA,
 };
-pub use product::{compile_scalar_ct, CtProduct, CtProductError};
+pub use product::{
+    compile_scalar_ct, compile_scalar_ct_with_query_facts, prepare_auto_ct,
+    prepare_auto_ct_with_query_facts, CtProduct, CtProductError,
+};
 pub use schedule::{serve_program, MetaAxis, PlanError, RootBudget, ServedRoot};
-pub use service::{CtAnswer, CtCounters, CtRequest, CtService, ExecLogEntry};
-pub use store::{CtEnvelopeSink, MemoryEnvelopeSink, CT_LAYER, CT_ROOT_KIND};
+pub use service::{
+    CtAllowedEffects, CtAnswer, CtAuthorityPhase, CtAuthorityRequest, CtAuthorityVerifier,
+    CtCounters, CtQueryFacts, CtRequest, CtService, CtStage, ExecLogEntry, RevocableCtAuthority,
+};
+pub use store::{
+    verify_frozen_type, CtEnvelopeSink, ManagedEnvelopeSink, MemoryEnvelopeSink, CT_LAYER,
+    CT_ROOT_KIND,
+};

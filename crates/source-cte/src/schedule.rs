@@ -29,7 +29,7 @@
 
 use crate::executor::CtExecError;
 use crate::identity::{CtValue, ExpectTy};
-use crate::service::{CtRequest, CtService};
+use crate::service::{CtAuthorityPhase, CtRequest, CtService};
 use crate::store::CtEnvelopeSink;
 use crate::walk::{read, write};
 use ace_core::atom_text::Span;
@@ -318,7 +318,19 @@ fn serve_site_inner<S: CtEnvelopeSink>(
     //    declarations (meta_query counter; never an AV execution).
     let mut meta_vals: BTreeMap<(u64, u64), CtValue> = BTreeMap::new();
     let mut meta_axes: Vec<MetaAxis> = Vec::new();
-    for sel in meta_selectors_in(inner) {
+    let selectors = meta_selectors_in(inner);
+    if !selectors.is_empty() && !svc.allowed_effects().meta_fields {
+        return Err(PlanError::Demand {
+            owner: owner.to_string(),
+            span,
+            err: CtExecError {
+                code: "cte.effect/meta-denied".into(),
+                message: "meta field selectors are not permitted in current CT effects".into(),
+                av_reached: false,
+            },
+        });
+    }
+    for sel in selectors {
         // Product admission has already rejected protected declarations
         // under the meta grant. Otherwise a declared same-name function is
         // ordinary, even when its arguments resemble record selectors. Do
@@ -398,7 +410,27 @@ fn serve_site_inner<S: CtEnvelopeSink>(
     }
     // A substituted LITERAL (pure-literal or meta-only demand) IS the
     // value — plan-level, never an AV execution (§5.2 literal+Meta 解析).
+    // PLAN-1478: still verify current stage, effects, and active authority
+    // before admitting even a plan-level literal/meta result.
     if let Some(v) = lit_value(&substituted) {
+        let expect = match v {
+            CtValue::I32(_) => ExpectTy::I32,
+            CtValue::Bool(_) => ExpectTy::Bool,
+        };
+        svc.verify_current_authority(
+            CtAuthorityPhase::Schedule,
+            "plan-literal",
+            package,
+            module,
+            owner,
+            expect,
+            false,
+        )
+        .map_err(|e| PlanError::Demand {
+            owner: owner.to_string(),
+            span,
+            err: e,
+        })?;
         out.insert(owner, span, v);
         return Ok(());
     }

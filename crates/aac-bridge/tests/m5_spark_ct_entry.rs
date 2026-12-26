@@ -1578,3 +1578,384 @@ fn v04_target_os_selection_preserves_windows_and_selects_spark() {
         started.elapsed().as_secs_f64()
     );
 }
+
+#[derive(Default)]
+struct V05RecordingConsole {
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+    dispatches: u64,
+}
+
+impl ace_av_core::host::ConsoleHost for V05RecordingConsole {
+    fn retained_bytes(&self) -> usize {
+        self.stdout.len().saturating_add(self.stderr.len())
+    }
+    fn write(
+        &mut self,
+        stream: ace_av_core::host::Stream,
+        bytes: &[u8],
+        _cancel: &CancelFlag,
+    ) -> Result<(), ace_av_core::host::HostError> {
+        self.dispatches += 1;
+        match stream {
+            ace_av_core::host::Stream::Stdout => self.stdout.extend_from_slice(bytes),
+            ace_av_core::host::Stream::Stderr => self.stderr.extend_from_slice(bytes),
+        }
+        Ok(())
+    }
+}
+
+fn build_v05_ar_archive(member_name: &str, member_bytes: &[u8]) -> Vec<u8> {
+    let mut out = b"!<arch>\n".to_vec();
+    let header = format!(
+        "{:<16}{:<12}{:<6}{:<6}{:<8}{:<10}`\n",
+        member_name,
+        "0",
+        "0",
+        "0",
+        "100644",
+        member_bytes.len()
+    );
+    assert_eq!(header.len(), 60);
+    out.extend_from_slice(header.as_bytes());
+    out.extend_from_slice(member_bytes);
+    if member_bytes.len() % 2 == 1 {
+        out.push(b'\n');
+    }
+    out
+}
+
+#[test]
+fn v05_plan1478_ct_executor_isolation_foreign_domain_and_console_host_refusal() {
+    use ace_aac_bridge::{ForeignConfig, NativeRuntime};
+    use ace_core::source::adapter::compile_language_source_prepared;
+    use ace_core::source::AUTO_SOURCE_ADMISSION_CAP;
+    use ace_foreign_contract::manual::{HostAuthority, ManualDecl, ManualManifest, SOURCE_CAP};
+    use ace_foreign_contract::plan::ProviderAbi;
+    use ace_foreign_contract::resource::{
+        ResKind, ResOut, ResourceForm, ResourceSig, RESOURCE_CAP, RESOURCE_SIG_FORMAT,
+    };
+    use ace_foreign_contract::{
+        FactsSource, FnFact, FnForm, InterfaceFacts, LaneKind, FACTS_FORMAT,
+    };
+    use std::collections::BTreeSet;
+
+    let started = Instant::now();
+    let stage = staging_dir();
+    let bridge = bridge_path();
+
+    // =========================================================================
+    // 1) Runtime positive control vs Bridge CT executor isolation for `print(42)`
+    // =========================================================================
+    let runtime_src = "fn main() int { print(42); return 42 }\n";
+    let plain_caps = vec![AUTO_SOURCE_ADMISSION_CAP.to_string()];
+    let compiled = compile_language_source_prepared(
+        runtime_src,
+        "print42.at",
+        &plain_caps,
+        |_program, _projected, _has_instances| Ok(()),
+    )
+    .expect("compile runtime print(42)");
+    let print_mir = ace_lowering::lower_checked_auto_language(&compiled.checked, "d_main", 1478)
+        .expect("lower runtime print(42)");
+    let _ = ace_av_core::verify_mir(&print_mir).expect("verify print(42) MIR");
+    let print_abc = encode_abc(&print_mir)
+        .expect("encode print(42) ABC")
+        .to_flat();
+
+    // Positive control: runtime AV with explicit console host dispatches print(42) ONCE.
+    let decoded = decode_abc(&print_abc).expect("decode print(42) ABC");
+    let loaded = verify_abc(decoded, &print_mir.owner).expect("verify print(42) ABC");
+    let mut console = V05RecordingConsole::default();
+    let (rt_outcome, _) = ace_av_core::av::execute_sched(
+        &loaded,
+        &ExecLimits::default(),
+        &CancelFlag::default(),
+        &mut console,
+    );
+    assert!(matches!(
+        rt_outcome,
+        ExecOutcome::Success {
+            value: AvValue::I32(42),
+            ..
+        }
+    ));
+    assert_eq!(console.dispatches, 1);
+    assert_eq!(String::from_utf8_lossy(&console.stdout).trim(), "42");
+
+    // Executor isolation at real `ace-aac-bridge` CompileTime boundary:
+    // passing the exact verified `print(42)` ABC (with its declared capabilities)
+    // into Mode::CompileTime MUST be refused before execution (0 host calls).
+    let base_client = Client::new(&bridge).expect("bridge client");
+    let mut ct_print_req = reference_request(&print_abc, &stage.path().join("print_ct.req"), 5000);
+    ct_print_req.owner = print_mir.owner.module.clone();
+    ct_print_req.mir_schema = print_mir.owner.schema.clone();
+    ct_print_req.capabilities = print_mir.capabilities.clone();
+    let (ct_print_resp, ct_print_payload) = base_client
+        .run(&ct_print_req, &print_abc)
+        .expect("bridge exchange for print(42) CT isolation");
+    assert!(ct_print_payload.is_empty());
+    match ct_print_resp.outcome {
+        Outcome::Failure { error } => {
+            assert_eq!(error.kind, FailureKind::Admission);
+            assert!(
+                error.code == "bridge.capability" || error.code.starts_with("bridge."),
+                "unexpected CT print(42) executor refusal: {error:?}"
+            );
+        }
+        other => panic!("bridge CT must refuse print(42) host-console ABC, got {other:?}"),
+    }
+
+    // =========================================================================
+    // 2) Valid Spark native foreign provider sent into Bridge CompileTime ->
+    //    strictly refused with `bridge.foreign-domain` (0 external calls),
+    //    while same provider succeeds in `Mode::NativeObjects`.
+    // =========================================================================
+    let arm_obj =
+        ace_native::linux_support::emit_linux_support_object_for(TargetDesc::LINUX_AARCH64)
+            .expect("emit arm64 support obj");
+    let arm_archive = build_v05_ar_archive("provider_arm64.o", &arm_obj);
+    let arm_lib = stage.path().join("libprov_p1478_arm64.a");
+    std::fs::write(&arm_lib, &arm_archive).unwrap();
+
+    let manifest = ManualManifest {
+        schema: "ace.foreign.manual/2".into(),
+        review_id: "review/plan1478-spark-foreign-v1".into(),
+        provider: "spark_c_add".into(),
+        header_digest: "a".repeat(64),
+        physical_table_digest: "b".repeat(64),
+        target: TargetDesc::LINUX_AARCH64.triple().into(),
+        profile: ace_foreign_contract::plan::PROFILE.into(),
+        callconv: ProviderAbi::Aapcs64.callconv().into(),
+        direction: "source-import".into(),
+        facts: InterfaceFacts {
+            format: FACTS_FORMAT.into(),
+            logical: "c/spark_c_add".into(),
+            content_version: "v1".into(),
+            source: FactsSource::Typed {
+                id: "manual/review/plan1478-spark-foreign-v1".into(),
+            },
+            functions: vec![FnFact {
+                completion: None,
+                symbol: "spark_add_v1".into(),
+                form: FnForm::Pure {
+                    params: vec![LaneKind::I32, LaneKind::I32],
+                    ret: LaneKind::I32,
+                },
+                error_model: None,
+                semantic_ref: None,
+                resource: Some(ResourceSig {
+                    format: RESOURCE_SIG_FORMAT.into(),
+                    params: vec![ResKind::I32, ResKind::I32],
+                    form: ResourceForm::Pure { ret: ResOut::I32 },
+                    atomic: false,
+                    noescape: false,
+                    typed_peer: false,
+                    wide_scalars: false,
+                    owned_bytes: false,
+                    repr_c: false,
+                    typed_handles: false,
+                    structured_error: None,
+                    general_callbacks: false,
+                    typed_slices: false,
+                    async_completion: false,
+                }),
+            }],
+            effects: vec!["pure:spark_add_v1".into()],
+            capabilities: vec![SOURCE_CAP.into(), RESOURCE_CAP.into()],
+        },
+        declarations: vec![ManualDecl {
+            context_symbol: None,
+            source_name: "spark_add".into(),
+            symbol: "spark_add_v1".into(),
+        }],
+    };
+    let provider_digest = "c".repeat(64);
+    let host_auth = HostAuthority {
+        review_id: manifest.review_id.clone(),
+        contract_digest: manifest.contract_digest().unwrap(),
+        provider: manifest.provider.clone(),
+        provider_digest: provider_digest.clone(),
+        header_digest: manifest.header_digest.clone(),
+        physical_table_digest: manifest.physical_table_digest.clone(),
+        target: manifest.target.clone(),
+        capabilities: [SOURCE_CAP.into(), RESOURCE_CAP.into()]
+            .into_iter()
+            .collect(),
+        available_symbols: ["spark_add_v1".into()].into_iter().collect(),
+        binding_generation: 1,
+    };
+    let admitted = manifest.clone().admit(&host_auth).unwrap();
+    let source_decl = admitted.source_declarations_ref()[0].clone();
+
+    let foreign_owner = OwnerScope {
+        schema: ace_av_core::contract::MIR_OWNED_SCHEMA.into(),
+        module: "spark.foreign.p1478".into(),
+    };
+    let mut foreign_mir = MirModule::new_owned(foreign_owner.clone());
+    foreign_mir.capabilities.push(SOURCE_CAP.into());
+    foreign_mir.capabilities.push(RESOURCE_CAP.into());
+    let i32_ty = foreign_mir.intern_type(MirType::I32);
+    let fn_sig = foreign_mir.intern_type(MirType::Fn(FnSig {
+        params: vec![],
+        result: i32_ty,
+    }));
+    foreign_mir.consts.push(MirConst::I32(4));
+    foreign_mir.consts.push(MirConst::I32(5));
+    foreign_mir.funcs.push(MirFunction {
+        owner: foreign_owner.clone(),
+        name: "main".into(),
+        sig: fn_sig,
+        slots: vec![
+            MirSlot {
+                kind: SlotKind::Temp,
+                ty: i32_ty,
+                name: None,
+            },
+            MirSlot {
+                kind: SlotKind::Temp,
+                ty: i32_ty,
+                name: None,
+            },
+            MirSlot {
+                kind: SlotKind::Temp,
+                ty: i32_ty,
+                name: None,
+            },
+        ],
+        blocks: vec![MirBlock {
+            instrs: vec![
+                MirInstr::Const { dst: 0, value: 0 },
+                MirInstr::Const { dst: 1, value: 1 },
+                MirInstr::ForeignCall {
+                    dst: 2,
+                    declaration: Box::new(source_decl),
+                    args: vec![0, 1],
+                    callbacks: vec![],
+                },
+            ],
+            term: Terminator::Return { value: 2 },
+        }],
+        entry: 0,
+        source_snapshot: 0,
+        spans: vec![],
+        env: None,
+    });
+    let foreign_abc = encode_abc(&foreign_mir)
+        .expect("encode foreign MIR")
+        .to_flat();
+
+    let cfg = ForeignConfig {
+        library: arm_lib.canonicalize().unwrap(),
+        library_hash: *blake3::hash(&arm_archive).as_bytes(),
+        contract_digest: manifest.contract_digest().unwrap(),
+        provider_digest,
+        exports: BTreeSet::from(["spark_add_v1".to_string()]),
+        manifest,
+    };
+    let cfg_path = stage.path().join("p1478_arm_foreign.json");
+    let cfg_bytes = serde_json::to_vec(&cfg).unwrap();
+    let cfg_hash = *blake3::hash(&cfg_bytes).as_bytes();
+    std::fs::write(&cfg_path, &cfg_bytes).unwrap();
+
+    let foreign_client = Client::new(&bridge)
+        .unwrap()
+        .with_foreign_provider(&cfg_path, cfg_hash)
+        .unwrap();
+
+    // 2a) Positive native control: valid provider emits ELF64 AArch64 objects.
+    let mut native_req = Request {
+        id: [0x14; 16],
+        mode: Mode::NativeObjects,
+        domains: Domains::spark(Mode::NativeObjects).unwrap(),
+        inputs: InputIdentity {
+            source: *blake3::hash(&foreign_abc).as_bytes(),
+            grammar: parse_hex32(GRAMMAR_PIN),
+            passes: parse_hex32(PASS_PIN),
+            stdlib: parse_hex32(SDK_PIN),
+            dependencies: parse_hex32(DEP_PIN),
+        },
+        owner: foreign_owner.module.clone(),
+        mir_schema: foreign_owner.schema.clone(),
+        options: Options {
+            remaining_ms: 5000,
+            lang_nonce: 1478,
+            ..Default::default()
+        },
+        capabilities: foreign_mir.capabilities.clone(),
+        external_provider: Some(cfg_hash),
+        globals: vec![],
+        initializers: vec![],
+    };
+    let (native_resp, native_payload) = foreign_client.run(&native_req, &foreign_abc).unwrap();
+    assert!(
+        matches!(
+            native_resp.outcome,
+            Outcome::Objects {
+                runtime: NativeRuntime::None,
+                ..
+            }
+        ),
+        "native foreign positive control failed: {:?}",
+        native_resp.outcome
+    );
+    assert!(!native_payload.is_empty());
+
+    // 2b) CT isolation with the SAME valid native provider: MUST fail with `bridge.foreign-domain`.
+    let ct_foreign_req = Request {
+        id: [0x15; 16],
+        mode: Mode::CompileTime,
+        domains: Domains::spark(Mode::CompileTime).unwrap(),
+        options: Options {
+            remaining_ms: 5000,
+            ..Default::default()
+        },
+        ..native_req.clone()
+    };
+    let (ct_foreign_resp, ct_foreign_payload) =
+        foreign_client.run(&ct_foreign_req, &foreign_abc).unwrap();
+    assert!(ct_foreign_payload.is_empty());
+    match ct_foreign_resp.outcome {
+        Outcome::Failure { error } => {
+            assert_eq!(error.kind, FailureKind::Admission);
+            assert_eq!(error.code, "bridge.foreign-domain");
+        }
+        other => panic!("expected bridge.foreign-domain for CT foreign provider, got {other:?}"),
+    }
+
+    // 2c) Smuggling foreign MIR into CompileTime without `external_provider` also fails closed.
+    native_req.mode = Mode::CompileTime;
+    native_req.domains = Domains::spark(Mode::CompileTime).unwrap();
+    native_req.external_provider = None;
+    let (smuggle_resp, smuggle_payload) = base_client.run(&native_req, &foreign_abc).unwrap();
+    assert!(smuggle_payload.is_empty());
+    match smuggle_resp.outcome {
+        Outcome::Failure { error } => {
+            assert_eq!(error.kind, FailureKind::Admission);
+            assert_eq!(error.code, "bridge.capability");
+        }
+        other => panic!("expected bridge.capability for smuggled foreign MIR in CT, got {other:?}"),
+    }
+
+    // =========================================================================
+    // 3) Independent pure scalar CT replay on the same bridge returns I32(42)
+    // =========================================================================
+    let (_mir, owner, scalar_abc) = scalar_data_mir();
+    verify_offline_oracle(&scalar_abc, &owner, AvValue::I32(EXPECTED_I32));
+    let scalar_req = reference_request(&scalar_abc, &stage.path().join("scalar_replay.req"), 5000);
+    let (scalar_resp, scalar_payload) = base_client.run(&scalar_req, &scalar_abc).unwrap();
+    assert!(scalar_payload.is_empty());
+    assert!(matches!(
+        scalar_resp.outcome,
+        Outcome::Value {
+            value: Value::I32(EXPECTED_I32),
+            ..
+        }
+    ));
+
+    eprintln!(
+        "V-05 PLAN-1478 CT ISOLATION PASS print_rt_dispatches=1 foreign_ct=bridge.foreign-domain scalar_ct=42 elapsed={:.3}s",
+        started.elapsed().as_secs_f64()
+    );
+    stage.close().unwrap();
+}

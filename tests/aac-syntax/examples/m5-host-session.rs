@@ -33,6 +33,11 @@ use ace_av_core::contract::{ExecOutcome, Value as AvValue};
 use ace_av_core::mir::{MirGlobal, MirType};
 use ace_av_core::program_snapshot::ProgramSnapshot;
 use ace_av_core::{CancelFlag, ExecLimits};
+use auto_host_runtime::ace_impl::AceImplChoice;
+use auto_host_runtime::service_authority::{
+    AuthorityError, HostAuthorityRegistry, PermitGrantRequest, PermitOperation, PermitScope,
+    PermitVerifyTarget, ServiceExecPermit,
+};
 use auto_host_runtime::service_diagnostic::{
     byte_span_to_utf16_range, validate_correlation, validate_envelope, ByteSpan,
     ExpectedCorrelation, PublishIntent, RequestCorrelation, ServiceDiagItem, ServiceDiagSource,
@@ -46,8 +51,9 @@ use auto_host_runtime::service_session::{
     encode_m5_wire_frame as neutral_encode_m5_wire_frame,
     parse_m5ps_result_block as neutral_parse_m5ps_result_block,
     project_m4pc_projection_envelope as neutral_project_m4pc_projection_envelope,
-    project_m5ps_reply_envelope as neutral_project_m5ps_reply_envelope, PreparedM5psFrontend,
-    ServiceSessionClient, ServiceSessionConfig, SessionProjectSnapshot, SessionSourceFile,
+    project_m5ps_reply_envelope as neutral_project_m5ps_reply_envelope, ConnectionInvalidation,
+    PreparedM5psFrontend, ServiceSessionClient, ServiceSessionConfig, SessionProjectSnapshot,
+    SessionSourceFile,
 };
 pub use auto_host_runtime::service_session::{
     M5CheckProjection, M5DiagRow, M5PublishRow, M5SessionReply, ParsedM5ResultBlock,
@@ -483,19 +489,65 @@ impl ProjectSnapshot {
 
 /// Explicit host execution permit: strictly separate from check results.
 /// Passing `M5PS/1` or `M4CE/1` checks NEVER mints or implies a `HostExecPermit`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// PLAN-1478: Backed directly by `auto_host_runtime::service_authority`
+/// (`HostAuthorityRegistry` + opaque `ServiceExecPermit`).
+#[derive(Debug, Clone)]
 pub struct HostExecPermit {
     pub authorized: bool,
     pub granted_generation: i64,
     pub holder: String,
+    registry: Option<Arc<HostAuthorityRegistry>>,
+    permit: Option<ServiceExecPermit>,
 }
 
 impl HostExecPermit {
     pub fn granted(generation: i64, holder: impl Into<String>) -> Self {
+        let holder = holder.into();
+        let Ok(gen_u64) = u64::try_from(generation) else {
+            return Self::denied(holder);
+        };
+        if gen_u64 == 0 {
+            return Self::denied(holder);
+        }
+        let registry = Arc::new(HostAuthorityRegistry::new());
+        let scope = PermitScope {
+            holder: holder.clone(),
+            operation: PermitOperation::AgeDispatch,
+            impl_choice: AceImplChoice::Auto,
+            connection_gen: 1,
+            session_id: format!("{holder}:default"),
+            open_gen: 1,
+            instance_id: "default".into(),
+            source_snapshot_hash: "legacy-gen-bound".into(),
+            published_result_gen: gen_u64,
+            candidate_artifact_digest: None,
+        };
+        let Ok(permit) = registry.grant(PermitGrantRequest::new(scope)) else {
+            return Self::denied(holder);
+        };
         Self {
             authorized: true,
             granted_generation: generation,
-            holder: holder.into(),
+            holder,
+            registry: Some(registry),
+            permit: Some(permit),
+        }
+    }
+
+    /// Wrap a host-owned `HostAuthorityRegistry` and minted `ServiceExecPermit`
+    /// directly without losing connection/session/snapshot/candidate bindings.
+    pub fn from_service_permit(
+        registry: Arc<HostAuthorityRegistry>,
+        permit: ServiceExecPermit,
+    ) -> Self {
+        let scope = permit.scope();
+        Self {
+            authorized: true,
+            granted_generation: scope.published_result_gen as i64,
+            holder: scope.holder.clone(),
+            registry: Some(registry),
+            permit: Some(permit),
         }
     }
 
@@ -504,23 +556,40 @@ impl HostExecPermit {
             authorized: false,
             granted_generation: 0,
             holder: holder.into(),
+            registry: None,
+            permit: None,
         }
     }
 
     pub fn verify_for(&self, active_generation: i64) -> Result<(), String> {
+        let (Some(registry), Some(permit)) = (&self.registry, &self.permit) else {
+            return Err(format!(
+                "exec-unauthorized: holder `{}` has no execution permit (check result does not authorize execution)",
+                self.holder
+            ));
+        };
         if !self.authorized {
             return Err(format!(
                 "exec-unauthorized: holder `{}` has no execution permit (check result does not authorize execution)",
                 self.holder
             ));
         }
-        if self.granted_generation != active_generation {
+        let Ok(active_u64) = u64::try_from(active_generation) else {
             return Err(format!(
                 "exec-permit-generation-mismatch: permit generation {} != active generation {}",
                 self.granted_generation, active_generation
             ));
+        };
+        let target =
+            PermitVerifyTarget::from_scope(permit.scope()).with_published_result_gen(active_u64);
+        match registry.verify(permit, &target) {
+            Ok(_) => Ok(()),
+            Err(AuthorityError::PublishedGenMismatch { .. }) => Err(format!(
+                "exec-permit-generation-mismatch: permit generation {} != active generation {}",
+                self.granted_generation, active_generation
+            )),
+            Err(err) => Err(err.to_string()),
         }
-        Ok(())
     }
 }
 
@@ -561,6 +630,19 @@ impl M5psClient {
 
     pub fn config(&self) -> &str {
         &self.config
+    }
+
+    pub fn connection_gen(&self) -> u64 {
+        self.inner.connection_gen()
+    }
+
+    pub fn invalidation(&self) -> ConnectionInvalidation {
+        self.inner.invalidation()
+    }
+
+    pub fn reconnect(&mut self) -> Result<u64, String> {
+        let id = self.inner.reconnect().map_err(|e| e.to_string())?;
+        Ok(id.connection_gen)
     }
 
     pub fn check_raw(
@@ -1579,6 +1661,7 @@ pub struct AgeHostAdapter {
     active_bundle: Option<CheckedEventsBundle>,
     instances: BTreeMap<String, AgeInstanceState>,
     rejected_dispatches: u64,
+    published_generations: u64,
 }
 
 impl AgeHostAdapter {
@@ -1590,6 +1673,7 @@ impl AgeHostAdapter {
             active_bundle: None,
             instances: BTreeMap::new(),
             rejected_dispatches: 0,
+            published_generations: 0,
         }
     }
 
@@ -1601,8 +1685,35 @@ impl AgeHostAdapter {
         self.active_session_seq
     }
 
+    pub fn active_snapshot(&self) -> &str {
+        &self.active_snapshot
+    }
+
     pub fn rejected_dispatches(&self) -> u64 {
         self.rejected_dispatches
+    }
+
+    pub fn published_generations(&self) -> u64 {
+        self.published_generations
+    }
+
+    /// PLAN-1478: Pre-publish authority gate for adopting a checked generation
+    /// (including late-arrival publication). Verifies permit liveness,
+    /// revocation, connection validity, and full scope BEFORE mutating
+    /// `active_generation` or replacing live instances.
+    pub fn adopt_checked_generation_authorized(
+        &mut self,
+        registry: &HostAuthorityRegistry,
+        permit: &ServiceExecPermit,
+        target: &PermitVerifyTarget,
+        session_reply: &M5SessionReply,
+        checked: &M4ceOutcome,
+        instance_ids: &[&str],
+    ) -> Result<AgeDispatchTicket, String> {
+        registry
+            .verify_for_publish(permit, target)
+            .map_err(|e| e.to_string())?;
+        self.adopt_checked_generation(session_reply, checked, instance_ids)
     }
 
     pub fn ticket(&self) -> Option<AgeDispatchTicket> {
@@ -1731,6 +1842,7 @@ impl AgeHostAdapter {
         self.active_snapshot = bundle.snapshot.clone();
         self.active_bundle = Some(bundle.clone());
         self.instances = new_instances;
+        self.published_generations += 1;
         Ok(self.ticket().expect("active bundle just set"))
     }
 
@@ -1749,6 +1861,54 @@ impl AgeHostAdapter {
             .unwrap_or(0)
     }
 
+    /// PLAN-1478: Full-scope authorized AGE event dispatch gated by
+    /// `auto_host_runtime::service_authority::HostAuthorityRegistry`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn dispatch_authorized(
+        &mut self,
+        registry: &HostAuthorityRegistry,
+        permit: &ServiceExecPermit,
+        target: &PermitVerifyTarget,
+        instance_id: &str,
+        msg: &str,
+        args: &[AgeArg],
+        ticket: &AgeDispatchTicket,
+    ) -> Result<Vec<i32>, String> {
+        if target.operation != PermitOperation::AgeDispatch {
+            self.rejected_dispatches += 1;
+            return Err(format!(
+                "authority.operation-mismatch: AGE dispatch requires `{}`",
+                PermitOperation::AgeDispatch
+            ));
+        }
+        if target.instance_id != instance_id {
+            self.rejected_dispatches += 1;
+            return Err(format!(
+                "authority.instance-mismatch: dispatch instance `{instance_id}` != target `{}`",
+                target.instance_id
+            ));
+        }
+        if target.published_result_gen != self.active_generation.max(0) as u64 {
+            self.rejected_dispatches += 1;
+            return Err(format!(
+                "authority.published-gen-mismatch: active generation {} != target {}",
+                self.active_generation, target.published_result_gen
+            ));
+        }
+        if target.source_snapshot_hash != self.active_snapshot {
+            self.rejected_dispatches += 1;
+            return Err(format!(
+                "authority.snapshot-mismatch: active snapshot `{}` != target `{}`",
+                self.active_snapshot, target.source_snapshot_hash
+            ));
+        }
+        if let Err(err) = registry.consume(permit, target) {
+            self.rejected_dispatches += 1;
+            return Err(err.to_string());
+        }
+        self.dispatch_unchecked_permit(instance_id, msg, args, ticket)
+    }
+
     /// Pre-enqueue checked event dispatch with strict authorization, generation,
     /// signature, and instance-isolation guarantees.
     pub fn dispatch(
@@ -1763,6 +1923,16 @@ impl AgeHostAdapter {
             self.rejected_dispatches += 1;
             return Err(err);
         }
+        self.dispatch_unchecked_permit(instance_id, msg, args, ticket)
+    }
+
+    fn dispatch_unchecked_permit(
+        &mut self,
+        instance_id: &str,
+        msg: &str,
+        args: &[AgeArg],
+        ticket: &AgeDispatchTicket,
+    ) -> Result<Vec<i32>, String> {
         let Some(bundle) = &self.active_bundle else {
             self.rejected_dispatches += 1;
             return Err("age-no-active-generation".into());
@@ -1864,6 +2034,8 @@ pub struct CompiledComponentVersion {
 pub struct ComponentHostAdapter {
     last_good: Option<CompiledComponentVersion>,
     refusals: u64,
+    published_versions: u64,
+    executions: AtomicU64,
 }
 
 impl ComponentHostAdapter {
@@ -1871,6 +2043,8 @@ impl ComponentHostAdapter {
         Self {
             last_good: None,
             refusals: 0,
+            published_versions: 0,
+            executions: AtomicU64::new(0),
         }
     }
 
@@ -1882,12 +2056,51 @@ impl ComponentHostAdapter {
         self.last_good.as_ref().map(|v| v.hold_token)
     }
 
+    pub fn last_good_snapshot(&self) -> Option<&str> {
+        self.last_good.as_ref().map(|v| v.snapshot.as_str())
+    }
+
     pub fn last_good_sends(&self) -> Option<&[BoundComponentSend]> {
         self.last_good.as_ref().map(|v| v.sends.as_slice())
     }
 
     pub fn refusals(&self) -> u64 {
         self.refusals
+    }
+
+    pub fn published_versions(&self) -> u64 {
+        self.published_versions
+    }
+
+    pub fn execution_count(&self) -> u64 {
+        self.executions.load(Ordering::Relaxed)
+    }
+
+    /// PLAN-1478: Pre-publish authority gate for adopting a compiled component
+    /// version. Re-verifies permit BEFORE updating `last_good`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn compile_from_session_authorized(
+        &mut self,
+        registry: &HostAuthorityRegistry,
+        permit: &ServiceExecPermit,
+        target: &PermitVerifyTarget,
+        snap: &ProjectSnapshot,
+        session_reply: &M5SessionReply,
+        hold_token: i64,
+        checked: &M4ceOutcome,
+        required_author_sends: &[(usize, usize)],
+    ) -> Result<(), String> {
+        if let Err(err) = registry.verify_for_publish(permit, target) {
+            self.refusals += 1;
+            return Err(err.to_string());
+        }
+        self.compile_from_session(
+            snap,
+            session_reply,
+            hold_token,
+            checked,
+            required_author_sends,
+        )
     }
 
     /// Binds every checked send strictly by author byte range & exact author
@@ -2033,7 +2246,89 @@ impl ComponentHostAdapter {
             sends: bound,
             runtime,
         });
+        self.published_versions += 1;
         Ok(())
+    }
+
+    /// PLAN-1478: Full-scope authorized component send execution gated by
+    /// `auto_host_runtime::service_authority::HostAuthorityRegistry`.
+    pub fn trigger_bound_send_authorized(
+        &self,
+        registry: &HostAuthorityRegistry,
+        permit: &ServiceExecPermit,
+        target: &PermitVerifyTarget,
+        send_index: usize,
+    ) -> Result<Vec<i32>, String> {
+        let ver = self
+            .last_good
+            .as_ref()
+            .ok_or_else(|| "component-no-compiled-version".to_string())?;
+        if target.operation != PermitOperation::ComponentExecute {
+            return Err(format!(
+                "authority.operation-mismatch: component execution requires `{}`",
+                PermitOperation::ComponentExecute
+            ));
+        }
+        if target.published_result_gen != ver.generation.max(0) as u64 {
+            return Err(format!(
+                "authority.published-gen-mismatch: active generation {} != target {}",
+                ver.generation, target.published_result_gen
+            ));
+        }
+        if target.source_snapshot_hash != ver.snapshot {
+            return Err(format!(
+                "authority.snapshot-mismatch: active snapshot `{}` != target `{}`",
+                ver.snapshot, target.source_snapshot_hash
+            ));
+        }
+        registry
+            .consume(permit, target)
+            .map_err(|e| e.to_string())?;
+        self.trigger_bound_send_unchecked_permit(ver, send_index)
+    }
+
+    /// PLAN-1478 / UI-296: Candidate-artifact-bound verification execution for a
+    /// generated component product without depending on PLAN-1476's ABC entry.
+    pub fn verify_generated_product_authorized(
+        &self,
+        registry: &HostAuthorityRegistry,
+        permit: &ServiceExecPermit,
+        target: &PermitVerifyTarget,
+        candidate_artifact_digest: &str,
+        send_index: usize,
+    ) -> Result<Vec<i32>, String> {
+        let ver = self
+            .last_good
+            .as_ref()
+            .ok_or_else(|| "component-no-compiled-version".to_string())?;
+        if target.operation != PermitOperation::ComponentVerifyProduct {
+            return Err(format!(
+                "authority.operation-mismatch: generated-product verification requires `{}`",
+                PermitOperation::ComponentVerifyProduct
+            ));
+        }
+        if target.candidate_artifact_digest.as_deref() != Some(candidate_artifact_digest) {
+            return Err(format!(
+                "authority.candidate-artifact-mismatch: target candidate {:?} != `{candidate_artifact_digest}`",
+                target.candidate_artifact_digest
+            ));
+        }
+        if target.published_result_gen != ver.generation.max(0) as u64 {
+            return Err(format!(
+                "authority.published-gen-mismatch: active generation {} != target {}",
+                ver.generation, target.published_result_gen
+            ));
+        }
+        if target.source_snapshot_hash != ver.snapshot {
+            return Err(format!(
+                "authority.snapshot-mismatch: active snapshot `{}` != target `{}`",
+                ver.snapshot, target.source_snapshot_hash
+            ));
+        }
+        registry
+            .consume(permit, target)
+            .map_err(|e| e.to_string())?;
+        self.trigger_bound_send_unchecked_permit(ver, send_index)
     }
 
     /// Executes a bound component button send (with literal int args) through
@@ -2048,6 +2343,14 @@ impl ComponentHostAdapter {
             .as_ref()
             .ok_or_else(|| "component-no-compiled-version".to_string())?;
         permit.verify_for(ver.generation)?;
+        self.trigger_bound_send_unchecked_permit(ver, send_index)
+    }
+
+    fn trigger_bound_send_unchecked_permit(
+        &self,
+        ver: &CompiledComponentVersion,
+        send_index: usize,
+    ) -> Result<Vec<i32>, String> {
         let send = ver
             .sends
             .get(send_index)
@@ -2070,7 +2373,10 @@ impl ComponentHostAdapter {
             &values,
         );
         match outcome {
-            ExecOutcome::Success { .. } => read_i32_globals(&ver.runtime),
+            ExecOutcome::Success { .. } => {
+                self.executions.fetch_add(1, Ordering::Relaxed);
+                read_i32_globals(&ver.runtime)
+            }
             other => Err(format!("component-av-exec-failed: {other:?}")),
         }
     }
@@ -5571,6 +5877,629 @@ sys.exit(proc.wait())
 
         record_timing(
             "p1475_v04_w4_30_rounds_resource_zero_and_c1_metrics",
+            started,
+        );
+    }
+
+    #[test]
+    fn p1478_v02_age_and_component_authority_single_axis_flips_and_ui296_candidate_swap() {
+        use auto_host_runtime::service_session::{CheckOutcome, ReleaseOutcome};
+
+        let started = Instant::now();
+        let t = tools();
+        let scratch = ScratchDir::new("p1478-v02-axes");
+        let snaps = scratch.path().join("snaps");
+        let m4ce_state = scratch.path().join("m4ce");
+        std::fs::create_dir_all(&snaps).unwrap();
+
+        let cfg = make_session_config(
+            &t.m5ps_tool,
+            &t.m5ps_component.dir,
+            CONFIG_COMPONENT,
+            &snaps,
+        );
+        let mut client = ServiceSessionClient::spawn(cfg).unwrap();
+        let mut sess = client.open_session("p1478-v02-axes").unwrap();
+        let sess_id = sess.identity();
+        let mut m4ce = M4ceClient::new(
+            &t.m4ce_tool,
+            &t.m4ce_gen1,
+            t.m4ce_identity.clone(),
+            &m4ce_state,
+        );
+
+        let s1 = ProjectSnapshot::new(
+            "p1478-g1",
+            "app",
+            "main.at",
+            CONFIG_COMPONENT,
+            1,
+            vec![SourceFile::new("main.at", 1, 1, PANEL_G1_GOOD)],
+        );
+        let pub1 = match client.check(&mut sess, &s1.to_session_snapshot()).unwrap() {
+            CheckOutcome::Published(p) => p,
+            CheckOutcome::Refused(r) => panic!("gen1 check refused: {r:?}"),
+        };
+        let hold1 = client.hold(&sess).unwrap();
+        let c1 = m4ce.check(&s1, "Panel", "panel-1", None, &[]).unwrap();
+        let snap1_hash = s1.m4ce_snapshot_digest();
+
+        let registry = HostAuthorityRegistry::new();
+        let mut age = AgeHostAdapter::new();
+        let mut comp = ComponentHostAdapter::new();
+
+        // Adopt gen 1 through real publish permit.
+        let age_req = PermitGrantRequest::for_session(
+            &sess_id,
+            PermitOperation::AgeDispatch,
+            1,
+            "inst-a",
+            &snap1_hash,
+            1,
+        );
+        let age_target = PermitVerifyTarget::from_scope(&age_req.scope);
+        let age_permit = registry.grant(age_req).unwrap();
+        let t1 = age
+            .adopt_checked_generation_authorized(
+                &registry,
+                &age_permit,
+                &age_target,
+                &pub1.reply,
+                &c1,
+                &["inst-a"],
+            )
+            .unwrap();
+        assert_eq!(age.published_generations(), 1);
+
+        let comp_req = PermitGrantRequest::for_session(
+            &sess_id,
+            PermitOperation::ComponentExecute,
+            1,
+            "cal-1",
+            &snap1_hash,
+            1,
+        );
+        let comp_target = PermitVerifyTarget::from_scope(&comp_req.scope);
+        let comp_permit = registry.grant(comp_req).unwrap();
+        let g1_spans = [
+            find_span(PANEL_G1_GOOD, ".Add(7)"),
+            find_span(PANEL_G1_GOOD, ".SelectDay(\"mon\", .d)"),
+        ];
+        comp.compile_from_session_authorized(
+            &registry,
+            &comp_permit,
+            &comp_target,
+            &s1,
+            &pub1.reply,
+            hold1.wire_hold_token(),
+            &c1,
+            &g1_spans,
+        )
+        .unwrap();
+        assert_eq!(comp.published_versions(), 1);
+
+        // Positive controls: AGE and Component REALLY mutate state on AV.
+        assert_eq!(
+            age.dispatch_authorized(
+                &registry,
+                &age_permit,
+                &age_target,
+                "inst-a",
+                "Add",
+                &[AgeArg::Int(7)],
+                &t1,
+            )
+            .unwrap(),
+            vec![7, 0, 7]
+        );
+        assert_eq!(age.dispatch_count("inst-a"), 1);
+
+        assert_eq!(
+            comp.trigger_bound_send_authorized(&registry, &comp_permit, &comp_target, 0)
+                .unwrap(),
+            vec![7, 0, 7]
+        );
+        assert_eq!(comp.execution_count(), 1);
+
+        // UI-296 candidate-artifact-bound generated-product verification positive control.
+        let cand_a = blake3::hash(b"generated-component-artifact-v1-a")
+            .to_hex()
+            .to_string();
+        let cand_b = blake3::hash(b"generated-component-artifact-v1-b")
+            .to_hex()
+            .to_string();
+        let verify_req_a = PermitGrantRequest::for_session(
+            &sess_id,
+            PermitOperation::ComponentVerifyProduct,
+            1,
+            "cal-1",
+            &snap1_hash,
+            1,
+        )
+        .with_candidate_artifact_digest(&cand_a);
+        let verify_target_a = PermitVerifyTarget::from_scope(&verify_req_a.scope);
+        let verify_permit_a = registry.grant(verify_req_a).unwrap();
+        assert_eq!(
+            comp.verify_generated_product_authorized(
+                &registry,
+                &verify_permit_a,
+                &verify_target_a,
+                &cand_a,
+                0,
+            )
+            .unwrap(),
+            vec![14, 0, 7]
+        );
+        assert_eq!(comp.execution_count(), 2);
+
+        // Single-field flips on AGE permit (one axis at a time -> 0 dispatches, old state preserved).
+        let age_flips: Vec<(&str, PermitVerifyTarget, &str)> = vec![
+            (
+                "holder",
+                age_target.clone().with_holder("wrong-holder"),
+                "authority.holder-mismatch",
+            ),
+            (
+                "operation",
+                age_target
+                    .clone()
+                    .with_operation(PermitOperation::ComponentExecute),
+                "authority.operation-mismatch",
+            ),
+            (
+                "impl_choice",
+                age_target.clone().with_impl_choice(AceImplChoice::Rust),
+                "authority.impl-mismatch",
+            ),
+            (
+                "connection_gen",
+                age_target
+                    .clone()
+                    .with_connection_gen(sess_id.connection_gen + 99),
+                "authority.connection-gen-mismatch",
+            ),
+            (
+                "session_id",
+                age_target.clone().with_session_id("other-session:9"),
+                "authority.session-mismatch",
+            ),
+            (
+                "open_gen",
+                age_target.clone().with_open_gen(9),
+                "authority.session-mismatch",
+            ),
+            (
+                "instance_id",
+                age_target.clone().with_instance_id("inst-other"),
+                "authority.instance-mismatch",
+            ),
+            (
+                "source_snapshot_hash",
+                age_target.clone().with_source_snapshot_hash("0".repeat(64)),
+                "authority.snapshot-mismatch",
+            ),
+            (
+                "published_result_gen",
+                age_target.clone().with_published_result_gen(2),
+                "authority.published-gen-mismatch",
+            ),
+        ];
+        for (label, bad_target, expected_code) in age_flips {
+            let err = age
+                .dispatch_authorized(
+                    &registry,
+                    &age_permit,
+                    &bad_target,
+                    "inst-a",
+                    "Add",
+                    &[AgeArg::Int(5)],
+                    &t1,
+                )
+                .expect_err(&format!("AGE flip `{label}` must be rejected"));
+            assert!(
+                err.contains(expected_code),
+                "AGE flip `{label}` expected `{expected_code}`, got `{err}`"
+            );
+        }
+        // Cross-operation permit misuse: Component permit cannot run AGE dispatch, AGE permit cannot run Component.
+        assert!(age
+            .dispatch_authorized(
+                &registry,
+                &comp_permit,
+                &age_target,
+                "inst-a",
+                "Add",
+                &[AgeArg::Int(5)],
+                &t1,
+            )
+            .unwrap_err()
+            .contains("authority.operation-mismatch"));
+        assert!(comp
+            .trigger_bound_send_authorized(&registry, &age_permit, &comp_target, 0)
+            .unwrap_err()
+            .contains("authority.operation-mismatch"));
+
+        // UI-296: same snapshot & generation, swapped candidate artifact -> old permit invalidated!
+        let verify_target_b = verify_target_a
+            .clone()
+            .with_candidate_artifact_digest(Some(cand_b.clone()));
+        let swap_err = comp
+            .verify_generated_product_authorized(
+                &registry,
+                &verify_permit_a,
+                &verify_target_b,
+                &cand_b,
+                0,
+            )
+            .expect_err("swapped candidate artifact must invalidate old UI-296 permit");
+        assert!(
+            swap_err.contains("authority.candidate-artifact-mismatch"),
+            "unexpected swap error: {swap_err}"
+        );
+
+        // Zero side-effects from all rejected calls; old instances remain readable.
+        assert_eq!(age.dispatch_count("inst-a"), 1);
+        assert_eq!(age.observe("inst-a").unwrap(), vec![7, 0, 7]);
+        assert_eq!(comp.execution_count(), 2);
+        assert_eq!(comp.observe().unwrap(), vec![14, 0, 7]);
+
+        // Fresh permit for swapped candidate B recovers verification cleanly.
+        let verify_req_b = PermitGrantRequest::for_session(
+            &sess_id,
+            PermitOperation::ComponentVerifyProduct,
+            1,
+            "cal-1",
+            &snap1_hash,
+            1,
+        )
+        .with_candidate_artifact_digest(&cand_b);
+        let verify_permit_b = registry.grant(verify_req_b).unwrap();
+        assert_eq!(
+            comp.verify_generated_product_authorized(
+                &registry,
+                &verify_permit_b,
+                &verify_target_b,
+                &cand_b,
+                0,
+            )
+            .unwrap(),
+            vec![21, 0, 7]
+        );
+        assert_eq!(comp.execution_count(), 3);
+
+        // Clean resource teardown: release hold, close session, assert zero resources.
+        assert!(matches!(
+            hold1.release().unwrap(),
+            ReleaseOutcome::RemoteReleased { .. }
+        ));
+        client.close_session(&mut sess).unwrap();
+        assert!(client.stats().unwrap().is_zero_resources());
+        assert_eq!(client.shutdown().exit_code, Some(0));
+        record_timing(
+            "p1478_v02_age_and_component_authority_single_axis_flips_and_ui296_candidate_swap",
+            started,
+        );
+    }
+
+    #[test]
+    fn p1478_v02_revocation_reconnect_post_cancel_late_arrival_and_hold_separation() {
+        use auto_host_runtime::service_session::{CheckOutcome, ReleaseOutcome};
+
+        let started = Instant::now();
+        let t = tools();
+        let scratch = ScratchDir::new("p1478-v02-life");
+        let snaps = scratch.path().join("snaps");
+        let m4ce_state = scratch.path().join("m4ce");
+        std::fs::create_dir_all(&snaps).unwrap();
+
+        let cfg = make_session_config(
+            &t.m5ps_tool,
+            &t.m5ps_component.dir,
+            CONFIG_COMPONENT,
+            &snaps,
+        );
+        let mut client = ServiceSessionClient::spawn(cfg).unwrap();
+        let mut sess = client.open_session("p1478-v02-life").unwrap();
+        let sess_id_1 = sess.identity();
+        let mut m4ce = M4ceClient::new(
+            &t.m4ce_tool,
+            &t.m4ce_gen1,
+            t.m4ce_identity.clone(),
+            &m4ce_state,
+        );
+
+        let s1 = ProjectSnapshot::new(
+            "p1478-life-g1",
+            "app",
+            "main.at",
+            CONFIG_COMPONENT,
+            1,
+            vec![SourceFile::new("main.at", 1, 1, PANEL_G1_GOOD)],
+        );
+        let pub1 = match client.check(&mut sess, &s1.to_session_snapshot()).unwrap() {
+            CheckOutcome::Published(p) => p,
+            CheckOutcome::Refused(r) => panic!("gen1 refused: {r:?}"),
+        };
+        let hold1 = client.hold(&sess).unwrap();
+        let c1 = m4ce.check(&s1, "Panel", "panel-1", None, &[]).unwrap();
+        let snap1_hash = s1.m4ce_snapshot_digest();
+
+        let registry = HostAuthorityRegistry::new();
+        let mut age = AgeHostAdapter::new();
+        let mut comp = ComponentHostAdapter::new();
+
+        let age_req_1 = PermitGrantRequest::for_session(
+            &sess_id_1,
+            PermitOperation::AgeDispatch,
+            1,
+            "inst-a",
+            &snap1_hash,
+            1,
+        );
+        let age_target_1 = PermitVerifyTarget::from_scope(&age_req_1.scope);
+        let age_permit_1 = registry.grant(age_req_1).unwrap();
+        let t1 = age
+            .adopt_checked_generation_authorized(
+                &registry,
+                &age_permit_1,
+                &age_target_1,
+                &pub1.reply,
+                &c1,
+                &["inst-a"],
+            )
+            .unwrap();
+
+        let comp_req_1 = PermitGrantRequest::for_session(
+            &sess_id_1,
+            PermitOperation::ComponentExecute,
+            1,
+            "cal-1",
+            &snap1_hash,
+            1,
+        );
+        let comp_target_1 = PermitVerifyTarget::from_scope(&comp_req_1.scope);
+        let comp_permit_1 = registry.grant(comp_req_1).unwrap();
+        let g1_spans = [
+            find_span(PANEL_G1_GOOD, ".Add(7)"),
+            find_span(PANEL_G1_GOOD, ".SelectDay(\"mon\", .d)"),
+        ];
+        comp.compile_from_session_authorized(
+            &registry,
+            &comp_permit_1,
+            &comp_target_1,
+            &s1,
+            &pub1.reply,
+            hold1.wire_hold_token(),
+            &c1,
+            &g1_spans,
+        )
+        .unwrap();
+
+        // Execute once before revocation.
+        assert_eq!(
+            age.dispatch_authorized(
+                &registry,
+                &age_permit_1,
+                &age_target_1,
+                "inst-a",
+                "Add",
+                &[AgeArg::Int(7)],
+                &t1,
+            )
+            .unwrap(),
+            vec![7, 0, 7]
+        );
+        assert_eq!(
+            comp.trigger_bound_send_authorized(&registry, &comp_permit_1, &comp_target_1, 0)
+                .unwrap(),
+            vec![7, 0, 7]
+        );
+
+        // 1) Revoke execution permits while read-only hold1 stays live.
+        //    Revocation blocks execution immediately; hold1 remains readable & releasable via PLAN-1475.
+        assert!(registry.revoke(age_permit_1.permit_id(), "host revoked AGE"));
+        assert!(registry.revoke(comp_permit_1.permit_id(), "host revoked Component"));
+        assert!(age
+            .dispatch_authorized(
+                &registry,
+                &age_permit_1,
+                &age_target_1,
+                "inst-a",
+                "Add",
+                &[AgeArg::Int(5)],
+                &t1,
+            )
+            .unwrap_err()
+            .contains("authority.revoked"));
+        assert!(comp
+            .trigger_bound_send_authorized(&registry, &comp_permit_1, &comp_target_1, 0)
+            .unwrap_err()
+            .contains("authority.revoked"));
+        // Read-only hold still reads cleanly via PLAN-1475, and NEVER grants execution.
+        let held_view = client.read_hold(&hold1).unwrap();
+        assert!(held_view.diagnostics.is_empty());
+        assert_eq!(age.observe("inst-a").unwrap(), vec![7, 0, 7]);
+        assert_eq!(comp.observe().unwrap(), vec![7, 0, 7]);
+        assert_eq!(age.dispatch_count("inst-a"), 1);
+        assert_eq!(comp.execution_count(), 1);
+
+        // 2) Post-cancel late arrival: submit gen-3 -> cancel -> revoke publish permit ->
+        //    late arrival refused with 0 publications, gen-1 stays active and readable.
+        let s3 = ProjectSnapshot::new(
+            "p1478-life-g3",
+            "app",
+            "main.at",
+            CONFIG_COMPONENT,
+            3,
+            vec![SourceFile::new("main.at", 3, 3, PANEL_G3_REPAIRED)],
+        );
+        let snap3_hash = s3.m4ce_snapshot_digest();
+        let mut pending_g3 = client.submit(&mut sess, &s3.to_session_snapshot()).unwrap();
+        let late_pub_req = PermitGrantRequest::for_session(
+            &sess_id_1,
+            PermitOperation::AgeDispatch,
+            1,
+            "inst-a",
+            &snap3_hash,
+            3,
+        );
+        let late_pub_target = PermitVerifyTarget::from_scope(&late_pub_req.scope);
+        let late_pub_permit = registry.grant(late_pub_req).unwrap();
+        let c3 = m4ce.check(&s3, "Panel", "panel-1", None, &[]).unwrap();
+
+        // Cancel in session AND revoke in authority registry before late result arrives!
+        assert_eq!(client.cancel(&mut sess, &mut pending_g3).unwrap().rc, 0);
+        assert!(registry.revoke(late_pub_permit.permit_id(), "cancelled before publish"));
+        let cancelled_out = client
+            .complete(&mut sess, pending_g3, &s3.to_session_snapshot(), None, true)
+            .unwrap();
+        let cancelled_reply = match cancelled_out {
+            CheckOutcome::Refused(ref r) => {
+                assert_eq!(r.rc, 5);
+                r.reply.clone()
+            }
+            CheckOutcome::Published(_) => panic!("cancelled gen-3 must not publish"),
+        };
+        assert!(age
+            .adopt_checked_generation_authorized(
+                &registry,
+                &late_pub_permit,
+                &late_pub_target,
+                &cancelled_reply,
+                &c3,
+                &["inst-a"],
+            )
+            .unwrap_err()
+            .contains("authority.revoked"));
+        assert_eq!(age.published_generations(), 1);
+        assert_eq!(age.active_generation(), 1);
+        assert_eq!(age.observe("inst-a").unwrap(), vec![7, 0, 7]);
+
+        // Release old read-only hold cleanly BEFORE reconnect so connection 1 exits with zero resources.
+        assert!(matches!(
+            hold1.release().unwrap(),
+            ReleaseOutcome::RemoteReleased { .. }
+        ));
+        client.close_session(&mut sess).unwrap();
+        assert!(client.stats().unwrap().is_zero_resources());
+
+        // 3) Reconnect: mint an active permit on connection 1 BEFORE reconnect, then reconnect!
+        //    ConnectionInvalidation immediately invalidates the pre-reconnect permit.
+        let conn1_live_req = PermitGrantRequest::for_session(
+            &sess_id_1,
+            PermitOperation::AgeDispatch,
+            1,
+            "inst-a",
+            &snap1_hash,
+            1,
+        );
+        let conn1_live_target = PermitVerifyTarget::from_scope(&conn1_live_req.scope);
+        let conn1_live_permit = registry.grant(conn1_live_req).unwrap();
+        assert!(registry.is_active(conn1_live_permit.permit_id()));
+
+        let new_conn = client.reconnect().unwrap();
+        assert!(new_conn.connection_gen > sess_id_1.connection_gen);
+        assert!(!registry.is_active(conn1_live_permit.permit_id()));
+        assert!(age
+            .dispatch_authorized(
+                &registry,
+                &conn1_live_permit,
+                &conn1_live_target,
+                "inst-a",
+                "Add",
+                &[AgeArg::Int(2)],
+                &t1,
+            )
+            .unwrap_err()
+            .contains("authority.connection-invalidated"));
+        assert_eq!(age.dispatch_count("inst-a"), 1);
+        assert_eq!(age.observe("inst-a").unwrap(), vec![7, 0, 7]);
+
+        // 4) Recovery: open fresh session on new connection_gen, issue fresh permits, resume execution!
+        let mut sess2 = client.open_session("p1478-v02-life-reconnected").unwrap();
+        let sess_id_2 = sess2.identity();
+        let pub3 = match client.check(&mut sess2, &s3.to_session_snapshot()).unwrap() {
+            CheckOutcome::Published(p) => p,
+            CheckOutcome::Refused(r) => panic!("reconnected gen-3 refused: {r:?}"),
+        };
+        let hold3 = client.hold(&sess2).unwrap();
+
+        let age_req_3 = PermitGrantRequest::for_session(
+            &sess_id_2,
+            PermitOperation::AgeDispatch,
+            2,
+            "inst-a",
+            &snap3_hash,
+            3,
+        );
+        let age_target_3 = PermitVerifyTarget::from_scope(&age_req_3.scope);
+        let age_permit_3 = registry.grant(age_req_3).unwrap();
+        let t3 = age
+            .adopt_checked_generation_authorized(
+                &registry,
+                &age_permit_3,
+                &age_target_3,
+                &pub3.reply,
+                &c3,
+                &["inst-a"],
+            )
+            .unwrap();
+        assert_eq!(age.published_generations(), 2);
+        assert_eq!(
+            age.dispatch_authorized(
+                &registry,
+                &age_permit_3,
+                &age_target_3,
+                "inst-a",
+                "Add",
+                &[AgeArg::Int(5)],
+                &t3,
+            )
+            .unwrap(),
+            vec![6, 0, 5]
+        );
+
+        let comp_req_3 = PermitGrantRequest::for_session(
+            &sess_id_2,
+            PermitOperation::ComponentExecute,
+            2,
+            "cal-1",
+            &snap3_hash,
+            3,
+        );
+        let comp_target_3 = PermitVerifyTarget::from_scope(&comp_req_3.scope);
+        let comp_permit_3 = registry.grant(comp_req_3).unwrap();
+        let g3_spans = [
+            find_span(PANEL_G3_REPAIRED, ".Add(7)"),
+            find_span(PANEL_G3_REPAIRED, ".SelectDay(\"mon\", .d)"),
+        ];
+        comp.compile_from_session_authorized(
+            &registry,
+            &comp_permit_3,
+            &comp_target_3,
+            &s3,
+            &pub3.reply,
+            hold3.wire_hold_token(),
+            &c3,
+            &g3_spans,
+        )
+        .unwrap();
+        assert_eq!(comp.published_versions(), 2);
+        assert_eq!(
+            comp.trigger_bound_send_authorized(&registry, &comp_permit_3, &comp_target_3, 0)
+                .unwrap(),
+            vec![8, 0, 7]
+        );
+
+        assert!(matches!(
+            hold3.release().unwrap(),
+            ReleaseOutcome::RemoteReleased { .. }
+        ));
+        client.close_session(&mut sess2).unwrap();
+        assert!(client.stats().unwrap().is_zero_resources());
+        assert_eq!(client.shutdown().exit_code, Some(0));
+        record_timing(
+            "p1478_v02_revocation_reconnect_post_cancel_late_arrival_and_hold_separation",
             started,
         );
     }

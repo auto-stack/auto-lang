@@ -16,7 +16,7 @@
 //! (the "owned store, proven empty before a real miss" discipline).
 
 use crate::envelope::{decode_envelope, encode_envelope, CtExecutedV1, EnvelopeError};
-use crate::identity::ExecKey;
+use crate::identity::{CtValue, ExecKey, ExpectTy};
 use ace_artifacts::codec::ChunkKind;
 use ace_artifacts::identity::QueryKey as StoreQueryKey;
 use ace_artifacts::store::{ManagedStore, PutRequest};
@@ -39,10 +39,39 @@ pub const MAX_PAGE_BYTES: usize = 512 * 1024;
 pub trait CtEnvelopeSink {
     fn probe(&self, key: &ExecKey) -> Result<Option<CtExecutedV1>, EnvelopeError>;
     fn publish(&mut self, key: &ExecKey, env: &CtExecutedV1) -> Result<(), EnvelopeError>;
+    /// Probe and strictly verify the frozen envelope's declared type and value
+    /// tag against the current consumer's `expect` type (PLAN-1478).
+    fn probe_typed(
+        &self,
+        key: &ExecKey,
+        expect: ExpectTy,
+    ) -> Result<Option<CtExecutedV1>, EnvelopeError> {
+        let Some(env) = self.probe(key)? else {
+            return Ok(None);
+        };
+        verify_frozen_type(&env, expect)?;
+        Ok(Some(env))
+    }
     /// R-window metering (probes / payload bytes / decoded pages); the
     /// default is "no window" (memory sinks).
     fn r_window(&self) -> (u64, u64, u64) {
         (0, 0, 0)
+    }
+}
+
+/// Strictly verify a frozen envelope's declared type and concrete value tag
+/// against the current request's expected type (no implicit coercion).
+pub fn verify_frozen_type(env: &CtExecutedV1, expect: ExpectTy) -> Result<(), EnvelopeError> {
+    if env.declared_type != expect {
+        return Err(EnvelopeError::TagMismatch {
+            declared: env.declared_type.as_str(),
+        });
+    }
+    match (env.value, expect) {
+        (CtValue::I32(_), ExpectTy::I32) | (CtValue::Bool(_), ExpectTy::Bool) => Ok(()),
+        _ => Err(EnvelopeError::TagMismatch {
+            declared: expect.as_str(),
+        }),
     }
 }
 

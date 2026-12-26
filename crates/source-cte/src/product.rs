@@ -33,7 +33,7 @@ use ace_core::source::cst::{
 };
 use ace_core::source::{emit_resolved_parts, SourceProfile};
 use ace_core::verify::{verify_scalar, CheckedModule};
-use ace_source_query::{apply::BodyTypeSupply, SourceQuerySession};
+use ace_source_query::{apply::BodyTypeSupply, QueryServiceResponse, SourceQuerySession};
 
 /// The CT product: the checked module of the SERVED program plus the
 /// serving facts (per-site frozen values, counters-adjacent provenance).
@@ -215,6 +215,53 @@ pub fn compile_scalar_ct<S: CtEnvelopeSink>(
         supply,
         instances,
     })
+}
+
+/// PLAN-1478: Compile a scalar CT product after admitting read-only query facts
+/// from PLAN-1477 `QueryServiceResponse` into the CT scheduler/service.
+#[allow(clippy::too_many_arguments)]
+pub fn compile_scalar_ct_with_query_facts<S: CtEnvelopeSink>(
+    svc: &mut CtService<S>,
+    query_facts: &QueryServiceResponse,
+    src: &str,
+    module_path: &str,
+    capabilities: &[String],
+    package: &str,
+    module: &str,
+) -> Result<CtProduct, CtProductError> {
+    if let Err(err) = svc.admit_query_response(query_facts) {
+        return Err(CtProductError::Plan(crate::schedule::PlanError::Demand {
+            owner: module.to_string(),
+            err,
+            span: ace_core::atom_text::Span { start: 0, end: 0 },
+        }));
+    }
+    let result = compile_scalar_ct(svc, src, module_path, capabilities, package, module);
+    svc.set_query_facts(None);
+    result
+}
+
+/// PLAN-1478: Prepare Auto CT after admitting read-only query facts from
+/// PLAN-1477 `QueryServiceResponse`.
+pub fn prepare_auto_ct_with_query_facts<S: CtEnvelopeSink>(
+    svc: &mut CtService<S>,
+    query_facts: &QueryServiceResponse,
+    program: &mut Program,
+    source: &str,
+    path: &str,
+    caps: &[String],
+) -> Result<(), Vec<Diagnostic>> {
+    if let Err(err) = svc.admit_query_response(query_facts) {
+        return Err(vec![Diagnostic::new(
+            ace_core::atom_text::Stage::Bind,
+            &err.code,
+            err.message,
+            ace_core::atom_text::Span { start: 0, end: 0 },
+        )]);
+    }
+    let result = prepare_auto_ct(svc, program, source, path, caps);
+    svc.set_query_facts(None);
+    result
 }
 
 /// Serve the selected ordinary program after assembly and instantiation.

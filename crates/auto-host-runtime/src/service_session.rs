@@ -679,7 +679,7 @@ pub struct ConnectionInvalidation {
 }
 
 impl ConnectionInvalidation {
-    fn new(connection_gen: u64) -> Self {
+    pub(crate) fn new(connection_gen: u64) -> Self {
         Self {
             inner: Arc::new(InvalidationState {
                 connection_gen,
@@ -689,7 +689,7 @@ impl ConnectionInvalidation {
         }
     }
 
-    fn invalidate(&self, reason: impl Into<String>) {
+    pub(crate) fn invalidate(&self, reason: impl Into<String>) {
         let was_valid = self.inner.valid.swap(false, Ordering::SeqCst);
         if was_valid {
             if let Ok(mut guard) = self.inner.reason.lock() {
