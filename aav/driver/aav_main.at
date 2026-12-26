@@ -1,0 +1,146 @@
+// Pure Auto AAV hosted CLI driver (PLAN-1498 / M7 A3).
+// Usage: aav <abc-file> [entry-fn] [fuel-limit]
+// Decodes, structurally validates, and executes the frozen ABC binary purely
+// in Auto, emitting deterministic key=value output on stdout with zero Rust
+// interpreter fallback.
+
+use std.bytes.decode_utf8
+use std.conv.from_int
+use std.conv.to_int
+use std.file.read_bytes
+
+use app.abc_decode.decode_abc_bytes
+use app.abc_decode.find_func_by_name
+use app.abc_decode.reject_code_str
+use app.exec.exec_module
+use app.exec.trap_code_str
+
+fn write_stdout(text Str) int {
+    let h = io_stdout()
+    if (h < 0) { return -1 }
+    var off = 0
+    var rem = text.len_bytes()
+    for (rem > 0) {
+        let w = io_write_some_slice(h, text, off, rem)
+        if (w <= 0) { break }
+        off = off + w
+        rem = rem - w
+    }
+    return 0
+}
+
+fn read_full_argv() List<Str> {
+    var out = List<Str>.new()
+    let reg = mem_alloc(65536)
+    if (reg < 0) { return out }
+    let n = proc_cmdline_fill_bytes(reg, 65536, 0)
+    if (n <= 0) {
+        let _f1 = mem_free(reg)
+        return out
+    }
+    var pos = 0
+    for (pos < n) {
+        var bs = List<int>.new()
+        var end = pos
+        for (end < n) {
+            let b = mem_read_u8(reg, end)
+            if (b == 0) { break }
+            bs.push(b)
+            end = end + 1
+        }
+        let dec = decode_utf8(bs)
+        is dec {
+            Some(s) -> { out.push(s.move) }
+            None -> { out.push("") }
+        }
+        pos = end + 1
+    }
+    let _f2 = mem_free(reg)
+    return out
+}
+
+fn emit_report(status Str, code Str, result Str, steps int, live_allocs int) int {
+    let line = "STATUS=" + status + "\nCODE=" + code + "\nRESULT=" + result + "\nSTEPS=" + from_int(steps) + "\nLIVE_ALLOCS=" + from_int(live_allocs) + "\n"
+    return write_stdout(line)
+}
+
+fn main() int {
+    let argv = read_full_argv()
+    if (argv.len() < 2) {
+        emit_report("REJECT", "cli.usage", "", 0, 0)
+        return 4
+    }
+    // Consume argv elements in order (owned List<Str>).
+    let _prog = argv.remove(0)
+    let abc_path = argv.remove(0)
+    var entry_name = ""
+    if (argv.len() > 0) {
+        entry_name = argv.remove(0)
+    }
+    var fuel_limit = 1000000
+    if (argv.len() > 0) {
+        let raw_fuel = argv.remove(0)
+        let parsed = to_int(raw_fuel)
+        is parsed {
+            Some(v) -> {
+                if (v >= 0) { fuel_limit = v }
+            }
+            None -> {}
+        }
+    }
+
+    let got = read_bytes(abc_path)
+    var bytes = List<int>.new()
+    var read_ok = false
+    is got {
+        Some(bs) -> {
+            bytes = bs
+            read_ok = true
+        }
+        None -> {}
+    }
+    if (!read_ok) {
+        emit_report("REJECT", "io.read-failed", "", 0, 0)
+        return 4
+    }
+
+    var meta = List<int>.new()
+    var types = List<int>.new()
+    var consts = List<int>.new()
+    var str_pool = List<int>.new()
+    var funcs = List<int>.new()
+    var slots = List<int>.new()
+    var blocks = List<int>.new()
+    var instrs = List<int>.new()
+    var aux = List<int>.new()
+
+    let drc = decode_abc_bytes(bytes, meta, types, consts, str_pool, funcs, slots, blocks, instrs, aux)
+    if (drc != 0) {
+        emit_report("REJECT", reject_code_str(drc), "", 0, 0)
+        return 3
+    }
+
+    var entry_fn = meta.get(5)
+    if (entry_name.len() > 0 && entry_name != "-") {
+        let found = find_func_by_name(meta, funcs, str_pool, entry_name)
+        if (found < 0) {
+            emit_report("REJECT", "abc.verify.entry-missing", "", 0, 0)
+            return 3
+        }
+        entry_fn = found
+    }
+
+    var run_out = List<int>.new()
+    let result = exec_module(meta, types, consts, str_pool, funcs, slots, blocks, instrs, aux, entry_fn, fuel_limit, run_out)
+    let st = run_out.get(0)
+    let tcode = run_out.get(1)
+    let steps = run_out.get(2)
+    let live = run_out.get(3)
+
+    if (st == 0) {
+        emit_report("OK", "ok", result, steps, live)
+        return 0
+    }
+    emit_report("TRAP", trap_code_str(tcode), "", steps, live)
+    return 2
+}

@@ -1,0 +1,1457 @@
+// Pure Auto ABC wire decoder and structural validator (PLAN-1498 / M7 A3).
+// Consumes the frozen wire layout of `crates/av-core/src/abc.rs` directly:
+// AVAB (Core), AVAD (Data/Owned/Collections/Dynamic/Closures/Arrays),
+// AVAU (EntryUnit), AVHC (HostConsole), AVFI (ForeignScalar).
+// Fail-closed pre-execution rejection on bad magic, unsupported version,
+// checksum mismatch, truncated streams, unknown opcodes/tags, and out-of-range
+// block/function/slot/const/type indices.
+
+// ---- Wire family IDs ----
+pub fn fam_core() int { return 1 }
+pub fn fam_data() int { return 2 }
+pub fn fam_owned() int { return 3 }
+pub fn fam_collections() int { return 4 }
+pub fn fam_dynamic() int { return 5 }
+pub fn fam_closures() int { return 6 }
+pub fn fam_entry_unit() int { return 7 }
+pub fn fam_host_console() int { return 8 }
+pub fn fam_foreign() int { return 9 }
+
+// ---- Reject error codes (0 = OK) ----
+pub fn err_ok() int { return 0 }
+pub fn err_input_size() int { return 1 }
+pub fn err_truncated() int { return 2 }
+pub fn err_checksum() int { return 3 }
+pub fn err_magic() int { return 4 }
+pub fn err_version() int { return 5 }
+pub fn err_profile() int { return 6 }
+pub fn err_flags() int { return 7 }
+pub fn err_reserved() int { return 8 }
+pub fn err_entry_kind() int { return 9 }
+pub fn err_table_entries() int { return 10 }
+pub fn err_host_section() int { return 11 }
+pub fn err_type_tag() int { return 12 }
+pub fn err_const_tag() int { return 13 }
+pub fn err_bool_const() int { return 14 }
+pub fn err_char_domain() int { return 15 }
+pub fn err_str_utf8() int { return 16 }
+pub fn err_effect() int { return 17 }
+pub fn err_slot_kind() int { return 18 }
+pub fn err_opcode() int { return 19 }
+pub fn err_bin_subop() int { return 20 }
+pub fn err_un_subop() int { return 21 }
+pub fn err_term_opcode() int { return 22 }
+pub fn err_trailing() int { return 23 }
+pub fn err_entry_bounds() int { return 24 }
+pub fn err_block_bounds() int { return 25 }
+pub fn err_slot_bounds() int { return 26 }
+pub fn err_const_bounds() int { return 27 }
+pub fn err_func_bounds() int { return 28 }
+pub fn err_type_bounds() int { return 29 }
+pub fn err_callee_kind() int { return 30 }
+pub fn err_arity() int { return 31 }
+pub fn err_sidecar_trailing() int { return 32 }
+
+pub fn reject_code_str(code int) Str {
+    if (code == 1) { return "av.resource.input-size" }
+    if (code == 2) { return "abc.decode.truncated" }
+    if (code == 3) { return "abc.decode.checksum" }
+    if (code == 4) { return "abc.decode.magic" }
+    if (code == 5) { return "abc.decode.version" }
+    if (code == 6) { return "abc.decode.profile" }
+    if (code == 7) { return "abc.decode.flags" }
+    if (code == 8) { return "abc.decode.reserved" }
+    if (code == 9) { return "abc.decode.entry-kind" }
+    if (code == 10) { return "av.resource.table-entries" }
+    if (code == 11) { return "abc.decode.host-section" }
+    if (code == 12) { return "abc.decode.type-tag" }
+    if (code == 13) { return "abc.decode.const-tag" }
+    if (code == 14) { return "abc.decode.bool" }
+    if (code == 15) { return "abc.decode.char-domain" }
+    if (code == 16) { return "abc.decode.str-utf8" }
+    if (code == 17) { return "abc.decode.effect" }
+    if (code == 18) { return "abc.decode.slot-kind" }
+    if (code == 19) { return "abc.decode.opcode" }
+    if (code == 20) { return "abc.decode.bin-subop" }
+    if (code == 21) { return "abc.decode.un-subop" }
+    if (code == 22) { return "abc.decode.term-opcode" }
+    if (code == 23) { return "abc.decode.trailing-bytes" }
+    if (code == 24) { return "abc.verify.entry-bounds" }
+    if (code == 25) { return "abc.verify.block-bounds" }
+    if (code == 26) { return "abc.verify.slot-bounds" }
+    if (code == 27) { return "abc.verify.const-bounds" }
+    if (code == 28) { return "abc.verify.func-bounds" }
+    if (code == 29) { return "abc.verify.type-bounds" }
+    if (code == 30) { return "abc.decode.callee-kind" }
+    if (code == 31) { return "abc.decode.arity" }
+    if (code == 32) { return "abc.decode.sidecar-trailing-bytes" }
+    return "abc.decode.unknown"
+}
+
+// ---- Wire type tags ----
+pub fn ty_i32() int { return 0 }
+pub fn ty_bool() int { return 1 }
+pub fn ty_fn() int { return 2 }
+pub fn ty_i64() int { return 3 }
+pub fn ty_u64() int { return 4 }
+pub fn ty_f32() int { return 5 }
+pub fn ty_f64() int { return 6 }
+pub fn ty_record() int { return 7 }
+pub fn ty_char() int { return 8 }
+pub fn ty_str() int { return 9 }
+pub fn ty_strview() int { return 10 }
+pub fn ty_mutref() int { return 11 }
+pub fn ty_recordview() int { return 12 }
+pub fn ty_list() int { return 13 }
+pub fn ty_variant() int { return 14 }
+pub fn ty_place() int { return 15 }
+pub fn ty_dyn() int { return 16 }
+pub fn ty_closure() int { return 17 }
+pub fn ty_unit() int { return 18 }
+pub fn ty_i8() int { return 19 }
+pub fn ty_u8() int { return 20 }
+pub fn ty_u32() int { return 21 }
+pub fn ty_nil() int { return 22 }
+pub fn ty_object() int { return 23 }
+pub fn ty_extern_handle() int { return 24 }
+pub fn ty_array() int { return 25 }
+
+// ---- Wire const tags ----
+pub fn const_i32() int { return 0 }
+pub fn const_bool() int { return 1 }
+pub fn const_i64() int { return 2 }
+pub fn const_u64() int { return 3 }
+pub fn const_f32() int { return 4 }
+pub fn const_f64() int { return 5 }
+pub fn const_char() int { return 6 }
+pub fn const_str() int { return 7 }
+pub fn const_i8() int { return 8 }
+pub fn const_u8() int { return 9 }
+pub fn const_u32() int { return 10 }
+pub fn const_nil() int { return 11 }
+
+// ---- Wire opcodes ----
+pub fn op_const() int { return 1 }
+pub fn op_copy() int { return 2 }
+pub fn op_bin() int { return 3 }
+pub fn op_un() int { return 4 }
+pub fn op_call() int { return 5 }
+pub fn op_trace() int { return 6 }
+pub fn op_field_get() int { return 7 }
+pub fn op_field_set() int { return 8 }
+pub fn op_aggregate() int { return 9 }
+pub fn op_clone() int { return 10 }
+pub fn op_move() int { return 11 }
+pub fn op_view() int { return 12 }
+pub fn op_mutref() int { return 13 }
+pub fn op_borrow_end() int { return 14 }
+pub fn op_drop() int { return 15 }
+pub fn op_str_len() int { return 19 }
+pub fn op_str_len_bytes() int { return 20 }
+pub fn op_str_char_at() int { return 21 }
+pub fn op_str_slice() int { return 22 }
+pub fn op_str_concat() int { return 23 }
+pub fn op_str_to_owned() int { return 24 }
+pub fn op_str_cmp() int { return 25 }
+pub fn op_char_to_codepoint() int { return 26 }
+pub fn op_char_from_codepoint() int { return 27 }
+pub fn op_field_move() int { return 28 }
+pub fn op_list_new() int { return 29 }
+pub fn op_list_len() int { return 30 }
+pub fn op_list_cap() int { return 31 }
+pub fn op_list_get() int { return 32 }
+pub fn op_list_push() int { return 33 }
+pub fn op_list_insert() int { return 34 }
+pub fn op_list_set() int { return 35 }
+pub fn op_list_remove() int { return 36 }
+pub fn op_list_field_get() int { return 37 }
+pub fn op_list_field_set() int { return 38 }
+pub fn op_variant_pack() int { return 39 }
+pub fn op_variant_disc() int { return 40 }
+pub fn op_variant_guard() int { return 41 }
+pub fn op_variant_project() int { return 42 }
+pub fn op_variant_switch() int { return 43 }
+pub fn op_list_place() int { return 44 }
+pub fn op_place_get() int { return 45 }
+pub fn op_place_set() int { return 46 }
+pub fn op_conv() int { return 58 }
+pub fn op_str_from_char() int { return 76 }
+pub fn op_list_field_view() int { return 87 }
+pub fn op_array_new() int { return 90 }
+
+// ---- Terminators ----
+pub fn term_jump() int { return 16 }
+pub fn term_branch() int { return 17 }
+pub fn term_return() int { return 18 }
+pub fn term_lang_fail() int { return 64 }
+pub fn term_invoke() int { return 80 }
+pub fn term_lang_fail_at() int { return 81 }
+pub fn term_raise() int { return 82 }
+
+// ---- Family capability helpers ----
+fn allows_data(fam int) bool {
+    return fam == 2 || fam == 3 || fam == 4 || fam == 5 || fam == 6 || fam == 8
+}
+
+fn allows_owned(fam int) bool {
+    return fam == 3 || fam == 4 || fam == 5 || fam == 6 || fam == 8
+}
+
+fn allows_collections(fam int) bool {
+    return fam == 4 || fam == 5 || fam == 6
+}
+
+fn allows_closures(fam int) bool {
+    return fam == 6
+}
+
+fn allows_dynamic(fam int) bool {
+    return fam == 3 || fam == 5 || fam == 6
+}
+
+fn allows_unit(fam int) bool {
+    return fam == 7 || fam == 8
+}
+
+fn expected_version(fam int) int {
+    if (fam == 1) { return 2 }
+    if (fam == 2) { return 1 }
+    if (fam == 3) { return 2 }
+    if (fam == 4) { return 3 }
+    if (fam == 5) { return 4 }
+    if (fam == 6) { return 5 }
+    if (fam == 7) { return 1 }
+    if (fam == 8) { return 1 }
+    if (fam == 9) { return 1 }
+    return -1
+}
+
+fn expected_profile(fam int) int {
+    if (fam == 1) { return 1 }
+    if (fam == 2) { return 2 }
+    if (fam == 3) { return 3 }
+    if (fam == 4) { return 4 }
+    if (fam == 5) { return 5 }
+    if (fam == 6) { return 6 }
+    if (fam == 7) { return 7 }
+    if (fam == 8) { return 8 }
+    if (fam == 9) { return 9 }
+    return -1
+}
+
+// ---- Overflow-free FNV-1a 64-bit verification (4 x 16-bit limbs) ----
+fn verify_fnv1a64(bytes List<int>, body_len int) bool {
+    var h0 = 8997i64
+    var h1 = 33826i64
+    var h2 = 40164i64
+    var h3 = 52210i64
+    var i = 0
+    for (i < body_len) {
+        let b = bytes.get(i).to(i64)
+        h0 = h0 ^ b
+        let t0 = h0 * 435i64
+        let r0 = t0 % 65536i64
+        let c1 = t0 / 65536i64
+        let t1 = h1 * 435i64 + c1
+        let r1 = t1 % 65536i64
+        let c2 = t1 / 65536i64
+        let t2 = h2 * 435i64 + h0 * 256i64 + c2
+        let r2 = t2 % 65536i64
+        let c3 = t2 / 65536i64
+        let t3 = h3 * 435i64 + h1 * 256i64 + c3
+        let r3 = t3 % 65536i64
+        h0 = r0
+        h1 = r1
+        h2 = r2
+        h3 = r3
+        i = i + 1
+    }
+    let w0 = (bytes.get(body_len) + bytes.get(body_len + 1) * 256).to(i64)
+    let w1 = (bytes.get(body_len + 2) + bytes.get(body_len + 3) * 256).to(i64)
+    let w2 = (bytes.get(body_len + 4) + bytes.get(body_len + 5) * 256).to(i64)
+    let w3 = (bytes.get(body_len + 6) + bytes.get(body_len + 7) * 256).to(i64)
+    return h0 == w0 && h1 == w1 && h2 == w2 && h3 == w3
+}
+
+// ---- Cursor helpers: cur[0] = pos, cur[1] = body_len, cur[2] = err ----
+fn cur_ok(cur List<int>) bool {
+    return cur.get(2) == 0
+}
+
+fn cur_fail(cur List<int>, code int) int {
+    if (cur.get(2) == 0) {
+        cur.set(2, code)
+    }
+    return 0
+}
+
+fn read_u8(bytes List<int>, cur List<int>) int {
+    if (!cur_ok(cur)) { return 0 }
+    let p = cur.get(0)
+    if (p + 1 > cur.get(1)) {
+        cur_fail(cur, err_truncated())
+        return 0
+    }
+    cur.set(0, p + 1)
+    return bytes.get(p)
+}
+
+fn read_u16(bytes List<int>, cur List<int>) int {
+    let b0 = read_u8(bytes, cur)
+    let b1 = read_u8(bytes, cur)
+    return b0 + b1 * 256
+}
+
+fn read_u32_i64(bytes List<int>, cur List<int>) i64 {
+    let b0 = read_u8(bytes, cur).to(i64)
+    let b1 = read_u8(bytes, cur).to(i64)
+    let b2 = read_u8(bytes, cur).to(i64)
+    let b3 = read_u8(bytes, cur).to(i64)
+    return b0 + b1 * 256i64 + b2 * 65536i64 + b3 * 16777216i64
+}
+
+fn read_u32_idx(bytes List<int>, cur List<int>) int {
+    let v = read_u32_i64(bytes, cur)
+    if (!cur_ok(cur)) { return 0 }
+    if (v > 2147483647i64) {
+        cur_fail(cur, err_truncated())
+        return 0
+    }
+    return v.to(i32)
+}
+
+fn read_i32_bits(bytes List<int>, cur List<int>) int {
+    let v = read_u32_i64(bytes, cur)
+    if (v >= 2147483648i64) {
+        return (v - 4294967296i64).to(i32)
+    }
+    return v.to(i32)
+}
+
+fn skip_bytes(bytes List<int>, cur List<int>, n int) int {
+    if (!cur_ok(cur)) { return 0 }
+    if (n < 0 || cur.get(0) + n > cur.get(1)) {
+        cur_fail(cur, err_truncated())
+        return 0
+    }
+    cur.set(0, cur.get(0) + n)
+    return 0
+}
+
+// Validate UTF-8 bytes and return Unicode scalar count (-1 if invalid UTF-8).
+pub fn utf8_scalar_count(bytes List<int>, start int, len int) int {
+    var i = 0
+    var count = 0
+    for (i < len) {
+        let b0 = bytes.get(start + i)
+        if (b0 < 128) {
+            i = i + 1
+            count = count + 1
+        } else {
+            if (b0 >= 194 && b0 <= 223) {
+                if (i + 1 >= len) { return -1 }
+                let b1 = bytes.get(start + i + 1)
+                if (b1 < 128 || b1 > 191) { return -1 }
+                i = i + 2
+                count = count + 1
+            } else {
+                if (b0 >= 224 && b0 <= 239) {
+                    if (i + 2 >= len) { return -1 }
+                    let b1 = bytes.get(start + i + 1)
+                    let b2 = bytes.get(start + i + 2)
+                    if (b1 < 128 || b1 > 191 || b2 < 128 || b2 > 191) { return -1 }
+                    if (b0 == 224 && b1 < 160) { return -1 }
+                    if (b0 == 237 && b1 >= 160) { return -1 }
+                    i = i + 3
+                    count = count + 1
+                } else {
+                    if (b0 >= 240 && b0 <= 244) {
+                        if (i + 3 >= len) { return -1 }
+                        let b1 = bytes.get(start + i + 1)
+                        let b2 = bytes.get(start + i + 2)
+                        let b3 = bytes.get(start + i + 3)
+                        if (b1 < 128 || b1 > 191 || b2 < 128 || b2 > 191 || b3 < 128 || b3 > 191) { return -1 }
+                        if (b0 == 240 && b1 < 144) { return -1 }
+                        if (b0 == 244 && b1 > 143) { return -1 }
+                        i = i + 4
+                        count = count + 1
+                    } else {
+                        return -1
+                    }
+                }
+            }
+        }
+    }
+    return count
+}
+
+fn push_type(types List<int>, tag int, info0 int, info1 int, info2 int) int {
+    types.push(tag)
+    types.push(info0)
+    types.push(info1)
+    types.push(info2)
+    return 0
+}
+
+fn push_const(consts List<int>, tag int, p0 int, p1 int, p2 int) int {
+    consts.push(tag)
+    consts.push(p0)
+    consts.push(p1)
+    consts.push(p2)
+    return 0
+}
+
+fn push_instr(instrs List<int>, op int, a int, b int, c int, d int, e int, f int, g int) int {
+    instrs.push(op)
+    instrs.push(a)
+    instrs.push(b)
+    instrs.push(c)
+    instrs.push(d)
+    instrs.push(e)
+    instrs.push(f)
+    instrs.push(g)
+    return 0
+}
+
+fn skip_env_decl(bytes List<int>, cur List<int>) int {
+    let flag = read_u8(bytes, cur)
+    if (!cur_ok(cur)) { return 0 }
+    if (flag == 0) { return 0 }
+    if (flag == 1) {
+        let n = read_u8(bytes, cur)
+        var i = 0
+        for (i < n && cur_ok(cur)) {
+            let _t = read_u32_idx(bytes, cur)
+            i = i + 1
+        }
+        return 0
+    }
+    cur_fail(cur, err_arity())
+    return 0
+}
+
+fn bytes_eq_ascii(bytes List<int>, start int, len int, text Str) bool {
+    if (len != text.len()) { return false }
+    var i = 0
+    for (i < len) {
+        if (bytes.get(start + i) != text.char_at(i).to_codepoint()) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+fn set_meta_err(meta List<int>, code int) int {
+    if (meta.len() == 0) {
+        var k = 0
+        for (k < 11) {
+            meta.push(0)
+            k = k + 1
+        }
+    }
+    meta.set(0, code)
+    return code
+}
+
+// Decode and structurally validate a raw ABC byte vector into flat tables.
+// Returns 0 on success, or a nonzero error code (also stored in meta[0]).
+pub fn decode_abc_bytes(
+    bytes List<int>,
+    meta List<int>,
+    types List<int>,
+    consts List<int>,
+    str_pool List<int>,
+    funcs List<int>,
+    slots List<int>,
+    blocks List<int>,
+    instrs List<int>,
+    aux List<int>
+) int {
+    var mk = 0
+    for (mk < 11) {
+        meta.push(0)
+        mk = mk + 1
+    }
+    meta.set(10, -1)
+
+    let total_len = bytes.len()
+    if (total_len > 8388608) {
+        return set_meta_err(meta, err_input_size())
+    }
+    // Fixed minimum: 4 magic + 2 ver + 2 prof + 2 flags + 2 res + 20 counts + 2 n_caps + 8 trailer = 42,
+    // Rust checks 4+2+2+2+2+20+8 = 40 first.
+    if (total_len < 40) {
+        return set_meta_err(meta, err_truncated())
+    }
+    let body_len = total_len - 8
+    if (!verify_fnv1a64(bytes, body_len)) {
+        return set_meta_err(meta, err_checksum())
+    }
+
+    var cur = List<int>.new()
+    cur.push(0)
+    cur.push(body_len)
+    cur.push(0)
+
+    let m0 = read_u8(bytes, cur)
+    let m1 = read_u8(bytes, cur)
+    let m2 = read_u8(bytes, cur)
+    let m3 = read_u8(bytes, cur)
+    let ver = read_u16(bytes, cur)
+    let prof = read_u16(bytes, cur)
+    let flags = read_u16(bytes, cur)
+    let reserved = read_u16(bytes, cur)
+    if (!cur_ok(cur)) {
+        return set_meta_err(meta, cur.get(2))
+    }
+
+    var fam = 0
+    var arrays_gen = false
+    if (m0 == 65 && m1 == 86 && m2 == 65 && m3 == 66) {
+        // AVAB
+        fam = fam_core()
+    } else {
+        if (m0 == 65 && m1 == 86 && m2 == 65 && m3 == 68) {
+            // AVAD
+            if (ver == 6) {
+                arrays_gen = true
+                if (prof == 4) { fam = fam_collections() }
+                else {
+                    if (prof == 6) { fam = fam_closures() }
+                    else {
+                        if (prof == 5) { fam = fam_dynamic() }
+                        else { fam = fam_data() }
+                    }
+                }
+            } else {
+                if (ver == 2) { fam = fam_owned() }
+                else {
+                    if (ver == 3) { fam = fam_collections() }
+                    else {
+                        if (ver == 5) { fam = fam_closures() }
+                        else {
+                            if (ver == 4) { fam = fam_dynamic() }
+                            else { fam = fam_data() }
+                        }
+                    }
+                }
+            }
+        } else {
+            if (m0 == 65 && m1 == 86 && m2 == 65 && m3 == 85) {
+                // AVAU
+                fam = fam_entry_unit()
+            } else {
+                if (m0 == 65 && m1 == 86 && m2 == 72 && m3 == 67) {
+                    // AVHC
+                    fam = fam_host_console()
+                } else {
+                    if (m0 == 65 && m1 == 86 && m2 == 70 && m3 == 73) {
+                        // AVFI
+                        fam = fam_foreign()
+                    } else {
+                        return set_meta_err(meta, err_magic())
+                    }
+                }
+            }
+        }
+    }
+
+    if (ver != expected_version(fam) && !(arrays_gen && ver == 6)) {
+        return set_meta_err(meta, err_version())
+    }
+    if (prof != expected_profile(fam)) {
+        return set_meta_err(meta, err_profile())
+    }
+    if (flags < 0 || flags > 3) {
+        return set_meta_err(meta, err_flags())
+    }
+    if (reserved != 0) {
+        return set_meta_err(meta, err_reserved())
+    }
+
+    var entry_kind = -1
+    if (allows_unit(fam)) {
+        let ek = read_u8(bytes, cur)
+        if (!cur_ok(cur)) { return set_meta_err(meta, cur.get(2)) }
+        if (ek != 0 && ek != 1) {
+            return set_meta_err(meta, err_entry_kind())
+        }
+        entry_kind = ek
+    }
+
+    let n_types = read_u32_idx(bytes, cur)
+    let n_consts = read_u32_idx(bytes, cur)
+    let n_imports = read_u32_idx(bytes, cur)
+    let n_funcs = read_u32_idx(bytes, cur)
+    let entry_fn = read_u32_idx(bytes, cur)
+    let n_caps = read_u16(bytes, cur)
+    if (!cur_ok(cur)) {
+        return set_meta_err(meta, cur.get(2))
+    }
+
+    let table_sum = n_types.to(i64) + n_consts.to(i64) + n_imports.to(i64) + n_funcs.to(i64)
+    if (table_sum > 65536i64) {
+        return set_meta_err(meta, err_table_entries())
+    }
+
+    var has_elem_view = false
+    var ci = 0
+    for (ci < n_caps && cur_ok(cur)) {
+        let clen = read_u16(bytes, cur)
+        let cstart = cur.get(0)
+        skip_bytes(bytes, cur, clen)
+        if (cur_ok(cur)) {
+            if (utf8_scalar_count(bytes, cstart, clen) < 0) {
+                return set_meta_err(meta, err_str_utf8())
+            }
+            if (bytes_eq_ascii(bytes, cstart, clen, "ac.age.elem-view.v1")) {
+                has_elem_view = true
+            }
+        }
+        ci = ci + 1
+    }
+    if (!cur_ok(cur)) { return set_meta_err(meta, cur.get(2)) }
+
+    let elem_view_owned = fam == fam_owned() && has_elem_view
+    let elem_view_coll = fam == fam_collections() && has_elem_view
+    var has_host_section = fam == fam_host_console() || fam == fam_closures() || fam == fam_owned() || elem_view_coll
+    if (fam == fam_dynamic() && cur.get(0) + 4 <= body_len) {
+        if (bytes.get(cur.get(0)) == 72 && bytes.get(cur.get(0) + 1) == 79 && bytes.get(cur.get(0) + 2) == 83 && bytes.get(cur.get(0) + 3) == 84) {
+            has_host_section = true
+        }
+    }
+    if (has_host_section) {
+        let h0 = read_u8(bytes, cur)
+        let h1 = read_u8(bytes, cur)
+        let h2 = read_u8(bytes, cur)
+        let h3 = read_u8(bytes, cur)
+        if (!cur_ok(cur)) { return set_meta_err(meta, cur.get(2)) }
+        if (h0 != 72 || h1 != 79 || h2 != 83 || h3 != 84) {
+            return set_meta_err(meta, err_host_section())
+        }
+        let n_hosts = read_u16(bytes, cur)
+        var hi = 0
+        for (hi < n_hosts && cur_ok(cur)) {
+            var fi = 0
+            for (fi < 3 && cur_ok(cur)) {
+                let flen = read_u16(bytes, cur)
+                if (flen > 128) { return set_meta_err(meta, err_host_section()) }
+                skip_bytes(bytes, cur, flen)
+                fi = fi + 1
+            }
+            let _sig = read_u32_idx(bytes, cur)
+            let _mcb = read_u32_i64(bytes, cur)
+            hi = hi + 1
+        }
+        if (!cur_ok(cur)) { return set_meta_err(meta, cur.get(2)) }
+    }
+
+    // ---- Decode Types ----
+    var ti = 0
+    for (ti < n_types && cur_ok(cur)) {
+        let tag = read_u8(bytes, cur)
+        if (!cur_ok(cur)) { break }
+        if (tag == ty_i32() || tag == ty_bool()) {
+            push_type(types, tag, 0, 0, 0)
+        } else {
+            if (tag == ty_fn()) {
+                let np = read_u32_idx(bytes, cur)
+                if (np > 255) { return set_meta_err(meta, err_arity()) }
+                let poff = aux.len()
+                var pi = 0
+                for (pi < np && cur_ok(cur)) {
+                    aux.push(read_u32_idx(bytes, cur))
+                    pi = pi + 1
+                }
+                let res_ty = read_u32_idx(bytes, cur)
+                push_type(types, tag, np, res_ty, poff)
+            } else {
+                if (tag == ty_closure() && allows_closures(fam)) {
+                    let np = read_u32_idx(bytes, cur)
+                    if (np > 255) { return set_meta_err(meta, err_arity()) }
+                    let poff = aux.len()
+                    var pi = 0
+                    for (pi < np && cur_ok(cur)) {
+                        aux.push(read_u32_idx(bytes, cur))
+                        pi = pi + 1
+                    }
+                    let res_ty = read_u32_idx(bytes, cur)
+                    push_type(types, tag, np, res_ty, poff)
+                } else {
+                    if ((tag == ty_i64() || tag == ty_u64() || tag == ty_f32() || tag == ty_f64() || tag == ty_i8() || tag == ty_u8() || tag == ty_u32()) && allows_data(fam)) {
+                        push_type(types, tag, 0, 0, 0)
+                    } else {
+                        if ((tag == ty_char() || tag == ty_str() || tag == ty_strview() || tag == ty_mutref()) && allows_owned(fam)) {
+                            push_type(types, tag, 0, 0, 0)
+                        } else {
+                            if ((tag == ty_record() && allows_data(fam)) || (tag == ty_recordview() && allows_owned(fam))) {
+                                let olen = read_u16(bytes, cur)
+                                skip_bytes(bytes, cur, olen)
+                                let nlen = read_u16(bytes, cur)
+                                skip_bytes(bytes, cur, nlen)
+                                let nfields = read_u16(bytes, cur)
+                                let foff = aux.len()
+                                var fi = 0
+                                for (fi < nfields && cur_ok(cur)) {
+                                    let flen = read_u16(bytes, cur)
+                                    skip_bytes(bytes, cur, flen)
+                                    let fty = read_u32_idx(bytes, cur)
+                                    aux.push(fty)
+                                    fi = fi + 1
+                                }
+                                push_type(types, tag, nfields, foff, 0)
+                            } else {
+                                if (tag == ty_list() && (allows_collections(fam) || elem_view_owned)) {
+                                    let elem_ty = read_u32_idx(bytes, cur)
+                                    push_type(types, tag, elem_ty, 0, 0)
+                                } else {
+                                    if (tag == ty_array() && arrays_gen) {
+                                        let elem_ty = read_u32_idx(bytes, cur)
+                                        let alen = read_u32_idx(bytes, cur)
+                                        push_type(types, tag, elem_ty, alen, 0)
+                                    } else {
+                                        if (tag == ty_place() && allows_collections(fam)) {
+                                            let elem_ty = read_u32_idx(bytes, cur)
+                                            push_type(types, tag, elem_ty, 0, 0)
+                                        } else {
+                                            if (tag == ty_variant() && allows_collections(fam)) {
+                                                let olen = read_u16(bytes, cur)
+                                                skip_bytes(bytes, cur, olen)
+                                                let nlen = read_u16(bytes, cur)
+                                                skip_bytes(bytes, cur, nlen)
+                                                let narms = read_u16(bytes, cur)
+                                                var ai = 0
+                                                for (ai < narms && cur_ok(cur)) {
+                                                    let alen = read_u16(bytes, cur)
+                                                    skip_bytes(bytes, cur, alen)
+                                                    let hp = read_u8(bytes, cur)
+                                                    if (hp == 1) {
+                                                        let _pt = read_u32_idx(bytes, cur)
+                                                    } else {
+                                                        if (hp != 0) { return set_meta_err(meta, err_type_tag()) }
+                                                    }
+                                                    ai = ai + 1
+                                                }
+                                                push_type(types, tag, narms, 0, 0)
+                                            } else {
+                                                if (tag == ty_unit() && (allows_unit(fam) || fam == fam_closures() || fam == fam_dynamic())) {
+                                                    push_type(types, tag, 0, 0, 0)
+                                                } else {
+                                                    if ((tag == ty_dyn() || tag == ty_nil()) && (allows_dynamic(fam) || elem_view_coll)) {
+                                                        push_type(types, tag, 0, 0, 0)
+                                                    } else {
+                                                        if (tag == ty_object() && (allows_dynamic(fam) || elem_view_coll)) {
+                                                            let elem_ty = read_u32_idx(bytes, cur)
+                                                            push_type(types, tag, elem_ty, 0, 0)
+                                                        } else {
+                                                            if (tag == ty_extern_handle() && allows_collections(fam)) {
+                                                                let olen = read_u16(bytes, cur)
+                                                                skip_bytes(bytes, cur, olen)
+                                                                let nlen = read_u16(bytes, cur)
+                                                                skip_bytes(bytes, cur, nlen)
+                                                                push_type(types, tag, 0, 0, 0)
+                                                            } else {
+                                                                return set_meta_err(meta, err_type_tag())
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        ti = ti + 1
+    }
+    if (!cur_ok(cur)) { return set_meta_err(meta, cur.get(2)) }
+
+    // ---- Decode Consts ----
+    var ki = 0
+    for (ki < n_consts && cur_ok(cur)) {
+        let tag = read_u8(bytes, cur)
+        if (!cur_ok(cur)) { break }
+        if (tag == const_i32()) {
+            let v = read_i32_bits(bytes, cur)
+            push_const(consts, tag, v, 0, 0)
+        } else {
+            if (tag == const_bool()) {
+                let b = read_u8(bytes, cur)
+                if (!cur_ok(cur)) { break }
+                if (b != 0 && b != 1) { return set_meta_err(meta, err_bool_const()) }
+                push_const(consts, tag, b, 0, 0)
+            } else {
+                if ((tag == const_i64() || tag == const_u64() || tag == const_f64()) && allows_data(fam)) {
+                    let lo = read_i32_bits(bytes, cur)
+                    let hi = read_i32_bits(bytes, cur)
+                    push_const(consts, tag, lo, hi, 0)
+                } else {
+                    if ((tag == const_f32() || tag == const_u32()) && allows_data(fam)) {
+                        let bits = read_i32_bits(bytes, cur)
+                        push_const(consts, tag, bits, 0, 0)
+                    } else {
+                        if (tag == const_i8() && allows_data(fam)) {
+                            let raw = read_u8(bytes, cur)
+                            var sv = raw
+                            if (raw >= 128) { sv = raw - 256 }
+                            push_const(consts, tag, sv, 0, 0)
+                        } else {
+                            if (tag == const_u8() && allows_data(fam)) {
+                                let raw = read_u8(bytes, cur)
+                                push_const(consts, tag, raw, 0, 0)
+                            } else {
+                                if (tag == const_nil()) {
+                                    push_const(consts, tag, 0, 0, 0)
+                                } else {
+                                    if (tag == const_char() && allows_owned(fam)) {
+                                        let cp64 = read_u32_i64(bytes, cur)
+                                        if (!cur_ok(cur)) { break }
+                                        if (cp64 > 1114111i64 || (cp64 >= 55296i64 && cp64 <= 57343i64)) {
+                                            return set_meta_err(meta, err_char_domain())
+                                        }
+                                        push_const(consts, tag, cp64.to(i32), 0, 0)
+                                    } else {
+                                        if (tag == const_str() && allows_owned(fam)) {
+                                            let slen = read_u32_idx(bytes, cur)
+                                            let sstart = cur.get(0)
+                                            skip_bytes(bytes, cur, slen)
+                                            if (!cur_ok(cur)) { break }
+                                            let scount = utf8_scalar_count(bytes, sstart, slen)
+                                            if (scount < 0) {
+                                                return set_meta_err(meta, err_str_utf8())
+                                            }
+                                            let pool_off = str_pool.len()
+                                            var bi = 0
+                                            for (bi < slen) {
+                                                str_pool.push(bytes.get(sstart + bi))
+                                                bi = bi + 1
+                                            }
+                                            push_const(consts, tag, pool_off, slen, scount)
+                                        } else {
+                                            return set_meta_err(meta, err_const_tag())
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        ki = ki + 1
+    }
+    if (!cur_ok(cur)) { return set_meta_err(meta, cur.get(2)) }
+
+    // ---- Decode Imports ----
+    var ii = 0
+    for (ii < n_imports && cur_ok(cur)) {
+        let slen = read_u16(bytes, cur)
+        let sstart = cur.get(0)
+        skip_bytes(bytes, cur, slen)
+        if (!cur_ok(cur)) { break }
+        if (utf8_scalar_count(bytes, sstart, slen) < 0) {
+            return set_meta_err(meta, err_str_utf8())
+        }
+        let eff = read_u8(bytes, cur)
+        if (!cur_ok(cur)) { break }
+        if (eff != 0 && eff != 1) { return set_meta_err(meta, err_effect()) }
+        let _sig = read_u32_idx(bytes, cur)
+        if (fam == fam_closures()) {
+            skip_env_decl(bytes, cur)
+        }
+        ii = ii + 1
+    }
+    if (!cur_ok(cur)) { return set_meta_err(meta, cur.get(2)) }
+
+    // ---- Decode Functions ----
+    var fi = 0
+    for (fi < n_funcs && cur_ok(cur)) {
+        let sig = read_u32_idx(bytes, cur)
+        let nlen = read_u16(bytes, cur)
+        let nstart = cur.get(0)
+        skip_bytes(bytes, cur, nlen)
+        if (!cur_ok(cur)) { break }
+        if (utf8_scalar_count(bytes, nstart, nlen) < 0) {
+            return set_meta_err(meta, err_str_utf8())
+        }
+        let name_off = str_pool.len()
+        var ni = 0
+        for (ni < nlen) {
+            str_pool.push(bytes.get(nstart + ni))
+            ni = ni + 1
+        }
+
+        let n_slots = read_u32_idx(bytes, cur)
+        let slot_off = slots.len() / 2
+        var fn_probe = n_slots
+        var si = 0
+        for (si < n_slots && cur_ok(cur)) {
+            let sk = read_u8(bytes, cur)
+            if (!cur_ok(cur)) { break }
+            if (sk < 0 || sk > 2) { return set_meta_err(meta, err_slot_kind()) }
+            let sty = read_u32_idx(bytes, cur)
+            slots.push(sk)
+            slots.push(sty)
+            si = si + 1
+        }
+
+        let fn_entry_blk = read_u32_idx(bytes, cur)
+        let n_blocks = read_u32_idx(bytes, cur)
+        fn_probe = fn_probe + n_blocks
+        let block_off = blocks.len() / 8
+
+        var bi = 0
+        for (bi < n_blocks && cur_ok(cur)) {
+            let n_instrs = read_u32_idx(bytes, cur)
+            fn_probe = fn_probe + n_instrs
+            if (fn_probe > 65536) {
+                return set_meta_err(meta, err_table_entries())
+            }
+            let instr_off = instrs.len() / 8
+            var ki2 = 0
+            for (ki2 < n_instrs && cur_ok(cur)) {
+                let op = read_u8(bytes, cur)
+                if (!cur_ok(cur)) { break }
+                let rc = decode_one_instr(bytes, cur, fam, arrays_gen, elem_view_owned, op, instrs, aux)
+                if (rc != 0) { return set_meta_err(meta, rc) }
+                ki2 = ki2 + 1
+            }
+            if (!cur_ok(cur)) { break }
+            let ttag = read_u8(bytes, cur)
+            if (!cur_ok(cur)) { break }
+            var ta = 0
+            var tb = 0
+            var tc = 0
+            var td = 0
+            var te = 0
+            if (ttag == term_jump()) {
+                ta = read_u32_idx(bytes, cur)
+            } else {
+                if (ttag == term_branch()) {
+                    ta = read_u32_idx(bytes, cur)
+                    tb = read_u32_idx(bytes, cur)
+                    tc = read_u32_idx(bytes, cur)
+                } else {
+                    if (ttag == term_return()) {
+                        ta = read_u32_idx(bytes, cur)
+                    } else {
+                        if (ttag == term_lang_fail()) {
+                            ta = read_u32_idx(bytes, cur)
+                        } else {
+                            if (ttag == term_lang_fail_at()) {
+                                ta = read_u32_idx(bytes, cur)
+                                tb = read_u32_idx(bytes, cur)
+                                tc = read_u32_idx(bytes, cur)
+                            } else {
+                                if (ttag == term_invoke()) {
+                                    ta = read_u32_idx(bytes, cur)
+                                    tb = read_u32_idx(bytes, cur)
+                                    tc = read_u32_idx(bytes, cur)
+                                } else {
+                                    if (ttag == term_raise()) {
+                                        ta = read_u32_idx(bytes, cur)
+                                        tb = read_u32_idx(bytes, cur)
+                                        tc = read_u32_idx(bytes, cur)
+                                        td = read_u32_idx(bytes, cur)
+                                        te = read_u32_idx(bytes, cur)
+                                    } else {
+                                        return set_meta_err(meta, err_term_opcode())
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            blocks.push(instr_off)
+            blocks.push(n_instrs)
+            blocks.push(ttag)
+            blocks.push(ta)
+            blocks.push(tb)
+            blocks.push(tc)
+            blocks.push(td)
+            blocks.push(te)
+            bi = bi + 1
+        }
+        if (!cur_ok(cur)) { break }
+        if (fam == fam_closures()) {
+            skip_env_decl(bytes, cur)
+        }
+        funcs.push(sig)
+        funcs.push(name_off)
+        funcs.push(nlen)
+        funcs.push(slot_off)
+        funcs.push(n_slots)
+        funcs.push(fn_entry_blk)
+        funcs.push(block_off)
+        funcs.push(n_blocks)
+        fi = fi + 1
+    }
+    if (!cur_ok(cur)) { return set_meta_err(meta, cur.get(2)) }
+
+    // ---- Source-map sidecar (flag bit 0) ----
+    if (flags % 2 == 1) {
+        let sc_len = read_u32_idx(bytes, cur)
+        let sc_start = cur.get(0)
+        skip_bytes(bytes, cur, sc_len)
+        if (!cur_ok(cur)) { return set_meta_err(meta, cur.get(2)) }
+        // Validate exact sidecar structure matches function count.
+        var sc_pos = sc_start
+        let sc_end = sc_start + sc_len
+        var sf = 0
+        for (sf < n_funcs) {
+            if (sc_pos + 12 > sc_end) { return set_meta_err(meta, err_truncated()) }
+            let nspans_i64 = bytes.get(sc_pos + 8).to(i64) + bytes.get(sc_pos + 9).to(i64) * 256i64 + bytes.get(sc_pos + 10).to(i64) * 65536i64 + bytes.get(sc_pos + 11).to(i64) * 16777216i64
+            let need = sc_pos.to(i64) + 12i64 + nspans_i64 * 16i64
+            if (need > sc_end.to(i64)) { return set_meta_err(meta, err_truncated()) }
+            sc_pos = need.to(i32)
+            sf = sf + 1
+        }
+        if (sc_pos != sc_end) {
+            return set_meta_err(meta, err_sidecar_trailing())
+        }
+    }
+
+    if (cur.get(0) != body_len) {
+        return set_meta_err(meta, err_trailing())
+    }
+
+    meta.set(0, 0)
+    meta.set(1, fam)
+    meta.set(2, ver)
+    meta.set(3, prof)
+    meta.set(4, flags)
+    meta.set(5, entry_fn)
+    meta.set(6, n_types)
+    meta.set(7, n_consts)
+    meta.set(8, n_imports)
+    meta.set(9, n_funcs)
+    meta.set(10, entry_kind)
+
+    // ---- Post-decode structural bounds validation (pre-execution fail-closed) ----
+    let vrc = validate_structure(meta, types, consts, funcs, slots, blocks, instrs, aux)
+    if (vrc != 0) {
+        return set_meta_err(meta, vrc)
+    }
+    return 0
+}
+
+fn decode_one_instr(
+    bytes List<int>,
+    cur List<int>,
+    fam int,
+    arrays_gen bool,
+    elem_view_owned bool,
+    op int,
+    instrs List<int>,
+    aux List<int>
+) int {
+    if (op == op_const() || op == op_copy()) {
+        let dst = read_u32_idx(bytes, cur)
+        let src = read_u32_idx(bytes, cur)
+        push_instr(instrs, op, dst, src, 0, 0, 0, 0, 0)
+        return 0
+    }
+    if (op == op_bin()) {
+        let sub = read_u8(bytes, cur)
+        if (!cur_ok(cur)) { return cur.get(2) }
+        var nop = 0
+        var nty = 0
+        if (sub < 1 || sub > 11) {
+            if (sub == 12 && allows_data(fam)) {
+                nop = read_u8(bytes, cur)
+                nty = read_u8(bytes, cur)
+                if (!cur_ok(cur)) { return cur.get(2) }
+                if (nop < 1 || nop > 16 || nty < 1 || nty > 8) { return err_bin_subop() }
+            } else {
+                return err_bin_subop()
+            }
+        }
+        let dst = read_u32_idx(bytes, cur)
+        let lhs = read_u32_idx(bytes, cur)
+        let rhs = read_u32_idx(bytes, cur)
+        push_instr(instrs, op, dst, lhs, rhs, sub, nop, nty, 0)
+        return 0
+    }
+    if (op == op_un()) {
+        let sub = read_u8(bytes, cur)
+        if (!cur_ok(cur)) { return cur.get(2) }
+        var nty = 0
+        if (sub != 1 && sub != 2) {
+            if (sub == 3 && allows_data(fam)) {
+                nty = read_u8(bytes, cur)
+                if (!cur_ok(cur)) { return cur.get(2) }
+                if (nty < 1 || nty > 8) { return err_un_subop() }
+            } else {
+                return err_un_subop()
+            }
+        }
+        let dst = read_u32_idx(bytes, cur)
+        let operand = read_u32_idx(bytes, cur)
+        push_instr(instrs, op, dst, operand, 0, sub, nty, 0, 0)
+        return 0
+    }
+    if (op == op_conv() && allows_data(fam)) {
+        let dst = read_u32_idx(bytes, cur)
+        let src = read_u32_idx(bytes, cur)
+        push_instr(instrs, op, dst, src, 0, 0, 0, 0, 0)
+        return 0
+    }
+    if (op == op_call()) {
+        let ck = read_u8(bytes, cur)
+        if (!cur_ok(cur)) { return cur.get(2) }
+        if (ck != 0 && ck != 1) { return err_callee_kind() }
+        let callee = read_u32_idx(bytes, cur)
+        let dst = read_u32_idx(bytes, cur)
+        let nargs = read_u8(bytes, cur)
+        let aoff = aux.len()
+        var ai = 0
+        for (ai < nargs && cur_ok(cur)) {
+            aux.push(read_u32_idx(bytes, cur))
+            ai = ai + 1
+        }
+        push_instr(instrs, op, dst, callee, ck, nargs, aoff, 0, 0)
+        return 0
+    }
+    if (op == op_trace()) {
+        let ev = read_u8(bytes, cur)
+        if (!cur_ok(cur)) { return cur.get(2) }
+        if (ev != 1 && ev != 2) { return err_opcode() }
+        push_instr(instrs, op, ev, 0, 0, 0, 0, 0, 0)
+        return 0
+    }
+    if (op == op_field_get() && allows_data(fam)) {
+        let dst = read_u32_idx(bytes, cur)
+        let base = read_u32_idx(bytes, cur)
+        let plen = read_u16(bytes, cur)
+        let poff = aux.len()
+        var pi = 0
+        for (pi < plen && cur_ok(cur)) {
+            aux.push(read_u16(bytes, cur))
+            pi = pi + 1
+        }
+        push_instr(instrs, op, dst, base, poff, plen, 0, 0, 0)
+        return 0
+    }
+    if (op == op_field_set() && allows_data(fam)) {
+        let root = read_u32_idx(bytes, cur)
+        let plen = read_u16(bytes, cur)
+        let poff = aux.len()
+        var pi = 0
+        for (pi < plen && cur_ok(cur)) {
+            aux.push(read_u16(bytes, cur))
+            pi = pi + 1
+        }
+        let val_slot = read_u32_idx(bytes, cur)
+        push_instr(instrs, op, root, val_slot, poff, plen, 0, 0, 0)
+        return 0
+    }
+    if (op == op_aggregate() && allows_data(fam)) {
+        let dst = read_u32_idx(bytes, cur)
+        let rty = read_u32_idx(bytes, cur)
+        let nops = read_u16(bytes, cur)
+        let ooff = aux.len()
+        var oi = 0
+        for (oi < nops && cur_ok(cur)) {
+            aux.push(read_u32_idx(bytes, cur))
+            oi = oi + 1
+        }
+        push_instr(instrs, op, dst, rty, ooff, nops, 0, 0, 0)
+        return 0
+    }
+    if ((op == op_clone() || op == op_move() || op == op_view() || op == op_mutref() || op == op_str_len() || op == op_str_len_bytes() || op == op_str_to_owned() || op == op_str_from_char() || op == op_char_to_codepoint() || op == op_char_from_codepoint()) && allows_owned(fam)) {
+        let dst = read_u32_idx(bytes, cur)
+        let src = read_u32_idx(bytes, cur)
+        push_instr(instrs, op, dst, src, 0, 0, 0, 0, 0)
+        return 0
+    }
+    if ((op == op_borrow_end() || op == op_drop()) && allows_owned(fam)) {
+        let slot = read_u32_idx(bytes, cur)
+        push_instr(instrs, op, slot, 0, 0, 0, 0, 0, 0)
+        return 0
+    }
+    if ((op == op_str_char_at() || op == op_str_concat()) && allows_owned(fam)) {
+        let dst = read_u32_idx(bytes, cur)
+        let lhs = read_u32_idx(bytes, cur)
+        let rhs = read_u32_idx(bytes, cur)
+        push_instr(instrs, op, dst, lhs, rhs, 0, 0, 0, 0)
+        return 0
+    }
+    if (op == op_str_slice() && allows_owned(fam)) {
+        let dst = read_u32_idx(bytes, cur)
+        let vslot = read_u32_idx(bytes, cur)
+        let start = read_u32_idx(bytes, cur)
+        let end = read_u32_idx(bytes, cur)
+        push_instr(instrs, op, dst, vslot, start, end, 0, 0, 0)
+        return 0
+    }
+    if (op == op_str_cmp() && allows_owned(fam)) {
+        let sub = read_u8(bytes, cur)
+        if (!cur_ok(cur)) { return cur.get(2) }
+        if (sub != 1 && sub != 2) { return err_opcode() }
+        let dst = read_u32_idx(bytes, cur)
+        let lhs = read_u32_idx(bytes, cur)
+        let rhs = read_u32_idx(bytes, cur)
+        push_instr(instrs, op, dst, lhs, rhs, sub, 0, 0, 0)
+        return 0
+    }
+    if (op == op_field_move() && allows_owned(fam)) {
+        let dst = read_u32_idx(bytes, cur)
+        let root = read_u32_idx(bytes, cur)
+        let plen = read_u16(bytes, cur)
+        let poff = aux.len()
+        var pi = 0
+        for (pi < plen && cur_ok(cur)) {
+            aux.push(read_u16(bytes, cur))
+            pi = pi + 1
+        }
+        push_instr(instrs, op, dst, root, poff, plen, 0, 0, 0)
+        return 0
+    }
+    if (op == op_array_new() && arrays_gen) {
+        let dst = read_u32_idx(bytes, cur)
+        let aty = read_u32_idx(bytes, cur)
+        let count = read_u32_idx(bytes, cur)
+        if (count > 65536) { return err_arity() }
+        let eoff = aux.len()
+        var ei = 0
+        for (ei < count && cur_ok(cur)) {
+            aux.push(read_u32_idx(bytes, cur))
+            ei = ei + 1
+        }
+        push_instr(instrs, op, dst, aty, eoff, count, 0, 0, 0)
+        return 0
+    }
+    if ((op == op_list_new() || op == op_list_get() || op == op_list_insert() || op == op_list_set() || op == op_list_remove() || op == op_list_place()) && (allows_collections(fam) || elem_view_owned)) {
+        let a = read_u32_idx(bytes, cur)
+        let b = read_u32_idx(bytes, cur)
+        let c = read_u32_idx(bytes, cur)
+        push_instr(instrs, op, a, b, c, 0, 0, 0, 0)
+        return 0
+    }
+    if ((op == op_list_len() || op == op_list_cap() || op == op_list_push()) && (allows_collections(fam) || elem_view_owned)) {
+        let a = read_u32_idx(bytes, cur)
+        let b = read_u32_idx(bytes, cur)
+        push_instr(instrs, op, a, b, 0, 0, 0, 0, 0)
+        return 0
+    }
+    if ((op == op_place_get() || op == op_place_set() || op == op_variant_disc()) && allows_collections(fam)) {
+        let a = read_u32_idx(bytes, cur)
+        let b = read_u32_idx(bytes, cur)
+        push_instr(instrs, op, a, b, 0, 0, 0, 0, 0)
+        return 0
+    }
+    if ((op == op_variant_guard() || op == op_variant_project()) && allows_collections(fam)) {
+        let a = read_u32_idx(bytes, cur)
+        let b = read_u32_idx(bytes, cur)
+        let c = read_u32_idx(bytes, cur)
+        push_instr(instrs, op, a, b, c, 0, 0, 0, 0)
+        return 0
+    }
+    if (op == op_variant_pack() && allows_collections(fam)) {
+        let dst = read_u32_idx(bytes, cur)
+        let vty = read_u32_idx(bytes, cur)
+        let disc = read_u32_idx(bytes, cur)
+        let hp = read_u8(bytes, cur)
+        if (!cur_ok(cur)) { return cur.get(2) }
+        var pslot = 0
+        if (hp == 1) {
+            pslot = read_u32_idx(bytes, cur)
+        } else {
+            if (hp != 0) { return err_opcode() }
+        }
+        push_instr(instrs, op, dst, vty, disc, hp, pslot, 0, 0)
+        return 0
+    }
+    if (op == op_variant_switch() && allows_collections(fam)) {
+        let root = read_u32_idx(bytes, cur)
+        let disc = read_u32_idx(bytes, cur)
+        let hp = read_u8(bytes, cur)
+        if (!cur_ok(cur)) { return cur.get(2) }
+        var pslot = 0
+        if (hp == 1) {
+            pslot = read_u32_idx(bytes, cur)
+        } else {
+            if (hp != 0) { return err_opcode() }
+        }
+        push_instr(instrs, op, root, disc, hp, pslot, 0, 0, 0)
+        return 0
+    }
+    if ((op == op_list_field_get() || op == op_list_field_view() || (op == 55 && fam == fam_collections())) && allows_collections(fam)) {
+        let dst = read_u32_idx(bytes, cur)
+        let base = read_u32_idx(bytes, cur)
+        let idx = read_u32_idx(bytes, cur)
+        let plen = read_u16(bytes, cur)
+        let poff = aux.len()
+        var pi = 0
+        for (pi < plen && cur_ok(cur)) {
+            aux.push(read_u16(bytes, cur))
+            pi = pi + 1
+        }
+        var norm_op = op
+        if (op == 55) { norm_op = op_list_field_view() }
+        push_instr(instrs, norm_op, dst, base, idx, plen, poff, 0, 0)
+        return 0
+    }
+    if (op == op_list_field_set() && allows_collections(fam)) {
+        let root = read_u32_idx(bytes, cur)
+        let idx = read_u32_idx(bytes, cur)
+        let plen = read_u16(bytes, cur)
+        let poff = aux.len()
+        var pi = 0
+        for (pi < plen && cur_ok(cur)) {
+            aux.push(read_u16(bytes, cur))
+            pi = pi + 1
+        }
+        let val_slot = read_u32_idx(bytes, cur)
+        push_instr(instrs, op, root, idx, val_slot, plen, poff, 0, 0)
+        return 0
+    }
+    return err_opcode()
+}
+
+fn validate_structure(
+    meta List<int>,
+    types List<int>,
+    consts List<int>,
+    funcs List<int>,
+    slots List<int>,
+    blocks List<int>,
+    instrs List<int>,
+    aux List<int>
+) int {
+    let n_types = meta.get(6)
+    let n_consts = meta.get(7)
+    let n_funcs = meta.get(9)
+    let entry_fn = meta.get(5)
+    if (n_funcs <= 0 || entry_fn < 0 || entry_fn >= n_funcs) {
+        return err_entry_bounds()
+    }
+    var fi = 0
+    for (fi < n_funcs) {
+        let fbase = fi * 8
+        let sig = funcs.get(fbase)
+        let slot_off = funcs.get(fbase + 3)
+        let n_slots = funcs.get(fbase + 4)
+        let entry_blk = funcs.get(fbase + 5)
+        let block_off = funcs.get(fbase + 6)
+        let n_blocks = funcs.get(fbase + 7)
+        if (sig < 0 || sig >= n_types) { return err_type_bounds() }
+        if (n_blocks <= 0 || entry_blk < 0 || entry_blk >= n_blocks) { return err_block_bounds() }
+        var si = 0
+        for (si < n_slots) {
+            let sty = slots.get((slot_off + si) * 2 + 1)
+            if (sty < 0 || sty >= n_types) { return err_type_bounds() }
+            si = si + 1
+        }
+        var bi = 0
+        for (bi < n_blocks) {
+            let bbase = (block_off + bi) * 8
+            let ioff = blocks.get(bbase)
+            let ni = blocks.get(bbase + 1)
+            let ttag = blocks.get(bbase + 2)
+            let ta = blocks.get(bbase + 3)
+            let tb = blocks.get(bbase + 4)
+            let tc = blocks.get(bbase + 5)
+
+            // Validate terminator bounds before execution.
+            if (ttag == term_jump()) {
+                if (ta < 0 || ta >= n_blocks) { return err_block_bounds() }
+            } else {
+                if (ttag == term_branch()) {
+                    if (ta < 0 || ta >= n_slots) { return err_slot_bounds() }
+                    if (tb < 0 || tb >= n_blocks || tc < 0 || tc >= n_blocks) { return err_block_bounds() }
+                } else {
+                    if (ttag == term_return()) {
+                        if (ta < 0 || ta >= n_slots) { return err_slot_bounds() }
+                    }
+                }
+            }
+
+            // Validate every instruction's index bounds.
+            var ki = 0
+            for (ki < ni) {
+                let ibase = (ioff + ki) * 8
+                let op = instrs.get(ibase)
+                let a = instrs.get(ibase + 1)
+                let b = instrs.get(ibase + 2)
+                let c = instrs.get(ibase + 3)
+                let d = instrs.get(ibase + 4)
+                let e = instrs.get(ibase + 5)
+                if (op == op_const()) {
+                    if (a < 0 || a >= n_slots) { return err_slot_bounds() }
+                    if (b < 0 || b >= n_consts) { return err_const_bounds() }
+                } else {
+                    if (op == op_copy() || op == op_clone() || op == op_move() || op == op_view() || op == op_mutref() || op == op_conv() || op == op_un() || op == op_str_len() || op == op_str_len_bytes() || op == op_str_to_owned() || op == op_str_from_char() || op == op_char_to_codepoint() || op == op_char_from_codepoint() || op == op_list_len() || op == op_list_cap() || op == op_list_push() || op == op_place_get() || op == op_place_set() || op == op_variant_disc()) {
+                        if (a < 0 || a >= n_slots || b < 0 || b >= n_slots) { return err_slot_bounds() }
+                    } else {
+                        if (op == op_bin() || op == op_str_char_at() || op == op_str_concat() || op == op_str_cmp() || op == op_list_get() || op == op_list_set() || op == op_list_insert() || op == op_list_remove() || op == op_list_place()) {
+                            if (a < 0 || a >= n_slots || b < 0 || b >= n_slots || c < 0 || c >= n_slots) { return err_slot_bounds() }
+                        } else {
+                            if (op == op_str_slice()) {
+                                if (a < 0 || a >= n_slots || b < 0 || b >= n_slots || c < 0 || c >= n_slots || d < 0 || d >= n_slots) { return err_slot_bounds() }
+                            } else {
+                                if (op == op_call()) {
+                                    if (a < 0 || a >= n_slots) { return err_slot_bounds() }
+                                    if (c == 0 && (b < 0 || b >= n_funcs)) { return err_func_bounds() }
+                                    var ai = 0
+                                    for (ai < d) {
+                                        let aslot = aux.get(e + ai)
+                                        if (aslot < 0 || aslot >= n_slots) { return err_slot_bounds() }
+                                        ai = ai + 1
+                                    }
+                                } else {
+                                    if (op == op_aggregate() || op == op_array_new()) {
+                                        if (a < 0 || a >= n_slots) { return err_slot_bounds() }
+                                        if (b < 0 || b >= n_types) { return err_type_bounds() }
+                                        var oi = 0
+                                        for (oi < d) {
+                                            let oslot = aux.get(c + oi)
+                                            if (oslot < 0 || oslot >= n_slots) { return err_slot_bounds() }
+                                            oi = oi + 1
+                                        }
+                                    } else {
+                                        if (op == op_field_get() || op == op_field_set() || op == op_field_move()) {
+                                            if (a < 0 || a >= n_slots || b < 0 || b >= n_slots) { return err_slot_bounds() }
+                                        } else {
+                                            if (op == op_list_new()) {
+                                                if (a < 0 || a >= n_slots) { return err_slot_bounds() }
+                                                if (b < 0 || b >= n_types) { return err_type_bounds() }
+                                            } else {
+                                                if (op == op_borrow_end() || op == op_drop()) {
+                                                    if (a < 0 || a >= n_slots) { return err_slot_bounds() }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                ki = ki + 1
+            }
+            bi = bi + 1
+        }
+        fi = fi + 1
+    }
+    return 0
+}
+
+// Find function index by ASCII/UTF-8 name, or -1 if absent.
+pub fn find_func_by_name(meta List<int>, funcs List<int>, str_pool List<int>, target Str) int {
+    let n_funcs = meta.get(9)
+    var fi = 0
+    for (fi < n_funcs) {
+        let off = funcs.get(fi * 8 + 1)
+        let len = funcs.get(fi * 8 + 2)
+        if (bytes_eq_ascii(str_pool, off, len, target.clone())) {
+            return fi
+        }
+        fi = fi + 1
+    }
+    return -1
+}

@@ -1,0 +1,1976 @@
+// Pure Auto AAV bytecode execution engine (PLAN-1498 / M7 A3).
+// Dispatches decoded ABC instructions with exact Rust `ace-av` overflow,
+// div-by-zero, shift-range, bounds, call-depth, and deterministic fuel traps.
+// Cleans up every frame and owned allocation on all exits (LIVE_ALLOCS == 0).
+
+use app.abc_decode.ty_i8
+use app.abc_decode.ty_u8
+use app.abc_decode.ty_i32
+use app.abc_decode.ty_u32
+use app.abc_decode.ty_i64
+use app.abc_decode.ty_u64
+use app.abc_decode.ty_strview
+use app.abc_decode.ty_str
+use app.abc_decode.ty_record
+use app.abc_decode.ty_list
+use app.abc_decode.ty_variant
+use app.abc_decode.const_i32
+use app.abc_decode.const_bool
+use app.abc_decode.const_i64
+use app.abc_decode.const_u64
+use app.abc_decode.const_f32
+use app.abc_decode.const_f64
+use app.abc_decode.const_char
+use app.abc_decode.const_str
+use app.abc_decode.const_i8
+use app.abc_decode.const_u8
+use app.abc_decode.const_u32
+use app.abc_decode.const_nil
+use app.abc_decode.op_const
+use app.abc_decode.op_copy
+use app.abc_decode.op_bin
+use app.abc_decode.op_un
+use app.abc_decode.op_call
+use app.abc_decode.op_trace
+use app.abc_decode.op_field_get
+use app.abc_decode.op_field_set
+use app.abc_decode.op_aggregate
+use app.abc_decode.op_clone
+use app.abc_decode.op_move
+use app.abc_decode.op_view
+use app.abc_decode.op_mutref
+use app.abc_decode.op_borrow_end
+use app.abc_decode.op_drop
+use app.abc_decode.op_str_len
+use app.abc_decode.op_str_len_bytes
+use app.abc_decode.op_str_char_at
+use app.abc_decode.op_str_slice
+use app.abc_decode.op_str_concat
+use app.abc_decode.op_str_to_owned
+use app.abc_decode.op_str_from_char
+use app.abc_decode.op_str_cmp
+use app.abc_decode.op_char_to_codepoint
+use app.abc_decode.op_char_from_codepoint
+use app.abc_decode.op_field_move
+use app.abc_decode.op_list_new
+use app.abc_decode.op_array_new
+use app.abc_decode.op_list_len
+use app.abc_decode.op_list_cap
+use app.abc_decode.op_list_get
+use app.abc_decode.op_list_push
+use app.abc_decode.op_list_insert
+use app.abc_decode.op_list_set
+use app.abc_decode.op_list_remove
+use app.abc_decode.op_list_field_get
+use app.abc_decode.op_list_field_set
+use app.abc_decode.op_list_field_view
+use app.abc_decode.op_variant_pack
+use app.abc_decode.op_variant_disc
+use app.abc_decode.op_variant_guard
+use app.abc_decode.op_variant_project
+use app.abc_decode.op_variant_switch
+use app.abc_decode.op_list_place
+use app.abc_decode.op_place_get
+use app.abc_decode.op_place_set
+use app.abc_decode.op_conv
+use app.abc_decode.term_jump
+use app.abc_decode.term_branch
+use app.abc_decode.term_return
+use app.abc_decode.term_lang_fail
+use app.abc_decode.term_lang_fail_at
+
+use app.value.v_uninit
+use app.value.v_i32
+use app.value.v_bool
+use app.value.v_unit
+use app.value.v_i64
+use app.value.v_u64
+use app.value.v_i8
+use app.value.v_u8
+use app.value.v_u32
+use app.value.v_char
+use app.value.v_f32
+use app.value.v_f64
+use app.value.v_str
+use app.value.v_strview
+use app.value.v_record
+use app.value.v_list
+use app.value.v_variant
+use app.value.v_nil
+use app.value.v_mutref
+use app.value.v_place
+use app.value.unpack_i64
+use app.value.pack_i64_lo
+use app.value.pack_i64_hi
+use app.value.u32_to_i64
+use app.value.i64_to_u32_bits
+use app.value.heap_init
+use app.value.heap_live
+use app.value.heap_alloc_str
+use app.value.heap_alloc_view
+use app.value.heap_alloc_rec
+use app.value.heap_alloc_list
+use app.value.heap_alloc_variant
+use app.value.val_retain
+use app.value.val_release
+use app.value.frame_push
+use app.value.slot_set
+use app.value.frame_pop_and_cleanup
+use app.value.cleanup_all_frames
+use app.value.format_value
+
+// ---- Trap code IDs ----
+pub fn trap_none() int { return 0 }
+pub fn trap_int_overflow() int { return 1 }
+pub fn trap_div_by_zero() int { return 2 }
+pub fn trap_div_overflow() int { return 3 }
+pub fn trap_rem_overflow() int { return 4 }
+pub fn trap_shift_range() int { return 5 }
+pub fn trap_list_index() int { return 6 }
+pub fn trap_str_index() int { return 7 }
+pub fn trap_char_invalid() int { return 8 }
+pub fn trap_stale_place() int { return 9 }
+pub fn trap_variant_branch() int { return 10 }
+pub fn trap_fuel_exhausted() int { return 11 }
+pub fn trap_frames() int { return 12 }
+pub fn trap_unsupported() int { return 13 }
+pub fn trap_lang_fail() int { return 14 }
+
+pub fn trap_code_str(code int) Str {
+    if (code == 1) { return "av.trap.int-overflow" }
+    if (code == 2) { return "av.trap.div-by-zero" }
+    if (code == 3) { return "av.trap.div-overflow" }
+    if (code == 4) { return "av.trap.rem-overflow" }
+    if (code == 5) { return "av.trap.shift-out-of-range" }
+    if (code == 6) { return "av.trap.list-index" }
+    if (code == 7) { return "av.trap.str-index" }
+    if (code == 8) { return "av.trap.char-invalid" }
+    if (code == 9) { return "av.trap.stale-place" }
+    if (code == 10) { return "av.trap.variant-branch" }
+    if (code == 11) { return "trap.fuel-exhausted" }
+    if (code == 12) { return "av.resource.frames" }
+    if (code == 13) { return "av.trap.unsupported" }
+    if (code == 14) { return "av.error.lang-fail" }
+    return "ok"
+}
+
+fn i64_max() i64 { return 9223372036854775807i64 }
+fn i64_min() i64 { return -9223372036854775807i64 - 1i64 }
+
+// ---- UTF-8 helpers for scalar indexing & slicing ----
+fn utf8_byte_len_of_lead(b int) int {
+    if (b < 128) { return 1 }
+    if (b >= 194 && b <= 223) { return 2 }
+    if (b >= 224 && b <= 239) { return 3 }
+    return 4
+}
+
+fn utf8_seek_scalar(buf List<int>, byte_off int, byte_len int, target_cp int) int {
+    var pos = 0
+    var cp = 0
+    for (cp < target_cp && pos < byte_len) {
+        pos = pos + utf8_byte_len_of_lead(buf.get(byte_off + pos))
+        cp = cp + 1
+    }
+    return byte_off + pos
+}
+
+fn utf8_decode_at(buf List<int>, pos int) int {
+    let b0 = buf.get(pos)
+    if (b0 < 128) { return b0 }
+    if (b0 >= 194 && b0 <= 223) {
+        let b1 = buf.get(pos + 1)
+        return (b0 - 192) * 64 + (b1 - 128)
+    }
+    if (b0 >= 224 && b0 <= 239) {
+        let b1 = buf.get(pos + 1)
+        let b2 = buf.get(pos + 2)
+        return (b0 - 224) * 4096 + (b1 - 128) * 64 + (b2 - 128)
+    }
+    let b1 = buf.get(pos + 1)
+    let b2 = buf.get(pos + 2)
+    let b3 = buf.get(pos + 3)
+    return (b0 - 240) * 262144 + (b1 - 128) * 4096 + (b2 - 128) * 64 + (b3 - 128)
+}
+
+fn append_utf8_cp(out List<int>, cp int) int {
+    if (cp < 128) {
+        out.push(cp)
+        return 0
+    }
+    if (cp < 2048) {
+        out.push(192 + cp / 64)
+        out.push(128 + cp % 64)
+        return 0
+    }
+    if (cp < 65536) {
+        out.push(224 + cp / 4096)
+        out.push(128 + (cp / 64) % 64)
+        out.push(128 + cp % 64)
+        return 0
+    }
+    out.push(240 + cp / 262144)
+    out.push(128 + (cp / 4096) % 64)
+    out.push(128 + (cp / 64) % 64)
+    out.push(128 + cp % 64)
+    return 0
+}
+
+// Resolve a Str or StrView value to `out = [buf_kind(0=str_pool,1=h_str_bytes), byte_start, byte_len, start_cp, end_cp]`.
+fn resolve_text(
+    tag int,
+    p0 int,
+    consts List<int>,
+    str_pool List<int>,
+    h_strs List<int>,
+    h_str_bytes List<int>,
+    h_views List<int>,
+    out List<int>
+) bool {
+    if (tag == v_str()) {
+        let base = p0 * 4
+        let off = h_strs.get(base + 1)
+        let len = h_strs.get(base + 2)
+        let sc = h_strs.get(base + 3)
+        out.push(1)
+        out.push(off)
+        out.push(len)
+        out.push(0)
+        out.push(sc)
+        return true
+    }
+    if (tag == v_strview()) {
+        let vbase = p0 * 4
+        let sk = h_views.get(vbase)
+        let sid = h_views.get(vbase + 1)
+        let scp = h_views.get(vbase + 2)
+        let ecp = h_views.get(vbase + 3)
+        if (sk == 0) {
+            let off = consts.get(sid * 4 + 1)
+            let len = consts.get(sid * 4 + 2)
+            let bs = utf8_seek_scalar(str_pool, off, len, scp)
+            let be = utf8_seek_scalar(str_pool, off, len, ecp)
+            out.push(0)
+            out.push(bs)
+            out.push(be - bs)
+            out.push(scp)
+            out.push(ecp)
+            return true
+        }
+        let off = h_strs.get(sid * 4 + 1)
+        let len = h_strs.get(sid * 4 + 2)
+        let bs = utf8_seek_scalar(h_str_bytes, off, len, scp)
+        let be = utf8_seek_scalar(h_str_bytes, off, len, ecp)
+        out.push(1)
+        out.push(bs)
+        out.push(be - bs)
+        out.push(scp)
+        out.push(ecp)
+        return true
+    }
+    return false
+}
+
+// ---- Checked numeric evaluation (matches `av.rs::eval_bin` / `eval_num`) ----
+fn eval_i32_bin(sub int, a int, b int, out List<int>) int {
+    let a64 = a.to(i64)
+    let b64 = b.to(i64)
+    if (sub == 1) {
+        let r = a64 + b64
+        if (r < -2147483648i64 || r > 2147483647i64) { return trap_int_overflow() }
+        out.push(v_i32())
+        out.push(r.to(i32))
+        out.push(0)
+        return 0
+    }
+    if (sub == 2) {
+        let r = a64 - b64
+        if (r < -2147483648i64 || r > 2147483647i64) { return trap_int_overflow() }
+        out.push(v_i32())
+        out.push(r.to(i32))
+        out.push(0)
+        return 0
+    }
+    if (sub == 3) {
+        let r = a64 * b64
+        if (r < -2147483648i64 || r > 2147483647i64) { return trap_int_overflow() }
+        out.push(v_i32())
+        out.push(r.to(i32))
+        out.push(0)
+        return 0
+    }
+    if (sub == 4) {
+        if (b == 0) { return trap_div_by_zero() }
+        if (a == -2147483647 - 1 && b == -1) { return trap_div_overflow() }
+        out.push(v_i32())
+        out.push(a / b)
+        out.push(0)
+        return 0
+    }
+    if (sub == 5) {
+        if (b == 0) { return trap_div_by_zero() }
+        if (a == -2147483647 - 1 && b == -1) { return trap_rem_overflow() }
+        out.push(v_i32())
+        out.push(a % b)
+        out.push(0)
+        return 0
+    }
+    var cmp = 0
+    if (sub == 6 && a < b) { cmp = 1 }
+    if (sub == 7 && a <= b) { cmp = 1 }
+    if (sub == 8 && a > b) { cmp = 1 }
+    if (sub == 9 && a >= b) { cmp = 1 }
+    if (sub == 10 && a == b) { cmp = 1 }
+    if (sub == 11 && a != b) { cmp = 1 }
+    out.push(v_bool())
+    out.push(cmp)
+    out.push(0)
+    return 0
+}
+
+// Wrap a signed/unsigned value into NumTy (1=I8, 2=I32, 3=U8, 4=U32).
+fn pack_small_num(nty int, v i64, out List<int>) int {
+    if (nty == 1) {
+        let m = ((v % 256i64) + 256i64) % 256i64
+        var s = m.to(i32)
+        if (s >= 128) { s = s - 256 }
+        out.push(v_i8())
+        out.push(s)
+        out.push(0)
+        return 0
+    }
+    if (nty == 3) {
+        let m = ((v % 256i64) + 256i64) % 256i64
+        out.push(v_u8())
+        out.push(m.to(i32))
+        out.push(0)
+        return 0
+    }
+    if (nty == 2) {
+        let m = ((v % 4294967296i64) + 4294967296i64) % 4294967296i64
+        var s = 0
+        if (m >= 2147483648i64) { s = (m - 4294967296i64).to(i32) }
+        else { s = m.to(i32) }
+        out.push(v_i32())
+        out.push(s)
+        out.push(0)
+        return 0
+    }
+    // U32
+    let m = ((v % 4294967296i64) + 4294967296i64) % 4294967296i64
+    out.push(v_u32())
+    out.push(i64_to_u32_bits(m))
+    out.push(0)
+    return 0
+}
+
+fn pow2_i64(k int) i64 {
+    var r = 1i64
+    var i = 0
+    for (i < k) {
+        r = r * 2i64
+        i = i + 1
+    }
+    return r
+}
+
+fn shl_u32_i64(val_u32 i64, sh int) i64 {
+    if (sh == 0) { return val_u32 }
+    let keep = 32 - sh
+    let km = pow2_i64(keep)
+    let low = val_u32 % km
+    return low * pow2_i64(sh)
+}
+
+fn shr_s_i64(a i64, sh int) i64 {
+    if (sh == 0) { return a }
+    if (sh == 63) {
+        if (a < 0i64) { return -1i64 }
+        return 0i64
+    }
+    let p = pow2_i64(sh)
+    var q = a / p
+    if (a < 0i64 && (a % p) != 0i64) {
+        q = q - 1i64
+    }
+    return q
+}
+
+fn shl_u64_limbs(alo i64, ahi i64, sh int, out List<int>) int {
+    if (sh == 0) {
+        out.push(i64_to_u32_bits(alo))
+        out.push(i64_to_u32_bits(ahi))
+        return 0
+    }
+    if (sh >= 32) {
+        let rhi = shl_u32_i64(alo, sh - 32)
+        out.push(0)
+        out.push(i64_to_u32_bits(rhi))
+        return 0
+    }
+    let keep = 32 - sh
+    let p_keep = pow2_i64(keep)
+    let p_sh = pow2_i64(sh)
+    let rlo = (alo % p_keep) * p_sh
+    let carry = alo / p_keep
+    let rhi = ((ahi % p_keep) * p_sh) | carry
+    out.push(i64_to_u32_bits(rlo))
+    out.push(i64_to_u32_bits(rhi))
+    return 0
+}
+
+fn shr_u64_limbs(alo i64, ahi i64, sh int, out List<int>) int {
+    if (sh == 0) {
+        out.push(i64_to_u32_bits(alo))
+        out.push(i64_to_u32_bits(ahi))
+        return 0
+    }
+    if (sh >= 32) {
+        let rlo = ahi / pow2_i64(sh - 32)
+        out.push(i64_to_u32_bits(rlo))
+        out.push(0)
+        return 0
+    }
+    let p_sh = pow2_i64(sh)
+    let p_keep = pow2_i64(32 - sh)
+    let rhi = ahi / p_sh
+    let borrow = (ahi % p_sh) * p_keep
+    let rlo = (alo / p_sh) | borrow
+    out.push(i64_to_u32_bits(rlo))
+    out.push(i64_to_u32_bits(rhi))
+    return 0
+}
+
+fn eval_small_num(nop int, nty int, a i64, b i64, out List<int>) int {
+    var lo = -2147483648i64
+    var hi = 2147483647i64
+    var w = 32i64
+    var is_s = true
+    if (nty == 1) {
+        lo = -128i64
+        hi = 127i64
+        w = 8i64
+        is_s = true
+    } else {
+        if (nty == 3) {
+            lo = 0i64
+            hi = 255i64
+            w = 8i64
+            is_s = false
+        } else {
+            if (nty == 4) {
+                lo = 0i64
+                hi = 4294967295i64
+                w = 32i64
+                is_s = false
+            }
+        }
+    }
+    if (nop == 1) {
+        let r = a + b
+        if (r < lo || r > hi) { return trap_int_overflow() }
+        return pack_small_num(nty, r, out)
+    }
+    if (nop == 2) {
+        let r = a - b
+        if (r < lo || r > hi) { return trap_int_overflow() }
+        return pack_small_num(nty, r, out)
+    }
+    if (nop == 3) {
+        let r = a * b
+        if (r < lo || r > hi) { return trap_int_overflow() }
+        return pack_small_num(nty, r, out)
+    }
+    if (nop == 4) {
+        if (b == 0i64) { return trap_div_by_zero() }
+        if (is_s && a == lo && b == -1i64) { return trap_div_overflow() }
+        return pack_small_num(nty, a / b, out)
+    }
+    if (nop == 5) {
+        if (b == 0i64) { return trap_div_by_zero() }
+        if (is_s && a == lo && b == -1i64) { return trap_rem_overflow() }
+        return pack_small_num(nty, a % b, out)
+    }
+    if (nop == 6) { return pack_small_num(nty, a & b, out) }
+    if (nop == 7) { return pack_small_num(nty, a | b, out) }
+    if (nop == 8) { return pack_small_num(nty, a ^ b, out) }
+    if (nop == 9) {
+        if (b < 0i64 || b >= w) { return trap_shift_range() }
+        let mask_low = a & 4294967295i64
+        let r = shl_u32_i64(mask_low, b.to(i32))
+        return pack_small_num(nty, r, out)
+    }
+    if (nop == 10) {
+        if (b < 0i64 || b >= w) { return trap_shift_range() }
+        let r = shr_s_i64(a, b.to(i32))
+        return pack_small_num(nty, r, out)
+    }
+    var cmp = 0
+    if (nop == 11 && a < b) { cmp = 1 }
+    if (nop == 12 && a <= b) { cmp = 1 }
+    if (nop == 13 && a > b) { cmp = 1 }
+    if (nop == 14 && a >= b) { cmp = 1 }
+    if (nop == 15 && a == b) { cmp = 1 }
+    if (nop == 16 && a != b) { cmp = 1 }
+    out.push(v_bool())
+    out.push(cmp)
+    out.push(0)
+    return 0
+}
+
+fn checked_i64_mul_overflow(a i64, b i64) bool {
+    if (a == 0i64 || b == 0i64) { return false }
+    if (a == i64_min()) {
+        return b != 1i64
+    }
+    if (b == i64_min()) {
+        return a != 1i64
+    }
+    if (a > 0i64 && b > 0i64) {
+        return a > i64_max() / b
+    }
+    if (a < 0i64 && b < 0i64) {
+        return (-a) > i64_max() / (-b)
+    }
+    if (a > 0i64 && b < 0i64) {
+        return b < i64_min() / a
+    }
+    // a < 0 && b > 0
+    return a < i64_min() / b
+}
+
+fn eval_i64_num(nop int, a i64, b i64, out List<int>) int {
+    if (nop == 1) {
+        if (b > 0i64 && a > i64_max() - b) { return trap_int_overflow() }
+        if (b < 0i64 && a < i64_min() - b) { return trap_int_overflow() }
+        let r = a + b
+        out.push(v_i64())
+        out.push(pack_i64_lo(r))
+        out.push(pack_i64_hi(r))
+        return 0
+    }
+    if (nop == 2) {
+        if (b < 0i64 && a > i64_max() + b) { return trap_int_overflow() }
+        if (b > 0i64 && a < i64_min() + b) { return trap_int_overflow() }
+        let r = a - b
+        out.push(v_i64())
+        out.push(pack_i64_lo(r))
+        out.push(pack_i64_hi(r))
+        return 0
+    }
+    if (nop == 3) {
+        if (checked_i64_mul_overflow(a, b)) { return trap_int_overflow() }
+        let r = a * b
+        out.push(v_i64())
+        out.push(pack_i64_lo(r))
+        out.push(pack_i64_hi(r))
+        return 0
+    }
+    if (nop == 4) {
+        if (b == 0i64) { return trap_div_by_zero() }
+        if (a == i64_min() && b == -1i64) { return trap_div_overflow() }
+        let r = a / b
+        out.push(v_i64())
+        out.push(pack_i64_lo(r))
+        out.push(pack_i64_hi(r))
+        return 0
+    }
+    if (nop == 5) {
+        if (b == 0i64) { return trap_div_by_zero() }
+        if (a == i64_min() && b == -1i64) { return trap_rem_overflow() }
+        let r = a % b
+        out.push(v_i64())
+        out.push(pack_i64_lo(r))
+        out.push(pack_i64_hi(r))
+        return 0
+    }
+    if (nop == 6) {
+        let r = a & b
+        out.push(v_i64())
+        out.push(pack_i64_lo(r))
+        out.push(pack_i64_hi(r))
+        return 0
+    }
+    if (nop == 7) {
+        let r = a | b
+        out.push(v_i64())
+        out.push(pack_i64_lo(r))
+        out.push(pack_i64_hi(r))
+        return 0
+    }
+    if (nop == 8) {
+        let r = a ^ b
+        out.push(v_i64())
+        out.push(pack_i64_lo(r))
+        out.push(pack_i64_hi(r))
+        return 0
+    }
+    if (nop == 9) {
+        if (b < 0i64 || b >= 64i64) { return trap_shift_range() }
+        var limbs = List<int>.new()
+        shl_u64_limbs(u32_to_i64(pack_i64_lo(a)), u32_to_i64(pack_i64_hi(a)), b.to(i32), limbs)
+        out.push(v_i64())
+        out.push(limbs.get(0))
+        out.push(limbs.get(1))
+        return 0
+    }
+    if (nop == 10) {
+        if (b < 0i64 || b >= 64i64) { return trap_shift_range() }
+        let r = shr_s_i64(a, b.to(i32))
+        out.push(v_i64())
+        out.push(pack_i64_lo(r))
+        out.push(pack_i64_hi(r))
+        return 0
+    }
+    var cmp = 0
+    if (nop == 11 && a < b) { cmp = 1 }
+    if (nop == 12 && a <= b) { cmp = 1 }
+    if (nop == 13 && a > b) { cmp = 1 }
+    if (nop == 14 && a >= b) { cmp = 1 }
+    if (nop == 15 && a == b) { cmp = 1 }
+    if (nop == 16 && a != b) { cmp = 1 }
+    out.push(v_bool())
+    out.push(cmp)
+    out.push(0)
+    return 0
+}
+
+fn eval_u64_num(nop int, alo_i int, ahi_i int, blo_i int, bhi_i int, out List<int>) int {
+    let alo = u32_to_i64(alo_i)
+    let ahi = u32_to_i64(ahi_i)
+    let blo = u32_to_i64(blo_i)
+    let bhi = u32_to_i64(bhi_i)
+    if (nop == 1) {
+        let s0 = alo + blo
+        let c = s0 / 4294967296i64
+        let rlo = s0 % 4294967296i64
+        let s1 = ahi + bhi + c
+        if (s1 >= 4294967296i64) { return trap_int_overflow() }
+        out.push(v_u64())
+        out.push(i64_to_u32_bits(rlo))
+        out.push(i64_to_u32_bits(s1))
+        return 0
+    }
+    if (nop == 2) {
+        if (ahi < bhi || (ahi == bhi && alo < blo)) { return trap_int_overflow() }
+        var rlo = alo - blo
+        var borrow = 0i64
+        if (rlo < 0i64) {
+            rlo = rlo + 4294967296i64
+            borrow = 1i64
+        }
+        let rhi = ahi - bhi - borrow
+        out.push(v_u64())
+        out.push(i64_to_u32_bits(rlo))
+        out.push(i64_to_u32_bits(rhi))
+        return 0
+    }
+    if (nop == 6) {
+        out.push(v_u64())
+        out.push(i64_to_u32_bits(alo & blo))
+        out.push(i64_to_u32_bits(ahi & bhi))
+        return 0
+    }
+    if (nop == 7) {
+        out.push(v_u64())
+        out.push(i64_to_u32_bits(alo | blo))
+        out.push(i64_to_u32_bits(ahi | bhi))
+        return 0
+    }
+    if (nop == 8) {
+        out.push(v_u64())
+        out.push(i64_to_u32_bits(alo ^ blo))
+        out.push(i64_to_u32_bits(ahi ^ bhi))
+        return 0
+    }
+    if (nop == 9 || nop == 10) {
+        if (bhi != 0i64 || blo >= 64i64) { return trap_shift_range() }
+        let sh = blo.to(i32)
+        var limbs = List<int>.new()
+        if (nop == 9) {
+            shl_u64_limbs(alo, ahi, sh, limbs)
+        } else {
+            shr_u64_limbs(alo, ahi, sh, limbs)
+        }
+        out.push(v_u64())
+        out.push(limbs.get(0))
+        out.push(limbs.get(1))
+        return 0
+    }
+    if (nop >= 11 && nop <= 16) {
+        var lt = ahi < bhi || (ahi == bhi && alo < blo)
+        var eq = ahi == bhi && alo == blo
+        var cmp = 0
+        if (nop == 11 && lt) { cmp = 1 }
+        if (nop == 12 && (lt || eq)) { cmp = 1 }
+        if (nop == 13 && !lt && !eq) { cmp = 1 }
+        if (nop == 14 && !lt) { cmp = 1 }
+        if (nop == 15 && eq) { cmp = 1 }
+        if (nop == 16 && !eq) { cmp = 1 }
+        out.push(v_bool())
+        out.push(cmp)
+        out.push(0)
+        return 0
+    }
+    // Mul / Div / Rem for u64 when values fit in signed i64 (common case)
+    if (ahi < 2147483648i64 && bhi < 2147483648i64) {
+        let a64 = ahi * 4294967296i64 + alo
+        let b64 = bhi * 4294967296i64 + blo
+        if (nop == 3) {
+            if (checked_i64_mul_overflow(a64, b64)) { return trap_int_overflow() }
+            let r = a64 * b64
+            out.push(v_u64())
+            out.push(pack_i64_lo(r))
+            out.push(pack_i64_hi(r))
+            return 0
+        }
+        if (nop == 4) {
+            if (b64 == 0i64) { return trap_div_by_zero() }
+            let r = a64 / b64
+            out.push(v_u64())
+            out.push(pack_i64_lo(r))
+            out.push(pack_i64_hi(r))
+            return 0
+        }
+        if (nop == 5) {
+            if (b64 == 0i64) { return trap_div_by_zero() }
+            let r = a64 % b64
+            out.push(v_u64())
+            out.push(pack_i64_lo(r))
+            out.push(pack_i64_hi(r))
+            return 0
+        }
+    }
+    return trap_unsupported()
+}
+
+fn eval_conv(src_tag int, src_p0 int, src_p1 int, dst_ty_tag int, out List<int>) int {
+    var val = 0i64
+    var is_u64_big = false
+    if (src_tag == v_i8() || src_tag == v_u8() || src_tag == v_i32()) {
+        val = src_p0.to(i64)
+    } else {
+        if (src_tag == v_u32()) {
+            val = u32_to_i64(src_p0)
+        } else {
+            if (src_tag == v_i64()) {
+                val = unpack_i64(src_p0, src_p1)
+            } else {
+                if (src_tag == v_u64()) {
+                    let hi = u32_to_i64(src_p1)
+                    if (hi >= 2147483648i64) {
+                        is_u64_big = true
+                    } else {
+                        val = hi * 4294967296i64 + u32_to_i64(src_p0)
+                    }
+                } else {
+                    return trap_unsupported()
+                }
+            }
+        }
+    }
+    if (dst_ty_tag == ty_u64()) {
+        if (is_u64_big) {
+            out.push(v_u64())
+            out.push(src_p0)
+            out.push(src_p1)
+            return 0
+        }
+        if (val < 0i64) { return trap_int_overflow() }
+        out.push(v_u64())
+        out.push(pack_i64_lo(val))
+        out.push(pack_i64_hi(val))
+        return 0
+    }
+    if (is_u64_big) { return trap_int_overflow() }
+    if (dst_ty_tag == ty_i64()) {
+        out.push(v_i64())
+        out.push(pack_i64_lo(val))
+        out.push(pack_i64_hi(val))
+        return 0
+    }
+    if (dst_ty_tag == ty_i32()) {
+        if (val < -2147483648i64 || val > 2147483647i64) { return trap_int_overflow() }
+        out.push(v_i32())
+        out.push(val.to(i32))
+        out.push(0)
+        return 0
+    }
+    if (dst_ty_tag == ty_u32()) {
+        if (val < 0i64 || val > 4294967295i64) { return trap_int_overflow() }
+        out.push(v_u32())
+        out.push(i64_to_u32_bits(val))
+        out.push(0)
+        return 0
+    }
+    if (dst_ty_tag == ty_i8()) {
+        if (val < -128i64 || val > 127i64) { return trap_int_overflow() }
+        out.push(v_i8())
+        out.push(val.to(i32))
+        out.push(0)
+        return 0
+    }
+    if (dst_ty_tag == ty_u8()) {
+        if (val < 0i64 || val > 255i64) { return trap_int_overflow() }
+        out.push(v_u8())
+        out.push(val.to(i32))
+        out.push(0)
+        return 0
+    }
+    return trap_unsupported()
+}
+
+// ---- Record field rebuild along path[idx..plen] (immutable value semantics) ----
+fn record_set_path(
+    cur_tag int,
+    cur_p0 int,
+    cur_p1 int,
+    aux List<int>,
+    poff int,
+    plen int,
+    depth int,
+    new_tag int,
+    new_p0 int,
+    new_p1 int,
+    h_stats List<int>,
+    h_strs List<int>,
+    h_views List<int>,
+    h_recs List<int>,
+    h_rec_fields List<int>,
+    h_lists List<int>,
+    h_vars List<int>,
+    out List<int>
+) bool {
+    if (cur_tag != v_record()) { return false }
+    let rbase = cur_p0 * 4
+    let foff = h_recs.get(rbase + 1)
+    let fcnt = h_recs.get(rbase + 2)
+    let rty = h_recs.get(rbase + 3)
+    let seg = aux.get(poff + depth)
+    if (seg < 0 || seg >= fcnt) { return false }
+
+    var child_tag = new_tag
+    var child_p0 = new_p0
+    var child_p1 = new_p1
+    if (depth + 1 < plen) {
+        let cidx = (foff + seg) * 3
+        var sub_out = List<int>.new()
+        let ok = record_set_path(
+            h_rec_fields.get(cidx),
+            h_rec_fields.get(cidx + 1),
+            h_rec_fields.get(cidx + 2),
+            aux,
+            poff,
+            plen,
+            depth + 1,
+            new_tag,
+            new_p0,
+            new_p1,
+            h_stats,
+            h_strs,
+            h_views,
+            h_recs,
+            h_rec_fields,
+            h_lists,
+            h_vars,
+            sub_out
+        )
+        if (!ok) { return false }
+        child_tag = sub_out.get(0)
+        child_p0 = sub_out.get(1)
+        child_p1 = sub_out.get(2)
+    } else {
+        val_retain(child_tag, child_p0, h_strs, h_views, h_recs, h_lists, h_vars)
+    }
+
+    var fvals = List<int>.new()
+    var i = 0
+    for (i < fcnt) {
+        if (i == seg) {
+            fvals.push(child_tag)
+            fvals.push(child_p0)
+            fvals.push(child_p1)
+        } else {
+            let fi = (foff + i) * 3
+            let ft = h_rec_fields.get(fi)
+            let fp0 = h_rec_fields.get(fi + 1)
+            let fp1 = h_rec_fields.get(fi + 2)
+            val_retain(ft, fp0, h_strs, h_views, h_recs, h_lists, h_vars)
+            fvals.push(ft)
+            fvals.push(fp0)
+            fvals.push(fp1)
+        }
+        i = i + 1
+    }
+    let nid = heap_alloc_rec(h_stats, h_recs, h_rec_fields, rty, fvals, fcnt)
+    out.push(v_record())
+    out.push(nid)
+    out.push(rty)
+    return true
+}
+
+fn type_is_owned(types List<int>, ty_idx int) bool {
+    if (ty_idx < 0 || ty_idx * 4 >= types.len()) { return false }
+    let tag = types.get(ty_idx * 4)
+    return tag == ty_str() || tag == ty_record() || tag == ty_list() || tag == ty_variant()
+}
+
+// Grow a list's backing slice in h_list_elems when len == cap.
+fn list_ensure_cap(h_lists List<int>, h_list_elems List<int>, lid int, need int) int {
+    let base = lid * 7
+    let off = h_lists.get(base + 1)
+    let len = h_lists.get(base + 2)
+    let cap = h_lists.get(base + 3)
+    if (need <= cap) { return 0 }
+    var ncap = cap * 2
+    if (ncap < need) { ncap = need }
+    if (ncap < 4) { ncap = 4 }
+    let noff = h_list_elems.len() / 3
+    var i = 0
+    for (i < len * 3) {
+        h_list_elems.push(h_list_elems.get(off * 3 + i))
+        i = i + 1
+    }
+    var j = len * 3
+    for (j < ncap * 3) {
+        h_list_elems.push(0)
+        j = j + 1
+    }
+    h_lists.set(base + 1, noff)
+    h_lists.set(base + 3, ncap)
+    h_lists.set(base + 4, h_lists.get(base + 4) + 1)
+    return 0
+}
+
+// Execute a decoded and validated ABC module starting at `entry_fn` under `fuel_limit`.
+// Writes `run_out = [status(0=OK,1=TRAP), trap_code, steps, live_allocs]` and returns formatted result string.
+pub fn exec_module(
+    meta List<int>,
+    types List<int>,
+    consts List<int>,
+    str_pool List<int>,
+    funcs List<int>,
+    slots List<int>,
+    blocks List<int>,
+    instrs List<int>,
+    aux List<int>,
+    entry_fn int,
+    fuel_limit int,
+    run_out List<int>
+) Str {
+    let max_frames = 1024
+    var h_stats = List<int>.new()
+    heap_init(h_stats)
+    var h_strs = List<int>.new()
+    var h_str_bytes = List<int>.new()
+    var h_views = List<int>.new()
+    var h_recs = List<int>.new()
+    var h_rec_fields = List<int>.new()
+    var h_lists = List<int>.new()
+    var h_list_elems = List<int>.new()
+    var h_vars = List<int>.new()
+    var h_places = List<int>.new()
+
+    var frames = List<int>.new()
+    var f_slots = List<int>.new()
+
+    let efbase = entry_fn * 8
+    let _sb = frame_push(frames, f_slots, entry_fn, funcs.get(efbase + 5), funcs.get(efbase + 4), -1)
+
+    var steps = 0
+    var trapped = 0
+    var done = false
+    var ret_str = ""
+
+    for (!done && trapped == 0) {
+        steps = steps + 1
+        if (steps > fuel_limit) {
+            trapped = trap_fuel_exhausted()
+            break
+        }
+        let ftop = frames.len() - 6
+        let fidx = frames.get(ftop)
+        let bidx = frames.get(ftop + 1)
+        let ip = frames.get(ftop + 2)
+        let sbase = frames.get(ftop + 3)
+
+        let fbase = fidx * 8
+        let f_slot_off = funcs.get(fbase + 3)
+        let f_blk_off = funcs.get(fbase + 6)
+        let bbase = (f_blk_off + bidx) * 8
+        let ioff = blocks.get(bbase)
+        let ninstrs = blocks.get(bbase + 1)
+
+        if (ip < ninstrs) {
+            frames.set(ftop + 2, ip + 1)
+            let ibase = (ioff + ip) * 8
+            let op = instrs.get(ibase)
+            let a = instrs.get(ibase + 1)
+            let b = instrs.get(ibase + 2)
+            let c = instrs.get(ibase + 3)
+            let d = instrs.get(ibase + 4)
+            let e = instrs.get(ibase + 5)
+            let f = instrs.get(ibase + 6)
+
+            if (op == op_const()) {
+                let cbase = b * 4
+                let ctag = consts.get(cbase)
+                let cp0 = consts.get(cbase + 1)
+                let cp1 = consts.get(cbase + 2)
+                let cp2 = consts.get(cbase + 3)
+                if (ctag == const_i32()) {
+                    slot_set(f_slots, sbase, a, v_i32(), cp0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                } else {
+                    if (ctag == const_bool()) {
+                        slot_set(f_slots, sbase, a, v_bool(), cp0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                    } else {
+                        if (ctag == const_i64()) {
+                            slot_set(f_slots, sbase, a, v_i64(), cp0, cp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                        } else {
+                            if (ctag == const_u64()) {
+                                slot_set(f_slots, sbase, a, v_u64(), cp0, cp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                            } else {
+                                if (ctag == const_i8()) {
+                                    slot_set(f_slots, sbase, a, v_i8(), cp0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                } else {
+                                    if (ctag == const_u8()) {
+                                        slot_set(f_slots, sbase, a, v_u8(), cp0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                    } else {
+                                        if (ctag == const_u32()) {
+                                            slot_set(f_slots, sbase, a, v_u32(), cp0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                        } else {
+                                            if (ctag == const_char()) {
+                                                slot_set(f_slots, sbase, a, v_char(), cp0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                            } else {
+                                                if (ctag == const_f32()) {
+                                                    slot_set(f_slots, sbase, a, v_f32(), cp0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                                } else {
+                                                    if (ctag == const_f64()) {
+                                                        slot_set(f_slots, sbase, a, v_f64(), cp0, cp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                                    } else {
+                                                        if (ctag == const_nil()) {
+                                                            slot_set(f_slots, sbase, a, v_nil(), 0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                                        } else {
+                                                            if (ctag == const_str()) {
+                                                                let dst_ty = slots.get((f_slot_off + a) * 2 + 1)
+                                                                let dst_ttag = types.get(dst_ty * 4)
+                                                                if (dst_ttag == ty_strview()) {
+                                                                    let vid = heap_alloc_view(h_strs, h_views, 0, b, 0, cp2)
+                                                                    slot_set(f_slots, sbase, a, v_strview(), vid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                                                } else {
+                                                                    let sid = heap_alloc_str(h_stats, h_strs, h_str_bytes, str_pool, cp0, cp1)
+                                                                    slot_set(f_slots, sbase, a, v_str(), sid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                if (op == op_copy()) {
+                    let sidx = (sbase + b) * 3
+                    let st = f_slots.get(sidx)
+                    let sp0 = f_slots.get(sidx + 1)
+                    let sp1 = f_slots.get(sidx + 2)
+                    val_retain(st, sp0, h_strs, h_views, h_recs, h_lists, h_vars)
+                    slot_set(f_slots, sbase, a, st, sp0, sp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                } else {
+                    if (op == op_move()) {
+                        let sidx = (sbase + b) * 3
+                        let st = f_slots.get(sidx)
+                        let sp0 = f_slots.get(sidx + 1)
+                        let sp1 = f_slots.get(sidx + 2)
+                        f_slots.set(sidx, 0)
+                        f_slots.set(sidx + 1, 0)
+                        f_slots.set(sidx + 2, 0)
+                        slot_set(f_slots, sbase, a, st, sp0, sp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                    } else {
+                        if (op == op_clone()) {
+                            let sidx = (sbase + b) * 3
+                            let st = f_slots.get(sidx)
+                            let sp0 = f_slots.get(sidx + 1)
+                            let sp1 = f_slots.get(sidx + 2)
+                            if (st == v_str()) {
+                                let sb2 = sp0 * 4
+                                let nid = heap_alloc_str(h_stats, h_strs, h_str_bytes, h_str_bytes, h_strs.get(sb2 + 1), h_strs.get(sb2 + 2))
+                                slot_set(f_slots, sbase, a, v_str(), nid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                            } else {
+                                if (st == v_strview()) {
+                                    var tinfo = List<int>.new()
+                                    if (resolve_text(st, sp0, consts, str_pool, h_strs, h_str_bytes, h_views, tinfo)) {
+                                        var nid = 0
+                                        if (tinfo.get(0) == 0) {
+                                            nid = heap_alloc_str(h_stats, h_strs, h_str_bytes, str_pool, tinfo.get(1), tinfo.get(2))
+                                        } else {
+                                            nid = heap_alloc_str(h_stats, h_strs, h_str_bytes, h_str_bytes, tinfo.get(1), tinfo.get(2))
+                                        }
+                                        slot_set(f_slots, sbase, a, v_str(), nid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                    } else {
+                                        trapped = trap_unsupported()
+                                    }
+                                } else {
+                                    val_retain(st, sp0, h_strs, h_views, h_recs, h_lists, h_vars)
+                                    slot_set(f_slots, sbase, a, st, sp0, sp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                }
+                            }
+                        } else {
+                            if (op == op_view()) {
+                                let sidx = (sbase + b) * 3
+                                let st = f_slots.get(sidx)
+                                let sp0 = f_slots.get(sidx + 1)
+                                let sp1 = f_slots.get(sidx + 2)
+                                if (st == v_str()) {
+                                    let sc = h_strs.get(sp0 * 4 + 3)
+                                    let vid = heap_alloc_view(h_strs, h_views, 1, sp0, 0, sc)
+                                    slot_set(f_slots, sbase, a, v_strview(), vid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                } else {
+                                    val_retain(st, sp0, h_strs, h_views, h_recs, h_lists, h_vars)
+                                    slot_set(f_slots, sbase, a, st, sp0, sp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                }
+                            } else {
+                                if (op == op_mutref()) {
+                                    slot_set(f_slots, sbase, a, v_mutref(), ftop / 6, b, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                } else {
+                                    if (op == op_borrow_end() || op == op_drop()) {
+                                        slot_set(f_slots, sbase, a, 0, 0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                    } else {
+                                        if (op == op_bin()) {
+                                            let lidx = (sbase + b) * 3
+                                            let ridx = (sbase + c) * 3
+                                            let lt = f_slots.get(lidx)
+                                            let lp0 = f_slots.get(lidx + 1)
+                                            let lp1 = f_slots.get(lidx + 2)
+                                            let rt = f_slots.get(ridx)
+                                            let rp0 = f_slots.get(ridx + 1)
+                                            let rp1 = f_slots.get(ridx + 2)
+                                            var bout = List<int>.new()
+                                            var tr = 0
+                                            if (d >= 1 && d <= 11) {
+                                                if (lt == v_bool() && rt == v_bool() && (d == 10 || d == 11)) {
+                                                    var eqv = 0
+                                                    if (d == 10 && lp0 == rp0) { eqv = 1 }
+                                                    if (d == 11 && lp0 != rp0) { eqv = 1 }
+                                                    bout.push(v_bool())
+                                                    bout.push(eqv)
+                                                    bout.push(0)
+                                                } else {
+                                                    tr = eval_i32_bin(d, lp0, rp0, bout)
+                                                }
+                                            } else {
+                                                // BIN_NUM: e = nop, f = nty
+                                                if (f == 1 || f == 2 || f == 3 || f == 4) {
+                                                    var la = lp0.to(i64)
+                                                    var ra = rp0.to(i64)
+                                                    if (f == 4) {
+                                                        la = u32_to_i64(lp0)
+                                                        ra = u32_to_i64(rp0)
+                                                    }
+                                                    tr = eval_small_num(e, f, la, ra, bout)
+                                                } else {
+                                                    if (f == 5) {
+                                                        tr = eval_i64_num(e, unpack_i64(lp0, lp1), unpack_i64(rp0, rp1), bout)
+                                                    } else {
+                                                        if (f == 6) {
+                                                            tr = eval_u64_num(e, lp0, lp1, rp0, rp1, bout)
+                                                        } else {
+                                                            tr = trap_unsupported()
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            if (tr != 0) {
+                                                trapped = tr
+                                            } else {
+                                                slot_set(f_slots, sbase, a, bout.get(0), bout.get(1), bout.get(2), h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                            }
+                                        } else {
+                                            if (op == op_un()) {
+                                                let sidx = (sbase + b) * 3
+                                                let st = f_slots.get(sidx)
+                                                let sp0 = f_slots.get(sidx + 1)
+                                                let sp1 = f_slots.get(sidx + 2)
+                                                if (d == 1) {
+                                                    if (sp0 == -2147483647 - 1) {
+                                                        trapped = trap_int_overflow()
+                                                    } else {
+                                                        slot_set(f_slots, sbase, a, v_i32(), -sp0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                                    }
+                                                } else {
+                                                    if (d == 2) {
+                                                        var nb = 0
+                                                        if (sp0 == 0) { nb = 1 }
+                                                        slot_set(f_slots, sbase, a, v_bool(), nb, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                                    } else {
+                                                        if (d == 3) {
+                                                            if (e == 1) {
+                                                                if (sp0 == -128) { trapped = trap_int_overflow() }
+                                                                else { slot_set(f_slots, sbase, a, v_i8(), -sp0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars) }
+                                                            } else {
+                                                                if (e == 2) {
+                                                                    if (sp0 == -2147483647 - 1) { trapped = trap_int_overflow() }
+                                                                    else { slot_set(f_slots, sbase, a, v_i32(), -sp0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars) }
+                                                                } else {
+                                                                    if (e == 5) {
+                                                                        let v64 = unpack_i64(sp0, sp1)
+                                                                        if (v64 == i64_min()) { trapped = trap_int_overflow() }
+                                                                        else {
+                                                                            let nv = -v64
+                                                                            slot_set(f_slots, sbase, a, v_i64(), pack_i64_lo(nv), pack_i64_hi(nv), h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                                                        }
+                                                                    } else {
+                                                                        trapped = trap_unsupported()
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            } else {
+                                                if (op == op_conv()) {
+                                                    let sidx = (sbase + b) * 3
+                                                    let dst_ty = slots.get((f_slot_off + a) * 2 + 1)
+                                                    let dst_ttag = types.get(dst_ty * 4)
+                                                    var cout = List<int>.new()
+                                                    let tr = eval_conv(f_slots.get(sidx), f_slots.get(sidx + 1), f_slots.get(sidx + 2), dst_ttag, cout)
+                                                    if (tr != 0) {
+                                                        trapped = tr
+                                                    } else {
+                                                        slot_set(f_slots, sbase, a, cout.get(0), cout.get(1), cout.get(2), h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                                    }
+                                                } else {
+                                                    if (op == op_call()) {
+                                                        if (c != 0) {
+                                                            trapped = trap_unsupported()
+                                                        } else {
+                                                            if (frames.len() / 6 >= max_frames) {
+                                                                trapped = trap_frames()
+                                                            } else {
+                                                                let cfbase = b * 8
+                                                                let cf_slot_off = funcs.get(cfbase + 3)
+                                                                let cf_nslots = funcs.get(cfbase + 4)
+                                                                let cf_entry = funcs.get(cfbase + 5)
+                                                                // Snapshot args from caller frame before pushing callee frame.
+                                                                var avals = List<int>.new()
+                                                                var ai = 0
+                                                                for (ai < d) {
+                                                                    let aslot = aux.get(e + ai)
+                                                                    let aidx = (sbase + aslot) * 3
+                                                                    let at = f_slots.get(aidx)
+                                                                    let ap0 = f_slots.get(aidx + 1)
+                                                                    let ap1 = f_slots.get(aidx + 2)
+                                                                    let aty = slots.get((f_slot_off + aslot) * 2 + 1)
+                                                                    if (type_is_owned(types, aty)) {
+                                                                        f_slots.set(aidx, 0)
+                                                                        f_slots.set(aidx + 1, 0)
+                                                                        f_slots.set(aidx + 2, 0)
+                                                                    } else {
+                                                                        val_retain(at, ap0, h_strs, h_views, h_recs, h_lists, h_vars)
+                                                                    }
+                                                                    avals.push(at)
+                                                                    avals.push(ap0)
+                                                                    avals.push(ap1)
+                                                                    ai = ai + 1
+                                                                }
+                                                                let csbase = frame_push(frames, f_slots, b, cf_entry, cf_nslots, a)
+                                                                // Bind param slots in order.
+                                                                var pi = 0
+                                                                var pcur = 0
+                                                                for (pi < cf_nslots && pcur < d) {
+                                                                    if (slots.get((cf_slot_off + pi) * 2) == 0) {
+                                                                        let vpos = pcur * 3
+                                                                        slot_set(f_slots, csbase, pi, avals.get(vpos), avals.get(vpos + 1), avals.get(vpos + 2), h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                                                        pcur = pcur + 1
+                                                                    }
+                                                                    pi = pi + 1
+                                                                }
+                                                            }
+                                                        }
+                                                    } else {
+                                                        if (op != op_trace()) {
+                                                            let tr2 = exec_ext_instr(
+                                                                op, a, b, c, d, e,
+                                                                types, consts, str_pool, slots, aux,
+                                                                f_slot_off, sbase, f_slots,
+                                                                h_stats, h_strs, h_str_bytes, h_views,
+                                                                h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_places
+                                                            )
+                                                            if (tr2 != 0) {
+                                                                trapped = tr2
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            // Terminator dispatch
+            let ttag = blocks.get(bbase + 2)
+            let ta = blocks.get(bbase + 3)
+            let tb = blocks.get(bbase + 4)
+            let tc = blocks.get(bbase + 5)
+            if (ttag == term_jump()) {
+                frames.set(ftop + 1, ta)
+                frames.set(ftop + 2, 0)
+            } else {
+                if (ttag == term_branch()) {
+                    let cidx = (sbase + ta) * 3
+                    let cond = f_slots.get(cidx + 1)
+                    if (cond != 0) {
+                        frames.set(ftop + 1, tb)
+                    } else {
+                        frames.set(ftop + 1, tc)
+                    }
+                    frames.set(ftop + 2, 0)
+                } else {
+                    if (ttag == term_return()) {
+                        let ridx = (sbase + ta) * 3
+                        let rt = f_slots.get(ridx)
+                        let rp0 = f_slots.get(ridx + 1)
+                        let rp1 = f_slots.get(ridx + 2)
+                        let ret_dst = frames.get(ftop + 5)
+                        // Take ownership of return value before popping callee frame.
+                        f_slots.set(ridx, 0)
+                        f_slots.set(ridx + 1, 0)
+                        f_slots.set(ridx + 2, 0)
+                        frame_pop_and_cleanup(frames, f_slots, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                        if (frames.len() == 0) {
+                            // Root return: format result (respecting EntryUnit if applicable), then release!
+                            if (rt == v_uninit() && meta.get(10) == 1) {
+                                ret_str = "unit"
+                            } else {
+                                ret_str = format_value(rt, rp0, rp1, consts, str_pool, h_strs, h_str_bytes, h_views)
+                            }
+                            val_release(rt, rp0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                            done = true
+                        } else {
+                            let ptop = frames.len() - 6
+                            let psbase = frames.get(ptop + 3)
+                            slot_set(f_slots, psbase, ret_dst, rt, rp0, rp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                        }
+                    } else {
+                        if (ttag == term_lang_fail() || ttag == term_lang_fail_at()) {
+                            trapped = trap_lang_fail()
+                        } else {
+                            trapped = trap_unsupported()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // All-exit cleanup: release every active frame so LIVE_ALLOCS == 0 on all paths!
+    cleanup_all_frames(frames, f_slots, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+
+    if (trapped != 0) {
+        run_out.push(1)
+        run_out.push(trapped)
+        run_out.push(steps)
+        run_out.push(heap_live(h_stats))
+        return ""
+    }
+    run_out.push(0)
+    run_out.push(0)
+    run_out.push(steps)
+    run_out.push(heap_live(h_stats))
+    return ret_str
+}
+
+// Extended instruction handler: records, strings, chars, lists, places, variants.
+fn exec_ext_instr(
+    op int,
+    a int,
+    b int,
+    c int,
+    d int,
+    e int,
+    types List<int>,
+    consts List<int>,
+    str_pool List<int>,
+    slots List<int>,
+    aux List<int>,
+    f_slot_off int,
+    sbase int,
+    f_slots List<int>,
+    h_stats List<int>,
+    h_strs List<int>,
+    h_str_bytes List<int>,
+    h_views List<int>,
+    h_recs List<int>,
+    h_rec_fields List<int>,
+    h_lists List<int>,
+    h_list_elems List<int>,
+    h_vars List<int>,
+    h_places List<int>
+) int {
+    // ---- Records ----
+    if (op == op_aggregate()) {
+        var fvals = List<int>.new()
+        var i = 0
+        for (i < d) {
+            let oslot = aux.get(c + i)
+            let oidx = (sbase + oslot) * 3
+            let ot = f_slots.get(oidx)
+            let op0 = f_slots.get(oidx + 1)
+            let op1 = f_slots.get(oidx + 2)
+            let oty = slots.get((f_slot_off + oslot) * 2 + 1)
+            if (type_is_owned(types, oty)) {
+                f_slots.set(oidx, 0)
+                f_slots.set(oidx + 1, 0)
+                f_slots.set(oidx + 2, 0)
+            } else {
+                val_retain(ot, op0, h_strs, h_views, h_recs, h_lists, h_vars)
+            }
+            fvals.push(ot)
+            fvals.push(op0)
+            fvals.push(op1)
+            i = i + 1
+        }
+        let rid = heap_alloc_rec(h_stats, h_recs, h_rec_fields, b, fvals, d)
+        slot_set(f_slots, sbase, a, v_record(), rid, b, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        return 0
+    }
+    if (op == op_field_get() || op == op_field_move()) {
+        let bidx = (sbase + b) * 3
+        var ct = f_slots.get(bidx)
+        var cp0 = f_slots.get(bidx + 1)
+        var cp1 = f_slots.get(bidx + 2)
+        var pi = 0
+        for (pi < d) {
+            if (ct != v_record()) { return trap_unsupported() }
+            let rbase = cp0 * 4
+            let foff = h_recs.get(rbase + 1)
+            let fcnt = h_recs.get(rbase + 2)
+            let seg = aux.get(c + pi)
+            if (seg < 0 || seg >= fcnt) { return trap_unsupported() }
+            let fi = (foff + seg) * 3
+            ct = h_rec_fields.get(fi)
+            cp0 = h_rec_fields.get(fi + 1)
+            cp1 = h_rec_fields.get(fi + 2)
+            pi = pi + 1
+        }
+        let dst_ty = slots.get((f_slot_off + a) * 2 + 1)
+        let dst_ttag = types.get(dst_ty * 4)
+        if (op == op_field_get() && dst_ttag == ty_strview() && ct == v_str()) {
+            let sc = h_strs.get(cp0 * 4 + 3)
+            let vid = heap_alloc_view(h_strs, h_views, 1, cp0, 0, sc)
+            slot_set(f_slots, sbase, a, v_strview(), vid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+            return 0
+        }
+        val_retain(ct, cp0, h_strs, h_views, h_recs, h_lists, h_vars)
+        slot_set(f_slots, sbase, a, ct, cp0, cp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        return 0
+    }
+    if (op == op_field_set()) {
+        let ridx = (sbase + a) * 3
+        let vidx = (sbase + b) * 3
+        let nt = f_slots.get(vidx)
+        let np0 = f_slots.get(vidx + 1)
+        let np1 = f_slots.get(vidx + 2)
+        var rout = List<int>.new()
+        let ok = record_set_path(
+            f_slots.get(ridx), f_slots.get(ridx + 1), f_slots.get(ridx + 2),
+            aux, c, d, 0, nt, np0, np1,
+            h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_vars, rout
+        )
+        if (!ok) { return trap_unsupported() }
+        slot_set(f_slots, sbase, a, rout.get(0), rout.get(1), rout.get(2), h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        let vty = slots.get((f_slot_off + b) * 2 + 1)
+        if (type_is_owned(types, vty)) {
+            slot_set(f_slots, sbase, b, 0, 0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        }
+        return 0
+    }
+
+    // ---- Strings & Chars ----
+    if (op == op_str_len() || op == op_str_len_bytes()) {
+        let vidx = (sbase + b) * 3
+        var tinfo = List<int>.new()
+        if (!resolve_text(f_slots.get(vidx), f_slots.get(vidx + 1), consts, str_pool, h_strs, h_str_bytes, h_views, tinfo)) {
+            return trap_unsupported()
+        }
+        var n = tinfo.get(2)
+        if (op == op_str_len()) {
+            n = tinfo.get(4) - tinfo.get(3)
+        }
+        slot_set(f_slots, sbase, a, v_i32(), n, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        return 0
+    }
+    if (op == op_str_char_at()) {
+        let vidx = (sbase + b) * 3
+        let iidx = (sbase + c) * 3
+        let idx = f_slots.get(iidx + 1)
+        var tinfo = List<int>.new()
+        if (!resolve_text(f_slots.get(vidx), f_slots.get(vidx + 1), consts, str_pool, h_strs, h_str_bytes, h_views, tinfo)) {
+            return trap_unsupported()
+        }
+        let sc_len = tinfo.get(4) - tinfo.get(3)
+        if (idx < 0 || idx >= sc_len) { return trap_str_index() }
+        var cp = 0
+        if (tinfo.get(0) == 0) {
+            let bpos = utf8_seek_scalar(str_pool, tinfo.get(1), tinfo.get(2), idx)
+            cp = utf8_decode_at(str_pool, bpos)
+        } else {
+            let bpos = utf8_seek_scalar(h_str_bytes, tinfo.get(1), tinfo.get(2), idx)
+            cp = utf8_decode_at(h_str_bytes, bpos)
+        }
+        slot_set(f_slots, sbase, a, v_char(), cp, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        return 0
+    }
+    if (op == op_str_slice()) {
+        let vidx = (sbase + b) * 3
+        let s_i = f_slots.get((sbase + c) * 3 + 1)
+        let e_i = f_slots.get((sbase + d) * 3 + 1)
+        let vt = f_slots.get(vidx)
+        let vp0 = f_slots.get(vidx + 1)
+        var sk = 1
+        var sid = vp0
+        var base_start = 0
+        var base_end = 0
+        if (vt == v_str()) {
+            base_end = h_strs.get(vp0 * 4 + 3)
+        } else {
+            if (vt == v_strview()) {
+                let vb = vp0 * 4
+                sk = h_views.get(vb)
+                sid = h_views.get(vb + 1)
+                base_start = h_views.get(vb + 2)
+                base_end = h_views.get(vb + 3)
+            } else {
+                return trap_unsupported()
+            }
+        }
+        let sc_len = base_end - base_start
+        if (s_i < 0 || e_i < 0 || s_i > e_i || e_i > sc_len) {
+            return trap_str_index()
+        }
+        let vid = heap_alloc_view(h_strs, h_views, sk, sid, base_start + s_i, base_start + e_i)
+        slot_set(f_slots, sbase, a, v_strview(), vid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        return 0
+    }
+    if (op == op_str_concat()) {
+        var linfo = List<int>.new()
+        var rinfo = List<int>.new()
+        if (!resolve_text(f_slots.get((sbase + b) * 3), f_slots.get((sbase + b) * 3 + 1), consts, str_pool, h_strs, h_str_bytes, h_views, linfo)) {
+            return trap_unsupported()
+        }
+        if (!resolve_text(f_slots.get((sbase + c) * 3), f_slots.get((sbase + c) * 3 + 1), consts, str_pool, h_strs, h_str_bytes, h_views, rinfo)) {
+            return trap_unsupported()
+        }
+        var joined = List<int>.new()
+        var li = 0
+        for (li < linfo.get(2)) {
+            if (linfo.get(0) == 0) { joined.push(str_pool.get(linfo.get(1) + li)) }
+            else { joined.push(h_str_bytes.get(linfo.get(1) + li)) }
+            li = li + 1
+        }
+        var ri = 0
+        for (ri < rinfo.get(2)) {
+            if (rinfo.get(0) == 0) { joined.push(str_pool.get(rinfo.get(1) + ri)) }
+            else { joined.push(h_str_bytes.get(rinfo.get(1) + ri)) }
+            ri = ri + 1
+        }
+        let nid = heap_alloc_str(h_stats, h_strs, h_str_bytes, joined, 0, joined.len())
+        slot_set(f_slots, sbase, a, v_str(), nid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        return 0
+    }
+    if (op == op_str_to_owned()) {
+        var tinfo = List<int>.new()
+        if (!resolve_text(f_slots.get((sbase + b) * 3), f_slots.get((sbase + b) * 3 + 1), consts, str_pool, h_strs, h_str_bytes, h_views, tinfo)) {
+            return trap_unsupported()
+        }
+        var nid = 0
+        if (tinfo.get(0) == 0) {
+            nid = heap_alloc_str(h_stats, h_strs, h_str_bytes, str_pool, tinfo.get(1), tinfo.get(2))
+        } else {
+            nid = heap_alloc_str(h_stats, h_strs, h_str_bytes, h_str_bytes, tinfo.get(1), tinfo.get(2))
+        }
+        slot_set(f_slots, sbase, a, v_str(), nid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        return 0
+    }
+    if (op == op_str_from_char()) {
+        let cp = f_slots.get((sbase + b) * 3 + 1)
+        var bs = List<int>.new()
+        append_utf8_cp(bs, cp)
+        let nid = heap_alloc_str(h_stats, h_strs, h_str_bytes, bs, 0, bs.len())
+        slot_set(f_slots, sbase, a, v_str(), nid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        return 0
+    }
+    if (op == op_str_cmp()) {
+        var linfo = List<int>.new()
+        var rinfo = List<int>.new()
+        if (!resolve_text(f_slots.get((sbase + b) * 3), f_slots.get((sbase + b) * 3 + 1), consts, str_pool, h_strs, h_str_bytes, h_views, linfo)) {
+            return trap_unsupported()
+        }
+        if (!resolve_text(f_slots.get((sbase + c) * 3), f_slots.get((sbase + c) * 3 + 1), consts, str_pool, h_strs, h_str_bytes, h_views, rinfo)) {
+            return trap_unsupported()
+        }
+        var same = linfo.get(2) == rinfo.get(2)
+        var i = 0
+        for (same && i < linfo.get(2)) {
+            var lb = 0
+            if (linfo.get(0) == 0) { lb = str_pool.get(linfo.get(1) + i) }
+            else { lb = h_str_bytes.get(linfo.get(1) + i) }
+            var rb = 0
+            if (rinfo.get(0) == 0) { rb = str_pool.get(rinfo.get(1) + i) }
+            else { rb = h_str_bytes.get(rinfo.get(1) + i) }
+            if (lb != rb) { same = false }
+            i = i + 1
+        }
+        var res = 0
+        if (d == 1 && same) { res = 1 }
+        if (d == 2 && !same) { res = 1 }
+        slot_set(f_slots, sbase, a, v_bool(), res, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        return 0
+    }
+    if (op == op_char_to_codepoint()) {
+        let cp = f_slots.get((sbase + b) * 3 + 1)
+        slot_set(f_slots, sbase, a, v_i32(), cp, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        return 0
+    }
+    if (op == op_char_from_codepoint()) {
+        let cp = f_slots.get((sbase + b) * 3 + 1)
+        if (cp < 0 || cp > 1114111 || (cp >= 55296 && cp <= 57343)) {
+            return trap_char_invalid()
+        }
+        slot_set(f_slots, sbase, a, v_char(), cp, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        return 0
+    }
+
+    // ---- Lists & Arrays ----
+    if (op == op_list_new()) {
+        let lid = heap_alloc_list(h_stats, h_lists, h_list_elems, b, c, 0)
+        slot_set(f_slots, sbase, a, v_list(), lid, b, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        return 0
+    }
+    if (op == op_array_new()) {
+        let lid = heap_alloc_list(h_stats, h_lists, h_list_elems, b, d, 1)
+        let lbase = lid * 7
+        let loff = h_lists.get(lbase + 1)
+        var i = 0
+        for (i < d) {
+            let eslot = aux.get(c + i)
+            let eidx = (sbase + eslot) * 3
+            let et = f_slots.get(eidx)
+            let ep0 = f_slots.get(eidx + 1)
+            let ep1 = f_slots.get(eidx + 2)
+            let ety = slots.get((f_slot_off + eslot) * 2 + 1)
+            if (type_is_owned(types, ety)) {
+                f_slots.set(eidx, 0)
+                f_slots.set(eidx + 1, 0)
+                f_slots.set(eidx + 2, 0)
+            } else {
+                val_retain(et, ep0, h_strs, h_views, h_recs, h_lists, h_vars)
+            }
+            let dst_e = (loff + i) * 3
+            h_list_elems.set(dst_e, et)
+            h_list_elems.set(dst_e + 1, ep0)
+            h_list_elems.set(dst_e + 2, ep1)
+            i = i + 1
+        }
+        h_lists.set(lbase + 2, d)
+        slot_set(f_slots, sbase, a, v_list(), lid, b, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        return 0
+    }
+    if (op == op_list_len() || op == op_list_cap()) {
+        let lidx = (sbase + b) * 3
+        if (f_slots.get(lidx) != v_list()) { return trap_unsupported() }
+        let lid = f_slots.get(lidx + 1)
+        var n = h_lists.get(lid * 7 + 2)
+        if (op == op_list_cap()) { n = h_lists.get(lid * 7 + 3) }
+        slot_set(f_slots, sbase, a, v_i32(), n, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        return 0
+    }
+    if (op == op_list_get()) {
+        let lidx = (sbase + b) * 3
+        if (f_slots.get(lidx) != v_list()) { return trap_unsupported() }
+        let lid = f_slots.get(lidx + 1)
+        let idx = f_slots.get((sbase + c) * 3 + 1)
+        let lbase = lid * 7
+        let len = h_lists.get(lbase + 2)
+        if (idx < 0 || idx >= len) { return trap_list_index() }
+        let off = h_lists.get(lbase + 1)
+        let ei = (off + idx) * 3
+        let et = h_list_elems.get(ei)
+        let ep0 = h_list_elems.get(ei + 1)
+        let ep1 = h_list_elems.get(ei + 2)
+        val_retain(et, ep0, h_strs, h_views, h_recs, h_lists, h_vars)
+        slot_set(f_slots, sbase, a, et, ep0, ep1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        return 0
+    }
+    if (op == op_list_push()) {
+        let lidx = (sbase + a) * 3
+        if (f_slots.get(lidx) != v_list()) { return trap_unsupported() }
+        let lid = f_slots.get(lidx + 1)
+        let lbase = lid * 7
+        if (h_lists.get(lbase + 5) != 0) { return trap_unsupported() }
+        let len = h_lists.get(lbase + 2)
+        list_ensure_cap(h_lists, h_list_elems, lid, len + 1)
+        let off = h_lists.get(lbase + 1)
+        let vidx = (sbase + b) * 3
+        let vt = f_slots.get(vidx)
+        let vp0 = f_slots.get(vidx + 1)
+        let vp1 = f_slots.get(vidx + 2)
+        let vty = slots.get((f_slot_off + b) * 2 + 1)
+        if (type_is_owned(types, vty)) {
+            f_slots.set(vidx, 0)
+            f_slots.set(vidx + 1, 0)
+            f_slots.set(vidx + 2, 0)
+        } else {
+            val_retain(vt, vp0, h_strs, h_views, h_recs, h_lists, h_vars)
+        }
+        let dst_e = (off + len) * 3
+        h_list_elems.set(dst_e, vt)
+        h_list_elems.set(dst_e + 1, vp0)
+        h_list_elems.set(dst_e + 2, vp1)
+        h_lists.set(lbase + 2, len + 1)
+        return 0
+    }
+    if (op == op_list_set()) {
+        let lidx = (sbase + a) * 3
+        if (f_slots.get(lidx) != v_list()) { return trap_unsupported() }
+        let lid = f_slots.get(lidx + 1)
+        let idx = f_slots.get((sbase + b) * 3 + 1)
+        let lbase = lid * 7
+        let len = h_lists.get(lbase + 2)
+        if (idx < 0 || idx >= len) { return trap_list_index() }
+        let off = h_lists.get(lbase + 1)
+        let ei = (off + idx) * 3
+        let old_t = h_list_elems.get(ei)
+        let old_p0 = h_list_elems.get(ei + 1)
+        let vidx = (sbase + c) * 3
+        let vt = f_slots.get(vidx)
+        let vp0 = f_slots.get(vidx + 1)
+        let vp1 = f_slots.get(vidx + 2)
+        let vty = slots.get((f_slot_off + c) * 2 + 1)
+        if (type_is_owned(types, vty)) {
+            f_slots.set(vidx, 0)
+            f_slots.set(vidx + 1, 0)
+            f_slots.set(vidx + 2, 0)
+        } else {
+            val_retain(vt, vp0, h_strs, h_views, h_recs, h_lists, h_vars)
+        }
+        h_list_elems.set(ei, vt)
+        h_list_elems.set(ei + 1, vp0)
+        h_list_elems.set(ei + 2, vp1)
+        val_release(old_t, old_p0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        return 0
+    }
+    if (op == op_list_insert()) {
+        let lidx = (sbase + a) * 3
+        if (f_slots.get(lidx) != v_list()) { return trap_unsupported() }
+        let lid = f_slots.get(lidx + 1)
+        let idx = f_slots.get((sbase + b) * 3 + 1)
+        let lbase = lid * 7
+        let len = h_lists.get(lbase + 2)
+        if (idx < 0 || idx > len) { return trap_list_index() }
+        list_ensure_cap(h_lists, h_list_elems, lid, len + 1)
+        let off = h_lists.get(lbase + 1)
+        var k = len
+        for (k > idx) {
+            let src_e = (off + k - 1) * 3
+            let dst_e = (off + k) * 3
+            h_list_elems.set(dst_e, h_list_elems.get(src_e))
+            h_list_elems.set(dst_e + 1, h_list_elems.get(src_e + 1))
+            h_list_elems.set(dst_e + 2, h_list_elems.get(src_e + 2))
+            k = k - 1
+        }
+        let vidx = (sbase + c) * 3
+        let vt = f_slots.get(vidx)
+        let vp0 = f_slots.get(vidx + 1)
+        let vp1 = f_slots.get(vidx + 2)
+        let vty = slots.get((f_slot_off + c) * 2 + 1)
+        if (type_is_owned(types, vty)) {
+            f_slots.set(vidx, 0)
+            f_slots.set(vidx + 1, 0)
+            f_slots.set(vidx + 2, 0)
+        } else {
+            val_retain(vt, vp0, h_strs, h_views, h_recs, h_lists, h_vars)
+        }
+        let dst_e = (off + idx) * 3
+        h_list_elems.set(dst_e, vt)
+        h_list_elems.set(dst_e + 1, vp0)
+        h_list_elems.set(dst_e + 2, vp1)
+        h_lists.set(lbase + 2, len + 1)
+        h_lists.set(lbase + 4, h_lists.get(lbase + 4) + 1)
+        return 0
+    }
+    if (op == op_list_remove()) {
+        let lidx = (sbase + b) * 3
+        if (f_slots.get(lidx) != v_list()) { return trap_unsupported() }
+        let lid = f_slots.get(lidx + 1)
+        let idx = f_slots.get((sbase + c) * 3 + 1)
+        let lbase = lid * 7
+        let len = h_lists.get(lbase + 2)
+        if (idx < 0 || idx >= len) { return trap_list_index() }
+        let off = h_lists.get(lbase + 1)
+        let rem_e = (off + idx) * 3
+        let rt = h_list_elems.get(rem_e)
+        let rp0 = h_list_elems.get(rem_e + 1)
+        let rp1 = h_list_elems.get(rem_e + 2)
+        var k = idx
+        for (k + 1 < len) {
+            let src_e = (off + k + 1) * 3
+            let dst_e = (off + k) * 3
+            h_list_elems.set(dst_e, h_list_elems.get(src_e))
+            h_list_elems.set(dst_e + 1, h_list_elems.get(src_e + 1))
+            h_list_elems.set(dst_e + 2, h_list_elems.get(src_e + 2))
+            k = k + 1
+        }
+        let tail_e = (off + len - 1) * 3
+        h_list_elems.set(tail_e, 0)
+        h_list_elems.set(tail_e + 1, 0)
+        h_list_elems.set(tail_e + 2, 0)
+        h_lists.set(lbase + 2, len - 1)
+        h_lists.set(lbase + 4, h_lists.get(lbase + 4) + 1)
+        slot_set(f_slots, sbase, a, rt, rp0, rp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        return 0
+    }
+    if (op == op_list_place()) {
+        let lidx = (sbase + b) * 3
+        if (f_slots.get(lidx) != v_list()) { return trap_unsupported() }
+        let lid = f_slots.get(lidx + 1)
+        let idx = f_slots.get((sbase + c) * 3 + 1)
+        let lbase = lid * 7
+        let len = h_lists.get(lbase + 2)
+        if (idx < 0 || idx >= len) { return trap_list_index() }
+        let pid = h_places.len() / 4
+        h_places.push(lid)
+        h_places.push(h_lists.get(lbase + 4))
+        h_places.push(idx)
+        h_places.push(0)
+        slot_set(f_slots, sbase, a, v_place(), pid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        return 0
+    }
+    if (op == op_place_get()) {
+        let pidx = (sbase + b) * 3
+        if (f_slots.get(pidx) != v_place()) { return trap_unsupported() }
+        let pid = f_slots.get(pidx + 1)
+        let pbase = pid * 4
+        let lid = h_places.get(pbase)
+        let pepoch = h_places.get(pbase + 1)
+        let idx = h_places.get(pbase + 2)
+        let lbase = lid * 7
+        if (h_lists.get(lbase + 4) != pepoch || idx < 0 || idx >= h_lists.get(lbase + 2)) {
+            return trap_stale_place()
+        }
+        let ei = (h_lists.get(lbase + 1) + idx) * 3
+        let et = h_list_elems.get(ei)
+        let ep0 = h_list_elems.get(ei + 1)
+        let ep1 = h_list_elems.get(ei + 2)
+        val_retain(et, ep0, h_strs, h_views, h_recs, h_lists, h_vars)
+        slot_set(f_slots, sbase, a, et, ep0, ep1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        return 0
+    }
+    if (op == op_place_set()) {
+        let pidx = (sbase + a) * 3
+        if (f_slots.get(pidx) != v_place()) { return trap_unsupported() }
+        let pid = f_slots.get(pidx + 1)
+        let pbase = pid * 4
+        let lid = h_places.get(pbase)
+        let pepoch = h_places.get(pbase + 1)
+        let idx = h_places.get(pbase + 2)
+        let lbase = lid * 7
+        if (h_lists.get(lbase + 4) != pepoch || idx < 0 || idx >= h_lists.get(lbase + 2)) {
+            return trap_stale_place()
+        }
+        let ei = (h_lists.get(lbase + 1) + idx) * 3
+        let old_t = h_list_elems.get(ei)
+        let old_p0 = h_list_elems.get(ei + 1)
+        let vidx = (sbase + b) * 3
+        let vt = f_slots.get(vidx)
+        let vp0 = f_slots.get(vidx + 1)
+        let vp1 = f_slots.get(vidx + 2)
+        val_retain(vt, vp0, h_strs, h_views, h_recs, h_lists, h_vars)
+        h_list_elems.set(ei, vt)
+        h_list_elems.set(ei + 1, vp0)
+        h_list_elems.set(ei + 2, vp1)
+        val_release(old_t, old_p0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        return 0
+    }
+
+    // ---- Variants ----
+    if (op == op_variant_pack()) {
+        var pt = 0
+        var pp0 = 0
+        var pp1 = 0
+        if (d == 1) {
+            let pidx = (sbase + e) * 3
+            pt = f_slots.get(pidx)
+            pp0 = f_slots.get(pidx + 1)
+            pp1 = f_slots.get(pidx + 2)
+            let pty = slots.get((f_slot_off + e) * 2 + 1)
+            if (type_is_owned(types, pty)) {
+                f_slots.set(pidx, 0)
+                f_slots.set(pidx + 1, 0)
+                f_slots.set(pidx + 2, 0)
+            } else {
+                val_retain(pt, pp0, h_strs, h_views, h_recs, h_lists, h_vars)
+            }
+        }
+        let vid = heap_alloc_variant(h_stats, h_vars, c, d, pt, pp0, pp1)
+        slot_set(f_slots, sbase, a, v_variant(), vid, b, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        return 0
+    }
+    if (op == op_variant_disc()) {
+        let sidx = (sbase + b) * 3
+        if (f_slots.get(sidx) != v_variant()) { return trap_unsupported() }
+        let disc = h_vars.get(f_slots.get(sidx + 1) * 6 + 1)
+        slot_set(f_slots, sbase, a, v_i32(), disc, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        return 0
+    }
+    if (op == op_variant_guard()) {
+        let sidx = (sbase + b) * 3
+        if (f_slots.get(sidx) != v_variant()) { return trap_unsupported() }
+        let disc = h_vars.get(f_slots.get(sidx + 1) * 6 + 1)
+        var eqv = 0
+        if (disc == c) { eqv = 1 }
+        slot_set(f_slots, sbase, a, v_bool(), eqv, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        return 0
+    }
+    if (op == op_variant_project()) {
+        let sidx = (sbase + b) * 3
+        if (f_slots.get(sidx) != v_variant()) { return trap_unsupported() }
+        let vb = f_slots.get(sidx + 1) * 6
+        if (h_vars.get(vb + 1) != c || h_vars.get(vb + 2) != 1) { return trap_variant_branch() }
+        let pt = h_vars.get(vb + 3)
+        let pp0 = h_vars.get(vb + 4)
+        let pp1 = h_vars.get(vb + 5)
+        val_retain(pt, pp0, h_strs, h_views, h_recs, h_lists, h_vars)
+        slot_set(f_slots, sbase, a, pt, pp0, pp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        return 0
+    }
+    if (op == op_variant_switch()) {
+        let ridx = (sbase + a) * 3
+        var pt = 0
+        var pp0 = 0
+        var pp1 = 0
+        if (c == 1) {
+            let pidx = (sbase + d) * 3
+            pt = f_slots.get(pidx)
+            pp0 = f_slots.get(pidx + 1)
+            pp1 = f_slots.get(pidx + 2)
+            val_retain(pt, pp0, h_strs, h_views, h_recs, h_lists, h_vars)
+        }
+        let vty = f_slots.get(ridx + 2)
+        let vid = heap_alloc_variant(h_stats, h_vars, b, c, pt, pp0, pp1)
+        slot_set(f_slots, sbase, a, v_variant(), vid, vty, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        return 0
+    }
+
+    return trap_unsupported()
+}

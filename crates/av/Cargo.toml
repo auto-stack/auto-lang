@@ -126,3 +126,7 @@ path = "tests/linux_async.rs"
 name = "plan1405_callbacks"
 path = "tests/plan1405_callbacks.rs"
 required-features = ["test-toolchain"]
+
+[[test]]
+name = "m7_aav_core_diff"
+path = "tests/m7_aav_core_diff.rs"

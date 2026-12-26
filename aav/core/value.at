@@ -1,0 +1,649 @@
+// Pure Auto AAV runtime values, frame stack, and deterministic owned heap
+// with explicit reference counting and all-exit cleanup (live_allocs == 0).
+// PLAN-1498 / M7 A3.
+
+use std.conv.from_int
+use std.bytes.decode_utf8
+use app.abc_decode.utf8_scalar_count
+
+// ---- Runtime value tags ----
+pub fn v_uninit() int { return 0 }
+pub fn v_i32() int { return 1 }
+pub fn v_bool() int { return 2 }
+pub fn v_unit() int { return 3 }
+pub fn v_i64() int { return 4 }
+pub fn v_u64() int { return 5 }
+pub fn v_i8() int { return 6 }
+pub fn v_u8() int { return 7 }
+pub fn v_u32() int { return 8 }
+pub fn v_char() int { return 9 }
+pub fn v_f32() int { return 10 }
+pub fn v_f64() int { return 11 }
+pub fn v_str() int { return 12 }
+pub fn v_strview() int { return 13 }
+pub fn v_record() int { return 14 }
+pub fn v_list() int { return 15 }
+pub fn v_variant() int { return 16 }
+pub fn v_nil() int { return 17 }
+pub fn v_mutref() int { return 18 }
+pub fn v_place() int { return 19 }
+
+// ---- 64-bit integer packing (exact across all 2^64 bit patterns, zero overflow) ----
+pub fn unpack_i64(lo int, hi int) i64 {
+    var lo64 = lo.to(i64)
+    if (lo64 < 0i64) {
+        lo64 = lo64 + 4294967296i64
+    }
+    return hi.to(i64) * 4294967296i64 + lo64
+}
+
+pub fn pack_i64_lo(v i64) int {
+    var rem = v % 4294967296i64
+    if (rem < 0i64) {
+        rem = rem + 4294967296i64
+    }
+    if (rem >= 2147483648i64) {
+        return (rem - 4294967296i64).to(i32)
+    }
+    return rem.to(i32)
+}
+
+pub fn pack_i64_hi(v i64) int {
+    var rem = v % 4294967296i64
+    var q = v / 4294967296i64
+    if (rem < 0i64) {
+        q = q - 1i64
+    }
+    return q.to(i32)
+}
+
+pub fn u32_to_i64(bits int) i64 {
+    var v = bits.to(i64)
+    if (v < 0i64) {
+        v = v + 4294967296i64
+    }
+    return v
+}
+
+pub fn i64_to_u32_bits(v i64) int {
+    let m = v % 4294967296i64
+    if (m >= 2147483648i64) {
+        return (m - 4294967296i64).to(i32)
+    }
+    return m.to(i32)
+}
+
+// ---- Heap & arena state ----
+// h_stats: [0]=live_allocs, [1]=total_allocs, [2]=total_frees
+// h_strs (stride 4): [rc, off, len, scalar_len] + h_str_bytes
+// h_views (stride 4): [src_kind(0=const,1=heap_str), src_id, start_cp, end_cp]
+// h_recs (stride 4): [rc, off, count, ty] + h_rec_fields (3 ints per field)
+// h_lists (stride 7): [rc, off, len, cap, epoch, fixed, ty] + h_list_elems (3 ints per elem)
+// h_vars (stride 6): [rc, disc, has_payload, p_tag, p_p0, p_p1]
+// h_places (stride 4): [list_id, epoch, index, elem_gen]
+
+pub fn heap_init(h_stats List<int>) int {
+    h_stats.push(0)
+    h_stats.push(0)
+    h_stats.push(0)
+    return 0
+}
+
+pub fn heap_live(h_stats List<int>) int {
+    if (h_stats.len() == 0) { return 0 }
+    return h_stats.get(0)
+}
+
+fn heap_note_alloc(h_stats List<int>) int {
+    h_stats.set(0, h_stats.get(0) + 1)
+    h_stats.set(1, h_stats.get(1) + 1)
+    return 0
+}
+
+fn heap_note_free(h_stats List<int>) int {
+    h_stats.set(0, h_stats.get(0) - 1)
+    h_stats.set(2, h_stats.get(2) + 1)
+    return 0
+}
+
+// Allocate an owned heap Str from a byte slice in `src_bytes[start..start+len]`.
+pub fn heap_alloc_str(
+    h_stats List<int>,
+    h_strs List<int>,
+    h_str_bytes List<int>,
+    src_bytes List<int>,
+    start int,
+    len int
+) int {
+    let id = h_strs.len() / 4
+    let off = h_str_bytes.len()
+    var i = 0
+    for (i < len) {
+        h_str_bytes.push(src_bytes.get(start + i))
+        i = i + 1
+    }
+    let sc = utf8_scalar_count(h_str_bytes, off, len)
+    h_strs.push(1)
+    h_strs.push(off)
+    h_strs.push(len)
+    h_strs.push(sc)
+    heap_note_alloc(h_stats)
+    return id
+}
+
+// Allocate a StrView descriptor (retains underlying heap Str if src_kind == 1).
+pub fn heap_alloc_view(
+    h_strs List<int>,
+    h_views List<int>,
+    src_kind int,
+    src_id int,
+    start_cp int,
+    end_cp int
+) int {
+    if (src_kind == 1) {
+        let base = src_id * 4
+        h_strs.set(base, h_strs.get(base) + 1)
+    }
+    let id = h_views.len() / 4
+    h_views.push(src_kind)
+    h_views.push(src_id)
+    h_views.push(start_cp)
+    h_views.push(end_cp)
+    return id
+}
+
+// Allocate a Record with `count` fields copied from `fvals` (3 ints per field).
+// Ownership of field values is retained by caller before or inside `heap_alloc_rec`.
+pub fn heap_alloc_rec(
+    h_stats List<int>,
+    h_recs List<int>,
+    h_rec_fields List<int>,
+    ty int,
+    fvals List<int>,
+    count int
+) int {
+    let id = h_recs.len() / 4
+    let off = h_rec_fields.len() / 3
+    var i = 0
+    for (i < count * 3) {
+        h_rec_fields.push(fvals.get(i))
+        i = i + 1
+    }
+    h_recs.push(1)
+    h_recs.push(off)
+    h_recs.push(count)
+    h_recs.push(ty)
+    heap_note_alloc(h_stats)
+    return id
+}
+
+// Allocate an empty or fixed List handle.
+pub fn heap_alloc_list(
+    h_stats List<int>,
+    h_lists List<int>,
+    h_list_elems List<int>,
+    ty int,
+    cap int,
+    fixed int
+) int {
+    let id = h_lists.len() / 7
+    let off = h_list_elems.len() / 3
+    var alloc_cap = cap
+    if (alloc_cap < 4) { alloc_cap = 4 }
+    var i = 0
+    for (i < alloc_cap * 3) {
+        h_list_elems.push(0)
+        i = i + 1
+    }
+    h_lists.push(1)
+    h_lists.push(off)
+    h_lists.push(0)
+    h_lists.push(alloc_cap)
+    h_lists.push(0)
+    h_lists.push(fixed)
+    h_lists.push(ty)
+    heap_note_alloc(h_stats)
+    return id
+}
+
+pub fn heap_alloc_variant(
+    h_stats List<int>,
+    h_vars List<int>,
+    disc int,
+    has_payload int,
+    ptag int,
+    pp0 int,
+    pp1 int
+) int {
+    let id = h_vars.len() / 6
+    h_vars.push(1)
+    h_vars.push(disc)
+    h_vars.push(has_payload)
+    h_vars.push(ptag)
+    h_vars.push(pp0)
+    h_vars.push(pp1)
+    heap_note_alloc(h_stats)
+    return id
+}
+
+// Retain a runtime value (bumps rc on owned handles / view shares).
+pub fn val_retain(
+    tag int,
+    p0 int,
+    h_strs List<int>,
+    h_views List<int>,
+    h_recs List<int>,
+    h_lists List<int>,
+    h_vars List<int>
+) int {
+    if (tag == v_str()) {
+        let base = p0 * 4
+        if (base >= 0 && base < h_strs.len()) {
+            h_strs.set(base, h_strs.get(base) + 1)
+        }
+        return 0
+    }
+    if (tag == v_strview()) {
+        let vbase = p0 * 4
+        if (vbase >= 0 && vbase < h_views.len()) {
+            if (h_views.get(vbase) == 1) {
+                let sid = h_views.get(vbase + 1)
+                let sbase = sid * 4
+                h_strs.set(sbase, h_strs.get(sbase) + 1)
+            }
+        }
+        return 0
+    }
+    if (tag == v_record()) {
+        let base = p0 * 4
+        if (base >= 0 && base < h_recs.len()) {
+            h_recs.set(base, h_recs.get(base) + 1)
+        }
+        return 0
+    }
+    if (tag == v_list()) {
+        let base = p0 * 7
+        if (base >= 0 && base < h_lists.len()) {
+            h_lists.set(base, h_lists.get(base) + 1)
+        }
+        return 0
+    }
+    if (tag == v_variant()) {
+        let base = p0 * 6
+        if (base >= 0 && base < h_vars.len()) {
+            h_vars.set(base, h_vars.get(base) + 1)
+        }
+        return 0
+    }
+    return 0
+}
+
+// Release a runtime value iteratively (explicit worklist, zero host recursion).
+pub fn val_release(
+    tag int,
+    p0 int,
+    h_stats List<int>,
+    h_strs List<int>,
+    h_views List<int>,
+    h_recs List<int>,
+    h_rec_fields List<int>,
+    h_lists List<int>,
+    h_list_elems List<int>,
+    h_vars List<int>
+) int {
+    if (tag != v_str() && tag != v_strview() && tag != v_record() && tag != v_list() && tag != v_variant()) {
+        return 0
+    }
+    var work = List<int>.new()
+    work.push(tag)
+    work.push(p0)
+    for (work.len() > 0) {
+        let wp0 = work.remove(work.len() - 1)
+        let wtag = work.remove(work.len() - 1)
+        if (wtag == v_str()) {
+            let base = wp0 * 4
+            if (base >= 0 && base < h_strs.len()) {
+                let rc = h_strs.get(base)
+                if (rc > 0) {
+                    let nrc = rc - 1
+                    h_strs.set(base, nrc)
+                    if (nrc == 0) {
+                        heap_note_free(h_stats)
+                    }
+                }
+            }
+        } else {
+            if (wtag == v_strview()) {
+                let vbase = wp0 * 4
+                if (vbase >= 0 && vbase < h_views.len()) {
+                    if (h_views.get(vbase) == 1) {
+                        let sid = h_views.get(vbase + 1)
+                        work.push(v_str())
+                        work.push(sid)
+                    }
+                }
+            } else {
+                if (wtag == v_record()) {
+                    let base = wp0 * 4
+                    if (base >= 0 && base < h_recs.len()) {
+                        let rc = h_recs.get(base)
+                        if (rc > 0) {
+                            let nrc = rc - 1
+                            h_recs.set(base, nrc)
+                            if (nrc == 0) {
+                                heap_note_free(h_stats)
+                                let off = h_recs.get(base + 1)
+                                let cnt = h_recs.get(base + 2)
+                                var fi = 0
+                                for (fi < cnt) {
+                                    let ftag = h_rec_fields.get((off + fi) * 3)
+                                    let fp0 = h_rec_fields.get((off + fi) * 3 + 1)
+                                    if (ftag == v_str() || ftag == v_strview() || ftag == v_record() || ftag == v_list() || ftag == v_variant()) {
+                                        work.push(ftag)
+                                        work.push(fp0)
+                                    }
+                                    fi = fi + 1
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    if (wtag == v_list()) {
+                        let base = wp0 * 7
+                        if (base >= 0 && base < h_lists.len()) {
+                            let rc = h_lists.get(base)
+                            if (rc > 0) {
+                                let nrc = rc - 1
+                                h_lists.set(base, nrc)
+                                if (nrc == 0) {
+                                    heap_note_free(h_stats)
+                                    let off = h_lists.get(base + 1)
+                                    let len = h_lists.get(base + 2)
+                                    var ei = 0
+                                    for (ei < len) {
+                                        let etag = h_list_elems.get((off + ei) * 3)
+                                        let ep0 = h_list_elems.get((off + ei) * 3 + 1)
+                                        if (etag == v_str() || etag == v_strview() || etag == v_record() || etag == v_list() || etag == v_variant()) {
+                                            work.push(etag)
+                                            work.push(ep0)
+                                        }
+                                        ei = ei + 1
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        if (wtag == v_variant()) {
+                            let base = wp0 * 6
+                            if (base >= 0 && base < h_vars.len()) {
+                                let rc = h_vars.get(base)
+                                if (rc > 0) {
+                                    let nrc = rc - 1
+                                    h_vars.set(base, nrc)
+                                    if (nrc == 0) {
+                                        heap_note_free(h_stats)
+                                        if (h_vars.get(base + 2) == 1) {
+                                            let ptag = h_vars.get(base + 3)
+                                            let pp0 = h_vars.get(base + 4)
+                                            if (ptag == v_str() || ptag == v_strview() || ptag == v_record() || ptag == v_list() || ptag == v_variant()) {
+                                                work.push(ptag)
+                                                work.push(pp0)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return 0
+}
+
+// ---- Frame stack ----
+// frames (stride 6): [func_idx, block_idx, ip, slot_base, n_slots, ret_dst(-1 for root)]
+// f_slots (3 ints per slot): [tag, p0, p1]
+
+pub fn frame_push(
+    frames List<int>,
+    f_slots List<int>,
+    func_idx int,
+    entry_blk int,
+    n_slots int,
+    ret_dst int
+) int {
+    let slot_base = f_slots.len() / 3
+    var i = 0
+    for (i < n_slots * 3) {
+        f_slots.push(0)
+        i = i + 1
+    }
+    frames.push(func_idx)
+    frames.push(entry_blk)
+    frames.push(0)
+    frames.push(slot_base)
+    frames.push(n_slots)
+    frames.push(ret_dst)
+    return slot_base
+}
+
+pub fn slot_set(
+    f_slots List<int>,
+    slot_base int,
+    slot_idx int,
+    tag int,
+    p0 int,
+    p1 int,
+    h_stats List<int>,
+    h_strs List<int>,
+    h_views List<int>,
+    h_recs List<int>,
+    h_rec_fields List<int>,
+    h_lists List<int>,
+    h_list_elems List<int>,
+    h_vars List<int>
+) int {
+    let idx = (slot_base + slot_idx) * 3
+    let old_tag = f_slots.get(idx)
+    let old_p0 = f_slots.get(idx + 1)
+    f_slots.set(idx, tag)
+    f_slots.set(idx + 1, p0)
+    f_slots.set(idx + 2, p1)
+    val_release(old_tag, old_p0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+    return 0
+}
+
+pub fn frame_pop_and_cleanup(
+    frames List<int>,
+    f_slots List<int>,
+    h_stats List<int>,
+    h_strs List<int>,
+    h_views List<int>,
+    h_recs List<int>,
+    h_rec_fields List<int>,
+    h_lists List<int>,
+    h_list_elems List<int>,
+    h_vars List<int>
+) int {
+    let fbase = frames.len() - 6
+    let slot_base = frames.get(fbase + 3)
+    let n_slots = frames.get(fbase + 4)
+    var si = n_slots - 1
+    for (si >= 0) {
+        let idx = (slot_base + si) * 3
+        let t = f_slots.get(idx)
+        let p0 = f_slots.get(idx + 1)
+        f_slots.set(idx, 0)
+        f_slots.set(idx + 1, 0)
+        f_slots.set(idx + 2, 0)
+        val_release(t, p0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        si = si - 1
+    }
+    var k = 0
+    for (k < n_slots * 3) {
+        let _r = f_slots.remove(f_slots.len() - 1)
+        k = k + 1
+    }
+    var j = 0
+    for (j < 6) {
+        let _f = frames.remove(frames.len() - 1)
+        j = j + 1
+    }
+    return 0
+}
+
+pub fn cleanup_all_frames(
+    frames List<int>,
+    f_slots List<int>,
+    h_stats List<int>,
+    h_strs List<int>,
+    h_views List<int>,
+    h_recs List<int>,
+    h_rec_fields List<int>,
+    h_lists List<int>,
+    h_list_elems List<int>,
+    h_vars List<int>
+) int {
+    for (frames.len() > 0) {
+        frame_pop_and_cleanup(frames, f_slots, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+    }
+    return 0
+}
+
+pub fn format_i64(v i64) Str {
+    if (v == 0i64) { return "0" }
+    if (v == -9223372036854775807i64 - 1i64) { return "-9223372036854775808" }
+    var neg = false
+    var n = v
+    if (n < 0i64) {
+        neg = true
+        n = -n
+    }
+    var digits = List<int>.new()
+    for (n > 0i64) {
+        let d = (n % 10i64).to(i32)
+        digits.push(d + 48)
+        n = n / 10i64
+    }
+    var rev = List<int>.new()
+    if (neg) { rev.push(45) }
+    var i = digits.len() - 1
+    for (i >= 0) {
+        rev.push(digits.get(i))
+        i = i - 1
+    }
+    let dec = decode_utf8(rev)
+    is dec {
+        Some(s) -> { return s }
+        None -> { return "0" }
+    }
+}
+
+// Format a u64 stored as (lo_i32, hi_i32) into decimal string.
+pub fn format_u64(lo int, hi int) Str {
+    var lo_u = lo.to(i64)
+    if (lo_u < 0i64) { lo_u = lo_u + 4294967296i64 }
+    var hi_u = hi.to(i64)
+    if (hi_u < 0i64) { hi_u = hi_u + 4294967296i64 }
+    if (hi_u == 0i64) {
+        return format_i64(lo_u)
+    }
+    // Base-10 conversion by repeated divmod by 10 on two 32-bit unsigned limbs.
+    var digits = List<int>.new()
+    for (hi_u > 0i64 || lo_u > 0i64) {
+        let qhi = hi_u / 10i64
+        let rhi = hi_u % 10i64
+        let num = rhi * 4294967296i64 + lo_u
+        let qlo = num / 10i64
+        let rem = num % 10i64
+        digits.push(rem.to(i32) + 48)
+        hi_u = qhi
+        lo_u = qlo
+    }
+    var rev = List<int>.new()
+    var i = digits.len() - 1
+    for (i >= 0) {
+        rev.push(digits.get(i))
+        i = i - 1
+    }
+    let dec = decode_utf8(rev)
+    is dec {
+        Some(s) -> { return s }
+        None -> { return "0" }
+    }
+}
+
+pub fn format_value(
+    tag int,
+    p0 int,
+    p1 int,
+    consts List<int>,
+    str_pool List<int>,
+    h_strs List<int>,
+    h_str_bytes List<int>,
+    h_views List<int>
+) Str {
+    if (tag == v_i32()) { return "i32:" + from_int(p0) }
+    if (tag == v_bool()) {
+        if (p0 != 0) { return "bool:true" }
+        return "bool:false"
+    }
+    if (tag == v_unit()) { return "unit" }
+    if (tag == v_i64()) { return "i64:" + format_i64(unpack_i64(p0, p1)) }
+    if (tag == v_u64()) { return "u64:" + format_u64(p0, p1) }
+    if (tag == v_i8()) { return "i8:" + from_int(p0) }
+    if (tag == v_u8()) { return "u8:" + from_int(p0) }
+    if (tag == v_u32()) { return "u32:" + format_i64(u32_to_i64(p0)) }
+    if (tag == v_char()) { return "char:" + from_int(p0) }
+    if (tag == v_nil()) { return "nil" }
+    if (tag == v_str()) {
+        let base = p0 * 4
+        let off = h_strs.get(base + 1)
+        let len = h_strs.get(base + 2)
+        var bs = List<int>.new()
+        var i = 0
+        for (i < len) {
+            bs.push(h_str_bytes.get(off + i))
+            i = i + 1
+        }
+        let dec = decode_utf8(bs)
+        is dec {
+            Some(s) -> { return "str:" + s }
+            None -> { return "str:<invalid>" }
+        }
+    }
+    if (tag == v_strview()) {
+        let vbase = p0 * 4
+        let sk = h_views.get(vbase)
+        let sid = h_views.get(vbase + 1)
+        var bs = List<int>.new()
+        if (sk == 0) {
+            let off = consts.get(sid * 4 + 1)
+            let len = consts.get(sid * 4 + 2)
+            var i = 0
+            for (i < len) {
+                bs.push(str_pool.get(off + i))
+                i = i + 1
+            }
+        } else {
+            let off = h_strs.get(sid * 4 + 1)
+            let len = h_strs.get(sid * 4 + 2)
+            var i = 0
+            for (i < len) {
+                bs.push(h_str_bytes.get(off + i))
+                i = i + 1
+            }
+        }
+        let dec = decode_utf8(bs)
+        is dec {
+            Some(s) -> { return "str:" + s }
+            None -> { return "str:<invalid>" }
+        }
+    }
+    if (tag == v_record()) { return "record" }
+    if (tag == v_list()) { return "list" }
+    if (tag == v_variant()) { return "variant" }
+    return "uninit"
+}
