@@ -1359,7 +1359,7 @@ pub fn emit_lang_error_shim_elf(tls_cell: bool, nonce: u64) -> Result<Vec<u8>, M
     emit_lang_error_shim_elf_for(TargetDesc::LINUX_X86_64, tls_cell, nonce)
 }
 
-pub(crate) fn emit_lang_error_shim_elf_for(
+pub fn emit_lang_error_shim_elf_for(
     target: TargetDesc,
     tls_cell: bool,
     nonce: u64,
@@ -1644,10 +1644,7 @@ pub fn emit_lang_exit_shim_elf(nonce: u64) -> Result<Vec<u8>, MnError> {
     emit_lang_exit_shim_elf_for(TargetDesc::LINUX_X86_64, nonce)
 }
 
-pub(crate) fn emit_lang_exit_shim_elf_for(
-    target: TargetDesc,
-    nonce: u64,
-) -> Result<Vec<u8>, MnError> {
+pub fn emit_lang_exit_shim_elf_for(target: TargetDesc, nonce: u64) -> Result<Vec<u8>, MnError> {
     let isa = emit::make_isa_for_target(target)?;
     let builder = ObjectBuilder::new(isa, "mn-lang-exit-shim-elf", default_libcall_names())
         .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;

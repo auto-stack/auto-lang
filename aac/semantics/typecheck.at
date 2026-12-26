@@ -2696,7 +2696,9 @@ fn validate_indirect(pg List<int>, ast List<List<int>>, links List<List<int>>, f
         if (arg >= 0) {
             let value = first_child(links, arg)
             if (value < 0 || chain == 0 || kind_is(pg, ast, value, "named-arg")) { return failure(errors, arg, type_argument()) }
-            if (!fits_argument_lane(pg, ast, links, facts, value, type_first(types, chain))) { return failure(errors, value, type_argument()) }
+            let expected = type_first(types, chain)
+            let borrow = paged_get(facts, value) == owned_text_type() && expected == text_view_type()
+            if (!fits_argument_lane(pg, ast, links, facts, value, expected) && !borrow) { return failure(errors, value, type_argument()) }
             chain = type_second(types, chain)
         }
         child = next_sibling(links, child)

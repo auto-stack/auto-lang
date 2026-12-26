@@ -464,7 +464,7 @@ fn lower_call_instruction(owner int, current List<List<int>>, views List<List<in
                         arg_slot = borrow_text(slots, instrs, block, owner, arg_slot, expr)
                     }
                 }
-                if (op == foreign_call_op()) {
+                if (op == foreign_call_op() || op == platform_call_op()) {
                     let actual = lane_of(slots, arg_slot)
                     if (actual == owned_text_type() || temporary_borrow(slots, arg_slot)) {
                         arg_slot = borrow_text(slots, instrs, block, owner, arg_slot, expr)

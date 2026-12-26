@@ -56,7 +56,18 @@ pub(crate) struct PioHeader {
     pub(crate) bytes_written_tmp: i32,
     pub(crate) read_total: i64,
     pub(crate) last_clock_hi: i32,
-    pub(crate) padding: [u8; 12],
+    pub(crate) _pad_52: i32,
+    pub(crate) run_bytes_cap: i64,
+}
+
+#[inline]
+pub(crate) unsafe fn effective_run_bytes_cap(header: *const PioHeader) -> i64 {
+    let cap = (*header).run_bytes_cap;
+    if cap > 0 {
+        cap
+    } else {
+        MAX_PLATFORM_RUN_BYTES
+    }
 }
 
 #[repr(C)]
@@ -733,11 +744,12 @@ pub(crate) unsafe fn charge_file_budget(len: i32, is_write: bool) -> Result<bool
         return Ok(true);
     }
     let header = mn_pio_state_address();
+    let run_cap = effective_run_bytes_cap(header);
     if is_write {
-        if (*header).written_total + (len as i64) > MAX_PLATFORM_RUN_BYTES {
+        if (*header).written_total + (len as i64) > run_cap {
             return Err(ERR_BUDGET);
         }
-    } else if (*header).read_total + (len as i64) > MAX_PLATFORM_RUN_BYTES {
+    } else if (*header).read_total + (len as i64) > run_cap {
         return Err(ERR_BUDGET);
     }
     Ok(false)
@@ -1214,7 +1226,7 @@ pub unsafe extern "system" fn mn_pio_proc_pipe_write(
         return 0;
     }
     let header = mn_pio_state_address();
-    if (*header).written_total + (len as i64) > MAX_PLATFORM_RUN_BYTES {
+    if (*header).written_total + (len as i64) > effective_run_bytes_cap(header) {
         return ERR_BUDGET;
     }
     let buf = ((*mslot).address as *const u8).add(off as usize);

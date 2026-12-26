@@ -155,9 +155,25 @@ pub fn emit_platform_shim_elf_for_packages() -> Result<Vec<u8>, MnError> {
     emit_platform_shim_elf_for(TargetDesc::LINUX_X86_64, true)
 }
 
+/// Hosted compiler tier Linux ELF platform shim (PLAN-1497): exact Linux
+/// counterpart of `platform_io::emit_hosted_platform_shim_coff()`, sizing the
+/// cumulative per-run write budget to 64 MiB for whole-subject self-compilation
+/// while keeping identical handle/origin/bounds invariants.
+pub fn emit_hosted_platform_shim_elf_for(target: TargetDesc) -> Result<Vec<u8>, MnError> {
+    emit_platform_shim_elf_for_budget(target, true, 64 << 20)
+}
+
 pub fn emit_platform_shim_elf_for(
     target: TargetDesc,
     export_ledger_hooks: bool,
+) -> Result<Vec<u8>, MnError> {
+    emit_platform_shim_elf_for_budget(target, export_ledger_hooks, MAX_PLATFORM_RUN_BYTES as i64)
+}
+
+fn emit_platform_shim_elf_for_budget(
+    target: TargetDesc,
+    export_ledger_hooks: bool,
+    max_run_bytes: i64,
 ) -> Result<Vec<u8>, MnError> {
     let include_sys973_stubs = !export_ledger_hooks;
     let numbers = target
@@ -328,7 +344,7 @@ pub fn emit_platform_shim_elf_for(
             let chunk64 = fb.ins().select(over_call, max_call, req64);
             let wt = fb.ins().load(types::I64, flags, base, H_WRITTEN_TOTAL);
             let next_wt = fb.ins().iadd(wt, chunk64);
-            let max_run = fb.ins().iconst(types::I64, MAX_PLATFORM_RUN_BYTES as i64);
+            let max_run = fb.ins().iconst(types::I64, max_run_bytes);
             let over_run = fb.ins().icmp(IntCC::SignedGreaterThan, next_wt, max_run);
             let bad_budget = fb.create_block();
             let do_os = fb.create_block();
@@ -1107,6 +1123,8 @@ pub fn emit_platform_shim_elf_for(
         let st_id = declare_fn(&mut om, "mn_pio_state_address", Linkage::Export, &addr_sig)?;
         define_fn(&mut om, st_id, addr_sig.clone(), |om, fb, _entry| {
             let p = state_ptr(om, state, fb);
+            let cap = fb.ins().iconst(types::I64, max_run_bytes);
+            fb.ins().store(MemFlags::new(), cap, p, 56);
             fb.ins().return_(&[p]);
         })?;
         let xf_id = declare_fn(

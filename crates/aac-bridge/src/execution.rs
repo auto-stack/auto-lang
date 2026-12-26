@@ -218,6 +218,11 @@ pub(crate) fn run(
     EXECUTION_ENTRIES.with(|entries| entries.set(entries.get() + 1));
     match request.mode {
         Mode::NativeObjects if spark => spark_objects(loaded.module(), request.options.lang_nonce),
+        Mode::NativeHostedCollections if spark => spark_hosted_collections_objects(
+            loaded.module(),
+            request.options.observe_lifecycle,
+            request.options.lang_nonce,
+        ),
         Mode::NativeObjects | Mode::NativeCollections | Mode::NativeHostedCollections => {
             native_objects(
                 loaded.module(),
@@ -489,6 +494,168 @@ fn spark_foreign_objects(
             units,
             wrapper: append_object(wrapper, &mut payload)?,
             runtime,
+        },
+        payload,
+    ))
+}
+
+fn spark_hosted_collections_objects(
+    module: &MirModule,
+    observe_lifecycle: bool,
+    lang_nonce: u64,
+) -> Result<(Outcome, Vec<u8>), Failure> {
+    let target = ace_native::mn_target::TargetDesc::LINUX_AARCH64;
+    let stateful = !module.globals.is_empty() || !module.init.is_empty();
+    let entry = &module.funcs[module.entry as usize];
+    let sig = module.sig_of(entry.sig).expect("verified entry signature");
+    let unit_entry = matches!(module.types[sig.result as usize], MirType::Unit);
+    if !sig.params.is_empty()
+        || (!unit_entry
+            && !matches!(
+                module.types[sig.result as usize],
+                MirType::I32 | MirType::Bool | MirType::Char
+            ))
+    {
+        return Err(Failure::admission(
+            "bridge.native-entry",
+            "startup wrapper requires a zero-argument i32-family or unit entry",
+        ));
+    }
+    let entry_symbol = ace_native::symbols::function_symbol(&module.owner, &entry.name);
+    let units = ace_av::cache::split_units(module)
+        .map_err(|message| Failure::admission("bridge.native-units", message))?;
+    for unit in &units {
+        ace_native::collections_lower::admit_hosted_unit(unit).map_err(native_failure)?;
+    }
+    let has_sched = ace_native::sched::module_has_sched_instructions(module);
+    let has_lang_err = has_sched
+        || units.iter().any(|u| {
+            u.funcs.iter().any(|f| {
+                f.blocks.iter().any(|b| {
+                    matches!(
+                        b.term,
+                        ace_av_core::mir::Terminator::LangFail { .. }
+                            | ace_av_core::mir::Terminator::Raise { .. }
+                            | ace_av_core::mir::Terminator::Invoke { .. }
+                    )
+                })
+            })
+        });
+    let sched_callees: Vec<ace_native::collections_lower::CollSchedCallee> = if has_sched {
+        module
+            .funcs
+            .iter()
+            .map(|f| ace_native::collections_lower::CollSchedCallee {
+                symbol: ace_native::symbols::function_symbol(&module.owner, &f.name),
+                arity: module.sig_of(f.sig).map_or(0, |s| s.params.len()),
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let mut payload = Vec::new();
+    let mut objects = Vec::with_capacity(units.len() + 4);
+    for unit in &units {
+        let object = ace_native::collections_lower::emit_hosted_unit_elf_for_target(
+            target,
+            unit,
+            has_lang_err,
+            &sched_callees,
+        )
+        .map_err(native_failure)?;
+        objects.push(append_object(object, &mut payload)?);
+    }
+    let support =
+        ace_native::linux_support::emit_linux_support_object_for(target).map_err(native_failure)?;
+    objects.push(append_object(
+        emit::UnitObject {
+            symbol: ace_native::config::LINUX_START_TRAMPOLINE.into(),
+            imports: Vec::new(),
+            bytes: support,
+        },
+        &mut payload,
+    )?);
+    if !module.host_imports.is_empty() {
+        let shim = ace_native::platform_io_linux::emit_hosted_platform_shim_elf_for(target)
+            .map_err(native_failure)?;
+        objects.push(append_object(
+            emit::UnitObject {
+                symbol: "mn-platform-shim-elf".into(),
+                imports: Vec::new(),
+                bytes: shim,
+            },
+            &mut payload,
+        )?);
+    }
+    if has_lang_err {
+        let shim = ace_native::console::emit_lang_error_shim_elf_for(target, false, lang_nonce)
+            .map_err(native_failure)?;
+        objects.push(append_object(
+            emit::UnitObject {
+                symbol: "mn-lang-error-shim-elf".into(),
+                imports: Vec::new(),
+                bytes: shim,
+            },
+            &mut payload,
+        )?);
+    }
+    let report_wide_exit = lang_nonce != 0 && !unit_entry;
+    if report_wide_exit {
+        let shim = ace_native::console::emit_lang_exit_shim_elf_for(target, lang_nonce)
+            .map_err(native_failure)?;
+        objects.push(append_object(
+            emit::UnitObject {
+                symbol: "mn-lang-exit-shim-elf".into(),
+                imports: Vec::new(),
+                bytes: shim,
+            },
+            &mut payload,
+        )?);
+    }
+    let knobs = ace_native::collections_lower::WrapperKnobs {
+        observe: observe_lifecycle,
+        quiet_text: !observe_lifecycle,
+        bind_platform_ledger: !module.host_imports.is_empty(),
+        lang_error: has_lang_err,
+        lang_nonce,
+        sched_drain: has_sched,
+        ..Default::default()
+    };
+    let hosted_caps = Some((1536 << 20, 2048 << 20));
+    let wrapper_bytes = if stateful {
+        ace_native::collections_lower::emit_program_wrapper_hosted_mode_for(
+            target,
+            module,
+            &knobs,
+            hosted_caps,
+            ace_native::collections_lower::ExitMode::Cell,
+            report_wide_exit,
+        )
+    } else {
+        ace_native::collections_lower::emit_wrapper_elf_hosted_mode_for(
+            target,
+            &entry_symbol,
+            &knobs,
+            hosted_caps,
+            ace_native::collections_lower::ExitMode::Cell,
+            report_wide_exit,
+        )
+    }
+    .map_err(native_failure)?;
+    let wrapper = append_object(
+        emit::UnitObject {
+            symbol: ace_native::config::START_SYMBOL.into(),
+            imports: Vec::new(),
+            bytes: wrapper_bytes,
+        },
+        &mut payload,
+    )?;
+    Ok((
+        Outcome::Objects {
+            entry: entry_symbol,
+            units: objects,
+            wrapper,
+            runtime: NativeRuntime::Collections,
         },
         payload,
     ))

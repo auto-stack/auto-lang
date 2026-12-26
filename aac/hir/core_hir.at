@@ -2575,6 +2575,121 @@ fn lower_call_expression(pg List<int>, ast List<List<int>>, links List<List<int>
     return 0
 }
 
+// PLAN-1497: split `ident` and `take-atom` arms out of `lower_expressions`
+// so its ownership-analysis footprint stays well below the frozen 16 MiB cap.
+fn lower_ident_expression(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, records List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, expressions List<List<int>>, errors List<int>, count int, owner int, t int, row int) int {
+    let target = paged_get(uses, row)
+    let write = role_is(pg, ast, row, "name") && kind_is(pg, ast, parent(ast, row), "assign-stmt")
+    let parent_row = parent(ast, row)
+    var parent_kind = ""
+    if (parent_row >= 0) { parent_kind = kind(pg, ast, parent_row) }
+    let age_field_target = role_is(pg, ast, row, "field") && (parent_kind == "age-view-assign-stmt" || parent_kind == "age-on-assign" || parent_kind == "age-on-assign-soft" || parent_kind == "age-on-member-assign" || parent_kind == "age-view-assign-viewdata-stmt")
+    let age_member_target = role_is(pg, ast, row, "member") && parent_kind == "leading-dot"
+    if (age_field_target || age_member_target) { return 1 }
+    let binding_name = role_is(pg, ast, row, "var") && (parent_kind == "for-in-stmt" || parent_kind == "for-range-stmt") || (role_is(pg, ast, row, "name") && parent_kind == "catch-bind")
+    // A pattern's member or binding name is not a value read.
+    let pattern_name = role_is(pg, ast, row, "pattern") || role_is(pg, ast, row, "payload") || role_is(pg, ast, row, "binding")
+    // PLAN-1142 T-06: an explicit `self` receiver reads the method's synthetic
+    // self local — the slot the `.member` sugar reads.
+    if (target == self_ref() && !write && !binding_name && !pattern_name) {
+        if (owner < 0 || decl_category(declarations, owner) != method_decl() || kind_is(pg, ast, parent(ast, owner), "static-method")) { return failed(errors, row, hir_unsupported()) }
+        add_expression(exprs, expr_pos, expressions, row, owner, read_op(), t, count * 15 + owner)
+    }
+    if (target == -100 && !pattern_name && is_option(records, t)) {
+        var skip_none_cmp = false
+        var up = parent_row
+        var uh = 0
+        for (up >= 0 && uh < 6) {
+            let uk = kind(pg, ast, up)
+            if (uk == "eq" || uk == "ne") { skip_none_cmp = true; break }
+            if (uk == "atom-expr" || uk == "postfix-expr" || uk == "unary-expr" || uk == "expr" || uk == "condition-atom" || uk == "condition-postfix" || uk == "condition-unary" || uk == "condition-expr") {
+                up = parent(ast, up)
+                uh = uh + 1
+                continue
+            }
+            break
+        }
+        if (!skip_none_cmp) {
+            add_expression(exprs, expr_pos, expressions, row, owner, option_none_op(), t, -1)
+        }
+    }
+    if (!write && !age_field_target && !binding_name && !pattern_name && target >= 0 && local_definition(decl_category(declarations, target))) {
+        add_expression(exprs, expr_pos, expressions, row, owner, read_op(), t, target)
+    }
+    if (!write && !age_field_target && target >= 0 && global_category(decl_category(declarations, target))) {
+        let getter = global_definition(count, target, getter_mode())
+        var is_global_move = false
+        let g_atom = parent(ast, row)
+        if (g_atom >= 0 && (kind_is(pg, ast, g_atom, "atom-expr") || kind_is(pg, ast, g_atom, "condition-atom"))) {
+            let g_pf = parent(ast, g_atom)
+            if (g_pf >= 0 && (kind_is(pg, ast, g_pf, "postfix-expr") || kind_is(pg, ast, g_pf, "condition-postfix") || kind_is(pg, ast, g_pf, "postfix"))) {
+                let g_step = next_sibling(links, g_atom)
+                if (g_step >= 0 && next_sibling(links, g_step) < 0) {
+                    var g_part = g_step
+                    if (kind_is(pg, ast, g_part, "postfix-tail")) { g_part = child_with_kind(pg, ast, links, g_part, "postfix-step") }
+                    if (g_part >= 0 && child_with_kind(pg, ast, links, g_part, "r-move") >= 0) { is_global_move = true }
+                }
+            }
+        }
+        if (is_global_move) {
+            add_expression(exprs, expr_pos, expressions, row, owner, global_take_op(), t, getter)
+        } else {
+            add_expression(exprs, expr_pos, expressions, row, owner, call_op(), t, getter)
+        }
+    }
+    if (target >= 0 && decl_category(declarations, target) == function_decl() && closure_shape_at(records, t) >= 0 && function_value_use(pg, ast, links, declarations, uses, row) >= 0) {
+        add_expression(exprs, expr_pos, expressions, row, owner, create_closure_op(), t, target)
+    }
+    return 0
+}
+
+fn lower_take_atom_expression(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, records List<List<int>>, expressions List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, errors List<int>, count int, owner int, t int, row int) int {
+    let rt = child_with_kind(pg, ast, links, row, "r-take")
+    let val = child_with_role(pg, ast, links, row, "value")
+    if (rt < 0 || val < 0) { return failed(errors, row, hir_unsupported()) }
+    let target = paged_get(uses, rt)
+    if (target < 0 || decl_category(declarations, target) != function_decl()) { return failed(errors, row, hir_unsupported()) }
+    var evaluation = paged_get(expressions, val)
+    if (evaluation < 0) { evaluation = descendant_expression(links, expressions, val) }
+    if (evaluation < 0) { return failed(errors, row, hir_unsupported()) }
+    let params = call_parameter_slots(pg, ast, links, target)
+    if (paged_len(params) != 1) { return failed(errors, row, hir_unsupported()) }
+    let param_row = paged_get(params, 0)
+    let expected = paged_get(facts, param_row)
+    let lane = paged_get(facts, val)
+    if (lane == owned_text_type() && expected == text_view_type()) {
+        let borrowed = count * 8 + 2 + val
+        append_expression(exprs, expr_pos, borrowed, owner, text_to_borrowed_op(), text_view_type(), evaluation)
+        paged_push(args, borrowed)
+        paged_push(args, evaluation)
+        paged_push(args, 0)
+        evaluation = borrowed
+    }
+    if (record_shape_at(records, lane) >= 0) {
+        var is_move_param = false
+        var mode_row = child_with_role(pg, ast, links, param_row, "mode")
+        for (mode_row >= 0) {
+            if (role_is(pg, ast, mode_row, "mode") && kind_is(pg, ast, mode_row, "r-move")) { is_move_param = true }
+            mode_row = next_sibling(links, mode_row)
+        }
+        if (!is_move_param) {
+            let borrowed = count * 7 + val
+            append_expression(exprs, expr_pos, borrowed, owner, record_view_op(), lane, evaluation)
+            paged_push(args, borrowed)
+            paged_push(args, evaluation)
+            paged_push(args, 0)
+            evaluation = borrowed
+        }
+    }
+    paged_push(args, row)
+    paged_push(args, evaluation)
+    paged_push(args, 0)
+    var call_lane = t
+    if (call_lane == unit_type()) { call_lane = integer_type() }
+    register_call(exprs, expr_pos, expressions, row, row, owner, call_op(), call_lane, target)
+    return 0
+}
+
 fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, records List<List<int>>, spec_dispatches List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, expressions List<List<int>>, exact List<List<int>>, texts List<List<int>>, foreign_signatures List<List<int>>, fuel List<int>, deadline i64, errors List<int>, script int, script_value int) int {
     var owners = paged_new()
     var scalar = paged_new()
@@ -2847,73 +2962,12 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 add_expression(exprs, expr_pos, expressions, row, owner, char_literal_op(), t, scalar_value)
             }
             if (node_kind == "ident") {
-                let target = paged_get(uses, row)
-                let write = role_is(pg, ast, row, "name") && kind_is(pg, ast, parent(ast, row), "assign-stmt")
-                let parent_row = parent(ast, row)
-                var parent_kind = ""
-                if (parent_row >= 0) { parent_kind = kind(pg, ast, parent_row) }
-                let age_field_target = role_is(pg, ast, row, "field") && (parent_kind == "age-view-assign-stmt" || parent_kind == "age-on-assign" || parent_kind == "age-on-assign-soft" || parent_kind == "age-on-member-assign" || parent_kind == "age-view-assign-viewdata-stmt")
-                let age_member_target = role_is(pg, ast, row, "member") && parent_kind == "leading-dot"
-                if (age_field_target || age_member_target) {
+                let status = lower_ident_expression(pg, ast, links, declarations, uses, records, exprs, expr_pos, expressions, errors, count, owner, t, row)
+                if (status == 1) {
                     row = row - 1
                     continue
                 }
-                let binding_name = role_is(pg, ast, row, "var") && (parent_kind == "for-in-stmt" || parent_kind == "for-range-stmt") || (role_is(pg, ast, row, "name") && parent_kind == "catch-bind")
-                // A pattern's member or binding name is not a value read.
-                let pattern_name = role_is(pg, ast, row, "pattern") || role_is(pg, ast, row, "payload") || role_is(pg, ast, row, "binding")
-                // PLAN-1142 T-06: an explicit `self` receiver reads the
-                // method's synthetic self local — the slot the `.member`
-                // sugar reads. (Binding maps `self` to the self_ref marker;
-                // mutability was gated at binding time.)
-                if (target == self_ref() && !write && !binding_name && !pattern_name) {
-                    if (owner < 0 || decl_category(declarations, owner) != method_decl() || kind_is(pg, ast, parent(ast, owner), "static-method")) { return failed(errors, row, hir_unsupported()) }
-                    add_expression(exprs, expr_pos, expressions, row, owner, read_op(), t, count * 15 + owner)
-                }
-                if (target == -100 && !pattern_name && is_option(records, t)) {
-                    var skip_none_cmp = false
-                    var up = parent_row
-                    var uh = 0
-                    for (up >= 0 && uh < 6) {
-                        let uk = kind(pg, ast, up)
-                        if (uk == "eq" || uk == "ne") { skip_none_cmp = true; break }
-                        if (uk == "atom-expr" || uk == "postfix-expr" || uk == "unary-expr" || uk == "expr" || uk == "condition-atom" || uk == "condition-postfix" || uk == "condition-unary" || uk == "condition-expr") {
-                            up = parent(ast, up)
-                            uh = uh + 1
-                            continue
-                        }
-                        break
-                    }
-                    if (!skip_none_cmp) {
-                        add_expression(exprs, expr_pos, expressions, row, owner, option_none_op(), t, -1)
-                    }
-                }
-                if (!write && !age_field_target && !binding_name && !pattern_name && target >= 0 && local_definition(decl_category(declarations, target))) {
-                    add_expression(exprs, expr_pos, expressions, row, owner, read_op(), t, target)
-                }
-                if (!write && !age_field_target && target >= 0 && global_category(decl_category(declarations, target))) {
-                    let getter = global_definition(count, target, getter_mode())
-                    var is_global_move = false
-                    let g_atom = parent(ast, row)
-                    if (g_atom >= 0 && (kind_is(pg, ast, g_atom, "atom-expr") || kind_is(pg, ast, g_atom, "condition-atom"))) {
-                        let g_pf = parent(ast, g_atom)
-                        if (g_pf >= 0 && (kind_is(pg, ast, g_pf, "postfix-expr") || kind_is(pg, ast, g_pf, "condition-postfix") || kind_is(pg, ast, g_pf, "postfix"))) {
-                            let g_step = next_sibling(links, g_atom)
-                            if (g_step >= 0 && next_sibling(links, g_step) < 0) {
-                                var g_part = g_step
-                                if (kind_is(pg, ast, g_part, "postfix-tail")) { g_part = child_with_kind(pg, ast, links, g_part, "postfix-step") }
-                                if (g_part >= 0 && child_with_kind(pg, ast, links, g_part, "r-move") >= 0) { is_global_move = true }
-                            }
-                        }
-                    }
-                    if (is_global_move) {
-                        add_expression(exprs, expr_pos, expressions, row, owner, global_take_op(), t, getter)
-                    } else {
-                        add_expression(exprs, expr_pos, expressions, row, owner, call_op(), t, getter)
-                    }
-                }
-                if (target >= 0 && decl_category(declarations, target) == function_decl() && closure_shape_at(records, t) >= 0 && function_value_use(pg, ast, links, declarations, uses, row) >= 0) {
-                    add_expression(exprs, expr_pos, expressions, row, owner, create_closure_op(), t, target)
-                }
+                if (status != 0) { return status }
             }
             // PLAN-1142 T-06: a lambda literal creates its closure (the
             // callee function is the lambda row itself; the checker gave the
@@ -2931,49 +2985,8 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 continue
             }
             if (node_kind == "take-atom") {
-                let rt = child_with_kind(pg, ast, links, row, "r-take")
-                let val = child_with_role(pg, ast, links, row, "value")
-                if (rt < 0 || val < 0) { return failed(errors, row, hir_unsupported()) }
-                let target = paged_get(uses, rt)
-                if (target < 0 || decl_category(declarations, target) != function_decl()) { return failed(errors, row, hir_unsupported()) }
-                var evaluation = paged_get(expressions, val)
-                if (evaluation < 0) { evaluation = descendant_expression(links, expressions, val) }
-                if (evaluation < 0) { return failed(errors, row, hir_unsupported()) }
-                let params = call_parameter_slots(pg, ast, links, target)
-                if (paged_len(params) != 1) { return failed(errors, row, hir_unsupported()) }
-                let param_row = paged_get(params, 0)
-                let expected = paged_get(facts, param_row)
-                let lane = paged_get(facts, val)
-                if (lane == owned_text_type() && expected == text_view_type()) {
-                    let borrowed = count * 8 + 2 + val
-                    append_expression(exprs, expr_pos, borrowed, owner, text_to_borrowed_op(), text_view_type(), evaluation)
-                    paged_push(args, borrowed)
-                    paged_push(args, evaluation)
-                    paged_push(args, 0)
-                    evaluation = borrowed
-                }
-                if (record_shape_at(records, lane) >= 0) {
-                    var is_move_param = false
-                    var mode_row = child_with_role(pg, ast, links, param_row, "mode")
-                    for (mode_row >= 0) {
-                        if (role_is(pg, ast, mode_row, "mode") && kind_is(pg, ast, mode_row, "r-move")) { is_move_param = true }
-                        mode_row = next_sibling(links, mode_row)
-                    }
-                    if (!is_move_param) {
-                        let borrowed = count * 7 + val
-                        append_expression(exprs, expr_pos, borrowed, owner, record_view_op(), lane, evaluation)
-                        paged_push(args, borrowed)
-                        paged_push(args, evaluation)
-                        paged_push(args, 0)
-                        evaluation = borrowed
-                    }
-                }
-                paged_push(args, row)
-                paged_push(args, evaluation)
-                paged_push(args, 0)
-                var call_lane = t
-                if (call_lane == unit_type()) { call_lane = integer_type() }
-                register_call(exprs, expr_pos, expressions, row, row, owner, call_op(), call_lane, target)
+                let status = lower_take_atom_expression(pg, ast, links, declarations, uses, facts, records, expressions, exprs, expr_pos, args, errors, count, owner, t, row)
+                if (status != 0) { return status }
                 row = row - 1
                 continue
             }
@@ -6855,7 +6868,8 @@ fn verify_platform_call(views List<List<int>>, exprs List<List<int>>, args List<
         if (source < 0 || source == position || paged_get(exprs, source + 1) != owner || paged_get(args, arg + 2) != index) { return hir_reference_error() }
         var lane = integer_type()
         if (mask % 2 == 1) { lane = text_view_type() }
-        if (paged_get(exprs, source + 3) != lane) { return hir_type_error() }
+        let actual = paged_get(exprs, source + 3)
+        if (actual != lane && !(lane == text_view_type() && actual == owned_text_type())) { return hir_type_error() }
         mask = mask / 2
         index = index + 1
     }

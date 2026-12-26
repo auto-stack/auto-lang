@@ -2,6 +2,12 @@ use ace_aac_bridge::{Client, Failure, FailureKind, FOREIGN_CONFIG_ENV, FOREIGN_C
 use std::path::Path;
 use std::process::ExitCode;
 
+/// Retain the frame protocol marker bytes in `.rodata` under `--release`
+/// optimization so tool admission (`inspect_tool`) admits both debug and
+/// release builds of `ace-aac-bridge`.
+#[used]
+static BRIDGE_PROTOCOL_MARKER: [u8; 10] = *b"AQ01/AR01\0";
+
 fn config_hash(expected: &std::ffi::OsStr) -> Result<[u8; 32], Failure> {
     expected
         .to_str()

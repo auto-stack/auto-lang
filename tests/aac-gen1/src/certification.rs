@@ -8,9 +8,60 @@
 
 use std::path::Path;
 
+use crate::elf::{
+    first_diff_offset as elf_first_diff_offset, normalize_elf_for_determinism,
+    verify_declared_elf_runtime, verify_declared_gen0_host_elf_runtime,
+};
 use crate::pe::{first_diff_offset, normalize_pe_for_determinism, verify_declared_runtime_imports};
 
 pub const SUPPORTED_TARGET: &str = "windows-x64-msvc";
+pub const SPARK_LINUX_ARM64_TARGET: &str = "aarch64-unknown-linux-gnu";
+
+/// Native binary target format admitted by the independent certification gate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetFormat {
+    /// Windows x64 MSVC PE32+ (`windows-x64-msvc`, PLAN-1054/1143 baseline).
+    PeX64,
+    /// Spark Linux ARM64 static ELF64 (`aarch64-unknown-linux-gnu`, PLAN-1497).
+    ElfAarch64,
+}
+
+impl TargetFormat {
+    pub fn target_platform(self) -> &'static str {
+        match self {
+            TargetFormat::PeX64 => SUPPORTED_TARGET,
+            TargetFormat::ElfAarch64 => SPARK_LINUX_ARM64_TARGET,
+        }
+    }
+
+    pub fn parse(value: &str) -> Result<Self, String> {
+        match value {
+            "windows-x64-msvc" | "windows-x64" | "pe-x64" => Ok(TargetFormat::PeX64),
+            "aarch64-unknown-linux-gnu" | "linux-arm64" | "spark-arm64" | "elf-aarch64" => {
+                Ok(TargetFormat::ElfAarch64)
+            }
+            other => Err(format!(
+                "unsupported target `{other}` (expected `windows-x64-msvc` or `linux-arm64` / `aarch64-unknown-linux-gnu`)"
+            )),
+        }
+    }
+
+    pub fn from_bundle_platform(platform: &str) -> Option<Self> {
+        match platform {
+            SUPPORTED_TARGET => Some(TargetFormat::PeX64),
+            SPARK_LINUX_ARM64_TARGET => Some(TargetFormat::ElfAarch64),
+            _ => None,
+        }
+    }
+
+    pub fn host_default() -> Self {
+        if cfg!(target_os = "linux") {
+            TargetFormat::ElfAarch64
+        } else {
+            TargetFormat::PeX64
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GenerationId {
@@ -710,6 +761,7 @@ pub fn corpus_incomplete(
 }
 
 fn verify_generation(
+    target: TargetFormat,
     receipt: &GenerationReceipt,
     expected_id: GenerationId,
     expected_parent: blake3::Hash,
@@ -803,18 +855,44 @@ fn verify_generation(
             ),
         ));
     }
-    verify_declared_runtime_imports(&receipt.boot_pe_bytes).map_err(|detail| {
-        GateRefusal::new(
-            "cert.hidden-rust-fallback",
-            format!("{} boot PE imports: {detail}", expected_id.label()),
-        )
-    })?;
-    verify_declared_runtime_imports(&receipt.compile_pe_bytes).map_err(|detail| {
-        GateRefusal::new(
-            "cert.hidden-rust-fallback",
-            format!("{} compile PE imports: {detail}", expected_id.label()),
-        )
-    })?;
+    match target {
+        TargetFormat::PeX64 => {
+            verify_declared_runtime_imports(&receipt.boot_pe_bytes).map_err(|detail| {
+                GateRefusal::new(
+                    "cert.hidden-rust-fallback",
+                    format!("{} boot PE imports: {detail}", expected_id.label()),
+                )
+            })?;
+            verify_declared_runtime_imports(&receipt.compile_pe_bytes).map_err(|detail| {
+                GateRefusal::new(
+                    "cert.hidden-rust-fallback",
+                    format!("{} compile PE imports: {detail}", expected_id.label()),
+                )
+            })?;
+        }
+        TargetFormat::ElfAarch64 => {
+            verify_declared_elf_runtime(&receipt.boot_pe_bytes).map_err(|detail| {
+                GateRefusal::new(
+                    "cert.hidden-rust-fallback",
+                    format!("{} boot ELF64 runtime audit: {detail}", expected_id.label()),
+                )
+            })?;
+            let compile_audit = if expected_id == GenerationId::Gen1 {
+                verify_declared_gen0_host_elf_runtime(&receipt.compile_pe_bytes)
+            } else {
+                verify_declared_elf_runtime(&receipt.compile_pe_bytes)
+            };
+            compile_audit.map_err(|detail| {
+                GateRefusal::new(
+                    "cert.hidden-rust-fallback",
+                    format!(
+                        "{} compile ELF64 runtime audit: {detail}",
+                        expected_id.label()
+                    ),
+                )
+            })?;
+        }
+    }
     let compile_manifest = receipt.compile_manifest_blake3.as_str();
     verify_corpus_receipt(
         expected_id,
@@ -855,6 +933,52 @@ fn check_shared_env(g1: &GenerationReceipt, other: &GenerationReceipt) -> Result
     Ok(())
 }
 
+fn compare_bounded_image(
+    target: TargetFormat,
+    label: &str,
+    gen2_bytes: &[u8],
+    gen3_bytes: &[u8],
+) -> Result<blake3::Hash, GateRefusal> {
+    match target {
+        TargetFormat::PeX64 => compare_bounded_pe(label, gen2_bytes, gen3_bytes),
+        TargetFormat::ElfAarch64 => compare_bounded_elf(label, gen2_bytes, gen3_bytes),
+    }
+}
+
+fn compare_bounded_elf(
+    label: &str,
+    gen2_bytes: &[u8],
+    gen3_bytes: &[u8],
+) -> Result<blake3::Hash, GateRefusal> {
+    let n2 = normalize_elf_for_determinism(gen2_bytes).map_err(|e| {
+        GateRefusal::new(
+            "cert.determinism-code-diff",
+            format!("Gen2 {label} ELF64: {e}"),
+        )
+    })?;
+    let n3 = normalize_elf_for_determinism(gen3_bytes).map_err(|e| {
+        GateRefusal::new(
+            "cert.determinism-code-diff",
+            format!("Gen3 {label} ELF64: {e}"),
+        )
+    })?;
+    if n2.normalized_blake3 != n3.normalized_blake3 {
+        let diff_at = elf_first_diff_offset(&n2.normalized_bytes, &n3.normalized_bytes)
+            .map_or_else(
+                || "length mismatch".into(),
+                |off| format!("offset {off:#x}"),
+            );
+        return Err(GateRefusal::new(
+            "cert.determinism-code-diff",
+            format!(
+                "Gen2 vs Gen3 {label} ELF64 differs outside named .note.gnu.build-id metadata ({diff_at}: {} != {})",
+                n2.normalized_blake3, n3.normalized_blake3
+            ),
+        ));
+    }
+    Ok(n2.normalized_blake3)
+}
+
 fn compare_bounded_pe(
     label: &str,
     gen2_bytes: &[u8],
@@ -890,15 +1014,15 @@ fn compare_bounded_pe(
 
 /// Evaluate a complete generational certification bundle.
 pub fn evaluate_bundle(bundle: &CertificationBundle) -> Result<CertificationOutcome, GateRefusal> {
-    if bundle.target_platform != SUPPORTED_TARGET {
+    let Some(target) = TargetFormat::from_bundle_platform(&bundle.target_platform) else {
         return Err(GateRefusal::new(
             "cert.target-unsupported",
             format!(
-                "target {:?} is outside this baseline ({SUPPORTED_TARGET}); pending future platform plans",
+                "target {:?} is outside this baseline ({SUPPORTED_TARGET}, {SPARK_LINUX_ARM64_TARGET}); pending future platform plans",
                 bundle.target_platform
             ),
         ));
-    }
+    };
     let gen1 = bundle.gen1.as_ref().ok_or_else(|| {
         GateRefusal::new("cert.missing-generation", "Gen1 generation receipt missing")
     })?;
@@ -916,6 +1040,7 @@ pub fn evaluate_bundle(bundle: &CertificationBundle) -> Result<CertificationOutc
         ));
     }
     verify_generation(
+        target,
         gen1,
         GenerationId::Gen1,
         bundle.gen0_compiler_digest,
@@ -925,6 +1050,7 @@ pub fn evaluate_bundle(bundle: &CertificationBundle) -> Result<CertificationOutc
         bundle.required_cs_corpus.as_ref(),
     )?;
     verify_generation(
+        target,
         gen2,
         GenerationId::Gen2,
         gen1.compile_exe_digest,
@@ -934,6 +1060,7 @@ pub fn evaluate_bundle(bundle: &CertificationBundle) -> Result<CertificationOutc
         bundle.required_cs_corpus.as_ref(),
     )?;
     verify_generation(
+        target,
         gen3,
         GenerationId::Gen3,
         gen2.compile_exe_digest,
@@ -947,9 +1074,13 @@ pub fn evaluate_bundle(bundle: &CertificationBundle) -> Result<CertificationOutc
     check_shared_env(gen1, gen3)?;
 
     let boot_normalized_blake3 =
-        compare_bounded_pe("boot", &gen2.boot_pe_bytes, &gen3.boot_pe_bytes)?;
-    let compile_normalized_blake3 =
-        compare_bounded_pe("compile", &gen2.compile_pe_bytes, &gen3.compile_pe_bytes)?;
+        compare_bounded_image(target, "boot", &gen2.boot_pe_bytes, &gen3.boot_pe_bytes)?;
+    let compile_normalized_blake3 = compare_bounded_image(
+        target,
+        "compile",
+        &gen2.compile_pe_bytes,
+        &gen3.compile_pe_bytes,
+    )?;
 
     let mut hasher = blake3::Hasher::new_derive_key("aac1054-certification-candidate/1");
     hasher.update(bundle.target_platform.as_bytes());
@@ -1073,4 +1204,332 @@ pub fn probe_live_preparation(prep_dir: Option<&Path>) -> GateRefusal {
         "cert.cl-incomplete",
         "Gen1/Gen2/Gen3 manifests exist on disk, but full CL/CS/determinism verification bundle is not assembled",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::elf::test_support::{build_synthetic_elf64, SyntheticElfSpec};
+    use crate::elf::{DECLARED_LINUX_OS_INTERP, ET_DYN};
+
+    fn hex64(seed: u8) -> String {
+        format!("{seed:02x}").repeat(32)
+    }
+
+    fn frozen_corpus() -> RequiredCorpus {
+        RequiredCorpus {
+            suite_sha256: hex64(0xc1),
+            rows: [
+                ("case_a", "av", true, 0xa0),
+                ("case_b", "av", true, 0xa1),
+                ("case_c", "av", true, 0xa2),
+                ("case_skip", "av", false, 0xa3),
+            ]
+            .into_iter()
+            .map(|(case, check, required, seed)| ManifestRow {
+                case: case.into(),
+                check: check.into(),
+                required,
+                source_sha256: hex64(seed),
+                oracle_sha256: hex64(seed + 0x10),
+            })
+            .collect(),
+        }
+    }
+
+    fn make_row(case: &str, seed: u8, status: &str, compiler: &str) -> LedgerRow {
+        let pass = status == "PASS";
+        LedgerRow {
+            case: case.into(),
+            check: "av".into(),
+            status: status.into(),
+            phase: if pass || status == "FAIL" {
+                "run"
+            } else {
+                "resolve"
+            }
+            .into(),
+            channel: if pass { "value".into() } else { String::new() },
+            source_sha256: hex64(seed),
+            oracle_sha256: hex64(seed + 0x10),
+            compiler_blake3: if pass { compiler.into() } else { String::new() },
+            executable_blake3: if pass { hex64(0xe1) } else { String::new() },
+            scalar_trap_native_reason: String::new(),
+        }
+    }
+
+    fn green_ledger(generation: &str, compiler: &str, compile_manifest: &str) -> CorpusLedger {
+        let rows = vec![
+            make_row("case_a", 0xa0, "PASS", compiler),
+            make_row("case_b", 0xa1, "PASS", compiler),
+            make_row("case_c", 0xa2, "PASS", compiler),
+            make_row("case_skip", 0xa3, "declared_skip", ""),
+        ];
+        CorpusLedger {
+            generation: generation.into(),
+            suite_sha256: hex64(0xc1),
+            compile_manifest_blake3: compile_manifest.into(),
+            rows_total: rows.len(),
+            rows,
+        }
+    }
+
+    fn valid_elf_bundle() -> CertificationBundle {
+        let subject = blake3::hash(b"spark-subject-S-v1");
+        let stdlib = blake3::hash(b"spark-stdlib-v1");
+        let grammar = blake3::hash(b"spark-grammar-v1");
+        let bridge = blake3::hash(b"spark-bridge-v1");
+        let runtime = blake3::hash(b"spark-runtime-v1");
+        let gen0 = blake3::hash(b"spark-gen0-toolchain");
+        let corpus = frozen_corpus();
+        let compile_manifest = hex64(0x7b);
+
+        // Gen1 boot is static ELF64 AArch64; Gen1 compile may be host glibc ELF64 (prepare-gen1 --mode release).
+        let g1_boot = build_synthetic_elf64(&SyntheticElfSpec::default());
+        let g1_comp = build_synthetic_elf64(&SyntheticElfSpec {
+            e_type: ET_DYN,
+            interp: Some(DECLARED_LINUX_OS_INTERP),
+            needed_libs: &["libc.so.6", "libgcc_s.so.1"],
+            ..Default::default()
+        });
+        // Gen2 and Gen3 are strict static ELF64 AArch64; differ ONLY in .note.gnu.build-id.
+        let id2 = [0x22u8; 20];
+        let id3 = [0x33u8; 20];
+        let g2_boot = build_synthetic_elf64(&SyntheticElfSpec {
+            build_id: Some(&id2),
+            ..Default::default()
+        });
+        let g3_boot = build_synthetic_elf64(&SyntheticElfSpec {
+            build_id: Some(&id3),
+            ..Default::default()
+        });
+        let g2_comp = build_synthetic_elf64(&SyntheticElfSpec {
+            text_bytes: &[0x1f, 0x20, 0x03, 0xd5, 0xc0, 0x03, 0x5f, 0xd6],
+            rodata_bytes: &[0xaa, 0xbb, 0xcc, 0xdd],
+            build_id: Some(&id2),
+            ..Default::default()
+        });
+        let g3_comp = build_synthetic_elf64(&SyntheticElfSpec {
+            text_bytes: &[0x1f, 0x20, 0x03, 0xd5, 0xc0, 0x03, 0x5f, 0xd6],
+            rodata_bytes: &[0xaa, 0xbb, 0xcc, 0xdd],
+            build_id: Some(&id3),
+            ..Default::default()
+        });
+
+        let make_gen =
+            |generation: GenerationId, parent: blake3::Hash, boot: Vec<u8>, comp: Vec<u8>| {
+                let comp_hash = blake3::hash(&comp);
+                let comp_hex = comp_hash.to_hex().to_string();
+                let ledger = green_ledger(
+                    &generation.label().to_lowercase(),
+                    &comp_hex,
+                    &compile_manifest,
+                );
+                let mut cl_receipt = evaluate_corpus_ledger(
+                    generation,
+                    "CL",
+                    &ledger,
+                    comp_hash,
+                    Some(&compile_manifest),
+                    &corpus,
+                )
+                .expect("green ledger valid");
+                cl_receipt.ledger = Some(ledger);
+                GenerationReceipt {
+                    generation,
+                    parent_compiler_digest: parent,
+                    subject_source_digest: subject,
+                    stdlib_digest: stdlib,
+                    grammar_digest: grammar,
+                    bridge_digest: bridge,
+                    runtime_digest: runtime,
+                    target_spec: SPARK_LINUX_ARM64_TARGET.to_string(),
+                    boot_exe_digest: blake3::hash(&boot),
+                    boot_pe_bytes: boot,
+                    boot_exit: 177196742,
+                    compile_exe_digest: comp_hash,
+                    compile_pe_bytes: comp,
+                    compile_manifest_blake3: compile_manifest.clone(),
+                    cl_receipt,
+                    cs_receipt: CorpusReceipt {
+                        compiler_digest: comp_hash,
+                        corpus_digest: subject,
+                        ledger: None,
+                        required_rows: 138,
+                        passed_rows: 138,
+                        failed_rows: 0,
+                        pending_rows: 0,
+                        ignored_rows: 0,
+                        error_rows: 0,
+                        legacy_aavm_claimed: false,
+                        preview_only: false,
+                    },
+                    host_verified: true,
+                    rust_semantics_fallback: false,
+                    fake_checked: false,
+                }
+            };
+
+        let gen1 = make_gen(GenerationId::Gen1, gen0, g1_boot, g1_comp);
+        let gen2 = make_gen(
+            GenerationId::Gen2,
+            gen1.compile_exe_digest,
+            g2_boot,
+            g2_comp,
+        );
+        let gen3 = make_gen(
+            GenerationId::Gen3,
+            gen2.compile_exe_digest,
+            g3_boot,
+            g3_comp,
+        );
+        CertificationBundle {
+            target_platform: SPARK_LINUX_ARM64_TARGET.to_string(),
+            expected_subject_digest: subject,
+            expected_boot_exit: 177196742,
+            gen0_compiler_digest: gen0,
+            required_corpus: corpus,
+            required_cs_corpus: None,
+            gen1: Some(gen1),
+            gen2: Some(gen2),
+            gen3: Some(gen3),
+            review_signoff: None,
+        }
+    }
+
+    fn rebind_gen(receipt: &mut GenerationReceipt, new_comp: Vec<u8>) {
+        let hash = blake3::hash(&new_comp);
+        let hex = hash.to_hex().to_string();
+        receipt.compile_pe_bytes = new_comp;
+        receipt.compile_exe_digest = hash;
+        receipt.cl_receipt.compiler_digest = hash;
+        receipt.cs_receipt.compiler_digest = hash;
+        if let Some(ledger) = receipt.cl_receipt.ledger.as_mut() {
+            for row in &mut ledger.rows {
+                if row.status == "PASS" {
+                    row.compiler_blake3 = hex.clone();
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn elf_aarch64_valid_three_gen_chain_produces_unsigned_candidate() {
+        let bundle = valid_elf_bundle();
+        let outcome = evaluate_bundle(&bundle).expect("valid Spark ELF64 chain must pass");
+        match outcome {
+            CertificationOutcome::UnsignedCandidate {
+                target_platform, ..
+            } => assert_eq!(target_platform, SPARK_LINUX_ARM64_TARGET),
+            other => panic!("expected UnsignedCandidate, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn elf_aarch64_one_byte_text_tamper_rejected_as_determinism_code_diff() {
+        let mut bundle = valid_elf_bundle();
+        let mut tampered = bundle.gen3.as_ref().unwrap().compile_pe_bytes.clone();
+        // .text starts at offset 0x200; flip 1 byte in .text.
+        tampered[0x201] ^= 0x01;
+        rebind_gen(bundle.gen3.as_mut().unwrap(), tampered);
+        let err = evaluate_bundle(&bundle).expect_err("1-byte .text tamper must reject");
+        assert_eq!(err.code, "cert.determinism-code-diff");
+        assert!(err.detail.contains("offset 0x201"), "{err:?}");
+    }
+
+    #[test]
+    fn elf_aarch64_pt_interp_and_pt_dynamic_rejected_as_hidden_rust_fallback() {
+        // Inject PT_INTERP into Gen2 compiler.
+        let mut with_interp = valid_elf_bundle();
+        let bad_interp = build_synthetic_elf64(&SyntheticElfSpec {
+            interp: Some(DECLARED_LINUX_OS_INTERP),
+            ..Default::default()
+        });
+        let bad_hash = blake3::hash(&bad_interp);
+        rebind_gen(with_interp.gen2.as_mut().unwrap(), bad_interp);
+        with_interp.gen3.as_mut().unwrap().parent_compiler_digest = bad_hash;
+        let err = evaluate_bundle(&with_interp).expect_err("PT_INTERP in Gen2 must reject");
+        assert_eq!(err.code, "cert.hidden-rust-fallback");
+        assert!(err.detail.contains("PT_INTERP"), "{err:?}");
+
+        // Inject PT_DYNAMIC into Gen3 boot.
+        let mut with_dyn = valid_elf_bundle();
+        let bad_dyn = build_synthetic_elf64(&SyntheticElfSpec {
+            needed_libs: &["libc.so.6"],
+            ..Default::default()
+        });
+        let dyn_hash = blake3::hash(&bad_dyn);
+        with_dyn.gen3.as_mut().unwrap().boot_pe_bytes = bad_dyn;
+        with_dyn.gen3.as_mut().unwrap().boot_exe_digest = dyn_hash;
+        let err = evaluate_bundle(&with_dyn).expect_err("PT_DYNAMIC in Gen3 boot must reject");
+        assert_eq!(err.code, "cert.hidden-rust-fallback");
+        assert!(err.detail.contains("PT_DYNAMIC"), "{err:?}");
+    }
+
+    #[test]
+    fn elf_aarch64_four_tamper_negative_controls_rejected() {
+        // 1. Forged all-green by deleting a required row.
+        let mut forged = valid_elf_bundle();
+        let g2 = forged.gen2.as_mut().unwrap();
+        let ledger = g2.cl_receipt.ledger.as_mut().unwrap();
+        ledger.rows.remove(2);
+        ledger.rows_total = ledger.rows.len();
+        g2.cl_receipt.passed_rows = 2;
+        assert_eq!(
+            evaluate_bundle(&forged).unwrap_err().code,
+            "cert.cl-incomplete"
+        );
+
+        // 2. Duplicate row.
+        let mut dup = valid_elf_bundle();
+        let g2 = dup.gen2.as_mut().unwrap();
+        let ledger = g2.cl_receipt.ledger.as_mut().unwrap();
+        let row0 = ledger.rows[0].clone();
+        ledger.rows.push(row0);
+        ledger.rows_total = ledger.rows.len();
+        assert_eq!(
+            evaluate_bundle(&dup).unwrap_err().code,
+            "cert.duplicate-row"
+        );
+
+        // 3. Tampered oracle_sha256.
+        let mut oracle = valid_elf_bundle();
+        oracle
+            .gen2
+            .as_mut()
+            .unwrap()
+            .cl_receipt
+            .ledger
+            .as_mut()
+            .unwrap()
+            .rows[0]
+            .oracle_sha256 = hex64(0xee);
+        assert_eq!(
+            evaluate_bundle(&oracle).unwrap_err().code,
+            "cert.oracle-mismatch"
+        );
+
+        // 4. Stale cross-gen report (Gen2 ledger presented as Gen3).
+        let mut stale = valid_elf_bundle();
+        let g2_cl = stale.gen2.as_ref().unwrap().cl_receipt.clone();
+        stale.gen3.as_mut().unwrap().cl_receipt = g2_cl;
+        assert_eq!(
+            evaluate_bundle(&stale).unwrap_err().code,
+            "cert.stale-generation-report"
+        );
+    }
+
+    #[test]
+    fn elf_aarch64_incomplete_cl_honestly_refuses_fail_closed() {
+        let mut incomplete = valid_elf_bundle();
+        let g2 = incomplete.gen2.as_mut().unwrap();
+        let ledger = g2.cl_receipt.ledger.as_mut().unwrap();
+        ledger.rows[1].status = "named_gap".into();
+        ledger.rows[1].phase = "resolve".into();
+        g2.cl_receipt.passed_rows = 2;
+        g2.cl_receipt.pending_rows = 1;
+        let err = evaluate_bundle(&incomplete).expect_err("incomplete CL must refuse fail-closed");
+        assert_eq!(err.code, "cert.cl-incomplete");
+        assert!(err.detail.contains("passed=2/3"), "{err:?}");
+    }
 }

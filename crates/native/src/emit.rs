@@ -52,6 +52,14 @@ pub fn make_isa_for_target(
     make_isa_for_desc(target, "none")
 }
 
+/// Hosted-compiler speed ISA for an explicit checked target (Linux AArch64
+/// counterpart of `make_isa_speed`).
+pub(crate) fn make_isa_for_target_speed(
+    target: crate::mn_target::TargetDesc,
+) -> Result<cranelift_codegen::isa::OwnedTargetIsa, MnError> {
+    make_isa_for_desc(target, "speed")
+}
+
 fn make_isa_for_level(
     target: crate::mn_target::MnOsTarget,
     opt_level: &str,

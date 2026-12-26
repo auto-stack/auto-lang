@@ -32,6 +32,7 @@ mod boot_oracle;
 pub use boot_oracle::expected_boot_reduction;
 pub mod certification;
 pub mod direct_ac;
+pub mod elf;
 pub mod mode_diff;
 pub mod native_identity;
 pub mod pe;
@@ -1790,16 +1791,82 @@ pub fn prepare_gen1_with_options(
         });
     }
     let mode = options.mode.unwrap_or(Gen1Mode::Debug);
-    match mode {
+    let report = match mode {
         Gen1Mode::Debug => prepare_direct_debug(
             ace_native::gen1_codegen::Config::new("none", "backtracking")?,
             direct_ac::requested_caps()?,
             false,
             options,
             runtime,
-        ),
-        Gen1Mode::Release => prepare_a2r_lane(options, runtime, A2rLane::Release),
+        )?,
+        Gen1Mode::Release => prepare_a2r_lane(options, runtime, A2rLane::Release)?,
+    };
+    let with_boot = std::env::var("ACE_PREPARE_GEN1_WITH_BOOT")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    if with_boot {
+        prepare_spark_gen1_boot(&options.output_dir, runtime)?;
     }
+    Ok(report)
+}
+
+/// PLAN-1497: build the Spark Linux ARM64 static ELF64 Gen1 boot executable
+/// (`aac1053-gen1.exe`) and `driver.manifest` from the whole subject tree `S`
+/// (`gen1_modules()` + `GEN1_MAIN_SOURCE`) using the Gen0 Rust AC frontend,
+/// Cranelift AArch64 backend, and `ld.lld -static --build-id=none`.
+pub fn prepare_spark_gen1_boot(
+    root: &Path,
+    runtime: &Path,
+) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    if !SPARK {
+        return Err("prepare_spark_gen1_boot is only supported on Spark Linux ARM64".into());
+    }
+    let runtime_identity = ace_native::collections_runtime::file_hash(runtime)?;
+    let product = compile_gen1().map_err(|e| format!("compile whole AAC subject S: {e}"))?;
+    let caps = direct_ac::requested_caps()?;
+    let workdir = root.join(".spark-gen1-boot-work");
+    let _ = std::fs::remove_dir_all(&workdir);
+    let exe = root.join(GEN1_EXE);
+    let built = ace_native::linux_lang::build_stdlib_ac_linux_for_target_wide_exit(
+        ace_native::mn_target::TargetDesc::LINUX_AARCH64,
+        &product.compiled.checked,
+        "main",
+        &caps,
+        &workdir,
+        &exe,
+        runtime,
+        1053,
+        boot_wide_exit_nonce(),
+    );
+    let _ = std::fs::remove_dir_all(&workdir);
+    match built {
+        ace_native::linux_lang::LinuxAcBuildOutcome::Ready { .. } => {}
+        other => {
+            return Err(format!("build Spark Gen1 boot ELF failed: {other:?}").into());
+        }
+    }
+    let bytes = std::fs::read(&exe)?;
+    elf::verify_declared_elf_runtime(&bytes)
+        .map_err(|e| format!("Spark Gen1 boot ELF audit failed: {e}"))?;
+    let observed = run_gen1_boot(&exe)?;
+    let expected = expected_boot_reduction();
+    if observed != expected {
+        let _ = std::fs::remove_file(&exe);
+        return Err(format!(
+            "Spark Gen1 boot exit {observed} differs from independent reference {expected}"
+        )
+        .into());
+    }
+    let digest = blake3::hash(&bytes);
+    let manifest = format!(
+        "{}\n{}\n{}\nspark-gen0-ac-boot|target={}\n",
+        gen1_fingerprint(),
+        digest,
+        runtime_identity,
+        SPARK_TARGET_TRIPLE,
+    );
+    std::fs::write(root.join(DRIVER_MANIFEST), manifest)?;
+    Ok(exe)
 }
 
 /// Build the Gen1 native executables into `root` and write their identity
@@ -2428,6 +2495,44 @@ pub fn prepared_gen1() -> Result<&'static Path, String> {
         .map_err(Clone::clone)
 }
 
+/// Deterministic non-zero nonce bound to the frozen boot subject fingerprint.
+/// Used by Spark Linux ARM64 static ELF boot images to carry their full 32-bit
+/// `expected_boot_reduction()` exit value across Linux's 8-bit waitpid channel
+/// while keeping Gen2 and Gen3 Boot ELFs byte-for-byte identical.
+pub fn boot_wide_exit_nonce() -> u64 {
+    u64::from_le_bytes(
+        gen1_fingerprint().as_bytes()[..8]
+            .try_into()
+            .expect("8-byte blake3 prefix"),
+    ) | 1
+}
+
+/// Decode a Spark Linux ARM64 boot exit from `(raw_status, stderr)` using the
+/// authenticated `MN-LANG-EXIT <nonce:016x> <bits:08x>` line when present and
+/// consistent with `raw_status` (`bits as u8 as i32 == raw_status`).
+pub fn decode_boot_exit(raw_status: i32, stderr: &[u8], nonce: u64) -> i32 {
+    if nonce != 0 {
+        let prefix = format!("MN-LANG-EXIT {nonce:016x} ");
+        for raw_line in stderr.split(|b| *b == b'\n') {
+            if let Ok(line) = std::str::from_utf8(raw_line.trim_ascii_end()) {
+                if let Some(hex) = line.strip_prefix(&prefix) {
+                    if hex.len() == 8 {
+                        if let Ok(bits) = u32::from_str_radix(hex, 16) {
+                            if hex == format!("{bits:08x}")
+                                && bits > 255
+                                && (bits as u8 as i32) == raw_status
+                            {
+                                return bits as i32;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    raw_status
+}
+
 /// Run the Gen1 executable once and return its exit code (the boot
 /// reduction). An 8-second process-tree budget bounds the run.
 pub fn run_gen1_boot(exe: &Path) -> Result<i32, String> {
@@ -2439,11 +2544,16 @@ pub fn run_gen1_boot(exe: &Path) -> Result<i32, String> {
         Some(std::time::Duration::from_secs(8)),
     )
     .map_err(|err| format!("run Gen1 boot: {err}"))?;
-    match run.kind {
-        ExitKind::Success => Ok(0),
-        ExitKind::Failure(code) => Ok(code),
-        other => Err(format!("Gen1 boot: unexpected exit kind {other:?}")),
+    let raw_code = match run.kind {
+        ExitKind::Success => 0,
+        ExitKind::Failure(code) => code,
+        other => return Err(format!("Gen1 boot: unexpected exit kind {other:?}")),
+    };
+    if SPARK {
+        let stderr = run.stderr.as_deref().unwrap_or_default();
+        return Ok(decode_boot_exit(raw_code, stderr, boot_wide_exit_nonce()));
     }
+    Ok(raw_code)
 }
 
 #[cfg(test)]

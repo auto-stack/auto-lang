@@ -82,6 +82,10 @@ impl Domains {
         let (abi, execution) = match mode {
             Mode::CompileTime => ("av-value/1", "hosted-av"),
             Mode::NativeObjects => (target.abi_tag(), "native-object"),
+            Mode::NativeHostedCollections => (
+                ace_native::collections_lower::ABI,
+                "native-hosted-collections",
+            ),
             _ => return None,
         };
         Some(Self {

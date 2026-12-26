@@ -1055,6 +1055,30 @@ pub fn link_aarch64_elf(
     link_arm(objects, wrapper, workdir, ArmRuntime::None)
 }
 
+/// Checked Spark AArch64 static ELF link for hosted collections products
+/// (PLAN-1497 Gen2/Gen3 Boot and Compiler images). Links with `-static`,
+/// `--gc-sections`, and `--build-id=none` against the admitted collections
+/// runtime archive and audits the final ELF64 AArch64 image before publish.
+pub fn link_aarch64_hosted_elf(
+    objects: &[ObjectInput],
+    wrapper: &[u8],
+    workdir: &Path,
+    runtime_archive: &Path,
+    output: &Path,
+) -> Result<ElfLink, MnError> {
+    link_arm(
+        objects,
+        wrapper,
+        workdir,
+        ArmRuntime::Language {
+            archive: runtime_archive,
+            output,
+            extra_libs: &[],
+            allow_multiple_definition: false,
+        },
+    )
+}
+
 /// Checked Spark AArch64 ELF link with optional runtime archive (e.g. text runtime)
 /// and explicit foreign static provider archives. All archives are verified for
 /// ELF64 AArch64 relocatable members before staging or linking.
@@ -1634,6 +1658,7 @@ fn link_elf_inner(
     cmd.arg(format!("--entry={entry_symbol}"));
     if checked.is_some() {
         cmd.arg("-static");
+        cmd.arg("--build-id=none");
         if !support_libs.is_empty() {
             cmd.arg("--gc-sections");
         }

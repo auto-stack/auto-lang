@@ -593,7 +593,10 @@ pub fn emit_hosted_unit_coff(m: &MirModule) -> Result<emit::UnitObject, MnError>
     )
 }
 
-pub fn emit_hosted_unit_coff_language(m: &MirModule, lang_err: bool) -> Result<emit::UnitObject, MnError> {
+pub fn emit_hosted_unit_coff_language(
+    m: &MirModule,
+    lang_err: bool,
+) -> Result<emit::UnitObject, MnError> {
     emit_hosted_unit_coff_language_with_sched(m, lang_err, &[])
 }
 
@@ -608,6 +611,25 @@ pub fn emit_hosted_unit_coff_language_with_sched(
         &layouts,
         emit::make_isa_speed()?,
         crate::mn_target::TargetDesc::WINDOWS_X86_64,
+        lang_err,
+        sched_callees,
+    )
+}
+
+/// PLAN-1497: Linux ELF hosted-compiler unit emitter for an explicit target
+/// (Spark AArch64 counterpart of `emit_hosted_unit_coff_language_with_sched`).
+pub fn emit_hosted_unit_elf_for_target(
+    target: crate::mn_target::TargetDesc,
+    m: &MirModule,
+    lang_err: bool,
+    sched_callees: &[CollSchedCallee],
+) -> Result<emit::UnitObject, MnError> {
+    let layouts = admit_layouts_lane(m, true, true)?;
+    emit_admitted(
+        m,
+        &layouts,
+        emit::make_isa_for_target_speed(target)?,
+        target,
         lang_err,
         sched_callees,
     )
@@ -1059,9 +1081,9 @@ fn reads_of(instruction: &MirInstr) -> Vec<SlotId> {
         FieldGet { base, .. } | FieldMove { root: base, .. } => vec![*base],
         FieldSet { root, value, .. } => vec![*root, *value],
         Aggregate { operands, .. } | Call { args: operands, .. } => operands.clone(),
-        ListPush { root, value }
-        | ListInsert { root, value, .. }
-        | ListSet { root, value, .. } => vec![*root, *value],
+        ListPush { root, value } | ListInsert { root, value, .. } | ListSet { root, value, .. } => {
+            vec![*root, *value]
+        }
         ListGet { base, .. } | ListFieldGet { base, .. } => vec![*base],
         StrFind {
             text,
@@ -1248,7 +1270,10 @@ fn invalidated_slots(m: &MirModule, instr: &MirInstr) -> Vec<SlotId> {
             for &a in args {
                 let ty = f.slots[a as usize].ty;
                 if ace_av_core::ownership::type_is_owned(m, ty)
-                    && !matches!(m.types[ty as usize], MirType::List(_) | MirType::Array(_) | MirType::Variant(_))
+                    && !matches!(
+                        m.types[ty as usize],
+                        MirType::List(_) | MirType::Array(_) | MirType::Variant(_)
+                    )
                 {
                     out.push(a);
                 }
@@ -1274,12 +1299,16 @@ fn can_propagate_desc(
     verified: &[bool],
 ) -> bool {
     match instr {
-        MirInstr::Copy { dst, src }
-        | MirInstr::Move { dst, src }
-        | MirInstr::View { dst, src } => {
+        MirInstr::Copy { dst, src } | MirInstr::Move { dst, src } | MirInstr::View { dst, src } => {
             let src_ok = verified.get(*src as usize).copied().unwrap_or(false);
-            let src_empty = may_be_sched_empty.get(*src as usize).copied().unwrap_or(false);
-            let dst_empty = may_be_sched_empty.get(*dst as usize).copied().unwrap_or(false);
+            let src_empty = may_be_sched_empty
+                .get(*src as usize)
+                .copied()
+                .unwrap_or(false);
+            let dst_empty = may_be_sched_empty
+                .get(*dst as usize)
+                .copied()
+                .unwrap_or(false);
             if !src_ok || src_empty || dst_empty {
                 return false;
             }
@@ -1348,7 +1377,10 @@ fn compute_verified_in(
                     let kind_nz = layouts[f.slots[di].ty as usize].kind != 0;
                     if kind_nz && !may_be_sched_empty.get(di).copied().unwrap_or(false) {
                         let pending_after_call = lang_err
-                            && matches!(instr, MirInstr::Call { .. } | MirInstr::CallClosure { .. });
+                            && matches!(
+                                instr,
+                                MirInstr::Call { .. } | MirInstr::CallClosure { .. }
+                            );
                         if (prop && !bind) || !pending_after_call {
                             cur[di] = true;
                         } else {
@@ -1380,7 +1412,13 @@ fn compute_verified_in(
             };
             match &f.blocks[bi].term {
                 Terminator::Jump { target } => {
-                    merge(*target as usize, &cur, &mut visited, &mut in_v, &mut changed);
+                    merge(
+                        *target as usize,
+                        &cur,
+                        &mut visited,
+                        &mut in_v,
+                        &mut changed,
+                    );
                 }
                 Terminator::Branch { then, else_, .. } => {
                     merge(*then as usize, &cur, &mut visited, &mut in_v, &mut changed);
@@ -1391,7 +1429,13 @@ fn compute_verified_in(
                     unwind,
                     message,
                 } => {
-                    merge(*normal as usize, &cur, &mut visited, &mut in_v, &mut changed);
+                    merge(
+                        *normal as usize,
+                        &cur,
+                        &mut visited,
+                        &mut in_v,
+                        &mut changed,
+                    );
                     let mut cur_u = cur;
                     if let Some(v) = cur_u.get_mut(*message as usize) {
                         *v = false;
@@ -1401,7 +1445,13 @@ fn compute_verified_in(
                             *v = false;
                         }
                     }
-                    merge(*unwind as usize, &cur_u, &mut visited, &mut in_v, &mut changed);
+                    merge(
+                        *unwind as usize,
+                        &cur_u,
+                        &mut visited,
+                        &mut in_v,
+                        &mut changed,
+                    );
                 }
                 Terminator::Raise {
                     target,
@@ -1412,7 +1462,13 @@ fn compute_verified_in(
                     if let Some(v) = cur_r.get_mut(*destination as usize) {
                         *v = false;
                     }
-                    merge(*target as usize, &cur_r, &mut visited, &mut in_v, &mut changed);
+                    merge(
+                        *target as usize,
+                        &cur_r,
+                        &mut visited,
+                        &mut in_v,
+                        &mut changed,
+                    );
                 }
                 Terminator::Return { .. } | Terminator::LangFail { .. } => {}
             }
@@ -1743,8 +1799,19 @@ impl Lower<'_, '_> {
         Ok(())
     }
     fn check_slot(&mut self, slot: SlotId, bind: bool) -> Result<(), MnError> {
-        let sched_empty = self.may_be_sched_empty.get(slot as usize).copied().unwrap_or(false);
-        if !bind && !sched_empty && self.verified_slots.get(slot as usize).copied().unwrap_or(false) {
+        let sched_empty = self
+            .may_be_sched_empty
+            .get(slot as usize)
+            .copied()
+            .unwrap_or(false);
+        if !bind
+            && !sched_empty
+            && self
+                .verified_slots
+                .get(slot as usize)
+                .copied()
+                .unwrap_or(false)
+        {
             return Ok(());
         }
         let ty = self.m.funcs[0].slots[slot as usize].ty;
@@ -2140,7 +2207,8 @@ impl Lower<'_, '_> {
                     self.checked("mn_coll_dyn_pack", &args)?;
                     self.call("mn_coll_drop", &[(staged, types::I64)], None)?;
                 } else {
-                    let mut args = vec![(self.addr(*dst), types::I64), (self.addr(*src), types::I64)];
+                    let mut args =
+                        vec![(self.addr(*dst), types::I64), (self.addr(*src), types::I64)];
                     for word in self.erased_words(ty) {
                         args.push((self.i64(word as i64), types::I64));
                     }
@@ -2832,7 +2900,11 @@ impl Lower<'_, '_> {
                     &[(temp, types::I64), (bits, types::I64), (i, types::I32)],
                 )?;
                 let ty = self.m.funcs[0].slots[*base as usize].ty;
-                let elem_ty = match &self.m.types[ty as usize] { MirType::List(l) => l.elem, MirType::Array(a) => a.elem, _ => return Err(MnError::Unsupported("list", "expected list/array".into())) };
+                let elem_ty = match &self.m.types[ty as usize] {
+                    MirType::List(l) => l.elem,
+                    MirType::Array(a) => a.elem,
+                    _ => return Err(MnError::Unsupported("list", "expected list/array".into())),
+                };
                 let l = ace_av_core::mir::ListTypeRef { elem: elem_ty };
                 if false {
                     unreachable!()
@@ -2965,11 +3037,7 @@ impl Lower<'_, '_> {
                         let src_v = self.addr(cap.src);
                         self.checked(
                             helper,
-                            &[
-                                (prep, types::I64),
-                                (idx_v, types::I64),
-                                (src_v, types::I64),
-                            ],
+                            &[(prep, types::I64), (idx_v, types::I64), (src_v, types::I64)],
                         )?;
                     }
                     let dst_v = self.addr(*dst);
@@ -3099,11 +3167,7 @@ impl Lower<'_, '_> {
             }
             SchedDetach { future } => {
                 let f = self.scalar(*future);
-                self.call(
-                    "mn_coll_sched_detach",
-                    &[(f, types::I32)],
-                    Some(types::I32),
-                )?;
+                self.call("mn_coll_sched_detach", &[(f, types::I32)], Some(types::I32))?;
             }
             SchedAwait { future, dst } => {
                 let d = self.addr(*dst);
@@ -3195,9 +3259,11 @@ impl Lower<'_, '_> {
                         // node's byte pointer and byte length.
                         MirType::Str | MirType::StrView => {
                             let bits = self.bits(*arg);
-                            let ptr = self.call("mn_coll_str_data", &[(bits, types::I64)], Some(types::I64))?
+                            let ptr = self
+                                .call("mn_coll_str_data", &[(bits, types::I64)], Some(types::I64))?
                                 .expect("text pointer carrier");
-                            let len = self.checked("mn_coll_str_len_bytes", &[(bits, types::I64)])?;
+                            let len =
+                                self.checked("mn_coll_str_len_bytes", &[(bits, types::I64)])?;
                             clif_args.push((ptr, types::I64));
                             clif_args.push((len, types::I32));
                         }
@@ -3758,6 +3824,47 @@ pub fn emit_program_wrapper_coff_hosted_mode(
     hosted_caps: Option<(u64, u64)>,
     exit_mode: ExitMode,
 ) -> Result<Vec<u8>, MnError> {
+    emit_program_wrapper_hosted_mode_for(
+        crate::mn_target::TargetDesc::WINDOWS_X86_64,
+        module,
+        knobs,
+        hosted_caps,
+        exit_mode,
+        false,
+    )
+}
+
+/// PLAN-1497: target-explicit hosted collections startup wrapper (Spark AArch64
+/// ELF counterpart of `emit_wrapper_coff_hosted_mode`).
+pub fn emit_wrapper_elf_hosted_mode_for(
+    target: crate::mn_target::TargetDesc,
+    entry_symbol: &str,
+    knobs: &WrapperKnobs,
+    hosted_caps: Option<(u64, u64)>,
+    exit_mode: ExitMode,
+    report_wide_exit: bool,
+) -> Result<Vec<u8>, MnError> {
+    emit_wrapper_impl(
+        entry_symbol,
+        knobs,
+        hosted_caps,
+        &[],
+        0,
+        exit_mode,
+        target,
+        report_wide_exit,
+    )
+}
+
+/// PLAN-1497: target-explicit stateful hosted collections startup wrapper.
+pub fn emit_program_wrapper_hosted_mode_for(
+    target: crate::mn_target::TargetDesc,
+    module: &MirModule,
+    knobs: &WrapperKnobs,
+    hosted_caps: Option<(u64, u64)>,
+    exit_mode: ExitMode,
+    report_wide_exit: bool,
+) -> Result<Vec<u8>, MnError> {
     let entry = module
         .funcs
         .get(module.entry as usize)
@@ -3779,14 +3886,15 @@ pub fn emit_program_wrapper_coff_hosted_mode(
         }
         initializers.push(symbols::function_symbol(&module.owner, &function.name));
     }
-    emit_wrapper(
+    emit_wrapper_impl(
         &symbols::function_symbol(&module.owner, &entry.name),
         knobs,
         hosted_caps,
         &initializers,
         module.globals.len(),
         exit_mode,
-        crate::mn_target::TargetDesc::WINDOWS_X86_64,
+        target,
+        report_wide_exit,
     )
 }
 
@@ -4138,11 +4246,7 @@ pub(crate) fn emit_wrapper_impl(
                     returns: vec![AbiParam::new(types::I64)],
                 };
                 let f = om
-                    .declare_function(
-                        crate::console::LANG_ERROR_SYMBOL,
-                        Linkage::Import,
-                        &sig,
-                    )
+                    .declare_function(crate::console::LANG_ERROR_SYMBOL, Linkage::Import, &sig)
                     .map_err(backend)?;
                 let r = om.declare_func_in_func(f, fb.func);
                 let call = fb.ins().call(r, &[]);

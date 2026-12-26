@@ -1469,6 +1469,7 @@ pub fn build_stdlib_ac_linux(
         lang_nonce,
         &mut DirectAcTrace::default(),
         None,
+        false,
     )
 }
 
@@ -1501,6 +1502,39 @@ pub fn build_stdlib_ac_linux_for_target(
 
 /// PLAN-1448: [`build_stdlib_ac_linux_for_target`] plus a staged trace. The
 /// target/runtime gates run before lowering and record their own stage.
+/// PLAN-1497: build a Spark Linux AArch64 stdlib/boot executable with
+/// authenticated wide-exit (`MN-LANG-EXIT`) reporting enabled when
+/// `lang_nonce != 0` so full 32-bit boot reduction codes survive Linux's 8-bit
+/// waitpid status channel.
+#[allow(clippy::too_many_arguments)]
+pub fn build_stdlib_ac_linux_for_target_wide_exit(
+    target: TargetDesc,
+    checked: &ace_core::verify::CheckedModule,
+    entry: &str,
+    caps: &[String],
+    workdir: &Path,
+    out_elf: &Path,
+    collections_lib_linux: &Path,
+    snapshot: u64,
+    lang_nonce: u64,
+) -> LinuxAcBuildOutcome {
+    let mut trace = DirectAcTrace::default();
+    build_stdlib_explicit(
+        target,
+        checked,
+        entry,
+        caps,
+        workdir,
+        out_elf,
+        collections_lib_linux,
+        snapshot,
+        lang_nonce,
+        &mut trace,
+        None,
+        lang_nonce != 0,
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn build_stdlib_ac_linux_for_target_traced(
     target: TargetDesc,
@@ -1526,6 +1560,7 @@ pub fn build_stdlib_ac_linux_for_target_traced(
         lang_nonce,
         trace,
         None,
+        false,
     )
 }
 
@@ -1558,6 +1593,7 @@ pub fn build_stdlib_ac_linux_for_target_configured(
         lang_nonce,
         trace,
         Some(config),
+        false,
     )
 }
 
@@ -1574,6 +1610,7 @@ fn build_stdlib_explicit(
     lang_nonce: u64,
     trace: &mut DirectAcTrace,
     config: Option<&gen1_codegen::Config>,
+    report_wide_exit: bool,
 ) -> LinuxAcBuildOutcome {
     *trace = DirectAcTrace::default();
     trace.requested_caps = caps.to_vec();
@@ -1607,6 +1644,7 @@ fn build_stdlib_explicit(
         lang_nonce,
         trace,
         config,
+        report_wide_exit,
     )
 }
 
@@ -1623,6 +1661,7 @@ fn build_stdlib_product_traced(
     lang_nonce: u64,
     trace: &mut DirectAcTrace,
     config: Option<&gen1_codegen::Config>,
+    report_wide_exit: bool,
 ) -> LinuxAcBuildOutcome {
     match detail::build(target == TargetDesc::LINUX_AARCH64, || {
         build_stdlib_ac_linux_inner(
@@ -1637,6 +1676,7 @@ fn build_stdlib_product_traced(
             lang_nonce,
             trace,
             config,
+            report_wide_exit,
         )
     }) {
         Ok((lang_error, link)) => {
@@ -1671,6 +1711,7 @@ fn build_stdlib_ac_linux_inner(
     lang_nonce: u64,
     trace: &mut DirectAcTrace,
     config: Option<&gen1_codegen::Config>,
+    report_wide_exit: bool,
 ) -> Result<(bool, Option<link_driver::ElfLink>), MnError> {
     let is_language = false;
     trace.last_stage = "lowering".into();
@@ -1805,6 +1846,13 @@ fn build_stdlib_ac_linux_inner(
                 bytes: console::emit_lang_error_shim_elf_for(target, false, lang_nonce)?,
             });
         }
+        if report_wide_exit && lang_nonce != 0 {
+            let _shim = detail::stage("exit_shim");
+            objects.push(ObjectInput {
+                name: "mn-lang-exit-shim-elf".into(),
+                bytes: console::emit_lang_exit_shim_elf_for(target, lang_nonce)?,
+            });
+        }
         let knobs = WrapperKnobs {
             lang_error: lang_err,
             bind_platform_ledger: platform_route,
@@ -1820,7 +1868,7 @@ fn build_stdlib_ac_linux_inner(
             0,
             ExitMode::Cell,
             target,
-            false,
+            report_wide_exit && lang_nonce != 0,
         )?;
         Ok((objects, wrapper))
     })();

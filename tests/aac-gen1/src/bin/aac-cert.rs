@@ -42,7 +42,7 @@ use std::process::Command;
 use ace_aac_gen1_conformance::certification::{
     corpus_incomplete, evaluate_bundle, evaluate_corpus_ledger, CertificationBundle, CorpusLedger,
     CorpusReceipt, GateRefusal, GenerationId, GenerationReceipt, ManifestRow, RequiredCorpus,
-    SUPPORTED_TARGET,
+    TargetFormat,
 };
 use ace_aac_gen1_conformance::{
     compile_fingerprint, gen1_fingerprint, gen1_modules, BRIDGE_EXE, COMPILE_EXE, COMPILE_MANIFEST,
@@ -100,6 +100,12 @@ fn run(args: &[String]) -> Result<String, Failure> {
     };
     let manifest_path = option("--manifest");
     let out = options.get("--out").map(PathBuf::from);
+    let target_format = match options.get("--target") {
+        Some(value) => TargetFormat::parse(value)
+            .map_err(|detail| Failure::Preparation("target.invalid", detail))?,
+        None => TargetFormat::host_default(),
+    };
+    let target_platform = target_format.target_platform();
     // The boot oracle defaults to the independent whole-subject reduction
     // reference; an explicit value is checked against it, never trusted.
     let boot_exit = match options.get("--boot-exit") {
@@ -142,6 +148,7 @@ fn run(args: &[String]) -> Result<String, Failure> {
         &cs_required,
         boot_exit,
         subject,
+        target_format,
     )?;
     let gen2 = if has_gen2 {
         Some(load_child(
@@ -155,6 +162,7 @@ fn run(args: &[String]) -> Result<String, Failure> {
             &cs_required,
             boot_exit,
             subject,
+            target_format,
         )?)
     } else {
         None
@@ -172,6 +180,7 @@ fn run(args: &[String]) -> Result<String, Failure> {
                 &cs_required,
                 boot_exit,
                 subject,
+                target_format,
             )?;
             if gen2_env != &gen3_env {
                 return Err(Failure::Refused(GateRefusal {
@@ -211,7 +220,7 @@ fn run(args: &[String]) -> Result<String, Failure> {
     }
 
     let bundle = CertificationBundle {
-        target_platform: SUPPORTED_TARGET.to_string(),
+        target_platform: target_platform.to_string(),
         expected_subject_digest: subject,
         expected_boot_exit: boot_exit,
         gen0_compiler_digest: gen1.parent_compiler_digest,
@@ -226,7 +235,7 @@ fn run(args: &[String]) -> Result<String, Failure> {
         Ok(outcome) => {
             let report = serde_json::json!({
                 "outcome": "candidate",
-                "target_platform": SUPPORTED_TARGET,
+                "target_platform": target_platform,
                 "result": format!("{outcome:?}"),
             })
             .to_string();
@@ -242,7 +251,7 @@ fn run(args: &[String]) -> Result<String, Failure> {
 
 fn usage() -> ! {
     eprintln!(
-        "usage:\n  aac-cert evaluate --manifest <cl-corpus-manifest.json> [--boot-exit <n>] \
+        "usage:\n  aac-cert evaluate [--target <windows-x64-msvc|linux-arm64>] --manifest <cl-corpus-manifest.json> [--boot-exit <n>] \
          --gen1 <prep-dir> --gen1-cl <receipt.json> --gen1-cs <cs-receipt.json> \
          --gen2-boot <dir> --gen2-compile <dir> --gen2-cl <receipt.json> --gen2-cs <cs-receipt.json> \
          --gen3-boot <dir> --gen3-compile <dir> --gen3-cl <receipt.json> --gen3-cs <cs-receipt.json> [--out <candidate.json>]\n  \
@@ -519,7 +528,11 @@ fn gen0_toolchain_digest(compile: &[String]) -> blake3::Hash {
 }
 
 /// Run a boot image once and return the exit code it actually produced.
-fn observe_boot_exit(exe: &Path) -> Result<i32, Failure> {
+fn observe_boot_exit(exe: &Path, target: TargetFormat) -> Result<i32, Failure> {
+    if target == TargetFormat::ElfAarch64 {
+        return ace_aac_gen1_conformance::run_gen1_boot(exe)
+            .map_err(|detail| preparation("boot.run", detail));
+    }
     let status = Command::new(exe)
         .status()
         .map_err(|e| preparation("boot.run", format!("{exe:?}: {e}")))?;
@@ -610,6 +623,7 @@ fn validate_gen1_release_preparation(prep: &Path) -> Result<(), Failure> {
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn load_gen1(
     options: &std::collections::BTreeMap<&str, &str>,
     prep: &Path,
@@ -619,6 +633,7 @@ fn load_gen1(
     cs_required: &RequiredCorpus,
     boot_exit: i32,
     subject: blake3::Hash,
+    target_format: TargetFormat,
 ) -> Result<GenerationReceipt, Failure> {
     validate_gen1_release_preparation(prep)?;
     let compile_path = prep.join(COMPILE_MANIFEST);
@@ -684,7 +699,7 @@ fn load_gen1(
         grammar_digest: part_digest("aac1143-grammar/1"),
         bridge_digest: bridge,
         runtime_digest: blake3::hash(runtime.as_bytes()),
-        target_spec: SUPPORTED_TARGET.to_string(),
+        target_spec: target_format.target_platform().to_string(),
         boot_exe_digest: boot_digest,
         boot_pe_bytes: boot_pe,
         boot_exit: observed,
@@ -743,6 +758,7 @@ fn bridge_env(manifest: &[String]) -> Result<BridgeEnv, Failure> {
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn load_child(
     generation: GenerationId,
     boot_dir: &Path,
@@ -754,6 +770,7 @@ fn load_child(
     cs_required: &RequiredCorpus,
     boot_exit: i32,
     subject: blake3::Hash,
+    target_format: TargetFormat,
 ) -> Result<(GenerationReceipt, (BridgeEnv, BridgeEnv)), Failure> {
     let label = generation.label();
     let boot_manifest_path = boot_dir.join(format!("{}.manifest", label.to_lowercase()));
@@ -814,7 +831,7 @@ fn load_child(
             format!("{label} boot and compiler children were built from different grammar/stdlib bridge inputs"),
         ));
     }
-    let observed = observe_boot_exit(&boot_dir.join(&boot_exe))?;
+    let observed = observe_boot_exit(&boot_dir.join(&boot_exe), target_format)?;
     let (cl_receipt, compile_manifest_blake3) = ledger_receipt(
         generation,
         "CL",
@@ -840,7 +857,7 @@ fn load_child(
             grammar_digest: part_digest("aac1143-grammar/1"),
             bridge_digest: bridge,
             runtime_digest: blake3::hash(runtime.as_bytes()),
-            target_spec: SUPPORTED_TARGET.to_string(),
+            target_spec: target_format.target_platform().to_string(),
             boot_exe_digest: boot_digest,
             boot_pe_bytes: boot_pe,
             boot_exit: observed,

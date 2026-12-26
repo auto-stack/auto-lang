@@ -9,11 +9,11 @@ use core::ptr::{addr_of_mut, copy_nonoverlapping, read_unaligned, write, write_b
 use crate::linux_os::{is_errno, sc0, sc1, sc2, sc3, sc4, sc6};
 use crate::linux_uapi::*;
 use crate::pio_1147::{
-    charge_file_budget, find_mem_slot, mn_pio_local_alloc_slot, mn_pio_local_find_slot,
-    mn_pio_state_address, read_w16_path, same_parent_dir, PioRecord, ERR_BUDGET,
-    ERR_INVALID_BOUNDS, ERR_INVALID_HANDLE, ERR_INVALID_VALUE, ERR_OS_FAILED, ERR_TIMEOUT,
-    ERR_UNSUPPORTED, KIND_DIR, KIND_FILE, KIND_PROC, MAX_PLATFORM_CALL_BYTES,
-    MAX_PLATFORM_RUN_BYTES, W16_DST, W16_SRC,
+    charge_file_budget, effective_run_bytes_cap, find_mem_slot, mn_pio_local_alloc_slot,
+    mn_pio_local_find_slot, mn_pio_state_address, read_w16_path, same_parent_dir, PioRecord,
+    ERR_BUDGET, ERR_INVALID_BOUNDS, ERR_INVALID_HANDLE, ERR_INVALID_VALUE, ERR_OS_FAILED,
+    ERR_TIMEOUT, ERR_UNSUPPORTED, KIND_DIR, KIND_FILE, KIND_PROC, MAX_PLATFORM_CALL_BYTES,
+    W16_DST, W16_SRC,
 };
 
 const ERR_WRONG_ORIGIN: i32 = -3;
@@ -255,7 +255,7 @@ pub unsafe extern "system" fn mn_pio_io_stdin_read_some(region: i32, off: i32, l
         return 0;
     }
     let header = mn_pio_state_address();
-    if (*header).read_total + (len as i64) > MAX_PLATFORM_RUN_BYTES {
+    if (*header).read_total + (len as i64) > effective_run_bytes_cap(header) {
         return ERR_BUDGET;
     }
     let ptr = ((*mslot).address as *mut u8).add(off as usize);
@@ -1382,7 +1382,7 @@ pub unsafe extern "system" fn mn_pio_rand_fill(region: i32, off: i32, len: i32) 
         return 0;
     }
     let header = mn_pio_state_address();
-    if (*header).read_total + (len as i64) > MAX_PLATFORM_RUN_BYTES {
+    if (*header).read_total + (len as i64) > effective_run_bytes_cap(header) {
         return ERR_BUDGET;
     }
     let ptr = ((*mslot).address as *mut u8).add(off as usize);
@@ -1727,7 +1727,7 @@ pub unsafe extern "system" fn mn_pio_proc_pipe_read(
         return ERR_INVALID_BOUNDS;
     }
     let header = mn_pio_state_address();
-    if (*header).read_total + (cap as i64) > MAX_PLATFORM_RUN_BYTES {
+    if (*header).read_total + (cap as i64) > effective_run_bytes_cap(header) {
         return ERR_BUDGET;
     }
     let ptr = ((*mslot).address as *mut u8).add(off as usize);
