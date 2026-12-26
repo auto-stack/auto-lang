@@ -21,6 +21,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let args = env::args().skip(1).collect::<Vec<_>>();
     match args.first().map(String::as_str) {
+        Some("event-admission") if args.len() == 1 => {
+            ace_aac_syntax_conformance::m4_checked_events::compile_entry()
+                .map_err(|err| format!("event admission: {err}"))?;
+            return Ok(());
+        }
         Some("prepare-experiment") => return experiment::prepare(&args[1..]),
         Some("reopen-experiment") => return experiment::reopen(&args[1..]),
         _ => {}

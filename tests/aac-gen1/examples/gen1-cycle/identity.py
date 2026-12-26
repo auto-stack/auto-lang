@@ -1,0 +1,174 @@
+"""Spark-only preparation/consumer reversals. Reuse gen1-cycle's meter and workload."""
+import json
+import subprocess
+from pathlib import Path
+
+PIN = "ACE_GEN1_EXPERIMENT_EXPECT"
+CYCLE = Path("target/release/examples/gen1-cycle")
+COMPILER = "aac1053-compile.exe"
+MANIFEST = "compile.manifest"
+RECEIPT = "preparation.receipt.json"
+
+
+def verify(row, opt, algorithm, fp):
+    desc = row["native_config"]
+    producer = row["produced_by"] if row["cache_hit"] else row
+    isa = desc["isa"]
+    direct = producer["generation_details"]["direct_ac"]
+    units = direct["units"]
+    evidence = direct["stage_trace"]["isa_readback"]
+    if not (row["mode"] == "debug" and row["fingerprint"] == fp
+            and row["rustc_args"] == [] and row["effective_rustc_args"] == []
+            and producer["cache_hit"] is False and producer["native_config"] == desc
+            and producer["key"] == row["key"] and row["key"].startswith("exp1-")
+            and producer["compiler_digest"] == row["compiler_digest"] == direct["elf_blake3"]
+            and desc["experiment"] and desc["middle_end"]["rules"] == "off"
+            and (isa["opt_level"], isa["regalloc_algorithm"]) == (opt, algorithm)
+            and (isa["flags"]["opt_level"], isa["flags"]["regalloc_algorithm"]) == (opt, algorithm)
+            and isa["flags"]["is_pic"] == "false"
+            and isa["flags"]["enable_verifier"] == "true"
+            and (isa["cranelift_version"], isa["regalloc2_version"]) == ("0.126.2", "0.13.5")
+            and direct["authorization"]["requested_caps"] == desc["requested_caps"]
+            and len(set(evidence["symbols"])) == len(evidence["symbols"]) == evidence["isa_reads"] == units > 0):
+        raise ValueError("producer coverage or identity mismatch")
+    return evidence
+
+
+def campaign(suite, Sample, require):
+    root = suite.root
+    cache = root / "identity-cache"
+
+    def prepare(name, opt, hit, action="normal", extra=None):
+        s = Sample(suite, "debug", name)
+        dest = s.dir / "debug"
+        s.cache = cache
+        args = [CYCLE, "prepare-experiment", opt, "backtracking", action, cache, dest]
+        report = json.loads(s.call("prepare", args, extra))
+        s.bind(dest)
+        s.env[PIN] = report["pin"]
+        s.row["receipt"] = r = s.receipt
+        require(r["cache_hit"] == report["hit"] == hit and report["key"] == r["key"] and
+                r["forced_cold"] == (action == "cold") and report["fingerprint"] == suite.original,
+                "unexpected experiment cache state")
+        evidence = verify(r, opt, "backtracking", suite.original)
+        require(report["pin"].split(":")[1:3] == [r["key"], r["compiler_digest"]], "pin")
+        s.row["pin"] = report["pin"]
+        s.row["isa_reads"] = evidence["isa_reads"]
+        return s
+
+    a = prepare("a", "none", False)
+    a.observe("14", "compile")
+    a.observe("14")
+    a.project("events")
+    a.finish()
+    warm = prepare("a-warm", "none", True)
+    warm.finish()
+    b = prepare("b", "speed", False)
+    b.observe("14", "compile")
+    b.observe("14")
+    b.project("events")
+    b.finish()
+    require(a.receipt["key"] != b.receipt["key"] and
+            a.receipt["compiler_digest"] != b.receipt["compiler_digest"], "config crossover")
+    again = prepare("a-restart", "none", True)
+    again.finish()
+    cold = prepare("a-cold", "none", False, "cold")
+    cold.finish()
+    for item in (warm, again, cold):
+        require(item.receipt["key"] == a.receipt["key"] and
+                item.receipt["compiler_digest"] == a.receipt["compiler_digest"], "A identity changed")
+
+    bad = Sample(suite, "debug", "guards")
+    for label, level, alloc, action, message, extra, cancel in [
+            ("invalid", "none", "invalid_regalloc", "normal", r"regalloc_algorithm=invalid_regalloc", {}, None),
+            ("mismatch", "speed", "backtracking", "mismatch", r"emit.*mn.admit.isa.*index=1.*expected speed.*actual none", {}, None),
+            ("withdraw", "none", "backtracking", "normal", r"authorize.*mn.unsupported.host.unauthorized",
+             {"AAC1448_REQUEST_CAPS": "platform.mem"}, None),
+            ("cancel", "none", "backtracking", "cold", None, {}, 0.8)]:
+        dest = bad.dir / label
+        bad.call(label, [CYCLE, "prepare-experiment", level, alloc, action, cache, dest],
+                 extra, reject=message, cancel=cancel)
+        require(not dest.exists(), "failed run published")
+    pid = bad.row["steps"][-1]["pid"]
+    debris = list(bad.dir.glob(".round.staging-*"))
+    require(all(d.name.startswith(f".round.staging-{pid}-") and not d.is_symlink()
+                for d in debris), "unexpected staging owner")
+    bad.row["isolated_cancel_staging"] = [d.name for d in debris]
+    bad.finish()
+    restored = prepare("restored", "none", True)
+    restored.observe("14")
+    restored.finish()
+
+    # Change tools while retaining the compiler. Unstripped copies are valid
+    # current tools with different identities.
+    replaced = prepare("replace", "none", True, extra={
+        "ACE_AAC1053_WORKER": str(Path("target/debug/gen1-worker").resolve()),
+        "ACE_AAC1053_BRIDGE": str(Path("target/debug/ace-aac-bridge").resolve())})
+    for name in ("worker", "bridge"):
+        require(replaced.receipt["tools"][name]["digest"] !=
+                replaced.receipt["produced_by"]["tools"][name]["digest"], "unchanged " + name)
+    replaced.observe("14")
+    replaced.finish()
+
+    # A fresh process re-admits the same path after acceptance, rejection and repair.
+    checks = Sample(suite, "debug", "reopen")
+    for i in range(2):
+        checks.call(f"swap{i}", [CYCLE, "reopen-experiment", checks.dir / "same",
+                                 a.dest, a.env[PIN], b.dest, b.env[PIN]])
+    source = checks.dir / "main.at"
+    source.write_text("fn main() int { return 2 + 12 }\n")
+    request = json.dumps(dict(schema="gen1worker/1", prep_dir=str(b.dest),
+                              source_path=str(source), nonce="guard", mode="debug",
+                              observe=["channel"], budget_ms=5000)) + "\n"
+
+    def refuse(env):
+        proc = subprocess.run([b.dest / "gen1-worker.exe"], env=dict(env, ACE_GEN1_CYCLE_NONCE="guard"),
+                              input=request, capture_output=True, text=True, timeout=8, check=True)
+        reply, timing = json.loads(proc.stdout), json.loads(proc.stderr)
+        require(reply["outcome"]["code"] == "gen1.preparation" and reply["nonce"] == "guard"
+                and timing["nonce"] == "guard" and timing["stages_ns"]["compile"] is None,
+                "Worker executed rejected artifact")
+        # Invoke the independent event reader, not the outer driver alone.
+        rejected = subprocess.run([CYCLE, "event-admission"], env=env, text=True,
+                                  capture_output=True, timeout=8)
+        require(rejected.returncode == 1 and "event admission:" in rejected.stderr,
+                "event admission accepted wrong directory")
+        checks.row.setdefault("refusals", []).append(reply["outcome"]["detail"])
+
+    refuse(dict(b.env, **{PIN: a.env[PIN]}))
+    refuse({k: v for k, v in b.env.items() if k != PIN})
+    text = (b.dest / MANIFEST).read_text()
+    for filename, contents in [
+            (MANIFEST, (a.dest / MANIFEST).read_bytes()),
+            (COMPILER, (a.dest / COMPILER).read_bytes()),
+            (RECEIPT, (a.dest / RECEIPT).read_bytes()),
+            ("tools.manifest", (a.dest / "tools.manifest").read_bytes()),
+            (MANIFEST, (text + "mode=debug\n").encode()),
+            (MANIFEST, (text + "future_setting=1\n").encode()),
+            (MANIFEST, text.split("native_id=")[0].encode()),
+            (MANIFEST, text.replace("gen1-compile-experiment/1", "gen1-compile-manifest/3").encode())]:
+        path = b.dest / filename
+        good = path.read_bytes()
+        try:
+            path.write_bytes(contents)
+            refuse(b.env)
+        finally:
+            path.write_bytes(good)
+    checks.finish()
+
+    # Change production evidence while keeping valid JSON. A bad cached
+    # compiler must be quarantined and rebuilt before it may serve a hit.
+    entry = cache / "entries" / a.receipt["key"]
+    stored = entry / "receipt.json"
+    damaged = stored.read_text()
+    require(damaged.count('"isa_reads": ') == 1, "no producer readback")
+    stored.write_text(damaged.replace('"isa_reads": ', '"isa_reads": 1', 1))
+    rebuilt = prepare("rebuild", "none", False)
+    require(rebuilt.receipt["quarantined_entries"] and rebuilt.receipt["cache_refusals"],
+            "bad receipt was not quarantined")
+    rebuilt.finish()
+    reread = prepare("reopen-good", "none", True)
+    require(reread.receipt["compiler_digest"] == a.receipt["compiler_digest"], "lost good ELF")
+    reread.observe("14")
+    reread.finish()
+    require(not list(cache.glob("locks/*.lock")), "stale cache lock")

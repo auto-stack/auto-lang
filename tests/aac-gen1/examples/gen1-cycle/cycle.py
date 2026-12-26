@@ -132,7 +132,8 @@ class Sample:
         if cancel is not None:
             require(m["rc"] == -signal.SIGKILL and m["cancelled"], "not cancelled")
         elif reject is not None:
-            error = (err.decode(errors="replace") if cmd[0] == PREP else json.loads(out)["error"])
+            error = (err.decode(errors="replace") if cmd[0] in (PREP, OBS.with_name("gen1-cycle"))
+                     else json.loads(out)["error"])
             require(m["rc"] == 1 and re.search(reject, error), f"{name}: wrong failure {error}")
         else:
             require(m["rc"] == 0, f"{name}: {err[-800:]} {out[-800:]}")
@@ -273,7 +274,7 @@ class Suite:
                         affinity=sorted(os.sched_getaffinity(0)),
                         governors={str(p): p.read_text().strip() for p in sorted(
                             Path("/sys/devices/system/cpu/cpufreq").glob("policy*/scaling_governor"))},
-                        phase=args.phase, cases=CASES, compile_fingerprint=self.original,
+                        suite=args.suite, phase=args.phase, cases=CASES, compile_fingerprint=self.original,
                         jobs=self.env["CARGO_BUILD_JOBS"], compile_runtime_budget=33554432,
                         worker_runtime_budget=134217728, worker_steps=8000000, request_ms=5000,
                         worker_deadline_ms=6000, producer="Spark AArch64", groups=["A", "B"],
@@ -495,12 +496,14 @@ class Suite:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fingerprint")
-    parser.add_argument("--suite", required=True, choices=["baseline"])
+    parser.add_argument("--suite", required=True, choices=["baseline", "identity"])
     parser.add_argument("--root", required=True, type=Path)
     parser.add_argument("--phase", choices=["all", "controls", "batches", "edits"], default="all")
     parser.add_argument("--mode", choices=["debug", "release"])
     parser.add_argument("--round", type=int, choices=range(1, 6))
     args = parser.parse_args()
+    if args.suite == "identity" and (args.round or args.phase != "all" or args.mode):
+        parser.error("identity requires the entire debug experiment")
     if args.round and (args.phase not in ("batches", "edits") or (args.phase == "batches" and args.round > 3)):
         parser.error("select batches 1..3 or edits 1..5")
     repo = Path.cwd()
@@ -525,14 +528,17 @@ def main():
     modes = [args.mode] if args.mode else ["debug", "release"]
     try:
         suite = Suite(args)
-        if args.phase in ("all", "controls"):
+        if args.suite == "identity":
+            from identity import campaign
+            campaign(suite, Sample, require)
+        elif args.phase in ("all", "controls"):
             suite.controls()
-        if args.phase in ("all", "batches"):
+        if args.suite == "baseline" and args.phase in ("all", "batches"):
             for n in ([args.round] if args.round else range(1, 4)):
                 for group in ("AB" if n % 2 else "BA"):
                     for mode in modes:
                         suite.batches(mode, group, n)
-        if args.phase in ("all", "edits"):
+        if args.suite == "baseline" and args.phase in ("all", "edits"):
             for mode in modes:
                 suite.edits(mode, args.round)
         require(not read("git", "status", "--porcelain") and suite.commit == read("git", "rev-parse", "HEAD"),

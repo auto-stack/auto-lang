@@ -2219,6 +2219,9 @@ fn admit_bound(
     let tools = preparation_cache::verified_tools(root, Some(&key), Some(expected.as_str()))
         .map_err(|err| format!("Gen1 tools admission: {err}"))?;
     if parsed.native_id.is_some() {
+        if receipt["compiler_bytes"] != bytes.len() {
+            return Err("native compiler size mismatch".into());
+        }
         native_identity::check_encoding(&receipt_text, &receipt)?;
         for (name, record) in [("bridge", &tools.bridge), ("worker", &tools.worker)] {
             let rec = &receipt["tools"][name];

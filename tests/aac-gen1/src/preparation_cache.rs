@@ -1298,6 +1298,12 @@ fn read_cached_entry(entry: &Path, expected: &ExpectedEntry) -> Result<CachedEnt
             return Err("entry receipt effective_rustc_args mismatch".into());
         }
         if expected.native_config.is_some() {
+            if value["schema"] != "aac-gen1-preparation/1"
+                || value["format"] != CACHE_FORMAT
+                || value["compiler_bytes"] != compiler.len()
+            {
+                return Err("wrong cached native receipt header".into());
+            }
             crate::native_identity::check_encoding(&text, &value)?;
         }
         crate::native_identity::check_receipt(
@@ -2115,6 +2121,37 @@ mod tests {
             }));
             Ok(())
         }
+    }
+
+    #[test]
+    fn native_request_key_binds_cpu_passes_allocator_grants_and_domain() {
+        let mut input = base_key_inputs();
+        input.native_config = Some(serde_json::json!({
+            "experiment":true, "isa":{"features":{"has_lse":"false"},"regalloc_algorithm":"backtracking"},
+            "middle_end":{"rules":"off","version":1,"parameters":{}},"requested_caps":["platform.mem"]
+        }));
+        let key = input.key();
+        for (pointer, new) in [
+            ("/experiment", serde_json::json!(false)),
+            ("/isa/features/has_lse", serde_json::json!("true")),
+            ("/isa/regalloc_algorithm", serde_json::json!("single_pass")),
+            ("/middle_end/version", serde_json::json!(2)),
+            ("/middle_end/parameters", serde_json::json!({"n":1})),
+            ("/middle_end/rules", serde_json::Value::Null),
+            ("/requested_caps", serde_json::json!([])),
+        ] {
+            let mut other = input.clone();
+            *other
+                .native_config
+                .as_mut()
+                .unwrap()
+                .pointer_mut(pointer)
+                .unwrap() = new;
+            assert_ne!(key, other.key(), "{pointer}");
+        }
+        let mut sorted = input.clone();
+        sorted.native_config.as_mut().unwrap().sort_all_objects();
+        assert_eq!(key, sorted.key());
     }
 
     #[test]
