@@ -130,32 +130,7 @@ pub fn check_receipt(
         || producer["native_config"] != *desc
         || producer["key"] != key
         || producer["compiler_digest"] != manifest.digest
-        || [
-            "schema",
-            "format",
-            "mode",
-            "compile_path",
-            "codegen_backend",
-            "target",
-            "abi",
-            "frontend",
-            "implementation",
-            "execution_target",
-            "comparison_only",
-            "backend",
-            "purpose",
-            "cache_scope",
-            "fingerprint",
-            "compiler_bytes",
-            "runtime_identity",
-            "tool_identity",
-            "rustc_identity_digest",
-            "linker_identity",
-            "rustc_args",
-            "effective_rustc_args",
-        ]
-        .iter()
-        .any(|k| producer[*k] != receipt[*k])
+        || !gen1_native_record::same_production(receipt, producer)
     {
         return Err("native producer receipt mismatch".into());
     }

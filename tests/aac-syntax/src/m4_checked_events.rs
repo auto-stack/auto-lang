@@ -229,6 +229,7 @@ fn admit_bound(
     crate::gen1_native_record::admit_record(
         root,
         &fields,
+        &text,
         fingerprint,
         digest,
         bytes.len(),

@@ -79,7 +79,7 @@ export ACE_AAC1053_BRIDGE="$P/tools/ace-aac-bridge" ACE_AAC1053_WORKER="$P/tools
 
 - `prepared_compile()` / `prepared_worker()` / `prepared_bridge()` / `admit_compile_from()`（及显式 `admit_compile_from_with_mode`）：读取 v3 清单，拒绝旧/非公开模式，核对模式对应的 `compile_path`/`codegen_backend`/`backend`/`purpose`/`target`/`abi`/前端与实现轴、当前源码指纹；读回可执行件验证 ARM64 ELF 与摘要；交叉核对 `preparation.receipt.json` 的全部绑定字段与 `effective_rustc_args`；再经 `validate_tools_dir` 校验 `tools.manifest` 的模式/键/协议/桥与 Worker 摘要。进程内只复用路径，每次都重验当前制备件。
 - `gen1-worker` 在启动编译前调用同一准入；请求可用可选 `"mode":"debug|release"` 或环境 `ACE_GEN1_MODE` 指定预期模式，失配以 `gen1.preparation` 拒绝且不启动编译器/不留下工作区。
-- `m4_checked_events::compile_entry` 独立复核 v3 模式清单、公开模式、路径/后端/purpose/目标/ABI 一致与可执行件摘要，新增原生件同时核对实际请求和生产收据。它不依赖 Gen1 套件，不在本模块重算源码指纹（完整链路由 Gen1 准入与事件测试入口另行核验）。
+- `m4_checked_events::compile_entry` 独立复核 v3 模式清单、公开模式、路径/后端/purpose/目标/ABI 一致与可执行件摘要，新增原生件同时核对实际请求、原生产收据、工具清单的编译器键和模式。历史路径也拒绝与现存工具键冲突的清单。它不依赖 Gen1 套件，不在本模块重算源码指纹（完整链路由 Gen1 准入与事件测试入口另行核验）。
 - `gen-next` 经 `admit_compile_from`（已完整校验清单/收据/工具）后继续校验 tools 桥；`aac-cert` 的 `evaluate` 与 `emit-cs --gen gen1` 两条 Gen1 读取路径都走 `admit_compile_from_with_mode(..., Release)` 全链准入，并要求 v3 与 `release` 模式，显式拒绝 `debug`（`preparation.mode`：不授予自举认证资格）、`baseline-a2r` 与旧两行清单；Gen2/Gen3 清单读取保持原行为。
 
 预期模式由消费者通过 `ACE_GEN1_MODE`（或 Worker 请求 `mode`）指定；未指定时只接受清单声明的两种公开模式之一，仍逐字段验证。`prepared_*` 与事件入口均不缓存准入结果或失败。独立实验格式见 [§9](#spark-identity)。

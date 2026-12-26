@@ -80,11 +80,91 @@ pub fn producer_digest(key: &str, elf: &str, desc: &Value, direct: &Value) -> St
     digest(&json!([key, elf, desc, direct]))
 }
 
+/// Fields about the original compiler must survive a cache hit unchanged.
+/// The current Worker and Bridge are validated separately and may change.
+pub fn same_production(receipt: &Value, producer: &Value) -> bool {
+    [
+        "schema",
+        "format",
+        "mode",
+        "compile_path",
+        "codegen_backend",
+        "target",
+        "abi",
+        "frontend",
+        "implementation",
+        "execution_target",
+        "comparison_only",
+        "backend",
+        "purpose",
+        "cache_scope",
+        "fingerprint",
+        "compiler_bytes",
+        "runtime_identity",
+        "tool_identity",
+        "rustc_identity_digest",
+        "linker_identity",
+        "rustc_args",
+        "effective_rustc_args",
+    ]
+    .iter()
+    .all(|k| receipt.get(*k).is_some() && producer.get(*k) == receipt.get(*k))
+}
+
+// A legacy event fixture can omit tools. Never let that compatibility
+// path hide a conflicting compiler key present in a real preparation.
+fn check_tool_binding(
+    root: &std::path::Path,
+    fields: &std::collections::HashMap<&str, &str>,
+    native: bool,
+) -> Result<(), String> {
+    let text = match std::fs::read_to_string(root.join("tools.manifest")) {
+        Err(e) if !native && e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        other => other.map_err(|e| format!("event tools: {e}"))?,
+    };
+    let lines: Vec<_> = text.lines().collect();
+    if !native && lines.len() == 6 && !lines.iter().any(|line| line.starts_with("compiler_key ")) {
+        return Ok(());
+    }
+    let [bridge, _, _, worker, _, _, bridge_protocol, worker_protocol, metadata @ ..] =
+        lines.as_slice()
+    else {
+        return Err("invalid event tools manifest".into());
+    };
+    if *bridge != "ace-aac-bridge"
+        || *worker != "gen1-worker"
+        || *bridge_protocol != "protocol ace-aac-bridge aq01/ar01"
+        || *worker_protocol != "protocol gen1-worker gen1worker/1"
+        || metadata.len() != 4
+    {
+        return Err("invalid event tools header or field count".into());
+    }
+    for (tool_field, field) in [
+        ("compiler_key", "key"),
+        ("mode", "mode"),
+        ("compile_path", "compile_path"),
+        ("codegen_backend", "codegen_backend"),
+    ] {
+        let expected = fields
+            .get(field)
+            .ok_or_else(|| format!("missing event {field}"))?;
+        let mut values = metadata
+            .iter()
+            .filter_map(|line| line.split_once(' '))
+            .filter(|(name, _)| *name == tool_field);
+        if values.next() != Some((tool_field, *expected)) || values.next().is_some() {
+            return Err(format!("event tools {tool_field} mismatch"));
+        }
+    }
+    Ok(())
+}
+
 // The syntax consumer does not link the producer. Recompute its binding
 // from the actual manifest, producer record and ELF at every admission.
 pub(crate) fn admit_record(
     root: &std::path::Path,
     fields: &std::collections::HashMap<&str, &str>,
+    manifest: &str,
     fingerprint: &str,
     elf: &str,
     size: usize,
@@ -92,6 +172,7 @@ pub(crate) fn admit_record(
 ) -> Result<(), String> {
     let key = fields.get("key").copied().unwrap_or_default();
     let native = key.starts_with("ac1-") || experiment;
+    check_tool_binding(root, fields, native)?;
     let path = root.join("preparation.receipt.json");
     let raw = match std::fs::read_to_string(path) {
         Err(e) if !native && e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -99,16 +180,50 @@ pub(crate) fn admit_record(
     };
     let r: Value = serde_json::from_str(&raw).map_err(|e| format!("event receipt: {e}"))?;
     if !native {
-        if has_native_record(&r) {
-            return Err("native identity stripped from event manifest".into());
+        if has_native_record(&r)
+            || r.get("key").is_some_and(|value| value != key)
+            || r.get("compiler_digest").is_some_and(|value| value != elf)
+            || r.get("fingerprint")
+                .is_some_and(|value| value != fingerprint)
+        {
+            return Err("stripped or conflicting event preparation identity".into());
         }
         return Ok(());
     }
     let producer = match r["cache_hit"].as_bool() {
         Some(true) => &r["produced_by"],
-        Some(false) => &r,
-        None => return Err("missing event producer".into()),
+        Some(false) if r.get("produced_by").is_none() => &r,
+        _ => return Err("missing or inconsistent event producer".into()),
     };
+    let mut header = manifest.lines().skip(2);
+    let runtime = header.next().ok_or("missing event runtime")?;
+    let tool = header.next().ok_or("missing event compiler identity")?;
+    if !same_production(&r, producer)
+        || [
+            "mode",
+            "compile_path",
+            "codegen_backend",
+            "target",
+            "abi",
+            "frontend",
+            "implementation",
+            "execution_target",
+            "backend",
+            "purpose",
+            "linker_identity",
+            "rustc_identity_digest",
+        ]
+        .iter()
+        .any(|k| fields.get(k).is_none() || r[*k].as_str() != fields.get(k).copied())
+        || r["runtime_identity"] != runtime
+        || r["tool_identity"] != tool
+        || r["cache_scope"] != "gen1-compile-entry"
+        || r["comparison_only"] != false
+        || r["effective_rustc_args"] != json!([])
+        || r["rustc_args"] != json!([])
+    {
+        return Err("event native producer receipt mismatch".into());
+    }
     let desc = &r["native_config"];
     let isa = &desc["isa"];
     let d = &producer["generation_details"]["direct_ac"];

@@ -35,6 +35,101 @@ def verify(row, opt, algorithm, fp):
     return evidence
 
 
+def event_controls(suite, Sample, require, cache, b, replaced):
+    # Prepare ordinary v3 with the suite's public preparer and source-bound tools.
+    # A cache hit is essential: changing the only record of a cold round would
+    # not exercise the independent reader's produced_by checks.
+    seed = Sample(suite, "debug", "ordinary-cold")
+    seed.prepare(cache, cold=True)
+    seed.finish()
+    warm = Sample(suite, "debug", "ordinary-warm")
+    warm.prepare(cache, hit=True)
+    key = warm.receipt["key"]
+    require(key.startswith("ac1-") and key == seed.receipt["key"] and
+            warm.receipt["compiler_digest"] == seed.receipt["compiler_digest"] and
+            PIN not in warm.env, "unexpected ordinary preparation")
+    results = warm.row["event_admissions"] = []
+
+    # These are event-only probes. Keep the Worker nonce/compile refusals separate.
+    def check(case, env, changes=None, error=None):
+        started = time.monotonic_ns()
+        folder = Path(env["AAC1053_GEN1_DIR"])
+        saved = {name: (folder / name).read_bytes() for name in changes or {}}
+        try:
+            for name, content in (changes or {}).items():
+                if content is None:
+                    (folder / name).unlink()
+                else:
+                    require(content.encode() != saved[name], f"{case}: unchanged {name}")
+                    (folder / name).write_text(content)
+            proc = subprocess.run([CYCLE, "event-admission"], env=env, text=True,
+                                  capture_output=True, timeout=8)
+            expected = 1 if error else 0
+            require(proc.returncode == expected and not proc.stdout and
+                    (not error or f"event admission: {error}" in proc.stderr),
+                    f"{case}: event admission returned {proc.returncode}: {proc.stderr}")
+        finally:
+            for name, data in saved.items():
+                (folder / name).write_bytes(data)
+        results.append(dict(case=case, rc=proc.returncode, stderr=proc.stderr,
+                            wall_ns=time.monotonic_ns() - started))
+
+    check("ordinary-warm", warm.env)
+    check("changed-current-tools", replaced.env)
+    tools = "tools.manifest"
+    ordinary_tools = (warm.dest / tools).read_text()
+    experiment_tools = (b.dest / tools).read_text()
+    require(ordinary_tools.replace("compiler_key " + key, "compiler_key " + b.receipt["key"])
+            == experiment_tools, "expected only compiler_key to differ")
+
+    # F-01: reconstruct the historical v3 shape from this run, with no native
+    # markers in either receipt. Verify the historical control itself is legal.
+    legacy = json.loads((warm.dest / RECEIPT).read_text())
+    for record in (legacy, legacy["produced_by"]):
+        del record["native_config"]
+        record["key"] = record["key"].removeprefix("ac1-")
+    del legacy["produced_by"]["generation_details"]["direct_ac"]["stage_trace"]["isa_readback"]
+    historical = json.dumps(legacy, indent=2, ensure_ascii=False)
+    public = (warm.dest / MANIFEST).read_text().split("native_id=")[0]
+    old = {MANIFEST: public.replace("key=ac1-", "key="),
+           tools: ordinary_tools.replace("compiler_key ac1-", "compiler_key ")}
+    check("historical-warm", warm.env, {**old, RECEIPT: historical})
+    check("historical-no-receipt", warm.env, {**old, RECEIPT: None})
+
+    plain = {k: v for k, v in b.env.items() if k != PIN}
+    public = (b.dest / MANIFEST).read_text().removeprefix("exp1:").split("native_id=")[0]
+    public = public.replace("gen1-compile-experiment/1", "gen1-compile-manifest/3")
+    public = public.replace("key=exp1-", "key=")
+    mismatch = "event tools compiler_key mismatch"
+    check("downgraded-b-no-receipt", plain, {MANIFEST: public, RECEIPT: None}, mismatch)
+    check("downgraded-b-old-receipt", plain, {MANIFEST: public, RECEIPT: historical}, mismatch)
+    stripped_tools = experiment_tools.replace("compiler_key exp1-", "compiler_key ")
+    check("downgraded-b-stale-receipt", plain,
+          {MANIFEST: public, tools: stripped_tools, RECEIPT: historical},
+          "stripped or conflicting event preparation identity")
+    check("restored-b", b.env)
+    check("ordinary-experimental-key", warm.env, {tools: experiment_tools}, mismatch)
+    check("restored-tools", warm.env)
+
+    # F-02: mutate just the original mode, preserving the canonical encoding.
+    raw = (warm.dest / RECEIPT).read_text()
+    receipt = json.loads(raw)
+    require(receipt["produced_by"]["mode"] == "debug" and
+            json.dumps(receipt, indent=2, ensure_ascii=False) == raw, "unexpected warm receipt")
+    receipt["produced_by"]["mode"] = "release"
+    check("producer-mode", warm.env, {RECEIPT: json.dumps(receipt, indent=2, ensure_ascii=False)},
+          "event native producer receipt mismatch")
+    for side in ("current", "producer"):
+        other = json.loads(raw)
+        target = other if side == "current" else other["produced_by"]
+        target["abi"] = "inconsistent"
+        check(side + "-abi", warm.env,
+              {RECEIPT: json.dumps(other, indent=2, ensure_ascii=False)},
+              "event native producer receipt mismatch")
+    check("restored-producer", warm.env)
+    warm.finish()
+
+
 def campaign(suite, Sample, require):
     root = suite.root
     cache = root / "identity-cache"
@@ -195,6 +290,7 @@ def campaign(suite, Sample, require):
         finally:
             path.write_bytes(good)
     checks.finish()
+    event_controls(suite, Sample, require, cache, b, replaced)
 
     # Change production evidence while keeping valid JSON. A bad cached
     # compiler must be quarantined and rebuilt before it may serve a hit.

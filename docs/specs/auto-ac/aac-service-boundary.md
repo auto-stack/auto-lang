@@ -129,7 +129,7 @@ Spark compile-only 的原命令与未启用缓存行为保留。新增显式专�
 
 - 直接 AC 在查缓存前按准许列表规范化 `AAC1448_REQUEST_CAPS`。未知项拒绝。缩权换键，缺必需权限须由原授权链拒绝。实际请求、授权和导入随生产记录保留。对每个函数检查 ObjectModule 实际 ISA 的目标、调用约定、共享选项和特性，逐项比对冻结身份。接口错配、读回缺失或重复均在发布前失败。制备器记录有序符号、读回数与摘要，直接 AC 保持空 rustc 参数。
 - 新普通 debug 用 v3、`ac1-` 键和默认 `none + backtracking`。实验专用子命令只制备 debug，使用首行 `exp1:<源码指纹>`、`format=gen1-compile-experiment/1` 和 `exp1-` 键。两域独立绑定目标、CPU 特性、ABI、有效选项、Cranelift 与 regalloc2 版本、预算、权限、关闭的中端及版本和参数。额外字段 `native_id` 绑定请求，`native_proof` 绑定键、ELF、请求和实际生产明细。历史 v3 只按普通合同准入，禁止剥离新身份后回退。命中核对原生产收据，单换 Worker/Bridge 只重验当轮工具。坏缓存隔离后重建。
-- 实验驱动从明确请求与内存中的制备结果取得独立预期，在产出目录之外保存。通过 `ACE_GEN1_EXPERIMENT_EXPECT` 传递配置摘要、键、ELF 摘要以及两份清单和收据的摘要。未提供或不匹配均不得执行实验件。每次实际消费前重验当前文件，即使前一次在同一路径成功或失败。事件读取者独立核原生收据与当前权限，实验入口在外层另行核全链。普通 `admit_compile_from*`、`admit_producer_entry`、`gen-next` 保持正式准入。`aac-cert evaluate` 和 `emit-cs --gen gen1` 仍仅接受合规 v3 release。生成参数必须与固定向量一致。
+- 实验驱动从明确请求与内存中的制备结果取得独立预期，在产出目录之外保存。通过 `ACE_GEN1_EXPERIMENT_EXPECT` 传递配置摘要、键、ELF 摘要以及两份清单和收据的摘要。未提供或不匹配均不得执行实验件。每次实际消费前重验当前文件，即使前一次在同一路径成功或失败。事件读取者独立核原生收据、热命中原生产身份与当前权限。新原生件还须匹配工具清单里的编译器键和模式字段。历史路径遇到冲突键同样拒绝。实验入口在外层另行核全链。普通 `admit_compile_from*`、`admit_producer_entry`、`gen-next` 保持正式准入。`aac-cert evaluate` 和 `emit-cs --gen gen1` 仍仅接受合规 v3 release。生成参数必须与固定向量一致。
 
 见[制备与复验](../../guides/gen1-build-modes.md#spark-identity)、[原生配置](../../../crates/native/src/gen1_codegen.rs)、[制备与消费](../../../tests/aac-gen1/src/native_identity.rs)及[事件侧核对](../../../tests/aac-syntax/src/gen1_native_record.rs)。
 
