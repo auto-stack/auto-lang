@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary, auto-ac/aac-hosted-profile]
-current_step: 1
+current_step: 3
 total_steps: 6
 ---
 
@@ -95,13 +95,19 @@ cargo t ace-native ace-aac-gen1 ace-aac-bridge ace-aac-frontend
 
 T-01 · Spark NVIDIA_DGX_Spark ARM64，专树 `~/autostack/.wt/lang-1481/auto-lang`、`plan-1481-dev@ce746efe05`，兄弟 auto-down detached ec81459e1b，P 已登记。按指南 §2–3，offline locked、jobs=12、栈 32 MiB，runtime-dev、dev 工具、优化制备器用时 1.411/42.629/65.513 s。剥调试 Worker/Bridge 的 SHA256 前缀 3034d23e1db5/a7ec97f4bda4，制备器 f9906d313dde、集合库 da6dbc04234b、LLD d15019606d78。原件 `--mode debug|release --cold --cache-dir "$P/pre/cache" "$P/pre/$mode"` 收据 23.290/70.340 s，前者 lowering/authorize/units_admit/emit/link 为 2764/2/13800/2734/332 ms，后者 rustc 60818 ms。单次走查不算 A/A。独立 abc-av-run 补核 17、42 的 280/210 B，SHA256 68ba81488cb4/585f4752cf13。沿用 spark_gen1 的 14、257、43、首诊与 trap、6 s Worker 上限、原 capability 与预算。编辑原文先备份到 P，仅匹配预期字节才还原，重编核原指纹。
 
+T-02 · 驱动、工程夹具、独立 AV、Worker 与计量在专树 aaa5c24c9c。首轮手工试制漏建父目录，明确拒绝后建立目录重试。工程 events 8 项 13.004 s，直接 AC 11 项 1.118 s。首次 controls 在 wrong-label 因仅匹配 stderr 误报，实际 stdout JSON 为 `unexpected report "ERROR bind.unresolved.marker 0 23..35"`。6778deb8a3 改核 JSON、错误类别和退出码。重放 controls 248.747 s 通过。十进制 8→7 隔离见证返回 34，真实编辑前后原始 MIR f1cfab805aa0→8bd007c4fc99，指纹 ba2dc3802592→e21da5356d，独立 AV/Worker 得 43，拒绝位置不变。标记变异 af260fb73091，错标签、旧准入器、命中旧制备件、旧 Worker 依次以错误报告、源码指纹两次、Worker 摘要各 rc=1 拒绝。缩权拒绝 platform.file，取消 rc=−9 无输出和缓存条目，隔离一处隐藏暂存，同根重试得到原 ELF f78f17e260c2 与 42。每轮还原后核原指纹。7326781a6b 补故障自动复建、AV 锚点、跨轮身份和指南。
+
+T-03 · V-04 真实关/开原生计量 ELF 相同。计量样本独立，禁止把 `env_scan` 与其父段相加。Python 自测 `meter.py --self-test` 0.233 s（非主线程子进程及取消、截断等负控），`account.py TRACE RECEIPT` 0.040 s（删 regalloc 拒绝），`summary.py --self-test` 0.044 s。最初 10 ms 周期下短身份命令 90/100 次未取到有效 RSS，前 10 ms 加密至每 1 ms 后 100/100 有效。固定组已 `--list`、`--select-only` 核五组。等同机 136 s，7326781a6b 下 `cargo test --offline --locked -p ace-native --lib --no-run` 与 `-p ace-aac-gen1-conformance --example gen1-observe|gen1-project-cycle --no-run` 准备 41.242/19.426/2.778 s，逐例 --exact --test-threads=1 含启动各用 4.81/79.94、1.80/0.90、1.39/1.09/1.02 ms，7/7。主机运行的显式制备、性能活动和日常测例分列。
+
+T-04 · 冻结 7326781a6b，按指南 §8 执行 `--phase batches --round 1..3`（每轮两模式）、`--phase edits --mode debug|release --round 1..5`，`--phase controls` 复核。每轮 A/B 或 B/A 交错，每个场景等权逐项报，五例/全批、成功/拒绝不混合。强冷为整批首段。失败保留并按整轮复验，不以超时或慢值选样。待完整统计、适用集成、复审和冻结并集。
+
 ## 8. 执行步骤
 
 用户已确认本批计划，按[工作流](../design/strategy/v06-ace-performance-roadmap.md#workflow)从最新已验 master 建 `~/autostack/.wt/lang-1481/auto-lang`（`plan-1481-dev`），登记 `P=~/autostack/plan-artifacts/plan-1481`。不得在树内创建链接。
 
 - [✅] T-01 · work · 核 1449/1467 后的工具、`tests/aac-gen1/src/{lib,direct_ac}.rs` 和实际消费者。按 §6 复建原件，冻结样本、预算、对照和还原步骤（V-01，AC-01）。
-- [ ] T-02 · work · 接 T-01，新增 §2 驱动，复用 `mode_diff.rs`、`spark_gen1.rs` 和工程入口，先跑编辑/撤销、错件与错误预期控制（V-01～03，AC-01/02）。
-- [ ] T-03 · work · 接 T-02，在 §5 列出的 native、制备和 Worker 入口补可关闭的计时与资源对账，执行 V-04（AC-03）。
+- [✅] T-02 · work · 接 T-01，新增 §2 驱动，复用 `mode_diff.rs`、`spark_gen1.rs` 和工程入口，先跑编辑/撤销、错件与错误预期控制（V-01～03，AC-01/02）。
+- [✅] T-03 · work · 接 T-02，在 §5 列出的 native、制备和 Worker 入口补可关闭的计时与资源对账，执行 V-04（AC-03）。
 - [ ] T-04 · work · 接 T-03，执行 §6 全部适用命令，回放无详细插桩对照，更新指南与冻结表，提交覆盖、失败和归因明细（AC-01～03）。
 - [ ] T-05 · review · T-04 后独立逐条复核 AC-01～03 和 §6 反例、实际消费者、未跑项、告警与规范增量，记录冻结提交和结论。修复退回原树重验（AC-04）。
 - [ ] T-06 · merge · T-05 通过后复验冻结并集，核真实子项与批量回归到期，合回 master，更新本案[路线条目](../design/strategy/v06-ace-performance-roadmap.md#order)、报告与适用 Spec，归档并按 guard 和登记清理专树、分支与材料（AC-05）。
