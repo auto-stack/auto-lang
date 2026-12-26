@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1470
-status: drafting
+status: archived
 feature_name: "M6 · 四类宿主诊断与请求关联"
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 0
+current_step: 6
 total_steps: 6
 ---
 
@@ -94,16 +94,18 @@ python3 -B scripts/aace-module-dependencies.py --check
 
 确认后从当时已验 `master` 建 `$HOME/autostack/.wt/lang-1470/auto-lang`（`plan-1470-dev`），核对实际基面、锁与同级依赖。计划簿记留主检出。登记 `P=$HOME/autostack/plan-artifacts/plan-1470`，日志和夹具副本仅存此处。复审沿用同树冻结提交。合回 `master` 后按仓规核对输出、守卫和清理。
 
-- [ ] T-01 work · 核四源字段和 1468 行，记录真实旧帧与错 request 对照，V-01/03、AC-01/02。
-- [ ] T-02 work · 接 T-01，新建中立编解码、六终态映射及 Rust 适配测试，V-01、AC-01。
-- [ ] T-03 work · 接 T-02，将工程、事件和真实发布方接入校验，V-02/03、AC-02。
-- [ ] T-04 work · 接 T-03 与 1468 首版样本，重放许可、恢复、兼容及清理，核依赖变化，V-04/05、AC-03。
-- [ ] T-05 review · 接 T-04，同树独立变异并逐项核 AC-01～04，复查原协议缺字段的处理。
-- [ ] T-06 merge · 接 T-05 通过，冻结 V-05，沉淀 SD-01、报告、归档、清理，交主线按 `covered_commit` 核 `cargo t all`，AC-04。
+- [x] T-01 work · 核四源字段和 1468 行，记录真实旧帧与错 request 对照，V-01/03、AC-01/02。
+- [x] T-02 work · 接 T-01，新建中立编解码、六终态映射及 Rust 适配测试，V-01、AC-01。
+- [x] T-03 work · 接 T-02，将工程、事件和真实发布方接入校验，V-02/03、AC-02。
+- [x] T-04 work · 接 T-03 与 1468 首版样本，重放许可、恢复、兼容及清理，核依赖变化，V-04/05、AC-03。
+- [x] T-05 review · 接 T-04，同树独立变异并逐项核 AC-01～04，复查原协议缺字段的处理。
+- [x] T-06 merge · 接 T-05 通过，冻结 V-05，沉淀 SD-01、报告、归档、清理，交主线按 `covered_commit` 核 `cargo t all`，AC-04。
 
 ## 9. 复审记录
 
-`stage: new` · `PLAN-1470 r1` · `outcome: pass`（草案已备）· `next: work`（待确认）。尚未实施、实测或独立复审。确认时登记批准版本与提交，按 §8 任务号同步原生任务跟踪器（如有）。执行时记录首败、重放、命令及子项、排除项、分段耗时和证据摘要。复审逐条核 AC、遗漏、绕行、债务、格式与警告。合入前在冻结提交验证，主线批次按实际交付另核。
+- `stage: new` · `PLAN-1470 r1` · `outcome: pass`（草案已备）。
+- `stage: final` · `PLAN-1470 r1` · `verdict: pass`（0 阻塞）· 原受审实现 `21cf628c07` / 复审文档 `9574c51e74`（[docs/reviews/plan-1470.md](../../reviews/plan-1470.md)）；无冲突变基至含 PLAN-1465 的 `master@d23ececfd3`（`git range-diff` 精确 `=`）后主线提交 `96cebc6432`（实现）与 `ed48fbe898`（复审）。
+- `stage: merge` · 冻结固定组并集 `auto-host-runtime`（152/152，`0.584s`）+ `auto-ace-config`（1/1，`0.248s`）+ `ace-aac-frontend`（156/156、3 既有 ignored，`40.896s`）+ `ace-aac-incremental`（41/41，`9.538s`）全绿（`gate_passed=true`，`source_state == prepared_source_state == e1fabdb97ad1…`）；显式 `m5-project-session` 9/9、`m5-host-session` 12/12（4 项新例逐例 `0.80–5.27s <= 10.000s`）、`verify-joint` OK、`auto-lang-ace-host` 12/12+3/3、`aace-module-dependencies.py --check` PASS。`ace-host` 固定组受 Spark 上 `toolchains.json:128` Windows `.lib` 命名限制，不计通过。交付报告见 [docs/reports/plan-1470.md](../../reports/plan-1470.md)，SD-01 已沉淀至 [aac-service-boundary.md](../../specs/auto-ac/aac-service-boundary.md#plan-1470-service-diagnostics)。
 
 ## 10. 待澄清事项
 

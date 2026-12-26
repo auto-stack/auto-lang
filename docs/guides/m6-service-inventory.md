@@ -172,9 +172,9 @@
 | **适用后端** | Rust 宿主 ↔ AV / Direct AC | AV（已验 POSIX）、Direct AC（`D-1405-01` 待探）、A2R（缺 L-04/06） | A2R（AA2R 恢复链） | AV / Direct AC / A2R 三端交叉对照 |
 | **重放命令** | 1470：`service_diagnostic` + `m5-host-session verify-joint`；B3 进程内用例 | 1471：`prepare_1405` + `plan1405_callbacks` + `linux_async` + `m6-async-probe` | `spark_parity.py language`（A2R 腿）+ C2 换目录离线复建 | B2：`prepare_1398` + `prepare_1403` + 直接 Rust / C / Auto 交叉 suite |
 | **独立预期** | 六种 `AceOutcome` 与四源字段无损；篡改内层 request 过传输后被关联拦截 | C↔Rust 与 AV `6.5/63/45`；旧 A `999` 不顶替 B `44`；端口 256 空闲；AC 定位首败或实链 `45` | 同源 670/670 通过；换目录离线无网可建可跑；缺件/换版具名失败 | 混合整浮点、HFA、间接返回、UTF-8、空值、Option/Result、批量传输三端同值 |
-| **现有证据** | 1462（8/8，缺统一诊断与进程内调用） | 1405 AV 通过；**Direct AC 仍有开放债务 `D-1405-01`** | 1412 A2R 670/670；`foreign_bridge.rs::structured_i32` 已支持非异步 `ResultI32` | 1398/1403 AV 通过；Direct AC 聚合与三端统一批次尚缺 |
-| **适用判定** | **必需待验**（阻塞 B3/B4/B6 与宿主接管） | **必需待验**（阻塞 B5 与异步消费者） | **必需待验**（阻塞 M7 AA2R 离线恢复预演） | **必需待验**（阻塞 AAC/AAV/AA2R 统一数据交换） |
-| **当前缺口** | 四源无统一 ABI、缺 O-1 内层 request 核对、缺进程内反向调用与非标量全局所有权 | Direct AC 零 CRT 无 pthread 宿主实链路线未定；A2R 缺 `GeneralCallback`/取消 | L-04（`GeneralCallback`）、L-05（`TypedHandle` RAII + `Option`）、L-06（无限等） | 缺公开方法/具体实例适配、panic 隔离、批传输与三端统一回归 |
+| **现有证据** | 1462（8/8）；**1470（`96cebc6432`）已交付中立 `auto.service-diagnostic/1` v1、四源投影与 O-1 发布前关联核验（`service_diagnostic` 4/4、`auto-lang-ace-host` 12/12+3/3、`m5-host-session` 12/12、`verify-joint` OK）**；进程内反向调用与非标量全局所有权留 B3 | 1405 AV 通过；**Direct AC 仍有开放债务 `D-1405-01`** | 1412 A2R 670/670；`foreign_bridge.rs::structured_i32` 已支持非异步 `ResultI32` | 1398/1403 AV 通过；Direct AC 聚合与三端统一批次尚缺 |
+| **适用判定** | **必需待验**（诊断与请求关联已验；所有权与进程内反向调用待 B3） | **必需待验**（阻塞 B5 与异步消费者） | **必需待验**（阻塞 M7 AA2R 离线恢复预演） | **必需待验**（阻塞 AAC/AAV/AA2R 统一数据交换） |
+| **当前缺口** | 缺进程内反向调用与非标量全局所有权（交 B3）；`HostExecPermit` 服务边界交 B4 | Direct AC 零 CRT 无 pthread 宿主实链路线未定；A2R 缺 `GeneralCallback`/取消 | L-04（`GeneralCallback`）、L-05（`TypedHandle` RAII + `Option`）、L-06（无限等） | 缺公开方法/具体实例适配、panic 隔离、批传输与三端统一回归 |
 | **责任方** | 1470（诊断）+ B3（所有权/反向调用）+ B4（许可） | 1471（探针裁定）→ B5（原生等待/回调实施） | B2/B5（按需补 L-04～06）+ C2（离线自举预演） | B2（绑定与数据） |
 | **关闭条件** | 1470 + B3 + B4 全部正反例与 1338 内存反例通过 | 1471 交付路线裁定 + B5 实链通过（或独立服务过同验收并说明 D-1405-01 处置） | C2 离线换目录复建+删依赖负控通过，按 M7 需求收口 L-04～06 | B2 重建 1398/1403 并过 AV/AC/A2R 三端交叉验收 |
 
@@ -213,7 +213,7 @@
 | **L-07**（大型 C/Rust 生态扩面） | `ResourceSig` 16 槽、`union`/位域/泛型等未覆盖 | **不适用（M6 范围外）** | 调用图显示 M7 自举服务均可用显式适配层表达；重开条件：后续消费 Vulkan/复杂 crates.io 时另案 |
 | **L-08**（大缓冲真零拷贝与 pinned 异步） | `TypedSlice` 仍分配拷贝；AV `ForeignView` 已有 4 MiB 零拷贝只读视图（`p1007_foreign_views`） | B3 / C1 量化 | M6 优先按批次/只读视图降低复制并在 C1 量化复制字节，不承诺通用 pinned 协议 |
 | **D-1405-01**（Direct AC 异步端口链接） | OPEN（`KNOWN-DEBT-AND-RISKS.md:55`）：1412 已通同步 `extra_libs`，异步归档与 pthread 宿主仍未实链 | 1471（探针）→ B5（实施） | **1471 只定位与给方案、不关闭债务**；仅 B5 受检 AC 实链满足条件才可关闭 |
-| **1462 五项缺口** | ① 私有布局/非标量所有权 → B3；② 四源诊断+O-1 关联 → 1470；③ 固定容量表与跨进程句柄/取消 → B3/B5；④ `HostExecPermit` 服务边界与进程内反向调用 → B3/B4；⑤ `auto-ui` 未采纳 `M5PS/1` → B6 | 1470 + B3 + B4 + B5 + B6 | 逐项在对应案实测，外仓采用不代签 |
+| **1462 五项缺口** | ① 私有布局/非标量所有权 → B3；② 四源诊断+O-1 关联 → **1470 已交付（`96cebc6432`）**；③ 固定容量表与跨进程句柄/取消 → B3/B5；④ `HostExecPermit` 服务边界与进程内反向调用 → B3/B4；⑤ `auto-ui` 未采纳 `M5PS/1` → B6 | 1470（已交付）+ B3 + B4 + B5 + B6 | 逐项在对应案实测，外仓采用不代签 |
 
 ### 4.2 M7 三组件（AAC、AAV、AA2R）逐项领取与阻断视图
 
