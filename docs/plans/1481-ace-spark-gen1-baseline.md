@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1481
-status: drafting
+status: executing
 feature_name: ace-spark-gen1-baseline
 author: [Codex]
 created_at: 2026-12-26
@@ -93,7 +93,7 @@ cargo t ace-native ace-aac-gen1 ace-aac-bridge ace-aac-frontend
 
 ## 8. 执行步骤
 
-仅授权起草。确认后按[工作流](../design/strategy/v06-ace-performance-roadmap.md#workflow)从最新已验 master 建 `~/autostack/.wt/lang-1481/auto-lang`（`plan-1481-dev`），登记 `P=~/autostack/plan-artifacts/plan-1481`。不得在树内创建链接。
+用户已确认本批计划，按[工作流](../design/strategy/v06-ace-performance-roadmap.md#workflow)从最新已验 master 建 `~/autostack/.wt/lang-1481/auto-lang`（`plan-1481-dev`），登记 `P=~/autostack/plan-artifacts/plan-1481`。不得在树内创建链接。
 
 - [ ] T-01 · work · 核 1449/1467 后的工具、`tests/aac-gen1/src/{lib,direct_ac}.rs` 和实际消费者。按 §6 复建原件，冻结样本、预算、对照和还原步骤（V-01，AC-01）。
 - [ ] T-02 · work · 接 T-01，新增 §2 驱动，复用 `mode_diff.rs`、`spark_gen1.rs` 和工程入口，先跑编辑/撤销、错件与错误预期控制（V-01～03，AC-01/02）。
@@ -105,6 +105,10 @@ cargo t ace-native ace-aac-gen1 ace-aac-bridge ace-aac-frontend
 ## 9. 复审记录
 
 `stage: new` · `PLAN-1481 r1` · `outcome: pass`（草案编制） · `next: work`（用户确认及前置满足后）。未执行、未复审，无性能结论。work 在 §7 追加命令、样本、首败、重试与排除，独立复审在此绑定提交、反例与处置。
+
+### 执行交接
+
+2026-12-26 用户确认 00e2119348 的 PLAN-1481～1492 r1。按 §8 先执行 1481，前置已核，主线 a60400b89f 含 M6 新交付，保留外部调用与既有准入。T-01 开始，性能结论待测。
 
 ## 10. 待澄清事项
 
