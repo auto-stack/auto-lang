@@ -215,6 +215,7 @@ dependencies = [
  "ace-source-query",
  "ace-syntax-grammar",
  "ace-syntax-runtime",
+ "auto-host-runtime",
  "auto-test-case",
  "auto-tool-execution",
  "blake3",

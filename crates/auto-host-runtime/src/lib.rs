@@ -29,6 +29,7 @@ pub mod module_resolver;
 pub mod os_paths;
 pub mod runtime_globals;
 pub mod sdk_identity;
+pub mod service_diagnostic;
 pub mod session;
 pub mod sse;
 pub mod state_file;
@@ -43,5 +44,6 @@ pub use ace_impl::*;
 pub use ace_session::*;
 pub use module_resolver as resolver;
 pub use runtime_globals::*;
+pub use service_diagnostic::*;
 
 inventory::collect!(UiCompatInstaller);

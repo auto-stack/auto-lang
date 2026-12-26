@@ -34,6 +34,12 @@ use ace_av_core::contract::{ExecOutcome, Value as AvValue};
 use ace_av_core::mir::{MirGlobal, MirType};
 use ace_av_core::program_snapshot::ProgramSnapshot;
 use ace_av_core::{CancelFlag, ExecLimits};
+use auto_host_runtime::service_diagnostic::{
+    byte_span_to_utf16_range, validate_correlation, validate_envelope, ByteSpan,
+    ExpectedCorrelation, PublishIntent, RequestCorrelation, ServiceDiagItem, ServiceDiagSource,
+    ServiceDiagnosticEnvelope, ServiceTerminalKind, SERVICE_DIAGNOSTIC_SCHEMA,
+    SERVICE_DIAGNOSTIC_VERSION,
+};
 use serde_json::{json, Value as Json};
 
 pub const M5PS_PROTOCOL: &str = "M5PS/1";
@@ -766,7 +772,7 @@ impl M5psClient {
         }
     }
 
-    fn send_body(&mut self, body: &[u8]) -> Result<M5SessionReply, String> {
+    fn send_body_raw(&mut self, body: &[u8]) -> Result<Vec<u8>, String> {
         let stdin = self
             .stdin
             .as_mut()
@@ -786,8 +792,8 @@ impl M5psClient {
         if n == 0 || hline.last() != Some(&b'\n') {
             return Err("m5ps-eof-or-bad-header".into());
         }
-        hline.pop();
-        let hstr = String::from_utf8(hline).map_err(|_| "m5ps-non-utf8-header".to_string())?;
+        let hstr = std::str::from_utf8(&hline[..hline.len() - 1])
+            .map_err(|_| "m5ps-non-utf8-header".to_string())?;
         let parts: Vec<&str> = hstr.split(' ').collect();
         if parts.len() != 5 || parts[0] != M5PS_PROTOCOL || !is_hex64(parts[4]) {
             return Err(format!("m5ps-malformed-header: {hstr}"));
@@ -803,36 +809,31 @@ impl M5psClient {
         self.stdout
             .read_until(b'\n', &mut trailer)
             .map_err(|e| format!("m5ps-trailer: {e}"))?;
-        let want_trailer = format!("{M5PS_PROTOCOL} end {}\n", &parts[4][..16]);
-        if trailer != want_trailer.as_bytes() {
-            return Err("m5ps-bad-trailer".into());
-        }
-        if blake3::hash(&payload).to_hex().as_str() != parts[4] {
-            return Err("m5ps-digest-mismatch".into());
-        }
-        let payload_str =
-            String::from_utf8(payload).map_err(|_| "m5ps-non-utf8-payload".to_string())?;
-        if parts[1] != "ok" {
-            return Ok(M5SessionReply {
-                frame_status: parts[1].to_string(),
-                frame_code: parts[2].to_string(),
-                op: String::new(),
-                rc: -999,
-                seq: 0,
-                token: 0,
-                hold: 0,
-                checked: 0,
-                applied: 0,
-                stats: String::new(),
-                current: String::new(),
-                result: String::new(),
-                publishes: Vec::new(),
-                check: None,
-                executed: 0,
-                frontend: String::new(),
-            });
-        }
-        parse_m5_reply(parts[1], parts[2], &payload_str)
+        let mut raw = Vec::with_capacity(hline.len() + payload.len() + trailer.len());
+        raw.extend_from_slice(&hline);
+        raw.extend_from_slice(&payload);
+        raw.extend_from_slice(&trailer);
+        Ok(raw)
+    }
+
+    fn send_body(&mut self, body: &[u8]) -> Result<M5SessionReply, String> {
+        let raw = self.send_body_raw(body)?;
+        decode_m5_wire_frame(&raw)
+    }
+
+    pub fn check_raw(
+        &mut self,
+        token: i64,
+        impl_id: &str,
+        snap: &ProjectSnapshot,
+    ) -> Result<Vec<u8>, String> {
+        let mut body = Vec::new();
+        push_str_record(&mut body, &["op", "check"]);
+        push_str_record(&mut body, &["token", &token.to_string()]);
+        push_str_record(&mut body, &["impl", impl_id]);
+        let fid = self.frontend_identity.clone();
+        Self::encode_req(&mut body, snap, &fid);
+        self.send_body_raw(&body)
     }
 
     pub fn open(&mut self, key: &str, impl_id: &str) -> Result<M5SessionReply, String> {
@@ -982,6 +983,14 @@ fn parse_range_usize(field: &[u8]) -> Result<(usize, usize), String> {
     Ok((sa, sb))
 }
 
+fn set_unique_str(slot: &mut String, key: &str, val: String) -> Result<(), String> {
+    if !slot.is_empty() && *slot != val {
+        return Err(format!("duplicate-conflicting-{key}: `{slot}` vs `{val}`"));
+    }
+    *slot = val;
+    Ok(())
+}
+
 fn parse_m4_projection(text: &str) -> Result<M5CheckProjection, String> {
     let mut lines = text.lines();
     if lines.next() != Some("M4PC-AUTO/1") {
@@ -1008,14 +1017,14 @@ fn parse_m4_projection(text: &str) -> Result<M5CheckProjection, String> {
                 .map_err(|_| format!("bad int field {i} in {key}"))
         };
         match key {
-            "request" => out.request = s(1)?,
-            "package" => out.package = s(1)?,
-            "entry" => out.entry = s(1)?,
-            "config" => out.config = s(1)?,
-            "frontend" => out.frontend = s(1)?,
-            "snapshot" => out.snapshot = s(1)?,
-            "status" => out.status = s(1)?,
-            "outcome" => out.outcome = s(1)?,
+            "request" => set_unique_str(&mut out.request, "request", s(1)?)?,
+            "package" => set_unique_str(&mut out.package, "package", s(1)?)?,
+            "entry" => set_unique_str(&mut out.entry, "entry", s(1)?)?,
+            "config" => set_unique_str(&mut out.config, "config", s(1)?)?,
+            "frontend" => set_unique_str(&mut out.frontend, "frontend", s(1)?)?,
+            "snapshot" => set_unique_str(&mut out.snapshot, "snapshot", s(1)?)?,
+            "status" => set_unique_str(&mut out.status, "status", s(1)?)?,
+            "outcome" => set_unique_str(&mut out.outcome, "outcome", s(1)?)?,
             "diag" if f.len() == 10 => {
                 let (start, end) = parse_range_usize(&f[5])?;
                 let (decl_start, decl_end) = parse_range_usize(&f[8])?;
@@ -1076,6 +1085,8 @@ fn parse_m5_reply(
         executed: 0,
         frontend: String::new(),
     };
+    let mut seen_rc = false;
+    let mut seen_seq = false;
     let head = &payload[..ci];
     let tail = &payload[after + ce_rel + end_marker.len()..];
     for line in head.lines().chain(tail.lines()) {
@@ -1098,9 +1109,23 @@ fn parse_m5_reply(
                 .map_err(|_| format!("bad int in {key}"))
         };
         match key {
-            "op" => out.op = s(1)?,
-            "rc" => out.rc = n(1)?,
-            "seq" => out.seq = n(1)?,
+            "op" => set_unique_str(&mut out.op, "op", s(1)?)?,
+            "rc" => {
+                let v = n(1)?;
+                if seen_rc && out.rc != v {
+                    return Err(format!("duplicate-conflicting-rc: {} vs {v}", out.rc));
+                }
+                seen_rc = true;
+                out.rc = v;
+            }
+            "seq" => {
+                let v = n(1)?;
+                if seen_seq && out.seq != v {
+                    return Err(format!("duplicate-conflicting-seq: {} vs {v}", out.seq));
+                }
+                seen_seq = true;
+                out.seq = v;
+            }
             "token" => out.token = n(1)?,
             "hold" => out.hold = n(1)?,
             "checked" => out.checked = n(1)?,
@@ -1120,6 +1145,681 @@ fn parse_m5_reply(
         }
     }
     Ok(out)
+}
+
+/// PLAN-1470: Decode a raw `M5PS/1` response wire frame (header, payload, BLAKE3,
+/// trailer) independently of pipe transport, so both live transport and tampered
+/// re-signed frames pass through the exact same framing gate before correlation.
+pub fn decode_m5_wire_frame(raw: &[u8]) -> Result<M5SessionReply, String> {
+    let first_nl = raw
+        .iter()
+        .position(|&b| b == b'\n')
+        .ok_or_else(|| "m5ps-bad-header".to_string())?;
+    let hstr =
+        std::str::from_utf8(&raw[..first_nl]).map_err(|_| "m5ps-non-utf8-header".to_string())?;
+    let parts: Vec<&str> = hstr.split(' ').collect();
+    if parts.len() != 5 || parts[0] != M5PS_PROTOCOL || !is_hex64(parts[4]) {
+        return Err(format!("m5ps-malformed-header: {hstr}"));
+    }
+    let len: usize = parts[3]
+        .parse()
+        .map_err(|_| format!("m5ps-bad-len: {hstr}"))?;
+    let payload_start = first_nl + 1;
+    let payload_end = payload_start
+        .checked_add(len)
+        .ok_or_else(|| "m5ps-len-overflow".to_string())?;
+    if payload_end > raw.len() {
+        return Err("m5ps-truncated".into());
+    }
+    let payload = &raw[payload_start..payload_end];
+    let trailer = &raw[payload_end..];
+    let want_trailer = format!("{M5PS_PROTOCOL} end {}\n", &parts[4][..16]);
+    if trailer != want_trailer.as_bytes() {
+        return Err("m5ps-bad-trailer".into());
+    }
+    if blake3::hash(payload).to_hex().as_str() != parts[4] {
+        return Err("m5ps-digest-mismatch".into());
+    }
+    let payload_str =
+        std::str::from_utf8(payload).map_err(|_| "m5ps-non-utf8-payload".to_string())?;
+    if parts[1] != "ok" {
+        return Ok(M5SessionReply {
+            frame_status: parts[1].to_string(),
+            frame_code: parts[2].to_string(),
+            op: String::new(),
+            rc: -999,
+            seq: 0,
+            token: 0,
+            hold: 0,
+            checked: 0,
+            applied: 0,
+            stats: String::new(),
+            current: String::new(),
+            result: String::new(),
+            publishes: Vec::new(),
+            check: None,
+            executed: 0,
+            frontend: String::new(),
+        });
+    }
+    parse_m5_reply(parts[1], parts[2], payload_str)
+}
+
+/// PLAN-1470: Build a properly framed, BLAKE3-signed `M5PS/1` wire frame from
+/// status/code/payload (used by V-03 to test transport-valid mutated inner frames).
+pub fn encode_m5_wire_frame(frame_status: &str, frame_code: &str, payload: &str) -> Vec<u8> {
+    let bytes = payload.as_bytes();
+    let digest = blake3::hash(bytes).to_hex().to_string();
+    let mut out = format!(
+        "{M5PS_PROTOCOL} {frame_status} {frame_code} {} {digest}\n",
+        bytes.len()
+    )
+    .into_bytes();
+    out.extend_from_slice(bytes);
+    out.extend_from_slice(format!("{M5PS_PROTOCOL} end {}\n", &digest[..16]).as_bytes());
+    out
+}
+
+/// Parsed `RESULT slot=<s> gen=<g> rows=<n> ...` snapshot block from
+/// `M5PS/1` `current` / `read_current` / `read_hold`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedM5ResultBlock {
+    pub slot: u64,
+    pub gen: u64,
+    pub row_count: usize,
+    pub rows: Vec<ServiceDiagItem>,
+}
+
+impl ParsedM5ResultBlock {
+    pub fn snapshot_ref(&self) -> String {
+        format!("slot={}/gen={}", self.slot, self.gen)
+    }
+}
+
+pub fn parse_m5ps_result_block(text: &str) -> Result<ParsedM5ResultBlock, String> {
+    let mut lines = text.lines().filter(|l| !l.trim().is_empty());
+    let header = lines
+        .next()
+        .ok_or_else(|| "m5ps.empty-result-block".to_string())?;
+    if !header.starts_with("RESULT ") {
+        return Err(format!("m5ps.unexpected-result-header: `{header}`"));
+    }
+    let mut slot: Option<u64> = None;
+    let mut gen: Option<u64> = None;
+    let mut row_count: Option<usize> = None;
+    for tok in header.split_whitespace().skip(1) {
+        if let Some(v) = tok.strip_prefix("slot=") {
+            slot = Some(v.parse().map_err(|_| format!("bad slot `{v}`"))?);
+        } else if let Some(v) = tok.strip_prefix("gen=") {
+            gen = Some(v.parse().map_err(|_| format!("bad gen `{v}`"))?);
+        } else if let Some(v) = tok.strip_prefix("rows=") {
+            row_count = Some(v.parse().map_err(|_| format!("bad rows `{v}`"))?);
+        }
+    }
+    let slot = slot.ok_or_else(|| "m5ps.result-missing-slot".to_string())?;
+    let gen = gen.ok_or_else(|| "m5ps.result-missing-gen".to_string())?;
+    let row_count = row_count.ok_or_else(|| "m5ps.result-missing-rows".to_string())?;
+    let mut rows = Vec::with_capacity(row_count);
+    for line in lines {
+        if !line.starts_with("ROW ") {
+            continue;
+        }
+        // ROW <i> stage=<stage> code=<code> <file> <start>..<end> [<slice>]
+        let (head, slice_part) = line
+            .split_once(" [")
+            .ok_or_else(|| format!("m5ps.row-missing-slice: `{line}`"))?;
+        let slice = slice_part
+            .strip_suffix(']')
+            .ok_or_else(|| format!("m5ps.row-unclosed-slice: `{line}`"))?;
+        let parts: Vec<&str> = head.split_whitespace().collect();
+        if parts.len() < 6 {
+            return Err(format!("m5ps.row-too-short: `{line}`"));
+        }
+        let stage = parts[2]
+            .strip_prefix("stage=")
+            .ok_or_else(|| format!("m5ps.row-bad-stage: `{line}`"))?;
+        let code = parts[3]
+            .strip_prefix("code=")
+            .ok_or_else(|| format!("m5ps.row-bad-code: `{line}`"))?;
+        let file = parts[4];
+        let (start, end) = parse_range_usize(parts[5].as_bytes())?;
+        rows.push(ServiceDiagItem {
+            stage: stage.to_string(),
+            code: code.to_string(),
+            message: format!("row {} at {}..{}", code, start, end),
+            span: Some(ByteSpan {
+                start: start as u64,
+                end: end as u64,
+            }),
+            file_id: Some(file.to_string()),
+            decl_kind: None,
+            decl_span: None,
+            slice: Some(slice.to_string()),
+            surface_fact: None,
+        });
+    }
+    if rows.len() != row_count {
+        return Err(format!(
+            "m5ps.result-row-count-mismatch: header={row_count} parsed={}",
+            rows.len()
+        ));
+    }
+    Ok(ParsedM5ResultBlock {
+        slot,
+        gen,
+        row_count,
+        rows,
+    })
+}
+
+/// PLAN-1470: Project a single-shot `M4PC/1` projection (`M4PC-AUTO/1`) into
+/// the neutral versioned `ServiceDiagnosticEnvelope`.
+pub fn project_m4pc_projection_envelope(
+    proj: &M5CheckProjection,
+    expected: &ExpectedCorrelation,
+) -> Result<ServiceDiagnosticEnvelope, String> {
+    let corr = RequestCorrelation {
+        request_id: (!proj.request.is_empty()).then_some(proj.request.clone()),
+        file_id: (!proj.entry.is_empty()).then_some(proj.entry.clone()),
+        doc_version: None,
+        snapshot: (!proj.snapshot.is_empty()).then_some(proj.snapshot.clone()),
+        generation: None,
+        component_or_instance: None,
+        hold_token: None,
+    };
+    let (terminal, publish_intent, diagnostics) =
+        if proj.status == "publish" && proj.located.is_empty() {
+            (
+                ServiceTerminalKind::Success,
+                PublishIntent::PublishCleanClear,
+                Vec::new(),
+            )
+        } else if !proj.located.is_empty() {
+            let items = proj
+                .located
+                .iter()
+                .map(|d| ServiceDiagItem {
+                    stage: d.stage.clone(),
+                    code: d.code.clone(),
+                    message: format!("{} at {}..{}", d.code, d.start, d.end),
+                    span: Some(ByteSpan {
+                        start: d.start as u64,
+                        end: d.end as u64,
+                    }),
+                    file_id: Some(d.file.clone()),
+                    decl_kind: (!d.decl_kind.is_empty()).then_some(d.decl_kind.clone()),
+                    decl_span: Some(ByteSpan {
+                        start: d.decl_start as u64,
+                        end: d.decl_end as u64,
+                    }),
+                    slice: Some(d.slice.clone()),
+                    surface_fact: None,
+                })
+                .collect();
+            (
+                ServiceTerminalKind::SourceDiagnostic,
+                PublishIntent::PublishDiagnostics,
+                items,
+            )
+        } else {
+            return Err("m4pc.bad-result: non-publish projection carried 0 diagnostics".into());
+        };
+    let env = ServiceDiagnosticEnvelope {
+        schema: SERVICE_DIAGNOSTIC_SCHEMA.to_string(),
+        version: SERVICE_DIAGNOSTIC_VERSION,
+        source: ServiceDiagSource::M4ProjectCheck,
+        source_protocol: "M4PC/1".to_string(),
+        operation: "check".to_string(),
+        terminal,
+        publish_intent,
+        correlation: corr,
+        diagnostics,
+        raw_status: Some(proj.status.clone()),
+        raw_rc: Some(0),
+        error_code: None,
+        error_message: None,
+    };
+    validate_correlation(&env, expected).map_err(|e| e.to_string())?;
+    Ok(env)
+}
+
+/// PLAN-1470: Project an `M5PS/1` reply into the neutral versioned
+/// `ServiceDiagnosticEnvelope` and validate request/snapshot/generation
+/// correlation BEFORE any publication or state update.
+pub fn project_m5ps_reply_envelope(
+    reply: &M5SessionReply,
+    expected: &ExpectedCorrelation,
+) -> Result<ServiceDiagnosticEnvelope, String> {
+    let op = if reply.op.is_empty() {
+        "frame".to_string()
+    } else {
+        reply.op.clone()
+    };
+
+    if reply.frame_status != "ok" {
+        let terminal = if reply.frame_status == "rejected" {
+            ServiceTerminalKind::AuthorizationDenied
+        } else {
+            ServiceTerminalKind::TransportFailure
+        };
+        let env = ServiceDiagnosticEnvelope {
+            schema: SERVICE_DIAGNOSTIC_SCHEMA.to_string(),
+            version: SERVICE_DIAGNOSTIC_VERSION,
+            source: ServiceDiagSource::M5ProjectSession,
+            source_protocol: M5PS_PROTOCOL.to_string(),
+            operation: op,
+            terminal,
+            publish_intent: PublishIntent::RetainLastGood,
+            correlation: RequestCorrelation::default(),
+            diagnostics: Vec::new(),
+            raw_status: Some(reply.frame_status.clone()),
+            raw_rc: Some(reply.rc),
+            error_code: Some(reply.frame_code.clone()),
+            error_message: Some(format!(
+                "M5PS/1 {} frame: {}",
+                reply.frame_status, reply.frame_code
+            )),
+        };
+        validate_envelope(&env).map_err(|e| e.to_string())?;
+        return Ok(env);
+    }
+
+    let is_control_op = matches!(
+        reply.op.as_str(),
+        "open"
+            | "submit"
+            | "cancel"
+            | "hold"
+            | "release"
+            | "reset"
+            | "close"
+            | "stats"
+            | "world_reset"
+    );
+    if is_control_op {
+        let (terminal, publish_intent, error_code) = match reply.rc {
+            rc if rc == 0 || (matches!(reply.op.as_str(), "open" | "hold") && rc > 0) => (
+                ServiceTerminalKind::Success,
+                PublishIntent::ControlOnly,
+                None,
+            ),
+            -1 | 12 | -3 => (
+                ServiceTerminalKind::AuthorizationDenied,
+                PublishIntent::RetainLastGood,
+                Some(format!("m5ps.rc.{}", reply.rc)),
+            ),
+            -4 | 17 => (
+                ServiceTerminalKind::ResourceDenied,
+                PublishIntent::RetainLastGood,
+                Some(format!("m5ps.rc.{}", reply.rc)),
+            ),
+            5 => (
+                ServiceTerminalKind::Cancelled,
+                PublishIntent::RetainLastGood,
+                Some("m5ps.cancelled".to_string()),
+            ),
+            _ => (
+                ServiceTerminalKind::Stale,
+                PublishIntent::RetainLastGood,
+                Some(format!("m5ps.rc.{}", reply.rc)),
+            ),
+        };
+        let env = ServiceDiagnosticEnvelope {
+            schema: SERVICE_DIAGNOSTIC_SCHEMA.to_string(),
+            version: SERVICE_DIAGNOSTIC_VERSION,
+            source: ServiceDiagSource::M5ProjectSession,
+            source_protocol: M5PS_PROTOCOL.to_string(),
+            operation: op,
+            terminal,
+            publish_intent,
+            correlation: RequestCorrelation {
+                generation: (reply.seq > 0).then_some(reply.seq as u64),
+                hold_token: (reply.hold > 0).then_some(reply.hold as u64),
+                ..Default::default()
+            },
+            diagnostics: Vec::new(),
+            raw_status: Some(reply.frame_status.clone()),
+            raw_rc: Some(reply.rc),
+            error_code,
+            error_message: None,
+        };
+        validate_correlation(&env, expected).map_err(|e| e.to_string())?;
+        return Ok(env);
+    }
+
+    // `read_hold` / `read_current`: snapshot-backed reads without `---check---` body.
+    if matches!(reply.op.as_str(), "read_hold" | "read_current") && reply.rc == 0 {
+        let parsed = parse_m5ps_result_block(&reply.result)?;
+        let (terminal, publish_intent) = if parsed.rows.is_empty() {
+            (
+                ServiceTerminalKind::Success,
+                PublishIntent::PublishCleanClear,
+            )
+        } else {
+            (
+                ServiceTerminalKind::SourceDiagnostic,
+                PublishIntent::PublishDiagnostics,
+            )
+        };
+        let env = ServiceDiagnosticEnvelope {
+            schema: SERVICE_DIAGNOSTIC_SCHEMA.to_string(),
+            version: SERVICE_DIAGNOSTIC_VERSION,
+            source: ServiceDiagSource::M5ProjectSession,
+            source_protocol: M5PS_PROTOCOL.to_string(),
+            operation: op,
+            terminal,
+            publish_intent,
+            correlation: RequestCorrelation {
+                request_id: None,
+                file_id: None,
+                doc_version: None,
+                snapshot: Some(parsed.snapshot_ref()),
+                generation: Some(parsed.gen),
+                component_or_instance: None,
+                hold_token: (reply.hold > 0).then_some(reply.hold as u64),
+            },
+            diagnostics: parsed.rows,
+            raw_status: Some(reply.frame_status.clone()),
+            raw_rc: Some(reply.rc),
+            error_code: None,
+            error_message: None,
+        };
+        validate_correlation(&env, expected).map_err(|e| e.to_string())?;
+        return Ok(env);
+    }
+
+    // Check / complete operations (carry `---check---` M4PC-AUTO/1 projection when applied).
+    let (terminal, publish_intent, diagnostics, correlation, error_code) =
+        if reply.rc == 0 && reply.applied == 1 {
+            let proj = reply
+                .check
+                .as_ref()
+                .ok_or_else(|| "m5ps.missing-check-projection".to_string())?;
+            let corr = RequestCorrelation {
+                request_id: (!proj.request.is_empty()).then_some(proj.request.clone()),
+                file_id: (!proj.entry.is_empty()).then_some(proj.entry.clone()),
+                doc_version: None,
+                snapshot: (!proj.snapshot.is_empty()).then_some(proj.snapshot.clone()),
+                generation: (reply.seq > 0).then_some(reply.seq as u64),
+                component_or_instance: None,
+                hold_token: (reply.hold > 0).then_some(reply.hold as u64),
+            };
+            if proj.status == "publish" && proj.located.is_empty() {
+                (
+                    ServiceTerminalKind::Success,
+                    PublishIntent::PublishCleanClear,
+                    Vec::new(),
+                    corr,
+                    None,
+                )
+            } else if !proj.located.is_empty() {
+                let items: Vec<ServiceDiagItem> = proj
+                    .located
+                    .iter()
+                    .map(|d| ServiceDiagItem {
+                        stage: d.stage.clone(),
+                        code: d.code.clone(),
+                        message: format!("{} at {}..{}", d.code, d.start, d.end),
+                        span: Some(ByteSpan {
+                            start: d.start as u64,
+                            end: d.end as u64,
+                        }),
+                        file_id: Some(d.file.clone()),
+                        decl_kind: (!d.decl_kind.is_empty()).then_some(d.decl_kind.clone()),
+                        decl_span: Some(ByteSpan {
+                            start: d.decl_start as u64,
+                            end: d.decl_end as u64,
+                        }),
+                        slice: Some(d.slice.clone()),
+                        surface_fact: None,
+                    })
+                    .collect();
+                (
+                    ServiceTerminalKind::SourceDiagnostic,
+                    PublishIntent::PublishDiagnostics,
+                    items,
+                    corr,
+                    None,
+                )
+            } else {
+                return Err("m5ps.bad-result: non-publish check carried 0 diagnostics".into());
+            }
+        } else {
+            let (term, code) = match reply.rc {
+                5 => (ServiceTerminalKind::Cancelled, "m5ps.cancelled"),
+                1 | 2 | 3 | 4 | 10 | 11 | 13 | 18 | 19 | 20 | 21 | 22 | 24 => {
+                    (ServiceTerminalKind::Stale, "m5ps.stale-or-mismatch")
+                }
+                -1 | 6 | 12 => (ServiceTerminalKind::AuthorizationDenied, "m5ps.auth-denied"),
+                -4 | 17 => (ServiceTerminalKind::ResourceDenied, "m5ps.capacity"),
+                _ => (ServiceTerminalKind::TransportFailure, "m5ps.tool-failure"),
+            };
+            let corr = reply
+                .check
+                .as_ref()
+                .map(|proj| RequestCorrelation {
+                    request_id: (!proj.request.is_empty()).then_some(proj.request.clone()),
+                    snapshot: (!proj.snapshot.is_empty()).then_some(proj.snapshot.clone()),
+                    generation: (reply.seq > 0).then_some(reply.seq as u64),
+                    ..Default::default()
+                })
+                .unwrap_or_else(|| RequestCorrelation {
+                    generation: (reply.seq > 0).then_some(reply.seq as u64),
+                    ..Default::default()
+                });
+            (
+                term,
+                PublishIntent::RetainLastGood,
+                Vec::new(),
+                corr,
+                Some(format!("{code}.rc{}", reply.rc)),
+            )
+        };
+
+    let env = ServiceDiagnosticEnvelope {
+        schema: SERVICE_DIAGNOSTIC_SCHEMA.to_string(),
+        version: SERVICE_DIAGNOSTIC_VERSION,
+        source: ServiceDiagSource::M5ProjectSession,
+        source_protocol: M5PS_PROTOCOL.to_string(),
+        operation: op,
+        terminal,
+        publish_intent,
+        correlation,
+        diagnostics,
+        raw_status: Some(reply.frame_status.clone()),
+        raw_rc: Some(reply.rc),
+        error_code,
+        error_message: None,
+    };
+    if matches!(
+        env.publish_intent,
+        PublishIntent::PublishCleanClear | PublishIntent::PublishDiagnostics
+    ) {
+        validate_correlation(&env, expected).map_err(|e| e.to_string())?;
+    } else {
+        validate_envelope(&env).map_err(|e| e.to_string())?;
+    }
+    Ok(env)
+}
+
+/// PLAN-1470: Project an `M4CE/1` outcome into the neutral versioned
+/// `ServiceDiagnosticEnvelope` and validate correlation against caller expectations.
+pub fn project_m4ce_outcome_envelope(
+    outcome: &M4ceOutcome,
+    expected: &ExpectedCorrelation,
+) -> Result<ServiceDiagnosticEnvelope, String> {
+    let env = match outcome {
+        M4ceOutcome::Ok(bundle) => ServiceDiagnosticEnvelope {
+            schema: SERVICE_DIAGNOSTIC_SCHEMA.to_string(),
+            version: SERVICE_DIAGNOSTIC_VERSION,
+            source: ServiceDiagSource::M4CheckedEvents,
+            source_protocol: M4CE_PROTOCOL.to_string(),
+            operation: "check".to_string(),
+            terminal: ServiceTerminalKind::Success,
+            publish_intent: PublishIntent::PublishCleanClear,
+            correlation: RequestCorrelation {
+                request_id: Some(bundle.request_id.clone()),
+                file_id: None,
+                doc_version: None,
+                snapshot: Some(bundle.snapshot.clone()),
+                generation: Some(bundle.generation as u64),
+                component_or_instance: Some(format!("{}/{}", bundle.component, bundle.instance)),
+                hold_token: None,
+            },
+            diagnostics: Vec::new(),
+            raw_status: Some("ok".to_string()),
+            raw_rc: Some(0),
+            error_code: None,
+            error_message: None,
+        },
+        M4ceOutcome::Rejected {
+            exit_code,
+            code,
+            stage,
+            located,
+            module,
+            range,
+            request_id,
+            snapshot,
+            generation,
+            component,
+            instance,
+        } => {
+            let is_semantic = matches!(
+                stage.as_str(),
+                "domain" | "bind" | "typecheck" | "event" | "parse" | "syntax"
+            );
+            let comp_inst = match (component, instance) {
+                (Some(c), Some(i)) => Some(format!("{c}/{i}")),
+                _ => None,
+            };
+            if is_semantic {
+                ServiceDiagnosticEnvelope {
+                    schema: SERVICE_DIAGNOSTIC_SCHEMA.to_string(),
+                    version: SERVICE_DIAGNOSTIC_VERSION,
+                    source: ServiceDiagSource::M4CheckedEvents,
+                    source_protocol: M4CE_PROTOCOL.to_string(),
+                    operation: "check".to_string(),
+                    terminal: ServiceTerminalKind::SourceDiagnostic,
+                    publish_intent: PublishIntent::PublishDiagnostics,
+                    correlation: RequestCorrelation {
+                        request_id: request_id.clone(),
+                        snapshot: snapshot.clone(),
+                        generation: generation.and_then(|g| u64::try_from(g).ok()),
+                        component_or_instance: comp_inst,
+                        ..Default::default()
+                    },
+                    diagnostics: vec![ServiceDiagItem {
+                        stage: stage.clone(),
+                        code: code.clone(),
+                        message: format!("M4CE/1 rejected: {stage}/{code}"),
+                        span: if *located {
+                            range.map(|(s, e)| ByteSpan {
+                                start: s as u64,
+                                end: e as u64,
+                            })
+                        } else {
+                            None
+                        },
+                        file_id: module.clone(),
+                        decl_kind: None,
+                        decl_span: None,
+                        slice: None,
+                        surface_fact: None,
+                    }],
+                    raw_status: Some("rejected".to_string()),
+                    raw_rc: Some(*exit_code as i64),
+                    error_code: None,
+                    error_message: None,
+                }
+            } else {
+                ServiceDiagnosticEnvelope {
+                    schema: SERVICE_DIAGNOSTIC_SCHEMA.to_string(),
+                    version: SERVICE_DIAGNOSTIC_VERSION,
+                    source: ServiceDiagSource::M4CheckedEvents,
+                    source_protocol: M4CE_PROTOCOL.to_string(),
+                    operation: "check".to_string(),
+                    terminal: ServiceTerminalKind::AuthorizationDenied,
+                    publish_intent: PublishIntent::RetainLastGood,
+                    correlation: RequestCorrelation {
+                        request_id: request_id.clone(),
+                        snapshot: snapshot.clone(),
+                        generation: generation.and_then(|g| u64::try_from(g).ok()),
+                        component_or_instance: comp_inst,
+                        ..Default::default()
+                    },
+                    diagnostics: Vec::new(),
+                    raw_status: Some("rejected".to_string()),
+                    raw_rc: Some(*exit_code as i64),
+                    error_code: Some(code.clone()),
+                    error_message: Some(format!("M4CE/1 auth/identity rejected: {stage}/{code}")),
+                }
+            }
+        }
+        M4ceOutcome::Stale {
+            exit_code,
+            code,
+            request_id,
+        } => ServiceDiagnosticEnvelope {
+            schema: SERVICE_DIAGNOSTIC_SCHEMA.to_string(),
+            version: SERVICE_DIAGNOSTIC_VERSION,
+            source: ServiceDiagSource::M4CheckedEvents,
+            source_protocol: M4CE_PROTOCOL.to_string(),
+            operation: "check".to_string(),
+            terminal: ServiceTerminalKind::Stale,
+            publish_intent: PublishIntent::RetainLastGood,
+            correlation: RequestCorrelation {
+                request_id: request_id.clone(),
+                ..Default::default()
+            },
+            diagnostics: Vec::new(),
+            raw_status: Some("stale".to_string()),
+            raw_rc: Some(*exit_code as i64),
+            error_code: Some(code.clone()),
+            error_message: Some(format!("M4CE/1 stale: {code}")),
+        },
+        M4ceOutcome::Failed {
+            exit_code,
+            code,
+            stage,
+            request_id,
+        } => {
+            let terminal = if code == "cancelled" {
+                ServiceTerminalKind::Cancelled
+            } else if code == "timeout" {
+                ServiceTerminalKind::ResourceDenied
+            } else {
+                ServiceTerminalKind::TransportFailure
+            };
+            ServiceDiagnosticEnvelope {
+                schema: SERVICE_DIAGNOSTIC_SCHEMA.to_string(),
+                version: SERVICE_DIAGNOSTIC_VERSION,
+                source: ServiceDiagSource::M4CheckedEvents,
+                source_protocol: M4CE_PROTOCOL.to_string(),
+                operation: "check".to_string(),
+                terminal,
+                publish_intent: PublishIntent::RetainLastGood,
+                correlation: RequestCorrelation {
+                    request_id: request_id.clone(),
+                    ..Default::default()
+                },
+                diagnostics: Vec::new(),
+                raw_status: Some("failed".to_string()),
+                raw_rc: Some(*exit_code as i64),
+                error_code: Some(code.clone()),
+                error_message: Some(format!("M4CE/1 failed: {stage}/{code}")),
+            }
+        }
+    };
+    if matches!(
+        env.publish_intent,
+        PublishIntent::PublishCleanClear | PublishIntent::PublishDiagnostics
+    ) {
+        validate_correlation(&env, expected).map_err(|e| e.to_string())?;
+    } else {
+        validate_envelope(&env).map_err(|e| e.to_string())?;
+    }
+    Ok(env)
 }
 
 // ---------------------------------------------------------------------------
@@ -1185,15 +1885,22 @@ pub enum M4ceOutcome {
         located: bool,
         module: Option<String>,
         range: Option<(usize, usize)>,
+        request_id: Option<String>,
+        snapshot: Option<String>,
+        generation: Option<i64>,
+        component: Option<String>,
+        instance: Option<String>,
     },
     Stale {
         exit_code: i32,
         code: String,
+        request_id: Option<String>,
     },
     Failed {
         exit_code: i32,
         code: String,
         stage: String,
+        request_id: Option<String>,
     },
 }
 
@@ -1294,14 +2001,20 @@ impl M4ceClient {
                     exit_code,
                     code: format!("non-json-response: {e}"),
                     stage: "transport".into(),
+                    request_id: None,
                 });
             }
         };
         let status = doc["status"].as_str().unwrap_or("failed");
         let code = doc["code"].as_str().unwrap_or("unknown").to_string();
         let stage = doc["stage"].as_str().unwrap_or("unknown").to_string();
+        let resp_req_id = doc["request_id"].as_str().map(str::to_string);
         if status == "stale" {
-            return Ok(M4ceOutcome::Stale { exit_code, code });
+            return Ok(M4ceOutcome::Stale {
+                exit_code,
+                code,
+                request_id: resp_req_id,
+            });
         }
         if status == "rejected" {
             let diag = &doc["diagnostic"];
@@ -1315,6 +2028,11 @@ impl M4ceClient {
                 located,
                 module,
                 range,
+                request_id: resp_req_id,
+                snapshot: doc["snapshot"].as_str().map(str::to_string),
+                generation: doc["module_generation"].as_i64(),
+                component: doc["component"].as_str().map(str::to_string),
+                instance: doc["instance"].as_str().map(str::to_string),
             });
         }
         if status != "ok" || exit_code != 0 {
@@ -1322,6 +2040,7 @@ impl M4ceClient {
                 exit_code,
                 code,
                 stage,
+                request_id: resp_req_id,
             });
         }
 
@@ -1593,6 +2312,7 @@ pub struct LspHostAdapter {
     pub session_token: i64,
     pub visible: BTreeMap<String, Vec<LspPublishedDiag>>,
     pub last_applied_seq: i64,
+    pub last_result_ref: Option<String>,
     pub history: Vec<LspPublishWitness>,
 }
 
@@ -1602,8 +2322,38 @@ impl LspHostAdapter {
             session_token,
             visible: BTreeMap::new(),
             last_applied_seq: 0,
+            last_result_ref: None,
             history: Vec::new(),
         }
+    }
+
+    /// PLAN-1470: Validate a historical `read_hold` reply against the held
+    /// snapshot (`slot=<s>/gen=<g>`), never overwriting current `visible`.
+    pub fn read_historical_hold(
+        &self,
+        expected_snapshot_ref: &str,
+        reply: &M5SessionReply,
+    ) -> Result<ServiceDiagnosticEnvelope, String> {
+        let expected = ExpectedCorrelation {
+            snapshot: Some(expected_snapshot_ref.to_string()),
+            is_historical_hold_read: true,
+            ..Default::default()
+        };
+        project_m5ps_reply_envelope(reply, &expected)
+    }
+
+    /// PLAN-1470: Validate a `read_current` reply against the last applied
+    /// published snapshot (`slot=<s>/gen=<g>`).
+    pub fn read_current_snapshot(
+        &self,
+        reply: &M5SessionReply,
+    ) -> Result<ServiceDiagnosticEnvelope, String> {
+        let expected = ExpectedCorrelation {
+            snapshot: self.last_result_ref.clone(),
+            is_historical_hold_read: true,
+            ..Default::default()
+        };
+        project_m5ps_reply_envelope(reply, &expected)
     }
 
     pub fn apply_session_reply(
@@ -1611,9 +2361,24 @@ impl LspHostAdapter {
         snap: &ProjectSnapshot,
         reply: &M5SessionReply,
     ) -> Result<LspPublishWitness, String> {
+        // PLAN-1470 (O-1): validate neutral versioned diagnostic envelope and
+        // cross-check inner `request` echo against `snap.request_id` BEFORE
+        // clearing or updating visible diagnostics.
+        let expected_corr = ExpectedCorrelation {
+            request_id: Some(snap.request_id.clone()),
+            ..Default::default()
+        };
+        let envelope = project_m5ps_reply_envelope(reply, &expected_corr)?;
         let applied = reply.frame_status == "ok" && reply.rc == 0 && reply.applied == 1;
         let mut counts = BTreeMap::new();
         if applied {
+            assert!(
+                matches!(
+                    envelope.publish_intent,
+                    PublishIntent::PublishCleanClear | PublishIntent::PublishDiagnostics
+                ),
+                "applied reply must carry publishable intent"
+            );
             let proj = reply
                 .check
                 .as_ref()
@@ -1627,7 +2392,21 @@ impl LspHostAdapter {
                 let text = snap
                     .file_text(&d.file)
                     .ok_or_else(|| format!("diag references unknown file `{}`", d.file))?;
-                let u16r = utf16_range(text, d.start, d.end)?;
+                // Use neutral UTF-16 converter (rejects mid-codepoint & out-of-bounds spans).
+                let neutral_u16 = byte_span_to_utf16_range(
+                    text,
+                    ByteSpan {
+                        start: d.start as u64,
+                        end: d.end as u64,
+                    },
+                )
+                .map_err(|e| e.to_string())?;
+                let u16r = (
+                    neutral_u16.start.line as u64,
+                    neutral_u16.start.col as u64,
+                    neutral_u16.end.line as u64,
+                    neutral_u16.end.col as u64,
+                );
                 let author_slice = &text[d.start..d.end];
                 if author_slice != d.slice {
                     return Err(format!(
@@ -1655,6 +2434,9 @@ impl LspHostAdapter {
                         "lsp-publish-count-mismatch on {file}: publish={expected_count} located={got}"
                     ));
                 }
+            }
+            if let Ok(parsed_cur) = parse_m5ps_result_block(&reply.current) {
+                self.last_result_ref = Some(parsed_cur.snapshot_ref());
             }
             self.visible = next_visible;
             self.last_applied_seq = reply.seq;
@@ -1747,6 +2529,38 @@ impl AgeHostAdapter {
         })
     }
 
+    /// PLAN-1470: Correlated adoption gate that validates BOTH `M5PS/1` and
+    /// `M4CE/1` neutral envelopes against expected request/snapshot/generation/
+    /// component/instance BEFORE adopting a new generation.
+    pub fn adopt_checked_generation_correlated(
+        &mut self,
+        expected_m5ps: &ExpectedCorrelation,
+        expected_m4ce: &ExpectedCorrelation,
+        session_reply: &M5SessionReply,
+        checked: &M4ceOutcome,
+        instance_ids: &[&str],
+    ) -> Result<AgeDispatchTicket, String> {
+        let sess_env = project_m5ps_reply_envelope(session_reply, expected_m5ps)?;
+        if sess_env.terminal != ServiceTerminalKind::Success
+            || sess_env.publish_intent != PublishIntent::PublishCleanClear
+        {
+            return Err(format!(
+                "age-session-gate-refused: terminal={:?} intent={:?} (last-good generation {} kept)",
+                sess_env.terminal, sess_env.publish_intent, self.active_generation
+            ));
+        }
+        let m4ce_env = project_m4ce_outcome_envelope(checked, expected_m4ce)?;
+        if m4ce_env.terminal != ServiceTerminalKind::Success
+            || m4ce_env.publish_intent != PublishIntent::PublishCleanClear
+        {
+            return Err(format!(
+                "age-m4ce-gate-refused: terminal={:?} intent={:?} (last-good generation {} kept)",
+                m4ce_env.terminal, m4ce_env.publish_intent, self.active_generation
+            ));
+        }
+        self.adopt_checked_generation(session_reply, checked, instance_ids)
+    }
+
     /// Commits a new checked generation only when BOTH `M5PS/1` session check
     /// (`rc == 0 && applied == 1 && status == "publish"`) AND `M4CE/1` succeeded.
     /// On any failure, preserves the previous generation and live instances.
@@ -1756,13 +2570,22 @@ impl AgeHostAdapter {
         checked: &M4ceOutcome,
         instance_ids: &[&str],
     ) -> Result<AgeDispatchTicket, String> {
-        let session_clean = session_reply.frame_status == "ok"
+        let expected_req = match checked {
+            M4ceOutcome::Ok(b) => Some(b.request_id.clone()),
+            _ => None,
+        };
+        let sess_env = project_m5ps_reply_envelope(
+            session_reply,
+            &ExpectedCorrelation {
+                request_id: expected_req,
+                ..Default::default()
+            },
+        )?;
+        let session_clean = sess_env.terminal == ServiceTerminalKind::Success
+            && sess_env.publish_intent == PublishIntent::PublishCleanClear
+            && session_reply.frame_status == "ok"
             && session_reply.rc == 0
-            && session_reply.applied == 1
-            && session_reply
-                .check
-                .as_ref()
-                .is_some_and(|c| c.status == "publish");
+            && session_reply.applied == 1;
         if !session_clean {
             return Err(format!(
                 "age-session-gate-refused: frame={} rc={} applied={} (last-good generation {} kept)",
@@ -1772,8 +2595,9 @@ impl AgeHostAdapter {
                 self.active_generation
             ));
         }
+        let m4ce_env = project_m4ce_outcome_envelope(checked, &ExpectedCorrelation::default())?;
         let bundle = match checked {
-            M4ceOutcome::Ok(b) => b,
+            M4ceOutcome::Ok(b) if m4ce_env.terminal == ServiceTerminalKind::Success => b,
             M4ceOutcome::Rejected {
                 code, stage, range, ..
             } => {
@@ -1793,6 +2617,9 @@ impl AgeHostAdapter {
                     "age-m4ce-failed: {stage}/{code} (last-good generation {} kept)",
                     self.active_generation
                 ));
+            }
+            M4ceOutcome::Ok(_) => {
+                return Err("age-m4ce-envelope-not-success".into());
             }
         };
         if bundle.generation <= self.active_generation {
@@ -1987,13 +2814,24 @@ impl ComponentHostAdapter {
         checked: &M4ceOutcome,
         required_author_sends: &[(usize, usize)],
     ) -> Result<(), String> {
-        let session_clean = session_reply.frame_status == "ok"
+        let sess_env = match project_m5ps_reply_envelope(
+            session_reply,
+            &ExpectedCorrelation {
+                request_id: Some(snap.request_id.clone()),
+                ..Default::default()
+            },
+        ) {
+            Ok(env) => env,
+            Err(err) => {
+                self.refusals += 1;
+                return Err(format!("component-session-correlation-refused: {err}"));
+            }
+        };
+        let session_clean = sess_env.terminal == ServiceTerminalKind::Success
+            && sess_env.publish_intent == PublishIntent::PublishCleanClear
+            && session_reply.frame_status == "ok"
             && session_reply.rc == 0
-            && session_reply.applied == 1
-            && session_reply
-                .check
-                .as_ref()
-                .is_some_and(|c| c.status == "publish");
+            && session_reply.applied == 1;
         if !session_clean {
             self.refusals += 1;
             return Err(format!(
@@ -2001,8 +2839,23 @@ impl ComponentHostAdapter {
                 session_reply.frame_status, session_reply.rc, session_reply.applied
             ));
         }
+        let m4ce_env = match project_m4ce_outcome_envelope(
+            checked,
+            &ExpectedCorrelation {
+                request_id: Some(snap.request_id.clone()),
+                snapshot: Some(snap.m4ce_snapshot_digest()),
+                generation: Some(snap.generation as u64),
+                ..Default::default()
+            },
+        ) {
+            Ok(env) => env,
+            Err(err) => {
+                self.refusals += 1;
+                return Err(format!("component-m4ce-correlation-refused: {err}"));
+            }
+        };
         let bundle = match checked {
-            M4ceOutcome::Ok(b) => b,
+            M4ceOutcome::Ok(b) if m4ce_env.terminal == ServiceTerminalKind::Success => b,
             M4ceOutcome::Rejected {
                 code, stage, range, ..
             } => {
@@ -2018,6 +2871,10 @@ impl ComponentHostAdapter {
             M4ceOutcome::Failed { code, stage, .. } => {
                 self.refusals += 1;
                 return Err(format!("component-m4ce-failed: {stage}/{code}"));
+            }
+            M4ceOutcome::Ok(_) => {
+                self.refusals += 1;
+                return Err("component-m4ce-envelope-not-success".into());
             }
         };
         let source = snap
@@ -2318,6 +3175,9 @@ mod tests {
     use ace_core::source::age_h0::LegacyWidgetAlias;
     use ace_core::source::age_package::compile_age_package_with_scenario;
     use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
+    use auto_host_runtime::service_diagnostic::{
+        decode_service_diagnostic, encode_service_diagnostic,
+    };
     use std::sync::OnceLock;
     use std::time::Instant;
 
@@ -3080,7 +3940,7 @@ mod tests {
         );
         let c_stale = m4ce.check(&s_stale, "Panel", "inst-1", None, &[]).unwrap();
         assert!(
-            matches!(c_stale, M4ceOutcome::Stale { exit_code: 4, ref code } if code == "stale-generation")
+            matches!(c_stale, M4ceOutcome::Stale { exit_code: 4, ref code, .. } if code == "stale-generation")
         );
 
         // After ALL faults: LSP stays clean, AGE gen 1 stays live & usable!
@@ -3271,6 +4131,834 @@ mod tests {
 
         record_timing(
             "v04_missing_or_corrupt_prepared_tools_fail_with_named_error",
+            started,
+        );
+    }
+
+    #[test]
+    fn p1470_v01_four_sources_envelope_and_roundtrip() {
+        use auto_host_runtime::service_diagnostic::{from_ace_run_report, Utf16Position};
+        use auto_host_runtime::{AceOutcome, AceRunReport, AceValue};
+
+        let started = Instant::now();
+        let t = tools();
+        let scratch = ScratchDir::new("p1470-v01");
+        let ord_snaps = scratch.path().join("ord");
+        let comp_snaps = scratch.path().join("comp");
+        let m4ce_state = scratch.path().join("m4ce");
+        std::fs::create_dir_all(&ord_snaps).unwrap();
+        std::fs::create_dir_all(&comp_snaps).unwrap();
+
+        // Source 1: Real M5PS/1 (bad `nosuch` -> SourceDiagnostic; repaired -> PublishCleanClear)
+        // plus M4PC/1 single-shot projection over the exact same real M4PC-AUTO/1 payload.
+        let mut ord_srv = M5psClient::spawn(&t.m5ps_tool, &t.m5ps_ordinary, &ord_snaps).unwrap();
+        let tok = ord_srv.open("p1470-v01-ord", IMPL_AACE).unwrap().token;
+        let s_bad = ProjectSnapshot::new(
+            "p1470-ord-bad",
+            "ws",
+            "main.at",
+            CONFIG_ORDINARY,
+            1,
+            vec![
+                SourceFile::new("main.at", 1, 1, ORD_MAIN_GOOD),
+                SourceFile::new("util.at", 1, 1, ORD_UTIL_BAD),
+            ],
+        );
+        let r_bad = ord_srv.check(tok, IMPL_AACE, &s_bad).unwrap();
+        let exp_bad = ExpectedCorrelation {
+            request_id: Some("p1470-ord-bad".into()),
+            ..Default::default()
+        };
+        let env_m5_bad = project_m5ps_reply_envelope(&r_bad, &exp_bad).unwrap();
+        assert_eq!(env_m5_bad.schema, SERVICE_DIAGNOSTIC_SCHEMA);
+        assert_eq!(env_m5_bad.version, SERVICE_DIAGNOSTIC_VERSION);
+        assert_eq!(env_m5_bad.source, ServiceDiagSource::M5ProjectSession);
+        assert_eq!(env_m5_bad.source_protocol, "M5PS/1");
+        assert_eq!(env_m5_bad.terminal, ServiceTerminalKind::SourceDiagnostic);
+        assert_eq!(env_m5_bad.publish_intent, PublishIntent::PublishDiagnostics);
+        assert_eq!(env_m5_bad.diagnostics.len(), 1);
+        assert_eq!(env_m5_bad.diagnostics[0].code, "bind.unresolved");
+        assert_eq!(
+            env_m5_bad.diagnostics[0].span,
+            Some(ByteSpan { start: 28, end: 34 })
+        );
+        assert_eq!(env_m5_bad.diagnostics[0].slice.as_deref(), Some("nosuch"));
+        let wire_m5 = encode_service_diagnostic(&env_m5_bad).unwrap();
+        assert_eq!(decode_service_diagnostic(&wire_m5).unwrap(), env_m5_bad);
+
+        // Single-shot M4PC/1 envelope over the same real projection.
+        let proj_bad = r_bad.check.as_ref().expect("real M4PC-AUTO/1 projection");
+        let env_m4pc = project_m4pc_projection_envelope(proj_bad, &exp_bad).unwrap();
+        assert_eq!(env_m4pc.source, ServiceDiagSource::M4ProjectCheck);
+        assert_eq!(env_m4pc.source_protocol, "M4PC/1");
+        assert_eq!(env_m4pc.diagnostics, env_m5_bad.diagnostics);
+        assert_eq!(
+            decode_service_diagnostic(&encode_service_diagnostic(&env_m4pc).unwrap()).unwrap(),
+            env_m4pc
+        );
+
+        let s_clean = ProjectSnapshot::new(
+            "p1470-ord-clean",
+            "ws",
+            "main.at",
+            CONFIG_ORDINARY,
+            2,
+            vec![
+                SourceFile::new("main.at", 1, 1, ORD_MAIN_GOOD),
+                SourceFile::new("util.at", 2, 1, ORD_UTIL_GOOD),
+            ],
+        );
+        let r_clean = ord_srv.check(tok, IMPL_AACE, &s_clean).unwrap();
+        let env_m5_clean = project_m5ps_reply_envelope(
+            &r_clean,
+            &ExpectedCorrelation {
+                request_id: Some("p1470-ord-clean".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(env_m5_clean.terminal, ServiceTerminalKind::Success);
+        assert_eq!(
+            env_m5_clean.publish_intent,
+            PublishIntent::PublishCleanClear
+        );
+        assert!(env_m5_clean.diagnostics.is_empty());
+        assert_eq!(ord_srv.shutdown(), 0);
+
+        // Source 2: Real M4CE/1 (Ok, semantic Rejected, auth wrong-compiler Rejected, Stale, Cancelled)
+        let mut m4ce = M4ceClient::new(
+            &t.m4ce_tool,
+            &t.m4ce_gen1,
+            t.m4ce_identity.clone(),
+            &m4ce_state,
+        );
+        let g1 = ProjectSnapshot::new(
+            "p1470-m4ce-ok",
+            "app",
+            "main.at",
+            CONFIG_COMPONENT,
+            1,
+            vec![SourceFile::new("main.at", 1, 1, PANEL_G1_GOOD)],
+        );
+        let c_ok = m4ce.check(&g1, "Panel", "inst-v01", None, &[]).unwrap();
+        let env_c_ok = project_m4ce_outcome_envelope(
+            &c_ok,
+            &ExpectedCorrelation {
+                request_id: Some("p1470-m4ce-ok".into()),
+                snapshot: Some(g1.m4ce_snapshot_digest()),
+                generation: Some(1),
+                component_or_instance: Some("Panel/inst-v01".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(env_c_ok.source, ServiceDiagSource::M4CheckedEvents);
+        assert_eq!(env_c_ok.terminal, ServiceTerminalKind::Success);
+        assert_eq!(env_c_ok.publish_intent, PublishIntent::PublishCleanClear);
+        assert_eq!(
+            decode_service_diagnostic(&encode_service_diagnostic(&env_c_ok).unwrap()).unwrap(),
+            env_c_ok
+        );
+
+        let g2_bad = ProjectSnapshot::new(
+            "p1470-m4ce-bad",
+            "app",
+            "main.at",
+            CONFIG_COMPONENT,
+            2,
+            vec![SourceFile::new("main.at", 2, 2, PANEL_G2_BAD)],
+        );
+        let c_bad = m4ce.check(&g2_bad, "Panel", "inst-v01", None, &[]).unwrap();
+        let env_c_bad = project_m4ce_outcome_envelope(
+            &c_bad,
+            &ExpectedCorrelation {
+                request_id: Some("p1470-m4ce-bad".into()),
+                generation: Some(2),
+                component_or_instance: Some("Panel/inst-v01".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(env_c_bad.terminal, ServiceTerminalKind::SourceDiagnostic);
+        assert_eq!(env_c_bad.publish_intent, PublishIntent::PublishDiagnostics);
+        assert_eq!(env_c_bad.diagnostics[0].code, "source.type-mismatch");
+        assert_eq!(
+            decode_service_diagnostic(&encode_service_diagnostic(&env_c_bad).unwrap()).unwrap(),
+            env_c_bad
+        );
+
+        let wrong_id = M4ceIdentity {
+            compiler: "0".repeat(64),
+            package: t.m4ce_identity.package.clone(),
+            checker: M4CE_CHECKER.into(),
+        };
+        let c_auth = m4ce
+            .check(&g1, "Panel", "inst-v01", Some(&wrong_id), &[])
+            .unwrap();
+        let env_c_auth =
+            project_m4ce_outcome_envelope(&c_auth, &ExpectedCorrelation::default()).unwrap();
+        assert_eq!(
+            env_c_auth.terminal,
+            ServiceTerminalKind::AuthorizationDenied
+        );
+        assert_eq!(env_c_auth.publish_intent, PublishIntent::RetainLastGood);
+
+        let g0_stale = ProjectSnapshot::new(
+            "p1470-m4ce-stale",
+            "app",
+            "main.at",
+            CONFIG_COMPONENT,
+            0,
+            vec![SourceFile::new("main.at", 1, 0, PANEL_G1_GOOD)],
+        );
+        let c_stale = m4ce
+            .check(&g0_stale, "Panel", "inst-v01", None, &[])
+            .unwrap();
+        let env_c_stale =
+            project_m4ce_outcome_envelope(&c_stale, &ExpectedCorrelation::default()).unwrap();
+        assert_eq!(env_c_stale.terminal, ServiceTerminalKind::Stale);
+        assert_eq!(env_c_stale.publish_intent, PublishIntent::RetainLastGood);
+
+        // Source 3 & 4: Real Rust frontend (`ace_core`) + HostRuntime (`AceRunReport`)
+        // projected into the exact same schema/version and round-tripped.
+        let core_err = ace_core::source::compile_scalar_source(
+            "fn hello() int { return nosuch }\n",
+            "hello",
+            &[],
+        )
+        .expect_err("nosuch must fail in ace_core");
+        let env_core = ServiceDiagnosticEnvelope {
+            schema: SERVICE_DIAGNOSTIC_SCHEMA.into(),
+            version: SERVICE_DIAGNOSTIC_VERSION,
+            source: ServiceDiagSource::RustFrontend,
+            source_protocol: ServiceDiagSource::RustFrontend.protocol_tag().into(),
+            operation: "check".into(),
+            terminal: ServiceTerminalKind::SourceDiagnostic,
+            publish_intent: PublishIntent::PublishDiagnostics,
+            correlation: RequestCorrelation {
+                request_id: Some("p1470-core".into()),
+                file_id: Some("util.at".into()),
+                ..Default::default()
+            },
+            diagnostics: core_err
+                .iter()
+                .map(|d| ServiceDiagItem {
+                    stage: d.stage.as_str().into(),
+                    code: d.code.clone(),
+                    message: d.message.clone(),
+                    span: Some(ByteSpan {
+                        start: d.span.start as u64,
+                        end: d.span.end as u64,
+                    }),
+                    file_id: Some("util.at".into()),
+                    decl_kind: None,
+                    decl_span: None,
+                    slice: None,
+                    surface_fact: None,
+                })
+                .collect(),
+            raw_status: Some("diagnostic".into()),
+            raw_rc: None,
+            error_code: None,
+            error_message: None,
+        };
+        let wire_core = encode_service_diagnostic(&env_core).unwrap();
+        assert_eq!(decode_service_diagnostic(&wire_core).unwrap(), env_core);
+        let u16_core = byte_span_to_utf16_range(
+            "fn hello() int { return nosuch }\n",
+            env_core.diagnostics[0].span.unwrap(),
+        )
+        .unwrap();
+        assert_eq!(u16_core.start, Utf16Position { line: 0, col: 24 });
+        assert_eq!(u16_core.end, Utf16Position { line: 0, col: 30 });
+
+        let host_rep = AceRunReport {
+            engine: "av",
+            outcome: AceOutcome::Success {
+                value: AceValue::I32(42),
+                steps: 3,
+            },
+            diag_count: 0,
+            diagnostics: Vec::new(),
+            callee_count: None,
+            rejected_count: None,
+            wall_ms: 0.1,
+            console: None,
+        };
+        let env_host =
+            from_ace_run_report("run", &host_rep, RequestCorrelation::default()).unwrap();
+        assert_eq!(env_host.source, ServiceDiagSource::HostRuntime);
+        assert_eq!(
+            decode_service_diagnostic(&encode_service_diagnostic(&env_host).unwrap()).unwrap(),
+            env_host
+        );
+
+        // Incompatible version rejected by shared decoder.
+        let bad_ver = String::from_utf8(wire_m5)
+            .unwrap()
+            .replace("\"version\":1", "\"version\":99");
+        assert_eq!(
+            decode_service_diagnostic(bad_ver.as_bytes())
+                .unwrap_err()
+                .code,
+            "diag.unsupported-version"
+        );
+
+        record_timing("p1470_v01_four_sources_envelope_and_roundtrip", started);
+    }
+
+    #[test]
+    fn p1470_v02_selectday_utf16_clear_and_historical_hold_read() {
+        use auto_host_runtime::service_diagnostic::Utf16Position;
+
+        let started = Instant::now();
+        let t = tools();
+        let scratch = ScratchDir::new("p1470-v02");
+        let ord_snaps = scratch.path().join("ord");
+        let comp_snaps = scratch.path().join("comp");
+        std::fs::create_dir_all(&ord_snaps).unwrap();
+        std::fs::create_dir_all(&comp_snaps).unwrap();
+
+        // 1) Two-file unsaved project: bad -> hold -> repair (explicit clear) ->
+        //    read_current matches NEW clean snapshot, read_hold matches HELD historical snapshot!
+        let mut ord_srv = M5psClient::spawn(&t.m5ps_tool, &t.m5ps_ordinary, &ord_snaps).unwrap();
+        let tok = ord_srv.open("p1470-v02-ord", IMPL_AACE).unwrap().token;
+        let mut lsp_ord = LspHostAdapter::new(tok);
+
+        let s1_bad = ProjectSnapshot::new(
+            "v02-ord-1",
+            "ws",
+            "main.at",
+            CONFIG_ORDINARY,
+            1,
+            vec![
+                SourceFile::new("main.at", 1, 1, ORD_MAIN_GOOD),
+                SourceFile::new("util.at", 1, 1, ORD_UTIL_BAD),
+            ],
+        );
+        let r1 = ord_srv.check(tok, IMPL_AACE, &s1_bad).unwrap();
+        let w1 = lsp_ord.apply_session_reply(&s1_bad, &r1).unwrap();
+        assert!(w1.applied);
+        assert_eq!(lsp_ord.visible["util.at"][0].utf16_range, (0, 28, 0, 34));
+        let held_ref_v1 = lsp_ord
+            .last_result_ref
+            .clone()
+            .expect("v1 result slot/gen recorded");
+        let h1 = ord_srv.hold(tok, IMPL_AACE).unwrap();
+        assert!(h1.rc > 0);
+
+        let s2_good = ProjectSnapshot::new(
+            "v02-ord-2",
+            "ws",
+            "main.at",
+            CONFIG_ORDINARY,
+            2,
+            vec![
+                SourceFile::new("main.at", 1, 1, ORD_MAIN_GOOD),
+                SourceFile::new("util.at", 2, 1, ORD_UTIL_GOOD),
+            ],
+        );
+        let r2 = ord_srv.check(tok, IMPL_AACE, &s2_good).unwrap();
+        let w2 = lsp_ord.apply_session_reply(&s2_good, &r2).unwrap();
+        assert!(w2.applied);
+        assert!(lsp_ord.visible["util.at"].is_empty());
+        let cur_ref_v2 = lsp_ord
+            .last_result_ref
+            .clone()
+            .expect("v2 result slot/gen recorded");
+        assert_ne!(cur_ref_v2, held_ref_v1);
+
+        // Next read_current matches NEW v2 clean snapshot!
+        let rc_now = ord_srv.read_current(tok, IMPL_AACE).unwrap();
+        let env_cur = lsp_ord.read_current_snapshot(&rc_now).unwrap();
+        assert_eq!(env_cur.terminal, ServiceTerminalKind::Success);
+        assert_eq!(env_cur.publish_intent, PublishIntent::PublishCleanClear);
+        assert_eq!(
+            env_cur.correlation.snapshot.as_deref(),
+            Some(cur_ref_v2.as_str())
+        );
+
+        // Historical read_hold matches OLD v1 held snapshot with 1 diagnostic (`nosuch`)!
+        let rh_old = ord_srv.read_hold(h1.hold, IMPL_AACE).unwrap();
+        let env_hold = lsp_ord.read_historical_hold(&held_ref_v1, &rh_old).unwrap();
+        assert_eq!(env_hold.terminal, ServiceTerminalKind::SourceDiagnostic);
+        assert_eq!(env_hold.publish_intent, PublishIntent::PublishDiagnostics);
+        assert_eq!(
+            env_hold.correlation.snapshot.as_deref(),
+            Some(held_ref_v1.as_str())
+        );
+        assert_eq!(env_hold.diagnostics.len(), 1);
+        assert_eq!(env_hold.diagnostics[0].slice.as_deref(), Some("nosuch"));
+
+        // Passing the wrong expected snapshot to read_historical_hold MUST fail!
+        assert!(lsp_ord
+            .read_historical_hold(&cur_ref_v2, &rh_old)
+            .unwrap_err()
+            .contains("diag.correlation-snapshot-mismatch"));
+
+        assert_eq!(ord_srv.release(tok, IMPL_AACE, h1.hold).unwrap().rc, 0);
+        assert_eq!(ord_srv.shutdown(), 0);
+
+        // 2) SelectDay component: good -> bad -> repaired, locked UTF-16 spans (3,42)..(3,44) & (3,46)..(3,48).
+        let mut comp_srv = M5psClient::spawn(&t.m5ps_tool, &t.m5ps_component, &comp_snaps).unwrap();
+        let ctok = comp_srv.open("p1470-v02-comp", IMPL_AACE).unwrap().token;
+        let mut lsp_comp = LspHostAdapter::new(ctok);
+
+        let cg1 = ProjectSnapshot::new(
+            "v02-sd-1",
+            "app",
+            "main.at",
+            CONFIG_COMPONENT,
+            1,
+            vec![SourceFile::new("main.at", 1, 1, COMP_SELECTDAY_GOOD)],
+        );
+        let cr1 = comp_srv.check(ctok, IMPL_AACE, &cg1).unwrap();
+        assert!(lsp_comp.apply_session_reply(&cg1, &cr1).unwrap().applied);
+        assert!(lsp_comp.visible["main.at"].is_empty());
+
+        let cg2 = ProjectSnapshot::new(
+            "v02-sd-2",
+            "app",
+            "main.at",
+            CONFIG_COMPONENT,
+            2,
+            vec![SourceFile::new("main.at", 2, 1, COMP_SELECTDAY_BAD)],
+        );
+        let cr2 = comp_srv.check(ctok, IMPL_AACE, &cg2).unwrap();
+        assert!(lsp_comp.apply_session_reply(&cg2, &cr2).unwrap().applied);
+        assert_eq!(lsp_comp.visible["main.at"].len(), 2);
+        assert_eq!(lsp_comp.visible["main.at"][0].utf16_range, (3, 42, 3, 44));
+        assert_eq!(lsp_comp.visible["main.at"][1].utf16_range, (3, 46, 3, 48));
+
+        let cg3 = ProjectSnapshot::new(
+            "v02-sd-3",
+            "app",
+            "main.at",
+            CONFIG_COMPONENT,
+            3,
+            vec![SourceFile::new("main.at", 3, 1, COMP_SELECTDAY_GOOD)],
+        );
+        let cr3 = comp_srv.check(ctok, IMPL_AACE, &cg3).unwrap();
+        assert!(lsp_comp.apply_session_reply(&cg3, &cr3).unwrap().applied);
+        assert!(lsp_comp.visible["main.at"].is_empty());
+        assert_eq!(comp_srv.shutdown(), 0);
+
+        // 3) CRLF, emoji surrogate pairs, empty doc, EOF, and mid-codepoint rejection.
+        let crlf_emoji = "a\r\n中😀z";
+        let z_off = crlf_emoji.rfind('z').unwrap() as u64;
+        let rz = byte_span_to_utf16_range(
+            crlf_emoji,
+            ByteSpan {
+                start: z_off,
+                end: z_off + 1,
+            },
+        )
+        .unwrap();
+        assert_eq!(rz.start, Utf16Position { line: 1, col: 3 }); // 中=1 + 😀=2
+        assert_eq!(rz.end, Utf16Position { line: 1, col: 4 });
+        assert_eq!(
+            byte_span_to_utf16_range("", ByteSpan { start: 0, end: 0 })
+                .unwrap()
+                .end,
+            Utf16Position { line: 0, col: 0 }
+        );
+        let eof = crlf_emoji.len() as u64;
+        assert_eq!(
+            byte_span_to_utf16_range(
+                crlf_emoji,
+                ByteSpan {
+                    start: eof,
+                    end: eof
+                }
+            )
+            .unwrap()
+            .start,
+            Utf16Position { line: 1, col: 4 }
+        );
+        let emoji_off = crlf_emoji.find('😀').unwrap() as u64;
+        assert_eq!(
+            byte_span_to_utf16_range(
+                crlf_emoji,
+                ByteSpan {
+                    start: emoji_off + 1,
+                    end: emoji_off + 4,
+                }
+            )
+            .unwrap_err()
+            .code,
+            "diag.span-mid-codepoint"
+        );
+
+        record_timing(
+            "p1470_v02_selectday_utf16_clear_and_historical_hold_read",
+            started,
+        );
+    }
+
+    #[test]
+    fn p1470_v03_resigned_mutated_inner_request_and_correlation_refusals() {
+        let started = Instant::now();
+        let t = tools();
+        let scratch = ScratchDir::new("p1470-v03");
+        let ord_snaps = scratch.path().join("ord");
+        let comp_snaps = scratch.path().join("comp");
+        let m4ce_state = scratch.path().join("m4ce");
+        std::fs::create_dir_all(&ord_snaps).unwrap();
+        std::fs::create_dir_all(&comp_snaps).unwrap();
+
+        let mut ord_srv = M5psClient::spawn(&t.m5ps_tool, &t.m5ps_ordinary, &ord_snaps).unwrap();
+        let opened = ord_srv.open("p1470-v03-ord", IMPL_AACE).unwrap();
+        // Control-only frame (`open`) passes without check body.
+        let open_env =
+            project_m5ps_reply_envelope(&opened, &ExpectedCorrelation::default()).unwrap();
+        assert_eq!(open_env.publish_intent, PublishIntent::ControlOnly);
+        let tok = opened.token;
+        let mut lsp = LspHostAdapter::new(tok);
+
+        // Step 1: Establish non-empty published diagnostics on util.at (`nosuch`).
+        let s1_bad = ProjectSnapshot::new(
+            "v03-req-bad",
+            "ws",
+            "main.at",
+            CONFIG_ORDINARY,
+            1,
+            vec![
+                SourceFile::new("main.at", 1, 1, ORD_MAIN_GOOD),
+                SourceFile::new("util.at", 1, 1, ORD_UTIL_BAD),
+            ],
+        );
+        let r1_bad = ord_srv.check(tok, IMPL_AACE, &s1_bad).unwrap();
+        assert!(lsp.apply_session_reply(&s1_bad, &r1_bad).unwrap().applied);
+        assert_eq!(lsp.visible["util.at"].len(), 1);
+        let baseline_visible = lsp.visible.clone();
+
+        // Step 2: Obtain a REAL clean M5PS/1 wire frame, mutate ONLY the inner
+        // `request\t...` field, re-compute outer length + BLAKE3 + trailer,
+        // verify it PASSES transport decoding, and verify correlation REJECTS it
+        // without clearing `lsp.visible`!
+        let s2_clean = ProjectSnapshot::new(
+            "v03-req-clean",
+            "ws",
+            "main.at",
+            CONFIG_ORDINARY,
+            2,
+            vec![
+                SourceFile::new("main.at", 1, 1, ORD_MAIN_GOOD),
+                SourceFile::new("util.at", 2, 1, ORD_UTIL_GOOD),
+            ],
+        );
+        let raw_clean = ord_srv.check_raw(tok, IMPL_AACE, &s2_clean).unwrap();
+        // Verify untouched real wire frame decodes cleanly first.
+        let untouched = decode_m5_wire_frame(&raw_clean).unwrap();
+        assert_eq!(untouched.check.as_ref().unwrap().request, "v03-req-clean");
+        // Extract body from wire frame and tamper ONLY inner `request\tv03-req-clean`.
+        let first_nl = raw_clean.iter().position(|&b| b == b'\n').unwrap();
+        let last_nl = raw_clean[..raw_clean.len() - 1]
+            .iter()
+            .rposition(|&b| b == b'\n')
+            .unwrap();
+        let body_str = std::str::from_utf8(&raw_clean[first_nl + 1..=last_nl]).unwrap();
+        assert!(body_str.contains("request\tv03-req-clean\n"));
+        let tampered_body =
+            body_str.replace("request\tv03-req-clean\n", "request\tv03-req-FORGED\n");
+        let resigned_frame = encode_m5_wire_frame("ok", "ok", &tampered_body);
+        // Transport layer MUST accept the properly re-signed frame!
+        let decoded_tampered = decode_m5_wire_frame(&resigned_frame)
+            .expect("re-signed frame must pass transport framing/BLAKE3 check");
+        assert_eq!(
+            decoded_tampered.check.as_ref().unwrap().request,
+            "v03-req-FORGED"
+        );
+        // Correlation gate MUST intercept BEFORE any state change or clear!
+        let corr_err = lsp
+            .apply_session_reply(&s2_clean, &decoded_tampered)
+            .unwrap_err();
+        assert!(
+            corr_err.contains("diag.correlation-request-mismatch"),
+            "unexpected err: {corr_err}"
+        );
+        assert_eq!(
+            lsp.visible, baseline_visible,
+            "last_good must not be cleared"
+        );
+
+        // Duplicate conflicting `request` inside a re-signed frame MUST be refused!
+        let dup_body = body_str.replace(
+            "request\tv03-req-clean\n",
+            "request\tv03-req-clean\nrequest\tv03-req-CONFLICT\n",
+        );
+        let dup_frame = encode_m5_wire_frame("ok", "ok", &dup_body);
+        assert!(decode_m5_wire_frame(&dup_frame)
+            .unwrap_err()
+            .contains("duplicate-conflicting-request"));
+
+        // Bad wire frame / tampered digest / oversized envelope refused!
+        let mut bad_digest = resigned_frame.clone();
+        bad_digest[first_nl + 2] ^= 0x01;
+        assert!(decode_m5_wire_frame(&bad_digest).is_err());
+        let oversize =
+            vec![b' '; auto_host_runtime::service_diagnostic::MAX_ENVELOPE_JSON_BYTES + 1];
+        assert_eq!(
+            decode_service_diagnostic(&oversize).unwrap_err().code,
+            "diag.oversize-envelope"
+        );
+
+        // Cancel (rc=5) + late arrival (rc=13): RetainLastGood, visible untouched!
+        let sub_a = ord_srv.submit(tok, IMPL_AACE, &s2_clean).unwrap();
+        let canc = ord_srv
+            .complete(tok, IMPL_AACE, sub_a.seq, &s2_clean, &s2_clean, true)
+            .unwrap();
+        assert_eq!(canc.rc, 5);
+        assert!(!lsp.apply_session_reply(&s2_clean, &canc).unwrap().applied);
+        assert_eq!(lsp.visible, baseline_visible);
+
+        // Legal control ops (`hold`, `stats`, `close`, `release`) never falsely rejected.
+        let h = ord_srv.hold(tok, IMPL_AACE).unwrap();
+        assert_eq!(
+            project_m5ps_reply_envelope(&h, &ExpectedCorrelation::default())
+                .unwrap()
+                .publish_intent,
+            PublishIntent::ControlOnly
+        );
+        let st = ord_srv.stats().unwrap();
+        assert_eq!(
+            project_m5ps_reply_envelope(&st, &ExpectedCorrelation::default())
+                .unwrap()
+                .publish_intent,
+            PublishIntent::ControlOnly
+        );
+        let cl = ord_srv.close(tok, IMPL_AACE).unwrap();
+        assert_eq!(
+            project_m5ps_reply_envelope(&cl, &ExpectedCorrelation::default())
+                .unwrap()
+                .publish_intent,
+            PublishIntent::ControlOnly
+        );
+        let rel = ord_srv.release(tok, IMPL_AACE, h.hold).unwrap();
+        assert_eq!(
+            project_m5ps_reply_envelope(&rel, &ExpectedCorrelation::default())
+                .unwrap()
+                .publish_intent,
+            PublishIntent::ControlOnly
+        );
+        assert_eq!(ord_srv.shutdown(), 0);
+
+        // Step 3: Swapped M4CE/1 instance / generation / snapshot refused by AGE & Component.
+        let mut comp_srv = M5psClient::spawn(&t.m5ps_tool, &t.m5ps_component, &comp_snaps).unwrap();
+        let ctok = comp_srv.open("p1470-v03-comp", IMPL_AACE).unwrap().token;
+        let mut m4ce = M4ceClient::new(
+            &t.m4ce_tool,
+            &t.m4ce_gen1,
+            t.m4ce_identity.clone(),
+            &m4ce_state,
+        );
+        let g1 = ProjectSnapshot::new(
+            "v03-panel-1",
+            "app",
+            "main.at",
+            CONFIG_COMPONENT,
+            1,
+            vec![SourceFile::new("main.at", 1, 1, PANEL_G1_GOOD)],
+        );
+        let rg1 = comp_srv.check(ctok, IMPL_AACE, &g1).unwrap();
+        let cg1 = m4ce.check(&g1, "Panel", "inst-real", None, &[]).unwrap();
+        let mut age = AgeHostAdapter::new();
+        let exp_m5 = ExpectedCorrelation {
+            request_id: Some("v03-panel-1".into()),
+            ..Default::default()
+        };
+        // Swapped instance -> rejected!
+        let wrong_inst = ExpectedCorrelation {
+            request_id: Some("v03-panel-1".into()),
+            snapshot: Some(g1.m4ce_snapshot_digest()),
+            generation: Some(1),
+            component_or_instance: Some("Panel/inst-WRONG".into()),
+            ..Default::default()
+        };
+        assert!(age
+            .adopt_checked_generation_correlated(&exp_m5, &wrong_inst, &rg1, &cg1, &["inst-real"])
+            .unwrap_err()
+            .contains("diag.correlation-component-mismatch"));
+        // Swapped generation -> rejected!
+        let wrong_gen = ExpectedCorrelation {
+            generation: Some(99),
+            ..wrong_inst.clone()
+        };
+        assert!(age
+            .adopt_checked_generation_correlated(&exp_m5, &wrong_gen, &rg1, &cg1, &["inst-real"])
+            .unwrap_err()
+            .contains("diag.correlation-generation-mismatch"));
+        // Swapped snapshot -> rejected!
+        let wrong_snap = ExpectedCorrelation {
+            request_id: Some("v03-panel-1".into()),
+            snapshot: Some("0".repeat(64)),
+            generation: Some(1),
+            component_or_instance: Some("Panel/inst-real".into()),
+            ..Default::default()
+        };
+        assert!(age
+            .adopt_checked_generation_correlated(&exp_m5, &wrong_snap, &rg1, &cg1, &["inst-real"])
+            .unwrap_err()
+            .contains("diag.correlation-snapshot-mismatch"));
+        assert_eq!(age.active_generation(), 0);
+        assert_eq!(comp_srv.shutdown(), 0);
+
+        record_timing(
+            "p1470_v03_resigned_mutated_inner_request_and_correlation_refusals",
+            started,
+        );
+    }
+
+    #[test]
+    fn p1470_v04_age_permit_revocation_recovery_and_zero_leak() {
+        let started = Instant::now();
+        let t = tools();
+        let scratch = ScratchDir::new("p1470-v04");
+        let snaps1 = scratch.path().join("snaps-1");
+        let snaps2 = scratch.path().join("snaps-2");
+        let m4ce_state = scratch.path().join("m4ce");
+        std::fs::create_dir_all(&snaps1).unwrap();
+        std::fs::create_dir_all(&snaps2).unwrap();
+
+        let mut srv1 = M5psClient::spawn(&t.m5ps_tool, &t.m5ps_component, &snaps1).unwrap();
+        let tok1 = srv1.open("p1470-v04-age", IMPL_AACE).unwrap().token;
+        let mut m4ce = M4ceClient::new(
+            &t.m4ce_tool,
+            &t.m4ce_gen1,
+            t.m4ce_identity.clone(),
+            &m4ce_state,
+        );
+        let mut age = AgeHostAdapter::new();
+
+        // 1) Legal AGE adoption + dispatch with valid permit -> state transitions.
+        let s1 = ProjectSnapshot::new(
+            "v04-g1",
+            "app",
+            "main.at",
+            CONFIG_COMPONENT,
+            1,
+            vec![SourceFile::new("main.at", 1, 1, PANEL_G1_GOOD)],
+        );
+        let r1 = srv1.check(tok1, IMPL_AACE, &s1).unwrap();
+        let h1 = srv1.hold(tok1, IMPL_AACE).unwrap();
+        let c1 = m4ce.check(&s1, "Panel", "inst-a", None, &[]).unwrap();
+        let t1 = age
+            .adopt_checked_generation_correlated(
+                &ExpectedCorrelation {
+                    request_id: Some("v04-g1".into()),
+                    ..Default::default()
+                },
+                &ExpectedCorrelation {
+                    request_id: Some("v04-g1".into()),
+                    snapshot: Some(s1.m4ce_snapshot_digest()),
+                    generation: Some(1),
+                    component_or_instance: Some("Panel/inst-a".into()),
+                    ..Default::default()
+                },
+                &r1,
+                &c1,
+                &["inst-a"],
+            )
+            .unwrap();
+        let permit_ok = HostExecPermit::granted(1, "age-host");
+        assert_eq!(
+            age.dispatch("inst-a", "Add", &[AgeArg::Int(7)], &t1, &permit_ok)
+                .unwrap(),
+            vec![7, 0, 7]
+        );
+        assert_eq!(age.dispatch_count("inst-a"), 1);
+
+        // 2) Same checked generation: revoke permit & swap generation -> 0 extra dispatches!
+        let permit_revoked = HostExecPermit::denied("age-host");
+        let permit_wrong_gen = HostExecPermit::granted(2, "age-host");
+        assert!(age
+            .dispatch("inst-a", "Add", &[AgeArg::Int(5)], &t1, &permit_revoked)
+            .unwrap_err()
+            .contains("exec-unauthorized"));
+        assert!(age
+            .dispatch("inst-a", "Add", &[AgeArg::Int(5)], &t1, &permit_wrong_gen)
+            .unwrap_err()
+            .contains("exec-permit-generation-mismatch"));
+        assert_eq!(age.dispatch_count("inst-a"), 1);
+        assert_eq!(age.observe("inst-a").unwrap(), vec![7, 0, 7]);
+        assert_eq!(age.rejected_dispatches(), 2);
+
+        // 3) Producer failure (invalid UTF-8 -> rc=15 -> TransportFailure/RetainLastGood)
+        //    then close/release -> zero residual balance, then reopen fresh session & recover!
+        let s_fail = ProjectSnapshot::new(
+            "v04-fail",
+            "app",
+            "main.at",
+            CONFIG_COMPONENT,
+            2,
+            vec![SourceFile::from_bytes("main.at", 2, 2, vec![0xff, 0xfe])],
+        );
+        let r_fail = srv1.check(tok1, IMPL_AACE, &s_fail).unwrap();
+        let env_fail =
+            project_m5ps_reply_envelope(&r_fail, &ExpectedCorrelation::default()).unwrap();
+        assert_eq!(env_fail.terminal, ServiceTerminalKind::TransportFailure);
+        assert_eq!(env_fail.publish_intent, PublishIntent::RetainLastGood);
+
+        assert_eq!(srv1.close(tok1, IMPL_AACE).unwrap().rc, 0);
+        assert_eq!(srv1.release(tok1, IMPL_AACE, h1.hold).unwrap().rc, 0);
+        let st1 = srv1.stats().unwrap();
+        assert!(
+            st1.stats
+                .contains("sessions=0 results=0 holds=0 refs=0 rows=0 bytes=0"),
+            "leak after close+release: {}",
+            st1.stats
+        );
+        assert_eq!(srv1.shutdown(), 0);
+
+        // Reopen fresh session after producer failure -> processes good gen 3 cleanly & closes to 0!
+        let mut srv2 = M5psClient::spawn(&t.m5ps_tool, &t.m5ps_component, &snaps2).unwrap();
+        let tok2 = srv2.open("p1470-v04-recover", IMPL_AACE).unwrap().token;
+        let s3 = ProjectSnapshot::new(
+            "v04-g3",
+            "app",
+            "main.at",
+            CONFIG_COMPONENT,
+            3,
+            vec![SourceFile::new("main.at", 3, 3, PANEL_G3_REPAIRED)],
+        );
+        let r3 = srv2.check(tok2, IMPL_AACE, &s3).unwrap();
+        let c3 = m4ce.check(&s3, "Panel", "inst-a", None, &[]).unwrap();
+        let t3 = age
+            .adopt_checked_generation_correlated(
+                &ExpectedCorrelation {
+                    request_id: Some("v04-g3".into()),
+                    ..Default::default()
+                },
+                &ExpectedCorrelation {
+                    request_id: Some("v04-g3".into()),
+                    snapshot: Some(s3.m4ce_snapshot_digest()),
+                    generation: Some(3),
+                    component_or_instance: Some("Panel/inst-a".into()),
+                    ..Default::default()
+                },
+                &r3,
+                &c3,
+                &["inst-a"],
+            )
+            .unwrap();
+        let p3 = HostExecPermit::granted(3, "age-host");
+        assert_eq!(
+            age.dispatch("inst-a", "Add", &[AgeArg::Int(5)], &t3, &p3)
+                .unwrap(),
+            vec![6, 0, 5]
+        );
+        assert_eq!(srv2.close(tok2, IMPL_AACE).unwrap().rc, 0);
+        let st2 = srv2.stats().unwrap();
+        assert!(
+            st2.stats
+                .contains("sessions=0 results=0 holds=0 refs=0 rows=0 bytes=0"),
+            "leak after recovery close: {}",
+            st2.stats
+        );
+        assert_eq!(srv2.shutdown(), 0);
+
+        record_timing(
+            "p1470_v04_age_permit_revocation_recovery_and_zero_leak",
             started,
         );
     }

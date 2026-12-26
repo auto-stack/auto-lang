@@ -164,3 +164,96 @@ fn p1460_child_identity_and_cross_impl_isolation_fail_closed() {
         started.elapsed()
     );
 }
+
+#[test]
+fn p1470_real_ace_host_run_report_and_core_diag_project_to_neutral_envelope() {
+    use auto_host_runtime::service_diagnostic::{
+        byte_span_to_utf16_range, decode_service_diagnostic, encode_service_diagnostic,
+        from_ace_run_report, ByteSpan, PublishIntent, RequestCorrelation, ServiceDiagSource,
+        ServiceTerminalKind, Utf16Position,
+    };
+    use auto_host_runtime::{run_ace, AceRequest};
+    use std::sync::atomic::AtomicBool;
+
+    let started = Instant::now();
+    install().expect("install RACE host executor");
+
+    // 1. Real AceOutcome::Success
+    let ok_req = AceRequest::simple("fn main() int { return 42 }\n");
+    let ok_rep = run_ace(AceEngineChoice::AceAV, &ok_req);
+    let ok_env = from_ace_run_report(
+        "run",
+        &ok_rep,
+        RequestCorrelation {
+            request_id: Some("p1470-ok".into()),
+            ..Default::default()
+        },
+    )
+    .expect("project success");
+    assert_eq!(ok_env.terminal, ServiceTerminalKind::Success);
+    assert_eq!(ok_env.publish_intent, PublishIntent::PublishCleanClear);
+    assert_eq!(
+        decode_service_diagnostic(&encode_service_diagnostic(&ok_env).unwrap()).unwrap(),
+        ok_env
+    );
+
+    // 2. Real AceOutcome::Diagnostic from `nosuch`
+    let bad_src = "fn main() int { return nosuch }\n";
+    let bad_rep = run_ace(AceEngineChoice::AceAV, &AceRequest::simple(bad_src));
+    let bad_env = from_ace_run_report(
+        "run",
+        &bad_rep,
+        RequestCorrelation {
+            request_id: Some("p1470-bad".into()),
+            file_id: Some("main.at".into()),
+            ..Default::default()
+        },
+    )
+    .expect("project diagnostic");
+    assert_eq!(bad_env.source, ServiceDiagSource::HostRuntime);
+    assert_eq!(bad_env.terminal, ServiceTerminalKind::SourceDiagnostic);
+    assert_eq!(bad_env.publish_intent, PublishIntent::PublishDiagnostics);
+    assert!(!bad_env.diagnostics.is_empty());
+    let span = bad_env.diagnostics[0].span.expect("nosuch span");
+    assert_eq!(span, ByteSpan { start: 23, end: 29 });
+    let u16r = byte_span_to_utf16_range(bad_src, span).unwrap();
+    assert_eq!(u16r.start, Utf16Position { line: 0, col: 23 });
+    assert_eq!(u16r.end, Utf16Position { line: 0, col: 29 });
+
+    // 3. Real AceOutcome::Denied (unsupported argv) — never downgraded to SourceDiagnostic
+    let mut denied_req = AceRequest::simple("fn main() int { return 1 }\n");
+    denied_req.args = &["extra"];
+    let denied_rep = run_ace(AceEngineChoice::AceAV, &denied_req);
+    let denied_env =
+        from_ace_run_report("run", &denied_rep, RequestCorrelation::default()).unwrap();
+    assert_eq!(
+        denied_env.terminal,
+        ServiceTerminalKind::AuthorizationDenied
+    );
+    assert_eq!(denied_env.publish_intent, PublishIntent::RetainLastGood);
+
+    // 4. Real AceOutcome::ResourceDenied via tight recursion/wall budget
+    let spin_src = "fn spin(n int) int {\n    if n <= 0 { return 0 }\n    return 1 + spin(n - 1)\n}\nfn main() int { return spin(100000) }\n";
+    let mut res_req = AceRequest::simple(spin_src);
+    res_req.wall = Some(std::time::Duration::from_nanos(1));
+    let res_rep = run_ace(AceEngineChoice::AceAV, &res_req);
+    let res_env = from_ace_run_report("run", &res_rep, RequestCorrelation::default()).unwrap();
+    assert_eq!(res_env.terminal, ServiceTerminalKind::ResourceDenied);
+    assert_eq!(res_env.publish_intent, PublishIntent::RetainLastGood);
+
+    // 5. Real AceOutcome::Cancelled via pre-set CancelFlag on a real loop
+    let cancel = AtomicBool::new(true);
+    let mut cancel_req = AceRequest::simple(spin_src);
+    cancel_req.cancel = Some(&cancel);
+    let cancel_rep = run_ace(AceEngineChoice::AceAV, &cancel_req);
+    let cancel_env =
+        from_ace_run_report("run", &cancel_rep, RequestCorrelation::default()).unwrap();
+    assert_eq!(cancel_env.terminal, ServiceTerminalKind::Cancelled);
+    assert_eq!(cancel_env.publish_intent, PublishIntent::RetainLastGood);
+
+    assert!(
+        started.elapsed().as_secs_f64() <= 10.0,
+        "exceeded 10s: {:?}",
+        started.elapsed()
+    );
+}
