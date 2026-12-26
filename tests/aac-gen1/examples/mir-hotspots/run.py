@@ -17,6 +17,7 @@ from account import check_native
 from cycle import CASES, Sample, append, read, require, sha
 from processes import check, controls, watch
 import summary
+from instances import instances
 
 
 def load(path):
@@ -108,7 +109,7 @@ def main():
     parser.add_argument("fingerprint")
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--campaign", default="hotspots")
-    parser.add_argument("--phase", choices=["prepare", "verify"], default="verify")
+    parser.add_argument("--phase", choices=["prepare", "verify", "f14", "no-template"], default="verify")
     args = parser.parse_args()
     repo, p = Path.cwd(), args.root
     branch = re.fullmatch(r"plan-(\d+)-dev", read("git", "branch", "--show-current"))
@@ -128,6 +129,8 @@ def main():
         try:
             if args.phase == "prepare":
                 prepare(args)
+            elif args.phase in ("f14", "no-template"):
+                instances(reopen(args), args.phase)
             else:
                 verify(reopen(args))
             require(args.commit == read("git", "rev-parse", "HEAD")
