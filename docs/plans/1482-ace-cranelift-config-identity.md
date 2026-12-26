@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1482
-status: execution_done
+status: reviewed
 feature_name: ace-cranelift-config-identity
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 4
+current_step: 5
 total_steps: 6
 ---
 
@@ -200,7 +200,7 @@ r2 正式制备命令 debug/release/baseline-a2r 19.084/70.010/43.245 s。此次
 - [✅] T-02 work · 接 T-01，改 §5.1～2 的 `direct_ac.rs`、Native 构造和 `tests/aac-gen1/examples/gen1-cycle.rs`，验证 V-01、AC-01。
 - [✅] T-03 work · 接 T-02，接 `preparation_cache.rs`、`lib.rs`、Worker 和事件读取者，补换件与恢复用例，V-02/03、AC-02/03。
 - [✅] T-04 work · 接 T-03，跑 §6 命令和 V-01～04，核认证、M6 交点、默认开销与资源，提交专树，AC-01～03。
-- [ ] T-05 review · 接 T-04，同树独立复验错配发射、暖后缩权、降格和恢复，查遗漏、告警与 SD-01，核 AC-01～04，写 `docs/reviews/plan-1482.md`。
+- [✅] T-05 review · 接 T-04，同树独立复验错配发射、暖后缩权、降格和恢复，查遗漏、告警与 SD-01，核 AC-01～04，写 `docs/reviews/plan-1482.md`。
 - [ ] T-06 merge · 独立通过后冻结 §6 并集，核批次到期，合回 `master`，沉淀 SD-01、`docs/reports/plan-1482.md` 与路线，归档、按守卫清理及对账，AC-04。
 
 ## 9. 复审记录
@@ -214,6 +214,8 @@ r2 正式制备命令 debug/release/baseline-a2r 19.084/70.010/43.245 s。此次
 **独立终审 1** · `stage: review` · `review_scope: final` · r1 · `outcome: needs_fix` · `next: work`。review1482 对 971ea11cfe 的[正式复审](../reviews/plan-1482.md)仅文档提交 fc40c4c815。18:12:03～18:16:28 等待其他构建与视频基准 265 s，identity 181.755 s 通过。待可选编译 106 s 后撤销排队，另用现有程序在完整副本中反向核验，12 项有 4 项误接纳（0.362 s）。F-01 事件历史路径忽略与降格冲突的工具键，F-02 暖件原生产模式和工具键冲突未拒绝。AC-03 未闭合，重开 T-03/04，补测后再独立 T-05。保留已证的 AC-01/02 与未受影响的实测。
 
 **修复轮 1** · `stage: work` · r1 · `outcome: pass` · `next: review`。同一用户批准基准、依赖、专树及分支。冻结 2a18830e111dcd4521b4588017448540736dce56。T-03/04、AC-03、F-01/F-02 修复证据和逐例时间已补 §7，V-01～04 均重放。仍待独立复审、冻结并集、落地和清理。
+
+**独立终审 2** · `stage: review` · `review_scope: final` · r1 · `outcome: pass` · `next: merge`。review1482 独立核冻结提交 2a18830e111dcd4521b4588017448540736dce56。[正式复审 §6](../reviews/plan-1482.md)仅文档提交 dacbd95616。两套制备件分别复跑原 12 项均过（0.338385/0.312607 s），两层各删 22 个字段并恢复 45/45（0.962706 s），最小夹具 3/3（0.013937 s），共 72/72。复核 V-01～04、单例耗时、SD-01 及遗漏。F-01/F-02 关闭，AC-01～03 与 AC-04 复审部分通过。T-06 负责冻结并集、含新增 1494 消费入口的落地核对及收尾。
 
 ## 10. 待澄清事项
 
