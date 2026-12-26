@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1494
-status: executing
+status: archived
 feature_name: "M6 C2 · 换目录离线最小自举预演与多宿主重放"
 author: [Antigravity]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-abi, auto-av, auto-a2r]
-current_step: 0
+current_step: 6
 total_steps: 6
 ---
 
@@ -89,13 +89,15 @@ python3 -B scripts/test_m6_c2_bootstrap_rehearsal.py
 
 ## 8. 执行步骤
 
-- [ ] T-01 work · 盘点 C2 离线装配输入（1474 生成绑定与静态库、1475/1476 会话与进程内宿主、1461 `m5-dialect-rebuild`、AV 调度与 `p1007_foreign_views`）。
-- [ ] T-02 work · 实现 `scripts/m6_c2_bootstrap_rehearsal.py` 的换目录离线工程组装、无网构建实跑与三类负控/恢复。
-- [ ] T-03 work · 接入四类消费者重放与 `scripts/test_m6_c2_bootstrap_rehearsal.py`，全链实跑记录完整证据。
-- [ ] T-04 work · 清理临时状态，核零残留进程、零告警与 `aace-module-dependencies.py --check`，提交专树。
-- [ ] T-05 review · 同树独立复跑 `prepare`/`rehearse` 与自测，核查换目录隔离、负控真值与四类重放。
-- [ ] T-06 merge · 冻结复验，合回 `master`，发布报告、更新服务清单与路线图、归档清理。
+- [x] T-01 work · 盘点 C2 离线装配输入（1474 生成绑定与静态库、1475/1476 会话与进程内宿主、1461 `m5-dialect-rebuild`、AV 调度与 `p1007_foreign_views`）。
+- [x] T-02 work · 实现 `scripts/m6_c2_bootstrap_rehearsal.py` 的换目录离线工程组装、无网构建实跑与三类负控/恢复。
+- [x] T-03 work · 接入四类消费者重放与 `scripts/test_m6_c2_bootstrap_rehearsal.py`，全链实跑记录完整证据。
+- [x] T-04 work · 清理临时状态，核零残留进程、零告警与 `aace-module-dependencies.py --check`，提交专树。
+- [x] T-05 review · 同树独立复跑 `prepare`/`rehearse` 与自测，核查换目录隔离、负控真值与四类重放。
+- [x] T-06 merge · 冻结复验，合回 `master`，发布报告、更新服务清单与路线图、归档清理。
 
 ## 9. 复审记录
 
-`stage: new` · `PLAN-1494 r1` · `outcome: pass` · `next: work`。
+- `stage: new` · `PLAN-1494 r1` · `outcome: pass`。
+- `stage: review` · 冻结提交 `9b625323fc` · `outcome: pass`（`dd9f66d215`，[plan-1494.md](../reviews/plan-1494.md)）：一次通过，0 阻断项；独立重放 `rehearse` 全绿（`82.941s`），换目录离线工程零符号链接/零 `.wt/` 逃逸/零外部 crates.io 依赖，三类具名负控与恢复全通过，四类消费者重放全绿，`test_m6_c2_bootstrap_rehearsal.py` 8/8（`0.003s`），`ZERO_LINGERING_PROCS`。
+- `stage: merge` · 变基主线（`git range-diff` 2/2 精确 `=`：`84e7740a7f`/`a9ff633d06`），`--ff-only` 合回 `master`，发布[报告](../reports/plan-1494.md)、更新清单与路线图并归档清理。
