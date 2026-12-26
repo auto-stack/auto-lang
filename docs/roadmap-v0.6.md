@@ -182,7 +182,7 @@ M3.5 的 S 25、X 5、D 8、W 5、L 2 共 **45 个交付单元**（**45/45 已�
 
 M3～M5 可提前整理 FFI 使用清单、测试输入和性能基线。M2 的 Windows 承诺若仍有失败，须由原责任方解决。M6～M8 未签收时继续使用最后通过验证的实现，缺口回到对应责任方。直接 LLVM、完整 AGE Auto 化和所有原生库重写不进入本版必验范围。
 
-**2026-12-26 · [加快 AACE 自举与开发验证](design/strategy/auto-native-backend-evolution.md#ace-native-performance)。** v0.6 在 Spark 上与 M6 并行启动两项工作。[Cranelift 使用优化](design/strategy/ace-cranelift-optimization.md)先比较配置，再按分段计时优化降级、准入和对象复用。[Auto 中端优化](design/strategy/ace-middle-end-optimization.md)用相同 Gen1 负载验证一项可复用的语言级变换。分别报告修改到首个结果、制备到整批验证结束的耗时及峰值内存。M7 复验三代自举，M8 复验真实工程。保留原有 FFI 依赖、认证和 M8.5 跨端分工。试验未获益可保留原配置。
+**2026-12-26 · [加快 AACE 自举与开发验证](design/strategy/auto-native-backend-evolution.md#ace-native-performance)。** v0.6 在 Spark 上与 M6 并行启动两项工作。[Cranelift 使用优化](design/strategy/ace-cranelift-optimization.md)先比较配置，再按分段计时优化降级、准入和对象复用。[Auto 中端优化](design/strategy/ace-middle-end-optimization.md)用相同 Gen1 负载验证一项可复用的语言级变换。分别报告修改到首个结果、制备到整批验证结束的耗时及峰值内存。M7 复验三代自举，M8 复验真实工程。保留原有 FFI 依赖、认证和 M8.5 跨端分工。试验未获益可保留原配置。见 [Spark 专项分案与验收](design/strategy/v06-ace-performance-roadmap.md#order)（PLAN-1481～1492 待确认）。
 
 <a id="v06-joint-acceptance"></a>
 

@@ -1,53 +1,99 @@
 ---
 plan_id: PLAN-1490
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: drafting
+plan_revision: 1
 feature_name: ace-mir-hotspots
-author: []
+author: [Codex]
 created_at: 2026-12-26
 updated_at: 2026-12-26
-
-# /auto-plan:review 逐项核过 §5 的 SD-* 后定稿（无契约变化则保持为空）：
+priority: P1
+depends_on: [PLAN-1481]
 supersedes_spec_components: []
 new_spec_components: []
-touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
-
-affects: []                   # 受影响的 specs 路径，如 [auto-lang/vm]
+touched_goals: []
+affects: []
 current_step: 0
-total_steps: 0
+total_steps: 6
 ---
 
-# [PLAN-1490] ace-mir-hotspots
+# [PLAN-1490] Auto 中端 · 定位 Gen1 运行热点并筛选首条规则
 
 ## 0. 变更摘要
 
+以 PLAN-1481 的同源验证集定位 Gen1 编译用户输入时的热点。把耗时和动态操作追溯到生成 Gen1 的 Auto 函数及受检 MIR，交给 1491 **至多一项**可证明、可复验的局部变换，也允许有证据地全部否决。本案不改写 MIR。
+
 ## 1. 目标
+
+分清制备器、Gen1、Worker/Bridge、用户产物各自花费。对每类机会回答执行了多少次、哪些工作后端已消除、还能省多少、有哪些语义风险。将真实负载与放大单一现象的辅助样本分列。
 
 ## 2. 架构方案
 
+复用 1481 的输入、清单、时钟和复跑入口。在同一份未改写的受检 MIR 上比较原配置与 1483 实测的 `speed + backtracking`。用真实执行件符号定位热函数，再从单元和块核对候选。计数、采样与无探针计时分轮，禁止把观测开销折算为收益。
+
 ## 3. 技术栈
 
+Spark Linux ARM64，Rust 测试工具、Typed MIR、AArch64 ELF 符号及反汇编、可用的本机进程采样与运行库计数。所有实验在 auto-lang，RACE 保持产品默认，AACE 显式启用。
+
 ## 4. 需求分析与背景调查
-（承接哪条路线或已接受 Design；调用方今天能依赖什么：引用 docs/specs/overview.md 与相关 module Spec；
-缺 Spec 时记明并核源码、测试与调用者）
+
+- 依据[路线与分工](../design/strategy/v06-ace-performance-roadmap.md#order)、[中端专题 §1、3](../design/strategy/ace-middle-end-optimization.md)、[Design 43 §3.1](../design/43-ac-av-typed-mir-and-abc.md#ace-mir-clif)、[规范总览](../specs/overview.md)、[实例化](../specs/auto-ac/aac-instantiation-and-cte.md)及 [Gen1 服务边界](../specs/auto-ac/aac-service-boundary.md)。1481 交付后可先并行只读分析，1483 提供配置证据后才定案。共享接口归 1481、1482。
+- `595d7013f1` 上的 `tests/aac-syntax/src/native.rs::semantic_modules` 嵌入 `aac/semantics/instances/instances_types.at`。`use_matches_suffix` 由模板导入匹配等路径调用，含多处 `.len()`。`tests/aac-syntax/semantic_driver.at` 以模板存在或显式实例条件进入 `expand_instances`，普通算术样本不保证命中。历史 [1449](../reports/plan-1449.md) 的批量时间不能给出此函数占比。
+- `crates/lowering/src/hir_adapter.rs` 的 `text_view_operand` 和 `end_temp_views_since` 可形成 View → StrLen → BorrowEnd。集合投影还可能移出再插回。经 `crates/native/src/closures_lower.rs` 的受检调用，`crates/collections-runtime/src/lib.rs::mn_coll_str_len` 进入 `crates/text-runtime/src/lib.rs::ac_rt_text_scalars`，有 UTF-8 检查、错误和可选 `TEXT-SCALARS` 事件。源码重复尚不能证明可消除。
 
 ## 5. 详细设计
 
-### 规范增量
-（每项已交付的契约变化一行，用稳定 SD-* ID；无契约变化时在此写明原因，表中不留占位行。
-Design/Roadmap 状态更新单列在上方正文，不要求合成 Spec 增量）
+1. 新增独立调查入口 `tests/aac-gen1/examples/mir-hotspots.rs`，读取 1481 的冻结样本定义与本案复建的制备件，核源闭包、ELF 摘要、实际配置及 PID。共用 `tests/aac-gen1/examples/gen1-cycle.rs`（1481 拟建）的运行合同，不另建计时或缓存协议。只读采样可先行，正式计时独占同机窗口。若与 1482/1483 并行，T-04 前在本案原树同步含 1483 的已验主线，重建原始与候选配置，复核前期采样是否仍适用。若需额外受检单元观测，先与负责该入口的案串行，在测试路径取证，禁止修改公共校验器或产品默认。
+2. 以 `crates/native/src/symbols.rs::function_symbol`、对象及链接符号对应函数和运行地址。按配置列热函数自身与子调用、运行库和未归因份额。再核原 MIR 块、槽、源码位置和最终指令。记录静态候选数、动态执行/可复用次数、分配与复制字节、总时间、热函数占比及证据精度。采样不能充作精确次数。必要时在隔离计数轮以等价结果证明观测有效，禁止复用计数件做计时或认证。
+3. 分四类筛查。逐类保留至少一个具体命中或零命中依据、必要事实和不能证明的条件。
 
-| delta_id | add/modify/retire | target | before/after | rationale | acceptance IDs |
-|---|---|---|---|---|---|
+| 机会 | 首轮需排除的误判 |
+|---|---|
+| 重复计算或检查 | 同块同一未变值、前次成功且结果活跃。排除新别名、跨借用、陷阱位置变化及后端已消除的操作 |
+| clone、share、move | 区分深复制、句柄共享和所有权转移。核最后使用、别名、释放、失败及预算，不能按方法名计价 |
+| 临时对象、分配和复制 | 追到实际分配与字节，核逃逸、析构、可观察的资源错误。静态临时槽数单列 |
+| 标量替换、逃逸分析、有界内联 | 估算机会、体积及依赖失效面。跨块、跨函数推理和通用 SSA 仅记录，不交首轮实施 |
+
+4. 按[统一量法](../design/strategy/v06-ace-performance-roadmap.md#measure)预先冻结排序口径。在相同验证集上按可消除的实际工作占比估算节省上界，时间与分配分开排序，剔除重复归因，再扣分析与重验的预计成本。优先支持整轮改善、证据完整且风险低的同块机会。给出函数、输入、前提、拒绝条件、独立预期、反例、规则版本和回退动作。没有合法机会即可否决。缺失关键观测要记阻塞，不能当作零命中。
+5. 合并时在[专题路线](../design/strategy/v06-ace-performance-roadmap.md#order)更新结论和 1491 前提。1492 复用负载与淘汰原因。保持 M6 服务、M7 自举、M8 工程及 M8.5 分工不变。
+
+### 规范增量
+
+无。仅交付测量与筛选证据，公开模式、制备件、运行语义和缓存契约均保持原样。
 
 ## 6. 测试设计
 
+以下均待执行。按[制备指南](../guides/gen1-build-modes.md)和 1481 准备，显式构建 `--bin ace-aac-bridge`。T-01 拟提供 `cargo run --offline --locked --release -p ace-aac-gen1-conformance --example mir-hotspots -- --root "$P"`，`$P` 为本案登记目录，记录实际参数。work、review 选 `cargo t ace-aac-gen1`，若新增 native 观测补 `ace-native`。专项采样另列，不替代固定组。
+
+| 验证 | 输入、入口及可区分结果 | 关联 |
+|---|---|---|
+| V-01 | 用 1481 的五例、`missing_name` 与真实消费者跑原始 Gen1。对照报告、ABC、AV、原生值和退出，拒绝例为 `bind.unresolved 0 23..35` 且无 ABC。调换两个配置的 ELF 或采样 PID 应被调查入口拒收 | AC-01 |
+| V-02 | 以 `tests/aac-syntax/tests/semantic_conformance.rs` 的 `plan1252_t02a_f14_cross_module_same_short_name_and_body_import` 四模块为素材，按 `native.rs::run_instance_project` 的 app 包、清单与 worksheet 环境显式调用已准入 Gen1。核 `Box_bool`、`Box_i32` 与真实命中数，和无模板输入对照。原测试仅 Windows。Spark Worker 对合法 project 仍报 `gen1.scope.project`，多文件探针单列，不能代替 Worker | AC-01、AC-02 |
+| V-03 | 固定次数的最小同块样本与跨写入、BorrowEnd、集合投影样本对照，核实际执行数与可复用数。空串、ASCII、“你好”标量 2 与字节 6、非 BMP 分列。丢失符号或追踪改变结果须标无效 | AC-02 |
+| V-04 | 原配置与 1483 的 speed 逐点比对同 MIR 和发射对象，独立计时复跑。用后端已消除或从未执行的候选验证降级排序。拒配保留真实诊断，不能以其他配置代测 | AC-03 |
+
 ## 7. 验收标准
-（每条用稳定 AC-* ID，并标明由 work、review 还是 merge 核验）
+
+- **AC-01 · work** 所有冻结样本逐例对账，真实执行与排除数相加等于分母。采信行的输入、配置、可执行件、进程归属 100% 可追溯，语义差异 0，V-01 与 V-02 分清两条入口。
+- **AC-02 · work** 四类均有结论。每个入围点至少一条真实负载的动态证据和一个邻近拒绝样本，主张精确计数者须通过 V-03 的已知次数校验。未归因部分明列。
+- **AC-03 · work** V-04 完成后按[门槛 M](../design/strategy/v06-ace-performance-roadmap.md#gates)估算上限，交 0 或 1 条规则。报告原配置和 speed 的收益余量与误差，禁止把上界报成实测收益。
+- **AC-04 · review** 独立核对 V-01～04、完整分母、热点归因与舍弃条件，重算排名并重放首选或否决样本。计时污染、错件与无证据推断均不通过。
+- **AC-05 · merge** 冻结提交复核受影响组并集、结论、归档和清理。1490 为十的倍数，按实际交付及最近 `covered_commit` 单独核 `cargo t all` 批量回归责任。
 
 ## 8. 执行步骤
-（原子任务：精确文件路径 + 确切操作 + 验证命令；每步完成后追加 [✅ 已完成] 一行证据）
+
+确认后从 Spark `master` 建 `~/autostack/.wt/lang-1490/auto-lang`，分支 `plan-1490-dev`。遵守[专树及证据规则](../design/strategy/v06-ace-performance-roadmap.md#workflow)，主检出仅记计划进度。
+
+- [ ] T-01 work，依赖 1481。核基面与样本，先冻结主指标、排序及上限，新增 §5 调查入口及身份反控，执行 V-01，闭合 AC-01 的来源核对。
+- [ ] T-02 work，依赖 T-01。通过独立 Gen1 探针重放 F14 与 Worker 拒绝，追踪 `use_matches_suffix`，执行 V-02，闭合 AC-01。
+- [ ] T-03 work，依赖 T-02。对照 `hir_adapter.rs`、对象及运行库路径，分四类归因，执行 V-03，闭合 AC-02。
+- [ ] T-04 work，依赖 T-03、1483。按 V-04 和 §6 固定组复核，记录可复建参数、排名与反例，闭合 AC-03。
+- [ ] T-05 review，依赖 T-04。独立复审冻结提交、V-01～04、规范影响和未验项，记录 AC-04 裁决。
+- [ ] T-06 merge，依赖 T-05 通过。复核 AC-05，合回 master、更新路线和报告、归档，按守卫清理专树及材料，核批量回归。
 
 ## 9. 复审记录
-（本次计划的结果、数字、限制与来源写在这里，不写入 current-state Spec）
+
+`stage: new` · `PLAN-1490` · `plan_revision: 1` · `outcome: pass`（仅编制）· `next: work`（用户确认且 1481 交付后）。依据 `595d7013f1` 与 §4 所列设计。执行、实测和独立复审均未开始。
 
 ## 10. 待澄清事项
+
+采样能力与可用符号由 T-01 实测，无法定位时由 work 改用隔离的计数轮并复验灵敏度。仍不可归因则记录缺口。1491 只接受 T-04 已给出可证前提的唯一候选。

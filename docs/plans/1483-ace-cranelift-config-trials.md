@@ -1,53 +1,112 @@
 ---
 plan_id: PLAN-1483
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: drafting
 feature_name: ace-cranelift-config-trials
-author: []
+author: [Codex]
 created_at: 2026-12-26
 updated_at: 2026-12-26
-
-# /auto-plan:review 逐项核过 §5 的 SD-* 后定稿（无契约变化则保持为空）：
+plan_revision: 1
+priority: P0
+depends_on: [PLAN-1482]
 supersedes_spec_components: []
 new_spec_components: []
-touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
-
-affects: []                   # 受影响的 specs 路径，如 [auto-lang/vm]
+touched_goals: []
+affects: [auto-ac/aac-service-boundary]
 current_step: 0
-total_steps: 0
+total_steps: 6
 ---
 
-# [PLAN-1483] ace-cranelift-config-trials
+# [PLAN-1483] Spark Gen1 的 Cranelift 配置对照与开发、批量选型
 
 ## 0. 变更摘要
 
+用同一制备器、同源受检 MIR 和相同验证集，分别测试优化级与寄存器分配器。给出短迭代、重复批量验证和峰值内存各自的实测取舍，允许全数否决。
+
 ## 1. 目标
+
+回答一次源码编辑后哪种配置最早获得正确结果，以及同一 Gen1 要复用多少批才值得增加制备成本。给 1490 留下真实热点对照，给 1492 留下可重建配置和拒绝理由。保持两个公开模式与现有默认值。
 
 ## 2. 架构方案
 
+复用 1481 的计时和 1482 的身份校验。只切换 `debug` 直接 AC 构建 Gen1 的函数对象配置。先以独立预期验证，再交错重复测量。用户程序通过各自原有路径编译运行，记录每条路径实际使用的配置。
+
 ## 3. 技术栈
 
+Spark Linux ARM64、Cranelift 0.126.2、regalloc2 0.13.5、LLD、ELF、受检 ABC、AV、Gen1 Worker 和 Bridge。固定 Cargo 构建档、工具版本与资源限制。
+
 ## 4. 需求分析与背景调查
-（承接哪条路线或已接受 Design；调用方今天能依赖什么：引用 docs/specs/overview.md 与相关 module Spec；
-缺 Spec 时记明并核源码、测试与调用者）
+
+[总览](../specs/overview.md) · [原生路线 §5.2](../design/strategy/auto-native-backend-evolution.md#ace-native-performance) · [专题 §1、5](../design/strategy/ace-cranelift-optimization.md) · [顺序](../design/strategy/v06-ace-performance-roadmap.md#order) · [服务边界](../specs/auto-ac/aac-service-boundary.md)
+
+- 规划快照 `master@595d7013f1`。仅获规划授权。确认且 1482 合回后在 `auto-lang` 专树执行。先核 1481 计量合同和 1482 实际支持值、正式与实验件兼容性。1490 可读基线和计数，计时窗口独占。中端关闭，1484～1489 的流水线改动不得混入对照。
+- [1449 指南 §6](../guides/gen1-build-modes.md)的历史冷建中位 `debug/release` 为 22.04/68.85 s，五例 Gen1 纯编译 3.7574/0.1193 s，Worker 全链 12.7395/8.7057 s。按这组中位数约 12 批抵消额外制备，涉及两套生成路径。该估算只说明复用次数影响选型。当前候选以同版控制组重测。
+- `tests/aac-gen1/tests/spark_gen1.rs::same_source_cross_mode_diff_and_43_limits` 只比较两种公开模式。`gen1-worker.rs::run_chain` 的 Spark 普通路径接单文件，`crates/aac-bridge/src/execution.rs::spark_objects` 另行发射用户标量对象。多模块以 `tests/aac-syntax/src/m4_checked_events.rs::run_events_project` 配合事件验证，分开标记 ABC、AV 与原生 ELF。
 
 ## 5. 详细设计
 
-### 规范增量
-（每项已交付的契约变化一行，用稳定 SD-* ID；无契约变化时在此写明原因，表中不留占位行。
-Design/Roadmap 状态更新单列在上方正文，不要求合成 Spec 增量）
+1. 扩展 `tests/aac-gen1/examples/gen1-cycle.rs` 的内部试验表。在观察候选结果前按[同源计量](../design/strategy/v06-ace-performance-roadmap.md#measure)锁样本、主指标、轮次、顺序、权重、噪声界、体积约束、退化上限、工具与缓存初态。每个源码快照固定同一制备子程序二进制及 CPU 特性、检查、ABI、预算、布局、链接，各配置分别使用新输出目录。`release` 保持 A2R → rustc/LLVM `opt-level=3` 外部参考。
 
-| delta_id | add/modify/retire | target | before/after | rationale | acceptance IDs |
-|---|---|---|---|---|---|
+| 序号 | 配置 | 唯一比较与假设 |
+|---|---|---|
+| A | `none + backtracking` | 与普通默认同源重放，核试验入口本身开销与语义，作为实测对照 |
+| B | `speed + backtracking` | 对 A 仅改优化级，量额外制备能否换回更快的 Gen1 |
+| C | `none + single_pass` | 对 A 仅改分配器，量机器码生成、峰值、溢出搬移与运行代价 |
+| S | `speed_and_size + backtracking` | 仅在预先登记体积约束或 B 超预设体积界时追加，对 B 同条件比较 |
+
+2. 每个源码快照核实际单元集合与受检 MIR 摘要、逐单元 ISA 读回及清单匹配，拒绝混用或隐式降级。A→B、A→C 分开做归因，先跑正确性，正式计时交错安排 A 与候选并调换先后。目标明确拒绝某项须记录原错与无产物证据。身份不明、样本错漏、工具缺失或错误结果均不产生有效排名。
+3. 以 `tests/aac-gen1/src/mode_diff.rs::compare_compile_observations` 做同模式配置差分。逐例配独立答案、稳定报告、诊断位置、ABC 字节、AV 值、Worker 真实通道和释放终态。路径、时间等按既有白名单处理。Worker 每轮 `lang_nonce` 可变，分别核本轮对象和 ELF 的来源及结果，不能要求随机包装字节跨轮相同。
+4. 按 1481 分列 Cargo、制备、真实函数体编辑至首个结果、固定整批重建与复用、Gen1 纯编译、用户工程编译到可用及产物启动与稳态。成功、预期拒绝和撤销分列。记录进程树峰值、CPU、I/O、命中与实际跳过数、CLIF 构造、机器码、对象、链接、代码段与同等剥符号 ELF 字节。另轮取分配器溢出和搬移观测，若只能从反汇编计栈访问与搬移，标为代理并列限制，不把栈访问全算溢出。
+5. 总墙钟直接测。Worker 已含 Gen1 执行，整批只计一次制备。对制备较慢而每批较快者，用 `ceil(额外制备耗时 / 每批全链节省)` 估算持平批数，再用冻结长批复核。有命中时另算，分母非正或处于噪声内不报回收期。只减少局部耗时、结果波动过大或超出保护上限时保留原配置。
+6. 仅在[专项路线](../design/strategy/v06-ace-performance-roadmap.md#order)和报告交代分场景建议、未采用数据、适用边界、复建与退回 A 的办法。保留 RACE 默认、AACE 显式启用。M6 服务、M7 同配置固定点、M8 工程复建、M8.5 平台与切换各按原约定。
+
+### 规范增量
+
+无。只扩展试验与差分入口，不变更 1482 身份合同、公开模式、默认配置、生成算法或认证规则。若拟改变默认，须另据组合复验和批准范围处理。
 
 ## 6. 测试设计
 
+均待执行。按[流程](../design/strategy/v06-ace-performance-roadmap.md#workflow)和[指南 §2～3](../guides/gen1-build-modes.md)准备同版本运行库与工具，显式构建 `--bin ace-aac-bridge`，在 `$P` 下并列制备正式 `debug`、`release`。以下 `configs` 为 T-02 拟增套件，包含实验消费路径，公开模式集成另跑。
+
+~~~bash
+set -e
+cargo build --offline --locked --release -p ace-aac-gen1-conformance --example gen1-cycle
+cargo test --offline --locked -p ace-aac-gen1-conformance --lib mode_diff
+(ulimit -s 32768 && target/release/examples/gen1-cycle --suite configs --root "$P/configs")
+for mode in debug release; do
+  export AAC1053_GEN1_DIR="$P/$mode" ACE_GEN1_MODE="$mode"
+  cargo test --offline --locked -p ace-aac-gen1-conformance --features spark-integration --test spark_gen1 --test spec_param_hir -- --test-threads=1
+  cargo test --offline --locked -p ace-aac-syntax-conformance --features portable-frontend --test portable_frontend m4::checked_events -- --test-threads=1
+done
+cargo t ace-native ace-aac-gen1 ace-aac-bridge ace-aac-frontend
+~~~
+
+- V-01 / AC-01　对 A、B、C 和触发的 S 核冷建、暖命中与同根切换。对比各自强冷件，用错误预期身份和首个单元配置错配证明筛选有效。记录退回 A 的首次重开与实际执行。
+- V-02 / AC-02　`14/257/43/17/42`、`missing_name`（`ERROR bind.unresolved 0 23..35` 且无新 ABC）、运行时 i32 最大值加一 `gen1.trap/mn.trap.add-overflow` 与 42 除以 0 `gen1.trap/mn.trap.div-zero`。核 `257` 的完整通道。复跑 `m4::checked_events` 的 Counter 与 `v03_same_name_different_package_in_handler_and_ordinary` 别名通过、冲突 `BIND|-10|use-path` 和双跨度拒绝。故意移位、换 ABC 字节和改结果，比较器必须逐项报错。
+- V-03 / AC-03　重演 1481 的源码修改、拒绝、撤销与批量序列，纳入 `include_str!` 影响的工具重编与工具身份刷新。用独立预期确认新结果。记录实际执行、失败和排除，报告基线与候选绝对值和配对差值、离散范围、P50/P90、最慢退化与持平批数。
+- V-04 / AC-03、04　核同源原始记录、选型计算和单一变量，重放最接近门槛或退化最大的一组。冻结固定组覆盖差分、消费与桥，另重放每个纳入结论的实际 Native 试验。若确需改发射器先核定责任与方案，扩大到 `ace-native` 及对应消费者。
+
 ## 7. 验收标准
-（每条用稳定 AC-* ID，并标明由 work、review 还是 merge 核验）
+
+- AC-01 · work　三项必测配置各有实际结果或可复现的后端拒绝。第四项有触发判断。纳入对比者逐单元读回和样本覆盖均为 100%，零身份串用和静默回退。
+- AC-02 · work　所有进入计时的配置对独立预期和 A 零语义差额，变异全捕获。错误候选记录首败并排除，复验原配置可用，清理无遗漏。
+- AC-03 · work　按[选型参考](../design/strategy/v06-ace-performance-roadmap.md#gates)先由 1481 波动冻结判据。开发（D）看编辑 P90 或构建峰值下降 ≥15%，另项和冷建回退各 ≤5%。批量（B）看整批中位下降 ≥10%，峰值增幅 ≤5%。须超出噪声且分列重建和复用。仅批量受益不得更改日常默认。可交付有证据的全部否决，缺测不得当作否决。
+- AC-04 · review / merge　独立复核取舍、反例和冻结并集。配置、样本、失败、恢复和局限可由报告复建，向 1490、1492 交接，完成归档清理。
 
 ## 8. 执行步骤
-（原子任务：精确文件路径 + 确切操作 + 验证命令；每步完成后追加 [✅ 已完成] 一行证据）
+
+确认且 1482 合回后从已验 `master` 建 `$HOME/autostack/.wt/lang-1483/auto-lang`（`plan-1483-dev`），登记 `P=$HOME/autostack/plan-artifacts/plan-1483`。主检出只作簿记，按任务号同步可用跟踪器。
+
+- [ ] T-01 work · 接 1482，复跑 `(ulimit -s 32768 && target/release/examples/gen1-cycle --suite baseline --root "$P/cycle")` 对照，在 §7 登记 §5 的试验表、样本与判据，V-01、AC-01/03。
+- [ ] T-02 work · 接 T-01，扩充 `tests/aac-gen1/examples/gen1-cycle.rs` 和 `src/mode_diff.rs` 复用入口，跑身份、独立预期与变异，V-01/02、AC-01/02。
+- [ ] T-03 work · 接 T-02，按 §6 的 `configs` 顺序先比较 A/B 再 A/C，按条件补 S，核首个结果、整批与资源，V-03、AC-03。
+- [ ] T-04 work · 接 T-03，重放最差项和退回 A，按 §6 回归，记录分场景结论与未获益项，提交专树，V-01～04、AC-01～03。
+- [ ] T-05 review · 接 T-04，同树独立重算收益并重放错件、语义变异和代表性对照，核遗漏、告警及 AC-01～04，写 `docs/reviews/plan-1483.md`。
+- [ ] T-06 merge · 独立通过后冻结 §6 并集，核批次到期，合回 `master`，写 `docs/reports/plan-1483.md` 与路线，归档、按守卫清理及对账，AC-04。
 
 ## 9. 复审记录
-（本次计划的结果、数字、限制与来源写在这里，不写入 current-state Spec）
+
+`stage: new` · `PLAN-1483 r1` · `outcome: pass`（草案已备）· `next: work`（待确认及 1482 合回）。未实施、未实测、未复审。确认时登记批准快照。后续分别记首败、重放、阶段耗时、覆盖、排除与债务。
 
 ## 10. 待澄清事项
+
+T-01 由计量负责人用 1481 实测确定噪声界、样本和体积触发条件，先登记再看候选。若平台无法支持某种配置，T-02 交原始拒绝和适用范围，保留其他有效对照。若需要改变公开合同、预算或验收范围，先提交修订供确认。

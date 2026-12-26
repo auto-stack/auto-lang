@@ -100,7 +100,7 @@ M5 固定独立的实现选择接口，M4～M8 在 Spark 持续用同源输入�
 
 - [旧 AAVM/AA2R 复盘](../specs/aavm/design/series-429-434-retrospective.md)和 [Plan 532 结论](../specs/aavm/project.md)已验证 VM 移植、转译器自译及代际对照。继承测试方法与反例。新版执行器消费 Typed MIR/ABC，转译器消费 Checked HIR，旧架构、旧用例数和历史产物都不能替新版签收。
 - [Plan 1143 认证](../specs/auto-ac/aac-certification.md)在 Windows x64 MSVC 上验证了 AAC 的 Gen2/Gen3 固定点，ABC 相同，可执行文件仅 COFF 时间戳两字节不同。三代 138 个模块有记录，但当轮语言矩阵 624 个必验项仅 508 通过、8 失败、108 项有明确缺口，另有 91 项无配对 AV 检查。认证返回 `cert.cl-incomplete`。M3 重新核对这 116 项及新增长期承诺，按原预期逐项归责，保留未配对项的适用性说明。历史数字不充当当前进度。
-- [Gen1 编译入口](../../tests/aac-gen1/src/lib.rs)由 A2R 与宿主 rustc 制备。现有 Windows 路径指定 `opt-level=1`，Spark 的 compile-only 路径未显式指定优化级，两者保留调试断言和溢出检查。[AAC 服务](../specs/auto-ac/aac-service-boundary.md)复用 Rust 的机器后端、AV 编译期执行和运行库。完整 AAV、AA2R、独立恢复包及生产接管均待证明。
+- [Gen1 编译入口](../../tests/aac-gen1/src/lib.rs)在 Windows 使用 A2R 与宿主 rustc（`opt-level=1`）。Spark 自 [1449](#m4-gen1) 起默认 debug 直接 AC，release 使用 A2R 与 rustc（`opt-level=3`）。原 Spark 未显式指定优化级的 A2R 仅作对照。保留断言和溢出约束。[AAC 服务](../specs/auto-ac/aac-service-boundary.md)复用 Rust 的机器后端、AV 编译期执行和运行库。完整 AAV、AA2R、独立恢复包及生产接管均待证明。
 
 <a id="ownership"></a>
 
@@ -243,7 +243,9 @@ M4 用显式选择并行运行生成版和手写版。共同能力按相同输�
 
 每项依赖登记调用方向、数据布局、所有权、失败与清理、平台和后端、替换接口、调用粒度及证据。优先按模块、缓冲区、命令批次交接。对照直接 Rust 调用测量额外耗时、复制量、峰值内存和释放余额。必需能力缺失阻塞对应迁移，通用 Rust 生态中未用到的特性可另列。M6 先用现有工具和最小 Auto 消费者验证，M7 再由新三组件自举复验，避免互相等待。
 
-**2026-12-26 · 与 M6 并行的原生优化。** 现有 Spark Gen1 可以先测 Cranelift 的配置和使用成本，并验证一项受检 MIR 优化。用同一批输入分别量重建 Gen1 和使用 Gen1 的代价。保持两种公开模式与认证准入，独立标明原生配置、中端版本及缓存身份。M7 由 AAC 实际应用变换，在同配置内验证固定点，M8 用隔离工程复建检验收益。详见 [ACE 后端路线 §5](strategy/auto-native-backend-evolution.md#ace-native-performance)。
+**2026-12-26 · 与 M6 并行的原生优化。** 现有 Spark Gen1 可以先测 Cranelift 的配置和使用成本，并验证一项受检 MIR 优化。用同一批输入分别量重建 Gen1 和使用 Gen1 的代价。保持两种公开模式与认证准入，独立标明原生配置、中端版本及缓存身份。M7 由 AAC 实际应用变换，在同配置内验证固定点，M8 用隔离工程复建检验收益。详见 [ACE 后端路线 §5](strategy/auto-native-backend-evolution.md#ace-native-performance)及[专项分案](strategy/v06-ace-performance-roadmap.md#order)。
+
+**分案设计（待确认）。** 配置与中端规则先进入制备查询身份，命中仍核当前授权及实际消费者。未命中时先检查原始接口，再局部变换并重新验证，之后才查函数对象。缓存按实际读取的函数与接口依赖失效。按需计算、流式释放和并行调度分别对照原串行路径，保持失败顺序和累计预算。Gen1 自身与用户产物分列实际生产者，避免把制备器的优化当成 AAC 已能对用户工程执行同一变换。
 
 <a id="m6-gate"></a>
 

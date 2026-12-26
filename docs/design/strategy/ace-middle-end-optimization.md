@@ -1,6 +1,6 @@
 # ACE · 自举期间的 Auto 中端优化
 
-2026-12-26 · v0.6 专题设计，待 Spark 立项与实测。配套 [原生性能路线](auto-native-backend-evolution.md#ace-native-performance) · [Design 43](../43-ac-av-typed-mir-and-abc.md#ace-mir-clif) · [Cranelift 使用优化](ace-cranelift-optimization.md)
+2026-12-26 · v0.6 专题设计，[Spark 分案与共同验收](v06-ace-performance-roadmap.md#order)待确认，尚未实测。配套 [原生性能路线](auto-native-backend-evolution.md#ace-native-performance) · [Design 43](../43-ac-av-typed-mir-and-abc.md#ace-mir-clif) · [Cranelift 使用优化](ace-cranelift-optimization.md)
 
 **第一项交付是一个能独立开关、能证明等价、能量出收益的局部变换。** 从 Gen1 编译实际用例时的热点选择。先在直接 AC 上验证，M7 由 AAC 主体重放相同规则和反例。首轮不要求通用优化框架、全函数 SSA 或新的机器 IR。
 

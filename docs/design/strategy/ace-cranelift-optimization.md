@@ -1,6 +1,6 @@
 # ACE · 用 Cranelift 加快 Gen1 重建与开发验证
 
-2026-12-26 · v0.6 专题设计，待 Spark 立项与实测。配套 [原生性能路线](auto-native-backend-evolution.md#ace-native-performance) · [Auto 中端](ace-middle-end-optimization.md) · [Gen1 构建指南](../../guides/gen1-build-modes.md)
+2026-12-26 · v0.6 专题设计，[Spark 分案与共同验收](v06-ace-performance-roadmap.md#order)待确认，尚未实测。配套 [原生性能路线](auto-native-backend-evolution.md#ace-native-performance) · [Auto 中端](ace-middle-end-optimization.md) · [Gen1 构建指南](../../guides/gen1-build-modes.md)
 
 **首先回答一个问题。** 修改 AACE 之后，用哪种 Cranelift 配置能最早看到正确结果？同一份 Gen1 如果要运行整批回归，最省时间的配置可能不同。因此同时记录一次修改的等待时间、跑完整批的总时间和构建峰值内存。
 

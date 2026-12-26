@@ -334,7 +334,7 @@ Rust AC 可直接调用库；Auto ACC 通过明确桥接继续调用它。
 
 ### 5.1 实施顺序与阶段出口
 
-**Spark 实施入口。** [Cranelift 使用优化](ace-cranelift-optimization.md)先交同一源码版本的基线、配置传递和分段计时。[Auto 中端优化](ace-middle-end-optimization.md)可并行分析热点与反例，再复用同一验证集和配置记录。两项各自验证、最后组合复测。由 Spark 按当期主线分别立项。
+**Spark 实施入口。** [Cranelift 使用优化](ace-cranelift-optimization.md)先交同一源码版本的基线、配置传递和分段计时。[Auto 中端优化](ace-middle-end-optimization.md)可并行分析热点与反例，再复用同一验证集和配置记录。两项各自验证、最后组合复测。[Spark 专项路线](v06-ace-performance-roadmap.md#order)维护 PLAN-1481～1492 的依赖、证据与采用条件。
 
 **首要目标是缩短一次真实开发循环。** 从修改 AACE 源码开始，计入必要的工具重编、Gen1 制备或复用、运行选定验证集，直到拿到正确结果或准确诊断。已有 Gen1 能执行这些工作，优化可以立即开始。先固定同源基线，再分别验证 Cranelift 使用方式和 Auto 中端，最后测组合效果。
 
