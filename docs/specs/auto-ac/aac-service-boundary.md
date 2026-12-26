@@ -190,6 +190,13 @@ Spark compile-only 的原命令与未启用缓存行为保留。新增显式专�
 - **发布撤销、阻塞断连与资源终态**：分开 `submit`/`cancel`/`complete` 与同步 `check`，提交发布前重核快照与 `validate_correlation`；服务端前进但本地失配时置 `desynced` 禁止签发新持有并保留上次良品。取消先撤销本地发布资格并丢弃迟到帧；单线程服务端阻塞期间绝不虚报远端取消成功，超时/断连按 Unix 进程组回收整棵进程树、失效旧连接、区分已确认释放计数与不可达远端计数，并支持 `reconnect()` 干净重建。W4 30 轮连续编辑（含持有、迟到、取消）关闭前 `sessions/results/holds/refs/lines/bytes` 全归零且零残留子进程。
 - **组件两协议接受范围与外仓边界**：`1462 Panel`（`node Panel`）与 `UI-291` 最小 `widget Calendar` 事件实参发送均获 `M5PS/1`、`M4PC/1`、`M4CE/1` 同源接受；`UI-291` 完整 `CALENDAR_SRC`（含内联 `if` 表达式、`input (onchange: .Touch($event))` 与 `for cell in [3, 5]`）目前被锁定 1429 `age-component` 文法在 `M5PS/1` 拒绝（`CHECK syntax 50`/`rc=16`），已如实留档供生产方及 `UI-296` 跟踪。执行许可签发交 PLAN-1478，进程内反向调用交 PLAN-1476，`auto-ui` 生产宿主采用归外仓 `UI-294`～`296`。
 
+<a id="plan-1478-service-execution-authority"></a>
+### PLAN-1478 中立服务执行许可、撤权与阶段隔离（2026-12-26）
+
+- **十轴中立许可合同（`crates/auto-host-runtime/src/service_authority.rs`）**：在 `auto-host-runtime` 新增宿主独占的 `HostAuthorityRegistry` 与不透明不可序列化 `ServiceExecPermit`（零向上依赖，L01–L04 干净），按 `PermitOperation`（`AgeDispatch`、`ComponentExecute`、`ComponentVerifyProduct`、`CompileTimeEval`）逐项绑定并核验十轴范围：`holder`、`operation`、`impl_choice`、`connection_gen`（直连 PLAN-1475 `ConnectionInvalidation`）、`session_id`、`open_gen`、`instance_id`、`source_snapshot_hash`、`published_result_gen` 与可选 `candidate_artifact_digest`（`ComponentVerifyProduct` 强制非空，同快照换入不同候选产物即令旧许可失效，供 `UI-296` 直接消费）。
+- **禁止自授与持久化，持有与执行严格分离**：诊断包络、ABC 载荷、冻结页与跨进程请求不得自授许可（`refuse_self_issuance` / `authority.foreign-registry`），许可不随冻结页持久化；撤权、到期、取消后迟到与连接重建（`reconnect()`）在 `consume` 与 `verify_for_publish` 两端均以零派发、零发布拦截并保旧，而 PLAN-1475 的只读历史持有仍可独立按末次所有者释放，绝不产生执行权。
+- **双宿主迁移与 CT 零外调实证**：`tests/aac-syntax/examples/m5-host-session.rs` 的 `HostExecPermit` 已完整迁至 `service_authority`（支持 AGE、组件及 UI-296 候选验证）；Spark `ace-aac-bridge`（`m5_spark_ct_entry::v05_plan1478_*`）在执行器边界独立实证运行期 `print(42)` 正常派发（1 次）而 `Mode::CompileTime` 拒绝带主机能力的 `print(42)` ABC（`bridge.capability`）及有效原生外部 provider（`bridge.foreign-domain`，0 外部调用），同时保持纯标量 `invoke_ct -> I32(42)` 与 PLAN-1472 原生正控全绿。
+
 <a id="plan-1469-spark-gen1-foreign-admission"></a>
 ### PLAN-1469 Spark Gen1 显式只编译外部声明准入与受检 ABC（2026-12-26）
 

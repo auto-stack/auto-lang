@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1478
-status: executing
+status: archived
 feature_name: "M6 B4 · 编译期调度、冻结结果与服务执行授权"
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-cte/source-query-integration.md, do
 new_spec_components: []
 touched_goals: []
 affects: [auto-cte/source-query-integration, auto-lang/auto-ac]
-current_step: 0
+current_step: 6
 total_steps: 6
 ---
 
@@ -87,16 +87,16 @@ python3 -B scripts/aace-module-dependencies.py --check
 ## 8. 执行步骤
 专树 `$HOME/autostack/.wt/lang-1478/auto-lang`，分支 `plan-1478-dev`。登记 `$HOME/autostack/plan-artifacts/plan-1478` 为唯一材料目录，按任务号同步跟踪器，计划簿记留主检出。
 
-- [ ] T-01 work · 核三项前置提交、`CtService` 和 `HostExecPermit` 原边界，冻结 V-01～03、AC-01～03。
-- [ ] T-02 work · 接 T-01，实现中立许可与两类宿主消费，补撤权、取消、错代测试，V-02、AC-02。
-- [ ] T-03 work · 接 T-02，接查询事实与 CT 服务，核冻结页、命中重验和实际回灌，V-01、AC-01。
-- [ ] T-04 work · 接 T-03，补 `m5_spark_ct_entry.rs` 与执行隔离反例，复验 1472 和依赖，V-03/04、AC-03。
-- [ ] T-05 review · 接 T-04，同树独立反查真实效果、缓存、回调、遗漏、警告和格式，核 AC-01～04。
-- [ ] T-06 merge · 接 T-05 通过，冻结 V-04、合回主线、沉淀规范与报告、归档及守卫清理，AC-04。
+- [x] T-01 work · 核三项前置提交、`CtService` 和 `HostExecPermit` 原边界，冻结 V-01～03、AC-01～03。 [✅ 已完成]
+- [x] T-02 work · 接 T-01，实现中立许可与两类宿主消费，补撤权、取消、错代测试，V-02、AC-02。 [✅ 已完成]
+- [x] T-03 work · 接 T-02，接查询事实与 CT 服务，核冻结页、命中重验和实际回灌，V-01、AC-01。 [✅ 已完成]
+- [x] T-04 work · 接 T-03，补 `m5_spark_ct_entry.rs` 与执行隔离反例，复验 1472 和依赖，V-03/04、AC-03。 [✅ 已完成：`bae7c29a7a`]
+- [x] T-05 review · 接 T-04，同树独立反查真实效果、缓存、回调、遗漏、警告和格式，核 AC-01～04。 [✅ 已完成：终审 `pass` `735ede4744`]
+- [x] T-06 merge · 接 T-05 通过，冻结 V-04、合回主线、沉淀规范与报告、归档及守卫清理，AC-04。 [✅ 已完成：`auto-host-runtime`(165)+`ace-semantics`(310)+`ace-aac-bridge`(12)+`ace-aac-gen1`(53)+`ace-aac-incremental`(41) `gate_passed=true` + `ace-source-cte`(57)]
 
 ## 9. 复审记录
 
-`stage: new` · `PLAN-1478 r1` · `outcome: pass`（草案已备）· `next: work`（待确认和前置交付）。尚未实施、测试或复审。确认时登记批准提交，记录首败、重放、分段耗时与未验项。
+- 独立复审终判 `pass`（`docs/reviews/plan-1478.md`，提交 `735ede4744`，0 阻断项）；详见 `docs/reports/plan-1478.md`。
 
 ## 10. 待澄清事项
 

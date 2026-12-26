@@ -142,3 +142,10 @@ worker contract does not establish warm CT reuse or public restore pages.
   `stage: "resolve"`；两者语义等价但不混淆原始断言词表。诊断 `span` 为原始 UTF-8 source
   的字节区间，随前置空行与多字节注释后移仍准确指向对应的 `#{ ... }` 需求、装配指令或目标
   事实记号。
+
+<a id="plan-1478-ct-authority-and-query-facts"></a>
+## 查询事实消费、五阶段现行授权与冻结页重验（PLAN-1478，SD-01）
+
+- **只读查询事实准入（`crates/source-cte/src/{product,service}.rs`）**：`CtQueryFacts::from_query_response` 仅接受来自 PLAN-1477 查询服务且 `grants_execution_permit == false`、`ct_executed == false`、`outcome == Facts` 的版本化只读事实，校验闭包签名/函数体摘要与依赖轴并入执行键，支持 `compile_scalar_ct_with_query_facts` 与 `prepare_auto_ct_with_query_facts`。
+- **五阶段现行授权校验（`CtAuthorityVerifier` / `RevocableCtAuthority`）**：在 `Schedule`、`CacheProbe`、`CacheHitConsume`、`AvExecute`、`FreezePublish` 五个阶段分别重核现行权限与 `CtAllowedEffects`（`external_host_io == false`）。撤权期间禁止探测缓存（`0` 探测/`0` `r_window` 读取）亦禁止消费旧缓存命中（`0` 过期授权命中）；取消、过期或发布前撤权绝不写入可复用冻结页；`verify_frozen_type` / `CtEnvelopeSink::probe_typed` 在读写两端复核冻结页类型，防止错型页绕过。
+- **阶段与执行器双重隔离**：运行期获准的 `print(42)` 产生真实宿主派发与输出 `"42"`；未授权 CT（直接调用、经 helper 间接调用或经回调转交运行期许可）在前端（`Stage::Bind` / `cte.capability/denied`）与执行器（`run_entry_on_av`、`CtService` 与 Spark `ace-aac-bridge` `bridge.capability` / `bridge.foreign-domain`）双层均保证外部调用严格为 0，且纯标量 CT（`sum(20,22)->42`、`invoke_ct->I32(42)`）与 PLAN-1472 原生外部正控保持通过。
