@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: []
-current_step: 0
+current_step: 2
 total_steps: 6
 ---
 
@@ -83,12 +83,20 @@ Spark Linux ARM64，Rust 测试工具、Typed MIR、AArch64 ELF 符号及反汇�
 
 专树 92c13c0069、auto-down ec81459e1b。以真实 43（81−38）直接 Gen1 编译中的文本长度查询 `mn_coll_str_len` → `ac_rt_text_scalars` 为待证热点，核 PID、调用点、受检 MIR，主指标为 gen1-observe 的 stages_ns.compile，不含 AV、Worker 及制备。目标为估算可省上限，零命中则否决。每臂至少 10 次，无探针交错 AB/BA，同源 A/A。门槛 M 为中位降 ≥10% 且超同指标噪声下限（两组相对差绝对值、各自相对 MAD 取最大），整链同后端改善超噪声，制备与峰值中位增幅各 ≤5%。五例、准确拒绝及八项事件各权重一，Worker 已含编译不再相加。时间与实际分配字节单列排名。优先同块、可证、真命中，按去重后可消除动态成本占实际总量估上限并扣分析重验。证据不明列缺口，零命中和已消除降级，F14、微例只作辅助。perf_event_paranoid=4，优先隔离观测自有子进程。
 
+### T-01～02 · 同源观察与模板对照
+
+T-01 · 专树 d5588b8dd5。指南 §2、§8，jobs=12、栈 32 MiB。runtime-dev 2.59 s、dev 工具 52.64 s、去调试 Worker/Bridge 0.08/0.24 s、release 制备器和三个 1481 例程 69.91 s、release mir-hotspots 1.08 s。17:29:38 全机空闲。perf stat -e task-clock -- true 首拒 255 / 0.04 s，未改机器。PID、ELF、祖先缺失与重复采样反控首轮 0.14 s、补重复 0.06 s。执行 `target/release/examples/mir-hotspots --root "$P" --phase prepare` 23.41 s，强冷 21.722 s，内核和树 1,616,200 KiB。66 → 94 模块，指纹 591db9e8338c、装配 ebc518d3ce1b，none/backtracking 非 PIC 2,373 单元，ELF 663498ee489e，13,369,064 B。
+
+`--phase verify` 显式诊断 34.72 s，14/257/43/17/42/missing_name 逐对 3.728/3.591/3.677/3.689/3.715/3.331 s，五例 ABC 280/140/210/280/210 B，AV 与原生值一致，错误 bind.unresolved 0 23..35 且无 ABC 和 Bridge。既有事件批 12.602 s，八例 0.943～1.739 s，值 49/49/50/51/49/冲突−10 无产物/49/[(7,7),(12,5)]。20 次 Gen1 的 PID、启动 tick、祖先与 ELF 已核，排除零。43 直接 .728 s，Worker 准入/编译/桥/链接/产物 1.404/.756/.030/.059/.005 s，带观测。P/hotspots 的 manifest.json、rows.jsonl SHA256 前缀 18a7833be438、81e20a8a8bf2。错 PID 及替换 Worker 摘要拒绝。T-04 另验实际 A/B ELF 对调。
+
+T-02 · 8fb260e668，17:35:24 核空闲。release 入口 0.15 s，`--root "$P" --campaign f14 --phase prepare` 19.43 s，随后 `--phase f14` 6.06 s、`--phase no-template` 1.75 s。四文件 app、typed、instances 与原预算 536870912，报告与 worksheet 逐字一致（SHA256 前缀 f0f1bac04024/e455b8884db1），TYPE Box_bool/Box_i32、wrap_i32、CALL 131..138。单元 1092，object 0ca07eca68a1，0x7a8748 起 3916 B。F14 普通 PID 18628、GDB 子 19090、Worker 19095，各 2.090/2.169/1.378 s。无模板 19263/19282 各 .614/.714 s。直接在 ELF 函数入口及七处 LDR+BLR 计数，use_matches_suffix 17 次，七点分别 17/17/17/17/17/9/9，共 103，空白对照全零。Worker 仍拒 gen1.scope.project。P/f14 的 manifest.json 与 rows.jsonl SHA256 前缀 421c7a6efbb2/f2ac654db981。末尾空行待 T-03 修正。
+
 ## 8. 执行步骤
 
 确认后从 Spark `master` 建 `~/autostack/.wt/lang-1490/auto-lang`，分支 `plan-1490-dev`。遵守[专树及证据规则](../design/strategy/v06-ace-performance-roadmap.md#workflow)，主检出仅记计划进度。
 
-- [ ] T-01 work，依赖 1481。核基面与样本，先冻结主指标、排序及上限，新增 §5 调查入口及身份反控，执行 V-01，闭合 AC-01 的来源核对。
-- [ ] T-02 work，依赖 T-01。通过独立 Gen1 探针重放 F14 与 Worker 拒绝，追踪 `use_matches_suffix`，执行 V-02，闭合 AC-01。
+- [✅] T-01 work，依赖 1481。核基面与样本，先冻结主指标、排序及上限，新增 §5 调查入口及身份反控，执行 V-01，闭合 AC-01 的来源核对。
+- [✅] T-02 work，依赖 T-01。通过独立 Gen1 探针重放 F14 与 Worker 拒绝，追踪 `use_matches_suffix`，执行 V-02，闭合 AC-01。
 - [ ] T-03 work，依赖 T-02。对照 `hir_adapter.rs`、对象及运行库路径，分四类归因，执行 V-03，闭合 AC-02。
 - [ ] T-04 work，依赖 T-03、1483。按 V-04 和 §6 固定组复核，记录可复建参数、排名与反例，闭合 AC-03。
 - [ ] T-05 review，依赖 T-04。独立复审冻结提交、V-01～04、规范影响和未验项，记录 AC-04 裁决。
