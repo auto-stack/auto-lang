@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1490
-status: drafting
+status: executing
 plan_revision: 1
 feature_name: ace-mir-hotspots
 author: [Codex]
@@ -93,6 +93,8 @@ Spark Linux ARM64，Rust 测试工具、Typed MIR、AArch64 ELF 符号及反汇�
 ## 9. 复审记录
 
 `stage: new` · `PLAN-1490` · `plan_revision: 1` · `outcome: pass`（仅编制）· `next: work`（用户确认且 1481 交付后）。依据 `595d7013f1` 与 §4 所列设计。执行、实测和独立复审均未开始。
+
+用户已确认批次 00e2119348 r1。2026-12-26 以已交付 1481 的 master@7f02da7324 为基面，专树 ~/autostack/.wt/lang-1490/auto-lang，分支 plan-1490-dev。材料归已登记 P。当前进入 T-01。1490 先取证，结论待 1483，计时窗口独占。
 
 ## 10. 待澄清事项
 

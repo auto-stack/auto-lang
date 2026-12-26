@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1482
-status: drafting
+status: executing
 feature_name: ace-cranelift-config-identity
 author: [Codex]
 created_at: 2026-12-26
@@ -101,6 +101,8 @@ cargo t ace-native ace-aac-gen1 ace-aac-bridge ace-aac-frontend
 ## 9. 复审记录
 
 `stage: new` · `PLAN-1482 r1` · `outcome: pass`（草案已备）· `next: work`（待确认及 1481 合回）。未实施、未实测、未复审。确认时登记批准快照。后续记录首败、重放、分段计时、资源、条件排除及债务。
+
+用户已确认批次 00e2119348 r1。2026-12-26 以已交付 1481 的 master@7f02da7324 为基面，专树 ~/autostack/.wt/lang-1482/auto-lang，分支 plan-1482-dev。材料归已登记 P。当前进入 T-01。
 
 ## 10. 待澄清事项
 
