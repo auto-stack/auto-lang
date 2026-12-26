@@ -141,6 +141,32 @@ IDENTITY_FACADE_DUPLICATES = [
 ]
 SKIP_DIRS = {".git", "target", "node_modules"}
 
+# PLAN-1496 (M7 A1): Pure-Auto M7 module roots (`aav/`, `aa2r/`) and forbidden
+# Rust RACE fallback references. Absent or empty roots pass (0 files); once
+# populated in Batch 1 (1498/1499) onward, any direct fallback to handwritten
+# Rust RACE parser/interpreter/transpiler entry points is a violation.
+M7_MODULE_ROOTS = ("aav", "aa2r")
+M7_FORBIDDEN_RACE_FALLBACKS = [
+    (
+        "race-parser",
+        re.compile(r"\bace_core::source::parser\b|\bace_source_parser\b|\bauto_lang_core::parser\b"),
+    ),
+    (
+        "race-a2x-rust",
+        re.compile(r"\bace_a2x_rust\b|\bace-a2x-rust\b|\bace_a2x_rust_[A-Za-z0-9_]*\b"),
+    ),
+    (
+        "race-av-run",
+        re.compile(
+            r"\bace_av::run\b|\bace_av::eval\b|\bace_av::interpret\b|\bace_av_run_[A-Za-z0-9_]*\b"
+        ),
+    ),
+    (
+        "race-fallback-use",
+        re.compile(r"\buse\s+(?:race|ace_core|ace_av|ace_a2x_rust)\b"),
+    ),
+]
+
 PRODUCT_KINDS = ("normal", "build")
 CLASSES = OrderedDict([
     ("normal", ("normal",)),
@@ -1023,6 +1049,58 @@ def check_identity_reads(report: dict):
     return violations, rows
 
 
+def check_m7_roots(repo: Path):
+    """PLAN-1496: inspect M7 pure-Auto module roots (`aav/`, `aa2r/`) when
+    present, reporting `.at` counts and verifying zero forbidden Rust RACE
+    fallback references in non-comment/non-string code."""
+    violations = []
+    roots = OrderedDict()
+    for root_name in M7_MODULE_ROOTS:
+        root_dir = repo / root_name
+        present = root_dir.is_dir()
+        at_paths: list[Path] = []
+        if present:
+            for base, dirs, files in os.walk(root_dir):
+                dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
+                for name in sorted(files):
+                    if name.endswith(".at"):
+                        at_paths.append(Path(base) / name)
+        total_lines = 0
+        forbidden_count = 0
+        for path in at_paths:
+            rel = norm(path, repo)
+            raw = path.read_text(encoding="utf-8", errors="replace")
+            total_lines += len(raw.splitlines())
+            code, _ = strip_comments_and_strings(raw)
+            for owner, pattern in M7_FORBIDDEN_RACE_FALLBACKS:
+                for hit in pattern.finditer(code):
+                    forbidden_count += 1
+                    end = code.find("\n", hit.start())
+                    if end < 0:
+                        end = len(code)
+                    violations.append(OrderedDict([
+                        ("kind", "m7.race-fallback"),
+                        ("where", f"{rel}:{line_of(code, hit.start())}"),
+                        ("start", rel),
+                        ("end", owner),
+                        ("path", [OrderedDict([
+                            ("from", rel),
+                            ("to", owner),
+                            ("conditions", [{"kind": "source",
+                                             "target": code[hit.start():end].strip()[:160]}]),
+                        ])]),
+                        ("reason", f"M7 pure-Auto root `{root_name}/` must not fall back to Rust RACE `{owner}`"),
+                    ]))
+        roots[root_name] = OrderedDict([
+            ("root", root_name),
+            ("present", present),
+            ("at_files", len(at_paths)),
+            ("lines", total_lines),
+            ("forbidden_references", forbidden_count),
+        ])
+    return violations, OrderedDict([("roots", roots)])
+
+
 # --------------------------------------------------------------------------
 # main
 # --------------------------------------------------------------------------
@@ -1067,6 +1145,8 @@ def main(argv=None):
                              "as the documented invocation)")
     parser.add_argument("--no-cargo", action="store_true")
     parser.add_argument("--no-calls", action="store_true")
+    parser.add_argument("--no-m7-roots", action="store_true",
+                        help="negative control only: skip the M7 aav/aa2r zero-RACE-fallback checks")
     parser.add_argument("--disable-rules", action="append", default=[], metavar="ID",
                         help="negative control only: drop one layering rule")
     args = parser.parse_args(argv)
@@ -1169,6 +1249,12 @@ def main(argv=None):
         violations += check_calls(rows, repo)
         graph["calls"] = OrderedDict([("count", len(rows)), ("rows", rows)])
 
+    # ---- m7_roots (PLAN-1496)
+    if not args.no_m7_roots:
+        m7_violations, m7_facts = check_m7_roots(repo)
+        violations += m7_violations
+        graph["m7_roots"] = m7_facts
+
     if cargo_error:
         status = "unresolved"
     elif violations:
@@ -1238,6 +1324,13 @@ def main(argv=None):
             by_class[row["class"]] = by_class.get(row["class"], 0) + 1
         out.append(f"calls: {graph['calls']['count']} call sites "
                    + ", ".join(f"{k}={v}" for k, v in sorted(by_class.items())))
+    if "m7_roots" in graph:
+        parts = []
+        for root_name, info in graph["m7_roots"]["roots"].items():
+            parts.append(
+                f"{root_name}={info['at_files']} .at ({info['forbidden_references']} forbidden)"
+            )
+        out.append("m7 roots: " + ", ".join(parts))
     def edge_label(edge):
         if "conditions" in edge:
             return "; ".join(c["kind"] + ("" if not c.get("target") else " " + c["target"])
