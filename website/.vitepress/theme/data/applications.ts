@@ -20,7 +20,7 @@ export function applicationCopy(zh: boolean) {
     ],
     resources: '相关资料',
     resourceLead: 'AutoDown 是文档与编辑器的基础；AutoUI 示例页提供界面开发资料。它们与四个主应用分别介绍。',
-    resourceLinks: [['/apps/autodown/', 'AutoDown 与 Jade Garden'], ['/apps/autoui/', 'AutoUI 示例资料']],
+    resourceLinks: [['/os/capabilities', 'AutoOS 系统能力目录'], ['/apps/autodown/', 'AutoDown 与 Jade Garden'], ['/apps/autoui/', 'AutoUI 示例资料']],
     date: '介绍依据当前项目进展整理 · 2026-10-01',
   } : {
     title: 'Auto applications',
@@ -42,7 +42,7 @@ export function applicationCopy(zh: boolean) {
     ],
     resources: 'Related resources',
     resourceLead: 'AutoDown supplies document and editor foundations. AutoUI examples offer interface development material. Both have their own introductions alongside the four main applications.',
-    resourceLinks: [['/apps/autodown/', 'AutoDown and Jade Garden'], ['/apps/autoui/', 'AutoUI example resources']],
+    resourceLinks: [['/os/capabilities', 'AutoOS System Capabilities'], ['/apps/autodown/', 'AutoDown and Jade Garden'], ['/apps/autoui/', 'AutoUI example resources']],
     date: 'Descriptions reflect current project progress · 2026-10-01',
   }
 }

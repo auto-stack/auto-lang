@@ -26,7 +26,7 @@ The captures above move from the desktop to Launcher, games, and a working arran
 
 ## Applications and work tools
 
-`auto-os` organizes the desktop surfaces and application integration. Its launch manifest declares the current application paths, primarily VM execution. Compiled shell and native application generation are separate paths with their own integration requirements.
+`auto-os` organizes the desktop surfaces and application integration. Its launch manifest declares the current application paths, primarily VM execution. Compiled shell and native application generation are separate paths with their own integration requirements. For versioned platform support, providers, limitations, and ACS Studio search terms, see the [System Capabilities directory](/os/capabilities).
 
 The gallery shows AutoEdit, Todo, Calendar, and three games. Separate projects also supply tools such as [AutoShell](/apps/autoshell/), [AutoMusk](/apps/automusk/), and Kanban. Integration and maturity vary by application; a source example is not automatically a fully integrated system application.
 

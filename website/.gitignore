@@ -28,6 +28,10 @@ playwright-report/
 
 # Authored AutoShell sample data (root ignore excludes JSON by default).
 !public/apps/autoshell/examples/users.json
+!content/acs-catalog/
+!content/acs-catalog/**
+!content/acs-catalog/**/*.json
 .vitepress/config/author-source.ts
+.vitepress/theme/data/acs-catalog.generated.ts
 
 /.p723-runtime/

@@ -1,0 +1,21 @@
+{
+  "schema": "acs.website-catalog-manifest/1",
+  "default_version": "0.6.0-rc1",
+  "source_note": "Pinned versioned public snapshots produced by AutoOS PLAN-114 (ACS-16A). Build never reads sibling developer checkouts.",
+  "versions": [
+    {
+      "version": "0.6.0-rc1",
+      "label_en": "v0.6.0-rc1 (Current Candidate)",
+      "label_zh": "v0.6.0-rc1（当前候选）",
+      "file": "v0.6.0-rc1/acs-catalog.public.json",
+      "sha256": "8f6974d912d53be608380566a7707df0ae1610b3a89c78a7c5ba5efab7d13b17"
+    },
+    {
+      "version": "0.5.0",
+      "label_en": "v0.5.0 (Historical)",
+      "label_zh": "v0.5.0（历史版本）",
+      "file": "v0.5.0/acs-catalog.public.json",
+      "sha256": "6a649b4cfcd7be38dfd5c130a795e5984ccfe0cd52c66f6b6b0f7a23ed0c133d"
+    }
+  ]
+}

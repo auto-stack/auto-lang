@@ -1,0 +1,1298 @@
+{
+  "capabilities": [
+    {
+      "app_id": null,
+      "capability_key": "clipboard",
+      "category": "capture",
+      "delivery_model": "platform_delegated",
+      "display_name": {
+        "en": "Clipboard",
+        "zh": "剪贴板"
+      },
+      "legacy_names": [
+        "copy-paste"
+      ],
+      "provider": "auto-ui-platform",
+      "studio_search_terms": [
+        "clipboard",
+        "copy",
+        "paste",
+        "剪贴板",
+        "复制粘贴"
+      ],
+      "summary": {
+        "en": "Platform-delegated copy and paste for text and images.",
+        "zh": "平台代办的文本与图片复制粘贴能力。"
+      },
+      "use_cases": [
+        {
+          "en": "Copy a screenshot and paste into Notes",
+          "zh": "截图后粘贴到笔记"
+        }
+      ]
+    },
+    {
+      "app_id": "auto-get",
+      "capability_key": "downloads",
+      "category": "transfer",
+      "delivery_model": "on_demand_service",
+      "display_name": {
+        "en": "Downloads",
+        "zh": "下载管理"
+      },
+      "legacy_names": [
+        "autoget",
+        "downloads.fpack/1",
+        "downloadsfp"
+      ],
+      "provider": "auto-get",
+      "studio_search_terms": [
+        "AutoGet",
+        "Download Brick",
+        "download",
+        "下载",
+        "后台下载"
+      ],
+      "summary": {
+        "en": "Managed background downloads with embeddable Download Brick and APE status item.",
+        "zh": "受管后台下载，支持可嵌入 Download Brick 与只读 APE 状态项。"
+      },
+      "use_cases": [
+        {
+          "en": "Continue downloading after closing the browser",
+          "zh": "浏览器关闭后继续下载"
+        },
+        {
+          "en": "Reveal a completed download in File Manager",
+          "zh": "下载完成后定位到文件管理器"
+        }
+      ]
+    },
+    {
+      "app_id": "027-file-manager",
+      "capability_key": "file-reveal",
+      "category": "files",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "File Reveal",
+        "zh": "文件定位"
+      },
+      "legacy_names": [
+        "027-file-manager",
+        "explorer-reveal"
+      ],
+      "provider": "auto-explorer",
+      "studio_search_terms": [
+        "explorer",
+        "reveal",
+        "文件定位",
+        "文件管理器"
+      ],
+      "summary": {
+        "en": "Reveal a permitted downloaded or saved file inside File Manager.",
+        "zh": "在文件管理器中定位已获准的下载或保存文件。"
+      },
+      "use_cases": [
+        {
+          "en": "Reveal a completed download in File Manager",
+          "zh": "下载完成后定位到文件管理器"
+        }
+      ]
+    },
+    {
+      "app_id": null,
+      "capability_key": "install",
+      "category": "system",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "Software Install",
+        "zh": "软件安装"
+      },
+      "legacy_names": [
+        "auto.install/1",
+        "automan",
+        "installfp"
+      ],
+      "provider": "auto-man",
+      "studio_search_terms": [
+        "AutoMan",
+        "install",
+        "安装",
+        "软件安装"
+      ],
+      "summary": {
+        "en": "Headless software discovery, static crate integration, and Install Brick.",
+        "zh": "无独立应用的软件检索、Rust 静态库与 Install Brick。"
+      },
+      "use_cases": [
+        {
+          "en": "Install optional capability providers via CLI or embedded Brick",
+          "zh": "通过命令行或嵌入组件安装可选能力提供方"
+        }
+      ]
+    },
+    {
+      "app_id": "015-notes",
+      "capability_key": "notes",
+      "category": "productivity",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "Notes",
+        "zh": "笔记"
+      },
+      "legacy_names": [
+        "autonotes",
+        "notes.fpack/1",
+        "notesfp"
+      ],
+      "provider": "auto-notes",
+      "studio_search_terms": [
+        "AutoNotes",
+        "Notes Brick",
+        "note",
+        "摘录",
+        "笔记"
+      ],
+      "summary": {
+        "en": "Shared note creation, attachment capture, and excerpt editing.",
+        "zh": "跨应用笔记创建、图片附件保存与摘录编辑。"
+      },
+      "use_cases": [
+        {
+          "en": "Save excerpts and screenshots into Notes",
+          "zh": "将摘录与截图保存到笔记"
+        }
+      ]
+    },
+    {
+      "app_id": null,
+      "capability_key": "notifications",
+      "category": "system",
+      "delivery_model": "platform_delegated",
+      "display_name": {
+        "en": "Notifications",
+        "zh": "系统通知"
+      },
+      "legacy_names": [
+        "desktop-notify"
+      ],
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "notify",
+        "提醒",
+        "通知"
+      ],
+      "summary": {
+        "en": "Platform-delegated completion notices with target references only.",
+        "zh": "平台代办的完成通知，仅携带状态与获准目标引用。"
+      },
+      "use_cases": [
+        {
+          "en": "Notify completion without copying private note content",
+          "zh": "仅发送完成状态与目标引用，不复制笔记正文"
+        }
+      ]
+    },
+    {
+      "app_id": "auto-lookup",
+      "capability_key": "quick-lookup",
+      "category": "language",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "Quick Lookup",
+        "zh": "快速查词"
+      },
+      "legacy_names": [
+        "autolookup",
+        "lookupfp",
+        "quick-lookup.fpack/1"
+      ],
+      "provider": "auto-lookup",
+      "studio_search_terms": [
+        "Lookup Brick",
+        "lookup",
+        "划词",
+        "快查",
+        "词典"
+      ],
+      "summary": {
+        "en": "Selection-driven word lookup service and Lookup Brick panel.",
+        "zh": "基于选区的快查服务与可嵌入 Lookup Brick 面板。"
+      },
+      "use_cases": [
+        {
+          "en": "Look up a selected term and save its definition to Notes",
+          "zh": "划词查询并将释义保存到笔记"
+        }
+      ]
+    },
+    {
+      "app_id": null,
+      "capability_key": "screenshot",
+      "category": "capture",
+      "delivery_model": "platform_delegated",
+      "display_name": {
+        "en": "Screenshot",
+        "zh": "截图"
+      },
+      "legacy_names": [
+        "screen-capture"
+      ],
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "screenshot",
+        "截图",
+        "框选截图"
+      ],
+      "summary": {
+        "en": "User-initiated single-shot region capture delegated to the platform.",
+        "zh": "由用户发起、平台代办的单次框选截图。"
+      },
+      "use_cases": [
+        {
+          "en": "Capture a screen region and send to Clipboard and Notes",
+          "zh": "框选截图并经剪贴板存入笔记"
+        }
+      ]
+    },
+    {
+      "app_id": "os-config",
+      "capability_key": "settings",
+      "category": "system",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "System Settings",
+        "zh": "系统设置"
+      },
+      "legacy_names": [
+        "autoos",
+        "os-config"
+      ],
+      "provider": "auto-os-config",
+      "studio_search_terms": [
+        "settings",
+        "系统能力",
+        "系统设置",
+        "配置"
+      ],
+      "summary": {
+        "en": "Offline system capability availability, policies, and deep links to Studio.",
+        "zh": "离线查看本机能力状态、策略与跳转到 ACS Studio。"
+      },
+      "use_cases": [
+        {
+          "en": "Inspect system capability availability offline",
+          "zh": "离线查看系统能力可用性"
+        }
+      ]
+    },
+    {
+      "app_id": "039-syslog",
+      "capability_key": "syslog",
+      "category": "diagnostics",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "System Logs",
+        "zh": "系统日志"
+      },
+      "legacy_names": [
+        "039-syslog",
+        "host-log-ring"
+      ],
+      "provider": "auto-ui-host",
+      "studio_search_terms": [
+        "syslog",
+        "日志",
+        "系统日志",
+        "诊断"
+      ],
+      "summary": {
+        "en": "Host-ring diagnostic log viewer scoped to authorized sessions.",
+        "zh": "受限于已授权会话的宿主环形诊断日志查看。"
+      },
+      "use_cases": [
+        {
+          "en": "Inspect current session logs without exporting sensitive records",
+          "zh": "查看本次会话日志且不导出敏感记录"
+        }
+      ]
+    },
+    {
+      "app_id": "013-todo",
+      "capability_key": "work-items",
+      "category": "productivity",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "Work Items",
+        "zh": "工作项与待办"
+      },
+      "legacy_names": [
+        "autotodo",
+        "todo",
+        "work-items.fpack/1",
+        "workitemsfp"
+      ],
+      "provider": "auto-todo",
+      "studio_search_terms": [
+        "Todo Brick",
+        "todo",
+        "工作项",
+        "待办",
+        "日程"
+      ],
+      "summary": {
+        "en": "Shared tasks and schedule items across apps.",
+        "zh": "跨应用共享的待办任务与日程项。"
+      },
+      "use_cases": [
+        {
+          "en": "Create follow-up tasks from notes",
+          "zh": "从笔记生成待办事项"
+        }
+      ]
+    }
+  ],
+  "data_class": "fixture",
+  "integrity": {
+    "algorithm": "sha256",
+    "content_sha256": "5428ba50fa9d952370713622260c7318b24e0a8cbbb39361296499c3a8882373"
+  },
+  "records": [
+    {
+      "access_mode": "service",
+      "artifact_ref": null,
+      "capability_key": "downloads",
+      "category": "transfer",
+      "contract_version": "downloads.fpack/1",
+      "delivery_model": "on_demand_service",
+      "display_name": {
+        "en": "Downloads",
+        "zh": "下载管理"
+      },
+      "entry": {
+        "app_id": "auto-get",
+        "install_artifact_ref": null,
+        "launch_target": "auto-get",
+        "studio_route": "capability/downloads"
+      },
+      "events_ref": "contracts/downloads/v1/submit.events.json",
+      "evidence_digest": null,
+      "examples": [],
+      "host": "aunix-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "autoget",
+        "downloads.fpack/1",
+        "downloadsfp"
+      ],
+      "limitations": [
+        "Aunix Linux AMD64 verification pending M13 joint acceptance"
+      ],
+      "operation": "submit",
+      "optional_package": null,
+      "params_ref": "contracts/downloads/v1/submit.params.json",
+      "provider": "auto-get",
+      "studio_search_terms": [
+        "AutoGet",
+        "Download Brick",
+        "download",
+        "下载",
+        "后台下载"
+      ],
+      "summary": {
+        "en": "Managed background downloads with embeddable Download Brick and APE status item.",
+        "zh": "受管后台下载，支持可嵌入 Download Brick 与只读 APE 状态项。"
+      },
+      "support_status": "pending_verification",
+      "target_arch": "amd64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc1"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": null,
+      "capability_key": "clipboard",
+      "category": "capture",
+      "contract_version": "autoos.clipboard/1",
+      "delivery_model": "platform_delegated",
+      "display_name": {
+        "en": "Clipboard",
+        "zh": "剪贴板"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "capability/clipboard"
+      },
+      "events_ref": "contracts/clipboard/v1/text.events.json",
+      "evidence_digest": "2000000000000000000000000000000000000000000000000000000000000011",
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "copy-paste"
+      ],
+      "limitations": [
+        "History disabled by default; requires active user focus"
+      ],
+      "operation": "read_write_text",
+      "optional_package": null,
+      "params_ref": "contracts/clipboard/v1/text.params.json",
+      "provider": "auto-ui-platform",
+      "studio_search_terms": [
+        "clipboard",
+        "copy",
+        "paste",
+        "剪贴板",
+        "复制粘贴"
+      ],
+      "summary": {
+        "en": "Platform-delegated copy and paste for text and images.",
+        "zh": "平台代办的文本与图片复制粘贴能力。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc1"
+    },
+    {
+      "access_mode": "ui_brick",
+      "artifact_ref": "artifacts/v0.6.0-rc1/linux-arm64/downloadsfp.atpkg",
+      "capability_key": "downloads",
+      "category": "transfer",
+      "contract_version": "downloads.fpack/1",
+      "delivery_model": "on_demand_service",
+      "display_name": {
+        "en": "Downloads",
+        "zh": "下载管理"
+      },
+      "entry": {
+        "app_id": "auto-get",
+        "install_artifact_ref": null,
+        "launch_target": "auto-get",
+        "studio_route": "capability/downloads"
+      },
+      "events_ref": "contracts/downloads/v1/brick.events.json",
+      "evidence_digest": "2000000000000000000000000000000000000000000000000000000000000002",
+      "examples": [
+        {
+          "contract_version": "downloads.fpack/1",
+          "id": "downloads-brick-embed",
+          "ref": "examples/acs/downloads-brick.json",
+          "title": {
+            "en": "Embed Download Brick",
+            "zh": "嵌入 Download Brick 组件"
+          },
+          "verified": true
+        }
+      ],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "autoget",
+        "downloads.fpack/1",
+        "downloadsfp"
+      ],
+      "limitations": [
+        "Embeds FpDownloadButton, FpDownloadProgress, and FpDownloadList from downloadsfp"
+      ],
+      "operation": "embed_panel",
+      "optional_package": null,
+      "params_ref": "contracts/downloads/v1/brick.params.json",
+      "provider": "auto-get",
+      "studio_search_terms": [
+        "AutoGet",
+        "Download Brick",
+        "download",
+        "下载",
+        "后台下载"
+      ],
+      "summary": {
+        "en": "Managed background downloads with embeddable Download Brick and APE status item.",
+        "zh": "受管后台下载，支持可嵌入 Download Brick 与只读 APE 状态项。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc1"
+    },
+    {
+      "access_mode": "ape",
+      "artifact_ref": "artifacts/v0.6.0-rc1/linux-arm64/downloads-status.ape",
+      "capability_key": "downloads",
+      "category": "transfer",
+      "contract_version": "ape.status-item/1",
+      "delivery_model": "on_demand_service",
+      "display_name": {
+        "en": "Downloads",
+        "zh": "下载管理"
+      },
+      "entry": {
+        "app_id": "auto-get",
+        "install_artifact_ref": null,
+        "launch_target": "auto-get",
+        "studio_route": "capability/downloads"
+      },
+      "events_ref": "contracts/downloads/v1/ape-status.events.json",
+      "evidence_digest": "2000000000000000000000000000000000000000000000000000000000000003",
+      "examples": [
+        {
+          "contract_version": "ape.status-item/1",
+          "id": "downloads-ape-status",
+          "ref": "examples/acs/downloads-ape.json",
+          "title": {
+            "en": "Read-only APE download status item",
+            "zh": "只读 APE 下载状态项"
+          },
+          "verified": true
+        }
+      ],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "autoget",
+        "downloads.fpack/1",
+        "downloadsfp"
+      ],
+      "limitations": [
+        "Read-only status count; requires host ui.render grant and never receives credentials"
+      ],
+      "operation": "status_badge",
+      "optional_package": null,
+      "params_ref": "contracts/downloads/v1/ape-status.params.json",
+      "provider": "auto-scape",
+      "studio_search_terms": [
+        "AutoGet",
+        "Download Brick",
+        "download",
+        "下载",
+        "后台下载"
+      ],
+      "summary": {
+        "en": "Managed background downloads with embeddable Download Brick and APE status item.",
+        "zh": "受管后台下载，支持可嵌入 Download Brick 与只读 APE 状态项。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc1"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "artifacts/v0.6.0-rc1/linux-arm64/downloads-service.tar.zst",
+      "capability_key": "downloads",
+      "category": "transfer",
+      "contract_version": "downloads.fpack/1",
+      "delivery_model": "on_demand_service",
+      "display_name": {
+        "en": "Downloads",
+        "zh": "下载管理"
+      },
+      "entry": {
+        "app_id": "auto-get",
+        "install_artifact_ref": "artifacts/v0.6.0-rc1/linux-arm64/auto-get.tar.zst",
+        "launch_target": "auto-get",
+        "studio_route": "capability/downloads"
+      },
+      "events_ref": "contracts/downloads/v1/submit.events.json",
+      "evidence_digest": "2000000000000000000000000000000000000000000000000000000000000001",
+      "examples": [
+        {
+          "contract_version": "downloads.fpack/1",
+          "id": "downloads-service-submit",
+          "ref": "examples/acs/downloads-service.json",
+          "title": {
+            "en": "Submit download task via Service",
+            "zh": "通过 Service 提交下载任务"
+          },
+          "verified": true
+        }
+      ],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "autoget",
+        "downloads.fpack/1",
+        "downloadsfp"
+      ],
+      "limitations": [
+        "On-demand daemon starts on first download request"
+      ],
+      "operation": "submit",
+      "optional_package": {
+        "artifact_ref": "artifacts/v0.6.0-rc1/linux-arm64/auto-get.tar.zst",
+        "available": true,
+        "name": "auto-get",
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "version": "0.6.0-rc1"
+      },
+      "params_ref": "contracts/downloads/v1/submit.params.json",
+      "provider": "auto-get",
+      "studio_search_terms": [
+        "AutoGet",
+        "Download Brick",
+        "download",
+        "下载",
+        "后台下载"
+      ],
+      "summary": {
+        "en": "Managed background downloads with embeddable Download Brick and APE status item.",
+        "zh": "受管后台下载，支持可嵌入 Download Brick 与只读 APE 状态项。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc1"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": null,
+      "capability_key": "file-reveal",
+      "category": "files",
+      "contract_version": "autoos.file-reveal/1",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "File Reveal",
+        "zh": "文件定位"
+      },
+      "entry": {
+        "app_id": "027-file-manager",
+        "install_artifact_ref": null,
+        "launch_target": "027-file-manager",
+        "studio_route": "capability/file-reveal"
+      },
+      "events_ref": "contracts/file-reveal/v1/reveal.events.json",
+      "evidence_digest": "2000000000000000000000000000000000000000000000000000000000000015",
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "027-file-manager",
+        "explorer-reveal"
+      ],
+      "limitations": [
+        "Requires valid non-expired file reference"
+      ],
+      "operation": "reveal_path",
+      "optional_package": null,
+      "params_ref": "contracts/file-reveal/v1/reveal.params.json",
+      "provider": "auto-explorer",
+      "studio_search_terms": [
+        "explorer",
+        "reveal",
+        "文件定位",
+        "文件管理器"
+      ],
+      "summary": {
+        "en": "Reveal a permitted downloaded or saved file inside File Manager.",
+        "zh": "在文件管理器中定位已获准的下载或保存文件。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc1"
+    },
+    {
+      "access_mode": "static_link",
+      "artifact_ref": "artifacts/v0.6.0-rc1/linux-arm64/auto-man-install.rlib",
+      "capability_key": "install",
+      "category": "system",
+      "contract_version": "auto.install/1",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "Software Install",
+        "zh": "软件安装"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "capability/install"
+      },
+      "events_ref": "contracts/install/v1/search.events.json",
+      "evidence_digest": "2000000000000000000000000000000000000000000000000000000000000010",
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "auto.install/1",
+        "automan",
+        "installfp"
+      ],
+      "limitations": [
+        "Source/Rust crate dependency; standalone store app separate"
+      ],
+      "operation": "search_packages",
+      "optional_package": null,
+      "params_ref": "contracts/install/v1/search.params.json",
+      "provider": "auto-man",
+      "studio_search_terms": [
+        "AutoMan",
+        "install",
+        "安装",
+        "软件安装"
+      ],
+      "summary": {
+        "en": "Headless software discovery, static crate integration, and Install Brick.",
+        "zh": "无独立应用的软件检索、Rust 静态库与 Install Brick。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc1"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": null,
+      "capability_key": "notes",
+      "category": "productivity",
+      "contract_version": "notes.fpack/1",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "Notes",
+        "zh": "笔记"
+      },
+      "entry": {
+        "app_id": "015-notes",
+        "install_artifact_ref": null,
+        "launch_target": "015-notes",
+        "studio_route": "capability/notes"
+      },
+      "events_ref": "contracts/notes/v1/create_note.events.json",
+      "evidence_digest": "2000000000000000000000000000000000000000000000000000000000000005",
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "autonotes",
+        "notes.fpack/1",
+        "notesfp"
+      ],
+      "limitations": [
+        "Requires explicit notes write policy grant"
+      ],
+      "operation": "create_note",
+      "optional_package": {
+        "artifact_ref": null,
+        "available": false,
+        "name": "auto-notes",
+        "sha256": null,
+        "version": "0.6.0-rc1"
+      },
+      "params_ref": "contracts/notes/v1/create_note.params.json",
+      "provider": "auto-notes",
+      "studio_search_terms": [
+        "AutoNotes",
+        "Notes Brick",
+        "note",
+        "摘录",
+        "笔记"
+      ],
+      "summary": {
+        "en": "Shared note creation, attachment capture, and excerpt editing.",
+        "zh": "跨应用笔记创建、图片附件保存与摘录编辑。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc1"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": null,
+      "capability_key": "notifications",
+      "category": "system",
+      "contract_version": "autoos.notifications/1",
+      "delivery_model": "platform_delegated",
+      "display_name": {
+        "en": "Notifications",
+        "zh": "系统通知"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "capability/notifications"
+      },
+      "events_ref": "contracts/notifications/v1/post.events.json",
+      "evidence_digest": "2000000000000000000000000000000000000000000000000000000000000014",
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "desktop-notify"
+      ],
+      "limitations": [
+        "Completion status and approved target references only"
+      ],
+      "operation": "post_notice",
+      "optional_package": null,
+      "params_ref": "contracts/notifications/v1/post.params.json",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "notify",
+        "提醒",
+        "通知"
+      ],
+      "summary": {
+        "en": "Platform-delegated completion notices with target references only.",
+        "zh": "平台代办的完成通知，仅携带状态与获准目标引用。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc1"
+    },
+    {
+      "access_mode": "ui_brick",
+      "artifact_ref": "artifacts/v0.6.0-rc1/linux-arm64/lookupfp.atpkg",
+      "capability_key": "quick-lookup",
+      "category": "language",
+      "contract_version": "quick-lookup.fpack/1",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "Quick Lookup",
+        "zh": "快速查词"
+      },
+      "entry": {
+        "app_id": "auto-lookup",
+        "install_artifact_ref": null,
+        "launch_target": "auto-lookup",
+        "studio_route": "capability/quick-lookup"
+      },
+      "events_ref": "contracts/quick-lookup/v1/brick.events.json",
+      "evidence_digest": "2000000000000000000000000000000000000000000000000000000000000008",
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "autolookup",
+        "lookupfp",
+        "quick-lookup.fpack/1"
+      ],
+      "limitations": [
+        "Embeds FpLookupPanel via lookupfp alias"
+      ],
+      "operation": "embed_panel",
+      "optional_package": null,
+      "params_ref": "contracts/quick-lookup/v1/brick.params.json",
+      "provider": "auto-lookup",
+      "studio_search_terms": [
+        "Lookup Brick",
+        "lookup",
+        "划词",
+        "快查",
+        "词典"
+      ],
+      "summary": {
+        "en": "Selection-driven word lookup service and Lookup Brick panel.",
+        "zh": "基于选区的快查服务与可嵌入 Lookup Brick 面板。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc1"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "artifacts/v0.6.0-rc1/linux-arm64/quick-lookup-service.tar.zst",
+      "capability_key": "quick-lookup",
+      "category": "language",
+      "contract_version": "quick-lookup.fpack/1",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "Quick Lookup",
+        "zh": "快速查词"
+      },
+      "entry": {
+        "app_id": "auto-lookup",
+        "install_artifact_ref": null,
+        "launch_target": "auto-lookup",
+        "studio_route": "capability/quick-lookup"
+      },
+      "events_ref": "contracts/quick-lookup/v1/query.events.json",
+      "evidence_digest": "2000000000000000000000000000000000000000000000000000000000000007",
+      "examples": [
+        {
+          "contract_version": "quick-lookup.fpack/1",
+          "id": "lookup-service-query",
+          "ref": "examples/acs/lookup-service.json",
+          "title": {
+            "en": "Query Quick Lookup service",
+            "zh": "调用快查服务"
+          },
+          "verified": true
+        }
+      ],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "autolookup",
+        "lookupfp",
+        "quick-lookup.fpack/1"
+      ],
+      "limitations": [
+        "Selection bridge requires explicit user lookup trigger"
+      ],
+      "operation": "lookup_term",
+      "optional_package": null,
+      "params_ref": "contracts/quick-lookup/v1/query.params.json",
+      "provider": "auto-lookup",
+      "studio_search_terms": [
+        "Lookup Brick",
+        "lookup",
+        "划词",
+        "快查",
+        "词典"
+      ],
+      "summary": {
+        "en": "Selection-driven word lookup service and Lookup Brick panel.",
+        "zh": "基于选区的快查服务与可嵌入 Lookup Brick 面板。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc1"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": null,
+      "capability_key": "screenshot",
+      "category": "capture",
+      "contract_version": "autoos.screenshot/1",
+      "delivery_model": "platform_delegated",
+      "display_name": {
+        "en": "Screenshot",
+        "zh": "截图"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "capability/screenshot"
+      },
+      "events_ref": "contracts/screenshot/v1/capture.events.json",
+      "evidence_digest": "2000000000000000000000000000000000000000000000000000000000000012",
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "screen-capture"
+      ],
+      "limitations": [
+        "Single-shot user portal selection only; no background capture"
+      ],
+      "operation": "capture_region",
+      "optional_package": null,
+      "params_ref": "contracts/screenshot/v1/capture.params.json",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "screenshot",
+        "截图",
+        "框选截图"
+      ],
+      "summary": {
+        "en": "User-initiated single-shot region capture delegated to the platform.",
+        "zh": "由用户发起、平台代办的单次框选截图。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc1"
+    },
+    {
+      "access_mode": "dynamic_link",
+      "artifact_ref": "artifacts/v0.6.0-rc1/linux-arm64/libauto_os_config_back.so",
+      "capability_key": "settings",
+      "category": "system",
+      "contract_version": "autoos.settings/1",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "System Settings",
+        "zh": "系统设置"
+      },
+      "entry": {
+        "app_id": "os-config",
+        "install_artifact_ref": null,
+        "launch_target": "os-config",
+        "studio_route": "capability/settings"
+      },
+      "events_ref": "contracts/settings/v1/inspect.events.json",
+      "evidence_digest": "2000000000000000000000000000000000000000000000000000000000000009",
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "host_only",
+      "legacy_names": [
+        "autoos",
+        "os-config"
+      ],
+      "limitations": [
+        "Host-only cdylib; no standalone third-party SDK"
+      ],
+      "operation": "inspect_capabilities",
+      "optional_package": null,
+      "params_ref": "contracts/settings/v1/inspect.params.json",
+      "provider": "auto-os-config",
+      "studio_search_terms": [
+        "settings",
+        "系统能力",
+        "系统设置",
+        "配置"
+      ],
+      "summary": {
+        "en": "Offline system capability availability, policies, and deep links to Studio.",
+        "zh": "离线查看本机能力状态、策略与跳转到 ACS Studio。"
+      },
+      "support_status": "host_only",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc1"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": null,
+      "capability_key": "syslog",
+      "category": "diagnostics",
+      "contract_version": "autoos.syslog/1",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "System Logs",
+        "zh": "系统日志"
+      },
+      "entry": {
+        "app_id": "039-syslog",
+        "install_artifact_ref": null,
+        "launch_target": "039-syslog",
+        "studio_route": "capability/syslog"
+      },
+      "events_ref": "contracts/syslog/v1/ring.events.json",
+      "evidence_digest": "2000000000000000000000000000000000000000000000000000000000000013",
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "host_only",
+      "legacy_names": [
+        "039-syslog",
+        "host-log-ring"
+      ],
+      "limitations": [
+        "Current session ring only; export requires elevated authorization"
+      ],
+      "operation": "read_session_ring",
+      "optional_package": null,
+      "params_ref": "contracts/syslog/v1/ring.params.json",
+      "provider": "auto-ui-host",
+      "studio_search_terms": [
+        "syslog",
+        "日志",
+        "系统日志",
+        "诊断"
+      ],
+      "summary": {
+        "en": "Host-ring diagnostic log viewer scoped to authorized sessions.",
+        "zh": "受限于已授权会话的宿主环形诊断日志查看。"
+      },
+      "support_status": "host_only",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc1"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": null,
+      "capability_key": "work-items",
+      "category": "productivity",
+      "contract_version": "work-items.fpack/1",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "Work Items",
+        "zh": "工作项与待办"
+      },
+      "entry": {
+        "app_id": "013-todo",
+        "install_artifact_ref": null,
+        "launch_target": "013-todo",
+        "studio_route": "capability/work-items"
+      },
+      "events_ref": "contracts/work-items/v1/list_items.events.json",
+      "evidence_digest": "2000000000000000000000000000000000000000000000000000000000000006",
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "autotodo",
+        "todo",
+        "work-items.fpack/1",
+        "workitemsfp"
+      ],
+      "limitations": [
+        "Scoped per caller principal"
+      ],
+      "operation": "list_items",
+      "optional_package": {
+        "artifact_ref": null,
+        "available": false,
+        "name": "auto-todo",
+        "sha256": null,
+        "version": "0.6.0-rc1"
+      },
+      "params_ref": "contracts/work-items/v1/list_items.params.json",
+      "provider": "auto-todo",
+      "studio_search_terms": [
+        "Todo Brick",
+        "todo",
+        "工作项",
+        "待办",
+        "日程"
+      ],
+      "summary": {
+        "en": "Shared tasks and schedule items across apps.",
+        "zh": "跨应用共享的待办任务与日程项。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc1"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "artifacts/v0.6.0-rc1/windows-amd64/downloads-service.zip",
+      "capability_key": "downloads",
+      "category": "transfer",
+      "contract_version": "downloads.fpack/1",
+      "delivery_model": "on_demand_service",
+      "display_name": {
+        "en": "Downloads",
+        "zh": "下载管理"
+      },
+      "entry": {
+        "app_id": "auto-get",
+        "install_artifact_ref": "artifacts/v0.6.0-rc1/windows-amd64/auto-get.zip",
+        "launch_target": "auto-get",
+        "studio_route": "capability/downloads"
+      },
+      "events_ref": "contracts/downloads/v1/submit.events.json",
+      "evidence_digest": "2000000000000000000000000000000000000000000000000000000000000004",
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "autoget",
+        "downloads.fpack/1",
+        "downloadsfp"
+      ],
+      "limitations": [
+        "On-demand daemon starts on first download request"
+      ],
+      "operation": "submit",
+      "optional_package": {
+        "artifact_ref": "artifacts/v0.6.0-rc1/windows-amd64/auto-get.zip",
+        "available": true,
+        "name": "auto-get",
+        "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "version": "0.6.0-rc1"
+      },
+      "params_ref": "contracts/downloads/v1/submit.params.json",
+      "provider": "auto-get",
+      "studio_search_terms": [
+        "AutoGet",
+        "Download Brick",
+        "download",
+        "下载",
+        "后台下载"
+      ],
+      "summary": {
+        "en": "Managed background downloads with embeddable Download Brick and APE status item.",
+        "zh": "受管后台下载，支持可嵌入 Download Brick 与只读 APE 状态项。"
+      },
+      "support_status": "supported",
+      "target_arch": "amd64",
+      "target_os": "windows",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc1"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": null,
+      "capability_key": "screenshot",
+      "category": "capture",
+      "contract_version": "autoos.screenshot/1",
+      "delivery_model": "platform_delegated",
+      "display_name": {
+        "en": "Screenshot",
+        "zh": "截图"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "capability/screenshot"
+      },
+      "events_ref": "contracts/screenshot/v1/capture.events.json",
+      "evidence_digest": null,
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "screen-capture"
+      ],
+      "limitations": [
+        "Single-shot user confirmation required"
+      ],
+      "operation": "capture_region",
+      "optional_package": null,
+      "params_ref": "contracts/screenshot/v1/capture.params.json",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "screenshot",
+        "截图",
+        "框选截图"
+      ],
+      "summary": {
+        "en": "User-initiated single-shot region capture delegated to the platform.",
+        "zh": "由用户发起、平台代办的单次框选截图。"
+      },
+      "support_status": "pending_verification",
+      "target_arch": "amd64",
+      "target_os": "windows",
+      "unsupported_reason": null,
+      "version": "0.6.0-rc1"
+    }
+  ],
+  "release": {
+    "targets": [
+      {
+        "host": "aunix-desktop",
+        "target_arch": "amd64",
+        "target_os": "linux"
+      },
+      {
+        "host": "ace-desktop",
+        "target_arch": "arm64",
+        "target_os": "linux"
+      },
+      {
+        "host": "ace-desktop",
+        "target_arch": "amd64",
+        "target_os": "windows"
+      }
+    ],
+    "version": "0.6.0-rc1"
+  },
+  "schema": "acs.catalog.public/1"
+}

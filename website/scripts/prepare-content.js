@@ -10,6 +10,7 @@ import path from 'path'
 import { spawnSync } from 'child_process'
 import { fileURLToPath } from 'url'
 import { DOCS_HUB, BOOKS as LEARNING_BOOKS, localeHref } from '../content/learning-navigation.mjs'
+import { prepareAcsCatalog } from './acs-catalog.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const WEBSITE_ROOT = path.resolve(__dirname, '..')
@@ -1492,6 +1493,13 @@ function main() {
   writeSidebarConfig('docs-zh', docsSidebarZh)
   writeBooksSidebarConfigs('en', booksEn.sidebar, booksEn.byBook)
   writeBooksSidebarConfigs('zh', booksZh.sidebar, booksZh.byBook)
+
+  // PLAN-1465 (ACS-16C): Verify and generate versioned ACS capability catalog data
+  console.log('\nPreparing ACS capability catalog...')
+  const acsInputDir = process.env.AUTO_ACS_CATALOG_DIR || path.join(WEBSITE_ROOT, 'content', 'acs-catalog')
+  const acsOutFile = path.join(WEBSITE_ROOT, '.vitepress', 'theme', 'data', 'acs-catalog.generated.ts')
+  const acsBundle = prepareAcsCatalog({ inputDir: acsInputDir, outputFile: acsOutFile })
+  console.log(`  Generated ACS catalog: ${acsBundle.versions.map((v) => `${v.version}(${v.items.length})`).join(', ')}`)
 
   // PLAN-718 T-03：作者源映射（docs/books 拷贝 + site 手工页）。
   collectSiteAuthorSource()

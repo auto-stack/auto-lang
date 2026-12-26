@@ -1,0 +1,808 @@
+{
+  "capabilities": [
+    {
+      "app_id": null,
+      "capability_key": "clipboard",
+      "category": "capture",
+      "delivery_model": "platform_delegated",
+      "display_name": {
+        "en": "Clipboard",
+        "zh": "剪贴板"
+      },
+      "legacy_names": [
+        "copy-paste"
+      ],
+      "provider": "auto-ui-platform",
+      "studio_search_terms": [
+        "clipboard",
+        "copy",
+        "paste",
+        "剪贴板",
+        "复制粘贴"
+      ],
+      "summary": {
+        "en": "Platform-delegated copy and paste for text and images.",
+        "zh": "平台代办的文本与图片复制粘贴能力。"
+      },
+      "use_cases": [
+        {
+          "en": "Copy a screenshot and paste into Notes",
+          "zh": "截图后粘贴到笔记"
+        }
+      ]
+    },
+    {
+      "app_id": "auto-get",
+      "capability_key": "downloads",
+      "category": "transfer",
+      "delivery_model": "on_demand_service",
+      "display_name": {
+        "en": "Downloads",
+        "zh": "下载管理"
+      },
+      "legacy_names": [
+        "autoget",
+        "downloads.fpack/1",
+        "downloadsfp"
+      ],
+      "provider": "auto-get",
+      "studio_search_terms": [
+        "AutoGet",
+        "download",
+        "下载",
+        "后台下载"
+      ],
+      "summary": {
+        "en": "Managed background downloads that survive caller window exit.",
+        "zh": "受管后台下载，调用方窗口关闭后继续执行。"
+      },
+      "use_cases": [
+        {
+          "en": "Continue downloading after closing the browser",
+          "zh": "浏览器关闭后继续下载"
+        }
+      ]
+    },
+    {
+      "app_id": null,
+      "capability_key": "install",
+      "category": "system",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "Software Install",
+        "zh": "软件安装"
+      },
+      "legacy_names": [
+        "auto.install/1",
+        "automan",
+        "installfp"
+      ],
+      "provider": "auto-man",
+      "studio_search_terms": [
+        "AutoMan",
+        "install",
+        "安装",
+        "软件安装"
+      ],
+      "summary": {
+        "en": "Headless software discovery and installation without requiring a standalone store app.",
+        "zh": "无需独立商店应用的软件检索与安装核心。"
+      },
+      "use_cases": [
+        {
+          "en": "Install optional capability providers via CLI or embedded Brick",
+          "zh": "通过命令行或嵌入组件安装可选能力提供方"
+        }
+      ]
+    },
+    {
+      "app_id": "015-notes",
+      "capability_key": "notes",
+      "category": "productivity",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "Notes",
+        "zh": "笔记"
+      },
+      "legacy_names": [
+        "autonotes",
+        "notes.fpack/1",
+        "notesfp"
+      ],
+      "provider": "auto-notes",
+      "studio_search_terms": [
+        "AutoNotes",
+        "note",
+        "摘录",
+        "笔记"
+      ],
+      "summary": {
+        "en": "Shared note creation and excerpt editing.",
+        "zh": "跨应用笔记创建与摘录编辑。"
+      },
+      "use_cases": [
+        {
+          "en": "Save excerpts from a reader into Notes",
+          "zh": "从阅读器保存摘录到笔记"
+        }
+      ]
+    },
+    {
+      "app_id": null,
+      "capability_key": "screenshot",
+      "category": "capture",
+      "delivery_model": "platform_delegated",
+      "display_name": {
+        "en": "Screenshot",
+        "zh": "截图"
+      },
+      "legacy_names": [
+        "screen-capture"
+      ],
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "screenshot",
+        "截图",
+        "框选截图"
+      ],
+      "summary": {
+        "en": "User-initiated single-shot region capture delegated to the platform.",
+        "zh": "由用户发起、平台代办的单次框选截图。"
+      },
+      "use_cases": [
+        {
+          "en": "Capture a screen region with explicit user confirmation",
+          "zh": "经用户确认后框选截取屏幕区域"
+        }
+      ]
+    },
+    {
+      "app_id": "os-config",
+      "capability_key": "settings",
+      "category": "system",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "System Settings",
+        "zh": "系统设置"
+      },
+      "legacy_names": [
+        "autoos",
+        "os-config"
+      ],
+      "provider": "auto-os-config",
+      "studio_search_terms": [
+        "settings",
+        "系统设置",
+        "配置"
+      ],
+      "summary": {
+        "en": "Read-only system configuration and policy inspection.",
+        "zh": "系统配置与策略检查入口。"
+      },
+      "use_cases": [
+        {
+          "en": "Inspect system capability availability offline",
+          "zh": "离线查看系统能力可用性"
+        }
+      ]
+    },
+    {
+      "app_id": "039-syslog",
+      "capability_key": "syslog",
+      "category": "diagnostics",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "System Logs",
+        "zh": "系统日志"
+      },
+      "legacy_names": [
+        "039-syslog",
+        "host-log-ring"
+      ],
+      "provider": "auto-ui-host",
+      "studio_search_terms": [
+        "syslog",
+        "日志",
+        "系统日志",
+        "诊断"
+      ],
+      "summary": {
+        "en": "Host-ring diagnostic log viewer scoped to authorized sessions.",
+        "zh": "受限于已授权会话的宿主环形诊断日志查看。"
+      },
+      "use_cases": [
+        {
+          "en": "Inspect current session logs without exporting sensitive records",
+          "zh": "查看本次会话日志且不导出敏感记录"
+        }
+      ]
+    },
+    {
+      "app_id": "013-todo",
+      "capability_key": "work-items",
+      "category": "productivity",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "Work Items",
+        "zh": "工作项与待办"
+      },
+      "legacy_names": [
+        "autotodo",
+        "todo",
+        "work-items.fpack/1",
+        "workitemsfp"
+      ],
+      "provider": "auto-todo",
+      "studio_search_terms": [
+        "todo",
+        "工作项",
+        "待办",
+        "日程"
+      ],
+      "summary": {
+        "en": "Shared tasks and schedule items across apps.",
+        "zh": "跨应用共享的待办任务与日程项。"
+      },
+      "use_cases": [
+        {
+          "en": "Create follow-up tasks from notes",
+          "zh": "从笔记生成待办事项"
+        }
+      ]
+    }
+  ],
+  "data_class": "fixture",
+  "integrity": {
+    "algorithm": "sha256",
+    "content_sha256": "dae3867a2bef554968a1868d87cd2ea2517235dd27bab565457af73a24768ab8"
+  },
+  "records": [
+    {
+      "access_mode": "service",
+      "artifact_ref": null,
+      "capability_key": "clipboard",
+      "category": "capture",
+      "contract_version": "autoos.clipboard/1",
+      "delivery_model": "platform_delegated",
+      "display_name": {
+        "en": "Clipboard",
+        "zh": "剪贴板"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "capability/clipboard"
+      },
+      "events_ref": "contracts/clipboard/v1/text.events.json",
+      "evidence_digest": "1000000000000000000000000000000000000000000000000000000000000006",
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "copy-paste"
+      ],
+      "limitations": [
+        "History disabled by default; requires active user focus"
+      ],
+      "operation": "read_write_text",
+      "optional_package": null,
+      "params_ref": "contracts/clipboard/v1/text.params.json",
+      "provider": "auto-ui-platform",
+      "studio_search_terms": [
+        "clipboard",
+        "copy",
+        "paste",
+        "剪贴板",
+        "复制粘贴"
+      ],
+      "summary": {
+        "en": "Platform-delegated copy and paste for text and images.",
+        "zh": "平台代办的文本与图片复制粘贴能力。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.5.0"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "artifacts/v0.5.0/linux-arm64/downloads-service.tar.zst",
+      "capability_key": "downloads",
+      "category": "transfer",
+      "contract_version": "downloads.fpack/1",
+      "delivery_model": "on_demand_service",
+      "display_name": {
+        "en": "Downloads",
+        "zh": "下载管理"
+      },
+      "entry": {
+        "app_id": "auto-get",
+        "install_artifact_ref": null,
+        "launch_target": "auto-get",
+        "studio_route": "capability/downloads"
+      },
+      "events_ref": "contracts/downloads/v1/submit.events.json",
+      "evidence_digest": "1000000000000000000000000000000000000000000000000000000000000001",
+      "examples": [
+        {
+          "contract_version": "downloads.fpack/1",
+          "id": "downloads-submit-v05",
+          "ref": "examples/acs/downloads-submit.json",
+          "title": {
+            "en": "Submit managed download",
+            "zh": "提交受管下载任务"
+          },
+          "verified": true
+        }
+      ],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "autoget",
+        "downloads.fpack/1",
+        "downloadsfp"
+      ],
+      "limitations": [
+        "On-demand daemon starts on first download request"
+      ],
+      "operation": "submit",
+      "optional_package": null,
+      "params_ref": "contracts/downloads/v1/submit.params.json",
+      "provider": "auto-get",
+      "studio_search_terms": [
+        "AutoGet",
+        "download",
+        "下载",
+        "后台下载"
+      ],
+      "summary": {
+        "en": "Managed background downloads that survive caller window exit.",
+        "zh": "受管后台下载，调用方窗口关闭后继续执行。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.5.0"
+    },
+    {
+      "access_mode": "static_link",
+      "artifact_ref": "artifacts/v0.5.0/linux-arm64/auto-man-install.rlib",
+      "capability_key": "install",
+      "category": "system",
+      "contract_version": "auto.install/1",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "Software Install",
+        "zh": "软件安装"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "capability/install"
+      },
+      "events_ref": "contracts/install/v1/search.events.json",
+      "evidence_digest": "1000000000000000000000000000000000000000000000000000000000000005",
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "auto.install/1",
+        "automan",
+        "installfp"
+      ],
+      "limitations": [
+        "No standalone store desktop app in v0.5"
+      ],
+      "operation": "search_packages",
+      "optional_package": null,
+      "params_ref": "contracts/install/v1/search.params.json",
+      "provider": "auto-man",
+      "studio_search_terms": [
+        "AutoMan",
+        "install",
+        "安装",
+        "软件安装"
+      ],
+      "summary": {
+        "en": "Headless software discovery and installation without requiring a standalone store app.",
+        "zh": "无需独立商店应用的软件检索与安装核心。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.5.0"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": null,
+      "capability_key": "notes",
+      "category": "productivity",
+      "contract_version": "notes.fpack/1",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "Notes",
+        "zh": "笔记"
+      },
+      "entry": {
+        "app_id": "015-notes",
+        "install_artifact_ref": null,
+        "launch_target": "015-notes",
+        "studio_route": "capability/notes"
+      },
+      "events_ref": "contracts/notes/v1/create_note.events.json",
+      "evidence_digest": "1000000000000000000000000000000000000000000000000000000000000003",
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "autonotes",
+        "notes.fpack/1",
+        "notesfp"
+      ],
+      "limitations": [
+        "Requires explicit notes write policy grant"
+      ],
+      "operation": "create_note",
+      "optional_package": {
+        "artifact_ref": null,
+        "available": false,
+        "name": "auto-notes",
+        "sha256": null,
+        "version": "0.5.0"
+      },
+      "params_ref": "contracts/notes/v1/create_note.params.json",
+      "provider": "auto-notes",
+      "studio_search_terms": [
+        "AutoNotes",
+        "note",
+        "摘录",
+        "笔记"
+      ],
+      "summary": {
+        "en": "Shared note creation and excerpt editing.",
+        "zh": "跨应用笔记创建与摘录编辑。"
+      },
+      "support_status": "supported",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.5.0"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": null,
+      "capability_key": "screenshot",
+      "category": "capture",
+      "contract_version": "autoos.screenshot/1",
+      "delivery_model": "platform_delegated",
+      "display_name": {
+        "en": "Screenshot",
+        "zh": "截图"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "capability/screenshot"
+      },
+      "events_ref": "contracts/screenshot/v1/capture.events.json",
+      "evidence_digest": "1000000000000000000000000000000000000000000000000000000000000007",
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "preview",
+      "legacy_names": [
+        "screen-capture"
+      ],
+      "limitations": [
+        "Single-shot user portal selection only; no background capture"
+      ],
+      "operation": "capture_region",
+      "optional_package": null,
+      "params_ref": "contracts/screenshot/v1/capture.params.json",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "screenshot",
+        "截图",
+        "框选截图"
+      ],
+      "summary": {
+        "en": "User-initiated single-shot region capture delegated to the platform.",
+        "zh": "由用户发起、平台代办的单次框选截图。"
+      },
+      "support_status": "preview",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.5.0"
+    },
+    {
+      "access_mode": "dynamic_link",
+      "artifact_ref": "artifacts/v0.5.0/linux-arm64/libauto_os_config_back.so",
+      "capability_key": "settings",
+      "category": "system",
+      "contract_version": "autoos.settings/1",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "System Settings",
+        "zh": "系统设置"
+      },
+      "entry": {
+        "app_id": "os-config",
+        "install_artifact_ref": null,
+        "launch_target": "os-config",
+        "studio_route": "capability/settings"
+      },
+      "events_ref": "contracts/settings/v1/inspect.events.json",
+      "evidence_digest": "1000000000000000000000000000000000000000000000000000000000000004",
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "host_only",
+      "legacy_names": [
+        "autoos",
+        "os-config"
+      ],
+      "limitations": [
+        "Host-only cdylib; no standalone third-party SDK"
+      ],
+      "operation": "inspect_capabilities",
+      "optional_package": null,
+      "params_ref": "contracts/settings/v1/inspect.params.json",
+      "provider": "auto-os-config",
+      "studio_search_terms": [
+        "settings",
+        "系统设置",
+        "配置"
+      ],
+      "summary": {
+        "en": "Read-only system configuration and policy inspection.",
+        "zh": "系统配置与策略检查入口。"
+      },
+      "support_status": "host_only",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.5.0"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": null,
+      "capability_key": "syslog",
+      "category": "diagnostics",
+      "contract_version": "autoos.syslog/1",
+      "delivery_model": "builtin",
+      "display_name": {
+        "en": "System Logs",
+        "zh": "系统日志"
+      },
+      "entry": {
+        "app_id": "039-syslog",
+        "install_artifact_ref": null,
+        "launch_target": "039-syslog",
+        "studio_route": "capability/syslog"
+      },
+      "events_ref": "contracts/syslog/v1/ring.events.json",
+      "evidence_digest": "1000000000000000000000000000000000000000000000000000000000000008",
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "host_only",
+      "legacy_names": [
+        "039-syslog",
+        "host-log-ring"
+      ],
+      "limitations": [
+        "Current session ring only; export requires elevated authorization"
+      ],
+      "operation": "read_session_ring",
+      "optional_package": null,
+      "params_ref": "contracts/syslog/v1/ring.params.json",
+      "provider": "auto-ui-host",
+      "studio_search_terms": [
+        "syslog",
+        "日志",
+        "系统日志",
+        "诊断"
+      ],
+      "summary": {
+        "en": "Host-ring diagnostic log viewer scoped to authorized sessions.",
+        "zh": "受限于已授权会话的宿主环形诊断日志查看。"
+      },
+      "support_status": "host_only",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.5.0"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": null,
+      "capability_key": "work-items",
+      "category": "productivity",
+      "contract_version": "work-items.fpack/1",
+      "delivery_model": "optional_install",
+      "display_name": {
+        "en": "Work Items",
+        "zh": "工作项与待办"
+      },
+      "entry": {
+        "app_id": "013-todo",
+        "install_artifact_ref": null,
+        "launch_target": "013-todo",
+        "studio_route": "capability/work-items"
+      },
+      "events_ref": "contracts/work-items/v1/list_items.events.json",
+      "evidence_digest": null,
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "autotodo",
+        "todo",
+        "work-items.fpack/1",
+        "workitemsfp"
+      ],
+      "limitations": [
+        "Persistence backend pending v0.6 verification"
+      ],
+      "operation": "list_items",
+      "optional_package": {
+        "artifact_ref": null,
+        "available": false,
+        "name": "auto-todo",
+        "sha256": null,
+        "version": "0.5.0"
+      },
+      "params_ref": "contracts/work-items/v1/list_items.params.json",
+      "provider": "auto-todo",
+      "studio_search_terms": [
+        "todo",
+        "工作项",
+        "待办",
+        "日程"
+      ],
+      "summary": {
+        "en": "Shared tasks and schedule items across apps.",
+        "zh": "跨应用共享的待办任务与日程项。"
+      },
+      "support_status": "pending_verification",
+      "target_arch": "arm64",
+      "target_os": "linux",
+      "unsupported_reason": null,
+      "version": "0.5.0"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": "artifacts/v0.5.0/windows-amd64/downloads-service.zip",
+      "capability_key": "downloads",
+      "category": "transfer",
+      "contract_version": "downloads.fpack/1",
+      "delivery_model": "on_demand_service",
+      "display_name": {
+        "en": "Downloads",
+        "zh": "下载管理"
+      },
+      "entry": {
+        "app_id": "auto-get",
+        "install_artifact_ref": "artifacts/v0.5.0/windows-amd64/auto-get.zip",
+        "launch_target": "auto-get",
+        "studio_route": "capability/downloads"
+      },
+      "events_ref": "contracts/downloads/v1/submit.events.json",
+      "evidence_digest": "1000000000000000000000000000000000000000000000000000000000000002",
+      "examples": [
+        {
+          "contract_version": "downloads.fpack/1",
+          "id": "downloads-submit-v05",
+          "ref": "examples/acs/downloads-submit.json",
+          "title": {
+            "en": "Submit managed download",
+            "zh": "提交受管下载任务"
+          },
+          "verified": true
+        }
+      ],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "autoget",
+        "downloads.fpack/1",
+        "downloadsfp"
+      ],
+      "limitations": [
+        "On-demand daemon starts on first download request"
+      ],
+      "operation": "submit",
+      "optional_package": {
+        "artifact_ref": "artifacts/v0.5.0/windows-amd64/auto-get.zip",
+        "available": true,
+        "name": "auto-get",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "version": "0.5.0"
+      },
+      "params_ref": "contracts/downloads/v1/submit.params.json",
+      "provider": "auto-get",
+      "studio_search_terms": [
+        "AutoGet",
+        "download",
+        "下载",
+        "后台下载"
+      ],
+      "summary": {
+        "en": "Managed background downloads that survive caller window exit.",
+        "zh": "受管后台下载，调用方窗口关闭后继续执行。"
+      },
+      "support_status": "supported",
+      "target_arch": "amd64",
+      "target_os": "windows",
+      "unsupported_reason": null,
+      "version": "0.5.0"
+    },
+    {
+      "access_mode": "service",
+      "artifact_ref": null,
+      "capability_key": "screenshot",
+      "category": "capture",
+      "contract_version": "autoos.screenshot/1",
+      "delivery_model": "platform_delegated",
+      "display_name": {
+        "en": "Screenshot",
+        "zh": "截图"
+      },
+      "entry": {
+        "app_id": null,
+        "install_artifact_ref": null,
+        "launch_target": null,
+        "studio_route": "capability/screenshot"
+      },
+      "events_ref": "contracts/screenshot/v1/capture.events.json",
+      "evidence_digest": null,
+      "examples": [],
+      "host": "ace-desktop",
+      "interface_tier": "general",
+      "legacy_names": [
+        "screen-capture"
+      ],
+      "limitations": [
+        "Not provided on Windows in v0.5.0"
+      ],
+      "operation": "capture_region",
+      "optional_package": null,
+      "params_ref": "contracts/screenshot/v1/capture.params.json",
+      "provider": "auto-os-desktop",
+      "studio_search_terms": [
+        "screenshot",
+        "截图",
+        "框选截图"
+      ],
+      "summary": {
+        "en": "User-initiated single-shot region capture delegated to the platform.",
+        "zh": "由用户发起、平台代办的单次框选截图。"
+      },
+      "support_status": "unsupported",
+      "target_arch": "amd64",
+      "target_os": "windows",
+      "unsupported_reason": "Windows region capture adapter scheduled for v0.6",
+      "version": "0.5.0"
+    }
+  ],
+  "release": {
+    "targets": [
+      {
+        "host": "ace-desktop",
+        "target_arch": "arm64",
+        "target_os": "linux"
+      },
+      {
+        "host": "ace-desktop",
+        "target_arch": "amd64",
+        "target_os": "windows"
+      }
+    ],
+    "version": "0.5.0"
+  },
+  "schema": "acs.catalog.public/1"
+}

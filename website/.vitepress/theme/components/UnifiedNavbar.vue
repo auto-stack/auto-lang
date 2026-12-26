@@ -41,7 +41,14 @@ const groups = computed(() =>
 const topLeaves = computed(() => NAV_TOP_LEAVES.map((i) => localize(i, zh.value)))
 const highlight = computed(() => localize(NAV_HIGHLIGHT, zh.value))
 
-const langSwitchHref = computed(() => switchLocaleHref(route.path, !zh.value))
+const langSwitchHref = computed(() => {
+  const base = switchLocaleHref(route.path, !zh.value)
+  if (typeof window !== 'undefined' && window.location.search) {
+    const [p, h] = base.split('#')
+    return p + window.location.search + (h ? '#' + h : '')
+  }
+  return base
+})
 const langSwitchLabel = computed(() => (zh.value ? 'English' : '中文'))
 
 const { isDark, toggle } = useDarkMode()

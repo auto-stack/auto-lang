@@ -52,3 +52,9 @@ DesktopShowcase 在 OS 与 v0.5 共用六张完整原图，按浅/深桌面、�
 ## 网页截图传输（PLAN-769）
 
 六卡保持截图内容、原尺寸/比例与捕获日期，网页图/放大图使用轻量WebP（单图<1MB）；保留PNG原始资产及显式原图下载链接，来源说明中的原图尺寸不表示默认下载PNG。隐藏放大窗口不挂载图片，打开后按需显示压缩图、关闭后卸载；不因提供原图下载而预先请求原图。
+
+## 版本化双语系统能力目录（PLAN-1465 / ACS-16C）
+
+- 双语入口 `/os/capabilities` 与 `/zh/os/capabilities` 从 `/os`、`/zh/os`、`/apps` 与 `/zh/apps` 往返连通，并保留稳定锚点 `#cap-<capability_key>` 及查询参数（`v`、`platform`、`cat`、`cap`）。语言切换保留当前版本、平台、类别与选中能力；历史版本（如 `?v=0.5.0`）直达时保持原版本，不自动替换为最新。
+- 构建输入固定于 `website/content/acs-catalog/manifest.json` 及其版本化 `acs.catalog.public/1` 公开快照，由 `website/scripts/prepare-content.js` 调用 `website/scripts/acs-catalog.mjs` 在构建前核验文件 SHA-256、规范 `content_sha256`、版本绑定、九元组唯一性与隐私边界，生成 `.vitepress/theme/data/acs-catalog.generated.ts`。构建绝不隐式读取开发者兄弟检出；任何缺件、版本替换、摘要损坏或私有字段/路径均阻止发布并保留既有有效产物。
+- 仅在快照显式声明可用正式制品（`optional_package.available === true`）时展示安装入口；`preview` 与 `host_only` 接口单独标识，不得标成通用支持。页面静态生成可读，浏览时零本机探测。验证入口：`website/tests/acs-catalog-input.test.mjs` 与 `website/tests/acs-capabilities.spec.ts`。

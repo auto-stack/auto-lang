@@ -1,19 +1,19 @@
 ---
 roadmap_id: ACS-16C
 plan_id: PLAN-1465
-status: drafting
+status: execution_done
 feature_name: acs-website
 author: [Codex]
 created_at: 2026-12-25
-updated_at: 2026-12-25
+updated_at: 2026-12-26
 plan_revision: 1
 lead_repo: auto-lang
 depends_on: ["auto-os/PLAN-114"]
-supersedes_spec_components: []
+supersedes_spec_components: ["docs/specs/website/design/os-ai-introduction.md"]
 new_spec_components: []
-touched_goals: []
+touched_goals: ["ACS-16C"]
 affects: [auto-lang/website]
-current_step: 0
+current_step: 3
 total_steps: 3
 ---
 
@@ -77,15 +77,16 @@ v0.6 实施计划 r1 · auto-lang 官网，AutoOS 核对发行输入。[登记�
 
 ## 8. 执行步骤
 
-- [ ] T-01 · owner_stage: work · 依赖 §4 · 在 `website/scripts/prepare-content.js` 接入新增的公开快照读取器及 `website/tests/acs-catalog-input.test.mjs`，锁定构建输入。V-03 / AC-03
-- [ ] T-02 · owner_stage: work · 依赖 T-01 · 新增 `website/os/capabilities.md`、`website/zh/os/capabilities.md` 与共用视图，接入两套 OS、应用页及导航。V-01 / AC-01
-- [ ] T-03 · owner_stage: work · 依赖 T-02 · 新增 `website/tests/acs-capabilities.spec.ts`，覆盖版本链接、双语切换、限制与无网络探测，回归原页面。V-02 / AC-02
+- [x] T-01 · owner_stage: work · 依赖 §4 · 在 `website/scripts/prepare-content.js` 接入新增的公开快照读取器及 `website/tests/acs-catalog-input.test.mjs`，锁定构建输入。V-03 / AC-03
+- [x] T-02 · owner_stage: work · 依赖 T-01 · 新增 `website/os/capabilities.md`、`website/zh/os/capabilities.md` 与共用视图，接入两套 OS、应用页及导航。V-01 / AC-01
+- [x] T-03 · owner_stage: work · 依赖 T-02 · 新增 `website/tests/acs-capabilities.spec.ts`，覆盖版本链接、双语切换、限制与无网络探测，回归原页面。V-02 / AC-02
 
 独立复审者按 §6 重放正反例并核对原始证据。合入负责人锁定输入、核查受影响消费者和回退路径，再回填 §9。跨仓变更分别保留各仓提交与互链。
 
 ## 9. 复审记录
 
 - 2026-12-25 · `stage: new` · `plan_id: PLAN-1465` · `roadmap_id: ACS-16C` · `plan_revision: 1` · `outcome: pass` · `next: 待 §4 前置交付后进入 work`。仅完成正式立项。T-01 尚未开始，无执行、复审或发行结论。
+- 2026-12-26 · `stage: work` · `plan_id: PLAN-1465` · `roadmap_id: ACS-16C` · `plan_revision: 1` · `outcome: execution_done` · `worktree: /home/zpm/autostack/.wt/lang-1465/auto-lang` (`plan-1465-dev`, base `13d28c4034`) · 完成 T-01～T-03 及 SD-01（`docs/specs/website/design/os-ai-introduction.md`）。锁定 `website/content/acs-catalog/` 双版本公开快照（`0.6.0-rc1` / `0.5.0`，禁止隐式读兄弟检出）。验证结果（Node v24.24.0 + Bun 1.4.5 + Playwright Chromium 147, Linux ARM64, 零 Cargo 回归）：V-03 `node --test tests/acs-catalog-input.test.mjs` 5/5 PASS (0.095s, max 0.021s)；V-01 `bun run build` PASS (101.679s, `Generated ACS catalog: 0.6.0-rc1(11), 0.5.0(8)`)；V-02 `CI=1 AUTO_WEBSITE_TEST_PORT=4185 bun run test:e2e -- os-ai-introduction.spec.ts apps-introduction.spec.ts acs-capabilities.spec.ts` 32/32 PASS (52.3s，新增 4 条 `acs-capabilities.spec.ts` 均 1.6s～2.2s <= 10.000s)。`next: review`。
 
 ## 10. 待澄清事项
 
