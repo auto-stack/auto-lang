@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1482
-status: execution_done
+status: executing
 feature_name: ace-cranelift-config-identity
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 4
+current_step: 2
 total_steps: 6
 ---
 
@@ -167,8 +167,8 @@ d2721afc37（T-02 与相邻缓存及消费者接口原子接线）及 2e514ddbc7
 
 - [✅] T-01 work · 接 1481，核 §4 的生产与消费路径、权限读取时点和真实锁版本，在 §5 冻结兼容表与 V-01～04 预期，AC-01～03。
 - [✅] T-02 work · 接 T-01，改 §5.1～2 的 `direct_ac.rs`、Native 构造和 `tests/aac-gen1/examples/gen1-cycle.rs`，验证 V-01、AC-01。
-- [✅] T-03 work · 接 T-02，接 `preparation_cache.rs`、`lib.rs`、Worker 和事件读取者，补换件与恢复用例，V-02/03、AC-02/03。
-- [✅] T-04 work · 接 T-03，跑 §6 命令和 V-01～04，核认证、M6 交点、默认开销与资源，提交专树，AC-01～03。
+- [ ] T-03 work · 接 T-02，接 `preparation_cache.rs`、`lib.rs`、Worker 和事件读取者，补换件与恢复用例，V-02/03、AC-02/03。
+- [ ] T-04 work · 接 T-03，跑 §6 命令和 V-01～04，核认证、M6 交点、默认开销与资源，提交专树，AC-01～03。
 - [ ] T-05 review · 接 T-04，同树独立复验错配发射、暖后缩权、降格和恢复，查遗漏、告警与 SD-01，核 AC-01～04，写 `docs/reviews/plan-1482.md`。
 - [ ] T-06 merge · 独立通过后冻结 §6 并集，核批次到期，合回 `master`，沉淀 SD-01、`docs/reports/plan-1482.md` 与路线，归档、按守卫清理及对账，AC-04。
 
@@ -179,6 +179,8 @@ d2721afc37（T-02 与相邻缓存及消费者接口原子接线）及 2e514ddbc7
 用户已确认批次 00e2119348 r1。2026-12-26 以已交付 1481 的 master@7f02da7324 为基面，专树 ~/autostack/.wt/lang-1482/auto-lang，分支 plan-1482-dev。材料归已登记 P。当前进入 T-01。
 
 `stage: work` · `PLAN-1482 r1` · `outcome: pass` · `next: review`。用户批准的语义快照 00e2119348，1481 r1 已交归档。基面 0c1a11c8fb，原专树 plan-1482-dev 源码 f64715b9fa，含 SD-01 及重放指南的冻结提交 971ea11cfe57a5d1f9e8a917ccefa4f9b0277f98。T-01～04、V-01～04、AC-01～03 见 §7，工作验收通过。待独立复核、冻结并集（含新增 syntax 触面和 ARM64 平台等价）、主线新提交影响核实与合并清理。
+
+**独立终审 1** · `stage: review` · `review_scope: final` · r1 · `outcome: needs_fix` · `next: work`。review1482 对 971ea11cfe 的[正式复审](../reviews/plan-1482.md)仅文档提交 fc40c4c815。18:12:03～18:16:28 等待其他构建与视频基准 265 s，identity 181.755 s 通过。待可选编译 106 s 后撤销排队，另用现有程序在完整副本中反向核验，12 项有 4 项误接纳（0.362 s）。F-01 事件历史路径忽略与降格冲突的工具键，F-02 暖件原生产模式和工具键冲突未拒绝。AC-03 未闭合，重开 T-03/04，补测后再独立 T-05。保留已证的 AC-01/02 与未受影响的实测。
 
 ## 10. 待澄清事项
 
