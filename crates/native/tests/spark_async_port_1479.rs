@@ -308,3 +308,59 @@ fn arm64_zero_crt_futex_port_lifecycle_and_races() {
         assert_eq!(free_count(), 256);
     }
 }
+
+#[allow(dead_code, unused_imports)]
+#[path = "../../collections-runtime/src/async_port.rs"]
+mod real_async_port;
+
+/// PLAN-1480 F-01 regression: concurrent `scope_cancel` between `scope_bind`
+/// and `cancel_flag_ptr`/`submit` must still hand foreign `submit` a non-null
+/// cancel pointer reading `1`, and a refused `submit` (`abort_submit`) must
+/// still reclaim the slot back to `256` even after `ASYNC_STATE_CANCELLED`.
+#[test]
+fn arm64_zero_crt_pre_submit_scope_cancel_pointer_and_abort_reclaim() {
+    use real_async_port::{
+        ace_async_port_abort_submit, ace_async_port_cancel_flag_ptr, ace_async_port_free_count,
+        ace_async_port_open, ace_async_port_scope_bind, ace_async_port_scope_cancel,
+        ace_async_port_scope_enter, ace_async_port_scope_exit, ace_async_port_scope_last_status,
+        ace_async_port_scope_live_count, ace_async_port_scope_unbind,
+    };
+
+    unsafe {
+        assert_eq!(ace_async_port_free_count(), 256);
+        assert_eq!(ace_async_port_scope_live_count(), 0);
+        // Out-of-bounds / zero-generation slot ids must return NULL without OOB.
+        assert!(ace_async_port_cancel_flag_ptr(0).is_null());
+
+        let h = ace_async_port_scope_enter(0, 0, 0, 5000);
+        assert!(h > 0, "expected valid scope handle, got {h}");
+
+        let sid = ace_async_port_open();
+        assert_ne!(sid, 0);
+        assert_eq!(ace_async_port_free_count(), 255);
+
+        // Bind slot to active scope, then cancel the scope BEFORE cancel_flag_ptr / submit.
+        assert_eq!(ace_async_port_scope_bind(sid), 0);
+        assert_eq!(ace_async_port_scope_cancel(h, -18), 0);
+
+        // Foreign submit must receive a valid non-null cancel flag pointer already set to 1.
+        let ptr = ace_async_port_cancel_flag_ptr(sid);
+        assert!(
+            !ptr.is_null(),
+            "cancel_flag_ptr must remain non-null for CANCELLED slot before submit"
+        );
+        assert_eq!((*(ptr as *const AtomicU8)).load(Ordering::Acquire), 1);
+
+        // Provider refuses submit (-7) and will never invoke complete():
+        // unbind + abort_submit must immediately reclaim the slot to 256.
+        ace_async_port_scope_unbind(sid, -7);
+        ace_async_port_abort_submit(sid);
+        assert_eq!(ace_async_port_free_count(), 256);
+        assert_eq!(ace_async_port_scope_last_status(), -7);
+        // Once freed by abort_submit, stale slot_id must return NULL.
+        assert!(ace_async_port_cancel_flag_ptr(sid).is_null());
+
+        assert_eq!(ace_async_port_scope_exit(h), 0);
+        assert_eq!(ace_async_port_scope_live_count(), 0);
+    }
+}

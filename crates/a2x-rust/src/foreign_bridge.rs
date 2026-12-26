@@ -567,6 +567,13 @@ pub mod a2x_async_bridge {
         };
         for (tok, w) in to_cancel {
             mark_cancelled(tok, &w);
+            // Synchronize Condvar notification with `wait_completion` holding
+            // `w.result` so an unbounded (`deadline == None`) waiter can never
+            // miss the wakeup between checking `active_cancel_reason()` and
+            // parking in `cv.wait(guard)`. Lock order stays deadlock-free
+            // because no other lock is held here.
+            let _g = w.result.lock().unwrap_or_else(|e| e.into_inner());
+            w.cv.notify_all();
         }
         0
     }
@@ -636,14 +643,12 @@ pub mod a2x_async_bridge {
         let (state, reason, eff_dl) = effective_locked(&tbl, top);
         if state != SCOPE_ACTIVE {
             drop(tbl);
-            abort_submit(token, &waiter);
-            LAST_STATUS.store(reason, Ordering::Release);
+            abort_submit(token, &waiter, reason);
             return Err(reason);
         }
         if eff_dl.is_some_and(|dl| Instant::now() >= dl) {
             drop(tbl);
-            abort_submit(token, &waiter);
-            LAST_STATUS.store(ERR_DEADLINE, Ordering::Release);
+            abort_submit(token, &waiter, ERR_DEADLINE);
             return Err(ERR_DEADLINE);
         }
         if let Some((idx, gen)) = decode_handle(top) {
@@ -664,23 +669,20 @@ pub mod a2x_async_bridge {
         LAST_STATUS.store(status, Ordering::Release);
     }
 
-    pub fn abort_submit(token: u64, waiter: &Waiter) {
+    pub fn abort_submit(token: u64, waiter: &Waiter, status: i32) {
         waiter.cancel_flag.store(1, Ordering::SeqCst);
         reg().lock().unwrap_or_else(|e| e.into_inner()).slots.remove(&token);
-        unbind_token(token, 0);
+        unbind_token(token, status);
     }
 
     fn mark_cancelled(token: u64, waiter: &Waiter) {
         waiter.cancel_flag.store(1, Ordering::SeqCst);
-        {
-            let mut r = reg().lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(entry) = r.slots.get_mut(&token) {
-                if entry.state == SlotState::Pending {
-                    entry.state = SlotState::Cancelled;
-                }
+        let mut r = reg().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(entry) = r.slots.get_mut(&token) {
+            if entry.state == SlotState::Pending {
+                entry.state = SlotState::Cancelled;
             }
         }
-        waiter.cv.notify_all();
     }
 
     fn active_cancel_reason() -> Option<i32> {
@@ -1449,7 +1451,7 @@ fn wrapper_fn_only(decl: &SourceDecl, link_name: Option<&str>) -> Result<String,
              \x20   let cancel_ptr = &waiter.cancel_flag as *const std::sync::atomic::AtomicU8 as *const u8;\n\
              \x20   let submit = unsafe {{ {symbol}({call_list}) }};\n\
              \x20   if submit != 0 {{\n\
-             \x20       a2x_async_bridge::abort_submit(ctx_token, &waiter);\n\
+             \x20       a2x_async_bridge::abort_submit(ctx_token, &waiter, submit);\n\
              \x20       return Err(AutoTrap::Foreign(submit));\n\
              \x20   }}\n\
              \x20   let (astatus, aval) = a2x_async_bridge::wait_completion(ctx_token, &waiter, deadline)\n\
@@ -1826,9 +1828,10 @@ fn main() {{
     assert_eq!(a2x_foreign_twice(18, 2.5), Ok(45));
     assert_eq!(a2x_async_bridge::live_slots(), 0);
 
-    // 2. Rejected submit (-7) frees immediately; double completion delivers 42 once!
+    // 2. Rejected submit (-7) frees immediately & records last_status; double completion delivers 42 once!
     assert_eq!(a2x_foreign_delayed(0, 1), Err(AutoTrap::Foreign(-7)));
     assert_eq!(a2x_async_bridge::live_slots(), 0);
+    assert_eq!(a2x_async_bridge::scope_last_status(), -7);
     let late0 = a2x_async_bridge::late_dropped_count();
     assert_eq!(a2x_foreign_delayed(3, 21), Ok(42));
     assert_eq!(a2x_async_bridge::late_dropped_count(), late0 + 1);
@@ -1895,6 +1898,38 @@ fn main() {{
     assert_eq!(a2x_async_bridge::live_slots(), 0);
     assert_eq!(a2x_async_bridge::scope_exit(child_inf), 0);
     assert_eq!(a2x_async_bridge::scope_exit(root), 0);
+
+    // 7. PLAN-1480 F-02 regression: DEADLINE_NONE (-1) in-flight cross-thread cancel
+    //    stressed across repeated iterations so a lost Condvar wakeup would hang!
+    for iter in 0..32 {{
+        let u_root = a2x_async_bridge::scope_enter(0, 0, 0, -1);
+        let u_child = a2x_async_bridge::scope_enter(u_root, 0, 0, -1);
+        let canceller = std::thread::spawn(move || {{
+            let st = Instant::now();
+            while READY.load(Ordering::Acquire) == 0 {{
+                assert!(st.elapsed() < Duration::from_secs(2));
+                std::thread::yield_now();
+            }}
+            if iter % 2 == 1 {{
+                std::thread::yield_now();
+            }}
+            assert_eq!(a2x_async_bridge::scope_cancel(u_root, -18), 0);
+        }});
+        let ut0 = Instant::now();
+        let res_u = a2x_foreign_delayed(2, 0);
+        canceller.join().unwrap();
+        assert_eq!(res_u, Err(AutoTrap::Foreign(-18)));
+        assert!(
+            ut0.elapsed() < Duration::from_secs(2),
+            "unbounded wait cancel stalled on iter {{iter}}"
+        );
+        assert_eq!(a2x_async_bridge::scope_last_status(), -18);
+        assert_eq!(a2x_async_bridge::live_slots(), 1);
+        assert_eq!(release_pending(999), 1);
+        assert_eq!(a2x_async_bridge::live_slots(), 0);
+        assert_eq!(a2x_async_bridge::scope_exit(u_child), 0);
+        assert_eq!(a2x_async_bridge::scope_exit(u_root), 0);
+    }}
     assert_eq!(a2x_async_bridge::scope_live_count(), 0);
     println!("A2R_M6_ASYNC_CANCEL_OK");
 }}

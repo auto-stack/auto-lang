@@ -16,7 +16,7 @@ use core::sync::atomic::Ordering;
 #[cfg(all(
     target_os = "linux",
     target_arch = "aarch64",
-    feature = "arm64-zero-crt-async",
+    any(feature = "arm64-zero-crt-async", test),
     not(feature = "in-process")
 ))]
 #[path = "async_port/linux_arm64.rs"]
@@ -28,7 +28,7 @@ mod linux_backend;
     any(target_arch = "x86_64", target_arch = "aarch64"),
     not(all(
         target_arch = "aarch64",
-        feature = "arm64-zero-crt-async",
+        any(feature = "arm64-zero-crt-async", test),
         not(feature = "in-process")
     ))
 ))]
@@ -233,9 +233,14 @@ pub unsafe extern "system" fn ace_async_port_cancel_flag_ptr(slot_id: u64) -> *c
     ))]
     {
         let (idx, generation) = decode_async_slot_id(slot_id);
+        if idx >= ACE_ASYNC_PORT_CAP || generation == 0 {
+            return core::ptr::null();
+        }
         async_ports_lock();
         let slot = ACE_ASYNC_PORTS[idx];
-        let ptr = if slot.generation == generation && slot.state == ASYNC_STATE_PENDING {
+        let ptr = if slot.generation == generation
+            && (slot.state == ASYNC_STATE_PENDING || slot.state == ASYNC_STATE_CANCELLED)
+        {
             FLAGS[idx].as_ptr().cast_const()
         } else {
             core::ptr::null()
@@ -267,7 +272,9 @@ pub unsafe extern "system" fn ace_async_port_cancel(slot_id: u64) {
     async_ports_lock();
     let slots = &mut *core::ptr::addr_of_mut!(ACE_ASYNC_PORTS);
     let slot = &mut slots[idx];
-    if slot.generation == gen && slot.state == ASYNC_STATE_PENDING {
+    if slot.generation == gen
+        && (slot.state == ASYNC_STATE_PENDING || slot.state == ASYNC_STATE_CANCELLED)
+    {
         slot.state = ASYNC_STATE_CANCELLED;
         #[cfg(all(
             target_os = "linux",
@@ -402,7 +409,9 @@ pub unsafe extern "system" fn ace_async_port_abort_submit(slot_id: u64) {
     async_ports_lock();
     let slots = &mut *core::ptr::addr_of_mut!(ACE_ASYNC_PORTS);
     let slot = &mut slots[idx];
-    if slot.generation == gen && slot.state == ASYNC_STATE_PENDING {
+    if slot.generation == gen
+        && (slot.state == ASYNC_STATE_PENDING || slot.state == ASYNC_STATE_CANCELLED)
+    {
         #[cfg(all(
             target_os = "linux",
             target_env = "gnu",
@@ -544,7 +553,9 @@ unsafe fn cancel_port_slot_locked(slot_id: u64) {
     }
     let slots = &mut *core::ptr::addr_of_mut!(ACE_ASYNC_PORTS);
     let slot = &mut slots[idx];
-    if slot.generation == gen && slot.state == ASYNC_STATE_PENDING {
+    if slot.generation == gen
+        && (slot.state == ASYNC_STATE_PENDING || slot.state == ASYNC_STATE_CANCELLED)
+    {
         slot.state = ASYNC_STATE_CANCELLED;
         #[cfg(all(
             target_os = "linux",
