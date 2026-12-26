@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1498
-status: executing
+status: archived
 feature_name: "M7 A3 · AAV 奠基：纯 Auto ABC 装载器、核心字节码执行器与 Rust AV 差分框架"
 author: [Antigravity]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-av]
-current_step: 1
+current_step: 6
 total_steps: 6
 ---
 
@@ -73,16 +73,17 @@ Spark Linux ARM64（`aarch64-unknown-linux-gnu`）、Auto 语言（`aav/*.at`）
 
 ## 8. 执行步骤
 
-- [ ] T-01 work · 审计 `crates/av-core/src/abc.rs` 现行 ABC 线格式与基础操作码，冻结 `aav/` 模块边界与差分样本集。
-- [ ] T-02 work · 实现 `aav/core/abc_decode.at`、`aav/core/value.at`、`aav/core/exec.at` 与 `aav/driver/aav_main.at`。
-- [ ] T-03 work · 接入 Spark ARM64 编译制备与 Rust `ace-av` 差分测试套件（正例 + 坏 ABC + 陷阱/fuel 负控）。
-- [ ] T-04 work · 跑通全部单测（`<= 10s`）与 `aace-module-dependencies.py --check`，提交专树 `plan-1498-dev`（`.wt/lang-1498`）。
-- [ ] T-05 review · 同树独立复审纯 Auto 实现、零 Rust 解释代跑、差分结果与负控，提交 `docs/reviews/plan-1498.md`。
-- [ ] T-06 merge · 变基跑通受影响固定组并集，合回 `master`，发布报告并归档清理。
+- [x] T-01 work · 审计 `crates/av-core/src/abc.rs` 现行 ABC 线格式与基础操作码，冻结 `aav/` 模块边界与差分样本集。
+- [x] T-02 work · 实现 `aav/core/abc_decode.at`、`aav/core/value.at`、`aav/core/exec.at` 与 `aav/driver/aav_main.at`。
+- [x] T-03 work · 接入 Spark ARM64 编译制备与 Rust `ace-av` 差分测试套件（正例 + 坏 ABC + 陷阱/fuel 负控）。
+- [x] T-04 work · 跑通全部单测（`<= 10s`）与 `aace-module-dependencies.py --check`，提交专树 `plan-1498-dev`（`.wt/lang-1498`）。
+- [x] T-05 review · 同树独立复审纯 Auto 实现、零 Rust 解释代跑、差分结果与负控，提交 `docs/reviews/plan-1498.md`。
+- [x] T-06 merge · 变基跑通受影响固定组并集，合回 `master`，发布报告并归档清理。
 
 ## 9. 复审记录
 
 - `stage: new` · `PLAN-1498 r1` · `outcome: pass` · `next: work`（待 `PLAN-1496` 冻结模块守卫后启动）。
+- `stage: final` · `PLAN-1498 r1` · `reviewed_commit: f342b9a8b6`（复审提交 `0ff237cc31`）· `outcome: pass` · [复审记录](../reviews/plan-1498.md) · [交付报告](../reports/plan-1498.md)。
 
 ## 10. 待澄清事项
 
