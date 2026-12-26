@@ -1284,6 +1284,16 @@ pub fn emit_language_foreign_unit_elf_with(
     .map(|(object, _)| object)
 }
 
+/// PLAN-1473: AAPCS64 ELF unit emitter for ordinary-language modules with an
+/// admitted foreign environment (`AdmittedForeign`).
+pub fn emit_arm_language_foreign_unit_elf_with(
+    unit: &MirModule,
+    environment: Option<&ace_foreign_contract::manual::AdmittedForeign>,
+    lang_err: bool,
+) -> Result<UnitObject, MnError> {
+    emit_arm_language_unit(unit, environment, None, lang_err, false)
+}
+
 pub(crate) fn emit_arm_language_unit(
     unit: &MirModule,
     environment: Option<&ace_foreign_contract::manual::AdmittedForeign>,

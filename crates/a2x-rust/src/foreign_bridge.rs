@@ -726,15 +726,23 @@ pub(crate) fn wrapper_source_with_link(
                     "    let slice = if out.ptr.is_null() || out.len == 0 { &[][..] } else { unsafe { core::slice::from_raw_parts(out.ptr, out.len as usize) } };\n    a2x_coll_list_from_vec(slice.to_vec())",
                 );
             }
+        } else if matches!(out_map, OutKind::Void) {
+            body.push_str(&format!("    unsafe {{ {symbol}({call_list}) }};\n"));
+            for s in &post_commit_stmts {
+                body.push_str(s);
+                body.push('\n');
+            }
+            body.push_str("    Ok(())");
         } else {
-            body.push_str(&format!("    let v = unsafe {{ {symbol}({call_list}) }};\n"));
+            body.push_str(&format!(
+                "    let v = unsafe {{ {symbol}({call_list}) }};\n"
+            ));
             for s in &post_commit_stmts {
                 body.push_str(s);
                 body.push('\n');
             }
             let ret_expr = match &out_map {
-                OutKind::None => unreachable!(),
-                OutKind::Void => "Ok(())".to_string(),
+                OutKind::None | OutKind::Void => unreachable!(),
                 OutKind::Direct | OutKind::RecVal => "Ok(v)".to_string(),
                 OutKind::Bool => "Ok(v != 0)".to_string(),
                 OutKind::Char => "char::from_u32(v).ok_or(AutoTrap::Overflow)".to_string(),

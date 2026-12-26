@@ -3444,13 +3444,9 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 args,
                 callbacks,
             } => {
-                if self.conv == cranelift_codegen::isa::CallConv::SystemV
-                    && declaration.resource().is_some_and(|r| r.has_by_value_record())
-                    && self.om.isa().triple().architecture != target_lexicon::Architecture::X86_64
-                {
-                    return Err("foreign.abi: native aggregate lowering requires x86-64".into());
-                }
-                let signature = crate::foreign_lower::signature_with(declaration, self.conv)?;
+                let foreign_abi = self.foreign_abi()?;
+                let signature =
+                    crate::foreign_lower::signature_for_abi(declaration, self.conv, foreign_abi)?;
                 let id = self
                     .om
                     .declare_function(&declaration.function.symbol, Linkage::Import, &signature)
@@ -6825,6 +6821,20 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         Ok(())
     }
 
+    fn foreign_abi(&self) -> Result<ace_foreign_contract::plan::ProviderAbi, String> {
+        use ace_foreign_contract::plan::ProviderAbi;
+        use cranelift_codegen::isa::CallConv;
+        match self.conv {
+            CallConv::WindowsFastcall => Ok(ProviderAbi::Win64),
+            CallConv::SystemV => match self.om.isa().triple().architecture {
+                target_lexicon::Architecture::X86_64 => Ok(ProviderAbi::SysV),
+                target_lexicon::Architecture::Aarch64(_) => Ok(ProviderAbi::Aapcs64),
+                _ => Err("foreign.abi: unsupported Linux architecture".into()),
+            },
+            _ => Err("foreign.abi: unsupported calling convention".into()),
+        }
+    }
+
     fn emit_resource_foreign_call(
         &mut self,
         res: &ace_foreign_contract::resource::ResourceSig,
@@ -6834,14 +6844,17 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         args: &[u32],
         callbacks: &[(u16, String)],
     ) -> Result<(), String> {
+        use ace_foreign_contract::aggregate::{Lane, Pass};
+        use ace_foreign_contract::plan::ProviderAbi;
         use ace_foreign_contract::resource::{
             win64_is_register_sized, ResKind, ResOut, ResourceForm, ViewRole,
         };
         use cranelift_codegen::ir::{StackSlotData, StackSlotKind};
         const WIDE_RANGE_STATUS: i64 = -2147483646;
         let mut values: Vec<Value> = Vec::new();
-        use ace_foreign_contract::aggregate::Pass;
-        let aggregate = crate::foreign_lower::aggregate_call(res, self.conv)?;
+        let abi = self.foreign_abi()?;
+        let arm = abi == ProviderAbi::Aapcs64;
+        let aggregate = crate::foreign_lower::aggregate_call_for_abi(res, self.conv, abi)?;
         let sret_slot_addr: Option<(ace_foreign_contract::resource::CStructDef, Value)> =
             if !res.async_completion {
                 if let ResourceForm::Pure {
@@ -6853,7 +6866,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         || !win64_is_register_sized(cl.size),
                         |call| call.result == Some(Pass::Indirect),
                     ) {
-                        let align_log2 = cl.align.max(4).trailing_zeros() as u8;
+                        let min_align = if aggregate.is_some() { 8 } else { 4 };
+                        let align_log2 = cl.align.max(min_align).trailing_zeros() as u8;
                         let ss = self.fb.create_sized_stack_slot(StackSlotData::new(
                             StackSlotKind::ExplicitSlot,
                             cl.size.max(1),
@@ -6908,6 +6922,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         let mut acquired_raw_bufs: Vec<Value> = Vec::new();
         let mut sync_cb_leases: Vec<(Value, bool)> = Vec::new();
         let mut sync_cb_pushed: Vec<Value> = Vec::new();
+        let mut gp_used = 0usize;
+        let mut fp_used = 0usize;
         for (i, p) in res.params.iter().enumerate() {
             let slot = args[i];
             match p {
@@ -6921,6 +6937,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     } else {
                         values.push(v);
                     }
+                    gp_used = (gp_used + 1).min(8);
                 }
                 ResKind::Bool => {
                     let v = self.fb.use_var(self.v_scalar(slot)?);
@@ -6928,6 +6945,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     let status = self.fb.ins().iconst(types::I32, -2147483647i64);
                     self.foreign_failure_on(bad, status)?;
                     values.push(self.fb.ins().ireduce(types::I8, v));
+                    gp_used = (gp_used + 1).min(8);
                 }
                 ResKind::ViewText => {
                     let ptr = self.use_ptr(slot)?;
@@ -7073,7 +7091,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     } else {
                         cl.size
                     };
-                    let align_log2 = cl.align.max(4).trailing_zeros() as u8;
+                    let min_align = if aggregate.is_some() { 8 } else { 4 };
+                    let align_log2 = cl.align.max(min_align).trailing_zeros() as u8;
                     let ss = self.fb.create_sized_stack_slot(StackSlotData::new(
                         StackSlotKind::ExplicitSlot,
                         size.max(1),
@@ -7087,16 +7106,56 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     }
                     self.emit_pack_c_struct(def, ace_ty, ace_addr, c_addr, &mut acquired_raw_bufs)?;
                     if let Some(call) = &aggregate {
-                        match &call.args[i].place {
-                            Pass::Registers(lanes) => {
-                                for (index, &lane) in lanes.iter().enumerate() {
-                                    let ty = crate::foreign_lower::eightbyte_ty(lane);
-                                    values.push(self.fb.ins().stack_load(ty, ss, index as i32 * 8));
+                        if call.args[i].reference {
+                            // AAPCS64 B.4: pass pointer to the caller-owned private copy.
+                            values.push(c_addr);
+                            gp_used = (gp_used + 1).min(8);
+                        } else {
+                            match &call.args[i].place {
+                                Pass::Registers(lanes) => {
+                                    let mut off = 0i32;
+                                    for &lane in lanes {
+                                        let ty = crate::foreign_lower::eightbyte_ty(lane);
+                                        values.push(self.fb.ins().stack_load(ty, ss, off));
+                                        off += crate::foreign_lower::lane_step(lane);
+                                        if lane == Lane::Gp {
+                                            gp_used = (gp_used + 1).min(8);
+                                        } else {
+                                            fp_used = (fp_used + 1).min(8);
+                                        }
+                                    }
                                 }
-                            }
-                            Pass::Stack(_) => values.push(c_addr),
-                            Pass::Indirect => {
-                                unreachable!("SysV MEMORY arguments live on the stack")
+                                Pass::Stack(words) if arm => {
+                                    if crate::foreign_lower::is_aapcs64_hfa(def)? {
+                                        for _ in fp_used..8 {
+                                            values.push(self.fb.ins().f64const(0.0));
+                                        }
+                                        fp_used = 8;
+                                        for idx in 0..*words {
+                                            values.push(self.fb.ins().stack_load(
+                                                types::F64,
+                                                ss,
+                                                idx as i32 * 8,
+                                            ));
+                                        }
+                                    } else {
+                                        for _ in gp_used..8 {
+                                            values.push(self.fb.ins().iconst(types::I64, 0));
+                                        }
+                                        gp_used = 8;
+                                        for idx in 0..*words {
+                                            values.push(self.fb.ins().stack_load(
+                                                types::I64,
+                                                ss,
+                                                idx as i32 * 8,
+                                            ));
+                                        }
+                                    }
+                                }
+                                Pass::Stack(_) => values.push(c_addr),
+                                Pass::Indirect => {
+                                    unreachable!("indirect copy address uses reference=true")
+                                }
                             }
                         }
                     } else if win64_is_register_sized(cl.size) {
@@ -7141,6 +7200,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         )?;
                     }
                     values.push(c_addr);
+                    gp_used = (gp_used + 1).min(8);
                     if matches!(role, ViewRole::Mut | ViewRole::Out) {
                         repr_c_shadows.push(ReprCShadow {
                             def: def.clone(),
@@ -7160,6 +7220,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         self.fb.use_var(self.v_scalar(slot)?)
                     };
                     values.push(v);
+                    gp_used = (gp_used + 1).min(8);
                 }
                 ResKind::Handle { .. } => {
                     let v = self.fb.use_var(self.v_scalar(slot)?);
@@ -7204,10 +7265,12 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 ResKind::U32 | ResKind::I64 | ResKind::U64 => {
                     let v = self.fb.use_var(self.v_wide(slot)?);
                     values.push(v);
+                    gp_used = (gp_used + 1).min(8);
                 }
                 ResKind::Char => {
                     let v = self.fb.use_var(self.v_scalar(slot)?);
                     values.push(v);
+                    gp_used = (gp_used + 1).min(8);
                 }
                 ResKind::F32 => {
                     let bits = self.fb.use_var(self.v_wide(slot)?);
@@ -7217,6 +7280,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         bits,
                     );
                     values.push(f);
+                    fp_used = (fp_used + 1).min(8);
                 }
                 ResKind::F64 => {
                     let bits = self.fb.use_var(self.v_wide(slot)?);
@@ -7226,6 +7290,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         bits,
                     );
                     values.push(f);
+                    fp_used = (fp_used + 1).min(8);
                 }
                 ResKind::Callback { .. } => {
                     // PLAN-939 S06: the NAMED target rides the instruction;
@@ -8029,15 +8094,26 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                             } else {
                                 let call = self.fb.ins().call(reference, &values);
                                 release_acquired_bytes!();
-                                let raw_ret = self.fb.inst_results(call)[0];
+                                let parts = self.fb.inst_results(call).to_vec();
                                 let cl = def.layout()?;
-                                let align_log2 = cl.align.max(4).trailing_zeros() as u8;
+                                let min_align = if aggregate.is_some() { 8 } else { 4 };
+                                let align_log2 = cl.align.max(min_align).trailing_zeros() as u8;
                                 let ss = self.fb.create_sized_stack_slot(StackSlotData::new(
                                     StackSlotKind::ExplicitSlot,
-                                    cl.size.max(1),
+                                    cl.size.next_multiple_of(8).max(1),
                                     align_log2,
                                 ));
-                                self.fb.ins().stack_store(raw_ret, ss, 0);
+                                if let Some(Pass::Registers(lanes)) =
+                                    aggregate.as_ref().and_then(|p| p.result.as_ref())
+                                {
+                                    let mut off = 0i32;
+                                    for (part, &lane) in parts.into_iter().zip(lanes) {
+                                        self.fb.ins().stack_store(part, ss, off);
+                                        off += crate::foreign_lower::lane_step(lane);
+                                    }
+                                } else {
+                                    self.fb.ins().stack_store(parts[0], ss, 0);
+                                }
                                 self.fb.ins().stack_addr(types::I64, ss, 0)
                             };
                             let rsize = self.record_size_of(ok_payload_ty)?;
@@ -8282,7 +8358,6 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     commit_repr_c_shadows!();
                     return Ok(());
                 }
-                let raw_ret = self.fb.inst_results(call)[0];
                 if let ResOut::RecVal(def) = ret {
                     if !res.repr_c {
                         return Err("foreign by-value struct return requires `repr_c`".into());
@@ -8293,15 +8368,24 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         self.emit_unpack_c_struct(sdef, dst_ty, *saddr, dst_addr)?;
                     } else {
                         let cl = def.layout()?;
-                        let align_log2 = cl.align.max(4).trailing_zeros() as u8;
+                        let min_align = if aggregate.is_some() { 8 } else { 4 };
+                        let align_log2 = cl.align.max(min_align).trailing_zeros() as u8;
                         let ss = self.fb.create_sized_stack_slot(StackSlotData::new(
                             StackSlotKind::ExplicitSlot,
                             cl.size.next_multiple_of(8),
                             align_log2,
                         ));
                         let parts = self.fb.inst_results(call).to_vec();
-                        for (index, part) in parts.into_iter().enumerate() {
-                            self.fb.ins().stack_store(part, ss, index as i32 * 8);
+                        if let Some(Pass::Registers(lanes)) =
+                            aggregate.as_ref().and_then(|p| p.result.as_ref())
+                        {
+                            let mut off = 0i32;
+                            for (part, &lane) in parts.into_iter().zip(lanes) {
+                                self.fb.ins().stack_store(part, ss, off);
+                                off += crate::foreign_lower::lane_step(lane);
+                            }
+                        } else {
+                            self.fb.ins().stack_store(parts[0], ss, 0);
                         }
                         let c_addr = self.fb.ins().stack_addr(types::I64, ss, 0);
                         self.emit_unpack_c_struct(def, dst_ty, c_addr, dst_addr)?;
@@ -8309,6 +8393,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     commit_repr_c_shadows!();
                     return Ok(());
                 }
+                let raw_ret = self.fb.inst_results(call)[0];
                 if let ResOut::CEnum(def) = ret {
                     if !res.repr_c {
                         return Err("foreign enum return requires `repr_c`".into());

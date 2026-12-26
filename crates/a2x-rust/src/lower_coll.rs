@@ -1573,54 +1573,110 @@ impl<'a, 'v> CollLower<'a, 'v> {
     }
 
     fn abi_to_rust_field_expr(
+        view: &SemanticView<'_>,
         src: &str,
-        fname: &str,
+        abi_fname: &str,
         fty: Ty,
         abi_ty: &ace_foreign_contract::resource::CFieldType,
-    ) -> String {
+    ) -> Result<String, A2xReject> {
         use ace_foreign_contract::resource::CFieldType;
-        match (fty, abi_ty) {
-            (Ty::Bool, _) | (_, CFieldType::Bool) => format!("{src}.{fname} != 0"),
+        Ok(match (fty, abi_ty) {
+            (Ty::Bool, _) | (_, CFieldType::Bool) => format!("{src}.{abi_fname} != 0"),
             (Ty::Char, _) | (_, CFieldType::Char) => {
-                format!("char::from_u32({src}.{fname}).unwrap_or('\\0')")
+                format!("char::from_u32({src}.{abi_fname}).unwrap_or('\\0')")
             }
-            (_, CFieldType::I16) => format!("{src}.{fname} as i32"),
-            (_, CFieldType::U16) => format!("{src}.{fname} as u32"),
-            (_, CFieldType::RawPtr) => format!("{src}.{fname}"),
+            (_, CFieldType::I16) => format!("{src}.{abi_fname} as i32"),
+            (_, CFieldType::U16) => format!("{src}.{abi_fname} as u32"),
+            (_, CFieldType::RawPtr) => format!("{src}.{abi_fname}"),
             (_, CFieldType::CStr) => format!(
-                "{{ let __p = {src}.{fname} as usize as *const std::ffi::c_char; if __p.is_null() {{ A2xStr::empty() }} else {{ let __s = unsafe {{ std::ffi::CStr::from_ptr(__p).to_str().unwrap_or(\"\") }}; a2x_str_from_lit(__s).unwrap_or_else(|_| A2xStr::empty()) }} }}"
+                "{{ let __p = {src}.{abi_fname} as usize as *const std::ffi::c_char; if __p.is_null() {{ A2xStr::empty() }} else {{ let __s = unsafe {{ std::ffi::CStr::from_ptr(__p).to_str().unwrap_or(\"\") }}; a2x_str_from_lit(__s).unwrap_or_else(|_| A2xStr::empty()) }} }}"
             ),
-            _ => format!("{src}.{fname}"),
-        }
+            (Ty::Record(rid), CFieldType::Struct(sub)) => {
+                let rec = view
+                    .record(rid)
+                    .ok_or_else(|| A2xReject::new("a2x.internal", "unknown nested record"))?;
+                let rname = rust_record_name(&rec.name);
+                let sub_src = format!("{src}.{abi_fname}");
+                let mut parts = Vec::with_capacity(rec.fields.len());
+                for (fi, f) in rec.fields.iter().enumerate() {
+                    let r_fname = format!("f_{}", sanitize(&f.name));
+                    let sub_abi_fname = format!(
+                        "f_{}",
+                        crate::foreign_bridge::abi_sanitize(&sub.fields[fi].0)
+                    );
+                    let expr = Self::abi_to_rust_field_expr(
+                        view,
+                        &sub_src,
+                        &sub_abi_fname,
+                        f.ty,
+                        &sub.fields[fi].1,
+                    )?;
+                    parts.push(format!("{r_fname}: {expr}"));
+                }
+                format!("{rname} {{ {} }}", parts.join(", "))
+            }
+            _ => format!("{src}.{abi_fname}"),
+        })
     }
 
     fn rust_to_abi_field_expr(
+        view: &SemanticView<'_>,
         src: &str,
-        fname: &str,
+        r_fname: &str,
         fty: Ty,
         abi_ty: &ace_foreign_contract::resource::CFieldType,
+        abi_mod: &str,
         cstr_keep: Option<&str>,
-    ) -> String {
+    ) -> Result<String, A2xReject> {
         use ace_foreign_contract::resource::CFieldType;
-        match (fty, abi_ty) {
+        Ok(match (fty, abi_ty) {
             (Ty::Bool, _) | (_, CFieldType::Bool) => {
-                format!("if {src}.{fname} {{ 1u8 }} else {{ 0u8 }}")
+                format!("if {src}.{r_fname} {{ 1u8 }} else {{ 0u8 }}")
             }
-            (Ty::Char, _) | (_, CFieldType::Char) => format!("{src}.{fname} as u32"),
-            (_, CFieldType::I16) => format!("{src}.{fname} as i16"),
-            (_, CFieldType::U16) => format!("{src}.{fname} as u16"),
-            (_, CFieldType::RawPtr) => format!("{src}.{fname}"),
+            (Ty::Char, _) | (_, CFieldType::Char) => format!("{src}.{r_fname} as u32"),
+            (_, CFieldType::I16) => format!("{src}.{r_fname} as i16"),
+            (_, CFieldType::U16) => format!("{src}.{r_fname} as u16"),
+            (_, CFieldType::RawPtr) => format!("{src}.{r_fname}"),
             (_, CFieldType::CStr) => {
                 if let Some(ck) = cstr_keep {
                     format!(
-                        "{{ let __cs = std::ffi::CString::new({src}.{fname}.as_str()).expect(\"cstr nul\"); let __p = __cs.as_ptr() as usize as u64; {ck}.push(__cs); __p }}"
+                        "{{ let __cs = std::ffi::CString::new({src}.{r_fname}.as_str()).expect(\"cstr nul\"); let __p = __cs.as_ptr() as usize as u64; {ck}.push(__cs); __p }}"
                     )
                 } else {
                     "0u64".to_string()
                 }
             }
-            _ => format!("{src}.{fname}"),
-        }
+            (Ty::Record(rid), CFieldType::Struct(sub)) => {
+                let rec = view
+                    .record(rid)
+                    .ok_or_else(|| A2xReject::new("a2x.internal", "unknown nested record"))?;
+                let sub_abi_ty = format!(
+                    "{abi_mod}::{}",
+                    crate::foreign_bridge::abi_sanitize(&sub.name)
+                );
+                let sub_src = format!("{src}.{r_fname}");
+                let mut parts = Vec::with_capacity(rec.fields.len());
+                for (fi, f) in rec.fields.iter().enumerate() {
+                    let sub_r_fname = format!("f_{}", sanitize(&f.name));
+                    let sub_abi_fname = format!(
+                        "f_{}",
+                        crate::foreign_bridge::abi_sanitize(&sub.fields[fi].0)
+                    );
+                    let expr = Self::rust_to_abi_field_expr(
+                        view,
+                        &sub_src,
+                        &sub_r_fname,
+                        f.ty,
+                        &sub.fields[fi].1,
+                        abi_mod,
+                        cstr_keep,
+                    )?;
+                    parts.push(format!("{sub_abi_fname}: {expr}"));
+                }
+                format!("{sub_abi_ty} {{ {} }}", parts.join(", "))
+            }
+            _ => format!("{src}.{r_fname}"),
+        })
     }
 
     #[inline(never)]
@@ -1738,14 +1794,22 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         let ck_param = if has_cstr { Some("_ck") } else { None };
                         for (fi, f) in rec.fields.iter().enumerate() {
                             let fname = format!("f_{}", sanitize(&f.name));
+                            let abi_fname = format!(
+                                "f_{}",
+                                crate::foreign_bridge::abi_sanitize(&def.fields[fi].0)
+                            );
                             let abi_ft = &def.fields[fi].1;
                             pack_fields.push(format!(
-                                "{fname}: {}",
-                                Self::rust_to_abi_field_expr("e", &fname, f.ty, abi_ft, ck_param)
+                                "{abi_fname}: {}",
+                                Self::rust_to_abi_field_expr(
+                                    self.view, "e", &fname, f.ty, abi_ft, &abi_mod, ck_param
+                                )?
                             ));
                             unpack_fields.push(format!(
                                 "d.{fname} = {};",
-                                Self::abi_to_rust_field_expr("s", &fname, f.ty, abi_ft)
+                                Self::abi_to_rust_field_expr(
+                                    self.view, "s", &abi_fname, f.ty, abi_ft
+                                )?
                             ));
                         }
                         let ck_sig = if has_cstr {
@@ -1878,14 +1942,20 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     let ck_param = if has_cstr { Some("_ck") } else { None };
                     for (fi, f) in rec.fields.iter().enumerate() {
                         let fname = format!("f_{}", sanitize(&f.name));
+                        let abi_fname = format!(
+                            "f_{}",
+                            crate::foreign_bridge::abi_sanitize(&def.fields[fi].0)
+                        );
                         let abi_ft = &def.fields[fi].1;
                         pack_fields.push(format!(
-                            "{fname}: {}",
-                            Self::rust_to_abi_field_expr("e", &fname, f.ty, abi_ft, ck_param)
+                            "{abi_fname}: {}",
+                            Self::rust_to_abi_field_expr(
+                                self.view, "e", &fname, f.ty, abi_ft, &abi_mod, ck_param
+                            )?
                         ));
                         unpack_fields.push(format!(
                             "d.{fname} = {};",
-                            Self::abi_to_rust_field_expr("s", &fname, f.ty, abi_ft)
+                            Self::abi_to_rust_field_expr(self.view, "s", &abi_fname, f.ty, abi_ft)?
                         ));
                     }
                     let ck_sig = if has_cstr {
@@ -2047,9 +2117,19 @@ impl<'a, 'v> CollLower<'a, 'v> {
             let mut fields = Vec::with_capacity(rec.fields.len());
             for (fi, f) in rec.fields.iter().enumerate() {
                 let fname = format!("f_{}", sanitize(&f.name));
+                let abi_fname = format!(
+                    "f_{}",
+                    crate::foreign_bridge::abi_sanitize(&def.fields[fi].0)
+                );
                 fields.push(format!(
                     "{fname}: {}",
-                    Self::abi_to_rust_field_expr("s", &fname, f.ty, &def.fields[fi].1)
+                    Self::abi_to_rust_field_expr(
+                        self.view,
+                        "s",
+                        &abi_fname,
+                        f.ty,
+                        &def.fields[fi].1
+                    )?
                 ));
             }
             self.emit_raw_fn_once(

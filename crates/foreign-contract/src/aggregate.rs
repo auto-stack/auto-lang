@@ -327,4 +327,117 @@ mod tests {
             .unwrap_err()
             .contains("unsupported Linux"));
     }
+
+    #[test]
+    fn aapcs64_six_prototypes_and_gp_exhaustion() {
+        let small3 = record(vec![U8, U8, U8]);
+        let trio = record(vec![F32, F32, F32]);
+        let pair = record(vec![F64, F64]);
+        let quad = record(vec![Struct(pair.clone()), Struct(pair.clone())]);
+        let mix = record(vec![F64, I64]);
+        let large = record(vec![U64, U64, U64]);
+        let mk = |params: Vec<ResKind>, ret: CStructDef| ResourceSig {
+            format: crate::resource::RESOURCE_SIG_FORMAT.into(),
+            params,
+            form: ResourceForm::Pure {
+                ret: ResOut::RecVal(ret),
+            },
+            noescape: true,
+            repr_c: true,
+            wide_scalars: true,
+            atomic: false,
+            typed_peer: false,
+            owned_bytes: false,
+            typed_handles: false,
+            structured_error: None,
+            general_callbacks: false,
+            typed_slices: false,
+            async_completion: false,
+        };
+
+        let bump = LinuxCall::plan(Aapcs64, &mk(vec![ResKind::RecVal(small3.clone())], small3))
+            .unwrap()
+            .unwrap();
+        assert!(!bump.args[0].reference);
+        assert_eq!(bump.args[0].place, Pass::Registers(vec![Gp]));
+        assert_eq!(bump.result, Some(Pass::Registers(vec![Gp])));
+
+        let rotate = LinuxCall::plan(
+            Aapcs64,
+            &mk(
+                vec![ResKind::RecVal(trio.clone()), ResKind::F32],
+                trio.clone(),
+            ),
+        )
+        .unwrap()
+        .unwrap();
+        assert!(!rotate.args[0].reference);
+        assert_eq!(rotate.args[0].place, Pass::Registers(vec![Single; 3]));
+        assert_eq!(rotate.args[1].place, Pass::Registers(vec![Fp]));
+        assert_eq!(rotate.result, Some(Pass::Registers(vec![Single; 3])));
+
+        let swapq = LinuxCall::plan(
+            Aapcs64,
+            &mk(
+                vec![ResKind::I32, ResKind::RecVal(quad.clone()), ResKind::F64],
+                quad,
+            ),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(swapq.args[0].place, Pass::Registers(vec![Gp]));
+        assert_eq!(swapq.args[1].place, Pass::Registers(vec![Fp; 4]));
+        assert_eq!(swapq.args[2].place, Pass::Registers(vec![Fp]));
+        assert_eq!(swapq.result, Some(Pass::Registers(vec![Fp; 4])));
+
+        let mixed = LinuxCall::plan(
+            Aapcs64,
+            &mk(
+                vec![ResKind::RecVal(mix.clone()), ResKind::I64, ResKind::F64],
+                mix.clone(),
+            ),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(mixed.args[0].place, Pass::Registers(vec![Gp, Gp]));
+        assert_eq!(mixed.args[1].place, Pass::Registers(vec![Gp]));
+        assert_eq!(mixed.args[2].place, Pass::Registers(vec![Fp]));
+        assert_eq!(mixed.result, Some(Pass::Registers(vec![Gp, Gp])));
+
+        let big = LinuxCall::plan(
+            Aapcs64,
+            &mk(
+                vec![ResKind::U64, ResKind::RecVal(large.clone()), ResKind::U64],
+                large,
+            ),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(big.result, Some(Pass::Indirect));
+        assert!(!big.args[0].reference);
+        assert_eq!(big.args[0].place, Pass::Registers(vec![Gp]));
+        assert!(big.args[1].reference);
+        assert_eq!(big.args[1].place, Pass::Registers(vec![Gp]));
+        assert_eq!(big.args[2].place, Pass::Registers(vec![Gp]));
+
+        let mut pressure_params = vec![ResKind::F64; 7];
+        pressure_params.extend([ResKind::RecVal(trio), ResKind::F64]);
+        let pressure = LinuxCall::plan(Aapcs64, &mk(pressure_params, pair.clone()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(pressure.args[7].place, Pass::Stack(2));
+        assert_eq!(pressure.args[8].place, Pass::Stack(1));
+        assert_eq!(pressure.result, Some(Pass::Registers(vec![Fp, Fp])));
+
+        // GP bank exhaustion: 7 u64 + 16-byte Mix spills Mix and exhausts x7,
+        // so trailing u64 also spills while a trailing f64 still uses d0.
+        let mut gp_params = vec![ResKind::U64; 7];
+        gp_params.extend([ResKind::RecVal(mix), ResKind::U64, ResKind::F64]);
+        let gp_spill = LinuxCall::plan(Aapcs64, &mk(gp_params, pair))
+            .unwrap()
+            .unwrap();
+        assert_eq!(gp_spill.args[7].place, Pass::Stack(2));
+        assert_eq!(gp_spill.args[8].place, Pass::Stack(1));
+        assert_eq!(gp_spill.args[9].place, Pass::Registers(vec![Fp]));
+    }
 }

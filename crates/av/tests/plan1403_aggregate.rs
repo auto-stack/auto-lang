@@ -290,3 +290,74 @@ fn sysv_native_object() {
         );
     }
 }
+
+#[test]
+fn aapcs64_native_object() {
+    use ace_foreign_contract::manual::HostAuthority;
+    use auto_bindgen::c_import as c;
+    let environment = |abi: ProviderAbi| {
+        let header = inputs::HEADER.replace("TARGET", abi.target());
+        let digest = ace_foreign_contract::blake3_hex(header.as_bytes());
+        let entries = c::parse_annotations(&header).unwrap();
+        let decls = header
+            .lines()
+            .filter(|l| !l.starts_with('#') && !l.starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let mut m = c::to_manual_manifest(
+            "agg_c",
+            &entries,
+            &c::parse_declarations(&decls),
+            "agg-c/1",
+            &digest,
+        )
+        .unwrap();
+        m.target = abi.target().into();
+        m.callconv = abi.callconv().into();
+        let auth = HostAuthority {
+            review_id: m.review_id.clone(),
+            contract_digest: m.contract_digest().unwrap(),
+            provider: m.provider.clone(),
+            provider_digest: digest,
+            header_digest: m.header_digest.clone(),
+            physical_table_digest: m.physical_table_digest.clone(),
+            target: m.target.clone(),
+            capabilities: m.facts.capabilities.iter().cloned().collect(),
+            available_symbols: m.facts.functions.iter().map(|f| f.symbol.clone()).collect(),
+            binding_generation: 1,
+        };
+        m.admit(&auth).unwrap()
+    };
+    let arm = environment(ProviderAbi::Aapcs64);
+    let sysv = environment(ProviderAbi::SysV);
+    let src = format!("use.c agg_c\n{PROGRAM}");
+    let mut session = ace_source_query::SourceQuerySession::new("agg", "main");
+    let (_, units) = ace_native::foreign_lower::compile_source_units(
+        &src,
+        "main.at",
+        &["foreign.scalar".into(), "foreign.resource".into()],
+        &arm,
+        &mut session,
+    )
+    .unwrap();
+    assert!(!units.is_empty());
+    assert!(matches!(
+        ace_native::emit::emit_arm_language_foreign_unit_elf_with(&units[0], Some(&sysv), false),
+        Err(ace_native::MnError::Unsupported("foreign.target", _))
+    ));
+    let mut bytes = Vec::new();
+    for unit in units {
+        let obj =
+            ace_native::emit::emit_arm_language_foreign_unit_elf_with(&unit, Some(&arm), false)
+                .unwrap();
+        assert_eq!(&obj.bytes[..4], b"\x7fELF");
+        assert_eq!(&obj.bytes[18..20], &183u16.to_le_bytes());
+        bytes.extend(obj.bytes);
+    }
+    for name in ["bump", "rotate", "swapq", "mixed", "big", "pressure"] {
+        assert!(
+            bytes.windows(name.len()).any(|s| s == name.as_bytes()),
+            "{name}"
+        );
+    }
+}
