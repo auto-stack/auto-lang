@@ -1,10 +1,10 @@
 {
-  "last_covered_plan_id": 1464,
-  "timestamp": "2026-12-25T14:43:21Z",
-  "covered_commit": "f069d22c873482e1b66909e0dc652e4655c022b1",
-  "triggering_plan": 1460,
-  "trigger": "PLAN-1460 multiple-of-10 batch due check (shared window covering PLAN-1457, PLAN-1460, PLAN-1461, PLAN-1462 — M5 15/15 archived across three repos). Single-instance run on Spark primary checkout.",
-  "command": "CARGO_BUILD_JOBS=8 python3 scripts/fixed-tests.py all --prepare-only --out $P/prep && python3 scripts/fixed-tests.py all --run-prepared $P/prep/prepared.json --out $P/run",
+  "last_covered_plan_id": 1470,
+  "timestamp": "2026-12-26T03:56:19Z",
+  "covered_commit": "f93e55dd4c26c4c3923b20080b8eec4cb39bac6c",
+  "triggering_plan": 1470,
+  "trigger": "PLAN-1470 multiple-of-10 batch due check (shared window covering PLAN-1465, PLAN-1468, PLAN-1469, PLAN-1470). Single-instance run on Spark primary checkout.",
+  "command": "CARGO_BUILD_JOBS=8 python3 -B scripts/fixed-tests.py all --prepare-only --out $P_BATCH/prep && python3 -B scripts/fixed-tests.py all --run-prepared $P_BATCH/prep/prepared.json --out $P_BATCH/run",
   "platform": "Spark Linux aarch64 (aarch64-unknown-linux-gnu)",
   "legs": [
     "language-fixed-groups"
@@ -14,7 +14,7 @@
     "FAIL": 2,
     "NOT_APPLICABLE": 1,
     "isolated_replay_pass": 1,
-    "executed_atomic_items": 1670,
+    "executed_atomic_items": 1675,
     "invocations": 35,
     "selected_groups": 36,
     "excluded": 31,
@@ -22,19 +22,19 @@
   },
   "preparation": {
     "separate": true,
-    "prepare_seconds": 112.813,
+    "prepare_seconds": 167.871,
     "config_sha256": "2f9da79214a3ce067cbb3fb9e83559b7d4288b28cecb0d87813bddc824190eba",
     "offline": true,
-    "prepared_manifest": "plan-artifacts/batch-1460-m5/prep/prepared.json"
+    "prepared_manifest": "plan-artifacts/batch-1470-m6/prep/prepared.json"
   },
   "execution": {
     "exit": 1,
     "gate_passed": false,
-    "driver_seconds": 40.932592088356614,
-    "source_state": "b4738db3c14c9e158ed4baed627733661ce9f3a292bddbdcc4b9e91e3b7c3f19",
-    "prepared_source_state": "b4738db3c14c9e158ed4baed627733661ce9f3a292bddbdcc4b9e91e3b7c3f19",
-    "results_sha256": "812b34e96ca9651e41cfe36543936306d0075b4e65089ca4ba1bd908dbd5f27d",
-    "results": "plan-artifacts/batch-1460-m5/run/results.json",
+    "driver_seconds": 38.99136203993112,
+    "source_state": "51020fc6b79f9845139c93864a8ed5df02d228ff3247b9bf6591fffae88d0aa1",
+    "prepared_source_state": "51020fc6b79f9845139c93864a8ed5df02d228ff3247b9bf6591fffae88d0aa1",
+    "results_sha256": "b711d2673b90b4dd45cf9b7faaac632caeeb5d8664ff1faf9b3635fa9da6bf39",
+    "results": "plan-artifacts/batch-1470-m6/run/results.json",
     "discovery_complete": false
   },
   "new_reds": [],
@@ -48,32 +48,31 @@
   ],
   "transient_flakes_replayed": [
     {
-      "group": "a2r-std",
-      "test": "a2r-std::a2r_std$http::transfer::tests::plan727_upload_multipart_wire_and_text_fields",
-      "isolated_replay": "PASS (121/121, 6.765s driver wall; identical loopback flake shape to previous batch)"
+      "group": "auto-tool-execution",
+      "test": "auto-tool-execution::exec_lifecycle fd_receiver_self_exits_{on_silent_peer,without_peer}",
+      "isolated_replay": "PASS (55/55 under default /tmp TMPDIR; primary run failed due to long TMPDIR exceeding Linux 108-byte AF_UNIX sun_path limit; a2r-std passed 122/122 in primary run)"
     }
   ],
   "notes": [
-    "Spark Linux ARM64 multiple-of-10 batch (PLAN-1460 + M5 completion window covering 1457/1460/1461/1462): 32/35 invocations PASS, 2 FAIL (a2r-std transient loopback flake, isolated replay PASS 121/121 in 6.765s; web-delivery-controls known missing history commit e45399a63), 1 NOT_APPLICABLE (infra-meter); 1670 executed (+9 over prior 1661 from PLAN-1460), 31 excluded, 16 native unselected, 0 new reds.",
+    "Spark Linux ARM64 multiple-of-10 batch (PLAN-1470 window covering PLAN-1465, PLAN-1468, PLAN-1469, PLAN-1470): 32/35 invocations PASS (including a2r-std 122/122 and auto-host-runtime 152/152), 2 FAIL (auto-tool-execution AF_UNIX sun_path length under custom long TMPDIR — replay PASS 55/55 under default /tmp; web-delivery-controls known missing history commit e45399a63), 1 NOT_APPLICABLE (infra-meter); 1675 executed (+5 over prior 1670), 31 excluded, 16 native unselected, 0 new reds.",
     "Pre-existing unrelated user WIP file crates/auto-host-runtime/src/host_runtime/time_shims.rs remained untouched in the primary checkout during this run (source_state == prepared_source_state).",
-    "AACE explicit groups (ace-aac-frontend 156/0/3, ace-aac-incremental 41/0/0) and outer-repo suites (auto-parser 028 4/4, auto-ui 292 7/7 + 289/290/291) were verified per-plan on their frozen merge commits (see docs/reports/plan-1457.md, plan-1460.md, plan-1461.md, plan-1462.md).",
-    "UI/Man owner legs were not executed by this language-repo batch."
+    "AACE explicit groups (ace-aac-gen1, ace-aac-bridge, ace-aac-frontend 156/0/3, ace-aac-incremental 41/0/0) were verified per-plan on their frozen merge commits (see docs/reports/plan-1469.md and docs/reports/plan-1470.md)."
   ],
   "previous": {
-    "covered_commit": "4434860b599c4ed78362f1fb52a2726ab139219f",
-    "last_covered_plan_id": 1456,
-    "timestamp": "2026-12-25T05:16:45Z",
+    "covered_commit": "f069d22c873482e1b66909e0dc652e4655c022b1",
+    "last_covered_plan_id": 1464,
+    "timestamp": "2026-12-25T14:43:21Z",
     "counts": {
       "PASS": 32,
       "FAIL": 2,
       "NOT_APPLICABLE": 1,
       "isolated_replay_pass": 1,
-      "executed_atomic_items": 1661,
+      "executed_atomic_items": 1670,
       "invocations": 35,
       "selected_groups": 36,
       "excluded": 31,
       "native_unselected": 16
     },
-    "results_sha256": "6495532dd1fcc126f8901f976e50ddad5e63c4b43a38800ca3bbfaa2e0b26750"
+    "results_sha256": "812b34e96ca9651e41cfe36543936306d0075b4e65089ca4ba1bd908dbd5f27d"
   }
 }
