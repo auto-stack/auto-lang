@@ -106,8 +106,8 @@
 | `CS-42` | 缓存与插件 / Rust↔Auto | `tests/aac-syntax/examples/m5-frontend-cache.rs` + `m5-frontend-sdk.rs` + `m5-dialect-rebuild.rs` | `SVC-01` | 离线 SDK、六轴缓存与方言插件复建（1442/1444/1459/1461） |
 | `CS-43` | 实现选择 / Rust→Rust | `crates/auto-host-runtime/src/ace_impl.rs::AceImplChoice` + `crates/auto-lang-ace-host/examples/m5-ace-impl.rs` | `SVC-13` | 中立实现选择与父子隔离（1460）；产品 CLI 接线归 M8.5 |
 | `CS-44` | Gen1 外部准入 / Auto→Rust | `tests/aac-gen1/src/bin/gen1-worker.rs` + `crates/aac-bridge/src/execution.rs` + `crates/native/src/{linux_lang,link_driver}.rs` + `aac/semantics/foreign_contract.at::admit_foreign_provider_with_spans` | `SVC-08` | **1469+1472（B1）已交付**：Spark `Mode::NativeObjects` 端到端 1093 实链（`9`/`0`/`5`，双模式 9/9 `<=6.52s`）与包外审批/归档校验全绿；CT 域仍拒 `bridge.foreign-domain`（0 外调） |
-| `CS-45` | 直接 AC 原生 FFI / Auto→Rust | `crates/native/src/linux_lang.rs::build_direct_ac_linux_with_foreign` + `crates/native/src/link_driver.rs::ArmRuntime::Language` | `SVC-10` | 1412 已通同步 1093（`extra_libs`），异步端口仍有 `D-1405-01`（1471 已定位，B5 待实施） |
-| `CS-46` | 异步端口与回调 / Auto↔Rust | `crates/collections-runtime/src/async_port.rs::ace_async_port_wait` + `crates/av/tests/plan1405_callbacks.rs` + `crates/av/tests/linux_async.rs` | `SVC-10` | AV POSIX 异步已验（1405），1471 已定位直接 AC ARM64 静态链三层阻断，B5 待验 |
+| `CS-45` | 直接 AC 原生 FFI / Auto→Rust | `crates/native/src/linux_lang.rs::build_direct_ac_linux_with_foreign` + `crates/native/src/link_driver.rs::ArmRuntime::Language` | `SVC-10` | **1479（B5a）已通 Spark 零 CRT 异步实链**（`45`/`50`/`7`、提交后原位门闩 `256->255->999->256`、`ace_foreign_fail`）；语言级有限等待/取消与 `D-1405-01` 裁定留 1480 |
+| `CS-46` | 异步端口与回调 / Auto↔Rust | `crates/collections-runtime/src/async_port/{mod,linux_arm64,posix}.rs` + `crates/av/tests/{plan1405_callbacks,linux_async}.rs` + `crates/native/examples/m6-async-probe.rs` | `SVC-10` | AV POSIX 异步（1405）与 Direct AC ARM64 零 CRT 异步端口（1479，`240ef02597`）均已实链通过；语言级取消与回调租约待 1480 收口 |
 | `CS-47` | A2R 外部桥与运行库 / Auto→Rust | `crates/a2x-rust/src/{foreign_bridge,lower_coll}.rs` + `crates/a2r-std/src/fs.rs::file_identity` + `crates/auto-host-runtime/src/a2r_std.rs::time::sleep_ms` | `SVC-11` | **1474（B2b）已交付同步 L-05**：`ResultI32`、同步 `Option`、名义非 `Clone`/`Copy` RAII `A2xHandle_<Name>`（1× 析构）、`CEnum`/`TypedSlice` 回滚与 `f0_panic_flag()` 已经真实生成调用方验证；`GeneralCallback`（L-04）与异步取消（L-06）待 B5 核定，A2C 未触碰 |
 
 ### 2.3 外仓实际采用核查结论（按主线只读提交）
@@ -268,15 +268,15 @@ target/debug/examples/m6-async-probe run --root "$P/static" --out "$P/run"
 | **L-06**（语言级异步取消与有限超时） | `crates/native/src/lower.rs` 传 `-1`；`a2x-rust` 用无超时 `Condvar::wait` 且生成代码不读 `cancel_flag` | 1471 单列 + B5 单列 | 不以进程截止冒充语言取消；单列底层端口超时/取消与语言 `CancelScope` 界线 |
 | **L-07**（大型 C/Rust 生态扩面） | `ResourceSig` 16 槽、`union`/位域/泛型等未覆盖 | **不适用（M6 范围外）** | 调用图显示 M7 自举服务均可用显式适配层表达；重开条件：后续消费 Vulkan/复杂 crates.io 时另案 |
 | **L-08**（大缓冲真零拷贝与 pinned 异步） | `TypedSlice` 仍分配拷贝；AV `ForeignView` 已有 4 MiB 零拷贝只读视图（`p1007_foreign_views`） | B3 / C1 量化 | M6 优先按批次/只读视图降低复制并在 C1 量化复制字节，不承诺通用 pinned 协议 |
-| **D-1405-01**（Direct AC 异步端口链接） | OPEN（`KNOWN-DEBT-AND-RISKS.md:55`）：**1471（`dadc14b76c`）已定位三层阻断**（Layer-1 `linux_lang.rs:1113` 错传 `libac_text_runtime.a`、Layer-2A `ace_foreign_fail` 缺失、Layer-2B `async_port::posix` 10 处 POSIX 符号与零 CRT 冲突）并交路线 A/B 对比，**债务保持 OPEN** | 1471（已归档）→ B5（实施） | **1471 仅定位与给方案、未关闭债务**；仅 B5 受检 AC 实链满足条件才可关闭 |
+| **D-1405-01**（Direct AC 异步端口链接） | OPEN（`KNOWN-DEBT-AND-RISKS.md:55`）：1471 定位三层阻断，**1479（`240ef02597`）已全部打通 ARM64 零 CRT 静态异步实链与受控提交后门闩**，按计划保持 OPEN 留待 1480 同版语言级有限等待/取消完成后由独立复审核准关闭 | 1479（已归档）→ 1480（裁定关闭） | 仅 1479+1480 同版受检直接 AC 全通后在 1480 复审中关闭 |
 | **1462 五项缺口** | ① 私有布局/非标量所有权 → B3；② 四源诊断+O-1 关联 → **1470 已交付（`96cebc6432`）**；③ 固定容量表与跨进程句柄/取消 → B3/B5；④ `HostExecPermit` 服务边界与进程内反向调用 → B3/B4；⑤ `auto-ui` 未采纳 `M5PS/1` → B6 | 1470（已交付）+ B3 + B4 + B5 + B6 | 逐项在对应案实测，外仓采用不代签 |
 
 ### 4.2 M7 三组件（AAC、AAV、AA2R）逐项领取与阻断视图
 
 | M7 消费者 | 必需且已验（现可领取） | 必需待验（当前阻塞 M7 迁移） | 可替代待验 / 待判 |
 |---|---|---|---|
-| **AAC**（原生编译器自举） | `SVC-01`（离线前端包）、`SVC-03`（1477 F/T 与中立查询服务分层）、`SVC-04`（1478 CT 五阶段现行授权与冻结重验）、`SVC-05`（Spark CT 标量桥+1478 零外调隔离）、`SVC-06`（同步 ARM64 ELF 发射，1412/1448/1449/1473）、`SVC-08`（1469+1472 Gen1 原生执行 1093 `9`/`0`/`5`）、**`SVC-12`**（1473 同步标量/聚合 + **1474 确定性生成绑定/三端批量/回滚/panic 隔离**） | **`SVC-10`**（1471 已定位，B5 1479/1480 Direct AC 零 CRT 异步待验） | 无 |
-| **AAV**（字节码执行器自举） | `SVC-02`（1475 中立 `M5PS/1` 共享客户端与句柄生命期）、`SVC-04`/`SVC-05`（1478 `HostExecPermit` 服务边界与未授权 CT=0 隔离）、`SVC-07`（AV 执行核与 AAPCS64 动态 FFI 1398/1403/1405/1473/1474）、`SVC-09`（1470 四源诊断+1475 句柄+1478 许可+1476 进程内零子进程派发与非标量 `Str` 全局所有权/1338 负控/W4 零残留） | **`SVC-10`**（B5 1479/1480 跨线程通知/取消竞态/租约清零） | `SVC-14`（B6 `auto-ui`：UI-294 LSP 已合入 `auto-ui/master@22a0b966`，UI-295/296 推进中） |
+| **AAC**（原生编译器自举） | `SVC-01`（离线前端包）、`SVC-03`（1477 F/T 与中立查询服务分层）、`SVC-04`（1478 CT 五阶段现行授权与冻结重验）、`SVC-05`（Spark CT 标量桥+1478 零外调隔离）、`SVC-06`（同步+1479 零 CRT 异步 ARM64 ELF 发射）、`SVC-08`（1469+1472 Gen1 原生执行 1093 `9`/`0`/`5`）、`SVC-12`（1473 同步标量/聚合 + 1474 确定性生成绑定/三端批量/回滚/panic 隔离） | **`SVC-10` 剩余项**（1479 零 CRT 静态异步端口实链已通，仅余 B5b 1480 语言级 `CancelScope` 有限等待/取消与 `D-1405-01` 裁定） | 无 |
+| **AAV**（字节码执行器自举） | `SVC-02`（1475 中立 `M5PS/1` 共享客户端与句柄生命期）、`SVC-04`/`SVC-05`（1478 `HostExecPermit` 服务边界与未授权 CT=0 隔离）、`SVC-07`（AV 执行核与 AAPCS64 动态 FFI 1398/1403/1405/1473/1474）、`SVC-09`（1470 四源诊断+1475 句柄+1478 许可+1476 进程内零子进程派发与非标量 `Str` 全局所有权/1338 负控/W4 零残留） | **`SVC-10` 剩余项**（B5b 1480 跨线程回调租约、取消竞态与终态清零） | `SVC-14`（B6 `auto-ui`：UI-294 LSP `22a0b966` 与 UI-295 AGE `06c64099` 已合入 `auto-ui/master`，仅余 UI-296 组件推进中） |
 | **AA2R**（Rust 转译器与离线恢复） | `SVC-01`（离线锁与生成前端）、**`SVC-12`**（1473+1474 确定性绑定、具体类型适配与三端批量/回滚）、`SVC-11` 同步面（1412 A2R 670/670、`a2r-std` 运行库、**1474 同步 `ResultI32`/`Option`/RAII `TypedHandle` 1× 析构**） | **`SVC-11` 剩余项**（B5 1480 按需核定 L-04/L-06 回调/取消 + **C2 换目录离线 Rust 工程重建与删依赖负控**） | `SVC-13`（`CS-34..37` RACE 产品钩子归 M8/M8.5） |
 
 ### 4.3 M6 第二批（B1～B6）与第三批（C1～C3）依赖排程

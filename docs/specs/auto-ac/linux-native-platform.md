@@ -195,3 +195,12 @@
 [链接器](../../../crates/native/src/link_driver.rs) 核实际 ARM ELF 单元、运行库 ar 成员和所需的 ac_rt_、mn_coll_、mn_sched_ 函数定义，暂存同一份库快照并记 blake3。带库时开启节回收，保持无动态依赖与重复定义检查。Rust 进程内可将 `LinuxAcBuildOutcome::Ready { link: Some(link), .. }` 交 `run_aarch64_elf`。链接身份不写入旧 worker JSON，不能凭一个可变路径或收据重新构造。
 
 见[可复建样本](../../../crates/native/tests/spark_runtime_1404.rs)。这些入口不签收外部库、POSIX 异步、整套标准库、AAC 自举或跨架构实机执行。每个目标按独立 ABI 验收。
+
+<a id="plan-1479-arm64-zero-crt-async-link"></a>
+## 9. ARM64 直接 AC 零 CRT 异步静态链接与运行库准入（PLAN-1479，2026-12-26）
+
+采用 PLAN-1471 路线 A，在 Spark Linux ARM64（`aarch64-unknown-linux-gnu`）上打通受检 Auto 直接 AC 异步静态 ELF 实链，同时保持零 CRT、既有同步路径与宿主 POSIX 对照互不干扰：
+
+- **车道选择与运行库唯一解析（`linux_lang.rs` + `link_driver.rs`）**：`linux_lang.rs` 显式区分同步、异步（`r.async_completion`）与调度车道，异步车道选取已核准的 `libace_collections_runtime.a` 及显式 `extra_libs`（静态 C/Rust 外部归档）；`link_driver.rs` 强制所有运行库导入（`ac_rt_*`、`mn_coll_*`、`ace_async_port_*`、`ace_foreign_fail` 等）仅由主运行库归档解析，拒绝外部归档冒充运行库（`refusing runtime impersonation`）、拒绝错机器 `EM_X86_64` 成员、拒绝主运行库缺端口定义或含可达 POSIX/libc 导入，并以具名错误拒绝依赖 `pthread_*` 的静态外部提供方（静态提供方须 `-fno-stack-protector` 且零 libc/pthread 依赖；依赖 pthread 的提供方保持既有 AV/宿主路径）。所有拒绝均保留原先已发布 ELF（复跑返回 `7`）不覆写。
+- **失败出口与零 CRT 审计**：`crates/collections-runtime/src/lib.rs` 为 ARM64 提供非返回失败出口 `ace_foreign_fail(status: i32) -> !`（与 `lower.rs::foreign_failure_on` 对齐），经裸 `SYS_WRITE` 输出 `foreign.status=<i32>\n` 并调用 `exit_group(70)`（`in-process` 模式走 `brk #0`），绝不返回成功分支。`readelf -hW -lW -dW` 核验全部实链 ELF64 AArch64 均无 `PT_INTERP` 且无动态段（0 `DT_NEEDED`），`nm -u` 确认 `libace_collections_runtime.a` 零 POSIX/pthread 导入。
+- **范围与交接**：本案证明直接 AC 零 CRT 异步实链（`twice(18,2.5)=45`、`twice(20,2.5)=50`、受控提交后门闩 `256 -> 255 -> 999 -> 256` 及拒绝提交 `-7` 退出 `70`）；Auto 语言级 `CancelScope` 有限等待与取消交 PLAN-1480，`D-1405-01` 在本案保持 `OPEN`。

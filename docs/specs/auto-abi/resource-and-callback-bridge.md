@@ -174,3 +174,12 @@ AV 在 AAPCS64 和 SysV AMD64 上沿用下文的租约和完成协议。Spark �
 - **确定性生成适配与零派发准入**：经 `auto-bindgen::rust_auto_import::import_rust_auto_for_crate`（`allow_unsafe = false`）从公开方法与具体类型生成显式 shim 与声明，两次独立生成在 `shim.rs`、`manual.json`、`manifest.json`、`report.json` 上逐字节一致；未知/不安全形态（泛型、`unsafe fn`、裸指针、元组返回）具名跳过，禁止手改生成物或静默放宽能力。换库（`foreign.artifact`）、旧声明（`foreign.prepared`）与缺能力（`source.foreign-capability`）均在 AV、Direct AC、A2R 三端派发前拒绝，provider 调用计数恒为 `0`，合法恢复后立即重开可用。
 - **三端批量视图、边界校验与原子回滚**：`ManualManifest::validate` 与 `linux_scalar::Frame::pack` 开放 `ResourceSig::is_aapcs64_sync_bulk_or_resource()`（`ViewText`/`ViewBytes`/`TypedSlice`/`OutBytes`/`OwnedStr`/`OwnedBytes`/`CEnum`/`TypedHandle`/`RecPtr`/`StructuredReturn::{ResultI32, Option}`）。三端与直接 Rust 在 `"A中😀\0"`（9B）、空值、`[0x00, 0xFF, 0x7A, 0x00]`、有序 `BatchRecord` 切片（3 元素单批仅发起 **1 次**业务调用）与枚举上输出完全一致。`CEnum` 未知判别值（`foreign.enum`）、非法 UTF-8（`foreign.utf8`）及 `> 1 MiB` `TypedSlice`（AV `foreign.call-bytes` / A2R `AutoTrap::Foreign(-2147483646)`，0 次派发）均在派发前拒绝。可写切片 `[3, 5, 8]` 采用私有副本暂存，仅完整成功时一次写回 `[4, 6, 9]`；先写后返 `Err(-7)`、非法 UTF-8 返回或可捕获 panic 时严格保留 `[3, 5, 8]`，后续合法调用正常提交。
 - **Panic 隔离分层诚实边界**：`panic=unwind` 在生成 shim 内通过 `catch_unwind` + `f0_panic_flag()` 捕获，不跨 ABI 展开且不提交局部写回（AV 报 `foreign.panic`、A2R 经 `a2x_take_rust_panic_flag()` 返 `AutoTrap::Foreign(-2147483642)`）；`panic=abort` 绝不宣称进程内捕获（`caught_in_process: false`），由隔离运行子进程终态（`SIGABRT`, `-6`）与干净重开实证恢复。
+
+<a id="plan-1479-arm64-zero-crt-async-port"></a>
+## PLAN-1479 ARM64 零 CRT 异步完成端口与等待原语（2026-12-26）
+
+在 Spark Linux ARM64 零 CRT 静态产物中，`crates/collections-runtime/src/async_port.rs` 在 `all(target_os = "linux", target_arch = "aarch64", feature = "arm64-zero-crt-async", not(feature = "in-process"))` 下选用 `async_port/linux_arm64.rs`（默认开启，宿主 `in-process` / `--no-default-features` / x86-64 与 AV `linux_async` 继续完整保留 `async_port/posix.rs`）：
+
+- **零 libc 同步与单调截止**：以三态 futex 互斥量（`LOCK` 0/1/2）与单调条件序号（`COND_SEQ`，在持锁期间快照并在状态发布后持锁递增与 `FUTEX_WAKE_PRIVATE`，消除丢失唤醒）及 `CLOCK_MONOTONIC` + `FUTEX_WAIT_BITSET_PRIVATE` 单一绝对截止实现（`EINTR` 唤醒重查且不延长截止），零 `pthread_*`/libc 符号导入。
+- **保留 256 槽与原 ABI 合同**：沿用全部 9 个 `ace_async_port_*` 符号及返回码约定（负数无限等、零轮询、正数毫秒；超时或取消返回 `-2147483641` 并置原子取消字节，槽保持到首次外部完成再归还；拒绝提交走 `abort_submit` 立即归还；已完成优先于取消；旧代或重复完成计入 `late_dropped_count` 且绝不覆盖复用的新槽 `44`）。
+- **静态实链与原语限制**：受控提交后延迟经零 CRT 原生 `SYS_CLONE` 线程在同一静态 ELF 内实测等待者挂起（`observed_parked=1`, `free_while_pending=255`）→ 完成 `999` → 进程内 `free_after_direct=256`、`free_final=256`。依赖 `pthread` 的提供方保持宿主/AV 路径，不引入动态依赖。Auto 语言级有限等待/取消与 `D-1405-01` 裁定留 PLAN-1480。

@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1479
-status: executing
+status: archived
 feature_name: "M6 B5 · Spark 直接 AC 零 CRT 异步运行库与实链"
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-ac/linux-native-platform.md, docs/s
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac, auto-abi, auto-native]
-current_step: 0
+current_step: 6
 total_steps: 6
 ---
 
@@ -88,15 +88,18 @@ cargo test --offline --locked -p ace-av --test linux_async -- --test-threads=1
 
 确认后从已验 `master` 建 `$HOME/autostack/.wt/lang-1479/auto-lang`（`plan-1479-dev`）。登记 `$HOME/autostack/plan-artifacts/plan-1479` 及用途。主检出记进度，有原生跟踪器时同步 T 项。
 
-- [ ] T-01 work · 核 1472/1473/1475 的采用提交及 1474 重叠文件，复跑原探针并定静态选择，V-01、AC-01。
-- [ ] T-02 work · 接 T-01，在 §5 第 1、2 项 的 Native 路径补运行库选择、失败出口及拒绝用例，V-01/03、AC-01/03。
-- [ ] T-03 work · 接 T-02，在集合运行库实现隔离的等待原语与生命周期测试，V-02、AC-02。
-- [ ] T-04 work · 接 T-03，补真实静态门闩和强制实链模式，重放 V-01～04、AC-01～03。
-- [ ] T-05 review · 接 T-04，同树冻结独立复审来源、等待竞态、失败真值和旧路径，AC-01～04。
-- [ ] T-06 merge · 接 T-05 通过，执行冻结并集、合回主线、沉淀 SD、更新交接、报告归档与守卫清理，AC-04。
+- [x] T-01 work · 核 1472/1473/1475 的采用提交及 1474 重叠文件，复跑原探针并定静态选择，V-01、AC-01。
+- [x] T-02 work · 接 T-01，在 §5 第 1、2 项 的 Native 路径补运行库选择、失败出口及拒绝用例，V-01/03、AC-01/03。
+- [x] T-03 work · 接 T-02，在集合运行库实现隔离的等待原语与生命周期测试，V-02、AC-02。
+- [x] T-04 work · 接 T-03，补真实静态门闩和强制实链模式，重放 V-01～04、AC-01～03。
+- [x] T-05 review · 接 T-04，同树冻结独立复审来源、等待竞态、失败真值和旧路径，AC-01～04。
+- [x] T-06 merge · 接 T-05 通过，执行冻结并集、合回主线、沉淀 SD、更新交接、报告归档与守卫清理，AC-04。
 
 ## 9. 复审记录
-`stage: new` · `PLAN-1479 r1` · `outcome: pass`（草案）· `next: work`（待确认）。未实施或复审。确认时登记批准提交，执行时分列首败、重放、分段耗时、未验项与证据。
+
+- `stage: new` · `PLAN-1479 r1` · `outcome: pass`（草案，路线 A）。
+- `stage: review` · 冻结提交 `6793931cab` · `outcome: pass`（`cc327528dd`，[plan-1479.md](../reviews/plan-1479.md)）：一次通过，0 阻断项；`nm -u` 确认零 POSIX/pthread 导入，`readelf` 确认 6 枚 ELF 零 `PT_INTERP`/零动态段，受控提交后门闩 `256->255->999->256`、`stale_b_value=44`、`free_final=256`，6 项负控均拒并保旧 `7` + 恢复，`spark_async_port_1479` 128 轮并发压测与 `ace-av::linux_async` 通过，`rustfmt` 7/7 零 diff，0 新增警告，`D-1405-01` 保持 OPEN。
+- `stage: merge` · 变基主线（`git range-diff` 2/2 精确 `=`：`240ef02597`/`216ca8a7bf`），冻结固定组并集 `ace-foreign-contract`(72)+`ace-spark-av`(4) `gate_passed=true`（`51.110s`），1405 宿主回调 `plan1405_callbacks`(6)+`linux_async`(1) 与 Spark 显式目标全绿，`--ff-only` 合回 `master` 并沉淀 SD-01/SD-02、[报告](../reports/plan-1479.md)、清单与归档清理。
 
 ## 10. 待澄清事项
 
