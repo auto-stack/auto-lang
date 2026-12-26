@@ -38,6 +38,21 @@ pub(super) unsafe fn wake() {
     pthread_cond_broadcast(addr_of_mut!(COND).cast());
 }
 
+/// PLAN-1480: Monotonic millisecond clock via POSIX `CLOCK_MONOTONIC`.
+#[allow(dead_code)]
+pub(super) unsafe fn now_monotonic_ms() -> Option<i64> {
+    let mut ts = MaybeUninit::uninit();
+    if clock_gettime(CLOCK_MONOTONIC, ts.as_mut_ptr()) != 0 {
+        return None;
+    }
+    let ts = ts.assume_init();
+    Some(
+        (ts.tv_sec as i64)
+            .saturating_mul(1000)
+            .saturating_add((ts.tv_nsec as i64) / 1_000_000),
+    )
+}
+
 unsafe fn deadline(ms: i32) -> Result<Option<timespec>, ()> {
     if ms < 0 {
         return Ok(None);

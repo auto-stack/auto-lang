@@ -3782,6 +3782,30 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 {
                     return self.emit_host_call(service, imp.sig, args, *dst);
                 }
+                if self.unit.capabilities.iter().any(|c| c == "foreign.async") {
+                    if let Some(rt_sym) = async_scope_builtin_rt_name(&imp.symbol, args.len()) {
+                        let sig = self
+                            .unit
+                            .sig_of(imp.sig)
+                            .ok_or_else(|| format!("import {ii} signature missing"))?
+                            .clone();
+                        let all_i32 = sig.params.iter().all(|p| {
+                            self.mir_type(*p).is_ok_and(|t| matches!(t, MirType::I32))
+                        }) && self
+                            .mir_type(sig.result)
+                            .is_ok_and(|t| matches!(t, MirType::I32));
+                        if all_i32 {
+                            let param_tys = vec![types::I32; args.len()];
+                            let mut argv = Vec::with_capacity(args.len());
+                            for a in args {
+                                argv.push(self.fb.use_var(self.v_scalar(*a)?));
+                            }
+                            let rc = self.coll_i32_call(rt_sym, &param_tys, &argv)?;
+                            self.def_scalar(*dst, rc)?;
+                            return Ok(());
+                        }
+                    }
+                }
                 // PLAN-1172: checked after each `emit_checked_call` below.
                 self.call_suspends = self.mode == LowerMode::Stateful
                     && crate::acmod_host::symbol_suspends(&imp.symbol);
@@ -7695,19 +7719,73 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             }};
         }
         if res.async_completion {
+            let zero64 = self.fb.ins().iconst(types::I64, 0);
+            let ready = self.fb.create_block();
+            self.fb.append_block_param(ready, types::I32);
+            self.fb.append_block_param(ready, types::I64);
+
+            // PLAN-1480: Pre-submit scope check. If an active CancelScope is
+            // already cancelled, expired, or closed, short-circuit BEFORE
+            // opening a port slot or invoking the foreign provider (0 external calls).
+            let pre_rc = self.coll_i32_call("ace_async_port_scope_precheck", &[], &[])?;
+            let pre_bad = self.fb.ins().icmp_imm(IntCC::NotEqual, pre_rc, 0);
+            let pre_err = self.fb.create_block();
+            let pre_ok = self.fb.create_block();
+            self.fb.ins().brif(pre_bad, pre_err, &[], pre_ok, &[]);
+            self.fb.seal_block(pre_err);
+            self.fb.seal_block(pre_ok);
+
+            self.fb.switch_to_block(pre_err);
+            release_acquired_bytes!();
+            self.fb.ins().jump(
+                ready,
+                &[
+                    cranelift_codegen::ir::BlockArg::Value(pre_rc),
+                    cranelift_codegen::ir::BlockArg::Value(zero64),
+                ],
+            );
+
+            self.fb.switch_to_block(pre_ok);
             let open_ref = self.rt_ref("ace_async_port_open", &[], &[types::I64])?;
             let open_call = self.fb.ins().call(open_ref, &[]);
             let slot_id = self.fb.inst_results(open_call)[0];
-            let zero64 = self.fb.ins().iconst(types::I64, 0);
             let bad_open = self.fb.ins().icmp(IntCC::Equal, slot_id, zero64);
             let open_st = self.fb.ins().iconst(types::I32, -2147483641i64);
             self.foreign_failure_on(bad_open, open_st)?;
 
+            // Bind `slot_id` into the active checked wait-scope record so
+            // independent cancellation propagates immediately without exposing
+            // any mutable Auto List<int> address.
+            let bind_rc =
+                self.coll_i32_call("ace_async_port_scope_bind", &[types::I64], &[slot_id])?;
+            let bind_bad = self.fb.ins().icmp_imm(IntCC::NotEqual, bind_rc, 0);
+            let bind_err = self.fb.create_block();
+            let bind_ok = self.fb.create_block();
+            self.fb.ins().brif(bind_bad, bind_err, &[], bind_ok, &[]);
+            self.fb.seal_block(bind_err);
+            self.fb.seal_block(bind_ok);
+
+            self.fb.switch_to_block(bind_err);
+            let abort_ref_bind = self.rt_ref("ace_async_port_abort_submit", &[types::I64], &[])?;
+            self.fb.ins().call(abort_ref_bind, &[slot_id]);
+            release_acquired_bytes!();
+            self.fb.ins().jump(
+                ready,
+                &[
+                    cranelift_codegen::ir::BlockArg::Value(bind_rc),
+                    cranelift_codegen::ir::BlockArg::Value(zero64),
+                ],
+            );
+
+            self.fb.switch_to_block(bind_ok);
             let done_ref = self.rt_ref("ace_async_port_done_fn", &[], &[types::I64])?;
             let done_call = self.fb.ins().call(done_ref, &[]);
             let done_fn = self.fb.inst_results(done_call)[0];
-            let cptr_ref =
-                self.rt_ref("ace_async_port_cancel_flag_ptr", &[types::I64], &[types::I64])?;
+            let cptr_ref = self.rt_ref(
+                "ace_async_port_cancel_flag_ptr",
+                &[types::I64],
+                &[types::I64],
+            )?;
             let cptr_call = self.fb.ins().call(cptr_ref, &[slot_id]);
             let cancel_ptr = self.fb.inst_results(cptr_call)[0];
 
@@ -7733,15 +7811,18 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
 
             let sub_ok = self.fb.create_block();
             let sub_err = self.fb.create_block();
-            let ready = self.fb.create_block();
-            self.fb.append_block_param(ready, types::I32);
-            self.fb.append_block_param(ready, types::I64);
             let sub_bad = self.fb.ins().icmp_imm(IntCC::NotEqual, submit_st, 0);
             self.fb.ins().brif(sub_bad, sub_err, &[], sub_ok, &[]);
             self.fb.seal_block(sub_ok);
             self.fb.seal_block(sub_err);
 
             self.fb.switch_to_block(sub_err);
+            let unbind_ref = self.rt_ref(
+                "ace_async_port_scope_unbind",
+                &[types::I64, types::I32],
+                &[],
+            )?;
+            self.fb.ins().call(unbind_ref, &[slot_id, submit_st]);
             let cancel_ref = self.rt_ref("ace_async_port_abort_submit", &[types::I64], &[])?;
             self.fb.ins().call(cancel_ref, &[slot_id]);
             release_acquired_bytes!();
@@ -7754,15 +7835,35 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             );
 
             self.fb.switch_to_block(sub_ok);
-            let inf_ms = self.fb.ins().iconst(types::I32, -1);
+            let wait_ms = self.coll_i32_call("ace_async_port_scope_wait_timeout_ms", &[], &[])?;
             let wait_rc = self.coll_i32_call(
                 "ace_async_port_wait",
                 &[types::I64, types::I32, types::I64, types::I64],
-                &[slot_id, inf_ms, st_addr, val_addr],
+                &[slot_id, wait_ms, st_addr, val_addr],
+            )?;
+            let classified_rc = self.coll_i32_call(
+                "ace_async_port_scope_finish",
+                &[types::I64, types::I32],
+                &[slot_id, wait_rc],
             )?;
             release_acquired_bytes!();
-            let wait_bad = self.fb.ins().icmp_imm(IntCC::NotEqual, wait_rc, 0);
-            self.foreign_failure_on(wait_bad, wait_rc)?;
+            let wait_bad = self.fb.ins().icmp_imm(IntCC::NotEqual, classified_rc, 0);
+            let wait_err = self.fb.create_block();
+            let wait_ok = self.fb.create_block();
+            self.fb.ins().brif(wait_bad, wait_err, &[], wait_ok, &[]);
+            self.fb.seal_block(wait_err);
+            self.fb.seal_block(wait_ok);
+
+            self.fb.switch_to_block(wait_err);
+            self.fb.ins().jump(
+                ready,
+                &[
+                    cranelift_codegen::ir::BlockArg::Value(classified_rc),
+                    cranelift_codegen::ir::BlockArg::Value(zero64),
+                ],
+            );
+
+            self.fb.switch_to_block(wait_ok);
             let done_st = self.fb.ins().stack_load(types::I32, st_ss, 0);
             let done_val = self.fb.ins().stack_load(types::I64, val_ss, 0);
             self.fb.ins().jump(
@@ -12003,6 +12104,22 @@ pub(crate) fn guarded_fdemote(fb: &mut FunctionBuilder<'_>, v: Value) -> (Value,
     let was_inf = fb.ins().bor(p64, n64);
     let good = fb.ins().bor(res_not_inf, was_inf);
     (d, good)
+}
+
+/// PLAN-1480: Map canonical `std.cancel` async-scope bridge calls to their
+/// zero-CRT `collections-runtime` checked wait-scope exports when `foreign.async`
+/// is active. Only scalar `i32` handles/reasons/timeouts cross the boundary.
+fn async_scope_builtin_rt_name(symbol: &str, argc: usize) -> Option<&'static str> {
+    let bare = symbol.strip_prefix("fn:").unwrap_or(symbol);
+    let tail = bare.rsplit("__").next().unwrap_or(bare);
+    let name = tail.strip_prefix("d_").unwrap_or(tail);
+    match (name, argc) {
+        ("async_scope_enter", 4) => Some("ace_async_port_scope_enter"),
+        ("async_scope_exit", 1) => Some("ace_async_port_scope_exit"),
+        ("async_scope_cancel", 2) => Some("ace_async_port_scope_cancel"),
+        ("async_scope_last_status", 0) => Some("ace_async_port_scope_last_status"),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

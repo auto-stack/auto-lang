@@ -158,6 +158,28 @@ pub(super) unsafe fn wake() {
     futex_wake_private(COND_SEQ.as_ptr(), i32::MAX);
 }
 
+/// PLAN-1480: Monotonic millisecond clock via raw `SYS_CLOCK_GETTIME` (zero libc).
+#[allow(dead_code)]
+pub(super) unsafe fn now_monotonic_ms() -> Option<i64> {
+    let mut ts = Timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    if sc2(
+        SYS_CLOCK_GETTIME,
+        CLOCK_MONOTONIC,
+        addr_of_mut!(ts) as usize,
+    ) != 0
+    {
+        return None;
+    }
+    Some(
+        ts.tv_sec
+            .saturating_mul(1000)
+            .saturating_add(ts.tv_nsec / 1_000_000),
+    )
+}
+
 unsafe fn deadline(ms: i32) -> Result<Option<Timespec>, ()> {
     if ms <= 0 {
         return Ok(None);

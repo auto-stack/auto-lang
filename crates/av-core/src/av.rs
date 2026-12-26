@@ -7201,6 +7201,70 @@ fn dispatch_with_host<V: ModuleView>(
                     }
                 }
                 MirInstr::Call { callee, dst, args } => {
+                    // PLAN-1480: Intercept canonical `std.cancel` async-scope bridge
+                    // functions when a ForeignStubTable is attached so Auto CancelScope
+                    // deadlines and cancellation propagate into AV async FFI waits
+                    // without exposing mutable Auto List<int> addresses.
+                    if let Some(table) = foreign.as_deref() {
+                        let callee_name: Option<&str> = match callee {
+                            CalleeRef::Func(fid) => v.fn_at(*fid).map(|f| f.name.as_str()),
+                            CalleeRef::Import(idx) => v.import_symbol_at(func_idx, *idx),
+                        };
+                        if let Some(raw_name) = callee_name {
+                            let bare = raw_name.strip_prefix("fn:").unwrap_or(raw_name);
+                            let tail = bare.rsplit("__").next().unwrap_or(bare);
+                            let name = tail.strip_prefix("d_").unwrap_or(tail);
+                            let scopes = table.async_scopes();
+                            let intercepted: Option<i32> = {
+                                let fr = st.frames.last().expect("frame");
+                                match (name, args.as_slice()) {
+                                    ("async_scope_enter", [a0, a1, a2, a3]) => {
+                                        if let (
+                                            Value::I32(p),
+                                            Value::I32(s),
+                                            Value::I32(r),
+                                            Value::I32(rem),
+                                        ) = (
+                                            &fr.slots[*a0 as usize],
+                                            &fr.slots[*a1 as usize],
+                                            &fr.slots[*a2 as usize],
+                                            &fr.slots[*a3 as usize],
+                                        ) {
+                                            Some(scopes.enter(*p, *s, *r, *rem))
+                                        } else {
+                                            None
+                                        }
+                                    }
+                                    ("async_scope_exit", [a0]) => {
+                                        if let Value::I32(h) = &fr.slots[*a0 as usize] {
+                                            Some(scopes.exit(*h))
+                                        } else {
+                                            None
+                                        }
+                                    }
+                                    ("async_scope_cancel", [a0, a1]) => {
+                                        if let (Value::I32(h), Value::I32(r)) =
+                                            (&fr.slots[*a0 as usize], &fr.slots[*a1 as usize])
+                                        {
+                                            Some(scopes.cancel(*h, *r))
+                                        } else {
+                                            None
+                                        }
+                                    }
+                                    ("async_scope_last_status", []) => Some(scopes.last_status()),
+                                    _ => None,
+                                }
+                            };
+                            if let Some(rc) = intercepted {
+                                if let Err(out) =
+                                    commit_slot_write(st, *dst as usize, Value::I32(rc), limits)
+                                {
+                                    return Some(out);
+                                }
+                                continue;
+                            }
+                        }
+                    }
                     // PLAN-981（IF-981-GFX-HOST-PORT）：AGE 图形服务的**宿主派发**。
                     // 语言侧把 13 个标量结果 op（input/tick/row/render2d）降到普通
                     // import 调用；这里在 callee 解析之前按 symbol 分流到注册

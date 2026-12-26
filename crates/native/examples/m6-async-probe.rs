@@ -9,7 +9,7 @@
 //!
 //! Usage:
 //!   m6-async-probe prepare --root <new-or-clean-dir>
-//!   m6-async-probe run --root <prepared-dir> --out <output-dir> [--x <i32>] [--factor <f64>] [--require-static]
+//!   m6-async-probe run --root <prepared-dir> --out <output-dir> [--x <i32>] [--factor <f64>] [--require-static] [--scope-cases]
 
 use ace_av::foreign_source::{load_provider_for_native, ForeignSpec, DESCRIPTOR_SCHEMA};
 use ace_core::runtime_contract::sha256_hex;
@@ -93,6 +93,10 @@ int release_job(void) {
     pending(token, 0, 998);
     return seen;
 }
+
+int32_t delayed_res(int32_t mode, int32_t x, Done done, uint64_t id, const uint8_t *flag) {
+    return delayed(mode, x, done, id, flag);
+}
 "#;
 
 /// PLAN-1479 Route A zero-CRT static provider + raw Linux AArch64 `clone`
@@ -116,6 +120,10 @@ extern void ace_async_port_cancel(uint64_t id);
 extern int32_t ace_async_port_wait(uint64_t id, int32_t timeout_ms, int32_t *out_status, int64_t *out_val);
 extern uint64_t ace_async_port_free_count(void);
 extern uint64_t ace_async_port_late_dropped_count(void);
+extern int32_t ace_async_port_scope_cancel(int32_t handle, int32_t reason);
+extern int32_t ace_async_port_scope_active_handle(void);
+extern int32_t ace_async_port_scope_last_status(void);
+extern uint64_t ace_async_port_scope_live_count(void);
 
 #define SYS_OPENAT 56
 #define SYS_CLOSE 57
@@ -320,6 +328,20 @@ static uint8_t g_latch_stack[65536] __attribute__((aligned(16)));
 static atomic_int g_latch_tid;
 static uint8_t g_cancel_stack[65536] __attribute__((aligned(16)));
 static atomic_int g_cancel_tid;
+static uint8_t g_scope_stack[65536] __attribute__((aligned(16)));
+static atomic_int g_scope_tid;
+
+static atomic_int g_twice_calls;
+static atomic_int g_delayed_calls;
+static atomic_int g_scope_mode;
+static atomic_int g_scope_target_handle;
+static atomic_int g_scope_observed_parked;
+static atomic_uint_least64_t g_scope_free_while_pending;
+static atomic_int g_scope_cancel_before;
+static atomic_int g_scope_cancel_after;
+static atomic_uint_least64_t g_scope_free_before_late;
+static atomic_uint_least64_t g_scope_free_after_late;
+static atomic_int g_scope_cancel_rc;
 
 static Done g_pending;
 static const _Atomic uint8_t *g_cancel;
@@ -329,6 +351,48 @@ static atomic_int g_main_tid;
 static atomic_int g_observed_parked;
 static atomic_uint_least64_t g_free_while_pending;
 static atomic_int g_release_seen_cancel;
+
+static void scope_worker(void *arg) {
+    (void)arg;
+    int mode = atomic_load(&g_scope_mode);
+    int32_t mtid = atomic_load(&g_main_tid);
+    int parked = wait_tid_parked(mtid, 500);
+    atomic_store(&g_scope_observed_parked, parked);
+    atomic_store(&g_scope_free_while_pending, ace_async_port_free_count());
+    int c_before = atomic_load(g_cancel);
+    atomic_store(&g_scope_cancel_before, c_before);
+
+    if (mode == 11) {
+        int32_t target_h = atomic_load(&g_scope_target_handle);
+        if (target_h <= 0) {
+            target_h = ace_async_port_scope_active_handle();
+        }
+        int32_t crc = ace_async_port_scope_cancel(target_h, -18);
+        atomic_store(&g_scope_cancel_rc, crc);
+        int c_after = atomic_load(g_cancel);
+        atomic_store(&g_scope_cancel_after, c_after);
+        atomic_store(&g_scope_free_before_late, ace_async_port_free_count());
+        raw_sleep_ms(5);
+        if (atomic_exchange(&g_ready, 0)) {
+            g_pending(g_token, 0, 999);
+            g_pending(g_token, 0, 998);
+        }
+        atomic_store(&g_scope_free_after_late, ace_async_port_free_count());
+    } else if (mode == 10) {
+        int waited = 0;
+        while (atomic_load(g_cancel) == 0 && waited < 1000) {
+            raw_sleep_ms(1);
+            waited += 1;
+        }
+        atomic_store(&g_scope_cancel_after, atomic_load(g_cancel));
+        atomic_store(&g_scope_free_before_late, ace_async_port_free_count());
+        if (atomic_exchange(&g_ready, 0)) {
+            g_pending(g_token, 0, 999);
+            g_pending(g_token, 0, 998);
+        }
+        atomic_store(&g_scope_free_after_late, ace_async_port_free_count());
+    }
+}
 
 static void latch_worker(void *arg) {
     (void)arg;
@@ -365,12 +429,14 @@ int32_t install(Worker cb, void *ctx, int32_t n) { (void)cb; (void)ctx; return n
 int32_t sync_worker(Worker cb, void *ctx, int32_t n) { (void)cb; (void)ctx; return n; }
 
 int32_t twice(int32_t x, double factor, Done done, uint64_t id, const uint8_t *flag) {
+    atomic_fetch_add(&g_twice_calls, 1);
     if (!flag || !id || factor != 2.5) return -1;
     done(id, 0, (int64_t)(x * factor));
     return 0;
 }
 
 int32_t delayed(int32_t mode, int32_t x, Done done, uint64_t id, const uint8_t *flag) {
+    atomic_fetch_add(&g_delayed_calls, 1);
     if (!mode) return -7;
     if (mode == 2) {
         g_pending = done;
@@ -390,16 +456,94 @@ int32_t delayed(int32_t mode, int32_t x, Done done, uint64_t id, const uint8_t *
         if (rc < 0) return -7;
         return 0;
     }
+    if (mode == 10 || mode == 11) {
+        g_pending = done;
+        g_cancel = (const _Atomic uint8_t *)flag;
+        g_token = id;
+        atomic_store(&g_main_tid, raw_gettid());
+        atomic_store(&g_scope_mode, mode);
+        atomic_store(&g_scope_target_handle, x);
+        atomic_store(&g_scope_observed_parked, 0);
+        atomic_store(&g_scope_free_while_pending, 0);
+        atomic_store(&g_scope_cancel_before, -1);
+        atomic_store(&g_scope_cancel_after, -1);
+        atomic_store(&g_scope_free_before_late, 0);
+        atomic_store(&g_scope_free_after_late, 0);
+        atomic_store(&g_scope_cancel_rc, -99);
+        atomic_store(&g_ready, 1);
+        int64_t rc = raw_clone_thread(
+            g_scope_stack + sizeof(g_scope_stack),
+            &g_scope_tid,
+            scope_worker,
+            0
+        );
+        if (rc < 0) return -7;
+        return 0;
+    }
+    if (mode == 12) {
+        /* Gated job without auto-release: caller retires it via cached(-1006). */
+        g_pending = done;
+        g_cancel = (const _Atomic uint8_t *)flag;
+        g_token = id;
+        atomic_store(&g_ready, 1);
+        return 0;
+    }
     done(id, mode == 1 ? -7 : 0, (int64_t)x * 2);
     if (mode == 3) done(id, 0, 999);
     return 0;
 }
 
+int32_t delayed_res(int32_t mode, int32_t x, Done done, uint64_t id, const uint8_t *flag) {
+    return delayed(mode, x, done, id, flag);
+}
+
 /* Called by Direct AC `fn main() int { let v = delayed(2, 0); return cached(v) }`.
  * Confirms the Direct AC post-submit completion value (`999`), joins the raw-clone
  * worker, checks in-process free count (`256`), and exercises the complete V-02
- * zero-CRT port lifecycle matrix inside the SAME static ELF process. */
+ * zero-CRT port lifecycle matrix inside the SAME static ELF process.
+ * Special negative opcodes (-1001..-1006) expose read-only telemetry for PLAN-1480
+ * `--scope-cases` Auto programs without adding libc dependencies. */
 int32_t cached(int32_t direct_val) {
+    if (direct_val == -1001) {
+        return atomic_load(&g_twice_calls) + atomic_load(&g_delayed_calls);
+    }
+    if (direct_val == -1002) {
+        return (int32_t)ace_async_port_free_count();
+    }
+    if (direct_val == -1003) {
+        return (int32_t)ace_async_port_late_dropped_count();
+    }
+    if (direct_val == -1004) {
+        return (int32_t)ace_async_port_scope_live_count();
+    }
+    if (direct_val == -1005) {
+        raw_join_thread(&g_scope_tid);
+        char sbuf[1024];
+        OutBuf sb = { sbuf, sizeof(sbuf) - 1, 0 };
+        out_str(&sb, "{\"twice_calls\":"); out_i64(&sb, atomic_load(&g_twice_calls));
+        out_str(&sb, ",\"delayed_calls\":"); out_i64(&sb, atomic_load(&g_delayed_calls));
+        out_str(&sb, ",\"observed_parked\":"); out_i64(&sb, atomic_load(&g_scope_observed_parked));
+        out_str(&sb, ",\"free_while_pending\":"); out_u64(&sb, atomic_load(&g_scope_free_while_pending));
+        out_str(&sb, ",\"cancel_before\":"); out_i64(&sb, atomic_load(&g_scope_cancel_before));
+        out_str(&sb, ",\"cancel_after\":"); out_i64(&sb, atomic_load(&g_scope_cancel_after));
+        out_str(&sb, ",\"cancel_rc\":"); out_i64(&sb, atomic_load(&g_scope_cancel_rc));
+        out_str(&sb, ",\"free_before_late\":"); out_u64(&sb, atomic_load(&g_scope_free_before_late));
+        out_str(&sb, ",\"free_after_late\":"); out_u64(&sb, atomic_load(&g_scope_free_after_late));
+        out_str(&sb, ",\"free_final\":"); out_u64(&sb, ace_async_port_free_count());
+        out_str(&sb, ",\"late_dropped\":"); out_u64(&sb, ace_async_port_late_dropped_count());
+        out_str(&sb, ",\"live_scopes\":"); out_u64(&sb, ace_async_port_scope_live_count());
+        out_str(&sb, ",\"last_status\":"); out_i64(&sb, ace_async_port_scope_last_status());
+        out_str(&sb, "}\n");
+        raw_write_all(1, sbuf, sb.len);
+        return 0;
+    }
+    if (direct_val == -1006) {
+        if (!atomic_exchange(&g_ready, 0)) return -1;
+        int seen = atomic_load(g_cancel);
+        g_pending(g_token, 0, 999);
+        g_pending(g_token, 0, 998);
+        return seen;
+    }
     const int32_t CANCELLED = -2147483641;
     raw_join_thread(&g_latch_tid);
 
@@ -837,6 +981,21 @@ fn build_cb_c_manual_manifest(header_text: &str) -> Result<(ManualManifest, Stri
                     "noescape": true,
                     "async_completion": true
                 }
+            },
+            {
+                "symbol": "delayed_res",
+                "form": { "Fallible": { "ctx": null, "params": [], "outs": ["I32"] } },
+                "error_model": { "kind": "status-i32", "codes": [[-7, "bad"]] },
+                "semantic_ref": null,
+                "resource": {
+                    "format": "autoabi.contract.resource-sig/1",
+                    "params": ["I32", "I32"],
+                    "form": { "Fallible": { "ctx": null, "out": "I32" } },
+                    "atomic": false,
+                    "noescape": true,
+                    "structured_error": "ResultI32",
+                    "async_completion": true
+                }
             }
         ],
         "effects": [
@@ -873,7 +1032,8 @@ fn build_cb_c_manual_manifest(header_text: &str) -> Result<(ManualManifest, Stri
             { "source_name": "sync_worker", "symbol": "sync_worker", "context_symbol": null },
             { "source_name": "cached", "symbol": "cached", "context_symbol": null },
             { "source_name": "twice", "symbol": "twice", "context_symbol": null },
-            { "source_name": "delayed", "symbol": "delayed", "context_symbol": null }
+            { "source_name": "delayed", "symbol": "delayed", "context_symbol": null },
+            { "source_name": "delayed_res", "symbol": "delayed_res", "context_symbol": null }
         ]
     });
     let manifest: ManualManifest = serde_json::from_value(manifest_val)
@@ -1682,6 +1842,7 @@ fn cmd_run(
     x: i32,
     factor: f64,
     require_static: bool,
+    scope_cases: bool,
 ) -> Result<(), String> {
     let manifest = verify_prepared(root)?;
     let (text_lib, coll_lib, sched_lib) = runtime_lib_paths()?;
@@ -2048,6 +2209,303 @@ fn cmd_run(
         0x1479_0000_0000_0035,
     );
 
+    // 10b. PLAN-1480 V-01/V-03 Direct AC checked Auto `--scope-cases` matrix:
+    //      exercises real Auto `std.cancel` CancelScope trees + bounded async
+    //      waits inside freestanding zero-CRT ARM64 static ELFs.
+    let scope_cases_json = if scope_cases {
+        let latch_dir = root.join("cb_c_static_latch");
+        let run_case = |label: &str, src: &str, nonce: u64| -> Json {
+            let elf = scratch.join(format!("{label}.elf"));
+            let work = scratch.join(format!("work_{label}"));
+            let mut res = stage_probe_direct_ac(
+                label, &latch_dir, src, &full_caps, &elf, &work, &text_lib, &coll_lib, &sched_lib,
+                nonce,
+            );
+            if let Some(stdout) = res["stdout"].as_str().filter(|s| !s.is_empty()) {
+                if let Ok(parsed) = serde_json::from_str::<Json>(stdout) {
+                    res["telemetry"] = parsed;
+                }
+            }
+            res
+        };
+
+        // Case 1: Unlimited (unscoped & DEADLINE_NONE) + huge deadline (>2^31 ms never truncates negative) -> 45
+        let c1_src = r#"use.c cb_c
+fn main() int {
+    let a = twice(18, 2.5.to(f64))
+    if a != 45 { return 11 }
+    var tree = scope_tree_new()
+    let root = scope_root(tree, DEADLINE_NONE(), DEADLINE_NONE())
+    let h_unlim = scope_enter_async(tree, root, 0, 0, 0)
+    if h_unlim <= 0 { return 12 }
+    let b = twice(18, 2.5.to(f64))
+    let _e1 = async_scope_exit(h_unlim)
+    if b != 45 { return 13 }
+
+    // Huge deadline: d_hi=2, dl_lo=999_999_999 must clamp to +2_000_000_000 (never negative!)
+    if deadline_remaining_ms(999999999, 2, 0, 0) != 2000000000 { return 14 }
+    let huge = scope_root(tree, 999999999, 2)
+    let h_huge = scope_enter_async(tree, huge, 0, 0, 0)
+    if h_huge <= 0 { return 15 }
+    let c = twice(18, 2.5.to(f64))
+    let _e2 = async_scope_exit(h_huge)
+    if c != 45 { return 16 }
+    if cached(-1001) != 3 { return 17 }
+    if cached(-1002) != 256 { return 18 }
+    if cached(-1004) != 0 { return 19 }
+    return c
+}
+"#;
+        let c1 = run_case("scope_unlimited_and_huge_deadline", c1_src, 0x1480_0001);
+
+        // Case 2: Double completion delivers 42 once + complete-before-cancel keeps 45
+        let c2_src = r#"use.c cb_c
+fn main() int {
+    var tree = scope_tree_new()
+    let root = scope_root(tree, 5000, 0)
+    let h = scope_enter_async(tree, root, 0, 0, 0)
+    let dup = delayed_res(3, 21)
+    let dup_val = is dup {
+        Ok(v) => v
+        Err(e) => e
+    }
+    if dup_val != 42 { return 21 }
+    if cached(-1003) < 1 { return 22 }
+    let completed = twice(18, 2.5.to(f64))
+    let _c1 = scope_cancel(tree, root, CANCEL_ERR_CANCELLED())
+    let _c2 = async_scope_cancel(h, CANCEL_ERR_CANCELLED())
+    let _ex = async_scope_exit(h)
+    if completed != 45 { return 23 }
+    if cached(-1002) != 256 { return 24 }
+    if cached(-1004) != 0 { return 25 }
+    return dup_val
+}
+"#;
+        let c2 = run_case(
+            "scope_double_complete_and_complete_before_cancel",
+            c2_src,
+            0x1480_0002,
+        );
+
+        // Case 3: Sibling scope isolation: cancelling sib_a (-77) gives 0 calls for A while sib_b returns 45
+        let c3_src = r#"use.c cb_c
+fn main() int {
+    var tree = scope_tree_new()
+    let root = scope_root(tree, 5000, 0)
+    let sib_a = scope_child(tree, root, 5000, 0)
+    let sib_b = scope_child(tree, root, 5000, 0)
+    let _ca = scope_cancel(tree, sib_a, -77)
+    if scope_check(tree, sib_a, 0, 0) != -77 { return 31 }
+    if scope_check(tree, sib_b, 0, 0) != 0 { return 32 }
+
+    let hr = scope_enter_async(tree, root, 0, 0, 0)
+    let ha = scope_enter_async(tree, sib_a, 0, 0, hr)
+    let ra = delayed_res(3, 21)
+    let ea = is ra {
+        Ok(v) => v
+        Err(e) => e
+    }
+    let _exa = async_scope_exit(ha)
+    if ea != -77 { return 33 }
+    if cached(-1001) != 0 { return 34 }
+
+    let hb = scope_enter_async(tree, sib_b, 0, 0, hr)
+    let vb = twice(18, 2.5.to(f64))
+    let _exb = async_scope_exit(hb)
+    let _exr = async_scope_exit(hr)
+    if vb != 45 { return 35 }
+    if cached(-1001) != 1 { return 36 }
+    if cached(-1002) != 256 { return 37 }
+    if cached(-1004) != 0 { return 38 }
+    return vb
+}
+"#;
+        let c3 = run_case("scope_sibling_isolation", c3_src, 0x1480_0003);
+
+        // Case 4: Pre-submit cancelled (-18), zero deadline (-11), and pre-expired (-11) -> 0 external calls!
+        let c4_src = r#"use.c cb_c
+fn main() int {
+    var tree = scope_tree_new()
+    let s_can = scope_root(tree, 5000, 0)
+    let _c = scope_cancel(tree, s_can, CANCEL_ERR_CANCELLED())
+    let h1 = scope_enter_async(tree, s_can, 0, 0, 0)
+    let r1 = delayed_res(2, 1)
+    let e1 = is r1 {
+        Ok(v) => v
+        Err(e) => e
+    }
+    let _x1 = async_scope_exit(h1)
+    if e1 != -18 { return 41 }
+    if async_scope_last_status() != -18 { return 42 }
+
+    // Zero deadline (dl == now == 0)
+    let s_zero = scope_root(tree, 0, 0)
+    let h2 = scope_enter_async(tree, s_zero, 0, 0, 0)
+    let r2 = delayed_res(2, 1)
+    let e2 = is r2 {
+        Ok(v) => v
+        Err(e) => e
+    }
+    let _x2 = async_scope_exit(h2)
+    if e2 != -11 { return 43 }
+    if async_scope_last_status() != -11 { return 44 }
+
+    // Pre-expired deadline (dl=10 < now=20)
+    let s_exp = scope_root(tree, 10, 0)
+    let h3 = scope_enter_async(tree, s_exp, 20, 0, 0)
+    let r3 = delayed_res(2, 1)
+    let e3 = is r3 {
+        Ok(v) => v
+        Err(e) => e
+    }
+    let _x3 = async_scope_exit(h3)
+    if e3 != -11 { return 45 }
+
+    // All three pre-submit rejections must invoke 0 external async provider calls!
+    if cached(-1001) != 0 { return 46 }
+    if cached(-1002) != 256 { return 47 }
+    if cached(-1004) != 0 { return 48 }
+    return 0
+}
+"#;
+        let c4 = run_case(
+            "scope_presubmit_cancelled_zero_and_expired",
+            c4_src,
+            0x1480_0004,
+        );
+
+        // Case 5: Parent earlier deadline (15ms) beats child (5000ms); timeout -> -11, cancel byte=1, slot held->256
+        let c5_src = r#"use.c cb_c
+fn main() int {
+    var tree = scope_tree_new()
+    let parent = scope_root(tree, 15, 0)
+    let child = scope_child(tree, parent, 5000, 0)
+    if scope_deadline_lo(tree, child) != 15 { return 51 }
+    let hp = scope_enter_async(tree, parent, 0, 0, 0)
+    let hc = scope_enter_async(tree, child, 0, 0, hp)
+    let r = delayed_res(10, 0)
+    let err = is r {
+        Ok(v) => v
+        Err(e) => e
+    }
+    let st = async_scope_last_status()
+    let _xc = async_scope_exit(hc)
+    let _xp = async_scope_exit(hp)
+    if err != -11 { return 52 }
+    if st != -11 { return 53 }
+    let _j = cached(-1005)
+    if cached(-1002) != 256 { return 54 }
+    if cached(-1004) != 0 { return 55 }
+    return 0
+}
+"#;
+        let c5 = run_case("scope_parent_earlier_deadline_timeout", c5_src, 0x1480_0005);
+
+        // Case 6: In-flight independent cancel of PARENT scope after observing accepted & parked!
+        let c6_src = r#"use.c cb_c
+fn main() int {
+    var tree = scope_tree_new()
+    let parent = scope_root(tree, 5000, 0)
+    let child = scope_child(tree, parent, 5000, 0)
+    let hp = scope_enter_async(tree, parent, 0, 0, 0)
+    let hc = scope_enter_async(tree, child, 0, 0, hp)
+    let r = delayed_res(11, hp)
+    let err = is r {
+        Ok(v) => v
+        Err(e) => e
+    }
+    let st = async_scope_last_status()
+    let _xc = async_scope_exit(hc)
+    let _xp = async_scope_exit(hp)
+    if err != -18 { return 61 }
+    if st != -18 { return 62 }
+    let _j = cached(-1005)
+    if cached(-1002) != 256 { return 63 }
+    if cached(-1004) != 0 { return 64 }
+    return 0
+}
+"#;
+        let c6 = run_case(
+            "scope_inflight_independent_cancel_via_parent",
+            c6_src,
+            0x1480_0006,
+        );
+
+        // Case 7: V-03 terminals from Auto: refused submit (-7 -> free 256 immediately),
+        //         cancelled old A held (free 255) until late completion (999 dropped -> free 256),
+        //         reused new B delivers 44 cleanly without pollution.
+        let c7_src = r#"use.c cb_c
+fn main() int {
+    let r0 = delayed_res(0, 1)
+    let e0 = is r0 {
+        Ok(v) => v
+        Err(e) => e
+    }
+    if e0 != -7 { return 71 }
+    if cached(-1002) != 256 { return 72 }
+
+    var tree = scope_tree_new()
+    let sc = scope_root(tree, 15, 0)
+    let hs = scope_enter_async(tree, sc, 0, 0, 0)
+    let ra = delayed_res(12, 0)
+    let ea = is ra {
+        Ok(v) => v
+        Err(e) => e
+    }
+    let _xs = async_scope_exit(hs)
+    if ea != -11 { return 73 }
+    // Slot MUST remain occupied (255) until late completion retires it!
+    if cached(-1002) != 255 { return 74 }
+    let seen_cancel = cached(-1006)
+    if seen_cancel != 1 { return 75 }
+    if cached(-1002) != 256 { return 76 }
+
+    // Reused slot B delivers 44 cleanly without contamination from old A (999)
+    let rb = delayed_res(3, 22)
+    let vb = is rb {
+        Ok(v) => v
+        Err(e) => e
+    }
+    if vb != 44 { return 77 }
+    if cached(-1002) != 256 { return 78 }
+    if cached(-1004) != 0 { return 79 }
+    return 0
+}
+"#;
+        let c7 = run_case(
+            "scope_refused_submit_and_cancel_old_a_vs_new_b",
+            c7_src,
+            0x1480_0007,
+        );
+
+        // Case 8: Non-structured `twice` inside pre-cancelled scope exits 70 with `foreign.status=-18`
+        let c8_src = r#"use.c cb_c
+fn main() int {
+    var tree = scope_tree_new()
+    let sc = scope_root(tree, 5000, 0)
+    let _c = scope_cancel(tree, sc, CANCEL_ERR_CANCELLED())
+    let hs = scope_enter_async(tree, sc, 0, 0, 0)
+    let v = twice(18, 2.5.to(f64))
+    let _x = async_scope_exit(hs)
+    return v
+}
+"#;
+        let c8 = run_case("scope_plain_presubmit_cancel_exit70", c8_src, 0x1480_0008);
+
+        Some(json!({
+            "unlimited_and_huge_deadline": c1,
+            "double_complete_and_complete_before_cancel": c2,
+            "sibling_isolation": c3,
+            "presubmit_cancelled_zero_and_expired": c4,
+            "parent_earlier_deadline_timeout": c5,
+            "inflight_independent_cancel_via_parent": c6,
+            "refused_submit_and_cancel_old_a_vs_new_b": c7,
+            "plain_presubmit_cancel_exit70": c8,
+        }))
+    } else {
+        None
+    };
+
     // 11. Isolated POSIX port + C harness control (SEPARATE from Direct AC result!)
     let harness_bin = root.join("harness/async_latch_probe");
     let x_str = x.to_string();
@@ -2069,11 +2527,16 @@ fn cmd_run(
     let expected_twice = (f64::from(x) * factor) as i64;
     let expected_alt = (f64::from(alt_x) * factor) as i64;
     let report = json!({
-        "schema": "m6.async-probe-report/2",
-        "plan": "PLAN-1479",
+        "schema": "m6.async-probe-report/3",
+        "plan": if scope_cases { "PLAN-1480" } else { "PLAN-1479" },
         "debt": "D-1405-01",
-        "debt_status": "OPEN (Route A zero-CRT static runtime delivered; language-level finite wait & cancellation remain owned by PLAN-1480)",
+        "debt_status": if scope_cases {
+            "CANDIDATE_READY_FOR_REVIEW (Direct AC zero-CRT static runtime + language CancelScope finite wait, parent inheritance, sibling isolation, pre-submit zero-call, and in-flight cancellation verified on same ELF toolchain; formal closure pending T-05 independent review)"
+        } else {
+            "OPEN (Route A zero-CRT static runtime delivered; run with --scope-cases for PLAN-1480 language-level CancelScope verification)"
+        },
         "require_static": require_static,
+        "scope_cases_enabled": scope_cases,
         "target": TARGET_ARM64,
         "abi": "aapcs64",
         "input": {
@@ -2122,10 +2585,12 @@ fn cmd_run(
             "result": harness_json,
         },
         "l06_language_wait_and_cancel_boundary": {
-            "native_lower_wait_timeout_arg": -1,
-            "native_lower_source": "crates/native/src/lower.rs:7757",
-            "note": "Direct AC lowering hardcodes timeout_ms=-1 (infinite wait) and has no language CancelScope propagation; language-level finite wait/cancel is owned by PLAN-1480 and D-1405-01 remains OPEN.",
+            "native_lower_wait_timeout_source": "crates/native/src/lower.rs (ace_async_port_scope_wait_timeout_ms + ace_async_port_scope_precheck/bind/finish)",
+            "legacy_unscoped_timeout_ms": -1,
+            "scoped_cancel_propagation": true,
+            "note": "Legacy unscoped async calls retain timeout_ms=-1; active CancelScope contexts pass clamped monotonic remaining ms and propagate independent cancellation through checked wait records without exposing Auto List<int> pointers.",
         },
+        "scope_cases": scope_cases_json,
         "scratch_cleaned": scratch_cleaned,
     });
 
@@ -2140,6 +2605,85 @@ fn cmd_run(
 
     if require_static {
         enforce_require_static(&report, expected_twice, expected_alt)?;
+    }
+    if scope_cases {
+        enforce_scope_cases(&report)?;
+    }
+    Ok(())
+}
+
+fn enforce_scope_cases(report: &Json) -> Result<(), String> {
+    let sc = &report["scope_cases"];
+    if !sc.is_object() {
+        return Err("SCOPE_CASES FAIL: missing scope_cases object".into());
+    }
+    let check_exit = |name: &str, want_exit: i64| -> Result<&Json, String> {
+        let node = &sc[name];
+        if node["exit_code"].as_i64() != Some(want_exit) {
+            return Err(format!(
+                "SCOPE_CASES FAIL ({name}): expected exit {want_exit}, got {node}"
+            ));
+        }
+        assert_zero_crt_audit(name, &node["elf_audit"])?;
+        Ok(node)
+    };
+
+    check_exit("unlimited_and_huge_deadline", 45)?;
+    check_exit("double_complete_and_complete_before_cancel", 42)?;
+    check_exit("sibling_isolation", 45)?;
+    check_exit("presubmit_cancelled_zero_and_expired", 0)?;
+
+    let c5 = check_exit("parent_earlier_deadline_timeout", 0)?;
+    let t5 = &c5["telemetry"];
+    if t5["delayed_calls"].as_i64() != Some(1)
+        || t5["observed_parked"].as_i64() != Some(1)
+        || t5["free_while_pending"].as_i64() != Some(255)
+        || t5["cancel_after"].as_i64() != Some(1)
+        || t5["free_before_late"].as_i64() != Some(255)
+        || t5["free_after_late"].as_i64() != Some(256)
+        || t5["free_final"].as_i64() != Some(256)
+        || t5["live_scopes"].as_i64() != Some(0)
+        || t5["last_status"].as_i64() != Some(-11)
+        || c5["wall_ms"]
+            .as_u64()
+            .is_none_or(|ms| ms < 14 || ms >= 2000)
+    {
+        return Err(format!(
+            "SCOPE_CASES FAIL (parent_earlier_deadline_timeout telemetry): {c5}"
+        ));
+    }
+
+    let c6 = check_exit("inflight_independent_cancel_via_parent", 0)?;
+    let t6 = &c6["telemetry"];
+    if t6["delayed_calls"].as_i64() != Some(1)
+        || t6["observed_parked"].as_i64() != Some(1)
+        || t6["free_while_pending"].as_i64() != Some(255)
+        || t6["cancel_before"].as_i64() != Some(0)
+        || t6["cancel_rc"].as_i64() != Some(0)
+        || t6["cancel_after"].as_i64() != Some(1)
+        || t6["free_before_late"].as_i64() != Some(255)
+        || t6["free_after_late"].as_i64() != Some(256)
+        || t6["free_final"].as_i64() != Some(256)
+        || t6["late_dropped"].as_u64().is_none_or(|n| n < 2)
+        || t6["live_scopes"].as_i64() != Some(0)
+        || t6["last_status"].as_i64() != Some(-18)
+        || c6["wall_ms"].as_u64().is_none_or(|ms| ms >= 2000)
+    {
+        return Err(format!(
+            "SCOPE_CASES FAIL (inflight_independent_cancel_via_parent telemetry): {c6}"
+        ));
+    }
+
+    check_exit("refused_submit_and_cancel_old_a_vs_new_b", 0)?;
+
+    let c8 = check_exit("plain_presubmit_cancel_exit70", 70)?;
+    if !c8["stderr"]
+        .as_str()
+        .is_some_and(|s| s.contains("foreign.status=-18"))
+    {
+        return Err(format!(
+            "SCOPE_CASES FAIL (plain_presubmit_cancel_exit70 stderr): {c8}"
+        ));
     }
     Ok(())
 }
@@ -2342,10 +2886,13 @@ fn main() {
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(2.5);
             let require_static = has_flag(&args[1..], "--require-static");
-            root.and_then(|r| out.and_then(|o| cmd_run(&r, &o, x, factor, require_static)))
+            let scope_cases = has_flag(&args[1..], "--scope-cases");
+            root.and_then(|r| {
+                out.and_then(|o| cmd_run(&r, &o, x, factor, require_static, scope_cases))
+            })
         }
         _ => Err(
-            "usage: m6-async-probe prepare --root <dir> | run --root <dir> --out <dir> [--x <i32>] [--factor <f64>] [--require-static]"
+            "usage: m6-async-probe prepare --root <dir> | run --root <dir> --out <dir> [--x <i32>] [--factor <f64>] [--require-static] [--scope-cases]"
                 .into(),
         ),
     };

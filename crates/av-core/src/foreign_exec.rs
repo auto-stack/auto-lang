@@ -1570,6 +1570,9 @@ pub struct ForeignStubTable {
     completion_worker_busy: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// PLAN-1309 (`FFI-3A`): unique session identity in `callback_bridge`.
     session_id: u64,
+    /// PLAN-1480: checked bounded wait-scope context for async FFI cancellation
+    /// and monotonic deadline propagation (never exposes Auto List<int> pointers).
+    async_scopes: std::sync::Arc<AsyncScopeTable>,
 }
 
 #[derive(Debug)]
@@ -1588,6 +1591,7 @@ impl Drop for ForeignStubTable {
             .close_all(&self.views, &self.completion_ports);
         self.completion_ports
             .bind_session_generation(self.current_generation.saturating_add(1));
+        self.async_scopes.close_all();
         crate::callback_bridge::drop_session(self.session_id);
         self.release_owned_handles();
         self.views.teardown();
@@ -1628,7 +1632,14 @@ impl ForeignStubTable {
             code_lease: None,
             completion_worker_busy: Default::default(),
             session_id,
+            async_scopes: std::sync::Arc::new(AsyncScopeTable::new()),
         }
+    }
+
+    /// PLAN-1480: shared checked wait-scope context handle for in-flight
+    /// independent cancellation and service-layer outcome classification.
+    pub fn async_scopes(&self) -> std::sync::Arc<AsyncScopeTable> {
+        std::sync::Arc::clone(&self.async_scopes)
     }
 
     pub fn views(&self) -> std::sync::Arc<ForeignViewTable> {
@@ -1878,11 +1889,19 @@ impl ForeignStubTable {
     }
 
     pub fn revoke_callback_lease(&self, token: u64) -> bool {
-        crate::callback_bridge::revoke_lease(token)
+        crate::callback_bridge::revoke_lease_for_session(self.session_id, token)
     }
 
     pub fn revoke_all_callback_leases(&self) {
         crate::callback_bridge::revoke_session_leases(self.session_id);
+    }
+
+    pub fn callback_accounting(&self) -> crate::callback_bridge::CallbackLeaseAccounting {
+        crate::callback_bridge::session_accounting(self.session_id)
+    }
+
+    pub fn has_pinned_code_image(&self) -> bool {
+        self.code_lease.is_some()
     }
 
     pub fn callback_rejected_calls(&self) -> u64 {
@@ -3548,20 +3567,40 @@ impl ForeignStubTable {
                 )));
             }
             if crate::av::CancelCheck::poll(cancel) {
+                self.async_scopes.record_status(-18);
                 return Err(ForeignExecError::Cancelled);
             }
+            if let Err(err) = self.async_scopes.precheck() {
+                return Err(err);
+            }
             if started.elapsed() >= wall {
+                self.async_scopes.record_status(-11);
                 return Err(ForeignExecError::Wall);
             }
             let ports = self.completion_ports.clone();
-            let (slot_id, port, waiter) =
-                register_async_wait(&ports, &declaration.function.symbol).map_err(|r| {
+            let (slot_id, port, waiter) = register_async_wait(&ports, &declaration.function.symbol)
+                .map_err(|r| {
                     self.rejected_count += 1;
                     ForeignExecError::Reject(r)
                 })?;
+            let scope_dl = match self.async_scopes.bind_waiter(&ports, port, &waiter) {
+                Ok(dl) => dl,
+                Err(err) => {
+                    reject_async_submit(slot_id, &ports, port, &waiter);
+                    return Err(err);
+                }
+            };
+            let wall_dl = started.checked_add(wall);
+            let effective_dl = match (wall_dl, scope_dl) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (Some(a), None) => Some(a),
+                (None, Some(b)) => Some(b),
+                (None, None) => None,
+            };
             words[wlen] = async_done_trampoline as *const () as usize as u64;
             words[wlen + 1] = slot_id;
-            words[wlen + 2] = (&waiter.cancel_flag as *const std::sync::atomic::AtomicU8) as usize as u64;
+            words[wlen + 2] =
+                (&waiter.cancel_flag as *const std::sync::atomic::AtomicU8) as usize as u64;
             wlen += 3;
 
             let addr = dyn_callable.addr;
@@ -3593,16 +3632,20 @@ impl ForeignStubTable {
                 Ok(_) => unreachable!("async submit always requests a GP result"),
                 Err(e) => {
                     // Host invocation failed before a successful ABI return.
+                    self.async_scopes.unbind_waiter(port, -2147483642);
                     reject_async_submit(slot_id, &ports, port, &waiter);
                     return Err(e);
                 }
             };
             if self.take_panic_flag() {
+                self.async_scopes.unbind_waiter(port, -2147483642);
                 if submit_status == 0 {
                     // Do not infer from a panic flag that the provider gave up
                     // its raw cancel pointer. An accepted worker owns the last
                     // access until its completion, just as for a timeout.
-                    waiter.cancel_flag.store(1, std::sync::atomic::Ordering::SeqCst);
+                    waiter
+                        .cancel_flag
+                        .store(1, std::sync::atomic::Ordering::SeqCst);
                     ports.cancel(port);
                 } else {
                     reject_async_submit(slot_id, &ports, port, &waiter);
@@ -3613,30 +3656,51 @@ impl ForeignStubTable {
                 ));
             }
             let (done_status, done_val) = if submit_status != 0 {
+                self.async_scopes.unbind_waiter(port, submit_status);
                 reject_async_submit(slot_id, &ports, port, &waiter);
                 (submit_status, 0i64)
             } else {
                 let mut guard = waiter.result.lock().expect("async wait mutex");
                 loop {
                     if let Some(pair) = *guard {
+                        self.async_scopes.unbind_waiter(port, pair.0);
                         break pair;
                     }
                     if crate::av::CancelCheck::poll(cancel) {
-                        waiter.cancel_flag.store(1, std::sync::atomic::Ordering::SeqCst);
+                        waiter
+                            .cancel_flag
+                            .store(1, std::sync::atomic::Ordering::SeqCst);
                         ports.cancel(port);
+                        self.async_scopes.unbind_waiter(port, -18);
                         return Err(ForeignExecError::Cancelled);
                     }
-                    if started.elapsed() >= wall {
-                        waiter.cancel_flag.store(1, std::sync::atomic::Ordering::SeqCst);
+                    if let Some(reason) = self.async_scopes.active_cancel_reason() {
+                        waiter
+                            .cancel_flag
+                            .store(1, std::sync::atomic::Ordering::SeqCst);
                         ports.cancel(port);
-                        return Err(ForeignExecError::Wall);
+                        self.async_scopes.unbind_waiter(port, reason);
+                        return Err(ForeignExecError::Cancelled);
+                    }
+                    let now = std::time::Instant::now();
+                    if effective_dl.is_some_and(|dl| now >= dl) {
+                        waiter
+                            .cancel_flag
+                            .store(1, std::sync::atomic::Ordering::SeqCst);
+                        ports.cancel(port);
+                        let err = self.async_scopes.classify_abort(port, true);
+                        return Err(err);
                     }
                     if !ports.is_pending(port) {
-                        waiter.cancel_flag.store(1, std::sync::atomic::Ordering::SeqCst);
-                        return Err(ForeignExecError::Cancelled);
+                        waiter
+                            .cancel_flag
+                            .store(1, std::sync::atomic::Ordering::SeqCst);
+                        let err = self.async_scopes.classify_abort(port, false);
+                        return Err(err);
                     }
-                    let step = wall
-                        .saturating_sub(started.elapsed())
+                    let step = effective_dl
+                        .map(|dl| dl.saturating_duration_since(now))
+                        .unwrap_or(std::time::Duration::from_millis(2))
                         .min(std::time::Duration::from_millis(2));
                     let (g, _) = waiter.cv.wait_timeout(guard, step).expect("async wait cv");
                     guard = g;
@@ -4612,6 +4676,465 @@ struct AsyncWaitEntry {
     ports: std::sync::Arc<CompletionPorts>,
     port: u64,
     waiter: std::sync::Arc<AsyncWaitState>,
+}
+
+const ASYNC_SCOPE_CAP: usize = 64;
+const ASYNC_SCOPE_ACTIVE: u8 = 0;
+const ASYNC_SCOPE_CANCELLED: u8 = 1;
+const ASYNC_SCOPE_CLOSED: u8 = 2;
+
+const ASYNC_SCOPE_ERR_INVALID: i32 = -3;
+const ASYNC_SCOPE_ERR_CLOSED: i32 = -6;
+const ASYNC_SCOPE_ERR_DEADLINE: i32 = -11;
+const ASYNC_SCOPE_ERR_CANCELLED: i32 = -18;
+
+struct AsyncScopeSlot {
+    generation: u32,
+    in_use: bool,
+    state: u8,
+    reason: i32,
+    parent_handle: i32,
+    deadline: Option<std::time::Instant>,
+    bound_wait: Option<(
+        std::sync::Arc<CompletionPorts>,
+        u64,
+        std::sync::Arc<AsyncWaitState>,
+    )>,
+}
+
+impl AsyncScopeSlot {
+    fn empty() -> Self {
+        Self {
+            generation: 0,
+            in_use: false,
+            state: ASYNC_SCOPE_CLOSED,
+            reason: 0,
+            parent_handle: 0,
+            deadline: None,
+            bound_wait: None,
+        }
+    }
+}
+
+struct AsyncScopeInner {
+    slots: Vec<AsyncScopeSlot>,
+    stack: Vec<i32>,
+    last_status: i32,
+}
+
+/// PLAN-1480: Checked bounded wait-scope context for AV async FFI.
+/// Mirrors Direct AC `collections-runtime/src/async_port.rs`: opaque
+/// generation-tagged handles, monotonic deadline inheritance (earliest wins,
+/// never truncates huge deadlines), pre-submit zero-call short-circuit, and
+/// immediate cross-thread in-flight cancellation without exposing mutable Auto
+/// `List<int>` pointers.
+pub struct AsyncScopeTable {
+    inner: std::sync::Mutex<AsyncScopeInner>,
+}
+
+impl std::fmt::Debug for AsyncScopeTable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AsyncScopeTable")
+            .field("live_scopes", &self.live_scope_count())
+            .field("active_handle", &self.active_handle())
+            .field("last_status", &self.last_status())
+            .finish()
+    }
+}
+
+impl Default for AsyncScopeTable {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl AsyncScopeTable {
+    pub fn new() -> Self {
+        let mut slots = Vec::with_capacity(ASYNC_SCOPE_CAP);
+        for _ in 0..ASYNC_SCOPE_CAP {
+            slots.push(AsyncScopeSlot::empty());
+        }
+        Self {
+            inner: std::sync::Mutex::new(AsyncScopeInner {
+                slots,
+                stack: Vec::new(),
+                last_status: 0,
+            }),
+        }
+    }
+
+    fn encode_handle(idx: usize, gen: u32) -> i32 {
+        let g = gen & 0x007F_FFFF;
+        let g = if g == 0 { 1 } else { g };
+        ((g << 8) | ((idx as u32) + 1)) as i32
+    }
+
+    fn decode_handle(handle: i32) -> Option<(usize, u32)> {
+        if handle <= 0 {
+            return None;
+        }
+        let raw = handle as u32;
+        let low = (raw & 0xFF) as usize;
+        let gen = raw >> 8;
+        if low == 0 || low > ASYNC_SCOPE_CAP || gen == 0 {
+            return None;
+        }
+        Some((low - 1, gen))
+    }
+
+    fn effective_locked(
+        inner: &AsyncScopeInner,
+        handle: i32,
+    ) -> (u8, i32, Option<std::time::Instant>) {
+        let mut cur = handle;
+        let mut depth = 0usize;
+        let mut eff_state = ASYNC_SCOPE_ACTIVE;
+        let mut eff_reason = 0i32;
+        let mut eff_dl: Option<std::time::Instant> = None;
+        while cur > 0 && depth < ASYNC_SCOPE_CAP {
+            depth += 1;
+            let Some((idx, gen)) = Self::decode_handle(cur) else {
+                return (ASYNC_SCOPE_CLOSED, ASYNC_SCOPE_ERR_CLOSED, eff_dl);
+            };
+            let sc = &inner.slots[idx];
+            if !sc.in_use || sc.generation != gen {
+                return (ASYNC_SCOPE_CLOSED, ASYNC_SCOPE_ERR_CLOSED, eff_dl);
+            }
+            if let Some(dl) = sc.deadline {
+                eff_dl = Some(match eff_dl {
+                    Some(prev) => prev.min(dl),
+                    None => dl,
+                });
+            }
+            if eff_state == ASYNC_SCOPE_ACTIVE && sc.state != ASYNC_SCOPE_ACTIVE {
+                eff_state = sc.state;
+                eff_reason = if sc.reason != 0 {
+                    sc.reason
+                } else if sc.state == ASYNC_SCOPE_CLOSED {
+                    ASYNC_SCOPE_ERR_CLOSED
+                } else {
+                    ASYNC_SCOPE_ERR_CANCELLED
+                };
+            }
+            cur = sc.parent_handle;
+        }
+        (eff_state, eff_reason, eff_dl)
+    }
+
+    pub fn enter(
+        &self,
+        parent_handle: i32,
+        pre_state: i32,
+        pre_reason: i32,
+        remaining_ms: i32,
+    ) -> i32 {
+        if parent_handle < 0 {
+            return ASYNC_SCOPE_ERR_INVALID;
+        }
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let (parent_state, parent_reason, parent_dl) = if parent_handle > 0 {
+            let Some((pidx, pgen)) = Self::decode_handle(parent_handle) else {
+                return ASYNC_SCOPE_ERR_INVALID;
+            };
+            if !inner.slots[pidx].in_use || inner.slots[pidx].generation != pgen {
+                return ASYNC_SCOPE_ERR_INVALID;
+            }
+            if inner.slots[pidx].state == ASYNC_SCOPE_CLOSED {
+                return ASYNC_SCOPE_ERR_CLOSED;
+            }
+            Self::effective_locked(&inner, parent_handle)
+        } else {
+            (ASYNC_SCOPE_ACTIVE, 0, None)
+        };
+        if inner.stack.len() >= ASYNC_SCOPE_CAP {
+            return ASYNC_SCOPE_ERR_CLOSED;
+        }
+        let Some(idx) = inner.slots.iter().position(|s| !s.in_use) else {
+            return ASYNC_SCOPE_ERR_CLOSED;
+        };
+        let mut state = match pre_state {
+            0 => ASYNC_SCOPE_ACTIVE,
+            2 => ASYNC_SCOPE_CLOSED,
+            _ => ASYNC_SCOPE_CANCELLED,
+        };
+        let mut reason = if state == ASYNC_SCOPE_ACTIVE {
+            0
+        } else if pre_reason != 0 {
+            pre_reason
+        } else if state == ASYNC_SCOPE_CLOSED {
+            ASYNC_SCOPE_ERR_CLOSED
+        } else {
+            ASYNC_SCOPE_ERR_CANCELLED
+        };
+        if parent_state == ASYNC_SCOPE_CANCELLED && state == ASYNC_SCOPE_ACTIVE {
+            state = ASYNC_SCOPE_CANCELLED;
+            reason = if parent_reason != 0 {
+                parent_reason
+            } else {
+                ASYNC_SCOPE_ERR_CANCELLED
+            };
+        }
+        let own_dl = if remaining_ms < 0 {
+            None
+        } else {
+            std::time::Instant::now()
+                .checked_add(std::time::Duration::from_millis(remaining_ms as u64))
+        };
+        let eff_dl = match (parent_dl, own_dl) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        };
+        let next_gen = (inner.slots[idx].generation.wrapping_add(1)) & 0x007F_FFFF;
+        let next_gen = if next_gen == 0 { 1 } else { next_gen };
+        inner.slots[idx] = AsyncScopeSlot {
+            generation: next_gen,
+            in_use: true,
+            state,
+            reason,
+            parent_handle,
+            deadline: eff_dl,
+            bound_wait: None,
+        };
+        let handle = Self::encode_handle(idx, next_gen);
+        inner.stack.push(handle);
+        handle
+    }
+
+    pub fn exit(&self, handle: i32) -> i32 {
+        let Some((idx, gen)) = Self::decode_handle(handle) else {
+            return ASYNC_SCOPE_ERR_INVALID;
+        };
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if !inner.slots[idx].in_use || inner.slots[idx].generation != gen {
+            return ASYNC_SCOPE_ERR_INVALID;
+        }
+        if let Some(pos) = inner.stack.iter().rposition(|&h| h == handle) {
+            inner.stack.remove(pos);
+        }
+        inner.slots[idx].in_use = false;
+        inner.slots[idx].state = ASYNC_SCOPE_CLOSED;
+        inner.slots[idx].bound_wait = None;
+        let next_gen = (inner.slots[idx].generation.wrapping_add(1)) & 0x007F_FFFF;
+        inner.slots[idx].generation = if next_gen == 0 { 1 } else { next_gen };
+        0
+    }
+
+    pub fn cancel(&self, handle: i32, reason: i32) -> i32 {
+        let Some((idx, gen)) = Self::decode_handle(handle) else {
+            return ASYNC_SCOPE_ERR_INVALID;
+        };
+        let r = if reason == 0 {
+            ASYNC_SCOPE_ERR_CANCELLED
+        } else {
+            reason
+        };
+        let to_wake: Vec<(
+            std::sync::Arc<CompletionPorts>,
+            u64,
+            std::sync::Arc<AsyncWaitState>,
+        )> = {
+            let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            if !inner.slots[idx].in_use || inner.slots[idx].generation != gen {
+                return ASYNC_SCOPE_ERR_INVALID;
+            }
+            if inner.slots[idx].state == ASYNC_SCOPE_CLOSED {
+                return ASYNC_SCOPE_ERR_CLOSED;
+            }
+            inner.slots[idx].state = ASYNC_SCOPE_CANCELLED;
+            inner.slots[idx].reason = r;
+
+            let mut changed = true;
+            while changed {
+                changed = false;
+                for i in 0..ASYNC_SCOPE_CAP {
+                    if !inner.slots[i].in_use || inner.slots[i].state != ASYNC_SCOPE_ACTIVE {
+                        continue;
+                    }
+                    let ph = inner.slots[i].parent_handle;
+                    if let Some((pidx, pgen)) = Self::decode_handle(ph) {
+                        if inner.slots[pidx].in_use
+                            && inner.slots[pidx].generation == pgen
+                            && inner.slots[pidx].state == ASYNC_SCOPE_CANCELLED
+                        {
+                            inner.slots[i].state = ASYNC_SCOPE_CANCELLED;
+                            inner.slots[i].reason = r;
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            let mut wakes = Vec::new();
+            for sc in &inner.slots {
+                if sc.in_use && sc.state == ASYNC_SCOPE_CANCELLED {
+                    if let Some((ports, port, waiter)) = &sc.bound_wait {
+                        wakes.push((ports.clone(), *port, waiter.clone()));
+                    }
+                }
+            }
+            wakes
+        };
+        for (ports, port, waiter) in to_wake {
+            waiter
+                .cancel_flag
+                .store(1, std::sync::atomic::Ordering::SeqCst);
+            ports.cancel(port);
+            waiter.cv.notify_all();
+        }
+        0
+    }
+
+    pub fn active_handle(&self) -> i32 {
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.stack.last().copied().unwrap_or(0)
+    }
+
+    pub fn last_status(&self) -> i32 {
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.last_status
+    }
+
+    pub fn live_scope_count(&self) -> usize {
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.slots.iter().filter(|s| s.in_use).count()
+    }
+
+    pub fn record_status(&self, status: i32) {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.last_status = status;
+    }
+
+    pub fn close_all(&self) {
+        let wakes: Vec<(
+            std::sync::Arc<CompletionPorts>,
+            u64,
+            std::sync::Arc<AsyncWaitState>,
+        )> = {
+            let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let mut out = Vec::new();
+            for sc in &mut inner.slots {
+                if sc.in_use {
+                    sc.in_use = false;
+                    sc.state = ASYNC_SCOPE_CLOSED;
+                    let next_gen = (sc.generation.wrapping_add(1)) & 0x007F_FFFF;
+                    sc.generation = if next_gen == 0 { 1 } else { next_gen };
+                    if let Some(w) = sc.bound_wait.take() {
+                        out.push(w);
+                    }
+                }
+            }
+            inner.stack.clear();
+            out
+        };
+        for (ports, port, waiter) in wakes {
+            waiter
+                .cancel_flag
+                .store(1, std::sync::atomic::Ordering::SeqCst);
+            ports.cancel(port);
+            waiter.cv.notify_all();
+        }
+    }
+
+    fn precheck(&self) -> Result<(), ForeignExecError> {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(&top) = inner.stack.last() else {
+            return Ok(());
+        };
+        let (state, reason, eff_dl) = Self::effective_locked(&inner, top);
+        if state != ASYNC_SCOPE_ACTIVE {
+            inner.last_status = reason;
+            return Err(if reason == ASYNC_SCOPE_ERR_DEADLINE {
+                ForeignExecError::Wall
+            } else {
+                ForeignExecError::Cancelled
+            });
+        }
+        if eff_dl.is_some_and(|dl| std::time::Instant::now() >= dl) {
+            inner.last_status = ASYNC_SCOPE_ERR_DEADLINE;
+            return Err(ForeignExecError::Wall);
+        }
+        Ok(())
+    }
+
+    fn bind_waiter(
+        &self,
+        ports: &std::sync::Arc<CompletionPorts>,
+        port: u64,
+        waiter: &std::sync::Arc<AsyncWaitState>,
+    ) -> Result<Option<std::time::Instant>, ForeignExecError> {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(&top) = inner.stack.last() else {
+            return Ok(None);
+        };
+        let (state, reason, eff_dl) = Self::effective_locked(&inner, top);
+        if state != ASYNC_SCOPE_ACTIVE {
+            inner.last_status = reason;
+            return Err(if reason == ASYNC_SCOPE_ERR_DEADLINE {
+                ForeignExecError::Wall
+            } else {
+                ForeignExecError::Cancelled
+            });
+        }
+        if eff_dl.is_some_and(|dl| std::time::Instant::now() >= dl) {
+            inner.last_status = ASYNC_SCOPE_ERR_DEADLINE;
+            return Err(ForeignExecError::Wall);
+        }
+        if let Some((idx, gen)) = Self::decode_handle(top) {
+            if inner.slots[idx].in_use && inner.slots[idx].generation == gen {
+                inner.slots[idx].bound_wait = Some((ports.clone(), port, waiter.clone()));
+            }
+        }
+        Ok(eff_dl)
+    }
+
+    fn unbind_waiter(&self, port: u64, status: i32) {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        for sc in &mut inner.slots {
+            if sc.bound_wait.as_ref().is_some_and(|(_, p, _)| *p == port) {
+                sc.bound_wait = None;
+            }
+        }
+        inner.last_status = status;
+    }
+
+    fn active_cancel_reason(&self) -> Option<i32> {
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let &top = inner.stack.last()?;
+        let (state, reason, _) = Self::effective_locked(&inner, top);
+        if state != ASYNC_SCOPE_ACTIVE {
+            Some(reason)
+        } else {
+            None
+        }
+    }
+
+    fn classify_abort(&self, port: u64, timed_out: bool) -> ForeignExecError {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        for sc in &mut inner.slots {
+            if sc.bound_wait.as_ref().is_some_and(|(_, p, _)| *p == port) {
+                sc.bound_wait = None;
+            }
+        }
+        if let Some(&top) = inner.stack.last() {
+            let (state, reason, _) = Self::effective_locked(&inner, top);
+            if state == ASYNC_SCOPE_CANCELLED {
+                inner.last_status = reason;
+                return ForeignExecError::Cancelled;
+            }
+            if state == ASYNC_SCOPE_CLOSED {
+                inner.last_status = ASYNC_SCOPE_ERR_CLOSED;
+                return ForeignExecError::Cancelled;
+            }
+        }
+        if timed_out {
+            inner.last_status = ASYNC_SCOPE_ERR_DEADLINE;
+            ForeignExecError::Wall
+        } else {
+            inner.last_status = ASYNC_SCOPE_ERR_CANCELLED;
+            ForeignExecError::Cancelled
+        }
+    }
 }
 
 const MAX_LIVE_ASYNC_WAITS: usize = 4096;
@@ -8672,6 +9195,293 @@ mod tests {
             ],
             "submit rejection must reclaim without publishing"
         );
+    }
+
+    #[test]
+    fn async_wait_scope_pre_submit_cancelled_and_expired_zero_external_calls() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static CALLS: AtomicUsize = AtomicUsize::new(0);
+        extern "C" fn submit_never(
+            _x: i32,
+            _done: extern "C" fn(u64, i32, i64),
+            _id: u64,
+            _flag: *const u8,
+        ) -> i32 {
+            CALLS.fetch_add(1, Ordering::SeqCst);
+            0
+        }
+        CALLS.store(0, Ordering::SeqCst);
+        let mut table = ForeignStubTable::new(1);
+        let sig = ace_foreign_contract::resource::ResourceSig {
+            format: ace_foreign_contract::resource::RESOURCE_SIG_FORMAT.into(),
+            params: vec![ace_foreign_contract::resource::ResKind::I32],
+            form: ace_foreign_contract::resource::ResourceForm::Pure {
+                ret: ace_foreign_contract::resource::ResOut::I32,
+            },
+            atomic: false,
+            noescape: true,
+            typed_peer: false,
+            wide_scalars: false,
+            owned_bytes: false,
+            repr_c: false,
+            typed_handles: false,
+            structured_error: None,
+            general_callbacks: false,
+            typed_slices: false,
+            async_completion: true,
+        };
+        let decl = ace_foreign_contract::manual::SourceDecl {
+            name: "never_op".into(),
+            provider: "p1480".into(),
+            logical: "p1480/never_op".into(),
+            content_version: "1".into(),
+            review_id: "r1480".into(),
+            header_digest: "h".into(),
+            physical_table_digest: "p".into(),
+            context_symbol: None,
+            function: ace_foreign_contract::FnFact {
+                completion: None,
+                symbol: "submit_never".into(),
+                form: ace_foreign_contract::FnForm::Pure {
+                    params: vec![],
+                    ret: ace_foreign_contract::LaneKind::I32,
+                },
+                error_model: None,
+                semantic_ref: None,
+                resource: Some(sig.clone()),
+            },
+            effects: vec![],
+            capabilities: vec!["foreign.async".into()],
+        };
+        table
+            .insert(ForeignStub {
+                provider: "p1480".into(),
+                symbol: "submit_never".into(),
+                content_version: "1".into(),
+                generation: 1,
+                callable: ForeignCallable::Dynamic(DynamicCallable {
+                    addr: submit_never as *const () as usize,
+                    sig_hash: resource_sig_hash(&sig),
+                }),
+                frame: false,
+            })
+            .unwrap();
+        let scopes = table.async_scopes();
+        let cancel = crate::av::CancelFlag::new(false);
+
+        // 1. Pre-submit cancelled scope -> 0 external calls, Cancelled (-18)
+        let h_can = scopes.enter(0, 1, -18, 5000);
+        assert!(h_can > 0);
+        let r1 = table.dispatch_dynamic(&decl, &[DynamicArg::I32(1)], &cancel);
+        assert_eq!(r1, Err(ForeignExecError::Cancelled));
+        assert_eq!(scopes.last_status(), -18);
+        assert_eq!(CALLS.load(Ordering::SeqCst), 0);
+        assert_eq!(table.callee_count(), 0);
+        assert_eq!(scopes.exit(h_can), 0);
+
+        // 2. Zero deadline (pre-expired) -> 0 external calls, Wall (-11)
+        let h_zero = scopes.enter(0, 0, 0, 0);
+        assert!(h_zero > 0);
+        let r2 = table.dispatch_dynamic(&decl, &[DynamicArg::I32(2)], &cancel);
+        assert_eq!(r2, Err(ForeignExecError::Wall));
+        assert_eq!(scopes.last_status(), -11);
+        assert_eq!(CALLS.load(Ordering::SeqCst), 0);
+        assert_eq!(table.callee_count(), 0);
+        assert_eq!(scopes.exit(h_zero), 0);
+        assert_eq!(scopes.live_scope_count(), 0);
+    }
+
+    #[test]
+    fn async_wait_scope_parent_deadline_sibling_isolation_and_inflight_cancel() {
+        use std::sync::atomic::{AtomicI32, AtomicU64, AtomicUsize, Ordering};
+        static ACCEPTED: AtomicUsize = AtomicUsize::new(0);
+        static PENDING_ID: AtomicU64 = AtomicU64::new(0);
+        static PENDING_DONE: AtomicUsize = AtomicUsize::new(0);
+        static PENDING_FLAG: AtomicUsize = AtomicUsize::new(0);
+        static LAST_SEEN_CANCEL: AtomicI32 = AtomicI32::new(-1);
+
+        extern "C" fn submit_gated(
+            mode: i32,
+            done: extern "C" fn(u64, i32, i64),
+            id: u64,
+            flag: *const u8,
+        ) -> i32 {
+            if mode == 1 {
+                done(id, 0, 45);
+                return 0;
+            }
+            PENDING_DONE.store(done as usize, Ordering::Release);
+            PENDING_FLAG.store(flag as usize, Ordering::Release);
+            PENDING_ID.store(id, Ordering::Release);
+            ACCEPTED.fetch_add(1, Ordering::SeqCst);
+            0
+        }
+
+        fn release_pending(val: i64) -> i32 {
+            let id = PENDING_ID.swap(0, Ordering::SeqCst);
+            assert_ne!(id, 0);
+            let flag_ptr =
+                PENDING_FLAG.load(Ordering::Acquire) as *const std::sync::atomic::AtomicU8;
+            let seen = unsafe { (*flag_ptr).load(Ordering::Acquire) } as i32;
+            LAST_SEEN_CANCEL.store(seen, Ordering::SeqCst);
+            let done: extern "C" fn(u64, i32, i64) =
+                unsafe { std::mem::transmute(PENDING_DONE.load(Ordering::Acquire)) };
+            done(id, 0, val);
+            // Second duplicate call must be safely ignored.
+            done(id, 0, val + 1);
+            seen
+        }
+
+        ACCEPTED.store(0, Ordering::SeqCst);
+        let mut table = ForeignStubTable::new(1);
+        let ports = table.completion_ports();
+        let base_slots = async_wait_registry_len(&ports);
+        let base_ports = ports.live_port_count();
+        let sig = ace_foreign_contract::resource::ResourceSig {
+            format: ace_foreign_contract::resource::RESOURCE_SIG_FORMAT.into(),
+            params: vec![ace_foreign_contract::resource::ResKind::I32],
+            form: ace_foreign_contract::resource::ResourceForm::Pure {
+                ret: ace_foreign_contract::resource::ResOut::I32,
+            },
+            atomic: false,
+            noescape: true,
+            typed_peer: false,
+            wide_scalars: false,
+            owned_bytes: false,
+            repr_c: false,
+            typed_handles: false,
+            structured_error: None,
+            general_callbacks: false,
+            typed_slices: false,
+            async_completion: true,
+        };
+        let decl = ace_foreign_contract::manual::SourceDecl {
+            name: "gated_op".into(),
+            provider: "p1480".into(),
+            logical: "p1480/gated_op".into(),
+            content_version: "1".into(),
+            review_id: "r1480".into(),
+            header_digest: "h".into(),
+            physical_table_digest: "p".into(),
+            context_symbol: None,
+            function: ace_foreign_contract::FnFact {
+                completion: None,
+                symbol: "submit_gated".into(),
+                form: ace_foreign_contract::FnForm::Pure {
+                    params: vec![],
+                    ret: ace_foreign_contract::LaneKind::I32,
+                },
+                error_model: None,
+                semantic_ref: None,
+                resource: Some(sig.clone()),
+            },
+            effects: vec![],
+            capabilities: vec!["foreign.async".into()],
+        };
+        table
+            .insert(ForeignStub {
+                provider: "p1480".into(),
+                symbol: "submit_gated".into(),
+                content_version: "1".into(),
+                generation: 1,
+                callable: ForeignCallable::Dynamic(DynamicCallable {
+                    addr: submit_gated as *const () as usize,
+                    sig_hash: resource_sig_hash(&sig),
+                }),
+                frame: false,
+            })
+            .unwrap();
+
+        let scopes = table.async_scopes();
+        let cancel = crate::av::CancelFlag::new(false);
+
+        // 1. Parent earlier deadline (15ms) overrides child longer deadline (5000ms).
+        let parent = scopes.enter(0, 0, 0, 15);
+        let child = scopes.enter(parent, 0, 0, 5000);
+        let t0 = std::time::Instant::now();
+        let r_parent_dl = table.dispatch_dynamic(&decl, &[DynamicArg::I32(2)], &cancel);
+        assert_eq!(r_parent_dl, Err(ForeignExecError::Wall));
+        assert!(t0.elapsed() >= std::time::Duration::from_millis(14));
+        assert!(t0.elapsed() < std::time::Duration::from_secs(2));
+        assert_eq!(scopes.last_status(), -11);
+        // Slot stays alive until external late completion; cancel byte must be 1.
+        assert_eq!(async_wait_registry_len(&ports), base_slots + 1);
+        assert_eq!(release_pending(999), 1);
+        assert_eq!(async_wait_registry_len(&ports), base_slots);
+        assert_eq!(ports.live_port_count(), base_ports);
+        assert_eq!(scopes.exit(child), 0);
+        assert_eq!(scopes.exit(parent), 0);
+
+        // 2. Sibling isolation: cancelling sibling A leaves sibling B active (returns 45).
+        let root = scopes.enter(0, 0, 0, 2_000_000_000); // Huge deadline never truncates negative!
+        let sib_a = scopes.enter(root, 0, 0, 5000);
+        assert_eq!(scopes.cancel(sib_a, -77), 0);
+        assert_eq!(
+            table.dispatch_dynamic(&decl, &[DynamicArg::I32(1)], &cancel),
+            Err(ForeignExecError::Cancelled)
+        );
+        assert_eq!(scopes.last_status(), -77);
+        assert_eq!(scopes.exit(sib_a), 0);
+        let sib_b = scopes.enter(root, 0, 0, 5000);
+        assert_eq!(
+            table
+                .dispatch_dynamic(&decl, &[DynamicArg::I32(1)], &cancel)
+                .unwrap(),
+            ForeignDispatch::PureI32(45)
+        );
+        assert_eq!(scopes.last_status(), 0);
+        assert_eq!(scopes.exit(sib_b), 0);
+
+        // 3. In-flight independent cancellation via parent handle after observing accepted & waiting.
+        let child_inflight = scopes.enter(root, 0, 0, 5000);
+        let before_acc = ACCEPTED.load(Ordering::SeqCst);
+        let scopes_bg = scopes.clone();
+        let canceller = std::thread::spawn(move || {
+            let start = std::time::Instant::now();
+            while ACCEPTED.load(Ordering::SeqCst) == before_acc {
+                assert!(start.elapsed() < std::time::Duration::from_secs(2));
+                std::thread::yield_now();
+            }
+            // Cancel the PARENT handle to prove cascade reaches in-flight child!
+            assert_eq!(scopes_bg.cancel(root, -18), 0);
+        });
+        let ct0 = std::time::Instant::now();
+        let r_inf = table.dispatch_dynamic(&decl, &[DynamicArg::I32(2)], &cancel);
+        canceller.join().unwrap();
+        assert_eq!(r_inf, Err(ForeignExecError::Cancelled));
+        assert!(ct0.elapsed() < std::time::Duration::from_secs(2));
+        assert_eq!(scopes.last_status(), -18);
+        assert_eq!(async_wait_registry_len(&ports), base_slots + 1);
+        assert_eq!(release_pending(999), 1);
+        assert_eq!(async_wait_registry_len(&ports), base_slots);
+        assert_eq!(ports.live_port_count(), base_ports);
+        assert_eq!(scopes.exit(child_inflight), 0);
+        assert_eq!(scopes.exit(root), 0);
+        assert_eq!(scopes.live_scope_count(), 0);
+    }
+
+    #[test]
+    fn async_wait_scope_complete_before_cancel_wins() {
+        let ports = std::sync::Arc::new(CompletionPorts::new(1));
+        ports.enable_observation();
+        let (slot_id, port, waiter) = register_async_wait(&ports, "p1480.complete_wins").unwrap();
+        let scopes = AsyncScopeTable::new();
+        let h = scopes.enter(0, 0, 0, 5000);
+        assert!(scopes.bind_waiter(&ports, port, &waiter).is_ok());
+
+        // Provider completes BEFORE cancel arrives.
+        unsafe { async_done_trampoline(slot_id, 0, 42) };
+        // Subsequent cancel must NOT erase the published value!
+        assert_eq!(scopes.cancel(h, -18), 0);
+        let guard = waiter.result.lock().unwrap();
+        assert_eq!(*guard, Some((0, 42)));
+        drop(guard);
+        scopes.unbind_waiter(port, 0);
+        assert_eq!(scopes.last_status(), 0);
+        assert_eq!(scopes.exit(h), 0);
+        assert_eq!(scopes.live_scope_count(), 0);
+        assert_eq!(async_wait_registry_len(&ports), 0);
+        assert_eq!(ports.live_port_count(), 0);
     }
 }
 

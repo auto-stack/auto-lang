@@ -1305,15 +1305,27 @@ fn load_prepared_c(
 // a join fence, keep one process reference per image after successful binding.
 // The table still releases handles, ports and leases at session close.
 #[cfg(any(windows, all(unix, not(target_env = "musl"))))]
+static BACKGROUND_PROVIDER_IMAGES: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<usize, std::sync::Arc<PreparedLibrary>>>,
+> = std::sync::LazyLock::new(std::sync::Mutex::default);
+
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
 fn pin_background(lease: std::sync::Arc<PreparedLibrary>) {
-    use std::sync::{Arc, LazyLock, Mutex};
-    static BACKGROUND: LazyLock<Mutex<std::collections::HashMap<usize, Arc<PreparedLibrary>>>> =
-        LazyLock::new(Mutex::default);
-    BACKGROUND
+    BACKGROUND_PROVIDER_IMAGES
         .lock()
         .expect("provider leases")
         .entry(lease.0 as usize)
         .or_insert(lease);
+}
+
+/// PLAN-1480: Process-resident background provider image count, explicitly
+/// accounted separately from per-session / per-call callback leases.
+#[cfg(any(windows, all(unix, not(target_env = "musl"))))]
+pub fn resident_background_image_count() -> usize {
+    BACKGROUND_PROVIDER_IMAGES
+        .lock()
+        .expect("provider leases")
+        .len()
 }
 
 #[cfg(any(windows, all(unix, not(target_env = "musl"))))]

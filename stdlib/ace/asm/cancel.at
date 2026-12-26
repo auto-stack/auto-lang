@@ -83,6 +83,14 @@ pub fn deadline_remaining_ms(dl_lo int, dl_hi int, now_lo int, now_hi int) int {
     if (d_hi > 2) {
         return 2000000000
     }
+    if (d_hi == 2) {
+        if (dl_lo >= now_lo) {
+            return 2000000000
+        }
+        // dl_lo < now_lo: 2*base + (dl_lo - now_lo) = base + (base + dl_lo - now_lo)
+        // stays strictly in [1_000_000_001, 1_999_999_999] with zero i32 overflow.
+        return base + (base + (dl_lo - now_lo))
+    }
     return d_hi * base + (dl_lo - now_lo)
 }
 
@@ -239,4 +247,37 @@ pub fn scope_close(t List<int>, scope_id int) int {
     }
     t.set(base + 1, STATE_CLOSED())
     return CANCEL_OK()
+}
+
+// ---- 3. Async FFI Bounded Wait-Scope Bridge (PLAN-1480) --------------------
+// Pure-Auto fallback signatures intercepted by Direct AC (`ace_async_port_scope_*`)
+// and AV (`ForeignStubTable` async scope context) when foreign FFI is active.
+// Only scalar integers cross the boundary; mutable Auto List<int> addresses
+// are never exposed to foreign code.
+
+pub fn async_scope_enter(parent_handle int, state int, reason int, remaining_ms int) int {
+    return 0
+}
+
+pub fn async_scope_exit(handle int) int {
+    return 0
+}
+
+pub fn async_scope_cancel(handle int, reason int) int {
+    return 0
+}
+
+pub fn async_scope_last_status() int {
+    return 0
+}
+
+pub fn scope_enter_async(t List<int>, scope_id int, now_lo int, now_hi int, parent_handle int) int {
+    let chk = scope_check(t, scope_id, now_lo, now_hi)
+    if (chk != CANCEL_OK()) {
+        return async_scope_enter(parent_handle, 1, chk, 0)
+    }
+    let dl_lo = scope_deadline_lo(t, scope_id)
+    let dl_hi = scope_deadline_hi(t, scope_id)
+    let rem = deadline_remaining_ms(dl_lo, dl_hi, now_lo, now_hi)
+    return async_scope_enter(parent_handle, 0, 0, rem)
 }

@@ -1516,3 +1516,173 @@ fn p1476_v04_w4_30_rounds_external_consumer_and_quiescent_shutdown() {
     assert_eq!(post_shutdown, post_shutdown_again);
     assert!(started.elapsed().as_secs_f64() <= 10.0);
 }
+
+#[test]
+fn p1480_v02_inprocess_service_permit_ct_and_callback_lease_controls() {
+    use ace_av_core::callback_bridge::{
+        allocate_session_id, drop_session, register_lease, revoke_lease_for_session,
+        session_accounting, set_session_generation, BridgedArg, LiveAvHookGuard, Win64RawRet,
+    };
+    use ace_av_core::contract::ClosureRefV;
+    use ace_foreign_contract::resource::{CallbackMode, CallbackSig, CallbackVal};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let started = Instant::now();
+    let (artifact, expectation) = compile_checked_auto_module_artifact(
+        "app",
+        "panel_cb_svc",
+        PANEL_SERVICE_SRC,
+        "main",
+        &["add", "select_day"],
+        "checked-auto-module-v1",
+        "req-1480-v02-cb-1",
+        1,
+    )
+    .expect("compile checked panel module");
+
+    let host = InProcessServiceHost::new();
+    let unit = host
+        .admit_artifact(&artifact, &expectation)
+        .expect("admit panel unit");
+    let ticket = host.instantiate("panel-cb", &unit).expect("instantiate");
+    let registry = HostAuthorityRegistry::new();
+    let anchor = HostConnectionAnchor::new(1);
+    let (permit_ok, target_ok) = mint_permit(
+        &registry,
+        &anchor,
+        PermitOperation::AgeDispatch,
+        "panel-cb",
+        &unit,
+    );
+    let (permit_ct, target_ct) = mint_permit(
+        &registry,
+        &anchor,
+        PermitOperation::CompileTimeEval,
+        "panel-cb",
+        &unit,
+    );
+
+    static CB_HITS: AtomicUsize = AtomicUsize::new(0);
+    CB_HITS.store(0, Ordering::SeqCst);
+
+    fn panel_cb_hook(
+        _ctx: *mut (),
+        _cref: ClosureRefV,
+        _sig: &CallbackSig,
+        args: &[BridgedArg],
+    ) -> Result<Win64RawRet, (String, String)> {
+        let [BridgedArg::I32(n)] = args else {
+            return Err(("test".into(), "bad args".into()));
+        };
+        CB_HITS.fetch_add(1, Ordering::SeqCst);
+        Ok(Win64RawRet {
+            gp: ((*n * 3) as u32) as u64,
+            xmm: 0,
+        })
+    }
+
+    let cb_sid = allocate_session_id(1);
+    let sig = CallbackSig {
+        params: vec![CallbackVal::I32],
+        ret: CallbackVal::I32,
+        userdata_pos: Some(0),
+        mode: CallbackMode::Storable,
+    };
+    let cref = ClosureRefV {
+        func: 14809,
+        sig: 0,
+        env: 1,
+        gen: 1,
+    };
+    let lease = register_lease(cb_sid, 1, sig, cref, None).expect("register lease");
+    let _hook = LiveAvHookGuard::push(std::ptr::null_mut(), panel_cb_hook);
+    let cb_fn: extern "C" fn(u64, i32) -> i32 = unsafe { std::mem::transmute(lease.fn_ptr) };
+    let cb_ud = lease.userdata.unwrap();
+
+    let budget = DispatchBudget::default();
+
+    // 1. Negative: CompileTimeEval permit MUST be rejected pre-dispatch -> 0 callbacks, 0 state mutation!
+    let ct_err = host
+        .dispatch_with_hook(
+            &registry,
+            &permit_ct,
+            &target_ct,
+            &ticket,
+            "add",
+            &[ServiceArg::I32(21)],
+            ResultTransferPolicy::CopyDetached,
+            &budget,
+            |_, _| {
+                let _ = cb_fn(cb_ud, 21);
+                Ok(())
+            },
+        )
+        .expect_err("CompileTimeEval must be rejected");
+    assert_eq!(ct_err.stage, InProcessErrorStage::PreDispatch);
+    assert_eq!(CB_HITS.load(Ordering::SeqCst), 0);
+    assert_eq!(host.read_globals(&ticket).unwrap()[0], ServiceValue::I32(0));
+
+    // 2. Positive: authorized AgeDispatch executes in-process & authorized callback yields 63!
+    let mut cb_result = 0i32;
+    let ok_out = host
+        .dispatch_with_hook(
+            &registry,
+            &permit_ok,
+            &target_ok,
+            &ticket,
+            "add",
+            &[ServiceArg::I32(21)],
+            ResultTransferPolicy::CopyDetached,
+            &budget,
+            |_, _| {
+                cb_result = cb_fn(cb_ud, 21);
+                Ok(())
+            },
+        )
+        .expect("authorized dispatch");
+    assert_eq!(cb_result, 63);
+    assert_eq!(CB_HITS.load(Ordering::SeqCst), 1);
+    assert_eq!(ok_out.value.as_i32(), Some(21));
+
+    // 3. Negative: switched session / invalidated connection rejects pre-dispatch -> 0 callbacks!
+    anchor.invalidate("switched session");
+    let sw_err = host
+        .dispatch_with_hook(
+            &registry,
+            &permit_ok,
+            &target_ok,
+            &ticket,
+            "add",
+            &[ServiceArg::I32(10)],
+            ResultTransferPolicy::CopyDetached,
+            &budget,
+            |_, _| {
+                let _ = cb_fn(cb_ud, 10);
+                Ok(())
+            },
+        )
+        .expect_err("invalidated connection session must reject");
+    assert_eq!(sw_err.stage, InProcessErrorStage::PreDispatch);
+    assert_eq!(CB_HITS.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        host.read_globals(&ticket).unwrap()[0],
+        ServiceValue::I32(21)
+    );
+
+    // 4. Revocation & generation advance block callback entry (0 additional hits) and return accounting to 0!
+    assert!(revoke_lease_for_session(cb_sid, lease.token));
+    assert_eq!(cb_fn(cb_ud, 21), i32::MIN);
+    assert_eq!(CB_HITS.load(Ordering::SeqCst), 1);
+    set_session_generation(cb_sid, 2);
+    assert_eq!(cb_fn(cb_ud, 21), i32::MIN);
+    assert_eq!(CB_HITS.load(Ordering::SeqCst), 1);
+    assert_eq!(session_accounting(cb_sid).active_leases, 0);
+    assert_eq!(session_accounting(cb_sid).in_flight_calls, 0);
+
+    drop(_hook);
+    drop_session(cb_sid);
+    host.shutdown().expect("shutdown");
+    assert_eq!(host.metrics().live_instances, 0);
+    assert_eq!(host.metrics().external_process_spawns, 0);
+    assert!(started.elapsed().as_secs_f64() <= 10.0);
+}

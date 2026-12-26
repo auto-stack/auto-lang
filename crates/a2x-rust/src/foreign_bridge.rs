@@ -279,6 +279,485 @@ fn emit_handle_def(def: &OpaqueHandleDef, emit_coll_elem: bool) -> String {
     out
 }
 
+fn emit_async_bridge_runtime() -> &'static str {
+    r#"#[allow(dead_code)]
+pub mod a2x_async_bridge {
+    use std::collections::BTreeMap;
+    use std::sync::atomic::{AtomicI32, AtomicU64, AtomicU8, Ordering};
+    use std::sync::{Arc, Condvar, Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+
+    pub const SCOPE_ACTIVE: u8 = 0;
+    pub const SCOPE_CANCELLED: u8 = 1;
+    pub const SCOPE_CLOSED: u8 = 2;
+
+    pub const ERR_INVALID: i32 = -3;
+    pub const ERR_CLOSED: i32 = -6;
+    pub const ERR_DEADLINE: i32 = -11;
+    pub const ERR_CANCELLED: i32 = -18;
+
+    const SCOPE_CAP: usize = 64;
+
+    pub struct Waiter {
+        pub cancel_flag: AtomicU8,
+        pub result: Mutex<Option<(i32, i64)>>,
+        pub cv: Condvar,
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum SlotState {
+        Pending,
+        Cancelled,
+    }
+
+    struct SlotEntry {
+        state: SlotState,
+        waiter: Arc<Waiter>,
+    }
+
+    struct Registry {
+        next_token: u64,
+        slots: BTreeMap<u64, SlotEntry>,
+    }
+
+    struct ScopeSlot {
+        generation: u32,
+        in_use: bool,
+        state: u8,
+        reason: i32,
+        parent_handle: i32,
+        deadline: Option<Instant>,
+        bound_token: Option<(u64, Arc<Waiter>)>,
+    }
+
+    impl ScopeSlot {
+        fn empty() -> Self {
+            Self {
+                generation: 0,
+                in_use: false,
+                state: SCOPE_CLOSED,
+                reason: 0,
+                parent_handle: 0,
+                deadline: None,
+                bound_token: None,
+            }
+        }
+    }
+
+    struct ScopeTable {
+        slots: Vec<ScopeSlot>,
+        stack: Vec<i32>,
+    }
+
+    static REGISTRY: OnceLock<Mutex<Registry>> = OnceLock::new();
+    static SCOPES: OnceLock<Mutex<ScopeTable>> = OnceLock::new();
+    static LATE_DROPPED: AtomicU64 = AtomicU64::new(0);
+    static LAST_STATUS: AtomicI32 = AtomicI32::new(0);
+
+    fn reg() -> &'static Mutex<Registry> {
+        REGISTRY.get_or_init(|| {
+            Mutex::new(Registry {
+                next_token: 1,
+                slots: BTreeMap::new(),
+            })
+        })
+    }
+
+    fn scopes() -> &'static Mutex<ScopeTable> {
+        SCOPES.get_or_init(|| {
+            let mut slots = Vec::with_capacity(SCOPE_CAP);
+            for _ in 0..SCOPE_CAP {
+                slots.push(ScopeSlot::empty());
+            }
+            Mutex::new(ScopeTable {
+                slots,
+                stack: Vec::new(),
+            })
+        })
+    }
+
+    fn encode_handle(idx: usize, gen: u32) -> i32 {
+        let g = gen & 0x007F_FFFF;
+        let g = if g == 0 { 1 } else { g };
+        ((g << 8) | ((idx as u32) + 1)) as i32
+    }
+
+    fn decode_handle(handle: i32) -> Option<(usize, u32)> {
+        if handle <= 0 {
+            return None;
+        }
+        let raw = handle as u32;
+        let low = (raw & 0xFF) as usize;
+        let gen = raw >> 8;
+        if low == 0 || low > SCOPE_CAP || gen == 0 {
+            return None;
+        }
+        Some((low - 1, gen))
+    }
+
+    fn effective_locked(tbl: &ScopeTable, handle: i32) -> (u8, i32, Option<Instant>) {
+        let mut cur = handle;
+        let mut depth = 0usize;
+        let mut eff_state = SCOPE_ACTIVE;
+        let mut eff_reason = 0i32;
+        let mut eff_dl: Option<Instant> = None;
+        while cur > 0 && depth < SCOPE_CAP {
+            depth += 1;
+            let Some((idx, gen)) = decode_handle(cur) else {
+                return (SCOPE_CLOSED, ERR_CLOSED, eff_dl);
+            };
+            let sc = &tbl.slots[idx];
+            if !sc.in_use || sc.generation != gen {
+                return (SCOPE_CLOSED, ERR_CLOSED, eff_dl);
+            }
+            if let Some(dl) = sc.deadline {
+                eff_dl = Some(match eff_dl {
+                    Some(prev) => prev.min(dl),
+                    None => dl,
+                });
+            }
+            if eff_state == SCOPE_ACTIVE && sc.state != SCOPE_ACTIVE {
+                eff_state = sc.state;
+                eff_reason = if sc.reason != 0 {
+                    sc.reason
+                } else if sc.state == SCOPE_CLOSED {
+                    ERR_CLOSED
+                } else {
+                    ERR_CANCELLED
+                };
+            }
+            cur = sc.parent_handle;
+        }
+        (eff_state, eff_reason, eff_dl)
+    }
+
+    pub fn scope_enter(parent_handle: i32, pre_state: i32, pre_reason: i32, remaining_ms: i32) -> i32 {
+        if parent_handle < 0 {
+            return ERR_INVALID;
+        }
+        let mut tbl = scopes().lock().unwrap_or_else(|e| e.into_inner());
+        let (p_state, p_reason, p_dl) = if parent_handle > 0 {
+            let Some((pidx, pgen)) = decode_handle(parent_handle) else {
+                return ERR_INVALID;
+            };
+            if !tbl.slots[pidx].in_use || tbl.slots[pidx].generation != pgen {
+                return ERR_INVALID;
+            }
+            if tbl.slots[pidx].state == SCOPE_CLOSED {
+                return ERR_CLOSED;
+            }
+            effective_locked(&tbl, parent_handle)
+        } else {
+            (SCOPE_ACTIVE, 0, None)
+        };
+        if tbl.stack.len() >= SCOPE_CAP {
+            return ERR_CLOSED;
+        }
+        let Some(idx) = tbl.slots.iter().position(|s| !s.in_use) else {
+            return ERR_CLOSED;
+        };
+        let mut state = match pre_state {
+            0 => SCOPE_ACTIVE,
+            2 => SCOPE_CLOSED,
+            _ => SCOPE_CANCELLED,
+        };
+        let mut reason = if state == SCOPE_ACTIVE {
+            0
+        } else if pre_reason != 0 {
+            pre_reason
+        } else if state == SCOPE_CLOSED {
+            ERR_CLOSED
+        } else {
+            ERR_CANCELLED
+        };
+        if p_state == SCOPE_CANCELLED && state == SCOPE_ACTIVE {
+            state = SCOPE_CANCELLED;
+            reason = if p_reason != 0 { p_reason } else { ERR_CANCELLED };
+        }
+        let own_dl = if remaining_ms < 0 {
+            None
+        } else {
+            Instant::now().checked_add(Duration::from_millis(remaining_ms as u64))
+        };
+        let eff_dl = match (p_dl, own_dl) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        };
+        let next_gen = (tbl.slots[idx].generation.wrapping_add(1)) & 0x007F_FFFF;
+        let next_gen = if next_gen == 0 { 1 } else { next_gen };
+        tbl.slots[idx] = ScopeSlot {
+            generation: next_gen,
+            in_use: true,
+            state,
+            reason,
+            parent_handle,
+            deadline: eff_dl,
+            bound_token: None,
+        };
+        let h = encode_handle(idx, next_gen);
+        tbl.stack.push(h);
+        h
+    }
+
+    pub fn scope_exit(handle: i32) -> i32 {
+        let Some((idx, gen)) = decode_handle(handle) else {
+            return ERR_INVALID;
+        };
+        let mut tbl = scopes().lock().unwrap_or_else(|e| e.into_inner());
+        if !tbl.slots[idx].in_use || tbl.slots[idx].generation != gen {
+            return ERR_INVALID;
+        }
+        if let Some(pos) = tbl.stack.iter().rposition(|&h| h == handle) {
+            tbl.stack.remove(pos);
+        }
+        tbl.slots[idx].in_use = false;
+        tbl.slots[idx].state = SCOPE_CLOSED;
+        tbl.slots[idx].bound_token = None;
+        let next_gen = (tbl.slots[idx].generation.wrapping_add(1)) & 0x007F_FFFF;
+        tbl.slots[idx].generation = if next_gen == 0 { 1 } else { next_gen };
+        0
+    }
+
+    pub fn scope_cancel(handle: i32, reason: i32) -> i32 {
+        let Some((idx, gen)) = decode_handle(handle) else {
+            return ERR_INVALID;
+        };
+        let r = if reason == 0 { ERR_CANCELLED } else { reason };
+        let to_cancel: Vec<(u64, Arc<Waiter>)> = {
+            let mut tbl = scopes().lock().unwrap_or_else(|e| e.into_inner());
+            if !tbl.slots[idx].in_use || tbl.slots[idx].generation != gen {
+                return ERR_INVALID;
+            }
+            if tbl.slots[idx].state == SCOPE_CLOSED {
+                return ERR_CLOSED;
+            }
+            tbl.slots[idx].state = SCOPE_CANCELLED;
+            tbl.slots[idx].reason = r;
+            let mut changed = true;
+            while changed {
+                changed = false;
+                for i in 0..SCOPE_CAP {
+                    if !tbl.slots[i].in_use || tbl.slots[i].state != SCOPE_ACTIVE {
+                        continue;
+                    }
+                    let ph = tbl.slots[i].parent_handle;
+                    if let Some((pidx, pgen)) = decode_handle(ph) {
+                        if tbl.slots[pidx].in_use
+                            && tbl.slots[pidx].generation == pgen
+                            && tbl.slots[pidx].state == SCOPE_CANCELLED
+                        {
+                            tbl.slots[i].state = SCOPE_CANCELLED;
+                            tbl.slots[i].reason = r;
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            let mut out = Vec::new();
+            for sc in &tbl.slots {
+                if sc.in_use && sc.state == SCOPE_CANCELLED {
+                    if let Some((tok, w)) = &sc.bound_token {
+                        out.push((*tok, w.clone()));
+                    }
+                }
+            }
+            out
+        };
+        for (tok, w) in to_cancel {
+            mark_cancelled(tok, &w);
+        }
+        0
+    }
+
+    pub fn scope_active_handle() -> i32 {
+        let tbl = scopes().lock().unwrap_or_else(|e| e.into_inner());
+        tbl.stack.last().copied().unwrap_or(0)
+    }
+
+    pub fn scope_last_status() -> i32 {
+        LAST_STATUS.load(Ordering::Acquire)
+    }
+
+    pub fn scope_live_count() -> usize {
+        let tbl = scopes().lock().unwrap_or_else(|e| e.into_inner());
+        tbl.slots.iter().filter(|s| s.in_use).count()
+    }
+
+    pub fn live_slots() -> usize {
+        reg().lock().unwrap_or_else(|e| e.into_inner()).slots.len()
+    }
+
+    pub fn late_dropped_count() -> u64 {
+        LATE_DROPPED.load(Ordering::SeqCst)
+    }
+
+    pub fn precheck() -> Result<Option<Instant>, i32> {
+        let tbl = scopes().lock().unwrap_or_else(|e| e.into_inner());
+        let Some(&top) = tbl.stack.last() else {
+            return Ok(None);
+        };
+        let (state, reason, eff_dl) = effective_locked(&tbl, top);
+        if state != SCOPE_ACTIVE {
+            LAST_STATUS.store(reason, Ordering::Release);
+            return Err(reason);
+        }
+        if eff_dl.is_some_and(|dl| Instant::now() >= dl) {
+            LAST_STATUS.store(ERR_DEADLINE, Ordering::Release);
+            return Err(ERR_DEADLINE);
+        }
+        Ok(eff_dl)
+    }
+
+    pub fn register_and_bind() -> Result<(u64, Arc<Waiter>, Option<Instant>), i32> {
+        let waiter = Arc::new(Waiter {
+            cancel_flag: AtomicU8::new(0),
+            result: Mutex::new(None),
+            cv: Condvar::new(),
+        });
+        let token = {
+            let mut r = reg().lock().unwrap_or_else(|e| e.into_inner());
+            let tok = r.next_token;
+            r.next_token = r.next_token.wrapping_add(1).max(1);
+            r.slots.insert(
+                tok,
+                SlotEntry {
+                    state: SlotState::Pending,
+                    waiter: waiter.clone(),
+                },
+            );
+            tok
+        };
+        let mut tbl = scopes().lock().unwrap_or_else(|e| e.into_inner());
+        let Some(&top) = tbl.stack.last() else {
+            return Ok((token, waiter, None));
+        };
+        let (state, reason, eff_dl) = effective_locked(&tbl, top);
+        if state != SCOPE_ACTIVE {
+            drop(tbl);
+            abort_submit(token, &waiter);
+            LAST_STATUS.store(reason, Ordering::Release);
+            return Err(reason);
+        }
+        if eff_dl.is_some_and(|dl| Instant::now() >= dl) {
+            drop(tbl);
+            abort_submit(token, &waiter);
+            LAST_STATUS.store(ERR_DEADLINE, Ordering::Release);
+            return Err(ERR_DEADLINE);
+        }
+        if let Some((idx, gen)) = decode_handle(top) {
+            if tbl.slots[idx].in_use && tbl.slots[idx].generation == gen {
+                tbl.slots[idx].bound_token = Some((token, waiter.clone()));
+            }
+        }
+        Ok((token, waiter, eff_dl))
+    }
+
+    fn unbind_token(token: u64, status: i32) {
+        let mut tbl = scopes().lock().unwrap_or_else(|e| e.into_inner());
+        for sc in &mut tbl.slots {
+            if sc.bound_token.as_ref().is_some_and(|(t, _)| *t == token) {
+                sc.bound_token = None;
+            }
+        }
+        LAST_STATUS.store(status, Ordering::Release);
+    }
+
+    pub fn abort_submit(token: u64, waiter: &Waiter) {
+        waiter.cancel_flag.store(1, Ordering::SeqCst);
+        reg().lock().unwrap_or_else(|e| e.into_inner()).slots.remove(&token);
+        unbind_token(token, 0);
+    }
+
+    fn mark_cancelled(token: u64, waiter: &Waiter) {
+        waiter.cancel_flag.store(1, Ordering::SeqCst);
+        {
+            let mut r = reg().lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(entry) = r.slots.get_mut(&token) {
+                if entry.state == SlotState::Pending {
+                    entry.state = SlotState::Cancelled;
+                }
+            }
+        }
+        waiter.cv.notify_all();
+    }
+
+    fn active_cancel_reason() -> Option<i32> {
+        let tbl = scopes().lock().unwrap_or_else(|e| e.into_inner());
+        let &top = tbl.stack.last()?;
+        let (state, reason, _) = effective_locked(&tbl, top);
+        if state != SCOPE_ACTIVE {
+            Some(reason)
+        } else {
+            None
+        }
+    }
+
+    pub fn wait_completion(
+        token: u64,
+        waiter: &Arc<Waiter>,
+        deadline: Option<Instant>,
+    ) -> Result<(i32, i64), i32> {
+        let mut guard = waiter.result.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            if let Some(pair) = *guard {
+                unbind_token(token, pair.0);
+                return Ok(pair);
+            }
+            if let Some(reason) = active_cancel_reason() {
+                mark_cancelled(token, waiter);
+                unbind_token(token, reason);
+                return Err(reason);
+            }
+            if let Some(dl) = deadline {
+                let now = Instant::now();
+                if now >= dl {
+                    mark_cancelled(token, waiter);
+                    let rc = active_cancel_reason().unwrap_or(ERR_DEADLINE);
+                    unbind_token(token, rc);
+                    return Err(rc);
+                }
+                let rem = dl.saturating_duration_since(now).min(Duration::from_millis(5));
+                let (g, _) = waiter
+                    .cv
+                    .wait_timeout(guard, rem)
+                    .unwrap_or_else(|e| e.into_inner());
+                guard = g;
+            } else {
+                guard = waiter.cv.wait(guard).unwrap_or_else(|e| e.into_inner());
+            }
+        }
+    }
+
+    /// Generation-checked single-take completion callback: never dereferences
+    /// a raw owning heap pointer, so duplicate or stale callbacks are
+    /// safely dropped and counted without double-consume or UAF.
+    pub extern "C" fn done_cb(token: u64, status: i32, val: i64) {
+        let entry = {
+            let mut r = reg().lock().unwrap_or_else(|e| e.into_inner());
+            r.slots.remove(&token)
+        };
+        let Some(entry) = entry else {
+            LATE_DROPPED.fetch_add(1, Ordering::SeqCst);
+            return;
+        };
+        if entry.state == SlotState::Cancelled {
+            LATE_DROPPED.fetch_add(1, Ordering::SeqCst);
+            return;
+        }
+        let mut g = entry.waiter.result.lock().unwrap_or_else(|e| e.into_inner());
+        if g.is_none() {
+            *g = Some((status, val));
+            entry.waiter.cv.notify_all();
+        } else {
+            LATE_DROPPED.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+}
+"#
+}
+
 fn emit_rust_panic_helper() -> &'static str {
     "extern \"C\" {\n\
      \x20   fn f0_panic_flag() -> *mut u32;\n\
@@ -406,10 +885,14 @@ pub fn emit_foreign_bridge_module(
 ) -> Result<String, A2xReject> {
     let mut handles: BTreeMap<String, &OpaqueHandleDef> = BTreeMap::new();
     let mut any_rust_panic_flag = false;
+    let mut any_async_completion = false;
     for decl in decls {
         collect_handles(decl, &mut handles);
         if decl_has_rust_panic_flag(decl) && !decl.is_event() {
             any_rust_panic_flag = true;
+        }
+        if decl.resource().is_some_and(|r| r.async_completion) {
+            any_async_completion = true;
         }
     }
     let mut out = String::new();
@@ -419,6 +902,10 @@ pub fn emit_foreign_bridge_module(
     }
     if any_rust_panic_flag {
         out.push_str(emit_rust_panic_helper());
+        out.push('\n');
+    }
+    if any_async_completion {
+        out.push_str(emit_async_bridge_runtime());
         out.push('\n');
     }
     for decl in decls {
@@ -450,6 +937,10 @@ pub(crate) fn wrapper_source_with_link(
     }
     if decl_has_rust_panic_flag(decl) && !decl.is_event() {
         out.push_str(emit_rust_panic_helper());
+        out.push('\n');
+    }
+    if decl.resource().is_some_and(|r| r.async_completion) {
+        out.push_str(emit_async_bridge_runtime());
         out.push('\n');
     }
     out.push_str(&wrapper_fn_only(decl, link_name)?);
@@ -769,6 +1260,11 @@ fn wrapper_fn_only(decl: &SourceDecl, link_name: Option<&str>) -> Result<String,
                     }
                 }
             }
+            ResKind::GeneralCallback(_) => {
+                return Err(reject(
+                    "GeneralCallback (L-04) is not consumed by AA2R/1474 and remains explicitly rejected in A2R",
+                ));
+            }
             _ => return Err(reject("a lane outside the A2R bridge domain")),
         }
     }
@@ -943,35 +1439,21 @@ fn wrapper_fn_only(decl: &SourceDecl, link_name: Option<&str>) -> Result<String,
 
     if res.async_completion {
         let mut async_args = call_args.clone();
-        async_args.push("done_cb".to_string());
-        async_args.push("ctx_ptr".to_string());
+        async_args.push("a2x_async_bridge::done_cb".to_string());
+        async_args.push("ctx_token".to_string());
         async_args.push("cancel_ptr".to_string());
         let call_list = async_args.join(", ");
         body.push_str(&format!(
-            "    type State = (std::sync::Mutex<Option<(i32, i64)>>, std::sync::Condvar, std::sync::atomic::AtomicU8);\n\
-             \x20   extern \"C\" fn done_cb(ctx: u64, status: i32, val: i64) {{\n\
-             \x20       let arc = unsafe {{ std::sync::Arc::from_raw(ctx as usize as *const State) }};\n\
-             \x20       let mut g = arc.0.lock().unwrap();\n\
-             \x20       *g = Some((status, val));\n\
-             \x20       arc.1.notify_all();\n\
-             \x20   }}\n\
-             \x20   let state = std::sync::Arc::new((\n\
-             \x20       std::sync::Mutex::new(None::<(i32, i64)>),\n\
-             \x20       std::sync::Condvar::new(),\n\
-             \x20       std::sync::atomic::AtomicU8::new(0),\n\
-             \x20   ));\n\
-             \x20   let ctx_ptr = std::sync::Arc::into_raw(state.clone()) as usize as u64;\n\
-             \x20   let cancel_ptr = &state.2 as *const std::sync::atomic::AtomicU8 as *const u8;\n\
+            "    let _ = a2x_async_bridge::precheck().map_err(AutoTrap::Foreign)?;\n\
+             \x20   let (ctx_token, waiter, deadline) = a2x_async_bridge::register_and_bind().map_err(AutoTrap::Foreign)?;\n\
+             \x20   let cancel_ptr = &waiter.cancel_flag as *const std::sync::atomic::AtomicU8 as *const u8;\n\
              \x20   let submit = unsafe {{ {symbol}({call_list}) }};\n\
              \x20   if submit != 0 {{\n\
-             \x20       unsafe {{ drop(std::sync::Arc::from_raw(ctx_ptr as usize as *const State)); }}\n\
+             \x20       a2x_async_bridge::abort_submit(ctx_token, &waiter);\n\
              \x20       return Err(AutoTrap::Foreign(submit));\n\
              \x20   }}\n\
-             \x20   let (astatus, aval) = {{\n\
-             \x20       let mut g = state.0.lock().unwrap();\n\
-             \x20       while g.is_none() {{ g = state.1.wait(g).unwrap(); }}\n\
-             \x20       g.unwrap()\n\
-             \x20   }};\n\
+             \x20   let (astatus, aval) = a2x_async_bridge::wait_completion(ctx_token, &waiter, deadline)\n\
+             \x20       .map_err(AutoTrap::Foreign)?;\n\
              \x20   if astatus != 0 {{ return Err(AutoTrap::Foreign(astatus)); }}\n"
         ));
         for s in &post_commit_stmts {
@@ -1115,4 +1597,345 @@ fn reject(detail: &str) -> A2xReject {
         "a2r.foreign-unsupported",
         format!("Rust target does not execute source foreign calls: {detail}"),
     )
+}
+
+#[cfg(test)]
+mod m6_callback_cancellation_tests {
+    use super::*;
+    use ace_foreign_contract::resource::{
+        CallbackMode, CallbackSig, CallbackVal, RESOURCE_SIG_FORMAT,
+    };
+    use ace_foreign_contract::{FnFact, FnForm, LaneKind};
+    use std::process::Command;
+
+    fn make_async_decl(
+        name: &str,
+        symbol: &str,
+        params: Vec<ResKind>,
+        form: ResourceForm,
+    ) -> SourceDecl {
+        let sig = ResourceSig {
+            format: RESOURCE_SIG_FORMAT.to_string(),
+            params,
+            form,
+            atomic: false,
+            noescape: true,
+            typed_peer: false,
+            wide_scalars: true,
+            owned_bytes: false,
+            repr_c: false,
+            typed_handles: false,
+            structured_error: None,
+            general_callbacks: false,
+            typed_slices: false,
+            async_completion: true,
+        };
+        SourceDecl {
+            name: name.to_string(),
+            provider: "m6_async_mock".to_string(),
+            logical: format!("m6_async_mock/{name}"),
+            content_version: "1".to_string(),
+            review_id: "r1480".to_string(),
+            header_digest: "h1480".to_string(),
+            physical_table_digest: "p1480".to_string(),
+            context_symbol: None,
+            function: FnFact {
+                completion: None,
+                symbol: symbol.to_string(),
+                form: FnForm::Pure {
+                    params: vec![],
+                    ret: LaneKind::I32,
+                },
+                error_model: None,
+                semantic_ref: None,
+                resource: Some(sig),
+            },
+            effects: vec![],
+            capabilities: vec!["foreign.async".to_string()],
+        }
+    }
+
+    #[test]
+    fn m6_callback_cancellation_l04_general_callback_named_rejection() {
+        for mode in [CallbackMode::Sync, CallbackMode::Storable] {
+            for userdata_pos in [None, Some(0)] {
+                let sig = ResourceSig {
+                    format: RESOURCE_SIG_FORMAT.to_string(),
+                    params: vec![
+                        ResKind::GeneralCallback(CallbackSig {
+                            params: vec![CallbackVal::I32],
+                            ret: CallbackVal::I32,
+                            userdata_pos,
+                            mode,
+                        }),
+                        ResKind::I32,
+                    ],
+                    form: ResourceForm::Pure { ret: ResOut::I32 },
+                    atomic: false,
+                    noescape: mode == CallbackMode::Sync,
+                    typed_peer: false,
+                    wide_scalars: false,
+                    owned_bytes: false,
+                    repr_c: false,
+                    typed_handles: false,
+                    structured_error: None,
+                    general_callbacks: true,
+                    typed_slices: false,
+                    async_completion: false,
+                };
+                let decl = SourceDecl {
+                    name: "cb_entry".to_string(),
+                    provider: "cb_c".to_string(),
+                    logical: "cb_c/cb_entry".to_string(),
+                    content_version: "1".to_string(),
+                    review_id: "r1480".to_string(),
+                    header_digest: "h".to_string(),
+                    physical_table_digest: "p".to_string(),
+                    context_symbol: None,
+                    function: FnFact {
+                        completion: None,
+                        symbol: "cb_entry".to_string(),
+                        form: FnForm::Pure {
+                            params: vec![],
+                            ret: LaneKind::I32,
+                        },
+                        error_model: None,
+                        semantic_ref: None,
+                        resource: Some(sig),
+                    },
+                    effects: vec![],
+                    capabilities: vec!["foreign.storable-callback".to_string()],
+                };
+                let err = wrapper_source(&decl)
+                    .expect_err("GeneralCallback must be named-rejected in A2R");
+                assert_eq!(err.code, "a2r.foreign-unsupported");
+                assert!(
+                    err.detail.contains("GeneralCallback (L-04)"),
+                    "unexpected rejection message: {}",
+                    err.detail
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn m6_callback_cancellation_l06_generated_async_terminals_via_rustc() {
+        let twice = make_async_decl(
+            "twice",
+            "mock_twice",
+            vec![ResKind::I32, ResKind::F64],
+            ResourceForm::Pure { ret: ResOut::I32 },
+        );
+        let delayed = make_async_decl(
+            "delayed",
+            "mock_delayed",
+            vec![ResKind::I32, ResKind::I32],
+            ResourceForm::Fallible {
+                ctx: None,
+                out: Some(ResOut::I32),
+            },
+        );
+        let generated = emit_foreign_bridge_module(&[&twice, &delayed], false)
+            .expect("emit A2R async bridge module");
+        assert!(generated.contains("a2x_async_bridge::done_cb"));
+        assert!(!generated.contains("Arc::from_raw"));
+
+        let harness = format!(
+            r#"
+#[derive(Debug, PartialEq, Eq)]
+pub enum AutoTrap {{
+    Overflow,
+    Foreign(i32),
+}}
+pub type A2xResult<T> = Result<T, AutoTrap>;
+
+{generated}
+
+use std::sync::atomic::{{AtomicI32, AtomicU64, AtomicUsize, Ordering}};
+use std::time::{{Duration, Instant}};
+
+static CALLS: AtomicUsize = AtomicUsize::new(0);
+static PENDING_TOK: AtomicU64 = AtomicU64::new(0);
+static PENDING_DONE: AtomicUsize = AtomicUsize::new(0);
+static PENDING_FLAG: AtomicUsize = AtomicUsize::new(0);
+static READY: AtomicI32 = AtomicI32::new(0);
+
+mod mock_c_providers {{
+    use super::{{CALLS, PENDING_DONE, PENDING_FLAG, PENDING_TOK, READY}};
+    use std::sync::atomic::Ordering;
+
+    #[no_mangle]
+    pub extern "C" fn mock_twice(
+        x: i32,
+        factor: f64,
+        done: extern "C" fn(u64, i32, i64),
+        ctx: u64,
+        flag: *const u8,
+    ) -> i32 {{
+        CALLS.fetch_add(1, Ordering::SeqCst);
+        if flag.is_null() || ctx == 0 || factor != 2.5 {{
+            return -1;
+        }}
+        done(ctx, 0, (x as f64 * factor) as i64);
+        0
+    }}
+
+    #[no_mangle]
+    pub extern "C" fn mock_delayed(
+        mode: i32,
+        x: i32,
+        done: extern "C" fn(u64, i32, i64),
+        ctx: u64,
+        flag: *const u8,
+    ) -> i32 {{
+        CALLS.fetch_add(1, Ordering::SeqCst);
+        if mode == 0 {{
+            return -7;
+        }}
+        if mode == 2 {{
+            PENDING_DONE.store(done as *const () as usize, Ordering::Release);
+            PENDING_FLAG.store(flag as usize, Ordering::Release);
+            PENDING_TOK.store(ctx, Ordering::Release);
+            READY.store(1, Ordering::Release);
+            return 0;
+        }}
+        done(ctx, if mode == 1 {{ -7 }} else {{ 0 }}, (x as i64) * 2);
+        if mode == 3 {{
+            // Duplicate completion MUST be safely dropped without double-consuming raw pointer!
+            done(ctx, 0, 999);
+        }}
+        0
+    }}
+}}
+
+fn release_pending(val: i64) -> i32 {{
+    assert_eq!(READY.swap(0, Ordering::SeqCst), 1);
+    let tok = PENDING_TOK.swap(0, Ordering::SeqCst);
+    let flag_ptr = PENDING_FLAG.load(Ordering::Acquire) as *const std::sync::atomic::AtomicU8;
+    let seen = unsafe {{ (*flag_ptr).load(Ordering::Acquire) }} as i32;
+    let done: extern "C" fn(u64, i32, i64) =
+        unsafe {{ std::mem::transmute(PENDING_DONE.load(Ordering::Acquire)) }};
+    done(tok, 0, val);
+    // Extra duplicate late call must also drop cleanly.
+    done(tok, 0, val + 1);
+    seen
+}}
+
+fn main() {{
+    // 1. Legacy unlimited immediate return -> 45
+    assert_eq!(a2x_foreign_twice(18, 2.5), Ok(45));
+    assert_eq!(a2x_async_bridge::live_slots(), 0);
+
+    // 2. Rejected submit (-7) frees immediately; double completion delivers 42 once!
+    assert_eq!(a2x_foreign_delayed(0, 1), Err(AutoTrap::Foreign(-7)));
+    assert_eq!(a2x_async_bridge::live_slots(), 0);
+    let late0 = a2x_async_bridge::late_dropped_count();
+    assert_eq!(a2x_foreign_delayed(3, 21), Ok(42));
+    assert_eq!(a2x_async_bridge::late_dropped_count(), late0 + 1);
+    assert_eq!(a2x_async_bridge::live_slots(), 0);
+
+    // 3. Pre-submit cancelled (-18) & zero deadline (-11) -> 0 external calls!
+    let calls_before = CALLS.load(Ordering::SeqCst);
+    let h_can = a2x_async_bridge::scope_enter(0, 1, -18, 5000);
+    assert_eq!(a2x_foreign_twice(18, 2.5), Err(AutoTrap::Foreign(-18)));
+    assert_eq!(a2x_async_bridge::scope_last_status(), -18);
+    assert_eq!(a2x_async_bridge::scope_exit(h_can), 0);
+
+    let h_zero = a2x_async_bridge::scope_enter(0, 0, 0, 0);
+    assert_eq!(a2x_foreign_twice(18, 2.5), Err(AutoTrap::Foreign(-11)));
+    assert_eq!(a2x_async_bridge::scope_last_status(), -11);
+    assert_eq!(a2x_async_bridge::scope_exit(h_zero), 0);
+    assert_eq!(CALLS.load(Ordering::SeqCst), calls_before);
+
+    // 4. Parent earlier deadline (15ms) beats child (5000ms); slot held until late A (999),
+    //    then reused B delivers 44 cleanly!
+    let hp = a2x_async_bridge::scope_enter(0, 0, 0, 15);
+    let hc = a2x_async_bridge::scope_enter(hp, 0, 0, 5000);
+    let t0 = Instant::now();
+    assert_eq!(a2x_foreign_delayed(2, 0), Err(AutoTrap::Foreign(-11)));
+    assert!(t0.elapsed() >= Duration::from_millis(14));
+    assert!(t0.elapsed() < Duration::from_secs(2));
+    assert_eq!(a2x_async_bridge::live_slots(), 1);
+    assert_eq!(release_pending(999), 1);
+    assert_eq!(a2x_async_bridge::live_slots(), 0);
+    assert_eq!(a2x_async_bridge::scope_exit(hc), 0);
+    assert_eq!(a2x_async_bridge::scope_exit(hp), 0);
+    assert_eq!(a2x_foreign_delayed(3, 22), Ok(44));
+
+    // 5. Sibling isolation + huge deadline (2_000_000_000 ms never negative) + complete-before-cancel!
+    let root = a2x_async_bridge::scope_enter(0, 0, 0, 2_000_000_000);
+    let sib_a = a2x_async_bridge::scope_enter(root, 0, 0, 5000);
+    assert_eq!(a2x_async_bridge::scope_cancel(sib_a, -77), 0);
+    assert_eq!(a2x_foreign_twice(18, 2.5), Err(AutoTrap::Foreign(-77)));
+    assert_eq!(a2x_async_bridge::scope_exit(sib_a), 0);
+    let sib_b = a2x_async_bridge::scope_enter(root, 0, 0, 5000);
+    let completed = a2x_foreign_twice(18, 2.5);
+    assert_eq!(a2x_async_bridge::scope_cancel(sib_b, -18), 0);
+    assert_eq!(completed, Ok(45));
+    assert_eq!(a2x_async_bridge::scope_exit(sib_b), 0);
+
+    // 6. In-flight independent cancel via parent handle after observing READY == 1!
+    let child_inf = a2x_async_bridge::scope_enter(root, 0, 0, 5000);
+    let canceller = std::thread::spawn(move || {{
+        let st = Instant::now();
+        while READY.load(Ordering::Acquire) == 0 {{
+            assert!(st.elapsed() < Duration::from_secs(2));
+            std::thread::yield_now();
+        }}
+        assert_eq!(a2x_async_bridge::scope_cancel(root, -18), 0);
+    }});
+    let ct0 = Instant::now();
+    let res_inf = a2x_foreign_delayed(2, 0);
+    canceller.join().unwrap();
+    assert_eq!(res_inf, Err(AutoTrap::Foreign(-18)));
+    assert!(ct0.elapsed() < Duration::from_secs(2));
+    assert_eq!(a2x_async_bridge::scope_last_status(), -18);
+    assert_eq!(a2x_async_bridge::live_slots(), 1);
+    assert_eq!(release_pending(999), 1);
+    assert_eq!(a2x_async_bridge::live_slots(), 0);
+    assert_eq!(a2x_async_bridge::scope_exit(child_inf), 0);
+    assert_eq!(a2x_async_bridge::scope_exit(root), 0);
+    assert_eq!(a2x_async_bridge::scope_live_count(), 0);
+    println!("A2R_M6_ASYNC_CANCEL_OK");
+}}
+"#
+        );
+
+        let dir =
+            std::env::temp_dir().join(format!("a2r_m6_callback_cancel_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let rs_path = dir.join("main.rs");
+        let bin_path = dir.join("main_bin");
+        std::fs::write(&rs_path, &harness).unwrap();
+
+        let compile = Command::new("rustc")
+            .args([
+                "--edition=2021",
+                rs_path.to_str().unwrap(),
+                "-o",
+                bin_path.to_str().unwrap(),
+            ])
+            .output()
+            .expect("spawn rustc");
+        assert!(
+            compile.status.success(),
+            "rustc failed:\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&compile.stdout),
+            String::from_utf8_lossy(&compile.stderr)
+        );
+        let run = Command::new(&bin_path).output().expect("run compiled bin");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            run.status.success(),
+            "compiled A2R async cancel binary failed:\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&run.stdout),
+            String::from_utf8_lossy(&run.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&run.stdout).contains("A2R_M6_ASYNC_CANCEL_OK"),
+            "stdout: {}",
+            String::from_utf8_lossy(&run.stdout)
+        );
+    }
 }

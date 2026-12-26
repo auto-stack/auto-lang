@@ -501,3 +501,396 @@ fn sysv_async_object() {
         );
     }
 }
+
+#[test]
+fn p1480_v01_av_cancel_scope_bounded_wait_and_inflight_cancel() {
+    let _lock = SERIAL.lock().unwrap();
+    let (admitted, mut table) = load_provider(&spec("c")).unwrap();
+    let caps = [
+        "foreign.scalar".into(),
+        "foreign.resource".into(),
+        "foreign.storable-callback".into(),
+        "foreign.async".into(),
+    ];
+    let compile = |src: &str| compile_foreign_program(src, "main.at", "d_main", &caps, &admitted);
+
+    // 1. Unlimited, DEADLINE_NONE, huge deadline (never negative), and sibling isolation -> 45
+    let ok_src = r#"use.c cb_c
+fn main() int {
+    let a = twice(18, 2.5.to(f64))
+    if a != 45 { return -1 }
+    var tree = scope_tree_new()
+    let root = scope_root(tree, 999999999, 2)
+    if deadline_remaining_ms(999999999, 2, 0, 0) != 2000000000 { return -2 }
+    let sib_a = scope_child(tree, root, 5000, 0)
+    let sib_b = scope_child(tree, root, 5000, 0)
+    let _ca = scope_cancel(tree, sib_a, -77)
+    let hr = scope_enter_async(tree, root, 0, 0, 0)
+    let hb = scope_enter_async(tree, sib_b, 0, 0, hr)
+    let b = twice(18, 2.5.to(f64))
+    let _eb = async_scope_exit(hb)
+    let _er = async_scope_exit(hr)
+    return b
+}
+"#;
+    let prog_ok = compile(ok_src).unwrap();
+    let (out, _) = execute_foreign_program(
+        &prog_ok,
+        &caps,
+        &CancelFlag::new(false),
+        &mut Default::default(),
+        &mut table,
+    )
+    .unwrap();
+    assert!(
+        matches!(
+            out,
+            ExecOutcome::Success {
+                value: Value::I32(45),
+                ..
+            }
+        ),
+        "{out:?}"
+    );
+    assert_eq!(table.callee_count(), 2);
+    assert_eq!(table.async_scopes().live_scope_count(), 0);
+
+    // 2. Pre-submit cancelled (-18) and zero deadline (-11) -> 0 additional external calls!
+    let pre_can_src = r#"use.c cb_c
+fn main() int {
+    var tree = scope_tree_new()
+    let sc = scope_root(tree, 5000, 0)
+    let _c = scope_cancel(tree, sc, CANCEL_ERR_CANCELLED())
+    let h = scope_enter_async(tree, sc, 0, 0, 0)
+    let v = twice(18, 2.5.to(f64))
+    let _x = async_scope_exit(h)
+    return v
+}
+"#;
+    let calls_before = table.callee_count();
+    let prog_pre_can = compile(pre_can_src).unwrap();
+    let (out_can, _) = execute_foreign_program(
+        &prog_pre_can,
+        &caps,
+        &CancelFlag::new(false),
+        &mut Default::default(),
+        &mut table,
+    )
+    .unwrap();
+    assert!(matches!(out_can, ExecOutcome::Cancelled), "{out_can:?}");
+    assert_eq!(table.callee_count(), calls_before);
+    assert_eq!(table.async_scopes().last_status(), -18);
+    table.async_scopes().close_all();
+
+    let zero_dl_src = r#"use.c cb_c
+fn main() int {
+    var tree = scope_tree_new()
+    let sc = scope_root(tree, 0, 0)
+    let h = scope_enter_async(tree, sc, 0, 0, 0)
+    let v = twice(18, 2.5.to(f64))
+    let _x = async_scope_exit(h)
+    return v
+}
+"#;
+    let prog_zero = compile(zero_dl_src).unwrap();
+    let (out_zero, _) = execute_foreign_program(
+        &prog_zero,
+        &caps,
+        &CancelFlag::new(false),
+        &mut Default::default(),
+        &mut table,
+    )
+    .unwrap();
+    assert!(
+        matches!(
+            out_zero,
+            ExecOutcome::Resource {
+                kind: ace_av_core::contract::ResourceKind::ExecutionWall,
+                ..
+            }
+        ),
+        "{out_zero:?}"
+    );
+    assert_eq!(table.callee_count(), calls_before);
+    assert_eq!(table.async_scopes().last_status(), -11);
+    table.async_scopes().close_all();
+
+    // 3. Parent earlier deadline (15ms) beats child (5000ms) on real delayed(2, 0).
+    let ready: unsafe extern "C" fn() -> i32 =
+        unsafe { std::mem::transmute(resident("libcb_c.so", "is_ready")) };
+    let release: unsafe extern "C" fn() -> i32 =
+        unsafe { std::mem::transmute(resident("libcb_c.so", "release_job")) };
+    let parent_dl_src = r#"use.c cb_c
+fn main() int {
+    var tree = scope_tree_new()
+    let p = scope_root(tree, 15, 0)
+    let c = scope_child(tree, p, 5000, 0)
+    let hp = scope_enter_async(tree, p, 0, 0, 0)
+    let hc = scope_enter_async(tree, c, 0, 0, hp)
+    let v = delayed(2, 0)
+    let _xc = async_scope_exit(hc)
+    let _xp = async_scope_exit(hp)
+    return v
+}
+"#;
+    let prog_pdl = compile(parent_dl_src).unwrap();
+    let t0 = Instant::now();
+    let (out_pdl, _) = execute_foreign_program(
+        &prog_pdl,
+        &caps,
+        &CancelFlag::new(false),
+        &mut Default::default(),
+        &mut table,
+    )
+    .unwrap();
+    assert!(
+        matches!(
+            out_pdl,
+            ExecOutcome::Resource {
+                kind: ace_av_core::contract::ResourceKind::ExecutionWall,
+                ..
+            }
+        ),
+        "{out_pdl:?}"
+    );
+    assert!(t0.elapsed() >= Duration::from_millis(14));
+    assert!(t0.elapsed() < Duration::from_secs(2));
+    assert_eq!(table.async_scopes().last_status(), -11);
+    assert_eq!(unsafe { ready() }, 1);
+    assert_eq!(unsafe { release() }, 1);
+    table.async_scopes().close_all();
+
+    // 4. In-flight independent cancellation via shared AsyncScopeTable after observing accepted!
+    let inflight_src = r#"use.c cb_c
+fn main() int {
+    var tree = scope_tree_new()
+    let p = scope_root(tree, 5000, 0)
+    let c = scope_child(tree, p, 5000, 0)
+    let hp = scope_enter_async(tree, p, 0, 0, 0)
+    let hc = scope_enter_async(tree, c, 0, 0, hp)
+    let v = delayed(2, 0)
+    let _xc = async_scope_exit(hc)
+    let _xp = async_scope_exit(hp)
+    return v
+}
+"#;
+    let prog_inf = compile(inflight_src).unwrap();
+    let scopes = table.async_scopes();
+    let scopes_bg = scopes.clone();
+    let canceller = thread::spawn(move || {
+        let start = Instant::now();
+        while unsafe { ready() } == 0 {
+            assert!(start.elapsed() < Duration::from_secs(2));
+            thread::yield_now();
+        }
+        let active_h = scopes_bg.active_handle();
+        assert!(active_h > 0);
+        assert_eq!(scopes_bg.cancel(active_h, -18), 0);
+    });
+    let ct0 = Instant::now();
+    let (out_inf, _) = execute_foreign_program(
+        &prog_inf,
+        &caps,
+        &CancelFlag::new(false),
+        &mut Default::default(),
+        &mut table,
+    )
+    .unwrap();
+    canceller.join().unwrap();
+    assert!(matches!(out_inf, ExecOutcome::Cancelled), "{out_inf:?}");
+    assert!(ct0.elapsed() < Duration::from_secs(2));
+    assert_eq!(scopes.last_status(), -18);
+    assert_eq!(unsafe { release() }, 1);
+    scopes.close_all();
+    assert_eq!(scopes.live_scope_count(), 0);
+}
+
+#[test]
+fn p1480_v02_callback_reentrancy_cross_session_ct_and_separate_accounting() {
+    let _lock = SERIAL.lock().unwrap();
+    let (admitted_c, mut table_a) = load_provider(&spec("c")).unwrap();
+    let (_admitted_c2, mut table_b) = load_provider(&spec("c")).unwrap();
+    assert!(table_a.has_pinned_code_image());
+    assert!(ace_av::foreign_source::resident_background_image_count() >= 1);
+
+    let full_caps = [
+        "foreign.scalar".into(),
+        "foreign.resource".into(),
+        "foreign.storable-callback".into(),
+        "foreign.async".into(),
+    ];
+    let src = r#"use.c cb_c
+fn main() int {
+    let factor = 3
+    let w = install((x int) => x * factor, 21)
+    if w != 63 { return -1 }
+    let r = combine((a f64, b f64) => a * 2.0.to(f64) + b, 1.25.to(f64), 4.0.to(f64))
+    if r != 6.5.to(f64) { return -2 }
+    return w
+}
+"#;
+    // Negative control 1: removing STORABLE_CALLBACK_CAP rejects at compile time -> 0 external calls.
+    let no_storable = [
+        "foreign.scalar".into(),
+        "foreign.resource".into(),
+        "foreign.async".into(),
+    ];
+    let err_no_cap = compile_foreign_program(src, "main.at", "d_main", &no_storable, &admitted_c)
+        .err()
+        .expect("missing storable callback cap must fail");
+    assert!(
+        err_no_cap.to_string().contains("foreign.storable-callback"),
+        "{err_no_cap}"
+    );
+    assert_eq!(table_a.callee_count(), 0);
+
+    // Positive: authorized cross-thread callback (63) + sync callback (6.5).
+    let prog = compile_foreign_program(src, "main.at", "d_main", &full_caps, &admitted_c).unwrap();
+    let (out, _) = execute_foreign_program(
+        &prog,
+        &full_caps,
+        &CancelFlag::new(false),
+        &mut Default::default(),
+        &mut table_a,
+    )
+    .unwrap();
+    assert!(
+        matches!(
+            out,
+            ExecOutcome::Success {
+                value: Value::I32(63),
+                ..
+            }
+        ),
+        "{out:?}"
+    );
+    let acct_a = table_a.callback_accounting();
+    assert_eq!(acct_a.active_leases, 1);
+    assert_eq!(acct_a.live_snapshots, 1);
+    assert_eq!(acct_a.in_flight_calls, 0);
+    let lease_a = table_a.last_callback_lease().unwrap();
+
+    // Positive reentrancy through real `libcb_c.so`: `combine` invokes trampoline 1,
+    // which re-enters `libcb_c.so`'s `cached(7)` (invoking the storable snapshot
+    // callback on trampoline 2 -> 21) without holding `callback_bridge` registry lock!
+    {
+        use ace_av_core::callback_bridge::{
+            register_lease, revoke_lease_for_session, BridgedArg, LiveAvHookGuard, Win64RawRet,
+        };
+        use ace_av_core::contract::ClosureRefV;
+        use ace_foreign_contract::resource::{CallbackMode, CallbackSig, CallbackVal};
+
+        type CachedFn = unsafe extern "C" fn(i32) -> i32;
+        type BinaryFn = extern "C" fn(f64, f64) -> f64;
+        type CombineFn = unsafe extern "C" fn(BinaryFn, f64, f64) -> f64;
+
+        let c_cached: CachedFn = unsafe { std::mem::transmute(resident("libcb_c.so", "cached")) };
+        let c_combine: CombineFn =
+            unsafe { std::mem::transmute(resident("libcb_c.so", "combine")) };
+
+        fn reentrant_c_hook(
+            ctx: *mut (),
+            _cref: ClosureRefV,
+            sig: &CallbackSig,
+            args: &[BridgedArg],
+        ) -> Result<Win64RawRet, (String, String)> {
+            if sig.mode == CallbackMode::Storable {
+                return Err((
+                    "foreign.callback-expired".into(),
+                    "callback closure environment is no longer valid".into(),
+                ));
+            }
+            let c_cached: CachedFn = unsafe { std::mem::transmute(ctx) };
+            let [BridgedArg::F64(a), BridgedArg::F64(b)] = args else {
+                return Err(("test".into(), "bad args".into()));
+            };
+            let nested = unsafe { c_cached(7) };
+            let total = (nested as f64) + *a + *b;
+            Ok(Win64RawRet {
+                gp: 0,
+                xmm: total.to_bits(),
+            })
+        }
+
+        let reent_sig = CallbackSig {
+            params: vec![CallbackVal::F64, CallbackVal::F64],
+            ret: CallbackVal::F64,
+            userdata_pos: None,
+            mode: CallbackMode::Sync,
+        };
+        let reent_lease = register_lease(
+            table_a.session_id(),
+            table_a.generation(),
+            reent_sig,
+            ClosureRefV {
+                func: 0,
+                sig: 0,
+                env: 0,
+                gen: 1,
+            },
+            None,
+        )
+        .unwrap();
+        let _hook = LiveAvHookGuard::push(c_cached as *mut (), reentrant_c_hook);
+        let tramp: BinaryFn = unsafe { std::mem::transmute(reent_lease.fn_ptr) };
+        let got = unsafe { c_combine(tramp, 1.5, 2.5) };
+        assert!(
+            (got - 25.0).abs() < 1e-9,
+            "reentrant combine+cached got {got}"
+        );
+        assert!(revoke_lease_for_session(
+            table_a.session_id(),
+            reent_lease.token
+        ));
+        assert_eq!(table_a.callback_accounting().in_flight_calls, 0);
+        assert_eq!(table_a.callback_accounting().active_leases, 1);
+    }
+
+    // Negative control 2: cross-session revoke blocked (table_b cannot revoke table_a's lease!).
+    assert!(!table_b.revoke_callback_lease(lease_a));
+    assert_eq!(table_a.callback_accounting().active_leases, 1);
+
+    // Negative control 3: unauthorized CT execution (empty/CT-only capabilities) rejects before dispatch -> 0 calls!
+    let ct_caps: Vec<String> = vec![];
+    let ct_res = execute_foreign_program(
+        &prog,
+        &ct_caps,
+        &CancelFlag::new(false),
+        &mut Default::default(),
+        &mut table_b,
+    );
+    assert!(ct_res.is_err(), "unauthorized CT execution must reject");
+    assert_eq!(table_b.callee_count(), 0);
+    assert_eq!(table_b.callback_accounting().active_leases, 0);
+
+    // Negative control 4: switched/bumped generation session rejects before dispatch -> 0 calls!
+    table_b.advance_generation();
+    let gen_err = execute_foreign_program(
+        &prog,
+        &full_caps,
+        &CancelFlag::new(false),
+        &mut Default::default(),
+        &mut table_b,
+    )
+    .err()
+    .expect("switched generation must reject before dispatch");
+    assert!(
+        gen_err.to_string().contains("generation 2"),
+        "expected switched generation rejection, got {gen_err}"
+    );
+    assert_eq!(table_b.callee_count(), 0);
+    assert_eq!(table_b.callback_accounting().active_leases, 0);
+
+    // Generation bump & close on table_a retires per-session leases cleanly while
+    // resident background image remains accounted separately.
+    let img_count_before_drop = ace_av::foreign_source::resident_background_image_count();
+    table_a.advance_generation();
+    assert_eq!(table_a.callback_accounting().active_leases, 0);
+    assert_eq!(table_a.callback_accounting().live_snapshots, 0);
+    drop(table_a);
+    drop(table_b);
+    assert_eq!(
+        ace_av::foreign_source::resident_background_image_count(),
+        img_count_before_drop
+    );
+}

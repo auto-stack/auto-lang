@@ -142,6 +142,7 @@ struct RegistryState {
     slots: Vec<LeaseSlot>,
     pool_tokens: [u64; POOL_SIZE],
     pool_sessions: [u64; POOL_SIZE],
+    pool_in_flight: [usize; POOL_SIZE],
     sessions: BTreeMap<u64, SessionMeta>,
 }
 
@@ -151,9 +152,20 @@ impl RegistryState {
             slots: Vec::new(),
             pool_tokens: [0; POOL_SIZE],
             pool_sessions: [0; POOL_SIZE],
+            pool_in_flight: [0; POOL_SIZE],
             sessions: BTreeMap::new(),
         }
     }
+}
+
+/// PLAN-1480: Explicit per-session callback lease accounting, kept strictly
+/// separate from process-resident provider code images (`pin_background`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CallbackLeaseAccounting {
+    pub active_leases: usize,
+    pub active_pool_slots: usize,
+    pub in_flight_calls: usize,
+    pub live_snapshots: usize,
 }
 
 static REGISTRY: OnceLock<Mutex<RegistryState>> = OnceLock::new();
@@ -345,20 +357,32 @@ pub fn register_lease(
     let needs_pool = ud_phys.is_none();
 
     let mut reg = registry().lock().unwrap_or_else(|e| e.into_inner());
+    // PLAN-1480: Verify session identity and current generation BEFORE
+    // allocating any lease slot or userdata-less trampoline pool entry.
+    let Some(sess_gen_live) = reg.sessions.get(&session_id).map(|s| s.current_gen) else {
+        return Err("foreign.callback-session: unknown or closed callback session".into());
+    };
+    if session_gen == 0 || sess_gen_live != session_gen {
+        return Err(format!(
+            "foreign.callback-generation: stale session generation {session_gen} != {sess_gen_live}"
+        ));
+    }
     let pool_idx = if needs_pool {
-        let Some(pi) = reg.pool_tokens.iter().position(|&t| t == 0) else {
-            return Err("foreign.callback-pool: all 64 userdata-less callback trampolines are busy".into());
+        // Never reuse a userdata-less trampoline slot while an earlier
+        // provider invocation is still in flight on that slot.
+        let Some(pi) =
+            (0..POOL_SIZE).position(|i| reg.pool_tokens[i] == 0 && reg.pool_in_flight[i] == 0)
+        else {
+            return Err(
+                "foreign.callback-pool: all 64 userdata-less callback trampolines are busy".into(),
+            );
         };
         Some(pi)
     } else {
         None
     };
 
-    let slot_idx = if let Some(idx) = reg
-        .slots
-        .iter()
-        .position(|s| !s.active && s.in_flight == 0)
-    {
+    let slot_idx = if let Some(idx) = reg.slots.iter().position(|s| !s.active && s.in_flight == 0) {
         idx
     } else {
         let idx = reg.slots.len();
@@ -416,6 +440,16 @@ pub fn register_lease(
 }
 
 pub fn revoke_lease(token: u64) -> bool {
+    revoke_lease_impl(None, token)
+}
+
+/// PLAN-1480: Session-scoped lease revocation; refuses cross-session revocation
+/// attempts so session B cannot revoke a token belonging to session A.
+pub fn revoke_lease_for_session(session_id: u64, token: u64) -> bool {
+    revoke_lease_impl(Some(session_id), token)
+}
+
+fn revoke_lease_impl(expected_session: Option<u64>, token: u64) -> bool {
     let Some((idx, gen)) = decode_lease_token(token) else {
         return false;
     };
@@ -426,6 +460,11 @@ pub fn revoke_lease(token: u64) -> bool {
         };
         if !slot.active || slot.generation != gen {
             return false;
+        }
+        if let Some(sid) = expected_session {
+            if slot.session_id != sid {
+                return false;
+            }
         }
         slot.active = false;
         slot.generation = slot.generation.wrapping_add(1).max(1);
@@ -470,6 +509,34 @@ pub fn session_has_active_callbacks(session_id: u64) -> bool {
             && s.session_id == session_id
             && cur_gen.map_or(true, |g| s.session_gen == g)
     })
+}
+
+pub fn session_accounting(session_id: u64) -> CallbackLeaseAccounting {
+    let reg = registry().lock().unwrap_or_else(|e| e.into_inner());
+    let mut out = CallbackLeaseAccounting::default();
+    for s in &reg.slots {
+        if s.session_id != session_id {
+            continue;
+        }
+        if s.active {
+            out.active_leases += 1;
+            if s.pool_idx.is_some() {
+                out.active_pool_slots += 1;
+            }
+            if s.send_snapshot.is_some() {
+                out.live_snapshots += 1;
+            }
+        }
+        out.in_flight_calls += s.in_flight;
+    }
+    out
+}
+
+pub fn global_pool_in_use() -> usize {
+    let reg = registry().lock().unwrap_or_else(|e| e.into_inner());
+    (0..POOL_SIZE)
+        .filter(|&i| reg.pool_tokens[i] != 0 || reg.pool_in_flight[i] != 0)
+        .count()
 }
 
 pub fn last_lease_token(session_id: u64) -> Option<u64> {
@@ -692,14 +759,22 @@ pub unsafe extern "C" fn ace_av_cb_tramp_dispatch(
     let raw = unsafe { &*raw_args };
 
     let mut lease_slot_idx: Option<usize> = None;
+    let mut active_pool_idx: Option<usize> = None;
 
-    struct InFlightGuard(Option<usize>);
+    struct InFlightGuard(Option<usize>, Option<usize>);
     impl Drop for InFlightGuard {
         fn drop(&mut self) {
-            if let Some(idx) = self.0 {
+            if self.0.is_some() || self.1.is_some() {
                 if let Ok(mut reg) = registry().lock() {
-                    if let Some(s) = reg.slots.get_mut(idx) {
-                        s.in_flight = s.in_flight.saturating_sub(1);
+                    if let Some(idx) = self.0 {
+                        if let Some(s) = reg.slots.get_mut(idx) {
+                            s.in_flight = s.in_flight.saturating_sub(1);
+                        }
+                    }
+                    if let Some(pi) = self.1 {
+                        if pi < POOL_SIZE {
+                            reg.pool_in_flight[pi] = reg.pool_in_flight[pi].saturating_sub(1);
+                        }
                     }
                 }
             }
@@ -795,6 +870,10 @@ pub unsafe extern "C" fn ace_av_cb_tramp_dispatch(
             if has_live_hook {
                 reg.slots[idx].in_flight += 1;
                 lease_slot_idx = Some(idx);
+                if let Some(pi) = reg.slots[idx].pool_idx {
+                    reg.pool_in_flight[pi] += 1;
+                    active_pool_idx = Some(pi);
+                }
                 Ok(DispatchPlan::Live {
                     session_id,
                     sig,
@@ -805,6 +884,10 @@ pub unsafe extern "C" fn ace_av_cb_tramp_dispatch(
                 if let Some(snapshot) = send_snapshot {
                     reg.slots[idx].in_flight += 1;
                     lease_slot_idx = Some(idx);
+                    if let Some(pi) = reg.slots[idx].pool_idx {
+                        reg.pool_in_flight[pi] += 1;
+                        active_pool_idx = Some(pi);
+                    }
                     Ok(DispatchPlan::Snapshot {
                         session_id,
                         sig,
@@ -836,6 +919,10 @@ pub unsafe extern "C" fn ace_av_cb_tramp_dispatch(
         } else if let Some(snapshot) = send_snapshot {
             reg.slots[idx].in_flight += 1;
             lease_slot_idx = Some(idx);
+            if let Some(pi) = reg.slots[idx].pool_idx {
+                reg.pool_in_flight[pi] += 1;
+                active_pool_idx = Some(pi);
+            }
             Ok(DispatchPlan::Snapshot {
                 session_id,
                 sig,
@@ -851,7 +938,7 @@ pub unsafe extern "C" fn ace_av_cb_tramp_dispatch(
         }
     };
 
-    let _inflight = InFlightGuard(lease_slot_idx);
+    let _inflight = InFlightGuard(lease_slot_idx, active_pool_idx);
     let plan = match plan_result {
         Ok(p) => p,
         Err((sid, code, msg, ret_kind)) => {
@@ -1552,5 +1639,250 @@ mod tests {
             );
         }
         drop_session(sid);
+    }
+
+    /// PLAN-1480 V-02: Reentrant callback must NEVER hold the registry lock
+    /// across external code: inside an active callback hook we can register a
+    /// nested lease, invoke it, and revoke it without deadlock.
+    #[test]
+    fn reentrant_callback_never_holds_registry_lock_across_external_call() {
+        let _serial = SERIAL.lock().unwrap();
+        let sid = allocate_session_id(1);
+        struct ReenterCtx {
+            sid: u64,
+            nested_hits: std::sync::atomic::AtomicU32,
+        }
+        fn reenter_hook(
+            ctx: *mut (),
+            cref: ClosureRefV,
+            _sig: &CallbackSig,
+            args: &[BridgedArg],
+        ) -> Result<Win64RawRet, (String, String)> {
+            let ctx = unsafe { &*(ctx as *const ReenterCtx) };
+            let [BridgedArg::I32(n)] = args else {
+                return Err(("test".into(), format!("unexpected args {args:?}")));
+            };
+            if cref.func == 14801 {
+                let inner_sig = CallbackSig {
+                    params: vec![CallbackVal::I32],
+                    ret: CallbackVal::I32,
+                    userdata_pos: Some(0),
+                    mode: CallbackMode::Sync,
+                };
+                let inner = register_lease(
+                    ctx.sid,
+                    1,
+                    inner_sig,
+                    ClosureRefV {
+                        func: 14802,
+                        sig: 0,
+                        env: 1,
+                        gen: 1,
+                    },
+                    None,
+                )
+                .map_err(|e| ("test".into(), e))?;
+                let inner_fn: extern "C" fn(u64, i32) -> i32 =
+                    unsafe { std::mem::transmute(inner.fn_ptr) };
+                let out = inner_fn(inner.userdata.unwrap(), *n * 3);
+                assert!(revoke_lease_for_session(ctx.sid, inner.token));
+                Ok(Win64RawRet {
+                    gp: (out as u32) as u64,
+                    xmm: 0,
+                })
+            } else {
+                ctx.nested_hits.fetch_add(1, Ordering::SeqCst);
+                Ok(Win64RawRet {
+                    gp: ((*n + 1) as u32) as u64,
+                    xmm: 0,
+                })
+            }
+        }
+        let mut ctx = ReenterCtx {
+            sid,
+            nested_hits: std::sync::atomic::AtomicU32::new(0),
+        };
+        let sig = CallbackSig {
+            params: vec![CallbackVal::I32],
+            ret: CallbackVal::I32,
+            userdata_pos: Some(0),
+            mode: CallbackMode::Sync,
+        };
+        let outer = register_lease(
+            sid,
+            1,
+            sig,
+            ClosureRefV {
+                func: 14801,
+                sig: 0,
+                env: 1,
+                gen: 1,
+            },
+            None,
+        )
+        .unwrap();
+        let _hook = LiveAvHookGuard::push((&mut ctx as *mut ReenterCtx).cast(), reenter_hook);
+        let outer_fn: extern "C" fn(u64, i32) -> i32 = unsafe { std::mem::transmute(outer.fn_ptr) };
+        assert_eq!(outer_fn(outer.userdata.unwrap(), 21), 64);
+        assert_eq!(ctx.nested_hits.load(Ordering::SeqCst), 1);
+        assert_eq!(session_accounting(sid).in_flight_calls, 0);
+        assert_eq!(session_accounting(sid).active_leases, 1);
+        drop(_hook);
+        drop_session(sid);
+        assert_eq!(session_accounting(sid).active_leases, 0);
+    }
+
+    /// PLAN-1480 V-02: Registration checks session liveness and current
+    /// generation; session B cannot revoke session A's lease token.
+    #[test]
+    fn closed_or_stale_generation_registration_rejected_and_cross_session_revoke_blocked() {
+        let _serial = SERIAL.lock().unwrap();
+        let sid_a = allocate_session_id(3);
+        let sid_b = allocate_session_id(1);
+        let sig = CallbackSig {
+            params: vec![CallbackVal::I32],
+            ret: CallbackVal::I32,
+            userdata_pos: Some(0),
+            mode: CallbackMode::Storable,
+        };
+        let cref = ClosureRefV {
+            func: 14803,
+            sig: 0,
+            env: 1,
+            gen: 1,
+        };
+
+        // Stale generation (2 != 3) must fail before publishing any lease.
+        let err_stale = register_lease(sid_a, 2, sig.clone(), cref, None)
+            .err()
+            .expect("stale gen must fail");
+        assert!(
+            err_stale.starts_with("foreign.callback-generation"),
+            "{err_stale}"
+        );
+        assert_eq!(session_accounting(sid_a).active_leases, 0);
+
+        // Valid registration in session A.
+        let lease_a = register_lease(sid_a, 3, sig.clone(), cref, None).unwrap();
+        assert_eq!(session_accounting(sid_a).active_leases, 1);
+
+        // Session B must NOT be able to revoke session A's lease.
+        assert!(!revoke_lease_for_session(sid_b, lease_a.token));
+        assert_eq!(session_accounting(sid_a).active_leases, 1);
+
+        // Session A can revoke its own lease.
+        assert!(revoke_lease_for_session(sid_a, lease_a.token));
+        assert_eq!(session_accounting(sid_a).active_leases, 0);
+
+        // Dropped/closed session must reject new registrations.
+        drop_session(sid_a);
+        let err_closed = register_lease(sid_a, 3, sig, cref, None)
+            .err()
+            .expect("closed session must fail");
+        assert!(
+            err_closed.starts_with("foreign.callback-session"),
+            "{err_closed}"
+        );
+        drop_session(sid_b);
+    }
+
+    /// PLAN-1480 V-02: A userdata-less 64-slot pool trampoline revoked while
+    /// a provider call is still in flight blocks new entries immediately, keeps
+    /// the in-flight call running to completion, and MUST NOT be reused until
+    /// the in-flight provider stops invoking (in_flight == 0).
+    #[test]
+    fn pool_64_slot_inflight_blocks_reuse_until_provider_stops() {
+        let _serial = SERIAL.lock().unwrap();
+        let sid = allocate_session_id(1);
+        let sig = CallbackSig {
+            params: vec![CallbackVal::I32],
+            ret: CallbackVal::I32,
+            userdata_pos: None,
+            mode: CallbackMode::Sync,
+        };
+        let cref = ClosureRefV {
+            func: 14804,
+            sig: 0,
+            env: 1,
+            gen: 1,
+        };
+        let entered = Arc::new(std::sync::Barrier::new(2));
+        let release = Arc::new(std::sync::Barrier::new(2));
+        struct BarrierCtx {
+            entered: Arc<std::sync::Barrier>,
+            release: Arc<std::sync::Barrier>,
+        }
+        fn blocking_hook(
+            ctx: *mut (),
+            _cref: ClosureRefV,
+            _sig: &CallbackSig,
+            args: &[BridgedArg],
+        ) -> Result<Win64RawRet, (String, String)> {
+            let ctx = unsafe { &*(ctx as *const BarrierCtx) };
+            let [BridgedArg::I32(n)] = args else {
+                return Err(("test".into(), "bad args".into()));
+            };
+            ctx.entered.wait();
+            ctx.release.wait();
+            Ok(Win64RawRet {
+                gp: ((*n * 3) as u32) as u64,
+                xmm: 0,
+            })
+        }
+
+        let first = register_lease(sid, 1, sig.clone(), cref, None).unwrap();
+        let fn_ptr = first.fn_ptr;
+        let first_tok = first.token;
+        let entered_w = entered.clone();
+        let release_w = release.clone();
+        let sig_w = sig.clone();
+        let worker = std::thread::spawn(move || {
+            // Note: Live hook runs on the owner thread, so run on this thread by
+            // keeping owner_thread == main and using a second thread to revoke & probe!
+            entered_w.wait();
+            // Revoke slot 0 while main thread is in flight inside blocking_hook!
+            assert!(revoke_lease_for_session(sid, first_tok));
+            // New call on revoked trampoline fails closed immediately.
+            let cb: extern "C" fn(i32) -> i32 = unsafe { std::mem::transmute(fn_ptr) };
+            assert_eq!(cb(7), i32::MIN);
+            // All 63 OTHER pool slots can be registered, but the 64th MUST fail
+            // with `foreign.callback-pool` because slot 0 is still in flight!
+            let mut others = Vec::with_capacity(POOL_SIZE - 1);
+            for _ in 0..(POOL_SIZE - 1) {
+                others.push(register_lease(sid, 1, sig_w.clone(), cref, None).unwrap());
+            }
+            let blocked_64th = register_lease(sid, 1, sig_w.clone(), cref, None)
+                .err()
+                .expect("in-flight pool slot must not be reused before provider returns");
+            assert!(
+                blocked_64th.starts_with("foreign.callback-pool"),
+                "{blocked_64th}"
+            );
+            assert_eq!(global_pool_in_use(), POOL_SIZE);
+            // Allow the in-flight provider call to finish.
+            release_w.wait();
+            others
+        });
+
+        let mut bctx = BarrierCtx {
+            entered: entered.clone(),
+            release: release.clone(),
+        };
+        let _hook = LiveAvHookGuard::push((&mut bctx as *mut BarrierCtx).cast(), blocking_hook);
+        let cb: extern "C" fn(i32) -> i32 = unsafe { std::mem::transmute(fn_ptr) };
+        assert_eq!(cb(21), 63);
+        drop(_hook);
+
+        let others = worker.join().unwrap();
+        // Now that the in-flight call returned, the 64th slot is safely reusable!
+        let reused_64th = register_lease(sid, 1, sig, cref, None).unwrap();
+        assert_eq!(reused_64th.fn_ptr, fn_ptr);
+        assert_eq!(global_pool_in_use(), POOL_SIZE);
+        drop(others);
+        drop(reused_64th);
+        drop_session(sid);
+        assert_eq!(global_pool_in_use(), 0);
+        assert_eq!(session_accounting(sid).active_leases, 0);
+        assert_eq!(session_accounting(sid).in_flight_calls, 0);
     }
 }

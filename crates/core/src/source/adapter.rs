@@ -655,6 +655,22 @@ fn graft_stdlib_list(src: &str) -> String {
     )
 }
 
+/// PLAN-1480: the ordinary-face stdlib CancelScope graft — identity is the repo
+/// file itself (`stdlib/ace/asm/cancel.at`), stripped of `pub ` markers for
+/// single-module Auto compilation with foreign providers.
+const STDLIB_ASM_CANCEL_AT: &str = include_str!("../../../../stdlib/ace/asm/cancel.at");
+
+fn needs_stdlib_cancel_graft(src: &str) -> bool {
+    !src.contains("fn scope_tree_new(")
+        && (src.contains("scope_tree_new(")
+            || src.contains("scope_enter_async(")
+            || src.contains("async_scope_enter("))
+}
+
+fn strip_pub_fn_markers(src: &str) -> String {
+    mangle_stdlib_functions(src, &[], "")
+}
+
 /// PLAN-1121: the ordinary-face HashMap/HashSet migration graft — pure
 /// Auto record types (stdlib/ace/asm/map_str.at; NOT part of the 972
 /// assembled surface) appended when the source mentions the legacy
@@ -2602,6 +2618,21 @@ fn compile_source_with_foreign(
                 program.items.push(item);
             }
             helper_start = grafted.len();
+        }
+        if profile.is_auto_language() && needs_stdlib_cancel_graft(src) {
+            let cancel_src = strip_pub_fn_markers(STDLIB_ASM_CANCEL_AT);
+            let helpers = super::parse_program_with(&cancel_src, profile).map_err(|mut d| {
+                d.span.start += helper_start;
+                d.span.end += helper_start;
+                vec![d]
+            })?;
+            for mut item in helpers.items {
+                if let super::ast::Item::Fn(helper) = &mut item {
+                    super::cst::shift_fn_item(helper, helper_start);
+                }
+                program.items.push(item);
+            }
+            helper_start += cancel_src.len();
         }
         super::py::front_door(&mut program, helper_start);
         let parts = compile_program_observed_with_age(
