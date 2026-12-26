@@ -30,7 +30,7 @@
 | 优先级与计划 | 前置 | 独立出口 |
 |---|---|---|
 | P0 · [1481 同源基线，已交付](../../plans/archive/1481-ace-spark-gen1-baseline.md) | M4 合流、M5 候选已交 | [计量和独立复验已交](../../reports/plan-1481.md)，基线限于当次提交，后续按 §4 重新对照 |
-| P0 · [1482 配置及缓存身份](../../plans/1482-ace-cranelift-config-identity.md) | 1481 | 真实 ISA 读回，错配、缩权、恢复与认证边界 |
+| P0 · [1482 配置及缓存身份，已交付](../../plans/archive/1482-ace-cranelift-config-identity.md) | 1481 | [已核 2373 个函数的 ISA、缩权、换件与认证准入](../../reports/plan-1482.md)，默认配置不变 |
 | P0 · [1483 配置对照](../../plans/1483-ace-cranelift-config-trials.md) | 1482 | 三组单因素实测，必要时第四组，分别判短迭代与批量 |
 | P1 · [1484 降级与扫描](../../plans/1484-ace-unit-lowering-reuse.md) | 1483 | 固定工作集，量索引、重复扫描与深拷贝 |
 | P1 · [1485 发射状态复用](../../plans/1485-ace-native-emission-reuse.md) | 1483 | 分测布局、ISA 与 Context，保留逐函数隔离 |
@@ -113,7 +113,7 @@ Spark 专树 `eb9344fbb6`，Cargo 12 jobs，优化制备器、同样去掉调试
 
 在 Spark Linux ARM64 按案从最新已验 `master` 建 `~/autostack/.wt/lang-<NNN>/auto-lang`，分支 `plan-<NNN>-dev`。登记 `~/autostack/plan-artifacts/plan-<NNN>` 及 owner，禁止树内链接。代码和测试在专树，簿记在主检出。独立复审按冻结提交逐条追查反例、漏项、告警与 Spec 影响。merge 复验适用固定组并集，记录真实执行/条件排除/未跑与准备、运行和清理时间，按本仓规则沉淀、归档、按 AGENTS 先核 worktree 守卫 clean 再移除，清理本案材料并刷新登记。`aace-dev` 只读。
 
-**复跑入口约定。** 1481 的外层 `gen1-cycle` 只做调度与计时。工具按[指南 §2](../../guides/gen1-build-modes.md)重建，显式选 `--bin ace-aac-bridge`。各案从自己的已登记 P 新建绝对目录，核 `M35_RUNTIME_DIR`、`ACE_AAC_COLLECTIONS_LIB`、LLD 和所需文本库。用 `ulimit -s 32768` 的子 shell 启动驱动，确保生效。每个源码快照使用本轮新建的制备和准入进程。正式 `$P/debug` 与 `$P/release` 同父，每次按实际模式设置 `AAC1053_GEN1_DIR` 和 `ACE_GEN1_MODE`。实验目录与认证隔离。所有后继案中的内部套件均是待实现的测试入口。
+**复跑入口约定。** 1481 的外层 `gen1-cycle` 只做调度与计时。工具按[指南 §2](../../guides/gen1-build-modes.md)重建，显式选 `--bin ace-aac-bridge`。各案从自己的已登记 P 新建绝对目录，核 `M35_RUNTIME_DIR`、`ACE_AAC_COLLECTIONS_LIB`、LLD 和所需文本库。用 `ulimit -s 32768` 的子 shell 启动驱动，确保生效。每个源码快照使用本轮新建的制备和准入进程。正式 `$P/debug` 与 `$P/release` 同父，每次按实际模式设置 `AAC1053_GEN1_DIR` 和 `ACE_GEN1_MODE`。实验目录与认证隔离。1482 的 identity 已交付。后续专项套件按相应计划实现。
 
 按 [AGENTS](../../../AGENTS.md) 和[固定组](../../../scripts/test-groups.toml)执行。`ace-native` 曾因 Windows 工具无法在 Spark 完整准备，须重核，若仍受限按 [1449 §2.2](../../reports/plan-1449.md) 列明缺项、补实际 ARM64 入口，不能给整组记通过。`ace-linux` 属 x86。正式性能压力只显式 `cargo t ace-perf`，保留串行、规模和预算。按交付与最近收据独立核 `cargo t all` 到期，含 1490 实际交付时的十倍数检查。
 
