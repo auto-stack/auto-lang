@@ -164,7 +164,7 @@ fn verb_response(result: Result<KernelResponse, ClientError>) -> Response {
 /// Perform a GET request. Mirrors Auto's `http.get(url) -> Response`.
 /// 同步边界专用；async 上下文用 [`get_async`]。
 pub fn get(url: &str) -> Response {
-    verb_response(client::execute_blocking(verb_request("GET", url, None)))
+    verb_response(client::execute_sync_facade(verb_request("GET", url, None)))
 }
 
 /// Perform a POST request (two-arg normal form). Mirrors Auto's
