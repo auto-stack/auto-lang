@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1482
-status: executing
+status: execution_done
 feature_name: ace-cranelift-config-identity
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 3
+current_step: 4
 total_steps: 6
 ---
 
@@ -190,6 +190,8 @@ r2 正式制备命令 debug/release/baseline-a2r 19.084/70.010/43.245 s。此次
 | 普通件带实验工具键、恢复、篡改原生产模式 | 14.146654、17.023661、15.278626 |
 | 当前 ABI、原生产 ABI 单独篡改、完整恢复 | 16.469315、14.897996、16.558461 |
 
+**修复复验 V-03/04。** 初次将 V-04 临时脚本复制到 r2 子目录，脚本自身 scope.samefile 检查失败，rc=1，尚未调用准入。保留目录守卫，在原 P/cert-draft 运行原脚本，使用 r2 三件与 280 B ABC 以及 identity3 实验 A。18:35:15～18:40:28 整段 rc=0。六类输入同 T-04 顺序，4.890/1.956/0.409/0.428/0.434/0.800 s，三个入口共 18/18，实际阶段同前。沿用同一组外部提供件及批准，r2 制备对应模式，重跑全部 V-03，83/83。按 T-04 表顺序 debug 整命令 17.532/46.296/90.487/39.912 s，release 8.345/33.515/43.229/1.133 s（各模式 5、9、5+4、12 过，事件各过滤 147）。Bridge 9+2，整 18.258 s。A/B 以各自新 pin 验错载荷，均 1 过、过滤 158，2.556/2.607 s。测试无改选、无缩小。
+
 ## 8. 执行步骤
 
 确认后从已验 `master` 建 `$HOME/autostack/.wt/lang-1482/auto-lang`（`plan-1482-dev`），登记 `P=$HOME/autostack/plan-artifacts/plan-1482`。主检出只作簿记，按任务号同步可用跟踪器。
@@ -197,7 +199,7 @@ r2 正式制备命令 debug/release/baseline-a2r 19.084/70.010/43.245 s。此次
 - [✅] T-01 work · 接 1481，核 §4 的生产与消费路径、权限读取时点和真实锁版本，在 §5 冻结兼容表与 V-01～04 预期，AC-01～03。
 - [✅] T-02 work · 接 T-01，改 §5.1～2 的 `direct_ac.rs`、Native 构造和 `tests/aac-gen1/examples/gen1-cycle.rs`，验证 V-01、AC-01。
 - [✅] T-03 work · 接 T-02，接 `preparation_cache.rs`、`lib.rs`、Worker 和事件读取者，补换件与恢复用例，V-02/03、AC-02/03。
-- [ ] T-04 work · 接 T-03，跑 §6 命令和 V-01～04，核认证、M6 交点、默认开销与资源，提交专树，AC-01～03。
+- [✅] T-04 work · 接 T-03，跑 §6 命令和 V-01～04，核认证、M6 交点、默认开销与资源，提交专树，AC-01～03。
 - [ ] T-05 review · 接 T-04，同树独立复验错配发射、暖后缩权、降格和恢复，查遗漏、告警与 SD-01，核 AC-01～04，写 `docs/reviews/plan-1482.md`。
 - [ ] T-06 merge · 独立通过后冻结 §6 并集，核批次到期，合回 `master`，沉淀 SD-01、`docs/reports/plan-1482.md` 与路线，归档、按守卫清理及对账，AC-04。
 
@@ -210,6 +212,8 @@ r2 正式制备命令 debug/release/baseline-a2r 19.084/70.010/43.245 s。此次
 `stage: work` · `PLAN-1482 r1` · `outcome: pass` · `next: review`。用户批准的语义快照 00e2119348，1481 r1 已交归档。基面 0c1a11c8fb，原专树 plan-1482-dev 源码 f64715b9fa，含 SD-01 及重放指南的冻结提交 971ea11cfe57a5d1f9e8a917ccefa4f9b0277f98。T-01～04、V-01～04、AC-01～03 见 §7，工作验收通过。待独立复核、冻结并集（含新增 syntax 触面和 ARM64 平台等价）、主线新提交影响核实与合并清理。
 
 **独立终审 1** · `stage: review` · `review_scope: final` · r1 · `outcome: needs_fix` · `next: work`。review1482 对 971ea11cfe 的[正式复审](../reviews/plan-1482.md)仅文档提交 fc40c4c815。18:12:03～18:16:28 等待其他构建与视频基准 265 s，identity 181.755 s 通过。待可选编译 106 s 后撤销排队，另用现有程序在完整副本中反向核验，12 项有 4 项误接纳（0.362 s）。F-01 事件历史路径忽略与降格冲突的工具键，F-02 暖件原生产模式和工具键冲突未拒绝。AC-03 未闭合，重开 T-03/04，补测后再独立 T-05。保留已证的 AC-01/02 与未受影响的实测。
+
+**修复轮 1** · `stage: work` · r1 · `outcome: pass` · `next: review`。同一用户批准基准、依赖、专树及分支。冻结 2a18830e111dcd4521b4588017448540736dce56。T-03/04、AC-03、F-01/F-02 修复证据和逐例时间已补 §7，V-01～04 均重放。仍待独立复审、冻结并集、落地和清理。
 
 ## 10. 待澄清事项
 
