@@ -1123,6 +1123,8 @@ mod tests {
         };
         let manifest = prep.join(COMPILE_MANIFEST);
         let release = std::fs::read_to_string(&manifest).unwrap();
+        std::fs::write(&manifest, release.replacen("opt-level=3", "opt-level=2", 1)).unwrap();
+        reject("preparation.manifest", "rustc_args does not match");
         let debug = release.replace("mode=release", "mode=debug");
         std::fs::write(&manifest, &debug).unwrap();
         reject("preparation.mode", "debug direct-AC");

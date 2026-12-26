@@ -46,6 +46,9 @@ pub fn admit_producer_entry(root: &Path) -> Result<PathBuf, String> {
     if !root.is_absolute() {
         return Err("preparation directory must be absolute".into());
     }
+    if std::env::var_os("ACE_GEN1_EXPERIMENT_EXPECT").is_some() {
+        return Err("public producer admission cannot consume an experimental expectation".into());
+    }
     admit_at(root, &None)
 }
 
@@ -223,6 +226,14 @@ fn admit_bound(
     if blake3::hash(&bytes).to_hex().as_str() != digest {
         return Err("the Gen1 compile entry digest differs from its preparation".into());
     }
+    crate::gen1_native_record::admit_record(
+        root,
+        &fields,
+        fingerprint,
+        digest,
+        bytes.len(),
+        pin.is_some(),
+    )?;
     Ok(exe)
 }
 

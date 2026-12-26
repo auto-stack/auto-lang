@@ -133,8 +133,10 @@ def campaign(suite, Sample, require):
                               observe=["channel"], budget_ms=5000)) + "\n"
 
     def refuse(env):
-        proc = subprocess.run([b.dest / "gen1-worker.exe"], env=dict(env, ACE_GEN1_CYCLE_NONCE="guard"),
-                              input=request, capture_output=True, text=True, timeout=8, check=True)
+        folder = Path(env["AAC1053_GEN1_DIR"])
+        req = dict(json.loads(request), prep_dir=str(folder))
+        proc = subprocess.run([folder / "gen1-worker.exe"], env=dict(env, ACE_GEN1_CYCLE_NONCE="guard"),
+                              input=json.dumps(req) + "\n", capture_output=True, text=True, timeout=8, check=True)
         reply, timing = json.loads(proc.stdout), json.loads(proc.stderr)
         require(reply["outcome"]["code"] == "gen1.preparation" and reply["nonce"] == "guard"
                 and timing["nonce"] == "guard" and timing["stages_ns"]["compile"] is None,
@@ -148,7 +150,34 @@ def campaign(suite, Sample, require):
 
     refuse(dict(b.env, **{PIN: a.env[PIN]}))
     refuse({k: v for k, v in b.env.items() if k != PIN})
+    refuse(dict(b.env, AAC1448_REQUEST_CAPS="platform.mem"))
     text = (b.dest / MANIFEST).read_text()
+    # Remove the experiment markers and external expectation together.
+    # A v3 reader must also look for residual evidence in producer receipts.
+    plain = {k: v for k, v in b.env.items() if k != PIN}
+    downgraded = text.removeprefix("exp1:").replace("gen1-compile-experiment/1", "gen1-compile-manifest/3")
+    try:
+        (b.dest / MANIFEST).write_text(downgraded.replace("key=exp1-", "key=ac1-"))
+        refuse(plain)
+    finally:
+        (b.dest / MANIFEST).write_text(text)
+    def strip_markers(sample):
+        saved = {k: (sample.dest / k).read_text() for k in [MANIFEST, "tools.manifest", RECEIPT]}
+        try:
+            public = saved[MANIFEST].removeprefix("exp1:").split("native_id=")[0]
+            public = public.replace("gen1-compile-experiment/1", "gen1-compile-manifest/3")
+            (sample.dest / MANIFEST).write_text(public.replace("key=exp1-", "key="))
+            (sample.dest / "tools.manifest").write_text(saved["tools.manifest"].replace("compiler_key exp1-", "compiler_key "))
+            raw = json.loads(saved[RECEIPT])
+            del raw["native_config"]
+            raw["key"] = raw["key"].removeprefix("exp1-")
+            (sample.dest / RECEIPT).write_text(json.dumps(raw, indent=2))
+            refuse({k: v for k, v in sample.env.items() if k != PIN})
+        finally:
+            for k, value in saved.items():
+                (sample.dest / k).write_text(value)
+    strip_markers(b)
+    strip_markers(warm)
     for filename, contents in [
             (MANIFEST, (a.dest / MANIFEST).read_bytes()),
             (COMPILER, (a.dest / COMPILER).read_bytes()),
@@ -183,3 +212,22 @@ def campaign(suite, Sample, require):
     reread.observe("14")
     reread.finish()
     require(not list(cache.glob("locks/*.lock")), "stale cache lock")
+
+    # Two processes waiting on the same untouched key must publish two
+    # complete rounds from just one generation, with independent tooling.
+    race = root / "same-key"
+    race.mkdir()
+    def contender(index):
+        dest = race / str(index)
+        args = [CYCLE, "prepare-experiment", "none", "backtracking", "normal", race / "cache", dest]
+        result = subprocess.run(args, env=suite.env, capture_output=True, text=True, check=True, timeout=180)
+        report = json.loads(result.stdout)
+        current = json.loads((dest / RECEIPT).read_text())
+        verify(current, "none", "backtracking", suite.original)
+        require(report["key"] == a.receipt["key"] == current["key"], "race changed key")
+        return report["hit"]
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        hits = list(pool.map(contender, range(2)))
+    require(sorted(hits) == [False, True], "race published twice")
+    (race / "outcomes.json").write_text(json.dumps(hits))

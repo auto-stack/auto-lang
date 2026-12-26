@@ -30,62 +30,11 @@ use sha2::{Digest, Sha256};
 
 use crate::COMPILE_DRIVER_SOURCE;
 
-/// Capabilities the driver's reachable platform imports may consume. The
-/// lowering still authorizes only what the entry reaches; the record saves
-/// both the requested list and the link outcome.
-const REQUESTED_CAPS: &[&str] = &[
-    "platform.clock",
-    "platform.mem",
-    "platform.io.write",
-    "platform.io.stdout",
-    "platform.io.stderr",
-    "platform.io.stdin",
-    "platform.file",
-    "platform.file.path",
-    "platform.env",
-    "platform.entropy",
-    "platform.process",
-    "platform.process.argv",
-];
-
 const RECORD_SCHEMA: &str = "gen1.direct-ac/1";
 
-/// Requested platform grants. The default is the documented sys grant
-/// vector; `AAC1448_REQUEST_CAPS` may only narrow it (subset), never widen.
-pub fn requested_caps() -> Result<Vec<String>, String> {
-    canonical_caps(
-        std::env::var("AAC1448_REQUEST_CAPS")
-            .map(Some)
-            .or_else(|err| match err {
-                std::env::VarError::NotPresent => Ok(None),
-                _ => Err("AAC1448_REQUEST_CAPS must be valid UTF-8".to_owned()),
-            })?
-            .as_deref(),
-    )
-}
-
-pub(crate) fn canonical_caps(raw: Option<&str>) -> Result<Vec<String>, String> {
-    let Some(raw) = raw else {
-        return Ok(REQUESTED_CAPS.iter().map(|s| (*s).to_owned()).collect());
-    };
-    let mut out = Vec::new();
-    for item in raw.split(',') {
-        let item = item.trim();
-        if item.is_empty() {
-            continue;
-        }
-        if !REQUESTED_CAPS.iter().any(|known| *known == item) {
-            return Err(format!(
-                "AAC1448_REQUEST_CAPS may not request unknown/extra capability `{item}`"
-            ));
-        }
-        if !out.iter().any(|seen| seen == item) {
-            out.push(item.to_owned());
-        }
-    }
-    out.sort_by_key(|cap| REQUESTED_CAPS.iter().position(|item| *item == cap));
-    Ok(out)
-}
+#[cfg(test)]
+use ace_aac_syntax_conformance::gen1_native_record::canonical_caps;
+pub use ace_aac_syntax_conformance::gen1_native_record::requested_caps;
 
 fn trace_json(trace: &DirectAcTrace) -> Value {
     json!({

@@ -587,6 +587,12 @@ pub fn parse_compile_manifest(text: &str) -> Result<CompileManifest, String> {
             _ => return Err(format!("unknown compile manifest field {field}")),
         }
     }
+    if seen.contains("rustc_args_json")
+        && lines[args_idx].strip_prefix("rustc_args=")
+            != Some(manifest.rustc_args.join(" ").as_str())
+    {
+        return Err("rustc_args does not match rustc_args_json".into());
+    }
     let experiment = manifest.format.as_deref() == Some(crate::native_identity::EXP_FORMAT);
     let key = manifest.key.as_deref().unwrap_or_default();
     let native = key.starts_with("ac1-") || key.starts_with("exp1-");
@@ -611,9 +617,11 @@ pub fn parse_compile_manifest(text: &str) -> Result<CompileManifest, String> {
             || lines[args_idx] != "rustc_args="
             || !seen.contains("rustc_args_json")
             || !manifest.rustc_args.is_empty()
-            || manifest.mode.as_deref() != Some(MODE_DEBUG)
         {
             return Err("invalid direct AC manifest identity".into());
+        }
+        if manifest.mode.as_deref() != Some(MODE_DEBUG) {
+            return Err("direct AC mode does not match expected debug".into());
         }
     } else if manifest.native_id.is_some() || manifest.native_proof.is_some() {
         return Err("unexpected native identity for legacy key".into());
@@ -1774,6 +1782,8 @@ where
                     .ok_or("missing direct AC evidence")?,
                 &expected.key,
                 &digest,
+                &expected.runtime_identity,
+                compiler.len(),
             )?;
             let id = crate::native_identity::digest(desc);
             if desc["experiment"] == true {

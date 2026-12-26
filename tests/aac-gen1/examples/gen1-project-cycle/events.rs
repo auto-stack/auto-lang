@@ -70,7 +70,7 @@ pub(super) fn run() -> Result<Json> {
         "producer":"prepared Gen1 / run_events_project", "mode":mode.as_str(),
         "compile_fingerprint":gen1::compile_fingerprint().to_string(),
         "gen1_blake3":digest.to_string(), "preflight_ns":admission_ns,
-        "admission_scope":"syntax admission on first project, memoized by root and mode thereafter",
+        "admission_scope":"syntax re-admission before each compiler invocation",
         "compile_scope":"child through report publication, nested inside project_io_compile_ns (scratch, writes, admission, child and readback)",
         "run_scope":"AV dispatch and cell assertions; no native project output from Spark Worker",
         "samples":samples

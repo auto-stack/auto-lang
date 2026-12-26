@@ -30,6 +30,7 @@ use ace_source_query::modules::packages::{
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+pub mod gen1_native_record;
 pub mod m4_checked_events;
 pub mod m4_generated_replay;
 pub mod m4_native;

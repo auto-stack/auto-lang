@@ -2213,6 +2213,25 @@ fn admit_bound(
                     ));
                 }
             }
+            if normalized
+                != [
+                    "--edition",
+                    "2021",
+                    "-C",
+                    "opt-level=3",
+                    "-C",
+                    "debug-assertions=yes",
+                    "-C",
+                    "overflow-checks=yes",
+                ]
+            {
+                return Err("release arguments conflict with fixed codegen policy".into());
+            }
+            if let Some(raw) = receipt.get("rustc_args") {
+                if *raw != serde_json::json!(parsed.rustc_args) {
+                    return Err("release receipt rustc_args mismatch".into());
+                }
+            }
         }
     }
     let key = parsed.key.clone().unwrap_or_default();
@@ -3045,6 +3064,30 @@ mod mode_cli_and_consumer_tests {
         .unwrap();
         let err = admit_compile_from_with_mode(&release_dir, Some(Gen1Mode::Release)).unwrap_err();
         assert!(err.contains("missing fixed `opt-level=3`"), "{err}");
+        let mut overridden: serde_json::Value = serde_json::from_str(&release_receipt).unwrap();
+        let args = overridden["effective_rustc_args"].as_array_mut().unwrap();
+        args.push(serde_json::json!("--codegen=opt-level=2"));
+        let raw = release_manifest
+            .lines()
+            .map(|line| {
+                if line.starts_with("rustc_args_json=") {
+                    format!("rustc_args_json={}", serde_json::to_string(args).unwrap())
+                } else if line.starts_with("rustc_args=") {
+                    format!("{line} --codegen=opt-level=2")
+                } else {
+                    line.to_owned()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        std::fs::write(release_dir.join(COMPILE_MANIFEST), raw).unwrap();
+        std::fs::write(
+            release_dir.join(RECEIPT_FILE),
+            serde_json::to_vec_pretty(&overridden).unwrap(),
+        )
+        .unwrap();
+        let err = admit_compile_from_with_mode(&release_dir, Some(Gen1Mode::Release)).unwrap_err();
+        assert!(err.contains("fixed codegen policy"), "{err}");
         std::fs::write(release_dir.join(COMPILE_MANIFEST), release_manifest).unwrap();
         std::fs::write(release_dir.join(RECEIPT_FILE), release_receipt).unwrap();
         admit_compile_from_with_mode(&release_dir, Some(Gen1Mode::Release)).unwrap();

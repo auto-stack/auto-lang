@@ -18,13 +18,8 @@ pub fn descriptor(config: &Config, caps: &[String], experiment: bool) -> Value {
     })
 }
 
-pub fn digest(value: &Value) -> String {
-    let mut canonical = value.clone();
-    canonical.sort_all_objects();
-    blake3::hash(&serde_json::to_vec(&canonical).expect("JSON value"))
-        .to_hex()
-        .to_string()
-}
+use ace_aac_syntax_conformance::gen1_native_record;
+pub use gen1_native_record::digest;
 
 pub fn format_of(descriptor: Option<&Value>) -> &'static str {
     if descriptor.is_some_and(|n| n["experiment"] == true) {
@@ -36,7 +31,14 @@ pub fn format_of(descriptor: Option<&Value>) -> &'static str {
 
 // Only evidence from the actual producing round counts, never a new
 // authorization or ISA read invented by a warm-cache consumer.
-pub fn proof(desc: &Value, direct: &Value, key: &str, elf: &str) -> Result<String, String> {
+pub fn proof(
+    desc: &Value,
+    direct: &Value,
+    key: &str,
+    elf: &str,
+    runtime: &str,
+    bytes: usize,
+) -> Result<String, String> {
     let experiment = desc["experiment"] == true;
     let isa = &desc["isa"];
     let config = Config::new(
@@ -47,7 +49,7 @@ pub fn proof(desc: &Value, direct: &Value, key: &str, elf: &str) -> Result<Strin
     )?;
     let caps: Vec<String> = serde_json::from_value(desc["requested_caps"].clone())
         .map_err(|e| format!("invalid requested capabilities: {e}"))?;
-    if crate::direct_ac::canonical_caps(Some(&caps.join(",")))? != caps {
+    if gen1_native_record::canonical_caps(Some(&caps.join(",")))? != caps {
         return Err("noncanonical direct AC request".into());
     }
     if descriptor(&config, &caps, experiment) != *desc
@@ -59,6 +61,14 @@ pub fn proof(desc: &Value, direct: &Value, key: &str, elf: &str) -> Result<Strin
     let trace = &direct["stage_trace"];
     let units = direct["units"].as_u64().ok_or("missing unit count")? as usize;
     if direct["elf_blake3"] != elf
+        || direct["elf_bytes"] != bytes
+        || direct["runtime"]["blake3"] != runtime
+        || direct["target"] != isa["target"]
+        || direct["abi"] != isa["abi"]
+        || direct["arm"] != "closures-platform-linux"
+        || direct["lang_error"] != false
+        || direct["rustc_invoked"] != false
+        || direct["a2r_invoked"] != false
         || direct["compile_path"] != "direct-ac"
         || direct["codegen_backend"] != "cranelift"
         || trace["last_stage"] != "ready"
@@ -80,14 +90,7 @@ pub fn proof(desc: &Value, direct: &Value, key: &str, elf: &str) -> Result<Strin
     let reads: Readback = serde_json::from_value(trace["isa_readback"].clone())
         .map_err(|e| format!("missing or malformed ISA readback: {e}"))?;
     reads.verify(config.identity(), units)?;
-    Ok(digest(&json!([
-        key,
-        elf,
-        desc,
-        auth,
-        units,
-        trace["isa_readback"]
-    ])))
+    Ok(gen1_native_record::producer_digest(key, elf, desc, direct))
 }
 
 pub fn check_receipt(
@@ -97,7 +100,7 @@ pub fn check_receipt(
     cached: bool,
 ) -> Result<(), String> {
     let Some(id) = &manifest.native_id else {
-        if expected.is_some() || receipt.get("native_config").is_some() {
+        if expected.is_some() || gen1_native_record::has_native_record(receipt) {
             return Err("missing native identity".into());
         }
         return Ok(());
@@ -161,6 +164,10 @@ pub fn check_receipt(
         &producer["generation_details"]["direct_ac"],
         key,
         &manifest.digest,
+        &manifest.runtime_identity,
+        receipt["compiler_bytes"]
+            .as_u64()
+            .ok_or("missing compiler size")? as usize,
     )?;
     if manifest.native_proof.as_deref() != Some(actual.as_str()) {
         return Err("native producer proof mismatch".into());
