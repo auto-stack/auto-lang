@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: []
-current_step: 2
+current_step: 3
 total_steps: 6
 ---
 
@@ -91,13 +91,24 @@ T-01 · 专树 d5588b8dd5。指南 §2、§8，jobs=12、栈 32 MiB。runtime-de
 
 T-02 · 8fb260e668，17:35:24 核空闲。release 入口 0.15 s，`--root "$P" --campaign f14 --phase prepare` 19.43 s，随后 `--phase f14` 6.06 s、`--phase no-template` 1.75 s。四文件 app、typed、instances 与原预算 536870912，报告与 worksheet 逐字一致（SHA256 前缀 f0f1bac04024/e455b8884db1），TYPE Box_bool/Box_i32、wrap_i32、CALL 131..138。单元 1092，object 0ca07eca68a1，0x7a8748 起 3916 B。F14 普通 PID 18628、GDB 子 19090、Worker 19095，各 2.090/2.169/1.378 s。无模板 19263/19282 各 .614/.714 s。直接在 ELF 函数入口及七处 LDR+BLR 计数，use_matches_suffix 17 次，七点分别 17/17/17/17/17/9/9，共 103，空白对照全零。Worker 仍拒 gen1.scope.project。P/f14 的 manifest.json 与 rows.jsonl SHA256 前缀 421c7a6efbb2/f2ac654db981。末尾空行待 T-03 修正。
 
+### T-03 · 四类机会及限制
+
+7a0281b75f，增加现有 ace-lowering 的 dev 依赖，锁文件一行改变使源指纹变成 54e641734bee，装配和 ELF 摘要不变。按新身份复建并重放。release mir-hotspots 14.14 s，初验 --micro 0.67 s。运行 `target/release/examples/mir-hotspots --root "$P" --campaign t03 --phase <阶段>`，依次 prepare 35.52 s（工具 11.565、强冷 23.617）、micro-build 1.85、micro 1.08、witness 2.21、sample 3.54、mir 3.76、f14 6.80、no-template 1.98、verify 36.33 s（六对 3.807/4.297/4.692/3.751/3.554/3.214，事件批 12.542），均 rc=0。V-01 20 次及 V-02 的 17/103 对全零复现。17:42:44～17:43:05 另见 auto-video 在构建，1490 先前占用视图受沙箱限制，不能保证全机独占。本轮仅诊断，正式可比时间归 T-04。P/t03 的 manifest.json、rows.jsonl、micro.json SHA256 前缀 e358e0594abc、92e8c36e682c、038e1a054896。复核 rustfmt、diff --check，已去掉 T-02 末尾空行。
+
+- **长度与重复检查。** 43 的首个长度见证为 pf_env_get_opt 块 0 的 View 20 → StrLen 21 → BorrowEnd 20。F14 的 use_matches_suffix 块 2 两次借用根槽 0，视图 16 和 21 分别结束。九个受检单元未见相邻同视图重复。七例 V-03 均执行两次 ac_rt_text_scalars，空串、ASCII、你好、非 BMP 的相邻机会各 1，20×标量数+字节数分别 0、63、46、24。借用结束、写入、集合投影为 0，结果 22/21/22。投影两次实际移出、借用、求长、结束、放回。保留 UTF-8、错误及可见 TEXT-SCALARS。
+- **所有权。** d_main 首次 share、env_get 首次 move、pf_env_get_opt 块 6 首次 clone，沿 clone_value → clone_shallow → ac_rt_own_clone 复制 13 B。其后 encode_into 使用原 key，不能改成最后使用的移动。
+- **分配与复制。** 字面量和首个深复制各写 13 B。集合两轮分配与释放各 40,634/40,628，文本各 33,180/33,174，live 和 invalid 均归零，峰值 6,701,870 B 和 114,497 B。九单元 358 槽含 291 临时。累计分配字节与可省字节未测全，不能据此声称收益。
+- **标量替换、逃逸与内联。** PID 54064 见证，54305 的 787 栈样本中 Auto 自身 22、运行及支持 765、未知 0，均与无探针报告及 ABC 相符。最近 Auto 帧 hex_val 121（自身 0，机器码 1,260 B，23 槽含 19 临时），paged_get 110（自身 1，916 B），decode_utf8 52、hex_to_bytes_parts 40、rule_name_len 29。hex_to_bytes_parts 有两处调用 hex_val，前者含子调用 161。含下级的 frame_open 332、frame_leave 116、memcpy 293 有交叠。24 帧上限、暂停与调度会造成偏差。长度函数栈样本为零，另有动态见证。不能把栈占比换算成节省或跳过帧、别名、列表、清理和预算检查。
+
+暂不选变换。T-04 在原树同步 1483 后按 V-04 双配置、独占时窗复核，并补真实 ELF 换件、缺符号和异结果反控、完整分母及未归因上限，固定组待跑。
+
 ## 8. 执行步骤
 
 确认后从 Spark `master` 建 `~/autostack/.wt/lang-1490/auto-lang`，分支 `plan-1490-dev`。遵守[专树及证据规则](../design/strategy/v06-ace-performance-roadmap.md#workflow)，主检出仅记计划进度。
 
 - [✅] T-01 work，依赖 1481。核基面与样本，先冻结主指标、排序及上限，新增 §5 调查入口及身份反控，执行 V-01，闭合 AC-01 的来源核对。
 - [✅] T-02 work，依赖 T-01。通过独立 Gen1 探针重放 F14 与 Worker 拒绝，追踪 `use_matches_suffix`，执行 V-02，闭合 AC-01。
-- [ ] T-03 work，依赖 T-02。对照 `hir_adapter.rs`、对象及运行库路径，分四类归因，执行 V-03，闭合 AC-02。
+- [✅] T-03 work，依赖 T-02。对照 `hir_adapter.rs`、对象及运行库路径，分四类归因，执行 V-03，闭合 AC-02。
 - [ ] T-04 work，依赖 T-03、1483。按 V-04 和 §6 固定组复核，记录可复建参数、排名与反例，闭合 AC-03。
 - [ ] T-05 review，依赖 T-04。独立复审冻结提交、V-01～04、规范影响和未验项，记录 AC-04 裁决。
 - [ ] T-06 merge，依赖 T-05 通过。复核 AC-05，合回 master、更新路线和报告、归档，按守卫清理专树及材料，核批量回归。
