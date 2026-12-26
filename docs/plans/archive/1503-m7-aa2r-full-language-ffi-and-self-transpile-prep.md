@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-1503
-status: executing
+status: archived
 feature_name: "M7 B4 · AA2R 完整语言语义、M6 FFI/AGE 发射与 AACE 全闭包自译准备"
 author: [Antigravity]
 created_at: 2026-12-26
-updated_at: 2026-12-26
+updated_at: 2026-12-27
 plan_revision: 1
 priority: P0
 depends_on: [PLAN-1499]
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-a2r]
-current_step: 1
+current_step: 6
 total_steps: 6
 ---
 
@@ -79,16 +79,17 @@ Spark Linux ARM64（`aarch64-unknown-linux-gnu`）、纯 Auto（`aa2r/`）、Dir
 
 ## 8. 执行步骤
 
-- [ ] T-01 work · 收口 PLAN-1499 复审观察项，冻结扩展 HIR 节点（闭包/借用/异常/全局/hosted/FFI/AGE）与自译所需 `aa2r/` 全闭包特征。
-- [ ] T-02 work · 扩展 `aa2r/core/{hir_input,rust_emit,project_emit}.at` 并新增 `aa2r/core/ffi_age_emit.at`。
-- [ ] T-03 work · 扩展 `prepare_m7_aa2r.rs` 并新增 `crates/a2x-rust/tests/m7_aa2r_full_diff.rs`，跑通全特性对拍、FFI RAII、AGE 与 **AA2R 自身离线 Rust 自译逐字节固定点**。
-- [ ] T-04 work · 跑通 `m7_aa2r_core_diff` + `m7_aa2r_full_diff`（每例 `<= 10s`）、`aace-module-dependencies.py --check` 与 `rustfmt --check`，提交专树 `plan-1503-dev`（`.wt/lang-1503`）。
-- [ ] T-05 review · 同树独立复审纯 Auto 实现、ELF64 符号审计、全对拍与 AA2R 自译固定点，提交 `docs/reviews/plan-1503.md`。
-- [ ] T-06 merge · 变基跑通冻结固定组（`ace-spark-a2r`），合回 `master`，沉淀 SD-01，发布报告并归档清理。
+- [x] T-01 work · 收口 PLAN-1499 复审观察项，冻结扩展 HIR 节点（闭包/借用/异常/全局/hosted/FFI/AGE）与自译所需 `aa2r/` 全闭包特征。
+- [x] T-02 work · 扩展 `aa2r/core/{hir_input,rust_emit,project_emit}.at` 并新增 `aa2r/core/ffi_age_emit.at`。
+- [x] T-03 work · 扩展 `prepare_m7_aa2r.rs` 并新增 `crates/a2x-rust/tests/m7_aa2r_full_diff.rs`，跑通全特性对拍、FFI RAII、AGE 与 **AA2R 自身离线 Rust 自译逐字节固定点**。
+- [x] T-04 work · 跑通 `m7_aa2r_core_diff` + `m7_aa2r_full_diff`（每例 `<= 10s`）、`aace-module-dependencies.py --check` 与 `rustfmt --check`，提交专树 `plan-1503-dev`（`.wt/lang-1503`）。
+- [x] T-05 review · 同树独立复审纯 Auto 实现、ELF64 符号审计、全对拍与 AA2R 自译固定点，提交 `docs/reviews/plan-1503.md`。
+- [x] T-06 merge · 变基跑通冻结固定组（`ace-spark-a2r`），合回 `master`，沉淀 SD-01，发布报告并归档清理。
 
 ## 9. 复审记录
 
 - `stage: new` · `PLAN-1503 r1` · `outcome: pass` · `next: work`（`PLAN-1499` 已归档，立即并行启动）。
+- `stage: final` · `PLAN-1503 r1` · `outcome: pass` · `reviewed_commit: 2a01a4b417`（变基 `6ac109b3c0` / 复审 `db2823ab25` 变基 `e2b797c5fc`）：独立重建静态 ELF64 `aa2r`（`3,261,312 B`，0 `PT_INTERP`/0 `PT_DYNAMIC`/0 禁用符号）与 `aa2r-recovered` 均逐字节一致，16 文件自译 gen1==gen2 逐字节一致，`m7_aa2r_core_diff` 14/14 + `m7_aa2r_full_diff` 10/10 + `ace-spark-a2r` 全绿；已合入 `master`、沉淀 SD-01、发布报告并归档清理。
 
 ## 10. 待澄清事项
 

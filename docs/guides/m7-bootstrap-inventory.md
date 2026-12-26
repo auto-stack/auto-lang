@@ -140,7 +140,7 @@
 |---|---|---|
 | **共享生成式前端 + AAC** | `SVC-01`（离线前端装配/缓存）、`SVC-03`（F/T 查询）、`SVC-04`（CT 授权调度）、`SVC-05`（本地桥与 CT 域）、`SVC-06`（Direct AC 静态 ELF64 发射链接）、`SVC-08`（Gen1 外部准入与实链）、`SVC-10`（零 CRT 异步与取消）、`SVC-12`（AAPCS64 聚合与批量） | 8/8 已于 [m6-service-signoff-checklist.md](m6-service-signoff-checklist.md) 签收；`M7-A2`（1497）建三代 ELF64 骨架、`M7-B1` 切生成式前端、`M7-B2` 开放 Spark Bridge `NativeCollections`/`NativeHostedCollections` 并清零 685 条原生 CL |
 | **AAV（`aav/`）** | `SVC-02`（长驻诊断会话）、`SVC-04`（CT 授权）、`SVC-05`（CT 域隔离）、`SVC-07`（AV 执行核与既有视图基准）、`SVC-09`（进程内派发与四源诊断）、`SVC-10`（回调租约与取消）、`SVC-14`（`auto-ui` 三宿主采用协议） | 7/7 已签收；`M7-A3`（1498 ✅）建纯 Auto ABC 核心执行器，**`M7-B3`（1502 ✅，7 文件 7,662 行，`e124aedafc`/`8f121a9b08`）已完成浮点/全域 `u64`/闭包/异常/全局/AGE 多实例受检事件并实现纯 Auto AAV 接管 AAC CTE 执行路径（`cte.foreign-forbidden` 零外调隔离，0 禁用 Rust 解释符号）** |
-| **AA2R（`aa2r/`）** | `SVC-01`（受检前端输入）、`SVC-11`（A2R 外部桥、RAII 与换目录离线装配）、`SVC-12`（AAPCS64 绑定）、关联 `SVC-13`（默认 RACE 隔离） | 3/3 已签收；`M7-A4`（1499）建纯 Auto HIR→Rust 核心发射器，`M7-B4` 打通全闭包语言子集，`M7-C2` 产出无 Auto 二进制离线 Rust 恢复快照工程，禁止回调 `ace_a2x_rust` |
+| **AA2R（`aa2r/`）** | `SVC-01`（受检前端输入）、`SVC-11`（A2R 外部桥、RAII 与换目录离线装配）、`SVC-12`（AAPCS64 绑定）、关联 `SVC-13`（默认 RACE 隔离） | 3/3 已签收；`M7-A4`（1499 ✅）建纯 Auto HIR→Rust 核心发射器，**`M7-B4`（1503 ✅，5 文件 6,090 行，`6ac109b3c0`/`e2b797c5fc`）已补齐完整语言/闭包/借用切片/异常/全局/hosted `platform.*`/M6 FFI RAII（`created=6, drops=6, live=0`）/AGE 多实例发射，并首次完成纯 Auto `aa2r/` 自身 16 文件离线 Rust 自译与 gen1==gen2 逐字节固定点（`aa2r` `3,261,312 B`、0 禁用 Rust 转译符号、零手改生成源码）**；`M7-C2` 扩展至全 AACE 四合一闭包无 Auto 二进制离线恢复 |
 
 ---
 
