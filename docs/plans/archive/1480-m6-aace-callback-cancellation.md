@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1480
-status: executing
+status: archived
 feature_name: "M6 B5 · 回调租约、有限等待与语言级取消"
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-abi/resource-and-callback-bridge.md
 new_spec_components: []
 touched_goals: []
 affects: [auto-abi, auto-av, auto-native, auto-a2r]
-current_step: 0
+current_step: 6
 total_steps: 6
 ---
 
@@ -91,15 +91,18 @@ target/debug/examples/m6-async-probe run --root "$P/static" --out "$P/scopes" --
 
 确认后在 Spark 已验 `master` 建 `$HOME/autostack/.wt/lang-1480/auto-lang`（`plan-1480-dev`）。登记 `$HOME/autostack/plan-artifacts/plan-1480`。主检出记进度，有原生跟踪器时同步 T 项。
 
-- [ ] T-01 work · 核四个前置交件和 `cancel.at` 的实际调用上下文，冻结 SVC-10/11 与 L 项适用矩阵，V-01/03、AC-01/03。
-- [ ] T-02 work · 接 T-01，接通语言作用域、Native 等待及 AV 取消，补受检门闩样本，V-01、AC-01。
-- [ ] T-03 work · 接 T-02，核回调租约、线程与终态，在 1405 夹具和 1479 探针补跨代反例，V-02/03、AC-02。
-- [ ] T-04 work · 接 T-03，按真实需求补 A2R 生成适配或拒绝用例，重放 V-01～04、AC-01～03。
-- [ ] T-05 review · 接 T-04，同树独立复核竞争顺序、外部最后持有和债务关闭条件，AC-01～04。
-- [ ] T-06 merge · 接 T-05 通过，验证冻结并集、合回、按证据更新 SD 与债务、报告归档及守卫清理。1480 十倍号交主检出按 `covered_commit` 单实例核 `cargo t all`，AC-04。
+- [x] T-01 work · 核四个前置交件和 `cancel.at` 的实际调用上下文，冻结 SVC-10/11 与 L 项适用矩阵，V-01/03、AC-01/03。
+- [x] T-02 work · 接 T-01，接通语言作用域、Native 等待及 AV 取消，补受检门闩样本，V-01、AC-01。
+- [x] T-03 work · 接 T-02，核回调租约、线程与终态，在 1405 夹具和 1479 探针补跨代反例，V-02/03、AC-02。
+- [x] T-04 work · 接 T-03，按真实需求补 A2R 生成适配或拒绝用例，重放 V-01～04、AC-01～03。
+- [x] T-05 review · 接 T-04，同树独立复核竞争顺序、外部最后持有和债务关闭条件，AC-01～04。
+- [x] T-06 merge · 接 T-05 通过，验证冻结并集、合回、按证据更新 SD 与债务、报告归档及守卫清理。1480 十倍号交主检出按 `covered_commit` 单实例核 `cargo t all`，AC-04。
 
 ## 9. 复审记录
-`stage: new` · `PLAN-1480 r1` · `outcome: pass`（草案）· `next: work`（待确认）。未实施、实测或复审。批准后登记版本与提交。执行时分列首败、重放、耗时、未验与证据。
+- `stage: new` · `PLAN-1480 r1` · `outcome: pass`（草案）。
+- `stage: review`（R1）· 冻结提交 `573c1b0311` · `outcome: needs_fix`（`1b858d5dba`）：阻断项 `F-01`（`cancel_flag_ptr`/`abort_submit` 提交前并发取消空指针与槽泄漏）与 `F-02`（A2R `scope_cancel` 未锁 `w.result` 致 `DEADLINE_NONE` Condvar 丢失唤醒）。
+- `stage: review`（R2）· 冻结修复提交 `cd5212940c` · `outcome: pass`（`aaee9dd5d8`，[plan-1480.md](../reviews/plan-1480.md)）：`F-01`/`F-02` 全部闭环，独立复审正式核准关闭 `D-1405-01`（`L-04` 保持 OPEN、`L-06` 分端登记），12 项新增 `--exact` 均 `0.13s`～`0.52s <= 10.000s`，`nm -u` 零 POSIX/pthread 导入，`rustfmt` 与告警清零。
+- `stage: merge` · 变基主线（`git range-diff` 4/4 精确 `=`：`bdec3969da`/`31be63e77d`/`fba6c5de99`/`0c1a11c8fb`），冻结固定组并集 `ace-foreign-contract`(72)+`ace-spark-av`(4)+`ace-spark-a2r`(19) `gate_passed=true`（`85.173s`），全量 Spark 显式目标与 `--require-static --scope-cases` 全绿，`--ff-only` 合回 `master`，沉淀 SD-01/SD-02、关闭 `D-1405-01`、发布[报告](../reports/plan-1480.md)、归档清理，并于主检出单实例完成 1480 十倍号 `cargo t all` 批次对账。
 
 ## 10. 待澄清事项
 T-01 由语言与运行库负责人核定现有作用域到在途请求的可达性，AA2R 负责人核定最小消费面。若需要新语法、共享 MIR 变更或新增宿主许可，先交反例及修订方案，确认前不扩面，阻断项保持未通过。

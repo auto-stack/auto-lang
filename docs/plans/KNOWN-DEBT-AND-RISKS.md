@@ -52,9 +52,13 @@ S3e 的 AV 实跑中，1093 Rust 文本视图三键、Python 帧 67 键在 forei
 
 - **关闭记录（2026-12-20，PLAN-1412，提交 `c1752a96827a3b0516f83657cec3bc3961f1be27`）**：`crates/text-runtime/src/freestanding_memory.rs` 新增 freestanding `strlen`；`emit.rs::emit_arm_language_unit` 透传 `Option<&AdmittedForeign>`；`link_driver.rs::ArmRuntime::Language` 支持 `extra_libs` 与 `allow_multiple_definition` 并执行成员架构校验、字节预算、暂存清理与旧件回滚；`linux_lang.rs` 移除 ARM64 一刀切拒绝，改为按 `ProviderAbi` 校验目标与归档机器；`scripts/spark_parity.py` 制备 `libparity1093_c.a` 与 `panic=abort` release `libf0_text_provider.a`。Spark 全量 `scripts/spark_parity.py language` 实测：**ac-direct 636/636 PASS（0 FAIL，115 SKIP，关闭全部 5/5 `av.parity.1093.*` 含 `rust-missing-capability` 与 `c-header-spelling-rejected`）**，单测 `arm64_extra_archive_rejects_wrong_machine_and_preserves_previous_elf` 覆盖错机器归档拒绝与旧 ELF 保真。与保持 `OPEN` 的 `D-1405-01` 分列。
 
-## D-1405-01 · Linux 直接 AC 异步端口链接（OPEN，2026-12-20）
+## D-1405-01 · Linux 直接 AC 异步端口链接（CLOSED，2026-12-26，PLAN-1479 + PLAN-1480）
 
 [1405](archive/1405-m35-linux-ffi-callback-async.md) 的受检 SysV 对象导入 ace_async_port_wait 等符号。S3d 的 ARM64 直接 AC 静态入口拒绝外部归档，零 CRT 链接没有 pthread 宿主。不能用 AV 或单独端口对照替签。owner 为 Native 与 ABI 负责人。关闭条件为目标核准外部归档及同步原语链接路线后，以受检 AC 程序实链同版运行库和真实 provider，核机器、依赖、等待、拒绝和回收。语言级取消和有限等待沿 L-06 单列。
+
+- **关闭记录（2026-12-26，PLAN-1479 `240ef02597` + PLAN-1480 `bdec3969da`/`fba6c5de99`，独立复审核准 `0c1a11c8fb` [plan-1480.md](../reviews/plan-1480.md)）**：
+  - [PLAN-1471](../reports/plan-1471.md) 定位全部三层阻断后，[PLAN-1479](../reports/plan-1479.md)（路线 A）落地零 CRT `crates/collections-runtime/src/async_port/linux_arm64.rs`（裸 `futex` + `CLOCK_MONOTONIC`，`nm -u` 确认零 POSIX/pthread/libc 导入）、ARM64 非返回失败出口 `ace_foreign_fail(i32) -> !`、`linux_lang`/`link_driver` 异步车道与防运行库冒充/拒 `pthread` 归档准入；[PLAN-1480](../reports/plan-1480.md) 将 `CancelScope` 单调截止与取消传播接入 `crates/native/src/lower.rs` 及 64 槽代次受检等待表，并修复提交前并发取消的取消指针与 `abort_submit` 槽位回收。
+  - 同版 Spark Linux ARM64（`aarch64-unknown-linux-gnu`）受检直接 AC 零 CRT 静态 ELF（`readelf` 核验零 `PT_INTERP`、零动态段）实链通过 `m6-async-probe run --require-static --scope-cases` 全部项：同步对照 `7`、即时 `twice(18,2.5)=45`/`twice(20,2.5)=50`、可控提交后延迟门闩（`observed_parked=1`、`256->255->999->256`）、有限超时（`-11`）、在途独立取消（`-18`、`cancel_flag 0->1`）、提交前零外调、双完成仅发布 `42`、拒绝提交 `-7` 立即释放、旧 A `999` 不污染复用新槽 B `44`、错机器 `EM_X86_64`/缺能力/换库/冒充/pthread 负控均拒且旧 ELF 复跑 `7` 与恢复 `45`、终态 `free_final=256`/`live_scopes=0`。`L-04`（A2R/A2C `GeneralCallback`）与 `L-06` 剩余面（A2C 及多异步 `select`/调度器）按规范独立维持登记，未随本债务一并关闭。
 
 ## D-1398-01 · Spark 的 Small3 按值返回（CLOSED，2026-12-20，S4b / FFI-4A.2）
 

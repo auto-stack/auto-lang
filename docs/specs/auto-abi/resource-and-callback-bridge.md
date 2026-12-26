@@ -183,3 +183,16 @@ AV 在 AAPCS64 和 SysV AMD64 上沿用下文的租约和完成协议。Spark �
 - **零 libc 同步与单调截止**：以三态 futex 互斥量（`LOCK` 0/1/2）与单调条件序号（`COND_SEQ`，在持锁期间快照并在状态发布后持锁递增与 `FUTEX_WAKE_PRIVATE`，消除丢失唤醒）及 `CLOCK_MONOTONIC` + `FUTEX_WAIT_BITSET_PRIVATE` 单一绝对截止实现（`EINTR` 唤醒重查且不延长截止），零 `pthread_*`/libc 符号导入。
 - **保留 256 槽与原 ABI 合同**：沿用全部 9 个 `ace_async_port_*` 符号及返回码约定（负数无限等、零轮询、正数毫秒；超时或取消返回 `-2147483641` 并置原子取消字节，槽保持到首次外部完成再归还；拒绝提交走 `abort_submit` 立即归还；已完成优先于取消；旧代或重复完成计入 `late_dropped_count` 且绝不覆盖复用的新槽 `44`）。
 - **静态实链与原语限制**：受控提交后延迟经零 CRT 原生 `SYS_CLONE` 线程在同一静态 ELF 内实测等待者挂起（`observed_parked=1`, `free_while_pending=255`）→ 完成 `999` → 进程内 `free_after_direct=256`、`free_final=256`。依赖 `pthread` 的提供方保持宿主/AV 路径，不引入动态依赖。Auto 语言级有限等待/取消与 `D-1405-01` 裁定留 PLAN-1480。
+
+<a id="plan-1480-callback-leases-and-cancel-scope"></a>
+## PLAN-1480 语言级 `CancelScope` 有限等待、回调租约与三态收口（2026-12-26）
+
+在 Spark Linux ARM64 上不引入新语法、不改动共享 `MirInstr`、`PLATFORM_SOURCE_OPS`（157/157 冻结）或 `Cargo.lock`，将 `stdlib/ace/asm/cancel.at` 的 `CancelScope` 单调截止与取消传播接入直接 AC、AV 与 A2R，并加固 AV 通用回调租约注册表：
+
+- **Auto 语言级截止与取消传播（Direct AC + AV + A2R）**：
+  - `stdlib/ace/asm/cancel.at` 修正 `deadline_remaining_ms` 大期限 `i32` 溢出截断（钳位 `2_000_000_000` ms，绝不截为负值/无限等），提供标量桥接原语（`async_scope_enter`/`exit`/`cancel`/`last_status`、`scope_enter_async`），绝不向外部暴露可变 Auto `List` 指针。父子作用域取更早截止、兄弟作用域隔离、提交前已取消（`-18`）或已过期/零期限（`-11`）时外部调用次数恒为 `0`；未入作用域的既有调用保持 `timeout_ms = -1` 兼容。
+  - **直接 AC（`crates/native/src/lower.rs` + `collections-runtime/src/async_port.rs`）**：64 槽不透明代次受检等待表在零 CRT ARM64 上经裸 `SYS_CLOCK_GETTIME` + futex 传播有限毫秒与独立线程在途取消；`ace_async_port_cancel_flag_ptr`（含越界保护）与 `ace_async_port_abort_submit` 均接受 `PENDING | CANCELLED` 状态，消除提交前并发取消导致的空取消指针与拒绝提交槽位泄漏。保留底层端口 `-2147483641` 返回码，在服务层区分超时（`-11`）与取消（`-18`）；槽保持到首次外部迟到完成后归还 `256`，已完成优先于取消，重复完成仅发布一次，旧 A（`999`）绝不覆盖复用新槽 B（`44`）。
+  - **AV（`crates/av-core/src/foreign_exec.rs` + `av.rs`）**：`AsyncScopeTable` 经 `dispatch_dynamic_with_muts_bounded` 与 `async_done_trampoline` 对齐三类互斥终态（完成先赢 / 取消或超时先赢 / 拒绝提交先赢）。
+  - **A2R（`crates/a2x-rust/src/foreign_bridge.rs`）**：`a2x_async_bridge` 改用代次索引 `BTreeMap<u64, SlotEntry>` 单次取回（消除 `Arc::from_raw` 双消费/UAF）、`Condvar::wait_timeout` 单调截止与在 `w.result.lock()` 下同步的 `scope_cancel` 通知（消除 `DEADLINE_NONE` `-1` 丢失唤醒挂死）。
+- **回调租约与 64 槽无 userdata 池加固（`crates/av-core/src/callback_bridge.rs`）**：登记/撤销/换代核对来源、能力（`STORABLE_CALLBACK_CAP` + `SendClosureSnapshot`）、会话与有效代次，拒绝已关闭/旧代登记与跨会话撤销；重入调用绝不持有 `REGISTRY` 锁跨越外部代码；无 userdata 64 槽池通过 `pool_in_flight` + `InFlightGuard` 阻断在途调用期间的槽位复用直至提供方返回；常驻镜像计数（`resident_background_image_count`）与每会话/每次租约（`active_leases`/`in_flight_calls`）分账归零。未授权 `CompileTimeEval` 或切换会话均在派发前拒绝且外部回调计数为 `0`。
+- **债务裁定**：经独立复审（`0c1a11c8fb`）按直接 AC 同版零 CRT 静态实链全量核验，正式核准关闭 `D-1405-01`；`L-04`（A2R/A2C `GeneralCallback`）与 `L-06` 剩余面（A2C 与多异步 `select`/调度器）独立保持登记，不随 `D-1405-01` 一并关闭。
