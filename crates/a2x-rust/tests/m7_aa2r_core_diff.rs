@@ -1803,10 +1803,19 @@ fn m7_aa2r_relocated_offline_cargo_build() {
     );
 
     // Copy emitted standalone project to a fresh relocated directory outside the repo
-    let relocated_dir =
-        env::temp_dir().join(format!("aa2r_relocated_offline_{}", std::process::id()));
-    let _ = fs::remove_dir_all(&relocated_dir);
-    copy_dir_recursive(&emit_dir, &relocated_dir);
+    // wrapped in a RAII Drop guard so cleanup runs even if an assertion fails.
+    struct RelocatedGuard(PathBuf);
+    impl Drop for RelocatedGuard {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let relocated_guard = RelocatedGuard(
+        env::temp_dir().join(format!("aa2r_relocated_offline_{}", std::process::id())),
+    );
+    let relocated_dir = &relocated_guard.0;
+    let _ = fs::remove_dir_all(relocated_dir);
+    copy_dir_recursive(&emit_dir, relocated_dir);
 
     let cargo_toml = fs::read_to_string(relocated_dir.join("Cargo.toml")).unwrap();
     assert!(
@@ -1825,7 +1834,7 @@ fn m7_aa2r_relocated_offline_cargo_build() {
     );
 
     let cargo_build = Command::new("cargo")
-        .current_dir(&relocated_dir)
+        .current_dir(relocated_dir)
         .env("CARGO_NET_OFFLINE", "true")
         .args(["build", "--offline"])
         .output()
@@ -1841,7 +1850,7 @@ fn m7_aa2r_relocated_offline_cargo_build() {
     let run = Command::new(&built_bin)
         .output()
         .expect("execute relocated cargo binary");
-    let _ = fs::remove_dir_all(&relocated_dir);
+    drop(relocated_guard);
     assert!(
         run.status.success(),
         "relocated binary failed: {:?} stderr={}",

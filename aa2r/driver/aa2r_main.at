@@ -10,13 +10,12 @@
 // Environment fallback (when invoked without positional args):
 //   AA2R_CMD=emit|check|version, AA2R_INPUT=<hir-file>, AA2R_OUT_DIR=<out-dir>
 
-use app.project_emit.check_hir_text
-use app.project_emit.emit_project_from_hir
+use app.project_emit.check_hir_file
+use app.project_emit.emit_project_from_file
 use std.bytes.decode_utf8
 use std.env.get
 use std.file.exists
 use std.file.read_bytes
-use std.file.read_text
 use std.process.args
 
 fn is_ok_status(res Str) bool {
@@ -75,8 +74,7 @@ fn run_emit(in_path Str, out_dir Str) int {
         eprint("AA2R_REJECT:IO_MISSING:input file not found: " + in_path)
         return 2
     }
-    let hir_text = read_text(in_path.clone())
-    let res = emit_project_from_hir(hir_text, out_dir)
+    let res = emit_project_from_file(in_path, out_dir)
     if (is_ok_status(res.clone())) {
         print(res)
         return 0
@@ -94,8 +92,7 @@ fn run_check(in_path Str) int {
         eprint("AA2R_REJECT:IO_MISSING:input file not found: " + in_path)
         return 2
     }
-    let hir_text = read_text(in_path.clone())
-    let res = check_hir_text(hir_text)
+    let res = check_hir_file(in_path)
     if (is_ok_status(res.clone())) {
         print(res)
         return 0
@@ -127,7 +124,7 @@ fn main() int {
     }
 
     if (cmd == "version" || cmd == "--version") {
-        print("aa2r/1 pure-auto-core")
+        print("aa2r/1 pure-auto-full")
         return 0
     }
     if (cmd == "emit") {

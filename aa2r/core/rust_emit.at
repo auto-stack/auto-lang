@@ -12,22 +12,47 @@
 //   - Basic `String` & `Vec<T>` (`Aa2rList<T>`) operations with checked bounds
 //   - Multi-module `pub mod` / `pub` cross-module path emission
 
+use app.ffi_age_emit.age_comp_name_by_id
+use app.ffi_age_emit.emit_extended_runtime_section
+use app.ffi_age_emit.ffi_param_is_handle_ref
+use app.ffi_age_emit.has_age_items
+use app.ffi_age_emit.has_ffi_items
 use app.hir_input.dk_fn
+use app.hir_input.dk_foreign
 use app.hir_input.dk_intrinsic
+use app.hir_input.expr_a1
+use app.hir_input.expr_a2
+use app.hir_input.expr_a3
+use app.hir_input.expr_op
+use app.hir_input.expr_psid
+use app.hir_input.expr_tid
+use app.hir_input.ext_tag_global
+use app.hir_input.ext_tag_loop_unwind
+use app.hir_input.ext_tag_try
+use app.hir_input.lr_capture
 use app.hir_input.lr_param
+use app.hir_input.op_age_dispatch
+use app.hir_input.op_age_get
+use app.hir_input.op_age_spawn
+use app.hir_input.op_array_new
 use app.hir_input.op_binary
 use app.hir_input.op_borrow_mut
 use app.hir_input.op_borrow_view
 use app.hir_input.op_call
+use app.hir_input.op_call_closure
 use app.hir_input.op_cast
 use app.hir_input.op_char_from_cp
 use app.hir_input.op_char_to_cp
+use app.hir_input.op_closure_clone
 use app.hir_input.op_const_bool
 use app.hir_input.op_const_char
 use app.hir_input.op_const_i32
 use app.hir_input.op_const_num
 use app.hir_input.op_const_unit
+use app.hir_input.op_create_closure
+use app.hir_input.op_ffi_call
 use app.hir_input.op_field_get
+use app.hir_input.op_global_get
 use app.hir_input.op_list_clear
 use app.hir_input.op_list_get
 use app.hir_input.op_list_insert
@@ -35,13 +60,18 @@ use app.hir_input.op_list_len
 use app.hir_input.op_list_new
 use app.hir_input.op_list_push
 use app.hir_input.op_list_remove
+use app.hir_input.op_list_same_ref
 use app.hir_input.op_list_set
 use app.hir_input.op_logical
 use app.hir_input.op_move
+use app.hir_input.op_nil_lit
 use app.hir_input.op_owned_clone
 use app.hir_input.op_read_local
 use app.hir_input.op_record_clone
 use app.hir_input.op_record_ctor
+use app.hir_input.op_slice_get
+use app.hir_input.op_slice_len
+use app.hir_input.op_slice_view
 use app.hir_input.op_str_lit
 use app.hir_input.op_text_char_at
 use app.hir_input.op_text_clone
@@ -63,21 +93,28 @@ use app.hir_input.st_continue
 use app.hir_input.st_drop
 use app.hir_input.st_eval
 use app.hir_input.st_fail
+use app.hir_input.st_global_set
 use app.hir_input.st_if
 use app.hir_input.st_let
 use app.hir_input.st_loop
 use app.hir_input.st_return
+use app.hir_input.st_try
 use app.hir_input.strtab_get
 use app.hir_input.tk_Str
+use app.hir_input.tk_array
 use app.hir_input.tk_bool
 use app.hir_input.tk_char
+use app.hir_input.tk_closure
+use app.hir_input.tk_extern_handle
 use app.hir_input.tk_f32
 use app.hir_input.tk_f64
 use app.hir_input.tk_i32
 use app.hir_input.tk_i64
 use app.hir_input.tk_i8
 use app.hir_input.tk_list
+use app.hir_input.tk_nil
 use app.hir_input.tk_record
+use app.hir_input.tk_slice
 use app.hir_input.tk_str
 use app.hir_input.tk_u32
 use app.hir_input.tk_u64
@@ -134,23 +171,7 @@ pub fn mod_file_stem(name Str) Str {
 
 fn substr_range(s Str, lo int, hi int) Str {
     if (lo < 0 || hi < lo || hi > s.len()) { return "" }
-    var bs = List<int>.new()
-    var i = lo
-    for (i < hi) {
-        let cp = s.char_at(i).to_codepoint()
-        let n = utf8_len(cp)
-        var k = 0
-        for (k < n) {
-            bs.push(byte_of(cp, k))
-            k = k + 1
-        }
-        i = i + 1
-    }
-    let dec = decode_utf8(bs)
-    is dec {
-        Some(out) -> { return out }
-        None -> { return "" }
-    }
+    return s.slice(lo, hi).to(Str)
 }
 
 fn indent_str(depth int) Str {
@@ -269,9 +290,32 @@ pub fn type_name_rust(
     if (tk == tk_char()) { return "char" }
     if (tk == tk_unit()) { return "()" }
     if (tk == tk_str() || tk == tk_Str()) { return "String" }
-    if (tk == tk_list()) {
+    if (tk == tk_list() || tk == tk_array()) {
         let elem = types.get(tb + 3)
         return "crate::aa2r_rt::Aa2rList<" + type_name_rust(elem, mods, types, type_items, arena, offs) + ">"
+    }
+    if (tk == tk_slice()) {
+        let elem = types.get(tb + 3)
+        return "crate::aa2r_rt::Aa2rSlice<" + type_name_rust(elem, mods, types, type_items, arena, offs) + ">"
+    }
+    if (tk == tk_nil()) { return "()" }
+    if (tk == tk_extern_handle()) {
+        let hname = strtab_get(arena, offs, types.get(tb + 2))
+        return "crate::aa2r_ffi::A2xHandle_" + hname
+    }
+    if (tk == tk_closure()) {
+        let rtid = types.get(tb + 3)
+        let pstart = types.get(tb + 4)
+        let pcnt = types.get(tb + 5)
+        let rty = type_name_rust(rtid, mods, types, type_items, arena, offs)
+        var params = ""
+        var pi = 0
+        for (pi < pcnt) {
+            let ptid = type_items.get((pstart + pi) * 2 + 1)
+            params = params + type_name_rust(ptid, mods, types, type_items, arena, offs) + ", "
+            pi = pi + 1
+        }
+        return "crate::aa2r_rt::Aa2rFn" + from_int(pcnt) + "<" + params + rty + ">"
     }
     if (tk == tk_record()) {
         let mid = types.get(tb + 1)
@@ -343,16 +387,34 @@ fn def_rust_path(def_id int, entry_def int, mods List<int>, defs List<int>, aren
     return mod_path_prefix(mid, mods, arena, offs) + def_rust_name(def_id, entry_def, defs, arena, offs)
 }
 
+fn strtab_len_fast(offs List<int>, id int) int {
+    if (id < 0 || id >= offs.len()) { return 0 }
+    if (id == 0) { return offs.get(0) }
+    return offs.get(id) - offs.get(id - 1)
+}
+
 fn local_rust_name(lstart int, lcnt int, lid int, locals List<int>, arena List<int>, offs List<int>) Str {
-    let raw = strtab_get(arena, offs, locals.get((lstart + lid) * 5 + 4))
+    let my_sid = locals.get((lstart + lid) * 5 + 4)
+    let raw = strtab_get(arena, offs, my_sid)
+    if (raw == "_" || raw == "") {
+        return "aa2r_l" + from_int(lid) + "_discard"
+    }
+    let my_len = strtab_len_fast(offs, my_sid)
     var dup = false
     var i = 0
     for (i < lcnt) {
         if (i != lid) {
-            let other = strtab_get(arena, offs, locals.get((lstart + i) * 5 + 4))
-            if (other == raw) {
+            let osid = locals.get((lstart + i) * 5 + 4)
+            if (osid == my_sid) {
                 dup = true
                 break
+            }
+            if (strtab_len_fast(offs, osid) == my_len) {
+                let other = strtab_get(arena, offs, osid)
+                if (other == raw) {
+                    dup = true
+                    break
+                }
             }
         }
         i = i + 1
@@ -466,11 +528,98 @@ fn split_pipe_right(s Str) Str {
 // Binary / unary operator emission
 // ---------------------------------------------------------------------------
 
+fn is_non_clone_type(tid int, types List<int>, type_items List<int>) bool {
+    let tb = tid * 6
+    let tk = types.get(tb)
+    if (tk == tk_extern_handle()) { return true }
+    if (tk == tk_variant()) {
+        let astart = types.get(tb + 4)
+        let acnt = types.get(tb + 5)
+        var i = 0
+        for (i < acnt) {
+            let pt = type_items.get((astart + i) * 2 + 1)
+            if (pt >= 0 && types.get(pt * 6) == tk_extern_handle()) { return true }
+            i = i + 1
+        }
+    }
+    return false
+}
+
+fn wrap_fallible(
+    inner Str,
+    prot_row int,
+    body_id int,
+    bodies List<int>,
+    locals List<int>,
+    exts List<int>,
+    arena List<int>,
+    offs List<int>
+) Str {
+    if (prot_row < 0) { return inner + "?" }
+    let pb = prot_row * 8
+    let ptag = exts.get(pb)
+    if (ptag == ext_tag_loop_unwind()) {
+        let bb = body_id * 12
+        let lstart = bodies.get(bb + 2)
+        let lcnt = bodies.get(bb + 3)
+        let lid = exts.get(pb + 2)
+        let kloc = exts.get(pb + 3)
+        let mloc = exts.get(pb + 4)
+        let kname = local_rust_name(lstart, lcnt, kloc, locals, arena, offs)
+        let mname = local_rust_name(lstart, lcnt, mloc, locals, arena, offs)
+        return "(match " + inner + " { Ok(__v) => __v, Err(__e) => { if __e.is_catchable() { " + kname + " = Some(4i32); " + mname + " = Some(__e.message()); break 'aa2r_loop_" + from_int(lid) + "; } else { return Err(__e); } } })"
+    }
+    if (ptag == ext_tag_try()) {
+        return "(match " + inner + " { Ok(__v) => __v, Err(__e) => { if __e.is_catchable() { __aa2r_try_err_" + from_int(prot_row) + " = Some(__e.message()); break 'aa2r_try_" + from_int(prot_row) + "; } else { return Err(__e); } } })"
+    }
+    return inner + "?"
+}
+
+fn platform_sym_to_fn(sym Str) Str {
+    let body = substr_range(sym.clone(), 14, sym.len() - 3)
+    var out = "crate::aa2r_rt::pf_"
+    var i = 0
+    for (i < body.len()) {
+        let cp = body.char_at(i).to_codepoint()
+        if (cp == 46) {
+            out = out + "_"
+        } else {
+            out = out + substr_range(body.clone(), i, i + 1)
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn global_mod_by_id(gid int, exts List<int>) int {
+    let n = exts.len() / 8
+    var i = 0
+    for (i < n) {
+        let eb = i * 8
+        if (exts.get(eb) == ext_tag_global() && exts.get(eb + 1) == gid) {
+            return exts.get(eb + 2)
+        }
+        i = i + 1
+    }
+    return 0
+}
+
 fn is_float_op(op_name Str) bool {
     return ends_with(op_name.clone(), "_f32") || ends_with(op_name, "_f64")
 }
 
-fn emit_binary_op(op_name Str, lhs Str, rhs Str) Str {
+fn emit_binary_op(
+    op_name Str,
+    lhs Str,
+    rhs Str,
+    prot_row int,
+    body_id int,
+    bodies List<int>,
+    locals List<int>,
+    exts List<int>,
+    arena List<int>,
+    offs List<int>
+) Str {
     if (is_float_op(op_name.clone())) {
         if (starts_with(op_name.clone(), "add_")) { return "(" + lhs + " + " + rhs + ")" }
         if (starts_with(op_name.clone(), "sub_")) { return "(" + lhs + " - " + rhs + ")" }
@@ -479,7 +628,8 @@ fn emit_binary_op(op_name Str, lhs Str, rhs Str) Str {
         if (starts_with(op_name.clone(), "rem_")) { return "(" + lhs + " % " + rhs + ")" }
     } else {
         if (starts_with(op_name.clone(), "add_") || starts_with(op_name.clone(), "sub_") || starts_with(op_name.clone(), "mul_") || starts_with(op_name.clone(), "div_") || starts_with(op_name.clone(), "rem_") || starts_with(op_name.clone(), "shl_") || starts_with(op_name.clone(), "shr_")) {
-            return "crate::aa2r_rt::checked_" + op_name + "(" + lhs + ", " + rhs + ")?"
+            let call = "crate::aa2r_rt::checked_" + op_name + "(" + lhs + ", " + rhs + ")"
+            return wrap_fallible(call, prot_row, body_id, bodies, locals, exts, arena, offs)
         }
     }
     if (starts_with(op_name.clone(), "and_")) { return "(" + lhs + " & " + rhs + ")" }
@@ -493,64 +643,34 @@ fn emit_binary_op(op_name Str, lhs Str, rhs Str) Str {
     return "(" + lhs + " != " + rhs + ")"
 }
 
-fn emit_intrinsic_call(
-    sym Str,
-    ret_tid int,
-    arg0 Str,
-    types List<int>
-) Str {
+fn emit_console_intrinsic(sym Str, ret_tid int, arg0 Str, types List<int>) Str {
     var ret_val = "()"
     if (types.get(ret_tid * 6) == tk_i32()) { ret_val = "0i32" }
-    if (sym == "auto.console.print.str.v1") {
-        return "{ let __v = " + arg0 + "; crate::aa2r_rt::print_str(&__v); " + ret_val + " }"
-    }
-    if (sym == "auto.console.print.i32.v1") {
-        return "{ let __v = " + arg0 + "; crate::aa2r_rt::print_i32(__v); " + ret_val + " }"
-    }
-    if (sym == "auto.console.print.i64.v1") {
-        return "{ let __v = " + arg0 + "; crate::aa2r_rt::print_i64(__v); " + ret_val + " }"
-    }
-    if (sym == "auto.console.print.u32.v1") {
-        return "{ let __v = " + arg0 + "; crate::aa2r_rt::print_u32(__v); " + ret_val + " }"
-    }
-    if (sym == "auto.console.print.u64.v1") {
-        return "{ let __v = " + arg0 + "; crate::aa2r_rt::print_u64(__v); " + ret_val + " }"
-    }
-    if (sym == "auto.console.print.bool.v1") {
-        return "{ let __v = " + arg0 + "; crate::aa2r_rt::print_bool(__v); " + ret_val + " }"
-    }
-    if (sym == "auto.console.print.f32.v1") {
-        return "{ let __v = " + arg0 + "; crate::aa2r_rt::print_f32(__v); " + ret_val + " }"
-    }
-    if (sym == "auto.console.print.f64.v1") {
-        return "{ let __v = " + arg0 + "; crate::aa2r_rt::print_f64(__v); " + ret_val + " }"
-    }
-    if (sym == "auto.console.eprint.str.v1") {
-        return "{ let __v = " + arg0 + "; crate::aa2r_rt::eprint_str(&__v); " + ret_val + " }"
-    }
-    if (sym == "auto.console.eprint.i32.v1") {
-        return "{ let __v = " + arg0 + "; crate::aa2r_rt::eprint_i32(__v); " + ret_val + " }"
-    }
-    if (sym == "auto.console.eprint.bool.v1") {
-        return "{ let __v = " + arg0 + "; crate::aa2r_rt::eprint_bool(__v); " + ret_val + " }"
-    }
-    if (sym == "auto.console.eprint.f32.v1") {
-        return "{ let __v = " + arg0 + "; crate::aa2r_rt::eprint_f32(__v); " + ret_val + " }"
-    }
-    if (sym == "auto.console.eprint.f64.v1") {
-        return "{ let __v = " + arg0 + "; crate::aa2r_rt::eprint_f64(__v); " + ret_val + " }"
-    }
-    return ret_val
+    if (sym == "auto.console.print.str.v1") { return "{ let __v = " + arg0 + "; crate::aa2r_rt::print_str(&__v); " + ret_val + " }" }
+    if (sym == "auto.console.print.i32.v1") { return "{ let __v = " + arg0 + "; crate::aa2r_rt::print_i32(__v); " + ret_val + " }" }
+    if (sym == "auto.console.print.i64.v1") { return "{ let __v = " + arg0 + "; crate::aa2r_rt::print_i64(__v); " + ret_val + " }" }
+    if (sym == "auto.console.print.u32.v1") { return "{ let __v = " + arg0 + "; crate::aa2r_rt::print_u32(__v); " + ret_val + " }" }
+    if (sym == "auto.console.print.u64.v1") { return "{ let __v = " + arg0 + "; crate::aa2r_rt::print_u64(__v); " + ret_val + " }" }
+    if (sym == "auto.console.print.bool.v1") { return "{ let __v = " + arg0 + "; crate::aa2r_rt::print_bool(__v); " + ret_val + " }" }
+    if (sym == "auto.console.print.f32.v1") { return "{ let __v = " + arg0 + "; crate::aa2r_rt::print_f32(__v); " + ret_val + " }" }
+    if (sym == "auto.console.print.f64.v1") { return "{ let __v = " + arg0 + "; crate::aa2r_rt::print_f64(__v); " + ret_val + " }" }
+    if (sym == "auto.console.eprint.str.v1") { return "{ let __v = " + arg0 + "; crate::aa2r_rt::eprint_str(&__v); " + ret_val + " }" }
+    if (sym == "auto.console.eprint.i32.v1") { return "{ let __v = " + arg0 + "; crate::aa2r_rt::eprint_i32(__v); " + ret_val + " }" }
+    if (sym == "auto.console.eprint.bool.v1") { return "{ let __v = " + arg0 + "; crate::aa2r_rt::eprint_bool(__v); " + ret_val + " }" }
+    if (sym == "auto.console.eprint.f32.v1") { return "{ let __v = " + arg0 + "; crate::aa2r_rt::eprint_f32(__v); " + ret_val + " }" }
+    if (sym == "auto.console.eprint.f64.v1") { return "{ let __v = " + arg0 + "; crate::aa2r_rt::eprint_f64(__v); " + ret_val + " }" }
+    return ""
 }
 
-// ---------------------------------------------------------------------------
-// Expression emitter
-// ---------------------------------------------------------------------------
-
-fn emit_expr(
+fn emit_multi_arg_intrinsic(
+    sym Str,
+    etid int,
+    eval_ids List<int>,
+    slots List<int>,
+    arg_idxs List<int>,
     body_id int,
-    eid int,
     entry_def int,
+    prot_row int,
     mods List<int>,
     types List<int>,
     type_items List<int>,
@@ -558,6 +678,301 @@ fn emit_expr(
     bodies List<int>,
     locals List<int>,
     exprs List<int>,
+    expr_a12 List<int>,
+    expr_a3s List<int>,
+    exts List<int>,
+    arena List<int>,
+    offs List<int>
+) Str {
+    if (starts_with(sym.clone(), "auto.console.")) {
+        var arg0 = "()"
+        if (eval_ids.len() > 0) {
+            arg0 = emit_expr(body_id, eval_ids.get(0), entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        }
+        let cons = emit_console_intrinsic(sym.clone(), etid, arg0, types)
+        if (cons.len() > 0) { return cons }
+    }
+    let estart = bodies.get(body_id * 12 + 6)
+    var out = "{ "
+    var i = 0
+    for (i < eval_ids.len()) {
+        let ae = emit_expr(body_id, eval_ids.get(i), entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        out = out + "let __a" + from_int(i) + " = " + ae + "; "
+        i = i + 1
+    }
+    var target_fn = ""
+    var is_fallible = false
+    if (starts_with(sym.clone(), "auto.platform.") && ends_with(sym.clone(), ".v1")) {
+        target_fn = platform_sym_to_fn(sym.clone())
+    } else {
+        if (starts_with(sym.clone(), "aa2r.host.")) {
+            let hfn = substr_range(sym.clone(), 10, sym.len())
+            target_fn = "crate::aa2r_rt::host_" + hfn.clone()
+            if (hfn == "read_file") { is_fallible = true }
+        }
+    }
+    if (target_fn.len() == 0) {
+        if (types.get(etid * 6) == tk_i32()) { return out + "0i32 }" }
+        return out + "() }"
+    }
+    var call = target_fn + "("
+    var p = 0
+    for (p < eval_ids.len()) {
+        if (p > 0) { call = call + ", " }
+        var found_arg = p
+        var bi = 0
+        for (bi < slots.len()) {
+            if (slots.get(bi) == p) {
+                found_arg = arg_idxs.get(bi)
+                break
+            }
+            bi = bi + 1
+        }
+        let arg_eid = eval_ids.get(found_arg)
+        let arg_tk = types.get(expr_tid(exprs, estart + arg_eid) * 6)
+        if (arg_tk == tk_str() || arg_tk == tk_Str()) {
+            call = call + "&__a" + from_int(found_arg)
+        } else {
+            call = call + "__a" + from_int(found_arg)
+        }
+        p = p + 1
+    }
+    call = call + ")"
+    if (is_fallible) {
+        call = wrap_fallible(call, prot_row, body_id, bodies, locals, exts, arena, offs)
+    }
+    return out + call + " }"
+}
+
+// ---------------------------------------------------------------------------
+// Expression emitter
+// ---------------------------------------------------------------------------
+
+fn emit_ext_expr(
+    body_id int,
+    eid int,
+    entry_def int,
+    prot_row int,
+    mods List<int>,
+    types List<int>,
+    type_items List<int>,
+    defs List<int>,
+    bodies List<int>,
+    locals List<int>,
+    exprs List<int>,
+    expr_a12 List<int>,
+    expr_a3s List<int>,
+    exts List<int>,
+    arena List<int>,
+    offs List<int>
+) Str {
+    let bb = body_id * 12
+    let lstart = bodies.get(bb + 2)
+    let lcnt = bodies.get(bb + 3)
+    let estart = bodies.get(bb + 6)
+    let eidx = estart + eid
+    let etid = expr_tid(exprs, eidx)
+    let eop = expr_op(exprs, eidx)
+    let a1 = expr_a1(exprs, expr_a12, eidx)
+    let a2 = expr_a2(exprs, expr_a12, eidx)
+    let a3 = expr_a3(exprs, expr_a3s, eidx)
+    let psid = expr_psid(exprs, expr_a3s, eidx)
+
+    if (eop == op_create_closure()) {
+        let callee_did = a1
+        let cap_cnt = a2
+        let callee_path = def_rust_path(callee_did, entry_def, mods, defs, arena, offs)
+        var cap_ids = List<int>.new()
+        if (cap_cnt > 0) {
+            parse_int_csv(strtab_get(arena, offs, psid), cap_ids)
+        }
+        let ctb = etid * 6
+        let pstart = types.get(ctb + 4)
+        let pcnt = types.get(ctb + 5)
+        var out = "{ "
+        var ci = 0
+        for (ci < cap_ids.len()) {
+            let clid = cap_ids.get(ci)
+            let lb = (lstart + clid) * 5
+            let role = locals.get(lb + 1)
+            let lflags = locals.get(lb + 3)
+            let lname = local_rust_name(lstart, lcnt, clid, locals, arena, offs)
+            var ce = lname.clone() + ".as_ref().ok_or(crate::aa2r_rt::Aa2rTrap::VariantBranch)?.clone()"
+            if (role == lr_param() || role == lr_capture()) {
+                if ((lflags / 2) % 2 == 1) {
+                    ce = "(*" + lname + ").clone()"
+                } else {
+                    ce = lname + ".clone()"
+                }
+            }
+            out = out + "let __c" + from_int(ci) + " = " + ce + "; "
+            ci = ci + 1
+        }
+        var pdecl = ""
+        var pcall = ""
+        ci = 0
+        for (ci < cap_ids.len()) {
+            if (ci > 0) { pcall = pcall + ", " }
+            pcall = pcall + "__c" + from_int(ci) + ".clone()"
+            ci = ci + 1
+        }
+        var pi = 0
+        for (pi < pcnt) {
+            if (pi > 0) { pdecl = pdecl + ", " }
+            let ptid = type_items.get((pstart + pi) * 2 + 1)
+            pdecl = pdecl + "__p" + from_int(pi) + ": " + type_name_rust(ptid, mods, types, type_items, arena, offs)
+            if (pcall.len() > 0) { pcall = pcall + ", " }
+            pcall = pcall + "__p" + from_int(pi)
+            pi = pi + 1
+        }
+        out = out + "crate::aa2r_rt::Aa2rFn" + from_int(pcnt) + "(std::rc::Rc::new(move |" + pdecl + "| { " + callee_path + "(" + pcall + ") })) }"
+        return out
+    }
+    if (eop == op_call_closure()) {
+        let callee_e = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        var arg_ids = List<int>.new()
+        if (a2 > 0) {
+            parse_int_csv(strtab_get(arena, offs, psid), arg_ids)
+        }
+        var out = "{ let __cf = " + callee_e + "; "
+        var i = 0
+        for (i < arg_ids.len()) {
+            let ae = emit_expr(body_id, arg_ids.get(i), entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+            out = out + "let __a" + from_int(i) + " = " + ae + "; "
+            i = i + 1
+        }
+        var call = "(__cf.0)("
+        i = 0
+        for (i < arg_ids.len()) {
+            if (i > 0) { call = call + ", " }
+            call = call + "__a" + from_int(i)
+            i = i + 1
+        }
+        call = call + ")"
+        return out + wrap_fallible(call, prot_row, body_id, bodies, locals, exts, arena, offs) + " }"
+    }
+    if (eop == op_closure_clone()) {
+        let sub = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        return "(" + sub + ").clone()"
+    }
+    if (eop == op_array_new()) {
+        var elem_ids = List<int>.new()
+        if (a2 > 0) {
+            parse_int_csv(strtab_get(arena, offs, psid), elem_ids)
+        }
+        var out = "std::rc::Rc::new(std::cell::RefCell::new(vec!["
+        var i = 0
+        for (i < elem_ids.len()) {
+            if (i > 0) { out = out + ", " }
+            out = out + emit_expr(body_id, elem_ids.get(i), entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+            i = i + 1
+        }
+        return out + "]))"
+    }
+    if (eop == op_list_same_ref()) {
+        let lhs = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        let rhs = emit_expr(body_id, a2, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        return "crate::aa2r_rt::list_same_ref(&(" + lhs + "), &(" + rhs + "))"
+    }
+    if (eop == op_nil_lit()) {
+        return "()"
+    }
+    if (eop == op_global_get()) {
+        let gmod = global_mod_by_id(a1, exts)
+        return mod_path_prefix(gmod, mods, arena, offs) + "aa2r_gget_" + from_int(a1) + "()"
+    }
+    if (eop == op_ffi_call()) {
+        let fid = a1
+        let argc = a2
+        var arg_ids = List<int>.new()
+        if (argc > 0) {
+            parse_int_csv(strtab_get(arena, offs, psid), arg_ids)
+        }
+        var call = "crate::aa2r_ffi::ffi_call_" + from_int(fid) + "("
+        var i = 0
+        for (i < arg_ids.len()) {
+            if (i > 0) { call = call + ", " }
+            let aeid = arg_ids.get(i)
+            let is_href = ffi_param_is_handle_ref(fid, i, exts, arena, offs)
+            if (is_href && expr_op(exprs, estart + aeid) == op_read_local()) {
+                let lid = expr_a1(exprs, expr_a12, estart + aeid)
+                let lb = (lstart + lid) * 5
+                let role = locals.get(lb + 1)
+                let lname = local_rust_name(lstart, lcnt, lid, locals, arena, offs)
+                if (role == lr_param() || role == lr_capture()) {
+                    call = call + "&" + lname
+                } else {
+                    call = call + lname + ".as_ref().ok_or(crate::aa2r_rt::Aa2rTrap::VariantBranch)?"
+                }
+            } else {
+                let ae = emit_expr(body_id, aeid, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+                if (is_href) { call = call + "&(" + ae + ")" } else { call = call + ae }
+            }
+            i = i + 1
+        }
+        call = call + ")"
+        return wrap_fallible(call, prot_row, body_id, bodies, locals, exts, arena, offs)
+    }
+    if (eop == op_age_spawn()) {
+        return "crate::aa2r_age::spawn_" + from_int(a1) + "()"
+    }
+    if (eop == op_age_dispatch()) {
+        let cid = a1
+        let inst_e = emit_expr(body_id, a2, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        let cname = age_comp_name_by_id(cid, exts, arena, offs)
+        let mname = strtab_get(arena, offs, psid)
+        var msg_expr = "crate::aa2r_age::" + cname + "Msg::" + mname
+        if (a3 >= 0) {
+            let arg_e = emit_expr(body_id, a3, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+            msg_expr = msg_expr + "(" + arg_e + ")"
+        }
+        if (types.get(etid * 6) == tk_i32()) {
+            return "(match crate::aa2r_age::dispatch_" + from_int(cid) + "(" + inst_e + ", " + msg_expr + ") { Ok(()) => 0i32, Err(_) => -1i32 })"
+        }
+        return "crate::aa2r_age::dispatch_" + from_int(cid) + "(" + inst_e + ", " + msg_expr + ")"
+    }
+    if (eop == op_age_get()) {
+        let cid = a1
+        let inst_e = emit_expr(body_id, a2, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        let fname = strtab_get(arena, offs, psid)
+        let call = "crate::aa2r_age::get_" + from_int(cid) + "_" + fname + "(" + inst_e + ")"
+        return wrap_fallible(call, prot_row, body_id, bodies, locals, exts, arena, offs)
+    }
+    if (eop == op_slice_view()) {
+        let xs = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        let s_e = emit_expr(body_id, a2, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        let e_e = emit_expr(body_id, a3, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        let call = "crate::aa2r_rt::slice_view(&(" + xs + "), " + s_e + ", " + e_e + ")"
+        return wrap_fallible(call, prot_row, body_id, bodies, locals, exts, arena, offs)
+    }
+    if (eop == op_slice_len()) {
+        let sl = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        return "crate::aa2r_rt::slice_len(&(" + sl + "))"
+    }
+    if (eop == op_slice_get()) {
+        let sl = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        let idx = emit_expr(body_id, a2, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        let call = "crate::aa2r_rt::slice_get(&(" + sl + "), " + idx + ")"
+        return wrap_fallible(call, prot_row, body_id, bodies, locals, exts, arena, offs)
+    }
+    return "()"
+}
+
+fn emit_expr(
+    body_id int,
+    eid int,
+    entry_def int,
+    prot_row int,
+    mods List<int>,
+    types List<int>,
+    type_items List<int>,
+    defs List<int>,
+    bodies List<int>,
+    locals List<int>,
+    exprs List<int>,
+    expr_a12 List<int>,
+    expr_a3s List<int>,
+    exts List<int>,
     arena List<int>,
     offs List<int>
 ) Str {
@@ -566,13 +981,13 @@ fn emit_expr(
     let lcnt = bodies.get(bb + 3)
     let estart = bodies.get(bb + 6)
 
-    let eb = (estart + eid) * 6
-    let etid = exprs.get(eb)
-    let eop = exprs.get(eb + 1)
-    let a1 = exprs.get(eb + 2)
-    let a2 = exprs.get(eb + 3)
-    let a3 = exprs.get(eb + 4)
-    let psid = exprs.get(eb + 5)
+    let eidx = estart + eid
+    let etid = expr_tid(exprs, eidx)
+    let eop = expr_op(exprs, eidx)
+    let a1 = expr_a1(exprs, expr_a12, eidx)
+    let a2 = expr_a2(exprs, expr_a12, eidx)
+    let a3 = expr_a3(exprs, expr_a3s, eidx)
+    let psid = expr_psid(exprs, expr_a3s, eidx)
 
     if (eop == op_const_i32()) {
         if (a1 == -2147483647 - 1) { return "i32::MIN" }
@@ -599,11 +1014,16 @@ fn emit_expr(
         let role = locals.get(lb + 1)
         let lflags = locals.get(lb + 3)
         let lname = local_rust_name(lstart, lcnt, a1, locals, arena, offs)
-        if (role == lr_param()) {
+        let non_clone = is_non_clone_type(etid, types, type_items)
+        if (role == lr_param() || role == lr_capture()) {
             if ((lflags / 2) % 2 == 1) {
                 return "(*" + lname + ").clone()"
             }
+            if (non_clone) { return lname }
             return lname + ".clone()"
+        }
+        if (non_clone) {
+            return lname + ".take().ok_or(crate::aa2r_rt::Aa2rTrap::VariantBranch)?"
         }
         return lname + ".as_ref().ok_or(crate::aa2r_rt::Aa2rTrap::VariantBranch)?.clone()"
     }
@@ -621,23 +1041,23 @@ fn emit_expr(
         return lname + ".as_mut().ok_or(crate::aa2r_rt::Aa2rTrap::VariantBranch)?"
     }
     if (eop == op_binary()) {
-        let lhs = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
-        let rhs = emit_expr(body_id, a2, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let lhs = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        let rhs = emit_expr(body_id, a2, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
         let op_name = strtab_get(arena, offs, psid)
-        return emit_binary_op(op_name, lhs, rhs)
+        return emit_binary_op(op_name, lhs, rhs, prot_row, body_id, bodies, locals, exts, arena, offs)
     }
     if (eop == op_unary()) {
-        let sub = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let sub = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
         let op_name = strtab_get(arena, offs, psid)
         if (op_name == "not_bool") { return "(!(" + sub + "))" }
-        if (op_name == "neg_i32") { return "crate::aa2r_rt::checked_neg_i32(" + sub + ")?" }
-        if (op_name == "neg_i64") { return "crate::aa2r_rt::checked_neg_i64(" + sub + ")?" }
-        if (op_name == "neg_i8") { return "crate::aa2r_rt::checked_neg_i8(" + sub + ")?" }
+        if (op_name == "neg_i32") { return wrap_fallible("crate::aa2r_rt::checked_neg_i32(" + sub + ")", prot_row, body_id, bodies, locals, exts, arena, offs) }
+        if (op_name == "neg_i64") { return wrap_fallible("crate::aa2r_rt::checked_neg_i64(" + sub + ")", prot_row, body_id, bodies, locals, exts, arena, offs) }
+        if (op_name == "neg_i8") { return wrap_fallible("crate::aa2r_rt::checked_neg_i8(" + sub + ")", prot_row, body_id, bodies, locals, exts, arena, offs) }
         return "(-(" + sub + "))"
     }
     if (eop == op_logical()) {
-        let lhs = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
-        let rhs = emit_expr(body_id, a2, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let lhs = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        let rhs = emit_expr(body_id, a2, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
         let op_name = strtab_get(arena, offs, psid)
         if (op_name == "and") {
             return "(if " + lhs + " { " + rhs + " } else { false })"
@@ -645,12 +1065,12 @@ fn emit_expr(
         return "(if " + lhs + " { true } else { " + rhs + " })"
     }
     if (eop == op_cast()) {
-        let src_tid = exprs.get((estart + a1) * 6)
+        let src_tid = expr_tid(exprs, estart + a1)
         let src_w = scalar_word_of_type(src_tid, types)
         let dst_w = strtab_get(arena, offs, psid)
-        let sub = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let sub = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
         if (src_w == dst_w) { return sub }
-        return "crate::aa2r_rt::cast_" + src_w + "_to_" + dst_w + "(" + sub + ")?"
+        return wrap_fallible("crate::aa2r_rt::cast_" + src_w + "_to_" + dst_w + "(" + sub + ")", prot_row, body_id, bodies, locals, exts, arena, offs)
     }
     if (eop == op_call()) {
         let callee_did = a1
@@ -666,27 +1086,23 @@ fn emit_expr(
         }
         if (dk == dk_intrinsic()) {
             let sym = strtab_get(arena, offs, defs.get(callee_did * 6 + 2))
-            var arg0 = "()"
-            if (eval_ids.len() > 0) {
-                arg0 = emit_expr(body_id, eval_ids.get(0), entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
-            }
-            return emit_intrinsic_call(sym, etid, arg0, types)
+            return emit_multi_arg_intrinsic(sym, etid, eval_ids, slots, arg_idxs, body_id, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
         }
         let callee_path = def_rust_path(callee_did, entry_def, mods, defs, arena, offs)
         if (argc == 0) {
-            return callee_path + "()?"
+            return wrap_fallible(callee_path + "()", prot_row, body_id, bodies, locals, exts, arena, offs)
         }
         var out = "{ "
         var i = 0
         for (i < eval_ids.len()) {
-            let ae = emit_expr(body_id, eval_ids.get(i), entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+            let ae = emit_expr(body_id, eval_ids.get(i), entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
             out = out + "let __a" + from_int(i) + " = " + ae + "; "
             i = i + 1
         }
-        out = out + callee_path + "("
+        var call = callee_path + "("
         var p = 0
         for (p < argc) {
-            if (p > 0) { out = out + ", " }
+            if (p > 0) { call = call + ", " }
             var found_arg = p
             var bi = 0
             for (bi < slots.len()) {
@@ -696,58 +1112,64 @@ fn emit_expr(
                 }
                 bi = bi + 1
             }
-            out = out + "__a" + from_int(found_arg)
+            call = call + "__a" + from_int(found_arg)
             p = p + 1
         }
-        return out + ")? }"
+        call = call + ")"
+        return out + wrap_fallible(call, prot_row, body_id, bodies, locals, exts, arena, offs) + " }"
     }
     if (eop == op_text_len()) {
-        let sub = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let sub = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
         return "crate::aa2r_rt::text_len(&(" + sub + "))"
     }
     if (eop == op_text_len_bytes()) {
-        let sub = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let sub = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
         return "crate::aa2r_rt::text_len_bytes(&(" + sub + "))"
     }
     if (eop == op_text_char_at()) {
-        let sub = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
-        let idx = emit_expr(body_id, a2, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
-        return "crate::aa2r_rt::text_char_at(&(" + sub + "), " + idx + ")?"
+        let sub = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        let idx = emit_expr(body_id, a2, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        return wrap_fallible("crate::aa2r_rt::text_char_at(&(" + sub + "), " + idx + ")", prot_row, body_id, bodies, locals, exts, arena, offs)
     }
     if (eop == op_text_slice()) {
-        let sub = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
-        let st = emit_expr(body_id, a2, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
-        let en = emit_expr(body_id, a3, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
-        return "crate::aa2r_rt::text_slice(&(" + sub + "), " + st + ", " + en + ")?"
+        let sub = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        let st = emit_expr(body_id, a2, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        let en = emit_expr(body_id, a3, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        return wrap_fallible("crate::aa2r_rt::text_slice(&(" + sub + "), " + st + ", " + en + ")", prot_row, body_id, bodies, locals, exts, arena, offs)
     }
     if (eop == op_text_concat()) {
-        let lhs = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
-        let rhs = emit_expr(body_id, a2, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let lhs = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        let rhs = emit_expr(body_id, a2, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
         return "crate::aa2r_rt::text_concat(&(" + lhs + "), &(" + rhs + "))"
     }
-    if (eop == op_text_clone() || eop == op_text_to_owned() || eop == op_text_to_borrowed() || eop == op_borrow_view() || eop == op_owned_clone() || eop == op_move()) {
-        let sub = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+    if (eop == op_move()) {
+        let sub = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        if (is_non_clone_type(etid, types, type_items)) { return sub }
+        return "(" + sub + ").clone()"
+    }
+    if (eop == op_text_clone() || eop == op_text_to_owned() || eop == op_text_to_borrowed() || eop == op_borrow_view() || eop == op_owned_clone()) {
+        let sub = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
         return "(" + sub + ").clone()"
     }
     if (eop == op_record_clone()) {
-        let sub = emit_expr(body_id, a2, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let sub = emit_expr(body_id, a2, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
         return "(" + sub + ").clone()"
     }
     if (eop == op_text_display()) {
-        let sub = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let sub = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
         return "crate::aa2r_rt::text_display(&(" + sub + "))"
     }
     if (eop == op_text_from_char()) {
-        let sub = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let sub = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
         return "(" + sub + ").to_string()"
     }
     if (eop == op_char_to_cp()) {
-        let sub = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let sub = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
         return "((" + sub + ") as u32 as i32)"
     }
     if (eop == op_char_from_cp()) {
-        let sub = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
-        return "crate::aa2r_rt::char_from_cp(" + sub + ")?"
+        let sub = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        return wrap_fallible("crate::aa2r_rt::char_from_cp(" + sub + ")", prot_row, body_id, bodies, locals, exts, arena, offs)
     }
     if (eop == op_record_ctor()) {
         let rtid = a1
@@ -765,7 +1187,7 @@ fn emit_expr(
         var out = "{ "
         var i = 0
         for (i < eval_ids.len()) {
-            let fe = emit_expr(body_id, eval_ids.get(i), entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+            let fe = emit_expr(body_id, eval_ids.get(i), entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
             out = out + "let __f" + from_int(i) + " = " + fe + "; "
             i = i + 1
         }
@@ -789,8 +1211,8 @@ fn emit_expr(
         return out + " } }"
     }
     if (eop == op_field_get()) {
-        let base_e = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
-        let base_tid = exprs.get((estart + a1) * 6)
+        let base_e = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        let base_tid = expr_tid(exprs, estart + a1)
         let path_csv = strtab_get(arena, offs, psid)
         let fchain = field_path_expr(base_tid, path_csv, types, type_items, arena, offs)
         return "(" + base_e + ")" + fchain + ".clone()"
@@ -801,38 +1223,38 @@ fn emit_expr(
         return "crate::aa2r_rt::list_new::<" + elem_ty + ">()"
     }
     if (eop == op_list_len()) {
-        let xs = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let xs = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
         return "crate::aa2r_rt::list_len(&(" + xs + "))"
     }
     if (eop == op_list_push()) {
-        let xs = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
-        let v = emit_expr(body_id, a2, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let xs = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        let v = emit_expr(body_id, a2, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
         return "crate::aa2r_rt::list_push(&(" + xs + "), " + v + ")"
     }
     if (eop == op_list_get()) {
-        let xs = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
-        let idx = emit_expr(body_id, a2, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
-        return "crate::aa2r_rt::list_get(&(" + xs + "), " + idx + ")?"
+        let xs = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        let idx = emit_expr(body_id, a2, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        return wrap_fallible("crate::aa2r_rt::list_get(&(" + xs + "), " + idx + ")", prot_row, body_id, bodies, locals, exts, arena, offs)
     }
     if (eop == op_list_set()) {
-        let xs = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
-        let idx = emit_expr(body_id, a2, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
-        let v = emit_expr(body_id, a3, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
-        return "crate::aa2r_rt::list_set(&(" + xs + "), " + idx + ", " + v + ")?"
+        let xs = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        let idx = emit_expr(body_id, a2, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        let v = emit_expr(body_id, a3, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        return wrap_fallible("crate::aa2r_rt::list_set(&(" + xs + "), " + idx + ", " + v + ")", prot_row, body_id, bodies, locals, exts, arena, offs)
     }
     if (eop == op_list_remove()) {
-        let xs = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
-        let idx = emit_expr(body_id, a2, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
-        return "crate::aa2r_rt::list_remove(&(" + xs + "), " + idx + ")?"
+        let xs = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        let idx = emit_expr(body_id, a2, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        return wrap_fallible("crate::aa2r_rt::list_remove(&(" + xs + "), " + idx + ")", prot_row, body_id, bodies, locals, exts, arena, offs)
     }
     if (eop == op_list_insert()) {
-        let xs = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
-        let idx = emit_expr(body_id, a2, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
-        let v = emit_expr(body_id, a3, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
-        return "crate::aa2r_rt::list_insert(&(" + xs + "), " + idx + ", " + v + ")?"
+        let xs = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        let idx = emit_expr(body_id, a2, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        let v = emit_expr(body_id, a3, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        return wrap_fallible("crate::aa2r_rt::list_insert(&(" + xs + "), " + idx + ", " + v + ")", prot_row, body_id, bodies, locals, exts, arena, offs)
     }
     if (eop == op_list_clear()) {
-        let xs = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let xs = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
         return "crate::aa2r_rt::list_clear(&(" + xs + "))"
     }
     if (eop == op_variant_ctor()) {
@@ -849,34 +1271,42 @@ fn emit_expr(
             if (ptid < 0) {
                 return "Option::None::<" + option_inner_rust(vtid, mods, types, type_items, arena, offs) + ">"
             }
-            let pv = emit_expr(body_id, pay_eid, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+            let pv = emit_expr(body_id, pay_eid, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
             return "Option::Some(" + pv + ")"
         }
         if (vsub == vk_result()) {
-            let pv = emit_expr(body_id, pay_eid, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+            let pv = emit_expr(body_id, pay_eid, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
             return "{ let __r: " + vty + " = Result::" + aname + "(" + pv + "); __r }"
         }
         if (ptid < 0) {
             return vty + "::" + escape_ident(aname)
         }
-        let pv = emit_expr(body_id, pay_eid, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let pv = emit_expr(body_id, pay_eid, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
         return vty + "::" + escape_ident(aname) + "(" + pv + ")"
     }
     if (eop == op_variant_guard()) {
-        let root_e = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
-        let vtid = exprs.get((estart + a1) * 6)
+        let vtid = expr_tid(exprs, estart + a1)
         let disc = a2
         let pat = variant_arm_pattern(vtid, disc, false, mods, types, type_items, arena, offs)
+        if (is_non_clone_type(vtid, types, type_items) && expr_op(exprs, estart + a1) == op_read_local()) {
+            let lid = expr_a1(exprs, expr_a12, estart + a1)
+            let lname = local_rust_name(lstart, lcnt, lid, locals, arena, offs)
+            return "(match " + lname + ".as_ref().ok_or(crate::aa2r_rt::Aa2rTrap::VariantBranch)? { " + pat + " => true, _ => false })"
+        }
+        let root_e = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
         return "(match &(" + root_e + ") { " + pat + " => true, _ => false })"
     }
     if (eop == op_variant_project()) {
-        let root_e = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
-        let vtid = exprs.get((estart + a1) * 6)
+        let vtid = expr_tid(exprs, estart + a1)
         let disc = a2
         let pat = variant_arm_pattern(vtid, disc, true, mods, types, type_items, arena, offs)
+        let root_e = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+        if (is_non_clone_type(vtid, types, type_items)) {
+            return "(match (" + root_e + ") { " + pat + " => __p, _ => return Err(crate::aa2r_rt::Aa2rTrap::VariantBranch) })"
+        }
         return "(match &(" + root_e + ") { " + pat + " => __p.clone(), _ => return Err(crate::aa2r_rt::Aa2rTrap::VariantBranch) })"
     }
-    return "()"
+    return emit_ext_expr(body_id, eid, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
 }
 
 fn option_inner_rust(vtid int, mods List<int>, types List<int>, type_items List<int>, arena List<int>, offs List<int>) Str {
@@ -933,6 +1363,7 @@ fn emit_block(
     blk_id int,
     depth int,
     entry_def int,
+    prot_row int,
     mods List<int>,
     types List<int>,
     type_items List<int>,
@@ -941,8 +1372,11 @@ fn emit_block(
     locals List<int>,
     places List<int>,
     exprs List<int>,
+    expr_a12 List<int>,
+    expr_a3s List<int>,
     blocks List<int>,
     stmts List<int>,
+    exts List<int>,
     arena List<int>,
     offs List<int>
 ) Str {
@@ -964,18 +1398,18 @@ fn emit_block(
         let a3 = stmts.get(sb + 3)
 
         if (sop == st_let()) {
-            let val = emit_expr(body_id, a2, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+            let val = emit_expr(body_id, a2, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
             let lb = (lstart + a1) * 5
             let role = locals.get(lb + 1)
             let lname = local_rust_name(lstart, lcnt, a1, locals, arena, offs)
-            if (role == lr_param()) {
+            if (role == lr_param() || role == lr_capture()) {
                 out = out + ind + lname + " = " + val + ";\n"
             } else {
                 out = out + ind + lname + " = Some(" + val + ");\n"
             }
         }
         if (sop == st_assign()) {
-            let val = emit_expr(body_id, a2, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+            let val = emit_expr(body_id, a2, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
             let pb = (pstart + a1) * 4
             let ploc = places.get(pb)
             let psid = places.get(pb + 3)
@@ -985,7 +1419,7 @@ fn emit_block(
             let lflags = locals.get(lb + 3)
             let lname = local_rust_name(lstart, lcnt, ploc, locals, arena, offs)
             if (psid < 0) {
-                if (role == lr_param()) {
+                if (role == lr_param() || role == lr_capture()) {
                     if ((lflags / 2) % 2 == 1) {
                         out = out + ind + "*" + lname + " = " + val + ";\n"
                     } else {
@@ -996,7 +1430,7 @@ fn emit_block(
                 }
             } else {
                 let fchain = field_path_expr(ltid, strtab_get(arena, offs, psid), types, type_items, arena, offs)
-                if (role == lr_param()) {
+                if (role == lr_param() || role == lr_capture()) {
                     if ((lflags / 2) % 2 == 1) {
                         out = out + ind + "(*" + lname + ")" + fchain + " = " + val + ";\n"
                     } else {
@@ -1009,26 +1443,28 @@ fn emit_block(
             }
         }
         if (sop == st_eval()) {
-            let val = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+            let val = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
             out = out + ind + "let _ = " + val + ";\n"
         }
         if (sop == st_return()) {
-            let val = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+            let val = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
             out = out + ind + "return Ok(" + val + ");\n"
         }
         if (sop == st_if()) {
-            let cond = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+            let cond = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
             out = out + ind + "if " + cond + " {\n"
-            out = out + emit_block(body_id, a2, depth + 1, entry_def, mods, types, type_items, defs, bodies, locals, places, exprs, blocks, stmts, arena, offs)
+            out = out + emit_block(body_id, a2, depth + 1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, places, exprs, expr_a12, expr_a3s, blocks, stmts, exts, arena, offs)
             if (a3 >= 0) {
                 out = out + ind + "} else {\n"
-                out = out + emit_block(body_id, a3, depth + 1, entry_def, mods, types, type_items, defs, bodies, locals, places, exprs, blocks, stmts, arena, offs)
+                out = out + emit_block(body_id, a3, depth + 1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, places, exprs, expr_a12, expr_a3s, blocks, stmts, exts, arena, offs)
             }
             out = out + ind + "}\n"
         }
         if (sop == st_loop()) {
+            var inner_prot = prot_row
+            if (a3 > 0) { inner_prot = a3 - 1 }
             out = out + ind + "'aa2r_loop_" + from_int(a1) + ": loop {\n"
-            out = out + emit_block(body_id, a2, depth + 1, entry_def, mods, types, type_items, defs, bodies, locals, places, exprs, blocks, stmts, arena, offs)
+            out = out + emit_block(body_id, a2, depth + 1, entry_def, inner_prot, mods, types, type_items, defs, bodies, locals, places, exprs, expr_a12, expr_a3s, blocks, stmts, exts, arena, offs)
             out = out + ind + "}\n"
         }
         if (sop == st_break()) {
@@ -1038,13 +1474,55 @@ fn emit_block(
             out = out + ind + "continue 'aa2r_loop_" + from_int(a1) + ";\n"
         }
         if (sop == st_fail()) {
-            let val = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
-            out = out + ind + "let _ = " + val + ";\n"
-            out = out + ind + "return Err(crate::aa2r_rt::Aa2rTrap::LangError);\n"
+            let val = emit_expr(body_id, a1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+            if (prot_row >= 0 && exts.get(prot_row * 8) == ext_tag_loop_unwind()) {
+                let pb = prot_row * 8
+                let lid = exts.get(pb + 2)
+                let kname = local_rust_name(lstart, lcnt, exts.get(pb + 3), locals, arena, offs)
+                let mname = local_rust_name(lstart, lcnt, exts.get(pb + 4), locals, arena, offs)
+                out = out + ind + kname + " = Some(4i32);\n"
+                out = out + ind + mname + " = Some(" + val + ");\n"
+                out = out + ind + "break 'aa2r_loop_" + from_int(lid) + ";\n"
+            } else {
+                if (prot_row >= 0 && exts.get(prot_row * 8) == ext_tag_try()) {
+                    out = out + ind + "__aa2r_try_err_" + from_int(prot_row) + " = Some(" + val + ");\n"
+                    out = out + ind + "break 'aa2r_try_" + from_int(prot_row) + ";\n"
+                } else {
+                    out = out + ind + "return Err(crate::aa2r_rt::Aa2rTrap::LangError(" + val + "));\n"
+                }
+            }
         }
         if (sop == st_drop()) {
-            // Rust drops owned values deterministically at scope exit
             out = out + ind + "// explicit drop local " + from_int(a1) + "\n"
+        }
+        if (sop == st_global_set()) {
+            let val = emit_expr(body_id, a2, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, exprs, expr_a12, expr_a3s, exts, arena, offs)
+            let gmod = global_mod_by_id(a1, exts)
+            out = out + ind + mod_path_prefix(gmod, mods, arena, offs) + "aa2r_gset_" + from_int(a1) + "(" + val + ");\n"
+        }
+        if (sop == st_try()) {
+            let tb = a1 * 8
+            let try_b = exts.get(tb + 2)
+            let catch_b = exts.get(tb + 3)
+            let fin_b = exts.get(tb + 4)
+            let err_l = exts.get(tb + 5)
+            out = out + ind + "let mut __aa2r_try_err_" + from_int(a1) + ": Option<String> = None;\n"
+            out = out + ind + "'aa2r_try_" + from_int(a1) + ": loop {\n"
+            out = out + emit_block(body_id, try_b, depth + 1, entry_def, a1, mods, types, type_items, defs, bodies, locals, places, exprs, expr_a12, expr_a3s, blocks, stmts, exts, arena, offs)
+            out = out + ind + "    break 'aa2r_try_" + from_int(a1) + ";\n"
+            out = out + ind + "}\n"
+            if (catch_b >= 0) {
+                out = out + ind + "if let Some(__try_e) = __aa2r_try_err_" + from_int(a1) + " {\n"
+                if (err_l >= 0) {
+                    let elname = local_rust_name(lstart, lcnt, err_l, locals, arena, offs)
+                    out = out + ind + "    " + elname + " = Some(__try_e);\n"
+                }
+                out = out + emit_block(body_id, catch_b, depth + 1, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, places, exprs, expr_a12, expr_a3s, blocks, stmts, exts, arena, offs)
+                out = out + ind + "}\n"
+            }
+            if (fin_b >= 0) {
+                out = out + emit_block(body_id, fin_b, depth, entry_def, prot_row, mods, types, type_items, defs, bodies, locals, places, exprs, expr_a12, expr_a3s, blocks, stmts, exts, arena, offs)
+            }
         }
         si = si + 1
     }
@@ -1066,8 +1544,11 @@ fn emit_function(
     locals List<int>,
     places List<int>,
     exprs List<int>,
+    expr_a12 List<int>,
+    expr_a3s List<int>,
     blocks List<int>,
     stmts List<int>,
+    exts List<int>,
     arena List<int>,
     offs List<int>
 ) Str {
@@ -1082,24 +1563,43 @@ fn emit_function(
     let fn_name = def_rust_name(def_id, entry_def, defs, arena, offs)
     let ret_ty = type_name_rust(ret_tid, mods, types, type_items, arena, offs)
 
-    // Collect param count and render params sorted by param_idx
+    // Collect capture count and param count
+    var cap_count = 0
     var param_count = 0
     var li = 0
     for (li < lcnt) {
-        if (locals.get((lstart + li) * 5 + 1) == lr_param()) {
-            param_count = param_count + 1
-        }
+        let r = locals.get((lstart + li) * 5 + 1)
+        if (r == lr_capture()) { cap_count = cap_count + 1 }
+        if (r == lr_param()) { param_count = param_count + 1 }
         li = li + 1
     }
 
     var sig = "pub fn " + fn_name + "("
+    var emitted_p = 0
+    var c = 0
+    for (c < cap_count) {
+        var j = 0
+        for (j < lcnt) {
+            let lb = (lstart + j) * 5
+            if (locals.get(lb + 1) == lr_capture() && locals.get(lb + 2) == c) {
+                if (emitted_p > 0) { sig = sig + ", " }
+                let cty = type_name_rust(locals.get(lb), mods, types, type_items, arena, offs)
+                let cname = local_rust_name(lstart, lcnt, j, locals, arena, offs)
+                sig = sig + "mut " + cname + ": " + cty
+                emitted_p = emitted_p + 1
+                break
+            }
+            j = j + 1
+        }
+        c = c + 1
+    }
     var p = 0
     for (p < param_count) {
-        if (p > 0) { sig = sig + ", " }
         var j = 0
         for (j < lcnt) {
             let lb = (lstart + j) * 5
             if (locals.get(lb + 1) == lr_param() && locals.get(lb + 2) == p) {
+                if (emitted_p > 0) { sig = sig + ", " }
                 let pty = type_name_rust(locals.get(lb), mods, types, type_items, arena, offs)
                 let pflags = locals.get(lb + 3)
                 let pname = local_rust_name(lstart, lcnt, j, locals, arena, offs)
@@ -1108,6 +1608,7 @@ fn emit_function(
                 } else {
                     sig = sig + "mut " + pname + ": " + pty
                 }
+                emitted_p = emitted_p + 1
                 break
             }
             j = j + 1
@@ -1120,7 +1621,8 @@ fn emit_function(
     var bi = 0
     for (bi < lcnt) {
         let lb = (lstart + bi) * 5
-        if (locals.get(lb + 1) != lr_param()) {
+        let role = locals.get(lb + 1)
+        if (role != lr_param() && role != lr_capture()) {
             let lty = type_name_rust(locals.get(lb), mods, types, type_items, arena, offs)
             let lname = local_rust_name(lstart, lcnt, bi, locals, arena, offs)
             out = out + "    let mut " + lname + ": Option<" + lty + "> = None;\n"
@@ -1128,12 +1630,49 @@ fn emit_function(
         bi = bi + 1
     }
 
-    out = out + emit_block(bid, entry_blk, 1, entry_def, mods, types, type_items, defs, bodies, locals, places, exprs, blocks, stmts, arena, offs)
+    out = out + emit_block(bid, entry_blk, 1, entry_def, -1, mods, types, type_items, defs, bodies, locals, places, exprs, expr_a12, expr_a3s, blocks, stmts, exts, arena, offs)
 
     if (types.get(ret_tid * 6) == tk_unit()) {
         out = out + "    Ok(())\n"
     }
     out = out + "}\n\n"
+    return out
+}
+
+fn emit_module_globals(
+    mod_id int,
+    mods List<int>,
+    types List<int>,
+    type_items List<int>,
+    exts List<int>,
+    arena List<int>,
+    offs List<int>
+) Str {
+    var out = ""
+    let n = exts.len() / 8
+    var i = 0
+    for (i < n) {
+        let eb = i * 8
+        if (exts.get(eb) == ext_tag_global() && exts.get(eb + 2) == mod_id) {
+            let gid = exts.get(eb + 1)
+            let gtid = exts.get(eb + 4)
+            let ik = exts.get(eb + 5)
+            let ival = strtab_get(arena, offs, exts.get(eb + 6))
+            let gty = type_name_rust(gtid, mods, types, type_items, arena, offs)
+            var init_rs = ival.clone()
+            if (ik == 2) { init_rs = rust_str_literal(ival) + ".to_string()" }
+            if (ik == 3) {
+                let etid = types.get(gtid * 6 + 3)
+                init_rs = "crate::aa2r_rt::list_new::<" + type_name_rust(etid, mods, types, type_items, arena, offs) + ">()"
+            }
+            out = out + "thread_local! {\n"
+            out = out + "    static AA2R_G_" + from_int(gid) + ": std::cell::RefCell<" + gty.clone() + "> = std::cell::RefCell::new(" + init_rs + ");\n"
+            out = out + "}\n"
+            out = out + "pub fn aa2r_gget_" + from_int(gid) + "() -> " + gty.clone() + " { AA2R_G_" + from_int(gid) + ".with(|c| c.borrow().clone()) }\n"
+            out = out + "pub fn aa2r_gset_" + from_int(gid) + "(v: " + gty + ") { AA2R_G_" + from_int(gid) + ".with(|c| *c.borrow_mut() = v); }\n\n"
+        }
+        i = i + 1
+    }
     return out
 }
 
@@ -1148,8 +1687,11 @@ pub fn emit_module_items(
     locals List<int>,
     places List<int>,
     exprs List<int>,
+    expr_a12 List<int>,
+    expr_a3s List<int>,
     blocks List<int>,
     stmts List<int>,
+    exts List<int>,
     arena List<int>,
     offs List<int>
 ) Str {
@@ -1208,12 +1750,15 @@ pub fn emit_module_items(
         ti = ti + 1
     }
 
-    // 3. Functions owned by this module
+    // 3. Module globals owned by this module
+    out = out + emit_module_globals(mod_id, mods, types, type_items, exts, arena, offs)
+
+    // 4. Functions owned by this module
     var di = 0
     for (di < num_defs) {
         let db = di * 6
         if (defs.get(db) == dk_fn() && defs.get(db + 1) == mod_id) {
-            out = out + emit_function(di, entry_def, mods, types, type_items, defs, bodies, locals, places, exprs, blocks, stmts, arena, offs)
+            out = out + emit_function(di, entry_def, mods, types, type_items, defs, bodies, locals, places, exprs, expr_a12, expr_a3s, blocks, stmts, exts, arena, offs)
         }
         di = di + 1
     }
@@ -1231,19 +1776,25 @@ pub fn emit_main_rs(
     locals List<int>,
     places List<int>,
     exprs List<int>,
+    expr_a12 List<int>,
+    expr_a3s List<int>,
     blocks List<int>,
     stmts List<int>,
+    exts List<int>,
     arena List<int>,
     offs List<int>
 ) Str {
     let num_mods = hdr.get(3)
     let entry_def = hdr.get(2)
+    let entry_mode = hdr.get(8)
     let entry_ret_tid = defs.get(entry_def * 6 + 4)
     let entry_ret_kind = types.get(entry_ret_tid * 6)
 
-    var out = "// Generated by AA2R (pure Auto Rust transpiler, PLAN-1499). Do not edit.\n"
+    var out = "// Generated by AA2R (pure Auto Rust transpiler, PLAN-1503). Do not edit.\n"
     out = out + "#![allow(unused_variables, unused_mut, unused_parens, dead_code, unreachable_code, unused_imports, non_snake_case, non_camel_case_types)]\n\n"
     out = out + "pub mod aa2r_rt;\n"
+    if (has_ffi_items(exts)) { out = out + "pub mod aa2r_ffi;\n" }
+    if (has_age_items(exts)) { out = out + "pub mod aa2r_age;\n" }
 
     var mi = 1
     for (mi < num_mods) {
@@ -1253,21 +1804,29 @@ pub fn emit_main_rs(
     }
     out = out + "\n"
 
-    out = out + emit_module_items(0, hdr, mods, types, type_items, defs, bodies, locals, places, exprs, blocks, stmts, arena, offs)
+    out = out + emit_module_items(0, hdr, mods, types, type_items, defs, bodies, locals, places, exprs, expr_a12, expr_a3s, blocks, stmts, exts, arena, offs)
 
     let entry_call = def_rust_path(entry_def, entry_def, mods, defs, arena, offs) + "()"
     out = out + "fn main() {\n"
     out = out + "    match " + entry_call + " {\n"
-    if (entry_ret_kind == tk_unit()) {
-        out = out + "        Ok(()) => {}\n"
+    if (entry_mode == 1) {
+        if (entry_ret_kind == tk_unit()) {
+            out = out + "        Ok(()) => {}\n"
+        } else {
+            out = out + "        Ok(code) => std::process::exit(code as i32),\n"
+        }
+        out = out + "        Err(t) => {\n"
+        out = out + "            eprintln!(\"trap:{}\", t.name());\n"
+        out = out + "            std::process::exit(101);\n"
+        out = out + "        }\n"
     } else {
-        if (entry_ret_kind == tk_str() || entry_ret_kind == tk_Str()) {
-            out = out + "        Ok(v) => println!(\"value:{}\", v),\n"
+        if (entry_ret_kind == tk_unit()) {
+            out = out + "        Ok(()) => {}\n"
         } else {
             out = out + "        Ok(v) => println!(\"value:{}\", v),\n"
         }
+        out = out + "        Err(t) => println!(\"trap:{}\", t.name()),\n"
     }
-    out = out + "        Err(t) => println!(\"trap:{}\", t.name()),\n"
     out = out + "    }\n"
     out = out + "}\n"
     return out
@@ -1284,15 +1843,18 @@ pub fn emit_submodule_rs(
     locals List<int>,
     places List<int>,
     exprs List<int>,
+    expr_a12 List<int>,
+    expr_a3s List<int>,
     blocks List<int>,
     stmts List<int>,
+    exts List<int>,
     arena List<int>,
     offs List<int>
 ) Str {
     let mname = strtab_get(arena, offs, mods.get(mod_id))
-    var out = "// Generated by AA2R (pure Auto Rust transpiler, PLAN-1499) — module `" + mname + "`.\n"
+    var out = "// Generated by AA2R (pure Auto Rust transpiler, PLAN-1503) — module `" + mname + "`.\n"
     out = out + "#![allow(unused_variables, unused_mut, unused_parens, dead_code, unreachable_code, unused_imports, non_snake_case, non_camel_case_types)]\n\n"
-    out = out + emit_module_items(mod_id, hdr, mods, types, type_items, defs, bodies, locals, places, exprs, blocks, stmts, arena, offs)
+    out = out + emit_module_items(mod_id, hdr, mods, types, type_items, defs, bodies, locals, places, exprs, expr_a12, expr_a3s, blocks, stmts, exts, arena, offs)
     return out
 }
 
@@ -1301,12 +1863,12 @@ pub fn emit_submodule_rs(
 // ---------------------------------------------------------------------------
 
 pub fn emit_runtime_rs() Str {
-    var out = "// AA2R pure-std offline runtime (PLAN-1499, zero external crates).\n"
+    var out = "// AA2R pure-std offline runtime (PLAN-1503, zero external crates).\n"
     out = out + "#![allow(dead_code, unused_variables)]\n"
     out = out + "use std::cell::RefCell;\n"
     out = out + "use std::rc::Rc;\n\n"
     out = out + "pub type Aa2rList<T> = Rc<RefCell<Vec<T>>>;\n\n"
-    out = out + "#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n"
+    out = out + "#[derive(Clone, Debug, PartialEq, Eq)]\n"
     out = out + "pub enum Aa2rTrap {\n"
     out = out + "    Overflow,\n"
     out = out + "    DivByZero,\n"
@@ -1317,10 +1879,10 @@ pub fn emit_runtime_rs() Str {
     out = out + "    TextIndex,\n"
     out = out + "    ListIndex,\n"
     out = out + "    VariantBranch,\n"
-    out = out + "    LangError,\n"
+    out = out + "    LangError(String),\n"
     out = out + "}\n\n"
     out = out + "impl Aa2rTrap {\n"
-    out = out + "    pub fn name(self) -> &'static str {\n"
+    out = out + "    pub fn name(&self) -> &'static str {\n"
     out = out + "        match self {\n"
     out = out + "            Aa2rTrap::Overflow => \"Overflow\",\n"
     out = out + "            Aa2rTrap::DivByZero => \"DivByZero\",\n"
@@ -1331,7 +1893,16 @@ pub fn emit_runtime_rs() Str {
     out = out + "            Aa2rTrap::TextIndex => \"TextIndex\",\n"
     out = out + "            Aa2rTrap::ListIndex => \"ListIndex\",\n"
     out = out + "            Aa2rTrap::VariantBranch => \"VariantBranch\",\n"
-    out = out + "            Aa2rTrap::LangError => \"LangError\",\n"
+    out = out + "            Aa2rTrap::LangError(_) => \"LangError\",\n"
+    out = out + "        }\n"
+    out = out + "    }\n"
+    out = out + "    pub fn is_catchable(&self) -> bool {\n"
+    out = out + "        matches!(self, Aa2rTrap::LangError(_) | Aa2rTrap::ListIndex | Aa2rTrap::TextIndex)\n"
+    out = out + "    }\n"
+    out = out + "    pub fn message(&self) -> String {\n"
+    out = out + "        match self {\n"
+    out = out + "            Aa2rTrap::LangError(m) => m.clone(),\n"
+    out = out + "            other => other.name().to_string(),\n"
     out = out + "        }\n"
     out = out + "    }\n"
     out = out + "}\n\n"
@@ -1404,6 +1975,20 @@ pub fn emit_runtime_rs() Str {
     out = out + "        pub fn $fn(v: $src) -> Result<$dst, Aa2rTrap> { Ok(v as $dst) }\n"
     out = out + "    };\n"
     out = out + "}\n"
+    out = out + "impl_try_cast!(cast_i8_to_u8, i8, u8);\n"
+    out = out + "impl_as_cast!(cast_i8_to_i32, i8, i32);\n"
+    out = out + "impl_try_cast!(cast_i8_to_u32, i8, u32);\n"
+    out = out + "impl_as_cast!(cast_i8_to_i64, i8, i64);\n"
+    out = out + "impl_try_cast!(cast_i8_to_u64, i8, u64);\n"
+    out = out + "impl_as_cast!(cast_i8_to_f32, i8, f32);\n"
+    out = out + "impl_as_cast!(cast_i8_to_f64, i8, f64);\n"
+    out = out + "impl_try_cast!(cast_u8_to_i8, u8, i8);\n"
+    out = out + "impl_as_cast!(cast_u8_to_i32, u8, i32);\n"
+    out = out + "impl_as_cast!(cast_u8_to_u32, u8, u32);\n"
+    out = out + "impl_as_cast!(cast_u8_to_i64, u8, i64);\n"
+    out = out + "impl_as_cast!(cast_u8_to_u64, u8, u64);\n"
+    out = out + "impl_as_cast!(cast_u8_to_f32, u8, f32);\n"
+    out = out + "impl_as_cast!(cast_u8_to_f64, u8, f64);\n"
     out = out + "impl_try_cast!(cast_i32_to_i8, i32, i8);\n"
     out = out + "impl_try_cast!(cast_i32_to_u8, i32, u8);\n"
     out = out + "impl_try_cast!(cast_i32_to_u32, i32, u32);\n"
@@ -1411,35 +1996,59 @@ pub fn emit_runtime_rs() Str {
     out = out + "impl_try_cast!(cast_i32_to_u64, i32, u64);\n"
     out = out + "impl_as_cast!(cast_i32_to_f32, i32, f32);\n"
     out = out + "impl_as_cast!(cast_i32_to_f64, i32, f64);\n"
-    out = out + "impl_try_cast!(cast_i64_to_i32, i64, i32);\n"
-    out = out + "impl_try_cast!(cast_i64_to_u32, i64, u32);\n"
-    out = out + "impl_try_cast!(cast_i64_to_u64, i64, u64);\n"
-    out = out + "impl_as_cast!(cast_i64_to_f64, i64, f64);\n"
+    out = out + "impl_try_cast!(cast_u32_to_i8, u32, i8);\n"
+    out = out + "impl_try_cast!(cast_u32_to_u8, u32, u8);\n"
     out = out + "impl_try_cast!(cast_u32_to_i32, u32, i32);\n"
     out = out + "impl_as_cast!(cast_u32_to_i64, u32, i64);\n"
     out = out + "impl_as_cast!(cast_u32_to_u64, u32, u64);\n"
+    out = out + "impl_as_cast!(cast_u32_to_f32, u32, f32);\n"
     out = out + "impl_as_cast!(cast_u32_to_f64, u32, f64);\n"
+    out = out + "impl_try_cast!(cast_i64_to_i8, i64, i8);\n"
+    out = out + "impl_try_cast!(cast_i64_to_u8, i64, u8);\n"
+    out = out + "impl_try_cast!(cast_i64_to_i32, i64, i32);\n"
+    out = out + "impl_try_cast!(cast_i64_to_u32, i64, u32);\n"
+    out = out + "impl_try_cast!(cast_i64_to_u64, i64, u64);\n"
+    out = out + "impl_as_cast!(cast_i64_to_f32, i64, f32);\n"
+    out = out + "impl_as_cast!(cast_i64_to_f64, i64, f64);\n"
+    out = out + "impl_try_cast!(cast_u64_to_i8, u64, i8);\n"
+    out = out + "impl_try_cast!(cast_u64_to_u8, u64, u8);\n"
     out = out + "impl_try_cast!(cast_u64_to_i32, u64, i32);\n"
     out = out + "impl_try_cast!(cast_u64_to_u32, u64, u32);\n"
     out = out + "impl_try_cast!(cast_u64_to_i64, u64, i64);\n"
+    out = out + "impl_as_cast!(cast_u64_to_f32, u64, f32);\n"
     out = out + "impl_as_cast!(cast_u64_to_f64, u64, f64);\n"
-    out = out + "impl_as_cast!(cast_i8_to_i32, i8, i32);\n"
-    out = out + "impl_as_cast!(cast_u8_to_i32, u8, i32);\n"
-    out = out + "impl_as_cast!(cast_u8_to_u32, u8, u32);\n"
     out = out + "impl_as_cast!(cast_f32_to_f64, f32, f64);\n"
     out = out + "impl_as_cast!(cast_f64_to_f32, f64, f32);\n"
+    out = out + "pub fn cast_f64_to_i8(v: f64) -> Result<i8, Aa2rTrap> {\n"
+    out = out + "    if !v.is_finite() || v < (i8::MIN as f64) || v > (i8::MAX as f64) { return Err(Aa2rTrap::InvalidScalar); }\n"
+    out = out + "    Ok(v as i8)\n"
+    out = out + "}\n"
+    out = out + "pub fn cast_f64_to_u8(v: f64) -> Result<u8, Aa2rTrap> {\n"
+    out = out + "    if !v.is_finite() || v < 0.0 || v > (u8::MAX as f64) { return Err(Aa2rTrap::InvalidScalar); }\n"
+    out = out + "    Ok(v as u8)\n"
+    out = out + "}\n"
     out = out + "pub fn cast_f64_to_i32(v: f64) -> Result<i32, Aa2rTrap> {\n"
-    out = out + "    if !v.is_finite() || v < (i32::MIN as f64) || v > (i32::MAX as f64) { return Err(Aa2rTrap::Overflow); }\n"
+    out = out + "    if !v.is_finite() || v < (i32::MIN as f64) || v > (i32::MAX as f64) { return Err(Aa2rTrap::InvalidScalar); }\n"
     out = out + "    Ok(v as i32)\n"
+    out = out + "}\n"
+    out = out + "pub fn cast_f64_to_u32(v: f64) -> Result<u32, Aa2rTrap> {\n"
+    out = out + "    if !v.is_finite() || v < 0.0 || v > (u32::MAX as f64) { return Err(Aa2rTrap::InvalidScalar); }\n"
+    out = out + "    Ok(v as u32)\n"
     out = out + "}\n"
     out = out + "pub fn cast_f64_to_i64(v: f64) -> Result<i64, Aa2rTrap> {\n"
-    out = out + "    if !v.is_finite() || v < -9223372036854775808.0 || v >= 9223372036854775808.0 { return Err(Aa2rTrap::Overflow); }\n"
+    out = out + "    if !v.is_finite() || v < -9223372036854775808.0 || v >= 9223372036854775808.0 { return Err(Aa2rTrap::InvalidScalar); }\n"
     out = out + "    Ok(v as i64)\n"
     out = out + "}\n"
-    out = out + "pub fn cast_f32_to_i32(v: f32) -> Result<i32, Aa2rTrap> {\n"
-    out = out + "    if !v.is_finite() || (v as f64) < (i32::MIN as f64) || (v as f64) > (i32::MAX as f64) { return Err(Aa2rTrap::Overflow); }\n"
-    out = out + "    Ok(v as i32)\n"
-    out = out + "}\n\n"
+    out = out + "pub fn cast_f64_to_u64(v: f64) -> Result<u64, Aa2rTrap> {\n"
+    out = out + "    if !v.is_finite() || v < 0.0 || v >= 18446744073709551616.0 { return Err(Aa2rTrap::InvalidScalar); }\n"
+    out = out + "    Ok(v as u64)\n"
+    out = out + "}\n"
+    out = out + "pub fn cast_f32_to_i8(v: f32) -> Result<i8, Aa2rTrap> { cast_f64_to_i8(v as f64) }\n"
+    out = out + "pub fn cast_f32_to_u8(v: f32) -> Result<u8, Aa2rTrap> { cast_f64_to_u8(v as f64) }\n"
+    out = out + "pub fn cast_f32_to_i32(v: f32) -> Result<i32, Aa2rTrap> { cast_f64_to_i32(v as f64) }\n"
+    out = out + "pub fn cast_f32_to_u32(v: f32) -> Result<u32, Aa2rTrap> { cast_f64_to_u32(v as f64) }\n"
+    out = out + "pub fn cast_f32_to_i64(v: f32) -> Result<i64, Aa2rTrap> { cast_f64_to_i64(v as f64) }\n"
+    out = out + "pub fn cast_f32_to_u64(v: f32) -> Result<u64, Aa2rTrap> { cast_f64_to_u64(v as f64) }\n\n"
 
     // List helpers (Vec<T> behind Rc<RefCell<Vec<T>>> for Auto shared-reference semantics)
     out = out + "pub fn list_new<T>() -> Aa2rList<T> { Rc::new(RefCell::new(Vec::new())) }\n"
@@ -1470,7 +2079,7 @@ pub fn emit_runtime_rs() Str {
     out = out + "pub fn list_clear<T>(xs: &Aa2rList<T>) { xs.borrow_mut().clear(); }\n\n"
 
     // String & char helpers
-    out = out + "pub fn text_len(s: &str) -> i32 { s.chars().count() as i32 }\n"
+    out = out + "pub fn text_len(s: &str) -> i32 { if s.is_ascii() { s.len() as i32 } else { s.chars().count() as i32 } }\n"
     out = out + "pub fn text_len_bytes(s: &str) -> i32 { s.len() as i32 }\n"
     out = out + "pub fn text_concat(a: &str, b: &str) -> String {\n"
     out = out + "    let mut out = String::with_capacity(a.len() + b.len());\n"
@@ -1480,10 +2089,15 @@ pub fn emit_runtime_rs() Str {
     out = out + "}\n"
     out = out + "pub fn text_char_at(s: &str, idx: i32) -> Result<char, Aa2rTrap> {\n"
     out = out + "    if idx < 0 { return Err(Aa2rTrap::TextIndex); }\n"
+    out = out + "    if s.is_ascii() { return s.as_bytes().get(idx as usize).map(|&b| b as char).ok_or(Aa2rTrap::TextIndex); }\n"
     out = out + "    s.chars().nth(idx as usize).ok_or(Aa2rTrap::TextIndex)\n"
     out = out + "}\n"
     out = out + "pub fn text_slice(s: &str, start: i32, end: i32) -> Result<String, Aa2rTrap> {\n"
     out = out + "    if start < 0 || end < start { return Err(Aa2rTrap::TextIndex); }\n"
+    out = out + "    if s.is_ascii() {\n"
+    out = out + "        if (end as usize) > s.len() { return Err(Aa2rTrap::TextIndex); }\n"
+    out = out + "        return Ok(s[start as usize..end as usize].to_string());\n"
+    out = out + "    }\n"
     out = out + "    let chars: Vec<char> = s.chars().collect();\n"
     out = out + "    if (end as usize) > chars.len() { return Err(Aa2rTrap::TextIndex); }\n"
     out = out + "    Ok(chars[start as usize..end as usize].iter().collect())\n"
@@ -1506,6 +2120,7 @@ pub fn emit_runtime_rs() Str {
     out = out + "pub fn eprint_i32(v: i32) { eprintln!(\"{}\", v); }\n"
     out = out + "pub fn eprint_bool(v: bool) { eprintln!(\"{}\", v); }\n"
     out = out + "pub fn eprint_f32(v: f32) { eprintln!(\"{}\", v); }\n"
-    out = out + "pub fn eprint_f64(v: f64) { eprintln!(\"{}\", v); }\n"
+    out = out + "pub fn eprint_f64(v: f64) { eprintln!(\"{}\", v); }\n\n"
+    out = out + emit_extended_runtime_section()
     return out
 }
