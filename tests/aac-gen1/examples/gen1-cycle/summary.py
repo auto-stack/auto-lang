@@ -12,6 +12,8 @@ from pathlib import Path
 from statistics import median
 import sys
 
+from meter import validate
+
 ROUNDS = dict(cold=3, hit=3, batch=3, warm_batch=3, pure=3,
               edit_success=5, edit_refusal=5, undo_success=5, undo_refusal=5, project=5)
 MODES = ("debug", "release")
@@ -140,8 +142,24 @@ def measurements(row):
             for k in (*RESOURCE, "wall_ns", "residual_ns")}
     main["cpu_ns"] = main["user_ns"] + main["sys_ns"]
     steps = row["steps"]
-    require(steps, "no measured commands")
+    require(steps and len({s["name"] for s in steps}) == len(steps), "empty or duplicate steps")
+    for k in RESOURCE:
+        combine = max if k.endswith("_kib") else sum
+        require(combine(count(s[k], k) for s in steps) == main[k], f"wrong process total: {k}")
+    if scene in ("batch", "warm_batch"):
+        expected = (["prepare"] if scene == "batch" else []) + ["worker-" + c for c in CASES] + ["events"]
+    elif scene == "project":
+        expected = ["events", "native"]
+    elif scene == "pure":
+        expected = ["compile-" + c for c in CASES]
+    elif scene.startswith(("edit_", "undo_")):
+        expected = ["cargo-preparer", "cargo-worker", "strip-worker", "identity", "prepare",
+                    "worker-43" if scene.endswith("success") else "worker-missing_name"]
+    else:
+        expected = ["prepare"]
+    require([s["name"] for s in steps] == expected, "wrong step coverage")
     for step in steps:
+        validate(step)
         require(step["name"] and step["rc"] == 0 and not step.get("cancelled")
                 and not step.get("live_pids") and step.get("complete", True), "incomplete command")
         for key in ("wall_ns", "tree_peak_kib"):
@@ -151,7 +169,6 @@ def measurements(row):
             if key in step}
     require(sum(s["wall_ns"] for s in steps) + main["residual_ns"] == main["wall_ns"],
             "step sum differs from parent")
-    require(max(s["tree_peak_kib"] for s in steps) == main["tree_peak_kib"], "wrong tree peak")
     if row["five_ns"] is not None:
         main["five_ns"] = count(row["five_ns"], "five_ns", positive=True)
         require(main["five_ns"] <= main["wall_ns"], "five-case batch exceeds parent")
@@ -165,13 +182,21 @@ def measurements(row):
     if receipt is not None:
         hit = scene in ("hit", "undo_success", "undo_refusal")
         require(receipt["cache_hit"] is hit and receipt["mode"] == mode, "wrong mode or cache state")
+        require(receipt["forced_cold"] is (scene in ("cold", "batch")), "wrong cold policy")
         identities.add((receipt["fingerprint"], receipt["compiler_digest"]))
         timing = receipt["timings"]
         expected = ("identity_ms", "tool_validation_ms", "lock_wait_ms", "cache_lookup_ms",
                     "gen0_check_ms", "a2r_emit_ms", "rustc_link_ms", "publish_ms", "total_ms")
         require(set(expected) <= timing.keys(), "missing receipt stage")
         prep = {k: count(timing[k], k) for k in expected}
+        residual = prep["total_ms"] - sum(n for k, n in prep.items() if k != "total_ms")
+        require(-len(expected) <= residual == row["receipt_residual_ms"], "receipt residual")
+        prep.update(residual_ms=residual, text_bytes=count(row["elf"]["text"], "text", positive=True),
+                    stripped_bytes=count(row["elf"]["stripped"], "stripped", positive=True),
+                    cache_bytes=count(row["cache"]["bytes"], "cache"),
+                    cache_allocated=count(row["cache"]["allocated"], "allocated"))
         prep["compiler_bytes"] = count(receipt["compiler_bytes"], "compiler_bytes", positive=True)
+        require(prep["compiler_bytes"] == row["elf"]["bytes"], "compiler size mismatch")
         prep["skipped_stages"] = len(receipt["skipped_stages"])
         if hit:
             require(prep["skipped_stages"] > 0 and not any(prep[k] for k in
@@ -221,10 +246,10 @@ def summarize(rows, partial=False):
         require(ident and ident not in ids, f"duplicate or empty id: {ident}")
         ids.add(ident)
         mode, scene, group = row["mode"], row["scene"], row["group"]
+        commits.add(row["commit"])
         if group == "control":
             controls[f"{mode}/{scene}"] += 1
             continue
-        commits.add(row["commit"])
         require(mode in MODES and group in GROUPS and scene in ROUNDS, f"{ident}: unknown cohort")
         r = count(row["round"], "round", positive=True)
         key = (mode, scene, group, r)
@@ -256,7 +281,8 @@ def summarize(rows, partial=False):
             continue
         parent = selected.get((m, "batch", g, r))
         if parent:
-            require(len(row["steps"]) == 1 and row["steps"][0] == parent["steps"][0],
+            require(row["parent_id"] == parent["id"] and row["receipt"] == parent["receipt"]
+                    and len(row["steps"]) == 1 and row["steps"][0] == parent["steps"][0],
                     f"{row['id']}: cold must be the first batch command")
             nested += 1
 
@@ -279,6 +305,7 @@ def summarize(rows, partial=False):
 
 def read_rows(roots):
     for root in roots:
+        manifest = json.loads((root / "manifest.json").read_text())
         path = root / "rows.jsonl"
         with path.open(encoding="utf-8") as source:
             for line_no, line in enumerate(source, 1):
@@ -287,6 +314,8 @@ def read_rows(roots):
                 except json.JSONDecodeError as exc:
                     raise ValueError(f"{path}:{line_no}: {exc}") from exc
                 require(isinstance(row, dict), f"{path}:{line_no}: expected an object")
+                require(row["commit"] == manifest["commit"] and row["id"].startswith(manifest["tag"] + "-"),
+                        "wrong campaign identity")
                 yield row
             require(source.tell(), f"{path}: empty log")
 
@@ -300,7 +329,13 @@ def self_test():
     row = dict(id="r", mode="debug", commit="test", scene="hit", group="A", round=1,
                wall_ns=100, tree_peak_kib=42, kernel_maxrss_kib=45, user_ns=8, sys_ns=5,
                io_in_blocks=0, io_out_blocks=3, residual_ns=1, observations=[], projects=[],
-               five_ns=None, steps=[dict(name="prep", rc=0, wall_ns=99, tree_peak_kib=42)],
+               five_ns=None, receipt_residual_ms=0, elf=dict(text=1, stripped=2, bytes=2),
+               cache=dict(bytes=2, allocated=3),
+               steps=[dict(name="prepare", rc=0, wall_ns=99, tree_peak_kib=42, kernel_maxrss_kib=45,
+                           pid=9, reaped_pid=9, complete=True, live_pids=[], cancelled=False, samples=2,
+                           interval_ms=10, startup_interval_ms=1, missed=0, processes=1, max_processes=1,
+                           max_gap_ns=52,
+                           user_ns=8, sys_ns=5, io_in_blocks=0, io_out_blocks=3)],
                receipt=dict(mode="debug", cache_hit=True, forced_cold=False, fingerprint="f"*64,
                             compiler_digest="a"*64, compiler_bytes=2, skipped_stages=["stage"],
                             timings=dict(identity_ms=0, tool_validation_ms=0, lock_wait_ms=0,
@@ -329,6 +364,17 @@ def main():
         return self_test()
     if not args.roots:
         parser.error("supply at least one measurement root")
+    if not args.partial:
+        reference = None
+        for root in args.roots:
+            manifest = json.loads((root / "manifest.json").read_text())
+            require((root / "complete").read_text().strip() == manifest["commit"]
+                    and not (root / "failures.jsonl").exists(), "unfinished or failed run")
+            for key in ("tag", "phase"):
+                manifest.pop(key)
+            manifest["files_sha256"] = {Path(p).name: h for p, h in manifest["files_sha256"].items()}
+            require(reference is None or manifest == reference, "different measurement inputs")
+            reference = manifest
     return summarize(read_rows(args.roots), args.partial)
 
 

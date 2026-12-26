@@ -56,9 +56,15 @@ def restore(path, expected, data):
     require(not path.is_symlink() and path.read_bytes() == expected,
             f"unexpected edit to {path}, see backup in campaign root")
     # Do not replace the inode or permissions.
-    with path.open("r+b") as f:
-        f.write(data)
-        f.truncate()
+    require(path.stat().st_nlink == 1, f"unexpected hard link {path}")
+    blocked = signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
+    try:
+        with path.open("r+b") as f:
+            f.write(data)
+            f.truncate()
+        require(path.read_bytes() == data, f"write failed: {path}")
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, blocked)
 
 
 def check_observation(row, receipt, kind, case, trace):
@@ -110,7 +116,7 @@ class Sample:
         name = f"{group}-{number}-{mode}-{scene}"
         self.dir = suite.root / name
         self.dir.mkdir()
-        self.row = dict(id=f"{suite.tag}-{name}", commit=suite.commit, mode=mode, scene=scene,
+        self.row = dict(load=os.getloadavg(), start_utc_ns=time.time_ns(), id=f"{suite.tag}-{name}", commit=suite.commit, mode=mode, scene=scene,
                         group=group, round=number, steps=[], receipt=None, observations=[],
                         projects=[], five_ns=None)
         self.env = dict(suite.env, ACE_GEN1_MODE=mode, AUTO_PLAN_ARTIFACTS=str(self.dir))
@@ -126,10 +132,10 @@ class Sample:
         if cancel is not None:
             require(m["rc"] == -signal.SIGKILL and m["cancelled"], "not cancelled")
         elif reject is not None:
-            require(m["rc"] != 0 and re.search(reject, err.decode(errors="replace"), re.I),
-                    f"{name}: wrong failure {err[-600:]}")
+            error = (err.decode(errors="replace") if cmd[0] == PREP else json.loads(out)["error"])
+            require(m["rc"] == 1 and re.search(reject, error), f"{name}: wrong failure {error}")
         else:
-            require(m["rc"] == 0, f"{name}: {err[-800:]}")
+            require(m["rc"] == 0, f"{name}: {err[-800:]} {out[-800:]}")
         return out
 
     def rebuild(self, edited):
@@ -198,7 +204,7 @@ class Sample:
         steps = self.row["steps"]
         residual = measured - sum(s["wall_ns"] for s in steps)
         require(residual >= 0, "double-counted process")
-        self.row.update(wall_ns=measured, residual_ns=residual)
+        self.row.update(wall_ns=measured, residual_ns=residual, end_load=os.getloadavg())
         for key in ("tree_peak_kib", "kernel_maxrss_kib"):
             self.row[key] = max(s[key] for s in steps)
         for key in ("user_ns", "sys_ns", "io_in_blocks", "io_out_blocks"):
@@ -218,11 +224,15 @@ class Suite:
         self.abc = {}
         self.env = dict(os.environ)
         for key in list(self.env):
-            if key.startswith(("ACE_GEN1_", "AAC1047_", "AAC1053_", "AAC1448_", "ACE_PREPARE_")):
+            if key.startswith(("ACE_GEN1_", "AAC", "A2X_RT_", "ACE_PREPARE_")):
                 del self.env[key]
         self.env.update(ACE_PREPARE_GEN1_COMPILE_ONLY="1",
                         **{WORKER: str(self.root / "gen1-worker"),
                            BRIDGE: str(self.root / "ace-aac-bridge")})
+        runtime = Path(self.env["M35_RUNTIME_DIR"])
+        require(runtime.is_absolute() and all(Path(self.env[key]).samefile(runtime / lib) for key, lib in
+                [("ACE_AAC_COLLECTIONS_LIB", "libace_collections_runtime.a"),
+                 ("ACE_LINUX_TEXT_OBJECT", "libac_text_runtime.a")]), "different runtimes")
         self.sources = {path: path.read_bytes() for path in (NUM, DRIVER)}
         for path, data in self.sources.items():
             require(not path.is_symlink() and data == subprocess.check_output(
@@ -248,7 +258,8 @@ class Suite:
                         governors={str(p): p.read_text().strip() for p in sorted(
                             Path("/sys/devices/system/cpu/cpufreq").glob("policy*/scaling_governor"))},
                         phase=args.phase, cases=CASES, compile_fingerprint=self.original,
-                        jobs=self.env["CARGO_BUILD_JOBS"], runtime_budget=33554432,
+                        jobs=self.env["CARGO_BUILD_JOBS"], compile_runtime_budget=33554432,
+                        worker_runtime_budget=134217728, worker_steps=8000000, request_ms=5000,
                         worker_deadline_ms=6000, producer="Spark AArch64", groups=["A", "B"],
                         files_sha256={str(p): sha(p) for p in [*tools, NUM, DRIVER]},
                         edit=EDIT.decode(), function_cache=None, project_cache=None)
@@ -275,6 +286,8 @@ class Suite:
         plain = Sample(self, mode, "off")
         plain.prepare(plain.dir / "cache", cold=True)
         plain.observe("43")
+        plain.observe("missing_name")
+        plain.observe("trap")
         plain.finish()
         detail = Sample(self, mode, "on")
         detail.prepare(detail.dir / "cache", cold=True, detail=True)
@@ -292,7 +305,14 @@ class Suite:
             bad.call(name, [PREP, "--mode", mode, "--cold", "--cache-dir", bad.dir / (name+"-cache"),
                             dest], env, reject=reject, cancel=cancel)
             require(not dest.exists(), "failed run published an output")
-        bad.bind(plain.dest)
+            require(not any((bad.dir / (name+"-cache") / "entries").glob("*")),
+                    "failed run published a cache entry")
+        pid = bad.row["steps"][-1]["pid"]
+        debris = list(bad.dir.glob(".round.staging-*"))
+        require(all(d.name.startswith(f".round.staging-{pid}-") and not d.is_symlink()
+                    for d in debris), "unexpected staging owner")
+        bad.row["isolated_cancel_staging"] = [d.name for d in debris]
+        bad.prepare(bad.dir / "cancel-cache")
         bad.observe("42")
         bad.finish()
         for scene, path, before, after in [
@@ -317,9 +337,10 @@ class Suite:
                 elif scene == "marker":
                     s.observe("marker", "compile")
                     s.observe("marker")
-                    s.call("wrong-label", [OBS, "compile", "missing_name"], reject="report|diagnostic")
+                    s.call("wrong-label", [OBS, "compile", "missing_name"], reject=r"^unexpected report .*bind\.unresolved\.marker 0 23\.\.35")
+                    stale = r"Gen1 preparation is stale \(source fingerprint differs\)"
                     s.call("stale-parent", [self.root / "old-observe", "worker", "42"],
-                           reject="fingerprint|stale")
+                           reject=stale)
                     # Hit a valid old entry through the old preparer, then require
                     # fresh admission to reject it before launching the compiler.
                     old = s.dir / "old"
@@ -327,13 +348,18 @@ class Suite:
                     shutil.copy2(plain.dest / "gen1-worker.exe", old_worker)
                     s.call("old-preparer", [self.root / "old-preparer", "--mode", mode,
                            "--cache-dir", plain.cache, old], {WORKER: str(old_worker)})
+                    prior = json.loads((old / "preparation.receipt.json").read_text())
+                    require(prior["cache_hit"] and not prior["forced_cold"] and prior["skipped_stages"]
+                            and prior["tools"]["worker"]["digest"] == plain.receipt["tools"]["worker"]["digest"]
+                            and all(prior[k] == prior["produced_by"][k] == plain.receipt[k]
+                                    for k in ("key", "fingerprint", "compiler_digest")), "not the old artifact")
                     s.call("stale-compiler", [OBS, "compile", "42"], {"AAC1053_GEN1_DIR": str(old)},
-                           reject="fingerprint|stale")
+                           reject=stale)
                     swapped = s.dir / "swapped"
                     shutil.copytree(s.dest, swapped)
                     shutil.copy2(old_worker, swapped / "gen1-worker.exe")
                     s.call("stale-worker", [OBS, "worker", "42"], {"AAC1053_GEN1_DIR": str(swapped)},
-                           reject="worker executable digest|fingerprint|stale")
+                           reject="worker executable digest differs from preparation")
                 else:
                     require(s.row["native"]["radix_digit_mir"] != detail.row["native"]["radix_digit_mir"],
                             "edit did not change raw MIR")
@@ -354,18 +380,26 @@ class Suite:
         batch.prepare(cache, cold=True)
         # The cold row is a view of the first interval, not a second request.
         cold_end = now()
+        self.batch(batch)
         cold = Sample(self, mode, "cold", group, n)
         cold.start = batch.start
+        cold.row.update(start_utc_ns=batch.row["start_utc_ns"], load=batch.row["load"])
         cold.bind(batch.dest)
         cold.cache = cache
         cold.row.update(steps=batch.row["steps"][:], receipt=batch.receipt,
                         parent_id=batch.row["id"], receipt_residual_ms=batch.row["receipt_residual_ms"])
-        self.batch(batch)
         cold.finish(cold_end)
         hit = Sample(self, mode, "hit", group, n)
         hit.prepare(cache, hit=True)
         require(hit.receipt["compiler_digest"] == batch.receipt["compiler_digest"], "wrong hit")
         hit.finish()
+        if n == 1 and group == "A":
+            for trace in [False, True]:
+                diagnostic = Sample(self, mode, "trace" if trace else "plain")
+                diagnostic.bind(hit.dest)
+                for case in ("43", "missing_name", "trap"):
+                    diagnostic.observe(case, trace=trace)
+                diagnostic.finish()
         warm = Sample(self, mode, "warm_batch", group, n)
         warm.bind(hit.dest)
         self.batch(warm)
@@ -384,12 +418,12 @@ class Suite:
         sample.project("events")
         sample.finish()
 
-    def edits(self, mode):
+    def edits(self, mode, selected_round):
         seed = Sample(self, mode, "seed")
         seed.prepare(seed.dir / "cache")
         seed.observe("43")
         seed.finish()
-        for n in range(1, 6):
+        for n in ([selected_round] if selected_round else range(1, 6)):
             for group in ("AB" if n % 2 else "BA"):
                 project = Sample(self, mode, "project", group, n)
                 project.bind(seed.dest)
@@ -439,7 +473,10 @@ def main():
     parser.add_argument("--root", required=True, type=Path)
     parser.add_argument("--phase", choices=["all", "controls", "batches", "edits"], default="all")
     parser.add_argument("--mode", choices=["debug", "release"])
+    parser.add_argument("--round", type=int, choices=range(1, 6))
     args = parser.parse_args()
+    if args.round and (args.phase not in ("batches", "edits") or (args.phase == "batches" and args.round > 3)):
+        parser.error("select batches 1..3 or edits 1..5")
     repo = Path.cwd()
     branch = re.fullmatch(r"plan-(\d+)-dev", read("git", "branch", "--show-current"))
     require(branch and (repo / ".git").is_file() and repo.parent.name == f"lang-{branch[1]}"
@@ -451,6 +488,11 @@ def main():
     require("DGX_Spark" in Path("/sys/class/dmi/id/product_name").read_text(), "not Spark")
     require(not os.getenv("CARGO_TARGET_DIR") and not read("git", "status", "--porcelain"),
             "dirty plan worktree or nonlocal target")
+    def interrupt(signum, _frame):
+        raise KeyboardInterrupt(f"cancelled by signal {signum}")
+
+    for signum in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(signum, interrupt)
     lock = (p / "cycle.lock").open("a")
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     args.root.mkdir(mode=0o700)
@@ -460,13 +502,13 @@ def main():
         if args.phase in ("all", "controls"):
             suite.controls()
         if args.phase in ("all", "batches"):
-            for n in range(1, 4):
+            for n in ([args.round] if args.round else range(1, 4)):
                 for group in ("AB" if n % 2 else "BA"):
                     for mode in modes:
                         suite.batches(mode, group, n)
         if args.phase in ("all", "edits"):
             for mode in modes:
-                suite.edits(mode)
+                suite.edits(mode, args.round)
         require(not read("git", "status", "--porcelain") and suite.commit == read("git", "rev-parse", "HEAD"),
                 "source changed during run")
         (suite.root / "complete").write_text(suite.commit + "\n")
