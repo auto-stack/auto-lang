@@ -1,0 +1,1511 @@
+// AA2R Core: Deterministic pure Auto Rust emitter (PLAN-1499).
+// Zero callbacks into Rust transpiler crates — emits edition 2021 Rust
+// directly from validated `aa2r/core/hir_input.at` Checked HIR tables.
+//
+// Coverage:
+//   - Rust 2021 reserved-keyword escaping (`r#...` & `aa2r_kw_...`)
+//   - Scalar types (`i8`/`u8`/`i32`/`u32`/`i64`/`u64`/`f32`/`f64`/`bool`/`char`/`()`/`String`)
+//   - Checked overflow & div/rem-by-zero arithmetic (`overflow: trap`)
+//   - Functions, source-order calls, recursion, locals, `if`/`else`, labeled `loop`/`break`/`continue`, `return`
+//   - Records (`#[derive(Clone, Debug, PartialEq)] pub struct`), field reads & field updates
+//   - Enums (`pub enum`), `Option<T>`, `Result<T, E>` & `match` dispatch
+//   - Basic `String` & `Vec<T>` (`Aa2rList<T>`) operations with checked bounds
+//   - Multi-module `pub mod` / `pub` cross-module path emission
+
+use app.hir_input.dk_fn
+use app.hir_input.dk_intrinsic
+use app.hir_input.lr_param
+use app.hir_input.op_binary
+use app.hir_input.op_borrow_mut
+use app.hir_input.op_borrow_view
+use app.hir_input.op_call
+use app.hir_input.op_cast
+use app.hir_input.op_char_from_cp
+use app.hir_input.op_char_to_cp
+use app.hir_input.op_const_bool
+use app.hir_input.op_const_char
+use app.hir_input.op_const_i32
+use app.hir_input.op_const_num
+use app.hir_input.op_const_unit
+use app.hir_input.op_field_get
+use app.hir_input.op_list_clear
+use app.hir_input.op_list_get
+use app.hir_input.op_list_insert
+use app.hir_input.op_list_len
+use app.hir_input.op_list_new
+use app.hir_input.op_list_push
+use app.hir_input.op_list_remove
+use app.hir_input.op_list_set
+use app.hir_input.op_logical
+use app.hir_input.op_move
+use app.hir_input.op_owned_clone
+use app.hir_input.op_read_local
+use app.hir_input.op_record_clone
+use app.hir_input.op_record_ctor
+use app.hir_input.op_str_lit
+use app.hir_input.op_text_char_at
+use app.hir_input.op_text_clone
+use app.hir_input.op_text_concat
+use app.hir_input.op_text_display
+use app.hir_input.op_text_from_char
+use app.hir_input.op_text_len
+use app.hir_input.op_text_len_bytes
+use app.hir_input.op_text_slice
+use app.hir_input.op_text_to_borrowed
+use app.hir_input.op_text_to_owned
+use app.hir_input.op_unary
+use app.hir_input.op_variant_ctor
+use app.hir_input.op_variant_guard
+use app.hir_input.op_variant_project
+use app.hir_input.st_assign
+use app.hir_input.st_break
+use app.hir_input.st_continue
+use app.hir_input.st_drop
+use app.hir_input.st_eval
+use app.hir_input.st_fail
+use app.hir_input.st_if
+use app.hir_input.st_let
+use app.hir_input.st_loop
+use app.hir_input.st_return
+use app.hir_input.strtab_get
+use app.hir_input.tk_Str
+use app.hir_input.tk_bool
+use app.hir_input.tk_char
+use app.hir_input.tk_f32
+use app.hir_input.tk_f64
+use app.hir_input.tk_i32
+use app.hir_input.tk_i64
+use app.hir_input.tk_i8
+use app.hir_input.tk_list
+use app.hir_input.tk_record
+use app.hir_input.tk_str
+use app.hir_input.tk_u32
+use app.hir_input.tk_u64
+use app.hir_input.tk_u8
+use app.hir_input.tk_unit
+use app.hir_input.tk_variant
+use app.hir_input.vk_enum
+use app.hir_input.vk_option
+use app.hir_input.vk_result
+use std.bytes.byte_of
+use std.bytes.decode_utf8
+use std.bytes.utf8_len
+use std.conv.from_int
+use std.conv.to_int
+use std.text.ends_with
+use std.text.starts_with
+
+// ---------------------------------------------------------------------------
+// Rust 2021 keyword escaping & string utilities
+// ---------------------------------------------------------------------------
+
+fn is_rust_raw_keyword(s Str) bool {
+    if (s == "as" || s == "async" || s == "await" || s == "break" || s == "const") { return true }
+    if (s == "continue" || s == "dyn" || s == "else" || s == "enum" || s == "extern") { return true }
+    if (s == "false" || s == "fn" || s == "for" || s == "if" || s == "impl" || s == "in") { return true }
+    if (s == "let" || s == "loop" || s == "match" || s == "mod" || s == "move" || s == "mut") { return true }
+    if (s == "pub" || s == "ref" || s == "return" || s == "static" || s == "struct") { return true }
+    if (s == "trait" || s == "true" || s == "type" || s == "unsafe" || s == "use") { return true }
+    if (s == "where" || s == "while" || s == "abstract" || s == "become" || s == "box") { return true }
+    if (s == "do" || s == "final" || s == "macro" || s == "override" || s == "priv") { return true }
+    if (s == "try" || s == "typeof" || s == "unsized" || s == "virtual" || s == "yield" || s == "gen") { return true }
+    return false
+}
+
+pub fn escape_ident(name Str) Str {
+    if (name == "self" || name == "Self" || name == "super" || name == "crate") {
+        return "aa2r_kw_" + name
+    }
+    if (is_rust_raw_keyword(name.clone())) {
+        return "r#" + name
+    }
+    return name
+}
+
+pub fn mod_file_stem(name Str) Str {
+    if (name == "self" || name == "Self" || name == "super" || name == "crate") {
+        return "aa2r_kw_" + name
+    }
+    if (is_rust_raw_keyword(name.clone())) {
+        return "aa2r_mod_" + name
+    }
+    return name
+}
+
+fn substr_range(s Str, lo int, hi int) Str {
+    if (lo < 0 || hi < lo || hi > s.len()) { return "" }
+    var bs = List<int>.new()
+    var i = lo
+    for (i < hi) {
+        let cp = s.char_at(i).to_codepoint()
+        let n = utf8_len(cp)
+        var k = 0
+        for (k < n) {
+            bs.push(byte_of(cp, k))
+            k = k + 1
+        }
+        i = i + 1
+    }
+    let dec = decode_utf8(bs)
+    is dec {
+        Some(out) -> { return out }
+        None -> { return "" }
+    }
+}
+
+fn indent_str(depth int) Str {
+    var out = ""
+    var i = 0
+    for (i < depth) {
+        out = out + "    "
+        i = i + 1
+    }
+    return out
+}
+
+fn parse_int_or(s Str, fallback int) int {
+    let r = to_int(s)
+    is r {
+        Some(v) -> { return v }
+        None -> { return fallback }
+    }
+}
+
+// Convert escaped HIR string payload (`\n`, `\t`, `\r`, `\\`, `\0`) into a valid Rust string literal.
+fn rust_str_literal(hir_escaped Str) Str {
+    var out = "\""
+    var i = 0
+    for (i < hir_escaped.len()) {
+        let cp = hir_escaped.char_at(i).to_codepoint()
+        if (cp == 92 && i + 1 < hir_escaped.len()) {
+            let nxt = hir_escaped.char_at(i + 1).to_codepoint()
+            if (nxt == 110) {
+                out = out + "\\n"
+                i = i + 2
+                continue
+            }
+            if (nxt == 114) {
+                out = out + "\\r"
+                i = i + 2
+                continue
+            }
+            if (nxt == 116) {
+                out = out + "\\t"
+                i = i + 2
+                continue
+            }
+            if (nxt == 92) {
+                out = out + "\\\\"
+                i = i + 2
+                continue
+            }
+            if (nxt == 48) {
+                out = out + "\\0"
+                i = i + 2
+                continue
+            }
+            if (nxt == 34) {
+                out = out + "\\\""
+                i = i + 2
+                continue
+            }
+        }
+        if (cp == 34) {
+            out = out + "\\\""
+        } else {
+            if (cp == 92) {
+                out = out + "\\\\"
+            } else {
+                var bs = List<int>.new()
+                let n = utf8_len(cp)
+                var k = 0
+                for (k < n) {
+                    bs.push(byte_of(cp, k))
+                    k = k + 1
+                }
+                let dec = decode_utf8(bs)
+                is dec {
+                    Some(ch) -> { out = out + ch }
+                    None -> {}
+                }
+            }
+        }
+        i = i + 1
+    }
+    return out + "\""
+}
+
+// ---------------------------------------------------------------------------
+// Type & path resolution
+// ---------------------------------------------------------------------------
+
+fn mod_path_prefix(mod_id int, mods List<int>, arena List<int>, offs List<int>) Str {
+    if (mod_id <= 0) {
+        return "crate::"
+    }
+    let mname = strtab_get(arena, offs, mods.get(mod_id))
+    return "crate::" + mod_file_stem(mname) + "::"
+}
+
+pub fn type_name_rust(
+    tid int,
+    mods List<int>,
+    types List<int>,
+    type_items List<int>,
+    arena List<int>,
+    offs List<int>
+) Str {
+    let tb = tid * 6
+    let tk = types.get(tb)
+    if (tk == tk_i8()) { return "i8" }
+    if (tk == tk_u8()) { return "u8" }
+    if (tk == tk_i32()) { return "i32" }
+    if (tk == tk_u32()) { return "u32" }
+    if (tk == tk_i64()) { return "i64" }
+    if (tk == tk_u64()) { return "u64" }
+    if (tk == tk_f32()) { return "f32" }
+    if (tk == tk_f64()) { return "f64" }
+    if (tk == tk_bool()) { return "bool" }
+    if (tk == tk_char()) { return "char" }
+    if (tk == tk_unit()) { return "()" }
+    if (tk == tk_str() || tk == tk_Str()) { return "String" }
+    if (tk == tk_list()) {
+        let elem = types.get(tb + 3)
+        return "crate::aa2r_rt::Aa2rList<" + type_name_rust(elem, mods, types, type_items, arena, offs) + ">"
+    }
+    if (tk == tk_record()) {
+        let mid = types.get(tb + 1)
+        let rname = strtab_get(arena, offs, types.get(tb + 2))
+        return mod_path_prefix(mid, mods, arena, offs) + escape_ident(rname)
+    }
+    if (tk == tk_variant()) {
+        let mid = types.get(tb + 1)
+        let vname = strtab_get(arena, offs, types.get(tb + 2))
+        let vsub = types.get(tb + 3)
+        let astart = types.get(tb + 4)
+        let acnt = types.get(tb + 5)
+        if (vsub == vk_option()) {
+            var pty = "()"
+            var i = 0
+            for (i < acnt) {
+                let pt = type_items.get((astart + i) * 2 + 1)
+                if (pt >= 0) {
+                    pty = type_name_rust(pt, mods, types, type_items, arena, offs)
+                    break
+                }
+                i = i + 1
+            }
+            return "Option<" + pty + ">"
+        }
+        if (vsub == vk_result()) {
+            var ok_ty = "()"
+            var err_ty = "String"
+            var i = 0
+            for (i < acnt) {
+                let aname = strtab_get(arena, offs, type_items.get((astart + i) * 2))
+                let pt = type_items.get((astart + i) * 2 + 1)
+                var ty_s = "()"
+                if (pt >= 0) {
+                    ty_s = type_name_rust(pt, mods, types, type_items, arena, offs)
+                }
+                if (aname == "Ok") { ok_ty = ty_s } else { err_ty = ty_s }
+                i = i + 1
+            }
+            return "Result<" + ok_ty + ", " + err_ty + ">"
+        }
+        return mod_path_prefix(mid, mods, arena, offs) + escape_ident(vname)
+    }
+    return "()"
+}
+
+fn scalar_word_of_type(tid int, types List<int>) Str {
+    let tk = types.get(tid * 6)
+    if (tk == tk_i8()) { return "i8" }
+    if (tk == tk_u8()) { return "u8" }
+    if (tk == tk_i32()) { return "i32" }
+    if (tk == tk_u32()) { return "u32" }
+    if (tk == tk_i64()) { return "i64" }
+    if (tk == tk_u64()) { return "u64" }
+    if (tk == tk_f32()) { return "f32" }
+    if (tk == tk_f64()) { return "f64" }
+    if (tk == tk_bool()) { return "bool" }
+    return "i32"
+}
+
+fn def_rust_name(def_id int, entry_def int, defs List<int>, arena List<int>, offs List<int>) Str {
+    if (def_id == entry_def) { return "aa2r_user_main" }
+    let raw = strtab_get(arena, offs, defs.get(def_id * 6 + 2))
+    return escape_ident(raw)
+}
+
+fn def_rust_path(def_id int, entry_def int, mods List<int>, defs List<int>, arena List<int>, offs List<int>) Str {
+    let mid = defs.get(def_id * 6 + 1)
+    return mod_path_prefix(mid, mods, arena, offs) + def_rust_name(def_id, entry_def, defs, arena, offs)
+}
+
+fn local_rust_name(lstart int, lcnt int, lid int, locals List<int>, arena List<int>, offs List<int>) Str {
+    let raw = strtab_get(arena, offs, locals.get((lstart + lid) * 5 + 4))
+    var dup = false
+    var i = 0
+    for (i < lcnt) {
+        if (i != lid) {
+            let other = strtab_get(arena, offs, locals.get((lstart + i) * 5 + 4))
+            if (other == raw) {
+                dup = true
+                break
+            }
+        }
+        i = i + 1
+    }
+    if (dup) {
+        return "aa2r_l" + from_int(lid) + "_" + raw
+    }
+    return escape_ident(raw)
+}
+
+fn field_path_expr(start_tid int, path_csv Str, types List<int>, type_items List<int>, arena List<int>, offs List<int>) Str {
+    var out = ""
+    var cur_tid = start_tid
+    var start = 0
+    var i = 0
+    for (i <= path_csv.len()) {
+        var at_sep = false
+        if (i == path_csv.len()) {
+            at_sep = true
+        } else {
+            if (path_csv.char_at(i).to_codepoint() == 44) { at_sep = true }
+        }
+        if (at_sep) {
+            let fidx = parse_int_or(substr_range(path_csv.clone(), start, i), 0)
+            let tb = cur_tid * 6
+            let fstart = types.get(tb + 4)
+            let fname = strtab_get(arena, offs, type_items.get((fstart + fidx) * 2))
+            out = out + "." + escape_ident(fname)
+            cur_tid = type_items.get((fstart + fidx) * 2 + 1)
+            start = i + 1
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// Parse CSV of integers into `out List<int>`
+fn parse_int_csv(csv Str, out List<int>) int {
+    if (csv.len() == 0 || csv == "-") { return 0 }
+    var start = 0
+    var i = 0
+    for (i <= csv.len()) {
+        var at_sep = false
+        if (i == csv.len()) {
+            at_sep = true
+        } else {
+            if (csv.char_at(i).to_codepoint() == 44) { at_sep = true }
+        }
+        if (at_sep) {
+            out.push(parse_int_or(substr_range(csv.clone(), start, i), 0))
+            start = i + 1
+        }
+        i = i + 1
+    }
+    return out.len()
+}
+
+// Parse `slot:arg_idx,...` into parallel `slots` and `arg_idxs`
+fn parse_bindings(csv Str, slots List<int>, arg_idxs List<int>) int {
+    if (csv.len() == 0 || csv == "-") { return 0 }
+    var start = 0
+    var i = 0
+    for (i <= csv.len()) {
+        var at_sep = false
+        if (i == csv.len()) {
+            at_sep = true
+        } else {
+            if (csv.char_at(i).to_codepoint() == 44) { at_sep = true }
+        }
+        if (at_sep) {
+            let tok = substr_range(csv.clone(), start, i)
+            var colon = -1
+            var j = 0
+            for (j < tok.len()) {
+                if (tok.char_at(j).to_codepoint() == 58) {
+                    colon = j
+                    break
+                }
+                j = j + 1
+            }
+            if (colon > 0) {
+                slots.push(parse_int_or(substr_range(tok.clone(), 0, colon), 0))
+                arg_idxs.push(parse_int_or(substr_range(tok, colon + 1, tok.len()), 0))
+            }
+            start = i + 1
+        }
+        i = i + 1
+    }
+    return slots.len()
+}
+
+fn split_pipe_left(s Str) Str {
+    var i = 0
+    for (i < s.len()) {
+        if (s.char_at(i).to_codepoint() == 124) { return substr_range(s, 0, i) }
+        i = i + 1
+    }
+    return s
+}
+
+fn split_pipe_right(s Str) Str {
+    var i = 0
+    for (i < s.len()) {
+        if (s.char_at(i).to_codepoint() == 124) { return substr_range(s, i + 1, s.len()) }
+        i = i + 1
+    }
+    return ""
+}
+
+// ---------------------------------------------------------------------------
+// Binary / unary operator emission
+// ---------------------------------------------------------------------------
+
+fn is_float_op(op_name Str) bool {
+    return ends_with(op_name.clone(), "_f32") || ends_with(op_name, "_f64")
+}
+
+fn emit_binary_op(op_name Str, lhs Str, rhs Str) Str {
+    if (is_float_op(op_name.clone())) {
+        if (starts_with(op_name.clone(), "add_")) { return "(" + lhs + " + " + rhs + ")" }
+        if (starts_with(op_name.clone(), "sub_")) { return "(" + lhs + " - " + rhs + ")" }
+        if (starts_with(op_name.clone(), "mul_")) { return "(" + lhs + " * " + rhs + ")" }
+        if (starts_with(op_name.clone(), "div_")) { return "(" + lhs + " / " + rhs + ")" }
+        if (starts_with(op_name.clone(), "rem_")) { return "(" + lhs + " % " + rhs + ")" }
+    } else {
+        if (starts_with(op_name.clone(), "add_") || starts_with(op_name.clone(), "sub_") || starts_with(op_name.clone(), "mul_") || starts_with(op_name.clone(), "div_") || starts_with(op_name.clone(), "rem_") || starts_with(op_name.clone(), "shl_") || starts_with(op_name.clone(), "shr_")) {
+            return "crate::aa2r_rt::checked_" + op_name + "(" + lhs + ", " + rhs + ")?"
+        }
+    }
+    if (starts_with(op_name.clone(), "and_")) { return "(" + lhs + " & " + rhs + ")" }
+    if (starts_with(op_name.clone(), "or_")) { return "(" + lhs + " | " + rhs + ")" }
+    if (starts_with(op_name.clone(), "xor_")) { return "(" + lhs + " ^ " + rhs + ")" }
+    if (starts_with(op_name.clone(), "lt_")) { return "(" + lhs + " < " + rhs + ")" }
+    if (starts_with(op_name.clone(), "le_")) { return "(" + lhs + " <= " + rhs + ")" }
+    if (starts_with(op_name.clone(), "gt_")) { return "(" + lhs + " > " + rhs + ")" }
+    if (starts_with(op_name.clone(), "ge_")) { return "(" + lhs + " >= " + rhs + ")" }
+    if (op_name == "eq" || starts_with(op_name, "eq_")) { return "(" + lhs + " == " + rhs + ")" }
+    return "(" + lhs + " != " + rhs + ")"
+}
+
+fn emit_intrinsic_call(
+    sym Str,
+    ret_tid int,
+    arg0 Str,
+    types List<int>
+) Str {
+    var ret_val = "()"
+    if (types.get(ret_tid * 6) == tk_i32()) { ret_val = "0i32" }
+    if (sym == "auto.console.print.str.v1") {
+        return "{ let __v = " + arg0 + "; crate::aa2r_rt::print_str(&__v); " + ret_val + " }"
+    }
+    if (sym == "auto.console.print.i32.v1") {
+        return "{ let __v = " + arg0 + "; crate::aa2r_rt::print_i32(__v); " + ret_val + " }"
+    }
+    if (sym == "auto.console.print.i64.v1") {
+        return "{ let __v = " + arg0 + "; crate::aa2r_rt::print_i64(__v); " + ret_val + " }"
+    }
+    if (sym == "auto.console.print.u32.v1") {
+        return "{ let __v = " + arg0 + "; crate::aa2r_rt::print_u32(__v); " + ret_val + " }"
+    }
+    if (sym == "auto.console.print.u64.v1") {
+        return "{ let __v = " + arg0 + "; crate::aa2r_rt::print_u64(__v); " + ret_val + " }"
+    }
+    if (sym == "auto.console.print.bool.v1") {
+        return "{ let __v = " + arg0 + "; crate::aa2r_rt::print_bool(__v); " + ret_val + " }"
+    }
+    if (sym == "auto.console.print.f32.v1") {
+        return "{ let __v = " + arg0 + "; crate::aa2r_rt::print_f32(__v); " + ret_val + " }"
+    }
+    if (sym == "auto.console.print.f64.v1") {
+        return "{ let __v = " + arg0 + "; crate::aa2r_rt::print_f64(__v); " + ret_val + " }"
+    }
+    if (sym == "auto.console.eprint.str.v1") {
+        return "{ let __v = " + arg0 + "; crate::aa2r_rt::eprint_str(&__v); " + ret_val + " }"
+    }
+    if (sym == "auto.console.eprint.i32.v1") {
+        return "{ let __v = " + arg0 + "; crate::aa2r_rt::eprint_i32(__v); " + ret_val + " }"
+    }
+    if (sym == "auto.console.eprint.bool.v1") {
+        return "{ let __v = " + arg0 + "; crate::aa2r_rt::eprint_bool(__v); " + ret_val + " }"
+    }
+    if (sym == "auto.console.eprint.f32.v1") {
+        return "{ let __v = " + arg0 + "; crate::aa2r_rt::eprint_f32(__v); " + ret_val + " }"
+    }
+    if (sym == "auto.console.eprint.f64.v1") {
+        return "{ let __v = " + arg0 + "; crate::aa2r_rt::eprint_f64(__v); " + ret_val + " }"
+    }
+    return ret_val
+}
+
+// ---------------------------------------------------------------------------
+// Expression emitter
+// ---------------------------------------------------------------------------
+
+fn emit_expr(
+    body_id int,
+    eid int,
+    entry_def int,
+    mods List<int>,
+    types List<int>,
+    type_items List<int>,
+    defs List<int>,
+    bodies List<int>,
+    locals List<int>,
+    exprs List<int>,
+    arena List<int>,
+    offs List<int>
+) Str {
+    let bb = body_id * 12
+    let lstart = bodies.get(bb + 2)
+    let lcnt = bodies.get(bb + 3)
+    let estart = bodies.get(bb + 6)
+
+    let eb = (estart + eid) * 6
+    let etid = exprs.get(eb)
+    let eop = exprs.get(eb + 1)
+    let a1 = exprs.get(eb + 2)
+    let a2 = exprs.get(eb + 3)
+    let a3 = exprs.get(eb + 4)
+    let psid = exprs.get(eb + 5)
+
+    if (eop == op_const_i32()) {
+        if (a1 == -2147483647 - 1) { return "i32::MIN" }
+        return from_int(a1) + "i32"
+    }
+    if (eop == op_const_bool()) {
+        if (a1 != 0) { return "true" }
+        return "false"
+    }
+    if (eop == op_const_num()) {
+        return strtab_get(arena, offs, psid)
+    }
+    if (eop == op_const_unit()) {
+        return "()"
+    }
+    if (eop == op_const_char()) {
+        return "char::from_u32(" + from_int(a1) + "u32).unwrap()"
+    }
+    if (eop == op_str_lit()) {
+        return rust_str_literal(strtab_get(arena, offs, psid)) + ".to_string()"
+    }
+    if (eop == op_read_local()) {
+        let lb = (lstart + a1) * 5
+        let role = locals.get(lb + 1)
+        let lflags = locals.get(lb + 3)
+        let lname = local_rust_name(lstart, lcnt, a1, locals, arena, offs)
+        if (role == lr_param()) {
+            if ((lflags / 2) % 2 == 1) {
+                return "(*" + lname + ").clone()"
+            }
+            return lname + ".clone()"
+        }
+        return lname + ".as_ref().ok_or(crate::aa2r_rt::Aa2rTrap::VariantBranch)?.clone()"
+    }
+    if (eop == op_borrow_mut()) {
+        let lb = (lstart + a1) * 5
+        let role = locals.get(lb + 1)
+        let lflags = locals.get(lb + 3)
+        let lname = local_rust_name(lstart, lcnt, a1, locals, arena, offs)
+        if (role == lr_param()) {
+            if ((lflags / 2) % 2 == 1) {
+                return "&mut *" + lname
+            }
+            return "&mut " + lname
+        }
+        return lname + ".as_mut().ok_or(crate::aa2r_rt::Aa2rTrap::VariantBranch)?"
+    }
+    if (eop == op_binary()) {
+        let lhs = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let rhs = emit_expr(body_id, a2, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let op_name = strtab_get(arena, offs, psid)
+        return emit_binary_op(op_name, lhs, rhs)
+    }
+    if (eop == op_unary()) {
+        let sub = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let op_name = strtab_get(arena, offs, psid)
+        if (op_name == "not_bool") { return "(!(" + sub + "))" }
+        if (op_name == "neg_i32") { return "crate::aa2r_rt::checked_neg_i32(" + sub + ")?" }
+        if (op_name == "neg_i64") { return "crate::aa2r_rt::checked_neg_i64(" + sub + ")?" }
+        if (op_name == "neg_i8") { return "crate::aa2r_rt::checked_neg_i8(" + sub + ")?" }
+        return "(-(" + sub + "))"
+    }
+    if (eop == op_logical()) {
+        let lhs = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let rhs = emit_expr(body_id, a2, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let op_name = strtab_get(arena, offs, psid)
+        if (op_name == "and") {
+            return "(if " + lhs + " { " + rhs + " } else { false })"
+        }
+        return "(if " + lhs + " { true } else { " + rhs + " })"
+    }
+    if (eop == op_cast()) {
+        let src_tid = exprs.get((estart + a1) * 6)
+        let src_w = scalar_word_of_type(src_tid, types)
+        let dst_w = strtab_get(arena, offs, psid)
+        let sub = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        if (src_w == dst_w) { return sub }
+        return "crate::aa2r_rt::cast_" + src_w + "_to_" + dst_w + "(" + sub + ")?"
+    }
+    if (eop == op_call()) {
+        let callee_did = a1
+        let argc = a2
+        let dk = defs.get(callee_did * 6)
+        var eval_ids = List<int>.new()
+        var slots = List<int>.new()
+        var arg_idxs = List<int>.new()
+        if (argc > 0) {
+            let pay = strtab_get(arena, offs, psid)
+            parse_int_csv(split_pipe_left(pay.clone()), eval_ids)
+            parse_bindings(split_pipe_right(pay), slots, arg_idxs)
+        }
+        if (dk == dk_intrinsic()) {
+            let sym = strtab_get(arena, offs, defs.get(callee_did * 6 + 2))
+            var arg0 = "()"
+            if (eval_ids.len() > 0) {
+                arg0 = emit_expr(body_id, eval_ids.get(0), entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+            }
+            return emit_intrinsic_call(sym, etid, arg0, types)
+        }
+        let callee_path = def_rust_path(callee_did, entry_def, mods, defs, arena, offs)
+        if (argc == 0) {
+            return callee_path + "()?"
+        }
+        var out = "{ "
+        var i = 0
+        for (i < eval_ids.len()) {
+            let ae = emit_expr(body_id, eval_ids.get(i), entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+            out = out + "let __a" + from_int(i) + " = " + ae + "; "
+            i = i + 1
+        }
+        out = out + callee_path + "("
+        var p = 0
+        for (p < argc) {
+            if (p > 0) { out = out + ", " }
+            var found_arg = p
+            var bi = 0
+            for (bi < slots.len()) {
+                if (slots.get(bi) == p) {
+                    found_arg = arg_idxs.get(bi)
+                    break
+                }
+                bi = bi + 1
+            }
+            out = out + "__a" + from_int(found_arg)
+            p = p + 1
+        }
+        return out + ")? }"
+    }
+    if (eop == op_text_len()) {
+        let sub = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        return "crate::aa2r_rt::text_len(&(" + sub + "))"
+    }
+    if (eop == op_text_len_bytes()) {
+        let sub = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        return "crate::aa2r_rt::text_len_bytes(&(" + sub + "))"
+    }
+    if (eop == op_text_char_at()) {
+        let sub = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let idx = emit_expr(body_id, a2, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        return "crate::aa2r_rt::text_char_at(&(" + sub + "), " + idx + ")?"
+    }
+    if (eop == op_text_slice()) {
+        let sub = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let st = emit_expr(body_id, a2, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let en = emit_expr(body_id, a3, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        return "crate::aa2r_rt::text_slice(&(" + sub + "), " + st + ", " + en + ")?"
+    }
+    if (eop == op_text_concat()) {
+        let lhs = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let rhs = emit_expr(body_id, a2, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        return "crate::aa2r_rt::text_concat(&(" + lhs + "), &(" + rhs + "))"
+    }
+    if (eop == op_text_clone() || eop == op_text_to_owned() || eop == op_text_to_borrowed() || eop == op_borrow_view() || eop == op_owned_clone() || eop == op_move()) {
+        let sub = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        return "(" + sub + ").clone()"
+    }
+    if (eop == op_record_clone()) {
+        let sub = emit_expr(body_id, a2, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        return "(" + sub + ").clone()"
+    }
+    if (eop == op_text_display()) {
+        let sub = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        return "crate::aa2r_rt::text_display(&(" + sub + "))"
+    }
+    if (eop == op_text_from_char()) {
+        let sub = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        return "(" + sub + ").to_string()"
+    }
+    if (eop == op_char_to_cp()) {
+        let sub = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        return "((" + sub + ") as u32 as i32)"
+    }
+    if (eop == op_char_from_cp()) {
+        let sub = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        return "crate::aa2r_rt::char_from_cp(" + sub + ")?"
+    }
+    if (eop == op_record_ctor()) {
+        let rtid = a1
+        let fcnt = a2
+        let rpath = type_name_rust(rtid, mods, types, type_items, arena, offs)
+        let fstart = types.get(rtid * 6 + 4)
+        var eval_ids = List<int>.new()
+        var slots = List<int>.new()
+        var arg_idxs = List<int>.new()
+        if (fcnt > 0) {
+            let pay = strtab_get(arena, offs, psid)
+            parse_int_csv(split_pipe_left(pay.clone()), eval_ids)
+            parse_bindings(split_pipe_right(pay), slots, arg_idxs)
+        }
+        var out = "{ "
+        var i = 0
+        for (i < eval_ids.len()) {
+            let fe = emit_expr(body_id, eval_ids.get(i), entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+            out = out + "let __f" + from_int(i) + " = " + fe + "; "
+            i = i + 1
+        }
+        out = out + rpath + " { "
+        var fi = 0
+        for (fi < fcnt) {
+            if (fi > 0) { out = out + ", " }
+            let fname = strtab_get(arena, offs, type_items.get((fstart + fi) * 2))
+            var found_arg = fi
+            var bi = 0
+            for (bi < slots.len()) {
+                if (slots.get(bi) == fi) {
+                    found_arg = arg_idxs.get(bi)
+                    break
+                }
+                bi = bi + 1
+            }
+            out = out + escape_ident(fname) + ": __f" + from_int(found_arg)
+            fi = fi + 1
+        }
+        return out + " } }"
+    }
+    if (eop == op_field_get()) {
+        let base_e = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let base_tid = exprs.get((estart + a1) * 6)
+        let path_csv = strtab_get(arena, offs, psid)
+        let fchain = field_path_expr(base_tid, path_csv, types, type_items, arena, offs)
+        return "(" + base_e + ")" + fchain + ".clone()"
+    }
+    if (eop == op_list_new()) {
+        let elem_tid = types.get(a1 * 6 + 3)
+        let elem_ty = type_name_rust(elem_tid, mods, types, type_items, arena, offs)
+        return "crate::aa2r_rt::list_new::<" + elem_ty + ">()"
+    }
+    if (eop == op_list_len()) {
+        let xs = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        return "crate::aa2r_rt::list_len(&(" + xs + "))"
+    }
+    if (eop == op_list_push()) {
+        let xs = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let v = emit_expr(body_id, a2, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        return "crate::aa2r_rt::list_push(&(" + xs + "), " + v + ")"
+    }
+    if (eop == op_list_get()) {
+        let xs = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let idx = emit_expr(body_id, a2, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        return "crate::aa2r_rt::list_get(&(" + xs + "), " + idx + ")?"
+    }
+    if (eop == op_list_set()) {
+        let xs = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let idx = emit_expr(body_id, a2, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let v = emit_expr(body_id, a3, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        return "crate::aa2r_rt::list_set(&(" + xs + "), " + idx + ", " + v + ")?"
+    }
+    if (eop == op_list_remove()) {
+        let xs = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let idx = emit_expr(body_id, a2, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        return "crate::aa2r_rt::list_remove(&(" + xs + "), " + idx + ")?"
+    }
+    if (eop == op_list_insert()) {
+        let xs = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let idx = emit_expr(body_id, a2, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let v = emit_expr(body_id, a3, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        return "crate::aa2r_rt::list_insert(&(" + xs + "), " + idx + ", " + v + ")?"
+    }
+    if (eop == op_list_clear()) {
+        let xs = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        return "crate::aa2r_rt::list_clear(&(" + xs + "))"
+    }
+    if (eop == op_variant_ctor()) {
+        let vtid = a1
+        let disc = a2
+        let pay_eid = a3
+        let vb = vtid * 6
+        let vsub = types.get(vb + 3)
+        let astart = types.get(vb + 4)
+        let aname = strtab_get(arena, offs, type_items.get((astart + disc) * 2))
+        let ptid = type_items.get((astart + disc) * 2 + 1)
+        let vty = type_name_rust(vtid, mods, types, type_items, arena, offs)
+        if (vsub == vk_option()) {
+            if (ptid < 0) {
+                return "Option::None::<" + option_inner_rust(vtid, mods, types, type_items, arena, offs) + ">"
+            }
+            let pv = emit_expr(body_id, pay_eid, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+            return "Option::Some(" + pv + ")"
+        }
+        if (vsub == vk_result()) {
+            let pv = emit_expr(body_id, pay_eid, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+            return "{ let __r: " + vty + " = Result::" + aname + "(" + pv + "); __r }"
+        }
+        if (ptid < 0) {
+            return vty + "::" + escape_ident(aname)
+        }
+        let pv = emit_expr(body_id, pay_eid, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        return vty + "::" + escape_ident(aname) + "(" + pv + ")"
+    }
+    if (eop == op_variant_guard()) {
+        let root_e = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let vtid = exprs.get((estart + a1) * 6)
+        let disc = a2
+        let pat = variant_arm_pattern(vtid, disc, false, mods, types, type_items, arena, offs)
+        return "(match &(" + root_e + ") { " + pat + " => true, _ => false })"
+    }
+    if (eop == op_variant_project()) {
+        let root_e = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+        let vtid = exprs.get((estart + a1) * 6)
+        let disc = a2
+        let pat = variant_arm_pattern(vtid, disc, true, mods, types, type_items, arena, offs)
+        return "(match &(" + root_e + ") { " + pat + " => __p.clone(), _ => return Err(crate::aa2r_rt::Aa2rTrap::VariantBranch) })"
+    }
+    return "()"
+}
+
+fn option_inner_rust(vtid int, mods List<int>, types List<int>, type_items List<int>, arena List<int>, offs List<int>) Str {
+    let vb = vtid * 6
+    let astart = types.get(vb + 4)
+    let acnt = types.get(vb + 5)
+    var i = 0
+    for (i < acnt) {
+        let pt = type_items.get((astart + i) * 2 + 1)
+        if (pt >= 0) {
+            return type_name_rust(pt, mods, types, type_items, arena, offs)
+        }
+        i = i + 1
+    }
+    return "()"
+}
+
+fn variant_arm_pattern(
+    vtid int,
+    disc int,
+    bind_p bool,
+    mods List<int>,
+    types List<int>,
+    type_items List<int>,
+    arena List<int>,
+    offs List<int>
+) Str {
+    let vb = vtid * 6
+    let vsub = types.get(vb + 3)
+    let astart = types.get(vb + 4)
+    let aname = strtab_get(arena, offs, type_items.get((astart + disc) * 2))
+    let ptid = type_items.get((astart + disc) * 2 + 1)
+    var binder = "_"
+    if (bind_p) { binder = "__p" }
+    if (vsub == vk_option()) {
+        if (ptid < 0) { return "Option::None" }
+        return "Option::Some(" + binder + ")"
+    }
+    if (vsub == vk_result()) {
+        if (ptid < 0) { return "Result::" + aname + "(())" }
+        return "Result::" + aname + "(" + binder + ")"
+    }
+    let vty = type_name_rust(vtid, mods, types, type_items, arena, offs)
+    if (ptid < 0) { return vty + "::" + escape_ident(aname) }
+    return vty + "::" + escape_ident(aname) + "(" + binder + ")"
+}
+
+// ---------------------------------------------------------------------------
+// Block & statement emitter
+// ---------------------------------------------------------------------------
+
+fn emit_block(
+    body_id int,
+    blk_id int,
+    depth int,
+    entry_def int,
+    mods List<int>,
+    types List<int>,
+    type_items List<int>,
+    defs List<int>,
+    bodies List<int>,
+    locals List<int>,
+    places List<int>,
+    exprs List<int>,
+    blocks List<int>,
+    stmts List<int>,
+    arena List<int>,
+    offs List<int>
+) Str {
+    let bb = body_id * 12
+    let lstart = bodies.get(bb + 2)
+    let lcnt = bodies.get(bb + 3)
+    let pstart = bodies.get(bb + 4)
+    let bstart = bodies.get(bb + 8)
+    let sstart = blocks.get((bstart + blk_id) * 2)
+    let scnt = blocks.get((bstart + blk_id) * 2 + 1)
+    let ind = indent_str(depth)
+    var out = ""
+    var si = 0
+    for (si < scnt) {
+        let sb = (sstart + si) * 4
+        let sop = stmts.get(sb)
+        let a1 = stmts.get(sb + 1)
+        let a2 = stmts.get(sb + 2)
+        let a3 = stmts.get(sb + 3)
+
+        if (sop == st_let()) {
+            let val = emit_expr(body_id, a2, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+            let lb = (lstart + a1) * 5
+            let role = locals.get(lb + 1)
+            let lname = local_rust_name(lstart, lcnt, a1, locals, arena, offs)
+            if (role == lr_param()) {
+                out = out + ind + lname + " = " + val + ";\n"
+            } else {
+                out = out + ind + lname + " = Some(" + val + ");\n"
+            }
+        }
+        if (sop == st_assign()) {
+            let val = emit_expr(body_id, a2, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+            let pb = (pstart + a1) * 4
+            let ploc = places.get(pb)
+            let psid = places.get(pb + 3)
+            let lb = (lstart + ploc) * 5
+            let ltid = locals.get(lb)
+            let role = locals.get(lb + 1)
+            let lflags = locals.get(lb + 3)
+            let lname = local_rust_name(lstart, lcnt, ploc, locals, arena, offs)
+            if (psid < 0) {
+                if (role == lr_param()) {
+                    if ((lflags / 2) % 2 == 1) {
+                        out = out + ind + "*" + lname + " = " + val + ";\n"
+                    } else {
+                        out = out + ind + lname + " = " + val + ";\n"
+                    }
+                } else {
+                    out = out + ind + lname + " = Some(" + val + ");\n"
+                }
+            } else {
+                let fchain = field_path_expr(ltid, strtab_get(arena, offs, psid), types, type_items, arena, offs)
+                if (role == lr_param()) {
+                    if ((lflags / 2) % 2 == 1) {
+                        out = out + ind + "(*" + lname + ")" + fchain + " = " + val + ";\n"
+                    } else {
+                        out = out + ind + lname + fchain + " = " + val + ";\n"
+                    }
+                } else {
+                    out = out + ind + "let __val = " + val + ";\n"
+                    out = out + ind + lname + ".as_mut().ok_or(crate::aa2r_rt::Aa2rTrap::VariantBranch)?" + fchain + " = __val;\n"
+                }
+            }
+        }
+        if (sop == st_eval()) {
+            let val = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+            out = out + ind + "let _ = " + val + ";\n"
+        }
+        if (sop == st_return()) {
+            let val = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+            out = out + ind + "return Ok(" + val + ");\n"
+        }
+        if (sop == st_if()) {
+            let cond = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+            out = out + ind + "if " + cond + " {\n"
+            out = out + emit_block(body_id, a2, depth + 1, entry_def, mods, types, type_items, defs, bodies, locals, places, exprs, blocks, stmts, arena, offs)
+            if (a3 >= 0) {
+                out = out + ind + "} else {\n"
+                out = out + emit_block(body_id, a3, depth + 1, entry_def, mods, types, type_items, defs, bodies, locals, places, exprs, blocks, stmts, arena, offs)
+            }
+            out = out + ind + "}\n"
+        }
+        if (sop == st_loop()) {
+            out = out + ind + "'aa2r_loop_" + from_int(a1) + ": loop {\n"
+            out = out + emit_block(body_id, a2, depth + 1, entry_def, mods, types, type_items, defs, bodies, locals, places, exprs, blocks, stmts, arena, offs)
+            out = out + ind + "}\n"
+        }
+        if (sop == st_break()) {
+            out = out + ind + "break 'aa2r_loop_" + from_int(a1) + ";\n"
+        }
+        if (sop == st_continue()) {
+            out = out + ind + "continue 'aa2r_loop_" + from_int(a1) + ";\n"
+        }
+        if (sop == st_fail()) {
+            let val = emit_expr(body_id, a1, entry_def, mods, types, type_items, defs, bodies, locals, exprs, arena, offs)
+            out = out + ind + "let _ = " + val + ";\n"
+            out = out + ind + "return Err(crate::aa2r_rt::Aa2rTrap::LangError);\n"
+        }
+        if (sop == st_drop()) {
+            // Rust drops owned values deterministically at scope exit
+            out = out + ind + "// explicit drop local " + from_int(a1) + "\n"
+        }
+        si = si + 1
+    }
+    return out
+}
+
+// ---------------------------------------------------------------------------
+// Module & item emitters
+// ---------------------------------------------------------------------------
+
+fn emit_function(
+    def_id int,
+    entry_def int,
+    mods List<int>,
+    types List<int>,
+    type_items List<int>,
+    defs List<int>,
+    bodies List<int>,
+    locals List<int>,
+    places List<int>,
+    exprs List<int>,
+    blocks List<int>,
+    stmts List<int>,
+    arena List<int>,
+    offs List<int>
+) Str {
+    let db = def_id * 6
+    let ret_tid = defs.get(db + 4)
+    let bid = defs.get(db + 5)
+    let bb = bid * 12
+    let entry_blk = bodies.get(bb + 1)
+    let lstart = bodies.get(bb + 2)
+    let lcnt = bodies.get(bb + 3)
+
+    let fn_name = def_rust_name(def_id, entry_def, defs, arena, offs)
+    let ret_ty = type_name_rust(ret_tid, mods, types, type_items, arena, offs)
+
+    // Collect param count and render params sorted by param_idx
+    var param_count = 0
+    var li = 0
+    for (li < lcnt) {
+        if (locals.get((lstart + li) * 5 + 1) == lr_param()) {
+            param_count = param_count + 1
+        }
+        li = li + 1
+    }
+
+    var sig = "pub fn " + fn_name + "("
+    var p = 0
+    for (p < param_count) {
+        if (p > 0) { sig = sig + ", " }
+        var j = 0
+        for (j < lcnt) {
+            let lb = (lstart + j) * 5
+            if (locals.get(lb + 1) == lr_param() && locals.get(lb + 2) == p) {
+                let pty = type_name_rust(locals.get(lb), mods, types, type_items, arena, offs)
+                let pflags = locals.get(lb + 3)
+                let pname = local_rust_name(lstart, lcnt, j, locals, arena, offs)
+                if ((pflags / 2) % 2 == 1) {
+                    sig = sig + pname + ": &mut " + pty
+                } else {
+                    sig = sig + "mut " + pname + ": " + pty
+                }
+                break
+            }
+            j = j + 1
+        }
+        p = p + 1
+    }
+    var out = sig + ") -> Result<" + ret_ty.clone() + ", crate::aa2r_rt::Aa2rTrap> {\n"
+
+    // Pre-declare binding locals as Option<T> = None to guarantee sound Rust initialization
+    var bi = 0
+    for (bi < lcnt) {
+        let lb = (lstart + bi) * 5
+        if (locals.get(lb + 1) != lr_param()) {
+            let lty = type_name_rust(locals.get(lb), mods, types, type_items, arena, offs)
+            let lname = local_rust_name(lstart, lcnt, bi, locals, arena, offs)
+            out = out + "    let mut " + lname + ": Option<" + lty + "> = None;\n"
+        }
+        bi = bi + 1
+    }
+
+    out = out + emit_block(bid, entry_blk, 1, entry_def, mods, types, type_items, defs, bodies, locals, places, exprs, blocks, stmts, arena, offs)
+
+    if (types.get(ret_tid * 6) == tk_unit()) {
+        out = out + "    Ok(())\n"
+    }
+    out = out + "}\n\n"
+    return out
+}
+
+pub fn emit_module_items(
+    mod_id int,
+    hdr List<int>,
+    mods List<int>,
+    types List<int>,
+    type_items List<int>,
+    defs List<int>,
+    bodies List<int>,
+    locals List<int>,
+    places List<int>,
+    exprs List<int>,
+    blocks List<int>,
+    stmts List<int>,
+    arena List<int>,
+    offs List<int>
+) Str {
+    let entry_def = hdr.get(2)
+    let num_types = hdr.get(4)
+    let num_defs = hdr.get(5)
+    var out = ""
+
+    // 1. Records owned by this module
+    var ti = 0
+    for (ti < num_types) {
+        let tb = ti * 6
+        if (types.get(tb) == tk_record() && types.get(tb + 1) == mod_id) {
+            let rname = escape_ident(strtab_get(arena, offs, types.get(tb + 2)))
+            let fstart = types.get(tb + 4)
+            let fcnt = types.get(tb + 5)
+            out = out + "#[derive(Clone, Debug, PartialEq)]\n"
+            out = out + "pub struct " + rname + " {\n"
+            var fi = 0
+            for (fi < fcnt) {
+                let fname = escape_ident(strtab_get(arena, offs, type_items.get((fstart + fi) * 2)))
+                let ftid = type_items.get((fstart + fi) * 2 + 1)
+                let fty = type_name_rust(ftid, mods, types, type_items, arena, offs)
+                out = out + "    pub " + fname + ": " + fty + ",\n"
+                fi = fi + 1
+            }
+            out = out + "}\n\n"
+        }
+        ti = ti + 1
+    }
+
+    // 2. User enums owned by this module (Option & Result use native std types)
+    ti = 0
+    for (ti < num_types) {
+        let tb = ti * 6
+        if (types.get(tb) == tk_variant() && types.get(tb + 1) == mod_id && types.get(tb + 3) == vk_enum()) {
+            let ename = escape_ident(strtab_get(arena, offs, types.get(tb + 2)))
+            let astart = types.get(tb + 4)
+            let acnt = types.get(tb + 5)
+            out = out + "#[derive(Clone, Debug, PartialEq)]\n"
+            out = out + "pub enum " + ename + " {\n"
+            var ai = 0
+            for (ai < acnt) {
+                let aname = escape_ident(strtab_get(arena, offs, type_items.get((astart + ai) * 2)))
+                let ptid = type_items.get((astart + ai) * 2 + 1)
+                if (ptid < 0) {
+                    out = out + "    " + aname + ",\n"
+                } else {
+                    let pty = type_name_rust(ptid, mods, types, type_items, arena, offs)
+                    out = out + "    " + aname + "(" + pty + "),\n"
+                }
+                ai = ai + 1
+            }
+            out = out + "}\n\n"
+        }
+        ti = ti + 1
+    }
+
+    // 3. Functions owned by this module
+    var di = 0
+    for (di < num_defs) {
+        let db = di * 6
+        if (defs.get(db) == dk_fn() && defs.get(db + 1) == mod_id) {
+            out = out + emit_function(di, entry_def, mods, types, type_items, defs, bodies, locals, places, exprs, blocks, stmts, arena, offs)
+        }
+        di = di + 1
+    }
+
+    return out
+}
+
+pub fn emit_main_rs(
+    hdr List<int>,
+    mods List<int>,
+    types List<int>,
+    type_items List<int>,
+    defs List<int>,
+    bodies List<int>,
+    locals List<int>,
+    places List<int>,
+    exprs List<int>,
+    blocks List<int>,
+    stmts List<int>,
+    arena List<int>,
+    offs List<int>
+) Str {
+    let num_mods = hdr.get(3)
+    let entry_def = hdr.get(2)
+    let entry_ret_tid = defs.get(entry_def * 6 + 4)
+    let entry_ret_kind = types.get(entry_ret_tid * 6)
+
+    var out = "// Generated by AA2R (pure Auto Rust transpiler, PLAN-1499). Do not edit.\n"
+    out = out + "#![allow(unused_variables, unused_mut, unused_parens, dead_code, unreachable_code, unused_imports, non_snake_case, non_camel_case_types)]\n\n"
+    out = out + "pub mod aa2r_rt;\n"
+
+    var mi = 1
+    for (mi < num_mods) {
+        let mname = strtab_get(arena, offs, mods.get(mi))
+        out = out + "pub mod " + mod_file_stem(mname) + ";\n"
+        mi = mi + 1
+    }
+    out = out + "\n"
+
+    out = out + emit_module_items(0, hdr, mods, types, type_items, defs, bodies, locals, places, exprs, blocks, stmts, arena, offs)
+
+    let entry_call = def_rust_path(entry_def, entry_def, mods, defs, arena, offs) + "()"
+    out = out + "fn main() {\n"
+    out = out + "    match " + entry_call + " {\n"
+    if (entry_ret_kind == tk_unit()) {
+        out = out + "        Ok(()) => {}\n"
+    } else {
+        if (entry_ret_kind == tk_str() || entry_ret_kind == tk_Str()) {
+            out = out + "        Ok(v) => println!(\"value:{}\", v),\n"
+        } else {
+            out = out + "        Ok(v) => println!(\"value:{}\", v),\n"
+        }
+    }
+    out = out + "        Err(t) => println!(\"trap:{}\", t.name()),\n"
+    out = out + "    }\n"
+    out = out + "}\n"
+    return out
+}
+
+pub fn emit_submodule_rs(
+    mod_id int,
+    hdr List<int>,
+    mods List<int>,
+    types List<int>,
+    type_items List<int>,
+    defs List<int>,
+    bodies List<int>,
+    locals List<int>,
+    places List<int>,
+    exprs List<int>,
+    blocks List<int>,
+    stmts List<int>,
+    arena List<int>,
+    offs List<int>
+) Str {
+    let mname = strtab_get(arena, offs, mods.get(mod_id))
+    var out = "// Generated by AA2R (pure Auto Rust transpiler, PLAN-1499) — module `" + mname + "`.\n"
+    out = out + "#![allow(unused_variables, unused_mut, unused_parens, dead_code, unreachable_code, unused_imports, non_snake_case, non_camel_case_types)]\n\n"
+    out = out + emit_module_items(mod_id, hdr, mods, types, type_items, defs, bodies, locals, places, exprs, blocks, stmts, arena, offs)
+    return out
+}
+
+// ---------------------------------------------------------------------------
+// Minimal pure-std offline runtime (`src/aa2r_rt.rs`, zero external crates)
+// ---------------------------------------------------------------------------
+
+pub fn emit_runtime_rs() Str {
+    var out = "// AA2R pure-std offline runtime (PLAN-1499, zero external crates).\n"
+    out = out + "#![allow(dead_code, unused_variables)]\n"
+    out = out + "use std::cell::RefCell;\n"
+    out = out + "use std::rc::Rc;\n\n"
+    out = out + "pub type Aa2rList<T> = Rc<RefCell<Vec<T>>>;\n\n"
+    out = out + "#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n"
+    out = out + "pub enum Aa2rTrap {\n"
+    out = out + "    Overflow,\n"
+    out = out + "    DivByZero,\n"
+    out = out + "    DivOverflow,\n"
+    out = out + "    RemByZero,\n"
+    out = out + "    RemOverflow,\n"
+    out = out + "    InvalidScalar,\n"
+    out = out + "    TextIndex,\n"
+    out = out + "    ListIndex,\n"
+    out = out + "    VariantBranch,\n"
+    out = out + "    LangError,\n"
+    out = out + "}\n\n"
+    out = out + "impl Aa2rTrap {\n"
+    out = out + "    pub fn name(self) -> &'static str {\n"
+    out = out + "        match self {\n"
+    out = out + "            Aa2rTrap::Overflow => \"Overflow\",\n"
+    out = out + "            Aa2rTrap::DivByZero => \"DivByZero\",\n"
+    out = out + "            Aa2rTrap::DivOverflow => \"DivOverflow\",\n"
+    out = out + "            Aa2rTrap::RemByZero => \"RemByZero\",\n"
+    out = out + "            Aa2rTrap::RemOverflow => \"RemOverflow\",\n"
+    out = out + "            Aa2rTrap::InvalidScalar => \"InvalidScalar\",\n"
+    out = out + "            Aa2rTrap::TextIndex => \"TextIndex\",\n"
+    out = out + "            Aa2rTrap::ListIndex => \"ListIndex\",\n"
+    out = out + "            Aa2rTrap::VariantBranch => \"VariantBranch\",\n"
+    out = out + "            Aa2rTrap::LangError => \"LangError\",\n"
+    out = out + "        }\n"
+    out = out + "    }\n"
+    out = out + "}\n\n"
+
+    // Checked arithmetic macro for signed and unsigned integer types
+    out = out + "macro_rules! impl_signed_arith {\n"
+    out = out + "    ($t:ty, $add:ident, $sub:ident, $mul:ident, $div:ident, $rem:ident, $neg:ident, $shl:ident, $shr:ident, $bits:expr) => {\n"
+    out = out + "        pub fn $add(a: $t, b: $t) -> Result<$t, Aa2rTrap> { a.checked_add(b).ok_or(Aa2rTrap::Overflow) }\n"
+    out = out + "        pub fn $sub(a: $t, b: $t) -> Result<$t, Aa2rTrap> { a.checked_sub(b).ok_or(Aa2rTrap::Overflow) }\n"
+    out = out + "        pub fn $mul(a: $t, b: $t) -> Result<$t, Aa2rTrap> { a.checked_mul(b).ok_or(Aa2rTrap::Overflow) }\n"
+    out = out + "        pub fn $div(a: $t, b: $t) -> Result<$t, Aa2rTrap> {\n"
+    out = out + "            if b == 0 { return Err(Aa2rTrap::DivByZero); }\n"
+    out = out + "            a.checked_div(b).ok_or(Aa2rTrap::DivOverflow)\n"
+    out = out + "        }\n"
+    out = out + "        pub fn $rem(a: $t, b: $t) -> Result<$t, Aa2rTrap> {\n"
+    out = out + "            if b == 0 { return Err(Aa2rTrap::RemByZero); }\n"
+    out = out + "            a.checked_rem(b).ok_or(Aa2rTrap::RemOverflow)\n"
+    out = out + "        }\n"
+    out = out + "        pub fn $neg(a: $t) -> Result<$t, Aa2rTrap> { a.checked_neg().ok_or(Aa2rTrap::Overflow) }\n"
+    out = out + "        pub fn $shl(a: $t, b: $t) -> Result<$t, Aa2rTrap> {\n"
+    out = out + "            if b < 0 || (b as u32) >= $bits { return Err(Aa2rTrap::Overflow); }\n"
+    out = out + "            Ok(a.wrapping_shl(b as u32))\n"
+    out = out + "        }\n"
+    out = out + "        pub fn $shr(a: $t, b: $t) -> Result<$t, Aa2rTrap> {\n"
+    out = out + "            if b < 0 || (b as u32) >= $bits { return Err(Aa2rTrap::Overflow); }\n"
+    out = out + "            Ok(a.wrapping_shr(b as u32))\n"
+    out = out + "        }\n"
+    out = out + "    };\n"
+    out = out + "}\n\n"
+
+    out = out + "macro_rules! impl_unsigned_arith {\n"
+    out = out + "    ($t:ty, $add:ident, $sub:ident, $mul:ident, $div:ident, $rem:ident, $shl:ident, $shr:ident, $bits:expr) => {\n"
+    out = out + "        pub fn $add(a: $t, b: $t) -> Result<$t, Aa2rTrap> { a.checked_add(b).ok_or(Aa2rTrap::Overflow) }\n"
+    out = out + "        pub fn $sub(a: $t, b: $t) -> Result<$t, Aa2rTrap> { a.checked_sub(b).ok_or(Aa2rTrap::Overflow) }\n"
+    out = out + "        pub fn $mul(a: $t, b: $t) -> Result<$t, Aa2rTrap> { a.checked_mul(b).ok_or(Aa2rTrap::Overflow) }\n"
+    out = out + "        pub fn $div(a: $t, b: $t) -> Result<$t, Aa2rTrap> {\n"
+    out = out + "            if b == 0 { return Err(Aa2rTrap::DivByZero); }\n"
+    out = out + "            Ok(a / b)\n"
+    out = out + "        }\n"
+    out = out + "        pub fn $rem(a: $t, b: $t) -> Result<$t, Aa2rTrap> {\n"
+    out = out + "            if b == 0 { return Err(Aa2rTrap::RemByZero); }\n"
+    out = out + "            Ok(a % b)\n"
+    out = out + "        }\n"
+    out = out + "        pub fn $shl(a: $t, b: $t) -> Result<$t, Aa2rTrap> {\n"
+    out = out + "            if (b as u32) >= $bits { return Err(Aa2rTrap::Overflow); }\n"
+    out = out + "            Ok(a.wrapping_shl(b as u32))\n"
+    out = out + "        }\n"
+    out = out + "        pub fn $shr(a: $t, b: $t) -> Result<$t, Aa2rTrap> {\n"
+    out = out + "            if (b as u32) >= $bits { return Err(Aa2rTrap::Overflow); }\n"
+    out = out + "            Ok(a.wrapping_shr(b as u32))\n"
+    out = out + "        }\n"
+    out = out + "    };\n"
+    out = out + "}\n\n"
+
+    out = out + "impl_signed_arith!(i8, checked_add_i8, checked_sub_i8, checked_mul_i8, checked_div_i8, checked_rem_i8, checked_neg_i8, checked_shl_i8, checked_shr_i8, 8);\n"
+    out = out + "impl_signed_arith!(i32, checked_add_i32, checked_sub_i32, checked_mul_i32, checked_div_i32, checked_rem_i32, checked_neg_i32, checked_shl_i32, checked_shr_i32, 32);\n"
+    out = out + "impl_signed_arith!(i64, checked_add_i64, checked_sub_i64, checked_mul_i64, checked_div_i64, checked_rem_i64, checked_neg_i64, checked_shl_i64, checked_shr_i64, 64);\n"
+    out = out + "impl_unsigned_arith!(u8, checked_add_u8, checked_sub_u8, checked_mul_u8, checked_div_u8, checked_rem_u8, checked_shl_u8, checked_shr_u8, 8);\n"
+    out = out + "impl_unsigned_arith!(u32, checked_add_u32, checked_sub_u32, checked_mul_u32, checked_div_u32, checked_rem_u32, checked_shl_u32, checked_shr_u32, 32);\n"
+    out = out + "impl_unsigned_arith!(u64, checked_add_u64, checked_sub_u64, checked_mul_u64, checked_div_u64, checked_rem_u64, checked_shl_u64, checked_shr_u64, 64);\n\n"
+
+    // Checked numeric casts
+    out = out + "macro_rules! impl_try_cast {\n"
+    out = out + "    ($fn:ident, $src:ty, $dst:ty) => {\n"
+    out = out + "        pub fn $fn(v: $src) -> Result<$dst, Aa2rTrap> { <$dst>::try_from(v).map_err(|_| Aa2rTrap::Overflow) }\n"
+    out = out + "    };\n"
+    out = out + "}\n"
+    out = out + "macro_rules! impl_as_cast {\n"
+    out = out + "    ($fn:ident, $src:ty, $dst:ty) => {\n"
+    out = out + "        pub fn $fn(v: $src) -> Result<$dst, Aa2rTrap> { Ok(v as $dst) }\n"
+    out = out + "    };\n"
+    out = out + "}\n"
+    out = out + "impl_try_cast!(cast_i32_to_i8, i32, i8);\n"
+    out = out + "impl_try_cast!(cast_i32_to_u8, i32, u8);\n"
+    out = out + "impl_try_cast!(cast_i32_to_u32, i32, u32);\n"
+    out = out + "impl_as_cast!(cast_i32_to_i64, i32, i64);\n"
+    out = out + "impl_try_cast!(cast_i32_to_u64, i32, u64);\n"
+    out = out + "impl_as_cast!(cast_i32_to_f32, i32, f32);\n"
+    out = out + "impl_as_cast!(cast_i32_to_f64, i32, f64);\n"
+    out = out + "impl_try_cast!(cast_i64_to_i32, i64, i32);\n"
+    out = out + "impl_try_cast!(cast_i64_to_u32, i64, u32);\n"
+    out = out + "impl_try_cast!(cast_i64_to_u64, i64, u64);\n"
+    out = out + "impl_as_cast!(cast_i64_to_f64, i64, f64);\n"
+    out = out + "impl_try_cast!(cast_u32_to_i32, u32, i32);\n"
+    out = out + "impl_as_cast!(cast_u32_to_i64, u32, i64);\n"
+    out = out + "impl_as_cast!(cast_u32_to_u64, u32, u64);\n"
+    out = out + "impl_as_cast!(cast_u32_to_f64, u32, f64);\n"
+    out = out + "impl_try_cast!(cast_u64_to_i32, u64, i32);\n"
+    out = out + "impl_try_cast!(cast_u64_to_u32, u64, u32);\n"
+    out = out + "impl_try_cast!(cast_u64_to_i64, u64, i64);\n"
+    out = out + "impl_as_cast!(cast_u64_to_f64, u64, f64);\n"
+    out = out + "impl_as_cast!(cast_i8_to_i32, i8, i32);\n"
+    out = out + "impl_as_cast!(cast_u8_to_i32, u8, i32);\n"
+    out = out + "impl_as_cast!(cast_u8_to_u32, u8, u32);\n"
+    out = out + "impl_as_cast!(cast_f32_to_f64, f32, f64);\n"
+    out = out + "impl_as_cast!(cast_f64_to_f32, f64, f32);\n"
+    out = out + "pub fn cast_f64_to_i32(v: f64) -> Result<i32, Aa2rTrap> {\n"
+    out = out + "    if !v.is_finite() || v < (i32::MIN as f64) || v > (i32::MAX as f64) { return Err(Aa2rTrap::Overflow); }\n"
+    out = out + "    Ok(v as i32)\n"
+    out = out + "}\n"
+    out = out + "pub fn cast_f64_to_i64(v: f64) -> Result<i64, Aa2rTrap> {\n"
+    out = out + "    if !v.is_finite() || v < -9223372036854775808.0 || v >= 9223372036854775808.0 { return Err(Aa2rTrap::Overflow); }\n"
+    out = out + "    Ok(v as i64)\n"
+    out = out + "}\n"
+    out = out + "pub fn cast_f32_to_i32(v: f32) -> Result<i32, Aa2rTrap> {\n"
+    out = out + "    if !v.is_finite() || (v as f64) < (i32::MIN as f64) || (v as f64) > (i32::MAX as f64) { return Err(Aa2rTrap::Overflow); }\n"
+    out = out + "    Ok(v as i32)\n"
+    out = out + "}\n\n"
+
+    // List helpers (Vec<T> behind Rc<RefCell<Vec<T>>> for Auto shared-reference semantics)
+    out = out + "pub fn list_new<T>() -> Aa2rList<T> { Rc::new(RefCell::new(Vec::new())) }\n"
+    out = out + "pub fn list_len<T>(xs: &Aa2rList<T>) -> i32 { xs.borrow().len() as i32 }\n"
+    out = out + "pub fn list_push<T>(xs: &Aa2rList<T>, v: T) { xs.borrow_mut().push(v); }\n"
+    out = out + "pub fn list_get<T: Clone>(xs: &Aa2rList<T>, idx: i32) -> Result<T, Aa2rTrap> {\n"
+    out = out + "    let v = xs.borrow();\n"
+    out = out + "    if idx < 0 || (idx as usize) >= v.len() { return Err(Aa2rTrap::ListIndex); }\n"
+    out = out + "    Ok(v[idx as usize].clone())\n"
+    out = out + "}\n"
+    out = out + "pub fn list_set<T>(xs: &Aa2rList<T>, idx: i32, val: T) -> Result<(), Aa2rTrap> {\n"
+    out = out + "    let mut v = xs.borrow_mut();\n"
+    out = out + "    if idx < 0 || (idx as usize) >= v.len() { return Err(Aa2rTrap::ListIndex); }\n"
+    out = out + "    v[idx as usize] = val;\n"
+    out = out + "    Ok(())\n"
+    out = out + "}\n"
+    out = out + "pub fn list_remove<T>(xs: &Aa2rList<T>, idx: i32) -> Result<T, Aa2rTrap> {\n"
+    out = out + "    let mut v = xs.borrow_mut();\n"
+    out = out + "    if idx < 0 || (idx as usize) >= v.len() { return Err(Aa2rTrap::ListIndex); }\n"
+    out = out + "    Ok(v.remove(idx as usize))\n"
+    out = out + "}\n"
+    out = out + "pub fn list_insert<T>(xs: &Aa2rList<T>, idx: i32, val: T) -> Result<(), Aa2rTrap> {\n"
+    out = out + "    let mut v = xs.borrow_mut();\n"
+    out = out + "    if idx < 0 || (idx as usize) > v.len() { return Err(Aa2rTrap::ListIndex); }\n"
+    out = out + "    v.insert(idx as usize, val);\n"
+    out = out + "    Ok(())\n"
+    out = out + "}\n"
+    out = out + "pub fn list_clear<T>(xs: &Aa2rList<T>) { xs.borrow_mut().clear(); }\n\n"
+
+    // String & char helpers
+    out = out + "pub fn text_len(s: &str) -> i32 { s.chars().count() as i32 }\n"
+    out = out + "pub fn text_len_bytes(s: &str) -> i32 { s.len() as i32 }\n"
+    out = out + "pub fn text_concat(a: &str, b: &str) -> String {\n"
+    out = out + "    let mut out = String::with_capacity(a.len() + b.len());\n"
+    out = out + "    out.push_str(a);\n"
+    out = out + "    out.push_str(b);\n"
+    out = out + "    out\n"
+    out = out + "}\n"
+    out = out + "pub fn text_char_at(s: &str, idx: i32) -> Result<char, Aa2rTrap> {\n"
+    out = out + "    if idx < 0 { return Err(Aa2rTrap::TextIndex); }\n"
+    out = out + "    s.chars().nth(idx as usize).ok_or(Aa2rTrap::TextIndex)\n"
+    out = out + "}\n"
+    out = out + "pub fn text_slice(s: &str, start: i32, end: i32) -> Result<String, Aa2rTrap> {\n"
+    out = out + "    if start < 0 || end < start { return Err(Aa2rTrap::TextIndex); }\n"
+    out = out + "    let chars: Vec<char> = s.chars().collect();\n"
+    out = out + "    if (end as usize) > chars.len() { return Err(Aa2rTrap::TextIndex); }\n"
+    out = out + "    Ok(chars[start as usize..end as usize].iter().collect())\n"
+    out = out + "}\n"
+    out = out + "pub fn char_from_cp(cp: i32) -> Result<char, Aa2rTrap> {\n"
+    out = out + "    u32::try_from(cp).ok().and_then(char::from_u32).ok_or(Aa2rTrap::InvalidScalar)\n"
+    out = out + "}\n"
+    out = out + "pub fn text_display<T: std::fmt::Display>(v: &T) -> String { format!(\"{}\", v) }\n\n"
+
+    // Console print helpers
+    out = out + "pub fn print_str(s: &str) { println!(\"{}\", s); }\n"
+    out = out + "pub fn print_i32(v: i32) { println!(\"{}\", v); }\n"
+    out = out + "pub fn print_i64(v: i64) { println!(\"{}\", v); }\n"
+    out = out + "pub fn print_u32(v: u32) { println!(\"{}\", v); }\n"
+    out = out + "pub fn print_u64(v: u64) { println!(\"{}\", v); }\n"
+    out = out + "pub fn print_bool(v: bool) { println!(\"{}\", v); }\n"
+    out = out + "pub fn print_f32(v: f32) { println!(\"{}\", v); }\n"
+    out = out + "pub fn print_f64(v: f64) { println!(\"{}\", v); }\n"
+    out = out + "pub fn eprint_str(s: &str) { eprintln!(\"{}\", s); }\n"
+    out = out + "pub fn eprint_i32(v: i32) { eprintln!(\"{}\", v); }\n"
+    out = out + "pub fn eprint_bool(v: bool) { eprintln!(\"{}\", v); }\n"
+    out = out + "pub fn eprint_f32(v: f32) { eprintln!(\"{}\", v); }\n"
+    out = out + "pub fn eprint_f64(v: f64) { eprintln!(\"{}\", v); }\n"
+    return out
+}

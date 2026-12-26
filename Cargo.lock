@@ -57,6 +57,8 @@ dependencies = [
  "ace-a2x-core",
  "ace-core",
  "ace-foreign-contract",
+ "ace-native",
+ "ace-source-query",
  "libloading",
 ]
 

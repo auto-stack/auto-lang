@@ -1,0 +1,142 @@
+// AA2R Driver: Hosted pure Auto CLI entry for Spark Linux ARM64 (PLAN-1499).
+// Compiled directly to static ELF64 AArch64 via Direct AC — zero Rust emitter
+// callbacks.
+//
+// Usage:
+//   aa2r emit <hir-file> <out-dir>
+//   aa2r check <hir-file>
+//   aa2r version
+//
+// Environment fallback (when invoked without positional args):
+//   AA2R_CMD=emit|check|version, AA2R_INPUT=<hir-file>, AA2R_OUT_DIR=<out-dir>
+
+use app.project_emit.check_hir_text
+use app.project_emit.emit_project_from_hir
+use std.bytes.decode_utf8
+use std.env.get
+use std.file.exists
+use std.file.read_bytes
+use std.file.read_text
+use std.process.args
+
+fn is_ok_status(res Str) bool {
+    if (res.len() < 3) { return false }
+    if (res.char_at(0).to_codepoint() != 79) { return false }
+    if (res.char_at(1).to_codepoint() != 75) { return false }
+    if (res.char_at(2).to_codepoint() != 32) { return false }
+    return true
+}
+
+// Decode full-length NUL-delimited Linux `/proc/self/cmdline` so paths > 64 bytes
+// are never truncated by `std.sysplat_lnx.pf_args`'s 64-byte token loop.
+fn read_full_argv() List<Str> {
+    var out = List<Str>.new()
+    let raw = read_bytes("/proc/self/cmdline")
+    is raw {
+        Some(bs) -> {
+            if (bs.len() > 0) {
+                var cur = List<int>.new()
+                var i = 0
+                for (i < bs.len()) {
+                    let b = bs.get(i)
+                    if (b == 0) {
+                        let dec = decode_utf8(cur)
+                        is dec {
+                            Some(s) -> { out.push(s.move) }
+                            None -> { out.push("") }
+                        }
+                        cur = List<int>.new()
+                    } else {
+                        cur.push(b)
+                    }
+                    i = i + 1
+                }
+                if (cur.len() > 0) {
+                    let dec2 = decode_utf8(cur)
+                    is dec2 {
+                        Some(s) -> { out.push(s.move) }
+                        None -> {}
+                    }
+                }
+                return out
+            }
+        }
+        None -> {}
+    }
+    return args()
+}
+
+fn run_emit(in_path Str, out_dir Str) int {
+    if (in_path.len() == 0 || out_dir.len() == 0) {
+        eprint("AA2R_REJECT:USAGE:expected `aa2r emit <hir-file> <out-dir>`")
+        return 2
+    }
+    if (!exists(in_path.clone())) {
+        eprint("AA2R_REJECT:IO_MISSING:input file not found: " + in_path)
+        return 2
+    }
+    let hir_text = read_text(in_path.clone())
+    let res = emit_project_from_hir(hir_text, out_dir)
+    if (is_ok_status(res.clone())) {
+        print(res)
+        return 0
+    }
+    eprint(res)
+    return 1
+}
+
+fn run_check(in_path Str) int {
+    if (in_path.len() == 0) {
+        eprint("AA2R_REJECT:USAGE:expected `aa2r check <hir-file>`")
+        return 2
+    }
+    if (!exists(in_path.clone())) {
+        eprint("AA2R_REJECT:IO_MISSING:input file not found: " + in_path)
+        return 2
+    }
+    let hir_text = read_text(in_path.clone())
+    let res = check_hir_text(hir_text)
+    if (is_ok_status(res.clone())) {
+        print(res)
+        return 0
+    }
+    eprint(res)
+    return 1
+}
+
+fn main() int {
+    let argv = read_full_argv()
+    var cmd = ""
+    var arg1 = ""
+    var arg2 = ""
+    var idx = 0
+    for (argv.len() > 0) {
+        let tok = argv.remove(0)
+        if (idx == 1) { cmd = tok } else {
+            if (idx == 2) { arg1 = tok } else {
+                if (idx == 3) { arg2 = tok }
+            }
+        }
+        idx = idx + 1
+    }
+
+    if (cmd.len() == 0) {
+        cmd = get("AA2R_CMD")
+        arg1 = get("AA2R_INPUT")
+        arg2 = get("AA2R_OUT_DIR")
+    }
+
+    if (cmd == "version" || cmd == "--version") {
+        print("aa2r/1 pure-auto-core")
+        return 0
+    }
+    if (cmd == "emit") {
+        return run_emit(arg1, arg2)
+    }
+    if (cmd == "check") {
+        return run_check(arg1)
+    }
+
+    eprint("AA2R_REJECT:USAGE:unknown command `" + cmd + "` (expected emit|check|version)")
+    return 2
+}
