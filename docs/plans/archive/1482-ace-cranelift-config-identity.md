@@ -236,6 +236,8 @@ r2 正式制备命令 debug/release/baseline-a2r 19.084/70.010/43.245 s。此次
 
 **landed / canonical_verified**。两仓与 P 的归属、进程引用、全组链接与 clean 检查通过。master 从 b025552f5e 以 --ff-only 合入 3952f81478682b9412c67003d70cac4217913a0f，主树 http.rs 与 time_shims.rs 的原差异 SHA256 仍为 fbba5f033da9…。SD-01 服务边界、指南、专题、复审 SHA256 前缀 78057982e91b、c20b9090f498、46d979af06e1、151afea67d60。更新专项路线和[交付报告](../../reports/plan-1482.md)。AC-04 清理见下。
 
+**archived / cleaned** · `outcome: pass` · 归档 c98e749a9e，核计划 6/6、链接和报告。归档时计划、报告、路线 SHA256 前缀 92c53722e9f5、f913b726f983、aa03a0f8ebdb。原始测量、复审、制备、重放、临时目录和构建输出核至 P 和专树 target，无外部安装或保留件。Spark Linux 按 1459 等价守卫，组与 P 逐目录 lstat、find -P、进程 cwd/exe/fd、分支归属与 clean 检查通过后移除。auto-lang 72,244 件 37,883,725,139 B，auto-down 1,444 件 28,167,692 B，P 70,718 件 9,858,810,137 B。守卫及删除 4.420 s。两仓 worktree 登记、lang-1482 组、plan-1482-dev 与 P 均已核销，.retention/policy.json 已更新，持有 0。批量到期判断见上。后续 PLAN-1483，1490 待对照结论后定案。
+
 ## 10. 待澄清事项
 
 已冻结实验独立格式、进程外预期与普通兼容表，复核和交付见 §7、§9。性能选型留给 1483。
