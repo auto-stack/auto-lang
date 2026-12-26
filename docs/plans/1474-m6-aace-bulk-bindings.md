@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1474
-status: drafting
+status: executing
 feature_name: "M6 B2 · Rust 生成绑定、批量数据与 A2R 资源终态"
 author: [Codex]
 created_at: 2026-12-26

@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1476
-status: drafting
+status: executing
 feature_name: "M6 B3 · Rust 进程内派发与非标量全局所有权"
 author: [Codex]
 created_at: 2026-12-26
