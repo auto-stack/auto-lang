@@ -101,7 +101,7 @@
 |---|---|---|---|---|
 | `CS-38` | 项目检查 / Rust→Auto | `crates/auto-host-runtime/src/service_session.rs` + `tests/aac-syntax/examples/m5-project-session.rs` + `aac/driver/project_session.at`（`M5PS/1`） | `SVC-02` | **1458+1475（B3a）已交付**：中立共享客户端库、强类型私有构造句柄、断连进程组回收与 W4 30 轮零泄漏全绿，放行 1478/1476 与 `auto-ui` UI-294～296 |
 | `CS-39` | 结果准入 / Rust→Auto | `tests/aac-syntax/examples/m4-checked-events.rs`（`M4CE/1`） | `SVC-09` | 受检事件与 ABC 发布（1450）；`auto-ui@054fe4b4` 已有 3 个 crate 消费 |
-| `CS-40` | 宿主融合 / Rust→Auto | `tests/aac-syntax/examples/m5-host-session.rs`（`Lsp/Age/ComponentHostAdapter`、`HostExecPermit`） | `SVC-09` | 语言仓联合宿主适配（1462）；1470 已统一宿主侧四源诊断并核验发布前关联，所有权与许可边界待 B3/B4 |
+| `CS-40` | 宿主融合 / Rust→Auto | `crates/auto-host-runtime/src/inprocess_contract.rs` + `crates/auto-lang-ace-host/src/inprocess_service.rs` + `tests/aac-syntax/examples/m5-host-session.rs`（`InProcessServiceHost`、`ServiceExecPermit`） | `SVC-09` | **1470+1475+1476+1478 已交付**：统一四源诊断与 O-1 关联、十轴执行许可、进程内零子进程派发与非标量 `Str` 全局所有权全绿，放行 `UI-294`～`296` |
 | `CS-41` | 语义模块 / Auto→Auto | `tests/aac-syntax/src/m6_ft_adapter.rs` + `crates/source-query/src/service.rs` + `tests/aac-syntax/examples/m6-query-services.rs`（层 F 7 模块 / 层 T 8 模块 + `std.{bytes,text}`） | `SVC-03` | **1464+1477（B4a）已交付**：双档严格重开、中立查询服务、跨进程重开与 F/T 事实真消费全绿（`grants_execution_permit=false`, `ct_executed=false`），放行 1478 |
 | `CS-42` | 缓存与插件 / Rust↔Auto | `tests/aac-syntax/examples/m5-frontend-cache.rs` + `m5-frontend-sdk.rs` + `m5-dialect-rebuild.rs` | `SVC-01` | 离线 SDK、六轴缓存与方言插件复建（1442/1444/1459/1461） |
 | `CS-43` | 实现选择 / Rust→Rust | `crates/auto-host-runtime/src/ace_impl.rs::AceImplChoice` + `crates/auto-lang-ace-host/examples/m5-ace-impl.rs` | `SVC-13` | 中立实现选择与父子隔离（1460）；产品 CLI 接线归 M8.5 |
@@ -276,7 +276,7 @@ target/debug/examples/m6-async-probe run --root "$P/static" --out "$P/run"
 | M7 消费者 | 必需且已验（现可领取） | 必需待验（当前阻塞 M7 迁移） | 可替代待验 / 待判 |
 |---|---|---|---|
 | **AAC**（原生编译器自举） | `SVC-01`（离线前端包）、`SVC-03`（1477 F/T 与中立查询服务分层）、`SVC-04`（**1478 CT 五阶段现行授权与冻结重验**）、`SVC-05`（Spark CT 标量桥+1478 零外调隔离）、`SVC-06`（同步 ARM64 ELF 发射，1412/1448/1449/1473）、**`SVC-08`**（1469+1472 Gen1 原生执行 1093 `9`/`0`/`5`） | **`SVC-12`**（1473 同步标量/聚合已验，B2b 1474 批量/回滚/panic 隔离待验）、**`SVC-10`**（1471 已定位，B5 1479/1480 Direct AC 零 CRT 异步待验） | 无 |
-| **AAV**（字节码执行器自举） | `SVC-02`（1475 中立 `M5PS/1` 共享客户端与句柄生命期）、`SVC-04`/`SVC-05`（**1478 `HostExecPermit` 服务边界与未授权 CT=0 隔离**）、`SVC-07`（AV 执行核与 AAPCS64 动态 FFI 1398/1403/1405/1473） | **`SVC-09`**（1470 四源诊断+1475 句柄+1478 许可已验，B3b 1476 进程内反向调用与非标量所有权待验）、**`SVC-10`**（B5 1479/1480 跨线程通知/取消竞态/租约清零） | `SVC-14`（B6 `auto-ui` `M5PS/1` 采用，不阻塞语言仓内部 AAV 迁移，但影响桌面/IDE 联合验收） |
+| **AAV**（字节码执行器自举） | `SVC-02`（1475 中立 `M5PS/1` 共享客户端与句柄生命期）、`SVC-04`/`SVC-05`（1478 `HostExecPermit` 服务边界与未授权 CT=0 隔离）、`SVC-07`（AV 执行核与 AAPCS64 动态 FFI 1398/1403/1405/1473）、**`SVC-09`**（1470 四源诊断+1475 句柄+1478 许可+**1476 进程内零子进程派发与非标量 `Str` 全局所有权/1338 负控/W4 零残留**） | **`SVC-10`**（B5 1479/1480 跨线程通知/取消竞态/租约清零） | `SVC-14`（B6 `auto-ui` `M5PS/1` 与进程内 AGE 采用，不阻塞语言仓内部 AAV 迁移，但影响桌面/IDE 联合验收） |
 | **AA2R**（Rust 转译器与离线恢复） | `SVC-01`（离线锁与生成前端）、`SVC-11` 部分（1412 A2R 670/670、`a2r-std` 运行库、`structured_i32` 非异步 `ResultI32`） | **`SVC-12`**（B2 生成绑定、具体类型适配与三端同源验证）、**`SVC-11`**（B2/B5 按需核定 L-04～06 的 `TypedHandle` RAII/`Option`/回调/取消 + **C2 换目录离线 Rust 工程重建与删依赖负控**） | `SVC-13`（`CS-34..37` RACE 产品钩子归 M8/M8.5） |
 
 ### 4.3 M6 第二批（B1～B6）与第三批（C1～C3）依赖排程

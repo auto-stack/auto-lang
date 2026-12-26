@@ -197,6 +197,13 @@ Spark compile-only 的原命令与未启用缓存行为保留。新增显式专�
 - **禁止自授与持久化，持有与执行严格分离**：诊断包络、ABC 载荷、冻结页与跨进程请求不得自授许可（`refuse_self_issuance` / `authority.foreign-registry`），许可不随冻结页持久化；撤权、到期、取消后迟到与连接重建（`reconnect()`）在 `consume` 与 `verify_for_publish` 两端均以零派发、零发布拦截并保旧，而 PLAN-1475 的只读历史持有仍可独立按末次所有者释放，绝不产生执行权。
 - **双宿主迁移与 CT 零外调实证**：`tests/aac-syntax/examples/m5-host-session.rs` 的 `HostExecPermit` 已完整迁至 `service_authority`（支持 AGE、组件及 UI-296 候选验证）；Spark `ace-aac-bridge`（`m5_spark_ct_entry::v05_plan1478_*`）在执行器边界独立实证运行期 `print(42)` 正常派发（1 次）而 `Mode::CompileTime` 拒绝带主机能力的 `print(42)` ABC（`bridge.capability`）及有效原生外部 provider（`bridge.foreign-domain`，0 外部调用），同时保持纯标量 `invoke_ct -> I32(42)` 与 PLAN-1472 原生正控全绿。
 
+<a id="plan-1476-inprocess-service-dispatch"></a>
+### PLAN-1476 Rust 进程内派发、受检发布准入与非标量全局服务（2026-12-26）
+
+- **中立合同与生产入口分层**：在中立库 `auto-host-runtime`（`crates/auto-host-runtime/src/inprocess_contract.rs`）定义值、持有句柄、视图、发布契约、受信任期望、实例票据、预算、传输策略、指标与错误类型（L01–L04 干净，无裸指针、容器私有布局、`ProgramSnapshot` 或 `AvValue` 跨界泄漏）；`crates/auto-lang-ace-host/src/inprocess_service.rs` 提供 `InProcessServiceHost`，负责准入校验、链接与进程内 AV 实例派发。`tests/aac-syntax/examples/m5-host-session.rs` 的 AGE/组件宿主适配器已迁移消费同一生产入口，移除对 `ProgramSnapshot`/`AvValue`/`link_published_abc`/`read_i32_globals` 的直接耦合，并保留 PLAN-1475 的 `M5PS/1` 与 `M4CE/1` 进程协议作为来源与对照。
+- **双阶段准入与执行许可强制隔离**：准入（`admit_artifact`）逐项核对发布方身份、源码/配置摘要、签发请求、ABC 摘要、模块 owner、导出签名、全局槽类型/可变性与初始化函数，并对实际解码后的单元重验；仅含检查诊断而无执行载荷的 `CheckOnlyDiagnostics` 产物在准入阶段具名拒绝（`inprocess.check-only-no-payload`）。派发前（`PreDispatch`）核对 PLAN-1475 实例/代次与 PLAN-1478 `ServiceExecPermit`，并在调用 `registry.consume` 前显式拒绝 `PermitOperation::CompileTimeEval`（`authority.operation-mismatch`，0 消耗、0 派发）；状态提交前（`PreCommit`）经 `verify_for_publish` 复核撤权与当前代次，确保失败、撤权或换代不污染旧实例。制备完成后，每次进程内派发新增外部进程数恒为 `0`。
+- **双生产方实际支持矩阵（交 `UI-295` 消费）**：`M4CE/1` 受检事件生产方（`artifact_from_m4ce_publication`）经 `Panel` 实证双实例隔离（A `Add(7)->[7,0,7]`、`Add(5)->[12,0,5]`，B 保持 `[0,0,0]`）与整数全局；独立受检 Auto 模块（`compile_checked_auto_module_artifact`）经同一生产入口实证拥有所有权的 `Str` 全局与有类型结果返回。不伪造 Rust 槽值、不手拼 ABC，也不宣称所有组件均可直接执行。
+
 <a id="plan-1469-spark-gen1-foreign-admission"></a>
 ### PLAN-1469 Spark Gen1 显式只编译外部声明准入与受检 ABC（2026-12-26）
 

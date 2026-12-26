@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1476
-status: executing
+status: archived
 feature_name: "M6 B3 · Rust 进程内派发与非标量全局所有权"
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md, docs/sp
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-abi, auto-av]
-current_step: 0
+current_step: 6
 total_steps: 6
 ---
 
@@ -89,16 +89,19 @@ cargo t auto-host-runtime auto-ace-config ace-aac-gen1 ace-aac-frontend
 
 确认后从当时已验 `master` 建 `$HOME/autostack/.wt/lang-1476/auto-lang`（`plan-1476-dev`），核对实际基面、锁与同级依赖。计划簿记留主检出。登记 `P=$HOME/autostack/plan-artifacts/plan-1476`，日志和夹具副本仅存此处。复审沿用同树冻结提交。合回 `master` 后按仓规核对输出、守卫和清理。
 
-- [ ] T-01 work · 核 1475/1478 实际接口，冻结发布证据、适用反例与 V-01～04 / AC-01～04。
-- [ ] T-02 work · 提取进程内入口，核授权与真实事件、拒绝错源，V-01 / AC-01。
-- [ ] T-03 work · 接受检非标量全局、视图和有类型返回，V-02 / AC-02。
-- [ ] T-04 work · 补回滚、关停、析构、W4 和可独立复建消费者，V-03/04 / AC-03/04。
-- [ ] T-05 review · 同树独立追查替代执行、私有布局、重入、越权、资源与遗漏，复核全部 AC。
-- [ ] T-06 merge · 冻结复验，合回并沉淀 SD-01/02 和清单，交 UI-295、1480 与 C1/C2，归档清理。
+- [x] T-01 work · 核 1475/1478 实际接口，冻结发布证据、适用反例与 V-01～04 / AC-01～04。
+- [x] T-02 work · 提取进程内入口，核授权与真实事件、拒绝错源，V-01 / AC-01。
+- [x] T-03 work · 接受检非标量全局、视图和有类型返回，V-02 / AC-02。
+- [x] T-04 work · 补回滚、关停、析构、W4 和可独立复建消费者，V-03/04 / AC-03/04。
+- [x] T-05 review · 同树独立追查替代执行、私有布局、重入、越权、资源与遗漏，复核全部 AC。
+- [x] T-06 merge · 冻结复验，合回并沉淀 SD-01/02 和清单，交 UI-295、1480 与 C1/C2，归档清理。
 
 ## 9. 复审记录
 
-`stage: new` · `PLAN-1476 r1` · `outcome: pass`（草案已备）· `next: work`（待确认）。尚未实施、实测或独立复审。确认时登记批准版本与提交，执行时记录首败、重放、命令及子项、排除项、分段耗时和证据摘要。复审逐条核 AC、遗漏、绕行、债务、格式与警告。合入前在冻结提交验证，主线批次按实际交付另核。
+- `stage: new` · `PLAN-1476 r1` · `outcome: pass`（草案已备）。
+- `stage: review`（R1）· 冻结提交 `c343584603` · `outcome: needs_fix`（`eacf6951d7`）：阻断项 `F-01`（`InProcessServiceHost` 未在 `registry.consume` 前拒绝 `PermitOperation::CompileTimeEval`）与 `F-02`（`crates/auto-lang-ace-host/src/lib.rs` 模块排序 `rustfmt` 差异），另记观察项 `O-01`～`O-03`。
+- `stage: review`（R2）· 冻结修复提交 `a2e801ac57` · `outcome: pass`（`83b31f6ceb`，[plan-1476.md](../reviews/plan-1476.md)）：`F-01`、`F-02` 与 `O-01`～`O-03` 全部闭环，`rustfmt` 7/7 零 diff、`aace-module-dependencies.py --check` 通过、7 项新增 `--exact` 单测均 `0.19s–2.87s <= 10.000s`。
+- `stage: merge` · 变基主线（`git range-diff` 4/4 精确 `=`：`c82105d979` / `afa931103f` / `d7c2e6b679` / `7e534f9c9f`），冻结固定组并集 `auto-host-runtime`(166)+`auto-ace-config`(1)+`ace-aac-gen1`(53)+`ace-aac-frontend`(156) `gate_passed=true`（`52.017s`），Spark 显式 Linux 目标 `auto-lang-ace-host`(20)+`auto-ace-session`(5)+`p1007_foreign_views`(7)+`m5-host-session`(21)+`verify-joint` 全绿，`--ff-only` 合回 `master` 并沉淀 SD-01/SD-02、[报告](../reports/plan-1476.md)、清单与归档清理。
 
 ## 10. 待澄清事项
 

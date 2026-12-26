@@ -153,3 +153,15 @@ AV 在 AAPCS64 和 SysV AMD64 上沿用下文的租约和完成协议。Spark �
   pass（AC-01..08）。
 - PLAN-1373 work/review 记录见当前计划 §9；该计划只补 AV 宿主存量租约
   的回收/快照回退及 FFI 时钟测试前提，不改变公开 ABI。
+
+<a id="plan-1476-nonscalar-global-ownership"></a>
+## PLAN-1476 Rust 进程内非标量全局所有权、回滚与末次释放（2026-12-26）
+
+在 Spark Linux ARM64 上针对同步进程内 Rust→Auto 派发（`auto-host-runtime::inprocess_contract` + `auto-lang-ace-host::inprocess_service`）确立非标量全局值（首验 `Str`）的生命周期、失败回滚与关停释放合同，并复用 PLAN-1338 适用反例：
+
+- **借用、复制与转移三态分离**：
+  - 只读借用视图（`ScopedStrView` + `BorrowViewToken`）仅在有效调用回调期内可读且指向 AV `StrArena` 真实地址；调用期结束后自动失效，再次访问或伪造/越界令牌具名拒绝（`inprocess.view-{expired,invalid,oob}`），不得解引用过期视图。
+  - `CopyDetached` 按 `DispatchBudget` 字节上限复制出脱离源地址的独立结果；`TransferOwned` 交付持有真实 AV `StrArena` 句柄的 `OwnedServiceStr`，在源字符串释放、实例替换及宿主关停（`shutdown()`）后仍可读，直至外部持有者执行末次 `Drop` 时精确释放一次（`allocs == frees && live == 0`）。
+  - 实测经受检 Auto 模块完成 `""`（0B）→ `"A中😀\0"`（9B：`41 e4 b8 ad f0 9f 98 80 00`）→ 覆盖写入，并与独立 Rust 值逐字节一致。
+- **候选取样与七类 1338 注入负控原子回滚**：每次派发通过 `ProgramSnapshot::preview_global_update` 在候选副本中求值并预检结果快照，仅在撤权与代次复核通过后执行不可失败的 `prepared.commit()`。逐项注入字节预算差一字节（`8 < 9`）、AV/宿主分配失败、非法 UTF-8/无效视图、回调重入、可捕获 panic（不跨 ABI 展开）、执行中撤权及关停后迟到/换代旧票，均在预期阶段拒绝且不污染已提交全局状态与已签发只读持有；恢复授权或重开后可立即恢复正常派发。
+- **优雅关停与 W4 零残留**：`shutdown()` 先阻断新派发、待在途租约退出后按持有关系释放实例；关停前取得的只读 `OwnedServiceStr` 存活至末次释放且不可再派发。W4 同源 30 轮（60 次进程内派发、5 次回滚、2 次实例替换、10 次转移、10 次复制、20 次释放、0 次外部进程启动）结束后，活实例、在途租约、活动视图、拥有字节与 AV `StrArena` 活缓冲全部归零。跨线程回调租约与异步取消归 PLAN-1480。
