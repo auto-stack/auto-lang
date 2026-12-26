@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1496
-status: executing
+status: archived
 feature_name: "M7 A1 · M7 统一分母、Spark CL/CS 实测摸底、双清单与零回落守卫"
 author: [Antigravity]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-av, auto-a2r]
-current_step: 1
+current_step: 6
 total_steps: 6
 ---
 
@@ -87,16 +87,17 @@ python3 -B scripts/aace-module-dependencies.py --check
 
 ## 8. 执行步骤
 
-- [ ] T-01 work · 核 `language.suite.ad`、1338/AMP/AGE 语料与 `tests/aac-gen1` 现有 Spark Gen1 入口，冻结分母与双清单 Schema。
-- [ ] T-02 work · 实现 `scripts/m7_baseline_audit.py`、`scripts/test_m7_baseline_audit.py` 与 `aace-module-dependencies.py` M7 模块根守卫支持。
-- [ ] T-03 work · 在 Spark ARM64 实跑 `m7_baseline_audit.py --all --out "$P/run"` 获取真实 CL/CS 摸底并编写 `docs/guides/m7-bootstrap-inventory.md`。
-- [ ] T-04 work · 跑通 `test_m7_baseline_audit.py`（`<= 10s`）与 `aace-module-dependencies.py --check`，提交专树 `plan-1496-dev`（`.wt/lang-1496`）。
-- [ ] T-05 review · 同树独立复审全部脚本、负控、Spark 摸底数据与台账一致性，提交 `docs/reviews/plan-1496.md`。
-- [ ] T-06 merge · 变基复验，合回 `master`，发布 `docs/reports/plan-1496.md`，同步 M7 路线图并归档清理。
+- [x] T-01 work · 核 `language.suite.ad`、1338/AMP/AGE 语料与 `tests/aac-gen1` 现有 Spark Gen1 入口，冻结分母与双清单 Schema。
+- [x] T-02 work · 实现 `scripts/m7_baseline_audit.py`、`scripts/test_m7_baseline_audit.py` 与 `aace-module-dependencies.py` M7 模块根守卫支持。
+- [x] T-03 work · 在 Spark ARM64 实跑 `m7_baseline_audit.py --all --out "$P/run"` 获取真实 CL/CS 摸底并编写 `docs/guides/m7-bootstrap-inventory.md`。
+- [x] T-04 work · 跑通 `test_m7_baseline_audit.py`（`<= 10s`）与 `aace-module-dependencies.py --check`，提交专树 `plan-1496-dev`（`.wt/lang-1496`）。
+- [x] T-05 review · 同树独立复审全部脚本、负控、Spark 摸底数据与台账一致性，提交 `docs/reviews/plan-1496.md`。
+- [x] T-06 merge · 变基复验，合回 `master`，发布 `docs/reports/plan-1496.md`，同步 M7 路线图并归档清理。
 
 ## 9. 复审记录
 
 - `stage: new` · `PLAN-1496 r1` · `outcome: pass` · `next: work`（M6 `v0.6-M6` 已签收推送，立即启动）。
+- `stage: final` · `PLAN-1496 r1` · `reviewed_commit: 9d1eb5cce6`（复审提交 `1de63fc898`）· `outcome: pass` · [复审记录](../reviews/plan-1496.md) · [交付报告](../reports/plan-1496.md)。
 
 ## 10. 待澄清事项
 

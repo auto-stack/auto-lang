@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1499
-status: drafting
+status: executing
 feature_name: "M7 A4 · AA2R 奠基：纯 Auto 受检 HIR 消费、核心 Rust 发射器与离线工程生成"
 author: [Antigravity]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-a2r]
-current_step: 0
+current_step: 1
 total_steps: 6
 ---
 

@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1498
-status: drafting
+status: executing
 feature_name: "M7 A3 · AAV 奠基：纯 Auto ABC 装载器、核心字节码执行器与 Rust AV 差分框架"
 author: [Antigravity]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-av]
-current_step: 0
+current_step: 1
 total_steps: 6
 ---
 
