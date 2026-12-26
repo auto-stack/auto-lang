@@ -1,21 +1,21 @@
 # 联合 M6 · AACE 与 Rust 服务互操作
 
-2026-12-26 · r1 草案 · [版本目标](../../roadmap-v0.6.md#joint-m4-m13) · [Design 78 §3](../78-v06-aace-and-product-architecture.md#ffi) · [FFI 六项任务](ace-ffi-completion-roadmap.md#v06-m6) · [调用权限](../79-amp-unified-meta-programming.md#amp-m4-m6) · [平台分工](v06-m4-m13-platforms.md#m6)
+2026-12-26 · r2 第二批规划 · [版本目标](../../roadmap-v0.6.md#joint-m4-m13) · [Design 78 §3](../78-v06-aace-and-product-architecture.md#ffi) · [FFI 六项任务](ace-ffi-completion-roadmap.md#v06-m6) · [调用权限](../79-amp-unified-meta-programming.md#amp-m4-m6) · [平台分工](v06-m4-m13-platforms.md#m6)
 
 **交给 M7 的成果是一份可逐项复建、替换和验收的服务清单。** 对每个必需服务，让最小 Auto 调用方和真实 Rust 宿主完成一次有可观察结果的调用，再证明拒绝、取消、重开和最后释放。M7 按 AAC、AAV、AA2R 各自的依赖领取。缺一项就标出受阻的消费者和重验条件。
 
-**当前进度**　M4 已合流，M5 已有条件签收。M6 首批四案已**全部交付归档（4/4）**（[1468](../../reports/plan-1468.md)、[1469](../../reports/plan-1469.md)、[1470](../../reports/plan-1470.md)、[1471](../../reports/plan-1471.md)），进入第二批（B1～B6）实施阶段。下文是实施进度主入口。后续按实测拆案，表内代号只用于交接。全期在 Spark Linux ARM64 从 `master` 分专树，复审后合回 `master`。`aace-dev` 只读，产品默认 RACE，AACE 显式启用。
+**当前进度**　M4 已合流，M5 有条件签收。[首批](#first) 1468～1471 已归档 4/4。[第二批](#services) 共 12 案。语言仓 B1 1472 在执行，B2～B5 的 1473～1480 与 auto-ui B6 的 UI-294～296 共 11 案待确认。[第三批](#exit) C1～C3 保留交接条件，尚未取号。全期在 Spark Linux ARM64 从各仓 `master` 分专树，复审后合回本仓 `master`。`aace-dev` 只读，产品默认 RACE，AACE 显式启用。
 
 **贯穿三批的两个用例**
 
 - **Auto 调 Rust**　沿 [1093 原例](../../../crates/auto-lang/test/cases/language/19_ffi/imports-callbacks.case.ad)，`text_byte_len("A中😀\0")` 应得 9。首批检查 Gen1 的声明与受检字节码，第二批检查实际链接的库和返回值，第三批在换目录的离线工程重放。去掉能力时外部调用次数须为 0。
-- **Rust 调 Auto**　沿 [1462 宿主会话](../../reports/plan-1462.md)，连续提交正确、实参互换和修复三个版本。首批核SelectDay 的两处错误位置及清空，第二批核持有、授权和关闭后迟到，第三批用实际采用的宿主复验。旧实例在失败期间保持可用。
+- **Rust 调 Auto**　沿 [1462 宿主会话](../../reports/plan-1462.md)，连续提交正确、实参互换和修复三个版本。首批核 SelectDay 的两处错误位置及清空，第二批核持有、授权和关闭后迟到，第三批用实际采用的宿主复验。旧实例在失败期间保持可用。
 
 <a id="baseline"></a>
 
 ## 1. 先分清哪些路径已经通过
 
-[1454](../../reports/plan-1454.md) 与 [1455](../../reports/plan-1455.md) 交生成前端与主线合流。[1467](../../reports/plan-1467.md) 的 `M5-1467-C1` 在 `auto-lang@9c642cd295`、`auto-parser@9413f7411e`、`auto-ui@1940ef376b` 联验。三仓本地标签 `v0.6-M5` 是归档标记。规划读到的语言仓 `master@0a43610bb3` 已有 Decimal、Shell 流式宿主与 A2R 标准库改动。开工按实际提交、锁和输入重核差额，不能沿用 C1 的“零漂移”结论。
+[1454](../../reports/plan-1454.md) 与 [1455](../../reports/plan-1455.md) 交生成前端与主线合流。[1467](../../reports/plan-1467.md) 的 `M5-1467-C1` 在 `auto-lang@9c642cd295`、`auto-parser@9413f7411e`、`auto-ui@1940ef376b` 联验。三仓本地标签 `v0.6-M5` 是归档标记。首批规划读到的语言仓 `master@0a43610bb3` 已有 Decimal、Shell 流式宿主与 A2R 标准库改动。开工按实际提交、锁和输入重核差额，不能沿用 C1 的“零漂移”结论。
 
 | 路径 | 可复用的证据 | M6 仍要证明 |
 |---|---|---|
@@ -37,24 +37,37 @@
 | P0 · [1470 服务诊断](../../plans/archive/1470-m6-aace-service-diagnostics.md)（✅ 已归档，[报告](../../reports/plan-1470.md)） | 1458、1462。主写中立诊断值及宿主适配，语言仓四个生产源 | 已交付中立 `auto.service-diagnostic/1` v1、`ace_core` 适配与三类宿主发布前关联校验（关闭 1462 O-1，真实重签篡改 `request` 被拒保旧，`SelectDay`/双文件 UTF-16 与历史 `read_hold` 全绿，依赖边界 L04 零倒置） | B3、B4、B6、C2 |
 | P0 · [1471 直接 AC 异步探针](../../plans/archive/1471-m6-aace-native-async-probe.md)（✅ 已归档，[报告](../../reports/plan-1471.md)） | 1405、1412。只写 Native 受检探针与复现说明 | 已交付 `m6-async-probe`，实链定位三层阻断（Layer-1 `linux_lang.rs:1113` 错传 `libac_text_runtime.a` 致 `mn_coll_init_hosted` 缺失、Layer-2A `ace_foreign_fail` 未定义、Layer-2B `async_port::posix` 10 处 POSIX `pthread_*`/`clock_gettime` 符号与零 CRT 冲突）及孤立门闩对照；`D-1405-01` 保持 OPEN，交 B5 裁定 | B2、B5 |
 
-**开工与合入。** 确认后先开 1468。其余三案可用已签样本独立复现，写入互不重叠。1468 给出首版清单后对齐样本键和预算，再冻结对应验收。共享 Cargo 锁、规范与路线按合入顺序单写。若 1469 发现需要改共享 MIR 或 1471 需要新运行时，先交反例和方案，不在原案扩大权限。1470 交付触发十倍号批次核对，由主线按 `covered_commit` 单实例办理。
+**交接。** [服务清单](../../guides/m6-service-inventory.md) 记录 14 项服务、使用方、首批重放命令及 W1～W4 输入。1469 已证双模式声明和 ABC，原生返回值待 B1。1470 已关闭 1462 O-1，持有和许可仍须分验。1471 的 POSIX 对照不能关闭直接 AC 债务。1470 的十倍号批次已有独立收据（`9b96a12fc1`），后续由主线按 `covered_commit` 对账。
 
 <a id="services"></a>
 
 ## 3. 第二批 · 用真实服务补齐缺口
 
-下列是待拆工作，按 1468 的实际消费关系决定各项需要几案。每行都要有结论。必需项缺失要修复或交付通过同一验收的独立服务。判定不适用要有调用图依据、责任方与重开条件。
+[Design 78 §3.2](../78-v06-aace-and-product-architecture.md#m6-services) · [auto-ui 设计](../../../../auto-ui/docs/design/autoui/m3-linux-runtime-and-delivery.md#m6-ui)。本批规划以 `auto-lang/master@280aa28c7e`、`auto-ui/master@054fe4b4` 为基线。UI 三案取号与合同在 `auto-ui/master@3e8727dc`。其记录的语言仓原基线 `0035dc0620` 经主线变基对应 `280aa28c7e`，差异仅为并行优化设计文档。下表 UI 链接指向 auto-ui 的 `master`。各案开工时核实际前置提交、工具和锁，严禁用未合入实现签收。
 
-| 交接项 | 依赖与责任 | 实施、反例和完成条件 |
+| 范围与计划 | 开工条件或共享写入点 | 本案独立交付 |
 |---|---|---|
-| B1 · Gen1 原生执行 | [1469 已交只编译声明与受检 ABC](../../reports/plan-1469.md)（原生发射、链接与真实调用尚未验收），Worker / Bridge / Native 依次接入 | 受信宿主绑定声明、静态库、目标、能力与请求。先验受检 ABC→ARM64 对象，再在常规显式请求上实链执行 1093，和普通入口比较 9、0、5 及原拒绝。混入错机器、同名换库、旧批准或 CT 域在执行前拒绝，保旧可重试 |
-| B2 · 绑定与数据 | 1468、1469，涉及异步的部分等 1471 | 复用 AutoABI 和生成绑定，按需为公开方法、具体类型实例提供显式适配。验字符串、字节、切片、结构体、枚举、Option / Result 和批量传输。重建 `prepare_1398`、`prepare_1403` 两套夹具，用直接 Rust、独立 C 对端和受检 Auto 交叉核混合整浮点、HFA、间接返回、UTF-8、空值、回滚及 panic 隔离。AV、AC、A2R 各列真实路径 |
-| B3 · 服务所有权与反向调用 | 1470，宿主与运行库 | Rust 进程内调用最小 Auto 服务，同时保留进程协议。验非标量 owned 全局值、外来视图、复制回退、持有/释放、关闭后最后一份引用、代次复用、重入与断连。跨进程只传值或可校验的句柄。按 [1338](../../plans/archive/1338-ace-memory-safety-acceptance.md) 适用反例查悬空和重复析构 |
-| B4 · 查询、CT 与权限 | 1468、1470，先划接口再迁消费者 | F/T 分层服务化。分开 `ace-source-query` 的事实与失效、`ace-source-cte` 的调度与冻结、桥和 AV 的受检执行。审依赖方向与独立重开。将 `HostExecPermit` 提到服务边界，同一外部操作运行期获准有副作用、未授权 CT 实际调用为 0，含缓存命中、回调和过期请求 |
-| B5 · 回调、取消与原生等待 | [1471 已交三层阻断与路线对比](../../reports/plan-1471.md)（`D-1405-01` 仍 OPEN）、B3，Native / ABI / AV | 按 1471 路线 A（零 CRT `futex`/`clock_gettime` + `ace_foreign_fail` + `linux_lang` 接线）或路线 B（已核准宿主服务）实施。验注册、跨线程通知、取消与完成竞态、超时、注销、迟到、资源耗尽及恢复。直接 AC 受检实链单列，L-06 单列。已有进程级驻留库按策略记账，调用租约须清零。A2R 的 L-04～06 按实际需求补齐 |
-| B6 · 外仓采用 | 1470 后可对接诊断，持有与执行等 B3/B4 | `auto-ui` 另案在显式 AACE 路径接入 `M5PS/1`，分别验 LSP 持有会话、AGE 使用已发布 ABC、组件跨代保旧。显式 AACE 与默认 RACE 均重放。语言仓按实际采用提交复验。Parser/SDK 若存在真实插件调用，按同样规则登记。无调用则留复建与不适用依据 |
+| B1 · [1472 Gen1 原生执行](../../plans/1472-m6-aace-gen1-foreign-execution.md) · 执行中 | 1469 后依次接 Worker、Bridge、Native | 双模式实链 1093 得 9、0、5，错机器、同名换库和 CT 拒绝。复审核包外批准缺省时的独立可信来源及保旧 |
+| B2 · [1473 AAPCS64 三端对照](../../plans/1473-m6-aace-abi-parity.md) | 复用 1398/1403，T-01/02 可先备夹具，T-03 等 1472 | 直接 Rust、独立 C 与受检 Auto 对拍混合整浮点、HFA 和间接返回，分列 AV、直接 AC、A2R |
+| B2 · [1474 生成绑定与批量数据](../../plans/1474-m6-aace-bulk-bindings.md) | 接 1473，和 1479 协调 Native | 公开方法与具体类型、字符串、字节、切片、聚合、枚举、Option/Result 批量传输，写回失败回滚、panic 隔离、A2R L-05 |
+| B3 · [1475 会话与持有](../../plans/1475-m6-aace-session-handles.md) | 1458、1462、1468、1470 已交 | 共享 `M5PS/1` 客户端，验断连重启、跨主体、过期、取消、末次释放及 30 轮连续编辑 |
+| B3 · [1476 进程内反向调用](../../plans/1476-m6-aace-inprocess-host.md) | 接 1475 与 1478 的真实许可 | Rust 进程内执行受检 Auto，验实例隔离、非标量全局、外来视图、复制回退、重入和 [1338](../../plans/archive/1338-ace-memory-safety-acceptance.md) 适用反例 |
+| B4 · [1477 前端与查询服务](../../plans/1477-m6-aace-query-services.md) | 1441、1457、1464、1468、1470 已交 | F/T 分档装配，事实与失效可重开，真实查询消费和依赖方向可查 |
+| B4 · [1478 CT 调度与执行许可](../../plans/1478-m6-aace-ct-authority.md) | 等 1472、1475、1477 | 分离查询、调度、受检执行与冻结，按操作签发和撤权。运行期有真实效果，未授权 CT 含缓存与回调实际外调为零 |
+| B5 · [1479 原生异步端口](../../plans/1479-m6-aace-native-async-runtime.md) | 1471 后接 1472、1473、1475，待路线确认 | 提议路线 A，修正集合库链接，补 `ace_foreign_fail` 与 ARM64 零 CRT 等待，核静态提供方、实链及 256 槽回收 |
+| B5 · [1480 回调、截止与取消](../../plans/1480-m6-aace-callback-cancellation.md) | 等 1474、1476、1478、1479 | 注册、跨线程、完成与取消竞态、迟到、耗尽和恢复，按 AA2R 实需核 L-04/06，独立裁定 `D-1405-01` |
+| B6 · [UI-294 LSP](../../../../auto-ui/docs/plans/294-m6-aace-lsp-session.md) | UI-289/292 与 1470、1475 | 真实 stdio 连续未保存编辑，核双文件与组件 UTF-16 清空、旧持有和关服 |
+| B6 · [UI-295 AGE](../../../../auto-ui/docs/plans/295-m6-aace-age-session.md) | UI-290 与 1475、1478、1476 | 真实 `AgeSession` 执行已发布 ABC，核双实例、换代、撤权和旧票拒绝 |
+| B6 · [UI-296 组件](../../../../auto-ui/docs/plans/296-m6-aace-component-session.md) | UI-291 与 1475、1478 | 同一作者原文绑定受检实参，命中缓存仍验身份，坏版保旧，修复后生成的 Rust 编译并实际运行 |
 
-B1 和 B2 共同触及的 Native 发射、B5 的运行库改动顺序合入。B3 与 B4 先约定句柄、错误和取消的所有者再分工。UI 自有计划和交付记录独立维护，不在语言仓替外仓取号或签收。外仓未交不阻塞无依赖项，受影响的采用行保持待验。
+若 UI 主检出正在其他分支，可从语言仓根目录运行 `git -C ../auto-ui show 3e8727dc:docs/plans/README.md` 查看当次计划簿，无须切换分支。
+
+### 3.1 确认后的并行顺序
+
+1. **先开 1475、1477。** 两案与在途 1472 各用独立专树。1473 可先复建对端与独立预期，Native 改动等 1472 合回。1475 交付即放行 UI-294。
+2. **按依赖交付。** 1472、1475、1477 齐备后交 1478，再并行推进 1476 和 UI-296。1476 交付后 UI-295 接入。另一线由 1473 交 1474 与 1479，1479 另接 1475。两线在 1480 汇合。共享源码、Cargo 锁、规范与清单按实际触面串行合入并复验，外仓在途不阻塞无依赖项。与 [1481～1492 并行优化](auto-native-backend-evolution.md#ace-native-performance) 共同涉及 Gen1、MIR、Native 发射或缓存时，同文件串行合入，复核编译配置、对象身份和结果。优化试验数据不能代替 C1 的同工作量对照。
+3. **保留待裁定项。** 1479 拟选零 CRT 路线 A。若改选获准宿主服务路线 B，先修订 1479、1480 的接口与验收。未通过直接 AC 受检实链、语言取消及回收前保留 `D-1405-01`。常驻库与每次调用资源分账。1480 实际交付后按主线批次规则对账。
+4. **交接到 C 批。** 各 UI 案从自身主线交采用提交、两侧身份、原入口与默认 RACE 对照、结果及未验项。语言仓按实际版本复跑。Parser/SDK 插件按真实调用图核是否适用，未使用的项写责任方和重开条件。W1～W4 使用首批冻结输入，建议预算待 C1 确认。任何必需服务未交，只阻断对应消费者，不能视为联合签收。
 
 <a id="exit"></a>
 
