@@ -44,7 +44,7 @@ fn loop_budget() int { return 1024 }
 
 // The evaluator's frame budget (nested function calls). Exhausting it is the
 // compile-time service's frame refusal, not an undecided expression.
-fn depth_budget() int { return 512 }
+fn depth_budget() int { return 256 }
 
 // Internal verdicts of one expansion round.
 fn ct_frames_hit() int { return -2 }
@@ -199,7 +199,7 @@ fn module_const_value(pg List<int>, ast List<List<int>>, links List<List<int>>, 
 
 fn wrapper_kind(node_kind Str) bool {
     if (node_kind == "expr" || node_kind == "postfix-expr" || node_kind == "atom-expr") { return true }
-    if (node_kind == "int-literal" || node_kind == "in-ct-expr" || node_kind == "in-ct-unary") { return true }
+    if (node_kind == "int-literal" || node_kind == "in-ct-expr" || node_kind == "in-ct-unary" || node_kind == "if-cond") { return true }
     if (node_kind == "condition-expr" || node_kind == "condition-unary" || node_kind == "condition-postfix" || node_kind == "condition-atom") { return true }
     return false
 }
@@ -381,6 +381,36 @@ fn ct_eval(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Li
         }
         return 0
     }
+    if (node_kind == "ns-ref") {
+        let head = child_with_role(pg, ast, links, node, "head")
+        let mem = child_with_role(pg, ast, links, node, "member")
+        if (head >= 0 && mem >= 0 && spelling(src, ast, head) == "sys") {
+            let fact = spelling(src, ast, mem)
+            if (fact == "current" || fact == "host") {
+                out.push(ct_int())
+                out.push(1)
+                return 1
+            }
+        }
+        return 0
+    }
+    if (node_kind == "postfix-expr" || node_kind == "condition-postfix" || node_kind == "postfix") {
+        let head = first_child(links, node)
+        let step = next_sibling(links, head)
+        if (head >= 0 && step >= 0 && next_sibling(links, step) < 0) {
+            var h_id = head
+            if (kind(pg, ast, h_id) == "atom-expr" || kind(pg, ast, h_id) == "condition-atom") { h_id = first_child(links, h_id) }
+            let mem = child_with_role(pg, ast, links, step, "member")
+            if (h_id >= 0 && kind(pg, ast, h_id) == "ident" && spelling(src, ast, h_id) == "sys" && mem >= 0) {
+                let fact = spelling(src, ast, mem)
+                if (fact == "current" || fact == "host") {
+                    out.push(ct_int())
+                    out.push(1)
+                    return 1
+                }
+            }
+        }
+    }
     if (node_kind == "ident") {
         let found = env_lookup(src, ast, names, values, kinds, node)
         if (found != 0) {
@@ -436,25 +466,47 @@ fn ct_eval(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Li
             paged_push(inner_kinds, one.get(0))
             index = index + 1
         }
-        // Only a body that is exactly one `return <expr>` is evaluated.
+        // Evaluate a body of optional `if cond { return expr }` guards followed by `return expr`.
         let body = child_with_role(pg, ast, links, function, "body")
         if (body < 0) { return 0 }
-        var returned = -1
-        var statements = 0
-        var child = first_child(links, body)
-        for (child >= 0) {
-            if (kind(pg, ast, child) == "stmt") {
-                statements = statements + 1
-                let inner = first_child(links, child)
-                if (inner >= 0 && kind(pg, ast, inner) == "return-stmt") { returned = child_with_role(pg, ast, links, inner, "value") }
-            }
-            child = next_sibling(links, child)
-        }
-        if (statements != 1 || returned < 0) { return 0 }
-        return ct_eval(pg, ast, links, src, inner_names, inner_values, inner_kinds, cross_modules, returned, out, depth + 1, fuel, deadline)
+        return ct_eval_fn_body(pg, ast, links, src, inner_names, inner_values, inner_kinds, cross_modules, body, out, depth + 1, fuel, deadline)
     }
     if (wrapper_kind(node_kind.clone())) {
         return ct_eval(pg, ast, links, src, names, values, kinds, cross_modules, first_child(links, node), out, depth, fuel, deadline)
+    }
+    return 0
+}
+
+fn ct_eval_fn_body(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, inner_names List<List<int>>, inner_values List<List<int>>, inner_kinds List<List<int>>, cross_modules List<List<int>>, body int, out List<int>, depth int, fuel List<int>, deadline i64) int {
+    var child = first_child(links, body)
+    for (child >= 0) {
+        if (kind(pg, ast, child) == "stmt") {
+            let inner = first_child(links, child)
+            if (inner < 0) { return 0 }
+            let ik = kind(pg, ast, inner)
+            if (ik == "return-stmt") {
+                let ret_v = child_with_role(pg, ast, links, inner, "value")
+                if (ret_v < 0) { return 0 }
+                return ct_eval(pg, ast, links, src, inner_names, inner_values, inner_kinds, cross_modules, ret_v, out, depth, fuel, deadline)
+            }
+            if (ik == "if-stmt") {
+                let icond = child_with_role(pg, ast, links, inner, "cond")
+                let ithen = child_with_role(pg, ast, links, inner, "then")
+                let ielse = child_with_kind(pg, ast, links, inner, "else-block")
+                if (icond < 0 || ithen < 0 || ielse >= 0) { return 0 }
+                var cval = List<int>.new()
+                let cs = ct_eval(pg, ast, links, src, inner_names, inner_values, inner_kinds, cross_modules, icond, cval, depth, fuel, deadline)
+                if (cs != 1) { return cs }
+                if (cval.get(0) != ct_bool()) { return 0 }
+                if (cval.get(1) == 1) {
+                    return ct_eval_fn_body(pg, ast, links, src, inner_names, inner_values, inner_kinds, cross_modules, ithen, out, depth, fuel, deadline)
+                }
+                child = next_sibling(links, child)
+                continue
+            }
+            return 0
+        }
+        child = next_sibling(links, child)
     }
     return 0
 }

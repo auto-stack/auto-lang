@@ -352,10 +352,23 @@ pub fn run_check_observed(
         request["caps"] = serde_json::json!(av.caps);
         if let Some(foreign) = &av.foreign {
             if let Ok(root) = std::env::var("ACE_AV_PROVIDER_ROOT") {
+                let root_path = Path::new(&root);
+                let nested = root_path.join(&foreign.provider);
+                let artifact_root = if !root_path
+                    .join(format!("{}.descriptor.json", foreign.provider))
+                    .is_file()
+                    && nested
+                        .join(format!("{}.descriptor.json", foreign.provider))
+                        .is_file()
+                {
+                    nested.to_string_lossy().into_owned()
+                } else {
+                    root
+                };
                 request["foreign"] = serde_json::json!({
                     "kind": foreign.kind,
                     "provider": foreign.provider,
-                    "artifact_root": root,
+                    "artifact_root": artifact_root,
                 });
             }
         }
@@ -1013,7 +1026,7 @@ fn numeric_trap(outcome: &serde_json::Value, exit: i32) -> Option<(&'static str,
         return None;
     }
     let runtime = outcome["evidence"]["runtime"].as_str()?;
-    if runtime == "none" {
+    if runtime == "none" || runtime == "text" {
         // The digest-pinned worker admitted the native observation frame
         // from a separate probe of the same compiled ABC.
         if !outcome["stdout"].as_array()?.is_empty() || !outcome["stderr"].as_array()?.is_empty() {
@@ -1022,7 +1035,10 @@ fn numeric_trap(outcome: &serde_json::Value, exit: i32) -> Option<(&'static str,
         let reason = outcome["evidence"]["scalar_trap"]["native_reason"].as_str()?;
         return match reason {
             "mn.trap.div-zero" => Some(("av.trap.div-by-zero", "mn.trap.div-zero")),
-            "mn.trap.div-overflow" => Some(("av.trap.int-overflow", "mn.trap.div-overflow")),
+            "mn.trap.div-overflow" => Some(("av.trap.div-overflow", "mn.trap.div-overflow")),
+            "mn.trap.rem-overflow" => Some(("av.trap.rem-overflow", "mn.trap.rem-overflow")),
+            "mn.trap.float-to-int" => Some(("av.trap.float-to-int", "mn.trap.float-to-int")),
+            "mn.trap.float-overflow" => Some(("av.trap.float-overflow", "mn.trap.float-overflow")),
             "mn.trap.add-overflow" => Some(("av.trap.int-overflow", "mn.trap.add-overflow")),
             "mn.trap.sub-overflow" => Some(("av.trap.int-overflow", "mn.trap.sub-overflow")),
             "mn.trap.mul-overflow" => Some(("av.trap.int-overflow", "mn.trap.mul-overflow")),

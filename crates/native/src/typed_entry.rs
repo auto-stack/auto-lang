@@ -63,6 +63,9 @@ pub const TRAP_ADD_OVERFLOW: u32 = 3;
 pub const TRAP_SUB_OVERFLOW: u32 = 4;
 pub const TRAP_MUL_OVERFLOW: u32 = 5;
 pub const TRAP_NEG_OVERFLOW: u32 = 6;
+pub const TRAP_REM_OVERFLOW: u32 = 7;
+pub const TRAP_FLOAT_TO_INT: u32 = 8;
+pub const TRAP_FLOAT_OVERFLOW: u32 = 9;
 
 /// PLAN-1000 F-1000-01: the native machine's own trap names for the
 /// bounded reasons (the `mn.trap.*` taxonomy — a native-side observation
@@ -76,6 +79,9 @@ pub fn trap_label(reason: u32) -> Option<&'static str> {
         TRAP_SUB_OVERFLOW => Some("mn.trap.sub-overflow"),
         TRAP_MUL_OVERFLOW => Some("mn.trap.mul-overflow"),
         TRAP_NEG_OVERFLOW => Some("mn.trap.neg-overflow"),
+        TRAP_REM_OVERFLOW => Some("mn.trap.rem-overflow"),
+        TRAP_FLOAT_TO_INT => Some("mn.trap.float-to-int"),
+        TRAP_FLOAT_OVERFLOW => Some("mn.trap.float-overflow"),
         _ => None,
     }
 }

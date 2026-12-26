@@ -476,7 +476,10 @@ fn request(root: &Path, program: &str, provider: Option<&str>) -> Value {
             );
         }
         assert_eq!(e["target"], "aarch64-unknown-linux-gnu");
-        assert_eq!(e["runtime"], "none");
+        assert!(
+            matches!(e["runtime"].as_str(), Some("none" | "text" | "collections")),
+            "unexpected runtime in evidence: {e}"
+        );
         assert_eq!(outcome["channel"]["payload"], outcome["code"]);
         assert_eq!(outcome["stdout"], json!([]));
         assert_eq!(outcome["stderr"], json!([]));
@@ -538,19 +541,34 @@ fn provider_refusals_do_not_poison_a_plain_request() {
 fn trap_and_unsupported_service_recover_without_fallback() {
     let dir = gen1::scratch("spark-refusal");
     let trap = request(&dir, "fn main() int { return 42 / 0 }\n", None);
-    assert_eq!(trap["code"], "gen1.trap");
-    assert_eq!(trap["detail"], "mn.trap.div-zero");
-    let denied = request(
+    assert_eq!(trap["kind"], "exit", "{trap}");
+    assert_eq!(trap["code"], 70, "{trap}");
+    assert_eq!(
+        trap["evidence"]["scalar_trap"]["native_reason"], "mn.trap.div-zero",
+        "{trap}"
+    );
+    let coll = request(
         &dir,
         "fn main() int { let xs = List<int>.new(); xs.push(2); return xs.get(0) }\n",
         None,
     );
-    assert_eq!(denied["code"], "gen1.bridge");
-    assert!(denied["detail"]
-        .as_str()
-        .unwrap()
-        .contains("NativeCollections"));
+    if std::env::var_os("ACE_AAC_COLLECTIONS_LIB").is_some() {
+        assert_eq!(coll["kind"], "exit", "{coll}");
+        assert_eq!(coll["code"], 2, "{coll}");
+        assert_eq!(coll["evidence"]["runtime"], "collections", "{coll}");
+    } else {
+        assert_eq!(coll["kind"], "failure", "{coll}");
+        assert_eq!(coll["code"], "gen1.link", "{coll}");
+        assert!(
+            coll["detail"]
+                .as_str()
+                .unwrap()
+                .contains("ACE_AAC_COLLECTIONS_LIB"),
+            "{coll}"
+        );
+    }
     let accepted = request(&dir, "fn main() int { return 21 * 2 }\n", None);
     assert_eq!(accepted["code"], 42);
+    assert_eq!(accepted["evidence"]["runtime"], "none");
     fs::remove_dir_all(dir).unwrap();
 }

@@ -2615,19 +2615,18 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         }
     }
 
-    /// Trap when `cond`; exit-70 style (the Legacy trap block).
-    fn num_trap_on(&mut self, cond: cranelift_codegen::ir::Value) {
-        self.branch_to_trap_on(cond, 0);
+    /// Trap when `cond`; carries `reason` when `mode.trap_carries_reason()`.
+    fn num_trap_on_reason(&mut self, cond: cranelift_codegen::ir::Value, reason: u32) {
+        self.branch_to_trap_on(cond, reason);
     }
 
     /// Range-check an I64-domain value against the int type's bounds and
     /// reduce to the carrier (checked narrowing / arithmetic result).
-    /// Range-check an I64-domain value against the int type's bounds and
-    /// reduce to the carrier (checked narrowing / arithmetic result).
-    fn checked_reduce(
+    fn checked_reduce_with_reason(
         &mut self,
         v64: cranelift_codegen::ir::Value,
         ty: NumTy,
+        reason: u32,
     ) -> cranelift_codegen::ir::Value {
         let (lo, hi) = self.int_range(ty);
         let unsigned = matches!(ty, NumTy::U8 | NumTy::U32 | NumTy::U64);
@@ -2645,7 +2644,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             self.icmp_bool(IntCC::SignedGreaterThan, v64, hi)
         };
         let bad = self.fb.ins().bor(below, above);
-        self.num_trap_on(bad);
+        self.num_trap_on_reason(bad, reason);
         self.i64_to_carrier(v64, ty)
     }
 
@@ -2796,7 +2795,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     let ovf_neg = self.fb.ins().band(b_neg, a_lt);
                     self.fb.ins().bor(ovf_pos, ovf_neg)
                 };
-                self.num_trap_on(ovf);
+                self.num_trap_on_reason(ovf, crate::typed_entry::TRAP_ADD_OVERFLOW);
                 self.fb.ins().iadd(l64, r64)
             }
             Sub => {
@@ -2820,7 +2819,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     let ovf_neg = self.fb.ins().band(b_pos, a_lt);
                     self.fb.ins().bor(ovf_pos, ovf_neg)
                 };
-                self.num_trap_on(ovf);
+                self.num_trap_on_reason(ovf, crate::typed_entry::TRAP_SUB_OVERFLOW);
                 self.fb.ins().isub(l64, r64)
             }
             Mul => {
@@ -2839,7 +2838,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     let low_sext = self.fb.ins().sshr(lo_prod, k63);
                     self.icmp_bool(IntCC::NotEqual, hi_prod, low_sext)
                 };
-                self.num_trap_on(ovf);
+                self.num_trap_on_reason(ovf, crate::typed_entry::TRAP_MUL_OVERFLOW);
                 lo_prod
             }
             Div | Rem => {
@@ -2847,14 +2846,21 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 let zero = self.fb.ins().iconst(types::I64, 0);
                 let one = self.fb.ins().iconst(types::I64, 1);
                 let bz = self.icmp_bool(IntCC::Equal, r64, zero);
-                self.num_trap_on(bz);
+                self.num_trap_on_reason(bz, crate::typed_entry::TRAP_DIV_ZERO);
                 if !Self::unsigned_ty(ty) {
                     let (lo, _) = self.int_range(ty);
                     let m1 = self.fb.ins().iconst(types::I64, -1);
                     let is_m1 = self.icmp_bool(IntCC::Equal, r64, m1);
                     let is_min = self.icmp_bool(IntCC::Equal, l64, lo);
                     let bad = self.fb.ins().band(is_m1, is_min);
-                    self.num_trap_on(bad);
+                    self.num_trap_on_reason(
+                        bad,
+                        if op == Div {
+                            crate::typed_entry::TRAP_DIV_OVERFLOW
+                        } else {
+                            crate::typed_entry::TRAP_REM_OVERFLOW
+                        },
+                    );
                 }
                 // Sanitize: divisor 0/-1 never reaches the hardware op.
                 let safe_z = self.fb.ins().select(bz, one, r64);
@@ -2890,7 +2896,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 let neg = self.icmp_bool(IntCC::SignedLessThan, r64, zero);
                 let ge_w = self.icmp_bool(IntCC::SignedGreaterThanOrEqual, r64, w);
                 let bad = self.fb.ins().bor(neg, ge_w);
-                self.num_trap_on(bad);
+                self.num_trap_on_reason(bad, crate::typed_entry::TRAP_ADD_OVERFLOW);
                 // Sanitize the amount (the traps above fired already; safe
                 // value only keeps the hardware op in-range).
                 let safe = self.fb.ins().select(neg, zero, r64);
@@ -2930,7 +2936,15 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             }
             _ => unreachable!("non-numeric op"),
         };
-        let carrier = self.checked_reduce(val64, ty);
+        let reduce_reason = match op {
+            Add => crate::typed_entry::TRAP_ADD_OVERFLOW,
+            Sub => crate::typed_entry::TRAP_SUB_OVERFLOW,
+            Mul => crate::typed_entry::TRAP_MUL_OVERFLOW,
+            Div => crate::typed_entry::TRAP_DIV_OVERFLOW,
+            Rem => crate::typed_entry::TRAP_REM_OVERFLOW,
+            _ => crate::typed_entry::TRAP_ADD_OVERFLOW,
+        };
+        let carrier = self.checked_reduce_with_reason(val64, ty, reduce_reason);
         self.def_num(dst, carrier)
     }
 
@@ -2950,7 +2964,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         let v64 = self.num_to_i64(v, ty);
         let (lo, _) = self.int_range(ty);
         let is_min = self.icmp_bool(IntCC::Equal, v64, lo);
-        self.num_trap_on(is_min);
+        self.num_trap_on_reason(is_min, crate::typed_entry::TRAP_NEG_OVERFLOW);
         let neg = self.fb.ins().ineg(v64);
         let carrier = self.i64_to_carrier(neg, ty);
         self.def_num(dst, carrier)
@@ -2971,7 +2985,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             if st == dt {
                 return self.def_num(dst, v);
             }
-            let carrier = self.checked_reduce(v64, dt);
+            let carrier =
+                self.checked_reduce_with_reason(v64, dt, crate::typed_entry::TRAP_ADD_OVERFLOW);
             return self.def_num(dst, carrier);
         }
         // int → float: round-to-nearest via convert; never traps.
@@ -3011,7 +3026,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             let f_ne = self.fb.ins().fcmp(NotEqual, f2, f);
             let nan = self.fb.ins().band(f_ne, f_ne);
             let nan_w = self.fb.ins().uextend(types::I32, nan);
-            self.num_trap_on(nan_w);
+            self.num_trap_on_reason(nan_w, crate::typed_entry::TRAP_FLOAT_TO_INT);
             let _ = (eq0, ne0);
             // Range bounds as exact float constants per destination width.
             let (lo_f, hi_f) = Self::conv_bounds(st, dt);
@@ -3029,7 +3044,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             let above = self.fb.ins().fcmp(GreaterThanOrEqual, f, hi_v);
             let bad = self.fb.ins().bor(below, above);
             let bad_w = self.fb.ins().uextend(types::I32, bad);
-            self.num_trap_on(bad_w);
+            self.num_trap_on_reason(bad_w, crate::typed_entry::TRAP_FLOAT_TO_INT);
             let i64v = if Self::unsigned_ty(dt) {
                 self.fb.ins().fcvt_to_uint_sat(types::I64, f)
             } else {
@@ -3051,7 +3066,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             let (d, good) = guarded_fdemote(&mut self.fb, f);
             let finite_overflow = self.fb.ins().icmp_imm(IntCC::Equal, good, 0);
             let finite_overflow_w = self.fb.ins().uextend(types::I32, finite_overflow);
-            self.num_trap_on(finite_overflow_w);
+            self.num_trap_on_reason(finite_overflow_w, crate::typed_entry::TRAP_FLOAT_OVERFLOW);
             d
         };
         let carrier = self.f_to_carrier(out);
@@ -3284,7 +3299,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         let m1_min = self.fb.ins().band(bm1, a_min);
         if self.mode.trap_carries_reason() {
             self.branch_to_trap_on(bz, crate::typed_entry::TRAP_DIV_ZERO);
-            self.branch_to_trap_on(m1_min, crate::typed_entry::TRAP_DIV_OVERFLOW);
+            self.branch_to_trap_on(m1_min, crate::typed_entry::TRAP_REM_OVERFLOW);
         } else {
             let bad = self.fb.ins().bor(bz, m1_min);
             self.branch_to_trap_on(bad, 0);

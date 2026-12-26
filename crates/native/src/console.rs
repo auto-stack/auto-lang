@@ -1834,7 +1834,7 @@ pub(crate) fn emit_lang_trap_shim_elf_for(
     )?;
     let trap = lang_export(&mut om, "mn_typed_trap", &trap_sig)?;
     let mut lines = Vec::new();
-    for code in 1..=6u32 {
+    for code in 1..=9u32 {
         let label = crate::typed_entry::trap_label(code).expect("bounded trap reason");
         let line = format!("MN-LANG-TRAP {nonce:016x} {label}\n");
         let len = line.len() as i64;

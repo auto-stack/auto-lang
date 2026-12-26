@@ -81,6 +81,19 @@ pub mod linux_os {
     const SYS_MUNMAP: isize = 215;
     #[cfg(target_arch = "aarch64")]
     const SYS_CLOCK_GETTIME: isize = 113;
+    #[cfg(target_arch = "aarch64")]
+    const SYS_OPENAT: isize = 56;
+    #[cfg(target_arch = "aarch64")]
+    const SYS_READ: isize = 63;
+    #[cfg(target_arch = "aarch64")]
+    const SYS_CLOSE: isize = 57;
+    #[cfg(target_arch = "x86_64")]
+    const SYS_OPENAT: isize = 257;
+    #[cfg(target_arch = "x86_64")]
+    const SYS_READ: isize = 0;
+    #[cfg(target_arch = "x86_64")]
+    const SYS_CLOSE: isize = 3;
+    const AT_FDCWD: usize = (-100isize) as usize;
 
     const PROT_READ_WRITE: usize = 3;
     const MAP_PRIVATE_ANON: usize = 0x22;
@@ -268,6 +281,60 @@ pub mod linux_os {
             }
             off += n as usize;
         }
+    }
+
+    /// Read `/proc/self/environ` via raw syscalls to check whether
+    /// `ACE_NATIVE_RESOURCE_DIAGNOSTICS=0` was set in the process environment.
+    pub unsafe fn resource_diagnostics_disabled_by_env() -> bool {
+        const TARGET: &[u8] = b"ACE_NATIVE_RESOURCE_DIAGNOSTICS=0";
+        const PATH: &[u8] = b"/proc/self/environ\0";
+        let fd = sc6(SYS_OPENAT, AT_FDCWD, PATH.as_ptr() as usize, 0, 0, 0, 0);
+        if fd < 0 {
+            return false;
+        }
+        let mut buf = [0u8; 512];
+        let mut matched: usize = 0;
+        let mut alive = true;
+        let mut found = false;
+        let mut total: usize = 0;
+        while total < 256 * 1024 {
+            let n = sc3(SYS_READ, fd as usize, buf.as_mut_ptr() as usize, buf.len());
+            if n == -4 {
+                continue;
+            }
+            if n <= 0 {
+                if alive && matched == TARGET.len() {
+                    found = true;
+                }
+                break;
+            }
+            let count = n as usize;
+            total += count;
+            let mut i = 0;
+            while i < count {
+                let b = buf[i];
+                if b == 0 {
+                    if alive && matched == TARGET.len() {
+                        found = true;
+                        break;
+                    }
+                    matched = 0;
+                    alive = true;
+                } else if alive {
+                    if matched < TARGET.len() && b == TARGET[matched] {
+                        matched += 1;
+                    } else {
+                        alive = false;
+                    }
+                }
+                i += 1;
+            }
+            if found {
+                break;
+            }
+        }
+        let _ = sc2(SYS_CLOSE, fd as usize, 0);
+        found
     }
 
     pub unsafe fn alloc(bytes: usize) -> *mut core::ffi::c_void {
@@ -926,7 +993,18 @@ pub fn resource_diagnostics_enabled() -> bool {
                 };
                 written != 1 || value[0] != b'0'
             };
-            #[cfg(not(windows))]
+            #[cfg(all(
+                target_os = "linux",
+                any(target_arch = "x86_64", target_arch = "aarch64")
+            ))]
+            let enabled = unsafe { !linux_os::resource_diagnostics_disabled_by_env() };
+            #[cfg(not(any(
+                windows,
+                all(
+                    target_os = "linux",
+                    any(target_arch = "x86_64", target_arch = "aarch64")
+                )
+            )))]
             let enabled = true;
             RESOURCE_DIAGNOSTICS.store(if enabled { 1 } else { 2 }, AtomicOrdering::Relaxed);
             enabled

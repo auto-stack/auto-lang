@@ -66,6 +66,7 @@ fn known_macro(name Str) bool {
 // The target facts the compile-time context registers (`sys.<fact>`).
 fn known_fact(name Str) bool {
     if (name == "current") { return true }
+    if (name == "host") { return true }
     if (name == "path") { return true }
     return false
 }

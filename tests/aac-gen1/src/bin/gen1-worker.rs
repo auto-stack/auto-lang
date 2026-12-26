@@ -630,15 +630,54 @@ fn bundled_input(build: blake3::Hash, role: &str) -> [u8; 32] {
     *digest.finalize().as_bytes()
 }
 
-// A freestanding pure scalar has no console grant. Only the authenticated
-// wide exit or typed arithmetic trap may write to stderr.
-fn spark_exit(
+// Decode a Spark Linux ARM64 process exit and authenticated transport lines.
+// On freestanding scalar/text lanes (no console grant), only the authenticated
+// wide exit or typed arithmetic trap may write to stderr. On collections lanes,
+// the authenticated wide-exit line (`MN-LANG-EXIT <nonce:016x> <bits:08x>`) is
+// decoded and stripped without disturbing `MN-LANG-ERROR`, `MN-LANG-TRAP`,
+// `MN-LANG-RESULT`, `MN-COLL-TRAP`, lifecycle telemetry, or guest stderr.
+fn decode_spark_exit(
     status: i32,
     stderr: Vec<u8>,
     nonce: u64,
-) -> Result<(i32, Vec<u8>), (&'static str, String)> {
+    runtime: ace_aac_bridge::NativeRuntime,
+) -> Result<(i32, Vec<u8>, Option<serde_json::Value>), (&'static str, String)> {
+    if runtime == ace_aac_bridge::NativeRuntime::Collections {
+        if nonce == 0 || stderr.is_empty() {
+            return Ok((status, stderr, None));
+        }
+        let prefix = format!("MN-LANG-EXIT {nonce:016x} ");
+        let mut decoded_code = status;
+        let mut cleaned = Vec::with_capacity(stderr.len());
+        let mut found_wide = false;
+        for chunk in stderr.split_inclusive(|b| *b == b'\n') {
+            if !found_wide {
+                if let Ok(line) = std::str::from_utf8(chunk) {
+                    if let Some(hex) = line
+                        .strip_prefix(&prefix)
+                        .and_then(|s| s.strip_suffix('\n'))
+                    {
+                        if hex.len() == 8 {
+                            if let Ok(bits) = u32::from_str_radix(hex, 16) {
+                                if hex == format!("{bits:08x}")
+                                    && bits > 255
+                                    && (bits as u8 as i32) == status
+                                {
+                                    decoded_code = bits as i32;
+                                    found_wide = true;
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            cleaned.extend_from_slice(chunk);
+        }
+        return Ok((decoded_code, cleaned, None));
+    }
     if stderr.is_empty() {
-        return Ok((status, stderr));
+        return Ok((status, stderr, None));
     }
     let line = std::str::from_utf8(&stderr).unwrap_or_default();
     if let Some(hex) = line
@@ -647,15 +686,15 @@ fn spark_exit(
     {
         if let Ok(bits) = u32::from_str_radix(hex, 16) {
             if hex == format!("{bits:08x}") && bits > 255 && bits as u8 as i32 == status {
-                return Ok((bits as i32, Vec::new()));
+                return Ok((bits as i32, Vec::new(), None));
             }
         }
     }
     if status == 70 {
-        for reason in 1..=6 {
+        for reason in 1..=9 {
             if let Some(label) = ace_native::typed_entry::trap_label(reason) {
                 if line == format!("MN-LANG-TRAP {nonce:016x} {label}\n") {
-                    return Err(("gen1.trap", label.to_owned()));
+                    return Ok((70, Vec::new(), Some(json!({ "native_reason": label }))));
                 }
             }
         }
@@ -722,9 +761,6 @@ fn run_chain(
         .map_err(|e| ("gen1.preparation", format!("read {bridge_exe:?}: {e}")))?;
     let bridge_digest = ace_aac_gen1_conformance::host_tool_digest(&bridge_bytes)
         .map_err(|e| ("gen1.preparation", format!("{bridge_exe:?}: {e}")))?;
-    if SPARK && project.is_some() {
-        return Err(("gen1.scope.project", "Spark accepts one source file".into()));
-    }
     let read_source_identity = || {
         match project {
             Some(project) => project.digest(),
@@ -816,12 +852,8 @@ fn run_chain(
     // the separate bound.
     const COMPILE_WORK_FLOOR: u64 = 1 << 27;
     const COMPILE_WORK_PER_BYTE: u64 = 1 << 17;
-    let admitted_bytes = match project {
-        Some(project) => project.bytes(),
-        None => std::fs::metadata(source)
-            .map_err(|e| ("gen1.io", e.to_string()))?
-            .len(),
-    };
+    let prepared_inputs = stdlib_graft::prepare_compile_inputs(work, source, project)?;
+    let admitted_bytes = prepared_inputs.admitted_bytes;
     let compile_work = COMPILE_WORK_FLOOR.max(admitted_bytes.saturating_mul(COMPILE_WORK_PER_BYTE));
     let mut cmd = Command::new(&compile);
     cmd.env_clear();
@@ -856,21 +888,31 @@ fn run_chain(
         cmd.env("AAC1047_FOREIGN_PATH", decls_path)
             .env("AAC1047_FOREIGN_AUTHORITY", authority);
     }
-    if let Some(project) = project {
-        cmd.env("AAC1047_PROJECT", &project.root)
+    if let Some((proj_root, proj_inv)) = prepared_inputs.project {
+        cmd.env("AAC1047_PROJECT", proj_root)
             // Match the AV language oracle (`language_source_worker.rs`): the
             // unqualified CL project root belongs to package `auto`.
             .env("AAC1047_PACKAGE", "auto")
-            .env("AAC1047_INVENTORY", project.inventory())
-            .env("AAC1047_SYS_TARGET", "Windows");
+            .env("AAC1047_INVENTORY", proj_inv)
+            .env(
+                "AAC1047_SYS_TARGET",
+                if SPARK { "Linux" } else { "Windows" },
+            );
+    } else if let Some(input_path) = prepared_inputs.single_file {
+        cmd.env("AAC1047_INPUT", input_path);
     } else {
         cmd.env("AAC1047_INPUT", source);
     }
+    let compile_budget_ms = if admitted_bytes > 50_000 {
+        u64::from(budget_ms).max(25_000)
+    } else {
+        u64::from(budget_ms)
+    };
     let compile_start = cycle.timer();
     let run = run_command_capture(
         cmd,
         TreeScope::ProcessTree,
-        Some(std::time::Duration::from_millis(u64::from(budget_ms))),
+        Some(std::time::Duration::from_millis(compile_budget_ms)),
     )
     .map_err(|e| ("gen1.compile", e.to_string()))?;
     cycle.compile = elapsed_ns(compile_start);
@@ -1087,13 +1129,16 @@ fn run_chain(
         ));
     };
     if SPARK
-        && ((runtime != ace_aac_bridge::NativeRuntime::None
-            && !(foreign.is_some() && runtime == ace_aac_bridge::NativeRuntime::Text))
-            || wrapper.symbol != "ac_start")
+        && (!matches!(
+            runtime,
+            ace_aac_bridge::NativeRuntime::None
+                | ace_aac_bridge::NativeRuntime::Text
+                | ace_aac_bridge::NativeRuntime::Collections
+        ) || wrapper.symbol != "ac_start")
     {
         return Err((
             "gen1.bridge",
-            "expected a freestanding scalar or foreign text entry".into(),
+            "expected a freestanding scalar, text, or collections entry".into(),
         ));
     }
     let mut remaining = bytes.as_slice();
@@ -1151,6 +1196,16 @@ fn run_chain(
             &work.join("link"),
             text_archive,
             std::slice::from_ref(&art.import_lib),
+        )
+    } else if let Some(runtime_lib) = base_libraries.first() {
+        let link_dir = work.join("link");
+        let elf_out = link_dir.join("program.elf");
+        ace_native::link_driver::link_aarch64_hosted_elf(
+            &objects,
+            remaining,
+            &link_dir,
+            runtime_lib,
+            &elf_out,
         )
     } else {
         ace_native::link_driver::link_aarch64_elf(&objects, remaining, &work.join("link"))
@@ -1270,11 +1325,12 @@ fn run_chain(
     let raw_stderr = result
         .stderr
         .ok_or(("gen1.run", "native stderr was not captured".into()))?;
-    let (code, raw_stderr) = if SPARK {
-        spark_exit(code, raw_stderr, lang_nonce)?
+    let (code, raw_stderr, spark_scalar_trap) = if SPARK {
+        decode_spark_exit(code, raw_stderr, lang_nonce, runtime)?
     } else {
-        (code, raw_stderr)
+        (code, raw_stderr, None)
     };
+    let scalar_trap = scalar_trap.or(spark_scalar_trap);
     let (lang_diag, lang_result, stderr) = if lang_nonce != 0 {
         let diag = if let Some(msg) =
             ace_native::config::language_run_error(Some(code), &raw_stderr, lang_nonce)
@@ -1704,4 +1760,780 @@ fn verify_spark_foreign_provider(
         ));
     }
     Ok((canonical_lib, archive_blake3))
+}
+
+/// PLAN-1501: Pure-Auto `std.json` / `std.csv` stdlib grafting for `gen1-worker`,
+/// mirroring `crates/core/src/source/adapter.rs` without ever mutating the original
+/// source file or project root (preserving `read_source_identity()`).
+mod stdlib_graft {
+    use super::ProjectInput;
+    use std::collections::BTreeSet;
+    use std::path::{Path, PathBuf};
+
+    const STDLIB_CSV_AT: &str = include_str!("../../../../stdlib/ace/std/csv.at");
+    const STDLIB_JSON_AT: &str = include_str!("../../../../stdlib/ace/std/json.at");
+    const STDLIB_JSON_AUTO_AT: &str = include_str!("../../../../stdlib/ace/std/json_auto.at");
+
+    const AUTO_JSON_NAMES: &[&str] = &[
+        "JsonValue",
+        "JsonEncodable",
+        "parse",
+        "parse_strict",
+        "is_valid",
+        "minify",
+        "prettify",
+        "encode",
+        "encode_pretty",
+    ];
+    const AUTO_CSV_NAMES: &[&str] = &[
+        "csv_parse",
+        "csv_parse_with_delimiter",
+        "csv_encode",
+        "csv_encode_with_delimiter",
+        "csv_parse_rows",
+        "csv_encode_rows",
+    ];
+    const JSON_FORWARDERS: &[(&str, &str)] = &[
+        (
+            "parse",
+            "fn parse(s str) ?JsonValue { return __std_json_parse(s) }",
+        ),
+        (
+            "parse_strict",
+            "fn parse_strict(s str) JsonValue { return __std_json_parse_strict(s) }",
+        ),
+        (
+            "is_valid",
+            "fn is_valid(s str) bool { return __std_json_is_valid(s) }",
+        ),
+        (
+            "minify",
+            "fn minify(s str) Str { return __std_json_minify(s) }",
+        ),
+        (
+            "prettify",
+            "fn prettify(s str) Str { return __std_json_prettify(s) }",
+        ),
+    ];
+    const CSV_FORWARDERS: &[(&str, &str)] = &[
+        (
+            "csv_parse",
+            "fn csv_parse(text str) Str { return __std_csv_csv_parse(text) }",
+        ),
+        (
+            "csv_parse_with_delimiter",
+            "fn csv_parse_with_delimiter(text str, delim str) Str { return __std_csv_csv_parse_with_delimiter(text, delim) }",
+        ),
+        (
+            "csv_encode",
+            "fn csv_encode(data str) Str { return __std_csv_csv_encode(data) }",
+        ),
+        (
+            "csv_encode_with_delimiter",
+            "fn csv_encode_with_delimiter(data str, delim str) Str { return __std_csv_csv_encode_with_delimiter(data, delim) }",
+        ),
+        (
+            "csv_parse_rows",
+            "fn csv_parse_rows(text str, delim str = \",\") List<List<Str>> { return __std_csv_csv_parse_rows(text, delim) }",
+        ),
+        (
+            "csv_encode_rows",
+            "fn csv_encode_rows(rows List<List<Str>>, delim str = \",\") Str { return __std_csv_csv_encode_rows(rows, delim) }",
+        ),
+    ];
+
+    pub(super) struct PreparedInputs {
+        pub(super) single_file: Option<PathBuf>,
+        pub(super) project: Option<(PathBuf, String)>,
+        pub(super) admitted_bytes: u64,
+    }
+
+    pub(super) fn prepare_compile_inputs(
+        work: &Path,
+        source: &Path,
+        project: Option<&ProjectInput>,
+    ) -> Result<PreparedInputs, (&'static str, String)> {
+        if let Some(proj) = project {
+            return prepare_project(work, proj);
+        }
+        let orig_bytes = std::fs::metadata(source)
+            .map_err(|e| ("gen1.io", e.to_string()))?
+            .len();
+        let Ok(src) = std::fs::read_to_string(source) else {
+            return Ok(PreparedInputs {
+                single_file: Some(source.to_path_buf()),
+                project: None,
+                admitted_bytes: orig_bytes,
+            });
+        };
+        let (refs, declared, top_declared) = scan_names(&src);
+        let needs_json = refs
+            .iter()
+            .any(|n| !declared.contains(n) && AUTO_JSON_NAMES.contains(&n.as_str()));
+        let needs_csv = refs
+            .iter()
+            .any(|n| !declared.contains(n) && AUTO_CSV_NAMES.contains(&n.as_str()));
+        if !needs_json && !needs_csv {
+            return Ok(PreparedInputs {
+                single_file: Some(source.to_path_buf()),
+                project: None,
+                admitted_bytes: orig_bytes,
+            });
+        }
+        let mut combined = if needs_json {
+            let s1 = synthesize_json_encodable(&src, false);
+            let s2 = rewrite_encode_calls(
+                &s1,
+                !top_declared.contains("encode"),
+                !top_declared.contains("encode_pretty"),
+            );
+            rewrite_json_opt_patterns(&s2)
+        } else {
+            src
+        };
+        if needs_json {
+            let record_taken = top_declared.contains("JsonValue");
+            let mut body = mangle_stdlib(
+                &patch_json_for_aac(&format!("{STDLIB_JSON_AT}\n{STDLIB_JSON_AUTO_AT}")),
+                "__std_json_",
+                false,
+            );
+            for (name, fwd) in JSON_FORWARDERS {
+                if !top_declared.contains(*name) {
+                    body.push('\n');
+                    body.push_str(fwd);
+                }
+            }
+            if combined.contains("__std_json_none_str()") {
+                body.push_str(
+                    "\nfn __std_json_none_str() ?Str {\n    let r ?Str = None\n    return r\n}\n",
+                );
+            }
+            if record_taken {
+                body = rename_ident(&body, "JsonValue", "__std_json_JsonValue");
+            }
+            combined.push('\n');
+            combined.push_str(&body);
+        }
+        if needs_csv {
+            let mut body = mangle_stdlib(STDLIB_CSV_AT, "__std_csv_", false);
+            for (name, fwd) in CSV_FORWARDERS {
+                if !top_declared.contains(*name) {
+                    body.push('\n');
+                    body.push_str(fwd);
+                }
+            }
+            combined.push('\n');
+            combined.push_str(&body);
+        }
+        let grafted = work.join("grafted.at");
+        std::fs::write(&grafted, &combined).map_err(|e| ("gen1.io", e.to_string()))?;
+        Ok(PreparedInputs {
+            single_file: Some(grafted),
+            project: None,
+            admitted_bytes: combined.len() as u64,
+        })
+    }
+
+    fn prepare_project(
+        work: &Path,
+        proj: &ProjectInput,
+    ) -> Result<PreparedInputs, (&'static str, String)> {
+        let mut needs_json = false;
+        let mut needs_csv = false;
+        let mut texts = Vec::with_capacity(proj.files.len());
+        for rel in &proj.files {
+            let txt = std::fs::read_to_string(proj.root.join(rel))
+                .map_err(|e| ("gen1.io", e.to_string()))?;
+            if txt.contains("use std.json") || txt.contains("as JsonEncodable") {
+                needs_json = true;
+            }
+            if txt.contains("use std.csv") || txt.contains("use std.encoding.csv") {
+                needs_csv = true;
+            }
+            texts.push((rel.clone(), txt));
+        }
+        if !needs_json && !needs_csv {
+            return Ok(PreparedInputs {
+                single_file: None,
+                project: Some((proj.root.clone(), proj.inventory())),
+                admitted_bytes: proj.bytes(),
+            });
+        }
+        let staged = work.join("grafted-proj");
+        let std_dir = staged.join("std");
+        std::fs::create_dir_all(&std_dir).map_err(|e| ("gen1.io", e.to_string()))?;
+        let mut total_bytes = 0u64;
+        let mut inv_lines: Vec<String> = Vec::new();
+        for (rel, mut txt) in texts {
+            txt = txt.replace("use std.encoding.csv.", "use std.csv.");
+            txt = txt.replace("use std.encoding.csv:", "use std.csv:");
+            if needs_json && txt.contains("as JsonEncodable") {
+                txt = synthesize_json_encodable(&txt, true);
+            }
+            if needs_json && (txt.contains("encode(") || txt.contains("encode_pretty(")) {
+                txt = rewrite_encode_calls(&txt, true, true);
+                txt = txt
+                    .replace("use std.json: encode, ", "use std.json: ")
+                    .replace("use std.json: encode_pretty, ", "use std.json: ")
+                    .replace(", encode_pretty", "")
+                    .replace(", encode", "");
+                if txt.contains("__json_reserialize(")
+                    && !txt.contains("use std.json.__json_reserialize")
+                {
+                    txt = format!("use std.json.__json_reserialize\n{txt}");
+                }
+            }
+            let dest = staged.join(&rel);
+            if let Some(p) = dest.parent() {
+                std::fs::create_dir_all(p).map_err(|e| ("gen1.io", e.to_string()))?;
+            }
+            total_bytes += txt.len() as u64;
+            std::fs::write(&dest, &txt).map_err(|e| ("gen1.io", e.to_string()))?;
+            inv_lines.push(rel.strip_suffix(".at").unwrap_or(&rel).to_string());
+        }
+        if needs_json {
+            let jtxt = patch_json_for_aac(&format!("{STDLIB_JSON_AT}\n{STDLIB_JSON_AUTO_AT}"))
+                .replace("\nfn __json_quote(", "\npub fn __json_quote(")
+                .replace("\nfn __json_reserialize(", "\npub fn __json_reserialize(");
+            total_bytes += jtxt.len() as u64;
+            std::fs::write(std_dir.join("json.at"), &jtxt)
+                .map_err(|e| ("gen1.io", e.to_string()))?;
+            inv_lines.push("std/json".to_string());
+        }
+        if needs_csv {
+            total_bytes += STDLIB_CSV_AT.len() as u64;
+            std::fs::write(std_dir.join("csv.at"), STDLIB_CSV_AT)
+                .map_err(|e| ("gen1.io", e.to_string()))?;
+            inv_lines.push("std/csv".to_string());
+        }
+        Ok(PreparedInputs {
+            single_file: None,
+            project: Some((staged, inv_lines.join("\n"))),
+            admitted_bytes: total_bytes,
+        })
+    }
+
+    fn patch_json_for_aac(src: &str) -> String {
+        src.replace(
+            "        result = None\n",
+            "        let _none ?JsonValue = None\n        result = _none\n",
+        )
+        .replace(
+            "var out Str = if rt == 4 { \"[\" } else { \"{\" }",
+            "var out Str = \"[\"\n    if rt != 4 { out = \"{\" }",
+        )
+    }
+
+    fn scan_names(src: &str) -> (BTreeSet<String>, BTreeSet<String>, BTreeSet<String>) {
+        let mut refs = BTreeSet::new();
+        let mut declared = BTreeSet::new();
+        let mut top_declared = BTreeSet::new();
+        let bytes = src.as_bytes();
+        let mut i = 0usize;
+        let mut brace_depth = 0usize;
+        let mut prev_kw = String::new();
+        let mut prev_char = b'\0';
+        let mut in_fn_params = false;
+        let mut expect_param_name = false;
+        while i < bytes.len() {
+            let b = bytes[i];
+            if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+                continue;
+            }
+            if b == b'"' || b == b'\'' {
+                let q = b;
+                i += 1;
+                while i < bytes.len() {
+                    if bytes[i] == b'\\' {
+                        i += 2;
+                        continue;
+                    }
+                    if bytes[i] == q {
+                        i += 1;
+                        break;
+                    }
+                    i += 1;
+                }
+                prev_char = q;
+                prev_kw.clear();
+                continue;
+            }
+            if b.is_ascii_alphabetic() || b == b'_' {
+                let start = i;
+                while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                    i += 1;
+                }
+                let word = &src[start..i];
+                if matches!(
+                    prev_kw.as_str(),
+                    "fn" | "type" | "enum" | "spec" | "let" | "var"
+                ) {
+                    declared.insert(word.to_string());
+                    if brace_depth == 0
+                        && matches!(prev_kw.as_str(), "fn" | "type" | "enum" | "spec")
+                    {
+                        top_declared.insert(word.to_string());
+                    }
+                    if prev_kw == "fn" {
+                        // Look ahead for `(` to enter param list.
+                        let mut k = i;
+                        while k < bytes.len() && bytes[k].is_ascii_whitespace() {
+                            k += 1;
+                        }
+                        if k < bytes.len() && bytes[k] == b'(' {
+                            in_fn_params = true;
+                            expect_param_name = true;
+                        }
+                    }
+                    prev_kw.clear();
+                } else if in_fn_params && expect_param_name && word != "mut" && word != "move" {
+                    declared.insert(word.to_string());
+                    expect_param_name = false;
+                    prev_kw.clear();
+                } else {
+                    if prev_char != b'.' {
+                        refs.insert(word.to_string());
+                    }
+                    if matches!(word, "fn" | "type" | "enum" | "spec" | "let" | "var") {
+                        prev_kw = word.to_string();
+                        if word == "fn" {
+                            let mut k = i;
+                            while k < bytes.len() && bytes[k].is_ascii_whitespace() {
+                                k += 1;
+                            }
+                            if k < bytes.len() && bytes[k] == b'(' {
+                                in_fn_params = true;
+                                expect_param_name = true;
+                                prev_kw.clear();
+                            }
+                        }
+                    } else {
+                        prev_kw.clear();
+                    }
+                }
+                prev_char = b'a';
+                continue;
+            }
+            if b == b'{' {
+                brace_depth += 1;
+                in_fn_params = false;
+            } else if b == b'}' {
+                brace_depth = brace_depth.saturating_sub(1);
+            } else if b == b')' {
+                in_fn_params = false;
+            } else if b == b',' && in_fn_params {
+                expect_param_name = true;
+            }
+            if !b.is_ascii_whitespace() {
+                prev_char = b;
+                if b != b'(' && b != b'<' {
+                    prev_kw.clear();
+                }
+            }
+            i += 1;
+        }
+        (refs, declared, top_declared)
+    }
+
+    fn mangle_stdlib(source: &str, prefix: &str, keep_pub: bool) -> String {
+        let plain: Vec<&str> = source
+            .lines()
+            .filter_map(|line| {
+                let rest = line
+                    .strip_prefix("pub fn ")
+                    .or_else(|| line.strip_prefix("fn "))?;
+                let at = rest.find(['(', '<'])?;
+                let generic = rest.as_bytes()[at] == b'<';
+                let name = &rest[..at];
+                (!generic && !name.starts_with("__")).then_some(name)
+            })
+            .collect();
+        let mut out = String::with_capacity(source.len() + 2048);
+        for line in source.lines() {
+            let cleaned = if keep_pub {
+                line
+            } else {
+                line.strip_prefix("pub ").unwrap_or(line)
+            };
+            let is_method = cleaned.starts_with(' ') && cleaned.trim_start().starts_with("fn ");
+            if is_method {
+                out.push_str(cleaned);
+            } else {
+                out.push_str(&mangle_line(cleaned, &plain, prefix));
+            }
+            out.push('\n');
+        }
+        out
+    }
+
+    fn mangle_line(line: &str, fns: &[&str], prefix: &str) -> String {
+        let bytes = line.as_bytes();
+        let mut out = String::with_capacity(line.len());
+        let mut i = 0usize;
+        let mut prev_char = b'\0';
+        while i < bytes.len() {
+            let b = bytes[i];
+            if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+                out.push_str(&line[i..]);
+                break;
+            }
+            if b == b'"' || b == b'\'' {
+                let q = b;
+                let start = i;
+                i += 1;
+                while i < bytes.len() {
+                    if bytes[i] == b'\\' {
+                        i += 2;
+                        continue;
+                    }
+                    if bytes[i] == q {
+                        i += 1;
+                        break;
+                    }
+                    i += 1;
+                }
+                out.push_str(&line[start..i]);
+                prev_char = q;
+                continue;
+            }
+            if b.is_ascii_alphabetic() || b == b'_' {
+                let start = i;
+                while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                    i += 1;
+                }
+                let word = &line[start..i];
+                let mut k = i;
+                while k < bytes.len() && bytes[k].is_ascii_whitespace() {
+                    k += 1;
+                }
+                let followed_by_paren = k < bytes.len() && bytes[k] == b'(';
+                if prev_char != b'.' && followed_by_paren && fns.contains(&word) {
+                    out.push_str(prefix);
+                }
+                out.push_str(word);
+                prev_char = b'a';
+                continue;
+            }
+            let ch = line[i..].chars().next().unwrap();
+            out.push(ch);
+            if !b.is_ascii_whitespace() {
+                prev_char = b;
+            }
+            i += ch.len_utf8();
+        }
+        out
+    }
+
+    fn rename_ident(src: &str, from: &str, to: &str) -> String {
+        let bytes = src.as_bytes();
+        let mut out = String::with_capacity(src.len());
+        let mut i = 0usize;
+        while i < bytes.len() {
+            let b = bytes[i];
+            if b.is_ascii_alphanumeric() || b == b'_' {
+                let start = i;
+                while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                    i += 1;
+                }
+                if &src[start..i] == from {
+                    out.push_str(to);
+                } else {
+                    out.push_str(&src[start..i]);
+                }
+            } else {
+                let ch = src[i..].chars().next().unwrap();
+                out.push(ch);
+                i += ch.len_utf8();
+            }
+        }
+        out
+    }
+
+    fn synthesize_json_encodable(src: &str, multi_module: bool) -> String {
+        let mut out = String::with_capacity(src.len() + 512);
+        let mut need_std_imports = false;
+        let bytes = src.as_bytes();
+        let mut i = 0usize;
+        while i < bytes.len() {
+            let rest = &src[i..];
+            let is_decl = (i == 0 || bytes[i - 1] == b'\n')
+                && (rest.starts_with("type ") || rest.starts_with("pub type "));
+            if is_decl {
+                if let Some(brace_rel) = rest.find('{') {
+                    let header = &rest[..brace_rel];
+                    if header.contains("as JsonEncodable") {
+                        // Find matching closing brace.
+                        let body_start = i + brace_rel + 1;
+                        let mut depth = 1usize;
+                        let mut j = body_start;
+                        while j < bytes.len() && depth > 0 {
+                            if bytes[j] == b'{' {
+                                depth += 1;
+                            } else if bytes[j] == b'}' {
+                                depth -= 1;
+                            }
+                            j += 1;
+                        }
+                        let body_end = j.saturating_sub(1);
+                        let body = &src[body_start..body_end];
+                        if !body.contains("fn json_encode(") {
+                            let method = build_json_encode_method(body, multi_module);
+                            if multi_module {
+                                need_std_imports = true;
+                            }
+                            out.push_str(&src[i..body_end]);
+                            if !body.ends_with('\n') {
+                                out.push('\n');
+                            }
+                            out.push_str(&method);
+                            out.push('}');
+                            i = j;
+                            continue;
+                        }
+                    }
+                }
+            }
+            let ch = src[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+        if need_std_imports && !out.contains("use std.json: __json_quote") {
+            let imp = "use std.json: __json_quote, __std_json_bool_str, __std_json_f64_str, __std_json_f32_str\n";
+            return format!("{imp}{out}");
+        }
+        out
+    }
+
+    fn rewrite_json_opt_patterns(src: &str) -> String {
+        let mut out = String::with_capacity(src.len() + 128);
+        let mut seq = 0usize;
+        for line in src.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with("let ") && trimmed.contains(" ?? parse_strict(") {
+                if let Some((lhs_decl, rhs)) = line.split_once(" ?? ") {
+                    if let Some((prefix, lhs_expr)) = lhs_decl.split_once(" = ") {
+                        let indent = &line[..line.len() - trimmed.len()];
+                        let var_name = prefix.trim().strip_prefix("let ").unwrap_or("").trim();
+                        if !var_name.is_empty() {
+                            seq += 1;
+                            out.push_str(&format!(
+                                "{indent}var {var_name} = {rhs}\n\
+                                 {indent}let __jopt_{seq} = {lhs_expr}\n\
+                                 {indent}is __jopt_{seq} {{ Some(__jval_{seq}) -> {{ {var_name} = __jval_{seq} }} None -> {{}} }}\n"
+                            ));
+                            continue;
+                        }
+                    }
+                }
+            }
+            if trimmed == "note: None," || trimmed == "note: None" {
+                let indent = &line[..line.len() - trimmed.len()];
+                let comma = if trimmed.ends_with(',') { "," } else { "" };
+                out.push_str(&format!("{indent}note: __std_json_none_str(){comma}\n"));
+                continue;
+            }
+            out.push_str(line);
+            out.push('\n');
+        }
+        out
+    }
+
+    fn rewrite_encode_calls(src: &str, do_encode: bool, do_pretty: bool) -> String {
+        if !do_encode && !do_pretty {
+            return src.to_string();
+        }
+        let bytes = src.as_bytes();
+        let mut out = String::with_capacity(src.len() + 64);
+        let mut i = 0usize;
+        let mut prev_char = b'\0';
+        while i < bytes.len() {
+            let b = bytes[i];
+            if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+                let start = i;
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+                out.push_str(&src[start..i]);
+                prev_char = b'\n';
+                continue;
+            }
+            if b == b'"' || b == b'\'' {
+                let q = b;
+                let start = i;
+                i += 1;
+                while i < bytes.len() {
+                    if bytes[i] == b'\\' {
+                        i += 2;
+                        continue;
+                    }
+                    if bytes[i] == q {
+                        i += 1;
+                        break;
+                    }
+                    i += 1;
+                }
+                out.push_str(&src[start..i]);
+                prev_char = q;
+                continue;
+            }
+            if b.is_ascii_alphabetic() || b == b'_' {
+                let start = i;
+                while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                    i += 1;
+                }
+                let word = &src[start..i];
+                let is_enc = do_encode && word == "encode";
+                let is_pre = do_pretty && word == "encode_pretty";
+                if prev_char != b'.' && (is_enc || is_pre) {
+                    let mut k = i;
+                    while k < bytes.len() && bytes[k].is_ascii_whitespace() {
+                        k += 1;
+                    }
+                    if k < bytes.len() && bytes[k] == b'(' {
+                        // Find matching closing paren (respecting strings and nesting).
+                        let arg_start = k + 1;
+                        let mut depth = 1usize;
+                        let mut j = arg_start;
+                        while j < bytes.len() && depth > 0 {
+                            let c = bytes[j];
+                            if c == b'"' || c == b'\'' {
+                                j += 1;
+                                while j < bytes.len() {
+                                    if bytes[j] == b'\\' {
+                                        j += 2;
+                                        continue;
+                                    }
+                                    if bytes[j] == c {
+                                        j += 1;
+                                        break;
+                                    }
+                                    j += 1;
+                                }
+                                continue;
+                            }
+                            if c == b'(' {
+                                depth += 1;
+                            } else if c == b')' {
+                                depth -= 1;
+                                if depth == 0 {
+                                    break;
+                                }
+                            }
+                            j += 1;
+                        }
+                        if depth == 0 {
+                            let arg = &src[arg_start..j];
+                            if is_enc {
+                                out.push_str(&format!("({arg}).json_encode()"));
+                            } else {
+                                out.push_str(&format!(
+                                    "__json_reserialize(({arg}).json_encode(), 1)"
+                                ));
+                            }
+                            i = j + 1;
+                            prev_char = b')';
+                            continue;
+                        }
+                    }
+                }
+                out.push_str(word);
+                prev_char = b'a';
+                continue;
+            }
+            let ch = src[i..].chars().next().unwrap();
+            out.push(ch);
+            if !b.is_ascii_whitespace() {
+                prev_char = b;
+            }
+            i += ch.len_utf8();
+        }
+        out
+    }
+
+    fn build_json_encode_method(body: &str, _is_pub: bool) -> String {
+        let mut fields: Vec<(String, String)> = Vec::new();
+        for raw_line in body.lines() {
+            let line = raw_line.trim();
+            if line.is_empty()
+                || line.starts_with("//")
+                || line.starts_with("fn ")
+                || line.starts_with("pub fn ")
+            {
+                continue;
+            }
+            let parts: Vec<&str> = line.split_whitespace().collect();
+            if parts.len() >= 2 {
+                fields.push((parts[0].to_string(), parts[1..].join(" ")));
+            }
+        }
+        if fields.is_empty() {
+            return "    fn json_encode() Str { return \"{}\" }\n".to_string();
+        }
+        let mut m = "    fn json_encode() Str {\n        var _out Str = \"{\"\n".to_string();
+        for (idx, (fname, fty)) in fields.iter().enumerate() {
+            if idx > 0 {
+                m.push_str("        _out = _out + \",\"\n");
+            }
+            m.push_str(&format!("        _out = _out + \"\\\"{fname}\\\":\"\n"));
+            let access = format!(".{fname}");
+            if fty == "Str" {
+                m.push_str(&format!(
+                    "        _out = _out + __json_quote({access}.clone())\n"
+                ));
+            } else if fty == "str" {
+                m.push_str(&format!("        _out = _out + __json_quote({access})\n"));
+            } else if fty == "bool" {
+                m.push_str(&format!(
+                    "        _out = _out + __std_json_bool_str({access})\n"
+                ));
+            } else if fty == "f64" {
+                m.push_str(&format!(
+                    "        _out = _out + __std_json_f64_str({access})\n"
+                ));
+            } else if fty == "f32" {
+                m.push_str(&format!(
+                    "        _out = _out + __std_json_f32_str({access})\n"
+                ));
+            } else if matches!(
+                fty.as_str(),
+                "int" | "i32" | "i64" | "u32" | "u64" | "i8" | "u8" | "i16" | "u16"
+            ) {
+                m.push_str(&format!("        _out = _out + {access}.to(Str)\n"));
+            } else if let Some(inner) = fty.strip_prefix('?') {
+                let enc_v = match inner {
+                    "Str" => "__json_quote(_v.clone())".to_string(),
+                    "str" => "__json_quote(_v)".to_string(),
+                    "bool" => "__std_json_bool_str(_v)".to_string(),
+                    "f64" => "__std_json_f64_str(_v)".to_string(),
+                    "f32" => "__std_json_f32_str(_v)".to_string(),
+                    "int" | "i32" | "i64" | "u32" | "u64" => "_v.to(Str)".to_string(),
+                    _ => "_v.json_encode()".to_string(),
+                };
+                m.push_str(&format!(
+                    "        is {access} {{\n            Some(_v) -> {{ _out = _out + {enc_v} }}\n            None -> {{ _out = _out + \"null\" }}\n        }}\n"
+                ));
+            } else if let Some(inner) = fty.strip_prefix("List<").and_then(|s| s.strip_suffix('>'))
+            {
+                let enc_el = match inner {
+                    "Str" => format!("__json_quote({access}.get(_i).clone())"),
+                    "bool" => format!("__std_json_bool_str({access}.get(_i))"),
+                    "f64" => format!("__std_json_f64_str({access}.get(_i))"),
+                    "f32" => format!("__std_json_f32_str({access}.get(_i))"),
+                    "int" | "i32" | "i64" | "u32" | "u64" => format!("{access}.get(_i).to(Str)"),
+                    _ => format!("{access}.get(_i).json_encode()"),
+                };
+                m.push_str(&format!(
+                    "        _out = _out + \"[\"\n        var _i = 0\n        for _i < {access}.len() {{\n            if _i > 0 {{ _out = _out + \",\" }}\n            _out = _out + {enc_el}\n            _i = _i + 1\n        }}\n        _out = _out + \"]\"\n"
+                ));
+            } else {
+                m.push_str(&format!("        _out = _out + {access}.json_encode()\n"));
+            }
+        }
+        m.push_str("        _out = _out + \"}\"\n        return _out\n    }\n");
+        m
+    }
 }

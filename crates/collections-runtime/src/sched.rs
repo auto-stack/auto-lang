@@ -16,6 +16,12 @@ use crate::{
 };
 
 extern "system" {
+    fn ac_rt_own_from_lit(p: *const u8, len: i32, out: *mut i32) -> *mut u8;
+    fn ac_rt_own_free(p: *mut u8);
+}
+
+#[cfg(windows)]
+extern "system" {
     fn ConvertThreadToFiber(lpParameter: *mut c_void) -> *mut c_void;
     fn CreateFiber(
         dwStackSize: usize,
@@ -25,9 +31,206 @@ extern "system" {
     fn SwitchToFiber(lpFiber: *mut c_void);
     fn DeleteFiber(lpFiber: *mut c_void);
     fn Sleep(dwMilliseconds: u32);
-    fn ac_rt_own_from_lit(p: *const u8, len: i32, out: *mut i32) -> *mut u8;
-    fn ac_rt_own_free(p: *mut u8);
 }
+
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+#[allow(non_snake_case)]
+mod aarch64_fiber {
+    use core::arch::global_asm;
+    use core::ffi::c_void;
+    use core::ptr::{addr_of, addr_of_mut, null_mut};
+
+    const MAX_POOL: usize = 128;
+    const STACK_BYTES: usize = 128 * 1024;
+    const SYS_MMAP: isize = 222;
+    const SYS_MUNMAP: isize = 215;
+    const SYS_NANOSLEEP: isize = 101;
+    const PROT_RW: usize = 3;
+    const MAP_PRIVATE_ANON: usize = 0x22;
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct FiberCtx {
+        // x19..=x30 (12) + sp (1)
+        regs: [u64; 13],
+        // d8..=d15 (8)
+        fregs: [u64; 8],
+    }
+
+    impl FiberCtx {
+        const fn zero() -> Self {
+            Self {
+                regs: [0; 13],
+                fregs: [0; 8],
+            }
+        }
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Fiber {
+        ctx: FiberCtx,
+        stack_base: *mut u8,
+        stack_len: usize,
+        in_use: bool,
+    }
+
+    impl Fiber {
+        const fn empty() -> Self {
+            Self {
+                ctx: FiberCtx::zero(),
+                stack_base: null_mut(),
+                stack_len: 0,
+                in_use: false,
+            }
+        }
+    }
+
+    static mut POOL: [Fiber; MAX_POOL] = [Fiber::empty(); MAX_POOL];
+    static mut CUR_CTX: *mut FiberCtx = null_mut();
+
+    extern "C" {
+        fn mn_aarch64_fiber_switch(old: *mut FiberCtx, new: *const FiberCtx);
+        fn mn_aarch64_fiber_trampoline();
+    }
+
+    global_asm!(
+        ".global mn_aarch64_fiber_switch",
+        ".type mn_aarch64_fiber_switch, %function",
+        "mn_aarch64_fiber_switch:",
+        "    stp x19, x20, [x0, #0]",
+        "    stp x21, x22, [x0, #16]",
+        "    stp x23, x24, [x0, #32]",
+        "    stp x25, x26, [x0, #48]",
+        "    stp x27, x28, [x0, #64]",
+        "    stp x29, x30, [x0, #80]",
+        "    mov x9, sp",
+        "    str x9, [x0, #96]",
+        "    stp d8, d9, [x0, #104]",
+        "    stp d10, d11, [x0, #120]",
+        "    stp d12, d13, [x0, #136]",
+        "    stp d14, d15, [x0, #152]",
+        "    ldp x19, x20, [x1, #0]",
+        "    ldp x21, x22, [x1, #16]",
+        "    ldp x23, x24, [x1, #32]",
+        "    ldp x25, x26, [x1, #48]",
+        "    ldp x27, x28, [x1, #64]",
+        "    ldp x29, x30, [x1, #80]",
+        "    ldr x9, [x1, #96]",
+        "    mov sp, x9",
+        "    ldp d8, d9, [x1, #104]",
+        "    ldp d10, d11, [x1, #120]",
+        "    ldp d12, d13, [x1, #136]",
+        "    ldp d14, d15, [x1, #152]",
+        "    ret",
+        ".global mn_aarch64_fiber_trampoline",
+        ".type mn_aarch64_fiber_trampoline, %function",
+        "mn_aarch64_fiber_trampoline:",
+        "    mov x0, x20",
+        "    mov x29, #0",
+        "    blr x19",
+        "    mov x0, #70",
+        "    mov x8, #94",
+        "    svc #0",
+        "    brk #0",
+    );
+
+    pub unsafe fn ConvertThreadToFiber(_lpParameter: *mut c_void) -> *mut c_void {
+        let pool = &mut *addr_of_mut!(POOL);
+        pool[0].in_use = true;
+        pool[0].stack_base = null_mut();
+        pool[0].stack_len = 0;
+        let ptr = &mut pool[0] as *mut Fiber;
+        *addr_of_mut!(CUR_CTX) = &mut (*ptr).ctx as *mut FiberCtx;
+        ptr as *mut c_void
+    }
+
+    pub unsafe fn CreateFiber(
+        _dwStackSize: usize,
+        lpStartAddress: extern "system" fn(*mut c_void),
+        lpParameter: *mut c_void,
+    ) -> *mut c_void {
+        let pool = &mut *addr_of_mut!(POOL);
+        let mut slot_idx = 0usize;
+        let mut i = 1usize;
+        while i < MAX_POOL {
+            if !pool[i].in_use {
+                slot_idx = i;
+                break;
+            }
+            i += 1;
+        }
+        if slot_idx == 0 {
+            return null_mut();
+        }
+        let mapped = crate::linux_os::sc6(
+            SYS_MMAP,
+            0,
+            STACK_BYTES,
+            PROT_RW,
+            MAP_PRIVATE_ANON,
+            usize::MAX,
+            0,
+        );
+        if crate::linux_os::is_errno(mapped) || mapped == 0 {
+            return null_mut();
+        }
+        let base = mapped as *mut u8;
+        let top = ((mapped as usize) + STACK_BYTES) & !15usize;
+        let f = &mut pool[slot_idx];
+        f.in_use = true;
+        f.stack_base = base;
+        f.stack_len = STACK_BYTES;
+        f.ctx = FiberCtx::zero();
+        f.ctx.regs[0] = lpStartAddress as usize as u64; // x19
+        f.ctx.regs[1] = lpParameter as usize as u64; // x20
+        f.ctx.regs[11] = mn_aarch64_fiber_trampoline as *const () as usize as u64; // x30 (lr)
+        f.ctx.regs[12] = top as u64; // sp
+        (f as *mut Fiber) as *mut c_void
+    }
+
+    pub unsafe fn SwitchToFiber(lpFiber: *mut c_void) {
+        if lpFiber.is_null() {
+            return;
+        }
+        let old = *addr_of!(CUR_CTX);
+        let new = &mut (*(lpFiber as *mut Fiber)).ctx as *mut FiberCtx;
+        if old.is_null() || old == new {
+            return;
+        }
+        *addr_of_mut!(CUR_CTX) = new;
+        mn_aarch64_fiber_switch(old, new);
+    }
+
+    pub unsafe fn DeleteFiber(lpFiber: *mut c_void) {
+        if lpFiber.is_null() {
+            return;
+        }
+        let f = &mut *(lpFiber as *mut Fiber);
+        if !f.stack_base.is_null() && f.stack_len > 0 {
+            let _ = crate::linux_os::sc2(SYS_MUNMAP, f.stack_base as usize, f.stack_len);
+        }
+        f.stack_base = null_mut();
+        f.stack_len = 0;
+        f.in_use = false;
+    }
+
+    pub unsafe fn Sleep(dwMilliseconds: u32) {
+        #[repr(C)]
+        struct Timespec {
+            tv_sec: i64,
+            tv_nsec: i64,
+        }
+        let req = Timespec {
+            tv_sec: (dwMilliseconds / 1000) as i64,
+            tv_nsec: ((dwMilliseconds % 1000) as i64) * 1_000_000,
+        };
+        let _ = crate::linux_os::sc2(SYS_NANOSLEEP, &req as *const Timespec as usize, 0);
+    }
+}
+
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+use aarch64_fiber::{ConvertThreadToFiber, CreateFiber, DeleteFiber, Sleep, SwitchToFiber};
 
 const MAX_FIBERS: usize = 128;
 const MAX_ACTORS: usize = 64;

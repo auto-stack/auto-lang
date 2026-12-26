@@ -720,6 +720,23 @@ pub fn emit_program_unit_coff(unit: &MirModule) -> Result<UnitObject, MnError> {
     .map(|(object, _)| object)
 }
 
+/// PLAN-1501: target-explicit ELF counterpart of `emit_program_unit_coff`.
+pub(crate) fn emit_program_unit_elf_for(
+    target: TargetDesc,
+    unit: &MirModule,
+) -> Result<UnitObject, MnError> {
+    emit_unit_coff_impl(
+        unit,
+        None,
+        None,
+        lower::LowerMode::Program,
+        false,
+        target,
+        None,
+    )
+    .map(|(object, _)| object)
+}
+
 /// PLAN-1165: emit one unit on the stateful lane (cells addressed through
 /// the leading `state` parameter; no module data object for cells).
 pub fn emit_program_unit_stateful(unit: &MirModule) -> Result<UnitObject, MnError> {
@@ -1228,11 +1245,136 @@ pub(crate) fn emit_language_wrapper_for(
         fb.ins().return_(&[]);
         fb.finalize();
     }
+    prepare_elf_data(target, &mut ctx);
     om.define_function(start_id, &mut ctx)
         .map_err(|e| MnError::Backend(format!("define start: {e}")))?;
     om.finish()
         .emit()
         .map_err(|e| MnError::Backend(format!("emit language elf wrapper: {e}")))
+}
+
+/// PLAN-1501: target-explicit ELF startup wrapper with scalar global cell
+/// definitions and startup initializers (AArch64 counterpart of
+/// `emit_program_wrapper_coff`).
+pub(crate) fn emit_program_wrapper_elf_for(
+    target: TargetDesc,
+    module: &MirModule,
+    unit_entry: bool,
+    report_wide_exit: bool,
+) -> Result<Vec<u8>, MnError> {
+    admit_program_startup(module)?;
+    let entry = module
+        .funcs
+        .get(module.entry as usize)
+        .ok_or_else(|| MnError::Unsupported("entry", "missing program entry".into()))?;
+    let entry_symbol = symbols::function_symbol(&module.owner, &entry.name);
+    let isa = make_isa_for_target(target)?;
+    let builder = ObjectBuilder::new(isa, "mn-prog-start-elf", default_libcall_names())
+        .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
+    let mut om = ObjectModule::new(builder);
+    let sysv = CallConv::SystemV;
+    let init_sig = Signature {
+        call_conv: sysv,
+        params: vec![],
+        returns: vec![AbiParam::new(ir::types::I32)],
+    };
+    let entry_sig = Signature {
+        call_conv: sysv,
+        params: vec![],
+        returns: if unit_entry {
+            vec![]
+        } else {
+            vec![AbiParam::new(ir::types::I32)]
+        },
+    };
+    let entry_id = om
+        .declare_function(&entry_symbol, Linkage::Import, &entry_sig)
+        .map_err(|e| MnError::Backend(format!("declare entry {entry_symbol}: {e}")))?;
+    for (index, global) in module.globals.iter().enumerate() {
+        let symbol = symbols::global_symbol(&module.owner, index as u32);
+        let id = om
+            .declare_data(&symbol, Linkage::Export, true, false)
+            .map_err(|error| MnError::Backend(format!("declare {symbol}: {error}")))?;
+        let size = scalar_global_carrier(module.types.get(global.ty as usize))
+            .expect("checked scalar global")
+            .bytes() as usize;
+        let mut storage = cranelift_module::DataDescription::new();
+        storage.define_zeroinit(size);
+        storage.set_align(size as u64);
+        om.define_data(id, &storage)
+            .map_err(|error| MnError::Backend(format!("define {symbol}: {error}")))?;
+    }
+    let mut initializers = Vec::with_capacity(module.init.len());
+    for &index in &module.init {
+        let symbol = symbols::function_symbol(&module.owner, &module.funcs[index as usize].name);
+        let id = om
+            .declare_function(&symbol, Linkage::Import, &init_sig)
+            .map_err(|error| MnError::Backend(format!("declare {symbol}: {error}")))?;
+        initializers.push(id);
+    }
+    let exit_sig = Signature {
+        call_conv: sysv,
+        params: vec![AbiParam::new(ir::types::I32)],
+        returns: vec![],
+    };
+    let exit_id = om
+        .declare_function(crate::config::LINUX_EXIT_SYMBOL, Linkage::Import, &exit_sig)
+        .map_err(|e| MnError::Backend(format!("declare mn_exit: {e}")))?;
+    let wide_exit_id = if report_wide_exit && !unit_entry {
+        Some(
+            om.declare_function(
+                crate::console::LANG_EXIT_REPORT_SYMBOL,
+                Linkage::Import,
+                &exit_sig,
+            )
+            .map_err(|e| MnError::Backend(format!("declare mn_lang_exit_report: {e}")))?,
+        )
+    } else {
+        None
+    };
+    let start_sig = Signature {
+        call_conv: sysv,
+        params: vec![],
+        returns: vec![],
+    };
+    let start_id = om
+        .declare_function(crate::config::START_SYMBOL, Linkage::Export, &start_sig)
+        .map_err(|e| MnError::Backend(format!("declare start: {e}")))?;
+    let mut ctx = om.make_context();
+    ctx.func.signature = start_sig;
+    {
+        let mut fbc = cranelift_frontend::FunctionBuilderContext::new();
+        let mut fb = cranelift_frontend::FunctionBuilder::new(&mut ctx.func, &mut fbc);
+        let blk = fb.create_block();
+        fb.switch_to_block(blk);
+        fb.seal_block(blk);
+        for initializer in initializers {
+            let callee = om.declare_func_in_func(initializer, fb.func);
+            fb.ins().call(callee, &[]);
+        }
+        let entry_ref = om.declare_func_in_func(entry_id, fb.func);
+        let exit_ref = om.declare_func_in_func(exit_id, fb.func);
+        let result = if unit_entry {
+            fb.ins().call(entry_ref, &[]);
+            fb.ins().iconst(ir::types::I32, 0)
+        } else {
+            let call = fb.ins().call(entry_ref, &[]);
+            fb.inst_results(call)[0]
+        };
+        if let Some(wide_id) = wide_exit_id {
+            let wide_ref = om.declare_func_in_func(wide_id, fb.func);
+            fb.ins().call(wide_ref, &[result]);
+        }
+        fb.ins().call(exit_ref, &[result]);
+        fb.ins().return_(&[]);
+        fb.finalize();
+    }
+    prepare_elf_data(target, &mut ctx);
+    om.define_function(start_id, &mut ctx)
+        .map_err(|e| MnError::Backend(format!("define start: {e}")))?;
+    om.finish()
+        .emit()
+        .map_err(|e| MnError::Backend(format!("emit program elf wrapper: {e}")))
 }
 
 /// PLAN-1170 (T-02): one unit of an ordinary-language module that carries

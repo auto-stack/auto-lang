@@ -1340,9 +1340,12 @@ fn postfix_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
         }
         let subscript = child_with_role(pg, ast, links, part, "index")
         if (subscript >= 0) {
-            if (static_receiver || type_kind(types, current) != list_kind()) { return type_member() }
             let index_type = paged_get(facts, subscript)
             if (index_type == 0) { return 0 }
+            if (static_receiver || type_kind(types, current) != list_kind()) {
+                if (index_type == f32_type() || index_type == f64_type()) { return object_key_error() }
+                return type_member()
+            }
             if (index_type != integer_type()) { return type_argument() }
             current = type_first(types, current)
             static_receiver = false
@@ -1418,6 +1421,13 @@ fn postfix_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
                 let chain = intern_sequence(types, char_at_params, fuel, deadline)
                 if (chain < 0) { return bind_budget() }
                 let callable = intern_type(types, function_kind(), char_type(), chain, fuel, deadline)
+                if (callable < 0) { return bind_budget() }
+                return callable
+            }
+        }
+        if (type_kind(types, current) == list_kind() && step != next_sibling(links, atom) && next_sibling(links, step) < 0) {
+            if (spelling(src, ast, token) == "len") {
+                let callable = intern_type(types, function_kind(), integer_type(), 0, fuel, deadline)
                 if (callable < 0) { return bind_budget() }
                 return callable
             }
@@ -2860,6 +2870,12 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
                     }
                     pi = pi + 1
                 }
+                var fn_sig = row
+                let ftail = child_with_kind(pg, ast, links, row, "fn-tail")
+                if (ftail >= 0) { fn_sig = ftail }
+                if (child_with_role(pg, ast, links, fn_sig, "ty") < 0) {
+                    return failure(errors, row, inference_error())
+                }
             }
             return failure(errors, row, type_unknown())
         }
@@ -2931,6 +2947,18 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
                             // assignment is the oracle's option-needs-handling; a
                             // return keeps its own return-lane code.
                             if (code == type_value() && type_kind(types, actual) == option_kind() && type_kind(types, expected) != option_kind()) { return failure(errors, value, mismatch_option()) }
+                            if (code == type_value() && type_kind(types, actual) == list_kind() && type_kind(types, expected) == list_kind()) { return failure(errors, value, mismatch_explicit()) }
+                            if (code == type_return()) {
+                                let rf = enclosing_function(pg, ast, declarations, row)
+                                if (rf >= 0) {
+                                    var rsig = rf
+                                    let rtail = child_with_kind(pg, ast, links, rf, "fn-tail")
+                                    if (rtail >= 0) { rsig = rtail }
+                                    if (child_with_role(pg, ast, links, rsig, "ty") < 0) {
+                                        return failure(errors, value, inference_error())
+                                    }
+                                }
+                            }
                             return failure(errors, value, code)
                         }
                     }

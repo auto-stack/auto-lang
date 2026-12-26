@@ -616,6 +616,25 @@ pub fn emit_hosted_unit_coff_language_with_sched(
     )
 }
 
+/// PLAN-1501: Linux ELF language collections unit emitter for an explicit
+/// target (Spark AArch64 counterpart of `emit_unit_coff_language_with_sched`).
+pub fn emit_unit_elf_language_with_sched_for_target(
+    target: crate::mn_target::TargetDesc,
+    m: &MirModule,
+    lang_err: bool,
+    sched_callees: &[CollSchedCallee],
+) -> Result<emit::UnitObject, MnError> {
+    let layouts = admit_layouts_lane(m, false, true)?;
+    emit_admitted(
+        m,
+        &layouts,
+        emit::make_isa_for_target(target)?,
+        target,
+        lang_err,
+        sched_callees,
+    )
+}
+
 /// PLAN-1497: Linux ELF hosted-compiler unit emitter for an explicit target
 /// (Spark AArch64 counterpart of `emit_hosted_unit_coff_language_with_sched`).
 pub fn emit_hosted_unit_elf_for_target(

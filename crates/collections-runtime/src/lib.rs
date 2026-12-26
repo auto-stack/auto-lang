@@ -40,7 +40,7 @@ mod pio_net;
 mod pio_sqlite;
 #[cfg(windows)]
 mod pio_sysx;
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os = "linux", target_arch = "aarch64")))]
 mod sched;
 
 use core::ptr::{null_mut, read, write};
@@ -1666,11 +1666,11 @@ pub unsafe extern "system" fn mn_coll_frame_leave(f: *mut Frame) -> i32 {
 
 #[inline(always)]
 unsafe fn sched_is_active() -> bool {
-    #[cfg(windows)]
+    #[cfg(any(windows, all(target_os = "linux", target_arch = "aarch64")))]
     {
         sched::is_initialized()
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, all(target_os = "linux", target_arch = "aarch64"))))]
     {
         false
     }
@@ -5048,27 +5048,27 @@ pub unsafe extern "system" fn mn_coll_cur_env_get(dst: *mut Cell, field: u64) ->
     mn_coll_env_get(dst, cur, field)
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os = "linux", target_arch = "aarch64")))]
 pub(crate) unsafe fn sched_frame_ptr_mut() -> *mut *mut Frame {
     core::ptr::addr_of_mut!(STATE.frame)
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os = "linux", target_arch = "aarch64")))]
 pub(crate) unsafe fn sched_current_env_ptr_mut() -> *mut u64 {
     current_env_ptr_mut()
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os = "linux", target_arch = "aarch64")))]
 pub(crate) unsafe fn sched_cell_clone_into(dst: *mut Cell, src: *const Cell) -> i32 {
     mn_coll_clone(dst, src)
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os = "linux", target_arch = "aarch64")))]
 pub(crate) unsafe fn sched_cell_drop_slot(slot: *mut Cell) {
     mn_coll_drop(slot);
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os = "linux", target_arch = "aarch64")))]
 pub(crate) unsafe fn sched_write_out(buf: &[u8]) {
     write_out(buf);
 }

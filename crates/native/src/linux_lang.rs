@@ -640,6 +640,104 @@ pub fn emit_aarch64_scalar_objects(
     ))
 }
 
+/// PLAN-1501: stream checked AArch64 ELF objects for any admitted
+/// `Mode::NativeObjects` closure (full scalar/wide-int/float/`fmod`/char/str/
+/// record/stateful surface, plus reason-carrying trap shims for stateless runs).
+/// Returns `(ac_start wrapper, needs_text_runtime)`.
+pub fn emit_aarch64_native_objects(
+    module: &MirModule,
+    nonce: u64,
+    mut push: impl FnMut(emit::UnitObject) -> Result<(), MnError>,
+) -> Result<(emit::UnitObject, bool), MnError> {
+    use cranelift_object::object::{File, Object, ObjectSymbol};
+
+    let target = TargetDesc::LINUX_AARCH64;
+    target.require_linux_door()?;
+    verify_mir(module).map_err(|e| MnError::Admit("mir", format!("{e:?}")))?;
+    let entry = module
+        .funcs
+        .get(module.entry as usize)
+        .ok_or_else(|| MnError::Unsupported("scalar", "missing entry".into()))?;
+    if nonce == 0 || module.is_unit || !module.host_imports.is_empty() {
+        return Err(MnError::Unsupported(
+            "scalar",
+            "ARM64 native objects require a complete closure without host imports and a nonzero nonce"
+                .into(),
+        ));
+    }
+    if !module.sig_of(entry.sig).is_some_and(|s| {
+        s.params.is_empty()
+            && matches!(
+                module.types.get(s.result as usize),
+                Some(MirType::I32 | MirType::Bool | MirType::Char)
+            )
+    }) {
+        return Err(MnError::Unsupported(
+            "native-entry",
+            "startup wrapper requires a zero-argument i32-family entry".into(),
+        ));
+    }
+    let stateful = !module.globals.is_empty() || !module.init.is_empty();
+    if stateful {
+        emit::admit_program_startup(module)?;
+    }
+    let units = ace_av::cache::split_units(module)
+        .map_err(|e| MnError::Backend(format!("scalar split: {e}")))?;
+    let mut needs_text_runtime = module
+        .capabilities
+        .iter()
+        .any(|cap| cap == ace_av_core::contract::TEXT_RUNTIME_CAPABILITY);
+    for unit in &units {
+        let obj = if stateful {
+            emit::emit_program_unit_elf_for(target, unit)?
+        } else {
+            emit::emit_scalar_probe_elf(target, unit)?
+        };
+        if !needs_text_runtime {
+            if let Ok(file) = File::parse(obj.bytes.as_slice()) {
+                if file.symbols().any(|s| {
+                    s.is_undefined()
+                        && s.name().is_ok_and(|name| {
+                            name.starts_with("ac_rt_") || matches!(name, "fmod" | "fmodf")
+                        })
+                }) {
+                    needs_text_runtime = true;
+                }
+            }
+        }
+        push(obj)?;
+    }
+    let shim = |name: &str, bytes| emit::UnitObject {
+        symbol: name.into(),
+        imports: Vec::new(),
+        bytes,
+    };
+    push(shim(
+        config::LINUX_START_TRAMPOLINE,
+        linux_support::emit_linux_support_object_for(target)?,
+    ))?;
+    if !stateful {
+        push(shim(
+            "mn_typed_trap",
+            console::emit_lang_trap_shim_elf_for(target, nonce)?,
+        ))?;
+    }
+    push(shim(
+        console::LANG_EXIT_REPORT_SYMBOL,
+        console::emit_lang_exit_shim_elf_for(target, nonce)?,
+    ))?;
+    let symbol = symbols::function_symbol(&module.owner, &entry.name);
+    let wrapper_bytes = if stateful {
+        emit::emit_program_wrapper_elf_for(target, module, false, true)?
+    } else {
+        emit::emit_language_wrapper_for(target, &symbol, false, false, true)?
+    };
+    Ok((
+        shim(config::START_SYMBOL, wrapper_bytes),
+        needs_text_runtime,
+    ))
+}
+
 /// Stream checked AArch64 ELF objects for an admitted native-foreign closure.
 /// Returns `(ac_start wrapper, needs_text_runtime)`.
 pub fn emit_aarch64_foreign_objects(
