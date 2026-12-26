@@ -30,6 +30,7 @@ pub mod os_paths;
 pub mod runtime_globals;
 pub mod sdk_identity;
 pub mod service_diagnostic;
+pub mod service_session;
 pub mod session;
 pub mod sse;
 pub mod state_file;

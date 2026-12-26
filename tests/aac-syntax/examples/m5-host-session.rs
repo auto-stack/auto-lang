@@ -23,9 +23,8 @@
 //!     explicitly selected.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -40,101 +39,32 @@ use auto_host_runtime::service_diagnostic::{
     ServiceDiagnosticEnvelope, ServiceTerminalKind, SERVICE_DIAGNOSTIC_SCHEMA,
     SERVICE_DIAGNOSTIC_VERSION,
 };
+use auto_host_runtime::service_session::{
+    build_check_body, build_complete_body, build_open_body, build_read_hold_body,
+    build_release_body, build_simple_op_body, build_submit_body, build_token_op_body,
+    decode_m5_wire_frame as neutral_decode_m5_wire_frame,
+    encode_m5_wire_frame as neutral_encode_m5_wire_frame,
+    parse_m5ps_result_block as neutral_parse_m5ps_result_block,
+    project_m4pc_projection_envelope as neutral_project_m4pc_projection_envelope,
+    project_m5ps_reply_envelope as neutral_project_m5ps_reply_envelope, PreparedM5psFrontend,
+    ServiceSessionClient, ServiceSessionConfig, SessionProjectSnapshot, SessionSourceFile,
+};
+pub use auto_host_runtime::service_session::{
+    M5CheckProjection, M5DiagRow, M5PublishRow, M5SessionReply, ParsedM5ResultBlock,
+    CONFIG_COMPONENT, CONFIG_ORDINARY, M5PS_PROTOCOL,
+};
 use serde_json::{json, Value as Json};
 
-pub const M5PS_PROTOCOL: &str = "M5PS/1";
 pub const M4CE_PROTOCOL: &str = "M4CE/1";
 pub const M4CE_CHECKER: &str = "m4ce-event/1";
 pub const IMPL_AACE: &str = "aace";
-pub const CONFIG_ORDINARY: &str = "rules-v1";
-pub const CONFIG_COMPONENT: &str = "rules-age-component-v1";
 
 // ---------------------------------------------------------------------------
-// Utility helpers: escaping, UTF-16 position oracle, digests, scratch dirs
+// Utility helpers: UTF-16 position oracle, digests, scratch dirs
 // ---------------------------------------------------------------------------
 
 fn is_hex64(s: &str) -> bool {
-    s.len() == 64
-        && s.bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
-
-fn escape_field(bytes: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(bytes.len());
-    for &b in bytes {
-        match b {
-            b'\\' => out.extend_from_slice(b"\\\\"),
-            b'\n' => out.extend_from_slice(b"\\n"),
-            b'\r' => out.extend_from_slice(b"\\r"),
-            b'\t' => out.extend_from_slice(b"\\t"),
-            _ => out.push(b),
-        }
-    }
-    out
-}
-
-fn unescape_field(bytes: &[u8]) -> Result<Vec<u8>, String> {
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] != b'\\' {
-            out.push(bytes[i]);
-            i += 1;
-            continue;
-        }
-        let next = bytes
-            .get(i + 1)
-            .copied()
-            .ok_or_else(|| "bad-escape".to_string())?;
-        out.push(match next {
-            b'\\' => b'\\',
-            b'n' => b'\n',
-            b'r' => b'\r',
-            b't' => b'\t',
-            _ => return Err("bad-escape".into()),
-        });
-        i += 2;
-    }
-    Ok(out)
-}
-
-fn push_record(out: &mut Vec<u8>, fields: &[&[u8]]) {
-    for (idx, field) in fields.iter().enumerate() {
-        if idx > 0 {
-            out.push(b'\t');
-        }
-        out.extend(escape_field(field));
-    }
-    out.push(b'\n');
-}
-
-fn push_str_record(out: &mut Vec<u8>, fields: &[&str]) {
-    let bytes: Vec<&[u8]> = fields.iter().map(|s| s.as_bytes()).collect();
-    push_record(out, &bytes);
-}
-
-fn parse_record(line: &[u8]) -> Result<Vec<Vec<u8>>, String> {
-    let mut fields = Vec::new();
-    let mut start = 0;
-    let mut i = 0;
-    while i < line.len() {
-        match line[i] {
-            b'\\' => {
-                if i + 1 >= line.len() {
-                    return Err("bad-escape".into());
-                }
-                i += 2;
-            }
-            b'\t' => {
-                fields.push(unescape_field(&line[start..i])?);
-                start = i + 1;
-                i += 1;
-            }
-            _ => i += 1,
-        }
-    }
-    fields.push(unescape_field(&line[start..])?);
-    Ok(fields)
+    auto_host_runtime::service_session::is_hex64(s)
 }
 
 /// Independent UTF-16 (line, character) position oracle computed strictly from
@@ -227,52 +157,11 @@ pub struct PreparedFrontend {
 
 impl PreparedFrontend {
     pub fn load_m5ps(dir: &Path, expected_config: &str) -> Result<Self, String> {
-        if !dir.is_dir() {
-            return Err(format!(
-                "PREPARATION MISSING: M5PS frontend directory `{}` does not exist",
-                dir.display()
-            ));
-        }
-        let manifest_path = dir.join("MANIFEST");
-        let identity_path = dir.join("IDENTITY");
-        let driver_path = dir.join("session-driver");
-        let manifest = std::fs::read_to_string(&manifest_path)
-            .map_err(|e| format!("PREPARATION MISSING: {}: {e}", manifest_path.display()))?;
-        let identity = std::fs::read_to_string(&identity_path)
-            .map_err(|e| format!("PREPARATION MISSING: {}: {e}", identity_path.display()))?
-            .trim()
-            .to_string();
-        if !driver_path.is_file() {
-            return Err(format!(
-                "PREPARATION MISSING: session-driver missing in `{}`",
-                dir.display()
-            ));
-        }
-        let expected_id = blake3::hash(format!("m5ps/native-frontend/1|{manifest}").as_bytes())
-            .to_hex()
-            .to_string();
-        if !is_hex64(&identity) || identity != expected_id {
-            return Err(format!(
-                "PREPARATION CORRUPT: M5PS frontend `{}` IDENTITY does not match MANIFEST",
-                dir.display()
-            ));
-        }
-        let config = manifest
-            .lines()
-            .filter_map(|line| line.split_once('\t'))
-            .find(|(k, _)| *k == "config")
-            .map(|(_, v)| v.to_string())
-            .unwrap_or_else(|| CONFIG_ORDINARY.to_string());
-        if config != expected_config {
-            return Err(format!(
-                "PREPARATION STALE: expected M5PS config `{expected_config}`, got `{config}` in `{}`",
-                dir.display()
-            ));
-        }
+        let fe = PreparedM5psFrontend::load(dir, expected_config).map_err(|e| e.to_string())?;
         Ok(Self {
-            dir: dir.to_path_buf(),
-            config,
-            identity,
+            dir: fe.dir,
+            config: fe.config,
+            identity: fe.identity,
         })
     }
 }
@@ -568,6 +457,28 @@ impl ProjectSnapshot {
             .find(|f| f.name == name)
             .map(|f| f.content.as_str())
     }
+
+    pub fn to_session_snapshot(&self) -> SessionProjectSnapshot {
+        SessionProjectSnapshot {
+            request_id: self.request_id.clone(),
+            package: self.package.clone(),
+            entry: self.entry.clone(),
+            config: self.config.clone(),
+            files: self
+                .files
+                .iter()
+                .map(|f| {
+                    SessionSourceFile::from_bytes(
+                        f.name.clone(),
+                        f.version,
+                        f.epoch,
+                        f.bytes().to_vec(),
+                    )
+                })
+                .collect(),
+            probe: self.probe.clone(),
+        }
+    }
 }
 
 /// Explicit host execution permit: strictly separate from check results.
@@ -614,68 +525,14 @@ impl HostExecPermit {
 }
 
 // ---------------------------------------------------------------------------
-// Real M5PS/1 persistent project-check session client
+// PLAN-1475: Delegated M5PS/1 persistent session client & neutral projection
+// (delegates framing, process-tree reaping, and projection to
+// `auto_host_runtime::service_session` while keeping backwards-compatible
+// signatures for existing PLAN-1462 / PLAN-1470 integration tests).
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct M5PublishRow {
-    pub index: i64,
-    pub file: String,
-    pub version: i64,
-    pub count: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct M5DiagRow {
-    pub index: i64,
-    pub stage: String,
-    pub code: String,
-    pub file: String,
-    pub start: usize,
-    pub end: usize,
-    pub decl_kind: String,
-    pub decl_start: usize,
-    pub decl_end: usize,
-    pub slice: String,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct M5CheckProjection {
-    pub request: String,
-    pub package: String,
-    pub entry: String,
-    pub config: String,
-    pub frontend: String,
-    pub snapshot: String,
-    pub status: String,
-    pub outcome: String,
-    pub located: Vec<M5DiagRow>,
-}
-
-#[derive(Debug, Clone)]
-pub struct M5SessionReply {
-    pub frame_status: String,
-    pub frame_code: String,
-    pub op: String,
-    pub rc: i64,
-    pub seq: i64,
-    pub token: i64,
-    pub hold: i64,
-    pub checked: i64,
-    pub applied: i64,
-    pub stats: String,
-    pub current: String,
-    pub result: String,
-    pub publishes: Vec<M5PublishRow>,
-    pub check: Option<M5CheckProjection>,
-    pub executed: i64,
-    pub frontend: String,
-}
-
 pub struct M5psClient {
-    child: Child,
-    stdin: Option<ChildStdin>,
-    stdout: BufReader<ChildStdout>,
+    inner: ServiceSessionClient,
     frontend_identity: String,
     config: String,
 }
@@ -686,28 +543,13 @@ impl M5psClient {
         frontend: &PreparedFrontend,
         snap_root: &Path,
     ) -> Result<Self, String> {
-        let mut child = Command::new(tool)
-            .arg("serve")
-            .arg("--frontend")
-            .arg(&frontend.dir)
-            .arg("--snap-root")
-            .arg(snap_root)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("spawn m5-project-session `{}`: {e}", tool.display()))?;
-        let stdin = child.stdin.take();
-        let stdout = BufReader::new(
-            child
-                .stdout
-                .take()
-                .ok_or_else(|| "m5-project-session stdout missing".to_string())?,
-        );
+        let prepared = PreparedM5psFrontend::load(&frontend.dir, &frontend.config)
+            .map_err(|e| e.to_string())?;
+        let cfg =
+            ServiceSessionConfig::new(tool, prepared, snap_root).map_err(|e| e.to_string())?;
+        let inner = ServiceSessionClient::spawn(cfg).map_err(|e| e.to_string())?;
         Ok(Self {
-            child,
-            stdin,
-            stdout,
+            inner,
             frontend_identity: frontend.identity.clone(),
             config: frontend.config.clone(),
         })
@@ -721,127 +563,24 @@ impl M5psClient {
         &self.config
     }
 
-    fn encode_req(out: &mut Vec<u8>, snap: &ProjectSnapshot, frontend_id: &str) {
-        let count = snap.files.len().to_string();
-        push_str_record(out, &["version", "1"]);
-        push_str_record(out, &["request", &snap.request_id]);
-        push_str_record(out, &["package", &snap.package]);
-        push_str_record(out, &["entry", &snap.entry]);
-        push_str_record(out, &["config", &snap.config]);
-        push_str_record(out, &["frontend", frontend_id]);
-        if snap.probe != "none" {
-            push_str_record(out, &["probe", &snap.probe]);
-        }
-        push_str_record(out, &["files", &count]);
-        for f in &snap.files {
-            let v = f.version.to_string();
-            let e = f.epoch.to_string();
-            push_record(
-                out,
-                &[
-                    b"file",
-                    f.name.as_bytes(),
-                    v.as_bytes(),
-                    e.as_bytes(),
-                    f.bytes(),
-                ],
-            );
-        }
-    }
-
-    fn encode_cur(out: &mut Vec<u8>, snap: &ProjectSnapshot, frontend_id: &str) {
-        let count = snap.files.len().to_string();
-        push_str_record(out, &["cur-version", "1"]);
-        push_str_record(out, &["cur-entry", &snap.entry]);
-        push_str_record(out, &["cur-config", &snap.config]);
-        push_str_record(out, &["cur-frontend", frontend_id]);
-        push_str_record(out, &["cur-files", &count]);
-        for f in &snap.files {
-            let v = f.version.to_string();
-            let e = f.epoch.to_string();
-            push_record(
-                out,
-                &[
-                    b"cur-file",
-                    f.name.as_bytes(),
-                    v.as_bytes(),
-                    e.as_bytes(),
-                    f.bytes(),
-                ],
-            );
-        }
-    }
-
-    fn send_body_raw(&mut self, body: &[u8]) -> Result<Vec<u8>, String> {
-        let stdin = self
-            .stdin
-            .as_mut()
-            .ok_or_else(|| "m5-project-session stdin already closed".to_string())?;
-        let header = format!("{M5PS_PROTOCOL} request {}\n", body.len());
-        stdin
-            .write_all(header.as_bytes())
-            .and_then(|_| stdin.write_all(body))
-            .and_then(|_| stdin.flush())
-            .map_err(|e| format!("m5ps write: {e}"))?;
-
-        let mut hline = Vec::new();
-        let n = self
-            .stdout
-            .read_until(b'\n', &mut hline)
-            .map_err(|e| format!("m5ps read header: {e}"))?;
-        if n == 0 || hline.last() != Some(&b'\n') {
-            return Err("m5ps-eof-or-bad-header".into());
-        }
-        let hstr = std::str::from_utf8(&hline[..hline.len() - 1])
-            .map_err(|_| "m5ps-non-utf8-header".to_string())?;
-        let parts: Vec<&str> = hstr.split(' ').collect();
-        if parts.len() != 5 || parts[0] != M5PS_PROTOCOL || !is_hex64(parts[4]) {
-            return Err(format!("m5ps-malformed-header: {hstr}"));
-        }
-        let len: usize = parts[3]
-            .parse()
-            .map_err(|_| format!("m5ps-bad-len: {hstr}"))?;
-        let mut payload = vec![0u8; len];
-        self.stdout
-            .read_exact(&mut payload)
-            .map_err(|e| format!("m5ps-truncated: {e}"))?;
-        let mut trailer = Vec::new();
-        self.stdout
-            .read_until(b'\n', &mut trailer)
-            .map_err(|e| format!("m5ps-trailer: {e}"))?;
-        let mut raw = Vec::with_capacity(hline.len() + payload.len() + trailer.len());
-        raw.extend_from_slice(&hline);
-        raw.extend_from_slice(&payload);
-        raw.extend_from_slice(&trailer);
-        Ok(raw)
-    }
-
-    fn send_body(&mut self, body: &[u8]) -> Result<M5SessionReply, String> {
-        let raw = self.send_body_raw(body)?;
-        decode_m5_wire_frame(&raw)
-    }
-
     pub fn check_raw(
         &mut self,
         token: i64,
         impl_id: &str,
         snap: &ProjectSnapshot,
     ) -> Result<Vec<u8>, String> {
-        let mut body = Vec::new();
-        push_str_record(&mut body, &["op", "check"]);
-        push_str_record(&mut body, &["token", &token.to_string()]);
-        push_str_record(&mut body, &["impl", impl_id]);
-        let fid = self.frontend_identity.clone();
-        Self::encode_req(&mut body, snap, &fid);
-        self.send_body_raw(&body)
+        let s = snap.to_session_snapshot();
+        let body = build_check_body(token, impl_id, &s, &self.frontend_identity);
+        self.inner
+            .raw_request_wire("check", &body)
+            .map_err(|e| e.to_string())
     }
 
     pub fn open(&mut self, key: &str, impl_id: &str) -> Result<M5SessionReply, String> {
-        let mut body = Vec::new();
-        push_str_record(&mut body, &["op", "open"]);
-        push_str_record(&mut body, &["key", key]);
-        push_str_record(&mut body, &["impl", impl_id]);
-        self.send_body(&body)
+        let body = build_open_body(key, impl_id);
+        self.inner
+            .raw_call("open", &body)
+            .map_err(|e| e.to_string())
     }
 
     pub fn check_with_frontend(
@@ -851,12 +590,11 @@ impl M5psClient {
         snap: &ProjectSnapshot,
         frontend_id: &str,
     ) -> Result<M5SessionReply, String> {
-        let mut body = Vec::new();
-        push_str_record(&mut body, &["op", "check"]);
-        push_str_record(&mut body, &["token", &token.to_string()]);
-        push_str_record(&mut body, &["impl", impl_id]);
-        Self::encode_req(&mut body, snap, frontend_id);
-        self.send_body(&body)
+        let s = snap.to_session_snapshot();
+        let body = build_check_body(token, impl_id, &s, frontend_id);
+        self.inner
+            .raw_call("check", &body)
+            .map_err(|e| e.to_string())
     }
 
     pub fn check(
@@ -875,13 +613,11 @@ impl M5psClient {
         impl_id: &str,
         snap: &ProjectSnapshot,
     ) -> Result<M5SessionReply, String> {
-        let mut body = Vec::new();
-        push_str_record(&mut body, &["op", "submit"]);
-        push_str_record(&mut body, &["token", &token.to_string()]);
-        push_str_record(&mut body, &["impl", impl_id]);
-        let fid = self.frontend_identity.clone();
-        Self::encode_req(&mut body, snap, &fid);
-        self.send_body(&body)
+        let s = snap.to_session_snapshot();
+        let body = build_submit_body(token, impl_id, &s, &self.frontend_identity);
+        self.inner
+            .raw_call("submit", &body)
+            .map_err(|e| e.to_string())
     }
 
     pub fn complete(
@@ -893,42 +629,42 @@ impl M5psClient {
         cur_snap: &ProjectSnapshot,
         cancel: bool,
     ) -> Result<M5SessionReply, String> {
-        let mut body = Vec::new();
-        push_str_record(&mut body, &["op", "complete"]);
-        push_str_record(&mut body, &["token", &token.to_string()]);
-        push_str_record(&mut body, &["impl", impl_id]);
-        push_str_record(&mut body, &["seq", &seq.to_string()]);
-        if cancel {
-            push_str_record(&mut body, &["cancel", "1"]);
-        }
-        let fid = self.frontend_identity.clone();
-        Self::encode_req(&mut body, req_snap, &fid);
-        Self::encode_cur(&mut body, cur_snap, &fid);
-        self.send_body(&body)
+        let r = req_snap.to_session_snapshot();
+        let c = cur_snap.to_session_snapshot();
+        let body = build_complete_body(
+            token,
+            impl_id,
+            seq,
+            &r,
+            &c,
+            &self.frontend_identity,
+            &self.frontend_identity,
+            cancel,
+        );
+        self.inner
+            .raw_call("complete", &body)
+            .map_err(|e| e.to_string())
     }
 
     pub fn hold(&mut self, token: i64, impl_id: &str) -> Result<M5SessionReply, String> {
-        let mut body = Vec::new();
-        push_str_record(&mut body, &["op", "hold"]);
-        push_str_record(&mut body, &["token", &token.to_string()]);
-        push_str_record(&mut body, &["impl", impl_id]);
-        self.send_body(&body)
+        let body = build_token_op_body("hold", token, impl_id);
+        self.inner
+            .raw_call("hold", &body)
+            .map_err(|e| e.to_string())
     }
 
     pub fn read_current(&mut self, token: i64, impl_id: &str) -> Result<M5SessionReply, String> {
-        let mut body = Vec::new();
-        push_str_record(&mut body, &["op", "read_current"]);
-        push_str_record(&mut body, &["token", &token.to_string()]);
-        push_str_record(&mut body, &["impl", impl_id]);
-        self.send_body(&body)
+        let body = build_token_op_body("read_current", token, impl_id);
+        self.inner
+            .raw_call("read_current", &body)
+            .map_err(|e| e.to_string())
     }
 
     pub fn read_hold(&mut self, hold: i64, impl_id: &str) -> Result<M5SessionReply, String> {
-        let mut body = Vec::new();
-        push_str_record(&mut body, &["op", "read_hold"]);
-        push_str_record(&mut body, &["hold", &hold.to_string()]);
-        push_str_record(&mut body, &["impl", impl_id]);
-        self.send_body(&body)
+        let body = build_read_hold_body(hold, impl_id);
+        self.inner
+            .raw_call("read_hold", &body)
+            .map_err(|e| e.to_string())
     }
 
     pub fn release(
@@ -937,709 +673,60 @@ impl M5psClient {
         impl_id: &str,
         hold: i64,
     ) -> Result<M5SessionReply, String> {
-        let mut body = Vec::new();
-        push_str_record(&mut body, &["op", "release"]);
-        push_str_record(&mut body, &["token", &token.to_string()]);
-        push_str_record(&mut body, &["impl", impl_id]);
-        push_str_record(&mut body, &["hold", &hold.to_string()]);
-        self.send_body(&body)
+        let body = build_release_body(token, impl_id, hold);
+        self.inner
+            .raw_call("release", &body)
+            .map_err(|e| e.to_string())
     }
 
     pub fn close(&mut self, token: i64, impl_id: &str) -> Result<M5SessionReply, String> {
-        let mut body = Vec::new();
-        push_str_record(&mut body, &["op", "close"]);
-        push_str_record(&mut body, &["token", &token.to_string()]);
-        push_str_record(&mut body, &["impl", impl_id]);
-        self.send_body(&body)
+        let body = build_token_op_body("close", token, impl_id);
+        self.inner
+            .raw_call("close", &body)
+            .map_err(|e| e.to_string())
     }
 
     pub fn stats(&mut self) -> Result<M5SessionReply, String> {
-        let mut body = Vec::new();
-        push_str_record(&mut body, &["op", "stats"]);
-        self.send_body(&body)
+        let body = build_simple_op_body("stats");
+        self.inner
+            .raw_call("stats", &body)
+            .map_err(|e| e.to_string())
     }
 
-    pub fn shutdown(mut self) -> i32 {
-        drop(self.stdin.take());
-        self.child.wait().ok().and_then(|s| s.code()).unwrap_or(-1)
-    }
-}
-
-impl Drop for M5psClient {
-    fn drop(&mut self) {
-        drop(self.stdin.take());
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+    pub fn shutdown(self) -> i32 {
+        self.inner.shutdown().exit_code.unwrap_or(-1)
     }
 }
 
-fn parse_range_usize(field: &[u8]) -> Result<(usize, usize), String> {
-    let s = std::str::from_utf8(field).map_err(|_| "bad-range-utf8".to_string())?;
-    let (a, b) = s
-        .split_once("..")
-        .ok_or_else(|| format!("bad-range `{s}`"))?;
-    let sa: usize = a.parse().map_err(|_| format!("bad-range-start `{s}`"))?;
-    let sb: usize = b.parse().map_err(|_| format!("bad-range-end `{s}`"))?;
-    Ok((sa, sb))
-}
-
-fn set_unique_str(slot: &mut String, key: &str, val: String) -> Result<(), String> {
-    if !slot.is_empty() && *slot != val {
-        return Err(format!("duplicate-conflicting-{key}: `{slot}` vs `{val}`"));
-    }
-    *slot = val;
-    Ok(())
-}
-
-fn parse_m4_projection(text: &str) -> Result<M5CheckProjection, String> {
-    let mut lines = text.lines();
-    if lines.next() != Some("M4PC-AUTO/1") {
-        return Err("missing M4PC-AUTO/1 magic".into());
-    }
-    let mut out = M5CheckProjection::default();
-    for line in lines {
-        if line.is_empty() {
-            continue;
-        }
-        let f = parse_record(line.as_bytes())?;
-        let key = std::str::from_utf8(&f[0]).map_err(|_| "bad-key-utf8".to_string())?;
-        let s = |i: usize| -> Result<String, String> {
-            let b = f
-                .get(i)
-                .ok_or_else(|| format!("missing field {i} in {key}"))?;
-            std::str::from_utf8(b)
-                .map(str::to_string)
-                .map_err(|_| format!("non-utf8 field {i} in {key}"))
-        };
-        let n = |i: usize| -> Result<i64, String> {
-            s(i)?
-                .parse::<i64>()
-                .map_err(|_| format!("bad int field {i} in {key}"))
-        };
-        match key {
-            "request" => set_unique_str(&mut out.request, "request", s(1)?)?,
-            "package" => set_unique_str(&mut out.package, "package", s(1)?)?,
-            "entry" => set_unique_str(&mut out.entry, "entry", s(1)?)?,
-            "config" => set_unique_str(&mut out.config, "config", s(1)?)?,
-            "frontend" => set_unique_str(&mut out.frontend, "frontend", s(1)?)?,
-            "snapshot" => set_unique_str(&mut out.snapshot, "snapshot", s(1)?)?,
-            "status" => set_unique_str(&mut out.status, "status", s(1)?)?,
-            "outcome" => set_unique_str(&mut out.outcome, "outcome", s(1)?)?,
-            "diag" if f.len() == 10 => {
-                let (start, end) = parse_range_usize(&f[5])?;
-                let (decl_start, decl_end) = parse_range_usize(&f[8])?;
-                out.located.push(M5DiagRow {
-                    index: n(1)?,
-                    stage: s(2)?,
-                    code: s(3)?,
-                    file: s(4)?,
-                    start,
-                    end,
-                    decl_kind: s(7)?,
-                    decl_start,
-                    decl_end,
-                    slice: s(9)?,
-                });
-            }
-            _ => {}
-        }
-    }
-    Ok(out)
-}
-
-fn parse_m5_reply(
-    frame_status: &str,
-    frame_code: &str,
-    payload: &str,
-) -> Result<M5SessionReply, String> {
-    let start_marker = "---check---\n";
-    let end_marker = "---end---\n";
-    let ci = payload
-        .find(start_marker)
-        .ok_or_else(|| "missing ---check--- marker".to_string())?;
-    let after = ci + start_marker.len();
-    let ce_rel = payload[after..]
-        .find(end_marker)
-        .ok_or_else(|| "missing ---end--- marker".to_string())?;
-    let check_text = &payload[after..after + ce_rel];
-    let check = if check_text.trim().is_empty() {
-        None
-    } else {
-        Some(parse_m4_projection(check_text)?)
-    };
-    let mut out = M5SessionReply {
-        frame_status: frame_status.to_string(),
-        frame_code: frame_code.to_string(),
-        op: String::new(),
-        rc: 0,
-        seq: 0,
-        token: 0,
-        hold: 0,
-        checked: 0,
-        applied: 0,
-        stats: String::new(),
-        current: String::new(),
-        result: String::new(),
-        publishes: Vec::new(),
-        check,
-        executed: 0,
-        frontend: String::new(),
-    };
-    let mut seen_rc = false;
-    let mut seen_seq = false;
-    let head = &payload[..ci];
-    let tail = &payload[after + ce_rel + end_marker.len()..];
-    for line in head.lines().chain(tail.lines()) {
-        if line.is_empty() || line == "M5PS-AUTO/1" {
-            continue;
-        }
-        let f = parse_record(line.as_bytes())?;
-        let key = std::str::from_utf8(&f[0]).map_err(|_| "bad-m5-key".to_string())?;
-        let s = |i: usize| -> Result<String, String> {
-            let b = f
-                .get(i)
-                .ok_or_else(|| format!("missing field {i} in {key}"))?;
-            std::str::from_utf8(b)
-                .map(str::to_string)
-                .map_err(|_| format!("bad utf8 in {key}"))
-        };
-        let n = |i: usize| -> Result<i64, String> {
-            s(i)?
-                .parse::<i64>()
-                .map_err(|_| format!("bad int in {key}"))
-        };
-        match key {
-            "op" => set_unique_str(&mut out.op, "op", s(1)?)?,
-            "rc" => {
-                let v = n(1)?;
-                if seen_rc && out.rc != v {
-                    return Err(format!("duplicate-conflicting-rc: {} vs {v}", out.rc));
-                }
-                seen_rc = true;
-                out.rc = v;
-            }
-            "seq" => {
-                let v = n(1)?;
-                if seen_seq && out.seq != v {
-                    return Err(format!("duplicate-conflicting-seq: {} vs {v}", out.seq));
-                }
-                seen_seq = true;
-                out.seq = v;
-            }
-            "token" => out.token = n(1)?,
-            "hold" => out.hold = n(1)?,
-            "checked" => out.checked = n(1)?,
-            "applied" => out.applied = n(1)?,
-            "stats" => out.stats = s(1)?,
-            "current" => out.current = s(1)?,
-            "result" => out.result = s(1)?,
-            "executed" => out.executed = n(1)?,
-            "frontend" => out.frontend = s(1)?,
-            "publish" if f.len() == 5 => out.publishes.push(M5PublishRow {
-                index: n(1)?,
-                file: s(2)?,
-                version: n(3)?,
-                count: n(4)?,
-            }),
-            _ => {}
-        }
-    }
-    Ok(out)
-}
-
-/// PLAN-1470: Decode a raw `M5PS/1` response wire frame (header, payload, BLAKE3,
-/// trailer) independently of pipe transport, so both live transport and tampered
-/// re-signed frames pass through the exact same framing gate before correlation.
+/// PLAN-1470 / PLAN-1475: Delegated wire frame decoder (independent of pipe transport).
 pub fn decode_m5_wire_frame(raw: &[u8]) -> Result<M5SessionReply, String> {
-    let first_nl = raw
-        .iter()
-        .position(|&b| b == b'\n')
-        .ok_or_else(|| "m5ps-bad-header".to_string())?;
-    let hstr =
-        std::str::from_utf8(&raw[..first_nl]).map_err(|_| "m5ps-non-utf8-header".to_string())?;
-    let parts: Vec<&str> = hstr.split(' ').collect();
-    if parts.len() != 5 || parts[0] != M5PS_PROTOCOL || !is_hex64(parts[4]) {
-        return Err(format!("m5ps-malformed-header: {hstr}"));
-    }
-    let len: usize = parts[3]
-        .parse()
-        .map_err(|_| format!("m5ps-bad-len: {hstr}"))?;
-    let payload_start = first_nl + 1;
-    let payload_end = payload_start
-        .checked_add(len)
-        .ok_or_else(|| "m5ps-len-overflow".to_string())?;
-    if payload_end > raw.len() {
-        return Err("m5ps-truncated".into());
-    }
-    let payload = &raw[payload_start..payload_end];
-    let trailer = &raw[payload_end..];
-    let want_trailer = format!("{M5PS_PROTOCOL} end {}\n", &parts[4][..16]);
-    if trailer != want_trailer.as_bytes() {
-        return Err("m5ps-bad-trailer".into());
-    }
-    if blake3::hash(payload).to_hex().as_str() != parts[4] {
-        return Err("m5ps-digest-mismatch".into());
-    }
-    let payload_str =
-        std::str::from_utf8(payload).map_err(|_| "m5ps-non-utf8-payload".to_string())?;
-    if parts[1] != "ok" {
-        return Ok(M5SessionReply {
-            frame_status: parts[1].to_string(),
-            frame_code: parts[2].to_string(),
-            op: String::new(),
-            rc: -999,
-            seq: 0,
-            token: 0,
-            hold: 0,
-            checked: 0,
-            applied: 0,
-            stats: String::new(),
-            current: String::new(),
-            result: String::new(),
-            publishes: Vec::new(),
-            check: None,
-            executed: 0,
-            frontend: String::new(),
-        });
-    }
-    parse_m5_reply(parts[1], parts[2], payload_str)
+    neutral_decode_m5_wire_frame(raw).map_err(|e| e.to_string())
 }
 
-/// PLAN-1470: Build a properly framed, BLAKE3-signed `M5PS/1` wire frame from
-/// status/code/payload (used by V-03 to test transport-valid mutated inner frames).
+/// PLAN-1470 / PLAN-1475: Delegated wire frame encoder.
 pub fn encode_m5_wire_frame(frame_status: &str, frame_code: &str, payload: &str) -> Vec<u8> {
-    let bytes = payload.as_bytes();
-    let digest = blake3::hash(bytes).to_hex().to_string();
-    let mut out = format!(
-        "{M5PS_PROTOCOL} {frame_status} {frame_code} {} {digest}\n",
-        bytes.len()
-    )
-    .into_bytes();
-    out.extend_from_slice(bytes);
-    out.extend_from_slice(format!("{M5PS_PROTOCOL} end {}\n", &digest[..16]).as_bytes());
-    out
+    neutral_encode_m5_wire_frame(frame_status, frame_code, payload)
 }
 
-/// Parsed `RESULT slot=<s> gen=<g> rows=<n> ...` snapshot block from
-/// `M5PS/1` `current` / `read_current` / `read_hold`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ParsedM5ResultBlock {
-    pub slot: u64,
-    pub gen: u64,
-    pub row_count: usize,
-    pub rows: Vec<ServiceDiagItem>,
-}
-
-impl ParsedM5ResultBlock {
-    pub fn snapshot_ref(&self) -> String {
-        format!("slot={}/gen={}", self.slot, self.gen)
-    }
-}
-
+/// PLAN-1470 / PLAN-1475: Delegated `RESULT slot=<s> gen=<g> ...` parser.
 pub fn parse_m5ps_result_block(text: &str) -> Result<ParsedM5ResultBlock, String> {
-    let mut lines = text.lines().filter(|l| !l.trim().is_empty());
-    let header = lines
-        .next()
-        .ok_or_else(|| "m5ps.empty-result-block".to_string())?;
-    if !header.starts_with("RESULT ") {
-        return Err(format!("m5ps.unexpected-result-header: `{header}`"));
-    }
-    let mut slot: Option<u64> = None;
-    let mut gen: Option<u64> = None;
-    let mut row_count: Option<usize> = None;
-    for tok in header.split_whitespace().skip(1) {
-        if let Some(v) = tok.strip_prefix("slot=") {
-            slot = Some(v.parse().map_err(|_| format!("bad slot `{v}`"))?);
-        } else if let Some(v) = tok.strip_prefix("gen=") {
-            gen = Some(v.parse().map_err(|_| format!("bad gen `{v}`"))?);
-        } else if let Some(v) = tok.strip_prefix("rows=") {
-            row_count = Some(v.parse().map_err(|_| format!("bad rows `{v}`"))?);
-        }
-    }
-    let slot = slot.ok_or_else(|| "m5ps.result-missing-slot".to_string())?;
-    let gen = gen.ok_or_else(|| "m5ps.result-missing-gen".to_string())?;
-    let row_count = row_count.ok_or_else(|| "m5ps.result-missing-rows".to_string())?;
-    let mut rows = Vec::with_capacity(row_count);
-    for line in lines {
-        if !line.starts_with("ROW ") {
-            continue;
-        }
-        // ROW <i> stage=<stage> code=<code> <file> <start>..<end> [<slice>]
-        let (head, slice_part) = line
-            .split_once(" [")
-            .ok_or_else(|| format!("m5ps.row-missing-slice: `{line}`"))?;
-        let slice = slice_part
-            .strip_suffix(']')
-            .ok_or_else(|| format!("m5ps.row-unclosed-slice: `{line}`"))?;
-        let parts: Vec<&str> = head.split_whitespace().collect();
-        if parts.len() < 6 {
-            return Err(format!("m5ps.row-too-short: `{line}`"));
-        }
-        let stage = parts[2]
-            .strip_prefix("stage=")
-            .ok_or_else(|| format!("m5ps.row-bad-stage: `{line}`"))?;
-        let code = parts[3]
-            .strip_prefix("code=")
-            .ok_or_else(|| format!("m5ps.row-bad-code: `{line}`"))?;
-        let file = parts[4];
-        let (start, end) = parse_range_usize(parts[5].as_bytes())?;
-        rows.push(ServiceDiagItem {
-            stage: stage.to_string(),
-            code: code.to_string(),
-            message: format!("row {} at {}..{}", code, start, end),
-            span: Some(ByteSpan {
-                start: start as u64,
-                end: end as u64,
-            }),
-            file_id: Some(file.to_string()),
-            decl_kind: None,
-            decl_span: None,
-            slice: Some(slice.to_string()),
-            surface_fact: None,
-        });
-    }
-    if rows.len() != row_count {
-        return Err(format!(
-            "m5ps.result-row-count-mismatch: header={row_count} parsed={}",
-            rows.len()
-        ));
-    }
-    Ok(ParsedM5ResultBlock {
-        slot,
-        gen,
-        row_count,
-        rows,
-    })
+    neutral_parse_m5ps_result_block(text).map_err(|e| e.to_string())
 }
 
-/// PLAN-1470: Project a single-shot `M4PC/1` projection (`M4PC-AUTO/1`) into
-/// the neutral versioned `ServiceDiagnosticEnvelope`.
+/// PLAN-1470 / PLAN-1475: Delegated `M4PC/1` projection envelope builder.
 pub fn project_m4pc_projection_envelope(
     proj: &M5CheckProjection,
     expected: &ExpectedCorrelation,
 ) -> Result<ServiceDiagnosticEnvelope, String> {
-    let corr = RequestCorrelation {
-        request_id: (!proj.request.is_empty()).then_some(proj.request.clone()),
-        file_id: (!proj.entry.is_empty()).then_some(proj.entry.clone()),
-        doc_version: None,
-        snapshot: (!proj.snapshot.is_empty()).then_some(proj.snapshot.clone()),
-        generation: None,
-        component_or_instance: None,
-        hold_token: None,
-    };
-    let (terminal, publish_intent, diagnostics) =
-        if proj.status == "publish" && proj.located.is_empty() {
-            (
-                ServiceTerminalKind::Success,
-                PublishIntent::PublishCleanClear,
-                Vec::new(),
-            )
-        } else if !proj.located.is_empty() {
-            let items = proj
-                .located
-                .iter()
-                .map(|d| ServiceDiagItem {
-                    stage: d.stage.clone(),
-                    code: d.code.clone(),
-                    message: format!("{} at {}..{}", d.code, d.start, d.end),
-                    span: Some(ByteSpan {
-                        start: d.start as u64,
-                        end: d.end as u64,
-                    }),
-                    file_id: Some(d.file.clone()),
-                    decl_kind: (!d.decl_kind.is_empty()).then_some(d.decl_kind.clone()),
-                    decl_span: Some(ByteSpan {
-                        start: d.decl_start as u64,
-                        end: d.decl_end as u64,
-                    }),
-                    slice: Some(d.slice.clone()),
-                    surface_fact: None,
-                })
-                .collect();
-            (
-                ServiceTerminalKind::SourceDiagnostic,
-                PublishIntent::PublishDiagnostics,
-                items,
-            )
-        } else {
-            return Err("m4pc.bad-result: non-publish projection carried 0 diagnostics".into());
-        };
-    let env = ServiceDiagnosticEnvelope {
-        schema: SERVICE_DIAGNOSTIC_SCHEMA.to_string(),
-        version: SERVICE_DIAGNOSTIC_VERSION,
-        source: ServiceDiagSource::M4ProjectCheck,
-        source_protocol: "M4PC/1".to_string(),
-        operation: "check".to_string(),
-        terminal,
-        publish_intent,
-        correlation: corr,
-        diagnostics,
-        raw_status: Some(proj.status.clone()),
-        raw_rc: Some(0),
-        error_code: None,
-        error_message: None,
-    };
-    validate_correlation(&env, expected).map_err(|e| e.to_string())?;
-    Ok(env)
+    neutral_project_m4pc_projection_envelope(proj, expected).map_err(|e| e.to_string())
 }
 
-/// PLAN-1470: Project an `M5PS/1` reply into the neutral versioned
-/// `ServiceDiagnosticEnvelope` and validate request/snapshot/generation
-/// correlation BEFORE any publication or state update.
+/// PLAN-1470 / PLAN-1475: Delegated `M5PS/1` reply envelope builder.
 pub fn project_m5ps_reply_envelope(
     reply: &M5SessionReply,
     expected: &ExpectedCorrelation,
 ) -> Result<ServiceDiagnosticEnvelope, String> {
-    let op = if reply.op.is_empty() {
-        "frame".to_string()
-    } else {
-        reply.op.clone()
-    };
-
-    if reply.frame_status != "ok" {
-        let terminal = if reply.frame_status == "rejected" {
-            ServiceTerminalKind::AuthorizationDenied
-        } else {
-            ServiceTerminalKind::TransportFailure
-        };
-        let env = ServiceDiagnosticEnvelope {
-            schema: SERVICE_DIAGNOSTIC_SCHEMA.to_string(),
-            version: SERVICE_DIAGNOSTIC_VERSION,
-            source: ServiceDiagSource::M5ProjectSession,
-            source_protocol: M5PS_PROTOCOL.to_string(),
-            operation: op,
-            terminal,
-            publish_intent: PublishIntent::RetainLastGood,
-            correlation: RequestCorrelation::default(),
-            diagnostics: Vec::new(),
-            raw_status: Some(reply.frame_status.clone()),
-            raw_rc: Some(reply.rc),
-            error_code: Some(reply.frame_code.clone()),
-            error_message: Some(format!(
-                "M5PS/1 {} frame: {}",
-                reply.frame_status, reply.frame_code
-            )),
-        };
-        validate_envelope(&env).map_err(|e| e.to_string())?;
-        return Ok(env);
-    }
-
-    let is_control_op = matches!(
-        reply.op.as_str(),
-        "open"
-            | "submit"
-            | "cancel"
-            | "hold"
-            | "release"
-            | "reset"
-            | "close"
-            | "stats"
-            | "world_reset"
-    );
-    if is_control_op {
-        let (terminal, publish_intent, error_code) = match reply.rc {
-            rc if rc == 0 || (matches!(reply.op.as_str(), "open" | "hold") && rc > 0) => (
-                ServiceTerminalKind::Success,
-                PublishIntent::ControlOnly,
-                None,
-            ),
-            -1 | 12 | -3 => (
-                ServiceTerminalKind::AuthorizationDenied,
-                PublishIntent::RetainLastGood,
-                Some(format!("m5ps.rc.{}", reply.rc)),
-            ),
-            -4 | 17 => (
-                ServiceTerminalKind::ResourceDenied,
-                PublishIntent::RetainLastGood,
-                Some(format!("m5ps.rc.{}", reply.rc)),
-            ),
-            5 => (
-                ServiceTerminalKind::Cancelled,
-                PublishIntent::RetainLastGood,
-                Some("m5ps.cancelled".to_string()),
-            ),
-            _ => (
-                ServiceTerminalKind::Stale,
-                PublishIntent::RetainLastGood,
-                Some(format!("m5ps.rc.{}", reply.rc)),
-            ),
-        };
-        let env = ServiceDiagnosticEnvelope {
-            schema: SERVICE_DIAGNOSTIC_SCHEMA.to_string(),
-            version: SERVICE_DIAGNOSTIC_VERSION,
-            source: ServiceDiagSource::M5ProjectSession,
-            source_protocol: M5PS_PROTOCOL.to_string(),
-            operation: op,
-            terminal,
-            publish_intent,
-            correlation: RequestCorrelation {
-                generation: (reply.seq > 0).then_some(reply.seq as u64),
-                hold_token: (reply.hold > 0).then_some(reply.hold as u64),
-                ..Default::default()
-            },
-            diagnostics: Vec::new(),
-            raw_status: Some(reply.frame_status.clone()),
-            raw_rc: Some(reply.rc),
-            error_code,
-            error_message: None,
-        };
-        validate_correlation(&env, expected).map_err(|e| e.to_string())?;
-        return Ok(env);
-    }
-
-    // `read_hold` / `read_current`: snapshot-backed reads without `---check---` body.
-    if matches!(reply.op.as_str(), "read_hold" | "read_current") && reply.rc == 0 {
-        let parsed = parse_m5ps_result_block(&reply.result)?;
-        let (terminal, publish_intent) = if parsed.rows.is_empty() {
-            (
-                ServiceTerminalKind::Success,
-                PublishIntent::PublishCleanClear,
-            )
-        } else {
-            (
-                ServiceTerminalKind::SourceDiagnostic,
-                PublishIntent::PublishDiagnostics,
-            )
-        };
-        let env = ServiceDiagnosticEnvelope {
-            schema: SERVICE_DIAGNOSTIC_SCHEMA.to_string(),
-            version: SERVICE_DIAGNOSTIC_VERSION,
-            source: ServiceDiagSource::M5ProjectSession,
-            source_protocol: M5PS_PROTOCOL.to_string(),
-            operation: op,
-            terminal,
-            publish_intent,
-            correlation: RequestCorrelation {
-                request_id: None,
-                file_id: None,
-                doc_version: None,
-                snapshot: Some(parsed.snapshot_ref()),
-                generation: Some(parsed.gen),
-                component_or_instance: None,
-                hold_token: (reply.hold > 0).then_some(reply.hold as u64),
-            },
-            diagnostics: parsed.rows,
-            raw_status: Some(reply.frame_status.clone()),
-            raw_rc: Some(reply.rc),
-            error_code: None,
-            error_message: None,
-        };
-        validate_correlation(&env, expected).map_err(|e| e.to_string())?;
-        return Ok(env);
-    }
-
-    // Check / complete operations (carry `---check---` M4PC-AUTO/1 projection when applied).
-    let (terminal, publish_intent, diagnostics, correlation, error_code) =
-        if reply.rc == 0 && reply.applied == 1 {
-            let proj = reply
-                .check
-                .as_ref()
-                .ok_or_else(|| "m5ps.missing-check-projection".to_string())?;
-            let corr = RequestCorrelation {
-                request_id: (!proj.request.is_empty()).then_some(proj.request.clone()),
-                file_id: (!proj.entry.is_empty()).then_some(proj.entry.clone()),
-                doc_version: None,
-                snapshot: (!proj.snapshot.is_empty()).then_some(proj.snapshot.clone()),
-                generation: (reply.seq > 0).then_some(reply.seq as u64),
-                component_or_instance: None,
-                hold_token: (reply.hold > 0).then_some(reply.hold as u64),
-            };
-            if proj.status == "publish" && proj.located.is_empty() {
-                (
-                    ServiceTerminalKind::Success,
-                    PublishIntent::PublishCleanClear,
-                    Vec::new(),
-                    corr,
-                    None,
-                )
-            } else if !proj.located.is_empty() {
-                let items: Vec<ServiceDiagItem> = proj
-                    .located
-                    .iter()
-                    .map(|d| ServiceDiagItem {
-                        stage: d.stage.clone(),
-                        code: d.code.clone(),
-                        message: format!("{} at {}..{}", d.code, d.start, d.end),
-                        span: Some(ByteSpan {
-                            start: d.start as u64,
-                            end: d.end as u64,
-                        }),
-                        file_id: Some(d.file.clone()),
-                        decl_kind: (!d.decl_kind.is_empty()).then_some(d.decl_kind.clone()),
-                        decl_span: Some(ByteSpan {
-                            start: d.decl_start as u64,
-                            end: d.decl_end as u64,
-                        }),
-                        slice: Some(d.slice.clone()),
-                        surface_fact: None,
-                    })
-                    .collect();
-                (
-                    ServiceTerminalKind::SourceDiagnostic,
-                    PublishIntent::PublishDiagnostics,
-                    items,
-                    corr,
-                    None,
-                )
-            } else {
-                return Err("m5ps.bad-result: non-publish check carried 0 diagnostics".into());
-            }
-        } else {
-            let (term, code) = match reply.rc {
-                5 => (ServiceTerminalKind::Cancelled, "m5ps.cancelled"),
-                1 | 2 | 3 | 4 | 10 | 11 | 13 | 18 | 19 | 20 | 21 | 22 | 24 => {
-                    (ServiceTerminalKind::Stale, "m5ps.stale-or-mismatch")
-                }
-                -1 | 6 | 12 => (ServiceTerminalKind::AuthorizationDenied, "m5ps.auth-denied"),
-                -4 | 17 => (ServiceTerminalKind::ResourceDenied, "m5ps.capacity"),
-                _ => (ServiceTerminalKind::TransportFailure, "m5ps.tool-failure"),
-            };
-            let corr = reply
-                .check
-                .as_ref()
-                .map(|proj| RequestCorrelation {
-                    request_id: (!proj.request.is_empty()).then_some(proj.request.clone()),
-                    snapshot: (!proj.snapshot.is_empty()).then_some(proj.snapshot.clone()),
-                    generation: (reply.seq > 0).then_some(reply.seq as u64),
-                    ..Default::default()
-                })
-                .unwrap_or_else(|| RequestCorrelation {
-                    generation: (reply.seq > 0).then_some(reply.seq as u64),
-                    ..Default::default()
-                });
-            (
-                term,
-                PublishIntent::RetainLastGood,
-                Vec::new(),
-                corr,
-                Some(format!("{code}.rc{}", reply.rc)),
-            )
-        };
-
-    let env = ServiceDiagnosticEnvelope {
-        schema: SERVICE_DIAGNOSTIC_SCHEMA.to_string(),
-        version: SERVICE_DIAGNOSTIC_VERSION,
-        source: ServiceDiagSource::M5ProjectSession,
-        source_protocol: M5PS_PROTOCOL.to_string(),
-        operation: op,
-        terminal,
-        publish_intent,
-        correlation,
-        diagnostics,
-        raw_status: Some(reply.frame_status.clone()),
-        raw_rc: Some(reply.rc),
-        error_code,
-        error_message: None,
-    };
-    if matches!(
-        env.publish_intent,
-        PublishIntent::PublishCleanClear | PublishIntent::PublishDiagnostics
-    ) {
-        validate_correlation(&env, expected).map_err(|e| e.to_string())?;
-    } else {
-        validate_envelope(&env).map_err(|e| e.to_string())?;
-    }
-    Ok(env)
+    neutral_project_m5ps_reply_envelope(reply, expected).map_err(|e| e.to_string())
 }
 
 /// PLAN-1470: Project an `M4CE/1` outcome into the neutral versioned
@@ -4959,6 +4046,1531 @@ mod tests {
 
         record_timing(
             "p1470_v04_age_permit_revocation_recovery_and_zero_leak",
+            started,
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // PLAN-1475 (M6 B3) real-service verification tests: V-01 .. V-04
+    // -----------------------------------------------------------------------
+
+    fn prepared_m4pc_tools() -> (
+        PathBuf,
+        auto_host_runtime::service_session::PreparedM4pcFrontend,
+        auto_host_runtime::service_session::PreparedM4pcFrontend,
+    ) {
+        use auto_host_runtime::service_session::PreparedM4pcFrontend;
+        let tool = std::env::var_os("M4PC_TOOL")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| panic!("PREPARATION MISSING: `M4PC_TOOL` is unset"));
+        assert!(
+            tool.is_file(),
+            "PREPARATION MISSING: M4PC_TOOL `{}` is not a file",
+            tool.display()
+        );
+        let ord_dir = std::env::var_os("M4PC_FRONTEND")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| panic!("PREPARATION MISSING: `M4PC_FRONTEND` is unset"));
+        let ord =
+            PreparedM4pcFrontend::load(&ord_dir, CONFIG_ORDINARY).unwrap_or_else(|e| panic!("{e}"));
+        let comp_dir = std::env::var_os("M4PC_COMPONENT_FRONTEND")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                ord_dir
+                    .parent()
+                    .map(|p| p.join("m4pc-frontend-component"))
+                    .unwrap_or_else(|| PathBuf::from("m4pc-frontend-component"))
+            });
+        let comp = PreparedM4pcFrontend::load(&comp_dir, CONFIG_COMPONENT)
+            .unwrap_or_else(|e| panic!("PREPARATION MISSING/STALE M4PC_COMPONENT_FRONTEND: {e}"));
+        (tool, ord, comp)
+    }
+
+    fn make_session_config(
+        tool: &Path,
+        fe_dir: &Path,
+        config: &str,
+        snap_root: &Path,
+    ) -> ServiceSessionConfig {
+        let fe = PreparedM5psFrontend::load(fe_dir, config).unwrap();
+        ServiceSessionConfig::new(tool, fe, snap_root).unwrap()
+    }
+
+    #[test]
+    fn p1475_v01a_ordinary_single_vs_session_parity_resign_and_zero_exec() {
+        use auto_host_runtime::service_session::{
+            CheckOutcome, M4pcClient, ServiceSessionError, SessionProjectSnapshot,
+            SessionSourceFile,
+        };
+        use std::time::Duration;
+
+        let started = Instant::now();
+        let t = tools();
+        let (m4pc_tool, m4pc_ord, _m4pc_comp) = prepared_m4pc_tools();
+        let scratch = ScratchDir::new("p1475-v01a");
+        let ord_snaps = scratch.path().join("ord-snaps");
+        std::fs::create_dir_all(&ord_snaps).unwrap();
+
+        // Ordinary 2-file parity: M4PC/1 vs M5PS/1 (bad -> neg controls -> repaired -> zero exec)
+        let cfg_ord = make_session_config(
+            &t.m5ps_tool,
+            &t.m5ps_ordinary.dir,
+            CONFIG_ORDINARY,
+            &ord_snaps,
+        );
+        let mut ord_client = ServiceSessionClient::spawn(cfg_ord).unwrap();
+        let mut ord_sess = ord_client.open_session("p1475-v01-ord").unwrap();
+
+        let bad_snap = SessionProjectSnapshot::new(
+            "p1475-v01-ord-bad",
+            "ws",
+            "main.at",
+            CONFIG_ORDINARY,
+            vec![
+                SessionSourceFile::new("main.at", 1, 1, ORD_MAIN_GOOD),
+                SessionSourceFile::new("util.at", 1, 1, ORD_UTIL_BAD),
+            ],
+        );
+        let good_snap = SessionProjectSnapshot::new(
+            "p1475-v01-ord-good",
+            "ws",
+            "main.at",
+            CONFIG_ORDINARY,
+            vec![
+                SessionSourceFile::new("main.at", 1, 1, ORD_MAIN_GOOD),
+                SessionSourceFile::new("util.at", 2, 1, ORD_UTIL_GOOD),
+            ],
+        );
+        let marker = scratch.path().join("must-never-exist.marker");
+        let side_effect_src = format!(
+            "use std.file.write_text\nfn main() int {{\n  let _ = write_text(\"{}\", \"boom\")\n  return 0\n}}\n",
+            marker.display()
+        );
+        let se_snap = SessionProjectSnapshot::new(
+            "p1475-v01-zero-exec",
+            "ws",
+            "main.at",
+            CONFIG_ORDINARY,
+            vec![SessionSourceFile::new("main.at", 3, 1, side_effect_src)],
+        );
+
+        // Run the three single-shot M4PC/1 baseline processes in parallel (matches m5-project-session).
+        let (m4_bad, m4_good, _m4_se) = std::thread::scope(|s| {
+            let t_bad = s.spawn(|| {
+                M4pcClient::check_once(
+                    &m4pc_tool,
+                    &m4pc_ord,
+                    &ord_snaps,
+                    &bad_snap,
+                    Duration::from_secs(15),
+                )
+                .unwrap()
+            });
+            let t_good = s.spawn(|| {
+                M4pcClient::check_once(
+                    &m4pc_tool,
+                    &m4pc_ord,
+                    &ord_snaps,
+                    &good_snap,
+                    Duration::from_secs(15),
+                )
+                .unwrap()
+            });
+            let t_se = s.spawn(|| {
+                M4pcClient::check_once(
+                    &m4pc_tool,
+                    &m4pc_ord,
+                    &ord_snaps,
+                    &se_snap,
+                    Duration::from_secs(15),
+                )
+                .unwrap()
+            });
+            (
+                t_bad.join().unwrap(),
+                t_good.join().unwrap(),
+                t_se.join().unwrap(),
+            )
+        });
+
+        let m5_bad = match ord_client.check(&mut ord_sess, &bad_snap).unwrap() {
+            CheckOutcome::Published(p) => p,
+            CheckOutcome::Refused(r) => panic!("expected published bad diag, got {r:?}"),
+        };
+        let m4_proj = m4_bad.projection.as_ref().unwrap();
+        let m5_proj = m5_bad.reply.check.as_ref().unwrap();
+        assert_eq!(m4_proj.status, m5_proj.status);
+        assert_eq!(m4_proj.outcome, m5_proj.outcome);
+        assert_eq!(m4_proj.located, m5_proj.located);
+        let u_diag = &m5_bad.per_file_diags["util.at"][0];
+        assert_eq!(u_diag.code, "bind.unresolved");
+        assert_eq!(u_diag.slice, "nosuch");
+        assert_eq!(
+            (
+                u_diag.utf16.start.line,
+                u_diag.utf16.start.col,
+                u_diag.utf16.end.line,
+                u_diag.utf16.end.col
+            ),
+            (0, 28, 0, 34)
+        );
+        assert_eq!(m5_bad.executed_total, 1);
+
+        // Negative controls: same-version byte change (rc=18), truncated frame,
+        // and re-signed mismatched request_id MUST NOT clear last_good!
+        let pending_mut = ord_client.submit(&mut ord_sess, &bad_snap).unwrap();
+        let same_ver_diff_bytes = SessionProjectSnapshot::new(
+            "p1475-v01-ord-bad",
+            "ws",
+            "main.at",
+            CONFIG_ORDINARY,
+            vec![
+                SessionSourceFile::new("main.at", 1, 1, ORD_MAIN_GOOD),
+                SessionSourceFile::new("util.at", 1, 1, ORD_UTIL_GOOD),
+            ],
+        );
+        let rc18 = ord_client
+            .complete(
+                &mut ord_sess,
+                pending_mut,
+                &same_ver_diff_bytes,
+                None,
+                false,
+            )
+            .unwrap();
+        match rc18 {
+            CheckOutcome::Refused(r) => {
+                assert_eq!(r.rc, 18, "same version + different bytes must refuse rc=18");
+                assert_eq!(r.envelope.publish_intent, PublishIntent::RetainLastGood);
+            }
+            CheckOutcome::Published(_) => panic!("same-version byte change must not publish"),
+        }
+        assert_eq!(ord_sess.publication().visible["util.at"].len(), 1);
+        assert_eq!(ord_sess.publication().visible["util.at"][0].slice, "nosuch");
+
+        let raw_clean_body = build_check_body(
+            ord_sess.wire_token(),
+            IMPL_AACE,
+            &good_snap,
+            ord_client.frontend_identity(),
+        );
+        let raw_clean_frame = ord_client
+            .raw_request_wire("check", &raw_clean_body)
+            .unwrap();
+        assert!(decode_m5_wire_frame(&raw_clean_frame[..raw_clean_frame.len() - 12]).is_err());
+        let first_nl = raw_clean_frame.iter().position(|&b| b == b'\n').unwrap();
+        let hstr = std::str::from_utf8(&raw_clean_frame[..first_nl]).unwrap();
+        let len: usize = hstr.split(' ').nth(3).unwrap().parse().unwrap();
+        let payload_str =
+            std::str::from_utf8(&raw_clean_frame[first_nl + 1..first_nl + 1 + len]).unwrap();
+        let tampered_payload =
+            payload_str.replacen("request\tp1475-v01-ord-good\n", "request\tp1475-WRONG\n", 1);
+        let tampered_reply = auto_host_runtime::service_session::decode_m5_wire_frame(
+            &encode_m5_wire_frame("ok", "ok", &tampered_payload),
+        )
+        .unwrap();
+        let mut isolated_pub = ord_sess.publication().clone();
+        let bad_binding = ord_sess.publication().last_good_binding.clone().unwrap();
+        let err = isolated_pub
+            .apply_verified_reply(
+                &bad_binding,
+                &good_snap,
+                ord_client.frontend_identity(),
+                tampered_reply,
+                false,
+            )
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            ServiceSessionError::CorrelationMismatch {
+                server_advanced: true,
+                ..
+            }
+        ));
+        assert!(isolated_pub.desynced);
+        assert_eq!(isolated_pub.visible["util.at"].len(), 1);
+
+        // Repair via valid check -> atomically clears util.at (matching M4PC/1)!
+        let m5_good = match ord_client.check(&mut ord_sess, &good_snap).unwrap() {
+            CheckOutcome::Published(p) => p,
+            CheckOutcome::Refused(r) => panic!("expected clean publish, got {r:?}"),
+        };
+        assert_eq!(m4_good.projection.as_ref().unwrap().status, "publish");
+        assert_eq!(m5_good.per_file_counts.get("main.at"), Some(&0));
+        assert_eq!(m5_good.per_file_counts.get("util.at"), Some(&0));
+        assert!(ord_sess.publication().visible["util.at"].is_empty());
+
+        // Zero user program execution check (side-effect source never runs!)
+        let before_checks = ord_client.drop_report().remote_checks_executed;
+        let _ = ord_client.check(&mut ord_sess, &se_snap).unwrap();
+        assert_eq!(
+            ord_client.drop_report().remote_checks_executed,
+            before_checks + 1
+        );
+        assert!(
+            !marker.exists(),
+            "checked user program MUST NEVER execute (marker file appeared)"
+        );
+
+        ord_client.close_session(&mut ord_sess).unwrap();
+        assert!(ord_client.stats().unwrap().is_zero_resources());
+        assert_eq!(ord_client.shutdown().exit_code, Some(0));
+
+        record_timing(
+            "p1475_v01a_ordinary_single_vs_session_parity_resign_and_zero_exec",
+            started,
+        );
+    }
+
+    #[test]
+    fn p1475_v01b_component_selectday_single_vs_session_parity() {
+        use auto_host_runtime::service_session::{
+            CheckOutcome, M4pcClient, SessionProjectSnapshot, SessionSourceFile,
+        };
+        use std::time::Duration;
+
+        let started = Instant::now();
+        let t = tools();
+        let (m4pc_tool, _m4pc_ord, m4pc_comp) = prepared_m4pc_tools();
+        let scratch = ScratchDir::new("p1475-v01b");
+        let comp_snaps = scratch.path().join("comp-snaps");
+        std::fs::create_dir_all(&comp_snaps).unwrap();
+
+        let cfg_comp = make_session_config(
+            &t.m5ps_tool,
+            &t.m5ps_component.dir,
+            CONFIG_COMPONENT,
+            &comp_snaps,
+        );
+        let mut comp_client = ServiceSessionClient::spawn(cfg_comp).unwrap();
+        let mut comp_sess = comp_client.open_session("p1475-v01b-comp").unwrap();
+
+        let sd_bad = SessionProjectSnapshot::new(
+            "p1475-v01-sd-bad",
+            "app",
+            "main.at",
+            CONFIG_COMPONENT,
+            vec![SessionSourceFile::new("main.at", 1, 1, COMP_SELECTDAY_BAD)],
+        );
+        let m4_sd = M4pcClient::check_once(
+            &m4pc_tool,
+            &m4pc_comp,
+            &comp_snaps,
+            &sd_bad,
+            Duration::from_secs(20),
+        )
+        .unwrap();
+        let m5_sd = match comp_client.check(&mut comp_sess, &sd_bad).unwrap() {
+            CheckOutcome::Published(p) => p,
+            CheckOutcome::Refused(r) => panic!("expected published SelectDay diags, got {r:?}"),
+        };
+        assert_eq!(
+            m4_sd.projection.as_ref().unwrap().located,
+            m5_sd.reply.check.as_ref().unwrap().located
+        );
+        let sd_diags = &m5_sd.per_file_diags["main.at"];
+        assert_eq!(sd_diags.len(), 2);
+        assert_eq!(sd_diags[0].code, "source.type-mismatch");
+        assert_eq!(sd_diags[0].slice, ".d");
+        assert_eq!(
+            (
+                sd_diags[0].utf16.start.line,
+                sd_diags[0].utf16.start.col,
+                sd_diags[0].utf16.end.line,
+                sd_diags[0].utf16.end.col
+            ),
+            (3, 42, 3, 44)
+        );
+        assert_eq!(sd_diags[1].code, "source.type-mismatch");
+        assert_eq!(sd_diags[1].slice, ".s");
+        assert_eq!(
+            (
+                sd_diags[1].utf16.start.line,
+                sd_diags[1].utf16.start.col,
+                sd_diags[1].utf16.end.line,
+                sd_diags[1].utf16.end.col
+            ),
+            (3, 46, 3, 48)
+        );
+
+        let sd_good = SessionProjectSnapshot::new(
+            "p1475-v01-sd-good",
+            "app",
+            "main.at",
+            CONFIG_COMPONENT,
+            vec![SessionSourceFile::new("main.at", 2, 1, COMP_SELECTDAY_GOOD)],
+        );
+        let m5_sd_ok = match comp_client.check(&mut comp_sess, &sd_good).unwrap() {
+            CheckOutcome::Published(p) => p,
+            CheckOutcome::Refused(r) => panic!("expected clean SelectDay clear, got {r:?}"),
+        };
+        assert_eq!(m5_sd_ok.per_file_counts.get("main.at"), Some(&0));
+        assert!(comp_sess.publication().visible["main.at"].is_empty());
+
+        comp_client.close_session(&mut comp_sess).unwrap();
+        assert!(comp_client.stats().unwrap().is_zero_resources());
+        assert_eq!(comp_client.shutdown().exit_code, Some(0));
+
+        record_timing(
+            "p1475_v01b_component_selectday_single_vs_session_parity",
+            started,
+        );
+    }
+
+    #[test]
+    fn p1475_v01c_panel_and_ui291_widget_two_protocol_acceptance() {
+        use auto_host_runtime::service_session::{
+            CheckOutcome, SessionProjectSnapshot, SessionSourceFile,
+        };
+
+        let started = Instant::now();
+        let t = tools();
+        let scratch = ScratchDir::new("p1475-v01c");
+        let comp_snaps = scratch.path().join("comp-snaps");
+        let m4ce_state_panel = scratch.path().join("m4ce-panel");
+        let m4ce_state_widget = scratch.path().join("m4ce-widget");
+        std::fs::create_dir_all(&comp_snaps).unwrap();
+
+        let cfg_comp = make_session_config(
+            &t.m5ps_tool,
+            &t.m5ps_component.dir,
+            CONFIG_COMPONENT,
+            &comp_snaps,
+        );
+        let mut comp_client = ServiceSessionClient::spawn(cfg_comp).unwrap();
+        let mut comp_sess = comp_client.open_session("p1475-v01c-comp").unwrap();
+
+        // 1) 1462 Panel (good + swapped bad) on BOTH M5PS/1 and M4CE/1
+        let panel_good_m5 = SessionProjectSnapshot::new(
+            "v01c-panel-good",
+            "app",
+            "main.at",
+            CONFIG_COMPONENT,
+            vec![SessionSourceFile::new("main.at", 1, 1, PANEL_G1_GOOD)],
+        );
+        let m5_pg = match comp_client.check(&mut comp_sess, &panel_good_m5).unwrap() {
+            CheckOutcome::Published(p) => p,
+            CheckOutcome::Refused(r) => panic!("Panel good refused on M5PS/1: {r:?}"),
+        };
+        assert_eq!(m5_pg.envelope.terminal, ServiceTerminalKind::Success);
+
+        let panel_bad_m5 = SessionProjectSnapshot::new(
+            "v01c-panel-bad",
+            "app",
+            "main.at",
+            CONFIG_COMPONENT,
+            vec![SessionSourceFile::new("main.at", 2, 1, PANEL_G2_BAD)],
+        );
+        let m5_pb = match comp_client.check(&mut comp_sess, &panel_bad_m5).unwrap() {
+            CheckOutcome::Published(p) => p,
+            CheckOutcome::Refused(r) => panic!("Panel bad refused on M5PS/1: {r:?}"),
+        };
+        assert_eq!(m5_pb.per_file_diags["main.at"].len(), 2);
+
+        let mut m4ce_p = M4ceClient::new(
+            &t.m4ce_tool,
+            &t.m4ce_gen1,
+            t.m4ce_identity.clone(),
+            &m4ce_state_panel,
+        );
+        let panel_good_ce = ProjectSnapshot::new(
+            "v01c-panel-good",
+            "app",
+            "main.at",
+            CONFIG_COMPONENT,
+            1,
+            vec![SourceFile::new("main.at", 1, 1, PANEL_G1_GOOD)],
+        );
+        let ce_pg = m4ce_p
+            .check(&panel_good_ce, "Panel", "panel-v01c", None, &[])
+            .unwrap();
+        assert!(matches!(ce_pg, M4ceOutcome::Ok(ref b) if b.sends.len() == 2));
+
+        // 2) UI-291 minimal `widget` arg send (good + swapped bad) on BOTH M5PS/1 and M4CE/1
+        const UI291_MINIMAL_WIDGET_GOOD: &str = r#"widget Calendar {
+    msg {
+        SelectDay(str, int)
+    }
+    model {
+        var selected str = ""
+        var idx int = 7
+    }
+    view {
+        col {
+            button (onclick: .SelectDay(.selected, .idx)) { text "direct" }
+        }
+    }
+    on {
+        .SelectDay(date, ymd) -> {
+            .selected = date
+            .idx = ymd
+        }
+    }
+}
+"#;
+        const UI291_MINIMAL_WIDGET_BAD: &str = r#"widget Calendar {
+    msg {
+        SelectDay(str, int)
+    }
+    model {
+        var selected str = ""
+        var idx int = 7
+    }
+    view {
+        col {
+            button (onclick: .SelectDay(.idx, .selected)) { text "direct" }
+        }
+    }
+    on {
+        .SelectDay(date, ymd) -> {
+            .selected = date
+            .idx = ymd
+        }
+    }
+}
+"#;
+        let wg_good_m5 = SessionProjectSnapshot::new(
+            "v01c-widget-good",
+            "app",
+            "main.at",
+            CONFIG_COMPONENT,
+            vec![SessionSourceFile::new(
+                "main.at",
+                3,
+                1,
+                UI291_MINIMAL_WIDGET_GOOD,
+            )],
+        );
+        let m5_wg = match comp_client.check(&mut comp_sess, &wg_good_m5).unwrap() {
+            CheckOutcome::Published(p) => p,
+            CheckOutcome::Refused(r) => {
+                panic!("UI-291 minimal widget good refused on M5PS/1: {r:?}")
+            }
+        };
+        assert_eq!(m5_wg.envelope.terminal, ServiceTerminalKind::Success);
+
+        let wg_bad_m5 = SessionProjectSnapshot::new(
+            "v01c-widget-bad",
+            "app",
+            "main.at",
+            CONFIG_COMPONENT,
+            vec![SessionSourceFile::new(
+                "main.at",
+                4,
+                1,
+                UI291_MINIMAL_WIDGET_BAD,
+            )],
+        );
+        let m5_wb = match comp_client.check(&mut comp_sess, &wg_bad_m5).unwrap() {
+            CheckOutcome::Published(p) => p,
+            CheckOutcome::Refused(r) => {
+                panic!("UI-291 minimal widget bad refused on M5PS/1: {r:?}")
+            }
+        };
+        assert_eq!(m5_wb.per_file_diags["main.at"].len(), 2);
+        assert_eq!(
+            m5_wb.per_file_diags["main.at"][0].code,
+            "source.type-mismatch"
+        );
+        assert_eq!(m5_wb.per_file_diags["main.at"][0].slice, ".idx");
+        assert_eq!(m5_wb.per_file_diags["main.at"][1].slice, ".selected");
+
+        let mut m4ce_w = M4ceClient::new(
+            &t.m4ce_tool,
+            &t.m4ce_gen1,
+            t.m4ce_identity.clone(),
+            &m4ce_state_widget,
+        );
+        let wg_good_ce = ProjectSnapshot::new(
+            "v01c-widget-good",
+            "app",
+            "main.at",
+            CONFIG_COMPONENT,
+            1,
+            vec![SourceFile::new("main.at", 1, 1, UI291_MINIMAL_WIDGET_GOOD)],
+        );
+        let ce_wg = m4ce_w
+            .check(&wg_good_ce, "Calendar", "cal-v01c", None, &[])
+            .unwrap();
+        assert!(matches!(ce_wg, M4ceOutcome::Ok(ref b) if b.sends.len() == 1));
+        let wg_bad_ce = ProjectSnapshot::new(
+            "v01c-widget-bad",
+            "app",
+            "main.at",
+            CONFIG_COMPONENT,
+            2,
+            vec![SourceFile::new("main.at", 2, 2, UI291_MINIMAL_WIDGET_BAD)],
+        );
+        let ce_wb = m4ce_w
+            .check(&wg_bad_ce, "Calendar", "cal-v01c", None, &[])
+            .unwrap();
+        assert!(matches!(
+            ce_wb,
+            M4ceOutcome::Rejected { ref code, .. } if code == "source.type-mismatch"
+        ));
+
+        // 3) Full UI-291 CALENDAR_SRC (with inline `if..else` in onclick, `$event`, `for..in`):
+        // document the exact locked `age-component` grammar refusal honestly!
+        const UI291_FULL_CALENDAR: &str = r#"widget Calendar {
+    msg {
+        SetFlag(bool)
+        Direct(str, int)
+        SelectDay(str, int)
+        Touch(str)
+    }
+    model {
+        var selected str = ""
+        var idx int = 7
+        var flag bool = false
+        var hits int = 0
+    }
+    view {
+        col {
+            button (onclick: .SetFlag(true)) { text "flag" }
+            button (onclick: .SelectDay(if .flag { "yes" } else { "no" }, .idx)) { text "run" }
+            input (onchange: .Touch($event)) { }
+            button (onclick: .SelectDay(.selected, .idx)) { text "direct" }
+            button (onclick: .Direct("x", 1)) { text "lambda" }
+        }
+    }
+    on {
+        .SetFlag(v) -> {
+            .flag = v
+        }
+        .Direct(date, ymd) -> {
+            let selected = "local"
+            let nums = [3, 5]
+            .SelectDay(selected, nums[0])
+            for cell in [3, 5] {
+                .SelectDay(selected, cell)
+            }
+        }
+        .SelectDay(date, ymd) -> {
+            .selected = date
+            .idx = ymd
+            .hits = .hits + 1
+        }
+        .Touch(value) -> {
+            .selected = value
+        }
+    }
+}
+"#;
+        let full_cal_m5 = SessionProjectSnapshot::new(
+            "v01c-full-cal",
+            "app",
+            "main.at",
+            CONFIG_COMPONENT,
+            vec![SessionSourceFile::new("main.at", 5, 1, UI291_FULL_CALENDAR)],
+        );
+        let m5_full_cal = comp_client.check(&mut comp_sess, &full_cal_m5).unwrap();
+        match &m5_full_cal {
+            CheckOutcome::Refused(r) => {
+                assert_eq!(r.rc, 16);
+                let proj = r.reply.check.as_ref().unwrap();
+                assert!(proj.outcome.starts_with("CHECK syntax "));
+                eprintln!(
+                    "p1475_v01c honest acceptance summary: Panel(good/bad)=M5PS+M4CE ACCEPTED; \
+                     UI291_minimal_widget(good/bad)=M5PS+M4CE ACCEPTED; \
+                     UI291_full_calendar=M5PS locked age-component refused ({}, rc=16, >32 syntax rows) \
+                     -> grammar gap named for producer, UI-296 stays pending",
+                    proj.outcome
+                );
+            }
+            CheckOutcome::Published(_) => {
+                eprintln!(
+                    "p1475_v01c honest acceptance summary: UI291_full_calendar accepted by M5PS"
+                );
+            }
+        }
+
+        comp_client.close_session(&mut comp_sess).unwrap();
+        assert!(comp_client.stats().unwrap().is_zero_resources());
+        assert_eq!(comp_client.shutdown().exit_code, Some(0));
+
+        record_timing(
+            "p1475_v01c_panel_and_ui291_widget_two_protocol_acceptance",
+            started,
+        );
+    }
+
+    #[test]
+    fn p1475_v02_two_sessions_two_services_holds_cross_owner_restart_and_drop_release() {
+        use auto_host_runtime::service_session::{
+            CheckOutcome, ReleaseOutcome, ServiceSessionError, SessionProjectSnapshot,
+            SessionSourceFile,
+        };
+
+        let started = Instant::now();
+        let t = tools();
+        let scratch = ScratchDir::new("p1475-v02");
+        let snaps1 = scratch.path().join("srv1");
+        let snaps2 = scratch.path().join("srv2");
+        std::fs::create_dir_all(&snaps1).unwrap();
+        std::fs::create_dir_all(&snaps2).unwrap();
+
+        let cfg1 =
+            make_session_config(&t.m5ps_tool, &t.m5ps_ordinary.dir, CONFIG_ORDINARY, &snaps1);
+        let mut c1 = ServiceSessionClient::spawn(cfg1).unwrap();
+        let gen1 = c1.connection_gen();
+
+        // Two concurrent sessions on service 1 checking the same-named project independently.
+        let mut sa = c1.open_session("proj-owner-a").unwrap();
+        let mut sb = c1.open_session("proj-owner-b").unwrap();
+        assert_eq!(sa.wire_token(), 1);
+        assert_eq!(sb.wire_token(), 2);
+
+        let snap_a_bad = SessionProjectSnapshot::new(
+            "v02-a-1",
+            "ws",
+            "main.at",
+            CONFIG_ORDINARY,
+            vec![
+                SessionSourceFile::new("main.at", 1, 1, ORD_MAIN_GOOD),
+                SessionSourceFile::new("util.at", 1, 1, ORD_UTIL_BAD),
+            ],
+        );
+        let snap_b_bad = SessionProjectSnapshot::new(
+            "v02-b-1",
+            "ws",
+            "main.at",
+            CONFIG_ORDINARY,
+            vec![
+                SessionSourceFile::new("main.at", 1, 1, ORD_MAIN_BAD),
+                SessionSourceFile::new("util.at", 1, 1, ORD_UTIL_GOOD),
+            ],
+        );
+        let snap_clean = SessionProjectSnapshot::new(
+            "v02-clean-2",
+            "ws",
+            "main.at",
+            CONFIG_ORDINARY,
+            vec![
+                SessionSourceFile::new("main.at", 2, 1, ORD_MAIN_GOOD),
+                SessionSourceFile::new("util.at", 2, 1, ORD_UTIL_GOOD),
+            ],
+        );
+
+        assert!(matches!(
+            c1.check(&mut sa, &snap_a_bad).unwrap(),
+            CheckOutcome::Published(_)
+        ));
+        let hold_a1 = c1.hold(&sa).unwrap();
+        let hold_a2 = hold_a1.clone();
+        let old_hold_a_wire = hold_a1.wire_hold_token();
+        assert_eq!(hold_a1.local_owner_count(), 2);
+
+        assert!(matches!(
+            c1.check(&mut sb, &snap_b_bad).unwrap(),
+            CheckOutcome::Published(_)
+        ));
+        let hold_b_drop = c1.hold(&sb).unwrap();
+
+        // Round 2 on both sessions (repair A and B while historical holds survive).
+        assert!(matches!(
+            c1.check(&mut sa, &snap_clean).unwrap(),
+            CheckOutcome::Published(_)
+        ));
+        assert!(matches!(
+            c1.check(&mut sb, &snap_clean).unwrap(),
+            CheckOutcome::Published(_)
+        ));
+
+        // Cross-owner hold release: rejected locally by opaque API (0 remote ops) AND rc=21 on wire!
+        let ops_before_x = c1.drop_report().remote_ops_sent;
+        let (hold_a2_opt, x_err) = c1.release_hold_for_session(&sb, hold_a2).unwrap_err();
+        let hold_a2 = hold_a2_opt.expect("cross-owner rejection must return hold intact");
+        assert!(matches!(
+            x_err,
+            ServiceSessionError::CrossOwnerHandle { .. }
+        ));
+        assert_eq!(c1.drop_report().remote_ops_sent, ops_before_x);
+
+        let wire_x = c1
+            .raw_call(
+                "release",
+                &build_release_body(sb.wire_token(), IMPL_AACE, old_hold_a_wire),
+            )
+            .unwrap();
+        assert_eq!(wire_x.rc, 21, "cross-session release must return rc=21");
+
+        // Close session A -> read_current refused (rc=11), new hold refused (rc=-6),
+        // YET explicit hold_a1 remains readable with historical `nosuch` diagnostic!
+        c1.close_session(&mut sa).unwrap();
+        let rc_closed = c1.read_current(&sa).unwrap();
+        assert_eq!(rc_closed.raw_rc, Some(11));
+        assert_eq!(rc_closed.publish_intent, PublishIntent::RetainLastGood);
+        let hold_after_close = c1.hold(&sa).unwrap_err();
+        assert!(matches!(
+            hold_after_close,
+            ServiceSessionError::ServiceRefused { rc: -6, .. }
+        ));
+
+        let hist_a = c1.read_hold(&hold_a1).unwrap();
+        assert_eq!(hist_a.diagnostics.len(), 1);
+        assert_eq!(hist_a.diagnostics[0].slice.as_deref(), Some("nosuch"));
+
+        // Explicit multi-owner last-release: first owner 0 remote ops, last owner 1 remote release!
+        let ops_before_rel = c1.drop_report().remote_ops_sent;
+        assert_eq!(
+            hold_a1.release().unwrap(),
+            ReleaseOutcome::LocalOwnerReleased {
+                remaining_local_owners: 1
+            }
+        );
+        assert_eq!(c1.drop_report().remote_ops_sent, ops_before_rel);
+        assert_eq!(c1.drop_report().confirmed_remote_releases, 0);
+
+        assert!(matches!(
+            hold_a2.release().unwrap(),
+            ReleaseOutcome::RemoteReleased { .. }
+        ));
+        assert_eq!(c1.drop_report().remote_ops_sent, ops_before_rel + 1);
+        assert_eq!(c1.drop_report().confirmed_remote_releases, 1);
+
+        // Immediately after last release: replay release -> rc=22; read_hold -> REFUSED 22.
+        let dup_rel = c1
+            .raw_call(
+                "release",
+                &build_release_body(sa.wire_token(), IMPL_AACE, old_hold_a_wire),
+            )
+            .unwrap();
+        assert_eq!(dup_rel.rc, 22, "duplicate release must return rc=22");
+        let dup_read = c1
+            .raw_call(
+                "read_hold",
+                &build_read_hold_body(old_hold_a_wire, IMPL_AACE),
+            )
+            .unwrap();
+        assert!(
+            dup_read.result.starts_with("REFUSED 22"),
+            "got {}",
+            dup_read.result
+        );
+
+        // Drop path release on hold_b_drop -> drop_confirmed_releases == 1!
+        drop(hold_b_drop);
+        assert_eq!(c1.drop_report().drop_confirmed_releases, 1);
+
+        // Slot reuse invalidation: open fresh session sc, cycle holds > HOLD_CAPACITY (8)
+        // so slot 0 / hold slot 0 are reused with higher generation -> old wire hold returns REFUSED 20!
+        let mut sc = c1.open_session("proj-slot-reuse").unwrap();
+        assert!(matches!(
+            c1.check(&mut sc, &snap_clean).unwrap(),
+            CheckOutcome::Published(_)
+        ));
+        for _ in 0..9 {
+            let h = c1.hold(&sc).unwrap();
+            let _ = h.release().unwrap();
+        }
+        let stale_read = c1
+            .raw_call(
+                "read_hold",
+                &build_read_hold_body(old_hold_a_wire, IMPL_AACE),
+            )
+            .unwrap();
+        assert!(
+            stale_read.result.starts_with("REFUSED 20"),
+            "evicted old hold read must return REFUSED 20, got {}",
+            stale_read.result
+        );
+        let stale_rel = c1
+            .raw_call(
+                "release",
+                &build_release_body(sc.wire_token(), IMPL_AACE, old_hold_a_wire),
+            )
+            .unwrap();
+        assert_eq!(stale_rel.rc, 20, "evicted old hold release must return 20");
+
+        // Drop path close on unclosed sb & sc -> drop_confirmed_closes == 2!
+        drop(sb);
+        drop(sc);
+        let rep1_pre = c1.drop_report();
+        assert_eq!(rep1_pre.confirmed_remote_closes, 1);
+        assert_eq!(rep1_pre.drop_confirmed_closes, 2);
+        assert!(c1.stats().unwrap().is_zero_resources());
+        let rep1 = c1.shutdown();
+        assert_eq!(rep1.exit_code, Some(0));
+
+        // Independent service 2 (2 rounds) reusing numeric token=1:
+        // passing old `sa` (conn_gen 1, token 1) to `c2` (conn_gen 2, token 1)
+        // MUST fail locally with ZERO remote ops sent to service 2!
+        let cfg2 =
+            make_session_config(&t.m5ps_tool, &t.m5ps_ordinary.dir, CONFIG_ORDINARY, &snaps2);
+        let mut c2 = ServiceSessionClient::spawn(cfg2).unwrap();
+        assert!(c2.connection_gen() > gen1);
+        let mut s2 = c2.open_session("proj-owner-a").unwrap();
+        assert_eq!(
+            s2.wire_token(),
+            1,
+            "restarted service reuses numeric token 1"
+        );
+
+        let ops_before_reuse = c2.drop_report().remote_ops_sent;
+        let err_read = c2.read_current(&sa).unwrap_err();
+        assert!(matches!(
+            err_read,
+            ServiceSessionError::CrossConnectionHandle {
+                kind: "SessionHandle",
+                ..
+            }
+        ));
+        let err_chk = c2.check(&mut sa, &snap_clean).unwrap_err();
+        assert!(matches!(
+            err_chk,
+            ServiceSessionError::CrossConnectionHandle {
+                kind: "SessionHandle",
+                ..
+            }
+        ));
+        assert_eq!(
+            c2.drop_report().remote_ops_sent,
+            ops_before_reuse,
+            "restarted service must see 0 remote ops from old handles"
+        );
+
+        // Service 2 runs 2 clean rounds and tears down cleanly to 0 resources.
+        assert!(matches!(
+            c2.check(&mut s2, &snap_a_bad).unwrap(),
+            CheckOutcome::Published(_)
+        ));
+        let h2 = c2.hold(&s2).unwrap();
+        assert!(matches!(
+            c2.check(&mut s2, &snap_clean).unwrap(),
+            CheckOutcome::Published(_)
+        ));
+        assert!(matches!(
+            h2.release().unwrap(),
+            ReleaseOutcome::RemoteReleased { .. }
+        ));
+        c2.close_session(&mut s2).unwrap();
+        assert!(c2.stats().unwrap().is_zero_resources());
+        assert_eq!(c2.shutdown().exit_code, Some(0));
+
+        record_timing(
+            "p1475_v02_two_sessions_two_services_holds_cross_owner_restart_and_drop_release",
+            started,
+        );
+    }
+
+    #[test]
+    fn p1475_v03_cancel_stale_config_switch_blocked_reap_reopen_and_capacity_bounds() {
+        use auto_host_runtime::service_session::{
+            CheckOutcome, ReleaseOutcome, ServiceSessionError, SessionProjectSnapshot,
+            SessionSourceFile, HOLD_CAPACITY, MAX_RESULT_BYTES, MAX_RESULT_FILES, MAX_RESULT_ROWS,
+            RESULT_CAPACITY, SESSION_CAPACITY,
+        };
+        use std::time::Duration;
+
+        let started = Instant::now();
+        let t = tools();
+        let scratch = ScratchDir::new("p1475-v03");
+        let snaps = scratch.path().join("snaps");
+        std::fs::create_dir_all(&snaps).unwrap();
+
+        let cfg = make_session_config(&t.m5ps_tool, &t.m5ps_ordinary.dir, CONFIG_ORDINARY, &snaps);
+        let mut client = ServiceSessionClient::spawn(cfg).unwrap();
+        let mut sess = client.open_session("v03-ctrl").unwrap();
+
+        let bad_snap = SessionProjectSnapshot::new(
+            "v03-bad",
+            "ws",
+            "main.at",
+            CONFIG_ORDINARY,
+            vec![
+                SessionSourceFile::new("main.at", 1, 1, ORD_MAIN_GOOD),
+                SessionSourceFile::new("util.at", 1, 1, ORD_UTIL_BAD),
+            ],
+        );
+        let good_snap = SessionProjectSnapshot::new(
+            "v03-good",
+            "ws",
+            "main.at",
+            CONFIG_ORDINARY,
+            vec![
+                SessionSourceFile::new("main.at", 1, 1, ORD_MAIN_GOOD),
+                SessionSourceFile::new("util.at", 2, 1, ORD_UTIL_GOOD),
+            ],
+        );
+        assert!(matches!(
+            client.check(&mut sess, &bad_snap).unwrap(),
+            CheckOutcome::Published(_)
+        ));
+        assert_eq!(sess.publication().visible["util.at"].len(), 1);
+
+        // 1) Cancel (rc=5): last_good preserved
+        let mut p_cancel = client.submit(&mut sess, &good_snap).unwrap();
+        let cancel_ack = client.cancel(&mut sess, &mut p_cancel).unwrap();
+        assert_eq!(cancel_ack.rc, 0);
+        assert!(p_cancel.is_publish_revoked());
+        let cancel_comp = client
+            .complete(&mut sess, p_cancel, &good_snap, None, true)
+            .unwrap();
+        match cancel_comp {
+            CheckOutcome::Refused(r) => {
+                assert_eq!(r.rc, 5);
+                assert_eq!(r.terminal, ServiceTerminalKind::Cancelled);
+            }
+            CheckOutcome::Published(_) => panic!("cancelled check must not publish"),
+        }
+        assert_eq!(sess.publication().visible["util.at"].len(), 1);
+
+        // 2) Stale out-of-order completion (rc=13): last_good preserved, newer seq publishes
+        let p_old = client.submit(&mut sess, &good_snap).unwrap();
+        let p_new = client.submit(&mut sess, &good_snap).unwrap();
+        assert!(p_new.seq() > p_old.seq());
+        let stale_out = client
+            .complete(&mut sess, p_old, &good_snap, None, false)
+            .unwrap();
+        match stale_out {
+            CheckOutcome::Refused(r) => {
+                assert_eq!(r.rc, 13);
+                assert_eq!(r.terminal, ServiceTerminalKind::Stale);
+            }
+            CheckOutcome::Published(_) => panic!("stale seq must not publish"),
+        }
+        assert_eq!(sess.publication().visible["util.at"].len(), 1);
+        assert!(matches!(
+            client
+                .complete(&mut sess, p_new, &good_snap, None, false)
+                .unwrap(),
+            CheckOutcome::Published(_)
+        ));
+        assert!(sess.publication().visible["util.at"].is_empty());
+
+        // Re-seed bad_snap as last_good before config switch test
+        assert!(matches!(
+            client.check(&mut sess, &bad_snap).unwrap(),
+            CheckOutcome::Published(_)
+        ));
+
+        // 3) Config switch (rc=3): last_good preserved
+        let p_cfg = client.submit(&mut sess, &good_snap).unwrap();
+        let mut switched_cur = good_snap.clone();
+        switched_cur.config = CONFIG_COMPONENT.to_string();
+        let cfg_out = client
+            .complete(&mut sess, p_cfg, &switched_cur, None, false)
+            .unwrap();
+        match cfg_out {
+            CheckOutcome::Refused(r) => assert_eq!(r.rc, 3),
+            CheckOutcome::Published(_) => panic!("config switch must not publish"),
+        }
+        assert_eq!(sess.publication().visible["util.at"].len(), 1);
+
+        // 4) Capacity bounds: sessions 4/+1 (-4), results 4/+1 (17), holds 8/+1 (-4)
+        let mut extra_sessions = Vec::new();
+        for i in 1..SESSION_CAPACITY {
+            extra_sessions.push(client.open_session(&format!("v03-cap-{i}")).unwrap());
+        }
+        let s5_err = client.open_session("v03-cap-overflow").unwrap_err();
+        assert!(matches!(
+            s5_err,
+            ServiceSessionError::ServiceRefused { rc: -4, .. }
+        ));
+
+        // 4 live results (3 held historical + 1 current published on sess) -> 5th check returns rc=17!
+        let mut cap_holds = Vec::new();
+        for r in 0..(RESULT_CAPACITY - 1) {
+            let snap_r = SessionProjectSnapshot::new(
+                format!("v03-res-{r}"),
+                "ws",
+                "main.at",
+                CONFIG_ORDINARY,
+                vec![
+                    SessionSourceFile::new("main.at", 1, 1, ORD_MAIN_GOOD),
+                    SessionSourceFile::new("util.at", (r as i64) + 10, 1, ORD_UTIL_GOOD),
+                ],
+            );
+            assert!(matches!(
+                client.check(&mut sess, &snap_r).unwrap(),
+                CheckOutcome::Published(_)
+            ));
+            cap_holds.push(client.hold(&sess).unwrap());
+        }
+        let snap_r4 = SessionProjectSnapshot::new(
+            "v03-res-4",
+            "ws",
+            "main.at",
+            CONFIG_ORDINARY,
+            vec![
+                SessionSourceFile::new("main.at", 1, 1, ORD_MAIN_GOOD),
+                SessionSourceFile::new("util.at", 20, 1, ORD_UTIL_BAD),
+            ],
+        );
+        assert!(matches!(
+            client.check(&mut sess, &snap_r4).unwrap(),
+            CheckOutcome::Published(_)
+        ));
+        let snap_r5 = SessionProjectSnapshot::new(
+            "v03-res-5-overflow",
+            "ws",
+            "main.at",
+            CONFIG_ORDINARY,
+            vec![
+                SessionSourceFile::new("main.at", 1, 1, ORD_MAIN_GOOD),
+                SessionSourceFile::new("util.at", 21, 1, ORD_UTIL_GOOD),
+            ],
+        );
+        match client.check(&mut sess, &snap_r5).unwrap() {
+            CheckOutcome::Refused(r) => {
+                assert_eq!(r.rc, 17, "5th live result slot must return rc=17");
+                assert_eq!(r.terminal, ServiceTerminalKind::ResourceDenied);
+            }
+            CheckOutcome::Published(_) => panic!("5th live result slot must be refused"),
+        }
+        // last_good (snap_r4 bad) preserved!
+        assert_eq!(sess.publication().visible["util.at"].len(), 1);
+
+        // Fill remaining holds up to HOLD_CAPACITY (8) -> 9th hold returns rc=-4!
+        while cap_holds.len() < HOLD_CAPACITY {
+            cap_holds.push(client.hold(&sess).unwrap());
+        }
+        let h9_err = client.hold(&sess).unwrap_err();
+        assert!(matches!(
+            h9_err,
+            ServiceSessionError::ServiceRefused { rc: -4, .. }
+        ));
+        for h in cap_holds {
+            assert!(matches!(
+                h.release().unwrap(),
+                ReleaseOutcome::RemoteReleased { .. }
+            ));
+        }
+        for mut es in extra_sessions {
+            client.close_session(&mut es).unwrap();
+        }
+
+        // 5) Single-result content bounds: 32/33 rows, 8/9 files, 4096/4097 bytes -> rc=16!
+        // Each `fn f{i}() int { return + }` yields exactly 2 syntax rows (16 -> 32);
+        // appending `fn extra() int { return 0\n` adds 1 syntax row (-> 33).
+        let base16: String = (0..16)
+            .map(|i| format!("fn f{i}() int {{ return + }}\n"))
+            .collect();
+        let snap_32 = SessionProjectSnapshot::new(
+            "v03-rows-32",
+            "ws",
+            "main.at",
+            CONFIG_ORDINARY,
+            vec![SessionSourceFile::new("main.at", 30, 1, base16.clone())],
+        );
+        let out_32 = match client.check(&mut sess, &snap_32).unwrap() {
+            CheckOutcome::Published(p) => p,
+            CheckOutcome::Refused(r) => panic!("32 rows must succeed, got rc={}", r.rc),
+        };
+        assert_eq!(out_32.per_file_diags["main.at"].len(), MAX_RESULT_ROWS);
+
+        let snap_33 = SessionProjectSnapshot::new(
+            "v03-rows-33",
+            "ws",
+            "main.at",
+            CONFIG_ORDINARY,
+            vec![SessionSourceFile::new(
+                "main.at",
+                31,
+                1,
+                format!("{base16}fn extra() int {{ return 0\n"),
+            )],
+        );
+        match client.check(&mut sess, &snap_33).unwrap() {
+            CheckOutcome::Refused(r) => assert_eq!(r.rc, 16, "33 rows must refuse rc=16"),
+            CheckOutcome::Published(_) => panic!("33 rows must not truncate/publish"),
+        }
+        assert_eq!(sess.publication().visible["main.at"].len(), MAX_RESULT_ROWS);
+
+        let make_n_files = |n: usize, ver: i64| -> Vec<SessionSourceFile> {
+            let mut fs = vec![SessionSourceFile::new(
+                "main.at",
+                ver,
+                1,
+                "fn main() int { return 0 }\n",
+            )];
+            for i in 1..n {
+                fs.push(SessionSourceFile::new(
+                    format!("m{i}.at"),
+                    ver,
+                    1,
+                    format!("pub fn f{i}() int {{ return {i} }}\n"),
+                ));
+            }
+            fs
+        };
+        let snap_8f = SessionProjectSnapshot::new(
+            "v03-files-8",
+            "ws",
+            "main.at",
+            CONFIG_ORDINARY,
+            make_n_files(MAX_RESULT_FILES, 40),
+        );
+        assert!(matches!(
+            client.check(&mut sess, &snap_8f).unwrap(),
+            CheckOutcome::Published(_)
+        ));
+        let snap_9f = SessionProjectSnapshot::new(
+            "v03-files-9",
+            "ws",
+            "main.at",
+            CONFIG_ORDINARY,
+            make_n_files(MAX_RESULT_FILES + 1, 41),
+        );
+        match client.check(&mut sess, &snap_9f).unwrap() {
+            CheckOutcome::Refused(r) => assert_eq!(r.rc, 16, "9 files must refuse rc=16"),
+            CheckOutcome::Published(_) => panic!("9 files must not truncate/publish"),
+        }
+
+        client.close_session(&mut sess).unwrap();
+        assert!(client.stats().unwrap().is_zero_resources());
+        assert_eq!(client.shutdown().exit_code, Some(0));
+
+        // 4096/4097 source-byte boundary on a fresh session world (avoids prior arena growth).
+        let byte_snaps = scratch.path().join("byte-snaps");
+        std::fs::create_dir_all(&byte_snaps).unwrap();
+        let byte_cfg = make_session_config(
+            &t.m5ps_tool,
+            &t.m5ps_ordinary.dir,
+            CONFIG_ORDINARY,
+            &byte_snaps,
+        );
+        let mut byte_client = ServiceSessionClient::spawn(byte_cfg).unwrap();
+        let mut byte_sess = byte_client.open_session("v03-bytes").unwrap();
+
+        let make_exact_bytes = |target_len: usize| -> String {
+            let mut out = String::from("fn main() int { return 0 }\n");
+            let line = format!("// {}\n", "a".repeat(60));
+            while out.len() + line.len() <= target_len {
+                out.push_str(&line);
+            }
+            let rem = target_len - out.len();
+            if rem >= 4 {
+                out.push_str("// ");
+                out.push_str(&"b".repeat(rem - 4));
+                out.push('\n');
+            } else if rem > 0 {
+                out.push_str(&" ".repeat(rem));
+            }
+            out
+        };
+        // Seed small last_good, verify 4097 bytes refuses with rc=16 keeping last_good,
+        // then verify exact 4096 bytes publishes cleanly and closes to 0 resources.
+        assert!(matches!(
+            byte_client.check(&mut byte_sess, &bad_snap).unwrap(),
+            CheckOutcome::Published(_)
+        ));
+        let s4097 = make_exact_bytes(MAX_RESULT_BYTES + 1);
+        assert_eq!(s4097.len(), MAX_RESULT_BYTES + 1);
+        let snap_4097 = SessionProjectSnapshot::new(
+            "v03-bytes-4097",
+            "ws",
+            "main.at",
+            CONFIG_ORDINARY,
+            vec![SessionSourceFile::new("main.at", 50, 1, s4097)],
+        );
+        match byte_client.check(&mut byte_sess, &snap_4097).unwrap() {
+            CheckOutcome::Refused(r) => assert_eq!(r.rc, 16, "4097 bytes must refuse rc=16"),
+            CheckOutcome::Published(_) => panic!("4097 bytes must not truncate/publish"),
+        }
+        assert_eq!(byte_sess.publication().visible["util.at"].len(), 1);
+
+        let s4096 = make_exact_bytes(MAX_RESULT_BYTES);
+        assert_eq!(s4096.len(), MAX_RESULT_BYTES);
+        let snap_4096 = SessionProjectSnapshot::new(
+            "v03-bytes-4096",
+            "ws",
+            "main.at",
+            CONFIG_ORDINARY,
+            vec![SessionSourceFile::new("main.at", 51, 1, s4096)],
+        );
+        match byte_client.check(&mut byte_sess, &snap_4096).unwrap() {
+            CheckOutcome::Published(_) => {}
+            CheckOutcome::Refused(r) => panic!("snap_4096 refused: {r:?}"),
+        }
+        byte_client.close_session(&mut byte_sess).unwrap();
+        assert!(byte_client.stats().unwrap().is_zero_resources());
+        assert_eq!(byte_client.shutdown().exit_code, Some(0));
+
+        // Earlier frame-bound refusal: client refuses oversize request before sending (`1024` < 4096).
+        let tiny_cfg =
+            make_session_config(&t.m5ps_tool, &t.m5ps_ordinary.dir, CONFIG_ORDINARY, &snaps)
+                .with_max_frame_bytes(1024);
+        let mut tiny_client = ServiceSessionClient::spawn(tiny_cfg).unwrap();
+        let mut tiny_sess = tiny_client.open_session("v03-tiny").unwrap();
+        let frame_err = tiny_client.check(&mut tiny_sess, &snap_4096).unwrap_err();
+        assert_eq!(frame_err.code(), "m5ps.request-oversize");
+        tiny_client.close_session(&mut tiny_sess).unwrap();
+        assert_eq!(tiny_client.shutdown().exit_code, Some(0));
+
+        // 6) Barrier-controlled blocked server + disconnect + full process-tree reap + reopen recovery!
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let barrier = scratch.path().join("block.barrier");
+            let gpid_file = scratch.path().join("grandchild.pid");
+            let wrapper = scratch.path().join("m5ps-barrier-wrapper.py");
+            let script = format!(
+                r#"#!/usr/bin/env python3
+import os, subprocess, sys, time
+barrier = {barrier:?}
+gpid_file = {gpid_file:?}
+real_tool = {real_tool:?}
+proc = subprocess.Popen(
+    [real_tool] + sys.argv[1:],
+    stdin=subprocess.PIPE,
+    stdout=subprocess.PIPE,
+    stderr=sys.stderr,
+)
+inp = sys.stdin.buffer
+out = sys.stdout.buffer
+while True:
+    hline = inp.readline()
+    if not hline:
+        break
+    parts = hline.decode('utf-8').strip().split(' ')
+    n = int(parts[2])
+    body = inp.read(n)
+    if os.path.exists(barrier):
+        sleeper = subprocess.Popen(['sleep', '30'])
+        with open(gpid_file, 'w') as f:
+            f.write(str(sleeper.pid))
+        time.sleep(30)
+        break
+    proc.stdin.write(hline)
+    proc.stdin.write(body)
+    proc.stdin.flush()
+    rh = proc.stdout.readline()
+    if not rh:
+        break
+    rparts = rh.decode('utf-8').strip().split(' ')
+    rlen = int(rparts[3])
+    rbody = proc.stdout.read(rlen)
+    rtr = proc.stdout.readline()
+    out.write(rh + rbody + rtr)
+    out.flush()
+proc.stdin.close()
+sys.exit(proc.wait())
+"#,
+                barrier = barrier.to_string_lossy(),
+                gpid_file = gpid_file.to_string_lossy(),
+                real_tool = t.m5ps_tool.to_string_lossy(),
+            );
+            std::fs::write(&wrapper, script).unwrap();
+            let mut perms = std::fs::metadata(&wrapper).unwrap().permissions();
+            perms.set_mode(0o755);
+            std::fs::set_permissions(&wrapper, perms).unwrap();
+
+            let bsnaps = scratch.path().join("barrier-snaps");
+            std::fs::create_dir_all(&bsnaps).unwrap();
+            let bfe = PreparedM5psFrontend::load(&t.m5ps_ordinary.dir, CONFIG_ORDINARY).unwrap();
+            let bcfg = ServiceSessionConfig::new(&wrapper, bfe, &bsnaps)
+                .unwrap()
+                .with_request_timeout(Duration::from_millis(1200))
+                .with_reap_timeout(Duration::from_millis(1200));
+            let mut bclient = ServiceSessionClient::spawn(bcfg).unwrap();
+            let old_inv = bclient.invalidation();
+            let mut bsess = bclient.open_session("v03-blk").unwrap();
+            assert!(matches!(
+                bclient.check(&mut bsess, &bad_snap).unwrap(),
+                CheckOutcome::Published(_)
+            ));
+            let bhold = bclient.hold(&bsess).unwrap();
+            let mut bpend = bclient.submit(&mut bsess, &good_snap).unwrap();
+
+            // Arm barrier -> server blocks -> cancel revokes local publish & times out + reaps process tree!
+            std::fs::write(&barrier, b"1").unwrap();
+            let cancel_err = bclient.cancel(&mut bsess, &mut bpend).unwrap_err();
+            assert!(bpend.is_publish_revoked());
+            assert!(matches!(
+                cancel_err,
+                ServiceSessionError::Timeout { reaped: true, .. }
+            ));
+            assert!(!old_inv.is_valid());
+            if let Ok(pid_txt) = std::fs::read_to_string(&gpid_file) {
+                if let Ok(gpid) = pid_txt.trim().parse::<i32>() {
+                    extern "C" {
+                        fn kill(pid: i32, sig: i32) -> i32;
+                    }
+                    assert_ne!(
+                        unsafe { kill(gpid, 0) },
+                        0,
+                        "grandchild {gpid} must be reaped"
+                    );
+                }
+            }
+            // Releasing old hold on dead connection records unreachable (NOT confirmed)!
+            assert!(matches!(
+                bhold.release().unwrap(),
+                ReleaseOutcome::ConnectionUnreachable { .. }
+            ));
+            let dead_rep = bclient.drop_report();
+            assert_eq!(dead_rep.unreachable_remote_releases, 1);
+
+            // Disarm barrier, reconnect with strictly newer connection_gen, reopen & recover cleanly!
+            let _ = std::fs::remove_file(&barrier);
+            let old_gen = bclient.connection_gen();
+            let new_id = bclient.reconnect().unwrap();
+            assert!(new_id.connection_gen > old_gen);
+            // Old session handle rejected locally on new connection!
+            assert!(matches!(
+                bclient.read_current(&bsess).unwrap_err(),
+                ServiceSessionError::CrossConnectionHandle { .. }
+            ));
+            let mut recovered = bclient.open_session("v03-blk").unwrap();
+            assert!(matches!(
+                bclient.check(&mut recovered, &good_snap).unwrap(),
+                CheckOutcome::Published(_)
+            ));
+            bclient.close_session(&mut recovered).unwrap();
+            assert!(bclient.stats().unwrap().is_zero_resources());
+            assert_eq!(bclient.shutdown().exit_code, Some(0));
+        }
+
+        record_timing(
+            "p1475_v03_cancel_stale_config_switch_blocked_reap_reopen_and_capacity_bounds",
+            started,
+        );
+    }
+
+    #[test]
+    fn p1475_v04_w4_30_rounds_resource_zero_and_c1_metrics() {
+        use auto_host_runtime::service_session::{
+            CheckOutcome, ReleaseOutcome, SessionProjectSnapshot, SessionSourceFile,
+        };
+
+        let started = Instant::now();
+        let t = tools();
+        let scratch = ScratchDir::new("p1475-v04-w4");
+        let snaps = scratch.path().join("snaps");
+        std::fs::create_dir_all(&snaps).unwrap();
+
+        let cfg = make_session_config(&t.m5ps_tool, &t.m5ps_ordinary.dir, CONFIG_ORDINARY, &snaps);
+        let mut client = ServiceSessionClient::spawn(cfg).unwrap();
+        let mut sess = client.open_session("w4-30-rounds").unwrap();
+
+        let mut ver: i64 = 1;
+        let mut explicit_releases = 0u64;
+        let mut drop_releases = 0u64;
+        let mut cancels = 0u64;
+        let mut stales = 0u64;
+
+        // W4: 30 rounds on ONE persistent service cycling good -> bad -> repaired,
+        // interleaved with explicit holds, Drop holds, cancels (rc=5), and stale arrivals (rc=13).
+        for round in 1..=30 {
+            let phase = (round - 1) % 3; // 0=good, 1=bad, 2=repaired
+            ver += 1;
+            let (util_src, expect_bad) = match phase {
+                1 => (ORD_UTIL_BAD, true),
+                _ => (ORD_UTIL_GOOD, false),
+            };
+            let snap = SessionProjectSnapshot::new(
+                format!("w4-r{round}-p{phase}"),
+                "ws",
+                "main.at",
+                CONFIG_ORDINARY,
+                vec![
+                    SessionSourceFile::new("main.at", 1, 1, ORD_MAIN_GOOD),
+                    SessionSourceFile::new("util.at", ver, 1, util_src),
+                ],
+            );
+
+            // Every 5th round: exercise submit + cancel (rc=5) retaining last_good!
+            if round % 5 == 0 {
+                let mut pc = client.submit(&mut sess, &snap).unwrap();
+                assert_eq!(client.cancel(&mut sess, &mut pc).unwrap().rc, 0);
+                let c_out = client.complete(&mut sess, pc, &snap, None, true).unwrap();
+                assert!(matches!(
+                    c_out,
+                    CheckOutcome::Refused(ref r) if r.rc == 5
+                ));
+                cancels += 1;
+            }
+
+            // Every 6th round: exercise stale out-of-order arrival (rc=13) + fresh completion!
+            let outcome = if round % 6 == 0 {
+                let p_stale = client.submit(&mut sess, &snap).unwrap();
+                ver += 1;
+                let snap2 = SessionProjectSnapshot::new(
+                    format!("w4-r{round}-fresh"),
+                    "ws",
+                    "main.at",
+                    CONFIG_ORDINARY,
+                    vec![
+                        SessionSourceFile::new("main.at", 1, 1, ORD_MAIN_GOOD),
+                        SessionSourceFile::new("util.at", ver, 1, util_src),
+                    ],
+                );
+                let p_fresh = client.submit(&mut sess, &snap2).unwrap();
+                let s_out = client
+                    .complete(&mut sess, p_stale, &snap2, None, false)
+                    .unwrap();
+                assert!(matches!(
+                    s_out,
+                    CheckOutcome::Refused(ref r) if r.rc == 13
+                ));
+                stales += 1;
+                client
+                    .complete(&mut sess, p_fresh, &snap2, None, false)
+                    .unwrap()
+            } else {
+                client.check(&mut sess, &snap).unwrap()
+            };
+
+            let pub_res = match outcome {
+                CheckOutcome::Published(p) => p,
+                CheckOutcome::Refused(r) => panic!("round {round} refused unexpectedly: {r:?}"),
+            };
+            if expect_bad {
+                assert_eq!(pub_res.per_file_diags["util.at"].len(), 1);
+                assert_eq!(pub_res.per_file_diags["util.at"][0].slice, "nosuch");
+                // Hold historical bad diag; alternate explicit release vs Drop release.
+                let h = client.hold(&sess).unwrap();
+                let hist = client.read_hold(&h).unwrap();
+                assert_eq!(hist.diagnostics.len(), 1);
+                if round % 2 == 0 {
+                    assert!(matches!(
+                        h.release().unwrap(),
+                        ReleaseOutcome::RemoteReleased { .. }
+                    ));
+                    explicit_releases += 1;
+                } else {
+                    drop(h);
+                    drop_releases += 1;
+                }
+            } else {
+                assert_eq!(pub_res.per_file_counts.get("util.at"), Some(&0));
+                assert!(sess.publication().visible["util.at"].is_empty());
+            }
+        }
+
+        client.close_session(&mut sess).unwrap();
+        let final_stats = client.stats().unwrap();
+        assert!(
+            final_stats.is_zero_resources(),
+            "W4 leak before shutdown: {final_stats:?}"
+        );
+        let report = client.shutdown();
+        assert_eq!(report.exit_code, Some(0));
+        assert!(report.reaped_process_tree);
+        assert_eq!(report.confirmed_remote_releases, explicit_releases);
+        assert_eq!(report.drop_confirmed_releases, drop_releases);
+        assert_eq!(report.unreachable_remote_releases, 0);
+        assert_eq!(report.unreachable_remote_closes, 0);
+
+        let wall_ms = started.elapsed().as_millis();
+        eprintln!(
+            "p1475_v04 W4 C1 metrics: rounds=30 cancels={cancels} stales={stales} \
+             remote_ops={} remote_checks_executed={} bytes_sent={} bytes_received={} \
+             explicit_releases={explicit_releases} drop_releases={drop_releases} \
+             wall_ms={wall_ms} final_stats=zero(next_session={},next_hold={},next_gen={})",
+            report.remote_ops_sent,
+            report.remote_checks_executed,
+            report.bytes_sent,
+            report.bytes_received,
+            final_stats.next_session,
+            final_stats.next_hold,
+            final_stats.next_gen,
+        );
+
+        record_timing(
+            "p1475_v04_w4_30_rounds_resource_zero_and_c1_metrics",
             started,
         );
     }

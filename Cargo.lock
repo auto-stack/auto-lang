@@ -1162,6 +1162,7 @@ dependencies = [
  "auto-text-core",
  "auto-val",
  "auto-web-contract",
+ "blake3",
  "cap-fs-ext",
  "cap-std",
  "dirs 6.0.0",

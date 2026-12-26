@@ -22,6 +22,7 @@ auto-text-core = { path = "../auto-text-core" }
 auto-val = { path = "../auto-val", features = ["serde"] }
 auto-web-contract = { path = "../auto-web-contract", version = "=0.1.0" }
 
+blake3 = { workspace = true }
 cap-fs-ext = "4.0.3"
 cap-std = "4.0.3"
 dirs = { workspace = true }
