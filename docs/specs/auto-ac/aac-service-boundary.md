@@ -182,6 +182,14 @@ Spark compile-only 的原命令与未启用缓存行为保留。新增显式专�
 - **F/T 两层严格闭环**：层 F（`observe_frontend_sources`）仅载入 7 模块且零 `std.*` 依赖；层 T（`observe_tree_sources`）增载 `semantic_tree.at`（8 模块）并显式注入 `std.bytes` 与 `std.text`，核验 `build_child_index` 链接与叶节点 UTF-8 拼写，产出作者精确字节区间与直接调用目标（`FrontendSourceFacts`）送入中立查询服务。
 - **单向依赖与无执行授权上限**：查询服务不暴露 Rust 私有 AST 布局，不依赖上层执行器或 `auto-host-runtime`（L01–L04 零反向边，`aace-module-dependencies.py --check` 0 违规）；强制 `grants_execution_permit == false`、`ct_executed == false`，对 `ac.source.cte.*` 具名拒绝（`query.ct-execution-forbidden`）。剩余 Rust 核心解析/绑定/求解耦合（`parse_program_with` + `compile_scalar_product`）及 Gen0 AV 驱动编译边界已成文交 PLAN-1478 与 M7 承接。
 
+<a id="plan-1475-persistent-session-client"></a>
+### PLAN-1475 长驻会话中立客户端、连接代次与跨进程句柄生命期（2026-12-26）
+
+- **中立共享客户端库（`crates/auto-host-runtime/src/service_session.rs`）**：将 `M5PS/1` 长驻会话与 `M4PC/1` 单次检查协议收发、有界帧校验（长度、BLAKE3、尾标、重复/冲突键与重签错请求拦截）、进程组超时回收与 `auto.service-diagnostic/1` 投影提取至中立包 `auto-host-runtime`（仅新增 `blake3` 依赖，对 `ace-core`/`auto-lang-ace-host`/`ace-av`/UI/测试包保持零反向依赖，L01–L04 干净）。`tests/aac-syntax/examples/m5-host-session.rs` 委托该库并保留独立原始线帧对照；`crates/auto-host-runtime/examples/m6_session_consumer.rs` 提供仅依赖 `auto-host-runtime` 的最小独立 Rust 消费方。
+- **连接代次与私有构造句柄隔离**：每次新连接分配单调不可复用的本地 `connection_gen`。`SessionHandle`、`PendingCheck`、`ResultHold`、`RequestBinding` 与 `ConnectionInvalidation` 全部采用私有构造，禁止宿主以裸数值重建或跨连接/跨主体释放。服务重启后即使复用相同数值令牌，旧句柄在本地即以零远端调用拒绝；同活连接内跨主体释放由本地拦阻并经线协议确认服务端 `rc=21`。同一 `ResultHold` 的多个本地克隆在末次所有者显式 `release` 或 `Drop` 兜底时恰好发起一次远端 `release`，显式关闭后已持有的历史快照仍按原槽与原代可读，末次释放后旧读返 `rc=20`、重复释放返 `rc=22`。
+- **发布撤销、阻塞断连与资源终态**：分开 `submit`/`cancel`/`complete` 与同步 `check`，提交发布前重核快照与 `validate_correlation`；服务端前进但本地失配时置 `desynced` 禁止签发新持有并保留上次良品。取消先撤销本地发布资格并丢弃迟到帧；单线程服务端阻塞期间绝不虚报远端取消成功，超时/断连按 Unix 进程组回收整棵进程树、失效旧连接、区分已确认释放计数与不可达远端计数，并支持 `reconnect()` 干净重建。W4 30 轮连续编辑（含持有、迟到、取消）关闭前 `sessions/results/holds/refs/lines/bytes` 全归零且零残留子进程。
+- **组件两协议接受范围与外仓边界**：`1462 Panel`（`node Panel`）与 `UI-291` 最小 `widget Calendar` 事件实参发送均获 `M5PS/1`、`M4PC/1`、`M4CE/1` 同源接受；`UI-291` 完整 `CALENDAR_SRC`（含内联 `if` 表达式、`input (onchange: .Touch($event))` 与 `for cell in [3, 5]`）目前被锁定 1429 `age-component` 文法在 `M5PS/1` 拒绝（`CHECK syntax 50`/`rc=16`），已如实留档供生产方及 `UI-296` 跟踪。执行许可签发交 PLAN-1478，进程内反向调用交 PLAN-1476，`auto-ui` 生产宿主采用归外仓 `UI-294`～`296`。
+
 <a id="plan-1469-spark-gen1-foreign-admission"></a>
 ### PLAN-1469 Spark Gen1 显式只编译外部声明准入与受检 ABC（2026-12-26）
 

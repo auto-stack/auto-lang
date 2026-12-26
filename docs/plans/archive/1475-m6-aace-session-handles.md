@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1475
-status: executing
+status: archived
 feature_name: "M6 B3 · 长驻会话客户端、跨进程句柄与末次释放"
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-host-runtime]
-current_step: 0
+current_step: 6
 total_steps: 6
 ---
 
@@ -89,16 +89,16 @@ cargo t auto-host-runtime auto-ace-config ace-aac-frontend ace-aac-incremental
 
 确认后从当时已验 `master` 建 `$HOME/autostack/.wt/lang-1475/auto-lang`（`plan-1475-dev`），核对实际基面、锁与同级依赖。计划簿记留主检出。登记 `P=$HOME/autostack/plan-artifacts/plan-1475`，日志和夹具副本仅存此处。复审沿用同树冻结提交。合回 `master` 后按仓规核对输出、守卫和清理。
 
-- [ ] T-01 work · 核已归档输入、旧协议、两类前端及跨仓消费面，冻结 V-01～04 / AC-01～04。
-- [ ] T-02 work · 提取中立库，迁移原客户端和投影，保留独立帧对照，V-01 / AC-01。
-- [ ] T-03 work · 实现连接隔离、持有、显式释放与析构，V-02 / AC-02。
-- [ ] T-04 work · 补在途取消、断连、上界与 W4，交最小调用方，V-03/04 / AC-03/04。
-- [ ] T-05 review · 同树独立追查句柄构造、假取消、重启误认、泄漏、依赖与遗漏，复验全部 AC。
-- [ ] T-06 merge · 冻结复验，合回并沉淀 SD-01、清单与调用示例，交 1478、1476 和 UI 三案，归档清理。
+- [x] T-01 work · 核已归档输入、旧协议、两类前端及跨仓消费面，冻结 V-01～04 / AC-01～04。 [✅ 已完成]
+- [x] T-02 work · 提取中立库，迁移原客户端和投影，保留独立帧对照，V-01 / AC-01。 [✅ 已完成]
+- [x] T-03 work · 实现连接隔离、持有、显式释放与析构，V-02 / AC-02。 [✅ 已完成]
+- [x] T-04 work · 补在途取消、断连、上界与 W4，交最小调用方，V-03/04 / AC-03/04。 [✅ 已完成：`99994b2b57`]
+- [x] T-05 review · 同树独立追查句柄构造、假取消、重启误认、泄漏、依赖与遗漏，复验全部 AC。 [✅ 已完成：终审 `pass` `12ba082bb5`]
+- [x] T-06 merge · 冻结复验，合回并沉淀 SD-01、清单与调用示例，交 1478、1476 和 UI 三案，归档清理。 [✅ 已完成：`auto-host-runtime`(159)+`auto-ace-config`(1)+`ace-aac-frontend`(156)+`ace-aac-incremental`(41) `gate_passed=true`]
 
 ## 9. 复审记录
 
-`stage: new` · `PLAN-1475 r1` · `outcome: pass`（草案已备）· `next: work`（待确认）。尚未实施、实测或独立复审。确认时登记批准版本与提交，执行时记录首败、重放、命令及子项、排除项、分段耗时和证据摘要。复审逐条核 AC、遗漏、绕行、债务、格式与警告。合入前在冻结提交验证，主线批次按实际交付另核。
+- 独立复审终判 `pass`（`docs/reviews/plan-1475.md`，提交 `12ba082bb5`，0 阻断项）；详见 `docs/reports/plan-1475.md`。
 
 ## 10. 待澄清事项
 

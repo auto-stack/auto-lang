@@ -4,7 +4,7 @@
 
 **交给 M7 的成果是一份可逐项复建、替换和验收的服务清单。** 对每个必需服务，让最小 Auto 调用方和真实 Rust 宿主完成一次有可观察结果的调用，再证明拒绝、取消、重开和最后释放。M7 按 AAC、AAV、AA2R 各自的依赖领取。缺一项就标出受阻的消费者和重验条件。
 
-**当前进度**　M4 已合流，M5 有条件签收。[首批](#first) 1468～1471 已归档 4/4。[第二批](#services) 共 12 案：语言仓 B1 [1472](../../plans/archive/1472-m6-aace-gen1-foreign-execution.md) 与 B4a [1477](../../plans/archive/1477-m6-aace-query-services.md) 已归档（2/12），B3a 1475 复审中，其余各案按依赖推进。[第三批](#exit) C1～C3 保留交接条件，尚未取号。全期在 Spark Linux ARM64 从各仓 `master` 分专树，复审后合回本仓 `master`。`aace-dev` 只读，产品默认 RACE，AACE 显式启用。
+**当前进度**　M4 已合流，M5 有条件签收。[首批](#first) 1468～1471 已归档 4/4。[第二批](#services) 共 12 案：语言仓 B1 [1472](../../plans/archive/1472-m6-aace-gen1-foreign-execution.md)、B3a [1475](../../plans/archive/1475-m6-aace-session-handles.md)、B4a [1477](../../plans/archive/1477-m6-aace-query-services.md) 已归档（3/12），B2a 1473 与 B4b 1478 执行中，其余按依赖推进。[第三批](#exit) C1～C3 保留交接条件，尚未取号。全期在 Spark Linux ARM64 从各仓 `master` 分专树，复审后合回本仓 `master`。`aace-dev` 只读，产品默认 RACE，AACE 显式启用。
 
 **贯穿三批的两个用例**
 
@@ -50,7 +50,7 @@
 | B1 · [1472 Gen1 原生执行](../../plans/archive/1472-m6-aace-gen1-foreign-execution.md)（✅ 已归档，[报告](../../reports/plan-1472.md) · [复审](../../reviews/plan-1472.md)） | 1469 后已打通 Worker、Bridge、Native（`cdd9868cdf`/`7f214a3ebc`/`1c892d8c3b`） | 已交付 Spark `Mode::NativeObjects` 外部静态归档受检发射、零 TOCTOU BLAKE3+AArch64 校验、`ACE_GEN1_FOREIGN_APPROVAL` 包外审批与密封执行；双模式 9/9 `--exact <=6.52s` 实跑 1093 得 `9`/`0`/`5` 与直接 AC/AV 一致，错机器/同名换库/旧批准/自证/CT（0 外调）均执行前拒绝并保旧恢复；固定组 `ace-aac-bridge`(12/12)+`ace-aac-gen1`(53/53) 全绿 |
 | B2 · [1473 AAPCS64 三端对照](../../plans/1473-m6-aace-abi-parity.md) | 复用 1398/1403，T-01/02 可先备夹具，T-03 等 1472 | 直接 Rust、独立 C 与受检 Auto 对拍混合整浮点、HFA 和间接返回，分列 AV、直接 AC、A2R |
 | B2 · [1474 生成绑定与批量数据](../../plans/1474-m6-aace-bulk-bindings.md) | 接 1473，和 1479 协调 Native | 公开方法与具体类型、字符串、字节、切片、聚合、枚举、Option/Result 批量传输，写回失败回滚、panic 隔离、A2R L-05 |
-| B3 · [1475 会话与持有](../../plans/1475-m6-aace-session-handles.md) | 1458、1462、1468、1470 已交 | 共享 `M5PS/1` 客户端，验断连重启、跨主体、过期、取消、末次释放及 30 轮连续编辑 |
+| B3 · [1475 会话与持有](../../plans/archive/1475-m6-aace-session-handles.md)（✅ 已归档，[报告](../../reports/plan-1475.md) · [复审](../../reviews/plan-1475.md)） | 1458、1462、1468、1470 已交（`99994b2b57`/`12ba082bb5`） | 已交付 `auto-host-runtime::service_session` 中立 `M5PS/1` 客户端与独立消费者 `m6_session_consumer`，13/13 新例 `<=8.42s` 实测连接代次、私有构造句柄、重启令牌本地零远端拒、断连进程组回收、显式/`Drop` 末次释放及 W4 30 轮零泄漏；固定组 `auto-host-runtime`(159)+`auto-ace-config`(1)+`ace-aac-frontend`(156)+`ace-aac-incremental`(41) 全绿 |
 | B3 · [1476 进程内反向调用](../../plans/1476-m6-aace-inprocess-host.md) | 接 1475 与 1478 的真实许可 | Rust 进程内执行受检 Auto，验实例隔离、非标量全局、外来视图、复制回退、重入和 [1338](../../plans/archive/1338-ace-memory-safety-acceptance.md) 适用反例 |
 | B4 · [1477 前端与查询服务](../../plans/archive/1477-m6-aace-query-services.md)（✅ 已归档，[报告](../../reports/plan-1477.md) · [复审](../../reviews/plan-1477.md)） | 1441、1457、1464、1468、1470 已交（`9c56618ace`/`c218cb9e0b`） | 已交付 `m6_ft_adapter` 双档严格重开、中立 `auto.source-query-service/1` 服务与 `m6-query-services`（16/16 新例 `<=8.72s`），验证体/签名失效、单换调用目标真消费 F/T、5 子进程重开、取消保旧与 L01–L04 零倒置；固定组 `ace-semantics`(310)+`ace-aac-frontend`(156)+`ace-aac-incremental`(41) 与 `ace-source-cte`(55) 全绿 |
 | B4 · [1478 CT 调度与执行许可](../../plans/1478-m6-aace-ct-authority.md) | 等 1472、1475、1477 | 分离查询、调度、受检执行与冻结，按操作签发和撤权。运行期有真实效果，未授权 CT 含缓存与回调实际外调为零 |
