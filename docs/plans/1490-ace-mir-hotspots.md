@@ -79,6 +79,10 @@ Spark Linux ARM64，Rust 测试工具、Typed MIR、AArch64 ELF 符号及反汇�
 - **AC-04 · review** 独立核对 V-01～04、完整分母、热点归因与舍弃条件，重算排名并重放首选或否决样本。计时污染、错件与无证据推断均不通过。
 - **AC-05 · merge** 冻结提交复核受影响组并集、结论、归档和清理。1490 为十的倍数，按实际交付及最近 `covered_commit` 单独核 `cargo t all` 批量回归责任。
 
+### T-01 · 采样前登记
+
+专树 92c13c0069、auto-down ec81459e1b。以真实 43（81−38）直接 Gen1 编译中的文本长度查询 `mn_coll_str_len` → `ac_rt_text_scalars` 为待证热点，核 PID、调用点、受检 MIR，主指标为 gen1-observe 的 stages_ns.compile，不含 AV、Worker 及制备。目标为估算可省上限，零命中则否决。每臂至少 10 次，无探针交错 AB/BA，同源 A/A。门槛 M 为中位降 ≥10% 且超同指标噪声下限（两组相对差绝对值、各自相对 MAD 取最大），整链同后端改善超噪声，制备与峰值中位增幅各 ≤5%。五例、准确拒绝及八项事件各权重一，Worker 已含编译不再相加。时间与实际分配字节单列排名。优先同块、可证、真命中，按去重后可消除动态成本占实际总量估上限并扣分析重验。证据不明列缺口，零命中和已消除降级，F14、微例只作辅助。perf_event_paranoid=4，优先隔离观测自有子进程。
+
 ## 8. 执行步骤
 
 确认后从 Spark `master` 建 `~/autostack/.wt/lang-1490/auto-lang`，分支 `plan-1490-dev`。遵守[专树及证据规则](../design/strategy/v06-ace-performance-roadmap.md#workflow)，主检出仅记计划进度。

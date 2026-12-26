@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 0
+current_step: 1
 total_steps: 6
 ---
 
@@ -38,7 +38,7 @@ Spark Linux ARM64、Rust、Cranelift 0.126.2、regalloc2 0.13.5、AAPCS64、ELF�
 
 [总览](../specs/overview.md) · [专题 §2–3](../design/strategy/ace-cranelift-optimization.md) · [顺序](../design/strategy/v06-ace-performance-roadmap.md#order) · [服务边界](../specs/auto-ac/aac-service-boundary.md) · [认证](../specs/auto-ac/aac-certification.md) · [1449](../reports/plan-1449.md)
 
-- 规划快照 `master@595d7013f1`。仅获规划授权。确认且 1481 合回后限 `auto-lang` 专树，沿用其观察入口和样本。AACE 显式启用，`aace-dev` 只读。与 1472 核对 Worker、Linux 发射及现有 M6 消费差额，保留 CT、外部调用与宿主权限边界。
+- 规划快照 `master@595d7013f1`。规划时仅获规划授权。确认且 1481 合回后限 `auto-lang` 专树，沿用其观察入口和样本。AACE 显式启用，`aace-dev` 只读。与 1472 核对 Worker、Linux 发射及现有 M6 消费差额，保留 CT、外部调用与宿主权限边界。
 - `crates/native/src/emit.rs::make_isa_for_target` 指定 `none`，`make_isa_for_desc` 设 `is_pic=false`，分配器依赖库默认。`make_isa_speed` 固定 WinMsvc。`linux_lang.rs::build_stdlib_ac_linux_inner` 逐单元发射，另建平台支持件与包装器。此链当前没有接入[函数对象缓存](../specs/auto-ac/mir-native-cache.md)，接入归 1486。
 - `tests/aac-gen1/src/lib.rs::prepare_direct_debug` 的 `KeyInputs` 含源码、制备器、运行库和链接器，缺少独立的原生配置。`direct_ac.rs::requested_caps` 在构建闭包内读取，需核暖命中时的缩权行为。`prepared_cached_at` 与 `tests/aac-syntax/src/m4_checked_events.rs::compile_entry` 均按目录和预期模式复用成功与失败。
 - [1449 指南](../guides/gen1-build-modes.md)规定正式 v3 和两种模式。事件读取者独立核清单和 ELF，未读取完整工具及收据。`aac-cert` 两条 Gen1 入口只接受 v3 `release`。这些边界须分别验证。
@@ -87,11 +87,23 @@ cargo t ace-native ace-aac-gen1 ace-aac-bridge ace-aac-frontend
 - AC-03 · work　V-03/04 中每个实际读取者均有合法与拒绝证据，零误接纳、零越权执行，恢复后独立预期全符。结果和失败阶段可复查。
 - AC-04 · review / merge　独立复核前三项，通过冻结受影响并集和真实入口，排除、首败、重放与已有平台缺件分列。SD-01 与合入代码一致，归档和清理完成。
 
+### T-01 · 兼容表与冻结点（2026-12-26）
+
+用户确认的是 00e2119348 r1。1481 已交，选型仍归 1483。实核 `Cargo.lock` 的 cranelift-codegen 0.126.2 与 regalloc2 0.13.5。Gen1 函数路径为 direct_ac → linux_lang 的平台分支 → closures_lower → emit → ObjectModule。源级权限原在未命中闭包读取，原读者中有按目录和模式永久复用成功与错误者。修复覆盖两者；1472 外部调用、1479 异步端口、shim、wrapper、Bridge 的用户对象仍走各自原链。只在 Spark 专树开发与验证。
+
+| 制备与读者 | 接受 | 拒绝 |
+|---|---|---|
+| 普通制备及消费 | 省略与显式 debug 同键，直接 AC 新件记录默认配置和权限，普通历史 v3 按原合同。release 保留固定 rustc 参数 | 试验件、错模式、错工具、错清单、坏收据、被篡改的可执行件 |
+| 显式实验 | 独立子进程、同一制备器，调用方在目录外传入配置、键、ELF 及清单等身份，Worker 及事件读者各自重验。仅 debug，独立格式及键域 | 目录自证、错件、回退 v3、缺失、冲突、重复或未知关键字段、权限扩大或缺授权，不能在失败后改走普通准入 |
+| gen-next 和 aac-cert | 前者仍限正式路径，后者两个入口只接纳合规 v3 release | 实验件不晋级。认证另拒普通 debug、错优化级、两行及 A2R 对照 |
+
+V-01 冻结按实际 ObjectModule 的每函数目标与 flags 读回，全覆盖且注入真实单元错配。V-02 冻结 A 冷 → A 命中 → B 冷 → A 命中 → A 强冷及 §6 破坏恢复。V-03 同进程与跨进程复验 14、Counter 正反例、1093，拒绝时编译器调用零。V-04 核 gen-next 及两个认证入口、冻结未改代码的普通对照，冷热分报，限身份开销观测，无性能选型。
+
 ## 8. 执行步骤
 
 确认后从已验 `master` 建 `$HOME/autostack/.wt/lang-1482/auto-lang`（`plan-1482-dev`），登记 `P=$HOME/autostack/plan-artifacts/plan-1482`。主检出只作簿记，按任务号同步可用跟踪器。
 
-- [ ] T-01 work · 接 1481，核 §4 的生产与消费路径、权限读取时点和真实锁版本，在 §5 冻结兼容表与 V-01～04 预期，AC-01～03。
+- [✅] T-01 work · 接 1481，核 §4 的生产与消费路径、权限读取时点和真实锁版本，在 §5 冻结兼容表与 V-01～04 预期，AC-01～03。
 - [ ] T-02 work · 接 T-01，改 §5.1～2 的 `direct_ac.rs`、Native 构造和 `tests/aac-gen1/examples/gen1-cycle.rs`，验证 V-01、AC-01。
 - [ ] T-03 work · 接 T-02，接 `preparation_cache.rs`、`lib.rs`、Worker 和事件读取者，补换件与恢复用例，V-02/03、AC-02/03。
 - [ ] T-04 work · 接 T-03，跑 §6 命令和 V-01～04，核认证、M6 交点、默认开销与资源，提交专树，AC-01～03。
