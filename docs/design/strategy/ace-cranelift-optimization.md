@@ -1,6 +1,6 @@
 # ACE · 用 Cranelift 加快 Gen1 重建与开发验证
 
-2026-12-26 · v0.6 专题设计，[Spark 分案与共同验收](v06-ace-performance-roadmap.md#order)待确认，尚未实测。配套 [原生性能路线](auto-native-backend-evolution.md#ace-native-performance) · [Auto 中端](ace-middle-end-optimization.md) · [Gen1 构建指南](../../guides/gen1-build-modes.md)
+2026-12-26 · v0.6 专题设计，[Spark 分案与共同验收](v06-ace-performance-roadmap.md#order)已确认。[1481 基线](../../reports/plan-1481.md)已交，配置身份见[制备指南 §9](../../guides/gen1-build-modes.md#spark-identity)，性能选型归 1483。配套 [原生性能路线](auto-native-backend-evolution.md#ace-native-performance) · [Auto 中端](ace-middle-end-optimization.md) · [Gen1 构建指南](../../guides/gen1-build-modes.md)
 
 **首先回答一个问题。** 修改 AACE 之后，用哪种 Cranelift 配置能最早看到正确结果？同一份 Gen1 如果要运行整批回归，最省时间的配置可能不同。因此同时记录一次修改的等待时间、跑完整批的总时间和构建峰值内存。
 
@@ -21,13 +21,15 @@
 
 ## 2. 让配置到达真正的发射点
 
-| 层次 | 现有位置 | 拟做的改动与核对 |
+| 层次 | 现有位置 | 配置约束与核对 |
 |---|---|---|
-| Gen1 制备 | [prepare_gen1_with_options / prepare_direct_debug](../../../tests/aac-gen1/src/lib.rs) → [build_direct_ac](../../../tests/aac-gen1/src/direct_ac.rs) | 在选择直接 AC 时构造不可变的原生配置，保留原始对照。制备开始即绑定预期配置。 |
-| 受检单元 | [build_stdlib_ac_linux_for_target_traced](../../../crates/native/src/linux_lang.rs) → [units_from_checked_with_platform](../../../crates/native/src/closures_driver.rs) | 透传目标、配置与中端版本。前端、授权、运行库、错误通道、调用约定及资源预算保持不变。 |
-| 函数对象 | [emit_unit_elf_for / emit_admitted_for](../../../crates/native/src/closures_lower.rs) → [make_isa_for_target / make_isa_for_desc](../../../crates/native/src/emit.rs) | 在创建 ISA 时应用配置，从实际 ISA 读回优化级和分配器，检查每个实验单元。保留原入口的冻结默认值。`make_isa_speed` 固定为 WinMsvc，不能用它证明 Spark 采用了 `speed`。 |
+| Gen1 制备 | [prepare_gen1_with_options / prepare_direct_debug](../../../tests/aac-gen1/src/lib.rs) → [build_configured](../../../tests/aac-gen1/src/direct_ac.rs) | 在选择直接 AC 时构造不可变的原生配置，保留原始对照。制备开始即绑定预期配置。 |
+| 受检单元 | [build_stdlib_ac_linux_for_target_configured](../../../crates/native/src/linux_lang.rs) → [units_from_checked_with_platform](../../../crates/native/src/closures_driver.rs) | 透传目标、配置与中端版本。前端、授权、运行库、错误通道、调用约定及资源预算保持不变。 |
+| 函数对象 | [emit_unit_elf_for / emit_admitted_for](../../../crates/native/src/closures_lower.rs) → [make_isa_for_settings](../../../crates/native/src/emit.rs) | 在创建 ISA 时应用配置，从实际 ISA 读回优化级和分配器，检查每个实验单元。保留原入口的冻结默认值。`make_isa_speed` 固定为 WinMsvc，不能用它证明 Spark 采用了 `speed`。 |
 
 在首个正确性探针中故意让请求配置与发射配置不一致，要求在发布前失败。启动包装、平台 shim 和预制运行库的生产者另列，防止误把其中一个对象的属性当作全部函数的属性。
+
+1482 通过 [gen1_codegen](../../../crates/native/src/gen1_codegen.rs) 在制备之前冻结请求，发射时逐一读取 ObjectModule 所用 ISA。原来的可选计时侧账继续单独使用。无侧账也必须核对每个函数。
 
 ## 3. 缓存与兼容
 

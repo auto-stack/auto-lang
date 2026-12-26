@@ -71,18 +71,18 @@ export ACE_AAC1053_BRIDGE="$P/tools/ace-aac-bridge" ACE_AAC1053_WORKER="$P/tools
 
 `preparation.receipt.json` 记录同样字段、`cache_scope=gen1-compile-entry`、按模式区分的 `skipped_stages`、`generation_details`（`direct_ac` 或 `a2r`，含真实阶段、工具参数与 `rustc_invoked`/`a2r_invoked`）、`comparison_only`（对照侧为真）和原有的阶段计时/工具/收据字段。`tools.manifest` 前 6 行兼容不变，之后追加 `protocol`、`mode`、`compile_path`、`codegen_backend` 与 `compiler_key`。
 
-缓存条目按完整键隔离：`debug` 与 `release` 永不互命中（模式、路径、后端、ABI、参数、目标均在键内）；隐式与显式 `debug` 其余输入相同即同键复用。改制备器、后端/链接器身份、优化参数、运行库或源码闭包均换键。仅替换 Bridge 或 Worker 不改变编译器键：每轮都重新校验其摘要/协议并重写本轮 `tools.manifest`（沿用已验编译器）。消费侧还核 `release` 有效参数必须含固定 `opt-level=3` 与断言/溢出检查，`debug` 不得记录 rustc 代码生成参数。旧格式（`format=gen1-compile-manifest/2` 或两行清单）及 `baseline-a2r` 清单不能冒充任一公开模式。命中轮顶层收据不含 `generation_details`（本轮未生成），其产出轮的完整明细在 `produced_by.receipt` 中。
+缓存条目按完整键隔离：`debug` 与 `release` 永不互命中（模式、路径、后端、ABI、参数、目标均在键内）；隐式与显式 `debug` 其余输入相同即同键复用。改制备器、后端/链接器身份、优化参数、运行库或源码闭包均换键。仅替换 Bridge 或 Worker 不改变编译器键：每轮都重新校验其摘要/协议并重写本轮 `tools.manifest`（沿用已验编译器）。消费侧还核 `release` 有效参数必须含固定 `opt-level=3` 与断言/溢出检查，`debug` 不得记录 rustc 代码生成参数。旧格式（`format=gen1-compile-manifest/2` 或两行清单）及 `baseline-a2r` 清单不能冒充任一公开模式。命中轮顶层收据不含 `generation_details`（本轮未生成），其产出轮的完整明细在 `produced_by.generation_details` 中。
 
 ## 5. 消费准入与失败恢复
 
 消费前在各自边界校验实际工具、来源、收据与预期模式，不在运行时隐含重建：
 
-- `prepared_compile()` / `prepared_worker()` / `prepared_bridge()` / `admit_compile_from()`（及显式 `admit_compile_from_with_mode`）：读取 v3 清单，拒绝旧/非公开模式，核对模式对应的 `compile_path`/`codegen_backend`/`backend`/`purpose`/`target`/`abi`/前端与实现轴、当前源码指纹；读回可执行件验证 ARM64 ELF 与摘要；交叉核对 `preparation.receipt.json` 的全部绑定字段与 `effective_rustc_args`；再经 `validate_tools_dir` 校验 `tools.manifest` 的模式/键/协议/桥与 Worker 摘要。进程内缓存以（目录、预期模式）为键，前一次目录不能冒充当前组合。
+- `prepared_compile()` / `prepared_worker()` / `prepared_bridge()` / `admit_compile_from()`（及显式 `admit_compile_from_with_mode`）：读取 v3 清单，拒绝旧/非公开模式，核对模式对应的 `compile_path`/`codegen_backend`/`backend`/`purpose`/`target`/`abi`/前端与实现轴、当前源码指纹；读回可执行件验证 ARM64 ELF 与摘要；交叉核对 `preparation.receipt.json` 的全部绑定字段与 `effective_rustc_args`；再经 `validate_tools_dir` 校验 `tools.manifest` 的模式/键/协议/桥与 Worker 摘要。进程内只复用路径，每次都重验当前制备件。
 - `gen1-worker` 在启动编译前调用同一准入；请求可用可选 `"mode":"debug|release"` 或环境 `ACE_GEN1_MODE` 指定预期模式，失配以 `gen1.preparation` 拒绝且不启动编译器/不留下工作区。
-- `m4_checked_events::compile_entry` 独立复核 v3 模式清单、公开模式、路径/后端/purpose/目标/ABI 一致与可执行件摘要，并以（目录、预期模式）缓存；它不依赖 Gen1 套件，不读收据/工具清单，也不在本模块重算当前源码指纹（完整链路由 Gen1 准入与事件测试入口另行核验）。
+- `m4_checked_events::compile_entry` 独立复核 v3 模式清单、公开模式、路径/后端/purpose/目标/ABI 一致与可执行件摘要，新增原生件同时核对实际请求和生产收据。它不依赖 Gen1 套件，不在本模块重算源码指纹（完整链路由 Gen1 准入与事件测试入口另行核验）。
 - `gen-next` 经 `admit_compile_from`（已完整校验清单/收据/工具）后继续校验 tools 桥；`aac-cert` 的 `evaluate` 与 `emit-cs --gen gen1` 两条 Gen1 读取路径都走 `admit_compile_from_with_mode(..., Release)` 全链准入，并要求 v3 与 `release` 模式，显式拒绝 `debug`（`preparation.mode`：不授予自举认证资格）、`baseline-a2r` 与旧两行清单；Gen2/Gen3 清单读取保持原行为。
 
-预期模式由消费者通过 `ACE_GEN1_MODE`（或 Worker 请求 `mode`）指定；未指定时只接受清单声明的两种公开模式之一，仍逐字段验证。`prepared_*` 在同一进程切换目录/预期模式时重新准入并分别缓存。
+预期模式由消费者通过 `ACE_GEN1_MODE`（或 Worker 请求 `mode`）指定；未指定时只接受清单声明的两种公开模式之一，仍逐字段验证。`prepared_*` 与事件入口均不缓存准入结果或失败。独立实验格式见 [§9](#spark-identity)。
 
 失败与恢复行为：
 
@@ -90,7 +90,7 @@ export ACE_AAC1053_BRIDGE="$P/tools/ace-aac-bridge" ACE_AAC1053_WORKER="$P/tools
 - 失败后显式选择上一良品：直接把 `AAC1053_GEN1_DIR` 指回旧目录（或显式 `admit_compile_from_with_mode(old, ...)`）成功；不自动替换、不用回退结果覆盖首次失败记录。
 - 强制冷建 `--cold` 跳过命中重建；对照件 `baseline-a2r` 被所有正常消费者拒绝，不能作为失败回退。
 
-定向单元/集成测试覆盖：模式解析与 CLI 拒绝、缺工具报错、同一模式/跨模式键隔离、显式/隐式 debug 复用、单字段清单/收据/工具篡改拒绝、进程内缓存按目录/模式键、Worker 跨进程拒绝与恢复、取消/重试/显式回退、缓存条目损坏重建。`tests/aac-gen1/src/mode_diff.rs` 预列可忽略非语义字段（路径、准备键、时间、提交、ELF 哈希等），对位置偏移、错误 ABC、错误结果、报告差异逐项报 `DiffFinding`，并有变异控制单测。
+定向单元/集成测试覆盖：模式解析与 CLI 拒绝、缺工具报错、同一模式/跨模式键隔离、显式/隐式 debug 复用、单字段清单/收据/工具篡改拒绝、同路径重新准入、Worker 跨进程拒绝与恢复、取消/重试/显式回退、缓存条目损坏重建。`tests/aac-gen1/src/mode_diff.rs` 预列可忽略非语义字段（路径、准备键、时间、提交、ELF 哈希等），对位置偏移、错误 ABC、错误结果、报告差异逐项报 `DiffFinding`，并有变异控制单测。
 
 ## 6. 验证与计时（Spark Linux ARM64，PLAN-1449 T-04）
 
@@ -180,3 +180,24 @@ python3 -B tests/aac-gen1/examples/gen1-cycle/summary.py "$P/cycle" > "$P/stats.
 - 完整汇总给出 n、P50、P90、最小、最大。P90 取升序第 `n−floor(n/10)` 项。两组中位差、P90 差、配对差和各组中位绝对偏差用于辨别噪声，保留所有有效样本。原始数据随计划清理，复测须用当前专树重新制备。阈值和历史结果见[专项路线](../design/strategy/v06-ace-performance-roadmap.md#gates)与本案报告。
 
 本入口不改变公开模式、制备清单、Worker 协议与认证。普通固定组不会自动执行计量。
+
+<a id="spark-identity"></a>
+
+## 9. Spark 配置身份实验（PLAN-1482）
+
+沿用 §2 的运行库、工具和环境。独占 Spark 计量窗口，在干净的计划专树选一个从未存在过的目录。不要把 `ACE_GEN1_EXPERIMENT_EXPECT` 留在普通制备或验证的环境中。
+
+~~~bash
+cargo build --offline --locked --release -p ace-aac-gen1-conformance --example gen1-cycle
+(ulimit -s 32768 && target/release/examples/gen1-cycle --suite identity --root "$P/identity")
+~~~
+
+驱动复用 §8 的计量、Worker、独立 AV 与项目样本。先按同根 A 冷、A 命中、B 冷、A 重开命中、A 强冷验证 `none + backtracking` 与 `speed + backtracking`。检查同一目录的交换与修复、缺权限、缓存损坏、进程取消、并发和读回错误。错误参数可能早于首次有效内存采样退出，单列为拒绝见证。成功时目录有 `complete`，每条记录保留来源及计时。选择配置须另做交错同源对照。
+
+| 读取场合 | 允许的制备件 | 调用方义务 |
+|---|---|---|
+| 普通 Spark | 公开 v3 debug、release | 沿用 §3。普通新 debug 的 `ac1-` 键和原生摘要随制备件一起重验。历史 v3 不能带被截断的新身份 |
+| 实验驱动、Worker 和事件 | 仅独立实验格式的 debug | 从制备进程的返回值保留 `pin`，在目录之外按配置和调用轮绑定。只给对应测试子进程传 `ACE_GEN1_EXPERIMENT_EXPECT`，禁止从待验目录生成预期 |
+| 跨代及认证 | `gen-next` 仅正式件，两个认证入口仅 v3 release | 实验件、两行清单和对照件都没有认证资格 |
+
+新直接 AC 件在 `native_config` 中保存有效 ISA 及请求权限。在 `generation_details.direct_ac.stage_trace.isa_readback` 中查实际函数数、符号和摘要。命中时从 `produced_by` 下取同一路径。正式制备 CLI 未增加优化级或寄存器分配器选项。详情见[服务边界](../specs/auto-ac/aac-service-boundary.md)。
