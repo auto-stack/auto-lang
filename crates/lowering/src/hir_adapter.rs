@@ -1539,7 +1539,7 @@ fn lower_function_closures_unit_with(
                 return Err(AdapterError::uns(
                     "lower.function-kind",
                     "closures source units currently require free functions only".to_string(),
-                ))
+                ));
             }
         }
     }
