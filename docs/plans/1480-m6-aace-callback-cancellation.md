@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1480
-status: drafting
+status: executing
 feature_name: "M6 B5 · 回调租约、有限等待与语言级取消"
 author: [Codex]
 created_at: 2026-12-26
