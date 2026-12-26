@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1495
-status: drafting
+status: executing
 feature_name: "M6 C3 · Spark 联合冻结、统一签收清单与 v0.6-M6 收口"
 author: [Antigravity]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-abi, auto-av, auto-a2r, auto-ui]
-current_step: 0
+current_step: 1
 total_steps: 6
 ---
 

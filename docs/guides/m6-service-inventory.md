@@ -290,7 +290,7 @@ target/debug/examples/m6-async-probe run --root "$P/static" --out "$P/run"
 
 ## 5. 四类成本对照样本与预算依据（AC-03）
 
-> **声明**：本节仅冻结可重放输入、结果判据、量测维度与预算来源/待决门槛，**不作任何性能达标宣称**。所有正式压力/规模门禁遵循 `cargo t ace-perf` 独立安排；C1 执行比较前须先由性能负责人确认所有标注“待确认上界”的门槛，禁止看完候选数据后再挑门槛。
+> **声明**：本节冻结可重放输入、结果判据、量测维度与预算来源/待决门槛。**C1 实测结果已由 `PLAN-1493`（`3afb522a7b` / 独立复审 `eb4312d284`）完成落盘**，完整同工作量先核等价再比成本的数据、两次独立实跑对照与 22 项诚实预算判定（5 `MET`、8 `SUGGESTED_PENDING_CONFIRMATION`、9 `OVER_BUDGET`，0 翻转）见 [m6-workload-cost-comparison.md](m6-workload-cost-comparison.md) 与 [PLAN-1493 报告](../reports/plan-1493.md)。所有正式压力/规模门禁仍遵循 `cargo t ace-perf` 独立安排，超预算项如实标注不改门槛。
 
 ### 5.1 冻结输入摘要（`master@94d10faf0e`）
 

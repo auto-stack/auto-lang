@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1493
-status: executing
+status: archived
 feature_name: "M6 C1 · 冻结四类同工作量成本对照与预算实测"
 author: [Antigravity]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-abi, auto-av, auto-a2r]
-current_step: 0
+current_step: 6
 total_steps: 6
 ---
 
@@ -76,13 +76,14 @@ python3 -B scripts/test_m6_c1_workload_cost.py
 
 ## 8. 执行步骤
 
-- [ ] T-01 work · 核服务清单 §5 四类冻结输入与既有工具入口，固化制备与等价性断言。
-- [ ] T-02 work · 实现 `scripts/m6_c1_workload_cost.py` 与 `scripts/test_m6_c1_workload_cost.py` 覆盖 W1～W4 与输出篡改负控。
-- [ ] T-03 work · 在 Spark ARM64 实跑全部四类冻结对照，产出 `$P/run/c1-report.json` 并编写 `docs/guides/m6-workload-cost-comparison.md`。
-- [ ] T-04 work · 复核全部数字、预算诚实状态、资源归零与脚本自测，提交专树。
-- [ ] T-05 review · 同树独立复跑 `m6_c1_workload_cost.py` 与 `test_m6_c1_workload_cost.py`，核对全部等价断言、数字来源与无虚报。
-- [ ] T-06 merge · 冻结复验，合回 `master`，发布报告、更新路线图与清单、归档清理。
+- [x] T-01 work · 核服务清单 §5 四类冻结输入与既有工具入口，固化制备与等价性断言。
+- [x] T-02 work · 实现 `scripts/m6_c1_workload_cost.py` 与 `scripts/test_m6_c1_workload_cost.py` 覆盖 W1～W4 与输出篡改负控。
+- [x] T-03 work · 在 Spark ARM64 实跑全部四类冻结对照，产出 `$P/run/c1-report.json` 并编写 `docs/guides/m6-workload-cost-comparison.md`。
+- [x] T-04 work · 复核全部数字、预算诚实状态、资源归零与脚本自测，提交专树。
+- [x] T-05 review · 同树独立复跑 `m6_c1_workload_cost.py` 与 `test_m6_c1_workload_cost.py`，核对全部等价断言、数字来源与无虚报。
+- [x] T-06 merge · 冻结复验，合回 `master`，发布报告、更新路线图与清单、归档清理。
 
 ## 9. 复审记录
 
-`stage: new` · `PLAN-1493 r1` · `outcome: pass` · `next: work`。
+- `stage: new` · `PLAN-1493 r1` · `outcome: pass` · `next: work`。
+- `stage: final` · `PLAN-1493 r1` · `reviewed_commit: b48c040355`（变基合入 `3afb522a7b` / `eb4312d284`）· `outcome: pass` · [复审记录](../reviews/plan-1493.md) · [交付报告](../reports/plan-1493.md)。
