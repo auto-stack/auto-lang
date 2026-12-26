@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1474
-status: executing
+status: archived
 feature_name: "M6 B2 · Rust 生成绑定、批量数据与 A2R 资源终态"
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-abi/resource-and-callback-bridge.md
 new_spec_components: []
 touched_goals: []
 affects: [auto-abi, auto-av, auto-native, auto-a2r]
-current_step: 0
+current_step: 6
 total_steps: 6
 ---
 
@@ -87,16 +87,19 @@ cargo test --offline --locked -p ace-a2x-rust --test a2r_rich_foreign_bridge_125
 
 确认并接收 1473 后从 `master` 建 `$HOME/autostack/.wt/lang-1474/auto-lang`（`plan-1474-dev`），登记 `$HOME/autostack/plan-artifacts/plan-1474`。计划簿记留主检出，按任务号同步可用跟踪器。
 
-- [ ] T-01 work · 核 1473 与 SVC-11/12，新增准备器、夹具和三端驱动，固定原始结果及首败，V-01～03、AC-01～03。
-- [ ] T-02 work · 接 T-01，补公开方法与具体类型生成适配、身份核对与批量传输，V-01、AC-01。
-- [ ] T-03 work · 接 T-02，核 AV、Native 与 A2R 的失败写回和隔离，补对应缺口，V-02、AC-02。
-- [ ] T-04 work · 接 T-03，补 A2R 结构化返回与句柄析构，重放 V-01～04、AC-01～03。
-- [ ] T-05 review · 接 T-04，同树独立检查 AC-01～04，复核先写后错、消费及早退析构。
-- [ ] T-06 merge · 接独立通过，冻结 V-04、合回主线、沉淀规范与报告、归档、守卫清理，AC-04。
+- [x] T-01 work · 核 1473 与 SVC-11/12，新增准备器、夹具和三端驱动，固定原始结果及首败，V-01～03、AC-01～03。
+- [x] T-02 work · 接 T-01，补公开方法与具体类型生成适配、身份核对与批量传输，V-01、AC-01。
+- [x] T-03 work · 接 T-02，核 AV、Native 与 A2R 的失败写回和隔离，补对应缺口，V-02、AC-02。
+- [x] T-04 work · 接 T-03，补 A2R 结构化返回与句柄析构，重放 V-01～04、AC-01～03。
+- [x] T-05 review · 接 T-04，同树独立检查 AC-01～04，复核先写后错、消费及早退析构。
+- [x] T-06 merge · 接独立通过，冻结 V-04、合回主线、沉淀规范与报告、归档、守卫清理，AC-04。
 
 ## 9. 复审记录
 
-`stage: new` · `PLAN-1474 r1` · `outcome: pass`（草案已备）· `next: work`（待确认）。未实施、未实测、未复审。确认时登记批准快照。后续记录首败、重放、计数、排除、分段耗时、告警、遗漏与债务，批次另核。
+- `stage: new` · `PLAN-1474 r1` · `outcome: pass`（草案已备）。
+- `stage: review`（R1）· 冻结提交 `7530d479bf` · `outcome: needs_fix`（`7de4818410`）：阻断项 `F-01`（`m6_bulk_bindings.py` 缺 `ld.lld` 自动解析与宽泛负控断言）与 `F-02`（`List` 65536 上限标注与 A2R `> 1 MiB` / 非法 UTF-8 / panic 回滚直测缺口）。
+- `stage: review`（R2）· 冻结修复提交 `b8d3fbfa76` · `outcome: pass`（`9dd294deec`，[plan-1474.md](../reviews/plan-1474.md)）：`F-01`/`F-02` 全部闭环，`env -u ACE_LINUX_ELF_LINKER python3 -B scripts/m6_bulk_bindings.py` 通过，`a2r_rich_foreign_bridge_1250` 4/4（`0.17s`～`1.51s <= 10.000s`），1473 交点 14/14 通过，`rustfmt` 与告警清零。
+- `stage: merge` · 变基主线（`git range-diff` 4/4 精确 `=`：`10e95cdebc`/`114caa43f9`/`91f21aad73`/`4c3ee27774`），冻结固定组并集 `auto-bindgen`(49)+`ace-foreign-contract`(72)+`ace-spark-av`(4)+`ace-spark-a2r`(19) `gate_passed=true`（`86.159s`），Spark 显式目标与 `aace-module-dependencies.py --check` 全绿，`--ff-only` 合回 `master` 并沉淀 SD-01～SD-03、[报告](../reports/plan-1474.md)、清单与归档清理。
 
 ## 10. 待澄清事项
 

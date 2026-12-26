@@ -35,3 +35,12 @@
 ## 边界
 
 图形 W3 与 Linux 专用验证按原 owner（1074/1103/1076/1077、1063）；AutoMan 自有入口由其 owner 接收；v0.5 接管=1117。
+
+<a id="plan-1474-a2r-sync-generated-bridge"></a>
+## Spark ARM64 同步生成桥、结构化返回与 RAII 句柄（PLAN-1474，2026-12-26）
+
+在 Spark Linux ARM64（`aarch64-unknown-linux-gnu`）上，A2R 语言通道生成桥（`crates/a2x-rust/src/{foreign_bridge,lower_coll}.rs`、`crates/a2x-core/src/semantic_view.rs`、`crates/core/src/source/resolve.rs`）已突破 967 窄域并经真实生成 Rust 调用方实测验收：
+
+- **名义 RAII 句柄与精确 1× 析构**：`Ty::ExternHandle` 生成非 `Copy`/非 `Clone` 名义包装类型 `A2xHandle_<Name>`（内部 `raw: i64` 私有，不向宿主暴露裸句柄整数），`Drop` 精确调用声明的 `drop_symbol`，提供 `from_raw_nonnull`、`borrow_raw` 与 `into_raw_consume`；配合 `moved_locals` 追踪与 `resolve_propagate` 修复，覆盖正常退出、提前返回、`.?` 错误传播、消费移交与借用退出，实测 `created == drops == 6, live == 0`；错句柄类型（`source.type-mismatch`）、消费后再用（`source.handle-use-after-move`）及非可选空句柄（`AutoTrap::Foreign(-2147483644)`）均严格拒绝，且不误拒 `Ok(0)`/`Some(0)`。
+- **同步 `ResultI32` / `Option` 与批量防线**：保留非异步 `StructuredReturn::ResultI32`（`Ok(0)`/`Err(-7)`），补齐同步 `StructuredReturn::Option`（含 `Some(0)`/`None` 与 `Option<TypedHandle>`）；生成桥对 `CEnum`（`-2147483643`）、`> 1 MiB` `TypedSlice`（`-2147483646`，0 派发）、非法 UTF-8 `OwnedStr`（`-2` + `BufGuard` 1× 释放且不提交可写切片）及 Rust shim `f0_panic_flag()`（`-2147483642` + 保留 `[3, 5, 8]`）全部经真实 `rustc` 实跑验证。
+- **离线重建输入与未验范围**：保留 `ResKind::Rec` 旧车道具名拒（`a2r.foreign-unsupported`）；异步回调与取消（L-04/L-06）归 PLAN-1480，换目录离线工程复建与删依赖负控归 C2。

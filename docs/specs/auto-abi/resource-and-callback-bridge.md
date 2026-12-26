@@ -165,3 +165,12 @@ AV 在 AAPCS64 和 SysV AMD64 上沿用下文的租约和完成协议。Spark �
   - 实测经受检 Auto 模块完成 `""`（0B）→ `"A中😀\0"`（9B：`41 e4 b8 ad f0 9f 98 80 00`）→ 覆盖写入，并与独立 Rust 值逐字节一致。
 - **候选取样与七类 1338 注入负控原子回滚**：每次派发通过 `ProgramSnapshot::preview_global_update` 在候选副本中求值并预检结果快照，仅在撤权与代次复核通过后执行不可失败的 `prepared.commit()`。逐项注入字节预算差一字节（`8 < 9`）、AV/宿主分配失败、非法 UTF-8/无效视图、回调重入、可捕获 panic（不跨 ABI 展开）、执行中撤权及关停后迟到/换代旧票，均在预期阶段拒绝且不污染已提交全局状态与已签发只读持有；恢复授权或重开后可立即恢复正常派发。
 - **优雅关停与 W4 零残留**：`shutdown()` 先阻断新派发、待在途租约退出后按持有关系释放实例；关停前取得的只读 `OwnedServiceStr` 存活至末次释放且不可再派发。W4 同源 30 轮（60 次进程内派发、5 次回滚、2 次实例替换、10 次转移、10 次复制、20 次释放、0 次外部进程启动）结束后，活实例、在途租约、活动视图、拥有字节与 AV `StrArena` 活缓冲全部归零。跨线程回调租约与异步取消归 PLAN-1480。
+
+<a id="plan-1474-spark-bulk-bindings"></a>
+## PLAN-1474 Spark ARM64 批量数据生成适配、失败写回与 Panic 隔离（2026-12-26）
+
+在 Spark Linux ARM64（`aarch64-unknown-linux-gnu` / AAPCS64）上针对同源 Rust provider 的公开方法与具体类型实例（`impl BatchConfig`）确立同步批量数据传输、失败原子回滚与 panic 隔离合同：
+
+- **确定性生成适配与零派发准入**：经 `auto-bindgen::rust_auto_import::import_rust_auto_for_crate`（`allow_unsafe = false`）从公开方法与具体类型生成显式 shim 与声明，两次独立生成在 `shim.rs`、`manual.json`、`manifest.json`、`report.json` 上逐字节一致；未知/不安全形态（泛型、`unsafe fn`、裸指针、元组返回）具名跳过，禁止手改生成物或静默放宽能力。换库（`foreign.artifact`）、旧声明（`foreign.prepared`）与缺能力（`source.foreign-capability`）均在 AV、Direct AC、A2R 三端派发前拒绝，provider 调用计数恒为 `0`，合法恢复后立即重开可用。
+- **三端批量视图、边界校验与原子回滚**：`ManualManifest::validate` 与 `linux_scalar::Frame::pack` 开放 `ResourceSig::is_aapcs64_sync_bulk_or_resource()`（`ViewText`/`ViewBytes`/`TypedSlice`/`OutBytes`/`OwnedStr`/`OwnedBytes`/`CEnum`/`TypedHandle`/`RecPtr`/`StructuredReturn::{ResultI32, Option}`）。三端与直接 Rust 在 `"A中😀\0"`（9B）、空值、`[0x00, 0xFF, 0x7A, 0x00]`、有序 `BatchRecord` 切片（3 元素单批仅发起 **1 次**业务调用）与枚举上输出完全一致。`CEnum` 未知判别值（`foreign.enum`）、非法 UTF-8（`foreign.utf8`）及 `> 1 MiB` `TypedSlice`（AV `foreign.call-bytes` / A2R `AutoTrap::Foreign(-2147483646)`，0 次派发）均在派发前拒绝。可写切片 `[3, 5, 8]` 采用私有副本暂存，仅完整成功时一次写回 `[4, 6, 9]`；先写后返 `Err(-7)`、非法 UTF-8 返回或可捕获 panic 时严格保留 `[3, 5, 8]`，后续合法调用正常提交。
+- **Panic 隔离分层诚实边界**：`panic=unwind` 在生成 shim 内通过 `catch_unwind` + `f0_panic_flag()` 捕获，不跨 ABI 展开且不提交局部写回（AV 报 `foreign.panic`、A2R 经 `a2x_take_rust_panic_flag()` 返 `AutoTrap::Foreign(-2147483642)`）；`panic=abort` 绝不宣称进程内捕获（`caught_in_process: false`），由隔离运行子进程终态（`SIGABRT`, `-6`）与干净重开实证恢复。
