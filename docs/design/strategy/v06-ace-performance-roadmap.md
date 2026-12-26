@@ -29,7 +29,7 @@
 
 | 优先级与计划 | 前置 | 独立出口 |
 |---|---|---|
-| P0 · [1481 同源基线](../../plans/1481-ace-spark-gen1-baseline.md) | M4 合流、M5 候选已交 | 锁定工作负载和噪声，拆到机器码、对象、链接和消费，冻结判据 |
+| P0 · [1481 同源基线，已交付](../../plans/archive/1481-ace-spark-gen1-baseline.md) | M4 合流、M5 候选已交 | [计量和独立复验已交](../../reports/plan-1481.md)，基线限于当次提交，后续按 §4 重新对照 |
 | P0 · [1482 配置及缓存身份](../../plans/1482-ace-cranelift-config-identity.md) | 1481 | 真实 ISA 读回，错配、缩权、恢复与认证边界 |
 | P0 · [1483 配置对照](../../plans/1483-ace-cranelift-config-trials.md) | 1482 | 三组单因素实测，必要时第四组，分别判短迭代与批量 |
 | P1 · [1484 降级与扫描](../../plans/1484-ace-unit-lowering-reuse.md) | 1483 | 固定工作集，量索引、重复扫描与深拷贝 |

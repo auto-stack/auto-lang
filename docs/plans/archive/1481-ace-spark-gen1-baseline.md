@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1481
-status: reviewed
+status: archived
 feature_name: ace-spark-gen1-baseline
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary, auto-ac/aac-hosted-profile]
-current_step: 5
+current_step: 6
 total_steps: 6
 ---
 
@@ -37,11 +37,11 @@ Rust workspace、Cranelift 0.126.2 / regalloc2 0.13.5、AArch64 ELF、LLD、Linu
 
 ## 4. 需求分析与背景调查
 
-[专项路线与依赖](../design/strategy/v06-ace-performance-roadmap.md#order) · [测量约定](../design/strategy/v06-ace-performance-roadmap.md#measure) · [Cranelift 专题](../design/strategy/ace-cranelift-optimization.md) · [仓库总览](../specs/overview.md) · [Gen1 交付合同](../specs/auto-ac/aac-service-boundary.md)。代码审计基面 `master@595d7013f1`，仅本仓 Spark Linux ARM64。生产默认 RACE，显式 AACE。M6 同文件改动串行对齐，不改变 M6～M8.5 签收或现有认证。
+[专项路线与依赖](../../design/strategy/v06-ace-performance-roadmap.md#order) · [测量约定](../../design/strategy/v06-ace-performance-roadmap.md#measure) · [Cranelift 专题](../../design/strategy/ace-cranelift-optimization.md) · [仓库总览](../../specs/overview.md) · [Gen1 交付合同](../../specs/auto-ac/aac-service-boundary.md)。代码审计基面 `master@595d7013f1`，仅本仓 Spark Linux ARM64。生产默认 RACE，显式 AACE。M6 同文件改动串行对齐，不改变 M6～M8.5 签收或现有认证。
 
-- [审计表](../design/strategy/v06-ace-performance-roadmap.md#audit)分列 1448 探针、[1449 指南 §6](../guides/gen1-build-modes.md)、1455 和 1467。前置已交。22.04 / 68.85 s 为历史强冷中位。17.226 / 72.333 s 是 M5 候选复建，均不能代替当期结果。
+- [审计表](../../design/strategy/v06-ace-performance-roadmap.md#audit)分列 1448 探针、[1449 指南 §6](../../guides/gen1-build-modes.md)、1455 和 1467。前置已交。22.04 / 68.85 s 为历史强冷中位。17.226 / 72.333 s 是 M5 候选复建，均不能代替当期结果。
 - `tests/aac-gen1/src/lib.rs::prepare_direct_debug` 用 `a2r_emit_ms` 记四段合计。`direct_ac.rs::build_direct_ac` 的 `lower_emit_link` 覆盖子段。`tests/aac-syntax/src/native.rs` 嵌入模块。只计修改后的制备命令会漏算 Cargo、工具重装与首次验证。
-- [Design 78 §2.2](../design/78-v06-aace-and-product-architecture.md#m4-gen1)与[后端路线 §5.4](../design/strategy/auto-native-backend-evolution.md#ace-perf-metrics)要求实际路径。`gen1-worker.rs` 在 Spark 明拒工程请求。工程到事件、Worker 单文件到原生结果、直接 AC 工程到 ELF 各报实际覆盖。
+- [Design 78 §2.2](../../design/78-v06-aace-and-product-architecture.md#m4-gen1)与[后端路线 §5.4](../../design/strategy/auto-native-backend-evolution.md#ace-perf-metrics)要求实际路径。`gen1-worker.rs` 在 Spark 明拒工程请求。工程到事件、Worker 单文件到原生结果、直接 AC 工程到 ELF 各报实际覆盖。
 
 ## 5. 详细设计
 
@@ -49,7 +49,7 @@ Rust workspace、Cranelift 0.126.2 / regalloc2 0.13.5、AArch64 ELF、LLD、Linu
 2. **真实编辑。** 对 `aac/semantics/numeric_literal.at::radix_digit` 的十进制分支做等价函数体修改，如把 `c - 48` 拆成局部值再赋给 `value`。证明该分支被 `81 - 38` 触发、输入和原始 MIR 已变。若降级后完全相同，先换可观察的等价控制流改写并重新冻结。每轮从已核的相同初态出发，在独立缓存根预热原版，编辑版首次制备必须未命中。分开测撤销命中与已见编辑重放，不能反复 A↔B 只计双命中。每次编辑和撤销均从写入前开始，计受影响制备器、Worker 等重编与重新装配。新进程核源码指纹、实际 ELF 与返回 43 或 `missing_name` 的准确拒绝。另以隔离夹具变更 `semantic_driver.at::diagnostic_name` 的诊断标记验证旧件会被识破，随即恢复原字节。不得将变异件纳入性能样本或提交。
 3. **阶段。** 在 `crates/native/src/linux_lang.rs::build_stdlib_ac_linux_inner` 保留 `DirectAcTrace` 原口径。拆装配、check、整模块 lowering、authorize、units_admit（逐定义降级、扫描、可达裁剪、布局、接口）、emit、link、发布与锁等待。记录各层输入、访问、存活、复制字节和次数。`closures_lower.rs::emit_admitted_for` 分列 ISA、ObjectModule、Context、FunctionBuilder、CLIF、define_function、finish、emit 与后续写盘，包装和 shim 另列。
 4. **避免误归因。** 锁定版 `cranelift-object` 的 `define_function_with_control_plane` 同时执行 `ctx.compile` 与重定位、入对象。诊断轮用 `cranelift_codegen::timing` 每线程采集 compile、vcode_lower、regalloc、vcode_emit 等嵌套区间，其中 compile 包含验证、优化和 ISA 编译。单报 VCode 降低、分配和编码，显式分离或标明外部的参数应用、重定位、对象定义和未覆盖时间，不能把 compile 全算机器码或把残差全算对象。不重复编译。校核真实采样非空，不能以整个 define_function 代替机器码。恢复原 profiler，另测开关开销。精细计数与主计时分轮。
-5. **消费。** 分解 `tests/aac-gen1/src/bin/gen1-worker.rs` 中准入、编译到 ABC、Bridge 对象、链接、执行及父进程判定。保留预算和随机 nonce。按[测量约定](../design/strategy/v06-ace-performance-roadmap.md#measure)报 CPU、整树峰值与采样误差、磁盘、各缓存层、对象和 ELF。对子进程短于采样周期、缺失读数、并行重叠与无法解释的差额单列。不能以父 RSS 冒充进程树峰值。
+5. **消费。** 分解 `tests/aac-gen1/src/bin/gen1-worker.rs` 中准入、编译到 ABC、Bridge 对象、链接、执行及父进程判定。保留预算和随机 nonce。按[测量约定](../../design/strategy/v06-ace-performance-roadmap.md#measure)报 CPU、整树峰值与采样误差、磁盘、各缓存层、对象和 ELF。对子进程短于采样周期、缺失读数、并行重叠与无法解释的差额单列。不能以父 RSS 冒充进程树峰值。
 6. **统计与交付。** 两模式同一输入先强冷、同根命中，再编辑、撤销与重开。主对照固定默认 debug。重复 A/A（两轮使用独立且同初态的缓存）后取各主指标两轮差和组内离散度建立噪声区间，冻结后续 D/B/M 的重复次数、权重、主指标、回退限和无效样本处理。按关键路径可消除时间与可释放驻留量排序交 1482、1483 和 1490。报告写入本案与路线，夹具和命令随仓交付。
 
 ### 规范增量
@@ -58,7 +58,7 @@ Rust workspace、Cranelift 0.126.2 / regalloc2 0.13.5、AArch64 ELF、LLD、Linu
 
 ## 6. 测试设计
 
-以下由 work 在专树执行，全部待跑。按[指南 §2–3](../guides/gen1-build-modes.md)准备 P、绝对 LLD、runtime-dev、优化制备器与同父 `debug/release`。干净树构建工具时显式追加 `--bin ace-aac-bridge`，再剥调试信息。M35_RUNTIME_DIR 指向同一 ARM64 runtime-dev 目录，按样本准备对应文本库。T-02 交付下列新 example，T-03 补全计量。
+以下为在专树使用的验证方案，实跑与平台排除见 §7 及 §9。按[指南 §2–3](../../guides/gen1-build-modes.md)准备 P、绝对 LLD、runtime-dev、优化制备器与同父 `debug/release`。干净树构建工具时显式追加 `--bin ace-aac-bridge`，再剥调试信息。M35_RUNTIME_DIR 指向同一 ARM64 runtime-dev 目录，按样本准备对应文本库。T-02 交付下列新 example，T-03 补全计量。
 
 ~~~bash
 set -e
@@ -81,13 +81,13 @@ cargo t ace-native ace-aac-gen1 ace-aac-bridge ace-aac-frontend
 | V-03 · AC-02 | `run_events_project` 同名包/别名正反例与 Counter，`spark_runtime_1404::project_entry` 和集合用例 | 工程冲突两处定位、Counter (7,7)→(12,5)，另测直接 AC 单文件工程入口 42、集合清理。工程计时从写入前到解析及 AV 断言后，独立标出新临时目录与各层复用。另补跨模块和数值循环夹具，分列生产者与未支持项 |
 | V-04 · AC-03 | 观测开关、已知嵌套计时、删一阶段、重复 Worker、造空样本、截断进程树 | 错误记账被拒，计数与实际发射及链接输入对账；精细观测关掉后复核主计时与行为相同，记录开销差 |
 
-固定组覆盖 native、Worker、Bridge 与事件消费。触及共享降级再加 `ace-lowering` 与实际下游。组和显式 Spark 入口分别核数。按[共同工作流](../design/strategy/v06-ace-performance-roadmap.md#workflow)记录平台排除，不能以零选中或包装退出码判通过。
+固定组覆盖 native、Worker、Bridge 与事件消费。触及共享降级再加 `ace-lowering` 与实际下游。组和显式 Spark 入口分别核数。按[共同工作流](../../design/strategy/v06-ace-performance-roadmap.md#workflow)记录平台排除，不能以零选中或包装退出码判通过。
 
 ## 7. 验收标准
 
 - AC-01 · work · V-01/02 全部独立预期一致，误接纳、错误回退、错误发布各 0。两模式都以当前工具通过。故意错件、错值与错位置均能触发拒绝。
 - AC-02 · work · V-02/03 两模式每组强冷、命中和批量各 ≥3 个有效样本，成功、拒绝及撤销各 ≥10 个编辑样本，列 P50、P90、范围及失败。至少 1 个真实多模块工程、1 个直接 AC 工程入口，所有覆盖项均能追溯到生产者与终点。全链计时包含必要重编。
-- AC-03 · work · V-04 每个实际阶段都有计时或明确跳过原因。串行父区间按互斥子段、残差和舍入误差对账，重复累计为 0。每层缓存分母、在途字节、进程树峰值与限制齐全。交一张噪声与[阈值冻结表](../design/strategy/v06-ace-performance-roadmap.md#gates)，至少两项瓶颈假设有数据支持或被排除。无需首案提速。
+- AC-03 · work · V-04 每个实际阶段都有计时或明确跳过原因。串行父区间按互斥子段、残差和舍入误差对账，重复累计为 0。每层缓存分母、在途字节、进程树峰值与限制齐全。交一张噪声与[阈值冻结表](../../design/strategy/v06-ace-performance-roadmap.md#gates)，至少两项瓶颈假设有数据支持或被排除。无需首案提速。
 - AC-04 · review · 独立按 §6 分辨真实成功与错误对照，漏项、债务、告警和 Spec 影响有结论，未闭阻断为 0。
 - AC-05 · merge · 冻结并集、主线落点与归档可追溯，核清证据和目录，未知残留为 0。
 
@@ -99,7 +99,7 @@ T-02 · 驱动、工程夹具、独立 AV、Worker 与计量在专树 aaa5c24c9c
 
 T-03 · V-04 真实关/开原生计量 ELF 相同。计量样本独立，禁止把 `env_scan` 与其父段相加。Python 自测 `meter.py --self-test` 0.233 s（非主线程子进程及取消、截断等负控），`account.py TRACE RECEIPT` 0.040 s（删 regalloc 拒绝），`summary.py --self-test` 0.044 s。最初 10 ms 周期下短身份命令 90/100 次未取到有效 RSS，前 10 ms 加密至每 1 ms 后 100/100 有效。固定组已 `--list`、`--select-only` 核五组。等同机 136 s，7326781a6b 下 `cargo test --offline --locked -p ace-native --lib --no-run` 与 `-p ace-aac-gen1-conformance --example gen1-observe|gen1-project-cycle --no-run` 准备 41.242/19.426/2.778 s，逐例 --exact --test-threads=1 含启动各用 4.81/79.94、1.80/0.90、1.39/1.09/1.02 ms，7/7。主机运行的显式制备、性能活动和日常测例分列。
 
-T-04 · 冻结 7326781a6b，按指南 §8 执行 `--phase batches --round 1..3`（每轮两模式）、`--phase edits --mode debug|release --round 1..5`，`--phase controls` 复核。每轮 A/B 或 B/A 交错，每个场景等权逐项报，五例/全批、成功/拒绝不混合。强冷为整批首段。失败保留并按整轮复验，不以超时或慢值选样。待完整统计、适用集成、复审和冻结并集。
+T-04 · 冻结 7326781a6b，按指南 §8 执行 `--phase batches --round 1..3`（每轮两模式）、`--phase edits --mode debug|release --round 1..5`，`--phase controls` 复核。每轮 A/B 或 B/A 交错，每个场景等权逐项报，五例/全批、成功/拒绝不混合。强冷为整批首段。失败保留并按整轮复验，不以超时或慢值选样。初次计量的对账失败、修复与复验见下文。
 
 ### T-04 · 冻结样本与归因
 
@@ -252,14 +252,14 @@ T-04 · 冻结 7326781a6b，按指南 §8 执行 `--phase batches --round 1..3`�
 
 ## 8. 执行步骤
 
-用户已确认本批计划，按[工作流](../design/strategy/v06-ace-performance-roadmap.md#workflow)从最新已验 master 建 `~/autostack/.wt/lang-1481/auto-lang`（`plan-1481-dev`），登记 `P=~/autostack/plan-artifacts/plan-1481`。不得在树内创建链接。
+用户已确认本批计划，按[工作流](../../design/strategy/v06-ace-performance-roadmap.md#workflow)从最新已验 master 建 `~/autostack/.wt/lang-1481/auto-lang`（`plan-1481-dev`），登记 `P=~/autostack/plan-artifacts/plan-1481`。不得在树内创建链接。
 
 - [✅] T-01 · work · 核 1449/1467 后的工具、`tests/aac-gen1/src/{lib,direct_ac}.rs` 和实际消费者。按 §6 复建原件，冻结样本、预算、对照和还原步骤（V-01，AC-01）。
 - [✅] T-02 · work · 接 T-01，新增 §2 驱动，复用 `mode_diff.rs`、`spark_gen1.rs` 和工程入口，先跑编辑/撤销、错件与错误预期控制（V-01～03，AC-01/02）。
 - [✅] T-03 · work · 接 T-02，在 §5 列出的 native、制备和 Worker 入口补可关闭的计时与资源对账，执行 V-04（AC-03）。
 - [✅] T-04 · work · 接 T-03，执行 §6 全部适用命令，回放无详细插桩对照，更新指南与冻结表，提交覆盖、失败和归因明细（AC-01～03）。
 - [✅] T-05 · review · T-04 后独立逐条复核 AC-01～03 和 §6 反例、实际消费者、未跑项、告警与规范增量，记录冻结提交和结论。修复退回原树重验（AC-04）。
-- [ ] T-06 · merge · T-05 通过后复验冻结并集，核真实子项与批量回归到期，合回 master，更新本案[路线条目](../design/strategy/v06-ace-performance-roadmap.md#order)、报告与适用 Spec，归档并按 guard 和登记清理专树、分支与材料（AC-05）。
+- [✅] T-06 · merge · T-05 通过后复验冻结并集，核真实子项与批量回归到期，合回 master，更新本案[路线条目](../../design/strategy/v06-ace-performance-roadmap.md#order)、报告与适用 Spec，归档并按 guard 和登记清理专树、分支与材料（AC-05）。
 
 ## 9. 复审记录
 
@@ -271,8 +271,26 @@ T-04 · 冻结 7326781a6b，按指南 §8 执行 `--phase batches --round 1..3`�
 
 `stage: work` · PLAN-1481 r1 · `outcome: pass` · 2026-12-26 · `~/autostack/.wt/lang-1481/auto-lang`，plan-1481-dev@0e50c7ab3bc0bf29149aacb355f15cadd69f86b5，基面 692c796e74、auto-down ec81459e1b。T-01～04 / AC-01～03 证据与排除见 §7。Spec 增量无。next independent final review T-05，T-06 负责冻结五组、平台替代、到期核对、落地和清理。
 
-`stage: review` · `review_scope: final` · `outcome: pass` · T-05 / AC-04。独立复审人 `/root/review1481` 核冻结提交 0e50c7ab3b，文档提交 282099d9f4。复算 14 根、160 行、2,373 对函数对象，7 个 Rust 快测合计 0.087 s，3 个 Python 校验各 ≤0.246 s，10 个变异拒绝，真实消费者 8/8，工程 19/19。无新增 Spec 或未闭债务。见[复审](../reviews/plan-1481.md)。next T-06。
+`stage: review` · `review_scope: final` · `outcome: pass` · T-05 / AC-04。独立复审人 `/root/review1481` 核冻结提交 0e50c7ab3b，文档提交 282099d9f4。复算 14 根、160 行、2,373 对函数对象，7 个 Rust 快测合计 0.087 s，3 个 Python 校验各 ≤0.246 s，10 个变异拒绝，真实消费者 8/8，工程 19/19。无新增 Spec 或未闭债务。见[复审](../../reviews/plan-1481.md)。next T-06。
+
+### T-06 · 合入与清理
+
+`stage: merge` · PLAN-1481 r1 · AC-05 · 2026-12-26。用户批准快照 00e2119348，专树及依赖见 T-01。独立复审见上。
+
+主线整合后 1479 交付，引入 ARM64 零 CRT 异步端口，集合库与链接器发生变化。已将复审提交及指南的 1449 历史链接修正重放至 a8107d441b，8 项 `range-diff` 全等，交付候选 465368472a，独立复审人只读补核确认。集合运行库由 12,855,630 B 变为 12,821,470 B，源指纹仍为 591db9e8338c，debug/release 缓存键均换新。2373 个函数对象、原始 MIR 和 ISA 不变。debug Gen1 ELF 13,369,064 B（+1000），.text 11,024,228 B（−112），release Gen1 ELF 不变。正式计量不混入刷新样本。
+
+最终 freeze 在专树全新目录 `$P/land` 复建，两路制备命令 21.012/70.673 s。两个模式各自 7 个纯编译和 7 个 Worker 正反例全过；事件工程各 8 项 12.709/0.467 s，另有 11 项直接 AC 工程共 1.141 s。Spark 5+4 例 53.770/26.634 s，事件各 12 例 37.960/0.991 s（过滤 147），Bridge 2 例 5.596 s。原生 Spark 等价验证 7.573 s，库 64 过、2 忽略、Windows SDK 1 排除，异步 1 过，ELF 3 过 7 忽略，object 5 过，runtime 12 忽略，另显式执行 project_entry、collection_ownership、collection_error_cleanup 三例 0.669 s 全过。新测试及原生侧账复验通过。
+
+另复验非详细观测的强冷 debug（收据 25.082 s），ELF 与开启观测版本相同。同根 debug/release 命中收据 0.160/0.171 s，三轮 Worker 均为 42。脚本、原生日志与进程树输出在 P。测试前全机核占用，1479 和 UI-296 等待 16:57:14～17:00:25，UI-296 等待 17:06:07～17:06:42，PLAN-126 等待 17:10:48～17:11:10。等待不计入性能样本。
+
+**冻结并集。** 原案四组加实际触及的 ace-lowering。按 §6、指南及 1449 的 Spark 平台约束处理。全部在 465368472a 及同一兄弟依赖，制备采用 `python3 -B scripts/fixed-tests.py <组> --prepare-only --debug-tools --out <目录>`。清单与进程收据逐项核对。
+
+1. 五组直接 `cargo t` 报 PREPARATION_REQUIRED（rc=2，0.072 s）。五组制备 rc=2，149.438 s，`scripts/test-governance/toolchains.json` 要求 Windows 的 `ace_trace_runtime.lib`，Spark 产出 `libace_trace_runtime.a`。ace-native 固定组未运行，不计为通过。Linux 等价测试、原生对象与异步集成结果逐项列于上文。没有伪造 .lib 或修改固定组。
+2. 其余四组制备 3.321 s 通过。首跑 rc=1，整 205.091 s，driver 204.229 s，Gen1 53、Bridge 12、lowering 12 通过。前端执行 156，其中 6 个 m4::consumer_replay 因 `generated-replay` 缺件报 ENOENT。没有变更代码、测试或选择。按 1467 复建 `cargo build --offline --locked -p ace-aac-syntax-conformance --example m4-generated-replay`（29.739 s）。以 `target/debug/examples/m4-generated-replay prepare-<kind> <profile> "$P/generated-replay/<kind>-<profile>"` 依次制备 generated（scalar、auto）、native-generated（scalar、auto、age-h0、age-component）、native-handwritten（scalar、auto），八份分开核身份。
+3. 八包累计 123.041 s，身份前缀逐项同 1467。使用新制备的 release 目录及对应模式，`cargo t ace-aac-gen1 ace-aac-bridge ace-aac-frontend ace-lowering --run-prepared "$P/prepared-four/prepared.json" --out "$P/validated-retry"` 通过。整命令 39.983 s，driver 39.179 s。四组依次列出 66/12/159/12，执行 53/12/156/12 全通过，条件排除 13/0/3/0，未跑均 0。各组调用 5.576/1.270/31.799/0.481 s，nextest 运行 1.343/0.230/30.733/0.081 s。调用含发现、运行与清理，未独立切分的部分不另加。六个首败均实际转绿，子项核验有效，`gate_passed=true`，准备与运行源状态同 3858d8d676f0e692d01670513cdf2f9c12dccc3c00659463461af18d90db03b1。历史告警归属见独立复审。
+
+**prepared / landed / canonical_verified** · 全组 lstat、find -P、干净专树、依赖与占用核查通过。主检出从 a8107d441b 以 `git merge --ff-only plan-1481-dev` 到 465368472a01633b1541c97e4354b193a840e78b。主检出的 http.rs、time_shims.rs 原修改未动（合前后 diff SHA256 前缀 fbba5f033da9）。核对落地时指南、复审、专项路线 SHA256 前缀分别 7d7f6703697e、c48058300507、c06e2b323fcb。无 Spec 增量。按上次覆盖 f93e55dd4c（1470）核新增归档 1471～1479 和本案，1480 在途，本案未触发整十或里程碑回归。归档与交付见[报告](../../reports/plan-1481.md)。
 
 ## 10. 待澄清事项
 
-无待选产品模式。T-01 实核采样权限与短命子进程可见性，若进程树或机器码无法分离，先补量测并标明误差，未取得关键指标不得启动选型。
+已核进程树和机器码分段，短命进程与共享页误差见 §7。正式配置选择留给 1483。
