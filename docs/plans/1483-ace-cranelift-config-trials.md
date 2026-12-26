@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1483
-status: drafting
+status: executing
 feature_name: ace-cranelift-config-trials
 author: [Codex]
 created_at: 2026-12-26
@@ -106,6 +106,8 @@ cargo t ace-native ace-aac-gen1 ace-aac-bridge ace-aac-frontend
 ## 9. 复审记录
 
 `stage: new` · `PLAN-1483 r1` · `outcome: pass`（草案已备）· `next: work`（待确认及 1482 合回）。未实施、未实测、未复审。确认时登记批准快照。后续分别记首败、重放、阶段耗时、覆盖、排除与债务。
+
+用户已确认 00e2119348 r1 批次。1481 与 1482 交付后在 Spark 进入 T-01。基面、窗口与依赖实核见 §7。
 
 ## 10. 待澄清事项
 
