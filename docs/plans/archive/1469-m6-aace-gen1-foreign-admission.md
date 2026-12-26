@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1469
-status: drafting
+status: archived
 feature_name: "M6 · Spark Gen1 外部声明准入与受检 ABC"
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 0
+current_step: 6
 total_steps: 6
 ---
 
@@ -99,16 +99,49 @@ cargo test --offline --locked -p ace-aac-bridge --test spark_hosted --test m5_sp
 
 确认后从当时已验 `master` 建 `$HOME/autostack/.wt/lang-1469/auto-lang`（`plan-1469-dev`），核对实际基面、锁与同级依赖。计划簿记留主检出。登记 `P=$HOME/autostack/plan-artifacts/plan-1469`，日志和夹具副本仅存此处。复审沿用同树冻结提交。合回 `master` 后按仓规核对输出、守卫和清理。
 
-- [ ] T-01 work · 复现 1093、旧 Worker 拒绝与两种编译器实况，核 1468 对应行，V-01/03、AC-01/03。
-- [ ] T-02 work · 接 T-01，在新增 example 实现独立清单、静态归档及重开校验，V-01、AC-01。
-- [ ] T-03 work · 接 T-02，接 Auto 驱动及现有 ABC 验证器，执行 V-02、AC-02。
-- [ ] T-04 work · 接 T-03 与 1468 首版样本，补替换、缺权和错误恢复实际测试，重放 V-01～04、AC-01～03。
-- [ ] T-05 review · 接 T-04，同树独立检查授权来源、换库反例、真实外部指令与旧拒绝，AC-01～04。
-- [ ] T-06 merge · 接 T-05 通过，冻结 V-04、沉淀 SD-01、更新 B1、报告归档与清理，AC-04。
+- [x] T-01 work · 复现 1093、旧 Worker 拒绝与两种编译器实况，核 1468 对应行，V-01/03、AC-01/03。[✅ 已完成] `spark_parity.py` 1093 五键基准全绿（`av 5/5`、`ac-direct 5/5`、`a2r 3/3`，`9.068s`）；现场制备 Gen1 `debug` 与 `release`；复核 Worker `gen1.foreign` 与 Bridge `bridge.foreign-domain` 拒绝保持，对齐 `docs/guides/m6-service-inventory.md` `SVC-08`。
+- [x] T-02 work · 接 T-01，在新增 example 实现独立清单、静态归档及重开校验，V-01、AC-01。[✅ 已完成] `tests/aac-gen1/examples/m6-foreign-admission.rs` 实现 `prepare --root ... --out ...` 包外清单、ELF64 AArch64 `.so` 与 `ar` `.a` 成员机器检查，拒绝自证清单与连同局部摘要一起换库。
+- [x] T-03 work · 接 T-02，接 Auto 驱动及现有 ABC 验证器，执行 V-02、AC-02。[✅ 已完成] 以受限环境调用 `debug`/`release` 双模式真实 Gen1 编译器编译 1093 三正例（`text_byte_len("A中😀\0")` 9 字节含末尾 `\0`、`""` 0 字节、`c_strlen("hello")` 5 字节），经 `decode_abc` + `verify_abc_native_foreign` 原生重验并核 MIR 独立预期及双模式 ABC SHA-256 逐字节一致。
+- [x] T-04 work · 接 T-03 与 1468 首版样本，补替换、缺权和错误恢复实际测试，重放 V-01～04、AC-01～03。[✅ 已完成] `debug`/`release` 双模式 5/5 新例全绿且逐例 `<= 5.814s`（0 告警、`rustfmt --check` PASS），`spark_gen1` 5/5 ×2、`ace-aac-bridge` `lib` 3/3 + `conformance` 8/8 + `spark_hosted` 2/2 + `m5_spark_ct_entry` 8/8 全绿；提交 `plan-1469-dev@dcd04b3e9e`。
+- [x] T-05 review · 接 T-04，同树独立检查授权来源、换库反例、真实外部指令与旧拒绝，AC-01～04。[✅ 已完成] 独立终审 `pass`（`docs/reviews/plan-1469.md`，提交 `0294aff09f`，受审实现 `dcd04b3e9e`，0 阻塞项，双模式 5/5 逐例 `0.638s–5.805s <= 10.000s`）。
+- [x] T-06 merge · 接 T-05 通过，冻结 V-04、沉淀 SD-01、更新 B1、报告归档与清理，AC-04。[✅ 已完成] 冻结固定组并集 `ace-aac-gen1 ace-aac-bridge` `gate_passed=true`（`prep=7.958s`, `run=6.730s`），`--ff-only` 合回 `master@0294aff09f`，沉淀 SD-01、发布报告、更新路线/清单、归档并守卫清理 `lang-1469` 与 `$P`。
 
 ## 9. 复审记录
 
 `stage: new` · `PLAN-1469 r1` · `outcome: pass`（草案已备）· `next: work`（待确认）。尚未实施、实测或独立复审。确认时登记批准版本与提交，按 §8 任务号同步原生任务跟踪器（如有）。执行时记录首败、重放、命令及子项、排除项、分段耗时和证据摘要。复审逐条核 AC、遗漏、绕行、债务、格式与警告。合入前在冻结提交验证，主线批次按实际交付另核。
+
+---
+
+### 2026-12-26 · stage: work (T-01～T-04) · PLAN-1469 r1 · outcome: execution_done · next: review (T-05)
+
+- **专树与提交**：`/home/zpm/autostack/.wt/lang-1469/auto-lang`（分支 `plan-1469-dev`，基面 `master@13d28c4034`，实现提交 `dcd04b3e9e47ceb0374b7c75a61b194cc5d86aae`，0 符号链接）；材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1469`；仅新增 `tests/aac-gen1/examples/m6-foreign-admission.rs`（1384 行，SHA-256 `f004724f…76f9571`，0 告警、`rustfmt --edition 2021 --check` 通过），`Cargo.toml`/`Cargo.lock` 与共享源码零改动（无需改 `foreign_contract.at` 或 `semantic_driver.at`）。
+- **本轮实测记录（Spark Linux ARM64，dev/test profile，Gen1 另验 `release`）**：
+
+| 检查范围 | 结果与计数 | 准备/构建 | 执行 | 总墙钟 |
+|---|---|---:|---:|---:|
+| `spark_parity.py language`（1093 五键基准） | PASS（`av 5/5`, `ac-direct 5/5`, `a2r 3/3`） | 预建工具 | 9.006s | 9.068s |
+| `m6-foreign-admission`（`ACE_GEN1_MODE=debug`） | **5/5 PASS**（0 fail/0 skip，逐例 `0.643s–5.814s`） | 已预制 `$P/debug` + `$P/approved.json` | 14.594s（5 次 `--exact` 串行） | 14.594s |
+| `m6-foreign-admission`（`ACE_GEN1_MODE=release`） | **5/5 PASS**（0 fail/0 skip，逐例 `0.646s–4.138s`） | 已预制 `$P/release` + `$P/approved.json` | 8.039s（5 次 `--exact` 串行） | 8.039s |
+| `spark_gen1`（`--features spark-integration`） | `debug` **5/5 PASS** / `release` **5/5 PASS**（含 `provider_refusals_do_not_poison_a_plain_request`） | 复用 `$P/{debug,release}` | 32.69s / 24.48s | 36.926s / 24.633s |
+| `ace-aac-bridge`（`--lib` + `conformance` + `spark_hosted` + `m5_spark_ct_entry`） | **21/21 PASS**（3 lib + 8 conformance 含 `bridge.foreign-domain` + 2 spark_hosted + 8 m5_spark_ct_entry） | 已预制运行库 | 0.77s + 16.86s | 17.819s |
+
+- **5 项新增用例逐例计时（`<= 10.000s` 门禁全部通过）**：
+
+| 新增用例 ID | 检验行为与独立判据 | `debug` 墙钟 | `release` 墙钟 | <=10s 门禁 |
+|---|---|---:|---:|---|
+| `tests::v01_approval_reopen_and_tamper_refusals` | 双 provider 重开、错 Gen1 模式、自证清单、错机器 `.a`、连同局部摘要换 `.so`、错目标拒绝及恢复 | 0.643s | 0.646s | PASS |
+| `tests::v02_gen1_rust_text_byte_len_and_empty_abc_oracle` | 真实 Gen1 编 `text_byte_len("A中😀\0")`（9 字节含 `\0`）与 `""`（0 字节），`verify_abc_native_foreign` + MIR 预期 + 双模式 ABC 逐字节一致 | 4.190s | 4.138s | PASS |
+| `tests::v02_gen1_explicit_c_library_abc_oracle` | 真实 Gen1 编 `c_strlen("hello")`（5 字节），`verify_abc_native_foreign` + MIR 预期 + 双模式 ABC 逐字节一致 | 1.858s | 1.852s | PASS |
+| `tests::v03_missing_capability_and_bare_c_header_refusals` | 缺 `foreign.scalar`（`ERROR source.foreign-capability`）与裸头文件 `use.c <string.h>`（`ERROR source.use-rs.provider`）及预置旧 ABC 不顶替 | 2.089s | 0.663s | PASS |
+| `tests::v03_authority_tamper_page_limit_native_reverify_and_recovery` | 错页摘要、`>60000B` 页界、同型声明替换（`foreign.unauthorized`）、错 `OwnerScope.schema`、错声明所有者、无许可 `verify_abc`（`foreign.unsupported`）及恢复编译 | 5.814s | 0.740s | PASS |
+
+- **首败记录**：(1) 初版测试断言 `module.entry_kind == Some(EntryKind::Int)` 失败（实际 Gen1 发出 `av.owned/1` ABC 的 `entry_kind=None`，返回类型由 `FnSig.result == MirType::I32` 与空形参表验证）；(2) 初版错所有者测试传空 `OwnerScope.module` 未拒（`verify_abc_with` 校验 `OwnerScope.schema` 与声明所有者，已改为精确检验 `OwnerScope.schema`、声明 `provider` 篡改与无许可 `verify_abc`）；(3) 同型声明替换初版未同步 `logical`/`effects` 在 `decode_abc` 提前拒收，同步后由 `verify_abc_native_foreign` 精确拒收 `foreign.unauthorized`。(4) 首次跑 `m5_spark_ct_entry` 漏导出 `ACE_AAC_COLLECTIONS_LIB` 报 7 失败，补齐后 8/8 通过。
+- **权限上限声明**：本案仅验声明准入与受检 ABC，未开放 Worker/Bridge/CT 外部执行，未签发原生发射/链接/运行结论（交 B1）。待 T-05 独立复审、T-06 冻结 `cargo t ace-aac-gen1 ace-aac-bridge` 与沉淀 SD-01。
+
+### 2026-12-26 · stage: review (T-05) & merge (T-06) · PLAN-1469 r1 · outcome: pass · status: archived
+
+- **独立终审（T-05）**：`review_scope: final`，`outcome: pass`，`reviewed_commit: dcd04b3e9e47ceb0374b7c75a61b194cc5d86aae`，复审提交 `0294aff09ffa84b6b556be68f3dea282614314c6`（见 [plan-1469.md](../../reviews/plan-1469.md)），0 阻塞项。
+- **合入与归档（T-06）**：`prepared`（冻结 `ace-aac-gen1 ace-aac-bridge` `gate_passed=true`）→ `landed`（`--ff-only` 至 `0294aff09f`）→ `canonical_verified`（SD-01 落 `docs/specs/auto-ac/aac-service-boundary.md#plan-1469-spark-gen1-foreign-admission`）→ `archived`（发布 [交付报告](../../reports/plan-1469.md)、更新 `v06-m6-delivery-roadmap.md` 与 `m6-service-inventory.md` 并归档本案）→ `cleaned`（0 符号链接守卫清理 `/home/zpm/autostack/.wt/lang-1469`、删除 `plan-1469-dev` 与 `/home/zpm/autostack/plan-artifacts/plan-1469`）。明确注明原生发射、链接与真实调用尚未验收（交 B1）。
 
 ## 10. 待澄清事项
 

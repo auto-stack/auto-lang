@@ -152,7 +152,7 @@
 | **适用后端** | Direct AC（机器对象）+ AV（CT） | Direct AC（Cranelift ARM64） | AV | Gen1（`debug`/`release`）→ Direct AC / AV |
 | **重放命令** | `cargo test --offline --locked -p ace-aac-bridge --test spark_hosted --test m5_spark_ct_entry -- --test-threads=1` | `prepare-gen1 --mode debug` + `spark_gen1` + `spark_parity.py language` | `cargo test --offline --locked -p ace-av --test plan1398_dynamic_scalar --test plan1403_aggregate` | 1469：`m6-foreign-admission`（双模式）；B1：`spark_gen1` + 1093 实链 |
 | **独立预期** | CT `19+23=42`；单变量篡改域/身份/pin/关联均具名拒 | `debug` 无 rustc/A2R、`release` `opt-level=3`；ELF64 AArch64 零动态依赖 | 1398/1403/1405 标量/聚合/回调全对拍 | 1093：`text_byte_len("A中😀\0")=9`、`""=0`、`c_strlen("hello")=5`；缺权=0 调用 |
-| **现有证据** | 1463（10/10）、1467 V-02 | 1412（636/636）、1448、1449、1467 V-02 | 1398/1403/1405/1412/1467 | 普通直接 AC 已通（1412）；**Spark Gen1 Worker 拒 `gen1.foreign`、Bridge 拒 `bridge.foreign-domain`** |
+| **现有证据** | 1463（10/10）、1467 V-02 | 1412（636/636）、1448、1449、1467 V-02 | 1398/1403/1405/1412/1467 | 普通直接 AC 已通（1412）；**1469（`dcd04b3e9e`）已验通双模式 Gen1 只编译声明准入与受检 ABC**；Spark Gen1 Worker 仍拒 `gen1.foreign`、Bridge 仍拒 `bridge.foreign-domain`（原生发射/链接/运行交 B1） |
 | **适用判定** | **必需且已验**（CT 标量路径）；外部与权限扩面归 **必需待验** | **必需且已验**（同步标量/1093）；聚合/异步扩展归 **必需待验** | **必需且已验**（保留受检执行与参考） | **必需待验**（M6 最高优先阻塞 AAC） |
 | **当前缺口** | Spark 仍拒 `external_provider`；CT 权限需与运行期 `HostExecPermit` 联合验证 | Gen1 外部对象发射与聚合/回调链接尚未接入 | `WidgetHostProvider` 与非标量全局所有权未统一到 M6 宿主服务 ABI | Worker 非 Win 硬拒、Bridge Spark 硬拒、缺少受检 ABC 准入验证入口 |
 | **责任方** | 1469（声明准入）+ B1（原生执行）+ B4（CT 权限） | B1（Gen1 发射）+ B2（聚合/数据）+ B5（异步） | B2（数据交叉核）+ B3（所有权）+ B5（回调） | 1469（P0 首批）→ B1（P0 第二批） |
