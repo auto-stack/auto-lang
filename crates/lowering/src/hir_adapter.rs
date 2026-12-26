@@ -1265,6 +1265,32 @@ pub trait ClosureFacts {
     ) -> Result<Option<Vec<EnvFieldFact>>, AdapterError>;
 }
 
+// Diagnostics are confined to the caller's synchronous lowering pass. This
+// layer does not depend on the native driver, a serializer, or process flags.
+type ScanObserver = fn(&'static str, std::time::Duration, usize, usize);
+thread_local! {
+    static SCAN: std::cell::Cell<Option<ScanObserver>> = const { std::cell::Cell::new(None) };
+}
+
+/// Observe closure adapter scans on this thread only. The last two
+/// arguments count visited definitions (or bodies) and expressions.
+#[doc(hidden)]
+pub fn observe_closure_scans<T>(observer: ScanObserver, work: impl FnOnce() -> T) -> T {
+    struct Reset(Option<ScanObserver>);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            SCAN.set(self.0);
+        }
+    }
+    let _reset = Reset(SCAN.replace(Some(observer)));
+    work()
+}
+
+#[inline]
+fn scan_start() -> Option<(ScanObserver, std::time::Instant)> {
+    SCAN.get().map(|record| (record, std::time::Instant::now()))
+}
+
 /// Whole-module derivation (PLAN-865/909 rules, unchanged): a def is a
 /// closure body iff some body creates it; fields are its Capture locals in
 /// index order; a field is a cell iff the (site-unique) creating site
@@ -1277,14 +1303,35 @@ impl ClosureFacts for ModuleScanFacts {
         module: &hir::Module,
         def_index: u32,
     ) -> Result<Option<Vec<EnvFieldFact>>, AdapterError> {
-        let Some(site) = module.bodies.iter().find_map(|other| {
-            other.exprs.iter().find_map(|expr| match &expr.kind {
+        let scan = scan_start();
+        let mut bodies = module.bodies.iter();
+        let mut tail = 0;
+        let site = bodies.find_map(|other| {
+            let mut exprs = other.exprs.iter();
+            let hit = exprs.find_map(|expr| match &expr.kind {
                 hir::ExprKind::CreateClosure { callee, captures } if callee.0 == def_index => {
                     Some(captures)
                 }
                 _ => None,
-            })
-        }) else {
+            });
+            if hit.is_some() {
+                tail = exprs.len();
+            }
+            hit
+        });
+        if let Some((record, start)) = scan {
+            // Use the iterators' actual stopping point. Keep the diagnostic
+            // prefix sum out of both the scan time and the hot inner loop.
+            let elapsed = start.elapsed();
+            let n = module.bodies.len() - bodies.len();
+            let expressions = module.bodies[..n]
+                .iter()
+                .map(|b| b.exprs.len())
+                .sum::<usize>()
+                - tail;
+            record("env_scan", elapsed, n, expressions);
+        }
+        let Some(site) = site else {
             return Ok(None);
         };
         let def = module.defs.get(def_index as usize).ok_or_else(|| {
@@ -1478,13 +1525,17 @@ fn lower_function_closures_unit_with(
     // Intrinsic becomes a host import (the call site's host path handles
     // it) — so the whole-module scan admits functions and intrinsics,
     // while every other kind keeps the frozen rejection.
-    for def in &module.defs {
+    let scan = scan_start();
+    for (pos, def) in module.defs.iter().enumerate() {
         match def.kind {
             hir::DefKind::Function { .. } | hir::DefKind::Intrinsic { .. } => {}
             // PLAN-1170 (T-04): record language are ordinary units on the
             // language lane (the whole-module path's PLAN-1080 rule).
             hir::DefKind::Method { .. } | hir::DefKind::Foreign { .. } if language => {}
             _ => {
+                if let Some((record, start)) = scan {
+                    record("def_scan", start.elapsed(), pos + 1, 0);
+                }
                 return Err(AdapterError::uns(
                     "lower.function-kind",
                     "closures source units currently require free functions only".to_string(),
@@ -1492,12 +1543,20 @@ fn lower_function_closures_unit_with(
             }
         }
     }
-    let Some((di, target_def)) = module
+    if let Some((record, start)) = scan {
+        record("def_scan", start.elapsed(), module.defs.len(), 0);
+    }
+    let lookup = scan_start();
+    let target = module
         .defs
         .iter()
         .enumerate()
-        .find(|(_, def)| def.id_text == def_id_text)
-    else {
+        .find(|(_, def)| def.id_text == def_id_text);
+    if let Some((record, start)) = lookup {
+        let visits = target.map_or(module.defs.len(), |(i, _)| i + 1);
+        record("def_lookup", start.elapsed(), visits, 0);
+    }
+    let Some((di, target_def)) = target else {
         return Err(AdapterError::inv(
             "lower.entry",
             format!("no function named `{}` in module", def_id_text),

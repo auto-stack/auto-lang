@@ -6,6 +6,7 @@
 
 use crate::collections_lower::{self, ExitMode, WrapperKnobs};
 use crate::driver::{self, collections};
+use crate::gen1_trace as detail;
 use crate::link_driver::{self, ObjectInput};
 use crate::mn_target::{MnOsTarget, TargetDesc};
 use crate::source_diagnostics as sd;
@@ -1571,18 +1572,20 @@ fn build_stdlib_product_traced(
     lang_nonce: u64,
     trace: &mut DirectAcTrace,
 ) -> LinuxAcBuildOutcome {
-    match build_stdlib_ac_linux_inner(
-        target,
-        checked,
-        entry,
-        caps,
-        workdir,
-        out_elf,
-        collections_lib_linux,
-        snapshot,
-        lang_nonce,
-        trace,
-    ) {
+    match detail::build(target == TargetDesc::LINUX_AARCH64, || {
+        build_stdlib_ac_linux_inner(
+            target,
+            checked,
+            entry,
+            caps,
+            workdir,
+            out_elf,
+            collections_lib_linux,
+            snapshot,
+            lang_nonce,
+            trace,
+        )
+    }) {
         Ok((lang_error, link)) => {
             trace.last_stage = "ready".into();
             LinuxAcBuildOutcome::Ready {
@@ -1617,16 +1620,21 @@ fn build_stdlib_ac_linux_inner(
 ) -> Result<(bool, Option<link_driver::ElfLink>), MnError> {
     let is_language = false;
     trace.last_stage = "lowering".into();
+    let phase = detail::stage("lowering");
     let t = std::time::Instant::now();
     let lowered = ace_lowering::lower_checked_closures(checked, entry, snapshot);
     trace.lowering_ms = t.elapsed().as_millis() as u64;
+    drop(phase);
     let mut module = lowered.map_err(|e| MnError::Unsupported("adapter", format!("{e:?}")))?;
 
     trace.last_stage = "authorize".into();
+    let phase = detail::stage("authorize");
     let t = std::time::Instant::now();
     let authorized = driver::authorize_reachable_platform_imports(&module, entry, caps);
     trace.authorize_ms = t.elapsed().as_millis() as u64;
+    drop(phase);
     let granted_caps = authorized?;
+    detail::module(&module);
     trace.granted_caps = granted_caps.clone();
     trace.host_imports = module
         .host_imports
@@ -1643,6 +1651,7 @@ fn build_stdlib_ac_linux_inner(
     unit_caps.extend(granted_caps.iter().cloned());
 
     trace.last_stage = "units_admit".into();
+    let phase = detail::stage("units_admit");
     let t = std::time::Instant::now();
     let units_result: Result<_, MnError> = (|| {
         let raw_units = crate::driver::closures::units_from_checked_with_platform(
@@ -1668,6 +1677,7 @@ fn build_stdlib_ac_linux_inner(
         Ok((units, entry_meta))
     })();
     trace.units_admit_ms = t.elapsed().as_millis() as u64;
+    drop(phase);
     let (units, entry_meta) = units_result?;
     let lang_err = is_language
         && units
@@ -1682,10 +1692,12 @@ fn build_stdlib_ac_linux_inner(
     }
     trace.unit_count = units.len();
     trace.last_stage = "emit".into();
+    let phase = detail::stage("emit");
     let t = std::time::Instant::now();
     let emit_result: Result<(Vec<ObjectInput>, Vec<u8>), MnError> = (|| {
         let mut objects = Vec::with_capacity(units.len() + 3);
         for (i, unit) in units.iter().enumerate() {
+            detail::begin_function(i, unit);
             let label = unit.funcs.first().map(|f| f.name.as_str()).unwrap_or("?");
             let emitted = if platform_route {
                 crate::closures_lower::emit_unit_elf_for(target, unit, lang_err, true)
@@ -1702,27 +1714,32 @@ fn build_stdlib_ac_linux_inner(
                 MnError::Infra(m) => MnError::Infra(format!("unit `{label}`: {m}")),
                 other => other,
             })?;
+            detail::end_function(&obj);
             objects.push(ObjectInput {
                 name: format!("mn-closures-unit-{i}"),
                 bytes: obj.bytes,
             });
         }
+        let support = detail::stage("support");
         objects.push(ObjectInput {
             name: "mn-linux-support".into(),
             bytes: linux_support::emit_linux_support_object_for(target)?,
         });
+        drop(support);
         let uses_net = units.iter().any(|u| {
             u.host_imports
                 .iter()
                 .any(|h| h.symbol.starts_with("platform.net."))
         });
         if platform_route {
+            let _shim = detail::stage("platform_shim");
             objects.push(ObjectInput {
                 name: "mn-platform-shim-elf".into(),
                 bytes: platform_io_linux::emit_platform_shim_elf_for(target, true)?,
             });
         }
         if lang_err {
+            let _shim = detail::stage("error_shim");
             objects.push(ObjectInput {
                 name: "mn-lang-error-shim-elf".into(),
                 bytes: console::emit_lang_error_shim_elf_for(target, false, lang_nonce)?,
@@ -1734,6 +1751,7 @@ fn build_stdlib_ac_linux_inner(
             net_drain: uses_net,
             ..WrapperKnobs::default()
         };
+        let _wrapper = detail::stage("wrapper");
         let wrapper = collections_lower::emit_wrapper_impl(
             &entry_meta.symbol,
             &knobs,
@@ -1747,8 +1765,11 @@ fn build_stdlib_ac_linux_inner(
         Ok((objects, wrapper))
     })();
     trace.emit_ms = t.elapsed().as_millis() as u64;
+    drop(phase);
     let (objects, wrapper) = emit_result?;
+    detail::objects(&objects, &wrapper, &units);
     trace.last_stage = "link".into();
+    let phase = detail::stage("link");
     let t = std::time::Instant::now();
     let link_result: Result<_, MnError> = (|| {
         if target == TargetDesc::LINUX_AARCH64 {
@@ -1777,6 +1798,7 @@ fn build_stdlib_ac_linux_inner(
         Ok((lang_err, None))
     })();
     trace.link_ms = t.elapsed().as_millis() as u64;
+    drop(phase);
     link_result
 }
 

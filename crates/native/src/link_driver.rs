@@ -19,6 +19,7 @@
 //!   canonical objects live in the A09' store).
 
 use crate::config::*;
+use crate::gen1_trace as detail;
 use crate::MnError;
 use ace_core::link::{find_rust_lld, find_sdk_um_dir, run_deadlined_captured, CaptureCaps};
 use std::path::{Path, PathBuf};
@@ -1167,6 +1168,9 @@ pub(crate) fn link_arm(
             .iter()
             .map(|o| (o.name.as_str(), o.bytes.as_slice())),
     ) {
+        let _admit = detail::stage("object_admit");
+        detail::count("link_inputs", 1);
+        detail::count("link_input_bytes", bytes.len());
         ace_av::elf_admission::check_elf_unit(bytes, target.elf_machine(), None)
             .map_err(|e| MnError::Admit("elf", format!("input {name}: {e}")))?;
         // MIR instructions can acquire runtime imports in lowering
@@ -1236,9 +1240,11 @@ pub(crate) fn link_arm(
     };
     let mut total = objects.iter().map(|o| o.bytes.len()).sum::<usize>() + wrapper.len();
     let archive = if let Some(path) = path {
+        let _archive = detail::stage("runtime_admit");
         target.require(crate::mn_target::TargetStage::Runtime)?;
         let bytes = std::fs::read(&path)
             .map_err(|e| MnError::Infra(format!("runtime {}: {e}", path.display())))?;
+        detail::count("runtime_bytes", bytes.len());
         total = total.saturating_add(bytes.len());
         if total > MAX_LINK_INPUT_BYTES {
             return Err(MnError::Resource(
@@ -1389,6 +1395,7 @@ pub(crate) fn link_arm(
     let mut libs = Vec::new();
     let result = (|| {
         if let Some(bytes) = archive {
+            let _runtime = detail::stage("runtime_write");
             let p = stage.join("runtime.a");
             std::fs::write(&p, bytes).map_err(|e| MnError::Infra(format!("stage runtime: {e}")))?;
             libs.push(p);
@@ -1559,8 +1566,11 @@ fn link_elf_inner(
                 .unwrap_or(false)
                 && std::fs::read(&p).map(|prev| prev == bytes).unwrap_or(false);
             if !unchanged {
+                let _write = detail::stage("object_write");
                 std::fs::write(&p, bytes)
                     .map_err(|e| MnError::Infra(format!("stage {}: {e}", p.display())))?;
+                detail::count("object_writes", 1);
+                detail::count("object_write_bytes", bytes.len());
             }
             Ok(p)
         })
@@ -1651,6 +1661,7 @@ fn link_elf_inner(
         ));
         #[cfg(target_os = "linux")]
         {
+            let _version = detail::stage("linker_version");
             let version = match crate::linux_exec::run_linux_argv(
                 &lld,
                 &["--version"],
@@ -1678,6 +1689,7 @@ fn link_elf_inner(
             ));
         }
     }
+    let link_timer = detail::stage("linker_execute");
     #[cfg(target_os = "linux")]
     let launched = crate::linux_exec::run_linux_argv(
         &lld,
@@ -1693,6 +1705,7 @@ fn link_elf_inner(
     let launched = run_deadlined_captured(&mut cmd, link_wall(), caps)
         .map(|run| (run.exit_code, run.stderr))
         .map_err(|error| MnError::Infra(format!("ELF linker: {error:?}")));
+    drop(link_timer);
     let (exit, stderr) = match launched {
         Ok(output) => output,
         Err(error) => return Err(fail(error, owned)),
@@ -1708,6 +1721,7 @@ fn link_elf_inner(
     }
 
     let arm_digest = if let Some((target, ..)) = checked {
+        let _audit = detail::stage("elf_audit");
         let bytes = match read_console_image(&tmp_exe) {
             Ok(bytes) => bytes,
             Err(err) => return Err(fail(err, owned)),
@@ -1730,6 +1744,7 @@ fn link_elf_inner(
     };
 
     // ---- publish: stage receipt -> backup old -> place -> drop backup -----
+    let _publish = detail::stage("link_publish");
     let receipt = format!(
         "PLAN-1040 elf link receipt\nlinker: {}\nentry: {}\nobjs: {}\n{}\n{details}",
         lld.display(),

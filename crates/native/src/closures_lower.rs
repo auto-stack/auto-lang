@@ -11,6 +11,7 @@
 //! share. No instruction dispatch, no constant folding of the K02 factory
 //! into `42`, no interpreter.
 
+use crate::gen1_trace as detail;
 use crate::{emit, symbols, MnError};
 use ace_av_core::contract::AV_CLOSURES_PROFILE;
 use ace_av_core::mir::*;
@@ -220,6 +221,7 @@ fn admit_layouts_impl(
     language: bool,
     platform: bool,
 ) -> Result<Vec<Descriptor>, MnError> {
+    let _layout = detail::stage("layout");
     crate::reject_fixed_arrays(m)?;
     // PLAN-1147 T-02b (ruling 6a): the authorized platform-call route is the
     // CLOSURE/CONTAINER emitter path — it rides the widened domain that
@@ -238,7 +240,9 @@ fn admit_layouts_impl(
             "closures codegen requires one function unit",
         ));
     }
+    let verify = detail::stage("verify_mir");
     ace_av_core::verify_mir(m).map_err(|e| MnError::Admit("mir", format!("{e:?}")))?;
+    drop(verify);
     for ty in &m.types {
         match ty {
             MirType::I32
@@ -658,14 +662,15 @@ fn emit_admitted_for(
     // PLAN-1147 T-02b: the authorized route emits the widened domain too.
     let language = language || platform;
     let call_conv = target.call_conv();
+    let isa_timer = detail::stage("isa");
+    let isa = emit::make_isa_for_target(target)?;
+    drop(isa_timer);
+    detail::isa(isa.as_ref());
+    let object_timer = detail::stage("object_module");
     let mut om = ObjectModule::new(
-        ObjectBuilder::new(
-            emit::make_isa_for_target(target)?,
-            "mn-closures",
-            default_libcall_names(),
-        )
-        .map_err(backend)?,
+        ObjectBuilder::new(isa, "mn-closures", default_libcall_names()).map_err(backend)?,
     );
+    drop(object_timer);
     let f = &m.funcs[0];
     let mir_sig = m
         .sig_of(f.sig)
@@ -679,7 +684,9 @@ fn emit_admitted_for(
     let id = om
         .declare_function(&symbol, Linkage::Export, &sig)
         .map_err(backend)?;
+    let context_timer = detail::stage("context");
     let mut context = om.make_context();
+    drop(context_timer);
     context.func.signature = sig;
     let mut imports = Vec::new();
     for import in &m.imports {
@@ -694,9 +701,14 @@ fn emit_admitted_for(
             .map_err(backend)?;
         imports.push((import.symbol.clone(), name, declared));
     }
+    let builder_timer = detail::stage("function_builder_context");
     let mut fb_context = FunctionBuilderContext::new();
+    drop(builder_timer);
     {
+        let builder = detail::stage("function_builder");
         let mut fb = FunctionBuilder::new(&mut context.func, &mut fb_context);
+        drop(builder);
+        let _clif = detail::stage("clif");
         let mut blocks = Vec::new();
         let entry = fb.create_block();
         for i in 0..f.blocks.len() {
@@ -1009,8 +1021,14 @@ fn emit_admitted_for(
         lower.fb.finalize();
     }
     emit::prepare_elf_data(target, &mut context);
-    om.define_function(id, &mut context).map_err(backend)?;
-    let bytes = om.finish().emit().map_err(backend)?;
+    detail::define(|| om.define_function(id, &mut context)).map_err(backend)?;
+    detail::code(&context);
+    let finish = detail::stage("finish");
+    let product = om.finish();
+    drop(finish);
+    let emit = detail::stage("object_emit");
+    let bytes = product.emit().map_err(backend)?;
+    drop(emit);
     if bytes.len() > crate::config::MAX_COFF_BYTES {
         return Err(MnError::Resource(
             "object-size",

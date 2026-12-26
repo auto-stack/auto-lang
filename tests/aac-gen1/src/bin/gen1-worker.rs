@@ -51,6 +51,7 @@ use ace_aac_gen1_conformance::SPARK;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Instant;
 
 #[macro_use]
 extern crate serde_json;
@@ -72,6 +73,49 @@ fn main() {
     let mut stdout = std::io::stdout().lock();
     let _ = stdout.write_all(response.as_bytes());
     let _ = stdout.write_all(b"\n");
+}
+
+// The explicit Spark benchmark binds stderr telemetry to its own nonce.
+// No request or response fields change, and a failed observation cannot
+// replace the chain's result. The parent rejects incomplete samples.
+#[derive(Default)]
+struct CycleTrace {
+    start: Option<Instant>,
+    admission: Option<u64>,
+    compile: Option<u64>,
+    bridge: Option<u64>,
+    link: Option<u64>,
+    run: Option<u64>,
+    report: Option<String>,
+    abc: Option<usize>,
+    objects: Option<usize>,
+    elf: Option<u64>,
+}
+
+impl CycleTrace {
+    fn timer(&self) -> Option<Instant> {
+        self.start.map(|_| Instant::now())
+    }
+
+    fn publish(self, nonce: &serde_json::Value) {
+        let Some(start) = self.start else { return };
+        let row = json!({
+            "schema": "gen1-cycle-worker/1",
+            "nonce": nonce,
+            "elapsed_ns": start.elapsed().as_nanos(),
+            "stages_ns": {
+                "admission": self.admission, "compile": self.compile,
+                "bridge": self.bridge, "link": self.link, "run": self.run,
+            },
+            "bytes": {"abc": self.abc, "objects": self.objects, "elf": self.elf},
+            "report": self.report,
+        });
+        let _ = writeln!(std::io::stderr().lock(), "{row}");
+    }
+}
+
+fn elapsed_ns(timer: Option<Instant>) -> Option<u64> {
+    timer.map(|t| t.elapsed().as_nanos() as u64)
 }
 
 fn run_request(line: &str) -> String {
@@ -176,7 +220,14 @@ fn run_request(line: &str) -> String {
             }
         },
     };
-    match with_workspace(|work| {
+    let mut cycle = CycleTrace::default();
+    if SPARK
+        && std::env::var("ACE_GEN1_CYCLE_NONCE")
+            .is_ok_and(|id| !id.is_empty() && nonce.as_str() == Some(id.as_str()))
+    {
+        cycle.start = Some(Instant::now());
+    }
+    let result = with_workspace(|work| {
         run_chain(
             work,
             Path::new(prep_dir),
@@ -187,8 +238,11 @@ fn run_request(line: &str) -> String {
             caps.as_deref(),
             foreign.as_ref(),
             expected_mode,
+            &mut cycle,
         )
-    }) {
+    });
+    cycle.publish(&nonce);
+    match result {
         Ok(Chain::Ran {
             code,
             stdout,
@@ -634,9 +688,11 @@ fn run_chain(
     caps: Option<&str>,
     foreign: Option<&ace_av::foreign_source::ForeignSpec>,
     expected_mode: Option<ace_aac_gen1_conformance::Gen1Mode>,
+    cycle: &mut CycleTrace,
 ) -> Result<Chain, (&'static str, String)> {
     use auto_tool_execution::{run_command_capture, ExitKind, TreeScope};
     let started = std::time::Instant::now();
+    let admission_start = cycle.timer();
     let compile = ace_aac_gen1_conformance::admit_compile_from_with_mode(prep, expected_mode)
         .map_err(|detail| ("gen1.preparation", detail))?;
     let manifest_path = prep.join(ace_aac_gen1_conformance::COMPILE_MANIFEST);
@@ -683,6 +739,7 @@ fn run_chain(
         .map_err(|e| ("gen1.io", e.to_string()))
     };
     let source_digest = read_source_identity()?;
+    cycle.admission = elapsed_ns(admission_start);
 
     if let Some(spec) = foreign {
         if spec.kind == "python" || spec.provider == "py" {
@@ -815,12 +872,14 @@ fn run_chain(
     } else {
         cmd.env("AAC1047_INPUT", source);
     }
+    let compile_start = cycle.timer();
     let run = run_command_capture(
         cmd,
         TreeScope::ProcessTree,
         Some(std::time::Duration::from_millis(u64::from(budget_ms))),
     )
     .map_err(|e| ("gen1.compile", e.to_string()))?;
+    cycle.compile = elapsed_ns(compile_start);
     if !matches!(run.kind, ExitKind::Success) {
         return Err((
             "gen1.compile",
@@ -862,6 +921,10 @@ fn run_chain(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(("gen1.io", e.to_string())),
     };
+    if cycle.start.is_some() {
+        cycle.report = Some(report.trim_end().chars().take(256).collect());
+        cycle.abc = abc.as_ref().map(Vec::len);
+    }
     let Some(abc) = abc else {
         return Ok(Chain::Refused(report.trim_end().to_string()));
     };
@@ -1011,9 +1074,12 @@ fn run_chain(
             .with_foreign_provider(cfg_path, cfg_hash)
             .map_err(|e| ("gen1.bridge", e.to_string()))?;
     }
+    let bridge_start = cycle.timer();
     let (response, bytes) = bridge
         .run(&request, &abc)
         .map_err(|e| ("gen1.bridge", e.to_string()))?;
+    cycle.bridge = elapsed_ns(bridge_start);
+    cycle.objects = Some(bytes.len());
     let ace_aac_bridge::Outcome::Objects {
         units,
         wrapper,
@@ -1081,6 +1147,7 @@ fn run_chain(
             );
         }
     }
+    let link_start = cycle.timer();
     #[cfg(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"))]
     let image = if let Some(ref art) = foreign_art {
         let text_archive = base_libraries.first().map(PathBuf::as_path);
@@ -1105,6 +1172,10 @@ fn run_chain(
         "aac1053-gen1worker",
     )
     .map_err(|e| ("gen1.link", format!("{e:?}")))?;
+    cycle.link = elapsed_ns(link_start);
+    if cycle.start.is_some() {
+        cycle.elf = std::fs::metadata(&image.exe_path).ok().map(|m| m.len());
+    }
     for (library, expected) in libraries.iter().zip(&library_digests) {
         if file_digest(library).map_err(|e| ("gen1.link", e.to_string()))? != *expected {
             return Err((
@@ -1147,6 +1218,7 @@ fn run_chain(
         spec.env
             .push(("ACE_NATIVE_RESOURCE_DIAGNOSTICS".into(), "0".into()));
     }
+    let run_start = cycle.timer();
     let result = auto_tool_execution::run_bounded(
         &spec,
         &auto_tool_execution::BoundedPolicy {
@@ -1161,6 +1233,7 @@ fn run_chain(
         },
     )
     .map_err(|e| ("gen1.run", e.to_string()))?;
+    cycle.run = elapsed_ns(run_start);
     if file_digest(&image.exe_path).map_err(|e| ("gen1.run", e.to_string()))? != image_digest {
         return Err((
             "gen1.identity",

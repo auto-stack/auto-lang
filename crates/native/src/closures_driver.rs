@@ -9,6 +9,7 @@
 use super::collections::Entry;
 use super::*;
 use crate::cache::CoffMeta;
+use crate::gen1_trace as detail;
 use crate::{closures_layout as layout, closures_lower as lower};
 use crate::{collections_artifacts as art, collections_runtime as runtime};
 use ace_av_core::mir::{MirFunction, MirModule, MirType};
@@ -81,6 +82,7 @@ pub(crate) fn units_from_checked_with_platform(
     // `Arm::Language`) — never a capability heuristic (a pure closures+list
     // module carries no caps).
 
+    let enumerate = detail::stage("enumerate_defs");
     let defs: Vec<String> = module
         .defs
         .iter()
@@ -90,8 +92,12 @@ pub(crate) fn units_from_checked_with_platform(
         })
         .map(|def| def.id_text.clone())
         .collect();
+    drop(enumerate);
+    detail::count("definitions", module.defs.len());
+    detail::count("function_defs", defs.len());
     let mut units = Vec::with_capacity(defs.len());
     for def in &defs {
+        let lower = detail::stage("unit_lower");
         let unit = if language {
             ace_lowering::hir_adapter::lower_def_closures_unit(bundle, def, capabilities, snapshot)
                 .map_err(|e| crate::MnError::Backend(format!("{e:?}")))?
@@ -105,6 +111,7 @@ pub(crate) fn units_from_checked_with_platform(
             )
             .map_err(|e| crate::MnError::Backend(format!("{e:?}")))?
         };
+        drop(lower);
         // PLAN-1147 T-02b (ruling 7b) & D-1164-01: when pruning is enabled
         // (`platform` or ordinary `language` with an explicit `entry`), admit
         // only the units the entry can reach so unreachable grafted helpers
@@ -253,6 +260,7 @@ fn closures_interface_parts(
 /// bodies); a symbol that names no unit stays a plain import.
 pub(crate) fn prune_units(units: &[MirModule], entry: &str) -> Vec<MirModule> {
     use ace_av_core::mir::CalleeRef;
+    let _prune = detail::stage("prune");
     let symbol = |u: &MirModule| crate::symbols::function_symbol(&u.owner, &u.funcs[0].name);
     // Import symbols carry the `fn:` kind prefix and the lowering-level name
     // (`d_p3_<owner>_<name>`), while a unit symbol is hash-scoped
@@ -287,7 +295,9 @@ pub(crate) fn prune_units(units: &[MirModule], entry: &str) -> Vec<MirModule> {
             continue;
         }
         seen[i] = true;
+        let copy = detail::stage("prune_clone");
         kept.push(units[i].clone());
+        drop(copy);
         let mut targets: Vec<&str> = Vec::new();
         for import in &units[i].imports {
             targets.push(import.symbol.as_str());
@@ -311,6 +321,7 @@ pub(crate) fn prune_units(units: &[MirModule], entry: &str) -> Vec<MirModule> {
                 }
             }
         }
+        detail::count("prune_lookups", targets.len());
         for target in targets {
             if let Some(j) = unit_for(target) {
                 if !seen[j] {
@@ -320,6 +331,7 @@ pub(crate) fn prune_units(units: &[MirModule], entry: &str) -> Vec<MirModule> {
         }
     }
     kept.sort_by_key(|u| symbol(u));
+    detail::pruned(units, &kept);
     kept
 }
 
@@ -335,6 +347,7 @@ pub(crate) fn check_closures_interfaces(
     language: bool,
     platform: bool,
 ) -> Result<Entry, crate::MnError> {
+    let _interfaces = detail::stage("interfaces");
     let mut functions = std::collections::HashMap::new();
     let mut owner = None;
     for unit in units {
