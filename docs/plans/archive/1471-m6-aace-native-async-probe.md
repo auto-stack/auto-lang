@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1471
-status: drafting
+status: archived
 feature_name: "M6 · 直接 AC 的 ARM64 异步端口实链调查"
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: []
-current_step: 0
+current_step: 6
 total_steps: 6
 ---
 
@@ -93,16 +93,18 @@ cargo test --offline --locked -p ace-native --lib arm64_extra_archive_rejects_wr
 
 确认后从当时已验 `master` 建 `$HOME/autostack/.wt/lang-1471/auto-lang`（`plan-1471-dev`），核对实际基面、锁与同级依赖。计划簿记留主检出。登记 `P=$HOME/autostack/plan-artifacts/plan-1471`，日志和夹具副本仅存此处。复审沿用同树冻结提交。合回 `master` 后按仓规核对输出、守卫和清理。
 
-- [ ] T-01 work · 重建 1405 与 1412 对照，核 1468 消费方和实际符号，V-01、AC-01。
-- [ ] T-02 work · 接 T-01，新建探针与单独制备入口，重放受检路径及首败，V-02、AC-02。
-- [ ] T-03 work · 接 T-02，用错机器、缺权与延迟完成区分失败层，复核恢复与资源，V-03、AC-02/03。
-- [ ] T-04 work · 接 T-03 与 1468 首版清单，在本计划记录矩阵和两种路线，给 B5 交复建命令、风险与关闭判据，AC-03。
-- [ ] T-05 review · 接 T-04，独立复核 V-01～04、AC-01～04，查未达项和替代路径误报。
-- [ ] T-06 merge · 接 T-05 通过，冻结 V-04，提交调查报告及 B5 交接、归档和清理，AC-04。
+- [x] T-01 work · 重建 1405 与 1412 对照，核 1468 消费方和实际符号，V-01、AC-01。
+- [x] T-02 work · 接 T-01，新建探针与单独制备入口，重放受检路径及首败，V-02、AC-02。
+- [x] T-03 work · 接 T-02，用错机器、缺权与延迟完成区分失败层，复核恢复与资源，V-03、AC-02/03。
+- [x] T-04 work · 接 T-03 与 1468 首版清单，在本计划记录矩阵和两种路线，给 B5 交复建命令、风险与关闭判据，AC-03。
+- [x] T-05 review · 接 T-04，独立复核 V-01～04、AC-01～04，查未达项和替代路径误报。
+- [x] T-06 merge · 接 T-05 通过，冻结 V-04，提交调查报告及 B5 交接、归档和清理，AC-04。
 
 ## 9. 复审记录
 
-`stage: new` · `PLAN-1471 r1` · `outcome: pass`（草案已备）· `next: work`（待确认）。尚未实施、实测或独立复审。确认时登记批准版本与提交，按 §8 任务号同步原生任务跟踪器（如有）。执行时记录首败、重放、命令及子项、排除项、分段耗时和证据摘要。复审逐条核 AC、遗漏、绕行、债务、格式与警告。合入前在冻结提交验证，主线批次按实际交付另核。
+- `stage: new` · `PLAN-1471 r1` · `outcome: pass`（草案已备）。
+- `stage: final` · `PLAN-1471 r1` · `verdict: pass`（0 阻塞）· 受审实现 `dadc14b76c` / 复审文档 `f39cc130b3`（[docs/reviews/plan-1471.md](../../reviews/plan-1471.md)）。
+- `stage: merge` · 冻结固定组并集 `ace-foreign-contract`（70/70，`0.259s`）+ `ace-spark-av`（4/4，`49.097s`）全绿（`gate_passed=true`，`source_state == prepared_source_state == a380348d202c…`）；显式对照 `plan1405_callbacks` 6/6、`linux_async` 1/1、`1093` 同步 `av=5`/`ac-direct=5`、`m6-async-probe` 默认 `18, 2.5` 与 V-04 异参 `20, 2.5` 全通过、`arm64_extra_archive_rejects_wrong_machine_and_preserves_previous_elf` 1/1。`D-1405-01` 保持 `OPEN`。完整实链定位矩阵与路线 A/B 对比见交付报告 [docs/reports/plan-1471.md](../../reports/plan-1471.md)。
 
 ## 10. 待澄清事项
 
