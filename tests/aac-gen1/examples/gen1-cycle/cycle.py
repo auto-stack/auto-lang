@@ -410,7 +410,7 @@ class Suite:
         cold.row.update(start_utc_ns=batch.row["start_utc_ns"], load=batch.row["load"])
         cold.bind(batch.dest)
         cold.cache = cache
-        cold.row.update(steps=batch.row["steps"][:], receipt=batch.receipt,
+        cold.row.update(steps=batch.row["steps"][:1], receipt=batch.receipt,
                         parent_id=batch.row["id"], receipt_residual_ms=batch.row["receipt_residual_ms"])
         cold.finish(cold_end)
         hit = Sample(self, mode, "hit", group, n)
