@@ -1425,25 +1425,16 @@ fn expand_store_call_markers(
                 }
             })
             .collect();
-        for (qi, &queue) in queues.iter().enumerate() {
-            let q = ident(queue, span);
-            let val_ident = if preserve_on_unwind {
-                let snap = ident(format!("__age_sc_q_{call_id}_{qi}"), span);
-                out.push(Stmt::Let {
-                    kw: span,
-                    name: snap.clone(),
-                    ann: None,
-                    mutable: false,
-                    value: variable(&q),
-                    span,
-                });
-                snap
-            } else {
-                q.clone()
-            };
+        for &queue in queues.iter() {
+            // Sibling handlers always initialize fresh empty outbound queues and never
+            // read `model.<queue>`. Passing an empty queue keeps the caller's accumulated
+            // queue intact and unmoved (even inside `try`).
             fields.push(NamedCtorField {
-                value: variable(&val_ident),
-                name: q,
+                value: Expr {
+                    span,
+                    kind: ExprKind::ArrayLit(Vec::new()),
+                },
+                name: ident(queue, span),
                 span,
             });
         }
@@ -1508,18 +1499,39 @@ fn expand_store_call_markers(
                 span,
             });
         }
-        for &queue in queues {
-            out.push(Stmt::Assign {
-                target: AssignTarget {
-                    base: ident(queue, span),
-                    path: Vec::new(),
-                },
-                value: Expr {
+        for (qi, &queue) in queues.iter().enumerate() {
+            let item_ident = ident(format!("__age_sc_qi_{call_id}_{qi}"), span);
+            out.push(Stmt::ForIn {
+                var: item_ident.clone(),
+                value: None,
+                iter: Expr {
                     span,
                     kind: ExprKind::Field {
                         base: Box::new(variable(&ret_ident)),
                         name: ident(queue, span),
                     },
+                },
+                body: Block {
+                    stmts: vec![Stmt::ExprStmt {
+                        span,
+                        value: Expr {
+                            span,
+                            kind: ExprKind::MethodCall {
+                                recv: Box::new(variable(&ident(queue, span))),
+                                name: ident("push", span),
+                                args: vec![Arg::Pos(Expr {
+                                    span,
+                                    kind: ExprKind::Method {
+                                        recv: Box::new(variable(&item_ident)),
+                                        name: ident("clone", span),
+                                        args: Vec::new(),
+                                    },
+                                })],
+                                instance: None,
+                            },
+                        },
+                    }],
+                    span,
                 },
                 span,
             });

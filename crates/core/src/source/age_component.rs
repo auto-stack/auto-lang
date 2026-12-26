@@ -12863,6 +12863,8 @@ fn derive_event_items(
                 }));
             }
             for queue in queues {
+                // Seed callee with an empty queue so the caller's accumulated queue
+                // is preserved and callee emissions are appended after return.
                 out.push(Stmt::Assign {
                     target: crate::source::ast::AssignTarget {
                         base: Ident {
@@ -12873,10 +12875,7 @@ fn derive_event_items(
                     },
                     value: Expr {
                         span,
-                        kind: ExprKind::Var(Ident {
-                            name: queue.clone(),
-                            span,
-                        }),
+                        kind: ExprKind::ArrayLit(Vec::new()),
                     },
                     span,
                 });
@@ -12931,16 +12930,52 @@ fn derive_event_items(
                     span,
                 });
             }
-            for queue in queues {
-                out.push(Stmt::Assign {
-                    target: crate::source::ast::AssignTarget {
-                        base: Ident {
-                            name: queue.clone(),
+            for (qi, queue) in queues.iter().enumerate() {
+                let item_ident = Ident {
+                    name: format!("__age_ev_sc_qi_{call_id}_{qi}"),
+                    span,
+                };
+                out.push(Stmt::ForIn {
+                    var: item_ident.clone(),
+                    value: None,
+                    iter: cell_get_expr(queue, span),
+                    body: Block {
+                        stmts: vec![Stmt::ExprStmt {
                             span,
-                        },
-                        path: Vec::new(),
+                            value: Expr {
+                                span,
+                                kind: ExprKind::MethodCall {
+                                    recv: Box::new(Expr {
+                                        span,
+                                        kind: ExprKind::Var(Ident {
+                                            name: queue.clone(),
+                                            span,
+                                        }),
+                                    }),
+                                    name: Ident {
+                                        name: "push".into(),
+                                        span,
+                                    },
+                                    args: vec![crate::source::ast::Arg::Pos(Expr {
+                                        span,
+                                        kind: ExprKind::Method {
+                                            recv: Box::new(Expr {
+                                                span,
+                                                kind: ExprKind::Var(item_ident),
+                                            }),
+                                            name: Ident {
+                                                name: "clone".into(),
+                                                span,
+                                            },
+                                            args: Vec::new(),
+                                        },
+                                    })],
+                                    instance: None,
+                                },
+                            },
+                        }],
+                        span,
                     },
-                    value: cell_get_expr(queue, span),
                     span,
                 });
             }

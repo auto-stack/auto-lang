@@ -3525,5 +3525,97 @@ widget App {
         );
         assert!(v2.contains("beta:7"), "expected beta:7 in view, got: {v2}");
     }
+
+    /// PLAN-038: sibling handler call after an outbound emit must preserve the
+    /// earlier event in the caller's outbound queue (CommandPalette calls
+    /// `.PublishQuery()` immediately followed by `.RefreshResults()`).
+    #[test]
+    fn plan038_sibling_handler_call_preserves_prior_outbound_event() {
+        let unit = |id: &str, source: &str| PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: id.into(),
+            source: source.into(),
+            provider: None,
+        };
+        let inputs = [
+            unit("app", r#"
+use child: Child
+widget App {
+    msg { Query(str) }
+    model {
+        var got str = ""
+        var count int = 0
+    }
+    on {
+        .Query(payload) -> {
+            .got = payload
+            .count = .count + 1
+        }
+    }
+    view {
+        col {
+            text f"got:${.got}:${.count}" {}
+            Child(onqueryChanged: .Query($event)) {}
+        }
+    }
+}
+"#),
+            unit("child", r#"
+widget Child {
+    msg { Open, Emit, Refresh, "queryChanged"(str) }
+    model {
+        var seq int = 0
+        var refreshed bool = false
+    }
+    on {
+        .Open -> {
+            .Emit()
+            .Refresh()
+        }
+        .Emit -> {
+            .seq = .seq + 1
+            ."queryChanged"("hello")
+        }
+        .Refresh -> {
+            .refreshed = true
+        }
+    }
+    view {
+        if .refreshed { text f"child:${.seq}:ready" {} } else { text f"child:${.seq}:idle" {} }
+    }
+}
+"#),
+        ];
+        let compiled = compile_age_package_widget_runtime(
+            &inputs,
+            "app::app",
+            LegacyWidgetAlias::Accept,
+            &[PACKAGES_CAPABILITY.into()],
+        )
+        .expect("widget pair must compile");
+        let program = WidgetProgram::prepare(&compiled, "app::app").expect("prepare");
+        let limits = ExecLimits::default();
+        let session = program.open(1, &limits).expect("open");
+        let view = |session: &WidgetSession| {
+            format!(
+                "{:?}",
+                session
+                    .package_view(&compiled.description, &compiled.widget_refs, &limits)
+                    .unwrap()
+            )
+        };
+        let _ = view(&session);
+        session.dispatch_child(&[0, 1], "Open", &[], &limits).expect("Open");
+        let rendered = view(&session);
+        assert!(
+            rendered.contains("got:hello:1"),
+            "outbound event emitted before sibling call must reach parent: {rendered}"
+        );
+        assert!(
+            rendered.contains("child:1:ready"),
+            "sibling Refresh call must still run: {rendered}"
+        );
+    }
 }
 
