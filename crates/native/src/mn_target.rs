@@ -582,6 +582,12 @@ impl TargetDesc {
         self.check_runtime_members(path, &bytes, |_| Ok(()))
     }
 
+    /// Verify already-read static archive bytes for this target (no re-open TOCTOU).
+    pub fn check_runtime_archive_bytes(self, path: &Path, bytes: &[u8]) -> Result<(), MnError> {
+        self.require(TargetStage::Runtime)?;
+        self.check_runtime_members(path, bytes, |_| Ok(()))
+    }
+
     pub(crate) fn check_runtime_members(
         self,
         path: &Path,

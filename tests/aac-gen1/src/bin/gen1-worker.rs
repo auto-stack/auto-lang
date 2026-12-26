@@ -691,13 +691,19 @@ fn run_chain(
                 "Python foreign provider (use.py) is outside direct native AC PE scope; owned by AV and A2PY lanes".into(),
             ));
         }
-        #[cfg(not(windows))]
+        #[cfg(not(any(
+            windows,
+            all(target_os = "linux", target_arch = "aarch64", target_env = "gnu")
+        )))]
         return Err((
             "gen1.foreign",
-            "prepared foreign providers require Windows".into(),
+            "prepared foreign providers require Windows x64 or Spark Linux AArch64".into(),
         ));
     }
-    #[cfg(windows)]
+    #[cfg(any(
+        windows,
+        all(target_os = "linux", target_arch = "aarch64", target_env = "gnu")
+    ))]
     let foreign_art = foreign
         .map(|spec| {
             ace_av::foreign_source::load_provider_for_native(spec).map_err(|diag| {
@@ -719,18 +725,33 @@ fn run_chain(
     // PLAN-1142 T-05: the compile transcript carries the module cells and the
     // initializer order (the ABC wire itself carries no cell table).
     let globals_path = work.join("globals.txt");
-    #[cfg(not(windows))]
-    let foreign_decls_info: Option<(PathBuf, String)> = None;
-    #[cfg(windows)]
-    let foreign_decls_info = if let Some(ref art) = foreign_art {
+    #[cfg(not(any(
+        windows,
+        all(target_os = "linux", target_arch = "aarch64", target_env = "gnu")
+    )))]
+    let (foreign_decls_info, spark_verified_archive) =
+        (None::<(PathBuf, String)>, None::<(PathBuf, blake3::Hash)>);
+    #[cfg(any(
+        windows,
+        all(target_os = "linux", target_arch = "aarch64", target_env = "gnu")
+    ))]
+    let (foreign_decls_info, spark_verified_archive) = if let Some(ref art) = foreign_art {
         let decls_path = work.join("foreign-decls.json");
         let decls_bytes = serde_json::to_vec(art.admitted.source_declarations_ref())
             .map_err(|e| ("gen1.foreign", format!("serialize foreign decls: {e}")))?;
         let authority = blake3::hash(&decls_bytes).to_hex().to_string();
+        #[cfg(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"))]
+        let verified_archive = if let Some(spec) = foreign {
+            Some(verify_spark_foreign_provider(spec, art, &authority)?)
+        } else {
+            None
+        };
+        #[cfg(not(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu")))]
+        let verified_archive: Option<(PathBuf, blake3::Hash)> = None;
         std::fs::write(&decls_path, &decls_bytes).map_err(|e| ("gen1.io", e.to_string()))?;
-        Some((decls_path, authority))
+        (Some((decls_path, authority)), verified_archive)
     } else {
-        None
+        (None, None)
     };
 
     // 1. Gen1 compile (mir) — the Auto pipeline is the authority.
@@ -886,43 +907,67 @@ fn run_chain(
     } else {
         0
     };
-    #[cfg(not(windows))]
-    let (foreign_cfg_info, foreign_hash_opt) = (None::<(PathBuf, [u8; 32])>, None);
-    #[cfg(windows)]
-    let (foreign_cfg_info, foreign_hash_opt) = if let Some(ref art) = foreign_art {
-        let canonical_dll = art
-            .runtime_dll
-            .canonicalize()
-            .map_err(|e| ("gen1.foreign", format!("canonicalize provider dll: {e}")))?;
-        let dll_bytes = std::fs::read(&canonical_dll)
-            .map_err(|e| ("gen1.foreign", format!("read provider dll: {e}")))?;
-        let library_hash: [u8; 32] = *blake3::hash(&dll_bytes).as_bytes();
-        let manifest = art.admitted.manifest().clone();
-        let contract_digest = manifest
-            .contract_digest()
-            .map_err(|e| ("gen1.foreign", format!("contract digest: {e}")))?;
-        let exports = manifest
-            .declarations
-            .iter()
-            .flat_map(|d| std::iter::once(d.symbol.clone()).chain(d.context_symbol.clone()))
-            .collect::<std::collections::BTreeSet<_>>();
-        let cfg = ace_aac_bridge::ForeignConfig {
-            library: canonical_dll,
-            library_hash,
-            contract_digest,
-            provider_digest: art.admitted.provider_digest().to_string(),
-            exports,
-            manifest,
+    #[cfg(not(any(
+        windows,
+        all(target_os = "linux", target_arch = "aarch64", target_env = "gnu")
+    )))]
+    let (foreign_cfg_info, foreign_hash_opt, foreign_archive_blake3) =
+        (None::<(PathBuf, [u8; 32])>, None, None::<String>);
+    #[cfg(any(
+        windows,
+        all(target_os = "linux", target_arch = "aarch64", target_env = "gnu")
+    ))]
+    let (foreign_cfg_info, foreign_hash_opt, foreign_archive_blake3) =
+        if let Some(ref art) = foreign_art {
+            let (canonical_lib, library_hash_obj) =
+                if let Some((ref path, hash)) = spark_verified_archive {
+                    (path.clone(), hash)
+                } else {
+                    #[cfg(windows)]
+                    let library_source = &art.runtime_dll;
+                    #[cfg(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"))]
+                    let library_source = &art.import_lib;
+                    let canonical = library_source.canonicalize().map_err(|e| {
+                        (
+                            "gen1.foreign",
+                            format!("canonicalize provider library: {e}"),
+                        )
+                    })?;
+                    let bytes = std::fs::read(&canonical)
+                        .map_err(|e| ("gen1.foreign", format!("read provider library: {e}")))?;
+                    (canonical, blake3::hash(&bytes))
+                };
+            let library_hash: [u8; 32] = *library_hash_obj.as_bytes();
+            let manifest = art.admitted.manifest().clone();
+            let contract_digest = manifest
+                .contract_digest()
+                .map_err(|e| ("gen1.foreign", format!("contract digest: {e}")))?;
+            let exports = manifest
+                .declarations
+                .iter()
+                .flat_map(|d| std::iter::once(d.symbol.clone()).chain(d.context_symbol.clone()))
+                .collect::<std::collections::BTreeSet<_>>();
+            let cfg = ace_aac_bridge::ForeignConfig {
+                library: canonical_lib,
+                library_hash,
+                contract_digest,
+                provider_digest: art.admitted.provider_digest().to_string(),
+                exports,
+                manifest,
+            };
+            let cfg_path = work.join("foreign-config.json");
+            let cfg_bytes = serde_json::to_vec(&cfg)
+                .map_err(|e| ("gen1.foreign", format!("serialize foreign config: {e}")))?;
+            let cfg_hash: [u8; 32] = *blake3::hash(&cfg_bytes).as_bytes();
+            std::fs::write(&cfg_path, &cfg_bytes).map_err(|e| ("gen1.io", e.to_string()))?;
+            (
+                Some((cfg_path, cfg_hash)),
+                Some(cfg_hash),
+                Some(library_hash_obj.to_hex().to_string()),
+            )
+        } else {
+            (None, None, None)
         };
-        let cfg_path = work.join("foreign-config.json");
-        let cfg_bytes = serde_json::to_vec(&cfg)
-            .map_err(|e| ("gen1.foreign", format!("serialize foreign config: {e}")))?;
-        let cfg_hash: [u8; 32] = *blake3::hash(&cfg_bytes).as_bytes();
-        std::fs::write(&cfg_path, &cfg_bytes).map_err(|e| ("gen1.io", e.to_string()))?;
-        (Some((cfg_path, cfg_hash)), Some(cfg_hash))
-    } else {
-        (None, None)
-    };
     let request = ace_aac_bridge::Request {
         id: source_digest.as_bytes()[..16]
             .try_into()
@@ -981,8 +1026,15 @@ fn run_chain(
             format!("not an object bundle: {:?}", response.outcome),
         ));
     };
-    if SPARK && (runtime != ace_aac_bridge::NativeRuntime::None || wrapper.symbol != "ac_start") {
-        return Err(("gen1.bridge", "expected a freestanding scalar entry".into()));
+    if SPARK
+        && ((runtime != ace_aac_bridge::NativeRuntime::None
+            && !(foreign.is_some() && runtime == ace_aac_bridge::NativeRuntime::Text))
+            || wrapper.symbol != "ac_start")
+    {
+        return Err((
+            "gen1.bridge",
+            "expected a freestanding scalar or foreign text entry".into(),
+        ));
     }
     let mut remaining = bytes.as_slice();
     let mut objects = Vec::new();
@@ -998,21 +1050,51 @@ fn run_chain(
     }
 
     // 3. Link the bridge response. 4. Execute the linked image.
-    let libraries = ace_aac_gen1_conformance::native_runtime_libraries(runtime)
+    let base_libraries = ace_aac_gen1_conformance::native_runtime_libraries(runtime)
         .map_err(|detail| ("gen1.link", detail))?;
-    #[cfg(windows)]
-    let libraries = libraries
-        .into_iter()
+    #[cfg(any(
+        windows,
+        all(target_os = "linux", target_arch = "aarch64", target_env = "gnu")
+    ))]
+    let libraries = base_libraries
+        .iter()
+        .cloned()
         .chain(foreign_art.as_ref().map(|art| art.import_lib.clone()))
         .collect::<Vec<_>>();
-    let library_digests = libraries
+    #[cfg(not(any(
+        windows,
+        all(target_os = "linux", target_arch = "aarch64", target_env = "gnu")
+    )))]
+    let libraries = base_libraries.clone();
+    let mut library_digests = base_libraries
         .iter()
         .map(|path| file_digest(path))
         .collect::<std::io::Result<Vec<_>>>()
         .map_err(|error| ("gen1.link", format!("read runtime library: {error}")))?;
+    if let Some((_, hash)) = spark_verified_archive {
+        library_digests.push(hash);
+    } else if libraries.len() > base_libraries.len() {
+        for path in &libraries[base_libraries.len()..] {
+            library_digests.push(
+                file_digest(path)
+                    .map_err(|error| ("gen1.link", format!("read runtime library: {error}")))?,
+            );
+        }
+    }
     #[cfg(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"))]
-    let image = ace_native::link_driver::link_aarch64_elf(&objects, remaining, &work.join("link"))
-        .map_err(|e| ("gen1.link", format!("{e:?}")))?;
+    let image = if let Some(ref art) = foreign_art {
+        let text_archive = base_libraries.first().map(PathBuf::as_path);
+        ace_native::link_driver::link_aarch64_elf_with_foreign(
+            &objects,
+            remaining,
+            &work.join("link"),
+            text_archive,
+            std::slice::from_ref(&art.import_lib),
+        )
+    } else {
+        ace_native::link_driver::link_aarch64_elf(&objects, remaining, &work.join("link"))
+    }
+    .map_err(|e| ("gen1.link", format!("{e:?}")))?;
     #[cfg(not(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu")))]
     let image = ace_native::link_driver::link_only(
         &objects,
@@ -1195,6 +1277,12 @@ fn run_chain(
     if SPARK {
         evidence["target"] = json!(request.domains.target);
         evidence["abi"] = json!(request.domains.abi);
+        if let Some(spec) = foreign {
+            evidence["foreign_provider"] = json!(spec.provider);
+        }
+        if let Some(ref hash_hex) = foreign_archive_blake3 {
+            evidence["foreign_archive_blake3"] = json!(hash_hex);
+        }
     }
     if let Some((ref d_code, ref d_msg)) = lang_diag {
         evidence["lang_diagnostic"] = json!({ "code": d_code, "message": d_msg });
@@ -1377,4 +1465,176 @@ fn collect_observations(
         )
     });
     [channel, result, artifacts, trace, nodes]
+}
+
+#[cfg(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"))]
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    format!("{:x}", hasher.finalize())
+}
+
+#[cfg(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"))]
+fn verify_spark_foreign_provider(
+    spec: &ace_av::foreign_source::ForeignSpec,
+    art: &ace_av::foreign_source::NativeProviderArtifacts,
+    authority_blake3: &str,
+) -> Result<(PathBuf, blake3::Hash), (&'static str, String)> {
+    let canonical_lib = art.import_lib.canonicalize().map_err(|e| {
+        (
+            "gen1.foreign",
+            format!("foreign.archive-path: {}: {e}", art.import_lib.display()),
+        )
+    })?;
+    let archive_bytes = std::fs::read(&canonical_lib).map_err(|e| {
+        (
+            "gen1.foreign",
+            format!("foreign.archive-read: {}: {e}", canonical_lib.display()),
+        )
+    })?;
+    ace_native::mn_target::TargetDesc::LINUX_AARCH64
+        .check_runtime_archive_bytes(&canonical_lib, &archive_bytes)
+        .map_err(|e| {
+            (
+                "gen1.foreign",
+                format!("foreign.archive-machine: {}", e.message()),
+            )
+        })?;
+    let archive_blake3 = blake3::hash(&archive_bytes);
+
+    let Some(approval_os) = std::env::var_os("ACE_GEN1_FOREIGN_APPROVAL") else {
+        return Ok((canonical_lib, archive_blake3));
+    };
+    let approval_path = PathBuf::from(approval_os);
+    if !approval_path.is_absolute() {
+        return Err((
+            "gen1.foreign",
+            "approval.path: ACE_GEN1_FOREIGN_APPROVAL must be an absolute path".into(),
+        ));
+    }
+    let approval_canon = approval_path.canonicalize().map_err(|e| {
+        (
+            "gen1.foreign",
+            format!("approval.missing: {}: {e}", approval_path.display()),
+        )
+    })?;
+    let artifact_root_canon = Path::new(&spec.artifact_root).canonicalize().map_err(|e| {
+        (
+            "gen1.foreign",
+            format!("approval.root: {}: {e}", spec.artifact_root),
+        )
+    })?;
+    if approval_canon.starts_with(&artifact_root_canon)
+        || artifact_root_canon.parent().is_some_and(|parent| {
+            approval_canon.starts_with(parent) && parent.join(&spec.provider) == artifact_root_canon
+        })
+    {
+        return Err((
+            "gen1.foreign",
+            format!(
+                "approval.self-certifying: approval {} must live outside provider root {}",
+                approval_canon.display(),
+                artifact_root_canon.display()
+            ),
+        ));
+    }
+    let approval_bytes = std::fs::read(&approval_canon).map_err(|e| {
+        (
+            "gen1.foreign",
+            format!("approval.read: {}: {e}", approval_canon.display()),
+        )
+    })?;
+    let doc: serde_json::Value = serde_json::from_slice(&approval_bytes)
+        .map_err(|e| ("gen1.foreign", format!("approval.json: {e}")))?;
+    if doc.get("schema").and_then(|v| v.as_str()) != Some("m6.foreign-approval/1") {
+        return Err((
+            "gen1.foreign",
+            "approval.schema: expected m6.foreign-approval/1".into(),
+        ));
+    }
+    if doc.get("target").and_then(|v| v.as_str()) != Some("aarch64-unknown-linux-gnu") {
+        return Err((
+            "gen1.foreign",
+            "approval.target: expected aarch64-unknown-linux-gnu".into(),
+        ));
+    }
+    if doc.get("abi").and_then(|v| v.as_str()) != Some("aapcs64-linux-gnu") {
+        return Err((
+            "gen1.foreign",
+            "approval.abi: expected aapcs64-linux-gnu".into(),
+        ));
+    }
+    let entry = doc
+        .get("providers")
+        .and_then(|p| p.get(&spec.provider))
+        .ok_or_else(|| {
+            (
+                "gen1.foreign",
+                format!("approval.provider-missing: {}", spec.provider),
+            )
+        })?;
+    if entry.get("kind").and_then(|v| v.as_str()) != Some(spec.kind.as_str())
+        || entry.get("provider").and_then(|v| v.as_str()) != Some(spec.provider.as_str())
+        || entry.get("target").and_then(|v| v.as_str()) != Some("aarch64-unknown-linux-gnu")
+        || entry.get("abi").and_then(|v| v.as_str()) != Some("aapcs64-linux-gnu")
+    {
+        return Err((
+            "gen1.foreign",
+            format!(
+                "approval.entry-mismatch: provider {} metadata mismatch",
+                spec.provider
+            ),
+        ));
+    }
+    let descriptor_path = artifact_root_canon.join(format!("{}.descriptor.json", spec.provider));
+    let descriptor_bytes = std::fs::read(&descriptor_path).map_err(|e| {
+        (
+            "gen1.foreign",
+            format!(
+                "approval.descriptor-read: {}: {e}",
+                descriptor_path.display()
+            ),
+        )
+    })?;
+    let expected_desc = entry
+        .get("descriptor_sha256")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    if sha256_hex(&descriptor_bytes) != expected_desc {
+        return Err((
+            "gen1.foreign",
+            format!(
+                "approval.descriptor-mismatch: {} descriptor differs from host approval",
+                spec.provider
+            ),
+        ));
+    }
+    let expected_archive = entry
+        .get("static_archive_sha256")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    if sha256_hex(&archive_bytes) != expected_archive {
+        return Err((
+            "gen1.foreign",
+            format!(
+                "approval.archive-mismatch: {} static archive differs from host approval",
+                spec.provider
+            ),
+        ));
+    }
+    let expected_auth = entry
+        .get("decls_blake3")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    if authority_blake3 != expected_auth {
+        return Err((
+            "gen1.foreign",
+            format!(
+                "approval.authority-mismatch: {} declaration authority differs from host approval",
+                spec.provider
+            ),
+        ));
+    }
+    Ok((canonical_lib, archive_blake3))
 }

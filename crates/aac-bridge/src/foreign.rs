@@ -4,7 +4,9 @@
 //! callable table from those facts.
 
 use crate::protocol::hash_bytes;
-use crate::{Failure, TARGET};
+use crate::Failure;
+#[cfg(not(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu")))]
+use crate::TARGET;
 use ace_av_core::foreign_exec::ForeignStubTable;
 #[cfg(windows)]
 use ace_av_core::foreign_exec::{ForeignCallable, ForeignStub, ViewUtf8I32Fn};
@@ -17,8 +19,22 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 const CONFIG_CAP: u64 = 256 * 1024;
-#[cfg(windows)]
+#[cfg(any(
+    windows,
+    all(target_os = "linux", target_arch = "aarch64", target_env = "gnu")
+))]
 const PROVIDER_CAP: u64 = 64 * 1024 * 1024;
+
+fn host_foreign_target() -> &'static str {
+    #[cfg(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"))]
+    {
+        ace_native::mn_target::TargetDesc::LINUX_AARCH64.triple()
+    }
+    #[cfg(not(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu")))]
+    {
+        TARGET
+    }
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -84,10 +100,11 @@ impl ForeignPermit {
         compile_time: bool,
     ) -> Result<AdmittedForeign, Failure> {
         let manifest = &self.config.manifest;
-        if manifest.target != TARGET || !self.config.library.is_absolute() {
+        let expected_target = host_foreign_target();
+        if manifest.target != expected_target || !self.config.library.is_absolute() {
             return Err(Failure::admission(
                 "bridge.foreign-host-domain",
-                "provider must match the Windows x64 host ABI",
+                format!("provider must match the local host ABI ({expected_target})"),
             ));
         }
         let authority = HostAuthority {
@@ -95,7 +112,7 @@ impl ForeignPermit {
             provider: manifest.provider.clone(),
             header_digest: manifest.header_digest.clone(),
             physical_table_digest: manifest.physical_table_digest.clone(),
-            target: TARGET.into(),
+            target: expected_target.into(),
             provider_digest: self.config.provider_digest.clone(),
             contract_digest: self.config.contract_digest.clone(),
             capabilities: manifest.facts.capabilities.iter().cloned().collect(),
@@ -218,11 +235,49 @@ impl ForeignPermit {
         })
     }
 
-    #[cfg(not(windows))]
+    #[cfg(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"))]
+    pub(crate) fn verified_image(&self) -> Result<(PathBuf, std::fs::File), Failure> {
+        let path = self
+            .config
+            .library
+            .canonicalize()
+            .map_err(|error| Failure::tool("bridge.foreign-library", error.to_string()))?;
+        let image = std::fs::File::open(&path)
+            .map_err(|error| Failure::tool("bridge.foreign-library", error.to_string()))?;
+        let mut bytes = Vec::new();
+        let mut bounded = (&image).take(PROVIDER_CAP + 1);
+        bounded
+            .read_to_end(&mut bytes)
+            .map_err(|error| Failure::tool("bridge.foreign-library", error.to_string()))?;
+        if bytes.len() as u64 > PROVIDER_CAP {
+            return Err(Failure::resource(
+                "bridge.foreign-library-size",
+                "provider image exceeds the configured size cap",
+            ));
+        }
+        let found = hash_bytes(&bytes);
+        if found != self.config.library_hash {
+            return Err(Failure::admission(
+                "bridge.foreign-library-identity",
+                "prepared provider image differs from the SDK receipt",
+            ));
+        }
+        ace_native::mn_target::TargetDesc::LINUX_AARCH64
+            .check_runtime_archive_bytes(&path, &bytes)
+            .map_err(|error| {
+                Failure::admission("bridge.foreign-library-machine", error.message())
+            })?;
+        Ok((path, image))
+    }
+
+    #[cfg(not(any(
+        windows,
+        all(target_os = "linux", target_arch = "aarch64", target_env = "gnu")
+    )))]
     pub(crate) fn verified_image(&self) -> Result<(PathBuf, std::fs::File), Failure> {
         Err(Failure::admission(
             "bridge.foreign-host-domain",
-            "native providers require Windows x64",
+            "native providers require Windows x64 or Spark Linux AArch64",
         ))
     }
 

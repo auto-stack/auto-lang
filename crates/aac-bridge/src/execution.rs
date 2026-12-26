@@ -39,10 +39,10 @@ pub(crate) fn run(
             "build, host, target, execution domain or ABI is outside the local service contract",
         ));
     }
-    if spark && request.external_provider.is_some() {
+    if spark && request.external_provider.is_some() && request.mode != Mode::NativeObjects {
         return Err(Failure::admission(
             "bridge.foreign-domain",
-            "Spark AAC services do not load external providers",
+            "Spark AAC services only admit external providers in native-object mode",
         ));
     }
     remaining(&request, started)?;
@@ -169,6 +169,9 @@ pub(crate) fn run(
                 .map_err(abc_admission_failure)?;
         let _provider = permit.verified_image()?;
         remaining(&request, started)?;
+        if spark {
+            return spark_foreign_objects(checked.module(), &authority, request.options.lang_nonce);
+        }
         return native_objects(
             checked.module(),
             Mode::NativeObjects,
@@ -450,6 +453,42 @@ fn spark_objects(module: &MirModule, nonce: u64) -> Result<(Outcome, Vec<u8>), F
             units,
             wrapper: append_object(wrapper, &mut payload)?,
             runtime: NativeRuntime::None,
+        },
+        payload,
+    ))
+}
+
+fn spark_foreign_objects(
+    module: &MirModule,
+    foreign: &ace_foreign_contract::manual::AdmittedForeign,
+    nonce: u64,
+) -> Result<(Outcome, Vec<u8>), Failure> {
+    let mut payload = Vec::new();
+    let mut units = Vec::new();
+    let (wrapper, needs_text_runtime) =
+        ace_native::linux_lang::emit_aarch64_foreign_objects(module, foreign, nonce, |object| {
+            units.push(
+                append_object(object, &mut payload)
+                    .map_err(|e| MnError::Resource("object-bytes", e.message))?,
+            );
+            Ok(())
+        })
+        .map_err(native_failure)?;
+    let entry = ace_native::symbols::function_symbol(
+        &module.owner,
+        &module.funcs[module.entry as usize].name,
+    );
+    let runtime = if needs_text_runtime {
+        NativeRuntime::Text
+    } else {
+        NativeRuntime::None
+    };
+    Ok((
+        Outcome::Objects {
+            entry,
+            units,
+            wrapper: append_object(wrapper, &mut payload)?,
+            runtime,
         },
         payload,
     ))

@@ -595,7 +595,10 @@ fn spark_scalar_objects_and_refusals() {
     refuse(&bad, "bridge.domains");
     bad = input.clone();
     bad.external_provider = Some([1; 32]);
-    refuse(&bad, "bridge.foreign-domain");
+    refuse(&bad, "bridge.foreign-authority");
+    let mut bad_ct = request(Mode::CompileTime, &mir, 59);
+    bad_ct.external_provider = Some([1; 32]);
+    refuse(&bad_ct, "bridge.foreign-domain");
     let (response, payload) = client.run(&input, b"not an ABC").unwrap();
     assert!(
         matches!(response.outcome, Outcome::Failure { error } if error.kind == ace_aac_bridge::FailureKind::Admission)
@@ -678,4 +681,282 @@ fn spark_ct_cancels_a_running_worker_and_reaps_it() {
             ..
         }
     ));
+}
+
+#[cfg(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"))]
+fn build_ar_archive(member_name: &str, member_bytes: &[u8]) -> Vec<u8> {
+    let mut out = b"!<arch>\n".to_vec();
+    let header = format!(
+        "{:<16}{:<12}{:<6}{:<6}{:<8}{:<10}`\n",
+        member_name,
+        "0",
+        "0",
+        "0",
+        "100644",
+        member_bytes.len()
+    );
+    assert_eq!(header.len(), 60);
+    out.extend_from_slice(header.as_bytes());
+    out.extend_from_slice(member_bytes);
+    if member_bytes.len() % 2 == 1 {
+        out.push(b'\n');
+    }
+    out
+}
+
+#[cfg(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"))]
+#[test]
+fn spark_foreign_native_objects_and_ct_refusal() {
+    use ace_aac_bridge::{ForeignConfig, NativeRuntime};
+    use ace_foreign_contract::manual::{HostAuthority, ManualDecl, ManualManifest, SOURCE_CAP};
+    use ace_foreign_contract::plan::ProviderAbi;
+    use ace_foreign_contract::resource::{
+        ResKind, ResOut, ResourceForm, ResourceSig, RESOURCE_CAP, RESOURCE_SIG_FORMAT,
+    };
+    use ace_foreign_contract::{
+        FactsSource, FnFact, FnForm, InterfaceFacts, LaneKind, FACTS_FORMAT,
+    };
+    use ace_native::mn_target::TargetDesc;
+    use std::collections::BTreeSet;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let arm_obj =
+        ace_native::linux_support::emit_linux_support_object_for(TargetDesc::LINUX_AARCH64)
+            .unwrap();
+    let x64_obj =
+        ace_native::linux_support::emit_linux_support_object_for(TargetDesc::LINUX_X86_64).unwrap();
+    let arm_archive = build_ar_archive("provider_arm64.o", &arm_obj);
+    let x64_archive = build_ar_archive("provider_x64.o", &x64_obj);
+
+    let arm_lib = tmp.path().join("libprov_arm64.a");
+    let x64_lib = tmp.path().join("libprov_x64.a");
+    std::fs::write(&arm_lib, &arm_archive).unwrap();
+    std::fs::write(&x64_lib, &x64_archive).unwrap();
+
+    let manifest = ManualManifest {
+        schema: "ace.foreign.manual/2".into(),
+        review_id: "review/spark-bridge-foreign-v1".into(),
+        provider: "spark_c_add".into(),
+        header_digest: "a".repeat(64),
+        physical_table_digest: "b".repeat(64),
+        target: TargetDesc::LINUX_AARCH64.triple().into(),
+        profile: ace_foreign_contract::plan::PROFILE.into(),
+        callconv: ProviderAbi::Aapcs64.callconv().into(),
+        direction: "source-import".into(),
+        facts: InterfaceFacts {
+            format: FACTS_FORMAT.into(),
+            logical: "c/spark_c_add".into(),
+            content_version: "v1".into(),
+            source: FactsSource::Typed {
+                id: "manual/review/spark-bridge-foreign-v1".into(),
+            },
+            functions: vec![FnFact {
+                completion: None,
+                symbol: "spark_add_v1".into(),
+                form: FnForm::Pure {
+                    params: vec![LaneKind::I32, LaneKind::I32],
+                    ret: LaneKind::I32,
+                },
+                error_model: None,
+                semantic_ref: None,
+                resource: Some(ResourceSig {
+                    format: RESOURCE_SIG_FORMAT.into(),
+                    params: vec![ResKind::I32, ResKind::I32],
+                    form: ResourceForm::Pure { ret: ResOut::I32 },
+                    atomic: false,
+                    noescape: false,
+                    typed_peer: false,
+                    wide_scalars: false,
+                    owned_bytes: false,
+                    repr_c: false,
+                    typed_handles: false,
+                    structured_error: None,
+                    general_callbacks: false,
+                    typed_slices: false,
+                    async_completion: false,
+                }),
+            }],
+            effects: vec!["pure:spark_add_v1".into()],
+            capabilities: vec![SOURCE_CAP.into(), RESOURCE_CAP.into()],
+        },
+        declarations: vec![ManualDecl {
+            context_symbol: None,
+            source_name: "spark_add".into(),
+            symbol: "spark_add_v1".into(),
+        }],
+    };
+    let contract_digest = manifest.contract_digest().unwrap();
+    let provider_digest = "c".repeat(64);
+    let host_auth = HostAuthority {
+        review_id: manifest.review_id.clone(),
+        contract_digest: contract_digest.clone(),
+        provider: manifest.provider.clone(),
+        provider_digest: provider_digest.clone(),
+        header_digest: manifest.header_digest.clone(),
+        physical_table_digest: manifest.physical_table_digest.clone(),
+        target: manifest.target.clone(),
+        capabilities: [SOURCE_CAP.into(), RESOURCE_CAP.into()]
+            .into_iter()
+            .collect(),
+        available_symbols: ["spark_add_v1".into()].into_iter().collect(),
+        binding_generation: 1,
+    };
+    let admitted = manifest.clone().admit(&host_auth).unwrap();
+    let source_decl = admitted.source_declarations_ref()[0].clone();
+
+    let owner = OwnerScope {
+        schema: ace_av_core::contract::MIR_OWNED_SCHEMA.into(),
+        module: "spark.foreign".into(),
+    };
+    let mut mir = MirModule::new_owned(owner.clone());
+    mir.capabilities.push(SOURCE_CAP.into());
+    mir.capabilities.push(RESOURCE_CAP.into());
+    let i32_ty = mir.intern_type(MirType::I32);
+    let sig = mir.intern_type(MirType::Fn(FnSig {
+        params: vec![],
+        result: i32_ty,
+    }));
+    mir.consts.push(MirConst::I32(4));
+    mir.consts.push(MirConst::I32(5));
+    mir.funcs.push(MirFunction {
+        owner: owner.clone(),
+        name: "main".into(),
+        sig,
+        slots: vec![
+            MirSlot {
+                kind: SlotKind::Temp,
+                ty: i32_ty,
+                name: None,
+            },
+            MirSlot {
+                kind: SlotKind::Temp,
+                ty: i32_ty,
+                name: None,
+            },
+            MirSlot {
+                kind: SlotKind::Temp,
+                ty: i32_ty,
+                name: None,
+            },
+        ],
+        blocks: vec![MirBlock {
+            instrs: vec![
+                MirInstr::Const { dst: 0, value: 0 },
+                MirInstr::Const { dst: 1, value: 1 },
+                MirInstr::ForeignCall {
+                    dst: 2,
+                    declaration: Box::new(source_decl),
+                    args: vec![0, 1],
+                    callbacks: vec![],
+                },
+            ],
+            term: Terminator::Return { value: 2 },
+        }],
+        entry: 0,
+        source_snapshot: 0,
+        spans: vec![],
+        env: None,
+    });
+
+    let write_cfg = |name: &str, lib: &std::path::Path, lib_bytes: &[u8], m: &ManualManifest| {
+        let cfg = ForeignConfig {
+            library: lib.canonicalize().unwrap(),
+            library_hash: *blake3::hash(lib_bytes).as_bytes(),
+            contract_digest: m.contract_digest().unwrap(),
+            provider_digest: provider_digest.clone(),
+            exports: BTreeSet::from(["spark_add_v1".to_string()]),
+            manifest: m.clone(),
+        };
+        let path = tmp.path().join(name);
+        let bytes = serde_json::to_vec(&cfg).unwrap();
+        let hash = *blake3::hash(&bytes).as_bytes();
+        std::fs::write(&path, &bytes).unwrap();
+        (path, hash)
+    };
+
+    // 1. Valid AArch64 native foreign objects emit ELF64 AArch64 units + wrapper.
+    let (arm_cfg, arm_hash) = write_cfg("arm.json", &arm_lib, &arm_archive, &manifest);
+    let arm_client = client().with_foreign_provider(&arm_cfg, arm_hash).unwrap();
+    let mut req = request(Mode::NativeObjects, &mir, 70);
+    req.external_provider = Some(arm_hash);
+    req.options.lang_nonce = 70;
+    let (outcome, bytes) = execute(&arm_client, &req, &mir);
+    let Outcome::Objects {
+        units,
+        wrapper,
+        runtime,
+        ..
+    } = outcome
+    else {
+        panic!("expected Objects, got {outcome:?}");
+    };
+    assert_eq!(runtime, NativeRuntime::None);
+    assert_eq!(wrapper.symbol, "ac_start");
+    let mut rest = bytes.as_slice();
+    for object in units.iter().chain([&wrapper]) {
+        let (unit, tail) = rest.split_at(object.len as usize);
+        assert_eq!(blake3::hash(unit).as_bytes(), &object.hash);
+        ace_av::elf_admission::check_elf_unit(unit, 183, None)
+            .unwrap_or_else(|e| panic!("{}: {e:?}", object.symbol));
+        rest = tail;
+    }
+    assert!(rest.is_empty());
+
+    // 2. CompileTime mode with the same valid permit is strictly refused (0 external CT calls).
+    let mut ct_req = request(Mode::CompileTime, &mir, 71);
+    ct_req.external_provider = Some(arm_hash);
+    let (ct_out, ct_payload) = execute(&arm_client, &ct_req, &mir);
+    assert!(
+        matches!(&ct_out, Outcome::Failure { error } if error.code == "bridge.foreign-domain"),
+        "{ct_out:?}"
+    );
+    assert!(ct_payload.is_empty());
+
+    // 3. Wrong-machine (EM_X86_64) static archive with valid hash is refused at bridge.foreign-library-machine.
+    let (x64_cfg, x64_hash) = write_cfg("x64.json", &x64_lib, &x64_archive, &manifest);
+    let x64_client = client().with_foreign_provider(&x64_cfg, x64_hash).unwrap();
+    let mut x64_req = request(Mode::NativeObjects, &mir, 72);
+    x64_req.external_provider = Some(x64_hash);
+    x64_req.options.lang_nonce = 72;
+    let (x64_out, x64_payload) = execute(&x64_client, &x64_req, &mir);
+    assert!(
+        matches!(&x64_out, Outcome::Failure { error } if error.code == "bridge.foreign-library-machine"),
+        "{x64_out:?}"
+    );
+    assert!(x64_payload.is_empty());
+
+    // 4. Same-name archive swap after ForeignConfig freeze is refused at bridge.foreign-library-identity.
+    let mut swapped = arm_archive.clone();
+    swapped.extend_from_slice(b"TAMPERED");
+    std::fs::write(&arm_lib, &swapped).unwrap();
+    let (tamper_out, tamper_payload) = execute(&arm_client, &req, &mir);
+    assert!(
+        matches!(&tamper_out, Outcome::Failure { error } if error.code == "bridge.foreign-library-identity"),
+        "{tamper_out:?}"
+    );
+    assert!(tamper_payload.is_empty());
+
+    // 5. Wrong host target in manifest is refused at bridge.foreign-host-domain.
+    let mut win_manifest = manifest.clone();
+    win_manifest.target = ace_foreign_contract::plan::TARGET.into();
+    win_manifest.callconv = "windows-x64".into();
+    let (win_cfg, win_hash) = write_cfg("win.json", &arm_lib, &swapped, &win_manifest);
+    let win_client = client().with_foreign_provider(&win_cfg, win_hash).unwrap();
+    let mut win_req = request(Mode::NativeObjects, &mir, 73);
+    win_req.external_provider = Some(win_hash);
+    win_req.options.lang_nonce = 73;
+    let (win_out, _) = execute(&win_client, &win_req, &mir);
+    assert!(
+        matches!(&win_out, Outcome::Failure { error } if error.code == "bridge.foreign-host-domain"),
+        "{win_out:?}"
+    );
+
+    // 6. Recovery: restoring valid AArch64 archive yields byte-identical ELF64 objects.
+    std::fs::write(&arm_lib, &arm_archive).unwrap();
+    let (recovered_out, recovered_bytes) = execute(&arm_client, &req, &mir);
+    assert!(
+        matches!(recovered_out, Outcome::Objects { .. }),
+        "{recovered_out:?}"
+    );
+    assert_eq!(recovered_bytes, bytes);
 }

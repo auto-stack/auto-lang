@@ -1054,6 +1054,27 @@ pub fn link_aarch64_elf(
     link_arm(objects, wrapper, workdir, ArmRuntime::None)
 }
 
+/// Checked Spark AArch64 ELF link with optional runtime archive (e.g. text runtime)
+/// and explicit foreign static provider archives. All archives are verified for
+/// ELF64 AArch64 relocatable members before staging or linking.
+pub fn link_aarch64_elf_with_foreign(
+    objects: &[ObjectInput],
+    wrapper: &[u8],
+    workdir: &Path,
+    runtime_archive: Option<&Path>,
+    extra_libs: &[PathBuf],
+) -> Result<ElfLink, MnError> {
+    link_arm(
+        objects,
+        wrapper,
+        workdir,
+        ArmRuntime::Foreign {
+            archive: runtime_archive,
+            extra_libs,
+        },
+    )
+}
+
 pub(crate) enum ArmRuntime<'a> {
     None,
     Console,
@@ -1062,6 +1083,10 @@ pub(crate) enum ArmRuntime<'a> {
         output: &'a Path,
         extra_libs: &'a [PathBuf],
         allow_multiple_definition: bool,
+    },
+    Foreign {
+        archive: Option<&'a Path>,
+        extra_libs: &'a [PathBuf],
     },
 }
 
@@ -1123,6 +1148,10 @@ pub(crate) fn link_arm(
             extra_libs,
             allow_multiple_definition,
         ),
+        ArmRuntime::Foreign {
+            archive,
+            extra_libs,
+        } => (archive.map(Path::to_owned), None, extra_libs, true),
         ArmRuntime::Console if !imports.is_empty() => {
             if let Some(name) = imports.iter().find(|name| !name.starts_with("ac_rt_")) {
                 return Err(missing(name));
@@ -1228,8 +1257,7 @@ pub(crate) fn link_arm(
     let result = (|| {
         if let Some(bytes) = archive {
             let p = stage.join("runtime.a");
-            std::fs::write(&p, bytes)
-                .map_err(|e| MnError::Infra(format!("stage runtime: {e}")))?;
+            std::fs::write(&p, bytes).map_err(|e| MnError::Infra(format!("stage runtime: {e}")))?;
             libs.push(p);
         }
         for (idx, bytes) in extra_archives.into_iter().enumerate() {
@@ -1246,6 +1274,8 @@ pub(crate) fn link_arm(
             &libs,
             if output.is_some() {
                 "plan1404-linux-language"
+            } else if !extra_paths.is_empty() {
+                "plan1472-linux-foreign"
             } else {
                 "plan1391-linux-console"
             },

@@ -636,6 +636,85 @@ pub fn emit_aarch64_scalar_objects(
     ))
 }
 
+/// Stream checked AArch64 ELF objects for an admitted native-foreign closure.
+/// Returns `(ac_start wrapper, needs_text_runtime)`.
+pub fn emit_aarch64_foreign_objects(
+    module: &MirModule,
+    foreign: &ace_foreign_contract::manual::AdmittedForeign,
+    nonce: u64,
+    mut push: impl FnMut(emit::UnitObject) -> Result<(), MnError>,
+) -> Result<(emit::UnitObject, bool), MnError> {
+    use cranelift_object::object::{File, Object, ObjectSymbol};
+
+    let target = TargetDesc::LINUX_AARCH64;
+    target.require_linux_door()?;
+    let entry = module
+        .funcs
+        .get(module.entry as usize)
+        .ok_or_else(|| MnError::Unsupported("foreign", "missing entry".into()))?;
+    if nonce == 0
+        || module.is_unit
+        || !module.init.is_empty()
+        || !module.globals.is_empty()
+        || !module.host_imports.is_empty()
+        || !module.sig_of(entry.sig).is_some_and(|s| {
+            s.params.is_empty()
+                && matches!(
+                    module.types.get(s.result as usize),
+                    Some(MirType::I32 | MirType::Bool | MirType::Char)
+                )
+        })
+    {
+        return Err(MnError::Unsupported(
+            "foreign",
+            "ARM64 foreign emission requires a stateless () -> i32-family closure and nonzero nonce"
+                .into(),
+        ));
+    }
+    let units = ace_av::cache::split_units(module)
+        .map_err(|e| MnError::Backend(format!("foreign split: {e}")))?;
+    let mut needs_text_runtime = module
+        .capabilities
+        .iter()
+        .any(|cap| cap == ace_av_core::contract::TEXT_RUNTIME_CAPABILITY);
+    for unit in &units {
+        let obj = emit::emit_arm_language_unit(unit, Some(foreign), None, false, true)?;
+        if !needs_text_runtime {
+            if let Ok(file) = File::parse(obj.bytes.as_slice()) {
+                if file.symbols().any(|s| {
+                    s.is_undefined() && s.name().is_ok_and(|name| name.starts_with("ac_rt_"))
+                }) {
+                    needs_text_runtime = true;
+                }
+            }
+        }
+        push(obj)?;
+    }
+    let shim = |name: &str, bytes| emit::UnitObject {
+        symbol: name.into(),
+        imports: Vec::new(),
+        bytes,
+    };
+    push(shim(
+        config::LINUX_START_TRAMPOLINE,
+        linux_support::emit_linux_support_object_for(target)?,
+    ))?;
+    push(shim(
+        "mn_typed_trap",
+        console::emit_lang_trap_shim_elf_for(target, nonce)?,
+    ))?;
+    push(shim(
+        console::LANG_EXIT_REPORT_SYMBOL,
+        console::emit_lang_exit_shim_elf_for(target, nonce)?,
+    ))?;
+    let symbol = symbols::function_symbol(&module.owner, &entry.name);
+    let wrapper = shim(
+        config::START_SYMBOL,
+        emit::emit_language_wrapper_for(target, &symbol, false, false, true)?,
+    );
+    Ok((wrapper, needs_text_runtime))
+}
+
 fn oversized(bytes: usize) -> LinuxAcBuildOutcome {
     LinuxAcBuildOutcome::Error {
         code: "mn.unsupported.input-size".into(),
@@ -1952,6 +2031,89 @@ mod tests {
             std::fs::read(&out_elf).unwrap(),
             b"OLD_ELF_BYTES",
             "previous output ELF must remain untouched on rejection"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn arm64_link_with_foreign_rejects_x86_64_archive_and_preserves_prior_elf() {
+        let dir = test_workdir("arm64-foreign-x64-archive");
+        let x64_obj =
+            linux_support::emit_linux_support_object_for(TargetDesc::LINUX_X86_64).unwrap();
+        let mut x64_ar = b"!<arch>\n".to_vec();
+        let hdr = format!(
+            "{:<16}{:<12}{:<6}{:<6}{:<8}{:<10}`\n",
+            "x64_member.o",
+            "0",
+            "0",
+            "0",
+            "100644",
+            x64_obj.len()
+        );
+        x64_ar.extend_from_slice(hdr.as_bytes());
+        x64_ar.extend_from_slice(&x64_obj);
+        if x64_obj.len() % 2 == 1 {
+            x64_ar.push(b'\n');
+        }
+        let x64_lib = dir.join("libx64.a");
+        std::fs::write(&x64_lib, &x64_ar).unwrap();
+        assert!(
+            TargetDesc::LINUX_AARCH64
+                .check_runtime_archive_bytes(&x64_lib, &x64_ar)
+                .is_err(),
+            "check_runtime_archive_bytes must reject EM_X86_64 archive for AArch64"
+        );
+
+        let arm_obj =
+            linux_support::emit_linux_support_object_for(TargetDesc::LINUX_AARCH64).unwrap();
+        let mut arm_ar = b"!<arch>\n".to_vec();
+        let arm_hdr = format!(
+            "{:<16}{:<12}{:<6}{:<6}{:<8}{:<10}`\n",
+            "arm_member.o",
+            "0",
+            "0",
+            "0",
+            "100644",
+            arm_obj.len()
+        );
+        arm_ar.extend_from_slice(arm_hdr.as_bytes());
+        arm_ar.extend_from_slice(&arm_obj);
+        if arm_obj.len() % 2 == 1 {
+            arm_ar.push(b'\n');
+        }
+        let arm_lib = dir.join("libarm64.a");
+        std::fs::write(&arm_lib, &arm_ar).unwrap();
+        TargetDesc::LINUX_AARCH64
+            .check_runtime_archive_bytes(&arm_lib, &arm_ar)
+            .expect("valid AArch64 archive must pass");
+
+        let link_dir = dir.join("link");
+        std::fs::create_dir_all(&link_dir).unwrap();
+        let prior_elf = link_dir.join("out.elf");
+        std::fs::write(&prior_elf, b"PRIOR_GOOD_ELF").unwrap();
+        let wrapper = emit::emit_language_wrapper_for(
+            TargetDesc::LINUX_AARCH64,
+            "mn_main",
+            false,
+            false,
+            false,
+        )
+        .unwrap();
+        let res = link_driver::link_aarch64_elf_with_foreign(
+            &[ObjectInput {
+                name: "_start".into(),
+                bytes: arm_obj,
+            }],
+            &wrapper,
+            &link_dir,
+            None,
+            std::slice::from_ref(&x64_lib),
+        );
+        assert!(res.is_err(), "x86_64 archive must be refused before linking");
+        assert_eq!(
+            std::fs::read(&prior_elf).unwrap(),
+            b"PRIOR_GOOD_ELF",
+            "prior out.elf must remain intact on wrong-machine refusal"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
