@@ -1,6 +1,7 @@
 """Spark-only preparation/consumer reversals. Reuse gen1-cycle's meter and workload."""
 import json
 import subprocess
+import time
 from pathlib import Path
 
 PIN = "ACE_GEN1_EXPERIMENT_EXPECT"
@@ -79,8 +80,18 @@ def campaign(suite, Sample, require):
                 item.receipt["compiler_digest"] == a.receipt["compiler_digest"], "A identity changed")
 
     bad = Sample(suite, "debug", "guards")
+    # A rejected flag can exit before the first nonempty RSS sample.
+    # This is an argument-validation witness, never a resource sample.
+    invalid = bad.dir / "invalid"
+    started = time.monotonic_ns()
+    refusal = subprocess.run([CYCLE, "prepare-experiment", "none", "invalid_regalloc",
+                              "normal", cache, invalid], env=bad.env,
+                             capture_output=True, text=True, timeout=8)
+    bad.row["invalid_argument"] = dict(wall_ns=time.monotonic_ns() - started,
+                                       rc=refusal.returncode, stderr=refusal.stderr)
+    require(refusal.returncode == 1 and not refusal.stdout and not invalid.exists() and
+            "regalloc_algorithm=invalid_regalloc" in refusal.stderr, "invalid allocator admitted")
     for label, level, alloc, action, message, extra, cancel in [
-            ("invalid", "none", "invalid_regalloc", "normal", r"regalloc_algorithm=invalid_regalloc", {}, None),
             ("mismatch", "speed", "backtracking", "mismatch", r"emit.*mn.admit.isa.*index=1.*expected speed.*actual none", {}, None),
             ("withdraw", "none", "backtracking", "normal", r"authorize.*mn.unsupported.host.unauthorized",
              {"AAC1448_REQUEST_CAPS": "platform.mem"}, None),
