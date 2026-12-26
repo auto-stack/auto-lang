@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1475
-status: drafting
+status: executing
 feature_name: "M6 B3 · 长驻会话客户端、跨进程句柄与末次释放"
 author: [Codex]
 created_at: 2026-12-26

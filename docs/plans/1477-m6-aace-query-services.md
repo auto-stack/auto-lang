@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1477
-status: drafting
+status: executing
 feature_name: "M6 B4 · 生成前端、语义树与查询服务分层"
 author: [Codex]
 created_at: 2026-12-26
