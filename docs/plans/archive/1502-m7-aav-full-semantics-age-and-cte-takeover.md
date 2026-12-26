@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1502
-status: executing
+status: archived
 feature_name: "M7 B3 · AAV 完整执行语义、M6 宿主原语、AGE 受检事件与 AAC CTE 接管"
 author: [Antigravity]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-av, auto-lang/auto-ac]
-current_step: 1
+current_step: 6
 total_steps: 6
 ---
 
@@ -76,16 +76,17 @@ Spark Linux ARM64（`aarch64-unknown-linux-gnu`）、纯 Auto（`aav/`）、Dire
 
 ## 8. 执行步骤
 
-- [ ] T-01 work · 审计 `av-core` 浮点/闭包/异常/全局/AGE/CTE 冻结指令与协议，收口 PLAN-1498 4 条打磨建议。
-- [ ] T-02 work · 扩展 `aav/core/` 完整执行语义并新增 `aav/host/age_session.at` 与 `aav/host/cte_exec.at` 及 CLI 子命令。
-- [ ] T-03 work · 扩展 `prepare_m7_aav.rs` 与新增 `crates/av/tests/m7_aav_full_diff.rs`，跑通全部扩展差分、AGE 与 CTE 接管正反例。
-- [ ] T-04 work · 跑通 `m7_aav_core_diff` + `m7_aav_full_diff`（每例 `<= 10s`）、`aace-module-dependencies.py --check` 与 `rustfmt --check`，提交专树 `plan-1502-dev`（`.wt/lang-1502`）。
-- [ ] T-05 review · 同树独立复审纯 Auto 实现、ELF64 符号审计、全量差分、AGE/CTE 接管与负控，提交 `docs/reviews/plan-1502.md`。
-- [ ] T-06 merge · 变基跑通冻结固定组（`ace-spark-av`），合回 `master`，沉淀 SD-01，发布报告并归档清理。
+- [x] T-01 work · 审计 `av-core` 浮点/闭包/异常/全局/AGE/CTE 冻结指令与协议，收口 PLAN-1498 4 条打磨建议。
+- [x] T-02 work · 扩展 `aav/core/` 完整执行语义并新增 `aav/host/age_session.at` 与 `aav/host/cte_exec.at` 及 CLI 子命令。
+- [x] T-03 work · 扩展 `prepare_m7_aav.rs` 与新增 `crates/av/tests/m7_aav_full_diff.rs`，跑通全部扩展差分、AGE 与 CTE 接管正反例。
+- [x] T-04 work · 跑通 `m7_aav_core_diff` + `m7_aav_full_diff`（每例 `<= 10s`）、`aace-module-dependencies.py --check` 与 `rustfmt --check`，提交专树 `plan-1502-dev`（`.wt/lang-1502`）。
+- [x] T-05 review · 同树独立复审纯 Auto 实现、ELF64 符号审计、全量差分、AGE/CTE 接管与负控，提交 `docs/reviews/plan-1502.md`。
+- [x] T-06 merge · 变基跑通冻结固定组（`ace-spark-av`），合回 `master`，沉淀 SD-01，发布报告并归档清理。
 
 ## 9. 复审记录
 
 - `stage: new` · `PLAN-1502 r1` · `outcome: pass` · `next: work`（`PLAN-1498` 已归档，立即并行启动）。
+- `stage: final` · `PLAN-1502 r1` · `reviewed_commit: e124aedafc`（复审提交 `8f121a9b08`）· `outcome: pass` · [复审记录](../reviews/plan-1502.md) · [交付报告](../reports/plan-1502.md)。
 
 ## 10. 待澄清事项
 

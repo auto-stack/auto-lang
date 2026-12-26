@@ -38,7 +38,7 @@
 
 1. **`M7-B1` · [PLAN-1500 生成式前端默认切换与手写语法机隔离](../../plans/1500-m7-generated-frontend-default-and-handwritten-isolation.md)**（`drafting`）：对接 `Parser-022` 纯 Auto 五模块生成，关闭 `D-M4-1454-LOCKED-PROFILE-SUBSET`、`D-M4-1455-AUTOPARSER-1436-EOF`、`age-h0` 诊断差额，将生成式前端设为 AACE 默认并隔离 `syntax_{program,lexer,parse,grammar_data}.at`（保留源码供 RACE 对照）。
 2. **`M7-B2` · [PLAN-1501 AAC Spark ARM64 全 CL 清零与 6 项桥/Worker 车道打通](../../plans/1501-m7-aac-spark-cl-full-parity-and-bridge-lanes.md)**（`drafting`，接 `1497`）：先清零 `1496` 摸底的 6 项 Spark 桥/Worker 缺口（407 `adapter_error` → 0），再逐桶清零 40 FAIL 与 69 非 Python `named_gap`（数组/切片、对象/空值、绑定/类型/HIR、溢出与 `D-1375-02` `fmod`、JSON/CSV、1338 内存安全与 AMP 样本），`67` 项 `AC-SCOPE-PYTHON` 沿 `PLAN-1164` 保持具名边界。
-3. **`M7-B3` · [PLAN-1502 AAV 完整执行语义、M6 宿主服务与 AAC CTE 接管](../../plans/1502-m7-aav-full-semantics-age-and-cte-takeover.md)**（`executing`）：补齐浮点/全域 `u64`/闭包/集合/对象/异常/任务/资源、M6 `SVC-07`/`09`/`10` 宿主原语与 AGE `M4CE/1` 受检事件执行，并**以真实 Auto 版 AAV 接管 AAC 的 CTE 执行路径**（Design 59 §4.1），全量差分对拍 Rust `ace-av`。
+3. **`M7-B3` · [PLAN-1502 AAV 完整执行语义、M6 宿主服务与 AAC CTE 接管](../../plans/archive/1502-m7-aav-full-semantics-age-and-cte-takeover.md)**（✅ 已归档，[报告](../../reports/plan-1502.md) · [复审](../../reviews/plan-1502.md)）：纯 Auto `aav/` 扩至 7 文件 7,662 行（IEEE-754 浮点+纯 Auto `fmod`、全域 `u64`、闭包、`try/catch/finally`、全局、AGE 多实例事件与 AAC CTE `cte.foreign-forbidden` 零外调接管），静态 ELF64 字节逐位复现（`2,414,696 B`、0 禁用符号），`m7_aav_core_diff` 9/9 + `m7_aav_full_diff` 9/9 + `ace-spark-av` 全绿。
 4. **`M7-B4` · [PLAN-1503 AA2R 完整语言、M6 FFI/AGE 发射与自译准备](../../plans/1503-m7-aa2r-full-language-ffi-and-self-transpile-prep.md)**（`executing`）：补齐所有权/借用/切片/闭包/错误/hosted I/O/M6 FFI（`SVC-11`/`12` RAII）/AGE 与多模块工程生成，**首次实现纯 Auto `aa2r/` 自身源码离线 Rust 自译与逐字节固定点**，为 `M7-C2` 全闭包无 Auto 种子恢复铺平道路。
 
 <a id="batch3"></a>

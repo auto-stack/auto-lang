@@ -267,8 +267,12 @@ class TestCorpusFreeze(unittest.TestCase):
             sorted(f["path"] for f in iso["files"]),
             sorted(m7.HANDWRITTEN_SYNTAX_ISOLATION_FILES),
         )
-        self.assertEqual(corpus["module_topology"]["aav"]["at_files_count"], 0)
-        self.assertEqual(corpus["module_topology"]["aa2r"]["at_files_count"], 0)
+        aav_disk = len(list((REPO_ROOT / "aav").rglob("*.at"))) if (REPO_ROOT / "aav").is_dir() else 0
+        aa2r_disk = len(list((REPO_ROOT / "aa2r").rglob("*.at"))) if (REPO_ROOT / "aa2r").is_dir() else 0
+        self.assertEqual(corpus["module_topology"]["aav"]["at_files_count"], aav_disk)
+        self.assertEqual(corpus["module_topology"]["aa2r"]["at_files_count"], aa2r_disk)
+        self.assertGreaterEqual(aav_disk, 4)
+        self.assertGreaterEqual(aa2r_disk, 4)
         apa = corpus["module_topology"]["auto_parser_auto"]
         self.assertTrue(apa["available"])
         self.assertTrue(apa["readonly"])
