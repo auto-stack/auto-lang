@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1479
-status: drafting
+status: executing
 feature_name: "M6 B5 · Spark 直接 AC 零 CRT 异步运行库与实链"
 author: [Codex]
 created_at: 2026-12-26
