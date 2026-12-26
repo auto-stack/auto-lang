@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1495
-status: executing
+status: archived
 feature_name: "M6 C3 · Spark 联合冻结、统一签收清单与 v0.6-M6 收口"
 author: [Antigravity]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-abi, auto-av, auto-a2r, auto-ui]
-current_step: 1
+current_step: 6
 total_steps: 6
 ---
 
@@ -65,13 +65,14 @@ Spark Linux ARM64（`aarch64-unknown-linux-gnu`），产品默认 RACE、AACE �
 
 ## 8. 执行步骤
 
-- [ ] T-01 work · 锁定 C1/C2 合入后的四仓统一提交与工具清单。
-- [ ] T-02 work · 实现并运行 `scripts/m6_c3_joint_verify.py` 完成语言仓与跨仓 `auto-ui@7628a783` 联合重放。
-- [ ] T-03 work · 编写统一签收清单 `docs/guides/m6-service-signoff-checklist.md` 并提交专树。
-- [ ] T-04 review · 同树独立复审全部证据、清单字段、未验边界与跨仓隔离。
-- [ ] T-05 merge · 冻结固定组并集、合回 `master`、同步总路线/M6 路线/Design 78/清单、发布报告与归档清理。
-- [ ] T-06 regress & tag · 主检出单实例运行里程碑 `fixed-tests.py all` 更新 `.last-batch-regression.json` 并创建本地附注标签 `v0.6-M6`。
+- [x] T-01 work · 锁定 C1/C2 合入后的四仓统一提交与工具清单。
+- [x] T-02 work · 实现并运行 `scripts/m6_c3_joint_verify.py` 完成语言仓与跨仓 `auto-ui@7628a783` 联合重放。
+- [x] T-03 work · 编写统一签收清单 `docs/guides/m6-service-signoff-checklist.md` 并提交专树。
+- [x] T-04 review · 同树独立复审全部证据、清单字段、未验边界与跨仓隔离。
+- [x] T-05 merge · 冻结固定组并集、合回 `master`、同步总路线/M6 路线/Design 78/清单、发布报告与归档清理。
+- [x] T-06 regress & tag · 主检出单实例运行里程碑 `fixed-tests.py all` 更新 `.last-batch-regression.json` 并创建本地附注标签 `v0.6-M6`。
 
 ## 9. 复审记录
 
-`stage: new` · `PLAN-1495 r1` · `outcome: pass` · `next: work`（待 C1 `1493` 与 C2 `1494` 合入后启动）。
+- `stage: new` · `PLAN-1495 r1` · `outcome: pass` · `next: work`（待 C1 `1493` 与 C2 `1494` 合入后启动）。
+- `stage: final` · `PLAN-1495 r1` · `reviewed_commit: 9c00c879a2`（复审提交 `4fabbae7cf`）· `outcome: pass` · [复审记录](../reviews/plan-1495.md) · [交付报告](../reports/plan-1495.md) · 本地附注标签 `v0.6-M6`。

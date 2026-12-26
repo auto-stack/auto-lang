@@ -1,9 +1,9 @@
 {
-  "last_covered_plan_id": 1480,
-  "timestamp": "2026-12-26T10:01:15Z",
-  "covered_commit": "8b8414b0b19a181f98ed324f0dd397132b37c419",
-  "triggering_plan": 1480,
-  "trigger": "PLAN-1480 multiple-of-10 batch due check (shared window covering PLAN-1471 through PLAN-1480, M6 Batch 2 complete 12/12). Single-instance run on Spark primary checkout.",
+  "last_covered_plan_id": 1495,
+  "timestamp": "2026-12-26T12:55:27Z",
+  "covered_commit": "7e891f182a0502eff8fd5a80a77e92e32987317c",
+  "triggering_plan": 1495,
+  "trigger": "PLAN-1495 M6 milestone joint signoff batch regression (covering PLAN-1481 through PLAN-1495 / M6 Batch 3 C1-C3 complete 19/19, pre-tag v0.6-M6). Single-instance run on Spark primary checkout.",
   "command": "unset TMPDIR && CARGO_BUILD_JOBS=8 python3 -B scripts/fixed-tests.py all --prepare-only --out $P_BATCH/prep && python3 -B scripts/fixed-tests.py all --run-prepared $P_BATCH/prep/prepared.json --out $P_BATCH/run",
   "platform": "Spark Linux aarch64 (aarch64-unknown-linux-gnu)",
   "legs": [
@@ -23,16 +23,16 @@
     "separate": true,
     "config_sha256": "2f9da79214a3ce067cbb3fb9e83559b7d4288b28cecb0d87813bddc824190eba",
     "offline": true,
-    "prepared_manifest": "plan-artifacts/batch-1480-m6/prep/prepared.json"
+    "prepared_manifest": "plan-artifacts/batch-m6-signoff/prep/prepared.json"
   },
   "execution": {
     "exit": 1,
     "gate_passed": false,
-    "driver_seconds": 40.684,
-    "source_state": "a261fc902c6d78abd27ee385d13a38a5c772950a7a8dc2eccbb82f5bee0ed3df",
-    "prepared_source_state": "a261fc902c6d78abd27ee385d13a38a5c772950a7a8dc2eccbb82f5bee0ed3df",
-    "results_sha256": "ce8469602de194d64e4c7deb734a603b7dc2d89d7223313e101307e1def9b974",
-    "results": "plan-artifacts/batch-1480-m6/run/results.json",
+    "driver_seconds": 40.172,
+    "source_state": "bedb5bb46553ba11378898b5d2acf211b4510b994e90d0cf45f221d881697e5d",
+    "prepared_source_state": "bedb5bb46553ba11378898b5d2acf211b4510b994e90d0cf45f221d881697e5d",
+    "results_sha256": "4ab697ddb2fb796bfcb5cdf8a6ba497be1c98d3c17980783659d9e8619d5ceaa",
+    "results": "plan-artifacts/batch-m6-signoff/run/results.json",
     "discovery_complete": false
   },
   "new_reds": [],
@@ -50,34 +50,26 @@
       "triage": "pre-existing non-M6 ext4 timing/inode-reuse failure in a2r-std (121/122 PASS); primary checkout also holds unrelated user WIP crates/a2r-std/src/http.rs"
     }
   ],
-  "fixed_during_batch": [
-    {
-      "group": "auto-test-cases",
-      "test": "aac_baseline::tests::* (8 tests)",
-      "fix_commit": "8b8414b0b19a181f98ed324f0dd397132b37c419",
-      "triage": "PLAN-1477 added pub mod service to crates/source-query/src/lib.rs; rebound profile.identity.source-query sha16 pin 3AF0D034603E848A -> 70001C9F23544518 in contract-profile.tsv; re-run PASS 45/45"
-    }
-  ],
+  "fixed_during_batch": [],
   "notes": [
-    "Spark Linux ARM64 multiple-of-10 batch (PLAN-1480 window covering PLAN-1471 through PLAN-1480, completing M6 Batch 2 12/12): 32/35 invocations PASS (including auto-tool-execution 55/55 under default /tmp, auto-host-runtime 166/166, auto-test-cases/case-pilot 45/45 after 8b8414b0b1 pin rebind), 2 FAIL (web-delivery-controls known missing history commit e45399a63; a2r-std 1/122 ext4 inode-reuse/coarse-ctime test), 1 NOT_APPLICABLE (infra-meter); 1690 executed (+15 over 1470's 1675), 0 M6 new reds.",
+    "Spark Linux ARM64 M6 milestone signoff batch (PLAN-1495, completing M6 19/19 across Batch 1-3 and auto-ui/master@7628a783): 32/35 invocations PASS (1690 executed, 0 M6 new reds), 2 pre-existing non-M6 FAIL (web-delivery-controls D-BATCH-1440-WEB-MIGRATION-HISTORY-PIN; a2r-std 1/122 PLAN-058 ext4 inode-reuse/coarse-ctime), 1 NOT_APPLICABLE (infra-meter).",
     "Pre-existing unrelated user WIP files crates/auto-host-runtime/src/host_runtime/time_shims.rs and crates/a2r-std/src/http.rs remained untouched in the primary checkout during this run (source_state == prepared_source_state).",
-    "AACE explicit groups (ace-aac-gen1 53/53, ace-aac-bridge 12/12, ace-aac-frontend 156/156, ace-aac-incremental 41/41, ace-semantics 310/310, auto-bindgen 49/49, ace-foreign-contract 72/72, ace-spark-av 4/4, ace-spark-a2r 19/19) were verified per-plan on their frozen merge commits (PLAN-1472 through PLAN-1480)."
+    "PLAN-1495 frozen 11-group AACE/FFI union (auto-host-runtime 166, auto-ace-config 1, auto-bindgen 49, ace-foreign-contract 72, ace-spark-av 4, ace-spark-a2r 19, ace-aac-bridge 12, ace-aac-gen1 57, ace-aac-frontend 156, ace-aac-incremental 41, ace-semantics 310) passed 11/11 (887 executed / 0 failed / 0 not_run) on plan-1495-dev@4fabbae7cf before merge."
   ],
   "previous": {
-    "covered_commit": "f93e55dd4c26c4c3923b20080b8eec4cb39bac6c",
-    "last_covered_plan_id": 1470,
-    "timestamp": "2026-12-26T03:56:19Z",
+    "covered_commit": "8b8414b0b19a181f98ed324f0dd397132b37c419",
+    "last_covered_plan_id": 1480,
+    "timestamp": "2026-12-26T10:01:15Z",
     "counts": {
       "PASS": 32,
       "FAIL": 2,
       "NOT_APPLICABLE": 1,
-      "isolated_replay_pass": 1,
-      "executed_atomic_items": 1675,
+      "executed_atomic_items": 1690,
       "invocations": 35,
       "selected_groups": 36,
       "excluded": 31,
       "native_unselected": 16
     },
-    "results_sha256": "b711d2673b90b4dd45cf9b7faaac632caeeb5d8664ff1faf9b3635fa9da6bf39"
+    "results_sha256": "ce8469602de194d64e4c7deb734a603b7dc2d89d7223313e101307e1def9b974"
   }
 }
