@@ -291,6 +291,8 @@ T-04 · 冻结 7326781a6b，按指南 §8 执行 `--phase batches --round 1..3`�
 
 **prepared / landed / canonical_verified** · 全组 lstat、find -P、干净专树、依赖与占用核查通过。主检出从 a8107d441b 以 `git merge --ff-only plan-1481-dev` 到 465368472a01633b1541c97e4354b193a840e78b。主检出的 http.rs、time_shims.rs 原修改未动（合前后 diff SHA256 前缀 fbba5f033da9）。核对落地时指南、复审、专项路线 SHA256 前缀分别 7d7f6703697e、c48058300507、c06e2b323fcb。无 Spec 增量。按上次覆盖 f93e55dd4c（1470）核新增归档 1471～1479 和本案，1480 在途，本案未触发整十或里程碑回归。归档与交付见[报告](../../reports/plan-1481.md)。
 
+**archived / cleaned** · `outcome: pass` · 归档 d518150b5e，核计划 6/6、链接和报告。归档时计划、报告、路线 SHA256 前缀 41090b02f869、f3cf7daba55e、48b5a5373b61。原始测量、复审、制备、重放、临时目录和构建输出核至 P 和专树 target，无外部安装或保留件。Spark Linux 按 1459 等价守卫，组与 P 逐目录 lstat、find -P、进程 cwd/exe/fd、分支归属与 clean 检查通过后移除。auto-lang 67,459 件 33,750,060,866 B，auto-down 1,444 件 28,167,692 B，P 628,214 件 26,660,130,284 B。守卫及删除 14.995 s。两仓 worktree 登记、lang-1481 组、plan-1481-dev 与 P 均已核销，.retention/policy.json 已更新，持有 0。批量到期判断见上。next PLAN-1482，1490 可并行。
+
 ## 10. 待澄清事项
 
 已核进程树和机器码分段，短命进程与共享页误差见 §7。正式配置选择留给 1483。
