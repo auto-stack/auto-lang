@@ -18,6 +18,8 @@ from cycle import CASES, Sample, append, read, require, sha
 from processes import check, controls, watch
 import summary
 from instances import instances
+import micro
+from profile_gen1 import profile
 
 
 def load(path):
@@ -68,7 +70,8 @@ def reopen(args):
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(("ACE_GEN1_", "AAC", "A2X_RT_", "ACE_PREPARE_"))}
     return SimpleNamespace(root=args.root, env=env, tag=manifest["tag"], commit=args.commit,
-                           dest=dest, exe=exe, sha256=origin["sha256"], trace=trace, abc={})
+                           dest=dest, exe=exe, sha256=origin["sha256"], trace=trace, abc={},
+                           launcher=args.launcher)
 
 
 def verify(suite):
@@ -109,7 +112,8 @@ def main():
     parser.add_argument("fingerprint")
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--campaign", default="hotspots")
-    parser.add_argument("--phase", choices=["prepare", "verify", "f14", "no-template"], default="verify")
+    parser.add_argument("--phase", choices=["prepare", "verify", "f14", "no-template",
+                        "sample", "witness", "micro-build", "micro", "mir"], default="verify")
     args = parser.parse_args()
     repo, p = Path.cwd(), args.root
     branch = re.fullmatch(r"plan-(\d+)-dev", read("git", "branch", "--show-current"))
@@ -131,8 +135,11 @@ def main():
                 prepare(args)
             elif args.phase in ("f14", "no-template"):
                 instances(reopen(args), args.phase)
+            elif args.phase in ("sample", "witness"):
+                profile(reopen(args), args.phase)
             else:
-                verify(reopen(args))
+                {"verify": verify, "micro-build": micro.prepare,
+                 "micro": micro.measure, "mir": micro.units}[args.phase](reopen(args))
             require(args.commit == read("git", "rev-parse", "HEAD")
                     and not read("git", "status", "--porcelain"), "source changed")
         except BaseException as exc:

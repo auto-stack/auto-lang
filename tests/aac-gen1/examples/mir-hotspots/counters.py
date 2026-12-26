@@ -41,7 +41,7 @@ def call_sites(exe, address, size, target):
     return sites
 
 
-def count(sample, exe, env, addresses, name):
+def count(sample, exe, env, addresses, name, expected=0):
     script = sample.dir / f"{name}.gdb"
     lines = [
         "set pagination off", "set confirm off", "set disable-randomization off",
@@ -62,6 +62,5 @@ def count(sample, exe, env, addresses, name):
     hits = {int(pc): int(n) for pc, n in re.findall(r"^probe-hit (\d+) (\d+)$", out, re.M)}
     pids = re.findall(r"^probe-pid (\d+)$", out, re.M)
     require(len(pids) == 1 and hits.keys() == set(addresses)
-            and re.findall(r"^probe-exit (.*)$", out, re.M) == ["0"], f"incomplete count: {name}")
+            and re.findall(r"^probe-exit (.*)$", out, re.M) == [str(expected)], f"incomplete count: {name}")
     return int(pids[0]), hits
-

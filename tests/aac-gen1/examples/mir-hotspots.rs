@@ -4,6 +4,10 @@ use ace_aac_gen1_conformance as gen1;
 use serde_json::json;
 use std::{env, fs, path::Path, process::Command};
 
+#[cfg(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"))]
+#[path = "mir-hotspots/units.rs"]
+mod units;
+
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 fn main() -> Result<()> {
@@ -14,6 +18,14 @@ fn main() -> Result<()> {
         return Err("run in the building Spark Linux ARM64 worktree".into());
     }
     let args = env::args_os().skip(1).collect::<Vec<_>>();
+    #[cfg(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"))]
+    match args.as_slice() {
+        [flag] if flag == "--micro" => return units::micro(),
+        [flag, dir, names @ ..] if flag == "--units" && !names.is_empty() => {
+            return units::units(Path::new(dir), names)
+        }
+        _ => {}
+    }
     if let [flag, dir] = args.as_slice() {
         if flag == "--admit" {
             let path =

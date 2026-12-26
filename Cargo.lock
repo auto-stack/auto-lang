@@ -147,6 +147,7 @@ dependencies = [
  "ace-av",
  "ace-av-core",
  "ace-core",
+ "ace-lowering",
  "ace-native",
  "ace-source-query",
  "ace-syntax-grammar",
