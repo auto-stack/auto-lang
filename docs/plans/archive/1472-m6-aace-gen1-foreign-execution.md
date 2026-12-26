@@ -1,17 +1,17 @@
 ---
 plan_id: PLAN-1472
-status: executing
+status: archived
 feature_name: m6-aace-gen1-foreign-execution
 author: [antigravity]
 created_at: 2026-12-26
 updated_at: 2026-12-26
 
-supersedes_spec_components: []
+supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md]
 new_spec_components: []
 touched_goals: []
 
 affects: [auto-ac/aac-service-boundary]
-current_step: 1
+current_step: 6
 total_steps: 6
 ---
 
@@ -122,16 +122,16 @@ gen1-worker (Spark ARM64)
 
 ## 8. 执行步骤
 
-- **T-01**：在 `master` 提交 PLAN-1472 与 `.next-id`，新建独立工作树 `.wt/lang-1472`（分支 `plan-1472-dev`）与工件目录 `plan-artifacts/plan-1472`。
-- **T-02**：实施 `ace-native`（`mn_target.rs`、`linux_lang.rs`、`link_driver.rs`）与 `ace-aac-bridge`（`foreign.rs`、`execution.rs`、`tests/conformance.rs`），完成 V-01 与 V-02 单元测试。
-- **T-03**：实施 `tests/aac-gen1/src/bin/gen1-worker.rs` Spark 外部原生执行与包外审批核验，编写 `tests/aac-gen1/examples/m6-gen1-foreign-exec.rs` 完成 V-03、V-04 及双模式 1093 端到端对账。
-- **T-04**：全量核验（逐例 `--exact <= 10.000s`、PLAN-1469 复验、`spark_parity.py` 对账、`rustfmt --check`、0 警告），提交实施变更至 `plan-1472-dev`。
-- **T-05**：启动全新独立子代理执行最终复审，落盘并提交 `docs/reviews/plan-1472.md`（`pass`）。
-- **T-06**：执行冻结固定组并集 `ace-aac-bridge ace-aac-gen1`，`--ff-only` 合入 `master`，落盘 SD-01、报告 `docs/reports/plan-1472.md`、更新路线图与清单，归档 PLAN-1472 并清理工作树与临时工件。
+- **T-01**：在 `master` 提交 PLAN-1472 与 `.next-id`，新建独立工作树 `.wt/lang-1472`（分支 `plan-1472-dev`）与工件目录 `plan-artifacts/plan-1472`。 [✅ 已完成]
+- **T-02**：实施 `ace-native`（`mn_target.rs`、`linux_lang.rs`、`link_driver.rs`）与 `ace-aac-bridge`（`foreign.rs`、`execution.rs`、`tests/conformance.rs`），完成 V-01 与 V-02 单元测试。 [✅ 已完成]
+- **T-03**：实施 `tests/aac-gen1/src/bin/gen1-worker.rs` Spark 外部原生执行与包外审批核验，编写 `tests/aac-gen1/examples/m6-gen1-foreign-exec.rs` 完成 V-03、V-04 及双模式 1093 端到端对账。 [✅ 已完成]
+- **T-04**：全量核验（逐例 `--exact <= 10.000s`、PLAN-1469 复验、`spark_parity.py` 对账、`rustfmt --check`、0 警告），提交实施变更至 `plan-1472-dev`。 [✅ 已完成：`cdd9868cdf` + F-01 修复 `7f214a3ebc`]
+- **T-05**：启动全新独立子代理执行最终复审，落盘并提交 `docs/reviews/plan-1472.md`（`pass`）。 [✅ 已完成：终审 `pass` `1c892d8c3b`]
+- **T-06**：执行冻结固定组并集 `ace-aac-bridge ace-aac-gen1`，`--ff-only` 合入 `master`，落盘 SD-01、报告 `docs/reports/plan-1472.md`、更新路线图与清单，归档 PLAN-1472 并清理工作树与临时工件。 [✅ 已完成：`ace-aac-bridge` 12/12 + `ace-aac-gen1` 53/53 `gate_passed=true` `9.291s`]
 
 ## 9. 复审记录
 
-（待 T-05 / T-06 补齐。）
+- 独立复审终判 `pass`（`docs/reviews/plan-1472.md`，提交 `1c892d8c3b`），初审 F-01（`linux_lang.rs` 格式化）已于 `7f214a3ebc` 关闭；详见 `docs/reports/plan-1472.md`。
 
 ## 10. 待澄清事项
 

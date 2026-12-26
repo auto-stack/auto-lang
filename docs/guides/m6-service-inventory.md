@@ -105,7 +105,7 @@
 | `CS-41` | 语义模块 / Auto→Auto | `tests/aac-syntax/examples/m5-semantic-modules.rs`（层 F 7 模块 / 层 T 8 模块 + `std.{bytes,text}`） | `SVC-03` | 最小装配验证（1464）；B4 升格为分层服务界 |
 | `CS-42` | 缓存与插件 / Rust↔Auto | `tests/aac-syntax/examples/m5-frontend-cache.rs` + `m5-frontend-sdk.rs` + `m5-dialect-rebuild.rs` | `SVC-01` | 离线 SDK、六轴缓存与方言插件复建（1442/1444/1459/1461） |
 | `CS-43` | 实现选择 / Rust→Rust | `crates/auto-host-runtime/src/ace_impl.rs::AceImplChoice` + `crates/auto-lang-ace-host/examples/m5-ace-impl.rs` | `SVC-13` | 中立实现选择与父子隔离（1460）；产品 CLI 接线归 M8.5 |
-| `CS-44` | Gen1 外部准入 / Auto→Rust | `tests/aac-gen1/src/bin/gen1-worker.rs`（非 Win 拒 `gen1.foreign`）+ `crates/aac-bridge/src/execution.rs`（Spark 拒 `bridge.foreign-domain`）+ `aac/semantics/foreign_contract.at::admit_foreign_provider_with_spans` | `SVC-08` | 1469 已验只编译声明准入与 ABC 重验。**B1（1472）待验** Worker / Bridge / Native 原生执行 |
+| `CS-44` | Gen1 外部准入 / Auto→Rust | `tests/aac-gen1/src/bin/gen1-worker.rs` + `crates/aac-bridge/src/execution.rs` + `crates/native/src/{linux_lang,link_driver}.rs` + `aac/semantics/foreign_contract.at::admit_foreign_provider_with_spans` | `SVC-08` | **1469+1472（B1）已交付**：Spark `Mode::NativeObjects` 端到端 1093 实链（`9`/`0`/`5`，双模式 9/9 `<=6.52s`）与包外审批/归档校验全绿；CT 域仍拒 `bridge.foreign-domain`（0 外调） |
 | `CS-45` | 直接 AC 原生 FFI / Auto→Rust | `crates/native/src/linux_lang.rs::build_direct_ac_linux_with_foreign` + `crates/native/src/link_driver.rs::ArmRuntime::Language` | `SVC-10` | 1412 已通同步 1093（`extra_libs`），异步端口仍有 `D-1405-01`（1471 已定位，B5 待实施） |
 | `CS-46` | 异步端口与回调 / Auto↔Rust | `crates/collections-runtime/src/async_port.rs::ace_async_port_wait` + `crates/av/tests/plan1405_callbacks.rs` + `crates/av/tests/linux_async.rs` | `SVC-10` | AV POSIX 异步已验（1405），1471 已定位直接 AC ARM64 静态链三层阻断，B5 待验 |
 | `CS-47` | A2R 外部桥与运行库 / Auto→Rust | `crates/a2x-rust/src/foreign_bridge.rs::structured_i32` + `crates/a2r-std/src/fs.rs::file_identity` + `crates/auto-host-runtime/src/a2r_std.rs::time::sleep_ms` | `SVC-11` | A2R 已特判非异步 `ResultI32`（需区分 L-05 历史描述）；`TypedHandle` RAII、`Option`、`GeneralCallback`、异步取消待 B2/B5 核定 |
@@ -275,14 +275,14 @@ target/debug/examples/m6-async-probe run --root "$P/static" --out "$P/run"
 
 | M7 消费者 | 必需且已验（现可领取） | 必需待验（当前阻塞 M7 迁移） | 可替代待验 / 待判 |
 |---|---|---|---|
-| **AAC**（原生编译器自举） | `SVC-01`（离线前端包）、`SVC-05`（Spark CT 标量桥，1463）、`SVC-06`（同步 ARM64 ELF 发射，1412/1448/1449） | **`SVC-08`**（1469 声明/ABC 已验，B1 Gen1 原生执行 1093 待验）、**`SVC-12`**（B2 聚合/字符串/切片/Option-Result/panic 隔离）、**`SVC-10`**（1471 已定位，B5 Direct AC 异步或等价受检宿主待验） | `SVC-03`/`SVC-04`（B4 查询/CT/权限分层后替换 `source-query`/`source-cte` 调用） |
+| **AAC**（原生编译器自举） | `SVC-01`（离线前端包）、`SVC-05`（Spark CT 标量桥，1463）、`SVC-06`（同步 ARM64 ELF 发射，1412/1448/1449）、**`SVC-08`**（1469 声明/ABC + **1472 Gen1 原生执行 1093 `9`/`0`/`5`**） | **`SVC-12`**（B2 聚合/字符串/切片/Option-Result/panic 隔离）、**`SVC-10`**（1471 已定位，B5 Direct AC 异步或等价受检宿主待验） | `SVC-03`/`SVC-04`（B4 查询/CT/权限分层后替换 `source-query`/`source-cte` 调用） |
 | **AAV**（字节码执行器自举） | `SVC-07`（AV 执行核与 AAPCS64 动态 FFI 1398/1403/1405）、`SVC-05`（受限 CT 桥） | **`SVC-09`**（1470 四源诊断已验，B3 进程内反向调用与非标量所有权待验）、**`SVC-04`/`SVC-05`**（B4 `HostExecPermit` 服务边界，证明运行期获准 vs 未授权 CT=0）、**`SVC-10`**（B5 跨线程通知/取消竞态/租约清零） | `SVC-14`（B6 `auto-ui` `M5PS/1` 采用，不阻塞语言仓内部 AAV 迁移，但影响桌面/IDE 联合验收） |
 | **AA2R**（Rust 转译器与离线恢复） | `SVC-01`（离线锁与生成前端）、`SVC-11` 部分（1412 A2R 670/670、`a2r-std` 运行库、`structured_i32` 非异步 `ResultI32`） | **`SVC-12`**（B2 生成绑定、具体类型适配与三端同源验证）、**`SVC-11`**（B2/B5 按需核定 L-04～06 的 `TypedHandle` RAII/`Option`/回调/取消 + **C2 换目录离线 Rust 工程重建与删依赖负控**） | `SVC-13`（`CS-34..37` RACE 产品钩子归 M8/M8.5） |
 
 ### 4.3 M6 第二批（B1～B6）与第三批（C1～C3）依赖排程
 
 - **首批四案对齐**：`1468`（本清单）冻结服务键、样本键与成本输入；`1469` 对齐 `SVC-08`（1093 五键）；`1470` 对齐 `SVC-09`（四源诊断与 `SelectDay`/双文件）；`1471` 对齐 `SVC-10`（1405 `cb_c::twice` 与 `D-1405-01`）。
-- **第二批**　见[逐案依赖与签收条件](../design/strategy/v06-m6-delivery-roadmap.md#services)。B1 1472（SVC-05/06/08）执行中。B2 1473→1474（SVC-06/07/11/12）、B3 1475→1476（SVC-02/07/09）、B4 1477→1478（SVC-03/04/05/09）、B5 1479→1480（SVC-10/11）和 B6 UI-294～296（SVC-14）待确认。
+- **第二批**　见[逐案依赖与签收条件](../design/strategy/v06-m6-delivery-roadmap.md#services)。**B1 1472（SVC-05/06/08）已归档**（`cdd9868cdf`/`1c892d8c3b`）。B2 1473→1474（SVC-06/07/11/12）、B3 1475→1476（SVC-02/07/09）、B4 1477→1478（SVC-03/04/05/09）、B5 1479→1480（SVC-10/11）和 B6 UI-294～296（SVC-14）按序推进。
 - **关键交接**　1478 先接 1472、1475 和 1477，再交 1476。1479 等 1472、1473 和 1475，1480 汇合 1474、1476、1478 和 1479。LSP 接 1475，组件另接 1478，AGE 还需 1476。各宿主按实际采用提交签收。
 - **第三批**：`C1`（按 §5 四类冻结输入量测成本）→ `C2`（离线换目录自举预演）→ `C3`（Spark 联合冻结与 M6 签收清单）。
 

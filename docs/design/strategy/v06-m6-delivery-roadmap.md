@@ -4,7 +4,7 @@
 
 **交给 M7 的成果是一份可逐项复建、替换和验收的服务清单。** 对每个必需服务，让最小 Auto 调用方和真实 Rust 宿主完成一次有可观察结果的调用，再证明拒绝、取消、重开和最后释放。M7 按 AAC、AAV、AA2R 各自的依赖领取。缺一项就标出受阻的消费者和重验条件。
 
-**当前进度**　M4 已合流，M5 有条件签收。[首批](#first) 1468～1471 已归档 4/4。[第二批](#services) 共 12 案。语言仓 B1 1472 在执行，B2～B5 的 1473～1480 与 auto-ui B6 的 UI-294～296 共 11 案待确认。[第三批](#exit) C1～C3 保留交接条件，尚未取号。全期在 Spark Linux ARM64 从各仓 `master` 分专树，复审后合回本仓 `master`。`aace-dev` 只读，产品默认 RACE，AACE 显式启用。
+**当前进度**　M4 已合流，M5 有条件签收。[首批](#first) 1468～1471 已归档 4/4。[第二批](#services) 共 12 案：语言仓 B1 [1472](../../plans/archive/1472-m6-aace-gen1-foreign-execution.md) 已归档（[报告](../../reports/plan-1472.md)），B2～B5 的 1473～1480 与 auto-ui B6 的 UI-294～296 共 11 案推进中。[第三批](#exit) C1～C3 保留交接条件，尚未取号。全期在 Spark Linux ARM64 从各仓 `master` 分专树，复审后合回本仓 `master`。`aace-dev` 只读，产品默认 RACE，AACE 显式启用。
 
 **贯穿三批的两个用例**
 
@@ -47,7 +47,7 @@
 
 | 范围与计划 | 开工条件或共享写入点 | 本案独立交付 |
 |---|---|---|
-| B1 · [1472 Gen1 原生执行](../../plans/1472-m6-aace-gen1-foreign-execution.md) · 执行中 | 1469 后依次接 Worker、Bridge、Native | 双模式实链 1093 得 9、0、5，错机器、同名换库和 CT 拒绝。复审核包外批准缺省时的独立可信来源及保旧 |
+| B1 · [1472 Gen1 原生执行](../../plans/archive/1472-m6-aace-gen1-foreign-execution.md)（✅ 已归档，[报告](../../reports/plan-1472.md) · [复审](../../reviews/plan-1472.md)） | 1469 后已打通 Worker、Bridge、Native（`cdd9868cdf`/`7f214a3ebc`/`1c892d8c3b`） | 已交付 Spark `Mode::NativeObjects` 外部静态归档受检发射、零 TOCTOU BLAKE3+AArch64 校验、`ACE_GEN1_FOREIGN_APPROVAL` 包外审批与密封执行；双模式 9/9 `--exact <=6.52s` 实跑 1093 得 `9`/`0`/`5` 与直接 AC/AV 一致，错机器/同名换库/旧批准/自证/CT（0 外调）均执行前拒绝并保旧恢复；固定组 `ace-aac-bridge`(12/12)+`ace-aac-gen1`(53/53) 全绿 |
 | B2 · [1473 AAPCS64 三端对照](../../plans/1473-m6-aace-abi-parity.md) | 复用 1398/1403，T-01/02 可先备夹具，T-03 等 1472 | 直接 Rust、独立 C 与受检 Auto 对拍混合整浮点、HFA 和间接返回，分列 AV、直接 AC、A2R |
 | B2 · [1474 生成绑定与批量数据](../../plans/1474-m6-aace-bulk-bindings.md) | 接 1473，和 1479 协调 Native | 公开方法与具体类型、字符串、字节、切片、聚合、枚举、Option/Result 批量传输，写回失败回滚、panic 隔离、A2R L-05 |
 | B3 · [1475 会话与持有](../../plans/1475-m6-aace-session-handles.md) | 1458、1462、1468、1470 已交 | 共享 `M5PS/1` 客户端，验断连重启、跨主体、过期、取消、末次释放及 30 轮连续编辑 |

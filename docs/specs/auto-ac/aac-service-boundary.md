@@ -164,6 +164,17 @@ Spark compile-only 的原命令与未启用缓存行为保留。新增显式专�
 - **执行授权分离与失效清理**：通过 `M5PS/1` / `M4CE/1` 检查绝不自动授予执行权限，无匹配代次 `HostExecPermit` 时以 `exec-unauthorized` / `exec-permit-generation-mismatch` 拒绝且零派发。交错迟到（`rc=13`）、取消（`rc=5` / `--cancel-file`）、同版本改字节（`rc=18`）、错实现（`-1`/`12`）、错前端/错编译器、硬工具失败（`rc=15`）、坏诊断行（`rc=16`）、超时及重启后复用旧会话/旧持有句柄（`10`/`-5`/`20`）均保旧无副作用；末次 `release` 后会话结果/持有/引用/行/字节全部归零。
 - **宿主采用与 M6 边界**：只读 `auto-ui@1940ef37`（含 UI-289/290/291/292）已复验单次 `M4PC/1` / `M4CE/1` 四组测试全绿，其生产宿主尚未在 `auto-ui` 仓内切换至 `M5PS/1` 长驻会话（须由 `auto-ui` 单独立案采用，本节不代签未采用宿主）。仍依赖 Rust 私有布局的所有权、统一错误/诊断 ABI、跨进程不透明句柄与执行授权边界已成文移交 M6；默认产品保持 RACE，Windows/Aunix 归 M8.5。
 
+<a id="plan-1472-spark-gen1-foreign-execution"></a>
+### PLAN-1472 Spark Gen1 外部调用原生执行与 1093 实链（2026-12-26）
+
+- **对先前 Spark 拒绝条款的精确替代边界**：本节仅就 Spark Linux ARM64（`aarch64-unknown-linux-gnu`）的 `Mode::NativeObjects` 显式外部静态归档执行替代 PLAN-1406 与 PLAN-1469 中关于 Spark 一律拒绝外部 provider 的条款；Spark `Mode::CompileTime` 及非 `NativeObjects` 模式携带 `external_provider` 仍严格以 `bridge.foreign-domain` 拒绝（CT 外部调用严格为 0，`ForeignPermit::load` 在非 Windows 上继续以 `bridge.foreign-host-domain` 拒绝），Python provider（`use.py`）仍以 `gen1.scope.foreign-python` 拒绝，默认产品继续保持 RACE。
+- **Native 发射与归档链接契约（`ace-native`）**：
+  - `TargetDesc::check_runtime_archive_bytes` 对单次读入的静态归档字节执行 GNU `ar` 成员与目标架构校验，避免重开 TOCTOU。
+  - `linux_lang::emit_aarch64_foreign_objects` 仅接受非零 `nonce`、无全局/无初始化/无 `host_imports` 的零参 `i32`/`bool`/`char` 入口受检外呼闭包，经 `emit_arm_language_unit` 产出 ELF64 AArch64 单元、`_start`/`mn_exit` 支持对象、trap/exit shim 与 `ac_start` 包装器，并依据 `ac.text/1` 能力或未定义 `ac_rt_*` 符号返回 `needs_text_runtime`。
+  - `link_driver::link_aarch64_elf_with_foreign`（`ArmRuntime::Foreign`）在暂存与链接前逐成员核验可选文本运行库与外部 `.a` 归档（ELF64 LE `ET_REL` `EM_AARCH64`）并启用 `--allow-multiple-definition` 以支持 `std` Rust 静态库与 freestanding 文本运行库同链；错机器或坏归档在链接前拒绝且逐字节保留既有 `out.elf`。
+- **Bridge 服务门禁（`ace-aac-bridge`）**：`ForeignPermit::admit` 在 Spark 上按 `aarch64-unknown-linux-gnu` 核验清单目标并经 `verify_abc_native_foreign` 重验受检 ABC；`ForeignPermit::verified_image` 单次有界读取（上限 64 MiB）静态归档 `.a`，依次校验 BLAKE3（失配报 `bridge.foreign-library-identity`）与 `check_runtime_archive_bytes`（错机器/坏归档报 `bridge.foreign-library-machine`），再经 `spark_foreign_objects` 产出带 BLAKE3 摘要的 ARM64 ELF 对象包与精确 `NativeRuntime::Text`/`None`。
+- **Gen1 Worker 包外审批与密封执行（`tests/aac-gen1`）**：`gen1-worker` 在 Spark 上经 `load_provider_for_native` 加载显式非 Python provider，单次读取并校验 `.a` 架构与 BLAKE3；若宿主配置 `ACE_GEN1_FOREIGN_APPROVAL`（`m6.foreign-approval/1`），则在调用 Gen1 编译器与 Bridge 前强制核验清单位于包外（拒 `approval.self-certifying`）且目标/ABI/描述符 SHA-256/静态归档 SHA-256/`decls_blake3` 全一致（拦截同名换库、连同局部描述符篡改与旧批准）。响应核验后经 `ACE_AAC_TEXT_LIB` 与 provider `.a` 双重 `library_digests` 前后复核，由 `link_aarch64_elf_with_foreign` 链接并通过 `/proc/self/fd` 密封执行，证据记录 `foreign_provider` 与 `foreign_archive_blake3`。双模式（`debug`/`release`）端到端实跑 1093 三正例返回 `9`、`0`、`5`，与普通直接 AC 和 AV 同提交结果一致。
+
 <a id="plan-1469-spark-gen1-foreign-admission"></a>
 ### PLAN-1469 Spark Gen1 显式只编译外部声明准入与受检 ABC（2026-12-26）
 
