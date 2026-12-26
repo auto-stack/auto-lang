@@ -265,9 +265,9 @@ M4 用显式选择并行运行生成版和手写版。共同能力按相同输�
 
 <a id="m6-services"></a>
 
-### 3.2 第二批服务如何交给真实宿主（2026-12-26 提案）
+### 3.2 第二批服务如何交给真实宿主与 M6 联合签收（2026-12-26 已落地 `v0.6-M6`）
 
-[首批四案](strategy/v06-m6-delivery-roadmap.md#first)已交清单、只编译准入、四源诊断和异步阻断证据。[第二批分案](strategy/v06-m6-delivery-roadmap.md#services)沿用 §3.1 的准入条件。以下接口和路线待确认。
+**M6 已于 2026-12-26 在 Spark Linux ARM64 完成联合签收（19/19 全部归档，本地附注标签 `v0.6-M6`）**，统一 AAC/AAV/AA2R 服务台账见 [m6-service-signoff-checklist.md](../guides/m6-service-signoff-checklist.md)，四类同工作量实测台账见 [m6-workload-cost-comparison.md](../guides/m6-workload-cost-comparison.md)，联合复验与交接报告见 [PLAN-1495 报告](../reports/plan-1495.md) 与 [独立复审](../reviews/plan-1495.md)。以下各组接口均已按 §3.1 准入条件在统一基面实跑验证：
 
 - **声明到调用。** 1472 证明 Gen1 生成件在 Spark 实链。1473 以同一组 C、Rust 和受检 Auto 输入区分 AAPCS64 参数与返回分类，1474 按实际使用生成同步批量适配。检查件、库和批准来源逐一关联，调用前拒绝错件，失败写入不生效。
 - **会话到执行。** 1475 将 `M5PS/1` 的客户端和只读持有交给中立宿主库。1477 交前端和查询事实。1478 以受信宿主核准的主体、操作、实现、连接、实例、快照与代次判定权限，单独管理 CT 调度、缓存与冻结。1476 在执行适配层将 `M4CE/1` 已发布的 ABC 核验并装入隔离实例，向 Rust 返回有类型的值。中立层无 AV 私有类型，检查和历史持有均不授予执行权。

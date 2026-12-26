@@ -284,7 +284,7 @@ target/debug/examples/m6-async-probe run --root "$P/static" --out "$P/run"
 - **首批四案对齐**：`1468`（本清单）冻结服务键、样本键与成本输入；`1469` 对齐 `SVC-08`（1093 五键）；`1470` 对齐 `SVC-09`（四源诊断与 `SelectDay`/双文件）；`1471` 对齐 `SVC-10`（1405 `cb_c::twice` 与 `D-1405-01`）。
 - **第二批**　见[逐案依赖与签收条件](../design/strategy/v06-m6-delivery-roadmap.md#services)。**B1 1472（SVC-05/06/08）已归档**（`cdd9868cdf`/`1c892d8c3b`）。B2 1473→1474（SVC-06/07/11/12）、B3 1475→1476（SVC-02/07/09）、B4 1477→1478（SVC-03/04/05/09）、B5 1479→1480（SVC-10/11）和 B6 UI-294～296（SVC-14）按序推进。
 - **关键交接**　1478 先接 1472、1475 和 1477，再交 1476。1479 等 1472、1473 和 1475，1480 汇合 1474、1476、1478 和 1479。LSP 接 1475，组件另接 1478，AGE 还需 1476。各宿主按实际采用提交签收。
-- **第三批**：`C1`（按 §5 四类冻结输入量测成本）→ `C2`（离线换目录自举预演）→ `C3`（Spark 联合冻结与 M6 签收清单）。
+- **第三批（3/3 已全部归档）**：`C1` [PLAN-1493](../reports/plan-1493.md)（[m6-workload-cost-comparison.md](m6-workload-cost-comparison.md)）· `C2` [PLAN-1494](../reports/plan-1494.md)（换目录离线自举预演）· `C3` [PLAN-1495](../reports/plan-1495.md)（Spark 联合冻结与 [统一 M6 服务签收清单](m6-service-signoff-checklist.md)，本地附注标签 `v0.6-M6`，AAC/AAV/AA2R 全部必需服务正式放行 M7）。
 
 ---
 
