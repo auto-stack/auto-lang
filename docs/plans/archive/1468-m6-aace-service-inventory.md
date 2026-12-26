@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1468
-status: drafting
+status: archived
 feature_name: "M6 · 服务清单、迁移依赖与成本样本"
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: []
-current_step: 0
+current_step: 6
 total_steps: 6
 ---
 
@@ -92,16 +92,39 @@ python3 -B scripts/test_aace_module_dependencies.py
 
 确认后从当时已验 `master` 建 `$HOME/autostack/.wt/lang-1468/auto-lang`（`plan-1468-dev`），核对实际基面、锁与同级依赖。计划簿记留主检出。登记 `P=$HOME/autostack/plan-artifacts/plan-1468`，日志和夹具副本仅存此处。复审沿用同树冻结提交。合回 `master` 后按仓规核对输出、守卫和清理。
 
-- [ ] T-01 work · 核 1467 冻结值、当前主线及外仓提交，按 V-01 重建六根与两档图，AC-01。
-- [ ] T-02 work · 接 T-01，在新清单逐项核调用与外仓实际采用，V-02、AC-02。
-- [ ] T-03 work · 接 T-02，补 L 项、三组件依赖和后续任务归属，按 V-02 反查，AC-02。
-- [ ] T-04 work · 接 T-03，锁四类成本输入与预算依据，合并 T-03 差额，V-03、AC-03。
-- [ ] T-05 review · 接 T-04，在同树独立复核 V-01～04、AC-01～04，记录遗漏与判定。
-- [ ] T-06 merge · 接 T-05 通过，复核冻结文档和引用，更新路线、报告、归档及清理，AC-04。
+- [x] T-01 work · 核 1467 冻结值、当前主线及外仓提交，按 V-01 重建六根与两档图，AC-01。[✅ 已完成] `plan-1468-dev@94d10faf0e`、`Cargo.lock` `aba6d7b2…16e3`（0 diff）、外仓只读核实（`auto-ui/master@054fe4b4`、`auto-parser/main@1f0973b4`、`auto-man@030d9563`），`aace-module-dependencies.py --check` PASS（15.960s，84 包/6 根/40==40 边/233 导入×2/25/25 身份×2/37 调用点/0 违例），`test_aace_module_dependencies.py` 39/39 PASS（准备 50.085s + 运行 107.512s）。
+- [x] T-02 work · 接 T-01，在新清单逐项核调用与外仓实际采用，V-02、AC-02。[✅ 已完成] 37 处调用点（`CS-01`～`CS-37`）逐条校验磁盘文件与符号并归入 `SVC-01`～`SVC-14`，补齐 `CS-38`～`CS-47`；实证 `auto-ui@054fe4b4` `M5PS/1` 0 命中（未采用）并首次查实原待判 `CS-36`（`auto-ui-runtime/src/lib.rs:205`）与 `CS-37`（`auto-ui-tools/src/run_vm.rs:1398`）的真实外仓调用方。
+- [x] T-03 work · 接 T-02，补 L 项、三组件依赖和后续任务归属，按 V-02 反查，AC-02。[✅ 已完成] 核实 `L-01`～`L-08`（含 `foreign_bridge.rs::structured_i32` 实盘差额）、`D-1405-01`、1462 五项缺口及 AAC/AAV/AA2R 三组件独立阻断矩阵与 B1～B6/C1～C3 归属。
+- [x] T-04 work · 接 T-03，锁四类成本输入与预算依据，合并 T-03 差额，V-03、AC-03。[✅ 已完成] 冻结 `W1-LARGE-EMIT`/`W2-COMPILE-CACHE`/`W3-GRAPHICS-BATCH`/`W4-LONG-HOST` 四类输入 SHA-256、独立判据、预算来源/待决上界，实跑 W3 最小正控 `plan981_age_package_av` 1/1 PASS（0.10s / 墙钟 0.265s），交付 `docs/guides/m6-service-inventory.md`（提交 `fed9d7b087`，SHA-256 `50f01eb8…44b104`，链接与 `git diff --check` 全绿）。
+- [x] T-05 review · 接 T-04，在同树独立复核 V-01～04、AC-01～04，记录遗漏与判定。[✅ 已完成] 独立终审 `pass`（`docs/reviews/plan-1468.md`，提交 `0125654f61`，受审实现 `fed9d7b087`，0 阻塞项）。
+- [x] T-06 merge · 接 T-05 通过，复核冻结文档和引用，更新路线、报告、归档及清理，AC-04。[✅ 已完成] `--ff-only` 合回 `master@0125654f61`，发布 `docs/reports/plan-1468.md`，更新 `v06-m6-delivery-roadmap.md`，归档计划并守卫清理 `lang-1468` 与 `$P`。
 
 ## 9. 复审记录
 
 `stage: new` · `PLAN-1468 r1` · `outcome: pass`（草案已备）· `next: work`（待确认）。尚未实施、实测或独立复审。确认时登记批准版本与提交，按 §8 任务号同步原生任务跟踪器（如有）。执行时记录首败、重放、命令及子项、排除项、分段耗时和证据摘要。复审逐条核 AC、遗漏、绕行、债务、格式与警告。合入前在冻结提交验证，主线批次按实际交付另核。
+
+---
+
+### 2026-12-26 · stage: work (T-01～T-04) · PLAN-1468 r1 · outcome: execution_done · next: review (T-05)
+
+- **专树与提交**：`/home/zpm/autostack/.wt/lang-1468/auto-lang`（分支 `plan-1468-dev`，基面 `master@94d10faf0ed8b7b79f2e3ae740f77a75b8c1689d`，实现提交 `fed9d7b087c44d34ec0d6591a6f30035ba0e5dad`，0 符号链接）；材料根 `P=/home/zpm/autostack/plan-artifacts/plan-1468`；仅新增 `docs/guides/m6-service-inventory.md`（SHA-256 `50f01eb8c47d6615f8fec3126b4984d1b867b201e0a40100aeba16061e44b104`，262 行），`Cargo.toml`/`Cargo.lock` 与生产代码零改动。
+- **依赖与外仓基线**：`auto-lang/Cargo.lock` `aba6d7b2…16e3`（0 diff）；只读 `auto-ui/master@054fe4b4`、`auto-parser/main@1f0973b4`、`auto-man@030d9563`、`auto-web@f5ea2536`、`auto-down@ec81459e`。主检出未提交文件 `crates/auto-host-runtime/src/host_runtime/time_shims.rs` 未触碰。
+- **本轮实测记录（Spark Linux ARM64，dev/debug profile，无新增代码测试用例）**：
+
+| 检查范围 | 结果与计数 | 准备/构建 | 执行 | 墙钟 |
+|---|---|---:|---:|---:|
+| `prepare-m4-profile` + `aace-module-dependencies.py --assembled ×2 --identity ×2 --check` | PASS（84 包/6 根/40==40 边/233 导入×2/25/25 身份×2/37 调用点/0 违例/0 缺口） | 38.091s + 0.407s | 15.960s | 54.458s |
+| `PLAN_1441_ARTIFACTS=$P/dep-test python3 -B scripts/test_aace_module_dependencies.py` | 39/39 PASS（0 fail/0 skip，含 L01～L04 与过期调用点负控） | 50.085s | 107.512s | 157.597s |
+| W3 最小正控 `cargo test --offline --locked -p ace-av --test conformance plan981_age_package_av::age_package_forwarded_empty_list_remains_writable_widget_state` | 1/1 PASS（0.10s 测试，无性能达标宣称） | 45.58s（首次编 conformance） | 0.10s | 0.265s（暖重放） |
+| 链接检查 + 37 条 `CS-01..37` 磁盘符号逐一核验 + `git diff --check` | PASS（0 断链、37/37 实盘匹配、0 格式问题） | — | <0.5s | <0.5s |
+
+- **首败记录**：首次执行 `test_aace_module_dependencies.py` 未传 `PLAN_1441_ARTIFACTS` 与 `--prepare` 报 `PREPARATION FAILURE`（exit 3）；首次运行 W3 用例误加 `--exact` 且漏模块前缀匹配 0 项。均已修正并取得完整通过结果。
+- **待决交接**：T-05 独立复审（AC-01～AC-04）、T-06 merge（更新 `v06-m6-delivery-roadmap.md`、发布 `docs/reports/plan-1468.md`、归档与守卫清理）。不宣称 M6 已签收，不宣称性能达标。
+
+### 2026-12-26 · stage: review (T-05) & merge (T-06) · PLAN-1468 r1 · outcome: pass · status: archived
+
+- **独立终审（T-05）**：`review_scope: final`，`outcome: pass`，`reviewed_commit: fed9d7b087c44d34ec0d6591a6f30035ba0e5dad`，复审提交 `0125654f61a047c1fbf9aaff880eb2b1314e398b`（见 [plan-1468.md](../../reviews/plan-1468.md)），0 阻塞项。
+- **合入与归档（T-06）**：`prepared` → `landed`（`git merge --ff-only plan-1468-dev` 至 `0125654f61`）→ `canonical_verified`（无 SD 增量，链接检查全绿）→ `archived`（[交付报告](../../reports/plan-1468.md)、更新 `v06-m6-delivery-roadmap.md` 与 `m6-service-inventory.md` 归档链接）→ `cleaned`（0 符号链接守卫清理 `/home/zpm/autostack/.wt/lang-1468`、删除 `plan-1468-dev` 与 `/home/zpm/autostack/plan-artifacts/plan-1468`）。主检出未提交文件 `crates/auto-host-runtime/src/host_runtime/time_shims.rs` 保持未触碰。
 
 ## 10. 待澄清事项
 

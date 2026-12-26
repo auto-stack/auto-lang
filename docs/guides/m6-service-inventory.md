@@ -1,6 +1,6 @@
 # M6 · AACE 服务清单、迁移依赖与成本样本
 
-[PLAN-1468](../plans/1468-m6-aace-service-inventory.md) · [M6 专项路线图](../design/strategy/v06-m6-delivery-roadmap.md) · [Design 78 §3.1](../design/78-v06-aace-and-product-architecture.md#m6-gate) · [M5 联合签收](../reports/plan-1467.md) · [1441 依赖指南](aace-module-dependencies.md) · [FFI 能力差距审计](../specs/auto-abi/ffi-capability-gap-audit.md) · [AAC 服务边界](../specs/auto-ac/aac-service-boundary.md)
+[PLAN-1468](../plans/archive/1468-m6-aace-service-inventory.md) · [M6 专项路线图](../design/strategy/v06-m6-delivery-roadmap.md) · [Design 78 §3.1](../design/78-v06-aace-and-product-architecture.md#m6-gate) · [M5 联合签收](../reports/plan-1467.md) · [1441 依赖指南](aace-module-dependencies.md) · [FFI 能力差距审计](../specs/auto-abi/ffi-capability-gap-audit.md) · [AAC 服务边界](../specs/auto-ac/aac-service-boundary.md)
 
 > **定位与范围声明**：本清单是 M6 后续拆案（首批 1469～1471、第二批 B1～B6、第三批 C1～C3）与 M7 三组件（AAC、AAV、AA2R）共用的服务准入与成本基线。仅在 **Spark Linux ARM64（`aarch64-unknown-linux-gnu`）** 核实。产品默认保持 **RACE**，AACE 显式启用，`aace-dev@a62544e3e8` 只读保留。外仓按主线提交只读核查，不替外仓签收或改写其代码。Windows、Aunix 与默认切换归 [M8.5](../design/strategy/v06-m4-m13-platforms.md#m85)。**本清单不宣称 M6 已签收，也不给任何性能达标结论。**
 
