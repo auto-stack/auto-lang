@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1481
-status: execution_done
+status: reviewed
 feature_name: ace-spark-gen1-baseline
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary, auto-ac/aac-hosted-profile]
-current_step: 4
+current_step: 5
 total_steps: 6
 ---
 
@@ -258,7 +258,7 @@ T-04 · 冻结 7326781a6b，按指南 §8 执行 `--phase batches --round 1..3`�
 - [✅] T-02 · work · 接 T-01，新增 §2 驱动，复用 `mode_diff.rs`、`spark_gen1.rs` 和工程入口，先跑编辑/撤销、错件与错误预期控制（V-01～03，AC-01/02）。
 - [✅] T-03 · work · 接 T-02，在 §5 列出的 native、制备和 Worker 入口补可关闭的计时与资源对账，执行 V-04（AC-03）。
 - [✅] T-04 · work · 接 T-03，执行 §6 全部适用命令，回放无详细插桩对照，更新指南与冻结表，提交覆盖、失败和归因明细（AC-01～03）。
-- [ ] T-05 · review · T-04 后独立逐条复核 AC-01～03 和 §6 反例、实际消费者、未跑项、告警与规范增量，记录冻结提交和结论。修复退回原树重验（AC-04）。
+- [✅] T-05 · review · T-04 后独立逐条复核 AC-01～03 和 §6 反例、实际消费者、未跑项、告警与规范增量，记录冻结提交和结论。修复退回原树重验（AC-04）。
 - [ ] T-06 · merge · T-05 通过后复验冻结并集，核真实子项与批量回归到期，合回 master，更新本案[路线条目](../design/strategy/v06-ace-performance-roadmap.md#order)、报告与适用 Spec，归档并按 guard 和登记清理专树、分支与材料（AC-05）。
 
 ## 9. 复审记录
@@ -270,6 +270,8 @@ T-04 · 冻结 7326781a6b，按指南 §8 执行 `--phase batches --round 1..3`�
 2026-12-26 用户确认 00e2119348 的 PLAN-1481～1492 r1。按 §8 先执行 1481，前置已核，主线 a60400b89f 含 M6 新交付，保留外部调用与既有准入。T-01 开始，性能结论待测。
 
 `stage: work` · PLAN-1481 r1 · `outcome: pass` · 2026-12-26 · `~/autostack/.wt/lang-1481/auto-lang`，plan-1481-dev@0e50c7ab3bc0bf29149aacb355f15cadd69f86b5，基面 692c796e74、auto-down ec81459e1b。T-01～04 / AC-01～03 证据与排除见 §7。Spec 增量无。next independent final review T-05，T-06 负责冻结五组、平台替代、到期核对、落地和清理。
+
+`stage: review` · `review_scope: final` · `outcome: pass` · T-05 / AC-04。独立复审人 `/root/review1481` 核冻结提交 0e50c7ab3b，文档提交 282099d9f4。复算 14 根、160 行、2,373 对函数对象，7 个 Rust 快测合计 0.087 s，3 个 Python 校验各 ≤0.246 s，10 个变异拒绝，真实消费者 8/8，工程 19/19。无新增 Spec 或未闭债务。见[复审](../reviews/plan-1481.md)。next T-06。
 
 ## 10. 待澄清事项
 
