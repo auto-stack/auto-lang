@@ -1,0 +1,52 @@
+# 联合 M7 · AACE 完整自举（共享生成式前端、AAC、AAV、AA2R）
+
+2026-12-26 · r1 首批规划 · [版本目标](../../roadmap-v0.6.md#joint-m4-m13) · [Design 78 §4](../78-v06-aace-and-product-architecture.md#bootstrap) · [AAC 自举设计](../59-aac-native-bootstrap-and-compiler-subject.md#spark-first-aac) · [三组件旧路线](aac-delivery-roadmap.md#v06-m7) · [平台分工](v06-m4-m13-platforms.md#m7) · [M6 统一服务签收清单](../../guides/m6-service-signoff-checklist.md) · [Parser-022](../../../../auto-parser/docs/plans/022-aace-handwritten-frontend-retirement-and-true-bootstrap.md)
+
+**交给 M8 的成果是三条同等优先、无手写语法机且可双路径恢复的纯 Auto 引擎主体（共享生成式前端 + AAC + AAV + AA2R）。** 在 Spark Linux ARM64（`aarch64-unknown-linux-gnu`）上完成两条独立自举与恢复证明：① **原生三代固定点**（`Gen0 → Gen1 → Gen2 → Gen3`，逐代重建纯 Auto 生成器、直读语法源生成五模块、编译下一代并全量过 CL/CS/AMP/内存安全）；② **无 Auto 种子 Rust 源码恢复**（AA2R 自译全闭包为离线 Rust 工程，脱离全部 Auto 二进制与手写 RACE 用 `cargo build --offline --locked` 重建并复验前端生成与三代固定点）。
+
+**当前进度**　M6 已于 `auto-lang@5adf2b26a2` / `auto-ui@7628a783` 签收并推送 `v0.6-M6`（AAC 8/8、AAV 7/7、AA2R 3/3 必需服务齐备）。M7 [第一批](#batch1) 已正式取号 `PLAN-1496`～`1499`（4 案），`1496` 与 `1497` 率先开工，`1498`（AAV）与 `1499`（AA2R）紧随其后并行推进；跨仓 `auto-parser` [Parser-022](../../../../auto-parser/docs/plans/022-aace-handwritten-frontend-retirement-and-true-bootstrap.md)（`r3`，`drafting`）承接纯 Auto 语法源直读与五模块发射。全期仍在 Spark Linux ARM64 从 `master` 分专树开发与签收，保留产品默认 **RACE**、AACE 显式启用、`aace-dev` 只读；Windows/Aunix 跨端回签与默认切换留 [M8.5](v06-m4-m13-platforms.md#m85)。
+
+<a id="baseline"></a>
+
+## 1. M7 起步基线与真实差距（`auto-lang@5adf2b26a2`，`v0.6-M6`）
+
+| 组件 / 资产 | 当前实盘基线 | M7 必须补齐的真实缺口 |
+|---|---|---|
+| **共享层 & 生成式前端** | `aac/` 83 文件 66,922 行（含 `aac/syntax/` 11 文件 11,104 行手写语法机）；`auto-parser/bootstrap/auto-parser-auto/` 已交 2,449 行（Parser-021/028 原型） | ① 完成 `Parser-022` 纯 Auto 语法源直读与五模块发射；② 在 AACE 内将生成式前端设为默认并隔离 4 份手写语法文件；③ 关闭 `D-M4-1454-LOCKED-PROFILE-SUBSET`、`D-M4-1455-AUTOPARSER-1436-EOF`、`age-h0` 诊断差额 |
+| **AAC（原生编译器主体）** | Spark ARM64 已有 `prepare-gen1`（`debug`/`release`）、`direct_ac`、`elf_admission`、M6 `Mode::NativeObjects` 与零 CRT 异步；**但 `tests/aac-gen1/src/bin/gen-next.rs` 与 `certification.rs` 仍绑定 Windows PE**；`PLAN-1375` CL 基线为 `553 PASS / 50 FAIL / 149 named_gap`（含 67 Python + 50 FAIL + 82 非 Python 缺口） | ① 将 `gen-next` 与 `aac-cert` 迁通 Spark Linux ARM64 静态 ELF64 三代链（`Gen1→Gen2→Gen3` 固定点与篡改反控）；② 逐桶清零 `language.suite.ad` 全部适用 FAIL 与非 Python `named_gap`（数组/切片、对象/空值、绑定/类型/HIR、溢出/浮点 `D-1375-02`、JSON/CSV、1338 内存安全、AMP）；③ 纳入纯 Auto 生成器与生成式前端完成三代固定点 |
+| **AAV（Auto 字节码执行器）** | **0 行**新版 M7 `aav/` Auto 源码（Rust 参考为 `crates/av-core` + `crates/av`，历史 `docs/specs/aavm` 仅作差分参考） | 在 `aav/` 以纯 Auto 实现受检 ABC 装载与执行引擎（保留 M6 显式宿主原语，禁止 Rust 整段代跑），覆盖值/堆/所有权/集合/闭包/对象/异常/任务/AGE `M4CE/1`，并**替代 Rust AV 接管 AAC 的 CTE 执行路径**（Design 59 §4.1） |
+| **AA2R（Auto Rust 转译器与恢复）** | **0 行**新版 M7 `aa2r/` Auto 源码（Rust 参考为 `crates/a2x-core` + `crates/a2x-rust`，M6 `PLAN-1494` 已验证换目录离线 Rust 恢复壳） | 在 `aa2r/` 以纯 Auto 消费受检 HIR/语义事实发射独立离线 Rust 工程（禁止回调 Rust `ace-a2x-rust`），跑通全语言与 AACE 全闭包自译，并完成**零 Auto 二进制、零手写 RACE** 的 Rust 源码恢复复验 |
+
+**与并行优化线隔离**：`PLAN-1483`～`1492`（[ACE 性能路线](v06-ace-performance-roadmap.md)）仍在独立专树运行，M7 任何计划不得修改其计划文件或占用其专树；共享文件触面（如 `tests/aac-gen1/`、`crates/native/`）按 `master` 串行变基合入并重核结果。
+
+<a id="batch1"></a>
+
+## 2. 第一批 · 基线冻结、Spark 三代骨架与三组件奠基
+
+| 优先级与计划 | 写入范围（严格互不冲突） | 最小可验成果 | 下游 |
+|---|---|---|---|
+| P0 · [1496 基线、分母与双清单](../../plans/1496-m7-aace-bootstrap-baseline-and-dual-manifests.md)（`executing`） | `docs/guides/m7-bootstrap-inventory.md`、`scripts/m7_baseline_audit.py`、`scripts/test_m7_baseline_audit.py`、`scripts/aace-module-dependencies.py` | 冻结 M7 统一分母（`language.suite.ad` + 1338 内存安全 + AMP + AGE 样本）、实跑 Spark ARM64 Gen1 CL/CS 摸底基线、建立宿主/目标双清单 Schema（`m7.host-manifest/1` & `m7.target-manifest/1`）及 `aac/`/`aav/`/`aa2r/` 零 RACE 回落静态守卫 | 全部 Batch 2/3 案 |
+| P0 · [1497 AAC Spark ARM64 三代与 ELF64 认证](../../plans/1497-m7-aac-spark-three-gen-elf-certification.md)（`executing`） | `tests/aac-gen1/src/{elf.rs,certification.rs,bin/gen-next.rs,bin/aac-cert.rs}` 与对应单测 | 在 Spark Linux ARM64 上跑通真实 **`Gen0 → Gen1 → Gen2 → Gen3`** 自编译链，交付 ELF64 AArch64 确定性规范化、动态/静态导入审计与独立 `aac-cert` 父门（含 4 类篡改反控），**先闭环三代物理固定点**（保留 `cert.cl-incomplete` 诚实拒签直到 B2 清零 CL） | B2、C1、C3 |
+| P0 · [1498 AAV 奠基：纯 Auto 核心执行器](../../plans/1498-m7-aav-core-interpreter-foundation.md)（`drafting`） | 新建 `aav/`（纯 Auto 源码）与 `tests/aac-gen1` / 独立 AAV 差分测试入口 | 交付纯 Auto `aav/` ABC 解码、帧/栈/标量/控制流/算术陷阱/基础所有权堆执行器与 Rust `ace-av` 差分驱动，通过核心语言正反例（零 Rust 整段解释代跑，经 `prepare-gen1` 原生编译实跑） | B3、C2 |
+| P0 · [1499 AA2R 奠基：纯 Auto 核心 Rust 发射器](../../plans/1499-m7-aa2r-core-transpiler-foundation.md)（`drafting`） | 新建 `aa2r/`（纯 Auto 源码）与独立 AA2R 离线编译对拍驱动 | 交付纯 Auto `aa2r/` 受检 HIR 消费与核心 Rust 发射器（标量/记录/枚举/函数/模块/控制流/基础集合 + 离线 `Cargo.toml` 生成），真 `rustc --offline` 编译运行对拍，严禁回调 `ace-a2x-rust` | B4、C2 |
+
+**跨仓协同（`auto-parser`）**：[Parser-022](../../../../auto-parser/docs/plans/022-aace-handwritten-frontend-retirement-and-true-bootstrap.md) T-01～T-02 在 `auto-parser` 专树补齐 `bootstrap/auto-parser-auto/` 完整语法源直读与五模块发射，向语言仓 Batch 2 `M7-B1` 交付冻结版本。
+
+<a id="batch2"></a>
+
+## 3. 第二批 · 生成式前端切换与三组件全能力补齐（规划切片，待第一批后取号）
+
+1. **`M7-B1` · 生成式前端默认切换与手写语法机隔离**：对接 `Parser-022` 纯 Auto 五模块生成，关闭 `D-M4-1454-LOCKED-PROFILE-SUBSET`、`D-M4-1455-AUTOPARSER-1436-EOF`、`age-h0` 诊断差额，将生成式前端设为 AACE 默认并隔离 `syntax_{program,lexer,parse,grammar_data}.at`（保留源码供 RACE 对照）。
+2. **`M7-B2` · AAC 完整语言 CL 与内存安全 / AMP 闭环**：按 `PLAN-1496` 摸底桶逐项清零 `language.suite.ad` 全部可适用 FAIL 与非 Python `named_gap`（数组/切片、对象/空值、绑定/类型/HIR、溢出与 `D-1375-02` `fmod`、JSON/CSV、1338 内存安全与 AMP 样本），`67` 项 `AC-SCOPE-PYTHON` 沿 `PLAN-1164` 保持具名边界。
+3. **`M7-B3` · AAV 完整执行语义、M6 宿主服务与 CTE 接管**：补齐闭包/集合/对象/异常/任务/资源/驻留更新、M6 `SVC-07`/`09`/`10` 宿主原语与 AGE `M4CE/1` 受检事件执行，并**以真实 Auto 版 AAV 接管 AAC 的 CTE 执行路径**（Design 59 §4.1），全量差分对拍 Rust `ace-av`。
+4. **`M7-B4` · AA2R 完整语言、RAII/FFI、AGE 与 AACE 自译准备**：补齐所有权/借用/切片/闭包/错误/M6 FFI（`SVC-11`/`12`）/AGE 与多模块工程生成，跑通 `language.suite.ad` A2R 语料并打通转译 `aac/` + `aav/` + `aa2r/` + `auto-parser-auto` 全闭包所需全部语言子集。
+
+<a id="batch3"></a>
+
+## 4. 第三批 · 双路径自举认证与 M7 Spark 联合签收（规划切片，待第二批后取号）
+
+1. **`M7-C1` · 生成器 + 前端 + AAC 全闭环三代固定点认证**：每代用刚生成的编译器重建 `auto-parser-auto`、重读同份语法源重生成五模块（验证 Gen1/Gen2/Gen3 逐字节一致与单字节篡改检出）、编译下一代并实跑全 CL/CS/AMP/内存安全，通过 `aac-cert` 独立父门。
+2. **`M7-C2` · AA2R 全闭包自译与无 Auto 种子离线 Rust 源码恢复**：AA2R 转译自身 + 共享生成式前端 + AAC + AAV + `auto-parser-auto` 生成离线 Rust 快照工程；在零 Auto 二进制、零手写 RACE 隔离目录中用 `cargo build --offline --locked` 重建出 AACE，再用恢复出的 AACE 重生成前端、重自译自身并复验三代固定点与行为一致（禁止手改生成源码）。
+3. **`M7-C3` · 移除手写语法机/旧表后的干净重建、性能对照与 M7 联合签收 (`v0.6-M7`)**：从 AACE 隔离闭包移除手写语法机与旧表（保留 RACE 源码），清缓存干净重建并重放全语言/工程/性能（`debug` vs `release`）与故障恢复，发布宿主/目标双清单与 M7 交接报告交给 M8，更新总路线与 Design 78，单实例里程碑 `fixed-tests.py all` 对账并在本地打标 `v0.6-M7`。
+
+**交接界线**　M7 保留 RACE 作参考、保持产品默认 RACE 与 `aace-dev` 只读；脱 RACE 净仓与产品全能力候选归 **M8**，Windows/Aunix 跨端回签、产品默认切换与旧主体物理清理归 **M8.5**。
