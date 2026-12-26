@@ -2,6 +2,9 @@
 //! process may admit a post-edit artifact. Always launch fresh child tools.
 use std::{env, path::Path, process::Command};
 
+#[path = "gen1-cycle/experiment.rs"]
+mod experiment;
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !cfg!(all(
         target_arch = "aarch64",
@@ -15,6 +18,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .canonicalize()?;
     if env::current_dir()? != root {
         return Err("start in the building plan worktree".into());
+    }
+    let args = env::args().skip(1).collect::<Vec<_>>();
+    match args.first().map(String::as_str) {
+        Some("prepare-experiment") => return experiment::prepare(&args[1..]),
+        Some("reopen-experiment") => return experiment::reopen(&args[1..]),
+        _ => {}
     }
     let mut launcher = Command::new("python3");
     launcher

@@ -27,7 +27,7 @@ pub(super) fn run() -> Result<Json> {
     let mode = gen1::expected_mode_from_env()?.ok_or("ACE_GEN1_MODE is required")?;
     let root = PathBuf::from(env::var_os("AAC1053_GEN1_DIR").ok_or("missing AAC1053_GEN1_DIR")?);
     let start = Instant::now();
-    let exe = gen1::admit_compile_from_with_mode(&root, Some(mode))?;
+    let exe = gen1::admit_consumer(&root, Some(mode))?.0;
     let digest = blake3::hash(&fs::read(&exe)?);
     let admission_ns = elapsed(start);
     let changed = ALIASED.replace("val_a()", "val_a(1)");
@@ -61,10 +61,10 @@ pub(super) fn run() -> Result<Json> {
     let p = COUNTER.find("Add(delta)").unwrap() + 4;
     let probe = format!("Add|int|{p},{}|0,0|", p + 5);
     samples.push(measure("counter", &[("main", COUNTER)], &probe, None)?);
-    // The syntax consumer memoizes admission by root and mode. Re-admit
-    // from disk and compare identities outside the individual project costs.
+    // Both readers re-admit the current directory. Cross-check identities
+    // again outside the individual project costs.
     assert_eq!(compile_entry()?, exe);
-    assert_eq!(gen1::admit_compile_from_with_mode(&root, Some(mode))?, exe);
+    assert_eq!(gen1::admit_consumer(&root, Some(mode))?.0, exe);
     assert_eq!(blake3::hash(&fs::read(&exe)?), digest);
     Ok(json!({
         "producer":"prepared Gen1 / run_events_project", "mode":mode.as_str(),

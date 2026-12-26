@@ -37,6 +37,7 @@ pub mod emit;
 pub mod entry;
 pub mod fingerprint;
 pub mod foreign_lower;
+pub mod gen1_codegen;
 mod gen1_trace;
 pub mod incremental;
 pub mod layout;

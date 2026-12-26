@@ -63,11 +63,26 @@ fn make_isa_for_desc(
     target: crate::mn_target::TargetDesc,
     opt_level: &str,
 ) -> Result<cranelift_codegen::isa::OwnedTargetIsa, MnError> {
+    make_isa_for_settings(target, opt_level, None)
+}
+
+/// The Gen1 function route sets an explicit allocator. Existing routes keep
+/// the backend default and the same target admission before ISA lookup.
+pub(crate) fn make_isa_for_settings(
+    target: TargetDesc,
+    opt_level: &str,
+    algorithm: Option<&str>,
+) -> Result<cranelift_codegen::isa::OwnedTargetIsa, MnError> {
     let builder = target.isa_builder()?;
     let mut b = cranelift_codegen::settings::builder();
     b.set("opt_level", opt_level)
-        .and_then(|_| b.set("is_pic", "false"))
+        .map_err(|e| MnError::Backend(format!("opt_level={opt_level}: {e}")))?;
+    b.set("is_pic", "false")
         .map_err(|e| MnError::Backend(format!("flags: {e}")))?;
+    if let Some(algorithm) = algorithm {
+        b.set("regalloc_algorithm", algorithm)
+            .map_err(|e| MnError::Backend(format!("regalloc_algorithm={algorithm}: {e}")))?;
+    }
     let flags = cranelift_codegen::settings::Flags::new(b);
     builder
         .finish(flags)

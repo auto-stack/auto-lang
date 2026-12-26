@@ -88,6 +88,7 @@ fn key_field(hasher: &mut blake3::Hasher, label: &str, value: &[u8]) {
 /// incremental directory path, cache root) which do not affect semantics.
 #[derive(Clone, Debug)]
 pub struct KeyInputs {
+    pub native_config: Option<serde_json::Value>,
     pub purpose: String,
     pub backend: String,
     pub mode: String,
@@ -122,6 +123,20 @@ pub struct KeyInputs {
 impl KeyInputs {
     pub fn key(&self) -> String {
         let mut h = blake3::Hasher::new();
+        let mut prefix = "";
+        if let Some(native) = &self.native_config {
+            prefix = if native["experiment"] == true {
+                "exp1-"
+            } else {
+                "ac1-"
+            };
+            key_field(&mut h, "domain", prefix.as_bytes());
+            key_field(
+                &mut h,
+                "native_config",
+                crate::native_identity::digest(native).as_bytes(),
+            );
+        }
         key_field(&mut h, "domain", b"aac-gen1-compiler-key/2");
         key_field(&mut h, "format_version", self.format_version.as_bytes());
         key_field(&mut h, "purpose", self.purpose.as_bytes());
@@ -184,7 +199,7 @@ impl KeyInputs {
         }
         key_field(&mut h, "linker_identity", self.linker_identity.as_bytes());
         key_field(&mut h, "runtime_identity", self.runtime_identity.as_bytes());
-        h.finalize().to_hex().to_string()
+        format!("{prefix}{}", h.finalize().to_hex())
     }
 }
 
@@ -399,6 +414,8 @@ pub fn is_public_mode(mode: &str) -> bool {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompileManifest {
+    pub native_id: Option<String>,
+    pub native_proof: Option<String>,
     pub fingerprint: String,
     pub digest: String,
     pub runtime_identity: String,
@@ -480,6 +497,8 @@ pub fn parse_compile_manifest(text: &str) -> Result<CompileManifest, String> {
     // consumers additionally require the v3 fields.
     if lines.len() < 4 {
         return Ok(CompileManifest {
+            native_id: None,
+            native_proof: None,
             fingerprint: lines[0].to_owned(),
             digest: lines[1].to_owned(),
             runtime_identity: lines.get(2).copied().unwrap_or("").to_owned(),
@@ -508,6 +527,8 @@ pub fn parse_compile_manifest(text: &str) -> Result<CompileManifest, String> {
         .ok_or("compile manifest is missing rustc_args")?;
     let tool_identity = lines[3..args_idx].join("\n");
     let mut manifest = CompileManifest {
+        native_id: None,
+        native_proof: None,
         fingerprint: lines[0].to_owned(),
         digest: lines[1].to_owned(),
         runtime_identity: lines[2].to_owned(),
@@ -533,11 +554,17 @@ pub fn parse_compile_manifest(text: &str) -> Result<CompileManifest, String> {
         linker_identity: None,
         rustc_identity_digest: None,
     };
+    let mut seen = std::collections::HashSet::new();
     for line in &lines[args_idx + 1..] {
-        let Some((field, value)) = line.split_once('=') else {
-            continue;
-        };
+        let (field, value) = line
+            .split_once('=')
+            .ok_or("malformed compile manifest field")?;
+        if !seen.insert(field) {
+            return Err(format!("duplicate compile manifest field {field}"));
+        }
         match field {
+            "native_id" => manifest.native_id = Some(value.to_owned()),
+            "native_proof" => manifest.native_proof = Some(value.to_owned()),
             "key" => manifest.key = Some(value.to_owned()),
             "purpose" => manifest.purpose = Some(value.to_owned()),
             "backend" => manifest.backend = Some(value.to_owned()),
@@ -557,8 +584,39 @@ pub fn parse_compile_manifest(text: &str) -> Result<CompileManifest, String> {
                     .map_err(|err| format!("compile manifest rustc_args_json: {err}"))?;
                 manifest.rustc_args = parsed;
             }
-            _ => {}
+            _ => return Err(format!("unknown compile manifest field {field}")),
         }
+    }
+    let experiment = manifest.format.as_deref() == Some(crate::native_identity::EXP_FORMAT);
+    let key = manifest.key.as_deref().unwrap_or_default();
+    let native = key.starts_with("ac1-") || key.starts_with("exp1-");
+    if experiment != key.starts_with("exp1-")
+        || experiment != manifest.fingerprint.starts_with("exp1:")
+    {
+        return Err("wrong experimental key or fingerprint domain".into());
+    }
+    if experiment {
+        manifest.fingerprint = manifest.fingerprint[5..].to_owned();
+    }
+    if native {
+        let valid = |field: Option<&str>| {
+            field.is_some_and(|s| s.len() == 64 && blake3::Hash::from_hex(s).is_ok())
+        };
+        if !valid(manifest.native_id.as_deref())
+            || !valid(manifest.native_proof.as_deref())
+            || !valid(key.split_once('-').map(|(_, s)| s))
+            || args_idx != 4
+            || !valid(Some(&manifest.fingerprint))
+            || !valid(Some(&manifest.digest))
+            || lines[args_idx] != "rustc_args="
+            || !seen.contains("rustc_args_json")
+            || !manifest.rustc_args.is_empty()
+            || manifest.mode.as_deref() != Some(MODE_DEBUG)
+        {
+            return Err("invalid direct AC manifest identity".into());
+        }
+    } else if manifest.native_id.is_some() || manifest.native_proof.is_some() {
+        return Err("unexpected native identity for legacy key".into());
     }
     if manifest.fingerprint.is_empty() || manifest.digest.is_empty() {
         return Err("compile manifest is missing identity lines".into());
@@ -675,11 +733,23 @@ pub fn parse_tools_manifest(text: &str) -> Result<ToolsManifest, String> {
     let mut mode = None;
     let mut compile_path = None;
     let mut codegen_backend = None;
+    let mut fields = std::collections::HashSet::new();
     for line in &lines[6..] {
+        let tag = line
+            .split_whitespace()
+            .take(if line.starts_with("protocol ") { 2 } else { 1 })
+            .collect::<Vec<_>>();
+        if !fields.insert(tag) {
+            return Err("duplicate tools manifest field".into());
+        }
+
         if let Some(rest) = line.strip_prefix("protocol ") {
             let mut parts = rest.split_whitespace();
             let kind = parts.next().unwrap_or("");
             let protocol = parts.next().unwrap_or("");
+            if parts.next().is_some() {
+                return Err("invalid tools protocol".into());
+            }
             match kind {
                 BRIDGE_KIND => {
                     if protocol != BRIDGE_PROTOCOL {
@@ -707,6 +777,8 @@ pub fn parse_tools_manifest(text: &str) -> Result<ToolsManifest, String> {
             compile_path = Some(rest.trim().to_owned());
         } else if let Some(rest) = line.strip_prefix("codegen_backend ") {
             codegen_backend = Some(rest.trim().to_owned());
+        } else {
+            return Err("unknown tools manifest field".into());
         }
     }
     Ok(ToolsManifest {
@@ -727,6 +799,14 @@ pub fn validate_tools_dir(
     expected_key: Option<&str>,
     expected_mode: Option<&str>,
 ) -> Result<(), String> {
+    verified_tools(root, expected_key, expected_mode).map(|_| ())
+}
+
+pub(crate) fn verified_tools(
+    root: &Path,
+    expected_key: Option<&str>,
+    expected_mode: Option<&str>,
+) -> Result<ToolsManifest, String> {
     let text = fs::read_to_string(root.join(crate::TOOLS_MANIFEST))
         .map_err(|err| format!("read tools manifest: {err}"))?;
     let mut manifest = parse_tools_manifest(&text)?;
@@ -789,7 +869,7 @@ pub fn validate_tools_dir(
     }
     bridge.bytes_len = bridge_bytes.len() as u64;
     worker.bytes_len = worker_bytes.len() as u64;
-    Ok(())
+    Ok(manifest)
 }
 
 // ---------------------------------------------------------------------------
@@ -1044,6 +1124,7 @@ fn write_file_atomic_mode(
 
 #[derive(Clone)]
 struct ExpectedEntry {
+    native_config: Option<serde_json::Value>,
     key: String,
     fingerprint: String,
     runtime_identity: String,
@@ -1067,6 +1148,7 @@ impl ExpectedEntry {
     fn from_request(req: &PrepareRequest) -> Self {
         ExpectedEntry {
             key: req.key_inputs.key(),
+            native_config: req.key_inputs.native_config.clone(),
             fingerprint: req.fingerprint.clone(),
             runtime_identity: req.runtime_identity.clone(),
             tool_identity: req.tool_identity.trim_end().to_owned(),
@@ -1132,7 +1214,11 @@ fn read_cached_entry(entry: &Path, expected: &ExpectedEntry) -> Result<CachedEnt
     if manifest.execution_target.as_deref() != Some(expected.execution_target.as_str()) {
         return Err("compile.manifest execution_target mismatch".into());
     }
-    if manifest.format.as_deref() != Some(COMPILE_MANIFEST_FORMAT) {
+    if manifest.format.as_deref()
+        != Some(crate::native_identity::format_of(
+            expected.native_config.as_ref(),
+        ))
+    {
         return Err("compile.manifest format version mismatch".into());
     }
     if manifest.fingerprint != expected.fingerprint {
@@ -1211,6 +1297,15 @@ fn read_cached_entry(entry: &Path, expected: &ExpectedEntry) -> Result<CachedEnt
         if normalize_rustc_args(&effective) != normalize_rustc_args(&manifest.rustc_args) {
             return Err("entry receipt effective_rustc_args mismatch".into());
         }
+        if expected.native_config.is_some() {
+            crate::native_identity::check_encoding(&text, &value)?;
+        }
+        crate::native_identity::check_receipt(
+            &manifest,
+            &value,
+            expected.native_config.as_ref(),
+            true,
+        )?;
         Some(value)
     } else {
         return Err("cache entry is missing receipt.json".into());
@@ -1391,6 +1486,9 @@ fn publish_round_from_entry(
             },
             "children": [],
         });
+        if let Some(desc) = &expected.native_config {
+            receipt["native_config"] = desc.clone();
+        }
         if let Some(obj) = receipt.as_object_mut() {
             for (k, v) in receipt_extra {
                 obj.insert(k, v);
@@ -1641,7 +1739,7 @@ where
                 .map_err(|err| format!("chmod compiler {}: {err}", compiler_path.display()))?;
         }
         let digest = blake3::hash(&compiler).to_hex().to_string();
-        let manifest_text = render_compile_manifest(&CompileManifestFields {
+        let mut manifest_text = render_compile_manifest(&CompileManifestFields {
             fingerprint: &req.fingerprint,
             digest: &digest,
             runtime_identity: &req.runtime_identity,
@@ -1658,10 +1756,26 @@ where
             frontend: &expected.frontend,
             implementation: &expected.implementation,
             execution_target: &expected.execution_target,
-            format: COMPILE_MANIFEST_FORMAT,
+            format: crate::native_identity::format_of(expected.native_config.as_ref()),
             linker_identity: &req.linker_identity,
             rustc_identity_digest: &req.rustc_identity_digest,
         });
+        if let Some(desc) = &expected.native_config {
+            let proof = crate::native_identity::proof(
+                desc,
+                details
+                    .get("direct_ac")
+                    .ok_or("missing direct AC evidence")?,
+                &expected.key,
+                &digest,
+            )?;
+            let id = crate::native_identity::digest(desc);
+            if desc["experiment"] == true {
+                manifest_text.insert_str(0, "exp1:");
+            }
+            manifest_text.push_str(&format!("native_id={id}\nnative_proof={proof}\n"));
+            parse_compile_manifest(&manifest_text)?;
+        }
         write_file_atomic(
             &round_staging,
             &req.compile_manifest_name,
@@ -1724,6 +1838,9 @@ where
             "children": children,
             "generation_details": serde_json::Value::Object(details),
         });
+        if let Some(desc) = &expected.native_config {
+            receipt["native_config"] = desc.clone();
+        }
         if let Some(obj) = receipt.as_object_mut() {
             obj.insert("timings".into(), timings.to_json());
             if !refusals.is_empty() {
@@ -1889,6 +2006,7 @@ mod tests {
 
     fn base_key_inputs() -> KeyInputs {
         KeyInputs {
+            native_config: None,
             purpose: PURPOSE_GEN1_COMPILE_ENTRY.into(),
             backend: BACKEND_A2R.into(),
             mode: MODE_RELEASE.into(),

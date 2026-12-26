@@ -19,7 +19,7 @@ use ace_core::source::packages::{
     AssemblyBackend, PackageAssemblyContext, ProviderChoice, TargetOs,
 };
 use ace_native::linux_lang::{
-    build_stdlib_ac_linux_for_target_traced, DirectAcTrace, LinuxAcBuildOutcome,
+    build_stdlib_ac_linux_for_target_configured, DirectAcTrace, LinuxAcBuildOutcome,
 };
 use ace_native::mn_target::TargetDesc;
 use ace_source_query::modules::packages::{
@@ -53,10 +53,21 @@ const RECORD_SCHEMA: &str = "gen1.direct-ac/1";
 /// Requested platform grants. The default is the documented sys grant
 /// vector; `AAC1448_REQUEST_CAPS` may only narrow it (subset), never widen.
 pub fn requested_caps() -> Result<Vec<String>, String> {
-    let Some(raw) = std::env::var_os("AAC1448_REQUEST_CAPS") else {
+    canonical_caps(
+        std::env::var("AAC1448_REQUEST_CAPS")
+            .map(Some)
+            .or_else(|err| match err {
+                std::env::VarError::NotPresent => Ok(None),
+                _ => Err("AAC1448_REQUEST_CAPS must be valid UTF-8".to_owned()),
+            })?
+            .as_deref(),
+    )
+}
+
+pub(crate) fn canonical_caps(raw: Option<&str>) -> Result<Vec<String>, String> {
+    let Some(raw) = raw else {
         return Ok(REQUESTED_CAPS.iter().map(|s| (*s).to_owned()).collect());
     };
-    let raw = raw.to_string_lossy();
     let mut out = Vec::new();
     for item in raw.split(',') {
         let item = item.trim();
@@ -72,6 +83,7 @@ pub fn requested_caps() -> Result<Vec<String>, String> {
             out.push(item.to_owned());
         }
     }
+    out.sort_by_key(|cap| REQUESTED_CAPS.iter().position(|item| *item == cap));
     Ok(out)
 }
 
@@ -82,6 +94,7 @@ fn trace_json(trace: &DirectAcTrace) -> Value {
         "granted_caps": trace.granted_caps,
         "host_imports": trace.host_imports,
         "unit_count": trace.unit_count,
+        "isa_readback": trace.isa_readback,
         "lowering_ms": trace.lowering_ms,
         "authorize_ms": trace.authorize_ms,
         "units_admit_ms": trace.units_admit_ms,
@@ -89,7 +102,7 @@ fn trace_json(trace: &DirectAcTrace) -> Value {
         "link_ms": trace.link_ms,
     })
 }
-fn budget_json() -> Value {
+pub(crate) fn budget_json() -> Value {
     json!({
         "front_budget": format!("{:?}", ace_aac_syntax_conformance::BUDGET),
         "max_input_bytes": ace_native::config::MAX_INPUT_BYTES,
@@ -485,6 +498,21 @@ pub fn build_direct_ac(
     work_root: &Path,
     runtime: &Path,
 ) -> Result<DirectAcArtifact, DirectAcRefusal> {
+    build_configured(
+        work_root,
+        runtime,
+        requested_caps(),
+        ace_native::gen1_codegen::Config::new("none", "backtracking"),
+    )
+}
+
+// The prepared lane must consume exactly the request used for the cache lookup.
+pub(crate) fn build_configured(
+    work_root: &Path,
+    runtime: &Path,
+    caps: Result<Vec<String>, String>,
+    config: Result<ace_native::gen1_codegen::Config, String>,
+) -> Result<DirectAcArtifact, DirectAcRefusal> {
     let started = Instant::now();
     let (source_commit, source_dirty) = source_identity();
     let stage_times = RefCell::new(BTreeMap::<String, u64>::new());
@@ -526,7 +554,7 @@ pub fn build_direct_ac(
         }
     };
 
-    let requested = match requested_caps() {
+    let requested = match caps {
         Ok(caps) => caps,
         Err(err) => {
             return Err(refusal_from_parts(
@@ -549,6 +577,28 @@ pub fn build_direct_ac(
         }
     };
 
+    let config = match config {
+        Ok(config) => config,
+        Err(message) => {
+            return Err(refusal_from_parts(
+                work_root,
+                started,
+                source_commit,
+                source_dirty,
+                runtime,
+                Some(runtime_blake3),
+                &stage_times,
+                &trace,
+                None,
+                CoreFailure {
+                    stage: "isa".into(),
+                    code: "isa.config".into(),
+                    message,
+                    extra: json!({}),
+                },
+            ))
+        }
+    };
     if let Some(err) = cleanup_dir(work_root) {
         return Err(DirectAcRefusal {
             stage: "stage".into(),
@@ -690,7 +740,7 @@ pub fn build_direct_ac(
         let lower_start = Instant::now();
         let built = {
             let mut trace_guard = trace.borrow_mut();
-            build_stdlib_ac_linux_for_target_traced(
+            build_stdlib_ac_linux_for_target_configured(
                 TargetDesc::LINUX_AARCH64,
                 &product.compiled.checked,
                 "main",
@@ -701,6 +751,7 @@ pub fn build_direct_ac(
                 snapshot,
                 0x1448,
                 &mut trace_guard,
+                &config,
             )
         };
         let lower_total_ms = lower_start.elapsed().as_millis() as u64;
@@ -764,7 +815,9 @@ pub fn build_direct_ac(
             LinuxAcBuildOutcome::Error { code, message } => {
                 let stage = {
                     let tr = trace.borrow();
-                    if tr.last_stage.is_empty() {
+                    if code == "mn.admit.isa" {
+                        "emit".to_owned()
+                    } else if tr.last_stage.is_empty() {
                         "lowering".to_owned()
                     } else {
                         tr.last_stage.clone()
@@ -1154,4 +1207,19 @@ pub fn run(root: PathBuf) -> i32 {
         started.elapsed().as_millis()
     );
     0
+}
+
+#[cfg(test)]
+mod grant_tests {
+    use super::*;
+
+    #[test]
+    fn requests_only_narrow_and_use_canonical_order() {
+        assert_eq!(
+            canonical_caps(Some("platform.mem, platform.clock, platform.mem")).unwrap(),
+            ["platform.clock", "platform.mem"]
+        );
+        assert!(canonical_caps(Some(" ")).unwrap().is_empty());
+        assert!(canonical_caps(Some("platform.clock,not.a.capability")).is_err());
+    }
 }

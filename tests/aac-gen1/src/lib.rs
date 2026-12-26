@@ -33,6 +33,7 @@ pub use boot_oracle::expected_boot_reduction;
 pub mod certification;
 pub mod direct_ac;
 pub mod mode_diff;
+pub mod native_identity;
 pub mod pe;
 pub mod preparation_cache;
 pub mod scalar_trap;
@@ -1226,7 +1227,36 @@ fn resolve_tool_source(
         .ok_or_else(|| missing_hint.to_owned())
 }
 
+/// Private experiment producer. Never reached from public prepare-gen1 CLI.
+pub fn prepare_experiment(
+    options: &PrepareOptions,
+    runtime: &Path,
+    opt: &str,
+    algorithm: &str,
+    mismatch: Option<usize>,
+) -> Result<(preparation_cache::PrepareReport, String), Box<dyn std::error::Error>> {
+    if !SPARK
+        || options.mode != Some(Gen1Mode::Debug)
+        || std::env::var("ACE_PREPARE_GEN1_COMPILE_ONLY").as_deref() != Ok("1")
+        || (mismatch.is_some() && (!options.cold || options.cache_dir.is_some()))
+    {
+        return Err("experiment requires Spark debug compile-only and isolated cold faults".into());
+    }
+    let mut config = ace_native::gen1_codegen::Config::new(opt, algorithm)?;
+    if let Some(i) = mismatch {
+        config = config.with_mismatch_at(i);
+    }
+    let caps = direct_ac::requested_caps()?;
+    let desc = native_identity::descriptor(&config, &caps, true);
+    let report = prepare_direct_debug(config, caps, true, options, runtime)?;
+    let pin = native_identity::issue_pin(&options.output_dir, &report, &desc)?;
+    Ok((report, pin))
+}
+
 fn prepare_direct_debug(
+    config: ace_native::gen1_codegen::Config,
+    caps: Vec<String>,
+    experiment: bool,
     options: &PrepareOptions,
     runtime: &Path,
 ) -> Result<preparation_cache::PrepareReport, Box<dyn std::error::Error>> {
@@ -1304,6 +1334,7 @@ fn prepare_direct_debug(
         preparer_dir.as_deref(),
     )?;
     let key_inputs = preparation_cache::KeyInputs {
+        native_config: Some(native_identity::descriptor(&config, &caps, experiment)),
         purpose: preparation_cache::PURPOSE_GEN1_COMPILE_ENTRY.to_owned(),
         backend: preparation_cache::BACKEND_DIRECT_AC.to_owned(),
         mode: preparation_cache::MODE_DEBUG.to_owned(),
@@ -1365,7 +1396,8 @@ fn prepare_direct_debug(
 
     let build = move |ctx: &mut preparation_cache::BuildContext<'_>| -> Result<(), String> {
         let work_root = ctx.staging_dir.join(".direct-ac-work");
-        match direct_ac::build_direct_ac(&work_root, runtime) {
+        match direct_ac::build_configured(&work_root, runtime, Ok(caps.clone()), Ok(config.clone()))
+        {
             Ok(artifact) => {
                 let ms = |name: &str| artifact.stages_ms.get(name).copied().unwrap_or(0) as u128;
                 ctx.timings.gen0_check_ms += ms("assemble") + ms("closure_compare") + ms("check");
@@ -1549,6 +1581,7 @@ fn prepare_a2r_lane(
         A2rLane::Baseline => preparation_cache::PURPOSE_BASELINE_A2R,
     };
     let key_inputs = preparation_cache::KeyInputs {
+        native_config: None,
         purpose: purpose.to_owned(),
         backend: preparation_cache::BACKEND_A2R.to_owned(),
         mode: mode_str.to_owned(),
@@ -1758,7 +1791,13 @@ pub fn prepare_gen1_with_options(
     }
     let mode = options.mode.unwrap_or(Gen1Mode::Debug);
     match mode {
-        Gen1Mode::Debug => prepare_direct_debug(options, runtime),
+        Gen1Mode::Debug => prepare_direct_debug(
+            ace_native::gen1_codegen::Config::new("none", "backtracking")?,
+            direct_ac::requested_caps()?,
+            false,
+            options,
+            runtime,
+        ),
         Gen1Mode::Release => prepare_a2r_lane(options, runtime, A2rLane::Release),
     }
 }
@@ -1963,7 +2002,22 @@ fn legacy_prepare_gen1(root: &Path, runtime: &Path) -> Result<PathBuf, Box<dyn s
 
 fn admit_preparation(
     root: &Path,
+    expected: Option<Gen1Mode>,
+) -> Result<(PathBuf, preparation_cache::CompileManifest), String> {
+    admit_bound(root, expected, None)
+}
+
+pub fn admit_consumer(
+    root: &Path,
+    expected: Option<Gen1Mode>,
+) -> Result<(PathBuf, preparation_cache::CompileManifest), String> {
+    admit_bound(root, expected, native_identity::consumer_pin()?.as_deref())
+}
+
+fn admit_bound(
+    root: &Path,
     expected_mode: Option<Gen1Mode>,
+    pin: Option<&str>,
 ) -> Result<(PathBuf, preparation_cache::CompileManifest), String> {
     if !root.is_absolute() {
         return Err("preparation directory must be absolute".into());
@@ -1972,7 +2026,9 @@ fn admit_preparation(
         .map_err(|err| format!("read Gen1 manifest: {err}"))?;
     let parsed = preparation_cache::parse_compile_manifest(&text)
         .map_err(|err| format!("Gen1 manifest: {err}"))?;
-    if parsed.format.as_deref() != Some(preparation_cache::COMPILE_MANIFEST_FORMAT) {
+    if let Some(expected) = pin {
+        native_identity::verify_pin(root, &parsed, expected)?;
+    } else if parsed.format.as_deref() != Some(preparation_cache::COMPILE_MANIFEST_FORMAT) {
         return Err(format!(
             "unsupported Gen1 manifest format `{}`; old manifests cannot stand in for a public mode",
             parsed.format.as_deref().unwrap_or("<missing>")
@@ -2146,7 +2202,12 @@ fn admit_preparation(
         }
         Gen1Mode::Release => {
             for required in ["opt-level=3", "debug-assertions=yes", "overflow-checks=yes"] {
-                if !normalized.iter().any(|arg| arg == required) {
+                let option = required.split_once('=').unwrap().0;
+                let mut values = normalized
+                    .iter()
+                    .map(|arg| arg.strip_prefix("-C").unwrap_or(arg))
+                    .filter(|arg| arg.split_once('=').is_some_and(|(name, _)| name == option));
+                if values.next() != Some(required) || values.next().is_some() {
                     return Err(format!(
                         "release preparation effective rustc arguments are missing fixed `{required}`"
                     ));
@@ -2155,8 +2216,23 @@ fn admit_preparation(
         }
     }
     let key = parsed.key.clone().unwrap_or_default();
-    preparation_cache::validate_tools_dir(root, Some(&key), Some(expected.as_str()))
+    let tools = preparation_cache::verified_tools(root, Some(&key), Some(expected.as_str()))
         .map_err(|err| format!("Gen1 tools admission: {err}"))?;
+    if parsed.native_id.is_some() {
+        native_identity::check_encoding(&receipt_text, &receipt)?;
+        for (name, record) in [("bridge", &tools.bridge), ("worker", &tools.worker)] {
+            let rec = &receipt["tools"][name];
+            if rec["digest"] != record.digest
+                || rec["bytes"] != record.bytes_len
+                || rec["source"] != record.source
+                || rec["kind"] != record.kind
+                || rec["protocol"] != serde_json::json!(record.protocol)
+            {
+                return Err(format!("native tool receipt mismatch: {name}"));
+            }
+        }
+    }
+    native_identity::check_receipt(&parsed, &receipt, None, false)?;
     Ok((exe, parsed))
 }
 
@@ -2171,7 +2247,8 @@ pub fn admit_compile_from(root: &Path) -> Result<PathBuf, String> {
     admit_compile_from_with_mode(root, expected_mode_from_env()?)
 }
 
-type PreparedCache = Mutex<HashMap<(PathBuf, Option<Gen1Mode>), Result<&'static Path, String>>>;
+// Intern paths only. No successful admission or failure may outlive the files.
+type PreparedCache = Mutex<HashMap<PathBuf, &'static Path>>;
 
 fn prepared_cached_at(
     cache: &OnceLock<PreparedCache>,
@@ -2182,39 +2259,19 @@ fn prepared_cached_at(
     if !root.is_absolute() {
         return Err("preparation directory must be an absolute preparation directory".into());
     }
-    let key = (root.clone(), expected);
+    let (compile, _) = admit_consumer(&root, expected)?;
+    let path = if executable == COMPILE_EXE {
+        compile
+    } else {
+        root.join(executable)
+    };
     let mut map = cache
         .get_or_init(|| Mutex::new(HashMap::new()))
         .lock()
-        .map_err(|_| "preparation cache mutex poisoned".to_owned())?;
-    if let Some(entry) = map.get(&key) {
-        return match entry {
-            Ok(path) => Ok(*path),
-            Err(err) => Err(err.clone()),
-        };
-    }
-    let result = match admit_preparation(&root, expected) {
-        Ok((compile_exe, _manifest)) => {
-            if executable == COMPILE_EXE {
-                Ok(compile_exe)
-            } else {
-                let exe = root.join(executable);
-                if exe.is_file() {
-                    Ok(exe)
-                } else {
-                    Err(format!(
-                        "prepared tool {executable} is missing from {}",
-                        root.display()
-                    ))
-                }
-            }
-        }
-        Err(err) => Err(err),
-    };
-    let leaked: Result<&'static Path, String> =
-        result.map(|path| Box::leak(path.into_boxed_path()) as &'static Path);
-    map.insert(key, leaked.clone());
-    leaked
+        .map_err(|_| "path interner poisoned".to_owned())?;
+    Ok(*map
+        .entry(path.clone())
+        .or_insert_with(|| Box::leak(path.into_boxed_path())))
 }
 
 fn prepared_cached(
@@ -2683,7 +2740,7 @@ mod mode_cli_and_consumer_tests {
         let mut out = Vec::new();
         let mut changed = false;
         for line in text.lines() {
-            if line.starts_with(field) && line.contains('=') {
+            if line.split_once('=').is_some_and(|(name, _)| name == field) {
                 out.push(format!("{field}={value}"));
                 changed = true;
             } else {
@@ -3042,7 +3099,7 @@ mod mode_cli_and_consumer_tests {
         )
         .unwrap_err();
         assert!(err.contains("does not match expected"), "{err}");
-        // Re-reading the same combination reuses the cached admission.
+        // Re-reading the same combination must re-admit before reusing a path.
         let p1_again = prepared_cached_at(&cache, debug_dir, None, COMPILE_EXE).unwrap();
         assert_eq!(p1, p1_again);
         let _ = std::fs::remove_dir_all(&root);

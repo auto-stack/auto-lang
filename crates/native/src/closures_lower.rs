@@ -11,6 +11,7 @@
 //! share. No instruction dispatch, no constant folding of the K02 factory
 //! into `42`, no interpreter.
 
+use crate::gen1_codegen::Audit;
 use crate::gen1_trace as detail;
 use crate::{emit, symbols, MnError};
 use ace_av_core::contract::AV_CLOSURES_PROFILE;
@@ -611,12 +612,22 @@ pub(crate) fn emit_unit_elf_for(
     lang_err: bool,
     platform: bool,
 ) -> Result<emit::UnitObject, MnError> {
+    emit_unit_elf_audited(target, m, lang_err, platform, None)
+}
+
+pub(crate) fn emit_unit_elf_audited(
+    target: crate::mn_target::TargetDesc,
+    m: &MirModule,
+    lang_err: bool,
+    platform: bool,
+    audit: Option<&mut Audit<'_>>,
+) -> Result<emit::UnitObject, MnError> {
     let layouts = if platform {
         admit_layouts_platform(m, true, true)?
     } else {
         admit_layouts_with(m, true)?
     };
-    emit_admitted_for(m, &layouts, lang_err, true, platform, target)
+    emit_admitted_for(m, &layouts, lang_err, true, platform, target, audit)
 }
 
 /// PLAN-1147 T-02b: the platform axis of the object cache identity — the
@@ -648,6 +659,7 @@ fn emit_admitted(
         language,
         platform,
         crate::mn_target::TargetDesc::WINDOWS_X86_64,
+        None,
     )
 }
 
@@ -658,12 +670,16 @@ fn emit_admitted_for(
     language: bool,
     platform: bool,
     target: crate::mn_target::TargetDesc,
+    audit: Option<&mut Audit<'_>>,
 ) -> Result<emit::UnitObject, MnError> {
     // PLAN-1147 T-02b: the authorized route emits the widened domain too.
     let language = language || platform;
     let call_conv = target.call_conv();
     let isa_timer = detail::stage("isa");
-    let isa = emit::make_isa_for_target(target)?;
+    let isa = match &audit {
+        Some(audit) => audit.make_isa(target)?,
+        None => emit::make_isa_for_target(target)?,
+    };
     drop(isa_timer);
     detail::isa(isa.as_ref());
     let object_timer = detail::stage("object_module");
@@ -681,6 +697,9 @@ fn emit_admitted_for(
     let env_body = f.env.is_some();
     let sig = signature_for(mir_sig.params.len() + env_body as usize, call_conv);
     let symbol = symbols::function_symbol(&m.owner, &f.name);
+    if let Some(audit) = audit {
+        audit.record(om.isa(), &symbol)?;
+    }
     let id = om
         .declare_function(&symbol, Linkage::Export, &sig)
         .map_err(backend)?;

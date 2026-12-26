@@ -6,6 +6,7 @@
 
 use crate::collections_lower::{self, ExitMode, WrapperKnobs};
 use crate::driver::{self, collections};
+use crate::gen1_codegen;
 use crate::gen1_trace as detail;
 use crate::link_driver::{self, ObjectInput};
 use crate::mn_target::{MnOsTarget, TargetDesc};
@@ -55,6 +56,8 @@ pub struct DirectAcTrace {
     pub granted_caps: Vec<String>,
     pub host_imports: Vec<String>,
     pub unit_count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub isa_readback: Option<gen1_codegen::Readback>,
     pub lowering_ms: u64,
     pub authorize_ms: u64,
     pub units_admit_ms: u64,
@@ -1452,7 +1455,9 @@ pub fn build_stdlib_ac_linux(
     snapshot: u64,
     lang_nonce: u64,
 ) -> LinuxAcBuildOutcome {
-    build_stdlib_product(
+    // Preserve the implicit x86 entry's original source/authorization diagnostic
+    // order. Explicit targets always validate the archive before lowering.
+    build_stdlib_product_traced(
         TargetDesc::LINUX_X86_64,
         checked,
         entry,
@@ -1462,6 +1467,8 @@ pub fn build_stdlib_ac_linux(
         collections_lib_linux,
         snapshot,
         lang_nonce,
+        &mut DirectAcTrace::default(),
+        None,
     )
 }
 
@@ -1507,8 +1514,80 @@ pub fn build_stdlib_ac_linux_for_target_traced(
     lang_nonce: u64,
     trace: &mut DirectAcTrace,
 ) -> LinuxAcBuildOutcome {
+    build_stdlib_explicit(
+        target,
+        checked,
+        entry,
+        caps,
+        workdir,
+        out_elf,
+        collections_lib_linux,
+        snapshot,
+        lang_nonce,
+        trace,
+        None,
+    )
+}
+
+/// Emit only the admitted Gen1 function objects with this frozen Spark
+/// configuration. Platform support, shims and the startup wrapper retain
+/// their existing configuration.
+#[allow(clippy::too_many_arguments)]
+pub fn build_stdlib_ac_linux_for_target_configured(
+    target: TargetDesc,
+    checked: &ace_core::verify::CheckedModule,
+    entry: &str,
+    caps: &[String],
+    workdir: &Path,
+    out_elf: &Path,
+    collections_lib_linux: &Path,
+    snapshot: u64,
+    lang_nonce: u64,
+    trace: &mut DirectAcTrace,
+    config: &gen1_codegen::Config,
+) -> LinuxAcBuildOutcome {
+    build_stdlib_explicit(
+        target,
+        checked,
+        entry,
+        caps,
+        workdir,
+        out_elf,
+        collections_lib_linux,
+        snapshot,
+        lang_nonce,
+        trace,
+        Some(config),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_stdlib_explicit(
+    target: TargetDesc,
+    checked: &ace_core::verify::CheckedModule,
+    entry: &str,
+    caps: &[String],
+    workdir: &Path,
+    out_elf: &Path,
+    collections_lib_linux: &Path,
+    snapshot: u64,
+    lang_nonce: u64,
+    trace: &mut DirectAcTrace,
+    config: Option<&gen1_codegen::Config>,
+) -> LinuxAcBuildOutcome {
+    *trace = DirectAcTrace::default();
     trace.requested_caps = caps.to_vec();
     trace.last_stage = "target_gate".into();
+    if config.is_some() && target != TargetDesc::LINUX_AARCH64 {
+        trace.last_stage = "target_gate_rejected".into();
+        return LinuxAcBuildOutcome::Error {
+            code: "mn.unsupported.target".into(),
+            message: format!(
+                "Gen1 function ISA requires Linux AArch64, got {}",
+                target.triple()
+            ),
+        };
+    }
     if let Err(e) = require_target_libraries(target, [collections_lib_linux]) {
         trace.last_stage = "target_gate_rejected".into();
         return LinuxAcBuildOutcome::Error {
@@ -1527,35 +1606,7 @@ pub fn build_stdlib_ac_linux_for_target_traced(
         snapshot,
         lang_nonce,
         trace,
-    )
-}
-
-// Preserve the implicit x86 entry's original source/authorization diagnostic
-// order. Explicit targets always validate the archive before lowering.
-#[allow(clippy::too_many_arguments)]
-fn build_stdlib_product(
-    target: TargetDesc,
-    checked: &ace_core::verify::CheckedModule,
-    entry: &str,
-    caps: &[String],
-    workdir: &Path,
-    out_elf: &Path,
-    collections_lib_linux: &Path,
-    snapshot: u64,
-    lang_nonce: u64,
-) -> LinuxAcBuildOutcome {
-    let mut trace = DirectAcTrace::default();
-    build_stdlib_product_traced(
-        target,
-        checked,
-        entry,
-        caps,
-        workdir,
-        out_elf,
-        collections_lib_linux,
-        snapshot,
-        lang_nonce,
-        &mut trace,
+        config,
     )
 }
 
@@ -1571,6 +1622,7 @@ fn build_stdlib_product_traced(
     snapshot: u64,
     lang_nonce: u64,
     trace: &mut DirectAcTrace,
+    config: Option<&gen1_codegen::Config>,
 ) -> LinuxAcBuildOutcome {
     match detail::build(target == TargetDesc::LINUX_AARCH64, || {
         build_stdlib_ac_linux_inner(
@@ -1584,6 +1636,7 @@ fn build_stdlib_product_traced(
             snapshot,
             lang_nonce,
             trace,
+            config,
         )
     }) {
         Ok((lang_error, link)) => {
@@ -1617,6 +1670,7 @@ fn build_stdlib_ac_linux_inner(
     snapshot: u64,
     lang_nonce: u64,
     trace: &mut DirectAcTrace,
+    config: Option<&gen1_codegen::Config>,
 ) -> Result<(bool, Option<link_driver::ElfLink>), MnError> {
     let is_language = false;
     trace.last_stage = "lowering".into();
@@ -1696,14 +1750,17 @@ fn build_stdlib_ac_linux_inner(
     let t = std::time::Instant::now();
     let emit_result: Result<(Vec<ObjectInput>, Vec<u8>), MnError> = (|| {
         let mut objects = Vec::with_capacity(units.len() + 3);
+        let mut audit = config.map(gen1_codegen::Audit::new);
         for (i, unit) in units.iter().enumerate() {
             detail::begin_function(i, unit);
             let label = unit.funcs.first().map(|f| f.name.as_str()).unwrap_or("?");
-            let emitted = if platform_route {
-                crate::closures_lower::emit_unit_elf_for(target, unit, lang_err, true)
-            } else {
-                crate::closures_lower::emit_unit_elf_for(target, unit, lang_err, false)
-            };
+            let emitted = crate::closures_lower::emit_unit_elf_audited(
+                target,
+                unit,
+                lang_err,
+                platform_route,
+                audit.as_mut(),
+            );
             let obj = emitted.map_err(|err| match err {
                 MnError::Unsupported(k, m) => {
                     MnError::Unsupported(k, format!("unit `{label}`: {m}"))
@@ -1719,6 +1776,9 @@ fn build_stdlib_ac_linux_inner(
                 name: format!("mn-closures-unit-{i}"),
                 bytes: obj.bytes,
             });
+        }
+        if let Some(audit) = audit {
+            trace.isa_readback = Some(audit.finish(units.len())?);
         }
         let support = detail::stage("support");
         objects.push(ObjectInput {

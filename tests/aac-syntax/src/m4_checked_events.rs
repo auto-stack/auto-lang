@@ -18,15 +18,11 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 pub const GEN1_DIR: &str = "AAC1053_GEN1_DIR";
 pub const COMPILE_EXE: &str = "aac1053-compile.exe";
 pub const COMPILE_MANIFEST: &str = "compile.manifest";
-
-static ADMITTED: OnceLock<Mutex<HashMap<(PathBuf, Option<String>), Result<PathBuf, String>>>> =
-    OnceLock::new();
 
 fn mode_contract(mode: &str) -> Option<(&'static str, &'static str, &'static str, &'static str)> {
     match mode {
@@ -77,24 +73,36 @@ pub fn compile_entry() -> Result<PathBuf, String> {
         Err(std::env::VarError::NotPresent) => None,
         Err(_) => return Err("ACE_GEN1_MODE must be valid UTF-8".into()),
     };
-    let key = (root.clone(), expected.clone());
-    let mut map = ADMITTED
-        .get_or_init(|| Mutex::new(HashMap::new()))
-        .lock()
-        .map_err(|_| "Gen1 admission cache mutex poisoned".to_owned())?;
-    if let Some(entry) = map.get(&key) {
-        return entry.clone();
-    }
-    let result = admit_at(&root, &expected);
-    map.insert(key, result.clone());
-    result
+    // Directory contents can change after both success and rejection.
+    let pin = std::env::var_os("ACE_GEN1_EXPERIMENT_EXPECT")
+        .map(|s| {
+            s.into_string()
+                .map_err(|_| "invalid experiment expectation")
+        })
+        .transpose()?;
+    admit_bound(&root, &expected, pin.as_deref())
 }
 
 fn admit_at(root: &Path, expected: &Option<String>) -> Result<PathBuf, String> {
+    admit_bound(root, expected, None)
+}
+
+fn admit_bound(
+    root: &Path,
+    expected: &Option<String>,
+    pin: Option<&str>,
+) -> Result<PathBuf, String> {
     let text = std::fs::read_to_string(root.join(COMPILE_MANIFEST))
         .map_err(|err| format!("read the Gen1 compile manifest: {err}"))?;
     let mut lines = text.lines();
     let fingerprint = lines.next().ok_or("the Gen1 compile manifest is empty")?;
+    let fingerprint = if pin.is_some() {
+        fingerprint
+            .strip_prefix("exp1:")
+            .ok_or("experiment fingerprint missing")?
+    } else {
+        fingerprint
+    };
     if fingerprint.len() != 64 || !fingerprint.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err("the Gen1 compile manifest has no valid source fingerprint".into());
     }
@@ -104,11 +112,83 @@ fn admit_at(root: &Path, expected: &Option<String>) -> Result<PathBuf, String> {
     let mut fields = HashMap::new();
     for line in lines {
         if let Some((field, value)) = line.split_once('=') {
-            fields.insert(field, value);
+            if !matches!(
+                field,
+                "rustc_args"
+                    | "rustc_args_json"
+                    | "key"
+                    | "purpose"
+                    | "mode"
+                    | "compile_path"
+                    | "codegen_backend"
+                    | "backend"
+                    | "target"
+                    | "abi"
+                    | "frontend"
+                    | "implementation"
+                    | "execution_target"
+                    | "format"
+                    | "linker_identity"
+                    | "rustc_identity_digest"
+                    | "native_id"
+                    | "native_proof"
+            ) {
+                // The direct tool identity precedes the argument fields.
+                if line.starts_with("direct-ac-cranelift|") && fields.is_empty() {
+                    continue;
+                }
+                return Err(format!("unknown compile manifest field {field}"));
+            }
+            if fields.insert(field, value).is_some() {
+                return Err(format!("duplicate compile manifest field {field}"));
+            }
         }
     }
-    if fields.get("format").copied() != Some("gen1-compile-manifest/3") {
+    let key = fields.get("key").copied().unwrap_or_default();
+    if let Some(expected) = pin {
+        if !key.starts_with("exp1-")
+            || fields.get("format").copied() != Some("gen1-compile-experiment/1")
+            || fields.get("mode").copied() != Some("debug")
+        {
+            return Err("wrong experiment mode or domain".into());
+        }
+        let hash = |name: &str| {
+            std::fs::read(root.join(name))
+                .map(|v| blake3::hash(&v).to_hex().to_string())
+                .map_err(|e| e.to_string())
+        };
+        let id = fields.get("native_id").ok_or("missing native_id")?;
+        let actual = format!(
+            "{id}:{key}:{digest}:{}:{}:{}",
+            blake3::hash(text.as_bytes()).to_hex(),
+            hash("tools.manifest")?,
+            hash("preparation.receipt.json")?
+        );
+        if actual != expected {
+            return Err("experiment expectation mismatch".into());
+        }
+    } else if key.starts_with("exp1-")
+        || fields.get("format").copied() != Some("gen1-compile-manifest/3")
+    {
         return Err("the Gen1 compile manifest is not the mode-bearing format".into());
+    }
+    if key.starts_with("ac1-") || pin.is_some() {
+        for k in ["native_id", "native_proof"] {
+            if !fields
+                .get(k)
+                .is_some_and(|v| blake3::Hash::from_hex(v).is_ok())
+            {
+                return Err(format!("missing or invalid native field {k}"));
+            }
+        }
+        if fields.get("mode").copied() != Some("debug")
+            || fields.get("rustc_args").copied() != Some("")
+            || fields.get("rustc_args_json").copied() != Some("[]")
+        {
+            return Err("wrong native manifest".into());
+        }
+    } else if fields.contains_key("native_id") || fields.contains_key("native_proof") {
+        return Err("unexpected native identity".into());
     }
     let mode = fields
         .get("mode")

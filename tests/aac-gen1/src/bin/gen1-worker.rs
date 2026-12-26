@@ -693,14 +693,8 @@ fn run_chain(
     use auto_tool_execution::{run_command_capture, ExitKind, TreeScope};
     let started = std::time::Instant::now();
     let admission_start = cycle.timer();
-    let compile = ace_aac_gen1_conformance::admit_compile_from_with_mode(prep, expected_mode)
+    let (compile, manifest) = ace_aac_gen1_conformance::admit_consumer(prep, expected_mode)
         .map_err(|detail| ("gen1.preparation", detail))?;
-    let manifest_path = prep.join(ace_aac_gen1_conformance::COMPILE_MANIFEST);
-    let manifest_text = std::fs::read_to_string(&manifest_path)
-        .map_err(|e| ("gen1.preparation", format!("read {manifest_path:?}: {e}")))?;
-    let manifest =
-        ace_aac_gen1_conformance::preparation_cache::parse_compile_manifest(&manifest_text)
-            .map_err(|e| ("gen1.preparation", format!("parse {manifest_path:?}: {e}")))?;
     let compiler_source = blake3::Hash::from_hex(&manifest.fingerprint).map_err(|error| {
         (
             "gen1.preparation",
