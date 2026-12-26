@@ -1,8 +1,10 @@
-// Pure Auto AAV hosted CLI driver (PLAN-1498 / M7 A3).
-// Usage: aav <abc-file> [entry-fn] [fuel-limit]
-// Decodes, structurally validates, and executes the frozen ABC binary purely
-// in Auto, emitting deterministic key=value output on stdout with zero Rust
-// interpreter fallback.
+// Pure Auto AAV hosted CLI driver (PLAN-1498 + PLAN-1502 / M7 B3).
+// Supported invocations:
+//   aav <abc-file> [entry-fn] [fuel-limit]
+//   aav run <abc-file> [entry-fn] [fuel-limit]
+//   aav age-dispatch <abc-file> <instances> <events-spec> [fuel-limit]
+//   aav cte-eval <abc-file> <entry-fn> <ct-policy> [fuel-limit]
+// Executes 100% in pure Auto with zero Rust interpreter fallback.
 
 use std.bytes.decode_utf8
 use std.conv.from_int
@@ -14,6 +16,8 @@ use app.abc_decode.find_func_by_name
 use app.abc_decode.reject_code_str
 use app.exec.exec_module
 use app.exec.trap_code_str
+use app.age_session.run_age_dispatch
+use app.cte_exec.run_cte_eval
 
 fn write_stdout(text Str) int {
     let h = io_stdout()
@@ -64,31 +68,18 @@ fn emit_report(status Str, code Str, result Str, steps int, live_allocs int) int
     return write_stdout(line)
 }
 
-fn main() int {
-    let argv = read_full_argv()
-    if (argv.len() < 2) {
-        emit_report("REJECT", "cli.usage", "", 0, 0)
-        return 4
-    }
-    // Consume argv elements in order (owned List<Str>).
-    let _prog = argv.remove(0)
-    let abc_path = argv.remove(0)
-    var entry_name = ""
-    if (argv.len() > 0) {
-        entry_name = argv.remove(0)
-    }
-    var fuel_limit = 1000000
-    if (argv.len() > 0) {
-        let raw_fuel = argv.remove(0)
-        let parsed = to_int(raw_fuel)
-        is parsed {
-            Some(v) -> {
-                if (v >= 0) { fuel_limit = v }
-            }
-            None -> {}
+fn parse_fuel_or_default(raw Str, fallback int) int {
+    let parsed = to_int(raw)
+    is parsed {
+        Some(v) -> {
+            if (v >= 0) { return v }
+            return fallback
         }
+        None -> { return fallback }
     }
+}
 
+fn run_standard(abc_path Str, entry_name Str, fuel_limit int) int {
     let got = read_bytes(abc_path)
     var bytes = List<int>.new()
     var read_ok = false
@@ -143,4 +134,62 @@ fn main() int {
     }
     emit_report("TRAP", trap_code_str(tcode), "", steps, live)
     return 2
+}
+
+fn main() int {
+    let argv = read_full_argv()
+    if (argv.len() < 2) {
+        emit_report("REJECT", "cli.usage", "", 0, 0)
+        return 4
+    }
+    let _prog = argv.remove(0)
+    let first = argv.remove(0)
+
+    if (first == "age-dispatch") {
+        if (argv.len() < 3) {
+            emit_report("REJECT", "cli.usage", "", 0, 0)
+            return 4
+        }
+        let abc_path = argv.remove(0)
+        let inst_str = argv.remove(0)
+        let ev_spec = argv.remove(0)
+        var fuel_limit = 1000000
+        if (argv.len() > 0) {
+            fuel_limit = parse_fuel_or_default(argv.remove(0), fuel_limit)
+        }
+        return run_age_dispatch(abc_path, inst_str, ev_spec, fuel_limit)
+    }
+
+    if (first == "cte-eval") {
+        if (argv.len() < 3) {
+            emit_report("REJECT", "cli.usage", "", 0, 0)
+            return 4
+        }
+        let abc_path = argv.remove(0)
+        let entry_name = argv.remove(0)
+        let ct_policy = argv.remove(0)
+        var fuel_limit = 1000000
+        if (argv.len() > 0) {
+            fuel_limit = parse_fuel_or_default(argv.remove(0), fuel_limit)
+        }
+        return run_cte_eval(abc_path, entry_name, ct_policy, fuel_limit)
+    }
+
+    var abc_path = first.clone()
+    if (first == "run") {
+        if (argv.len() < 1) {
+            emit_report("REJECT", "cli.usage", "", 0, 0)
+            return 4
+        }
+        abc_path = argv.remove(0)
+    }
+    var entry_name = ""
+    if (argv.len() > 0) {
+        entry_name = argv.remove(0)
+    }
+    var fuel_limit = 1000000
+    if (argv.len() > 0) {
+        fuel_limit = parse_fuel_or_default(argv.remove(0), fuel_limit)
+    }
+    return run_standard(abc_path, entry_name, fuel_limit)
 }

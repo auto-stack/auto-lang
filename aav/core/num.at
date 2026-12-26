@@ -1,0 +1,946 @@
+// Pure Auto AAV full-domain numeric engine (PLAN-1502 / M7 B3):
+// - Full unsigned u64 [0, 2^64 - 1] checked mul/div/rem without signed-overflow false positives
+// - Bit-exact IEEE-754 f32 & f64 decoding/encoding, arithmetic, pure-Auto fmod,
+//   comparisons (NaN/Inf/signed-zero), and full checked int<->float & f32<->f64 conversions
+// Zero external CRT math imports (zero fmod/fmodf), 100% pure Auto.
+
+use app.abc_decode.ty_i8
+use app.abc_decode.ty_u8
+use app.abc_decode.ty_i32
+use app.abc_decode.ty_u32
+use app.abc_decode.ty_i64
+use app.abc_decode.ty_u64
+use app.abc_decode.ty_f32
+use app.abc_decode.ty_f64
+
+use app.value.v_i8
+use app.value.v_u8
+use app.value.v_i32
+use app.value.v_u32
+use app.value.v_i64
+use app.value.v_u64
+use app.value.v_f32
+use app.value.v_f64
+use app.value.v_bool
+use app.value.unpack_i64
+use app.value.pack_i64_lo
+use app.value.pack_i64_hi
+use app.value.u32_to_i64
+use app.value.i64_to_u32_bits
+
+// Trap IDs matching exec.at
+fn t_int_overflow() int { return 1 }
+fn t_div_by_zero() int { return 2 }
+fn t_unsupported() int { return 13 }
+fn t_float_to_int() int { return 15 }
+fn t_float_overflow() int { return 16 }
+
+// ---- Exact u64 full-domain [0, 2^64-1] multiplication (4 x 16-bit limbs) ----
+// Returns 0 on success (pushing [v_u64, lo_i32, hi_i32] to `out`), or t_int_overflow().
+pub fn u64_mul_checked(alo i64, ahi i64, blo i64, bhi i64, out List<int>) int {
+    if (ahi != 0i64 && bhi != 0i64) {
+        return t_int_overflow()
+    }
+    let a0 = alo % 65536i64
+    let a1 = alo / 65536i64
+    let a2 = ahi % 65536i64
+    let a3 = ahi / 65536i64
+
+    let b0 = blo % 65536i64
+    let b1 = blo / 65536i64
+    let b2 = bhi % 65536i64
+    let b3 = bhi / 65536i64
+
+    // Any cross term with i + j >= 4 that is non-zero overflows 64 bits immediately.
+    if (a1 * b3 != 0i64 || a2 * b2 != 0i64 || a2 * b3 != 0i64 || a3 * b1 != 0i64 || a3 * b2 != 0i64 || a3 * b3 != 0i64) {
+        return t_int_overflow()
+    }
+
+    let c0 = a0 * b0
+    let r0 = c0 % 65536i64
+    let k1 = c0 / 65536i64
+
+    let c1 = a0 * b1 + a1 * b0 + k1
+    let r1 = c1 % 65536i64
+    let k2 = c1 / 65536i64
+
+    let c2 = a0 * b2 + a1 * b1 + a2 * b0 + k2
+    let r2 = c2 % 65536i64
+    let k3 = c2 / 65536i64
+
+    let c3 = a0 * b3 + a1 * b2 + a2 * b1 + a3 * b0 + k3
+    if (c3 >= 65536i64) {
+        return t_int_overflow()
+    }
+    let r3 = c3
+
+    let rlo = r0 + r1 * 65536i64
+    let rhi = r2 + r3 * 65536i64
+    out.push(v_u64())
+    out.push(i64_to_u32_bits(rlo))
+    out.push(i64_to_u32_bits(rhi))
+    return 0
+}
+
+// ---- Exact u64 full-domain [0, 2^64-1] div/rem (64-step restoring binary long division) ----
+// `want_rem == 0` -> quotient, `want_rem == 1` -> remainder.
+pub fn u64_divrem(alo i64, ahi i64, blo i64, bhi i64, want_rem int, out List<int>) int {
+    if (bhi == 0i64 && blo == 0i64) {
+        return t_div_by_zero()
+    }
+    // Fast path when dividend < divisor
+    if (ahi < bhi || (ahi == bhi && alo < blo)) {
+        out.push(v_u64())
+        if (want_rem == 1) {
+            out.push(i64_to_u32_bits(alo))
+            out.push(i64_to_u32_bits(ahi))
+        } else {
+            out.push(0)
+            out.push(0)
+        }
+        return 0
+    }
+    var qhi = 0i64
+    var qlo = 0i64
+    var rhi = 0i64
+    var rlo = 0i64
+
+    // Process 64 bits of (ahi, alo) from MSB (bit 63) down to LSB (bit 0).
+    var step = 0
+    var dhi = ahi
+    var dlo = alo
+    for (step < 64) {
+        // Extract MSB of (dhi, dlo)
+        let bit = dhi / 2147483648i64
+        // Shift (dhi, dlo) left by 1
+        let dlo_top = dlo / 2147483648i64
+        dhi = (dhi % 2147483648i64) * 2i64 + dlo_top
+        dlo = (dlo % 2147483648i64) * 2i64
+
+        // Shift (rhi, rlo) left by 1 and bring in `bit`
+        let rlo_top = rlo / 2147483648i64
+        rhi = rhi * 2i64 + rlo_top
+        rlo = (rlo % 2147483648i64) * 2i64 + bit
+
+        // Shift (qhi, qlo) left by 1
+        let qlo_top = qlo / 2147483648i64
+        qhi = (qhi % 2147483648i64) * 2i64 + qlo_top
+        qlo = (qlo % 2147483648i64) * 2i64
+
+        // If (rhi, rlo) >= (bhi, blo), subtract and set LSB of quotient
+        if (rhi > bhi || (rhi == bhi && rlo >= blo)) {
+            var nlo = rlo - blo
+            var borrow = 0i64
+            if (nlo < 0i64) {
+                nlo = nlo + 4294967296i64
+                borrow = 1i64
+            }
+            rhi = rhi - bhi - borrow
+            rlo = nlo
+            qlo = qlo + 1i64
+        }
+        step = step + 1
+    }
+
+    out.push(v_u64())
+    if (want_rem == 1) {
+        out.push(i64_to_u32_bits(rlo))
+        out.push(i64_to_u32_bits(rhi))
+    } else {
+        out.push(i64_to_u32_bits(qlo))
+        out.push(i64_to_u32_bits(qhi))
+    }
+    return 0
+}
+
+// ---- Exact IEEE-754 f64 / f32 bit helpers (pure Auto, hardware f32/f64 ops) ----
+
+fn f64_pos_inf() f64 {
+    let big = 100000000000000000000.0d
+    let b2 = big * big
+    let b4 = b2 * b2
+    let b8 = b4 * b4
+    return b8 * b8
+}
+
+fn f64_qnan() f64 {
+    let inf = f64_pos_inf()
+    return inf - inf
+}
+
+fn f32_pos_inf() f32 {
+    let big = 100000000000000000000.0
+    return big * big
+}
+
+fn f32_qnan() f32 {
+    let inf = f32_pos_inf()
+    return inf - inf
+}
+
+// Multiply `v` by 2^e (exact in IEEE-754 f64 for any valid e in [-1074, 1023]).
+fn f64_scale_pow2(v f64, e int) f64 {
+    var cur = v
+    var rem = e
+    for (rem >= 512) {
+        cur = cur * 13407807929942597099574024998205846127479365820592393377723561443721764030073546976801874298166903427690031858186486050853753882811946569946433649006084096.0d
+        rem = rem - 512
+    }
+    for (rem <= -512) {
+        cur = cur / 13407807929942597099574024998205846127479365820592393377723561443721764030073546976801874298166903427690031858186486050853753882811946569946433649006084096.0d
+        rem = rem + 512
+    }
+    if (rem > 0) {
+        var base = 2.0d
+        var p = rem
+        for (p > 0) {
+            if (p % 2 == 1) {
+                cur = cur * base
+            }
+            p = p / 2
+            if (p > 0) {
+                base = base * base
+            }
+        }
+    } else {
+        if (rem < 0) {
+            var base = 0.5d
+            var p = -rem
+            for (p > 0) {
+                if (p % 2 == 1) {
+                    cur = cur * base
+                }
+                p = p / 2
+                if (p > 0) {
+                    base = base * base
+                }
+            }
+        }
+    }
+    return cur
+}
+
+pub fn f64_from_bits(lo_i int, hi_i int) f64 {
+    let lo = u32_to_i64(lo_i)
+    let hi = u32_to_i64(hi_i)
+    let sign = (hi / 2147483648i64) % 2i64
+    let exp = ((hi / 1048576i64) % 2048i64).to(i32)
+    let frac_hi = hi % 1048576i64
+    if (exp == 2047) {
+        if (frac_hi == 0i64 && lo == 0i64) {
+            let inf = f64_pos_inf()
+            if (sign != 0i64) { return -inf }
+            return inf
+        }
+        let qn = f64_qnan()
+        if (sign != 0i64) { return -qn }
+        return qn
+    }
+    if (exp == 0) {
+        if (frac_hi == 0i64 && lo == 0i64) {
+            if (sign != 0i64) { return -(0.0d) }
+            return 0.0d
+        }
+        let mant = frac_hi * 4294967296i64 + lo
+        let mag = f64_scale_pow2(mant.to(f64), -1074)
+        if (sign != 0i64) { return -mag }
+        return mag
+    }
+    let mant = (1048576i64 + frac_hi) * 4294967296i64 + lo
+    let mag = f64_scale_pow2(mant.to(f64), exp - 1023 - 52)
+    if (sign != 0i64) { return -mag }
+    return mag
+}
+
+pub fn f32_from_bits(bits_i int) f32 {
+    let bits = u32_to_i64(bits_i)
+    let sign = (bits / 2147483648i64) % 2i64
+    let exp = ((bits / 8388608i64) % 256i64).to(i32)
+    let frac = bits % 8388608i64
+    if (exp == 255) {
+        if (frac == 0i64) {
+            let inf = f32_pos_inf()
+            if (sign != 0i64) { return -inf }
+            return inf
+        }
+        let qn = f32_qnan()
+        if (sign != 0i64) { return -qn }
+        return qn
+    }
+    if (exp == 0) {
+        if (frac == 0i64) {
+            if (sign != 0i64) { return -(0.0) }
+            return 0.0
+        }
+        let mag = f64_scale_pow2(frac.to(f64), -149).to(f32)
+        if (sign != 0i64) { return -mag }
+        return mag
+    }
+    let mant = 8388608i64 + frac
+    let mag = f64_scale_pow2(mant.to(f64), exp - 127 - 23).to(f32)
+    if (sign != 0i64) { return -mag }
+    return mag
+}
+
+// Convert finite or non-finite f64 to exact IEEE-754 bits `(lo_i32, hi_i32)`.
+// `zero_sign` (0 or 1) supplies the exact sign bit when `x == 0.0d`.
+pub fn f64_to_bits(x f64, zero_sign int, out List<int>) int {
+    // NaN check
+    if (x != x) {
+        out.push(0)
+        out.push(2146959360) // 0x7FF80000
+        return 0
+    }
+    let inf = f64_pos_inf()
+    if (x == inf) {
+        out.push(0)
+        out.push(2146435072) // 0x7FF00000
+        return 0
+    }
+    if (x == -inf) {
+        out.push(0)
+        out.push(-1048576) // 0xFFF00000 as i32
+        return 0
+    }
+    if (x == 0.0d) {
+        out.push(0)
+        if (zero_sign != 0) {
+            out.push(-2147483647 - 1) // 0x80000000 as i32
+        } else {
+            out.push(0)
+        }
+        return 0
+    }
+    var sign = 0i64
+    var ax = x
+    if (ax < 0.0d) {
+        sign = 1i64
+        ax = -ax
+    }
+    // Find exact binary exponent e such that 2^e <= ax < 2^(e+1) via binary search in [-1074, 1023].
+    var lo_e = -1074
+    var hi_e = 1023
+    for (lo_e < hi_e) {
+        let mid = lo_e + (hi_e - lo_e + 1) / 2
+        let p = f64_scale_pow2(1.0d, mid)
+        if (ax >= p) {
+            lo_e = mid
+        } else {
+            hi_e = mid - 1
+        }
+    }
+    let e = lo_e
+    var exp_bits = 0i64
+    var frac52 = 0i64
+    if (e < -1022) {
+        // Subnormal: mant = ax * 2^1074
+        exp_bits = 0i64
+        frac52 = f64_scale_pow2(ax, 1074).to(i64)
+    } else {
+        exp_bits = (e + 1023).to(i64)
+        let scaled = f64_scale_pow2(ax, 52 - e)
+        let mant53 = scaled.to(i64)
+        frac52 = mant53 - 4503599627370496i64
+    }
+    let frac_hi = frac52 / 4294967296i64
+    let frac_lo = frac52 % 4294967296i64
+    let hi_u = sign * 2147483648i64 + exp_bits * 1048576i64 + frac_hi
+    out.push(i64_to_u32_bits(frac_lo))
+    out.push(i64_to_u32_bits(hi_u))
+    return 0
+}
+
+pub fn f32_to_bits(x f32, zero_sign int) int {
+    if (x != x) {
+        return 2143289344 // 0x7FC00000
+    }
+    let inf = f32_pos_inf()
+    if (x == inf) {
+        return 2139095040 // 0x7F800000
+    }
+    if (x == -inf) {
+        return -8388608 // 0xFF800000 as i32
+    }
+    if (x == 0.0) {
+        if (zero_sign != 0) {
+            return -2147483647 - 1 // 0x80000000
+        }
+        return 0
+    }
+    var sign = 0i64
+    var ax = x.to(f64)
+    if (ax < 0.0d) {
+        sign = 1i64
+        ax = -ax
+    }
+    var lo_e = -149
+    var hi_e = 127
+    for (lo_e < hi_e) {
+        let mid = lo_e + (hi_e - lo_e + 1) / 2
+        let p = f64_scale_pow2(1.0d, mid)
+        if (ax >= p) {
+            lo_e = mid
+        } else {
+            hi_e = mid - 1
+        }
+    }
+    let e = lo_e
+    var exp_bits = 0i64
+    var frac23 = 0i64
+    if (e < -126) {
+        exp_bits = 0i64
+        frac23 = f64_scale_pow2(ax, 149).to(i64)
+    } else {
+        exp_bits = (e + 127).to(i64)
+        let scaled = f64_scale_pow2(ax, 23 - e)
+        let mant24 = scaled.to(i64)
+        frac23 = mant24 - 8388608i64
+    }
+    let bits_u = sign * 2147483648i64 + exp_bits * 8388608i64 + frac23
+    return i64_to_u32_bits(bits_u)
+}
+
+// Exact IEEE-754 fmod on positive finite f64 inputs (avoids CRT `fmod` symbol).
+// Computes exact remainder `a - floor(a/b) * b` via binary bit-level reduction!
+fn f64_fmod_bits(alo_i int, ahi_i int, blo_i int, bhi_i int, out List<int>) int {
+    let alo = u32_to_i64(alo_i)
+    let ahi = u32_to_i64(ahi_i)
+    let blo = u32_to_i64(blo_i)
+    let bhi = u32_to_i64(bhi_i)
+
+    let a_sign = ((ahi / 2147483648i64) % 2i64).to(i32)
+    let a_exp = ((ahi / 1048576i64) % 2048i64).to(i32)
+    let a_fhi = ahi % 1048576i64
+    let b_exp = ((bhi / 1048576i64) % 2048i64).to(i32)
+    let b_fhi = bhi % 1048576i64
+
+    // NaN / Inf dividend / zero divisor -> NaN
+    let a_nan_or_inf = a_exp == 2047
+    let b_nan = b_exp == 2047 && (b_fhi != 0i64 || blo != 0i64)
+    let b_zero = b_exp == 0 && b_fhi == 0i64 && blo == 0i64
+    if (a_nan_or_inf || b_nan || b_zero) {
+        out.push(0)
+        out.push(2146959360) // qNaN
+        return 0
+    }
+    // Finite dividend % ±Inf -> dividend unchanged
+    if (b_exp == 2047) {
+        out.push(alo_i)
+        out.push(ahi_i)
+        return 0
+    }
+    // ±0.0 % nonzero -> ±0.0 (preserving sign of dividend)
+    if (a_exp == 0 && a_fhi == 0i64 && alo == 0i64) {
+        out.push(alo_i)
+        out.push(ahi_i)
+        return 0
+    }
+
+    // Normalize both significands as 53-bit integers in [2^52, 2^53) with unbiased exponents.
+    var ma = 0i64
+    var ea = 0
+    if (a_exp == 0) {
+        ma = a_fhi * 4294967296i64 + alo
+        ea = -1022
+        for (ma < 4503599627370496i64) {
+            ma = ma * 2i64
+            ea = ea - 1
+        }
+    } else {
+        ma = (1048576i64 + a_fhi) * 4294967296i64 + alo
+        ea = a_exp - 1023
+    }
+
+    var mb = 0i64
+    var eb = 0
+    if (b_exp == 0) {
+        mb = b_fhi * 4294967296i64 + blo
+        eb = -1022
+        for (mb < 4503599627370496i64) {
+            mb = mb * 2i64
+            eb = eb - 1
+        }
+    } else {
+        mb = (1048576i64 + b_fhi) * 4294967296i64 + blo
+        eb = b_exp - 1023
+    }
+
+    // If |a| < |b|, return a unchanged!
+    if (ea < eb || (ea == eb && ma < mb)) {
+        out.push(alo_i)
+        out.push(ahi_i)
+        return 0
+    }
+
+    // Exact binary remainder: shift ma left (ea - eb) times modulo mb!
+    var rem = ma
+    if (rem >= mb) {
+        rem = rem - mb
+    }
+    var n = ea - eb
+    for (n > 0 && rem != 0i64) {
+        rem = rem * 2i64
+        if (rem >= mb) {
+            rem = rem - mb
+        }
+        n = n - 1
+    }
+    if (rem == 0i64) {
+        out.push(0)
+        if (a_sign != 0) {
+            out.push(-2147483647 - 1)
+        } else {
+            out.push(0)
+        }
+        return 0
+    }
+    // Re-normalize `rem` at exponent `eb`
+    var er = eb
+    for (rem < 4503599627370496i64) {
+        rem = rem * 2i64
+        er = er - 1
+    }
+    let mag = f64_scale_pow2(rem.to(f64), er - 52)
+    var res = mag
+    if (a_sign != 0) { res = -mag }
+    return f64_to_bits(res, a_sign, out)
+}
+
+fn zero_result_sign(nop int, a_sign int, b_sign int, a_is_zero bool, b_is_zero bool) int {
+    if (nop == 1) {
+        if (a_is_zero && b_is_zero && a_sign == 1 && b_sign == 1) { return 1 }
+        return 0
+    }
+    if (nop == 2) {
+        if (a_is_zero && b_is_zero && a_sign == 1 && b_sign == 0) { return 1 }
+        return 0
+    }
+    if (nop == 3 || nop == 4) {
+        if (a_sign != b_sign) { return 1 }
+        return 0
+    }
+    return 0
+}
+
+pub fn eval_f32_num(nop int, a_bits int, b_bits int, out List<int>) int {
+    let a = f32_from_bits(a_bits)
+    let b = f32_from_bits(b_bits)
+    let a_sign = ((u32_to_i64(a_bits) / 2147483648i64) % 2i64).to(i32)
+    let b_sign = ((u32_to_i64(b_bits) / 2147483648i64) % 2i64).to(i32)
+    let a_zero = a == 0.0
+    let b_zero = b == 0.0
+
+    if (nop == 1) {
+        let r = a + b
+        let zs = zero_result_sign(1, a_sign, b_sign, a_zero, b_zero)
+        out.push(v_f32())
+        out.push(f32_to_bits(r, zs))
+        out.push(0)
+        return 0
+    }
+    if (nop == 2) {
+        let r = a - b
+        let zs = zero_result_sign(2, a_sign, b_sign, a_zero, b_zero)
+        out.push(v_f32())
+        out.push(f32_to_bits(r, zs))
+        out.push(0)
+        return 0
+    }
+    if (nop == 3) {
+        let r = a * b
+        let zs = zero_result_sign(3, a_sign, b_sign, a_zero, b_zero)
+        out.push(v_f32())
+        out.push(f32_to_bits(r, zs))
+        out.push(0)
+        return 0
+    }
+    if (nop == 4) {
+        if (b == 0.0) { return t_div_by_zero() }
+        let r = a / b
+        let zs = zero_result_sign(4, a_sign, b_sign, a_zero, b_zero)
+        out.push(v_f32())
+        out.push(f32_to_bits(r, zs))
+        out.push(0)
+        return 0
+    }
+    if (nop == 5) {
+        // Exact IEEE-754 f32 remainder via f64_fmod_bits (f32 -> f64 is exact, and exact remainder fits in f32!)
+        var ab = List<int>.new()
+        var bb = List<int>.new()
+        f64_to_bits(a.to(f64), a_sign, ab)
+        f64_to_bits(b.to(f64), b_sign, bb)
+        var rb = List<int>.new()
+        f64_fmod_bits(ab.get(0), ab.get(1), bb.get(0), bb.get(1), rb)
+        let r64 = f64_from_bits(rb.get(0), rb.get(1))
+        let r32 = r64.to(f32)
+        out.push(v_f32())
+        out.push(f32_to_bits(r32, a_sign))
+        out.push(0)
+        return 0
+    }
+    if (nop >= 11 && nop <= 16) {
+        var cmp = 0
+        if (nop == 11 && a < b) { cmp = 1 }
+        if (nop == 12 && a <= b) { cmp = 1 }
+        if (nop == 13 && a > b) { cmp = 1 }
+        if (nop == 14 && a >= b) { cmp = 1 }
+        if (nop == 15 && a == b) { cmp = 1 }
+        if (nop == 16 && a != b) { cmp = 1 }
+        out.push(v_bool())
+        out.push(cmp)
+        out.push(0)
+        return 0
+    }
+    return t_unsupported()
+}
+
+pub fn eval_f64_num(nop int, alo int, ahi int, blo int, bhi int, out List<int>) int {
+    let a = f64_from_bits(alo, ahi)
+    let b = f64_from_bits(blo, bhi)
+    let a_sign = ((u32_to_i64(ahi) / 2147483648i64) % 2i64).to(i32)
+    let b_sign = ((u32_to_i64(bhi) / 2147483648i64) % 2i64).to(i32)
+    let a_zero = a == 0.0d
+    let b_zero = b == 0.0d
+
+    if (nop == 1) {
+        let r = a + b
+        let zs = zero_result_sign(1, a_sign, b_sign, a_zero, b_zero)
+        var rb = List<int>.new()
+        f64_to_bits(r, zs, rb)
+        out.push(v_f64())
+        out.push(rb.get(0))
+        out.push(rb.get(1))
+        return 0
+    }
+    if (nop == 2) {
+        let r = a - b
+        let zs = zero_result_sign(2, a_sign, b_sign, a_zero, b_zero)
+        var rb = List<int>.new()
+        f64_to_bits(r, zs, rb)
+        out.push(v_f64())
+        out.push(rb.get(0))
+        out.push(rb.get(1))
+        return 0
+    }
+    if (nop == 3) {
+        let r = a * b
+        let zs = zero_result_sign(3, a_sign, b_sign, a_zero, b_zero)
+        var rb = List<int>.new()
+        f64_to_bits(r, zs, rb)
+        out.push(v_f64())
+        out.push(rb.get(0))
+        out.push(rb.get(1))
+        return 0
+    }
+    if (nop == 4) {
+        if (b == 0.0d) { return t_div_by_zero() }
+        let r = a / b
+        let zs = zero_result_sign(4, a_sign, b_sign, a_zero, b_zero)
+        var rb = List<int>.new()
+        f64_to_bits(r, zs, rb)
+        out.push(v_f64())
+        out.push(rb.get(0))
+        out.push(rb.get(1))
+        return 0
+    }
+    if (nop == 5) {
+        var rb = List<int>.new()
+        f64_fmod_bits(alo, ahi, blo, bhi, rb)
+        out.push(v_f64())
+        out.push(rb.get(0))
+        out.push(rb.get(1))
+        return 0
+    }
+    if (nop >= 11 && nop <= 16) {
+        var cmp = 0
+        if (nop == 11 && a < b) { cmp = 1 }
+        if (nop == 12 && a <= b) { cmp = 1 }
+        if (nop == 13 && a > b) { cmp = 1 }
+        if (nop == 14 && a >= b) { cmp = 1 }
+        if (nop == 15 && a == b) { cmp = 1 }
+        if (nop == 16 && a != b) { cmp = 1 }
+        out.push(v_bool())
+        out.push(cmp)
+        out.push(0)
+        return 0
+    }
+    return t_unsupported()
+}
+
+pub fn flip_sign_u32(bits int) int {
+    let u = u32_to_i64(bits)
+    let flipped = u ^ 2147483648i64
+    return i64_to_u32_bits(flipped)
+}
+
+// Truncate finite f64 toward zero without external CRT trunc().
+fn f64_trunc_towards_zero(x f64) f64 {
+    if (x == 0.0d) { return 0.0d }
+    var neg = false
+    var ax = x
+    if (ax < 0.0d) {
+        neg = true
+        ax = -ax
+    }
+    if (ax < 1.0d) { return 0.0d }
+    // For |x| >= 2^52, x is already an exact integer in IEEE-754 f64.
+    let p52 = 4503599627370496.0d
+    if (ax >= p52) {
+        if (neg) { return -ax }
+        return ax
+    }
+    let truncated = (ax.to(i64)).to(f64)
+    if (neg) { return -truncated }
+    return truncated
+}
+
+// Full conversion matrix matching Rust `av.rs::eval_conv` (int<->int, int<->float, f32<->f64).
+pub fn eval_conv_full(src_tag int, src_p0 int, src_p1 int, dst_ty_tag int, out List<int>) int {
+    let src_is_float = src_tag == v_f32() || src_tag == v_f64()
+    let dst_is_float = dst_ty_tag == ty_f32() || dst_ty_tag == ty_f64()
+
+    // ---- Float -> Float ----
+    if (src_is_float && dst_is_float) {
+        if (src_tag == v_f32() && dst_ty_tag == ty_f32()) {
+            out.push(v_f32())
+            out.push(src_p0)
+            out.push(0)
+            return 0
+        }
+        if (src_tag == v_f64() && dst_ty_tag == ty_f64()) {
+            out.push(v_f64())
+            out.push(src_p0)
+            out.push(src_p1)
+            return 0
+        }
+        if (src_tag == v_f32() && dst_ty_tag == ty_f64()) {
+            let sgn = ((u32_to_i64(src_p0) / 2147483648i64) % 2i64).to(i32)
+            let v64 = f32_from_bits(src_p0).to(f64)
+            var rb = List<int>.new()
+            f64_to_bits(v64, sgn, rb)
+            out.push(v_f64())
+            out.push(rb.get(0))
+            out.push(rb.get(1))
+            return 0
+        }
+        // f64 -> f32: finite value rounding past f32 range traps FloatOverflow!
+        // Exact IEEE-754 threshold where finite f64 rounds to +-Inf in f32 is (2^24 - 0.5) * 2^104 = 33554431 * 2^103.
+        let sgn = ((u32_to_i64(src_p1) / 2147483648i64) % 2i64).to(i32)
+        let x64 = f64_from_bits(src_p0, src_p1)
+        let inf64 = f64_pos_inf()
+        let is_finite = (x64 == x64) && (x64 != inf64) && (x64 != -inf64)
+        if (is_finite) {
+            let f32_ovf_thresh = f64_scale_pow2(33554431.0d, 103)
+            if (x64 >= f32_ovf_thresh || x64 <= -f32_ovf_thresh) {
+                return t_float_overflow()
+            }
+        }
+        let narrowed = x64.to(f32)
+        out.push(v_f32())
+        out.push(f32_to_bits(narrowed, sgn))
+        out.push(0)
+        return 0
+    }
+
+    // ---- Int -> Float ----
+    if (!src_is_float && dst_is_float) {
+        if (src_tag == v_u64()) {
+            let lo = u32_to_i64(src_p0)
+            let hi = u32_to_i64(src_p1)
+            let fval64 = hi.to(f64) * 4294967296.0d + lo.to(f64)
+            if (dst_ty_tag == ty_f64()) {
+                var rb = List<int>.new()
+                f64_to_bits(fval64, 0, rb)
+                out.push(v_f64())
+                out.push(rb.get(0))
+                out.push(rb.get(1))
+                return 0
+            }
+            let fval32 = fval64.to(f32)
+            out.push(v_f32())
+            out.push(f32_to_bits(fval32, 0))
+            out.push(0)
+            return 0
+        }
+        var iv = 0i64
+        if (src_tag == v_i8() || src_tag == v_u8() || src_tag == v_i32()) {
+            iv = src_p0.to(i64)
+        } else {
+            if (src_tag == v_u32()) {
+                iv = u32_to_i64(src_p0)
+            } else {
+                if (src_tag == v_i64()) {
+                    iv = unpack_i64(src_p0, src_p1)
+                } else {
+                    return t_unsupported()
+                }
+            }
+        }
+        if (dst_ty_tag == ty_f32()) {
+            let fv = iv.to(f32)
+            out.push(v_f32())
+            out.push(f32_to_bits(fv, 0))
+            out.push(0)
+            return 0
+        }
+        let fv64 = iv.to(f64)
+        var rb = List<int>.new()
+        f64_to_bits(fv64, 0, rb)
+        out.push(v_f64())
+        out.push(rb.get(0))
+        out.push(rb.get(1))
+        return 0
+    }
+
+    // ---- Float -> Int (checked; NaN / +-Inf / out-of-range trap FloatToInt) ----
+    if (src_is_float && !dst_is_float) {
+        var f = 0.0d
+        if (src_tag == v_f32()) {
+            f = f32_from_bits(src_p0).to(f64)
+        } else {
+            f = f64_from_bits(src_p0, src_p1)
+        }
+        let inf64 = f64_pos_inf()
+        if (f != f || f == inf64 || f == -inf64) {
+            return t_float_to_int()
+        }
+        let t = f64_trunc_towards_zero(f)
+        if (dst_ty_tag == ty_i8()) {
+            if (t < -128.0d || t > 127.0d) { return t_float_to_int() }
+            out.push(v_i8())
+            out.push(t.to(i32))
+            out.push(0)
+            return 0
+        }
+        if (dst_ty_tag == ty_u8()) {
+            if (t < 0.0d || t > 255.0d) { return t_float_to_int() }
+            out.push(v_u8())
+            out.push(t.to(i32))
+            out.push(0)
+            return 0
+        }
+        if (dst_ty_tag == ty_i32()) {
+            if (t < -2147483648.0d || t > 2147483647.0d) { return t_float_to_int() }
+            out.push(v_i32())
+            out.push(t.to(i32))
+            out.push(0)
+            return 0
+        }
+        if (dst_ty_tag == ty_u32()) {
+            if (t < 0.0d || t > 4294967295.0d) { return t_float_to_int() }
+            out.push(v_u32())
+            out.push(i64_to_u32_bits(t.to(i64)))
+            out.push(0)
+            return 0
+        }
+        if (dst_ty_tag == ty_i64()) {
+            // Note: i64::MAX as f64 rounds up to 2^63 (9223372036854775808.0d),
+            // which exceeds i64::MAX! So valid range is [-2^63, 2^63).
+            if (t < -9223372036854775808.0d || t >= 9223372036854775808.0d) {
+                return t_float_to_int()
+            }
+            let iv = t.to(i64)
+            out.push(v_i64())
+            out.push(pack_i64_lo(iv))
+            out.push(pack_i64_hi(iv))
+            return 0
+        }
+        if (dst_ty_tag == ty_u64()) {
+            // Valid range: [0, 2^64)
+            if (t < 0.0d || t >= 18446744073709551616.0d) {
+                return t_float_to_int()
+            }
+            if (t < 9223372036854775808.0d) {
+                let iv = t.to(i64)
+                out.push(v_u64())
+                out.push(pack_i64_lo(iv))
+                out.push(pack_i64_hi(iv))
+                return 0
+            }
+            // t in [2^63, 2^64): subtract 2^63, convert to i64, then add 2^31 to hi limb!
+            let shifted = (t - 9223372036854775808.0d).to(i64)
+            let lo_u = u32_to_i64(pack_i64_lo(shifted))
+            let hi_u = u32_to_i64(pack_i64_hi(shifted)) + 2147483648i64
+            out.push(v_u64())
+            out.push(i64_to_u32_bits(lo_u))
+            out.push(i64_to_u32_bits(hi_u))
+            return 0
+        }
+        return t_unsupported()
+    }
+
+    // ---- Int -> Int ----
+    var val = 0i64
+    var is_u64_big = false
+    if (src_tag == v_i8() || src_tag == v_u8() || src_tag == v_i32()) {
+        val = src_p0.to(i64)
+    } else {
+        if (src_tag == v_u32()) {
+            val = u32_to_i64(src_p0)
+        } else {
+            if (src_tag == v_i64()) {
+                val = unpack_i64(src_p0, src_p1)
+            } else {
+                if (src_tag == v_u64()) {
+                    let hi = u32_to_i64(src_p1)
+                    if (hi >= 2147483648i64) {
+                        is_u64_big = true
+                    } else {
+                        val = hi * 4294967296i64 + u32_to_i64(src_p0)
+                    }
+                } else {
+                    return t_unsupported()
+                }
+            }
+        }
+    }
+    if (dst_ty_tag == ty_u64()) {
+        if (is_u64_big) {
+            out.push(v_u64())
+            out.push(src_p0)
+            out.push(src_p1)
+            return 0
+        }
+        if (val < 0i64) { return t_int_overflow() }
+        out.push(v_u64())
+        out.push(pack_i64_lo(val))
+        out.push(pack_i64_hi(val))
+        return 0
+    }
+    if (is_u64_big) { return t_int_overflow() }
+    if (dst_ty_tag == ty_i64()) {
+        out.push(v_i64())
+        out.push(pack_i64_lo(val))
+        out.push(pack_i64_hi(val))
+        return 0
+    }
+    if (dst_ty_tag == ty_i32()) {
+        if (val < -2147483648i64 || val > 2147483647i64) { return t_int_overflow() }
+        out.push(v_i32())
+        out.push(val.to(i32))
+        out.push(0)
+        return 0
+    }
+    if (dst_ty_tag == ty_u32()) {
+        if (val < 0i64 || val > 4294967295i64) { return t_int_overflow() }
+        out.push(v_u32())
+        out.push(i64_to_u32_bits(val))
+        out.push(0)
+        return 0
+    }
+    if (dst_ty_tag == ty_i8()) {
+        if (val < -128i64 || val > 127i64) { return t_int_overflow() }
+        out.push(v_i8())
+        out.push(val.to(i32))
+        out.push(0)
+        return 0
+    }
+    if (dst_ty_tag == ty_u8()) {
+        if (val < 0i64 || val > 255i64) { return t_int_overflow() }
+        out.push(v_u8())
+        out.push(val.to(i32))
+        out.push(0)
+        return 0
+    }
+    return t_unsupported()
+}

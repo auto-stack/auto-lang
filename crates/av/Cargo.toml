@@ -130,3 +130,7 @@ required-features = ["test-toolchain"]
 [[test]]
 name = "m7_aav_core_diff"
 path = "tests/m7_aav_core_diff.rs"
+
+[[test]]
+name = "m7_aav_full_diff"
+path = "tests/m7_aav_full_diff.rs"

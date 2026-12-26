@@ -1,0 +1,104 @@
+// Pure Auto AAC Compile-Time Evaluation (CTE) executor (PLAN-1502 / M7 B3).
+// Usage: aav cte-eval <abc-file> <entry-fn> <ct-policy> [fuel]
+// Executes frozen compile-time ABC purely in Auto AAV under strict CT policy:
+// - Emits deterministic AR01-style structured output
+// - Rejects ANY unauthorized OP_FOREIGN_CALL / OP_HOST_CALL / OP_PLATFORM_CALL /
+//   OP_HTTP_CALL / import Call BEFORE executing any external call
+//   (STATUS=REJECT, CODE=cte.foreign-forbidden, EXTERNAL_CALLS=0, LIVE_ALLOCS=0)
+// - Enforces CT fuel cap (STATUS=TRAP, CODE=av.resource.instr-steps, EXTERNAL_CALLS=0)
+
+use std.conv.from_int
+use std.file.read_bytes
+
+use app.abc_decode.decode_abc_bytes
+use app.abc_decode.find_func_by_name
+use app.abc_decode.reject_code_str
+use app.exec.exec_module_mode
+use app.exec.trap_code_str
+use app.exec.trap_cte_foreign_forbidden
+
+fn write_cte_out(text Str) int {
+    let h = io_stdout()
+    if (h < 0) { return -1 }
+    var off = 0
+    var rem = text.len_bytes()
+    for (rem > 0) {
+        let w = io_write_some_slice(h, text, off, rem)
+        if (w <= 0) { break }
+        off = off + w
+        rem = rem - w
+    }
+    return 0
+}
+
+fn emit_ar01(status Str, code Str, result Str, steps int, live int) int {
+    let line = "FORMAT=AR01\nSTATUS=" + status + "\nCODE=" + code + "\nRESULT=" + result + "\nEXTERNAL_CALLS=0\nSTEPS=" + from_int(steps) + "\nLIVE_ALLOCS=" + from_int(live) + "\n"
+    return write_cte_out(line)
+}
+
+pub fn run_cte_eval(abc_path Str, entry_name Str, ct_policy Str, fuel_limit int) int {
+    if (ct_policy != "strict" && ct_policy != "pure-ct" && ct_policy != "aq01-strict") {
+        emit_ar01("REJECT", "cte.unknown-policy", "", 0, 0)
+        return 3
+    }
+
+    let got = read_bytes(abc_path)
+    var bytes = List<int>.new()
+    var read_ok = false
+    is got {
+        Some(bs) -> {
+            bytes = bs
+            read_ok = true
+        }
+        None -> {}
+    }
+    if (!read_ok) {
+        emit_ar01("REJECT", "io.read-failed", "", 0, 0)
+        return 4
+    }
+
+    var meta = List<int>.new()
+    var types = List<int>.new()
+    var consts = List<int>.new()
+    var str_pool = List<int>.new()
+    var funcs = List<int>.new()
+    var slots = List<int>.new()
+    var blocks = List<int>.new()
+    var instrs = List<int>.new()
+    var aux = List<int>.new()
+
+    let drc = decode_abc_bytes(bytes, meta, types, consts, str_pool, funcs, slots, blocks, instrs, aux)
+    if (drc != 0) {
+        emit_ar01("REJECT", reject_code_str(drc), "", 0, 0)
+        return 3
+    }
+
+    var entry_fn = meta.get(5)
+    if (entry_name.len() > 0 && entry_name != "-") {
+        let found = find_func_by_name(meta, funcs, str_pool, entry_name)
+        if (found < 0) {
+            emit_ar01("REJECT", "abc.verify.entry-missing", "", 0, 0)
+            return 3
+        }
+        entry_fn = found
+    }
+
+    var run_out = List<int>.new()
+    // ct_mode = 1 enforces strict zero-external-call CT isolation before any foreign/host op!
+    let result = exec_module_mode(meta, types, consts, str_pool, funcs, slots, blocks, instrs, aux, entry_fn, fuel_limit, 1, run_out)
+    let st = run_out.get(0)
+    let tcode = run_out.get(1)
+    let steps = run_out.get(2)
+    let live = run_out.get(3)
+
+    if (st == 0) {
+        emit_ar01("OK", "ok", result, steps, live)
+        return 0
+    }
+    if (tcode == trap_cte_foreign_forbidden()) {
+        emit_ar01("REJECT", trap_code_str(tcode), "", steps, live)
+        return 3
+    }
+    emit_ar01("TRAP", trap_code_str(tcode), "", steps, live)
+    return 2
+}

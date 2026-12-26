@@ -158,10 +158,13 @@ fn main() {
     let runtime = ensure_collections_runtime(&root).unwrap_or_else(|e| panic!("runtime: {e}"));
     std::fs::create_dir_all(&out_dir).expect("create output dir");
 
-    let sources: [(&str, &str); 4] = [
+    let sources: [(&str, &str); 7] = [
         ("abc_decode.at", "aav/core/abc_decode.at"),
         ("value.at", "aav/core/value.at"),
+        ("num.at", "aav/core/num.at"),
         ("exec.at", "aav/core/exec.at"),
+        ("age_session.at", "aav/host/age_session.at"),
+        ("cte_exec.at", "aav/host/cte_exec.at"),
         ("main.at", "aav/driver/aav_main.at"),
     ];
     let mut files = Vec::with_capacity(sources.len());
@@ -230,7 +233,7 @@ fn main() {
         &out_elf,
         &runtime,
         snapshot,
-        0x1498,
+        0x1502,
         &mut trace,
         &config,
     );

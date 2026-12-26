@@ -174,9 +174,31 @@ pub fn op_variant_switch() int { return 43 }
 pub fn op_list_place() int { return 44 }
 pub fn op_place_get() int { return 45 }
 pub fn op_place_set() int { return 46 }
+pub fn op_dyn_pack() int { return 47 }
+pub fn op_dyn_is() int { return 48 }
+pub fn op_dyn_take() int { return 49 }
+pub fn op_create_closure() int { return 50 }
+pub fn op_call_closure() int { return 51 }
+pub fn op_env_get() int { return 52 }
+pub fn op_host_call() int { return 53 }
+pub fn op_foreign_call() int { return 54 }
+pub fn op_object_set() int { return 55 }
+pub fn op_global_get() int { return 56 }
+pub fn op_global_set() int { return 57 }
 pub fn op_conv() int { return 58 }
+pub fn op_foreign_call_cb() int { return 59 }
+pub fn op_platform_call() int { return 60 }
+pub fn op_object_new() int { return 61 }
+pub fn op_object_get() int { return 62 }
+pub fn op_text_display() int { return 63 }
 pub fn op_str_from_char() int { return 76 }
+pub fn op_global_take() int { return 77 }
+pub fn op_str_find() int { return 78 }
+pub fn op_str_trim() int { return 79 }
+pub fn op_str_upper() int { return 83 }
 pub fn op_list_field_view() int { return 87 }
+pub fn op_http_call() int { return 88 }
+pub fn op_str_lower() int { return 89 }
 pub fn op_array_new() int { return 90 }
 
 // ---- Terminators ----
@@ -428,6 +450,49 @@ fn skip_env_decl(bytes List<int>, cur List<int>) int {
     }
     cur_fail(cur, err_arity())
     return 0
+}
+
+pub fn utf8_byte_len_of_lead(b int) int {
+    if (b < 128) { return 1 }
+    if (b >= 194 && b <= 223) { return 2 }
+    if (b >= 224 && b <= 239) { return 3 }
+    return 4
+}
+
+pub fn utf8_seek_scalar(buf List<int>, byte_off int, byte_len int, target_cp int) int {
+    var pos = 0
+    var cp = 0
+    for (cp < target_cp && pos < byte_len) {
+        pos = pos + utf8_byte_len_of_lead(buf.get(byte_off + pos))
+        cp = cp + 1
+    }
+    return byte_off + pos
+}
+
+fn bytes_starts_with_ascii(bytes List<int>, start int, len int, prefix Str) bool {
+    let plen = prefix.len()
+    if (len < plen) { return false }
+    var i = 0
+    for (i < plen) {
+        if (bytes.get(start + i) != prefix.char_at(i).to_codepoint()) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+fn parse_wb_param_idx(bytes List<int>, start int, len int) int {
+    // Match "wb_p<digits>" -> return non-negative param index, or -1.
+    if (len < 5) { return -1 }
+    if (!bytes_starts_with_ascii(bytes, start, len, "wb_p")) { return -1 }
+    var acc = 0
+    var i = 4
+    for (i < len) {
+        let ch = bytes.get(start + i)
+        if (ch < 48 || ch > 57) { return -1 }
+        acc = acc * 10 + (ch - 48)
+        i = i + 1
+    }
+    return acc
 }
 
 fn bytes_eq_ascii(bytes List<int>, start int, len int, text Str) bool {
@@ -687,18 +752,38 @@ pub fn decode_abc_bytes(
                                 let olen = read_u16(bytes, cur)
                                 skip_bytes(bytes, cur, olen)
                                 let nlen = read_u16(bytes, cur)
+                                let nstart = cur.get(0)
                                 skip_bytes(bytes, cur, nlen)
+                                let is_mutret = tag == ty_record() && cur_ok(cur) && bytes_starts_with_ascii(bytes, nstart, nlen, "t_MutRet_")
                                 let nfields = read_u16(bytes, cur)
                                 let foff = aux.len()
+                                var wb_params = List<int>.new()
                                 var fi = 0
                                 for (fi < nfields && cur_ok(cur)) {
                                     let flen = read_u16(bytes, cur)
+                                    let fstart = cur.get(0)
                                     skip_bytes(bytes, cur, flen)
                                     let fty = read_u32_idx(bytes, cur)
                                     aux.push(fty)
+                                    if (is_mutret && cur_ok(cur)) {
+                                        let wpi = parse_wb_param_idx(bytes, fstart, flen)
+                                        if (wpi >= 0) {
+                                            wb_params.push(wpi)
+                                        }
+                                    }
                                     fi = fi + 1
                                 }
-                                push_type(types, tag, nfields, foff, 0)
+                                var wb_meta = 0
+                                if (is_mutret && wb_params.len() > 0) {
+                                    wb_meta = aux.len() + 1
+                                    aux.push(wb_params.len())
+                                    var wi = 0
+                                    for (wi < wb_params.len()) {
+                                        aux.push(wb_params.get(wi))
+                                        wi = wi + 1
+                                    }
+                                }
+                                push_type(types, tag, nfields, foff, wb_meta)
                             } else {
                                 if (tag == ty_list() && (allows_collections(fam) || elem_view_owned)) {
                                     let elem_ty = read_u32_idx(bytes, cur)
@@ -915,7 +1000,7 @@ pub fn decode_abc_bytes(
             for (ki2 < n_instrs && cur_ok(cur)) {
                 let op = read_u8(bytes, cur)
                 if (!cur_ok(cur)) { break }
-                let rc = decode_one_instr(bytes, cur, fam, arrays_gen, elem_view_owned, op, instrs, aux)
+                let rc = decode_one_instr(bytes, cur, fam, arrays_gen, elem_view_owned, elem_view_coll, has_host_section, op, instrs, aux)
                 if (rc != 0) { return set_meta_err(meta, rc) }
                 ki2 = ki2 + 1
             }
@@ -1045,6 +1130,8 @@ fn decode_one_instr(
     fam int,
     arrays_gen bool,
     elem_view_owned bool,
+    elem_view_coll bool,
+    has_host_section bool,
     op int,
     instrs List<int>,
     aux List<int>
@@ -1310,7 +1397,346 @@ fn decode_one_instr(
         push_instr(instrs, op, root, idx, val_slot, plen, poff, 0, 0)
         return 0
     }
+    // ---- Closures ----
+    if (op == op_create_closure() && allows_closures(fam)) {
+        let dst = read_u32_idx(bytes, cur)
+        let ck = read_u8(bytes, cur)
+        if (!cur_ok(cur)) { return cur.get(2) }
+        if (ck != 0 && ck != 1) { return err_callee_kind() }
+        let callee = read_u32_idx(bytes, cur)
+        let ncaps = read_u8(bytes, cur)
+        if (!cur_ok(cur)) { return cur.get(2) }
+        if (ncaps > 64) { return err_arity() }
+        let coff = aux.len()
+        var ci = 0
+        for (ci < ncaps && cur_ok(cur)) {
+            let k = read_u8(bytes, cur)
+            if (!cur_ok(cur)) { return cur.get(2) }
+            if (k < 0 || k > 4) { return err_arity() }
+            let src = read_u32_idx(bytes, cur)
+            aux.push(k)
+            aux.push(src)
+            ci = ci + 1
+        }
+        push_instr(instrs, op, dst, callee, ck, ncaps, coff, 0, 0)
+        return 0
+    }
+    if (op == op_call_closure() && allows_closures(fam)) {
+        let dst = read_u32_idx(bytes, cur)
+        let clos = read_u32_idx(bytes, cur)
+        let nargs = read_u8(bytes, cur)
+        let aoff = aux.len()
+        var ai = 0
+        for (ai < nargs && cur_ok(cur)) {
+            aux.push(read_u32_idx(bytes, cur))
+            ai = ai + 1
+        }
+        push_instr(instrs, op, dst, clos, nargs, aoff, 0, 0, 0)
+        return 0
+    }
+    if (op == op_env_get() && allows_closures(fam)) {
+        let dst = read_u32_idx(bytes, cur)
+        let field = read_u16(bytes, cur)
+        push_instr(instrs, op, dst, field, 0, 0, 0, 0, 0)
+        return 0
+    }
+    // ---- Module Globals ----
+    if (op == op_global_get() || op == op_global_take()) {
+        let dst = read_u32_idx(bytes, cur)
+        let gid = read_u32_idx(bytes, cur)
+        push_instr(instrs, op, dst, gid, 0, 0, 0, 0, 0)
+        return 0
+    }
+    if (op == op_global_set()) {
+        let dst = read_u32_idx(bytes, cur)
+        let gid = read_u32_idx(bytes, cur)
+        let src = read_u32_idx(bytes, cur)
+        push_instr(instrs, op, dst, gid, src, 0, 0, 0, 0)
+        return 0
+    }
+    // ---- Extended String & TextDisplay ----
+    if (op == op_str_find() && allows_owned(fam)) {
+        let dst = read_u32_idx(bytes, cur)
+        let txt = read_u32_idx(bytes, cur)
+        let pat = read_u32_idx(bytes, cur)
+        let start = read_u32_idx(bytes, cur)
+        push_instr(instrs, op, dst, txt, pat, start, 0, 0, 0)
+        return 0
+    }
+    if ((op == op_str_trim() || op == op_str_upper() || op == op_str_lower()) && allows_owned(fam)) {
+        let dst = read_u32_idx(bytes, cur)
+        let vslot = read_u32_idx(bytes, cur)
+        push_instr(instrs, op, dst, vslot, 0, 0, 0, 0, 0)
+        return 0
+    }
+    if (op == op_text_display() && allows_data(fam)) {
+        let dst = read_u32_idx(bytes, cur)
+        let src = read_u32_idx(bytes, cur)
+        push_instr(instrs, op, dst, src, 0, 0, 0, 0, 0)
+        return 0
+    }
+    // ---- Dynamic & Objects ----
+    if (op == op_dyn_pack() && (allows_dynamic(fam) || elem_view_coll)) {
+        let dst = read_u32_idx(bytes, cur)
+        let src = read_u32_idx(bytes, cur)
+        push_instr(instrs, op, dst, src, 0, 0, 0, 0, 0)
+        return 0
+    }
+    if ((op == op_dyn_is() || op == op_dyn_take()) && (allows_dynamic(fam) || elem_view_coll)) {
+        let dst = read_u32_idx(bytes, cur)
+        let src = read_u32_idx(bytes, cur)
+        let ty = read_u32_idx(bytes, cur)
+        push_instr(instrs, op, dst, src, ty, 0, 0, 0, 0)
+        return 0
+    }
+    if (op == op_object_new() && (allows_dynamic(fam) || elem_view_coll)) {
+        let dst = read_u32_idx(bytes, cur)
+        let n = read_u16(bytes, cur)
+        let koff = aux.len()
+        var ki = 0
+        for (ki < n && cur_ok(cur)) {
+            aux.push(read_u32_idx(bytes, cur))
+            ki = ki + 1
+        }
+        var vi = 0
+        for (vi < n && cur_ok(cur)) {
+            aux.push(read_u32_idx(bytes, cur))
+            vi = vi + 1
+        }
+        push_instr(instrs, op, dst, n, koff, 0, 0, 0, 0)
+        return 0
+    }
+    if (op == op_object_get() && (allows_dynamic(fam) || elem_view_coll)) {
+        let dst = read_u32_idx(bytes, cur)
+        let obj = read_u32_idx(bytes, cur)
+        let key = read_u32_idx(bytes, cur)
+        let elem = read_u32_idx(bytes, cur)
+        push_instr(instrs, op, dst, obj, key, elem, 0, 0, 0)
+        return 0
+    }
+    if (op == op_object_set() && (allows_dynamic(fam) || elem_view_coll)) {
+        let obj = read_u32_idx(bytes, cur)
+        let key = read_u32_idx(bytes, cur)
+        let val = read_u32_idx(bytes, cur)
+        push_instr(instrs, op, obj, key, val, 0, 0, 0, 0)
+        return 0
+    }
+    // ---- Host / Foreign / Platform / HTTP Calls (decoded for CT isolation & host seam) ----
+    if (op == op_host_call() && (fam == fam_host_console() || fam == fam_closures() || (fam == fam_dynamic() && has_host_section))) {
+        let host = read_u32_idx(bytes, cur)
+        let arg = read_u32_idx(bytes, cur)
+        push_instr(instrs, op, host, arg, 0, 0, 0, 0, 0)
+        return 0
+    }
+    if (op == op_platform_call() && has_host_section) {
+        let dst = read_u32_idx(bytes, cur)
+        let host = read_u32_idx(bytes, cur)
+        let argc = read_u8(bytes, cur)
+        if (!cur_ok(cur)) { return cur.get(2) }
+        if (argc > 8) { return err_arity() }
+        let aoff = aux.len()
+        var ai = 0
+        for (ai < argc && cur_ok(cur)) {
+            aux.push(read_u32_idx(bytes, cur))
+            ai = ai + 1
+        }
+        push_instr(instrs, op, dst, host, argc, aoff, 0, 0, 0)
+        return 0
+    }
+    if (op == op_http_call()) {
+        let dst = read_u32_idx(bytes, cur)
+        let host = read_u32_idx(bytes, cur)
+        let argc = read_u8(bytes, cur)
+        if (!cur_ok(cur)) { return cur.get(2) }
+        if (argc > 8) { return err_arity() }
+        let aoff = aux.len()
+        var ai = 0
+        for (ai < argc && cur_ok(cur)) {
+            aux.push(read_u32_idx(bytes, cur))
+            ai = ai + 1
+        }
+        push_instr(instrs, op, dst, host, argc, aoff, 0, 0, 0)
+        return 0
+    }
+    if ((op == op_foreign_call() || op == op_foreign_call_cb()) && (fam == fam_foreign() || fam == fam_owned() || fam == fam_closures())) {
+        let dst = read_u32_idx(bytes, cur)
+        let count = read_u8(bytes, cur)
+        let aoff = aux.len()
+        var ai = 0
+        for (ai < count && cur_ok(cur)) {
+            aux.push(read_u32_idx(bytes, cur))
+            ai = ai + 1
+        }
+        if (op == op_foreign_call_cb()) {
+            let cbs = read_u8(bytes, cur)
+            if (!cur_ok(cur)) { return cur.get(2) }
+            if (cbs > 16) { return err_arity() }
+            var cbi = 0
+            for (cbi < cbs && cur_ok(cur)) {
+                let _lane = read_u16(bytes, cur)
+                let nlen = read_u8(bytes, cur)
+                skip_bytes(bytes, cur, nlen)
+                cbi = cbi + 1
+            }
+        }
+        let dlen = read_u32_idx(bytes, cur)
+        skip_bytes(bytes, cur, dlen)
+        push_instr(instrs, op_foreign_call(), dst, count, aoff, 0, 0, 0, 0)
+        return 0
+    }
     return err_opcode()
+}
+
+fn validate_one_instr(
+    op int,
+    a int,
+    b int,
+    c int,
+    d int,
+    e int,
+    n_types int,
+    n_consts int,
+    n_imports int,
+    n_funcs int,
+    n_slots int,
+    aux List<int>
+) int {
+    if (op == op_const()) {
+        if (a < 0 || a >= n_slots) { return err_slot_bounds() }
+        if (b < 0 || b >= n_consts) { return err_const_bounds() }
+        return 0
+    }
+    if (op == op_copy() || op == op_clone() || op == op_move() || op == op_view() || op == op_mutref() || op == op_conv() || op == op_un() || op == op_str_len() || op == op_str_len_bytes() || op == op_str_to_owned() || op == op_str_from_char() || op == op_str_trim() || op == op_str_upper() || op == op_str_lower() || op == op_text_display() || op == op_dyn_pack() || op == op_char_to_codepoint() || op == op_char_from_codepoint() || op == op_list_len() || op == op_list_cap() || op == op_list_push() || op == op_place_get() || op == op_place_set() || op == op_variant_disc() || op == op_variant_guard() || op == op_variant_project()) {
+        if (a < 0 || a >= n_slots || b < 0 || b >= n_slots) { return err_slot_bounds() }
+        return 0
+    }
+    if (op == op_bin() || op == op_str_char_at() || op == op_str_concat() || op == op_str_cmp() || op == op_list_get() || op == op_list_set() || op == op_list_insert() || op == op_list_remove() || op == op_list_place() || op == op_list_field_get() || op == op_list_field_view() || op == op_list_field_set() || op == op_object_set()) {
+        if (a < 0 || a >= n_slots || b < 0 || b >= n_slots || c < 0 || c >= n_slots) { return err_slot_bounds() }
+        return 0
+    }
+    if (op == op_str_slice() || op == op_str_find()) {
+        if (a < 0 || a >= n_slots || b < 0 || b >= n_slots || c < 0 || c >= n_slots || d < 0 || d >= n_slots) { return err_slot_bounds() }
+        return 0
+    }
+    if (op == op_call()) {
+        if (a < 0 || a >= n_slots) { return err_slot_bounds() }
+        if (c == 0 && (b < 0 || b >= n_funcs)) { return err_func_bounds() }
+        if (c == 1 && (b < 0 || b >= n_imports)) { return err_func_bounds() }
+        var ai = 0
+        for (ai < d) {
+            let aslot = aux.get(e + ai)
+            if (aslot < 0 || aslot >= n_slots) { return err_slot_bounds() }
+            ai = ai + 1
+        }
+        return 0
+    }
+    if (op == op_aggregate() || op == op_array_new()) {
+        if (a < 0 || a >= n_slots) { return err_slot_bounds() }
+        if (b < 0 || b >= n_types) { return err_type_bounds() }
+        var oi = 0
+        for (oi < d) {
+            let oslot = aux.get(c + oi)
+            if (oslot < 0 || oslot >= n_slots) { return err_slot_bounds() }
+            oi = oi + 1
+        }
+        return 0
+    }
+    if (op == op_field_get() || op == op_field_set() || op == op_field_move()) {
+        if (a < 0 || a >= n_slots || b < 0 || b >= n_slots) { return err_slot_bounds() }
+        return 0
+    }
+    if (op == op_list_new()) {
+        if (a < 0 || a >= n_slots) { return err_slot_bounds() }
+        if (b < 0 || b >= n_types) { return err_type_bounds() }
+        if (c < 0 || c > 1048576) { return err_table_entries() }
+        return 0
+    }
+    if (op == op_borrow_end() || op == op_drop() || op == op_env_get() || op == op_global_get() || op == op_global_take()) {
+        if (a < 0 || a >= n_slots) { return err_slot_bounds() }
+        return 0
+    }
+    if (op == op_global_set()) {
+        if (a < 0 || a >= n_slots || c < 0 || c >= n_slots) { return err_slot_bounds() }
+        return 0
+    }
+    if (op == op_variant_pack()) {
+        if (a < 0 || a >= n_slots) { return err_slot_bounds() }
+        if (b < 0 || b >= n_types) { return err_type_bounds() }
+        if (d == 1 && (e < 0 || e >= n_slots)) { return err_slot_bounds() }
+        return 0
+    }
+    if (op == op_variant_switch()) {
+        if (a < 0 || a >= n_slots) { return err_slot_bounds() }
+        if (c == 1 && (d < 0 || d >= n_slots)) { return err_slot_bounds() }
+        return 0
+    }
+    if (op == op_create_closure()) {
+        if (a < 0 || a >= n_slots) { return err_slot_bounds() }
+        if (c == 0 && (b < 0 || b >= n_funcs)) { return err_func_bounds() }
+        var ci2 = 0
+        for (ci2 < d) {
+            let ck2 = aux.get(e + ci2 * 2)
+            let csrc = aux.get(e + ci2 * 2 + 1)
+            if (ck2 != 3 && (csrc < 0 || csrc >= n_slots)) { return err_slot_bounds() }
+            ci2 = ci2 + 1
+        }
+        return 0
+    }
+    if (op == op_call_closure()) {
+        if (a < 0 || a >= n_slots || b < 0 || b >= n_slots) { return err_slot_bounds() }
+        var ai2 = 0
+        for (ai2 < c) {
+            let aslot = aux.get(d + ai2)
+            if (aslot < 0 || aslot >= n_slots) { return err_slot_bounds() }
+            ai2 = ai2 + 1
+        }
+        return 0
+    }
+    if (op == op_dyn_is() || op == op_dyn_take()) {
+        if (a < 0 || a >= n_slots || b < 0 || b >= n_slots) { return err_slot_bounds() }
+        if (c < 0 || c >= n_types) { return err_type_bounds() }
+        return 0
+    }
+    if (op == op_object_new()) {
+        if (a < 0 || a >= n_slots) { return err_slot_bounds() }
+        var oki = 0
+        for (oki < b * 2) {
+            let oslot = aux.get(c + oki)
+            if (oslot < 0 || oslot >= n_slots) { return err_slot_bounds() }
+            oki = oki + 1
+        }
+        return 0
+    }
+    if (op == op_object_get()) {
+        if (a < 0 || a >= n_slots || b < 0 || b >= n_slots || c < 0 || c >= n_slots) { return err_slot_bounds() }
+        if (d < 0 || d >= n_types) { return err_type_bounds() }
+        return 0
+    }
+    if (op == op_host_call()) {
+        if (b < 0 || b >= n_slots) { return err_slot_bounds() }
+        return 0
+    }
+    if (op == op_foreign_call()) {
+        if (a < 0 || a >= n_slots) { return err_slot_bounds() }
+        var fai = 0
+        for (fai < b) {
+            let fslot = aux.get(c + fai)
+            if (fslot < 0 || fslot >= n_slots) { return err_slot_bounds() }
+            fai = fai + 1
+        }
+        return 0
+    }
+    if (op == op_platform_call() || op == op_http_call()) {
+        if (a < 0 || a >= n_slots) { return err_slot_bounds() }
+        var pai = 0
+        for (pai < c) {
+            let pslot = aux.get(d + pai)
+            if (pslot < 0 || pslot >= n_slots) { return err_slot_bounds() }
+            pai = pai + 1
+        }
+        return 0
+    }
+    return 0
 }
 
 fn validate_structure(
@@ -1325,6 +1751,7 @@ fn validate_structure(
 ) int {
     let n_types = meta.get(6)
     let n_consts = meta.get(7)
+    let n_imports = meta.get(8)
     let n_funcs = meta.get(9)
     let entry_fn = meta.get(5)
     if (n_funcs <= 0 || entry_fn < 0 || entry_fn >= n_funcs) {
@@ -1360,78 +1787,37 @@ fn validate_structure(
             // Validate terminator bounds before execution.
             if (ttag == term_jump()) {
                 if (ta < 0 || ta >= n_blocks) { return err_block_bounds() }
-            } else {
-                if (ttag == term_branch()) {
-                    if (ta < 0 || ta >= n_slots) { return err_slot_bounds() }
-                    if (tb < 0 || tb >= n_blocks || tc < 0 || tc >= n_blocks) { return err_block_bounds() }
-                } else {
-                    if (ttag == term_return()) {
-                        if (ta < 0 || ta >= n_slots) { return err_slot_bounds() }
-                    }
-                }
+            }
+            if (ttag == term_branch()) {
+                if (ta < 0 || ta >= n_slots) { return err_slot_bounds() }
+                if (tb < 0 || tb >= n_blocks || tc < 0 || tc >= n_blocks) { return err_block_bounds() }
+            }
+            if (ttag == term_return() || ttag == term_lang_fail() || ttag == term_lang_fail_at()) {
+                if (ta < 0 || ta >= n_slots) { return err_slot_bounds() }
+            }
+            if (ttag == term_invoke()) {
+                if (ta < 0 || ta >= n_blocks || tb < 0 || tb >= n_blocks) { return err_block_bounds() }
+                if (tc < 0 || tc >= n_slots) { return err_slot_bounds() }
+            }
+            if (ttag == term_raise()) {
+                if (ta < 0 || ta >= n_slots || tc < 0 || tc >= n_slots) { return err_slot_bounds() }
+                if (tb < 0 || tb >= n_blocks) { return err_block_bounds() }
             }
 
             // Validate every instruction's index bounds.
             var ki = 0
             for (ki < ni) {
                 let ibase = (ioff + ki) * 8
-                let op = instrs.get(ibase)
-                let a = instrs.get(ibase + 1)
-                let b = instrs.get(ibase + 2)
-                let c = instrs.get(ibase + 3)
-                let d = instrs.get(ibase + 4)
-                let e = instrs.get(ibase + 5)
-                if (op == op_const()) {
-                    if (a < 0 || a >= n_slots) { return err_slot_bounds() }
-                    if (b < 0 || b >= n_consts) { return err_const_bounds() }
-                } else {
-                    if (op == op_copy() || op == op_clone() || op == op_move() || op == op_view() || op == op_mutref() || op == op_conv() || op == op_un() || op == op_str_len() || op == op_str_len_bytes() || op == op_str_to_owned() || op == op_str_from_char() || op == op_char_to_codepoint() || op == op_char_from_codepoint() || op == op_list_len() || op == op_list_cap() || op == op_list_push() || op == op_place_get() || op == op_place_set() || op == op_variant_disc()) {
-                        if (a < 0 || a >= n_slots || b < 0 || b >= n_slots) { return err_slot_bounds() }
-                    } else {
-                        if (op == op_bin() || op == op_str_char_at() || op == op_str_concat() || op == op_str_cmp() || op == op_list_get() || op == op_list_set() || op == op_list_insert() || op == op_list_remove() || op == op_list_place()) {
-                            if (a < 0 || a >= n_slots || b < 0 || b >= n_slots || c < 0 || c >= n_slots) { return err_slot_bounds() }
-                        } else {
-                            if (op == op_str_slice()) {
-                                if (a < 0 || a >= n_slots || b < 0 || b >= n_slots || c < 0 || c >= n_slots || d < 0 || d >= n_slots) { return err_slot_bounds() }
-                            } else {
-                                if (op == op_call()) {
-                                    if (a < 0 || a >= n_slots) { return err_slot_bounds() }
-                                    if (c == 0 && (b < 0 || b >= n_funcs)) { return err_func_bounds() }
-                                    var ai = 0
-                                    for (ai < d) {
-                                        let aslot = aux.get(e + ai)
-                                        if (aslot < 0 || aslot >= n_slots) { return err_slot_bounds() }
-                                        ai = ai + 1
-                                    }
-                                } else {
-                                    if (op == op_aggregate() || op == op_array_new()) {
-                                        if (a < 0 || a >= n_slots) { return err_slot_bounds() }
-                                        if (b < 0 || b >= n_types) { return err_type_bounds() }
-                                        var oi = 0
-                                        for (oi < d) {
-                                            let oslot = aux.get(c + oi)
-                                            if (oslot < 0 || oslot >= n_slots) { return err_slot_bounds() }
-                                            oi = oi + 1
-                                        }
-                                    } else {
-                                        if (op == op_field_get() || op == op_field_set() || op == op_field_move()) {
-                                            if (a < 0 || a >= n_slots || b < 0 || b >= n_slots) { return err_slot_bounds() }
-                                        } else {
-                                            if (op == op_list_new()) {
-                                                if (a < 0 || a >= n_slots) { return err_slot_bounds() }
-                                                if (b < 0 || b >= n_types) { return err_type_bounds() }
-                                            } else {
-                                                if (op == op_borrow_end() || op == op_drop()) {
-                                                    if (a < 0 || a >= n_slots) { return err_slot_bounds() }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                let vrc = validate_one_instr(
+                    instrs.get(ibase),
+                    instrs.get(ibase + 1),
+                    instrs.get(ibase + 2),
+                    instrs.get(ibase + 3),
+                    instrs.get(ibase + 4),
+                    instrs.get(ibase + 5),
+                    n_types, n_consts, n_imports, n_funcs, n_slots, aux
+                )
+                if (vrc != 0) { return vrc }
                 ki = ki + 1
             }
             bi = bi + 1

@@ -1,7 +1,10 @@
-// Pure Auto AAV bytecode execution engine (PLAN-1498 / M7 A3).
-// Dispatches decoded ABC instructions with exact Rust `ace-av` overflow,
-// div-by-zero, shift-range, bounds, call-depth, and deterministic fuel traps.
-// Cleans up every frame and owned allocation on all exits (LIVE_ALLOCS == 0).
+// Pure Auto AAV full bytecode execution engine (PLAN-1498 + PLAN-1502 / M7 B3).
+// Full semantics: IEEE-754 f32/f64, full-domain u64, Variant/enum, Closures &
+// captured environments, try/catch/finally unwinding with mut writebacks,
+// module globals, Objects/Maps/Dyn, ListField*, extended Strings, TextDisplay,
+// strict CT zero-external-call isolation, and all-exit LIVE_ALLOCS == 0.
+
+use std.conv.from_int
 
 use app.abc_decode.ty_i8
 use app.abc_decode.ty_u8
@@ -9,11 +12,17 @@ use app.abc_decode.ty_i32
 use app.abc_decode.ty_u32
 use app.abc_decode.ty_i64
 use app.abc_decode.ty_u64
+use app.abc_decode.ty_f32
+use app.abc_decode.ty_f64
 use app.abc_decode.ty_strview
 use app.abc_decode.ty_str
 use app.abc_decode.ty_record
 use app.abc_decode.ty_list
 use app.abc_decode.ty_variant
+use app.abc_decode.ty_closure
+use app.abc_decode.ty_object
+use app.abc_decode.ty_dyn
+use app.abc_decode.ty_fn
 use app.abc_decode.const_i32
 use app.abc_decode.const_bool
 use app.abc_decode.const_i64
@@ -49,6 +58,11 @@ use app.abc_decode.op_str_concat
 use app.abc_decode.op_str_to_owned
 use app.abc_decode.op_str_from_char
 use app.abc_decode.op_str_cmp
+use app.abc_decode.op_str_find
+use app.abc_decode.op_str_trim
+use app.abc_decode.op_str_upper
+use app.abc_decode.op_str_lower
+use app.abc_decode.op_text_display
 use app.abc_decode.op_char_to_codepoint
 use app.abc_decode.op_char_from_codepoint
 use app.abc_decode.op_field_move
@@ -73,11 +87,38 @@ use app.abc_decode.op_list_place
 use app.abc_decode.op_place_get
 use app.abc_decode.op_place_set
 use app.abc_decode.op_conv
+use app.abc_decode.op_create_closure
+use app.abc_decode.op_call_closure
+use app.abc_decode.op_env_get
+use app.abc_decode.op_global_get
+use app.abc_decode.op_global_set
+use app.abc_decode.op_global_take
+use app.abc_decode.op_dyn_pack
+use app.abc_decode.op_dyn_is
+use app.abc_decode.op_dyn_take
+use app.abc_decode.op_object_new
+use app.abc_decode.op_object_get
+use app.abc_decode.op_object_set
+use app.abc_decode.op_host_call
+use app.abc_decode.op_foreign_call
+use app.abc_decode.op_platform_call
+use app.abc_decode.op_http_call
 use app.abc_decode.term_jump
 use app.abc_decode.term_branch
 use app.abc_decode.term_return
 use app.abc_decode.term_lang_fail
 use app.abc_decode.term_lang_fail_at
+use app.abc_decode.term_invoke
+use app.abc_decode.term_raise
+use app.abc_decode.utf8_byte_len_of_lead
+use app.abc_decode.utf8_seek_scalar
+
+use app.num.u64_mul_checked
+use app.num.u64_divrem
+use app.num.eval_f32_num
+use app.num.eval_f64_num
+use app.num.flip_sign_u32
+use app.num.eval_conv_full
 
 use app.value.v_uninit
 use app.value.v_i32
@@ -99,6 +140,9 @@ use app.value.v_variant
 use app.value.v_nil
 use app.value.v_mutref
 use app.value.v_place
+use app.value.v_closure
+use app.value.v_dyn
+use app.value.v_object
 use app.value.unpack_i64
 use app.value.pack_i64_lo
 use app.value.pack_i64_hi
@@ -111,12 +155,19 @@ use app.value.heap_alloc_view
 use app.value.heap_alloc_rec
 use app.value.heap_alloc_list
 use app.value.heap_alloc_variant
+use app.value.heap_alloc_closure
+use app.value.heap_alloc_dyn
+use app.value.heap_alloc_object
 use app.value.val_retain
 use app.value.val_release
+use app.value.val_deep_clone
 use app.value.frame_push
 use app.value.slot_set
 use app.value.frame_pop_and_cleanup
 use app.value.cleanup_all_frames
+use app.value.globals_release_all
+use app.value.format_i64
+use app.value.format_u64
 use app.value.format_value
 
 // ---- Trap code IDs ----
@@ -135,6 +186,14 @@ pub fn trap_fuel_exhausted() int { return 11 }
 pub fn trap_frames() int { return 12 }
 pub fn trap_unsupported() int { return 13 }
 pub fn trap_lang_fail() int { return 14 }
+pub fn trap_float_to_int() int { return 15 }
+pub fn trap_float_overflow() int { return 16 }
+pub fn trap_object_missing() int { return 17 }
+pub fn trap_object_duplicate() int { return 18 }
+pub fn trap_dyn_type() int { return 19 }
+pub fn trap_global_moved() int { return 20 }
+pub fn trap_invalid_handle() int { return 21 }
+pub fn trap_cte_foreign_forbidden() int { return 22 }
 
 pub fn trap_code_str(code int) Str {
     if (code == 1) { return "av.trap.int-overflow" }
@@ -147,34 +206,25 @@ pub fn trap_code_str(code int) Str {
     if (code == 8) { return "av.trap.char-invalid" }
     if (code == 9) { return "av.trap.stale-place" }
     if (code == 10) { return "av.trap.variant-branch" }
-    if (code == 11) { return "trap.fuel-exhausted" }
+    if (code == 11) { return "av.resource.instr-steps" }
     if (code == 12) { return "av.resource.frames" }
     if (code == 13) { return "av.trap.unsupported" }
     if (code == 14) { return "av.error.lang-fail" }
+    if (code == 15) { return "av.trap.float-to-int" }
+    if (code == 16) { return "av.trap.float-overflow" }
+    if (code == 17) { return "av.dyn.object-missing" }
+    if (code == 18) { return "av.dyn.object-duplicate" }
+    if (code == 19) { return "av.trap.dyn-type" }
+    if (code == 20) { return "av.trap.global-moved" }
+    if (code == 21) { return "av.trap.invalid-handle" }
+    if (code == 22) { return "cte.foreign-forbidden" }
     return "ok"
 }
 
 fn i64_max() i64 { return 9223372036854775807i64 }
 fn i64_min() i64 { return -9223372036854775807i64 - 1i64 }
 
-// ---- UTF-8 helpers for scalar indexing & slicing ----
-fn utf8_byte_len_of_lead(b int) int {
-    if (b < 128) { return 1 }
-    if (b >= 194 && b <= 223) { return 2 }
-    if (b >= 224 && b <= 239) { return 3 }
-    return 4
-}
-
-fn utf8_seek_scalar(buf List<int>, byte_off int, byte_len int, target_cp int) int {
-    var pos = 0
-    var cp = 0
-    for (cp < target_cp && pos < byte_len) {
-        pos = pos + utf8_byte_len_of_lead(buf.get(byte_off + pos))
-        cp = cp + 1
-    }
-    return byte_off + pos
-}
-
+// ---- UTF-8 helpers ----
 fn utf8_decode_at(buf List<int>, pos int) int {
     let b0 = buf.get(pos)
     if (b0 < 128) { return b0 }
@@ -216,7 +266,16 @@ fn append_utf8_cp(out List<int>, cp int) int {
     return 0
 }
 
-// Resolve a Str or StrView value to `out = [buf_kind(0=str_pool,1=h_str_bytes), byte_start, byte_len, start_cp, end_cp]`.
+fn push_ascii_bytes(out List<int>, text Str) int {
+    let n = text.len()
+    var i = 0
+    for (i < n) {
+        append_utf8_cp(out, text.char_at(i).to_codepoint())
+        i = i + 1
+    }
+    return 0
+}
+
 fn resolve_text(
     tag int,
     p0 int,
@@ -271,7 +330,29 @@ fn resolve_text(
     return false
 }
 
-// ---- Checked numeric evaluation (matches `av.rs::eval_bin` / `eval_num`) ----
+fn text_bytes_equal(
+    linfo List<int>,
+    rinfo List<int>,
+    str_pool List<int>,
+    h_str_bytes List<int>
+) bool {
+    let llen = linfo.get(2)
+    if (llen != rinfo.get(2)) { return false }
+    var i = 0
+    for (i < llen) {
+        var lb = 0
+        if (linfo.get(0) == 0) { lb = str_pool.get(linfo.get(1) + i) }
+        else { lb = h_str_bytes.get(linfo.get(1) + i) }
+        var rb = 0
+        if (rinfo.get(0) == 0) { rb = str_pool.get(rinfo.get(1) + i) }
+        else { rb = h_str_bytes.get(rinfo.get(1) + i) }
+        if (lb != rb) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+// ---- Checked numeric evaluation ----
 fn eval_i32_bin(sub int, a int, b int, out List<int>) int {
     let a64 = a.to(i64)
     let b64 = b.to(i64)
@@ -328,7 +409,6 @@ fn eval_i32_bin(sub int, a int, b int, out List<int>) int {
     return 0
 }
 
-// Wrap a signed/unsigned value into NumTy (1=I8, 2=I32, 3=U8, 4=U32).
 fn pack_small_num(nty int, v i64, out List<int>) int {
     if (nty == 1) {
         let m = ((v % 256i64) + 256i64) % 256i64
@@ -356,7 +436,6 @@ fn pack_small_num(nty int, v i64, out List<int>) int {
         out.push(0)
         return 0
     }
-    // U32
     let m = ((v % 4294967296i64) + 4294967296i64) % 4294967296i64
     out.push(v_u32())
     out.push(i64_to_u32_bits(m))
@@ -520,22 +599,11 @@ fn eval_small_num(nop int, nty int, a i64, b i64, out List<int>) int {
 
 fn checked_i64_mul_overflow(a i64, b i64) bool {
     if (a == 0i64 || b == 0i64) { return false }
-    if (a == i64_min()) {
-        return b != 1i64
-    }
-    if (b == i64_min()) {
-        return a != 1i64
-    }
-    if (a > 0i64 && b > 0i64) {
-        return a > i64_max() / b
-    }
-    if (a < 0i64 && b < 0i64) {
-        return (-a) > i64_max() / (-b)
-    }
-    if (a > 0i64 && b < 0i64) {
-        return b < i64_min() / a
-    }
-    // a < 0 && b > 0
+    if (a == i64_min()) { return b != 1i64 }
+    if (b == i64_min()) { return a != 1i64 }
+    if (a > 0i64 && b > 0i64) { return a > i64_max() / b }
+    if (a < 0i64 && b < 0i64) { return (-a) > i64_max() / (-b) }
+    if (a > 0i64 && b < 0i64) { return b < i64_min() / a }
     return a < i64_min() / b
 }
 
@@ -665,6 +733,15 @@ fn eval_u64_num(nop int, alo_i int, ahi_i int, blo_i int, bhi_i int, out List<in
         out.push(i64_to_u32_bits(rhi))
         return 0
     }
+    if (nop == 3) {
+        return u64_mul_checked(alo, ahi, blo, bhi, out)
+    }
+    if (nop == 4) {
+        return u64_divrem(alo, ahi, blo, bhi, 0, out)
+    }
+    if (nop == 5) {
+        return u64_divrem(alo, ahi, blo, bhi, 1, out)
+    }
     if (nop == 6) {
         out.push(v_u64())
         out.push(i64_to_u32_bits(alo & blo))
@@ -698,8 +775,8 @@ fn eval_u64_num(nop int, alo_i int, ahi_i int, blo_i int, bhi_i int, out List<in
         return 0
     }
     if (nop >= 11 && nop <= 16) {
-        var lt = ahi < bhi || (ahi == bhi && alo < blo)
-        var eq = ahi == bhi && alo == blo
+        let lt = ahi < bhi || (ahi == bhi && alo < blo)
+        let eq = ahi == bhi && alo == blo
         var cmp = 0
         if (nop == 11 && lt) { cmp = 1 }
         if (nop == 12 && (lt || eq)) { cmp = 1 }
@@ -712,115 +789,10 @@ fn eval_u64_num(nop int, alo_i int, ahi_i int, blo_i int, bhi_i int, out List<in
         out.push(0)
         return 0
     }
-    // Mul / Div / Rem for u64 when values fit in signed i64 (common case)
-    if (ahi < 2147483648i64 && bhi < 2147483648i64) {
-        let a64 = ahi * 4294967296i64 + alo
-        let b64 = bhi * 4294967296i64 + blo
-        if (nop == 3) {
-            if (checked_i64_mul_overflow(a64, b64)) { return trap_int_overflow() }
-            let r = a64 * b64
-            out.push(v_u64())
-            out.push(pack_i64_lo(r))
-            out.push(pack_i64_hi(r))
-            return 0
-        }
-        if (nop == 4) {
-            if (b64 == 0i64) { return trap_div_by_zero() }
-            let r = a64 / b64
-            out.push(v_u64())
-            out.push(pack_i64_lo(r))
-            out.push(pack_i64_hi(r))
-            return 0
-        }
-        if (nop == 5) {
-            if (b64 == 0i64) { return trap_div_by_zero() }
-            let r = a64 % b64
-            out.push(v_u64())
-            out.push(pack_i64_lo(r))
-            out.push(pack_i64_hi(r))
-            return 0
-        }
-    }
     return trap_unsupported()
 }
 
-fn eval_conv(src_tag int, src_p0 int, src_p1 int, dst_ty_tag int, out List<int>) int {
-    var val = 0i64
-    var is_u64_big = false
-    if (src_tag == v_i8() || src_tag == v_u8() || src_tag == v_i32()) {
-        val = src_p0.to(i64)
-    } else {
-        if (src_tag == v_u32()) {
-            val = u32_to_i64(src_p0)
-        } else {
-            if (src_tag == v_i64()) {
-                val = unpack_i64(src_p0, src_p1)
-            } else {
-                if (src_tag == v_u64()) {
-                    let hi = u32_to_i64(src_p1)
-                    if (hi >= 2147483648i64) {
-                        is_u64_big = true
-                    } else {
-                        val = hi * 4294967296i64 + u32_to_i64(src_p0)
-                    }
-                } else {
-                    return trap_unsupported()
-                }
-            }
-        }
-    }
-    if (dst_ty_tag == ty_u64()) {
-        if (is_u64_big) {
-            out.push(v_u64())
-            out.push(src_p0)
-            out.push(src_p1)
-            return 0
-        }
-        if (val < 0i64) { return trap_int_overflow() }
-        out.push(v_u64())
-        out.push(pack_i64_lo(val))
-        out.push(pack_i64_hi(val))
-        return 0
-    }
-    if (is_u64_big) { return trap_int_overflow() }
-    if (dst_ty_tag == ty_i64()) {
-        out.push(v_i64())
-        out.push(pack_i64_lo(val))
-        out.push(pack_i64_hi(val))
-        return 0
-    }
-    if (dst_ty_tag == ty_i32()) {
-        if (val < -2147483648i64 || val > 2147483647i64) { return trap_int_overflow() }
-        out.push(v_i32())
-        out.push(val.to(i32))
-        out.push(0)
-        return 0
-    }
-    if (dst_ty_tag == ty_u32()) {
-        if (val < 0i64 || val > 4294967295i64) { return trap_int_overflow() }
-        out.push(v_u32())
-        out.push(i64_to_u32_bits(val))
-        out.push(0)
-        return 0
-    }
-    if (dst_ty_tag == ty_i8()) {
-        if (val < -128i64 || val > 127i64) { return trap_int_overflow() }
-        out.push(v_i8())
-        out.push(val.to(i32))
-        out.push(0)
-        return 0
-    }
-    if (dst_ty_tag == ty_u8()) {
-        if (val < 0i64 || val > 255i64) { return trap_int_overflow() }
-        out.push(v_u8())
-        out.push(val.to(i32))
-        out.push(0)
-        return 0
-    }
-    return trap_unsupported()
-}
-
-// ---- Record field rebuild along path[idx..plen] (immutable value semantics) ----
+// ---- Record field rebuild along path[depth..plen] ----
 fn record_set_path(
     cur_tag int,
     cur_p0 int,
@@ -839,6 +811,9 @@ fn record_set_path(
     h_rec_fields List<int>,
     h_lists List<int>,
     h_vars List<int>,
+    h_clos List<int>,
+    h_objs List<int>,
+    h_dyns List<int>,
     out List<int>
 ) bool {
     if (cur_tag != v_record()) { return false }
@@ -859,28 +834,16 @@ fn record_set_path(
             h_rec_fields.get(cidx),
             h_rec_fields.get(cidx + 1),
             h_rec_fields.get(cidx + 2),
-            aux,
-            poff,
-            plen,
-            depth + 1,
-            new_tag,
-            new_p0,
-            new_p1,
-            h_stats,
-            h_strs,
-            h_views,
-            h_recs,
-            h_rec_fields,
-            h_lists,
-            h_vars,
-            sub_out
+            aux, poff, plen, depth + 1,
+            new_tag, new_p0, new_p1,
+            h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_vars, h_clos, h_objs, h_dyns, sub_out
         )
         if (!ok) { return false }
         child_tag = sub_out.get(0)
         child_p0 = sub_out.get(1)
         child_p1 = sub_out.get(2)
     } else {
-        val_retain(child_tag, child_p0, h_strs, h_views, h_recs, h_lists, h_vars)
+        val_retain(child_tag, child_p0, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
     }
 
     var fvals = List<int>.new()
@@ -895,7 +858,7 @@ fn record_set_path(
             let ft = h_rec_fields.get(fi)
             let fp0 = h_rec_fields.get(fi + 1)
             let fp1 = h_rec_fields.get(fi + 2)
-            val_retain(ft, fp0, h_strs, h_views, h_recs, h_lists, h_vars)
+            val_retain(ft, fp0, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
             fvals.push(ft)
             fvals.push(fp0)
             fvals.push(fp1)
@@ -912,10 +875,9 @@ fn record_set_path(
 fn type_is_owned(types List<int>, ty_idx int) bool {
     if (ty_idx < 0 || ty_idx * 4 >= types.len()) { return false }
     let tag = types.get(ty_idx * 4)
-    return tag == ty_str() || tag == ty_record() || tag == ty_list() || tag == ty_variant()
+    return tag == ty_str() || tag == ty_record() || tag == ty_list() || tag == ty_variant() || tag == ty_closure() || tag == ty_object() || tag == ty_dyn()
 }
 
-// Grow a list's backing slice in h_list_elems when len == cap.
 fn list_ensure_cap(h_lists List<int>, h_list_elems List<int>, lid int, need int) int {
     let base = lid * 7
     let off = h_lists.get(base + 1)
@@ -942,9 +904,212 @@ fn list_ensure_cap(h_lists List<int>, h_list_elems List<int>, lid int, need int)
     return 0
 }
 
-// Execute a decoded and validated ABC module starting at `entry_fn` under `fuel_limit`.
-// Writes `run_out = [status(0=OK,1=TRAP), trap_code, steps, live_allocs]` and returns formatted result string.
-pub fn exec_module(
+fn obj_ensure_cap(h_objs List<int>, h_obj_entries List<int>, oid int, need int) int {
+    let base = oid * 4
+    let off = h_objs.get(base + 1)
+    let len = h_objs.get(base + 2)
+    let cap = h_objs.get(base + 3)
+    if (need <= cap) { return 0 }
+    var ncap = cap * 2
+    if (ncap < need) { ncap = need }
+    if (ncap < 4) { ncap = 4 }
+    let noff = h_obj_entries.len() / 6
+    var i = 0
+    for (i < len * 6) {
+        h_obj_entries.push(h_obj_entries.get(off * 6 + i))
+        i = i + 1
+    }
+    var j = len * 6
+    for (j < ncap * 6) {
+        h_obj_entries.push(0)
+        j = j + 1
+    }
+    h_objs.set(base + 1, noff)
+    h_objs.set(base + 3, ncap)
+    return 0
+}
+
+fn obj_key_eq(
+    at int, ap0 int, ap1 int,
+    bt int, bp0 int, bp1 int,
+    consts List<int>,
+    str_pool List<int>,
+    h_strs List<int>,
+    h_str_bytes List<int>,
+    h_views List<int>
+) bool {
+    if ((at == v_str() || at == v_strview()) && (bt == v_str() || bt == v_strview())) {
+        var li = List<int>.new()
+        var ri = List<int>.new()
+        if (!resolve_text(at, ap0, consts, str_pool, h_strs, h_str_bytes, h_views, li)) { return false }
+        if (!resolve_text(bt, bp0, consts, str_pool, h_strs, h_str_bytes, h_views, ri)) { return false }
+        return text_bytes_equal(li, ri, str_pool, h_str_bytes)
+    }
+    return at == bt && ap0 == bp0 && ap1 == bp1
+}
+
+// Compute the `dst` slot of the last instruction in an invoke block (or -1).
+fn invoke_last_dst(blocks List<int>, instrs List<int>, bbase int) int {
+    let ioff = blocks.get(bbase)
+    let ni = blocks.get(bbase + 1)
+    if (ni <= 0) { return -1 }
+    let last_base = (ioff + ni - 1) * 8
+    let op = instrs.get(last_base)
+    if (op == op_call() || op == op_call_closure() || op == op_list_get() || op == op_list_place() || op == op_object_get() || op == op_foreign_call() || op == op_platform_call() || op == op_http_call()) {
+        return instrs.get(last_base + 1)
+    }
+    return -1
+}
+
+// Unwind stack frames to the nearest active `TERM_INVOKE` handler.
+// Returns true if caught (and frame state updated to unwind block); false if uncaught.
+fn unwind_to_invoke(
+    funcs List<int>,
+    blocks List<int>,
+    instrs List<int>,
+    frames List<int>,
+    f_slots List<int>,
+    f_wbs List<int>,
+    from_instruction bool,
+    msg_bytes List<int>,
+    h_stats List<int>,
+    h_strs List<int>,
+    h_str_bytes List<int>,
+    h_views List<int>,
+    h_recs List<int>,
+    h_rec_fields List<int>,
+    h_lists List<int>,
+    h_list_elems List<int>,
+    h_vars List<int>,
+    h_clos List<int>,
+    h_clos_fields List<int>,
+    h_objs List<int>,
+    h_obj_entries List<int>,
+    h_dyns List<int>
+) bool {
+    let nframes = frames.len() / 8
+    var start_depth = nframes - 2
+    if (from_instruction) {
+        start_depth = nframes - 1
+    }
+    var found = -1
+    var d = start_depth
+    for (d >= 0) {
+        let fb = d * 8
+        let fi = frames.get(fb)
+        let bi = frames.get(fb + 1)
+        let ip = frames.get(fb + 2)
+        let blk_off = funcs.get(fi * 8 + 6)
+        let bbase = (blk_off + bi) * 8
+        let ni = blocks.get(bbase + 1)
+        let ttag = blocks.get(bbase + 2)
+        if (ip == ni && ttag == term_invoke()) {
+            found = d
+            break
+        }
+        d = d - 1
+    }
+    if (found < 0) {
+        return false
+    }
+
+    // Pop all frames above `found`, applying mut-record writebacks before releasing locals!
+    for (frames.len() / 8 > found + 1) {
+        frame_pop_and_cleanup(
+            frames, f_slots, f_wbs, true,
+            h_stats, h_strs, h_views, h_recs, h_rec_fields,
+            h_lists, h_list_elems, h_vars, h_clos, h_clos_fields,
+            h_objs, h_obj_entries, h_dyns
+        )
+    }
+
+    let hbase = found * 8
+    let hfi = frames.get(hbase)
+    let hbi = frames.get(hbase + 1)
+    let hsbase = frames.get(hbase + 3)
+    let hblk_off = funcs.get(hfi * 8 + 6)
+    let hbbase = (hblk_off + hbi) * 8
+    let unwind_blk = blocks.get(hbbase + 4)
+    let msg_slot = blocks.get(hbbase + 5)
+
+    let rslot = invoke_last_dst(blocks, instrs, hbbase)
+    if (rslot >= 0) {
+        slot_set(
+            f_slots, hsbase, rslot, 0, 0, 0,
+            h_stats, h_strs, h_views, h_recs, h_rec_fields,
+            h_lists, h_list_elems, h_vars, h_clos, h_clos_fields,
+            h_objs, h_obj_entries, h_dyns
+        )
+    }
+    let sid = heap_alloc_str(h_stats, h_strs, h_str_bytes, msg_bytes, 0, msg_bytes.len())
+    slot_set(
+        f_slots, hsbase, msg_slot, v_str(), sid, 0,
+        h_stats, h_strs, h_views, h_recs, h_rec_fields,
+        h_lists, h_list_elems, h_vars, h_clos, h_clos_fields,
+        h_objs, h_obj_entries, h_dyns
+    )
+    frames.set(hbase + 1, unwind_blk)
+    frames.set(hbase + 2, 0)
+    return true
+}
+
+// Compute mut-record writeback list for a call to `callee_idx` with caller `arg_slots` at `aux[aoff..aoff+nargs]`.
+// Returns wb_off in `f_wbs`, or -1 if callee does not return a `t_MutRet_*` record.
+fn build_mut_writebacks(
+    types List<int>,
+    funcs List<int>,
+    slots List<int>,
+    aux List<int>,
+    callee_idx int,
+    nargs int,
+    aoff int,
+    f_wbs List<int>
+) int {
+    let cfbase = callee_idx * 8
+    let sig_ty = funcs.get(cfbase)
+    if (types.get(sig_ty * 4) != ty_fn()) { return -1 }
+    let res_ty = types.get(sig_ty * 4 + 2)
+    if (types.get(res_ty * 4) != ty_record()) { return -1 }
+    let wb_meta = types.get(res_ty * 4 + 3)
+    if (wb_meta <= 0) { return -1 }
+    let meta_off = wb_meta - 1
+    let wb_cnt = aux.get(meta_off)
+    if (wb_cnt <= 0) { return -1 }
+
+    // Collect callee param slot indices in declaration order.
+    let cf_slot_off = funcs.get(cfbase + 3)
+    let cf_nslots = funcs.get(cfbase + 4)
+    var pslots = List<int>.new()
+    var si = 0
+    for (si < cf_nslots) {
+        if (slots.get((cf_slot_off + si) * 2) == 0) {
+            pslots.push(si)
+        }
+        si = si + 1
+    }
+
+    let wb_off = f_wbs.len()
+    f_wbs.push(0)
+    var actual = 0
+    var wi = 0
+    for (wi < wb_cnt) {
+        let pi = aux.get(meta_off + 1 + wi)
+        if (pi >= 0 && pi < pslots.len() && pi < nargs) {
+            f_wbs.push(pslots.get(pi))
+            f_wbs.push(aux.get(aoff + pi))
+            actual = actual + 1
+        }
+        wi = wi + 1
+    }
+    f_wbs.set(wb_off, actual)
+    if (actual == 0) { return -1 }
+    return wb_off
+}
+
+// Core reusable execution engine: runs `entry_fn` with explicit argument values `init_args`
+// (3 ints per arg: tag, p0, p1) against persistent heap tables & `g_vals` module globals.
+// Writes `run_out = [status(0=OK,1=TRAP), trap_code, steps, live_allocs]` and returns formatted result.
+pub fn exec_core_with_state(
     meta List<int>,
     types List<int>,
     consts List<int>,
@@ -955,27 +1120,58 @@ pub fn exec_module(
     instrs List<int>,
     aux List<int>,
     entry_fn int,
+    init_args List<int>,
     fuel_limit int,
+    ct_mode int,
+    g_vals List<int>,
+    h_stats List<int>,
+    h_strs List<int>,
+    h_str_bytes List<int>,
+    h_views List<int>,
+    h_recs List<int>,
+    h_rec_fields List<int>,
+    h_lists List<int>,
+    h_list_elems List<int>,
+    h_vars List<int>,
+    h_places List<int>,
+    h_clos List<int>,
+    h_clos_fields List<int>,
+    h_objs List<int>,
+    h_obj_entries List<int>,
+    h_dyns List<int>,
     run_out List<int>
 ) Str {
     let max_frames = 1024
-    var h_stats = List<int>.new()
-    heap_init(h_stats)
-    var h_strs = List<int>.new()
-    var h_str_bytes = List<int>.new()
-    var h_views = List<int>.new()
-    var h_recs = List<int>.new()
-    var h_rec_fields = List<int>.new()
-    var h_lists = List<int>.new()
-    var h_list_elems = List<int>.new()
-    var h_vars = List<int>.new()
-    var h_places = List<int>.new()
-
     var frames = List<int>.new()
     var f_slots = List<int>.new()
+    var f_wbs = List<int>.new()
 
     let efbase = entry_fn * 8
-    let _sb = frame_push(frames, f_slots, entry_fn, funcs.get(efbase + 5), funcs.get(efbase + 4), -1)
+    let ef_slot_off = funcs.get(efbase + 3)
+    let ef_nslots = funcs.get(efbase + 4)
+    let root_sbase = frame_push(frames, f_slots, entry_fn, funcs.get(efbase + 5), ef_nslots, -1, -1, -1)
+
+    // Bind initial arguments (for AGE handler calls etc.).
+    let n_init_args = init_args.len() / 3
+    var ipi = 0
+    var ipcur = 0
+    for (ipi < ef_nslots && ipcur < n_init_args) {
+        if (slots.get((ef_slot_off + ipi) * 2) == 0) {
+            let ap = ipcur * 3
+            let at = init_args.get(ap)
+            let ap0 = init_args.get(ap + 1)
+            let ap1 = init_args.get(ap + 2)
+            val_retain(at, ap0, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
+            slot_set(
+                f_slots, root_sbase, ipi, at, ap0, ap1,
+                h_stats, h_strs, h_views, h_recs, h_rec_fields,
+                h_lists, h_list_elems, h_vars, h_clos, h_clos_fields,
+                h_objs, h_obj_entries, h_dyns
+            )
+            ipcur = ipcur + 1
+        }
+        ipi = ipi + 1
+    }
 
     var steps = 0
     var trapped = 0
@@ -988,11 +1184,12 @@ pub fn exec_module(
             trapped = trap_fuel_exhausted()
             break
         }
-        let ftop = frames.len() - 6
+        let ftop = frames.len() - 8
         let fidx = frames.get(ftop)
         let bidx = frames.get(ftop + 1)
         let ip = frames.get(ftop + 2)
         let sbase = frames.get(ftop + 3)
+        let clos_env = frames.get(ftop + 6)
 
         let fbase = fidx * 8
         let f_slot_off = funcs.get(fbase + 3)
@@ -1019,47 +1216,47 @@ pub fn exec_module(
                 let cp1 = consts.get(cbase + 2)
                 let cp2 = consts.get(cbase + 3)
                 if (ctag == const_i32()) {
-                    slot_set(f_slots, sbase, a, v_i32(), cp0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                    slot_set(f_slots, sbase, a, v_i32(), cp0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
                 } else {
                     if (ctag == const_bool()) {
-                        slot_set(f_slots, sbase, a, v_bool(), cp0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                        slot_set(f_slots, sbase, a, v_bool(), cp0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
                     } else {
                         if (ctag == const_i64()) {
-                            slot_set(f_slots, sbase, a, v_i64(), cp0, cp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                            slot_set(f_slots, sbase, a, v_i64(), cp0, cp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
                         } else {
                             if (ctag == const_u64()) {
-                                slot_set(f_slots, sbase, a, v_u64(), cp0, cp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                slot_set(f_slots, sbase, a, v_u64(), cp0, cp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
                             } else {
                                 if (ctag == const_i8()) {
-                                    slot_set(f_slots, sbase, a, v_i8(), cp0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                    slot_set(f_slots, sbase, a, v_i8(), cp0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
                                 } else {
                                     if (ctag == const_u8()) {
-                                        slot_set(f_slots, sbase, a, v_u8(), cp0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                        slot_set(f_slots, sbase, a, v_u8(), cp0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
                                     } else {
                                         if (ctag == const_u32()) {
-                                            slot_set(f_slots, sbase, a, v_u32(), cp0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                            slot_set(f_slots, sbase, a, v_u32(), cp0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
                                         } else {
                                             if (ctag == const_char()) {
-                                                slot_set(f_slots, sbase, a, v_char(), cp0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                                slot_set(f_slots, sbase, a, v_char(), cp0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
                                             } else {
                                                 if (ctag == const_f32()) {
-                                                    slot_set(f_slots, sbase, a, v_f32(), cp0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                                    slot_set(f_slots, sbase, a, v_f32(), cp0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
                                                 } else {
                                                     if (ctag == const_f64()) {
-                                                        slot_set(f_slots, sbase, a, v_f64(), cp0, cp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                                        slot_set(f_slots, sbase, a, v_f64(), cp0, cp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
                                                     } else {
                                                         if (ctag == const_nil()) {
-                                                            slot_set(f_slots, sbase, a, v_nil(), 0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                                            slot_set(f_slots, sbase, a, v_nil(), 0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
                                                         } else {
                                                             if (ctag == const_str()) {
                                                                 let dst_ty = slots.get((f_slot_off + a) * 2 + 1)
                                                                 let dst_ttag = types.get(dst_ty * 4)
                                                                 if (dst_ttag == ty_strview()) {
                                                                     let vid = heap_alloc_view(h_strs, h_views, 0, b, 0, cp2)
-                                                                    slot_set(f_slots, sbase, a, v_strview(), vid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                                                    slot_set(f_slots, sbase, a, v_strview(), vid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
                                                                 } else {
                                                                     let sid = heap_alloc_str(h_stats, h_strs, h_str_bytes, str_pool, cp0, cp1)
-                                                                    slot_set(f_slots, sbase, a, v_str(), sid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                                                    slot_set(f_slots, sbase, a, v_str(), sid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
                                                                 }
                                                             }
                                                         }
@@ -1079,8 +1276,8 @@ pub fn exec_module(
                     let st = f_slots.get(sidx)
                     let sp0 = f_slots.get(sidx + 1)
                     let sp1 = f_slots.get(sidx + 2)
-                    val_retain(st, sp0, h_strs, h_views, h_recs, h_lists, h_vars)
-                    slot_set(f_slots, sbase, a, st, sp0, sp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                    val_retain(st, sp0, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
+                    slot_set(f_slots, sbase, a, st, sp0, sp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
                 } else {
                     if (op == op_move()) {
                         let sidx = (sbase + b) * 3
@@ -1090,36 +1287,18 @@ pub fn exec_module(
                         f_slots.set(sidx, 0)
                         f_slots.set(sidx + 1, 0)
                         f_slots.set(sidx + 2, 0)
-                        slot_set(f_slots, sbase, a, st, sp0, sp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                        slot_set(f_slots, sbase, a, st, sp0, sp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
                     } else {
                         if (op == op_clone()) {
                             let sidx = (sbase + b) * 3
-                            let st = f_slots.get(sidx)
-                            let sp0 = f_slots.get(sidx + 1)
-                            let sp1 = f_slots.get(sidx + 2)
-                            if (st == v_str()) {
-                                let sb2 = sp0 * 4
-                                let nid = heap_alloc_str(h_stats, h_strs, h_str_bytes, h_str_bytes, h_strs.get(sb2 + 1), h_strs.get(sb2 + 2))
-                                slot_set(f_slots, sbase, a, v_str(), nid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
-                            } else {
-                                if (st == v_strview()) {
-                                    var tinfo = List<int>.new()
-                                    if (resolve_text(st, sp0, consts, str_pool, h_strs, h_str_bytes, h_views, tinfo)) {
-                                        var nid = 0
-                                        if (tinfo.get(0) == 0) {
-                                            nid = heap_alloc_str(h_stats, h_strs, h_str_bytes, str_pool, tinfo.get(1), tinfo.get(2))
-                                        } else {
-                                            nid = heap_alloc_str(h_stats, h_strs, h_str_bytes, h_str_bytes, tinfo.get(1), tinfo.get(2))
-                                        }
-                                        slot_set(f_slots, sbase, a, v_str(), nid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
-                                    } else {
-                                        trapped = trap_unsupported()
-                                    }
-                                } else {
-                                    val_retain(st, sp0, h_strs, h_views, h_recs, h_lists, h_vars)
-                                    slot_set(f_slots, sbase, a, st, sp0, sp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
-                                }
-                            }
+                            var co = List<int>.new()
+                            val_deep_clone(
+                                f_slots.get(sidx), f_slots.get(sidx + 1), f_slots.get(sidx + 2),
+                                consts, str_pool, h_stats, h_strs, h_str_bytes, h_views,
+                                h_recs, h_rec_fields, h_lists, h_list_elems, h_vars,
+                                h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns, co
+                            )
+                            slot_set(f_slots, sbase, a, co.get(0), co.get(1), co.get(2), h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
                         } else {
                             if (op == op_view()) {
                                 let sidx = (sbase + b) * 3
@@ -1129,17 +1308,17 @@ pub fn exec_module(
                                 if (st == v_str()) {
                                     let sc = h_strs.get(sp0 * 4 + 3)
                                     let vid = heap_alloc_view(h_strs, h_views, 1, sp0, 0, sc)
-                                    slot_set(f_slots, sbase, a, v_strview(), vid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                    slot_set(f_slots, sbase, a, v_strview(), vid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
                                 } else {
-                                    val_retain(st, sp0, h_strs, h_views, h_recs, h_lists, h_vars)
-                                    slot_set(f_slots, sbase, a, st, sp0, sp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                    val_retain(st, sp0, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
+                                    slot_set(f_slots, sbase, a, st, sp0, sp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
                                 }
                             } else {
                                 if (op == op_mutref()) {
-                                    slot_set(f_slots, sbase, a, v_mutref(), ftop / 6, b, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                    slot_set(f_slots, sbase, a, v_mutref(), ftop / 8, b, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
                                 } else {
                                     if (op == op_borrow_end() || op == op_drop()) {
-                                        slot_set(f_slots, sbase, a, 0, 0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                        slot_set(f_slots, sbase, a, 0, 0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
                                     } else {
                                         if (op == op_bin()) {
                                             let lidx = (sbase + b) * 3
@@ -1164,7 +1343,7 @@ pub fn exec_module(
                                                     tr = eval_i32_bin(d, lp0, rp0, bout)
                                                 }
                                             } else {
-                                                // BIN_NUM: e = nop, f = nty
+                                                // BIN_NUM: e = nop, f = nty (1=I8,2=I32,3=U8,4=U32,5=I64,6=U64,7=F32,8=F64)
                                                 if (f == 1 || f == 2 || f == 3 || f == 4) {
                                                     var la = lp0.to(i64)
                                                     var ra = rp0.to(i64)
@@ -1180,7 +1359,15 @@ pub fn exec_module(
                                                         if (f == 6) {
                                                             tr = eval_u64_num(e, lp0, lp1, rp0, rp1, bout)
                                                         } else {
-                                                            tr = trap_unsupported()
+                                                            if (f == 7) {
+                                                                tr = eval_f32_num(e, lp0, rp0, bout)
+                                                            } else {
+                                                                if (f == 8) {
+                                                                    tr = eval_f64_num(e, lp0, lp1, rp0, rp1, bout)
+                                                                } else {
+                                                                    tr = trap_unsupported()
+                                                                }
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -1188,44 +1375,48 @@ pub fn exec_module(
                                             if (tr != 0) {
                                                 trapped = tr
                                             } else {
-                                                slot_set(f_slots, sbase, a, bout.get(0), bout.get(1), bout.get(2), h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                                slot_set(f_slots, sbase, a, bout.get(0), bout.get(1), bout.get(2), h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
                                             }
                                         } else {
                                             if (op == op_un()) {
                                                 let sidx = (sbase + b) * 3
-                                                let st = f_slots.get(sidx)
                                                 let sp0 = f_slots.get(sidx + 1)
                                                 let sp1 = f_slots.get(sidx + 2)
                                                 if (d == 1) {
-                                                    if (sp0 == -2147483647 - 1) {
-                                                        trapped = trap_int_overflow()
-                                                    } else {
-                                                        slot_set(f_slots, sbase, a, v_i32(), -sp0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
-                                                    }
+                                                    if (sp0 == -2147483647 - 1) { trapped = trap_int_overflow() }
+                                                    else { slot_set(f_slots, sbase, a, v_i32(), -sp0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns) }
                                                 } else {
                                                     if (d == 2) {
                                                         var nb = 0
                                                         if (sp0 == 0) { nb = 1 }
-                                                        slot_set(f_slots, sbase, a, v_bool(), nb, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                                        slot_set(f_slots, sbase, a, v_bool(), nb, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
                                                     } else {
                                                         if (d == 3) {
                                                             if (e == 1) {
                                                                 if (sp0 == -128) { trapped = trap_int_overflow() }
-                                                                else { slot_set(f_slots, sbase, a, v_i8(), -sp0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars) }
+                                                                else { slot_set(f_slots, sbase, a, v_i8(), -sp0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns) }
                                                             } else {
                                                                 if (e == 2) {
                                                                     if (sp0 == -2147483647 - 1) { trapped = trap_int_overflow() }
-                                                                    else { slot_set(f_slots, sbase, a, v_i32(), -sp0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars) }
+                                                                    else { slot_set(f_slots, sbase, a, v_i32(), -sp0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns) }
                                                                 } else {
                                                                     if (e == 5) {
                                                                         let v64 = unpack_i64(sp0, sp1)
                                                                         if (v64 == i64_min()) { trapped = trap_int_overflow() }
                                                                         else {
                                                                             let nv = -v64
-                                                                            slot_set(f_slots, sbase, a, v_i64(), pack_i64_lo(nv), pack_i64_hi(nv), h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                                                            slot_set(f_slots, sbase, a, v_i64(), pack_i64_lo(nv), pack_i64_hi(nv), h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
                                                                         }
                                                                     } else {
-                                                                        trapped = trap_unsupported()
+                                                                        if (e == 7) {
+                                                                            slot_set(f_slots, sbase, a, v_f32(), flip_sign_u32(sp0), 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+                                                                        } else {
+                                                                            if (e == 8) {
+                                                                                slot_set(f_slots, sbase, a, v_f64(), sp0, flip_sign_u32(sp1), h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+                                                                            } else {
+                                                                                trapped = trap_unsupported()
+                                                                            }
+                                                                        }
                                                                     }
                                                                 }
                                                             }
@@ -1238,25 +1429,29 @@ pub fn exec_module(
                                                     let dst_ty = slots.get((f_slot_off + a) * 2 + 1)
                                                     let dst_ttag = types.get(dst_ty * 4)
                                                     var cout = List<int>.new()
-                                                    let tr = eval_conv(f_slots.get(sidx), f_slots.get(sidx + 1), f_slots.get(sidx + 2), dst_ttag, cout)
+                                                    let tr = eval_conv_full(f_slots.get(sidx), f_slots.get(sidx + 1), f_slots.get(sidx + 2), dst_ttag, cout)
                                                     if (tr != 0) {
                                                         trapped = tr
                                                     } else {
-                                                        slot_set(f_slots, sbase, a, cout.get(0), cout.get(1), cout.get(2), h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                                        slot_set(f_slots, sbase, a, cout.get(0), cout.get(1), cout.get(2), h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
                                                     }
                                                 } else {
                                                     if (op == op_call()) {
                                                         if (c != 0) {
-                                                            trapped = trap_unsupported()
+                                                            if (ct_mode == 1) { trapped = trap_cte_foreign_forbidden() }
+                                                            else { trapped = trap_unsupported() }
                                                         } else {
-                                                            if (frames.len() / 6 >= max_frames) {
+                                                            if (frames.len() / 8 >= max_frames) {
                                                                 trapped = trap_frames()
                                                             } else {
                                                                 let cfbase = b * 8
+                                                                let cf_sig = funcs.get(cfbase)
+                                                                let cf_poff = types.get(cf_sig * 4 + 3)
+                                                                let cf_np = types.get(cf_sig * 4 + 1)
                                                                 let cf_slot_off = funcs.get(cfbase + 3)
                                                                 let cf_nslots = funcs.get(cfbase + 4)
                                                                 let cf_entry = funcs.get(cfbase + 5)
-                                                                // Snapshot args from caller frame before pushing callee frame.
+                                                                let wb_off = build_mut_writebacks(types, funcs, slots, aux, b, d, e, f_wbs)
                                                                 var avals = List<int>.new()
                                                                 var ai = 0
                                                                 for (ai < d) {
@@ -1266,26 +1461,30 @@ pub fn exec_module(
                                                                     let ap0 = f_slots.get(aidx + 1)
                                                                     let ap1 = f_slots.get(aidx + 2)
                                                                     let aty = slots.get((f_slot_off + aslot) * 2 + 1)
-                                                                    if (type_is_owned(types, aty)) {
+                                                                    var param_borrows = false
+                                                                    if (ai < cf_np) {
+                                                                        let pty = aux.get(cf_poff + ai)
+                                                                        if (!type_is_owned(types, pty)) { param_borrows = true }
+                                                                    }
+                                                                    if (type_is_owned(types, aty) && !param_borrows) {
                                                                         f_slots.set(aidx, 0)
                                                                         f_slots.set(aidx + 1, 0)
                                                                         f_slots.set(aidx + 2, 0)
                                                                     } else {
-                                                                        val_retain(at, ap0, h_strs, h_views, h_recs, h_lists, h_vars)
+                                                                        val_retain(at, ap0, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
                                                                     }
                                                                     avals.push(at)
                                                                     avals.push(ap0)
                                                                     avals.push(ap1)
                                                                     ai = ai + 1
                                                                 }
-                                                                let csbase = frame_push(frames, f_slots, b, cf_entry, cf_nslots, a)
-                                                                // Bind param slots in order.
+                                                                let csbase = frame_push(frames, f_slots, b, cf_entry, cf_nslots, a, -1, wb_off)
                                                                 var pi = 0
                                                                 var pcur = 0
                                                                 for (pi < cf_nslots && pcur < d) {
                                                                     if (slots.get((cf_slot_off + pi) * 2) == 0) {
                                                                         let vpos = pcur * 3
-                                                                        slot_set(f_slots, csbase, pi, avals.get(vpos), avals.get(vpos + 1), avals.get(vpos + 2), h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+                                                                        slot_set(f_slots, csbase, pi, avals.get(vpos), avals.get(vpos + 1), avals.get(vpos + 2), h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
                                                                         pcur = pcur + 1
                                                                     }
                                                                     pi = pi + 1
@@ -1293,16 +1492,103 @@ pub fn exec_module(
                                                             }
                                                         }
                                                     } else {
-                                                        if (op != op_trace()) {
-                                                            let tr2 = exec_ext_instr(
-                                                                op, a, b, c, d, e,
-                                                                types, consts, str_pool, slots, aux,
-                                                                f_slot_off, sbase, f_slots,
-                                                                h_stats, h_strs, h_str_bytes, h_views,
-                                                                h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_places
-                                                            )
-                                                            if (tr2 != 0) {
-                                                                trapped = tr2
+                                                        if (op == op_call_closure()) {
+                                                            let cidx = (sbase + b) * 3
+                                                            if (f_slots.get(cidx) != v_closure()) {
+                                                                trapped = trap_invalid_handle()
+                                                            } else {
+                                                                if (frames.len() / 8 >= max_frames) {
+                                                                    trapped = trap_frames()
+                                                                } else {
+                                                                    let cid = f_slots.get(cidx + 1)
+                                                                    let cfidx = h_clos.get(cid * 4 + 1)
+                                                                    let cfbase = cfidx * 8
+                                                                    let cf_slot_off = funcs.get(cfbase + 3)
+                                                                    let cf_nslots = funcs.get(cfbase + 4)
+                                                                    let cf_entry = funcs.get(cfbase + 5)
+                                                                    let c_ty = slots.get((f_slot_off + b) * 2 + 1)
+                                                                    let c_np = types.get(c_ty * 4 + 1)
+                                                                    let c_poff = types.get(c_ty * 4 + 3)
+                                                                    var avals = List<int>.new()
+                                                                    var ai = 0
+                                                                    for (ai < c) {
+                                                                        let aslot = aux.get(d + ai)
+                                                                        let aidx = (sbase + aslot) * 3
+                                                                        let at = f_slots.get(aidx)
+                                                                        let ap0 = f_slots.get(aidx + 1)
+                                                                        let ap1 = f_slots.get(aidx + 2)
+                                                                        let aty = slots.get((f_slot_off + aslot) * 2 + 1)
+                                                                        var param_borrows = false
+                                                                        if (ai < c_np) {
+                                                                            let pty = aux.get(c_poff + ai)
+                                                                            if (!type_is_owned(types, pty)) { param_borrows = true }
+                                                                        }
+                                                                        if (type_is_owned(types, aty) && !param_borrows) {
+                                                                            f_slots.set(aidx, 0)
+                                                                            f_slots.set(aidx + 1, 0)
+                                                                            f_slots.set(aidx + 2, 0)
+                                                                        } else {
+                                                                            val_retain(at, ap0, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
+                                                                        }
+                                                                        avals.push(at)
+                                                                        avals.push(ap0)
+                                                                        avals.push(ap1)
+                                                                        ai = ai + 1
+                                                                    }
+                                                                    // Retain closure env handle for the callee frame's lifetime!
+                                                                    val_retain(v_closure(), cid, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
+                                                                    let csbase = frame_push(frames, f_slots, cfidx, cf_entry, cf_nslots, a, cid, -1)
+                                                                    var pi = 0
+                                                                    var pcur = 0
+                                                                    for (pi < cf_nslots && pcur < c) {
+                                                                        if (slots.get((cf_slot_off + pi) * 2) == 0) {
+                                                                            let vpos = pcur * 3
+                                                                            slot_set(f_slots, csbase, pi, avals.get(vpos), avals.get(vpos + 1), avals.get(vpos + 2), h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+                                                                            pcur = pcur + 1
+                                                                        }
+                                                                        pi = pi + 1
+                                                                    }
+                                                                }
+                                                            }
+                                                        } else {
+                                                            if (op == op_foreign_call() || op == op_host_call() || op == op_platform_call() || op == op_http_call()) {
+                                                                if (ct_mode == 1) {
+                                                                    trapped = trap_cte_foreign_forbidden()
+                                                                } else {
+                                                                    trapped = trap_unsupported()
+                                                                }
+                                                            } else {
+                                                                if (op != op_trace()) {
+                                                                    let tr2 = exec_ext_instr(
+                                                                        op, a, b, c, d, e,
+                                                                        types, consts, str_pool, slots, aux,
+                                                                        f_slot_off, sbase, clos_env, f_slots, g_vals,
+                                                                        h_stats, h_strs, h_str_bytes, h_views,
+                                                                        h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_places,
+                                                                        h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns
+                                                                    )
+                                                                    if (tr2 != 0) {
+                                                                        // Catchable language errors when an active TERM_INVOKE handler is present!
+                                                                        var caught = false
+                                                                        if (tr2 == trap_list_index() || tr2 == trap_object_missing()) {
+                                                                            var emsg = List<int>.new()
+                                                                            if (tr2 == trap_list_index()) {
+                                                                                push_ascii_bytes(emsg, "IndexError: index out of range")
+                                                                            } else {
+                                                                                push_ascii_bytes(emsg, "KeyError: missing object field")
+                                                                            }
+                                                                            caught = unwind_to_invoke(
+                                                                                funcs, blocks, instrs, frames, f_slots, f_wbs, true, emsg,
+                                                                                h_stats, h_strs, h_str_bytes, h_views, h_recs, h_rec_fields,
+                                                                                h_lists, h_list_elems, h_vars, h_clos, h_clos_fields,
+                                                                                h_objs, h_obj_entries, h_dyns
+                                                                            )
+                                                                        }
+                                                                        if (!caught) {
+                                                                            trapped = tr2
+                                                                        }
+                                                                    }
+                                                                }
                                                             }
                                                         }
                                                     }
@@ -1329,43 +1615,99 @@ pub fn exec_module(
                 if (ttag == term_branch()) {
                     let cidx = (sbase + ta) * 3
                     let cond = f_slots.get(cidx + 1)
-                    if (cond != 0) {
-                        frames.set(ftop + 1, tb)
-                    } else {
-                        frames.set(ftop + 1, tc)
-                    }
+                    if (cond != 0) { frames.set(ftop + 1, tb) }
+                    else { frames.set(ftop + 1, tc) }
                     frames.set(ftop + 2, 0)
                 } else {
-                    if (ttag == term_return()) {
-                        let ridx = (sbase + ta) * 3
-                        let rt = f_slots.get(ridx)
-                        let rp0 = f_slots.get(ridx + 1)
-                        let rp1 = f_slots.get(ridx + 2)
-                        let ret_dst = frames.get(ftop + 5)
-                        // Take ownership of return value before popping callee frame.
-                        f_slots.set(ridx, 0)
-                        f_slots.set(ridx + 1, 0)
-                        f_slots.set(ridx + 2, 0)
-                        frame_pop_and_cleanup(frames, f_slots, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
-                        if (frames.len() == 0) {
-                            // Root return: format result (respecting EntryUnit if applicable), then release!
-                            if (rt == v_uninit() && meta.get(10) == 1) {
-                                ret_str = "unit"
-                            } else {
-                                ret_str = format_value(rt, rp0, rp1, consts, str_pool, h_strs, h_str_bytes, h_views)
-                            }
-                            val_release(rt, rp0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
-                            done = true
-                        } else {
-                            let ptop = frames.len() - 6
-                            let psbase = frames.get(ptop + 3)
-                            slot_set(f_slots, psbase, ret_dst, rt, rp0, rp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
-                        }
+                    if (ttag == term_invoke()) {
+                        frames.set(ftop + 1, ta)
+                        frames.set(ftop + 2, 0)
                     } else {
-                        if (ttag == term_lang_fail() || ttag == term_lang_fail_at()) {
-                            trapped = trap_lang_fail()
+                        if (ttag == term_raise()) {
+                            let midx = (sbase + ta) * 3
+                            var co = List<int>.new()
+                            val_deep_clone(
+                                f_slots.get(midx), f_slots.get(midx + 1), f_slots.get(midx + 2),
+                                consts, str_pool, h_stats, h_strs, h_str_bytes, h_views,
+                                h_recs, h_rec_fields, h_lists, h_list_elems, h_vars,
+                                h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns, co
+                            )
+                            slot_set(
+                                f_slots, sbase, tc, co.get(0), co.get(1), co.get(2),
+                                h_stats, h_strs, h_views, h_recs, h_rec_fields,
+                                h_lists, h_list_elems, h_vars, h_clos, h_clos_fields,
+                                h_objs, h_obj_entries, h_dyns
+                            )
+                            frames.set(ftop + 1, tb)
+                            frames.set(ftop + 2, 0)
                         } else {
-                            trapped = trap_unsupported()
+                            if (ttag == term_return()) {
+                                let ridx = (sbase + ta) * 3
+                                let rt = f_slots.get(ridx)
+                                let rp0 = f_slots.get(ridx + 1)
+                                let rp1 = f_slots.get(ridx + 2)
+                                let ret_dst = frames.get(ftop + 5)
+                                f_slots.set(ridx, 0)
+                                f_slots.set(ridx + 1, 0)
+                                f_slots.set(ridx + 2, 0)
+                                frame_pop_and_cleanup(
+                                    frames, f_slots, f_wbs, false,
+                                    h_stats, h_strs, h_views, h_recs, h_rec_fields,
+                                    h_lists, h_list_elems, h_vars, h_clos, h_clos_fields,
+                                    h_objs, h_obj_entries, h_dyns
+                                )
+                                if (frames.len() == 0) {
+                                    if (rt == v_uninit() && meta.get(10) == 1) {
+                                        ret_str = "unit"
+                                    } else {
+                                        ret_str = format_value(rt, rp0, rp1, consts, str_pool, h_strs, h_str_bytes, h_views)
+                                    }
+                                    val_release(
+                                        rt, rp0, h_stats, h_strs, h_views, h_recs, h_rec_fields,
+                                        h_lists, h_list_elems, h_vars, h_clos, h_clos_fields,
+                                        h_objs, h_obj_entries, h_dyns
+                                    )
+                                    done = true
+                                } else {
+                                    let ptop = frames.len() - 8
+                                    let psbase = frames.get(ptop + 3)
+                                    slot_set(
+                                        f_slots, psbase, ret_dst, rt, rp0, rp1,
+                                        h_stats, h_strs, h_views, h_recs, h_rec_fields,
+                                        h_lists, h_list_elems, h_vars, h_clos, h_clos_fields,
+                                        h_objs, h_obj_entries, h_dyns
+                                    )
+                                }
+                            } else {
+                                if (ttag == term_lang_fail() || ttag == term_lang_fail_at()) {
+                                    let midx = (sbase + ta) * 3
+                                    let mt = f_slots.get(midx)
+                                    let mp0 = f_slots.get(midx + 1)
+                                    var emsg = List<int>.new()
+                                    var tinfo = List<int>.new()
+                                    if (resolve_text(mt, mp0, consts, str_pool, h_strs, h_str_bytes, h_views, tinfo)) {
+                                        var bi = 0
+                                        for (bi < tinfo.get(2)) {
+                                            if (tinfo.get(0) == 0) { emsg.push(str_pool.get(tinfo.get(1) + bi)) }
+                                            else { emsg.push(h_str_bytes.get(tinfo.get(1) + bi)) }
+                                            bi = bi + 1
+                                        }
+                                    } else {
+                                        push_ascii_bytes(emsg, "error")
+                                    }
+                                    let caught = unwind_to_invoke(
+                                        funcs, blocks, instrs, frames, f_slots, f_wbs, false, emsg,
+                                        h_stats, h_strs, h_str_bytes, h_views, h_recs, h_rec_fields,
+                                        h_lists, h_list_elems, h_vars, h_clos, h_clos_fields,
+                                        h_objs, h_obj_entries, h_dyns
+                                    )
+                                    if (!caught) {
+                                        trapped = trap_lang_fail()
+                                    }
+                                } else {
+                                    trapped = trap_unsupported()
+                                }
+                            }
                         }
                     }
                 }
@@ -1373,8 +1715,12 @@ pub fn exec_module(
         }
     }
 
-    // All-exit cleanup: release every active frame so LIVE_ALLOCS == 0 on all paths!
-    cleanup_all_frames(frames, f_slots, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+    cleanup_all_frames(
+        frames, f_slots, f_wbs,
+        h_stats, h_strs, h_views, h_recs, h_rec_fields,
+        h_lists, h_list_elems, h_vars, h_clos, h_clos_fields,
+        h_objs, h_obj_entries, h_dyns
+    )
 
     if (trapped != 0) {
         run_out.push(1)
@@ -1390,7 +1736,81 @@ pub fn exec_module(
     return ret_str
 }
 
-// Extended instruction handler: records, strings, chars, lists, places, variants.
+// Standalone module entry (normal or CT mode): initializes fresh heap + globals,
+// executes `entry_fn`, releases all globals & frames (LIVE_ALLOCS == 0).
+pub fn exec_module_mode(
+    meta List<int>,
+    types List<int>,
+    consts List<int>,
+    str_pool List<int>,
+    funcs List<int>,
+    slots List<int>,
+    blocks List<int>,
+    instrs List<int>,
+    aux List<int>,
+    entry_fn int,
+    fuel_limit int,
+    ct_mode int,
+    run_out List<int>
+) Str {
+    var h_stats = List<int>.new()
+    heap_init(h_stats)
+    var h_strs = List<int>.new()
+    var h_str_bytes = List<int>.new()
+    var h_views = List<int>.new()
+    var h_recs = List<int>.new()
+    var h_rec_fields = List<int>.new()
+    var h_lists = List<int>.new()
+    var h_list_elems = List<int>.new()
+    var h_vars = List<int>.new()
+    var h_places = List<int>.new()
+    var h_clos = List<int>.new()
+    var h_clos_fields = List<int>.new()
+    var h_objs = List<int>.new()
+    var h_obj_entries = List<int>.new()
+    var h_dyns = List<int>.new()
+    var g_vals = List<int>.new()
+    var init_args = List<int>.new()
+
+    var inner_out = List<int>.new()
+    let ret = exec_core_with_state(
+        meta, types, consts, str_pool, funcs, slots, blocks, instrs, aux,
+        entry_fn, init_args, fuel_limit, ct_mode, g_vals,
+        h_stats, h_strs, h_str_bytes, h_views, h_recs, h_rec_fields,
+        h_lists, h_list_elems, h_vars, h_places, h_clos, h_clos_fields,
+        h_objs, h_obj_entries, h_dyns, inner_out
+    )
+    globals_release_all(
+        g_vals, h_stats, h_strs, h_views, h_recs, h_rec_fields,
+        h_lists, h_list_elems, h_vars, h_clos, h_clos_fields,
+        h_objs, h_obj_entries, h_dyns
+    )
+    run_out.push(inner_out.get(0))
+    run_out.push(inner_out.get(1))
+    run_out.push(inner_out.get(2))
+    run_out.push(heap_live(h_stats))
+    return ret
+}
+
+pub fn exec_module(
+    meta List<int>,
+    types List<int>,
+    consts List<int>,
+    str_pool List<int>,
+    funcs List<int>,
+    slots List<int>,
+    blocks List<int>,
+    instrs List<int>,
+    aux List<int>,
+    entry_fn int,
+    fuel_limit int,
+    run_out List<int>
+) Str {
+    return exec_module_mode(meta, types, consts, str_pool, funcs, slots, blocks, instrs, aux, entry_fn, fuel_limit, 0, run_out)
+}
+
+// Extended instruction handler: records, strings, chars, lists, places, variants,
+// closures (CreateClosure/EnvGet), module globals, dyn, objects, text display.
 fn exec_ext_instr(
     op int,
     a int,
@@ -1405,7 +1825,9 @@ fn exec_ext_instr(
     aux List<int>,
     f_slot_off int,
     sbase int,
+    clos_env int,
     f_slots List<int>,
+    g_vals List<int>,
     h_stats List<int>,
     h_strs List<int>,
     h_str_bytes List<int>,
@@ -1415,8 +1837,350 @@ fn exec_ext_instr(
     h_lists List<int>,
     h_list_elems List<int>,
     h_vars List<int>,
-    h_places List<int>
+    h_places List<int>,
+    h_clos List<int>,
+    h_clos_fields List<int>,
+    h_objs List<int>,
+    h_obj_entries List<int>,
+    h_dyns List<int>
 ) int {
+    // ---- Closures (CreateClosure / EnvGet) ----
+    if (op == op_create_closure()) {
+        if (c != 0) { return trap_unsupported() }
+        var cvals = List<int>.new()
+        var ci = 0
+        for (ci < d) {
+            let ck = aux.get(e + ci * 2)
+            let csrc = aux.get(e + ci * 2 + 1)
+            if (ck == 3) {
+                // MoveFromEnv: read from parent frame's closure_env
+                if (clos_env < 0) { return trap_invalid_handle() }
+                let pb = clos_env * 4
+                let poff = h_clos.get(pb + 2)
+                let pcnt = h_clos.get(pb + 3)
+                if (csrc < 0 || csrc >= pcnt) { return trap_invalid_handle() }
+                let fi = (poff + csrc) * 3
+                let ft = h_clos_fields.get(fi)
+                let fp0 = h_clos_fields.get(fi + 1)
+                let fp1 = h_clos_fields.get(fi + 2)
+                val_retain(ft, fp0, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
+                cvals.push(ft)
+                cvals.push(fp0)
+                cvals.push(fp1)
+            } else {
+                let sidx = (sbase + csrc) * 3
+                let st = f_slots.get(sidx)
+                let sp0 = f_slots.get(sidx + 1)
+                let sp1 = f_slots.get(sidx + 2)
+                if (ck == 0) {
+                    // Move: take ownership and zero source slot
+                    f_slots.set(sidx, 0)
+                    f_slots.set(sidx + 1, 0)
+                    f_slots.set(sidx + 2, 0)
+                    cvals.push(st)
+                    cvals.push(sp0)
+                    cvals.push(sp1)
+                } else {
+                    if (ck == 1) {
+                        // Clone: deep-clone owned values
+                        var co = List<int>.new()
+                        val_deep_clone(
+                            st, sp0, sp1, consts, str_pool, h_stats, h_strs, h_str_bytes, h_views,
+                            h_recs, h_rec_fields, h_lists, h_list_elems, h_vars,
+                            h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns, co
+                        )
+                        cvals.push(co.get(0))
+                        cvals.push(co.get(1))
+                        cvals.push(co.get(2))
+                    } else {
+                        // Borrow (2) or Shared (4): retain handle
+                        val_retain(st, sp0, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
+                        cvals.push(st)
+                        cvals.push(sp0)
+                        cvals.push(sp1)
+                    }
+                }
+            }
+            ci = ci + 1
+        }
+        let cid = heap_alloc_closure(h_stats, h_clos, h_clos_fields, b, cvals, d)
+        slot_set(f_slots, sbase, a, v_closure(), cid, b, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+        return 0
+    }
+    if (op == op_env_get()) {
+        if (clos_env < 0) { return trap_invalid_handle() }
+        let pb = clos_env * 4
+        let poff = h_clos.get(pb + 2)
+        let pcnt = h_clos.get(pb + 3)
+        if (b < 0 || b >= pcnt) { return trap_invalid_handle() }
+        let fi = (poff + b) * 3
+        let ft = h_clos_fields.get(fi)
+        let fp0 = h_clos_fields.get(fi + 1)
+        let fp1 = h_clos_fields.get(fi + 2)
+        val_retain(ft, fp0, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
+        slot_set(f_slots, sbase, a, ft, fp0, fp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+        return 0
+    }
+
+    // ---- Module Globals ----
+    if (op == op_global_get() || op == op_global_take()) {
+        let gidx = b * 3
+        if (gidx < 0 || gidx + 2 >= g_vals.len()) { return trap_global_moved() }
+        let gt = g_vals.get(gidx)
+        let gp0 = g_vals.get(gidx + 1)
+        let gp1 = g_vals.get(gidx + 2)
+        if (gt == v_uninit()) { return trap_global_moved() }
+        if (op == op_global_take()) {
+            g_vals.set(gidx, 0)
+            g_vals.set(gidx + 1, 0)
+            g_vals.set(gidx + 2, 0)
+            slot_set(f_slots, sbase, a, gt, gp0, gp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+            return 0
+        }
+        // GlobalGet: deep-clone owned container/str or retain scalar
+        var co = List<int>.new()
+        val_deep_clone(
+            gt, gp0, gp1, consts, str_pool, h_stats, h_strs, h_str_bytes, h_views,
+            h_recs, h_rec_fields, h_lists, h_list_elems, h_vars,
+            h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns, co
+        )
+        slot_set(f_slots, sbase, a, co.get(0), co.get(1), co.get(2), h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+        return 0
+    }
+    if (op == op_global_set()) {
+        let gidx = b * 3
+        for (g_vals.len() <= gidx + 2) {
+            g_vals.push(0)
+            g_vals.push(0)
+            g_vals.push(0)
+        }
+        let sidx = (sbase + c) * 3
+        var co = List<int>.new()
+        val_deep_clone(
+            f_slots.get(sidx), f_slots.get(sidx + 1), f_slots.get(sidx + 2),
+            consts, str_pool, h_stats, h_strs, h_str_bytes, h_views,
+            h_recs, h_rec_fields, h_lists, h_list_elems, h_vars,
+            h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns, co
+        )
+        let old_t = g_vals.get(gidx)
+        let old_p0 = g_vals.get(gidx + 1)
+        g_vals.set(gidx, co.get(0))
+        g_vals.set(gidx + 1, co.get(1))
+        g_vals.set(gidx + 2, co.get(2))
+        val_release(old_t, old_p0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+        slot_set(f_slots, sbase, a, v_i32(), 0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+        return 0
+    }
+
+    // ---- Dynamic Values ----
+    if (op == op_dyn_pack()) {
+        let sidx = (sbase + b) * 3
+        let st = f_slots.get(sidx)
+        let sp0 = f_slots.get(sidx + 1)
+        let sp1 = f_slots.get(sidx + 2)
+        let sty = slots.get((f_slot_off + b) * 2 + 1)
+        var nt = st
+        var np0 = sp0
+        var np1 = sp1
+        if (st == v_strview()) {
+            var co = List<int>.new()
+            val_deep_clone(
+                st, sp0, sp1, consts, str_pool, h_stats, h_strs, h_str_bytes, h_views,
+                h_recs, h_rec_fields, h_lists, h_list_elems, h_vars,
+                h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns, co
+            )
+            nt = co.get(0)
+            np0 = co.get(1)
+            np1 = co.get(2)
+        } else {
+            val_retain(nt, np0, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
+        }
+        let did = heap_alloc_dyn(h_stats, h_dyns, sty, nt, np0, np1)
+        slot_set(f_slots, sbase, a, v_dyn(), did, sty, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+        return 0
+    }
+    if (op == op_dyn_is() || op == op_dyn_take()) {
+        let sidx = (sbase + b) * 3
+        if (f_slots.get(sidx) != v_dyn()) {
+            if (op == op_dyn_is()) {
+                slot_set(f_slots, sbase, a, v_bool(), 0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+                return 0
+            }
+            return trap_dyn_type()
+        }
+        let did = f_slots.get(sidx + 1)
+        let db = did * 5
+        let dty = h_dyns.get(db + 1)
+        let vt = h_dyns.get(db + 2)
+        let vp0 = h_dyns.get(db + 3)
+        let vp1 = h_dyns.get(db + 4)
+        let want_tag = types.get(c * 4)
+        let got_tag = types.get(dty * 4)
+        let matched = (dty == c) || (got_tag == want_tag && want_tag != ty_record() && want_tag != ty_variant())
+        if (op == op_dyn_is()) {
+            var res = 0
+            if (matched) { res = 1 }
+            slot_set(f_slots, sbase, a, v_bool(), res, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+            return 0
+        }
+        if (!matched) { return trap_dyn_type() }
+        val_retain(vt, vp0, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
+        slot_set(f_slots, sbase, a, vt, vp0, vp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+        return 0
+    }
+
+    // ---- Objects / Maps ----
+    if (op == op_object_new()) {
+        let oid = heap_alloc_object(h_stats, h_objs, h_obj_entries, b)
+        let ob = oid * 4
+        let ooff = h_objs.get(ob + 1)
+        var len = 0
+        var i = 0
+        for (i < b) {
+            let kslot = aux.get(c + i)
+            let vslot = aux.get(c + b + i)
+            let kidx = (sbase + kslot) * 3
+            let vidx = (sbase + vslot) * 3
+            var kt = f_slots.get(kidx)
+            var kp0 = f_slots.get(kidx + 1)
+            var kp1 = f_slots.get(kidx + 2)
+            // Check duplicate keys
+            var j = 0
+            for (j < len) {
+                let eb = (ooff + j) * 6
+                if (obj_key_eq(kt, kp0, kp1, h_obj_entries.get(eb), h_obj_entries.get(eb + 1), h_obj_entries.get(eb + 2), consts, str_pool, h_strs, h_str_bytes, h_views)) {
+                    h_objs.set(ob + 2, len)
+                    val_release(v_object(), oid, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+                    return trap_object_duplicate()
+                }
+                j = j + 1
+            }
+            if (kt == v_strview()) {
+                var kco = List<int>.new()
+                val_deep_clone(
+                    kt, kp0, kp1, consts, str_pool, h_stats, h_strs, h_str_bytes, h_views,
+                    h_recs, h_rec_fields, h_lists, h_list_elems, h_vars,
+                    h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns, kco
+                )
+                kt = kco.get(0)
+                kp0 = kco.get(1)
+                kp1 = kco.get(2)
+            } else {
+                val_retain(kt, kp0, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
+            }
+            let vt = f_slots.get(vidx)
+            let vp0 = f_slots.get(vidx + 1)
+            let vp1 = f_slots.get(vidx + 2)
+            val_retain(vt, vp0, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
+            let eb = (ooff + len) * 6
+            h_obj_entries.set(eb, kt)
+            h_obj_entries.set(eb + 1, kp0)
+            h_obj_entries.set(eb + 2, kp1)
+            h_obj_entries.set(eb + 3, vt)
+            h_obj_entries.set(eb + 4, vp0)
+            h_obj_entries.set(eb + 5, vp1)
+            len = len + 1
+            i = i + 1
+        }
+        h_objs.set(ob + 2, len)
+        slot_set(f_slots, sbase, a, v_object(), oid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+        return 0
+    }
+    if (op == op_object_get()) {
+        let oidx = (sbase + b) * 3
+        let kidx = (sbase + c) * 3
+        var ot = f_slots.get(oidx)
+        var op0 = f_slots.get(oidx + 1)
+        if (ot == v_dyn()) {
+            let db = op0 * 5
+            ot = h_dyns.get(db + 2)
+            op0 = h_dyns.get(db + 3)
+        }
+        if (ot != v_object()) { return trap_dyn_type() }
+        let kt = f_slots.get(kidx)
+        let kp0 = f_slots.get(kidx + 1)
+        let kp1 = f_slots.get(kidx + 2)
+        let ob = op0 * 4
+        let ooff = h_objs.get(ob + 1)
+        let olen = h_objs.get(ob + 2)
+        var i = 0
+        for (i < olen) {
+            let eb = (ooff + i) * 6
+            if (obj_key_eq(kt, kp0, kp1, h_obj_entries.get(eb), h_obj_entries.get(eb + 1), h_obj_entries.get(eb + 2), consts, str_pool, h_strs, h_str_bytes, h_views)) {
+                let vt = h_obj_entries.get(eb + 3)
+                let vp0 = h_obj_entries.get(eb + 4)
+                let vp1 = h_obj_entries.get(eb + 5)
+                val_retain(vt, vp0, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
+                slot_set(f_slots, sbase, a, vt, vp0, vp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+                return 0
+            }
+            i = i + 1
+        }
+        return trap_object_missing()
+    }
+    if (op == op_object_set()) {
+        let oidx = (sbase + a) * 3
+        let kidx = (sbase + b) * 3
+        let vidx = (sbase + c) * 3
+        var ot = f_slots.get(oidx)
+        var op0 = f_slots.get(oidx + 1)
+        if (ot == v_dyn()) {
+            let db = op0 * 5
+            ot = h_dyns.get(db + 2)
+            op0 = h_dyns.get(db + 3)
+        }
+        if (ot != v_object()) { return trap_dyn_type() }
+        var kt = f_slots.get(kidx)
+        var kp0 = f_slots.get(kidx + 1)
+        var kp1 = f_slots.get(kidx + 2)
+        let vt = f_slots.get(vidx)
+        let vp0 = f_slots.get(vidx + 1)
+        let vp1 = f_slots.get(vidx + 2)
+        let ob = op0 * 4
+        let ooff = h_objs.get(ob + 1)
+        let olen = h_objs.get(ob + 2)
+        var i = 0
+        for (i < olen) {
+            let eb = (ooff + i) * 6
+            if (obj_key_eq(kt, kp0, kp1, h_obj_entries.get(eb), h_obj_entries.get(eb + 1), h_obj_entries.get(eb + 2), consts, str_pool, h_strs, h_str_bytes, h_views)) {
+                let old_vt = h_obj_entries.get(eb + 3)
+                let old_vp0 = h_obj_entries.get(eb + 4)
+                val_retain(vt, vp0, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
+                h_obj_entries.set(eb + 3, vt)
+                h_obj_entries.set(eb + 4, vp0)
+                h_obj_entries.set(eb + 5, vp1)
+                val_release(old_vt, old_vp0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+                return 0
+            }
+            i = i + 1
+        }
+        obj_ensure_cap(h_objs, h_obj_entries, op0, olen + 1)
+        let noff = h_objs.get(ob + 1)
+        if (kt == v_strview()) {
+            var kco = List<int>.new()
+            val_deep_clone(
+                kt, kp0, kp1, consts, str_pool, h_stats, h_strs, h_str_bytes, h_views,
+                h_recs, h_rec_fields, h_lists, h_list_elems, h_vars,
+                h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns, kco
+            )
+            kt = kco.get(0)
+            kp0 = kco.get(1)
+            kp1 = kco.get(2)
+        } else {
+            val_retain(kt, kp0, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
+        }
+        val_retain(vt, vp0, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
+        let eb = (noff + olen) * 6
+        h_obj_entries.set(eb, kt)
+        h_obj_entries.set(eb + 1, kp0)
+        h_obj_entries.set(eb + 2, kp1)
+        h_obj_entries.set(eb + 3, vt)
+        h_obj_entries.set(eb + 4, vp0)
+        h_obj_entries.set(eb + 5, vp1)
+        h_objs.set(ob + 2, olen + 1)
+        return 0
+    }
+
     // ---- Records ----
     if (op == op_aggregate()) {
         var fvals = List<int>.new()
@@ -1433,7 +2197,7 @@ fn exec_ext_instr(
                 f_slots.set(oidx + 1, 0)
                 f_slots.set(oidx + 2, 0)
             } else {
-                val_retain(ot, op0, h_strs, h_views, h_recs, h_lists, h_vars)
+                val_retain(ot, op0, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
             }
             fvals.push(ot)
             fvals.push(op0)
@@ -1441,7 +2205,7 @@ fn exec_ext_instr(
             i = i + 1
         }
         let rid = heap_alloc_rec(h_stats, h_recs, h_rec_fields, b, fvals, d)
-        slot_set(f_slots, sbase, a, v_record(), rid, b, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        slot_set(f_slots, sbase, a, v_record(), rid, b, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
         return 0
     }
     if (op == op_field_get() || op == op_field_move()) {
@@ -1468,11 +2232,11 @@ fn exec_ext_instr(
         if (op == op_field_get() && dst_ttag == ty_strview() && ct == v_str()) {
             let sc = h_strs.get(cp0 * 4 + 3)
             let vid = heap_alloc_view(h_strs, h_views, 1, cp0, 0, sc)
-            slot_set(f_slots, sbase, a, v_strview(), vid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+            slot_set(f_slots, sbase, a, v_strview(), vid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
             return 0
         }
-        val_retain(ct, cp0, h_strs, h_views, h_recs, h_lists, h_vars)
-        slot_set(f_slots, sbase, a, ct, cp0, cp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        val_retain(ct, cp0, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
+        slot_set(f_slots, sbase, a, ct, cp0, cp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
         return 0
     }
     if (op == op_field_set()) {
@@ -1485,18 +2249,18 @@ fn exec_ext_instr(
         let ok = record_set_path(
             f_slots.get(ridx), f_slots.get(ridx + 1), f_slots.get(ridx + 2),
             aux, c, d, 0, nt, np0, np1,
-            h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_vars, rout
+            h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_vars, h_clos, h_objs, h_dyns, rout
         )
         if (!ok) { return trap_unsupported() }
-        slot_set(f_slots, sbase, a, rout.get(0), rout.get(1), rout.get(2), h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        slot_set(f_slots, sbase, a, rout.get(0), rout.get(1), rout.get(2), h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
         let vty = slots.get((f_slot_off + b) * 2 + 1)
         if (type_is_owned(types, vty)) {
-            slot_set(f_slots, sbase, b, 0, 0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+            slot_set(f_slots, sbase, b, 0, 0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
         }
         return 0
     }
 
-    // ---- Strings & Chars ----
+    // ---- Strings, Chars, Extended Strings & TextDisplay ----
     if (op == op_str_len() || op == op_str_len_bytes()) {
         let vidx = (sbase + b) * 3
         var tinfo = List<int>.new()
@@ -1504,16 +2268,13 @@ fn exec_ext_instr(
             return trap_unsupported()
         }
         var n = tinfo.get(2)
-        if (op == op_str_len()) {
-            n = tinfo.get(4) - tinfo.get(3)
-        }
-        slot_set(f_slots, sbase, a, v_i32(), n, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        if (op == op_str_len()) { n = tinfo.get(4) - tinfo.get(3) }
+        slot_set(f_slots, sbase, a, v_i32(), n, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
         return 0
     }
     if (op == op_str_char_at()) {
         let vidx = (sbase + b) * 3
-        let iidx = (sbase + c) * 3
-        let idx = f_slots.get(iidx + 1)
+        let idx = f_slots.get((sbase + c) * 3 + 1)
         var tinfo = List<int>.new()
         if (!resolve_text(f_slots.get(vidx), f_slots.get(vidx + 1), consts, str_pool, h_strs, h_str_bytes, h_views, tinfo)) {
             return trap_unsupported()
@@ -1528,7 +2289,7 @@ fn exec_ext_instr(
             let bpos = utf8_seek_scalar(h_str_bytes, tinfo.get(1), tinfo.get(2), idx)
             cp = utf8_decode_at(h_str_bytes, bpos)
         }
-        slot_set(f_slots, sbase, a, v_char(), cp, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        slot_set(f_slots, sbase, a, v_char(), cp, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
         return 0
     }
     if (op == op_str_slice()) {
@@ -1555,11 +2316,9 @@ fn exec_ext_instr(
             }
         }
         let sc_len = base_end - base_start
-        if (s_i < 0 || e_i < 0 || s_i > e_i || e_i > sc_len) {
-            return trap_str_index()
-        }
+        if (s_i < 0 || e_i < 0 || s_i > e_i || e_i > sc_len) { return trap_str_index() }
         let vid = heap_alloc_view(h_strs, h_views, sk, sid, base_start + s_i, base_start + e_i)
-        slot_set(f_slots, sbase, a, v_strview(), vid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        slot_set(f_slots, sbase, a, v_strview(), vid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
         return 0
     }
     if (op == op_str_concat()) {
@@ -1585,7 +2344,7 @@ fn exec_ext_instr(
             ri = ri + 1
         }
         let nid = heap_alloc_str(h_stats, h_strs, h_str_bytes, joined, 0, joined.len())
-        slot_set(f_slots, sbase, a, v_str(), nid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        slot_set(f_slots, sbase, a, v_str(), nid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
         return 0
     }
     if (op == op_str_to_owned()) {
@@ -1599,7 +2358,7 @@ fn exec_ext_instr(
         } else {
             nid = heap_alloc_str(h_stats, h_strs, h_str_bytes, h_str_bytes, tinfo.get(1), tinfo.get(2))
         }
-        slot_set(f_slots, sbase, a, v_str(), nid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        slot_set(f_slots, sbase, a, v_str(), nid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
         return 0
     }
     if (op == op_str_from_char()) {
@@ -1607,7 +2366,7 @@ fn exec_ext_instr(
         var bs = List<int>.new()
         append_utf8_cp(bs, cp)
         let nid = heap_alloc_str(h_stats, h_strs, h_str_bytes, bs, 0, bs.len())
-        slot_set(f_slots, sbase, a, v_str(), nid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        slot_set(f_slots, sbase, a, v_str(), nid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
         return 0
     }
     if (op == op_str_cmp()) {
@@ -1619,42 +2378,177 @@ fn exec_ext_instr(
         if (!resolve_text(f_slots.get((sbase + c) * 3), f_slots.get((sbase + c) * 3 + 1), consts, str_pool, h_strs, h_str_bytes, h_views, rinfo)) {
             return trap_unsupported()
         }
-        var same = linfo.get(2) == rinfo.get(2)
-        var i = 0
-        for (same && i < linfo.get(2)) {
-            var lb = 0
-            if (linfo.get(0) == 0) { lb = str_pool.get(linfo.get(1) + i) }
-            else { lb = h_str_bytes.get(linfo.get(1) + i) }
-            var rb = 0
-            if (rinfo.get(0) == 0) { rb = str_pool.get(rinfo.get(1) + i) }
-            else { rb = h_str_bytes.get(rinfo.get(1) + i) }
-            if (lb != rb) { same = false }
-            i = i + 1
-        }
+        let same = text_bytes_equal(linfo, rinfo, str_pool, h_str_bytes)
         var res = 0
         if (d == 1 && same) { res = 1 }
         if (d == 2 && !same) { res = 1 }
-        slot_set(f_slots, sbase, a, v_bool(), res, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        slot_set(f_slots, sbase, a, v_bool(), res, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+        return 0
+    }
+    if (op == op_str_find()) {
+        var tinfo = List<int>.new()
+        var pinfo = List<int>.new()
+        if (!resolve_text(f_slots.get((sbase + b) * 3), f_slots.get((sbase + b) * 3 + 1), consts, str_pool, h_strs, h_str_bytes, h_views, tinfo)) {
+            return trap_unsupported()
+        }
+        if (!resolve_text(f_slots.get((sbase + c) * 3), f_slots.get((sbase + c) * 3 + 1), consts, str_pool, h_strs, h_str_bytes, h_views, pinfo)) {
+            return trap_unsupported()
+        }
+        let start_cp = f_slots.get((sbase + d) * 3 + 1)
+        let t_sc = tinfo.get(4) - tinfo.get(3)
+        let p_len = pinfo.get(2)
+        if (start_cp < 0 || start_cp > t_sc) {
+            slot_set(f_slots, sbase, a, v_i32(), -1, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+            return 0
+        }
+        if (p_len == 0) {
+            slot_set(f_slots, sbase, a, v_i32(), start_cp, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+            return 0
+        }
+        var found_cp = -1
+        var cur_cp = start_cp
+        var bpos = 0
+        if (tinfo.get(0) == 0) { bpos = utf8_seek_scalar(str_pool, tinfo.get(1), tinfo.get(2), start_cp) - tinfo.get(1) }
+        else { bpos = utf8_seek_scalar(h_str_bytes, tinfo.get(1), tinfo.get(2), start_cp) - tinfo.get(1) }
+        for (bpos + p_len <= tinfo.get(2)) {
+            var ok = true
+            var k = 0
+            for (k < p_len) {
+                var tb = 0
+                if (tinfo.get(0) == 0) { tb = str_pool.get(tinfo.get(1) + bpos + k) }
+                else { tb = h_str_bytes.get(tinfo.get(1) + bpos + k) }
+                var pb = 0
+                if (pinfo.get(0) == 0) { pb = str_pool.get(pinfo.get(1) + k) }
+                else { pb = h_str_bytes.get(pinfo.get(1) + k) }
+                if (tb != pb) {
+                    ok = false
+                    break
+                }
+                k = k + 1
+            }
+            if (ok) {
+                found_cp = cur_cp
+                break
+            }
+            var lead = 0
+            if (tinfo.get(0) == 0) { lead = str_pool.get(tinfo.get(1) + bpos) }
+            else { lead = h_str_bytes.get(tinfo.get(1) + bpos) }
+            bpos = bpos + utf8_byte_len_of_lead(lead)
+            cur_cp = cur_cp + 1
+        }
+        slot_set(f_slots, sbase, a, v_i32(), found_cp, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+        return 0
+    }
+    if (op == op_str_trim() || op == op_str_upper() || op == op_str_lower()) {
+        var tinfo = List<int>.new()
+        if (!resolve_text(f_slots.get((sbase + b) * 3), f_slots.get((sbase + b) * 3 + 1), consts, str_pool, h_strs, h_str_bytes, h_views, tinfo)) {
+            return trap_unsupported()
+        }
+        var raw = List<int>.new()
+        var i = 0
+        for (i < tinfo.get(2)) {
+            if (tinfo.get(0) == 0) { raw.push(str_pool.get(tinfo.get(1) + i)) }
+            else { raw.push(h_str_bytes.get(tinfo.get(1) + i)) }
+            i = i + 1
+        }
+        var out_bs = List<int>.new()
+        if (op == op_str_trim()) {
+            var s = 0
+            var epos = raw.len()
+            for (s < epos) {
+                let ch = raw.get(s)
+                if (ch == 32 || ch == 9 || ch == 10 || ch == 13) { s = s + 1 }
+                else { break }
+            }
+            for (epos > s) {
+                let ch = raw.get(epos - 1)
+                if (ch == 32 || ch == 9 || ch == 10 || ch == 13) { epos = epos - 1 }
+                else { break }
+            }
+            var j = s
+            for (j < epos) {
+                out_bs.push(raw.get(j))
+                j = j + 1
+            }
+        } else {
+            var j = 0
+            for (j < raw.len()) {
+                var ch = raw.get(j)
+                if (op == op_str_upper() && ch >= 97 && ch <= 122) { ch = ch - 32 }
+                if (op == op_str_lower() && ch >= 65 && ch <= 90) { ch = ch + 32 }
+                out_bs.push(ch)
+                j = j + 1
+            }
+        }
+        let nid = heap_alloc_str(h_stats, h_strs, h_str_bytes, out_bs, 0, out_bs.len())
+        slot_set(f_slots, sbase, a, v_str(), nid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+        return 0
+    }
+    if (op == op_text_display()) {
+        let sidx = (sbase + b) * 3
+        let st = f_slots.get(sidx)
+        let sp0 = f_slots.get(sidx + 1)
+        let sp1 = f_slots.get(sidx + 2)
+        var bs = List<int>.new()
+        if (st == v_i32() || st == v_i8() || st == v_u8()) {
+            push_ascii_bytes(bs, from_int(sp0))
+        } else {
+            if (st == v_u32()) {
+                push_ascii_bytes(bs, format_i64(u32_to_i64(sp0)))
+            } else {
+                if (st == v_i64()) {
+                    push_ascii_bytes(bs, format_i64(unpack_i64(sp0, sp1)))
+                } else {
+                    if (st == v_u64()) {
+                        push_ascii_bytes(bs, format_u64(sp0, sp1))
+                    } else {
+                        if (st == v_bool()) {
+                            if (sp0 != 0) { push_ascii_bytes(bs, "true") }
+                            else { push_ascii_bytes(bs, "false") }
+                        } else {
+                            if (st == v_char()) {
+                                append_utf8_cp(bs, sp0)
+                            } else {
+                                if (st == v_str() || st == v_strview()) {
+                                    var tinfo = List<int>.new()
+                                    if (!resolve_text(st, sp0, consts, str_pool, h_strs, h_str_bytes, h_views, tinfo)) {
+                                        return trap_unsupported()
+                                    }
+                                    var ti = 0
+                                    for (ti < tinfo.get(2)) {
+                                        if (tinfo.get(0) == 0) { bs.push(str_pool.get(tinfo.get(1) + ti)) }
+                                        else { bs.push(h_str_bytes.get(tinfo.get(1) + ti)) }
+                                        ti = ti + 1
+                                    }
+                                } else {
+                                    return trap_unsupported()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let nid = heap_alloc_str(h_stats, h_strs, h_str_bytes, bs, 0, bs.len())
+        slot_set(f_slots, sbase, a, v_str(), nid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
         return 0
     }
     if (op == op_char_to_codepoint()) {
         let cp = f_slots.get((sbase + b) * 3 + 1)
-        slot_set(f_slots, sbase, a, v_i32(), cp, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        slot_set(f_slots, sbase, a, v_i32(), cp, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
         return 0
     }
     if (op == op_char_from_codepoint()) {
         let cp = f_slots.get((sbase + b) * 3 + 1)
-        if (cp < 0 || cp > 1114111 || (cp >= 55296 && cp <= 57343)) {
-            return trap_char_invalid()
-        }
-        slot_set(f_slots, sbase, a, v_char(), cp, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        if (cp < 0 || cp > 1114111 || (cp >= 55296 && cp <= 57343)) { return trap_char_invalid() }
+        slot_set(f_slots, sbase, a, v_char(), cp, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
         return 0
     }
 
-    // ---- Lists & Arrays ----
+    // ---- Lists & Arrays & ListField* ----
     if (op == op_list_new()) {
         let lid = heap_alloc_list(h_stats, h_lists, h_list_elems, b, c, 0)
-        slot_set(f_slots, sbase, a, v_list(), lid, b, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        slot_set(f_slots, sbase, a, v_list(), lid, b, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
         return 0
     }
     if (op == op_array_new()) {
@@ -1674,7 +2568,7 @@ fn exec_ext_instr(
                 f_slots.set(eidx + 1, 0)
                 f_slots.set(eidx + 2, 0)
             } else {
-                val_retain(et, ep0, h_strs, h_views, h_recs, h_lists, h_vars)
+                val_retain(et, ep0, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
             }
             let dst_e = (loff + i) * 3
             h_list_elems.set(dst_e, et)
@@ -1683,7 +2577,7 @@ fn exec_ext_instr(
             i = i + 1
         }
         h_lists.set(lbase + 2, d)
-        slot_set(f_slots, sbase, a, v_list(), lid, b, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        slot_set(f_slots, sbase, a, v_list(), lid, b, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
         return 0
     }
     if (op == op_list_len() || op == op_list_cap()) {
@@ -1692,7 +2586,7 @@ fn exec_ext_instr(
         let lid = f_slots.get(lidx + 1)
         var n = h_lists.get(lid * 7 + 2)
         if (op == op_list_cap()) { n = h_lists.get(lid * 7 + 3) }
-        slot_set(f_slots, sbase, a, v_i32(), n, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        slot_set(f_slots, sbase, a, v_i32(), n, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
         return 0
     }
     if (op == op_list_get()) {
@@ -1708,8 +2602,8 @@ fn exec_ext_instr(
         let et = h_list_elems.get(ei)
         let ep0 = h_list_elems.get(ei + 1)
         let ep1 = h_list_elems.get(ei + 2)
-        val_retain(et, ep0, h_strs, h_views, h_recs, h_lists, h_vars)
-        slot_set(f_slots, sbase, a, et, ep0, ep1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        val_retain(et, ep0, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
+        slot_set(f_slots, sbase, a, et, ep0, ep1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
         return 0
     }
     if (op == op_list_push()) {
@@ -1731,7 +2625,7 @@ fn exec_ext_instr(
             f_slots.set(vidx + 1, 0)
             f_slots.set(vidx + 2, 0)
         } else {
-            val_retain(vt, vp0, h_strs, h_views, h_recs, h_lists, h_vars)
+            val_retain(vt, vp0, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
         }
         let dst_e = (off + len) * 3
         h_list_elems.set(dst_e, vt)
@@ -1762,12 +2656,12 @@ fn exec_ext_instr(
             f_slots.set(vidx + 1, 0)
             f_slots.set(vidx + 2, 0)
         } else {
-            val_retain(vt, vp0, h_strs, h_views, h_recs, h_lists, h_vars)
+            val_retain(vt, vp0, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
         }
         h_list_elems.set(ei, vt)
         h_list_elems.set(ei + 1, vp0)
         h_list_elems.set(ei + 2, vp1)
-        val_release(old_t, old_p0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        val_release(old_t, old_p0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
         return 0
     }
     if (op == op_list_insert()) {
@@ -1799,7 +2693,7 @@ fn exec_ext_instr(
             f_slots.set(vidx + 1, 0)
             f_slots.set(vidx + 2, 0)
         } else {
-            val_retain(vt, vp0, h_strs, h_views, h_recs, h_lists, h_vars)
+            val_retain(vt, vp0, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
         }
         let dst_e = (off + idx) * 3
         h_list_elems.set(dst_e, vt)
@@ -1837,7 +2731,75 @@ fn exec_ext_instr(
         h_list_elems.set(tail_e + 2, 0)
         h_lists.set(lbase + 2, len - 1)
         h_lists.set(lbase + 4, h_lists.get(lbase + 4) + 1)
-        slot_set(f_slots, sbase, a, rt, rp0, rp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        slot_set(f_slots, sbase, a, rt, rp0, rp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+        return 0
+    }
+    if (op == op_list_field_get() || op == op_list_field_view()) {
+        // [op, dst, base, idx, plen, poff]
+        let lidx = (sbase + b) * 3
+        if (f_slots.get(lidx) != v_list()) { return trap_unsupported() }
+        let lid = f_slots.get(lidx + 1)
+        let idx = f_slots.get((sbase + c) * 3 + 1)
+        let lbase = lid * 7
+        if (idx < 0 || idx >= h_lists.get(lbase + 2)) { return trap_list_index() }
+        let ei = (h_lists.get(lbase + 1) + idx) * 3
+        var ct = h_list_elems.get(ei)
+        var cp0 = h_list_elems.get(ei + 1)
+        var cp1 = h_list_elems.get(ei + 2)
+        var pi = 0
+        for (pi < d) {
+            if (ct != v_record()) { return trap_unsupported() }
+            let rb = cp0 * 4
+            let foff = h_recs.get(rb + 1)
+            let fcnt = h_recs.get(rb + 2)
+            let seg = aux.get(e + pi)
+            if (seg < 0 || seg >= fcnt) { return trap_unsupported() }
+            let fi = (foff + seg) * 3
+            ct = h_rec_fields.get(fi)
+            cp0 = h_rec_fields.get(fi + 1)
+            cp1 = h_rec_fields.get(fi + 2)
+            pi = pi + 1
+        }
+        let dst_ty = slots.get((f_slot_off + a) * 2 + 1)
+        let dst_ttag = types.get(dst_ty * 4)
+        if (dst_ttag == ty_strview() && ct == v_str()) {
+            let sc = h_strs.get(cp0 * 4 + 3)
+            let vid = heap_alloc_view(h_strs, h_views, 1, cp0, 0, sc)
+            slot_set(f_slots, sbase, a, v_strview(), vid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+            return 0
+        }
+        val_retain(ct, cp0, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
+        slot_set(f_slots, sbase, a, ct, cp0, cp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+        return 0
+    }
+    if (op == op_list_field_set()) {
+        // [op, root, idx, val_slot, plen, poff]
+        let lidx = (sbase + a) * 3
+        if (f_slots.get(lidx) != v_list()) { return trap_unsupported() }
+        let lid = f_slots.get(lidx + 1)
+        let idx = f_slots.get((sbase + b) * 3 + 1)
+        let lbase = lid * 7
+        if (idx < 0 || idx >= h_lists.get(lbase + 2)) { return trap_list_index() }
+        let ei = (h_lists.get(lbase + 1) + idx) * 3
+        let old_t = h_list_elems.get(ei)
+        let old_p0 = h_list_elems.get(ei + 1)
+        let old_p1 = h_list_elems.get(ei + 2)
+        let vidx = (sbase + c) * 3
+        var rout = List<int>.new()
+        let ok = record_set_path(
+            old_t, old_p0, old_p1, aux, e, d, 0,
+            f_slots.get(vidx), f_slots.get(vidx + 1), f_slots.get(vidx + 2),
+            h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_vars, h_clos, h_objs, h_dyns, rout
+        )
+        if (!ok) { return trap_unsupported() }
+        h_list_elems.set(ei, rout.get(0))
+        h_list_elems.set(ei + 1, rout.get(1))
+        h_list_elems.set(ei + 2, rout.get(2))
+        val_release(old_t, old_p0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+        let vty = slots.get((f_slot_off + c) * 2 + 1)
+        if (type_is_owned(types, vty)) {
+            slot_set(f_slots, sbase, c, 0, 0, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+        }
         return 0
     }
     if (op == op_list_place()) {
@@ -1846,14 +2808,13 @@ fn exec_ext_instr(
         let lid = f_slots.get(lidx + 1)
         let idx = f_slots.get((sbase + c) * 3 + 1)
         let lbase = lid * 7
-        let len = h_lists.get(lbase + 2)
-        if (idx < 0 || idx >= len) { return trap_list_index() }
+        if (idx < 0 || idx >= h_lists.get(lbase + 2)) { return trap_list_index() }
         let pid = h_places.len() / 4
         h_places.push(lid)
         h_places.push(h_lists.get(lbase + 4))
         h_places.push(idx)
         h_places.push(0)
-        slot_set(f_slots, sbase, a, v_place(), pid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        slot_set(f_slots, sbase, a, v_place(), pid, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
         return 0
     }
     if (op == op_place_get()) {
@@ -1872,8 +2833,8 @@ fn exec_ext_instr(
         let et = h_list_elems.get(ei)
         let ep0 = h_list_elems.get(ei + 1)
         let ep1 = h_list_elems.get(ei + 2)
-        val_retain(et, ep0, h_strs, h_views, h_recs, h_lists, h_vars)
-        slot_set(f_slots, sbase, a, et, ep0, ep1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        val_retain(et, ep0, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
+        slot_set(f_slots, sbase, a, et, ep0, ep1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
         return 0
     }
     if (op == op_place_set()) {
@@ -1895,11 +2856,11 @@ fn exec_ext_instr(
         let vt = f_slots.get(vidx)
         let vp0 = f_slots.get(vidx + 1)
         let vp1 = f_slots.get(vidx + 2)
-        val_retain(vt, vp0, h_strs, h_views, h_recs, h_lists, h_vars)
+        val_retain(vt, vp0, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
         h_list_elems.set(ei, vt)
         h_list_elems.set(ei + 1, vp0)
         h_list_elems.set(ei + 2, vp1)
-        val_release(old_t, old_p0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        val_release(old_t, old_p0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
         return 0
     }
 
@@ -1919,18 +2880,18 @@ fn exec_ext_instr(
                 f_slots.set(pidx + 1, 0)
                 f_slots.set(pidx + 2, 0)
             } else {
-                val_retain(pt, pp0, h_strs, h_views, h_recs, h_lists, h_vars)
+                val_retain(pt, pp0, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
             }
         }
         let vid = heap_alloc_variant(h_stats, h_vars, c, d, pt, pp0, pp1)
-        slot_set(f_slots, sbase, a, v_variant(), vid, b, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        slot_set(f_slots, sbase, a, v_variant(), vid, b, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
         return 0
     }
     if (op == op_variant_disc()) {
         let sidx = (sbase + b) * 3
         if (f_slots.get(sidx) != v_variant()) { return trap_unsupported() }
         let disc = h_vars.get(f_slots.get(sidx + 1) * 6 + 1)
-        slot_set(f_slots, sbase, a, v_i32(), disc, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        slot_set(f_slots, sbase, a, v_i32(), disc, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
         return 0
     }
     if (op == op_variant_guard()) {
@@ -1939,7 +2900,7 @@ fn exec_ext_instr(
         let disc = h_vars.get(f_slots.get(sidx + 1) * 6 + 1)
         var eqv = 0
         if (disc == c) { eqv = 1 }
-        slot_set(f_slots, sbase, a, v_bool(), eqv, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        slot_set(f_slots, sbase, a, v_bool(), eqv, 0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
         return 0
     }
     if (op == op_variant_project()) {
@@ -1950,8 +2911,8 @@ fn exec_ext_instr(
         let pt = h_vars.get(vb + 3)
         let pp0 = h_vars.get(vb + 4)
         let pp1 = h_vars.get(vb + 5)
-        val_retain(pt, pp0, h_strs, h_views, h_recs, h_lists, h_vars)
-        slot_set(f_slots, sbase, a, pt, pp0, pp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        val_retain(pt, pp0, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
+        slot_set(f_slots, sbase, a, pt, pp0, pp1, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
         return 0
     }
     if (op == op_variant_switch()) {
@@ -1964,11 +2925,11 @@ fn exec_ext_instr(
             pt = f_slots.get(pidx)
             pp0 = f_slots.get(pidx + 1)
             pp1 = f_slots.get(pidx + 2)
-            val_retain(pt, pp0, h_strs, h_views, h_recs, h_lists, h_vars)
+            val_retain(pt, pp0, h_strs, h_views, h_recs, h_lists, h_vars, h_clos, h_objs, h_dyns)
         }
         let vty = f_slots.get(ridx + 2)
         let vid = heap_alloc_variant(h_stats, h_vars, b, c, pt, pp0, pp1)
-        slot_set(f_slots, sbase, a, v_variant(), vid, vty, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars)
+        slot_set(f_slots, sbase, a, v_variant(), vid, vty, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
         return 0
     }
 

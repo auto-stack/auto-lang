@@ -698,7 +698,7 @@ fn main() int { return 9999 }
 
 #[test]
 fn m7_aav_06_diff_arithmetic_and_bounds_traps() {
-    // Case 22: signed i32 add overflow
+    // Case 24: signed i32 add overflow
     assert_diff_trap(
         Lane::Scalar,
         "fn main() int { let x = 2147483647; return x + 1 }",
@@ -707,7 +707,7 @@ fn m7_aav_06_diff_arithmetic_and_bounds_traps() {
         None,
         "trap_add_ovf",
     );
-    // Case 23: signed i32 mul overflow
+    // Case 25: signed i32 mul overflow
     assert_diff_trap(
         Lane::Scalar,
         "fn main() int { let x = 100000; return x * x }",
@@ -716,7 +716,7 @@ fn m7_aav_06_diff_arithmetic_and_bounds_traps() {
         None,
         "trap_mul_ovf",
     );
-    // Case 24: division by zero
+    // Case 26: division by zero
     assert_diff_trap(
         Lane::Scalar,
         "fn main() int { let z = 0; return 42 / z }",
@@ -725,7 +725,7 @@ fn m7_aav_06_diff_arithmetic_and_bounds_traps() {
         None,
         "trap_div_zero",
     );
-    // Case 25: modulo by zero
+    // Case 27: modulo by zero
     assert_diff_trap(
         Lane::Scalar,
         "fn main() int { let z = 0; return 42 % z }",
@@ -734,7 +734,7 @@ fn m7_aav_06_diff_arithmetic_and_bounds_traps() {
         None,
         "trap_rem_zero",
     );
-    // Case 26: i32::MIN / -1
+    // Case 28: i32::MIN / -1
     assert_diff_trap(
         Lane::Scalar,
         "fn main() int { let m = -2147483647 - 1; let neg = -1; return m / neg }",
@@ -743,7 +743,7 @@ fn m7_aav_06_diff_arithmetic_and_bounds_traps() {
         None,
         "trap_div_ovf",
     );
-    // Case 27: i32::MIN % -1
+    // Case 29: i32::MIN % -1
     assert_diff_trap(
         Lane::Scalar,
         "fn main() int { let m = -2147483647 - 1; let neg = -1; return m % neg }",
@@ -752,7 +752,7 @@ fn m7_aav_06_diff_arithmetic_and_bounds_traps() {
         None,
         "trap_rem_ovf",
     );
-    // Case 28: List out-of-bounds index trap
+    // Case 30: List out-of-bounds index trap
     assert_diff_trap(
         Lane::Collections,
         r#"
@@ -768,7 +768,7 @@ fn main() int {
         None,
         "trap_list_oob",
     );
-    // Case 29: Str out-of-bounds char_at trap
+    // Case 31: Str out-of-bounds char_at trap
     assert_diff_trap(
         Lane::Aggregates,
         r#"
@@ -786,7 +786,7 @@ fn main() int {
 
 #[test]
 fn m7_aav_07_diff_call_depth_and_fuel_exhaustion() {
-    // Case 30: infinite recursion -> call depth limit (1024 frames)
+    // Case 32: infinite recursion -> call depth limit (1024 frames)
     assert_diff_trap(
         Lane::Scalar,
         r#"
@@ -802,7 +802,7 @@ fn main() int {
         None,
         "trap_call_depth",
     );
-    // Case 31: infinite loop -> deterministic fuel exhaustion
+    // Case 33: infinite loop -> deterministic fuel exhaustion
     assert_diff_trap(
         Lane::Scalar,
         r#"
@@ -815,7 +815,7 @@ fn main() int {
 }
 "#,
         ResourceKind::InstrSteps.code(),
-        "trap.fuel-exhausted",
+        "av.resource.instr-steps",
         Some(5000),
         "trap_fuel_loop",
     );
@@ -829,7 +829,7 @@ fn m7_aav_08_negative_bad_abc_pre_execution_reject() {
         "d_main",
     );
 
-    // Case 32: Corrupted magic bytes (with valid recomputed FNV-1a trailer)
+    // Case 34: Corrupted magic bytes (with valid recomputed FNV-1a trailer)
     {
         let mut bad = valid_abc.clone();
         bad[0] = b'X';
@@ -845,7 +845,7 @@ fn m7_aav_08_negative_bad_abc_pre_execution_reject() {
         assert_eq!(aav.live_allocs, 0);
     }
 
-    // Case 33: Unsupported wire version (with valid recomputed FNV-1a trailer)
+    // Case 35: Unsupported wire version (with valid recomputed FNV-1a trailer)
     {
         let mut bad = valid_abc.clone();
         bad[4] = 99;
@@ -861,7 +861,7 @@ fn m7_aav_08_negative_bad_abc_pre_execution_reject() {
         assert_eq!(aav.live_allocs, 0);
     }
 
-    // Case 34: Truncated bytecode stream (shorter than fixed header)
+    // Case 36: Truncated bytecode stream (shorter than fixed header)
     {
         let trunc = valid_abc[..20].to_vec();
         let rerr = decode_abc(&trunc).expect_err("rust must reject truncated header");
@@ -874,7 +874,7 @@ fn m7_aav_08_negative_bad_abc_pre_execution_reject() {
         assert_eq!(aav.live_allocs, 0);
     }
 
-    // Case 35: Corrupted trailer checksum (bitflip without recomputing FNV-1a)
+    // Case 37: Corrupted trailer checksum (bitflip without recomputing FNV-1a)
     {
         let mut bad = valid_abc.clone();
         let last = bad.len() - 1;
@@ -889,7 +889,7 @@ fn m7_aav_08_negative_bad_abc_pre_execution_reject() {
         assert_eq!(aav.live_allocs, 0);
     }
 
-    // Case 36: Out-of-bounds jump/block target (valid wire decode, rejected before execution)
+    // Case 38: Out-of-bounds jump/block target (valid wire decode, rejected before execution)
     {
         let mut dec = decode_abc(&valid_abc).expect("decode valid");
         let target_blk = dec.module.funcs[0].blocks.len() as u32 + 42;
@@ -910,7 +910,7 @@ fn m7_aav_08_negative_bad_abc_pre_execution_reject() {
         assert_eq!(aav.live_allocs, 0);
     }
 
-    // Case 37: Unknown opcode byte (0xFE) with valid recomputed FNV-1a checksum
+    // Case 39: Unknown opcode byte (0xFE) with valid recomputed FNV-1a checksum
     {
         // Build a minimal valid AVAB module with 1 instruction (OP_CONST) so we
         // know its exact opcode offset right before TERM_RETURN + 4-byte slot + 8-byte trailer.

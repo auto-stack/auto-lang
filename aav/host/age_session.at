@@ -1,0 +1,533 @@
+// Pure Auto AGE multi-instance checked-event executor (PLAN-1502 / M7 B3).
+// Usage: aav age-dispatch <abc-file> <instances> <events-spec> [fuel]
+// Loads a real compiled AGE component ABC, maintains isolated per-instance
+// global model cells, validates instance bounds / handler existence / argument
+// count & types BEFORE mutating state, preserves prior state atomically on any
+// rejected or trapping event, and guarantees LIVE_ALLOCS == 0 at exit.
+
+use std.conv.from_int
+use std.conv.to_int
+use std.file.read_bytes
+
+use app.abc_decode.decode_abc_bytes
+use app.abc_decode.find_func_by_name
+use app.abc_decode.reject_code_str
+use app.abc_decode.ty_i32
+use app.abc_decode.ty_bool
+use app.abc_decode.ty_str
+use app.abc_decode.ty_strview
+use app.abc_decode.ty_f32
+use app.abc_decode.ty_f64
+use app.abc_decode.ty_fn
+
+use app.value.v_i32
+use app.value.v_bool
+use app.value.v_str
+use app.value.v_f32
+use app.value.v_f64
+use app.value.v_uninit
+use app.value.heap_init
+use app.value.heap_live
+use app.value.heap_alloc_str
+use app.value.val_release
+use app.value.val_deep_clone
+use app.value.globals_release_all
+use app.value.format_value
+use app.value.i64_to_u32_bits
+use app.value.pack_i64_lo
+use app.value.pack_i64_hi
+
+use app.exec.exec_core_with_state
+use app.exec.trap_code_str
+
+fn write_out(text Str) int {
+    let h = io_stdout()
+    if (h < 0) { return -1 }
+    var off = 0
+    var rem = text.len_bytes()
+    for (rem > 0) {
+        let w = io_write_some_slice(h, text, off, rem)
+        if (w <= 0) { break }
+        off = off + w
+        rem = rem - w
+    }
+    return 0
+}
+
+fn split_by_cp(text Str, sep_cp int) List<Str> {
+    var out = List<Str>.new()
+    let n = text.len()
+    var start = 0
+    var i = 0
+    for (i <= n) {
+        var is_sep = i == n
+        if (!is_sep) {
+            if (text.char_at(i).to_codepoint() == sep_cp) {
+                is_sep = true
+            }
+        }
+        if (is_sep) {
+            out.push(text.slice(start, i).clone())
+            start = i + 1
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn starts_with(s Str, prefix Str) bool {
+    let plen = prefix.len()
+    if (s.len() < plen) { return false }
+    return s.slice(0, plen).clone() == prefix
+}
+
+fn parse_strict_i32(raw Str, out List<int>) bool {
+    let n = raw.len()
+    if (n == 0) { return false }
+    var i = 0
+    var neg = false
+    if (raw.char_at(0).to_codepoint() == 45) {
+        if (n == 1) { return false }
+        neg = true
+        i = 1
+    }
+    var acc = 0i64
+    for (i < n) {
+        let cp = raw.char_at(i).to_codepoint()
+        if (cp < 48 || cp > 57) { return false }
+        acc = acc * 10i64 + (cp - 48).to(i64)
+        if (acc > 2147483648i64) { return false }
+        i = i + 1
+    }
+    if (neg) {
+        acc = -acc
+    }
+    if (acc < -2147483648i64 || acc > 2147483647i64) { return false }
+    out.push(acc.to(i32))
+    return true
+}
+
+fn parse_strict_u32_bits(raw Str, out List<int>) bool {
+    let n = raw.len()
+    if (n == 0) { return false }
+    var acc = 0i64
+    var i = 0
+    for (i < n) {
+        let cp = raw.char_at(i).to_codepoint()
+        if (cp < 48 || cp > 57) { return false }
+        acc = acc * 10i64 + (cp - 48).to(i64)
+        if (acc > 4294967295i64) { return false }
+        i = i + 1
+    }
+    out.push(i64_to_u32_bits(acc))
+    return true
+}
+
+fn parse_typed_arg(
+    raw Str,
+    expected_tag int,
+    h_stats List<int>,
+    h_strs List<int>,
+    h_str_bytes List<int>,
+    out_args List<int>
+) bool {
+    if (expected_tag == ty_i32()) {
+        var s = raw.clone()
+        if (starts_with(s.clone(), "i32:")) {
+            s = s.slice(4, s.len()).clone()
+        }
+        var p = List<int>.new()
+        if (!parse_strict_i32(s, p)) { return false }
+        out_args.push(v_i32())
+        out_args.push(p.get(0))
+        out_args.push(0)
+        return true
+    }
+    if (expected_tag == ty_bool()) {
+        if (raw == "true" || raw == "bool:true") {
+            out_args.push(v_bool())
+            out_args.push(1)
+            out_args.push(0)
+            return true
+        }
+        if (raw == "false" || raw == "bool:false") {
+            out_args.push(v_bool())
+            out_args.push(0)
+            out_args.push(0)
+            return true
+        }
+        return false
+    }
+    if (expected_tag == ty_str() || expected_tag == ty_strview()) {
+        if (!starts_with(raw.clone(), "str:")) { return false }
+        let body = raw.slice(4, raw.len()).clone()
+        var bs = List<int>.new()
+        var i = 0
+        for (i < body.len()) {
+            let cp = body.char_at(i).to_codepoint()
+            if (cp < 128) {
+                bs.push(cp)
+            } else {
+                if (cp < 2048) {
+                    bs.push(192 + cp / 64)
+                    bs.push(128 + cp % 64)
+                } else {
+                    if (cp < 65536) {
+                        bs.push(224 + cp / 4096)
+                        bs.push(128 + (cp / 64) % 64)
+                        bs.push(128 + cp % 64)
+                    } else {
+                        bs.push(240 + cp / 262144)
+                        bs.push(128 + (cp / 4096) % 64)
+                        bs.push(128 + (cp / 64) % 64)
+                        bs.push(128 + cp % 64)
+                    }
+                }
+            }
+            i = i + 1
+        }
+        let sid = heap_alloc_str(h_stats, h_strs, h_str_bytes, bs, 0, bs.len())
+        out_args.push(v_str())
+        out_args.push(sid)
+        out_args.push(0)
+        return true
+    }
+    if (expected_tag == ty_f32()) {
+        if (!starts_with(raw.clone(), "f32bits:")) { return false }
+        let body = raw.slice(8, raw.len()).clone()
+        var p = List<int>.new()
+        if (!parse_strict_u32_bits(body, p)) { return false }
+        out_args.push(v_f32())
+        out_args.push(p.get(0))
+        out_args.push(0)
+        return true
+    }
+    return false
+}
+
+fn emit_age_reject(code Str) int {
+    let line = "STATUS=REJECT\nCODE=" + code + "\nINSTANCES=0\nDISPATCHED=0\nREJECTED=0\nLAST_REJECT=" + code + "\nSTEPS=0\nLIVE_ALLOCS=0\n"
+    return write_out(line)
+}
+
+pub fn run_age_dispatch(abc_path Str, instances_str Str, events_spec Str, fuel_limit int) int {
+    var inst_parsed = List<int>.new()
+    if (!parse_strict_i32(instances_str, inst_parsed)) {
+        emit_age_reject("age.invalid-instances")
+        return 4
+    }
+    let n_inst = inst_parsed.get(0)
+    if (n_inst <= 0 || n_inst > 64) {
+        emit_age_reject("age.invalid-instances")
+        return 4
+    }
+
+    let got = read_bytes(abc_path)
+    var bytes = List<int>.new()
+    var read_ok = false
+    is got {
+        Some(bs) -> {
+            bytes = bs
+            read_ok = true
+        }
+        None -> {}
+    }
+    if (!read_ok) {
+        emit_age_reject("io.read-failed")
+        return 4
+    }
+
+    var meta = List<int>.new()
+    var types = List<int>.new()
+    var consts = List<int>.new()
+    var str_pool = List<int>.new()
+    var funcs = List<int>.new()
+    var slots = List<int>.new()
+    var blocks = List<int>.new()
+    var instrs = List<int>.new()
+    var aux = List<int>.new()
+
+    let drc = decode_abc_bytes(bytes, meta, types, consts, str_pool, funcs, slots, blocks, instrs, aux)
+    if (drc != 0) {
+        emit_age_reject(reject_code_str(drc))
+        return 3
+    }
+
+    // Parse events_spec directives separated by ';' (cp 59).
+    var init_fn_name = ""
+    var cell_indices = List<int>.new()
+    var ev_items = List<Str>.new()
+    var parts = split_by_cp(events_spec, 59)
+    for (parts.len() > 0) {
+        let item = parts.remove(0)
+        if (item.len() > 0) {
+            if (starts_with(item.clone(), "init=")) {
+                init_fn_name = item.slice(5, item.len()).clone()
+            } else {
+                if (starts_with(item.clone(), "cells=")) {
+                    let cstr = item.slice(6, item.len()).clone()
+                    var cparts = split_by_cp(cstr, 44)
+                    for (cparts.len() > 0) {
+                        var cp_out = List<int>.new()
+                        if (parse_strict_i32(cparts.remove(0), cp_out)) {
+                            cell_indices.push(cp_out.get(0))
+                        }
+                    }
+                } else {
+                    if (starts_with(item.clone(), "ev=")) {
+                        ev_items.push(item.slice(3, item.len()).clone())
+                    }
+                }
+            }
+        }
+    }
+
+    var init_fn = meta.get(5)
+    if (init_fn_name.len() > 0) {
+        let found = find_func_by_name(meta, funcs, str_pool, init_fn_name)
+        if (found < 0) {
+            emit_age_reject("age.init-missing")
+            return 3
+        }
+        init_fn = found
+    }
+
+    // Shared heap for all instances; each instance has its own isolated slice in `inst_g_vals`
+    // of stride `cell_stride` globals (3 ints per cell).
+    let cell_stride = 64
+    var h_stats = List<int>.new()
+    heap_init(h_stats)
+    var h_strs = List<int>.new()
+    var h_str_bytes = List<int>.new()
+    var h_views = List<int>.new()
+    var h_recs = List<int>.new()
+    var h_rec_fields = List<int>.new()
+    var h_lists = List<int>.new()
+    var h_list_elems = List<int>.new()
+    var h_vars = List<int>.new()
+    var h_places = List<int>.new()
+    var h_clos = List<int>.new()
+    var h_clos_fields = List<int>.new()
+    var h_objs = List<int>.new()
+    var h_obj_entries = List<int>.new()
+    var h_dyns = List<int>.new()
+
+    var inst_g_vals = List<int>.new()
+    var zk = 0
+    for (zk < n_inst * cell_stride * 3) {
+        inst_g_vals.push(0)
+        zk = zk + 1
+    }
+
+    var total_steps = 0
+    var max_cells = 0
+
+    // Initialize every instance independently via `init_fn`.
+    var ii = 0
+    for (ii < n_inst) {
+        var tmp_g = List<int>.new()
+        var empty_args = List<int>.new()
+        var init_out = List<int>.new()
+        let _r = exec_core_with_state(
+            meta, types, consts, str_pool, funcs, slots, blocks, instrs, aux,
+            init_fn, empty_args, fuel_limit, 0, tmp_g,
+            h_stats, h_strs, h_str_bytes, h_views, h_recs, h_rec_fields,
+            h_lists, h_list_elems, h_vars, h_places, h_clos, h_clos_fields,
+            h_objs, h_obj_entries, h_dyns, init_out
+        )
+        total_steps = total_steps + init_out.get(2)
+        if (init_out.get(0) != 0) {
+            globals_release_all(tmp_g, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+            globals_release_all(inst_g_vals, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+            let line = "STATUS=TRAP\nCODE=" + trap_code_str(init_out.get(1)) + "\nINSTANCES=" + from_int(n_inst) + "\nDISPATCHED=0\nREJECTED=0\nLAST_REJECT=none\nSTEPS=" + from_int(total_steps) + "\nLIVE_ALLOCS=" + from_int(heap_live(h_stats)) + "\n"
+            write_out(line)
+            return 2
+        }
+        let n_cells = tmp_g.len() / 3
+        if (n_cells > max_cells) { max_cells = n_cells }
+        var ci = 0
+        for (ci < n_cells && ci < cell_stride) {
+            let dst_base = (ii * cell_stride + ci) * 3
+            inst_g_vals.set(dst_base, tmp_g.get(ci * 3))
+            inst_g_vals.set(dst_base + 1, tmp_g.get(ci * 3 + 1))
+            inst_g_vals.set(dst_base + 2, tmp_g.get(ci * 3 + 2))
+            ci = ci + 1
+        }
+        ii = ii + 1
+    }
+
+    if (cell_indices.len() == 0) {
+        var ci = 0
+        for (ci < max_cells) {
+            cell_indices.push(ci)
+            ci = ci + 1
+        }
+    }
+
+    // Dispatch events in order with strict pre-mutation validation & atomic rollback on trap.
+    var dispatched = 0
+    var rejected = 0
+    var last_reject = "none"
+    for (ev_items.len() > 0) {
+        let ev_str = ev_items.remove(0)
+        // Format: <inst>:<handler_fn>[:<args_csv>]
+        // Find first and optional second ':' (cp 58).
+        let elen = ev_str.len()
+        var c1 = -1
+        var c2 = -1
+        var k = 0
+        for (k < elen) {
+            if (ev_str.char_at(k).to_codepoint() == 58) {
+                if (c1 < 0) { c1 = k }
+                else {
+                    if (c2 < 0) {
+                        c2 = k
+                        break
+                    }
+                }
+            }
+            k = k + 1
+        }
+        if (c1 <= 0) {
+            rejected = rejected + 1
+            last_reject = "age.malformed-event"
+        } else {
+            let inst_s = ev_str.slice(0, c1).clone()
+            var hname = ""
+            var args_csv = ""
+            if (c2 < 0) {
+                hname = ev_str.slice(c1 + 1, elen).clone()
+            } else {
+                hname = ev_str.slice(c1 + 1, c2).clone()
+                args_csv = ev_str.slice(c2 + 1, elen).clone()
+            }
+
+            var target_p = List<int>.new()
+            if (!parse_strict_i32(inst_s, target_p)) {
+                rejected = rejected + 1
+                last_reject = "age.instance-oob"
+            } else {
+                let tid = target_p.get(0)
+                if (tid < 0 || tid >= n_inst) {
+                    rejected = rejected + 1
+                    last_reject = "age.instance-oob"
+                } else {
+                    let hfn = find_func_by_name(meta, funcs, str_pool, hname)
+                    if (hfn < 0) {
+                        rejected = rejected + 1
+                        last_reject = "age.unknown-handler"
+                    } else {
+                        // Validate argument count & types BEFORE mutating state!
+                        let hsig = funcs.get(hfn * 8)
+                        let hnp = types.get(hsig * 4 + 1)
+                        let hpoff = types.get(hsig * 4 + 3)
+                        var raw_args = List<Str>.new()
+                        if (args_csv.len() > 0) {
+                            raw_args = split_by_cp(args_csv, 44)
+                        }
+                        if (raw_args.len() != hnp) {
+                            rejected = rejected + 1
+                            last_reject = "age.bad-arity"
+                        } else {
+                            var call_args = List<int>.new()
+                            var args_ok = true
+                            var ai = 0
+                            for (ai < hnp) {
+                                let pty = aux.get(hpoff + ai)
+                                let ptag = types.get(pty * 4)
+                                if (!parse_typed_arg(raw_args.remove(0), ptag, h_stats, h_strs, h_str_bytes, call_args)) {
+                                    args_ok = false
+                                    break
+                                }
+                                ai = ai + 1
+                            }
+                            if (!args_ok) {
+                                globals_release_all(call_args, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+                                rejected = rejected + 1
+                                last_reject = "age.bad-arg"
+                            } else {
+                                // Atomic transaction: deep-clone instance globals into work_g!
+                                var work_g = List<int>.new()
+                                var gi = 0
+                                for (gi < max_cells && gi < cell_stride) {
+                                    let sbase = (tid * cell_stride + gi) * 3
+                                    var co = List<int>.new()
+                                    val_deep_clone(
+                                        inst_g_vals.get(sbase), inst_g_vals.get(sbase + 1), inst_g_vals.get(sbase + 2),
+                                        consts, str_pool, h_stats, h_strs, h_str_bytes, h_views,
+                                        h_recs, h_rec_fields, h_lists, h_list_elems, h_vars,
+                                        h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns, co
+                                    )
+                                    work_g.push(co.get(0))
+                                    work_g.push(co.get(1))
+                                    work_g.push(co.get(2))
+                                    gi = gi + 1
+                                }
+                                var ev_out = List<int>.new()
+                                let _hr = exec_core_with_state(
+                                    meta, types, consts, str_pool, funcs, slots, blocks, instrs, aux,
+                                    hfn, call_args, fuel_limit, 0, work_g,
+                                    h_stats, h_strs, h_str_bytes, h_views, h_recs, h_rec_fields,
+                                    h_lists, h_list_elems, h_vars, h_places, h_clos, h_clos_fields,
+                                    h_objs, h_obj_entries, h_dyns, ev_out
+                                )
+                                total_steps = total_steps + ev_out.get(2)
+                                // Release our owner copy of call_args
+                                globals_release_all(call_args, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+                                if (ev_out.get(0) == 0) {
+                                    // Commit work_g into inst_g_vals[tid], releasing prior cell values!
+                                    let wcells = work_g.len() / 3
+                                    if (wcells > max_cells) { max_cells = wcells }
+                                    var ci2 = 0
+                                    for (ci2 < wcells && ci2 < cell_stride) {
+                                        let dbase = (tid * cell_stride + ci2) * 3
+                                        let old_t = inst_g_vals.get(dbase)
+                                        let old_p0 = inst_g_vals.get(dbase + 1)
+                                        inst_g_vals.set(dbase, work_g.get(ci2 * 3))
+                                        inst_g_vals.set(dbase + 1, work_g.get(ci2 * 3 + 1))
+                                        inst_g_vals.set(dbase + 2, work_g.get(ci2 * 3 + 2))
+                                        val_release(old_t, old_p0, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+                                        ci2 = ci2 + 1
+                                    }
+                                    dispatched = dispatched + 1
+                                } else {
+                                    // Atomic rollback: discard work_g, leaving inst_g_vals[tid] untouched!
+                                    globals_release_all(work_g, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+                                    rejected = rejected + 1
+                                    last_reject = trap_code_str(ev_out.get(1))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Snapshot every instance's model cells before final cleanup.
+    var snap_lines = ""
+    var si = 0
+    for (si < n_inst) {
+        var row = "INST_" + from_int(si) + "="
+        var ci3 = 0
+        for (ci3 < cell_indices.len()) {
+            if (ci3 > 0) { row = row + "," }
+            let cidx = cell_indices.get(ci3)
+            let gbase = (si * cell_stride + cidx) * 3
+            let gt = inst_g_vals.get(gbase)
+            let gp0 = inst_g_vals.get(gbase + 1)
+            let gp1 = inst_g_vals.get(gbase + 2)
+            row = row + format_value(gt, gp0, gp1, consts, str_pool, h_strs, h_str_bytes, h_views)
+            ci3 = ci3 + 1
+        }
+        snap_lines = snap_lines + row + "\n"
+        si = si + 1
+    }
+
+    // Release all per-instance globals so LIVE_ALLOCS == 0!
+    globals_release_all(inst_g_vals, h_stats, h_strs, h_views, h_recs, h_rec_fields, h_lists, h_list_elems, h_vars, h_clos, h_clos_fields, h_objs, h_obj_entries, h_dyns)
+
+    let report = "STATUS=OK\nCODE=ok\nINSTANCES=" + from_int(n_inst) + "\nDISPATCHED=" + from_int(dispatched) + "\nREJECTED=" + from_int(rejected) + "\nLAST_REJECT=" + last_reject + "\n" + snap_lines + "STEPS=" + from_int(total_steps) + "\nLIVE_ALLOCS=" + from_int(heap_live(h_stats)) + "\n"
+    write_out(report)
+    return 0
+}
