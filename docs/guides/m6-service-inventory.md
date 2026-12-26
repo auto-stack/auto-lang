@@ -102,7 +102,7 @@
 | `CS-38` | 项目检查 / Rust→Auto | `tests/aac-syntax/examples/m5-project-session.rs` + `aac/driver/project_session.at`（`M5PS/1`） | `SVC-02` | 长驻工程会话（1458）；`auto-ui@054fe4b4` 尚未采用（grep `M5PS/1` 为 0 命中） |
 | `CS-39` | 结果准入 / Rust→Auto | `tests/aac-syntax/examples/m4-checked-events.rs`（`M4CE/1`） | `SVC-09` | 受检事件与 ABC 发布（1450）；`auto-ui@054fe4b4` 已有 3 个 crate 消费 |
 | `CS-40` | 宿主融合 / Rust→Auto | `tests/aac-syntax/examples/m5-host-session.rs`（`Lsp/Age/ComponentHostAdapter`、`HostExecPermit`） | `SVC-09` | 语言仓联合宿主适配（1462）；1470 已统一宿主侧四源诊断并核验发布前关联，所有权与许可边界待 B3/B4 |
-| `CS-41` | 语义模块 / Auto→Auto | `tests/aac-syntax/examples/m5-semantic-modules.rs`（层 F 7 模块 / 层 T 8 模块 + `std.{bytes,text}`） | `SVC-03` | 最小装配验证（1464）；B4 升格为分层服务界 |
+| `CS-41` | 语义模块 / Auto→Auto | `tests/aac-syntax/src/m6_ft_adapter.rs` + `crates/source-query/src/service.rs` + `tests/aac-syntax/examples/m6-query-services.rs`（层 F 7 模块 / 层 T 8 模块 + `std.{bytes,text}`） | `SVC-03` | **1464+1477（B4a）已交付**：双档严格重开、中立查询服务、跨进程重开与 F/T 事实真消费全绿（`grants_execution_permit=false`, `ct_executed=false`），放行 1478 |
 | `CS-42` | 缓存与插件 / Rust↔Auto | `tests/aac-syntax/examples/m5-frontend-cache.rs` + `m5-frontend-sdk.rs` + `m5-dialect-rebuild.rs` | `SVC-01` | 离线 SDK、六轴缓存与方言插件复建（1442/1444/1459/1461） |
 | `CS-43` | 实现选择 / Rust→Rust | `crates/auto-host-runtime/src/ace_impl.rs::AceImplChoice` + `crates/auto-lang-ace-host/examples/m5-ace-impl.rs` | `SVC-13` | 中立实现选择与父子隔离（1460）；产品 CLI 接线归 M8.5 |
 | `CS-44` | Gen1 外部准入 / Auto→Rust | `tests/aac-gen1/src/bin/gen1-worker.rs` + `crates/aac-bridge/src/execution.rs` + `crates/native/src/{linux_lang,link_driver}.rs` + `aac/semantics/foreign_contract.at::admit_foreign_provider_with_spans` | `SVC-08` | **1469+1472（B1）已交付**：Spark `Mode::NativeObjects` 端到端 1093 实链（`9`/`0`/`5`，双模式 9/9 `<=6.52s`）与包外审批/归档校验全绿；CT 域仍拒 `bridge.foreign-domain`（0 外调） |
@@ -275,7 +275,7 @@ target/debug/examples/m6-async-probe run --root "$P/static" --out "$P/run"
 
 | M7 消费者 | 必需且已验（现可领取） | 必需待验（当前阻塞 M7 迁移） | 可替代待验 / 待判 |
 |---|---|---|---|
-| **AAC**（原生编译器自举） | `SVC-01`（离线前端包）、`SVC-05`（Spark CT 标量桥，1463）、`SVC-06`（同步 ARM64 ELF 发射，1412/1448/1449）、**`SVC-08`**（1469 声明/ABC + **1472 Gen1 原生执行 1093 `9`/`0`/`5`**） | **`SVC-12`**（B2 聚合/字符串/切片/Option-Result/panic 隔离）、**`SVC-10`**（1471 已定位，B5 Direct AC 异步或等价受检宿主待验） | `SVC-03`/`SVC-04`（B4 查询/CT/权限分层后替换 `source-query`/`source-cte` 调用） |
+| **AAC**（原生编译器自举） | `SVC-01`（离线前端包）、`SVC-03`（**1477 F/T 与中立查询服务分层已交付**）、`SVC-05`（Spark CT 标量桥，1463）、`SVC-06`（同步 ARM64 ELF 发射，1412/1448/1449）、**`SVC-08`**（1469 声明/ABC + **1472 Gen1 原生执行 1093 `9`/`0`/`5`**） | **`SVC-12`**（B2 聚合/字符串/切片/Option-Result/panic 隔离）、**`SVC-10`**（1471 已定位，B5 Direct AC 异步或等价受检宿主待验） | `SVC-04`（B4b 1478 CT 调度与执行许可） |
 | **AAV**（字节码执行器自举） | `SVC-07`（AV 执行核与 AAPCS64 动态 FFI 1398/1403/1405）、`SVC-05`（受限 CT 桥） | **`SVC-09`**（1470 四源诊断已验，B3 进程内反向调用与非标量所有权待验）、**`SVC-04`/`SVC-05`**（B4 `HostExecPermit` 服务边界，证明运行期获准 vs 未授权 CT=0）、**`SVC-10`**（B5 跨线程通知/取消竞态/租约清零） | `SVC-14`（B6 `auto-ui` `M5PS/1` 采用，不阻塞语言仓内部 AAV 迁移，但影响桌面/IDE 联合验收） |
 | **AA2R**（Rust 转译器与离线恢复） | `SVC-01`（离线锁与生成前端）、`SVC-11` 部分（1412 A2R 670/670、`a2r-std` 运行库、`structured_i32` 非异步 `ResultI32`） | **`SVC-12`**（B2 生成绑定、具体类型适配与三端同源验证）、**`SVC-11`**（B2/B5 按需核定 L-04～06 的 `TypedHandle` RAII/`Option`/回调/取消 + **C2 换目录离线 Rust 工程重建与删依赖负控**） | `SVC-13`（`CS-34..37` RACE 产品钩子归 M8/M8.5） |
 

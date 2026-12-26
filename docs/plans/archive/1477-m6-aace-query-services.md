@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1477
-status: executing
+status: archived
 feature_name: "M6 B4 · 生成前端、语义树与查询服务分层"
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: [docs/specs/auto-ac/aac-service-boundary.md, docs/sp
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-semantics/source-query-session]
-current_step: 0
+current_step: 6
 total_steps: 6
 ---
 
@@ -88,16 +88,16 @@ cargo test --offline --locked -p ace-aac-incremental-conformance --test query --
 ## 8. 执行步骤
 专树 `$HOME/autostack/.wt/lang-1477/auto-lang`，分支 `plan-1477-dev`。登记 `$HOME/autostack/plan-artifacts/plan-1477` 为唯一材料目录，按任务号同步跟踪器，计划簿记留主检出。
 
-- [ ] T-01 work · 核 1464 两档、`query.at` 与 `real_flow.rs` 现况，锁定真实消费者和反例，V-01/02、AC-01/02。
-- [ ] T-02 work · 接 T-01，在 `tests/aac-syntax/src/` 提取 F/T 适配并保持旧入口，V-01、AC-01。
-- [ ] T-03 work · 接 T-02，接入 `source-query` 与新增 `tests/aac-syntax/examples/m6-query-services.rs`，V-02、AC-02。
-- [ ] T-04 work · 接 T-03，补页恢复、取消与依赖反例，复核真实消费者，V-03/04、AC-03。
-- [ ] T-05 review · 接 T-04，同树独立复核 AC-01～04、遗漏、回退、警告与格式，查验同型替换反例。
-- [ ] T-06 merge · 接 T-05 通过，冻结 V-04，合回主线、沉淀 SD-01/02、报告归档、守卫清理，AC-04。
+- [x] T-01 work · 核 1464 两档、`query.at` 与 `real_flow.rs` 现况，锁定真实消费者和反例，V-01/02、AC-01/02。 [✅ 已完成]
+- [x] T-02 work · 接 T-01，在 `tests/aac-syntax/src/` 提取 F/T 适配并保持旧入口，V-01、AC-01。 [✅ 已完成]
+- [x] T-03 work · 接 T-02，接入 `source-query` 与新增 `tests/aac-syntax/examples/m6-query-services.rs`，V-02、AC-02。 [✅ 已完成]
+- [x] T-04 work · 接 T-03，补页恢复、取消与依赖反例，复核真实消费者，V-03/04、AC-03。 [✅ 已完成：`9c56618ace`]
+- [x] T-05 review · 接 T-04，同树独立复核 AC-01～04、遗漏、回退、警告与格式，查验同型替换反例。 [✅ 已完成：终审 `pass` `c218cb9e0b`]
+- [x] T-06 merge · 接 T-05 通过，冻结 V-04，合回主线、沉淀 SD-01/02、报告归档、守卫清理，AC-04。 [✅ 已完成：`ace-semantics`(310)+`ace-aac-frontend`(156)+`ace-aac-incremental`(41) `gate_passed=true` + `ace-source-cte`(55)]
 
 ## 9. 复审记录
 
-`stage: new` · `PLAN-1477 r1` · `outcome: pass`（草案已备）· `next: work`（待确认）。未实施、测试或复审。确认时记录批准提交，后续登记首败、重放、分段耗时、排除项与独立结论。
+- 独立复审终判 `pass`（`docs/reviews/plan-1477.md`，提交 `c218cb9e0b`，0 阻断项）；详见 `docs/reports/plan-1477.md`。
 
 ## 10. 待澄清事项
 

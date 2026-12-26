@@ -186,3 +186,10 @@ AAC 增量驱动/持久缓存/编译发布策略主体已由 [AAC 增量驱动�
 `experimental/ace/tests/incremental/`。本文（SQ-A 934）的 Rust 事实页/查询会话仍是事实
 生产者，其 owner 与合同不变；AAC 策略层在其上决策，不重写本文件任何现行规则。
 
+<a id="plan-1477-query-service-boundary"></a>
+## 中立查询服务边界、F/T 事实消费与跨进程重开（PLAN-1477，SD-02）
+
+- **版本化中立接口（`crates/source-query/src/service.rs`，`auto.source-query-service/1` v1）**：在 `SourceQuerySession`、`compile_scalar_product`、`restore_verify`/`restore_bind` 与 `ManagedStoreSink` 之上新增纯数据 JSON 服务边界（`QueryServiceRequest`/`QueryServiceResponse`、`FrontendIdentityBinding`、`FrontendSourceFacts`、`OwnerFactRecord`、`ServiceDiagnosticItem`、`ServiceOutcomeKind`、`ServicePublishIntent`、`InvalidationReason`、`bound_query_key`），跨边界不暴露 Rust 私有 AST 布局且不新增向上或横向依赖。
+- **F/T 事实真消费与复用失效合同**：服务校验 F/T 作者字节区间并将 F/T 直接调用目标与求解器 `sig_reads` 交叉核对，单换同型调用目标但喂旧 F/T 事实时以 `query.frontend-fact-mismatch` 拒绝；仅改被调函数体（如 `b` 返 `3 → 4`）保持调用方签名依赖命中且真实 AV 观测 `3 → 4`，改签名与补齐缺失名称（`NegativeFlipped`）精准触发重算与诊断更新，产物与独立冷建一致。
+- **跨进程重开、两阶段提交与零执行权**：独立 OS 进程重开 `S934` 页与 BLAKE3 校验清单 `service-query-reopen.json` 时，同身份请求零求解命中（`solver_runs == 0`），热编辑仅重算受影响 owner，前端身份/能力/所有者变化或损坏清单具名拒绝。两阶段 `prepare_scalar_product`/`commit_prepared` 保障拒绝、诊断、取消与迟到（`StaleGeneration`）均保旧（`RetainLastGood`）且不污染常驻缓存，恢复后可读新值。服务始终保持 `grants_execution_permit == false`、`ct_executed == false`（拒绝 `ac.source.cte.*`），供 PLAN-1478 CT 调度与执行许可分层消费。
+

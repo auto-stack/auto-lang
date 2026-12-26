@@ -175,6 +175,13 @@ Spark compile-only 的原命令与未启用缓存行为保留。新增显式专�
 - **Bridge 服务门禁（`ace-aac-bridge`）**：`ForeignPermit::admit` 在 Spark 上按 `aarch64-unknown-linux-gnu` 核验清单目标并经 `verify_abc_native_foreign` 重验受检 ABC；`ForeignPermit::verified_image` 单次有界读取（上限 64 MiB）静态归档 `.a`，依次校验 BLAKE3（失配报 `bridge.foreign-library-identity`）与 `check_runtime_archive_bytes`（错机器/坏归档报 `bridge.foreign-library-machine`），再经 `spark_foreign_objects` 产出带 BLAKE3 摘要的 ARM64 ELF 对象包与精确 `NativeRuntime::Text`/`None`。
 - **Gen1 Worker 包外审批与密封执行（`tests/aac-gen1`）**：`gen1-worker` 在 Spark 上经 `load_provider_for_native` 加载显式非 Python provider，单次读取并校验 `.a` 架构与 BLAKE3；若宿主配置 `ACE_GEN1_FOREIGN_APPROVAL`（`m6.foreign-approval/1`），则在调用 Gen1 编译器与 Bridge 前强制核验清单位于包外（拒 `approval.self-certifying`）且目标/ABI/描述符 SHA-256/静态归档 SHA-256/`decls_blake3` 全一致（拦截同名换库、连同局部描述符篡改与旧批准）。响应核验后经 `ACE_AAC_TEXT_LIB` 与 provider `.a` 双重 `library_digests` 前后复核，由 `link_aarch64_elf_with_foreign` 链接并通过 `/proc/self/fd` 密封执行，证据记录 `foreign_provider` 与 `foreign_archive_blake3`。双模式（`debug`/`release`）端到端实跑 1093 三正例返回 `9`、`0`、`5`，与普通直接 AC 和 AV 同提交结果一致。
 
+<a id="plan-1477-ft-query-service-layering"></a>
+### PLAN-1477 生成前端 F/T 独立调用适配与查询服务分层（2026-12-26）
+
+- **可复用 F/T 严格重开适配（`tests/aac-syntax/src/m6_ft_adapter.rs`）**：从 `m5-semantic-modules/harness.rs` 提取可复用 F/T 准入、选层、方向检查与 AV 执行原语，保留 `m5-semantic-modules`（18/18）全部入口与独立判据。对 `aac` 与 `auto-plain` 两档均先经 `m4_profiles::reopen_assembled_profile` 校验 9 模块与 `manifest.json` 完整装配包，拒绝手写 `aac/semantics/semantic_frontend.at` 顶替、错档、缺模块、隐藏入口、反向导入（`semantic_frontend -> semantic_tree`）及 T 层缺标准库（零回退手写前端）。
+- **F/T 两层严格闭环**：层 F（`observe_frontend_sources`）仅载入 7 模块且零 `std.*` 依赖；层 T（`observe_tree_sources`）增载 `semantic_tree.at`（8 模块）并显式注入 `std.bytes` 与 `std.text`，核验 `build_child_index` 链接与叶节点 UTF-8 拼写，产出作者精确字节区间与直接调用目标（`FrontendSourceFacts`）送入中立查询服务。
+- **单向依赖与无执行授权上限**：查询服务不暴露 Rust 私有 AST 布局，不依赖上层执行器或 `auto-host-runtime`（L01–L04 零反向边，`aace-module-dependencies.py --check` 0 违规）；强制 `grants_execution_permit == false`、`ct_executed == false`，对 `ac.source.cte.*` 具名拒绝（`query.ct-execution-forbidden`）。剩余 Rust 核心解析/绑定/求解耦合（`parse_program_with` + `compile_scalar_product`）及 Gen0 AV 驱动编译边界已成文交 PLAN-1478 与 M7 承接。
+
 <a id="plan-1469-spark-gen1-foreign-admission"></a>
 ### PLAN-1469 Spark Gen1 显式只编译外部声明准入与受检 ABC（2026-12-26）
 
