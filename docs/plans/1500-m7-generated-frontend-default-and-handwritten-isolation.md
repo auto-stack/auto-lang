@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1500
-status: drafting
+status: executing
 feature_name: "M7 B1 · 生成式前端设为 AACE 默认与手写语法机隔离（对接 Parser-022）"
 author: [Antigravity]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-parser]
-current_step: 0
+current_step: 1
 total_steps: 6
 ---
 

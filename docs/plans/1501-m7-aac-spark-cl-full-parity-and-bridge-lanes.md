@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1501
-status: drafting
+status: executing
 feature_name: "M7 B2 · AAC Spark ARM64 全 CL 清零与 6 项桥/Worker 车道打通"
 author: [Antigravity]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-native]
-current_step: 0
+current_step: 1
 total_steps: 6
 ---
 

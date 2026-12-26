@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1497
-status: executing
+status: archived
 feature_name: "M7 A2 · AAC Spark ARM64 原生三代自编译链与 ELF64 独立认证父门"
 author: [Antigravity]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac]
-current_step: 1
+current_step: 6
 total_steps: 6
 ---
 
@@ -91,16 +91,17 @@ cargo test --offline --locked -p ace-aac-gen1-conformance --lib certification::
 
 ## 8. 执行步骤
 
-- [ ] T-01 work · 审计 `gen-next.rs`、`certification.rs`、`direct_ac.rs`、`elf_admission.rs` 与 Spark 运行库链接路径，固化 Linux ARM64 平台模块过滤与链接输入。
-- [ ] T-02 work · 实现 `tests/aac-gen1/src/elf.rs`（ELF64 AArch64 校验、零 `PT_INTERP` 审计、有界确定性规范化）与完整正反例单测。
-- [ ] T-03 work · 扩展 `gen-next.rs`、`certification.rs` 与 `aac-cert.rs` 支持 Spark Linux ARM64 三代自编译、CS 清单发射与独立父门评估。
-- [ ] T-04 work · 在 Spark ARM64 上真实运行 `Gen0 → Gen1 → Gen2 → Gen3`（含仓外运行与 4 类篡改负控），验证固定点并提交专树 `plan-1497-dev`（`.wt/lang-1497`）。
-- [ ] T-05 review · 同树独立复审全部代码、单测、三代实跑日志与哈希、固定点与负控，提交 `docs/reviews/plan-1497.md`。
-- [ ] T-06 merge · 变基跑通冻结受影响固定组并集（`ace-aac-gen1`、`ace-aac-bridge`），合回 `master`，沉淀 SD-01，发布报告并归档清理。
+- [x] T-01 work · 审计 `gen-next.rs`、`certification.rs`、`direct_ac.rs`、`elf_admission.rs` 与 Spark 运行库链接路径，固化 Linux ARM64 平台模块过滤与链接输入。
+- [x] T-02 work · 实现 `tests/aac-gen1/src/elf.rs`（ELF64 AArch64 校验、零 `PT_INTERP` 审计、有界确定性规范化）与完整正反例单测。
+- [x] T-03 work · 扩展 `gen-next.rs`、`certification.rs` 与 `aac-cert.rs` 支持 Spark Linux ARM64 三代自编译、CS 清单发射与独立父门评估。
+- [x] T-04 work · 在 Spark ARM64 上真实运行 `Gen0 → Gen1 → Gen2 → Gen3`（含仓外运行与 4 类篡改负控），验证固定点并提交专树 `plan-1497-dev`（`.wt/lang-1497`）。
+- [x] T-05 review · 同树独立复审全部代码、单测、三代实跑日志与哈希、固定点与负控，提交 `docs/reviews/plan-1497.md`。
+- [x] T-06 merge · 变基跑通冻结受影响固定组并集（`ace-aac-gen1`、`ace-aac-bridge`），合回 `master`，沉淀 SD-01，发布报告并归档清理。
 
 ## 9. 复审记录
 
 - `stage: new` · `PLAN-1497 r1` · `outcome: pass` · `next: work`（与 `PLAN-1496` 写入面完全隔离，可立即并行启动）。
+- `stage: final` · `PLAN-1497 r1` · `reviewed_commit: 5c18f4ee3e`（变基合入 `5b8d9a0d9d` / `3ba5357a85`）· `outcome: pass` · [复审记录](../reviews/plan-1497.md) · [交付报告](../reports/plan-1497.md)。
 
 ## 10. 待澄清事项
 
