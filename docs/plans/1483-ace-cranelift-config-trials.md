@@ -206,6 +206,7 @@ Spark ARM64，专树 5432d9b49c（后继 54b7c11631 仅复审文档）。锁 aut
 - 按 1449、1482 的 Spark 路径，`cargo test --offline --locked -p ace-native --lib --test spark_async_port_1479 --test spark_elf_1391 --test spark_object_1390 --test spark_runtime_1404 -- --test-threads=1 --skip audit1027_utf_02`，再对 spark_runtime_1404 加 `--ignored project_entry collection_ownership collection_error_cleanup --test-threads=1`。Gen1 按 1508 的 `cargo test --offline --locked -p ace-aac-gen1-conformance --lib --bins --test certification --test gen1 -- --test-threads=1` 验可执行目标。
 - 公开 release、M4_GENERATED_REPLAY_ROOT=$P/generated-replay，显式准备 generated 与 native-handwritten 的 scalar、auto，以及 native-generated 的 scalar、auto、age-h0、age-component。独立制备两组并执行 `cargo t ace-aac-bridge ace-aac-frontend --run-prepared "$P/prepared-two/prepared.json" --out "$P/validated-two"`，整 191.488，driver 191.219，两组执行与制备来源 e5a3635f78c2 一致，child_validation 均有效，not_run=0。前端按原条件排除 v03_handwritten_delimiter_records_native、v01_handwritten_control_native_parity_two_file、v03_generated_project_native_prepared_driver。以上保留真实分母，互相有覆盖，不合算成四组通过数。
 
+
 ## 8. 执行步骤
 
 确认且 1482 合回后从已验 `master` 建 `$HOME/autostack/.wt/lang-1483/auto-lang`（`plan-1483-dev`），登记 `P=$HOME/autostack/plan-artifacts/plan-1483`。主检出只作簿记，按任务号同步可用跟踪器。
@@ -236,6 +237,12 @@ stage: merge · PLAN-1483 r1 原专树 c7361af8cd → master@74f234bb3f。组内
 stage: work · PLAN-1483 r1 · M8 补验 5432d9b49cb4f0e86fd5ffa788e768769c7ee82f · execution_done。原排名不变，§7 记录合流前后实件。固定并集含 M7 三代认证新前置，制备核查中。next: review。
 
 stage: review · final pass · M8 合流审定 5432d9b49cb4f0e86fd5ffa788e768769c7ee82f，复审提交 54b7c11631442322802649a5aabaee7f84419845。重算旧汇总不变。独立核 6 张图各 1 根 14308 边、10/10 图反例通过（整段 2.116044 s），48 份快照含 42 个不同 nonce，compare 3 正 21 负符合（7.310691 s）。无 Spec 增量。next: merge，仍需冻结组。
+
+stage: merge · PLAN-1483 r1 · outcome: blocked · 2026-12-28 · reviewed_commit 5432d9b49cb4f0e86fd5ffa788e768769c7ee82f · candidate 54b7c11631442322802649a5aabaee7f84419845。未达到 prepared。D-1483-01 阻断 ace-aac-gen1 四项三代认证的显式制备，不能将分项绿计作冻结并集绿。见 §7 和 PLAN-1525 草案。
+
+为隔离错误，保留失败目录，在 $P/m7-producer-check 下按 1508 用新子路径运行三次 `target/release/gen-next --target linux-arm64 --build-generator "$parent" "$AUTO_PARSER_DIR" "$root/$gen" 1200`。Gen1/2/3 各 rc=0，11.650/59.715/59.529 s。三份实件均为直接 AAC、无 Rust/A2R/ace-core 回落，各核父编译器 SHA256，生成器 ELF 2437048 B、SHA256 2bf101e231e82a304c21d621c8ca4a04ad1b44280a0134ab3669d29bb65a4402，cmp 全同。收据 m8.a2.generator-direct-aac-build/1 均仅写 elf_sha256，缺制备器查找的 binary_sha256。未改写或转填认证收据。
+
+next: 1525 获确认并按独立流程修复合入后，在本案原专树同步、重制并复核受影响组与审定差异，完成 T-06 后再交 1490 T-04。主树未接入候选代码，未归档或删除专树。1483 组内三树 clean、无链接，两个在途材料目录均登记为 active。批次核对 c8dcf43a21 及 92199e41b1 的 1516/M8 实际收据，之后交付 1517～1519、1523、1524，M8.5 未联合签收。1483 本次未交付，未推进批次水位。
 
 ## 10. 待澄清事项
 
