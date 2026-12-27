@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1507
-status: drafting
+status: execution_done
 feature_name: "M8 A1 · M8 净仓基线、脱 RACE 依赖隔离门禁与三路恢复台账"
 author: [Antigravity]
 created_at: 2026-12-27
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-av, auto-a2r]
-current_step: 0
+current_step: 4
 total_steps: 6
 ---
 
@@ -20,7 +20,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-承接已推送远端的 `v0.6-M7` 联合签收基线（`auto-lang@ec0e41fe15`、`auto-parser@9387ff8745`、[M7 统一自举签收清单](../guides/m7-bootstrap-signoff-checklist.md)），为联合 M8（脱 RACE 净仓与 AACE Spark 全能力产品候选）建立单点事实台账 [m8-candidate-inventory.md](../guides/m8-candidate-inventory.md)、自动化脱 RACE/脱过渡桥/跨轨缓存隔离审计脚本 `scripts/m8_isolation_audit.py` 及其快速负控自测 `scripts/test_m8_isolation_audit.py`，并扩展 `scripts/aace-module-dependencies.py` 增加 M8 候选净仓规则（静态与运行时边界审计）。本案处于 `drafting`，尚未执行实施或代码测试。
+承接已推送远端的 `v0.6-M7` 联合签收基线（`auto-lang@ec0e41fe15`、`auto-parser@9387ff8745`、[M7 统一自举签收清单](../guides/m7-bootstrap-signoff-checklist.md)），为联合 M8（脱 RACE 净仓与 AACE Spark 全能力产品候选）建立单点事实台账 [m8-candidate-inventory.md](../guides/m8-candidate-inventory.md)、自动化脱 RACE/脱过渡桥/跨轨缓存隔离审计脚本 `scripts/m8_isolation_audit.py` 及其快速负控自测 `scripts/test_m8_isolation_audit.py`，并扩展 `scripts/aace-module-dependencies.py` 增加 M8 候选净仓规则（`--check-m8-isolation`）。本案已完成 `T-01`～`T-04` 实施与 Spark ARM64 全量验证（`execution_done`，待 `T-05` 独立复审）。
 
 ## 1. 目标
 
@@ -92,10 +92,10 @@ python3 -B scripts/test_m7_baseline_audit.py
 python3 -B scripts/test_m7_c3_joint_verify.py
 ```
 
-- V-01 / AC-01：`--freeze-baseline` 真实采集跨仓提交/锁与当前 `gen1_modules()` 残留手写边计数，零编造。
-- V-02 / AC-02：`test_m8_isolation_audit.py` 全正例与全部 5 类注入负控（手写语法、`ace-frontend-autoparser`、`project.rs`、跨轨缓存串扰、三路恢复摘要漂移）精准通过且总耗时 `<= 10.000s`。
-- V-03 / AC-03：`aace-module-dependencies.py --check` 与 `--check-m8-isolation` 均退出 0，M7 既有门禁（`test_m7_baseline_audit.py`、`test_m7_c3_joint_verify.py`）零回归。
-- 状态：全部待执行（`drafting`）。
+- V-01 / AC-01：`--freeze-baseline` 真实采集跨仓提交/锁与当前 `gen1_modules()` 残留手写边计数，零编造。✅ **PASS**（产出 `$P/m8-a1/baseline.json` SHA-256 `a03e481d80a3431f…`：`auto-lang@ef20f55029` / `Cargo.lock` `5cc066a37f65…`、`auto-parser@9387ff8745`、`aac=83` / `aav=7` / `aa2r=5` / `auto-parser-auto(plan022)=10` 7,033 行、`gen1_modules=5/5`、`gen1_compile_modules=True`、`ace-frontend-autoparser=10 文件 184 处`、`project.rs=631 行 4 文件 5 处`、盘上手写语法机 `5/5` 完好保留）。
+- V-02 / AC-02：`test_m8_isolation_audit.py` 全正例与全部 5 类注入负控（手写语法、`ace-frontend-autoparser`、`project.rs`、跨轨缓存串扰、三路恢复摘要漂移）精准通过且总耗时 `<= 10.000s`。✅ **PASS**（`12/12 OK`，`wall=3.323s <= 10.000s`，零隐式构建；`--verify-inventory docs/guides/m8-candidate-inventory.md` PASS）。
+- V-03 / AC-03：`aace-module-dependencies.py --check` 与 `--check-m8-isolation` 均退出 0，M7 既有门禁（`test_m7_baseline_audit.py`、`test_m7_c3_joint_verify.py`）零回归。✅ **PASS**（`--check` PASS 100% 向后兼容；`--check-m8-isolation` PASS：`auto-host-runtime=66 .rs (0 forbidden), aav=7 .at (0 forbidden), aa2r=5 .at (0 forbidden), generated-frontend=41 .at (0 forbidden), violations=0`；`test_m7_baseline_audit.py` `TestM7ModuleGuard` 在专树 2/2 PASS，同级主仓只读复跑 `13/13 PASS` `0.086s` + `test_m7_c3_joint_verify.py` `6/6 PASS` `1.440s`）。
+- 状态：`execution_done`（`T-01`～`T-04` 全部在 Spark Linux ARM64 实跑通过，待 `T-05` 独立复审）。
 
 ## 7. 验收标准
 
@@ -106,16 +106,17 @@ python3 -B scripts/test_m7_c3_joint_verify.py
 
 ## 8. 执行步骤
 
-- [ ] T-01 · work · 实盘核查跨仓提交/锁、`tests/aac-gen1` 残留手写边、`ace-frontend-autoparser` 与 `project.rs` 边及 M6 保留服务白名单，锁定 `m8.candidate-manifest/1` 与 `m8.three-path-recovery/1` 字段定义。
-- [ ] T-02 · work · 实现 `scripts/m8_isolation_audit.py`（基线冻结、净仓五类隔离审计、双 Schema 校验）并扩展 `scripts/aace-module-dependencies.py --check-m8-isolation`（写面：`scripts/`）。
-- [ ] T-03 · work · 编写 `scripts/test_m8_isolation_audit.py`（正例 + 5 类注入负控，`<= 10.000s`）并在 Spark ARM64 实跑全部检查。
-- [ ] T-04 · work · 编写 `docs/guides/m8-candidate-inventory.md`，同步全部实测哈希、差距表与复验命令，提交至专树 `plan-1507-dev`（worktree `~/.codex/worktrees/plan-1507`）。
+- [x] T-01 · work · 实盘核查跨仓提交/锁、`tests/aac-gen1` 残留手写边、`ace-frontend-autoparser` 与 `project.rs` 边及 M6 保留服务白名单，锁定 `m8.candidate-manifest/1` 与 `m8.three-path-recovery/1` 字段定义。
+- [x] T-02 · work · 实现 `scripts/m8_isolation_audit.py`（基线冻结、净仓五类隔离审计、双 Schema 校验）并扩展 `scripts/aace-module-dependencies.py --check-m8-isolation`（写面：`scripts/`）。
+- [x] T-03 · work · 编写 `scripts/test_m8_isolation_audit.py`（正例 + 5 类注入负控，`<= 10.000s`）并在 Spark ARM64 实跑全部检查。
+- [x] T-04 · work · 编写 `docs/guides/m8-candidate-inventory.md`，同步全部实测哈希、差距表与复验命令，提交至专树 `plan-1507-dev`（worktree `~/.codex/worktrees/plan-1507`）。
 - [ ] T-05 · review · 独立复审复跑基线冻结、5 类负控与依赖门禁，记录 `docs/reviews/plan-1507.md`。
 - [ ] T-06 · merge · 合入 `master`、更新 [M8 专项路线图](../design/strategy/v06-m8-delivery-roadmap.md)、发布报告、归档并清理专树。
 
 ## 9. 复审记录
 
 - 2026-12-27 · stage: new · PLAN-1507 r1 · outcome: pass · next: 等待用户确认 M8 首批四案后进入 work（semantic baseline: `auto-lang@ec0e41fe15` / `v0.6-M7`, [M8 专项路线图](../design/strategy/v06-m8-delivery-roadmap.md#batch1)）。
+- 2026-12-27 · stage: work · PLAN-1507 r1 · outcome: execution_done · impl_commit: `ffdec0f1e2`（专树 `plan-1507-dev` @ `~/.codex/worktrees/plan-1507`，基线 `ef20f55029`）：完成 `scripts/m8_isolation_audit.py`、`scripts/test_m8_isolation_audit.py`、`scripts/aace-module-dependencies.py --check-m8-isolation` 与 `docs/guides/m8-candidate-inventory.md`。实测证据：`$P/m8-a1/baseline.json`（SHA-256 `a03e481d80a3431fb00088ccb0c87c08210e39b63e0e1b1cb4406e1bb1582142`）、`test_m8_isolation_audit.py` `12/12 PASS`（`3.323s <= 10.000s`）、`aace-module-dependencies.py --check` PASS、`--check-m8-isolation` PASS（`violations=0`）、`--verify-inventory` PASS、M7 既有单测零回归（同级仓 `13/13` `0.086s` + `6/6` `1.440s`）。next: 进入 `T-05` 独立复审。
 
 ## 10. 待澄清事项
 
