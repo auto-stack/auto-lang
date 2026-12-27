@@ -320,10 +320,17 @@ fn worker(
     let outcome = &message["outcome"];
     let evidence = &outcome["evidence"];
     let terminal = match expected {
-        Expected::Value(want, _) => {
+        Expected::Value(..) | Expected::Trap(..) => {
+            let (code, trap, terminal) = match expected {
+                Expected::Value(want, _) => (*want, Value::Null, "exit"),
+                Expected::Trap(_, reason) => (70, json!({"native_reason":reason}), "trap"),
+                Expected::Refused(_) => unreachable!(),
+            };
             if outcome["kind"] != "exit"
-                || outcome["code"] != *want
-                || outcome["channel"]["payload"] != *want
+                || outcome["code"] != code
+                || evidence["scalar_trap"] != trap
+                || outcome["channel"]["kind"] != "value"
+                || outcome["channel"]["payload"] != code
                 || outcome["channel"]["observable"] != true
                 || outcome["stdout"] != json!([])
                 || outcome["stderr"] != json!([])
@@ -351,7 +358,7 @@ fn worker(
                         .ok_or_else(|| format!("missing {key}"))?,
                 )?;
             }
-            "exit"
+            terminal
         }
         Expected::Refused(_) if outcome["kind"] == "refused" => {
             check_report(
@@ -360,13 +367,6 @@ fn worker(
                 None,
             )?;
             "refused"
-        }
-        Expected::Trap(_, reason)
-            if outcome["kind"] == "failure"
-                && outcome["code"] == "gen1.trap"
-                && outcome["detail"] == *reason =>
-        {
-            "trap"
         }
         _ => return Err(format!("unexpected worker outcome {outcome}").into()),
     };

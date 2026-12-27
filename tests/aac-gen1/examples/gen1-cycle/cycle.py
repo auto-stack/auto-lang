@@ -181,6 +181,12 @@ class Sample:
                 and (r["compile_path"], r["codegen_backend"]) == {
                     "debug": ("direct-ac", "cranelift"), "release": ("a2r", "rustc-llvm")
                 }[self.mode], "wrong producer")
+        manifest = (self.dest / "compile.manifest").read_text().splitlines()
+        producer = r["produced_by"] if hit else r
+        for key, value in (("frontend_mode", "generated-auto-av"), ("handwritten_syntax_files", 0)):
+            require(r[key] == producer[key] == value
+                    and [v for v in manifest if v.startswith(key + "=")] == [f"{key}={value}"],
+                    f"wrong Gen1 frontend: {key}")
         self.row["receipt"] = r
         stages = r["timings"]
         residual = stages["total_ms"] - sum(v for k, v in stages.items() if k != "total_ms")
@@ -276,7 +282,9 @@ class Suite:
         tool.finish()
         shutil.copy2(OBS, self.root / "old-observe")
         shutil.copy2(PREP, self.root / "old-preparer")
-        tools = [PREP, OBS, PROJECT, Path("target/debug/abc-av-run"), Path("Cargo.lock")]
+        frontend = Path("tests/aac-syntax/fixtures/aace-frontend")
+        tools = [PREP, OBS, PROJECT, Path("target/debug/abc-av-run"), Path("Cargo.lock"),
+                 frontend / "profiles.locked.json", *sorted((frontend / "aac").glob("*.at"))]
         tools.extend(Path(self.env[k]) for k in (WORKER, BRIDGE, "ACE_LINUX_ELF_LINKER",
                                                 "ACE_AAC_COLLECTIONS_LIB", "ACE_LINUX_TEXT_OBJECT"))
         if self.configs:

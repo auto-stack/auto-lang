@@ -1,6 +1,6 @@
 //! PLAN-1483 V-02. Run AV over exactly the ABC consumed by this Worker.
 //! Keep raw observations outside timed trials, including the exit transport
-//! before the Worker converts a typed arithmetic trap to gen1.trap.
+//! before the Worker decodes the authenticated Spark trap.
 use super::*;
 use mode_diff::{compare_compile_observations, CompileObservation, ExecutedOutcome};
 
@@ -112,7 +112,7 @@ fn check_native(row: &Value, expected: &Expected) -> Result<()> {
         "executable_blake3",
     ] {
         digest(&native[key])?;
-        if matches!(expected, Expected::Value(..)) && worker["evidence"][key] != native[key] {
+        if worker["evidence"][key] != native[key] {
             return Err(format!("Worker receipt mismatch for {key}").into());
         }
     }
@@ -187,6 +187,7 @@ pub(super) fn observation(row: &Value, case: &str) -> Result<CompileObservation>
                 || worker["code"] != want
                 || worker["channel"]["kind"] != "value"
                 || worker["channel"]["observable"] != true
+                || !worker["evidence"]["scalar_trap"].is_null()
                 || channel != Some(want)
             {
                 return Err(format!("{case}: wrong ABC, AV value or Worker channel").into());
@@ -198,10 +199,14 @@ pub(super) fn observation(row: &Value, case: &str) -> Result<CompileObservation>
             if trap != av.code()
                 || !row["value"].is_null()
                 || row["outcome"] != "trap"
-                || worker["kind"] != "failure"
-                || worker["code"] != "gen1.trap"
-                || worker["detail"] != native
-                || worker.get("channel").is_some()
+                || worker["kind"] != "exit"
+                || worker["code"] != 70
+                || worker["evidence"]["scalar_trap"] != json!({"native_reason":native})
+                || worker["channel"]["kind"] != "value"
+                || worker["channel"]["observable"] != true
+                || channel != Some(70)
+                || worker["stdout"] != json!([])
+                || worker["stderr"] != json!([])
             {
                 return Err(format!("{case}: wrong AV or Worker trap").into());
             }
