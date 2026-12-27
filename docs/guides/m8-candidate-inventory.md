@@ -13,7 +13,7 @@
 | 仓库 | 访问策略 | 冻结基线 / 标签身份 | 主分支 (`default_branch`) 提交 | 当前检出 `HEAD` (`branch`) | `Cargo.lock` SHA-256（前 16 位 / 完整值见 `baseline.json`） |
 |---|---|---|---|---|---|
 | `auto-lang` | M8 主研发仓 | `v0.6-M7` = `ec0e41fe15` · M8 起步基面 `ef20f55029` | `master` (`ef20f5502981f46b…` 起步) | `plan-1507-dev@ef20f55029` | `5cc066a37f65ab6fbdbeec9fc568a649df8c050a5d3e0a2843f5928a95e9aaaa` |
-| `auto-parser` | 只读协同仓 | `v0.6-M7` = `9387ff8745`；**M8-A2 协同升级 `main@58dfaa8437`**（分页 `hints`/`kids`、`var chunk`、拆分 `gx_run_pipeline` 使 `av-core` 校验 `6.71 MiB <= 16 MiB`） | `main@58dfaa8437e86ce0…`（起点 `9387ff8745`） | `main@58dfaa8437` | `e33f47a62a0d4be5f1cfaf0cabdb25ee9507015da83c0143189a8848b6eca640` |
+| `auto-parser` | 只读协同仓 | `v0.6-M7` = `9387ff8745`；**M8-A2 协同升级 `main@58dfaa8437`**（分页 `hints`/`kids`、`var chunk`、拆分 `gx_run_pipeline` 使 `av-core` 校验 `6.71 MiB <= 16 MiB`）；**`v0.6-M8` 终章同步 `Parser-022` T-05 落 `main@d167ed8917`** | `main@d167ed8917`（代码定版 `58dfaa8437e86ce0…`，起点 `9387ff8745`） | `main@d167ed8917` | `e33f47a62a0d4be5f1cfaf0cabdb25ee9507015da83c0143189a8848b6eca640` |
 | `auto-ui` | 只读外仓（严禁触碰 WIP 分支） | `v0.6-M3.5` = `e24eec1c91`；M8 只读隔离复验认 `master` | `master@05c8068f511bc04f…` | `spark-desktop-parity@8909a68b72`（WIP 未采） | `master`: `c2ce1706a37b7858…`（WIP 盘上 `fbb074af3511607b…` 不作为 M8 锁） |
 | `auto-man` | 只读外仓 | `v0.6-M3.5` = `ab21959abd` | `master@599270eb59ebb914…` | `master@599270eb59` | `3053ae6ce92f118c2dba64be7ebdc42f078854fcd83f7a1dbb29037db8619c08` |
 | `auto-os` | 只读外仓（严禁触碰 WIP 分支） | `v0.6-M3.5` = `c748e1d066`；M8 只读隔离复验认 `main` / `v0.6-M3.5` | `main@5c9024a85b4b68dd…` | `spark-desktop-parity@dca395aba1`（WIP 未采） | `main`: `e41994c74429917d…`（WIP 盘上 `322a438298da99af…` 不作为 M8 锁） |
