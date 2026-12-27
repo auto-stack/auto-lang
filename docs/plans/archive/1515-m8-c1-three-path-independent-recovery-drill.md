@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1515
-status: reviewed
+status: archived
 feature_name: "M8 C1 · 三路独立恢复全链演练（上一版 ACE / AA2R 无种子快照 / 冻结兼容 RACE）"
 author: [Antigravity]
 created_at: 2026-12-27
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-lang/auto-ac, auto-av, auto-a2r, auto-parser]
-current_step: 5
+current_step: 6
 total_steps: 6
 ---
 
@@ -97,7 +97,7 @@ python3 -B scripts/aace-module-dependencies.py --check --check-m8-isolation
 - [x] T-03 · work · 在 Spark Linux ARM64 实跑 `m8_c1_three_path_recovery.py --run --out "$P/m8-c1"` 并通过 `m8_isolation_audit.py --validate-recovery`，验证三路 0 字节收敛、三路统一重放与 3 类负控。
 - [x] T-04 · work · 编写 `docs/guides/m8-three-path-recovery.md`，复核 `test_m8_c1_three_path_recovery.py` 与 `--check-m8-isolation`，提交至专树 `plan-1515-dev`（worktree `~/.codex/worktrees/plan-1515`）。
 - [x] T-05 · review · 独立复审核查三路独立种子/收敛摘要/统一重放/负控与 `leftover_worktrees=0`，记录 `docs/reviews/plan-1515.md`。
-- [ ] T-06 · merge · 合入 `master`、落 `SD-1515-01`、同步路线图、发布报告并归档清理。
+- [x] T-06 · merge · 合入 `master`、落 `SD-1515-01`、同步路线图、发布报告并归档清理。（已合入 `master`，报告 [plan-1515.md](../reports/plan-1515.md)）
 
 ## 9. 复审记录
 

@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1516
-status: drafting
+status: executing
 feature_name: "M8 C2 · M8 Spark 联合签收、性能对照、M8.5-A 迁移冻结清单与 v0.6-M8 阶段交付"
 author: [Antigravity]
 created_at: 2026-12-27
@@ -27,7 +27,7 @@ total_steps: 6
 
 ## 1. 目标
 
-1. 在统一基面生成并通过严格校验的最终 `m8.candidate-manifest/1`（`$P/m8-c2/candidate-manifest.json`）与跨仓 **M8.5-A 迁移冻结清单**（`$P/m8-c2/m85-migration-freeze-manifest.json`）；
+1. 在统一基面清理 `PLAN-1515` 披露的 `OBS-1515-01`（对 `aac/semantics/desugar_source.at` 超 16 MiB 单函数做零语义变更的辅助函数拆分，使 `master` 头 `prepare-gen1 --mode debug` 与 `gen-next` 均稳居冻结 `16 MiB` `MAX_VERIFY_ANALYSIS_BYTES` 内），并生成通过严格校验的最终 `m8.candidate-manifest/1`（`$P/m8-c2/candidate-manifest.json`）与跨仓 **M8.5-A 迁移冻结清单**（`$P/m8-c2/m85-migration-freeze-manifest.json`）；
 2. 实测 M8 最终生成式全主体下的 Spark ARM64 `debug`（Direct AC / Cranelift）vs `release`（A2R / rustc-LLVM）冷暖制备、可执行体尺寸与 5 代表负载编译延迟，并与 M7 `PLAN-1506` 基线及 M6 C1 `OVER_BUDGET` 项逐项对照（诚实列账，绝不美化）；
 3. 汇合 M8 全三批 10 案交付台账、RACE 对照与差额表、三路恢复手册、M8.5-A..E 交接红线与 M3.5 非首发 89 行 M8-后交接提示，写入 `docs/guides/m8-candidate-signoff-checklist.md`，同步更新全部路线图与 `Parser-022` T-05；
 4. 独立复审通过并合入后，执行主线单实例里程碑 `fixed-tests.py all`（0 M8 新增红项），记录 `docs/plans/.last-batch-regression.json` 并本地打标 `v0.6-M8`（不提前推送）。
