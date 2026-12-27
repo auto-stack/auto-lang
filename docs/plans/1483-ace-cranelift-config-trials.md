@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1483
-status: execution_done
+status: reviewed
 feature_name: ace-cranelift-config-trials
 author: [Codex]
 created_at: 2026-12-26
@@ -12,7 +12,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-ac/aac-service-boundary]
-current_step: 4
+current_step: 5
 total_steps: 6
 ---
 
@@ -168,6 +168,7 @@ d107ca97cb4a6ac8ba9057f0ff8d468e84c93146。在控制根 control2 之后，以 `t
 
 
 
+
 ## 8. 执行步骤
 
 确认且 1482 合回后从已验 `master` 建 `$HOME/autostack/.wt/lang-1483/auto-lang`（`plan-1483-dev`），登记 `P=$HOME/autostack/plan-artifacts/plan-1483`。主检出只作簿记，按任务号同步可用跟踪器。
@@ -176,7 +177,7 @@ d107ca97cb4a6ac8ba9057f0ff8d468e84c93146。在控制根 control2 之后，以 `t
 - [✅] T-02 work · 接 T-01，扩充 `tests/aac-gen1/examples/gen1-cycle.rs` 和 `src/mode_diff.rs` 复用入口，跑身份、独立预期与变异，V-01/02、AC-01/02。
 - [✅] T-03 work · 接 T-02，按 §6 的 `configs` 顺序先比较 A/B 再 A/C，按条件补 S，核首个结果、整批与资源，V-03、AC-03。
 - [✅] T-04 work · 接 T-03，重放最差项和退回 A，按 §6 回归，记录分场景结论与未获益项，提交专树，V-01～04、AC-01～03。
-- [ ] T-05 review · 接 T-04，同树独立重算收益并重放错件、语义变异和代表性对照，核遗漏、告警及 AC-01～04，写 `docs/reviews/plan-1483.md`。
+- [✅] T-05 review · 接 T-04，同树独立重算收益并重放错件、语义变异和代表性对照，核遗漏、告警及 AC-01～04，写 `docs/reviews/plan-1483.md`。
 - [ ] T-06 merge · 独立通过后冻结 §6 并集，核批次到期，合回 `master`，写 `docs/reports/plan-1483.md` 与路线，归档、按守卫清理及对账，AC-04。
 
 ## 9. 复审记录
@@ -190,6 +191,8 @@ stage: work · PLAN-1483 r1 · execution_done · reviewed candidate bf7a6e17ec �
 stage: review · final · PLAN-1483 r1 · bf7a6e17ec · 独立复审 d390b298cc 结论 needs_fix。F-01 影响 AC-01～03 的离线校验。错 ABC 摘要、截短 PIN、首 ISA 符号换名与 A/A 缺 commit 未阻止排名。原始证据独立重算 416 行、2312 步、328 收据及有效样本，数据本身有效。T-04 重开，限修复离线读取并复验，next: work。详见 [复审](../reviews/plan-1483.md)。
 
 stage: work · F-01 修复 21d03e6536 · T-04 execution_done。只修改离线读者，原生产者、输入与全部运行样本未改。核 A/A schema、40 位 commit 与覆盖。对照控制轮详细 MIR 与有序 ISA、同例 ABC、prepare.stdout 全 PIN、磁盘收据、子命令计量与消费者真实输出。固定 JSON 键序。config_summary.py --check-evidence 自检 0.099 s，--self-test 0.041 s。原全部 32 段 1.498 s、复验 0.745 s，2 × 606 项左右值与配对差、命中和判定均与修复前相同（新规范化 SHA256 47d6274dcdc6e16b4c7d80248e9f99e9c8b448dbc8f5176abfe2f8fd600799c0）。重复、缺段、反序各 0.419/0.716/0.474 s 拒绝。以首正式段独立副本从 CLI 原样重放，正控 0.714 s，改结果/摘要/PIN/符号/删 commit/命中轮错 PIN/复用轮错 ABC 各 0.125/0.146/0.121/0.134/0.090/0.132/0.134 s，均 rc1 且无排名，含造样清理整 1.648 s。next: review。
+
+stage: review · final pass · PLAN-1483 r1，原树审定 21d03e653690c64898cea4b38818340aef651e1b，独立复审 c7361af8cd5863b060ad014b23222b8819065904。F-01 关闭，CLI 副本 2 正 18 负均符合，含准备清理 4.199 s。全量重算 0.742 s 与修复数据逐字节一致，缺段、重复、乱序均拒绝。无 Spec 增量。next: merge。主线 M8 的实质变动将按工作、补审及冻结并集另行验证。
 
 ## 10. 待澄清事项
 
